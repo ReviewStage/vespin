@@ -180,7 +180,7 @@ function threadLines(item: InboxItem): readonly string[] {
     `${item.title}  [${item.status}]`,
     "",
     ...(item.thread ?? []).flatMap((message) => [
-      `${authorOf(message)}:`,
+      `${authorOf(message)} (${message.id}):`,
       ...message.text.split("\n").map((line) => `  ${line}`),
       "",
     ]),
