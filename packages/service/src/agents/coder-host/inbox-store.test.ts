@@ -14,6 +14,7 @@ import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { task as taskTable } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
+import { SyncListener } from "@repo/database/sync/listener";
 import {
   getTestDB,
   joinWorkspace,
@@ -89,6 +90,7 @@ import { accountInboxRead } from "../../live/reads/account-inbox.js";
 import { inboxItemsRead } from "../../live/reads/inbox-items.js";
 import { agentInboxRead, taskInboxRead } from "../../live/reads/scope-inbox.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
+import { changesSent, wakes } from "../../testing/sync-wakes.js";
 import { accountInboxPast } from "./inbox-page.js";
 
 const openUser = Effect.gen(function* () {
@@ -653,7 +655,9 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
           items.map((each) => [each.messageId, each.remindAt?.getTime() ?? null]).toSorted(),
         );
 
+        const listening = yield* (yield* SyncListener).listen;
         yield* remindInboxItem(reader, asked.id, new Date(later));
+        const remindedHeard = yield* changesSent(listening);
         const onAsk = yield* remindedOn(asked.id);
         yield* remindInboxItem(reader, asked.id, new Date(soon), first);
         const onNamed = yield* remindedOn(asked.id);
@@ -662,6 +666,14 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         const standing = yield* landed;
         yield* remindInboxItem(reader, asked.id, null);
 
+        assert.ok(
+          wakes(remindedHeard, agentInboxRead.topics({ userId: reader, id: agent.agentId })),
+          "the agent's open Inbox hears it",
+        );
+        assert.ok(
+          wakes(remindedHeard, taskInboxRead.topics({ userId: reader, id: agent.taskId ?? "" })),
+          "the task's open Inbox hears it",
+        );
         assert.deepEqual(onAsk, [later, ask], "the open ask");
         assert.deepEqual(onNamed, [soon, first], "the message named, in the ask's place");
         assert.deepEqual(

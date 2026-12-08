@@ -2,7 +2,7 @@ import { queryBuilder } from "@repo/database/core/query";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { laterItem } from "@repo/database/schemas/later-item";
 import { TOPIC } from "@repo/database/sync/notification";
-import { laterItemSync, memberSync } from "@repo/database/sync/tables";
+import { inboxItemSync, laterItemSync } from "@repo/database/sync/tables";
 import { LATER_READ, type LaterLiveRow } from "@repo/features/later-live";
 import { sql } from "drizzle-orm";
 import {
@@ -11,9 +11,10 @@ import {
   laterReachedBy,
 } from "../../later/later-store.js";
 import { bindLiveRead, liveRowsStatement, WHOLE_ON_MOVE } from "../live-read-binding.js";
+import { ITEM_GATES } from "./scope-inbox.js";
 
 export const laterRead = bindLiveRead(LATER_READ, {
-  reads: [laterItemSync, memberSync],
+  reads: [laterItemSync, inboxItemSync, ...ITEM_GATES],
   topics: ({ userId }) => [[TOPIC.ACCOUNT, userId]],
   delta: WHOLE_ON_MOVE,
   statements: ({ userId }) => ({

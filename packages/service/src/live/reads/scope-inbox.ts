@@ -74,7 +74,10 @@ export const taskInboxRead = bindLiveRead(TASK_INBOX_READ, {
 
 export const agentInboxRead = bindLiveRead(AGENT_INBOX_READ, {
   reads: SCOPE_INBOX_READS,
-  topics: ({ id }) => [[TOPIC.AGENT, id]],
+  topics: ({ userId, id }) => [
+    [TOPIC.AGENT, id],
+    [TOPIC.ACCOUNT, userId],
+  ],
   statements: ({ userId, id }) => memberAgentInboxLiveStatements(userId, id),
   admit: ({ userId, id }) => found(readVisibleAgent(userId, id)),
 });

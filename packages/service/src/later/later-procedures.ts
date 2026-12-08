@@ -1,5 +1,6 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { LATER_SUBJECT as STORED_SUBJECT } from "@repo/database/later-vocabulary";
+import { transactionArmingDueChecks } from "@repo/database/models/due-checks";
 import {
   completeLaterItem,
   putLaterItem,
@@ -80,6 +81,24 @@ function instantOf(at: number | null): Date | null {
   return at === null ? null : new Date(at);
 }
 
+const changedRow = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  id: string,
+  change: LaterChangeRequest,
+) {
+  const reminded =
+    change.remindAt === undefined
+      ? undefined
+      : yield* remindLaterItem(userId, id, instantOf(change.remindAt));
+
+  const completed =
+    change.completed === undefined
+      ? undefined
+      : yield* change.completed ? completeLaterItem(userId, id) : uncompleteLaterItem(userId, id);
+
+  return completed ?? reminded;
+});
+
 const changed = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   id: string,
@@ -87,19 +106,11 @@ const changed = /* @__PURE__ */ Effect.fnUntraced(function* (
 ) {
   yield* reachedRow(userId, id);
 
-  const reminded =
-    change.remindAt === undefined
-      ? undefined
-      : yield* hostedStoreOrUnavailable(remindLaterItem(userId, id, instantOf(change.remindAt)));
+  const txid = yield* hostedStoreOrUnavailable(
+    transactionArmingDueChecks(changedRow(userId, id, change)),
+  );
 
-  const completed =
-    change.completed === undefined
-      ? undefined
-      : yield* hostedStoreOrUnavailable(
-          change.completed ? completeLaterItem(userId, id) : uncompleteLaterItem(userId, id),
-        );
-
-  return yield* reachedRow(userId, id, completed ?? reminded);
+  return yield* reachedRow(userId, id, txid);
 });
 
 export function laterProcedures(seams: LaterProcedureSeams) {
