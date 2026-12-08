@@ -144,7 +144,7 @@ function laterMessageOf(rows: readonly LaterLiveRow[], item: LaterThread): strin
 
   const messages = item.thread ?? item.digest?.tail ?? [];
 
-  return heldOnItem(rows, item.id) ?? asks.at(-1)?.id ?? messages.at(-1)?.id;
+  return asks.at(-1)?.id ?? heldOnItem(rows, item.id) ?? messages.at(-1)?.id;
 }
 
 function dueOwned(row: LaterLiveRow, owns: LaterOwns, now: number): boolean {
