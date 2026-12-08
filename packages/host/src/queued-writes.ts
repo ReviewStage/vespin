@@ -11,6 +11,7 @@ export const TASK_QUEUED_WRITE = {
   PIN_REPOSITORY: "tasks.pinRepository",
   WRITE_SECTION: "tasks.writeSection",
   EDIT_DESCRIPTION: "tasks.editDescription",
+  RESTORE_DESCRIPTION: "tasks.restoreDescription",
 } as const;
 
 export interface WriteAnswers<Answer> {

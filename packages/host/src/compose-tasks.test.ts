@@ -1595,6 +1595,35 @@ function historyLaunch(service: FakeService, held: HeldKeptStore) {
   });
 }
 
+it.effect(
+  "a restore the service has not answered draws the kept version on the open description from the press, and stays queued under its key",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
+      const history = polledLive<"revisions", HistoryRefusal>(["revisions"]);
+      service.historyLives[INVITES] = history;
+      const pool = yield* entityPool({ mintKey: () => "restore-key", replayRefused: Effect.void });
+      const harness = yield* subject(service, { held: memoryKept(), pool });
+      yield* harness.call("TASKS_REFRESH", undefined);
+      yield* harness.listed();
+      yield* harness.follow("TASKS_HISTORY_FOLLOW", { taskId: INVITES });
+      yield* followSettled;
+      yield* answered(() => history.set({ revisions: [historyRow(1, 1_000)] }));
+      service.revisions[1] = versionOf(1, "# Invites\n\nAnyone invites.");
+      yield* harness.call("TASKS_REVISION", { taskId: INVITES, seq: 1 });
+      yield* harness.openTask(INVITES);
+      yield* followSettled;
+      service.editUntaken = TASK_CALL_FAILURE.UNANSWERED;
+
+      yield* Effect.forkChild(harness.call("TASKS_RESTORE", { taskId: INVITES, seq: 1 }));
+      yield* followSettled;
+
+      assert.equal(harness.description(INVITES)?.description.body, "# Invites\n\nAnyone invites.");
+      assert.deepEqual(service.editKeys, ["restore-key"]);
+      assert.equal(pool.queued().length, 1);
+    }),
+);
+
 const TIMED_OUT = { _tag: FAILURE_FACT.HOSTED_UNANSWERED, status: 504 };
 
 const HISTORY_TIMED_OUT: HistoryRefusal = {
