@@ -13,6 +13,7 @@ import { useRoutedExits, useRoutedMemory } from "./places/routed-exits.js";
 import { ROUTED_PLACE, useWindowPlaceOf, type WindowPlace } from "./places/routed-places.js";
 import { useTaskListCollections, useTaskListRow } from "./task-list-collections.js";
 import { inboxItemHomeQueryOptions } from "./tasks/agent-reads.js";
+import { type KeptInboxItem, keptInboxItemIn } from "./tasks/use-inbox-items.js";
 import type { InboxChoice, TasksControl } from "./tasks/use-tasks-tab.js";
 import { appStateIn, appStateQuery } from "./use-app-state.js";
 
@@ -82,6 +83,10 @@ function homeAmong(items: AppInboxItems | undefined, itemId: string): ItemHome |
   return undefined;
 }
 
+function keptHome(kept: KeptInboxItem | undefined): ItemHome | undefined {
+  return kept === undefined ? undefined : { agentId: kept.item.agentId, taskId: kept.taskId };
+}
+
 export function keptItemHome(
   document: AppStateSnapshot | undefined,
   itemId: string,
@@ -90,6 +95,7 @@ export function keptItemHome(
 
   return (
     homeAmong(document[LIVE_READ.INBOX_ITEMS].rows, itemId) ??
+    keptHome(keptInboxItemIn(document, itemId)) ??
     homeAmong(document[LIVE_READ.INBOX_OLDER].rows, itemId)
   );
 }

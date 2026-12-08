@@ -13,8 +13,10 @@ import type { InboxRoute } from "../inbox-route.js";
 import { inboxItemsQuery, workspaceMembersQuery } from "../live-reads.js";
 import { type RouteAccess, useRouteAccess } from "../route-gates.js";
 import { useTaskListCollections } from "../task-list-collections.js";
+import { keptInboxItemIn } from "../tasks/use-inbox-items.js";
 import { usePlainLinkNames } from "../tasks/use-link-standing.js";
 import type { InboxChoice, TasksControl } from "../tasks/use-tasks-tab.js";
+import { appStateIn } from "../use-app-state.js";
 import type { HistoryRows } from "./history-rows.js";
 import { type PlaceParams, placeParamsOf } from "./place-params.js";
 import {
@@ -651,7 +653,10 @@ export function useStepNames(input: {
   const itemTitle = (itemId: string) => {
     const fed = queryClient.getQueryData(inboxItemsQuery().queryKey);
     const tasksItems = fed === undefined ? [] : Object.values(fed[INBOX_SCOPE_KIND.TASK]);
-    const item = tasksItems.flat().find((each) => each.id === itemId);
+
+    const item =
+      tasksItems.flat().find((each) => each.id === itemId) ??
+      keptInboxItemIn(appStateIn(queryClient), itemId)?.item;
 
     return item === undefined ? undefined : cardTitle(item.title, links);
   };

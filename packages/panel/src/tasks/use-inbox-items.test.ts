@@ -29,7 +29,13 @@ import {
   withQueryClient,
   writeAppState,
 } from "../testing/copy-feedback.js";
-import { INBOX_ITEMS_REACH, useInboxItems, useKeptThread } from "./use-inbox-items.js";
+import { appStateIn } from "../use-app-state.js";
+import {
+  INBOX_ITEMS_REACH,
+  keptInboxItemIn,
+  useInboxItems,
+  useKeptThread,
+} from "./use-inbox-items.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -217,5 +223,31 @@ test.each([
   assert.deepEqual(
     drawn.at(-1)?.thread?.map((message) => message.text),
     ["A failed email is retried as the agent sets it up.", "Retry once."],
+  );
+});
+
+test("a thread kept on the device is found by its id among every kept key the panel holds, with its home", () => {
+  writeAppState({
+    ...signedInAs(ACCOUNT),
+    [LIVE_READ.INBOX_ITEMS]: { rows: { [INBOX_SCOPE_KIND.TASK]: {} }, stored: true },
+    [LIVE_READ.POOL_ROWS]: {
+      [POOL_KIND.INBOX_THREAD]: {
+        [POOL_INDEX.ATTENTION]: { [ACCOUNT.id]: { rows: [placed(TASK_ITEM, ON_TASK)] } },
+        [POOL_INDEX.WHOLE]: { [ACCOUNT.id]: { rows: [placed(AGENT_ITEM, null)] } },
+      },
+    },
+  });
+
+  const state = appStateIn(testQueryClientNow());
+
+  const homeOf = (itemId: string) => {
+    const kept = keptInboxItemIn(state, itemId);
+
+    return kept === undefined ? undefined : { agentId: kept.item.agentId, taskId: kept.taskId };
+  };
+
+  assert.deepEqual(
+    [homeOf(TASK_ITEM.id), homeOf(AGENT_ITEM.id), homeOf("a1b2c3d4-0000-4000-8000-000000000099")],
+    [{ agentId: "agent-a", taskId: ON_TASK }, { agentId: "agent-b", taskId: null }, undefined],
   );
 });

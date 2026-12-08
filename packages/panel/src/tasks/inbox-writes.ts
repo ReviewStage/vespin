@@ -14,6 +14,7 @@ import { actMutation } from "../act-mutations.js";
 import { useMutationCalls } from "../mutation-calls.js";
 import { type PressedRows, pressRows, type RowWrite } from "../undo-stack.js";
 import { appStateIn } from "../use-app-state.js";
+import { keptInboxItemIn } from "./use-inbox-items.js";
 
 type InboxRows = AppStateSnapshot | undefined;
 
@@ -43,7 +44,7 @@ function inboxItemIn(rows: InboxRows, itemId: string): InboxItem | undefined {
     if (item !== undefined) return item;
   }
 
-  return undefined;
+  return keptInboxItemIn(rows, itemId)?.item;
 }
 
 function inboxKept(asked: Promise<object>): Promise<Kept> {

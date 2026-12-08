@@ -3,14 +3,15 @@ import type { InboxFields } from "@repo/features/inbox-digest";
 import { inboxRowOf } from "@repo/features/inbox-digest";
 import { type InboxListed, NEEDS_YOU, taskHolder } from "@repo/features/inbox-list-model";
 import type { AppInboxItems, AppInboxSlice, AppInboxWaitingItem } from "@repo/host/app-state";
+import { heldValue } from "@repo/host/held-read";
 import { HoverCard, HoverCardHead, HoverCardNote, Time, useMinute } from "@repo/ui";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useMemo } from "react";
-import { inboxItemsQuery } from "../live-reads.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { appStateQuery, selectInbox } from "../use-app-state.js";
 import { InboxItemCard } from "./inbox-item-parts.js";
 import { useMentionedPlace } from "./mentioned-place.js";
+import { INBOX_ITEMS_REACH, useInboxItems } from "./use-inbox-items.js";
 
 type InboxItemPlace =
   | { readonly taskId: string; readonly itemId: string }
@@ -52,7 +53,7 @@ function useLinkedItem(place: InboxItemPlace): InboxListed | undefined {
   const namedTask = "taskId" in place ? place.taskId : undefined;
   const namedAgent = "agentId" in place ? place.agentId : undefined;
   const { itemId } = place;
-  const fed = useQuery(inboxItemsQuery()).data;
+  const fed = heldValue(useInboxItems(INBOX_ITEMS_REACH.WHOLE));
   const inbox = useQuery({ ...appStateQuery, select: selectInbox }).data;
 
   const found = useMemo(() => {

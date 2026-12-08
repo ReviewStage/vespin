@@ -82,16 +82,39 @@ function heldOfWindow(window: ReadWindow<PlacedInboxRow>): HeldRead<AppInboxItem
   }
 }
 
+export interface KeptInboxItem {
+  readonly item: InboxItem;
+  readonly taskId: string | null;
+}
+
+export function keptInboxItemIn(
+  state: AppState | undefined,
+  itemId: string,
+): KeptInboxItem | undefined {
+  const held = Object.values(state?.[LIVE_READ.POOL_ROWS][POOL_KIND.INBOX_THREAD] ?? {});
+
+  const found = held
+    .flatMap((byValue) => Object.values(byValue))
+    .map((read) => read.rows?.find((row) => row.id === itemId))
+    .find((row) => row !== undefined);
+
+  if (found === undefined) return undefined;
+  // SAFETY: the pool lays an inboxThread key's rows from that kind alone (`heldPoolRows`).
+  const placed = found as PlacedInboxRow;
+
+  return { item: itemOfPlaced(placed), taskId: placed.taskId };
+}
+
 function selectInboxStored(state: AppState): boolean {
   return state[LIVE_READ.INBOX_ITEMS].stored === true;
 }
 
-export function useInboxItems(reach: InboxItemsReach): HeldRead<AppInboxItems> {
+export function useInboxItems(reach: InboxItemsReach, asked = true): HeldRead<AppInboxItems> {
   const { data: stored } = useQuery({ ...appStateQuery, select: selectInboxStored });
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
   const lean = stored === true;
   const fed = useHeld(inboxItemsQuery());
-  const window = usePoolRows(POOL_KIND.INBOX_THREAD, reach, lean ? readerId : undefined);
+  const window = usePoolRows(POOL_KIND.INBOX_THREAD, reach, lean && asked ? readerId : undefined);
   const kept = useMemo(() => heldOfWindow(window), [window]);
 
   return lean ? kept : fed;
