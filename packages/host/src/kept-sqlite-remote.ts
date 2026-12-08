@@ -128,7 +128,7 @@ interface Pending {
 const decodeAnswer = Schema.decodeUnknownOption(keptStoreAnswerSchema);
 
 const decodeSize = Schema.decodeUnknownOption(
-  Schema.Struct({ usedBytes: Schema.Number, evictedKinds: Schema.Number }),
+  Schema.Struct({ fileBytes: Schema.Number, evictedKinds: Schema.Number }),
 );
 
 function transported(options: LoadSubsetOptions): LoadSubsetOptions {

@@ -54,7 +54,10 @@ interface SizeRow {
   readonly page_count?: number;
   readonly freelist_count?: number;
   readonly page_size?: number;
+  readonly auto_vacuum?: number;
 }
+
+const AUTO_VACUUM_INCREMENTAL = 2;
 
 interface OpenedRow {
   readonly name: string;
@@ -168,6 +171,22 @@ async function usedBytes(driver: SQLiteDriver): Promise<number> {
   return ((pages?.page_count ?? 0) - (free?.freelist_count ?? 0)) * (size?.page_size ?? 0);
 }
 
+async function fileBytes(driver: SQLiteDriver): Promise<number> {
+  const [pages] = await driver.query<SizeRow>("PRAGMA page_count");
+  const [size] = await driver.query<SizeRow>("PRAGMA page_size");
+
+  return (pages?.page_count ?? 0) * (size?.page_size ?? 0);
+}
+
+async function shrunk(driver: SQLiteDriver): Promise<void> {
+  const [mode] = await driver.query<SizeRow>("PRAGMA auto_vacuum");
+
+  await driver.exec(
+    mode?.auto_vacuum === AUTO_VACUUM_INCREMENTAL ? "PRAGMA incremental_vacuum" : "VACUUM",
+  );
+  await driver.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+}
+
 async function dropped(generations: Generations, name: string): Promise<void> {
   const claim = await generations.claimCacheGeneration?.(name);
 
@@ -192,9 +211,7 @@ async function evictedOverBudget(
     evictedKinds += 1;
   }
 
-  if (evictedKinds === 0) return evictedKinds;
-  await driver.exec("PRAGMA incremental_vacuum");
-  await driver.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  if (evictedKinds > 0) await shrunk(driver);
 
   return evictedKinds;
 }
@@ -211,7 +228,7 @@ async function prepared(
   await driver.exec(OPENED_TABLE);
   const evictedKinds = await evictedOverBudget(driver, generations, sizes.budgetBytes);
 
-  return { usedBytes: await usedBytes(driver), evictedKinds };
+  return { fileBytes: await fileBytes(driver), evictedKinds };
 }
 
 export interface KeptSqliteSizes {

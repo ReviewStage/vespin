@@ -699,7 +699,7 @@ const PRODUCT_KEPT_MEGABYTES_LADDER: readonly ProductKeptMegabytes[] = Object.va
 
 export function productKeptMegabytes(bytes: number): ProductKeptMegabytes {
   if (!Number.isFinite(bytes)) return PRODUCT_KEPT_MEGABYTES.NONE;
-  const megabytes = bytes / (1024 * 1024);
+  const megabytes = bytes / 1_000_000;
 
   return (
     PRODUCT_KEPT_MEGABYTES_LADDER.find((rung) => megabytes >= rung) ?? PRODUCT_KEPT_MEGABYTES.NONE

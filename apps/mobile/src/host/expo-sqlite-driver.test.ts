@@ -191,7 +191,7 @@ it.effect(
       let parkMidway: (() => Promise<void>) | undefined;
       let parkedMidway: (parked: Promise<void>) => void = () => undefined;
 
-      const midway = new Promise<Promise<void>>((parked) => {
+      const midway = new Promise<void>((parked) => {
         parkedMidway = parked;
       });
 
@@ -234,7 +234,7 @@ it.effect(
         (cause: unknown) => String(cause),
       );
 
-      yield* Effect.promise(async () => await await midway);
+      yield* Effect.promise(() => midway);
       const whileAway = open;
       yield* Effect.promise(() => parking.resume());
       const claimed = yield* Effect.promise(() => claiming);

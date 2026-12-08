@@ -927,10 +927,10 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
         const waiting = yield* local.open(signedInId, agents.refused, {
           drawn: firstDrawn,
-          sized: ({ usedBytes, evictedKinds }) =>
+          sized: ({ fileBytes, evictedKinds }) =>
             Effect.sync(() =>
               settings.recordProductEvent(PRODUCT_EVENT.KEPT_SIZE, {
-                kept_mb: productKeptMegabytes(usedBytes),
+                kept_mb: productKeptMegabytes(fileBytes),
                 evicted_kinds: productSessionCountBucket(evictedKinds),
               }),
             ),

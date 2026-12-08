@@ -343,11 +343,23 @@ it.effect(
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 
-it.effect(
-  "a store opened over its budget drops whole kinds, the one opened longest ago first, until it fits on disk, keeps the rest, and says how many it dropped and what it now holds",
-  () =>
+const FILES_MADE = [
+  { made: "made by the store", before: [] },
+  { made: "made without incremental vacuum", before: ["CREATE TABLE made_before (id INTEGER)"] },
+] as const;
+
+it.effect.each(FILES_MADE)(
+  "a store $made, opened over its budget, drops whole kinds, the one opened longest ago first, until its file fits, keeps the rest, and says how many it dropped and how large its file is",
+  ({ before }) =>
     Effect.gen(function* () {
       const file = join(yield* temporaryDirectoryScoped("kept-sqlite-"), "collections.sqlite");
+
+      yield* Effect.promise(async () => {
+        const made = nodeSqlitePrimitives(file);
+
+        for (const sql of before) await made.exec(sql);
+        await made.close();
+      });
 
       yield* Effect.scoped(
         Effect.gen(function* () {
@@ -374,7 +386,7 @@ it.effect(
         newest: yield* keptCount(file, MEGABYTE, NEWEST),
         fitsOnDisk: statSync(file).size <= MEGABYTE,
         evictedKinds: size?.evictedKinds,
-        holdsWithinBudget: size !== undefined && size.usedBytes > 0 && size.usedBytes <= MEGABYTE,
+        reportsItsFile: size !== undefined && size.fileBytes > 0 && size.fileBytes <= MEGABYTE,
       };
 
       assert.deepEqual(kept, {
@@ -383,7 +395,7 @@ it.effect(
         newest: 10,
         fitsOnDisk: true,
         evictedKinds: 2,
-        holdsWithinBudget: true,
+        reportsItsFile: true,
       });
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );

@@ -197,7 +197,7 @@ export interface LocalDatabaseConnection {
 }
 
 export interface KeptStoreSize {
-  readonly usedBytes: number;
+  readonly fileBytes: number;
   readonly evictedKinds: number;
 }
 
