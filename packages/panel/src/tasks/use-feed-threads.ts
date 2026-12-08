@@ -43,6 +43,12 @@ function threadMessageOf(row: DrawnMessage, agentId: string): ManagerThreadMessa
   return { ...chatMessageOfRow(row), agentId };
 }
 
+function sendingStill(reply: DrawnMessage): boolean {
+  return (
+    reply.seq === UNSEQUENCED && (reply.refused === undefined || !("failure" in reply.refused))
+  );
+}
+
 function threadViewOf(drawn: DrawnThread): ManagerThreadView {
   const { id: _id, rootMessageId: _rootMessageId, root, replies, ...row } = drawn;
 
@@ -51,9 +57,11 @@ function threadViewOf(drawn: DrawnThread): ManagerThreadView {
     .map((reply) => threadMessageOf(reply, row.agentId));
 
   const latest = Math.max(0, landed.length - MANAGER_THREAD_REPLIES_SHOWN);
+  const sentAt = replies.flatMap((reply) => (sendingStill(reply) ? [reply.createdAt] : []));
 
   return {
     ...row,
+    lastActivityAt: Math.max(row.lastActivityAt, ...sentAt),
     root: threadMessageOf(root, row.agentId),
     replies: landed.slice(latest),
     askedEarlier: landed.slice(0, latest),

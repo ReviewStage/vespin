@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
+import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
@@ -81,7 +82,10 @@ function message(id: string, seq: number, threadRoot: string | null = null): Mes
 }
 
 function thread(root: string, replies: readonly Message[]): Thread {
-  const latestSeq = Math.max(1, ...replies.map((reply) => reply.seq));
+  const latestSeq = Math.max(
+    1,
+    ...replies.flatMap((reply) => (reply.seq === UNSEQUENCED ? [] : [reply.seq])),
+  );
 
   return {
     id: root,
@@ -106,7 +110,16 @@ function thread(root: string, replies: readonly Message[]): Thread {
 
 const replies = [2, 3, 4, 5].map((seq) => message(`r${seq}`, seq, "chat-one"));
 
-const QUEUED = { ...message("local-queued", UNSEQUENCED, "chat-one"), clientKey: "key-queued" };
+const QUEUED = {
+  ...message("local-queued", UNSEQUENCED, "chat-one"),
+  createdAt: 1_900_000_000_000,
+};
+
+const REFUSED = {
+  ...message("local-refused", UNSEQUENCED, "chat-two"),
+  createdAt: 1_900_000_000_001,
+  refused: { failure: AGENT_CALL_FAILURE.UNANSWERED },
+};
 
 let root: Root | undefined;
 
@@ -150,7 +163,7 @@ async function drawn(rows: readonly Thread[]): Promise<FeedThreads[]> {
   return draws;
 }
 
-test("under device messages the threads list draws the device's thread rows with their latest replies, and older pages stop once the device says it holds the end", async () => {
+test("under device messages the threads list draws the device's thread rows with their latest replies, a pending reply lifts its thread's activity while a refused one does not, and older pages stop once the device says it holds the end", async () => {
   const asked: PoolRowsOlder[] = [];
 
   fakeActPort({
@@ -162,7 +175,7 @@ test("under device messages the threads list draws the device's thread rows with
     },
   });
 
-  const draws = await drawn([thread("one", [...replies, QUEUED]), thread("two", [])]);
+  const draws = await drawn([thread("one", [...replies, QUEUED]), thread("two", [REFUSED])]);
   const held = draws.at(-1);
 
   assert.equal(held?.pending, false);
@@ -171,10 +184,16 @@ test("under device messages the threads list draws the device's thread rows with
       root: shown.root.id,
       replies: shown.replies.map((reply) => reply.id),
       earlier: shown.askedEarlier.map((reply) => reply.id),
+      activityAt: shown.lastActivityAt,
     })),
     [
-      { root: "chat-one", replies: ["chat-r3", "chat-r4", "chat-r5"], earlier: ["chat-r2"] },
-      { root: "chat-two", replies: [], earlier: [] },
+      {
+        root: "chat-one",
+        replies: ["chat-r3", "chat-r4", "chat-r5"],
+        earlier: ["chat-r2"],
+        activityAt: 1_900_000_000_000,
+      },
+      { root: "chat-two", replies: [], earlier: [], activityAt: 1 },
     ],
   );
 
