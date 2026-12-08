@@ -175,8 +175,14 @@ function hiddenPresses(
   });
 }
 
+interface LastFold {
+  under: FoldWidth | undefined;
+}
+
+const lastFold: LastFold = { under: undefined };
+
 function useFootFold(card: RefObject<HTMLElement | null>): FoldWidth | undefined {
-  const [under, setUnder] = useState<FoldWidth | undefined>(undefined);
+  const [under, setUnder] = useState(lastFold.under);
   useEffect(() => {
     const form = card.current;
 
@@ -190,10 +196,10 @@ function useFootFold(card: RefObject<HTMLElement | null>): FoldWidth | undefined
         Number.parseFloat(style.paddingLeft) -
         Number.parseFloat(style.paddingRight);
 
-      setUnder(inner > 0 ? FOLD_LINES.find((line) => inner < line) : undefined);
+      lastFold.under = inner > 0 ? FOLD_LINES.find((line) => inner < line) : undefined;
+      setUnder(lastFold.under);
     };
 
-    measure();
     const observer = new ResizeObserver(measure);
     observer.observe(form);
 
