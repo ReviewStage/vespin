@@ -594,7 +594,12 @@ export function ManagerThread({
   const askKnown = !askReading && threadMessages.includes(root);
   const askHead = ask === undefined ? undefined : threadAskHead(ask.listed.item);
   const askAsNew = useStartsAsNew(ask?.listed.item.id);
-  const askInThread = ask !== undefined && !askAsNew && drawnMessages.includes(ask.messageId);
+
+  const askInThread =
+    ask !== undefined &&
+    !askAsNew &&
+    chatFaces !== undefined &&
+    drawnMessages.includes(ask.messageId);
 
   const transcriptAsking =
     !askInThread || askHead === undefined ? undefined : { messageId: ask.messageId, head: askHead };

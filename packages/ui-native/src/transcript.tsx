@@ -2934,6 +2934,8 @@ export function AgentTranscript({
   }, [foot]);
 
   const askBounds = useCallback(() => {
+    if (askingNow.current === undefined) return undefined;
+
     const at = itemsNow.current.findIndex((item) => asksAt(item, askingNow.current));
     const layout = at < 0 ? undefined : list.current?.getLayout(at);
     const first = list.current?.getFirstItemOffset();

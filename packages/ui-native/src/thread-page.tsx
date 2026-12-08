@@ -1203,6 +1203,7 @@ function ThreadPageBody(props: ThreadPageProps) {
           askRunHeight.current + PAGE_GAP + askHeight.current <
           windowHeight - footRoom - ASK_SEEN_REACH;
 
+        setFollowsSent(false);
         setAim((was) =>
           fits
             ? { anchor: SCROLL_ANCHOR.TOP, to: askingId, serial: was.serial + 1 }
