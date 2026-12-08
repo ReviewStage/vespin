@@ -4156,6 +4156,7 @@ const askInChat = (userId: string, agentId: string) =>
           type: INBOX_ASK.DECIDE,
           options: [{ label: "Approve the icon" }, { label: "Request changes" }],
         },
+        onChatRow: true,
       },
     );
 

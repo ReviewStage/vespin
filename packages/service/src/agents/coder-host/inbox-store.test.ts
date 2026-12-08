@@ -12,6 +12,7 @@ import { createTask, updateTask } from "@repo/database/models/task-store";
 import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
+import { inboxMessageAlias } from "@repo/database/schemas/inbox-message-alias";
 import { task as taskTable } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { SyncListener } from "@repo/database/sync/listener";
@@ -1162,6 +1163,56 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a thread's addressee", (it) => 
           status: INBOX_STATUS.OPEN,
           asks: [INBOX_ASK_STATUS.OPEN],
         });
+      }),
+  );
+
+  it.effect(
+    "a chat ask is kept on the chat message that asks it, with no second row, and answering that message settles its thread",
+    () =>
+      Effect.gen(function* () {
+        const agent = yield* openAgent;
+        const [root, reply] = ["2b3c4d5e", "6f7a8b9c"];
+        yield* openChatThread(agent.agentId, root, reply);
+
+        const asked = yield* post(agent, { ...SETTINGS, key: reply, onChatRow: true });
+        const db = yield* Database;
+
+        const rows = yield* db
+          .select({ id: inboxMessage.id, chatId: inboxMessage.chatId, text: inboxMessage.text })
+          .from(inboxMessage)
+          .where(eq(inboxMessage.itemId, asked.id));
+
+        assert.deepEqual(
+          rows.map(({ chatId, text }) => ({ chatId, text })),
+          [{ chatId: reply, text: "Which name should the invite email use?" }],
+        );
+        assert.equal(openAskOf(asked), rows[0]?.id);
+
+        const answered = yield* answerDone(agent.userId, asked);
+        assert.equal(Option.getOrThrow(answered).status, INBOX_STATUS.ANSWERED);
+      }),
+  );
+
+  it.effect(
+    "an answer that names a chat ask by the id of the second row it was once kept on still answers it",
+    () =>
+      Effect.gen(function* () {
+        const agent = yield* openAgent;
+        const [root, reply] = ["3c4d5e6f", "7a8b9c0d"];
+        yield* openChatThread(agent.agentId, root, reply);
+
+        const asked = yield* post(agent, { ...SETTINGS, key: reply, onChatRow: true });
+        const twinId = randomUUID();
+        const db = yield* Database;
+        yield* db.insert(inboxMessageAlias).values({ twinId, messageId: openAskOf(asked) });
+
+        const answered = yield* answerInboxAsk(agent.userId, asked.id, {
+          answers: { ask: twinId, reply: INBOX_REPLY.DONE },
+          text: "",
+          clientKey: randomUUID(),
+        });
+
+        assert.equal(Option.getOrThrow(answered).outcome, INBOX_ASK_ANSWER.TAKEN);
       }),
   );
 

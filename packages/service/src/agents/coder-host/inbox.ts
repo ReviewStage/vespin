@@ -1112,9 +1112,13 @@ function postReady(
   agent: ThreadPoster,
   key: string,
   ready: ReadyPost,
+  onChatRow = false,
 ): Effect.Effect<InboxWriteResult, StoreFailure | BlobStoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
-    const thread = threadPost({ ...ready.post, key }, ready.place, ready.options);
+    const thread = {
+      ...threadPost({ ...ready.post, key }, ready.place, ready.options),
+      onChatRow,
+    };
 
     const posted = yield* postInboxThreadWithReplaced(
       agent,
@@ -1182,7 +1186,9 @@ export function readyChatAsk(
 
 export function postChatAsk(agent: ThreadPoster, messageId: string, ready: ReadyPost) {
   return Effect.flatMap(agentInboxItemOfKey(agent, messageId), (standing) =>
-    Option.isSome(standing) ? written(agent, standing.value) : postReady(agent, messageId, ready),
+    Option.isSome(standing)
+      ? written(agent, standing.value)
+      : postReady(agent, messageId, ready, true),
   );
 }
 

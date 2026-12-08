@@ -33,6 +33,7 @@ import { automation } from "@repo/database/schemas/automation";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxItemRead } from "@repo/database/schemas/inbox-item-read";
 import { chatColumnsOf, inboxMessage } from "@repo/database/schemas/inbox-message";
+import { inboxMessageAlias } from "@repo/database/schemas/inbox-message-alias";
 import { laterItem } from "@repo/database/schemas/later-item";
 import { task } from "@repo/database/schemas/task";
 import { INBOX_ATTACHMENT_KIND } from "@repo/database/storage-vocabulary";
@@ -813,6 +814,31 @@ const standAsk = SqlSchema.findAll({
             eq(inboxMessage.id, messageId),
             isNotNull(inboxMessage.ask),
             askMovesTo(standing.status),
+          ),
+        )
+        .returning({ id: inboxMessage.id }),
+    ),
+});
+
+const askOnChatRow = SqlSchema.findOneOption({
+  Request: Schema.Struct({
+    agentId: Schema.String,
+    chatId: Schema.String,
+    itemId: Schema.String,
+    ask: Schema.NullOr(Schema.toType(inboxReadAskSchema)),
+    addresseeId: Schema.NullOr(Schema.String),
+  }),
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ agentId, chatId, itemId, ask, addresseeId }) =>
+    Database.use((db) =>
+      db
+        .update(inboxMessage)
+        .set({ itemId, ask, addresseeId })
+        .where(
+          and(
+            eq(inboxMessage.agentId, agentId),
+            eq(inboxMessage.chatId, chatId),
+            isNull(inboxMessage.itemId),
           ),
         )
         .returning({ id: inboxMessage.id }),
@@ -2686,6 +2712,7 @@ interface PostWrite {
   readonly ask: InboxAsk | undefined;
   readonly pictures: readonly MessageFile[];
   readonly addresseeId: string | null;
+  readonly onChatRow: boolean;
 }
 
 interface LockedWorkspace {
@@ -2780,6 +2807,21 @@ function postColumns(view: PostView, ask: InboxAsk | undefined) {
   return { title: view.title, needsReply, status: INBOX_STATUS.OPEN, settledAt: null } as const;
 }
 
+function askedOnChatRow(
+  agentId: string,
+  chatId: string,
+  written: typeof MessageWriteSchema.Type,
+): InboxStoreEffect<{ readonly id: string }> {
+  const { itemId, ask, addresseeId } = written;
+
+  return Effect.flatMap(askOnChatRow({ agentId, chatId, itemId, ask, addresseeId }), (row) =>
+    Option.match(row, {
+      onNone: () => writtenMessage(written),
+      onSome: (asking) => Effect.as(keepLastWriter({ itemId, memberWroteLast: false }), asking),
+    }),
+  );
+}
+
 function keepPost(
   agent: InboxAgent,
   workspace: LockedWorkspace,
@@ -2800,7 +2842,7 @@ function keepPost(
 
     const ask = post.ask === undefined ? null : { ...post.ask, status: INBOX_ASK_STATUS.OPEN };
 
-    const message = yield* writtenMessage({
+    const written = {
       itemId,
       author: INBOX_MESSAGE_AUTHOR.AGENT,
       userId: null,
@@ -2810,7 +2852,11 @@ function keepPost(
       addresseeId: post.addresseeId,
       clientKey: null,
       now,
-    });
+    } as const;
+
+    const message = post.onChatRow
+      ? yield* askedOnChatRow(agent.agentId, post.key, written)
+      : yield* writtenMessage(written);
 
     yield* settleOpenAsks({
       itemId,
@@ -2846,6 +2892,7 @@ interface InboxThreadPost {
   readonly ask?: InboxAsk | undefined;
   readonly needsReply?: boolean | undefined;
   readonly addresseeId?: string | undefined;
+  readonly onChatRow?: boolean | undefined;
 }
 
 function placeOf(
@@ -2979,6 +3026,7 @@ function postThreadWrite(
           ask: post.ask,
           pictures: [...kept, ...optionFiles],
           ...placed.success,
+          onChatRow: post.onChatRow === true,
         };
 
         return Result.succeed(yield* keepPost(agent, locked.value, write, now));
@@ -3752,10 +3800,29 @@ export function answerInboxAsk(
   );
 }
 
+const findAskAlias = SqlSchema.findOneOption({
+  Request: Schema.Struct({ ask: Schema.String }),
+  Result: Schema.Struct({ messageId: Schema.String }),
+  execute: ({ ask }) =>
+    Database.use((db) =>
+      db
+        .select({ messageId: inboxMessageAlias.messageId })
+        .from(inboxMessageAlias)
+        .where(sql`${inboxMessageAlias.twinId}::text = ${ask}`),
+    ),
+});
+
+export function askOfAlias(ask: string): InboxStoreEffect<string> {
+  return Effect.map(
+    findAskAlias({ ask }),
+    Option.match({ onNone: () => ask, onSome: (alias) => alias.messageId }),
+  );
+}
+
 function answerAsk(
   userId: string,
   itemId: string,
-  sent: {
+  asked: {
     readonly answers: InboxAnswers;
     readonly text: string;
     readonly clientKey: string;
@@ -3766,6 +3833,8 @@ function answerAsk(
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
+        const named = yield* askOfAlias(asked.answers.ask);
+        const sent = { ...asked, answers: { ...asked.answers, ask: named } };
         const found = yield* findItem({ userId, itemId });
 
         if (Option.isNone(found)) return Option.none();
