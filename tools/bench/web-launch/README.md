@@ -110,14 +110,21 @@ pnpm --filter @repo/bench web-launch:panel -- --build before=../main --build aft
 
 - **`--route`** (`/personal/task/42?fixture=tasks-transcript`): the address
   launched, any page and `RUN_PROFILE` the fixture serves.
-- **`--build label=<checkout>`**, **`--runs`** (10), **`--warm`** (1) and
-  **`--work`** as above; launches interleave across builds.
+- **`--build label=<checkout>`**, **`--runs`** (10) and **`--warm`** (1) as
+  above; launches interleave across builds.
+- **`--work <dir>`:** the folder a run makes its own fresh folder in, for its
+  builds and profiles, and removes when it ends.
 - **`--frames`:** prints each launch's frames of 50 ms or more, when each
   started, and the script that ran longest in it.
 
-It reports, as p50 and p90: first paint, largest contentful paint,
+It reports, as p50 and p90: first contentful paint, largest contentful paint,
 `window.first_usable` (the panel's own mark, from the navigation), the
 longest frame, the time in frames of 50 ms or more, and how many there were.
+A launch counts once `window.first_usable` stands and no long frame has run
+for two seconds; one that has not within 15 seconds is left out and counted
+apart. A checkout from before the panel marked `window.first_usable` never
+counts, so bring that one line of `packages/panel/src/panel-spans.ts` to it to
+compare.
 
 Time it only this way. Playwright, or any client of the DevTools protocol,
 makes V8 collect the source positions of the whole app chunk while it

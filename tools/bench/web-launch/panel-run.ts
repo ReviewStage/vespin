@@ -1,5 +1,13 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+} from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
@@ -20,6 +28,10 @@ const FIRST_USABLE = "window.first_usable";
 
 const REPORT_PATH = "/__panel-launch";
 
+const QUIET_MS = 2_000;
+
+const SETTLE_DEADLINE_MS = 15_000;
+
 const CONTENT_TYPES = new Map([
   [".html", "text/html"],
   [".js", "text/javascript"],
@@ -35,14 +47,16 @@ const REPORTER = `<script>(() => {
   let lcp = null;
   new PerformanceObserver((list) => { for (const entry of list.getEntries()) frames.push({ start: entry.startTime, duration: entry.duration, script: [...entry.scripts].sort((a, b) => b.duration - a.duration).map((s) => s.invokerType + " " + (s.sourceFunctionName || s.invoker)).at(0) ?? "" }); }).observe({ type: "long-animation-frame", buffered: true });
   new PerformanceObserver((list) => { for (const entry of list.getEntries()) lcp = entry.startTime; }).observe({ type: "largest-contentful-paint", buffered: true });
-  const started = performance.now();
-  const report = () => fetch("${REPORT_PATH}", { method: "POST", body: JSON.stringify({ frames, lcp, firstPaint: performance.getEntriesByName("first-contentful-paint").at(0)?.startTime ?? null, firstUsable: performance.getEntriesByName("${FIRST_USABLE}").at(0)?.startTime ?? null }) });
+  const usableAt = () => performance.getEntriesByName("${FIRST_USABLE}").at(0)?.startTime ?? null;
+  const report = (settled) => fetch("${REPORT_PATH}", { method: "POST", body: JSON.stringify({ settled, frames, lcp, firstContentfulPaint: performance.getEntriesByName("first-contentful-paint").at(0)?.startTime ?? null, firstUsable: usableAt() }) });
   const settle = () => {
-    const usable = performance.getEntriesByName("${FIRST_USABLE}").length > 0;
-    const quiet = frames.every((frame) => performance.now() - frame.start - frame.duration > 2000);
-    if ((usable && quiet) || performance.now() - started > 15000) report(); else setTimeout(settle, 250);
+    const usable = usableAt();
+    const busyUntil = Math.max(usable ?? 0, ...frames.map((frame) => frame.start + frame.duration));
+    if (usable !== null && performance.now() - busyUntil > ${QUIET_MS}) report(true);
+    else if (performance.now() > ${SETTLE_DEADLINE_MS}) report(false);
+    else setTimeout(settle, 250);
   };
-  setTimeout(settle, 1000);
+  setTimeout(settle, 250);
 })();</script>`;
 
 interface Frame {
@@ -52,9 +66,10 @@ interface Frame {
 }
 
 interface Launch {
+  readonly settled: boolean;
   readonly frames: readonly Frame[];
   readonly lcp: number | null;
-  readonly firstPaint: number | null;
+  readonly firstContentfulPaint: number | null;
   readonly firstUsable: number | null;
 }
 
@@ -162,7 +177,27 @@ function builtInChild(root: string, outDir: string): void {
   if (built.status !== 0) throw new Error(`building ${root}'s web app failed`);
 }
 
-function servedFile(dist: string, asked: string): string {
+function withReporter(html: string): string {
+  if (!html.includes("<head>")) throw new Error("app.html has no <head> to put the reporter in");
+
+  return html.replace("<head>", `<head>${REPORTER}`);
+}
+
+function launchOf(text: string): Launch | undefined {
+  try {
+    // SAFETY: the page's reporter posts the JSON `Launch` names; its settled flag and frames are checked below.
+    const launch = JSON.parse(text) as Partial<Launch> | null;
+
+    if (!Array.isArray(launch?.frames) || launch.settled === undefined) return undefined;
+
+    // SAFETY: a report with its settled flag and frames is the reporter's whole `Launch`.
+    return launch as Launch;
+  } catch {
+    return undefined;
+  }
+}
+
+function servedFile(dist: string, asked: string, navigation: boolean): string | undefined {
   const file = path.join(dist, asked);
 
   const found =
@@ -170,7 +205,9 @@ function servedFile(dist: string, asked: string): string {
     statSync(file).isFile() &&
     realpathSync(file).startsWith(`${realpathSync(dist)}${path.sep}`);
 
-  return found ? file : path.join(dist, "app.html");
+  if (found) return file;
+
+  return navigation ? path.join(dist, "app.html") : undefined;
 }
 
 function body(request: IncomingMessage): Promise<string> {
@@ -188,28 +225,32 @@ function served(build: Build): Promise<Server> {
     const asked = new URL(request.url ?? "/", "http://localhost").pathname;
 
     if (asked === REPORT_PATH) {
-      // SAFETY: the page's reporter posts the JSON `Launch` names.
-      build.waiting?.(JSON.parse(await body(request)) as Launch);
-      response.end();
+      const launch = launchOf(await body(request));
+      response.writeHead(launch === undefined ? 400 : 204).end();
+
+      if (launch !== undefined) build.waiting?.(launch);
 
       return;
     }
 
-    if (asked.startsWith("/api/")) {
+    const file = servedFile(
+      build.dist,
+      asked,
+      request.headers.accept?.includes("text/html") === true,
+    );
+
+    if (file === undefined) {
       response.writeHead(404).end();
 
       return;
     }
 
-    const file = servedFile(build.dist, asked);
     const bytes = readFileSync(file);
 
     response.writeHead(200, {
       "content-type": CONTENT_TYPES.get(path.extname(file)) ?? "application/octet-stream",
     });
-    response.end(
-      file.endsWith("app.html") ? bytes.toString().replace("<head>", `<head>${REPORTER}`) : bytes,
-    );
+    response.end(file.endsWith("app.html") ? withReporter(bytes.toString()) : bytes);
   });
 
   return new Promise((resolve) => {
@@ -251,7 +292,7 @@ async function launched(chrome: string, build: Build, profileDir: string): Promi
     chrome,
     [
       "--headless=new",
-      "--no-sandbox",
+      ...(process.getuid?.() === 0 ? ["--no-sandbox"] : []),
       "--disable-gpu",
       "--no-first-run",
       "--window-size=1440,900",
@@ -261,8 +302,17 @@ async function launched(chrome: string, build: Build, profileDir: string): Promi
     { stdio: "ignore" },
   );
 
+  const ended = new Promise<never>((_, reject) => {
+    browser.once("error", reject);
+    browser.once("exit", (code) =>
+      reject(new Error(`Chrome quit (${code}) before ${build.label} reported`)),
+    );
+  });
+
+  ended.catch(() => undefined);
+
   try {
-    return await reported;
+    return await Promise.race([reported, ended]);
   } finally {
     build.waiting = undefined;
     await closed(browser);
@@ -284,27 +334,37 @@ function column(name: string, numbers: readonly (number | null)[]): string {
 }
 
 function reported(build: Build): void {
-  const long = build.launches.map((launch) =>
+  const unsettled = build.launches.filter((launch) => !launch.settled).length;
+  const launches = build.launches.filter((launch) => launch.settled);
+
+  const long = launches.map((launch) =>
     launch.frames.filter((frame) => frame.duration >= LONG_FRAME_MS),
   );
 
-  say(`\n${build.label} (${build.launches.length} launches)`);
+  say(`\n${build.label} (${launches.length} launches)`);
+
+  if (unsettled > 0) {
+    say(
+      `  ${unsettled} launches never said ${FIRST_USABLE} and settled within ${SETTLE_DEADLINE_MS} ms, and are left out: a checkout from before the panel marked it never does`,
+    );
+  }
+
   say(
     `  ${column(
-      "first paint",
-      build.launches.map((launch) => launch.firstPaint),
+      "first contentful paint",
+      launches.map((launch) => launch.firstContentfulPaint),
     )}`,
   );
   say(
     `  ${column(
       "largest contentful paint",
-      build.launches.map((launch) => launch.lcp),
+      launches.map((launch) => launch.lcp),
     )}`,
   );
   say(
     `  ${column(
       FIRST_USABLE,
-      build.launches.map((launch) => launch.firstUsable),
+      launches.map((launch) => launch.firstUsable),
     )}`,
   );
   say(
@@ -344,9 +404,8 @@ async function main(): Promise<void> {
     return;
   }
 
-  const work = path.resolve(values.work);
-  rmSync(work, { recursive: true, force: true });
-  mkdirSync(work, { recursive: true });
+  mkdirSync(path.resolve(values.work), { recursive: true });
+  const work = mkdtempSync(path.join(path.resolve(values.work), "run-"));
   const checkouts = labeled(values.build ?? ["here=."]);
 
   const builds: Build[] = [...checkouts].map(([label, root]) => ({
@@ -380,6 +439,7 @@ async function main(): Promise<void> {
   for (const server of servers) server.close();
 
   for (const build of builds) reported(build);
+  rmSync(work, { recursive: true, force: true });
 }
 
 await main();
