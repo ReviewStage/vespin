@@ -1165,7 +1165,7 @@ export function InboxPane({
     if (newThread === undefined) return undefined;
 
     return () => {
-      control.onDropUndelivered(key);
+      if (!fromDevice) control.onDropUndelivered(key);
       void startThread(newThread, control, item, { text, attachments, clientKey: key }, instantIn);
     };
   };

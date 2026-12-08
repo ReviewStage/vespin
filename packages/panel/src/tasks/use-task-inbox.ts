@@ -115,6 +115,10 @@ type PooledMessage = PoolKindRows[typeof POOL_KIND.MESSAGE];
 
 const NO_UNSENT: readonly PooledMessage[] = [];
 
+function keyOf(row: PooledMessage): string {
+  return row.clientKey ?? row.id;
+}
+
 function askedOn(row: PooledMessage): string {
   return row.startedFrom?.itemId ?? row.itemId ?? row.id;
 }
@@ -141,19 +145,19 @@ function outboxUndelivered(
     const { refused } = row;
 
     if (refused === undefined) return [];
-    const attachments = sentAttachments(row) ?? [];
+    const unheard = refused.failure === AGENT_CALL_FAILURE.UNANSWERED;
 
     return [
       {
-        key: row.clientKey ?? row.id,
+        key: keyOf(row),
         taskId,
         itemId: askedOn(row),
         text: row.text,
-        attachments,
-        files: attachments.length,
+        attachments: sentAttachments(row) ?? [],
+        files: row.attachments.length,
         ...(row.answers === null ? undefined : { answers: row.answers }),
         at: row.createdAt,
-        why: messageFailureWords(refused.failure),
+        why: unheard ? UNHEARD_UNDELIVERED : messageFailureWords(refused.failure),
         failed: refused,
         ...(row.startedFrom === undefined ? undefined : { startsThread: true as const }),
       },
@@ -162,7 +166,7 @@ function outboxUndelivered(
 }
 
 function outboxItemOf(rows: readonly PooledMessage[], key: string): string | undefined {
-  return rows.find((row) => (row.clientKey ?? row.id) === key)?.itemId ?? undefined;
+  return rows.find((row) => keyOf(row) === key)?.itemId ?? undefined;
 }
 
 const refusedStartsKept = new Set<string>();
@@ -801,6 +805,7 @@ export function useHeldTaskInbox(input: {
     (item: InboxItem, reply: QueuedReply, taken?: () => void) => {
       const ours = (each: QueuedReply) => each.params.clientKey === reply.params.clientKey;
       const askedOn = taskId;
+      const keptOn = draftsOn;
       requeue(item.id, (was) => [...was, reply]);
 
       void latest.current
@@ -810,7 +815,21 @@ export function useHeldTaskInbox(input: {
           requeue(item.id, (was) => was.filter((each) => !ours(each)));
 
           if ("failure" in answer) {
-            if (answer.failure !== AGENT_CALL_FAILURE.UNANSWERED) refused(item.id, answer.failure);
+            const kept = unsentNow.current.some((row) => keyOf(row) === reply.params.clientKey);
+
+            if (!kept) {
+              const went = undeliveredOf(reply, keptOn, {
+                why: UNHEARD_UNDELIVERED,
+                failed: answer,
+              });
+
+              writer.update(draftPlace(item, keptOn), (now) =>
+                withTakenBack(now, draftOfUndelivered(item, went)),
+              );
+            }
+
+            if (!kept || answer.failure !== AGENT_CALL_FAILURE.UNANSWERED)
+              refused(item.id, answer.failure);
 
             return;
           }
@@ -825,7 +844,7 @@ export function useHeldTaskInbox(input: {
           taken?.();
         });
     },
-    [refused, taskId, requeue],
+    [refused, taskId, draftsOn, writer, requeue],
   );
 
   const sendHeld = useCallback(

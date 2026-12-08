@@ -11,6 +11,7 @@ import {
 import { FAILURE_FACT } from "@repo/features/failure-facts";
 import { inboxRowOf } from "@repo/features/inbox-digest";
 import { EMPTY_INBOX_DRAFT } from "@repo/features/inbox-draft";
+import { filesLost } from "@repo/features/inbox-undelivered";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -29,7 +30,7 @@ import { POOL_INDEX, POOL_KIND, UNSEQUENCED } from "@repo/host/pool-rows";
 import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test, vi } from "vitest";
-import { useDraftsOwner } from "../composer-drafts.js";
+import { DRAFT_PLACE, useDraft, useDraftsOwner } from "../composer-drafts.js";
 import { installShownFailureReporter } from "../failure-report.js";
 import { LiveReadSubscription } from "../live-reads.js";
 import {
@@ -366,6 +367,15 @@ function keepOnDevice(
   });
 }
 
+const ITEM_DRAFT = {
+  kind: DRAFT_PLACE.INBOX,
+  taskId: null,
+  agentId: AGENT,
+  itemId: ITEM.id,
+} as const;
+
+let draftedText = "";
+
 async function ownKeptInbox(
   agents: ReturnType<typeof agentsControl>,
   kept: readonly InboxItem[] | undefined,
@@ -383,6 +393,7 @@ async function ownKeptInbox(
 
   function Card() {
     useDraftsOwner(undefined);
+    draftedText = useDraft(ITEM_DRAFT).draft.text;
     control = useTaskInbox({
       taskId: undefined,
       agentId: AGENT,
@@ -533,7 +544,15 @@ test("on a session that draws messages from the device, an Inbox reply and a thr
     agentsControl({ agentIds: [AGENT] }),
     [ITEM],
     [
-      sent("reply", { itemId: ITEM.id, clientKey: "key-reply", text: "Ship it", refused: refusal }),
+      sent("reply", {
+        itemId: ITEM.id,
+        clientKey: "key-reply",
+        text: "Ship it",
+        refused: refusal,
+        attachments: [
+          { name: "shot.png", mediaType: "image/png", url: "https://files.example/shot.png" },
+        ],
+      }),
       sent("start", {
         itemId: startKey,
         clientKey: startKey,
@@ -553,17 +572,38 @@ test("on a session that draws messages from the device, an Inbox reply and a thr
 
   assert.deepEqual(
     {
-      undelivered: undelivered.map((reply) => [reply.text, reply.startsThread === true]),
+      undelivered: undelivered.map((reply) => [
+        reply.text,
+        reply.startsThread === true,
+        filesLost(reply),
+      ]),
       pending: pendingRepliesOn(inbox().pendingReplies, drawn).map((reply) => reply.text),
       unsent: unsend.mock.calls.at(-1)?.[0],
     },
     {
       undelivered: [
-        ["Ship it", false],
-        ["Split this out", true],
+        ["Ship it", false, true],
+        ["Split this out", true, false],
       ],
       pending: [WORDS],
       unsent: { itemId: startKey, clientKey: startKey },
     },
   );
+});
+
+test("on a session that draws messages from the device, a reply the host never took goes back into the item's draft rather than vanishing", async () => {
+  const inbox = await ownKeptInbox(
+    agentsControl({
+      agentIds: [AGENT],
+      messageInbox: () => Promise.reject(new Error("the host is gone")),
+    }),
+    [ITEM],
+    [],
+  );
+
+  const drawn = inbox().board.open[0] ?? assert.fail("the kept thread");
+  act(() => inbox().onMessage(drawn, { ...EMPTY_INBOX_DRAFT, note: WORDS }));
+  await settle();
+
+  assert.equal(draftedText, WORDS);
 });
