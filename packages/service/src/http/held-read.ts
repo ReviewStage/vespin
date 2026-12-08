@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { SyncTopic } from "@repo/database/sync/notification";
 import { Clock, Duration, Effect, Option } from "effect";
+import type { LookGate } from "../sync/tail.js";
 import { Sync } from "../sync/watch.js";
 
 const CURSOR_CHARS = 32;
@@ -49,6 +50,8 @@ export interface Holding<A> extends Held<A> {
 
 const IGNORE_STANDING = () => undefined;
 
+const UNGATED: Effect.Effect<Option.Option<LookGate>> = Effect.succeedNone;
+
 function heldWhile<A, E, R>(
   read: Effect.Effect<A, E, R>,
   moved: (read: A) => boolean,
@@ -57,12 +60,14 @@ function heldWhile<A, E, R>(
   hold: Duration.Duration,
   edge: ClockEdge<A>,
   stood: (standing: A) => void,
+  gated: Effect.Effect<Option.Option<LookGate>> = UNGATED,
 ): Effect.Effect<Option.Option<Held<A>>, E, R> {
   const again = Effect.withTracerEnabled(read, false);
 
   return Effect.scoped(
     Effect.gen(function* () {
       const watch = yield* (yield* Sync).watch(topics, poll);
+      const gate = yield* gated;
       const woken = new Set<string>();
       let heardAt = Option.none<number>();
       let standing = yield* read;
@@ -82,6 +87,9 @@ function heldWhile<A, E, R>(
 
         for (const txid of Option.getOrElse(heard, () => NO_TXIDS)) woken.add(txid);
         heardAt = Option.isSome(heard) ? yield* watch.heardAt : Option.none();
+
+        if (Option.isSome(heard) && Option.isSome(gate) && (yield* gate.value.unmoved(heard.value)))
+          continue;
         standing = yield* again;
         stood(standing);
       }
@@ -108,6 +116,7 @@ export function heldOrStanding<A, E, R>(
   topics: readonly SyncTopic[],
   poll: Duration.Duration,
   hold: Duration.Duration,
+  gated: Effect.Effect<Option.Option<LookGate>> = UNGATED,
 ): Effect.Effect<Holding<A>, E, R> {
   return Effect.suspend(() => {
     let last = Option.none<A>();
@@ -119,9 +128,18 @@ export function heldOrStanding<A, E, R>(
       heardAt: Option.none(),
     });
 
-    const held = heldWhile(read, moved, topics, poll, hold, NO_CLOCK_EDGE, (standing) => {
-      last = Option.some(standing);
-    });
+    const held = heldWhile(
+      read,
+      moved,
+      topics,
+      poll,
+      hold,
+      NO_CLOCK_EDGE,
+      (standing) => {
+        last = Option.some(standing);
+      },
+      gated,
+    );
 
     return Effect.flatMap(held, (woken) => {
       if (Option.isSome(woken)) return Effect.succeed({ ...woken.value, moved: true });
