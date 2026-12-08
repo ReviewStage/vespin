@@ -11,6 +11,11 @@ import { TaskBanner } from "./task-banner.js";
 
 const ASKER_UNLISTED = "An agent";
 
+const ASK_BANNER_WORDS = {
+  ASKING: { said: " asks “", action: "Answer" },
+  WROTE: { said: " wrote “", action: "Open" },
+} as const;
+
 export function useAskBanner(
   tasks: Pick<TasksControl, "agents">,
   task: TaskSummary | undefined,
@@ -21,11 +26,13 @@ export function useAskBanner(
 
   if (task === undefined || ask === undefined || openPlace === undefined) return null;
 
+  const said = ask.asking ? ASK_BANNER_WORDS.ASKING : ASK_BANNER_WORDS.WROTE;
+
   const answer = () =>
     openPlace({ kind: LINK_DESTINATION.INBOX_ITEM, taskId: task.id, itemId: ask.itemId });
 
   return (
-    <TaskBanner action={{ label: <ReplayUnmask>Answer</ReplayUnmask>, onPress: answer }}>
+    <TaskBanner action={{ label: <ReplayUnmask>{said.action}</ReplayUnmask>, onPress: answer }}>
       <ReplayUnmask>
         {"Waiting on you: "}
         <ReplayMask>
@@ -39,7 +46,7 @@ export function useAskBanner(
             />
           )}
         </ReplayMask>
-        {" asks “"}
+        {said.said}
         <ReplayMask>{ask.words}</ReplayMask>
         {"”"}
       </ReplayUnmask>

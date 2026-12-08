@@ -155,13 +155,13 @@
   }
 
   :is(.ui-list[data-density="dense"] > .ui-list-row, .ui-list-row[data-density="dense"])
-    .ui-list-row-text:has(> .ui-list-row-description [role="alert"]) {
+    .ui-list-row-text:has(> .ui-list-row-description :is([role="alert"], .ui-ask-words)) {
     flex-wrap: wrap;
     padding-block: var(--ui-space-6);
   }
 
   :is(.ui-list[data-density="dense"] > .ui-list-row, .ui-list-row[data-density="dense"])
-    .ui-list-row-description:has([role="alert"]) {
+    .ui-list-row-description:has(:is([role="alert"], .ui-ask-words)) {
     flex-basis: 100%;
   }
 

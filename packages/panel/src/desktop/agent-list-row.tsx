@@ -243,7 +243,7 @@ export function AgentListRow({
       <AgentGlyph agent={agent} />
     );
 
-  const ask = useAgentAsk(agent.id);
+  const ask = useAgentAsk(waits > 0 ? agent.id : undefined);
   const waiting = <WaitingCount count={waits + asked} />;
 
   const working =
