@@ -15,11 +15,13 @@ import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { RUN_PROFILE } from "@repo/host/app-state";
 import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
+import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { agentTab, pageTab } from "@repo/ui/tab-strip-model";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, test } from "vitest";
 import { useAgentRoute } from "../agent-route.js";
+import { runAppCommand } from "../app-commands.js";
 import { type InboxRoute, useInboxRoute } from "../inbox-route.js";
 import { useLinkReads } from "../places/link-reads.js";
 import { usePlaceArrivals } from "../places/place-binding.js";
@@ -210,10 +212,11 @@ const BILLING_EXPORT = "1a7b3d5f-9c2e-4f40-8b68-2d3e4f5a6b71";
 
 const IDLE_RUN = { fixtureMode: false, profile: "idle" };
 
-function mountTab(listed: TasksView = LISTED, run = IDLE_RUN) {
+function mountTab(listed: TasksView = LISTED, run = IDLE_RUN, drawsPage = false) {
   let control: TasksControl | undefined;
   let inbox: InboxRoute | undefined;
   let tasks = listed;
+  const drawn: (string | undefined)[] = [];
 
   function Probe() {
     const placeLeave = usePlaceLeave();
@@ -243,8 +246,9 @@ function mountTab(listed: TasksView = LISTED, run = IDLE_RUN) {
       landIn: () => false,
     }).control;
     inbox = useInboxRoute();
+    drawn.push(control.activeTaskId);
 
-    return null;
+    return drawsPage ? createElement(DesktopTasks, { looks: NO_LOOKS, tasks: control }) : null;
   }
 
   const container = document.body.appendChild(document.createElement("div"));
@@ -258,6 +262,9 @@ function mountTab(listed: TasksView = LISTED, run = IDLE_RUN) {
     router,
     control: () => control ?? assert.fail("the tab stands"),
     inbox: () => inbox ?? assert.fail("the Inbox's route stands"),
+    drawnFrom: (at: number) =>
+      drawn.slice(at).filter((taskId, index, all) => index === 0 || all[index - 1] !== taskId),
+    draws: () => drawn.length,
     list: (next: TasksView) => {
       tasks = next;
       act(draw);
@@ -345,6 +352,48 @@ test("a task opened from a list in a wide room lands on its details, not on an a
   await settle();
 
   assert.equal(tab.control().mainTabs.tab, MAIN_TAB.OVERVIEW);
+});
+
+const BILLING_ROW = { ...ROW, id: BILLING_EXPORT, workspaceId: ACME.id, name: "Billing export" };
+
+const ALERTS_OPEN = { ...LISTED, tasks: [...LISTED.tasks, BILLING_ROW], activeTaskId: "alerts" };
+
+test("a pressed task draws before the service answers its select, and the open task's keys act on it, not on the task left", async () => {
+  const settled: string[] = [];
+  handState({}, { tasks: ALERTS_OPEN });
+  fakeActPort({
+    ...fakeActPortCalls(),
+    [ACT_KIND.TASKS_SELECT]: () => new Promise<boolean>(() => undefined),
+    [ACT_KIND.TASKS_SET_STANDING]: ({ taskId }) => {
+      settled.push(taskId);
+
+      return Promise.resolve(true);
+    },
+  });
+
+  const tab = mountTab(ALERTS_OPEN, IDLE_RUN, true);
+  await settle();
+  act(() => tab.control().onSelect(BILLING_EXPORT));
+
+  assert.equal(tab.control().activeTaskId, BILLING_EXPORT);
+  assert.equal(document.querySelector("h1")?.textContent, BILLING_ROW.name);
+  act(() => assert.ok(runAppCommand(APP_COMMAND.MARK_TASK_DONE)));
+  await settle();
+
+  assert.deepEqual(settled, [BILLING_EXPORT]);
+});
+
+test("a select the service refuses draws the task left again, and no other task between", async () => {
+  handState({}, { tasks: ALERTS_OPEN });
+  fakeActPort({ ...fakeActPortCalls(), [ACT_KIND.TASKS_SELECT]: () => Promise.resolve(false) });
+
+  const tab = mountTab(ALERTS_OPEN);
+  await settle();
+  const pressedAt = tab.draws();
+  act(() => tab.control().onSelect(BILLING_EXPORT));
+  await settle();
+
+  assert.deepEqual(tab.drawnFrom(pressedAt), [BILLING_EXPORT, "alerts"]);
 });
 
 test("a link to a Manager's page opened from elsewhere opens the page beside the Manager's chat", async () => {

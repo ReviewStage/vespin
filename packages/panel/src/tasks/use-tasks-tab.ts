@@ -414,6 +414,13 @@ export function taskMoveMutation(run: (asked: TaskMoveAsk) => Promise<boolean>) 
 
 type TaskMoveMutation = ReturnType<typeof taskMoveMutation>;
 
+function drawnTasksView(hosted: TasksView, drawn: string | undefined): TasksView {
+  if (hosted.activeTaskId === drawn) return hosted;
+  const { activeTaskId: _hosted, ...rest } = hosted;
+
+  return drawn === undefined ? rest : { ...rest, activeTaskId: drawn };
+}
+
 function switchedNote(workspace: string): string {
   return `Switched to ${workspace}`;
 }
@@ -598,7 +605,11 @@ export function useTasksTab(input: {
 
   const fixture = tasksFixture?.fixtureTasksView(input.run);
   const boundForGood = fixture !== undefined && tasksFixture?.fixtureOpensTasks(input.run) !== true;
-  const viewed = fixture ?? input.tasks;
+  const hosted = fixture ?? input.tasks;
+  const openTaskId = hosted.activeTaskId;
+  const { boundFor, ask, boundNow, boundForNow } = useTaskAsk(openTaskId);
+  const hostDraws = boundFor === openTaskId;
+  const viewed = useMemo(() => drawnTasksView(hosted, boundFor), [hosted, boundFor]);
   const accountSignedIn = input.signedIn;
   const [drafts, setDrafts] = useState<TaskNames>(new Map());
 
@@ -1071,10 +1082,10 @@ export function useTasksTab(input: {
 
   const reportedAgent = useRef<string | null | undefined>(undefined);
   useEffect(() => {
-    if (reportedAgent.current === shownAgent) return;
+    if (!hostDraws || reportedAgent.current === shownAgent) return;
     reportedAgent.current = shownAgent;
     tellShown({ agentId: shownAgent });
-  }, [shownAgent, tellShown]);
+  }, [hostDraws, shownAgent, tellShown]);
 
   const warmAgent =
     shownAgent ??
@@ -1084,8 +1095,6 @@ export function useTasksTab(input: {
   const warmHeld = warmableAgent(agents.rows.held?.find((agent) => agent.id === warmAgent));
   useWarmAgent(warmListed || warmHeld ? warmAgent : undefined);
 
-  const openTaskId = viewed.activeTaskId;
-  const { boundFor, ask, boundNow, boundForNow } = useTaskAsk(openTaskId);
   useQuery(heldTaskQuery(boundForGood ? undefined : boundFor));
 
   const pointedHold = useRef<{ readonly taskId: string; readonly release: () => void } | undefined>(
@@ -2572,7 +2581,7 @@ export function useTasksTab(input: {
   );
 
   const taskOnScreen = stateShown && page === TASKS_PAGE.TASK && !overPlan && !historyRoute.open;
-  useTaskOpenSpan(openedTaskId, taskOnScreen, openTaskDocument);
+  useTaskOpenSpan(openTaskId, taskOnScreen, openTaskDocument);
 
   const pinnedHere = (tab: StripTab) => {
     const pin = stripTabPin(tab);
