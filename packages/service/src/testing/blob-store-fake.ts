@@ -1,4 +1,4 @@
-import { ATTACHMENT_BODY, type AttachmentBody } from "@repo/database/models/attachment-body";
+import type { AttachmentBody } from "@repo/database/models/attachment-body";
 import { Clock, Effect, Layer, Option } from "effect";
 import { assertPresignLifetime, BLOB_STORE_OPERATION, BlobStore } from "../storage/blob-store.js";
 
@@ -100,7 +100,6 @@ export function memoryBlobStore(): MemoryBlobStore {
   });
 
   const bytesOf = (body: AttachmentBody) => {
-    if (body.kind === ATTACHMENT_BODY.INLINE) return body.bytes;
     const found = objects.get(body.blobKey);
 
     if (found === undefined)
