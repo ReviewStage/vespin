@@ -1357,3 +1357,31 @@ it.effect("a coalesced write redraws its change beside it from the input it now 
     assert.equal(tags.rows()[0]?.name, "first + second");
   }).pipe(Effect.scoped),
 );
+
+it.effect(
+  "an index a kind builds later waits for the first draw, then builds once the delay after it runs",
+  () =>
+    Effect.gen(function* () {
+      const drawn = yield* Deferred.make<void>();
+
+      const pool = yield* entityPool({
+        mintKey: () => "key",
+        replayRefused: Effect.void,
+        drawn: Deferred.await(drawn),
+      });
+
+      const NAMED = { ...ROW, indexed: [{ field: (row: Row) => row.name, later: true as const }] };
+      const collection = yield* pool.collection(NAMED);
+
+      yield* TestClock.adjust(Duration.seconds(30));
+      assert.equal(collection.indexes.size, 0, "nothing is built before the first draw");
+
+      yield* Deferred.succeed(drawn, undefined);
+      yield* TestClock.adjust(Duration.seconds(4));
+      assert.equal(collection.indexes.size, 0, "nothing is built before the delay runs");
+
+      yield* TestClock.adjust(Duration.seconds(1));
+      yield* settled;
+      assert.equal(collection.indexes.size, 1);
+    }).pipe(Effect.scoped),
+);

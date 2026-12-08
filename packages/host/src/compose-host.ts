@@ -462,6 +462,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
             replayRefused: Effect.sync(() => offlineRefused.raise()),
             holder: accountId,
             store: local === undefined ? undefined : switches.kept(local.store),
+            drawn: yield* FirstDrawn,
           }
         : undefined,
     );

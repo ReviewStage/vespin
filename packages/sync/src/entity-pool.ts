@@ -39,6 +39,8 @@ export const QUEUE_BOUND = 200;
 
 const INDEXED_LATER = Duration.seconds(5);
 
+const INDEXED_UNDRAWN = Duration.minutes(1);
+
 export interface StoredKind {
   readonly name: string;
   readonly version: number;
@@ -307,6 +309,7 @@ export interface PoolOptions {
   readonly replayRefused: Effect.Effect<void>;
   readonly holder?: (() => string | undefined) | undefined;
   readonly store?: PoolStore | undefined;
+  readonly drawn?: Effect.Effect<void> | undefined;
 }
 
 export interface StandingRows<Row extends object> {
@@ -2115,6 +2118,29 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
 
     const memoryKinds = new Map<object, unknown>();
     const storedKinds = new WeakMap<CollectionsStore, Map<object, unknown>>();
+    const indexedLater = new WeakMap<Map<object, unknown>, Deferred.Deferred<void>>();
+
+    const laterOf = (place: KindPlace) =>
+      Effect.suspend(() => {
+        const standing = indexedLater.get(place.kinds);
+
+        if (standing !== undefined) return Effect.succeed(standing);
+        const later = Deferred.makeUnsafe<void>();
+        indexedLater.set(place.kinds, later);
+
+        const drawn = Effect.raceFirst(
+          options?.drawn ?? Effect.void,
+          Effect.sleep(INDEXED_UNDRAWN),
+        );
+
+        return Effect.as(
+          Effect.forkIn(
+            Effect.andThen(drawn, Effect.delay(Deferred.succeed(later, undefined), INDEXED_LATER)),
+            place.scope,
+          ),
+          later,
+        );
+      });
 
     const placeOf = (stored: StoredKind | undefined): KindPlace => {
       const collections = stored === undefined ? undefined : options?.store?.collections?.();
@@ -2227,7 +2253,9 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
 
                   yield* later === undefined
                     ? built
-                    : Effect.forkScoped(Effect.delay(built, INDEXED_LATER));
+                    : Effect.flatMap(laterOf(place), (indexed) =>
+                        Effect.forkScoped(Effect.andThen(Deferred.await(indexed), built)),
+                      );
                 }
 
                 const drawn = yield* syncedCollection(kind.key);
