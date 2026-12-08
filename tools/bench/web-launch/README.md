@@ -54,8 +54,8 @@ pnpm --filter @repo/bench web-launch -- --tasks 3240 --agents 4831 --runs 20
 - **`--statements`:** prints every SQL statement of the last launch up to
   the draw, with its start, its round trip, and its rows.
 - **`--profile <dir>`:** takes a CPU profile of the page and of each OPFS
-  worker through each counted launch, and reports where the time between the
-  database opening and the list drawn went: by kind of code, by function
+  worker through each counted launch, and reports where the time from the
+  database ready to the list drawn went: by kind of code, by function
   (mapped through the page's source maps), and by the nearest frame of
   Vespin's own. `--report <dir>` reports a profile folder again without
   launching. Profiling slows a launch by about half, so time without it.

@@ -237,8 +237,8 @@ const rawDiskIn = (directory: string, watch: RawWatch = {}): RawDisk<RawFile> =>
     return {
       primitives,
       close: async () => {
-        watch.closed?.(path);
         await primitives.close();
+        watch.closed?.(path);
       },
     };
   },
