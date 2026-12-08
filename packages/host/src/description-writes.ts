@@ -28,13 +28,13 @@ type EditWritten = Written<FieldChange<Task>, TasksEditAnswer> | Refused<TasksEd
 
 type RestoreWritten = Written<FieldChange<Task>, TasksRestoreAnswer> | Refused<TasksRestoreAnswer>;
 
-export const restoreInputSchema = Schema.Struct({
+const restoreInputSchema = Schema.Struct({
   taskId: Schema.NonEmptyString,
   seq: descriptionRevisionSeqSchema,
   body: Schema.optionalKey(Schema.String),
 });
 
-export type RestoreInput = typeof restoreInputSchema.Type;
+type RestoreInput = typeof restoreInputSchema.Type;
 
 export interface DescriptionWritesDependencies {
   readonly edit: (
