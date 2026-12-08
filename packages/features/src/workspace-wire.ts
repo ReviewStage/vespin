@@ -244,8 +244,6 @@ const machineRunningAgentSchema = EffectSchema.Struct({
   taskId: EffectSchema.NullOr(EffectSchema.String),
 });
 
-export type MachineRunningAgent = typeof machineRunningAgentSchema.Type;
-
 export const workspaceMachinesAnswerSchema = EffectSchema.Struct({
   machines: EffectSchema.Array(
     EffectSchema.Struct({
