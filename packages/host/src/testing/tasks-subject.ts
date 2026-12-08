@@ -1582,9 +1582,16 @@ export function fakeService(tasks: Task[]): FakeService {
           }
 
           const rows = polledLive<"tasks" | "agents">(["tasks", "agents"]);
-          rows.set(bound(now()));
+          const delay = service.setsDelayed;
+          const delayed = delay?.read === read.name && delay.id === params.workspaceId;
 
-          return Effect.succeed(rows.first());
+          if (delayed) service.setsDelayed = undefined;
+
+          return Effect.map(delayed ? delay.until : Effect.void, () => {
+            rows.set(bound(now()));
+
+            return rows.first();
+          });
         }
 
         if (read.name === PERSON_PAGE_READ.name) {

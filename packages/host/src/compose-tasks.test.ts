@@ -2367,6 +2367,50 @@ it.effect(
     }).pipe(Effect.scoped, Effect.provide(SYNCED_PLATFORM)),
 );
 
+it.effect(
+  "a settled task deleted while an older page is read stays out of the run kept for a relaunch",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-settled-");
+      const finished = finishedRun(SETTLED_PAGE_SIZE + 2);
+      const service = fakeService([OPEN_TASK, ...finished]);
+      const before = yield* settledLaunch(directory, service, true);
+      yield* before.tasks.acts.TASKS_SETTLED_FOLLOW.hold(SETTLED_PAGE);
+      const first = yield* before.call("TASKS_SETTLED_PAGE", SETTLED_PAGE);
+      yield* before.settled;
+      assert.ok("next" in first && first.next !== undefined);
+
+      const late = yield* Deferred.make<void>();
+
+      service.setsDelayed = {
+        read: TASK_PAGE_READ.name,
+        id: SETTLED_PAGE.workspaceId,
+        until: Deferred.await(late),
+      };
+
+      const pressed = yield* Effect.forkChild(
+        before.call("TASKS_SETTLED_PAGE", { ...SETTLED_PAGE, before: first.next }),
+      );
+
+      yield* before.settled;
+      service.tasks = [OPEN_TASK, ...finished.slice(0, -1)];
+      service.setsMoved();
+      yield* followedPoll(before);
+      yield* Deferred.succeed(late, undefined);
+      yield* Fiber.join(pressed);
+      yield* followedPoll(before);
+      yield* before.quit;
+
+      service.settledPageFails = true;
+      const after = yield* settledLaunch(directory, service, true);
+      yield* after.call("TASKS_SETTLED_PAGE", SETTLED_PAGE);
+      yield* after.settled;
+      assert.ok(after.names()?.includes("Finished 50"));
+      assert.ok(!after.names()?.includes("Finished 51"));
+      yield* after.quit;
+    }).pipe(Effect.scoped, Effect.provide(SYNCED_PLATFORM)),
+);
+
 it.effect.each([
   [
     "fails",
