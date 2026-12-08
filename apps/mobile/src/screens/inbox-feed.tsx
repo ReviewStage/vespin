@@ -508,6 +508,12 @@ function useCardDrawing(
   );
 }
 
+interface LineMarking {
+  accepted: { readonly line: NewLine; readonly pick: number };
+  shown: number;
+  picks: number;
+}
+
 function TaskThreadCard({
   entry,
   doors,
@@ -561,14 +567,7 @@ function TaskThreadCard({
 
   const files = useThreadMedia(item.id, media, pending);
 
-  const marking = useRef<
-    | {
-        accepted: { readonly line: NewLine; readonly pick: number };
-        shown: number;
-        picks: number;
-      }
-    | undefined
-  >(undefined);
+  const markings = useRef(new Map<string, LineMarking>());
 
   const { onOpenItem, opened } = doors;
 
@@ -601,13 +600,13 @@ function TaskThreadCard({
             const line =
               whole && message.id === rootMessage?.id ? null : { id: message.id, at: message.at };
 
-            marking.current ??= {
+            const standing = markings.current.get(entry.key) ?? {
               accepted: { line: doors.newLines.line(entry.key, false, null), pick: 0 },
               shown: 0,
               picks: 0,
             };
 
-            const standing = marking.current;
+            markings.current.set(entry.key, standing);
             standing.picks += 1;
             const pick = standing.picks;
             standing.shown = pick;
@@ -1469,14 +1468,28 @@ export function InboxFeedList({
   const entries = useMemo(() => sections.flatMap((section) => section.entries), [sections]);
   const { inView, opened } = useFeedViewReads(entries);
   const remind = useMemo(() => ({ messageMenu, removeDue }), [messageMenu, removeDue]);
-  const [newLines, setNewLines] = useState(newLineHolds);
+  const [heldLines, setHeldLines] = useState(newLineHolds);
+  const linesNow = useRef(heldLines);
   const [reminders, setReminders] = useState(heldReminders);
   const [shownReplies, setShownReplies] = useState(shownHolds);
   const [shownLines, setShownLines] = useState(shownHolds);
 
+  const newLines: NewLineHolds = useMemo(
+    () => ({
+      line: (key, ready, fresh) => linesNow.current.line(key, ready, fresh),
+      move: (key, line) => {
+        linesNow.current.move(key, line);
+        setHeldLines((now) => ({ ...now }));
+      },
+    }),
+    [heldLines],
+  );
+
   useFocusEffect(
     useCallback(() => {
-      setNewLines(newLineHolds());
+      const fresh = newLineHolds();
+      linesNow.current = fresh;
+      setHeldLines(fresh);
       setReminders(heldReminders());
       setShownReplies(shownHolds());
       setShownLines(shownHolds());
