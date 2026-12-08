@@ -69,6 +69,11 @@ export interface SlackManagerAppManifest {
     readonly agent_view: {
       readonly agent_description: string;
     };
+    readonly app_home: {
+      readonly home_tab_enabled: boolean;
+      readonly messages_tab_enabled: boolean;
+      readonly messages_tab_read_only_enabled: boolean;
+    };
   };
   readonly oauth_config: {
     readonly redirect_urls: readonly string[];
@@ -123,6 +128,11 @@ export function slackManagerAppManifest(
     features: {
       bot_user: { display_name: name, always_online: true },
       agent_view: { agent_description: about.slice(0, SLACK_MANIFEST_LIMIT.AGENT_DESCRIPTION) },
+      app_home: {
+        home_tab_enabled: false,
+        messages_tab_enabled: true,
+        messages_tab_read_only_enabled: false,
+      },
     },
     oauth_config: {
       redirect_urls: [`${input.origin}${slackManagerOAuthPath(input.agentId)}`],

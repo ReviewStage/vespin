@@ -21,6 +21,11 @@ describe("slackManagerAppManifest", () => {
       features: {
         bot_user: { display_name: "Charles (Vespin)", always_online: true },
         agent_view: { agent_description: "Charles, a Vespin Manager." },
+        app_home: {
+          home_tab_enabled: false,
+          messages_tab_enabled: true,
+          messages_tab_read_only_enabled: false,
+        },
       },
       oauth_config: {
         redirect_urls: [`${ORIGIN}/api/slack/managers/${AGENT_ID}/oauth`],
