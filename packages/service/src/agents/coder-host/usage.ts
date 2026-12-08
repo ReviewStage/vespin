@@ -1,9 +1,5 @@
 import type { TurnUsageRow } from "@repo/database/models/agent-store";
-import {
-  type UsageShare,
-  type UsageTotals,
-  usageSharesOf,
-} from "@repo/database/models/conversation-usage";
+import { type UsageShare, usageSharesOf } from "@repo/database/models/conversation-usage";
 import type { AgentUsage } from "@repo/features/agent-wire";
 import { type OfferedModel, tokensCostUsd } from "../../providers/model-catalog.js";
 
@@ -32,25 +28,11 @@ export function costOfTurns(
   return costOfShares(rows.flatMap(usageSharesOf), offered);
 }
 
-export function usageOfTotals(
-  totals: UsageTotals,
-  offered: readonly OfferedModel[],
-): AgentUsage | undefined {
-  if (totals.whole.turns === 0) return undefined;
-  const costUsd = costOfShares(totals.shares, offered);
-
-  return {
-    inputTokens: totals.whole.inputTokens,
-    outputTokens: totals.whole.outputTokens,
-    cachedInputTokens: totals.whole.cachedInputTokens,
-    ...(costUsd === undefined ? undefined : { costUsd: Number(costUsd.toFixed(USD_DECIMALS)) }),
-  };
-}
-
 export function usageOfTurns(
   rows: readonly TurnUsageRow[],
   offered: readonly OfferedModel[],
 ): AgentUsage | undefined {
+  if (rows.length === 0) return undefined;
   let inputTokens = 0;
   let outputTokens = 0;
   let cachedInputTokens = 0;
@@ -61,11 +43,12 @@ export function usageOfTurns(
     cachedInputTokens += row.usage.cachedInputTokens;
   }
 
-  return usageOfTotals(
-    {
-      whole: { turns: rows.length, inputTokens, outputTokens, cachedInputTokens },
-      shares: rows.flatMap(usageSharesOf),
-    },
-    offered,
-  );
+  const costUsd = costOfTurns(rows, offered);
+
+  return {
+    inputTokens,
+    outputTokens,
+    cachedInputTokens,
+    ...(costUsd === undefined ? undefined : { costUsd: Number(costUsd.toFixed(USD_DECIMALS)) }),
+  };
 }

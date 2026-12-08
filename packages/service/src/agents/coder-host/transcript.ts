@@ -19,7 +19,6 @@ import {
   turnUsagesOf,
   untitledDelegationsSince,
 } from "@repo/database/models/agent-store";
-import { conversationUsageOf } from "@repo/database/models/conversation-usage";
 import { latestDeviceAgentLaunch } from "@repo/database/models/device-agent-store";
 import { childConversationId } from "@repo/database/models/ids";
 import {
@@ -95,7 +94,7 @@ import {
   statusClockEdge,
   statusOfStanding,
 } from "./status.js";
-import { usageOfTotals, usageOfTurns } from "./usage.js";
+import { usageOfTurns } from "./usage.js";
 
 const CURSOR_SEPARATOR = ":";
 
@@ -459,20 +458,6 @@ const switchReachOf = (target: ConversationTarget, own: OwnAgent | undefined) =>
     ),
   );
 
-const keptUsageOf = (target: ConversationTarget) =>
-  Effect.flatMap(
-    conversationUsageOf(target.userId, target.conversationId),
-    Option.match({
-      onSome: (totals) =>
-        Effect.succeed((offered: readonly OfferedModel[]) => usageOfTotals(totals, offered)),
-      onNone: () =>
-        Effect.map(
-          turnUsagesOf(target.userId, target.conversationId),
-          (rows) => (offered: readonly OfferedModel[]) => usageOfTurns(rows, offered),
-        ),
-    }),
-  );
-
 const withUsage = (
   target: ConversationTarget,
   tools: ToolSet,
@@ -485,7 +470,7 @@ const withUsage = (
     const catalog = yield* ModelCatalog;
 
     const {
-      kept,
+      rows,
       offered,
       routing,
       held,
@@ -497,7 +482,7 @@ const withUsage = (
       switchReach,
     } = yield* Effect.all(
       {
-        kept: gate(keptUsageOf(target)),
+        rows: gate(turnUsagesOf(target.userId, target.conversationId)),
         offered: catalog.read.pipe(Effect.orElseSucceed((): readonly OfferedModel[] => [])),
         routing: gate(routingOf(target, own)),
         held: gate(heldContextOf(target, own)),
@@ -534,7 +519,7 @@ const withUsage = (
         ? null
         : routing.value.subscriptionId;
 
-    const priced = kept(offered);
+    const priced = usageOfTurns(rows, offered);
     const usage = priced === undefined || payer === null ? priced : { ...priced, payer };
     const context = contextOf(held, routing, withGeminiModels(offered));
 

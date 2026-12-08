@@ -1,8 +1,8 @@
-import { bigint, index, integer, pgTable, text, unique, uuid } from "drizzle-orm/pg-core";
+import { doublePrecision, index, integer, pgTable, text, unique, uuid } from "drizzle-orm/pg-core";
 import { user } from "./auth.js";
 import { conversations } from "./storage.js";
 
-const tokens = (name: string) => bigint(name, { mode: "number" }).notNull();
+const tokens = (name: string) => doublePrecision(name).notNull();
 
 export const conversationUsage = pgTable(
   "conversation_usage",

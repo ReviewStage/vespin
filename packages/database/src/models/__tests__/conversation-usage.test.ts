@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { TURN_ORIGIN, TURN_STATUS, type TurnStatus } from "@repo/wire";
 import { eq } from "drizzle-orm";
-import { Effect, Option } from "effect";
+import { Effect } from "effect";
 import { Database } from "../../core/query.js";
 import { user } from "../../schemas/auth.js";
 import { conversations, type StoredTurnUsage, turns } from "../../schemas/storage.js";
@@ -101,26 +101,27 @@ const endedTurn = (
   });
 
 const keptOf = (userId: string, conversationId: string) =>
-  Effect.map(
-    conversationUsageOf(userId, conversationId),
-    Option.map(({ whole, shares }) => ({
-      whole,
-      shares: [...shares].sort((a, b) => String(a.model).localeCompare(String(b.model))),
-    })),
-  );
+  Effect.map(conversationUsageOf(userId, conversationId), ({ whole, shares }) => ({
+    whole,
+    shares: [...shares].sort((a, b) => String(a.model).localeCompare(String(b.model))),
+  }));
 
 const spending = Effect.gen(function* () {
   const db = yield* Database;
   const [ada, grace] = [yield* openAccount, yield* openAccount];
   const adas = yield* openAgentConversation(ada, yield* openWorkspace(ada));
-  const worker = randomUUID();
+  const [worker, unended] = [randomUUID(), randomUUID()];
 
-  yield* db.insert(conversations).values({
-    id: worker,
-    userId: ada,
-    kind: CONVERSATION_KIND.AGENT,
-    parentConversationId: adas,
-  });
+  yield* db.insert(conversations).values(
+    [worker, unended].map((id) => ({
+      id,
+      userId: ada,
+      kind: CONVERSATION_KIND.AGENT,
+      parentConversationId: adas,
+    })),
+  );
+
+  yield* turnOf(ada, unended, TURN_STATUS.SETTLED, SONNET, counts(10, 1, 0));
 
   yield* turnOf(ada, adas, TURN_STATUS.SETTLED, OPUS, counts(100, 10, 20));
 
@@ -137,57 +138,57 @@ const spending = Effect.gen(function* () {
     ],
   });
 
-  yield* endedTurn(ada, adas, `${OPUS}-fast`, counts(50, 5, 0), true);
+  yield* endedTurn(ada, adas, `${OPUS}-fast`, counts(50, 5.5, 0), true);
 
   return { ada, grace, adas, worker, first };
 });
 
 it.layer(getTestDB())("a conversation's kept usage", (it) => {
-  it.effect(
-    "sums its own turns, those ended before it was kept, and its workers', by priced model",
-    () =>
-      Effect.gen(function* () {
-        const { ada, adas, worker } = yield* spending;
+  it.effect("sums its own turns and its workers', kept or not yet kept, by priced model", () =>
+    Effect.gen(function* () {
+      const { ada, adas, worker } = yield* spending;
 
-        assert.deepStrictEqual(
-          yield* keptOf(ada, adas),
-          Option.some({
-            whole: { turns: 4, inputTokens: 2_050, outputTokens: 305, cachedInputTokens: 820 },
-            shares: [
-              {
-                model: OPUS,
-                inputTokens: 1_650,
-                outputTokens: 265,
-                cachedInputTokens: 320,
-                cacheWriteTokens: 100,
-              },
-              {
-                model: SONNET,
-                inputTokens: 400,
-                outputTokens: 40,
-                cachedInputTokens: 400,
-                cacheWriteTokens: 0,
-              },
-            ],
-          }),
-        );
+      assert.deepStrictEqual(yield* keptOf(ada, adas), {
+        whole: { turns: 5, inputTokens: 2_060, outputTokens: 306.5, cachedInputTokens: 820 },
+        shares: [
+          {
+            model: OPUS,
+            inputTokens: 1_650,
+            outputTokens: 265.5,
+            cachedInputTokens: 320,
+            cacheWriteTokens: 100,
+          },
+          {
+            model: SONNET,
+            inputTokens: 410,
+            outputTokens: 41,
+            cachedInputTokens: 400,
+            cacheWriteTokens: 0,
+          },
+        ],
+      });
 
-        assert.deepStrictEqual(
-          Option.map(yield* keptOf(ada, worker), ({ whole }) => whole),
-          Option.some({ turns: 1, inputTokens: 900, outputTokens: 90, cachedInputTokens: 500 }),
-        );
-      }),
+      assert.deepStrictEqual((yield* keptOf(ada, worker)).whole, {
+        turns: 1,
+        inputTokens: 900,
+        outputTokens: 90,
+        cachedInputTokens: 500,
+      });
+    }),
   );
 
   it.effect("is read by no one but its own member", () =>
     Effect.gen(function* () {
       const { grace, adas } = yield* spending;
 
-      assert.ok(Option.isNone(yield* conversationUsageOf(grace, adas)));
+      assert.deepStrictEqual(yield* conversationUsageOf(grace, adas), {
+        whole: { turns: 0, inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 },
+        shares: [],
+      });
     }),
   );
 
-  it.effect("once forgotten after turns are cut, refills from the turns left on the next end", () =>
+  it.effect("once forgotten after turns are cut, reads and refills from the turns left", () =>
     Effect.gen(function* () {
       const db = yield* Database;
       const { ada, adas, first } = yield* spending;
@@ -195,14 +196,21 @@ it.layer(getTestDB())("a conversation's kept usage", (it) => {
       yield* db.delete(turns).where(eq(turns.id, first));
       yield* forgetConversationUsage(adas);
 
-      assert.ok(Option.isNone(yield* conversationUsageOf(ada, adas)));
+      assert.deepStrictEqual((yield* keptOf(ada, adas)).whole, {
+        turns: 4,
+        inputTokens: 1_060,
+        outputTokens: 106.5,
+        cachedInputTokens: 520,
+      });
 
       yield* endedTurn(ada, adas, OPUS, counts(1, 1, 0));
 
-      assert.deepStrictEqual(
-        Option.map(yield* keptOf(ada, adas), ({ whole }) => whole),
-        Option.some({ turns: 4, inputTokens: 1_051, outputTokens: 106, cachedInputTokens: 520 }),
-      );
+      assert.deepStrictEqual((yield* keptOf(ada, adas)).whole, {
+        turns: 5,
+        inputTokens: 1_061,
+        outputTokens: 107.5,
+        cachedInputTokens: 520,
+      });
     }),
   );
 });
