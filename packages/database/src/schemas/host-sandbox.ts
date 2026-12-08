@@ -29,15 +29,16 @@ export const hostSandboxTable = pgTable(
     deviceId: uuid("device_id")
       .notNull()
       .references(() => device.id, { onDelete: "cascade" }),
-    organizationId: text("organization_id")
-      .notNull()
-      .references(() => organization.id, { onDelete: "cascade" }),
+    organizationId: text("organization_id").references(() => organization.id, {
+      onDelete: "set null",
+    }),
     kind: text("kind").$type<HostSandboxKind>().notNull(),
     tags: jsonb("tags").$type<Readonly<Record<string, string>>>().notNull().default({}),
     imageDigest: text("image_digest").notNull(),
     arch: text("arch").$type<DeviceArch>().notNull(),
     desiredState: text("desired_state").$type<HostSandboxState>().notNull(),
     lastUsedAt: timestamptz("last_used_at").notNull(),
+    startedAt: timestamptz("started_at").notNull(),
     createdAt: createdAt(),
   },
   (table) => [

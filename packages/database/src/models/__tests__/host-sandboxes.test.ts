@@ -5,6 +5,8 @@ import { Effect, Option } from "effect";
 import { HOST_SANDBOX_STATE } from "../../schemas/host-sandbox.js";
 import { getTestDB, hostSandboxOn, openAccounts, openHost } from "../../testing/index.js";
 import {
+  hostMachineOf,
+  hostSandboxesOfWorkspace,
   hostSandboxesOnDevice,
   hostSandboxesTagged,
   hostSandboxNamed,
@@ -32,7 +34,7 @@ it.layer(getTestDB())("host sandboxes", (it) => {
     }),
   );
 
-  it.effect("on a device are read only by the user who owns them", () =>
+  it.effect("and their machine are read only by the user who owns them", () =>
     Effect.gen(function* () {
       const { owner, other } = yield* openAccounts;
       const host = yield* openHost(owner);
@@ -42,6 +44,13 @@ it.layer(getTestDB())("host sandboxes", (it) => {
 
       assert.deepEqual(yield* hostSandboxesOnDevice(owner, host.deviceId), [theirs]);
       assert.deepEqual(yield* hostSandboxesOnDevice(other, host.deviceId), []);
+      assert.ok(Option.isSome(yield* hostMachineOf(owner, host.deviceId)));
+      assert.deepEqual(yield* hostMachineOf(other, host.deviceId), Option.none());
+      assert.deepEqual(yield* hostSandboxesOfWorkspace(host.organizationId), [theirs.name]);
+      assert.deepEqual(
+        yield* hostSandboxesOfWorkspace((yield* openHost(other)).organizationId),
+        [],
+      );
     }),
   );
 });

@@ -1,11 +1,17 @@
+import { readFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { sandboxRegistryLayer } from "@repo/sandbox";
 import { cloudSandboxEntries, deploymentSandboxProvider } from "@repo/sandbox/provider";
 import { vercelSandboxSessionsLayer } from "@repo/sandbox/vercel-usage";
 import type { NativeAgentSessions } from "@repo/service/agents/coder-host/runtime-sessions";
 import { deploymentSandboxLayer } from "@repo/service/agents/deployment-sandboxes";
 import { agentMachinesLayer } from "@repo/service/agents/machine/agent-machines";
+import { hostSandboxEntryOf } from "@repo/service/agents/machine/host-provider";
 import { SANDBOX_UNEXTENDED_CAP } from "@repo/service/agents/sandbox-lifetime";
 import { agentSandboxDoors } from "@repo/service/agents/workspace-mcp/sandbox-door";
+import { webSqlClient } from "@repo/service/db/sql-client";
+import { hostedEnvironment } from "@repo/service/environment";
 import { AfterResponse } from "@repo/service/http/after-response";
 import { sentryLayer, sentryQueueSent } from "@repo/service/observability/sentry";
 import { type WebServices, type WebServicesError, webServices } from "@repo/service/runtime";
@@ -20,7 +26,19 @@ const afterResponseLayer = Layer.succeed(AfterResponse, {
   keep: (work) => Effect.sync(() => waitUntil(runWeb(work).finally(sentryQueueSent))),
 });
 
-const registryLayer = sandboxRegistryLayer(cloudSandboxEntries, {
+const HOST_IMAGE_FILE = "host-image.txt";
+
+const hostImage = Effect.tryPromise(() =>
+  readFile(join(dirname(fileURLToPath(import.meta.url)), HOST_IMAGE_FILE), "utf8"),
+).pipe(Effect.map((pinned) => pinned.trim()));
+
+const sandboxEntries = Effect.zipWith(
+  cloudSandboxEntries,
+  hostSandboxEntryOf(hostImage),
+  (cloud, host) => [...cloud, host],
+).pipe(Effect.provide(Layer.mergeAll(webSqlClient, hostedEnvironment)));
+
+const registryLayer = sandboxRegistryLayer(sandboxEntries, {
   deploymentDefault: deploymentSandboxProvider(process.env),
   unextendedCap: SANDBOX_UNEXTENDED_CAP,
 });

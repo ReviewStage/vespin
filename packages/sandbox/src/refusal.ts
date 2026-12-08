@@ -96,3 +96,17 @@ export function statusRefusal(status: number | undefined, said: string): Provide
 export function answeredRefusal(cause: unknown): ProviderRefusal {
   return statusRefusal(answeredStatus(cause), errorWords(cause));
 }
+
+export class ProviderRefused extends Error {
+  readonly refusal: ProviderRefusal;
+
+  constructor(refusal: ProviderRefusal, said: string) {
+    super(said);
+    this.name = "ProviderRefused";
+    this.refusal = refusal;
+  }
+}
+
+export function carriedRefusal(cause: unknown): ProviderRefusal {
+  return cause instanceof ProviderRefused ? cause.refusal : answeredRefusal(cause);
+}

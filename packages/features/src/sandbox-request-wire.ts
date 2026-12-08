@@ -72,7 +72,7 @@ const vmPath = EffectSchema.String.check(
 
 const userNameSchema = EffectSchema.String.check(EffectSchema.isPattern(/^[a-z_][a-z0-9_-]*$/u));
 
-const imageDigestSchema = EffectSchema.String.check(
+export const sandboxImageDigestSchema = EffectSchema.String.check(
   EffectSchema.isPattern(/^sha256:[0-9a-f]{64}$/u),
 );
 
@@ -137,7 +137,7 @@ const wantedVmSchema = EffectSchema.Struct({
 
 export const sandboxRequestSchema = EffectSchema.Union([
   request(SANDBOX_REQUEST_KIND.CREATE, {
-    image: imageDigestSchema,
+    image: sandboxImageDigestSchema,
     vcpus: positiveInt,
     memoryMib: positiveInt,
     user: userNameSchema,
