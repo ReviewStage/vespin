@@ -15,6 +15,7 @@ import {
 } from "@repo/features/surface-open";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { COMMENT_SUBJECT } from "@repo/features/tasks-view";
+import type { AppHostRead } from "@repo/host/app-state";
 import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -40,7 +41,22 @@ const ANSWERED = "Answered by the service";
 
 const FAILED = "failed";
 
-const REFUSED = { refused: true } as const;
+const HELD_COMMENTS = { NONE: "none", ANSWERED: "answered", REFUSED: "refused" } as const;
+
+type HeldThreads = AppHostRead<readonly DescriptionCommentThread[]>;
+
+type HeldComments = (typeof HELD_COMMENTS)[keyof typeof HELD_COMMENTS];
+
+function heldAnswer(held: HeldComments) {
+  switch (held) {
+    case HELD_COMMENTS.NONE:
+      return {};
+    case HELD_COMMENTS.ANSWERED:
+      return { [TASK_ID]: { rows: [thread(ANSWERED)] } } satisfies Record<string, HeldThreads>;
+    case HELD_COMMENTS.REFUSED:
+      return { [TASK_ID]: { failed: true } } satisfies Record<string, HeldThreads>;
+  }
+}
 
 const SUBJECT = { taskId: TASK_ID } as const;
 
@@ -88,22 +104,13 @@ function Comments({ onScreen }: { onScreen: boolean }): React.JSX.Element {
   );
 }
 
-function mountComments(
-  applied: boolean,
-  held: string | typeof REFUSED | undefined,
-  shownFirst: boolean,
-) {
+function mountComments(applied: boolean, held: HeldComments, shownFirst: boolean) {
   const document = stateWith(
     { [SYNC_FAMILY.TASKS.switch]: true },
     {
       syncApplied: applied ? [SYNC_FAMILY.TASKS.switch] : [],
       [LIVE_READ.DESCRIPTION_COMMENTS]: {
-        [COMMENT_SUBJECT.DESCRIPTION]:
-          held === undefined
-            ? {}
-            : typeof held === "string"
-              ? { [TASK_ID]: { rows: [thread(held)] } }
-              : { [TASK_ID]: { failed: true } },
+        [COMMENT_SUBJECT.DESCRIPTION]: heldAnswer(held),
         [COMMENT_SUBJECT.PAGE]: {},
       },
       [LIVE_READ.POOL_ROWS]: {
@@ -134,27 +141,27 @@ function mountComments(
 test.each([
   {
     applied: true,
-    held: undefined,
+    held: HELD_COMMENTS.NONE,
     shownFirst: false,
     drawn: KEPT,
     recorded: [{ source: SURFACE_SOURCE.LOCAL, placeholder: SURFACE_PLACEHOLDER.NONE }],
   },
   {
     applied: true,
-    held: undefined,
+    held: HELD_COMMENTS.NONE,
     shownFirst: true,
     drawn: KEPT,
     recorded: [{ source: SURFACE_SOURCE.LOCAL, placeholder: SURFACE_PLACEHOLDER.BLANK }],
   },
-  { applied: false, held: undefined, shownFirst: false, drawn: READING, recorded: [] },
+  { applied: false, held: HELD_COMMENTS.NONE, shownFirst: false, drawn: READING, recorded: [] },
   {
     applied: true,
-    held: ANSWERED,
+    held: HELD_COMMENTS.ANSWERED,
     shownFirst: false,
     drawn: ANSWERED,
     recorded: [{ source: SURFACE_SOURCE.LOCAL, placeholder: SURFACE_PLACEHOLDER.NONE }],
   },
-  { applied: true, held: REFUSED, shownFirst: false, drawn: FAILED, recorded: [] },
+  { applied: true, held: HELD_COMMENTS.REFUSED, shownFirst: false, drawn: FAILED, recorded: [] },
 ])(
   "a task's comments draw the threads the device keeps while their held read is pending, once the host applied sync-tasks, and the held read's answer or refusal over them (applied: $applied, shown first: $shownFirst, drawn: $drawn)",
   async ({ applied, held, shownFirst, drawn, recorded }) => {
