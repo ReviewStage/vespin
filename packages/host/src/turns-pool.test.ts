@@ -870,6 +870,10 @@ it.effect(
       const open = yield* kept.drawing(AGENT);
       yield* open.until(reaches("agent-a-3"));
       assert.deepEqual(yield* kept.held, ids(AGENT, 1, 2));
+      assert.deepEqual(
+        (yield* kept.turns.kept(OWN)).messages.map(({ id }) => id),
+        ids(AGENT, 1, 2),
+      );
 
       read.serve(AGENT, [...rowsOf(1, 2), settledAt(3), windowRow(AGENT, 4)]);
       read.edit(AGENT, 3);
@@ -902,22 +906,27 @@ it.effect(
     }),
 );
 
-it.effect("a turn that ends without settling its row keeps the row as it last stood", () =>
-  Effect.gen(function* () {
-    const read = transcriptRead();
-    read.turn(AGENT, TURN_STATUS.RUNNING);
-    read.serve(AGENT, [...rowsOf(1, 2), grown(3)]);
-    const kept = yield* opened(join(yield* folder, "pool.sqlite"), read);
-    const open = yield* kept.drawing(AGENT);
-    yield* open.until(reaches("agent-a-3"));
+it.effect.each([
+  { ended: "alone", statuses: [TURN_STATUS.FAILED] },
+  { ended: "with the next turn queued", statuses: [TURN_STATUS.FAILED, TURN_STATUS.QUEUED] },
+])(
+  "a turn that ends $ended without settling its row keeps the row as it last stood",
+  ({ statuses }) =>
+    Effect.gen(function* () {
+      const read = transcriptRead();
+      read.turn(AGENT, TURN_STATUS.RUNNING);
+      read.serve(AGENT, [...rowsOf(1, 2), grown(3)]);
+      const kept = yield* opened(join(yield* folder, "pool.sqlite"), read);
+      const open = yield* kept.drawing(AGENT);
+      yield* open.until(reaches("agent-a-3"));
 
-    read.serve(AGENT, [...rowsOf(1, 2), grown(3), windowRow(AGENT, 4)]);
-    read.turn(AGENT, TURN_STATUS.FAILED);
-    yield* open.until(reaches("agent-a-4"));
-    assert.deepEqual(yield* kept.held, ids(AGENT, 1, 4));
-    yield* open.stop;
-    yield* kept.close;
-  }),
+      read.serve(AGENT, [...rowsOf(1, 2), grown(3), windowRow(AGENT, 4)]);
+      read.turn(AGENT, ...statuses);
+      yield* open.until(reaches("agent-a-4"));
+      assert.deepEqual(yield* kept.held, ids(AGENT, 1, 4));
+      yield* open.stop;
+      yield* kept.close;
+    }),
 );
 
 it.effect("a turn rewound away while its row grows leaves the row neither drawn nor kept", () =>
@@ -935,6 +944,22 @@ it.effect("a turn rewound away while its row grows leaves the row neither drawn 
     const drawn = yield* open.until(reaches("agent-a-4"));
     assert.deepEqual(drawn, ["agent-a-1", "agent-a-2", "agent-a-4"]);
     assert.deepEqual(yield* kept.held, drawn);
+    yield* open.stop;
+    yield* kept.close;
+  }),
+);
+
+it.effect("a transcript the service no longer finds draws none of the rows it was growing", () =>
+  Effect.gen(function* () {
+    const read = transcriptRead();
+    read.turn(AGENT, TURN_STATUS.RUNNING);
+    read.serve(AGENT, [grown(1)]);
+    const kept = yield* opened(join(yield* folder, "pool.sqlite"), read);
+    const open = yield* kept.drawing(AGENT);
+    yield* open.until(reaches("agent-a-1"));
+
+    read.refuse(AGENT);
+    assert.deepEqual(yield* open.until((rows) => rows.length === 0), []);
     yield* open.stop;
     yield* kept.close;
   }),
