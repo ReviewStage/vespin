@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import type { DatabaseServices } from "@repo/database/core/query";
 import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
 import { createAgent } from "@repo/database/models/agent-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
@@ -9,17 +10,23 @@ import { getTestDB, startTask } from "@repo/database/testing";
 import { SANDBOX_STATUS } from "@repo/sandbox";
 import { MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
 import { Clock, Effect, Layer, Option, Redacted } from "effect";
+import type { WireRecord } from "../core.js";
 import { PageLinks } from "../pages/page-links.js";
 import { fixtureAgentImage } from "../testing/agent-image-fake.js";
 import { openGithubUser } from "../testing/github-app-fake.js";
 import { LOCAL_AGENT_ENVIRONMENT } from "../testing/local-agent.js";
 import { AgentImage } from "./coder-host/agent-image.js";
-import { runSharePort } from "./port-tools.js";
-import { agentSandboxLayer } from "./terminal/agent-sandbox.js";
+import { type PortsReach, runListPorts, runSharePort } from "./port-tools.js";
+import { type AgentSandbox, agentSandboxLayer } from "./terminal/agent-sandbox.js";
 
 const SANDBOX = "agent-sandbox-ports-fixture";
 
 const PORT = 3000;
+
+const SOCKET_TABLE = [
+  "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode",
+  "   0: 00000000:0BB8 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 41001",
+].join("\n");
 
 const PAGE_LINKS = Layer.succeed(PageLinks, {
   sandbox: {
@@ -29,7 +36,11 @@ const PAGE_LINKS = Layer.succeed(PageLinks, {
   },
 });
 
-const sharing = (routedPorts: readonly number[] | undefined) =>
+type PortsTool = (
+  reach: PortsReach,
+) => Effect.Effect<WireRecord, never, AgentSandbox | DatabaseServices | PageLinks>;
+
+const ranOn = (routedPorts: readonly number[] | undefined, tool: PortsTool) =>
   Effect.gen(function* () {
     const userId = yield* openGithubUser();
     const task = yield* startTask(userId, { name: "Ports", repository: "acme/relay" });
@@ -57,7 +68,12 @@ const sharing = (routedPorts: readonly number[] | undefined) =>
     );
 
     const sandbox = memorySandbox(
-      {},
+      {
+        run: (command) =>
+          command.ask.args?.some((arg) => arg.includes("/proc/net/tcp"))
+            ? { exitCode: 0, stdout: `${SOCKET_TABLE}\n`, stderr: "" }
+            : undefined,
+      },
       routedPorts === undefined ? {} : { routedPorts: [...routedPorts] },
     );
 
@@ -80,19 +96,19 @@ const sharing = (routedPorts: readonly number[] | undefined) =>
       PAGE_LINKS,
     );
 
-    const answer = yield* runSharePort({ userId, agentId: agent.id }, { port: PORT }).pipe(
-      Effect.provide(layer),
-    );
+    const answer = yield* tool({ userId, agentId: agent.id }).pipe(Effect.provide(layer));
 
     return { answer, commands: sandbox.state.commands.length };
   });
 
-it.layer(getTestDB())("the share_port tool", (it) => {
+const sharing = (reach: PortsReach) => runSharePort(reach, { port: PORT });
+
+it.layer(getTestDB())("the port tools", (it) => {
   it.effect(
     "on a machine that routes no ports, share_port answers that ports aren't available there yet, before any relay starts",
     () =>
       Effect.gen(function* () {
-        const host = yield* sharing([]);
+        const host = yield* ranOn([], sharing);
         assert.deepEqual(host.answer, {
           status: "rejected",
           reason:
@@ -100,8 +116,25 @@ it.layer(getTestDB())("the share_port tool", (it) => {
         });
         assert.equal(host.commands, 0);
 
-        const cloud = yield* sharing(undefined);
+        const cloud = yield* ranOn(undefined, sharing);
         assert.equal(cloud.answer.status, "accepted");
+      }),
+  );
+
+  it.effect(
+    "on a machine that routes no ports, list_ports answers that ports aren't available there yet, not an empty list",
+    () =>
+      Effect.gen(function* () {
+        const host = yield* ranOn([], runListPorts);
+        assert.deepEqual(host.answer, {
+          status: "rejected",
+          reason:
+            "Not listed: ports and preview links aren't available yet on the Mac you run on, so no port can be shared from it.",
+        });
+
+        const cloud = yield* ranOn(undefined, runListPorts);
+        assert.equal(cloud.answer.status, "accepted");
+        assert.deepEqual(cloud.answer.ports, [PORT]);
       }),
   );
 });

@@ -137,9 +137,16 @@ export type PreviewStanding =
     }
   | PreviewUnready;
 
+export interface PortsListing {
+  readonly routed: boolean;
+}
+
 export interface AgentSandboxService {
   readonly terminals: (sessionId: string) => Effect.Effect<TerminalsAnswer, SandboxError>;
-  readonly listeningPorts: (sessionId: string) => Effect.Effect<ListeningPortsAnswer, SandboxError>;
+  readonly listeningPorts: (
+    sessionId: string,
+    listing?: PortsListing,
+  ) => Effect.Effect<ListeningPortsAnswer, SandboxError>;
   readonly share: (sessionId: string, port: number) => Effect.Effect<boolean, SandboxError>;
   readonly unshare: (sessionId: string) => Effect.Effect<void, SandboxError>;
   readonly shared: (sessionId: string) => Effect.Effect<number | null, SandboxError>;
@@ -447,11 +454,13 @@ function agentSandboxOver(
 
         return { sandbox: state, terminals: yield* shellsIn(running) };
       }),
-    listeningPorts: (sessionId) =>
+    listeningPorts: (sessionId, listing) =>
       Effect.gen(function* () {
         const { running } = yield* standing(sessionId);
 
         if (running === undefined) return { running: false, ports: [], labels: [] };
+
+        if (listing?.routed === true) yield* portProxyRouted(api, running);
         const listed = listeningPortsOf(yield* api.run(running, readSocketTables()));
 
         if (listed === undefined) return yield* Effect.fail(new SandboxUnavailable({}));
@@ -714,7 +723,8 @@ function agentSandboxPlaced(
 
   return {
     terminals: (sessionId) => on(sessionId, (placed) => placed.terminals(sessionId)),
-    listeningPorts: (sessionId) => on(sessionId, (placed) => placed.listeningPorts(sessionId)),
+    listeningPorts: (sessionId, listing) =>
+      on(sessionId, (placed) => placed.listeningPorts(sessionId, listing)),
     share: (sessionId, port) => on(sessionId, (placed) => placed.share(sessionId, port)),
     unshare: (sessionId) => on(sessionId, (placed) => placed.unshare(sessionId)),
     shared: (sessionId) => on(sessionId, (placed) => placed.shared(sessionId)),

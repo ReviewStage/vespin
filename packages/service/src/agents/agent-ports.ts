@@ -77,6 +77,23 @@ export function listAgentPorts(
   });
 }
 
+export function routedAgentPorts(
+  userId: string,
+  id: string,
+): Effect.Effect<
+  ListeningPortsAnswer,
+  HostedRefusal | PortsUnrouted,
+  AgentSandbox | DatabaseServices
+> {
+  return Effect.gen(function* () {
+    const sessionId = yield* cloudSession(userId, id);
+
+    if (sessionId === undefined) return { running: false, ports: [], labels: [] };
+
+    return yield* onRoutedSandbox((sandbox) => sandbox.listeningPorts(sessionId, { routed: true }));
+  });
+}
+
 export function forwardedAgentPorts(
   userId: string,
   id: string,
