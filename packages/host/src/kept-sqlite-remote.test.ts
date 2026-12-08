@@ -8,6 +8,7 @@ import type { WireBoundaryInput } from "@repo/wire";
 import { createLiveQueryCollection } from "@tanstack/db";
 import { managedStorageTarget } from "@tanstack/db-sqlite-persistence-core";
 import { Effect, Option, Schema } from "effect";
+import * as FileSystem from "effect/FileSystem";
 import { keptCollectionsOver, type SqlitePrimitives } from "./kept-sqlite.js";
 import {
   KEPT_STORE_CALL,
@@ -306,6 +307,12 @@ it.effect("a message's words kept through the port are read back after the store
 
     yield* saying(true);
 
-    assert.deepEqual(yield* saying(false), ["thread-1"]);
+    assert.deepEqual(
+      {
+        found: yield* saying(false),
+        wordsKept: yield* (yield* FileSystem.FileSystem).exists(wordsFile),
+      },
+      { found: ["thread-1"], wordsKept: true },
+    );
   }).pipe(Effect.provide(NodeFileSystem.layer)),
 );

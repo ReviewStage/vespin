@@ -92,7 +92,7 @@ function standingProblems(
       );
     } else if (row === undefined && allowed[name] === undefined && !DRAWN_FROM_POOL.has(state)) {
       problems.push(
-        `${name} is a ${state} read; make it a DELTA or CURSOR read into a stored kind, or list it in ${ALLOWED} with the reason no device may keep it`,
+        `${name} is a ${state} read; make it a DELTA or CURSOR read into a stored kind, since ${ALLOWED} only shrinks`,
       );
     }
   }
