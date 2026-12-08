@@ -608,7 +608,6 @@ export function useTasksTab(input: {
   const hosted = fixture ?? input.tasks;
   const openTaskId = hosted.activeTaskId;
   const { boundFor, ask, boundNow, boundForNow } = useTaskAsk(openTaskId);
-  const hostDraws = boundFor === openTaskId;
   const viewed = useMemo(() => drawnTasksView(hosted, boundFor), [hosted, boundFor]);
   const accountSignedIn = input.signedIn;
   const [drafts, setDrafts] = useState<TaskNames>(new Map());
@@ -749,6 +748,7 @@ export function useTasksTab(input: {
 
   const { control: agents, modelsRead } = useAgents({
     taskId: viewed.activeTaskId,
+    settledTaskId: openTaskId,
     repository:
       openDocument?.id === viewed.activeTaskId ? (openDocument?.repository ?? null) : null,
     agentsFollowed: agentsCarried && openListed !== undefined && !openAgentsPending,
@@ -1082,10 +1082,10 @@ export function useTasksTab(input: {
 
   const reportedAgent = useRef<string | null | undefined>(undefined);
   useEffect(() => {
-    if (!hostDraws || reportedAgent.current === shownAgent) return;
+    if (reportedAgent.current === shownAgent) return;
     reportedAgent.current = shownAgent;
     tellShown({ agentId: shownAgent });
-  }, [hostDraws, shownAgent, tellShown]);
+  }, [shownAgent, tellShown]);
 
   const warmAgent =
     shownAgent ??
@@ -2581,7 +2581,7 @@ export function useTasksTab(input: {
   );
 
   const taskOnScreen = stateShown && page === TASKS_PAGE.TASK && !overPlan && !historyRoute.open;
-  useTaskOpenSpan(openTaskId, taskOnScreen, openTaskDocument);
+  useTaskOpenSpan(openedTaskId, taskOnScreen, openTaskDocument);
 
   const pinnedHere = (tab: StripTab) => {
     const pin = stripTabPin(tab);

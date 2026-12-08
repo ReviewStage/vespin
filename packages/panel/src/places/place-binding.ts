@@ -165,6 +165,8 @@ export function usePlaceBinding(input: PlaceBindingInput): void {
 interface TaskAsk {
   readonly taskId: string | undefined;
   readonly over: string | undefined;
+  readonly passing: readonly (string | undefined)[];
+  readonly ticket: object;
 }
 
 export interface TaskAsking {
@@ -174,33 +176,50 @@ export interface TaskAsking {
   readonly boundForNow: () => string | undefined;
 }
 
+function askOver(made: TaskAsk | undefined, open: string | undefined): TaskAsk | undefined {
+  if (made === undefined || made.over === open) return made;
+  const at = made.passing.indexOf(open);
+
+  return at === -1 ? undefined : { ...made, over: open, passing: made.passing.slice(at + 1) };
+}
+
 export function useTaskAsk(open: string | undefined): TaskAsking {
   const [asked, setAsked] = useState<TaskAsk | undefined>(undefined);
   const latest = useRef<TaskAsk | undefined>(undefined);
 
-  if (asked !== undefined && asked.over !== open) setAsked(undefined);
+  if (asked !== undefined && asked.over !== open) setAsked(askOver(asked, open));
   useLayoutEffect(() => {
-    if (latest.current !== undefined && latest.current.over !== open) latest.current = undefined;
+    latest.current = askOver(latest.current, open);
   }, [open]);
-  const boundFor = asked !== undefined && asked.over === open ? asked.taskId : open;
+  const carried = askOver(asked, open);
+  const boundFor = carried === undefined ? open : carried.taskId;
   const openNow = useRef(open);
   openNow.current = open;
 
   const ask = useCallback((taskId: string | undefined) => {
-    const made = { taskId, over: openNow.current };
+    const prior = askOver(latest.current, openNow.current);
+    const ticket = {};
+
+    const made: TaskAsk = {
+      taskId,
+      over: openNow.current,
+      passing: prior === undefined ? [] : [...prior.passing, prior.taskId],
+      ticket,
+    };
+
     latest.current = made;
     setAsked(made);
 
     return () => {
-      if (latest.current === made) latest.current = undefined;
-      setAsked((held) => (held === made ? undefined : held));
+      if (latest.current?.ticket === ticket) latest.current = undefined;
+      setAsked((held) => (held?.ticket === ticket ? undefined : held));
     };
   }, []);
 
   const boundForNow = useCallback(() => {
-    const made = latest.current;
+    const made = askOver(latest.current, openNow.current);
 
-    return made !== undefined && made.over === openNow.current ? made.taskId : openNow.current;
+    return made === undefined ? openNow.current : made.taskId;
   }, []);
 
   const boundNow = useCallback((taskId: string) => boundForNow() === taskId, [boundForNow]);

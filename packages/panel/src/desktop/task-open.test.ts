@@ -33,6 +33,7 @@ import { MAIN_TAB } from "../tasks/task-tab-model.js";
 import { loadTasksFixture } from "../tasks/tasks-fixture-loader.js";
 import { type SidePanelControl, useSidePanel } from "../tasks/use-side-panel.js";
 import { NO_LOOKS } from "../tasks/use-task-looks.js";
+import { useTaskWorkspaceOf } from "../tasks/use-task-relation-writes.js";
 import { type TasksControl, useTasksTab } from "../tasks/use-tasks-tab.js";
 import { fakeActPort, fakeActPortCalls } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
@@ -394,6 +395,51 @@ test("a select the service refuses draws the task left again, and no other task 
   await settle();
 
   assert.deepEqual(tab.drawnFrom(pressedAt), [BILLING_EXPORT, "alerts"]);
+});
+
+test("a second press made before the service answers the first keeps the second task drawn when the first's answer lands", async () => {
+  const payroll = { ...ROW, id: "payroll", workspaceId: ACME.id, name: "Payroll" };
+  const open = { ...ALERTS_OPEN, tasks: [...ALERTS_OPEN.tasks, payroll] };
+  handState({}, { tasks: open });
+  fakeActPort({
+    ...fakeActPortCalls(),
+    [ACT_KIND.TASKS_SELECT]: () => new Promise<boolean>(() => undefined),
+  });
+
+  const tab = mountTab(open);
+  await settle();
+  const pressedAt = tab.draws();
+  act(() => tab.control().onSelect(BILLING_EXPORT));
+  act(() => tab.control().onSelect(payroll.id));
+  tab.list({ ...open, activeTaskId: BILLING_EXPORT });
+  await settle();
+
+  assert.deepEqual(tab.drawnFrom(pressedAt), [BILLING_EXPORT, payroll.id]);
+});
+
+test("a pressed task the list does not carry names its workspace from its held record before the service answers its select", async () => {
+  const held = { ...TASK, id: BILLING_EXPORT, workspaceId: ACME.id };
+  let workspaceOf: ((taskId: string) => string | undefined) | undefined;
+  handState(
+    {},
+    {
+      tasks: { ...LISTED, activeTaskId: "alerts" },
+      [LIVE_READ.HELD_TASK]: { [held.id]: { rows: { task: held } } },
+    },
+  );
+
+  function Probe() {
+    workspaceOf = useTaskWorkspaceOf();
+
+    return null;
+  }
+
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  roots.push(root);
+  act(() => root.render(windowRouter().provide(withQueryClient(createElement(Probe)))));
+  await settle();
+
+  assert.equal(workspaceOf?.(held.id), ACME.id);
 });
 
 test("a link to a Manager's page opened from elsewhere opens the page beside the Manager's chat", async () => {
