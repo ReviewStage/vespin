@@ -20,7 +20,7 @@ import {
   managerPinsPool,
   type PooledPinnedThread,
 } from "./manager-pins-pool.js";
-import { messagesPool } from "./messages-pool.js";
+import { MESSAGE, messagesPool, type PooledMessage } from "./messages-pool.js";
 
 const FIRST = "manager-a";
 
@@ -98,6 +98,7 @@ const encodeMessages = Schema.encodeSync(
 
 interface Said {
   readonly threads: readonly PinRow[];
+  readonly messages?: readonly MessageRow[];
   readonly next: string;
   readonly past?: string;
   readonly threadsGone?: readonly string[];
@@ -121,7 +122,7 @@ function answerOf(said: Said): ManagerPinsAnswer {
     url: LIVE_POLL_URL,
     queries: {
       threads: query(encodeThreads(said.threads), said.threadsGone),
-      messages: query(encodeMessages(said.threads.map(rootOf)), undefined),
+      messages: query(encodeMessages(said.messages ?? said.threads.map(rootOf)), undefined),
       files: query([], undefined),
     },
   };
@@ -170,6 +171,8 @@ function opened(file: string) {
         pool,
         on: () => true,
         lay: messages.lay,
+        unpinned: messages.unpinned,
+        kept: messages.kept,
         messagesStood: messages.stood,
         seal: (seal) =>
           Effect.andThen(
@@ -244,8 +247,26 @@ function opened(file: string) {
       return ids;
     });
 
+    const messageRows = Effect.gen(function* () {
+      const collection = yield* pool.collection(MESSAGE);
+
+      const query = createLiveQueryCollection({
+        query: (q) => q.from({ message: collection }),
+        startSync: true,
+        gcTime: 0,
+      });
+
+      yield* Effect.promise(() => query.preload());
+      const rows = query.toArray.map((row) => rowOf<PooledMessage, object>(row));
+      yield* Effect.promise(() => query.cleanup());
+
+      return rows;
+    });
+
     return {
       pins,
+      messages,
+      messageRows,
       drawing,
       answered,
       gone,
@@ -281,7 +302,7 @@ it.effect(
 );
 
 it.effect(
-  "a pin landing past the 200 shown keeps the newest pinned, dropping the oldest, as the delta names nothing gone",
+  "a pin landing past the 200 shown keeps the newest pinned, dropping the oldest as the service orders a tie, as the delta names nothing gone",
   () =>
     Effect.gen(function* () {
       const held = yield* opened(join(yield* folder, "pool.sqlite"));
@@ -290,15 +311,18 @@ it.effect(
         pinned(FIRST, `pin-${at}`, MANAGER_CHAT_PINS_SHOWN - at + 1),
       );
 
+      const tiedLater = { ...pinned(FIRST, "pin-199", 3), rootSeq: 4 };
+      const tied = [...page.slice(0, -1), tiedLater];
+
       yield* held.drawing(FIRST);
-      yield* held.answered(FIRST, { threads: page, next: "10" });
+      yield* held.answered(FIRST, { threads: tied, next: "10" });
       yield* held.answered(FIRST, {
         threads: [pinned(FIRST, "newest", 1000)],
         next: "11",
         past: "10",
       });
 
-      const kept = ["newest", ...page.slice(0, -1).map((row) => row.rootMessageId)];
+      const kept = ["newest", ...page.slice(0, -2).map((row) => row.rootMessageId), "pin-199"];
       const asked = yield* held.answered(FIRST, { threads: [], next: "12", past: "11" });
 
       assert.equal(asked.sync, "11");
@@ -356,6 +380,66 @@ it.effect("a forgotten account's pinned threads and cursors are gone", () =>
     yield* next.drawing(FIRST);
     yield* next.drawnAs(FIRST, []);
     assert.equal((yield* next.answered(FIRST, { threads: [], next: "12" })).sync, "");
+
+    yield* next.close;
+  }),
+);
+
+it.effect(
+  "a whole answer that no longer carries a pinned reply of a thread it keeps clears that reply's pin, and the thread's root is spared from the chat's trim",
+  () =>
+    Effect.gen(function* () {
+      const held = yield* opened(join(yield* folder, "pool.sqlite"));
+      const thread = pinned(FIRST, "root", 5);
+
+      const reply = {
+        ...rootOf(thread),
+        id: "reply",
+        chatId: "chat-reply",
+        seq: 6,
+        threadRoot: thread.rootId,
+        pinnedAt: 7,
+      };
+
+      yield* held.drawing(FIRST);
+      yield* held.answered(FIRST, {
+        threads: [thread],
+        messages: [rootOf(thread), reply],
+        next: "10",
+      });
+      yield* held.answered(FIRST, { threads: [thread], next: "11" });
+      yield* held.answered(FIRST, { threads: [], next: "12", past: "11" });
+
+      const pinnedAt = (yield* held.messageRows).map((message) => [message.id, message.pinnedAt]);
+
+      assert.deepEqual(pinnedAt.toSorted(), [
+        ["reply", null],
+        ["root", 5],
+      ]);
+      assert.deepEqual([...(yield* held.pins.spared(FIRST))], [thread.rootId]);
+
+      yield* held.close;
+    }),
+);
+
+it.effect("a Manager whose kept roots left the device asks whole rather than from its cursor", () =>
+  Effect.gen(function* () {
+    const file = join(yield* folder, "pool.sqlite");
+    const first = yield* opened(file);
+
+    yield* first.drawing(FIRST);
+    yield* first.answered(FIRST, { threads: [pinned(FIRST, "mine", 1)], next: "10" });
+    yield* first.drawnAs(FIRST, ["mine"]);
+    yield* first.messages.forget;
+    yield* first.close;
+
+    const next = yield* opened(file);
+
+    yield* next.drawing(FIRST);
+    assert.equal(
+      (yield* next.answered(FIRST, { threads: [pinned(FIRST, "mine", 1)], next: "11" })).sync,
+      "",
+    );
 
     yield* next.close;
   }),

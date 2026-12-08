@@ -522,8 +522,12 @@ export function managerThreadsPool(
             pool,
             kind: MANAGER_THREAD,
             collection: held.collection,
-            query: () =>
-              drawnQuery(held.collection, Math.min(shows ?? THREADS_FIRST_DRAWN, THREADS_KEPT)),
+            query: Effect.acquireRelease(
+              Effect.sync(() =>
+                drawnQuery(held.collection, Math.min(shows ?? THREADS_FIRST_DRAWN, THREADS_KEPT)),
+              ),
+              (made) => Effect.promise(() => made.cleanup()),
+            ),
             confirmed: (threads) => confirmed(threads, held.marks),
             answer,
           });

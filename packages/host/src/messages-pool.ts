@@ -134,6 +134,12 @@ export interface MessagesPoolDependencies {
   readonly spared?: (agentId: string) => Effect.Effect<ReadonlySet<string>>;
 }
 
+export interface Unpinning {
+  readonly agentId: string;
+  readonly roots: readonly string[];
+  readonly pinned: ReadonlySet<string>;
+}
+
 export interface LaidMessages {
   readonly messages: readonly MessageRow[];
   readonly files: readonly MessageFile[];
@@ -159,6 +165,8 @@ export interface MessagesPool {
   readonly older: (index: MessagesIndex, value: string) => Effect.Effect<OlderPage>;
   readonly olderThread: (thread: PoolThreadKey) => Effect.Effect<OlderPage>;
   readonly lay: (laid: LaidMessages) => Effect.Effect<void>;
+  readonly unpinned: (unpinning: Unpinning) => Effect.Effect<void>;
+  readonly kept: (ids: readonly string[]) => Effect.Effect<ReadonlySet<string>>;
   readonly stood: Effect.Effect<void>;
   readonly forget: Effect.Effect<void>;
 }
@@ -446,6 +454,35 @@ function askedIn(
   return itemIds.size === 0
     ? []
     : itemRows.filter((message) => message.itemId !== null && itemIds.has(message.itemId));
+}
+
+function threadsQuery(
+  collection: RowCollection<PooledMessage, string>,
+  agentId: string,
+  roots: readonly string[],
+) {
+  return createLiveQueryCollection({
+    query: (q) =>
+      q
+        .from({ message: collection })
+        .where(({ message }) =>
+          and(
+            eq(message.agentId, agentId),
+            or(inArray(message.chatId, [...roots]), inArray(message.threadRoot, [...roots])),
+          ),
+        ),
+    startSync: true,
+    gcTime: 0,
+  });
+}
+
+function idsQuery(collection: RowCollection<PooledMessage, string>, ids: readonly string[]) {
+  return createLiveQueryCollection({
+    query: (q) =>
+      q.from({ message: collection }).where(({ message }) => inArray(message.id, [...ids])),
+    startSync: true,
+    gcTime: 0,
+  });
 }
 
 function everyQuery(collection: RowCollection<PooledMessage, string>) {
@@ -1666,6 +1703,36 @@ export function messagesPool(
         ),
       );
 
+    const unpinned: MessagesPool["unpinned"] = ({ agentId, roots, pinned }) =>
+      Effect.flatMap(standing, (held) =>
+        committed(
+          held,
+          Effect.gen(function* () {
+            const threads = yield* readOnce(() => threadsQuery(held.collection, agentId, roots));
+
+            const rows = threads.flatMap((message) =>
+              message.pinnedAt === null || pinned.has(message.id)
+                ? []
+                : [{ ...message, pinnedAt: null, pinnedByName: null, pinnedById: null }],
+            );
+
+            yield* whileLanding(
+              held,
+              held.rows.answer(rows, { gone: [], cursor: held.marks }),
+              rows.length > 0,
+            );
+          }),
+        ),
+      );
+
+    const kept: MessagesPool["kept"] = (ids) =>
+      Effect.flatMap(standing, (held) =>
+        Effect.map(
+          readOnce(() => idsQuery(held.collection, ids)),
+          (rows): ReadonlySet<string> => new Set(rows.map((message) => message.id)),
+        ),
+      );
+
     const forget = Effect.flatMap(standing, (held) =>
       committed(
         held,
@@ -1685,6 +1752,8 @@ export function messagesPool(
       older,
       olderThread,
       lay,
+      unpinned,
+      kept,
       stood: Effect.asVoid(standing),
       forget,
     };

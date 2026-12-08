@@ -20,9 +20,9 @@ import {
   type SyncStanding,
   syncIdOf,
 } from "./live-follow.js";
-import type { LaidMessages } from "./messages-pool.js";
+import type { LaidMessages, Unpinning } from "./messages-pool.js";
 import { SWITCHED_STORED } from "./sync-switches.js";
-import { type DrawnThread, threadsDrawn } from "./threads-drawn.js";
+import { type DrawnRowsQuery, type DrawnThread, threadsDrawn } from "./threads-drawn.js";
 
 const PINS_FIRST_DRAWN = 50;
 
@@ -50,13 +50,12 @@ interface Stood {
   readonly collection: Kept;
   readonly rows: HeldRows<PooledPinnedThread>;
   readonly holding: Scope.Closeable;
+  readonly drawnQueries: Map<string, DrawnRowsQuery>;
   marks: PinMarks;
 }
 
 function newestFirst(one: PooledPinnedThread, other: PooledPinnedThread): number {
-  return (
-    other.pinnedAt - one.pinnedAt || one.rootMessageId.localeCompare(other.rootMessageId, "en")
-  );
+  return other.pinnedAt - one.pinnedAt || other.rootSeq - one.rootSeq;
 }
 
 function pinnedQuery(collection: Kept, agentId: string, shows: number) {
@@ -66,7 +65,7 @@ function pinnedQuery(collection: Kept, agentId: string, shows: number) {
         .from({ thread: collection })
         .where(({ thread }) => eq(thread.agentId, agentId))
         .orderBy(({ thread }) => thread.pinnedAt, "desc")
-        .orderBy(({ thread }) => thread.rootMessageId, "asc")
+        .orderBy(({ thread }) => thread.rootSeq, "desc")
         .limit(shows),
     startSync: true,
     gcTime: 0,
@@ -185,6 +184,8 @@ export interface ManagerPinsPoolDependencies {
   readonly on: () => boolean;
   readonly seal: (asked: ManagerPinsSeal) => Effect.Effect<ManagerPinsAnswer | LiveFailure>;
   readonly lay: (laid: LaidMessages) => Effect.Effect<void>;
+  readonly unpinned: (unpinning: Unpinning) => Effect.Effect<void>;
+  readonly kept: (ids: readonly string[]) => Effect.Effect<ReadonlySet<string>>;
   readonly messagesStood: Effect.Effect<void>;
 }
 
@@ -194,6 +195,7 @@ export interface ManagerPinsPool {
     answered: (rows: readonly DrawnPinnedThread[]) => void,
     shows?: number,
   ) => Effect.Effect<void>;
+  readonly spared: (agentId: string) => Effect.Effect<ReadonlySet<string>>;
   readonly forget: Effect.Effect<void>;
 }
 
@@ -232,10 +234,20 @@ export function managerPinsPool(
             }),
           );
 
+          const drawnQueries = new Map<string, DrawnRowsQuery>();
+
+          yield* Scope.addFinalizer(
+            holding,
+            Effect.promise(() =>
+              Promise.all([...drawnQueries.values()].map((made) => made.cleanup())),
+            ),
+          );
+
           stood = {
             collection,
             rows,
             holding,
+            drawnQueries,
             marks: Option.getOrElse(decodeMarks(rows.stored), () => NO_MARKS),
           };
 
@@ -250,11 +262,12 @@ export function managerPinsPool(
       gone: readonly string[],
       marks: PinMarks,
     ) =>
-      Effect.suspend(() => {
-        held.marks = marks;
-
-        return held.rows.answer(rows, { gone, cursor: held.marks });
-      });
+      Effect.andThen(
+        held.rows.answer(rows, { gone, cursor: marks }),
+        Effect.sync(() => {
+          held.marks = marks;
+        }),
+      );
 
     const landed = (
       agentId: string,
@@ -281,6 +294,19 @@ export function managerPinsPool(
             const marks = { cursors: cursorsWith(held.marks, agentId, next) };
 
             yield* dependencies.lay(laidOf(rows, read, syncIdOf(said)));
+
+            if (whole) {
+              yield* dependencies.unpinned({
+                agentId,
+                roots: threads.map((thread) => thread.rootId),
+                pinned: new Set(
+                  rows.messages.flatMap((message) =>
+                    message.pinnedAt === null ? [] : [message.id],
+                  ),
+                ),
+              });
+            }
+
             yield* answered(
               held,
               threads.filter((thread) => !evicted.includes(thread.id)),
@@ -320,9 +346,27 @@ export function managerPinsPool(
       undefined,
     );
 
+    const resumedFrom = (agentId: string) =>
+      guarded(
+        Effect.gen(function* () {
+          const held = yield* standing;
+          const cursor = held.marks.cursors[agentId];
+
+          if (cursor === undefined) return "";
+
+          const roots = (yield* heldOf(held.collection, agentId)).map(
+            (thread) => thread.rootMessageId,
+          );
+
+          const kept = yield* dependencies.kept(roots);
+
+          return roots.every((root) => kept.has(root)) ? cursor : "";
+        }),
+        "",
+      );
+
     const attempt = (agentId: string) =>
       Effect.gen(function* () {
-        const held = yield* standing;
         let gone = false;
 
         const sealed = (poll: boolean, after: string | undefined, sync: string) =>
@@ -332,7 +376,7 @@ export function managerPinsPool(
             }),
           );
 
-        const first = yield* firstRead(sealed(false, undefined, held.marks.cursors[agentId] ?? ""));
+        const first = yield* firstRead(sealed(false, undefined, yield* resumedFrom(agentId)));
 
         if ("failure" in first) {
           if (gone) return yield* Effect.as(dropped(agentId), false);
@@ -369,18 +413,38 @@ export function managerPinsPool(
             pool,
             kind: MANAGER_PIN,
             collection: held.collection,
-            query: () =>
-              pinnedQuery(
+            query: Effect.sync(() => {
+              const kept = held.drawnQueries.get(agentId);
+
+              if (kept !== undefined) return kept;
+
+              const made = pinnedQuery(
                 held.collection,
                 agentId,
                 Math.min(shows ?? PINS_FIRST_DRAWN, MANAGER_CHAT_PINS_SHOWN),
-              ),
+              );
+
+              held.drawnQueries.set(agentId, made);
+
+              return made;
+            }),
             confirmed: (threads) => threads,
             answer,
           });
         }),
       );
 
-    return { drawn, forget };
+    const spared: ManagerPinsPool["spared"] = (agentId) =>
+      guarded(
+        Effect.flatMap(standing, (held) =>
+          Effect.map(
+            heldOf(held.collection, agentId),
+            (kept): ReadonlySet<string> => new Set(kept.map((thread) => thread.rootId)),
+          ),
+        ),
+        new Set<string>(),
+      );
+
+    return { drawn, spared, forget };
   });
 }

@@ -165,7 +165,7 @@ export interface DrawnRow extends ThreadRootRef {
 
 export type DrawnThread<Row extends DrawnRow> = Row & ThreadMessages;
 
-interface DrawnRowsQuery {
+export interface DrawnRowsQuery {
   readonly toArray: readonly object[];
   readonly preload: () => Promise<void>;
   readonly cleanup: () => Promise<void>;
@@ -185,7 +185,7 @@ export interface ThreadsDrawing<Row extends DrawnRow> {
   readonly pool: EntityPool;
   readonly kind: RowKind<Row, never>;
   readonly collection: RowCollection<Row, string>;
-  readonly query: () => DrawnRowsQuery;
+  readonly query: Effect.Effect<DrawnRowsQuery, never, Scope.Scope>;
   readonly confirmed: (threads: readonly Row[]) => readonly Row[];
   readonly answer: (rows: readonly DrawnThread<Row>[]) => void;
 }
@@ -206,9 +206,7 @@ export function threadsDrawn<Row extends DrawnRow>(
       lay();
     });
 
-    const query = yield* Effect.acquireRelease(Effect.sync(drawing.query), (made) =>
-      Effect.promise(() => made.cleanup()),
-    );
+    const query = yield* drawing.query;
 
     const moved = yield* Deferred.make<void>();
     let read = false;

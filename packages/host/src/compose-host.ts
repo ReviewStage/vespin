@@ -133,7 +133,7 @@ import {
 } from "./local-copy.js";
 import { LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
-import { MANAGER_PIN, managerPinsPool } from "./manager-pins-pool.js";
+import { MANAGER_PIN, type ManagerPinsPool, managerPinsPool } from "./manager-pins-pool.js";
 import {
   MANAGER_THREAD,
   type ManagerThreadsPool,
@@ -501,12 +501,21 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     });
 
     let threads: ManagerThreadsPool | undefined;
+    let pins: ManagerPinsPool | undefined;
+
+    const sparedOf = (agentId: string) =>
+      Effect.map(
+        Effect.all([
+          threads === undefined ? Effect.succeed(new Set<string>()) : threads.spared(agentId),
+          pins === undefined ? Effect.succeed(new Set<string>()) : pins.spared(agentId),
+        ]),
+        ([listed, pinned]): ReadonlySet<string> => new Set([...listed, ...pinned]),
+      );
 
     const messages = yield* messagesPool({
       pool,
       on: () => switches.on(SYNC_FAMILY.MESSAGES.switch),
-      spared: (agentId) =>
-        threads === undefined ? Effect.succeed(new Set<string>()) : threads.spared(agentId),
+      spared: sparedOf,
       seal: ({ key, poll, after, sync, before }) => {
         const userId = accountId();
 
@@ -563,6 +572,8 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       pool,
       on: () => switches.on(SYNC_FAMILY.MESSAGES.switch),
       lay: messages.lay,
+      unpinned: messages.unpinned,
+      kept: messages.kept,
       messagesStood: messages.stood,
       seal: ({ agentId, poll, after, sync }) => {
         const userId = accountId();
@@ -578,6 +589,8 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         );
       },
     });
+
+    pins = pinsPool;
 
     const taskHolds = yield* Deferred.make<TasksHeld>();
 
