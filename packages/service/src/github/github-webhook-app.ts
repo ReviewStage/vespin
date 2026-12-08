@@ -17,7 +17,7 @@ import {
 } from "@repo/database/models/github-repositories";
 import { FUNCTION_BODY_LIMIT_BYTES } from "@repo/features/request-body-limit";
 import { causeKind } from "@repo/runtime/effect";
-import type { Sandbox } from "@repo/sandbox";
+import type { Sandbox, SandboxRegistry } from "@repo/sandbox";
 import { HTTP_METHOD, type UnparsedWireValue, WireValueSchema } from "@repo/wire";
 import { send } from "@vercel/queue";
 import {
@@ -426,7 +426,7 @@ const readAgainOnBranches = /* @__PURE__ */ Effect.fn("web/githubWebhookReadAgai
 ): Effect.fn.Return<
   number,
   HostedRefusal,
-  DatabaseServices | HttpClient.HttpClient | GitHubApp | Sandbox
+  DatabaseServices | HttpClient.HttpClient | GitHubApp | Sandbox | SandboxRegistry
 > {
   const agents = yield* hostedStoreOrUnavailable(
     listAgentsOnBranches(target.repository, target.branches, MAXIMUM_AGENTS_PER_DELIVERY),
@@ -468,6 +468,7 @@ type DeliveryReadServices =
   | HttpClient.HttpClient
   | GitHubApp
   | Sandbox
+  | SandboxRegistry
   | MentionServices;
 
 const NOTHING_READ: DeliveryReadCounts = { read: 0, told: 0 };

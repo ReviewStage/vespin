@@ -10,7 +10,7 @@ import {
 import { PREVIEW_SIGN_IN } from "@repo/features/preview-sign-in";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { SANDBOX_STATE } from "@repo/features/terminal-wire";
-import type { Sandbox, SandboxError } from "@repo/sandbox";
+import type { Sandbox, SandboxError, SandboxRegistry } from "@repo/sandbox";
 import { HTTP_METHOD } from "@repo/wire";
 import { Clock, Duration, Effect, Layer, Option } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
@@ -451,7 +451,7 @@ const passedBack = (request: Request, answered: Response, proxyUrl: string, orig
 };
 
 export interface PreviewProxySeams {
-  readonly sandbox: Layer.Layer<AgentSandbox, never, DatabaseServices | Sandbox>;
+  readonly sandbox: Layer.Layer<AgentSandbox, never, DatabaseServices | Sandbox | SandboxRegistry>;
 }
 
 const proxyEndpoint = (seams: PreviewProxySeams) =>
@@ -581,6 +581,6 @@ export const previewUpstreams = (seams: PreviewProxySeams) =>
 
 export function previewProxyApp(
   seams: PreviewProxySeams,
-): WebRoutes<DatabaseServices | PageLinks | Sandbox> {
+): WebRoutes<DatabaseServices | PageLinks | Sandbox | SandboxRegistry> {
   return HttpRouter.add(ANY_METHOD, ANY_PATH, hostedRefusing(refusedAsPage(proxyEndpoint(seams))));
 }

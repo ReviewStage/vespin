@@ -51,7 +51,7 @@ import {
   type ProviderKeyKind,
   type ProviderKeyProvider,
 } from "@repo/features/provider-key-wire";
-import { SANDBOX_IDLE, type Sandbox } from "@repo/sandbox";
+import { SANDBOX_IDLE, type Sandbox, type SandboxRegistry } from "@repo/sandbox";
 import { CARRY_ON_REASON, HTTP_METHOD, type UnparsedWireValue, WireValueSchema } from "@repo/wire";
 import {
   Cause,
@@ -243,21 +243,31 @@ export interface RunnerEnded {
 
 export interface RunnerEventsOptions<R = never> {
   readonly read?: NativeReader;
-  readonly ended?: (ended: RunnerEnded) => Effect.Effect<void, never, DatabaseServices | Sandbox>;
-  readonly idled?: (idled: RunnerEnded) => Effect.Effect<void, never, DatabaseServices | Sandbox>;
-  readonly alive?: (alive: RunnerAlive) => Effect.Effect<void, never, DatabaseServices | Sandbox>;
+  readonly ended?: (
+    ended: RunnerEnded,
+  ) => Effect.Effect<void, never, DatabaseServices | Sandbox | SandboxRegistry>;
+  readonly idled?: (
+    idled: RunnerEnded,
+  ) => Effect.Effect<void, never, DatabaseServices | Sandbox | SandboxRegistry>;
+  readonly alive?: (
+    alive: RunnerAlive,
+  ) => Effect.Effect<void, never, DatabaseServices | Sandbox | SandboxRegistry>;
   readonly title?: (
     target: ConversationTarget,
     agent: Agent,
   ) => Effect.Effect<void, never, DatabaseServices | R>;
   readonly turnStarted?: (
     agent: Agent,
-  ) => Effect.Effect<void, never, DatabaseServices | Sandbox | HttpClient.HttpClient | R>;
+  ) => Effect.Effect<
+    void,
+    never,
+    DatabaseServices | Sandbox | SandboxRegistry | HttpClient.HttpClient | R
+  >;
 }
 
 export function sandboxUseRecorded(
   alive: RunnerAlive,
-): Effect.Effect<void, never, Sandbox | DatabaseServices> {
+): Effect.Effect<void, never, Sandbox | SandboxRegistry | DatabaseServices> {
   const { sessionId } = alive;
 
   if (sessionId === undefined) return Effect.void;
@@ -269,7 +279,7 @@ export function sandboxUseRecorded(
 
 export function sandboxAtRunnerEnd(
   ended: RunnerEnded,
-): Effect.Effect<void, never, DatabaseServices | Sandbox> {
+): Effect.Effect<void, never, DatabaseServices | Sandbox | SandboxRegistry> {
   const { sessionId } = ended;
 
   if (sessionId === undefined) return Effect.void;
@@ -296,7 +306,7 @@ export function sandboxAtRunnerEnd(
 
 export function sandboxAtRunnerIdle(
   idled: RunnerEnded,
-): Effect.Effect<void, never, DatabaseServices | Sandbox> {
+): Effect.Effect<void, never, DatabaseServices | Sandbox | SandboxRegistry> {
   const { sessionId } = idled;
 
   if (sessionId === undefined) return Effect.void;
@@ -1060,6 +1070,7 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
   | DatabaseServices
   | Scope.Scope
   | Sandbox
+  | SandboxRegistry
   | GitHubApp
   | HttpClient.HttpClient
   | R
@@ -1245,7 +1256,7 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
 
 export function runnerEventsApp<R = never>(
   options: RunnerEventsOptions<R> = {},
-): WebRoutes<DatabaseServices | Sandbox | GitHubApp | HttpClient.HttpClient | R> {
+): WebRoutes<DatabaseServices | Sandbox | SandboxRegistry | GitHubApp | HttpClient.HttpClient | R> {
   const endpoint = runnerEventsEndpoint(options);
 
   return Layer.mergeAll(

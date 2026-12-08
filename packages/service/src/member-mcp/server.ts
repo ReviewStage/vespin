@@ -5,7 +5,7 @@ import { LINK_ORIGIN } from "@repo/features/link-home";
 import { MEMBER_MCP_TOOL } from "@repo/features/member-mcp-tool";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { failureKind } from "@repo/runtime/effect";
-import type { Sandbox } from "@repo/sandbox";
+import type { Sandbox, SandboxRegistry } from "@repo/sandbox";
 import type { WorkspaceExperiment } from "@repo/settings";
 import { Cause, type Context, Effect, Exit, type Layer, Schema } from "effect";
 import type { HttpClient } from "effect/http";
@@ -35,7 +35,7 @@ export type MemberMcpRequestServices = Exclude<
 export type MemberMcpAgentSandbox = Layer.Layer<
   AgentSandbox | AgentBrowser,
   never,
-  HttpClient.HttpClient | DatabaseServices | Sandbox
+  HttpClient.HttpClient | DatabaseServices | Sandbox | SandboxRegistry
 >;
 
 const isRefusal = Schema.is(

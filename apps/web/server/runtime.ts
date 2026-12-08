@@ -1,4 +1,5 @@
-import { activeSandboxLayer } from "@repo/sandbox/provider";
+import { deploymentDefaultSandboxLayer, sandboxRegistryLayer } from "@repo/sandbox";
+import { cloudSandboxEntries, deploymentSandboxProvider } from "@repo/sandbox/provider";
 import { vercelSandboxSessionsLayer } from "@repo/sandbox/vercel-usage";
 import type { NativeAgentSessions } from "@repo/service/agents/coder-host/runtime-sessions";
 import { deploymentSandboxLayer } from "@repo/service/agents/deployment-sandboxes";
@@ -19,8 +20,16 @@ const afterResponseLayer = Layer.succeed(AfterResponse, {
   keep: (work) => Effect.sync(() => waitUntil(runWeb(work).finally(sentryQueueSent))),
 });
 
+const registryLayer = sandboxRegistryLayer(cloudSandboxEntries, {
+  deploymentDefault: deploymentSandboxProvider(process.env),
+  unextendedCap: SANDBOX_UNEXTENDED_CAP,
+});
+
 const sandboxLayer = Layer.merge(
-  deploymentSandboxLayer(activeSandboxLayer(SANDBOX_UNEXTENDED_CAP), process.env),
+  deploymentSandboxLayer(
+    Layer.provideMerge(deploymentDefaultSandboxLayer, registryLayer),
+    process.env,
+  ),
   vercelSandboxSessionsLayer,
 );
 

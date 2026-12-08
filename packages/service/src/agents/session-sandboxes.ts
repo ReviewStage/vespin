@@ -14,7 +14,13 @@ import type { Agent } from "@repo/database/models/agent-store";
 import { hasOpenTurn } from "@repo/database/models/turn-state";
 import { AGENT_SANDBOX_STATE } from "@repo/database/schemas/agent-sandbox";
 import { causeKind, failureKind } from "@repo/runtime/effect";
-import { isSandboxError, Sandbox, type SandboxError, type SandboxService } from "@repo/sandbox";
+import {
+  isSandboxError,
+  Sandbox,
+  type SandboxError,
+  type SandboxRegistry,
+  type SandboxService,
+} from "@repo/sandbox";
 import { send } from "@vercel/queue";
 import {
   Clock,
@@ -170,7 +176,9 @@ export interface SandboxReleaseSweep {
 }
 
 interface SandboxReleasesService {
-  readonly publish: (sandboxName: string) => Effect.Effect<void, never, DatabaseServices | Sandbox>;
+  readonly publish: (
+    sandboxName: string,
+  ) => Effect.Effect<void, never, DatabaseServices | Sandbox | SandboxRegistry>;
 }
 
 const releaseMessageSchema = Schema.Struct({ sandboxName: Schema.String });
@@ -228,7 +236,11 @@ const releasedHolding = (sandboxName: string) =>
 const consumeSandboxRelease = /* @__PURE__ */ Effect.fn("web/consumeSandboxRelease")(
   function* (
     sandboxName: string,
-  ): Effect.fn.Return<SandboxReleaseOutcome, unknown, DatabaseServices | Sandbox> {
+  ): Effect.fn.Return<
+    SandboxReleaseOutcome,
+    unknown,
+    DatabaseServices | Sandbox | SandboxRegistry
+  > {
     const outcome: SandboxReleaseOutcome = yield* Effect.gen(function* () {
       const row = yield* agentSandboxRelease(sandboxName);
 
@@ -262,7 +274,7 @@ const consumeSandboxRelease = /* @__PURE__ */ Effect.fn("web/consumeSandboxRelea
 export const releaseUnusedSandboxes = /* @__PURE__ */ Effect.fn("web/releaseUnusedSandboxes")(
   function* (
     now: number,
-  ): Effect.fn.Return<SandboxReleaseSweep, unknown, DatabaseServices | Sandbox> {
+  ): Effect.fn.Return<SandboxReleaseSweep, unknown, DatabaseServices | Sandbox | SandboxRegistry> {
     const releases = yield* SandboxReleases;
     const usedBy = unusedSince(now);
     const rows = yield* releasableAgentSandboxes(usedBy, SANDBOX_RELEASE.SWEEP_LIMIT);
@@ -322,7 +334,7 @@ const vercelRelease = (sandboxName: string) =>
 
 const inProcessRelease = (
   sandboxName: string,
-): Effect.Effect<void, never, DatabaseServices | Sandbox> =>
+): Effect.Effect<void, never, DatabaseServices | Sandbox | SandboxRegistry> =>
   Effect.asVoid(consumeSandboxRelease(sandboxName).pipe(Effect.ignore));
 
 const SandboxReleases = Context.Reference<SandboxReleasesService>("@repo/service/SandboxReleases", {
@@ -351,7 +363,7 @@ export const sandboxReleasesFromEnvironment = Layer.effect(
 );
 
 export function sandboxReleasesHandler(
-  services: Context.Context<DatabaseServices | Sandbox>,
+  services: Context.Context<DatabaseServices | Sandbox | SandboxRegistry>,
 ): (request: Request) => Promise<Response> {
   return queueConsumer(
     services,

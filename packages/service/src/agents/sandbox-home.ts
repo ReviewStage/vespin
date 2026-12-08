@@ -1,7 +1,6 @@
 import type { SandboxHome } from "@repo/database/models/agent-session-sandboxes";
-import { SANDBOX_VCPU_SIZES, type SandboxVcpus } from "@repo/features/sandbox-size";
-import { Sandbox } from "@repo/sandbox";
-import { ACTIVE_SANDBOX_PROVIDER, ACTIVE_SANDBOX_VCPUS } from "@repo/sandbox/provider";
+import { SANDBOX_SIZE, SANDBOX_VCPU_SIZES, type SandboxVcpus } from "@repo/features/sandbox-size";
+import { Sandbox, type SandboxService } from "@repo/sandbox";
 import { Effect } from "effect";
 
 export function offeredVcpus(vcpus: number): SandboxVcpus {
@@ -14,9 +13,10 @@ export function offeredVcpus(vcpus: number): SandboxVcpus {
   return offered;
 }
 
-export const PROVIDER_DEFAULT_VCPUS: SandboxVcpus = offeredVcpus(ACTIVE_SANDBOX_VCPUS);
+export const UNCHOSEN_SANDBOX_VCPUS: SandboxVcpus = SANDBOX_SIZE.VCPUS;
 
-export const sandboxHome: Effect.Effect<SandboxHome, never, Sandbox> = Effect.map(
-  Sandbox,
-  (sandbox) => ({ provider: ACTIVE_SANDBOX_PROVIDER, namespace: sandbox.namespace }),
-);
+export function homeOf(sandbox: Pick<SandboxService, "provider" | "namespace">): SandboxHome {
+  return { provider: sandbox.provider, namespace: sandbox.namespace };
+}
+
+export const sandboxHome: Effect.Effect<SandboxHome, never, Sandbox> = Effect.map(Sandbox, homeOf);

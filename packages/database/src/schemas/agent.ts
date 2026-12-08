@@ -156,6 +156,7 @@ export const agentTable = pgTable(
     machine: text("machine").$type<AgentMachineKind>().notNull().default(AGENT_MACHINE.VERCEL),
     deviceId: uuid("device_id").references(() => device.id, { onDelete: "set null" }),
     targetDeviceId: uuid("target_device_id").references(() => device.id, { onDelete: "set null" }),
+    sandboxProvider: text("sandbox_provider"),
     permissionMode: text("permission_mode")
       .$type<AgentPermissionMode>()
       .notNull()

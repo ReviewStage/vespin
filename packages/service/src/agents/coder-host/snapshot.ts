@@ -7,6 +7,7 @@ import {
   type ListedSandbox,
   SANDBOX_STATUS,
   Sandbox,
+  type SandboxRegistry,
   type SandboxRunning,
   scrubbedOutput,
   UP_STATUSES,
@@ -162,7 +163,7 @@ const copyIn = <R>(ask: SnapshotAsk<R>) =>
 
 export const snapshotSource = /* @__PURE__ */ Effect.fn("web/snapshotSource")(function* <R>(
   ask: SnapshotAsk<R>,
-): Effect.fn.Return<SnapshotOutcome, never, R | DatabaseServices | Sandbox> {
+): Effect.fn.Return<SnapshotOutcome, never, R | DatabaseServices | Sandbox | SandboxRegistry> {
   const outcome = yield* copyIn(ask).pipe(
     Effect.timeoutOption(SNAPSHOT.TIMEOUT),
     Effect.catch((failure) =>
@@ -188,7 +189,13 @@ function snapshotBranch(source: Agent, forked: boolean, idempotencyKey: string):
   return `${base}-${forked ? TAKEN_UP.FORKED : TAKEN_UP.CONTINUED}-${start}`;
 }
 
-export type SourceCopyServices = DatabaseServices | HttpClient.HttpClient | GitHubApp | Sandbox;
+export type SourceCopyServices =
+  | DatabaseServices
+  | HttpClient.HttpClient
+  | GitHubApp
+  | Sandbox
+  | SandboxRegistry
+  | SandboxRegistry;
 
 export const copySourceWork = /* @__PURE__ */ Effect.fn("web/copySourceWork")(function* (
   userId: string,

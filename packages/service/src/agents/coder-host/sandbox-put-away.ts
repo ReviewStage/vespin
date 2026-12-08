@@ -3,7 +3,7 @@ import {
   type IdleAgentSandbox,
   idleAgentSandboxes,
 } from "@repo/database/models/agent-sandboxes";
-import { SANDBOX_IDLE, SANDBOX_STOP_AFTER, Sandbox } from "@repo/sandbox";
+import { SANDBOX_IDLE, SANDBOX_STOP_AFTER, Sandbox, SandboxRegistry } from "@repo/sandbox";
 import { Array as Arr, Clock, Duration, Effect, Exit, Option, Scope } from "effect";
 import { afterResponse } from "../../http/after-response.js";
 import { MAINTENANCE_SWEEP } from "../../maintenance/maintenance-bounds.js";
@@ -125,3 +125,12 @@ export const putAwayIdleSandboxes = /* @__PURE__ */ Effect.fn("web/putAwayIdleSa
     );
   },
 );
+
+export const putAwayIdleSandboxesOfEachProvider = (now: number) =>
+  Effect.flatMap(SandboxRegistry, (registry) =>
+    Effect.forEach(registry.cloudProviders, (provider) =>
+      Effect.flatMap(registry.cloud(provider), (sandbox) =>
+        Effect.provideService(putAwayIdleSandboxes(now), Sandbox, sandbox),
+      ),
+    ),
+  ).pipe(Effect.map(Arr.reduce(0, (total, claimed) => total + claimed)));

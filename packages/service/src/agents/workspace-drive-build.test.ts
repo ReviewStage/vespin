@@ -15,8 +15,12 @@ import { AGENT_MACHINE, type AgentMachineKind } from "@repo/features/agent-wire"
 import type { SandboxVcpus } from "@repo/features/sandbox-size";
 import { TURN_DEADLINE } from "@repo/features/turn-deadline";
 import { ImageNotReady, SandboxCredentialRefused, SandboxUnavailable } from "@repo/sandbox";
-import { ACTIVE_SANDBOX_PROVIDER } from "@repo/sandbox/provider";
-import { MEMORY_CALL, type MemorySandboxHooks, memorySandbox } from "@repo/sandbox/testing";
+import {
+  MEMORY_CALL,
+  MEMORY_PROVIDER,
+  type MemorySandboxHooks,
+  memorySandbox,
+} from "@repo/sandbox/testing";
 import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import {
@@ -61,7 +65,7 @@ const MONOLITH = "acme/monolith";
 
 const IMAGE = Layer.succeed(AgentImage, fixtureAgentImage());
 
-const PRODUCTION_HOME = { provider: ACTIVE_SANDBOX_PROVIDER, namespace: "" };
+const PRODUCTION_HOME = { provider: MEMORY_PROVIDER, namespace: "" };
 
 function ownInstallation(): InstallationFixture {
   const id = randomInt(100_000, 1_000_000_000);

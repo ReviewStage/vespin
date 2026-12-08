@@ -294,8 +294,16 @@ export type SandboxStateReader = (
   info: InstanceInfo,
 ) => SandboxStatus | undefined;
 
+export interface SandboxCreateOptions {
+  readonly tags: boolean;
+  readonly restoreEnv: boolean;
+}
+
+const PROVIDER_CREATE_OPTIONS: SandboxCreateOptions = { tags: true, restoreEnv: true };
+
 export interface ComputeSandboxConfig {
   readonly name?: string;
+  readonly createOptions?: SandboxCreateOptions;
   readonly classify: RefusalClassifier;
   readonly stateOf?: SandboxStateReader | undefined;
   readonly vcpus: number;
@@ -397,12 +405,13 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     const restoring = "snapshotId" in source;
     const sized = sizeClass !== undefined && (!restoring || sizeHeld(sizeClass, source));
     const capped = capabilities.extendTimeout ? undefined : config.lifetime;
+    const taken = config.createOptions ?? PROVIDER_CREATE_OPTIONS;
 
     return {
       name: ask.label,
       ...source,
-      envs: { ...ask.env },
-      metadata: { ...ask.tags },
+      ...(restoring && !taken.restoreEnv ? undefined : { envs: { ...ask.env } }),
+      ...(taken.tags ? { metadata: { ...ask.tags } } : undefined),
       ...(sized ? { sizeClass } : undefined),
       ...(capped === undefined ? undefined : { timeout: Duration.toMillis(capped) }),
     };

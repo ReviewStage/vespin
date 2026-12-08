@@ -7,7 +7,7 @@ import { AGENT_FAILURE, AGENT_MESSAGE_LEAD } from "@repo/features/agent-wire";
 import { MENTION_KIND } from "@repo/features/mention-link";
 import { agentName } from "@repo/features/model-label";
 import { causeKind } from "@repo/runtime/effect";
-import type { Sandbox } from "@repo/sandbox";
+import type { Sandbox, SandboxRegistry } from "@repo/sandbox";
 import { TURN_STATUS } from "@repo/wire";
 import type { StoredUIMessage } from "@repo/wire/ui-messages";
 import { isTextUIPart } from "ai";
@@ -75,7 +75,11 @@ const starterOf = (agent: Agent) =>
 export function reportToStarter(
   sessionsFor: SessionsForAccount,
   turn: SettledAgentTurn,
-): Effect.Effect<void, never, DatabaseServices | HttpClient.HttpClient | GitHubApp | Sandbox> {
+): Effect.Effect<
+  void,
+  never,
+  DatabaseServices | HttpClient.HttpClient | GitHubApp | Sandbox | SandboxRegistry
+> {
   return Effect.gen(function* () {
     if (turn.status !== TURN_STATUS.FAILED) return;
     const agent = yield* readAgentOfConversation(turn.userId, turn.conversationId);

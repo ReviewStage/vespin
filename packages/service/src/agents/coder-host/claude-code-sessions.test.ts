@@ -50,8 +50,7 @@ import {
 } from "@repo/features/device-agent-wire";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { SANDBOX_IDLE, SANDBOX_STATUS, Sandbox, SandboxUnavailable } from "@repo/sandbox";
-import { ACTIVE_SANDBOX_PROVIDER } from "@repo/sandbox/provider";
-import { memorySandbox } from "@repo/sandbox/testing";
+import { MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
 import { MESSAGE_CHANNEL } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { eq } from "drizzle-orm";
@@ -461,7 +460,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       const seed = `snap_seed_${randomUUID()}`;
 
       yield* recordWorkspaceSeed(agent.organizationId, {
-        provider: ACTIVE_SANDBOX_PROVIDER,
+        provider: MEMORY_PROVIDER,
         namespace: "",
         baseSnapshotId: FIXTURE_BASE_SNAPSHOT,
         snapshotId: seed,
@@ -479,7 +478,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         from: api.sandboxes.find((each) => !each.deleted)?.sourceSnapshotId,
         kept: Option.map(
           yield* workspaceSeedOf(agent.organizationId, {
-            provider: ACTIVE_SANDBOX_PROVIDER,
+            provider: MEMORY_PROVIDER,
             namespace: "",
           }),
           (each) => each.snapshotId,

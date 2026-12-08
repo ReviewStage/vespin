@@ -9,7 +9,7 @@ import {
 import { readVisibleAgentWorkspace } from "@repo/database/models/agent-store";
 import { standingSessionsNamed } from "@repo/database/models/recorded-session";
 import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
-import { Sandbox } from "@repo/sandbox";
+import { Sandbox, type SandboxRegistry } from "@repo/sandbox";
 import { Effect, Option } from "effect";
 import type { HttpClient } from "effect/http";
 import { withRecordedSandbox } from "../agents/agent-sandbox-open.js";
@@ -25,7 +25,13 @@ import { recordedSandboxBeat, recordedSandboxBeatReleased } from "../agents/sand
 import { recordServerEventIn, SERVER_EVENT } from "../events/server-events.js";
 import type { BrowserLiveDependencies } from "./relay.js";
 
-export type BrowserLiveServices = DatabaseServices | HttpClient.HttpClient | AgentImage | Sandbox;
+export type BrowserLiveServices =
+  | DatabaseServices
+  | HttpClient.HttpClient
+  | AgentImage
+  | Sandbox
+  | SandboxRegistry
+  | SandboxRegistry;
 
 export const browserLiveDependencies: Effect.Effect<
   BrowserLiveDependencies,
@@ -43,7 +49,7 @@ export const browserLiveDependencies: Effect.Effect<
     sandbox,
     proxiedCdpDialer,
     yield* AgentImage,
-    yield* Effect.context<DatabaseServices>(),
+    yield* Effect.context<DatabaseServices | SandboxRegistry>(),
   );
 
   return {

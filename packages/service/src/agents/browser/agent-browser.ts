@@ -3,7 +3,13 @@ import type { StoredAttachment } from "@repo/database/models/attachment-body";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
 import { RECORDING_FAILURE, type RecordingFailure } from "@repo/features/recording-wire";
 import { MP4_TYPE } from "@repo/features/video-signature";
-import { SANDBOX_STATUS, Sandbox, type SandboxRunning, type SandboxService } from "@repo/sandbox";
+import {
+  SANDBOX_STATUS,
+  Sandbox,
+  type SandboxRegistry,
+  type SandboxRunning,
+  type SandboxService,
+} from "@repo/sandbox";
 import { readEither } from "@repo/wire/effect";
 import {
   Context,
@@ -411,7 +417,7 @@ export function agentBrowserOver(
   api: SandboxService,
   dialer: CdpDialerService,
   image: AgentImageService,
-  context: Context.Context<DatabaseServices>,
+  context: Context.Context<DatabaseServices | SandboxRegistry>,
 ): AgentBrowserService {
   const sandboxOf = (sessionId: string) =>
     Effect.provideContext(agentSandboxOf(api, sessionId), context);
@@ -612,7 +618,7 @@ export function agentBrowserOver(
 export const agentBrowserServices: Layer.Layer<
   AgentBrowser,
   never,
-  Sandbox | AgentImage | DatabaseServices
+  Sandbox | SandboxRegistry | AgentImage | DatabaseServices
 > = Layer.effect(
   AgentBrowser,
   Effect.gen(function* () {
@@ -622,7 +628,7 @@ export const agentBrowserServices: Layer.Layer<
       sandbox,
       proxiedCdpDialer,
       yield* AgentImage,
-      yield* Effect.context<DatabaseServices>(),
+      yield* Effect.context<DatabaseServices | SandboxRegistry>(),
     );
   }),
 );

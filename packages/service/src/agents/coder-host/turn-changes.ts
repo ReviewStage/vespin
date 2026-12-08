@@ -4,7 +4,7 @@ import type { Agent } from "@repo/database/models/agent-store";
 import { readTurnCheckoutRange } from "@repo/database/models/conversation-rewind";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
 import type { AgentTurnChangesAnswer } from "@repo/features/agent-wire";
-import type { Sandbox } from "@repo/sandbox";
+import type { Sandbox, SandboxRegistry } from "@repo/sandbox";
 import { EXPERIMENT } from "@repo/settings";
 import { Effect, Option } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
@@ -26,7 +26,7 @@ export const turnChangesOf = /* @__PURE__ */ Effect.fn("web/turnChangesOf")(func
 ): Effect.fn.Return<
   AgentTurnChangesAnswer,
   HostedRefusal,
-  DatabaseServices | HttpClient.HttpClient | Sandbox | AgentSandbox
+  DatabaseServices | HttpClient.HttpClient | Sandbox | SandboxRegistry | AgentSandbox
 > {
   if (!(yield* hostedStoreOrUnavailable(accountExperimentOn(account, EXPERIMENT.TURN_CHANGES)))) {
     return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);

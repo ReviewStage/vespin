@@ -1,5 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { SANDBOX_CALL, Sandbox, SandboxUnavailable } from "@repo/sandbox";
+import { SANDBOX_CALL, Sandbox, type SandboxRegistry, SandboxUnavailable } from "@repo/sandbox";
 import { Effect, Option } from "effect";
 import type { HttpClient } from "effect/http";
 import type { AgentImage } from "../agents/coder-host/agent-image.js";
@@ -16,7 +16,12 @@ import {
 } from "./bridge.js";
 import type { TunnelDependencies } from "./relay.js";
 
-export type TunnelServices = DatabaseServices | HttpClient.HttpClient | AgentImage | Sandbox;
+export type TunnelServices =
+  | DatabaseServices
+  | HttpClient.HttpClient
+  | AgentImage
+  | Sandbox
+  | SandboxRegistry;
 
 export const tunnelDependencies: Effect.Effect<TunnelDependencies, never, TunnelServices> =
   Effect.gen(function* () {

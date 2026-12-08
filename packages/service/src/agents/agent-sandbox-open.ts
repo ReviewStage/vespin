@@ -8,7 +8,9 @@ import {
   forgetSessionSnapshot,
   openedSessionSandbox,
   recordSessionSnapshot,
+  type SandboxHome,
   sessionAgentOf,
+  sessionSandboxLocked,
   sessionSandboxOf,
   settledSessionSandbox,
   snapshotStillNeeded,
@@ -25,19 +27,20 @@ import {
   SandboxEnding,
   type SandboxError,
   type SandboxGotOrCreated,
+  SandboxRegistry,
   type SandboxRunning,
   type SandboxService,
   SandboxUnavailable,
   UP_STATUSES,
 } from "@repo/sandbox";
-import { ACTIVE_SANDBOX_PROVIDER } from "@repo/sandbox/provider";
 import { Clock, DateTime, Duration, Effect, Option, Predicate, Ref, Schedule } from "effect";
 import { bookSandboxUsageCheck } from "../billing/usage-queues.js";
 import { afterResponse } from "../http/after-response.js";
 import { AgentImage, type AgentSnapshotSource } from "./coder-host/agent-image.js";
 import { LAUNCH_STEP, launchStepTimed } from "./machine/launch-steps.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
-import { sandboxHome } from "./sandbox-home.js";
+import { homeOf, sandboxHome } from "./sandbox-home.js";
+import { agentSandboxPlacement } from "./sandbox-placement.js";
 import { LINK_SANDBOX_STATE_FOLDER } from "./sandbox-state-folder.js";
 import { recordedSandboxOpen, recordedSandboxReplaced } from "./sandbox-use.js";
 
@@ -112,7 +115,7 @@ function mintedSandboxName(): string {
   return `${SANDBOX_NAME}${randomUUID().replaceAll("-", "")}`;
 }
 
-type SandboxLookup = Pick<SandboxService, "get" | "ids" | "namespace">;
+type SandboxLookup = Pick<SandboxService, "get" | "ids" | "namespace" | "provider">;
 
 function isMintedName(namespace: string, name: string): boolean {
   const prefix = `${namespace}${SANDBOX_NAME}`;
@@ -138,14 +141,14 @@ export interface RecordedSandbox {
 }
 
 const recordedIn = (
-  namespace: string,
+  home: SandboxHome,
   sessionId: string,
 ): Effect.Effect<RecordedSandbox | undefined, SandboxUnavailable, DatabaseServices> =>
   sessionSandboxOf(sessionId).pipe(
     Effect.map((stored) =>
       Option.isSome(stored) &&
-      stored.value.provider === ACTIVE_SANDBOX_PROVIDER &&
-      stored.value.namespace === namespace
+      stored.value.provider === home.provider &&
+      stored.value.namespace === home.namespace
         ? {
             name: stored.value.instanceId,
             agentId: stored.value.agentId,
@@ -160,7 +163,7 @@ const recordedIn = (
 export const recordedSandbox = (
   sessionId: string,
 ): Effect.Effect<RecordedSandbox | undefined, SandboxUnavailable, DatabaseServices | Sandbox> =>
-  Effect.flatMap(Sandbox, (sandbox) => recordedIn(sandbox.namespace, sessionId));
+  Effect.flatMap(sandboxHome, (home) => recordedIn(home, sessionId));
 
 export const recordedSandboxName = (
   sessionId: string,
@@ -242,7 +245,7 @@ const adoptedBeforeRecorded = (api: SandboxLookup, sessionId: string) =>
 
     const adopted = yield* adoptedSessionSandbox(
       { sessionId, agentId, recordedAt: yield* DateTime.nowAsDate },
-      { provider: ACTIVE_SANDBOX_PROVIDER, namespace: api.namespace, instanceId: standing.name },
+      { ...homeOf(api), instanceId: standing.name },
     ).pipe(
       Effect.mapError(
         () => new SandboxUnavailable({ retryable: true, detail: INSTANCE_UNSETTLED }),
@@ -257,7 +260,7 @@ export const agentSandboxOf = (
   sessionId: string,
 ): Effect.Effect<AgentSandbox | undefined, SandboxError, DatabaseServices> =>
   Effect.gen(function* () {
-    const recorded = yield* recordedIn(api.namespace, sessionId);
+    const recorded = yield* recordedIn(homeOf(api), sessionId);
 
     if (recorded === undefined) return yield* adoptedBeforeRecorded(api, sessionId);
     const standing = yield* listedById(api, recorded.name);
@@ -416,12 +419,10 @@ const hostNameResolved = (api: SandboxService, place: SandboxRunning) =>
     ),
   );
 
-const createdFrom = (
-  of: AgentSandboxOf,
-  from: AgentSnapshotSource,
-): Effect.Effect<OpenedAgentSandbox, SandboxError, Sandbox | DatabaseServices> =>
+const openedOnPlacement = (of: AgentSandboxOf, from: AgentSnapshotSource, recordedAt: Date) =>
   Effect.gen(function* () {
-    const api = yield* Sandbox;
+    const registry = yield* SandboxRegistry;
+    const api = yield* registry.open(yield* agentSandboxPlacement(of.agentId));
     const stepAnnotations = { agentId: of.agentId, provider: api.provider };
 
     const open = (recorded: string | undefined) => {
@@ -444,9 +445,24 @@ const createdFrom = (
     };
 
     const { opened, replaced } = yield* openedSessionSandbox(
-      { sessionId: of.sessionId, agentId: of.agentId, recordedAt: yield* DateTime.nowAsDate },
-      yield* sandboxHome,
+      { sessionId: of.sessionId, agentId: of.agentId, recordedAt },
+      homeOf(api),
       open,
+    );
+
+    return { api, opened, replaced, stepAnnotations };
+  });
+
+const createdFrom = (
+  of: AgentSandboxOf,
+  from: AgentSnapshotSource,
+): Effect.Effect<OpenedAgentSandbox, SandboxError, SandboxRegistry | DatabaseServices> =>
+  Effect.gen(function* () {
+    const recordedAt = yield* DateTime.nowAsDate;
+
+    const { api, opened, replaced, stepAnnotations } = yield* sessionSandboxLocked(
+      of.sessionId,
+      openedOnPlacement(of, from, recordedAt),
     ).pipe(
       Effect.mapError((failure) =>
         isSandboxError(failure)
@@ -550,7 +566,7 @@ const openedFromSaved = (of: AgentSandboxOf, snapshot: AgentSnapshotSource, save
 export const savedSandboxRunning = (
   sessionId: string,
   standing: AgentSandbox,
-): Effect.Effect<SandboxRunning, SandboxError, Sandbox | DatabaseServices> =>
+): Effect.Effect<SandboxRunning, SandboxError, Sandbox | SandboxRegistry | DatabaseServices> =>
   Effect.gen(function* () {
     const of = yield* reopenedOf(sessionId, standing);
 
@@ -566,7 +582,11 @@ export const savedSandboxRunning = (
 const openedOnce = (
   of: AgentSandboxOf,
   published: Ref.Ref<boolean>,
-): Effect.Effect<OpenedAgentSandbox, SandboxError, AgentImage | Sandbox | DatabaseServices> => {
+): Effect.Effect<
+  OpenedAgentSandbox,
+  SandboxError,
+  AgentImage | SandboxRegistry | DatabaseServices
+> => {
   const { snapshot, savedAs } = of;
 
   if (snapshot === undefined) {
@@ -626,7 +646,7 @@ export const putAwaySandbox = (
   place: SandboxRunning & { readonly session: string },
 ): Effect.Effect<void, SandboxError, DatabaseServices> =>
   Effect.gen(function* () {
-    const recorded = yield* recordedIn(api.namespace, place.session);
+    const recorded = yield* recordedIn(homeOf(api), place.session);
 
     if (recorded?.name !== place.name) {
       return yield* Effect.logWarning("an unrecorded sandbox is left to its own lifetime");
@@ -665,7 +685,7 @@ export const savedSnapshotDeleted = (
   api: SandboxService,
   sessionId: string,
 ): Effect.Effect<void, never, DatabaseServices> =>
-  recordedIn(api.namespace, sessionId).pipe(
+  recordedIn(homeOf(api), sessionId).pipe(
     Effect.flatMap((recorded) =>
       recorded?.savedAs === undefined
         ? Effect.void
