@@ -15,6 +15,7 @@ import {
   type PoolRead,
   ROW_GONE,
   type RowKind,
+  readByField,
   type StoredKind,
   type WriteDeclaration,
   wholeChange,
@@ -31,6 +32,7 @@ interface Row {
 const STORED: RowKind<Row, FieldChange<Row>> = {
   ...fieldKind((row: Row) => row.id),
   stored: { name: "row", version: 1 },
+  byKeys: readByField("id"),
 };
 
 const KEPT = { name: "rows", kind: "row" } as const;
@@ -302,7 +304,7 @@ const RENAMED: FieldChange<Row> = () => ({ name: "Renamed" });
 const REMOVED: FieldChange<Row> = () => ROW_GONE;
 
 it.effect(
-  "a write a stored kind confirms while no read holds its row leaves no stale row on disk",
+  "a write a stored kind confirms while no read holds its row, and no launch read it from disk, lands over the row kept on disk",
   () =>
     Effect.gen(function* () {
       const file = join(yield* folder, "account.sqlite");
@@ -322,7 +324,110 @@ it.effect(
         }),
       );
 
-      assert.deepEqual(yield* launch(file, keptRows), [["a", "Ada"]]);
+      assert.deepEqual(yield* launch(file, keptRows), [
+        ["a", "Ada"],
+        ["b", "Renamed"],
+      ]);
+    }),
+);
+
+it.effect(
+  "two writes a stored kind confirms while no read holds their row land on disk in the order they were made, whichever read from disk answers first",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "account.sqlite");
+
+      yield* launch(file, (pool) =>
+        Effect.gen(function* () {
+          const owner = yield* standing(pool, { owns: true, kept: KEPT });
+          yield* owner.rows.answer([ADA, BO, CY], { cursor: { at: "1" } });
+        }),
+      );
+
+      let releaseFirst = (): void => undefined;
+
+      const firstHeld = new Promise<void>((resolve) => {
+        releaseFirst = resolve;
+      });
+
+      let calls = 0;
+
+      const firstLast: ReadsThrough = (read) => async (options) => {
+        calls += 1;
+
+        if (calls === 1) {
+          await firstHeld;
+
+          return read(options);
+        }
+
+        const answered = await read(options);
+        releaseFirst();
+
+        return answered;
+      };
+
+      yield* launch(
+        file,
+        (pool) =>
+          Effect.gen(function* () {
+            yield* pool.write(
+              writing(() => ({ name: "First" }), undefined),
+              "b",
+            );
+            yield* pool.write(
+              writing(() => ({ name: "Second" }), undefined),
+              "b",
+            );
+            yield* Effect.promise(() => firstHeld);
+            yield* Effect.repeat(Effect.yieldNow, { times: 40 });
+          }),
+        firstLast,
+      );
+
+      assert.deepEqual(yield* launch(file, keptRows), [
+        ["a", "Ada"],
+        ["b", "Second"],
+        ["c", "Cy"],
+      ]);
+    }),
+);
+
+it.effect(
+  "a write a stored kind refuses while no read holds its row lands what its refusal carries over the row kept on disk",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "account.sqlite");
+
+      yield* launch(file, (pool) =>
+        Effect.gen(function* () {
+          const owner = yield* standing(pool, { owns: true, kept: KEPT });
+          yield* owner.rows.answer([ADA, BO, CY], { cursor: { at: "1" } });
+        }),
+      );
+
+      yield* launch(file, (pool) =>
+        Effect.gen(function* () {
+          yield* pool.write(
+            {
+              ...writing(RENAMED, undefined),
+              send: () =>
+                Effect.succeed({
+                  refused: undefined,
+                  taken: (): Partial<Row> => ({ name: "Refused" }),
+                }),
+            },
+            "b",
+          );
+          yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+        }),
+      );
+
+      assert.deepEqual(yield* launch(file, keptRows), [
+        ["a", "Ada"],
+        ["b", "Refused"],
+        ["c", "Cy"],
+      ]);
     }),
 );
 

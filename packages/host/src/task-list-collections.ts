@@ -21,6 +21,7 @@ import {
   KEPT_BY_SCOPE,
   type PoolRead,
   type RowKind,
+  readByField,
   scopedCollection,
 } from "@repo/sync";
 import {
@@ -51,6 +52,7 @@ const KEPT_COLD_TASKS = 200;
 export const PLAN: RowKind<PlanRow, FieldChange<PlanRow>> = {
   ...fieldKind((row: PlanRow) => row.id),
   stored: SWITCHED_STORED.PLAN,
+  byKeys: readByField<PlanRow>("id"),
   keptOffDisk: true,
   indexed: [{ field: (row) => row.id }, { field: (row) => row.updatedAt }],
   first: newestPlans,
@@ -59,6 +61,7 @@ export const PLAN: RowKind<PlanRow, FieldChange<PlanRow>> = {
 export const AGENT: RowKind<AgentRow, FieldChange<AgentRow>> = {
   ...fieldKind((row: AgentRow) => row.id),
   stored: SWITCHED_STORED.AGENT,
+  byKeys: readByField<AgentRow>("id"),
   keptOffDisk: true,
   indexed: [
     { field: (row) => row.id },

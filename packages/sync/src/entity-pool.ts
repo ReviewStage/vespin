@@ -1,6 +1,7 @@
 import {
   BasicIndex,
   createLiveQueryCollection,
+  IR,
   type LoadSubsetOptions,
   type VirtualRowProps,
 } from "@tanstack/db";
@@ -73,6 +74,7 @@ export interface RowKind<Row extends object, Change, Window extends HeldWindow =
   readonly keptOffDisk?: true;
   readonly indexed?: readonly Indexed<Row>[];
   readonly first?: (rows: RowCollection<Row, string>) => Window;
+  readonly byKeys?: (keys: readonly string[]) => LoadSubsetOptions;
   readonly drawn: (change: Change, row: Row | undefined) => Row | typeof ROW_GONE | undefined;
 }
 
@@ -99,6 +101,12 @@ function movesRow<Row extends object>(row: Row, fields: Partial<Row>): boolean {
   }
 
   return false;
+}
+
+export function readByField<Row extends object>(
+  field: keyof Row & string,
+): (keys: readonly string[]) => LoadSubsetOptions {
+  return (keys) => ({ where: new IR.Func("in", [new IR.PropRef([field]), new IR.Value(keys)]) });
 }
 
 export function fieldKind<Row extends object>(
@@ -556,15 +564,37 @@ function holdersOf<Row, Change>(
   );
 }
 
+function loadedFromDisk<Row extends object, Change>(
+  rows: KindRows<Row, Change>,
+  keys: readonly string[],
+): Effect.Effect<void> {
+  return Effect.suspend(() => {
+    const unloaded = keys.filter((key) => rows.synced.row(key) === undefined);
+    const { byKeys } = rows.kind;
+
+    if (unloaded.length === 0) return Effect.void;
+
+    const read = byKeys === undefined ? Effect.undefined : rows.synced.read(byKeys(unloaded));
+
+    return Effect.flatMap(read, (loaded) =>
+      loaded === undefined
+        ? Effect.asVoid(placedWhole(rows, unloaded))
+        : Effect.sync(() => {
+            rows.synced.adopt(unloaded.flatMap((key) => loaded.get(key) ?? []));
+          }),
+    );
+  });
+}
+
 function confirmersOf<Row extends object, Change>(
   rows: KindRows<Row, Change>,
   keys: readonly string[],
+  earlier: Effect.Effect<void>,
 ): Effect.Effect<readonly Holding<Row, Change>[]> {
   return Effect.suspend(() => {
     const holders = holdersOf(rows.reads, keys);
 
     if (holders.length > 0 || !rows.synced.kept) return Effect.succeed(holders);
-    const unloaded = keys.filter((key) => rows.synced.row(key) === undefined);
 
     const standIn: Holding<Row, Change> = {
       held: new Set(),
@@ -581,10 +611,7 @@ function confirmersOf<Row extends object, Change>(
       },
     };
 
-    return Effect.as(
-      unloaded.length === 0 ? Effect.void : patchedAndDrawn(rows, new Map(), unloaded),
-      [standIn],
-    );
+    return Effect.as(Effect.andThen(loadedFromDisk(rows, keys), earlier), [standIn]);
   });
 }
 
@@ -1807,7 +1834,11 @@ function written<Row extends object, Change, Input, Answer>(
           if (kept.settled === true) return Effect.void;
 
           yield* Effect.forEach(
-            yield* confirmersOf(rows, keys),
+            yield* confirmersOf(
+              rows,
+              keys,
+              awaitEach(before, (each) => each.dropped),
+            ),
             (holding) =>
               confirmedOn(
                 rows,
@@ -1835,7 +1866,7 @@ function written<Row extends object, Change, Input, Answer>(
         const { taken } = refused;
 
         if (taken !== undefined) {
-          yield* takenInPlace(rows, holdersOf(rows.reads, keys), keys, taken);
+          yield* takenInPlace(rows, yield* confirmersOf(rows, keys, Effect.void), keys, taken);
         }
 
         yield* drop;
