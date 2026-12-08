@@ -16,6 +16,7 @@ import {
   editorSent,
   editorTookTheirs,
   editorTyped,
+  followingSave,
   leavingSave,
   pendingSave,
 } from "@repo/features/description-edit-model";
@@ -299,7 +300,7 @@ export function useDescriptionEditing(
     const held = latest.current;
 
     if (held === undefined || !sameAccount(signedInNow(), wroteAs.current)) return;
-    const request = pendingSave(held);
+    const request = pendingSave(held) ?? followingSave(held);
 
     if (request === undefined) return;
     const sentFrom = opening.current;
@@ -312,11 +313,12 @@ export function useDescriptionEditing(
     flight.current = save(request);
     flight.current.then(
       (answered) => {
-        landed((now) => editorAnswered(now, answered));
+        landed((now) => editorAnswered(now, answered, request));
 
         if ("saved" in answered && opening.current === sentFrom) setSaves((count) => count + 1);
       },
-      (refused: Error) => landed((now) => editorRefused(now, refused.message)),
+      (refused: Error) =>
+        landed((now) => (now.sending === request ? editorRefused(now, refused.message) : now)),
     );
   };
 
@@ -427,6 +429,18 @@ export function useDescriptionEditing(
 
       const saving = Symbol(taskId);
       mark(savingLeftStore, saving, true);
+      const following = followingSave(held);
+
+      if (following !== undefined && sameAccount(left.signedIn(), left.owner)) {
+        const sent = editorSent(held, following);
+        left.save(following).then(
+          (answered) => keepLeft(left, editorAnswered(sent, answered), saving, failureOf(answered)),
+          (refused: Error) => keepLeft(left, editorRefused(sent, refused.message), saving, refused),
+        );
+
+        return;
+      }
+
       flight.current?.then(
         (answered) => saveLeft(left, editorAnswered(held, answered), saving, failureOf(answered)),
         (refused: Error) => saveLeft(left, editorRefused(held, refused.message), saving, refused),

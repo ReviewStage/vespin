@@ -388,6 +388,85 @@ test("a save the service has not answered says it waits once it has waited, and 
   }
 });
 
+async function paused(): Promise<void> {
+  for (const _second of [1, 2]) {
+    act(() => vi.advanceTimersByTime(1_000));
+    await settle();
+  }
+}
+
+function unansweredDoor() {
+  const sent: DescriptionEditRequest[] = [];
+  const waiting: ((answer: TasksEditAnswer) => void)[] = [];
+
+  const door = (request: DescriptionEditRequest) => {
+    sent.push(request);
+
+    return new Promise<TasksEditAnswer>((answer) => waiting.push(answer));
+  };
+
+  const answered = async () => {
+    for (const answer of waiting.splice(0)) answer({ saved: true });
+    await settle();
+  };
+
+  return { sent, door, answered };
+}
+
+test("words typed while a save waits on the service are sent at once, as what follows that save", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+
+  try {
+    const { sent, door, answered } = unansweredDoor();
+    const { container, render } = mount();
+    render(DOCUMENT_TASK, door);
+    act(() => block(container, "Goal").click());
+    act(() => open().onDraft(`${BODY}Mine.\n`));
+    await paused();
+    act(() => open().onDraft(`${BODY}Mine.\nMore.\n`));
+    await paused();
+
+    assert.deepEqual(sent, [
+      { description: { base: BODY, value: `${BODY}Mine.\n` } },
+      {
+        description: { base: `${BODY}Mine.\n`, value: `${BODY}Mine.\nMore.\n` },
+        exactBase: true,
+      },
+    ]);
+    await answered();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("words typed while a save waits on the service are sent at once when the developer leaves", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+
+  try {
+    const { sent, door, answered } = unansweredDoor();
+    const { container, render, unmount } = mount();
+    render(DOCUMENT_TASK, door);
+    act(() => block(container, "Goal").click());
+    act(() => open().onDraft(`${BODY}Mine.\n`));
+    await paused();
+    act(() => open().onDraft(`${BODY}Mine.\nMore.\n`));
+
+    unmount();
+    await settle();
+
+    assert.deepEqual(sent, [
+      { description: { base: BODY, value: `${BODY}Mine.\n` } },
+      {
+        description: { base: `${BODY}Mine.\n`, value: `${BODY}Mine.\nMore.\n` },
+        exactBase: true,
+      },
+    ]);
+    await answered();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test("words handed over and not yet saved are sent when the developer leaves the description", async () => {
   const { container, sent, unmount } = mount();
   act(() => block(container, "Goal").click());

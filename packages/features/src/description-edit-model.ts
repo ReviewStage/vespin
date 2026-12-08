@@ -186,11 +186,9 @@ export function editorTyped(
   return typed;
 }
 
-export function pendingSave(editor: DocumentEditor): DescriptionEditRequest | undefined {
-  if (editor.sending !== undefined) return undefined;
-
+function saveFrom(editor: DocumentEditor, base: string): DescriptionEditRequest | undefined {
   if (editor.state.kind !== DOCUMENT_EDITOR_STATE.EDITING) return undefined;
-  const { base, draft, anchors } = editor;
+  const { draft, anchors } = editor;
 
   if (draft === base || tooLong(draft)) return undefined;
   const document = { base, value: draft };
@@ -200,6 +198,17 @@ export function pendingSave(editor: DocumentEditor): DescriptionEditRequest | un
     : { description: document, comments: anchors };
 }
 
+export function pendingSave(editor: DocumentEditor): DescriptionEditRequest | undefined {
+  return editor.sending === undefined ? saveFrom(editor, editor.base) : undefined;
+}
+
+export function followingSave(editor: DocumentEditor): DescriptionEditRequest | undefined {
+  if (editor.sending === undefined) return undefined;
+  const following = saveFrom(editor, editor.sending.description.value);
+
+  return following === undefined ? undefined : { ...following, exactBase: true };
+}
+
 export function editorSent(
   editor: DocumentEditor,
   request: DescriptionEditRequest,
@@ -207,7 +216,17 @@ export function editorSent(
   return { ...editor, sending: request };
 }
 
-export function editorAnswered(editor: DocumentEditor, answer: TasksEditAnswer): DocumentEditor {
+export function editorAnswered(
+  editor: DocumentEditor,
+  answer: TasksEditAnswer,
+  answering: DescriptionEditRequest | undefined = editor.sending,
+): DocumentEditor {
+  const { sending } = editor;
+
+  if (sending !== undefined && answering !== undefined && answering !== sending) {
+    return { ...editorAnswered({ ...editor, sending: answering }, answer), sending };
+  }
+
   const { sending: sent, ...rest } = editor;
 
   if ("saved" in answer) {

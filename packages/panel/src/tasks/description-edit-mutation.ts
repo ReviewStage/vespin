@@ -10,7 +10,7 @@ function descriptionWritesOf(taskId: string) {
 }
 
 export function descriptionEditMutation(taskId: string, send: DescriptionEditSend) {
-  return mutationOptions({ ...descriptionWritesOf(taskId), mutationFn: send });
+  return mutationOptions({ mutationKey: [ACT_KIND.TASKS_EDIT, taskId], mutationFn: send });
 }
 
 export type DescriptionEditMutation = ReturnType<typeof descriptionEditMutation>;
