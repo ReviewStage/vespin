@@ -202,16 +202,19 @@ test("a slice whose select answers an equal value after a write keeps the value 
 
 test("a window following the host reads the whole document once, so no second read moves the host's baseline under the follow", async () => {
   let reads = 0;
+  const answer = Promise.withResolvers<AppStateSnapshot>();
   fakeAppBridge({
     requestAppState: () => {
       reads += 1;
 
-      return new Promise((resolve) => setTimeout(() => resolve(stateWith({}, { version: 3 })), 5));
+      return answer.promise;
     },
     onAppState: () => () => undefined,
   });
   const following = followAppState(new QueryClient());
 
+  await settle();
+  answer.resolve(stateWith({}, { version: 3 }));
   await following.written;
   await settle();
   following.stop();
