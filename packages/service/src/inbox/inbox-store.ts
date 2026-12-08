@@ -18,7 +18,7 @@ import {
 } from "@repo/database/models/attachment-body";
 import { InstantColumnSchema } from "@repo/database/models/columns";
 import { transactionArmingDueChecks } from "@repo/database/models/due-checks";
-import { linkOrigins, readSubjectOrigins } from "@repo/database/models/origins";
+import { linkOrigins, readAgentOriginsUngated } from "@repo/database/models/origins";
 import {
   MANAGER_CHAT_OUTCOME,
   writeManagerChatMessage,
@@ -2891,13 +2891,11 @@ function askedOnChatRow(
 }
 
 function linkAskToAgent(agent: InboxAgent, messageId: string): InboxStoreEffect<void> {
-  return Effect.flatMap(
-    readSubjectOrigins(agent.userId, { kind: ORIGIN_SUBJECT.AGENT, agentId: agent.agentId }),
-    (origins) =>
-      linkOrigins(
-        { kind: ORIGIN_SUBJECT.ASK, messageId },
-        origins.map((each) => ({ originId: each.id, how: ORIGIN_LINK_HOW.INHERITED })),
-      ),
+  return Effect.flatMap(readAgentOriginsUngated(agent.agentId), (origins) =>
+    linkOrigins(
+      { kind: ORIGIN_SUBJECT.ASK, messageId },
+      origins.map((each) => ({ originId: each.id, how: ORIGIN_LINK_HOW.INHERITED })),
+    ),
   );
 }
 

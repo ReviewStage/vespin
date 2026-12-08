@@ -11,15 +11,10 @@ import {
   linkOrigins,
   type NewOrigin,
   type OriginSubject,
-  readSubjectOrigins,
+  readAgentOriginsUngated,
   recordOrigin,
 } from "@repo/database/models/origins";
-import {
-  ORIGIN_KIND,
-  ORIGIN_LINK_HOW,
-  ORIGIN_SUBJECT,
-  type OriginLinkHow,
-} from "@repo/database/origin-vocabulary";
+import { ORIGIN_KIND, ORIGIN_LINK_HOW, type OriginLinkHow } from "@repo/database/origin-vocabulary";
 import { AGENT_KIND, FROM_MESSAGE_HOW, type FromMessage } from "@repo/features/agent-wire";
 import { Effect, Result } from "effect";
 import { runningTurnOf } from "./manager-chat-row.js";
@@ -65,18 +60,13 @@ const lineOrigin = (manager: Agent, line: TurnLine, how: OriginLinkHow) =>
     how,
   );
 
-const inheritedOf = (agent: {
-  readonly userId: string;
-  readonly id: string;
-}): CauseEffect<readonly CauseOrigin[]> =>
-  Effect.map(
-    readSubjectOrigins(agent.userId, { kind: ORIGIN_SUBJECT.AGENT, agentId: agent.id }),
-    (origins) =>
-      origins.map((each) => ({
-        originId: each.id,
-        how: ORIGIN_LINK_HOW.INHERITED,
-        said: saidOf(each.source),
-      })),
+const inheritedOf = (agent: { readonly id: string }): CauseEffect<readonly CauseOrigin[]> =>
+  Effect.map(readAgentOriginsUngated(agent.id), (origins) =>
+    origins.map((each) => ({
+      originId: each.id,
+      how: ORIGIN_LINK_HOW.INHERITED,
+      said: saidOf(each.source),
+    })),
   );
 
 const initiativeOf = (manager: Agent) =>

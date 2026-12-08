@@ -342,7 +342,7 @@ const insertLinks = (subject: OriginSubject, named: readonly OriginNamed[]) =>
       .onConflictDoNothing(linkedOnce(subject)),
   );
 
-const findSubjectOrigins = (userId: string, subject: ReadableSubject) =>
+const findSubjectOrigins = (subject: ReadableSubject, seen: SQL | undefined) =>
   SqlSchema.findAll({
     Request: Schema.Void,
     Result: SubjectOriginRowSchema,
@@ -365,7 +365,7 @@ const findSubjectOrigins = (userId: string, subject: ReadableSubject) =>
           })
           .from(originLink)
           .innerJoin(origin, eq(origin.id, originLink.originId))
-          .where(and(subjectIs(subject), subjectSeenBy(userId, subject), sourceReachedBy(userId)))
+          .where(and(subjectIs(subject), seen))
           .orderBy(asc(originLink.position), asc(originLink.createdAt), asc(originLink.id)),
       ),
   })(undefined);
@@ -395,11 +395,22 @@ export function linkOrigins(
   return Effect.asVoid(insertLinks(subject, named));
 }
 
+function subjectOriginsWhere(
+  subject: ReadableSubject,
+  seen: SQL | undefined,
+): OriginsEffect<readonly SubjectOrigin[]> {
+  return Effect.map(findSubjectOrigins(subject, seen), (rows) =>
+    rows.map((row) => ({ ...row, source: sourceOf(row.workspaceId, row.source) })),
+  );
+}
+
 export function readSubjectOrigins(
   userId: string,
   subject: ReadableSubject,
 ): OriginsEffect<readonly SubjectOrigin[]> {
-  return Effect.map(findSubjectOrigins(userId, subject), (rows) =>
-    rows.map((row) => ({ ...row, source: sourceOf(row.workspaceId, row.source) })),
-  );
+  return subjectOriginsWhere(subject, and(subjectSeenBy(userId, subject), sourceReachedBy(userId)));
+}
+
+export function readAgentOriginsUngated(agentId: string): OriginsEffect<readonly SubjectOrigin[]> {
+  return subjectOriginsWhere({ kind: ORIGIN_SUBJECT.AGENT, agentId }, undefined);
 }

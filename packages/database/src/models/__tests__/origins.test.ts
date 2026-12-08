@@ -18,7 +18,12 @@ import {
   openWorkspace,
   takeChatLine,
 } from "../../testing/index.js";
-import { linkOrigins, readSubjectOrigins, recordOrigin } from "../origins.js";
+import {
+  linkOrigins,
+  readAgentOriginsUngated,
+  readSubjectOrigins,
+  recordOrigin,
+} from "../origins.js";
 import { createTask } from "../task-store.js";
 
 const MIGRATION = "20261208215446_origin";
@@ -44,7 +49,7 @@ const runBackfill = Effect.gen(function* () {
 
 it.layer(getTestDB())("origins", (it) => {
   it.effect(
-    "a cause is recorded once, and a subject reads its origins first-named first, each only to a reader who can reach its source",
+    "a cause is recorded once, and a subject reads its origins first-named first, each only to a reader who can reach its source, while the service reads an agent's whole",
     () =>
       Effect.gen(function* () {
         const owner = yield* openAccount;
@@ -102,6 +107,22 @@ it.layer(getTestDB())("origins", (it) => {
           fromInitiative,
         ]);
         assert.deepEqual(yield* readSubjectOrigins(stranger, taskSubject(taskId)), []);
+
+        const agentId = yield* openAgentOnOwnTask(owner, workspaceId);
+        const agentSubject = { kind: ORIGIN_SUBJECT.AGENT, agentId };
+
+        yield* linkOrigins(agentSubject, [
+          { originId: askedId, how: ORIGIN_LINK_HOW.INHERITED },
+          { originId: initiativeId, how: ORIGIN_LINK_HOW.INHERITED },
+        ]);
+
+        assert.deepEqual(
+          [
+            yield* readSubjectOrigins(stranger, agentSubject),
+            (yield* readAgentOriginsUngated(agentId)).map((each) => each.id),
+          ],
+          [[], [askedId, initiativeId]],
+        );
       }),
   );
 
