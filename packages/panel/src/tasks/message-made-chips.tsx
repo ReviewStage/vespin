@@ -5,8 +5,7 @@ import {
   pullRequestAddressOf,
 } from "@repo/features/link-grammar";
 import { Fragment, type ReactNode } from "react";
-import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
-import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
+import { useAgentWorkspaceStep } from "./agent-workspace-step.js";
 import { linkChip } from "./mention-chip.js";
 import { MADE_KIND, type MadeThing } from "./message-made-model.js";
 import { useMentionDoors } from "./task-mentions.js";
@@ -34,14 +33,6 @@ function madeLink(thing: MadeThing, workspace: string): MadeLink | undefined {
       return number === undefined ? undefined : { href: thing.url, words: `#${number}` };
     }
   }
-}
-
-export function useAgentWorkspaceStep(agentId: string): string | undefined {
-  const workspaceId = useTaskListRow(useTaskListCollections().agents, agentId)?.workspaceId;
-  const workspaces = useAppStateSlice(selectWorkspaces);
-  const workspace = workspaces?.find((each) => each.id === workspaceId);
-
-  return workspace?.slug ?? workspace?.id;
 }
 
 function thingKey(thing: MadeThing): string {

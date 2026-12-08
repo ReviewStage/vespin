@@ -10,7 +10,7 @@ import { ReplayMask } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
 import { managerChatThreadQuery, useHeld } from "../live-reads.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
-import { useAgentWorkspaceStep } from "./message-made-chips.js";
+import { useAgentWorkspaceStep } from "./agent-workspace-step.js";
 import { useOpenLink } from "./use-open-link.js";
 
 function fromWords(
