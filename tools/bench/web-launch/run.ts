@@ -422,6 +422,10 @@ const housekeeping = new Map(
 );
 
 const pageQueries = labeled(values.page);
+
+for (const label of pageQueries.keys()) {
+  if (!roots.has(label)) throw new Error(`--page names ${label}, which no --build names`);
+}
 const playwright = loadPlaywright();
 
 mkdirSync(values.work, { recursive: true });

@@ -148,7 +148,8 @@ export const relaunched = (
   housekeeping: Housekeeping,
 ) =>
   Effect.gen(function* () {
-    const service: FakeService = { ...accountRows(0, 0).service, listLive: () => Effect.never };
+    const service: FakeService = accountRows(0, 0).service;
+    service.listLive = () => Effect.never;
     const poolDrawn = yield* Deferred.make<void>();
     const said = yield* Deferred.make<Counts>();
     let saidAt = 0;
