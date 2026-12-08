@@ -102,6 +102,17 @@ export class SandboxPlanLimit extends Data.TaggedError("SandboxPlanLimit")<{
   }
 }
 
+export class SandboxCredentialRefused extends Data.TaggedError("SandboxCredentialRefused")<{
+  readonly call?: SandboxCall;
+  readonly detail?: string;
+}> {
+  override get message(): string {
+    const refused = "the sandbox provider refused this deployment's credential";
+
+    return this.detail === undefined ? refused : `${refused}: ${this.detail}`;
+  }
+}
+
 export class SandboxNameTaken extends Data.TaggedError("SandboxNameTaken")<{
   readonly call?: SandboxCall;
 }> {
@@ -117,7 +128,8 @@ export type SandboxError =
   | SandboxEnding
   | ImageNotReady
   | SandboxNameTaken
-  | SandboxPlanLimit;
+  | SandboxPlanLimit
+  | SandboxCredentialRefused;
 
 const SANDBOX_ERROR_TAGS: ReadonlySet<string> = new Set([
   "SandboxUnavailable",
@@ -126,8 +138,15 @@ const SANDBOX_ERROR_TAGS: ReadonlySet<string> = new Set([
   "SandboxEnding",
   "ImageNotReady",
   "SandboxPlanLimit",
+  "SandboxCredentialRefused",
   "SandboxNameTaken",
 ]);
+
+export function isRefusedForGood(
+  failure: unknown,
+): failure is SandboxPlanLimit | SandboxCredentialRefused {
+  return failure instanceof SandboxPlanLimit || failure instanceof SandboxCredentialRefused;
+}
 
 export function isSandboxError(failure: { readonly _tag: string }): failure is SandboxError {
   return SANDBOX_ERROR_TAGS.has(failure._tag);

@@ -39,6 +39,7 @@ import {
   SANDBOX_STATUS,
   type SandboxCall,
   type SandboxCreate,
+  SandboxCredentialRefused,
   SandboxEnding,
   type SandboxError,
   type SandboxFile,
@@ -61,6 +62,8 @@ const STATUS_OF_INSTANCE = {
 
 const ANSWERED = {
   MALFORMED: 400,
+  UNAUTHORIZED: 401,
+  FORBIDDEN: 403,
   NOT_FOUND: 404,
   NAME_TAKEN: 409,
   GONE: 410,
@@ -109,6 +112,13 @@ const PLAN_LIMIT_CODES: ReadonlySet<string> = new Set([
   "template_not_allowed",
   "spec_not_allowed",
 ]);
+
+const CREDENTIAL_CODE =
+  /auth|(?:invalid|expired|revoked|missing)[_-]?(?:api[_-]?)?key|key[_-]?(?:invalid|expired|revoked)/iu;
+
+const CREDENTIAL_NAME = /auth/iu;
+
+const SANDBOX_ACCESS_CODE = "permission_denied";
 
 const MALFORMED_CODES: ReadonlySet<string> = new Set(["InvalidArgument", "invalid_argument"]);
 
@@ -167,6 +177,7 @@ class Refused extends Data.TaggedError("Refused")<{
   readonly detail?: string;
   readonly code?: string;
   readonly retryable?: boolean;
+  readonly names?: readonly string[];
 }> {}
 
 function said(text: string): string {
@@ -230,8 +241,20 @@ function refusedBy(call: SandboxCall, cause: unknown): Refused {
     call,
     ...(status === undefined ? undefined : { status }),
     detail: causeDetail(cause),
+    names: causeChain(cause).flatMap((each) => (each instanceof Error ? [each.name] : [])),
     ...classifiedBy(cause),
   });
+}
+
+function isCredentialRefused({ status, code = "", names = [] }: Refused): boolean {
+  if (code === SANDBOX_ACCESS_CODE) return false;
+
+  return (
+    status === ANSWERED.UNAUTHORIZED ||
+    status === ANSWERED.FORBIDDEN ||
+    CREDENTIAL_CODE.test(code) ||
+    names.some((name) => CREDENTIAL_NAME.test(name))
+  );
 }
 
 function isSnapshotGone({ status, detail = "" }: Refused): boolean {
@@ -250,6 +273,13 @@ function neutralOf(refusal: Refused): SandboxError {
   if (isSnapshotGone(refusal)) return new SnapshotGone({ call });
 
   if (status === ANSWERED.ENDING && ENDING_SAID.test(detail)) return new SandboxEnding({ call });
+
+  if (isCredentialRefused(refusal)) {
+    return new SandboxCredentialRefused({
+      call,
+      ...(refusal.detail === undefined ? undefined : { detail: refusal.detail }),
+    });
+  }
 
   if (refusal.code !== undefined && PLAN_LIMIT_CODES.has(refusal.code)) {
     return new SandboxPlanLimit({
