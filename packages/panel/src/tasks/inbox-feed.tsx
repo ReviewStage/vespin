@@ -804,20 +804,18 @@ function useCardStanding(
   const open = chosen ?? place?.openAtFirst ?? true;
   const mark = feedEntryMark(entry, tasks.me, now);
 
-  if (mark === undefined) return {};
+  const fold =
+    place === undefined
+      ? undefined
+      : { open, onToggle: () => place.folds.onChoose(entry.key, !open) };
+
+  if (mark === undefined) return { fold };
   const { status, label, settled, settle } = mark;
 
-  if (settled !== undefined) {
-    return {
-      standing: { status, label, settled },
-      fold:
-        place === undefined
-          ? undefined
-          : { open, onToggle: () => place.folds.onChoose(entry.key, !open) },
-    };
-  }
+  if (settled !== undefined) return { standing: { status, label, settled }, fold };
 
   return {
+    fold,
     standing: {
       status,
       label,
