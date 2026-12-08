@@ -453,6 +453,7 @@ export interface AgentsDependencies extends AccountGateDependencies {
   drawsGaps?: boolean;
   threadsApart?: boolean;
   inboxKeeping?: () => InboxKeeping;
+  retryInboxRows?: Effect.Effect<void>;
   keptWords?: KeptWords;
   listed?: (txid: string | undefined) => Effect.Effect<void>;
   pullRequestListings?: Effect.Effect<Stream.Stream<PullRequestListing>, never, Scope.Scope>;
@@ -2421,7 +2422,11 @@ function composed(
       hold: (scope) => holders.hold(new InboxScopeKey({ kind: scope.kind, id: scope.id })),
       retry: (scope) => holders.retry(new InboxScopeKey({ kind: scope.kind, id: scope.id })),
     },
-    AGENTS_INBOX_ITEMS_RETRY: () => sessionReads.reopen(LIVE_READ.INBOX_ITEMS, followItems),
+    AGENTS_INBOX_ITEMS_RETRY: () =>
+      Effect.andThen(
+        sessionReads.reopen(LIVE_READ.INBOX_ITEMS, followItems),
+        dependencies.retryInboxRows ?? Effect.void,
+      ),
     AGENTS_PREFERENCES_RETRY: () =>
       Effect.suspend(() => {
         const userId = dependencies.accountId();

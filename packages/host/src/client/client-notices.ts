@@ -17,6 +17,7 @@ import {
 import { type AppState, type AppTranscripts, OWN_TRANSCRIPT } from "../app-state.js";
 import {
   memoizedSelect,
+  selectInboxAttention,
   selectInboxHoldings,
   selectInboxOn,
   selectInboxReader,
@@ -87,10 +88,19 @@ const selectFeedCounted = memoizedSelect(
     selectInboxReader(state),
     selectFeedBadged(state),
     selectInboxHoldings(state),
+    selectInboxAttention(state),
     state[LIVE_READ.MANAGER_THREADS],
   ],
-  (readerId, on, holdings, threads): Omit<InboxFeedCounted, "agents"> | undefined => {
+  (readerId, on, holdings, attention, threads): Omit<InboxFeedCounted, "agents"> | undefined => {
     if (readerId === undefined || !on) return undefined;
+
+    if (attention !== undefined) {
+      return {
+        groups: [...attention].map(([holder, items]) => ({ holder, items })),
+        threads: threads[readerId]?.rows?.threads ?? NONE,
+        readerId,
+      };
+    }
 
     const onTasks = holdings.tasks.map(({ taskId }) => ({
       holder: taskId,
