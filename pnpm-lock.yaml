@@ -280,9 +280,6 @@ patchedDependencies:
   '@better-auth/oauth-provider@1.7.30':
     hash: 04a037032ec46cbcb8cb8ddeeea8895d262282c55bf85c7a56103e0e7aafa7f8
     path: patches/@better-auth__oauth-provider@1.7.30.patch
-  '@effect/sql-pg@4.0.4':
-    hash: 5c5a4cc6d5dcdc975f5cb9832897fb029ec37cd1b2d7dcf8fc575ee51e4c788b
-    path: patches/@effect__sql-pg@4.0.4.patch
   '@expo/ui@58.0.27':
     hash: 1cb81b490fa1d1a215c067e7ce1bad8583177d3edc175453f7dd6c5ad4e520c0
     path: patches/@expo__ui@58.0.27.patch
@@ -827,7 +824,7 @@ importers:
         version: 1.7.30(patch_hash=04a037032ec46cbcb8cb8ddeeea8895d262282c55bf85c7a56103e0e7aafa7f8)(@better-auth/core@1.7.30)(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(better-auth@1.7.30)(better-call@1.4.6)
       '@effect/sql-pg':
         specifier: 'catalog:'
-        version: 4.0.4(patch_hash=5c5a4cc6d5dcdc975f5cb9832897fb029ec37cd1b2d7dcf8fc575ee51e4c788b)(effect@4.0.4)
+        version: 4.0.4(effect@4.0.4)
       '@fontsource-variable/bricolage-grotesque':
         specifier: 'catalog:'
         version: 5.3.1
@@ -1112,7 +1109,7 @@ importers:
     dependencies:
       '@effect/sql-pg':
         specifier: 'catalog:'
-        version: 4.0.4(patch_hash=5c5a4cc6d5dcdc975f5cb9832897fb029ec37cd1b2d7dcf8fc575ee51e4c788b)(effect@4.0.4)
+        version: 4.0.4(effect@4.0.4)
       '@repo/agent-runner':
         specifier: workspace:*
         version: link:../agent-runner
@@ -1633,7 +1630,7 @@ importers:
         version: 1.7.30(patch_hash=04a037032ec46cbcb8cb8ddeeea8895d262282c55bf85c7a56103e0e7aafa7f8)(@better-auth/core@1.7.30)(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(better-auth@1.7.30)(better-call@1.4.6)
       '@effect/sql-pg':
         specifier: 'catalog:'
-        version: 4.0.4(patch_hash=5c5a4cc6d5dcdc975f5cb9832897fb029ec37cd1b2d7dcf8fc575ee51e4c788b)(effect@4.0.4)
+        version: 4.0.4(effect@4.0.4)
       '@google/genai':
         specifier: 3.8.0
         version: 3.8.0(@modelcontextprotocol/sdk@1.32.2)
@@ -2082,7 +2079,7 @@ importers:
         version: 4.0.4(effect@4.0.4)(redis@6.2.1)
       '@effect/sql-pg':
         specifier: 'catalog:'
-        version: 4.0.4(patch_hash=5c5a4cc6d5dcdc975f5cb9832897fb029ec37cd1b2d7dcf8fc575ee51e4c788b)(effect@4.0.4)
+        version: 4.0.4(effect@4.0.4)
       effect:
         specifier: 'catalog:'
         version: 4.0.4
@@ -12921,7 +12918,7 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  '@effect/sql-pg@4.0.4(patch_hash=5c5a4cc6d5dcdc975f5cb9832897fb029ec37cd1b2d7dcf8fc575ee51e4c788b)(effect@4.0.4)':
+  '@effect/sql-pg@4.0.4(effect@4.0.4)':
     dependencies:
       effect: 4.0.4
 
@@ -17966,7 +17963,7 @@ snapshots:
 
   drizzle-orm@1.0.0-rc.4(patch_hash=7eca027493ea68b0777e0306d382bf89cdd6217b8c3377c6d44e7911303f9f5b)(@effect/sql-pg@4.0.4)(@effect/sql-pglite@4.0.4)(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.9.1)(@types/pg@8.23.1)(effect@4.0.4)(pg@8.23.1)(zod@4.6.7):
     optionalDependencies:
-      '@effect/sql-pg': 4.0.4(patch_hash=5c5a4cc6d5dcdc975f5cb9832897fb029ec37cd1b2d7dcf8fc575ee51e4c788b)(effect@4.0.4)
+      '@effect/sql-pg': 4.0.4(effect@4.0.4)
       '@effect/sql-pglite': 4.0.4(effect@4.0.4)
       '@electric-sql/pglite': 0.5.17
       '@opentelemetry/api': 1.9.1
