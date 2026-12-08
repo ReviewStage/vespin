@@ -18,6 +18,7 @@ import {
   personPage,
   personPageEmpty,
   personRef,
+  personRows,
 } from "@repo/features/person-page-model";
 import {
   PERSON_PAGE_WORDS,
@@ -130,7 +131,6 @@ import { AGENT_ROW_CELLS, AGENT_ROW_LOOK, AgentListRow } from "./agent-list-row.
 import { useAgentsSelection } from "./agents-selection.js";
 import { AutomationListRow } from "./automation-list-row.js";
 import { ManagerRow } from "./manager-row.js";
-
 import {
   PERSON_SECTION_FOLD,
   PersonBody,
@@ -149,6 +149,7 @@ import { PhoneBack, PhoneHead, phoneBar, phoneFindGroups } from "./phone-head.js
 import { RecentTasks, RecentTasksSkeleton } from "./recent-tasks.js";
 import type { ChosenRows } from "./tasks-selection.js";
 import { useAutomations } from "./use-automations.js";
+import { usePersonOpenSpan } from "./use-person-open-span.js";
 
 function headLine(person: Actor): ReactNode {
   if (person.kind === ACTOR_KIND.PERSON) {
@@ -936,6 +937,15 @@ function PersonColumn({
   const assigned = useSteadyList(page.assigned);
   const created = useSteadyList(page.created);
   const held = personHeld(page);
+
+  usePersonOpenSpan({
+    userId,
+    shown: tasks.shown,
+    drawn: tasks.listRead || !personPageEmpty(page),
+    failed: tasks.listFailed,
+    standing: tasks.listStanding,
+    rows: personRows(page),
+  });
 
   const counts = personCounts(page, heldCounted(heldValue(heldPage), held));
 

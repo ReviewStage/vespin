@@ -1,0 +1,73 @@
+import { SURFACE_FAMILY, SURFACE_KIND, SURFACE_PLACEHOLDER } from "@repo/features/surface-open";
+import { SYNC_FAMILY } from "@repo/features/sync-families";
+import { HELD_STANDING, type HeldStanding } from "@repo/host/held-read";
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
+import {
+  beginSurfaceOpen,
+  endSurfaceOpen,
+  FIRST_DRAW,
+  type SurfaceOpening,
+} from "../surface-open-span.js";
+import { appStateQuery, selectSyncApplied } from "../use-app-state.js";
+
+const SELECT_TASKS_APPLIED = selectSyncApplied(SYNC_FAMILY.TASKS.switch);
+
+export interface PersonDrawn {
+  readonly userId: string;
+  readonly shown: boolean;
+  readonly drawn: boolean;
+  readonly failed: boolean;
+  readonly standing: HeldStanding;
+  readonly rows: number;
+}
+
+function drawnFrom(standing: HeldStanding) {
+  if (standing === HELD_STANDING.LIVE) return FIRST_DRAW.LIVE;
+
+  return standing === HELD_STANDING.KEPT ? FIRST_DRAW.STORED : FIRST_DRAW.KEPT;
+}
+
+export function usePersonOpenSpan(person: PersonDrawn): void {
+  const { userId, shown, drawn, failed, standing, rows } = person;
+  const applied = useQuery({ ...appStateQuery, select: SELECT_TASKS_APPLIED }).data === true;
+  const opening = useRef<SurfaceOpening | undefined>(undefined);
+  const drawnNow = useRef({ drawn, applied });
+  drawnNow.current = { drawn, applied };
+
+  useEffect(() => {
+    if (!shown) return;
+    const now = drawnNow.current;
+
+    opening.current = beginSurfaceOpen(
+      {
+        family: SURFACE_FAMILY.TASKS,
+        kind: SURFACE_KIND.PERSON,
+        switched: now.applied,
+        heldSome: now.drawn,
+        heldNewest: now.drawn,
+        placeholder: now.drawn ? SURFACE_PLACEHOLDER.NONE : SURFACE_PLACEHOLDER.SKELETON,
+      },
+      userId,
+    );
+
+    return () => {
+      opening.current = undefined;
+    };
+  }, [userId, shown]);
+
+  useEffect(() => {
+    const begun = opening.current;
+
+    if (begun === undefined || (!drawn && !failed)) return;
+    opening.current = undefined;
+
+    if (drawn) {
+      endSurfaceOpen(
+        { ...begun, start: { ...begun.start, switched: applied } },
+        rows,
+        drawnFrom(standing),
+      );
+    }
+  }, [userId, shown, drawn, failed, standing, rows, applied]);
+}
