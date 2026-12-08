@@ -874,6 +874,8 @@ export function PagePane({
 
   const inBrowser = workspace === undefined ? [] : [openPageInBrowserItem(linkedPlace, workspace)];
 
+  const linkActions = [...copyLink, ...inBrowser];
+
   const versionWords = `Version ${version} of ${page.version}`;
   const zoom = showingSource ? [] : zoomActions(pageZoom.zoom, pageZoom.zoomBy);
 
@@ -908,7 +910,7 @@ export function PagePane({
           ],
           zoom,
           showingSource ? [settings.action, copySource] : [],
-          [...copyLink, ...inBrowser],
+          linkActions,
         ].filter((group) => group.length > 0)
       : [versionSteps, inBrowser, showingSource ? [copySource] : [], zoom, [reloadAction]].filter(
           (group) => group.length > 0,
@@ -927,7 +929,7 @@ export function PagePane({
         ) : (
           <PaneBar
             {...("agentId" in place ? { title: page.title } : { path: beside })}
-            menu={{ thing: "Page", groups: [[...copyLink, ...inBrowser]] }}
+            menu={linkActions.length === 0 ? undefined : { thing: "Page", groups: [linkActions] }}
             actions={
               <>
                 {page.version > 1 ? (
