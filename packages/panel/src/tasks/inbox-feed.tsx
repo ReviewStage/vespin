@@ -1234,27 +1234,27 @@ function TaskThreadBody({
   );
 
   const fresh = useFreshReplies(row.id);
-  const [picked, setPicked] = useState<{ readonly line: NewLine } | undefined>(undefined);
+  const [markedLine, setMarkedLine] = useState<{ readonly line: NewLine } | undefined>(undefined);
   const picks = useRef(0);
 
   const newAt = newLineAt(
     shown.map((each) => itemLineMessage(each, readerId)),
-    picked === undefined ? (fresh?.first ?? line) : picked.line,
+    markedLine === undefined ? (fresh?.first ?? line) : markedLine.line,
   );
 
   const markUnreadFrom = (message: InboxMessage) => {
-    const held = line;
+    const before = line;
     const moved = message.id === root?.id ? null : { id: message.id, at: message.createdAt };
     picks.current += 1;
     const pick = picks.current;
     moveLine(moved);
-    setPicked({ line: moved });
+    setMarkedLine({ line: moved });
     void marks
       .onMarkUnreadFrom(row, { messageId: message.id, sentAt: message.createdAt })
       .then((kept) => {
         if (kept.kept || pick !== picks.current) return;
-        moveLine(held);
-        setPicked(undefined);
+        moveLine(before);
+        setMarkedLine(undefined);
       });
   };
 

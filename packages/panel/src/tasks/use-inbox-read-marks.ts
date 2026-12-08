@@ -32,7 +32,7 @@ export interface MarkSaying {
   readonly quiet?: boolean | undefined;
 }
 
-export interface UnreadFrom {
+interface UnreadFrom {
   readonly messageId: string;
   readonly sentAt: number;
 }
