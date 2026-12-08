@@ -4057,15 +4057,16 @@ const messageRowsOf = (part: { readonly rows?: readonly unknown[] }): readonly M
   Schema.decodeUnknownSync(MESSAGES_READ.rows.fields.messages)(part.rows ?? []);
 
 const shownChatIds = (
-  threads: { readonly rows?: readonly unknown[] },
+  rows: readonly { readonly rootId: string; readonly shownIds?: readonly string[] }[],
   messages: { readonly rows?: readonly unknown[] },
 ) => {
   const chatIds = new Map(messageRowsOf(messages).map((row) => [row.id, row.chatId]));
 
-  return threadRowsOf(threads).map((row) => [
-    row.rootId,
-    (row.shownIds ?? []).map((id) => chatIds.get(id)),
-  ]);
+  return rows.map((row) => {
+    assert.ok(row.shownIds !== undefined, "a thread row names its shown replies");
+
+    return [row.rootId, row.shownIds.map((id) => chatIds.get(id))];
+  });
 };
 
 const chatIdsOf = (part: { readonly rows?: readonly unknown[] }) =>
@@ -4370,7 +4371,7 @@ it.layer(getTestDB())("the messages read", (it) => {
         ],
         [[[first, 2]], [first, tonight, reply].toSorted()],
       );
-      assert.deepEqual(shownChatIds(replied.threads, replied.messages), [
+      assert.deepEqual(shownChatIds(threadRowsOf(replied.threads), replied.messages), [
         [first, [tonight, reply]],
       ]);
 
@@ -4471,7 +4472,7 @@ it.layer(getTestDB())("the messages read", (it) => {
         );
         assert.ok(chatIdsOf(whole.messages).includes(pinnedReply));
         assert.deepEqual(
-          shownChatIds(whole.threads, whole.messages).toSorted(),
+          shownChatIds(pinRowsOf(whole.threads), whole.messages).toSorted(),
           [
             [first, [pinnedReply, ...latest]],
             [second, []],

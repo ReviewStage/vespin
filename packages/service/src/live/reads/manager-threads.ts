@@ -127,8 +127,8 @@ function threadsStatement(userId: string, before: string) {
   );
 }
 
-const AMONG_LATEST_REPLIES = sql`(${queryBuilder
-  .select({ later: sql`count(*)` })
+const LATER_SHOWN_REPLIES = queryBuilder
+  .select({ one: sql`1` })
   .from(LATER_REPLY_TABLE)
   .where(
     and(
@@ -137,7 +137,10 @@ const AMONG_LATEST_REPLIES = sql`(${queryBuilder
       sql`${LATER_REPLY.seq} > ${chatColumns.seq}`,
       sql`not ${settlesAsk(LATER_REPLY_TABLE)}`,
     ),
-  )}) < ${MANAGER_THREAD_REPLIES_SHOWN}`;
+  )
+  .limit(MANAGER_THREAD_REPLIES_SHOWN);
+
+const AMONG_LATEST_REPLIES = sql`(select count(*) from (${LATER_SHOWN_REPLIES}) as later_shown) < ${MANAGER_THREAD_REPLIES_SHOWN}`;
 
 const ASK_KEYED = exists(
   queryBuilder
