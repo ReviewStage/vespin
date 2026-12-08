@@ -12,7 +12,6 @@ export function OverviewHead({
   door,
   room,
   agents,
-  pages,
   onOpenTask,
 }: {
   task: Task;
@@ -20,7 +19,6 @@ export function OverviewHead({
   door: TaskRelationDoor;
   room: DescriptionRoom;
   agents: ReactNode;
-  pages: ReactNode;
   onOpenTask: (taskId: string) => void;
 }): React.JSX.Element {
   const quick = useQuickAdd(tasks, {
@@ -39,7 +37,6 @@ export function OverviewHead({
         onOpenTask={onOpenTask}
       />
       {agents}
-      {pages}
     </>
   );
 }

@@ -1883,10 +1883,15 @@ export function useSidePanel(
       setAsked(undefined);
       setOpened((was) => was + 1);
 
+      const unlisted =
+        !Predicate.isString(tab) &&
+        tab.kind === STRIP_TAB_KIND.PAGE &&
+        !drawn.pages.includes(tab.page);
+
       const beside =
         at === undefined ||
         place === undefined ||
-        (pagePlace !== undefined && pagePlaceId(at) === pagePlaceId(pagePlace))
+        (!unlisted && pagePlace !== undefined && pagePlaceId(at) === pagePlaceId(pagePlace))
           ? undefined
           : { place: at, on: place };
 

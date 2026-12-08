@@ -798,13 +798,6 @@ export function useTasksTab(input: {
 
   const inboxTask = inboxChosen === undefined ? undefined : choiceTaskOf(inboxChosen);
 
-  const inboxPages = useQuery(
-    pagesQuery(
-      inboxView === undefined || inboxTask === undefined ? undefined : { taskId: inboxTask },
-    ),
-  ).data;
-
-  const inboxPageIds = useMemo(() => (inboxPages ?? NO_PAGES).map((page) => page.id), [inboxPages]);
   const inboxTaskAgents = useInboxTaskAgents(inboxView === undefined ? undefined : inboxTask);
   const activeTaskId = viewed.activeTaskId;
 
@@ -846,8 +839,20 @@ export function useTasksTab(input: {
   );
 
   const panelPages = useMemo(
-    () => (panelTaskId === undefined ? undefined : { taskId: panelTaskId }),
-    [panelTaskId],
+    () =>
+      ownAgentId !== undefined
+        ? { agentId: ownAgentId }
+        : panelTaskId === undefined
+          ? undefined
+          : { taskId: panelTaskId },
+    [ownAgentId, panelTaskId],
+  );
+
+  const panelPageLines = useQuery(pagesQuery(panelPages)).data;
+
+  const panelPageIds = useMemo(
+    () => (panelPageLines ?? NO_PAGES).map((page) => page.id),
+    [panelPageLines],
   );
 
   const columnAgent =
@@ -871,7 +876,7 @@ export function useTasksTab(input: {
   const sidePanel = useSidePanel(
     stagedPanel,
     ownAgentId !== undefined
-      ? { id: undefined, holds: NO_HOLDS, bare: true, stop: ownAgentId }
+      ? { id: undefined, holds: NO_HOLDS, bare: true, pages: panelPages, stop: ownAgentId }
       : inboxView !== undefined
         ? {
             id: inboxTask,
@@ -892,7 +897,7 @@ export function useTasksTab(input: {
           },
     inboxView !== undefined || ownAgentId !== undefined ? NO_IDS : mainTabs.openAgents,
     NO_IDS,
-    ownAgentId !== undefined ? NO_IDS : inboxView !== undefined ? inboxPageIds : pages,
+    panelPageIds,
     ownAgentId !== undefined
       ? NO_IDS
       : inboxView !== undefined
@@ -2801,7 +2806,7 @@ export function useTasksTab(input: {
       onClear: () => backs.list(ROUTED_PLACE.INBOX, routedInbox.listAddress, routedInbox.onClear),
       single: inboxView !== undefined && inboxSingle,
       onSingle: setInboxSingle,
-      pages: inboxPages,
+      pages: inboxView === undefined ? undefined : panelPageLines,
       onTaskAgents: inboxTaskAgents.onRead,
     },
     agentView: {
