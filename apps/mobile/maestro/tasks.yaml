@@ -366,7 +366,7 @@ env:
       ELEMENT: "Goal"
       BESIDE: ${FLOATING_TABS}
 - runFlow:
-    file: subflows/scroll-to.yaml
+    file: subflows/scroll-in.yaml
     env:
       ELEMENT: "Status, .*"
       DIRECTION: UP
@@ -463,7 +463,7 @@ env:
       id: "quick-add-field"
     timeout: 5000
 - runFlow:
-    file: subflows/scroll-to.yaml
+    file: subflows/scroll-in.yaml
     env:
       ELEMENT: "Should an owner be able to resend.*"
       BESIDE: ${FLOATING_TABS}
