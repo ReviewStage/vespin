@@ -45,7 +45,7 @@ function taskPagesNewest(userId: string, taskId: string, narrowed?: SQL) {
     .as("newest");
 }
 
-function agentPagesNewest(userId: string, agentId: string) {
+function agentPagesNewest(userId: string, agentId: string, narrowed?: SQL) {
   return queryBuilder
     .selectDistinctOn([taskPageVersion.pageId], NEWEST_COLUMNS)
     .from(taskPageVersion)
@@ -54,6 +54,7 @@ function agentPagesNewest(userId: string, agentId: string) {
         isNull(taskPageVersion.taskId),
         eq(taskPageVersion.agentId, agentId),
         pageReadableBy(userId),
+        narrowed,
       ),
     )
     .orderBy(taskPageVersion.pageId, desc(taskPageVersion.version))
@@ -123,6 +124,14 @@ export const agentPagesRead = bindLiveRead(AGENT_PAGES_READ, {
     [TOPIC.ACCOUNT, userId],
   ],
   statements: ({ userId, id }) => ({ pages: newestPages(agentPagesNewest(userId, id)) }),
+  delta: {
+    whole: TASK_ADMISSION_TABLES,
+    anyTopic: [],
+    own: {},
+    statements: ({ userId, id }, moved) => ({
+      pages: newestPages(agentPagesNewest(userId, id, movedPages(moved))),
+    }),
+  },
   admit: ({ userId, id }) =>
     Effect.flatMap(hostedStoreOrUnavailable(readPagesAgentWorkspace(userId, id)), (workspace) =>
       Option.isNone(workspace) ? Effect.fail(HOSTED_REFUSAL.NOT_FOUND) : Effect.void,

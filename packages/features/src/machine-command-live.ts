@@ -26,7 +26,7 @@ export const MACHINE_COMMANDS_READ = liveRead({
     kinds: LIVE_PARAM.OPTIONAL_TEXT,
     device: LIVE_PARAM.OPTIONAL_ID,
   },
-  mode: LIVE_MODE.SNAPSHOT,
+  mode: LIVE_MODE.DELTA,
   parts: {
     commands: liveRows({
       row: Schema.Struct({
