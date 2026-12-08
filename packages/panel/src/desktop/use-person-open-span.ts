@@ -17,6 +17,7 @@ export interface PersonDrawn {
   readonly userId: string;
   readonly shown: boolean;
   readonly named: boolean;
+  readonly listed: boolean;
   readonly missing: boolean;
   readonly listFailed: boolean;
   readonly standing: HeldStanding;
@@ -24,13 +25,15 @@ export interface PersonDrawn {
   readonly rows: number;
 }
 
-function listDrawn(standing: HeldStanding, kept: boolean): boolean {
-  return standing === HELD_STANDING.LIVE || standing === HELD_STANDING.KEPT || kept;
+function drawnFrom(standing: HeldStanding, kept: boolean) {
+  if (standing === HELD_STANDING.LIVE) return FIRST_DRAW.LIVE;
+
+  return standing === HELD_STANDING.KEPT || kept ? FIRST_DRAW.STORED : FIRST_DRAW.KEPT;
 }
 
 export function usePersonOpenSpan(person: PersonDrawn): void {
-  const { userId, shown, named, missing, listFailed, standing, kept, rows } = person;
-  const drawn = named && listDrawn(standing, kept);
+  const { userId, shown, named, listed, missing, listFailed, standing, kept, rows } = person;
+  const drawn = named && listed;
   const applied = useQuery({ ...appStateQuery, select: SELECT_TASKS_APPLIED }).data === true;
   const opening = useRef<SurfaceOpening | undefined>(undefined);
   const settledFor = useRef<string | undefined>(undefined);
@@ -64,7 +67,7 @@ export function usePersonOpenSpan(person: PersonDrawn): void {
 
     if (begun === undefined) return;
 
-    if (missing || (!drawn && listFailed)) {
+    if (missing || (!listed && listFailed)) {
       opening.current = undefined;
 
       return;
@@ -75,7 +78,7 @@ export function usePersonOpenSpan(person: PersonDrawn): void {
     endSurfaceOpen(
       { ...begun, start: { ...begun.start, switched: applied } },
       rows,
-      standing === HELD_STANDING.LIVE ? FIRST_DRAW.LIVE : FIRST_DRAW.STORED,
+      drawnFrom(standing, kept),
     );
-  }, [userId, shown, drawn, missing, listFailed, standing, rows, applied]);
+  }, [userId, shown, drawn, listed, missing, listFailed, standing, kept, rows, applied]);
 }

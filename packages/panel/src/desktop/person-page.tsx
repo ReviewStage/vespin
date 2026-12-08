@@ -940,11 +940,13 @@ function PersonColumn({
 
   const unnamed = person.kind === ACTOR_KIND.SOMEONE && person.reason === SOMEONE_REASON.UNNAMED;
   const notFound = unnamed && members !== undefined && former !== undefined;
+  const tasksShown = tasks.listRead || !personPageEmpty(page);
 
   usePersonOpenSpan({
     userId,
     shown: tasks.shown,
     named: !unnamed,
+    listed: tasksShown,
     missing: notFound || (refused && unnamed),
     listFailed: tasks.listFailed,
     standing: tasks.listStanding,
@@ -1046,7 +1048,7 @@ function PersonColumn({
                 {`${you ? "Your" : "Their"} tasks could not be read.`}
               </ErrorState>
             </div>
-          ) : !tasks.listRead && personPageEmpty(page) ? (
+          ) : !tasksShown ? (
             <RecentTasksSkeleton
               label={readingWords(`${theirs} tasks`)}
               face={false}

@@ -95,6 +95,7 @@ const page = (userId: string, standing: HeldStanding = NEVER, rows = 0): PersonD
   userId,
   shown: true,
   named: true,
+  listed: rows > 0,
   missing: false,
   listFailed: false,
   standing,
@@ -120,7 +121,21 @@ test.each([
   },
   {
     first: "the kept list while it is still laid",
-    steps: [page(DANA), { ...page(DANA, NEVER, 4), kept: true }],
+    steps: [page(DANA), { ...page(DANA), kept: true }, { ...page(DANA, NEVER, 4), kept: true }],
+    attributes: { source: SURFACE_SOURCE.LOCAL, placeholder: SURFACE_PLACEHOLDER.SKELETON },
+  },
+  {
+    first: "rows held for other reads while its list still reads",
+    steps: [page(DANA), page(DANA, NEVER, 4)],
+    attributes: { source: SURFACE_SOURCE.MIXED, placeholder: SURFACE_PLACEHOLDER.SKELETON },
+  },
+  {
+    first: "the kept list over a failed read, once its person is named",
+    steps: [
+      page(DANA),
+      { ...page(DANA, KEPT, 3), listFailed: true, named: false },
+      { ...page(DANA, KEPT, 4), listFailed: true },
+    ],
     attributes: { source: SURFACE_SOURCE.LOCAL, placeholder: SURFACE_PLACEHOLDER.SKELETON },
   },
   {
