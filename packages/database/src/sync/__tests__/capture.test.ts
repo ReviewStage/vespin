@@ -325,6 +325,21 @@ it.layer(getTestDB())("a task's reach", (it) => {
   );
 });
 
+it.layer(getTestDB())("a task's description save", (it) => {
+  it.effect("wakes the task's own readers and never its workspace's", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const owner = yield* openAccount;
+      const { id } = yield* startTask(owner, { name: "Payroll" });
+
+      yield* expectTopicsFire(
+        sql`update task set description = 'Pay on the first', updated_at = now() where id = ${id}`,
+        [[TOPIC.TASK, id]],
+      );
+    }),
+  );
+});
+
 it.layer(getTestDB())("a browser tab's capture", (it) => {
   it.effect("wakes and logs a cursor move under its agent's topic as well as its task's", () =>
     Effect.gen(function* () {
