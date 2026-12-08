@@ -1,6 +1,7 @@
-import { type Announce, announce } from "@repo/ui";
+import { type Announce, useKeptAnnounce } from "@repo/ui";
 import { useEffect } from "react";
 
 export function useAnnounceShown(level: Announce, words: string): void {
-  useEffect(() => announce(level, words), [level, words]);
+  const say = useKeptAnnounce();
+  useEffect(() => say(level, words), [level, words, say]);
 }

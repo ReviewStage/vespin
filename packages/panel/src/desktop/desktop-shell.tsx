@@ -788,12 +788,15 @@ function useKeptPlaces(tasks: TasksControl, kept: PagesKept): KeptPlaces {
 function usePaintedPlace(shown: KeptPlace | undefined): KeptPlace | undefined {
   const [painted, setPainted] = useState(shown);
   const standing = shown === undefined ? painted === undefined : samePlace(painted, shown);
+  const kind = shown?.kind;
+  const id = shown?.id;
 
   useLayoutEffect(() => {
     if (standing) return;
+    const place = kind === undefined || id === undefined ? undefined : { kind, id };
 
-    return afterPaint(() => startTransition(() => setPainted(shown)));
-  }, [standing, shown]);
+    return afterPaint(() => startTransition(() => setPainted(place)));
+  }, [standing, kind, id]);
 
   return painted;
 }

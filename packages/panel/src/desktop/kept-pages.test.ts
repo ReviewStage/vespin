@@ -48,8 +48,13 @@ interface FiberProps {
 interface Fiber {
   readonly type: FiberType | null;
   readonly memoizedProps: FiberProps | null;
+  readonly stateNode: object | null;
   readonly child: Fiber | null;
   readonly sibling: Fiber | null;
+}
+
+interface HostRootFiber {
+  readonly stateNode: { readonly current: Fiber };
 }
 
 interface SentAct {
@@ -156,11 +161,32 @@ function listed(activeTaskId: string | undefined, saidAt: number): ListedTasksVi
   return activeTaskId === undefined ? view : { ...view, activeTaskId };
 }
 
-function fiberOf(element: Element): Fiber | null {
-  const fiber = Object.entries(element).find(([key]) => key.startsWith("__reactFiber"))?.[1];
+function committedTree(element: Element): Fiber | null {
+  for (let at: Element | null = element; at !== null; at = at.parentElement) {
+    const container = Object.entries(at).find(([key]) => key.startsWith("__reactContainer"))?.[1];
 
-  // SAFETY: React keeps a DOM element's fiber under its `__reactFiber` key, typed here only as far as this test reads it.
-  return (fiber ?? null) as Fiber | null;
+    if (container === undefined) continue;
+
+    // SAFETY: React keeps a root container's host root fiber under its `__reactContainer` key, typed here only as far as this test reads it.
+    return (container as HostRootFiber).stateNode.current;
+  }
+
+  return null;
+}
+
+function fiberIn(tree: Fiber | null, element: Element): Fiber | null {
+  for (let child = tree?.child ?? null; child !== null; child = child.sibling) {
+    if (child.stateNode === element) return child;
+    const found = fiberIn(child, element);
+
+    if (found !== null) return found;
+  }
+
+  return null;
+}
+
+function fiberOf(element: Element): Fiber | null {
+  return fiberIn(committedTree(element), element);
 }
 
 function nameOf(type: FiberType | null | undefined): string {

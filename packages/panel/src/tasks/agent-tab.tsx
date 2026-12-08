@@ -155,7 +155,6 @@ import type { AppTranscriptGap } from "@repo/host/app-state";
 import { EXPERIMENT } from "@repo/settings";
 import {
   ANNOUNCE,
-  announce,
   CarryOnLine,
   CHAT_RUN,
   CHAT_SIDE,
@@ -185,6 +184,7 @@ import {
   Text,
   USAGE_LIMIT_NOTICE_LOOK,
   UsageLimitNotice,
+  useKeptAnnounce,
 } from "@repo/ui";
 import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
 import {
@@ -2257,6 +2257,7 @@ function useReplySaid({
 }): void {
   const writing = useRef<boolean | undefined>(undefined);
   const said = useRef<string | undefined>(undefined);
+  const say = useKeptAnnounce();
   useEffect(() => {
     if (status === undefined || statusKept) return;
     const was = writing.current;
@@ -2269,8 +2270,8 @@ function useReplySaid({
     said.current = reply.messageId;
     const log = tab.current?.querySelector('[role="log"]');
     const reading = log?.contains(document.activeElement) === true;
-    announce(ANNOUNCE.POLITE, replyFromWords(name, reading ? undefined : reply.lead));
-  }, [messages, status, statusKept, name, tab]);
+    say(ANNOUNCE.POLITE, replyFromWords(name, reading ? undefined : reply.lead));
+  }, [messages, status, statusKept, name, tab, say]);
 }
 
 function transcriptPlacing(

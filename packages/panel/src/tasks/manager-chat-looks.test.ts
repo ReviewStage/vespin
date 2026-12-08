@@ -117,8 +117,7 @@ test("a kept chat marks nothing while hidden and opens again when shown", async 
   ]);
 });
 
-test("a mark-unread refused after its chat is hidden marks nothing read", async () => {
-  const marks: ReadMark[] = [];
+function refusedUnread(marks: ReadMark[]) {
   let refuse: (() => void) | undefined;
 
   fakeActs({
@@ -140,14 +139,34 @@ test("a mark-unread refused after its chat is hidden marks nothing read", async 
   });
 
   root = createRoot(document.body.appendChild(document.createElement("div")));
+
+  return { refuse: () => refuse?.() };
+}
+
+test("a mark-unread refused after its chat is hidden marks nothing read", async () => {
+  const marks: ReadMark[] = [];
+  const unread = refusedUnread(marks);
   await draw("chat", true, 2);
   act(() => chatMark?.markUnread?.(SAID));
   await settleQueries();
   await draw("chat", false, 2);
-  act(() => refuse?.());
+  act(() => unread.refuse());
   await settleQueries();
 
   assert.deepEqual(marks, [READ_MARK.READ, READ_MARK.UNREAD]);
+});
+
+test("a mark-unread refused after its chat is shown again keeps the new visit's line", async () => {
+  const unread = refusedUnread([]);
+  await draw("chat", true, 2);
+  act(() => chatMark?.markUnread?.(SAID));
+  await settleQueries();
+  await draw("chat", false, 2);
+  await draw("chat", true, 1);
+  act(() => unread.refuse());
+  await settleQueries();
+
+  assert.equal(chatMark?.newAfter, undefined);
 });
 
 test("a kept chat's open thread marks nothing while hidden and opens again when shown", async () => {

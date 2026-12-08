@@ -93,9 +93,10 @@ export function useManagerChatLooks(agentId: string | undefined, mark: ChatMark)
       setStay(unreadChatStay(agentId, message.createdAt));
 
       const refused = () => {
+        if (visit.current !== during) return;
         setStay((standing) => (standing.agentId === agentId ? before : standing));
 
-        if (visit.current !== during || letGo()) return;
+        if (letGo()) return;
         markedUnreadStore.setState((marked) => (marked === agentId ? undefined : marked));
       };
 
