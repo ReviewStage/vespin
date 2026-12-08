@@ -712,11 +712,17 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         yield* remindInboxItem(reader, plain.id, null, null, new Date(later));
 
         assert.ok(
-          wakes(remindedHeard, agentInboxRead.topics({ userId: reader, id: agent.agentId })),
+          wakes(
+            remindedHeard,
+            agentInboxRead.topics({ userId: reader, id: agent.agentId, wordless: "" }),
+          ),
           "the agent's open Inbox hears it",
         );
         assert.ok(
-          wakes(remindedHeard, taskInboxRead.topics({ userId: reader, id: agent.taskId ?? "" })),
+          wakes(
+            remindedHeard,
+            taskInboxRead.topics({ userId: reader, id: agent.taskId ?? "", wordless: "" }),
+          ),
           "the task's open Inbox hears it",
         );
         assert.deepEqual(onAsk, [later, ask, undefined], "the open ask");

@@ -3097,7 +3097,7 @@ function keepWithdrawChat(
   return Effect.gen(function* () {
     const { clientKey } = chat;
 
-    const note = yield* answeringMessage({
+    const written = yield* insertMessage({
       itemId,
       author: INBOX_MESSAGE_AUTHOR.AGENT,
       userId: null,
@@ -3108,6 +3108,10 @@ function keepWithdrawChat(
       clientKey,
       now,
     });
+
+    if (Option.isNone(written)) {
+      return yield* Effect.die(new Error("a message took the key while it was written"));
+    }
 
     const placed = yield* writeManagerChatMessage(agent.userId, {
       agentId: agent.agentId,
@@ -3122,7 +3126,7 @@ function keepWithdrawChat(
       broadcast: false,
       turnId: null,
       lineId: null,
-      inboxMessageId: note.value.id,
+      inboxMessageId: written.value.id,
       now,
     });
 
@@ -3154,6 +3158,7 @@ export function closeInboxItem(
         });
 
         yield* finishSettledAsksLater(withdrawn);
+
         if (chat !== undefined) yield* keepWithdrawChat(agent, itemId, chat, reason, now);
 
         return Option.some(yield* itemAsWritten(agent.userId, itemId));
