@@ -66,11 +66,16 @@ function oldestFirst(left: StoredThread, right: StoredThread): number {
   return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
 }
 
+function ownsThread(subject: CommentSubject, row: StoredThread): boolean {
+  return row.taskId === subject.taskId && row.page?.id === subject.pageId;
+}
+
 function storedThreads(
   rows: readonly StoredThread[],
-  taskId: string | undefined,
+  subject: CommentSubject | undefined,
 ): readonly DescriptionCommentThread[] | undefined {
-  const own = rows.filter((row) => row.taskId === taskId);
+  if (subject === undefined) return undefined;
+  const own = rows.filter((row) => ownsThread(subject, row));
 
   if (own.length === 0) return undefined;
 
@@ -81,9 +86,15 @@ function useDrawnComments(subject: CommentSubject | undefined): DrawnComments {
   const read = useQuery(descriptionCommentsQuery(subject));
   const held = useHeld(descriptionCommentsQuery(subject));
   const applied = useQuery({ ...appStateQuery, select: SELECT_TASKS_APPLIED }).data === true;
-  const taskId = subject?.taskId;
-  const described = applied && subject?.pageId === undefined ? taskId : undefined;
-  const kept = usePoolRows(POOL_KIND.COMMENT_THREAD, POOL_INDEX.TASK, described);
+  const described = applied ? subject : undefined;
+  const pageId = described?.pageId;
+
+  const kept = usePoolRows(
+    POOL_KIND.COMMENT_THREAD,
+    pageId === undefined ? POOL_INDEX.TASK : POOL_INDEX.PAGE,
+    pageId ?? described?.taskId,
+  );
+
   const keptRows = windowRows(kept);
   const stored = useMemo(() => storedThreads(keptRows, described), [keptRows, described]);
   const { isSuccess, isError } = read;

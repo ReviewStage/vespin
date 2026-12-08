@@ -136,6 +136,7 @@ import {
 } from "./manager-threads-pool.js";
 import { MESSAGE, messagesParams, messagesPool } from "./messages-pool.js";
 import { HOST_NODE_CAPABILITY } from "./node-capabilities.js";
+import { PAGE } from "./pages-kept.js";
 import {
   OLDER_PAGE,
   type OlderPage,
@@ -297,6 +298,7 @@ const FIRST_OPENED: readonly ((pool: EntityPool) => Effect.Effect<void>)[] = [
   (pool) => pool.warm(AGENT),
   (pool) => pool.warm(TASK_RECORD),
   (pool) => pool.warm(COMMENT_THREAD),
+  (pool) => pool.warm(PAGE),
 ];
 
 const RETIRED_ENTITY_FILE = "entities.sealed";
@@ -564,6 +566,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         task: (taskId) => Effect.flatMap(Deferred.await(taskHolds), (held) => held.task(taskId)),
         comments: (taskId) =>
           Effect.flatMap(Deferred.await(taskHolds), (held) => held.comments(taskId)),
+        pages: (place) => Effect.flatMap(Deferred.await(taskHolds), (held) => held.pages(place)),
       },
       accountId,
       gate: () => !kernel.runMode.requiresAccount || account.signedIn(),
@@ -1123,6 +1126,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     yield* Deferred.succeed(taskHolds, {
       task: (taskId) => tasks.acts.TASKS_HELD_FOLLOW.hold({ taskId }),
       comments: (taskId) => tasks.acts.TASKS_COMMENTS_FOLLOW.hold({ taskId }),
+      pages: (place) => tasks.acts.TASKS_PAGES_FOLLOW.hold(place),
     });
     yield* account.link({
       startCapabilities: openCapabilities,

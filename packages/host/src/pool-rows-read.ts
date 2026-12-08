@@ -1,6 +1,7 @@
 import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
 import { INBOX_STATUS } from "@repo/features/inbox-wire";
 import type { LIVE_READ } from "@repo/features/live-wire";
+import type { PagePlace } from "@repo/features/page-wire";
 import type { Task } from "@repo/features/task-wire";
 import {
   type EntityPool,
@@ -46,6 +47,7 @@ import { inboxRowAttends } from "./inbox-rows.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
 import type { ManagerThreadsPool } from "./manager-threads-pool.js";
 import type { MessagesPool } from "./messages-pool.js";
+import { PAGE, type PooledPage } from "./pages-kept.js";
 import {
   POOL_INDEX,
   POOL_KIND,
@@ -102,6 +104,22 @@ function descriptionThreadsOf(taskId: string): Chosen<CommentThreadRow> {
   };
 }
 
+interface PageRef {
+  readonly id: string;
+}
+
+function pageThreadsOf(pageId: string): Chosen<CommentThreadRow> {
+  return {
+    where: (row) => {
+      // SAFETY: a comment thread's `page` is a `descriptionCommentPageSchema`, whose `id` is a string.
+      const page = fieldOf(row, "page") as Ref<PageRef>;
+
+      return eq(page.id, pageId);
+    },
+    matches: (row) => row.page?.id === pageId,
+  };
+}
+
 const EVERY_ROW: Chosen<PlacedInboxRow> = { matches: () => true };
 
 const ACCOUNT_WIDE: ReadonlySet<string> = new Set([POOL_INDEX.ATTENTION, POOL_INDEX.WHOLE]);
@@ -137,7 +155,14 @@ const POOL_KINDS = {
   },
   [POOL_KIND.COMMENT_THREAD]: {
     kind: COMMENT_THREAD,
-    indexes: { [POOL_INDEX.TASK]: descriptionThreadsOf },
+    indexes: { [POOL_INDEX.TASK]: descriptionThreadsOf, [POOL_INDEX.PAGE]: pageThreadsOf },
+  },
+  [POOL_KIND.PAGE]: {
+    kind: PAGE,
+    indexes: {
+      [POOL_INDEX.TASK]: fieldIs<PooledPage>("taskId"),
+      [POOL_INDEX.AGENT]: fieldIs<PooledPage>("agentId"),
+    },
   },
 } as const satisfies {
   readonly [Kind in Exclude<
@@ -357,7 +382,14 @@ function followed(
       );
     case POOL_KIND.COMMENT_THREAD:
       return heldBeside(
-        dependencies.tasksHeld?.comments(key.value),
+        key.index === POOL_INDEX.TASK ? dependencies.tasksHeld?.comments(key.value) : undefined,
+        indexedOf(pool, POOL_KINDS[key.kind], key.index, key.value, answers),
+      );
+    case POOL_KIND.PAGE:
+      return heldBeside(
+        dependencies.tasksHeld?.pages(
+          key.index === POOL_INDEX.TASK ? { taskId: key.value } : { agentId: key.value },
+        ),
         indexedOf(pool, POOL_KINDS[key.kind], key.index, key.value, answers),
       );
     case POOL_KIND.MESSAGE:
@@ -374,6 +406,7 @@ function followed(
 export interface TasksHeld {
   readonly task: (taskId: string) => Effect.Effect<void, never, Scope.Scope>;
   readonly comments: (taskId: string) => Effect.Effect<void, never, Scope.Scope>;
+  readonly pages: (place: PagePlace) => Effect.Effect<void, never, Scope.Scope>;
 }
 
 export interface PoolRowsDependencies {
