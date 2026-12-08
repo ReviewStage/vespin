@@ -802,6 +802,7 @@ function OwnAgentPage({
     summary === undefined || besideThread === undefined ? null : (
       <FindScope
         className="manager-thread-pane flex min-h-0 min-w-0 flex-1 flex-col"
+        data-thread-pane=""
         active={tasks.shown && !sideFocused && split.sideHeld}
         subject={{ task: "", tab: threadTab(besideThread, agent.id) }}
       >

@@ -3339,6 +3339,8 @@ export function PinnedThreadCards({
   );
 }
 
+const THREAD_PANE = "[data-thread-pane]";
+
 function entryRoot(entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>): string | undefined {
   switch (entry.kind) {
     case FEED_ENTRY.TASK_THREAD:
@@ -3350,6 +3352,13 @@ function entryRoot(entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>): str
   }
 }
 
+function paneHoldsFocus(mark: HTMLElement | null): boolean {
+  const pane = mark?.closest(THREAD_PANE);
+  const focused = document.activeElement;
+
+  return pane != null && focused !== null && pane.contains(focused);
+}
+
 function EntryStanding({
   entry,
   doors,
@@ -3359,10 +3368,22 @@ function EntryStanding({
   doors: CardDoors;
   keys: boolean;
 }): React.JSX.Element | null {
+  const mark = useRef<HTMLSpanElement>(null);
   const { standing } = useCardStanding(entry, doors);
-  useAppCommand(APP_COMMAND.RESOLVE, keys ? standing?.press?.onPress : undefined, FOCUSED_OFFER);
+  const press = standing?.press?.onPress;
+  const holds = () => paneHoldsFocus(mark.current);
 
-  return standing === undefined ? null : <StandingMark standing={standing} />;
+  useAppCommand(
+    APP_COMMAND.RESOLVE,
+    keys && press !== undefined ? () => (holds() ? press() : undefined) : undefined,
+    holds,
+  );
+
+  return standing === undefined ? null : (
+    <span ref={mark} className="contents">
+      <StandingMark standing={standing} />
+    </span>
+  );
 }
 
 export function ThreadStanding({
