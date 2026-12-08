@@ -79,7 +79,7 @@ export interface AccountInboxDependencies {
     carry?: boolean,
   ) => Effect.Effect<AccountInboxLiveAnswer | LiveFailure>;
   readonly pool: EntityPool;
-  readonly inboxKeeping?: InboxKeeping;
+  readonly inboxKeeping?: () => InboxKeeping;
   readonly accountWide: AccountWideReads;
   readonly kept?: HeldKept<string, AccountInboxAnswer> | undefined;
 }
@@ -335,7 +335,7 @@ function standingInboxes(
         };
 
         const writes: { readonly standing: () => readonly InboxChange[] } =
-          yield* dependencies.inboxKeeping === INBOX_KEEPING.LEAN
+          yield* dependencies.inboxKeeping?.() === INBOX_KEEPING.LEAN
             ? dependencies.pool.stand(INBOX_THREAD, beside)
             : dependencies.pool.stand(INBOX_ITEM, beside);
 

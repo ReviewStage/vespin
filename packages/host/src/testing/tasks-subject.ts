@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {
+  CALL_FAULT,
   type FollowersWritten,
   GITHUB_CONNECTION_CALL_FAILURE,
   type GitHubRepositoriesAnswer,
@@ -21,7 +22,7 @@ import {
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
 import type { DescriptionEditAnswer } from "@repo/features/description-edit";
-import type { FailureFacts } from "@repo/features/failure-facts";
+import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
 import type { GitHubConnection } from "@repo/features/github-connection-wire";
 import { WRITE_UNTAKEN, type WriteUntaken } from "@repo/features/keyed-write";
 import { LINK_PREVIEW_UNANSWERED } from "@repo/features/link-preview-view";
@@ -125,6 +126,7 @@ import {
   type TASKS_FOLLOWS,
   WORKSPACE_ACTS,
 } from "../contract/index.js";
+import type { DraftStore } from "../description-drafts.js";
 import type { HeldKeptStore } from "../held-kept.js";
 import { type ActHandler, ActRefused, type HostActTable } from "../host-acts.js";
 import { KEPT_CONTENT_CHARACTERS, keptContent } from "../kept-content.js";
@@ -133,6 +135,11 @@ import { windowFocus } from "../window-focus.js";
 import { type PolledLive, polledLive } from "./polled-live.js";
 
 type TasksActName = keyof typeof TASKS_ACTS;
+
+type EditFailure =
+  | typeof TASK_CALL_FAILURE.UNANSWERED
+  | typeof TASK_CALL_FAILURE.NOT_FOUND
+  | typeof WRITE_UNTAKEN.ALREADY_WRITTEN;
 
 export const INVITES = "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
 
@@ -222,6 +229,9 @@ export interface FakeService extends TasksClient, WorkspacesClient {
   pictures: Map<string, Map<string, { contentType: PictureType; base64: string }>>;
   editAnswer: DescriptionEditAnswer | undefined;
   editTxid: string | undefined;
+  editUntaken: Exclude<EditFailure, typeof TASK_CALL_FAILURE.NOT_FOUND> | undefined;
+  editKeys: (string | undefined)[];
+  editCause: FailureFacts;
   pins: RepositoryPin[];
   pinsFail: boolean;
   pinTxid: string | undefined;
@@ -679,12 +689,20 @@ export function fakeService(tasks: Task[]): FakeService {
             undefined,
           ),
       ),
-    restore: (taskId, seq) =>
+    restore: (taskId, seq, key) =>
       Effect.sync(() => {
+        service.editKeys.push(key);
+
+        if (service.editUntaken !== undefined) {
+          return { ok: false, failure: service.editUntaken, cause: service.editCause } as const;
+        }
+
         const found = service.tasks.find((candidate) => candidate.id === taskId);
         const revision = service.revisions[seq];
 
-        if (found === undefined || revision === undefined) return undefined;
+        if (found === undefined || revision === undefined) {
+          return { ok: false, failure: TASK_CALL_FAILURE.NOT_FOUND } as const;
+        }
 
         const restored: Task = {
           ...found,
@@ -701,10 +719,13 @@ export function fakeService(tasks: Task[]): FakeService {
           candidate.id === taskId ? restored : candidate,
         );
 
-        return { task: restored, txid: `txid-${seq}` };
+        return { ok: true, answer: { task: restored, txid: `txid-${seq}` } } as const;
       }),
     editAnswer: undefined,
     editTxid: undefined,
+    editUntaken: undefined,
+    editKeys: [],
+    editCause: { _tag: FAILURE_FACT.HOSTED_UNANSWERED, fault: CALL_FAULT.NETWORK },
     pins: [],
     pinsFail: false,
     pinTxid: undefined,
@@ -1197,8 +1218,14 @@ export function fakeService(tasks: Task[]): FakeService {
           ? { ok: false, failure: WRITE_UNTAKEN.REFUSED }
           : { ok: true, answer: sections };
       }).pipe(Effect.tap(() => service.sectionAnswered)),
-    edit: (taskId, edit) =>
-      Effect.sync((): TaskCallResult<DescriptionEditAnswer, typeof TASK_CALL_FAILURE.NOT_FOUND> => {
+    edit: (taskId, edit, key) =>
+      Effect.sync((): TaskCallResult<DescriptionEditAnswer, EditFailure> => {
+        service.editKeys.push(key);
+
+        if (service.editUntaken !== undefined) {
+          return { ok: false, failure: service.editUntaken, cause: service.editCause };
+        }
+
         if (service.editAnswer !== undefined) return { ok: true, answer: service.editAnswer };
         const found = service.tasks.find((candidate) => candidate.id === taskId);
 
@@ -1656,6 +1683,7 @@ export function subject(
     pool?: EntityPool;
     modelsMoved?: Effect.Effect<void>;
     held?: HeldKeptStore;
+    drafts?: DraftStore;
     syncs?: boolean;
   } = {},
 ) {
@@ -1721,6 +1749,7 @@ export function subject(
       pool,
       offlineRefused: { clear: () => undefined },
       held: options.held,
+      drafts: options.drafts,
       syncs: () => options.syncs === true,
     }).pipe(Effect.provide(noNetwork));
 

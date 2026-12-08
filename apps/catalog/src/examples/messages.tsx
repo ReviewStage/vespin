@@ -69,6 +69,15 @@ const ADA = (
   />
 );
 
+const ADA_CHIP = (
+  <InlineRef
+    look={INLINE_REF_LOOK.PILL}
+    glyph={<Avatar name="Ada Lovelace" size={AVATAR_SIZE.INLINE} decorative />}
+    label="Ada Lovelace"
+    onPress={() => {}}
+  />
+);
+
 const RUN = ["Merged this morning.", "It's behind the Invites flag.", "Turning it on Monday."];
 
 const COPY = (
@@ -256,6 +265,23 @@ function Messages(): React.JSX.Element {
             }
           >
             <Text>Wanna do standup now?</Text>
+          </ChannelMessage>
+          <ChannelMessage
+            avatar={MANAGER_AVATAR}
+            name="Iris"
+            at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+            pinned="Pinned by"
+            pinnedBy={ADA_CHIP}
+          >
+            <Text>Standup moves to 10:30 on Fridays.</Text>
+          </ChannelMessage>
+          <ChannelMessage
+            avatar={MANAGER_AVATAR}
+            name="Iris"
+            at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+            open
+          >
+            <Text>The thread on this one is open in the side panel.</Text>
           </ChannelMessage>
           <NewMessagesRule />
           {RUN.map((words, index) => (

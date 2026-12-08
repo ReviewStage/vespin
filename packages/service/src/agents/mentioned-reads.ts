@@ -1,7 +1,7 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { listPublishedAgentsById, taskNamesOf } from "@repo/database/models/agent-store";
 import { taskIdOfNumber } from "@repo/database/models/task-number-store";
-import { listPages } from "@repo/database/models/task-pages";
+import { type FoundPage, readPageById } from "@repo/database/models/task-pages";
 import { numberedTasksIn } from "@repo/features/mention-link";
 import { agentName } from "@repo/features/model-label";
 import { PAGE_OWNER, type PageLine } from "@repo/features/page-wire";
@@ -9,6 +9,7 @@ import type { Task } from "@repo/features/task-wire";
 import { Effect, Option, Schema } from "effect";
 import { listMembers } from "../accounts/workspace-members.js";
 import { wireUuidSchema } from "../core.js";
+import { type AnswerReach, answerableTaskIds } from "./answer-reach.js";
 import {
   type MentionedAgent,
   type MentionedPerson,
@@ -20,23 +21,40 @@ import {
 export interface MentionPlace {
   readonly task: Task | undefined;
   readonly workspaceId: string;
+  readonly reach: AnswerReach | undefined;
 }
 
-const agentIdOf = Schema.decodeUnknownOption(wireUuidSchema);
+const uuidOf = Schema.decodeUnknownOption(wireUuidSchema);
 
-const readPages = (userId: string, taskId: string, named: readonly string[]) =>
-  Effect.map(
-    listPages(userId, { kind: PAGE_OWNER.TASK, taskId }),
-    (lines) =>
-      new Map<string, PageLine>(
-        lines.filter((line) => named.includes(line.id)).map((line) => [line.id, line]),
+const readPages = (userId: string, place: MentionPlace, named: readonly string[]) =>
+  Effect.gen(function* () {
+    const read = new Map<string, FoundPage>();
+
+    for (const pageId of named.flatMap((id) => Option.toArray(uuidOf(id)))) {
+      const page = yield* readPageById(userId, pageId, undefined);
+
+      if (Option.isSome(page) && page.value.workspaceId === place.workspaceId) {
+        read.set(pageId, page.value);
+      }
+    }
+
+    const taskIds = [...read.values()].flatMap(({ home }) =>
+      home?.kind === PAGE_OWNER.TASK ? [home.taskId] : [],
+    );
+
+    const reached = yield* answerableTaskIds(place.reach, userId, taskIds);
+
+    return new Map<string, PageLine>(
+      [...read].flatMap(([pageId, { home, page }]) =>
+        home?.kind === PAGE_OWNER.TASK && !reached.has(home.taskId) ? [] : [[pageId, page]],
       ),
-  );
+    );
+  });
 
 const readAgents = (userId: string, workspaceId: string, named: readonly string[]) =>
   Effect.gen(function* () {
     const found = new Map<string, MentionedAgent>();
-    const ids = named.flatMap((id) => Option.toArray(agentIdOf(id)));
+    const ids = named.flatMap((id) => Option.toArray(uuidOf(id)));
 
     if (ids.length === 0) return found;
     const read = yield* listPublishedAgentsById(userId, ids);
@@ -105,10 +123,7 @@ export function readMentioned(
     }
 
     return yield* Effect.all({
-      pages:
-        task === undefined || named.pages.length === 0
-          ? Effect.succeed(new Map<string, PageLine>())
-          : readPages(userId, task.id, named.pages),
+      pages: readPages(userId, place, named.pages),
       agents: readAgents(userId, place.workspaceId, named.agents),
       people:
         named.people.length === 0

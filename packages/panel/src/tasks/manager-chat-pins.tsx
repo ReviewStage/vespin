@@ -7,13 +7,14 @@ import {
 import { CHAT_PIN_WORDS } from "@repo/features/manager-chat-view";
 import { FAILURE_SURFACE, failureAboutOf } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
-import { STATUS_TONE } from "@repo/ui";
+import { OneLine, STATUS_TONE } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useCallback } from "react";
+import { type ReactNode, useCallback } from "react";
 import { pressMutation } from "../act-mutations.js";
+import { ActorRef } from "../actor-ref.js";
 import type { MenuAction } from "../desktop/action-menu.js";
-import { useMemberDirectory } from "../member-directory.js";
+import { useMemberDirectory, usePerson } from "../member-directory.js";
 import { showToast } from "../toast.js";
 import { drawAhead } from "../use-app-state.js";
 import { withChatMessagesDrawn } from "./manager-chat-drawn.js";
@@ -26,9 +27,14 @@ function useOwnName(): string | undefined {
   return members?.find((member) => member.userId === readerId)?.name;
 }
 
+function useOwnId(): string | undefined {
+  return useMemberDirectory().readerId;
+}
+
 export function useChatPin(agentId: string): ChatPin {
   const client = useQueryClient();
   const ownName = useOwnName();
+  const ownId = useOwnId();
   const { mutateAsync: pin } = useMutation(pressMutation(ACT_KIND.AGENTS_CHAT_PIN));
 
   return useCallback(
@@ -40,6 +46,7 @@ export function useChatPin(agentId: string): ChatPin {
         pinned,
         pinnedAt: Date.now(),
         pinnedByName: ownName ?? null,
+        pinnedById: ownId ?? null,
       };
 
       drawAhead(
@@ -49,9 +56,15 @@ export function useChatPin(agentId: string): ChatPin {
         settled,
       );
 
-      const asked = { agentId, messageId, pinned };
+      const asked = {
+        agentId,
+        messageId,
+        pinned,
+        ...(ownName === undefined ? undefined : { pinnedByName: ownName }),
+        ...(ownId === undefined ? undefined : { pinnedById: ownId }),
+      };
 
-      pin(ownName === undefined ? asked : { ...asked, pinnedByName: ownName }).then(
+      pin(asked).then(
         (answer) => {
           if ("failure" in answer) {
             showToast({
@@ -71,7 +84,7 @@ export function useChatPin(agentId: string): ChatPin {
         () => resolve(),
       );
     },
-    [agentId, client, ownName, pin],
+    [agentId, client, ownId, ownName, pin],
   );
 }
 
@@ -93,4 +106,22 @@ export function chatPinItem(
         icon: <GLYPH.PIN aria-hidden="true" />,
         onSelect: () => pin(message.id, true),
       };
+}
+
+function PinnedByChip({ userId, name }: { userId: string; name: string }): ReactNode {
+  return <ActorRef actor={usePerson({ userId, name })} chip />;
+}
+
+export function chatPinnedBy(
+  message: Pick<ManagerChatLiveMessage, "pinnedByName" | "pinnedById">,
+): ReactNode {
+  const { pinnedByName: name, pinnedById: userId } = message;
+
+  if (name === null || name === undefined || name === "") return undefined;
+
+  return userId === null || userId === undefined ? (
+    <OneLine>{name}</OneLine>
+  ) : (
+    <PinnedByChip userId={userId} name={name} />
+  );
 }

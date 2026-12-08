@@ -4,6 +4,7 @@ import {
   createCollection,
   type SyncConfig,
   type UtilsRecord,
+  type VirtualRowProps,
   whenSyncAccepted,
 } from "@tanstack/db";
 import { Deferred, Effect, Equal, type Scope } from "effect";
@@ -85,6 +86,13 @@ export function rowOf<Row extends object, Stored extends object>(stored: Stored)
   return read as Row;
 }
 
+export function placedRow<Row extends object>(
+  collection: RowCollection<Row, string>,
+  read: VirtualRowProps,
+): Row {
+  return collection.base.get(String(read.$key)) ?? rowOf<Row, VirtualRowProps>(read);
+}
+
 export function scopedCollection<Made extends { cleanup(): Promise<void> }>(
   make: () => Made,
 ): Effect.Effect<Made, never, Scope.Scope> {
@@ -95,16 +103,20 @@ export interface SyncedCollection<Row extends object, Key extends string> {
   readonly collection: RowCollection<Row, Key>;
   readonly kept: boolean;
   readonly held: () => ReadonlyMap<Key, Row>;
-  readonly take: (next: ReadonlyMap<Key, Row>, mark?: CollectionMark) => readonly Key[];
+  readonly take: (next: ReadonlyMap<Key, Row>, marks?: readonly CollectionMark[]) => readonly Key[];
   readonly patch: (
     upserted: ReadonlyMap<Key, Row>,
     deleted: readonly Key[],
-    mark?: CollectionMark,
+    marks?: readonly CollectionMark[],
   ) => readonly Key[];
-  readonly replace: (rows: ReadonlyMap<Key, Row>, mark?: CollectionMark) => readonly Key[];
+  readonly replace: (
+    rows: ReadonlyMap<Key, Row>,
+    marks?: readonly CollectionMark[],
+  ) => readonly Key[];
   readonly mark: (name: string) => CollectionMark | undefined;
   readonly row: (key: Key) => Row | undefined;
   readonly accepted: () => Effect.Effect<void>;
+  readonly adopt: (rows: readonly Row[]) => readonly Key[];
 }
 
 export function syncedCollection<Row extends object, Key extends string>(
@@ -164,10 +176,10 @@ export function syncedCollection<Row extends object, Key extends string>(
 
     const written = (
       changes: readonly RowChange<Row, Key>[],
-      mark?: CollectionMark,
+      marks: readonly CollectionMark[] = [],
       truncated = false,
     ): readonly Key[] | undefined => {
-      if (writer === undefined || (changes.length === 0 && mark === undefined && !truncated)) {
+      if (writer === undefined || (changes.length === 0 && marks.length === 0 && !truncated)) {
         return undefined;
       }
 
@@ -177,7 +189,7 @@ export function syncedCollection<Row extends object, Key extends string>(
 
       for (const change of changes) writer.write(change);
 
-      if (mark !== undefined) writer.metadata?.collection.set(mark.name, mark.value);
+      for (const mark of marks) writer.metadata?.collection.set(mark.name, mark.value);
       const receipt = writer.commit();
 
       const accepted = keep === undefined ? true : whenSyncAccepted(receipt);
@@ -202,8 +214,11 @@ export function syncedCollection<Row extends object, Key extends string>(
       );
     };
 
-    const take = (next: ReadonlyMap<Key, Row>, mark?: CollectionMark): readonly Key[] => {
-      const keys = written(rowChanges(held, next), mark);
+    const take = (
+      next: ReadonlyMap<Key, Row>,
+      marks?: readonly CollectionMark[],
+    ): readonly Key[] => {
+      const keys = written(rowChanges(held, next), marks);
 
       if (keys === undefined) return [];
       held = new Map(next);
@@ -211,11 +226,14 @@ export function syncedCollection<Row extends object, Key extends string>(
       return keys;
     };
 
-    const replace = (rows: ReadonlyMap<Key, Row>, mark?: CollectionMark): readonly Key[] => {
-      if (keep === undefined) return take(rows, mark);
+    const replace = (
+      rows: ReadonlyMap<Key, Row>,
+      marks?: readonly CollectionMark[],
+    ): readonly Key[] => {
+      if (keep === undefined) return take(rows, marks);
 
       const inserted = [...rows.values()].map((row) => ({ type: "insert" as const, value: row }));
-      const keys = written(inserted, mark, true);
+      const keys = written(inserted, marks, true);
 
       if (keys === undefined) return [];
       whole = true;
@@ -229,7 +247,7 @@ export function syncedCollection<Row extends object, Key extends string>(
     const patch = (
       upserted: ReadonlyMap<Key, Row>,
       deleted: readonly Key[],
-      mark?: CollectionMark,
+      marks?: readonly CollectionMark[],
     ): readonly Key[] => {
       const changes: RowChange<Row, Key>[] = deleted.flatMap((key) =>
         keep !== undefined || held.has(key) ? [{ type: "delete" as const, key }] : [],
@@ -242,7 +260,7 @@ export function syncedCollection<Row extends object, Key extends string>(
         else if (!Equal.equals(was, row)) changes.push({ type: "update", value: row });
       }
 
-      const keys = written(changes, mark);
+      const keys = written(changes, marks);
 
       if (keys === undefined) return [];
 
@@ -270,9 +288,8 @@ export function syncedCollection<Row extends object, Key extends string>(
         const taken = keep === undefined ? undefined : held.get(key);
 
         if (taken !== undefined || (keep !== undefined && (whole || gone.has(key)))) return taken;
-        const stored = collection.get(key);
 
-        return stored === undefined ? undefined : rowOf<Row, typeof stored>(stored);
+        return collection.base.get(key);
       },
       accepted: () => {
         if (unaccepted === 0) return Effect.void;
@@ -280,6 +297,16 @@ export function syncedCollection<Row extends object, Key extends string>(
 
         return Effect.promise(() => written);
       },
+      adopt: (rows) =>
+        rows.flatMap((row) => {
+          const key = getKey(row);
+
+          if (gone.has(key)) return [];
+
+          if (!held.has(key)) held.set(key, row);
+
+          return [key];
+        }),
     };
   });
 }

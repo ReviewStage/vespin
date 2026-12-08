@@ -21,6 +21,7 @@ import {
   type TaskArchivedAgent,
   type TaskDoneArchive,
 } from "@repo/database/models/task-store";
+import { writeReceiptKept } from "@repo/database/models/write-receipts";
 import type { StoreWriter } from "@repo/database/models/writer";
 import type { StoredArchive } from "@repo/database/schemas/agent";
 import type { AgentPermissionMode } from "@repo/features/agent-approval-wire";
@@ -167,6 +168,8 @@ const writtenChanges = (
             ),
           );
         }
+
+        yield* writeReceiptKept;
 
         return last;
       }),

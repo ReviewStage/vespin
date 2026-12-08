@@ -50,6 +50,7 @@ export interface MentionPlaceRows {
   readonly found: readonly SharedAgentMention[];
   readonly followerIds: ReadonlySet<string>;
   readonly pages: readonly MentionCandidate[];
+  readonly pagesElsewhere?: readonly MentionCandidate[] | undefined;
   readonly pullRequests: readonly MentionCandidate[];
   readonly files: MentionPaths;
   readonly skills?: readonly MentionCandidate[] | undefined;
@@ -118,7 +119,7 @@ export function placeMentionSources(
     agents: offeredAgents(ownAgents, [...place.found, ...shared.agents], agentId, place.typed),
     tasks: offeredTasks(shared.tasks, taskId),
     people: shared.people,
-    pages: place.pages,
+    pages: [...place.pages, ...(place.pagesElsewhere ?? [])],
     files: place.files,
     threads,
     automations: shared.automations,

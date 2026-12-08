@@ -1,6 +1,6 @@
 import { and, eq, lt } from "drizzle-orm";
-import { DateTime, Effect, Schema } from "effect";
-import { SqlSchema } from "effect/sql";
+import { Context, DateTime, Effect, Option, Ref, Schema } from "effect";
+import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { writeReceipt } from "../schemas/write-receipt.js";
 
@@ -44,4 +44,46 @@ export function keepWriteReceipt(
         .where(and(eq(writeReceipt.userId, userId), lt(writeReceipt.writtenAt, before))),
     );
   });
+}
+
+export class KeyedWrite extends Context.Service<
+  KeyedWrite,
+  {
+    readonly userId: string;
+    readonly key: string;
+    readonly keptMs: number;
+    readonly kept: Ref.Ref<boolean>;
+  }
+>()("@repo/database/KeyedWrite") {}
+
+export const writeReceiptKept: Effect.Effect<void, StoreFailure, DatabaseServices> = Effect.gen(
+  function* () {
+    const keyed = yield* Effect.serviceOption(KeyedWrite);
+
+    if (Option.isNone(keyed)) return;
+    const { userId, key, keptMs, kept } = keyed.value;
+
+    if (yield* Ref.get(kept)) return;
+    const client = yield* SqlClient.SqlClient;
+
+    if (Option.isNone(yield* Effect.serviceOption(client.transactionService))) {
+      return yield* Effect.die(
+        new Error("writeReceiptKept: a keyed write keeps its receipt inside its own transaction."),
+      );
+    }
+
+    yield* keepWriteReceipt(userId, key, keptMs);
+    yield* Ref.set(kept, true);
+  },
+);
+
+export function withWriteReceipt<A, E>(
+  write: Effect.Effect<A, E, DatabaseServices>,
+  landed: (written: A) => boolean = () => true,
+): Effect.Effect<A, E | StoreFailure, DatabaseServices> {
+  return Effect.flatMap(SqlClient.SqlClient, (client) =>
+    client.withTransaction(
+      Effect.tap(write, (written) => (landed(written) ? writeReceiptKept : Effect.void)),
+    ),
+  );
 }

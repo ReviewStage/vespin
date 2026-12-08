@@ -707,6 +707,7 @@ export const managerChatPinParamsSchema = EffectSchema.Struct({
   messageId: EffectSchema.NonEmptyString,
   ...managerChatPinRequestSchema.fields,
   pinnedByName: EffectSchema.optionalKey(EffectSchema.String),
+  pinnedById: EffectSchema.optionalKey(EffectSchema.String),
 });
 
 export type ManagerChatPinParams = typeof managerChatPinParamsSchema.Type;
@@ -1223,6 +1224,7 @@ export type AgentInboxItemHomeView = typeof agentInboxItemHomeViewSchema.Type;
 export const agentInboxReadStateParamsSchema = EffectSchema.Struct({
   itemId: EffectSchema.NonEmptyString,
   unread: EffectSchema.Boolean,
+  unreadFrom: EffectSchema.optionalKey(agentUnreadFromSchema),
 });
 
 export type AgentInboxReadStateParams = typeof agentInboxReadStateParamsSchema.Type;

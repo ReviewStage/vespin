@@ -8,6 +8,7 @@ import {
 } from "@repo/database/models/description-revisions";
 import { fakeWorkspaceSeams, getTestDB, startTask } from "@repo/database/testing";
 import { HOSTED_API_ERROR, IDEMPOTENCY_KEY } from "@repo/features";
+import type { DescriptionEditRequest } from "@repo/features/description-edit";
 import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
 import { Clock, type Context, Duration, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
@@ -25,7 +26,7 @@ const ORIGIN = "https://app.test";
 const BEARER = "Bearer owner";
 const DEVELOPER: DescriptionWriter = { actor: DESCRIPTION_ACTOR.DEVELOPER };
 
-const restoring = (userId: string) =>
+const sending = (userId: string) =>
   Effect.gen(function* () {
     const github = fakeGitHub(() => Response.json({}, { status: 404 }), GITHUB_APP_WITH_TOKENS);
 
@@ -55,16 +56,18 @@ const restoring = (userId: string) =>
     // SAFETY: a restore yields the store and the clock alone, which is all a test provides of the web runtime's services.
     const webServices = services as Context.Context<WebServices>;
 
-    return (taskId: string, seq: number, key: string) =>
+    return (path: string, key: string, body?: DescriptionEditRequest) =>
       Effect.promise(async () => {
         const response = await handle(
-          new Request(
-            new URL(`/api/tasks/${taskId}/description/revisions/${seq}/restore`, ORIGIN),
-            {
-              method: "POST",
-              headers: { authorization: BEARER, [IDEMPOTENCY_KEY.HEADER]: key },
+          new Request(new URL(`/api/tasks/${path}`, ORIGIN), {
+            method: "POST",
+            headers: {
+              authorization: BEARER,
+              [IDEMPOTENCY_KEY.HEADER]: key,
+              ...(body === undefined ? undefined : { "content-type": "application/json" }),
             },
-          ),
+            ...(body === undefined ? undefined : { body: JSON.stringify(body) }),
+          }),
           webServices,
         );
 
@@ -91,10 +94,11 @@ it.layer(getTestDB())("a description's restore over the route", (it) => {
         { discard: true },
       );
 
-      const send = yield* restoring(userId);
-      const first = yield* send(taskId, 1, "restore-once");
+      const send = yield* sending(userId);
+      const restore = `${taskId}/description/revisions/1/restore`;
+      const first = yield* send(restore, "restore-once");
       yield* TestClock.adjust(Duration.millis(DESCRIPTION_REVISION.JOIN_WITHIN_MS + 1));
-      const again = yield* send(taskId, 1, "restore-once");
+      const again = yield* send(restore, "restore-once");
       const { revisions } = yield* listRevisions(userId, taskId);
 
       assert.equal(first.status, 200);
@@ -104,5 +108,68 @@ it.layer(getTestDB())("a description's restore over the route", (it) => {
         [3, 2, 1],
       );
     }),
+  );
+
+  it.effect(
+    "an edit that conflicts answers its conflict again under its key, and one that saved is written once",
+    () =>
+      Effect.gen(function* () {
+        const userId = yield* openTokenMember();
+        const { id: taskId } = yield* startTask(userId, { name: "Teammate invitations" });
+        yield* saveNotes(
+          { userId, taskId },
+          [added("Context", "Only admins can invite.")],
+          DEVELOPER,
+        );
+        const send = yield* sending(userId);
+        const edit = { description: { base: "A stale body.", value: "" } };
+
+        const first = yield* send(`${taskId}/description`, "edit-once", edit);
+        const again = yield* send(`${taskId}/description`, "edit-once", edit);
+
+        assert.equal(first.status, 200);
+        assert.ok("conflict" in first.body);
+        assert.deepEqual(again, first);
+
+        const current = first.body.conflict.current;
+        const fixed = { description: { base: current, value: `${current}\n\nInvites expire.` } };
+        const saved = yield* send(`${taskId}/description`, "edit-once", fixed);
+        const resent = yield* send(`${taskId}/description`, "edit-once", fixed);
+
+        assert.equal(saved.status, 200);
+        assert.ok("task" in saved.body);
+        assert.deepEqual(resent, {
+          status: 409,
+          body: { error: HOSTED_API_ERROR.ALREADY_WRITTEN },
+        });
+      }),
+  );
+
+  it.effect(
+    "an edit that asks for its exact base answers a conflict with the body that moved, where it would have merged",
+    () =>
+      Effect.gen(function* () {
+        const userId = yield* openTokenMember();
+        const { id: taskId } = yield* startTask(userId, { name: "Teammate invitations" });
+        const send = yield* sending(userId);
+
+        const opened = yield* send(`${taskId}/description`, "opened", {
+          description: { base: "", value: "Only admins can invite." },
+        });
+
+        assert.ok("task" in opened.body);
+        const base = opened.body.task.description.body;
+        const moved = `${base}\n\nInvites expire.`;
+        yield* send(`${taskId}/description`, "teammate", {
+          description: { base, value: moved },
+        });
+
+        const exact = yield* send(`${taskId}/description`, "exact", {
+          description: { base, value: `Members invite by email.\n\n${base}` },
+          exactBase: true,
+        });
+
+        assert.deepEqual(exact.body.conflict?.current, moved);
+      }),
   );
 });

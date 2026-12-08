@@ -8,6 +8,8 @@ export const SWITCHED_STORED = {
   PIN: { name: "pin", version: 1 },
   PAGE: { name: "page", version: 1 },
   COMMENT_THREAD: { name: "commentThread", version: 1 },
+  PLAN: { name: "plan", version: 1 },
+  AGENT: { name: "agent", version: 1 },
 } as const satisfies Record<string, StoredKind>;
 
 const FAMILY_STORED = {
@@ -15,6 +17,8 @@ const FAMILY_STORED = {
     SWITCHED_STORED.TASK_RECORD,
     SWITCHED_STORED.PAGE,
     SWITCHED_STORED.COMMENT_THREAD,
+    SWITCHED_STORED.PLAN,
+    SWITCHED_STORED.AGENT,
   ],
   [SYNC_FAMILY.MESSAGES.switch]: [SWITCHED_STORED.MESSAGE, SWITCHED_STORED.PIN],
 } as const satisfies Record<SyncSwitch, readonly StoredKind[]>;
@@ -29,6 +33,7 @@ export const SWITCHED_KINDS: ReadonlySet<StoredKind["name"]> = new Set(FAMILY_OF
 
 export interface SyncSwitches {
   readonly on: (family: SyncSwitch) => boolean;
+  readonly keeps: (name: StoredKind["name"]) => boolean;
   readonly opened: (choices: ExperimentChoices) => void;
   readonly kept: (store: PoolStore) => PoolStore;
 }
@@ -37,8 +42,8 @@ export function syncSwitches(): SyncSwitches {
   let families: ReadonlySet<SyncSwitch> = new Set();
   const switched = new WeakMap<CollectionsStore, CollectionsStore>();
 
-  const keeps = (stored: StoredKind): boolean => {
-    const family = FAMILY_OF_STORED.get(stored.name);
+  const keeps = (name: StoredKind["name"]): boolean => {
+    const family = FAMILY_OF_STORED.get(name);
 
     return family === undefined || families.has(family);
   };
@@ -49,8 +54,9 @@ export function syncSwitches(): SyncSwitches {
     if (made !== undefined) return made;
 
     const kept: CollectionsStore = {
-      keep: (stored) => (keeps(stored) ? collections.keep(stored) : undefined),
+      keep: (stored) => (keeps(stored.name) ? collections.keep(stored) : undefined),
       scope: collections.scope,
+      heldRows: collections.heldRows,
     };
 
     switched.set(collections, kept);
@@ -60,6 +66,7 @@ export function syncSwitches(): SyncSwitches {
 
   return {
     on: (family) => families.has(family),
+    keeps,
     opened: (choices) => {
       families = syncFamiliesOn(choices);
     },

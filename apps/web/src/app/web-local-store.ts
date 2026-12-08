@@ -1,25 +1,28 @@
 import {
   HELD_KEPT_CHARACTERS,
   type HeldKeptStore,
+  KEEPS_INBOX,
   type LocalQueues,
   type LocalStoreBackendSeam,
 } from "@repo/host/effect";
 import {
   KEPT_ROWS_GENERATION_VALUE,
+  type KeptKinds,
   keptRowStands,
   keptRowsBroken,
   keptRowsHash,
   LocalDatabaseFailed,
   META_KEY,
 } from "@repo/host/local-database";
-import {
-  LOCAL_QUEUE,
-  type LocalQueue,
-  LocalQueueReadFailed,
-  OUTBOX_LAID_BACK_FOR_MS,
-} from "@repo/host/local-queues";
+import { LOCAL_QUEUE, type LocalQueue, LocalQueueReadFailed } from "@repo/host/local-queues";
 import type { KeptAnswer, KeptLoad, KeptName, QueuedEntry, RowsStore } from "@repo/sync";
 import { Clock, Effect, Option, Schema } from "effect";
+import {
+  type CollectionsDisk,
+  forgetAccountFolders,
+  type WhileUnheld,
+  webKeptCollections,
+} from "./web-kept-collections";
 
 const STORE_PREFIX = "vespin.local";
 
@@ -27,15 +30,16 @@ const DATABASE_VERSION = 1;
 
 const HELD_DATABASE_VERSION = 1;
 
-const QUEUES_DATABASE_VERSION = 1;
+const QUEUES_DATABASE_VERSION = 2;
 
 const QUEUE_STORE = {
   OUTBOX: "outbox",
   REFUSED: "refused",
+  DRAFT: "draft",
   META: "meta",
 } as const;
 
-const QUEUE_STORES = [QUEUE_STORE.OUTBOX, QUEUE_STORE.REFUSED, QUEUE_STORE.META];
+const QUEUE_STORES = [QUEUE_STORE.OUTBOX, QUEUE_STORE.REFUSED, QUEUE_STORE.DRAFT, QUEUE_STORE.META];
 
 const GENERATION_KEY = "generation";
 
@@ -119,6 +123,11 @@ interface RefusedRecord {
   readonly entry: string;
 }
 
+interface DraftRecord {
+  readonly task: string;
+  readonly draft: string;
+}
+
 export interface TabLocks {
   readonly request: (
     name: string,
@@ -131,6 +140,8 @@ export interface WebLocalStoreSeam {
   readonly databases: IDBFactory;
   readonly keyRange: typeof IDBKeyRange;
   readonly locks: TabLocks | undefined;
+  readonly kept?: KeptKinds;
+  readonly disk?: CollectionsDisk | undefined;
 }
 
 interface Standing {
@@ -219,14 +230,25 @@ function heldUpgraded(database: IDBDatabase): void {
 }
 
 function queuesUpgraded(database: IDBDatabase): void {
-  const outbox = database.createObjectStore(QUEUE_STORE.OUTBOX, {
-    keyPath: "seq",
-    autoIncrement: true,
-  });
+  const stands = (store: string) => database.objectStoreNames.contains(store);
 
-  outbox.createIndex(OUTBOX_KEY_INDEX, "key", { unique: true });
-  database.createObjectStore(QUEUE_STORE.REFUSED, { keyPath: "seq", autoIncrement: true });
-  database.createObjectStore(QUEUE_STORE.META, { keyPath: "key" });
+  if (!stands(QUEUE_STORE.OUTBOX)) {
+    const outbox = database.createObjectStore(QUEUE_STORE.OUTBOX, {
+      keyPath: "seq",
+      autoIncrement: true,
+    });
+
+    outbox.createIndex(OUTBOX_KEY_INDEX, "key", { unique: true });
+  }
+
+  if (!stands(QUEUE_STORE.REFUSED)) {
+    database.createObjectStore(QUEUE_STORE.REFUSED, { keyPath: "seq", autoIncrement: true });
+  }
+
+  if (!stands(QUEUE_STORE.DRAFT))
+    database.createObjectStore(QUEUE_STORE.DRAFT, { keyPath: "task" });
+
+  if (!stands(QUEUE_STORE.META)) database.createObjectStore(QUEUE_STORE.META, { keyPath: "key" });
 }
 
 function opened(
@@ -459,6 +481,7 @@ function queuesGenerationKept(database: IDBDatabase, generation: string): Promis
     if (Option.isSome(stored) && stored.value.value === generation) return;
     transaction.objectStore(QUEUE_STORE.OUTBOX).clear();
     transaction.objectStore(QUEUE_STORE.REFUSED).clear();
+    transaction.objectStore(QUEUE_STORE.DRAFT).clear();
     const record: MetaRecord = { key: GENERATION_KEY, value: generation };
     meta.put(record);
   });
@@ -668,12 +691,12 @@ async function recordsOf(
   return seqs.flatMap((seq, at) => (at < records.length ? [{ seq, record: records[at] }] : []));
 }
 
-async function outboxAdded(database: IDBDatabase, entry: QueuedEntry, at: number): Promise<void> {
+async function outboxAdded(database: IDBDatabase, entry: QueuedEntry): Promise<void> {
   const record: OutboxRecord = {
     name: entry.name,
     key: entry.key,
     input: JSON.stringify(entry.input),
-    at,
+    at: entry.laidAt,
   };
 
   return inTransaction(database, [QUEUE_STORE.OUTBOX], "readwrite", async (transaction) => {
@@ -693,18 +716,30 @@ function outboxRemoved(database: IDBDatabase, key: string): Promise<void> {
   });
 }
 
-function outboxRestored(database: IDBDatabase, since: number): Promise<readonly QueuedEntry[]> {
+function outboxReplaced(database: IDBDatabase, entry: QueuedEntry): Promise<void> {
+  return inTransaction(database, [QUEUE_STORE.OUTBOX], "readwrite", async (transaction) => {
+    const outbox = transaction.objectStore(QUEUE_STORE.OUTBOX);
+    const seq = await requested(outbox.index(OUTBOX_KEY_INDEX).getKey(entry.key));
+
+    if (seq === undefined) return;
+    const record = await requested(outbox.get(seq));
+
+    if (record !== undefined) outbox.put({ ...record, input: JSON.stringify(entry.input) });
+  });
+}
+
+function outboxRestored(database: IDBDatabase): Promise<readonly QueuedEntry[]> {
   return inTransaction(database, [QUEUE_STORE.OUTBOX], "readwrite", async (transaction) => {
     const outbox = transaction.objectStore(QUEUE_STORE.OUTBOX);
 
     return (await recordsOf(outbox)).flatMap(({ seq, record }) => {
-      const entry = Option.filter(decodeOutbox(record), ({ at }) => at >= since);
+      const entry = decodeOutbox(record);
 
       if (Option.isNone(entry)) outbox.delete(seq);
 
       return Option.match(entry, {
         onNone: () => [],
-        onSome: ({ name, key, input }) => [{ name, key, input }],
+        onSome: ({ name, key, input, at }) => [{ name, key, input, laidAt: at }],
       });
     });
   });
@@ -745,6 +780,33 @@ function refusedRestored(database: IDBDatabase): Promise<readonly unknown[]> {
   });
 }
 
+const decodeDraft = Schema.decodeUnknownOption(
+  Schema.Struct({ draft: Schema.fromJsonString(Schema.Unknown) }),
+);
+
+function draftKept(database: IDBDatabase, task: string, json: string): Promise<void> {
+  return inTransaction(database, [QUEUE_STORE.DRAFT], "readwrite", async (transaction) => {
+    const record: DraftRecord = { task, draft: json };
+    transaction.objectStore(QUEUE_STORE.DRAFT).put(record);
+  });
+}
+
+function draftSettled(database: IDBDatabase, task: string): Promise<void> {
+  return inTransaction(database, [QUEUE_STORE.DRAFT], "readwrite", async (transaction) => {
+    transaction.objectStore(QUEUE_STORE.DRAFT).delete(task);
+  });
+}
+
+function draftsRestored(database: IDBDatabase): Promise<readonly unknown[]> {
+  return inTransaction(database, [QUEUE_STORE.DRAFT], "readonly", async (transaction) => {
+    const records = await requested(transaction.objectStore(QUEUE_STORE.DRAFT).getAll());
+
+    return records.flatMap((record) =>
+      Option.match(decodeDraft(record), { onNone: () => [], onSome: ({ draft }) => [draft] }),
+    );
+  });
+}
+
 function tabQueues(standing: Standing, rows: Standing): LocalQueues {
   const writes = () => standing.writes && standing.open && rows.open;
   const { database } = standing;
@@ -772,19 +834,45 @@ function tabQueues(standing: Standing, rows: Standing): LocalQueues {
 
   return {
     outbox: {
-      added: (entry) =>
-        Effect.flatMap(Clock.currentTimeMillis, (at) =>
-          written(LOCAL_QUEUE.OUTBOX, () => outboxAdded(database, entry, at)),
-        ),
+      added: (entry) => written(LOCAL_QUEUE.OUTBOX, () => outboxAdded(database, entry)),
       removed: (entry) => written(LOCAL_QUEUE.OUTBOX, () => outboxRemoved(database, entry.key)),
-      restored: Effect.flatMap(Clock.currentTimeMillis, (now) =>
-        read(LOCAL_QUEUE.OUTBOX, () => outboxRestored(database, now - OUTBOX_LAID_BACK_FOR_MS)),
-      ),
+      replaced: (entry) => written(LOCAL_QUEUE.OUTBOX, () => outboxReplaced(database, entry)),
+      restored: read(LOCAL_QUEUE.OUTBOX, () => outboxRestored(database)),
     },
     refused: {
       keep: (entries) => written(LOCAL_QUEUE.REFUSED, () => refusedWritten(database, entries)),
       kept: read(LOCAL_QUEUE.REFUSED, () => refusedRestored(database)),
     },
+    drafts: {
+      kept: (task, draft) =>
+        Effect.suspend(() => {
+          if (!writes()) return Effect.succeed(true);
+
+          return Effect.tryPromise(() => draftKept(database, task, draft)).pipe(
+            Effect.as(true),
+            Effect.catch((failure) =>
+              Effect.as(
+                Effect.logWarning(
+                  `the local ${LOCAL_QUEUE.DRAFT} was not written: ${failure._tag}`,
+                ),
+                false,
+              ),
+            ),
+          );
+        }),
+      settled: (task) => written(LOCAL_QUEUE.DRAFT, () => draftSettled(database, task)),
+      restored: read(LOCAL_QUEUE.DRAFT, () => draftsRestored(database)),
+    },
+  };
+}
+
+function whileUnheld(locks: TabLocks | undefined): WhileUnheld {
+  return async (accountId, remove) => {
+    if (locks === undefined) return remove();
+
+    await locks.request(storeName(accountId), { ifAvailable: true }, (lock) =>
+      lock === null ? undefined : remove(),
+    );
   };
 }
 
@@ -904,15 +992,24 @@ export function webLocalStore({
   databases,
   keyRange,
   locks,
+  kept = new Set(),
+  disk,
 }: WebLocalStoreSeam): LocalStoreBackendSeam {
   return {
-    keepsInbox: false,
-    open: (accountId) =>
+    keepsInbox: KEEPS_INBOX.NEVER,
+    open: (accountId, keeps) =>
       Effect.gen(function* () {
         const name = storeName(accountId);
         const failed = (cause: unknown) => new LocalDatabaseFailed({ accountId, cause });
         const hash = yield* keptRowsHash;
         yield* Effect.sync(() => void forgetTabStores(databases, accountId));
+        yield* Effect.forkScoped(
+          Effect.ignore(
+            Effect.tryPromise(() =>
+              forgetAccountFolders(disk, (other) => other !== accountId, whileUnheld(locks)),
+            ),
+          ),
+        );
         const lock = yield* writerLock(locks, name);
 
         const heldName = heldStoreName(accountId);
@@ -982,17 +1079,20 @@ export function webLocalStore({
           rows: tabRows(standing, keyRange, hash),
           held,
           queues,
-          collections: Effect.undefined,
+          collections: lock.granted
+            ? webKeptCollections(disk, kept, keeps, accountId)
+            : Effect.undefined,
         };
       }),
     forget: (accountId) =>
       Effect.tryPromise({
         try: () =>
-          Promise.all(
-            [storeName(accountId), heldStoreName(accountId), queuesStoreName(accountId)].map(
+          Promise.all([
+            ...[storeName(accountId), heldStoreName(accountId), queuesStoreName(accountId)].map(
               (name) => requested(databases.deleteDatabase(name)),
             ),
-          ),
+            forgetAccountFolders(disk, (forgotten) => forgotten === accountId, whileUnheld(locks)),
+          ]),
         catch: (cause) => new LocalDatabaseFailed({ accountId, cause }),
       }).pipe(Effect.asVoid),
   };

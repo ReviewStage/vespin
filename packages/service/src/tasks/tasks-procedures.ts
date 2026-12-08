@@ -58,7 +58,12 @@ import {
   type UserIdResolver,
 } from "../http/http-effect.js";
 import { logStoreFailure, logStoreFailureAmong } from "../http/store-failure.js";
-import { accountMiddleware, hosted, writeReceiptMiddleware } from "../orpc/base.js";
+import {
+  accountMiddleware,
+  hosted,
+  savedReceiptMiddleware,
+  writeReceiptMiddleware,
+} from "../orpc/base.js";
 import {
   DESCRIPTION_SAVE_REFUSAL,
   DESCRIPTION_SAVE_STATUS,
@@ -468,7 +473,7 @@ export function tasksProcedures(seams: TasksProcedureSeams) {
       return { deleted: true as const, txid };
     }),
 
-    editDescription: tasks.editDescription.use(writeReceiptMiddleware).effect(function* ({
+    editDescription: tasks.editDescription.use(savedReceiptMiddleware).effect(function* ({
       input,
       context,
     }) {

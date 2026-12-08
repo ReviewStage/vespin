@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "@effect/vitest";
+import { INBOX_STATUS } from "@repo/features/inbox-wire";
 import {
   type CollectionsStore,
   type EntityPool,
@@ -41,6 +42,13 @@ const SECOND = thread("second", "agent-a");
 
 const ELSEWHERE = thread("elsewhere", "agent-b");
 
+const ACCOUNT = "user-a";
+
+const SETTLED = placedRow(
+  { ...ITEM, id: "settled", key: "settled", agentId: "agent-a", status: INBOX_STATUS.CLOSED },
+  null,
+);
+
 const OF_AGENT_A: PoolRowsKey = {
   kind: POOL_KIND.INBOX_THREAD,
   index: POOL_INDEX.AGENT,
@@ -56,11 +64,12 @@ function poolOn(file: string) {
       Effect.promise(() => database.close()),
     );
 
-    const collections: CollectionsStore = { keep: database.keep, scope };
+    const collections: CollectionsStore = { keep: database.keep, scope, heldRows: undefined };
 
     const pool = yield* Scope.provide(scope)(
       entityPool({
         mintKey: () => "key",
+        replayedForMs: Number.POSITIVE_INFINITY,
         replayRefused: Effect.void,
         store: { collections: () => collections },
       }),
@@ -91,6 +100,7 @@ function heldOver(pool: EntityPool, key: PoolRowsKey) {
     const told = yield* Queue.unbounded<AppPoolRows>();
 
     const reads = yield* heldPoolRows({
+      accountId: () => ACCOUNT,
       pool,
       gate: () => true,
       tell: (held) => void Queue.offerUnsafe(told, held),
@@ -153,6 +163,7 @@ it.effect(
         kind: INBOX_CHANGE.MARKED,
         itemIds: new Set([changed]),
         unread: true,
+        readThrough: 1_234,
       };
 
       const writing = yield* Effect.forkChild(
@@ -170,10 +181,80 @@ it.effect(
       const rows = yield* drawn((each) => each.some((row) => row.unread === true));
 
       assert.deepEqual(
-        rows.map(({ id, unread }) => [id, unread === true]),
-        before.map((id) => [id, id === changed]),
+        rows.map(({ id, unread, readThrough }) => [id, unread === true, readThrough]),
+        before.map((id) => [id, id === changed, id === changed ? 1_234 : undefined]),
       );
       yield* Fiber.interrupt(writing);
+    }),
+);
+
+it.effect(
+  "the account's attention draws the threads that are open, unread or reminded, a settled thread joins once a write marks it unread, its whole draws every thread, and another account's draws none",
+  () =>
+    Effect.gen(function* () {
+      const { pool } = yield* poolOn(join(yield* folder, "pool.sqlite"));
+
+      const held = yield* pool.stand(INBOX_THREAD, {
+        redraw: () => Effect.void,
+        confirmation: () => undefined,
+        kept: ephemeral(NOT_KEPT.KIND),
+        owns: true,
+      });
+
+      yield* held.answer([FIRST, ELSEWHERE, { ...SETTLED, unread: false }]);
+
+      const attention = yield* heldOver(pool, {
+        kind: POOL_KIND.INBOX_THREAD,
+        index: POOL_INDEX.ATTENTION,
+        value: ACCOUNT,
+      });
+
+      assert.deepEqual(ids(yield* attention((rows) => rows.length > 0)), [ELSEWHERE.id, FIRST.id]);
+
+      const whole = yield* heldOver(pool, {
+        kind: POOL_KIND.INBOX_THREAD,
+        index: POOL_INDEX.WHOLE,
+        value: ACCOUNT,
+      });
+
+      assert.deepEqual(ids(yield* whole((rows) => rows.length > 0)), [
+        ELSEWHERE.id,
+        FIRST.id,
+        SETTLED.id,
+      ]);
+
+      const writing = yield* Effect.forkChild(
+        pool.write(
+          {
+            kind: INBOX_THREAD,
+            keys: () => [SETTLED.id],
+            change: (): InboxChange => ({
+              kind: INBOX_CHANGE.MARKED,
+              itemIds: new Set([SETTLED.id]),
+              unread: true,
+            }),
+            send: () => Effect.never,
+          },
+          undefined,
+        ),
+      );
+
+      assert.deepEqual(ids(yield* attention((rows) => rows.length === 3)), [
+        ELSEWHERE.id,
+        FIRST.id,
+        SETTLED.id,
+      ]);
+      yield* Fiber.interrupt(writing);
+
+      for (const index of [POOL_INDEX.ATTENTION, POOL_INDEX.WHOLE]) {
+        const elsewhere = yield* heldOver(pool, {
+          kind: POOL_KIND.INBOX_THREAD,
+          index,
+          value: "user-b",
+        });
+
+        assert.deepEqual(yield* elsewhere(() => true), []);
+      }
     }),
 );
 
@@ -195,6 +276,7 @@ it.effect("a read that fails replaces the rows it drew with a failure, then read
     const told = yield* Queue.unbounded<AppPoolRows>();
 
     const reads = yield* heldPoolRows({
+      accountId: () => ACCOUNT,
       pool,
       gate: () => true,
       tell: (laid) => void Queue.offerUnsafe(told, laid),

@@ -5,6 +5,10 @@ import { useMemo } from "react";
 import type { ManagerStep } from "../places/task-step.js";
 import { SIDE_PANEL_WIDTH } from "../tasks/task-tab-model.js";
 
+export function showsThreadBeside(view: ManagerView): boolean {
+  return view !== MANAGER_VIEW.OVERVIEW;
+}
+
 export class ManagerPageHeld {
   readonly view = new Store<ManagerView>(MANAGER_VIEW.MESSAGES);
   readonly inboxThread = new Store<string | undefined>(undefined);
@@ -23,7 +27,7 @@ export class ManagerPageHeld {
   stand(step: ManagerStep): void {
     this.view.setState(() => step.view);
 
-    if (step.view === MANAGER_VIEW.MESSAGES) this.besideThread.setState(() => step.threads?.itemId);
+    if (showsThreadBeside(step.view)) this.besideThread.setState(() => step.threads?.itemId);
   }
 }
 
@@ -50,7 +54,7 @@ export function useManagerStep(
 
   return useMemo(() => {
     if (agentId === undefined) return undefined;
-    const open = view === MANAGER_VIEW.MESSAGES ? thread : undefined;
+    const open = showsThreadBeside(view) ? thread : undefined;
 
     return { view, threads: open === undefined ? undefined : { agentId, itemId: open } };
   }, [agentId, view, thread]);

@@ -94,6 +94,7 @@ import {
 } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { insideCode } from "@repo/features/mention-link";
+import { unreadThroughOf } from "@repo/features/read-mark";
 import { searchTokens } from "@repo/features/search-tokens";
 import {
   MP4_TYPE,
@@ -324,6 +325,16 @@ function markedUnreadFor(readerId: string): SQL<boolean> {
   return sql<boolean>`coalesce((select ${READ.markedUnread} from ${inboxItemRead} where ${READ.itemId} = ${ITEM_ID} and ${READ.userId} = ${readerId}), false)`;
 }
 
+function readThroughFor(readerId: string): SQL<Date | null> {
+  const own = sql`from ${inboxItemRead} where ${READ.itemId} = ${ITEM_ID} and ${READ.userId} = ${readerId}`;
+
+  return sql<Date | null>`case when exists (select 1 ${own}) then (select case when ${READ.markedUnread} then ${READ.readThrough} else greatest(${READ.readThrough}, ${ITEM_READ_THROUGH}) end ${own}) else ${ITEM_READ_THROUGH} end`;
+}
+
+function readThroughMillisFor(readerId: string): SQL<number | null> {
+  return sql<number | null>`floor(extract(epoch from ${readThroughFor(readerId)}) * 1000)::float8`;
+}
+
 const REMINDER_STANDS = sql`coalesce(${READ.remindThrough} >= ${ITEM_UPDATED_AT}, not ${READ.markedUnread} and ${READ.readThrough} >= ${ITEM_UPDATED_AT})`;
 
 function remindAtFor(readerId: string): SQL<Date | null> {
@@ -368,6 +379,7 @@ function inboxColumns(readerId: string) {
     thread: messagesOf(THREAD_MESSAGES, readerId),
     unread: unreadFor(readerId),
     markedUnread: markedUnreadFor(readerId),
+    readThrough: readThroughMillisFor(readerId),
     remindAt: remindAtMillisFor(readerId),
     remindMessageId: remindMessageIdFor(readerId),
   };
@@ -480,6 +492,7 @@ const InboxRowSchema = Schema.Struct({
   updatedAt: InstantColumnSchema,
   unread: Schema.Boolean,
   markedUnread: Schema.Boolean,
+  readThrough: Schema.NullOr(Schema.Number),
   remindAt: Schema.NullOr(Schema.Number),
   remindMessageId: Schema.NullOr(Schema.String),
 });
@@ -519,6 +532,7 @@ function storedItem(row: InboxRow, keysFor?: string): StoredInboxItem {
       updatedAt: row.updatedAt.getTime(),
       unread: row.unread,
       ...(row.markedUnread ? { markedUnread: true } : undefined),
+      ...(row.readThrough === null ? undefined : { readThrough: row.readThrough }),
       ...(row.remindAt === null
         ? undefined
         : { remindAt: row.remindAt, snoozedUntil: row.remindAt }),
@@ -1603,6 +1617,7 @@ function itemsLiveStatements(readerId: string, read: SQL | undefined, chosen?: S
       instants: {
         postedAt: inboxItem.postedAt,
         updatedAt: inboxItem.updatedAt,
+        readThrough: readThroughFor(readerId),
         ...liveReminderFor(readerId),
         settledAt: sql`coalesce(${inboxItem.settledAt}, case when ${SETTLED} then ${inboxItem.updatedAt} end)`,
       },
@@ -2333,6 +2348,84 @@ const upsertUnread = SqlSchema.findOneOption({
           target: [inboxItemRead.itemId, inboxItemRead.userId],
           set: { markedUnread: true },
           setWhere: sql`not ${inboxItemRead.markedUnread}`,
+        })
+        .returning({ itemId: inboxItemRead.itemId, txid: CURRENT_TXID }),
+    ),
+});
+
+const upsertSeen = SqlSchema.findOneOption({
+  Request: ReaderItemSchema,
+  Result: MarkedSchema,
+  execute: ({ userId, itemId }) =>
+    Database.use((db) =>
+      db
+        .insert(inboxItemRead)
+        .select(
+          db
+            .select({
+              itemId: inboxItem.id,
+              userId: sql<string>`${userId}::text`.as(inboxItemRead.userId.name),
+              readThrough: inboxItem.updatedAt,
+            })
+            .from(inboxItem)
+            .where(and(eq(inboxItem.id, itemId), itemVisibleTo(userId))),
+        )
+        .onConflictDoUpdate({
+          target: [inboxItemRead.itemId, inboxItemRead.userId],
+          set: { readThrough: READ_ON.readThrough },
+          setWhere: sql`${inboxItemRead.readThrough} is null or ${inboxItemRead.readThrough} < ${excluded(inboxItemRead.readThrough)}`,
+        })
+        .returning({ itemId: inboxItemRead.itemId, txid: CURRENT_TXID }),
+    ),
+});
+
+const findItemMessageSent = SqlSchema.findOneOption({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    itemId: Schema.String,
+    messageId: Schema.String,
+  }),
+  Result: Schema.Struct({ createdAt: InstantColumnSchema }),
+  execute: ({ userId, itemId, messageId }) =>
+    Database.use((db) =>
+      db
+        .select({ createdAt: inboxMessage.createdAt })
+        .from(inboxMessage)
+        .innerJoin(inboxItem, eq(inboxItem.id, inboxMessage.itemId))
+        .where(
+          and(
+            eq(inboxItem.id, itemId),
+            sql`${qualified(inboxMessage, inboxMessage.id)}::text = ${messageId}`,
+            itemVisibleTo(userId),
+          ),
+        ),
+    ),
+});
+
+const upsertUnreadThrough = SqlSchema.findOneOption({
+  Request: Schema.Struct({ userId: Schema.String, itemId: Schema.String, through: Schema.Date }),
+  Result: MarkedSchema,
+  execute: ({ userId, itemId, through }) =>
+    Database.use((db) =>
+      db
+        .insert(inboxItemRead)
+        .select(
+          db
+            .select({
+              itemId: inboxItem.id,
+              userId: sql<string>`${userId}::text`.as(inboxItemRead.userId.name),
+              readThrough: sql<Date>`${through.toISOString()}::timestamptz`.as(
+                inboxItemRead.readThrough.name,
+              ),
+              markedUnread: sql<boolean>`true`.as(inboxItemRead.markedUnread.name),
+            })
+            .from(inboxItem)
+            .where(and(eq(inboxItem.id, itemId), itemVisibleTo(userId))),
+        )
+        .onConflictDoUpdate({
+          target: [inboxItemRead.itemId, inboxItemRead.userId],
+          set: { readThrough: excluded(inboxItemRead.readThrough), markedUnread: true },
+          setWhere: sql`not ${inboxItemRead.markedUnread} or ${inboxItemRead.readThrough} is distinct from ${excluded(inboxItemRead.readThrough)}`,
         })
         .returning({ itemId: inboxItemRead.itemId, txid: CURRENT_TXID }),
     ),
@@ -3181,6 +3274,38 @@ export function markInboxItemUnread(
   const request = { userId, itemId };
 
   return Effect.flatMap(upsertUnread(request), (marked) => markerFound(marked, request));
+}
+
+export function markInboxItemSeen(
+  userId: string,
+  itemId: string,
+): InboxStoreEffect<(InboxMarked & { readonly unread: boolean }) | false> {
+  const request = { userId, itemId };
+
+  return Effect.gen(function* () {
+    const marked = yield* markerFound(yield* upsertSeen(request), request);
+
+    if (marked === false) return false;
+    const read = yield* findReaderUnread(request);
+
+    return { ...marked, unread: Option.isSome(read) && read.value.unread };
+  });
+}
+
+export function markInboxItemUnreadFrom(
+  userId: string,
+  itemId: string,
+  messageId: string,
+): InboxStoreEffect<InboxMarked | false> {
+  return Effect.gen(function* () {
+    const sent = yield* findItemMessageSent({ userId, itemId, messageId });
+
+    if (Option.isNone(sent)) return false;
+    const through = new Date(unreadThroughOf(sent.value.createdAt.getTime()));
+    const marked = yield* upsertUnreadThrough({ userId, itemId, through });
+
+    return yield* markerFound(marked, { userId, itemId });
+  });
 }
 
 export function remindInboxItem(

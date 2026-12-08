@@ -47,7 +47,12 @@ import {
 } from "@repo/host/app-state";
 import { shareAppState } from "@repo/host/app-state-reads";
 import { type HeldRead, heldRead } from "@repo/host/held-read";
-import { type PoolKind, type PoolKindIndex, poolRowsKeySchema } from "@repo/host/pool-rows";
+import {
+  POOL_ROWS_SHOWN,
+  type PoolKind,
+  type PoolKindIndex,
+  poolRowsFollowSchema,
+} from "@repo/host/pool-rows";
 import {
   hashKey,
   type Query,
@@ -60,7 +65,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { Effect, Predicate, Schema } from "effect";
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { askAct } from "./act.js";
 import { actMutation } from "./act-mutations.js";
 import { streamFrom } from "./act-stream.js";
@@ -90,7 +95,20 @@ type LinkStandingKey = TasksLinkStandingParams;
 
 const readHolder = Schema.decodeUnknownSync(agentInboxScopeSchema);
 
-const readPoolRowsKey = Schema.decodeUnknownSync(poolRowsKeySchema);
+const readPoolRowsFollow = Schema.decodeUnknownSync(poolRowsFollowSchema);
+
+function shownIn(meta: QueryMeta | undefined): number | undefined {
+  const follow = meta?.follow;
+
+  const shows =
+    Predicate.hasProperty(follow, "shows") && Predicate.isNumber(follow.shows)
+      ? follow.shows
+      : Number.NaN;
+
+  return shows >= POOL_ROWS_SHOWN.FEWEST
+    ? Math.min(Math.ceil(shows), POOL_ROWS_SHOWN.MOST)
+    : undefined;
+}
 
 type LiveFollow = (
   ids: readonly LiveReadId[],
@@ -216,8 +234,11 @@ const LIVE_FOLLOWS: Readonly<Partial<Record<LiveReadName, LiveFollow>>> = {
     }),
   [LIVE_READ.HOLDER_INBOX]: ([kind, id]) =>
     askAct(ACT_KIND.AGENTS_INBOX_FOLLOW, readHolder({ kind, id })),
-  [LIVE_READ.POOL_ROWS]: ([kind, index, value]) =>
-    askAct(ACT_KIND.POOL_ROWS_FOLLOW, readPoolRowsKey({ kind, index, value })),
+  [LIVE_READ.POOL_ROWS]: ([kind, index, value], meta) =>
+    askAct(
+      ACT_KIND.POOL_ROWS_FOLLOW,
+      readPoolRowsFollow({ kind, index, value, shows: shownIn(meta) }),
+    ),
   [LIVE_READ.LINK_STANDINGS]: ([workspaceId = "", address = ""]) =>
     askAct(ACT_KIND.TASKS_LINK_STANDING_FOLLOW, {
       workspaceId: String(workspaceId),
@@ -438,6 +459,10 @@ const LIVE_QUERY_READS = [
 
 const MOVED: ReadonlySet<string> = new Set<LiveReadName>(LIVE_QUERY_READS);
 
+const DRAWN_ROWS = new WeakMap<Query, unknown>();
+
+const KEPT_ACROSS_RESET: ReadonlySet<LiveReadName> = new Set([LIVE_READ.HELD_TASK]);
+
 function depthOf(read: LiveReadName): number {
   const slice = HOST_READ_SLICE[read];
 
@@ -537,6 +562,18 @@ function firstAnswer<Read extends LiveReadName>(
   });
 }
 
+interface SharedRows<Rows> {
+  readonly source: Rows;
+  readonly rows: Rows;
+}
+
+function rowsKeptFrom<Rows>(query: Query | undefined, rows: Rows): Rows {
+  const drawn = query === undefined ? undefined : DRAWN_ROWS.get(query);
+
+  // SAFETY: the rows drawn for a live read's query are that read's rows.
+  return drawn === undefined ? rows : shareAppState(drawn as Rows, rows);
+}
+
 function liveReadQuery<Read extends LiveReadName>(
   read: Read,
   ids: readonly LiveReadId[] | undefined,
@@ -565,21 +602,43 @@ type LiveReadQuery<Read extends LiveReadName> = ReturnType<typeof liveReadQuery<
 export function useHeld<Read extends LiveReadName>(
   query: LiveReadQuery<Read>,
 ): HeldRead<AppHostReads[Read]> {
+  const client = useQueryClient();
   useQuery({ ...query, notifyOnChangeProps: [] });
 
   const key = hashKey(query.queryKey);
+  const live = liveReadOf(query.queryKey);
+  const keeps = live !== undefined && KEPT_ACROSS_RESET.has(live.read);
+  const shared = useRef<SharedRows<AppHostReads[Read]> | undefined>(undefined);
 
   const select = useCallback(
     (document: AppStateSnapshot) => {
-      const live = liveReadOf(query.queryKey);
-
+      if (live === undefined) return undefined;
       // SAFETY: a key this module's factory built for `Read` names that read.
-      return live === undefined ? undefined : heldAt(document, live.read as Read, live.ids);
+      const held = heldAt(document, live.read as Read, live.ids);
+
+      if (held?.rows === undefined || !keeps) return held;
+      const last = shared.current;
+
+      const rows =
+        last !== undefined && last.source === held.rows
+          ? last.rows
+          : rowsKeptFrom(client.getQueryCache().get(key), held.rows);
+
+      shared.current = { source: held.rows, rows };
+
+      return rows === held.rows ? held : { ...held, rows };
     },
-    [key],
+    [key, client],
   );
 
   const { data } = useQuery({ ...appStateQuery, select });
+  const rows = data?.rows;
+
+  useEffect(() => {
+    const kept = client.getQueryCache().get(key);
+
+    if (keeps && kept !== undefined && rows !== undefined) DRAWN_ROWS.set(kept, rows);
+  }, [client, key, keeps, rows]);
 
   return useMemo(() => heldRead(data), [data]);
 }
@@ -814,10 +873,12 @@ export const poolRowsQuery = <Kind extends PoolKind>(
   kind: Kind,
   index: PoolKindIndex<Kind>,
   value: string | undefined,
+  shows?: number,
 ) =>
   liveReadQuery(
     LIVE_READ.POOL_ROWS,
     value === undefined || value.length === 0 ? undefined : [kind, index, value],
+    shows === undefined ? undefined : { follow: { shows } },
   );
 
 export const linkStandingQuery = (link: LinkStandingKey | undefined) =>

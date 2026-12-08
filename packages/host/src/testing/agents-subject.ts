@@ -74,6 +74,7 @@ import {
   type ProviderKeySummary,
 } from "@repo/features/provider-key-wire";
 import { PULL_REQUEST_CHAPTERS_READ } from "@repo/features/pull-request-chapters-live";
+import { READ_MARK } from "@repo/features/read-mark";
 import type { TaskListLiveRows } from "@repo/features/task-list-live";
 import type { TaskSummary } from "@repo/features/task-wire";
 import {
@@ -1087,6 +1088,12 @@ function fakeService() {
 
         return { id: itemId, unread: true, ...committedIn };
       }),
+    markInboxItemReadMark: (itemId, { readMark, unreadFrom }) =>
+      Effect.sync(() => {
+        asked.push(`inbox-read-mark:${itemId}:${readMark}:${unreadFrom ?? ""}`);
+
+        return { id: itemId, unread: readMark === READ_MARK.UNREAD, ...committedIn };
+      }),
     remindInboxItem: (itemId, { until, messageId }) =>
       Effect.sync(() => {
         asked.push(
@@ -1122,6 +1129,13 @@ function fakeService() {
           asked.push(
             `inbox-message:${itemId}:${request.text}:${files}:${request.clientKey}${answer}`,
           );
+
+          if (writesUnanswered) {
+            return {
+              failure: AGENT_CALL_FAILURE.UNANSWERED,
+              cause: { _tag: FAILURE_FACT.HOSTED_UNANSWERED, fault: CALL_FAULT.NETWORK },
+            };
+          }
 
           return {
             item: {
@@ -1584,7 +1598,8 @@ export function subject(
     tasksListed?: (taskIds: readonly string[]) => readonly TaskSummary[];
     repositoriesMoved?: Effect.Effect<void>;
     pool?: EntityPool;
-    inboxKeeping?: InboxKeeping;
+    inboxKeeping?: () => InboxKeeping;
+    messagesOn?: () => boolean;
     drawsGaps?: boolean;
     keptWords?: KeptWords;
     keptModels?: KeptModels;
@@ -1629,6 +1644,7 @@ export function subject(
       kernel,
       drawsGaps: options.drawsGaps ?? true,
       ...(options.inboxKeeping === undefined ? undefined : { inboxKeeping: options.inboxKeeping }),
+      ...(options.messagesOn === undefined ? undefined : { messagesOn: options.messagesOn }),
       ...(options.keptWords === undefined ? undefined : { keptWords: options.keptWords }),
       ...(options.keptModels === undefined ? undefined : { keptModels: options.keptModels }),
       held: options.held,
@@ -1721,7 +1737,7 @@ export function subject(
       focus,
       acts,
       client: service.client,
-      queueable: composer.queueable,
+      queueable: composer.queueable(),
       refused: composer.refused,
       transcripts,
       held: (transcript?: { readonly agentId: string; readonly callId?: string }) =>

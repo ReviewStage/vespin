@@ -2,14 +2,17 @@
 
 import assert from "node:assert/strict";
 import { LIVE_READ } from "@repo/features/live-wire";
-import type { TaskTreeAnswer } from "@repo/features/task-wire";
+import type { Task, TaskTreeAnswer } from "@repo/features/task-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { NO_REPOSITORY } from "@repo/host/app-state";
+import { heldValue } from "@repo/host/held-read";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test, vi } from "vitest";
-import { readHeld, repositoryPathsQuery } from "./live-reads.js";
+import { heldTaskQuery, readHeld, repositoryPathsQuery, useHeld } from "./live-reads.js";
 import { fakeActPort } from "./testing/app-bridge.js";
 import { signedInAs } from "./testing/app-state.js";
-import { testQueryClientNow, writeAppState } from "./testing/copy-feedback.js";
+import { testQueryClientNow, withQueryClient, writeAppState } from "./testing/copy-feedback.js";
 
 const TASK_ID = "task-invites";
 
@@ -35,7 +38,11 @@ function withPaths(held: {
   return { ...document, [LIVE_READ.REPOSITORY_PATHS]: { [TASK_ID]: { [NO_REPOSITORY]: held } } };
 }
 
+let root: Root | undefined;
+
 afterEach(() => {
+  act(() => root?.unmount());
+  root = undefined;
   testQueryClientNow().clear();
   vi.restoreAllMocks();
 });
@@ -74,4 +81,58 @@ test("a callback's read of a kept path list whose last read failed asks it again
   const read = await readHeld(testQueryClientNow(), repositoryPathsQuery({ taskId: TASK_ID }));
 
   assert.deepEqual(read, listing("README.md", "src/seats.ts"));
+});
+
+function described(id: string, name: string, body: string): Task {
+  return {
+    id,
+    workspaceId: "workspace-personal",
+    name,
+    createdAt: 1,
+    updatedAt: 2,
+    repository: null,
+    description: { body, assumptions: [] },
+  };
+}
+
+const INVITES = described(TASK_ID, "Invite links", "Send the invites.");
+
+const SEATS = described("task-seats", "Seat count", "Count the seats.");
+
+function withHeld(...tasks: readonly Task[]) {
+  return {
+    ...document,
+    [LIVE_READ.HELD_TASK]: Object.fromEntries(tasks.map((task) => [task.id, { rows: { task } }])),
+  };
+}
+
+type HeldTaskRows = ReturnType<typeof heldValue<{ readonly task: Task }>>;
+
+function HeldTask({ taskId, drawn }: { taskId: string; drawn: HeldTaskRows[] }): null {
+  const rows = heldValue(useHeld(heldTaskQuery(taskId)));
+
+  if (rows !== undefined && "task" in rows) drawn.push(rows);
+
+  return null;
+}
+
+function drawHeld(taskId: string, drawn: HeldTaskRows[]): void {
+  act(() => root?.render(withQueryClient(createElement(HeldTask, { taskId, drawn }))));
+}
+
+test("a task read again after another was opened hands back the rows it drew before, when the host lays them anew unchanged", () => {
+  fakeActPort({});
+  root = createRoot(window.document.createElement("div"));
+  const drawn: HeldTaskRows[] = [];
+  writeAppState(withHeld(INVITES));
+  drawHeld(INVITES.id, drawn);
+  const first = drawn.at(-1);
+
+  act(() => writeAppState(withHeld(SEATS)));
+  drawHeld(SEATS.id, drawn);
+  act(() => writeAppState(withHeld({ ...INVITES, description: { ...INVITES.description } })));
+  drawHeld(INVITES.id, drawn);
+
+  assert.notEqual(first, undefined);
+  assert.equal(drawn.at(-1), first);
 });

@@ -57,6 +57,7 @@ import {
   TerminalSocket,
 } from "@repo/host/effect";
 import { effectServiceLayer } from "@repo/host/service-layer";
+import { SWITCHED_KINDS } from "@repo/host/sync-switches";
 import { highlightSnippet } from "@repo/host/task-code";
 import type { AppPlatform } from "@repo/panel/app-platform";
 import type { NotificationsStatus } from "@repo/settings/settings-controls";
@@ -68,6 +69,7 @@ import { FILES_KEY, localStorageFileSystem, tabStorage } from "./local-storage-f
 import { type PageLeave, tabLeave } from "./page-leave";
 import { failedChunkAnswer, PART_DID_NOT_LOAD, PRELOAD_ERROR, staleBuildTab } from "./stale-build";
 import { developmentFixtureProfile } from "./web-fixture";
+import { OPFS_DISK } from "./web-kept-collections";
 import { webLocalStore } from "./web-local-store";
 import {
   askTabNotifications,
@@ -204,6 +206,8 @@ function localStoreLayer(): Layer.Layer<LocalStoreBackend> | Layer.Layer<never> 
       databases: indexedDB,
       keyRange: IDBKeyRange,
       locks: "locks" in navigator ? navigator.locks : undefined,
+      kept: SWITCHED_KINDS,
+      disk: "storage" in navigator ? OPFS_DISK : undefined,
     }),
   );
 }
