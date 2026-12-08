@@ -5,7 +5,7 @@ import { BlobStoreFailure, logBlobStoreFailure } from "../storage/blob-store.js"
 
 const DATA_EXCEPTION_CLASS = "22";
 
-function isStoreFailure<Failure>(failure: Failure): failure is Failure & StoreFailure {
+export function isStoreFailure<Failure>(failure: Failure): failure is Failure & StoreFailure {
   return (
     Predicate.isTagged(failure, "SqlError") ||
     Predicate.isTagged(failure, "EffectDrizzleQueryError") ||

@@ -110,6 +110,49 @@ it.layer(getTestDB())("a description's restore over the route", (it) => {
     }),
   );
 
+  it.effect("a restore whose receipt was lost is undone, so its replay writes it once", () =>
+    Effect.gen(function* () {
+      const userId = yield* openTokenMember();
+      const { id: taskId } = yield* startTask(userId, { name: "Teammate invitations" });
+
+      yield* Effect.forEach(
+        [
+          ["Context", "Only admins can invite."],
+          ["Goal", "Members invite by email."],
+        ] as const,
+        ([heading, text]) =>
+          Effect.andThen(
+            saveNotes({ userId, taskId }, [added(heading, text)], DEVELOPER),
+            TestClock.adjust(Duration.millis(DESCRIPTION_REVISION.JOIN_WITHIN_MS + 1)),
+          ),
+        { discard: true },
+      );
+
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql.unsafe(`
+        CREATE FUNCTION receipt_lost() RETURNS trigger AS $$
+        BEGIN RAISE EXCEPTION 'the receipt was lost'; END;
+        $$ LANGUAGE plpgsql`);
+      yield* sql.unsafe(
+        "CREATE TRIGGER receipt_lost BEFORE INSERT ON write_receipt FOR EACH ROW EXECUTE FUNCTION receipt_lost()",
+      );
+      const send = yield* sending(userId);
+      const restore = `${taskId}/description/revisions/1/restore`;
+      const lost = yield* send(restore, "restore-lost");
+      yield* sql.unsafe("DROP TRIGGER receipt_lost ON write_receipt");
+      yield* TestClock.adjust(Duration.millis(DESCRIPTION_REVISION.JOIN_WITHIN_MS + 1));
+      const replayed = yield* send(restore, "restore-lost");
+      const { revisions } = yield* listRevisions(userId, taskId);
+
+      assert.notEqual(lost.status, 200);
+      assert.equal(replayed.status, 200);
+      assert.deepEqual(
+        revisions.map((revision) => revision.seq),
+        [3, 2, 1],
+      );
+    }),
+  );
+
   it.effect(
     "an edit that conflicts answers its conflict again under its key, and one that saved is written once",
     () =>

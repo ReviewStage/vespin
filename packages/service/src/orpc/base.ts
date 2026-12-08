@@ -15,6 +15,7 @@ import { IDEMPOTENCY_KEY } from "@repo/features";
 import { type HostedContract, hostedContract } from "@repo/features/contract";
 import { Clock, Context, Effect, Option, Predicate, References, Result, Tracer } from "effect";
 import { Headers } from "effect/http";
+import { SqlClient } from "effect/sql";
 import {
   admittedHostVersion,
   hostCallerOf,
@@ -37,6 +38,7 @@ import {
   type SessionUserIdResolver,
   type UserIdResolver,
 } from "../http/http-effect.js";
+import { isStoreFailure, logStoreFailure } from "../http/store-failure.js";
 import { callerTrace } from "../observability/caller-trace.js";
 import type { WebServices } from "../runtime.js";
 
@@ -270,17 +272,28 @@ function receiptMiddleware(kept: ReceiptKept) {
       return yield* Effect.fail(HOSTED_REFUSAL.ALREADY_WRITTEN);
     }
 
-    const answered = yield* next();
+    const writtenWithReceipt = Effect.gen(function* () {
+      const inTransactionServices = yield* Effect.context<WebServices>();
+      const answered = yield* next({ context: { "effect/context": inTransactionServices } });
 
-    if (kept === RECEIPT_KEPT.SAVED && !Predicate.hasProperty(answered.output, "task")) {
+      if (kept === RECEIPT_KEPT.SAVED && !Predicate.hasProperty(answered.output, "task")) {
+        return answered;
+      }
+
+      yield* hostedStoreOrUnavailable(keepWriteReceipt(userId, key, WRITE_RECEIPT_KEPT_MS));
+
       return answered;
-    }
+    });
 
-    yield* keepWriteReceipt(userId, key, WRITE_RECEIPT_KEPT_MS).pipe(
-      Effect.catch((failure) => Effect.logWarning("a write's receipt was not kept", failure)),
-    );
+    const client = yield* SqlClient.SqlClient;
 
-    return answered;
+    return yield* client
+      .withTransaction(writtenWithReceipt)
+      .pipe(
+        Effect.catchIf(isStoreFailure, (failure) =>
+          Effect.andThen(logStoreFailure(failure), Effect.fail(HOSTED_REFUSAL.UNAVAILABLE)),
+        ),
+      );
   });
 }
 
