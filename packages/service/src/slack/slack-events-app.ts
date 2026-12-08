@@ -568,7 +568,7 @@ const managerAgentId = (request: HttpServerRequest.HttpServerRequest) => {
   return Result.getSuccess(readDelivery(wireUuidSchema, unparsedWire(spelled)));
 };
 
-const verifiedManagerRequest = Effect.gen(function* () {
+const managerRequestBody = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest;
 
   if (request.method !== HTTP_METHOD.POST) {
@@ -578,11 +578,20 @@ const verifiedManagerRequest = Effect.gen(function* () {
   const agentId = managerAgentId(request);
 
   if (Option.isNone(agentId)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+  const body = yield* readBodyBytesEffect(MAXIMUM_REQUEST_BYTES);
+
+  return { request, agentId: agentId.value, body };
+});
+
+const verifiedManagerApp = /* @__PURE__ */ Effect.fnUntraced(function* (
+  request: HttpServerRequest.HttpServerRequest,
+  agentId: string,
+  body: Uint8Array,
+) {
   const ring = yield* hostedKeyRing;
-  const app = yield* hostedStoreOrUnavailable(slackManagerAppByAgentId(ring, agentId.value));
+  const app = yield* hostedStoreOrUnavailable(slackManagerAppByAgentId(ring, agentId));
 
   if (Option.isNone(app)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-  const body = yield* readBodyBytesEffect(MAXIMUM_REQUEST_BYTES);
   const now = yield* Clock.currentTimeMillis;
 
   if (!signatureHolds(request, body, app.value.signingSecret, now)) {
@@ -591,15 +600,12 @@ const verifiedManagerRequest = Effect.gen(function* () {
     return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
   }
 
-  return {
-    request,
-    app: app.value,
-    payload: yield* requestPayload(request.headers["content-type"], body),
-  };
+  return app.value;
 });
 
 const managerEventsEndpoint = Effect.gen(function* () {
-  const { request, app, payload } = yield* verifiedManagerRequest;
+  const { request, agentId, body } = yield* managerRequestBody;
+  const payload = yield* requestPayload(request.headers["content-type"], body);
   const check = readDelivery(UrlVerificationSchema, payload);
 
   if (Result.isSuccess(check)) {
@@ -610,6 +616,7 @@ const managerEventsEndpoint = Effect.gen(function* () {
     return hostedJsonResponse(200, { challenge: check.success.challenge });
   }
 
+  const app = yield* verifiedManagerApp(request, agentId, body);
   const lifecycle = readDelivery(LifecycleEventSchema, payload);
 
   if (Result.isSuccess(lifecycle)) {
@@ -632,7 +639,8 @@ const managerEventsEndpoint = Effect.gen(function* () {
 });
 
 const managerInteractivityEndpoint = Effect.gen(function* () {
-  yield* verifiedManagerRequest;
+  const { request, agentId, body } = yield* managerRequestBody;
+  yield* verifiedManagerApp(request, agentId, body);
 
   return hostedJsonResponse(200, {});
 });

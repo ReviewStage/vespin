@@ -474,7 +474,7 @@ function managerRequest(
 }
 
 it.layer(SUITE)("our Slack route", (it) => {
-  it.effect("a Manager's app answers Slack's URL check only when signed with its own secret", () =>
+  it.effect("a Manager's app takes events and presses only when signed with its own secret", () =>
     Effect.gen(function* () {
       const bot = Layer.succeed(SlackBot, slackBotOver(fakeSlack([])));
       const { agentId } = yield* openManagerApp;
@@ -482,9 +482,16 @@ it.layer(SUITE)("our Slack route", (it) => {
 
       const own = yield* answerManager(bot, managerRequest(agentId, "events", check));
 
+      const event = {
+        type: "event_callback",
+        team_id: "T0001",
+        event_id: `Ev${randomUUID()}`,
+        event: { type: "app_home_opened" },
+      };
+
       const shared = yield* answerManager(
         bot,
-        managerRequest(agentId, "events", check, SIGNING_SECRET),
+        managerRequest(agentId, "events", event, SIGNING_SECRET),
       );
 
       const pressed = yield* answerManager(
@@ -501,6 +508,23 @@ it.layer(SUITE)("our Slack route", (it) => {
         body: { error: HOSTED_API_ERROR.INVALID_TOKEN },
       });
       assert.deepEqual(pressed, { status: HOSTED_HTTP_STATUS.OK, body: {} });
+    }),
+  );
+
+  it.effect("a Manager with no app yet answers Slack's URL check while its app is created", () =>
+    Effect.gen(function* () {
+      const bot = Layer.succeed(SlackBot, slackBotOver(fakeSlack([])));
+      const check = { type: "url_verification", challenge: "challenge-fixture" };
+
+      const answered = yield* answerManager(
+        bot,
+        managerRequest(randomUUID(), "events", check, "no-secret-yet"),
+      );
+
+      assert.deepEqual(answered, {
+        status: HOSTED_HTTP_STATUS.OK,
+        body: { challenge: "challenge-fixture" },
+      });
     }),
   );
 
