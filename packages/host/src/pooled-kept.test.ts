@@ -123,3 +123,33 @@ it.effect("a keep that a live answer overtook during its lookup keeps the live a
     yield* close;
   }),
 );
+
+it.effect(
+  "a keeper between its keeps lets the pool relieve its kind, and loads the set from disk after",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* folder;
+      const { pool, close } = yield* poolOn(join(directory, "collections.sqlite"));
+
+      const kept = yield* pooledSets<string, Note, FieldChange<Note>, Note>(
+        pool,
+        {
+          kind: NOTE,
+          unread: "host.notes.pooledUnread",
+          onDisk: notesOnDisk,
+          stored: (_owner, line: Note) => line,
+          line: (row) => row,
+          order: BY_ID,
+        },
+        NOT_STORED,
+      );
+
+      yield* kept.keep(OWNER, [note("a"), note("b")]);
+      yield* pool.relieve;
+      const relieved = pool.standing(NOTE) === undefined;
+      const loaded = yield* kept.loaded(OWNER);
+
+      assert.deepEqual([relieved, loaded?.map((each) => each.id)], [true, ["a", "b"]]);
+      yield* close;
+    }),
+);
