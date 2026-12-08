@@ -82,6 +82,7 @@ import { INTRO_CARDS_EXAMPLE } from "./examples/intro-cards";
 import { KEEP_FOCUS_EXAMPLE } from "./examples/keep-focus";
 import { LABELED_RULE_EXAMPLE } from "./examples/labeled-rule";
 import { LANDING_EXAMPLE } from "./examples/landing";
+import { LATER_ROWS_EXAMPLE } from "./examples/later-rows";
 import { LAYOUT_EXAMPLE } from "./examples/layout";
 import { LENGTH_COUNTERS_EXAMPLE } from "./examples/length-counters";
 import { LINE_BUTTONS_EXAMPLE } from "./examples/line-buttons";
@@ -281,6 +282,7 @@ export const EXAMPLES: readonly Example[] = [
   TABS_EXAMPLE,
   TAB_NOTICES_EXAMPLE,
   LIST_ROW_EXAMPLE,
+  LATER_ROWS_EXAMPLE,
   SHOW_MORE_ROWS_EXAMPLE,
   EVENT_NOTES_EXAMPLE,
   SIDEBAR_PARTS_EXAMPLE,

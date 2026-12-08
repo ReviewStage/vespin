@@ -85,7 +85,7 @@ import {
 } from "./contract/index.js";
 import { Environment, Reporter } from "./effect/seams.js";
 import type { HeldKeptStore } from "./held-kept.js";
-import { type HostActTable, liveTold } from "./host-acts.js";
+import { ActRefused, type HostActTable, liveTold } from "./host-acts.js";
 import type { HOST_PLATFORM_CONCERN, PlatformConcernMethods } from "./host-concerns.js";
 import type { HostKernel } from "./host-kernel.js";
 import {
@@ -338,6 +338,8 @@ const ACCOUNT_CHANGED: MachineCommandRefusal = {
     "Not run: the account signed in on the developer's Mac changed before it was allowed. " +
     MACHINE_REFUSAL_NEXT.LATER,
 };
+
+const PERMISSIONS_UNREAD = "The computer-use helper did not say which permissions this Mac grants.";
 
 const NO_PERMISSIONS: ComputerPermissions = {
   screenRecording: false,
@@ -1496,12 +1498,15 @@ export function composeMachineCommands(
       yield* Effect.forkScoped(Effect.forever(guarded));
     });
 
-    const permissionsRead: Effect.Effect<ComputerPermissions> =
+    const permissionsRead: Effect.Effect<ComputerPermissions, ActRefused> =
       computer === undefined
         ? Effect.succeed(NO_PERMISSIONS)
-        : Effect.map(
+        : Effect.flatMap(
             computer.helper.ask({ op: COMPUTER_HELPER_OP.PERMISSIONS }, DESCRIBE_WITHIN),
-            (answer) => ("permissions" in answer ? answer.permissions : NO_PERMISSIONS),
+            (answer) =>
+              "permissions" in answer
+                ? Effect.succeed(answer.permissions)
+                : Effect.fail(new ActRefused({ sentence: PERMISSIONS_UNREAD })),
           );
 
     const appsOnThisMac = (use: MacComputerUse): Effect.Effect<{ apps: readonly MacApp[] }> =>

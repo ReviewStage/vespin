@@ -11,6 +11,18 @@ import {
   type BrowserWASQLiteDatabase,
   openBrowserWASQLiteOPFSDatabase,
 } from "@tanstack/browser-db-sqlite-persistence";
+import { Data } from "effect";
+
+const VFS_PATH_BYTES = 64;
+
+const LONGEST_SIDE_FILE_SUFFIX = "-journal";
+
+const OPFS_PATH_BYTES = VFS_PATH_BYTES - LONGEST_SIDE_FILE_SUFFIX.length;
+
+class OpfsPathTooLong extends Data.TaggedError("OpfsPathTooLong")<{
+  readonly bytes: number;
+  readonly limit: number;
+}> {}
 
 const WEB_COLLECTIONS_SIZES: KeptSqliteSizes = {
   budgetBytes: WEB_COLLECTIONS_BUDGET_BYTES,
@@ -36,6 +48,12 @@ export function opfsDatabase(
   databaseName: string,
   timeoutMs: number,
 ): Promise<BrowserWASQLiteDatabase> {
+  const pathBytes = new TextEncoder().encode(databaseName).length;
+
+  if (pathBytes > OPFS_PATH_BYTES) {
+    return Promise.reject(new OpfsPathTooLong({ bytes: pathBytes, limit: OPFS_PATH_BYTES }));
+  }
+
   return openBrowserWASQLiteOPFSDatabase({ databaseName, timeoutMs });
 }
 

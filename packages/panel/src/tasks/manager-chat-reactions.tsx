@@ -115,11 +115,14 @@ export function useChatReact(agentId: string): ChatReact {
   );
 }
 
-function usePickedReaction(message: ManagerChatLiveMessage, react: ChatReact | undefined) {
+function usePickedReaction(
+  message: ManagerChatLiveMessage | undefined,
+  react: ChatReact | undefined,
+) {
   const client = useQueryClient();
 
   return (emoji: string) => {
-    if (react === undefined) return;
+    if (message === undefined || react === undefined) return;
 
     void client.fetchQuery(slackEmojiQuery).then(
       (index) => {
@@ -257,12 +260,12 @@ export function ReactMessageActions({
 }
 
 export function useChatReactionMenu(
-  message: ManagerChatLiveMessage,
+  message: ManagerChatLiveMessage | undefined,
   react: ChatReact | undefined,
 ): readonly MenuEntry[] {
   const picked = usePickedReaction(message, react);
 
-  if (react === undefined) return [];
+  if (message === undefined || react === undefined) return [];
 
   const offered = OFFERED.map((kind) => {
     const reacted = reactedTo(message, kind);

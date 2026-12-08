@@ -11,6 +11,7 @@ import {
   GroupHeader,
   GroupHeaderEditor,
   type GroupHeaderEditorHandle,
+  GroupSectionBody,
   IconButton,
   List,
   ListRow,
@@ -238,7 +239,9 @@ function Sections(): React.JSX.Element {
         count={{ value: TASKS.length, noun: "agents" }}
         fold={{ defaultOpen: true }}
       >
-        <Rows names={TASKS} />
+        <GroupSectionBody>
+          <Rows names={TASKS} />
+        </GroupSectionBody>
       </GroupHeader>
       <GroupHeader
         label="Pages"

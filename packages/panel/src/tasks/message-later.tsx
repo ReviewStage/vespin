@@ -7,12 +7,13 @@ import { LATER_SUBJECT, type LaterSubject } from "@repo/features/later-wire";
 import { laterRowOn } from "@repo/features/later-words";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
+import type { HeldRead } from "@repo/host/held-read";
 import { LATER_MARK, type LaterMark, STATUS_TONE, useMinute } from "@repo/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import type { ActResult } from "../act.js";
 import { pressMutation } from "../act-mutations.js";
-import { laterQuery } from "../live-reads.js";
+import { laterQuery, useHeld } from "../live-reads.js";
 import { showToast } from "../toast.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 
@@ -46,7 +47,7 @@ export type LaterOwns = (on: LaterMessageOn) => boolean;
 
 export type DueLaterClear = (owns: LaterOwns) => (() => void) | undefined;
 
-interface LaterDoors {
+export interface LaterDoors {
   readonly put: (subject: LaterSubject, remindAt: number | null) => void;
   readonly change: (change: LaterChangeParams) => void;
   readonly remove: (id: string) => void;
@@ -78,7 +79,7 @@ function laterMarkOf(row: LaterLiveRow, now: number, doors: LaterDoors): LaterMa
   return { standing: LATER_MARK.DUE, at: row.remindAt, onRemove: () => doors.remove(row.id) };
 }
 
-function laterTimed(row: LaterLiveRow, until: number | null): LaterChangeParams {
+export function laterTimed(row: LaterLiveRow, until: number | null): LaterChangeParams {
   return row.completedAt === null
     ? { id: row.id, remindAt: until }
     : { id: row.id, remindAt: until, completed: false };
@@ -176,10 +177,11 @@ export function useDueLaterClear(): DueLaterClear {
   );
 }
 
-function useLaterOn(): ((subject: LaterSubject) => MessageLater) | undefined {
-  const rows = useLaterRows();
-  const now = useMinute();
+export function useLaterHeld(): HeldRead<readonly LaterLiveRow[]> {
+  return useHeld(laterQuery(signedInAccountId(useAppStateSlice(selectAccount))));
+}
 
+export function useLaterWrites(): LaterDoors {
   const { mutate: put } = useMutation({
     ...pressMutation(ACT_KIND.LATER_PUT),
     onSuccess: refusedSaying(LATER_REFUSED.PUT),
@@ -193,16 +195,26 @@ function useLaterOn(): ((subject: LaterSubject) => MessageLater) | undefined {
   const remove = useLaterRemove();
 
   return useMemo(
+    () => ({
+      put: (subject, remindAt) => put({ subject, remindAt }),
+      change,
+      remove: (id) => remove({ id }),
+    }),
+    [put, change, remove],
+  );
+}
+
+function useLaterOn(): ((subject: LaterSubject) => MessageLater) | undefined {
+  const rows = useLaterRows();
+  const now = useMinute();
+  const doors = useLaterWrites();
+
+  return useMemo(
     () =>
       rows === undefined
         ? undefined
-        : (subject: LaterSubject) =>
-            messageLater(laterRowOn(rows, subject), subject, now, {
-              put: (on, remindAt) => put({ subject: on, remindAt }),
-              change,
-              remove: (id) => remove({ id }),
-            }),
-    [rows, now, put, change, remove],
+        : (subject: LaterSubject) => messageLater(laterRowOn(rows, subject), subject, now, doors),
+    [rows, now, doors],
   );
 }
 

@@ -20,11 +20,10 @@ import { InstantColumnSchema } from "@repo/database/models/columns";
 import { transactionArmingDueChecks } from "@repo/database/models/due-checks";
 import {
   agentReachableBy,
-  agentSeenBy,
   agentVisibleTo,
   isWorkspaceMember,
-  taskReachableBy,
-  workspaceReachableBy,
+  itemReachableBy,
+  itemVisibleTo,
 } from "@repo/database/models/workspace-store";
 import { writeReceiptKept } from "@repo/database/models/write-receipts";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -567,34 +566,6 @@ function storedItem(row: InboxRow, keysFor?: string): StoredInboxItem {
 
 const AgentKeySchema = Schema.Struct({ userId: Schema.String, agentId: Schema.String });
 
-const ITEM_WORKSPACE = sql<string>`${inboxItem.organizationId}`;
-
-function itemAgentSeenBy(userId: string): SQL {
-  const seen = exists(
-    queryBuilder
-      .select({ one: agentTable.id })
-      .from(agentTable)
-      .where(and(eq(agentTable.id, inboxItem.agentId), agentSeenBy(userId))),
-  );
-
-  return sql`(${isNull(inboxItem.agentId)} or ${seen})`;
-}
-
-function itemReachableBy(userId: string): SQL {
-  return sql`(${workspaceReachableBy(userId, ITEM_WORKSPACE)} and ${itemAgentSeenBy(userId)})`;
-}
-
-export function itemVisibleTo(userId: string): SQL {
-  const taskReached = exists(
-    queryBuilder
-      .select({ one: task.id })
-      .from(task)
-      .where(and(eq(task.id, inboxItem.taskId), taskReachableBy(userId))),
-  );
-
-  return sql`(${itemReachableBy(userId)} and (${isNull(inboxItem.taskId)} or ${taskReached}))`;
-}
-
 const AGENT_WORKSPACE_STEP = sql<string>`coalesce((select ${organization.slug} from ${organization} where ${organization.id} = ${agentTable.organizationId}), ${agentTable.organizationId})`;
 
 const lockAgent = SqlSchema.findOneOption({
@@ -734,7 +705,7 @@ const insertMessageFiles = SqlSchema.void({
     ),
 });
 
-function storedOf(file: {
+export function storedOf(file: {
   readonly contentType: string;
   readonly bytes: Uint8Array;
   readonly mp4Bytes?: Uint8Array | undefined;

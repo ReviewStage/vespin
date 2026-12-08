@@ -46,7 +46,9 @@ type Served =
   | ({ readonly file: string | undefined; readonly forced?: number } & AnswerHeaders)
   | { readonly status: number; readonly location: string };
 
-const WEB_ROUTES: readonly WebRoute[] = vercel.services[SERVICE.WEB].routes;
+const WEB_ROUTES: readonly WebRoute[] = vercel.services[SERVICE.WEB].routes.flatMap((route) =>
+  "src" in route ? [route] : [],
+);
 
 function servedBy(path: string, host = APP_HOST): Served {
   const headers = new Map<string, string>();
@@ -182,4 +184,21 @@ test("PostHog's path passes what the browser sends on to PostHog, without this o
       path,
     );
   }
+});
+
+test("an asset chunk is cached for good only once its file is found, so a 404 under its URL is never kept", () => {
+  const routes = vercel.services[SERVICE.WEB].routes;
+  const found = routes.findIndex((route) => "handle" in route && route.handle === "hit");
+
+  const cachedForGood = routes.flatMap((route, at) =>
+    "src" in route &&
+    new RegExp(`^${route.src}$`, "u").test("/assets/app-CJFYRXq1.js") &&
+    Object.values(route.headers ?? {}).some((value) => value.includes("immutable"))
+      ? [at]
+      : [],
+  );
+
+  assert.ok(found >= 0);
+  assert.ok(cachedForGood.length > 0);
+  assert.ok(cachedForGood.every((at) => at > found));
 });

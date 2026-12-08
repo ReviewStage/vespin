@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { isDue, LATER_FILTER, laterList, laterShown, nextDueAt } from "./later-model.js";
+import {
+  isDue,
+  LATER_FILTER,
+  laterList,
+  laterMessagePlace,
+  laterShown,
+  nextDueAt,
+} from "./later-model.js";
+import { LATER_SUBJECT } from "./later-wire.js";
+import { LINK_DESTINATION } from "./link-grammar.js";
 
 const NOW = Date.UTC(2026, 11, 8, 14, 0);
 const HOUR = 60 * 60 * 1000;
@@ -72,4 +81,26 @@ test("with no filter the open items show, due first, then upcoming, then saved, 
       "saved first",
     ],
   );
+});
+
+test("a saved message on an Inbox item opens by the item alone, so the link finds its workspace", () => {
+  const subject = {
+    kind: LATER_SUBJECT.MESSAGE,
+    messageId: "m1",
+    agentId: "a1",
+    chatId: null,
+    threadRoot: null,
+    itemId: "i1",
+    taskId: "t1",
+    title: null,
+    authorUserId: null,
+    authorName: null,
+    preview: "Ship it?",
+    sentAt: NOW,
+  } as const;
+
+  assert.deepEqual(laterMessagePlace(subject), {
+    kind: LINK_DESTINATION.INBOX_ITEM,
+    itemId: "i1",
+  });
 });

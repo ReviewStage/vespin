@@ -274,7 +274,11 @@ export const managerChatReactionSync = defineSyncTable(managerChatReaction, {
     },
   ],
   log: LOG.ROWS,
-  logKey: [managerChatReaction.agentId, managerChatReaction.messageId],
+  logKey: [
+    managerChatReaction.agentId,
+    managerChatReaction.messageId,
+    managerChatReaction.inboxMessageId,
+  ],
 });
 
 export const managerChatPinSync = defineSyncTable(managerChatPin, {
@@ -295,6 +299,7 @@ export const managerChatPinSync = defineSyncTable(managerChatPin, {
     },
   ],
   log: LOG.ROWS,
+  logKey: [managerChatPin.agentId, managerChatPin.messageId, managerChatPin.inboxMessageId],
 });
 
 export const memberSync = defineSyncTable(member, {

@@ -400,6 +400,7 @@ export function tasksControl(overrides: TasksControlOverrides = {}): ListingTask
       onMoveTask(taskId, workspaceId, { quiet }),
     ),
     activeTaskId: undefined,
+    hostTaskId: set.activeTaskId,
     taskOnScreen: false,
     boundFor: set.activeTaskId,
     onPointTask: () => {},

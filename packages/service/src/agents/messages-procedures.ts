@@ -11,10 +11,15 @@ import {
   readManagerChatMessage,
   readManagerChatMessageByKey,
 } from "@repo/database/models/manager-chat-messages";
-import { MANAGER_CHAT_PIN_OUTCOME, pinManagerChat } from "@repo/database/models/manager-chat-pins";
+import {
+  MANAGER_CHAT_PIN_OUTCOME,
+  pinManagerChat,
+  pinMessage,
+} from "@repo/database/models/manager-chat-pins";
 import {
   MANAGER_CHAT_REACTION_OUTCOME,
   reactManagerChat,
+  reactMessage,
 } from "@repo/database/models/manager-chat-reactions";
 import { listProviderKeyRows } from "@repo/database/models/provider-key-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
@@ -45,7 +50,7 @@ import { PROVIDER_KEY_KIND } from "@repo/features/provider-key-wire";
 import { isRecord } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { DateTime, Effect, Option, Result, Schema } from "effect";
-import { unparsedWire } from "../core.js";
+import { unparsedWire, wireUuidSchema } from "../core.js";
 import { afterResponse } from "../http/after-response.js";
 import { ownRowOfClientId } from "../http/client-id.js";
 import {
@@ -287,6 +292,8 @@ const mirroredReply = (userId: string, agent: Agent, threadRoot: string, text: s
     yield* postChatReplyToSlack(agent, threadRoot, text, { member });
   });
 
+const isRowId = Schema.is(wireUuidSchema);
+
 const isTooLong = Schema.is(
   Schema.Struct({
     body: Schema.Struct({
@@ -460,23 +467,29 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
       .use(accountMiddleware(seams.resolveUserId))
       .chatReact.effect(function* ({ input, context }) {
         const { agent } = yield* reachedAgent(context.userId, input.params.id);
+        const named = input.params.message;
+        const byRow = isRowId(named);
 
-        if (agent.kind !== AGENT_KIND.MANAGER) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+        if (!byRow && agent.kind !== AGENT_KIND.MANAGER) {
+          return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+        }
 
         const reaction = reactionNamed(input.body.kind);
 
         if (reaction === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 
+        const write = {
+          agentId: agent.id,
+          messageId: named,
+          by: MANAGER_CHAT_AUTHOR.PERSON,
+          kind: reaction.name,
+          emoji: reaction.emoji,
+          reacted: input.body.reacted,
+          now: yield* DateTime.nowAsDate,
+        };
+
         const outcome = yield* hostedStoreOrUnavailable(
-          reactManagerChat(context.userId, {
-            agentId: agent.id,
-            messageId: input.params.message,
-            by: MANAGER_CHAT_AUTHOR.PERSON,
-            kind: reaction.name,
-            emoji: reaction.emoji,
-            reacted: input.body.reacted,
-            now: yield* DateTime.nowAsDate,
-          }),
+          byRow ? reactMessage(context.userId, write) : reactManagerChat(context.userId, write),
         );
 
         if (outcome.status === MANAGER_CHAT_REACTION_OUTCOME.NO_MESSAGE) {
@@ -491,17 +504,23 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
       context,
     }) {
       const { agent } = yield* reachedAgent(context.userId, input.params.id);
+      const named = input.params.message;
+      const byRow = isRowId(named);
 
-      if (agent.kind !== AGENT_KIND.MANAGER) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+      if (!byRow && agent.kind !== AGENT_KIND.MANAGER) {
+        return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+      }
+
+      const write = {
+        agentId: agent.id,
+        messageId: named,
+        by: MANAGER_CHAT_AUTHOR.PERSON,
+        pinned: input.body.pinned,
+        now: yield* DateTime.nowAsDate,
+      };
 
       const outcome = yield* hostedStoreOrUnavailable(
-        pinManagerChat(context.userId, {
-          agentId: agent.id,
-          messageId: input.params.message,
-          by: MANAGER_CHAT_AUTHOR.PERSON,
-          pinned: input.body.pinned,
-          now: yield* DateTime.nowAsDate,
-        }),
+        byRow ? pinMessage(context.userId, write) : pinManagerChat(context.userId, write),
       );
 
       if (outcome.status === MANAGER_CHAT_PIN_OUTCOME.NO_MESSAGE) {

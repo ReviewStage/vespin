@@ -26,7 +26,7 @@ import { MACHINES_READ, type MachinesLiveAnswer } from "@repo/features/machine-l
 import { GATEWAY_EVENT, type GatewayEventKind } from "@repo/gateway";
 import { isRecord, type WireValue } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
-import { ConfigProvider, Duration, Effect, Layer, Predicate, PubSub, Stream } from "effect";
+import { ConfigProvider, Duration, Effect, Layer, Predicate, PubSub, Result, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import {
   composeMachineCommands,
@@ -762,4 +762,29 @@ it.effect(
         );
       }
     }),
+);
+
+it.effect("a helper that did not answer leaves the permissions unknown, never missing", () =>
+  Effect.gen(function* () {
+    const silent: ComputerUseHelperSeam = {
+      ask: () =>
+        Effect.succeed({
+          failure: COMPUTER_HELPER_FAILURE.FAILED,
+          message: "The computer-use helper did not answer in time, so it was stopped.",
+        }),
+    };
+
+    const { composer } = yield* subject(
+      scriptedService(),
+      scriptedSpawner(() => ({ exitCode: 0 })),
+      {
+        mode: MACHINE_COMMAND_MODE.ALWAYS,
+        signedIn: true,
+        computer: { helper: silent, enabled: true, allowed: [] },
+      },
+    );
+
+    const read = yield* Effect.result(composer.acts.COMPUTER_USE_STATUS({}));
+    assert.ok(Result.isFailure(read), "no permission is reported as missing");
+  }),
 );

@@ -53,7 +53,6 @@ import {
   INBOX_MESSAGE_AUTHOR,
   type InboxItem,
   type InboxMessage,
-  inboxThreadWithOlder,
   openAskOf,
 } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
@@ -115,6 +114,7 @@ import {
   type FeedCardStanding,
   GROUP_LOOK,
   GroupHeader,
+  GroupSectionBody,
   IconButton,
   joinRefs,
   type KeptPlace,
@@ -201,7 +201,11 @@ import { AgentPicturesProvider, useAgentPictureDoor } from "./agent-pictures.js"
 import { type AgentSubject, lineSubject } from "./agent-ref.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
 import { ManagerThreadTabSkeleton } from "./agent-tab-skeleton.js";
-import { useChatMessageActions, useMessageActions } from "./chat-message-actions.js";
+import {
+  type ChatMarks,
+  useChatMessageActions,
+  useMessageActions,
+} from "./chat-message-actions.js";
 import {
   AskAnswerMessage,
   AskResolvedMessage,
@@ -211,6 +215,7 @@ import {
   FeedQuietMessage,
   type FeedWriter,
   HeldItemMessage,
+  type ItemMarking,
   type ItemWriter,
 } from "./feed-message.js";
 import {
@@ -266,18 +271,17 @@ import { useFeedThreads } from "./use-feed-threads.js";
 import { useKeptThread } from "./use-inbox-items.js";
 import { type InboxOpenSlot, inboxOpenSlot, useInboxOpenSpan } from "./use-inbox-open-span.js";
 import { type InboxReadMarks, useInboxReadMarks, useReadOnOpen } from "./use-inbox-read-marks.js";
+import { useItemThread } from "./use-item-thread.js";
 import { useKnownNames } from "./use-known-names.js";
 import {
   type HeldTaskInboxControl,
   type InboxImageReads,
   type PendingInboxReply,
-  pendingRepliesOn,
   type TaskInboxControl,
-  undeliveredRepliesOn,
   useTaskInbox,
 } from "./use-task-inbox.js";
 import type { TasksControl } from "./use-tasks-tab.js";
-import { type ThreadOlder, useThreadOlder } from "./use-thread-older.js";
+import type { ThreadOlder } from "./use-thread-older.js";
 
 const INBOX_FEED_SURFACES = [SURFACE_KIND.THREADS, SURFACE_KIND.INBOX] as const;
 
@@ -655,6 +659,7 @@ type ItemLine =
 function ItemMessage({
   item,
   line,
+  marks,
   reader,
   inbox,
   agent,
@@ -668,6 +673,7 @@ function ItemMessage({
 }: {
   item: InboxItem;
   line: ItemLine;
+  marks: (messageId: string) => ChatMarks | undefined;
   reader: MessageAuthor | undefined;
   inbox: TaskInboxControl | undefined;
   agent: ItemWriter;
@@ -700,6 +706,7 @@ function ItemMessage({
     <HeldItemMessage
       item={item}
       message={line.message}
+      marks={marks(line.message.id)}
       agent={agent}
       images={images}
       under={under}
@@ -803,20 +810,18 @@ function useCardStanding(
   const open = chosen ?? place?.openAtFirst ?? true;
   const mark = feedEntryMark(entry, tasks.me, now);
 
-  if (mark === undefined) return {};
+  const fold =
+    place === undefined
+      ? undefined
+      : { open, onToggle: () => place.folds.onChoose(entry.key, !open) };
+
+  if (mark === undefined) return { fold };
   const { status, label, settled, settle } = mark;
 
-  if (settled !== undefined) {
-    return {
-      standing: { status, label, settled },
-      fold:
-        place === undefined
-          ? undefined
-          : { open, onToggle: () => place.folds.onChoose(entry.key, !open) },
-    };
-  }
+  if (settled !== undefined) return { standing: { status, label, settled }, fold };
 
   return {
+    fold,
     standing: {
       status,
       label,
@@ -1075,19 +1080,19 @@ function TaskThreadBody({
 
   const [earlierOpen, openEarlier] = useEarlierOpen(row.id, allReplies);
   const scope = useRef<HTMLDivElement>(null);
-  const carried = item?.thread ?? NO_MESSAGES;
-  const older = useThreadOlder(item?.id, holderWorkspaceId(holder), carried);
 
-  const thread = useMemo(
-    () => inboxThreadWithOlder(carried, older.messages),
-    [carried, older.messages],
+  const { thread, pending, undelivered, answering, older, marksOf } = useItemThread(
+    item,
+    row.agentId,
+    holderWorkspaceId(holder),
+    inbox,
+    readerId,
   );
 
-  const pending =
-    inbox === undefined || item === undefined ? [] : pendingRepliesOn(inbox.pendingReplies, item);
-
-  const undelivered =
-    inbox === undefined || item === undefined ? [] : undeliveredRepliesOn(inbox, item);
+  const noteMarking: ItemMarking = {
+    marksOf,
+    agent: { agentId: row.agentId, face: writer.face, onOpen: writer.onOpen },
+  };
 
   const finding = useFindOpen();
 
@@ -1259,11 +1264,12 @@ function TaskThreadBody({
   ]);
 
   const lineOf = (key: string, line: ItemLine) =>
-    item === undefined ? null : (
+    answering === undefined ? null : (
       <ItemMessage
         key={key}
-        item={item}
+        item={answering}
         line={line}
+        marks={marksOf}
         reader={reader}
         inbox={inbox}
         agent={writer}
@@ -1277,7 +1283,7 @@ function TaskThreadBody({
             ? SETTLED_SAID.WITHDREW
             : undefined
         }
-        later={(messageId) => laters(itemLaterSubject(item.id, messageId))}
+        later={(messageId) => laters(itemLaterSubject(answering.id, messageId))}
       />
     );
 
@@ -1287,7 +1293,13 @@ function TaskThreadBody({
       {item === undefined
         ? null
         : (resolvedAfter.get(each.id) ?? []).map((resolve) => (
-            <AskResolvedMessage key={resolve.id} item={item} resolve={resolve} images={images} />
+            <AskResolvedMessage
+              key={resolve.id}
+              item={item}
+              resolve={resolve}
+              images={images}
+              marking={noteMarking}
+            />
           ))}
       {(quietAfter.get(each.id) ?? []).map((quiet) => (
         <FeedQuietMessage
@@ -2148,10 +2160,6 @@ function FeedCards({ children }: { children: ReactNode }): React.JSX.Element {
   return <div className="inbox-feed-cards flex min-w-0 flex-col gap-block-gap">{children}</div>;
 }
 
-function SectionBody({ children }: { children: ReactNode }): React.JSX.Element {
-  return <div className="inbox-feed-section-body pt-section-gap">{children}</div>;
-}
-
 function sectionHolding<Entry extends { readonly key: string }>(
   laidOut: FeedLaidOut<Entry>,
   key: string,
@@ -2212,9 +2220,9 @@ function InboxSections({
     entries: readonly FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>[],
   ) => (
     <ReplayMask>
-      <SectionBody>
+      <GroupSectionBody>
         <FeedCards>{shownIn(section, entries).map(slot)}</FeedCards>
-      </SectionBody>
+      </GroupSectionBody>
     </ReplayMask>
   );
 
@@ -2229,9 +2237,9 @@ function InboxSections({
             fold={foldOf(FEED_SECTION.NEEDS_YOU)}
           >
             {needsYou.length === 0 ? (
-              <SectionBody>
+              <GroupSectionBody>
                 <QuietWords>{INBOX_FEED_EMPTY.CAUGHT_UP_LINE}</QuietWords>
-              </SectionBody>
+              </GroupSectionBody>
             ) : (
               cardsIn(FEED_SECTION.NEEDS_YOU, needsYou)
             )}

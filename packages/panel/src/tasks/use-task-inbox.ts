@@ -11,7 +11,12 @@ import {
   INBOX_SCOPE_KIND,
 } from "@repo/features/agent-view";
 import type { AgentAttachment } from "@repo/features/agent-wire";
-import { type InboxFields, inboxAskingThread, inboxRowOf } from "@repo/features/inbox-digest";
+import {
+  type InboxFields,
+  inboxAskingThread,
+  inboxItemOfRow,
+  inboxRowOf,
+} from "@repo/features/inbox-digest";
 import { EMPTY_INBOX_DRAFT, type InboxDraft, inboxThreadSend } from "@repo/features/inbox-draft";
 import { awaitsNod, readersItem } from "@repo/features/inbox-list-model";
 import {
@@ -31,6 +36,11 @@ import {
   type InboxMessage,
   inboxThreadOrder,
 } from "@repo/features/inbox-wire";
+import {
+  INBOX_SENDING,
+  inboxRowSendingDrawn,
+  inboxSendingDrawn,
+} from "@repo/features/inbox-writes";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppInboxItems } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue, standingHolds } from "@repo/host/held-read";
@@ -165,6 +175,27 @@ function outboxItemOf(rows: readonly PooledMessage[], key: string): string | und
 
 function holdsSent(item: InboxItem, key: string): boolean {
   return (item.thread ?? inboxRowOf(item).digest.tail).some((message) => message.clientKey === key);
+}
+
+const NOTHING_TAKEN: ReadonlySet<string> = new Set();
+
+export function answersSent(
+  item: InboxItem,
+  replies: readonly PendingInboxReply[] | undefined,
+  readerId: string | undefined,
+): InboxItem {
+  const sending = (replies ?? NO_REPLIES).flatMap(({ key, text, answers, at }) =>
+    answers === undefined ? [] : [{ kind: INBOX_SENDING.REPLY, key, text, answers, at }],
+  );
+
+  if (sending.length === 0) return item;
+  const reader = readerId === undefined ? undefined : { userId: readerId, name: "" };
+
+  if (item.thread !== undefined) return inboxSendingDrawn(item, sending, reader);
+  const row = inboxRowOf(item);
+  const drawn = inboxRowSendingDrawn(row, sending, NOTHING_TAKEN, reader);
+
+  return drawn === row ? item : inboxItemOfRow(drawn);
 }
 
 const OVERLAY_OWNER = {
@@ -552,16 +583,6 @@ export function useHeldTaskInbox(input: {
   const [replies, setReplies] = useState(emptyOverlay<ReplyLaid>);
   const pendingReplies = useMemo(() => repliesOf(replies), [replies]);
 
-  const sentOn = useCallback(
-    (item: InboxItem) => overlaid(REPLY_OVERLAY, replies, [item], (each) => each.id)[0] ?? item,
-    [replies],
-  );
-
-  const items = useMemo(
-    () => overlaid(REPLY_OVERLAY, replies, held.items, (item) => item.id),
-    [replies, held.items],
-  );
-
   const fromDevice = useMessagesFromDevice();
 
   const outbox = usePoolRows(
@@ -578,6 +599,24 @@ export function useHeldTaskInbox(input: {
     () => (fromDevice ? outboxPending(unsent) : pendingReplies),
     [fromDevice, unsent, pendingReplies],
   );
+
+  const sentOn = useCallback(
+    (item: InboxItem) =>
+      answersSent(
+        overlaid(REPLY_OVERLAY, replies, [item], (each) => each.id)[0] ?? item,
+        pendingShown.get(item.id),
+        readerId,
+      ),
+    [replies, pendingShown, readerId],
+  );
+
+  const items = useMemo(() => {
+    const laid = overlaid(REPLY_OVERLAY, replies, held.items, (item) => item.id);
+
+    return pendingShown.size === 0
+      ? laid
+      : laid.map((item) => answersSent(item, pendingShown.get(item.id), readerId));
+  }, [replies, held.items, pendingShown, readerId]);
 
   const [queuedOn, setQueuedOn] = useState<ReadonlySet<string>>(NOT_SENDING);
 

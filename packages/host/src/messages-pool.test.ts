@@ -957,6 +957,50 @@ it.effect(
     }),
 );
 
+const WINDOW_ROWS = Array.from({ length: 60 }, (_, at) => message(`w${at + 1}`, at + 1));
+
+const WINDOW_SHOWN = Array.from({ length: 51 }, (_, at) => `w${60 - at}`);
+
+const reactedOn = (rows: readonly PooledMessage[], id: string) =>
+  rows.find((row) => row.id === id)?.reactionKinds.includes("thumbsup") === true;
+
+it.effect.each([
+  { name: "a send draws at its head", reaction: undefined },
+  { name: "a reaction on a row mid-window draws it in its place", reaction: "w30" },
+])("into a full chat window, $name, every row drawn once in order", ({ reaction }) =>
+  Effect.gen(function* () {
+    const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
+    const chat = yield* chatDrawn(follow);
+    yield* follow.answered({ rows: WINDOW_ROWS, next: "10" });
+    yield* chat.until((rows) => rows.length === WINDOW_SHOWN.length);
+
+    if (reaction !== undefined) {
+      yield* Effect.forkChild(
+        chat.writes.reacted({
+          agentId: AGENT,
+          messageId: `chat-${reaction}`,
+          kind: "thumbsup",
+          reacted: true,
+          emoji: "👍",
+        }),
+      );
+    }
+
+    if (reaction === "w30") yield* chat.until((rows) => reactedOn(rows, "w30"));
+    yield* Effect.forkChild(chat.writes.sent(SENT));
+    const laid = yield* chat.until(holdsSent);
+
+    assert.deepEqual(
+      {
+        ids: laid.map(({ id }) => id),
+        reacted: laid.filter((row) => row.reactionKinds.includes("thumbsup")).length,
+      },
+      { ids: [SENT_KEY, ...WINDOW_SHOWN], reacted: reaction === "w30" ? 1 : 0 },
+    );
+    yield* follow.close;
+  }),
+);
+
 it.effect(
   "a send the service never answered waits in the outbox still drawn sending, and its resend lands it as one row",
   () =>

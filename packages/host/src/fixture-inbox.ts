@@ -236,6 +236,12 @@ import {
   fixtureDescriptionTranscript,
 } from "./fixture-description-agent.js";
 import {
+  type DeviceMarksStaged,
+  deviceMessagesAppState,
+  devicePinPressed,
+  deviceReactionPressed,
+} from "./fixture-device-messages.js";
+import {
   FIXTURE_ENDED_AGENT_IDS,
   fixtureEndedAgent,
   fixtureEndedTranscript,
@@ -338,6 +344,7 @@ const STAGED_PROFILES: ReadonlySet<string> = new Set<string>([
   RUN_PROFILE.INBOX_MANAGER_APART,
   RUN_PROFILE.INBOX_MANAGER_TOP,
   RUN_PROFILE.INBOX_ASKS,
+  RUN_PROFILE.INBOX_DEVICE_MESSAGES,
   RUN_PROFILE.PERSON,
   RUN_PROFILE.TASKS_OPEN,
 ]);
@@ -946,6 +953,51 @@ const INBOXES: ReadonlyMap<string, readonly InboxItem[]> = new Map([
   [TASK.DIGEST, DIGEST_ITEMS],
   [TASK.ROUNDING, [...ROUNDING_ITEMS, NEWER_ASK_ITEM]],
 ]);
+
+const CLOSED_WITH_NOTE = item(
+  27,
+  AGENT.ROUNDING,
+  "rounding-display",
+  "Show half-cents on the invoice?",
+  [
+    agentSaid(
+      350,
+      5 * DAY,
+      "The invoice could show the half-cent before it rounds, so a customer sees why a line came out a cent up. Worth it?",
+    ),
+    adaSaid(351, 5 * DAY - HOUR, "Not needed: the statement already explains rounding."),
+  ],
+  {
+    status: INBOX_STATUS.CLOSED,
+    closedBy: ADA,
+    needsReply: false,
+    settledAt: LANDED - 5 * DAY + HOUR,
+  },
+);
+
+const DEVICE_INBOXES: ReadonlyMap<string, readonly InboxItem[]> = new Map([
+  ...INBOXES,
+  [TASK.ROUNDING, [...ROUNDING_ITEMS, NEWER_ASK_ITEM, CLOSED_WITH_NOTE]],
+]);
+
+const DEVICE_ITEMS = [...DEVICE_INBOXES.values()].flat();
+
+const DEVICE_MARKS: DeviceMarksStaged = {
+  reactions: [
+    { messageId: fixtureId(106), kind: MANAGER_CHAT_REACTION.THUMBS_UP, by: GRACE },
+    { messageId: fixtureId(112), kind: MANAGER_CHAT_REACTION.THUMBS_UP, by: GRACE },
+    { messageId: fixtureId(351), kind: MANAGER_CHAT_REACTION.THUMBS_UP, by: GRACE },
+  ],
+  pins: [
+    {
+      messageId: fixtureId(111),
+      pinned: true,
+      pinnedAt: LANDED - HOUR,
+      pinnedByName: GRACE.name,
+      pinnedById: GRACE.userId,
+    },
+  ],
+};
 
 const MANAGER_THREAD_ROOT = "7b2d40e8";
 
@@ -3925,7 +3977,24 @@ export function inboxAppState(
   workspaceIds: readonly string[],
 ): AppStateSnapshot {
   if (!STAGED_PROFILES.has(state.run.profile)) return state;
-  const inboxes = state.run.profile === RUN_PROFILE.INBOX_LARGE ? LARGE_INBOXES : INBOXES;
+  const laid = stagedInboxAppState(state, workspaceIds);
+
+  return state.run.profile === RUN_PROFILE.INBOX_DEVICE_MESSAGES
+    ? deviceMessagesAppState(laid, DEVICE_ITEMS, DEVICE_MARKS)
+    : laid;
+}
+
+function stagedInboxAppState(
+  state: AppStateSnapshot,
+  workspaceIds: readonly string[],
+): AppStateSnapshot {
+  const inboxes =
+    state.run.profile === RUN_PROFILE.INBOX_LARGE
+      ? LARGE_INBOXES
+      : state.run.profile === RUN_PROFILE.INBOX_DEVICE_MESSAGES
+        ? DEVICE_INBOXES
+        : INBOXES;
+
   const fed = Object.fromEntries([...inboxes].filter(([, items]) => items.length > 0));
 
   return {
@@ -5598,12 +5667,54 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.LIVE_ACTIVITY_ENDED]: () => ({ done: true }),
 };
 
+function deviceAnswer(
+  kind: PortActKind,
+  payload: PortActPayload<PortActKind>,
+): PortActResult<PortActKind> | undefined {
+  if (kind === ACT_KIND.AGENTS_CHAT_REACT) {
+    // SAFETY: the act port pairs each kind with its own payload, and the kind is a reaction's.
+    const press = payload as PortActPayload<typeof ACT_KIND.AGENTS_CHAT_REACT>;
+    const { agentId, messageId, kind: reaction, reacted, emoji } = press;
+
+    const pressed = {
+      messageId,
+      kind: reaction,
+      reacted,
+      ...(emoji === undefined ? undefined : { emoji }),
+    };
+
+    return deviceReactionPressed(DEVICE_ITEMS, agentId, pressed) ? { changed: true } : undefined;
+  }
+
+  if (kind !== ACT_KIND.AGENTS_CHAT_PIN) return undefined;
+
+  // SAFETY: as above, the kind is a pin's.
+  const { agentId, messageId, pinned, pinnedByName } = payload as PortActPayload<
+    typeof ACT_KIND.AGENTS_CHAT_PIN
+  >;
+
+  const pressed = {
+    messageId,
+    pinned,
+    pinnedAt: LANDED,
+    pinnedByName: pinnedByName ?? ADA.name,
+    pinnedById: ADA.userId,
+  };
+
+  return devicePinPressed(DEVICE_ITEMS, agentId, pressed) ? { changed: true } : undefined;
+}
+
 export function inboxActAnswer(
   profile: string,
   kind: PortActKind,
   payload: PortActPayload<PortActKind>,
 ): { readonly answer: PortActResult<PortActKind> } | undefined {
   if (!STAGED_PROFILES.has(profile)) return undefined;
+
+  const device =
+    profile === RUN_PROFILE.INBOX_DEVICE_MESSAGES ? deviceAnswer(kind, payload) : undefined;
+
+  if (device !== undefined) return { answer: device };
   // SAFETY: the table is keyed by kind, each answer taking that kind's payload and answering its result.
   const answer = ANSWERS[kind] as StagedAnswer<PortActKind> | undefined;
 
