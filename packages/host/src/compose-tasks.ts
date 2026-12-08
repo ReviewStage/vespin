@@ -2278,6 +2278,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     (carried: TaskListLiveRows, standing: SyncStanding | undefined) =>
       Effect.gen(function* () {
         if (taskList.collections !== collections) return;
+
         const delta =
           standing?.past !== undefined &&
           standing.carried === undefined &&

@@ -2349,16 +2349,20 @@ it.effect(
       yield* followedPoll(launch);
 
       assert.ok("next" in first && first.next !== undefined);
+
       const pressed = yield* launch.call("TASKS_SETTLED_PAGE", {
         ...SETTLED_PAGE,
         before: first.next,
       });
+
       assert.ok("next" in pressed && pressed.next !== undefined);
       yield* launch.call("TASKS_SETTLED_PAGE", { ...SETTLED_PAGE, before: pressed.next });
       yield* launch.settled;
+
       const renamed = finished.map((each) =>
         each.name === "Finished 10" ? { ...each, name: "Finished 10, renamed" } : each,
       );
+
       service.tasks = [OPEN_TASK, ...renamed, ...later.slice(0, -1)];
       service.setsMoved();
       yield* followedPoll(launch);

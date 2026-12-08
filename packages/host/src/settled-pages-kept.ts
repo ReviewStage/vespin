@@ -132,6 +132,7 @@ export function settledPagesKeep(
     const held = holdings.get(workspaceId);
 
     if (held !== undefined) return held;
+
     const fresh: Holding = {
       lock: Semaphore.makeUnsafe(1),
       window: undefined,
@@ -139,6 +140,7 @@ export function settledPagesKeep(
       unverified: [],
       apart: [],
     };
+
     holdings.set(workspaceId, fresh);
 
     return fresh;
@@ -298,7 +300,7 @@ export function settledPagesKeep(
     rows: SettledPageRows,
     gone: readonly string[],
   ): Effect.Effect<SettledMoved> =>
-    Effect.suspend(() => {
+    Effect.suspend((): Effect.Effect<SettledMoved> => {
       const { window } = held;
 
       if (window === undefined) {
