@@ -442,7 +442,15 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
             replayedForMs: IDEMPOTENCY_KEY.REPLAYED_FOR_MS,
             replayRefused: Effect.sync(() => offlineRefused.raise()),
             holder: accountId,
-            store: local === undefined ? undefined : switches.kept(local.store),
+            store:
+              local === undefined
+                ? undefined
+                : switches.kept({
+                    ...local.store,
+                    stood: Effect.suspend(() =>
+                      account.signedIn() ? (local.store.stood ?? Effect.void) : Effect.void,
+                    ),
+                  }),
             drawn: yield* FirstDrawn,
           }
         : undefined,
@@ -1036,13 +1044,17 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
         yield* tasks.draftsOpened;
         yield* pool.requeue(waiting, [...tasks.queueable, ...agents.queueable()]);
+        yield* local.stand;
         yield* tasks.draftsResent;
 
         return true;
       });
 
     const openLocal = (session: KeepingSession) =>
-      Effect.ensuring(openKept(session), keeping.opened(session));
+      Effect.ensuring(
+        openKept(session),
+        Effect.andThen(local?.stand ?? Effect.void, keeping.opened(session)),
+      );
 
     const forgetEntities = Effect.gen(function* () {
       yield* pool.letGoQueued;

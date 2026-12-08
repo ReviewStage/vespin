@@ -310,6 +310,7 @@ export interface PoolStore {
   readonly rows?: RowsStore | undefined;
   readonly collections?: (() => CollectionsStore | undefined) | undefined;
   readonly settled?: Effect.Effect<void> | undefined;
+  readonly stood?: Effect.Effect<void> | undefined;
 }
 
 export interface PoolOptions {
@@ -2482,17 +2483,20 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
       stand: (kind, read) =>
         Effect.flatMap(rowsOf(kind), (rows) => stood(rows, read, options?.store?.rows)),
       write: (declaration, input) =>
-        Effect.flatMap(rowsOf(declaration.kind), (rows) =>
-          Effect.suspend(() => {
-            rows.busy += 1;
+        Effect.andThen(
+          options?.store?.stood ?? Effect.void,
+          Effect.flatMap(rowsOf(declaration.kind), (rows) =>
+            Effect.suspend(() => {
+              rows.busy += 1;
 
-            return written(rows, queue, declaration, input, rowsOf);
-          }).pipe(
-            Effect.ensuring(
-              Effect.sync(() => {
-                rows.busy -= 1;
-                rows.eased();
-              }),
+              return written(rows, queue, declaration, input, rowsOf);
+            }).pipe(
+              Effect.ensuring(
+                Effect.sync(() => {
+                  rows.busy -= 1;
+                  rows.eased();
+                }),
+              ),
             ),
           ),
         ),

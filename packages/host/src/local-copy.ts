@@ -124,6 +124,7 @@ interface LocalCopy {
     opening?: LocalOpening,
   ) => Effect.Effect<readonly QueuedEntry[]>;
   readonly forget: Effect.Effect<void>;
+  readonly stand: Effect.Effect<void>;
   readonly keepsInbox: KeepsInbox;
   readonly words: HeardWords;
   readonly held: HeldKeptStore;
@@ -205,6 +206,20 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
   let opened: Opened | undefined;
   let unopenedWords = keptWordsInMemory();
   let account: string | undefined;
+  let outboxStood = Deferred.makeUnsafe<boolean>();
+
+  const stood = Effect.suspend(() => Deferred.await(outboxStood)).pipe(
+    Effect.flatMap((standing) => (standing ? Effect.void : Effect.interrupt)),
+  );
+
+  const stand = Effect.suspend(() => Deferred.succeed(outboxStood, true));
+
+  const renewed = Effect.suspend(() => {
+    const left = outboxStood;
+    outboxStood = Deferred.makeUnsafe<boolean>();
+
+    return Deferred.succeed(left, false);
+  });
 
   const close = Effect.suspend(() => {
     const standing = opened;
@@ -229,6 +244,7 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
     },
     collections: () => opened?.collections,
     settled: Effect.suspend(() => opened?.settled ?? Effect.void),
+    stood,
   };
 
   const held: HeldKeptStore = {
@@ -358,6 +374,7 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
     });
 
   const forget = Effect.gen(function* () {
+    yield* renewed;
     yield* close;
     unopenedWords = keptWordsInMemory();
     const forgotten = account;
@@ -372,5 +389,5 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
 
   const words = heardWords(() => opened?.words ?? unopenedWords);
 
-  return { store, open, forget, keepsInbox, words, held, drafts } satisfies LocalCopy;
+  return { store, open, forget, stand, keepsInbox, words, held, drafts } satisfies LocalCopy;
 });
