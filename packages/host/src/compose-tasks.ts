@@ -235,6 +235,7 @@ import {
   LIVE_RESTART,
   restarting,
   type SyncStanding,
+  syncIdOf,
   type TxWait,
 } from "./live-follow.js";
 import { pushLive } from "./live-push.js";
@@ -1872,7 +1873,19 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
   const followedTasks = new Map<string, number>();
   const followsWaiting = new Set<string>();
-  const setFollows = yield* FiberMap.make<string>();
+  const rowFollows = yield* FiberMap.make<string>();
+  const relationFollows = yield* FiberMap.make<string>();
+  const followedAt = new Map<string, bigint>();
+
+  const newestOf = (rows: TaskListLiveRows, at: bigint | undefined): TaskListLiveRows => {
+    if (at === undefined) return rows;
+    const newer = (row: { readonly id: string }) => (followedAt.get(row.id) ?? -1n) <= at;
+    const fresh = { tasks: rows.tasks.filter(newer), agents: rows.agents.filter(newer) };
+
+    for (const row of [...fresh.tasks, ...fresh.agents]) followedAt.set(row.id, at);
+
+    return fresh;
+  };
 
   const followedSet = (
     read: typeof TASK_ROWS_READ | typeof TASK_RELATIONS_READ,
@@ -1906,14 +1919,19 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         },
       );
 
-    const take = (rows: TaskListLiveRows, standing: SyncStanding | undefined) =>
+    const take = (carried: TaskListLiveRows, standing: SyncStanding | undefined) =>
       Effect.gen(function* () {
         if (taskList.collections !== collections) return;
         const hold = holdOf(taskList.holds, collections);
         const delta = standing?.past !== undefined && standing.carried === undefined;
+        const rows = newestOf(carried, syncIdOf(standing));
+        const gone = delta ? standing.gone.filter(hold.holds) : [];
+
+        for (const row of rows.tasks) coldNone.delete(row.id);
+
         yield* drawCold(hold.answered(rows, collections.mark(), !delta));
 
-        if (delta && standing.gone.length > 0) yield* hold.gone(standing.gone);
+        if (gone.length > 0) yield* hold.gone(gone);
 
         if (standing !== undefined && standing.next !== "") cursors.set(taskId, standing.next);
       });
@@ -1943,6 +1961,30 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     return restarting(attempt);
   };
 
+  const rowsFollowed = (taskId: string): Effect.Effect<void> =>
+    Effect.suspend(() => {
+      const userId = dependencies.accountId();
+      const { collections } = taskList;
+
+      if (!followedTasks.has(taskId) || collections.listed(taskId) || userId === undefined) {
+        return Effect.void;
+      }
+
+      const follow = Effect.andThen(
+        coldReadDone(taskId),
+        followedSet(
+          TASK_ROWS_READ,
+          taskId,
+          rowsCursors,
+          (holds, now) => heldIn(holds.rows, taskId, now),
+          collections,
+          userId,
+        ),
+      );
+
+      return Effect.asVoid(FiberMap.run(rowFollows, taskId, follow, { onlyIfMissing: true }));
+    });
+
   const followTask = (taskId: string): Effect.Effect<void> =>
     Effect.suspend(() => {
       const userId = dependencies.accountId();
@@ -1954,57 +1996,44 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         return Effect.void;
       }
 
-      return Effect.gen(function* () {
-        yield* coldReadDone(taskId);
-        yield* relationsDone(taskId);
-
-        const rows =
-          coldNone.has(taskId) || collections.listed(taskId)
-            ? []
-            : [
-                followedSet(
-                  TASK_ROWS_READ,
-                  taskId,
-                  rowsCursors,
-                  (holds, now) => heldIn(holds.rows, taskId, now),
-                  collections,
-                  userId,
-                ),
-              ];
-
-        const relations = followedSet(
+      const relations = Effect.andThen(
+        relationsDone(taskId),
+        followedSet(
           TASK_RELATIONS_READ,
           taskId,
           relationsCursors,
           (holds, now) => heldIn(holds.relations, taskId, now),
           collections,
           userId,
-        );
+        ),
+      );
 
-        yield* Effect.all([...rows, relations], { concurrency: "unbounded", discard: true });
-      });
+      return Effect.andThen(
+        FiberMap.run(relationFollows, taskId, relations, { onlyIfMissing: true }),
+        rowsFollowed(taskId),
+      );
     });
 
   const taskFollowed = (taskId: string): Effect.Effect<void, never, Scope.Scope> =>
     Effect.gen(function* () {
       followedTasks.set(taskId, (followedTasks.get(taskId) ?? 0) + 1);
       yield* Effect.addFinalizer(() =>
-        Effect.suspend(() => {
+        Effect.gen(function* () {
           const left = (followedTasks.get(taskId) ?? 1) - 1;
 
           if (left > 0) {
             followedTasks.set(taskId, left);
 
-            return Effect.void;
+            return;
           }
 
           followedTasks.delete(taskId);
           followsWaiting.delete(taskId);
-
-          return FiberMap.remove(setFollows, taskId);
+          yield* FiberMap.remove(rowFollows, taskId);
+          yield* FiberMap.remove(relationFollows, taskId);
         }),
       );
-      yield* FiberMap.run(setFollows, taskId, followTask(taskId), { onlyIfMissing: true });
+      yield* followTask(taskId);
     });
 
   const readForInbox = (id: string, pass: ColdPass): Effect.Effect<void> =>
@@ -2196,12 +2225,8 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
           });
           const followsAsked = [...followsWaiting];
           followsWaiting.clear();
-          yield* Effect.forEach(
-            followsAsked,
-            (taskId) =>
-              FiberMap.run(setFollows, taskId, followTask(taskId), { onlyIfMissing: true }),
-            { discard: true },
-          );
+          yield* Effect.forEach(followsAsked, followTask, { discard: true });
+          yield* Effect.forEach([...followedTasks.keys()], rowsFollowed, { discard: true });
 
           if (inboxWaiting) yield* FiberHandle.run(inboxReads, readInboxTasks);
 
@@ -3647,7 +3672,9 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
       for (const taskId of followedTasks.keys()) followsWaiting.add(taskId);
 
-      yield* FiberMap.clear(setFollows);
+      yield* FiberMap.clear(rowFollows);
+      yield* FiberMap.clear(relationFollows);
+      followedAt.clear();
       rowsCursors.clear();
       relationsCursors.clear();
 

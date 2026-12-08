@@ -133,6 +133,7 @@ export interface ColdHold {
     whole: boolean,
   ) => Effect.Effect<void>;
   readonly gone: (ids: readonly string[]) => Effect.Effect<void>;
+  readonly holds: (id: string) => boolean;
 }
 
 interface ColdHolding {
@@ -821,6 +822,11 @@ export function taskListCollections(
 
             return released(ids);
           }),
+        holds: (id) => {
+          const { members } = holdingOf(hold);
+
+          return members.has(id) || members.has(coldAgents.row(id)?.taskId ?? "");
+        },
       };
 
       return hold;

@@ -184,6 +184,8 @@ export interface FakeService extends TasksClient, WorkspacesClient {
   taskRowsFail: boolean;
   syncAsks: FollowedAsk[];
   cursorRefused: boolean;
+  strayGone: FollowedStray | undefined;
+  setsDelayed: FollowedDelay | undefined;
   setsMoved: () => void;
   settledPageFails: boolean;
   taskRowsAnswered: Map<string, Effect.Effect<void>>;
@@ -415,6 +417,18 @@ interface FollowedAsk {
   readonly sync: string;
 }
 
+interface FollowedStray {
+  readonly read: string;
+  readonly id: string;
+  readonly gone: readonly string[];
+}
+
+interface FollowedDelay {
+  readonly read: string;
+  readonly id: string;
+  readonly until: Effect.Effect<void>;
+}
+
 interface SetRows {
   readonly tasks: readonly unknown[];
   readonly agents: readonly unknown[];
@@ -535,8 +549,28 @@ export function fakeService(tasks: Task[]): FakeService {
       if (service.taskRowsFail) return UNANSWERED_LIVE;
       const at = setAt(read, id);
       const past = service.cursorRefused || !at.has(sync) ? undefined : sync;
+      const answer = listBySyncId(setAnswer(now(), String(setsVersion)), past, at);
+      const stray = service.strayGone;
+      const delay = service.setsDelayed;
 
-      return listBySyncId(setAnswer(now(), String(setsVersion)), past, at);
+      if (delay !== undefined && delay.read === read && delay.id === id) {
+        service.setsDelayed = undefined;
+        yield* delay.until;
+      }
+
+      if (past === undefined || stray === undefined || stray.read !== read || stray.id !== id) {
+        return answer;
+      }
+
+      const { agents } = answer.queries;
+
+      return {
+        ...answer,
+        queries: {
+          ...answer.queries,
+          agents: { ...agents, gone: [...(agents.gone ?? []), ...stray.gone] },
+        },
+      };
     });
 
   const followersWrite = (
@@ -678,6 +712,8 @@ export function fakeService(tasks: Task[]): FakeService {
     taskRowsFail: false,
     syncAsks: [],
     cursorRefused: false,
+    strayGone: undefined,
+    setsDelayed: undefined,
     setsMoved: () => {
       setsVersion += 1;
       Deferred.doneUnsafe(setsMoved, Effect.void);
