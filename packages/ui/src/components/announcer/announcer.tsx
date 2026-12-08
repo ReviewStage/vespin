@@ -1,5 +1,6 @@
 import { createStore, useSelector } from "@tanstack/react-store";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useKeptShown } from "../kept-pane/kept-pane.js";
 import { VISUALLY_HIDDEN_ELEMENT, VisuallyHidden } from "../visually-hidden/visually-hidden.js";
 
 export const ANNOUNCE = {
@@ -73,15 +74,25 @@ export function announce(level: Announce, words: string): Retire {
   return () => retire(level, now.id);
 }
 
+export function useKeptAnnounce(): (level: Announce, words: string) => Retire {
+  const shown = useKeptShown();
+
+  return useCallback(
+    (level: Announce, words: string) => (shown.now() ? announce(level, words) : NOTHING_TO_RETIRE),
+    [shown],
+  );
+}
+
 export function useAnnounce(level: Announce, words: string): void {
+  const say = useKeptAnnounce();
   const last = useRef(words);
   const taken = useRef<Retire>(NOTHING_TO_RETIRE);
   useEffect(() => {
     if (words === last.current) return;
     last.current = words;
     taken.current();
-    taken.current = announce(level, words);
-  }, [level, words]);
+    taken.current = say(level, words);
+  }, [level, words, say]);
   useEffect(() => () => taken.current(), []);
 }
 

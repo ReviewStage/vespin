@@ -1,5 +1,6 @@
 import { fileMarker } from "@repo/features/file-marker";
-import { TEXT_ELEMENT, TEXT_VARIANT, Text } from "@repo/ui";
+import { TEXT_ELEMENT, TEXT_VARIANT, Text, useKeptShown } from "@repo/ui";
+import { afterPaint } from "@repo/ui/after-paint";
 import {
   createContext,
   type ReactNode,
@@ -525,13 +526,17 @@ export function ComposerField({
           input: now.input,
         });
       }
-
-      if (focus) taken.handle.focus();
     }
+
+    const focused =
+      focus && taken !== undefined && owner !== undefined
+        ? afterPaint(() => taken.handle.focus())
+        : undefined;
 
     editor.current = field.handle;
 
     return () => {
+      focused?.();
       editor.current = undefined;
 
       if (pool === undefined || owner === undefined || field.handle.composing()) {
@@ -543,6 +548,23 @@ export function ComposerField({
       pool.lend({ field, owner, host: room });
     };
   }, [module, editor, maxLength, label, enterWrites, owner, pool, draw]);
+
+  const shown = useKeptShown();
+  useLayoutEffect(
+    () =>
+      shown.listen(() => {
+        const now = latest.current;
+
+        if (!shown.now()) return;
+
+        if (now.focus ?? (now.takesFocus && !typingElsewhere())) {
+          afterPaint(() => {
+            if (shown.now()) editor.current?.focus();
+          });
+        }
+      }),
+    [shown, editor],
+  );
 
   const fileNames = files?.names;
   useLayoutEffect(() => {

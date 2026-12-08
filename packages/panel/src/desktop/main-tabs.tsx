@@ -45,6 +45,7 @@ import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
 import { useDraftedAgents } from "../composer-drafts.js";
 import { useLinkItems } from "../copy-link-item.js";
 import { leftMark } from "../draft-mark.js";
+import { useShownWhileKept } from "../kept-pool.js";
 import { useMachineAsks } from "../machine-asks.js";
 import { SHORTCUT_SUBJECT, shortcutSubject, useShortcutTarget } from "../shortcut-target.js";
 import { useSteadyDoors } from "../steady-door.js";
@@ -147,7 +148,7 @@ export function AgentMenuTab({
   agents,
   look,
   doors,
-  shown,
+  surfaceOpen,
   keys,
   terminals,
   onOpenBrowser,
@@ -158,7 +159,7 @@ export function AgentMenuTab({
   agents: AgentsControl;
   look: TabLook;
   doors: TabDoors;
-  shown: boolean;
+  surfaceOpen: boolean;
   keys: boolean;
   terminals: Pick<AgentTerminalDoors, "onOpenTerminal" | "onOpenLocal">;
   onOpenBrowser?: ((agentId: string) => void) | undefined;
@@ -167,7 +168,7 @@ export function AgentMenuTab({
 }): React.JSX.Element {
   const actions = useAgentActions(agent, agents, {
     label: look.label,
-    shown,
+    shown: surfaceOpen,
     terminals,
     onOpenBrowser,
     run,
@@ -301,7 +302,7 @@ interface StripAgentTabProps {
   drafted: boolean;
   pinned: boolean;
   others: boolean;
-  shown: boolean;
+  surfaceOpen: boolean;
   keys: boolean;
   phone: boolean;
   onChoose: (tab: MainTab) => void;
@@ -326,7 +327,7 @@ function PhoneAgentMenuTab({
 
   const run = useRunActions(
     runAgent,
-    tab.shown,
+    tab.surfaceOpen,
     runAgent === undefined || onShowShell === undefined
       ? undefined
       : (terminal) => onShowShell(runAgent.id, terminal),
@@ -347,7 +348,7 @@ const HeldStripAgentTab = memo(function HeldStripAgentTab({
   drafted,
   pinned,
   others,
-  shown,
+  surfaceOpen,
   keys,
   phone,
   onChoose,
@@ -412,7 +413,7 @@ const HeldStripAgentTab = memo(function HeldStripAgentTab({
     agents,
     look,
     doors,
-    shown,
+    surfaceOpen,
     keys,
     terminals: { onOpenTerminal, onOpenLocal },
     onOpenBrowser,
@@ -697,10 +698,12 @@ export function MainTabBars({
   const phone = onShown !== undefined;
   const tabSubject = (entry: DrawnTab) => shortcutSubject(SHORTCUT_SUBJECT.TAB, tabKey(entry.tab));
   useShortcutTarget(chosen === undefined ? undefined : tabSubject(chosen), CHOSEN_TAB_KEYS);
-  useAppCommand(APP_COMMAND.CLOSE_TAB, keys ? chosen?.close : undefined);
+  const answering = keys && shown;
+  const surfaceOpen = useShownWhileKept(shown);
+  useAppCommand(APP_COMMAND.CLOSE_TAB, answering ? chosen?.close : undefined);
   useAppCommand(
     APP_COMMAND.CLOSE_OTHER_TABS,
-    keys && chosen !== undefined ? closeOthersOf(chosen) : undefined,
+    answering && chosen !== undefined ? closeOthersOf(chosen) : undefined,
   );
 
   const doorsOf = (entry: DrawnTab): TabDoors => ({
@@ -755,8 +758,8 @@ export function MainTabBars({
                   drafted={drafted.includes(entry.agentId)}
                   pinned={pins.pinned(entry.agentId)}
                   others={closeOthersOf(entry) !== undefined}
-                  shown={shown}
-                  keys={keys}
+                  surfaceOpen={surfaceOpen}
+                  keys={keys && surfaceOpen}
                   phone={phone}
                   onChoose={main.onChoose}
                   onCloseTab={(tab) => entryOf(tab)?.close?.()}
@@ -778,7 +781,7 @@ export function MainTabBars({
           <NewAgentButton
             start={newAgentStarts(main, agents)[0]}
             asked={main.newTabAsked}
-            answers={keys}
+            answers={answering}
             onAnswered={main.onNewTabAnswered}
           />
         </MainTabsRow>

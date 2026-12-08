@@ -64,6 +64,7 @@ import { ActorRef } from "../actor-ref.js";
 import { Message, RECEIVED_MESSAGE_CLASS } from "../ai-elements/message.js";
 import { PLAN_BODY_LAYOUT, Plan, PlanContent, PlanHeader, PlanIcon } from "../ai-elements/plan.js";
 import { useFindOpen } from "../find-in-tab.js";
+import { useShownWhileKept } from "../kept-pool.js";
 import { pullRequestPublishedQuery } from "../live-reads.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { TranscriptAgentOn } from "../reset-credit.js";
@@ -431,11 +432,14 @@ const NO_MESSAGES: readonly AgentTranscriptMessage[] = [];
 function useCarried(replay: Replay, place: ReplayPlace): CarriedRead | undefined {
   const carried = replay.carried === true;
   const holds = carried && place.shown;
+  const pageReads = useShownWhileKept(place.shown);
+  const reads = carried && pageReads;
   const { agentId } = replay;
 
   const read = useAgentTranscript({
     transcript: useMemo(() => ({ kind: TRANSCRIPT_KIND.AGENT, agentId }), [agentId]),
     shown: holds,
+    reads,
   });
 
   const { messages, pages, hasOlder, loadingOlder, olderFailed, loadOlder, failed } = read;

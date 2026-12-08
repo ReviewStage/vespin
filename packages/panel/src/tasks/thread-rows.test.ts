@@ -5,6 +5,7 @@ import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import { SURFACE_KIND, SURFACE_PLATFORM } from "@repo/features/surface-open";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   POOL_INDEX,
@@ -13,10 +14,13 @@ import {
   type PoolRowsOlder,
   UNSEQUENCED,
 } from "@repo/host/pool-rows";
+import { KeptPane } from "@repo/ui";
 import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, test, vi } from "vitest";
 import { LiveReadSubscription } from "../live-reads.js";
+import type { PanelSpan } from "../panel-spans.js";
+import { installSurfaceOpenRecorder } from "../surface-open-span.js";
 import { fakeActPort, heldUntilClosed } from "../testing/app-bridge.js";
 import { signedInAs } from "../testing/app-state.js";
 import {
@@ -25,7 +29,7 @@ import {
   withQueryClient,
   writeAppState,
 } from "../testing/copy-feedback.js";
-import { type ThreadRows, useThreadRows } from "./thread-rows.js";
+import { type ThreadRows, useMessagesOpenSpan, useThreadRows } from "./thread-rows.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -197,4 +201,40 @@ test("reading earlier from the device's pool stops offering older once the threa
 
   assert.deepEqual(asked, [{ kind: POOL_KIND.MESSAGE, index: POOL_INDEX.CHAT, value: MANAGER }]);
   assert.equal(draws.at(-1)?.chat?.before, undefined);
+});
+
+function OpenSpan(): null {
+  useMessagesOpenSpan({
+    shown: true,
+    subject: MANAGER,
+    kind: SURFACE_KIND.CHAT,
+    switched: false,
+    heldSome: true,
+    heldNewest: true,
+    rows: 3,
+  });
+
+  return null;
+}
+
+test("a kept chat records an open each time it is shown again", () => {
+  const recorded: PanelSpan[] = [];
+  const uninstall = installSurfaceOpenRecorder((span) => recorded.push(span), SURFACE_PLATFORM.WEB);
+  vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((frame) => {
+    frame(performance.now());
+
+    return 0;
+  });
+  root = createRoot(globalThis.document.createElement("div"));
+
+  const draw = (shown: boolean) =>
+    act(() => root?.render(createElement(KeptPane, { shown, children: createElement(OpenSpan) })));
+
+  draw(true);
+  draw(false);
+  assert.equal(recorded.length, 1);
+
+  draw(true);
+  assert.equal(recorded.length, 2);
+  uninstall();
 });
