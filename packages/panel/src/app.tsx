@@ -114,7 +114,6 @@ import {
 } from "./tasks/use-description-editing.js";
 import { NewTaskShownContext } from "./tasks/use-new-task.js";
 import { ListedPullRequests, OpenLinkProvider } from "./tasks/use-open-link.js";
-import { useRefusedStartsKept } from "./tasks/use-task-inbox.js";
 import { useOpenWorkspaceGitHub } from "./tasks/use-task-relation-writes.js";
 import { useTasksTab } from "./tasks/use-tasks-tab.js";
 import { useTerminalsOwner } from "./tasks/use-terminal-session.js";
@@ -299,7 +298,6 @@ function AppWindow(): React.JSX.Element {
   }, [queryClient, accountKey]);
   useTerminalsOwner(accountKey);
   useToastsOwner(accountKey);
-  useRefusedStartsKept();
   useDraftsOwner(account?.status === ACCOUNT_STATUS.SIGNED_IN ? account : undefined);
   useDescriptionWordsOwner();
   const [launched] = useState(() => loadedTasksFixture()?.fixturePlace(run ?? IDLE_RUN));
