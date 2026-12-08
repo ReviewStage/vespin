@@ -2115,7 +2115,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect(
-    "a launch the plan limit refuses waits out its workspace's live seed builder up to its round limit, and fails at once without one",
+    "a launch the plan limit refuses waits out its workspace's live seed builder across every round, stays queued while the builder cannot be read, and fails at once without one",
     () =>
       Effect.gen(function* () {
         const api = runnerSandboxApi({ machines: 1 });
@@ -2131,7 +2131,12 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           ).pipe(Effect.provide(api.sandboxLayer));
 
         const builder = yield* machineMade(mintedSeedBuilderName());
-        const startedAt = new Date(yield* Clock.currentTimeMillis);
+
+        const inSecondRound = Duration.sum(DRIVE_BUILD_BOUNDS.ROUND_LIMIT, Duration.hours(1));
+
+        const startedAt = new Date(
+          (yield* Clock.currentTimeMillis) - Duration.toMillis(inSecondRound),
+        );
 
         yield* recordSandboxOwner({
           sandboxName: builder.name,
@@ -2144,23 +2149,42 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         const opened = yield* sessions.open(yield* writtenLine(agent, "Push a branch."));
         assert.equal(opened.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
 
-        const waited = yield* Effect.result(
-          sessions.deliverTurn(opened.sessionId, agent.conversationId),
-        );
-
-        const [queued] = yield* Effect.flatMap(Database, (db) =>
+        const queuedTurn = Effect.flatMap(Database, (db) =>
           db
             .select({ status: turns.status, leaseUntil: turns.leaseUntil })
             .from(turns)
             .where(eq(turns.conversationId, agent.conversationId)),
         );
 
+        api.unreadable.add(builder.name);
+
+        const unread = yield* Effect.result(
+          sessions.deliverTurn(opened.sessionId, agent.conversationId),
+        );
+
+        const [heldUnread] = yield* queuedTurn;
+
+        assert.ok(Result.isFailure(unread) && unread.failure instanceof SandboxUnavailable);
+        assert.match(unread.failure.message, /seed builder could not be read/u);
+        assert.equal(heldUnread?.status, TURN_STATUS.QUEUED);
+
+        api.unreadable.delete(builder.name);
+
+        const waited = yield* Effect.result(
+          sessions.deliverTurn(opened.sessionId, agent.conversationId),
+        );
+
+        const [queued] = yield* queuedTurn;
+
         assert.ok(Result.isFailure(waited) && waited.failure instanceof SandboxUnavailable);
         assert.match(waited.failure.message, /the workspace's seed is still building/u);
         assert.deepEqual(queued, {
           status: TURN_STATUS.QUEUED,
           leaseUntil: new Date(
-            startedAt.getTime() + Duration.toMillis(DRIVE_BUILD_BOUNDS.ROUND_LIMIT),
+            startedAt.getTime() +
+              Duration.toMillis(
+                Duration.times(DRIVE_BUILD_BOUNDS.ROUND_LIMIT, DRIVE_BUILD_BOUNDS.ROUNDS),
+              ),
           ),
         });
 

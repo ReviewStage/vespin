@@ -26,6 +26,7 @@ import {
   isNull,
   lt,
   lte,
+  ne,
   or,
   sql,
 } from "drizzle-orm";
@@ -433,9 +434,9 @@ const findQueued = SqlSchema.findOneOption({
 });
 
 const findQueuedInWorkspace = SqlSchema.findOneOption({
-  Request: Schema.Struct({ organizationId: Schema.String }),
+  Request: Schema.Struct({ organizationId: Schema.String, at: Schema.Date }),
   Result: IdSchema,
-  execute: ({ organizationId }) =>
+  execute: ({ organizationId, at }) =>
     Database.use((db) =>
       db
         .select({ id: turns.id })
@@ -444,7 +445,9 @@ const findQueuedInWorkspace = SqlSchema.findOneOption({
         .where(
           and(
             eq(agentTable.organizationId, organizationId),
+            ne(agentTable.machine, AGENT_MACHINE.DEVICE),
             eq(turns.status, TURN_STATUS.QUEUED),
+            gte(turns.leaseUntil, at),
             isNull(turns.cancelRequestedAt),
             isNull(turns.waitsUntil),
           ),
@@ -1210,8 +1213,8 @@ export function hasOpenTurn(conversationId: string): TurnStateEffect<boolean> {
   return Effect.map(findOpen({ conversationId }), Option.isSome);
 }
 
-export function workspaceTurnQueued(organizationId: string): TurnStateEffect<boolean> {
-  return Effect.map(findQueuedInWorkspace({ organizationId }), Option.isSome);
+export function workspaceTurnQueued(organizationId: string, at: Date): TurnStateEffect<boolean> {
+  return Effect.map(findQueuedInWorkspace({ organizationId, at }), Option.isSome);
 }
 
 export function queuedTurnOf(conversationId: string): TurnStateEffect<Option.Option<string>> {

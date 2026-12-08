@@ -8,10 +8,12 @@ import {
 } from "@repo/database/models/workspace-drive-repositories";
 import { setWorkspaceSandboxVcpus } from "@repo/database/models/workspace-sandbox-size-store";
 import { workspaceSeedOf } from "@repo/database/models/workspace-seeds";
-
+import { agentTable } from "@repo/database/schemas/agent";
 import { turns } from "@repo/database/schemas/storage";
 import { getTestDB, openAgentConversation, openWorkspace } from "@repo/database/testing";
+import { AGENT_MACHINE, type AgentMachineKind } from "@repo/features/agent-wire";
 import type { SandboxVcpus } from "@repo/features/sandbox-size";
+import { TURN_DEADLINE } from "@repo/features/turn-deadline";
 import {
   ImageNotReady,
   SANDBOX_LEASE_TTL,
@@ -21,6 +23,7 @@ import {
 import { ACTIVE_SANDBOX_PROVIDER } from "@repo/sandbox/provider";
 import { MEMORY_CALL, type MemorySandboxHooks, memorySandbox } from "@repo/sandbox/testing";
 import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
+import { eq } from "drizzle-orm";
 import {
   Cause,
   Clock,
@@ -133,13 +136,28 @@ function copyingSandbox(
   };
 }
 
-const turnQueued = (userId: string, workspaceId: string) =>
+const LIVE_PICKUP = { machine: AGENT_MACHINE.VERCEL, pickupLeftMs: TURN_DEADLINE.PICKUP_MS };
+
+const turnQueued = (
+  userId: string,
+  workspaceId: string,
+  { machine, pickupLeftMs }: { readonly machine: AgentMachineKind; readonly pickupLeftMs: number },
+) =>
   Effect.gen(function* () {
     const conversationId = yield* openAgentConversation(userId, workspaceId);
+    const now = yield* Clock.currentTimeMillis;
     const db = yield* Database;
     yield* db
-      .insert(turns)
-      .values({ userId, conversationId, origin: TURN_ORIGIN.TYPED, status: TURN_STATUS.QUEUED });
+      .update(agentTable)
+      .set({ machine })
+      .where(eq(agentTable.conversationId, conversationId));
+    yield* db.insert(turns).values({
+      userId,
+      conversationId,
+      origin: TURN_ORIGIN.TYPED,
+      status: TURN_STATUS.QUEUED,
+      leaseUntil: new Date(now + pickupLeftMs),
+    });
   });
 
 const builderOpened = (
@@ -638,15 +656,36 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
       const member = yield* openGithubUser();
       const { sandbox, services } = copyingSandbox(installation, []);
 
-      yield* turnQueued(member, yield* openWorkspace(member));
+      yield* turnQueued(member, yield* openWorkspace(member), LIVE_PICKUP);
       yield* builderOpened(workspaceId, services);
-      yield* turnQueued(member, workspaceId);
+      yield* turnQueued(member, workspaceId, LIVE_PICKUP);
 
       const opened = yield* driveBuildOpened(workspaceId, DRIVE_BASE_MISSING.WAIT).pipe(
         Effect.provide(services),
       );
 
       assert.equal(opened, null);
+      assert.equal(sandbox.state.made.length, 1);
+    }),
+  );
+
+  it.effect.each([
+    {
+      name: "a device agent's turn",
+      machine: AGENT_MACHINE.DEVICE,
+      pickupLeftMs: LIVE_PICKUP.pickupLeftMs,
+    },
+    { name: "a turn whose pickup lapsed", machine: AGENT_MACHINE.VERCEL, pickupLeftMs: -1 },
+  ])("a build opens beside $name queued in its workspace", (row) =>
+    Effect.gen(function* () {
+      const installation = ownInstallation();
+      const workspaceId = yield* openConnectedWorkspace(installation);
+      const member = yield* openGithubUser();
+      const { sandbox, services } = copyingSandbox(installation, []);
+
+      yield* turnQueued(member, workspaceId, row);
+      yield* builderOpened(workspaceId, services);
+
       assert.equal(sandbox.state.made.length, 1);
     }),
   );
