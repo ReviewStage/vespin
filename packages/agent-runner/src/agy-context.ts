@@ -1,9 +1,12 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -27,6 +30,8 @@ const RULES_FOLDER = join(AGY_CONFIG, "rules");
 const HOOKS_FILE = join(AGY_CONFIG, "hooks.json");
 
 const RULE_PREFIX = "vespin-";
+
+const OVERFLOW_RULE = /^vespin-(?:AGENTS|GEMINI)\.md-\d+\.md$/u;
 
 const HOOK_NAME = "vespin-agents-md";
 
@@ -62,12 +67,24 @@ const decodeHooks = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
 );
 
-function textOf(path: string): string | undefined {
+function checkoutFileOf(cwd: string, file: string): string | undefined {
   try {
-    return statSync(path).isFile() ? readFileSync(path, "utf8") : undefined;
+    const checkout = realpathSync(cwd);
+    const path = realpathSync(join(cwd, file));
+    const inside = relative(checkout, path);
+
+    if (inside === "" || inside.startsWith(`..${sep}`) || isAbsolute(inside)) return undefined;
+
+    return statSync(path).isFile() ? path : undefined;
   } catch {
     return undefined;
   }
+}
+
+function textOf(cwd: string, file: string): string | undefined {
+  const path = checkoutFileOf(cwd, file);
+
+  return path === undefined ? undefined : readFileSync(path, "utf8");
 }
 
 function linesPastCut(text: string) {
@@ -116,11 +133,13 @@ function writeOverflowRules(home: string, cwd: string): void {
   mkdirSync(folder, { recursive: true, mode: 0o700 });
 
   for (const name of readdirSync(folder)) {
-    if (name.startsWith(RULE_PREFIX)) rmSync(join(folder, name), { force: true });
+    const path = join(folder, name);
+
+    if (OVERFLOW_RULE.test(name) && lstatSync(path).isFile()) rmSync(path, { force: true });
   }
 
   for (const name of CONTEXT_FILES) {
-    overflowRulesOf(name, textOf(join(cwd, name)) ?? "").forEach((rule, index) => {
+    overflowRulesOf(name, textOf(cwd, name) ?? "").forEach((rule, index) => {
       writeFileSync(join(folder, `${RULE_PREFIX}${name}-${index + 1}.md`), rule, { mode: 0o600 });
     });
   }
@@ -195,15 +214,20 @@ function writeHooks(home: string, cwd: string, relay: RelayCommand): void {
   writeFileSync(path, `${JSON.stringify({ ...kept, ...ours }, null, 2)}\n`, { mode: 0o600 });
 }
 
+function markerOf(folder: string, file: string): string {
+  return join(folder, createHash("sha256").update(file).digest("hex"));
+}
+
 function claimed(folder: string, file: string): boolean {
   mkdirSync(folder, { recursive: true, mode: 0o700 });
 
   try {
-    writeFileSync(join(folder, encodeURIComponent(file)), "", { flag: "wx", mode: 0o600 });
+    writeFileSync(markerOf(folder, file), file, { flag: "wx", mode: 0o600 });
 
     return true;
-  } catch {
-    return false;
+  } catch (cause) {
+    if (cause instanceof Error && "code" in cause && cause.code === "EEXIST") return false;
+    throw cause;
   }
 }
 
@@ -222,7 +246,8 @@ function claimContextFiles(conversation: string, cwd: string, path: string | und
       const file = join(...parts.slice(0, depth + 1), name);
 
       if (
-        textOf(join(cwd, file)) !== undefined &&
+        !existsSync(markerOf(join(conversation, CLAIM.LOADED), file)) &&
+        checkoutFileOf(cwd, file) !== undefined &&
         claimed(join(conversation, CLAIM.LOADED), file)
       ) {
         claimed(join(conversation, CLAIM.PENDING), file);
@@ -240,7 +265,7 @@ function injectionOf(conversation: string, cwd: string): string {
   const entries = existsSync(folder) ? readdirSync(folder) : [];
 
   const files = entries
-    .map((entry) => decodeURIComponent(entry))
+    .map((entry) => readFileSync(join(folder, entry), "utf8"))
     .sort(
       (one, other) => one.split(sep).length - other.split(sep).length || one.localeCompare(other),
     );
@@ -248,7 +273,7 @@ function injectionOf(conversation: string, cwd: string): string {
   for (const entry of entries) rmSync(join(folder, entry), { force: true });
 
   const sections = files.flatMap((file) => {
-    const text = textOf(join(cwd, file));
+    const text = textOf(cwd, file);
 
     return text === undefined ? [] : [sectionOf(file, text)];
   });

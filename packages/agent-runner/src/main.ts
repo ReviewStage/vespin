@@ -83,13 +83,17 @@ const relay = Effect.gen(function* () {
 });
 
 const contextHook = Effect.promise(() => text(process.stdin)).pipe(
-  Effect.map((input) => {
-    process.stdout.write(
-      answerAgyContextHook(process.env.HOME ?? "", process.argv[3] ?? "", input),
-    );
-
-    return RUNNER_EXIT.ENDED;
-  }),
+  Effect.flatMap((input) =>
+    Effect.promise(
+      () =>
+        new Promise<number>((done) => {
+          const answer = answerAgyContextHook(process.env.HOME ?? "", process.argv[3] ?? "", input);
+          process.stdout.write(answer, (failed) =>
+            done(failed === undefined || failed === null ? RUNNER_EXIT.ENDED : RUNNER_EXIT.FAILED),
+          );
+        }),
+    ),
+  ),
 );
 
 const entry =

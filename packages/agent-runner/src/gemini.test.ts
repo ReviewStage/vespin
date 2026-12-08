@@ -6,10 +6,11 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { it } from "@effect/vitest";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { type Cause, Effect, Fiber, Layer, Queue, type Schema, Stream } from "effect";
@@ -286,7 +287,7 @@ it.effect(
 );
 
 it.effect(
-  "hands agy what it cuts of a checkout's AGENTS.md past 24,000 bytes, and each nested AGENTS.md once, on the first read of a file under its folder",
+  "hands agy what it cuts of a checkout's AGENTS.md past 24,000 bytes, and each nested AGENTS.md in the checkout once, however deep, on the first read of a file under its folder",
   () =>
     Effect.gen(function* () {
       const checkout = mkdtempSync(join(tmpdir(), "gemini-checkout-"));
@@ -303,6 +304,20 @@ it.effect(
         join(checkout, "packages", "ui", "AGENTS.md"),
         "Draw with the design system.\n",
       );
+
+      const deep = join(
+        checkout,
+        ...Array.from({ length: 8 }, (_, index) => `${"d".repeat(40)}${index}`),
+      );
+
+      mkdirSync(deep, { recursive: true });
+      writeFileSync(join(deep, "AGENTS.md"), "Deep folder rules.\n");
+
+      const outside = join(mkdtempSync(join(tmpdir(), "gemini-outside-")), "AGENTS.md");
+      homes.push(dirname(outside));
+      writeFileSync(outside, "Outside the checkout.\n");
+      mkdirSync(join(checkout, "linked"));
+      symlinkSync(outside, join(checkout, "linked", "AGENTS.md"));
 
       const env = sandboxEnv();
       const home = env.HOME;
@@ -342,6 +357,10 @@ it.effect(
       afterRead(join(checkout, "packages", "ui", "src", "button.tsx"));
       assert.match(beforeModel(), /packages\/ui\/AGENTS\.md.*Draw with the design system/su);
       afterRead(join(checkout, "packages", "ui", "README.md"));
+      assert.equal(beforeModel(), "{}");
+      afterRead(join(deep, "notes.md"));
+      assert.match(beforeModel(), /Deep folder rules/u);
+      afterRead(join(checkout, "linked", "notes.md"));
       assert.equal(beforeModel(), "{}");
     }),
 );
