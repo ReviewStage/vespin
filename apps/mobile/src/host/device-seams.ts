@@ -20,6 +20,8 @@ import { keepShareToken } from "./share-token-module.js";
 
 const RENEWAL_HOLD = "account-renewal";
 
+const KEPT_PARKING_HOLD = "kept-store-parking";
+
 const REFUSED_HOLD = 0;
 
 export function hostStateRoot(): string {
@@ -36,6 +38,24 @@ function onAppActiveChanged(listener: (active: boolean) => void): () => void {
 
 function onMemoryWarning(listener: () => void): () => void {
   const subscription = AppState.addEventListener("memoryWarning", listener);
+
+  return () => subscription.remove();
+}
+
+function onAwayChanged(changed: (away: boolean) => Promise<void>): () => void {
+  let wasAway = AppState.currentState === "background";
+
+  const subscription = AppState.addEventListener("change", (state) => {
+    const away = state === "background";
+
+    if (away === wasAway) return;
+    wasAway = away;
+    const hold = away ? liveActivityModule.beginBackgroundTask(KEPT_PARKING_HOLD) : REFUSED_HOLD;
+
+    changed(away).finally(() => {
+      if (hold !== REFUSED_HOLD) liveActivityModule.endBackgroundTask(hold);
+    });
+  });
 
   return () => subscription.remove();
 }
@@ -86,7 +106,7 @@ export function deviceSeams(): DeviceSeams {
     tokenVault: keychainTokens,
     authSession: webAuthSession,
     keepShareToken,
-    localDatabaseDriver: expoSqliteDriver(openDatabaseSync, openDatabaseAsync),
+    localDatabaseDriver: expoSqliteDriver(openDatabaseSync, openDatabaseAsync, onAwayChanged),
     keepLine: keepHostLine,
     renewalWindow,
   };

@@ -1,6 +1,7 @@
 import { inboxMessageWords } from "@repo/features/inbox-list-model";
 import { INBOX_KEPT_WORDS_MOST_TOKENS } from "@repo/features/inbox-service-search";
 import type { InboxItem } from "@repo/features/inbox-wire";
+import { type Parked, parked } from "./kept-parking.js";
 
 const WORDS_SCHEMA = `CREATE TABLE IF NOT EXISTS message_words (
   message_id TEXT PRIMARY KEY,
@@ -40,6 +41,11 @@ export interface KeptWords {
   readonly threadsSaying: (
     tokens: readonly string[],
   ) => Promise<ReadonlyMap<string, readonly string[]>>;
+}
+
+interface OpenWords {
+  readonly database: KeptWordsDatabase;
+  readonly words: KeptWords;
 }
 
 export interface HeardWords extends KeptWords {
@@ -150,6 +156,35 @@ export async function keptWordsIn(database: KeptWordsDatabase): Promise<KeptWord
         );
       });
     },
+  };
+}
+
+async function openWordsIn(database: KeptWordsDatabase): Promise<OpenWords> {
+  try {
+    return { database, words: await keptWordsIn(database) };
+  } catch (cause) {
+    await database.close().catch(() => undefined);
+    throw cause;
+  }
+}
+
+export async function parkedWords(
+  opening: () => Promise<KeptWordsDatabase>,
+): Promise<Parked<OpenWords>> {
+  const first = await openWordsIn(await opening());
+
+  return parked(
+    first,
+    async () => openWordsIn(await opening()),
+    ({ database }) => database.close(),
+  );
+}
+
+export function keptWordsThrough(words: Parked<OpenWords>): KeptWords {
+  return {
+    replaced: (rows) => words.use((open) => open.words.replaced(rows)),
+    rewritten: (threadIds, rows) => words.use((open) => open.words.rewritten(threadIds, rows)),
+    threadsSaying: (tokens) => words.use((open) => open.words.threadsSaying(tokens)),
   };
 }
 

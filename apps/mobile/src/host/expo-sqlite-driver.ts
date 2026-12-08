@@ -1,4 +1,5 @@
 import {
+  type AwayChanges,
   KEPT_KINDS,
   type KeptCollectionsDatabase,
   type KeptWordsDatabase,
@@ -6,13 +7,15 @@ import {
   type LocalDatabaseDriverSeam,
   type LocalDatabaseRow,
   type LocalDatabaseValue,
+  type Parked,
+  parked,
 } from "@repo/host/local-database";
 import {
   createExpoSQLitePersistence,
   type ExpoSQLiteDatabaseLike,
   persistedCollectionOptions,
 } from "@tanstack/expo-db-sqlite-persistence";
-import type { SQLiteBindValue } from "expo-sqlite";
+import type { SQLiteBindParams, SQLiteBindValue } from "expo-sqlite";
 import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
 
 const IOS_HELD_ROWS = 10_000;
@@ -74,13 +77,28 @@ function openAt(openDatabase: OpenDatabase, file: string): LocalDatabaseConnecti
   };
 }
 
+const NO_PARAMS: SQLiteBindParams = [];
+
+function parkedExpo(database: Parked<ExpoAsyncDatabase>): ExpoSQLiteDatabaseLike {
+  return {
+    execAsync: (sql) => database.use((open) => open.execAsync(sql)),
+    getAllAsync: <T>(sql: string, params: SQLiteBindParams = NO_PARAMS) =>
+      database.use((open) => open.getAllAsync<T>(sql, params)),
+    runAsync: (sql: string, params: SQLiteBindParams = NO_PARAMS) =>
+      database.use((open) => open.runAsync(sql, params)),
+    withExclusiveTransactionAsync: (task) =>
+      database.use((open) => open.withExclusiveTransactionAsync(task)),
+  };
+}
+
 async function collectionsAt(
   openDatabaseAsync: OpenDatabaseAsync,
   file: string,
 ): Promise<KeptCollectionsDatabase> {
   const { name, folder } = placed(file);
-  const database = await openDatabaseAsync(name, undefined, folder);
-  const persistence = createExpoSQLitePersistence({ database });
+  const opening = () => openDatabaseAsync(name, undefined, folder);
+  const database = parked(await opening(), opening, (open) => open.closeAsync());
+  const persistence = createExpoSQLitePersistence({ database: parkedExpo(database) });
 
   noteLaunchPhase(LAUNCH_PHASE.KEPT);
 
@@ -93,8 +111,9 @@ async function collectionsAt(
         persistence,
         syncMode: "on-demand",
       }),
-    close: () => database.closeAsync(),
+    close: database.close,
     generations: persistence.adapter,
+    parking: database,
   };
 }
 
@@ -118,6 +137,7 @@ async function wordsAt(
 export function expoSqliteDriver(
   openDatabase: OpenDatabase,
   openDatabaseAsync: OpenDatabaseAsync,
+  away?: AwayChanges,
 ): LocalDatabaseDriverSeam {
   return {
     open: (file) => openAt(openDatabase, file),
@@ -127,5 +147,6 @@ export function expoSqliteDriver(
       heldRows: IOS_HELD_ROWS,
     },
     words: (file) => wordsAt(openDatabaseAsync, file),
+    away,
   };
 }
