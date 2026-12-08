@@ -121,7 +121,12 @@ import {
 import { type MentionDoors, mentionLinkDrawer, type OpenFileLines } from "./mention-chip.js";
 import { TaskPath, TaskStandingChips, type TaskStandingDoor } from "./task-standing.js";
 import { TaskTitle } from "./task-title.js";
-import { EDITOR_PLACE, type EditorHost, useDescriptionEditing } from "./use-description-editing.js";
+import {
+  type DescriptionEditing,
+  EDITOR_PLACE,
+  type EditorHost,
+  useDescriptionEditing,
+} from "./use-description-editing.js";
 import { useOpenLink } from "./use-open-link.js";
 import { NO_LOOKS, type TaskLooks } from "./use-task-looks.js";
 import { useTaskMaker } from "./use-task-origin.js";
@@ -911,6 +916,55 @@ export interface TitleRename {
   readonly asked: string | undefined;
 }
 
+function DescriptionHistoryKeys({
+  editable,
+  shown,
+  editing,
+  scroller,
+}: {
+  editable: boolean;
+  shown: boolean;
+  editing: DescriptionEditing;
+  scroller: RefObject<HTMLDivElement | null>;
+}): null {
+  const onPage = useCallback(() => {
+    const focused = document.activeElement;
+
+    return (
+      focused === null || focused === document.body || scroller.current?.contains(focused) === true
+    );
+  }, [scroller]);
+
+  const [focusOnPage, setFocusOnPage] = useState(onPage);
+  useEffect(() => {
+    if (!editable) return;
+    const heard = () => setFocusOnPage(onPage());
+    document.addEventListener("focusin", heard);
+    document.addEventListener("focusout", heard);
+
+    return () => {
+      document.removeEventListener("focusin", heard);
+      document.removeEventListener("focusout", heard);
+    };
+  }, [editable, onPage]);
+
+  const stepping =
+    editable && shown && focusOnPage && editing.editor === undefined ? editing.history : undefined;
+
+  useAppCommand(
+    APP_COMMAND.UNDO,
+    stepping?.undoes === true ? () => editing.stepHistory(HISTORY_STEP.UNDO) : undefined,
+    onPage,
+  );
+  useAppCommand(
+    APP_COMMAND.REDO,
+    stepping?.redoes === true ? () => editing.stepHistory(HISTORY_STEP.REDO) : undefined,
+    onPage,
+  );
+
+  return null;
+}
+
 export const DescriptionBody = memo(function DescriptionBody({
   task,
   onShowHistory,
@@ -1055,41 +1109,6 @@ export const DescriptionBody = memo(function DescriptionBody({
 
     return () => window.removeEventListener("keydown", select);
   }, [editable]);
-
-  const onPage = useCallback(() => {
-    const focused = document.activeElement;
-
-    return (
-      focused === null || focused === document.body || scroller.current?.contains(focused) === true
-    );
-  }, []);
-
-  const [focusOnPage, setFocusOnPage] = useState(onPage);
-  useEffect(() => {
-    if (!editable) return;
-    const heard = () => setFocusOnPage(onPage());
-    document.addEventListener("focusin", heard);
-    document.addEventListener("focusout", heard);
-
-    return () => {
-      document.removeEventListener("focusin", heard);
-      document.removeEventListener("focusout", heard);
-    };
-  }, [editable, onPage]);
-
-  const stepping =
-    editable && shown && focusOnPage && editing.editor === undefined ? editing.history : undefined;
-
-  useAppCommand(
-    APP_COMMAND.UNDO,
-    stepping?.undoes === true ? () => editing.stepHistory(HISTORY_STEP.UNDO) : undefined,
-    onPage,
-  );
-  useAppCommand(
-    APP_COMMAND.REDO,
-    stepping?.redoes === true ? () => editing.stepHistory(HISTORY_STEP.REDO) : undefined,
-    onPage,
-  );
 
   const revealed = useRef<number | undefined>(undefined);
   useEffect(() => {
@@ -1359,6 +1378,12 @@ export const DescriptionBody = memo(function DescriptionBody({
             onShowHistory={onShowHistory}
             onPreloadHistory={onPreloadHistory}
             comments={commentsHere}
+          />
+          <DescriptionHistoryKeys
+            editable={editable}
+            shown={shown}
+            editing={editing}
+            scroller={scroller}
           />
           <ChangedLine taskId={task.id} looks={looks} marks={marks} />
           <Fragment key={HEAD_KEY}>{head?.(room)}</Fragment>
