@@ -572,12 +572,11 @@ function turnAtWork(turns: WindowRows["turns"]): boolean {
 function sameTurns(one: readonly TurnsOfStatus[], other: readonly TurnsOfStatus[]): boolean {
   return (
     one.length === other.length &&
-    one.every((turn, at) => {
-      const then = other[at];
+    one.every((turn) => {
+      const then = other.find((each) => each.status === turn.status);
 
       return (
         then !== undefined &&
-        turn.status === then.status &&
         turn.rows === then.rows &&
         turn.stopped === then.stopped &&
         turn.changedAt === then.changedAt

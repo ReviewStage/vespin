@@ -1044,3 +1044,21 @@ it.effect("drafts of two transcripts landing in turn write nothing to the device
     yield* kept.close;
   }),
 );
+
+it.effect("a turns part read back in another order keeps a growing row in memory", () =>
+  Effect.gen(function* () {
+    const read = transcriptRead();
+    read.turn(AGENT, TURN_STATUS.SETTLED, TURN_STATUS.RUNNING);
+    read.serve(AGENT, [...rowsOf(1, 2), grown(3)]);
+    const kept = yield* opened(join(yield* folder, "pool.sqlite"), read);
+    const open = yield* kept.drawing(AGENT);
+    yield* open.until(reaches("agent-a-3"));
+
+    read.serve(AGENT, [...rowsOf(1, 2), grown(3), grown(4)]);
+    read.turn(AGENT, TURN_STATUS.RUNNING, TURN_STATUS.SETTLED);
+    yield* open.until(reaches("agent-a-4"));
+    assert.deepEqual(yield* kept.held, ids(AGENT, 1, 2));
+    yield* open.stop;
+    yield* kept.close;
+  }),
+);

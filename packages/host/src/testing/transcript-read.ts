@@ -266,7 +266,7 @@ export function transcriptRead() {
       wake(agentId);
     },
     turn: (agentId: string, ...statuses: readonly string[]) => {
-      turned.set(agentId, statuses.toSorted());
+      turned.set(agentId, statuses);
       wake(agentId);
     },
     refuseCall: (callId: string) => {
