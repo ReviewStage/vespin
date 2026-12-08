@@ -6,7 +6,6 @@ import {
   type TaskManagerRefused,
 } from "@repo/database/models/task-store";
 import { turnAsker } from "@repo/database/models/turn-asker";
-import { ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { githubRepositoryFullNameSchema } from "@repo/features/github-repositories-wire";
@@ -54,7 +53,7 @@ import {
 } from "./agent-tools.js";
 import { answerReachOf, answers, REACHED_ROW } from "./answer-reach.js";
 import { calledId } from "./called-id.js";
-import { causeOfCall, fromMessageOfCause, linkCause } from "./coder-host/from-message.js";
+import { causeOfCall, fromMessageOfCause } from "./coder-host/from-message.js";
 import { assigneeIdOf, TASK_ASSIGNEE_INPUT } from "./task-assignee.js";
 import { TASK_IDS, taskBlockReadings } from "./task-block-changes.js";
 import { managerIdOf, TASK_MANAGER_INPUT } from "./task-manager.js";
@@ -606,6 +605,7 @@ export function runCreateTask(
           text: descriptionTextOf(description ?? ""),
           writer: revisionWriterOf(call),
           relations,
+          cause: cause.success,
         },
         SERVER_TASK_SOURCE.AGENT,
       ).pipe(
@@ -614,7 +614,6 @@ export function runCreateTask(
       );
 
       if (Predicate.isString(made)) return agentToolRejected(made);
-      yield* linkCause({ kind: ORIGIN_SUBJECT.TASK, taskId: made.id }, cause.success);
 
       const managers = yield* answerableManagersOf(call.caller, [made]);
 
