@@ -2,6 +2,7 @@ import {
   HELD_KEPT_CHARACTERS,
   type HeldKeptStore,
   KEEPS_INBOX,
+  keepsInboxOf,
   type LocalQueues,
   type LocalStoreBackendSeam,
 } from "@repo/host/effect";
@@ -996,7 +997,7 @@ export function webLocalStore({
   disk,
 }: WebLocalStoreSeam): LocalStoreBackendSeam {
   return {
-    keepsInbox: KEEPS_INBOX.NEVER,
+    keepsInbox: disk === undefined ? KEEPS_INBOX.NEVER : keepsInboxOf(kept),
     open: (accountId, keeps) =>
       Effect.gen(function* () {
         const name = storeName(accountId);

@@ -45,7 +45,7 @@ import { localCopy } from "./local-copy.js";
 import { LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { nodeSqliteDriverLayer, nodeSqlitePrimitives } from "./node/index.js";
-import { SWITCHED_KINDS, SWITCHED_STORED } from "./sync-switches.js";
+import { DEVICE_KEPT_KINDS, SWITCHED_STORED } from "./sync-switches.js";
 import { PLAN } from "./task-list-collections.js";
 import { memoryKept } from "./testing/memory-kept.js";
 import { polledLive } from "./testing/polled-live.js";
@@ -80,7 +80,7 @@ const SYNCED_PLATFORM = Layer.mergeAll(
       const { collections } = driver;
       assert.ok(collections);
 
-      return { ...driver, collections: { ...collections, kept: SWITCHED_KINDS } };
+      return { ...driver, collections: { ...collections, kept: DEVICE_KEPT_KINDS } };
     }),
   ).pipe(Layer.provide(nodeSqliteDriverLayer)),
 );
@@ -127,7 +127,7 @@ const WHOLE_HELD_PLATFORM = Layer.mergeAll(
             budgetBytes: DESKTOP_COLLECTIONS_BUDGET_BYTES,
           }),
         ),
-      kept: SWITCHED_KINDS,
+      kept: DEVICE_KEPT_KINDS,
     },
   }),
 );

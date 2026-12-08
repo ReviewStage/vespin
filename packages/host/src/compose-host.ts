@@ -126,7 +126,7 @@ import { heldPoolRows, heldPoolThreads } from "./pool-rows-read.js";
 import { offlineRefusedCount } from "./queued-writes.js";
 import { createGatewayService } from "./service.js";
 import { ServiceCallWatch } from "./service-call-watch.js";
-import { syncSwitches } from "./sync-switches.js";
+import { INBOX_SWITCHED, syncSwitches } from "./sync-switches.js";
 import { AGENT, PLAN } from "./task-list-collections.js";
 import {
   enrolledHostDeviceId,
@@ -407,10 +407,10 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     yield* Effect.addFinalizer(() => Effect.sync(wordsUnheard));
 
-    const switches = syncSwitches();
     const composedKeeping = inboxKeepingOf(local?.keepsInbox ?? KEEPS_INBOX.NEVER, false);
     let inboxKeeping: InboxKeeping = composedKeeping;
     const keepingSwitched = local?.keepsInbox === KEEPS_INBOX.ON_SWITCH;
+    const switches = syncSwitches(keepingSwitched ? INBOX_SWITCHED : undefined);
     const keeping = yield* keepingSessions(keepingSwitched, () => account.signedIn());
 
     const pool = yield* entityPool(

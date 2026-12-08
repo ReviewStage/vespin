@@ -249,6 +249,7 @@ import {
 import type { AgentsControl } from "./use-agents.js";
 import { useFeedThreads } from "./use-feed-threads.js";
 import { useKeptThread } from "./use-inbox-items.js";
+import { type InboxOpenSlot, inboxOpenSlot, useInboxOpenSpan } from "./use-inbox-open-span.js";
 import { type InboxReadMarks, useInboxReadMarks, useReadOnOpen } from "./use-inbox-read-marks.js";
 import { useKnownNames } from "./use-known-names.js";
 import {
@@ -2774,11 +2775,25 @@ export function InboxFeed(props: InboxFeedProps): React.JSX.Element {
     <Fragment key={props.tasks.me}>
       <Fragment key={holderId}>
         <Fragment key={openings}>
-          <OpenedFeed key={layings} {...props} session={session} onLayAfresh={layAfresh} />
+          <InboxOpening {...props} layings={layings} session={session} onLayAfresh={layAfresh} />
         </Fragment>
       </Fragment>
     </Fragment>
   );
+}
+
+type OpenedFeedProps = InboxFeedProps & {
+  session: FeedSession;
+  onLayAfresh: (laid: FeedLaid, kept?: KeptPlace) => void;
+};
+
+function InboxOpening({
+  layings,
+  ...props
+}: OpenedFeedProps & { layings: number }): React.JSX.Element {
+  const [slot] = useState(inboxOpenSlot);
+
+  return <OpenedFeed key={layings} {...props} openSlot={slot} />;
 }
 
 function OpenedFeed({
@@ -2800,10 +2815,8 @@ function OpenedFeed({
   onFeedKeys,
   session,
   onLayAfresh,
-}: InboxFeedProps & {
-  session: FeedSession;
-  onLayAfresh: (laid: FeedLaid, kept?: KeptPlace) => void;
-}): React.JSX.Element {
+  openSlot,
+}: OpenedFeedProps & { openSlot: InboxOpenSlot }): React.JSX.Element {
   const now = useMinute();
   const readerId = tasks.me;
 
@@ -2902,6 +2915,16 @@ function OpenedFeed({
   if (reach > paged) setPaged(reach);
   const drawn = cards.slice(0, Math.max(paged, reach));
   const nextPage = useCallback(() => setPaged((count) => count + FEED_PAGE), []);
+  const waiting = !landed && ordered.entries.length === 0;
+
+  useInboxOpenSpan({
+    slot: openSlot,
+    shown,
+    landed,
+    waiting,
+    rows: drawn.length,
+    subject: managerId ?? workspaceId ?? readerId ?? "",
+  });
 
   const resolve = useInboxResolver();
   const [folds] = useState(cardFolds);
@@ -3106,8 +3129,6 @@ function OpenedFeed({
 
     return letGo;
   }, [landed, focusKey]);
-
-  const waiting = !landed && ordered.entries.length === 0;
 
   const olderReach =
     landed && olderThreads !== undefined && !olderFailed ? (
