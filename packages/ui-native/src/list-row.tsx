@@ -787,8 +787,8 @@ export function RowFrame({
 
   const pickedHere = pickedRows?.has(id) === true;
 
-  // Note that under the probe a row's frame is drawn natively on the row's one view, with no `@expo/ui` stack around it; a row asking a question or standing in a pick list keeps its stacks (STAG-6494).
-  if (native !== undefined && question === undefined && pickedRows === undefined) {
+  // Note that under the probe a row's frame is drawn natively on the row's one view, with no `@expo/ui` stack around it; a row standing in a pick list keeps its stacks. A row whose acts may ask (every list of tasks hands its rows a question, quiet while nothing asks) stands its question's dialog around the native view only while the question stands, since a quiet one asks nothing (STAG-6494).
+  if (native !== undefined && pickedRows === undefined) {
     const swiping = !plain && swiped.length > 0 && !(voiceOver && heard !== undefined);
     const edges = [trailingActions, leadingActions] as const;
     const fill = (tone: RowActionTone) => fills[SWIPE_FILL[tone]];
@@ -796,7 +796,7 @@ export function RowFrame({
     const leading =
       (dot ?? true) ? inset.dotted : inset.margin + (column ?? LEAD_COLUMN.ROW).gutter;
 
-    return native({
+    const drawn = native({
       frame: JSON.stringify({
         id,
         testId,
@@ -828,6 +828,8 @@ export function RowFrame({
       onMenuPress: pressMenu,
       onSwipePress: (path) => pressAt(edges, path)?.(),
     });
+
+    return question?.presented === true ? asking(drawn, question) : drawn;
   }
 
   // Note that in a pick list every row keeps the check's room at its end, picked or not, so its words never shift as a pick comes and goes.
