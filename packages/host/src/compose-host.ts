@@ -1254,8 +1254,14 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       yield* installedSkills.reset;
     });
 
+    const reopeningStopped = Effect.withFiber((current) =>
+      [...openings].some((running) => running.id === current.id)
+        ? Effect.void
+        : FiberHandle.clear(reopening),
+    );
+
     const closeCapabilities = Effect.gen(function* () {
-      yield* FiberHandle.clear(reopening);
+      yield* reopeningStopped;
       capabilitiesOpened += 1;
       capabilitiesStopped += 1;
       keptOpenedAt = undefined;
