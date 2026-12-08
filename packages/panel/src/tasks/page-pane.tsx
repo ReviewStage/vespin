@@ -86,7 +86,7 @@ import {
   useKeptDraft,
 } from "../composer-drafts.js";
 import { useCopyToast } from "../copy-feedback.js";
-import { useLinkWorkspace } from "../copy-link-item.js";
+import { useLinkItems, useLinkWorkspace } from "../copy-link-item.js";
 import type { MenuAction } from "../desktop/action-menu.js";
 import { PAGE_COMMENTS_WIDTH, usePageCommentsWidth } from "../desktop/folded-groups.js";
 import { useTabActions } from "../desktop/strip-tabs.js";
@@ -864,17 +864,15 @@ export function PagePane({
   const settings = useViewSettingsSheet({ kind: VIEW_SETTINGS_SCOPE.LINES });
   const workspace = useLinkWorkspace();
 
-  const inBrowser =
-    workspace === undefined
-      ? []
-      : [
-          openPageInBrowserItem(
-            "taskId" in place
-              ? { kind: LINK_DESTINATION.PAGE, taskId: place.taskId, pageId: page.id }
-              : { kind: LINK_DESTINATION.PAGE, agentId: place.agentId, pageId: page.id },
-            workspace,
-          ),
-        ];
+  const linkedPlace = {
+    kind: LINK_DESTINATION.PAGE,
+    pageId: page.id,
+    ...("taskId" in place ? { taskId: place.taskId } : { agentId: place.agentId }),
+  } as const;
+
+  const copyLink = useLinkItems()(linkedPlace).slice(0, 1);
+
+  const inBrowser = workspace === undefined ? [] : [openPageInBrowserItem(linkedPlace, workspace)];
 
   const versionWords = `Version ${version} of ${page.version}`;
   const zoom = showingSource ? [] : zoomActions(pageZoom.zoom, pageZoom.zoomBy);
@@ -910,7 +908,7 @@ export function PagePane({
           ],
           zoom,
           showingSource ? [settings.action, copySource] : [],
-          inBrowser,
+          [...copyLink, ...inBrowser],
         ].filter((group) => group.length > 0)
       : [versionSteps, inBrowser, showingSource ? [copySource] : [], zoom, [reloadAction]].filter(
           (group) => group.length > 0,
@@ -929,6 +927,7 @@ export function PagePane({
         ) : (
           <PaneBar
             {...("agentId" in place ? { title: page.title } : { path: beside })}
+            menu={{ thing: "Page", groups: [[...copyLink, ...inBrowser]] }}
             actions={
               <>
                 {page.version > 1 ? (
