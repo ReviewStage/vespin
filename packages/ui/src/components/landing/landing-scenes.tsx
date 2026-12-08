@@ -164,7 +164,7 @@ const MIGRATION = {
   ],
 } as const;
 
-export type LandingAskOption = {
+type LandingAskOption = {
   readonly value: string;
   readonly label: string;
   readonly detail?: string;
@@ -288,7 +288,7 @@ function MessageTime({ ago }: { ago: number }): React.JSX.Element {
   return <Time at={STORY_NOW - ago * MINUTE} now={STORY_NOW} look={TIME_LOOK.DAY} />;
 }
 
-export function AskFeedCard({
+function AskFeedCard({
   ask,
   answer = UNANSWERED,
 }: {
