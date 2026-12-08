@@ -65,6 +65,7 @@ import {
 import { agentName as agentNameOf, providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
 import {
+  type NewLine,
   type NewLineHolds,
   newLineHolds,
   newLineOf,
@@ -559,7 +560,16 @@ function TaskThreadCard({
   );
 
   const files = useThreadMedia(item.id, media, pending);
-  const picks = useRef(0);
+
+  const marking = useRef<
+    | {
+        accepted: { readonly line: NewLine; readonly pick: number };
+        shown: number;
+        picks: number;
+      }
+    | undefined
+  >(undefined);
+
   const { onOpenItem, opened } = doors;
 
   const open = useCallback(() => {
@@ -588,17 +598,35 @@ function TaskThreadCard({
       withResolveLines(
         itemCardMessages(item, drawnMessages, { name: agentName, harness }, doors, {
           markUnread: (message) => {
-            const before = doors.newLines.line(entry.key, false, null);
-            picks.current += 1;
-            const pick = picks.current;
-            doors.newLines.move(
-              entry.key,
-              whole && message.id === rootMessage?.id ? null : { id: message.id, at: message.at },
-            );
+            const line =
+              whole && message.id === rootMessage?.id ? null : { id: message.id, at: message.at };
+
+            marking.current ??= {
+              accepted: { line: doors.newLines.line(entry.key, false, null), pick: 0 },
+              shown: 0,
+              picks: 0,
+            };
+
+            const standing = marking.current;
+            standing.picks += 1;
+            const pick = standing.picks;
+            standing.shown = pick;
+            doors.newLines.move(entry.key, line);
+
+            const kept = () => {
+              if (pick > standing.accepted.pick) standing.accepted = { line, pick };
+
+              if (standing.shown > pick) return;
+              standing.shown = pick;
+              doors.newLines.move(entry.key, line);
+            };
+
             void inboxActs
-              .markUnreadFrom(item, { messageId: message.id, sentAt: message.at })
-              .then((kept) => {
-                if (!kept && pick === picks.current) doors.newLines.move(entry.key, before);
+              .markUnreadFrom(item, { messageId: message.id, sentAt: message.at }, kept)
+              .then((went) => {
+                if (went || standing.shown !== pick) return;
+                standing.shown = standing.accepted.pick;
+                doors.newLines.move(entry.key, standing.accepted.line);
               });
           },
           reminds: true,

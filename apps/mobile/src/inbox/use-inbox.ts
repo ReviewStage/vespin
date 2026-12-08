@@ -622,6 +622,7 @@ export function useInboxActs(): {
   readonly markUnreadFrom: (
     item: InboxRow,
     from: { readonly messageId: string; readonly sentAt: number },
+    kept?: () => void,
   ) => Promise<boolean>;
   readonly remind: (itemId: string, until: number | null, messageId?: string) => void;
   readonly resolve: (item: InboxFields) => void;
@@ -749,7 +750,7 @@ export function useInboxActs(): {
           subject: { kind: WRITE_SUBJECT.THREAD_READ, id: itemId },
         });
       },
-      markUnreadFrom: (item, from) => {
+      markUnreadFrom: (item, from, kept) => {
         const itemId = item.id;
 
         return write(
@@ -758,6 +759,7 @@ export function useInboxActs(): {
             refused: (answer) => ("failure" in answer ? markedNote(true, 0, 1) : undefined),
             retry: true,
             subject: { kind: WRITE_SUBJECT.THREAD_READ, id: itemId },
+            done: kept,
           },
         );
       },
