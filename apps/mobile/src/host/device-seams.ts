@@ -9,8 +9,8 @@ import { openDatabaseAsync, openDatabaseSync } from "expo-sqlite";
 import { AppState } from "react-native";
 import { keepHostLine } from "../crash-reports.js";
 import { protectUntilFirstUnlock } from "../file-protection-module.js";
+import { keptOpenBegun } from "../kept-open.js";
 import { foregroundClock, launchActiveAt, launchBeganAway } from "../launch-state.js";
-import { noteKeptOpen } from "../kept-open.js";
 import { liveActivityModule } from "../live-activity/live-activity-module.js";
 import { openSheetUntilClosed, openSignInSheet, webAuthSession } from "./auth-session.js";
 import type { DeviceSeams } from "./compose-mobile.js";
@@ -118,7 +118,7 @@ export function deviceSeams(): DeviceSeams {
     localDatabaseDriver: keptFilesProtected(
       expoSqliteDriver(openDatabaseSync, openDatabaseAsync, onAwayChanged),
       protectUntilFirstUnlock,
-      noteKeptOpen,
+      keptOpenBegun,
     ),
     keepLine: keepHostLine,
     renewalWindow,

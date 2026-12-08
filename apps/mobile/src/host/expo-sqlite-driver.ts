@@ -97,7 +97,9 @@ async function collectionsAt(
 ): Promise<KeptCollectionsDatabase> {
   const { name, folder } = placed(file);
   const opening = () => openDatabaseAsync(name, undefined, folder);
-  const database = parked(await opening(), opening, (open) => open.closeAsync());
+  const opened = await opening();
+  await opened.execAsync("PRAGMA user_version");
+  const database = parked(opened, opening, (open) => open.closeAsync());
   const persistence = createExpoSQLitePersistence({ database: parkedExpo(database) });
 
   noteLaunchPhase(LAUNCH_PHASE.KEPT);

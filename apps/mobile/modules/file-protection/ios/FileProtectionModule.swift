@@ -49,11 +49,12 @@ public final class FileProtectionModule: Module {
       return protected
     }
 
-    AsyncFunction("keptFileState") { (path: String) -> [String: Any] in
-      [
-        "protection": protectionOf(FileManager.default, path),
-        "protectedDataAvailable": UIApplication.shared.isProtectedDataAvailable,
-      ]
+    Function("protectionOf") { (path: String) -> String in
+      protectionOf(FileManager.default, path)
+    }
+
+    AsyncFunction("protectedDataAvailable") { () -> Bool in
+      UIApplication.shared.isProtectedDataAvailable
     }.runOnQueue(.main)
   }
 }

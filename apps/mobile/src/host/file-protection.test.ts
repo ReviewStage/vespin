@@ -39,7 +39,11 @@ function protectedDriver(collectionsOpen: () => Promise<KeptCollectionsDatabase>
 
       return paths.length;
     },
-    (file, opened) => steps.push(`told ${file} ${opened}`),
+    (file) => {
+      steps.push(`began ${file}`);
+
+      return (opened) => steps.push(`told ${opened}`);
+    },
   );
 
   return { driver, steps };
@@ -53,10 +57,11 @@ it("protects each kept store's files before its open is asked and again once it 
   await driver.words?.(FILE);
 
   expect(steps).toEqual([
+    `began ${FILE}`,
     PLACE,
     "collections opening",
     PLACE,
-    `told ${FILE} ${PRODUCT_KEPT_OPENED.OPENED}`,
+    `told ${PRODUCT_KEPT_OPENED.OPENED}`,
     PLACE,
     "words opened",
     PLACE,
@@ -70,8 +75,9 @@ it("tells a kept collections open that failed as failed, and still fails it", as
 
   await expect(driver.collections?.open(FILE)).rejects.toBe(refused);
   expect(steps).toEqual([
+    `began ${FILE}`,
     PLACE,
     "collections opening",
-    `told ${FILE} ${PRODUCT_KEPT_OPENED.FAILED}`,
+    `told ${PRODUCT_KEPT_OPENED.FAILED}`,
   ]);
 });

@@ -7,7 +7,7 @@ import {
   type ProductKeptOpened,
 } from "@repo/features/analytics";
 import { useEffect } from "react";
-import { keptFileState } from "./file-protection-module.js";
+import { protectedDataAvailable, protectionOf } from "./file-protection-module.js";
 import { type HostCount, useHostCount } from "./host/host-provider.js";
 import { launchBeganAway } from "./launch-state.js";
 
@@ -34,23 +34,27 @@ function handToHost(): void {
   waiting = undefined;
 }
 
-export function noteKeptOpen(file: string, opened: ProductKeptOpened): void {
-  if (noted || !launchBeganAway()) return;
+export function keptOpenBegun(file: string): (opened: ProductKeptOpened) => void {
+  if (noted || !launchBeganAway()) return () => undefined;
   noted = true;
+  const available = protectedDataAvailable();
 
-  keptFileState(file).then(
-    (state) => {
-      waiting = {
-        file_protection: IOS_FILE_PROTECTION.get(state.protection) ?? PRODUCT_FILE_PROTECTION.NONE,
-        protected_data: state.protectedDataAvailable
-          ? PRODUCT_PROTECTED_DATA.AVAILABLE
-          : PRODUCT_PROTECTED_DATA.UNAVAILABLE,
-        kept_opened: opened,
-      };
-      handToHost();
-    },
-    () => undefined,
-  );
+  return (opened) => {
+    available.then(
+      (isAvailable) => {
+        waiting = {
+          file_protection:
+            IOS_FILE_PROTECTION.get(protectionOf(file)) ?? PRODUCT_FILE_PROTECTION.NONE,
+          protected_data: isAvailable
+            ? PRODUCT_PROTECTED_DATA.AVAILABLE
+            : PRODUCT_PROTECTED_DATA.UNAVAILABLE,
+          kept_opened: opened,
+        };
+        handToHost();
+      },
+      () => undefined,
+    );
+  };
 }
 
 export function useKeptOpenCount(): void {

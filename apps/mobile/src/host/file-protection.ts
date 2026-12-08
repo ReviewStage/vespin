@@ -5,7 +5,7 @@ const SIDECARS = ["", "-wal", "-shm"] as const;
 
 type ProtectUntilFirstUnlock = (paths: readonly string[]) => number;
 
-type KeptOpenTold = (file: string, opened: ProductKeptOpened) => void;
+type KeptOpenTold = (file: string) => (opened: ProductKeptOpened) => void;
 
 function placeOf(file: string): readonly string[] {
   const folder = file.slice(0, file.lastIndexOf("/"));
@@ -27,13 +27,15 @@ export function keptFilesProtected(
   };
 
   const keptOpened = async <Opened>(file: string, opening: () => Promise<Opened>) => {
+    const settled = told(file);
+
     try {
       const database = await opened(file, opening);
-      told(file, PRODUCT_KEPT_OPENED.OPENED);
+      settled(PRODUCT_KEPT_OPENED.OPENED);
 
       return database;
     } catch (cause) {
-      told(file, PRODUCT_KEPT_OPENED.FAILED);
+      settled(PRODUCT_KEPT_OPENED.FAILED);
       throw cause;
     }
   };
