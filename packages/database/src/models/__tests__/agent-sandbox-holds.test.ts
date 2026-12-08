@@ -43,8 +43,9 @@ it.layer(getTestDB())("a sandbox's holds", (it) => {
   it.effect("a Browser view's beat two and a half minutes old no longer holds its sandbox", () =>
     Effect.gen(function* () {
       const sandboxName = yield* openSandbox;
-      yield* beatAt(sandboxName, AGENT_SANDBOX_BEAT_KIND.VIEW, 0);
 
+      assert.equal(yield* beatAt(sandboxName, AGENT_SANDBOX_BEAT_KIND.VIEW, 0), true);
+      assert.equal(yield* agentSandboxHeld(sandboxName, after(90_000)), true);
       assert.equal(yield* agentSandboxHeld(sandboxName, after(150_000)), false);
     }),
   );
