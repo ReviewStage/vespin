@@ -12,6 +12,12 @@ import {
   openBrowserWASQLiteOPFSDatabase,
 } from "@tanstack/browser-db-sqlite-persistence";
 
+const VFS_PATH_CHARACTERS = 64;
+
+const LONGEST_SIDE_FILE_SUFFIX = "-journal";
+
+const OPFS_PATH_CHARACTERS = VFS_PATH_CHARACTERS - LONGEST_SIDE_FILE_SUFFIX.length;
+
 const WEB_COLLECTIONS_SIZES: KeptSqliteSizes = {
   budgetBytes: WEB_COLLECTIONS_BUDGET_BYTES,
   pageBytes: 16 * 1024,
@@ -36,6 +42,14 @@ export function opfsDatabase(
   databaseName: string,
   timeoutMs: number,
 ): Promise<BrowserWASQLiteDatabase> {
+  if (databaseName.length > OPFS_PATH_CHARACTERS) {
+    return Promise.reject(
+      new RangeError(
+        `an OPFS path of ${databaseName.length} characters is past the ${OPFS_PATH_CHARACTERS} wa-sqlite holds`,
+      ),
+    );
+  }
+
   return openBrowserWASQLiteOPFSDatabase({ databaseName, timeoutMs });
 }
 

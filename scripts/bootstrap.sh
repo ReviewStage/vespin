@@ -19,4 +19,8 @@ else
     ELECTRON_SKIP_BINARY_DOWNLOAD=1 pnpm install --frozen-lockfile
 fi
 
+if [[ -z ${CI:-} ]]; then
+    pnpm --filter @repo/web exec playwright install --only-shell chromium
+fi
+
 printf 'Vespin workspace bootstrapped at %s\n' "$APP_REPO_ROOT"
