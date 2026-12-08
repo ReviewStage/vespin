@@ -350,6 +350,7 @@ interface Turn {
 const RETRIED = {
   KEPT: "kept",
   REFUSED: "refused",
+  TOLD: "told",
   UNANSWERED: "unanswered",
   LET_GO: "let-go",
   BEHIND: "behind",
@@ -1746,7 +1747,9 @@ function written<Row extends object, Change, Input, Answer>(
               yield* unkeep;
               yield* Deferred.succeed(heard, answered.refused);
 
-              return RETRIED.REFUSED;
+              return plan?.holds?.(input) === true && restored === undefined
+                ? RETRIED.TOLD
+                : RETRIED.REFUSED;
             }
 
             yield* reachedNow;
