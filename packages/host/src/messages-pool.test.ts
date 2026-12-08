@@ -579,6 +579,7 @@ function chatDrawn(follow: Effect.Success<ReturnType<typeof scripted>>) {
 
     const writes = messageWrites({
       pool: follow.pool,
+      on: () => true,
       send: () => Queue.take(answers),
       sender: () => ({ userId: "member-a", name: "A member" }),
       now: () => 100,
@@ -682,6 +683,45 @@ it.effect(
         deleted.map(({ id }) => id),
         ["four", "three", "two", "one"],
       );
+      yield* follow.close;
+    }),
+);
+
+it.effect(
+  "a reaction draws on its message in the press's frame, and is taken back when the service refuses it",
+  () =>
+    Effect.gen(function* () {
+      const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
+      const chat = yield* chatDrawn(follow);
+      yield* follow.answered({ rows: OLD, next: "10" });
+      yield* chat.until((rows) => rows.length === 3);
+
+      const refused = yield* Queue.unbounded<{ readonly failure: string }>();
+      const react = chat.writes.reacted(() => Queue.take(refused));
+
+      const press = {
+        agentId: AGENT,
+        messageId: "chat-two",
+        kind: "thumbsup",
+        reacted: true,
+        emoji: "👍",
+      };
+
+      const pressing = yield* Effect.forkChild(react(press));
+
+      const reactionsOf = (rows: readonly PooledMessage[]) => {
+        const two = rows.find(({ id }) => id === "two");
+
+        return [two?.reactionKinds, two?.reactionCounts, two?.reactionsReacted];
+      };
+
+      const laid = yield* chat.until((rows) => reactionsOf(rows)[0]?.length === 1);
+      assert.deepEqual(reactionsOf(laid), [["thumbsup"], [1], [true]]);
+
+      yield* Queue.offer(refused, { failure: AGENT_CALL_FAILURE.UNANSWERED });
+      assert.deepEqual(yield* Fiber.join(pressing), { failure: AGENT_CALL_FAILURE.UNANSWERED });
+      const takenBack = yield* chat.until((rows) => reactionsOf(rows)[0]?.length === 0);
+      assert.deepEqual(reactionsOf(takenBack), [[], [], []]);
       yield* follow.close;
     }),
 );

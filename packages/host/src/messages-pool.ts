@@ -374,9 +374,13 @@ function everyQuery(collection: RowCollection<PooledMessage, string>) {
   });
 }
 
-function readOnce(
-  make: () => ReturnType<typeof homeQuery> | ReturnType<typeof everyQuery>,
-): Effect.Effect<readonly PooledMessage[]> {
+interface ReadQuery {
+  readonly toArray: readonly object[];
+  readonly preload: () => Promise<void>;
+  readonly cleanup: () => Promise<void>;
+}
+
+function readOnce(make: () => ReadQuery): Effect.Effect<readonly PooledMessage[]> {
   return Effect.scoped(
     Effect.gen(function* () {
       const query = yield* Effect.acquireRelease(Effect.sync(make), (made) =>
@@ -582,6 +586,35 @@ function deltaLanding(
         gone: [...goneSet],
       };
     },
+  );
+}
+
+export function chatMessage(
+  pool: EntityPool,
+  agentId: string,
+  chatId: string,
+): Effect.Effect<PooledMessage | undefined> {
+  const laid = pool.row(MESSAGE, chatId);
+
+  if (laid?.agentId === agentId && laid.chatId === chatId) return Effect.succeed(laid);
+  const collection = pool.standing(MESSAGE)?.collection;
+
+  if (collection === undefined) return Effect.succeed(undefined);
+
+  return Effect.map(
+    readOnce(() =>
+      createLiveQueryCollection({
+        query: (q) =>
+          q
+            .from({ message: collection })
+            .where(({ message }) => and(eq(message.agentId, agentId), eq(message.chatId, chatId)))
+            .orderBy(({ message }) => message.seq, "asc")
+            .limit(1),
+        startSync: true,
+        gcTime: 0,
+      }),
+    ),
+    ([found]) => (found === undefined ? undefined : pool.row(MESSAGE, found.id)),
   );
 }
 
