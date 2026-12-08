@@ -6,6 +6,7 @@ import { computeSandbox } from "../compute-sandbox.js";
 import { SANDBOX_UNEXTENDED_LIFETIME, Sandbox } from "../sandbox.js";
 import { SANDBOX_IDS, SANDBOX_ROUTED_PORT } from "../vocabulary.js";
 import { instaboxRefusal, vercelRefusal } from "./refusals.js";
+import { instaboxStateOf } from "./states.js";
 import { deploymentCredential } from "./vercel-credential.js";
 
 const SANDBOX_PROVIDERS = {
@@ -22,6 +23,7 @@ const SANDBOX_PROVIDERS = {
     ids: SANDBOX_IDS.LABELED,
     vcpus: 2,
     classify: vercelRefusal,
+    stateOf: undefined,
   },
   instabox: {
     open: (): Provider => instabox({}),
@@ -29,6 +31,7 @@ const SANDBOX_PROVIDERS = {
     ids: SANDBOX_IDS.OPAQUE,
     vcpus: 4,
     classify: instaboxRefusal,
+    stateOf: instaboxStateOf,
   },
 } as const;
 
@@ -49,6 +52,7 @@ export function activeSandboxLayer(): Layer.Layer<Sandbox> {
       ids: entry.ids,
       vcpus: entry.vcpus,
       classify: entry.classify,
+      stateOf: entry.stateOf,
     }),
   );
 }
