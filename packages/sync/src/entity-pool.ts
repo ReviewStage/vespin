@@ -378,6 +378,7 @@ interface Standing<Change> {
   readonly keys: readonly string[];
   change: Change;
   readonly laidBack: boolean;
+  readonly early?: { now: boolean };
 }
 
 interface Turn {
@@ -405,7 +406,12 @@ interface Waiting {
   readonly turn: Turn;
   readonly retried: Effect.Effect<Retried>;
   readonly letGo: Effect.Effect<void>;
-  readonly joined: (next: Pick<QueuedEntry, "input">) => Effect.Effect<unknown> | undefined;
+  readonly joined: (next: Pick<QueuedEntry, "input">) => Joined | undefined;
+}
+
+interface Joined {
+  readonly redrawn: Effect.Effect<void>;
+  readonly answered: Effect.Effect<unknown>;
 }
 
 function joinedBy<Row extends object, Change>(
@@ -1661,7 +1667,7 @@ function withStanding<Change>(
   standing: readonly Standing<Change>[],
   write: Standing<Change>,
 ): Standing<Change>[] {
-  const fresh = write.laidBack ? standing.findIndex((each) => !each.laidBack) : -1;
+  const fresh = write.laidBack ? standing.findIndex((each) => each.early?.now === true) : -1;
 
   return fresh === -1
     ? [...standing, write]
@@ -1673,9 +1679,10 @@ function laidBeside<Row extends object, Change, Input, Answer>(
   beside: BesideChange<Row, Change, Input, Answer>,
   input: Input,
   laidBack: boolean,
+  early: { now: boolean },
 ): LaidBeside<Input, Answer> {
   const keys = [...new Set(beside.keys(input))];
-  const write: Standing<Change> = { keys, change: beside.change(input), laidBack };
+  const write: Standing<Change> = { keys, change: beside.change(input), laidBack, early };
   const laid = { now: false };
 
   return {
@@ -1730,6 +1737,8 @@ function written<Row extends object, Change, Input, Answer>(
   rowsOf: RowsOf,
   restored?: QueuedEntry,
 ): Effect.Effect<Answer> {
+  const interrupted = { undo: Effect.void };
+
   return Effect.gen(function* () {
     const keys = [...new Set(declaration.keys(input))];
     const plan = declaration.queue;
@@ -1740,11 +1749,13 @@ function written<Row extends object, Change, Input, Answer>(
         : undefined;
 
     const current = { input };
+    const stood = restored === undefined ? queue.options?.store?.stood : undefined;
+    const early = { now: stood !== undefined };
 
     const besides = yield* Effect.forEach(declaration.beside?.(input) ?? [], (each) =>
       each((beside) =>
         Effect.map(rowsOf(beside.kind), (besideRows) =>
-          laidBeside(besideRows, beside, input, restored !== undefined),
+          laidBeside(besideRows, beside, input, restored !== undefined, early),
         ),
       ),
     );
@@ -1753,13 +1764,14 @@ function written<Row extends object, Change, Input, Answer>(
       keys,
       change: declaration.change(input),
       laidBack: restored !== undefined,
+      early,
     };
 
-    const laid = { now: false };
+    const shown = { now: false };
 
     const drawnOn = Effect.suspend(() => {
-      if (laid.now) return Effect.void;
-      laid.now = true;
+      if (shown.now) return Effect.void;
+      shown.now = true;
 
       return Effect.andThen(
         movedBy(rows, keys, () => {
@@ -1771,8 +1783,8 @@ function written<Row extends object, Change, Input, Answer>(
     });
 
     const undrawn = Effect.suspend(() => {
-      if (!laid.now) return Effect.void;
-      laid.now = false;
+      if (!shown.now) return Effect.void;
+      shown.now = false;
 
       return Effect.andThen(
         movedBy(rows, keys, () => {
@@ -1783,23 +1795,30 @@ function written<Row extends object, Change, Input, Answer>(
       );
     });
 
-    const stood = restored === undefined ? queue.options?.store?.stood : undefined;
-
     if (stood !== undefined) {
+      interrupted.undo = undrawn;
       yield* drawnOn;
-      yield* Effect.onInterrupt(stood, () => undrawn);
+      yield* stood;
+      early.now = false;
     }
 
-    const joined =
-      plan === undefined || asked === undefined
-        ? undefined
-        : joinedBy(rows, queue, plan.name, keys)?.joined({ input: asked });
+    const joined = yield* Effect.uninterruptible(
+      Effect.suspend(() => {
+        const joining =
+          plan === undefined || asked === undefined
+            ? undefined
+            : joinedBy(rows, queue, plan.name, keys)?.joined({ input: asked });
+
+        if (joining === undefined) return Effect.undefined;
+        interrupted.undo = Effect.void;
+
+        return Effect.as(Effect.andThen(joining.redrawn, undrawn), joining);
+      }),
+    );
 
     if (joined !== undefined) {
-      yield* undrawn;
-
       // SAFETY: a waiting write is joined only by a write of its own declaration, named alike, so it answers that declaration's answer.
-      return yield* joined as Effect.Effect<Answer>;
+      return yield* joined.answered as Effect.Effect<Answer>;
     }
 
     const askedAs = queue.options?.holder?.();
@@ -1844,6 +1863,8 @@ function written<Row extends object, Change, Input, Answer>(
     });
 
     yield* keep;
+
+    if (stood !== undefined) interrupted.undo = Effect.andThen(undrawn, unkeep);
 
     const turnsOn = [
       { keys, lastWrites: rows.lastWrites },
@@ -2080,25 +2101,28 @@ function written<Row extends object, Change, Input, Answer>(
             current.input = merged;
             waiting.entry = { ...kept, input: encoded };
 
-            return Effect.gen(function* () {
-              yield* Effect.uninterruptible(
-                Effect.suspend(() =>
-                  outbox !== undefined && out.kept ? outbox.replaced(waiting.entry) : Effect.void,
-                ),
-              );
-              yield* movedBy(rows, keys, () => {
-                write.change = declaration.change(current.input);
-              });
-              yield* Effect.forEach(besides, (beside) => beside.redrawn(current.input), {
-                discard: true,
-              });
-              yield* movedTo(queue, queue.waiting);
+            return {
+              redrawn: Effect.gen(function* () {
+                yield* Effect.uninterruptible(
+                  Effect.suspend(() =>
+                    outbox !== undefined && out.kept ? outbox.replaced(waiting.entry) : Effect.void,
+                  ),
+                );
+                yield* movedBy(rows, keys, () => {
+                  write.change = declaration.change(current.input);
+                });
+                yield* Effect.forEach(besides, (beside) => beside.redrawn(current.input), {
+                  discard: true,
+                });
+                yield* movedTo(queue, queue.waiting);
+              }),
+              answered: Effect.gen(function* () {
+                if (plan.holds?.(asked) !== true) return plan.queued(asked);
+                const answer = yield* Deferred.await(heard);
 
-              if (plan.holds?.(asked) !== true) return plan.queued(asked);
-              const answer = yield* Deferred.await(heard);
-
-              return joinable.letGo ? plan.queued(asked) : answer;
-            });
+                return joinable.letGo ? plan.queued(asked) : answer;
+              }),
+            };
           },
         };
 
@@ -2115,6 +2139,8 @@ function written<Row extends object, Change, Input, Answer>(
 
     return yield* Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
+        interrupted.undo = Effect.void;
+
         const heardAs = (waiting: QueuedWrite<Input, Answer>) =>
           waiting.holds?.(input) === true && restored === undefined
             ? restore(Deferred.await(heard))
@@ -2187,7 +2213,7 @@ function written<Row extends object, Change, Input, Answer>(
         );
       }),
     );
-  });
+  }).pipe(Effect.onInterrupt(() => Effect.suspend(() => interrupted.undo)));
 }
 
 function requeued(

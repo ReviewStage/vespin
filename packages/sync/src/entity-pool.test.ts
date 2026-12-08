@@ -353,6 +353,111 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
+function renamedOver(store: PoolStore, answers: "renamed" | "unanswered" = "renamed") {
+  return Effect.gen(function* () {
+    const sent: string[] = [];
+
+    const rename: WriteDeclaration<Row, FieldChange<Row>, string, string> = {
+      kind: ROW,
+      keys: () => ["1"],
+      change: (name) => () => ({ name }),
+      send: (name) =>
+        Effect.sync(() => {
+          sent.push(name);
+
+          return answers === "renamed"
+            ? { answer: "renamed", txid: undefined }
+            : { refused: "not renamed", unanswered: true as const };
+        }),
+      queue: {
+        name: "rename",
+        input: Schema.String,
+        queued: () => "waits",
+        coalesced: (_queued, next) => next,
+      },
+    };
+
+    const pool = yield* entityPool({
+      mintKey: () => "key-new",
+      replayedForMs: Number.POSITIVE_INFINITY,
+      replayRefused: Effect.void,
+      store,
+    });
+
+    const list = yield* standing(pool);
+    yield* list.rows.answer([{ id: "1", name: "Triage", runs: 0 }]);
+
+    const laidBack = pool.requeue(
+      [{ name: "rename", key: "key-kept", input: "Invites", laidAt: 0 }],
+      [anyWrite(rename)],
+    );
+
+    return { pool, rename, list, sent, laidBack };
+  });
+}
+
+const OUTBOX_UNHEARD = {
+  added: () => Effect.void,
+  removed: () => Effect.void,
+  replaced: () => Effect.void,
+};
+
+it.effect("a write drawn before the store stood and then let go leaves nothing drawn", () =>
+  Effect.gen(function* () {
+    const { pool, rename, list } = yield* renamedOver({
+      outbox: { ...OUTBOX_UNHEARD, added: () => Effect.never },
+      stood: Effect.void,
+    });
+
+    const renamed = yield* Effect.forkChild(pool.write(rename, "Invitations"));
+    yield* settled;
+    yield* Fiber.interrupt(renamed);
+
+    assert.deepEqual(list.rows.rows(), [{ id: "1", name: "Triage", runs: 0 }]);
+  }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "a write drawn before the store stood that joins one laid back from it stays drawn as it joins",
+  () =>
+    Effect.gen(function* () {
+      const stood = yield* Deferred.make<void>();
+      const replacing = yield* Deferred.make<void>();
+
+      const { pool, rename, list, laidBack } = yield* renamedOver({
+        outbox: { ...OUTBOX_UNHEARD, replaced: () => Deferred.await(replacing) },
+        stood: Deferred.await(stood),
+      });
+
+      yield* Effect.forkChild(pool.write(rename, "Invitations"));
+      yield* settled;
+      yield* laidBack;
+      yield* Deferred.succeed(stood, undefined);
+      yield* settled;
+      const joining = list.rows.rows();
+      yield* Deferred.succeed(replacing, undefined);
+
+      assert.deepEqual(joining, [{ id: "1", name: "Invitations", runs: 0 }]);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "a write laid back from the store after a write that no longer waits on it is drawn over it, as it is sent after it",
+  () =>
+    Effect.gen(function* () {
+      const { pool, rename, list, sent, laidBack } = yield* renamedOver(
+        { outbox: OUTBOX_UNHEARD, stood: Effect.void },
+        "unanswered",
+      );
+
+      yield* pool.write(rename, "Invitations");
+      yield* laidBack;
+
+      assert.deepEqual(sent, ["Invitations"]);
+      assert.deepEqual(list.rows.rows(), [{ id: "1", name: "Invites", runs: 0 }]);
+    }).pipe(Effect.scoped),
+);
+
 it.effect(
   "writes laid back from the store wait to be sent again however many there are, so laying them back sends none, and a newer write on their row waits behind them",
   () =>

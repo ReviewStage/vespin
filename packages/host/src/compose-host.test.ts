@@ -582,7 +582,7 @@ describe("the account's local database", () => {
       ).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
   );
 
-  it.effect("lets writes go unkept once one waited out a local database that never opens", () =>
+  it.effect("sends writes at once after one waited out a local database that never opens", () =>
     Effect.scoped(
       Effect.gen(function* () {
         const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
