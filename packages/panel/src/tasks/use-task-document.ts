@@ -36,6 +36,12 @@ export interface TaskDocument {
   readonly applied: boolean;
 }
 
+function storedOutranks(stored: Task, held: Task | undefined, heldLive: boolean): boolean {
+  if (held === undefined || stored.updatedAt > held.updatedAt) return true;
+
+  return stored.updatedAt === held.updatedAt && !heldLive;
+}
+
 function drawnDocument(
   held: HeldTask | undefined,
   heldLive: boolean,
@@ -47,8 +53,7 @@ function drawnDocument(
     return { read: { rows: held }, local: false, from: undefined, applied };
   }
 
-  const fromDevice =
-    stored !== undefined && (held === undefined || stored.updatedAt >= held.task.updatedAt);
+  const fromDevice = stored !== undefined && storedOutranks(stored, held?.task, heldLive);
 
   if (fromDevice) {
     return { read: { rows: { task: stored } }, local: true, from: FIRST_DRAW.STORED, applied };

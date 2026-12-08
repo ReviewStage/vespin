@@ -45,6 +45,7 @@ const FAILED = "failed";
 const HELD_COMMENTS = {
   NONE: "none",
   KEPT: "kept",
+  KEPT_ELSEWHERE: "keptElsewhere",
   ANSWERED: "answered",
   REFUSED: "refused",
 } as const;
@@ -61,12 +62,18 @@ function heldAnswer(held: HeldComments) {
       return {
         [TASK_ID]: { rows: [thread(ANSWERED)], kept: true },
       } satisfies Record<string, HeldThreads>;
+    case HELD_COMMENTS.KEPT_ELSEWHERE:
+      return {
+        [TASK_ID]: { rows: [{ ...thread(ANSWERED), id: OTHER_THREAD_ID }], kept: true },
+      } satisfies Record<string, HeldThreads>;
     case HELD_COMMENTS.ANSWERED:
       return { [TASK_ID]: { rows: [thread(ANSWERED)] } } satisfies Record<string, HeldThreads>;
     case HELD_COMMENTS.REFUSED:
       return { [TASK_ID]: { failed: true } } satisfies Record<string, HeldThreads>;
   }
 }
+
+const OTHER_THREAD_ID = "5b8e2d47-1c9f-4a36-b0e2-7f4d9c1a3e58";
 
 const PAGE_ID = "7c2e9a41-3b5d-4f6e-8a1c-9d0b2e4f6a85";
 
@@ -200,6 +207,14 @@ test.each([
   },
   {
     applied: true,
+    held: HELD_COMMENTS.KEPT_ELSEWHERE,
+    shownFirst: false,
+    onPage: false,
+    drawn: ANSWERED,
+    recorded: [{ source: SURFACE_SOURCE.MIXED }],
+  },
+  {
+    applied: true,
     held: HELD_COMMENTS.ANSWERED,
     shownFirst: false,
     onPage: false,
@@ -215,7 +230,7 @@ test.each([
     recorded: [],
   },
 ])(
-  "a task's comments, and a page's, draw the threads the device keeps over a held read the device kept too, once the host applied sync-tasks, and the held read's live answer or refusal over them (applied: $applied, shown first: $shownFirst, on a page: $onPage, drawn: $drawn)",
+  "a task's comments, and a page's, draw the threads the device keeps over a held read the device kept too where they hold its every thread, once the host applied sync-tasks, and the held read's live answer or refusal over them (applied: $applied, shown first: $shownFirst, on a page: $onPage, drawn: $drawn)",
   async ({ applied, held, shownFirst, onPage, drawn, recorded }) => {
     const spans: PanelSpan[] = [];
     uninstall = installSurfaceOpenRecorder((span) => spans.push(span), SURFACE_PLATFORM.WEB);

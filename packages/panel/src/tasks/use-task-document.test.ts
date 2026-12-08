@@ -51,12 +51,15 @@ function described(body: string, updatedAt: number): Task {
   return { ...DOCUMENT_TASK, updatedAt, description: { ...DOCUMENT_TASK.description, body } };
 }
 
-function mountDocument(applied: boolean, held: Task | undefined) {
+function mountDocument(applied: boolean, held: Task | undefined, kept: boolean | undefined) {
   const document = stateWith(
     { [SYNC_FAMILY.TASKS.switch]: true },
     {
       syncApplied: applied ? [SYNC_FAMILY.TASKS.switch] : [],
-      [LIVE_READ.HELD_TASK]: held === undefined ? {} : { [held.id]: { rows: { task: held } } },
+      [LIVE_READ.HELD_TASK]:
+        held === undefined
+          ? {}
+          : { [held.id]: { rows: { task: held }, ...(kept === true && { kept }) } },
       [LIVE_READ.POOL_ROWS]: {
         [POOL_KIND.TASK_RECORD]: {
           [POOL_INDEX.TASK]: { [DOCUMENT_TASK.id]: { rows: [described(KEPT, 2)] } },
@@ -89,14 +92,15 @@ function mountDocument(applied: boolean, held: Task | undefined) {
 }
 
 test.each([
-  { applied: true, held: undefined, drawn: KEPT },
-  { applied: false, held: undefined, drawn: READING },
-  { applied: true, held: described(ANSWERED, 2), drawn: KEPT },
-  { applied: true, held: described(ANSWERED, 3), drawn: ANSWERED },
+  { applied: true, held: undefined, kept: undefined, drawn: KEPT },
+  { applied: false, held: undefined, kept: undefined, drawn: READING },
+  { applied: true, held: described(ANSWERED, 2), kept: true, drawn: KEPT },
+  { applied: true, held: described(ANSWERED, 2), kept: undefined, drawn: ANSWERED },
+  { applied: true, held: described(ANSWERED, 3), kept: true, drawn: ANSWERED },
 ])(
-  "a task's description draws the row the device keeps once the host applied sync-tasks, ties included, and its held read's answer only when that is newer (applied: $applied, drawn: $drawn)",
-  async ({ applied, held, drawn }) => {
-    const shown = mountDocument(applied, held);
+  "a task's description draws the row the device keeps once the host applied sync-tasks, over a held read the device kept at the same time, and its held read's answer when that is live or newer (applied: $applied, held kept: $kept, drawn: $drawn)",
+  async ({ applied, held, kept, drawn }) => {
+    const shown = mountDocument(applied, held, kept);
 
     await vi.waitFor(() => assert.equal(shown.textContent, drawn));
   },

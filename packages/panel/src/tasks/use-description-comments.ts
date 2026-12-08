@@ -70,6 +70,16 @@ function ownsThread(subject: CommentSubject, row: StoredThread): boolean {
   return row.taskId === subject.taskId && row.page?.id === subject.pageId;
 }
 
+function coversEvery(
+  stored: readonly DescriptionCommentThread[],
+  held: readonly DescriptionCommentThread[] | undefined,
+): boolean {
+  if (held === undefined) return true;
+  const ids = new Set(stored.map((thread) => thread.id));
+
+  return held.every((thread) => ids.has(thread.id));
+}
+
 function storedThreads(
   rows: readonly StoredThread[],
   subject: CommentSubject | undefined,
@@ -106,7 +116,7 @@ function useDrawnComments(subject: CommentSubject | undefined): DrawnComments {
   const refused = isError || standing === HELD_STANDING.NEVER_FAILED;
 
   return useMemo(() => {
-    if (stored !== undefined && !refused && !heldLive) {
+    if (stored !== undefined && !refused && !heldLive && coversEvery(stored, rows)) {
       return {
         threads: stored,
         read: true,
