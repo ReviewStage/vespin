@@ -1,13 +1,13 @@
 import type { InboxAnyHolder } from "@repo/features/inbox-list-model";
 import { CHAT_PINS_TAB_WORDS } from "@repo/features/manager-chat-view";
-import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { SURFACE_KIND } from "@repo/features/surface-open";
 import { EmptyState } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { useMutation } from "@tanstack/react-query";
-import { managerChatPinsQuery, managerChatPinsRetryMutation, useHeld } from "../live-reads.js";
 import { PinnedThreadCards } from "./inbox-feed.js";
+import { useMessagesOpenSpan } from "./thread-rows.js";
 import { TranscriptReadFailed } from "./transcript-read-failed.js";
 import type { AgentsControl } from "./use-agents.js";
+import { usePinnedThreads } from "./use-pinned-threads.js";
 import type { HeldTaskInboxControl } from "./use-task-inbox.js";
 import type { TasksControl } from "./use-tasks-tab.js";
 
@@ -18,6 +18,7 @@ export function ManagerChatPinsTab({
   holder,
   managerId,
   workspaceId,
+  shown,
 }: {
   tasks: TasksControl;
   agents: AgentsControl;
@@ -25,19 +26,24 @@ export function ManagerChatPinsTab({
   holder: InboxAnyHolder;
   managerId: string;
   workspaceId: string;
+  shown: boolean;
 }): React.JSX.Element | null {
-  const read = useHeld(managerChatPinsQuery(managerId));
-  const { mutate: retry } = useMutation(managerChatPinsRetryMutation());
-  const threads = heldValue(read)?.threads;
+  const { threads, failed, failedWith, retry, fromDevice, heldSome, heldNewest } =
+    usePinnedThreads(managerId);
 
-  if (read.standing === HELD_STANDING.NEVER_FAILED) {
+  useMessagesOpenSpan({
+    shown,
+    subject: managerId,
+    kind: SURFACE_KIND.PINS,
+    switched: fromDevice,
+    heldSome,
+    heldNewest,
+    rows: threads?.length ?? 0,
+  });
+
+  if (failed) {
     return (
-      <TranscriptReadFailed
-        failedWith={read.cause}
-        agentId={managerId}
-        onRetry={() => retry({ agentId: managerId })}
-        centered
-      />
+      <TranscriptReadFailed failedWith={failedWith} agentId={managerId} onRetry={retry} centered />
     );
   }
 

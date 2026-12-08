@@ -14,6 +14,7 @@ export const SURFACE_KIND = {
   CHAT: "chat",
   THREAD: "thread",
   THREADS: "threads",
+  PINS: "pins",
   INBOX: "inbox",
   TASK: "task",
   COMMENTS: "comments",

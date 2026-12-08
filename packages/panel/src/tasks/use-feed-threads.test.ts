@@ -2,17 +2,11 @@
 
 import assert from "node:assert/strict";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
-import { INBOX_MESSAGE_AUTHOR, INBOX_REPLY } from "@repo/features/inbox-wire";
+import { INBOX_REPLY } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { ACT_KIND } from "@repo/host/acts";
-import {
-  POOL_INDEX,
-  POOL_KIND,
-  type PoolKindRows,
-  type PoolRowsOlder,
-  UNSEQUENCED,
-} from "@repo/host/pool-rows";
+import { POOL_INDEX, POOL_KIND, type PoolRowsOlder, UNSEQUENCED } from "@repo/host/pool-rows";
 import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, test, vi } from "vitest";
@@ -25,88 +19,22 @@ import {
   withQueryClient,
   writeAppState,
 } from "../testing/copy-feedback.js";
+import {
+  type DrawnThreadRow,
+  messageRow as message,
+  threadRow as thread,
+} from "../testing/manager-threads.js";
 import { type FeedThreads, useFeedThreads } from "./use-feed-threads.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
 }
 
-type Thread = PoolKindRows[typeof POOL_KIND.MANAGER_THREAD];
-
-type Message = Thread["root"];
-
-const MANAGER = "manager-release";
+type Thread = DrawnThreadRow;
 
 const READER = "user-dana";
 
 const document = signedInAs({ id: READER, email: "dana@example.com", name: "Dana" });
-
-function message(id: string, seq: number, threadRoot: string | null = null): Message {
-  return {
-    id,
-    itemId: null,
-    agentId: MANAGER,
-    chatId: `chat-${id}`,
-    seq,
-    clientKey: `key-${id}`,
-    author: INBOX_MESSAGE_AUTHOR.AGENT,
-    userId: null,
-    name: "Release manager",
-    text: `message ${id}`,
-    ask: null,
-    answers: null,
-    addresseeId: null,
-    addresseeName: null,
-    attachments: [],
-    threadRoot,
-    broadcast: false,
-    turnId: null,
-    lineId: null,
-    growing: false,
-    createdAt: 1_800_000_000_000 + seq,
-    editedAt: null,
-    reactionKinds: [],
-    reactionCounts: [],
-    reactionsReacted: [],
-    reactionEmoji: [],
-    reactorKinds: [],
-    reactorNames: [],
-    reactorUserIds: [],
-    pinnedAt: null,
-    pinnedByName: null,
-    thread: null,
-    slackMirrored: false,
-    files: [],
-    topLevel: threadRoot === null,
-  };
-}
-
-function thread(root: string, replies: readonly Message[]): Thread {
-  const latestSeq = Math.max(
-    1,
-    ...replies.flatMap((reply) => (reply.seq === UNSEQUENCED ? [] : [reply.seq])),
-  );
-
-  return {
-    id: root,
-    rootMessageId: root,
-    agentId: MANAGER,
-    rootId: `chat-${root}`,
-    rootSeq: 1,
-    latestSeq,
-    replyCount: replies.length,
-    managerTitle: "Release manager",
-    managerFace: null,
-    lastActivityAt: latestSeq,
-    unread: true,
-    readThrough: null,
-    markedUnread: false,
-    remindAt: null,
-    remindThrough: null,
-    root: message(root, 1),
-    replies,
-  };
-}
 
 const replies = [2, 3, 4, 5].map((seq) => message(`r${seq}`, seq, "chat-one"));
 
