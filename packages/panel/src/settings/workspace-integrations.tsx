@@ -19,6 +19,7 @@ import {
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING } from "@repo/host/held-read";
+import { EXPERIMENT } from "@repo/settings";
 import type { SettingsSubPage } from "@repo/settings/settings-views";
 import {
   BUTTON_VARIANT,
@@ -49,10 +50,12 @@ import {
   workspaceIntegrationsQuery,
   workspaceIntegrationsRetryMutation,
 } from "../live-reads.js";
+import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import { useRefusalToast } from "./instant-writes.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { SECTION as SECTION_HEAD, settingsSectionHead } from "./settings-sections.js";
 import { AddSlackChannel, SlackBotChannelRows } from "./slack-bot-channels.js";
+import { SlackConfigTokenSection } from "./slack-config-token.js";
 import {
   GitHubAccountRows,
   listedAccounts,
@@ -458,6 +461,7 @@ function SlackPage({
 }): React.JSX.Element {
   const channels = useSlackChannels(workspace, slack);
   const [addRefusal, setAddRefusal] = useState<string>();
+  const managerApps = useWorkspaceExperiment(workspace.id, EXPERIMENT.MANAGER_SLACK_APPS);
   const { team } = slack;
 
   if (team === undefined) {
@@ -482,6 +486,7 @@ function SlackPage({
           )}
         />
       </SettingsSection>
+      {managerApps ? <SlackConfigTokenSection workspaceId={workspace.id} /> : null}
       {manages ? (
         <>
           <SettingsSection

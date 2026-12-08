@@ -192,6 +192,8 @@ export const HOSTED_SERVICE_PATH = {
   WORKSPACE_SLACK_BOT_NOTIFICATIONS: "/api/workspaces/slack-bot/notifications",
   WORKSPACE_SLACK_BOT_REPOSITORY: "/api/workspaces/slack-bot/repository",
   WORKSPACE_SLACK_BOT_CHANNEL: "/api/workspaces/slack-bot/channel",
+  SLACK_CONFIG_TOKEN: "/api/workspaces/slack-config-token",
+  SLACK_CONFIG_TOKEN_REMOVE: "/api/workspaces/slack-config-token/remove",
   SENTRY_INSTALLED: "/api/triggers/sentry/installed",
   WORKSPACES_RENAME: "/api/workspaces/rename",
   WORKSPACES_SLUG_SET: "/api/workspaces/slug/set",

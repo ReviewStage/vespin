@@ -152,6 +152,9 @@ export type AccountAsksClient = Pick<
   | "removeAllowedCommand"
   | "saveGitHubToken"
   | "removeGitHubToken"
+  | "readSlackConfigToken"
+  | "saveSlackConfigToken"
+  | "removeSlackConfigToken"
   | "forgetMemory"
   | "saveMemory"
   | "readSound"
@@ -775,6 +778,9 @@ function actsOf(
       memorySave((save) => asked(client.saveMemory(save)), { pool, made: memoriesMade }),
       { read: (save) => Effect.sync(() => memorySaved(dependencies, memoriesMade, save)) },
     ),
+    SLACK_CONFIG_TOKEN_READ: (read) => asked(client.readSlackConfigToken(read)),
+    SLACK_CONFIG_TOKEN_SAVE: (save) => asked(client.saveSlackConfigToken(save)),
+    SLACK_CONFIG_TOKEN_REMOVE: (removal) => asked(client.removeSlackConfigToken(removal)),
     SOUND_READ: (read) => asked(client.readSound(read)),
     SOUND_ADD: soundAdd,
     SOUND_RENAME: declaredWrite(
