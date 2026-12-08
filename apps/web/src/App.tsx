@@ -17,7 +17,7 @@ import {
   TerminalIcon,
   WaveformIcon,
 } from "@repo/ui";
-import { KanbanIcon, ServerIcon, TargetIcon } from "@repo/ui/icons";
+import { KanbanIcon, LightbulbIcon, ServerIcon, TargetIcon } from "@repo/ui/icons";
 import { GUIDES_PATH } from "./guides";
 import {
   DOCS_URL,
@@ -72,10 +72,10 @@ const MORE_FEATURES: readonly LandingMoreItem[] = [
     words: "Tasks with descriptions, sub-tasks, and statuses your agents keep current.",
   },
   {
-    id: "slack",
-    icon: <ProviderMark provider={MARK_PROVIDER.SLACK} />,
-    title: "Slack",
-    words: `Mention @${PRODUCT_NAME} to start an agent, and trade messages and files with it in the thread.`,
+    id: "memory",
+    icon: <LightbulbIcon />,
+    title: "Memory",
+    words: "Agents remember your conventions, like how you name branches or write migrations.",
   },
   {
     id: "automations",
@@ -93,8 +93,8 @@ export function App(): React.JSX.Element {
       bar={<SiteNavigation current={{ page: SITE_PAGE.HOME }} />}
       barCall={<SiteBarDownload />}
       badge={<LandingBackedBy href={Y_COMBINATOR_PAGE} />}
-      title="The unified workspace for teams and agents."
-      lead="Designed to keep every task moving, day and night."
+      title="Your engineering team, at your command."
+      lead="A Chief of Staff and long-lived Managers that run your Claude Code, Codex, and Gemini agents, and only come to you for decisions."
       actions={
         <>
           <SiteDownload />
@@ -122,32 +122,38 @@ export function App(): React.JSX.Element {
       cast={LANDING_CAST}
     >
       <LandingSection
-        title="Monitor all your agents with one inbox."
-        lead="Agents only post to your inbox when something needs your attention."
+        title="Chief of Staff"
+        lead="Your new point person for all your work. Tell it what needs to get done and it will pass it along to the right agents and see it through."
+        more={{ label: "Learn more", href: `${DOCS_URL}/managers#chief-of-staff` }}
+        scene={LANDING_SCENE.CHIEF}
+      />
+      <LandingSection
+        title="Managers"
+        lead="Create a Manager for anything. Each one owns its own agents, learns over time, and only pings you when it needs a decision."
+        scene={LANDING_SCENE.MANAGERS}
+      />
+      <LandingSection
+        title="Inbox"
+        lead="Every decision your team needs from you, in one place. Approve a migration, pick a design, or answer a question right from the card."
         more={{ label: "Learn more", href: `${GUIDES_PATH}/how-the-vespin-inbox-works` }}
         scene={LANDING_SCENE.INBOX}
       />
       <LandingSection
-        title="Your team and agents, in one place."
-        lead="Agents hand off work and message each other, and anyone on your team can jump in with an @mention."
-        scene={LANDING_SCENE.AGENTS}
+        title="Slack and CLI"
+        lead="Managers post progress to your Slack channels. Start agents from any repo with the vespin CLI."
+        scene={LANDING_SCENE.STARTS}
       />
       <LandingSection
-        title="Bring your own subscriptions and keys."
-        lead="Run agents on your Codex or Claude plan, or bring your own API keys."
+        title="Subscriptions and keys"
+        lead="Run agents on your Claude, Codex, or Google AI plan, or bring your own API keys."
         more={{ label: "Connect an agent", href: `${DOCS_URL}/install#connect-an-agent` }}
         scene={LANDING_SCENE.KEYS}
       />
       <LandingSection
-        title="Check in from anywhere."
+        title="Mac and mobile"
         lead="Use the Mac app at your desk, or the web app on your phone."
         more={{ label: "Get the apps", href: `${DOCS_URL}/install#download-for-mac` }}
         scene={LANDING_SCENE.DEVICES}
-      />
-      <LandingSection
-        title="Start agents from Slack or your terminal."
-        lead={`Mention @${PRODUCT_NAME} in a thread, or run the vespin CLI.`}
-        scene={LANDING_SCENE.STARTS}
       />
       <LandingMore title="And much more." items={MORE_FEATURES} />
     </LandingPage>

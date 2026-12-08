@@ -55,8 +55,8 @@ function Landing(): React.JSX.Element {
     <LandingPage
       bar={<Bar />}
       badge={<LandingBackedBy href="https://www.ycombinator.com/companies" />}
-      title="The unified workspace for teams and agents."
-      lead="Designed to keep every task moving, day and night."
+      title="Your engineering team, at your command."
+      lead="A Chief of Staff and long-lived Managers that run your Claude Code, Codex, and Gemini agents, and only come to you for decisions."
       actions={<Button variant={BUTTON_VARIANT.PRIMARY}>Download for Mac</Button>}
       close={{
         title: "Free and open source.",
@@ -66,13 +66,18 @@ function Landing(): React.JSX.Element {
       footer={<Foot />}
     >
       <LandingSection
-        title="Monitor all your agents with one inbox."
-        lead="Agents only post to your inbox when something needs your attention."
+        title="Chief of Staff"
+        lead="Your new point person for all your work. Tell it what needs to get done and it will pass it along to the right agents and see it through."
+        scene={LANDING_SCENE.CHIEF}
+      />
+      <LandingSection
+        title="Inbox"
+        lead="Every decision your team needs from you, in one place. Approve a migration, pick a design, or answer a question right from the card."
         scene={LANDING_SCENE.INBOX}
       />
       <LandingSection
-        title="Bring your own subscriptions and keys."
-        lead="Run agents on your Codex or Claude plan, or bring your own API keys."
+        title="Subscriptions and keys"
+        lead="Run agents on your Claude, Codex, or Google AI plan, or bring your own API keys."
         scene={LANDING_SCENE.KEYS}
         aside={
           <LandingFacts
@@ -83,15 +88,15 @@ function Landing(): React.JSX.Element {
               },
               {
                 title: `Nothing billed by ${PRODUCT_NAME}`,
-                detail: "Anthropic or OpenAI bills your plan or key for model calls.",
+                detail: "Anthropic, OpenAI, or Google bills your plan or key for model calls.",
               },
             ]}
           />
         }
       />
       <LandingSection
-        title="Start agents from Slack or your terminal."
-        lead={`Mention @${PRODUCT_NAME} in a thread, or run the vespin CLI.`}
+        title="Slack and CLI"
+        lead="Managers post progress to your Slack channels. Start agents from any repo with the vespin CLI."
         scene={LANDING_SCENE.STARTS}
       />
       <LandingMore
