@@ -1,4 +1,5 @@
 import { HOSTED_API_ERROR } from "@repo/features";
+import type { TranscriptHead } from "@repo/features/agent-transcript-live";
 import type { AgentOlderAnswer } from "@repo/features/agent-wire";
 import { LIVE_POLL_URL, type SealedLiveQueryWire } from "@repo/features/live-wire";
 import {
@@ -96,6 +97,7 @@ export function transcriptRead() {
   };
 
   const turned = new Map<string, string>();
+  const heads = new Map<string, TranscriptHead>();
 
   const turnsOf = (agentId: string) => {
     const status = turned.get(agentId);
@@ -120,8 +122,10 @@ export function transcriptRead() {
     const parts = window.map((row) => partRow(row.id));
     const at = { next: `${top}:${newest}`, ...(whole ? undefined : { past: cursor }) };
     const digest = versionOf(agentId);
+    const head = heads.get(agentId);
 
     return {
+      ...(head === undefined ? undefined : { head }),
       url: LIVE_POLL_URL,
       queries: {
         messages: { capability: LIVE_POLL_URL, queryFingerprint: LIVE_POLL_URL, expiresAt: 0 },
@@ -244,6 +248,10 @@ export function transcriptRead() {
         held = undefined;
         Deferred.doneUnsafe(release, Effect.void);
       });
+    },
+    head: (agentId: string, head: TranscriptHead) => {
+      heads.set(agentId, head);
+      wake(agentId);
     },
     turn: (agentId: string, status: string) => {
       turned.set(agentId, status);

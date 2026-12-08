@@ -47,7 +47,7 @@ import {
   type PoolRowsKey,
   type PoolThreadKey,
 } from "./pool-rows.js";
-import type { TurnsPool } from "./turns-pool.js";
+import { TRANSCRIPT_HEAD, type TranscriptHeadRow, type TurnsPool } from "./turns-pool.js";
 
 type RowRefs = Readonly<Record<string, Ref<unknown>>>;
 
@@ -106,6 +106,10 @@ const POOL_KINDS = {
       [POOL_INDEX.TASK]: fieldIs<DescriptionDraft>("id"),
       [POOL_INDEX.WHOLE]: () => ({ matches: () => true }),
     },
+  },
+  [POOL_KIND.TRANSCRIPT_HEAD]: {
+    kind: TRANSCRIPT_HEAD,
+    indexes: { [POOL_INDEX.AGENT]: fieldIs<TranscriptHeadRow>("id") },
   },
 } as const satisfies {
   readonly [Kind in Exclude<
@@ -272,6 +276,24 @@ function indexedOf<Row extends PoolRow, Index extends string>(
   );
 }
 
+function headsOf(
+  pool: EntityPool,
+  turns: TurnsPool,
+  agentId: string,
+  answers: HeldAnswers<readonly PoolRow[]>,
+): Effect.Effect<void> {
+  const declared = POOL_KINDS[POOL_KIND.TRANSCRIPT_HEAD];
+
+  return followedOf<TranscriptHeadRow>(
+    (answered) =>
+      Effect.andThen(
+        turns.headsStood,
+        followedOnce(pool, declared, declared.indexes[POOL_INDEX.AGENT](agentId), answered),
+      ),
+    answers,
+  );
+}
+
 function followed(
   dependencies: PoolRowsDependencies,
   key: PoolRowsKey,
@@ -289,6 +311,10 @@ function followed(
       return indexedOf(pool, POOL_KINDS[key.kind], key.index, key.value, answers);
     case POOL_KIND.DESCRIPTION_DRAFT:
       return indexedOf(pool, POOL_KINDS[key.kind], key.index, key.value, answers);
+    case POOL_KIND.TRANSCRIPT_HEAD:
+      return turns === undefined
+        ? Effect.sync(() => answers.answered([]))
+        : headsOf(pool, turns, key.value, answers);
     case POOL_KIND.MESSAGE:
       return messages === undefined
         ? Effect.sync(() => answers.answered([]))

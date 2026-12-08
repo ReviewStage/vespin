@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
-import { AGENT_CURSOR_START } from "@repo/features/agent-wire";
+import { AGENT_CURSOR_START, AGENT_STATUS } from "@repo/features/agent-wire";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { type CollectionsStore, entityPool, rowOf } from "@repo/sync";
 import { nodeKeptCollections } from "@repo/sync/testing";
@@ -15,7 +15,13 @@ import { OLDER_PAGE, type OlderPage, POOL_INDEX, POOL_KIND } from "./pool-rows.j
 import { heldPoolRows } from "./pool-rows-read.js";
 import { SWITCHED_STORED } from "./sync-switches.js";
 import { transcriptRead, windowRow } from "./testing/transcript-read.js";
-import { type PooledTurn, TURN, turnsPool } from "./turns-pool.js";
+import {
+  type PooledTurn,
+  TRANSCRIPT_HEAD,
+  type TranscriptHeadRow,
+  TURN,
+  turnsPool,
+} from "./turns-pool.js";
 
 const AGENT = "agent-a";
 
@@ -698,5 +704,85 @@ it.effect(
       assert.deepEqual(yield* Queue.take(told), ["agent-a-3", "agent-a-2", "agent-a-1"]);
       yield* Scope.close(holding, Exit.void);
       yield* reopened.close;
+    }),
+);
+
+it.effect(
+  "an agent's transcript read keeps its head on the device, drawn on the next open before any read answers, until the agent is forgotten",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const read = transcriptRead();
+      const head = { status: AGENT_STATUS.RUNNING, title: "Fix the refresh" };
+      read.serve(AGENT, rowsOf(1, 3));
+      read.head(AGENT, head);
+      const seeded = yield* opened(file, read);
+      yield* seeded.drawnUntil(AGENT, reaches("agent-a-3"));
+      yield* seeded.close;
+
+      const silent = { ...read, seal: () => Effect.never };
+      const reopened = yield* opened(file, silent);
+      const told = yield* Queue.unbounded<readonly TranscriptHeadRow[]>();
+
+      const reads = yield* heldPoolRows({
+        accountId: () => undefined,
+        pool: reopened.pool,
+        turns: reopened.turns,
+        gate: () => true,
+        tell: (held) => {
+          // SAFETY: what a transcript head index draws is that kind's rows.
+          const rows = held[POOL_KIND.TRANSCRIPT_HEAD]?.[POOL_INDEX.AGENT]?.[AGENT]?.rows as
+            | readonly TranscriptHeadRow[]
+            | undefined;
+
+          if (rows !== undefined) Queue.offerUnsafe(told, rows);
+        },
+      });
+
+      const holding = yield* Scope.make();
+      yield* Scope.provide(holding)(
+        reads.hold({ kind: POOL_KIND.TRANSCRIPT_HEAD, index: POOL_INDEX.AGENT, value: AGENT }),
+      );
+      yield* reads.open;
+
+      assert.deepEqual(yield* Queue.take(told), [{ id: AGENT, head }]);
+      yield* reopened.turns.forgetAgent(AGENT);
+      assert.deepEqual(yield* Queue.take(told), []);
+      yield* Scope.close(holding, Exit.void);
+      yield* reopened.close;
+    }),
+);
+
+it.effect(
+  "a device that forgets every transcript keeps no head, those only on its disk included",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const read = transcriptRead();
+      read.serve(AGENT, rowsOf(1, 3));
+      read.head(AGENT, { status: AGENT_STATUS.RUNNING, title: "Fix the refresh" });
+      const seeded = yield* opened(file, read);
+      yield* seeded.drawnUntil(AGENT, reaches("agent-a-3"));
+      yield* seeded.close;
+
+      const silent = { ...read, seal: () => Effect.never };
+      const cold = yield* opened(file, silent);
+      yield* cold.turns.forget;
+      yield* cold.close;
+
+      const again = yield* opened(file, silent);
+      yield* again.turns.headsStood;
+      const heads = yield* again.pool.collection(TRANSCRIPT_HEAD);
+
+      const all = createLiveQueryCollection({
+        query: (q) => q.from({ head: heads }),
+        startSync: true,
+        gcTime: 0,
+      });
+
+      yield* Effect.promise(() => all.preload());
+      assert.deepEqual(all.toArray, []);
+      yield* Effect.promise(() => all.cleanup());
+      yield* again.close;
     }),
 );

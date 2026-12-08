@@ -13,6 +13,7 @@ export const SWITCHED_STORED = {
   PLAN: { name: "plan", version: 1 },
   AGENT: { name: "agent", version: 1 },
   TURN: { name: "turn", version: 1 },
+  TRANSCRIPT_HEAD: { name: "transcriptHead", version: 1 },
 } as const satisfies Record<string, StoredKind>;
 
 const FAMILY_STORED = {
@@ -24,7 +25,7 @@ const FAMILY_STORED = {
     SWITCHED_STORED.AGENT,
   ],
   [SYNC_FAMILY.MESSAGES.switch]: [SWITCHED_STORED.MESSAGE, SWITCHED_STORED.PIN],
-  [SYNC_FAMILY.TRANSCRIPTS.switch]: [SWITCHED_STORED.TURN],
+  [SYNC_FAMILY.TRANSCRIPTS.switch]: [SWITCHED_STORED.TURN, SWITCHED_STORED.TRANSCRIPT_HEAD],
 } as const satisfies Record<SyncSwitch, readonly StoredKind[]>;
 
 const FAMILY_OF_STORED: ReadonlyMap<string, SyncSwitch> = new Map(
