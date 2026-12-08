@@ -7,9 +7,14 @@ import type { RepositoryCredential } from "./github-credential.js";
 import {
   COPY_OUTCOME,
   COPY_STATE,
+  type CopyPace,
+  copiesCleared,
   copiesStarted,
   copyCredentialsWritten,
+  copyPaced,
+  copyPaceFrom,
   copyProgress,
+  copyStalled,
   type RepositoryCopy,
 } from "./repository-copies.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
@@ -42,6 +47,7 @@ export interface AgentCopy {
   readonly copies: readonly AgentCopyRepository[];
   readonly startedAt: number;
   readonly credentialsAt: number;
+  readonly pace: CopyPace;
   readonly recorded: readonly string[];
   readonly done: boolean;
 }
@@ -156,6 +162,7 @@ export const agentCopyStarted = Effect.fn("web/agentCopyStarted")(function* (
     copies,
     startedAt: now.getTime(),
     credentialsAt: now.getTime(),
+    pace: copyPaceFrom(now.getTime()),
     recorded: [],
     done: false,
   } satisfies AgentCopy;
@@ -197,13 +204,23 @@ export const agentCopyPolled = Effect.fn("web/agentCopyPolled")(function* (copy:
     { discard: true },
   );
 
+  const pace = copyPaced(copy.pace, progress, now);
   const overran = now - copy.startedAt >= Duration.toMillis(AGENT_COPY.LIMIT);
+  const stalled = progress.state === COPY_STATE.RUNNING && copyStalled(pace, now);
+
+  if (overran || stalled) {
+    yield* Effect.logWarning(
+      `an agent's repository copy was stopped: ${overran ? "it overran" : "it stopped making progress"}`,
+    );
+    yield* copiesCleared(yield* Sandbox, place);
+  }
 
   return {
     ...copy,
     credentialsAt: renewed ? now : copy.credentialsAt,
+    pace,
     recorded: [...copy.recorded, ...fresh.map((each) => each.folder)],
-    done: progress.state !== COPY_STATE.RUNNING || overran,
+    done: progress.state !== COPY_STATE.RUNNING || overran || stalled,
   } satisfies AgentCopy;
 });
 
