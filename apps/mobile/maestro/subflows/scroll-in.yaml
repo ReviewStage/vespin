@@ -23,9 +23,8 @@ env:
             true: ${CLEAR == 'true'}
             visible: "Vertical scroll bar.*"
           commands:
-            - repeat:
-                times: 3
-                while:
+            - runFlow:
+                when:
                   notVisible:
                     text: "${ELEMENT}"
                     below: "Vertical scroll bar.*"
@@ -34,6 +33,11 @@ env:
                       start: "50%, 40%"
                       end: "50%, 55%"
                       duration: 1200
+            - waitForAnimationToEnd:
+                timeout: 5000
+            - assertVisible:
+                text: "${ELEMENT}"
+                below: "Vertical scroll bar.*"
       - runFlow:
           when:
             true: ${PARTIAL != 'true'}
