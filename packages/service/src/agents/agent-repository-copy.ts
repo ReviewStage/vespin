@@ -1,9 +1,15 @@
-import { hasRepository, readAgent } from "@repo/database/models/agent-store";
+import { type Agent, hasRepository, readAgent } from "@repo/database/models/agent-store";
 import { Sandbox, type SandboxRunning, UP_STATUSES } from "@repo/sandbox";
 import { Context, DateTime, Duration, Effect, Option } from "effect";
+import type { GitHubRepository } from "../core.js";
 import { afterResponse } from "../http/after-response.js";
 import { agentSandboxName } from "./agent-sandbox-open.js";
-import { launchFirewallSources } from "./coder-host/checkout.js";
+import {
+  deviceVmCredentialOf,
+  deviceVmRepositoryToken,
+  launchFirewallSources,
+} from "./coder-host/checkout.js";
+import { runsInDeviceVm } from "./machine/in-sandbox.js";
 import { firewallSessionOf } from "./machine/sandbox-checkout.js";
 import {
   COPY_OUTCOME,
@@ -116,6 +122,81 @@ const mintedFor = (workspaceId: string, repositories: readonly ConnectedReposito
     unreached,
   }));
 
+const DEVICE_VM_UNREACHED = "the VM's one GitHub token does not reach it";
+
+function copyOf(each: ConnectedRepository, repository: GitHubRepository): AgentCopyRepository {
+  return {
+    folder: workspaceFolderOf(repository.fullName),
+    url: `https://github.com/${repository.fullName}.git`,
+    branch: repository.defaultBranch,
+    fullName: each.fullName,
+    member: each.member,
+  };
+}
+
+const cloudCopy = (
+  agentId: string,
+  userId: string,
+  place: SandboxRunning,
+  workspaceId: string,
+  missing: readonly ConnectedRepository[],
+) =>
+  Effect.map(mintedFor(workspaceId, missing), ({ credentials, reached, unreached }) => ({
+    copies: reached.map(({ each, token }) => copyOf(each, token.repository)),
+    unreached,
+    armed: Effect.andThen(
+      credentialsKept(agentId, userId, place, credentials),
+      firewallWritten(agentId, userId, place),
+    ),
+    disarmed: credentialsKept(agentId, userId, place, []),
+  }));
+
+const deviceVmCopy = (
+  agent: Agent,
+  userId: string,
+  place: SandboxRunning,
+  missing: readonly ConnectedRepository[],
+) =>
+  Effect.gen(function* () {
+    const minted = yield* deviceVmRepositoryToken(
+      { userId, conversationId: agent.conversationId },
+      agent,
+    ).pipe(
+      Effect.catch((failure) =>
+        Effect.as(
+          Effect.logWarning(`a VM agent's one GitHub token was not minted: ${failure.reason}`),
+          Option.none(),
+        ),
+      ),
+    );
+
+    const covered = new Map(
+      Option.match(minted, { onNone: () => [], onSome: (token) => token.copies }).map(
+        (repository) => [workspaceFolderOf(repository.fullName), repository] as const,
+      ),
+    );
+
+    const copies = missing.flatMap((each) => {
+      const repository = covered.get(workspaceFolderOf(each.fullName));
+
+      return repository === undefined ? [] : [copyOf(each, repository)];
+    });
+
+    const unreached = missing.flatMap((each) =>
+      covered.has(workspaceFolderOf(each.fullName)) ? [] : [{ each, why: DEVICE_VM_UNREACHED }],
+    );
+
+    const armed = Option.isNone(minted)
+      ? Effect.void
+      : Effect.flatMap(Sandbox, (api) =>
+          sandboxFirewall(api).write(firewallSessionOf(place, userId), {
+            github: deviceVmCredentialOf(minted.value),
+          }),
+        );
+
+    return { copies, unreached, armed, disarmed: Effect.void };
+  });
+
 export const agentCopyStarted = Effect.fn("web/agentCopyStarted")(function* (
   agentId: string,
   userId: string,
@@ -142,17 +223,10 @@ export const agentCopyStarted = Effect.fn("web/agentCopyStarted")(function* (
   });
 
   if (missing.length === 0) return null;
-  const { credentials, reached, unreached } = yield* mintedFor(workspaceId, missing);
 
-  const copies = reached.map(
-    ({ each, token }): AgentCopyRepository => ({
-      folder: workspaceFolderOf(token.repository.fullName),
-      url: `https://github.com/${token.repository.fullName}.git`,
-      branch: token.repository.defaultBranch,
-      fullName: each.fullName,
-      member: each.member,
-    }),
-  );
+  const { copies, unreached, armed, disarmed } = runsInDeviceVm(agent.value)
+    ? yield* deviceVmCopy(agent.value, userId, place, missing)
+    : yield* cloudCopy(agentId, userId, place, workspaceId, missing);
 
   yield* Effect.forEach(
     unreached,
@@ -164,11 +238,10 @@ export const agentCopyStarted = Effect.fn("web/agentCopyStarted")(function* (
   if (copies.length === 0) return null;
   const now = yield* DateTime.nowAsDate;
 
-  yield* Effect.gen(function* () {
-    yield* credentialsKept(agentId, userId, place, credentials);
-    yield* firewallWritten(agentId, userId, place);
-    yield* copiesStarted(yield* Sandbox, place, run, copies);
-  }).pipe(Effect.onError(() => Effect.ignore(credentialsKept(agentId, userId, place, []))));
+  yield* Effect.andThen(
+    armed,
+    Effect.flatMap(Sandbox, (api) => copiesStarted(api, place, run, copies)),
+  ).pipe(Effect.onError(() => Effect.ignore(disarmed)));
 
   yield* Effect.logInfo(`an agent's repository copy started: ${copies.length} repositories`);
 
@@ -195,16 +268,20 @@ export const agentCopyPolled = Effect.fn("web/agentCopyPolled")(function* (copy:
   const due = now - copy.credentialsAt >= Duration.toMillis(AGENT_COPY.RENEW_AFTER);
   const agent = due ? yield* readAgent(copy.userId, copy.agentId) : Option.none();
 
-  const minted = Option.isSome(agent)
-    ? yield* mintedFor(agent.value.organizationId, copy.copies)
-    : undefined;
+  const inVm = Option.isSome(agent) && runsInDeviceVm(agent.value);
 
-  const renewed = minted !== undefined && minted.unreached.length === 0;
+  const minted =
+    Option.isSome(agent) && !inVm
+      ? yield* mintedFor(agent.value.organizationId, copy.copies)
+      : undefined;
 
-  if (renewed) {
+  const renewed = inVm || (minted !== undefined && minted.unreached.length === 0);
+
+  if (minted !== undefined && renewed) {
     yield* credentialsKept(copy.agentId, copy.userId, place, minted.credentials);
-    yield* firewallWritten(copy.agentId, copy.userId, place);
   }
+
+  if (renewed) yield* firewallWritten(copy.agentId, copy.userId, place);
 
   const progress = yield* copyProgress(yield* Sandbox, place, copy.run);
   const recorded = new Set(copy.recorded);
