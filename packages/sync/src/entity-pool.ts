@@ -1891,25 +1891,14 @@ function written<Row extends object, Change, Input, Answer>(
       }).pipe(Effect.ensuring(drop));
 
     const takenBack = (refused: Refused<Answer, Change>) =>
-      Effect.suspend(() => {
+      Effect.gen(function* () {
         const { taken } = refused;
 
-        const settling = before.filter(
-          (each) => Deferred.isDoneUnsafe(each.reached) && !Deferred.isDoneUnsafe(each.dropped),
-        );
-
-        const landed = Effect.gen(function* () {
-          if (taken === undefined) return;
-
-          const after = awaitEach(settling, (each) => each.dropped);
-          yield* takenInPlace(rows, yield* confirmersOf(rows, keys, after), keys, taken);
+        if (taken !== undefined) {
+          yield* takenInPlace(rows, yield* confirmersOf(rows, keys, Effect.void), keys, taken);
           yield* rows.synced.accepted();
-        }).pipe(Effect.ensuring(drop), Effect.andThen(unkeep));
-
-        return settling.length === 0 || taken === undefined
-          ? landed
-          : Effect.asVoid(FiberSet.run(queue.confirming, landed));
-      });
+        }
+      }).pipe(Effect.ensuring(drop));
 
     const answeredAhead = Effect.scoped(
       Effect.gen(function* () {
@@ -1977,6 +1966,7 @@ function written<Row extends object, Change, Input, Answer>(
               }
 
               yield* takenBack(answered);
+              yield* unkeep;
               yield* Deferred.succeed(heard, answered.refused);
 
               return plan?.holds?.(input) === true && restored === undefined
@@ -2104,6 +2094,7 @@ function written<Row extends object, Change, Input, Answer>(
             }
 
             yield* takenBack(answered);
+            yield* unkeep;
 
             return answered.refused;
           }
