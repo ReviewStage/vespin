@@ -124,7 +124,7 @@ interface LocalCopy {
     opening?: LocalOpening,
   ) => Effect.Effect<readonly QueuedEntry[]>;
   readonly forget: Effect.Effect<void>;
-  readonly stand: Effect.Effect<void>;
+  readonly standing: () => Effect.Effect<void>;
   readonly keepsInbox: KeepsInbox;
   readonly words: HeardWords;
   readonly held: HeldKeptStore;
@@ -212,7 +212,11 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
     Effect.flatMap((standing) => (standing ? Effect.void : Effect.interrupt)),
   );
 
-  const stand = Effect.suspend(() => Deferred.succeed(outboxStood, true));
+  const standing = () => {
+    const begun = outboxStood;
+
+    return Effect.asVoid(Deferred.succeed(begun, true));
+  };
 
   const renewed = Effect.suspend(() => {
     const left = outboxStood;
@@ -389,5 +393,5 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
 
   const words = heardWords(() => opened?.words ?? unopenedWords);
 
-  return { store, open, forget, stand, keepsInbox, words, held, drafts } satisfies LocalCopy;
+  return { store, open, forget, standing, keepsInbox, words, held, drafts } satisfies LocalCopy;
 });

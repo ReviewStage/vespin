@@ -437,6 +437,7 @@ describe("the account's local database", () => {
         acts: assembly.acts,
         told,
         signOut: Effect.suspend(() => gate?.stopCapabilities ?? Effect.die("never opened")),
+        signIn: Effect.suspend(() => gate?.startCapabilities ?? Effect.die("never opened")),
       };
     });
 
@@ -534,7 +535,7 @@ describe("the account's local database", () => {
   );
 
   it.effect(
-    "never sends a write made while the local database opens once the account signs out",
+    "never sends a write waiting at a sign-out, and holds the next until the next sign-in's outbox stood",
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -563,7 +564,18 @@ describe("the account's local database", () => {
           const renamed = yield* Fiber.await(renaming);
 
           assert.equal(Exit.hasInterrupts(renamed), true);
+          yield* opening.opened;
+
+          const next = yield* Effect.forkScoped(
+            launched.acts.TASKS_RENAME({ taskId: INVITES.id, name: "Invitations" }),
+          );
+
+          yield* settled(() => renamesAs(service.requests).length > 0);
           assert.deepEqual(renamesAs(service.requests), []);
+
+          yield* launched.signIn;
+          yield* Fiber.join(next);
+          assert.deepEqual(renamesAs(service.requests), ["Invitations"]);
         }),
       ).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
   );

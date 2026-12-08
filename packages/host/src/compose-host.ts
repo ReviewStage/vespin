@@ -297,6 +297,7 @@ interface PlatformConcernRequirements {
 const RETIRED_ENTITY_FILE = "entities.sealed";
 
 const LIST_LAID_WAIT = Duration.seconds(10);
+const OUTBOX_STOOD_WAIT = Duration.seconds(10);
 
 const forgetRetiredEntityFile = Effect.fn("host/forgetRetiredEntityFile")(function* (
   directory: string,
@@ -448,7 +449,14 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
                 : switches.kept({
                     ...local.store,
                     stood: Effect.suspend(() =>
-                      account.signedIn() ? (local.store.stood ?? Effect.void) : Effect.void,
+                      account.signedIn()
+                        ? Effect.asVoid(
+                            Effect.timeoutOption(
+                              local.store.stood ?? Effect.void,
+                              OUTBOX_STOOD_WAIT,
+                            ),
+                          )
+                        : Effect.void,
                     ),
                   }),
             drawn: yield* FirstDrawn,
@@ -1015,7 +1023,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       kernel.emit(GATEWAY_EVENT.SYNC_APPLIED_CHANGED, carried({ families }));
     };
 
-    const openKept = (session: KeepingSession) =>
+    const openKept = (session: KeepingSession, stand: Effect.Effect<void>) =>
       Effect.gen(function* () {
         const signedInId = account.signedIn() ? accountId() : undefined;
 
@@ -1044,17 +1052,14 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
         yield* tasks.draftsOpened;
         yield* pool.requeue(waiting, [...tasks.queueable, ...agents.queueable()]);
-        yield* local.stand;
+        yield* stand;
         yield* tasks.draftsResent;
 
         return true;
       });
 
-    const openLocal = (session: KeepingSession) =>
-      Effect.ensuring(
-        openKept(session),
-        Effect.andThen(local?.stand ?? Effect.void, keeping.opened(session)),
-      );
+    const openLocal = (session: KeepingSession, stand: Effect.Effect<void>) =>
+      Effect.ensuring(openKept(session, stand), Effect.andThen(stand, keeping.opened(session)));
 
     const forgetEntities = Effect.gen(function* () {
       yield* pool.letGoQueued;
@@ -1093,6 +1098,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     const openCapabilities = Effect.gen(function* () {
       const session = keeping.begun();
+      const stand = local?.standing() ?? Effect.void;
       capabilitiesOpened += 1;
       const opening = capabilitiesOpened;
 
@@ -1100,7 +1106,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         yield* settings.reconcileAccountPreferences();
         yield* account.refreshAccess;
         yield* passed(GATE_STEP.ACCESS);
-        const opened = yield* openLocal(session);
+        const opened = yield* openLocal(session, stand);
         yield* poolRows.open;
         yield* poolThreads.open;
         yield* poolTurns.open;
