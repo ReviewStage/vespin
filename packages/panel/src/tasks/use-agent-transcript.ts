@@ -42,6 +42,7 @@ import { Schema } from "effect";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { askAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
+import { useShownWhileKept } from "../kept-pool.js";
 import {
   poolTurnsRetryMutation,
   transcriptQuery,
@@ -319,11 +320,12 @@ export function useAgentTranscript(input: {
   onStatus?: ((agentId: string, run: AgentRun) => void) | undefined;
 }): AgentTranscriptControl {
   const { transcript, shown, timesOpen, onStatus } = input;
-  const read = useHeld({ ...transcriptQuery(transcript), enabled: shown });
+  const reads = useShownWhileKept(shown);
+  const read = useHeld({ ...transcriptQuery(transcript), enabled: reads });
   const held = heldValue(read);
   const applied = useAppStateSlice(SELECT_TRANSCRIPTS_APPLIED) === true;
   const fromDevice = applied;
-  const turns = useTurnsTranscript(transcript, shown && fromDevice);
+  const turns = useTurnsTranscript(transcript, reads && fromDevice);
 
   const drawing: Drawing = fromDevice
     ? turns.drawing

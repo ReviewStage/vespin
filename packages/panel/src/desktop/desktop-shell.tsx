@@ -44,6 +44,7 @@ import {
   createContext,
   Fragment,
   type RefObject,
+  startTransition,
   useCallback,
   useContext,
   useDeferredValue,
@@ -63,6 +64,7 @@ import { appPlatform } from "../app-platform.js";
 import { CallAgentShown, CallCardDock } from "../call/standing-call.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { useInboxOn } from "../inbox-on.js";
+import { KeptPoolProvider } from "../kept-pool.js";
 import { NewWorkspaceSteps } from "../onboarding/new-workspace-steps.js";
 import { SetupSteps, useSetupGate } from "../onboarding/setup-steps.js";
 import { leaveWindowSpan, PANEL_SPAN } from "../panel-spans.js";
@@ -765,7 +767,7 @@ function usePaintedPlace(shown: KeptPlace | undefined): KeptPlace | undefined {
   useLayoutEffect(() => {
     if (standing) return;
 
-    return afterPaint(() => setPainted(shown));
+    return afterPaint(() => startTransition(() => setPainted(shown)));
   }, [standing, shown]);
 
   return painted;
@@ -815,7 +817,7 @@ function KeptPages(): React.JSX.Element {
   }
 
   return (
-    <>
+    <KeptPoolProvider value={tasks.shown}>
       {[...kept.pages()].map(([kind, ofKind]) => (
         <Fragment key={kind}>
           {[...ofKind].map(([id, { page }]) => (
@@ -829,7 +831,7 @@ function KeptPages(): React.JSX.Element {
           ))}
         </Fragment>
       ))}
-    </>
+    </KeptPoolProvider>
   );
 }
 

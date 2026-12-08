@@ -55,6 +55,7 @@ import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { EntityGlyph, TaskStatusGlyph } from "../entities/entity-glyph.js";
 import { failureShown, unreadShown } from "../failure-report.js";
 import { FindScope } from "../find-in-tab.js";
+import { useShownWhileKept } from "../kept-pool.js";
 import { MemberDirectory } from "../member-directory.js";
 import { PageIntro } from "../page-intro.js";
 import { useBackToOr } from "../places/narrow-backs.js";
@@ -440,7 +441,7 @@ function DescriptionDocument({
 
   const descriptionShown = isOverviewTab(tasks.mainTabs.tab) && !tasks.sidePanel.fullScreen;
 
-  const commentsTaskId = tasks.shown ? tasks.activeTaskId : undefined;
+  const commentsTaskId = useShownWhileKept(tasks.shown) ? tasks.activeTaskId : undefined;
 
   const comments = useDescriptionComments(
     useMemo(
@@ -454,9 +455,10 @@ function DescriptionDocument({
   const commentsRead = comments?.read === true;
   const { onCommentRevealed } = tasks;
   useEffect(() => {
-    if (commentAsk === undefined || inboxTaskId === undefined || !commentsRead) return;
+    if (commentAsk === undefined || inboxTaskId === undefined || !commentsRead || !tasks.shown)
+      return;
     onCommentRevealed(commentAsk.ask);
-  }, [commentAsk, inboxTaskId, commentsRead, onCommentRevealed]);
+  }, [commentAsk, inboxTaskId, commentsRead, tasks.shown, onCommentRevealed]);
   const { onArea: setArea, focus, setFocus } = useColumnFocus(tasks.tabKeys, tasks.takeTabKeys);
   const [column, setColumn] = useState<HTMLElement | null>(null);
   const [documentBox, setDocumentBox] = useState<HTMLElement | null>(null);

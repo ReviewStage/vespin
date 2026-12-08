@@ -243,6 +243,7 @@ import { useConnected } from "../connection.js";
 import { copyThroughShell, useCopyToast } from "../copy-feedback.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { FIND_DETAIL, FindDetailFolds, useFindDetails, useFindOpen } from "../find-in-tab.js";
+import { useShownWhileKept } from "../kept-pool.js";
 import { agentOriginQuery } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";
@@ -3426,6 +3427,7 @@ function AgentTabBody({
   agent: AgentSummary;
   transcript: AgentTranscriptControl;
 }): React.JSX.Element {
+  const drawsShown = useShownWhileKept(shown);
   const { messages } = transcript;
 
   const run = useQuery(
@@ -3562,8 +3564,8 @@ function AgentTabBody({
           openPullRequest: onOpenPullRequest,
         }}
         startedAt={agent.runStartedAt}
-        counts={shown}
-        delegationStarts={shown ? transcript.delegations : undefined}
+        counts={drawsShown}
+        delegationStarts={drawsShown ? transcript.delegations : undefined}
         onStop={() => control.onStop(agent.id)}
         onRetry={() => control.onRetry(agent.id, RETRY_LINE)}
         onUnarchive={unarchive}
