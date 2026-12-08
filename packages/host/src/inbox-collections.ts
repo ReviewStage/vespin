@@ -2,7 +2,7 @@ import { type InboxRow, inboxRowDrawn, inboxRowOf } from "@repo/features/inbox-d
 import { INBOX_STATUS, type InboxItem, inboxItemSchema } from "@repo/features/inbox-wire";
 import type { Refused, RowKind, Written } from "@repo/sync";
 import { readByField } from "@repo/sync";
-import { Deferred, Effect, Schema, type Scope } from "effect";
+import { Deferred, Effect, Option, Schema, type Scope } from "effect";
 import { INBOX_KEPT_VERSION } from "./inbox-messages.js";
 import { confirmWrite, TX_WAIT_TIMEOUT, type TxWait } from "./live-follow.js";
 
@@ -302,7 +302,11 @@ export function accountWideReads(): AccountWideReads {
 
         return Deferred.await(listed).pipe(
           Effect.timeoutOption(TX_WAIT_TIMEOUT),
-          Effect.asVoid,
+          Effect.flatMap((listed) =>
+            Option.isSome(listed)
+              ? Effect.void
+              : Effect.logWarning("inbox-collections: no Inbox read listed a new item in time"),
+          ),
           Effect.ensuring(Effect.sync(() => watching.delete(heard))),
         );
       }),
