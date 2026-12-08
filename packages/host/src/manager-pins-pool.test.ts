@@ -14,6 +14,7 @@ import { nodeKeptCollections } from "@repo/sync/testing";
 import { createLiveQueryCollection } from "@tanstack/db";
 import { Duration, Effect, Exit, Fiber, Option, Queue, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
+import { LIVE_RESTART } from "./live-follow.js";
 import {
   type DrawnPinnedThread,
   MANAGER_PIN,
@@ -209,6 +210,15 @@ function opened(file: string) {
       return Effect.map(Queue.size(rows), (size) => size > 0);
     };
 
+    const askedYet = (agentId: string) =>
+      Effect.gen(function* () {
+        const waiting = yield* Queue.clear(asked);
+
+        yield* Queue.offerAll(asked, waiting);
+
+        return waiting.some((seal) => seal.agentId === agentId);
+      });
+
     const sealed = (agentId: string): Effect.Effect<ManagerPinsSeal> =>
       Effect.flatMap(Queue.poll(asked), (taken) =>
         Option.match(taken, {
@@ -291,6 +301,7 @@ function opened(file: string) {
       unanswered,
       drawnAs,
       drawnYet,
+      askedYet,
       keptIds,
       close: Scope.close(scope, Exit.void),
     };
@@ -503,7 +514,7 @@ it.effect("a draw left open across a forget goes on drawing what lands after it"
 );
 
 it.effect(
-  "a Manager this device never synced draws nothing until its first answer lands, a failed first answer fails its draw rather than drawing it empty, and one that drops the Manager draws it empty",
+  "a Manager this device never synced draws nothing until its first answer lands, a failed first answer fails its draw rather than drawing it empty, and one that drops the Manager draws it empty and is not asked again",
   () =>
     Effect.gen(function* () {
       const held = yield* opened(join(yield* folder, "pool.sqlite"));
@@ -523,6 +534,8 @@ it.effect(
       yield* held.drawing(SECOND);
       yield* held.gone(SECOND);
       yield* held.drawnAs(SECOND, []);
+      yield* TestClock.adjust(Duration.times(LIVE_RESTART, 2));
+      assert.equal(yield* held.askedYet(SECOND), false);
 
       yield* held.close;
     }),

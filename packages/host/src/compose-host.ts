@@ -165,12 +165,6 @@ import { keepTimeZone } from "./time-zone-keeper.js";
 import { TURN, turnsPool } from "./turns-pool.js";
 import { windowFocus } from "./window-focus.js";
 
-function goneWhereNotFound<A extends object>(answer: A) {
-  return "failure" in answer
-    ? { ...answer, gone: answer.failure === HOSTED_API_ERROR.NOT_FOUND }
-    : answer;
-}
-
 const HOST_START_ORDER: readonly HostConcern[] = [
   HOST_CONCERN.SETTINGS,
   HOST_CONCERN.ACCOUNT,
@@ -197,6 +191,12 @@ type HostAssemblyRequirements =
   | FileSystem.FileSystem
   | Path.Path
   | HttpClient.HttpClient;
+
+function goneWhereNotFound<A extends object>(answer: A) {
+  return "failure" in answer
+    ? { ...answer, gone: answer.failure === HOSTED_API_ERROR.NOT_FOUND }
+    : answer;
+}
 
 function keptModelsOf(settings: SettingsComposer): KeptModels {
   return {

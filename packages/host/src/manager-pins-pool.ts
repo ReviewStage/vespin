@@ -422,7 +422,7 @@ export function managerPinsPool(
 
           if (signedOut || gone) yield* Deferred.succeed(answeredFirst, undefined);
 
-          return !signedOut;
+          return !signedOut && !gone;
         }
 
         return yield* followTakingRows(
