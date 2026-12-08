@@ -1125,9 +1125,13 @@ function ThreadPageBody(props: ThreadPageProps) {
   const keys = useMemo(() => messages.map((message) => message.id), [messages]);
   const landed = useLandedBelow(keys, away);
 
+  const [followsSent, setFollowsSent] = useState(false);
+
   const settled = useMemo(
     () =>
       onScrollPhaseChange((phase, at) => {
+        if (phase === "interacting") setFollowsSent(false);
+
         if (phase !== "idle") return;
         setAway(at.contentHeight - at.contentOffsetY - at.containerHeight > LATEST_REACH);
       }),
@@ -1225,8 +1229,24 @@ function ThreadPageBody(props: ThreadPageProps) {
   useEffect(() => {
     if (sentBefore.current === sent) return;
     sentBefore.current = sent;
+    setFollowsSent(true);
     jumpToLatest();
   }, [sent, jumpToLatest]);
+
+  const newest = messages.at(-1);
+  const newestId = newest?.id;
+  const newestUndelivered = newest?.undelivered !== undefined;
+
+  useEffect(() => {
+    if (!followsSent) return;
+    position.value = null;
+
+    const frame = requestAnimationFrame(() => {
+      position.value = THREAD_END;
+    });
+
+    return () => cancelAnimationFrame(frame);
+  }, [followsSent, messages.length, newestId, newestUndelivered, position]);
 
   const offerLatest = useOfferLatest();
 
