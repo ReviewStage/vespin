@@ -1141,6 +1141,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   }
 
   const syncsTasks = () => dependencies.syncs?.(SYNC_FAMILY.TASKS.switch) === true;
+  const wholeSyncParams = () => (syncsTasks() ? pagedSyncParams("", undefined) : undefined);
 
   const legacyHistories: HeldKeeping<string, DescriptionRevisionsAnswer> =
     dependencies.held === undefined ? NOT_STORED : keptHistories(dependencies.held);
@@ -1560,7 +1561,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         workspaceId,
         userId,
         ...(before === undefined
-          ? pagedSyncParams("", undefined)
+          ? wholeSyncParams()
           : { beforeAt: String(before.finishedAt), beforeId: before.taskId }),
       };
 
@@ -1726,7 +1727,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
       const read = Effect.gen(function* () {
         const sealed = yield* served(
-          client.liveRead(TASK_ROWS_READ, { id, userId, ...pagedSyncParams("", undefined) }, {}),
+          client.liveRead(TASK_ROWS_READ, { id, userId, ...wholeSyncParams() }, {}),
         );
 
         if ("failure" in sealed) {
@@ -1802,11 +1803,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
       const read = Effect.gen(function* () {
         const sealed = yield* served(
-          client.liveRead(
-            TASK_RELATIONS_READ,
-            { id: taskId, userId, ...pagedSyncParams("", undefined) },
-            {},
-          ),
+          client.liveRead(TASK_RELATIONS_READ, { id: taskId, userId, ...wholeSyncParams() }, {}),
         );
 
         if ("failure" in sealed) {
@@ -2145,6 +2142,37 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       return restarting(attempt);
     });
 
+  const personFetched = (
+    key: PersonPageKey,
+    answers: HeldAnswers<AppPersonPage>,
+  ): Effect.Effect<void> =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        if (!readableOutside()) {
+          MutableHashSet.add(peopleWaiting, key);
+
+          return;
+        }
+
+        const focused = yield* dependencies.focus.heard;
+
+        yield* Stream.make(undefined).pipe(
+          Stream.concat(focused),
+          Stream.runForEach(() =>
+            Effect.map(readPersonPage(key.workspaceId, key.personId), (read) =>
+              read === undefined ? answers.unanswered() : answers.answered(read),
+            ),
+          ),
+        );
+      }),
+    );
+
+  const personHeldBy = (
+    key: PersonPageKey,
+    answers: HeldAnswers<AppPersonPage>,
+  ): Effect.Effect<void> =>
+    syncsTasks() ? followedPerson(key, answers) : personFetched(key, answers);
+
   const personPages = yield* heldSlice<typeof LIVE_READ.PERSON_PAGE, PersonPageKey>({
     kept: keptWhile(
       keptPersonPages({ store: dependencies.held, readerId: dependencies.accountId }),
@@ -2153,7 +2181,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     empty: NO_KEYS_HELD,
     path: ({ workspaceId, personId }) => [workspaceId, personId],
     gate,
-    follow: followedPerson,
+    follow: personHeldBy,
     pause: true,
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_PERSON_PAGE_FOLLOW),
   });
@@ -2361,12 +2389,18 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       return Effect.void;
     });
 
+  const settledHeld = (
+    workspaceId: string,
+    answers: HeldAnswers<AppSettledRun>,
+  ): Effect.Effect<void> =>
+    syncsTasks() ? followedSettled(workspaceId, answers) : Effect.sync(() => answers.answered({}));
+
   const settledRuns = yield* heldSlice<typeof LIVE_READ.TASK_PAGE, string>({
     kept: NOT_STORED,
     empty: NO_KEYS_HELD,
     path: (workspaceId) => [workspaceId],
     gate,
-    follow: followedSettled,
+    follow: settledHeld,
     pause: true,
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_SETTLED_FOLLOW),
   });
@@ -3946,8 +3980,10 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     TASKS_HELD_FOLLOW: {
       hold: ({ taskId }) =>
         Effect.andThen(
-          Effect.andThen(openedOutside(taskId), relationsOpened(taskId, false)),
-          Effect.andThen(taskFollowed(taskId), documents.hold(taskId)),
+          Effect.andThen(openedOutside(taskId), relationsOpened(taskId, !syncsTasks())),
+          syncsTasks()
+            ? Effect.andThen(taskFollowed(taskId), documents.hold(taskId))
+            : documents.hold(taskId),
         ),
       retry: ({ taskId }) => (gate() ? documents.retry(taskId) : Effect.void),
     },
