@@ -5,7 +5,6 @@ import { standingSessionsOf } from "@repo/database/models/recorded-session";
 import { redactCredentials } from "@repo/features/credential-redaction";
 import {
   type ListedSandbox,
-  resumedRunning,
   SANDBOX_STATUS,
   Sandbox,
   type SandboxRunning,
@@ -128,7 +127,11 @@ const copyIn = <R>(ask: SnapshotAsk<R>) =>
       runningOf(sandbox) ??
       ((yield* isPutAway(ask.sessionId, sandbox))
         ? yield* savedSandboxRunning(ask.sessionId, sandbox)
-        : yield* resumedRunning(sandbox.name));
+        : undefined);
+
+    if (running === undefined) {
+      return { copied: false, miss: SNAPSHOT_MISS.FAILED } as const;
+    }
 
     const credential = yield* ask.credential;
 

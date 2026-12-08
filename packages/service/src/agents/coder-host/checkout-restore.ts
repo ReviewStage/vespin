@@ -14,7 +14,6 @@ import {
 import { redactCredentials } from "@repo/features/credential-redaction";
 import {
   type ListedSandbox,
-  resumedRunning,
   SANDBOX_STATUS,
   Sandbox,
   type SandboxRunning,
@@ -80,9 +79,7 @@ const ranInCheckout = (
       runningOf(sandbox) ??
       ((yield* isPutAway(sessionId, sandbox))
         ? yield* savedSandboxRunning(sessionId, sandbox)
-        : yield* resumedRunning(sandbox.name).pipe(
-            Effect.catchTag("SnapshotGone", () => Effect.succeed(undefined)),
-          ));
+        : undefined);
 
     if (running === undefined) return undefined;
     yield* touchAgentSandbox(sandbox.name);
