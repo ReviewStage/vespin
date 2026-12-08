@@ -6,6 +6,7 @@ import type {
   DetachedCommandAsk,
   ListedSandbox,
   OpenedSandbox,
+  SandboxCapabilities,
   SandboxCreate,
   SandboxError,
   SandboxFile,
@@ -22,6 +23,7 @@ export interface SandboxService {
   readonly ids: SandboxIds;
   readonly defaultVcpus: number;
   readonly untouchedLifetime: Duration.Duration | undefined;
+  readonly capabilities: SandboxCapabilities;
   readonly get: (name: string) => Effect.Effect<ListedSandbox | undefined, SandboxError>;
   readonly create: (ask: SandboxCreate) => Effect.Effect<OpenedSandbox, SandboxError>;
   readonly getOrCreate: (

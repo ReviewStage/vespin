@@ -95,6 +95,7 @@ export interface MemorySandboxHooks {
   readonly wakesOnUse?: boolean;
   readonly unseen?: (name: string) => boolean;
   readonly fixedLifetime?: boolean;
+  readonly keepsNoSnapshots?: boolean;
 }
 
 export interface MemorySandboxState {
@@ -774,30 +775,34 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
           },
         },
       },
-      snapshot: {
-        create: async (_config, name) => {
-          refused(MEMORY_CALL.SNAPSHOT, name);
-          const record = wokenOf({ name });
-          const id = `snap_${randomUUID()}`;
-          state.snapshots.push({ id, name: record.name, running: record.running });
-          stop(record);
-          record.status = hooks.snapshotLeaves ?? SANDBOX_STATUS.STOPPED;
-          record.snapshotId = id;
+      ...(hooks.keepsNoSnapshots === true
+        ? undefined
+        : {
+            snapshot: {
+              create: async (_config, name) => {
+                refused(MEMORY_CALL.SNAPSHOT, name);
+                const record = wokenOf({ name });
+                const id = `snap_${randomUUID()}`;
+                state.snapshots.push({ id, name: record.name, running: record.running });
+                stop(record);
+                record.status = hooks.snapshotLeaves ?? SANDBOX_STATUS.STOPPED;
+                record.snapshotId = id;
 
-          return { id };
-        },
-        list: async () => state.snapshots.map((each) => ({ id: each.id })),
-        delete: async (_config, snapshotId) => {
-          state.goneSnapshots.add(snapshotId);
-        },
-        capabilities: {
-          scope: "rootfs",
-          memory: false,
-          destroysSource: true,
-          source: "stopped",
-          readiness: "immediate",
-        },
-      },
+                return { id };
+              },
+              list: async () => state.snapshots.map((each) => ({ id: each.id })),
+              delete: async (_config, snapshotId) => {
+                state.goneSnapshots.add(snapshotId);
+              },
+              capabilities: {
+                scope: "rootfs",
+                memory: false,
+                destroysSource: true,
+                source: "stopped",
+                readiness: "immediate",
+              },
+            },
+          }),
     },
   });
 }
