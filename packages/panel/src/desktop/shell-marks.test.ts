@@ -31,14 +31,13 @@ function Shell({ panelPageShown }: { panelPageShown: boolean }): React.JSX.Eleme
   return createElement(
     "div",
     { ref: marks.ref, "aria-label": "Shell" },
-    createElement(
-      ShellMarks,
-      { hold: marks.hold },
-      createElement(KeptPane, {
+    createElement(ShellMarks, {
+      hold: marks.hold,
+      children: createElement(KeptPane, {
         shown: panelPageShown,
         children: createElement(SidePanelPage),
       }),
-    ),
+    }),
   );
 }
 
