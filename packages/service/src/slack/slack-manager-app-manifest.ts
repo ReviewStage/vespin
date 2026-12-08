@@ -25,6 +25,7 @@ const SLACK_MANAGER_BOT_SCOPES = [
   "assistant:write",
   "channels:history",
   "chat:write",
+  "files:read",
   "files:write",
   "groups:history",
   "im:history",

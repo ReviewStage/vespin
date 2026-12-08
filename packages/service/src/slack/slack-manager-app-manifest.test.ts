@@ -30,6 +30,7 @@ describe("slackManagerAppManifest", () => {
             "assistant:write",
             "channels:history",
             "chat:write",
+            "files:read",
             "files:write",
             "groups:history",
             "im:history",
