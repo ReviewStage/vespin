@@ -342,6 +342,7 @@ function notTakenNote(item: InboxItem): string {
 
 interface Restored {
   readonly itemId: string;
+  readonly said: InboxNote;
   readonly place: InboxPlace;
   readonly draft: Draft;
 }
@@ -497,12 +498,26 @@ function draftOfUndelivered(item: InboxItem, reply: UndeliveredReply): Draft {
   return keptDraft(undeliveredDraft(item.thread ?? [], reply), item.revision);
 }
 
+function sameFiles(now: Draft["attachments"], back: Draft["attachments"]): boolean {
+  return (
+    now === back ||
+    (now.length === back.length &&
+      now.every(
+        (file, at) =>
+          file.name === back[at]?.name &&
+          file.mediaType === back[at]?.mediaType &&
+          file.data.length === back[at]?.data.length,
+      ))
+  );
+}
+
 function holdsOnly(now: Draft, back: Draft): boolean {
   return (
     now.text === back.text &&
     now.press === back.press &&
-    JSON.stringify([now.attachments, now.choices, now.values, now.steps ?? []]) ===
-      JSON.stringify([back.attachments, back.choices, back.values, back.steps ?? []])
+    sameFiles(now.attachments, back.attachments) &&
+    JSON.stringify([now.choices, now.values, now.steps ?? []]) ===
+      JSON.stringify([back.choices, back.values, back.steps ?? []])
   );
 }
 
@@ -681,17 +696,6 @@ export function useHeldTaskInbox(input: {
     });
   }, []);
 
-  useEffect(() => {
-    for (const row of unsent) {
-      const back = restored.current.get(keyOf(row));
-
-      if (back === undefined) continue;
-      restored.current.delete(keyOf(row));
-      note(back.itemId, undefined);
-      writer.update(back.place, (now) => (holdsOnly(now, back.draft) ? EMPTY_DRAFT : now));
-    }
-  }, [unsent, writer, note]);
-
   const onDropNote = useCallback((itemId: string, said: InboxNote) => {
     setNotes((was) => {
       if (was.get(itemId) !== said) return was;
@@ -701,6 +705,17 @@ export function useHeldTaskInbox(input: {
       return next;
     });
   }, []);
+
+  useEffect(() => {
+    for (const row of unsent) {
+      const back = restored.current.get(keyOf(row));
+
+      if (back === undefined) continue;
+      restored.current.delete(keyOf(row));
+      onDropNote(back.itemId, back.said);
+      writer.update(back.place, (now) => (holdsOnly(now, back.draft) ? EMPTY_DRAFT : now));
+    }
+  }, [unsent, writer, onDropNote]);
 
   const refused = useCallback(
     (itemId: string, failure: AgentCallFailure): InboxNote => {
@@ -846,25 +861,34 @@ export function useHeldTaskInbox(input: {
           if ("failure" in answer) {
             const kept = unsentNow.current.some((row) => keyOf(row) === reply.params.clientKey);
 
-            if (!kept) {
-              const went = undeliveredOf(reply, keptOn, {
-                why: UNHEARD_UNDELIVERED,
-                failed: answer,
-              });
+            if (kept) {
+              if (answer.failure !== AGENT_CALL_FAILURE.UNANSWERED)
+                refused(item.id, answer.failure);
 
-              const back = draftOfUndelivered(item, went);
-              const place = draftPlace(item, keptOn);
-
-              attempts.current.set(item.id, {
-                key: reply.params.clientKey,
-                words: sentWords(went),
-              });
-              writer.update(place, (now) => withTakenBack(now, back));
-              restored.current.set(reply.params.clientKey, { itemId: item.id, place, draft: back });
+              return;
             }
 
-            if (!kept || answer.failure !== AGENT_CALL_FAILURE.UNANSWERED)
-              refused(item.id, answer.failure);
+            const went = undeliveredOf(reply, keptOn, {
+              why: UNHEARD_UNDELIVERED,
+              failed: answer,
+            });
+
+            const back = draftOfUndelivered(item, went);
+            const place = draftPlace(item, keptOn);
+
+            attempts.current.set(item.id, {
+              key: reply.params.clientKey,
+              words: sentWords(went),
+            });
+            writer.update(place, (now) => withTakenBack(now, back));
+
+            const said = refused(item.id, answer.failure);
+            restored.current.set(reply.params.clientKey, {
+              itemId: item.id,
+              said,
+              place,
+              draft: back,
+            });
 
             return;
           }

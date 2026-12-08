@@ -835,6 +835,53 @@ test.each([
   },
 );
 
+test("on a session that draws messages from the device, a refused reply's row landing late leaves a later refusal's note on the item", async () => {
+  const sent: AgentInboxMessageParams[] = [];
+  const answers = [AGENT_CALL_FAILURE.NOT_PERMITTED, AGENT_CALL_FAILURE.UNANSWERED];
+
+  const inbox = await ownKeptInbox(
+    agentsControl({
+      agentIds: [AGENT],
+      messageInbox: (params) => {
+        sent.push(params);
+
+        return Promise.resolve({
+          failure: answers[sent.length - 1] ?? assert.fail("a third send"),
+        });
+      },
+    }),
+    [ITEM],
+    [],
+  );
+
+  const drawn = inbox().board.open[0] ?? assert.fail("the kept thread");
+  act(() => inbox().onMessage(drawn, { ...EMPTY_INBOX_DRAFT, note: WORDS }));
+  await settle();
+  act(() => inbox().onMessage(drawn, { ...EMPTY_INBOX_DRAFT, note: "Ship it" }));
+  await settle();
+  const clientKey = sent[0]?.clientKey ?? assert.fail("the first send");
+
+  await act(async () => {
+    keepOnDevice(
+      [ITEM],
+      [
+        {
+          ...messageRow("refused", UNSEQUENCED),
+          itemId: ITEM.id,
+          agentId: null,
+          chatId: null,
+          clientKey,
+          text: WORDS,
+          refused: { failure: AGENT_CALL_FAILURE.NOT_PERMITTED },
+        },
+      ],
+    );
+  });
+  await settle();
+
+  assert.equal(inbox().notes.get(ITEM.id)?.failure, AGENT_CALL_FAILURE.UNANSWERED);
+});
+
 test("with messages drawn from the service, Retry on a thread start the panel saved sends it as it always has", async () => {
   const sent: AgentInboxMessageParams[] = [];
 
