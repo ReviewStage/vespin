@@ -190,6 +190,7 @@ import { COMMAND_ROUTE, type CommandRoute, routeBesideReplay } from "./harness-c
 import { NATIVE_SESSION_PREFIX } from "./native-runtime.js";
 import { nativeSkillFiles } from "./native-skills.js";
 import { permissionModeOf } from "./permission-mode.js";
+import { reconciledBeforeWrite } from "./reconcile.js";
 import { restartReplayOf, switchReplayOf } from "./replay.js";
 import { fileBlocksBytes, REPLAY_FIT } from "./replay-summary.js";
 import { holdingRunner, holdingRunnerIfFree } from "./runner-lease.js";
@@ -2262,6 +2263,13 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         return waited < Duration.toMillis(TURN_DELIVERY.LAUNCH_RETRIES_FOR);
       }).pipe(Effect.orElseSucceed(() => true));
 
+    const settledIfDeviceAway = <E>(agent: Agent, failure: E) =>
+      agent.machine !== AGENT_MACHINE.DEVICE
+        ? Effect.fail(failure)
+        : Effect.flatMap(reconciledBeforeWrite(agent), (settled) =>
+            settled.length > 0 ? Effect.succeed(TURN_HANDOVER.FAILED) : Effect.fail(failure),
+          );
+
     const heldForReset = (agent: Agent, failure: { readonly _tag: string }) =>
       Effect.gen(function* () {
         if (
@@ -2613,6 +2621,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
             deliveredHolding(sessionId, agent.value),
           ).pipe(
             Effect.map(Option.getOrElse((): TurnHandover => TURN_HANDOVER.BUSY)),
+            Effect.catch((failure) => settledIfDeviceAway(agent.value, failure)),
             Effect.catch((failure) =>
               Effect.flatMap(launchRetriesLeft(agent.value, failure), (left) =>
                 left
