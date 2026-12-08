@@ -54,6 +54,7 @@
     "./models/integration-installation-store": "./src/models/integration-installation-store.js",
     "./models/slack-installation-store": "./src/models/slack-installation-store.js",
     "./models/device-agent-store": "./src/models/device-agent-store.js",
+    "./models/sandbox-request-store": "./src/models/sandbox-request-store.js",
     "./models/mac-app-icon-store": "./src/models/mac-app-icon-store.js",
     "./models/machine-command-store": "./src/models/machine-command-store.js",
     "./models/machine-command-ask-store": "./src/models/machine-command-ask-store.js",

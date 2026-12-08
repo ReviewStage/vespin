@@ -14,6 +14,10 @@ import {
 } from "@repo/database/models/device-agent-store";
 import { beatDevice, deviceLayout } from "@repo/database/models/device-store";
 import { openMacLaunchSecrets, parseKeyRing } from "@repo/database/models/provider-key-seal";
+import {
+  sandboxRequestsWaiting,
+  withdrawExpiredSandboxRequests,
+} from "@repo/database/models/sandbox-request-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import { BOOT_FAILURE } from "@repo/features/agent-boot";
@@ -81,6 +85,16 @@ export function deviceAgentLinesFor(userId: string, deviceId: string) {
 
 export function deviceAgentRequestsFor(userId: string, deviceId: string) {
   return heldRead(userId, deviceId, deviceAgentRequestsWaiting(userId, deviceId));
+}
+
+export function deviceSandboxRequestsFor(userId: string, deviceId: string) {
+  return Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+    const before = new Date(now - Duration.toMillis(DEVICE_AGENT_SERVICE.EXPIRY));
+    yield* withdrawExpiredSandboxRequests(userId, before);
+
+    return yield* heldRead(userId, deviceId, sandboxRequestsWaiting(userId, deviceId));
+  });
 }
 
 const openedSecrets = (userId: string, agentId: string, sealed: string) =>

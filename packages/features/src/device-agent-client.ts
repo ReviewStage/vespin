@@ -30,6 +30,11 @@ import type {
 import { hostedCall } from "./hosted-call.js";
 import { failureSetOf, type HostedFailed } from "./hosted-failure.js";
 import { HOSTED_DEADLINE, type HostedClient, hostedClient } from "./hosted-link.js";
+import type {
+  ClaimedSandboxRequest,
+  SandboxOutcome,
+  WaitingSandboxRequest,
+} from "./sandbox-request-wire.js";
 import { HOSTED_API_ERROR, type HostedApiError } from "./service-wire.js";
 
 const encodeBytes = Schema.encodeSync(Schema.Uint8ArrayFromBase64);
@@ -321,7 +326,7 @@ export class HostedDeviceAgentClient {
         { as: DEVICE_AGENT_RENAMES },
       ),
       (answer): DeviceAgentRequest | typeof DEVICE_AGENT_NOT_CLAIMED | undefined => {
-        if (!("failure" in answer)) return answer.request;
+        if (!("failure" in answer)) return answer.request ?? DEVICE_AGENT_NOT_CLAIMED;
 
         return refused(answer) ? DEVICE_AGENT_NOT_CLAIMED : undefined;
       },
@@ -340,6 +345,52 @@ export class HostedDeviceAgentClient {
 
     return Effect.map(
       hostedCall(this.#hosted.deviceAgents.answerRequest, { deviceId, id, answer: wire }),
+      (answered) => !("failure" in answered),
+    );
+  }
+
+  sandboxRequests(
+    deviceId: string,
+  ): Effect.Effect<readonly WaitingSandboxRequest[] | undefined, never, HttpClient.HttpClient> {
+    return Effect.map(
+      hostedCall(
+        this.#hosted.deviceAgents.sandboxRequests,
+        { deviceId },
+        { deadline: HOSTED_DEADLINE.HELD },
+      ),
+      (answer) => ("failure" in answer ? undefined : answer.requests),
+    );
+  }
+
+  claimSandboxRequest(
+    deviceId: string,
+    id: string,
+  ): Effect.Effect<
+    ClaimedSandboxRequest | typeof DEVICE_AGENT_NOT_CLAIMED | undefined,
+    never,
+    HttpClient.HttpClient
+  > {
+    return Effect.map(
+      hostedCall(
+        this.#hosted.deviceAgents.claimSandboxRequest,
+        { deviceId, id },
+        { as: DEVICE_AGENT_RENAMES },
+      ),
+      (answer): ClaimedSandboxRequest | typeof DEVICE_AGENT_NOT_CLAIMED | undefined => {
+        if (!("failure" in answer)) return answer.request;
+
+        return refused(answer) ? DEVICE_AGENT_NOT_CLAIMED : undefined;
+      },
+    );
+  }
+
+  answerSandboxRequest(
+    deviceId: string,
+    id: string,
+    outcome: SandboxOutcome,
+  ): Effect.Effect<boolean, never, HttpClient.HttpClient> {
+    return Effect.map(
+      hostedCall(this.#hosted.deviceAgents.answerSandboxRequest, { deviceId, id, outcome }),
       (answered) => !("failure" in answered),
     );
   }

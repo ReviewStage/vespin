@@ -25,11 +25,6 @@
       ".automation.action.kind"
     ]
   },
-  "deviceAgents": {
-    "claimRequest": [
-      ".request.kind"
-    ]
-  },
   "hosts": {
     "readPairing": [
       ".arch",
