@@ -542,6 +542,7 @@ const subject = (
           platform: DEVICE_PLATFORM.DARWIN,
           arch: DEVICE_ARCH.ARM64,
         }),
+        usage: Effect.succeed(undefined),
         settings: Effect.sync(() => ({
           commandMode: gate.mode,
           alwaysAllowedApps: [...(gate.device?.apps ?? [])],

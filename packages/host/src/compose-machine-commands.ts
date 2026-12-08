@@ -36,6 +36,7 @@ import {
   type MachineCommandRefusal,
   type MachineCommandResult,
   type MachineDeviceSettings,
+  type MachineUsage,
   type MacShellResult,
   machineAskSeconds,
   machineCommandKindsQuery,
@@ -173,6 +174,11 @@ export interface MachineCommandsDevice extends ThisMachineDevice {
       readonly platform: DevicePlatform;
       readonly arch: DeviceArch;
     } & DeviceMachine
+  >;
+  readonly usage: Effect.Effect<
+    MachineUsage | undefined,
+    never,
+    ChildProcessSpawner.ChildProcessSpawner
   >;
   readonly settings: Effect.Effect<MachineDeviceSettings>;
   readonly applySettings: (settings: MachineDeviceSettings) => Effect.Effect<boolean>;
@@ -1104,7 +1110,12 @@ export function composeMachineCommands(
     const presence = (standing: GateStanding, device: string | undefined) =>
       Effect.gen(function* () {
         for (;;) {
-          yield* asked(client.listening(kindsOf(standing), device));
+          const usage =
+            device === undefined || dependencies.device === undefined
+              ? undefined
+              : yield* Effect.provideContext(dependencies.device.usage, services);
+
+          yield* asked(client.listening(kindsOf(standing), device, usage));
           yield* Effect.sleep(LISTENING_EVERY);
         }
       });

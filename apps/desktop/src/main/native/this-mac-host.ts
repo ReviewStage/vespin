@@ -4,7 +4,7 @@ import path from "node:path";
 import { DEVICE_ARCH } from "@repo/features/device-agent-wire";
 import { HOST_INSTALL_PATH } from "@repo/features/host-release";
 import { buildCarriesDeveloperIdSigning } from "@repo/host/app-identity";
-import { DARWIN_HOST, launchdJobOf } from "@repo/host/daemon";
+import { DARWIN_HOST, launchdJobOf, machineUsageSampler } from "@repo/host/daemon";
 import { THIS_MAC_AGENT_STATUS, ThisMacHost, type ThisMacHostSeam } from "@repo/host/effect";
 import { Duration, Effect, Layer, Option, Result, Schedule, Stream } from "effect";
 import { ChildProcess } from "effect/process";
@@ -22,6 +22,8 @@ const LAUNCHER = ["MacOS", "vespin-host"] as const;
 const DAEMON_RUN = { script: "host/lib/vespin-host.mjs", args: "run --bundled" } as const;
 
 const REGISTERED_FILE = "this-mac-host-registered";
+
+const VM_STAT = "/usr/bin/vm_stat";
 
 const ANSWER_WITHIN = Duration.seconds(30);
 const EXIT_WITHIN = Duration.seconds(30);
@@ -169,6 +171,11 @@ function thisMacHost(facts: ThisMacHostFacts): ThisMacHostSeam {
       (process.arch === "arm64" || app.runningUnderARM64Translation),
     registers: facts.packaged && buildCarriesDeveloperIdSigning(),
     machine,
+    usage: machineUsageSampler({
+      cpus: () => os.cpus(),
+      totalBytes: () => os.totalmem(),
+      vmStat: output(VM_STAT, []),
+    }),
     status,
     job,
     registeredHere: Effect.sync(() => {
