@@ -7,6 +7,7 @@ import {
   keepsNoKind,
   keptCollectionsAt,
   type LocalDatabaseFailed,
+  unkeptCollectionsDropped,
   warmStringCollation,
 } from "@repo/host/local-database";
 import { Duration, Effect, Option, type Scope } from "effect";
@@ -70,6 +71,20 @@ export const OPFS_DISK: CollectionsDisk = {
   },
 };
 
+async function accountKept(disk: CollectionsDisk, accountId: string): Promise<boolean> {
+  const root = await disk.root().catch(() => undefined);
+
+  const folder = await root
+    ?.getDirectoryHandle(ACCOUNTS_FOLDER, { create: false })
+    .catch(unlessGone);
+
+  if (folder === undefined) return false;
+
+  for await (const name of folder.keys()) if (name === accountId) return true;
+
+  return false;
+}
+
 export async function forgetAccountFolders(
   disk: CollectionsDisk | undefined,
   forgotten: (accountId: string) => boolean,
@@ -120,8 +135,17 @@ export const webKeptCollections = (
   accountId: string,
 ): Effect.Effect<KeptCollections | undefined, LocalDatabaseFailed, Scope.Scope> =>
   Effect.gen(function* () {
-    if (disk === undefined || keepsNoKind(kept, keeps)) return undefined;
+    if (disk === undefined) return undefined;
     const path = databasePath(accountId);
+
+    if (keepsNoKind(kept, keeps)) {
+      if (yield* Effect.promise(() => accountKept(disk, accountId).catch(() => false))) {
+        yield* unkeptCollectionsDropped(disk.open, path, accountId, keeps);
+      }
+
+      return undefined;
+    }
+
     const openWords = disk.words;
 
     const [opening, words] = yield* Effect.all(
@@ -153,6 +177,7 @@ export const webKeptCollections = (
       { open: () => Promise.resolve(database), kept, heldRows: WEB_HELD_ROWS },
       path,
       accountId,
+      keeps,
       {
         place: databasePath(accountId, WORDS_FILE),
         open: Option.isSome(words) ? () => Promise.resolve(words.value) : undefined,

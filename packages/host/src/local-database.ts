@@ -22,6 +22,7 @@ import {
   keptWordsThrough,
   parkedWords,
 } from "./kept-words.js";
+import { DEVICE_KEPT_KINDS } from "./sync-switches.js";
 
 const ACCOUNTS_FOLDER = "accounts";
 
@@ -455,9 +456,14 @@ function storeSized(
   });
 }
 
+function unkeptSwitched(keeps: KeepsKind): readonly StoredKind["name"][] {
+  return [...DEVICE_KEPT_KINDS].filter((name) => !keeps(name));
+}
+
 function retiredCollectionsDropped(
   generations: CacheGenerations | undefined,
   accountId: string,
+  retired: readonly string[],
 ): Effect.Effect<void, LocalDatabaseFailed> {
   if (
     generations?.claimCacheGeneration === undefined ||
@@ -468,7 +474,7 @@ function retiredCollectionsDropped(
 
   return Effect.tryPromise({
     try: async () => {
-      for (const name of RETIRED_STORED) {
+      for (const name of retired) {
         const claim = await generations.claimCacheGeneration?.(name);
 
         if (claim === undefined) continue;
@@ -535,10 +541,32 @@ export interface KeptWordsPlace {
   readonly open?: ((file: string) => Promise<KeptWordsDatabase>) | undefined;
 }
 
+export const unkeptCollectionsDropped = Effect.fn("host/unkeptCollectionsDropped")(function* (
+  open: KeptCollectionsDriver["open"],
+  place: string,
+  accountId: string,
+  keeps: KeepsKind,
+): Effect.fn.Return<void, LocalDatabaseFailed> {
+  yield* Effect.scoped(
+    Effect.flatMap(
+      Effect.acquireRelease(
+        Effect.tryPromise({
+          try: () => open(place),
+          catch: (cause) => new LocalDatabaseFailed({ accountId, cause }),
+        }),
+        (database) => Effect.promise(() => database.close()),
+      ),
+      (database) =>
+        retiredCollectionsDropped(database.generations, accountId, unkeptSwitched(keeps)),
+    ),
+  );
+});
+
 export const keptCollectionsAt = Effect.fn("host/keptCollectionsAt")(function* (
   collections: KeptCollectionsDriver,
   place: string,
   accountId: string,
+  keeps: KeepsKind,
   wordsAt?: KeptWordsPlace,
 ): Effect.fn.Return<KeptCollections, LocalDatabaseFailed, Scope.Scope> {
   const opened = yield* Effect.acquireRelease(
@@ -570,7 +598,10 @@ export const keptCollectionsAt = Effect.fn("host/keptCollectionsAt")(function* (
       wordsParked === undefined
         ? keptWordsInMemory()
         : keptWordsOnceOpen(wordsParked.then(keptWordsThrough)),
-    retired: retiredCollectionsDropped(opened.generations, accountId),
+    retired: retiredCollectionsDropped(opened.generations, accountId, [
+      ...RETIRED_STORED,
+      ...unkeptSwitched(keeps),
+    ]),
     settled: claimsSettled(opened.generations, accountId),
     heldRows: collections.heldRows,
     parking: parkingOver([Promise.resolve(opened.parking), wordsParked ?? NOT_PARKED]),
@@ -611,11 +642,20 @@ export const openKeptCollections = Effect.fn("host/openKeptCollections")(functio
 > {
   const { collections, words, away } = yield* LocalDatabaseDriver;
 
-  if (collections === undefined || keepsNoKind(collections.kept, keeps)) return undefined;
+  if (collections === undefined) return undefined;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const folder = yield* accountFolder(stateRoot, accountId);
   const failed = (cause: unknown) => new LocalDatabaseFailed({ accountId, cause });
+
+  if (keepsNoKind(collections.kept, keeps)) {
+    const file = path.join(folder, COLLECTIONS_FILE);
+    const there = yield* fileSystem.exists(file).pipe(Effect.mapError(failed));
+
+    if (there) yield* unkeptCollectionsDropped(collections.open, file, accountId, keeps);
+
+    return undefined;
+  }
 
   const placedFile = (name: string) =>
     Effect.gen(function* () {
@@ -635,6 +675,7 @@ export const openKeptCollections = Effect.fn("host/openKeptCollections")(functio
     collections,
     file,
     accountId,
+    keeps,
     Option.isNone(wordsFile) ? undefined : { place: wordsFile.value, open: words },
   );
 
