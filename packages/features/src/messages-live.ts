@@ -4,6 +4,7 @@ import { refuses } from "./contract/base.js";
 import { SCOPE_INBOX_PARTS } from "./inbox-live.js";
 import {
   INBOX_MESSAGE_AUTHOR,
+  INBOX_STATUS,
   inboxAnswersSchema,
   inboxMessageSchema,
   inboxReadAskSchema,
@@ -20,7 +21,7 @@ import {
 } from "./manager-chat-live.js";
 import { MANAGER_CHAT_PINS_SHOWN } from "./manager-threads-live.js";
 import { HOSTED_SERVICE_PATH } from "./service-paths.js";
-import { countedNumber, HOSTED_API_ERROR } from "./service-wire.js";
+import { countedNumber, HOSTED_API_ERROR, memberRefSchema } from "./service-wire.js";
 
 export const THREAD_KEY = {
   ITEM: "item",
@@ -47,6 +48,20 @@ const threadSummarySchema = EffectSchema.Struct({
   ),
   asked: EffectSchema.Array(EffectSchema.String),
 });
+
+const askedItemSchema = EffectSchema.Struct({
+  id: EffectSchema.String,
+  key: EffectSchema.String,
+  title: EffectSchema.String,
+  revision: countedNumber,
+  status: literalsReadingUnknown(Object.values(INBOX_STATUS), INBOX_STATUS.CLOSED),
+  closedReason: EffectSchema.NullOr(EffectSchema.String),
+  closedBy: EffectSchema.NullOr(memberRefSchema),
+  settledAt: EffectSchema.NullOr(countedNumber),
+  updatedAt: countedNumber,
+});
+
+export type AskedItem = typeof askedItemSchema.Type;
 
 const messageRowSchema = EffectSchema.Struct({
   id: EffectSchema.String,
@@ -83,6 +98,7 @@ const messageRowSchema = EffectSchema.Struct({
   pinnedById: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   thread: EffectSchema.NullOr(threadSummarySchema),
   slackMirrored: EffectSchema.Boolean,
+  item: EffectSchema.optionalKey(EffectSchema.NullOr(askedItemSchema)),
 });
 
 export type MessageRow = typeof messageRowSchema.Type;
@@ -101,6 +117,7 @@ export const MESSAGES_READ = liveRead({
   mode: LIVE_MODE.DELTA,
   parts: {
     messages: liveRows({ row: messageRowSchema, key: "id", order: [["seq", ORDER.DESC]] }),
+    asks: liveRows({ row: messageRowSchema, key: "id", order: [["seq", ORDER.DESC]] }),
     files: SCOPE_INBOX_PARTS.files,
   },
   refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),

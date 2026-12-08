@@ -157,7 +157,11 @@ function anchorsOf({ kind, id, root, before }: ThreadKey): SQL | undefined {
   return or(inArray(inboxMessage.id, first), inArray(inboxMessage.id, openAsk));
 }
 
-type HeldThread = (typeof MESSAGES_READ.parts.messages.row)["Encoded"]["thread"];
+type MessageRowEncoded = (typeof MESSAGES_READ.parts.messages.row)["Encoded"];
+
+type HeldThread = MessageRowEncoded["thread"];
+
+type AskedItemEncoded = NonNullable<MessageRowEncoded["item"]>;
 
 const HELD = sql.identifier("held");
 
@@ -186,6 +190,25 @@ const THREAD = sql<HeldThread>`(
 function nameOf(userId: SQL | typeof inboxMessage.userId): SQL<string | null> {
   return sql<string | null>`(select ${user.name} from ${user} where ${user.id} = ${userId})`;
 }
+
+const ASKED_ITEM = sql<AskedItemEncoded | null>`(
+  select jsonb_build_object(
+    'id', ${inboxItem.id},
+    'key', ${inboxItem.key},
+    'title', ${inboxItem.title},
+    'revision', ${inboxItem.revision},
+    'status', ${inboxItem.status},
+    'closedReason', ${inboxItem.closedReason},
+    'closedBy', case when ${inboxItem.closedBy} is null then null else jsonb_build_object(
+      'userId', ${inboxItem.closedBy},
+      'name', coalesce(${nameOf(sql`${inboxItem.closedBy}`)}, '')
+    ) end,
+    'settledAt', floor(extract(epoch from ${inboxItem.settledAt}) * 1000)::float8,
+    'updatedAt', floor(extract(epoch from ${inboxItem.updatedAt}) * 1000)::float8
+  )
+  from ${inboxItem}
+  where ${inboxItem.id} = ${inboxMessage.itemId} and ${inboxMessage.ask} is not null
+)`;
 
 function messagesStatement(userId: string, where: SQL) {
   const { columns, instants } = managerChatMessageColumns(userId);
@@ -230,6 +253,7 @@ function messagesStatement(userId: string, where: SQL) {
         pinnedById: columns.pinnedById,
         thread: THREAD,
         slackMirrored: SLACK_MIRRORED,
+        item: ASKED_ITEM,
       },
       instants: {
         createdAt: inboxMessage.createdAt,
@@ -272,8 +296,34 @@ function filesStatement(where: SQL, moved?: SQL) {
   );
 }
 
-function partsOf(userId: string, where: SQL) {
-  return { messages: messagesStatement(userId, where), files: filesStatement(where) };
+function askedOf(key: ThreadKey, chosen: SQL): SQL {
+  if (key.kind !== THREAD_KEY.CHAT) return sql`false`;
+
+  const chatIds = queryBuilder
+    .select({ chatId: inboxMessage.chatId })
+    .from(inboxMessage)
+    .where(and(chosen, sql`${inboxMessage.chatId} is not null`));
+
+  const items = queryBuilder
+    .select({ id: inboxItem.id })
+    .from(inboxItem)
+    .where(
+      and(
+        eq(inboxItem.agentId, key.id),
+        itemVisibleTo(key.userId),
+        sql`${inboxItem.key} = any(array(${chatIds}))`,
+      ),
+    );
+
+  return inArray(inboxMessage.itemId, items);
+}
+
+function partsOf(key: ThreadKey, where: SQL) {
+  return {
+    messages: messagesStatement(key.userId, where),
+    asks: messagesStatement(key.userId, askedOf(key, where)),
+    files: filesStatement(where),
+  };
 }
 
 function newestIdsOf(key: ThreadKey, limit: number) {
@@ -417,8 +467,19 @@ function deltaOf(key: ThreadKey, moved: SyncMoved) {
   const messages = sql`(${home} and ${movedMessages(moved)})`;
   const files = liveKeysIn(attachment.id, moved.keys(attachmentSync, attachment.id));
 
+  const asked = askedOf(key, keyRows({ ...key, before: "" }));
+
+  const askMoved = or(
+    liveKeysIn(inboxMessage.id, moved.keys(inboxMessageSync, inboxMessage.id)),
+    and(
+      liveKeysIn(inboxMessage.itemId, moved.keys(inboxItemSync, inboxItem.id)),
+      sql`${inboxMessage.ask} is not null`,
+    ),
+  );
+
   return {
     messages: messagesStatement(key.userId, messages),
+    asks: messagesStatement(key.userId, sql`(${asked} and ${askMoved ?? sql`false`})`),
     files: filesStatement(
       home,
       or(files, inArray(attachment.inboxMessageId, movedIdsOf(messages))),
@@ -513,7 +574,7 @@ export const messagesRead = bindLiveRead(MESSAGES_READ, {
   statements: (params) => {
     const key = keyOf(params);
 
-    return partsOf(key.userId, newestOf(key));
+    return partsOf(key, newestOf(key));
   },
   admit: (params) => {
     const key = keyOf(params);
@@ -526,10 +587,12 @@ export const messagesRead = bindLiveRead(MESSAGES_READ, {
     anyTopic: [],
     own: {
       messages: inboxMessageSync,
+      asks: inboxMessageSync,
       files: { table: attachmentSync, column: attachment.id },
     },
     withheld: (_params, moved) => ({
       messages: standing(inboxMessage, moved.keys(inboxMessageSync, inboxMessage.id)),
+      asks: standing(inboxMessage, moved.keys(inboxMessageSync, inboxMessage.id)),
       files: standing(attachment, moved.keys(attachmentSync, attachment.id)),
     }),
     lost: (params, moved) => lostOf(keyOf(params), moved),
@@ -541,7 +604,7 @@ export const messagesRead = bindLiveRead(MESSAGES_READ, {
       statements: (params, { keys, first }) => {
         const key = keyOf(params);
 
-        return partsOf(key.userId, pageOf(key, keys, first));
+        return partsOf(key, pageOf(key, keys, first));
       },
     },
   },

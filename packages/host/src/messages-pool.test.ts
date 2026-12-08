@@ -112,7 +112,7 @@ function answerOf(said: Said): MessagesAnswer {
 
   return {
     url: LIVE_POLL_URL,
-    queries: { messages: query(encodeMessages(said.rows)), files: query([]) },
+    queries: { messages: query(encodeMessages(said.rows)), asks: query([]), files: query([]) },
   };
 }
 

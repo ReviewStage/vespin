@@ -677,6 +677,7 @@ function pooledOf(rows: MessagesRows): readonly PooledMessage[] {
 const decodePage = (answer: MessagesAnswer) =>
   Schema.decodeUnknownOption(MESSAGES_READ.rows)({
     messages: answer.queries.messages.rows,
+    asks: answer.queries.asks.rows,
     files: answer.queries.files.rows,
   });
 
