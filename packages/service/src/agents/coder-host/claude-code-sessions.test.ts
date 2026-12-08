@@ -42,7 +42,7 @@ import { turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { DEVICE_LAYOUT, getTestDB, startTask } from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
-import { AGENT_FAILURE, AGENT_MACHINE, AGENT_PAYER } from "@repo/features/agent-wire";
+import { AGENT_FAILURE, AGENT_MACHINE, AGENT_PAYER, DEVICE_LEASE } from "@repo/features/agent-wire";
 import {
   DEVICE_AGENT_LINE_KIND,
   DEVICE_CAPABILITY,
@@ -135,7 +135,7 @@ import { claudeCodeSessions } from "./claude-code-sessions.js";
 import { type RunnerSessionsOptions, sandboxStoppedIfUnheld } from "./runner-sessions.js";
 import { NativeAgentSessions, TURN_HANDOVER } from "./runtime-sessions.js";
 import { putAwayIdleSandboxes } from "./sandbox-put-away.js";
-import { agentFailureOf } from "./status.js";
+import { agentFailureOf, hostAwayDetail } from "./status.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 import { TurnQueue, type TurnQueueService } from "./turn-delivery.js";
 
@@ -1206,6 +1206,55 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         );
 
         assert.deepEqual(tombstones.map((each) => each.key).sort(), [goneKey, blobKey]);
+      }),
+  );
+
+  it.effect(
+    "a host VM agent's send that the sandbox refuses for now stays queued while its Mac is fresh, and fails at once on the Mac's name once the Mac has lapsed",
+    () =>
+      Effect.gen(function* () {
+        const api = runnerSandboxApi();
+        const { userId, agent } = yield* openAgent;
+        const deviceId = randomUUID();
+        yield* registerDevice(userId, { id: deviceId, name: "Studio Mac", ...DEVICE_LAYOUT });
+
+        yield* Effect.flatMap(Database, (db) =>
+          db
+            .update(agentTable)
+            .set({
+              machine: AGENT_MACHINE.DEVICE,
+              sandboxProvider: SANDBOX_PROVIDER.HOST,
+              deviceId,
+            })
+            .where(eq(agentTable.id, agent.id)),
+        );
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(services(api)),
+        );
+
+        api.failStart.remaining = 2;
+        const opened = yield* sessions.open(yield* writtenLine(agent, "Fix the invitations."));
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+
+        const whileFresh = yield* Effect.result(
+          sessions.deliverTurn(opened.sessionId, agent.conversationId),
+        );
+
+        const queued = (yield* newestTurn(agent)).status;
+        yield* TestClock.adjust(DEVICE_LEASE.MS + 60_000);
+        const lapsed = yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+
+        assert.ok(Result.isFailure(whileFresh));
+        assert.deepEqual(
+          [queued, lapsed, (yield* newestTurn(agent)).status, yield* newestFailureDetail(agent)],
+          [
+            TURN_STATUS.QUEUED,
+            TURN_HANDOVER.FAILED,
+            TURN_STATUS.FAILED,
+            hostAwayDetail("Studio Mac"),
+          ],
+        );
       }),
   );
 
