@@ -201,6 +201,7 @@ import {
   threadReadOf,
   useMessagesFromDevice,
   useMessagesOpenSpan,
+  usePoolThread,
   useThreadRows,
 } from "./thread-rows.js";
 import { type AgentThreads, ThreadsDock } from "./threads-dock.js";
@@ -1054,20 +1055,10 @@ function useManagerChatBox({
     shown,
   });
 
-  const deviceOn = useMessagesFromDevice();
-  const pooled = useThreadRows<ChatOlderAsk>(POOL_INDEX.CHAT, deviceOn ? agent.id : undefined);
-  const rootId = thread === undefined ? undefined : pooled.ids.get(thread);
-
-  const fromDevice =
-    deviceOn && (thread === undefined || pooled.chat === undefined || rootId !== undefined);
-
+  const fromDevice = useMessagesFromDevice();
+  const pooled = useThreadRows<ChatOlderAsk>(POOL_INDEX.CHAT, fromDevice ? agent.id : undefined);
   const threadOnDevice = fromDevice && thread !== undefined;
-
-  const pooledThread = useThreadRows<ThreadOlderAsk>(
-    POOL_INDEX.THREAD,
-    threadOnDevice ? rootId : undefined,
-  );
-
+  const pooledThread = usePoolThread<ThreadOlderAsk>(agent.id, threadOnDevice ? thread : undefined);
   const read = useHeld(managerChatQuery(fromDevice ? undefined : agent.id));
   const threadRead = useHeld(managerChatThreadQuery(agent.id, fromDevice ? undefined : thread));
   const { mutateAsync: sendChat } = useMutation(actMutation(ACT_KIND.AGENTS_CHAT_SEND));
@@ -1081,7 +1072,18 @@ function useManagerChatBox({
       ? threadReadOf(pooledThread.chat, thread)
       : heldValue(threadRead);
 
-  const threadFailed = !fromDevice && threadRead.standing === HELD_STANDING.NEVER_FAILED;
+  const { mutate: retryThread } = useMutation(managerChatThreadRetryMutation());
+
+  const threadFailure: ChatReadFailure | undefined = (() => {
+    if (threadOnDevice) {
+      return pooledThread.failed ? { cause: undefined, retry: pooledThread.retry } : undefined;
+    }
+
+    return thread !== undefined && threadRead.standing === HELD_STANDING.NEVER_FAILED
+      ? { cause: threadRead.cause, retry: () => retryThread({ agentId: agent.id, root: thread }) }
+      : undefined;
+  })();
+
   const older: ThreadOlder<ChatOlderAsk> = fromDevice ? pooled.older : heldOlder;
   const { mutate: retryChat } = useMutation(managerChatRetryMutation());
 
@@ -1316,7 +1318,7 @@ function useManagerChatBox({
     threadRead,
     failure,
     threadPage,
-    threadFailed,
+    threadFailure,
     threadOlder,
     chat,
     older,
@@ -1870,10 +1872,8 @@ export function ManagerThreadTab({
   takesFocus?: boolean | undefined;
 }): ReactNode {
   const chatBox = useManagerChatBox({ agent, control, shown, onOpenTarget, cards, thread: root });
-  const { read, threadRead, threadPage, threadFailed, threadOlder, chat } = chatBox;
+  const { failure, threadRead, threadPage, threadFailure, threadOlder, chat } = chatBox;
   const { composer, box, pictures, marks, view, drawLine, doors } = chatBox;
-  const { mutate: retryChat } = useMutation(managerChatRetryMutation());
-  const { mutate: retryThread } = useMutation(managerChatThreadRetryMutation());
 
   const {
     mutate: readOlder,
@@ -1913,7 +1913,8 @@ export function ManagerThreadTab({
   const chatHoldsThread =
     (view.threads.get(root)?.length ?? 0) > 0 || rootLine?.message.thread?.count === 0;
 
-  const ready = reached || (threadFailed && rootLine !== undefined && chatHoldsThread);
+  const ready =
+    reached || (threadFailure !== undefined && rootLine !== undefined && chatHoldsThread);
 
   const gone = chat !== undefined && ready && rootLine === undefined;
   useEffect(() => {
@@ -2043,18 +2044,18 @@ export function ManagerThreadTab({
   const askScope = logDrawn ? list : NO_SCOPE;
 
   const log =
-    read.standing === HELD_STANDING.NEVER_FAILED ? (
+    failure !== undefined ? (
       <TranscriptReadFailed
-        failedWith={read.cause}
+        failedWith={failure.cause}
         agentId={agent.id}
-        onRetry={() => retryChat({ agentId: agent.id })}
+        onRetry={failure.retry}
         centered
       />
-    ) : threadRead.standing === HELD_STANDING.NEVER_FAILED && !ready ? (
+    ) : threadFailure !== undefined && !ready ? (
       <TranscriptReadFailed
-        failedWith={threadRead.cause}
+        failedWith={threadFailure.cause}
         agentId={agent.id}
-        onRetry={() => retryThread({ agentId: agent.id, root })}
+        onRetry={threadFailure.retry}
         centered
       />
     ) : !ready || (chat === undefined && rootLine === undefined) ? (

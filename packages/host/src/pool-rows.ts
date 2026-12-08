@@ -105,6 +105,13 @@ export type PoolRowsFollow = typeof poolRowsFollowSchema.Type;
 
 export const poolRowsOlderSchema = messageKey;
 
+export const poolThreadKeySchema = Schema.Struct({
+  agentId: Schema.NonEmptyString,
+  root: Schema.NonEmptyString,
+});
+
+export type PoolThreadKey = typeof poolThreadKeySchema.Type;
+
 export type PoolRowsOlder = typeof poolRowsOlderSchema.Type;
 
 export type PoolKindIndex<Kind extends PoolKind> = Extract<

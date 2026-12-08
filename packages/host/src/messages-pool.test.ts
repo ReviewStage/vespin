@@ -30,7 +30,7 @@ import { nodeKeptCollections } from "@repo/sync/testing";
 import { createLiveQueryCollection, eq, isNull } from "@tanstack/db";
 import { Duration, Effect, Exit, Fiber, Option, Queue, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
-import type { AppPoolRows } from "./app-state.js";
+import type { AppPoolRows, AppPoolThreads } from "./app-state.js";
 import type { ThreadKey } from "./message-marks.js";
 import { PIN } from "./message-pins.js";
 import { messageWrites } from "./message-writes.js";
@@ -42,7 +42,7 @@ import {
   type PooledMessage,
 } from "./messages-pool.js";
 import { OLDER_PAGE, POOL_INDEX, POOL_KIND } from "./pool-rows.js";
-import { heldPoolRows } from "./pool-rows-read.js";
+import { heldPoolRows, heldPoolThreads } from "./pool-rows-read.js";
 import { AGENT as AGENT_SUMMARY } from "./testing/agents-subject.js";
 
 const AGENT = "manager-a";
@@ -659,6 +659,38 @@ it.effect(
       const again = yield* follow.paged({ rows: [message("m-19", 19)], next: "22" });
       assert.equal(again.before, "20");
       assert.equal(yield* Fiber.join(asking), OLDER_PAGE.DONE);
+      yield* follow.close;
+    }),
+);
+
+it.effect(
+  "a thread the device keeps none of is read from the server by its Manager and root, and draws its root and replies once they land",
+  () =>
+    Effect.gen(function* () {
+      const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
+      const told = yield* Queue.unbounded<AppPoolThreads>();
+
+      const threads = yield* heldPoolThreads({
+        messages: follow.messages,
+        gate: () => true,
+        tell: (held) => void Queue.offerUnsafe(told, held),
+      });
+
+      yield* threads.hold({ agentId: AGENT, root: "chat-root" });
+
+      const drawn: Effect.Effect<readonly string[]> = Effect.flatMap(Queue.take(told), (held) => {
+        const ids = held[AGENT]?.["chat-root"]?.rows?.map(({ id }) => id);
+
+        return ids !== undefined && ids.length > 1 ? Effect.succeed(ids) : drawn;
+      });
+
+      const asked = yield* follow.answered({
+        rows: [message("root", 1), message("reply", 2, { threadRoot: "chat-root" })],
+        next: "10",
+      });
+
+      assert.deepEqual(asked.key, { kind: THREAD_KEY.CHAT, agentId: AGENT, root: "chat-root" });
+      assert.deepEqual(yield* drawn, ["reply", "root"]);
       yield* follow.close;
     }),
 );

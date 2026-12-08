@@ -181,7 +181,7 @@ function kept(id: string, chatId: string, seq: number, fields: Partial<Message>)
   };
 }
 
-test("a thread opened under sync-messages draws its root and replies from the rows the device keeps", async () => {
+test("a thread opened under sync-messages draws its root and replies from the device's read of that thread, though the chat's window doesn't hold its root", async () => {
   installScrollIntoView();
 
   const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.COMPLETED };
@@ -203,11 +203,9 @@ test("a thread opened under sync-messages draws its root and replies from the ro
     { [SYNC_FAMILY.MESSAGES.switch]: true },
     {
       [LIVE_READ.POOL_ROWS]: {
-        [POOL_KIND.MESSAGE]: {
-          [POOL_INDEX.CHAT]: { [MANAGER]: { rows: [root] } },
-          [POOL_INDEX.THREAD]: { [root.id]: { rows: [reply, root] } },
-        },
+        [POOL_KIND.MESSAGE]: { [POOL_INDEX.CHAT]: { [MANAGER]: { rows: [] } } },
       },
+      [LIVE_READ.POOL_THREAD]: { [MANAGER]: { a1b2c3d4: { rows: [reply, root] } } },
     },
   );
   pushedTranscripts(() => [
@@ -235,4 +233,52 @@ test("a thread opened under sync-messages draws its root and replies from the ro
   const text = container.textContent ?? "";
   assert.ok(text.includes("Cut the release tonight?"), text);
   assert.ok(text.includes("Yes, after the last fix lands."), text);
+});
+
+test("a thread whose device read failed says so with a retry that asks the device to read it again", async () => {
+  installScrollIntoView();
+  const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.COMPLETED };
+
+  handState(
+    { [SYNC_FAMILY.MESSAGES.switch]: true },
+    {
+      [LIVE_READ.POOL_ROWS]: {
+        [POOL_KIND.MESSAGE]: { [POOL_INDEX.CHAT]: { [MANAGER]: { rows: [] } } },
+      },
+      [LIVE_READ.POOL_THREAD]: { [MANAGER]: { a1b2c3d4: { failed: true } } },
+    },
+  );
+  pushedTranscripts(() => [
+    { messages: [], cursor: "0:0", status: AGENT_STATUS.COMPLETED, title: null },
+  ]);
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const rendered = createRoot(container);
+  roots.push(rendered);
+
+  await act(async () =>
+    rendered.render(
+      withQueryClient(
+        createElement(ManagerThreadTab, {
+          agent: manager,
+          control: agentsControl({ agents: [manager] }),
+          shown: true,
+          root: "a1b2c3d4",
+        }),
+      ),
+    ),
+  );
+  await settle();
+
+  const retry = [...container.querySelectorAll("button")].find((button) =>
+    [button.textContent, button.getAttribute("aria-label")].includes(VERB.TRY_AGAIN),
+  );
+
+  assert.ok(retry !== undefined, container.innerHTML);
+
+  const reread = vi.spyOn(fakeActPortCalls(), ACT_KIND.POOL_THREAD_RETRY);
+  await act(async () => retry.click());
+  await settle();
+
+  assert.deepEqual(reread.mock.calls.at(-1)?.[0], { agentId: MANAGER, root: "a1b2c3d4" });
 });

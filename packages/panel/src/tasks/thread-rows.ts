@@ -12,12 +12,13 @@ import {
   type PoolKindRows,
   UNSEQUENCED,
 } from "@repo/host/pool-rows";
-import { WINDOW_READ } from "@repo/host/read-window";
+import { type ReadWindow, WINDOW_READ } from "@repo/host/read-window";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ActResult } from "../act.js";
 import { actMutation } from "../act-mutations.js";
-import { poolRowsRetryMutation } from "../live-reads.js";
-import { usePoolRows } from "../pool-rows.js";
+import { poolRowsRetryMutation, poolThreadRetryMutation } from "../live-reads.js";
+import { usePoolRows, usePoolThreadRows } from "../pool-rows.js";
 import { beginSurfaceOpen, endSurfaceOpen, type SurfaceOpening } from "../surface-open-span.js";
 import { appStateQuery, selectExperiment } from "../use-app-state.js";
 
@@ -41,13 +42,10 @@ export interface ThreadRows<Ask extends OlderAsk> {
   readonly chat: AppManagerChat | undefined;
   readonly failed: boolean;
   readonly retry: () => void;
-  readonly ids: ReadonlyMap<string, string>;
   readonly older: ThreadOlder<Ask>;
 }
 
 type OlderAsk = OlderAskNamed & { readonly before: number };
-
-const NO_IDS: ReadonlyMap<string, string> = new Map();
 
 function sentAttachments(row: PooledMessage): ManagerChatSending["attachments"] {
   const files = row.attachments.flatMap((file) => {
@@ -107,12 +105,6 @@ export function useMessagesFromDevice(): boolean {
   return useQuery({ ...appStateQuery, select: SELECT_MESSAGES_ON }).data === true;
 }
 
-function idsByChat(rows: readonly PooledMessage[]): ReadonlyMap<string, string> {
-  return new Map(
-    rows.flatMap((row) => (row.chatId === null ? [] : [[row.chatId, row.id] as const])),
-  );
-}
-
 export function threadReadOf(
   chat: AppManagerChat | undefined,
   root: string,
@@ -120,11 +112,75 @@ export function threadReadOf(
   if (chat === undefined) return undefined;
   const { messages, before } = chat;
   const held = messages.find((message) => message.id === root);
+  const replies = messages.filter((message) => message.id !== root);
+  const oldest = replies.at(-1)?.seq ?? held?.seq;
 
   return {
-    messages: messages.filter((message) => message.id !== root),
-    ...(before === undefined ? undefined : { before }),
+    messages: replies,
+    ...(before === undefined || oldest === undefined ? undefined : { before: oldest }),
     ...(held === undefined ? undefined : { root: held }),
+  };
+}
+
+interface RowsOlderRead {
+  readonly isPending: boolean;
+  readonly isError: boolean;
+  readonly variables: unknown;
+  readonly data: OlderAnswer | undefined;
+}
+
+interface RowsRead {
+  readonly window: ReadWindow<PooledMessage>;
+  readonly held: string | undefined;
+  readonly retry: () => void;
+  readonly readOlder: (answered: (more: boolean) => void) => void;
+  readonly olderRead: RowsOlderRead;
+}
+
+type OlderAnswer =
+  | ActResult<typeof ACT_KIND.POOL_ROWS_OLDER>
+  | ActResult<typeof ACT_KIND.POOL_THREAD_OLDER>;
+
+function moreOf(answer: OlderAnswer | undefined): boolean | undefined {
+  return answer !== undefined && "more" in answer ? answer.more : undefined;
+}
+
+function useRowsChat<Ask extends OlderAsk>(read: RowsRead): ThreadRows<Ask> {
+  const { window, held, retry, readOlder, olderRead } = read;
+  const [whole, setWhole] = useState<string | undefined>(undefined);
+  const [asked, setAsked] = useState<Ask | undefined>(undefined);
+  const more = held !== undefined && whole !== held;
+  const rows = window.status === WINDOW_READ.ROWS ? window.rows : undefined;
+
+  const chat = useMemo(
+    () => (rows === undefined ? undefined : chatOfRows(rows, more)),
+    [rows, more],
+  );
+
+  const mutate = useCallback(
+    (older: Ask) => {
+      if (held === undefined) return;
+      setAsked(older);
+      readOlder((landed) => {
+        if (!landed) setWhole(held);
+      });
+    },
+    [held, readOlder],
+  );
+
+  const landed = moreOf(olderRead.data);
+
+  return {
+    chat,
+    failed: window.status === WINDOW_READ.FAILED,
+    retry,
+    older: {
+      mutate,
+      isPending: olderRead.isPending,
+      isError: olderRead.isError,
+      variables: olderRead.variables === undefined ? undefined : asked,
+      data: landed === undefined ? undefined : { landed },
+    },
   };
 }
 
@@ -133,63 +189,50 @@ export function useThreadRows<Ask extends OlderAsk>(
   value: string | undefined,
 ): ThreadRows<Ask> {
   const window = usePoolRows(POOL_KIND.MESSAGE, index, value);
-  const [whole, setWhole] = useState<string | undefined>(undefined);
-  const more = value !== undefined && whole !== value;
-  const rows = window.status === WINDOW_READ.ROWS ? window.rows : undefined;
   const { mutate: reread } = useMutation(poolRowsRetryMutation());
+  const olderRead = useMutation(actMutation(ACT_KIND.POOL_ROWS_OLDER));
+  const { mutate: readEarlier } = olderRead;
 
   const retry = useCallback(() => {
     if (value !== undefined) reread({ kind: POOL_KIND.MESSAGE, index, value });
   }, [reread, index, value]);
 
-  const chat = useMemo(
-    () => (rows === undefined ? undefined : chatOfRows(rows, more)),
-    [rows, more],
-  );
-
-  const ids = useMemo(() => (rows === undefined ? NO_IDS : idsByChat(rows)), [rows]);
-
-  const {
-    mutate: readOlder,
-    isPending,
-    isError,
-    variables,
-    data,
-  } = useMutation(actMutation(ACT_KIND.POOL_ROWS_OLDER));
-
-  const [asked, setAsked] = useState<Ask | undefined>(undefined);
-
-  const mutate = useCallback(
-    (older: Ask) => {
+  const readOlder = useCallback(
+    (answered: (more: boolean) => void) => {
       if (value === undefined) return;
-      setAsked(older);
-      readOlder(
+      readEarlier(
         { kind: POOL_KIND.MESSAGE, index, value },
-        {
-          onSuccess: (answer) => {
-            if ("more" in answer && !answer.more) setWhole(value);
-          },
-        },
+        { onSuccess: (answer) => answered(moreOf(answer) ?? true) },
       );
     },
-    [index, value, readOlder],
+    [readEarlier, index, value],
   );
 
-  const answered = data === undefined || !("more" in data) ? undefined : { landed: data.more };
+  return useRowsChat<Ask>({ window, held: value, retry, readOlder, olderRead });
+}
 
-  return {
-    chat,
-    failed: window.status === WINDOW_READ.FAILED,
-    retry,
-    ids,
-    older: {
-      mutate,
-      isPending,
-      isError,
-      variables: variables === undefined ? undefined : asked,
-      data: answered,
+export function usePoolThread<Ask extends OlderAsk>(
+  agentId: string,
+  root: string | undefined,
+): ThreadRows<Ask> {
+  const window = usePoolThreadRows(agentId, root);
+  const { mutate: reread } = useMutation(poolThreadRetryMutation());
+  const olderRead = useMutation(actMutation(ACT_KIND.POOL_THREAD_OLDER));
+  const { mutate: readEarlier } = olderRead;
+
+  const retry = useCallback(() => {
+    if (root !== undefined) reread({ agentId, root });
+  }, [reread, agentId, root]);
+
+  const readOlder = useCallback(
+    (answered: (more: boolean) => void) => {
+      if (root === undefined) return;
+      readEarlier({ agentId, root }, { onSuccess: (answer) => answered(moreOf(answer) ?? true) });
     },
-  };
+    [readEarlier, agentId, root],
+  );
+
+  return useRowsChat<Ask>({ window, held: root, retry, readOlder, olderRead });
 }
 
 export interface MessagesOpen {

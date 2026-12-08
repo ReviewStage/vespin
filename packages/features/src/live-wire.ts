@@ -192,6 +192,7 @@ export const LIVE_READ = {
   AUTOMATION_RUNS: "automationRuns",
   HELD_TASK: "heldTask",
   POOL_ROWS: "poolRows",
+  POOL_THREAD: "poolThread",
 } as const;
 
 export type LiveRead = (typeof LIVE_READ)[keyof typeof LIVE_READ];
