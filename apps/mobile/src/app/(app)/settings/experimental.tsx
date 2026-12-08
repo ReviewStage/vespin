@@ -105,8 +105,8 @@ function WorkspaceExperimentRow({
 function AccountExperimentRow({ entry }: { readonly entry: AccountExperimentEntry }) {
   const acts = useHostActs();
   const write = useWrite();
-  const on =
-    useQuery({ ...appStateQuery, select: selectExperimentSwitch(entry.key) }).data === true;
+  const select = selectExperimentSwitch(entry.key);
+  const on = useQuery({ ...appStateQuery, select }).data === true;
   const [round, setRound] = useState(0);
   const link = useFeedbackLink(entry);
 
