@@ -13,6 +13,8 @@ private struct KeptPhone: Codable {
 }
 
 private let keptPhoneKey = "dev.vespin.live-activity.phone"
+
+private struct AgentsWidgetNotKept: Error {}
 private let keptPhoneTimeout: TimeInterval = 10
 
 private func keptPhoneRequest(path: String, body: (KeptPhone) -> [String: String]) -> URLRequest? {
@@ -170,9 +172,10 @@ public final class LiveActivityModule: Module {
     }
 
     AsyncFunction("keepAgentsWidget") { (contentState: String) throws -> Void in
-      AgentsWidgetSnapshot.keep(
-        try JSONDecoder().decode(
-          AgentsActivityAttributes.ContentState.self, from: Data(contentState.utf8)))
+      guard UserDefaults.standard.data(forKey: keptPhoneKey) != nil else { return }
+      let state = try JSONDecoder().decode(
+        AgentsActivityAttributes.ContentState.self, from: Data(contentState.utf8))
+      guard AgentsWidgetSnapshot.keep(state) else { throw AgentsWidgetNotKept() }
     }.runOnQueue(.main)
 
     AsyncFunction("endAll") { () async -> Void in

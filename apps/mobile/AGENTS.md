@@ -295,10 +295,12 @@ each of the activity's updates and state changes) and removes on a sign-out; wit
 file it draws "No agents working". A Live Activity's push never wakes the app, so
 the service also sends each phone a background push of that state
 (`packages/service/src/push/live-activities.ts`, kind `agents`), which the app's
-background push task hands the module's `keepAgentsWidget`. It goes out at once on
-a phone's first, when what needs you changes, or when agents start or all stop (at
-most one a minute), and otherwise at most once every 20 minutes, to stay inside
-Apple's budget for background pushes. Xcode's canvas draws
+background push task hands the module's `keepAgentsWidget`, which writes it only while
+a member is signed in on the phone. It goes out at once on a phone's first, after each
+launch (the launch's push-to-start token sends it again whether or not it changed),
+when what needs you changes, or when agents start or all stop (at most one a minute),
+and otherwise at most once every 20 minutes, to stay inside Apple's budget for
+background pushes. A phone set never to notify gets none. Xcode's canvas draws
 each size's preview; on a simulator, add the widget by hand from the Home Screen's
 edit mode.
 

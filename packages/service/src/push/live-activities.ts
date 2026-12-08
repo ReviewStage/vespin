@@ -618,6 +618,7 @@ function refreshWidgetOn(
   now: number,
 ): Effect.Effect<LiveActivityNext, StoreFailure, DatabaseServices | ApnsSender> {
   return Effect.gen(function* () {
+    if (phone.notify === PUSH_NOTIFY.NEVER) return NOTHING_DUE;
     const { state, cutAt } = shown;
     const sentState = JSON.stringify(state);
     const pushAt = widgetPushAt(phone, state, sentState, now);
@@ -695,7 +696,14 @@ function refreshedLiveActivity(
     if (Option.isNone(sender)) return NOTHING_REFRESHED;
     const phones = yield* listLiveActivityPhones(userId);
 
-    if (phones.length === 0) return NOTHING_REFRESHED;
+    const waiting = phones.some(
+      (phone) =>
+        phone.notify !== PUSH_NOTIFY.NEVER ||
+        phone.startedAt !== null ||
+        phone.refreshDueAt !== null,
+    );
+
+    if (!waiting) return NOTHING_REFRESHED;
     const now = yield* Clock.currentTimeMillis;
     const shown = yield* shownStateOf(userId, now);
 

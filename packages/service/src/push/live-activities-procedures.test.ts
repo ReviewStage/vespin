@@ -11,7 +11,9 @@ import { HTTP_METHOD, type WireBoundaryInput } from "@repo/wire";
 import { Clock, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
+import { recordingApnsSender } from "../testing/apns-fake.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
+import { APNS_PUSH_TYPE, type ApnsSender } from "./apns.js";
 import { liveActivitiesProcedures } from "./live-activities-procedures.js";
 
 const ORIGIN = "https://app.test";
@@ -29,40 +31,45 @@ const DONE: Answer = { status: HOSTED_HTTP_STATUS.OK, body: { done: true } };
 
 const token = () => randomUUID().replaceAll("-", "").repeat(2).toUpperCase();
 
-const openAccounts = Effect.gen(function* () {
-  const db = yield* Database;
-  const [owner, other] = [`user-${randomUUID()}`, `user-${randomUUID()}`];
+const openAccounts = (sender: Layer.Layer<ApnsSender> | Layer.Layer<never> = Layer.empty) =>
+  Effect.gen(function* () {
+    const db = yield* Database;
+    const [owner, other] = [`user-${randomUUID()}`, `user-${randomUUID()}`];
 
-  for (const id of [owner, other]) {
-    yield* db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` });
-  }
+    for (const id of [owner, other]) {
+      yield* db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` });
+    }
 
-  const phone = { deviceToken: token(), environment: PUSH_ENVIRONMENT.PRODUCTION };
-  yield* registerPushDevice(owner, {
-    token: phone.deviceToken.toLowerCase(),
-    environment: phone.environment,
-    bundleId: BUNDLE_ID,
+    const phone = { deviceToken: token(), environment: PUSH_ENVIRONMENT.PRODUCTION };
+    yield* registerPushDevice(owner, {
+      token: phone.deviceToken.toLowerCase(),
+      environment: phone.environment,
+      bundleId: BUNDLE_ID,
+    });
+
+    const bearers = new Map([
+      [`Bearer ${owner}`, owner],
+      [`Bearer ${other}`, other],
+    ]);
+
+    const procedures = liveActivitiesProcedures({
+      resolveUserId: (incoming) =>
+        Effect.succeed(
+          Option.fromNullishOr(bearers.get(incoming.headers.get("authorization") ?? "")),
+        ),
+    });
+
+    const ask = (path: string, userId: string, body: WireBoundaryInput) =>
+      answer(procedures, post(path, userId, body), sender);
+
+    return { owner, other, phone, ask };
   });
 
-  const bearers = new Map([
-    [`Bearer ${owner}`, owner],
-    [`Bearer ${other}`, other],
-  ]);
-
-  const procedures = liveActivitiesProcedures({
-    resolveUserId: (incoming) =>
-      Effect.succeed(
-        Option.fromNullishOr(bearers.get(incoming.headers.get("authorization") ?? "")),
-      ),
-  });
-
-  const ask = (path: string, userId: string, body: WireBoundaryInput) =>
-    answer(procedures, post(path, userId, body));
-
-  return { owner, other, phone, ask };
-});
-
-const answer = (procedures: ReturnType<typeof liveActivitiesProcedures>, request: Request) =>
+const answer = (
+  procedures: ReturnType<typeof liveActivitiesProcedures>,
+  request: Request,
+  sender: Layer.Layer<ApnsSender> | Layer.Layer<never>,
+) =>
   Effect.gen(function* () {
     const client = yield* SqlClient.SqlClient;
 
@@ -70,6 +77,7 @@ const answer = (procedures: ReturnType<typeof liveActivitiesProcedures>, request
       Layer.succeed(SqlClient.SqlClient, client),
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
+      sender,
     );
 
     const response = yield* hostedAnswer({ liveActivities: procedures }, services, request);
@@ -92,7 +100,7 @@ it.layer(getTestDB())("the live activities route", (it) => {
     "a token lands on the bearer's own phone in lower case, and one for another's phone is answered not found",
     () =>
       Effect.gen(function* () {
-        const { owner, other, phone, ask } = yield* openAccounts;
+        const { owner, other, phone, ask } = yield* openAccounts();
         const [startToken, activityToken] = [token(), token()];
 
         assert.deepEqual(yield* ask(START_TOKEN_PATH, other, { ...phone, token: startToken }), {
@@ -118,7 +126,7 @@ it.layer(getTestDB())("the live activities route", (it) => {
 
   it.effect("an end forgets the bearer's own activity, and another's end leaves it standing", () =>
     Effect.gen(function* () {
-      const { owner, other, phone, ask } = yield* openAccounts;
+      const { owner, other, phone, ask } = yield* openAccounts();
       const activityToken = token();
       yield* ask(ACTIVITY_TOKEN_PATH, owner, { ...phone, token: activityToken });
 
@@ -132,4 +140,20 @@ it.layer(getTestDB())("the live activities route", (it) => {
       assert.equal(ended?.startedAt, null);
     }),
   );
+
+  it.effect("each start token, as a launch sends, pushes the widget its state again", () => {
+    const sender = recordingApnsSender();
+
+    return Effect.gen(function* () {
+      const { owner, phone, ask } = yield* openAccounts(sender.layer);
+
+      yield* ask(START_TOKEN_PATH, owner, { ...phone, token: token() });
+      yield* ask(START_TOKEN_PATH, owner, { ...phone, token: token() });
+
+      assert.equal(
+        sender.sent.filter((sent) => sent.pushType === APNS_PUSH_TYPE.BACKGROUND).length,
+        2,
+      );
+    });
+  });
 });

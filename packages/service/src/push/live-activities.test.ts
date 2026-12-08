@@ -7,7 +7,7 @@ import {
   LIVE_ACTIVITY_TOKEN,
   registerLiveActivityToken,
 } from "@repo/database/models/live-activity-store";
-import { registerPushDevice } from "@repo/database/models/push-device-store";
+import { registerPushDevice, setPushDeviceNotify } from "@repo/database/models/push-device-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { turns } from "@repo/database/schemas/storage";
@@ -15,7 +15,7 @@ import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, openInboxItem, startTask } from "@repo/database/testing";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { liveActivityContentStateSchema } from "@repo/features/live-activity-wire";
-import { PUSH_ENVIRONMENT } from "@repo/features/push-device-wire";
+import { PUSH_ENVIRONMENT, PUSH_NOTIFY } from "@repo/features/push-device-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
@@ -334,6 +334,27 @@ it.layer(getTestDB())("a member's live activity", (it) => {
       );
     },
   );
+
+  it.effect("of a member's phones, only one set never to notify is pushed no widget state", () => {
+    const sender = recordingApnsSender();
+
+    return Effect.gen(function* () {
+      const owner = yield* openUser;
+      const kept = yield* phoneOf(owner);
+      const quiet = yield* phoneOf(owner);
+      yield* setPushDeviceNotify(owner, quiet.phone, PUSH_NOTIFY.NEVER);
+      yield* runningAgent(owner, "Agent at work");
+
+      yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ROUTINE);
+
+      assert.deepEqual(
+        sender.sent
+          .filter((notification) => notification.pushType === APNS_PUSH_TYPE.BACKGROUND)
+          .map((notification) => notification.device.token),
+        [kept.phone.token],
+      );
+    }).pipe(Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)));
+  });
 
   it.effect(
     "the reconcile finds a member whose activity was due for rotation past the grace",

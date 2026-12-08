@@ -143,7 +143,10 @@ const upsertStartToken = SqlSchema.void({
       db
         .insert(liveActivity)
         .values({ pushDeviceId, startToken: token })
-        .onConflictDoUpdate({ target: liveActivity.pushDeviceId, set: { startToken: token } }),
+        .onConflictDoUpdate({
+          target: liveActivity.pushDeviceId,
+          set: { startToken: token, widgetSentAt: null, widgetSentState: null },
+        }),
     ),
 });
 
