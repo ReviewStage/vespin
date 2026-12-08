@@ -134,6 +134,15 @@ export interface MessagesPoolDependencies {
   readonly pool: EntityPool;
   readonly seal: (asked: MessagesSeal) => Effect.Effect<MessagesAnswer | LiveFailure>;
   readonly on: () => boolean;
+  readonly spared?: (agentId: string) => Effect.Effect<ReadonlySet<string>>;
+}
+
+export interface LaidMessages {
+  readonly messages: readonly MessageRow[];
+  readonly files: readonly MessageFile[];
+  readonly goneMessages: readonly string[];
+  readonly goneFiles: readonly string[];
+  readonly at: bigint | undefined;
 }
 
 type MessagesIndex = PoolKindIndex<typeof POOL_KIND.MESSAGE>;
@@ -152,6 +161,7 @@ export interface MessagesPool {
   ) => Effect.Effect<void>;
   readonly older: (index: MessagesIndex, value: string) => Effect.Effect<OlderPage>;
   readonly olderThread: (thread: PoolThreadKey) => Effect.Effect<OlderPage>;
+  readonly lay: (laid: LaidMessages) => Effect.Effect<void>;
   readonly forget: Effect.Effect<void>;
 }
 
@@ -499,6 +509,30 @@ function filesMoved(
 
     return [{ ...message, files: filesInOrder([...left, ...carried]) }];
   });
+}
+
+function laidRows(stood: Stood, laid: LaidMessages): Effect.Effect<readonly PooledMessage[]> {
+  const carried = new Set(laid.messages.map((message) => message.id));
+  const filesOf = filesByMessage(laid.files);
+  const answered = laid.messages.map((message) => pooled(message, filesOf.get(message.id) ?? []));
+
+  const loose = filesByMessage(
+    laid.files.filter((file) => file.messageId === null || !carried.has(file.messageId)),
+  );
+
+  if (loose.size === 0 && laid.goneFiles.length === 0) return Effect.succeed(answered);
+
+  return Effect.map(
+    readOnce(() => everyQuery(stood.collection)),
+    (held) => [
+      ...answered,
+      ...filesMoved(
+        held.filter((message) => !carried.has(message.id)),
+        loose,
+        new Set(laid.goneFiles),
+      ),
+    ],
+  );
 }
 
 const ASKED_HOW = { WHOLE: "whole", DELTA: "delta", PAGE: "page" } as const;
@@ -977,7 +1011,14 @@ function gapsCut(
   return gapsMoved(marks, key, below === undefined ? kept : gapAdded(kept, { below, above: cut }));
 }
 
-function capped(stood: Stood, key: ThreadKey, held: () => boolean): Effect.Effect<void> {
+const NONE_SPARED: ReadonlySet<string> = new Set();
+
+function capped(
+  stood: Stood,
+  key: ThreadKey,
+  held: () => boolean,
+  spared: (agentId: string) => Effect.Effect<ReadonlySet<string>>,
+): Effect.Effect<void> {
   return committed(
     stood,
     Effect.gen(function* () {
@@ -989,6 +1030,7 @@ function capped(stood: Stood, key: ThreadKey, held: () => boolean): Effect.Effec
       const out = cappedOut(
         home,
         rows.filter((message) => !local(message)),
+        home.kind === MESSAGE_HOME.AGENT ? yield* spared(home.agentId) : NONE_SPARED,
       );
 
       if (out.gone.length === 0) {
@@ -1281,7 +1323,10 @@ export function messagesPool(
 
     const holds = byHome();
     const heldHome = (key: ThreadKey) => () => countOf(holds, key) > 0;
-    const cappedUnheld = (stood: Stood, key: ThreadKey) => capped(stood, key, heldHome(key));
+    const spared = dependencies.spared ?? (() => Effect.succeed(NONE_SPARED));
+
+    const cappedUnheld = (stood: Stood, key: ThreadKey) =>
+      capped(stood, key, heldHome(key), spared);
 
     const holding = (key: ThreadKey) =>
       Effect.acquireRelease(
@@ -1539,6 +1584,26 @@ export function messagesPool(
     const olderThread: MessagesPool["olderThread"] = ({ agentId, root }) =>
       olderShown({ kind: THREAD_KEY.CHAT, agentId, root });
 
+    const lay: MessagesPool["lay"] = (laid) =>
+      Effect.flatMap(standing, (held) =>
+        committed(
+          held,
+          Effect.gen(function* () {
+            const rows = yield* laidRows(held, laid);
+
+            yield* whileLanding(
+              held,
+              held.rows.answer(rows, {
+                gone: laid.goneMessages,
+                ...(laid.at === undefined ? undefined : { at: laid.at }),
+                cursor: held.marks,
+              }),
+              rows.length > 0 || laid.goneMessages.length > 0,
+            );
+          }),
+        ),
+      );
+
     const forget = Effect.flatMap(standing, (held) =>
       committed(
         held,
@@ -1552,6 +1617,6 @@ export function messagesPool(
       ),
     );
 
-    return { follow, drawn, drawnThread, older, olderThread, forget };
+    return { follow, drawn, drawnThread, older, olderThread, lay, forget };
   });
 }

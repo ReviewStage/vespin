@@ -36,6 +36,7 @@ import { INBOX_THREAD, type PlacedInboxRow } from "./inbox-collections.js";
 import { INBOX_MESSAGE, type ThreadMessage } from "./inbox-messages.js";
 import { inboxRowAttends } from "./inbox-rows.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
+import type { ManagerThreadsPool } from "./manager-threads-pool.js";
 import type { MessagesPool } from "./messages-pool.js";
 import {
   POOL_INDEX,
@@ -48,8 +49,8 @@ import {
   type PoolRowsKey,
   type PoolThreadKey,
 } from "./pool-rows.js";
-import { TRANSCRIPT_HEAD, type TranscriptHeadRow, type TurnsPool } from "./turns-pool.js";
 import { TASK_RECORD } from "./task-record-kept.js";
+import { TRANSCRIPT_HEAD, type TranscriptHeadRow, type TurnsPool } from "./turns-pool.js";
 
 type RowRefs = Readonly<Record<string, Ref<unknown>>>;
 
@@ -120,7 +121,7 @@ const POOL_KINDS = {
 } as const satisfies {
   readonly [Kind in Exclude<
     PoolKind,
-    typeof POOL_KIND.MESSAGE | typeof POOL_KIND.TURN
+    typeof POOL_KIND.MESSAGE | typeof POOL_KIND.TURN | typeof POOL_KIND.MANAGER_THREAD
   >]: PoolKindDeclaration<PoolKindRows[Kind], PoolKindIndex<Kind>>;
 };
 
@@ -306,7 +307,7 @@ function followed(
   answers: HeldAnswers<readonly PoolRow[]>,
   shows: number | undefined,
 ): Effect.Effect<void> {
-  const { pool, messages, turns } = dependencies;
+  const { pool, messages, turns, threads } = dependencies;
 
   switch (key.kind) {
     case POOL_KIND.INBOX_THREAD:
@@ -336,6 +337,10 @@ function followed(
       return turns === undefined
         ? Effect.sync(() => answers.answered([]))
         : followedOf((answered) => turns.drawn(key.value, answered, shows), answers);
+    case POOL_KIND.MANAGER_THREAD:
+      return threads === undefined || key.value !== dependencies.accountId()
+        ? Effect.sync(() => answers.answered([]))
+        : followedOf((answered) => threads.drawn(answered, shows), answers);
   }
 }
 
@@ -343,6 +348,7 @@ export interface PoolRowsDependencies {
   readonly pool: EntityPool;
   readonly messages?: MessagesPool | undefined;
   readonly turns?: TurnsPool | undefined;
+  readonly threads?: ManagerThreadsPool | undefined;
   readonly taskHeld?: ((taskId: string) => Effect.Effect<void, never, Scope.Scope>) | undefined;
   readonly accountId: () => string | undefined;
   readonly gate: () => boolean;
@@ -355,13 +361,17 @@ function keyOf(follow: PoolRowsFollow): PoolRowsKey {
       return { kind: follow.kind, index: follow.index, value: follow.value };
     case POOL_KIND.TURN:
       return { kind: follow.kind, index: follow.index, value: follow.value };
+    case POOL_KIND.MANAGER_THREAD:
+      return { kind: follow.kind, index: follow.index, value: follow.value };
     default:
       return follow;
   }
 }
 
 function shownBy(follow: PoolRowsFollow): number | undefined {
-  return follow.kind === POOL_KIND.MESSAGE || follow.kind === POOL_KIND.TURN
+  return follow.kind === POOL_KIND.MESSAGE ||
+    follow.kind === POOL_KIND.TURN ||
+    follow.kind === POOL_KIND.MANAGER_THREAD
     ? follow.shows
     : undefined;
 }
