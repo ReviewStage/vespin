@@ -138,7 +138,7 @@ function emptyTally(): Tally {
 function framesOf(dist: string, root: string) {
   const parse = sourceMapsOf(root);
   const maps = new Map<string, SourceMap | undefined>();
-  const frames = new Map<string, Frame>();
+  const frames = new WeakMap<CallFrame, Frame>();
 
   const mapOf = (url: string) => {
     const file = /\/assets\/([^/?]+\.js)/.exec(url)?.[1];
@@ -154,8 +154,7 @@ function framesOf(dist: string, root: string) {
   };
 
   return (callFrame: CallFrame): Frame => {
-    const key = `${callFrame.url}:${callFrame.lineNumber}:${callFrame.columnNumber}:${callFrame.functionName}`;
-    const known = frames.get(key);
+    const known = frames.get(callFrame);
 
     if (known !== undefined) return known;
     let source = callFrame.url;
@@ -180,7 +179,7 @@ function framesOf(dist: string, root: string) {
       line,
     };
 
-    frames.set(key, frame);
+    frames.set(callFrame, frame);
 
     return frame;
   };

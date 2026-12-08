@@ -59,7 +59,7 @@ import {
   NO_EXPERIMENTS,
 } from "@repo/settings";
 import type { SettingsUpdateResult } from "@repo/settings/wire";
-import { type EntityPool, entityPool } from "@repo/sync";
+import { entityPool } from "@repo/sync";
 import { Deferred, Duration, Effect, FiberHandle, Layer, Option, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import * as HttpClient from "effect/http/HttpClient";
@@ -86,7 +86,6 @@ import { composeWorkspaces } from "./compose-workspaces.js";
 import type { Composer, DuplicateGatewayMethod, DuplicateHostAct } from "./composer.js";
 import type { ComputerUseHelperSeam } from "./computer-use-helper.js";
 import { type POOL_ACTS, POOL_FOLLOWS } from "./contract/index.js";
-import { COMMENT_THREAD } from "./description-comment-reads.js";
 import { DrawsGaps, ReadsThreadsApart } from "./draws-gaps.js";
 import { mergedActs, mergedMethods } from "./effect/composer.js";
 import { type HostAssembly, HostAssemblyTag, hostDrain } from "./effect/host.js";
@@ -106,6 +105,7 @@ import {
   type ThisMacHostSeam,
 } from "./effect/seams.js";
 import { FirstDrawn } from "./first-drawn.js";
+import { firstOpenedWarmed } from "./first-opened.js";
 import { GATE_STEP, type GateStep, GateWatch } from "./gate-watch.js";
 import { ActRefused, type HostActTable, liveTold } from "./host-acts.js";
 import {
@@ -133,15 +133,10 @@ import {
 } from "./local-copy.js";
 import { LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
-import { MANAGER_PIN, type ManagerPinsPool, managerPinsPool } from "./manager-pins-pool.js";
-import {
-  MANAGER_THREAD,
-  type ManagerThreadsPool,
-  managerThreadsPool,
-} from "./manager-threads-pool.js";
-import { MESSAGE, messagesParams, messagesPool } from "./messages-pool.js";
+import { type ManagerPinsPool, managerPinsPool } from "./manager-pins-pool.js";
+import { type ManagerThreadsPool, managerThreadsPool } from "./manager-threads-pool.js";
+import { messagesParams, messagesPool } from "./messages-pool.js";
 import { HOST_NODE_CAPABILITY } from "./node-capabilities.js";
-import { PAGE } from "./pages-kept.js";
 import {
   OLDER_PAGE,
   type OlderPage,
@@ -151,19 +146,16 @@ import {
 } from "./pool-rows.js";
 import { heldPoolRows, heldPoolThreads, heldPoolTurns, type TasksHeld } from "./pool-rows-read.js";
 import { offlineRefusedCount } from "./queued-writes.js";
-import { REVISION } from "./revisions-kept.js";
 import { createGatewayService } from "./service.js";
 import { ServiceCallWatch } from "./service-call-watch.js";
 import { INBOX_SWITCHED, syncSwitches } from "./sync-switches.js";
-import { AGENT, PLAN } from "./task-list-collections.js";
-import { TASK_RECORD } from "./task-record-kept.js";
 import {
   enrolledHostDeviceId,
   openThisMachineDevice,
   type ThisMachineDevice,
 } from "./this-machine-device.js";
 import { keepTimeZone } from "./time-zone-keeper.js";
-import { TURN, turnsPool } from "./turns-pool.js";
+import { turnsPool } from "./turns-pool.js";
 import { windowFocus } from "./window-focus.js";
 
 const HOST_START_ORDER: readonly HostConcern[] = [
@@ -301,19 +293,6 @@ interface PlatformConcernRequirements {
     | TerminalSocket
     | MirrorPlatform;
 }
-
-const FIRST_OPENED: readonly ((pool: EntityPool) => Effect.Effect<void>)[] = [
-  (pool) => pool.warm(MESSAGE),
-  (pool) => pool.warm(TURN),
-  (pool) => pool.warm(MANAGER_THREAD),
-  (pool) => pool.warm(MANAGER_PIN),
-  (pool) => pool.warm(PLAN),
-  (pool) => pool.warm(AGENT),
-  (pool) => pool.warm(TASK_RECORD),
-  (pool) => pool.warm(COMMENT_THREAD),
-  (pool) => pool.warm(PAGE),
-  (pool) => pool.warm(REVISION),
-];
 
 const RETIRED_ENTITY_FILE = "entities.sealed";
 
@@ -1017,10 +996,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       Effect.raceFirst(tasks.listLaid, Effect.sleep(LIST_LAID_WAIT)),
     );
 
-    const warmFirstOpened = Effect.andThen(
-      listDrawn,
-      Effect.forEach(FIRST_OPENED, (warmed) => warmed(pool), { discard: true }),
-    );
+    const warmFirstOpened = Effect.andThen(listDrawn, firstOpenedWarmed(pool));
 
     let syncApplied: readonly SyncSwitch[] = [];
     let capabilitiesOpened = 0;

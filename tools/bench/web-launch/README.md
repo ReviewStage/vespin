@@ -30,15 +30,21 @@ pnpm --filter @repo/bench web-launch -- --tasks 3240 --agents 4831 --runs 20
 - **`--build label=<worktree>`:** a checkout to build the page from (a path
   relative to this repository's root, or absolute), after
   `./scripts/bootstrap.sh` there, named as often as needed; with none, it
-  times this checkout as `here`. Launches interleave across builds, so a
+  times this checkout as `here`. The checkout must hold this bench itself, so
+  a commit from before it can only be compared by bringing the bench to it.
+  A label is letters, digits, `_` and `-`. Launches interleave across builds, so a
   sandbox that slows down weighs on each alike.
 - **`--housekeeping label=early`:** starts what the store does at a relaunch
   (retiring switched-off kinds, settling claims, sizing, warming the
   first-opened kinds) as soon as the store opens, as the host did before it
   held them until the kept task list stood (`tasks.listLaid`), which is what a
   build does with none named. `pool-after-list` holds the entity pool's own
-  first-draw work until then too. Name one build more than once to compare
-  them.
+  first-draw work until then too. Name one checkout under two labels to
+  compare them:
+  `--build early=. --build after=. --housekeeping early=early`.
+- **`--work <dir>`:** where builds, filled profiles, and runs go (a
+  `web-launch` folder in the temporary directory by default), cleared and
+  rewritten each run, so two runs at once each need their own.
 - **`--page label=<query>`:** adds to that build's page address;
   `unset-pragmas` skips setting `page_size` and `auto_vacuum` on open.
 - **`--runs`** (20) and **`--warm`** (2, not counted) set the launches.

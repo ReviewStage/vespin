@@ -4,20 +4,13 @@ import { SYNC_FAMILY } from "../../../../packages/features/src/sync-families.js"
 import { GATEWAY_EVENT, type GatewayEventKind } from "../../../../packages/gateway/src/index.js";
 import { composeTasks } from "../../../../packages/host/src/compose-tasks.js";
 import { composeWorkspaces } from "../../../../packages/host/src/compose-workspaces.js";
-import { COMMENT_THREAD } from "../../../../packages/host/src/description-comment-reads.js";
+import { firstOpenedWarmed } from "../../../../packages/host/src/first-opened.js";
 import {
   KEPT_CONTENT_CHARACTERS,
   keptContent,
 } from "../../../../packages/host/src/kept-content.js";
 import { type LocalStoreBackendSeam, localCopy } from "../../../../packages/host/src/local-copy.js";
-import { MANAGER_PIN } from "../../../../packages/host/src/manager-pins-pool.js";
-import { MANAGER_THREAD } from "../../../../packages/host/src/manager-threads-pool.js";
-import { MESSAGE } from "../../../../packages/host/src/messages-pool.js";
-import { PAGE } from "../../../../packages/host/src/pages-kept.js";
-import { REVISION } from "../../../../packages/host/src/revisions-kept.js";
 import { INBOX_SWITCHED, syncSwitches } from "../../../../packages/host/src/sync-switches.js";
-import { AGENT, PLAN } from "../../../../packages/host/src/task-list-collections.js";
-import { TASK_RECORD } from "../../../../packages/host/src/task-record-kept.js";
 import { agentListRow } from "../../../../packages/host/src/testing/task-list-rows.js";
 import {
   type FakeService,
@@ -25,34 +18,13 @@ import {
   subject,
   task,
 } from "../../../../packages/host/src/testing/tasks-subject.js";
-import { TURN } from "../../../../packages/host/src/turns-pool.js";
 import { windowFocus } from "../../../../packages/host/src/window-focus.js";
-import { type EntityPool, entityPool } from "../../../../packages/sync/src/index.js";
+import { entityPool } from "../../../../packages/sync/src/index.js";
 import type { WireValue } from "../../../../packages/wire/src/index.js";
 import { noNetwork } from "../../../../packages/wire/src/testing/http-client-fake.js";
+import { HOUSEKEEPING, type Housekeeping } from "./housekeeping.js";
 
 const ACCOUNT = "user-dana";
-
-const FIRST_OPENED = [
-  MESSAGE,
-  TURN,
-  MANAGER_THREAD,
-  MANAGER_PIN,
-  PLAN,
-  AGENT,
-  TASK_RECORD,
-  COMMENT_THREAD,
-  PAGE,
-  REVISION,
-] as const;
-
-export const HOUSEKEEPING = {
-  EARLY: "early",
-  AFTER_LIST: "after-list",
-  POOL_AFTER_LIST: "pool-after-list",
-} as const;
-
-export type Housekeeping = (typeof HOUSEKEEPING)[keyof typeof HOUSEKEEPING];
 
 export interface Relaunched {
   readonly openMs: number;
@@ -97,9 +69,6 @@ function accountRows(tasks: number, agents: number) {
   return { service: fakeService(rows), agents: agentRows };
 }
 
-const warmed = (pool: EntityPool) =>
-  Effect.forEach(FIRST_OPENED, (kind) => pool.warm(kind), { discard: true });
-
 const pooled = (backend: LocalStoreBackendSeam, drawn: Effect.Effect<void>) =>
   Effect.gen(function* () {
     const switches = syncSwitches(INBOX_SWITCHED);
@@ -124,7 +93,7 @@ const storeOpened = (
   copy.open(
     ACCOUNT,
     { kept: () => [], moves: Stream.empty, restored: () => Effect.void },
-    { drawn, warm: Effect.andThen(drawn, warmed(pool)), keeps: switches.keeps },
+    { drawn, warm: Effect.andThen(drawn, firstOpenedWarmed(pool)), keeps: switches.keeps },
   );
 
 export const filled = (backend: LocalStoreBackendSeam, tasks: number, agents: number) =>
@@ -159,10 +128,18 @@ export const filled = (backend: LocalStoreBackendSeam, tasks: number, agents: nu
       yield* TestClock.adjust(Duration.millis(1000));
     }
 
-    return {
+    const counts = {
       tasks: first.last()?.tasks.length ?? 0,
       agents: first.last()?.taskAgents?.length ?? 0,
     } satisfies Counts;
+
+    if (counts.tasks !== tasks || counts.agents < agents) {
+      return yield* Effect.die(
+        new Error(`filled ${JSON.stringify(counts)}, short of ${tasks} tasks and ${agents} agents`),
+      );
+    }
+
+    return counts;
   });
 
 export const relaunched = (
@@ -171,7 +148,7 @@ export const relaunched = (
   housekeeping: Housekeeping,
 ) =>
   Effect.gen(function* () {
-    const service: FakeService = accountRows(0, 0).service;
+    const service: FakeService = { ...accountRows(0, 0).service, listLive: () => Effect.never };
     const poolDrawn = yield* Deferred.make<void>();
     const said = yield* Deferred.make<Counts>();
     let saidAt = 0;

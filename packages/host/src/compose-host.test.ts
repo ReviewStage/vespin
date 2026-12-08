@@ -594,10 +594,16 @@ describe("the account's local database", () => {
 
       yield* Effect.scoped(
         Effect.gen(function* () {
-          yield* keptLaunch(stateRoot, listedService(true), () => {
+          let listed = false;
+
+          const built = yield* keptLaunch(stateRoot, listedService(true), () => {
             retired += 1;
           });
-          yield* settled(() => retired > 0);
+
+          Context.get(built, HostAssemblyTag).gateway.on(GATEWAY_EVENT.TASKS_CHANGED, (payload) => {
+            listed ||= JSON.stringify(payload).includes(ACME_TASK.id);
+          });
+          yield* settled(() => listed && retired > 0);
         }),
       );
 

@@ -10,7 +10,8 @@ import { LocalDatabaseDriver } from "../../../packages/host/src/local-database.j
 import { sqliteBackend } from "../../../packages/host/src/local-sqlite.js";
 import { nodeSqliteDriverLayer } from "../../../packages/host/src/node/index.js";
 import { DEVICE_KEPT_KINDS } from "../../../packages/host/src/sync-switches.js";
-import { filled, HOUSEKEEPING, type Housekeeping, relaunched } from "./page/launch.js";
+import { HOUSEKEEPING, type Housekeeping, housekeepingOf } from "./page/housekeeping.js";
+import { filled, relaunched } from "./page/launch.js";
 
 const { values } = parseArgs({
   args: process.argv.slice(2).filter((each) => each !== "--"),
@@ -24,7 +25,7 @@ const { values } = parseArgs({
 });
 
 const modes = (values.housekeeping ?? [HOUSEKEEPING.AFTER_LIST]).map((asked) => {
-  const mode = Object.values(HOUSEKEEPING).find((each) => each === asked);
+  const mode = housekeepingOf(asked);
   assert.ok(mode, `unknown housekeeping ${asked}`);
 
   return mode;

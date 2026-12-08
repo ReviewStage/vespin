@@ -3,7 +3,8 @@ import { TestClock } from "effect/testing";
 import { OPFS_DISK } from "../../../../apps/web/src/app/web-kept-collections.js";
 import { webLocalStore } from "../../../../apps/web/src/app/web-local-store.js";
 import { DEVICE_KEPT_KINDS } from "../../../../packages/host/src/sync-switches.js";
-import { type Counts, filled, HOUSEKEEPING, type Relaunched, relaunched } from "./launch.js";
+import { HOUSEKEEPING, housekeepingOf } from "./housekeeping.js";
+import { type Counts, filled, type Relaunched, relaunched } from "./launch.js";
 import { sqlCalls, TIMED_DISK } from "./timed-disk.js";
 
 const asked = new URLSearchParams(location.search);
@@ -35,8 +36,7 @@ const relaunch = Scope.make().pipe(
       relaunched(
         backend(),
         { mark: (name) => performance.mark(name), now: () => performance.now() },
-        Object.values(HOUSEKEEPING).find((each) => each === asked.get("housekeeping")) ??
-          HOUSEKEEPING.AFTER_LIST,
+        housekeepingOf(asked.get("housekeeping")) ?? HOUSEKEEPING.AFTER_LIST,
       ),
     ),
   ),

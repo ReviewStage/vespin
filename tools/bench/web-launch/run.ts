@@ -1,5 +1,14 @@
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer, type Server } from "node:http";
 import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
@@ -8,9 +17,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { builtPage } from "./build-page.ts";
+import { HOUSEKEEPING, type Housekeeping, housekeepingOf } from "./page/housekeeping.ts";
 import { profileReport } from "./profile.ts";
 
 const DATABASE_OPENED = "<database opened>";
+
+const LABEL = /^[\w-]+$/;
 
 const MARK = {
   OPENING: "launch.store.opening",
@@ -109,7 +121,7 @@ interface Playwright {
 interface Build {
   readonly label: string;
   readonly root: string;
-  readonly housekeeping: string;
+  readonly housekeeping: Housekeeping;
   readonly query: string;
   origin: string;
   template: string;
@@ -154,9 +166,15 @@ function labeled(flags: readonly string[] | undefined): Map<string, string> {
     (flags ?? []).map((flag) => {
       const at = flag.indexOf("=");
 
-      if (at < 1) throw new Error(`expected label=value, got ${flag}`);
+      const label = flag.slice(0, at);
 
-      return [flag.slice(0, at), flag.slice(at + 1)];
+      if (at < 1 || !LABEL.test(label)) {
+        throw new Error(
+          `expected label=value with a label of letters, digits, _ and -, got ${flag}`,
+        );
+      }
+
+      return [label, flag.slice(at + 1)];
     }),
   );
 }
@@ -179,12 +197,20 @@ function loadPlaywright(): Playwright {
   }
 }
 
+function servedFile(dist: string, asked: string): string | undefined {
+  const file = path.join(dist, asked === "/" ? "index.html" : asked);
+
+  if (!existsSync(file) || !statSync(file).isFile()) return undefined;
+  const real = realpathSync(file);
+
+  return real.startsWith(`${realpathSync(dist)}${path.sep}`) ? real : undefined;
+}
+
 function served(dist: string): Promise<{ server: Server; origin: string }> {
   const server = createServer((request, response) => {
-    const asked = new URL(request.url ?? "/", "http://localhost").pathname;
-    const file = path.join(dist, asked === "/" ? "index.html" : asked);
+    const file = servedFile(dist, new URL(request.url ?? "/", "http://localhost").pathname);
 
-    if (!file.startsWith(dist) || !existsSync(file)) {
+    if (file === undefined) {
       response.writeHead(404).end();
 
       return;
@@ -218,6 +244,19 @@ async function launchedIn(
   profiled: string | undefined,
 ): Promise<Taken> {
   const context = await playwright.chromium.launchPersistentContext(profileDir, { headless: true });
+
+  try {
+    return await takenIn(context, url, profiled);
+  } finally {
+    await context.close();
+  }
+}
+
+async function takenIn(
+  context: Context,
+  url: string,
+  profiled: string | undefined,
+): Promise<Taken> {
   const page = await context.newPage();
   const cdp = await context.newCDPSession(page);
   const workers: string[] = [];
@@ -293,9 +332,19 @@ async function launchedIn(
     );
   }
 
-  await context.close();
-
   return { launched, marks };
+}
+
+function awaited(calls: readonly SqlCall[]): number {
+  let total = 0;
+  let reached = Number.NEGATIVE_INFINITY;
+
+  for (const call of [...calls].sort((one, other) => one.start - other.start)) {
+    total += Math.max(0, call.end - Math.max(call.start, reached));
+    reached = Math.max(reached, call.end);
+  }
+
+  return total;
 }
 
 function runOf(
@@ -319,7 +368,7 @@ function runOf(
     listedMs: launched.result.listedMs,
     databaseOpenedMs: databaseOpened - opening,
     listedAfterDatabaseMs: drawnAt - databaseOpened,
-    sqlWaitedMs: after.reduce((sum, call) => sum + call.end - call.start, 0),
+    sqlWaitedMs: awaited(after),
     lastSqlToListedMs: drawnAt - Math.max(databaseOpened, ...after.map((call) => call.end)),
     statements: before.length,
     tasks: launched.result.tasks,
@@ -360,9 +409,20 @@ if (values.report !== undefined) {
   process.exit(0);
 }
 
-const playwright = loadPlaywright();
-const housekeeping = labeled(values.housekeeping);
+const housekeeping = new Map(
+  [...labeled(values.housekeeping)].map(([label, asked]) => {
+    const mode = housekeepingOf(asked);
+
+    if (!roots.has(label)) throw new Error(`--housekeeping names ${label}, which no --build names`);
+
+    if (mode === undefined) throw new Error(`unknown housekeeping ${asked}`);
+
+    return [label, mode];
+  }),
+);
+
 const pageQueries = labeled(values.page);
+const playwright = loadPlaywright();
 
 mkdirSync(values.work, { recursive: true });
 
@@ -391,7 +451,7 @@ for (const [label, root] of roots) {
   builds.push({
     label,
     root: path.resolve(repositoryRoot, root),
-    housekeeping: housekeeping.get(label) ?? "after-list",
+    housekeeping: housekeeping.get(label) ?? HOUSEKEEPING.AFTER_LIST,
     query: pageQueries.get(label) ?? "",
     origin,
     template,

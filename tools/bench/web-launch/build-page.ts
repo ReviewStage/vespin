@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -47,6 +48,12 @@ function viteOf(root: string): Promise<Vite> {
 export async function builtPage(root: string, outDir: string): Promise<void> {
   const rig = path.join(root, "tools/bench/web-launch");
   const page = path.join(rig, "page");
+
+  if (!existsSync(path.join(page, "main.ts"))) {
+    throw new Error(
+      `${root} has no web launch bench; check out a commit that has tools/bench/web-launch, or compare one build under several --housekeeping modes`,
+    );
+  }
 
   const resolvedFrom = [
     path.join(root, "apps/web/index.html"),
