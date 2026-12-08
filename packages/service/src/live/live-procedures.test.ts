@@ -4096,6 +4096,44 @@ it.layer(getTestDB())("the messages read", (it) => {
     }),
   );
 
+  it.effect(
+    "a thread in another member's Chief of Staff reaches a teammate in no row, no gone, and no wake",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const { workspaceId, agentId } = yield* openChat(dana);
+        yield* joinWorkspace(workspaceId, eli);
+        const elis = yield* openChiefOfStaff(eli, workspaceId);
+        const root = yield* sayInChat(dana, agentId, "Cut the release?", null);
+        yield* sayInChat(dana, agentId, "Tonight", root);
+
+        const past = (yield* askThreadRows(dana, "")).threads.sync?.next;
+        assert.ok(past !== undefined);
+
+        const privateRoot = yield* sayInChat(eli, elis.id, "My review notes", null);
+        const privateReply = yield* sayInChat(eli, elis.id, "Draft one", privateRoot);
+        const db = yield* Database;
+        const privateIds = yield* db
+          .select({ id: inboxMessage.id })
+          .from(inboxMessage)
+          .where(eq(inboxMessage.agentId, elis.id));
+
+        const moved = yield* askMovedThreadRows(dana, past);
+        const named = JSON.stringify(moved);
+
+        assert.deepEqual(
+          [
+            [privateRoot, privateReply, ...privateIds.map((row) => row.id)].filter((id) =>
+              named.includes(id),
+            ),
+            Object.values(moved).map((part) => [part.rows?.length ?? 0, part.gone, part.txids]),
+          ],
+          [[], Object.values(moved).map(() => [0, undefined, undefined])],
+        );
+      }),
+  );
+
   it.effect("a thread whose last reply is deleted is answered gone, its reply's row with it", () =>
     Effect.gen(function* () {
       const dana = yield* openUser;
