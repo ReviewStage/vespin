@@ -57,6 +57,8 @@ const MESSAGES_DRAWN = 500;
 
 const MESSAGES_FIRST_DRAWN = 50;
 
+const WARMED_CHAT: ThreadKey = { kind: THREAD_KEY.CHAT, agentId: "" };
+
 type MessagesRows = typeof MESSAGES_READ.rows.Type;
 
 type MessagesPart = keyof typeof MESSAGES_READ.parts & string;
@@ -80,6 +82,7 @@ export const MESSAGE: RowKind<PooledMessage, FieldChange<PooledMessage>> = {
     { field: (message) => message.threadRoot, after: ["agentId", "seq"] },
     { field: (message) => message.chatId, after: ["agentId", "seq"] },
   ],
+  first: (rows) => drawnQueries(rows, WARMED_CHAT, MESSAGES_FIRST_DRAWN).window,
 };
 
 const KEPT_MESSAGES = { name: "messages", kind: SWITCHED_STORED.MESSAGE.name } as const;

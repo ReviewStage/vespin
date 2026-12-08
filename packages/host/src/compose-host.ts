@@ -106,7 +106,7 @@ import { liveSocketClient } from "./live-socket.js";
 import { LocalStoreBackend, type LocalStoreBackendSeam, localCopy } from "./local-copy.js";
 import { LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
-import { messagesParams, messagesPool } from "./messages-pool.js";
+import { MESSAGE, messagesParams, messagesPool } from "./messages-pool.js";
 import { HOST_NODE_CAPABILITY } from "./node-capabilities.js";
 import { heldPoolRows } from "./pool-rows-read.js";
 import { offlineRefusedCount } from "./queued-writes.js";
@@ -251,7 +251,9 @@ interface PlatformConcernRequirements {
     | MirrorPlatform;
 }
 
-const FIRST_OPENED: readonly ((pool: EntityPool) => Effect.Effect<void>)[] = [];
+const FIRST_OPENED: readonly ((pool: EntityPool) => Effect.Effect<void>)[] = [
+  (pool) => pool.warm(MESSAGE),
+];
 
 const RETIRED_ENTITY_FILE = "entities.sealed";
 
