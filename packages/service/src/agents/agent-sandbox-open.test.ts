@@ -524,3 +524,38 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
       }),
   );
 });
+
+it.layer(getTestDB())("a new agent's sandbox opened with no snapshot of its own", (it) => {
+  it.effect.each([
+    { provider: "with no snapshots", hooks: { keepsNoSnapshots: true, pauses: true }, bases: 0 },
+    { provider: "with snapshots", hooks: {}, bases: 1 },
+  ])("is made from the base image only on a provider $provider", ({ hooks, bases }) =>
+    Effect.gen(function* () {
+      const { sessionId, agentId } = yield* openRecordedSandbox;
+      const sandboxes = memorySandbox(hooks);
+      const fixture = fixtureAgentImage();
+      let asked = 0;
+
+      const counted: AgentImageService = {
+        ...fixture,
+        fromBase: (vcpus, published) => {
+          asked += 1;
+
+          return fixture.fromBase(vcpus, published);
+        },
+      };
+
+      const { created } = yield* openAgentSandbox({
+        sessionId,
+        agentId,
+        tags: {},
+        vcpus: undefined,
+      }).pipe(
+        Effect.provideService(SandboxRegistry, sandboxes.registry),
+        Effect.provideService(AgentImage, counted),
+      );
+
+      assert.deepEqual([created, asked], [true, bases]);
+    }),
+  );
+});

@@ -55,6 +55,8 @@ const MINTED_TAIL = /^[0-9a-f]{32}$/u;
 
 const AGENT_TAG = "agentId";
 
+const OWN_IMAGE = { blank: true } as const;
+
 export const SESSION_TAG = "sessionId";
 
 export const ORGANIZATION_TAG = "organizationId";
@@ -495,7 +497,7 @@ const resumedBeforeImage = (of: AgentSandboxOf) =>
 const openedOnPlacement = (
   api: SandboxService,
   of: AgentSandboxOf,
-  from: AgentSnapshotSource,
+  from: AgentSnapshotSource | typeof OWN_IMAGE,
   recordedAt: Date,
 ) =>
   Effect.gen(function* () {
@@ -508,7 +510,7 @@ const openedOnPlacement = (
         .getOrCreate({
           ...(id === undefined ? undefined : { id }),
           label: mintedSandboxName(),
-          from: { snapshotId: from.snapshotId },
+          from: "snapshotId" in from ? { snapshotId: from.snapshotId } : OWN_IMAGE,
           tags: of.tags,
           ...(of.vcpus === undefined ? undefined : { vcpus: of.vcpus }),
           env: SANDBOX_ENV,
@@ -531,7 +533,7 @@ const openedOnPlacement = (
 
 const createdFrom = (
   of: AgentSandboxOf,
-  from: AgentSnapshotSource,
+  from: AgentSnapshotSource | typeof OWN_IMAGE,
 ): Effect.Effect<OpenedAgentSandbox, SandboxError, SandboxRegistry | DatabaseServices> =>
   Effect.gen(function* () {
     const recordedAt = yield* DateTime.nowAsDate;
@@ -681,6 +683,18 @@ export const recordedSandboxRunning = (
     return resumed === undefined ? undefined : { name: resumed.name, running: resumed.running };
   });
 
+const freshOpened = (of: AgentSandboxOf, published: Ref.Ref<boolean>) =>
+  Effect.flatMap(agentPlacedSandbox(of.agentId), (placed) =>
+    placed.capabilities.snapshot
+      ? Effect.flatMap(AgentImage, (image) =>
+          onAgentSandbox(
+            of.agentId,
+            image.fromBase(of.vcpus, published)((base) => createdFrom(of, base)),
+          ),
+        )
+      : createdFrom(of, OWN_IMAGE),
+  );
+
 const openedOnce = (
   of: AgentSandboxOf,
   published: Ref.Ref<boolean>,
@@ -693,14 +707,7 @@ const openedOnce = (
 
   if (snapshot === undefined) {
     return Effect.flatMap(resumedBeforeImage(of), (resumed) =>
-      resumed === undefined
-        ? Effect.flatMap(AgentImage, (image) =>
-            onAgentSandbox(
-              of.agentId,
-              image.fromBase(of.vcpus, published)((base) => createdFrom(of, base)),
-            ),
-          )
-        : Effect.succeed(resumed),
+      resumed === undefined ? freshOpened(of, published) : Effect.succeed(resumed),
     );
   }
 
