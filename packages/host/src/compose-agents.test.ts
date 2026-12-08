@@ -3153,7 +3153,7 @@ it.effect(
 );
 
 it.effect(
-  "an agent the reader loses after its transcript opened, or deletes, has its kept turns forgotten",
+  "with transcripts kept, an agent's own transcript draws its kept turns and head, and moves with them, with no read of its own",
   () =>
     Effect.gen(function* () {
       const pool = yield* entityPool();
@@ -3162,6 +3162,101 @@ it.effect(
       const turns = yield* turnsPool({
         pool,
         on: () => true,
+        seal: read.seal,
+        before: read.before,
+      });
+
+      const harness = yield* subject({ pool, turns });
+      read.serve(AGENT_ID, [windowRow(AGENT_ID, 1)]);
+      read.head(AGENT_ID, { status: AGENT_STATUS.RUNNING, title: "Teammate invitations" });
+      yield* harness.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+      yield* settled;
+
+      const opened = harness.held().at(-1);
+      assert.equal(opened?.word?.title, "Teammate invitations");
+      assert.equal(opened?.messages.length, 1);
+
+      read.head(AGENT_ID, { status: AGENT_STATUS.COMPLETED, title: "Teammate invitations" });
+      read.turn(AGENT_ID, AGENT_STATUS.COMPLETED);
+      yield* TestClock.adjust("1 second");
+      yield* settled;
+
+      assert.equal(harness.held().at(-1)?.word?.status, AGENT_STATUS.COMPLETED);
+    }),
+);
+
+it.effect.each([
+  { served: 1, laid: 1, head: "no head kept yet" },
+  { served: 60, laid: 50, head: "more turns kept than its first page" },
+])(
+  "with transcripts kept, an agent's own transcript with $head lays its newest kept turns, $laid of $served",
+  ({ served, laid }) =>
+    Effect.gen(function* () {
+      const pool = yield* entityPool();
+      const read = transcriptRead();
+
+      const turns = yield* turnsPool({
+        pool,
+        on: () => true,
+        seal: read.seal,
+        before: read.before,
+      });
+
+      const harness = yield* subject({ pool, turns });
+      read.serve(
+        AGENT_ID,
+        Array.from({ length: served }, (_, at) => windowRow(AGENT_ID, at + 1)),
+      );
+      yield* harness.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+      yield* settled;
+
+      const opened = harness.held().at(-1);
+      assert.equal(opened?.messages.length, laid);
+      assert.equal(opened?.messages.at(-1)?.seq, served);
+    }),
+);
+
+it.effect(
+  "with transcripts kept, an agent's own transcript the reader loses after it opened is laid unanswered, as one followed on its own read is",
+  () =>
+    Effect.gen(function* () {
+      const pool = yield* entityPool();
+      const read = transcriptRead();
+
+      const turns = yield* turnsPool({
+        pool,
+        on: () => true,
+        seal: read.seal,
+        before: read.before,
+      });
+
+      const harness = yield* subject({ pool, turns });
+      read.serve(AGENT_ID, [windowRow(AGENT_ID, 1)]);
+      harness.pageNewest(newestPage("1:0", "Reading the invites."));
+      harness.pageNow(pageNow("1:0", { holds: false }));
+      yield* harness.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+      yield* settled;
+
+      read.refuse(AGENT_ID);
+
+      yield* TestClock.adjust("1 second");
+      yield* settled;
+
+      assert.equal(harness.held().at(-1)?.failure?.failure, AGENT_CALL_FAILURE.UNANSWERED);
+    }),
+);
+
+it.effect(
+  "an agent the reader loses after its transcript opened, or deletes, has its kept turns forgotten",
+  () =>
+    Effect.gen(function* () {
+      const pool = yield* entityPool();
+      const read = transcriptRead();
+      let on = true;
+
+      const turns = yield* turnsPool({
+        pool,
+        on: () => on,
         seal: read.seal,
         before: read.before,
       });
@@ -3197,6 +3292,7 @@ it.effect(
 
       const lost = yield* subject({ pool, turns });
       yield* kept(AGENT_ID);
+      on = false;
       lost.sealTranscript(LIVE_ANSWERED);
       lost.pageNow(pageNow("1:0", { holds: true }));
       yield* lost.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
@@ -3207,6 +3303,7 @@ it.effect(
       yield* nextPoll;
       assert.deepEqual(yield* keptTurns, []);
 
+      on = true;
       yield* kept("agent-deleted");
       yield* lost.acts.AGENTS_DELETE({ agentId: "agent-deleted" });
       yield* settled;

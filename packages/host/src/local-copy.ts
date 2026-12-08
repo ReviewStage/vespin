@@ -25,6 +25,7 @@ import {
   type KeepsKind,
   type KeptCollections,
   type KeptKinds,
+  type KeptStoreSize,
   keepsKind,
   type LocalDatabaseFailed,
 } from "./local-database.js";
@@ -40,6 +41,7 @@ const LOCAL_DATABASE_REPORT = {
   COLLECTIONS_FAILED: "host.localDatabase.collectionsFailed",
   RETIRE_FAILED: "host.localDatabase.retireFailed",
   SETTLE_FAILED: "host.localDatabase.settleFailed",
+  SIZE_FAILED: "host.localDatabase.sizeFailed",
   OUTBOX_UNREAD: "host.localDatabase.outboxUnread",
   DRAFTS_UNREAD: "host.localDatabase.draftsUnread",
   REFUSED_UNREAD: "host.localDatabase.refusedUnread",
@@ -109,6 +111,7 @@ export class LocalStoreBackend extends Context.Service<LocalStoreBackend, LocalS
 
 export interface LocalOpening {
   readonly drawn?: Effect.Effect<void>;
+  readonly sized?: (size: KeptStoreSize) => Effect.Effect<void>;
   readonly warm?: Effect.Effect<void>;
   readonly keeps?: KeepsKind;
 }
@@ -135,6 +138,7 @@ interface Opened {
   readonly collections: CollectionsStore | undefined;
   readonly words: KeptWords;
   readonly settled: Effect.Effect<void>;
+  readonly unparked: Effect.Effect<void>;
   readonly scope: Scope.Closeable;
 }
 
@@ -149,7 +153,8 @@ const keptOpened = (
   collections: LocalStoreOpened["collections"],
   scope: Scope.Scope,
   drawn: Effect.Effect<void>,
-  settle: (keep: Pick<Opened, "collections">, words: KeptWords) => void,
+  sized: (size: KeptStoreSize) => Effect.Effect<void>,
+  settle: (keep: Pick<Opened, "collections" | "unparked">, words: KeptWords) => void,
 ) =>
   Effect.gen(function* () {
     const kept = yield* Effect.result(collections.pipe(Scope.provide(scope)));
@@ -163,21 +168,36 @@ const keptOpened = (
     if (keep === undefined) return;
 
     yield* Effect.forkIn(
-      Effect.andThen(
-        drawn,
+      drawn.pipe(
         Effect.andThen(
           keep.retired.pipe(
             Effect.catch((failure) => reported(LOCAL_DATABASE_REPORT.RETIRE_FAILED, failure)),
           ),
+        ),
+        Effect.andThen(
           keep.settled.pipe(
             Effect.catch((failure) => reported(LOCAL_DATABASE_REPORT.SETTLE_FAILED, failure)),
           ),
+        ),
+        Effect.andThen(
+          keep.sized === undefined
+            ? Effect.void
+            : keep.sized.pipe(
+                Effect.flatMap(sized),
+                Effect.catch((failure) => reported(LOCAL_DATABASE_REPORT.SIZE_FAILED, failure)),
+              ),
         ),
       ),
       scope,
     );
 
-    settle({ collections: { keep: keep.keep, scope, heldRows: keep.heldRows } }, keep.words);
+    settle(
+      {
+        collections: { keep: keep.keep, scope, heldRows: keep.heldRows },
+        unparked: keep.unparked ?? Effect.void,
+      },
+      keep.words,
+    );
   });
 
 export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalStoreBackendSeam) {
@@ -190,7 +210,9 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
     const standing = opened;
     opened = undefined;
 
-    return standing === undefined ? Effect.void : Scope.close(standing.scope, Exit.void);
+    return standing === undefined
+      ? Effect.void
+      : Effect.andThen(standing.unparked, Scope.close(standing.scope, Exit.void));
   });
 
   yield* Effect.addFinalizer(() => close);
@@ -239,7 +261,12 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
   const open = (
     accountId: string,
     refused: RefusedMessages,
-    { drawn = Effect.void, warm = Effect.void, keeps = KEEPS_EVERY_KIND }: LocalOpening = {},
+    {
+      drawn = Effect.void,
+      sized = () => Effect.void,
+      warm = Effect.void,
+      keeps = KEEPS_EVERY_KIND,
+    }: LocalOpening = {},
   ) =>
     Effect.gen(function* () {
       const refusedOpened = (kept: LocalRefused, scope: Scope.Scope) =>
@@ -294,13 +321,14 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
         collections: undefined,
         words: keptWordsOnceOpen(wordsOpening),
         settled: Deferred.await(settling),
+        unparked: Effect.void,
         scope,
       };
 
       opened = standing;
 
       yield* Effect.forkIn(
-        keptOpened(store.success.collections, scope, drawn, (keep, words) => {
+        keptOpened(store.success.collections, scope, drawn, sized, (keep, words) => {
           wordsOpened(words);
 
           if (opened === standing) opened = { ...standing, ...keep };

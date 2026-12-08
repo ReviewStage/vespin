@@ -78,6 +78,7 @@ import type {
 import type { ReplyButtonView } from "@repo/features/reply-button-wire";
 import type { SlackListedChannel } from "@repo/features/slack-bot-wire";
 import type { SyncSwitch } from "@repo/features/sync-families";
+import type { SettledPageCursor } from "@repo/features/task-list-live";
 import type {
   DescriptionRevisionsAnswer,
   TaskSummary,
@@ -571,6 +572,12 @@ export interface AppPersonPage {
 
 export type AppPersonPages = Readonly<Record<string, AppHeldById<AppPersonPage>>>;
 
+export interface AppSettledRun {
+  readonly next?: SettledPageCursor;
+}
+
+type AppSettledRuns = AppHeldById<AppSettledRun>;
+
 export type AppWorkspaceBilling = AppHeldById<BillingStatusAnswer>;
 
 export type AppWorkspaceBillingUsage = AppHeldById<BillingDailyUsageAnswer>;
@@ -668,6 +675,7 @@ export interface AppHostReads {
   [LIVE_READ.INBOX_THREAD_OLDER]: InboxThreadOlder;
   [LIVE_READ.PERSON_MACHINES]: readonly WorkspaceMachine[];
   [LIVE_READ.PERSON_PAGE]: AppPersonPage;
+  [LIVE_READ.TASK_PAGE]: AppSettledRun;
   [LIVE_READ.WORKSPACE_BILLING]: BillingStatusAnswer;
   [LIVE_READ.WORKSPACE_BILLING_USAGE]: BillingDailyUsageAnswer;
   [LIVE_READ.COMPUTER_USE_STATUS]: ComputerUseStatus;
@@ -779,6 +787,7 @@ export interface AppState {
   [LIVE_READ.INBOX_THREAD_OLDER]: AppInboxThreadsOlder;
   [LIVE_READ.PERSON_MACHINES]: AppPersonMachines;
   [LIVE_READ.PERSON_PAGE]: AppPersonPages;
+  [LIVE_READ.TASK_PAGE]: AppSettledRuns;
   [LIVE_READ.WORKSPACE_BILLING]: AppWorkspaceBilling;
   [LIVE_READ.WORKSPACE_BILLING_USAGE]: AppWorkspaceBillingUsage;
   [LIVE_READ.COMPUTER_USE_STATUS]: AppHeldById<ComputerUseStatus>;
@@ -916,6 +925,7 @@ export const HOST_READ_SLICE = {
   [LIVE_READ.INBOX_THREAD_OLDER]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.PERSON_MACHINES]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.PERSON_PAGE]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
+  [LIVE_READ.TASK_PAGE]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.WORKSPACE_BILLING]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.WORKSPACE_BILLING_USAGE]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.COMPUTER_USE_STATUS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },

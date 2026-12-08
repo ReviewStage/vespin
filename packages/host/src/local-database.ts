@@ -13,12 +13,14 @@ import { Context, Data, Effect, Option, Path, Predicate, Schema, type Scope } fr
 import * as FileSystem from "effect/FileSystem";
 import { placedInboxItemSchema } from "./inbox-collections.js";
 import { KEPT_KIND } from "./kept-lists.js";
+import type { Parking } from "./kept-parking.js";
 import {
   type KeptWords,
   type KeptWordsDatabase,
-  keptWordsIn,
   keptWordsInMemory,
   keptWordsOnceOpen,
+  keptWordsThrough,
+  parkedWords,
 } from "./kept-words.js";
 
 const ACCOUNTS_FOLDER = "accounts";
@@ -28,6 +30,8 @@ const DATABASE_FILE = "local.sqlite";
 const COLLECTIONS_FILE = "collections.sqlite";
 
 const WORDS_FILE = "words.sqlite";
+
+const NOT_PARKED = Promise.resolve(undefined);
 
 const FOLDER_MODE = 0o700;
 
@@ -192,11 +196,18 @@ export interface LocalDatabaseConnection {
   readonly close: () => void;
 }
 
+export interface KeptStoreSize {
+  readonly fileBytes: number;
+  readonly evictedKinds: number;
+}
+
 export interface KeptCollectionsDatabase {
   readonly keep: (stored: StoredKind) => KeepCollection;
   readonly close: () => Promise<void>;
   readonly generations?: CacheGenerations | undefined;
   readonly words?: ((file: string) => Promise<KeptWordsDatabase>) | undefined;
+  readonly parking?: Parking | undefined;
+  readonly sized?: (() => Promise<KeptStoreSize>) | undefined;
 }
 
 interface CacheGenerations {
@@ -235,7 +246,12 @@ export interface LocalDatabaseDriverSeam {
   readonly open: (file: string) => LocalDatabaseConnection;
   readonly collections?: KeptCollectionsDriver | undefined;
   readonly words?: (file: string) => Promise<KeptWordsDatabase>;
+  readonly away?: AwayChanges | undefined;
 }
+
+export type AwayChanges = (changed: (away: boolean) => Promise<void>) => () => void;
+
+export { type Parked, type Parking, parked } from "./kept-parking.js";
 
 export type { KeptWordsDatabase } from "./kept-words.js";
 
@@ -245,6 +261,9 @@ export interface KeptCollections {
   readonly retired: Effect.Effect<void, LocalDatabaseFailed>;
   readonly settled: Effect.Effect<void, LocalDatabaseFailed>;
   readonly heldRows?: number | undefined;
+  readonly parking?: Parking | undefined;
+  readonly unparked?: Effect.Effect<void> | undefined;
+  readonly sized?: Effect.Effect<KeptStoreSize, LocalDatabaseFailed> | undefined;
 }
 
 export class LocalDatabaseDriver extends Context.Service<
@@ -424,6 +443,18 @@ export const openLocalDatabase = Effect.fn("host/openLocalDatabase")(function* (
   );
 });
 
+function storeSized(
+  sized: (() => Promise<KeptStoreSize>) | undefined,
+  accountId: string,
+): Effect.Effect<KeptStoreSize, LocalDatabaseFailed> | undefined {
+  if (sized === undefined) return undefined;
+
+  return Effect.tryPromise({
+    try: sized,
+    catch: (cause) => new LocalDatabaseFailed({ accountId, cause }),
+  });
+}
+
 function retiredCollectionsDropped(
   generations: CacheGenerations | undefined,
   accountId: string,
@@ -468,23 +499,36 @@ export function warmStringCollation(): void {
   void new Intl.Collator().compare("", "");
 }
 
-const keptWordsBeside = (
-  opening: Promise<KeptWordsDatabase>,
-): Effect.Effect<KeptWords, never, Scope.Scope> =>
-  Effect.gen(function* () {
-    opening.catch(() => undefined);
+const wordsOpened = (opening: () => Promise<KeptWordsDatabase>) =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      const opened = parkedWords(opening);
+      opened.catch(() => undefined);
 
-    yield* Effect.addFinalizer(() =>
+      return opened;
+    }),
+    (opened) =>
       Effect.promise(() =>
-        opening.then(
-          (database) => database.close(),
+        opened.then(
+          (words) => words.close(),
           () => undefined,
         ),
       ),
-    );
+  );
 
-    return keptWordsOnceOpen(opening.then(keptWordsIn));
-  });
+function parkingOver(parkings: readonly Promise<Parking | undefined>[]): Parking {
+  const each = (step: (parking: Parking) => Promise<void>) => async () => {
+    await Promise.all(
+      parkings.map(async (opening) => {
+        const parking = await opening.catch(() => undefined);
+
+        if (parking !== undefined) await step(parking);
+      }),
+    );
+  };
+
+  return { park: each((parking) => parking.park()), resume: each((parking) => parking.resume()) };
+}
 
 export interface KeptWordsPlace {
   readonly place: string;
@@ -515,17 +559,46 @@ export const keptCollectionsAt = Effect.fn("host/keptCollectionsAt")(function* (
 
   const wordsOpen = opened.words ?? wordsAt?.open;
 
+  const wordsParked =
+    wordsAt === undefined || wordsOpen === undefined
+      ? undefined
+      : yield* wordsOpened(() => wordsOpen(wordsAt.place));
+
   return {
     keep,
     words:
-      wordsAt === undefined || wordsOpen === undefined
+      wordsParked === undefined
         ? keptWordsInMemory()
-        : yield* keptWordsBeside(wordsOpen(wordsAt.place)),
+        : keptWordsOnceOpen(wordsParked.then(keptWordsThrough)),
     retired: retiredCollectionsDropped(opened.generations, accountId),
     settled: claimsSettled(opened.generations, accountId),
     heldRows: collections.heldRows,
+    parking: parkingOver([Promise.resolve(opened.parking), wordsParked ?? NOT_PARKED]),
+    sized: storeSized(opened.sized, accountId),
   };
 });
+
+const awayFollowed = (away: AwayChanges, parking: Parking) =>
+  Effect.map(
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        let following = true;
+        const stop = away((isAway) => (isAway ? parking.park() : parking.resume()));
+
+        return () => {
+          if (!following) return;
+          following = false;
+          stop();
+        };
+      }),
+      (stop) => Effect.sync(stop),
+    ),
+    (stop) =>
+      Effect.promise(async () => {
+        stop();
+        await parking.resume();
+      }),
+  );
 
 export const openKeptCollections = Effect.fn("host/openKeptCollections")(function* (
   stateRoot: string,
@@ -536,7 +609,7 @@ export const openKeptCollections = Effect.fn("host/openKeptCollections")(functio
   LocalDatabaseFailed,
   LocalDatabaseDriver | FileSystem.FileSystem | Path.Path | Scope.Scope
 > {
-  const { collections, words } = yield* LocalDatabaseDriver;
+  const { collections, words, away } = yield* LocalDatabaseDriver;
 
   if (collections === undefined || keepsNoKind(collections.kept, keeps)) return undefined;
   const fileSystem = yield* FileSystem.FileSystem;
@@ -558,12 +631,19 @@ export const openKeptCollections = Effect.fn("host/openKeptCollections")(functio
   const file = yield* placedFile(COLLECTIONS_FILE);
   const wordsFile = yield* placedFile(WORDS_FILE).pipe(Effect.option);
 
-  return yield* keptCollectionsAt(
+  const kept = yield* keptCollectionsAt(
     collections,
     file,
     accountId,
     Option.isNone(wordsFile) ? undefined : { place: wordsFile.value, open: words },
   );
+
+  const unparked =
+    away === undefined || kept.parking === undefined
+      ? Effect.void
+      : yield* awayFollowed(away, kept.parking);
+
+  return { ...kept, unparked };
 });
 
 export const forgetLocalDatabase = Effect.fn("host/forgetLocalDatabase")(function* (

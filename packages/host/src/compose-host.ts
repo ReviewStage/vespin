@@ -18,7 +18,15 @@ import {
   IDEMPOTENCY_KEY,
 } from "@repo/features";
 import { agentAtWork } from "@repo/features/agent-status";
-import { AGENT_TRANSCRIPT_READ } from "@repo/features/agent-transcript-live";
+import {
+  AGENT_TRANSCRIPT_READ,
+  TRANSCRIPT_HEAD as HEAD_QUERY,
+} from "@repo/features/agent-transcript-live";
+import {
+  PRODUCT_EVENT,
+  productKeptMegabytes,
+  productSessionCountBucket,
+} from "@repo/features/analytics";
 import {
   CLIENT_PLATFORM,
   type ClientIdentity,
@@ -28,7 +36,7 @@ import { HostedInstalledSkillClient } from "@repo/features/installed-skill-clien
 import { INTEGRATION_LANDING } from "@repo/features/integration-wire";
 import { LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
-import { MESSAGES_READ } from "@repo/features/messages-live";
+import { MANAGER_THREAD_ROWS_READ, MESSAGES_READ } from "@repo/features/messages-live";
 import { agentName } from "@repo/features/model-label";
 import { SYNC_FAMILY, type SyncSwitch } from "@repo/features/sync-families";
 import {
@@ -48,7 +56,7 @@ import {
 } from "@repo/settings";
 import type { SettingsUpdateResult } from "@repo/settings/wire";
 import { type EntityPool, entityPool } from "@repo/sync";
-import { Effect, FiberHandle, Layer, Option, Stream } from "effect";
+import { Deferred, Effect, FiberHandle, Layer, Option, type Scope, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Path from "effect/Path";
@@ -121,15 +129,27 @@ import {
 } from "./local-copy.js";
 import { LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
+import {
+  MANAGER_THREAD,
+  type ManagerThreadsPool,
+  managerThreadsPool,
+} from "./manager-threads-pool.js";
 import { MESSAGE, messagesParams, messagesPool } from "./messages-pool.js";
 import { HOST_NODE_CAPABILITY } from "./node-capabilities.js";
-import { OLDER_PAGE, type OlderPage, POOL_INDEX, POOL_KIND } from "./pool-rows.js";
+import {
+  OLDER_PAGE,
+  type OlderPage,
+  POOL_INDEX,
+  POOL_KIND,
+  type PoolRowsOlder,
+} from "./pool-rows.js";
 import { heldPoolRows, heldPoolThreads } from "./pool-rows-read.js";
 import { offlineRefusedCount } from "./queued-writes.js";
 import { createGatewayService } from "./service.js";
 import { ServiceCallWatch } from "./service-call-watch.js";
 import { INBOX_SWITCHED, syncSwitches } from "./sync-switches.js";
 import { AGENT, PLAN } from "./task-list-collections.js";
+import { TASK_RECORD } from "./task-record-kept.js";
 import {
   enrolledHostDeviceId,
   openThisMachineDevice,
@@ -272,8 +292,10 @@ interface PlatformConcernRequirements {
 const FIRST_OPENED: readonly ((pool: EntityPool) => Effect.Effect<void>)[] = [
   (pool) => pool.warm(MESSAGE),
   (pool) => pool.warm(TURN),
+  (pool) => pool.warm(MANAGER_THREAD),
   (pool) => pool.warm(PLAN),
   (pool) => pool.warm(AGENT),
+  (pool) => pool.warm(TASK_RECORD),
 ];
 
 const RETIRED_ENTITY_FILE = "entities.sealed";
@@ -451,6 +473,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
                 id: key.agentId,
                 userId,
                 cursor,
+                [HEAD_QUERY.QUERY]: HEAD_QUERY.ASKED,
                 ...(key.callId === undefined ? undefined : { call: key.callId }),
               },
               poll ? { after } : undefined,
@@ -472,9 +495,13 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         ),
     });
 
+    let threads: ManagerThreadsPool | undefined;
+
     const messages = yield* messagesPool({
       pool,
       on: () => switches.on(SYNC_FAMILY.MESSAGES.switch),
+      spared: (agentId) =>
+        threads === undefined ? Effect.succeed(new Set<string>()) : threads.spared(agentId),
       seal: ({ key, poll, after, sync, before }) => {
         const userId = accountId();
 
@@ -501,10 +528,40 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       },
     });
 
+    const threadsPool = yield* managerThreadsPool({
+      pool,
+      on: () => switches.on(SYNC_FAMILY.MESSAGES.switch),
+      lay: messages.lay,
+      seal: ({ poll, after, sync, before }) => {
+        const userId = accountId();
+
+        if (userId === undefined) return Effect.succeed(LIVE_SIGNED_OUT);
+
+        return served(
+          agentClient.liveRead(
+            MANAGER_THREAD_ROWS_READ,
+            {
+              userId,
+              ...(sync === undefined ? undefined : { sync }),
+              ...(before === undefined ? undefined : { before }),
+            },
+            poll ? { after } : undefined,
+          ),
+        );
+      },
+    });
+
+    threads = threadsPool;
+
+    const taskHolds =
+      yield* Deferred.make<(taskId: string) => Effect.Effect<void, never, Scope.Scope>>();
+
     const poolRows = yield* heldPoolRows({
       pool,
       messages,
       turns,
+      threads: threadsPool,
+      taskHeld: (taskId) => Effect.flatMap(Deferred.await(taskHolds), (held) => held(taskId)),
       accountId,
       gate: () => !kernel.runMode.requiresAccount || account.signedIn(),
       tell: liveTold(kernel.emit, POOL_FOLLOWS.POOL_ROWS_FOLLOW),
@@ -925,6 +982,13 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
         const waiting = yield* local.open(signedInId, agents.refused, {
           drawn: firstDrawn,
+          sized: ({ fileBytes, evictedKinds }) =>
+            Effect.sync(() =>
+              settings.recordProductEvent(PRODUCT_EVENT.KEPT_SIZE, {
+                kept_mb: productKeptMegabytes(fileBytes),
+                evicted_kinds: productSessionCountBucket(evictedKinds),
+              }),
+            ),
           warm: warmFirstOpened,
           keeps: switches.keeps,
         });
@@ -1034,6 +1098,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       yield* poolRows.end;
       yield* poolThreads.end;
       yield* messages.forget;
+      yield* threadsPool.forget;
       yield* workspaces.reset;
       yield* tasks.reset;
       yield* agents.reset;
@@ -1053,6 +1118,9 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       confirmAccount: () => account.session.confirmAccount?.() ?? Effect.void,
     });
     yield* tasks.link({ workspacesRefreshed: workspaces.refreshed });
+    yield* Deferred.succeed(taskHolds, (taskId: string) =>
+      tasks.acts.TASKS_HELD_FOLLOW.hold({ taskId }),
+    );
     yield* account.link({
       startCapabilities: openCapabilities,
       stopCapabilities: closeCapabilities,
@@ -1112,14 +1180,20 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
           : Effect.succeed({ more: answered === OLDER_PAGE.MORE }),
       );
 
+    const olderOf = (key: PoolRowsOlder): Effect.Effect<OlderPage> => {
+      switch (key.kind) {
+        case POOL_KIND.TURN:
+          return turns.older(key.value);
+        case POOL_KIND.MANAGER_THREAD:
+          return threadsPool.older;
+        case POOL_KIND.MESSAGE:
+          return messages.older(key.index, key.value);
+      }
+    };
+
     const poolActs: HostActTable<typeof POOL_ACTS & typeof POOL_FOLLOWS> = {
       POOL_ROWS_FOLLOW: { hold: poolRows.hold, retry: poolRows.retry },
-      POOL_ROWS_OLDER: (key) =>
-        olderAnswered(
-          key.kind === POOL_KIND.TURN
-            ? turns.older(key.value)
-            : messages.older(key.index, key.value),
-        ),
+      POOL_ROWS_OLDER: (key) => olderAnswered(olderOf(key)),
       POOL_THREAD_FOLLOW: { hold: poolThreads.hold, retry: poolThreads.retry },
       POOL_THREAD_OLDER: (thread) => olderAnswered(messages.olderThread(thread)),
     };

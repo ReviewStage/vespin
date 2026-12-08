@@ -58,6 +58,7 @@ import {
 } from "@repo/database/models/slack-installation-store";
 import { writePage } from "@repo/database/models/task-pages";
 import { createTask, deleteTask } from "@repo/database/models/task-store";
+import { markThreadUnread } from "@repo/database/models/thread-reads";
 import {
   setInstallScript,
   setRepositorySetup,
@@ -99,6 +100,7 @@ import {
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
+import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import {
   ACCOUNT_PREFERENCES_READ,
   accountPreferencesOfLiveRows,
@@ -107,8 +109,19 @@ import {
 import { AGENT_BROWSER_TAB_OPENER } from "@repo/features/agent-browser-tab-wire";
 import { AGENT_FOLLOWERS_READ } from "@repo/features/agent-followers-live";
 import { AGENT_ORIGIN_READ, agentOriginOfLive } from "@repo/features/agent-origin-live";
-import { AGENT_TRANSCRIPT_READ } from "@repo/features/agent-transcript-live";
-import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
+import { STARTING_GRACE_MILLIS } from "@repo/features/agent-status";
+import {
+  AGENT_TRANSCRIPT_READ,
+  TRANSCRIPT_HEAD,
+  type TranscriptHead,
+} from "@repo/features/agent-transcript-live";
+import {
+  AGENT_CURSOR_START,
+  AGENT_KIND,
+  AGENT_MACHINE,
+  AGENT_PAYER,
+  AGENT_STATUS,
+} from "@repo/features/agent-wire";
 import { AUTOMATION_FIRING } from "@repo/features/automation-wire";
 import { BROWSER_CURSOR_KIND } from "@repo/features/browser-agent-actions";
 import { AGENT_BROWSER_TABS_READ, TASK_BROWSER_TABS_READ } from "@repo/features/browser-tabs-live";
@@ -124,7 +137,7 @@ import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { HOSTS_READ, hostsOfLiveRows } from "@repo/features/host-live";
 import { HOST_PAIRING_POLL_STATUS } from "@repo/features/host-wire";
 import { INBOX_ITEMS_READ, INBOX_THREAD_READ, TASK_INBOX_READ } from "@repo/features/inbox-live";
-import { INBOX_ASK, INBOX_STATUS } from "@repo/features/inbox-wire";
+import { INBOX_ASK, INBOX_BOUNDS, INBOX_STATUS } from "@repo/features/inbox-wire";
 import {
   INSTALLED_SKILLS_READ,
   installedSkillsOfLiveRows,
@@ -155,6 +168,7 @@ import {
 } from "@repo/features/manager-chat-live";
 import { memoriesOfLiveRows, WORKSPACE_MEMORIES_READ } from "@repo/features/memory-live";
 import {
+  MANAGER_THREAD_ROWS_READ,
   MESSAGES_PAGE,
   MESSAGES_READ,
   type MessageRow,
@@ -235,6 +249,7 @@ import {
   beginIntegrationSignIn,
   completeIntegrationSignIn,
 } from "../integrations/integration-store.js";
+import { modelCatalogOf } from "../providers/model-catalog.js";
 import { SlackBot, slackBotOver } from "../slack/slack-bot.js";
 import type { SyncMoved } from "../sync/live-query.js";
 import { Sync, type SyncService } from "../sync/watch.js";
@@ -1042,6 +1057,7 @@ const askTranscript = (options: {
   readonly bearer: string;
   readonly agentId: string;
   readonly call?: string;
+  readonly head?: string;
   readonly path?: string;
   readonly forUser?: string;
   readonly poll?: boolean;
@@ -1054,6 +1070,7 @@ const askTranscript = (options: {
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
+      modelCatalogOf([]),
     );
 
     const procedures = liveProcedures({
@@ -1069,6 +1086,8 @@ const askTranscript = (options: {
     url.searchParams.set("id", options.agentId);
 
     if (options.call !== undefined) url.searchParams.set("call", options.call);
+
+    if (options.head !== undefined) url.searchParams.set(TRANSCRIPT_HEAD.QUERY, options.head);
 
     if (options.poll === true) url.searchParams.set(LIVE_POLL.QUERY, LIVE_POLL.ON);
 
@@ -1165,6 +1184,111 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
   );
 
   it.effect(
+    "an agent's own transcript is answered with the agent's head beside its rows where the reader asks for it, and a worker's with none",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openUser;
+        const task = yield* startTask(owner, { name: "Teammate invitations" });
+
+        const started = yield* createAgent(owner, {
+          taskId: task.id,
+          idempotencyKey: randomUUID(),
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          repository: "acme/relay",
+          descriptionSnapshot: "# Teammate invitations\n",
+          prompt: null,
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          payer: AGENT_PAYER.API_KEY,
+        });
+
+        const { agent } = Option.getOrThrow(started);
+        yield* renameAgent(owner, agent.id, "Invite flow");
+
+        const headOf = (asked: ReturnType<typeof askTranscript>) =>
+          Effect.map(
+            asked,
+            ({ body }) => Schema.decodeUnknownSync(AGENT_TRANSCRIPT_READ.answer)(body).head,
+          );
+
+        const asked = { bearer: owner, agentId: agent.id, head: TRANSCRIPT_HEAD.ASKED };
+        const own = yield* headOf(askTranscript(asked));
+        const worker = askTranscript({ ...asked, call: "call-7" });
+        const unasked = askTranscript({ bearer: owner, agentId: agent.id });
+
+        assert.equal(own?.title, "Invite flow");
+        assert.equal(own?.payer, AGENT_PAYER.API_KEY);
+        assert.equal(own?.status, AGENT_STATUS.STARTING);
+        assert.ok((own?.wakeIn ?? 0) > 0);
+        assert.equal(yield* headOf(worker), undefined);
+        assert.equal(yield* headOf(unasked), undefined);
+      }),
+  );
+
+  const HEAD_MOVES = [
+    {
+      moves: "its payer changes",
+      before: () => Effect.void,
+      after: (agentId: string) =>
+        Effect.flatMap(Database, (db) =>
+          db.update(agentTable).set({ payer: AGENT_PAYER.APP }).where(eq(agentTable.id, agentId)),
+        ),
+      seen: (head?: TranscriptHead) => head?.payer,
+      expected: AGENT_PAYER.APP,
+    },
+    {
+      moves: "its starting grace runs out with no turn begun",
+      before: () => TestClock.adjust(Duration.millis(STARTING_GRACE_MILLIS - 10_000)),
+      after: () => Effect.void,
+      seen: (head?: TranscriptHead) => head?.status,
+      expected: AGENT_STATUS.FAILED,
+    },
+  ] as const;
+
+  it.effect.each(HEAD_MOVES)(
+    "a held poll of an agent's transcript answers once $moves, though none of its rows moved",
+    ({ before, after: moved, seen, expected }) =>
+      Effect.gen(function* () {
+        const owner = yield* openUser;
+        const task = yield* startTask(owner, { name: "Teammate invitations" });
+
+        const started = yield* createAgent(owner, {
+          taskId: task.id,
+          idempotencyKey: randomUUID(),
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          repository: "acme/relay",
+          descriptionSnapshot: "# Teammate invitations\n",
+          prompt: null,
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          payer: AGENT_PAYER.API_KEY,
+        });
+
+        const { agent } = Option.getOrThrow(started);
+        yield* before();
+        const asked = { bearer: owner, agentId: agent.id, head: TRANSCRIPT_HEAD.ASKED, poll: true };
+
+        const read = (polled: ReturnType<typeof askTranscript>) =>
+          Effect.map(polled, ({ body }) =>
+            Schema.decodeUnknownSync(AGENT_TRANSCRIPT_READ.answer)(body),
+          );
+
+        const first = yield* read(askTranscript({ ...asked, cursor: AGENT_CURSOR_START }));
+        const after = liveDigestOf(first.queries);
+        const cursor = first.queries.window.cursor?.next;
+        assert.ok(after !== undefined && cursor !== undefined);
+
+        const held = yield* Effect.forkChild(read(askTranscript({ ...asked, after, cursor })));
+        yield* moved(agent.id);
+        yield* TestClock.adjust(Duration.seconds(25));
+        const answered = yield* Fiber.join(held);
+
+        assert.notEqual(liveDigestOf(answered.queries), after, "answered as moved");
+        assert.equal(seen(answered.head), expected);
+      }),
+  );
+
+  it.effect(
     "an agent's first launch is delivered on its transcript to a member of its workspace, and to no account outside it",
     () =>
       Effect.gen(function* () {
@@ -1195,6 +1319,7 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
               userId: reader,
               id: agent.id,
               call: "",
+              head: "",
               ownerId: owner,
               conversationId: agent.conversationId,
               parentConversationId: agent.conversationId,
@@ -3803,6 +3928,23 @@ const askMovedMessages = (bearer: string, query: string, sync: string) =>
     return yield* Fiber.join(asked);
   });
 
+const askThreadRows = (bearer: string, sync?: string) =>
+  Effect.map(
+    askHeld(bearer, "/api/live/manager-thread-rows?", sync),
+    (body) => Schema.decodeUnknownSync(MANAGER_THREAD_ROWS_READ.answer)(body).queries,
+  );
+
+const askMovedThreadRows = (bearer: string, sync: string) =>
+  Effect.gen(function* () {
+    const asked = yield* Effect.forkChild(askThreadRows(bearer, sync));
+    yield* TestClock.adjust(Duration.seconds(25));
+
+    return yield* Fiber.join(asked);
+  });
+
+const threadRowsOf = (part: { readonly rows?: readonly unknown[] }) =>
+  Schema.decodeUnknownSync(MANAGER_THREAD_ROWS_READ.rows.fields.threads)(part.rows ?? []);
+
 const messageRowsOf = (part: { readonly rows?: readonly unknown[] }): readonly MessageRow[] =>
   Schema.decodeUnknownSync(MESSAGES_READ.rows.fields.messages)(part.rows ?? []);
 
@@ -3909,8 +4051,15 @@ it.layer(getTestDB())("the messages read", (it) => {
         const whole = yield* askMessages(dana, query, "");
         const [asked] = askRowsOf(whole.asks);
         assert.deepEqual(
-          [asked?.itemId, asked?.item?.title, asked?.item?.status, asked?.item?.closedBy],
-          [item.id, "App icon: sign off?", INBOX_STATUS.OPEN, null],
+          [
+            asked?.itemId,
+            asked?.item?.agentId,
+            asked?.item?.waitsOn?.userId,
+            asked?.item?.title,
+            asked?.item?.status,
+            asked?.item?.closedBy,
+          ],
+          [item.id, agentId, dana, "App icon: sign off?", INBOX_STATUS.OPEN, null],
         );
         const past = whole.asks?.sync?.next;
         assert.ok(past !== undefined);
@@ -3997,6 +4146,207 @@ it.layer(getTestDB())("the messages read", (it) => {
           [],
         );
       }),
+  );
+
+  it.effect(
+    "a member's Manager threads land as rows carrying the reader's own marks, with their messages as message rows, and none to an outsider",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const outsider = yield* openUser;
+        const { workspaceId, agentId } = yield* openChat(dana);
+        yield* joinWorkspace(workspaceId, eli);
+        const root = yield* sayInChat(dana, agentId, "Cut the release?", null);
+        const reply = yield* sayInChat(eli, agentId, "Tonight", root);
+
+        yield* markThreadUnread(
+          eli,
+          { agentId, kind: THREAD_KIND.MANAGER_CHAT, threadId: root },
+          new Date("2026-11-24T11:00:00Z"),
+        );
+
+        const marked = (reader: string) =>
+          Effect.map(askThreadRows(reader), (answer) =>
+            threadRowsOf(answer.threads).map((row) => [row.rootId, row.markedUnread]),
+          );
+
+        assert.deepEqual(yield* marked(dana), [[root, false]]);
+        assert.deepEqual(yield* marked(eli), [[root, true]]);
+        assert.deepEqual(
+          chatIdsOf((yield* askThreadRows(dana)).messages),
+          [root, reply].toSorted(),
+        );
+        assert.deepEqual(yield* marked(outsider), []);
+      }),
+  );
+
+  it.effect("a reply or a mark moves only its own thread's row", () =>
+    Effect.gen(function* () {
+      const dana = yield* openUser;
+      const { agentId } = yield* openChat(dana);
+      const first = yield* sayInChat(dana, agentId, "Cut the release?", null);
+      const tonight = yield* sayInChat(dana, agentId, "Tonight", first);
+      const second = yield* sayInChat(dana, agentId, "Rename the app?", null);
+      yield* sayInChat(dana, agentId, "Later", second);
+
+      const past = (yield* askThreadRows(dana, "")).threads.sync?.next;
+      assert.ok(past !== undefined);
+
+      const reply = yield* sayInChat(dana, agentId, "After the last fix", first);
+      const replied = yield* askMovedThreadRows(dana, past);
+
+      assert.deepEqual(
+        [
+          threadRowsOf(replied.threads).map((row) => [row.rootId, row.replyCount]),
+          chatIdsOf(replied.messages),
+        ],
+        [[[first, 2]], [first, tonight, reply].toSorted()],
+      );
+
+      const next = replied.threads.sync?.next;
+      assert.ok(next !== undefined);
+
+      yield* markThreadUnread(
+        dana,
+        { agentId, kind: THREAD_KIND.MANAGER_CHAT, threadId: second },
+        new Date("2026-11-24T11:00:00Z"),
+      );
+
+      const marked = yield* askMovedThreadRows(dana, next);
+
+      assert.deepEqual(
+        [
+          threadRowsOf(marked.threads).map((row) => [row.rootId, row.markedUnread]),
+          chatIdsOf(marked.messages),
+        ],
+        [[[second, true]], []],
+      );
+    }),
+  );
+
+  it.effect(
+    "a thread in another member's Chief of Staff reaches a teammate in no row, no gone, and no wake",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const { workspaceId, agentId } = yield* openChat(dana);
+        yield* joinWorkspace(workspaceId, eli);
+        const elis = yield* openChiefOfStaff(eli, workspaceId);
+        const root = yield* sayInChat(dana, agentId, "Cut the release?", null);
+        yield* sayInChat(dana, agentId, "Tonight", root);
+
+        const past = (yield* askThreadRows(dana, "")).threads.sync?.next;
+        assert.ok(past !== undefined);
+
+        const privateRoot = yield* sayInChat(eli, elis.id, "My review notes", null);
+        const privateReply = yield* sayInChat(eli, elis.id, "Draft one", privateRoot);
+        const db = yield* Database;
+
+        const privateIds = yield* db
+          .select({ id: inboxMessage.id })
+          .from(inboxMessage)
+          .where(eq(inboxMessage.agentId, elis.id));
+
+        const moved = yield* askMovedThreadRows(dana, past);
+        const named = JSON.stringify(moved);
+
+        assert.deepEqual(
+          [
+            [privateRoot, privateReply, ...privateIds.map((row) => row.id)].filter((id) =>
+              named.includes(id),
+            ),
+            Object.values(moved).map((part) => [part.rows?.length ?? 0, part.gone, part.txids]),
+          ],
+          [[], Object.values(moved).map(() => [0, undefined, undefined])],
+        );
+      }),
+  );
+
+  it.effect(
+    "a resolve of a replacement ask that has aged out of its item's window still moves its standing in the chat that raised it",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const { agentId } = yield* openChat(dana);
+        const { chatId, item } = yield* askInChat(dana, agentId);
+
+        yield* postInboxThread(
+          { userId: dana, taskId: null, agentId },
+          {
+            key: chatId,
+            title: "App icon: the round one?",
+            body: "Here's a rounder icon.",
+            ask: {
+              type: INBOX_ASK.DECIDE,
+              options: [{ label: "Approve the icon" }, { label: "Request changes" }],
+            },
+          },
+        );
+
+        for (let at = 0; at < INBOX_BOUNDS.MAX_MESSAGES_READ; at += 1) {
+          yield* postInboxMessage(dana, item.id, { text: `Note ${at}`, clientKey: randomUUID() });
+        }
+
+        const db = yield* Database;
+
+        yield* db
+          .update(inboxMessage)
+          .set({ createdAt: sql`${inboxMessage.createdAt} + interval '1 hour'` })
+          .where(and(eq(inboxMessage.itemId, item.id), sql`${inboxMessage.ask} is null`));
+
+        const [held] = yield* db
+          .select({ revision: inboxItem.revision })
+          .from(inboxItem)
+          .where(eq(inboxItem.id, item.id));
+
+        assert.ok(held !== undefined);
+        assert.ok(
+          Option.isSome(yield* closeInboxItemAsMember(dana, item.id, held.revision, randomUUID())),
+        );
+
+        const chat = yield* askMessages(
+          dana,
+          `kind=${THREAD_KEY.CHAT}&id=${agentId}&root=${chatId}`,
+          "",
+        );
+
+        assert.deepEqual(
+          askRowsOf(chat.asks).flatMap((row) =>
+            row.item == null ? [] : [[row.item.title, row.item.status]],
+          ),
+          [["App icon: the round one?", INBOX_STATUS.CLOSED]],
+        );
+      }),
+  );
+
+  it.effect("a thread whose last reply is deleted is answered gone, its reply's row with it", () =>
+    Effect.gen(function* () {
+      const dana = yield* openUser;
+      const { agentId } = yield* openChat(dana);
+      const root = yield* sayInChat(dana, agentId, "Cut the release?", null);
+      const reply = yield* sayInChat(dana, agentId, "Tonight", root);
+
+      const whole = yield* askThreadRows(dana, "");
+      const past = whole.threads.sync?.next;
+      assert.ok(past !== undefined);
+      const rootMessageIds = threadRowsOf(whole.threads).map((row) => row.rootMessageId);
+      const replyMessageId = messageRowsOf(whole.messages).find((row) => row.chatId === reply)?.id;
+      assert.ok(replyMessageId !== undefined);
+
+      const db = yield* Database;
+      yield* db
+        .delete(inboxMessage)
+        .where(and(eq(inboxMessage.agentId, agentId), eq(inboxMessage.chatId, reply)));
+
+      const moved = yield* askMovedThreadRows(dana, past);
+
+      assert.deepEqual(
+        [threadRowsOf(moved.threads), moved.threads.gone?.toSorted(), moved.messages.gone],
+        [[], [...rootMessageIds, replyMessageId].toSorted(), [replyMessageId]],
+      );
+    }),
   );
 
   it.effect(

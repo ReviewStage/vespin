@@ -275,6 +275,7 @@ export interface AgentRouting {
   readonly payer: AgentPayer | null;
   readonly subscriptionId: string | null;
   readonly pendingSwitch: WireValue | null;
+  readonly createdAt: Date;
 }
 
 export const AGENT_RUN_AUTOMATION = sql<
@@ -1094,6 +1095,7 @@ const findAgentRouting = SqlSchema.findOneOption({
     payer: Schema.NullOr(PayerColumnSchema),
     subscriptionId: Schema.NullOr(Schema.String),
     pendingSwitch: Schema.NullOr(WireValueSchema),
+    createdAt: InstantColumnSchema,
   }),
   execute: ({ userId, agentId }) =>
     Database.use((db) =>
@@ -1105,6 +1107,7 @@ const findAgentRouting = SqlSchema.findOneOption({
           payer: agentTable.payer,
           subscriptionId: agentTable.subscriptionId,
           pendingSwitch: pendingSwitchSql,
+          createdAt: agentTable.createdAt,
         })
         .from(agentTable)
         .innerJoin(conversations, eq(conversations.id, agentTable.conversationId))

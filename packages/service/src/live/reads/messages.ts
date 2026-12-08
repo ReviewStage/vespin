@@ -54,7 +54,13 @@ import {
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
-import { itemVisibleTo, itemWindowMessages, readInboxItemHome } from "../../inbox/inbox-store.js";
+import {
+  itemVisibleTo,
+  itemWindowMessages,
+  readInboxItemHome,
+  WAITS_ON,
+  WAITS_ON_NAME,
+} from "../../inbox/inbox-store.js";
 import type { SyncMoved } from "../../sync/live-query.js";
 import { answerSpanAnnotated } from "../answer-span.js";
 import { bindLiveRead, columnAs, liveRowsStatement } from "../live-read-binding.js";
@@ -214,10 +220,19 @@ const LATEST_ASK = queryBuilder
   .orderBy(desc(latestAsk.seq))
   .limit(1);
 
+const LATEST_ASK_OF_ROW = queryBuilder
+  .select({ id: latestAsk.id })
+  .from(latestAsk)
+  .where(and(eq(latestAsk.itemId, inboxMessage.itemId), isNotNull(latestAsk.ask)))
+  .orderBy(desc(latestAsk.seq))
+  .limit(1);
+
 const ASKED_ITEM = sql<AskedItemEncoded | null>`(
   select jsonb_build_object(
     'id', ${inboxItem.id},
+    'agentId', ${inboxItem.agentId},
     'key', ${inboxItem.key},
+    'waitsOn', jsonb_build_object('userId', ${WAITS_ON}, 'name', coalesce(${WAITS_ON_NAME}, '')),
     'title', ${inboxItem.title},
     'revision', ${inboxItem.revision},
     'status', ${inboxItem.status},
@@ -235,7 +250,7 @@ const ASKED_ITEM = sql<AskedItemEncoded | null>`(
 
 const NO_ITEM = sql<AskedItemEncoded | null>`null`;
 
-function messagesStatement(userId: string, where: SQL, item = NO_ITEM) {
+export function messagesStatement(userId: string, where: SQL, item = NO_ITEM) {
   const { columns, instants } = managerChatMessageColumns(userId);
 
   return liveRowsStatement(
@@ -290,7 +305,7 @@ function messagesStatement(userId: string, where: SQL, item = NO_ITEM) {
   );
 }
 
-function filesStatement(where: SQL, moved?: SQL) {
+export function filesStatement(where: SQL, moved?: SQL) {
   return liveRowsStatement(
     SCOPE_INBOX_PARTS.files,
     {
@@ -334,7 +349,12 @@ function askedOf(key: ThreadKey, chosen: SQL): SQL {
     .from(inboxItem)
     .where(and(eq(inboxItem.agentId, key.id), itemVisibleTo(key.userId), exists(raised)));
 
-  return and(inArray(inboxMessage.itemId, items), itemWindowMessages()) ?? sql`false`;
+  return (
+    and(
+      inArray(inboxMessage.itemId, items),
+      or(itemWindowMessages(), inArray(inboxMessage.id, LATEST_ASK_OF_ROW)),
+    ) ?? sql`false`
+  );
 }
 
 function partsOf(key: ThreadKey, where: SQL) {
@@ -460,7 +480,7 @@ function namedMemberOf(renamed: readonly string[]): SQL | undefined {
   );
 }
 
-function movedMessages(moved: SyncMoved): SQL {
+export function movedMessages(moved: SyncMoved): SQL {
   const messages = liveKeysIn(inboxMessage.id, moved.keys(inboxMessageSync, inboxMessage.id));
 
   const marked = [
@@ -520,7 +540,7 @@ function deltaOf(key: ThreadKey, moved: SyncMoved) {
   };
 }
 
-function standing(table: typeof inboxMessage | typeof attachment, keys: readonly string[]) {
+export function standing(table: typeof inboxMessage | typeof attachment, keys: readonly string[]) {
   return liveStatementOf(
     queryBuilder
       .select({ id: sql<string>`${table.id}::text`.as("id") })

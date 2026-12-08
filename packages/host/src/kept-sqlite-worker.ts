@@ -92,6 +92,9 @@ export function serveKeptStore(
         return undefined;
       }
 
+      case KEPT_STORE_CALL.SIZED:
+        return (await held()).sized?.();
+
       case KEPT_WORDS_CALL.OPEN: {
         const [file] = request.args;
 

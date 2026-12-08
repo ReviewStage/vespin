@@ -6,6 +6,7 @@ import {
 import { ACT_KIND } from "@repo/host/acts";
 import { useEffect, useState } from "react";
 import { askAct } from "../act.js";
+import { settledRunQuery, useHeld } from "../live-reads.js";
 
 export interface UseSettledPages {
   readonly pages: SettledPages;
@@ -27,6 +28,12 @@ export function useSettledPages(workspaceId: string | undefined, shown: boolean)
   });
 
   useEffect(() => () => paging.show(undefined), [paging]);
+  const run = useHeld(settledRunQuery(shown ? workspaceId : undefined));
+  const more = "value" in run ? run.value.next : undefined;
+
+  useEffect(() => {
+    if (shown && workspaceId !== undefined && more !== undefined) paging.more(workspaceId, more);
+  }, [paging, shown, workspaceId, more]);
 
   return { pages: paging, onRetry: failed ? paging.retry : undefined };
 }

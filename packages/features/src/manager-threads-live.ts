@@ -64,6 +64,12 @@ export const MANAGER_THREADS_READ = liveRead({
   parts: { threads: THREADS, messages: MESSAGES },
 });
 
+export const MANAGER_THREAD_ROWS = liveRows({
+  row: threadRowSchema.mapFields((fields) => ({ ...fields, rootMessageId: EffectSchema.String })),
+  key: "rootMessageId",
+  order: [["latestSeq", ORDER.DESC]],
+});
+
 export const MANAGER_CHAT_PINS_SHOWN = 200;
 
 const PINNED_THREADS = liveRows({
