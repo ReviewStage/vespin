@@ -87,6 +87,7 @@ export type PooledMessage = MessageRow & {
   readonly files: readonly MessageFile[];
   readonly topLevel: boolean;
   readonly refused?: MessageRefusal | undefined;
+  readonly delivered?: true | undefined;
   readonly startedFrom?: StartedFrom | undefined;
 };
 
@@ -100,10 +101,11 @@ const MESSAGE_FIELDS = fieldKind<PooledMessage>((message) => message.id);
 
 function sentOver(sent: PooledMessage, row: PooledMessage | undefined) {
   if (row === undefined) return sent;
+  const delivered = row.seq === UNSEQUENCED ? sent.delivered : row.delivered;
 
-  return row.refused === undefined && sent.refused === undefined
+  return row.refused === sent.refused && row.delivered === delivered
     ? undefined
-    : { ...row, refused: sent.refused };
+    : { ...row, refused: sent.refused, delivered };
 }
 
 export const MESSAGE: RowKind<PooledMessage, MessageChange> = {

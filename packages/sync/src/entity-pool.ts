@@ -1835,7 +1835,7 @@ function written<Row extends object, Change, Input, Answer>(
         const { taken } = refused;
 
         if (taken !== undefined) {
-          yield* takenInPlace(rows, holdersOf(rows.reads, keys), keys, taken);
+          yield* takenInPlace(rows, yield* confirmersOf(rows, keys), keys, taken);
         }
 
         yield* drop;

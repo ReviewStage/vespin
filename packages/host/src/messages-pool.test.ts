@@ -1321,8 +1321,42 @@ it.effect("a refused Inbox reply stays drawn as refused until its own item lets 
 
 const REPLY_KEY = "7d2e3f4a-6b7c-4d8e-9fa0-c1d2e3f4a5b6";
 
+const TAKEN_KEY = "8e3f4a5b-7c8d-4e9f-a0b1-d2e3f4a5b6c7";
+
+function outboxOf(follow: Effect.Success<ReturnType<typeof scripted>>) {
+  return Effect.gen(function* () {
+    const told = yield* Queue.unbounded<readonly PooledMessage[]>();
+
+    const reads = yield* heldPoolRows({
+      accountId: () => "member-a",
+      pool: follow.pool,
+      messages: follow.messages,
+      gate: () => true,
+      tell: (held) => {
+        // SAFETY: what a message index draws is that kind's rows.
+        const rows = held[POOL_KIND.MESSAGE]?.[POOL_INDEX.OUTBOX]?.["member-a"]?.rows as
+          | readonly PooledMessage[]
+          | undefined;
+
+        if (rows !== undefined) Queue.offerUnsafe(told, rows);
+      },
+    });
+
+    yield* reads.hold({ kind: POOL_KIND.MESSAGE, index: POOL_INDEX.OUTBOX, value: "member-a" });
+
+    const until = (
+      drawn: (rows: readonly PooledMessage[]) => boolean,
+    ): Effect.Effect<readonly PooledMessage[]> =>
+      Effect.flatMap(Queue.take(told), (rows) =>
+        drawn(rows) ? Effect.succeed(rows) : until(drawn),
+      );
+
+    return until;
+  });
+}
+
 it.effect(
-  "the account's outbox draws every Inbox reply still unsent, a refused one kept on the device included, and none of a chat's sends",
+  "the account's outbox draws every Inbox reply still unsent, a refused one kept on the device included, and none the service took or a chat sent",
   () =>
     Effect.gen(function* () {
       const file = join(yield* folder, "pool.sqlite");
@@ -1334,39 +1368,24 @@ it.effect(
       const refusal = { failure: AGENT_CALL_FAILURE.NOT_FOUND };
       yield* Queue.offer(chat.answers, refusal);
       yield* chat.writes.sent(SENT);
-      yield* Queue.offer(chat.messaged, refusal);
 
-      yield* chat.writes.messaged(
+      const reply = chat.writes.messaged(
         declaredWrite(follow.pool, {
           kind: MESSAGE,
           keys: () => [],
           change: () => () => ({}),
           send: () => Effect.die("an Inbox message without files is sent on the queued path"),
         }),
-      )({ itemId: "item-a", clientKey: REPLY_KEY, text: "Ship it" });
+      );
 
+      yield* Queue.offer(chat.messaged, refusal);
+      yield* reply({ itemId: "item-a", clientKey: REPLY_KEY, text: "Ship it" });
+      yield* Queue.offer(chat.messaged, { item: ITEM });
+      yield* reply({ itemId: "item-b", clientKey: TAKEN_KEY, text: "Taken" });
       yield* follow.close;
 
       const reopened = yield* scripted(file);
-      const told = yield* Queue.unbounded<readonly PooledMessage[]>();
-
-      const reads = yield* heldPoolRows({
-        accountId: () => "member-a",
-        pool: reopened.pool,
-        messages: reopened.messages,
-        gate: () => true,
-        tell: (held) => {
-          // SAFETY: what a message index draws is that kind's rows.
-          const rows = held[POOL_KIND.MESSAGE]?.[POOL_INDEX.OUTBOX]?.["member-a"]?.rows as
-            | readonly PooledMessage[]
-            | undefined;
-
-          if (rows !== undefined) Queue.offerUnsafe(told, rows);
-        },
-      });
-
-      yield* reads.hold({ kind: POOL_KIND.MESSAGE, index: POOL_INDEX.OUTBOX, value: "member-a" });
-      const drawn = yield* Queue.take(told);
+      const drawn = yield* (yield* outboxOf(reopened))(() => true);
 
       assert.deepEqual(
         drawn.map(({ id, itemId, text, refused }) => ({ id, itemId, text, refused })),
@@ -1377,12 +1396,11 @@ it.effect(
 );
 
 it.effect(
-  "under the switch a thread start stands as a row under the item it will become, stays refused beside the item it was pressed from, and goes once the service takes it",
+  "under the switch a thread start stands in the outbox under the item it will become, stays refused beside the item it was pressed from, and goes once the service takes it",
   () =>
     Effect.gen(function* () {
       const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
-      const started = yield* chatDrawn(follow, POOL_INDEX.ITEM, REPLY_KEY);
-      yield* follow.answered({ rows: [], next: "10" });
+      const outbox = yield* outboxOf(follow);
       const chosen: (string | undefined)[] = [];
       const answers = yield* Queue.unbounded<AgentInboxMessagedView>();
 
@@ -1410,14 +1428,11 @@ it.effect(
       const refusal = { failure: AGENT_CALL_FAILURE.NOT_PERMITTED };
       yield* Queue.offer(answers, refusal);
       yield* starts.start(start);
-
-      const [refused] = yield* started.until((rows) =>
-        rows.some((row) => row.refused !== undefined),
-      );
+      const [refused] = yield* outbox((rows) => rows.some((row) => row.refused !== undefined));
 
       yield* Queue.offer(answers, { item: ITEM });
       yield* starts.start(start);
-      yield* started.until((rows) => rows.length === 0);
+      yield* outbox((rows) => rows.length === 0);
 
       assert.deepEqual(
         {
@@ -1441,6 +1456,88 @@ it.effect(
       );
       yield* follow.close;
     }),
+);
+
+function startsOn(
+  follow: Effect.Success<ReturnType<typeof scripted>>,
+  on: () => boolean,
+  answers: Queue.Queue<AgentInboxMessagedView>,
+  chosen: (string | undefined)[],
+) {
+  return inboxStarts({
+    pool: follow.pool,
+    send: (request) =>
+      Effect.andThen(
+        Effect.sync(() => chosen.push(request.id)),
+        Queue.take(answers),
+      ),
+    confirm: () => Effect.void,
+    tell: () => undefined,
+    now: () => 100,
+    on,
+    sender: () => ({ userId: "member-a", name: "A member" }),
+  });
+}
+
+const START = {
+  agentId: AGENT,
+  text: "Split this out",
+  clientKey: REPLY_KEY,
+  from: { itemId: "item-a", workspaceId: "workspace-a" },
+};
+
+it.effect(
+  "a thread start first sent before the switch is sent again with no chosen id once the switch is on",
+  () =>
+    Effect.gen(function* () {
+      const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
+      const answers = yield* Queue.unbounded<AgentInboxMessagedView>();
+      const chosen: (string | undefined)[] = [];
+      let on = false;
+      const starts = startsOn(follow, () => on, answers, chosen);
+
+      yield* Queue.offer(answers, {
+        failure: AGENT_CALL_FAILURE.UNANSWERED,
+        cause: { _tag: FAILURE_FACT.HOSTED_UNANSWERED, status: 504 },
+      });
+      yield* starts.start(START);
+      on = true;
+      yield* Queue.offerAll(answers, [{ item: ITEM }, { item: ITEM }]);
+      yield* starts.start(START);
+
+      assert.deepEqual(chosen.slice(0, 2), [undefined, undefined]);
+      yield* follow.close;
+    }),
+);
+
+it.effect("a thread start under a key a reply already holds leaves the reply as it stood", () =>
+  Effect.gen(function* () {
+    const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
+    const chat = yield* chatDrawn(follow);
+    const outbox = yield* outboxOf(follow);
+    const refusal = { failure: AGENT_CALL_FAILURE.NOT_FOUND };
+    yield* Queue.offer(chat.messaged, refusal);
+
+    yield* chat.writes.messaged(
+      declaredWrite(follow.pool, {
+        kind: MESSAGE,
+        keys: () => [],
+        change: () => () => ({}),
+        send: () => Effect.die("an Inbox message without files is sent on the queued path"),
+      }),
+    )({ itemId: "item-b", clientKey: REPLY_KEY, text: "Ship it" });
+
+    const answers = yield* Queue.unbounded<AgentInboxMessagedView>();
+    yield* Queue.offer(answers, { failure: AGENT_CALL_FAILURE.NOT_PERMITTED });
+    yield* startsOn(follow, () => true, answers, []).start(START);
+    const drawn = yield* outbox(() => true);
+
+    assert.deepEqual(
+      drawn.map(({ id, itemId, refused }) => ({ id, itemId, refused })),
+      [{ id: REPLY_KEY, itemId: "item-b", refused: refusal }],
+    );
+    yield* follow.close;
+  }),
 );
 
 it.effect(

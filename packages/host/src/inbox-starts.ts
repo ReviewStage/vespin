@@ -47,7 +47,7 @@ const startRowSchema = Schema.Struct({ ...startOutSchema.fields, sender: senderS
 
 type StartRowAsked = typeof startRowSchema.Type;
 
-const START_LANDED: MessageChange = () => ROW_GONE;
+const START_LANDED: MessageChange = (row) => (row.startedFrom === undefined ? {} : ROW_GONE);
 
 const decodeStart = Schema.decodeUnknownOption(startOutSchema);
 
@@ -77,6 +77,7 @@ export interface InboxStarts {
   readonly queueable: readonly AnyWrite[];
   readonly watch: Effect.Effect<void, never, Scope.Scope>;
   readonly reset: Effect.Effect<void>;
+  readonly letGo: (clientKey: string) => Effect.Effect<void>;
 }
 
 function outOf(asked: StartAsked): InboxStartOut {
@@ -123,6 +124,8 @@ export function inboxStarts(dependencies: InboxStartsDependencies): InboxStarts 
 
   const refused = new Map<string, AppInboxStartRefused>();
 
+  const sentOut = new Set<string>();
+
   let told = "";
 
   const tellNow = () => {
@@ -167,13 +170,15 @@ export function inboxStarts(dependencies: InboxStartsDependencies): InboxStarts 
       return Effect.map(dependencies.send({ ...request, id: input.clientKey }), (answer) => {
         if (!("failure" in answer)) return { answer, txid: answer.txid, taken: START_LANDED };
 
+        const taken = { sent: startRow(input, answer) };
+
         if (writeUntakenOf(answer.cause) === WRITE_UNTAKEN.UNANSWERED) {
-          return { refused: answer, unanswered: true as const };
+          return { refused: answer, unanswered: true as const, taken };
         }
 
         refusedOutside(input, answer.failure);
 
-        return { refused: answer, taken: { sent: startRow(input, answer) } };
+        return { refused: answer, taken };
       });
     },
     queue: {
@@ -184,8 +189,27 @@ export function inboxStarts(dependencies: InboxStartsDependencies): InboxStarts 
     },
   };
 
+  const sentBefore = (clientKey: string) =>
+    sentOut.has(clientKey) ||
+    pool.queued().some((entry) => {
+      if (entry.name !== INBOX_START_QUEUED.OUT) return false;
+      const kept = decodeStart(entry.input);
+
+      return Option.isSome(kept) && kept.value.clientKey === clientKey;
+    });
+
+  const ownKey = (clientKey: string) => {
+    const held = pool.row(MESSAGE, clientKey);
+
+    return held === undefined || held.startedFrom !== undefined;
+  };
+
   const written = (input: StartAsked) =>
-    dependencies.on() && isChosenId(input.clientKey)
+    dependencies.on() &&
+    isChosenId(input.clientKey) &&
+    (input.id === undefined || input.id === input.clientKey) &&
+    ownKey(input.clientKey) &&
+    !sentBefore(input.clientKey)
       ? pool.write(rowDeclaration, { ...input, sender: dependencies.sender() ?? null })
       : pool.write(declaration, input);
 
@@ -200,6 +224,7 @@ export function inboxStarts(dependencies: InboxStartsDependencies): InboxStarts 
     change: () => () => ({}),
     send: (input) => {
       const { from: _from, at: _at, ...request } = input;
+      sentOut.add(input.clientKey);
 
       return Effect.map(dependencies.send(request), (answer) => {
         if (!("failure" in answer)) return { answer, txid: answer.txid };
@@ -256,13 +281,20 @@ export function inboxStarts(dependencies: InboxStartsDependencies): InboxStarts 
 
   const reset = Effect.sync(() => {
     refused.clear();
+    sentOut.clear();
     tellNow();
   });
+
+  const letGo = (clientKey: string) =>
+    Effect.sync(() => {
+      if (refused.delete(clientKey)) tellNow();
+    });
 
   return {
     start,
     queueable: [anyWrite(declaration), anyWrite(rowDeclaration)],
     watch,
     reset,
+    letGo,
   };
 }

@@ -125,7 +125,7 @@ function pageThreadsOf(pageId: string): Chosen<CommentThreadRow> {
 
 const UNSENT_INBOX: Chosen<PooledMessage> = {
   where: (row) => eq(fieldOf(row, "seq"), UNSEQUENCED),
-  matches: (row) => row.seq === UNSEQUENCED && row.itemId !== null,
+  matches: (row) => row.seq === UNSEQUENCED && row.itemId !== null && row.delivered !== true,
 };
 
 const OUTBOX: PoolKindDeclaration<PooledMessage, typeof POOL_INDEX.OUTBOX> = {
@@ -426,8 +426,11 @@ function followed(
         return key.value === dependencies.accountId()
           ? followedOf<PooledMessage>(
               (answered) =>
-                followedOnce(pool, OUTBOX, UNSENT_INBOX, (rows) =>
-                  answered(rows.filter(UNSENT_INBOX.matches)),
+                Effect.andThen(
+                  messages?.stood ?? Effect.void,
+                  followedOnce(pool, OUTBOX, UNSENT_INBOX, (rows) =>
+                    answered(rows.filter(UNSENT_INBOX.matches)),
+                  ),
                 ),
               answers,
             )

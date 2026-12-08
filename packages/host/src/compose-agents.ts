@@ -2362,7 +2362,10 @@ function composed(
     ),
     AGENTS_CHAT_UNSEND: (params) =>
       Effect.andThen(messageWritten.unsent(params), managerChats.unsend(params)),
-    AGENTS_INBOX_UNSEND: (params) => Effect.asVoid(messageWritten.inboxUnsent(params)),
+    AGENTS_INBOX_UNSEND: (params) =>
+      Effect.andThen(messageWritten.inboxUnsent(params), (letGo) =>
+        letGo ? threadStarts.letGo(params.clientKey) : Effect.void,
+      ),
     AGENTS_CHAT_REACT: managerChats.reacting(messageWritten.reacted),
     AGENTS_CHAT_PIN: managerChats.pinning(messageWritten.pinned),
     AGENTS_CHAT_EDIT: managerChats.editing(messageWritten.edited),

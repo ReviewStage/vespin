@@ -289,6 +289,15 @@ function standsAs<Params, Answer>(
   return { sent: refused === undefined ? drawn : { ...drawn, refused } };
 }
 
+function deliveredAs<Params, Answer>(
+  plan: SendPlan<Params, Answer>,
+  input: SendInput<Params>,
+): MessageChange {
+  const drawn = drawnSend(plan.sent(input.params), input.sender ?? undefined, input.at);
+
+  return { sent: { ...drawn, delivered: true } };
+}
+
 function besideOf<Params, Answer>(
   beside: AnyBeside<Params, Answer>,
 ): AnyBeside<SendInput<Params>, Answer> {
@@ -324,7 +333,11 @@ function sendDeclaration<Params extends { readonly clientKey: string }, Answer e
         const refused = refusalOf(answer);
 
         if (refused === undefined) {
-          return { answer, txid: undefined } satisfies Written<MessageChange, Answer>;
+          return {
+            answer,
+            txid: undefined,
+            taken: deliveredAs(plan, input),
+          } satisfies Written<MessageChange, Answer>;
         }
 
         const taken = standsAs(plan, input, refused);
