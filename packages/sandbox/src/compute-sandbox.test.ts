@@ -16,6 +16,8 @@ const NAME = "agent-sandbox-fixture";
 const PROVIDER_ID = "sbx_fixture0123";
 const SECRET = "fixture-secret-env-value-0123456789";
 
+const UPLOAD_WRITES_TAKEN = 4;
+
 const CREATE_ASK = { label: NAME, from: { blank: true }, tags: {}, env: {} } as const;
 
 function detailOf(failure: SandboxError): string | undefined {
@@ -343,9 +345,21 @@ it.effect("written files land with their bytes and mode", () =>
   }),
 );
 
-it.effect("a skill tree too long for one command line is written whole", () =>
+it.effect("a skill tree of many files is written whole in a few writes", () =>
   Effect.gen(function* () {
-    const memory = memorySandbox();
+    let writes = 0;
+
+    const memory = memorySandbox({
+      refuse: (call) => {
+        if (call !== MEMORY_CALL.WRITE) return undefined;
+        writes += 1;
+
+        return writes > UPLOAD_WRITES_TAKEN
+          ? { status: 429, message: "too many writes" }
+          : undefined;
+      },
+    });
+
     const opened = yield* memory.service.create(CREATE_ASK);
 
     const files = Array.from({ length: 1500 }, (_, index) => ({
