@@ -1,8 +1,3 @@
-import { messageFailureWords } from "@repo/features/agent-refusal-words";
-import { AGENT_CALL_FAILURE, type AgentInboxMessagedView } from "@repo/features/agent-view";
-import type { InboxAnyHolder, InboxHolderAgent } from "@repo/features/inbox-list-model";
-import type { InboxItem } from "@repo/features/inbox-wire";
-import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
 import type { NewLineMark } from "@repo/features/new-line-model";
 import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
 import { FILL_ELEMENT, Fill, TOOLBAR_CORNERS, TOOLBAR_INSET, Toolbar } from "@repo/ui";
@@ -26,18 +21,15 @@ import {
   InboxThreadTab,
   type ViewedThread,
 } from "../tasks/inbox-feed.js";
-import type { InboxNewThread, InboxPaneDoors } from "../tasks/inbox-pane.js";
 import { sameEntries, sameFields, sameSet, useKept } from "../tasks/kept-draws.js";
 import type { ThreadOpening } from "../tasks/manager-chat-tab.js";
 import { type OpenedThread, ThreadDoorsProvider } from "../tasks/manager-chat-threads.js";
 import { COLUMN, pressTab, TAB_PRESS } from "../tasks/tab-press.js";
-import type { AgentsControl } from "../tasks/use-agents.js";
 import { useInboxListing } from "../tasks/use-inbox-listing.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { PhoneHead } from "./phone-head.js";
 import { SIDE_PANEL_HOLDER, SidePanel, useColumnFocus, useSidePanelDrawing } from "./side-panel.js";
 import { useTabViews } from "./strip-tabs.js";
-import { taskCardOf } from "./task-card.js";
 
 const NO_UNREAD: readonly StripTab[] = [];
 
@@ -285,98 +277,3 @@ const DrawnInbox = memo(function DrawnInbox({
 });
 
 const INBOX_TITLE = "Inbox";
-
-export function startedThreads(
-  start: AgentsControl["startInboxThread"],
-  onStarted: (item: InboxItem, itemId: string) => void,
-): InboxNewThread {
-  return {
-    onStart: (item, begun) =>
-      start({
-        agentId: item.agentId,
-        text: begun.text,
-        ...(begun.attachments.length === 0 ? undefined : { attachments: begun.attachments }),
-        clientKey: begun.clientKey,
-        ...(begun.instantIn === undefined
-          ? undefined
-          : { from: { itemId: item.id, ...begun.instantIn } }),
-      })
-        .catch(
-          (): AgentInboxMessagedView => ({
-            failure: AGENT_CALL_FAILURE.UNANSWERED,
-          }),
-        )
-        .then((answer) => {
-          if ("failure" in answer) {
-            return {
-              words: messageFailureWords(answer.failure),
-              unheard: answer.failure === AGENT_CALL_FAILURE.UNANSWERED,
-              failed: answer,
-            };
-          }
-
-          onStarted(item, answer.item.id);
-
-          return undefined;
-        }),
-  };
-}
-
-export function paneDoors(
-  tasks: TasksControl,
-  holder: InboxAnyHolder,
-  seams: {
-    panelFor: string | undefined;
-    openPlace: (place: LinkDestination, elsewhere: () => void) => void;
-  },
-): InboxPaneDoors {
-  if (!("task" in holder)) return agentPaneDoors(tasks, holder.agent);
-  const { task } = holder;
-
-  const openAgent = (taskId: string, agentId: string) =>
-    seams.openPlace({ kind: LINK_DESTINATION.AGENT, taskId: taskId, agentId }, () =>
-      tasks.onShowAgent(taskId, agentId),
-    );
-
-  const openTask = (taskId: string) =>
-    seams.openPlace({ kind: LINK_DESTINATION.TASK, taskId: taskId }, () => tasks.onSelect(taskId));
-
-  return {
-    tasks,
-    onOpenHolder: () => tasks.onShowTask(task.id),
-    taskCard: taskCardOf({ ...tasks, onShowAgent: openAgent, onSelect: openTask }, task, undefined),
-    onOpenAgent: (agentId) => openAgent(task.id, agentId),
-    code: {
-      repository: task.repository,
-      place: { taskId: task.id },
-      onOpenFile: (ref, commit) =>
-        seams.panelFor === task.id
-          ? pressTab({ ...tasks, onKeys: tasks.onTabKeys }, { kind: TAB_PRESS.FILE, ref, commit })
-          : tasks.onShowFile(task.id, ref, commit),
-    },
-  };
-}
-
-function agentPaneDoors(tasks: TasksControl, agent: InboxHolderAgent): InboxPaneDoors {
-  const { repository, workspaceId } = agent;
-  const openAgent = (agentId: string) => tasks.agentView.onOpen(agentId);
-
-  return {
-    tasks,
-    onOpenHolder: () => openAgent(agent.id),
-    taskCard: undefined,
-    onOpenAgent: openAgent,
-    code: {
-      repository,
-      place: repository === null ? undefined : { workspaceId, repository },
-      onOpenFile: (ref, commit) => {
-        if (repository === null) return;
-        const reads = { place: { workspaceId, repository }, repository };
-        pressTab(
-          { ...tasks, onKeys: tasks.onTabKeys },
-          { kind: TAB_PRESS.FILE, ref, commit, reads },
-        );
-      },
-    },
-  };
-}

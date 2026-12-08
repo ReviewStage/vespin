@@ -106,12 +106,6 @@ body,
   --agent-composer-field-cap: calc(var(--ui-stage-height) * 0.3);
 }
 
-.inbox-answer-dock .inbox-draft-ask {
-  max-height: calc(var(--ui-stage-height) * 0.3);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
 :where(:root)[data-ui-room="narrow"] .desktop-shell .comment-float {
   left: calc(var(--ui-space-6) * -1);
   width: auto;
@@ -595,8 +589,7 @@ body,
 [data-ui-profile="desktop"] .ui-button,
 [data-ui-profile="desktop"] .ui-chip,
 [data-ui-profile="desktop"] .ui-choice-bar-option,
-[data-ui-profile="desktop"] .ui-nav-item,
-[data-ui-profile="desktop"] .inbox-crumbs {
+[data-ui-profile="desktop"] .ui-nav-item {
   -webkit-app-region: no-drag;
 }
 
@@ -645,8 +638,7 @@ body,
 .desktop-agent .agent-goal-dock,
 .desktop-agent .draft-fork-dock,
 .desktop-agent .agent-composer,
-.desktop-inbox .conversation-log.inbox-board,
-.desktop-inbox > .inbox-answer-dock .agent-composer {
+.desktop-inbox .conversation-log.inbox-board {
   padding-inline: max(var(--content-inset), var(--reading-room));
 }
 
@@ -715,15 +707,6 @@ body,
 
 .agent-threads {
   --ui-toolbar-start-at: var(--ui-space-8);
-}
-
-.agent-threads > .inbox-view[data-columns="item"] > .inbox-view-items {
-  --ui-toolbar-start-at: var(--ui-space-8);
-}
-
-.agent-threads .inbox-tasks {
-  --ui-toolbar-center: on;
-  --ui-toolbar-end-at: var(--ui-space-8);
 }
 
 .desktop-document .description-unit.version-added {
@@ -851,60 +834,12 @@ body,
   color: var(--integration-ink-sentry);
 }
 
-.inbox-view[data-columns="both"] .inbox-tasks {
-  --ui-toolbar-end-at: var(--column-inset);
-}
-
-.side-panel-content .inbox-view {
-  --ui-toolbar-start-at: var(--column-inset);
-  --ui-toolbar-end-at: var(--column-inset);
-  --ui-toolbar-height: var(--secondary-bar-height);
-  --ui-toolbar-block-inset: var(--ui-tight-gap);
-  --ui-toolbar-ground: var(--ui-color-fill-hover);
-}
-
-.inbox-tasks-body > .ui-reveal {
-  margin-block-end: var(--ui-section-gap);
-}
-
-.inbox-tasks-body > .sidebar-repository ~ .sidebar-repository {
-  margin-top: var(--ui-control-gap);
-}
-
-.inbox-comment-body:has(.inbox-field-composer) {
-  overflow-y: visible;
-}
-
 .inbox-field-composer .agent-composer-field {
   --agent-composer-field-block: calc(2 * var(--ui-item-gap));
 }
 
 .inbox-field-composer .agent-composer-input {
   padding: var(--ui-item-gap) var(--ui-control-inset);
-}
-
-.inbox-comment[data-inbox-comment="draft"] .agent-composer {
-  padding: 0;
-}
-
-.inbox-view-items {
-  --ui-toolbar-start-at: initial;
-}
-
-.desktop-shell[data-sidebar-collapsed="true"]
-  .desktop-main
-  > .desktop-task
-  > .page-find
-  > .inbox-view[data-columns="item"]
-  .inbox-view-items,
-.desktop-shell[data-sidebar-collapsed="true"]
-  .desktop-main
-  > :where(.ui-kept-pane)
-  > .desktop-task
-  > .page-find
-  > .inbox-view[data-columns="item"]
-  .inbox-view-items {
-  --ui-toolbar-start-at: calc(var(--sidebar-toggle-clearance) - var(--sheet-gap));
 }
 
 .automation-group .ui-list-row-description .failed-mark {
@@ -1534,13 +1469,6 @@ body,
 
 :where(:root):not([data-ui-room="narrow"])
   .places-shell[data-sidebar-collapsed="true"]
-  .desktop-main
-  .inbox-view-items {
-  --ui-toolbar-start-at: initial;
-}
-
-:where(:root):not([data-ui-room="narrow"])
-  .places-shell[data-sidebar-collapsed="true"]
   .task-topbar {
   --ui-toolbar-start-at: 0px;
 }
@@ -1773,14 +1701,6 @@ body,
   .agent-tab-foot
   .agent-archived-dock {
   padding-bottom: var(--ui-block-gap);
-}
-
-:where(:root):not([data-ui-room="narrow"])
-  .places-shell
-  > .desktop-main
-  .desktop-task
-  :is(.inbox-search, .inbox-head-row) {
-  padding-top: var(--ui-block-gap);
 }
 
 :where(:root):not([data-ui-room="narrow"])

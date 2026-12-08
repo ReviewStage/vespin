@@ -19,7 +19,7 @@ interface ColumnSplit {
   readonly single: boolean | undefined;
 }
 
-export function useColumnSplit(): ColumnSplit {
+function useColumnSplit(): ColumnSplit {
   const [single, setSingle] = useState<boolean | undefined>(undefined);
 
   const ref = useCallback((element: HTMLElement | null) => {

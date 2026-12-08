@@ -472,9 +472,7 @@ export function chatLineSettled(
   return line.withdraw === undefined ? undefined : SETTLED_SAID.WITHDREW;
 }
 
-export function inboxEventNoteSaid(
-  events: InboxThreadEventsAfter,
-): ReadonlyMap<string, SettledSaid> {
+function inboxEventNoteSaid(events: InboxThreadEventsAfter): ReadonlyMap<string, SettledSaid> {
   return new Map([
     ...[...inboxCloseNotes(events)].map((id) => [id, SETTLED_SAID.RESOLVED] as const),
     ...[...inboxWithdrawNotes(events)].map((id) => [id, SETTLED_SAID.WITHDREW] as const),

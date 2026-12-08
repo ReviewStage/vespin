@@ -113,7 +113,7 @@ import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useWindowAccount } from "../tasks/window-account.js";
 import type { MenuEntry } from "./action-menu.js";
 import { useAgentDraftDoors, useAgentTerminalDoors } from "./agent-actions.js";
-import { AgentThreads } from "./agent-threads.js";
+import { AgentInboxFeed } from "./agent-threads.js";
 import {
   AutomationRunSteps,
   automationTrail,
@@ -1155,17 +1155,17 @@ function DescriptionDocument({
 
   const agentThreadsView =
     tabAgent === undefined || threadsShown === undefined || taskId === undefined ? undefined : (
-      <AgentThreads
+      <AgentInboxFeed
         key={tabAgent}
         agentId={tabAgent}
         holder={taskHolder(listed)}
+        workspaceId={listed.workspaceId}
         tasks={tasks}
-        agentsOf={tasks.agents}
         inbox={inbox}
         chosen={threadsShown.itemId}
         shown={tasks.shown && !sidePanel.fullScreen}
         active={tasks.shown && !sideFocused}
-        onChoose={(itemId) => agentThreads.onOpen(taskId, tabAgent, itemId)}
+        onFeedKeys={() => setFocus(COLUMN.MAIN)}
         onBack={() => leaveThreads(tabAgent)}
       />
     );

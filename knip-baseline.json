@@ -169,7 +169,6 @@
     "packages/panel/src/tasks/agent-thread-views.ts": ["AgentThreadsShown"],
     "packages/panel/src/tasks/cloud-browser-live.ts": ["CloudBrowserPoint"],
     "packages/panel/src/tasks/cloud-browser-review.ts": ["BrowserNoteHeld", "HeldBrowserNote"],
-    "packages/panel/src/tasks/inbox-pane.tsx": ["NewThreadRefused"],
     "packages/panel/src/tasks/mac-apps.ts": ["MachineAllowedApps"],
     "packages/panel/src/tasks/no-repositories-banner.tsx": ["GitHubState"],
     "packages/panel/src/tasks/task-mentions.tsx": ["SharedMentions"],
