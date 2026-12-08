@@ -1232,6 +1232,7 @@ export function InboxPane({
                 item={item}
                 readerId={readerId}
                 workspaceId={workspaceId}
+                resolve={doors.onClose}
                 keys={false}
               />
             </>

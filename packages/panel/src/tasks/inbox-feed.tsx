@@ -29,6 +29,7 @@ import {
   feedEntryRead,
   feedEntryTitle,
   feedFresh,
+  feedItemEntry,
   feedLay,
   feedNeedsYouCount,
   feedOrder,
@@ -856,9 +857,11 @@ function markStanding(
   entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
   { status, label, settled, settle }: FeedCardMark<InboxRow>,
   acts: FeedActs,
-  resolve: InboxResolver,
+  resolve: InboxResolver | undefined,
 ): FeedCardStanding {
   if (settled !== undefined) return { status, label, settled };
+
+  if (resolve === undefined) return { status, label };
 
   return {
     status,
@@ -3445,16 +3448,16 @@ function paneHoldsFocus(mark: HTMLElement | null): boolean {
 interface StandingActs {
   readonly readerId: string | undefined;
   readonly acts: FeedActs;
-  readonly resolve: InboxResolver;
+  readonly resolve: InboxResolver | undefined;
 }
 
 function useStandingActs(
   workspaceId: string | undefined,
   readerId: string | undefined,
+  resolve: InboxResolver | undefined,
 ): StandingActs {
   const marks = useInboxReadMarks({ workspaceId, readerId });
   const acts = useFeedActs(marks);
-  const resolve = useInboxResolver();
 
   return { readerId, acts, resolve };
 }
@@ -3507,7 +3510,7 @@ export function ThreadStanding({
 }): React.JSX.Element | null {
   const readerId = tasks.me;
   const now = useMinute();
-  const doors = useStandingActs(workspaceId, readerId);
+  const doors = useStandingActs(workspaceId, readerId, useInboxResolver());
   const { threads } = useFeedThreads(readerId, workspaceId);
   const groups = useManagerFeedGroups(holder, inbox.board.open, inbox.board.settled);
 
@@ -3534,32 +3537,23 @@ export function ItemStanding({
   item,
   readerId,
   workspaceId,
+  resolve,
   keys,
 }: {
   holder: InboxAnyHolder;
   item: InboxItem;
   readerId: string | undefined;
   workspaceId: string | undefined;
+  resolve: InboxResolver | undefined;
   keys: boolean;
-}): React.JSX.Element | null {
+}): React.JSX.Element {
   const now = useMinute();
-  const doors = useStandingActs(workspaceId, readerId);
+  const doors = useStandingActs(workspaceId, readerId, resolve);
 
   const entry = useMemo(
-    () =>
-      inboxFeedEntries({
-        groups: [{ holder, items: [inboxRowOf(item)] }],
-        threads: NO_FEED_THREADS,
-        agents: NO_FAILED_AGENTS,
-        readerId,
-        now,
-      }).at(0),
+    () => feedItemEntry(holder, inboxRowOf(item), readerId, now),
     [holder, item, readerId, now],
   );
 
-  return entry === undefined ? null : (
-    <EntryStanding key={entry.key} entry={entry} doors={doors} keys={keys} />
-  );
+  return <EntryStanding key={entry.key} entry={entry} doors={doors} keys={keys} />;
 }
-
-const NO_FEED_THREADS: readonly ManagerThreadView[] = [];

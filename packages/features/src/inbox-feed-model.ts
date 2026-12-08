@@ -628,7 +628,7 @@ function managerEntry<Holder, Item extends InboxRow>(
   };
 }
 
-function itemEntry<Holder, Item extends InboxRow>(
+export function feedItemEntry<Holder, Item extends InboxRow>(
   holder: Holder,
   item: Item,
   readerId: string | undefined,
@@ -713,7 +713,7 @@ export function inboxFeedEntries<Holder, Item extends InboxRow, Agent extends Fe
       const thread = message === undefined ? undefined : byMessage.get(item.agentId)?.get(message);
 
       if (thread !== undefined) asks.set(thread, [...(asks.get(thread) ?? []), { holder, item }]);
-      else if (readersItem(item, readerId)) items.push(itemEntry(holder, item, readerId, now));
+      else if (readersItem(item, readerId)) items.push(feedItemEntry(holder, item, readerId, now));
     }
   }
 
