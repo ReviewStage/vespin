@@ -713,7 +713,7 @@ export function useHeldTaskInbox(input: {
 
   const whole = holderKept ? undefined : holder.data;
   useEffect(() => {
-    if (fromDevice || !held.drawn || (held.taskId ?? null) !== draftsOn) return;
+    if (!held.drawn || (held.taskId ?? null) !== draftsOn) return;
 
     const settled = undelivered.filter((reply) => {
       const item = items.find((each) => each.id === reply.itemId);
@@ -729,7 +729,7 @@ export function useHeldTaskInbox(input: {
     if (settled.length === 0) return;
     const keys = new Set(settled.map((reply) => reply.key));
     undeliveredReplies.set((now) => now.filter((reply) => !keys.has(reply.key)));
-  }, [fromDevice, held, items, whole, undelivered, draftsOn]);
+  }, [held, items, whole, undelivered, draftsOn]);
 
   const onAcknowledge = useCallback(
     (item: InboxFields, held?: InboxAcknowledger) => {

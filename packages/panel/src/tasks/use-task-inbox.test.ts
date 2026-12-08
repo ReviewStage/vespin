@@ -83,6 +83,7 @@ const roots: Root[] = [];
 afterEach(() => {
   for (const root of roots.splice(0)) act(() => root.unmount());
   document.body.innerHTML = "";
+  undeliveredReplies.set(() => []);
   vi.restoreAllMocks();
 });
 
@@ -707,5 +708,50 @@ test("on a session that draws messages from the device, a failed reply the panel
       sent: [{ clientKey: saved.key, text: "Ship it", revision: ITEM.revision }],
     },
   );
-  undeliveredReplies.set(() => []);
+});
+
+test("on a session that draws messages from the device, a refused start the panel saved stops drawing as not delivered once the thread it started stands", async () => {
+  const startKey = "e5f6a7b8-0000-4000-8000-000000000044";
+
+  undeliveredReplies.set(() => [
+    {
+      key: startKey,
+      taskId: null,
+      itemId: ITEM.id,
+      text: "Split this out",
+      attachments: [],
+      files: 0,
+      at: 1_500,
+      why: UNHEARD_UNDELIVERED,
+      failed: { failure: AGENT_CALL_FAILURE.UNANSWERED },
+      startsThread: true,
+    },
+  ]);
+
+  const started: InboxItem = {
+    ...ITEM,
+    id: startKey,
+    key: "0044",
+    title: "Split this out",
+    thread: [
+      {
+        id: "f6a7b8c9-0000-4000-8000-000000000045",
+        author: INBOX_MESSAGE_AUTHOR.MEMBER,
+        member: READER,
+        text: "Split this out",
+        clientKey: startKey,
+        createdAt: 2_000,
+      },
+    ],
+    postedAt: 2_000,
+    updatedAt: 2_000,
+  };
+
+  const inbox = await ownKeptInbox(agentsControl({ agentIds: [AGENT] }), [ITEM, started], []);
+  const drawn = inbox().board.open.find((item) => item.id === ITEM.id) ?? assert.fail("the item");
+
+  assert.deepEqual(
+    undeliveredRepliesOn(inbox(), drawn).map((reply) => reply.text),
+    [],
+  );
 });
