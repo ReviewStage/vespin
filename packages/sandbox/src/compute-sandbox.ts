@@ -99,7 +99,7 @@ const UPLOAD_FOLDER = "/tmp/.sandbox-uploads";
 
 const STALE_SECRETS = {
   OLDER_THAN_MINUTES: 10,
-  BOUND: Duration.seconds(30),
+  BOUND: Duration.seconds(10),
 } as const;
 
 const UPLOAD = {
@@ -479,7 +479,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
         `find -P ${ENV_FOLDER} ${UPLOAD_FOLDER} -mindepth 1 -maxdepth 1 -type f -mmin +${STALE_SECRETS.OLDER_THAN_MINUTES} -delete || true`,
         { timeout: Duration.toMillis(STALE_SECRETS.BOUND) },
       ),
-    ).pipe(Effect.ignore);
+    ).pipe(Effect.timeout(STALE_SECRETS.BOUND), Effect.ignore);
 
   const resumedOf = (instance: ProviderInstance) =>
     Effect.gen(function* () {
