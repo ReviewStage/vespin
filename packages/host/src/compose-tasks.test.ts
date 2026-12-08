@@ -9,6 +9,7 @@ import {
   DESCRIPTION_COMMENT_SCOPE,
   DESCRIPTION_COMMENT_STATUS,
 } from "@repo/features/description-comment-wire";
+import { DESCRIPTION_EDIT_REFUSAL } from "@repo/features/description-edit";
 import { FAILURE_FACT } from "@repo/features/failure-facts";
 import { WRITE_UNTAKEN } from "@repo/features/keyed-write";
 import { LIVE_POLL_URL, LIVE_READ, type SealedLiveQueryWire } from "@repo/features/live-wire";
@@ -669,6 +670,78 @@ it.effect(
     }),
 );
 
+it.effect(
+  "an edit answered as already written keeps its body on the open description when its read back gets no answer",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
+      const pool = yield* entityPool({ mintKey: () => "edit-key", replayRefused: Effect.void });
+      const { call, openTask, description } = yield* subject(service, { pool });
+      yield* openTask(INVITES);
+      yield* followSettled;
+      const base = description(INVITES)?.description.body ?? "";
+      const mine = `${base}\n\nInvites expire.`;
+      service.editUntaken = TASK_CALL_FAILURE.UNANSWERED;
+
+      const answered = yield* Effect.forkChild(
+        call("TASKS_EDIT", { taskId: INVITES, edit: { description: { base, value: mine } } }),
+      );
+
+      yield* followSettled;
+      service.editUntaken = WRITE_UNTAKEN.ALREADY_WRITTEN;
+      service.opensUnanswered = 1;
+      yield* pool.resend;
+
+      assert.deepEqual(yield* Fiber.join(answered), { saved: true });
+      assert.equal(description(INVITES)?.description.body, mine);
+    }),
+);
+
+it.effect(
+  "an edit refused after a newer save reached the open description leaves that save standing",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
+      const record = polledRecord(service, INVITES);
+      service.recordLives[INVITES] = record;
+      const pool = yield* entityPool({ mintKey: () => "edit-key", replayRefused: Effect.void });
+      const { call, openTask, description } = yield* subject(service, { pool });
+      yield* openTask(INVITES);
+      yield* followSettled;
+      const base = description(INVITES)?.description.body ?? "";
+      const theirs = `${base}\n\nOnly admins invite.`;
+      service.editUntaken = TASK_CALL_FAILURE.UNANSWERED;
+
+      const answered = yield* Effect.forkChild(
+        call("TASKS_EDIT", {
+          taskId: INVITES,
+          edit: { description: { base, value: `${base}\n\nInvites expire.` } },
+        }),
+      );
+
+      yield* followSettled;
+      service.tasks = service.tasks.map((each) =>
+        each.id === INVITES
+          ? {
+              ...each,
+              updatedAt: EDITED_AT + 1,
+              description: { ...each.description, body: theirs },
+            }
+          : each,
+      );
+      record.move();
+      yield* TestClock.adjust(Duration.seconds(1));
+      yield* followSettled;
+      service.editUntaken = undefined;
+      service.editAnswer = { refused: DESCRIPTION_EDIT_REFUSAL.TOO_LONG };
+      yield* pool.resend;
+
+      assert.deepEqual(yield* Fiber.join(answered), { failure: DESCRIPTION_EDIT_REFUSAL.TOO_LONG });
+      yield* followSettled;
+      assert.equal(description(INVITES)?.description.body, theirs);
+    }),
+);
+
 it.effect("an edit the service refuses outright answers at once and waits in no outbox", () =>
   Effect.gen(function* () {
     const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
@@ -688,6 +761,38 @@ it.effect("an edit the service refuses outright answers at once and waits in no 
     assert.deepEqual(answered, { failure: TASK_CALL_FAILURE.UNANSWERED });
     assert.deepEqual(pool.queued(), []);
   }),
+);
+
+it.effect(
+  "an edit waiting on the service shows on the open description from the press, and gives way to the service's body once refused",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
+      const pool = yield* entityPool({ mintKey: () => "edit-key", replayRefused: Effect.void });
+      const { call, openTask, description } = yield* subject(service, { pool });
+      yield* openTask(INVITES);
+      yield* followSettled;
+      const base = description(INVITES)?.description.body ?? "";
+      const mine = `${base}\n\nInvites expire.`;
+      const theirs = `${base}\n\nOnly admins invite.`;
+      service.editUntaken = TASK_CALL_FAILURE.UNANSWERED;
+
+      const answered = yield* Effect.forkChild(
+        call("TASKS_EDIT", { taskId: INVITES, edit: { description: { base, value: mine } } }),
+      );
+
+      yield* followSettled;
+      const shown = description(INVITES)?.description.body;
+
+      service.editUntaken = undefined;
+      service.editAnswer = { conflict: { current: theirs } };
+      yield* pool.resend;
+
+      assert.equal(shown, mine);
+      assert.deepEqual(yield* Fiber.join(answered), { conflict: { current: theirs } });
+      yield* followSettled;
+      assert.equal(description(INVITES)?.description.body, theirs);
+    }),
 );
 
 it.effect("a read answering an older save than the held description lands nothing", () =>
