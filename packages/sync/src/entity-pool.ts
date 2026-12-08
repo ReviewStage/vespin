@@ -1876,6 +1876,8 @@ function written<Row extends object, Change, Input, Answer>(
       ),
     ];
 
+    const heard = yield* Deferred.make<Answer>();
+
     const turn: Turn = {
       answered: yield* Deferred.make<void>(),
       reached: yield* Deferred.make<void>(),
@@ -2015,8 +2017,6 @@ function written<Row extends object, Change, Input, Answer>(
         }
       }),
     );
-
-    const heard = yield* Deferred.make<Answer>();
 
     const waits = (kept: QueuedEntry, meanwhile: Answer) =>
       Effect.suspend(() => {
