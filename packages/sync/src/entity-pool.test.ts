@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Deferred, Effect, Exit, Fiber, Schema, Scope } from "effect";
 import {
+  anyBeside,
   anyWrite,
   type EntityPool,
   entityPool,
@@ -967,4 +968,141 @@ it.effect(
       assert.deepEqual(sent, ["Triage unread", "Triage unread", "Triage read"]);
       assert.deepEqual(pool.queued(), []);
     }).pipe(Effect.scoped),
+);
+
+const TAG = fieldKind((row: Row) => row.id);
+
+it.effect(
+  "a write's change beside it draws over its other kind on its turn there, stays until that kind confirms the answer even when the write settles at once, and goes when the write is refused",
+  () =>
+    Effect.gen(function* () {
+      const pool = yield* entityPool();
+      const list = yield* standing(pool);
+      const confirmed = yield* Deferred.make<void>();
+
+      const tags: HeldRows<Row> = yield* pool.stand(TAG, {
+        redraw: () => Effect.void,
+        confirmation: () => () => Deferred.await(confirmed),
+        kept: ephemeral(NOT_KEPT.HOLDER),
+      });
+
+      yield* list.rows.answer([{ id: "1", name: "Triage", runs: 0 }]);
+      yield* tags.answer([{ id: "t", name: "open", runs: 0 }]);
+      const answered = yield* Deferred.make<boolean>();
+
+      const laterSent: string[] = [];
+
+      const answers: WriteDeclaration<Row, FieldChange<Row>, string, string> = {
+        kind: ROW,
+        keys: () => ["1"],
+        change: (name) => () => ({ name }),
+        send: () =>
+          Effect.map(Deferred.await(answered), (kept) =>
+            kept ? { answer: "kept", txid: undefined } : { refused: "refused" },
+          ),
+        beside: () => [
+          anyBeside({
+            kind: TAG,
+            keys: () => ["t"],
+            change: () => () => ({ name: "answered" }),
+            confirmedBy: () => "9",
+          }),
+        ],
+      };
+
+      const later: WriteDeclaration<Row, FieldChange<Row>, string, string> = {
+        kind: TAG,
+        keys: () => ["t"],
+        change: () => () => ({ runs: 1 }),
+        send: () =>
+          Effect.sync(() => {
+            laterSent.push("later");
+
+            return { answer: "later", txid: undefined };
+          }),
+      };
+
+      const refusedWrite = yield* Effect.forkChild(pool.write(answers, "Refused"));
+      yield* settled;
+      assert.equal(tags.rows()[0]?.name, "answered");
+      const laterWrite = yield* Effect.forkChild(pool.write(later, ""));
+      yield* settled;
+      assert.deepEqual(laterSent, [], "a later write there waits its turn");
+
+      yield* Deferred.succeed(answered, false);
+      assert.equal(yield* Fiber.join(refusedWrite), "refused");
+      assert.equal(yield* Fiber.join(laterWrite), "later");
+      assert.deepEqual(tags.rows(), [{ id: "t", name: "open", runs: 1 }]);
+
+      const again = yield* Deferred.make<boolean>();
+
+      const keptWrite = yield* Effect.forkChild(
+        pool.write(
+          {
+            ...answers,
+            send: () =>
+              Effect.as(Deferred.await(again), {
+                answer: "kept",
+                txid: undefined,
+                settled: true as const,
+              }),
+          },
+          "Kept",
+        ),
+      );
+
+      yield* settled;
+      yield* Deferred.succeed(again, true);
+      assert.equal(yield* Fiber.join(keptWrite), "kept");
+      yield* settled;
+      assert.equal(tags.rows()[0]?.name, "answered", "held until its kind confirms the answer");
+
+      yield* tags.answer([{ id: "t", name: "answered", runs: 1 }]);
+      yield* Deferred.succeed(confirmed, undefined);
+      yield* settled;
+      assert.deepEqual(tags.rows(), [{ id: "t", name: "answered", runs: 1 }]);
+    }).pipe(Effect.scoped),
+);
+
+it.effect("a coalesced write redraws its change beside it from the input it now carries", () =>
+  Effect.gen(function* () {
+    const pool = yield* entityPool({ mintKey: () => "key-1", replayRefused: Effect.void });
+    const list = yield* standing(pool);
+
+    const tags: HeldRows<Row> = yield* pool.stand(TAG, {
+      redraw: () => Effect.void,
+      confirmation: () => undefined,
+      kept: ephemeral(NOT_KEPT.HOLDER),
+    });
+
+    yield* list.rows.answer([{ id: "1", name: "Triage", runs: 0 }]);
+    yield* tags.answer([{ id: "t", name: "open", runs: 0 }]);
+
+    const rename: WriteDeclaration<Row, FieldChange<Row>, string, string> = {
+      kind: ROW,
+      keys: () => ["1"],
+      change: (name) => () => ({ name }),
+      send: () => Effect.succeed({ refused: "unanswered", unanswered: true as const }),
+      queue: {
+        name: "rename",
+        input: Schema.String,
+        queued: () => "waits",
+        coalesced: (queued, next) => `${queued} + ${next}`,
+      },
+      beside: () => [
+        anyBeside({
+          kind: TAG,
+          keys: () => ["t"],
+          change: (name: string) => () => ({ name }),
+          confirmedBy: () => undefined,
+        }),
+      ],
+    };
+
+    yield* pool.write(rename, "first");
+    yield* pool.write(rename, "second");
+    yield* settled;
+
+    assert.equal(tags.rows()[0]?.name, "first + second");
+  }).pipe(Effect.scoped),
 );
