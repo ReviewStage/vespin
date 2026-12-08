@@ -34,7 +34,7 @@ export interface Relaunched {
   readonly blocks?: Blocks;
 }
 
-export interface Blocks {
+interface Blocks {
   readonly settledMs: number;
   readonly worstTaskMs: number;
   readonly worstBeforeListedMs: number;
