@@ -502,7 +502,7 @@ it.effect("a draw left open across a forget goes on drawing what lands after it"
 );
 
 it.effect(
-  "a Manager this device never synced draws nothing until its first answer lands, and a failed first answer fails its draw rather than drawing it empty",
+  "a Manager this device never synced draws nothing until its first answer lands, a failed first answer fails its draw rather than drawing it empty, and one that drops the Manager draws it empty",
   () =>
     Effect.gen(function* () {
       const held = yield* opened(join(yield* folder, "pool.sqlite"));
@@ -518,6 +518,10 @@ it.effect(
 
       yield* held.answered(FIRST, { threads: [], next: "10" });
       yield* held.drawnAs(FIRST, []);
+
+      yield* held.drawing(SECOND);
+      yield* held.gone(SECOND);
+      yield* held.drawnAs(SECOND, []);
 
       yield* held.close;
     }),

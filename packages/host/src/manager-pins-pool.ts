@@ -416,16 +416,13 @@ export function managerPinsPool(
         const first = yield* firstRead(sealed(false, undefined, yield* resumedFrom(agentId)));
 
         if ("failure" in first) {
-          if (gone) {
-            yield* dropped(agentId);
-            yield* Deferred.succeed(answeredFirst, undefined);
+          const signedOut = first.failure === LIVE_SIGNED_OUT.failure;
 
-            return false;
-          }
+          if (gone) yield* dropped(agentId);
 
-          yield* Deferred.fail(answeredFirst, new PinsUnanswered({ agentId }));
+          if (signedOut) yield* Deferred.succeed(answeredFirst, undefined);
 
-          return first.failure !== LIVE_SIGNED_OUT.failure;
+          return !signedOut;
         }
 
         return yield* followTakingRows(
@@ -456,7 +453,11 @@ export function managerPinsPool(
           const answeredFirst = yield* Deferred.make<void, PinsUnanswered>();
 
           if (dependencies.on()) {
-            yield* Effect.forkScoped(restarting(attempt(agentId, answeredFirst)));
+            const unanswered = Deferred.fail(answeredFirst, new PinsUnanswered({ agentId }));
+
+            yield* Effect.forkScoped(
+              restarting(Effect.ensuring(attempt(agentId, answeredFirst), unanswered)),
+            );
 
             if (held.marks.cursors[agentId] === undefined)
               yield* Effect.orDie(Deferred.await(answeredFirst));
