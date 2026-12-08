@@ -48,7 +48,6 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { SURFACE_KIND } from "@repo/features/surface-open";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { VERB } from "@repo/features/words";
-import { ACT_KIND } from "@repo/host/acts";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   BackButton,
@@ -88,11 +87,9 @@ import {
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import type { VirtualRowPlace, VirtualRowsHandle } from "@repo/ui/virtual-rows";
-import { useMutation } from "@tanstack/react-query";
 
 import { CheckIcon } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { actMutation } from "../act-mutations.js";
 import { ActorGlyph, ActorRef, commentAuthor } from "../actor-ref.js";
 import { ActionMenu, type MenuAction } from "../desktop/action-menu.js";
 import {
@@ -322,12 +319,6 @@ function UndeliveredReplyRow({
 }
 
 const NO_MESSAGES: readonly InboxMessage[] = [];
-
-const NO_POOLED_FAILURES: ReadonlySet<string> = new Set();
-
-function withWordsBack(draft: InboxDraft, words: string): InboxDraft {
-  return { ...draft, note: [words, draft.note].filter((each) => each !== "").join("\n\n") };
-}
 
 function ThreadOlderRow({
   older,
@@ -1059,7 +1050,6 @@ export function InboxPane({
             thread: inboxThreadWithOlder(carried, older.messages),
             pending: overlayPending,
             undelivered: overlayUndelivered,
-            pooledFailures: NO_POOLED_FAILURES,
           }
         : itemThreadDrawn(pooled.rows, item, {
             pending: overlayPending,
@@ -1068,8 +1058,7 @@ export function InboxPane({
     [pooled.rows, item, carried, older.messages, overlayPending, overlayUndelivered],
   );
 
-  const { thread, pending, undelivered, pooledFailures } = drawn;
-  const { mutate: unsend } = useMutation(actMutation(ACT_KIND.AGENTS_CHAT_UNSEND));
+  const { thread, pending, undelivered } = drawn;
 
   useMessagesOpenSpan({
     shown: !hidden,
@@ -1351,23 +1340,11 @@ export function InboxPane({
                             thread={thread}
                             now={now}
                             place={place}
-                            doors={
-                              pooledFailures.has(key)
-                                ? {
-                                    onRetry: undefined,
-                                    onEdit: () => {
-                                      unsend({ agentId: item.agentId, clientKey: key });
-                                      onDraft(withWordsBack(draft, row.reply.text));
-                                    },
-                                    onDelete: () =>
-                                      unsend({ agentId: item.agentId, clientKey: key }),
-                                  }
-                                : {
-                                    onRetry: retryOf(row.reply),
-                                    onEdit: () => control.onEditUndelivered(item, key),
-                                    onDelete: () => control.onDropUndelivered(key),
-                                  }
-                            }
+                            doors={{
+                              onRetry: retryOf(row.reply),
+                              onEdit: () => control.onEditUndelivered(item, key),
+                              onDelete: () => control.onDropUndelivered(key),
+                            }}
                           />
                         );
                       }

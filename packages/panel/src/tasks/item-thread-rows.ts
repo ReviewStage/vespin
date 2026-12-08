@@ -1,4 +1,3 @@
-import { messageFailureWords } from "@repo/features/agent-refusal-words";
 import type { UndeliveredReply } from "@repo/features/inbox-undelivered";
 import {
   addressedToOf,
@@ -31,7 +30,6 @@ export interface ItemThreadOverlay {
 
 export interface ItemThreadDrawn extends ItemThreadOverlay {
   readonly thread: readonly InboxMessage[];
-  readonly pooledFailures: ReadonlySet<string>;
 }
 
 export interface ItemThreadRows {
@@ -101,23 +99,6 @@ function pendingOf(row: PooledMessage): PendingInboxReply {
   };
 }
 
-function undeliveredOf(row: Refused, item: InboxItem): UndeliveredReply {
-  const { failure } = row.refused;
-
-  return {
-    key: sentKey(row),
-    taskId: null,
-    itemId: item.id,
-    text: row.text,
-    attachments: [],
-    files: row.files.length,
-    ...(row.answers === null ? undefined : { answers: row.answers }),
-    at: row.createdAt,
-    why: messageFailureWords(failure),
-    failed: { failure },
-  };
-}
-
 export function itemThreadDrawn(
   rows: readonly PooledMessage[],
   item: InboxItem,
@@ -126,22 +107,20 @@ export function itemThreadDrawn(
   const kept = rows.filter((row) => row.seq !== UNSEQUENCED);
   const failedKeys = new Set(overlay.undelivered.map((reply) => reply.key));
 
-  const unfailed = rows
-    .filter((row) => row.seq === UNSEQUENCED && !failedKeys.has(sentKey(row)))
+  const sending = rows
+    .filter((row) => row.seq === UNSEQUENCED && !isRefused(row) && !failedKeys.has(sentKey(row)))
     .toSorted((one, other) => one.createdAt - other.createdAt);
 
   const openAsk = openAskOf(kept);
   const held = new Set(rows.map(sentKey));
-  const refused = unfailed.filter(isRefused);
 
   return {
     thread: kept.toSorted(inboxThreadOrder).map((row) => threadMessageOf(row, item, openAsk)),
     pending: [
-      ...unfailed.flatMap((row) => (isRefused(row) ? [] : [pendingOf(row)])),
+      ...sending.map(pendingOf),
       ...overlay.pending.filter((reply) => !held.has(reply.key)),
     ],
-    undelivered: [...overlay.undelivered, ...refused.map((row) => undeliveredOf(row, item))],
-    pooledFailures: new Set(refused.map(sentKey)),
+    undelivered: overlay.undelivered,
   };
 }
 

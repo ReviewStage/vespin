@@ -125,24 +125,28 @@ test("a reply the overlay and the pool both hold draws once, pending and then in
   );
 });
 
-test("a reply the host refused draws once, as undelivered and not pending, marked as the pool's to let go", () => {
+test("a reply the host refused draws once, as the overlay's undelivered and not pending", () => {
+  const failed = {
+    key: "key-reply",
+    taskId: null,
+    itemId: ITEM.id,
+    text: "Ship it",
+    attachments: [],
+    files: 0,
+    at: 5_000,
+    why: "The agent was not found.",
+    failed: { failure: AGENT_CALL_FAILURE.NOT_FOUND },
+  };
+
   const drawn = itemThreadDrawn(
     [reply(UNSEQUENCED, { failure: AGENT_CALL_FAILURE.NOT_FOUND })],
     ITEM,
-    OVERLAY,
+    { pending: [], undelivered: [failed] },
   );
 
   assert.deepEqual(
-    {
-      pending: drawn.pending.length,
-      undelivered: drawn.undelivered.map((each) => [each.key, each.failed?.failure]),
-      pooled: [...drawn.pooledFailures],
-    },
-    {
-      pending: 0,
-      undelivered: [["key-reply", AGENT_CALL_FAILURE.NOT_FOUND]],
-      pooled: ["key-reply"],
-    },
+    { pending: drawn.pending.length, undelivered: drawn.undelivered.map((each) => each.key) },
+    { pending: 0, undelivered: ["key-reply"] },
   );
 });
 
