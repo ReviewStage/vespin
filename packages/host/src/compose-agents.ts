@@ -1050,6 +1050,8 @@ interface PlaceSearches {
 
 const SEARCH_REPLACED = { replaced: true } as const;
 
+const NO_KEPT_THREADS = { threads: [] } as const;
+
 interface LiveFollows {
   readonly repositoryChapters: HeldSlice<RepositoryPullRequestKey>;
   readonly origins: HeldSlice<string>;
@@ -1509,6 +1511,24 @@ function composed(
         return taskId === undefined ? [] : [placedItem(item, taskId)];
       });
     });
+
+  const keptThreadsSaying = (tokens: readonly string[]) => {
+    const words = dependencies.keptWords;
+    const userId = dependencies.accountId();
+
+    if (userId === undefined) return Effect.succeed(olderUnanswered);
+
+    if (words === undefined) return Effect.succeed(NO_KEPT_THREADS);
+
+    return Effect.tryPromise(() => words.threadsSaying(tokens)).pipe(
+      Effect.map((saying) =>
+        dependencies.accountId() === userId
+          ? { threads: [...saying].map(([threadId, said]) => ({ threadId, said })) }
+          : olderUnanswered,
+      ),
+      Effect.orElseSucceed(() => olderUnanswered),
+    );
+  };
 
   let placeSearches = new Map<InboxSearchPlace, PlaceSearches>();
 
@@ -2390,6 +2410,7 @@ function composed(
         );
       }),
     AGENTS_INBOX_SEARCH: ({ place, query }) => inboxSearch(place, query),
+    AGENTS_INBOX_KEPT_WORDS: ({ tokens }) => keptThreadsSaying(tokens),
     AGENTS_INBOX_READ_ALL: declaredEither(keptLean, leanWrites.readAll, wholeWrites.readAll),
     AGENTS_INBOX_ATTACHMENT: ({ itemId, attachmentId, playable = PLAYABLE_VIDEO_TYPE.WEBM }) =>
       keptAsked(

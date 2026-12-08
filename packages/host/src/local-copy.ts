@@ -88,7 +88,7 @@ export interface LocalOpening {
   readonly keeps?: KeepsKind;
 }
 
-export interface LocalCopy {
+interface LocalCopy {
   readonly store: PoolStore;
   readonly open: (
     accountId: string,

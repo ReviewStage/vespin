@@ -1334,6 +1334,10 @@ export function ManagerChatTab({
   const { endPress, endTrail, continuable } = ends;
 
   const opener = useThreadDoors();
+
+  const openRoot =
+    opener === undefined ? undefined : (root: string) => opener.onOpen({ agentId: agent.id, root });
+
   const live = useMemo(() => newestChatPage(chat?.messages), [chat?.messages]);
   const place = useChatPlace();
 
@@ -1344,9 +1348,14 @@ export function ManagerChatTab({
         : {
             ...chatBox.doors,
             markUnread,
-            thread: { replies: view.threads, open: opener.open, onOpen: opener.onOpen, live },
+            thread: {
+              replies: view.threads,
+              open: opener.open,
+              onOpen: (root: string) => opener.onOpen({ agentId: agent.id, root }),
+              live,
+            },
           },
-    [chatBox.doors, view.threads, opener, markUnread, live],
+    [chatBox.doors, view.threads, opener, markUnread, live, agent.id],
   );
 
   const ended =
@@ -1433,7 +1442,7 @@ export function ManagerChatTab({
         ? asked?.messageId
         : undefined;
 
-  const openAsked = useSteadyDoor((thread: string) => opener?.onOpen(thread));
+  const openAsked = useSteadyDoor((thread: string) => openRoot?.(thread));
   useEffect(() => {
     if (askedRoot !== undefined) openAsked(askedRoot);
   }, [asked?.ask, askedRoot, openAsked]);
@@ -1465,8 +1474,8 @@ export function ManagerChatTab({
         return rowsHandle.current?.bringIn(key, then) ?? false;
       }
 
-      if (landing.kind !== CHAT_LANDING.THREAD || opener === undefined) return false;
-      opener.onOpen(landing.root);
+      if (landing.kind !== CHAT_LANDING.THREAD || openRoot === undefined) return false;
+      openRoot(landing.root);
 
       return true;
     },

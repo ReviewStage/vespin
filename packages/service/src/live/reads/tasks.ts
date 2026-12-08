@@ -110,7 +110,7 @@ import type { SyncMoved } from "../../sync/live-query.js";
 import { readerAndWorkspaceTopics } from "../../sync/reader-topics.js";
 import { lastSettledAtIn, latestTurnOf, sessionEndedOf } from "../agent-standing.js";
 import { bindLiveRead, liveRowsStatement, outerJoined } from "../live-read-binding.js";
-import { TASK_ADMISSION_TABLES } from "./task-reach.js";
+import { lostReach, TASK_ADMISSION_TABLES } from "./task-reach.js";
 
 type AgentRow = (typeof TASK_LIST_READ.parts.agents.row)["Encoded"];
 
@@ -587,13 +587,13 @@ function unseenSubject(userId: string, moved: SyncMoved) {
       queryBuilder
         .select({ id: task.id })
         .from(task)
-        .where(and(liveKeysIn(task.id, tasks), sql`not ${taskReachableBy(userId)}`)),
+        .where(and(liveKeysIn(task.id, tasks), sql`${taskReachableBy(userId)} is not true`)),
     ),
     agents: liveStatementOf(
       queryBuilder
         .select({ id: agentTable.id })
         .from(agentTable)
-        .where(and(liveKeysIn(agentTable.id, agents), sql`not ${agentVisibleTo(userId)}`)),
+        .where(and(liveKeysIn(agentTable.id, agents), sql`${agentVisibleTo(userId)} is not true`)),
     ),
   };
 }
@@ -626,6 +626,7 @@ function subjectDelta<Params extends { readonly userId: string }>(
       agents: [agentSync, { table: agentPinSync, column: agentPin.agentId }],
     },
     withheld: ({ userId }: Params, moved: SyncMoved) => unseenSubject(userId, moved),
+    lost: ({ userId }: Params, moved: SyncMoved) => lostReach(userId, moved),
     statements: (params: Params, moved: SyncMoved) =>
       subjectStatements(params.userId, movedSubject(movingOf(params), moved)),
   };
@@ -655,6 +656,7 @@ export const tasksRead = bindLiveRead(TASK_LIST_READ, {
       agents: [agentSync, { table: agentPinSync, column: agentPin.agentId }],
     },
     withheld: ({ userId }, moved) => ({ agents: withheldAgents(userId, moved) }),
+    lost: ({ userId }, moved) => lostReach(userId, moved),
     statements: ({ userId, liveSince }, moved) => {
       const since = instantParam(liveSince);
 
