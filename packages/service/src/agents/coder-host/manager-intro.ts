@@ -9,7 +9,7 @@ import { Effect, Option } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { type HostedRefusal, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import type { AgentSessions, TypedTurn } from "../sessions/agent-sessions.js";
-import { agentRuntimeChoice } from "./agent-runtime-choice.js";
+import { payerOpensNow } from "./agent-runtime-choice.js";
 import { MANAGER_INTRO_KEY } from "./manager-intro-key.js";
 import { agentLineSender, STEER_OUTCOME, steerAgent } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
@@ -79,10 +79,7 @@ function managerKickoff(
 function paidFor(agent: Pick<Agent, "userId" | "model" | "machine">) {
   if (agent.machine === AGENT_MACHINE.DEVICE) return Effect.succeed(true);
 
-  return agentRuntimeChoice(agent.userId, agent.model).pipe(
-    Effect.as(true),
-    Effect.catchTag("AgentCredentialMissing", () => Effect.succeed(false)),
-  );
+  return payerOpensNow(agent.userId, agent.model);
 }
 
 const introducedManager = /* @__PURE__ */ Effect.fnUntraced(function* (
