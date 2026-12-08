@@ -11,7 +11,13 @@ import { Clock, Effect, Option } from "effect";
 import { agentToolRejected } from "../agents/agent-tools.js";
 import { ACTION_RESULT_STATUS, HOSTED_API_ERROR, type WireRecord } from "../core.js";
 import type { HostedRefusal } from "../http/http-effect.js";
-import { laterRowOf, laterRows, putLater, removeLater } from "../later/later-writes.js";
+import {
+  changeLater,
+  laterRowOf,
+  laterRows,
+  putLater,
+  removeLater,
+} from "../later/later-writes.js";
 
 const MEMBER_LATER_REFUSAL = {
   PLACE:
@@ -51,8 +57,7 @@ function subjectLineOf(subject: LaterRow["subject"]): WireRecord {
   return {
     kind: subject.kind,
     messageId: subject.chatId ?? subject.messageId,
-    threadId: subject.itemId,
-    agentId: subject.agentId,
+    ...(subject.chatId === null ? { threadId: subject.itemId } : { agentId: subject.agentId }),
     taskId: subject.taskId,
     title: subject.title,
     from: subject.authorName,
@@ -101,6 +106,16 @@ export function remindMessageAsMember(
     const now = yield* Clock.currentTimeMillis;
 
     if (asked.at !== null && asked.at <= now) return agentToolRejected(MEMBER_LATER_REFUSAL.PAST);
+
+    if (asked.at === null) {
+      const standing = yield* laterRowOf(userId, subject);
+
+      if (Option.isSome(standing)) {
+        const { item } = yield* changeLater(userId, standing.value.id, { remindAt: null });
+
+        return accepted({ item: laterLineOf(item, now) });
+      }
+    }
 
     return yield* putAsMember(userId, subject, asked.at, now);
   }).pipe(Effect.catch((refusal) => Effect.succeed(refusedAs(refusal))));

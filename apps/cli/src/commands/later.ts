@@ -160,10 +160,18 @@ const remindCommand = Command.make(
       }
 
       const { hosted } = yield* session;
-      const put = yield* askService(hosted.later.put, { subject, remindAt: remind.at });
+      const standing = remind.at === null ? (yield* laterRows).find(isOf(subject)) : undefined;
+
+      const written =
+        standing === undefined
+          ? yield* askService(hosted.later.put, { subject, remindAt: remind.at })
+          : yield* askService(hosted.later.change, {
+              params: { id: standing.id },
+              body: { remindAt: null },
+            });
 
       yield* writtenItem(
-        put.item,
+        written.item,
         remind.at === null
           ? "Reminder ended."
           : `Reminder set for ${new Date(remind.at).toLocaleString()}.`,

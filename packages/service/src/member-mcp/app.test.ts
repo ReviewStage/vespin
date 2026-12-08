@@ -14,6 +14,7 @@ import {
   startDescriptionCommentThread,
 } from "@repo/database/models/description-comments";
 import { listRevisions } from "@repo/database/models/description-revisions";
+import { completeLaterItem } from "@repo/database/models/later-items";
 import { listMemories, rememberMemory } from "@repo/database/models/memory-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { listTaskSections, writeTaskSections } from "@repo/database/models/task-section-store";
@@ -37,6 +38,7 @@ import {
 } from "@repo/features/description-comment-wire";
 import { NOTE_KIND } from "@repo/features/description-notes";
 import { INBOX_REPLY } from "@repo/features/inbox-wire";
+import { LATER_FILTER } from "@repo/features/later-model";
 import { PULL_REQUEST_ACTION } from "@repo/features/pull-request-write-wire";
 import { TASK_SECTION_WRITE } from "@repo/features/task-section-wire";
 import { TASK_STATUS } from "@repo/features/task-wire";
@@ -338,12 +340,15 @@ it.effect(
       const ownMessage = { threadId: rows.ownItem, messageId: ownAsk };
       const at = "2030-01-07T09:00-08:00";
 
-      const later = () =>
-        Effect.map(call(MEMBER_MCP_TOOL.LIST_LATER, {}), ({ text }) => JSON.parse(text));
+      const later = (asked: ToolArguments = {}) =>
+        Effect.map(call(MEMBER_MCP_TOOL.LIST_LATER, asked), ({ text }) => JSON.parse(text));
 
       yield* call(MEMBER_MCP_TOOL.REMIND_MESSAGE, { ...ownMessage, at });
       yield* call(MEMBER_MCP_TOOL.SAVE_MESSAGE, { ...ownMessage, saved: true });
       const reminded = yield* later();
+      yield* completeLaterItem(member.userId, reminded.items[0].id).pipe(Effect.provide(services));
+      yield* call(MEMBER_MCP_TOOL.REMIND_MESSAGE, { ...ownMessage, at: null });
+      const ended = yield* later({ filter: LATER_FILTER.COMPLETED });
       yield* call(MEMBER_MCP_TOOL.SAVE_MESSAGE, { ...ownMessage, saved: false });
       const unsaved = yield* later();
 
@@ -356,6 +361,20 @@ it.effect(
         ]),
         [[new Date(at).toISOString(), ownAsk]],
         "saving a reminded message keeps its reminder",
+      );
+      assert.deepEqual(reminded.items[0].subject.threadId, rows.ownItem);
+      assert.equal(
+        reminded.items[0].subject.agentId,
+        undefined,
+        "a thread message names its thread alone",
+      );
+      assert.deepEqual(
+        ended.items.map((item: { remindAt: string | null; standing: string }) => [
+          item.remindAt,
+          item.standing,
+        ]),
+        [[null, LATER_FILTER.COMPLETED]],
+        "ending a completed item's reminder keeps it completed",
       );
       assert.deepEqual(unsaved.items, []);
 

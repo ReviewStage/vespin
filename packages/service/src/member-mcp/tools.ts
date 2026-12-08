@@ -3345,7 +3345,7 @@ const SAVE_MESSAGE_TOOL = memberMcpTool({
     "agent hears of it. Answers `accepted` with the Later item, or that it is no longer saved, " +
     "or `rejected` and why.",
   input: SaveMessageInputSchema,
-  annotations: IDEMPOTENT_CHANGE,
+  annotations: DESTRUCTIVE,
   run: (asked) =>
     Effect.flatMap(AdmittedMember, (member) => saveMessageAsMember(member.userId, asked)),
 });
