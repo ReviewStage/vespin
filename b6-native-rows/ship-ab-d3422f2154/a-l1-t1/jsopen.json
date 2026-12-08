@@ -1,0 +1,12 @@
+{
+ "surface": "agent",
+ "order": null,
+ "start_date": "2026-12-08T18:28:09.184-05:00",
+ "start_date_has_ms": true,
+ "render_to_transitionStart_ms": 466,
+ "js_running_samples": 102,
+ "js_running_ms_approx": 102,
+ "longest_js_hold_ms": 50,
+ "js_running_samples_render_to_stand": 211,
+ "rig_busy_raw_ms": 113
+}

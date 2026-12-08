@@ -1,0 +1,22 @@
+start_utc 2026-12-08T23:29:04Z
+start_load1 3.14
+start_uptime 18:29  up 5 days,  7:39, 4 users, load averages: 3.14 3.39 3.44
+start_top
+ 46.1 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/diagnosticd
+ 41.1 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/installd
+ 29.2 /usr/libexec/diagnosticd
+ 28.6 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/sharingd
+ 27.0 /System/Library/PrivateFrameworks/Stickers.framework/Support/stickersd
+ 20.9 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/linkd
+start_othersims 0 builds 0
+end_utc 2026-12-08T23:29:22Z
+end_load1 2.89
+end_uptime 18:29  up 5 days,  7:40, 4 users, load averages: 2.89 3.32 3.42
+end_top
+ 75.2 /Applications/Vespin.app/Contents/Frameworks/Vespin Helper (Renderer).app/Contents/MacOS/Vespin Helper (Renderer)
+ 23.9 /Library/SystemExtensions/6BCBBDF5-E93C-474C-A244-B86FCF247449/io.tailscale.ipn.macsys.network-extension.systemextension/Contents/MacOS/io.tailscale.ipn.macsys.network-extension
+ 19.3 /sbin/launchd
+ 14.4 /usr/libexec/avconferenced
+  9.9 /System/Library/Frameworks/VideoToolbox.framework/Versions/A/XPCServices/VTEncoderXPCService.xpc/Contents/MacOS/VTEncoderXPCService
+  7.7 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/diagnosticd
+end_othersims 0 builds 0

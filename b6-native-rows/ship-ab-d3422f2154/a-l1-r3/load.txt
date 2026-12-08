@@ -1,0 +1,22 @@
+start_utc 2026-12-08T23:26:30Z
+start_load1 2.19
+start_uptime 18:26  up 5 days,  7:37, 4 users, load averages: 2.19 3.87 3.61
+start_top
+ 80.5 /Applications/Vespin.app/Contents/MacOS/Vespin
+ 70.3 /usr/bin/ditto
+ 35.4 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/installd
+ 23.6 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/diagnosticd
+ 16.2 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Support/fseventsd
+ 14.3 /Library/SystemExtensions/6BCBBDF5-E93C-474C-A244-B86FCF247449/io.tailscale.ipn.macsys.network-extension.systemextension/Contents/MacOS/io.tailscale.ipn.macsys.network-extension
+start_othersims 0 builds 0
+end_utc 2026-12-08T23:26:46Z
+end_load1 2.92
+end_uptime 18:26  up 5 days,  7:37, 4 users, load averages: 2.92 3.96 3.64
+end_top
+  4.0 /usr/sbin/coreaudiod
+  2.9 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/diagnosticd
+  2.9 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/System/Library/PrivateFrameworks/AssistantServices.framework/assistantd
+  2.3 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/linkd
+  1.8 /usr/libexec/diagnosticd
+  1.6 /sbin/launchd
+end_othersims 0 builds 0
