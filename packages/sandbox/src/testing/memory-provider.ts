@@ -117,12 +117,6 @@ interface MemoryHandle {
   readonly name: string;
 }
 
-interface StagedFile {
-  readonly from: string;
-  readonly to: string;
-  readonly mode: number;
-}
-
 const ANSWER = {
   NOT_FOUND: 404,
   NAME_TAKEN: 409,
@@ -145,7 +139,7 @@ const RUN_FILE_WRITE = "printf '%s' ";
 
 const RUN_FILE_TARGET = ' > "$D/run.sh"';
 
-const UPLOAD_WRITE = /^\(umask 077 && base64 -d (.+) > (.+)\)$/u;
+const UPLOAD_WRITE = /^\(umask 077 && base64 -d > (.+)\) <<'([A-Z_]+)'$/u;
 
 const UPLOAD_MODE = /^chmod ([0-7]+) (.+)$/u;
 
@@ -362,23 +356,30 @@ function wordOf(text: string): string {
   return quotedWordAt(text, 0)?.word ?? text;
 }
 
-function stagedOf(script: string): readonly StagedFile[] {
+function stagedOf(script: string): readonly SandboxFile[] {
   const lines = script.split("\n");
-  const staged: StagedFile[] = [];
+  const staged: SandboxFile[] = [];
+  let at = 0;
 
-  for (const line of lines) {
-    const write = UPLOAD_WRITE.exec(line);
-
-    if (write !== null) {
-      staged.push({ from: wordOf(write[1] ?? ""), to: wordOf(write[2] ?? ""), mode: 0 });
-    }
-
-    const mode = UPLOAD_MODE.exec(line);
+  while (at < lines.length) {
+    const write = UPLOAD_WRITE.exec(lines[at] ?? "");
+    const mode = UPLOAD_MODE.exec(lines[at] ?? "");
     const last = staged.at(-1);
+    at += 1;
 
     if (mode !== null && last !== undefined) {
       staged[staged.length - 1] = { ...last, mode: Number.parseInt(mode[1] ?? "0", OCTAL) };
     }
+
+    if (write === null) continue;
+    const end = lines.indexOf(write[2] ?? "", at);
+    const encoded = lines.slice(at, end).join("");
+    at = end + 1;
+    staged.push({
+      path: wordOf(write[1] ?? ""),
+      contents: new Uint8Array(Buffer.from(encoded, "base64")),
+      mode: 0,
+    });
   }
 
   return staged;
@@ -583,14 +584,7 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
   };
 
   const uploaded = (record: MemorySandboxRecord, script: string) => {
-    const kept = filesOf(record);
-
-    for (const { from, to, mode } of stagedOf(script)) {
-      const content = kept.get(from);
-
-      if (content === undefined) return answered("", 1, `no staged file at ${from}`);
-      kept.delete(from);
-      const file = { path: to, contents: new Uint8Array(Buffer.from(content, "base64")), mode };
+    for (const file of stagedOf(script)) {
       state.files.push({ name: record.name, running: record.running, file });
       hooks.written?.(file);
     }
@@ -765,6 +759,7 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
         filesystem: {
           readFile: async (handle, path) => filesOf(resumed(recordOf(handle))).get(path) ?? "",
           writeFile: async (handle, path, content) => {
+            refused(MEMORY_CALL.WRITE, upOf(handle).name);
             filesOf(upOf(handle)).set(path, content);
           },
           mkdir: async () => undefined,
