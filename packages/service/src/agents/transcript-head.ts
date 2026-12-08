@@ -132,9 +132,7 @@ export const workerStatusNow = /* @__PURE__ */ Effect.fnUntraced(function* (
   const conversationId = childConversationId(target.conversationId, callId);
   const read = yield* delegationNow(target, conversationId, agentStartOf(agent));
 
-  if (read.delegation === undefined) {
-    return read.agentRuns ? AGENT_STATUS.STARTING : AGENT_STATUS.CANCELED;
-  }
+  if (read.delegation === undefined) return read.agentRuns ? AGENT_STATUS.STARTING : undefined;
 
   return yield* conversationStatusNow(
     { userId: agent.userId, conversationId },
