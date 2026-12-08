@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "@effect/vitest";
-import { createLiveQueryCollection } from "@tanstack/db";
+import { createLiveQueryCollection, inArray } from "@tanstack/db";
 import { Deferred, Effect, Exit, Fiber, Scope } from "effect";
 import {
   type CollectionsStore,
@@ -689,5 +689,49 @@ it.effect(
       );
 
       assert.deepEqual(restored, ["Ada"]);
+    }),
+);
+
+it.effect(
+  "a read restoring behind a first window saves its held keys in its rank, stands with the first of them, and holds the rest in that order once restored",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "account.sqlite");
+      const ranks = (row: Row) => -row.name.charCodeAt(0);
+
+      yield* launch(file, (pool) =>
+        Effect.gen(function* () {
+          const owner = yield* standing(pool, { owns: true, restores: true, ranks, kept: KEPT });
+          yield* owner.rows.answer([ADA, BO, CY], { cursor: { at: "7" } });
+        }),
+      );
+
+      const restoring = (pool: EntityPool) =>
+        Effect.gen(function* () {
+          const collection = yield* pool.collection(STORED);
+
+          const first = (held: readonly string[]) =>
+            createLiveQueryCollection({
+              query: (q) =>
+                q.from({ row: collection }).where(({ row }) => inArray(row.id, held.slice(0, 1))),
+              startSync: true,
+            });
+
+          return yield* standing(pool, { owns: true, restores: { first }, ranks, kept: KEPT });
+        });
+
+      const names = (rows: HeldRows<Row, FieldChange<Row>>) => rows.rows().map((row) => row.name);
+
+      const seen = yield* launch(file, (pool) =>
+        Effect.gen(function* () {
+          const owner = yield* restoring(pool);
+          const atStand = names(owner.rows);
+          yield* owner.rows.restored;
+
+          return { atStand, restored: names(owner.rows) };
+        }),
+      );
+
+      assert.deepEqual(seen, { atStand: ["Cy"], restored: ["Cy", "Bo", "Ada"] });
     }),
 );
