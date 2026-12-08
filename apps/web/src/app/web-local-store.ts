@@ -703,6 +703,18 @@ function outboxRemoved(database: IDBDatabase, key: string): Promise<void> {
   });
 }
 
+function outboxReplaced(database: IDBDatabase, entry: QueuedEntry, at: number): Promise<void> {
+  return inTransaction(database, [QUEUE_STORE.OUTBOX], "readwrite", async (transaction) => {
+    const outbox = transaction.objectStore(QUEUE_STORE.OUTBOX);
+    const seq = await requested(outbox.index(OUTBOX_KEY_INDEX).getKey(entry.key));
+
+    if (seq === undefined) return;
+    const record = await requested(outbox.get(seq));
+
+    if (record !== undefined) outbox.put({ ...record, input: JSON.stringify(entry.input), at });
+  });
+}
+
 function outboxRestored(database: IDBDatabase, since: number): Promise<readonly QueuedEntry[]> {
   return inTransaction(database, [QUEUE_STORE.OUTBOX], "readwrite", async (transaction) => {
     const outbox = transaction.objectStore(QUEUE_STORE.OUTBOX);
@@ -787,6 +799,10 @@ function tabQueues(standing: Standing, rows: Standing): LocalQueues {
           written(LOCAL_QUEUE.OUTBOX, () => outboxAdded(database, entry, at)),
         ),
       removed: (entry) => written(LOCAL_QUEUE.OUTBOX, () => outboxRemoved(database, entry.key)),
+      replaced: (entry) =>
+        Effect.flatMap(Clock.currentTimeMillis, (at) =>
+          written(LOCAL_QUEUE.OUTBOX, () => outboxReplaced(database, entry, at)),
+        ),
       restored: Effect.flatMap(Clock.currentTimeMillis, (now) =>
         read(LOCAL_QUEUE.OUTBOX, () => outboxRestored(database, now - OUTBOX_LAID_BACK_FOR_MS)),
       ),

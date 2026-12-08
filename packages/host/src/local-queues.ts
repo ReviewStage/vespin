@@ -79,6 +79,14 @@ export function localOutbox(connection: LocalDatabaseConnection): LocalOutbox {
       committed(LOCAL_QUEUE.OUTBOX, () =>
         connection.prepare("DELETE FROM outbox WHERE idempotency_key = ?").run(entry.key),
       ),
+    replaced: (entry) =>
+      Effect.flatMap(Clock.currentTimeMillis, (now) =>
+        committed(LOCAL_QUEUE.OUTBOX, () =>
+          connection
+            .prepare("UPDATE outbox SET input = ?, kept_at = ? WHERE idempotency_key = ?")
+            .run(JSON.stringify(entry.input), now, entry.key),
+        ),
+      ),
     restored: Effect.flatMap(Clock.currentTimeMillis, (now) =>
       Effect.try({
         try: () => {
