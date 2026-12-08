@@ -3,7 +3,7 @@ import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
 import type { LinkDestination } from "@repo/features/link-grammar";
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { chatWorkWords } from "@repo/features/manager-chat-view";
-import type { ContextMenuProps } from "@repo/ui";
+import type { ContextMenuProps, MenuPlacement } from "@repo/ui";
 import {
   BUTTON_SIZE,
   CopyIcon,
@@ -15,7 +15,7 @@ import {
   useMenu,
 } from "@repo/ui";
 import { AlarmClockIcon, GLYPH, ListTreeIcon, MessageSquareTextIcon } from "@repo/ui/icons";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { MessageAction } from "../ai-elements/message.js";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
 import { useMenuCopy } from "../copy-feedback.js";
@@ -29,6 +29,7 @@ import {
   messageRemindEntries,
   messageRemindGroups,
   removeDueEntries,
+  useRemindPicker,
 } from "./inbox-remind.js";
 import { type ChatPin, chatPinItem } from "./manager-chat-pins.js";
 import {
@@ -106,6 +107,8 @@ export function useMessageActions({
   const more = useMenu(true);
   const reminding = useMenu(remind !== undefined);
   const menu = useMenu(true);
+  const room = useRef<HTMLElement | null>(typeof document === "undefined" ? null : document.body);
+  const picker = useRemindPicker(room);
   const linkItemsOf = useLinkItems();
   const linkItems = link === undefined ? [] : linkItemsOf(link);
 
@@ -157,10 +160,20 @@ export function useMessageActions({
     resolve === undefined ? [] : [resolve],
   ];
 
+  const pickFrom = (placement: MenuPlacement | undefined) =>
+    remind === undefined || placement === undefined
+      ? undefined
+      : () =>
+          picker.pick({ left: placement.x, top: placement.y, bottom: placement.y }, (at) =>
+            remind.onRemind(at),
+          );
+
   const groups = () =>
     [
       ...leading,
-      remind === undefined ? removeDueEntries(removeDue) : messageRemindEntries(remind),
+      remind === undefined
+        ? removeDueEntries(removeDue)
+        : messageRemindEntries(remind, pickFrom(menu.open?.placement)),
       present(workItem),
     ].filter((group) => group.length > 0);
 
@@ -225,6 +238,7 @@ export function useMessageActions({
       reactions?.picking === true,
     menu: (
       <>
+        {picker.popover}
         {!moreOffered || more.drawn === undefined ? null : (
           <ActionMenu
             label={moreLabel(ACTION_WORDS.THING)}
@@ -238,7 +252,7 @@ export function useMessageActions({
           <ActionMenu
             label={remindLabel}
             menu={reminding.drawn}
-            groups={messageRemindGroups(remind)}
+            groups={messageRemindGroups(remind, pickFrom(reminding.open?.placement))}
             replayUnmasked
             onClose={reminding.close}
           />
