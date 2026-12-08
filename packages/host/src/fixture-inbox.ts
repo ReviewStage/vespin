@@ -3740,21 +3740,6 @@ const REPOSITORIES: GitHubRepositoriesAnswer = {
   installationUrl: "https://github.com/apps/vespin/installations/new",
 };
 
-function withReleaseThreads(state: AppStateSnapshot): AppStateSnapshot {
-  const chat = state[LIVE_READ.MANAGER_CHAT][AGENT.MANAGER]?.rows;
-
-  if (chat === undefined) return state;
-  const held = state[LIVE_READ.MANAGER_CHAT_THREAD];
-
-  return {
-    ...state,
-    [LIVE_READ.MANAGER_CHAT_THREAD]: {
-      ...held,
-      [AGENT.MANAGER]: { ...fixtureChatThreads(chat), ...held[AGENT.MANAGER] },
-    },
-  };
-}
-
 export function inboxAppState(
   state: AppStateSnapshot,
   workspaceIds: readonly string[],
@@ -3763,7 +3748,7 @@ export function inboxAppState(
   const inboxes = state.run.profile === RUN_PROFILE.INBOX_LARGE ? LARGE_INBOXES : INBOXES;
   const fed = Object.fromEntries([...inboxes].filter(([, items]) => items.length > 0));
 
-  return withReleaseThreads({
+  return {
     ...state,
     account: ACCOUNT,
     access: { admin: true },
@@ -3868,7 +3853,7 @@ export function inboxAppState(
     [LIVE_READ.REPOSITORY_LISTS]: Object.fromEntries(
       workspaceIds.map((id) => [id, { rows: REPOSITORIES }]),
     ),
-  });
+  };
 }
 
 export type InboxReminders = ReadonlyMap<string, number | null>;

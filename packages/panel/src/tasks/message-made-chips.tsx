@@ -5,10 +5,10 @@ import {
   pullRequestAddressOf,
 } from "@repo/features/link-grammar";
 import { Fragment, type ReactNode } from "react";
-import { useWorkspaceStepOf, type WorkspaceStepOf } from "./agent-workspace-step.js";
 import { linkChip } from "./mention-chip.js";
 import { MADE_KIND, type MadeThing } from "./message-made-model.js";
 import { useMentionDoors } from "./task-mentions.js";
+import { useWorkspaceStepOf, type WorkspaceStepOf } from "./workspace-step.js";
 
 interface MadeLink {
   readonly href: string;
