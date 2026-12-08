@@ -1121,8 +1121,6 @@ export const agentGreetAnswerSchema = EffectSchema.Struct({
   greeted: EffectSchema.Boolean,
 });
 
-export type AgentGreetAnswer = typeof agentGreetAnswerSchema.Type;
-
 export const agentDeleteAnswerSchema = EffectSchema.Struct({
   deleted: EffectSchema.Literal(true),
   txid: EffectSchema.optionalKey(agentTxidSchema),
