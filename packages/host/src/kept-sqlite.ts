@@ -1,0 +1,299 @@
+import {
+  createSQLiteCorePersistenceAdapter,
+  type PersistenceAdapter,
+  persistedCollectionOptions,
+  SingleProcessCoordinator,
+  type SQLiteDriver,
+} from "@tanstack/db-sqlite-persistence-core";
+import type { KeptCollectionsDatabase, KeptStoreSize } from "./local-database.js";
+
+const MEBIBYTE = 1024 * 1024;
+
+const BUSIEST_ACCOUNT_KEPT_BYTES = 103 * MEBIBYTE;
+
+const BUSIEST_ACCOUNTS_KEPT = 4;
+
+const PHONE_AND_TAB_CAP_BYTES = 256 * MEBIBYTE;
+
+export const DESKTOP_COLLECTIONS_BUDGET_BYTES = BUSIEST_ACCOUNTS_KEPT * BUSIEST_ACCOUNT_KEPT_BYTES;
+
+export const IOS_COLLECTIONS_BUDGET_BYTES = Math.min(
+  DESKTOP_COLLECTIONS_BUDGET_BYTES,
+  PHONE_AND_TAB_CAP_BYTES,
+);
+
+export const WEB_COLLECTIONS_BUDGET_BYTES = IOS_COLLECTIONS_BUDGET_BYTES;
+
+export const DESKTOP_HELD_ROWS = 40_000;
+
+const OPENED_TABLE = `
+CREATE TABLE IF NOT EXISTS kind_opened (
+  name TEXT PRIMARY KEY,
+  at INTEGER NOT NULL
+) WITHOUT ROWID;
+`;
+
+const KIND_OPENED = `
+INSERT OR REPLACE INTO kind_opened (name, at)
+VALUES (?, (SELECT COALESCE(MAX(at), 0) + 1 FROM kind_opened))
+`;
+
+export type SqliteValue = null | number | string;
+
+export type SqliteRow = Readonly<Record<string, SqliteValue>>;
+
+export interface SqlitePrimitives {
+  readonly exec: (sql: string) => Promise<void>;
+  readonly all: (sql: string, params: readonly SqliteValue[]) => Promise<readonly SqliteRow[]>;
+  readonly run: (sql: string, params: readonly SqliteValue[]) => Promise<void>;
+  readonly close: () => Promise<void>;
+  readonly held?: <A>(step: (primitives: SqlitePrimitives) => Promise<A>) => Promise<A>;
+}
+
+interface SizeRow {
+  readonly page_count?: number;
+  readonly freelist_count?: number;
+  readonly page_size?: number;
+  readonly auto_vacuum?: number;
+}
+
+const AUTO_VACUUM_INCREMENTAL = 2;
+
+interface OpenedRow {
+  readonly name: string;
+}
+
+type Generations = Pick<
+  PersistenceAdapter,
+  "claimCacheGeneration" | "rotateCacheGeneration" | "releaseCacheGenerationClaim"
+>;
+
+function bound(params: readonly unknown[]): readonly SqliteValue[] {
+  // SAFETY: the persistence binds text, numbers, and null alone, its rows and metadata being JSON text.
+  return params as readonly SqliteValue[];
+}
+
+function requeued(opening: Set<string>, recorded: readonly string[]): void {
+  const newer = [...opening];
+  opening.clear();
+
+  for (const name of [...recorded, ...newer]) {
+    opening.delete(name);
+    opening.add(name);
+  }
+}
+
+function queuedSqliteDriver(primitives: SqlitePrimitives, opening: Set<string>): SQLiteDriver {
+  let queue: Promise<unknown> = Promise.resolve();
+  let savepoints = 0;
+  const holding = primitives.held ?? ((step) => step(primitives));
+
+  const inTurn = <T>(step: (held: SqlitePrimitives) => Promise<T>): Promise<T> => {
+    const turn = () => holding(step);
+    const next = queue.then(turn, turn);
+    queue = next.catch(() => undefined);
+
+    return next;
+  };
+
+  const directOver = (held: SqlitePrimitives): SQLiteDriver => {
+    const direct: SQLiteDriver = {
+      exec: (sql) => held.exec(sql),
+      // SAFETY: each statement the persistence reads names the columns of the row type it asks for, which is what a row SQLite answers holds.
+      query: ((sql: string, params: readonly unknown[] = []) =>
+        held.all(sql, bound(params))) as SQLiteDriver["query"],
+      run: (sql, params = []) => held.run(sql, bound(params)),
+      transaction: async (fn) => {
+        savepoints += 1;
+        const name = `sp_${savepoints}`;
+        await held.exec(`SAVEPOINT ${name}`);
+
+        try {
+          const result = await fn(direct);
+          await held.exec(`RELEASE SAVEPOINT ${name}`);
+
+          return result;
+        } catch (cause) {
+          await held.exec(`ROLLBACK TO SAVEPOINT ${name}`);
+          await held.exec(`RELEASE SAVEPOINT ${name}`);
+          throw cause;
+        }
+      },
+    };
+
+    return direct;
+  };
+
+  return {
+    exec: (sql) => inTurn((held) => held.exec(sql)),
+    query: (sql, params) => inTurn((held) => directOver(held).query(sql, params)),
+    run: (sql, params) => inTurn((held) => directOver(held).run(sql, params)),
+    readTransaction: (fn) =>
+      inTurn(async (held) => {
+        await held.exec("BEGIN");
+
+        try {
+          const result = await fn(directOver(held));
+          await held.exec("COMMIT");
+
+          return result;
+        } catch (cause) {
+          await held.exec("ROLLBACK");
+          throw cause;
+        }
+      }),
+    transaction: (fn) =>
+      inTurn(async (held) => {
+        await held.exec("BEGIN IMMEDIATE");
+        const recorded = [...opening];
+        opening.clear();
+
+        try {
+          for (const name of recorded) await held.run(KIND_OPENED, [name]);
+          const result = await fn(directOver(held));
+          await held.exec("COMMIT");
+
+          return result;
+        } catch (cause) {
+          requeued(opening, recorded);
+          await held.exec("ROLLBACK");
+          throw cause;
+        }
+      }),
+  };
+}
+
+async function usedBytes(driver: SQLiteDriver): Promise<number> {
+  const [pages] = await driver.query<SizeRow>("PRAGMA page_count");
+  const [free] = await driver.query<SizeRow>("PRAGMA freelist_count");
+  const [size] = await driver.query<SizeRow>("PRAGMA page_size");
+
+  return ((pages?.page_count ?? 0) - (free?.freelist_count ?? 0)) * (size?.page_size ?? 0);
+}
+
+async function fileBytes(driver: SQLiteDriver): Promise<number> {
+  const [pages] = await driver.query<SizeRow>("PRAGMA page_count");
+  const [size] = await driver.query<SizeRow>("PRAGMA page_size");
+
+  return (pages?.page_count ?? 0) * (size?.page_size ?? 0);
+}
+
+async function shrunk(driver: SQLiteDriver): Promise<void> {
+  const [mode] = await driver.query<SizeRow>("PRAGMA auto_vacuum");
+
+  await driver.exec(
+    mode?.auto_vacuum === AUTO_VACUUM_INCREMENTAL ? "PRAGMA incremental_vacuum" : "VACUUM",
+  );
+  await driver.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+}
+
+async function dropped(generations: Generations, name: string): Promise<void> {
+  const claim = await generations.claimCacheGeneration?.(name);
+
+  if (claim === undefined) return;
+  const rotated = await generations.rotateCacheGeneration?.(name, claim.claimId);
+
+  if (rotated !== undefined) await generations.releaseCacheGenerationClaim?.(rotated.claimId);
+}
+
+async function evictedOverBudget(
+  driver: SQLiteDriver,
+  generations: Generations,
+  budgetBytes: number,
+): Promise<number> {
+  const oldestFirst = await driver.query<OpenedRow>("SELECT name FROM kind_opened ORDER BY at");
+  let evictedKinds = 0;
+
+  for (const { name } of oldestFirst) {
+    if ((await usedBytes(driver)) <= budgetBytes) break;
+    await dropped(generations, name);
+    await driver.run("DELETE FROM kind_opened WHERE name = ?", [name]);
+    evictedKinds += 1;
+  }
+
+  if (evictedKinds > 0) await shrunk(driver);
+
+  return evictedKinds;
+}
+
+async function prepared(
+  driver: SQLiteDriver,
+  generations: Generations,
+  sizes: KeptSqliteSizes,
+): Promise<KeptStoreSize> {
+  if (sizes.pageBytes !== undefined) await driver.exec(`PRAGMA page_size = ${sizes.pageBytes}`);
+  await driver.exec("PRAGMA auto_vacuum = INCREMENTAL");
+  await driver.exec("PRAGMA journal_mode = WAL");
+  await driver.exec("PRAGMA synchronous = NORMAL");
+  await driver.exec(OPENED_TABLE);
+  const evictedKinds = await evictedOverBudget(driver, generations, sizes.budgetBytes);
+
+  return { fileBytes: await fileBytes(driver), evictedKinds };
+}
+
+export interface KeptSqliteSizes {
+  readonly budgetBytes: number;
+  readonly pageBytes?: number;
+}
+
+export interface KeptSqliteStore {
+  readonly adapter: PersistenceAdapter;
+  readonly size?: KeptStoreSize | undefined;
+  readonly opened: (name: string) => Promise<void>;
+  readonly close: () => Promise<void>;
+  readonly words?: (file: string) => Promise<SqlitePrimitives>;
+}
+
+export async function keptSqliteStore(
+  primitives: SqlitePrimitives,
+  sizes: KeptSqliteSizes,
+): Promise<KeptSqliteStore> {
+  const opening = new Set<string>();
+  const driver = queuedSqliteDriver(primitives, opening);
+  const adapter = createSQLiteCorePersistenceAdapter({ driver });
+
+  const size = await prepared(driver, adapter, sizes).catch(async (cause: unknown) => {
+    await primitives.close();
+    throw cause;
+  });
+
+  return {
+    adapter,
+    size,
+    opened: (name) => {
+      opening.delete(name);
+      opening.add(name);
+
+      return Promise.resolve();
+    },
+    close: () =>
+      driver
+        .exec("PRAGMA optimize")
+        .finally(() =>
+          opening.size === 0 ? undefined : driver.transaction(() => Promise.resolve()),
+        )
+        .then(primitives.close, primitives.close),
+  };
+}
+
+export function keptCollectionsOver(store: KeptSqliteStore): KeptCollectionsDatabase {
+  const persistence = { adapter: store.adapter, coordinator: new SingleProcessCoordinator() };
+
+  return {
+    keep: (stored) => (config) => {
+      store.opened(stored.name).catch(() => undefined);
+
+      return persistedCollectionOptions({
+        ...config,
+        id: stored.name,
+        schemaVersion: stored.version,
+        persistence,
+        syncMode: "on-demand",
+      });
+    },
+    close: store.close,
+    generations: store.adapter,
+    words: store.words,
+    size: store.size,
+  };
+}

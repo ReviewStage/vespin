@@ -1,0 +1,204 @@
+{
+  "reads": {
+    "accountPreferences": {
+      "family": "workspace",
+      "state": "snapshot"
+    },
+    "agentInbox": {
+      "family": "messages",
+      "state": "snapshot"
+    },
+    "agentOrigins": {
+      "family": "transcripts",
+      "state": "fetched"
+    },
+    "agentTranscript": {
+      "family": "transcripts",
+      "state": "cursor"
+    },
+    "allowedCommands": {
+      "family": "workspace",
+      "state": "fetched"
+    },
+    "automationRuns": {
+      "family": "automations",
+      "state": "snapshot"
+    },
+    "automationWorkspaceRuns": {
+      "family": "automations",
+      "state": "snapshot"
+    },
+    "automations": {
+      "family": "automations",
+      "state": "snapshot"
+    },
+    "browserTabs": {
+      "family": "transcripts",
+      "state": "fetched"
+    },
+    "heldTask": {
+      "family": "tasks",
+      "state": "fetched"
+    },
+    "holderInbox": {
+      "family": "messages",
+      "state": "fetched"
+    },
+    "hosts": {
+      "family": "workspace",
+      "state": "delta"
+    },
+    "inbox": {
+      "family": "messages",
+      "state": "snapshot"
+    },
+    "inboxItems": {
+      "family": "messages",
+      "state": "delta"
+    },
+    "inboxOlder": {
+      "family": "messages",
+      "state": "snapshot"
+    },
+    "inboxThread": {
+      "family": "messages",
+      "state": "snapshot"
+    },
+    "inboxThreadOlder": {
+      "family": "messages",
+      "state": "fetched"
+    },
+    "installedSkillContent": {
+      "family": "automations",
+      "state": "fetched"
+    },
+    "installedSkills": {
+      "family": "automations",
+      "state": "snapshot"
+    },
+    "integrationStatuses": {
+      "family": "workspace",
+      "state": "snapshot"
+    },
+    "machines": {
+      "family": "workspace",
+      "state": "delta"
+    },
+    "managerChat": {
+      "family": "messages",
+      "state": "snapshot"
+    },
+    "managerChatPins": {
+      "family": "messages",
+      "state": "snapshot"
+    },
+    "managerChatThread": {
+      "family": "messages",
+      "state": "snapshot"
+    },
+    "managerThreads": {
+      "family": "messages",
+      "state": "snapshot"
+    },
+    "mcpClients": {
+      "family": "workspace",
+      "state": "fetched"
+    },
+    "pages": {
+      "family": "tasks",
+      "state": "fetched"
+    },
+    "personMachines": {
+      "family": "tasks",
+      "state": "fetched"
+    },
+    "pullRequestChapters": {
+      "family": "pullRequests",
+      "state": "snapshot"
+    },
+    "replyButtons": {
+      "family": "messages",
+      "state": "fetched"
+    },
+    "repositoryPullRequestChapters": {
+      "family": "pullRequests",
+      "state": "snapshot"
+    },
+    "repositoryPullRequestMoved": {
+      "family": "pullRequests",
+      "state": "snapshot"
+    },
+    "shownAgents": {
+      "family": "tasks",
+      "state": "fetched"
+    },
+    "taskComments": {
+      "family": "tasks",
+      "state": "delta"
+    },
+    "taskInbox": {
+      "family": "messages",
+      "state": "delta"
+    },
+    "tasks": {
+      "family": "tasks",
+      "state": "delta"
+    },
+    "transcripts": {
+      "family": "transcripts",
+      "state": "fetched"
+    },
+    "workspaceBilling": {
+      "family": "workspace",
+      "state": "fetched"
+    },
+    "workspaceBillingUsage": {
+      "family": "workspace",
+      "state": "fetched"
+    },
+    "workspaceEnvironment": {
+      "family": "workspace",
+      "state": "snapshot"
+    },
+    "workspaceIntegrations": {
+      "family": "workspace",
+      "state": "snapshot"
+    },
+    "workspaceInvitations": {
+      "family": "workspace",
+      "state": "snapshot"
+    },
+    "workspaceMembers": {
+      "family": "workspace",
+      "state": "delta"
+    },
+    "workspaceMemories": {
+      "family": "automations",
+      "state": "snapshot"
+    },
+    "workspacePhotos": {
+      "family": "workspace",
+      "state": "fetched"
+    },
+    "workspaceSandboxMoved": {
+      "family": "workspace",
+      "state": "snapshot"
+    },
+    "workspaceSandboxSetup": {
+      "family": "workspace",
+      "state": "fetched"
+    },
+    "workspaceSandboxSize": {
+      "family": "workspace",
+      "state": "fetched"
+    },
+    "workspaceTools": {
+      "family": "automations",
+      "state": "fetched"
+    },
+    "workspaces": {
+      "family": "workspace",
+      "state": "snapshot"
+    }
+  }
+}

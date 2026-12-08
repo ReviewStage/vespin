@@ -29,8 +29,8 @@ builds a control of its own.
   for a decide, `StepList` for a do with its `AskActs`, `AnswerFields` for an
   answer's fields, each with no press handed it standing as an answer left
   it, its picks checked, at the head of the reply that answered it, as the
-  panel's answered card, `ResolvableAsk` standing an open ask's × Resolve at
-  its top end, as the panel's question stands it, and `AskNote` for what a
+  panel's answered card, `ResolvableAsk` heading an open ask with its
+  glyph and what it asks, × Resolve at that line's end, and `AskNote` for what a
   send that did not go said),
   `PullRequestCard`, a pull request's page (`PullRequestHead`, `MarkRow`
   for its checks and reviewers, `WriteNoteRow`, `MergeActRow` for its
@@ -70,8 +70,9 @@ builds a control of its own.
   `FullWindowOverlay`, whose window never drew on iOS 27.2), and said once
   for a stretch offline, `failure-notice-model.ts`),
   and the marks (`UnreadDot`, `NeedsYouDot`,
-  `WorkingMark`, the panel's own two pixels standing mid-chase round a 3×3
-  grid, still, as the panel's stands, wherever an agent is at work, the system's
+  `WorkingMark`, the panel's breath across its 3×3 grid, drawn natively at
+  10 frames a second (`WorkingBreath.swift`) and still under Reduce Motion,
+  off screen, or in the background, wherever an agent is at work, the system's
   spinner kept for a read in flight, `FailedMark`, `TaskStatusMark`, `Avatar`, a person's photo
   or their letters, `AgentTile`, and `BrandMark`, the Keel mark the app's
   asset catalog holds). `GlassBar` is a bar of the
@@ -265,7 +266,7 @@ builds a control of its own.
   Slack's channel rows stand; its status ring, or a Manager's or an agent's
   tile with its `KindBadge`, MANAGER or AGENT, after its name, but
   without the badge under a heading that already names its kind, such as
-  Managers, or in an iPad's sidebar, as the desktop's sidebar draws none; its name,
+  Managers, on Home's Agents list, or in an iPad's sidebar, as the desktop's sidebar draws none; its name,
   set in bold while it has news with no unread dot; and at its end the
   stop sign of a blocked task, the count of its threads that need you
   (`NeedsYouDot`'s count, in the attention fill), its sub-tasks as a
@@ -342,10 +343,13 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   one line 44 pt tall, as iOS's rows stand). The navigation bar's words and
   the tab bar are the system's own (`BAR_TITLE`), as its titles stand.
 - **Large titles on the tab roots, inline titles on pages** (the developer,
-  Nov 20, 2026). A tab's root (Inbox, Tasks, Search) names itself in the
+  Nov 20, 2026). A tab's root (Tasks, Search) names itself in the
   stack's large title under its bar, collapsing into the bar as its list
   scrolls, as Mail, Notes and Reminders do, its photo, switcher, ⋯ and View
-  options staying in the bar above it. A split view's list stands its title
+  options staying in the bar above it. Home, the Agents tab's root, names
+  itself in its bar instead, in title 2 bold at the bar's leading edge,
+  a glassless item of its own after the workspace switcher's glass button
+  (`BarLeadTitle`, Dean, Dec 7, 2026), as Slack's Home does. A split view's list stands its title
   large under its bar too (`toolbarTitleDisplayMode("large")`), never
   leading it, since its bar also holds the switcher, ⋯ and the sidebar
   button, which a leading title folds into an overflow, and its search
@@ -510,10 +514,20 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   (`ScopePicker`), so another scope is one tap away. The Inbox's list stands
   its scopes in its ⋯ menu instead, the one shown checked over its other
   acts, as Mail's filter does, the checked one saying which is shown; the
-  Inbox feed stands the panel's views, Inbox with its count and All, as the
-  segmented control under its title, Inbox standing as its Needs you and New
-  sections (`FeedList`'s `sections`), and Mark all as read as the panel's ✓✓
-  in its bar (Dean, Dec 4, 2026). `Chip` is a capsule an act or a choice stands in, such as a
+  Inbox feed stands its title inline and one view, as the panel's: its
+  Needs you and New sections, then Earlier for what is read but not done,
+  then Handled, what is done, folded under its header
+  (`FeedList`'s `sections`, a section's `fold`), with no switch of views
+  and no Mark all as read (Dean, Dec 7, 2026). A feed card's open ask ends in its options
+  as small chips answered in place in two taps, where the list's rows draw
+  them (`inboxActivity`'s `decide`) and they fit one line, else in one line
+  of the ask's summary: a tap picks a chip, filling it in copper, and turns
+  "Answer…" into Send, a second tap on it unpicks it, and the pick stands
+  in the thread's draft (the Manager's pick, Dec 6, 2026, since an answer
+  sent cannot be taken back), where Send sends the pick alone and leaves the
+  draft's note and files, which the card does not show; each chip takes a 44 pt press however small
+  its capsule, and "Answer…" opens the thread with the whole ask
+  (`FeedAskFoot`). `Chip` is a capsule an act or a choice stands in, such as a
   pull request card's acts; `FieldChip` and `StatusChip` read a task's
   status, priority and assignee, and where handed a `FieldMenu`, open the
   system's pull-down menu of the field's values, as Reminders' fields do.
@@ -548,14 +562,20 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
 - **An ask's rows** stand in the composer's head over its field, on its
   glass with no card of their own, as the panel's box holds them, each
   pick or press attaching its answer to the reply and taking it off pressed
-  again, the box's Send sending it, as the panel's controls clear, and an
-  × at their top end, muted, which resolves the thread without an answer,
-  as the panel's question wears it (`ResolvableAsk`) (`ChoiceList`, a
+  again, the box's Send sending it, as the panel's controls clear, under
+  one head line, the ask's glyph in copper and what it asks ("Pick one",
+  "Steps · 1 of 3"), with a muted × at that line's end, which resolves the
+  thread without an answer (`ResolvableAsk`), as a Manager chat's open ask
+  heads its card with its question (`OpenAskCard`), so an ask stands one way
+  with or without its question (`ChoiceList`, a
   row per option checked at its end in copper once picked, as `PickRows`
-  checks one, a "Recommended" tag before the check, and a detail line, its
+  checks one, "Recommended" in the muted footnote before the check, on the
+  label's line, and a detail line under it across the row's whole width, its
   label and detail drawn as Markdown so a link of ours stands as its chip,
   whose press opens it and picks nothing; `AskActs`, an ask's
-  presses at the system's regular size, outlined in the ink, or their
+  presses at the system's regular size, outlined (`BUTTON_LOOK.OUTLINED`:
+  the system's bordered button on `SURFACE` inside a 1 pt edge, never its
+  gray fill, which reads as disabled), or their
   words alone where quiet, filled in copper once pressed, VoiceOver hearing
   them selected, one recommended wearing the tag after it, stacked past the
   accessibility sizes: a yes or no's two, as the panel draws a decide of
@@ -575,14 +595,19 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   own inside the head's scroll; the rows' words line up with the field's,
   and their hairlines start where the words do, as iOS insets a list's
   separator); an answered or held ask's rows, which take no press, stand in a
-  thread's message in the bordered card on `CARD` instead (`AskRows`'
+  thread's message in a `Card` instead (`AskRows`'
   `carded`), as the panel's answered card and held ask stand there (the
-  developer, Nov 27, 2026). **Cards** are kept for those and the pull request
+  developer, Nov 27, 2026). **Cards** are one look (`card.tsx`, STAG-11397,
+  Dec 6, 2026, as Slack's message cards stand): `SURFACE` inside a 1 pt
+  `CHIP_EDGE`, 10 pt corners and 12 pt inside (`CARD_SIZE`), never a gray
+  fill, which reads as disabled; `Card` and `cardLook` draw it in SwiftUI and
+  `useCardStyle` in React Native. They are kept for those, an open ask in a
+  Manager's chat, a call's approval, a tool-call group, a page or GitHub
+  link an agent showed, and the pull request
   (`PullRequestCard`: its state's glyph, its title, its lines in green and
-  red, and its acts as pills; a press on it opens its own page). A file's
+  red, and its acts outlined; a press on it opens its own page). A file's
   chip stands on `CARD`, the soft gray in light, so it reads off the page's
-  white as iOS's own cards do rather than by a faint hairline alone; the
-  pull request card stands on `SURFACE`; each inside a hairline.
+  white as iOS's own cards do rather than by a faint hairline alone.
 - **A pull request's page** reads as the panel's Pull request tab, from the
   same model (`@repo/features/pull-request-model`): its state as a chip in
   GitHub's color, the merge queue's in the attention ink with its place

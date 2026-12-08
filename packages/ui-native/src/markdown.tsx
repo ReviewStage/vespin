@@ -1701,6 +1701,7 @@ function Blocks({
 export const MARKDOWN_LOOK = {
   MESSAGE: "message",
   CONVERSATION: "conversation",
+  FEED: "feed",
   LINE: "line",
   STEPPED_BACK: "stepped-back",
 } as const;
@@ -1727,6 +1728,12 @@ function proseOf(look: MarkdownLook, colors: BrandColors): TextStyle {
       return {
         fontSize: PROSE_SIZE,
         lineHeight: PROSE_SIZE * PROSE_LEADING,
+        color: colors.TEXT_BODY,
+      };
+    case MARKDOWN_LOOK.FEED:
+      return {
+        fontSize: ROLE_SIZE.ROW_LINE,
+        lineHeight: ROLE_SIZE.ROW_LINE * PROSE_LEADING,
         color: colors.TEXT_BODY,
       };
   }

@@ -12,8 +12,6 @@ export * from "./components/anchored-popover/press-away.js";
 
 export * from "./components/announcer/announcer.js";
 
-export * from "./components/answer-summary/answer-summary.js";
-
 export * from "./components/answer-summary/ask-event-lines.js";
 
 export * from "./components/app-ask/app-ask.js";
@@ -138,6 +136,8 @@ export * from "./components/corner-count/corner-count.js";
 
 export * from "./components/count-figure/count-figure.js";
 
+export * from "./components/date-range-picker/date-range-picker.js";
+
 export * from "./components/detail-page/detail-page.js";
 
 export * from "./components/dialog/dialog.js";
@@ -220,6 +220,8 @@ export * from "./components/intro-card/intro-card.js";
 
 export * from "./components/keep-focus/keep-focus.js";
 
+export * from "./components/kept-pane/kept-pane.js";
+
 export * from "./components/labeled-rule/labeled-rule.js";
 
 export * from "./components/landing/landing-page.js";
@@ -241,6 +243,8 @@ export * from "./components/list-row/list-row.js";
 export * from "./components/list-row/list-row-hint.js";
 
 export * from "./components/mac-app-card/mac-app-card.js";
+
+export * from "./components/mac-download-link/mac-download-link.js";
 
 export * from "./components/mark-strip/mark-strip.js";
 

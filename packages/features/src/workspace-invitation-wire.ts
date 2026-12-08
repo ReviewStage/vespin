@@ -224,10 +224,14 @@ export const invitationOfferAnswerSchema = EffectSchema.Union([
       inviter: EffectSchema.optionalKey(
         EffectSchema.Struct({ name: EffectSchema.String, email: EffectSchema.String }),
       ),
+      pictureUrl: EffectSchema.optionalKey(EffectSchema.String),
     }),
   }),
   EffectSchema.Struct({
-    member: EffectSchema.Struct({ workspaceName: EffectSchema.String }),
+    member: EffectSchema.Struct({
+      workspaceName: EffectSchema.String,
+      pictureUrl: EffectSchema.optionalKey(EffectSchema.String),
+    }),
   }),
   EffectSchema.Struct({
     refused: literalsReadingUnknown(

@@ -15,10 +15,12 @@ import {
   type Answered,
   type Confirmation,
   type EntityPool,
+  type FieldChange,
   fieldKind,
   type HeldRows,
   KEPT_BY_SCOPE,
   type PoolRead,
+  type RowKind,
   scopedCollection,
 } from "@repo/sync";
 import {
@@ -32,8 +34,10 @@ import { KEPT_LIST } from "./kept-lists.js";
 import { keyedListLog } from "./list-moves.js";
 import { drawnAtEdges, drawnPerTick } from "./live-collection.js";
 import { confirmWrite, type SyncStanding, syncIdOf, type TxWait } from "./live-follow.js";
+import { SWITCHED_STORED } from "./sync-switches.js";
 import { archivedAgents, heldApart, mergedByStart } from "./task-list-archived.js";
 import { taskListContinuations } from "./task-list-continuations.js";
+import { firstAgents, firstPlans, newestAgents, newestPlans } from "./task-list-first.js";
 import { taskListPullRequests } from "./task-list-pull-requests.js";
 import type { AgentRow, PastGrace, PlanRow } from "./task-list-rows.js";
 import { planTallies } from "./task-list-tallies.js";
@@ -44,9 +48,25 @@ const RECHECKS = 3;
 
 const KEPT_COLD_TASKS = 200;
 
-export const PLAN = fieldKind((row: PlanRow) => row.id);
+export const PLAN: RowKind<PlanRow, FieldChange<PlanRow>> = {
+  ...fieldKind((row: PlanRow) => row.id),
+  stored: SWITCHED_STORED.PLAN,
+  keptOffDisk: true,
+  indexed: [{ field: (row) => row.id }, { field: (row) => row.updatedAt }],
+  first: newestPlans,
+};
 
-export const AGENT = fieldKind((row: AgentRow) => row.id);
+export const AGENT: RowKind<AgentRow, FieldChange<AgentRow>> = {
+  ...fieldKind((row: AgentRow) => row.id),
+  stored: SWITCHED_STORED.AGENT,
+  keptOffDisk: true,
+  indexed: [
+    { field: (row) => row.id },
+    { field: (row) => row.taskId },
+    { field: (row) => row.createdAt },
+  ],
+  first: newestAgents,
+};
 
 export interface LiveTaskList {
   readonly list: TaskListAnswer;
@@ -74,10 +94,17 @@ export interface TaskListCollections {
   ) => Effect.Effect<boolean>;
   readonly stored: () => StoredTaskList | undefined;
   readonly keptDrawn: Effect.Effect<void>;
+  readonly keptRestored: Effect.Effect<void>;
   readonly holds: (id: string) => boolean;
+  readonly listed: (id: string) => boolean;
   readonly mark: () => ColdMark;
   readonly cold: (rows: TaskListLiveRows, mark: ColdMark) => Effect.Effect<void>;
-  readonly coldGone: (ids: readonly string[]) => Effect.Effect<void>;
+  readonly coldHold: () => ColdHold;
+  readonly coldHeldBy: (
+    rows: TaskListLiveRows,
+    mark: ColdMark,
+    holdOf: (taskId: string) => ColdHold,
+  ) => Effect.Effect<void>;
   readonly restore: (id: string) => Effect.Effect<string | undefined>;
 }
 
@@ -97,6 +124,28 @@ interface StoredTaskList {
 interface ColdMark {
   readonly answers: number;
   readonly asked: number;
+}
+
+export interface ColdHold {
+  readonly answered: (
+    rows: TaskListLiveRows,
+    mark: ColdMark,
+    whole: boolean,
+  ) => Effect.Effect<void>;
+  readonly gone: (ids: readonly string[]) => Effect.Effect<void>;
+  readonly holds: (id: string) => boolean;
+}
+
+interface ColdHolding {
+  readonly members: Set<string>;
+  readonly since: Map<string, number>;
+}
+
+function answeredTasks(rows: TaskListLiveRows): Set<string> {
+  return new Set([
+    ...rows.tasks.map((row) => row.id),
+    ...rows.agents.flatMap((row) => (row.taskId === null ? [] : [row.taskId])),
+  ]);
 }
 
 const DRAWN_CHUNK = 100;
@@ -233,11 +282,20 @@ export function taskListCollections(
         return ticks.drawn;
       });
 
+    const pinnedTask = (row: PlanRow) =>
+      row.pinnedAt !== null ||
+      [...(agentsOfTask.get(row.id) ?? [])].some(
+        (id) => (agents.row(id)?.pinnedAt ?? null) !== null,
+      );
+
     const plans: HeldRows<PlanRow> = yield* pool.stand(PLAN, {
       redraw: plansRedraw,
       confirmation,
       adopts: () => true,
       kept: KEPT_LIST.TASK_LIST_PLANS,
+      owns: true,
+      ranks: (row) => (pinnedTask(row) ? Number.NEGATIVE_INFINITY : -row.updatedAt),
+      restores: { first: firstPlans },
     });
 
     const agentsDrawn = (keys: readonly string[]) => {
@@ -291,6 +349,15 @@ export function taskListCollections(
       redraw: agentsRedraw,
       confirmation,
       kept: KEPT_LIST.TASK_LIST_AGENTS,
+      owns: true,
+      ranks: (row) => (row.taskId === null ? Number.NEGATIVE_INFINITY : -row.createdAt),
+      restores: {
+        first: (held) =>
+          firstAgents(
+            plans.rows().map((row) => row.id),
+            held,
+          ),
+      },
     });
 
     let keptCold: ReadonlySet<string> = new Set();
@@ -299,6 +366,7 @@ export function taskListCollections(
       kept: { ...KEPT_LIST.COLD_PLANS, keeps: (row) => keptCold.has(row.id) },
       redraw: plansRedraw,
       confirmation: () => undefined,
+      restores: {},
     });
 
     const coldAgents: HeldRows<AgentRow> = yield* pool.stand(AGENT, {
@@ -308,9 +376,12 @@ export function taskListCollections(
       },
       redraw: agentsRedraw,
       confirmation: () => undefined,
+      restores: {},
     });
 
     const answering = (yield* Semaphore.make(1)).withPermits(1);
+    const coldReady = yield* Deferred.make<void>();
+    yield* Effect.addFinalizer(() => Deferred.succeed(coldReady, undefined));
 
     const keptNow = (): ReadonlySet<string> => new Set(coldPlanKeys.slice(0, KEPT_COLD_TASKS));
 
@@ -319,6 +390,7 @@ export function taskListCollections(
       agentRows: readonly AgentRow[],
     ): Effect.Effect<void> =>
       Effect.gen(function* () {
+        yield* Deferred.await(coldReady);
         keptCold = keptNow();
         const plansLeft = planRows.filter((row) => !plans.holds(row.id));
         yield* coldPlans.answer(plansLeft, { held: coldPlanKeys });
@@ -329,11 +401,24 @@ export function taskListCollections(
     const coldAnswered = (planRows: readonly PlanRow[], agentRows: readonly AgentRow[]) =>
       answering(coldTaken(planRows, agentRows));
 
-    let coldPlanKeys: readonly string[] = coldPlans.synced().map((row) => row.id);
-    let coldAgentKeys: readonly string[] = coldAgents.synced().map((row) => row.id);
+    let coldPlanKeys: readonly string[] = [];
+    let coldAgentKeys: readonly string[] = [];
+    const unverified = new Set<string>();
+    const undrawn = new Set<string>();
 
-    const unverified = new Set(coldPlanKeys);
-    const undrawn = new Set(coldPlanKeys);
+    const coldRestored = Effect.gen(function* () {
+      yield* coldPlans.restored;
+      yield* coldAgents.restored;
+      coldPlanKeys = coldPlans.synced().map((row) => row.id);
+      coldAgentKeys = coldAgents.synced().map((row) => row.id);
+
+      for (const id of coldPlanKeys) {
+        unverified.add(id);
+        undrawn.add(id);
+      }
+
+      yield* Deferred.succeed(coldReady, undefined);
+    });
 
     const coldPlanDrawn = (key: string) => (undrawn.has(key) ? undefined : coldPlans.row(key));
 
@@ -350,20 +435,23 @@ export function taskListCollections(
       }
     };
 
-    const settleCold = Effect.suspend(() => {
-      const planKeys = coldPlanKeys.filter((id) => !plans.holds(id));
-      const agentKeys = coldAgentKeys.filter((id) => !agents.holds(id));
+    const settleCold = Effect.andThen(
+      Deferred.await(coldReady),
+      Effect.suspend(() => {
+        const planKeys = coldPlanKeys.filter((id) => !plans.holds(id));
+        const agentKeys = coldAgentKeys.filter((id) => !agents.holds(id));
 
-      if (planKeys.length === coldPlanKeys.length && agentKeys.length === coldAgentKeys.length) {
-        return Effect.void;
-      }
+        if (planKeys.length === coldPlanKeys.length && agentKeys.length === coldAgentKeys.length) {
+          return Effect.void;
+        }
 
-      verified(coldPlanKeys.filter((id) => plans.holds(id)));
-      coldPlanKeys = planKeys;
-      coldAgentKeys = agentKeys;
+        verified(coldPlanKeys.filter((id) => plans.holds(id)));
+        coldPlanKeys = planKeys;
+        coldAgentKeys = agentKeys;
 
-      return coldTaken([], []);
-    });
+        return coldTaken([], []);
+      }),
+    );
 
     const pastGrace = yield* scopedCollection(() =>
       createCollection(
@@ -470,28 +558,55 @@ export function taskListCollections(
 
     const shownAtStand = plans.rows().length + agents.rows().length > 0;
     const keptDrawn = yield* Deferred.make<void>();
+    const keptRestored = yield* Deferred.make<void>();
     yield* Effect.addFinalizer(() => Deferred.succeed(keptDrawn, undefined));
+    yield* Effect.addFinalizer(() => Deferred.succeed(keptRestored, undefined));
 
-    if (!(plans.loaded || agents.loaded || shownAtStand))
+    yield* Effect.forkScoped(Effect.andThen(Deferred.await(keptDrawn), coldRestored));
+
+    const restoredBehind = (first: Effect.Effect<void>, rest: () => Effect.Effect<void>) =>
+      Effect.gen(function* () {
+        yield* first;
+        yield* plans.restored;
+        yield* agents.restored;
+        yield* rest();
+        yield* Deferred.await(coldReady);
+        yield* Deferred.succeed(keptRestored, undefined);
+      });
+
+    if (!(plans.loaded || agents.loaded || shownAtStand)) {
       yield* Deferred.succeed(keptDrawn, undefined);
-    else {
-      planKeys = new Set(plans.synced().map((row) => row.id));
-      agentKeys = new Set(agents.synced().map((row) => row.id));
-
+      yield* Effect.forkScoped(restoredBehind(Effect.void, () => Effect.void));
+    } else {
       const planIds = () => plans.rows().map((row) => row.id);
       const agentIds = () => agents.rows().map((row) => row.id);
 
-      const together = Effect.gen(function* () {
-        yield* inChunks(planIds(), plansDrawn);
-        yield* inChunks(agentIds(), agentsDrawn);
+      const drawnKept = (except: ReadonlySet<string>) =>
+        Effect.gen(function* () {
+          planKeys = new Set(plans.synced().map((row) => row.id));
+          agentKeys = new Set(agents.synced().map((row) => row.id));
+          yield* inChunks(
+            planIds().filter((id) => !except.has(id)),
+            plansDrawn,
+          );
+          yield* inChunks(
+            agentIds().filter((id) => !except.has(id)),
+            agentsDrawn,
+          );
+          yield* ticks.drawn;
+        });
+
+      const drawnFirst = new Set([...planIds(), ...agentIds()]);
+
+      const firstDrawn = Effect.gen(function* () {
+        yield* drawnKept(new Set());
         agentsListed = true;
         yield* ticks.drawn;
         yield* Deferred.succeed(keptDrawn, undefined);
       });
 
       agentsListed = false;
-
-      yield* Effect.forkScoped(together);
+      yield* Effect.forkScoped(restoredBehind(firstDrawn, () => drawnKept(drawnFirst)));
     }
 
     const mark = (): ColdMark => {
@@ -510,8 +625,14 @@ export function taskListCollections(
         if (rows !== undefined && open) yield* drawnCold(rows, at, tries);
       });
 
-    const drawnCold = (rows: TaskListLiveRows, at: ColdMark, tries: number): Effect.Effect<void> =>
+    const drawnCold = (
+      rows: TaskListLiveRows,
+      at: ColdMark,
+      tries: number,
+      whole = true,
+    ): Effect.Effect<void> =>
       Effect.gen(function* () {
+        yield* Deferred.await(coldReady);
         const letGoSince = (id: string) => (letGoAt.get(id) ?? 0) > at.answers;
         const drawnLater = (id: string) => (coldDrawnBy.get(id) ?? 0) > at.asked;
 
@@ -552,9 +673,11 @@ export function taskListCollections(
         const answered = new Set(agentRows.map((row) => row.id));
         const inSnapshot = new Set(rows.agents.map((row) => row.id));
 
-        const omitted = coldAgentKeys.filter(
-          (id) => !inSnapshot.has(id) && tasksDrawn.has(coldAgents.row(id)?.taskId ?? ""),
-        );
+        const omitted = whole
+          ? coldAgentKeys.filter(
+              (id) => !inSnapshot.has(id) && tasksDrawn.has(coldAgents.row(id)?.taskId ?? ""),
+            )
+          : [];
 
         for (const id of [...tasksDrawn, ...answered, ...omitted]) {
           coldDrawnBy.set(id, at.asked);
@@ -571,32 +694,153 @@ export function taskListCollections(
         yield* redraw();
       });
 
-    const coldGone = (ids: readonly string[]): Effect.Effect<void> =>
-      Effect.suspend(() => {
-        const named = new Set(ids);
-        const gone = new Set(ids.filter((id) => !plans.holds(id) && coldPlans.holds(id)));
+    const coldGone = (ids: readonly string[], kept: (id: string) => boolean): Effect.Effect<void> =>
+      Effect.andThen(
+        Deferred.await(coldReady),
+        Effect.suspend(() => {
+          const named = new Set(ids);
 
-        const agentsGone = coldAgentKeys.filter(
-          (id) =>
-            gone.has(coldAgents.row(id)?.taskId ?? "") || (named.has(id) && !agents.holds(id)),
+          const gone = new Set(
+            ids.filter((id) => !kept(id) && !plans.holds(id) && coldPlans.holds(id)),
+          );
+
+          const agentsGone = coldAgentKeys.filter(
+            (id) =>
+              gone.has(coldAgents.row(id)?.taskId ?? "") || (named.has(id) && !agents.holds(id)),
+          );
+
+          if (gone.size + agentsGone.length === 0) return Effect.void;
+          const at = mark();
+
+          for (const id of [...gone, ...agentsGone]) coldDrawnBy.set(id, at.asked);
+
+          verified(gone);
+          const agentsLeft = new Set(agentsGone);
+          coldPlanKeys = coldPlanKeys.filter((id) => !gone.has(id));
+          coldAgentKeys = coldAgentKeys.filter((id) => !agentsLeft.has(id));
+
+          return Effect.gen(function* () {
+            yield* coldAnswered([], []);
+            plansDrawn([...gone]);
+            agentsDrawn(agentsGone);
+            yield* redraw();
+          });
+        }),
+      );
+
+    const coldHolds = new Map<ColdHold, ColdHolding>();
+
+    const heldAnywhere = (id: string) =>
+      [...coldHolds.values()].some((holding) => holding.members.has(id));
+
+    const holdingOf = (hold: ColdHold): ColdHolding => {
+      const held = coldHolds.get(hold);
+
+      if (held !== undefined) return held;
+      const holding = { members: new Set<string>(), since: new Map<string, number>() };
+      coldHolds.set(hold, holding);
+
+      return holding;
+    };
+
+    const membersAnswered = (
+      holding: ColdHolding,
+      answered: ReadonlySet<string>,
+      at: ColdMark,
+      whole: boolean,
+    ): readonly string[] => {
+      const newer = (id: string) => (holding.since.get(id) ?? 0) <= at.asked;
+
+      for (const id of answered) {
+        if (!newer(id)) continue;
+        holding.members.add(id);
+        holding.since.set(id, at.asked);
+      }
+
+      const dropped = whole
+        ? [...holding.members].filter((id) => !answered.has(id) && newer(id))
+        : [];
+
+      for (const id of dropped) {
+        holding.members.delete(id);
+        holding.since.set(id, at.asked);
+      }
+
+      return dropped;
+    };
+
+    const unreached = (id: string): Effect.Effect<void> =>
+      Effect.gen(function* () {
+        const at = mark();
+        const rows = yield* dependencies.readAgain(id);
+
+        if (rows === undefined || !open) return;
+
+        if (rows.tasks.some((row) => row.id === id)) {
+          yield* drawnCold(rows, at, 0);
+
+          return;
+        }
+
+        for (const holding of coldHolds.values()) {
+          holding.members.delete(id);
+          holding.since.set(id, at.asked);
+        }
+
+        yield* coldGone([id], () => false);
+      });
+
+    const released = (ids: readonly string[]): Effect.Effect<void> =>
+      Effect.gen(function* () {
+        const shared = ids.filter(heldAnywhere);
+        yield* coldGone(ids, heldAnywhere);
+        yield* Effect.forEach(shared, unreached, { discard: true });
+      });
+
+    const coldHold = (): ColdHold => {
+      const hold: ColdHold = {
+        answered: (rows, at, whole) =>
+          Effect.gen(function* () {
+            const dropped = membersAnswered(holdingOf(hold), answeredTasks(rows), at, whole);
+            yield* drawnCold(rows, at, 0, whole);
+
+            if (dropped.length > 0) yield* released(dropped);
+          }),
+        gone: (ids) =>
+          Effect.suspend(() => {
+            const at = mark();
+            const holding = holdingOf(hold);
+
+            for (const id of ids) {
+              holding.members.delete(id);
+              holding.since.set(id, at.asked);
+            }
+
+            return released(ids);
+          }),
+        holds: (id) => {
+          const { members } = holdingOf(hold);
+
+          return members.has(id) || members.has(coldAgents.row(id)?.taskId ?? "");
+        },
+      };
+
+      return hold;
+    };
+
+    const coldHeldBy = (
+      rows: TaskListLiveRows,
+      at: ColdMark,
+      holdOf: (taskId: string) => ColdHold,
+    ): Effect.Effect<void> =>
+      Effect.gen(function* () {
+        const dropped = [...answeredTasks(rows)].flatMap((id) =>
+          membersAnswered(holdingOf(holdOf(id)), new Set([id]), at, true),
         );
 
-        if (gone.size + agentsGone.length === 0) return Effect.void;
-        const at = mark();
+        yield* drawnCold(rows, at, 0);
 
-        for (const id of [...gone, ...agentsGone]) coldDrawnBy.set(id, at.asked);
-
-        verified(gone);
-        const agentsLeft = new Set(agentsGone);
-        coldPlanKeys = coldPlanKeys.filter((id) => !gone.has(id));
-        coldAgentKeys = coldAgentKeys.filter((id) => !agentsLeft.has(id));
-
-        return Effect.gen(function* () {
-          yield* coldAnswered([], []);
-          plansDrawn([...gone]);
-          agentsDrawn(agentsGone);
-          yield* redraw();
-        });
+        if (dropped.length > 0) yield* released(dropped);
       });
 
     return {
@@ -728,6 +972,7 @@ export function taskListCollections(
           });
         }),
       keptDrawn: Deferred.await(keptDrawn),
+      keptRestored: Deferred.await(keptRestored),
       stored: () => {
         if (!plans.loaded && !agents.loaded) return undefined;
         const plansAt = Option.getOrUndefined(decodeKept(plans.stored));
@@ -735,6 +980,7 @@ export function taskListCollections(
 
         return { kept: plansAt !== undefined && plansAt.at === agentsAt?.at ? plansAt : undefined };
       },
+      listed: (id) => plans.holds(id),
       holds: (id) =>
         plans.holds(id) ||
         agents.holds(id) ||
@@ -742,22 +988,26 @@ export function taskListCollections(
         (coldAgents.holds(id) && !unverified.has(coldAgents.row(id)?.taskId ?? "")),
       mark,
       cold: (rows, at) => drawnCold(rows, at, 0),
-      coldGone,
+      coldHold,
+      coldHeldBy,
       restore: (id) =>
-        Effect.suspend(() => {
-          const taskId = coldPlans.holds(id) ? id : (coldAgents.row(id)?.taskId ?? undefined);
+        Effect.andThen(
+          Deferred.await(coldReady),
+          Effect.suspend(() => {
+            const taskId = coldPlans.holds(id) ? id : (coldAgents.row(id)?.taskId ?? undefined);
 
-          if (taskId === undefined || !unverified.has(taskId) || plans.holds(taskId)) {
-            return Effect.undefined;
-          }
+            if (taskId === undefined || !unverified.has(taskId) || plans.holds(taskId)) {
+              return Effect.undefined;
+            }
 
-          if (!undrawn.has(taskId)) return Effect.succeed(taskId);
-          undrawn.delete(taskId);
-          plansDrawn([taskId]);
-          agentsDrawn(coldAgentKeys.filter((key) => coldAgents.row(key)?.taskId === taskId));
+            if (!undrawn.has(taskId)) return Effect.succeed(taskId);
+            undrawn.delete(taskId);
+            plansDrawn([taskId]);
+            agentsDrawn(coldAgentKeys.filter((key) => coldAgents.row(key)?.taskId === taskId));
 
-          return Effect.as(redraw(), taskId);
-        }),
+            return Effect.as(redraw(), taskId);
+          }),
+        ),
     };
   });
 }

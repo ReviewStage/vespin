@@ -26,10 +26,10 @@ import {
   decideButtons,
   type InboxKnownAsk,
   RECOMMENDED,
-  sentStamp,
 } from "@repo/features/inbox-list-model";
-import { askHasControls } from "@repo/features/inbox-settled-asks";
+import { askHasControls, threadAnsweredAsk } from "@repo/features/inbox-settled-asks";
 import {
+  answerWords,
   INBOX_ASK,
   INBOX_BOUNDS,
   INBOX_FIELD,
@@ -50,7 +50,6 @@ import {
 } from "@repo/features/inbox-wire";
 import { FIELD_WORDS } from "@repo/features/words";
 import {
-  AnswerSummary,
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
@@ -78,7 +77,9 @@ import {
   Text,
   TextField,
   Tooltip,
+  useKeptShown,
   type WordsDrawer,
+  whileKeptShown,
 } from "@repo/ui";
 import { isComposingKey } from "@repo/ui/composing-key";
 import { CheckIcon, GLYPH, Undo2Icon } from "@repo/ui/icons";
@@ -532,35 +533,38 @@ export function useOptionNumbers({
 }): void {
   const latest = useRef({ ask, draft, onPicks, hears });
   latest.current = { ask, draft, onPicks, hears };
+  const shownPage = useKeptShown();
   const numbered = ask !== undefined;
   useEffect(() => {
-    if (!numbered) return;
+    if (!numbered) return undefined;
 
-    const onKey = (event: KeyboardEvent) => {
-      const { ask, draft, onPicks, hears } = latest.current;
-      const shown = box.current;
+    return whileKeptShown(shownPage, () => {
+      const onKey = (event: KeyboardEvent) => {
+        const { ask, draft, onPicks, hears } = latest.current;
+        const shown = box.current;
 
-      if (!OPTION_NUMBER.test(event.key) || !bareKey(event) || event.shiftKey) return;
+        if (!OPTION_NUMBER.test(event.key) || !bareKey(event) || event.shiftKey) return;
 
-      if (event.defaultPrevented || event.isComposing || takesTyping(event.target)) return;
+        if (event.defaultPrevented || event.isComposing || takesTyping(event.target)) return;
 
-      if (shown === null || document.querySelector('[aria-modal="true"]') !== null) return;
+        if (shown === null || document.querySelector('[aria-modal="true"]') !== null) return;
 
-      if (ask === undefined || !hears(event)) return;
-      const number = Number(event.key);
-      const row = optionRows(shown)[number - 1];
-      const picked = askNumberedPick(ask, draft, number);
+        if (ask === undefined || !hears(event)) return;
+        const number = Number(event.key);
+        const row = optionRows(shown)[number - 1];
+        const picked = askNumberedPick(ask, draft, number);
 
-      if (row === undefined || picked === undefined) return;
-      event.preventDefault();
-      onPicks(picked);
-      row.focus();
-    };
+        if (row === undefined || picked === undefined) return;
+        event.preventDefault();
+        onPicks(picked);
+        row.focus();
+      };
 
-    document.addEventListener("keydown", onKey);
+      document.addEventListener("keydown", onKey);
 
-    return () => document.removeEventListener("keydown", onKey);
-  }, [numbered, box]);
+      return () => document.removeEventListener("keydown", onKey);
+    });
+  }, [numbered, box, shownPage]);
 }
 
 interface AskDoors {
@@ -940,24 +944,41 @@ function stepsOf(ask: Extract<InboxAsk, { type: typeof INBOX_ASK.DO }>, title: s
   return title === undefined ? [] : [title];
 }
 
-export function ThreadAnswer({
+function AnswerWordsOf({
   thread,
   answers,
 }: {
   thread: readonly InboxMessage[];
-  answers: InboxAnswers | undefined;
+  answers: InboxAnswers;
 }): React.JSX.Element | null {
-  const words = useAskWords();
+  const said = threadAnswered(thread, answers);
 
+  if (said.reply === INBOX_REPLY.ANSWERED && said.ticked === 0) return null;
+
+  return <Text>{answerWords(said)}</Text>;
+}
+
+export function ThreadAnswer({
+  thread,
+  answers,
+  title,
+}: {
+  thread: readonly InboxMessage[];
+  answers: InboxAnswers | undefined;
+  title?: string | undefined;
+}): React.JSX.Element | null {
   if (answers === undefined) return null;
-  const ask = thread.find((message) => message.id === answers.ask)?.ask;
+  const answered = threadAnsweredAsk(thread, answers);
+
+  if (answered === undefined) return <AnswerWordsOf thread={thread} answers={answers} />;
 
   return (
-    <AnswerSummary
-      answered={threadAnswered(thread, answers)}
-      back={sentStamp(answers, ask).tone === ANSWER_TONE.BACK}
-      words={words}
-    />
+    <div
+      className="inbox-ask-answered mb-tight-gap flex min-w-0 flex-col gap-block-gap"
+      data-inbox-answered=""
+    >
+      <HeldControls ask={answered.ask} title={title} draft={answered.draft} />
+    </div>
   );
 }
 

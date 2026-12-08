@@ -1,4 +1,5 @@
 import releases from "virtual:site/changelog-releases";
+import { REPOSITORY_URL } from "@repo/features/desktop-download";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { formatDayHeading } from "@repo/features/time-format";
 import {
@@ -28,13 +29,7 @@ import {
   changelogReleasePath,
   type Release,
 } from "./changelog-releases";
-import {
-  REPOSITORY_URL,
-  SITE_PAGE,
-  SiteBarDownload,
-  SiteFooterLinks,
-  SiteNavigation,
-} from "./SiteChrome";
+import { SITE_PAGE, SiteBarDownload, SiteFooterLinks, SiteNavigation } from "./SiteChrome";
 
 export const RELEASES: readonly Release[] = releases;
 

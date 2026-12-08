@@ -12,13 +12,14 @@ import {
   INBOX_SCOPE_KIND,
 } from "@repo/features/agent-view";
 import type { AgentAttachment } from "@repo/features/agent-wire";
-import { type InboxFields, inboxRowOf } from "@repo/features/inbox-digest";
+import { type InboxFields, inboxAskingThread, inboxRowOf } from "@repo/features/inbox-digest";
 import { EMPTY_INBOX_DRAFT, type InboxDraft, inboxThreadSend } from "@repo/features/inbox-draft";
-import { awaitsNod } from "@repo/features/inbox-list-model";
+import { awaitsNod, readersItem } from "@repo/features/inbox-list-model";
 import {
   BEHIND_UNDELIVERED,
   filesLost,
   UNHEARD_UNDELIVERED,
+  type UndeliveredFailure,
   type UndeliveredReply,
   undeliveredDraft,
   undeliveredOn,
@@ -32,7 +33,17 @@ import {
   inboxThreadOrder,
 } from "@repo/features/inbox-wire";
 import type { AppInboxItems, AppInboxStartOut } from "@repo/host/app-state";
-import { HELD_STANDING } from "@repo/host/held-read";
+import { HELD_STANDING, heldValue, standingHolds } from "@repo/host/held-read";
+import {
+  changesOn,
+  emptyOverlay,
+  layOverlay,
+  type Overlay,
+  type OverlayKind,
+  overlaid,
+  settleOverlay,
+  takeOverlay,
+} from "@repo/sync/overlay";
 import { useMinute } from "@repo/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useSelector } from "@tanstack/react-store";
@@ -55,7 +66,6 @@ import {
 import {
   holderInboxQuery,
   holderInboxRetryMutation,
-  inboxItemsQuery,
   inboxItemsRetryMutation,
   useHeld,
 } from "../live-reads.js";
@@ -68,6 +78,7 @@ import { useInboxArrivals } from "./inbox-arrivals.js";
 import { type InboxBoardView, type InboxNote, inboxBoard } from "./inbox-model.js";
 import { undeliveredReplies } from "./inbox-undelivered.js";
 import { type HeldUpdate, heldUpdateOver, joinedAhead } from "./refused-send.js";
+import { INBOX_ITEMS_REACH, useInboxItems } from "./use-inbox-items.js";
 
 const NOT_SENDING: ReadonlySet<string> = new Set();
 
@@ -116,6 +127,7 @@ export function useRefusedStartsKept(): void {
         files: attachments.length,
         at,
         why: messageFailureWords(failure),
+        failed: { failure },
         startsThread: true as const,
       })),
     ]);
@@ -136,38 +148,55 @@ function startsByItem(
 }
 
 function holdsSent(item: InboxItem, key: string): boolean {
-  return (item.thread ?? []).some((message) => message.clientKey === key);
+  return (item.thread ?? inboxRowOf(item).digest.tail).some((message) => message.clientKey === key);
 }
 
-type LandedReplies = Map<
-  string,
-  readonly { readonly key: string; readonly message: InboxMessage }[]
->;
+const OVERLAY_OWNER = {
+  INBOX_REPLY: "panel.inboxReply",
+} as const;
 
-function withLanded(pushed: readonly InboxItem[], landed: LandedReplies): readonly InboxItem[] {
-  if (landed.size === 0) return pushed;
-  const read = new Set(pushed.map((item) => item.id));
+interface ReplyLaid {
+  readonly reply: PendingInboxReply;
+  readonly message?: InboxMessage | undefined;
+}
 
-  for (const itemId of landed.keys()) if (!read.has(itemId)) landed.delete(itemId);
-  let moved = false;
+const REPLY_OVERLAY: OverlayKind<InboxItem, ReplyLaid> = {
+  key: (laid) => laid.reply.key,
+  settledBy: (item, laid) =>
+    item === undefined ? laid.message !== undefined : holdsSent(item, laid.reply.key),
+  lay: (item, laid) => {
+    if (item.thread === undefined) return item;
 
-  const items = pushed.map((item) => {
-    const lacking = (landed.get(item.id) ?? []).filter(({ key }) => !holdsSent(item, key));
+    const lacking = laid.flatMap(({ reply, message }) =>
+      message === undefined || holdsSent(item, reply.key) ? [] : [message],
+    );
 
-    if (lacking.length === 0) {
-      landed.delete(item.id);
+    if (lacking.length === 0) return item;
 
-      return item;
-    }
+    return { ...item, thread: [...item.thread, ...lacking].toSorted(inboxThreadOrder) };
+  },
+};
 
-    landed.set(item.id, lacking);
-    moved = true;
-    const thread = [...(item.thread ?? []), ...lacking.map(({ message }) => message)];
+function repliesOf(overlay: Overlay<ReplyLaid>): ReadonlyMap<string, readonly PendingInboxReply[]> {
+  return new Map(
+    [...overlay.keys()].map((itemId) => [
+      itemId,
+      changesOn(overlay, itemId).flatMap((laid) =>
+        laid.message === undefined ? [laid.reply] : [],
+      ),
+    ]),
+  );
+}
 
-    return { ...item, thread: thread.toSorted(inboxThreadOrder) };
-  });
+function syncedRows(pushed: readonly InboxItem[] | undefined): ReadonlyMap<string, InboxItem> {
+  return new Map((pushed ?? []).map((item) => [item.id, item]));
+}
 
-  return moved ? items : pushed;
+function goneFrom(
+  was: ReadonlyMap<string, InboxItem>,
+  now: ReadonlyMap<string, InboxItem>,
+): ReadonlySet<string> {
+  return new Set([...was.keys()].filter((id) => !now.has(id)));
 }
 
 export function pendingRepliesOn(
@@ -203,11 +232,16 @@ export interface TaskInboxControl {
   readonly onRetry: () => void;
   readonly sending: ReadonlySet<string>;
   readonly pendingReplies: ReadonlyMap<string, readonly PendingInboxReply[]>;
+  readonly sentOn: (item: InboxItem) => InboxItem;
   readonly queuedOn: ReadonlySet<string>;
   readonly undelivered: readonly UndeliveredReply[];
   readonly onRetryUndelivered: (item: InboxItem, key: string) => void;
   readonly onEditUndelivered: (item: InboxItem, key: string) => void;
-  readonly onUndeliveredStart: (item: InboxItem, start: UndeliveredStart, why: string) => void;
+  readonly onUndeliveredStart: (
+    item: InboxItem,
+    start: UndeliveredStart,
+    undelivered: Undelivered,
+  ) => void;
   readonly onDropUndelivered: (key: string) => void;
   readonly notes: ReadonlyMap<string, InboxNote>;
   readonly onDropNote: (itemId: string, note: InboxNote) => void;
@@ -295,7 +329,16 @@ function queuedReply(itemId: string, sent: ReplySent, key: string): QueuedReply 
   };
 }
 
-function undeliveredOf(reply: QueuedReply, taskId: string | null, why: string): UndeliveredReply {
+interface Undelivered {
+  readonly why: string;
+  readonly failed: UndeliveredFailure;
+}
+
+function undeliveredOf(
+  reply: QueuedReply,
+  taskId: string | null,
+  { why, failed }: Undelivered,
+): UndeliveredReply {
   const { itemId, clientKey: key, text, attachments, answers, revision } = reply.params;
 
   return {
@@ -309,6 +352,7 @@ function undeliveredOf(reply: QueuedReply, taskId: string | null, why: string): 
     ...(revision === undefined ? undefined : { revision }),
     at: reply.at,
     why,
+    failed,
   };
 }
 
@@ -329,6 +373,8 @@ function fresh(
 
 const UNANSWERED = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
 
+const NO_FED: readonly InboxItem[] = [];
+
 function fedItemsOf(
   fed: AppInboxItems | undefined,
   taskId: string | undefined,
@@ -338,7 +384,7 @@ function fedItemsOf(
 
   if (taskId !== undefined) return fed[INBOX_SCOPE_KIND.TASK][taskId];
 
-  return agentId === undefined ? undefined : fed.agents?.[agentId];
+  return agentId === undefined ? undefined : (fed.agents?.[agentId] ?? NO_FED);
 }
 
 export interface InboxImageReads {
@@ -444,12 +490,12 @@ export function useHeldTaskInbox(input: {
     else if (feedHolds) retryFeed();
   }, [retryHolder, holderId, feedHolds, retryFeed]);
 
-  const feed = useQuery(inboxItemsQuery());
-  const fed = fedItemsOf(feed.data, taskId, agentId);
+  const feed = useInboxItems(INBOX_ITEMS_REACH.WHOLE);
+  const fed = fedItemsOf(heldValue(feed), taskId, agentId);
   const pushed = holder.data ?? fed;
   const byFeed = agentId !== undefined && shown;
-  const read = holder.isSuccess || (byFeed && feed.isSuccess);
-  const failed = holder.isError || (byFeed && feed.isError);
+  const read = holder.isSuccess || (byFeed && standingHolds(feed.standing));
+  const failed = holder.isError || (byFeed && feed.standing === HELD_STANDING.NEVER_FAILED);
   const [held, setHeld] = useState<Held>(() => fresh(taskId, agentId, pushed));
 
   if (held.taskId !== taskId || held.agentId !== agentId) setHeld(fresh(taskId, agentId, pushed));
@@ -468,9 +514,18 @@ export function useHeldTaskInbox(input: {
 
   const [sending, setSending] = useState<ReadonlySet<string>>(NOT_SENDING);
 
-  const [pendingReplies, setPendingReplies] = useState<
-    ReadonlyMap<string, readonly PendingInboxReply[]>
-  >(new Map());
+  const [replies, setReplies] = useState(emptyOverlay<ReplyLaid>);
+  const pendingReplies = useMemo(() => repliesOf(replies), [replies]);
+
+  const sentOn = useCallback(
+    (item: InboxItem) => overlaid(REPLY_OVERLAY, replies, [item], (each) => each.id)[0] ?? item,
+    [replies],
+  );
+
+  const items = useMemo(
+    () => overlaid(REPLY_OVERLAY, replies, held.items, (item) => item.id),
+    [replies, held.items],
+  );
 
   const { data: inboxStarts } = useQuery({ ...appStateQuery, select: selectInboxStarts });
   const startsOut = useMemo(() => startsByItem(inboxStarts?.starts), [inboxStarts]);
@@ -497,20 +552,25 @@ export function useHeldTaskInbox(input: {
   const queue = useSendQueue();
   const queued = useRef(new Map<string, readonly QueuedReply[]>());
   const answered = useRef(new Map<string, InboxItem>());
-  const landed = useRef<LandedReplies>(new Map());
+  const synced = useRef(syncedRows(pushed));
   const latest = useRef({ ...agents, taskId });
   latest.current = { ...agents, taskId };
 
   useEffect(() => {
+    const rows = syncedRows(pushed);
+    const gone = goneFrom(synced.current, rows);
+    synced.current = rows;
+    setReplies(settleOverlay(REPLY_OVERLAY, rows, gone));
+
     if (pushed === undefined) {
-      landed.current.clear();
       setHeld((was) => (was.drawn ? fresh(was.taskId, was.agentId, undefined) : was));
 
       return;
     }
 
-    const items = withLanded(pushed, landed.current);
-    setHeld((was) => (was.drawn && was.items === items ? was : { ...was, items, drawn: true }));
+    setHeld((was) =>
+      was.drawn && was.items === pushed ? was : { ...was, items: pushed, drawn: true },
+    );
   }, [pushed]);
 
   const note = useCallback((itemId: string, said: InboxNote | undefined) => {
@@ -557,16 +617,6 @@ export function useHeldTaskInbox(input: {
       setQueuedOn((standing) =>
         standing.has(itemId) === next.length > 0 ? standing : new Set(queued.current.keys()),
       );
-      const shown = next.map((reply) => reply.shown);
-      setPendingReplies((standing) => {
-        if (shown.length === 0 && !standing.has(itemId)) return standing;
-        const drawn = new Map(standing);
-
-        if (shown.length === 0) drawn.delete(itemId);
-        else drawn.set(itemId, shown);
-
-        return drawn;
-      });
     },
     [],
   );
@@ -581,20 +631,20 @@ export function useHeldTaskInbox(input: {
     if (!held.drawn || (held.taskId ?? null) !== draftsOn) return;
 
     const settled = undelivered.filter((reply) => {
-      const item = held.items.find((each) => each.id === reply.itemId);
+      const item = items.find((each) => each.id === reply.itemId);
 
       if (item === undefined)
         return whole !== undefined && !whole.some((each) => each.id === reply.itemId);
 
       return reply.startsThread === true
-        ? held.items.some((each) => holdsSent(each, reply.key))
+        ? items.some((each) => holdsSent(each, reply.key))
         : holdsSent(item, reply.key);
     });
 
     if (settled.length === 0) return;
     const keys = new Set(settled.map((reply) => reply.key));
     undeliveredReplies.set((now) => now.filter((reply) => !keys.has(reply.key)));
-  }, [held, whole, undelivered, draftsOn]);
+  }, [held, items, whole, undelivered, draftsOn]);
 
   const onAcknowledge = useCallback(
     (item: InboxFields, held?: InboxAcknowledger) => {
@@ -671,6 +721,9 @@ export function useHeldTaskInbox(input: {
   const sendReply = useCallback(
     (item: InboxItem, reply: QueuedReply, taken?: () => void) => {
       requeue(item.id, (was) => [...was, reply]);
+      setReplies(
+        layOverlay(OVERLAY_OWNER.INBOX_REPLY, REPLY_OVERLAY, item.id, { reply: reply.shown }),
+      );
       const askedOn = taskId;
       const keptOn = draftsOn;
       const ours = (each: QueuedReply) => each.params.clientKey === reply.params.clientKey;
@@ -685,12 +738,16 @@ export function useHeldTaskInbox(input: {
           const standing = queued.current.get(item.id) ?? [];
           const behind = standing.slice(standing.findIndex(ours) + 1);
           requeue(item.id, (was) => was.filter((each) => !ours(each) && !behind.includes(each)));
+          const keys = [reply, ...behind].map((each) => each.params.clientKey);
+          setReplies(takeOverlay(REPLY_OVERLAY, item.id, new Set(keys)));
           const unheard = answer.failure === AGENT_CALL_FAILURE.UNANSWERED;
           const why = unheard ? UNHEARD_UNDELIVERED : messageFailureWords(answer.failure);
 
           const lines = [
-            undeliveredOf(reply, keptOn, why),
-            ...behind.map((each) => undeliveredOf(each, keptOn, BEHIND_UNDELIVERED)),
+            undeliveredOf(reply, keptOn, { why, failed: answer }),
+            ...behind.map((each) =>
+              undeliveredOf(each, keptOn, { why: BEHIND_UNDELIVERED, failed: answer }),
+            ),
           ];
 
           undeliveredReplies.set((now) => [
@@ -708,10 +765,14 @@ export function useHeldTaskInbox(input: {
         answered.current.set(item.id, answer.item);
         const key = reply.params.clientKey;
         const message = answer.item.thread?.find((each) => each.clientKey === key);
-
-        if (message !== undefined) {
-          landed.current.set(item.id, [...(landed.current.get(item.id) ?? []), { key, message }]);
-        }
+        setReplies(
+          message === undefined
+            ? takeOverlay(REPLY_OVERLAY, item.id, new Set([key]))
+            : layOverlay<InboxItem, ReplyLaid>(OVERLAY_OWNER.INBOX_REPLY, REPLY_OVERLAY, item.id, {
+                reply: reply.shown,
+                message,
+              }),
+        );
 
         setHeld((standing) =>
           standing.taskId === askedOn
@@ -727,7 +788,7 @@ export function useHeldTaskInbox(input: {
 
   const onMessage = useCallback(
     (item: InboxItem, draft: InboxDraft, taken?: () => void) => {
-      const message = inboxThreadSend(item.thread ?? [], draft);
+      const message = inboxThreadSend(inboxAskingThread(item), draft, readersItem(item, readerId));
 
       if (message === undefined || out.current.has(item.id)) return;
 
@@ -741,7 +802,7 @@ export function useHeldTaskInbox(input: {
       writer.update(draftPlace(item, draftsOn), () => EMPTY_DRAFT);
       sendReply(item, queuedReply(item.id, sent, key), taken);
     },
-    [note, writer, draftsOn, sendReply],
+    [note, writer, draftsOn, sendReply, readerId],
   );
 
   const onRetryUndelivered = useCallback(
@@ -772,7 +833,7 @@ export function useHeldTaskInbox(input: {
   );
 
   const onUndeliveredStart = useCallback(
-    (item: InboxItem, start: UndeliveredStart, why: string) => {
+    (item: InboxItem, start: UndeliveredStart, { why, failed }: Undelivered) => {
       const { text, attachments, clientKey: key } = start;
 
       undeliveredReplies.set((now) => [
@@ -786,6 +847,7 @@ export function useHeldTaskInbox(input: {
           files: attachments.length,
           at: Date.now(),
           why,
+          failed,
           startsThread: true,
         },
       ]);
@@ -813,11 +875,11 @@ export function useHeldTaskInbox(input: {
   }, [held.items, ids]);
 
   const now = useMinute();
-  const board = useMemo(() => inboxBoard(held.items, readerId, now), [held.items, readerId, now]);
+  const board = useMemo(() => inboxBoard(items, readerId, now), [items, readerId, now]);
 
   return {
     board,
-    reading: active && !held.drawn && !failed,
+    reading: (active || byFeed) && !held.drawn && !failed,
     read,
     drawn: held.drawn,
     failed,
@@ -825,6 +887,7 @@ export function useHeldTaskInbox(input: {
     whole,
     sending,
     pendingReplies: pendingShown,
+    sentOn,
     queuedOn,
     undelivered,
     onRetryUndelivered,

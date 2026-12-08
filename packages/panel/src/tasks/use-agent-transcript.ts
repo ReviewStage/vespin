@@ -24,6 +24,8 @@ import {
 } from "@repo/features/agent-wire";
 import type { DeviceLaunchStep, DeviceLaunchUnstarted } from "@repo/features/device-agent-wire";
 import { OLDER_READ, olderAskedHere, olderAskHeldOff } from "@repo/features/older-reads";
+import { SURFACE_FAMILY, SURFACE_PLACEHOLDER, type SurfaceKind } from "@repo/features/surface-open";
+import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   type AppTranscript,
@@ -32,11 +34,19 @@ import {
   OWN_TRANSCRIPT,
 } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { POOL_INDEX, POOL_KIND, type PoolKindRows } from "@repo/host/pool-rows";
+import { WINDOW_READ } from "@repo/host/read-window";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { askAct } from "../act.js";
-import { transcriptQuery, transcriptRetryMutation, useHeld } from "../live-reads.js";
+import { actMutation } from "../act-mutations.js";
+import {
+  poolRowsRetryMutation,
+  transcriptQuery,
+  transcriptRetryMutation,
+  useHeld,
+} from "../live-reads.js";
 import {
   jsonBytes,
   PANEL_SPAN,
@@ -44,6 +54,9 @@ import {
   type PanelSpanAttribute,
   recordPanelSpan,
 } from "../panel-spans.js";
+import { usePoolRows } from "../pool-rows.js";
+import { beginSurfaceOpen, endSurfaceOpen, type SurfaceOpening } from "../surface-open-span.js";
+import { appStateQuery, selectSyncApplied } from "../use-app-state.js";
 import type { AgentRun } from "./agent-model.js";
 
 export type TranscriptOlderReader = (
@@ -101,6 +114,69 @@ export interface AgentTranscriptControl {
 
 const NO_MESSAGES: readonly AgentTranscriptMessage[] = [];
 
+const SELECT_TRANSCRIPTS_APPLIED = selectSyncApplied(SYNC_FAMILY.TRANSCRIPTS.switch);
+
+type PooledTurn = PoolKindRows[typeof POOL_KIND.TURN];
+
+interface Drawing {
+  readonly some: boolean;
+  readonly newest: boolean;
+}
+
+function messagesOfTurns(turns: readonly PooledTurn[]): readonly AgentTranscriptMessage[] {
+  return turns
+    .toSorted((one, other) => one.seq - other.seq)
+    .map(({ agentId: _agentId, call: _call, ...message }) => message);
+}
+
+function useTurnsTranscript(agentId: string, drawn: boolean) {
+  const window = usePoolRows(POOL_KIND.TURN, POOL_INDEX.AGENT, drawn ? agentId : undefined);
+  const turns = window.status === WINDOW_READ.ROWS ? window.rows : undefined;
+
+  const messages = useMemo(
+    () => (turns === undefined ? undefined : messagesOfTurns(turns)),
+    [turns],
+  );
+
+  const olderRead = useMutation(actMutation(ACT_KIND.POOL_ROWS_OLDER));
+  const { mutate: readOlder, isPending, isError } = olderRead;
+  const { mutate: retryRows } = useMutation(poolRowsRetryMutation());
+  const [doneOn, setDoneOn] = useState<readonly PooledTurn[] | undefined>(undefined);
+  const more = turns === undefined || doneOn !== turns;
+
+  const retry = useCallback(
+    () => retryRows({ kind: POOL_KIND.TURN, index: POOL_INDEX.AGENT, value: agentId }),
+    [retryRows, agentId],
+  );
+
+  const loadOlder = useCallback(() => {
+    if (isPending || !more) return;
+    const askedOn = turns;
+    readOlder(
+      { kind: POOL_KIND.TURN, index: POOL_INDEX.AGENT, value: agentId },
+      {
+        onSuccess: (answer) => {
+          if ("more" in answer && !answer.more) setDoneOn(askedOn);
+        },
+      },
+    );
+  }, [readOlder, isPending, more, agentId, turns]);
+
+  return {
+    messages,
+    drawing: {
+      some: messages !== undefined && messages.length > 0,
+      newest: window.status === WINDOW_READ.ROWS && window.settled,
+    },
+    failed: window.status === WINDOW_READ.FAILED,
+    retry,
+    hasOlder: messages !== undefined && messages.length > 0 && more,
+    loadingOlder: isPending,
+    olderFailed: isError,
+    loadOlder,
+  };
+}
+
 const NO_GAPS: readonly AppTranscriptGap[] = [];
 
 const NO_SENDING: readonly SendingMessage[] = [];
@@ -110,8 +186,10 @@ const NO_CALLS: readonly AgentStandingCall[] = [];
 interface HoldTiming {
   readonly startedAt: number;
   readonly held: boolean;
+  readonly opening: SurfaceOpening | undefined;
   painted: boolean;
   caughtUp: boolean;
+  openDrawn: boolean;
   holders: number;
 }
 
@@ -188,6 +266,10 @@ function drawsSome(held: AppTranscript | undefined): held is AppTranscript {
   return held !== undefined && (held.pages > 0 || held.messages.length > 0);
 }
 
+function drawsNewest(held: AppTranscript | undefined): held is AppTranscript {
+  return held?.word?.caughtUp === true;
+}
+
 function useKeyed<Entry, Value>(
   list: readonly Entry[] | undefined,
   entryOf: (entry: Entry) => readonly [string, Value],
@@ -201,12 +283,23 @@ function useKeyed<Entry, Value>(
 export function useAgentTranscript(input: {
   transcript: AgentTranscriptKey;
   shown: boolean;
+  timesOpen?: SurfaceKind | undefined;
   older?: TranscriptOlderReader | undefined;
   onStatus?: ((agentId: string, run: AgentRun) => void) | undefined;
 }): AgentTranscriptControl {
-  const { transcript, shown, onStatus } = input;
+  const { transcript, shown, timesOpen, onStatus } = input;
   const read = useHeld({ ...transcriptQuery(transcript), enabled: shown });
   const held = heldValue(read);
+  const applied = useQuery({ ...appStateQuery, select: SELECT_TRANSCRIPTS_APPLIED }).data === true;
+  const fromDevice = applied && transcript.callId === undefined;
+  const turns = useTurnsTranscript(transcript.agentId, shown && fromDevice);
+
+  const drawing: Drawing = fromDevice
+    ? turns.drawing
+    : { some: drawsSome(held), newest: drawsNewest(held) };
+
+  const drawingNow = useRef(drawing);
+  drawingNow.current = drawing;
   const { mutate: retry } = useMutation(transcriptRetryMutation());
   const word = held?.word;
   const older = input.older ?? windowTranscriptOlder;
@@ -230,12 +323,28 @@ export function useAgentTranscript(input: {
 
     const timed = joinedTiming(key, () => {
       const standing = heldNow.current;
+      const drawn = drawingNow.current;
 
       return {
         startedAt: Date.now(),
         held: drawsSome(standing),
+        opening:
+          timesOpen === undefined
+            ? undefined
+            : beginSurfaceOpen(
+                {
+                  family: SURFACE_FAMILY.TRANSCRIPTS,
+                  kind: timesOpen,
+                  switched: fromDevice,
+                  heldSome: drawn.some,
+                  heldNewest: drawn.newest,
+                  placeholder: drawn.some ? SURFACE_PLACEHOLDER.NONE : SURFACE_PLACEHOLDER.BLANK,
+                },
+                agentId,
+              ),
         painted: false,
         caughtUp: false,
+        openDrawn: false,
         holders: 0,
       };
     });
@@ -247,23 +356,31 @@ export function useAgentTranscript(input: {
 
       if (timing.current === timed) timing.current = undefined;
     };
-  }, [shown, agentId, callId]);
+  }, [shown, agentId, callId, timesOpen, fromDevice]);
 
   useEffect(() => {
     const timed = timing.current;
 
-    if (timed === undefined || !drawsSome(held)) return;
+    if (timed === undefined || fromDevice || !drawsSome(held)) return;
 
     if (!timed.painted) {
       timed.painted = true;
       endHoldSpan(PANEL_SPAN.TRANSCRIPT_FIRST_PAINT, timed, held);
     }
 
-    if (held.word?.caughtUp === true && !timed.caughtUp) {
+    if (drawsNewest(held) && !timed.caughtUp) {
       timed.caughtUp = true;
       endHoldSpan(PANEL_SPAN.TRANSCRIPT_CAUGHT_UP, timed, held);
     }
-  }, [held, shown]);
+  }, [held, shown, fromDevice]);
+
+  useEffect(() => {
+    const timed = timing.current;
+
+    if (timed?.opening === undefined || timed.openDrawn || !drawing.newest) return;
+    timed.openDrawn = true;
+    endSurfaceOpen(timed.opening, (fromDevice ? turns.messages : held?.messages)?.length ?? 0);
+  }, [drawing.newest, fromDevice, turns.messages, held, shown, agentId, callId, timesOpen]);
 
   useEffect(() => {
     if (shown && word !== undefined) latest.current.onStatus?.(agentId, word);
@@ -308,14 +425,19 @@ export function useAgentTranscript(input: {
 
   const { agentId: retriedAgent, callId: retriedCall } = transcript;
 
+  const turnsFailed = fromDevice && turns.failed;
+  const retryTurns = turns.retry;
+
   const onRetry = useCallback(() => {
     const kind = TRANSCRIPT_KIND.AGENT;
+
+    if (turnsFailed) retryTurns();
     retry(
       retriedCall === undefined
         ? { kind, agentId: retriedAgent }
         : { kind, agentId: retriedAgent, callId: retriedCall },
     );
-  }, [retry, retriedAgent, retriedCall]);
+  }, [retry, retriedAgent, retriedCall, turnsFailed, retryTurns]);
 
   const subagentTitles = useKeyed(
     word?.subagentTitles,
@@ -328,9 +450,9 @@ export function useAgentTranscript(input: {
   );
 
   const subagents = useKeyed(word?.subagents, (standing) => [standing.callId, standing] as const);
-  const messages = held?.messages ?? NO_MESSAGES;
+  const messages = (fromDevice ? turns.messages : held?.messages) ?? NO_MESSAGES;
   const neverRead = read.standing === HELD_STANDING.NEVER_FAILED;
-  const failed = held?.failure !== undefined || neverRead;
+  const failed = held?.failure !== undefined || neverRead || turnsFailed;
 
   const writing = word === undefined || (agentAtWork(word.status) && !bootHolds(word.boot?.phase));
 
@@ -347,13 +469,13 @@ export function useAgentTranscript(input: {
     pageStatus: word?.status,
     statusKept: word !== undefined && held?.pages === 0,
     caughtUp: word?.caughtUp ?? false,
-    hasOlder: before !== undefined,
-    loadingOlder,
-    olderFailed,
-    loadOlder,
-    gaps: held?.gaps ?? NO_GAPS,
+    hasOlder: fromDevice ? turns.hasOlder : before !== undefined,
+    loadingOlder: fromDevice ? turns.loadingOlder : loadingOlder,
+    olderFailed: fromDevice ? turns.olderFailed : olderFailed,
+    loadOlder: fromDevice ? turns.loadOlder : loadOlder,
+    gaps: fromDevice ? NO_GAPS : (held?.gaps ?? NO_GAPS),
     readGap,
-    pages: held?.pages ?? 0,
+    pages: fromDevice ? Number(turns.messages !== undefined) : (held?.pages ?? 0),
     pageTitle: word?.title ?? undefined,
     subagentTitles,
     delegations,

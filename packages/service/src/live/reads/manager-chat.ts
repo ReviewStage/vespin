@@ -1,15 +1,16 @@
-import { queryBuilder } from "@repo/database/core/query";
-import { readVisibleAgent } from "@repo/database/models/agent-store";
+import { type DatabaseServices, queryBuilder, type StoreFailure } from "@repo/database/core/query";
+import { readVisibleAgentKind, readVisibleAgentWorkspace } from "@repo/database/models/agent-store";
 import { agentReachableBy } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { member } from "@repo/database/schemas/auth";
 import { chatColumns, chatColumnsOf, inboxMessage } from "@repo/database/schemas/inbox-message";
-import { TOPIC } from "@repo/database/sync/notification";
+import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import {
   agentSync,
   githubPersonalTokenSync,
   githubRepositoryReadSync,
   inboxMessageSync,
+  managerChatPinSync,
   managerChatReactionSync,
   memberSync,
   userSync,
@@ -168,6 +169,7 @@ function asksStatements(userId: string, agentId: string, span: PageSpan) {
 const CHAT_READS = [
   inboxMessageSync,
   managerChatReactionSync,
+  managerChatPinSync,
   agentSync,
   memberSync,
   userSync,
@@ -176,35 +178,50 @@ const CHAT_READS = [
   ...SCOPE_INBOX_READS,
 ];
 
-function admitManager({ userId, id }: { readonly userId: string; readonly id: string }) {
-  return Effect.flatMap(hostedStoreOrUnavailable(readVisibleAgent(userId, id)), (agent) =>
-    Option.isSome(agent) && agent.value.kind === AGENT_KIND.MANAGER
-      ? Effect.void
-      : Effect.fail(HOSTED_REFUSAL.NOT_FOUND),
+export function managerChatTopics({
+  userId,
+  id,
+}: {
+  readonly userId: string;
+  readonly id: string;
+}): Effect.Effect<readonly SyncTopic[], StoreFailure, DatabaseServices> {
+  return Effect.map(
+    readVisibleAgentWorkspace(userId, id),
+    Option.match({
+      onNone: (): readonly SyncTopic[] => [
+        [TOPIC.AGENT, id],
+        [TOPIC.ACCOUNT, userId],
+      ],
+      onSome: (workspaceId): readonly SyncTopic[] => [
+        [TOPIC.AGENT, id],
+        [TOPIC.WORKSPACE_PEOPLE, workspaceId],
+        [TOPIC.ACCOUNT, userId],
+      ],
+    }),
+  );
+}
+
+export function admitManager({ userId, id }: { readonly userId: string; readonly id: string }) {
+  return Effect.flatMap(hostedStoreOrUnavailable(readVisibleAgentKind(userId, id)), (kind) =>
+    Option.contains(kind, AGENT_KIND.MANAGER) ? Effect.void : Effect.fail(HOSTED_REFUSAL.NOT_FOUND),
   );
 }
 
 export const managerChatRead = bindLiveRead(MANAGER_CHAT_READ, {
   reads: CHAT_READS,
-  topics: ({ userId, id }) => [
-    [TOPIC.AGENT, id],
-    [TOPIC.ACCOUNT, userId],
-  ],
+  topics: managerChatTopics,
   statements: ({ userId, id, before, paging, settledRows }) => {
     const span = chatSpan(before, paging, settledRows);
 
     return { messages: messagesStatement(userId, id, span), ...asksStatements(userId, id, span) };
   },
   serve: (_params, _query, request) => Effect.succeed({ settledRows: settledRowsFor(request) }),
-  admit: admitManager,
+  admitBeside: admitManager,
 });
 
 export const managerChatThreadRead = bindLiveRead(MANAGER_CHAT_THREAD_READ, {
   reads: CHAT_READS,
-  topics: ({ userId, id }) => [
-    [TOPIC.AGENT, id],
-    [TOPIC.ACCOUNT, userId],
-  ],
+  topics: managerChatTopics,
   statements: ({ userId, id, root, before, settledRows }) => {
     const spans = threadSpans(id, root, before, settledRows);
 
@@ -228,5 +245,5 @@ export const managerChatThreadRead = bindLiveRead(MANAGER_CHAT_THREAD_READ, {
     };
   },
   serve: (_params, _query, request) => Effect.succeed({ settledRows: settledRowsFor(request) }),
-  admit: admitManager,
+  admitBeside: admitManager,
 });

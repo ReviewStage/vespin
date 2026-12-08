@@ -4,10 +4,12 @@ import { Schema as EffectSchema } from "effect";
 import {
   BILLING_QUERY,
   billingActivityAnswerSchema,
+  billingActivityRequestSchema,
   billingBreakdownAnswerSchema,
   billingDailyUsageAnswerSchema,
   billingMemberUsageAnswerSchema,
   billingMonthRequestSchema,
+  billingRangeRequestSchema,
   billingSessionAnswerSchema,
   billingSessionRequestSchema,
   billingStatusAnswerSchema,
@@ -55,12 +57,12 @@ export const billingContract = {
   tokens: declaredProcedure
     .errors(refuses(HOSTED_API_ERROR.NOT_FOUND))
     .meta(openapi({ method: HTTP_METHOD.GET, path: HOSTED_SERVICE_PATH.BILLING_TOKENS }))
-    .input(billingMonthRequestSchema)
+    .input(billingRangeRequestSchema)
     .output(EffectSchema.flip(billingTokensAnswerSchema)),
   activity: declaredProcedure
     .errors(refuses(HOSTED_API_ERROR.NOT_FOUND))
     .meta(openapi({ method: HTTP_METHOD.GET, path: HOSTED_SERVICE_PATH.BILLING_ACTIVITY }))
-    .input(billingMonthRequestSchema)
+    .input(billingActivityRequestSchema)
     .output(EffectSchema.flip(billingActivityAnswerSchema)),
   setup: declaredProcedure
     .errors(refuses(...SESSION_REFUSALS))

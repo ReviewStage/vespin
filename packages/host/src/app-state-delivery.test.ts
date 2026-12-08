@@ -8,6 +8,7 @@ import {
   appStateDelivery,
   taskListDelivery,
   withAppStateDelivery,
+  withoutPanelReads,
 } from "./app-state.js";
 
 const WORKSPACE = "workspace-1";
@@ -72,5 +73,19 @@ describe("taskListDelivery", () => {
 
     expect(movedRows(base, first)).toEqual([aRenamed]);
     expect(movedRows(base, second)).toEqual([aRenamed, bRenamed]);
+  });
+});
+
+describe("withoutPanelReads", () => {
+  it("hands a side window none of the pool's rows", () => {
+    const held: Partial<AppStateSnapshot> = {
+      version: 1,
+      [LIVE_READ.POOL_ROWS]: { inboxThread: { agent: { "agent-1": { rows: [] } } } },
+    };
+
+    // SAFETY: a side window's document is the held document less the panel's reads, and this one holds only its version and the pool's rows.
+    const side = withoutPanelReads(held as AppStateSnapshot);
+
+    expect(side[LIVE_READ.POOL_ROWS]).toEqual({});
   });
 });

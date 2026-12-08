@@ -4,6 +4,7 @@ import { McpIcon } from "../../face/glyphs.js";
 import { CheckIcon, CloseIcon } from "../../icons/lucide-glyphs.js";
 import { ProductMark } from "../../marks/product-mark.js";
 import { type MarkProvider, PROVIDER_MARK_SIZE, ProviderMark } from "../../marks/provider-mark.js";
+import { AVATAR_OUTLINE, AVATAR_SIZE, Avatar } from "../avatar/avatar.js";
 
 void React;
 
@@ -35,25 +36,53 @@ function partyArt({ provider, mcpClient }: AuthMarkParty): React.JSX.Element {
   return <ProviderMark provider={provider} size={PROVIDER_MARK_SIZE.SLOT} />;
 }
 
+function AuthBadge({ tone }: { tone: LandingTone | undefined }): React.JSX.Element | null {
+  if (tone === undefined) return null;
+  const Glyph = BADGE_GLYPH[tone];
+
+  return (
+    <span
+      className={`ui-auth-badge absolute -right-ui-2 -bottom-ui-2 grid place-items-center size-ui-20 rounded-ui-full shadow-auth-badge ${BADGE_TONE_CLASS[tone]}`}
+      data-tone={tone}
+    >
+      <Glyph />
+    </span>
+  );
+}
+
 export function AuthMark({
   tone,
   ...party
 }: AuthMarkParty & {
   tone?: LandingTone | undefined;
 }): React.JSX.Element {
-  const Glyph = tone === undefined ? undefined : BADGE_GLYPH[tone];
-
   return (
     <span className="ui-auth-ring relative inline-grid place-items-center size-auth-ring box-border border border-border rounded-ui-full bg-surface text-foreground">
       {partyArt(party)}
-      {Glyph === undefined ? null : (
-        <span
-          className={`ui-auth-badge absolute -right-ui-2 -bottom-ui-2 grid place-items-center size-ui-20 rounded-ui-full shadow-auth-badge ${tone === undefined ? "" : BADGE_TONE_CLASS[tone]}`}
-          data-tone={tone}
-        >
-          <Glyph />
-        </span>
-      )}
+      <AuthBadge tone={tone} />
+    </span>
+  );
+}
+
+export function AuthWorkspaceMark({
+  name,
+  src,
+  tone,
+}: {
+  name: string;
+  src?: string | undefined;
+  tone?: LandingTone | undefined;
+}): React.JSX.Element {
+  return (
+    <span className="ui-auth-workspace relative inline-grid">
+      <Avatar
+        name={name}
+        src={src}
+        size={AVATAR_SIZE.PAGE}
+        outline={AVATAR_OUTLINE.TILE}
+        decorative
+      />
+      <AuthBadge tone={tone} />
     </span>
   );
 }

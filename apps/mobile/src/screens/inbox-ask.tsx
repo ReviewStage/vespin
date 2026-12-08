@@ -1,21 +1,13 @@
 import { PRODUCT_KEY_SURFACE } from "@repo/features/analytics";
 import { isAudioType, isVideoType } from "@repo/features/conversation-picture-wire";
-import {
-  ASK_PRESS,
-  askHeadWords,
-  INBOX_BOX_WORDS,
-  RESOLVE,
-  unnamedStep,
-} from "@repo/features/inbox-ask-words";
+import { askHeadWords, INBOX_BOX_WORDS, RESOLVE } from "@repo/features/inbox-ask-words";
 import { type InboxRow, inboxThreadOfRow } from "@repo/features/inbox-digest";
 import {
   doDecision,
   EMPTY_INBOX_DRAFT,
-  fieldValueOf,
   type InboxDraft,
   picksNone,
   shownTicks,
-  stepParts,
   withDoPress,
   withNoneOfThese,
   withPicks,
@@ -42,17 +34,11 @@ import {
 } from "@repo/features/inbox-undelivered";
 import {
   INBOX_ASK,
-  INBOX_BOUNDS,
-  INBOX_FIELD,
   INBOX_OPTION_MEDIA,
-  INBOX_REPLY,
+  type INBOX_REPLY,
   INBOX_STATUS,
-  type InboxField,
   type InboxItem,
   type InboxMessage,
-  type InboxOption,
-  type InboxOptionMedia,
-  type InboxOptionPage,
   knownOptionMedia,
   NONE_OF_THESE,
   openAskOf,
@@ -64,34 +50,35 @@ import { cardTitle } from "@repo/features/plain-words";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   ANSWER_FIELD,
-  type AnswerField,
   type AnswerFieldKind,
   AnswerFields,
   ARCHIVED_SEND_LABEL,
   ASK_GLYPH,
   AskActs,
-  type AskStep,
   archivedChip,
   type BarAction,
   type BarFootItem,
   type BarMenu,
-  CHOICE_MEDIA,
-  type Choice,
   ChoiceList,
-  type ChoiceMedia,
   Composer,
   ComposerFoot,
   ComposerInCard,
+  cardChoice,
+  cardFields,
   composerHead,
   DockChips,
+  decideActs,
+  doActs,
   GLYPH,
   HeldAsk,
   type MessageParts,
   OpenAskCard,
-  type PictureRef,
+  type OptionMediaDoors,
   ResolvableAsk,
+  SettledAskCard,
   StepList,
   SteppedBack,
+  stepOf,
   type ThreadMessage,
   UndeliveredReply as UndeliveredAnswer,
   type UndeliveredLine,
@@ -125,13 +112,6 @@ const THREAD_MORE = { label: "More", symbol: GLYPH.MORE } as const;
 
 const ATTACH_PHOTOS = { label: "Photos", symbol: GLYPH.ATTACH } as const;
 
-const FIELD_KIND = {
-  [INBOX_FIELD.TEXT]: ANSWER_FIELD.TEXT,
-  [INBOX_FIELD.NUMBER]: ANSWER_FIELD.NUMBER,
-  [INBOX_FIELD.SELECT]: ANSWER_FIELD.SELECT,
-  [INBOX_FIELD.BOOLEAN]: ANSWER_FIELD.BOOLEAN,
-} as const satisfies Record<(typeof INBOX_FIELD)[keyof typeof INBOX_FIELD], AnswerFieldKind>;
-
 function typedValue(
   kind: AnswerFieldKind,
   typed: string | boolean,
@@ -144,87 +124,6 @@ function typedValue(
   const number = Number(typed.trim().replace(",", "."));
 
   return Number.isFinite(number) ? number : typed;
-}
-
-export interface OptionMediaDoors {
-  readonly source: (attachmentId: string) => PictureRef | null | undefined;
-  readonly retry: (attachmentId: string) => void;
-  readonly openPage: (page: InboxOptionPage) => void;
-  readonly openLink: (address: string) => void;
-  readonly openVideoElsewhere: () => void;
-  readonly repository: string | null | undefined;
-}
-
-const PICTURE_WORD = "Picture";
-const RECORDING_WORD = "Recording";
-const SOUND_CLIP_WORD = "Sound clip";
-
-function cardMedia(piece: InboxOptionMedia, doors: OptionMediaDoors): ChoiceMedia {
-  switch (piece.type) {
-    case INBOX_OPTION_MEDIA.FILE: {
-      const recording = isVideoType(piece.mediaType);
-      const source = doors.source(piece.attachmentId);
-
-      if (isAudioType(piece.mediaType)) {
-        return {
-          kind: CHOICE_MEDIA.AUDIO,
-          title: piece.caption ?? SOUND_CLIP_WORD,
-          source,
-          onRetry: () => doors.retry(piece.attachmentId),
-        };
-      }
-
-      return {
-        kind: recording ? CHOICE_MEDIA.VIDEO : CHOICE_MEDIA.PICTURE,
-        title: piece.caption ?? (recording ? RECORDING_WORD : PICTURE_WORD),
-        caption: piece.caption,
-        source,
-        onRetry: () => doors.retry(piece.attachmentId),
-        onOpen: recording ? doors.openVideoElsewhere : undefined,
-      };
-    }
-
-    case INBOX_OPTION_MEDIA.PAGE:
-      return {
-        kind: CHOICE_MEDIA.PAGE,
-        title: piece.title,
-        onOpen: () => doors.openPage(piece),
-      };
-    case INBOX_OPTION_MEDIA.LINK:
-      return {
-        kind: CHOICE_MEDIA.LINK,
-        title: piece.label ?? piece.url,
-        onOpen: () => doors.openLink(piece.url),
-      };
-  }
-}
-
-function cardChoice(option: InboxOption, doors: OptionMediaDoors): Choice {
-  const media = knownOptionMedia(option).map((piece) => cardMedia(piece, doors));
-
-  return { label: option.label, detail: option.detail, media };
-}
-
-function stepOf(step: string, at: number): AskStep {
-  const { say, fences } = stepParts(step);
-
-  return { words: say === "" ? unnamedStep(at) : say, code: fences.map((fence) => fence.code) };
-}
-
-function cardFields(fields: readonly InboxField[], draft: InboxDraft): readonly AnswerField[] {
-  return fields.map((field) => {
-    const value = fieldValueOf(draft, field.label);
-
-    return {
-      kind: FIELD_KIND[field.type],
-      label: field.label,
-      required: field.required === true,
-      value: Predicate.isBoolean(value) ? value : value === undefined ? "" : String(value),
-      options: field.options,
-      recommended: field.recommended,
-      maxLength: INBOX_BOUNDS.MAX_FIELD_VALUE_CHARS,
-    };
-  });
 }
 
 export function openAskFiles(item: InboxItem) {
@@ -283,7 +182,13 @@ function OpenAskControls({
   if (ask === undefined || !controlsStand(item)) return null;
 
   return (
-    <ResolvableAsk resolve={{ label: RESOLVE, onPress: answer.resolve }}>
+    <ResolvableAsk
+      head={{
+        glyph: ASK_GLYPH[ask.type],
+        words: askHeadWords(ask, ask.type === INBOX_ASK.DO ? shownTicks(ask, draft) : undefined),
+      }}
+      resolve={{ label: RESOLVE, onPress: answer.resolve }}
+    >
       <AskControls
         item={item}
         ask={ask}
@@ -337,7 +242,7 @@ function AskControls({
         recommended={recommended}
         picked={picks}
         multiple={ask.multiple === true}
-        title={ask.multiple === true ? askHeadWords(ask, undefined) : undefined}
+        title={inPlace && ask.multiple === true ? askHeadWords(ask, undefined) : undefined}
         onChange={pick}
         repository={doors.repository}
         onOpenLink={doors.openLink}
@@ -355,29 +260,12 @@ function AskControls({
 
     if (!decideButtons(ask)) return rows;
 
-    return (
-      <AskActs
-        rows={rows}
-        acts={ask.options.map((option, at) => {
-          const picked = picks.includes(option.label);
-
-          return {
-            label: option.label,
-            symbol: at === 0 ? GLYPH.CHECK : GLYPH.UNDO,
-            pressed: picked,
-            recommended: recommended.includes(option.label),
-            onPress: () => pick(picked ? [] : [option.label]),
-          };
-        })}
-      />
-    );
+    return <AskActs rows={rows} acts={decideActs(ask, picks, pick)} />;
   }
 
   if (ask.type === INBOX_ASK.DO) {
     const press = (reply: typeof INBOX_REPLY.DONE | typeof INBOX_REPLY.NOT_DONE) =>
       sends ? answer.send({ ...draft, press: reply }) : onDraft(withDoPress(ask, draft, reply));
-
-    const decision = doDecision(ask, draft);
 
     return (
       <StepList
@@ -386,21 +274,7 @@ function AskControls({
         onToggle={(at) => onDraft(withStep(ask, draft, at))}
         repository={doors.repository}
         onOpenLink={doors.openLink}
-        acts={[
-          {
-            label: ASK_PRESS.DONE,
-            symbol: GLYPH.CHECK,
-            pressed: decision === INBOX_REPLY.DONE,
-            onPress: () => press(INBOX_REPLY.DONE),
-          },
-          {
-            label: ASK_PRESS.NOT_DONE,
-            symbol: GLYPH.UNDO,
-            quiet: true,
-            pressed: decision === INBOX_REPLY.NOT_DONE,
-            onPress: () => press(INBOX_REPLY.NOT_DONE),
-          },
-        ]}
+        acts={doActs(doDecision(ask, draft), press)}
       />
     );
   }
@@ -418,55 +292,6 @@ function AskControls({
       }}
     />
   );
-}
-
-function SettledAskCard({
-  ask,
-  draft,
-  title,
-  links,
-  doors,
-}: {
-  readonly ask: InboxKnownAsk;
-  readonly draft: InboxDraft;
-  readonly title: string;
-  readonly links: Pick<OptionMediaDoors, "repository" | "openLink">;
-  readonly doors?: OptionMediaDoors | undefined;
-}): ReactNode {
-  const linked = { repository: links.repository, onOpenLink: links.openLink };
-
-  if (ask.type === INBOX_ASK.DECIDE) {
-    return (
-      <ChoiceList
-        choices={ask.options.map((option) =>
-          doors === undefined
-            ? { label: option.label, detail: option.detail }
-            : cardChoice(option, doors),
-        )}
-        recommended={recommendedLabels(ask)}
-        picked={draft.choices}
-        multiple={ask.multiple === true}
-        none={
-          optionsCarryMedia(ask) ? { label: NONE_OF_THESE, picked: picksNone(draft) } : undefined
-        }
-        {...linked}
-      />
-    );
-  }
-
-  if (ask.type === INBOX_ASK.DO) {
-    return (
-      <StepList
-        steps={ask.steps.length === 0 ? [{ words: title, code: [] }] : ask.steps.map(stepOf)}
-        ticked={draft.steps ?? []}
-        {...linked}
-      />
-    );
-  }
-
-  if (ask.fields === undefined) return null;
-
-  return <AnswerFields fields={cardFields(ask.fields, draft)} />;
 }
 
 interface AnsweredParts {
@@ -497,7 +322,7 @@ export function answeredParts(
       ),
     values: answered === undefined ? message.values : undefined,
     stamp:
-      stamp === undefined || answered?.stamped === false
+      stamp === undefined || answered !== undefined
         ? undefined
         : { words: stamp.words, ahead: stamp.tone === ANSWER_TONE.AHEAD },
   };

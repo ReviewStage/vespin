@@ -63,26 +63,3 @@ export const claudeBrokenSessions = pgTable(
   },
   (table) => [primaryKey({ columns: [table.conversationId, table.sessionId] })],
 );
-
-export const claudeSessionMarkBackfill = pgTable(
-  "claude_session_mark_backfill",
-  {
-    conversationId: uuid("conversation_id").notNull(),
-    projectKey: text("project_key").notNull(),
-    sessionId: text("session_id").notNull(),
-    newest: bigint("newest", { mode: "number" }).notNull(),
-    markedThrough: bigint("marked_through", { mode: "number" }).notNull().default(0),
-  },
-  (table) => [
-    primaryKey({ columns: [table.conversationId, table.projectKey, table.sessionId] }),
-    index("claude_session_mark_backfill_newest_idx").on(table.newest),
-  ],
-);
-
-export const claudeSessionMarkScan = pgTable("claude_session_mark_scan", {
-  scan: text("scan").primaryKey(),
-  afterConversationId: uuid("after_conversation_id").notNull(),
-  afterProjectKey: text("after_project_key").notNull(),
-  afterSessionId: text("after_session_id").notNull(),
-  done: boolean("done").notNull().default(false),
-});

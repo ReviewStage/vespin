@@ -11,22 +11,23 @@ import {
 } from "@repo/features/task-section-wire";
 import { and, asc, count, eq, or, type SQL, sql } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
-import { DateTime, Effect, Option, Schema } from "effect";
+import { Data, DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
-import { Database } from "../core/query.js";
+import { Database, type DatabaseServices } from "../core/query.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { agentTable } from "../schemas/agent.js";
 import { task } from "../schemas/task.js";
 import { agentSectionEntry, taskSection, taskSectionEntry } from "../schemas/task-section.js";
 import { lockAccount } from "./account-store.js";
 import { InstantColumnSchema } from "./columns.js";
-import type { TaskStoreEffect } from "./task-store.js";
+import type { TaskStoreEffect, TaskStoreFailure } from "./task-store.js";
 import {
   agentVisibleTo,
   isWorkspaceMember,
   taskReachableBy,
   workspaceReachableBy,
 } from "./workspace-store.js";
+import { writeReceiptKept } from "./write-receipts.js";
 
 const SectionRowSchema = Schema.Struct({
   id: Schema.String,
@@ -394,6 +395,14 @@ const deleteEntry = SqlSchema.findAll({
 
 type Applied = Option.Option<string | undefined>;
 
+export class TaskSectionIdTaken extends Data.TaggedError("TaskSectionIdTaken") {}
+
+type SectionCreateEffect<A> = Effect.Effect<
+  A,
+  TaskStoreFailure | TaskSectionIdTaken,
+  DatabaseServices
+>;
+
 function done(rows: readonly Written[]): Applied {
   return Option.some(rows[0]?.txid);
 }
@@ -446,7 +455,7 @@ export function listTaskSections(userId: string): TaskStoreEffect<TaskSections> 
 function createSection(
   userId: string,
   write: Extract<TaskSectionWrite, { kind: typeof TASK_SECTION_WRITE.CREATE }>,
-): TaskStoreEffect<Applied> {
+): SectionCreateEffect<Applied> {
   return Effect.gen(function* () {
     if (Option.isSome(yield* findSection({ userId, id: write.id }))) return UNCHANGED;
 
@@ -465,7 +474,13 @@ function createSection(
       now,
     });
 
-    return Option.isSome(yield* findSection({ userId, id: write.id })) ? done(written) : REFUSED;
+    const own = Option.isSome(yield* findSection({ userId, id: write.id }));
+
+    if (written.length > 0) return own ? done(written) : REFUSED;
+
+    if (!own) return yield* new TaskSectionIdTaken();
+
+    return UNCHANGED;
   });
 }
 
@@ -531,7 +546,7 @@ function sectionTaken(
   });
 }
 
-function applyWrite(userId: string, write: TaskSectionWrite): TaskStoreEffect<Applied> {
+function applyWrite(userId: string, write: TaskSectionWrite): SectionCreateEffect<Applied> {
   switch (write.kind) {
     case TASK_SECTION_WRITE.CREATE:
       return createSection(userId, write);
@@ -574,8 +589,16 @@ function applyWrite(userId: string, write: TaskSectionWrite): TaskStoreEffect<Ap
 
 export function writeTaskSections(
   userId: string,
+  write: Exclude<TaskSectionWrite, { kind: typeof TASK_SECTION_WRITE.CREATE }>,
+): TaskStoreEffect<Option.Option<TaskSectionsWritten>>;
+export function writeTaskSections(
+  userId: string,
   write: TaskSectionWrite,
-): TaskStoreEffect<Option.Option<TaskSectionsWritten>> {
+): SectionCreateEffect<Option.Option<TaskSectionsWritten>>;
+export function writeTaskSections(
+  userId: string,
+  write: TaskSectionWrite,
+): SectionCreateEffect<Option.Option<TaskSectionsWritten>> {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
@@ -585,6 +608,7 @@ export function writeTaskSections(
         if (Option.isNone(applied)) return Option.none();
         const sections = yield* listTaskSections(userId);
         const txid = applied.value;
+        yield* writeReceiptKept;
 
         return Option.some(txid === undefined ? sections : { ...sections, txid });
       }),

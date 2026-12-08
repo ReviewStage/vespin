@@ -704,6 +704,13 @@
       "flows": ["pull-request-chip", "keep", "message-menu"]
     },
     {
+      "paths": [
+        "apps/mobile/modules/native-interactions/ios/WorkingBreath.swift",
+        "packages/ui-native/src/mark-look.ts"
+      ],
+      "flows": ["answer", "thread-latest", "agent", "transcript-open"]
+    },
+    {
       "paths": ["packages/ui-native/src/row-preview-model.ts"],
       "flows": ["pull-request-chip", "parent-row-menu"]
     },
@@ -858,6 +865,28 @@
     {
       "paths": ["packages/ui-native/src/new-above.tsx"],
       "flows": ["lists-new-above", "inbox-feed", "inbox-feed-landing-focus", "home-first-read"]
+    },
+    {
+      "paths": [
+        "patches/@tanstack__db-sqlite-persistence-core",
+        "patches/@tanstack__expo-db-sqlite-persistence"
+      ],
+      "flows": ["inbox", "inbox-feed", "inbox-feed-open", "inbox-feed-large"]
+    },
+    {
+      "paths": [
+        "packages/host/src/local-copy.ts",
+        "packages/host/src/local-database.ts",
+        "packages/host/src/kept-parking.ts",
+        "packages/host/src/kept-words.ts",
+        "apps/mobile/src/host/expo-sqlite-driver.ts",
+        "apps/mobile/src/host/device-seams.ts",
+        "apps/mobile/src/host/file-protection.ts",
+        "apps/mobile/src/file-protection-module.ts",
+        "apps/mobile/src/kept-open",
+        "apps/mobile/modules/file-protection/"
+      ],
+      "flows": ["inbox", "inbox-feed", "inbox-feed-open", "inbox-feed-large", "inbox-background"]
     },
     {
       "paths": ["patches/@expo__ui@"],

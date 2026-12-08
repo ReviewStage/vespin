@@ -17,6 +17,7 @@
     "./app-state-reads": "./src/app-state-reads.js",
     "./inbox-rows": "./src/inbox-rows.js",
     "./inbox-thread-standing": "./src/inbox-thread-standing.js",
+    "./pool-rows": "./src/pool-rows.js",
     "./read-window": "./src/read-window.js",
     "./held-read": "./src/held-read.js",
     "./fixture-stage": "./src/fixture-stage.js",
@@ -40,6 +41,9 @@
     "./task-code-worker": "./src/task-code-worker.js",
     "./mirror-match-remote": "./src/mirror-match-remote.js",
     "./mirror-match-worker": "./src/mirror-match-worker.js",
+    "./kept-sqlite": "./src/kept-sqlite.js",
+    "./kept-sqlite-remote": "./src/kept-sqlite-remote.js",
+    "./kept-sqlite-worker": "./src/kept-sqlite-worker.js",
     "./process-asking": "./src/process-asking.js",
     "./follow-stream": "./src/follow-stream.js",
     "./local-database": "./src/local-database.js",
@@ -47,7 +51,8 @@
     "./local-rows": "./src/local-rows.js",
     "./task-list-following": "./src/task-list-following.js",
     "./task-list-row-readers": "./src/task-list-row-readers.js",
-    "./task-list-windows": "./src/task-list-windows.js"
+    "./task-list-windows": "./src/task-list-windows.js",
+    "./sync-switches": "./src/sync-switches.js"
   },
   "types": "./src/index.ts",
   "scripts": {
@@ -72,6 +77,7 @@
     "@shikijs/langs": "4.6.0",
     "@shikijs/themes": "4.6.0",
     "@tanstack/db": "catalog:",
+    "@tanstack/db-sqlite-persistence-core": "catalog:",
     "effect": "catalog:",
     "shiki": "4.6.0"
   },

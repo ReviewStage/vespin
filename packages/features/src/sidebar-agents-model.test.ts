@@ -49,7 +49,7 @@ const AGENTS = [
   listed("teammate's", 8, { status: AGENT_STATUS.RUNNING, startedBy: TEAMMATE }),
 ];
 
-it("stands each agent once: the Chief first, then Pinned, sections, Managers with the agents they hold, and the reader's other open agents", () => {
+it("stands each agent once: the Chief first, then Pinned, sections, Managers with the agents they hold, and the reader's other unarchived agents", () => {
   const list = sidebarAgentList({
     workspaceId: WORKSPACE_ID,
     agents: AGENTS,
@@ -67,12 +67,6 @@ it("stands each agent once: the Chief first, then Pinned, sections, Managers wit
     sort: MANAGER_SORT.CREATED,
     taskById: new Map(),
     readerId: READER.userId,
-    holds: {
-      unread: () => false,
-      waiting: new Set(),
-      pullRequestOpen: new Set(),
-      shown: undefined,
-    },
   });
 
   const titles = (agents: readonly ListedAgent[]) => agents.map((agent) => agent.title);
@@ -90,7 +84,7 @@ it("stands each agent once: the Chief first, then Pinned, sections, Managers wit
     sections: [["Experiments", ["triage"]]],
     managers: ["release"],
     underRelease: ["invites"],
-    other: ["digest"],
+    other: ["settled", "digest"],
   });
 });
 

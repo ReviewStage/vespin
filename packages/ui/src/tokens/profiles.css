@@ -36,10 +36,10 @@
   --ui-page-inset: var(--ui-space-48);
   --ui-page-inset-narrow: var(--ui-space-24);
   --ui-list-gap: var(--ui-space-2);
-  --ui-sidebar-row-height: var(--ui-touch-target);
+  --ui-sidebar-row-height: var(--ui-control-height);
   --ui-sidebar-text-size: 14px;
-  --ui-sidebar-row-gap: var(--ui-space-4);
-  --ui-sidebar-places-gap: var(--ui-space-4);
+  --ui-sidebar-row-gap: var(--ui-list-gap);
+  --ui-sidebar-places-gap: var(--ui-list-gap);
   --ui-sidebar-group-gap: var(--ui-section-gap);
   --ui-sidebar-row-radius: var(--ui-radius-6);
   --ui-sidebar-row-inset: var(--ui-list-inset);

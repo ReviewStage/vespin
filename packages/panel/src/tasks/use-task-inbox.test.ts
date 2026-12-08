@@ -1,25 +1,46 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
+import { CALL_FAULT } from "@repo/features";
 import {
+  AGENT_CALL_FAILURE,
   type AgentInboxMessagedView,
   type AgentInboxMessageParams,
   INBOX_SCOPE_KIND,
 } from "@repo/features/agent-view";
+import { FAILURE_FACT } from "@repo/features/failure-facts";
+import { inboxRowOf } from "@repo/features/inbox-digest";
 import { EMPTY_INBOX_DRAFT } from "@repo/features/inbox-draft";
 import {
+  INBOX_ASK,
+  INBOX_ASK_STATUS,
   INBOX_MESSAGE_AUTHOR,
+  INBOX_REPLY,
   INBOX_STATUS,
   INBOX_WIRE_VERSION,
   type InboxItem,
 } from "@repo/features/inbox-wire";
-import { act, createElement } from "react";
+import { INBOX_SENDING, inboxSendingDrawn } from "@repo/features/inbox-writes";
+import { LIVE_READ } from "@repo/features/live-wire";
+import { type ShownFailureSentry, sendShownFailure } from "@repo/features/shown-failure";
+import { ACT_KIND } from "@repo/host/acts";
+import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
+import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test, vi } from "vitest";
 import { useDraftsOwner } from "../composer-drafts.js";
-import { handHostReads } from "../testing/app-state.js";
-import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
+import { installShownFailureReporter } from "../failure-report.js";
+import { LiveReadSubscription } from "../live-reads.js";
+import { fakeActPort, fakeAppBridge, heldUntilClosed } from "../testing/app-bridge.js";
+import { handHostReads, signedInAs } from "../testing/app-state.js";
+import {
+  settleQueries,
+  testQueryClientNow,
+  withQueryClient,
+  writeAppState,
+} from "../testing/copy-feedback.js";
 import { agentsControl } from "../testing/tasks-control.js";
+import { HeldReplies } from "./held-reply.js";
 import { pendingRepliesOn, type TaskInboxControl, useTaskInbox } from "./use-task-inbox.js";
 
 const TASK = "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
@@ -137,7 +158,7 @@ async function answeredReply() {
   await settle();
   assert.deepEqual(drawn().at(-1), WORDS, "the reply stands as the service answered it");
 
-  return { reads, drawn, landed };
+  return { reads, drawn, landed, inbox: () => control ?? assert.fail("the card read its inbox") };
 }
 
 test("a reply the service took stays on its thread, once, while the account's feed moves before it holds the reply, as the feed's card reads it", async () => {
@@ -157,6 +178,33 @@ test("a reply the service took stays on its thread, once, while the account's fe
     drawn(),
     [ITEM.thread?.[0]?.text, WORDS],
     "once the feed holds it, it stands once",
+  );
+});
+
+test("a reply the service took stays drawn as sent on its item as another read still carries it without the reply, until the feed holds it", async () => {
+  const { reads, inbox, landed } = await answeredReply();
+
+  const drawnOver = (item: InboxItem) => {
+    const sent = inbox().sentOn(item);
+
+    return {
+      thread: (sent.thread ?? []).map((message) => message.text),
+      sending: pendingRepliesOn(inbox().pendingReplies, sent).map((reply) => reply.text),
+    };
+  };
+
+  assert.deepEqual(
+    drawnOver(ITEM),
+    { thread: [ITEM.thread?.[0]?.text, WORDS], sending: [] },
+    "the reply stands as sent over a read that has yet to hold it",
+  );
+
+  act(() => reads.deliverItems(feedOf(landed)));
+  await settle();
+  assert.deepEqual(
+    drawnOver(ITEM),
+    { thread: [ITEM.thread?.[0]?.text], sending: [] },
+    "once the feed holds it, it is let go of, so no stale read draws it again",
   );
 });
 
@@ -185,4 +233,258 @@ test("a reply the service took is not drawn again on its item once the item left
   act(() => reads.deliverItems(feedOf(back)));
   await settle();
   assert.deepEqual(drawn(), [later], "the item stands as the feed carries it");
+});
+
+interface Told {
+  readonly issues: unknown[];
+  readonly lines: unknown[];
+}
+
+function recordingSentry(told: Told): ShownFailureSentry {
+  return {
+    captureException: (_error, hint) => {
+      told.issues.push(hint.captureContext.tags["failure.code"]);
+
+      return "";
+    },
+    logger: {
+      warn: (_message, attributes) => told.lines.push(attributes["failure.code"]),
+      error: (_message, attributes) => told.lines.push(attributes["failure.code"]),
+    },
+    getActiveSpan: () => undefined,
+    getCurrentScope: () => ({
+      getPropagationContext: () => ({ traceId: "0af7651916cd43dd8448eb211c80319c" }),
+    }),
+  };
+}
+
+test.each([
+  {
+    on: "a refusal the service named",
+    answer: { failure: AGENT_CALL_FAILURE.NOT_FOUND },
+    code: AGENT_CALL_FAILURE.NOT_FOUND,
+  },
+  {
+    on: "a call the network dropped",
+    answer: {
+      failure: AGENT_CALL_FAILURE.UNANSWERED,
+      cause: { _tag: FAILURE_FACT.HOSTED_UNANSWERED, fault: CALL_FAULT.NETWORK },
+    },
+    code: AGENT_CALL_FAILURE.UNANSWERED,
+  },
+])(
+  "a reply not delivered for $on reports that failure, and opens no issue",
+  async ({ answer, code }) => {
+    handHostReads({ items: feedOf(ITEM) });
+    const told: Told = { issues: [], lines: [] };
+
+    const uninstall = installShownFailureReporter(
+      (report) => sendShownFailure(recordingSentry(told), report),
+      testQueryClientNow(),
+    );
+
+    const agents = agentsControl({
+      agentIds: [AGENT],
+      messageInbox: () => Promise.resolve(answer),
+    });
+
+    let control: TaskInboxControl | undefined;
+
+    function Card() {
+      useDraftsOwner(undefined);
+
+      const inbox = useTaskInbox({
+        taskId: TASK,
+        shown: false,
+        waiting: false,
+        readerId: READER.userId,
+        agents,
+      });
+
+      control = inbox;
+
+      return createElement(HeldReplies, { inbox, item: ITEM, readerId: READER.userId });
+    }
+
+    try {
+      const root = createRoot(document.body.appendChild(document.createElement("div")));
+      roots.push(root);
+      act(() => root.render(withQueryClient(createElement(Card))));
+      await settle();
+
+      act(() => control?.onMessage(ITEM, { ...EMPTY_INBOX_DRAFT, note: WORDS }));
+      await settle();
+    } finally {
+      uninstall();
+    }
+
+    assert.deepEqual(told.lines, [code]);
+    assert.deepEqual(told.issues, []);
+  },
+);
+
+const KEPT_ACCOUNT = { id: READER.userId, email: "dana@example.com", name: READER.name };
+
+function keepOnDevice(items: readonly InboxItem[] | undefined): void {
+  writeAppState({
+    ...signedInAs(KEPT_ACCOUNT),
+    [LIVE_READ.INBOX_ITEMS]: { rows: { [INBOX_SCOPE_KIND.TASK]: {} }, stored: true },
+    [LIVE_READ.POOL_ROWS]:
+      items === undefined
+        ? {}
+        : {
+            [POOL_KIND.INBOX_THREAD]: {
+              [POOL_INDEX.WHOLE]: {
+                [KEPT_ACCOUNT.id]: {
+                  rows: items.map((item) => ({ ...inboxRowOf(item), taskId: null })),
+                },
+              },
+            },
+          },
+  });
+}
+
+async function ownKeptInbox(
+  agents: ReturnType<typeof agentsControl>,
+  kept: readonly InboxItem[] | undefined,
+) {
+  fakeAppBridge({});
+  testQueryClientNow().clear();
+  fakeActPort({ [ACT_KIND.POOL_ROWS_FOLLOW]: () => heldUntilClosed(() => undefined) });
+  keepOnDevice(kept);
+
+  let control: TaskInboxControl | undefined;
+
+  function Card() {
+    useDraftsOwner(undefined);
+    control = useTaskInbox({
+      taskId: undefined,
+      agentId: AGENT,
+      shown: true,
+      waiting: false,
+      readerId: READER.userId,
+      agents,
+    });
+
+    return null;
+  }
+
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  roots.push(root);
+  await act(async () => {
+    root.render(
+      withQueryClient(
+        createElement(Fragment, null, createElement(LiveReadSubscription), createElement(Card)),
+      ),
+    );
+  });
+  await settle();
+
+  return () => control ?? assert.fail("the card read its inbox");
+}
+
+test("an agent's own Inbox, on a session that keeps the Inbox on the device, draws the agent's kept threads", async () => {
+  const inbox = await ownKeptInbox(agentsControl({ agentIds: [AGENT] }), [ITEM]);
+
+  assert.deepEqual(
+    inbox().board.open.map((item) => item.id),
+    [ITEM.id],
+  );
+});
+
+test("a reply the service took is not laid as the whole thread of a thread kept on the device as its digest", async () => {
+  const answers: ((answer: AgentInboxMessagedView) => void)[] = [];
+  const sent: AgentInboxMessageParams[] = [];
+
+  const inbox = await ownKeptInbox(
+    agentsControl({
+      agentIds: [AGENT],
+      messageInbox: (params) => {
+        sent.push(params);
+
+        return new Promise((resolve) => answers.push(resolve));
+      },
+    }),
+    [ITEM],
+  );
+
+  const kept = inbox().board.open[0] ?? assert.fail("the kept thread");
+  act(() => inbox().onMessage(kept, { ...EMPTY_INBOX_DRAFT, note: WORDS }));
+  await settle();
+
+  const landed: InboxItem = {
+    ...ITEM,
+    updatedAt: 5_000,
+    thread: [
+      ...(ITEM.thread ?? []),
+      {
+        id: "e1b2c3d4-0000-4000-8000-000000000031",
+        author: INBOX_MESSAGE_AUTHOR.MEMBER,
+        member: READER,
+        text: WORDS,
+        clientKey: sent[0]?.clientKey ?? assert.fail("the reply is sent"),
+        createdAt: 5_000,
+      },
+    ],
+  };
+
+  await act(async () => answers[0]?.({ item: landed }));
+  await settle();
+  keepOnDevice([landed]);
+  await settle();
+
+  assert.equal(inbox().board.open[0]?.thread, undefined);
+});
+
+test("an agent's own Inbox kept on the device reads until its feed answers, then stands read with none of the agent's threads", async () => {
+  const inbox = await ownKeptInbox(agentsControl({ agentIds: [AGENT] }), undefined);
+  const before = inbox().reading;
+
+  keepOnDevice([{ ...ITEM, agentId: "agent-elsewhere" }]);
+  await settle();
+
+  assert.deepEqual(
+    { before, after: inbox().reading, open: inbox().board.open.length },
+    { before: true, after: false, open: 0 },
+  );
+});
+
+test("an answer drawn on its thread before the service takes it stands once, never again as sending", () => {
+  const question = ITEM.thread?.[0] ?? assert.fail("the question");
+
+  const asking: InboxItem = {
+    ...ITEM,
+    needsReply: true,
+    thread: [
+      {
+        ...question,
+        ask: {
+          type: INBOX_ASK.DECIDE,
+          options: [{ label: "Raise it" }, { label: "Keep it" }],
+          status: INBOX_ASK_STATUS.OPEN,
+        },
+      },
+    ],
+  };
+
+  const answers = { ask: question.id, reply: INBOX_REPLY.CHOSE, choices: ["Raise it"] };
+  const key = "e1b2c3d4-0000-4000-8000-000000000041";
+
+  const drawn = inboxSendingDrawn(
+    asking,
+    [{ kind: INBOX_SENDING.REPLY, key, text: WORDS, answers, at: 2_000 }],
+    READER,
+  );
+
+  const pending = new Map([
+    [asking.id, [{ key, text: WORDS, attachments: [], answers, at: 2_000 }]],
+  ]);
+
+  assert.deepEqual(
+    [
+      ...(drawn.thread ?? []).map((message) => message.text),
+      ...pendingRepliesOn(pending, drawn).map((reply) => reply.text),
+    ].filter((words) => words === WORDS),
+    [WORDS],
+  );
 });

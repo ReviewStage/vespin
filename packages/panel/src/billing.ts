@@ -1,4 +1,5 @@
 import type { BillingDailyUsageAnswer, BillingStatusAnswer } from "@repo/features/billing-wire";
+import type { DayRange } from "@repo/features/day-range";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
@@ -65,18 +66,14 @@ export function billingBreakdownQuery(
   });
 }
 
-export function billingTokensQuery(
-  workspaceId: string,
-  month: string | undefined,
-  manages: boolean,
-) {
+function rangeAsked(workspaceId: string, range: DayRange | undefined) {
+  return range === undefined ? { workspaceId } : { workspaceId, from: range.from, to: range.to };
+}
+
+export function billingTokensQuery(workspaceId: string, range: DayRange, manages: boolean) {
   return queryOptions({
-    queryKey: [QUERY_ROOT.WORKSPACE_BILLING_TOKENS, workspaceId, month ?? null, manages],
-    queryFn: () =>
-      askAct(
-        ACT_KIND.WORKSPACE_BILLING_TOKENS,
-        month === undefined ? { workspaceId } : { workspaceId, month },
-      ),
+    queryKey: [QUERY_ROOT.WORKSPACE_BILLING_TOKENS, workspaceId, range.from, range.to, manages],
+    queryFn: () => askAct(ACT_KIND.WORKSPACE_BILLING_TOKENS, rangeAsked(workspaceId, range)),
     retry: false,
     refetchOnWindowFocus: true,
     placeholderData: keepPreviousData,
@@ -85,15 +82,25 @@ export function billingTokensQuery(
 
 export function billingActivityQuery(
   workspaceId: string,
-  month: string | undefined,
+  range: DayRange | undefined,
   manages: boolean,
+  member?: string | undefined,
 ) {
+  const asked = rangeAsked(workspaceId, range);
+
   return queryOptions({
-    queryKey: [QUERY_ROOT.WORKSPACE_BILLING_ACTIVITY, workspaceId, month ?? null, manages],
+    queryKey: [
+      QUERY_ROOT.WORKSPACE_BILLING_ACTIVITY,
+      workspaceId,
+      range?.from ?? null,
+      range?.to ?? null,
+      manages,
+      member ?? null,
+    ],
     queryFn: () =>
       askAct(
         ACT_KIND.WORKSPACE_BILLING_ACTIVITY,
-        month === undefined ? { workspaceId } : { workspaceId, month },
+        member === undefined ? asked : { ...asked, userId: member },
       ),
     retry: false,
     refetchOnWindowFocus: true,

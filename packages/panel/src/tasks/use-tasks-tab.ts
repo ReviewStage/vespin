@@ -112,7 +112,6 @@ import {
 } from "../task-list-collections.js";
 import type { TaskRoute } from "../task-route.js";
 import { useToast } from "../toast.js";
-import { appStateIn } from "../use-app-state.js";
 import { useVersionHistoryRoute } from "../version-history-route.js";
 import {
   type HomeRoute,
@@ -147,7 +146,7 @@ import {
 import {
   COLUMN,
   type Column,
-  type ColumnKeys,
+  type ColumnKeysHeard,
   pressTab,
   TAB_PRESS,
   useColumnKeys,
@@ -272,6 +271,7 @@ export interface TasksControl {
   workspaces: readonly Workspace[];
   workspace: Workspace | undefined;
   onChooseWorkspace: (workspaceId: string) => void;
+  onStepIn: (workspaceId: string, to: Place) => void;
   onLeftWorkspace: (workspaceId: string) => void;
   activeTaskId: string | undefined;
   boundFor: string | undefined;
@@ -298,7 +298,7 @@ export interface TasksControl {
   onShowAgent: (taskId: string, agentId: string) => void;
   onShowColumnTab: (taskId: string, tab: MainTab, over?: boolean) => void;
   onShowPanelTab: (taskId: string, tab: SidePanelTab, over?: boolean) => void;
-  tabKeys: ColumnKeys | undefined;
+  tabKeys: ColumnKeysHeard;
   onTabKeys: (column: Column) => void;
   takeTabKeys: (ask: number) => boolean;
   onShowSource: (taskId: string, source: RevisionSource) => void;
@@ -473,9 +473,7 @@ export function useTasksTab(input: {
   linkReads: LinkRead;
   visitTask: (at: TaskAt, step: LinkStep) => boolean;
   openTask: (at: TaskAt, taskId: string) => boolean;
-  startStands: () => void;
-  leaveStart: () => boolean;
-  landIn: (workspaceId: string, landed: (to: Place) => void) => boolean;
+  landIn: (workspaceId: string) => boolean;
 }): TasksTab {
   const { shown, placeLeave } = input;
   const queryClient = useQueryClient();
@@ -800,13 +798,6 @@ export function useTasksTab(input: {
 
   const inboxTask = inboxChosen === undefined ? undefined : choiceTaskOf(inboxChosen);
 
-  const inboxPages = useQuery(
-    pagesQuery(
-      inboxView === undefined || inboxTask === undefined ? undefined : { taskId: inboxTask },
-    ),
-  ).data;
-
-  const inboxPageIds = useMemo(() => (inboxPages ?? NO_PAGES).map((page) => page.id), [inboxPages]);
   const inboxTaskAgents = useInboxTaskAgents(inboxView === undefined ? undefined : inboxTask);
   const activeTaskId = viewed.activeTaskId;
 
@@ -848,8 +839,20 @@ export function useTasksTab(input: {
   );
 
   const panelPages = useMemo(
-    () => (panelTaskId === undefined ? undefined : { taskId: panelTaskId }),
-    [panelTaskId],
+    () =>
+      ownAgentId !== undefined
+        ? { agentId: ownAgentId }
+        : panelTaskId === undefined
+          ? undefined
+          : { taskId: panelTaskId },
+    [ownAgentId, panelTaskId],
+  );
+
+  const panelPageLines = useQuery(pagesQuery(panelPages)).data;
+
+  const panelPageIds = useMemo(
+    () => (panelPageLines ?? NO_PAGES).map((page) => page.id),
+    [panelPageLines],
   );
 
   const columnAgent =
@@ -873,7 +876,7 @@ export function useTasksTab(input: {
   const sidePanel = useSidePanel(
     stagedPanel,
     ownAgentId !== undefined
-      ? { id: undefined, holds: NO_HOLDS, bare: true, stop: ownAgentId }
+      ? { id: undefined, holds: NO_HOLDS, bare: true, pages: panelPages, stop: ownAgentId }
       : inboxView !== undefined
         ? {
             id: inboxTask,
@@ -894,7 +897,7 @@ export function useTasksTab(input: {
           },
     inboxView !== undefined || ownAgentId !== undefined ? NO_IDS : mainTabs.openAgents,
     NO_IDS,
-    ownAgentId !== undefined ? NO_IDS : inboxView !== undefined ? inboxPageIds : pages,
+    panelPageIds,
     ownAgentId !== undefined
       ? NO_IDS
       : inboxView !== undefined
@@ -1321,11 +1324,9 @@ export function useTasksTab(input: {
     const step = linking.current;
 
     if (step !== undefined && step.taskId === toward && input.visitTask(at, step)) return true;
-    const inPlace = input.leaveStart();
+    const written = placeLeave.free() && input.openTask(at, toward);
 
-    const written = !inPlace && placeLeave.free() && input.openTask(at, toward);
-
-    if (!written) input.taskView.onOpen(at, takesStepless, inPlace);
+    if (!written) input.taskView.onOpen(at, takesStepless);
 
     return true;
   };
@@ -1470,37 +1471,40 @@ export function useTasksTab(input: {
       } else if (standTaskPlace(last)) return false;
     }
 
-    const target = workspacesNow.find((each) => each.id === workspaceId);
-
-    if (target === undefined) return false;
-    const step = stepOf(target);
-
-    if (routedBoard.open) turnBoard(step);
-    else if (routedAutomations.standingIn !== undefined) turnAutomations(step);
-    else if (routedInbox.standingIn !== undefined) turnInbox(step);
-    else if (input.homeView.open && boundFor === undefined) turnHome(step);
+    turnListPage(workspaceId);
 
     return false;
   };
 
+  const turnListPage = (workspaceId: string) => {
+    const target = workspacesNow.find((each) => each.id === workspaceId);
+
+    if (target === undefined) return;
+    const step = stepOf(target);
+
+    if (routedBoard.open) turnBoard(step, true);
+    else if (routedAutomations.standingIn !== undefined) turnAutomations(step, true);
+    else if (routedInbox.standingIn !== undefined) turnInbox(step, true);
+    else if (input.homeView.open && boundFor === undefined) turnHome(step, true);
+  };
+
+  const stepIn = (workspaceId: string, to: Place) => {
+    navigations.current += 1;
+    chooseListed(workspaceId);
+
+    const open = standingNow.current.open;
+    const openIn = open === undefined ? undefined : listedRows.task(open)?.workspaceId;
+
+    if (!isTaskPlace(to) && openIn !== undefined && openIn !== workspaceId) unbindTask();
+  };
+
   const chooseWorkspace = (workspaceId: string) => {
-    const lands =
-      workspaceId !== listedId &&
-      input.landIn(workspaceId, (to) => {
-        navigations.current += 1;
-        chooseListed(workspaceId);
-
-        const open = standingNow.current.open;
-        const openIn = open === undefined ? undefined : listedRows.task(open)?.workspaceId;
-
-        if (!isTaskPlace(to) && openIn !== undefined && openIn !== workspaceId) unbindTask();
-      });
-
-    if (lands) return;
+    if (workspaceId !== listedId && input.landIn(workspaceId)) return;
     let left = false;
     placeLeave.arrive(
       (free) => {
-        if (!free) left = switchMove(workspaceId);
+        if (free) turnListPage(workspaceId);
+        else left = switchMove(workspaceId);
       },
       () => switchWorkspace(workspaceId, left),
     );
@@ -2136,7 +2140,7 @@ export function useTasksTab(input: {
       if ("taskId" in standing) return;
     }
 
-    const kept = keptItemHome(appStateIn(queryClient), place.itemId);
+    const kept = keptItemHome(queryClient, place.itemId);
 
     const keptHome =
       kept === undefined
@@ -2740,6 +2744,7 @@ export function useTasksTab(input: {
     workspaces: viewed.workspaces,
     workspace: listedWorkspace,
     onChooseWorkspace: chooseWorkspace,
+    onStepIn: stepIn,
     onLeftWorkspace: (workspaceId) => {
       const others = viewed.workspaces.filter((each) => each.id !== workspaceId);
       const next = others.find((each) => each.personal === true) ?? others[0];
@@ -2801,7 +2806,7 @@ export function useTasksTab(input: {
       onClear: () => backs.list(ROUTED_PLACE.INBOX, routedInbox.listAddress, routedInbox.onClear),
       single: inboxView !== undefined && inboxSingle,
       onSingle: setInboxSingle,
-      pages: inboxPages,
+      pages: inboxView === undefined ? undefined : panelPageLines,
       onTaskAgents: inboxTaskAgents.onRead,
     },
     agentView: {

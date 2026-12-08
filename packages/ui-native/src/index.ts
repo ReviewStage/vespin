@@ -191,7 +191,9 @@ export {
 export { NOTICE_KIND, type NoticeAsk, type NoticeKind } from "./failure-notice-model.js";
 
 export {
+  FeedAskFoot,
   FeedCard,
+  type FeedCardStanding,
   type FeedCardThread,
   FeedList,
   type FeedListSection,
@@ -397,6 +399,8 @@ export {
 
 export { ServiceReached, useServiceReached } from "./offline-read-model.js";
 
+export { type ChipAct, type ChipOption, OptionChips } from "./option-chips.js";
+
 export { type PageFollowing, PageHeader, type StandingMenus } from "./page-header.js";
 
 export { PermissionAsk, type PermissionAskProps } from "./permission-ask.js";
@@ -584,6 +588,17 @@ export {
   WorkspacePickRows,
   WorkspaceRow,
 } from "./settings-form.js";
+
+export {
+  cardChoice,
+  cardFields,
+  chatAnswerParts,
+  decideActs,
+  doActs,
+  type OptionMediaDoors,
+  SettledAskCard,
+  stepOf,
+} from "./settled-ask.js";
 
 export {
   type BarAction,
@@ -780,6 +795,7 @@ export {
 
 export {
   adminAction,
+  BarLeadTitle,
   newWorkspaceAction,
   SWITCHER_LOOK,
   SWITCHER_SETTINGS,

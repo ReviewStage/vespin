@@ -20,6 +20,12 @@ import {
 } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import {
+  MANAGER_VIEW,
+  MANAGER_VIEW_WORDS,
+  type ManagerView,
+} from "@repo/features/manager-overview-model";
+import type { ManagerThreadView } from "@repo/features/manager-threads-live";
 import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
@@ -28,6 +34,7 @@ import type {
   AppManagerChat,
   AppManagerChats,
   AppManagerChatThread,
+  AppState,
 } from "@repo/host/app-state";
 import { MESSAGE_ROLE } from "@repo/wire";
 import {
@@ -252,6 +259,7 @@ async function openKept(
   chat: AppManagerChat,
   asks: readonly InboxItem[],
   beside?: { readonly root: string; readonly thread?: AppManagerChatThread | undefined },
+  opened?: { readonly view: ManagerView; readonly reads: Partial<AppState> },
 ) {
   const frames: Frame[] = [];
   const older: number[] = [];
@@ -292,6 +300,7 @@ async function openKept(
               [MANAGER.id]: { [beside.root]: { rows: beside.thread, kept: true } },
             },
           }),
+      ...opened?.reads,
     },
   );
 
@@ -305,6 +314,8 @@ async function openKept(
   const held = new ManagerPagesHeld();
 
   if (beside !== undefined) held.of(MANAGER.id).besideThread.setState(() => beside.root);
+
+  if (opened !== undefined) held.of(MANAGER.id).view.setState(() => opened.view);
   const history = createMemoryHistory({ initialEntries: [`/acme/agent/${MANAGER.id}`] });
   const root = createRootRoute();
   const places = createRoute({ getParentRoute: () => root, id: "places" });
@@ -1069,3 +1080,72 @@ test("a drawn row's thread summary holds as the reader's threads land a delivery
   );
   assertStill(frames);
 });
+
+test.each([MANAGER_VIEW.CHAT_PINS, MANAGER_VIEW.INBOX])(
+  "a thread's earlier replies pressed on the %s tab open the thread beside it, on that tab",
+  async (view) => {
+    const root: ManagerChatLiveMessage = {
+      ...said(58),
+      pinnedAt: 58_500,
+      pinnedByName: READER.name,
+      pinnedById: READER.userId,
+    };
+
+    const reply: ManagerChatLiveMessage = {
+      ...said(70),
+      threadRoot: root.id,
+      authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+      authorUserId: TEAMMATE.userId,
+      authorName: TEAMMATE.name,
+    };
+
+    const thread: ManagerThreadView = {
+      agentId: MANAGER.id,
+      rootId: root.id,
+      rootSeq: 58,
+      latestSeq: 70,
+      replyCount: 5,
+      managerTitle: MANAGER.title,
+      managerFace: null,
+      lastActivityAt: 70_000,
+      unread: true,
+      readThrough: null,
+      markedUnread: false,
+      remindAt: null,
+      remindThrough: null,
+      root: { ...root, agentId: MANAGER.id },
+      replies: [{ ...reply, agentId: MANAGER.id }],
+      askedEarlier: [],
+    };
+
+    const { container } = await openKept({ messages: said_(60, 31), before: 31 }, [], undefined, {
+      view,
+      reads: {
+        [LIVE_READ.MANAGER_CHAT_PINS]: {
+          [MANAGER.id]: { rows: { threads: [thread] }, kept: true },
+        },
+        [LIVE_READ.MANAGER_THREADS]: {
+          [READER.userId]: { rows: { threads: [thread] }, kept: true },
+        },
+      },
+    });
+
+    const earlier = [...container.querySelectorAll("button")].find((button) =>
+      /4 earlier replies/u.test(button.textContent ?? ""),
+    );
+
+    assert.ok(earlier !== undefined, "the card offers the thread's earlier replies");
+    act(() => earlier.click());
+    await settleQueries();
+
+    assert.match(
+      container.querySelector("[role='tab'][aria-selected='true']")?.textContent ?? "",
+      new RegExp(MANAGER_VIEW_WORDS[view], "u"),
+      "the reader stays on the tab they pressed on",
+    );
+    assert.ok(
+      container.querySelector(".manager-thread-pane") !== null,
+      "the thread opens in the pane beside the tab",
+    );
+  },
+);

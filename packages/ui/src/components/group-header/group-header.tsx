@@ -17,6 +17,7 @@ import {
   type DisclosureControl,
   DisclosureScope,
   useDisclosureFold,
+  useDisclosureFound,
 } from "../disclosure/disclosure.js";
 import { GLYPH_PLACE_CONTROL } from "../glyph-slot/glyph-slot.js";
 import { INLINE_EDIT_FIELD, INLINE_EDIT_LOOK } from "../inline-edit/inline-edit.js";
@@ -38,7 +39,7 @@ export const GROUP_LOOK = {
   ROW: "row",
   HEADING: "heading",
   SECTION: "section",
-  BAND: "band",
+  ALIGNED: "aligned",
 } as const;
 
 export type GroupLook = (typeof GROUP_LOOK)[keyof typeof GROUP_LOOK];
@@ -50,7 +51,7 @@ export const GROUP_ROW_LEAD = {
 
 export type GroupRowLead = (typeof GROUP_ROW_LEAD)[keyof typeof GROUP_ROW_LEAD];
 
-const BAND_GLYPH_WIDTH = {
+const ALIGNED_GLYPH_WIDTH = {
   [GROUP_ROW_LEAD.GLYPH]: "min-w-control-icon",
   [GROUP_ROW_LEAD.AVATAR]: "min-w-avatar-row",
 } as const satisfies Record<GroupRowLead, string>;
@@ -117,21 +118,15 @@ const LEAD_HEIGHT = {
   [GROUP_LOOK.ROW]: "h-control",
   [GROUP_LOOK.HEADING]: "h-control-compact",
   [GROUP_LOOK.SECTION]: "h-control",
-  [GROUP_LOOK.BAND]: "h-control",
+  [GROUP_LOOK.ALIGNED]: "h-control",
 } as const satisfies Record<GroupLook, string>;
 
 const LEAD_INSET = {
   [GROUP_LOOK.ROW]: "px-row-inset",
   [GROUP_LOOK.HEADING]: "px-row-inset",
   [GROUP_LOOK.SECTION]: "px-row-inset",
-  [GROUP_LOOK.BAND]: "ps-list-inset pe-row-inset",
+  [GROUP_LOOK.ALIGNED]: "ps-list-inset pe-row-inset",
 } as const satisfies Record<GroupLook, string>;
-
-const BAND = {
-  HEAD: "bg-well",
-  LEAD_PRESSED: "hover:bg-muted",
-  LABEL: "font-section text-foreground",
-} as const;
 
 const EDITOR = {
   LEAD: "ui-group-header-editor-lead flex min-w-0 flex-auto items-center self-stretch gap-icon-gap px-row-inset text-group font-group text-muted-foreground",
@@ -152,8 +147,6 @@ const HEAD_BOX =
 const HEAD = `ui-group-header-head ${HEAD_BOX}`;
 
 const STICKS = "sticky top-0 z-3 bg-ground";
-
-const STICKS_BAND = "sticky top-0 z-3";
 
 const SUBGRID = {
   ROOT: "grid col-span-full grid-cols-subgrid gap-y-ui-2",
@@ -195,8 +188,8 @@ function Lead({
   mark: ReactNode;
   count: NavCount | undefined;
 }): React.JSX.Element {
-  const band = look === GROUP_LOOK.BAND;
-  const heading = look === GROUP_LOOK.HEADING || band;
+  const aligned = look === GROUP_LOOK.ALIGNED;
+  const heading = look === GROUP_LOOK.HEADING || aligned;
   const section = look === GROUP_LOOK.SECTION;
   const swaps = said(glyph) && folds && !section;
   const brought = swaps || (heading && folds);
@@ -206,7 +199,7 @@ function Lead({
     <>
       {said(glyph) || folds || keepsCell ? (
         <span
-          className={`${PART.GLYPH} ${band ? BAND_GLYPH_WIDTH[rowLead] : "min-w-control-icon"}`}
+          className={`${PART.GLYPH} ${aligned ? ALIGNED_GLYPH_WIDTH[rowLead] : "min-w-control-icon"}`}
           aria-hidden="true"
         >
           {said(glyph) && !(section && folds) ? (
@@ -219,12 +212,7 @@ function Lead({
           ) : null}
         </span>
       ) : null}
-      <Text
-        as={TEXT_ELEMENT.SPAN}
-        variant={TEXT_VARIANT.GROUP}
-        truncate
-        className={band ? BAND.LABEL : undefined}
-      >
+      <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.GROUP} truncate>
         {label}
       </Text>
       {said(mark) ? <span className={PART.MARK}>{mark}</span> : null}
@@ -396,7 +384,8 @@ export function GroupHeader({
     fold !== undefined && "open" in fold ? fold : undefined,
   );
 
-  const rows = (!folds || state.open) && said(children);
+  const rows = said(children);
+  const { state: shown, drawn, rest } = useDisclosureFound<HTMLDivElement>(state, folds && rows);
   const Heading = heading;
 
   const counted =
@@ -406,7 +395,7 @@ export function GroupHeader({
           ...count,
           shown:
             count.shown ??
-            (surface === GROUP_SURFACE.NARROW && state.open
+            (surface === GROUP_SURFACE.NARROW && shown.open
               ? NAV_COUNT_SHOWN.ON_HOVER
               : NAV_COUNT_SHOWN.ALWAYS),
         };
@@ -424,16 +413,15 @@ export function GroupHeader({
   );
 
   const leadBox = `${PART.LEAD} ${LEAD_INSET[look]} ${LEAD_HEIGHT[look]}`;
-  const band = look === GROUP_LOOK.BAND;
   const hint = tooltip ?? (card === undefined || !Predicate.isString(label) ? undefined : label);
 
   const control = folds ? (
     <button
       type="button"
-      className={`${leadBox} ${PRESSED_AS_ROW.LEAD} ${band ? BAND.LEAD_PRESSED : ""}`}
-      aria-expanded={state.open}
-      aria-controls={rows ? rowsId : undefined}
-      onClick={state.toggle}
+      className={`${leadBox} ${PRESSED_AS_ROW.LEAD}`}
+      aria-expanded={shown.open}
+      aria-controls={rows && drawn ? rowsId : undefined}
+      onClick={shown.toggle}
     >
       {lead}
     </button>
@@ -456,7 +444,7 @@ export function GroupHeader({
   );
 
   return (
-    <DisclosureScope state={state}>
+    <DisclosureScope state={shown}>
       <div
         className={`ui-group-header min-w-0 ${subgrid ? SUBGRID.ROOT : ""}`}
         data-folds={folds ? "true" : undefined}
@@ -479,9 +467,8 @@ export function GroupHeader({
           <div
             className={[
               HEAD,
-              folds && !band ? PRESSED_AS_ROW.HEAD : "",
-              head === GROUP_HEAD.STICKS ? (band ? STICKS_BAND : STICKS) : "",
-              band ? BAND.HEAD : "",
+              folds ? PRESSED_AS_ROW.HEAD : "",
+              head === GROUP_HEAD.STICKS ? STICKS : "",
               subgrid ? SUBGRID.HEAD : "",
             ].join(" ")}
             data-menu-open={menuOpen ? "true" : undefined}
@@ -495,8 +482,9 @@ export function GroupHeader({
             ) : null}
           </div>
         )}
-        {rows ? (
+        {rows && drawn ? (
           <div
+            ref={rest}
             id={rowsId}
             className={`ui-disclosure-body ${subgrid ? SUBGRID.BODY : ""}`}
             data-inset="none"
@@ -504,7 +492,7 @@ export function GroupHeader({
             {children}
           </div>
         ) : null}
-        {folds && !state.open && said(standing) ? standing : null}
+        {folds && !shown.open && said(standing) ? standing : null}
       </div>
     </DisclosureScope>
   );

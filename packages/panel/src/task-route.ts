@@ -12,7 +12,7 @@ export interface TaskRoute {
   readonly atNow: () => TaskAt | undefined;
   readonly savedNow: () => string | undefined;
   readonly workspaceNow: () => string | undefined;
-  readonly onOpen: (at: TaskAt, takesStepless?: boolean, inPlace?: boolean) => void;
+  readonly onOpen: (at: TaskAt, takesStepless?: boolean) => void;
 }
 
 function taskAtParams(params: PlaceParams): TaskAt | undefined {
@@ -42,11 +42,11 @@ export function useTaskRoute(): TaskRoute {
   const workspaceNow = () =>
     placeParamsOf(router.matchRoutes(router.history.location.pathname)).workspace;
 
-  const onOpen = (to: TaskAt, takesStepless = false, inPlace = false) => {
+  const onOpen = (to: TaskAt, takesStepless = false) => {
     void router.navigate({
       to: "/$workspace/task/$taskId",
       params: { workspace: to.workspace, taskId: to.task },
-      replace: inPlace || (takesStepless && !savesStep(router.history.location)),
+      replace: takesStepless && !savesStep(router.history.location),
     });
   };
 

@@ -1,12 +1,22 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { it } from "@effect/vitest";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { type Cause, Effect, Fiber, Layer, Queue, type Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
+import { answerAgyContextHook } from "./agy-context.js";
 import { agyPath } from "./agy-install.js";
 import { AGY_MCP_RELAY_ARG, AGY_RELAY_BEARER } from "./agy-mcp.js";
 import { AGY_PIN } from "./pins.js";
@@ -277,6 +287,85 @@ it.effect(
 );
 
 it.effect(
+  "hands agy what it cuts of a checkout's AGENTS.md past 24,000 bytes, and each nested AGENTS.md in the checkout once, however deep, on the first read of a file under its folder",
+  () =>
+    Effect.gen(function* () {
+      const checkout = mkdtempSync(join(tmpdir(), "gemini-checkout-"));
+      homes.push(checkout);
+
+      const lines = Array.from(
+        { length: 1_000 },
+        (_, index) => `Rule ${String(index + 1).padStart(4, "0")}: keep the build green always.\n`,
+      );
+
+      writeFileSync(join(checkout, "AGENTS.md"), lines.join(""));
+      mkdirSync(join(checkout, "packages", "ui", "src"), { recursive: true });
+      writeFileSync(
+        join(checkout, "packages", "ui", "AGENTS.md"),
+        "Draw with the design system.\n",
+      );
+
+      const deep = join(
+        checkout,
+        ...Array.from({ length: 8 }, (_, index) => `${"d".repeat(40)}${index}`),
+      );
+
+      mkdirSync(deep, { recursive: true });
+      writeFileSync(join(deep, "AGENTS.md"), "Deep folder rules.\n");
+
+      const outside = join(mkdtempSync(join(tmpdir(), "gemini-outside-")), "AGENTS.md");
+      homes.push(dirname(outside));
+      writeFileSync(outside, "Outside the checkout.\n");
+      mkdirSync(join(checkout, "linked"));
+      symlinkSync(outside, join(checkout, "linked", "AGENTS.md"));
+
+      const env = sandboxEnv();
+      const home = env.HOME;
+      const ran = yield* launch([{ prompts: [{}] }], fakeService(), env);
+      yield* ran.write({ ...CONFIG, cwd: checkout });
+      yield* ran.write(message("Go on.", LINE.FIRST));
+      assert.equal(yield* Fiber.join(ran.run), RUNNER_END.TURN_ENDED);
+
+      const rulesFolder = join(home, ".gemini/config/rules");
+
+      const rules = readdirSync(rulesFolder)
+        .map((name) => readFileSync(join(rulesFolder, name), "utf8"))
+        .join("");
+
+      assert.ok(rules.includes("Rule 0601:") && rules.includes("Rule 1000:"));
+      assert.ok(!rules.includes("Rule 0600:"));
+
+      const beforeModel = () =>
+        answerAgyContextHook(
+          home,
+          checkout,
+          JSON.stringify({ hookEventName: "PreInvocation", conversationId: FAKE_SESSION }),
+        );
+
+      const afterRead = (path: string) =>
+        answerAgyContextHook(
+          home,
+          checkout,
+          JSON.stringify({
+            hookEventName: "PostToolUse",
+            conversationId: FAKE_SESSION,
+            toolCall: { name: "read_file", args: { Path: path } },
+          }),
+        );
+
+      assert.equal(beforeModel(), "{}");
+      afterRead(join(checkout, "packages", "ui", "src", "button.tsx"));
+      assert.match(beforeModel(), /packages\/ui\/AGENTS\.md.*Draw with the design system/su);
+      afterRead(join(checkout, "packages", "ui", "README.md"));
+      assert.equal(beforeModel(), "{}");
+      afterRead(join(deep, "notes.md"));
+      assert.match(beforeModel(), /Deep folder rules/u);
+      afterRead(join(checkout, "linked", "notes.md"));
+      assert.equal(beforeModel(), "{}");
+    }),
+);
+
+it.effect(
   "runs on the plan's sign-in, withholding a key its environment holds, its settings naming no provider and its token kept as a file, and ends asking for a new sign-in where agy reads none it can use, at its open or at a prompt",
   () =>
     Effect.gen(function* () {
@@ -535,30 +624,43 @@ it.effect(
     }),
 );
 
-it.effect(
-  "times each agy tool call from its pending call to agy starting it, naming whether the tool is an MCP tool and which agy held it",
-  () =>
+const UNSAMPLED_TRACE = SENTRY_TRACE.replace(/-1$/u, "-0");
+
+const TOOL_HELD = { toolCallId: "call-start-1", kind: "other" } as const;
+
+it.effect.each([
+  {
+    name: "a call agy holds pending before it runs, as its monitors do",
+    call: { ...TOOL_HELD, title: "Run mcp_team_chat_send" },
+    statuses: ["pending", "in_progress", "completed"],
+    tool: "mcp",
+  },
+  {
+    name: "an MCP call agy starts, then holds pending for its permission, then runs",
+    call: { ...TOOL_HELD, name: "call_mcp_tool", title: "MCP Tool read_task" },
+    statuses: ["in_progress", "pending", "in_progress", "completed"],
+    tool: "mcp",
+  },
+  {
+    name: "a built-in call agy runs at once",
+    call: { ...TOOL_HELD, name: "read_file", title: "File src/index.ts" },
+    statuses: ["in_progress", "completed"],
+    tool: "built_in",
+  },
+])(
+  "times how long agy holds each tool call before running it, naming whether the tool is an MCP tool: $name",
+  ({ call, statuses, tool }) =>
     Effect.gen(function* () {
       const sentry = yield* fakeSentry;
       const service = fakeService();
-      const call = { toolCallId: "call-start-1", title: "Run mcp_team_chat_send", kind: "other" };
 
-      const { write, run } = yield* launch(
-        [
-          {
-            prompts: [
-              {
-                updates: [
-                  { sessionUpdate: GEMINI_UPDATE.TOOL_CALL, status: "pending", ...call },
-                  { sessionUpdate: GEMINI_UPDATE.TOOL_CALL_UPDATE, status: "in_progress", ...call },
-                  { sessionUpdate: GEMINI_UPDATE.TOOL_CALL_UPDATE, status: "completed", ...call },
-                ],
-              },
-            ],
-          },
-        ],
-        service,
-      );
+      const updates = statuses.map((status, index) => ({
+        sessionUpdate: index === 0 ? GEMINI_UPDATE.TOOL_CALL : GEMINI_UPDATE.TOOL_CALL_UPDATE,
+        status,
+        ...call,
+      }));
+
+      const { write, run } = yield* launch([{ prompts: [{ updates }] }], service);
 
       yield* write(tracedConfig(sentry.dsn));
       yield* write(message("Still there?", LINE.FIRST));
@@ -573,7 +675,30 @@ it.effect(
           started?.attributes.tool_reached,
           started?.attributes.harness_version,
         ],
-        ["ok", "mcp", "in_progress", AGY_PIN.VERSION],
+        ["ok", tool, "in_progress", AGY_PIN.VERSION],
       );
     }),
+);
+
+it.effect("traces a Gemini launch whose caller's trace was not sampled", () =>
+  Effect.gen(function* () {
+    const sentry = yield* fakeSentry;
+    const service = fakeService();
+
+    const { write, run } = yield* launch([{ prompts: [{ updates: RECORDED_TURN }] }], service);
+
+    yield* write({
+      ...CONFIG,
+      trace: { dsn: sentry.dsn, environment: "test", sentryTrace: UNSAMPLED_TRACE },
+    });
+    yield* write(message("Run the tests.", LINE.FIRST));
+    yield* Fiber.join(run);
+
+    assert.deepEqual(
+      [RUNNER_SPAN.STARTUP, RUNNER_SPAN.FIRST_CHUNK].map(
+        (name) => sentSpan(sentry.spans, name)?.status,
+      ),
+      ["ok", "ok"],
+    );
+  }),
 );

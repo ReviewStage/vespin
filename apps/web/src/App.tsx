@@ -1,3 +1,4 @@
+import { REPOSITORY_URL } from "@repo/features/desktop-download";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { EntityGlyph } from "@repo/panel/entities/entity-glyph";
@@ -20,7 +21,6 @@ import { KanbanIcon, ServerIcon, TargetIcon } from "@repo/ui/icons";
 import { GUIDES_PATH } from "./guides";
 import {
   DOCS_URL,
-  REPOSITORY_URL,
   SITE_PAGE,
   SiteBarDownload,
   SiteDownload,

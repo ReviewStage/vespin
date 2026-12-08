@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import assert from "node:assert/strict";
+import type { AgentInboxReadStateParams } from "@repo/features/agent-view";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { TaskSummary } from "@repo/features/task-wire";
 import type { TasksPinParams } from "@repo/features/tasks-view";
@@ -14,6 +15,7 @@ import {
   pressWrite,
   ROW_WRITE,
   type RowDoors,
+  type RowWrite,
   type TakeBackWrite,
   type TaskRows,
   UNDO_RAN,
@@ -165,4 +167,108 @@ test("once the account changes, an undo queued behind another sends nothing, and
   assert.equal(said, undefined);
   assert.equal(after, undefined);
   assert.deepEqual(window.sent, [{ taskId: TASK_ID, pinned: true }]);
+});
+
+const ITEM_ID = "8c1d2e3f-4a5b-4c6d-9e7f-0a1b2c3d4e5f";
+const OTHER_ITEM_ID = "9d2e3f4a-5b6c-4d7e-8f9a-1b2c3d4e5f6a";
+
+type Marks = ReadonlyMap<string, boolean>;
+
+function marking(readNow: (itemId: string) => Promise<boolean | undefined>) {
+  const sent: AgentInboxReadStateParams[] = [];
+  let drawn: Marks = new Map();
+
+  const write = {
+    read: (rows, itemId) => {
+      const unread = rows.get(itemId);
+
+      return unread === undefined ? undefined : { unread };
+    },
+    readNow: (itemId) =>
+      readNow(itemId).then((unread) => (unread === undefined ? undefined : { unread })),
+    holds: (now, wanted) => now.unread === wanted.unread,
+    kind: ACT_KIND.AGENTS_INBOX_READ_STATE,
+    send: (send, itemId, { unread }) => send({ itemId, unread }).then(() => ({ kept: true })),
+    unmasked: true,
+    surface: FAILURE_SURFACE.INBOX_MARK,
+  } satisfies RowWrite<
+    Marks,
+    { readonly unread: boolean },
+    typeof ACT_KIND.AGENTS_INBOX_READ_STATE
+  >;
+
+  const doors: RowDoors<Marks, typeof ACT_KIND.AGENTS_INBOX_READ_STATE> = {
+    rows: () => drawn,
+    send: (payload) => {
+      sent.push(payload);
+
+      return Promise.resolve({ id: payload.itemId, unread: payload.unread });
+    },
+  };
+
+  return {
+    sent,
+    draw: (rows: Marks) => {
+      drawn = rows;
+    },
+    markedRead: (itemIds: readonly string[]) =>
+      pressRows(
+        write,
+        doors,
+        itemIds.map((id) => ({ id, after: { unread: false } })),
+      ).keep("Marked read"),
+  };
+}
+
+test("⌘Z on a row no longer drawn reads it where it is kept and sends the undo while the row still holds what was pressed", async () => {
+  const marks = marking((itemId) => Promise.resolve(itemId === ITEM_ID ? false : undefined));
+  marks.draw(new Map([[ITEM_ID, true]]));
+  marks.markedRead([ITEM_ID]);
+  marks.draw(new Map());
+
+  const undone = await undoLast();
+
+  assert.deepEqual(
+    { undone, sent: marks.sent },
+    { undone: UNDO_RAN.APPLIED, sent: [{ itemId: ITEM_ID, unread: true }] },
+  );
+});
+
+test("⌘Z over rows, one read where it is kept, checks a drawn row as it stands once that read answers, so a change made meanwhile stands", async () => {
+  const { promise: keptRead, resolve: answerKept } = Promise.withResolvers<boolean>();
+  const marks = marking(() => keptRead);
+  marks.draw(
+    new Map([
+      [ITEM_ID, true],
+      [OTHER_ITEM_ID, true],
+    ]),
+  );
+  marks.markedRead([ITEM_ID, OTHER_ITEM_ID]);
+  marks.draw(new Map([[ITEM_ID, false]]));
+
+  const undone = undoLast();
+  await Promise.resolve();
+  marks.draw(new Map([[ITEM_ID, true]]));
+  answerKept(false);
+
+  assert.deepEqual(
+    { undone: await undone, sent: marks.sent },
+    { undone: UNDO_RAN.APPLIED, sent: [{ itemId: OTHER_ITEM_ID, unread: true }] },
+  );
+});
+
+test("⌘Z whose read where the row is kept answers after the account changed sends nothing", async () => {
+  const { promise: keptRead, resolve: answerKept } = Promise.withResolvers<boolean>();
+  const marks = marking(() => keptRead);
+  marks.draw(new Map([[ITEM_ID, true]]));
+  marks.markedRead([ITEM_ID]);
+  marks.draw(new Map());
+
+  const undone = undoLast();
+  await Promise.resolve();
+  forgetUndo();
+  answerKept(false);
+  await undone;
+
+  assert.deepEqual(marks.sent, []);
 });

@@ -1,6 +1,15 @@
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { describe, expect, it } from "vitest";
-import { SETUP_AUDIENCE, SETUP_STEP, type SetupPlace, setupPlaceOf, setupSteps } from "./index.js";
+import {
+  SETUP_AUDIENCE,
+  SETUP_STEP,
+  SETUP_SURFACE,
+  type SetupPlace,
+  setupAtOf,
+  setupPlaceOf,
+  setupSteps,
+  setupStepsOn,
+} from "./index.js";
 
 const PERSONAL = { personal: true, role: WORKSPACE_ROLE.OWNER } as const;
 
@@ -34,4 +43,29 @@ describe("setupPlaceOf", () => {
   ])("keeps the place of an account that $made", ({ kept, workspaces }) => {
     expect(setupPlaceOf(kept, workspaces)).toEqual(kept);
   });
+});
+
+describe("setupStepsOn", () => {
+  it.each(Object.values(SETUP_AUDIENCE))(
+    "in a Mac browser ends %s's setup on the Mac app, so every other step keeps the place a phone keeps",
+    (audience) => {
+      const steps = setupStepsOn(audience, SETUP_SURFACE.MAC_BROWSER);
+      const last: SetupPlace = { audience, at: steps.length - 1 };
+
+      expect(steps.at(-1)).toBe(SETUP_STEP.MAC);
+      expect(steps.slice(0, -1)).toEqual(setupSteps(audience));
+      expect(steps[setupAtOf(last, SETUP_SURFACE.MAC_BROWSER)]).toBe(SETUP_STEP.MAC);
+    },
+  );
+});
+
+describe("setupAtOf", () => {
+  it.each([SETUP_AUDIENCE.ME, SETUP_AUDIENCE.TEAM])(
+    "lands %s's setup kept past its end on GitHub, the last step",
+    (audience) => {
+      const place: SetupPlace = { audience, at: 6 };
+
+      expect(setupSteps(audience)[setupAtOf(place)]).toBe(SETUP_STEP.GITHUB);
+    },
+  );
 });

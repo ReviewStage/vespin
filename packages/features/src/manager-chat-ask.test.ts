@@ -1,6 +1,30 @@
 import { describe, expect, it } from "vitest";
-import { INBOX_MESSAGE_AUTHOR, INBOX_REPLY, type InboxMessage } from "./inbox-wire.js";
-import { CHAT_THREAD_LINE, type ChatThreadAsk, chatThreadLines } from "./manager-chat-ask.js";
+import { inboxAskingThread, inboxItemOfRow, inboxRowOf } from "./inbox-digest.js";
+import { EMPTY_INBOX_DRAFT, inboxThreadSend } from "./inbox-draft.js";
+import {
+  INBOX_ASK,
+  INBOX_ASK_STATUS,
+  INBOX_MESSAGE_AUTHOR,
+  INBOX_REPLY,
+  INBOX_STATUS,
+  INBOX_WIRE_VERSION,
+  type InboxItem,
+  type InboxMessage,
+} from "./inbox-wire.js";
+import {
+  CHAT_ASK,
+  CHAT_THREAD_LINE,
+  type ChatThreadAsk,
+  chatAskOf,
+  chatAskQuietShown,
+  chatLineOpens,
+  chatLineSettled,
+  chatThreadAsk,
+  chatThreadLines,
+  chatThreadLinesWithQuiet,
+  chatThreadSummaryReplies,
+  SETTLED_SAID,
+} from "./manager-chat-ask.js";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "./manager-chat-live.js";
 
 const ADA = { userId: "user-ada", name: "Ada Lovelace" } as const;
@@ -50,6 +74,14 @@ const ANSWERED: ChatThreadAsk<{ readonly key: string }> = {
   resolves: [],
 };
 
+const REPLY = "f2b8d415";
+
+const LAID_UNDER_KEY: ChatThreadAsk<{ readonly key: string }> = {
+  item: { key: ASK_ROW },
+  thread: [ASK, { ...SAID, id: REPLY, answers: ANSWERS }],
+  resolves: [],
+};
+
 const RESOLVED: ChatThreadAsk<{ readonly key: string }> = {
   item: { key: ASK_ROW },
   thread: [ASK, SAID],
@@ -65,6 +97,16 @@ describe("a member's chat row on a Manager's ask", () => {
       drawn: { kind: CHAT_THREAD_LINE.CHAT, askThread: ANSWERED.thread, resolve: undefined },
     },
     {
+      said: "an answer the Inbox still lays under its client key",
+      asks: LAID_UNDER_KEY,
+      row: { inboxMessageId: SAID.id, answers: ANSWERS },
+      drawn: {
+        kind: CHAT_THREAD_LINE.CHAT,
+        askThread: LAID_UNDER_KEY.thread,
+        resolve: undefined,
+      },
+    },
+    {
       said: "a resolve's note",
       asks: RESOLVED,
       row: { inboxMessageId: SAID.id },
@@ -73,7 +115,7 @@ describe("a member's chat row on a Manager's ask", () => {
   ])(
     "draws $said once, as the member's chat row, with no Inbox line beside it",
     ({ asks, row, drawn }) => {
-      const reply = chatRow("f2b8d415", {
+      const reply = chatRow(REPLY, {
         ...row,
         authorKind: MANAGER_CHAT_AUTHOR.PERSON,
         authorUserId: ADA.userId,
@@ -105,5 +147,178 @@ describe("a member's chat row on a Manager's ask", () => {
       CHAT_THREAD_LINE.CHAT,
       CHAT_THREAD_LINE.RESOLVED,
     ]);
+  });
+});
+
+const REASON = "Found the answer in the runbook.";
+
+const WITHDRAWN_ASK: InboxMessage = {
+  ...ASK,
+  ask: {
+    type: INBOX_ASK.DECIDE,
+    options: [{ label: "Merge now" }, { label: "Wait" }],
+    status: INBOX_ASK_STATUS.WITHDRAWN,
+    withdrawnReason: REASON,
+    withdrawnAt: 3_000,
+  },
+};
+
+const WITHDRAW_NOTE: InboxMessage = {
+  id: "0b0e0f0a-0000-4000-8000-000000000003",
+  author: INBOX_MESSAGE_AUTHOR.AGENT,
+  text: REASON,
+  createdAt: 3_000,
+};
+
+const WITHDRAWN_ITEM: Omit<InboxItem, "thread"> = {
+  id: "8a2f6c1e-3b4d-4e5f-9a6b-7c8d9e0f1a2b",
+  agentId: "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
+  key: ASK_ROW,
+  revision: 1,
+  version: 1,
+  title: "Merge #128",
+  needsReply: true,
+  status: INBOX_STATUS.CLOSED,
+  startedBy: ADA,
+  postedAt: 1_000,
+  updatedAt: 3_000,
+};
+
+const WITHDRAWN = chatThreadAsk(WITHDRAWN_ITEM, [WITHDRAWN_ASK, WITHDRAW_NOTE]);
+
+describe("an agent's withdraw of its ask in a Manager's chat", () => {
+  it("draws the agent's own chat row saying it withdrew, with its reason, and no quiet line beside it", () => {
+    const root = chatRow(ASK_ROW, { createdAt: 500 });
+
+    const row = chatRow("c41d7a20", {
+      text: REASON,
+      threadRoot: ASK_ROW,
+      inboxMessageId: WITHDRAW_NOTE.id,
+      createdAt: 3_000,
+    });
+
+    const lines = chatThreadLinesWithQuiet([root, row], [WITHDRAWN]);
+
+    expect(
+      lines.map((line) =>
+        line.kind === CHAT_THREAD_LINE.CHAT
+          ? { settled: chatLineSettled(line), text: line.message.text }
+          : line.kind,
+      ),
+    ).toEqual([
+      { settled: undefined, text: "" },
+      { settled: SETTLED_SAID.WITHDREW, text: REASON },
+    ]);
+  });
+
+  it("stands the withdraw apart, so the agent's next words open a message of their own", () => {
+    const root = chatRow(ASK_ROW, { createdAt: 500 });
+
+    const withdrew = chatRow("c41d7a20", {
+      text: REASON,
+      threadRoot: ASK_ROW,
+      inboxMessageId: WITHDRAW_NOTE.id,
+      createdAt: 3_000,
+    });
+
+    const next = chatRow("c41d7a21", {
+      text: "Merging now.",
+      threadRoot: ASK_ROW,
+      createdAt: 3_060,
+    });
+
+    const lines = chatThreadLinesWithQuiet([root, withdrew, next], [WITHDRAWN]);
+
+    expect(lines.map((line, at) => chatLineOpens(line, lines[at - 1]))).toEqual([
+      false,
+      true,
+      true,
+    ]);
+  });
+
+  it("counts the withdraw among the thread's replies where the summary leaves its row out", () => {
+    const summary = { count: 2, lastAt: 2_000, repliers: [], asked: [] };
+
+    expect(chatThreadSummaryReplies(summary, [WITHDRAWN])).toMatchObject({
+      count: 3,
+      lastAt: 3_000,
+    });
+  });
+});
+
+describe("an agent's replace of its ask", () => {
+  it("says the agent replaced it with its newer question, at the newer question's time", () => {
+    const replaced: InboxMessage = {
+      ...ASK,
+      ask: {
+        type: INBOX_ASK.DECIDE,
+        options: [{ label: "Merge now" }, { label: "Wait" }],
+        status: INBOX_ASK_STATUS.REPLACED,
+      },
+    };
+
+    const newer: InboxMessage = {
+      id: "0b0e0f0a-0000-4000-8000-000000000004",
+      author: INBOX_MESSAGE_AUTHOR.AGENT,
+      text: "Merge #129 instead?",
+      createdAt: 4_000,
+      ask: {
+        type: INBOX_ASK.DECIDE,
+        options: [{ label: "Yes" }, { label: "No" }],
+        status: INBOX_ASK_STATUS.OPEN,
+      },
+    };
+
+    const { quiet } = chatThreadAsk(WITHDRAWN_ITEM, [replaced, newer]);
+
+    expect(quiet?.map((each) => chatAskQuietShown(each, "Release manager"))).toEqual([
+      {
+        key: ASK.id,
+        kind: "replaced",
+        words: "Release manager replaced this with a newer question",
+        reason: undefined,
+        at: 4_000,
+      },
+    ]);
+  });
+});
+
+it("a Manager's open question kept on the device as its digest alone still offers its answer controls, and sends a choice as its answer", () => {
+  const asked: InboxMessage = {
+    ...ASK,
+    ask: {
+      type: INBOX_ASK.DECIDE,
+      options: [{ label: "Merge now" }, { label: "Wait" }],
+      status: INBOX_ASK_STATUS.OPEN,
+    },
+  };
+
+  const kept = inboxItemOfRow(
+    inboxRowOf({
+      id: "0b0e0f0a-0000-4000-8000-000000000009",
+      agentId: "agent-manager",
+      key: ASK_ROW,
+      revision: 2,
+      version: INBOX_WIRE_VERSION,
+      title: "Merge #128?",
+      needsReply: true,
+      status: INBOX_STATUS.OPEN,
+      thread: [asked],
+      postedAt: 1_000,
+      updatedAt: 1_000,
+    }),
+  );
+
+  const ask = chatAskOf(kept, ADA.userId);
+
+  const sent = inboxThreadSend(inboxAskingThread(kept), {
+    ...EMPTY_INBOX_DRAFT,
+    choices: ["Merge now"],
+  });
+
+  expect({ kind: ask?.kind, ask: ask?.ask, answers: sent?.answers }).toEqual({
+    kind: CHAT_ASK.READER,
+    ask: asked.ask,
+    answers: { ask: asked.id, reply: INBOX_REPLY.CHOSE, choices: ["Merge now"] },
   });
 });

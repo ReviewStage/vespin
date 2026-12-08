@@ -4,12 +4,15 @@ import { orListParts } from "@repo/features/words";
 import { EVERY_WORKSPACE } from "@repo/host/app-state";
 import { SETTINGS_SECTION, SETTINGS_VIEW, type SettingsLink } from "@repo/settings/settings-views";
 import {
+  BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
   INLINE_REF_FIT,
   InlineRefFitScope,
+  LIST_VARIANT,
+  List,
+  ListRow,
   MARK_PROVIDER,
-  NoticeCard,
   ProviderMark,
 } from "@repo/ui";
 import { memberActor } from "@repo/ui/actor-model";
@@ -130,19 +133,24 @@ export function NoRepositoriesBanner({
   const { state, open } = mend;
 
   return (
-    <NoticeCard
-      glyph={<ProviderMark provider={MARK_PROVIDER.GITHUB} />}
-      actions={
-        <Button
-          variant={BUTTON_VARIANT.OUTLINE}
-          icon={chooser.manages ? <ProviderMark provider={MARK_PROVIDER.GITHUB} /> : undefined}
-          onClick={open}
-        >
-          {mend.label}
-        </Button>
-      }
-      title={NO_REPOSITORIES_COPY.TITLE}
-      line={chooser.manages ? state.detail : <MemberDetail workspaceId={scope} ask={state.ask} />}
-    />
+    <List label={NO_REPOSITORIES_COPY.TITLE} variant={LIST_VARIANT.CARD} fingerTall>
+      <ListRow
+        leading={<ProviderMark provider={MARK_PROVIDER.GITHUB} />}
+        title={NO_REPOSITORIES_COPY.TITLE}
+        description={
+          chooser.manages ? state.detail : <MemberDetail workspaceId={scope} ask={state.ask} />
+        }
+        actions={
+          <Button
+            size={BUTTON_SIZE.COMPACT}
+            variant={BUTTON_VARIANT.OUTLINE}
+            icon={chooser.manages ? <ProviderMark provider={MARK_PROVIDER.GITHUB} /> : undefined}
+            onClick={open}
+          >
+            {mend.label}
+          </Button>
+        }
+      />
+    </List>
   );
 }

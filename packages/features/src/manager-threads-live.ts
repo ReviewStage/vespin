@@ -1,7 +1,9 @@
 import { Schema as EffectSchema } from "effect";
+import { refuses } from "./contract/base.js";
 import { LIVE_MODE, LIVE_PARAM, type LiveRowOf, liveRead, liveRows, ORDER } from "./live-read.js";
 import { LIVE_USER_QUERY } from "./live-wire.js";
 import {
+  isChatPinned,
   type ManagerChatLiveMessage,
   managerChatLiveMessageSchema,
   managerChatMessageOf,
@@ -10,7 +12,7 @@ import {
 } from "./manager-chat-live.js";
 import { type ManagerFace, managerFaceSchema } from "./manager-face.js";
 import { HOSTED_SERVICE_PATH } from "./service-paths.js";
-import { countedNumber } from "./service-wire.js";
+import { countedNumber, HOSTED_API_ERROR } from "./service-wire.js";
 
 export const MANAGER_THREADS_PAGE = 50;
 
@@ -32,6 +34,7 @@ const threadRowSchema = EffectSchema.Struct({
   remindAt: EffectSchema.NullOr(countedNumber),
   remindThrough: EffectSchema.NullOr(countedNumber),
   remindMessageId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
+  doneThrough: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
 });
 
 const THREADS = liveRows({
@@ -59,6 +62,26 @@ export const MANAGER_THREADS_READ = liveRead({
   },
   mode: LIVE_MODE.SNAPSHOT,
   parts: { threads: THREADS, messages: MESSAGES },
+});
+
+export const MANAGER_CHAT_PINS_SHOWN = 200;
+
+const PINNED_THREADS = liveRows({
+  row: threadRowSchema.mapFields((fields) => ({ ...fields, pinnedAt: countedNumber })),
+  key: "rootSeq",
+  order: [["pinnedAt", ORDER.DESC]],
+});
+
+export const MANAGER_CHAT_PINS_READ = liveRead({
+  name: "managerChatPins",
+  path: HOSTED_SERVICE_PATH.LIVE_MANAGER_CHAT_PINS,
+  params: {
+    id: LIVE_PARAM.ID,
+    [LIVE_USER_QUERY]: LIVE_PARAM.USER,
+  },
+  mode: LIVE_MODE.SNAPSHOT,
+  parts: { threads: PINNED_THREADS, messages: MESSAGES },
+  refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),
 });
 
 type ManagerThreadRow = LiveRowOf<typeof THREADS>;
@@ -143,6 +166,34 @@ export function managerThreadsPageOf(
     : { threads };
 }
 
+export function managerChatPinsOf(
+  rows: typeof MANAGER_CHAT_PINS_READ.rows.Type,
+): ManagerThreadsPageView {
+  const messages = messagesByThread(rows);
+  const ordered = rows.threads.toSorted((a, b) => b.pinnedAt - a.pinnedAt || b.rootSeq - a.rootSeq);
+
+  const threads = ordered.flatMap(({ pinnedAt: _pinnedAt, ...row }): ManagerThreadView[] => {
+    const held = messages.get(row.agentId)?.get(row.rootId) ?? [];
+    const [root, ...replies] = held;
+
+    if (root === undefined || root.id !== row.rootId) return [];
+    const latest = Math.max(0, replies.length - MANAGER_THREAD_REPLIES_SHOWN);
+    const shown = replies.filter((reply, at) => at >= latest || isChatPinned(reply));
+    const kept = new Set(shown);
+
+    return [
+      {
+        ...row,
+        root,
+        replies: shown,
+        askedEarlier: replies.filter((reply) => !kept.has(reply)),
+      },
+    ];
+  });
+
+  return { threads };
+}
+
 export function withChatReplies(
   thread: ManagerThreadView,
   chat: readonly ManagerChatLiveMessage[] | undefined,
@@ -201,6 +252,14 @@ export function threadsWithMessages<Page extends ManagerThreadsPageView>(
   const threads = page.threads.map((thread) => threadWithMessages(thread, agentId, step));
 
   return threads.every((thread, at) => thread === page.threads[at]) ? page : { ...page, threads };
+}
+
+export function pinnedThreadsOnly<Page extends ManagerThreadsPageView>(page: Page): Page {
+  const threads = page.threads.filter((thread) =>
+    [thread.root, ...thread.askedEarlier, ...thread.replies].some(isChatPinned),
+  );
+
+  return threads.length === page.threads.length ? page : { ...page, threads };
 }
 
 export function threadClientKeys(thread: ManagerThreadView): ReadonlySet<string> {

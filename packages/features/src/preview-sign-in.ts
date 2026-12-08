@@ -8,6 +8,7 @@ export const PREVIEW_SIGN_IN = {
 const SIGN_IN_STEPS = [
   PREVIEW_SIGN_IN.PATH,
   HOSTED_SERVICE_PATH.ACCOUNT_CUSTOM_MCP_SERVERS_BEGIN,
+  HOSTED_SERVICE_PATH.ACCOUNT_INTEGRATIONS_BEGIN,
 ] as const;
 
 export function signInStepReturn(search: string): string | undefined {

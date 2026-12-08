@@ -36,6 +36,7 @@ import {
   SESSION_SEND_OUTCOME,
   type SessionMessage,
 } from "../sessions/agent-sessions.js";
+import { MANAGER_MAKER } from "./manager-intro.js";
 import { startManager } from "./manager-start.js";
 import { type StartAsk, startAgent } from "./start.js";
 
@@ -164,6 +165,57 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
   );
 
   it.effect(
+    "a Start under an id its starter chose answers the starter's retry under a new key with that agent, opening nothing again, and refuses a Manager made under the same id as taken",
+    () =>
+      Effect.gen(function* () {
+        const { owner, workspaceId } = yield* openConnectedWorkspace;
+        const { opened, agentSessions } = fakeAgentSessions();
+        const id = randomUUID();
+
+        const ask: StartAsk = {
+          id,
+          taskId: null,
+          workspaceId,
+          repository: RELAY_REPOSITORY,
+          prompt: TASK,
+          idempotencyKey: randomUUID(),
+          choice: undefined,
+        };
+
+        const first = yield* startAgent(agentSessions, owner, ask).pipe(Effect.provide(services));
+
+        const again = yield* startAgent(agentSessions, owner, {
+          ...ask,
+          idempotencyKey: randomUUID(),
+        }).pipe(Effect.provide(services));
+
+        const manager = yield* Effect.result(
+          startManager(
+            agentSessions,
+            owner,
+            {
+              id,
+              idempotencyKey: randomUUID(),
+              workspaceId,
+              name: "Billing",
+              runsOn: { machine: AGENT_MACHINE.VERCEL },
+              model: AGENT_DEFAULT_CHOICE.model,
+              effort: "high",
+            },
+            MANAGER_MAKER.MEMBER,
+          ).pipe(Effect.provide(services)),
+        );
+
+        assert.deepEqual(
+          [first.agent.id, first.created, again.agent.id, again.created, opened.length],
+          [id, true, id, false, 1],
+        );
+        assert.ok(Result.isFailure(manager));
+        assert.equal(manager.failure, HOSTED_REFUSAL.ID_TAKEN);
+      }),
+  );
+
+  it.effect(
     "a Manager is made on no task as its creator's, named as asked, wearing the face picked, keeping the instructions written, in no repository whatever an older client's request names, its first turn opened on the script for those instructions, which its chat never shows, and an account outside the workspace makes none",
     () =>
       Effect.gen(function* () {
@@ -187,7 +239,9 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
 
         const made = (userId: string) =>
           Effect.result(
-            startManager(agentSessions, userId, request).pipe(Effect.provide(services)),
+            startManager(agentSessions, userId, request, MANAGER_MAKER.MEMBER).pipe(
+              Effect.provide(services),
+            ),
           );
 
         const outside = yield* made(outsider);
@@ -255,6 +309,28 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           ].join("\n"),
           "the kickoff is the script for a Manager with instructions, its name filled in",
         );
+
+        const delegated = yield* startManager(
+          agentSessions,
+          owner,
+          { ...request, idempotencyKey: randomUUID(), name: "Payments" },
+          MANAGER_MAKER.MANAGER,
+        ).pipe(Effect.provide(services));
+
+        const delegatedAgent = Option.getOrThrow(yield* readAgent(owner, delegated.agent.id));
+
+        assert.equal(
+          String(
+            opened.find((each) => each.conversationId === delegatedAgent.conversationId)?.message,
+          ),
+          [
+            "Send exactly these as separate messages in your chat, filling in the braces:",
+            "Hi, I'm Payments.",
+            "I'll be in charge of {one line on what your instructions have you own}.",
+            "Call `chat_send` once per line, in this order, each with no ask.",
+          ].join("\n"),
+          "a Manager another Manager made introduces itself and asks the member nothing",
+        );
       }),
   );
 
@@ -273,17 +349,22 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         });
         const { opened, agentSessions } = fakeAgentSessions();
 
-        const started = yield* startManager(agentSessions, owner, {
-          idempotencyKey: randomUUID(),
-          workspaceId,
-          name: "Billing",
-          repositories: [],
-          runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId: studio },
-          model: AGENT_DEFAULT_CHOICE.model,
-          effort: "high",
-          face: { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.PEACH },
-          instructions: "",
-        }).pipe(Effect.provide(services));
+        const started = yield* startManager(
+          agentSessions,
+          owner,
+          {
+            idempotencyKey: randomUUID(),
+            workspaceId,
+            name: "Billing",
+            repositories: [],
+            runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId: studio },
+            model: AGENT_DEFAULT_CHOICE.model,
+            effort: "high",
+            face: { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.PEACH },
+            instructions: "",
+          },
+          MANAGER_MAKER.MEMBER,
+        ).pipe(Effect.provide(services));
 
         const agent = Option.getOrThrow(yield* readAgent(teammate, started.agent.id));
 

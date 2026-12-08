@@ -46,6 +46,7 @@ import { COUNT_FIGURES_EXAMPLE } from "./examples/count-figures";
 import { COUNT_PARTS_EXAMPLE } from "./examples/count-parts";
 import { DAILY_BARS_EXAMPLE } from "./examples/daily-bars";
 import { DATA_TABLE_EXAMPLE } from "./examples/data-table";
+import { DATE_RANGE_PICKER_EXAMPLE } from "./examples/date-range-picker";
 import { DETAIL_PAGE_EXAMPLE } from "./examples/detail-page";
 import { DEVICE_CODE_STEPS_EXAMPLE } from "./examples/device-code-steps";
 import { DIALOG_ACTIONS_EXAMPLE } from "./examples/dialog-actions";
@@ -88,6 +89,7 @@ import { LINE_BUTTONS_EXAMPLE } from "./examples/line-buttons";
 import { LINK_FIELD_EXAMPLE } from "./examples/link-field";
 import { LIST_ROW_EXAMPLE } from "./examples/list-row";
 import { LOADING_INDICATORS_EXAMPLE } from "./examples/loading-indicators";
+import { MAC_DOWNLOAD_LINK_EXAMPLE } from "./examples/mac-download-link";
 import { MANAGER_FACE_PICKER_EXAMPLE } from "./examples/manager-face-picker";
 import { MANAGER_FACES_EXAMPLE } from "./examples/manager-faces";
 import { MARKDOWN_EXAMPLE } from "./examples/markdown";
@@ -210,6 +212,7 @@ export const EXAMPLES: readonly Example[] = [
   BUTTONS_EXAMPLE,
   READABLE_CONTROLS_EXAMPLE,
   CALENDAR_EXAMPLE,
+  DATE_RANGE_PICKER_EXAMPLE,
   CALL_CONTROLS_EXAMPLE,
   LENGTH_COUNTERS_EXAMPLE,
   CARDS_EXAMPLE,
@@ -338,6 +341,7 @@ export const EXAMPLES: readonly Example[] = [
   SPINNERS_EXAMPLE,
   STEPS_EXAMPLE,
   LOADING_INDICATORS_EXAMPLE,
+  MAC_DOWNLOAD_LINK_EXAMPLE,
   SPLIT_BARS_EXAMPLE,
   SPLIT_BUTTONS_EXAMPLE,
   SKELETONS_EXAMPLE,

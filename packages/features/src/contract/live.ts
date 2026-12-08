@@ -21,13 +21,15 @@ import {
 } from "../inbox-live.js";
 import { INSTALLED_SKILLS_READ } from "../installed-skill-live.js";
 import { INTEGRATION_STATUSES_READ } from "../integration-live.js";
+import { LATER_READ } from "../later-live.js";
 import { liveProcedure } from "../live-read.js";
 import { MACHINE_ASKS_READ } from "../machine-ask-live.js";
 import { MACHINE_COMMANDS_READ } from "../machine-command-live.js";
 import { MACHINES_READ } from "../machine-live.js";
 import { MANAGER_CHAT_READ, MANAGER_CHAT_THREAD_READ } from "../manager-chat-live.js";
-import { MANAGER_THREADS_READ } from "../manager-threads-live.js";
+import { MANAGER_CHAT_PINS_READ, MANAGER_THREADS_READ } from "../manager-threads-live.js";
 import { WORKSPACE_MEMORIES_READ } from "../memory-live.js";
+import { MESSAGES_READ } from "../messages-live.js";
 import {
   PULL_REQUEST_CHAPTERS_READ,
   REPOSITORY_PULL_REQUEST_CHAPTERS_READ,
@@ -69,7 +71,9 @@ export const liveContract = {
   [TASK_COMMENTS_READ.name]: liveProcedure(TASK_COMMENTS_READ),
   [MANAGER_CHAT_READ.name]: liveProcedure(MANAGER_CHAT_READ),
   [MANAGER_CHAT_THREAD_READ.name]: liveProcedure(MANAGER_CHAT_THREAD_READ),
+  [MANAGER_CHAT_PINS_READ.name]: liveProcedure(MANAGER_CHAT_PINS_READ),
   [MANAGER_THREADS_READ.name]: liveProcedure(MANAGER_THREADS_READ),
+  [MESSAGES_READ.name]: liveProcedure(MESSAGES_READ),
   [AGENT_FOLLOWERS_READ.name]: liveProcedure(AGENT_FOLLOWERS_READ),
   [TASK_BROWSER_TABS_READ.name]: liveProcedure(TASK_BROWSER_TABS_READ),
   [AGENT_BROWSER_TABS_READ.name]: liveProcedure(AGENT_BROWSER_TABS_READ),
@@ -106,4 +110,5 @@ export const liveContract = {
   [INTEGRATION_STATUSES_READ.name]: liveProcedure(INTEGRATION_STATUSES_READ),
   [ACCOUNT_PREFERENCES_READ.name]: liveProcedure(ACCOUNT_PREFERENCES_READ),
   [VIEW_CHOICES_READ.name]: liveProcedure(VIEW_CHOICES_READ),
+  [LATER_READ.name]: liveProcedure(LATER_READ),
 };

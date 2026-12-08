@@ -93,6 +93,7 @@ import {
   readNativeHanded,
   readRunnerTokenConversation,
   readVisibleAgent,
+  readVisibleAgentKind,
   readVisibleAgentWorkspace,
   recordAgentNativeSession,
   recordAgentRunnerToken,
@@ -243,10 +244,18 @@ it.layer(getTestDB())(
               assert.deepEqual(
                 [
                   yield* readVisibleAgentWorkspace(teammate, first.agentId),
+                  yield* readVisibleAgentKind(teammate, first.agentId),
                   yield* readVisibleAgent(outsider, first.agentId),
                   yield* readVisibleAgentWorkspace(outsider, first.agentId),
+                  yield* readVisibleAgentKind(outsider, first.agentId),
                 ],
-                [Option.some(workspace), Option.none(), Option.none()],
+                [
+                  Option.some(workspace),
+                  Option.some(AGENT_KIND.CODER),
+                  Option.none(),
+                  Option.none(),
+                  Option.none(),
+                ],
               );
             }),
         );
@@ -345,6 +354,10 @@ it.layer(getTestDB())(
                     found(yield* readVisibleAgent(dean, chief.id)),
                     found(yield* readAgent(dean, chief.id)),
                   ],
+                  kind: [
+                    yield* readVisibleAgentKind(ada, chief.id),
+                    yield* readVisibleAgentKind(dean, chief.id),
+                  ],
                   listed: [yield* listedBy(ada), yield* listedBy(dean)],
                   byPrefix: [
                     (yield* listVisibleAgentsByIdPrefix(ada, workspace, prefix, 5)).length,
@@ -357,6 +370,7 @@ it.layer(getTestDB())(
                 },
                 {
                   read: [Option.some(chief.id), Option.none(), Option.none()],
+                  kind: [Option.some(AGENT_KIND.MANAGER), Option.none()],
                   listed: [[chief.id], []],
                   byPrefix: [1, 0],
                   messageable: [Option.some(chief.id), Option.none()],
@@ -394,6 +408,43 @@ it.layer(getTestDB())(
             }),
         );
       });
+      describe("the coding-agent store's start under a chosen id", () => {
+        it.effect(
+          "an agent started under an id its starter chose answers the starter's retry, and refuses a teammate as taken",
+          () =>
+            Effect.gen(function* () {
+              const starter = yield* openAccount;
+              const teammate = yield* openAccount;
+              const workspace = yield* openWorkspace(starter);
+              yield* joinWorkspace(workspace, teammate);
+              const id = randomUUID();
+
+              const startedBy = (userId: string) =>
+                createAgent(userId, {
+                  id,
+                  taskId: null,
+                  workspaceId: workspace,
+                  descriptionSnapshot: null,
+                  prompt: "Sweep the flaky tests.",
+                  idempotencyKey: randomUUID(),
+                  model: "anthropic/claude-opus-5.5",
+                  effort: "high",
+                  repository: null,
+                  runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+                });
+
+              const made = Option.getOrThrow(yield* startedBy(starter));
+              const again = Option.getOrThrow(yield* startedBy(starter));
+              const refused = yield* Effect.flip(startedBy(teammate));
+
+              assert.deepEqual(
+                [made.agent.id, made.created, again.agent.id, again.created, refused._tag],
+                [id, true, id, false, "AgentIdTaken"],
+              );
+            }),
+        );
+      });
+
       describe("the coding-agent store's agents of a workspace", () => {
         it.effect(
           "a workspace's agents are listed newest first for any member, an archived one left out unless asked for, narrowed to a repository whatever its case or to the account's own, held to the limit, and none for an account outside it",

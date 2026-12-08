@@ -17,7 +17,7 @@ export const SIDEBAR_READ = liveRead({
   name: "sidebar",
   path: HOSTED_SERVICE_PATH.LIVE_SIDEBAR,
   params: { [LIVE_USER_QUERY]: LIVE_PARAM.USER },
-  mode: LIVE_MODE.SNAPSHOT,
+  mode: LIVE_MODE.DELTA,
   parts: {
     sections: liveRows({
       row: Schema.Struct({

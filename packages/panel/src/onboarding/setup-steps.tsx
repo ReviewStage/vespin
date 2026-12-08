@@ -10,6 +10,7 @@ import {
   SETUP_AUDIENCE_CHOICES,
   SETUP_GATE,
   SETUP_STEP,
+  SETUP_SURFACE,
   SETUP_WORDS,
   type SetupAudience,
   type SetupGate,
@@ -20,7 +21,7 @@ import {
   setupPlaceFrom,
   setupPlaceOf,
   setupPlaceStored,
-  setupSteps,
+  setupStepsOn,
 } from "@repo/settings";
 import {
   AuthPage,
@@ -29,7 +30,12 @@ import {
   CONFIRM_LOSS,
   ConfirmConsequences,
   ConfirmDialog,
+  MacDownloadLink,
   ProductMark,
+  Stack,
+  TEXT_TONE,
+  TEXT_VARIANT,
+  Text,
   useConfirmDialog,
 } from "@repo/ui";
 import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
@@ -37,6 +43,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
+import { browserOnMac } from "../app-platform.js";
 import { ANSWER_ACCEPTED, refusedWith, useConfirmAct } from "../confirm-act.js";
 import { useListsTask, welcomed } from "../desktop/desktop-welcome.js";
 import { TILE_SIZE, WorkspaceTile } from "../desktop/workspace-tile.js";
@@ -52,7 +59,6 @@ import { keptKey, useKept } from "../use-kept.js";
 import { GitHubSetup } from "./setup-github.js";
 import { SurveyQuestions, useSurvey } from "./setup-survey.js";
 import { TeamForm, useTeamForm } from "./setup-team.js";
-import { TOOLS_PURPOSE, ToolRows } from "./setup-tools.js";
 
 const SETUP_FINISHED = keptKey(
   "app.setupFinished",
@@ -67,6 +73,13 @@ const TEAM_DELETE_WORDS = {
   KEEP: "Keep it and finish",
   RUNNING: "Deleting",
   UNNAMED: "your team workspace",
+} as const;
+
+const MAC_APP_WORDS = {
+  TITLE: `Download ${PRODUCT_NAME} for Mac`,
+  PURPOSE:
+    "Agents can then run commands, use apps, and start Claude Code or Codex on your Mac, but only as you allow. Without it, agents still run in the cloud.",
+  REQUIRES: "Apple silicon, macOS 14 or later. Open it and sign in with this account.",
 } as const;
 
 const NAMES_LISTED = new Intl.ListFormat("en", { type: "conjunction" });
@@ -209,9 +222,12 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
   const onConnected = useCallback((connected: boolean) => setAgent(connected), []);
   const onReached = useCallback((now: boolean) => setReached(now), []);
   const survey = useSurvey();
-  const steps = setupSteps(audience);
-  const at = setupAtOf(place);
-  const step = steps[at] ?? SETUP_STEP.TOOLS;
+
+  const surface = browserOnMac() ? SETUP_SURFACE.MAC_BROWSER : SETUP_SURFACE.ELSEWHERE;
+
+  const steps = setupStepsOn(audience, surface);
+  const at = setupAtOf(place, surface);
+  const step = steps[at] ?? SETUP_STEP.GITHUB;
   const last = at === steps.length - 1;
   const leftTeam = audience === SETUP_AUDIENCE.ME ? team : undefined;
 
@@ -266,6 +282,7 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
   }
 
   const forward = () => (last ? finish() : setAt(at + 1));
+
   const back = at === 0 ? undefined : () => setAt(at - 1);
 
   const workspaceId =
@@ -438,10 +455,13 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
     );
   }
 
-  if (step === SETUP_STEP.GITHUB) {
-    const connected = workspaces.find((one) => one.id === workspaceId);
+  const connected = workspaces.find((one) => one.id === workspaceId);
+  const leftName = workspaces.find((one) => one.id === leftTeam)?.name;
+  const teamName = leftName ?? TEAM_DELETE_WORDS.UNNAMED;
+  const finishLabel = last ? "Finish" : "Continue";
 
-    return (
+  const page =
+    step === SETUP_STEP.GITHUB ? (
       <AuthPage
         mark={<ProductMark />}
         exit={exit}
@@ -457,29 +477,32 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
             </>
           )
         }
-        foot={foot(reached, "Continue", true)}
+        foot={last ? foot(!leftUnread, finishLabel) : foot(reached, finishLabel, true)}
       >
         {workspaceId === undefined ? null : (
           <GitHubSetup key={workspaceId} workspaceId={workspaceId} onReached={onReached} />
         )}
       </AuthPage>
+    ) : (
+      <AuthPage
+        mark={<ProductMark />}
+        title={MAC_APP_WORDS.TITLE}
+        description={MAC_APP_WORDS.PURPOSE}
+        foot={foot(!leftUnread, finishLabel)}
+        exit={exit}
+      >
+        <Stack>
+          <MacDownloadLink />
+          <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+            {MAC_APP_WORDS.REQUIRES}
+          </Text>
+        </Stack>
+      </AuthPage>
     );
-  }
-
-  const leftName = workspaces.find((one) => one.id === leftTeam)?.name;
-  const teamName = leftName ?? TEAM_DELETE_WORDS.UNNAMED;
 
   return (
     <>
-      <AuthPage
-        mark={<ProductMark />}
-        title="Connect your tools"
-        description={TOOLS_PURPOSE}
-        foot={foot(!leftUnread, "Finish")}
-        exit={exit}
-      >
-        <ToolRows />
-      </AuthPage>
+      {page}
       <ConfirmDialog
         open
         confirm={teamDelete}

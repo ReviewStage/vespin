@@ -2,7 +2,7 @@ import { APP_SETTING_SCHEMA, type ZoomPercent, zoomFactor } from "@repo/settings
 import { Context, Effect, MutableRef } from "effect";
 import type { Point, WebContents } from "electron";
 
-const TRAFFIC_LIGHTS = { X: 18, Y: 18, SIZE: 14 } as const;
+const TRAFFIC_LIGHTS = { X: 12, Y: 12, SIZE: 14 } as const;
 
 export interface ZoomedWindow {
   readonly webContents: Pick<WebContents, "setZoomFactor">;

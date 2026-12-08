@@ -1,0 +1,185 @@
+import type { WireBoundaryInput } from "@repo/wire";
+import type { PersistenceAdapter } from "@tanstack/db-sqlite-persistence-core";
+import { Option, Schema } from "effect";
+import { type KeptSqliteStore, keptSqliteStore, type SqlitePrimitives } from "./kept-sqlite.js";
+import {
+  type AdapterCall,
+  KEPT_STORE_CALL,
+  KEPT_WORDS_CALL,
+  type KeptStoreAnswer,
+  type KeptStoreArgument,
+  type KeptStoreFailure,
+  type KeptStoreRequest,
+  type KeptStoreValue,
+  keptStoreRequestSchema,
+} from "./kept-sqlite-remote.js";
+
+export interface KeptStoreParentPort {
+  readonly onMessage: (listener: (message: WireBoundaryInput) => void) => void;
+  readonly postMessage: (message: KeptStoreAnswer) => void;
+}
+
+const decodeRequest = Schema.decodeUnknownOption(keptStoreRequestSchema);
+
+const NOT_OPEN = "the kept collections' database is not open";
+
+const WORDS_NOT_OPEN = "the kept words' database is not open";
+
+const decodeCoded = Schema.decodeUnknownOption(Schema.Struct({ code: Schema.String }));
+
+type OpenStoreRequest = Exclude<KeptStoreRequest, { readonly call: typeof KEPT_STORE_CALL.CLOSE }>;
+
+function failureOf(cause: unknown): KeptStoreFailure {
+  if (!(cause instanceof Error)) return { name: "Error", message: String(cause) };
+  const coded = decodeCoded(cause);
+  const stack = cause.stack === undefined ? {} : { stack: cause.stack };
+
+  return Option.isSome(coded)
+    ? { name: cause.name, message: cause.message, code: coded.value.code, ...stack }
+    : { name: cause.name, message: cause.message, ...stack };
+}
+
+type AdapterMethod = (...args: readonly KeptStoreArgument[]) => Promise<KeptStoreValue>;
+
+function calledOn(
+  adapter: PersistenceAdapter,
+  call: AdapterCall,
+  args: readonly KeptStoreArgument[],
+): Promise<KeptStoreValue> {
+  const method = adapter[call];
+
+  if (method === undefined) throw new Error(`the kept store answers no ${call}`);
+
+  // SAFETY: the main process's adapter sends each call the arguments its own PersistenceAdapter method of that name was handed.
+  return (method as AdapterMethod).apply(adapter, [...args]);
+}
+
+export function serveKeptStore(
+  port: KeptStoreParentPort,
+  open: (file: string) => SqlitePrimitives,
+): void {
+  let store: Promise<KeptSqliteStore> | undefined;
+  let words: SqlitePrimitives | undefined;
+
+  const held = () => {
+    if (store === undefined) throw new Error(NOT_OPEN);
+
+    return store;
+  };
+
+  const wordsHeld = () => {
+    if (words === undefined) throw new Error(WORDS_NOT_OPEN);
+
+    return words;
+  };
+
+  const wordsClosed = async () => {
+    const closing = words;
+    words = undefined;
+    await closing?.close();
+  };
+
+  const accepted = new Set<Promise<void>>();
+
+  const resolvedFor = async (request: OpenStoreRequest): Promise<KeptStoreValue> => {
+    switch (request.call) {
+      case KEPT_STORE_CALL.OPEN: {
+        const [file, budgetBytes] = request.args;
+
+        store ??= keptSqliteStore(open(file), { budgetBytes });
+
+        return (await store).size;
+      }
+
+      case KEPT_WORDS_CALL.OPEN: {
+        const [file] = request.args;
+
+        words ??= open(file);
+
+        return undefined;
+      }
+
+      case KEPT_WORDS_CALL.EXEC: {
+        const [sql] = request.args;
+
+        await wordsHeld().exec(sql);
+
+        return undefined;
+      }
+
+      case KEPT_WORDS_CALL.RUN: {
+        const [sql, params] = request.args;
+
+        await wordsHeld().run(sql, params);
+
+        return undefined;
+      }
+
+      case KEPT_WORDS_CALL.ALL: {
+        const [sql, params] = request.args;
+
+        return wordsHeld().all(sql, params);
+      }
+
+      case KEPT_WORDS_CALL.CLOSE:
+        await wordsClosed();
+
+        return undefined;
+
+      case KEPT_STORE_CALL.OPENED: {
+        const [name] = request.args;
+
+        await (await held()).opened(name);
+
+        return undefined;
+      }
+
+      default:
+        // SAFETY: the request's arguments are those the main process's adapter method of this name was handed.
+        return calledOn(
+          (await held()).adapter,
+          request.call,
+          request.args as readonly KeptStoreArgument[],
+        );
+    }
+  };
+
+  const replied = async (id: number, resolve: () => Promise<KeptStoreValue>) => {
+    try {
+      port.postMessage({ id, value: await resolve() });
+    } catch (cause) {
+      port.postMessage({ id, failed: failureOf(cause) });
+    }
+  };
+
+  const closedAfter = (id: number, earlier: readonly Promise<void>[]) => {
+    const closing = store;
+    store = undefined;
+
+    return replied(id, async () => {
+      await Promise.allSettled(earlier);
+
+      await wordsClosed();
+
+      if (closing === undefined) throw new Error(NOT_OPEN);
+      await (await closing).close();
+
+      return undefined;
+    });
+  };
+
+  port.onMessage((message) => {
+    const request = decodeRequest(message);
+
+    if (Option.isNone(request)) return;
+    const asked = request.value;
+
+    const answering =
+      asked.call === KEPT_STORE_CALL.CLOSE
+        ? closedAfter(asked.id, [...accepted])
+        : replied(asked.id, () => resolvedFor(asked));
+
+    accepted.add(answering);
+    void answering.finally(() => accepted.delete(answering));
+  });
+}

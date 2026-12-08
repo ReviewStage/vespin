@@ -2,6 +2,7 @@ import { waitingOnYouWords } from "./agent-approval-model.js";
 import { AGENT_PART, type AgentPart, agentParts, isShownSet } from "./agent-parts.js";
 import { isChatSendTool } from "./agent-tools.js";
 import type { AgentTranscriptMessage } from "./agent-wire.js";
+import { INBOX_MESSAGE_AUTHOR, type InboxMessage } from "./inbox-wire.js";
 import type { ChatLineAnswer } from "./manager-chat-ask.js";
 import {
   isOfferedReaction,
@@ -104,24 +105,26 @@ export function chatMessageLanding(
     : { kind: CHAT_LANDING.THREAD, root };
 }
 
-type RunMark = Pick<
+export type ChatRunMark = Pick<
   ManagerChatLiveMessage,
   "authorKind" | "authorUserId" | "createdAt" | "slackMirrored"
 >;
 
-function sameSender(a: RunMark, b: RunMark): boolean {
+function sameSender(a: ChatRunMark, b: ChatRunMark): boolean {
   if (a.authorKind !== b.authorKind) return false;
 
-  return a.authorKind === MANAGER_CHAT_AUTHOR.AGENT || a.authorUserId === b.authorUserId;
+  if (a.authorKind === MANAGER_CHAT_AUTHOR.AGENT) return true;
+
+  return a.authorUserId !== null && a.authorUserId === b.authorUserId;
 }
 
-function continuesRun(before: RunMark, next: RunMark): boolean {
+function continuesRun(before: ChatRunMark, next: ChatRunMark): boolean {
   if (next.slackMirrored === true) return false;
 
   return sameSender(before, next) && next.createdAt - before.createdAt <= CHAT_RUN_GAP_MS;
 }
 
-function sendingMark(message: ChatSendingMark): RunMark {
+function sendingMark(message: ChatSendingMark): ChatRunMark {
   return {
     authorKind: MANAGER_CHAT_AUTHOR.PERSON,
     authorUserId: message.sentBy ?? null,
@@ -129,7 +132,25 @@ function sendingMark(message: ChatSendingMark): RunMark {
   };
 }
 
-function placesOf(run: readonly RunMark[]): readonly ChatRunPlace[] {
+export function inboxRunMark(message: InboxMessage): ChatRunMark {
+  return message.author === INBOX_MESSAGE_AUTHOR.MEMBER
+    ? {
+        authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+        authorUserId: message.member?.userId ?? null,
+        createdAt: message.createdAt,
+      }
+    : { authorKind: MANAGER_CHAT_AUTHOR.AGENT, authorUserId: null, createdAt: message.createdAt };
+}
+
+export function chatRunOpens(drawn: readonly (ChatRunMark | undefined)[]): readonly boolean[] {
+  return drawn.map((mark, index) => {
+    const before = drawn[index - 1];
+
+    return mark === undefined || before === undefined || !continuesRun(before, mark);
+  });
+}
+
+function placesOf(run: readonly ChatRunMark[]): readonly ChatRunPlace[] {
   return run.map((mark, index) => {
     const before = run[index - 1];
     const after = run[index + 1];
@@ -172,6 +193,34 @@ export const MANAGER_CHAT_REACTION_FACES = {
 >;
 
 export const CHAT_REACTION_REFUSED_WORDS = "Could not react to the message.";
+
+export const CHAT_PIN_WORDS = {
+  PIN: "Pin message",
+  UNPIN: "Unpin message",
+  PINNED: "Pinned",
+  PINNED_BY: "Pinned by",
+  PIN_REFUSED: "Could not pin the message.",
+  UNPIN_REFUSED: "Could not unpin the message.",
+} as const;
+
+export const CHAT_PINS_TAB_WORDS = {
+  TAB: "Pinned",
+  EMPTY_TITLE: "No pinned messages",
+  EMPTY: "Pin a message from its menu to keep it here for everyone who opens this Manager.",
+  UNPIN: "Unpin thread",
+} as const;
+
+export function chatPinnedWords(message: {
+  readonly pinnedAt?: number | null | undefined;
+  readonly pinnedByName?: string | null | undefined;
+}): string | undefined {
+  if (message.pinnedAt === undefined || message.pinnedAt === null) return undefined;
+  const name = message.pinnedByName;
+
+  return name === null || name === undefined || name === ""
+    ? CHAT_PIN_WORDS.PINNED
+    : CHAT_PIN_WORDS.PINNED_BY;
+}
 
 export const CHAT_EDIT_WORDS = {
   EDITED: "(edited)",

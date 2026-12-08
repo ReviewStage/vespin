@@ -1,15 +1,19 @@
 import type { ManagerChatSending } from "@repo/features/agent-view";
 import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
 import { type HeldReminders, heldReminders } from "@repo/features/held-reminder-model";
-import { askHeadWords, RESOLVE } from "@repo/features/inbox-ask-words";
-import { INBOX_PREVIEW_TAIL, type InboxRow } from "@repo/features/inbox-digest";
+import { ANSWER_IN_THREAD, askSummaryWords, INBOX_BOX_WORDS } from "@repo/features/inbox-ask-words";
+import { INBOX_PREVIEW_TAIL, type InboxRow, inboxDigestThread } from "@repo/features/inbox-digest";
+import { EMPTY_INBOX_DRAFT } from "@repo/features/inbox-draft";
 import {
   FEED_ENTRY,
   FEED_NEED_WORDS,
+  FEED_SETTLE,
   type FeedManagerThread,
   type FeedTaskThread,
   type FeedThreadPlace,
+  feedEntryMark,
   feedEntryRead,
+  feedEntryTitle,
   feedReminderMark,
   feedThreadPlace,
   INBOX_FEED_WORDS,
@@ -25,28 +29,32 @@ import {
   holderWorkspaceId,
   INBOX_READ_MARK,
   type InboxAnyHolder,
+  type InboxDecideAsk,
   type InboxEventNames,
+  type InboxThreadEventShown,
   type InboxThreadMessage,
+  inboxActivity,
   inboxThreadMessages,
   isUnread,
   knownAsk,
   readersItem,
 } from "@repo/features/inbox-list-model";
-import { INBOX_STATUS, type InboxAsk, openAskOf } from "@repo/features/inbox-wire";
+import { type InboxAsk, openAskOf, recommendedLabels } from "@repo/features/inbox-wire";
 import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import {
-  CHAT_ASK,
   CHAT_THREAD_LINE,
+  type ChatAnswerShown,
   type ChatAskResolve,
   chatAnswerShown,
   chatAskMessage,
-  chatAskOf,
   chatLineAnswer,
+  chatLineSettled,
   chatResolveShown,
   chatThreadAsk,
   chatThreadLines,
-  RESOLVE_SHOWN,
+  inboxNoteSaid,
+  SETTLED_SAID,
 } from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR, sendingChatAttachments } from "@repo/features/manager-chat-live";
 import {
@@ -66,10 +74,13 @@ import { selectManagerChat, selectWorkspaces } from "@repo/host/app-state-reads"
 import {
   ASK_GLYPH,
   type ChatCardPicture,
+  chatAnswerParts,
   chatCardPictures,
   FEED_FOOT,
   FEED_REPLIES_SHOWN,
+  FeedAskFoot,
   FeedCard,
+  type FeedCardStanding,
   FeedList,
   type FeedListSection,
   FeedNotice,
@@ -80,20 +91,19 @@ import {
   feedCardBody,
   feedFootOf,
   GLYPH,
-  type ListScopes,
   type MarkdownWordPicture,
   type MessageReminded,
   ROW_ACTION_TONE,
   type RowAction,
   THREAD_MEDIA,
   type ThreadDrawing,
+  type ThreadEvent,
   type ThreadMedia,
   type ThreadMessage,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { useFocusEffect, useRouter } from "expo-router";
 import { type ReactNode, useCallback, useMemo, useState } from "react";
-import { THREAD_BOX, useThreadBoxCarry } from "../agents/thread-box-carry.js";
 import { useThreadBoxClaimed } from "../agents/thread-box-claims.js";
 import { useShownAgent } from "../agents/use-agent.js";
 import { appStateQuery } from "../host/app-state-query.js";
@@ -107,7 +117,7 @@ import {
   useThreadsMedia,
 } from "../inbox/use-inbox.js";
 import type { PhoneFeedEntry } from "../inbox/use-inbox-feed.js";
-import { pendingThreadFile } from "../inbox/use-thread-answer.js";
+import { pendingThreadFile, useThreadAnswer, useThreadDraft } from "../inbox/use-thread-answer.js";
 import { useWriterOpen } from "../inbox/writer-open.js";
 import { type PictureOf, useMemberFaces, useMemberPictures } from "../member-pictures.js";
 import { NotificationAskCard, useNotificationAsked } from "../notification-ask.js";
@@ -138,35 +148,113 @@ const UNLISTED_AGENT = "Agent";
 
 const MARK_REFUSED = "The thread wasn't marked.";
 
-type FootAsk = InboxAsk | undefined;
+const DONE_REFUSED = "The thread wasn't marked done.";
 
-function feedCardPress(ask: FootAsk, onPress: () => void): ReactNode {
-  return ask === undefined ? (
-    <FeedReplyPress words={REPLY_WORDS} onPress={onPress} />
-  ) : (
-    <FeedReplyPress
-      words={askHeadWords(ask, undefined)}
-      glyph={ASK_GLYPH[ask.type]}
-      asks
-      onPress={onPress}
+type FeedAsking = FeedManagerThread<InboxAnyHolder, InboxRow>["asks"][number];
+
+function FeedDecideFoot({
+  decide,
+  asking,
+  readerId,
+  onOpenThread,
+}: {
+  readonly decide: InboxDecideAsk;
+  readonly asking: FeedAsking;
+  readonly readerId: string | undefined;
+  readonly onOpenThread: () => void;
+}) {
+  const { item, holder } = asking;
+
+  const listed = useMemo(() => {
+    const { digest, ...fields } = item;
+
+    return {
+      holder,
+      item: { ...fields, thread: inboxDigestThread(digest) },
+      glance: true as const,
+    };
+  }, [item, holder]);
+
+  const answer = useThreadAnswer(listed, readerId);
+  const { draft } = useThreadDraft(answer);
+  const recommended = recommendedLabels(decide);
+  const picked = decide.options.find(({ label }) => draft.choices.includes(label))?.label;
+
+  const options = decide.options.map((option) => ({
+    label: option.label,
+    recommended: recommended.includes(option.label),
+    picked: option.label === picked,
+    onPress: () =>
+      answer.onDraft((now) => ({
+        ...now,
+        choices: now.choices.includes(option.label) ? [] : [option.label],
+      })),
+  }));
+
+  return (
+    <FeedAskFoot
+      words={askSummaryWords(decide)}
+      glyph={ASK_GLYPH[decide.type]}
+      act={ANSWER_IN_THREAD}
+      options={options}
+      send={
+        picked === undefined
+          ? undefined
+          : {
+              label: INBOX_BOX_WORDS.SEND,
+              onPress: () => {
+                if (answer.sendAnswer({ ...EMPTY_INBOX_DRAFT, choices: [picked] }))
+                  answer.onDraft((now) => ({ ...now, choices: [] }));
+              },
+            }
+      }
+      note={answer.note}
+      onOpen={onOpenThread}
     />
   );
 }
 
 function FeedFootSlot({
   onScreen,
-  ask,
+  asking,
+  readerId,
   elsewhere = false,
   onOpenThread,
   box,
 }: {
   readonly onScreen: boolean;
-  readonly ask: FootAsk;
+  readonly asking: FeedAsking | undefined;
+  readonly readerId: string | undefined;
   readonly elsewhere?: boolean | undefined;
   readonly onOpenThread: () => void;
   readonly box: (press: ReactNode) => ReactNode;
 }) {
-  const press = feedCardPress(ask, onOpenThread);
+  const ask = asking === undefined ? undefined : rowAsk(asking.item, readerId);
+
+  if (asking !== undefined && ask !== undefined) {
+    const { decide } = inboxActivity(asking.item, readerId);
+
+    return decide === undefined ? (
+      <FeedAskFoot
+        words={askSummaryWords(ask)}
+        glyph={ASK_GLYPH[ask.type]}
+        act={ANSWER_IN_THREAD}
+        options={[]}
+        note={undefined}
+        onOpen={onOpenThread}
+      />
+    ) : (
+      <FeedDecideFoot
+        key={asking.item.id}
+        decide={decide}
+        asking={asking}
+        readerId={readerId}
+        onOpenThread={onOpenThread}
+      />
+    );
+  }
+
+  const press = <FeedReplyPress words={REPLY_WORDS} onPress={onOpenThread} />;
 
   return feedFootOf({ onScreen, elsewhere }) === FEED_FOOT.BOX ? box(press) : press;
 }
@@ -187,39 +275,7 @@ function TaskCardBox({
   return <InboxItemBox listed={listed} readerId={readerId} agentName={agentName} inCard />;
 }
 
-function ManagerAskCardBox({
-  askItemId,
-  agentId,
-  root,
-  slack,
-  managerName,
-  press,
-}: {
-  readonly askItemId: string;
-  readonly agentId: string;
-  readonly root: string;
-  readonly slack: boolean;
-  readonly managerName: string;
-  readonly press: ReactNode;
-}) {
-  const { listed, readerId } = useInboxThread(askItemId);
-  const asks = listed !== undefined && chatAskOf(listed.item, readerId)?.kind === CHAT_ASK.READER;
-
-  useThreadBoxCarry(
-    agentId,
-    root,
-    asks ? { box: THREAD_BOX.INBOX, itemId: listed.item.id } : undefined,
-    undefined,
-  );
-
-  if (listed === undefined) return press;
-
-  if (!asks) return <ChatThreadBox agentId={agentId} root={root} slack={slack} />;
-
-  return <InboxItemBox listed={listed} readerId={readerId} agentName={managerName} inCard />;
-}
-
-function rowAsk(item: InboxRow, readerId: string | undefined): FootAsk {
+function rowAsk(item: InboxRow, readerId: string | undefined): InboxAsk | undefined {
   const asking = openAskOf(item.digest.openAsks);
 
   if (asking === undefined || !knownAsk(asking.ask) || !readersItem(item, readerId))
@@ -228,11 +284,11 @@ function rowAsk(item: InboxRow, readerId: string | undefined): FootAsk {
   return asking.ask;
 }
 
-export function dueItemIds(entry: PhoneFeedEntry): readonly string[] {
+function dueItemIds(entry: PhoneFeedEntry): readonly string[] {
   return feedEntryRead(entry).dueItems.map(({ item }) => item.id);
 }
 
-export function clearDue(
+function clearDue(
   itemIds: readonly string[],
   remindMany: (itemIds: readonly string[], until: number | null) => void,
 ): void {
@@ -260,6 +316,18 @@ interface FeedDoors {
   readonly shownReplies: ShownHolds;
   readonly shownLines: ShownHolds;
   readonly reminders: HeldReminders;
+  readonly settle: FeedSettleAction;
+}
+
+type FeedSettleAction = (entry: PhoneFeedEntry) => RowAction | undefined;
+
+function feedStanding(entry: PhoneFeedEntry, doors: FeedDoors): FeedCardStanding | undefined {
+  const mark = feedEntryMark(entry, doors.readerId, Date.now());
+
+  if (mark === undefined) return undefined;
+  const { status, label, settled } = mark;
+
+  return { status, label, settled, onPress: doors.settle(entry)?.onPress };
 }
 
 function lettingGo<Action extends { readonly onPress: () => void }>(
@@ -386,17 +454,31 @@ function itemCardMessages(
   );
 }
 
+function eventWithFace(
+  event: InboxThreadEventShown,
+  pictureOf: (userId: string) => string | undefined,
+): ThreadEvent {
+  return {
+    ...event,
+    who: {
+      ...event.who,
+      picture: event.who.id === undefined ? undefined : pictureOf(event.who.id),
+    },
+  };
+}
+
 function withResolveLines<Message extends ThreadMessage>(
   messages: readonly Message[],
   resolves: readonly ChatAskResolve[],
   names: InboxEventNames,
+  pictureOf: (userId: string) => string | undefined,
 ): readonly Message[] {
   if (resolves.length === 0) return messages;
 
   return messages.map((message, index) => {
     const after = resolves.flatMap((resolve) =>
       messages.findLastIndex((each) => each.at <= resolve.at) === index
-        ? [chatResolveShown(resolve, names)]
+        ? [eventWithFace(chatResolveShown(resolve, names), pictureOf)]
         : [],
     );
 
@@ -495,6 +577,8 @@ function TaskThreadCard({
 
   const memberOf = useMemberFaces(holderWorkspaceId(holder));
 
+  const noteSaid = useMemo(() => inboxNoteSaid({ ...item, thread: item.digest.tail }), [item]);
+
   const messages = useMemo(
     () =>
       withResolveLines(
@@ -508,12 +592,16 @@ function TaskThreadCard({
             files,
             openElsewhere: () => openThreadOnWeb({ taskId: task?.id, itemId: item.id }),
           },
-        }),
-        chatThreadAsk(item, item.digest.tail).resolves,
+        }).map((message) => ({ ...message, settles: noteSaid.get(message.id) })),
+        chatThreadAsk(item, item.digest.tail).resolves.filter(
+          (resolve) => resolve.note === undefined,
+        ),
         { agentName, readerId, memberName: (userId) => memberOf(userId)?.name },
+        (userId) => memberOf(userId)?.picture,
       ),
     [
       memberOf,
+      noteSaid,
       readerId,
       item,
       entry.dueAt,
@@ -585,6 +673,8 @@ function TaskThreadCard({
     >
       <FeedCard
         place={holderName(holder)}
+        title={feedEntryTitle(entry)}
+        standing={feedStanding(entry, doors)}
         mark={holderMark(holder)}
         onOpenPlace={openPlace}
         unread={entry.unread}
@@ -596,7 +686,8 @@ function TaskThreadCard({
         foot={(onScreen) => (
           <FeedFootSlot
             onScreen={onScreen}
-            ask={rowAsk(item, readerId)}
+            asking={entry}
+            readerId={readerId}
             onOpenThread={open}
             box={(press) => (
               <TaskCardBox key={item.id} itemId={item.id} agentName={agentName} press={press} />
@@ -873,6 +964,9 @@ function ManagerThreadCard({
 
   const askLinks = { repository: drawing.repository ?? null, openLink: doors.drawing.onOpenLink };
 
+  const chatAnswerOf = (answer: ChatAnswerShown | undefined) =>
+    answer === undefined ? undefined : chatAnswerParts(answer, askLinks);
+
   const reminder = {
     agentId,
     rootId,
@@ -970,9 +1064,14 @@ function ManagerThreadCard({
 
     const answer =
       line.kind === CHAT_THREAD_LINE.CHAT
-        ? chatAnswerShown({ ...chatLineAnswer(line), message: line.message })
-        : line.kind === CHAT_THREAD_LINE.RESOLVED && line.resolve.note !== undefined
-          ? RESOLVE_SHOWN
+        ? chatAnswerOf(chatAnswerShown({ ...chatLineAnswer(line), message: line.message }))
+        : undefined;
+
+    const settles =
+      line.kind === CHAT_THREAD_LINE.CHAT
+        ? chatLineSettled(line)
+        : line.kind === CHAT_THREAD_LINE.RESOLVED
+          ? SETTLED_SAID.RESOLVED
           : undefined;
 
     return drawn === undefined
@@ -981,6 +1080,7 @@ function ManagerThreadCard({
           {
             ...drawn,
             ...answer,
+            settles,
             held: held ?? drawn.held,
             own: ownMessage(drawn, readerId),
             reminded,
@@ -996,6 +1096,7 @@ function ManagerThreadCard({
         : [],
     ),
     { agentName: name, readerId, memberName: (userId) => memberOf(userId)?.name },
+    (userId) => memberOf(userId)?.picture,
   );
 
   const sending = going.map((sent) => {
@@ -1050,8 +1151,7 @@ function ManagerThreadCard({
     });
   };
 
-  const asking = asks.findLast(({ item }) => rowAsk(item, readerId) !== undefined)?.item;
-  const ask = asking === undefined ? undefined : rowAsk(asking, readerId);
+  const asking = asks.findLast(({ item }) => rowAsk(item, readerId) !== undefined);
   const elsewhere = useThreadBoxClaimed(agentId, rootId);
 
   return (
@@ -1062,6 +1162,8 @@ function ManagerThreadCard({
     >
       <FeedCard
         place={name}
+        title={feedEntryTitle(entry)}
+        standing={feedStanding(entry, doors)}
         mark={{ face: thread.managerFace ?? undefined }}
         onOpenPlace={() => router.push(onOwnTab(iosAgentRoute(agentId)))}
         unread={entry.unread}
@@ -1073,29 +1175,18 @@ function ManagerThreadCard({
         foot={(onScreen) => (
           <FeedFootSlot
             onScreen={onScreen}
-            ask={ask}
+            asking={asking}
+            readerId={readerId}
             elsewhere={elsewhere}
             onOpenThread={open}
-            box={(press) =>
-              asking === undefined ? (
-                <ChatThreadBox
-                  key={rootId}
-                  agentId={agentId}
-                  root={rootId}
-                  slack={thread.root.slackMirrored === true}
-                />
-              ) : (
-                <ManagerAskCardBox
-                  key={asking.id}
-                  askItemId={asking.id}
-                  agentId={agentId}
-                  root={rootId}
-                  slack={thread.root.slackMirrored === true}
-                  managerName={name}
-                  press={press}
-                />
-              )
-            }
+            box={() => (
+              <ChatThreadBox
+                key={rootId}
+                agentId={agentId}
+                root={rootId}
+                slack={thread.root.slackMirrored === true}
+              />
+            )}
           />
         )}
         drawing={drawing}
@@ -1146,42 +1237,92 @@ function AgentFailedCard({
   );
 }
 
-function openItemsOf(entry: PhoneFeedEntry): readonly InboxRow[] {
-  return itemsOf(entry).filter((item) => item.status === INBOX_STATUS.OPEN);
-}
-
 function itemsOf(entry: PhoneFeedEntry): readonly InboxRow[] {
   return feedEntryRead(entry).items;
 }
 
-function useFeedSwipes(): (entry: PhoneFeedEntry) => FeedSwipes {
-  const acts = useInboxActs();
+type MarkAgent = Parameters<ReturnType<typeof useHostActs>[typeof ACT_KIND.AGENTS_MARK_READ]>[0];
+
+function useMarkAgent(): (marked: MarkAgent) => void {
   const hostActs = useHostActs();
   const write = useWrite();
 
   return useCallback(
+    (marked: MarkAgent) => {
+      const send = () => hostActs[ACT_KIND.AGENTS_MARK_READ](marked);
+
+      const refused = (answer: Awaited<ReturnType<typeof send>>) =>
+        "failure" in answer ? MARK_REFUSED : undefined;
+
+      if (marked.thread === undefined) {
+        void write(send, { refused, retry: true });
+
+        return;
+      }
+
+      void write(send, {
+        refused,
+        retry: true,
+        subject: { kind: WRITE_SUBJECT.THREAD_READ, id: marked.thread },
+      });
+    },
+    [hostActs, write],
+  );
+}
+
+function useFeedSettle(readerId: string | undefined): FeedSettleAction {
+  const acts = useInboxActs();
+  const hostActs = useHostActs();
+  const write = useWrite();
+  const markAgent = useMarkAgent();
+
+  return useCallback(
     (entry: PhoneFeedEntry) => {
-      const markAgent = (
-        marked: Parameters<(typeof hostActs)[typeof ACT_KIND.AGENTS_MARK_READ]>[0],
-      ) => {
-        const send = () => hostActs[ACT_KIND.AGENTS_MARK_READ](marked);
+      const mark = feedEntryMark(entry, readerId, Date.now());
 
-        const refused = (answer: Awaited<ReturnType<typeof send>>) =>
-          "failure" in answer ? MARK_REFUSED : undefined;
+      if (mark?.settle === undefined) return undefined;
+      const { label, settle } = mark;
+      const action = { label, symbol: GLYPH.RESOLVED, tone: ROW_ACTION_TONE.DONE };
 
-        if (marked.thread === undefined) {
-          void write(send, { refused, retry: true });
+      if (settle.kind === FEED_SETTLE.MARK_DONE) {
+        if (entry.kind !== FEED_ENTRY.MANAGER_THREAD) return undefined;
+        const { agentId, rootId } = entry.thread;
 
-          return;
-        }
+        const send = () =>
+          hostActs[ACT_KIND.AGENTS_DONE_THREAD]({ agentId, thread: rootId, done: true });
 
-        void write(send, {
-          refused,
-          retry: true,
-          subject: { kind: WRITE_SUBJECT.THREAD_READ, id: marked.thread },
-        });
+        return {
+          ...action,
+          onPress: () => {
+            if (entry.unread) markAgent({ agentId, readMark: READ_MARK.READ, thread: rootId });
+            void write(send, {
+              refused: (answer) => ("failure" in answer ? DONE_REFUSED : undefined),
+              retry: true,
+              subject: { kind: WRITE_SUBJECT.THREAD_DONE, id: rootId },
+            });
+          },
+        };
+      }
+
+      const { items } = settle;
+      const [only] = items;
+
+      return {
+        ...action,
+        onPress: () =>
+          items.length === 1 && only !== undefined ? acts.resolve(only) : acts.resolveMany(items),
       };
+    },
+    [readerId, acts, hostActs, write, markAgent],
+  );
+}
 
+function useFeedSwipes(settle: FeedSettleAction): (entry: PhoneFeedEntry) => FeedSwipes {
+  const acts = useInboxActs();
+  const markAgent = useMarkAgent();
+
+  return useCallback(
+    (entry: PhoneFeedEntry) => {
       const read = () => {
         acts.readEach(itemsOf(entry));
         clearDue(dueItemIds(entry), acts.remindMany);
@@ -1213,7 +1354,7 @@ function useFeedSwipes(): (entry: PhoneFeedEntry) => FeedSwipes {
             : undefined;
 
       const toggle = entry.unread ? read : unread;
-      const open = openItemsOf(entry);
+      const settled = settle(entry);
 
       return {
         leading:
@@ -1227,25 +1368,10 @@ function useFeedSwipes(): (entry: PhoneFeedEntry) => FeedSwipes {
                   onPress: toggle,
                 },
               ],
-        trailing:
-          open.length === 0
-            ? []
-            : [
-                {
-                  label: RESOLVE,
-                  symbol: GLYPH.RESOLVED,
-                  tone: ROW_ACTION_TONE.DONE,
-                  onPress: () => {
-                    const [only] = open;
-
-                    if (open.length === 1 && only !== undefined) acts.resolve(only);
-                    else acts.resolveMany(open);
-                  },
-                },
-              ],
+        trailing: settled === undefined ? [] : [settled],
       };
     },
-    [acts, hostActs, write],
+    [acts, markAgent, settle],
   );
 }
 
@@ -1271,16 +1397,12 @@ export function InboxFeedList({
   onOpenItem,
   onRefresh,
   empty,
-  narrowing,
-  scopes,
   messageMenu,
   removeDue,
   failure,
   onAtEnd,
 }: {
   readonly sections: readonly FeedListSection<PhoneFeedEntry>[];
-  readonly narrowing: boolean;
-  readonly scopes: ListScopes;
   readonly readerId: string | undefined;
   readonly workspaceId: string | undefined;
   readonly onOpenItem: (id: string) => void;
@@ -1293,7 +1415,8 @@ export function InboxFeedList({
 }) {
   const pictureOf = useMemberPictures();
   const writerOpen = useWriterOpen();
-  const swipesOf = useFeedSwipes();
+  const settle = useFeedSettle(readerId);
+  const swipesOf = useFeedSwipes(settle);
   const openLink = useOpenLink(workspaceId);
   const drawing = useMemo(() => ({ onOpenLink: openLink }), [openLink]);
   const entries = useMemo(() => sections.flatMap((section) => section.entries), [sections]);
@@ -1330,6 +1453,7 @@ export function InboxFeedList({
           reminders,
           shownReplies,
           shownLines,
+          settle,
         }}
       />
     ),
@@ -1346,6 +1470,7 @@ export function InboxFeedList({
       reminders,
       shownReplies,
       shownLines,
+      settle,
     ],
   );
 
@@ -1359,12 +1484,11 @@ export function InboxFeedList({
       swipesOf={swipesOf}
       onRefresh={onRefresh}
       empty={empty}
-      narrowing={narrowing}
-      scopes={scopes}
       lead={<NotificationAskCard asked={asked} />}
       leadShown={asked !== undefined}
       failure={failure}
       onAtEnd={onAtEnd}
+      scope={workspaceId}
     />
   );
 }

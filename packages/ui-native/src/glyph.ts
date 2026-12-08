@@ -198,7 +198,6 @@ export const GLYPH = {
   DRAFT_EMAIL: lucide(LUCIDE_SYMBOL.MAIL),
   DRAFT_WRITTEN: lucide(LUCIDE_SYMBOL.PEN_LINE),
   DRAFT_SLACK: system("bubble.left"),
-  MARK_ALL_READ: lucide(LUCIDE_SYMBOL.CHECK_CHECK),
   REPLY: system("arrowshape.turn.up.left"),
   SELECT: system("checkmark.circle"),
   ARCHIVE: system("archivebox"),

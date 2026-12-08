@@ -1,5 +1,6 @@
 import { MESSAGE_ROLE } from "@repo/wire";
 import { describe, expect, it } from "vitest";
+import { applyMessagesPage } from "./agent-wire.js";
 import {
   joinedWindowRows,
   keptWindowMessages,
@@ -65,5 +66,26 @@ describe("keptWindowMessages", () => {
     expect(settledAfter).toBe(settledBefore);
     expect(streamingAfter).not.toBe(streamingBefore);
     expect(streamingAfter?.parts).toEqual([{ type: "text", text: "Reading the file" }]);
+  });
+});
+
+describe("windowMessagesOf's messages joined as a page", () => {
+  it("move a reply the live window saw complete behind a later line to its new place", () => {
+    const windowMessagesOf = keptWindowMessages();
+
+    const held = windowMessagesOf(
+      [rowOf("reply", 1), rowOf("line", 2)],
+      [partOf("reply", "Working"), partOf("line", "A line")],
+    );
+
+    const completed = windowMessagesOf(
+      [rowOf("line", 2), rowOf("reply", 3)],
+      [partOf("reply", "Done"), partOf("line", "A line")],
+    ).filter((message) => message.id === "reply");
+
+    expect(applyMessagesPage(held, completed).map((message) => message.id)).toEqual([
+      "line",
+      "reply",
+    ]);
   });
 });

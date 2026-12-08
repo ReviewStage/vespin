@@ -21,7 +21,7 @@ export const VIEW_CHOICES_READ = liveRead({
   name: LIVE_READ.VIEW_CHOICES,
   path: HOSTED_SERVICE_PATH.LIVE_VIEW_CHOICES,
   params: { [LIVE_USER_QUERY]: LIVE_PARAM.USER },
-  mode: LIVE_MODE.SNAPSHOT,
+  mode: LIVE_MODE.DELTA,
   parts: {
     choices: liveRows({
       row: Schema.Struct({

@@ -6,6 +6,7 @@ import {
 import { SymbolView } from "expo-symbols";
 import { StyleSheet, View } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
+import { useCardStyle } from "./card.js";
 import { GLYPH, glyphSymbol, type MarkLook } from "./glyph.js";
 import { CopyWordsMenu, MessageWords } from "./held-menu.js";
 import { Markdown } from "./markdown.js";
@@ -13,7 +14,7 @@ import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
 import { CHECK_LOOK, githubLineLook } from "./pull-request-look.js";
 import { toneColor, useColors } from "./tokens/colors.js";
-import { LAYOUT_SIZE, MARK_SIZE, RADIUS, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
+import { CARD_SIZE, LAYOUT_SIZE, MARK_SIZE, RADIUS, SPACE } from "./tokens/space.js";
 import { MONOSPACE_FONT, ROLE_SIZE } from "./tokens/type.js";
 
 const HEARD = {
@@ -22,22 +23,16 @@ const HEARD = {
   OPEN_ON_GITHUB: { name: "openOnGitHub", label: "Open on GitHub" },
 } as const;
 
-const CARD_PADDING = SPACE_OFF_GRID.S2_5;
+const CARD_PADDING = CARD_SIZE.PADDING;
 
 const styles = StyleSheet.create({
-  card: {
-    alignSelf: "stretch",
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: RADIUS.L,
-    overflow: "hidden",
-  },
   head: {
     flexDirection: "row",
     alignItems: "center",
     gap: SPACE.S2,
     minHeight: LAYOUT_SIZE.CARD_LINE,
     paddingHorizontal: CARD_PADDING,
-    paddingVertical: SPACE_OFF_GRID.S1_5,
+    paddingVertical: SPACE.S2,
   },
   headWords: { flex: 1, flexDirection: "row", alignItems: "center", gap: SPACE.S1, minWidth: 0 },
   wrapped: { flexWrap: "wrap" },
@@ -48,12 +43,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACE.S1,
   },
   body: {
-    gap: SPACE_OFF_GRID.S2_5,
-    borderTopWidth: StyleSheet.hairlineWidth,
+    gap: CARD_SIZE.GAP,
+    borderTopWidth: CARD_SIZE.EDGE,
     padding: CARD_PADDING,
   },
   comment: { gap: SPACE.S1 },
-  where: { flexDirection: "row", alignItems: "center", gap: SPACE_OFF_GRID.S1_5 },
+  where: { flexDirection: "row", alignItems: "center", gap: SPACE.S2 },
   check: { flexDirection: "row", alignItems: "center", gap: SPACE.S2 },
 });
 
@@ -183,13 +178,12 @@ export function GitHubLineCard({
   const glyph = useScaledSize(MARK_SIZE.GLYPH);
   const chevron = useScaledSize(MARK_SIZE.CHEVRON);
   const lines = large ? undefined : 1;
+  const card = useCardStyle();
   const openPage = () => onOpenLink(fold.page);
 
   return (
     <CopyWordsMenu words={copy} width={width}>
-      <View
-        style={[styles.card, { backgroundColor: colors.SURFACE, borderColor: colors.CHIP_EDGE }]}
-      >
+      <View style={card}>
         <MessageWords inset={CARD_PADDING}>
           <>
             <Press

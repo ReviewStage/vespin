@@ -7,8 +7,6 @@ import {
   listWorkspaceInvitations,
   pendingWorkspaceInvitations,
 } from "@repo/database/models/invitation-store";
-import { workspaceGitHubAccountId } from "@repo/database/models/workspace-store";
-import { githubAccountAvatarUrl } from "@repo/features/account-picture";
 import {
   INVITATION_EXPIRES_IN_MS,
   INVITATION_ROLE,
@@ -28,6 +26,7 @@ import { logStoreFailure } from "../http/store-failure.js";
 import { readAccountPerson, readAccountPicture } from "./account-person.js";
 import { InvitationMail } from "./invitation-mail.js";
 import { managedWorkspace } from "./workspace-access.js";
+import { workspaceMarkUrl } from "./workspace-logo.js";
 
 const PENDING_INVITATION_LIMIT = 100;
 
@@ -85,15 +84,10 @@ const emailInvitation = Effect.fn("web/emailWorkspaceInvitation")(function* (
     Effect.orElseSucceed(() => undefined),
   );
 
-  const accountId = yield* workspaceGitHubAccountId(inviterId, workspace.id).pipe(
-    Effect.tapError(logStoreFailure),
-    Effect.orElseSucceed(() => Option.none<number>()),
+  const workspacePictureUrl = yield* workspaceMarkUrl(
+    new URL(invitation.acceptUrl).origin,
+    workspace.id,
   );
-
-  const workspacePictureUrl = Option.match(accountId, {
-    onNone: () => workspace.pictureUrl,
-    onSome: githubAccountAvatarUrl,
-  });
 
   const inviterPictureUrl = yield* readAccountPicture(inviterId).pipe(
     Effect.tapError(logStoreFailure),

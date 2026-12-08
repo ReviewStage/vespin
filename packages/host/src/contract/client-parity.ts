@@ -1,3 +1,4 @@
+import { bySyncSwitch } from "@repo/features/sync-families";
 import { EXPERIMENT, type Experiment } from "@repo/settings";
 import { PORT_ACT_KIND, type PortActKind } from "./kinds.js";
 
@@ -62,6 +63,12 @@ const WEB = {
 } as const;
 
 const IOS = {
+  CHAT_PIN: notYet(
+    "Pinning a Manager's chat message is offered on the desktop and the web first; iOS follows as its own task",
+  ),
+  DESCRIPTION_DRAFT: notYet(
+    "iOS's description editor opens on the task's body; a draft kept on the device opens in Keep mine and Take theirs on the desktop and the web first",
+  ),
   CUSTOM_MCP_SERVERS: notYet(
     "Members add their own MCP servers from the desktop's and the web's Settings for now",
   ),
@@ -164,6 +171,9 @@ const IOS = {
     "iOS opens a repository's files on GitHub, as it does the diff; it has no File tab",
   ),
   UPDATER: byDesign("The App Store updates the app"),
+  POOL_ROWS: byDesign(
+    "iOS runs the pool in the app's own process and reads its rows with useWindow, so no channel carries them",
+  ),
 } as const;
 
 const PHONE_PUSH = byDesign("Only a phone takes pushes; a desktop or web client has no APNs token");
@@ -177,6 +187,16 @@ const PICTURE_HEADER = byDesign(
 const PANEL_PAGE_FRAME = byDesign("The panel frames a page through the service (pageFrameUrl)");
 
 const EVERYWHERE: ClientParityRow = { desktop: YES, web: YES, ios: YES };
+
+const LATER_SCREEN = notYet(
+  "The host follows and writes the account's Later items; the Later screen that offers them comes next",
+);
+
+const NOWHERE_YET: ClientParityRow = {
+  desktop: LATER_SCREEN,
+  web: LATER_SCREEN,
+  ios: LATER_SCREEN,
+};
 
 const panel = (ios: ClientGapCell): ClientParityRow => ({ desktop: YES, web: YES, ios });
 
@@ -269,6 +289,11 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.VIEW_CHOICES_FOLLOW]: EVERYWHERE,
   [PORT_ACT_KIND.VIEW_CHOICES_RETRY]: panel(IOS.VIEW_CHOICES_RETRY),
   [PORT_ACT_KIND.VIEW_CHOICE_WRITE]: EVERYWHERE,
+  [PORT_ACT_KIND.LATER_FOLLOW]: NOWHERE_YET,
+  [PORT_ACT_KIND.LATER_RETRY]: NOWHERE_YET,
+  [PORT_ACT_KIND.LATER_PUT]: NOWHERE_YET,
+  [PORT_ACT_KIND.LATER_CHANGE]: NOWHERE_YET,
+  [PORT_ACT_KIND.LATER_REMOVE]: NOWHERE_YET,
   [PORT_ACT_KIND.MACHINE_ASK_ANSWER]: EVERYWHERE,
   [PORT_ACT_KIND.HOSTS_THIS_MAC_SET]: desktopOnly(
     byDesign("Runs agents on the Mac the app is on, which a tab is not"),
@@ -292,6 +317,8 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_RETRY]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_FOLLOW]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_RETRY]: EVERYWHERE,
+  [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_PINS_FOLLOW]: panel(IOS.CHAT_PIN),
+  [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_PINS_RETRY]: panel(IOS.CHAT_PIN),
   [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_OLDER]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_MANAGER_THREADS_FOLLOW]: EVERYWHERE,
@@ -300,6 +327,7 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AGENTS_MESSAGE]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_CHAT_SEND]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_CHAT_REACT]: EVERYWHERE,
+  [PORT_ACT_KIND.AGENTS_CHAT_PIN]: panel(IOS.CHAT_PIN),
   [PORT_ACT_KIND.AGENTS_CHAT_EDIT]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_CHOOSE]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_RENAME]: EVERYWHERE,
@@ -334,6 +362,7 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AGENTS_PIN]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_MARK_READ]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_REMIND_THREAD]: EVERYWHERE,
+  [PORT_ACT_KIND.AGENTS_DONE_THREAD]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_DELETE]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_SHOWN]: panel(IOS.AGENT_TAB_DOT),
   [PORT_ACT_KIND.AGENTS_SEEN]: panel(IOS.AGENT_TAB_DOT),
@@ -370,6 +399,8 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AGENTS_INBOX_THREAD_OLDER_SLID]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_INBOX_THREAD_OLDER_FOLLOW]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_INBOX_SEARCH]: EVERYWHERE,
+  [PORT_ACT_KIND.AGENTS_INBOX_KEPT_WORDS]: EVERYWHERE,
+  [PORT_ACT_KIND.AGENTS_INBOX_KEPT_THREAD]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_INBOX_READ_ALL]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_INBOX_ATTACHMENT]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_PICTURE]: EVERYWHERE,
@@ -390,6 +421,13 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.CHAPTERS_REPOSITORY_FOLLOW]: EVERYWHERE,
   [PORT_ACT_KIND.CHAPTERS_REPOSITORY_RETRY]: EVERYWHERE,
   [PORT_ACT_KIND.CHAPTERS_REPOSITORY_GENERATE]: EVERYWHERE,
+
+  [PORT_ACT_KIND.POOL_ROWS_FOLLOW]: panel(IOS.POOL_ROWS),
+  [PORT_ACT_KIND.POOL_ROWS_RETRY]: panel(IOS.POOL_ROWS),
+  [PORT_ACT_KIND.POOL_THREAD_FOLLOW]: panel(IOS.POOL_ROWS),
+  [PORT_ACT_KIND.POOL_THREAD_RETRY]: panel(IOS.POOL_ROWS),
+  [PORT_ACT_KIND.POOL_THREAD_OLDER]: panel(IOS.POOL_ROWS),
+  [PORT_ACT_KIND.POOL_ROWS_OLDER]: panel(IOS.POOL_ROWS),
 
   [PORT_ACT_KIND.CLI_INSTALL]: desktopOnly(WEB.CLI, IOS.DESKTOP_ONLY),
 
@@ -463,6 +501,8 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.TASKS_SELECT]: panel(IOS.ACTIVE_TASK),
   [PORT_ACT_KIND.TASKS_CLOSE]: panel(IOS.ACTIVE_TASK),
   [PORT_ACT_KIND.TASKS_OFFLINE_REFUSED_CLEAR]: EVERYWHERE,
+  [PORT_ACT_KIND.TASKS_DESCRIPTION_DRAFT_SETTLE]: panel(IOS.DESCRIPTION_DRAFT),
+  [PORT_ACT_KIND.TASKS_DESCRIPTION_DRAFT_KEEP]: panel(IOS.DESCRIPTION_DRAFT),
   [PORT_ACT_KIND.TASKS_START]: EVERYWHERE,
   [PORT_ACT_KIND.TASKS_DELETE]: EVERYWHERE,
   [PORT_ACT_KIND.TASKS_RENAME]: EVERYWHERE,
@@ -513,6 +553,7 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.TASKS_PERSON_PAGE]: panel(IOS.TASKS),
   [PORT_ACT_KIND.TASKS_PERSON_PAGE_FOLLOW]: panel(IOS.TASKS),
   [PORT_ACT_KIND.TASKS_PERSON_PAGE_RETRY]: panel(IOS.TASKS),
+  [PORT_ACT_KIND.TASKS_SETTLED_FOLLOW]: panel(IOS.SETTLED_TASKS),
   [PORT_ACT_KIND.TASKS_REVISIONS]: EVERYWHERE,
   [PORT_ACT_KIND.TASKS_REVISION]: EVERYWHERE,
   [PORT_ACT_KIND.TASKS_RESTORE]: EVERYWHERE,
@@ -653,6 +694,7 @@ const EXPERIMENT_CLIENT_PARITY = {
   ),
   [EXPERIMENT.TURN_CHANGES]: panel(IOS.DIFF),
   [EXPERIMENT.REPLY_BUTTONS]: EVERYWHERE,
+  ...bySyncSwitch(() => EVERYWHERE),
   [EXPERIMENT.REWIND_FILES]: panel(
     byDesign(
       "iOS rewinds the conversation alone; putting the agent's files back is the desktop's and the web's",

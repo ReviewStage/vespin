@@ -108,7 +108,7 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
   );
 
   it.effect(
-    "a member's own token is set on the repository's git paths as Basic under their login and on its REST paths as a bearer, and nowhere else",
+    "a member's own token is set on all of github.com and api.github.com as Basic under their login",
     () =>
       Effect.gen(function* () {
         const api = standing(SANDBOX_STATUS.RUNNING);
@@ -128,22 +128,13 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
         ).pipe(Effect.provide(api.layer));
 
         const basic = `Basic ${Buffer.from(`octo-member:${MEMBER_TOKEN}`).toString("base64")}`;
-        const bearer = `Bearer ${MEMBER_TOKEN}`;
         assert.deepEqual(
           api.state.policies.map((each) => each.policy),
           [
             {
               hosts: {
-                "github.com": ["info/refs", "git-upload-pack", "git-receive-pack"].map(
-                  (endpoint) => ({
-                    path: { exact: `/${REPOSITORY}.git/${endpoint}` },
-                    set: { authorization: basic },
-                  }),
-                ),
-                "api.github.com": [
-                  { path: { exact: `/repos/${REPOSITORY}` }, set: { authorization: bearer } },
-                  { path: { startsWith: `/repos/${REPOSITORY}/` }, set: { authorization: bearer } },
-                ],
+                "github.com": [{ set: { authorization: basic } }],
+                "api.github.com": [{ set: { authorization: basic } }],
               },
             },
           ],

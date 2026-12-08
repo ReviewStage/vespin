@@ -1,4 +1,3 @@
-import type { TaskSummary } from "@repo/features/task-wire";
 import { TASK_REGION } from "@repo/features/tasks-model";
 import { Struct } from "effect";
 import type React from "react";
@@ -12,7 +11,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { TaskAgentsControl } from "../tasks/use-agents.js";
-import type { SidebarPin, SidePanelControl } from "../tasks/use-side-panel.js";
+import type { SidePanelControl } from "../tasks/use-side-panel.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import type { OpenedTask } from "./task-actions.js";
 
@@ -24,7 +23,6 @@ const OPENING_FIELDS = [
   "mainTabs",
   "sidePanel",
   "agents",
-  "tabKeys",
   "taskPlaceStands",
   "agentView",
 ] as const satisfies readonly (keyof TasksControl)[];
@@ -42,12 +40,6 @@ export interface SidebarOpen {
   readonly opened: OpenedTask | undefined;
   readonly watched: string | undefined;
   readonly marking: boolean;
-}
-
-export interface OpenMarks {
-  readonly current: (open: SidebarOpen, taskId: string) => boolean;
-  readonly marked: (open: SidebarOpen, taskId: string, pin: SidebarPin | undefined) => boolean;
-  readonly unread: (open: SidebarOpen, task: TaskSummary) => boolean;
 }
 
 interface OpenStore {

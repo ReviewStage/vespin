@@ -6,6 +6,7 @@ import {
   readVisibleAgentWorkspace,
 } from "@repo/database/models/agent-store";
 import { readTaskWorkspace } from "@repo/database/models/task-store";
+import { withWriteReceipt, writeReceiptUndone } from "@repo/database/models/write-receipts";
 import { type StoreWriter, storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import type { AgentAttachment } from "@repo/features/agent-wire";
@@ -20,6 +21,7 @@ import {
   type InboxAnswers,
   type InboxItem,
   type InboxItemRemindRequest,
+  type InboxReadMarkRequest,
   type InboxReply,
   inboxAnswerHeard,
   inboxAnswerMessage,
@@ -29,6 +31,7 @@ import {
   inboxThreadMessage,
   inboxTodoTicks,
 } from "@repo/features/inbox-wire";
+import { READ_MARK } from "@repo/features/read-mark";
 import { MESSAGE_CHANNEL, THREAD_LINE_EVENT, type ThreadLineMetadata } from "@repo/wire";
 import type { LanguageModel } from "ai";
 import { Effect, Option } from "effect";
@@ -50,6 +53,7 @@ import { reconsiderRunArchive } from "../automations/run-archive.js";
 import type { HostedEnvironment } from "../environment.js";
 import { recordServerEvent, recordServerEventIn, SERVER_EVENT } from "../events/server-events.js";
 import { afterResponse } from "../http/after-response.js";
+import { ownRowOfClientId } from "../http/client-id.js";
 import {
   HOSTED_REFUSAL,
   type HostedRefusal,
@@ -67,10 +71,14 @@ import {
   INBOX_MESSAGE_OUTCOME,
   type InboxItemWritten,
   markInboxItemRead,
+  markInboxItemSeen,
   markInboxItemUnread,
+  markInboxItemUnreadFrom,
   postInboxMessage,
   readInboxItem,
   readInboxItemHome,
+  readInboxMessageHolder,
+  readInboxThreadHolder,
   remindInboxItem,
   retitleInboxThread,
   type StoredInboxItem,
@@ -197,7 +205,7 @@ const handedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   yield* handedOver.pipe(
     Effect.catchIf(retiredRefusal, () => Effect.void),
     Effect.onError(() =>
-      withdrawInboxAnswer(userId, itemId, clientKey).pipe(
+      withdrawInboxAnswer(userId, itemId, clientKey, writeReceiptUndone).pipe(
         Effect.tapError(logStoreFailure),
         Effect.ignore,
       ),
@@ -359,6 +367,26 @@ const answeredByReply = /* @__PURE__ */ Effect.fnUntraced(function* (
   return { item, ...writtenIn };
 });
 
+const idHeldByNoOther = (userId: string, itemId: string, id: string) =>
+  ownRowOfClientId(
+    hostedStoreOrUnavailable(readInboxMessageHolder(id)),
+    (holder) => holder.userId === userId && holder.itemId === itemId && holder.clientKey === id,
+  );
+
+const threadIdHeldByNoOther = (userId: string, agentId: string, id: string) =>
+  ownRowOfClientId(
+    hostedStoreOrUnavailable(readInboxThreadHolder(id)),
+    (holder) => holder.agentId === agentId && holder.userId === userId,
+  );
+
+const storedOrNotFound = (userId: string, itemId: string) =>
+  Effect.flatMap(hostedStoreOrUnavailable(readInboxItem(userId, itemId)), (found) =>
+    Option.match(found, {
+      onNone: () => Effect.fail(HOSTED_REFUSAL.NOT_FOUND),
+      onSome: (stored) => Effect.succeed(stored),
+    }),
+  );
+
 export const closeAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   writer: Effect.Effect<StoreWriter>,
   userId: string,
@@ -368,23 +396,32 @@ export const closeAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     readonly clientKey: string;
     readonly text?: string | undefined;
     readonly attachments?: readonly AgentAttachment[] | undefined;
+    readonly id?: string | undefined;
   },
 ) {
   const stored = yield* hostedStoreOrUnavailable(readInboxItem(userId, itemId));
 
   if (Option.isNone(stored)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-  const { revision, clientKey } = asked;
-  const note = { text: asked.text ?? "", files: asked.attachments ?? [] };
+  const { revision, clientKey, id } = asked;
+  const note = { text: asked.text ?? "", files: asked.attachments ?? [], id };
   const noted = note.text !== "" || note.files.length > 0;
-  const { item, answerKey } = stored.value;
+  const { item } = stored.value;
 
-  const retried =
-    answerKey === clientKey &&
-    item.status === INBOX_STATUS.CLOSED &&
-    item.closedReason === undefined &&
-    item.revision === revision;
+  if (id !== undefined) {
+    if (!noted) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 
-  const written: InboxItemWritten | undefined = retried
+    yield* idHeldByNoOther(userId, itemId, id);
+  }
+
+  const closedUnderKey = (standing: StoredInboxItem) =>
+    standing.answerKey === clientKey &&
+    standing.item.status === INBOX_STATUS.CLOSED &&
+    standing.item.closedReason === undefined &&
+    standing.item.revision === revision;
+
+  const retried = closedUnderKey(stored.value);
+
+  const attempted: InboxItemWritten | undefined = retried
     ? item
     : item.status !== INBOX_STATUS.OPEN || item.revision !== revision
       ? undefined
@@ -394,12 +431,32 @@ export const closeAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
           ),
         );
 
+  const reread =
+    attempted === undefined
+      ? Option.some(yield* storedOrNotFound(userId, itemId))
+      : Option.none<StoredInboxItem>();
+
+  const overlapping = Option.filter(reread, closedUnderKey);
+  const repeated = retried || Option.isSome(overlapping);
+
+  const written: InboxItemWritten | undefined = Option.match(overlapping, {
+    onNone: () => attempted,
+    onSome: (standing) => standing.item,
+  });
+
+  if (id !== undefined && (repeated || written === undefined)) {
+    const holder = yield* idHeldByNoOther(userId, itemId, id);
+
+    if (repeated && Option.isNone(holder)) {
+      return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+    }
+  }
+
   if (written === undefined) {
-    const now = yield* hostedStoreOrUnavailable(readInboxItem(userId, itemId));
-
-    if (Option.isNone(now)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-
-    return { item: now.value.item, taken: false };
+    return {
+      item: Option.match(reread, { onNone: () => item, onSome: (now) => now.item }),
+      taken: false,
+    };
   }
 
   const { txid, ...taken } = written;
@@ -440,7 +497,7 @@ export const closeAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   yield* handedOver.pipe(
     Effect.catchIf(retiredRefusal, () => Effect.void),
     Effect.onError(() =>
-      withdrawInboxClose(userId, itemId, clientKey).pipe(
+      withdrawInboxClose(userId, itemId, clientKey, writeReceiptUndone).pipe(
         Effect.tapError(logStoreFailure),
         Effect.ignore,
       ),
@@ -556,9 +613,20 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     readonly attachments: readonly AgentAttachment[];
     readonly answers?: InboxAnswers | undefined;
     readonly revision?: number | undefined;
+    readonly id?: string | undefined;
   },
 ) {
-  const { text, clientKey, attachments, answers, revision } = asked;
+  const { text, clientKey, attachments, answers, revision, id } = asked;
+
+  if (id !== undefined) {
+    if (answers !== undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+
+    const standing = yield* hostedStoreOrUnavailable(readInboxItem(userId, itemId));
+
+    if (Option.isNone(standing)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+    yield* idHeldByNoOther(userId, itemId, id);
+  }
 
   if (answers !== undefined) {
     return yield* answeredByReply(writer, userId, itemId, {
@@ -570,11 +638,17 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   }
 
   const posted = yield* hostedStoreOrUnavailable(
-    postInboxMessage(userId, itemId, { text, clientKey, files: attachments, revision }),
+    postInboxMessage(userId, itemId, { text, clientKey, files: attachments, revision, id }),
   );
 
   if (Option.isNone(posted)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   const { item, outcome, txid } = posted.value;
+
+  if (id !== undefined && outcome !== INBOX_MESSAGE_OUTCOME.WRITTEN) {
+    const holder = yield* idHeldByNoOther(userId, itemId, id);
+
+    if (Option.isNone(holder)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+  }
 
   if (outcome === INBOX_MESSAGE_OUTCOME.KEY_REUSED) {
     return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
@@ -634,25 +708,30 @@ export const startAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     readonly clientKey: string;
     readonly attachments: readonly AgentAttachment[];
     readonly titled: boolean;
+    readonly id?: string | undefined;
   },
 ) {
-  const { agentId, title, text, clientKey, attachments } = asked;
+  const { agentId, title, text, clientKey, attachments, id } = asked;
   const agent = yield* hostedStoreOrUnavailable(readVisibleAgent(userId, agentId));
 
   if (Option.isNone(agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
   const { userId: starterId, taskId } = agent.value;
 
+  if (id !== undefined) yield* threadIdHeldByNoOther(userId, agent.value.id, id);
+
   const written = yield* hostedStoreOrUnavailable(
     startInboxThread(
       userId,
       { userId: starterId, taskId, agentId: agent.value.id },
-      { title, text, clientKey, files: attachments },
+      { title, text, clientKey, files: attachments, id },
     ),
   );
 
   if (Option.isNone(written)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   const { item, outcome } = written.value;
+
+  if (id !== undefined && item.id !== id) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 
   if (outcome === INBOX_MESSAGE_OUTCOME.KEY_REUSED) {
     return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
@@ -704,13 +783,56 @@ export const markReadAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   unread: boolean,
 ) {
   const marked = yield* hostedStoreOrUnavailable(
-    unread ? markInboxItemUnread(userId, itemId) : markInboxItemRead(userId, itemId),
+    withWriteReceipt(
+      unread ? markInboxItemUnread(userId, itemId) : markInboxItemRead(userId, itemId),
+      (marked) => marked !== false,
+    ),
   );
 
   if (marked === false) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
   return { id: itemId, unread, ...marked };
 });
+
+const seenAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (userId: string, itemId: string) {
+  const seen = yield* hostedStoreOrUnavailable(
+    withWriteReceipt(markInboxItemSeen(userId, itemId), (marked) => marked !== false),
+  );
+
+  if (seen === false) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+  return { id: itemId, ...seen };
+});
+
+const unreadFromAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  itemId: string,
+  messageId: string,
+) {
+  const marked = yield* hostedStoreOrUnavailable(
+    withWriteReceipt(
+      markInboxItemUnreadFrom(userId, itemId, messageId),
+      (moved) => moved !== false,
+    ),
+  );
+
+  if (marked === false) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+  return { id: itemId, unread: true, ...marked };
+});
+
+function readMarkMoved(userId: string, itemId: string, request: InboxReadMarkRequest) {
+  switch (request.readMark) {
+    case READ_MARK.READ:
+      return markReadAsMember(userId, itemId, false);
+    case READ_MARK.SEEN:
+      return seenAsMember(userId, itemId);
+    case READ_MARK.UNREAD:
+      return request.unreadFrom === undefined
+        ? markReadAsMember(userId, itemId, true)
+        : unreadFromAsMember(userId, itemId, request.unreadFrom);
+  }
+}
 
 export const remindAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
@@ -791,7 +913,7 @@ export function inboxProcedures(seams: InboxProcedureSeams) {
       context,
     }) {
       const itemId = yield* pathUuid(input.params.id);
-      const { text, clientKey, attachments = [], answers, revision } = input.body;
+      const { id, text, clientKey, attachments = [], answers, revision } = input.body;
 
       return yield* messageAsMember(writer, context.userId, itemId, {
         text,
@@ -799,6 +921,7 @@ export function inboxProcedures(seams: InboxProcedureSeams) {
         attachments,
         answers,
         revision,
+        id,
       });
     }),
     start: hosted.inbox.use(accountMiddleware(seams.resolveUserId)).start.effect(function* ({
@@ -806,7 +929,7 @@ export function inboxProcedures(seams: InboxProcedureSeams) {
       context,
     }) {
       const agentId = yield* pathUuid(input.agentId);
-      const { text, clientKey, attachments = [] } = input;
+      const { text, clientKey, attachments = [], id } = input;
 
       return yield* startAsMember(seams, writer, context.userId, {
         agentId,
@@ -815,6 +938,7 @@ export function inboxProcedures(seams: InboxProcedureSeams) {
         text,
         clientKey,
         attachments,
+        id,
       });
     }),
     close: signedIn.close.use(writeReceiptMiddleware).effect(function* ({ input, context }) {
@@ -851,6 +975,14 @@ export function inboxProcedures(seams: InboxProcedureSeams) {
 
       return yield* markReadAsMember(context.userId, itemId, true);
     }),
+    markItemReadMark: signedIn.markItemReadMark.use(writeReceiptMiddleware).effect(function* ({
+      input,
+      context,
+    }) {
+      const itemId = yield* pathUuid(input.params.id);
+
+      return yield* readMarkMoved(context.userId, itemId, input.body);
+    }),
     remindItem: signedIn.remindItem.use(writeReceiptMiddleware).effect(function* ({
       input,
       context,
@@ -868,7 +1000,7 @@ export function inboxProcedures(seams: InboxProcedureSeams) {
       context,
     }) {
       return yield* hostedStoreOrUnavailable(
-        markInboxAndThreadsRead(context.userId, input.workspaceId),
+        withWriteReceipt(markInboxAndThreadsRead(context.userId, input.workspaceId)),
       );
     }),
   };

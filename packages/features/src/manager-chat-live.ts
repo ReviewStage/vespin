@@ -68,6 +68,16 @@ export const managerChatReactAnswerSchema = EffectSchema.Struct({
   changed: EffectSchema.Boolean,
 });
 
+export const managerChatPinRequestSchema = EffectSchema.Struct({
+  pinned: EffectSchema.Boolean,
+});
+
+export type ManagerChatPinRequest = typeof managerChatPinRequestSchema.Type;
+
+export const managerChatPinAnswerSchema = EffectSchema.Struct({
+  changed: EffectSchema.Boolean,
+});
+
 export const managerChatEditRequestSchema = EffectSchema.Struct({
   text: trimmedText(AGENT_BOUNDS.MAX_MESSAGE_CHARS),
   clientKey: trimmedText(AGENT_BOUNDS.MAX_KEY_CHARS),
@@ -110,7 +120,7 @@ function reactionCount(
   return counted;
 }
 
-function withReaction(
+export function withReaction(
   reactions: readonly ManagerChatReactionCount[],
   kind: string,
   reacted: boolean,
@@ -222,6 +232,9 @@ export const managerChatMessageRowFields = {
   reactorKinds: EffectSchema.optionalKey(EffectSchema.Array(managerChatReactionKindSchema)),
   reactorNames: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
   reactorUserIds: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
+  pinnedAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
+  pinnedByName: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
+  pinnedById: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
 };
 
 const managerChatThreadSummaryFields = {
@@ -428,6 +441,8 @@ type ThreadLists =
   | "replierFirstAts"
   | "askedReplyIds";
 
+type PinFields = "pinnedAt" | "pinnedByName" | "pinnedById";
+
 type ReactionLists =
   | "reactionKinds"
   | "reactionCounts"
@@ -485,10 +500,13 @@ function threadSummaryOf({
 
 export function managerChatMessageOf<Row extends ManagerChatMessageRow>(
   row: Row,
-): Omit<Row, ReactionLists | ThreadLists | "slackMirrored"> & {
+): Omit<Row, ReactionLists | ThreadLists | PinFields | "slackMirrored"> & {
   readonly reactions?: readonly ManagerChatReactionCount[];
   readonly thread?: ManagerChatThreadSummary;
   readonly slackMirrored?: true;
+  readonly pinnedAt?: number;
+  readonly pinnedByName?: string | null;
+  readonly pinnedById?: string | null;
 } {
   const {
     reactionKinds,
@@ -506,8 +524,21 @@ export function managerChatMessageOf<Row extends ManagerChatMessageRow>(
     replierFirstAts,
     askedReplyIds,
     slackMirrored,
-    ...rest
+    pinnedAt,
+    pinnedByName,
+    pinnedById,
+    ...unpinned
   } = row;
+
+  const rest =
+    pinnedAt === undefined || pinnedAt === null
+      ? unpinned
+      : {
+          ...unpinned,
+          pinnedAt,
+          pinnedByName: pinnedByName ?? null,
+          pinnedById: pinnedById ?? null,
+        };
 
   const thread = threadSummaryOf({
     ...(replyCount === undefined ? undefined : { replyCount }),
@@ -560,6 +591,35 @@ export function withReactionPress<Message extends ManagerChatLiveMessage>(
   const reactions = withReaction(held, kind, reacted, emoji);
 
   return reactions === held ? messages : messages.with(at, { ...message, reactions });
+}
+
+export interface ManagerChatPinPress {
+  readonly messageId: string;
+  readonly pinned: boolean;
+  readonly pinnedAt: number;
+  readonly pinnedByName: string | null;
+  readonly pinnedById?: string | null;
+}
+
+export function isChatPinned(message: Pick<ManagerChatLiveMessage, "pinnedAt">): boolean {
+  return message.pinnedAt !== undefined && message.pinnedAt !== null;
+}
+
+export function withPinPress<Message extends ManagerChatLiveMessage>(
+  messages: readonly Message[],
+  { messageId, pinned, pinnedAt, pinnedByName, pinnedById }: ManagerChatPinPress,
+): readonly Message[] {
+  const at = messages.findIndex((message) => message.id === messageId);
+  const message = messages[at];
+
+  if (message === undefined || isChatPinned(message) === pinned) return messages;
+
+  return messages.with(
+    at,
+    pinned
+      ? { ...message, pinnedAt, pinnedByName, pinnedById: pinnedById ?? null }
+      : { ...message, pinnedAt: null, pinnedByName: null, pinnedById: null },
+  );
 }
 
 export interface ManagerChatEditPress {

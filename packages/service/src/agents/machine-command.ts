@@ -43,7 +43,10 @@ import { logStoreFailure } from "../http/store-failure.js";
 import { COMMAND_DESCRIPTION } from "./command-description.js";
 import {
   MACHINE_ROUTE,
+  type MacConnectNeed,
+  type MachinePerson,
   type MachineRoute,
+  macConnectNeedOf,
   type RoutedMachine,
   routeOf,
 } from "./machine-routing.js";
@@ -112,6 +115,7 @@ export type MachineCommandAnswer = (
       readonly outcome?: MachineRefusal;
       readonly why?: MachineUnreached;
       readonly others?: readonly RoutedMachine[];
+      readonly owner?: MachinePerson;
     }
 ) & {
   readonly machine?: RoutedMachine;
@@ -360,6 +364,12 @@ export function routedCall(
   });
 }
 
+export function macConnectNeed(
+  target: ConversationTarget,
+): TaskStoreEffect<Option.Option<MacConnectNeed>> {
+  return macConnectNeedOf(target, macListening);
+}
+
 export function askMachine(
   route: MachineRoute,
   ask: MachineCommandAsk,
@@ -367,13 +377,14 @@ export function askMachine(
   if (route.kind === MACHINE_ROUTE.ACCOUNT) return askMacHeard(route.userId, ask);
 
   if (route.kind === MACHINE_ROUTE.REFUSED) {
-    const { reason, why, others } = route;
+    const { reason, why, others, owner } = route;
 
     const refused: MachineCommandAnswer = {
       status: MACHINE_COMMAND_STATUS.NOT_RUN,
       reason,
       why,
       others,
+      ...(owner === undefined ? undefined : { owner }),
     };
 
     return Effect.succeed({

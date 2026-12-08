@@ -10,7 +10,7 @@ appId: dev.vespin.ios
     env:
       TAB: Inbox
 - extendedWaitUntil:
-    visible: "Inbox [1-9][0-9]*"
+    visible: "Needs you.*[1-9][0-9]*"
     timeout: 30000
 - retry:
     maxRetries: 1
@@ -64,5 +64,5 @@ appId: dev.vespin.ios
     env:
       TAB: Inbox
 - extendedWaitUntil:
-    visible: "Inbox [1-9][0-9]*"
+    visible: "Needs you.*[1-9][0-9]*"
     timeout: 30000

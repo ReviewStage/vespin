@@ -55,7 +55,7 @@ export const descriptionCommentsContract = {
     )
     .output(EffectSchema.flip(descriptionCommentsAnswerSchema)),
   start: declaredProcedure
-    .errors(refuses(HOSTED_API_ERROR.NOT_FOUND))
+    .errors(refuses(HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.ID_TAKEN))
     .meta(bodyCap(START_BODY_BYTES))
     .meta(
       openapi({

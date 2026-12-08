@@ -66,7 +66,6 @@ export const INBOX_FEED_EMPTY = {
   NOTHING_UNREAD: "Nothing unread",
   CAUGHT_UP: "You're all caught up",
   CAUGHT_UP_LINE: "Nothing is waiting on you.",
-  SHOW_ALL: "Show all",
 } as const;
 
 export const INBOX_READ_MARK = {
@@ -1669,7 +1668,7 @@ export const INBOX_THREAD_EVENT = {
 
 export const INBOX_EVENT_WORDS = {
   RESOLVED: "resolved this without an answer",
-  WITHDREW: "withdrew this",
+  WITHDREW: "withdrew this ask",
   REPLACED_BY_QUESTION: "replaced this with a newer question",
   REPLACED_BY_MESSAGE: "replaced this with a newer message",
   REPLACED: "replaced this",
@@ -1690,6 +1689,7 @@ export type InboxThreadEventLine = { readonly key: string } & (
   | {
       readonly kind: typeof INBOX_THREAD_EVENT.WITHDRAWN;
       readonly reason: string;
+      readonly note: InboxMessage | undefined;
       readonly at: number | undefined;
     }
   | {
@@ -1727,6 +1727,23 @@ function closeNote(
       message.answers === undefined &&
       message.createdAt === at &&
       (closerId === undefined || message.member?.userId === closerId),
+  );
+}
+
+function withdrawNote(
+  thread: readonly InboxMessage[],
+  reason: string,
+  at: number | undefined,
+): InboxMessage | undefined {
+  if (at === undefined) return undefined;
+
+  return thread.find(
+    (message) =>
+      message.author === INBOX_MESSAGE_AUTHOR.AGENT &&
+      message.ask === undefined &&
+      message.answers === undefined &&
+      message.createdAt === at &&
+      message.text === reason,
   );
 }
 
@@ -1789,7 +1806,9 @@ function askEvent(
 
   if (ask.withdrawnReason !== undefined) {
     const reason = ask.withdrawnReason;
-    const line = { key, kind: INBOX_THREAD_EVENT.WITHDRAWN, reason, at: ask.withdrawnAt } as const;
+    const at = ask.withdrawnAt;
+    const note = withdrawNote(thread, reason, at);
+    const line = { key, kind: INBOX_THREAD_EVENT.WITHDRAWN, reason, note, at } as const;
 
     return { after: standsAfter(thread, index, ask.withdrawnAt), line };
   }
@@ -1848,22 +1867,48 @@ export function inboxThreadEvents(
   return events;
 }
 
-export function inboxCloseNotes(events: InboxThreadEventsAfter): ReadonlySet<string> {
+function eventNotes(
+  events: InboxThreadEventsAfter,
+  kind: typeof INBOX_THREAD_EVENT.RESOLVED | typeof INBOX_THREAD_EVENT.WITHDRAWN,
+): ReadonlySet<string> {
   const notes = new Set<string>();
 
   for (const lines of events.values()) {
     for (const line of lines) {
-      if (line.kind === INBOX_THREAD_EVENT.RESOLVED && line.note !== undefined)
-        notes.add(line.note.id);
+      if (line.kind === kind && line.note !== undefined) notes.add(line.note.id);
     }
   }
 
   return notes;
 }
 
+export function inboxCloseNotes(events: InboxThreadEventsAfter): ReadonlySet<string> {
+  return eventNotes(events, INBOX_THREAD_EVENT.RESOLVED);
+}
+
+export function inboxWithdrawNotes(events: InboxThreadEventsAfter): ReadonlySet<string> {
+  return eventNotes(events, INBOX_THREAD_EVENT.WITHDRAWN);
+}
+
+export function inboxReplacedDid(by: InboxMessage | undefined): string {
+  if (by === undefined) return INBOX_EVENT_WORDS.REPLACED;
+
+  return by.ask === undefined
+    ? INBOX_EVENT_WORDS.REPLACED_BY_MESSAGE
+    : INBOX_EVENT_WORDS.REPLACED_BY_QUESTION;
+}
+
+export function inboxEventStands(line: InboxThreadEventLine): boolean {
+  return line.kind === INBOX_THREAD_EVENT.REPLACED || line.note === undefined;
+}
+
 export interface InboxThreadEventShown {
   readonly key: string;
-  readonly who: { readonly name: string; readonly agent: boolean };
+  readonly who: {
+    readonly name: string;
+    readonly agent: boolean;
+    readonly id?: string | undefined;
+  };
   readonly did: string;
   readonly at: number | undefined;
   readonly reason?: string | undefined;
@@ -1900,7 +1945,11 @@ export function inboxEventShown(
     case INBOX_THREAD_EVENT.RESOLVED:
       return {
         key: line.key,
-        who: { name: closerName(line.closer, names.readerId, names.memberName), agent: false },
+        who: {
+          name: closerName(line.closer, names.readerId, names.memberName),
+          agent: false,
+          id: line.closer?.userId,
+        },
         did: INBOX_EVENT_WORDS.RESOLVED,
         at,
       };
@@ -1916,12 +1965,7 @@ export function inboxEventShown(
       return {
         key: line.key,
         who: agent,
-        did:
-          line.by === undefined
-            ? INBOX_EVENT_WORDS.REPLACED
-            : line.by.ask === undefined
-              ? INBOX_EVENT_WORDS.REPLACED_BY_MESSAGE
-              : INBOX_EVENT_WORDS.REPLACED_BY_QUESTION,
+        did: inboxReplacedDid(line.by),
         at,
       };
   }
@@ -1934,9 +1978,7 @@ export function inboxThreadEventsShown(
   const shown = new Map<number, readonly InboxThreadEventShown[]>();
 
   for (const [after, lines] of inboxThreadEvents(item, item.thread ?? [])) {
-    const standing = lines.filter(
-      (line) => line.kind !== INBOX_THREAD_EVENT.RESOLVED || line.note === undefined,
-    );
+    const standing = lines.filter(inboxEventStands);
 
     if (standing.length > 0)
       shown.set(
@@ -1946,12 +1988,4 @@ export function inboxThreadEventsShown(
   }
 
   return shown;
-}
-
-export function inboxNoteSays(note: Pick<InboxMessage, "text" | "files">): boolean {
-  return note.text.trim() !== "" || (note.files?.length ?? 0) > 0;
-}
-
-export function inboxResolveNotes(item: InboxItem): ReadonlySet<string> {
-  return inboxCloseNotes(inboxThreadEvents(item, item.thread ?? []));
 }

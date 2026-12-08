@@ -41,6 +41,13 @@ export const GLYPH_GAP = {
   MESSAGE: SPACE.S3,
 } as const;
 
+export const CARD_SIZE = {
+  RADIUS: RADIUS.M,
+  EDGE: 1,
+  PADDING: SPACE.S3,
+  GAP: SPACE.S2,
+} as const;
+
 export const READING_WIDTH = 720;
 
 export const MARK_SIZE = {
@@ -97,6 +104,16 @@ export const MARK_SIZE = {
   RINGED_ROOM: 10,
 } as const;
 
+export const PRESS_SIZE = 44;
+
+export const ROW_MIN_HEIGHT = PRESS_SIZE;
+
+export const LAYOUT_MARGIN = {
+  NARROW: SPACE.S4,
+  WIDE: SPACE.S5,
+  WIDE_MIN_WIDTH: 414,
+} as const;
+
 export const LAYOUT_SIZE = {
   HIDDEN_VIEW: 1,
   CARD_LINE: 28,
@@ -116,6 +133,20 @@ export const LAYOUT_SIZE = {
   MEDIA: { WIDTH: 280, HEIGHT: 360 },
   MODEL_POPOVER: { WIDTH: 375, HEIGHT: 600 },
   TABLE_COLUMN: { MIN: 48, MAX: 260 },
+  MESSAGE: {
+    WRITER_GAP: SPACE.S5,
+    RUN_GAP: SPACE.S1,
+    WORDS_INSET: LAYOUT_MARGIN.NARROW + MARK_SIZE.MESSAGE_FACE + GLYPH_GAP.MESSAGE,
+  },
+  SECTION_PART: { UNDER_ROW: 5, HEAD_HEIGHT: PRESS_SIZE },
+  HOME_ROW: {
+    VERTICAL: (PRESS_SIZE - MARK_SIZE.ROW_MARK) / 2,
+    GAP: SPACE.S3,
+  },
+  OUTLINED_BUTTON: { HEIGHT: SPACE.S8, RADIUS: RADIUS_OFF_GRID.BLOCK },
+  REACTION: { HEIGHT: 26 },
+  CHIP_ROW: { HEIGHT: SPACE.S8, PRESS: PRESS_SIZE },
+  INBOX_ROW: { FACE: MARK_SIZE.MESSAGE_FACE },
 } as const;
 
 export const COUNT_INSET = SPACE_OFF_GRID.S1_5;
@@ -132,10 +163,6 @@ export const MESSAGE_FOOT = {
   FACE_GAP: SPACE_OFF_GRID.S0_5,
 } as const;
 
-export const PRESS_SIZE = 44;
-
-export const ROW_MIN_HEIGHT = PRESS_SIZE;
-
 export const GLASS_SHADOW_ROOM = SPACE_OFF_GRID.S0_5;
 
 export const BAR_RADIUS = 24;
@@ -143,12 +170,6 @@ export const BAR_RADIUS = 24;
 export const ROUND_EDGE = 12;
 
 export const RULED_WORDS_INSET = 13;
-
-export const LAYOUT_MARGIN = {
-  NARROW: SPACE.S4,
-  WIDE: SPACE.S5,
-  WIDE_MIN_WIDTH: 414,
-} as const;
 
 export const ROW_INSET = {
   GUTTER: SPACE.S2,

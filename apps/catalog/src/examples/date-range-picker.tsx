@@ -1,0 +1,48 @@
+import { type DayRange, lastDays, monthRange } from "@repo/features/day-range";
+import { DateRangePicker, type DateRangePreset } from "@repo/ui";
+import { useState } from "react";
+import type { Example } from "../example";
+import { CatalogSection } from "../section";
+
+const TODAY = "2026-10-20";
+
+const PRESETS: readonly DateRangePreset<string>[] = [
+  { value: "7", label: "Last 7 days", range: lastDays(TODAY, 7) },
+  { value: "30", label: "Last 30 days", range: lastDays(TODAY, 30) },
+  { value: "90", label: "Last 90 days", range: lastDays(TODAY, 90) },
+  { value: "september", label: "Last month", range: monthRange("2026-09") },
+];
+
+function Picker({ from }: { from: DayRange }): React.JSX.Element {
+  const [range, setRange] = useState(from);
+
+  return (
+    <DateRangePicker
+      label="Dates"
+      value={range}
+      today={TODAY}
+      presets={PRESETS}
+      maxDays={90}
+      onChange={setRange}
+    />
+  );
+}
+
+function DateRangePickers(): React.JSX.Element {
+  return (
+    <>
+      <CatalogSection id="date-range-preset" title="A preset">
+        <Picker from={lastDays(TODAY, 30)} />
+      </CatalogSection>
+      <CatalogSection id="date-range-custom" title="Custom days">
+        <Picker from={{ from: "2026-09-06", to: "2026-09-19" }} />
+      </CatalogSection>
+    </>
+  );
+}
+
+export const DATE_RANGE_PICKER_EXAMPLE: Example = {
+  id: "date-range-picker",
+  title: "Date range picker",
+  Render: DateRangePickers,
+};

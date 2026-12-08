@@ -3,9 +3,10 @@ import {
   UNDELIVERED_FILES_LOST,
   UNDELIVERED_WORDS,
   type UndeliveredReply,
+  undeliveredCause,
 } from "@repo/features/inbox-undelivered";
 import type { InboxItem } from "@repo/features/inbox-wire";
-import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { VERB } from "@repo/features/words";
 import {
   ChannelMessage,
@@ -97,7 +98,7 @@ function UndeliveredMark({
         ]}
         failure={failureShown({
           surface: FAILURE_SURFACE.INBOX_ANSWER,
-          cause: FAILURE_CONDITION.NOT_KEPT,
+          cause: undeliveredCause(reply),
           about: { inboxItemId: item.id },
         })}
       />
@@ -114,11 +115,13 @@ export function HeldReplyMessage({
   item,
   inbox,
   author,
+  continues = false,
 }: {
   held: HeldReply;
   item: InboxItem;
   inbox: TaskInboxControl;
   author: MessageAuthor | undefined;
+  continues?: boolean | undefined;
 }): React.JSX.Element {
   const { reply, sending } = held;
 
@@ -131,9 +134,10 @@ export function HeldReplyMessage({
       avatar={<PersonAvatar who={author} />}
       name={author?.name ?? ""}
       at={held.sending ? SENDING : <UndeliveredMark inbox={inbox} item={item} reply={held.reply} />}
+      continues={continues}
       faded={!sending}
     >
-      <ThreadAnswer thread={item.thread ?? []} answers={reply.answers} />
+      <ThreadAnswer thread={item.thread ?? []} answers={reply.answers} title={item.title} />
       {words}
     </ChannelMessage>
   );

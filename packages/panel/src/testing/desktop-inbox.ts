@@ -60,8 +60,6 @@ const SHOW_KEY = "app.inboxShow";
 
 const WHOSE_KEY = "app.inboxWhose";
 
-const FEED_LIST_KEY = "app.inboxList";
-
 const AGENT: AgentSummary = {
   id: "8c1a6a4f-3d2e-4d8b-8b66-6f4c7a2e3b21",
   taskId: TASK_ID,
@@ -421,7 +419,6 @@ beforeEach(() => {
   holdFrames();
   window.localStorage.clear();
   window.localStorage.setItem(SHOW_KEY, JSON.stringify("all"));
-  window.localStorage.setItem(FEED_LIST_KEY, JSON.stringify("all"));
   window.localStorage.setItem(WHOSE_KEY, JSON.stringify({ kind: "everyone" }));
   world.inboxes = new Map([
     [BILLING.id, [THRESHOLD, RETRY]],

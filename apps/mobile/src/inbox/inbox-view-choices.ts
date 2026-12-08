@@ -1,4 +1,3 @@
-import { FEED_VIEW, type FeedView } from "@repo/features/inbox-feed-model";
 import {
   INBOX_SHOW,
   type InboxRun,
@@ -12,10 +11,9 @@ import {
   type ViewChoiceKey,
   type ViewChoiceValue,
 } from "@repo/features/view-choice-wire";
-import { heldValue, useHeldValue } from "@repo/ui-native";
+import { useHeldValue } from "@repo/ui-native";
 import { Option, Schema } from "effect";
 import { useMemo } from "react";
-import { Settings } from "react-native";
 import { deviceFold, useDeviceFold } from "../device-folds.js";
 import {
   type DeviceKept,
@@ -29,16 +27,6 @@ const CHOICE_REFUSED = "Couldn't change what the Inbox shows.";
 const DEVICE_KEPT = {
   SCOPE: deviceKept("inboxScope", Schema.Literals(Object.values(INBOX_SHOW))),
 } as const;
-
-const FEED_VIEW_KEPT = "inboxFeedList";
-
-const keptFeedView = heldValue<FeedView | undefined>(
-  Option.getOrUndefined(
-    Schema.decodeUnknownOption(Schema.Literals(Object.values(FEED_VIEW)))(
-      Settings.get(FEED_VIEW_KEPT),
-    ),
-  ),
-);
 
 type InboxChoice<Key extends ViewChoiceKey> = readonly [
   ViewChoiceValue<Key>,
@@ -121,20 +109,4 @@ export function useInboxRunFolds(): InboxRunFolds {
     change((was) => foldsPressed(was, [{ id: run, on: shut }]));
 
   return { folded, onFold };
-}
-
-export interface FeedViewChoice {
-  readonly view: FeedView;
-  readonly chooseView: (view: FeedView) => void;
-}
-
-export function useFeedView(): FeedViewChoice {
-  const kept = useHeldValue(keptFeedView);
-
-  const chooseView = (view: FeedView) => {
-    Settings.set({ [FEED_VIEW_KEPT]: view });
-    keptFeedView.set(view);
-  };
-
-  return { view: kept ?? FEED_VIEW.INBOX, chooseView };
 }

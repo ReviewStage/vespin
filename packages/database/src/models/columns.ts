@@ -1,4 +1,4 @@
-import { agentArchiverSchema } from "@repo/features/agent-wire";
+import { agentArchiverSchema, FROM_MESSAGE_HOW } from "@repo/features/agent-wire";
 import { Schema, SchemaTransformation } from "effect";
 
 export function nullable<Value>(value: Value | undefined): Value | null {
@@ -32,6 +32,14 @@ export const ArchivedByColumnSchema = Schema.NullOr(
     agentName: Schema.optionalKey(Schema.String),
     reason: Schema.optionalKey(Schema.String),
     withTask: Schema.optionalKey(Schema.Boolean),
+  }),
+);
+
+export const FromMessageColumnSchema = Schema.NullOr(
+  Schema.Struct({
+    agentId: Schema.String,
+    chatId: Schema.String,
+    how: Schema.Literals(Object.values(FROM_MESSAGE_HOW)),
   }),
 );
 

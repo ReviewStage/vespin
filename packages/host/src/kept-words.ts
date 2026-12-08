@@ -1,5 +1,7 @@
 import { inboxMessageWords } from "@repo/features/inbox-list-model";
+import { INBOX_KEPT_WORDS_MOST_TOKENS } from "@repo/features/inbox-service-search";
 import type { InboxItem } from "@repo/features/inbox-wire";
+import { type Parked, parked } from "./kept-parking.js";
 
 const WORDS_SCHEMA = `CREATE TABLE IF NOT EXISTS message_words (
   message_id TEXT PRIMARY KEY,
@@ -9,8 +11,6 @@ const WORDS_SCHEMA = `CREATE TABLE IF NOT EXISTS message_words (
 CREATE INDEX IF NOT EXISTS message_words_thread ON message_words (thread_id)`;
 
 const BATCH = 500;
-
-const MOST_TOKENS = 30;
 
 type WordsValue = null | number | string;
 
@@ -41,6 +41,11 @@ export interface KeptWords {
   readonly threadsSaying: (
     tokens: readonly string[],
   ) => Promise<ReadonlyMap<string, readonly string[]>>;
+}
+
+interface OpenWords {
+  readonly database: KeptWordsDatabase;
+  readonly words: KeptWords;
 }
 
 export interface HeardWords extends KeptWords {
@@ -123,7 +128,7 @@ export async function keptWordsIn(database: KeptWordsDatabase): Promise<KeptWord
         await written(rows);
       }),
     threadsSaying: (typed) => {
-      const tokens = typed.slice(0, MOST_TOKENS);
+      const tokens = typed.slice(0, INBOX_KEPT_WORDS_MOST_TOKENS);
 
       if (tokens.length === 0) return Promise.resolve(NONE_SAYING);
 
@@ -151,6 +156,35 @@ export async function keptWordsIn(database: KeptWordsDatabase): Promise<KeptWord
         );
       });
     },
+  };
+}
+
+async function openWordsIn(database: KeptWordsDatabase): Promise<OpenWords> {
+  try {
+    return { database, words: await keptWordsIn(database) };
+  } catch (cause) {
+    await database.close().catch(() => undefined);
+    throw cause;
+  }
+}
+
+export async function parkedWords(
+  opening: () => Promise<KeptWordsDatabase>,
+): Promise<Parked<OpenWords>> {
+  const first = await openWordsIn(await opening());
+
+  return parked(
+    first,
+    async () => openWordsIn(await opening()),
+    ({ database }) => database.close(),
+  );
+}
+
+export function keptWordsThrough(words: Parked<OpenWords>): KeptWords {
+  return {
+    replaced: (rows) => words.use((open) => open.words.replaced(rows)),
+    rewritten: (threadIds, rows) => words.use((open) => open.words.rewritten(threadIds, rows)),
+    threadsSaying: (tokens) => words.use((open) => open.words.threadsSaying(tokens)),
   };
 }
 
@@ -205,7 +239,7 @@ export function keptWordsInMemory(): KeptWords {
       put(rows);
     },
     threadsSaying: async (typed) => {
-      const tokens = typed.slice(0, MOST_TOKENS);
+      const tokens = typed.slice(0, INBOX_KEPT_WORDS_MOST_TOKENS);
 
       if (tokens.length === 0) return NONE_SAYING;
       const saying = new Map<string, Set<string>>();

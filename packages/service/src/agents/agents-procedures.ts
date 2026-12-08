@@ -26,13 +26,13 @@ import {
 } from "@repo/database/models/manager-chat-messages";
 import { readTaskWorkspace } from "@repo/database/models/task-store";
 import {
-  clearThreadReminder,
+  markThreadDone,
   markThreadRead,
   markThreadSeen,
   markThreadUnread,
-  remindThread,
 } from "@repo/database/models/thread-reads";
 import { isWorkspaceMember, readAccountNames } from "@repo/database/models/workspace-store";
+import { withWriteReceipt } from "@repo/database/models/write-receipts";
 import { storeWriter } from "@repo/database/models/writer";
 import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { PERMISSION_MODE_APPLIES } from "@repo/features/agent-approval-wire";
@@ -45,12 +45,14 @@ import {
   type AgentPullRequest,
   type AgentReadRequest,
   type AgentSummary,
+  type AgentThreadDoneAnswer,
   type AgentThreadRemindAnswer,
 } from "@repo/features/agent-wire";
 import { AGENT_START_STATUS, type HostedContract } from "@repo/features/contract";
 import { READ_MARK, unreadThroughOf } from "@repo/features/read-mark";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import type { Sandbox } from "@repo/sandbox";
+import { and, eq, or } from "drizzle-orm";
 import { Clock, Effect, type Layer, Option, Result } from "effect";
 import type { HttpClient } from "effect/http";
 import { switchedOffServers } from "../custom-mcp/custom-switches.js";
@@ -66,6 +68,12 @@ import {
   pathUuid,
   type UserIdResolver,
 } from "../http/http-effect.js";
+import {
+  clearThreadReminders,
+  messageInThread,
+  remindThreadMessage,
+  type ThreadMessages,
+} from "../later/later-reminders.js";
 import {
   accountMiddleware,
   type HostedProcedureContext,
@@ -87,6 +95,7 @@ import { askedPullRequest, githubReadRefusal, pullRequestNumberOf } from "./aske
 import { queueAtTouch } from "./coder-host/agent-queue.js";
 import { answeredApproval } from "./coder-host/approval-answer.js";
 import { retryBoot } from "./coder-host/boot.js";
+import { MANAGER_MAKER } from "./coder-host/manager-intro.js";
 import { startManager } from "./coder-host/manager-start.js";
 import { harnessTakesMode } from "./coder-host/permission-mode.js";
 import {
@@ -200,7 +209,7 @@ const movedChatMark = /* @__PURE__ */ Effect.fnUntraced(function* (
     const now = new Date(yield* Clock.currentTimeMillis);
     const look = request.readMark === READ_MARK.READ ? markAgentRead : markAgentSeen;
 
-    return yield* hostedStoreOrUnavailable(look(userId, agentId, now));
+    return yield* hostedStoreOrUnavailable(withWriteReceipt(look(userId, agentId, now)));
   }
 
   if (request.unreadFrom === undefined) return undefined;
@@ -212,7 +221,9 @@ const movedChatMark = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (Option.isNone(message)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   const through = new Date(unreadThroughOf(message.value.createdAt.getTime()));
 
-  return yield* hostedStoreOrUnavailable(markAgentUnread(userId, agentId, through));
+  return yield* hostedStoreOrUnavailable(
+    withWriteReceipt(markAgentUnread(userId, agentId, through)),
+  );
 });
 
 const managerThread = (agentId: string, threadId: string) => ({
@@ -251,7 +262,7 @@ const movedThreadMark = /* @__PURE__ */ Effect.fnUntraced(function* (
     const now = new Date(yield* Clock.currentTimeMillis);
     const look = request.readMark === READ_MARK.READ ? markThreadRead : markThreadSeen;
 
-    return yield* hostedStoreOrUnavailable(look(userId, thread, now));
+    return yield* hostedStoreOrUnavailable(withWriteReceipt(look(userId, thread, now)));
   }
 
   const { unreadFrom } = request;
@@ -263,7 +274,9 @@ const movedThreadMark = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (message === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   const through = new Date(unreadThroughOf(message.createdAt.getTime()));
 
-  return yield* hostedStoreOrUnavailable(markThreadUnread(userId, thread, through));
+  return yield* hostedStoreOrUnavailable(
+    withWriteReceipt(markThreadUnread(userId, thread, through)),
+  );
 });
 
 const remindedThread = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -274,26 +287,57 @@ const remindedThread = /* @__PURE__ */ Effect.fnUntraced(function* (
   messageId: string | null,
 ): Effect.fn.Return<AgentThreadRemindAnswer, HostedRefusal, DatabaseServices> {
   const messages = yield* reachedThread(userId, agentId, root);
-  const thread = managerThread(agentId, root);
+  const target = messageId ?? root;
 
-  if (messageId !== null && !messages.some((each) => each.id === messageId)) {
+  if (!messages.some((each) => each.id === target)) {
     return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   }
 
-  const txid =
+  const thread: ThreadMessages = (message) =>
+    and(eq(message.agentId, agentId), or(eq(message.chatId, root), eq(message.threadRoot, root)));
+
+  const txid = yield* hostedStoreOrUnavailable(
     until === null
-      ? yield* hostedStoreOrUnavailable(clearThreadReminder(userId, thread))
-      : yield* hostedStoreOrUnavailable(
-          remindThread(
-            userId,
-            thread,
-            new Date(until),
-            new Date(Math.max(...messages.map((each) => each.createdAt.getTime()))),
-            messageId,
-          ),
-        );
+      ? clearThreadReminders(userId, thread, null)
+      : Effect.flatMap(
+          messageInThread(thread, (message) => eq(message.chatId, target)),
+          (found) =>
+            Option.isNone(found)
+              ? Effect.succeed(undefined)
+              : remindThreadMessage(userId, thread, found.value, new Date(until)),
+        ),
+  );
 
   return { thread: root, remindAt: until, ...(txid === undefined ? undefined : { txid }) };
+});
+
+const doneThread = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  agentId: string,
+  root: string,
+  done: boolean,
+): Effect.fn.Return<AgentThreadDoneAnswer, HostedRefusal, DatabaseServices> {
+  const messages = yield* reachedThread(userId, agentId, root);
+
+  const through = done
+    ? messages.reduce((latest, each) => Math.max(latest, each.createdAt.getTime()), 0)
+    : null;
+
+  const { doneThrough, txid } = yield* hostedStoreOrUnavailable(
+    withWriteReceipt(
+      markThreadDone(
+        userId,
+        managerThread(agentId, root),
+        through === null ? null : new Date(through),
+      ),
+    ),
+  );
+
+  return {
+    thread: root,
+    doneThrough: doneThrough === null ? null : doneThrough.getTime(),
+    ...(txid === undefined ? undefined : { txid }),
+  };
 });
 
 const reachedSession = (userId: string, id: string) =>
@@ -432,6 +476,7 @@ export function agentsProcedures(
         routedSessions<TypedTurn>(context.userId),
         context.userId,
         input,
+        MANAGER_MAKER.MEMBER,
       );
 
       return startAnswer(started);
@@ -643,6 +688,14 @@ export function agentsProcedures(
         input.body.until,
         input.body.messageId ?? null,
       );
+    }),
+    doneThread: signedIn.doneThread.use(writeReceiptMiddleware).effect(function* ({
+      input,
+      context,
+    }) {
+      const { userId, agent } = yield* reachedAgentById(context.userId, input.params.id);
+
+      return yield* doneThread(userId, agent.id, input.params.thread, input.body.done);
     }),
     delete: signedIn.delete.effect(function* ({ input, context }) {
       return yield* deletedAgent(writer, context.userId, input.id);

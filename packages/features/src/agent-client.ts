@@ -39,6 +39,7 @@ import {
   type AgentDefaultAnswer,
   type AgentDefaultMachineAnswerView,
   type AgentDeleteAnswerView,
+  type AgentDoneThreadView,
   type AgentGitHubImageView,
   type AgentInboxAnsweredView,
   type AgentInboxAttachmentView,
@@ -90,6 +91,7 @@ import {
   type MachineAskAnsweredView,
   type MachineChangeParams,
   type ManagerChatEditAnswerView,
+  type ManagerChatPinAnswerView,
   type ManagerChatReactAnswerView,
   type MemoriesAnswerView,
   type MemoryForgetParams,
@@ -194,6 +196,7 @@ import {
   type InboxItemRemindRequest,
   type InboxMessageRequest,
   type InboxReadAllRequest,
+  type InboxReadMarkRequest,
   type InboxRemindRequest,
   type InboxStartRequest,
   type InboxTakeBackRequest,
@@ -204,6 +207,13 @@ import {
   inboxStartRequestSchema,
   inboxTakeBackRequestSchema,
 } from "./inbox-wire.js";
+import type {
+  LaterChangeParams,
+  LaterIdParams,
+  LaterPutParams,
+  LaterRemovedView,
+  LaterWrittenView,
+} from "./later-view.js";
 import {
   liveActivityEndedRequestSchema,
   liveActivityTokenRequestSchema,
@@ -213,8 +223,10 @@ import { TRANSCRIPT_NOW_QUERY, type TranscriptNowAnswer } from "./live-wire.js";
 import type { MachineAskAnswerRequest } from "./machine-ask-wire.js";
 import {
   type ManagerChatEditRequest,
+  type ManagerChatPinRequest,
   type ManagerChatReactRequest,
   managerChatEditRequestSchema,
+  managerChatPinRequestSchema,
   managerChatReactRequestSchema,
 } from "./manager-chat-live.js";
 import { type ManagerCreateRequest, managerCreateRequestSchema } from "./manager-wire.js";
@@ -604,6 +616,27 @@ export class HostedAgentClient {
     params: ViewChoiceWriteParams,
   ): Effect.Effect<ViewChoiceWrittenView, never, HttpClient.HttpClient> {
     return hostedCall(this.#hosted.account.writeViewChoice, params);
+  }
+
+  putLater(
+    params: LaterPutParams,
+    key?: string,
+  ): Effect.Effect<LaterWrittenView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.later.put, params, keyed(key));
+  }
+
+  changeLater(
+    { id, ...change }: LaterChangeParams,
+    key?: string,
+  ): Effect.Effect<LaterWrittenView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.later.change, { params: { id }, body: change }, keyed(key));
+  }
+
+  removeLater(
+    { id }: LaterIdParams,
+    key?: string,
+  ): Effect.Effect<LaterRemovedView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.later.remove, { id }, keyed(key));
   }
 
   readProviderKeys(): Effect.Effect<ProviderKeysAnswerView, never, HttpClient.HttpClient> {
@@ -1075,6 +1108,22 @@ export class HostedAgentClient {
     );
   }
 
+  chatPin(
+    agentId: string,
+    messageId: string,
+    request: ManagerChatPinRequest,
+  ): Effect.Effect<ManagerChatPinAnswerView, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(readEither(managerChatPinRequestSchema)(request));
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(
+      this.#hosted.messages.chatPin,
+      { params: { id: agentId, message: messageId }, body: admitted },
+      { deadline: HOSTED_DEADLINE.STEER },
+    );
+  }
+
   chatEdit(
     agentId: string,
     messageId: string,
@@ -1302,6 +1351,22 @@ export class HostedAgentClient {
       hostedCall(
         this.#hosted.agents.remindThread,
         { params: { id: agentId, thread }, body: reminder },
+        inboxWrite(HOSTED_DEADLINE.USUAL, key),
+      ),
+      writtenAlreadyKept,
+    );
+  }
+
+  doneThread(
+    agentId: string,
+    thread: string,
+    done: boolean,
+    key?: string,
+  ): Effect.Effect<AgentDoneThreadView, never, HttpClient.HttpClient> {
+    return Effect.map(
+      hostedCall(
+        this.#hosted.agents.doneThread,
+        { params: { id: agentId, thread }, body: { done } },
         inboxWrite(HOSTED_DEADLINE.USUAL, key),
       ),
       writtenAlreadyKept,
@@ -1640,6 +1705,21 @@ export class HostedAgentClient {
       hostedCall(
         this.#hosted.inbox.markItemUnread,
         { id: itemId },
+        inboxWrite(HOSTED_DEADLINE.USUAL, key),
+      ),
+      writtenAlreadyKept,
+    );
+  }
+
+  markInboxItemReadMark(
+    itemId: string,
+    request: InboxReadMarkRequest,
+    key?: string,
+  ): Effect.Effect<AgentInboxReadStateView, never, HttpClient.HttpClient> {
+    return Effect.map(
+      hostedCall(
+        this.#hosted.inbox.markItemReadMark,
+        { params: { id: itemId }, body: request },
         inboxWrite(HOSTED_DEADLINE.USUAL, key),
       ),
       writtenAlreadyKept,

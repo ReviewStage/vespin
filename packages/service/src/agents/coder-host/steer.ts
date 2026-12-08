@@ -71,6 +71,7 @@ import { agentSpansAnnotated } from "../../observability/sentry.js";
 import { readConversationPictureBytes } from "../../storage/attachment-bytes.js";
 import { followAsMessaged } from "../../tasks/task-following.js";
 import { handedForMember } from "../agent-reach.js";
+import { answerReachOf } from "../answer-reach.js";
 import { keptHandedImages, senderLabel, turnContent } from "../attached-files.js";
 import { mentionedContext, mentionedServers, NO_MENTIONED_READS } from "../mentioned-context.js";
 import { readMentioned } from "../mentioned-reads.js";
@@ -533,7 +534,11 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
     reviewers
       ? Effect.succeed(NO_MENTIONED_READS)
       : hostedStoreOrUnavailable(
-          readMentioned(userId, pointed, { task, workspaceId: agent.organizationId }),
+          readMentioned(userId, pointed, {
+            task,
+            workspaceId: agent.organizationId,
+            reach: answerReachOf(agent),
+          }),
         ),
   );
 
@@ -813,7 +818,7 @@ export const resendLostLines = /* @__PURE__ */ Effect.fn("web/resendLostLines")(
   userId: string,
   agent: Agent,
   cutOff?: string,
-): Effect.fn.Return<number, HostedRefusal, DatabaseServices> {
+): Effect.fn.Return<readonly string[], HostedRefusal, DatabaseServices> {
   const target = { userId: agent.userId, conversationId: agent.conversationId };
   const outcome: HandOverOutcome = { refused: undefined, kept: undefined, ended: false };
   const services = yield* Effect.context<DatabaseServices>();
@@ -863,7 +868,7 @@ export const resendLostLines = /* @__PURE__ */ Effect.fn("web/resendLostLines")(
     return yield* Effect.fail(outcome.refused ?? HOSTED_REFUSAL.UNAVAILABLE);
   }
 
-  return resent.success.taken.length;
+  return resent.success.taken;
 });
 
 const resentOnRepeat = (
@@ -887,7 +892,12 @@ export const steerMemberWords = /* @__PURE__ */ Effect.fn("web/steerMemberWords"
 ) {
   const agentSessions = yield* routedSessions<TypedTurn>(userId);
 
-  if (retry && (yield* resendLostLines(agentSessions, writer, userId, agent)) > 0) {
+  if (
+    retry &&
+    (yield* resendLostLines(agentSessions, writer, userId, agent)).includes(
+      sentLineId(line.adopts?.at(-1) ?? line.clientKey),
+    )
+  ) {
     const sent: SteerWritten = { outcome: STEER_OUTCOME.SENT };
 
     return sent;

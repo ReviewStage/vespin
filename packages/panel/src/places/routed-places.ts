@@ -84,7 +84,6 @@ export interface PlaceThere {
   readonly columnStands: (taskId: string, column: StripTab | undefined) => boolean;
   readonly automationStands: (automationId: string) => boolean;
   readonly agentOnNoTask: (agentId: string) => boolean;
-  readonly listed: (workspace: string) => boolean;
 }
 
 interface PlaceShown {
@@ -628,7 +627,11 @@ export function routedStepStands(
 
   if (!place.gate(params, access) || !place.stillThere(params, search, there)) return false;
 
-  return !place.listedOnly || params.workspace === undefined || there.listed(params.workspace);
+  return (
+    !place.listedOnly ||
+    params.workspace === undefined ||
+    workspaceRouteStands(params.workspace, access)
+  );
 }
 
 type Router = ReturnType<typeof useRouter>;

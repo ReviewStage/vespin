@@ -394,6 +394,7 @@ export function tasksControl(overrides: TasksControlOverrides = {}): ListingTask
     workspaces: [],
     workspace: undefined,
     onChooseWorkspace: ignore,
+    onStepIn: ignore,
     onLeftWorkspace: ignore,
     onMoveTask,
     moveTask: taskMoveMutation(({ taskId, workspaceId, quiet }) =>
@@ -492,7 +493,7 @@ export function tasksControl(overrides: TasksControlOverrides = {}): ListingTask
     onOpenHistory: ignore,
     onShowColumnTab: ignore,
     onShowPanelTab: ignore,
-    tabKeys: undefined,
+    tabKeys: { now: () => undefined, listen: () => ignore },
     onTabKeys: ignore,
     takeTabKeys: () => false,
     onShowSource: ignore,

@@ -46,6 +46,13 @@ export interface ThreadMarkPress {
   readonly unreadFrom?: { readonly messageId: string; readonly sentAt: number };
 }
 
+export interface ThreadDonePress {
+  readonly agentId: string;
+  readonly thread: string;
+  readonly done: boolean;
+  readonly kept?: number | null | undefined;
+}
+
 export interface ThreadReminderPress {
   readonly agentId: string;
   readonly thread: string;
@@ -336,19 +343,25 @@ function withThread(
   return held === undefined ? page : { ...page, threads: page.threads.with(at, change(held)) };
 }
 
+function readMoved(held: ThreadView): Omit<ThreadView, "mentionsUnread"> {
+  const { mentionsUnread: _mentionsUnread, ...moved } = held;
+
+  return moved;
+}
+
 function threadMarked(held: ThreadView, press: ThreadMarkPress, now: number): ThreadView {
   const readThrough = Math.max(held.readThrough ?? now, now);
 
   switch (press.readMark) {
     case READ_MARK.READ:
-      return { ...held, readThrough, markedUnread: false, unread: false };
+      return { ...readMoved(held), readThrough, markedUnread: false, unread: false };
     case READ_MARK.SEEN:
-      return { ...held, readThrough, unread: held.markedUnread };
+      return { ...readMoved(held), readThrough, unread: held.markedUnread };
     case READ_MARK.UNREAD:
       return press.unreadFrom === undefined
         ? held
         : {
-            ...held,
+            ...readMoved(held),
             readThrough: unreadThroughOf(press.unreadFrom.sentAt),
             markedUnread: true,
             unread: true,
@@ -375,6 +388,14 @@ function threadReminded(held: ThreadView, { until, messageId }: ThreadReminderPr
         remindThrough: held.lastActivityAt,
         remindMessageId: messageId ?? null,
       };
+}
+
+export function threadDoneChange(press: ThreadDonePress): ThreadsChange {
+  return (page) =>
+    withThread(page, press.agentId, press.thread, (held) => ({
+      ...held,
+      doneThrough: press.kept !== undefined ? press.kept : press.done ? held.lastActivityAt : null,
+    }));
 }
 
 export function heldManagerThreads(

@@ -49,11 +49,15 @@ import type { InstalledSkillSummary } from "@repo/features/installed-skill-route
 import type { InstalledSkillContentView } from "@repo/features/installed-skill-view";
 import type { IntegrationStatusesAnswer } from "@repo/features/integration-live";
 import type { IntegrationToolsAnswer } from "@repo/features/integration-wire";
+import type { LaterLiveRow } from "@repo/features/later-live";
 import { LIVE_READ, type LiveRead } from "@repo/features/live-wire";
 import type { MachineAskLine } from "@repo/features/machine-ask-live";
 import type { MachineLine } from "@repo/features/machine-live";
 import type { ManagerChatLiveMessage, ManagerChatPageView } from "@repo/features/manager-chat-live";
-import type { ManagerThreadsPageView } from "@repo/features/manager-threads-live";
+import type {
+  ManagerThreadsPageView,
+  ManagerThreadView,
+} from "@repo/features/manager-threads-live";
 import type { McpClientsAnswer } from "@repo/features/mcp-client-wire";
 import type { MemorySummary } from "@repo/features/memory-wire";
 import type { MirrorStandings } from "@repo/features/mirror-steps";
@@ -73,6 +77,8 @@ import type {
 } from "@repo/features/pull-request-view";
 import type { ReplyButtonView } from "@repo/features/reply-button-wire";
 import type { SlackListedChannel } from "@repo/features/slack-bot-wire";
+import type { SyncSwitch } from "@repo/features/sync-families";
+import type { SettledPageCursor } from "@repo/features/task-list-live";
 import type {
   DescriptionRevisionsAnswer,
   TaskSummary,
@@ -108,6 +114,7 @@ import { Record as EffectRecord, Equal, Predicate, Result, Schema, Struct } from
 import type { ComputerUseStatus } from "./contract/machine-commands.js";
 import { type ListMoves, movesBetween } from "./list-moves.js";
 import type { MachineCommandAsk } from "./machine-command-ask.js";
+import type { PoolRow } from "./pool-rows.js";
 
 export {
   isMachineShellAsk,
@@ -158,6 +165,7 @@ export const RUN_PROFILE = {
   SETTINGS_INTEGRATIONS: "settings-integrations",
   SETTINGS_MCP: "settings-mcp",
   SETTINGS_SKILLS: "settings-skills",
+  SETTINGS_USAGE: "settings-usage",
   SETTINGS_BILLING: "settings-billing",
   SETTINGS_MEMORY: "settings-memory",
   ADMIN: "admin",
@@ -411,6 +419,8 @@ export type AppMachineAsks = Readonly<Record<string, AppHostRead<readonly Machin
 
 export type AppViewChoices = Readonly<Record<string, AppHostRead<readonly ViewChoiceLiveRow[]>>>;
 
+export type AppLater = Readonly<Record<string, AppHostRead<readonly LaterLiveRow[]>>>;
+
 export type AppWorkspaceInvitation = AppSending<WorkspaceInvitation>;
 
 export type AppWorkspaceInvitations = Readonly<
@@ -562,6 +572,12 @@ export interface AppPersonPage {
 
 export type AppPersonPages = Readonly<Record<string, AppHeldById<AppPersonPage>>>;
 
+export interface AppSettledRun {
+  readonly next?: SettledPageCursor;
+}
+
+type AppSettledRuns = AppHeldById<AppSettledRun>;
+
 export type AppWorkspaceBilling = AppHeldById<BillingStatusAnswer>;
 
 export type AppWorkspaceBillingUsage = AppHeldById<BillingDailyUsageAnswer>;
@@ -577,6 +593,12 @@ export function memoriesHolder(managerId: string | undefined): string {
 export type AppMemories = Readonly<Record<string, AppHeldById<readonly MemorySummary[]>>>;
 
 export type AppInstalledSkills = AppHeldById<readonly InstalledSkillSummary[]>;
+
+export type AppPoolRows = Readonly<
+  Record<string, Readonly<Record<string, AppHeldById<readonly PoolRow[]>>>>
+>;
+
+export type AppPoolThreads = Readonly<Record<string, AppHeldById<readonly PoolRow[]>>>;
 
 export type AppHeldTasks = AppHeldById<HeldTask>;
 
@@ -598,6 +620,10 @@ export type AppManagerChats = AppHeldById<AppManagerChat>;
 export type AppManagerChatThread = Omit<AppManagerChat, "sending"> & {
   readonly root?: ManagerChatLiveMessage;
 };
+
+export interface AppManagerChatPins {
+  readonly threads: readonly ManagerThreadView[];
+}
 
 export type AppManagerChatThreads = Readonly<
   Record<string, Readonly<Record<string, AppHostRead<AppManagerChatThread>>>>
@@ -640,6 +666,8 @@ export const NO_DESCRIPTION_COMMENTS: AppDescriptionComments = {
 };
 
 export interface AppHostReads {
+  [LIVE_READ.POOL_ROWS]: readonly PoolRow[];
+  [LIVE_READ.POOL_THREAD]: readonly PoolRow[];
   [LIVE_READ.ACCOUNT_PREFERENCES]: AccountPreferencesLive;
   [LIVE_READ.AGENT_ORIGINS]: AgentOrigin | null;
   [LIVE_READ.AGENT_TURN_CHANGES]: AgentTurnChangesAnswerView;
@@ -647,6 +675,7 @@ export interface AppHostReads {
   [LIVE_READ.INBOX_THREAD_OLDER]: InboxThreadOlder;
   [LIVE_READ.PERSON_MACHINES]: readonly WorkspaceMachine[];
   [LIVE_READ.PERSON_PAGE]: AppPersonPage;
+  [LIVE_READ.TASK_PAGE]: AppSettledRun;
   [LIVE_READ.WORKSPACE_BILLING]: BillingStatusAnswer;
   [LIVE_READ.WORKSPACE_BILLING_USAGE]: BillingDailyUsageAnswer;
   [LIVE_READ.COMPUTER_USE_STATUS]: ComputerUseStatus;
@@ -685,6 +714,7 @@ export interface AppHostReads {
   [LIVE_READ.MACHINES]: readonly MachineLine[];
   [LIVE_READ.MACHINE_ASKS]: readonly MachineAskLine[];
   [LIVE_READ.VIEW_CHOICES]: readonly ViewChoiceLiveRow[];
+  [LIVE_READ.LATER]: readonly LaterLiveRow[];
   [LIVE_READ.WORKSPACE_INVITATIONS]: readonly AppWorkspaceInvitation[];
   [LIVE_READ.THIS_MAC_HOST]: AppThisMacHost;
   [LIVE_READ.TRANSCRIPT]: AppTranscript;
@@ -706,6 +736,7 @@ export interface AppHostReads {
   [LIVE_READ.HISTORY]: DescriptionRevisionsAnswer;
   [LIVE_READ.MANAGER_CHAT]: AppManagerChat;
   [LIVE_READ.MANAGER_CHAT_THREAD]: AppManagerChatThread;
+  [LIVE_READ.MANAGER_CHAT_PINS]: AppManagerChatPins;
   [LIVE_READ.MANAGER_THREADS]: ManagerThreadsPageView;
   [LIVE_READ.HELD_TASK]: HeldTask;
 }
@@ -748,15 +779,20 @@ export interface AppState {
   agents: AppAgentsSlice;
   inbox: AppInboxSlice;
   inboxStarts?: AppInboxStarts;
+  syncApplied: readonly SyncSwitch[];
+  inboxWordsMoved?: number;
   [LIVE_READ.AGENT_ORIGINS]: AppAgentOrigins;
   [LIVE_READ.AGENT_TURN_CHANGES]: AppAgentTurnChanges;
   [LIVE_READ.AGENT_FOLLOWERS]: AppAgentFollowers;
   [LIVE_READ.INBOX_THREAD_OLDER]: AppInboxThreadsOlder;
   [LIVE_READ.PERSON_MACHINES]: AppPersonMachines;
   [LIVE_READ.PERSON_PAGE]: AppPersonPages;
+  [LIVE_READ.TASK_PAGE]: AppSettledRuns;
   [LIVE_READ.WORKSPACE_BILLING]: AppWorkspaceBilling;
   [LIVE_READ.WORKSPACE_BILLING_USAGE]: AppWorkspaceBillingUsage;
   [LIVE_READ.COMPUTER_USE_STATUS]: AppHeldById<ComputerUseStatus>;
+  [LIVE_READ.POOL_ROWS]: AppPoolRows;
+  [LIVE_READ.POOL_THREAD]: AppPoolThreads;
   [LIVE_READ.INSTALLED_SKILL_CONTENT]: AppInstalledSkillContents;
   [LIVE_READ.ACCOUNT_PREFERENCES]: AppAccountPreferences;
   [LIVE_READ.INBOX_ITEMS]: AppInboxRead;
@@ -793,6 +829,7 @@ export interface AppState {
   [LIVE_READ.MACHINES]: AppMachines;
   [LIVE_READ.MACHINE_ASKS]: AppMachineAsks;
   [LIVE_READ.VIEW_CHOICES]: AppViewChoices;
+  [LIVE_READ.LATER]: AppLater;
   [LIVE_READ.WORKSPACE_INVITATIONS]: AppWorkspaceInvitations;
   [LIVE_READ.THIS_MAC_HOST]: AppThisMacHosts;
   [LIVE_READ.TRANSCRIPT]: AppTranscripts;
@@ -814,6 +851,7 @@ export interface AppState {
   [LIVE_READ.HISTORY]: AppHistories;
   [LIVE_READ.MANAGER_CHAT]: AppManagerChats;
   [LIVE_READ.MANAGER_CHAT_THREAD]: AppManagerChatThreads;
+  [LIVE_READ.MANAGER_CHAT_PINS]: AppHeldById<AppManagerChatPins>;
   [LIVE_READ.MANAGER_THREADS]: AppManagerThreads;
   [LIVE_READ.HELD_TASK]: AppHeldTasks;
   machineCommands: AppMachineCommandsSlice;
@@ -887,9 +925,20 @@ export const HOST_READ_SLICE = {
   [LIVE_READ.INBOX_THREAD_OLDER]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.PERSON_MACHINES]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.PERSON_PAGE]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
+  [LIVE_READ.TASK_PAGE]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.WORKSPACE_BILLING]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.WORKSPACE_BILLING_USAGE]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.COMPUTER_USE_STATUS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
+  [LIVE_READ.POOL_ROWS]: {
+    keys: READ_KEYS.THREE,
+    on: KEYS_ON.SLICE,
+    rowId: "id" satisfies keyof PoolRow,
+  },
+  [LIVE_READ.POOL_THREAD]: {
+    keys: READ_KEYS.TWO,
+    on: KEYS_ON.SLICE,
+    rowId: "id" satisfies keyof PoolRow,
+  },
   [LIVE_READ.INSTALLED_SKILL_CONTENT]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.INBOX_ITEMS]: {
     keys: READ_KEYS.TWO,
@@ -957,6 +1006,12 @@ export const HOST_READ_SLICE = {
     rowId: "id" satisfies keyof ManagerChatLiveMessage,
     rowsAt: "messages" satisfies keyof AppManagerChatThread,
   },
+  [LIVE_READ.MANAGER_CHAT_PINS]: {
+    keys: READ_KEYS.ONE,
+    on: KEYS_ON.SLICE,
+    rowId: "rootId" satisfies keyof ManagerThreadView,
+    rowsAt: "threads" satisfies keyof AppManagerChatPins,
+  },
   [LIVE_READ.MANAGER_THREADS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.BROWSER_TABS]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.DEVICE_PRESENCE]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
@@ -964,6 +1019,7 @@ export const HOST_READ_SLICE = {
   [LIVE_READ.MACHINES]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.MACHINE_ASKS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.VIEW_CHOICES]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
+  [LIVE_READ.LATER]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.WORKSPACE_INVITATIONS]: {
     keys: READ_KEYS.ONE,
     on: KEYS_ON.SLICE,
@@ -1502,6 +1558,9 @@ export function withoutPanelReads(state: AppStateSnapshot): AppStateSnapshot {
     [LIVE_READ.HELD_TASK]: NO_KEYS_HELD,
     [LIVE_READ.MANAGER_CHAT]: NO_KEYS_HELD,
     [LIVE_READ.MANAGER_CHAT_THREAD]: NO_KEYS_HELD,
+    [LIVE_READ.MANAGER_CHAT_PINS]: NO_KEYS_HELD,
+    [LIVE_READ.POOL_ROWS]: NO_KEYS_HELD,
+    [LIVE_READ.POOL_THREAD]: NO_KEYS_HELD,
   };
 }
 

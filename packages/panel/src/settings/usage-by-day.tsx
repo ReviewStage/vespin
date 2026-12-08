@@ -51,13 +51,19 @@ const MONTH_ROW_SKELETON: SettingsRowSkeletonLayout = {
   controls: [SETTINGS_SKELETON_CONTROL.SELECT],
 };
 
-type Spender = string | null;
+type StackKey = string | null;
+
+interface DayEntry {
+  readonly day: string;
+  readonly key: StackKey;
+  readonly value: number;
+}
 
 interface DrawnSeries {
   readonly key: string;
   readonly fill: string;
   readonly label: string;
-  readonly spenders: readonly Spender[];
+  readonly members: readonly StackKey[];
 }
 
 function monthDays(month: string, generatedAt: number): readonly string[] {
@@ -72,75 +78,107 @@ function monthDays(month: string, generatedAt: number): readonly string[] {
   return days;
 }
 
-function rankedSpenders(days: BillingDailyUsageAnswer["days"]): readonly Spender[] {
-  const totals = new Map<Spender, number>();
+function rankedKeys(entries: readonly DayEntry[]): readonly StackKey[] {
+  const totals = new Map<StackKey, number>();
 
-  for (const row of days)
-    totals.set(row.userId, (totals.get(row.userId) ?? 0) + row.amountMicroUsd);
+  for (const entry of entries) totals.set(entry.key, (totals.get(entry.key) ?? 0) + entry.value);
 
-  return [...totals.entries()].toSorted((a, b) => b[1] - a[1]).map(([spender]) => spender);
+  return [...totals.entries()].toSorted((a, b) => b[1] - a[1]).map(([key]) => key);
 }
 
 function seriesOf(
-  spenders: readonly Spender[],
-  nameOf: (spender: Spender) => string,
+  keys: readonly StackKey[],
+  nameOf: (key: StackKey) => string,
+  restLabel: string,
 ): readonly DrawnSeries[] {
-  const own = spenders.length <= SERIES.length ? spenders : spenders.slice(0, SERIES.length - 1);
-  const rest = spenders.slice(own.length);
+  const own = keys.length <= SERIES.length ? keys : keys.slice(0, SERIES.length - 1);
+  const rest = keys.slice(own.length);
 
-  const drawn = own.map((spender, at) => ({
+  const drawn = own.map((key, at) => ({
     key: SERIES[at]?.key ?? SERIES[0].key,
     fill: SERIES[at]?.fill ?? SERIES[0].fill,
-    label: nameOf(spender),
-    spenders: [spender],
+    label: nameOf(key),
+    members: [key],
   }));
 
   if (rest.length === 0) return drawn;
   const last = SERIES[SERIES.length - 1] ?? SERIES[0];
 
-  return [...drawn, { key: last.key, fill: last.fill, label: WORDS.REST, spenders: rest }];
+  return [...drawn, { key: last.key, fill: last.fill, label: restLabel, members: rest }];
 }
 
 function chartRows(
-  answer: BillingDailyUsageAnswer,
-  days: BillingDailyUsageAnswer["days"],
+  days: readonly string[],
+  entries: readonly DayEntry[],
   series: readonly DrawnSeries[],
 ): readonly ({ day: string } & Record<string, number | string>)[] {
-  const seriesOfSpender = new Map<Spender, string>();
+  const seriesOfKey = new Map<StackKey, string>();
 
-  for (const each of series)
-    for (const spender of each.spenders) seriesOfSpender.set(spender, each.key);
+  for (const each of series) for (const member of each.members) seriesOfKey.set(member, each.key);
   const byDay = new Map<string, Map<string, number>>();
 
-  for (const row of days) {
-    const key = seriesOfSpender.get(row.userId);
+  for (const entry of entries) {
+    const key = seriesOfKey.get(entry.key);
 
     if (key === undefined) continue;
-    const day = byDay.get(row.day) ?? new Map<string, number>();
-    day.set(key, (day.get(key) ?? 0) + row.amountMicroUsd);
-    byDay.set(row.day, day);
+    const day = byDay.get(entry.day) ?? new Map<string, number>();
+    day.set(key, (day.get(key) ?? 0) + entry.value);
+    byDay.set(entry.day, day);
   }
 
-  return monthDays(answer.month, answer.generatedAt).map((day) => ({
+  return days.map((day) => ({
     day,
-    ...Object.fromEntries(
-      series.map((each) => [each.key, (byDay.get(day)?.get(each.key) ?? 0) / MICRO_USD_PER_USD]),
-    ),
+    ...Object.fromEntries(series.map((each) => [each.key, byDay.get(day)?.get(each.key) ?? 0])),
   }));
 }
 
-function UsageChart({
-  answer,
-  days,
-  nameOf,
+function MonthSelectRow({
+  month,
+  months,
+  onMonth,
 }: {
-  answer: BillingDailyUsageAnswer;
-  days: BillingDailyUsageAnswer["days"];
-  nameOf: (spender: Spender) => string;
+  month: string;
+  months: readonly string[];
+  onMonth: (month: string) => void;
 }): React.JSX.Element {
-  const series = seriesOf(rankedSpenders(days), nameOf);
+  return (
+    <SelectRow
+      label={WORDS.MONTH}
+      labelReplayUnmasked
+      value={month}
+      options={months.map((each) => ({ value: each, label: formatMonth(each) }))}
+      parse={(raw) => months.find((each) => each === raw)}
+      onChange={onMonth}
+    />
+  );
+}
 
-  if (days.every((row) => row.amountMicroUsd === 0)) return <ChartEmpty>{WORDS.NONE}</ChartEmpty>;
+function MonthSelectRowSkeleton({ label }: { label: string }): React.JSX.Element {
+  return <SettingsRowsSkeleton label={readingWords(label)} rows={[MONTH_ROW_SKELETON]} />;
+}
+
+export function DayStackChart({
+  days,
+  generatedAt,
+  entries,
+  nameOf,
+  restLabel,
+  emptyWords,
+  tick,
+  valueFormatter,
+}: {
+  days: readonly string[];
+  generatedAt: number;
+  entries: readonly DayEntry[];
+  nameOf: (key: StackKey) => string;
+  restLabel: string;
+  emptyWords: string;
+  tick: (value: number) => string;
+  valueFormatter: (value: number) => string;
+}): React.JSX.Element {
+  if (entries.every((entry) => entry.value === 0)) return <ChartEmpty>{emptyWords}</ChartEmpty>;
+
+  const series = seriesOf(rankedKeys(entries), nameOf, restLabel);
 
   const config: ChartConfig = Object.fromEntries(
     series.map((each) => [each.key, { label: each.label, color: each.fill }]),
@@ -151,14 +189,14 @@ function UsageChart({
       <Stack gap={GAP.FIELD}>
         <DailyBars
           config={config}
-          data={chartRows(answer, days, series)}
+          data={chartRows(days, entries, series)}
           series={series}
           stack="usage"
-          axis={{ width: 56, tickFormatter: (value: number) => `$${formatCompact(value)}` }}
+          axis={{ width: 56, tickFormatter: tick }}
           height={PLOT_HEIGHT}
           radius={barTopRadius()}
-          generatedAt={answer.generatedAt}
-          valueFormatter={formatUsd}
+          generatedAt={generatedAt}
+          valueFormatter={valueFormatter}
         />
         <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
           <SeriesLegend
@@ -170,6 +208,14 @@ function UsageChart({
   );
 }
 
+export function DayStackChartSkeleton(): React.JSX.Element {
+  return (
+    <PlotBox height={PLOT_HEIGHT}>
+      <Skeleton kind={SKELETON_KIND.BLOCK} />
+    </PlotBox>
+  );
+}
+
 export function UsageByDaySection({
   answer,
   days,
@@ -178,21 +224,27 @@ export function UsageByDaySection({
 }: {
   answer: BillingDailyUsageAnswer;
   days: BillingDailyUsageAnswer["days"];
-  nameOf: (spender: Spender) => string;
+  nameOf: (spender: StackKey) => string;
   onMonth: (month: string) => void;
 }): React.JSX.Element {
   return (
     <SettingsSection {...settingsSectionHead(SECTION.BILLING_DAILY)} caption={WORDS.CAPTION}>
-      <SelectRow
-        label={WORDS.MONTH}
-        labelReplayUnmasked
-        value={answer.month}
-        options={answer.months.map((month) => ({ value: month, label: formatMonth(month) }))}
-        parse={(raw) => answer.months.find((month) => month === raw)}
-        onChange={onMonth}
-      />
+      <MonthSelectRow month={answer.month} months={answer.months} onMonth={onMonth} />
       <SettingsBlock>
-        <UsageChart answer={answer} days={days} nameOf={nameOf} />
+        <DayStackChart
+          days={monthDays(answer.month, answer.generatedAt)}
+          generatedAt={answer.generatedAt}
+          entries={days.map((row) => ({
+            day: row.day,
+            key: row.userId,
+            value: row.amountMicroUsd / MICRO_USD_PER_USD,
+          }))}
+          nameOf={nameOf}
+          restLabel={WORDS.REST}
+          emptyWords={WORDS.NONE}
+          tick={(value) => `$${formatCompact(value)}`}
+          valueFormatter={formatUsd}
+        />
       </SettingsBlock>
     </SettingsSection>
   );
@@ -201,11 +253,9 @@ export function UsageByDaySection({
 export function UsageByDaySkeleton(): React.JSX.Element {
   return (
     <SettingsSection {...settingsSectionHead(SECTION.BILLING_DAILY)} caption={WORDS.CAPTION}>
-      <SettingsRowsSkeleton label={readingWords(WORDS.READING)} rows={[MONTH_ROW_SKELETON]} />
+      <MonthSelectRowSkeleton label={WORDS.READING} />
       <SettingsBlock>
-        <PlotBox height={PLOT_HEIGHT}>
-          <Skeleton kind={SKELETON_KIND.BLOCK} />
-        </PlotBox>
+        <DayStackChartSkeleton />
       </SettingsBlock>
     </SettingsSection>
   );

@@ -1,20 +1,22 @@
 import { middlewareGen } from "@orpc/experimental-effect";
 import { ORPCError } from "@orpc/server";
+import { readQueuedSendKeyHolder } from "@repo/database/models/agent-queue-store";
 import { type Agent, readAgent, readVisibleAgent } from "@repo/database/models/agent-store";
 import { childTitlesOf } from "@repo/database/models/child-titles";
 import { readRewoundRevision } from "@repo/database/models/conversation-rewind";
 import { childConversationId } from "@repo/database/models/ids";
 import {
   editManagerChatMessage,
+  type ManagerChatMessage,
   readManagerChatMessage,
   readManagerChatMessageByKey,
 } from "@repo/database/models/manager-chat-messages";
+import { MANAGER_CHAT_PIN_OUTCOME, pinManagerChat } from "@repo/database/models/manager-chat-pins";
 import {
   MANAGER_CHAT_REACTION_OUTCOME,
   reactManagerChat,
 } from "@repo/database/models/manager-chat-reactions";
 import { listProviderKeyRows } from "@repo/database/models/provider-key-store";
-import { listStandingVoiceCalls } from "@repo/database/models/voice-calls";
 import { readAccountNames } from "@repo/database/models/workspace-store";
 import {
   type ConversationTarget,
@@ -45,6 +47,7 @@ import { readEither } from "@repo/wire/effect";
 import { DateTime, Effect, Option, Result, Schema } from "effect";
 import { unparsedWire } from "../core.js";
 import { afterResponse } from "../http/after-response.js";
+import { ownRowOfClientId } from "../http/client-id.js";
 import {
   HOSTED_REFUSAL,
   type HostedRefusal,
@@ -85,6 +88,7 @@ import {
   transcriptPast,
 } from "./coder-host/transcript.js";
 import { reactionNamed } from "./reaction-emoji.js";
+import { standingCallsOf, transcriptHeadOfPage } from "./transcript-head.js";
 
 const ORPC_BAD_REQUEST = "BAD_REQUEST";
 
@@ -213,36 +217,9 @@ function transcriptAnswer(
     ...(wakeIn === undefined ? undefined : { wakeIn }),
     messages: wireMessages(page.messages, cut),
     cursor: cursorToWire(page.cursor),
-    status: page.status,
-    ...(page.runStartedAt === undefined ? undefined : { runStartedAt: page.runStartedAt }),
-    ...(page.delegations === undefined ? undefined : { delegations: page.delegations }),
-    ...(page.subagentTitles === undefined ? undefined : { subagentTitles: page.subagentTitles }),
-    ...(page.subagents === undefined ? undefined : { subagents: page.subagents }),
-    title,
-    ...(page.failureReason === undefined ? undefined : { failureReason: page.failureReason }),
-    ...(page.hostLost === undefined ? undefined : { hostLost: page.hostLost }),
-    ...(page.usage === undefined ? undefined : { usage: page.usage }),
-    ...(page.context === undefined ? undefined : { context: page.context }),
-    ...(page.queue === undefined ? undefined : { queue: page.queue }),
-    ...(page.launch === undefined ? undefined : { launch: page.launch }),
-    ...(page.launchUnstarted === undefined ? undefined : { launchUnstarted: page.launchUnstarted }),
-    ...(page.boot === undefined ? undefined : { boot: page.boot }),
-    ...(page.switchReach === undefined ? undefined : { switchReach: page.switchReach }),
+    ...transcriptHeadOfPage(page, title),
   };
 }
-
-const standingCallsOf = (userId: string, agentId: string) =>
-  Effect.map(listStandingVoiceCalls(userId, agentId), (rows) =>
-    rows.length === 0
-      ? undefined
-      : {
-          calls: rows.map((row) => ({
-            callId: row.id,
-            callerId: row.callerId,
-            startedAt: row.startedAt.getTime(),
-          })),
-        },
-  );
 
 function newestAnswer(
   newest: TranscriptNewest,
@@ -277,6 +254,28 @@ const chatMessageIdOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (Option.isNone(landed)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 
   return landed.value.id;
+});
+
+const chatIdHeldByNoOther = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  agentId: string,
+  id: string,
+) {
+  const sentBy = (message: ManagerChatMessage) =>
+    message.authorKind === MANAGER_CHAT_AUTHOR.PERSON && message.authorUserId === userId;
+
+  yield* ownRowOfClientId(
+    hostedStoreOrUnavailable(readQueuedSendKeyHolder(agentId, id)),
+    (queued) => queued.userId === userId && queued.chatId === id,
+  );
+  yield* ownRowOfClientId(
+    hostedStoreOrUnavailable(readManagerChatMessage(userId, agentId, id)),
+    sentBy,
+  );
+  yield* ownRowOfClientId(
+    hostedStoreOrUnavailable(readManagerChatMessageByKey(userId, agentId, id)),
+    (message) => sentBy(message) && message.id === id,
+  );
 });
 
 const mirroredReply = (userId: string, agent: Agent, threadRoot: string, text: string) =>
@@ -413,9 +412,12 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
       .use(tooLongMiddleware)
       .chatSend.effect(function* ({ input, context }) {
         const { agent } = yield* reachedAgent(context.userId, input.params.id);
-        const { retry, threadRoot, broadcast: _broadcast, ...words } = input.body;
+        const { id, retry, threadRoot, broadcast: _broadcast, ...words } = input.body;
         const sender = { kind: MESSAGE_SENDER.MEMBER, userId: context.userId } as const;
-        const chat = yield* chatOfLine(context.userId, agent, { sender }, threadRoot);
+
+        if (id !== undefined) yield* chatIdHeldByNoOther(context.userId, agent.id, id);
+
+        const chat = yield* chatOfLine(context.userId, agent, { sender }, threadRoot, id);
 
         if (chat === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
@@ -426,6 +428,8 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
           { ...words, chat },
           retry === true,
         );
+
+        if (id !== undefined) yield* chatIdHeldByNoOther(context.userId, agent.id, id);
 
         const messageId = yield* chatMessageIdOf(context.userId, agent.id, words.clientKey, {
           outcome,
@@ -481,6 +485,31 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
 
         return { changed: outcome.changed };
       }),
+
+    chatPin: hosted.messages.use(accountMiddleware(seams.resolveUserId)).chatPin.effect(function* ({
+      input,
+      context,
+    }) {
+      const { agent } = yield* reachedAgent(context.userId, input.params.id);
+
+      if (agent.kind !== AGENT_KIND.MANAGER) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+      const outcome = yield* hostedStoreOrUnavailable(
+        pinManagerChat(context.userId, {
+          agentId: agent.id,
+          messageId: input.params.message,
+          by: MANAGER_CHAT_AUTHOR.PERSON,
+          pinned: input.body.pinned,
+          now: yield* DateTime.nowAsDate,
+        }),
+      );
+
+      if (outcome.status === MANAGER_CHAT_PIN_OUTCOME.NO_MESSAGE) {
+        return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+      }
+
+      return { changed: outcome.changed };
+    }),
 
     chatEdit: hosted.messages
       .use(accountMiddleware(seams.resolveUserId))

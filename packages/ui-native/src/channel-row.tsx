@@ -61,7 +61,7 @@ export function ThreadReplies({
   const colors = useColors();
   const faceSize = useScaledSize(MARK_SIZE.WRITER);
 
-  if (thread.replies === 0 && thread.reason === undefined) return null;
+  if (thread.replies === 0) return null;
 
   const heard = [thread.words, thread.reason?.words, thread.last].filter(
     (words) => words !== undefined,

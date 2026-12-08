@@ -1,0 +1,20 @@
+{
+  "apps/mobile/src/agents/use-agent-ports.ts": 1,
+  "apps/mobile/src/agents/use-agent-run.ts": 1,
+  "apps/mobile/src/host/app-state-query.ts": 1,
+  "apps/mobile/src/push-device.ts": 1,
+  "apps/mobile/src/use-pictures.tsx": 1,
+  "packages/panel/src/admin/admin-queries.ts": 1,
+  "packages/panel/src/live-reads.ts": 1,
+  "packages/panel/src/picture-query.ts": 1,
+  "packages/panel/src/settings/custom-mcp-servers.tsx": 1,
+  "packages/panel/src/tasks/agent-changes-tab.tsx": 1,
+  "packages/panel/src/tasks/agent-forward.tsx": 2,
+  "packages/panel/src/tasks/mac-apps.ts": 1,
+  "packages/panel/src/tasks/run-actions-button.tsx": 1,
+  "packages/panel/src/tasks/runs-on.tsx": 2,
+  "packages/panel/src/tasks/settings-fixture.ts": 1,
+  "packages/panel/src/tasks/suggestion-send.ts": 1,
+  "packages/panel/src/use-app-state.ts": 1,
+  "packages/panel/src/workspace-sandbox-size.ts": 1
+}

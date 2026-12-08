@@ -4,7 +4,6 @@ import {
   CLOUD_SETUP_ASK_WORDS,
   cloudSetupAskOf,
 } from "@repo/features/cloud-setup-brief";
-import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { knownTaskSectionIcon, type TaskSectionIcon } from "@repo/features/task-section-wire";
@@ -81,7 +80,6 @@ import { useTypedCodeColoring } from "../code-coloring.js";
 import { useConfirmAct } from "../confirm-act.js";
 import { SectionIconWell, sectionGlyph } from "../desktop/section-icon-picker.js";
 import { useRowDrag } from "../desktop/use-row-drag.js";
-import { EntityGlyph } from "../entities/entity-glyph.js";
 import { confirmFailure, refusalShown } from "../failure-report.js";
 import { sandboxSetupHeldQuery, sandboxSetupRetryMutation, useHeld } from "../live-reads.js";
 import { renameWrite } from "../rename-write.js";
@@ -93,7 +91,7 @@ import { useOpenPlace } from "../tasks/use-open-link.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import { SECTION, settingsSectionDrawn, settingsSectionHead } from "./settings-sections.js";
-import { type SetupAgentStart, useSetupAgentStart } from "./setup-agent-start.js";
+import { useSetupAgentStart } from "./setup-agent-start.js";
 
 const SCRIPT_ROW_SKELETON: SettingsRowSkeletonLayout = {
   described: false,
@@ -252,7 +250,6 @@ function ScriptRow({
   pictures,
   added,
   saved,
-  agent,
 }: {
   workspaceId: string;
   name: string;
@@ -262,7 +259,6 @@ function ScriptRow({
   manages: boolean;
   pictures: boolean;
   added?: { readonly onCancel: () => void } | undefined;
-  agent?: SetupAgentStart | undefined;
 }): React.JSX.Element {
   const [edited, setEdited] = useState<string | undefined>(undefined);
   const saving = useSaveScript(workspaceId);
@@ -303,31 +299,9 @@ function ScriptRow({
   const leave = added === undefined ? discard : added.onCancel;
   const saveKey = editing && (savable(shown) || emptied) ? save : undefined;
 
-  const lastRun =
-    saved?.lastRun !== undefined && saved.lastRun.ranAt >= saved.updatedAt
-      ? saved.lastRun
-      : undefined;
-
-  const ask = cloudSetupAskOf(lastRun);
-
-  const agentAction =
-    agent === undefined || repository === undefined
-      ? []
-      : [
-          {
-            label: CLOUD_SETUP_ASK_WORDS[ask],
-            icon: <EntityGlyph kind={ENTITY_KIND.AGENT} />,
-            disabled: agent.starting,
-            onSelect: () => agent.start({ repository, ask, exitCode: lastRun?.exitCode }),
-          },
-        ];
-
   const actions =
     manages && script !== ""
-      ? [
-          ...agentAction,
-          { label: "Delete", icon: <TrashIcon />, danger: true, onSelect: removal.ask },
-        ]
+      ? [{ label: "Delete", icon: <TrashIcon />, danger: true, onSelect: removal.ask }]
       : [];
 
   return (
@@ -416,16 +390,20 @@ function ScriptRow({
 function AddRepositoryButton({
   workspaceId,
   label,
+  variant = BUTTON_VARIANT.OUTLINE,
   icon = <PlusIcon />,
   taken,
   disabled = false,
+  align = POPOVER_ALIGN.END,
   onPick,
 }: {
   workspaceId: string;
   label: string;
-  icon?: React.JSX.Element;
+  variant?: (typeof BUTTON_VARIANT)[keyof typeof BUTTON_VARIANT];
+  icon?: React.JSX.Element | null;
   taken: readonly string[];
   disabled?: boolean;
+  align?: (typeof POPOVER_ALIGN)[keyof typeof POPOVER_ALIGN];
   onPick: (repository: string) => void;
 }): React.JSX.Element {
   const chooser = useRepositoriesIn()(workspaceId);
@@ -435,7 +413,7 @@ function AddRepositoryButton({
     chooser,
     onChoose: onPick,
     omit: taken,
-    align: POPOVER_ALIGN.END,
+    align,
   });
 
   const toggleMenu = menu.press;
@@ -443,8 +421,8 @@ function AddRepositoryButton({
   return (
     <div className="relative inline-flex min-w-0" ref={menu.room}>
       <Button
-        variant={BUTTON_VARIANT.OUTLINE}
-        icon={icon}
+        variant={variant}
+        icon={icon ?? undefined}
         disabled={disabled}
         aria-haspopup="dialog"
         aria-expanded={menu.open}
@@ -472,7 +450,6 @@ function RepositoryScriptsSection({
   pictures: boolean;
 }): React.JSX.Element {
   const [added, setAdded] = useState<readonly string[]>([]);
-  const agent = useSetupAgentStart(workspaceId);
 
   const unsaved = added.filter(
     (repository) => !saved.some((each) => sameRepository(each.repository, repository)),
@@ -501,22 +478,12 @@ function RepositoryScriptsSection({
       caption={CLOUD_SCRIPT_WORDS.SETUP_CAPTION}
       action={
         manages ? (
-          <Inline gap={GAP.CONTROL} wrap={false}>
-            <AddRepositoryButton
-              workspaceId={workspaceId}
-              label={CLOUD_SETUP_ASK_WORDS[CLOUD_SETUP_ASK.SET_UP]}
-              icon={<EntityGlyph kind={ENTITY_KIND.AGENT} />}
-              taken={[]}
-              disabled={agent.starting}
-              onPick={(repository) => agent.start({ repository, ask: CLOUD_SETUP_ASK.SET_UP })}
-            />
-            <AddRepositoryButton
-              workspaceId={workspaceId}
-              label="Add script"
-              taken={taken}
-              onPick={add}
-            />
-          </Inline>
+          <AddRepositoryButton
+            workspaceId={workspaceId}
+            label="Add script"
+            taken={taken}
+            onPick={add}
+          />
         ) : undefined
       }
     >
@@ -534,7 +501,6 @@ function RepositoryScriptsSection({
               pictures={pictures}
               added={"added" in each ? { onCancel: () => letGo(each.repository) } : undefined}
               saved={"added" in each ? undefined : each}
-              agent={agent}
             />
           ))}
         </>
@@ -1295,6 +1261,49 @@ function useSandboxSetup(workspaceId: string): SandboxSetupRead {
     error: held,
     retry: () => retryHeld({ workspaceId }),
   };
+}
+
+function setupAskFor(setups: WorkspaceSandboxSetupAnswer["setups"], repository: string) {
+  const saved = setups.find((each) => sameRepository(each.repository, repository));
+
+  if (saved === undefined || blank(saved.script)) {
+    return { ask: CLOUD_SETUP_ASK.SET_UP, exitCode: undefined };
+  }
+
+  const lastRun =
+    saved.lastRun !== undefined && saved.lastRun.ranAt >= saved.updatedAt
+      ? saved.lastRun
+      : undefined;
+
+  return { ask: cloudSetupAskOf(lastRun), exitCode: lastRun?.exitCode };
+}
+
+export function SetUpWithAgentButton({
+  workspace,
+}: {
+  workspace: Workspace;
+}): React.JSX.Element | null {
+  const { answer } = useSandboxSetup(workspace.id);
+  const agent = useSetupAgentStart(workspace.id);
+
+  if (!managesWorkspace(workspace)) return null;
+
+  return (
+    <SettingsSection frame={SETTINGS_SECTION_FRAME.NONE}>
+      <AddRepositoryButton
+        workspaceId={workspace.id}
+        label={CLOUD_SETUP_ASK_WORDS[CLOUD_SETUP_ASK.SET_UP]}
+        variant={BUTTON_VARIANT.PRIMARY}
+        icon={null}
+        taken={[]}
+        disabled={answer === undefined || agent.starting}
+        align={POPOVER_ALIGN.START}
+        onPick={(repository) =>
+          agent.start({ repository, ...setupAskFor(answer?.setups ?? [], repository) })
+        }
+      />
+    </SettingsSection>
+  );
 }
 
 export function CloudSetupSections({

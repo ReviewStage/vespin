@@ -205,6 +205,14 @@ and a workspace with no PNG, JPEG, or WebP photo, read `not-found`. The list
 carries only a digest of it as `photoVersion`, and the account's own first
 workspace with none carries the account's sign-in picture as `pictureUrl`
 where it is Google's or GitHub's (`@repo/features/account-picture`).
+`GET /api/workspaces/logo?workspace=<id>&version=<photoVersion>`
+(`packages/service/src/accounts/workspace-logo.ts`) serves the same photo
+without sign-in, `public` for an hour, while `version` is still its digest, for
+an invitation's email and its accept page, whose offer carries that address;
+a stale version, a removed photo, or a deleted workspace reads `not-found`. A
+workspace with no photo but exactly one GitHub installation not deleted carries that
+account's avatar as `pictureUrl`, in the list, the live read, the offer, and
+the email alike.
 `POST /api/workspaces/members/remove` lets the owner remove an admin or a
 member and an admin a member alone, `POST /api/workspaces/members/role
 { workspaceId, userId, role }` lets the owner alone make another member an

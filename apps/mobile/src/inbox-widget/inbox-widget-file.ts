@@ -16,9 +16,7 @@ import { liveActivityModule } from "../live-activity/live-activity-module.js";
 
 const IDLE_TIMEOUT_MS = 2_000;
 
-export type InboxWidgetMove = Omit<InboxWidgetSource, "now">;
-
-let waiting: InboxWidgetMove | undefined;
+let waiting: InboxWidgetSource | undefined;
 
 function logRefusal(cause: unknown): void {
   console.error("The Inbox widget's snapshot was not kept.", cause);
@@ -41,7 +39,7 @@ function keepWaiting(): void {
   if (move === undefined) return;
 
   try {
-    keepJson(inboxWidgetSnapshotJson(inboxWidgetSnapshot({ ...move, now: Date.now() })));
+    keepJson(inboxWidgetSnapshotJson(inboxWidgetSnapshot(move)));
   } catch (error) {
     logRefusal(error);
   }
@@ -51,7 +49,7 @@ function keepInboxWidget(snapshot: InboxWidgetSnapshot): void {
   keepJson(inboxWidgetSnapshotJson(snapshot));
 }
 
-export function keepInboxWidgetSoon(move: InboxWidgetMove): void {
+export function keepInboxWidgetSoon(move: InboxWidgetSource): void {
   const scheduled = waiting !== undefined;
   waiting = move;
 
@@ -73,11 +71,11 @@ export function forgetInboxWidget(): void {
   }
 }
 
-export function settleInboxWidget(itemId: string, badge: number | undefined): void {
+export function settleInboxWidget(itemId: string): void {
   keepWaiting();
   const file = readAppGroupFile(APP_GROUP_FILE.INBOX_WIDGET);
   const snapshot = file === undefined ? undefined : inboxWidgetSnapshotOf(file);
 
   if (snapshot === undefined) return;
-  keepInboxWidget(inboxWidgetAfterSettle(snapshot, itemId, badge));
+  keepInboxWidget(inboxWidgetAfterSettle(snapshot, itemId));
 }

@@ -7,6 +7,7 @@ import { BUSY_BASELINE } from "../shared/busy-guard.ts";
 import { KEPT_STORAGE_BASELINE, NOT_VIEW_STORAGE } from "../shared/kept-guard.ts";
 import { isDoorFile, LUCIDE_BASELINE } from "../shared/lucide-guard.ts";
 import { BOX_BUILDERS } from "../shared/message-box-guard.ts";
+import { OVERLAY_BASELINE } from "../shared/overlay-guard.ts";
 import { PRESS_LISTENER_BASELINE } from "../shared/press-listener-guard.ts";
 import { RETIRED } from "../shared/retired.ts";
 import { ROW_DRAWERS } from "../shared/row-behavior-guard.ts";
@@ -51,6 +52,7 @@ async function antiSlopListProblems(root: string): Promise<readonly string[]> {
     { name: "busy-baseline.json", paths: Object.keys(BUSY_BASELINE) },
     { name: "press-listener-baseline.json", paths: Object.keys(PRESS_LISTENER_BASELINE) },
     { name: "write-mutation-baseline.json", paths: Object.keys(WRITE_MUTATION_BASELINE) },
+    { name: "overlay-baseline.json", paths: Object.keys(OVERLAY_BASELINE) },
     { name: "arrow-keys.json's baseline", paths: Object.keys(ARROW_KEY_BASELINE) },
     { name: "arrow-keys.json's exemptions", paths: ARROW_KEY_EXEMPTIONS },
     { name: "row-behavior.json's drawers", paths: Object.keys(ROW_DRAWERS) },

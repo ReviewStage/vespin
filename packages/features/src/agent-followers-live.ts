@@ -35,7 +35,7 @@ export const AGENT_FOLLOWERS_READ = liveRead({
   name: LIVE_READ.AGENT_FOLLOWERS,
   path: HOSTED_SERVICE_PATH.LIVE_AGENT_FOLLOWERS,
   params: { id: LIVE_PARAM.ID, [LIVE_USER_QUERY]: LIVE_PARAM.USER },
-  mode: LIVE_MODE.SNAPSHOT,
+  mode: LIVE_MODE.DELTA,
   parts: { owner: OWNER, followers: FOLLOWERS },
   refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),
 });

@@ -25,6 +25,8 @@ import type { GitHubFailure } from "@repo/github";
 import {
   ACTION_RESULT_STATUS,
   EXCESS_KEYS,
+  isRecord,
+  isWireString,
   LOWERCASE_UUID_PATTERN,
   repositoryParts,
   sha256Hex,
@@ -41,7 +43,7 @@ import { chosenExtra, listedRepositories } from "./pull-request.js";
 
 const EVIDENCE_BOUNDS = {
   MAX_LINES: 6,
-  MAX_LINE_CHARS: 300,
+  MAX_LINE_CHARS: 500,
   MAX_MEDIA: 6,
   MAX_BODY_CHARS: 65_536,
   NAME_HASH_CHARS: 12,
@@ -135,6 +137,16 @@ export function evidenceRejected(reason: string): EvidenceToolResult {
 }
 
 const readInput = readEither(evidenceInputSchema, { excess: EXCESS_KEYS.DROP });
+
+function unreadableReason(input: UnparsedWireValue): string {
+  const lines = isRecord(input) && Array.isArray(input.lines) ? input.lines : [];
+  const lengths = lines.map((line) => (isWireString(line) ? line.trim().length : 0));
+  const overlong = lengths.findIndex((length) => length > EVIDENCE_BOUNDS.MAX_LINE_CHARS);
+
+  if (overlong === -1) return EVIDENCE_WORDS.UNREADABLE;
+
+  return `Not written: line ${overlong + 1} is ${lengths[overlong]} characters, past the ${EVIDENCE_BOUNDS.MAX_LINE_CHARS} a line may hold. Shorten it to fit.`;
+}
 
 const DRAWN = { STILL: "still", RECORDING: "recording" } as const;
 
@@ -543,7 +555,7 @@ export const postPullRequestEvidence = /* @__PURE__ */ Effect.fn("web/postPullRe
   ): Effect.fn.Return<EvidenceToolResult, never, CheckoutServices | DatabaseServices> {
     const read = readInput(input);
 
-    if (Result.isFailure(read)) return evidenceRejected(EVIDENCE_WORDS.UNREADABLE);
+    if (Result.isFailure(read)) return evidenceRejected(unreadableReason(input));
 
     const repositories = yield* Effect.result(
       Effect.tapError(readAgentRepositories(target.userId, agent.id), logStoreFailure),

@@ -6,9 +6,11 @@ import { user } from "@repo/database/schemas/auth";
 import { getTestDB } from "@repo/database/testing";
 import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH } from "@repo/features";
 import {
+  INTEGRATION_LANDING_STATUS,
   INTEGRATION_PROVIDER,
   INTEGRATION_STATUS,
   type IntegrationProvider,
+  integrationLandingPath,
   integrationStatusesAnswerSchema,
 } from "@repo/features/integration-wire";
 import type { WireBoundaryInput } from "@repo/wire";
@@ -36,6 +38,7 @@ import {
 } from "./integration-store.js";
 import {
   type IntegrationsAppSeams,
+  type IntegrationsRouteSeams,
   integrationsApp,
   mintIntegrationState,
 } from "./integrations-app.js";
@@ -86,6 +89,7 @@ const standing = (
     readonly declines?: boolean;
     readonly names?: (subject: string) => string | undefined;
     readonly grantsOnce?: boolean;
+    readonly unreachable?: boolean;
   } = {},
   seams: Partial<IntegrationsAppSeams> = {},
 ) =>
@@ -102,15 +106,16 @@ const standing = (
       Layer.provideMerge(githubApp, network),
     );
 
-    const groupSeams: IntegrationsAppSeams = {
-      resolveUserId: (incoming) =>
-        Effect.succeed(
-          incoming.headers.has("authorization")
-            ? Option.fromNullishOr(incoming.headers.get("authorization")?.replace("Bearer ", ""))
-            : Option.fromNullishOr(
-                incoming.headers.get("cookie")?.replace(`${SESSION_COOKIE}=`, ""),
-              ),
-        ),
+    const resolveUserId = (incoming: Request) =>
+      Effect.succeed(
+        incoming.headers.has("authorization")
+          ? Option.fromNullishOr(incoming.headers.get("authorization")?.replace("Bearer ", ""))
+          : Option.fromNullishOr(incoming.headers.get("cookie")?.replace(`${SESSION_COOKIE}=`, "")),
+      );
+
+    const groupSeams: IntegrationsRouteSeams = {
+      resolveUserId,
+      resolveSessionUserId: resolveUserId,
       readConnections: readIntegrationConnections,
       readSignIn: readIntegrationSignIn,
       beginSignIn: beginIntegrationSignIn,
@@ -141,8 +146,13 @@ const standing = (
 
     const procedures = hostedFetchAsClient({ integrations: integrationsProcedures(groupSeams) });
 
+    const pages: readonly string[] = [
+      HOSTED_SERVICE_PATH.ACCOUNT_INTEGRATIONS_BEGIN,
+      HOSTED_SERVICE_PATH.ACCOUNT_INTEGRATIONS_CONNECTED,
+    ];
+
     const answer = (request: Request): Promise<Response> =>
-      new URL(request.url).pathname === HOSTED_SERVICE_PATH.ACCOUNT_INTEGRATIONS_CONNECTED
+      pages.includes(new URL(request.url).pathname)
         ? app.handler(request)
         : procedures(request, procedureServices);
 
@@ -185,6 +195,8 @@ const standing = (
 
     return {
       ask,
+      redirect: (path: string, init: Sent) =>
+        Effect.map(fetch(path, init), (response) => response.headers.get("location")),
       bytes: (path: string, init: Sent) =>
         Effect.gen(function* () {
           const response = yield* fetch(path, init);
@@ -258,6 +270,63 @@ it.layer(getTestDB())("the integrations an account is offered", (it) => {
         assert.equal(settled.status, HOSTED_HTTP_STATUS.OK);
         assert.equal(statusIn(settled.body, SLACK), INTEGRATION_STATUS.CONNECTED);
         assert.equal(yield* browsedSlack, INTEGRATION_STATUS.CONNECTED);
+      }),
+  );
+
+  it.effect(
+    "a sign-in one member began reaches the provider and completes only in that member's own signed-in browser",
+    () =>
+      Effect.gen(function* () {
+        const group = yield* standing(SLACK_CONNECTOR);
+        const owner = yield* openAccount("ana@forwarded-sign-in.example");
+        const other = yield* openAccount("ben@forwarded-sign-in.example");
+        const begun = yield* group.connectSlack(owner);
+        // SAFETY: a connect answers the address the client opens.
+        const opened = new URL((begun.body as { url: string }).url);
+        const begin = `${opened.pathname}${opened.search}`;
+        const state = opened.searchParams.get("state") ?? assert.fail("no state");
+        const callback = `${HOSTED_SERVICE_PATH.ACCOUNT_INTEGRATIONS_CONNECTED}?state=${state}`;
+        const refused = integrationLandingPath(SLACK, INTEGRATION_LANDING_STATUS.EXPIRED);
+
+        assert.equal(
+          yield* group.redirect(begin, {}),
+          `/sign-in?${new URLSearchParams({ return: begin })}`,
+        );
+        assert.equal(yield* group.redirect(begin, { cookieOf: other }), refused);
+        assert.equal(yield* group.redirect(callback, {}), refused);
+        assert.equal(yield* group.redirect(callback, { cookieOf: other }), refused);
+
+        assert.equal(
+          new URL((yield* group.redirect(begin, { cookieOf: owner })) ?? "").origin,
+          "https://vercel.com",
+        );
+        assert.equal(
+          yield* group.redirect(callback, { cookieOf: owner }),
+          integrationLandingPath(SLACK, INTEGRATION_LANDING_STATUS.CONNECTED),
+        );
+      }),
+  );
+
+  it.effect(
+    "a sign-in Vercel Connect could not begin is ended, so it neither stays pending nor settles later",
+    () =>
+      Effect.gen(function* () {
+        const group = yield* standing(SLACK_CONNECTOR, undefined, undefined, { unreachable: true });
+        const owner = yield* openAccount("cy@unreachable-connect.example");
+        const begun = yield* group.connectSlack(owner);
+        // SAFETY: a connect answers the address the client opens.
+        const opened = new URL((begun.body as { url: string }).url);
+
+        assert.equal(
+          yield* group.redirect(`${opened.pathname}${opened.search}`, { cookieOf: owner }),
+          integrationLandingPath(SLACK, INTEGRATION_LANDING_STATUS.UNAVAILABLE),
+        );
+
+        const { body } = yield* group.ask(HOSTED_SERVICE_PATH.ACCOUNT_INTEGRATIONS, {
+          userId: owner,
+        });
+
+        assert.equal(statusIn(body, SLACK), INTEGRATION_STATUS.DISCONNECTED);
       }),
   );
 

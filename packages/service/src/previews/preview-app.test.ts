@@ -8,18 +8,19 @@ import { getTestDB, openTaskAgent, startTask } from "@repo/database/testing";
 import { PAGE_SANDBOX_ORIGIN } from "@repo/features/page-frame";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
-import { Clock, Effect, Layer, Redacted } from "effect";
+import { Clock, Effect, Layer, Option, Redacted } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { AgentSandbox, type AgentSandboxService } from "../agents/terminal/agent-sandbox.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { PageLinks, type PageSandbox } from "../pages/page-links.js";
-import { previewProxyApp } from "./preview-app.js";
+import { previewProxyApp, previewSignInApp } from "./preview-app.js";
 import {
   mintPreviewSession,
   PREVIEW_LINK,
   PREVIEW_NAME_KIND,
   type PreviewName,
+  previewLabel,
   previewNameOf,
   previewOrigin,
 } from "./preview-links.js";
@@ -60,6 +61,27 @@ const previewRoute = Effect.gen(function* () {
 
   return (request: Request) => Effect.promise(() => route.handler(request));
 });
+
+const signInRoute = (userId: string) =>
+  Effect.gen(function* () {
+    const services = Layer.mergeAll(
+      Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+      Layer.succeed(Database, yield* Database),
+      Layer.succeed(Clock.Clock, yield* Clock.Clock),
+      Layer.succeed(PageLinks, { sandbox: SANDBOX }),
+    );
+
+    const route = HttpRouter.toWebHandler(
+      previewSignInApp({ resolveUserId: () => Effect.succeed(Option.some(userId)) }).pipe(
+        HttpRouter.provideRequest(services),
+      ),
+      { disableLogger: true },
+    );
+
+    yield* Effect.addFinalizer(() => Effect.promise(() => route.dispose()));
+
+    return (request: Request) => Effect.promise(() => route.handler(request));
+  });
 
 const standing = Effect.gen(function* () {
   const route = yield* previewRoute;
@@ -160,6 +182,39 @@ it.layer(getTestDB())("a shared port's preview host", (it) => {
         );
         assert.equal(signIn.searchParams.get(PREVIEW_LINK.QUERY.PREVIEW), "acme-42-abcdef");
         assert.equal(fetched.status, HOSTED_HTTP_STATUS.UNAUTHORIZED);
+      }),
+  );
+
+  it.effect(
+    "an account outside the preview's workspace that opens its sign-in step is shown a page to sign in with another account",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount;
+        const outsider = yield* openAccount;
+        const task = yield* startTask(owner, { name: "Teammate invitations" });
+        const agentId = yield* openTaskAgent(owner, task.workspaceId, task.id);
+
+        const [workspace] = yield* (yield* Database)
+          .select({ slug: organization.slug })
+          .from(organization)
+          .where(eq(organization.id, task.workspaceId));
+
+        const name = previewNameOf(workspace?.slug ?? "", task.number ?? 0, agentId);
+        const step = `${PREVIEW_LINK.SIGN_IN_PATH}?${PREVIEW_LINK.QUERY.PREVIEW}=${previewLabel(name)}&${PREVIEW_LINK.QUERY.RETURN}=%2F`;
+        const route = yield* signInRoute(outsider);
+
+        const answer = yield* route(
+          new Request(`https://tryluke.dev${step}`, { headers: { "sec-fetch-mode": "navigate" } }),
+        );
+
+        assert.equal(answer.status, HOSTED_HTTP_STATUS.NOT_FOUND);
+        assert.equal(answer.headers.get("cache-control"), "private, no-store");
+        const html = yield* Effect.promise(() => answer.text());
+        const href = /<a [^>]*href="([^"]*)"/u.exec(html)?.[1]?.replaceAll("&amp;", "&") ?? "";
+        const signIn = new URL(href, "https://tryluke.dev");
+
+        assert.equal(signIn.pathname, "/sign-in");
+        assert.equal(signIn.searchParams.get("return"), step);
       }),
   );
 });

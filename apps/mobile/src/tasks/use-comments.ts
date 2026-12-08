@@ -12,7 +12,6 @@ import { COMMENT_NOTE, commentRefusalNote } from "@repo/features/description-com
 import {
   DESCRIPTION_COMMENT_ACTION,
   DESCRIPTION_COMMENT_ACTOR,
-  DESCRIPTION_COMMENT_ENTRY,
   DESCRIPTION_COMMENT_SCOPE,
   DESCRIPTION_COMMENT_STATUS,
   type DescriptionCommentEntry,
@@ -34,7 +33,6 @@ import { type HeldRead, heldValue } from "@repo/host/held-read";
 import {
   BUZZ,
   buzz,
-  GLYPH,
   type LongPressGroup,
   type MarkedWords,
   NOTICE_KIND,
@@ -286,11 +284,6 @@ function commentMedia(entry: DescriptionCommentEntry, media: CommentMedia): read
   });
 }
 
-const EVENT_GLYPH = {
-  [DESCRIPTION_COMMENT_ENTRY.RESOLVED]: GLYPH.RESOLVED,
-  [DESCRIPTION_COMMENT_ENTRY.REOPENED]: GLYPH.RESTORE,
-} as const;
-
 export interface ThreadDrawn {
   readonly opening: readonly ThreadEvent[];
   readonly messages: readonly ThreadMessage[];
@@ -305,10 +298,9 @@ function threadEvent(
 
   return {
     key: entry.id,
-    who: { name: writer.name, agent: writer.agent },
+    who: writer,
     did: COMMENT_EVENT_WORDS[entry.kind],
     at: entry.at,
-    glyph: EVENT_GLYPH[entry.kind],
   };
 }
 

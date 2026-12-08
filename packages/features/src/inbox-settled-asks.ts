@@ -1,9 +1,15 @@
+import { Predicate } from "effect";
 import { answeredDraft, answerOf, type InboxDraft } from "./inbox-draft.js";
 import { type InboxKnownAsk, knownAsk } from "./inbox-list-model.js";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
+  INBOX_FIELD,
+  INBOX_REPLY,
+  type InboxAnswers,
   type InboxAsk,
+  type InboxField,
+  type InboxFormValue,
   type InboxMessage,
   type InboxReadAsk,
 } from "./inbox-wire.js";
@@ -11,11 +17,65 @@ import {
 export interface InboxAnsweredAsk {
   readonly ask: InboxKnownAsk;
   readonly draft: InboxDraft;
-  readonly stamped: boolean;
 }
 
 export function askHasControls(ask: InboxAsk): boolean {
   return ask.type !== INBOX_ASK.ANSWER || ask.fields !== undefined;
+}
+
+function fieldOfValue({ label, value }: InboxFormValue): InboxField {
+  if (Predicate.isNumber(value)) return { type: INBOX_FIELD.NUMBER, label };
+
+  if (Predicate.isBoolean(value)) return { type: INBOX_FIELD.BOOLEAN, label };
+
+  return { type: INBOX_FIELD.TEXT, label };
+}
+
+function askOfAnswers(answers: InboxAnswers): InboxKnownAsk | undefined {
+  const status = INBOX_ASK_STATUS.ANSWERED;
+  const choices = answers.choices ?? [];
+  const values = answers.values ?? [];
+
+  switch (answers.reply) {
+    case INBOX_REPLY.CHOSE:
+    case INBOX_REPLY.APPROVED:
+    case INBOX_REPLY.DECLINED:
+      return choices.length === 0
+        ? undefined
+        : {
+            type: INBOX_ASK.DECIDE,
+            options: choices.map((label) => ({ label })),
+            multiple: choices.length > 1,
+            status,
+          };
+    case INBOX_REPLY.SUBMITTED:
+      return values.length === 0
+        ? undefined
+        : { type: INBOX_ASK.ANSWER, fields: values.map(fieldOfValue), status };
+    case INBOX_REPLY.DONE:
+    case INBOX_REPLY.NOT_DONE:
+    case INBOX_REPLY.ANSWERED:
+    case INBOX_REPLY.ACKNOWLEDGED:
+      return undefined;
+  }
+}
+
+function answeredAskOf(
+  asked: InboxReadAsk | undefined,
+  answers: InboxAnswers,
+): InboxAnsweredAsk | undefined {
+  const ask = asked === undefined ? askOfAnswers(answers) : asked;
+
+  if (ask === undefined || !knownAsk(ask) || !askHasControls(ask)) return undefined;
+
+  return { ask, draft: answeredDraft(ask, answers) };
+}
+
+export function threadAnsweredAsk(
+  thread: readonly InboxMessage[],
+  answers: InboxAnswers,
+): InboxAnsweredAsk | undefined {
+  return answeredAskOf(thread.find((message) => message.id === answers.ask)?.ask, answers);
 }
 
 export function inboxAnsweredAsks(
@@ -28,21 +88,14 @@ export function inboxAnsweredAsks(
     thread.flatMap((message): (readonly [string, InboxAnsweredAsk])[] => {
       const answers = message.answers;
 
-      const ask =
-        answers === undefined
-          ? undefined
-          : (byId.get(answers.ask)?.ask ?? askedBefore.get(answers.ask));
+      if (answers === undefined) return [];
 
-      if (answers === undefined || ask === undefined || !knownAsk(ask) || !askHasControls(ask)) {
-        return [];
-      }
+      const answered = answeredAskOf(
+        byId.get(answers.ask)?.ask ?? askedBefore.get(answers.ask),
+        answers,
+      );
 
-      return [
-        [
-          message.id,
-          { ask, draft: answeredDraft(ask, answers), stamped: ask.type === INBOX_ASK.DO },
-        ],
-      ];
+      return answered === undefined ? [] : [[message.id, answered]];
     }),
   );
 }

@@ -332,9 +332,11 @@ function listedForAgy(
     report(`agy-mcp relay: ${server} tool ${name} dropped: agy's name for it is held by another`);
   }
 
-  const tools = result.tools.flatMap((tool) =>
-    shown.has(tool.name) ? [{ ...tool, name: agyToolNameOf(server, tool.name) }] : [],
-  );
+  const tools = result.tools
+    .flatMap((tool) =>
+      shown.has(tool.name) ? [{ ...tool, name: agyToolNameOf(server, tool.name) }] : [],
+    )
+    .sort((one, other) => (one.name < other.name ? -1 : one.name > other.name ? 1 : 0));
 
   return { ...result, tools } satisfies ListToolsResult;
 }

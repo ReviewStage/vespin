@@ -5,13 +5,12 @@ import {
   holderTask,
   holderWorkspaceId,
   INBOX_EARLIER_WORDS,
-  INBOX_EVENT_WORDS,
   INBOX_THREAD_EVENT,
   type InboxAnyHolder,
   type InboxThreadEventLine,
   type InboxThreadEventsAfter,
-  inboxCloseNotes,
-  inboxNoteSays,
+  inboxEventStands,
+  inboxReplacedDid,
   inboxThreadEvents,
   knownAsk,
   readersItem,
@@ -21,7 +20,9 @@ import {
   UNDELIVERED_FILES_LOST,
   UNDELIVERED_WORDS,
   UNHEARD_UNDELIVERED,
+  type UndeliveredFailure,
   type UndeliveredReply,
+  undeliveredCause,
 } from "@repo/features/inbox-undelivered";
 import {
   INBOX_ASK,
@@ -36,8 +37,14 @@ import {
   inboxWaitsOn,
   openAskOf,
 } from "@repo/features/inbox-wire";
+import {
+  inboxEventNoteSaid,
+  SETTLED_DID,
+  SETTLED_SAID,
+  type SettledSaid,
+} from "@repo/features/manager-chat-ask";
 import { cardTitle } from "@repo/features/plain-words";
-import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { VERB } from "@repo/features/words";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
@@ -295,7 +302,7 @@ function UndeliveredReplyRow({
             ]}
             failure={failureShown({
               surface: FAILURE_SURFACE.INBOX_ANSWER,
-              cause: FAILURE_CONDITION.NOT_KEPT,
+              cause: undeliveredCause(reply),
               about: { inboxItemId: itemId },
             })}
           />
@@ -376,6 +383,7 @@ type ThreadRow =
       readonly kind: typeof THREAD_ROW.MESSAGE;
       readonly key: string;
       readonly message: InboxMessage;
+      readonly settled: SettledSaid | undefined;
     }
   | { readonly kind: typeof THREAD_ROW.OLDER; readonly key: string }
   | {
@@ -402,10 +410,10 @@ function threadRows(
   undelivered: readonly UndeliveredReply[],
   earlier: ThreadEarlier | undefined,
 ): readonly ThreadRow[] {
-  const notes = inboxCloseNotes(events);
+  const noteSaid = inboxEventNoteSaid(events);
 
   const eventsAt = (after: number): ThreadRow[] =>
-    (events.get(after) ?? []).map((line) => ({
+    (events.get(after) ?? []).filter(inboxEventStands).map((line) => ({
       kind: THREAD_ROW.EVENT,
       key: `${line.key}/${line.kind}`,
       line,
@@ -414,7 +422,12 @@ function threadRows(
   const rows: ThreadRow[] = eventsAt(-1);
 
   for (const [at, message] of thread.entries()) {
-    if (!notes.has(message.id)) rows.push({ kind: THREAD_ROW.MESSAGE, key: message.id, message });
+    rows.push({
+      kind: THREAD_ROW.MESSAGE,
+      key: message.id,
+      message,
+      settled: noteSaid.get(message.id),
+    });
 
     if (at === 0 && earlier !== undefined) rows.push({ kind: earlier, key: earlier });
 
@@ -435,34 +448,18 @@ function threadRows(
 }
 
 function ThreadEvent({
-  itemId,
   line,
   by,
   now,
-  images,
   place,
 }: {
-  itemId: string;
   line: InboxThreadEventLine;
   by: ItemAgent;
   now: number;
-  images: InboxImageReads;
   place: VirtualRowPlace;
 }): React.JSX.Element {
   if (line.kind === INBOX_THREAD_EVENT.RESOLVED) {
-    return (
-      <ResolvedComment
-        closer={line.closer}
-        noteId={line.note?.id}
-        at={line.at}
-        now={now}
-        place={place}
-      >
-        {line.note === undefined || !inboxNoteSays(line.note) ? undefined : (
-          <MessageWords itemId={itemId} message={line.note} images={images} />
-        )}
-      </ResolvedComment>
-    );
+    return <ResolvedComment closer={line.closer} at={line.at} now={now} place={place} />;
   }
 
   const agent = { author: commentAuthor(by.subject.tile), nameRef: <AgentName by={by} /> };
@@ -472,8 +469,9 @@ function ThreadEvent({
       <InboxComment
         place={place}
         kind={COMMENT.WITHDRAWN}
-        {...agent}
-        said={INBOX_EVENT_WORDS.WITHDREW}
+        author={agent.author}
+        nameRef={agent.nameRef}
+        said={SETTLED_DID[SETTLED_SAID.WITHDREW]}
         at={line.at}
         now={now}
       >
@@ -482,19 +480,12 @@ function ThreadEvent({
     );
   }
 
-  const said =
-    line.by === undefined
-      ? INBOX_EVENT_WORDS.REPLACED
-      : line.by.ask === undefined
-        ? INBOX_EVENT_WORDS.REPLACED_BY_MESSAGE
-        : INBOX_EVENT_WORDS.REPLACED_BY_QUESTION;
-
   return (
     <InboxComment
       place={place}
       kind={COMMENT.REPLACED}
       {...agent}
-      said={said}
+      said={inboxReplacedDid(line.by)}
       at={line.at}
       now={now}
     />
@@ -565,6 +556,7 @@ const ThreadMessage = memo(function ThreadMessage({
   title,
   threadAddressedTo,
   message,
+  settled,
   thread,
   by,
   now,
@@ -576,6 +568,7 @@ const ThreadMessage = memo(function ThreadMessage({
   title: string;
   threadAddressedTo: InboxItem["waitsOn"];
   message: InboxMessage;
+  settled: SettledSaid | undefined;
   thread: readonly InboxMessage[];
   by: ItemAgent;
   now: number;
@@ -597,11 +590,12 @@ const ThreadMessage = memo(function ThreadMessage({
       messageId={message.id}
       author={writer.author}
       nameRef={writer.nameRef}
+      said={settled === undefined ? undefined : SETTLED_DID[settled]}
       at={message.createdAt}
       now={now}
       trailing={addressedTo === undefined ? undefined : <AddressedTo to={addressedTo} />}
     >
-      <ThreadAnswer thread={thread} answers={answers} />
+      <ThreadAnswer thread={thread} answers={answers} title={title} />
       <MessageWords itemId={itemId} message={message} images={images} />
       {message.ask === undefined ? null : (
         <AskBox
@@ -822,6 +816,7 @@ export interface InboxPaneDoors {
 interface NewThreadRefused {
   readonly words: string;
   readonly unheard: boolean;
+  readonly failed: UndeliveredFailure;
 }
 
 export interface InboxNewThread {
@@ -840,7 +835,10 @@ function startThread(
 ): Promise<string | undefined> {
   return offer.onStart(item, { ...start, instantIn }).then((refused) => {
     if (refused === undefined) return undefined;
-    control.onUndeliveredStart(item, start, refused.unheard ? UNHEARD_UNDELIVERED : refused.words);
+    control.onUndeliveredStart(item, start, {
+      why: refused.unheard ? UNHEARD_UNDELIVERED : refused.words,
+      failed: refused.failed,
+    });
 
     return refused.unheard ? undefined : refused.words;
   });
@@ -1281,16 +1279,7 @@ export function InboxPane({
 
                     switch (row?.kind) {
                       case THREAD_ROW.EVENT:
-                        return (
-                          <ThreadEvent
-                            itemId={item.id}
-                            line={row.line}
-                            by={by}
-                            now={now}
-                            images={images}
-                            place={place}
-                          />
-                        );
+                        return <ThreadEvent line={row.line} by={by} now={now} place={place} />;
                       case THREAD_ROW.MESSAGE:
                         return (
                           <ThreadMessage
@@ -1298,6 +1287,7 @@ export function InboxPane({
                             title={askTitle}
                             threadAddressedTo={inboxAddressedTo(item)}
                             message={row.message}
+                            settled={row.settled}
                             thread={thread}
                             by={by}
                             now={now}
