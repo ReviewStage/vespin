@@ -131,6 +131,7 @@ const DECLARED_TABLES = [
   "sandbox_firewall",
   "sandbox_firewall_clone",
   "sandbox_owner",
+  "sandbox_request",
   "sandbox_terminal_lease",
   "session",
   "slack_agent_thread",
