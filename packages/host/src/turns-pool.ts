@@ -1,14 +1,16 @@
+import { AGENT_TRANSCRIPT_READ } from "@repo/features/agent-transcript-live";
 import {
   AGENT_CURSOR_START,
   type AgentOlderAnswer,
   type AgentTranscriptMessage,
 } from "@repo/features/agent-wire";
+import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
 import { LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   keptWindowMessages,
   TRANSCRIPT_WINDOW,
-  transcriptWindowPartRowSchema,
-  transcriptWindowRowSchema,
+  type transcriptWindowPartRowSchema,
+  type transcriptWindowRowSchema,
 } from "@repo/features/transcript-window";
 import {
   type EntityPool,
@@ -18,13 +20,26 @@ import {
   rowOf,
 } from "@repo/sync";
 import { and, createLiveQueryCollection, eq, type Ref } from "@tanstack/db";
-import { Cause, Deferred, Effect, Exit, Option, Queue, Schema, Scope, Semaphore } from "effect";
+import {
+  Cause,
+  Deferred,
+  Effect,
+  Exit,
+  Option,
+  Queue,
+  RcMap,
+  Schema,
+  Scope,
+  Semaphore,
+  SubscriptionRef,
+} from "effect";
 import { OWN_TRANSCRIPT } from "./app-state.js";
 import {
   cursorOf,
   firstRead,
   followTakingRows,
   LIVE_GONE,
+  LIVE_STATE,
   type LiveFailure,
   restarting,
   type SealedRead,
@@ -32,6 +47,9 @@ import {
 import { gapAdded, gapsCovered, type MessageGap, newestGap } from "./message-marks.js";
 import { OLDER_PAGE, type OlderPage } from "./pool-rows.js";
 import { SWITCHED_STORED } from "./sync-switches.js";
+import { TranscriptKey, type TranscriptState, transcriptStood } from "./transcript-follow.js";
+
+const brokenBy = (reason: string): FailureFacts => ({ _tag: FAILURE_FACT.LIVE_BROKEN, reason });
 
 const TURNS_KEPT = 200;
 
@@ -105,12 +123,10 @@ const decodeMarks = Schema.decodeUnknownOption(turnMarksSchema);
 
 const KEPT_TURNS = { name: "turns", kind: SWITCHED_STORED.TURN.name } as const;
 
-const windowRowsSchema = Schema.Struct({
-  window: Schema.Array(transcriptWindowRowSchema),
-  windowParts: Schema.Array(transcriptWindowPartRowSchema),
-});
-
-type WindowRows = typeof windowRowsSchema.Type;
+interface WindowRows {
+  readonly window: readonly (typeof transcriptWindowRowSchema.Type)[];
+  readonly windowParts: readonly (typeof transcriptWindowPartRowSchema.Type)[];
+}
 
 export type TurnsAnswer = SealedRead<string>;
 
@@ -136,6 +152,11 @@ export interface TurnsPool {
     shows?: number,
   ) => Effect.Effect<void>;
   readonly older: (agentId: string) => Effect.Effect<OlderPage>;
+  readonly borrowed: (
+    key: TranscriptKey,
+  ) => Option.Option<
+    Effect.Effect<SubscriptionRef.SubscriptionRef<TranscriptState>, never, Scope.Scope>
+  >;
   readonly forget: Effect.Effect<void>;
 }
 
@@ -163,6 +184,7 @@ type Page = (typeof PAGE)[keyof typeof PAGE];
 interface Drawn {
   readonly transcript: Transcript;
   readonly paged: () => void;
+  readonly heard: () => void;
 }
 
 interface Asked {
@@ -511,6 +533,8 @@ export function turnsPool(
               cursor: held.marks,
             });
 
+            if (landing.rows.length === 0) heardOf(transcript);
+
             return following.behind ? LANDED.PARTIAL : LANDED.WHOLE;
           }),
         ),
@@ -531,7 +555,32 @@ export function turnsPool(
         undefined,
       );
 
-    const attempt = (key: TurnsKey): Effect.Effect<boolean> =>
+    const lost = new Set<string>();
+
+    const heardOf = (transcript: Transcript) => {
+      for (const drawn of drawns) {
+        if (sameTranscript(drawn.transcript, transcript)) drawn.heard();
+      }
+    };
+
+    const broke = (
+      key: TurnsKey,
+      stood: SubscriptionRef.SubscriptionRef<TranscriptState>,
+      cause: FailureFacts,
+      gone: boolean,
+    ) =>
+      Effect.andThen(
+        Effect.sync(() => {
+          if (gone) lost.add(key.agentId);
+          heardOf(transcriptOf(key));
+        }),
+        SubscriptionRef.set(stood, { kind: LIVE_STATE.BROKEN, cause }),
+      );
+
+    const attempt = (
+      key: TurnsKey,
+      stood: SubscriptionRef.SubscriptionRef<TranscriptState>,
+    ): Effect.Effect<boolean> =>
       Effect.gen(function* () {
         const transcript = transcriptOf(key);
         const held = yield* standing;
@@ -551,6 +600,8 @@ export function turnsPool(
         );
 
         if ("failure" in first) {
+          yield* broke(key, stood, first.cause ?? brokenBy(first.failure), gone);
+
           if (gone) return yield* Effect.as(forgetAgent(key.agentId), false);
 
           return first.failure !== LIVE_SIGNED_OUT.failure;
@@ -561,22 +612,31 @@ export function turnsPool(
             poll: (after, cursor) => sealed(true, after, cursor ?? AGENT_CURSOR_START),
           },
           first,
-          windowRowsSchema,
+          AGENT_TRANSCRIPT_READ.rows,
           (rows, _standing, read) =>
             Effect.flatMap(
               landed(transcript, { rows, past: deltaOf(read), next: cursorOf(read) }, following),
-              (as) => (as === LANDED.STALE ? Deferred.succeed(stale, undefined) : Effect.void),
+              (as) =>
+                as === LANDED.STALE
+                  ? Deferred.succeed(stale, undefined)
+                  : Effect.andThen(
+                      Effect.sync(() => lost.delete(key.agentId)),
+                      SubscriptionRef.set(stood, transcriptStood(rows)),
+                    ),
             ),
         );
 
         const settled = followed.pipe(
           Effect.as(true),
           Effect.catch((broken) =>
-            broken.reason !== LIVE_GONE
-              ? Effect.succeed(true)
-              : gone
-                ? Effect.as(forgetAgent(key.agentId), false)
-                : Effect.succeed(false),
+            Effect.andThen(
+              broke(key, stood, brokenBy(broken.reason), gone),
+              broken.reason !== LIVE_GONE
+                ? Effect.succeed(true)
+                : gone
+                  ? Effect.as(forgetAgent(key.agentId), false)
+                  : Effect.succeed(false),
+            ),
           ),
         );
 
@@ -585,7 +645,7 @@ export function turnsPool(
           Effect.as(Deferred.await(stale), Option.none<boolean>()),
         );
 
-        return Option.isNone(restarts) ? yield* attempt(key) : restarts.value;
+        return Option.isNone(restarts) ? yield* attempt(key, stood) : restarts.value;
       });
 
     const capped = (transcript: Transcript) =>
@@ -699,6 +759,21 @@ export function turnsPool(
 
     const older: TurnsPool["older"] = (agentId) => olderOf({ agentId, callId: undefined });
 
+    const reads = yield* RcMap.make({
+      lookup: (key: TranscriptKey) =>
+        Effect.gen(function* () {
+          const stood = yield* SubscriptionRef.make<TranscriptState>({ kind: LIVE_STATE.WAITING });
+          yield* Effect.forkScoped(restarting(attempt(key, stood)));
+
+          return stood;
+        }),
+    });
+
+    const borrowed: TurnsPool["borrowed"] = (key) =>
+      key.callId === undefined && dependencies.on() && !lost.has(key.agentId)
+        ? Option.some(RcMap.get(reads, key))
+        : Option.none();
+
     const forget = guarded(
       turns.withPermits(1)(
         Effect.gen(function* () {
@@ -727,7 +802,7 @@ export function turnsPool(
           );
 
           if (dependencies.on()) {
-            yield* Effect.forkScoped(restarting(attempt(key)));
+            yield* RcMap.get(reads, new TranscriptKey(key));
           }
 
           const query = yield* Effect.acquireRelease(
@@ -741,6 +816,7 @@ export function turnsPool(
           const prefetches = yield* Queue.sliding<void>(1);
           let prefetched: number | undefined;
           let read = false;
+          let heard = false;
 
           const lay = () => {
             if (!read) return;
@@ -752,6 +828,9 @@ export function turnsPool(
             }
 
             const opened = openedOf(held.marks, transcript);
+
+            if (opened === undefined && !heard && dependencies.on()) return;
+            heard = true;
             answered(
               aboveGap(
                 query.toArray.map((row) => rowOf<PooledTurn, object>(row)),
@@ -783,6 +862,10 @@ export function turnsPool(
               Queue.offerUnsafe(widens, Number.MAX_SAFE_INTEGER);
               lay();
             },
+            heard: () => {
+              heard = true;
+              lay();
+            },
           };
 
           yield* Effect.acquireRelease(
@@ -810,6 +893,6 @@ export function turnsPool(
         }),
       );
 
-    return { forgetAgent, drawn, older, forget };
+    return { forgetAgent, drawn, older, borrowed, forget };
   });
 }
