@@ -896,6 +896,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
             readMentioned(userId, words, {
               task: landing.task,
               workspaceId: landing.workspaceId,
+              reach: undefined,
             }),
           ),
         );

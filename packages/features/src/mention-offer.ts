@@ -723,10 +723,7 @@ export function pageCandidate(
   now: number,
   workspace: string,
 ): MentionCandidate {
-  const mention: Mention =
-    "taskId" in place
-      ? { kind: MENTION_KIND.PAGE, taskId: place.taskId, pageId: page.id }
-      : { kind: MENTION_KIND.PAGE, agentId: place.agentId, pageId: page.id };
+  const mention: Mention = { ...place, kind: MENTION_KIND.PAGE, pageId: page.id };
 
   return {
     id: page.id,
