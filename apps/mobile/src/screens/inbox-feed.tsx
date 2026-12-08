@@ -64,7 +64,12 @@ import {
 } from "@repo/features/manager-threads-live";
 import { agentName as agentNameOf, providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
-import { type NewLineHolds, newLineHolds, newLineOf } from "@repo/features/new-line-model";
+import {
+  type NewLineHolds,
+  newLineHolds,
+  newLineOf,
+  splittingReadThrough,
+} from "@repo/features/new-line-model";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { READ_MARK } from "@repo/features/read-mark";
 import { type ShownHolds, shownHolds } from "@repo/features/shown-replies-model";
@@ -394,7 +399,7 @@ function itemCardMessages(
   agent: { readonly name: string; readonly harness: ModelProvider | undefined },
   doors: FeedDoors,
   actions: {
-    readonly markUnread: () => void;
+    readonly markUnread: (message: InboxThreadMessage) => void;
     readonly reminds: boolean;
     readonly removeDue?: RowAction | undefined;
     readonly links: RowMessageLinks;
@@ -435,7 +440,7 @@ function itemCardMessages(
           onOpen: writerOpen(item.agentId, message.writer),
         },
         menu: messageMenu(
-          actions.markUnread,
+          () => actions.markUnread(message),
           actions.reminds
             ? remind.messageMenu({
                 item,
@@ -581,7 +586,13 @@ function TaskThreadCard({
     () =>
       withResolveLines(
         itemCardMessages(item, drawnMessages, { name: agentName, harness }, doors, {
-          markUnread: () => inboxActs.mark(item, true),
+          markUnread: (message) => {
+            doors.newLines.move(
+              entry.key,
+              whole && message.id === rootMessage?.id ? null : { id: message.id, at: message.at },
+            );
+            inboxActs.markUnreadFrom(item, { messageId: message.id, sentAt: message.at });
+          },
           reminds: true,
           dueAt: entry.dueAt,
           removeDue,
@@ -614,6 +625,9 @@ function TaskThreadCard({
       openThreadOnWeb,
       task?.id,
       removeDue,
+      entry.key,
+      whole,
+      rootMessage,
     ],
   );
 
@@ -646,6 +660,7 @@ function TaskThreadCard({
     replies: whole ? tailRest : tailWeighed,
     replyCount: whole ? tailRest.length : undefined,
     unread: isUnread(item),
+    readThrough: splittingReadThrough(tailWeighed, item.readThrough),
   };
 
   const body = feedCardBody(
@@ -991,7 +1006,8 @@ function ManagerThreadCard({
   const inboxMessages = new Map(
     askThreads.flatMap(({ item, thread: read }) =>
       itemCardMessages(item, read, { name, harness: undefined }, doors, {
-        markUnread: () => inboxActs.mark(item, true),
+        markUnread: (message) =>
+          inboxActs.markUnreadFrom(item, { messageId: message.id, sentAt: message.at }),
         reminds: false,
         removeDue,
         links: askLinks,

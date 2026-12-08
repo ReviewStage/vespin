@@ -619,6 +619,10 @@ function unanswered(went: NodWent | undefined): went is NodUnanswered {
 
 export function useInboxActs(): {
   readonly mark: (item: InboxRow, unread: boolean) => void;
+  readonly markUnreadFrom: (
+    item: InboxRow,
+    from: { readonly messageId: string; readonly sentAt: number },
+  ) => void;
   readonly remind: (itemId: string, until: number | null, messageId?: string) => void;
   readonly resolve: (item: InboxFields) => void;
   readonly markMany: (items: readonly InboxRow[], unread: boolean) => void;
@@ -744,6 +748,18 @@ export function useInboxActs(): {
           retry: true,
           subject: { kind: WRITE_SUBJECT.THREAD_READ, id: itemId },
         });
+      },
+      markUnreadFrom: (item, from) => {
+        const itemId = item.id;
+
+        write(
+          () => acts[ACT_KIND.AGENTS_INBOX_READ_STATE]({ itemId, unread: true, unreadFrom: from }),
+          {
+            refused: (answer) => ("failure" in answer ? markedNote(true, 0, 1) : undefined),
+            retry: true,
+            subject: { kind: WRITE_SUBJECT.THREAD_READ, id: itemId },
+          },
+        );
       },
       remind: (itemId, until, messageId) => {
         const on = until === null ? undefined : messageId;
