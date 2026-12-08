@@ -1079,6 +1079,62 @@ const ASKS_MANAGER_ITEMS: readonly InboxItem[] = [
       ...OPEN,
     }),
   ]),
+  item(74, AGENT.MANAGER, "digest-send-day", "Which day does the digest go out?", [
+    agentSaid(
+      740,
+      9 * HOUR,
+      "The digest can go out on Monday morning, to start the week, or on Friday afternoon, to close it. Which day?",
+      {
+        type: INBOX_ASK.DECIDE,
+        options: [
+          { label: "Monday morning", detail: "Readers plan the week from it." },
+          { label: "Friday afternoon", detail: "Readers see what shipped before the weekend." },
+        ],
+        recommended: "Monday morning",
+        ...OPEN,
+      },
+    ),
+    adaSaid(
+      741,
+      8 * HOUR,
+      "Before I pick: how many readers open a Friday mail at all? Our last survey said most of the team reads mail on Monday, but the support folks read it on Friday.",
+    ),
+    adaSaid(
+      742,
+      7 * HOUR,
+      "I asked Grace. She thinks Monday, since the digest names what's still waiting on someone, and that's what a Monday needs.",
+    ),
+    adaSaid(
+      743,
+      6 * HOUR,
+      "One more thought: whichever day it is, the digest should name the week it covers in its subject, so a late reader knows what they're reading.",
+    ),
+    adaSaid(
+      744,
+      5 * HOUR,
+      "And it should skip a week where nothing merged, rather than send an empty digest that reads as a mistake.",
+    ),
+    adaSaid(
+      745,
+      4 * HOUR,
+      "Grace sent the numbers: two thirds of the team open the Monday mail before ten, and fewer than half open a Friday one at all.",
+    ),
+    adaSaid(
+      746,
+      3 * HOUR,
+      "Support reads on Friday because their week ends there, but they'd read a Monday digest too if it named their open tickets.",
+    ),
+    adaSaid(
+      747,
+      2 * HOUR,
+      "So the digest should carry a section for support's open tickets, whichever day it goes out. I'll add that to the sections thread.",
+    ),
+    adaSaid(
+      748,
+      HOUR,
+      "I'll pick the day after one more look at the numbers. Hold the schedule until then.",
+    ),
+  ]),
 ];
 
 const ASKS_AGENT_INBOXES = {

@@ -18,11 +18,13 @@ export function InboxItemBox({
   readerId,
   agentName,
   inCard = false,
+  askInThread = false,
 }: {
   readonly listed: InboxThreadHeld;
   readonly readerId: string | undefined;
   readonly agentName: string;
   readonly inCard?: boolean | undefined;
+  readonly askInThread?: boolean | undefined;
 }) {
   const { holder, item } = listed;
   const glanced = inCard ? { ...listed, glance: true as const } : listed;
@@ -74,6 +76,7 @@ export function InboxItemBox({
         place={{ workspaceId, taskId: task?.id, repository: holderRepository(holder) }}
         doors={doors}
         inCard={inCard}
+        askInThread={askInThread}
         replies={
           undelivered.lines.length === 0
             ? undefined
