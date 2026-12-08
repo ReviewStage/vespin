@@ -1070,13 +1070,14 @@ function keptUnread(pool: EntityPool) {
 }
 
 interface KeptLaunchOptions {
+  readonly account?: string;
   readonly signedIn?: () => string | undefined;
   readonly keeping?: () => InboxKeeping;
   readonly known?: Effect.Effect<void>;
 }
 
 function keptLaunch(root: string, options: KeptLaunchOptions = {}) {
-  const account = "user-dana";
+  const account = options.account ?? "user-dana";
 
   return Effect.gen(function* () {
     const local = yield* localCopy(yield* sqliteBackend(root));
@@ -2973,12 +2974,12 @@ it.effect(
       yield* Scope.close(quit, Exit.void);
 
       const elsewhere = yield* Scope.make();
-      const other = yield* Scope.provide(elsewhere)(keptLaunch(root, "user-other"));
+      const other = yield* Scope.provide(elsewhere)(keptLaunch(root, { account: "user-other" }));
       const otherRead = yield* other.acts.AGENTS_INBOX_KEPT_THREAD({ itemId: HELD_ITEM.id });
       yield* Scope.close(elsewhere, Exit.void);
 
       let signedIn: string | undefined = "user-dana";
-      const next = yield* keptLaunch(root, "user-dana", () => signedIn);
+      const next = yield* keptLaunch(root, { signedIn: () => signedIn });
       next.answerMarks(false);
       yield* next.acts.AGENTS_INBOX_READ_STATE({ itemId: HELD_ITEM.id, unread: false });
       yield* settled;
