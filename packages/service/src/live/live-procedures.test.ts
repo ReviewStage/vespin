@@ -4352,7 +4352,7 @@ it.layer(getTestDB())("the messages read", (it) => {
   );
 
   it.effect(
-    "a teammate following a Manager's pinned threads keeps a thread when one of its two pins is removed, and loses it live when its last pin is",
+    "a teammate following a Manager's pinned threads keeps a thread without the old reply whose pin is removed, and loses it live when its last pin is",
     () =>
       Effect.gen(function* () {
         const dana = yield* openUser;
@@ -4375,12 +4375,12 @@ it.layer(getTestDB())("the messages read", (it) => {
 
         assert.deepEqual(
           [
-            onePinLeft.threads.sync?.past,
-            pinRowsOf(onePinLeft.threads).map((row) => row.rootId),
-            onePinLeft.threads.gone ?? [],
-            chatRowOf(onePinLeft.messages, tonight).pinnedAt,
+            pinRowsOf(onePinLeft.threads)
+              .map((row) => row.rootId)
+              .toSorted(),
+            chatIdsOf(onePinLeft.messages).includes(tonight),
           ],
-          [past, [first], [], null],
+          [[first, second].toSorted(), false],
         );
 
         const next = onePinLeft.threads.sync?.next;

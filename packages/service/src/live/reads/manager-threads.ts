@@ -511,9 +511,8 @@ function pinRowsDelta(userId: string, agentId: string, moved: SyncMoved) {
     pins.length === 0
       ? undefined
       : and(
-          eq(inboxMessage.agentId, agentId),
           liveKeysIn(inboxMessage.chatId, pins),
-          inThreads(sql`${pinnedPageOf(userId, agentId)}`),
+          pinnedShownIn(agentId, sql`${pinnedPageOf(userId, agentId)}`),
         );
 
   const shown = or(pinnedShownIn(agentId, sql`${repliedThreads}`), repinned) ?? sql`false`;
@@ -540,13 +539,10 @@ function pinnedRootsStanding(userId: string, agentId: string, keys: readonly str
 }
 
 function movedPinWhere(pins: readonly string[], where: SQL): SQL {
-  return sql`exists (select 1 from unnest(array[${sql.join(
-    pins.map((pin) => sql`${pin}`),
-    sql`, `,
-  )}]::text[]) as moved_pin(chat_id) where ${where})`;
+  return sql`exists (select 1 from jsonb_array_elements_text(${JSON.stringify([...new Set(pins)])}::jsonb) as moved_pin(chat_id) where ${where})`;
 }
 
-function unpinnedWhere(agentId: string, moved: SyncMoved): SQL | undefined {
+function unpinnedWhere(userId: string, agentId: string, moved: SyncMoved): SQL | undefined {
   const pins = moved.keys(managerChatPinSync, managerChatPin.messageId);
 
   if (pins.length === 0) return undefined;
@@ -596,6 +592,21 @@ function unpinnedWhere(agentId: string, moved: SyncMoved): SQL | undefined {
       ),
     );
 
+  const unshown = queryBuilder
+    .select({ one: sql`1` })
+    .from(inboxMessage)
+    .where(
+      and(
+        eq(inboxMessage.agentId, agentId),
+        sql`${inboxMessage.chatId} = moved_pin.chat_id`,
+        inThreads(sql`${pinnedPageOf(userId, agentId)}`),
+        sql`not ${settlesAsk(inboxMessage)}`,
+        not(
+          or(isNull(chatColumns.threadRoot), AMONG_LATEST_REPLIES, ASK_KEYED, PINNED) ?? sql`false`,
+        ),
+      ),
+    );
+
   const atCap = sql`(${queryBuilder
     .select({
       threads: sql`count(distinct coalesce(${STILL_PINNED_TABLE.threadRoot}, ${STILL_PINNED_TABLE.chatId}))`,
@@ -613,12 +624,13 @@ function unpinnedWhere(agentId: string, moved: SyncMoved): SQL | undefined {
   return or(
     unpinned,
     movedPinWhere(pins, sql`not exists (${pinMessage})`),
+    movedPinWhere(pins, sql`exists (${unshown})`),
     and(movedPinWhere(pins, sql`not exists (${pinStanding})`), atCap),
   );
 }
 
 function pinsLost(userId: string, agentId: string, moved: SyncMoved) {
-  const lost = or(lostReachWhere(userId, moved), unpinnedWhere(agentId, moved));
+  const lost = or(lostReachWhere(userId, moved), unpinnedWhere(userId, agentId, moved));
 
   if (lost === undefined) return undefined;
 
