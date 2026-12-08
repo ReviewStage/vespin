@@ -1,4 +1,4 @@
-import type { ManagerChatRefusal } from "@repo/features/agent-view";
+import type { AgentInboxMessagedView, ManagerChatRefusal } from "@repo/features/agent-view";
 import { LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   MESSAGES_PAGE,
@@ -65,10 +65,14 @@ type MessagesPart = keyof typeof MESSAGES_READ.parts & string;
 
 type MessageFile = MessagesRows["files"][number];
 
+export type MessageRefusal =
+  | ManagerChatRefusal
+  | Extract<AgentInboxMessagedView, { readonly failure: unknown }>;
+
 export type PooledMessage = MessageRow & {
   readonly files: readonly MessageFile[];
   readonly topLevel: boolean;
-  readonly refused?: ManagerChatRefusal | undefined;
+  readonly refused?: MessageRefusal | undefined;
 };
 
 export const UNSEQUENCED = Number.MAX_SAFE_INTEGER;
