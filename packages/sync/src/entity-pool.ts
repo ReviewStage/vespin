@@ -1388,20 +1388,14 @@ function written<Row extends object, Change, Input, Answer>(
       ),
     );
 
-    const sending = { now: false };
+    const joinable = { now: false, letGo: false };
 
     const attempt = (waited: boolean) =>
       Effect.suspend(() => {
-        sending.now = true;
+        joinable.now = false;
 
         return declaration.send(current.input, { key, waited });
-      }).pipe(
-        Effect.ensuring(
-          Effect.sync(() => {
-            sending.now = false;
-          }),
-        ),
-      );
+      });
 
     const sent = Effect.gen(function* () {
       yield* drawnOn;
@@ -1485,9 +1479,17 @@ function written<Row extends object, Change, Input, Answer>(
     const waits = (kept: QueuedEntry, meanwhile: Answer) =>
       Effect.suspend(() => {
         const letGo = Effect.andThen(
-          Effect.andThen(drop, unkeep),
+          Effect.andThen(
+            Effect.sync(() => {
+              joinable.now = false;
+              joinable.letGo = true;
+            }),
+            Effect.andThen(drop, unkeep),
+          ),
           Deferred.succeed(heard, meanwhile),
         );
+
+        joinable.now = true;
 
         const waiting: Waiting = {
           entry: kept,
@@ -1505,7 +1507,12 @@ function written<Row extends object, Change, Input, Answer>(
             const answered = yield* attempt(true);
 
             if ("refused" in answered) {
-              if (answered.unanswered === true) return RETRIED.UNANSWERED;
+              if (answered.unanswered === true) {
+                joinable.now = true;
+
+                return RETRIED.UNANSWERED;
+              }
+
               yield* takenBack(answered);
               yield* unkeep;
               yield* Deferred.succeed(heard, answered.refused);
@@ -1527,7 +1534,7 @@ function written<Row extends object, Change, Input, Answer>(
             if (
               plan === undefined ||
               coalesced === undefined ||
-              sending.now ||
+              !joinable.now ||
               queue.options?.holder?.() !== askedAs
             ) {
               return undefined;
@@ -1540,21 +1547,24 @@ function written<Row extends object, Change, Input, Answer>(
             const encoded = Result.getOrUndefined(Schema.encodeResult(plan.input)(merged));
 
             if (encoded === undefined) return undefined;
-            const entryNow = { name: kept.name, key: kept.key, input: encoded };
             current.input = merged;
-            waiting.entry = entryNow;
+            waiting.entry = { name: kept.name, key: kept.key, input: encoded };
 
             return Effect.gen(function* () {
+              yield* Effect.uninterruptible(
+                Effect.suspend(() =>
+                  outbox !== undefined && out.kept ? outbox.replaced(waiting.entry) : Effect.void,
+                ),
+              );
               yield* movedBy(rows, keys, () => {
-                write.change = declaration.change(merged);
+                write.change = declaration.change(current.input);
               });
               yield* movedTo(queue, queue.waiting);
 
-              if (outbox !== undefined && out.kept) yield* outbox.replaced(entryNow);
+              if (plan.holds?.(asked) !== true) return plan.queued(asked);
+              const answer = yield* Deferred.await(heard);
 
-              return plan.holds?.(asked) === true
-                ? yield* Deferred.await(heard)
-                : plan.queued(asked);
+              return joinable.letGo ? plan.queued(asked) : answer;
             });
           },
         };

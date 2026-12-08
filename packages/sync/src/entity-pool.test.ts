@@ -587,8 +587,8 @@ it.effect(
       yield* Effect.forkChild(Scope.provide(quit)(before.write(rename, "second")));
       yield* settled;
       const drawn = list.rows.rows();
-      const queued = before.queued();
       yield* Scope.close(quit, Exit.void);
+      const queued = [...kept].map(([key, input]) => ({ name: "rename", key, input }));
 
       const after = yield* entityPool(options);
       yield* standing(after);
@@ -646,6 +646,86 @@ it.effect("a coalesced write's callers both hear the one answer its send gets", 
     );
     assert.deepEqual(sent, ["first", "first + second"]);
   }).pipe(Effect.scoped),
+);
+
+function coalescingRename(reachable: { now: boolean }, sent: string[]) {
+  const rename: WriteDeclaration<Row, FieldChange<Row>, string, string> = {
+    kind: ROW,
+    keys: () => ["1"],
+    change: (name) => () => ({ name }),
+    send: (name) =>
+      Effect.sync(() => {
+        sent.push(name);
+
+        return reachable.now
+          ? { answer: `renamed ${name}`, txid: undefined }
+          : { refused: "not renamed", unanswered: true as const };
+      }),
+    queue: {
+      name: "rename",
+      input: Schema.String,
+      queued: (name) => `waits ${name}`,
+      holds: () => true,
+      coalesced: (queued, next) => `${queued} + ${next}`,
+    },
+  };
+
+  return rename;
+}
+
+it.effect(
+  "a write asked once a resend of the waiting one was answered, while that one still leaves the store, goes as a write of its own",
+  () =>
+    Effect.gen(function* () {
+      const reachable = { now: false };
+      const sent: string[] = [];
+      const leaving = yield* Deferred.make<void>();
+      const rename = coalescingRename(reachable, sent);
+
+      const store: PoolStore = {
+        outbox: {
+          added: () => Effect.void,
+          removed: () => Deferred.await(leaving),
+          replaced: () => Effect.void,
+        },
+      };
+
+      const pool = yield* entityPool({ mintKey: () => "key-1", replayRefused: Effect.void, store });
+      const list = yield* standing(pool);
+      yield* list.rows.answer([{ id: "1", name: "Triage", runs: 0 }]);
+      yield* Effect.forkChild(pool.write(rename, "first"));
+      yield* settled;
+      reachable.now = true;
+      yield* Effect.forkChild(pool.resend);
+      yield* settled;
+      const second = yield* Effect.forkChild(pool.write(rename, "second"));
+      yield* settled;
+      yield* Deferred.succeed(leaving, undefined);
+
+      assert.equal(yield* Fiber.join(second), "renamed second");
+      assert.deepEqual(sent, ["first", "first", "second"]);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "a coalesced write let go before it is sent answers each caller with its own queued answer",
+  () =>
+    Effect.gen(function* () {
+      const rename = coalescingRename({ now: false }, []);
+      const pool = yield* entityPool({ mintKey: () => "key-1", replayRefused: Effect.void });
+      const list = yield* standing(pool);
+      yield* list.rows.answer([{ id: "1", name: "Triage", runs: 0 }]);
+      const first = yield* Effect.forkChild(pool.write(rename, "first"));
+      yield* settled;
+      const second = yield* Effect.forkChild(pool.write(rename, "second"));
+      yield* settled;
+      yield* pool.letGoQueued;
+
+      assert.deepEqual(
+        [yield* Fiber.join(first), yield* Fiber.join(second)],
+        ["waits first", "waits second"],
+      );
+    }).pipe(Effect.scoped),
 );
 
 const OUTBOX_CASES = [
