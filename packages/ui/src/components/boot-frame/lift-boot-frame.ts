@@ -1,9 +1,27 @@
 const BOOT_FRAME = { SELECTOR: ".ui-boot-frame", LIVE: "live", LEAVE: "boot-frame-leave" } as const;
 
-export function liftBootFrame(rootElement: HTMLElement): void {
+function liftedLiveFrame(rootElement: HTMLElement): HTMLElement | undefined {
   const frame = rootElement.querySelector<HTMLElement>(BOOT_FRAME.SELECTOR);
 
-  if (frame?.dataset.bootMark !== BOOT_FRAME.LIVE) return;
+  if (frame?.dataset.bootMark !== BOOT_FRAME.LIVE) return undefined;
   document.body.append(frame);
-  frame.dispatchEvent(new Event(BOOT_FRAME.LEAVE));
+
+  return frame;
+}
+
+export function liftBootFrame(rootElement: HTMLElement): void {
+  liftedLiveFrame(rootElement)?.dispatchEvent(new Event(BOOT_FRAME.LEAVE));
+}
+
+export function liftBootFrameOnFirstDraw(rootElement: HTMLElement): void {
+  const frame = liftedLiveFrame(rootElement);
+
+  if (frame === undefined) return;
+
+  const drawn = new MutationObserver(() => {
+    drawn.disconnect();
+    frame.dispatchEvent(new Event(BOOT_FRAME.LEAVE));
+  });
+
+  drawn.observe(rootElement, { childList: true });
 }

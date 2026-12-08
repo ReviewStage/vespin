@@ -629,6 +629,16 @@ export function loadRouteChunksAt(router: PanelRouter, pathname: string): Promis
   );
 }
 
+export async function resolveLandingRoute(router: PanelRouter): Promise<void> {
+  const following = router.history.subscribe(() => void router.load());
+
+  try {
+    await router.load();
+  } finally {
+    following();
+  }
+}
+
 export function PanelRouterProvider({ router }: { router: PanelRouter }): React.JSX.Element {
   const access = useRouteAccess();
   const asked = useRef(access);

@@ -8,6 +8,7 @@ import {
   createPanelRouter,
   loadRouteChunksAt,
   PanelRouterProvider,
+  resolveLandingRoute,
 } from "@repo/panel/panel-router";
 import {
   endWindowSpanOnFirstDraw,
@@ -20,8 +21,9 @@ import { queryClient } from "@repo/panel/query-client";
 import { installSendTracer } from "@repo/panel/send-traces";
 import { installSurfaceOpenRecorder } from "@repo/panel/surface-open-span";
 import { followAppState } from "@repo/panel/use-app-state";
-import { liftBootFrame } from "@repo/ui/boot-frame";
+import { liftBootFrameOnFirstDraw } from "@repo/ui/boot-frame";
 import type { RouterHistory } from "@tanstack/react-router";
+import { startTransition } from "react";
 import { createRoot } from "react-dom/client";
 import { withLoadLink } from "./load-link";
 import { WebAppearance } from "./web-appearance";
@@ -102,17 +104,29 @@ export function startWebPanel(
   };
 
   const drawn = (rootElement: HTMLElement, taskList: TaskListCollections): (() => void) => {
-    liftBootFrame(rootElement);
+    liftBootFrameOnFirstDraw(rootElement);
     endWindowSpanOnFirstDraw(rootElement, PANEL_SPAN.WINDOW_FIRST_PAINT);
     const root = createRoot(rootElement, { onCaughtError: reportCaught });
-    root.render(
-      <PanelRoot failure={TAB_FAILED} onReload={reloadTab} taskList={taskList}>
-        <WebAppearance />
-        <PanelRouterProvider router={router} />
-      </PanelRoot>,
-    );
+    let unmounted = false;
 
-    return () => root.unmount();
+    const render = () => {
+      if (unmounted) return;
+      startTransition(() =>
+        root.render(
+          <PanelRoot failure={TAB_FAILED} onReload={reloadTab} taskList={taskList}>
+            <WebAppearance />
+            <PanelRouterProvider router={router} />
+          </PanelRoot>,
+        ),
+      );
+    };
+
+    resolveLandingRoute(router).then(render, render);
+
+    return () => {
+      unmounted = true;
+      root.unmount();
+    };
   };
 
   const uninstall = (): void => {
