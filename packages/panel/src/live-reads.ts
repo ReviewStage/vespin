@@ -1105,8 +1105,6 @@ export const agentFollowersRetryMutation = () => actMutation(ACT_KIND.AGENTS_FOL
 
 export const agentTurnChangesRetryMutation = () => actMutation(ACT_KIND.AGENTS_TURN_CHANGES_RETRY);
 
-export const personPageRetryMutation = () => actMutation(ACT_KIND.TASKS_PERSON_PAGE_RETRY);
-
 export const shownAgentRetryMutation = () => actMutation(ACT_KIND.AGENTS_SHOWN_RETRY);
 
 export const slackChannelsRetryMutation = () =>

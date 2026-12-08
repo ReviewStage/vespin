@@ -35,7 +35,13 @@ import { entityPool } from "@repo/sync";
 import { Deferred, Duration, Effect, Exit, Fiber, Layer, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
-import { type AppDescriptionComments, type AppState, AT_HEAD, NO_REPOSITORY } from "./app-state.js";
+import {
+  type AppDescriptionComments,
+  type AppPersonPages,
+  type AppState,
+  AT_HEAD,
+  NO_REPOSITORY,
+} from "./app-state.js";
 import { CommentSubjectKey, descriptionCommentReads } from "./description-comment-reads.js";
 import { DESCRIPTION_DRAFT } from "./description-drafts.js";
 import type { HeldKeptStore } from "./held-kept.js";
@@ -2354,6 +2360,151 @@ it.effect("a person's page opened again catches up from its cursor with no whole
     assert.deepEqual(personAsks(service), ["", "0", "0", "1"]);
     yield* launch.quit;
   }).pipe(Effect.scoped, Effect.provide(SYNCED_PLATFORM)),
+);
+
+const graceAgent = (taskId: string, at: number) => ({
+  ...agentListRow(taskId, at),
+  id: `00000000-0000-4000-9000-00000000000${at % 10}`,
+  starterId: GRACE_PERSON.userId,
+});
+
+const graceCounts = (launch: { readonly pushed: readonly (readonly [unknown, unknown])[] }) => {
+  const told = launch.pushed.findLast(([kind]) => kind === LIVE_READ.PERSON_PAGE)?.[1];
+  // SAFETY: a held read's slice is told whole under its read's name (`liveTold`).
+  const pages = told as AppPersonPages | undefined;
+
+  return pages?.[GRACE_PAGE.workspaceId]?.[GRACE_PAGE.personId]?.rows?.counts;
+};
+
+it.effect(
+  "a person's page that loses one of its newest assigned tasks reads whole for the next even when an older one is held through an agent",
+  () =>
+    Effect.gen(function* () {
+      const settled = gracesSettled(PERSON_PAGE_TASKS + 2);
+      const [oldest, sixth, fifth] = settled;
+      assert.ok(oldest !== undefined && sixth !== undefined && fifth !== undefined);
+      const service = fakeService([OPEN_TASK, ...settled]);
+      service.taskRowAgents = [graceAgent(oldest.id, 31)];
+      const launch = yield* followedLaunch(service, []);
+      yield* launch.tasks.acts.TASKS_PERSON_PAGE_FOLLOW.hold(GRACE_PAGE);
+      yield* launch.settled;
+      assert.ok(!launch.names()?.includes(sixth.name));
+
+      const { assignee: _reassigned, ...unassigned } = fifth;
+      service.tasks = [OPEN_TASK, ...settled.map((each) => (each === fifth ? unassigned : each))];
+      service.setsMoved();
+      yield* launch.settled;
+      yield* TestClock.adjust(Duration.seconds(1));
+      yield* launch.settled;
+
+      assert.ok(launch.names()?.includes(sixth.name));
+      yield* launch.quit;
+    }).pipe(Effect.scoped, Effect.provide(SYNCED_PLATFORM)),
+);
+
+it.effect("an agent that moves on a task past a person's page's bound stays off the device", () =>
+  Effect.gen(function* () {
+    const settled = gracesSettled(PERSON_PAGE_TASKS + 1);
+    const [oldest] = settled;
+    assert.ok(oldest !== undefined);
+    const agent = { ...agentListRow(oldest.id, 31), id: BILLING_AGENT.id };
+    const service = fakeService([OPEN_TASK, ...settled]);
+    service.taskRowAgents = [agent];
+    const launch = yield* followedLaunch(service, []);
+    yield* launch.tasks.acts.TASKS_PERSON_PAGE_FOLLOW.hold(GRACE_PAGE);
+    yield* launch.settled;
+
+    service.taskRowAgents = [{ ...agent, title: "Renamed elsewhere" }];
+    service.setsMoved();
+    yield* launch.settled;
+
+    assert.deepEqual(launch.last()?.taskAgents ?? [], []);
+    yield* launch.quit;
+  }).pipe(Effect.scoped, Effect.provide(SYNCED_PLATFORM)),
+);
+
+it.effect(
+  "a person's page counting an agent the reader cannot see follows a delta without reading whole",
+  () =>
+    Effect.gen(function* () {
+      const billing = { ...BILLING_DONE, assignee: GRACE_PERSON };
+      const service = fakeService([OPEN_TASK, billing]);
+      service.personHiddenAgents = 1;
+      const launch = yield* followedLaunch(service, []);
+      yield* launch.tasks.acts.TASKS_PERSON_PAGE_FOLLOW.hold(GRACE_PAGE);
+      yield* launch.settled;
+
+      service.tasks = [OPEN_TASK, { ...billing, name: "Billing export, monthly" }];
+      service.setsMoved();
+      yield* launch.settled;
+      yield* TestClock.adjust(Duration.seconds(1));
+      yield* launch.settled;
+
+      assert.deepEqual(personAsks(service), ["", "0", "1"]);
+      yield* launch.quit;
+    }).pipe(Effect.scoped, Effect.provide(SYNCED_PLATFORM)),
+);
+
+it.effect("a person's page closed while short reads whole when opened again", () =>
+  Effect.gen(function* () {
+    const settled = gracesSettled(PERSON_PAGE_TASKS + 1);
+    const [oldest] = settled;
+    const newest = settled.at(-1);
+    assert.ok(oldest !== undefined && newest !== undefined);
+    const service = fakeService([OPEN_TASK, ...settled]);
+    const launch = yield* followedLaunch(service, []);
+
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        yield* launch.tasks.acts.TASKS_PERSON_PAGE_FOLLOW.hold(GRACE_PAGE);
+        yield* launch.settled;
+        const { assignee: _reassigned, ...unassigned } = newest;
+        service.tasks = [
+          OPEN_TASK,
+          ...settled.map((each) => (each === newest ? unassigned : each)),
+        ];
+        service.setsMoved();
+        yield* launch.settled;
+      }),
+    );
+
+    yield* launch.tasks.acts.TASKS_PERSON_PAGE_FOLLOW.hold(GRACE_PAGE);
+    yield* launch.settled;
+
+    assert.ok(launch.names()?.includes(oldest.name));
+    yield* launch.quit;
+  }).pipe(Effect.scoped, Effect.provide(SYNCED_PLATFORM)),
+);
+
+it.effect(
+  "a person's page opened again after its counts were let go reads whole and draws them",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([OPEN_TASK, { ...BILLING_DONE, assignee: GRACE_PERSON }]);
+      const launch = yield* followedLaunch(service, []);
+
+      const opened = (personId: string) =>
+        Effect.scoped(
+          Effect.andThen(
+            launch.tasks.acts.TASKS_PERSON_PAGE_FOLLOW.hold({ ...GRACE_PAGE, personId }),
+            launch.settled,
+          ),
+        );
+
+      yield* opened(GRACE_PAGE.personId);
+      yield* Effect.forEach(
+        Array.from({ length: 8 }, (_, at) => `teammate-${at}`),
+        opened,
+        { discard: true },
+      );
+      assert.equal(graceCounts(launch), undefined);
+
+      yield* launch.tasks.acts.TASKS_PERSON_PAGE_FOLLOW.hold(GRACE_PAGE);
+      yield* launch.settled;
+
+      assert.deepEqual(graceCounts(launch), { assigned: 1, created: 0, agents: 0 });
+      yield* launch.quit;
+    }).pipe(Effect.scoped, Effect.provide(SYNCED_PLATFORM)),
 );
 
 it.effect("a person's page whose cursor read fails asks whole next", () =>

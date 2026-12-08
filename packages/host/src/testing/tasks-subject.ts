@@ -41,6 +41,7 @@ import { SIDEBAR_READ } from "@repo/features/sidebar-live";
 import type { WorkspaceSlackBot } from "@repo/features/slack-bot-wire";
 import { TASK_HISTORY_READ } from "@repo/features/task-history-live";
 import {
+  PERSON_PAGE_AGENTS,
   PERSON_PAGE_READ,
   PERSON_PAGE_TASKS,
   TASK_LIST_READ,
@@ -191,6 +192,7 @@ export interface FakeService extends TasksClient, WorkspacesClient {
   settledPageFails: boolean;
   taskRowsAnswered: Map<string, Effect.Effect<void>>;
   taskRowAgents: AgentRow[];
+  personHiddenAgents: number;
   deleteAnswered: Effect.Effect<void>;
   relationFails: boolean;
   relationAnswered: Effect.Effect<void>;
@@ -753,6 +755,7 @@ export function fakeService(tasks: Task[]): FakeService {
     settledPageFails: false,
     taskRowsAnswered: new Map(),
     taskRowAgents: [],
+    personHiddenAgents: 0,
     deleteAnswered: Effect.void,
     relationFails: false,
     relationAnswered: Effect.void,
@@ -1551,32 +1554,53 @@ export function fakeService(tasks: Task[]): FakeService {
         if (read.name === PERSON_PAGE_READ.name) {
           service.reads.push(`person-page:${params.personId}`);
 
-          const now = (): SetRows => {
-            const assigned = service.tasks.filter(
-              (each) =>
-                each.workspaceId === params.workspaceId &&
-                each.assignee?.userId === params.personId,
-            );
+          const personRows = (bounded: boolean): SetRows => {
+            const newest = (a: Task, b: Task) => b.updatedAt - a.updatedAt;
+
+            const assigned = service.tasks
+              .filter(
+                (each) =>
+                  each.workspaceId === params.workspaceId &&
+                  each.assignee?.userId === params.personId,
+              )
+              .toSorted(newest);
+
+            const started = service.taskRowAgents
+              .filter((each) => each.starterId === params.personId && each.archivedAt === null)
+              .toSorted((a, b) => b.createdAt - a.createdAt);
+
+            const onPage = new Set([
+              ...(bounded ? assigned.slice(0, PERSON_PAGE_TASKS) : assigned).map((each) => each.id),
+              ...(bounded ? started.slice(0, PERSON_PAGE_AGENTS) : started).flatMap(
+                (each) => each.taskId ?? [],
+              ),
+            ]);
 
             return {
               counts: [
-                { personId: params.personId, assigned: assigned.length, created: 0, agents: 0 },
+                {
+                  personId: params.personId,
+                  assigned: assigned.length,
+                  created: 0,
+                  agents: started.length + service.personHiddenAgents,
+                },
               ],
-              tasks: assigned
-                .toSorted((a, b) => b.updatedAt - a.updatedAt)
+              tasks: service.tasks
+                .filter((each) => onPage.has(each.id))
+                .toSorted(newest)
                 .map((each) => ({
                   ...rowOfTask(each),
                   assigneeId: each.assignee?.userId ?? null,
                   assigneeName: each.assignee?.name ?? null,
                 })),
-              agents: [],
+              agents: service.taskRowAgents.filter(
+                (each) => each.taskId !== null && onPage.has(each.taskId),
+              ),
             };
           };
 
-          const bound = (rows: SetRows): SetRows => ({
-            ...rows,
-            tasks: rows.tasks.slice(0, PERSON_PAGE_TASKS),
-          });
+          const now = () => personRows(false);
+          const bound = () => personRows(true);
 
           if (params.sync !== undefined) {
             return followedSet(
@@ -1590,7 +1614,7 @@ export function fakeService(tasks: Task[]): FakeService {
           }
 
           const rows = polledLive<"counts" | "tasks" | "agents">(["counts", "tasks", "agents"]);
-          const whole = bound(now());
+          const whole = bound();
           rows.set({ counts: whole.counts ?? [], tasks: whole.tasks, agents: whole.agents });
 
           return Effect.succeed(rows.first());
