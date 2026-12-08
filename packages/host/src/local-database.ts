@@ -22,7 +22,7 @@ import {
   keptWordsThrough,
   parkedWords,
 } from "./kept-words.js";
-import { DEVICE_KEPT_KINDS } from "./sync-switches.js";
+import { DEVICE_KEPT_KINDS, INBOX_SWITCHED } from "./sync-switches.js";
 
 const ACCOUNTS_FOLDER = "accounts";
 
@@ -246,6 +246,14 @@ export const keepsKind = (kept: KeptKinds, stored: StoredKind) =>
 
 export const keepsNoKind = (kept: KeptKinds, keeps: KeepsKind) =>
   kept !== KEPT_KINDS.EVERY && ![...kept].some(keeps);
+
+export const keepsInboxWords = (kept: KeptKinds, keeps: KeepsKind) =>
+  [...INBOX_SWITCHED.keys()].every(
+    (name) => (kept === KEPT_KINDS.EVERY || kept.has(name)) && keeps(name),
+  );
+
+export const sqliteFilesOf = (name: string): readonly string[] =>
+  SQLITE_SIDECARS.map((sidecar) => `${name}${sidecar}`);
 
 export interface LocalDatabaseDriverSeam {
   readonly open: (file: string) => LocalDatabaseConnection;
@@ -638,13 +646,15 @@ export const openKeptCollections = Effect.fn("host/openKeptCollections")(functio
   const folder = yield* accountFolder(stateRoot, accountId);
   const failed = (cause: unknown) => new LocalDatabaseFailed({ accountId, cause });
 
+  const removed = (names: readonly string[]) =>
+    Effect.forEach(names.flatMap(sqliteFilesOf), (name) =>
+      fileSystem.remove(path.join(folder, name), { force: true }),
+    );
+
   if (keepsNoKind(collections.kept, keeps)) {
     const file = path.join(folder, COLLECTIONS_FILE);
 
-    yield* Effect.forEach(
-      KEPT_FILES.flatMap((name) => SQLITE_SIDECARS.map((sidecar) => `${name}${sidecar}`)),
-      (name) => fileSystem.remove(path.join(folder, name), { force: true }),
-    ).pipe(
+    yield* removed(KEPT_FILES).pipe(
       Effect.catch(() =>
         Effect.flatMap(fileSystem.exists(file), (there) =>
           there
@@ -678,7 +688,13 @@ export const openKeptCollections = Effect.fn("host/openKeptCollections")(functio
     }).pipe(Effect.mapError(failed));
 
   const file = yield* placedFile(COLLECTIONS_FILE);
-  const wordsFile = yield* placedFile(WORDS_FILE).pipe(Effect.option);
+
+  const wordsFile = keepsInboxWords(collections.kept, keeps)
+    ? yield* placedFile(WORDS_FILE).pipe(Effect.option)
+    : yield* removed([WORDS_FILE]).pipe(
+        Effect.catch(() => Effect.logWarning("the Inbox's unkept words store was not removed")),
+        Effect.as(Option.none<string>()),
+      );
 
   const kept = yield* keptCollectionsAt(
     collections,
