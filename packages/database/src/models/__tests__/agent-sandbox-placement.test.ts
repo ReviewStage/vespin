@@ -57,16 +57,17 @@ const storedProvider = (agentId: string) =>
 
 it.layer(getTestDB())("an agent's sandbox provider", (it) => {
   it.effect(
-    "is backfilled from a cloud agent's newest session, else vercel, and never onto a device agent",
+    "is backfilled as vercel onto every cloud agent, whatever provider its sessions name, and never onto a device agent",
     () =>
       Effect.gen(function* () {
         const moved = yield* openAgent;
+        const strayed = yield* openAgent;
         const unopened = yield* openAgent;
         const device = yield* openAgent;
         yield* onDevice(device);
 
         yield* ranSession(moved, SANDBOX_PROVIDER.VERCEL, new Date("2026-12-01T12:00:00Z"));
-        yield* ranSession(moved, OTHER_PROVIDER, new Date("2026-12-02T12:00:00Z"));
+        yield* ranSession(strayed, OTHER_PROVIDER, new Date("2026-12-02T12:00:00Z"));
         yield* ranSession(device, OTHER_PROVIDER, new Date("2026-12-02T12:00:00Z"));
 
         const backfill =
@@ -77,10 +78,11 @@ it.layer(getTestDB())("an agent's sandbox provider", (it) => {
         assert.deepEqual(
           [
             yield* storedProvider(moved),
+            yield* storedProvider(strayed),
             yield* storedProvider(unopened),
             yield* storedProvider(device),
           ],
-          [OTHER_PROVIDER, SANDBOX_PROVIDER.VERCEL, null],
+          [SANDBOX_PROVIDER.VERCEL, SANDBOX_PROVIDER.VERCEL, SANDBOX_PROVIDER.VERCEL, null],
         );
       }),
   );

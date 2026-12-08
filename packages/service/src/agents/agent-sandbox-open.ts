@@ -474,13 +474,12 @@ const opener = (
 };
 
 const openedOnPlacement = (
+  api: SandboxService,
   of: AgentSandboxOf,
   from: AgentSnapshotSource | typeof OWN_IMAGE,
   ask: SessionSandboxAsk,
 ) =>
   Effect.gen(function* () {
-    const registry = yield* SandboxRegistry;
-    const api = yield* registry.open(yield* agentSandboxPlacement(of.agentId));
     const { open, stepAnnotations } = opener(api, of, from);
     const { opened, replaced } = yield* openedSessionSandbox(ask, homeOf(api), open);
 
@@ -511,13 +510,17 @@ const createdFrom = (
       recordedAt: yield* DateTime.nowAsDate,
     };
 
+    const placedLocked = Effect.flatMap(SandboxRegistry, (registry) =>
+      Effect.flatMap(Effect.flatMap(agentSandboxPlacement(of.agentId), registry.open), (placed) =>
+        sessionSandboxLocked(of.sessionId, openedOnPlacement(placed, of, from, ask)),
+      ),
+    );
+
     const opening: Effect.Effect<
       Effect.Success<ReturnType<typeof openedOnPlacement>>,
       { readonly _tag: string },
       Sandbox | SandboxRegistry | DatabaseServices
-    > = keepsNoSnapshots(of)
-      ? openedKeepingNoSnapshots(of, from, ask)
-      : sessionSandboxLocked(of.sessionId, openedOnPlacement(of, from, ask));
+    > = keepsNoSnapshots(of) ? openedKeepingNoSnapshots(of, from, ask) : placedLocked;
 
     const { api, opened, replaced, stepAnnotations } = yield* opening.pipe(
       Effect.mapError((failure) =>

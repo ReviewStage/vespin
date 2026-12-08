@@ -68,6 +68,13 @@ function unregistered(provider: SandboxProviderKey): SandboxUnavailable {
   });
 }
 
+function deviceOnly(provider: SandboxProviderKey): SandboxUnavailable {
+  return new SandboxUnavailable({
+    retryable: false,
+    detail: `${provider} sandboxes run only on a device`,
+  });
+}
+
 function openedOver(
   entry: SandboxProviderEntry,
   placement: SandboxPlacement,
@@ -107,14 +114,19 @@ export function sandboxRegistry(
     });
 
   const open = (placement: SandboxPlacement) =>
-    Effect.map(entryOf(placement.provider), (entry) => {
+    Effect.flatMap(entryOf(placement.provider), (entry) => {
       const make = () => openedOver(entry, placement, options);
 
-      if (placement.kind === SANDBOX_PLACEMENT.CLOUD) return heldOr(clouds, entry.key, make);
-      const held = devices.get(entry.key) ?? new Map<string, SandboxService>();
-      devices.set(entry.key, held);
+      if (placement.kind === SANDBOX_PLACEMENT.DEVICE) {
+        const held = devices.get(entry.key) ?? new Map<string, SandboxService>();
+        devices.set(entry.key, held);
 
-      return heldOr(held, placement.deviceId, make);
+        return Effect.succeed(heldOr(held, placement.deviceId, make));
+      }
+
+      return entry.cloudPlaceable
+        ? Effect.succeed(heldOr(clouds, entry.key, make))
+        : Effect.fail(deviceOnly(entry.key));
     });
 
   const cloudProviders = entries.flatMap((entry) => (entry.cloudPlaceable ? [entry.key] : []));

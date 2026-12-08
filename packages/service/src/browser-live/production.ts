@@ -30,7 +30,6 @@ export type BrowserLiveServices =
   | HttpClient.HttpClient
   | AgentImage
   | Sandbox
-  | SandboxRegistry
   | SandboxRegistry;
 
 export const browserLiveDependencies: Effect.Effect<
