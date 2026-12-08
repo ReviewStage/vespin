@@ -65,7 +65,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { Effect, Predicate, Schema } from "effect";
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { askAct } from "./act.js";
 import { actMutation } from "./act-mutations.js";
 import { streamFrom } from "./act-stream.js";
@@ -461,6 +461,8 @@ const MOVED: ReadonlySet<string> = new Set<LiveReadName>(LIVE_QUERY_READS);
 
 const DRAWN_ROWS = new WeakMap<Query, unknown>();
 
+const KEPT_ACROSS_RESET: ReadonlySet<LiveReadName> = new Set([LIVE_READ.HELD_TASK]);
+
 function depthOf(read: LiveReadName): number {
   const slice = HOST_READ_SLICE[read];
 
@@ -560,6 +562,11 @@ function firstAnswer<Read extends LiveReadName>(
   });
 }
 
+interface SharedRows<Rows> {
+  readonly source: Rows;
+  readonly rows: Rows;
+}
+
 function rowsKeptFrom<Rows>(query: Query | undefined, rows: Rows): Rows {
   const drawn = query === undefined ? undefined : DRAWN_ROWS.get(query);
 
@@ -599,17 +606,25 @@ export function useHeld<Read extends LiveReadName>(
   useQuery({ ...query, notifyOnChangeProps: [] });
 
   const key = hashKey(query.queryKey);
+  const live = liveReadOf(query.queryKey);
+  const keeps = live !== undefined && KEPT_ACROSS_RESET.has(live.read);
+  const shared = useRef<SharedRows<AppHostReads[Read]> | undefined>(undefined);
 
   const select = useCallback(
     (document: AppStateSnapshot) => {
-      const live = liveReadOf(query.queryKey);
-
       if (live === undefined) return undefined;
       // SAFETY: a key this module's factory built for `Read` names that read.
       const held = heldAt(document, live.read as Read, live.ids);
 
-      if (held?.rows === undefined) return held;
-      const rows = rowsKeptFrom(client.getQueryCache().get(key), held.rows);
+      if (held?.rows === undefined || !keeps) return held;
+      const last = shared.current;
+
+      const rows =
+        last !== undefined && last.source === held.rows
+          ? last.rows
+          : rowsKeptFrom(client.getQueryCache().get(key), held.rows);
+
+      shared.current = { source: held.rows, rows };
 
       return rows === held.rows ? held : { ...held, rows };
     },
@@ -622,8 +637,8 @@ export function useHeld<Read extends LiveReadName>(
   useEffect(() => {
     const kept = client.getQueryCache().get(key);
 
-    if (kept !== undefined && rows !== undefined) DRAWN_ROWS.set(kept, rows);
-  }, [client, key, rows]);
+    if (keeps && kept !== undefined && rows !== undefined) DRAWN_ROWS.set(kept, rows);
+  }, [client, key, keeps, rows]);
 
   return useMemo(() => heldRead(data), [data]);
 }
