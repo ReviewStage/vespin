@@ -514,6 +514,44 @@ interface LineMarking {
   picks: number;
 }
 
+function markLineFrom(
+  card: {
+    readonly markings: Map<string, LineMarking>;
+    readonly newLines: NewLineHolds;
+    readonly key: string;
+  },
+  line: NewLine,
+  send: (kept: () => void) => Promise<boolean>,
+): void {
+  const { markings, newLines, key } = card;
+
+  const standing = markings.get(key) ?? {
+    accepted: { line: newLines.line(key, false, null), pick: 0 },
+    shown: 0,
+    picks: 0,
+  };
+
+  markings.set(key, standing);
+  standing.picks += 1;
+  const pick = standing.picks;
+  standing.shown = pick;
+  newLines.move(key, line);
+
+  const kept = () => {
+    if (pick > standing.accepted.pick) standing.accepted = { line, pick };
+
+    if (standing.shown > pick) return;
+    standing.shown = pick;
+    newLines.move(key, line);
+  };
+
+  void send(kept).then((went) => {
+    if (went || standing.shown !== pick) return;
+    standing.shown = standing.accepted.pick;
+    newLines.move(key, standing.accepted.line);
+  });
+}
+
 function TaskThreadCard({
   entry,
   doors,
@@ -596,38 +634,13 @@ function TaskThreadCard({
     () =>
       withResolveLines(
         itemCardMessages(item, drawnMessages, { name: agentName, harness }, doors, {
-          markUnread: (message) => {
-            const line =
-              whole && message.id === rootMessage?.id ? null : { id: message.id, at: message.at };
-
-            const standing = markings.current.get(entry.key) ?? {
-              accepted: { line: doors.newLines.line(entry.key, false, null), pick: 0 },
-              shown: 0,
-              picks: 0,
-            };
-
-            markings.current.set(entry.key, standing);
-            standing.picks += 1;
-            const pick = standing.picks;
-            standing.shown = pick;
-            doors.newLines.move(entry.key, line);
-
-            const kept = () => {
-              if (pick > standing.accepted.pick) standing.accepted = { line, pick };
-
-              if (standing.shown > pick) return;
-              standing.shown = pick;
-              doors.newLines.move(entry.key, line);
-            };
-
-            void inboxActs
-              .markUnreadFrom(item, { messageId: message.id, sentAt: message.at }, kept)
-              .then((went) => {
-                if (went || standing.shown !== pick) return;
-                standing.shown = standing.accepted.pick;
-                doors.newLines.move(entry.key, standing.accepted.line);
-              });
-          },
+          markUnread: (message) =>
+            markLineFrom(
+              { markings: markings.current, newLines: doors.newLines, key: entry.key },
+              whole && message.id === rootMessage?.id ? null : { id: message.id, at: message.at },
+              (kept) =>
+                inboxActs.markUnreadFrom(item, { messageId: message.id, sentAt: message.at }, kept),
+            ),
           reminds: true,
           dueAt: entry.dueAt,
           removeDue,
@@ -871,6 +884,7 @@ function ManagerThreadCard({
   const acts = useHostActs();
   const write = useWrite();
   const inboxActs = useInboxActs();
+  const markings = useRef(new Map<string, LineMarking>());
   const { readerId, pictureOf, writerOpen } = doors;
   const { agentId, rootId } = entry.thread;
   const manager = useAgentRow(agentId);
@@ -1042,7 +1056,12 @@ function ManagerThreadCard({
     askThreads.flatMap(({ item, thread: read }) =>
       itemCardMessages(item, read, { name, harness: undefined }, doors, {
         markUnread: (message) =>
-          void inboxActs.markUnreadFrom(item, { messageId: message.id, sentAt: message.at }),
+          markLineFrom(
+            { markings: markings.current, newLines: doors.newLines, key: entry.key },
+            { id: message.id, at: message.at },
+            (kept) =>
+              inboxActs.markUnreadFrom(item, { messageId: message.id, sentAt: message.at }, kept),
+          ),
         reminds: false,
         removeDue,
         links: askLinks,
