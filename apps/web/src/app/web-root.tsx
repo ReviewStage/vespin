@@ -8,6 +8,13 @@ import { installAppPlatform } from "@repo/panel/app-platform";
 import { installShownFailureReporter } from "@repo/panel/failure-report";
 import { PanelRoot } from "@repo/panel/panel-root";
 import { createPanelRouter, PanelRouterProvider } from "@repo/panel/panel-router";
+import {
+  endWindowSpanOnFirstDraw,
+  installPanelSpanRecorder,
+  leaveWindowSpan,
+  markWindowStart,
+  PANEL_SPAN,
+} from "@repo/panel/panel-spans";
 import { queryClient } from "@repo/panel/query-client";
 import { installSendTracer } from "@repo/panel/send-traces";
 import { installSurfaceOpenRecorder } from "@repo/panel/surface-open-span";
@@ -49,6 +56,21 @@ function reportCaught(cause: unknown): void {
   reportError(cause);
 }
 
+function timeTabFromNavigation(): () => void {
+  if (document.visibilityState !== "visible") return () => undefined;
+  markWindowStart(Date.now() - performance.now());
+
+  const leftWhenHidden = () => {
+    if (document.visibilityState !== "hidden") return;
+    leaveWindowSpan(PANEL_SPAN.WINDOW_FIRST_PAINT);
+    leaveWindowSpan(PANEL_SPAN.WINDOW_FIRST_USABLE);
+  };
+
+  document.addEventListener("visibilitychange", leftWhenHidden);
+
+  return () => document.removeEventListener("visibilitychange", leftWhenHidden);
+}
+
 export interface WebApp {
   readonly close: () => Promise<void>;
 }
@@ -79,7 +101,12 @@ export async function mountWebApp(
       sentry.errorReporting,
     ),
   );
-  const installed: (() => void)[] = [() => tabHistory.destroy()];
+
+  const installed: (() => void)[] = [
+    () => tabHistory.destroy(),
+    timeTabFromNavigation(),
+    installPanelSpanRecorder(sentry.recordSpan),
+  ];
 
   const uninstall = () => {
     for (const undo of installed.splice(0).reverse()) undo();
@@ -116,6 +143,7 @@ export async function mountWebApp(
   }
 
   liftBootFrame(rootElement);
+  endWindowSpanOnFirstDraw(rootElement, PANEL_SPAN.WINDOW_FIRST_PAINT);
   const router = createPanelRouter(tabHistory, queryClient);
   const root = createRoot(rootElement, { onCaughtError: reportCaught });
   root.render(
