@@ -64,6 +64,7 @@ import {
 } from "@repo/features/new-line-model";
 import { OLDER_READ, olderAskedHere } from "@repo/features/older-reads";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { SURFACE_KIND } from "@repo/features/surface-open";
 import { ACT_KIND } from "@repo/host/acts";
 import type { ManagerChatGap } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
@@ -195,7 +196,12 @@ import {
 import { CHAT_MESSAGE_GONE, useMessageAsked, useMessageReveal } from "./message-links.js";
 import { REPLY_SCOPE, ReplyToSelection, useBoxReplyDoor } from "./reply-to-selection.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";
-import { type ThreadOlder, useMessagesFromDevice, useThreadRows } from "./thread-rows.js";
+import {
+  type ThreadOlder,
+  useMessagesFromDevice,
+  useMessagesOpenSpan,
+  useThreadRows,
+} from "./thread-rows.js";
 import { type AgentThreads, ThreadsDock } from "./threads-dock.js";
 import { CallPlaceProvider } from "./transcript-blocks.js";
 import { OlderReadFailed, TranscriptReadFailed } from "./transcript-read-failed.js";
@@ -1282,6 +1288,7 @@ function useManagerChatBox({
     failure,
     chat,
     older,
+    fromDevice,
     starter,
     approvals,
     composer,
@@ -1319,7 +1326,18 @@ export function ManagerChatTab({
     thread: undefined,
   });
 
-  const { transcript, failure, chat, older, starter, approvals, composer, box, pictures } = chatBox;
+  const { transcript, read, failure, chat, older, fromDevice, starter, approvals } = chatBox;
+  const { composer, box, pictures } = chatBox;
+
+  useMessagesOpenSpan({
+    shown,
+    subject: agent.id,
+    kind: SURFACE_KIND.CHAT,
+    switched: fromDevice,
+    heldSome: chat !== undefined,
+    heldNewest: fromDevice ? chat !== undefined : read.standing === HELD_STANDING.LIVE,
+    rows: chat?.messages.length ?? 0,
+  });
   const { ends, marks, standing, name, view, delegation, drawLine, callRoute } = chatBox;
   const { members, former } = useMemberDirectory();
   const macOwner = useKept(macOwnerOf(agent.startedBy, members, control.me, former), sameFields);
