@@ -176,7 +176,7 @@ test.each([
   },
 );
 
-test("opening another page of the same list records its own surface.open, timed from the switch", async () => {
+test("opening another page of the same list records its own surface.open", async () => {
   const spans = recordSpans();
   const { shown, opened } = mountPages(true, HELD_PAGES.NONE);
 
