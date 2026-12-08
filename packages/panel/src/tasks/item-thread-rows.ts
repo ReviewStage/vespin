@@ -38,8 +38,6 @@ export interface ItemThreadRows {
   readonly older: ThreadOlder;
 }
 
-const NO_ITEMS: ReadonlySet<string> = new Set();
-
 const NO_MESSAGES: readonly InboxMessage[] = [];
 
 function sentKey(row: PooledMessage): string {
@@ -106,16 +104,30 @@ export function itemThreadDrawn(
 ): ItemThreadDrawn {
   const kept = rows.filter((row) => row.seq !== UNSEQUENCED);
   const failedKeys = new Set(overlay.undelivered.map((reply) => reply.key));
+  const openAsk = openAskOf(kept);
+
+  const thread =
+    kept.length === 0
+      ? (item.thread ?? NO_MESSAGES)
+      : kept.toSorted(inboxThreadOrder).map((row) => threadMessageOf(row, item, openAsk));
+
+  const held = new Set([
+    ...rows.map(sentKey),
+    ...thread.flatMap((message) => (message.clientKey === undefined ? [] : [message.clientKey])),
+  ]);
 
   const sending = rows
-    .filter((row) => row.seq === UNSEQUENCED && !isRefused(row) && !failedKeys.has(sentKey(row)))
+    .filter(
+      (row) =>
+        row.seq === UNSEQUENCED &&
+        !isRefused(row) &&
+        !failedKeys.has(sentKey(row)) &&
+        !thread.some((message) => message.clientKey === sentKey(row)),
+    )
     .toSorted((one, other) => one.createdAt - other.createdAt);
 
-  const openAsk = openAskOf(kept);
-  const held = new Set(rows.map(sentKey));
-
   return {
-    thread: kept.toSorted(inboxThreadOrder).map((row) => threadMessageOf(row, item, openAsk)),
+    thread,
     pending: [
       ...sending.map(pendingOf),
       ...overlay.pending.filter((reply) => !held.has(reply.key)),
@@ -141,10 +153,17 @@ export function useItemThreadRows(itemId: string | undefined): ItemThreadRows {
   const { mutate: reread } = useMutation(poolRowsRetryMutation());
   const olderRead = useMutation(actMutation(ACT_KIND.POOL_ROWS_OLDER));
   const { mutate: readEarlier } = olderRead;
-  const [whole, setWhole] = useState(NO_ITEMS);
+  const [whole, setWhole] = useState<string | undefined>(undefined);
+  const [readFor, setReadFor] = useState(itemId);
+
+  if (readFor !== itemId) {
+    setReadFor(itemId);
+    setWhole(undefined);
+  }
+
   const rows = ownRows(window, itemId);
   const failed = window.status === WINDOW_READ.FAILED;
-  const more = itemId !== undefined && !whole.has(itemId) && rows !== undefined;
+  const more = itemId !== undefined && whole !== itemId && rows !== undefined;
   const asked = olderRead.variables?.value === itemId;
   const olderOut = asked && olderRead.isPending;
   const olderFailed = asked && olderRead.isError;
@@ -156,7 +175,7 @@ export function useItemThreadRows(itemId: string | undefined): ItemThreadRows {
       { kind: POOL_KIND.MESSAGE, index: POOL_INDEX.ITEM, value: itemId },
       {
         onSuccess: (answer) => {
-          if ("more" in answer && !answer.more) setWhole((now) => new Set([...now, itemId]));
+          if ("more" in answer && !answer.more) setWhole(itemId);
         },
       },
     );

@@ -1060,12 +1060,17 @@ export function InboxPane({
 
   const { thread, pending, undelivered } = drawn;
 
+  const answering = useMemo(
+    () => (pooled.rows === undefined ? item : { ...item, thread }),
+    [pooled.rows, item, thread],
+  );
+
   useMessagesOpenSpan({
     shown: !hidden,
     subject: item.id,
     kind: SURFACE_KIND.ASK,
     switched: fromDevice,
-    heldSome: fromDevice ? pooled.rows !== undefined : item.thread !== undefined,
+    heldSome: (fromDevice && pooled.rows !== undefined) || item.thread !== undefined,
     heldNewest: fromDevice ? pooled.newest : item.thread !== undefined,
     rows: thread.length,
   });
@@ -1171,7 +1176,7 @@ export function InboxPane({
 
   const answerBox = (
     <InboxAnswerBox
-      item={item}
+      item={answering}
       readerId={readerId}
       control={control}
       agent={by.subject.agent}

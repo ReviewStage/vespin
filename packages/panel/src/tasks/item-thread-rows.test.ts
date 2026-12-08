@@ -154,6 +154,29 @@ test("a sending reply's pool row draws its pictures", () => {
   );
 });
 
+test("a first pool window with nothing sequenced keeps the carried thread, and a reply it holds draws once", () => {
+  const carried: InboxItem = {
+    ...ITEM,
+    thread: [
+      { id: "opener", author: INBOX_MESSAGE_AUTHOR.AGENT, text: "Which branch?", createdAt: 1_000 },
+      {
+        id: "landed",
+        author: INBOX_MESSAGE_AUTHOR.MEMBER,
+        text: "Ship it",
+        clientKey: "key-reply",
+        createdAt: 5_000,
+      },
+    ],
+  };
+
+  const drawn = itemThreadDrawn([reply(UNSEQUENCED)], carried, OVERLAY);
+
+  assert.deepEqual(
+    { thread: drawn.thread.map((each) => each.text), pending: drawn.pending.length },
+    { thread: ["Which branch?", "Ship it"], pending: 0 },
+  );
+});
+
 const OTHER = "b2c3d4e5-0000-4000-8000-000000000002";
 const document = signedInAs({ id: "user-dana", email: "dana@example.com", name: "Dana" });
 let root: Root | undefined;
@@ -250,5 +273,29 @@ test("an earlier page that failed on one ask leaves the next ask free to page", 
       offered: draws.at(-1)?.older.load !== undefined,
     },
     { failedHere: true, failedNext: false, offered: true },
+  );
+});
+
+test("an ask read to its start offers earlier messages again once it is opened anew", async () => {
+  fakeActPort({
+    [ACT_KIND.POOL_ROWS_FOLLOW]: () => heldUntilClosed(() => undefined),
+    [ACT_KIND.POOL_ROWS_OLDER]: () => Promise.resolve({ more: false }),
+  });
+  holding({
+    [ITEM.id]: { rows: [message("opener", 1)] },
+    [OTHER]: { rows: [message("other", 2, { itemId: OTHER })] },
+  });
+  const draws: ItemThreadRows[] = [];
+
+  await drawnFor(ITEM.id, draws);
+  await act(async () => draws.at(-1)?.older.load?.());
+  await settleQueries();
+  const wholeHere = draws.at(-1)?.older.load === undefined;
+  await drawnFor(OTHER, draws);
+  await drawnFor(ITEM.id, draws);
+
+  assert.deepEqual(
+    { wholeHere, offeredAgain: draws.at(-1)?.older.load !== undefined },
+    { wholeHere: true, offeredAgain: true },
   );
 });
