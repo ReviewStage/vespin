@@ -5,6 +5,7 @@ import type { CommentThreadRow } from "./description-comment-reads.js";
 import type { DescriptionDraft } from "./description-drafts.js";
 import type { PlacedInboxRow } from "./inbox-collections.js";
 import type { ThreadMessage } from "./inbox-messages.js";
+import type { DrawnPinnedThread } from "./manager-pins-pool.js";
 import type { DrawnManagerThread } from "./manager-threads-pool.js";
 import type { PooledMessage } from "./messages-pool.js";
 import type { PooledPage } from "./pages-kept.js";
@@ -17,6 +18,7 @@ export const POOL_KIND = {
   DESCRIPTION_DRAFT: "descriptionDraft",
   TURN: "turn",
   MANAGER_THREAD: "managerThread",
+  MANAGER_PIN: "managerPin",
   TRANSCRIPT_HEAD: "transcriptHead",
   TASK_RECORD: "taskRecord",
   COMMENT_THREAD: "commentThread",
@@ -31,7 +33,6 @@ export const POOL_INDEX = {
   THREAD: "thread",
   ITEM: "item",
   CHAT: "chat",
-  PINNED: "pinned",
   ATTENTION: "attention",
   WHOLE: "whole",
   PAGE: "page",
@@ -44,6 +45,7 @@ export interface PoolKindRows {
   readonly [POOL_KIND.DESCRIPTION_DRAFT]: DescriptionDraft;
   readonly [POOL_KIND.TURN]: PooledTurn;
   readonly [POOL_KIND.MANAGER_THREAD]: DrawnManagerThread;
+  readonly [POOL_KIND.MANAGER_PIN]: DrawnPinnedThread;
   readonly [POOL_KIND.TRANSCRIPT_HEAD]: TranscriptHeadRow;
   readonly [POOL_KIND.TASK_RECORD]: Task;
   readonly [POOL_KIND.COMMENT_THREAD]: CommentThreadRow;
@@ -79,7 +81,7 @@ const inboxMessageKey = Schema.Struct({
 
 const messageKey = Schema.Struct({
   kind: Schema.Literal(POOL_KIND.MESSAGE),
-  index: Schema.Literals([POOL_INDEX.ITEM, POOL_INDEX.CHAT, POOL_INDEX.THREAD, POOL_INDEX.PINNED]),
+  index: Schema.Literals([POOL_INDEX.ITEM, POOL_INDEX.CHAT, POOL_INDEX.THREAD]),
   value: Schema.NonEmptyString,
 });
 
@@ -92,6 +94,12 @@ const descriptionDraftKey = Schema.Struct({
 const managerThreadKey = Schema.Struct({
   kind: Schema.Literal(POOL_KIND.MANAGER_THREAD),
   index: Schema.Literal(POOL_INDEX.WHOLE),
+  value: Schema.NonEmptyString,
+});
+
+const managerPinKey = Schema.Struct({
+  kind: Schema.Literal(POOL_KIND.MANAGER_PIN),
+  index: Schema.Literal(POOL_INDEX.AGENT),
   value: Schema.NonEmptyString,
 });
 
@@ -125,6 +133,7 @@ const poolRowsKeySchema = Schema.Union([
   messageKey,
   descriptionDraftKey,
   managerThreadKey,
+  managerPinKey,
   transcriptHeadKey,
   taskRecordKey,
   commentThreadKey,
@@ -143,6 +152,7 @@ export const poolRowsFollowSchema = Schema.Union([
   Schema.Struct({ ...messageKey.fields, shows: Schema.optional(shownSchema) }),
   descriptionDraftKey,
   Schema.Struct({ ...managerThreadKey.fields, shows: Schema.optional(shownSchema) }),
+  Schema.Struct({ ...managerPinKey.fields, shows: Schema.optional(shownSchema) }),
   transcriptHeadKey,
   taskRecordKey,
   commentThreadKey,

@@ -3,8 +3,7 @@ import { Schema } from "effect";
 
 export type ThreadKey =
   | { readonly kind: typeof THREAD_KEY.ITEM; readonly itemId: string }
-  | { readonly kind: typeof THREAD_KEY.CHAT; readonly agentId: string; readonly root?: string }
-  | { readonly kind: typeof THREAD_KEY.PINNED; readonly agentId: string };
+  | { readonly kind: typeof THREAD_KEY.CHAT; readonly agentId: string; readonly root?: string };
 
 const gapSchema = Schema.Struct({ below: Schema.Number, above: Schema.Number });
 
@@ -20,7 +19,6 @@ function byKeySchema<Value extends Schema.Top>(value: Value) {
         roots: Schema.Record(Schema.String, value),
       }),
     ),
-    pinned: Schema.Record(Schema.String, value),
   });
 }
 
@@ -36,12 +34,11 @@ interface ByKey<Value> {
   readonly chat: Readonly<
     Record<string, { readonly top?: Value; readonly roots: Readonly<Record<string, Value>> }>
   >;
-  readonly pinned: Readonly<Record<string, Value>>;
 }
 
 export const NO_MARKS: MessageMarks = {
-  cursors: { item: {}, chat: {}, pinned: {} },
-  gaps: { item: {}, chat: {}, pinned: {} },
+  cursors: { item: {}, chat: {} },
+  gaps: { item: {}, chat: {} },
 };
 
 export const decodeMarks = Schema.decodeUnknownOption(messageMarksSchema);
@@ -60,8 +57,6 @@ function keptOf<Value>(byKey: ByKey<Value>, key: ThreadKey): Value | undefined {
   switch (key.kind) {
     case THREAD_KEY.ITEM:
       return byKey.item[key.itemId];
-    case THREAD_KEY.PINNED:
-      return byKey.pinned[key.agentId];
     case THREAD_KEY.CHAT: {
       const chat = byKey.chat[key.agentId];
 
@@ -78,8 +73,6 @@ function keptWith<Value>(
   switch (key.kind) {
     case THREAD_KEY.ITEM:
       return { ...byKey, item: withEntry(byKey.item, key.itemId, value) };
-    case THREAD_KEY.PINNED:
-      return { ...byKey, pinned: withEntry(byKey.pinned, key.agentId, value) };
     case THREAD_KEY.CHAT: {
       const { top, roots } = byKey.chat[key.agentId] ?? { roots: {} };
 
@@ -104,7 +97,6 @@ function keptWithoutHome<Value>(byKey: ByKey<Value>, key: ThreadKey): ByKey<Valu
   return {
     ...byKey,
     chat: withEntry(byKey.chat, key.agentId, undefined),
-    pinned: withEntry(byKey.pinned, key.agentId, undefined),
   };
 }
 

@@ -220,7 +220,7 @@ interface CacheGenerations {
   readonly settleCacheClaims?: () => Promise<void>;
 }
 
-const RETIRED_STORED = ["inboxItem"] as const;
+const RETIRED_STORED = ["inboxItem", "pin"] as const;
 
 export const KEPT_KINDS = { EVERY: "every" } as const;
 

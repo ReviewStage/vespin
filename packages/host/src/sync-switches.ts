@@ -7,13 +7,13 @@ import { INBOX_MESSAGE } from "./inbox-messages.js";
 export const SWITCHED_STORED = {
   TASK_RECORD: { name: "taskRecord", version: 1 },
   MESSAGE: { name: "message", version: 3 },
-  PIN: { name: "pin", version: 1 },
   PAGE: { name: "page", version: 1 },
   COMMENT_THREAD: { name: "commentThread", version: 1 },
   PLAN: { name: "plan", version: 1 },
   AGENT: { name: "agent", version: 1 },
   TURN: { name: "turn", version: 1 },
   MANAGER_THREAD: { name: "managerThread", version: 1 },
+  MANAGER_PIN: { name: "managerPin", version: 1 },
   TRANSCRIPT_HEAD: { name: "transcriptHead", version: 1 },
 } as const satisfies Record<string, StoredKind>;
 
@@ -27,8 +27,8 @@ const FAMILY_STORED = {
   ],
   [SYNC_FAMILY.MESSAGES.switch]: [
     SWITCHED_STORED.MESSAGE,
-    SWITCHED_STORED.PIN,
     SWITCHED_STORED.MANAGER_THREAD,
+    SWITCHED_STORED.MANAGER_PIN,
   ],
   [SYNC_FAMILY.TRANSCRIPTS.switch]: [SWITCHED_STORED.TURN, SWITCHED_STORED.TRANSCRIPT_HEAD],
 } as const satisfies Record<SyncSwitch, readonly StoredKind[]>;
