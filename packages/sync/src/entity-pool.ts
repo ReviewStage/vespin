@@ -578,7 +578,10 @@ function unreadFromDisk<Row extends object, Change>(
     if (byKeys === undefined) return Effect.succeed(new Set(unloaded));
 
     return Effect.map(rows.synced.read(byKeys(unloaded)), (loaded) => {
-      if (loaded === undefined) return new Set(unloaded);
+      if (loaded === undefined) {
+        return new Set(unloaded.filter((key) => rows.synced.row(key) === undefined));
+      }
+
       rows.synced.adopt(unloaded.flatMap((key) => loaded.get(key) ?? []));
 
       return new Set<string>();
