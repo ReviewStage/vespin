@@ -41,6 +41,8 @@ const DEVICE_AGENTS: keyof HostedContract = "deviceAgents";
 
 const TASK_FILES: keyof HostedContract = "taskFiles";
 const PAGE_FRAME: keyof HostedContract["taskFiles"] = "pageFrame";
+const AGENT_PAGES: keyof HostedContract = "agentPages";
+const AGENT_PAGE_FRAME: keyof HostedContract["agentPages"] = "frame";
 
 const RELEASED_UNNAMED: ReadonlyMap<string, ReadonlySet<string>> = new Map<
   keyof HostedContract,
@@ -132,6 +134,7 @@ function servedUnnamed(path: readonly string[], request: Request): boolean {
 
   return (
     (resource === TASK_FILES && procedure === PAGE_FRAME) ||
+    (resource === AGENT_PAGES && procedure === AGENT_PAGE_FRAME) ||
     RELEASED_UNNAMED.get(resource)?.has(procedure) === true
   );
 }
