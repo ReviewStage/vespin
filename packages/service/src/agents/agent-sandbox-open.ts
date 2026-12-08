@@ -37,6 +37,7 @@ import { DateTime, Duration, Effect, Option, Predicate, Ref, Schedule } from "ef
 import { bookSandboxUsageCheck } from "../billing/usage-queues.js";
 import { afterResponse } from "../http/after-response.js";
 import { AgentImage, type AgentSnapshotSource } from "./coder-host/agent-image.js";
+import { LAUNCH_STEP, launchStepTimed } from "./machine/launch-steps.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
 import { sandboxHome } from "./sandbox-home.js";
 import { LINK_SANDBOX_STATE_FOLDER } from "./sandbox-state-folder.js";
@@ -449,6 +450,7 @@ const createdFrom = (
 ): Effect.Effect<OpenedAgentSandbox, SandboxError, Sandbox | DatabaseServices> =>
   Effect.gen(function* () {
     const api = yield* Sandbox;
+    const stepAnnotations = { agentId: of.agentId, provider: api.provider };
 
     const open = (recorded: string | undefined, label = mintedSandboxName()) => {
       const id = recorded === undefined ? undefined : providerIdOf(api, recorded);
@@ -463,7 +465,11 @@ const createdFrom = (
           ...(of.vcpus === undefined ? undefined : { vcpus: of.vcpus }),
           env: SANDBOX_ENV,
         })
-        .pipe(Effect.flatMap((got) => providerAnswered(api, got)));
+        .pipe(
+          launchStepTimed(LAUNCH_STEP.SANDBOX_OPENED),
+          Effect.annotateLogs(stepAnnotations),
+          Effect.flatMap((got) => providerAnswered(api, got)),
+        );
     };
 
     const ask = {
@@ -484,7 +490,10 @@ const createdFrom = (
       ),
     );
 
-    yield* hostNameResolved(api, opened.sandbox);
+    yield* hostNameResolved(api, opened.sandbox).pipe(
+      launchStepTimed(LAUNCH_STEP.HOST_NAME),
+      Effect.annotateLogs(stepAnnotations),
+    );
 
     if (opened.created) yield* createdRecorded(api, of.agentId, opened.instanceId, replaced);
 

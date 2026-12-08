@@ -48,6 +48,7 @@ import {
 import { DEFAULT_SANDBOX_PROVIDER } from "@repo/wire";
 import {
   Brand,
+  Clock,
   type Context,
   DateTime,
   Duration,
@@ -141,6 +142,7 @@ import {
   type SandboxSetup,
 } from "./agent-machine.js";
 import { runsOnHostVm } from "./in-sandbox.js";
+import { LAUNCH_STEP, launchStepsSummed, launchStepTimed } from "./launch-steps.js";
 import {
   copyUploaded,
   phoneAudioAsk,
@@ -996,7 +998,9 @@ export function sandboxMachine(
         yield* (
           checkout === undefined
             ? workspaceHanded(opened)
-            : checkedOutIn(context, later, checkout, attempt.from, opened)
+            : checkedOutIn(context, later, checkout, attempt.from, opened).pipe(
+                launchStepTimed(LAUNCH_STEP.CHECKOUT),
+              )
         ).pipe(Effect.tapError(() => setUpFailedDeleted(opened.name)));
       }
 
@@ -1154,6 +1158,7 @@ export function sandboxMachine(
 
     open: (ask, use) =>
       Effect.gen(function* () {
+        const startedAt = yield* Clock.currentTimeMillis;
         const sandboxName = yield* settledSandboxName(ask.session, ask.agent.id);
         yield* recordedSandboxBooting(ask.agent.id, sandboxName);
         yield* recordedBootStep(ask.agent.id, BOOT_STEP.SANDBOX);
@@ -1184,7 +1189,11 @@ export function sandboxMachine(
           { concurrency: "unbounded" },
         );
 
-        if (created) yield* agentRepositoryCopyStarted(agent.id, agent.userId, ask.session);
+        if (created) {
+          yield* agentRepositoryCopyStarted(agent.id, agent.userId, ask.session).pipe(
+            launchStepTimed(LAUNCH_STEP.REPOSITORY_COPY_START),
+          );
+        }
 
         const repositorySandbox = checkoutIn({ name, running });
 
@@ -1196,17 +1205,21 @@ export function sandboxMachine(
 
         yield* recordedBootStep(agent.id, BOOT_STEP.AGENT);
 
-        return yield* use(
-          {
-            place: sandboxPlace(ask.session, name, running),
-            name: nameOfSandbox(name),
-            checkoutPath: SANDBOX_LAYOUT.checkoutPath,
-            finishCheckout,
-            path: created ? LAUNCH_PATH_OF[from] : LAUNCH_PATH.RESUMED,
-          },
-          beside,
+        return yield* launchStepsSummed(
+          startedAt,
+          use(
+            {
+              place: sandboxPlace(ask.session, name, running),
+              name: nameOfSandbox(name),
+              checkoutPath: SANDBOX_LAYOUT.checkoutPath,
+              finishCheckout,
+              path: created ? LAUNCH_PATH_OF[from] : LAUNCH_PATH.RESUMED,
+            },
+            beside,
+          ),
         );
       }).pipe(
+        Effect.annotateLogs({ agentId: ask.agent.id, provider: api.provider }),
         Effect.tapError(() =>
           withRecordedSandbox(ask.session, (sandboxName) => recordedSandboxBootFailed(sandboxName)),
         ),
@@ -1244,7 +1257,9 @@ export function sandboxMachine(
             .exitCode !== 0;
 
         if (created || remade) {
-          yield* agentRepositoryCopyStarted(agent.id, agent.userId, found.session);
+          yield* agentRepositoryCopyStarted(agent.id, agent.userId, found.session).pipe(
+            launchStepTimed(LAUNCH_STEP.REPOSITORY_COPY_START),
+          );
         }
 
         return {
@@ -1253,6 +1268,7 @@ export function sandboxMachine(
           setUpDue: remade,
         };
       }).pipe(
+        Effect.annotateLogs({ agentId: agent.id, provider: api.provider }),
         Effect.tapError(() =>
           withRecordedSandbox(found.session, (sandboxName) =>
             recordedSandboxBootFailed(sandboxName),
@@ -1282,7 +1298,7 @@ export function sandboxMachine(
               mode: RUNNER_UPLOAD_MODE,
             })),
           );
-        }).pipe(Effect.withSpan("web/uploadRunner"));
+        }).pipe(launchStepTimed(LAUNCH_STEP.RUNNER_UPLOAD), Effect.withSpan("web/uploadRunner"));
 
         const started = Effect.gen(function* () {
           yield* Effect.all([launch.started ?? Effect.void, uploaded], {
@@ -1295,7 +1311,10 @@ export function sandboxMachine(
               command: "sudo",
               args: ["-n", "bash", "-c", readyScript()],
             })
-            .pipe(Effect.withSpan("web/readyRunnerSandbox"));
+            .pipe(
+              launchStepTimed(LAUNCH_STEP.READY_SCRIPT),
+              Effect.withSpan("web/readyRunnerSandbox"),
+            );
 
           if (readied.exitCode !== 0) return yield* new SandboxUnavailable({ detail: NOT_READIED });
 
@@ -1313,7 +1332,7 @@ export function sandboxMachine(
                 ...launch.env,
               },
             })
-            .pipe(Effect.withSpan("web/startRunner"));
+            .pipe(launchStepTimed(LAUNCH_STEP.RUNNER_START), Effect.withSpan("web/startRunner"));
         });
 
         const [readyExit, commandId] = yield* Effect.all([Effect.exit(launch.ready), started], {
@@ -1348,6 +1367,7 @@ export function sandboxMachine(
 
           yield* recordedSandboxBooted(launch.name);
         }).pipe(
+          launchStepTimed(LAUNCH_STEP.FIRST_LINES),
           Effect.withSpan("web/handRunnerFirstLines"),
           Effect.tapError(() =>
             Effect.ignore(Effect.andThen(api.kill(place, commandId), launch.abandon(ready))),
@@ -1355,7 +1375,11 @@ export function sandboxMachine(
         );
 
         return { handle, ready };
-      }).pipe(Effect.tapError(() => recordedSandboxBootFailed(launch.name))),
+      }).pipe(
+        launchStepTimed(LAUNCH_STEP.LAUNCH),
+        Effect.annotateLogs({ agentId: launch.agentId, provider: api.provider }),
+        Effect.tapError(() => recordedSandboxBootFailed(launch.name)),
+      ),
   };
 }
 
