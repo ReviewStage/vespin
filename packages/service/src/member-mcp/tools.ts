@@ -68,6 +68,7 @@ import {
   integrationProviderSchema,
   integrationRenameRequestSchema,
 } from "@repo/features/integration-wire";
+import { LATER_FILTER } from "@repo/features/later-model";
 import { MCP_ACCESS_TOKEN_MINUTES, mcpClientIdSchema } from "@repo/features/mcp-client-wire";
 import { MEMBER_MCP_TOOL, type MemberMcpToolName } from "@repo/features/member-mcp-tool";
 import { MEMORY_BOUNDS, memoryIdSchema } from "@repo/features/memory-wire";
@@ -418,6 +419,7 @@ import {
   renameIntegrationAsMember,
   revokeMcpClientAsMember,
 } from "./integrations.js";
+import { listLaterAsMember, remindMessageAsMember, saveMessageAsMember } from "./later.js";
 import {
   MARK_FILES_VIEWED_FIELDS,
   READ_PULL_REQUEST_FIELDS,
@@ -3274,6 +3276,103 @@ const REMIND_THREAD_TOOL = memberMcpTool({
     ),
 });
 
+const LATER_MESSAGE_ID_CHARS = 200;
+
+const LaterMessageInputFields = {
+  messageId: describeWire(
+    Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(LATER_MESSAGE_ID_CHARS)),
+    `The message's id, as ${MEMBER_MCP_TOOL.READ_INBOX} answers it on each message of a thread.`,
+  ),
+  threadId: Schema.optionalKey(
+    describeWire(
+      wireUuidSchema,
+      `The inbox thread the message is in, as ${MEMBER_MCP_TOOL.READ_INBOX} answered it; ` +
+        "leave it out for a message of a Manager's chat.",
+    ),
+  ),
+  agentId: Schema.optionalKey(
+    describeWire(
+      wireUuidSchema,
+      "The Manager whose chat holds the message; leave it out for a message of an inbox thread.",
+    ),
+  ),
+};
+
+const RemindMessageInputSchema = Schema.Struct({
+  ...LaterMessageInputFields,
+  at: describeWire(
+    Schema.NullOr(dateTimeSchema),
+    "When the reminder comes due, as a time with its offset, such as 2026-10-20T09:00-07:00, " +
+      "in the member's own zone where you know it; null to end a reminder set before, leaving " +
+      "the message saved.",
+  ),
+});
+
+const REMIND_MESSAGE_TOOL = memberMcpTool({
+  name: MEMBER_MCP_TOOL.REMIND_MESSAGE,
+  description:
+    "Set a reminder on one message for the member alone, as Remind me about this does in the " +
+    "window: the message joins their Later list, and once the time comes it stands overdue " +
+    "there until they complete it, change it, or end it. Reading the message settles nothing. " +
+    "A reminder set again replaces the one before. Name the message by its id and either its " +
+    "inbox thread or its Manager. No agent hears of it. Answers `accepted` with the Later " +
+    "item, or `rejected` and why.",
+  input: RemindMessageInputSchema,
+  annotations: IDEMPOTENT_CHANGE,
+  run: ({ at, ...message }) =>
+    Effect.flatMap(AdmittedMember, (member) =>
+      remindMessageAsMember(member.userId, {
+        ...message,
+        at: at === null ? null : Date.parse(at),
+      }),
+    ),
+});
+
+const SaveMessageInputSchema = Schema.Struct({
+  ...LaterMessageInputFields,
+  saved: describeWire(
+    Schema.Boolean,
+    "true to save it for later; false to take it out of Later, its reminder with it.",
+  ),
+});
+
+const SAVE_MESSAGE_TOOL = memberMcpTool({
+  name: MEMBER_MCP_TOOL.SAVE_MESSAGE,
+  description:
+    "Save one message for later for the member alone, as Save for later does in the window, " +
+    "or take it out of their Later list. A message already in Later stays as it stands, its " +
+    "reminder kept. Name the message by its id and either its inbox thread or its Manager. No " +
+    "agent hears of it. Answers `accepted` with the Later item, or that it is no longer saved, " +
+    "or `rejected` and why.",
+  input: SaveMessageInputSchema,
+  annotations: IDEMPOTENT_CHANGE,
+  run: (asked) =>
+    Effect.flatMap(AdmittedMember, (member) => saveMessageAsMember(member.userId, asked)),
+});
+
+const ListLaterInputSchema = Schema.Struct({
+  filter: Schema.optionalKey(
+    describeWire(
+      Schema.Literals(Object.values(LATER_FILTER)),
+      "Only the items that stand so: overdue, upcoming, no-reminder (saved with none), or " +
+        "completed. Leave it out for every item not completed.",
+    ),
+  ),
+});
+
+const LIST_LATER_TOOL = memberMcpTool({
+  name: MEMBER_MCP_TOOL.LIST_LATER,
+  description:
+    "The member's Later list, across their workspaces: the messages they saved or set a " +
+    "reminder on, overdue first, then upcoming by due time, then saved with none. Each " +
+    "answers its id, where it stands, its times, and its message: its id, thread or " +
+    "Manager, writer, and opening words. Answers how many stand in each filter beside them.",
+  input: ListLaterInputSchema,
+  annotations: READ_ONLY,
+  run: ({ filter }) =>
+    Effect.flatMap(AdmittedMember, (member) => listLaterAsMember(member.userId, filter)),
+});
+
 const StartThreadInputSchema = Schema.Struct({
   agentId: AgentIdInputSchema.fields.agentId,
   title: Schema.optionalKey(
@@ -5507,6 +5606,9 @@ export const MEMBER_MCP_TOOLS: readonly MemberMcpTool[] = [
   MARK_THREAD_READ_TOOL,
   MARK_INBOX_READ_TOOL,
   REMIND_THREAD_TOOL,
+  REMIND_MESSAGE_TOOL,
+  SAVE_MESSAGE_TOOL,
+  LIST_LATER_TOOL,
   START_THREAD_TOOL,
   AGENT_PULL_REQUEST_ACTION_TOOL,
   READ_PULL_REQUEST_TOOL,

@@ -13,6 +13,7 @@ import { LATER_READ } from "@repo/features/later-live";
 import {
   LATER_SUBJECT,
   type LaterRow,
+  laterListedSchema,
   laterRemovedSchema,
   laterWrittenSchema,
 } from "@repo/features/later-wire";
@@ -126,6 +127,14 @@ const written = (answered: { readonly status: number; readonly answer: unknown }
   return Schema.decodeUnknownSync(laterWrittenSchema)(answered.answer).item;
 };
 
+const listedOf = (userId: string) =>
+  Effect.gen(function* () {
+    const answered = yield* asked(userId, HTTP_METHOD.GET, HOSTED_SERVICE_PATH.LATER);
+    assert.equal(answered.status, HOSTED_HTTP_STATUS.OK, JSON.stringify(answered.answer));
+
+    return Schema.decodeUnknownSync(laterListedSchema)(answered.answer).items.map(({ id }) => id);
+  });
+
 const statusOf = Effect.map((answered: { readonly status: number }) => answered.status);
 
 const liveLaterOf = (userId: string) =>
@@ -191,6 +200,8 @@ it.layer(getTestDB())("the account's Later items", (it) => {
         assert.equal(yield* statusOf(remove(owner, saved.id)), NOT_FOUND);
         assert.deepEqual(yield* liveLaterOf(owner), [onChat.id]);
         assert.deepEqual(yield* liveLaterOf(teammate), []);
+        assert.deepEqual(yield* listedOf(owner), [onChat.id]);
+        assert.deepEqual(yield* listedOf(teammate), []);
       }),
   );
 

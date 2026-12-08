@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { isDue, LATER_FILTER, laterList, nextDueAt } from "./later-model.js";
+import { isDue, LATER_FILTER, laterList, laterShown, nextDueAt } from "./later-model.js";
 
 const NOW = Date.UTC(2026, 11, 8, 14, 0);
 const HOUR = 60 * 60 * 1000;
@@ -57,4 +57,19 @@ test("a reminder is due from its own minute until it is completed, and the next 
   );
   assert.equal(nextDueAt(ITEMS, NOW), NOW + HOUR);
   assert.equal(nextDueAt(ITEMS, NOW + 25 * HOUR), undefined);
+});
+
+test("with no filter the open items show, due first, then upcoming, then saved, and never a completed one", () => {
+  assert.deepEqual(
+    laterShown(ITEMS, undefined, NOW).map((item) => item.name),
+    [
+      "due an hour ago",
+      "due now",
+      "in an hour",
+      "tomorrow, newer",
+      "tomorrow, older",
+      "saved last",
+      "saved first",
+    ],
+  );
 });

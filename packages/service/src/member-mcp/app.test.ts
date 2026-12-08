@@ -296,6 +296,18 @@ it.effect(
             MEMBER_MCP_TOOL.REMIND_THREAD,
             { threadId: rows.strangerItem, at: "2030-01-07T09:00-08:00" },
           ],
+          [
+            MEMBER_MCP_TOOL.REMIND_MESSAGE,
+            {
+              threadId: rows.strangerItem,
+              messageId: openAskOf(strangerAsk),
+              at: "2030-01-07T09:00-08:00",
+            },
+          ],
+          [
+            MEMBER_MCP_TOOL.SAVE_MESSAGE,
+            { threadId: rows.strangerItem, messageId: openAskOf(strangerAsk), saved: true },
+          ],
           [MEMBER_MCP_TOOL.START_THREAD, { agentId: rows.strangerAgent, text: "Approve it." }],
           [
             MEMBER_MCP_TOOL.AGENT_PULL_REQUEST_ACTION,
@@ -318,7 +330,34 @@ it.effect(
         ([name, args]) => call(name, args),
       );
 
+      const ownAsk = yield* readInboxItem(member.userId, rows.ownItem).pipe(
+        Effect.map((stored) => openAskOf(Option.getOrThrow(stored).item)),
+        Effect.provide(services),
+      );
+
+      const ownMessage = { threadId: rows.ownItem, messageId: ownAsk };
+      const at = "2030-01-07T09:00-08:00";
+
+      const later = () =>
+        Effect.map(call(MEMBER_MCP_TOOL.LIST_LATER, {}), ({ text }) => JSON.parse(text));
+
+      yield* call(MEMBER_MCP_TOOL.REMIND_MESSAGE, { ...ownMessage, at });
+      yield* call(MEMBER_MCP_TOOL.SAVE_MESSAGE, { ...ownMessage, saved: true });
+      const reminded = yield* later();
+      yield* call(MEMBER_MCP_TOOL.SAVE_MESSAGE, { ...ownMessage, saved: false });
+      const unsaved = yield* later();
+
       yield* Effect.promise(() => client.close());
+
+      assert.deepEqual(
+        reminded.items.map((item: { remindAt: string; subject: { messageId: string } }) => [
+          item.remindAt,
+          item.subject.messageId,
+        ]),
+        [[new Date(at).toISOString(), ownAsk]],
+        "saving a reminded message keeps its reminder",
+      );
+      assert.deepEqual(unsaved.items, []);
 
       assert.equal(unnamed.refused, true);
       assert.ok(
