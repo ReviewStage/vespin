@@ -5,44 +5,67 @@ import { beginSurfaceOpen, endSurfaceOpen, type SurfaceOpening } from "../surfac
 import { appStateQuery } from "../use-app-state.js";
 import { selectInboxStored } from "./use-inbox-items.js";
 
+export interface InboxOpenSlot {
+  opening: SurfaceOpening | undefined;
+  settled: boolean;
+}
+
 interface InboxOpenDrawn {
+  readonly slot: InboxOpenSlot;
   readonly shown: boolean;
   readonly landed: boolean;
+  readonly waiting: boolean;
   readonly rows: number;
   readonly subject: string;
 }
 
-export function useInboxOpenSpan({ shown, landed, rows, subject }: InboxOpenDrawn): void {
+export function inboxOpenSlot(): InboxOpenSlot {
+  return { opening: undefined, settled: false };
+}
+
+export function useInboxOpenSpan({
+  slot,
+  shown,
+  landed,
+  waiting,
+  rows,
+  subject,
+}: InboxOpenDrawn): void {
   const { data: stored } = useQuery({ ...appStateQuery, select: selectInboxStored });
   const lean = stored === true;
-  const opening = useRef<SurfaceOpening | undefined>(undefined);
-  const ended = useRef(false);
-  const drawnNow = useRef({ lean, landed, rows, subject });
-  drawnNow.current = { lean, landed, rows, subject };
+  const drawnNow = useRef({ lean, waiting, subject });
+  drawnNow.current = { lean, waiting, subject };
 
   useEffect(() => {
-    if (!shown || opening.current !== undefined) return;
+    if (!shown || slot.settled || slot.opening !== undefined) return;
     const drawn = drawnNow.current;
-    const heldSome = drawn.landed || drawn.rows > 0;
 
-    opening.current = beginSurfaceOpen(
+    slot.opening = beginSurfaceOpen(
       {
         family: SURFACE_FAMILY.MESSAGES,
         kind: SURFACE_KIND.INBOX,
-        heldSome: drawn.lean || heldSome,
+        heldSome: drawn.lean || !drawn.waiting,
         heldNewest: drawn.lean,
-        placeholder: heldSome ? SURFACE_PLACEHOLDER.NONE : SURFACE_PLACEHOLDER.SKELETON,
+        placeholder: drawn.waiting ? SURFACE_PLACEHOLDER.SKELETON : SURFACE_PLACEHOLDER.NONE,
         switched: drawn.lean,
       },
       drawn.subject,
     );
-  }, [shown]);
+  }, [slot, shown]);
 
   useEffect(() => {
-    const standing = opening.current;
+    const standing = slot.opening;
 
-    if (standing === undefined || ended.current || !landed) return;
-    ended.current = true;
-    endSurfaceOpen(standing, rows);
-  }, [landed, rows, shown]);
+    if (standing === undefined || slot.settled) return;
+
+    if (!shown) {
+      slot.settled = true;
+
+      return;
+    }
+
+    if (!landed) return;
+    slot.settled = true;
+    endSurfaceOpen({ ...standing, start: { ...standing.start, switched: lean } }, rows);
+  }, [slot, shown, landed, lean, rows]);
 }

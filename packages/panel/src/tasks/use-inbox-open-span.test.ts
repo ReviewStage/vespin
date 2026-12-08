@@ -16,7 +16,7 @@ import type { PanelSpan } from "../panel-spans.js";
 import { installSurfaceOpenRecorder } from "../surface-open-span.js";
 import { signedInAs } from "../testing/app-state.js";
 import { testQueryClientNow, withQueryClient, writeAppState } from "../testing/copy-feedback.js";
-import { useInboxOpenSpan } from "./use-inbox-open-span.js";
+import { inboxOpenSlot, useInboxOpenSpan } from "./use-inbox-open-span.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -49,10 +49,40 @@ function Opening(drawn: Parameters<typeof useInboxOpenSpan>[0]): null {
   return null;
 }
 
+function recording(): PanelSpan[] {
+  const recorded: PanelSpan[] = [];
+  uninstall = installSurfaceOpenRecorder((span) => recorded.push(span), SURFACE_PLATFORM.WEB);
+  vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((frame) => {
+    frame(performance.now());
+
+    return 0;
+  });
+
+  return recorded;
+}
+
+function storedAs(stored: boolean): void {
+  writeAppState({
+    ...signedInAs(ACCOUNT),
+    [LIVE_READ.INBOX_ITEMS]: stored ? { rows: NO_ROWS, stored: true } : { rows: NO_ROWS },
+  });
+}
+
+async function draw(
+  key: string,
+  drawn: Omit<Parameters<typeof useInboxOpenSpan>[0], "subject">,
+): Promise<void> {
+  root ??= createRoot(globalThis.document.createElement("div"));
+  await act(async () => {
+    root?.render(withQueryClient(createElement(Opening, { key, ...drawn, subject: ACCOUNT.id })));
+  });
+}
+
 test.each([
   {
     keeping: "kept on the device",
-    stored: true,
+    storedAtOpen: true,
+    storedAtLanding: true,
     attributes: {
       source: SURFACE_SOURCE.LOCAL,
       placeholder: SURFACE_PLACEHOLDER.SKELETON,
@@ -60,8 +90,19 @@ test.each([
     },
   },
   {
+    keeping: "kept on the device with nothing kept yet",
+    storedAtOpen: false,
+    storedAtLanding: true,
+    attributes: {
+      source: SURFACE_SOURCE.NETWORK,
+      placeholder: SURFACE_PLACEHOLDER.SKELETON,
+      switched: true,
+    },
+  },
+  {
     keeping: "read whole from the service",
-    stored: false,
+    storedAtOpen: false,
+    storedAtLanding: false,
     attributes: {
       source: SURFACE_SOURCE.NETWORK,
       placeholder: SURFACE_PLACEHOLDER.SKELETON,
@@ -70,39 +111,47 @@ test.each([
   },
 ])(
   "an Inbox opened empty and $keeping times its open once its rows land, saying where they came from and that a skeleton stood first",
-  async ({ stored, attributes }) => {
-    const recorded: PanelSpan[] = [];
-    uninstall = installSurfaceOpenRecorder((span) => recorded.push(span), SURFACE_PLATFORM.WEB);
-    vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((frame) => {
-      frame(performance.now());
-
-      return 0;
-    });
-
-    writeAppState({
-      ...signedInAs(ACCOUNT),
-      [LIVE_READ.INBOX_ITEMS]: stored ? { rows: NO_ROWS, stored: true } : { rows: NO_ROWS },
-    });
-
-    const drawn = { shown: true, subject: ACCOUNT.id };
-    root = createRoot(globalThis.document.createElement("div"));
-    await act(async () => {
-      root?.render(withQueryClient(createElement(Opening, { ...drawn, landed: false, rows: 0 })));
-    });
-    await act(async () => {
-      root?.render(withQueryClient(createElement(Opening, { ...drawn, landed: true, rows: 3 })));
-    });
-
-    const told = recorded.map((span) => span.attributes());
+  async ({ storedAtOpen, storedAtLanding, attributes }) => {
+    const recorded = recording();
+    const slot = inboxOpenSlot();
+    storedAs(storedAtOpen);
+    await draw("feed", { slot, shown: true, landed: false, waiting: true, rows: 0 });
+    storedAs(storedAtLanding);
+    await draw("feed", { slot, shown: true, landed: true, waiting: false, rows: 3 });
 
     assert.deepEqual(
-      told.map((each) => ({
-        source: each?.[SURFACE_OPEN_ATTRIBUTE.SOURCE],
-        placeholder: each?.[SURFACE_OPEN_ATTRIBUTE.PLACEHOLDER],
-        switched: each?.[SURFACE_OPEN_ATTRIBUTE.SWITCH],
-        rows: each?.[SURFACE_OPEN_ATTRIBUTE.ROWS],
-      })),
+      recorded.map((span) => {
+        const each = span.attributes();
+
+        return {
+          source: each?.[SURFACE_OPEN_ATTRIBUTE.SOURCE],
+          placeholder: each?.[SURFACE_OPEN_ATTRIBUTE.PLACEHOLDER],
+          switched: each?.[SURFACE_OPEN_ATTRIBUTE.SWITCH],
+          rows: each?.[SURFACE_OPEN_ATTRIBUTE.ROWS],
+        };
+      }),
       [{ ...attributes, rows: 3 }],
     );
   },
 );
+
+test("an Inbox laid out afresh while it stays open times no second open", async () => {
+  const recorded = recording();
+  const slot = inboxOpenSlot();
+  storedAs(true);
+  await draw("first", { slot, shown: true, landed: true, waiting: false, rows: 3 });
+  await draw("afresh", { slot, shown: true, landed: true, waiting: false, rows: 3 });
+
+  assert.equal(recorded.length, 1);
+});
+
+test("an Inbox hidden before its rows land times no open", async () => {
+  const recorded = recording();
+  const slot = inboxOpenSlot();
+  storedAs(true);
+  await draw("feed", { slot, shown: true, landed: false, waiting: true, rows: 0 });
+  await draw("feed", { slot, shown: false, landed: false, waiting: true, rows: 0 });
+  await draw("feed", { slot, shown: false, landed: true, waiting: false, rows: 3 });
+
+  assert.equal(recorded.length, 0);
+});
