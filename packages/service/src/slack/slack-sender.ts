@@ -6,9 +6,13 @@ import { Effect } from "effect";
 import { listMembers } from "../accounts/workspace-members.js";
 import { deploymentOrigin } from "../deployment-origin.js";
 import { managerFacePictureUrl } from "./manager-face-picture-app.js";
-import type { SlackSender } from "./slack-bot.js";
 
 const SLACK_SENDER_NAME_CHARS = 80;
+
+export interface SlackSender {
+  readonly name: string;
+  readonly iconUrl?: string;
+}
 
 function nameKey(name: string): string {
   return name.trim().toLowerCase().split(/\s+/u).join(" ");

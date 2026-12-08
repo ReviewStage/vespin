@@ -10,10 +10,23 @@ import {
   linkSlackInstallation,
   saveSlackBotToken,
 } from "@repo/database/models/slack-installation-store";
+import {
+  createSlackManagerApp,
+  installSlackManagerApp,
+} from "@repo/database/models/slack-manager-app-store";
 import { member, organization, user } from "@repo/database/schemas/auth";
-import { getTestDB, openWorkspace } from "@repo/database/testing";
+import { getTestDB, openManagerAgent, openWorkspace } from "@repo/database/testing";
 import { HOSTED_API_ERROR } from "@repo/features";
-import { ConfigProvider, DateTime, Effect, Layer, Option, Redacted, Result } from "effect";
+import {
+  ConfigProvider,
+  DateTime,
+  Effect,
+  Layer,
+  Option,
+  Predicate,
+  Redacted,
+  Result,
+} from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { NO_GITHUB } from "../testing/github-app-fake.js";
 import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "../testing/integration-connect.js";
@@ -88,7 +101,95 @@ const openConnectedWorkspace = (userId: string) =>
     return id;
   });
 
+const recordingSlack = (bearers: (string | undefined)[], bodies: URLSearchParams[]) =>
+  slackBotFromEnvironment.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        Layer.succeed(
+          HttpClient.HttpClient,
+          HttpClient.make((request) =>
+            Effect.sync(() => {
+              bearers.push(request.headers.authorization);
+
+              if (Predicate.isTagged(request.body, "Uint8Array")) {
+                bodies.push(new URLSearchParams(new TextDecoder().decode(request.body.body)));
+              }
+
+              return HttpClientResponse.fromWeb(request, Response.json({ ok: true, ...POSTED }));
+            }),
+          ),
+        ),
+        integrationConnectOf(() => CONNECTOR_ASKED_NOTHING),
+        ConfigProvider.layer(
+          ConfigProvider.fromUnknown({ [PROVIDER_KEY_ENCRYPTION_ENVIRONMENT.KEYS]: RING_VARIABLE }),
+        ),
+      ),
+    ),
+  );
+
+const saveWorkspaceBot = (organizationId: string, token: string, scopes: readonly string[]) =>
+  saveSlackBotToken(Result.getOrThrow(parseKeyRing(Redacted.make(RING_VARIABLE))), {
+    organizationId,
+    teamId: "T0001",
+    token: Redacted.make(token),
+    botUserId: "U0BOT",
+    botId: "B0BOT",
+    appId: "A0APP",
+    scopes,
+    enterpriseId: null,
+    isEnterpriseInstall: false,
+  });
+
 it.layer(getTestDB())("the Slack bot", (it) => {
+  it.effect("sends a Manager's message on its own app's token, under that app's own name", () => {
+    const bearers: (string | undefined)[] = [];
+    const bodies: URLSearchParams[] = [];
+
+    return Effect.gen(function* () {
+      const owner = yield* openAccount(`${randomUUID()}@app.test`);
+      const workspace = yield* openConnectedWorkspace(owner);
+      yield* joinWorkspace(workspace, owner);
+      yield* saveWorkspaceBot(workspace, "xoxb-shared", ["chat:write", "chat:write.customize"]);
+      const manager = yield* openManagerAgent(owner, workspace);
+      const ring = Result.getOrThrow(parseKeyRing(Redacted.make(RING_VARIABLE)));
+      const app = { organizationId: workspace, agentId: manager.id, appId: "A0MANAGER" };
+
+      yield* createSlackManagerApp(ring, {
+        ...app,
+        teamId: "T0001",
+        clientId: "1.2",
+        clientSecret: Redacted.make("client-secret-fixture"),
+        signingSecret: Redacted.make("signing-secret-fixture"),
+        createdByUserId: owner,
+      });
+
+      const sender = { name: "Someone else", iconUrl: "https://app.test/face.png" };
+      const { forAgent } = yield* SlackBot;
+      const shared = yield* forAgent(manager);
+      yield* shared.reply("C0001", "1.0", { ...CONTENT, sender });
+
+      yield* installSlackManagerApp(ring, {
+        ...app,
+        botToken: Redacted.make("xoxb-manager"),
+        botUserId: "U0MANAGER",
+        botId: "B0MANAGER",
+        scopes: ["chat:write"],
+      });
+
+      const own = yield* forAgent(manager);
+      yield* own.reply("C0001", "1.0", { ...CONTENT, sender });
+
+      assert.deepEqual(bearers, ["Bearer xoxb-shared", "Bearer xoxb-manager"]);
+      assert.deepEqual(
+        bodies.map((body) => [body.get("username"), body.get("icon_url")]),
+        [
+          ["Someone else", "https://app.test/face.png"],
+          [null, null],
+        ],
+      );
+    }).pipe(Effect.provide(recordingSlack(bearers, bodies)));
+  });
+
   it.effect(
     "calls Slack for each workspace on its own token, and for one holding none not at all",
     () => {
