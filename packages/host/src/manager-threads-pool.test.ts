@@ -330,6 +330,149 @@ function reply(id: string, seq: number, root: string): MessageRow {
 }
 
 it.effect(
+  "a thread draws the replies its row names, a reply landing later joins it once its row names it and redraws as it changes, and one whose row names a reply the device does not hold draws every reply it holds",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const held = yield* opened(file);
+
+      const threadsSaid = (rows: readonly DrawnManagerThread[]) =>
+        rows.map((row) => [row.root.id, ...row.replies.map((laid) => laid.id)].join()).join("|");
+
+      yield* held.answered({
+        threads: [
+          { ...thread("one", 3), shownIds: ["r2"] },
+          { ...thread("two", 6), shownIds: ["s2", "s-unheld"] },
+        ],
+        messages: [
+          message("one", 1),
+          reply("r1", 2, "one"),
+          reply("r2", 3, "one"),
+          message("two", 4),
+          reply("s1", 5, "two"),
+          reply("s2", 6, "two"),
+        ],
+        next: "10",
+      });
+      yield* held.drawnWhere((rows) => threadsSaid(rows) === "two,s1,s2|one,r2");
+
+      yield* held.answered({
+        threads: [{ ...thread("one", 7), shownIds: ["r2", "r3"] }],
+        messages: [reply("r3", 7, "one")],
+        next: "11",
+        past: "10",
+      });
+      yield* held.drawnWhere((rows) => threadsSaid(rows) === "one,r2,r3|two,s1,s2");
+
+      yield* held.answered({
+        threads: [],
+        messages: [{ ...reply("r3", 7, "one"), text: "edited" }],
+        next: "12",
+        past: "11",
+      });
+      yield* held.drawnWhere((rows) => rows[0]?.replies.at(-1)?.text === "edited");
+
+      yield* held.close;
+    }),
+);
+
+it.effect(
+  "a reopened thread whose row names a reply the device does not hold first draws settled with every reply it holds",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const first = yield* opened(file);
+
+      const threadsSaid = (rows: readonly DrawnManagerThread[]) =>
+        rows.map((row) => [row.root.id, ...row.replies.map((laid) => laid.id)].join()).join("|");
+
+      yield* first.answered({
+        threads: [{ ...thread("two", 3), shownIds: ["s2", "s-unheld"] }],
+        messages: [message("two", 1), reply("s1", 2, "two"), reply("s2", 3, "two")],
+        next: "10",
+      });
+      yield* first.drawnWhere((rows) => threadsSaid(rows) === "two,s1,s2");
+      yield* first.close;
+
+      const reopened = yield* opened(file);
+
+      const settled: Effect.Effect<readonly DrawnManagerThread[]> = Effect.flatMap(
+        reopened.drawnNext,
+        (drawn) => (drawn.painted ? settled : Effect.succeed(drawn.rows)),
+      );
+
+      assert.equal(threadsSaid(yield* settled), "two,s1,s2");
+
+      yield* reopened.close;
+    }),
+);
+
+it.effect("two Managers' threads under one chat id each draw their own replies once", () =>
+  Effect.gen(function* () {
+    const file = join(yield* folder, "pool.sqlite");
+    const held = yield* opened(file);
+    const other = "manager-b";
+
+    const threadsSaid = (rows: readonly DrawnManagerThread[]) =>
+      rows.map((row) => [row.root.id, ...row.replies.map((laid) => laid.id)].join()).join("|");
+
+    yield* held.answered({
+      threads: [
+        { ...thread("a", 2), rootId: "chat-shared" },
+        { ...thread("b", 4), agentId: other, rootId: "chat-shared", shownIds: ["b1"] },
+      ],
+      messages: [
+        { ...message("a", 1), chatId: "chat-shared" },
+        { ...message("a1", 2), threadRoot: "chat-shared" },
+        { ...message("b", 3), agentId: other, chatId: "chat-shared" },
+        { ...message("b1", 4), agentId: other, threadRoot: "chat-shared" },
+      ],
+      next: "10",
+    });
+    yield* held.drawnWhere((rows) => threadsSaid(rows) === "b,b1|a,a1");
+
+    yield* held.close;
+  }),
+);
+
+it.effect("a list reopened longer than one load's part draws every thread's reply", () =>
+  Effect.gen(function* () {
+    const file = join(yield* folder, "pool.sqlite");
+    const first = yield* opened(file);
+    const named = Array.from({ length: 150 }, (_, at) => `named-${at}`);
+    const whole = Array.from({ length: 25 }, (_, at) => `whole-${at}`);
+    const roots = [...named, ...whole];
+
+    yield* first.answered({
+      threads: [
+        ...named.map((root, at) => ({
+          ...thread(root, 2 * (roots.length - at)),
+          shownIds: [`${root}-reply`],
+        })),
+        ...whole.map((root, at) => thread(root, 2 * (whole.length - at))),
+      ],
+      messages: roots.flatMap((root, at) => [
+        message(root, 2 * at + 1),
+        reply(`${root}-reply`, 2 * at + 2, root),
+      ]),
+      next: "10",
+    });
+
+    const everyReply = (rows: readonly DrawnManagerThread[]) =>
+      rows.length === roots.length &&
+      rows.every((row) => row.replies.map((laid) => laid.id).join() === `${row.root.id}-reply`);
+
+    yield* first.drawnWhere(everyReply);
+    yield* first.close;
+
+    const reopened = yield* opened(file);
+
+    yield* reopened.drawnWhere(everyReply);
+    yield* reopened.close;
+  }),
+);
+
+it.effect(
   "a drawn thread carries its root and replies oldest first, a reply landing later joins it, and a thread whose root is not kept draws nothing",
   () =>
     Effect.gen(function* () {
