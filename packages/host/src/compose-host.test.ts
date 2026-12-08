@@ -27,6 +27,7 @@ import {
   Schema,
 } from "effect";
 import * as FileSystem from "effect/FileSystem";
+import { TestClock } from "effect/testing";
 import type { AccountSourceHost } from "./account-source.js";
 import { hostAssemblyLayer } from "./compose-host.js";
 import {
@@ -535,7 +536,7 @@ describe("the account's local database", () => {
   );
 
   it.effect(
-    "never sends a write waiting at a sign-out, and holds the next until the next sign-in's outbox stood",
+    "never sends a write waiting when the account's capabilities stop, and holds the next until they open again",
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -579,6 +580,44 @@ describe("the account's local database", () => {
           assert.deepEqual(renamesAs(service.requests), ["Invitations"]);
         }),
       ).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
+  );
+
+  it.effect("lets writes go unkept once one waited out a local database that never opens", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
+        const service = recordingHttpClient(answered(SERVICE.WRITTEN));
+        const openHeld = yield* heldOpen;
+
+        const launched = yield* tab(
+          stateRoot,
+          hostStandingBesideOpeningLayer,
+          service,
+          undefined,
+          openHeld,
+        );
+
+        yield* Context.get(launched.built, HostOpeningTag).begin;
+        yield* Deferred.await(openHeld.reached);
+
+        yield* Effect.forkScoped(
+          launched.acts.TASKS_RENAME({ taskId: INVITES.id, name: "Invites" }),
+        );
+
+        yield* settled(() => renamesAs(service.requests).length > 0);
+        assert.deepEqual(renamesAs(service.requests), []);
+
+        yield* TestClock.adjust("10 seconds");
+        yield* settled(() => renamesAs(service.requests).length > 0);
+
+        yield* Effect.forkScoped(
+          launched.acts.TASKS_RENAME({ taskId: INVITES.id, name: "Invitations" }),
+        );
+
+        yield* settled(() => renamesAs(service.requests).length > 1);
+        assert.deepEqual(renamesAs(service.requests), ["Invites", "Invitations"]);
+      }),
+    ).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
   );
 
   it.effect("draws a read held before a tab's kept workspaces stood from its kept copy", () =>

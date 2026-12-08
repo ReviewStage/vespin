@@ -438,9 +438,18 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     let outboxStood = yield* Deferred.make<boolean>();
 
-    const outboxWaited = Effect.suspend(() => Deferred.await(outboxStood)).pipe(
-      Effect.flatMap((standing) => (standing ? Effect.void : Effect.interrupt)),
-    );
+    const outboxWaited = Effect.suspend(() => {
+      const waited = outboxStood;
+
+      return Effect.flatMap(
+        Effect.timeoutOption(Deferred.await(waited), OUTBOX_STOOD_WAIT),
+        (standing) => {
+          if (Option.isNone(standing)) return Effect.asVoid(Deferred.succeed(waited, true));
+
+          return standing.value ? Effect.void : Effect.interrupt;
+        },
+      );
+    });
 
     const outboxBegun = Effect.gen(function* () {
       if (Deferred.isDoneUnsafe(outboxStood)) outboxStood = yield* Deferred.make<boolean>();
@@ -474,7 +483,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
                     stood: Effect.suspend(() =>
                       account.signedIn()
                         ? Effect.andThen(
-                            Effect.timeoutOption(outboxWaited, OUTBOX_STOOD_WAIT),
+                            outboxWaited,
                             Effect.suspend(() =>
                               account.signedIn() ? Effect.void : Effect.interrupt,
                             ),
