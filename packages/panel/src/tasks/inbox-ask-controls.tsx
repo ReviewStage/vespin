@@ -254,7 +254,7 @@ function AnsweredText({
         aria-describedby={control["aria-describedby"]}
         tabIndex={-1}
       >
-        {words === "" ? null : <SentWords text={words} />}
+        {words === "" ? null : <SentWords text={words} autolinks={false} />}
       </div>
     </ComposerFrame>
   );

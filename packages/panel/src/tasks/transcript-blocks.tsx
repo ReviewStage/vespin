@@ -482,6 +482,28 @@ function markTaskKeys(node: MarkdownNode): void {
   });
 }
 
+const LINK_SCHEME = /^[a-z][a-z\d+.-]*:(?:\/\/)?/iu;
+
+function isAutolink(node: MarkdownNode): boolean {
+  return (
+    node.type === "link" &&
+    node.url?.replace(LINK_SCHEME, "") === wordsOf(node).replace(LINK_SCHEME, "")
+  );
+}
+
+function unlinkAddresses(node: MarkdownNode): void {
+  if (node.children === undefined) return;
+  node.children = node.children.flatMap((child) =>
+    isAutolink(child) ? (child.children ?? []) : [child],
+  );
+
+  for (const child of node.children) unlinkAddresses(child);
+}
+
+function unlinkAddressesStep(): (tree: MarkdownNode) => void {
+  return unlinkAddresses;
+}
+
 function markTaskKeysStep(): (tree: MarkdownNode) => void {
   return markTaskKeys;
 }
@@ -534,10 +556,11 @@ function markDocumentStep(): (tree: MarkdownNode) => void {
   return markDocument;
 }
 
-function remarkPluginsFor(typed: boolean, asDocument: boolean): MarkdownSteps {
+function remarkPluginsFor(typed: boolean, asDocument: boolean, autolinks: boolean): MarkdownSteps {
   return [
     ...TRANSCRIPT_REMARK_STEPS,
     ...(typed ? [remarkBreaks] : []),
+    ...(autolinks ? [] : [unlinkAddressesStep]),
     markTaskKeysStep,
     asDocument ? markDocumentStep : markLinksStep,
   ];
@@ -863,6 +886,7 @@ export function TranscriptWords({
   asDocument = false,
   streaming = false,
   line = false,
+  autolinks = true,
 }: {
   text: string;
   element?: TranscriptElement | undefined;
@@ -870,8 +894,13 @@ export function TranscriptWords({
   asDocument?: boolean | undefined;
   streaming?: boolean | undefined;
   line?: boolean | undefined;
+  autolinks?: boolean | undefined;
 }): ReactNode {
-  const remarkPlugins = useMemo(() => remarkPluginsFor(typed, asDocument), [typed, asDocument]);
+  const remarkPlugins = useMemo(
+    () => remarkPluginsFor(typed, asDocument, autolinks),
+    [typed, asDocument, autolinks],
+  );
+
   const { components, allowedTags, literal } = useElementDraw(element);
 
   return (
