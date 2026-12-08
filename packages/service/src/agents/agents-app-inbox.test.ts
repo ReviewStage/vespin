@@ -14,6 +14,7 @@ import {
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { saveDescriptionText, updateTask } from "@repo/database/models/task-store";
 import { agentTable } from "@repo/database/schemas/agent";
+import { inboxItem } from "@repo/database/schemas/inbox";
 import { getTestDB, joinWorkspace, startTask } from "@repo/database/testing";
 import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH } from "@repo/features";
 import { accountInboxAnswerSchema } from "@repo/features/account-inbox-wire";
@@ -370,6 +371,15 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
 
         assert.deepEqual(marked, { id, unread: true });
         assert.match(txid ?? "", /^\d+$/u);
+        assert.deepEqual(
+          readAnswer(
+            inboxReadStateSchema,
+            HOSTED_HTTP_STATUS.OK,
+            yield* mark({ readMark: READ_MARK.UNREAD, unreadFrom: first.id }),
+          ),
+          { id, unread: true },
+          "the same mark again writes nothing, so it names no transaction to wait on",
+        );
 
         const unreadFrom = yield* item();
         const through = unreadFrom.readThrough ?? assert.fail("no read mark");
@@ -390,6 +400,19 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           "an account outside the workspace reaches no item",
         );
         assert.equal((yield* item()).readThrough, through, "a refusal moves no mark");
+
+        const db = yield* Database;
+        yield* db
+          .update(inboxItem)
+          .set({ readThrough: new Date(elsewhere.success.updatedAt) })
+          .where(eq(inboxItem.id, elsewhere.success.id));
+        yield* ask(request(INBOX_ITEM_READ, owner, { method: "DELETE", id: elsewhere.success.id }));
+        const wholeUnread = (yield* read()).items.find((each) => each.id === elsewhere.success.id);
+        assert.deepEqual(
+          [wholeUnread?.unread, wholeUnread?.readThrough],
+          [true, undefined],
+          "a thread marked unread whole carries no mark of the item's shared one",
+        );
 
         yield* mark({ readMark: READ_MARK.SEEN });
         const seen = yield* item();
