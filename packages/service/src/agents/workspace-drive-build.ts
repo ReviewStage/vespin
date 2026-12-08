@@ -56,13 +56,13 @@ import {
 } from "./workspace-drive.js";
 import {
   DRIVE_BASE_MISSING,
+  DRIVE_BUILD_BOUNDS,
   type DriveBaseMissing,
   type DriveWaitingForBase,
 } from "./workspace-drive-build-vocabulary.js";
 
 const DRIVE_BUILD = {
   RENEW_AFTER: Duration.minutes(45),
-  ROUND_LIMIT: Duration.hours(6),
   REFRESH_AFTER: Duration.hours(20),
 } as const;
 
@@ -472,7 +472,7 @@ export const driveRoundPolled = Effect.fn("web/driveRoundPolled")(function* (
   yield* outcomesFailed(builder.workspaceId, fresh);
   const settled = new Set([...round.recorded, ...fresh.map((each) => each.folder)]);
   const pace = copyPaced(round.pace, progress, now);
-  const overran = now - round.startedAt >= Duration.toMillis(DRIVE_BUILD.ROUND_LIMIT);
+  const overran = now - round.startedAt >= Duration.toMillis(DRIVE_BUILD_BOUNDS.ROUND_LIMIT);
   const stalled = progress.state === COPY_STATE.RUNNING && copyStalled(pace, now);
   const ended = progress.state !== COPY_STATE.RUNNING || overran || stalled;
 

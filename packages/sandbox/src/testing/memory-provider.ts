@@ -94,6 +94,7 @@ export interface MemorySandboxHooks {
   readonly idOf?: (label: string) => string;
   readonly wakesOnUse?: boolean;
   readonly unseen?: (name: string) => boolean;
+  readonly fixedLifetime?: boolean;
 }
 
 export interface MemorySandboxState {
@@ -725,7 +726,7 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
             from: snapshotId === undefined ? { blank: true } : { snapshotId },
             vcpus,
             env: { ...options?.envs },
-            expiresAt: undefined,
+            expiresAt: options?.timeout === undefined ? undefined : createdAt + options.timeout,
           };
 
           state.sandboxes.set(name, made);
@@ -750,11 +751,15 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
         runCommand,
         getInfo: async (handle) => infoOf(handle),
         getUrl: async (handle, { port }) => `https://${upOf(handle).name}-${port}.memory`,
-        extendLifetime: async (handle, ms) => {
-          const record = upOf(handle);
-          record.expiresAt = now() + ms;
-          state.touched.push({ name: record.name, running: record.running });
-        },
+        ...(hooks.fixedLifetime === true
+          ? undefined
+          : {
+              extendLifetime: async (handle: MemoryHandle, ms: number) => {
+                const record = upOf(handle);
+                record.expiresAt = now() + ms;
+                state.touched.push({ name: record.name, running: record.running });
+              },
+            }),
         lifetime: {},
         filesystem: {
           readFile: async (handle, path) => filesOf(resumed(recordOf(handle))).get(path) ?? "",

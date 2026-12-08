@@ -337,6 +337,8 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
         return yield* unavailable(call, `no size has ${ask.vcpus} vCPUs`);
       }
 
+      const capped = provider.instances.lifetime?.extendable === true ? undefined : config.lifetime;
+
       const instance = yield* called(call, () =>
         provider.instances.create({
           name: ask.label,
@@ -344,7 +346,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
           envs: { ...ask.env },
           metadata: { ...ask.tags },
           ...(sizeClass === undefined ? undefined : { sizeClass }),
-          ...lifetimeAsk(),
+          ...(capped === undefined ? lifetimeAsk() : { timeout: Duration.toMillis(capped) }),
         }),
       );
 
