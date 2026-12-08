@@ -41,7 +41,6 @@ import {
 } from "@repo/database/models/conversation-rewind";
 import { deviceAgentAwaitsUpdate } from "@repo/database/models/device-agent-store";
 import { holdsSessionClearedMark } from "@repo/database/models/message-reads";
-import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import {
   claimRuntimeSession,
   recordedRuntimeSession,
@@ -56,12 +55,8 @@ import {
   waitingRunnerFiles,
   withdrawRunnerLine,
 } from "@repo/database/models/runner-line-store";
-import { taskKeyOfAgent } from "@repo/database/models/task-number-store";
 import { turnAwaitedByLine } from "@repo/database/models/turn-state";
-import {
-  listWorkspaceVariables,
-  openWorkspaceEnvironment,
-} from "@repo/database/models/workspace-environment-store";
+import { listWorkspaceVariables } from "@repo/database/models/workspace-environment-store";
 import {
   readInstallScript,
   readRepositorySetup,
@@ -114,7 +109,7 @@ import {
   Schema,
 } from "effect";
 import { SqlError } from "effect/sql/SqlError";
-import { HostedEnvironment } from "../../environment.js";
+import type { HostedEnvironment } from "../../environment.js";
 import {
   recordServerEvent,
   SERVER_EVENT,
@@ -123,8 +118,6 @@ import {
 import { AfterResponse, afterResponse } from "../../http/after-response.js";
 import { logStoreFailure, logStoreFailureAmong } from "../../http/store-failure.js";
 import { agentSpanAttributes, sentryRunnerTrace } from "../../observability/sentry.js";
-import { PageLinks } from "../../pages/page-links.js";
-import { previewNameOf, previewOrigin } from "../../previews/preview-links.js";
 import { agentSandboxName, agentSandboxOf } from "../agent-sandbox-open.js";
 import { writtenFileLine, writtenTextLine } from "../attached-files.js";
 import {
@@ -161,7 +154,8 @@ import {
   type SessionMessage,
   type SessionTurn,
 } from "../sessions/agent-sessions.js";
-import { PREVIEW_ORIGIN_VARIABLE } from "../terminal/preview-relay.js";
+import { rerunKeptActions } from "../terminal/agent-sandbox.js";
+import { workspaceEnvironmentOf } from "../workspace-environment.js";
 import { experimentsOnIn, experimentsReadIn } from "../workspace-experiment-on.js";
 import { BEARER_PREFIX, launchUrl, runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import { type AgentImage, AgentImageMissing } from "./agent-image.js";
@@ -252,8 +246,6 @@ export interface HarnessLaunch {
 export interface HarnessAhead {
   readonly lines: readonly InputLine[];
 }
-
-const NO_ENVIRONMENT: Readonly<Record<string, string>> = {};
 
 const FINGERPRINT_CHARS = 32;
 
@@ -549,46 +541,6 @@ function placeOfHandle(handle: RunnerHandle): MachinePlace {
 
 function recordOf(found: FoundPlace, userId: string, agentId: string) {
   return { machine: found.machine, session: found.session, name: found.name, userId, agentId };
-}
-
-function sealedEnvironmentOf(agent: Agent) {
-  return Effect.gen(function* () {
-    const keys = (yield* HostedEnvironment).providerKeyEncryptionKeys;
-    const ring = keys === undefined ? undefined : parseKeyRing(keys);
-
-    if (ring === undefined || Result.isFailure(ring)) return {};
-
-    return yield* openWorkspaceEnvironment(ring.success, agent.organizationId);
-  });
-}
-
-function previewEnvironmentOf(agent: Agent) {
-  return Effect.gen(function* () {
-    const sandbox = Option.getOrUndefined(yield* Effect.serviceOption(PageLinks))?.sandbox;
-
-    if (sandbox === undefined) return NO_ENVIRONMENT;
-    const key = yield* taskKeyOfAgent(agent.userId, agent.id);
-
-    return Option.match(key, {
-      onNone: () => NO_ENVIRONMENT,
-      onSome: ({ slug, number }) => ({
-        [PREVIEW_ORIGIN_VARIABLE]: previewOrigin(sandbox, previewNameOf(slug, number, agent.id)),
-      }),
-    });
-  });
-}
-
-export function workspaceEnvironmentOf(agent: Agent, machine: AgentMachineKind) {
-  return Effect.gen(function* () {
-    if (machine !== AGENT_MACHINE.VERCEL) return NO_ENVIRONMENT;
-
-    const [sealed, preview] = yield* Effect.all(
-      [sealedEnvironmentOf(agent), previewEnvironmentOf(agent)],
-      { concurrency: "unbounded" },
-    );
-
-    return { ...sealed, ...preview };
-  });
 }
 
 type VariableStamp = readonly [name: string, setAt: number];
@@ -1646,6 +1598,13 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
             resumedPath(place.created, wasUp),
           ),
         ).pipe(Effect.tapError(() => discardedWhereAgentGone(agent, sessionId)));
+
+        if (kind === AGENT_MACHINE.VERCEL && !wasUp && !place.created) {
+          yield* afterResponse(
+            "An agent's kept run actions on wake",
+            Effect.flatMap(Sandbox, (api) => rerunKeptActions(api, running, agent)),
+          );
+        }
 
         return place;
       });

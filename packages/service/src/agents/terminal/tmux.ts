@@ -5,6 +5,7 @@ import { readEither } from "@repo/wire/effect";
 import { Result } from "effect";
 import { unparsedWire, wireUuidSchema } from "../../core.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
+import { SANDBOX_STATE_FOLDER } from "../sandbox-state-folder.js";
 
 export const TMUX = {
   SESSION_PREFIX: "terminal-",
@@ -19,7 +20,24 @@ const RUNNING_GROUP = "1";
 
 const SHELLS: ReadonlySet<string> = new Set(["bash", "zsh", "sh", "dash", "fish"]);
 
-const RUN_ACTION_PROCESS = ["sh", "-c", 'umask 0002 && exec bash -lc "$1"', "run-action"] as const;
+const KEPT_RUN_ACTIONS = `${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/${SANDBOX_STATE_FOLDER}/run-actions`;
+
+const RUN_ACTION_SCRIPT = [
+  "umask 0002",
+  'kept="$2/$3"',
+  'mkdir -p "$2" 2>/dev/null && : > "$kept" 2>/dev/null',
+  'bash -lc "$1"',
+  "status=$?",
+  'rm -f "$kept"',
+  'exit "$status"',
+].join("\n");
+
+const RUN_ACTION_PROCESS = ["sh", "-c", RUN_ACTION_SCRIPT, "run-action"] as const;
+
+const FORGET_KEPT_ACTION = [
+  `action=$(tmux show-options -qv -t "$1" ${TMUX.RUN_ACTION_OPTION} 2>/dev/null)`,
+  `if [ -n "$action" ]; then rm -f "${KEPT_RUN_ACTIONS}/$action"; fi`,
+].join("\n");
 
 export const RUN_ACTION_SIGNAL = { TERM: "TERM", KILL: "KILL", PROBE: "0" } as const;
 
@@ -112,7 +130,7 @@ function environmentOf(environment: Readonly<Record<string, string>>): readonly 
 }
 
 function processOf(run: RunActionStart): readonly string[] {
-  return [...RUN_ACTION_PROCESS, literal(run.command)];
+  return [...RUN_ACTION_PROCESS, literal(run.command), KEPT_RUN_ACTIONS, literal(run.actionId)];
 }
 
 export function startRunAction(terminalId: string, run: RunActionStart): CommandAsk {
@@ -158,6 +176,7 @@ export const RUN_ACTION_EXIT = {
 export function signalRunAction(terminalId: string, signal: RunActionSignal): CommandAsk {
   return script(
     [
+      ...(signal === RUN_ACTION_SIGNAL.PROBE ? [] : [FORGET_KEPT_ACTION]),
       `group=$(tmux display-message -p -t "$1" '#{pane_pid}' 2>/dev/null) || exit ${RUN_ACTION_EXIT.NO_SESSION}`,
       `[ -n "$group" ] || exit ${RUN_ACTION_EXIT.NO_SESSION}`,
       `kill -"$2" "-$group" 2>/dev/null`,
@@ -196,7 +215,24 @@ export function renameTerminal(terminalId: string, title: string): CommandAsk {
 }
 
 export function killTerminal(terminalId: string): CommandAsk {
-  return tmux(["kill-session", "-t", targetOf(terminalId)]);
+  return script(
+    [FORGET_KEPT_ACTION, `exec tmux -L ${TMUX.SOCKET} kill-session -t "$2"`].join("\n"),
+    [optionTargetOf(terminalId), targetOf(terminalId)],
+  );
+}
+
+export function listKeptRunActions(): CommandAsk {
+  return { command: "ls", args: ["-1A", KEPT_RUN_ACTIONS] };
+}
+
+export function forgetKeptRunActions(actionIds: readonly string[]): CommandAsk {
+  return { command: "rm", args: ["-f", ...actionIds.map((id) => `${KEPT_RUN_ACTIONS}/${id}`)] };
+}
+
+export function keptRunActionsOf(run: CommandRun): readonly string[] {
+  if (run.exitCode !== 0) return [];
+
+  return run.stdout.split("\n").filter((line) => line !== "");
 }
 
 function signalOf(printed: string): number | undefined {
