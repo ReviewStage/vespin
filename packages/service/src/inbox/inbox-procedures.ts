@@ -6,7 +6,7 @@ import {
   readVisibleAgentWorkspace,
 } from "@repo/database/models/agent-store";
 import { readTaskWorkspace } from "@repo/database/models/task-store";
-import { withWriteReceipt } from "@repo/database/models/write-receipts";
+import { withWriteReceipt, writeReceiptUndone } from "@repo/database/models/write-receipts";
 import { type StoreWriter, storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import type { AgentAttachment } from "@repo/features/agent-wire";
@@ -205,7 +205,7 @@ const handedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   yield* handedOver.pipe(
     Effect.catchIf(retiredRefusal, () => Effect.void),
     Effect.onError(() =>
-      withdrawInboxAnswer(userId, itemId, clientKey).pipe(
+      withdrawInboxAnswer(userId, itemId, clientKey, writeReceiptUndone).pipe(
         Effect.tapError(logStoreFailure),
         Effect.ignore,
       ),
@@ -497,7 +497,7 @@ export const closeAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   yield* handedOver.pipe(
     Effect.catchIf(retiredRefusal, () => Effect.void),
     Effect.onError(() =>
-      withdrawInboxClose(userId, itemId, clientKey).pipe(
+      withdrawInboxClose(userId, itemId, clientKey, writeReceiptUndone).pipe(
         Effect.tapError(logStoreFailure),
         Effect.ignore,
       ),
@@ -785,6 +785,7 @@ export const markReadAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   const marked = yield* hostedStoreOrUnavailable(
     withWriteReceipt(
       unread ? markInboxItemUnread(userId, itemId) : markInboxItemRead(userId, itemId),
+      (marked) => marked !== false,
     ),
   );
 
@@ -844,6 +845,7 @@ export const remindAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
         messageId,
         dueAt === undefined ? undefined : new Date(dueAt),
       ),
+      (marked) => marked !== false,
     ),
   );
 

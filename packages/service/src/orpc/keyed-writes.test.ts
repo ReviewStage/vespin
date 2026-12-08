@@ -145,7 +145,7 @@ const posted = (userId: string) =>
         Option.exists(read, (stored) => holds(stored.item)),
       );
 
-    return { id, path: `/api/inbox/${id}`, stands };
+    return { id, agentId, path: `/api/inbox/${id}`, stands };
   });
 
 const reminded = (userId: string, step: string) =>
@@ -489,5 +489,59 @@ it.layer(getTestDB())("a keyed write whose receipt is lost", (it) => {
       assert.equal(landedReplayed, true);
       assert.deepEqual(again, { status: 409, body: { error: HOSTED_API_ERROR.ALREADY_WRITTEN } });
     }),
+  );
+});
+
+it.layer(getTestDB())("a keyed write that leaves nothing written", (it) => {
+  it.effect("keeps no receipt when it finds nothing to write, so its replay is refused alike", () =>
+    Effect.gen(function* () {
+      const userId = yield* openTokenMember();
+      const send = yield* sending(userId);
+      const key = randomUUID();
+      const asked = { method: "PUT", path: `/api/inbox/${randomUUID()}/read`, body: undefined };
+
+      const first = yield* send(asked, key);
+      const replayed = yield* send(asked, key);
+
+      assert.deepEqual([first.status, replayed.status], [404, 404]);
+    }),
+  );
+
+  it.effect(
+    "gives back its receipt when its delivery undoes it, so its replay is taken again",
+    () =>
+      Effect.gen(function* () {
+        const userId = yield* openTokenMember();
+        const { agentId, path, stands } = yield* posted(userId);
+        const send = yield* sending(userId);
+        const key = randomUUID();
+
+        const asked = {
+          method: "POST",
+          path: `${path}/close`,
+          body: { revision: 1, clientKey: randomUUID(), text: "Not needed." },
+        };
+
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`update "agent" set "archived_at" = now() where "id" = ${agentId}`;
+        yield* sql.unsafe(`
+        CREATE OR REPLACE FUNCTION delivery_lost() RETURNS trigger AS $$
+        BEGIN RAISE EXCEPTION 'the delivery was lost'; END;
+        $$ LANGUAGE plpgsql`);
+        yield* sql.unsafe(
+          "CREATE TRIGGER delivery_lost BEFORE UPDATE ON agent FOR EACH ROW EXECUTE FUNCTION delivery_lost()",
+        );
+        const first = yield* send(asked, key);
+        yield* sql.unsafe("DROP TRIGGER delivery_lost ON agent");
+        const reopened = yield* stands((item) => item.status === INBOX_STATUS.OPEN);
+        const replayed = yield* send(asked, key);
+
+        assert.ok(!succeeded(first), `answered ${first.status} with its delivery failed`);
+        assert.equal(reopened, true);
+        assert.notDeepEqual(replayed, {
+          status: 409,
+          body: { error: HOSTED_API_ERROR.ALREADY_WRITTEN },
+        });
+      }),
   );
 });

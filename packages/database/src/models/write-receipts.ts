@@ -77,6 +77,31 @@ export const writeReceiptKept: Effect.Effect<void, StoreFailure, DatabaseService
   },
 );
 
+export const writeReceiptUndone: Effect.Effect<void, StoreFailure, DatabaseServices> = Effect.gen(
+  function* () {
+    const keyed = yield* Effect.serviceOption(KeyedWrite);
+
+    if (Option.isNone(keyed)) return;
+    const { userId, key, kept } = keyed.value;
+
+    if (!(yield* Ref.get(kept))) return;
+    const client = yield* SqlClient.SqlClient;
+
+    if (Option.isNone(yield* Effect.serviceOption(client.transactionService))) {
+      return yield* Effect.die(
+        new Error("writeReceiptUndone: a keyed write gives back its receipt inside its own undo."),
+      );
+    }
+
+    yield* Database.use((db) =>
+      db
+        .delete(writeReceipt)
+        .where(and(eq(writeReceipt.userId, userId), eq(writeReceipt.key, key))),
+    );
+    yield* Ref.set(kept, false);
+  },
+);
+
 export function withWriteReceipt<A, E>(
   write: Effect.Effect<A, E, DatabaseServices>,
   landed: (written: A) => boolean = () => true,
