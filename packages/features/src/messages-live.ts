@@ -61,8 +61,6 @@ const askedItemSchema = EffectSchema.Struct({
   updatedAt: countedNumber,
 });
 
-export type AskedItem = typeof askedItemSchema.Type;
-
 const messageRowSchema = EffectSchema.Struct({
   id: EffectSchema.String,
   itemId: EffectSchema.NullOr(EffectSchema.String),
