@@ -1,7 +1,6 @@
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
-  SIDE_RAIL: ${SIDE_RAIL || 'false'}
 ---
 - launchApp:
     clearState: true
@@ -91,7 +90,7 @@ env:
       dueReminder: "true"
 - runFlow:
     when:
-      true: ${SIDE_RAIL != 'true'}
+      true: ${FLOATING_TABS != 'true'}
     commands:
       - extendedWaitUntil:
           visible: "Inbox, \\d+ waiting"
@@ -99,7 +98,7 @@ env:
       - tapOn: "Inbox, \\d+ waiting"
 - runFlow:
     when:
-      true: ${SIDE_RAIL == 'true'}
+      true: ${FLOATING_TABS == 'true'}
     commands:
       - extendedWaitUntil:
           visible: "Messages"
