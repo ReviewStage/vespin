@@ -237,18 +237,23 @@ export function useMessageActions({
   };
 }
 
-export function useChatMessageActions({
-  message,
-  react,
-  pin,
-  ...offers
-}: ChatMessageOffers): ChatMessageActions {
+export interface ChatMarks {
+  readonly message: ManagerChatLiveMessage;
+  readonly react: ChatReact;
+  readonly pin: ChatPin;
+}
+
+export function useChatMarkOffers(
+  message: ManagerChatLiveMessage | undefined,
+  react: ChatReact | undefined,
+  pin: ChatPin | undefined,
+): Pick<MessageOffers, "reactions" | "pin"> {
   const [picking, setPicking] = useState(false);
   const items = useChatReactionMenu(message, react);
 
-  return useMessageActions({
-    ...offers,
-    words: message.text,
+  if (message === undefined) return {};
+
+  return {
     pin: chatPinItem(message, pin),
     reactions:
       react === undefined
@@ -265,5 +270,16 @@ export function useChatMessageActions({
             items,
             picking,
           },
-  });
+  };
+}
+
+export function useChatMessageActions({
+  message,
+  react,
+  pin,
+  ...offers
+}: ChatMessageOffers): ChatMessageActions {
+  const marks = useChatMarkOffers(message, react, pin);
+
+  return useMessageActions({ ...offers, words: message.text, ...marks });
 }

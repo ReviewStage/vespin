@@ -24,7 +24,12 @@ import type { ReactNode } from "react";
 import { ACTOR_SIZE, ActorMark, ActorRef } from "../actor-ref.js";
 import { namedCloser, useMemberDirectory, usePerson } from "../member-directory.js";
 import { AgentActorRef, type AgentSubject } from "./agent-ref.js";
-import { type ChatMessageActions, useMessageActions } from "./chat-message-actions.js";
+import {
+  type ChatMarks,
+  type ChatMessageActions,
+  useChatMarkOffers,
+  useMessageActions,
+} from "./chat-message-actions.js";
 import { ChatMessageBody } from "./chat-message-body.js";
 import { filesByName } from "./file-chips.js";
 import { ThreadAnswer } from "./inbox-ask-controls.js";
@@ -33,6 +38,7 @@ import { InboxPictures } from "./inbox-pictures.js";
 import { useChatAsks } from "./manager-chat-ask.js";
 import { chatPinnedBy } from "./manager-chat-pins.js";
 import { itemLaterSubject, type MessageLater, useMessageLaters } from "./message-later.js";
+import { type ChatReactingAgent, ChatReactions } from "./manager-chat-reactions.js";
 import { REPLY_SCOPE } from "./reply-to-selection.js";
 import type { SentMessageBody } from "./skill-chip.js";
 import type { InboxImageReads } from "./use-task-inbox.js";
@@ -175,6 +181,16 @@ function copiedWords(item: InboxItem, message: InboxMessage): string {
     : answerCopyWords(threadAnswered(item.thread ?? [], answers), message.text);
 }
 
+export interface ItemMarking {
+  readonly marksOf: (messageId: string) => ChatMarks | undefined;
+  readonly agent: ChatReactingAgent;
+}
+
+interface MarkedAnswer {
+  readonly marks: ChatMarks;
+  readonly agent: ChatReactingAgent;
+}
+
 export function AskAnswerMessage({
   item,
   message,
@@ -184,6 +200,7 @@ export function AskAnswerMessage({
   continues = false,
   settled,
   laterable = true,
+  marked,
 }: {
   item: InboxItem;
   message: InboxMessage;
@@ -193,10 +210,13 @@ export function AskAnswerMessage({
   onRemoveDue?: (() => void) | undefined;
   continues?: boolean | undefined;
   onView: (() => void) | undefined;
+  marked?: MarkedAnswer | undefined;
 }): React.JSX.Element {
   const { chips } = useMessageFiles(item.id, message, images);
   const laters = useMessageLaters();
   const later = laterable ? laters(itemLaterSubject(item.id, message.id)) : undefined;
+  const marks = marked?.marks;
+  const offered = useChatMarkOffers(marks?.message, marks?.react, marks?.pin);
 
   const actions = useMessageActions({
     words: copiedWords(item, message),
@@ -205,6 +225,7 @@ export function AskAnswerMessage({
     link: { kind: LINK_DESTINATION.INBOX_ITEM, itemId: item.id },
     later,
     removeDue: onRemoveDue,
+    ...offered,
   });
 
   const words = <MessageWords itemId={item.id} message={message} images={images} />;
@@ -218,7 +239,10 @@ export function AskAnswerMessage({
         continues={continues}
         settled={settled}
         later={later?.mark}
+        pinned={marks === undefined ? undefined : chatPinnedWords(marks.message)}
+        pinnedBy={marks === undefined ? undefined : chatPinnedBy(marks.message)}
         actions={actions}
+        under={marked === undefined ? undefined : <ItemMarks marks={marks} agent={marked.agent} />}
       >
         <ThreadAnswer thread={item.thread ?? []} answers={message.answers} title={item.title} />
         {words}
@@ -227,14 +251,25 @@ export function AskAnswerMessage({
   );
 }
 
+function noteMarked(
+  note: InboxMessage | undefined,
+  marking: ItemMarking | undefined,
+): MarkedAnswer | undefined {
+  const marks = note === undefined ? undefined : marking?.marksOf(note.id);
+
+  return marks === undefined || marking === undefined ? undefined : { marks, agent: marking.agent };
+}
+
 export function AskResolvedMessage({
   item,
   resolve,
   images,
+  marking,
 }: {
   item: InboxItem;
   resolve: ChatAskResolve;
   images: InboxImageReads;
+  marking?: ItemMarking | undefined;
 }): React.JSX.Element {
   const directory = useMemberDirectory();
   const closer = namedCloser(resolve.closer, directory);
@@ -255,6 +290,7 @@ export function AskResolvedMessage({
       onView={undefined}
       settled={SETTLED_SAID.RESOLVED}
       laterable={resolve.note !== undefined}
+      marked={noteMarked(resolve.note, marking)}
     />
   );
 }
@@ -357,9 +393,22 @@ export interface ItemWriter {
   readonly onOpen: () => void;
 }
 
+function ItemMarks({
+  marks,
+  agent,
+}: {
+  marks: ChatMarks | undefined;
+  agent: ChatReactingAgent;
+}): ReactNode {
+  return marks === undefined ? null : (
+    <ChatReactions message={marks.message} react={marks.react} agent={agent} />
+  );
+}
+
 export function HeldItemMessage({
   item,
   message,
+  marks,
   agent,
   images,
   under,
@@ -371,6 +420,7 @@ export function HeldItemMessage({
 }: {
   item: InboxItem;
   message: InboxMessage;
+  marks: ChatMarks | undefined;
   agent: ItemWriter;
   images: InboxImageReads;
   under?: ReactNode;
@@ -383,6 +433,7 @@ export function HeldItemMessage({
   const byAgent = message.author === INBOX_MESSAGE_AUTHOR.AGENT;
 
   const { chips } = useMessageFiles(item.id, message, images);
+  const offered = useChatMarkOffers(marks?.message, marks?.react, marks?.pin);
 
   const actions = useMessageActions({
     words: copiedWords(item, message),
@@ -391,6 +442,7 @@ export function HeldItemMessage({
     link: { kind: LINK_DESTINATION.INBOX_ITEM, itemId: item.id },
     onMarkUnread,
     later,
+    ...offered,
   });
 
   const writer: FeedWriter = byAgent
@@ -405,8 +457,18 @@ export function HeldItemMessage({
       continues={continues}
       settled={settled}
       later={later?.mark}
+      pinned={marks === undefined ? undefined : chatPinnedWords(marks.message)}
+      pinnedBy={marks === undefined ? undefined : chatPinnedBy(marks.message)}
       actions={actions}
-      under={under}
+      under={
+        <>
+          {under}
+          <ItemMarks
+            marks={marks}
+            agent={{ agentId: item.agentId, face: agent.face, onOpen: agent.onOpen }}
+          />
+        </>
+      }
     >
       <ThreadAnswer thread={item.thread ?? []} answers={message.answers} title={item.title} />
       <MessageWords itemId={item.id} message={message} images={images} />
