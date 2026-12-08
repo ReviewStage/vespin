@@ -46,13 +46,16 @@ pnpm --filter @repo/bench web-launch -- --tasks 3240 --agents 4831 --runs 20
   `web-launch` folder in the temporary directory by default), cleared and
   rewritten each run, so two runs at once each need their own.
 - **`--page label=<query>`:** adds to that build's page address;
-  `unset-pragmas` skips setting `page_size` and `auto_vacuum` on open.
+  `unset-pragmas` skips setting `page_size` and `auto_vacuum` on open, and
+  `boot=<ms>` waits that long between building the store, which starts the
+  early open of the account kept last, and relaunching it, as the panel's
+  boot does before the host asks for the store.
 - **`--runs`** (20) and **`--warm`** (2, not counted) set the launches.
 - **`--statements`:** prints every SQL statement of the last launch up to
   the draw, with its start, its round trip, and its rows.
 - **`--profile <dir>`:** takes a CPU profile of the page and of each OPFS
-  worker through each counted launch, and reports where the time between the
-  database opening and the list drawn went: by kind of code, by function
+  worker through each counted launch, and reports where the time from the
+  database ready to the list drawn went: by kind of code, by function
   (mapped through the page's source maps), and by the nearest frame of
   Vespin's own. `--report <dir>` reports a profile folder again without
   launching. Profiling slows a launch by about half, so time without it.
@@ -62,9 +65,10 @@ What it reports, each as the p50 and p90 of the counted launches:
 
 - **store opened → list drawn:** from the local copy's `open` returning to
   the list said drawn;
-- **store opening → database opened:** the OPFS worker starting and the
-  database file opening;
-- **database opened → list drawn**, and of it the time spent awaiting SQL
+- **store opening → database ready:** how long the store waited on the
+  OPFS worker starting and the database file opening, 0 where it opened
+  during `boot`;
+- **database ready → list drawn**, from the later of the two, and of it the time spent awaiting SQL
   round trips and the time from the last statement before the draw to the
   draw, which is the main thread applying the rows;
 - **statements before the draw.**

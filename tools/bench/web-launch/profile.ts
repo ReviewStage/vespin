@@ -192,7 +192,11 @@ function tallied(
   launch: LaunchFile,
   frameOf: (callFrame: CallFrame) => Frame,
 ): void {
-  const from = launch.sql.find((call) => call.sql === DATABASE_OPENED)?.end ?? 0;
+  const from = Math.max(
+    launch.sql.find((call) => call.sql === DATABASE_OPENED)?.end ?? 0,
+    launch.marks["launch.store.opening"] ?? 0,
+  );
+
   const to = launch.marks["launch.list.drawn"] ?? 0;
   const nodes = new Map(profile.nodes.map((node) => [node.id, node]));
   const parents = new Map<number, number>();

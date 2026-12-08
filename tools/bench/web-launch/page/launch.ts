@@ -20,7 +20,7 @@ import {
 } from "../../../../packages/host/src/testing/tasks-subject.js";
 import { windowFocus } from "../../../../packages/host/src/window-focus.js";
 import { entityPool } from "../../../../packages/sync/src/index.js";
-import type { WireValue } from "../../../../packages/wire/src/index.js";
+import { TURN_STATUS, type WireValue } from "../../../../packages/wire/src/index.js";
 import { noNetwork } from "../../../../packages/wire/src/testing/http-client-fake.js";
 import { HOUSEKEEPING, type Housekeeping } from "./housekeeping.js";
 
@@ -64,6 +64,11 @@ function accountRows(tasks: number, agents: number) {
   const agentRows = Array.from({ length: agents }, (_, at) => ({
     ...agentListRow(uuid(1, at % tasks), 20_000 + at),
     id: uuid(2, at),
+    turnId: uuid(3, at),
+    turnStatus: TURN_STATUS.SETTLED,
+    queuedAt: 20_000 + at,
+    startedAt: 20_000 + at,
+    settledAt: 30_000 + at,
   }));
 
   return { service: fakeService(rows), agents: agentRows };

@@ -32,8 +32,11 @@ function primitivesOver(database: BrowserWASQLiteDatabase): SqlitePrimitives {
   };
 }
 
-export function opfsDatabase(databaseName: string): Promise<BrowserWASQLiteDatabase> {
-  return openBrowserWASQLiteOPFSDatabase({ databaseName });
+export function opfsDatabase(
+  databaseName: string,
+  timeoutMs: number,
+): Promise<BrowserWASQLiteDatabase> {
+  return openBrowserWASQLiteOPFSDatabase({ databaseName, timeoutMs });
 }
 
 export async function keptCollectionsIn(
