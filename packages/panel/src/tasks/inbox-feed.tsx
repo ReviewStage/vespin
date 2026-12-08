@@ -249,6 +249,7 @@ import {
 } from "./task-mentions.js";
 import type { AgentsControl } from "./use-agents.js";
 import { useFeedThreads } from "./use-feed-threads.js";
+import { useKeptThread } from "./use-inbox-items.js";
 import { type InboxReadMarks, useInboxReadMarks, useReadOnOpen } from "./use-inbox-read-marks.js";
 import { useKnownNames } from "./use-known-names.js";
 import {
@@ -1124,11 +1125,12 @@ function TaskThreadBody({
 
   const sentOn = inbox?.sentOn;
 
-  const item = useMemo(() => {
-    const picked = newerItem(held, whole);
+  const picked = useKeptThread(newerItem(held, whole));
 
-    return picked === undefined || sentOn === undefined ? picked : sentOn(picked);
-  }, [held, whole, sentOn]);
+  const item = useMemo(
+    () => (picked === undefined || sentOn === undefined ? picked : sentOn(picked)),
+    [picked, sentOn],
+  );
 
   const [earlierOpen, openEarlier] = useEarlierOpen(row.id, allReplies);
   const scope = useRef<HTMLDivElement>(null);

@@ -33,7 +33,7 @@ import {
   inboxThreadOrder,
 } from "@repo/features/inbox-wire";
 import type { AppInboxItems, AppInboxStartOut } from "@repo/host/app-state";
-import { HELD_STANDING } from "@repo/host/held-read";
+import { HELD_STANDING, heldValue, standingHolds } from "@repo/host/held-read";
 import {
   changesOn,
   emptyOverlay,
@@ -66,7 +66,6 @@ import {
 import {
   holderInboxQuery,
   holderInboxRetryMutation,
-  inboxItemsQuery,
   inboxItemsRetryMutation,
   useHeld,
 } from "../live-reads.js";
@@ -79,6 +78,7 @@ import { useInboxArrivals } from "./inbox-arrivals.js";
 import { type InboxBoardView, type InboxNote, inboxBoard } from "./inbox-model.js";
 import { undeliveredReplies } from "./inbox-undelivered.js";
 import { type HeldUpdate, heldUpdateOver, joinedAhead } from "./refused-send.js";
+import { INBOX_ITEMS_REACH, useInboxItems } from "./use-inbox-items.js";
 
 const NOT_SENDING: ReadonlySet<string> = new Set();
 
@@ -486,12 +486,12 @@ export function useHeldTaskInbox(input: {
     else if (feedHolds) retryFeed();
   }, [retryHolder, holderId, feedHolds, retryFeed]);
 
-  const feed = useQuery(inboxItemsQuery());
-  const fed = fedItemsOf(feed.data, taskId, agentId);
+  const feed = useInboxItems(INBOX_ITEMS_REACH.WHOLE);
+  const fed = fedItemsOf(heldValue(feed), taskId, agentId);
   const pushed = holder.data ?? fed;
   const byFeed = agentId !== undefined && shown;
-  const read = holder.isSuccess || (byFeed && feed.isSuccess);
-  const failed = holder.isError || (byFeed && feed.isError);
+  const read = holder.isSuccess || (byFeed && standingHolds(feed.standing));
+  const failed = holder.isError || (byFeed && feed.standing === HELD_STANDING.NEVER_FAILED);
   const [held, setHeld] = useState<Held>(() => fresh(taskId, agentId, pushed));
 
   if (held.taskId !== taskId || held.agentId !== agentId) setHeld(fresh(taskId, agentId, pushed));
