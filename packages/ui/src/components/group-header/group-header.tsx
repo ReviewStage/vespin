@@ -332,6 +332,10 @@ export function GroupAction({
   );
 }
 
+export function GroupSectionBody({ children }: { children: ReactNode }): React.JSX.Element {
+  return <div className="ui-group-section-body pt-section-gap">{children}</div>;
+}
+
 export function GroupHeader({
   label,
   glyph,

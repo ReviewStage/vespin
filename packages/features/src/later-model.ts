@@ -1,3 +1,6 @@
+import type { LATER_SUBJECT, LaterRow } from "./later-wire.js";
+import { LINK_DESTINATION, type LinkDestination } from "./link-grammar.js";
+
 export const LATER_FILTER = {
   OVERDUE: "overdue",
   UPCOMING: "upcoming",
@@ -88,4 +91,31 @@ export function laterShown<Item extends LaterStanding>(
   const filters = filter === undefined ? OPEN_FILTERS : [filter];
 
   return filters.flatMap((each) => laterList(items, each, now).items);
+}
+
+export type LaterMessageSubject = Extract<
+  LaterRow["subject"],
+  { kind: typeof LATER_SUBJECT.MESSAGE }
+>;
+
+function inboxItemPlace(itemId: string, subject: LaterMessageSubject): LinkDestination {
+  const { taskId, agentId } = subject;
+
+  if (taskId !== null) return { kind: LINK_DESTINATION.INBOX_ITEM, taskId, itemId };
+
+  if (agentId !== null) return { kind: LINK_DESTINATION.INBOX_ITEM, agentId, itemId };
+
+  return { kind: LINK_DESTINATION.INBOX_ITEM, itemId };
+}
+
+export function laterMessagePlace(subject: LaterMessageSubject): LinkDestination | undefined {
+  const { itemId, taskId, agentId, chatId } = subject;
+
+  if (itemId !== null) return inboxItemPlace(itemId, subject);
+
+  if (agentId === null || chatId === null) return undefined;
+
+  return taskId === null
+    ? { kind: LINK_DESTINATION.MESSAGE, agentId, messageId: chatId }
+    : { kind: LINK_DESTINATION.MESSAGE, taskId, agentId, messageId: chatId };
 }

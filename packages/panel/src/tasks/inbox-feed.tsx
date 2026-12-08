@@ -115,6 +115,7 @@ import {
   type FeedCardStanding,
   GROUP_LOOK,
   GroupHeader,
+  GroupSectionBody,
   IconButton,
   joinRefs,
   type KeptPlace,
@@ -2129,10 +2130,6 @@ function FeedCards({ children }: { children: ReactNode }): React.JSX.Element {
   return <div className="inbox-feed-cards flex min-w-0 flex-col gap-block-gap">{children}</div>;
 }
 
-function SectionBody({ children }: { children: ReactNode }): React.JSX.Element {
-  return <div className="inbox-feed-section-body pt-section-gap">{children}</div>;
-}
-
 function sectionHolding<Entry extends { readonly key: string }>(
   laidOut: FeedLaidOut<Entry>,
   key: string,
@@ -2193,9 +2190,9 @@ function InboxSections({
     entries: readonly FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>[],
   ) => (
     <ReplayMask>
-      <SectionBody>
+      <GroupSectionBody>
         <FeedCards>{shownIn(section, entries).map(slot)}</FeedCards>
-      </SectionBody>
+      </GroupSectionBody>
     </ReplayMask>
   );
 
@@ -2210,9 +2207,9 @@ function InboxSections({
             fold={foldOf(FEED_SECTION.NEEDS_YOU)}
           >
             {needsYou.length === 0 ? (
-              <SectionBody>
+              <GroupSectionBody>
                 <QuietWords>{INBOX_FEED_EMPTY.CAUGHT_UP_LINE}</QuietWords>
-              </SectionBody>
+              </GroupSectionBody>
             ) : (
               cardsIn(FEED_SECTION.NEEDS_YOU, needsYou)
             )}
