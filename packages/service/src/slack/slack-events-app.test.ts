@@ -221,17 +221,16 @@ const openAskedMember = (
       userId: owner,
     });
 
+    const poster = { userId: owner, taskId: task.id, agentId: agent.id };
+
     const item = Result.getOrThrow(
-      yield* postInboxThread(
-        { userId: owner, taskId: task.id, agentId: agent.id },
-        {
-          key: "invite-expiry",
-          title: "How long should an invitation last?",
-          body: "Pick how long an invitation stays open.",
-          ask,
-          needsReply: true,
-        },
-      ),
+      yield* postInboxThread(poster, {
+        key: "invite-expiry",
+        title: "How long should an invitation last?",
+        body: "Pick how long an invitation stays open.",
+        ask,
+        needsReply: true,
+      }),
     );
 
     const askId = item.thread?.find((message) => message.ask)?.id ?? "";
@@ -242,7 +241,7 @@ const openAskedMember = (
       .set({ slackDm: { channel: "D0001", ts: PRESSED_DM_TS, to: owner, thread: dmThread } })
       .where(eq(inboxMessage.id, askId));
 
-    return { owner, item, askId, slackUserId };
+    return { owner, item, askId, slackUserId, poster };
   });
 
 const RELAY_INSTALLATION: InstallationFixture = {
@@ -455,6 +454,60 @@ it.layer(SUITE)("our Slack route", (it) => {
         assert.deepEqual(
           HARNESS.heard.filter((heard) => heard.account === owner),
           [{ call: "send", account: owner }],
+        );
+        assert.deepEqual(
+          calls.filter((call) => call.method === "chat.update").map((call) => call.args.ts),
+          [PRESSED_DM_TS],
+        );
+      });
+    },
+  );
+
+  it.effect(
+    "a reply in the DM thread of an ask a newer one replaced stays a message and leaves the newer ask open",
+    () => {
+      const calls: SlackCall[] = [];
+      const bot = Layer.succeed(SlackBot, slackBotOver(fakeSlack(calls)));
+
+      return Effect.gen(function* () {
+        const dmThread = "1700000000.000070";
+        const { owner, item, slackUserId, poster } = yield* openAskedMember(
+          bot,
+          PICK_ONE,
+          dmThread,
+        );
+
+        Result.getOrThrow(
+          yield* postInboxThread(poster, {
+            key: "invite-expiry",
+            body: "Should a resend restart the clock?",
+            ask: { type: INBOX_ASK.DECIDE, options: [{ label: "Yes" }, { label: "No" }] },
+            needsReply: true,
+          }),
+        );
+
+        const kept = keptAfterResponse();
+        yield* answer(
+          bot,
+          threadReply(slackUserId, "A month, I think.", "1700000004.000200", dmThread, {
+            channel: "D0001",
+            type: "im",
+          }),
+          kept.layer,
+        );
+        yield* kept.run;
+
+        const stored = Option.getOrThrow(yield* readInboxItem(owner, item.id)).item;
+
+        const thread = stored.thread ?? [];
+
+        assert.deepEqual(
+          thread.flatMap((m) => (m.ask === undefined ? [] : [m.ask.status])).toSorted(),
+          [INBOX_ASK_STATUS.OPEN, INBOX_ASK_STATUS.REPLACED],
+        );
+        assert.deepEqual(
+          thread.filter((m) => m.text === "A month, I think.").map((m) => m.answers),
+          [undefined],
         );
       });
     },
