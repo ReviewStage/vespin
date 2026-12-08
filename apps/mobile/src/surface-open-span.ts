@@ -20,7 +20,7 @@ interface SurfaceOpening {
 
 type SurfaceHeld = Pick<SurfaceOpenStart, "heldSome" | "heldNewest" | "placeholder">;
 
-type SurfaceTimed = Pick<SurfaceOpenStart, "family" | "kind">;
+type SurfaceTimed = Pick<SurfaceOpenStart, "family" | "kind" | "switched">;
 
 interface OpenSnapshot {
   readonly of: string;

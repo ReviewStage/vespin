@@ -22,12 +22,30 @@ describe("surfaceOpenAttributes", () => {
         kind: SURFACE_KIND.TRANSCRIPT,
         placeholder: SURFACE_PLACEHOLDER.NONE,
         visited: false,
+        switched: false,
         ...held,
       },
       { rows: 3, cold: true, platform: SURFACE_PLATFORM.IOS },
     );
 
     expect(attributes[SURFACE_OPEN_ATTRIBUTE.SOURCE]).toBe(held.source);
+  });
+
+  it("reports the open's family switch as it stood when the open began", () => {
+    const attributes = surfaceOpenAttributes(
+      {
+        family: SURFACE_FAMILY.MESSAGES,
+        kind: SURFACE_KIND.CHAT,
+        heldSome: true,
+        heldNewest: true,
+        placeholder: SURFACE_PLACEHOLDER.NONE,
+        visited: true,
+        switched: true,
+      },
+      { rows: 12, cold: false, platform: SURFACE_PLATFORM.DESKTOP },
+    );
+
+    expect(attributes[SURFACE_OPEN_ATTRIBUTE.SWITCH]).toBe(true);
   });
 });
 
