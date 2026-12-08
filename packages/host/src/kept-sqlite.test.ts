@@ -204,7 +204,7 @@ function requestsFor({ pushed, equals }: RankedKind) {
 const opened = (file: string, budgetBytes: number) =>
   Effect.acquireRelease(
     Effect.promise(async () =>
-      keptCollectionsOver(await keptSqliteStore(nodeSqlitePrimitives(file), budgetBytes)),
+      keptCollectionsOver(await keptSqliteStore(nodeSqlitePrimitives(file), { budgetBytes })),
     ),
     (database) => Effect.promise(() => database.close()),
   );
@@ -284,7 +284,7 @@ it.effect(
                 return rows;
               },
             },
-            UNBOUNDED,
+            { budgetBytes: UNBOUNDED },
           ),
         ),
         (opened) => Effect.promise(() => opened.close()),
@@ -340,7 +340,9 @@ it.effect(
       const file = join(yield* temporaryDirectoryScoped("kept-sqlite-"), "collections.sqlite");
 
       const store = yield* Effect.acquireRelease(
-        Effect.promise(() => keptSqliteStore(nodeSqlitePrimitives(file), UNBOUNDED)),
+        Effect.promise(() =>
+          keptSqliteStore(nodeSqlitePrimitives(file), { budgetBytes: UNBOUNDED }),
+        ),
         (opened) => Effect.promise(() => opened.close()),
       );
 
@@ -451,7 +453,7 @@ it.effect(
                 return rows;
               },
             },
-            UNBOUNDED,
+            { budgetBytes: UNBOUNDED },
           ),
         ),
         (opened) => Effect.promise(() => opened.close()),
