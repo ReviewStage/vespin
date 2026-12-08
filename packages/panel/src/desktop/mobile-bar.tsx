@@ -59,7 +59,7 @@ export function mobileBarShown(
 
   if (agentView.agentId !== undefined) return agentView.agentId === standing.chief;
 
-  if (place === ROUTED_PLACE.PERSON) return false;
+  if (place === ROUTED_PLACE.PERSON || place === ROUTED_PLACE.MACHINES) return false;
 
   if (place === ROUTED_PLACE.BOARD) return true;
 

@@ -160,6 +160,18 @@ const boardRoute = createRoute({
   ...LAZY_ROUTE,
 }).lazy(() => import("./desktop/board-route.lazy.js").then((loaded) => loaded.boardLazyRoute));
 
+const machinesRoute = createRoute({
+  getParentRoute: () => workspaceRoute,
+  path: "machines",
+  beforeLoad: ({ context, params }) => {
+    if (workspaceRouteStands(params.workspace, context.access)) return;
+    throw redirect({ to: "/$workspace", params: { workspace: params.workspace }, replace: true });
+  },
+  ...LAZY_ROUTE,
+}).lazy(() =>
+  import("./desktop/machines-route.lazy.js").then((loaded) => loaded.machinesLazyRoute),
+);
+
 const taskRoute = createRoute({
   getParentRoute: () => workspaceRoute,
   path: "task/$taskId",
@@ -506,6 +518,7 @@ const routeTree = rootRoute.addChildren([
     workspaceRoute.addChildren([
       homeRoute,
       boardRoute,
+      machinesRoute,
       taskRoute.addChildren([
         taskIndexRoute,
         taskPageRoute,
