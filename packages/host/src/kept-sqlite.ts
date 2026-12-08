@@ -269,7 +269,7 @@ export async function keptSqliteStore(
   return {
     adapter,
     sized: async () => {
-      if (evictedKinds > 0) await shrunk(driver);
+      if ((await fileBytes(driver)) > sizes.budgetBytes) await shrunk(driver);
 
       return { fileBytes: await fileBytes(driver), evictedKinds };
     },
