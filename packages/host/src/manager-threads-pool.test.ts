@@ -407,6 +407,47 @@ it.effect(
 );
 
 it.effect(
+  "an older page waiting on the first whole answer fails when the account is forgotten",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const held = yield* opened(file);
+      const older = yield* Effect.forkChild(held.threads.older);
+
+      yield* Effect.yieldNow;
+      yield* held.threads.forget;
+
+      assert.equal(yield* Fiber.join(older), OLDER_PAGE.FAILED);
+
+      yield* held.close;
+    }),
+);
+
+it.effect(
+  "a thread of another Manager whose root shares a chat id with a drawn one still draws once it lands",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const held = yield* opened(file);
+      const other = { ...thread("b", 5), agentId: "manager-b", rootId: "chat-a" };
+
+      yield* held.answered({ threads: [thread("a", 3)], next: "10" });
+      yield* held.drawnAs(["a"]);
+      yield* held.drawnAs(["a"]);
+
+      yield* held.answered({
+        threads: [other],
+        messages: [{ ...message("b", 5), agentId: "manager-b", chatId: "chat-a" }],
+        next: "11",
+        past: "10",
+      });
+      yield* held.drawnAs(["b", "a"]);
+
+      yield* held.close;
+    }),
+);
+
+it.effect(
   "threads kept past 200 while the list stayed open are trimmed to the newest 200 when it next opens",
   () =>
     Effect.gen(function* () {

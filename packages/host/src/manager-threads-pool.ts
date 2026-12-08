@@ -275,7 +275,7 @@ function drawnIdsOf(threads: readonly DrawnManagerThread[]): ReadonlySet<string>
 
 interface Queried {
   readonly collection: RowCollection<PooledMessage, string>;
-  readonly roots: ReadonlySet<string>;
+  readonly rootMessages: ReadonlySet<string>;
   readonly query: ThreadMessagesQuery;
   readonly stop: () => void;
 }
@@ -312,7 +312,7 @@ function joined(
 interface Wanted {
   readonly collection: RowCollection<PooledMessage, string>;
   readonly threads: readonly PooledManagerThread[];
-  readonly roots: ReadonlySet<string>;
+  readonly rootMessages: ReadonlySet<string>;
 }
 
 function messagesFollowed(
@@ -335,7 +335,8 @@ function messagesFollowed(
     );
 
     const answers = (asked: Wanted): boolean =>
-      current?.collection === asked.collection && sameRoots(current.roots, asked.roots);
+      current?.collection === asked.collection &&
+      sameRoots(current.rootMessages, asked.rootMessages);
 
     const requeried = () => {
       const asked = wanted;
@@ -347,7 +348,7 @@ function messagesFollowed(
       const subscription = query.subscribeChanges(moved, { includeInitialState: false });
 
       current = { ...asked, query, stop: () => subscription.unsubscribe() };
-      void query.preload().then(moved);
+      void query.preload().then(moved, () => undefined);
     };
 
     yield* Effect.forkScoped(
@@ -360,7 +361,8 @@ function messagesFollowed(
       const collection = pool.standing(MESSAGE)?.collection;
 
       if (collection === undefined) return undefined;
-      const asked = { collection, threads, roots: new Set(threads.map((thread) => thread.rootId)) };
+      const rootMessages = new Set(threads.map((thread) => thread.rootMessageId));
+      const asked = { collection, threads, rootMessages };
 
       if (answers(asked) && current?.query.isReady() === true) return heldMessages(current);
       const loaded = threadMessagesLoaded(collection, threads);
@@ -514,7 +516,7 @@ export function managerThreadsPool(
     let stood: Stood | undefined;
     let holds = 0;
     let generation = 0;
-    let firstWhole = yield* Deferred.make<void>();
+    let firstWhole = yield* Deferred.make<boolean>();
 
     const letGo = Effect.suspend(() => {
       const was = stood;
@@ -580,7 +582,7 @@ export function managerThreadsPool(
             generation += 1;
             const kept = yield* heldOf(held.collection, undefined);
             yield* answered(held, pooledOf(rows.threads), wholeLanding(kept, rows.threads, next));
-            Deferred.doneUnsafe(firstWhole, Effect.void);
+            Deferred.doneUnsafe(firstWhole, Effect.succeed(true));
           }),
         ),
         undefined,
@@ -606,7 +608,8 @@ export function managerThreadsPool(
           const held = yield* standing;
           const gone = (yield* heldOf(held.collection, undefined)).map((thread) => thread.id);
           generation += 1;
-          firstWhole = yield* Deferred.make<void>();
+          Deferred.doneUnsafe(firstWhole, Effect.succeed(false));
+          firstWhole = yield* Deferred.make<boolean>();
 
           yield* answered(held, [], { gone, marks: NO_MARKS });
           yield* letGo;
@@ -683,7 +686,9 @@ export function managerThreadsPool(
       const unread = yield* standing;
 
       if (unread.marks.cursor === undefined && unread.marks.done !== true) {
-        yield* Deferred.await(firstWhole);
+        const whole = yield* Deferred.await(firstWhole);
+
+        if (!whole) return OLDER_PAGE.FAILED;
       }
 
       const held = yield* standing;
