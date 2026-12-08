@@ -84,7 +84,6 @@ import {
   SettingsRowUsage,
   SettingsSection,
   SettingsSectionsSkeleton,
-  STATUS_TONE,
   Stack,
   TEXT_TONE,
   TEXT_VARIANT,
@@ -100,7 +99,6 @@ import { type InlineRename, type RenameWrite, useInlineRename } from "@repo/ui/u
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ActResult } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { useConfirmAct } from "../confirm-act.js";
 import { copyThroughShell } from "../copy-feedback.js";
@@ -119,6 +117,7 @@ import { ChatGptDeviceLogin } from "./chatgpt-device-login.js";
 import { GeminiPlanLogin } from "./gemini-plan-login.js";
 import { rejectedWith, useRefusalToast } from "./instant-writes.js";
 import { ReadFailed } from "./marks.js";
+import { usageRefreshAnswered, usageRefreshFailed } from "./usage-refresh-outcome.js";
 
 const CHATGPT_USAGE_URL = "https://chatgpt.com/settings/usage";
 
@@ -233,31 +232,6 @@ function planLine(provider: PlanProvider, plan: SubscriptionKeySummary, now: num
   if (standing(plan)) return usage === undefined ? { ok: true } : { ok: true, usage };
 
   return { words: planDownWords(provider, plan), ok: false };
-}
-
-function refreshedIn(
-  answer: ActResult<typeof ACT_KIND.PROVIDER_KEYS_REFRESH_USAGE>,
-  plan: SubscriptionKeySummary,
-): boolean {
-  if ("failure" in answer) return false;
-  const heardAt = answer.subscriptions?.find((one) => one.id === plan.id)?.usageHeardAt;
-
-  return heardAt !== undefined && heardAt > (plan.usageHeardAt ?? Number.NEGATIVE_INFINITY);
-}
-
-function refreshOutcome(refreshed: boolean, cause: unknown) {
-  return refreshed
-    ? { words: WORDS.USAGE_REFRESHED, replayUnmasked: true, tone: STATUS_TONE.COMPLETE }
-    : {
-        words: WORDS.REFRESH_USAGE_FAILED,
-        replayUnmasked: true,
-        tone: STATUS_TONE.DANGER,
-        failure: {
-          surface: FAILURE_SURFACE.ACT,
-          act: ACT_KIND.PROVIDER_KEYS_REFRESH_USAGE,
-          cause,
-        },
-      };
 }
 
 function keyRemovalQuestion(provider: SettingsProvider): DialogQuestion {
@@ -882,8 +856,8 @@ function PlanRow({
     const settle = working(WORDS.REFRESHING_USAGE);
 
     void refresh.mutateAsync({ subscriptionId: plan.id }).then(
-      (answer) => settle(refreshOutcome(refreshedIn(answer, plan), answer)),
-      (cause: unknown) => settle(refreshOutcome(false, cause)),
+      (answer) => settle(usageRefreshAnswered(answer, plan)),
+      (cause: unknown) => settle(usageRefreshFailed(cause)),
     );
   };
 
