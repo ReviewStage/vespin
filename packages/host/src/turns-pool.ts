@@ -1,4 +1,4 @@
-import { AGENT_TRANSCRIPT_READ } from "@repo/features/agent-transcript-live";
+import { AGENT_TRANSCRIPT_READ, type TranscriptHead } from "@repo/features/agent-transcript-live";
 import {
   AGENT_CURSOR_START,
   type AgentOlderAnswer,
@@ -90,6 +90,27 @@ function drawnQuery(
   });
 }
 
+export interface TranscriptHeadRow {
+  readonly id: string;
+  readonly head: TranscriptHead;
+}
+
+export const TRANSCRIPT_HEAD: RowKind<TranscriptHeadRow, never> = {
+  key: (row) => row.id,
+  stored: SWITCHED_STORED.TRANSCRIPT_HEAD,
+  indexed: [{ field: (row) => row.id }],
+  drawn: () => undefined,
+};
+
+function headsOf(
+  transcript: Transcript,
+  head: TranscriptHead | undefined,
+): readonly TranscriptHeadRow[] {
+  return head === undefined || transcript.call !== OWN_TRANSCRIPT
+    ? []
+    : [{ id: transcript.agentId, head }];
+}
+
 export const TURN: RowKind<PooledTurn, never> = {
   key: (turn) => turn.id,
   stored: SWITCHED_STORED.TURN,
@@ -123,12 +144,17 @@ const decodeMarks = Schema.decodeUnknownOption(turnMarksSchema);
 
 const KEPT_TURNS = { name: "turns", kind: SWITCHED_STORED.TURN.name } as const;
 
+const KEPT_HEADS = {
+  name: "transcriptHeads",
+  kind: SWITCHED_STORED.TRANSCRIPT_HEAD.name,
+} as const;
+
 interface WindowRows {
   readonly window: readonly (typeof transcriptWindowRowSchema.Type)[];
   readonly windowParts: readonly (typeof transcriptWindowPartRowSchema.Type)[];
 }
 
-export type TurnsAnswer = SealedRead<string>;
+export type TurnsAnswer = SealedRead<string> & { readonly head?: TranscriptHead };
 
 export interface TurnsSeal {
   readonly key: TurnsKey;
@@ -158,17 +184,20 @@ export interface TurnsPool {
     Effect.Effect<SubscriptionRef.SubscriptionRef<TranscriptState>, never, Scope.Scope>
   >;
   readonly forget: Effect.Effect<void>;
+  readonly headsStood: Effect.Effect<void>;
 }
 
 interface Stood {
   readonly collection: RowCollection<PooledTurn, string>;
   readonly rows: HeldRows<PooledTurn>;
+  readonly heads: HeldRows<TranscriptHeadRow>;
   readonly holding: Scope.Closeable;
   marks: TurnMarks;
 }
 
 interface Landed {
   readonly rows: WindowRows;
+  readonly head: TranscriptHead | undefined;
   readonly past: boolean;
   readonly next: string | undefined;
 }
@@ -390,10 +419,10 @@ function aboveGap(rows: readonly PooledTurn[], opened: Opened | undefined): read
   return gap === undefined ? rows : rows.filter((turn) => turn.seq >= gap.above);
 }
 
-function withoutCounts({ url, queries }: TurnsAnswer): TurnsAnswer {
+function withoutCounts({ url, queries, head }: TurnsAnswer): TurnsAnswer {
   const { messages: _counts, ...parts } = queries;
 
-  return { url, queries: parts };
+  return head === undefined ? { url, queries: parts } : { url, queries: parts, head };
 }
 
 function guarded<A>(kept: Effect.Effect<A>, failed: A): Effect.Effect<A> {
@@ -476,13 +505,29 @@ export function turnsPool(
             }),
           );
 
+          const heads = yield* Scope.provide(holding)(
+            pool.stand(TRANSCRIPT_HEAD, {
+              redraw: () => Effect.void,
+              confirmation: () => undefined,
+              kept: KEPT_HEADS,
+              owns: true,
+            }),
+          );
+
           const marks = decodeMarks(rows.stored);
-          stood = { collection, rows, holding, marks: Option.getOrElse(marks, () => NO_MARKS) };
+          stood = {
+            collection,
+            rows,
+            heads,
+            holding,
+            marks: Option.getOrElse(marks, () => NO_MARKS),
+          };
 
           if (Option.isNone(marks)) {
             const gone = (yield* heldOf(collection, undefined)).map((turn) => turn.id);
 
             if (gone.length > 0) yield* rows.answer([], { gone, cursor: NO_MARKS });
+            yield* heads.answer([], { gone: heads.rows().map((row) => row.id) });
           }
 
           return stood;
@@ -492,7 +537,7 @@ export function turnsPool(
 
     const landed = (
       transcript: Transcript,
-      { rows, past, next }: Landed,
+      { rows, head, past, next }: Landed,
       following: Following,
     ): Effect.Effect<LandedAs> =>
       guarded(
@@ -533,6 +578,10 @@ export function turnsPool(
               cursor: held.marks,
             });
 
+            yield* held.heads.answer(headsOf(transcript, head), {
+              gone: out.filter((each) => each.call === OWN_TRANSCRIPT).map((each) => each.agentId),
+            });
+
             if (landing.rows.length === 0) heardOf(transcript);
 
             return following.behind ? LANDED.PARTIAL : LANDED.WHOLE;
@@ -550,6 +599,7 @@ export function turnsPool(
             held.marks = { opened: held.marks.opened.filter((each) => each.agentId !== agentId) };
 
             yield* held.rows.answer([], { gone, cursor: held.marks });
+            yield* held.heads.answer([], { gone: [agentId] });
           }),
         ),
         undefined,
@@ -615,7 +665,11 @@ export function turnsPool(
           AGENT_TRANSCRIPT_READ.rows,
           (rows, _standing, read) =>
             Effect.flatMap(
-              landed(transcript, { rows, past: deltaOf(read), next: cursorOf(read) }, following),
+              landed(
+                transcript,
+                { rows, head: read.head, past: deltaOf(read), next: cursorOf(read) },
+                following,
+              ),
               (as) =>
                 as === LANDED.STALE
                   ? Deferred.succeed(stale, undefined)
@@ -782,6 +836,7 @@ export function turnsPool(
           held.marks = NO_MARKS;
 
           yield* held.rows.answer([], { gone, cursor: held.marks });
+          yield* held.heads.answer([], { gone: held.heads.rows().map((row) => row.id) });
           yield* letGo;
         }),
       ),
@@ -893,6 +948,6 @@ export function turnsPool(
         }),
       );
 
-    return { forgetAgent, drawn, older, borrowed, forget };
+    return { forgetAgent, drawn, older, borrowed, forget, headsStood: Effect.asVoid(standing) };
   });
 }

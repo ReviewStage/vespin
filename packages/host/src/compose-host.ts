@@ -18,7 +18,10 @@ import {
   IDEMPOTENCY_KEY,
 } from "@repo/features";
 import { agentAtWork } from "@repo/features/agent-status";
-import { AGENT_TRANSCRIPT_READ } from "@repo/features/agent-transcript-live";
+import {
+  AGENT_TRANSCRIPT_READ,
+  TRANSCRIPT_HEAD as HEAD_QUERY,
+} from "@repo/features/agent-transcript-live";
 import {
   CLIENT_PLATFORM,
   type ClientIdentity,
@@ -448,6 +451,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
                 id: key.agentId,
                 userId,
                 cursor,
+                [HEAD_QUERY.QUERY]: HEAD_QUERY.ASKED,
                 ...(key.callId === undefined ? undefined : { call: key.callId }),
               },
               poll ? { after } : undefined,
