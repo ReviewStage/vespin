@@ -10,6 +10,8 @@ import { PANEL_SPAN, type PanelSpanRecorder } from "./panel-spans.js";
 
 const PRESS_LEADS_WITHIN_MS = 1_000;
 
+const INPUTS_THAT_NAVIGATE = ["click", "keydown"] as const;
+
 interface SurfaceOpenRecorder {
   readonly record: PanelSpanRecorder;
   readonly platform: SurfacePlatform;
@@ -43,6 +45,10 @@ let installed: SurfaceOpenRecorder | undefined;
 
 let lastPressAt: number | undefined;
 
+let lastInputAt: number | undefined;
+
+let navigatedAt: number | undefined;
+
 let lastOpenAt = Number.NEGATIVE_INFINITY;
 
 let ledThisTurn: number | undefined;
@@ -55,8 +61,14 @@ function epochOf(pageTime: number): number {
   return Date.now() - performance.now() + pageTime;
 }
 
+function latestPress(): number | undefined {
+  if (lastPressAt === undefined) return navigatedAt;
+
+  return navigatedAt === undefined ? lastPressAt : Math.max(lastPressAt, navigatedAt);
+}
+
 function pressLeading(now: number): number | undefined {
-  const pressed = lastPressAt;
+  const pressed = latestPress();
 
   if (pressed === undefined || now - pressed > PRESS_LEADS_WITHIN_MS) return undefined;
 
@@ -69,6 +81,33 @@ function pressLeading(now: number): number | undefined {
   });
 
   return pressed;
+}
+
+function listenInputs(): () => void {
+  if (typeof document === "undefined") return () => undefined;
+
+  const heard = (event: Event) => {
+    if (event instanceof MouseEvent && event.detail === 0) return;
+    const input = event.timeStamp;
+    lastInputAt = input;
+    setTimeout(() => {
+      if (lastInputAt === input) lastInputAt = undefined;
+    }, 0);
+  };
+
+  for (const kind of INPUTS_THAT_NAVIGATE) {
+    document.addEventListener(kind, heard, { capture: true, passive: true });
+  }
+
+  return () => {
+    for (const kind of INPUTS_THAT_NAVIGATE) {
+      document.removeEventListener(kind, heard, { capture: true });
+    }
+  };
+}
+
+export function noteSurfaceNavigation(moved: { readonly hrefChanged: boolean }): void {
+  if (moved.hrefChanged) navigatedAt = lastInputAt;
 }
 
 export function installSurfaceOpenRecorder(
@@ -85,9 +124,16 @@ export function installSurfaceOpenRecorder(
           lastPressAt = timeStamp;
         });
 
+  const stopInputs = listenInputs();
+
   return () => {
     stopListening();
+    stopInputs();
     lastPressAt = undefined;
+    lastInputAt = undefined;
+    navigatedAt = undefined;
+    lastOpenAt = Number.NEGATIVE_INFINITY;
+    ledThisTurn = undefined;
 
     if (installed === standing) installed = undefined;
   };
