@@ -73,6 +73,7 @@ import { inboxSearchRead } from "./reads/inbox-search.js";
 import { inboxThreadRead } from "./reads/inbox-thread.js";
 import { installedSkillsRead } from "./reads/installed-skills.js";
 import { integrationStatusesRead } from "./reads/integration-statuses.js";
+import { laterRead } from "./reads/later.js";
 import { machineAsksRead } from "./reads/machine-asks.js";
 import { machineCommandsRead } from "./reads/machine-commands.js";
 import { machinesRead } from "./reads/machines.js";
@@ -880,6 +881,7 @@ export function liveProcedures(
     machines: signedIn.machines.effect(answerBoundRead(machinesRead)),
     machineAsks: signedIn.machineAsks.effect(answerBoundRead(machineAsksRead)),
     viewChoices: signedIn.viewChoices.effect(answerBoundRead(viewChoicesRead)),
+    later: signedIn.later.effect(answerBoundRead(laterRead)),
     workspaceMemories: signedIn.workspaceMemories.effect(answerBoundRead(workspaceMemoriesRead)),
     installedSkills: signedIn.installedSkills.effect(answerBoundRead(installedSkillsRead)),
 
