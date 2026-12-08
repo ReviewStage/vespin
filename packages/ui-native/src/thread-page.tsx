@@ -106,7 +106,7 @@ import { PictureSet, type SetPicture } from "./picture-set.js";
 import type { PictureRef } from "./picture-source.js";
 import { ProblemLine } from "./problem-line.js";
 import { PendingTag } from "./pull-request-page.js";
-import { type MessageReminded, ReminderMark } from "./reminder-mark.js";
+import { type MessageReminded, messageMarkDue, ReminderMark } from "./reminder-mark.js";
 import type { LongPressGroup } from "./row-menu-model.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
 import {
@@ -532,7 +532,7 @@ function stampLook(stamp: NonNullable<ThreadMessage["stamp"]>) {
 function ReminderLine({ reminded }: { readonly reminded: MessageReminded }) {
   return (
     <HStack modifiers={[padding({ leading: WORDS_INSET, trailing: SPACE.S4 })]}>
-      <ReminderMark at={reminded.at} onRemove={reminded.onRemove} />
+      <ReminderMark at={reminded.at} look={reminded.look} onRemove={reminded.onRemove} />
       <Spacer />
     </HStack>
   );
@@ -989,7 +989,7 @@ export function MessageView({
                 accessibilityElement("contain"),
                 accessibilityLabel(`${writer.name}, ${sinceHeard(message.at, moment)}`),
               ]),
-          ...(message.reminded !== undefined
+          ...(messageMarkDue(message.reminded)
             ? [
                 padding({ vertical: SPACE.S1 }),
                 background(
