@@ -36,8 +36,8 @@ export interface Relaunched {
 
 interface Blocks {
   readonly settledMs: number;
-  readonly worstTaskMs: number;
-  readonly worstBeforeListedMs: number;
+  readonly worstGapMs: number;
+  readonly worstGapBeforeListedMs: number;
 }
 
 export interface Counts {
@@ -90,12 +90,15 @@ function mainThreadGaps(now: () => number) {
   };
 }
 
-async function quietened(changedAt: () => number, now: () => number): Promise<void> {
+async function quietened(changedAt: () => number, now: () => number): Promise<boolean> {
   const startedAt = now();
 
-  while (now() - changedAt() < QUIET_MS && now() - startedAt < SETTLE_CAP_MS) {
+  while (now() - changedAt() < QUIET_MS) {
+    if (now() - startedAt >= SETTLE_CAP_MS) return false;
     await new Promise<void>((resolve) => setTimeout(resolve, 100));
   }
+
+  return true;
 }
 
 const tick = Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
@@ -204,6 +207,8 @@ export const relaunched = (
     const said = yield* Deferred.make<Counts>();
     let saidAt = 0;
     let changedAt = 0;
+    let gaps: ReturnType<typeof mainThreadGaps> | undefined;
+    let worstGapAtChange = 0;
     const opened = yield* pooled(backend, Deferred.await(poolDrawn));
     const { copy, pool } = opened;
 
@@ -214,6 +219,7 @@ export const relaunched = (
       emit: (kind: GatewayEventKind, payload: WireValue) => {
         if (kind !== GATEWAY_EVENT.TASKS_CHANGED) return;
         changedAt = now();
+        worstGapAtChange = gaps?.worst() ?? 0;
 
         if (saidAt !== 0) return;
         const view = Option.getOrUndefined(toldView(payload));
@@ -278,17 +284,20 @@ export const relaunched = (
       ),
     );
     mark("launch.store.opening");
-    const gaps = probesBlocks ? mainThreadGaps(now) : undefined;
+    gaps = probesBlocks ? mainThreadGaps(now) : undefined;
     const startedAt = now();
     yield* storeOpened(opened, housekeeping === HOUSEKEEPING.EARLY ? Effect.void : tasks.listLaid);
     const openedAt = now();
     mark("launch.store.opened");
     yield* tasks.open;
     const counts = yield* Deferred.await(said);
-    const worstBeforeListedMs = gaps?.worst() ?? 0;
+    const worstGapBeforeListedMs = gaps?.worst() ?? 0;
+    const probing = gaps;
 
-    if (gaps !== undefined) yield* Effect.promise(() => quietened(() => changedAt, now));
-    gaps?.stop();
+    const quiet =
+      probing !== undefined && (yield* Effect.promise(() => quietened(() => changedAt, now)));
+
+    probing?.stop();
 
     const timed: Relaunched = {
       openMs: openedAt - startedAt,
@@ -296,10 +305,14 @@ export const relaunched = (
       ...counts,
     };
 
-    if (gaps === undefined) return timed;
+    if (probing === undefined) return timed;
 
     return {
       ...timed,
-      blocks: { settledMs: changedAt - openedAt, worstTaskMs: gaps.worst(), worstBeforeListedMs },
+      blocks: {
+        settledMs: quiet ? changedAt - openedAt : Number.NaN,
+        worstGapMs: quiet ? worstGapAtChange : Number.NaN,
+        worstGapBeforeListedMs,
+      },
     } satisfies Relaunched;
   });

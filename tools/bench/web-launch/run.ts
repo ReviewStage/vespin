@@ -56,7 +56,11 @@ interface Launched {
     listedMs: number;
     tasks: number;
     agents: number;
-    blocks?: { settledMs: number; worstTaskMs: number; worstBeforeListedMs: number };
+    blocks?: {
+      settledMs: number | null;
+      worstGapMs: number | null;
+      worstGapBeforeListedMs: number;
+    };
   };
   readonly sql?: readonly SqlCall[];
   readonly failure?: string;
@@ -145,8 +149,8 @@ interface Run {
   readonly tasks: number;
   readonly agents: number;
   readonly settledMs: number;
-  readonly worstTaskMs: number;
-  readonly worstBeforeListedMs: number;
+  readonly worstGapMs: number;
+  readonly worstGapBeforeListedMs: number;
 }
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -388,8 +392,8 @@ function runOf(
     tasks: launched.result.tasks,
     agents: launched.result.agents,
     settledMs: launched.result.blocks?.settledMs ?? Number.NaN,
-    worstTaskMs: launched.result.blocks?.worstTaskMs ?? Number.NaN,
-    worstBeforeListedMs: launched.result.blocks?.worstBeforeListedMs ?? Number.NaN,
+    worstGapMs: launched.result.blocks?.worstGapMs ?? Number.NaN,
+    worstGapBeforeListedMs: launched.result.blocks?.worstGapBeforeListedMs ?? Number.NaN,
   };
 }
 
@@ -523,8 +527,8 @@ const COLUMNS = [
   ["sqlWaitedMs", "  of it, awaiting SQL"],
   ["lastSqlToListedMs", "  of it, last SQL → list drawn"],
   ["statements", "statements before the draw"],
-  ["worstBeforeListedMs", "longest main-thread task to the draw"],
-  ["worstTaskMs", "longest main-thread task to settled"],
+  ["worstGapBeforeListedMs", "longest main-thread gap to the draw"],
+  ["worstGapMs", "longest main-thread gap to settled"],
   ["settledMs", "store opened → list settled"],
 ] as const;
 
@@ -536,7 +540,11 @@ for (const [key, words] of COLUMNS) {
   if (runs.every((run) => Number.isNaN(run[key]))) continue;
 
   const cells = builds.map((build) => {
-    const of = runs.flatMap((run) => (run.label === build.label ? [run[key]] : []));
+    const of = runs.flatMap((run) =>
+      run.label === build.label && !Number.isNaN(run[key]) ? [run[key]] : [],
+    );
+
+    if (of.length === 0) return "—".padStart(24);
 
     return `${percentile(of, 0.5).toFixed(1)} / ${percentile(of, 0.9).toFixed(1)}`.padStart(24);
   });
