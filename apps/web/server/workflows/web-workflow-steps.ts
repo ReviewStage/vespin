@@ -1,4 +1,5 @@
 import { causeKind } from "@repo/runtime/effect";
+import { isRefusedForGood } from "@repo/sandbox";
 import {
   agentCopyEnded,
   agentCopyPolled,
@@ -14,6 +15,7 @@ import {
 } from "@repo/service/agents/workspace-drive-build";
 import type { WebServices } from "@repo/service/runtime";
 import { Cause, Effect } from "effect";
+import { FatalError } from "workflow";
 import { agentImage } from "../native-agents.js";
 import { runWeb } from "../runtime.js";
 import { installWorkflowSteps } from "./workflow-steps.js";
@@ -29,6 +31,11 @@ function driveStep<A, E>(
         Cause.hasInterruptsOnly(cause)
           ? Effect.void
           : reportedBroken(workspaceId, DRIVE_BROKEN.BUILD_FAILED, causeKind(cause)),
+      ),
+      Effect.catch((failure) =>
+        isRefusedForGood(failure)
+          ? Effect.die(new FatalError(failure.message))
+          : Effect.fail(failure),
       ),
     ),
   );
