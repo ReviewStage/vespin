@@ -30,6 +30,7 @@ import {
   type Scope,
 } from "effect";
 import { type AppPoolRows, NO_KEYS_HELD } from "./app-state.js";
+import { DESCRIPTION_DRAFT, type DescriptionDraft } from "./description-drafts.js";
 import { INBOX_THREAD, type PlacedInboxRow } from "./inbox-collections.js";
 import { INBOX_MESSAGE, type ThreadMessage } from "./inbox-messages.js";
 import { inboxRowAttends } from "./inbox-rows.js";
@@ -96,6 +97,13 @@ const POOL_KINDS = {
   [POOL_KIND.INBOX_MESSAGE]: {
     kind: INBOX_MESSAGE,
     indexes: { [POOL_INDEX.THREAD]: fieldIs<ThreadMessage>("threadId") },
+  },
+  [POOL_KIND.DESCRIPTION_DRAFT]: {
+    kind: DESCRIPTION_DRAFT,
+    indexes: {
+      [POOL_INDEX.TASK]: fieldIs<DescriptionDraft>("id"),
+      [POOL_INDEX.WHOLE]: () => ({ matches: () => true }),
+    },
   },
 } as const satisfies {
   readonly [Kind in Exclude<PoolKind, typeof POOL_KIND.MESSAGE>]: PoolKindDeclaration<
@@ -276,6 +284,8 @@ function followed(
         ? Effect.sync(() => answers.answered([]))
         : indexedOf(pool, POOL_KINDS[key.kind], key.index, key.value, answers);
     case POOL_KIND.INBOX_MESSAGE:
+      return indexedOf(pool, POOL_KINDS[key.kind], key.index, key.value, answers);
+    case POOL_KIND.DESCRIPTION_DRAFT:
       return indexedOf(pool, POOL_KINDS[key.kind], key.index, key.value, answers);
     case POOL_KIND.MESSAGE:
       return messages === undefined
