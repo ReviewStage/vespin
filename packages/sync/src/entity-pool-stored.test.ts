@@ -903,38 +903,36 @@ const MANY: readonly Row[] = Array.from({ length: 250 }, (_, at) => ({
 
 const BY_ID = (row: Row) => Number(row.id.slice(1));
 
-it.effect(
-  "a read restoring more held keys than one part reads every part, in place, after its first window",
-  () =>
-    Effect.gen(function* () {
-      const file = join(yield* folder, "account.sqlite");
-      const read = { owns: true, ranks: BY_ID, kept: KEPT } as const;
+it.effect("a read restoring more held keys than one part reads every part, in rank order", () =>
+  Effect.gen(function* () {
+    const file = join(yield* folder, "account.sqlite");
+    const read = { owns: true, ranks: BY_ID, kept: KEPT } as const;
 
-      yield* launch(file, (pool) =>
-        Effect.gen(function* () {
-          const owner = yield* standing(pool, { ...read, restores: true });
-          yield* owner.rows.answer(MANY, { cursor: { at: "7" } });
-        }),
-      );
+    yield* launch(file, (pool) =>
+      Effect.gen(function* () {
+        const owner = yield* standing(pool, { ...read, restores: true });
+        yield* owner.rows.answer(MANY, { cursor: { at: "7" } });
+      }),
+    );
 
-      const restored = yield* launch(file, (pool) =>
-        Effect.gen(function* () {
-          const owner = yield* standing(pool, {
-            ...read,
-            restores: { first: firstOfHeld, keyed: keyedHeld },
-          });
+    const restored = yield* launch(file, (pool) =>
+      Effect.gen(function* () {
+        const owner = yield* standing(pool, {
+          ...read,
+          restores: { first: firstOfHeld, keyed: keyedHeld },
+        });
 
-          yield* owner.rows.restored;
+        yield* owner.rows.restored;
 
-          return names(owner.rows);
-        }),
-      );
+        return names(owner.rows);
+      }),
+    );
 
-      assert.deepEqual(
-        restored,
-        MANY.map((row) => row.name),
-      );
-    }),
+    assert.deepEqual(
+      restored,
+      MANY.map((row) => row.name),
+    );
+  }),
 );
 
 it.effect(
