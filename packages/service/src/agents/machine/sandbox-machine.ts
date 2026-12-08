@@ -538,10 +538,11 @@ const HOME_COPY_SCRIPT = [
 const HOME_WRITE_SCRIPT = [
   'staging="$1"; shift',
   'mkdir -p -- "$staging"',
-  'chmod 0750 -- "$staging"',
+  `sudo -n chown -R ${AGENT_USER}:${AGENT_USER} -- "$staging"`,
+  'sudo -n chmod 0700 -- "$staging"',
   `sudo -n -u ${AGENT_USER} sh -c '${HOME_COPY_SCRIPT}' home-copy ${AGENT_HOME} "$staging" "$@"`,
   "copied=$?",
-  'rm -rf -- "$staging"',
+  'sudo -n rm -rf -- "$staging"',
   'exit "$copied"',
 ].join("\n");
 
@@ -591,7 +592,9 @@ const homeFilesWritten = (api: SandboxService, place: MachinePlace, files: reado
 
     yield* written.pipe(
       Effect.onError(() =>
-        Effect.ignore(api.run(place, { command: "rm", args: ["-rf", "--", staging] })),
+        Effect.ignore(
+          api.run(place, { command: "sudo", args: ["-n", "rm", "-rf", "--", staging] }),
+        ),
       ),
     );
   });
