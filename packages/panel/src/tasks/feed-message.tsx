@@ -34,7 +34,7 @@ import { MessageWords, useMessageFiles } from "./inbox-message.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import { useChatAsks } from "./manager-chat-ask.js";
 import { chatPinnedBy } from "./manager-chat-pins.js";
-import type { MessageLater } from "./message-later.js";
+import { itemLaterSubject, type MessageLater, useMessageLaters } from "./message-later.js";
 import { REPLY_SCOPE } from "./reply-to-selection.js";
 import type { SentMessageBody } from "./skill-chip.js";
 import type { InboxImageReads } from "./use-task-inbox.js";
@@ -195,12 +195,14 @@ export function AskAnswerMessage({
   onView: (() => void) | undefined;
 }): React.JSX.Element {
   const { chips } = useMessageFiles(item.id, message, images);
+  const later = useMessageLaters()(itemLaterSubject(item.id, message.id));
 
   const actions = useMessageActions({
     words: copiedWords(item, message),
     files: filesByName(chips),
     onThread: onView,
     link: { kind: LINK_DESTINATION.INBOX_ITEM, itemId: item.id },
+    later,
     removeDue: onRemoveDue,
   });
 
@@ -214,6 +216,7 @@ export function AskAnswerMessage({
         at={message.createdAt}
         continues={continues}
         settled={settled}
+        later={later?.mark}
         actions={actions}
       >
         <ThreadAnswer thread={item.thread ?? []} answers={message.answers} title={item.title} />

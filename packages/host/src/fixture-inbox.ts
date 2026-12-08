@@ -2998,7 +2998,7 @@ const LARGE_MANAGER_THREADS_PAGE: ManagerThreadsPageView = {
 
 function laterSubjectRow(subject: LaterSubject): LaterLiveRow["subject"] {
   if (!("chatId" in subject)) {
-    const held = [...INBOXES.values()].flat().find((each) => each.id === subject.itemId);
+    const held = stagedItem(subject.itemId);
 
     const message = held?.thread?.find((each) => each.id === subject.messageId);
 

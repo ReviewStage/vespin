@@ -15,6 +15,7 @@ import {
   feedEntryTitle,
   feedFresh,
   feedLay,
+  inboxFeedEntries,
 } from "./inbox-feed-model.js";
 import {
   INBOX_ASK,
@@ -215,6 +216,20 @@ test.each([
     assert.deepEqual(feedEntryHandling(taskThread(thread, settled), READER, 100), handling);
   },
 );
+
+test("a task card whose reminder came due stays read once the reader read it, its reminder still due", () => {
+  const { item } = taskThread([message("1", 10, false)]);
+
+  const [entry] = inboxFeedEntries({
+    groups: [{ holder: undefined, items: [{ ...item, unread: false, remindAt: 50 }] }],
+    threads: [],
+    agents: [],
+    readerId: READER,
+    now: 100,
+  });
+
+  assert.deepEqual([entry?.unread, entry?.due], [false, true]);
+});
 
 function managerThread(
   asks: readonly FeedTaskThread<undefined, InboxRow>[],

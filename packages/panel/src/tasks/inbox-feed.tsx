@@ -34,7 +34,6 @@ import {
   feedUnreadCount,
   INBOX_FEED_WORDS,
   inboxFeedEntries,
-  threadReminderDue,
 } from "@repo/features/inbox-feed-model";
 import {
   holderName,
@@ -238,8 +237,11 @@ import { THREAD_WORDS, useThreadDoors } from "./manager-chat-threads.js";
 import { useManagerFeedGroups } from "./manager-inbox-count.js";
 import {
   chatLaterSubject,
+  type DueLaterClear,
   itemLaterSubject,
+  type LaterOwns,
   type MessageLater,
+  useDueLaterClear,
   useMessageLaters,
 } from "./message-later.js";
 import {
@@ -268,7 +270,6 @@ const FEED_WORDS = {
   ...INBOX_FEED_WORDS,
   READING: readingWords("your inbox"),
   MARK_REFUSED: "Couldn't mark the thread. Try again.",
-  REMIND_REFUSED: "Couldn't set the thread's reminder. Try again.",
   DONE_REFUSED: "Couldn't mark the thread done. Try again.",
   UNDONE_REFUSED: "Couldn't reopen the thread. Try again.",
   OLDER_NOT_READ: readFailedWords("your earlier Manager threads"),
@@ -306,12 +307,6 @@ interface FeedActs {
     readonly readMark: ReadMark;
     readonly unreadFrom?: { readonly messageId: string; readonly sentAt: number };
     readonly thread?: string;
-  }) => void;
-  readonly remindThread: (input: {
-    readonly agentId: string;
-    readonly thread: string;
-    readonly until: number | null;
-    readonly messageId?: string;
   }) => void;
   readonly doneThread: (press: ThreadDonePress) => void;
 }
@@ -371,9 +366,7 @@ const DONE_WRITE = {
   unheld: (_, answer) => doneRefusal(FEED_WORDS.UNDONE_REFUSED, answer),
 } satisfies TakeBackWrite<DoneThreadDoors, ThreadDonePress, DoneThreadAnswer, DoneThreadAnswer>;
 
-type ThreadWriteAnswer =
-  | ActResult<typeof ACT_KIND.AGENTS_MARK_READ>
-  | ActResult<typeof ACT_KIND.AGENTS_REMIND_THREAD>;
+type ThreadWriteAnswer = ActResult<typeof ACT_KIND.AGENTS_MARK_READ>;
 
 function threadWriteRefused(words: string) {
   return (
@@ -397,21 +390,15 @@ function useFeedActs(marks: InboxReadMarks): FeedActs {
     onSuccess: threadWriteRefused(FEED_WORDS.MARK_REFUSED),
   });
 
-  const { mutate: remindThread } = useMutation({
-    ...actMutation(ACT_KIND.AGENTS_REMIND_THREAD),
-    onSuccess: threadWriteRefused(FEED_WORDS.REMIND_REFUSED),
-  });
-
   const { mutateAsync: done } = useMutationCalls(actMutation(ACT_KIND.AGENTS_DONE_THREAD));
 
   return useMemo(
     () => ({
       marks,
       markAgent: (input) => markAgent(input),
-      remindThread: (input) => remindThread(input),
       doneThread: (press) => void pressTakeBack(DONE_WRITE, { done }, press),
     }),
-    [marks, markAgent, remindThread, done],
+    [marks, markAgent, done],
   );
 }
 
@@ -469,37 +456,24 @@ function readSeen(
   readItems(items, by, acts, drafted);
 }
 
-function removeDue(
-  entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
-  acts: FeedActs,
-  now: number,
-): void {
-  if (entry.kind === FEED_ENTRY.TASK_THREAD) {
-    void acts.marks.onRemind(entry.item, null);
+function dueOwner(entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>): LaterOwns {
+  if (entry.kind === FEED_ENTRY.TASK_THREAD) return (on) => on.itemId === entry.item.id;
 
-    return;
-  }
+  if (entry.kind !== FEED_ENTRY.MANAGER_THREAD) return () => false;
+  const { thread, asks } = entry;
+  const asked = new Set(asks.map(({ item }) => item.id));
 
-  if (entry.kind !== FEED_ENTRY.MANAGER_THREAD) return;
-  const { thread } = entry;
-
-  if (threadReminderDue(thread, now)) {
-    acts.remindThread({ agentId: thread.agentId, thread: thread.rootId, until: null });
-  }
-
-  for (const { item } of feedEntryRead(entry).dueItems) {
-    void acts.marks.onRemind(item, null, { quiet: true });
-  }
+  return (on) =>
+    (on.itemId !== null && asked.has(on.itemId)) ||
+    (on.agentId === thread.agentId &&
+      (on.chatId === thread.rootId || on.threadRoot === thread.rootId));
 }
 
 function removeDueOf(
   entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
-  acts: FeedActs,
-  now: number,
+  clearDue: DueLaterClear,
 ): (() => void) | undefined {
-  if (!entry.due) return undefined;
-
-  return () => removeDue(entry, acts, now);
+  return entry.due ? clearDue(dueOwner(entry)) : undefined;
 }
 
 function readEntry(
@@ -685,7 +659,7 @@ function ItemMessage({
   under?: ReactNode;
   onView: (() => void) | undefined;
   onMarkUnread: () => void;
-  later: (messageId: string) => MessageLater;
+  later: (messageId: string) => MessageLater | undefined;
   continues: boolean;
   settled: SettledSaid | undefined;
 }): ReactNode {
@@ -1317,11 +1291,10 @@ function TaskThreadCard({
   near: boolean;
 }): React.JSX.Element {
   const { tasks, agents, acts, onViewThread } = doors;
-  const now = useMinute();
   const { holder } = entry;
   const { standing, fold } = useCardStanding(entry, doors);
   const current = useCurrentCard(entry.key);
-  const removeDue = removeDueOf(entry, acts, now);
+  const removeDue = removeDueOf(entry, useDueLaterClear());
   const task = holderTask(holder);
   const place = useItemPlace(holder, tasks);
   const inboxes = useContext(ItemInboxesContext);
@@ -1482,7 +1455,7 @@ function ThreadMessageLine({
   onOpenManager: () => void;
   onView: () => void;
   onMarkUnread: () => void;
-  later: MessageLater;
+  later: MessageLater | undefined;
   continues: boolean;
 }): React.JSX.Element {
   const byManager = message.authorKind === MANAGER_CHAT_AUTHOR.AGENT;
@@ -1523,7 +1496,7 @@ function ThreadMessageLine({
       answer={answer}
       writer={writer}
       continues={continues}
-      later={later.mark}
+      later={later?.mark}
       actions={actions}
       under={
         <>
@@ -1682,7 +1655,6 @@ function ManagerThreadCard({
 }): React.JSX.Element {
   const { tasks, agents, acts } = doors;
   const readerId = tasks.me;
-  const now = useMinute();
   const current = useCurrentCard(entry.key);
   const handling = useCardStanding(entry, doors);
   const chat = useQuery(managerChatQuery(near ? entry.thread.agentId : undefined)).data;
@@ -1781,7 +1753,7 @@ function ManagerThreadCard({
   );
 
   const laters = useMessageLaters();
-  const onRemoveDue = removeDueOf(entry, acts, now);
+  const onRemoveDue = removeDueOf(entry, useDueLaterClear());
 
   const line = (message: ManagerThreadMessage, answer: ChatLineAnswer, continues: boolean) => (
     <ThreadMessageLine

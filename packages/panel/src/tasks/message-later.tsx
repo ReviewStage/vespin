@@ -21,8 +21,6 @@ const LATER_REFUSED = {
   REMOVE: "Couldn't remove it from Later. Try again.",
 } as const;
 
-const NO_LATER: readonly LaterLiveRow[] = [];
-
 export interface MessageSave {
   readonly saved: boolean;
   readonly onToggle: () => void;
@@ -34,7 +32,13 @@ export interface MessageLater {
   readonly mark: LaterMark | undefined;
 }
 
-export type MessageLaters = (subject: LaterSubject) => MessageLater;
+export type MessageLaters = (subject: LaterSubject) => MessageLater | undefined;
+
+type LaterMessageOn = Extract<LaterLiveRow["subject"], { kind: typeof LATER_SUBJECT.MESSAGE }>;
+
+export type LaterOwns = (on: LaterMessageOn) => boolean;
+
+export type DueLaterClear = (owns: LaterOwns) => (() => void) | undefined;
 
 interface LaterDoors {
   readonly put: (subject: LaterSubject, remindAt: number | null) => void;
@@ -97,8 +101,8 @@ function messageLater(
       },
     },
     save: {
-      saved: row !== undefined,
-      onToggle: () => (row === undefined ? doors.put(subject, null) : doors.remove(row.id)),
+      saved: open !== undefined,
+      onToggle: () => (open === undefined ? doors.put(subject, null) : doors.remove(open.id)),
     },
     mark: open === undefined ? undefined : laterMarkOf(open, now, doors),
   };
@@ -112,9 +116,50 @@ export function itemLaterSubject(itemId: string, messageId: string): LaterSubjec
   return { kind: LATER_SUBJECT.MESSAGE, itemId, messageId };
 }
 
-export function useMessageLaters(): MessageLaters {
+function useLaterRows(): readonly LaterLiveRow[] | undefined {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
-  const rows = useQuery(laterQuery(accountId)).data ?? NO_LATER;
+
+  return useQuery(laterQuery(accountId)).data;
+}
+
+function useLaterChange() {
+  return useMutation({
+    ...pressMutation(ACT_KIND.LATER_CHANGE),
+    onSuccess: refusedSaying(LATER_REFUSED.CHANGE),
+  }).mutate;
+}
+
+function dueOwned(row: LaterLiveRow, owns: LaterOwns, now: number): boolean {
+  return (
+    row.completedAt === null &&
+    row.remindAt !== null &&
+    row.remindAt <= now &&
+    row.subject.kind === LATER_SUBJECT.MESSAGE &&
+    owns(row.subject)
+  );
+}
+
+export function useDueLaterClear(): DueLaterClear {
+  const rows = useLaterRows();
+  const change = useLaterChange();
+  const now = useMinute();
+
+  return useCallback(
+    (owns) => {
+      const due = (rows ?? []).filter((row) => dueOwned(row, owns, now));
+
+      if (due.length === 0) return undefined;
+
+      return () => {
+        for (const row of due) change({ id: row.id, remindAt: null });
+      };
+    },
+    [rows, change, now],
+  );
+}
+
+export function useMessageLaters(): MessageLaters {
+  const rows = useLaterRows();
   const now = useMinute();
 
   const { mutate: put } = useMutation({
@@ -122,10 +167,7 @@ export function useMessageLaters(): MessageLaters {
     onSuccess: refusedSaying(LATER_REFUSED.PUT),
   });
 
-  const { mutate: change } = useMutation({
-    ...pressMutation(ACT_KIND.LATER_CHANGE),
-    onSuccess: refusedSaying(LATER_REFUSED.CHANGE),
-  });
+  const change = useLaterChange();
 
   const { mutate: remove } = useMutation({
     ...pressMutation(ACT_KIND.LATER_REMOVE),
@@ -134,11 +176,13 @@ export function useMessageLaters(): MessageLaters {
 
   return useCallback(
     (subject) =>
-      messageLater(laterRowOn(rows, subject), subject, now, {
-        put: (on, remindAt) => put({ subject: on, remindAt }),
-        change,
-        remove: (id) => remove({ id }),
-      }),
+      rows === undefined
+        ? undefined
+        : messageLater(laterRowOn(rows, subject), subject, now, {
+            put: (on, remindAt) => put({ subject: on, remindAt }),
+            change,
+            remove: (id) => remove({ id }),
+          }),
     [rows, now, put, change, remove],
   );
 }

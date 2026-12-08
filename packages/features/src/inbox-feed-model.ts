@@ -603,7 +603,7 @@ function managerEntry<Holder, Item extends InboxRow>(
     kind: FEED_ENTRY.MANAGER_THREAD,
     key: String(thread.rootSeq),
     activityAt,
-    unread: thread.unread || due || asks.some(({ item }) => isUnread(item)),
+    unread: thread.unread || reminder.due || asks.some(({ item }) => isUnread(item)),
     ...reminderFields({
       activityAt,
       due,
@@ -640,7 +640,7 @@ function itemEntry<Holder, Item extends InboxRow>(
     kind: FEED_ENTRY.TASK_THREAD,
     key: item.id,
     activityAt: reminder.activityAt,
-    unread: isUnread(item) || reminder.due,
+    unread: isUnread(item),
     ...reminderFields(reminder),
     ...needFields({
       ask: askWaitsOnReader(item, readerId, now),

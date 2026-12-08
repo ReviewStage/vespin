@@ -364,7 +364,7 @@ function ManagerMessage({
             pinned={chatPinnedWords(message)}
             pinnedBy={chatPinnedBy(message)}
             open={thread.open}
-            later={later.mark}
+            later={later?.mark}
             contextMenu={actions.contextMenu}
             held={actions.held}
             actions={actions.bar}
@@ -505,7 +505,7 @@ function PersonMessageRow({
         pinned={chatPinnedWords(message)}
         pinnedBy={chatPinnedBy(message)}
         open={thread.open}
-        later={later.mark}
+        later={later?.mark}
         contextMenu={actions.contextMenu}
         held={actions.held}
         edited={message.editedAt !== null}
