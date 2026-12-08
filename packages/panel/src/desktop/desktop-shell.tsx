@@ -51,6 +51,7 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
+  useReducer,
   useRef,
   useState,
 } from "react";
@@ -674,10 +675,15 @@ interface KeptPage {
   readonly page: React.JSX.Element;
 }
 
+interface PageInSlot extends KeptPage {
+  readonly slot: number;
+}
+
 class PagesKept {
-  readonly #pages = new Map<KeptPageKind, Map<string, KeptPage>>();
+  readonly #pages = new Map<KeptPageKind, Map<string, PageInSlot>>();
   #recent: readonly KeptPlace[] = [];
   #reader: string | undefined;
+  #withheld: KeptPlace | undefined;
 
   handed(place: KeptPlace, tasks: TasksControl): TasksControl {
     const last = this.#pages.get(place.kind)?.get(place.id)?.handed;
@@ -697,7 +703,12 @@ class PagesKept {
   }
 
   draw(place: KeptPlace, kept: KeptPage): void {
-    this.#hold(place, kept);
+    const standing = this.#pages.get(place.kind)?.get(place.id)?.slot;
+    const freed = standing === undefined ? this.#freedFor(place) : undefined;
+    const slot = standing ?? freed ?? this.#freeSlot(place.kind);
+
+    if (freed !== undefined) this.#withheld = place;
+    this.#hold(place, { ...kept, slot });
     const recent = [place, ...this.#recent.filter((each) => !samePlace(each, place))];
 
     for (const gone of recent.slice(KEPT_PAGES)) this.#pages.get(gone.kind)?.delete(gone.id);
@@ -710,19 +721,45 @@ class PagesKept {
 
     if (standing === undefined || !standing.handed.shown) return;
     const handed = { ...standing.handed, shown: false };
-    this.#hold(place, { handed, page: drawn(handed) });
+    this.#hold(place, { handed, page: drawn(handed), slot: standing.slot });
   }
 
   places(): readonly KeptPlace[] {
     return this.#recent;
   }
 
-  pages(): ReadonlyMap<KeptPageKind, ReadonlyMap<string, KeptPage>> {
+  pages(): ReadonlyMap<KeptPageKind, ReadonlyMap<string, PageInSlot>> {
     return this.#pages;
   }
 
-  #hold(place: KeptPlace, kept: KeptPage): void {
-    const ofKind = this.#pages.get(place.kind) ?? new Map<string, KeptPage>();
+  withheld(): KeptPlace | undefined {
+    return this.#withheld;
+  }
+
+  reveal(): void {
+    this.#withheld = undefined;
+  }
+
+  #freedFor(place: KeptPlace): number | undefined {
+    const leaving = this.#recent.length < KEPT_PAGES ? undefined : this.#recent.at(-1);
+
+    return leaving?.kind === place.kind
+      ? this.#pages.get(place.kind)?.get(leaving.id)?.slot
+      : undefined;
+  }
+
+  #freeSlot(kind: KeptPageKind): number {
+    const ofKind = this.#pages.get(kind);
+    const taken = new Set([...(ofKind?.values() ?? [])].map((each) => each.slot));
+    let slot = 0;
+
+    while (taken.has(slot)) slot += 1;
+
+    return slot;
+  }
+
+  #hold(place: KeptPlace, kept: PageInSlot): void {
+    const ofKind = this.#pages.get(place.kind) ?? new Map<string, PageInSlot>();
     ofKind.set(place.id, kept);
     this.#pages.set(place.kind, ofKind);
   }
@@ -778,6 +815,7 @@ function KeptPages(): React.JSX.Element {
     useShellPlaces();
 
   const [kept] = useState(() => new PagesKept());
+  const [, revealWithheld] = useReducer((reveals: number) => reveals + 1, 0);
   kept.readBy(tasks.me);
   const { active, shown, settled } = useKeptPlaces(tasks, kept);
   const painted = usePaintedPlace(shown);
@@ -816,19 +854,28 @@ function KeptPages(): React.JSX.Element {
     }
   }
 
+  const withheld = kept.withheld();
+  useLayoutEffect(() => {
+    if (withheld === undefined) return;
+    kept.reveal();
+    revealWithheld();
+  }, [kept, withheld]);
+
   return (
     <KeptPoolProvider value={tasks.shown}>
       {[...kept.pages()].map(([kind, ofKind]) => (
         <Fragment key={kind}>
-          {[...ofKind].map(([id, { page }]) => (
-            <KeptPane
-              key={id}
-              shown={samePlace(shown, { kind, id })}
-              answering={samePlace(active, { kind, id })}
-            >
-              {page}
-            </KeptPane>
-          ))}
+          {[...ofKind]
+            .sort(([, one], [, other]) => one.slot - other.slot)
+            .map(([id, { page, slot }]) => (
+              <KeptPane
+                key={slot}
+                shown={samePlace(shown, { kind, id }) && !samePlace(withheld, { kind, id })}
+                answering={samePlace(active, { kind, id })}
+              >
+                {page}
+              </KeptPane>
+            ))}
         </Fragment>
       ))}
     </KeptPoolProvider>

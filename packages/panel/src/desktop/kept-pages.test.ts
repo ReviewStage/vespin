@@ -92,6 +92,12 @@ const MANAGER: ListedAgent = {
   readThrough: 5_000,
 };
 
+const SECOND_MANAGER: ListedAgent = {
+  ...MANAGER,
+  id: "6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c",
+  title: "Support manager",
+};
+
 const TASK_IDS = [
   "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10",
   "8c1a6a4f-3d2e-4d8b-8b66-6f4c7a2e3b21",
@@ -144,7 +150,7 @@ function listed(activeTaskId: string | undefined, saidAt: number): ListedTasksVi
       repository: null,
       agents: { total: 0, working: 0, pullRequestTotal: 0 },
     })),
-    taskAgents: [{ ...MANAGER, saidAt }],
+    taskAgents: [{ ...MANAGER, saidAt }, SECOND_MANAGER],
   };
 
   return activeTaskId === undefined ? view : { ...view, activeTaskId };
@@ -232,9 +238,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-test("a kept page that is hidden is drawn as not shown, writes nothing while its reads change or when it is let go, and is drawn as shown again on a revisit", async () => {
-  const sent: SentAct[] = [];
-
+async function drawApp(sent: SentAct[]): Promise<(address: string) => Promise<void>> {
   fakeActs({
     act: (request) => {
       sent.push({
@@ -271,10 +275,15 @@ test("a kept page that is hidden is drawn as not shown, writes nothing while its
   act(() => root?.render(withQueryClient(router.drawn())));
   await settle();
 
-  const visit = async (address: string) => {
+  return async (address: string) => {
     act(() => router.history.push(address));
     await settle();
   };
+}
+
+test("a kept page that is hidden is drawn as not shown, writes nothing while its reads change or when it is let go, and is drawn as shown again on a revisit", async () => {
+  const sent: SentAct[] = [];
+  const visit = await drawApp(sent);
 
   await visit(`/${ACME.slug}/agent/${MANAGER.id}`);
   await visit(`/${ACME.slug}/task/${TASK_IDS[0]}`);
@@ -308,5 +317,21 @@ test("a kept page that is hidden is drawn as not shown, writes nothing while its
   for (const taskId of TASK_IDS.slice(1)) await visit(`/${ACME.slug}/task/${taskId}`);
 
   assert.deepEqual(writesNaming(sent.slice(letGo), MANAGER.id), []);
+  assert.deepEqual(shownInHiddenPanes(), []);
+});
+
+test("a kept agent page whose place goes to another agent writes nothing for the agent it held", async () => {
+  const sent: SentAct[] = [];
+  const visit = await drawApp(sent);
+
+  await visit(`/${ACME.slug}/agent/${MANAGER.id}`);
+
+  for (const taskId of TASK_IDS.slice(0, 4)) await visit(`/${ACME.slug}/task/${taskId}`);
+
+  const letGo = sent.length;
+  await visit(`/${ACME.slug}/agent/${SECOND_MANAGER.id}`);
+
+  assert.deepEqual(writesNaming(sent.slice(letGo), MANAGER.id), []);
+  assert.notEqual(writesNaming(sent.slice(letGo), SECOND_MANAGER.id).length, 0);
   assert.deepEqual(shownInHiddenPanes(), []);
 });
