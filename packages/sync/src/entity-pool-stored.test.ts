@@ -333,6 +333,47 @@ it.effect(
 );
 
 it.effect(
+  "a write a stored kind confirms while no read holds its row, and whose read of that row from disk fails, gives up its confirm and loads no other row",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "account.sqlite");
+
+      yield* launch(file, (pool) =>
+        Effect.gen(function* () {
+          const owner = yield* standing(pool, { owns: true, kept: KEPT });
+          yield* owner.rows.answer([ADA, BO, CY], { cursor: { at: "1" } });
+        }),
+      );
+
+      const refused: ReadsThrough = () => () => Promise.reject(new Error("refused"));
+
+      const inMemory = yield* launch(
+        file,
+        (pool) =>
+          Effect.gen(function* () {
+            yield* pool.write(writing(RENAMED, undefined), "b");
+            yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+
+            return [ADA, BO, CY].map(({ id }) => pool.row(STORED, id)?.name);
+          }),
+        refused,
+      );
+
+      assert.deepEqual(
+        { inMemory, kept: yield* launch(file, keptRows) },
+        {
+          inMemory: [undefined, undefined, undefined],
+          kept: [
+            ["a", "Ada"],
+            ["b", "Bo"],
+            ["c", "Cy"],
+          ],
+        },
+      );
+    }),
+);
+
+it.effect(
   "a write confirmed through a read that came to hold its row while an earlier write read that row from disk lands after the earlier write",
   () =>
     Effect.gen(function* () {
