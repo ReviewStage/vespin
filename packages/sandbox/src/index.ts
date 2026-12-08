@@ -1,3 +1,5 @@
+export * from "./host-sandbox.js";
+
 export * from "./namespaced.js";
 
 export * from "./pty.js";

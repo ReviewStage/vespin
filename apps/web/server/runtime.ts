@@ -1,8 +1,11 @@
+import { unavailableHostSandboxLayer } from "@repo/sandbox";
 import { vercelSandboxLayer } from "@repo/sandbox/vercel";
 import type { NativeAgentSessions } from "@repo/service/agents/coder-host/runtime-sessions";
 import { deploymentSandboxLayer } from "@repo/service/agents/deployment-sandboxes";
+import { hostRoutedSandboxLayer } from "@repo/service/agents/host-routed-sandbox";
 import { agentMachinesLayer } from "@repo/service/agents/machine/agent-machines";
 import { agentSandboxDoors } from "@repo/service/agents/workspace-mcp/sandbox-door";
+import { webSqlClient } from "@repo/service/db/sql-client";
 import { AfterResponse } from "@repo/service/http/after-response";
 import { sentryLayer, sentryQueueSent } from "@repo/service/observability/sentry";
 import { type WebServices, type WebServicesError, webServices } from "@repo/service/runtime";
@@ -18,10 +21,12 @@ const afterResponseLayer = Layer.succeed(AfterResponse, {
   keep: (work) => Effect.sync(() => waitUntil(runWeb(work).finally(sentryQueueSent))),
 });
 
-const sandboxLayer = deploymentSandboxLayer(
-  vercelSandboxLayer.pipe(Layer.provide(FetchHttpClient.layer)),
-  process.env,
-);
+const sandboxLayer = hostRoutedSandboxLayer(
+  deploymentSandboxLayer(
+    vercelSandboxLayer.pipe(Layer.provide(FetchHttpClient.layer)),
+    process.env,
+  ),
+).pipe(Layer.provide(Layer.merge(webSqlClient, unavailableHostSandboxLayer)));
 
 const driveBuildsLayer =
   process.env.VERCEL_DEPLOYMENT_ID === undefined

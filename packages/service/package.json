@@ -64,6 +64,7 @@
     "./agents/coder-host/transcript": "./src/agents/coder-host/transcript.js",
     "./agents/coder-host/usage": "./src/agents/coder-host/usage.js",
     "./agents/deployment-sandboxes": "./src/agents/deployment-sandboxes.js",
+    "./agents/host-routed-sandbox": "./src/agents/host-routed-sandbox.js",
     "./agents/host-install-script-app": "./src/agents/host-install-script-app.js",
     "./agents/workspace-drive": "./src/agents/workspace-drive.js",
     "./agents/agent-repository-copy": "./src/agents/agent-repository-copy.js",

@@ -235,6 +235,7 @@ export interface SandboxCreate {
   readonly vcpus?: number;
   readonly env: Readonly<Record<string, string>>;
   readonly user?: SandboxUser;
+  readonly device?: string;
 }
 
 export type SandboxGetOrCreate = SandboxCreate;
