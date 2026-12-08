@@ -266,6 +266,7 @@ export interface TasksControl {
   onStepIn: (workspaceId: string, to: Place) => void;
   onLeftWorkspace: (workspaceId: string) => void;
   activeTaskId: string | undefined;
+  hostTaskId: string | undefined;
   taskOnScreen: boolean;
   boundFor: string | undefined;
   onPointTask: (taskId: string | undefined) => void;
@@ -2770,6 +2771,7 @@ export function useTasksTab(input: {
       leaveTask();
     },
     activeTaskId: viewed.activeTaskId,
+    hostTaskId: openTaskId,
     taskOnScreen,
     boundFor,
     onPointTask: pointTask,
