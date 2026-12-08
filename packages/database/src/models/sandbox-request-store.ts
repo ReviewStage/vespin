@@ -5,6 +5,7 @@ import {
   type SandboxOutcome,
   type SandboxRequest,
   type SandboxRequestKind,
+  sandboxNameSchema,
   sandboxOutcomeSchema,
   sandboxRequestSchema,
 } from "@repo/features/sandbox-request-wire";
@@ -26,6 +27,8 @@ import {
 type SandboxRequestEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
 const KindSchema = Schema.Literals(SANDBOX_REQUEST_KINDS);
+
+const checkName = Schema.decodeEffect(sandboxNameSchema);
 
 const encodeRequest = Schema.encodeEffect(Schema.fromJsonString(sandboxRequestSchema));
 
@@ -95,7 +98,9 @@ const insertRequest = SqlSchema.findAll({
               createdAt: sql<Date>`${now}::timestamptz`.as("created_at"),
             })
             .from(device)
-            .where(and(eq(device.id, deviceId), eq(device.userId, userId))),
+            .where(
+              and(eq(device.id, deviceId), eq(device.userId, userId), isNull(device.removedAt)),
+            ),
         )
         .returning({ id: sandboxRequest.id }),
     ),
@@ -237,7 +242,8 @@ export function queueSandboxRequest(
 ): SandboxRequestEffect<boolean> {
   return Effect.gen(function* () {
     const now = yield* DateTime.nowAsDate;
-    const { id, deviceId, sandboxName, request } = queued;
+    const { id, deviceId, request } = queued;
+    const sandboxName = yield* checkName(queued.sandboxName);
     const owner = { userId, deviceId, requestId: id };
     const encoded = yield* encodeRequest(request);
     const sealedArgs = sealSandboxRequestArgs(ring, owner, Redacted.make(encoded));

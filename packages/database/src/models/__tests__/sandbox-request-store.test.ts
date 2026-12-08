@@ -23,6 +23,7 @@ import {
   queueSandboxRequest,
   sandboxRequestsWaiting,
   takeSandboxRequestOutcome,
+  withdrawExpiredSandboxRequests,
   withdrawSandboxRequest,
 } from "../sandbox-request-store.js";
 
@@ -31,6 +32,8 @@ const ring = Result.getOrThrow(
 );
 
 const COMMAND_ID = "6f1c2b4e-8d3a-4f5b-9c7e-0a1b2c3d4e5f";
+
+const LATER = new Date("2026-12-08T00:00:00Z");
 
 const DIGEST = `sha256:${"ab".repeat(32)}`;
 
@@ -266,7 +269,7 @@ it.layer(getTestDB())("the sandbox request store", (it) => {
   });
 
   it.effect(
-    "one account's device neither lists, claims, answers, nor withdraws another's request",
+    "one account's device neither lists, claims, answers, withdraws, nor expires another's request",
     () =>
       Effect.gen(function* () {
         const { owner, other } = yield* openAccounts;
@@ -284,6 +287,7 @@ it.layer(getTestDB())("the sandbox request store", (it) => {
         );
         yield* queueSandboxRequest(ring, owner, queued);
         yield* withdrawSandboxRequest(other, id);
+        yield* withdrawExpiredSandboxRequests(other, LATER);
 
         assert.deepEqual(yield* sandboxRequestsWaiting(other, deviceId), []);
         assert.deepEqual(yield* sandboxRequestsWaiting(other, theirDevice), []);
@@ -304,6 +308,9 @@ it.layer(getTestDB())("the sandbox request store", (it) => {
           yield* takeSandboxRequestOutcome(ring, owner, id),
           Option.some(unsupported),
         );
+        yield* queueSandboxRequest(ring, owner, { ...queued, id: randomUUID() });
+        yield* withdrawExpiredSandboxRequests(owner, LATER);
+        assert.deepEqual(yield* sandboxRequestsWaiting(owner, deviceId), [], "its own expiry");
       }),
   );
 });
