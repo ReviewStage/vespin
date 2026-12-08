@@ -211,25 +211,48 @@ function samePlaces(
   );
 }
 
+interface HeldPlaces {
+  readonly agents: Collection<ListedAgent, string>;
+  readonly taskId: string | undefined;
+  readonly revision: number;
+  readonly places: readonly AgentPlace[] | undefined;
+}
+
+const LISTEN_TO_NO_TASK = (): (() => void) => () => {};
+
 function useAgentPlaces(
   { agents }: TaskListCollections,
   taskId: string | undefined,
 ): readonly AgentPlace[] | undefined {
-  const held = useRef<readonly AgentPlace[] | undefined>(undefined);
+  const revision = useRef(0);
+  const held = useRef<HeldPlaces | undefined>(undefined);
 
   const read = useCallback(() => {
+    const was = held.current;
+
+    if (was?.agents === agents && was.taskId === taskId && was.revision === revision.current) {
+      return was.places;
+    }
+
     const now = taskId === undefined ? undefined : placesOf(agents, taskId);
+    const places = was !== undefined && samePlaces(was.places, now) ? was.places : now;
+    held.current = { agents, taskId, revision: revision.current, places };
 
-    if (!samePlaces(held.current, now)) held.current = now;
-
-    return held.current;
+    return places;
   }, [agents, taskId]);
 
   const subscribe = useCallback(
-    (heard: RowHeard) =>
-      listenToGroups(agents, taskOfAgent, (touched) => {
-        if (taskId !== undefined && touched.has(taskId)) heard();
-      }),
+    (heard: RowHeard) => {
+      revision.current += 1;
+
+      if (taskId === undefined) return LISTEN_TO_NO_TASK();
+
+      return listenToGroups(agents, taskOfAgent, (touched) => {
+        if (!touched.has(taskId)) return;
+        revision.current += 1;
+        heard();
+      });
+    },
     [agents, taskId],
   );
 
