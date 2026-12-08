@@ -39,6 +39,15 @@ export function slackShownName(
   return `${title.slice(0, maxChars - PRODUCT_SUFFIX.length).trimEnd()}${PRODUCT_SUFFIX}`;
 }
 
+export function managerFaceUrl(agent: Agent): string | undefined {
+  const origin = deploymentOrigin();
+  const face = agent.face ?? undefined;
+
+  if (origin === undefined || face === undefined) return undefined;
+
+  return managerFacePictureUrl(origin, face);
+}
+
 export const slackSenderOf = Effect.fn("web/slackSenderOf")(function* (
   agent: Agent,
 ): Effect.fn.Return<SlackSender | undefined, StoreFailure, DatabaseServices> {
@@ -49,10 +58,7 @@ export const slackSenderOf = Effect.fn("web/slackSenderOf")(function* (
   const memberNames = members.map((member) => member.name);
 
   const name = slackShownName(title, memberNames, SLACK_SENDER_NAME_CHARS);
-  const origin = deploymentOrigin();
-  const face = agent.face ?? undefined;
+  const iconUrl = managerFaceUrl(agent);
 
-  if (origin === undefined || face === undefined) return { name };
-
-  return { name, iconUrl: managerFacePictureUrl(origin, face) };
+  return iconUrl === undefined ? { name } : { name, iconUrl };
 });

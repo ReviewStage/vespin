@@ -39,7 +39,7 @@ import { experimentOnIn } from "../agents/workspace-experiment-on.js";
 import { type ConnectorService, IntegrationConnect } from "../integrations/integration-connect.js";
 import { readIntegrationConnections } from "../integrations/integration-store.js";
 import { SlackApp } from "./slack-app.js";
-import { type SlackSender, slackSenderOf } from "./slack-sender.js";
+import { managerFaceUrl, type SlackSender, slackSenderOf } from "./slack-sender.js";
 
 const SLACK_MEMBER_MISS_LIFETIME = Duration.days(1);
 
@@ -315,8 +315,8 @@ function contentArgs(content: SlackMessageContent) {
   >;
 }
 
-function postArgs(content: SlackMessageContent, customizes: boolean) {
-  const sender = customizes ? content.sender : undefined;
+function postArgs(content: SlackMessageContent, customizes: boolean, ownFace?: string) {
+  const sender = customizes && ownFace === undefined ? content.sender : undefined;
 
   return {
     ...contentArgs(content),
@@ -324,6 +324,7 @@ function postArgs(content: SlackMessageContent, customizes: boolean) {
     unfurl_media: "false",
     ...(sender === undefined ? undefined : { username: sender.name }),
     ...(sender?.iconUrl === undefined ? undefined : { icon_url: sender.iconUrl }),
+    ...(ownFace === undefined ? undefined : { icon_url: ownFace }),
   } satisfies Record<string, string>;
 }
 
@@ -553,6 +554,7 @@ function slackWorkspaceBotOver(
   api: SlackWebApi | undefined,
   transfer?: SlackFileTransfer,
   customizes = true,
+  ownFace?: string,
 ): SlackWorkspaceBot {
   if (api === undefined) {
     return {
@@ -618,7 +620,7 @@ function slackWorkspaceBotOver(
         const posted = yield* api(SLACK_METHOD.CHAT_POST_MESSAGE, {
           channel: opened.channel.id,
           ...(threadTs === undefined ? undefined : { thread_ts: threadTs }),
-          ...postArgs(content, customizes),
+          ...postArgs(content, customizes, ownFace),
         });
 
         const message = yield* readAnswer(SLACK_METHOD.CHAT_POST_MESSAGE, PostedSchema)(posted);
@@ -633,7 +635,10 @@ function slackWorkspaceBotOver(
         Effect.asVoid,
       ),
     post: (channel, content) =>
-      api(SLACK_METHOD.CHAT_POST_MESSAGE, { channel, ...postArgs(content, customizes) }).pipe(
+      api(SLACK_METHOD.CHAT_POST_MESSAGE, {
+        channel,
+        ...postArgs(content, customizes, ownFace),
+      }).pipe(
         Effect.flatMap((answer) =>
           readAnswer(SLACK_METHOD.CHAT_POST_MESSAGE, PostedSchema)(answer),
         ),
@@ -646,7 +651,7 @@ function slackWorkspaceBotOver(
       api(SLACK_METHOD.CHAT_POST_MESSAGE, {
         channel,
         thread_ts: threadTs,
-        ...postArgs(content, customizes),
+        ...postArgs(content, customizes, ownFace),
       }).pipe(
         Effect.flatMap((answer) =>
           readAnswer(SLACK_METHOD.CHAT_POST_MESSAGE, PostedSchema)(answer),
@@ -999,12 +1004,14 @@ export const slackBotFromEnvironment: Layer.Layer<
       organizationId: string,
       token: Redacted.Redacted<string>,
       customizes: boolean,
+      ownFace?: string,
     ) =>
       slackWorkspaceBotOver(
         organizationId,
         slackWebApi(token, members, client),
         slackFileTransfer(token, client),
         customizes,
+        ownFace,
       );
 
     const forWorkspace: SlackBotService["forWorkspace"] = (organizationId) =>
@@ -1046,7 +1053,12 @@ export const slackBotFromEnvironment: Layer.Layer<
 
         if (Option.isNone(installed)) return yield* sharedBotFor(forWorkspace, agent);
 
-        return { ...botOver(agent.organizationId, installed.value.token, false), managerApp: true };
+        const token = installed.value.token;
+
+        return {
+          ...botOver(agent.organizationId, token, false, managerFaceUrl(agent)),
+          managerApp: true,
+        };
       });
 
     return { configured: true, forWorkspace, forAgent };

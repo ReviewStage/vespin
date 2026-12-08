@@ -30,6 +30,7 @@ import {
   Result,
 } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
+import { afterEach, vi } from "vitest";
 import { NO_GITHUB } from "../testing/github-app-fake.js";
 import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "../testing/integration-connect.js";
 import { SlackApp, slackAppService } from "./slack-app.js";
@@ -142,70 +143,79 @@ const saveWorkspaceBot = (organizationId: string, token: string, scopes: readonl
     isEnterpriseInstall: false,
   });
 
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 it.layer(getTestDB())("the Slack bot", (it) => {
-  it.effect("sends a Manager's message on its own app's token, under that app's own name", () => {
-    const bearers: (string | undefined)[] = [];
-    const bodies: URLSearchParams[] = [];
+  it.effect(
+    "sends a Manager's message on its own app's token, under that app's name with the Manager's face",
+    () => {
+      const bearers: (string | undefined)[] = [];
+      const bodies: URLSearchParams[] = [];
 
-    return Effect.gen(function* () {
-      const owner = yield* openAccount(`${randomUUID()}@app.test`);
-      const workspace = yield* openConnectedWorkspace(owner);
-      yield* joinWorkspace(workspace, owner);
-      yield* saveWorkspaceBot(workspace, "xoxb-shared", ["chat:write", "chat:write.customize"]);
-      const manager = yield* openManagerAgent(owner, workspace);
-      const ring = Result.getOrThrow(parseKeyRing(Redacted.make(RING_VARIABLE)));
-      const app = { organizationId: workspace, agentId: manager.id, appId: "A0MANAGER" };
+      return Effect.gen(function* () {
+        const owner = yield* openAccount(`${randomUUID()}@app.test`);
+        const workspace = yield* openConnectedWorkspace(owner);
+        yield* joinWorkspace(workspace, owner);
+        yield* saveWorkspaceBot(workspace, "xoxb-shared", ["chat:write", "chat:write.customize"]);
+        vi.stubEnv("APP_DEPLOYMENT_ORIGIN", "https://app.test");
+        const opened = yield* openManagerAgent(owner, workspace);
+        const manager = { ...opened, face: { character: "cat", color: "blue" } as const };
+        const ring = Result.getOrThrow(parseKeyRing(Redacted.make(RING_VARIABLE)));
+        const app = { organizationId: workspace, agentId: manager.id, appId: "A0MANAGER" };
 
-      yield* createSlackManagerApp(ring, {
-        ...app,
-        teamId: "T0001",
-        clientId: "1.2",
-        clientSecret: Redacted.make("client-secret-fixture"),
-        signingSecret: Redacted.make("signing-secret-fixture"),
-        createdByUserId: owner,
-      });
+        yield* createSlackManagerApp(ring, {
+          ...app,
+          teamId: "T0001",
+          clientId: "1.2",
+          clientSecret: Redacted.make("client-secret-fixture"),
+          signingSecret: Redacted.make("signing-secret-fixture"),
+          createdByUserId: owner,
+        });
 
-      const sender = { name: "Someone else", iconUrl: "https://app.test/face.png" };
-      const { forAgent } = yield* SlackBot;
-      const shared = yield* forAgent(manager);
-      yield* shared.reply("C0001", "1.0", { ...CONTENT, sender });
+        const sender = { name: "Someone else", iconUrl: "https://app.test/face.png" };
+        const { forAgent } = yield* SlackBot;
+        const shared = yield* forAgent(manager);
+        yield* shared.reply("C0001", "1.0", { ...CONTENT, sender });
 
-      yield* installSlackManagerApp(ring, {
-        ...app,
-        botToken: Redacted.make("xoxb-manager"),
-        botUserId: "U0MANAGER",
-        botId: "B0MANAGER",
-        scopes: ["chat:write"],
-      });
+        yield* installSlackManagerApp(ring, {
+          ...app,
+          botToken: Redacted.make("xoxb-manager"),
+          botUserId: "U0MANAGER",
+          botId: "B0MANAGER",
+          scopes: ["chat:write"],
+        });
 
-      const experimentOff = yield* forAgent(manager);
-      yield* experimentOff.reply("C0001", "1.0", { ...CONTENT, sender });
+        const experimentOff = yield* forAgent(manager);
+        yield* experimentOff.reply("C0001", "1.0", { ...CONTENT, sender });
 
-      yield* setWorkspaceExperiment({
-        organizationId: workspace,
-        experiment: EXPERIMENT.MANAGER_SLACK_APPS,
-        on: true,
-        by: owner,
-      });
+        yield* setWorkspaceExperiment({
+          organizationId: workspace,
+          experiment: EXPERIMENT.MANAGER_SLACK_APPS,
+          on: true,
+          by: owner,
+        });
 
-      const own = yield* forAgent(manager);
-      yield* own.reply("C0001", "1.0", { ...CONTENT, sender });
+        const own = yield* forAgent(manager);
+        yield* own.reply("C0001", "1.0", { ...CONTENT, sender });
 
-      assert.deepEqual(bearers, [
-        "Bearer xoxb-shared",
-        "Bearer xoxb-shared",
-        "Bearer xoxb-manager",
-      ]);
-      assert.deepEqual(
-        bodies.map((body) => [body.get("username"), body.get("icon_url")]),
-        [
-          ["Someone else", "https://app.test/face.png"],
-          ["Someone else", "https://app.test/face.png"],
-          [null, null],
-        ],
-      );
-    }).pipe(Effect.provide(recordingSlack(bearers, bodies)));
-  });
+        assert.deepEqual(bearers, [
+          "Bearer xoxb-shared",
+          "Bearer xoxb-shared",
+          "Bearer xoxb-manager",
+        ]);
+        assert.deepEqual(
+          bodies.map((body) => [body.get("username"), body.get("icon_url")]),
+          [
+            ["Someone else", "https://app.test/face.png"],
+            ["Someone else", "https://app.test/face.png"],
+            [null, "https://app.test/api/slack/manager-face?character=cat&color=blue&v=2"],
+          ],
+        );
+      }).pipe(Effect.provide(recordingSlack(bearers, bodies)));
+    },
+  );
 
   it.effect(
     "calls Slack for each workspace on its own token, and for one holding none not at all",
