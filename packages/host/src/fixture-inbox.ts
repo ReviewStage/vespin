@@ -42,6 +42,7 @@ import {
   type AgentStatus,
   type AgentSummary,
   CHECK_SUMMARY,
+  FROM_MESSAGE_HOW,
   MANAGER_ROLE,
   PULL_REQUEST_STATE,
   QUEUE_CHANGE,
@@ -388,7 +389,19 @@ const AGENT = {
   ALERTS_MANAGER: "b5b6d859-9a7c-4d3b-85e6-2b3c4d5e6f70",
   ALERTS: "c6c7e96a-ab8d-4e4c-96f7-3c4d5e6f7081",
   CHIEF_OF_STAFF: "d7d8fa7b-bc9e-4f5d-a708-4d5e6f708192",
+  FLAKE_CHECK: "e8e9ab8c-cdaf-4a6e-b819-5e6f708192a3",
 } as const;
+
+const MANAGER_ASKED = {
+  INVITES: "e0f5a612",
+  DIGEST: "3f6a1c84",
+  DOCS: "4a7b2d95",
+  FLAKE: "5b8c3ea6",
+} as const;
+
+function fromManagerChat(chatId: string): NonNullable<TaskSummary["fromMessage"]> {
+  return { agentId: AGENT.MANAGER, chatId, how: FROM_MESSAGE_HOW.NAMED };
+}
 
 const MODEL = "anthropic/claude-opus-5.5";
 
@@ -1462,6 +1475,7 @@ const PLACED_MANAGERS: readonly AgentSummary[] = [
     ...agentOn(AGENT.DOCS_MANAGER, "", "Docs manager", AGENT_STATUS.COMPLETED, DAY),
     taskId: null,
     kind: AGENT_KIND.MANAGER,
+    fromMessage: fromManagerChat(MANAGER_ASKED.DOCS),
     face: { character: MANAGER_FACE_CHARACTER.MUG, color: MANAGER_FACE_COLOR.GREEN },
   },
   {
@@ -1500,6 +1514,19 @@ const MANAGER_PINS = [
 
 const ALERTS_FAILED_AGO = 70 * MINUTE;
 
+const FLAKE_CHECK_AGENT: AgentSummary = {
+  ...agentOn(
+    AGENT.FLAKE_CHECK,
+    "",
+    "Find why the rounding test flakes",
+    AGENT_STATUS.RUNNING,
+    90 * MINUTE,
+  ),
+  taskId: null,
+  startedByAgentId: AGENT.MANAGER,
+  fromMessage: fromManagerChat(MANAGER_ASKED.FLAKE),
+};
+
 const FAILED_ALERTS_AGENT: AgentSummary = {
   ...agentOn(AGENT.ALERTS, LISTED.ALERTS, "Wire usage alerts", AGENT_STATUS.FAILED, 2 * HOUR),
   readThrough: LANDED - 2 * HOUR,
@@ -1534,6 +1561,7 @@ const DIGEST_TASK: TaskSummary = {
   ownerId: ADA.userId,
   createdBy: ADA,
   assignee: ADA,
+  fromMessage: fromManagerChat(MANAGER_ASKED.DIGEST),
   pinnedAt: LANDED - 9 * DAY,
   blockedBy: [],
   blocks: [],
@@ -2162,7 +2190,14 @@ const INVITES_TASK: TaskSummary = {
 };
 
 function ownInvites(task: TaskSummary): TaskSummary {
-  return { ...task, ownerId: ADA.userId, createdBy: ADA, assignee: ADA, ...agentsLine(task.id) };
+  return {
+    ...task,
+    ownerId: ADA.userId,
+    createdBy: ADA,
+    assignee: ADA,
+    fromMessage: fromManagerChat(MANAGER_ASKED.INVITES),
+    ...agentsLine(task.id),
+  };
 }
 
 export function inboxTasksView(profile: string, list: ListedTasksView): ListedTasksView {
@@ -2223,6 +2258,12 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
     settledAt: LANDED - ALERTS_FAILED_AGO,
   };
 
+  const flakeCheckAgent = {
+    ...FLAKE_CHECK_AGENT,
+    workspaceId: FIXTURE_IDS.WORKSPACE,
+    repository: "ada/relay",
+  };
+
   const invitesAgent = AGENTS.get(TASK.INVITES);
 
   return {
@@ -2237,6 +2278,7 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
           agent.id !== manager.id &&
           agent.id !== chiefOfStaff.id &&
           agent.id !== failedAgent.id &&
+          agent.id !== flakeCheckAgent.id &&
           !placedManagers.some(({ id }) => id === agent.id) &&
           !followed.some(({ id }) => id === agent.id),
       ),
@@ -2245,6 +2287,7 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
       chiefOfStaff,
       ...placedManagers,
       failedAgent,
+      flakeCheckAgent,
     ],
     taskAgentPins: [
       ...(list.taskAgentPins ?? []).filter(
@@ -2760,8 +2803,58 @@ const CHIEF_OF_STAFF_CHAT: AppManagerChat = {
   ],
 };
 
+const MANAGER_LATER_TURN = "fixture-manager-turn-later";
+
 const MANAGER_CHAT: AppManagerChat = {
   messages: [
+    {
+      id: MANAGER_ASKED.FLAKE,
+      clientKey: "fixture-manager-chat-5b8c3ea6",
+      seq: 11,
+      authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+      authorUserId: ADA.userId,
+      authorName: ADA.name,
+      text: "And have an agent find out why the rounding test flakes. No task needed for that.",
+      attachments: [],
+      threadRoot: null,
+      broadcast: false,
+      turnId: MANAGER_LATER_TURN,
+      lineId: null,
+      createdAt: MANAGER_STARTED + 22 * MINUTE,
+      editedAt: null,
+    },
+    {
+      id: MANAGER_ASKED.DOCS,
+      clientKey: "fixture-manager-chat-4a7b2d95",
+      seq: 10,
+      authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+      authorUserId: ADA.userId,
+      authorName: ADA.name,
+      text: "Set up a Manager to look after the docs site.",
+      attachments: [],
+      threadRoot: null,
+      broadcast: false,
+      turnId: MANAGER_LATER_TURN,
+      lineId: null,
+      createdAt: MANAGER_STARTED + 21 * MINUTE,
+      editedAt: null,
+    },
+    {
+      id: MANAGER_ASKED.DIGEST,
+      clientKey: "fixture-manager-chat-3f6a1c84",
+      seq: 9,
+      authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+      authorUserId: ADA.userId,
+      authorName: ADA.name,
+      text: "Next, someone should write the weekly digest email.",
+      attachments: [],
+      threadRoot: null,
+      broadcast: false,
+      turnId: MANAGER_LATER_TURN,
+      lineId: null,
+      createdAt: MANAGER_STARTED + 20 * MINUTE,
+      editedAt: null,
+    },
     {
       id: "f2b8d415",
       clientKey: "fixture-manager-chat-f2b8d415",
@@ -2932,7 +3025,7 @@ const MANAGER_CHAT: AppManagerChat = {
       ],
     },
     {
-      id: "e0f5a612",
+      id: MANAGER_ASKED.INVITES,
       clientKey: "fixture-manager-chat-e0f5a612",
       seq: 1,
       authorKind: MANAGER_CHAT_AUTHOR.PERSON,
@@ -4506,6 +4599,7 @@ function stagedAgents(): readonly AgentSummary[] {
     ...ENDED_AGENTS,
     FALLBACKS_AGENT,
     FAILED_ALERTS_AGENT,
+    FLAKE_CHECK_AGENT,
   ];
 }
 
