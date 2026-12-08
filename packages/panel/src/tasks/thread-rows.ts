@@ -15,7 +15,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { usePoolRows } from "../pool-rows.js";
-import { appStateQuery, selectExperiment } from "../use-app-state.js";
+import { appStateQuery, selectSyncApplied } from "../use-app-state.js";
 
 type PooledMessage = PoolKindRows[typeof POOL_KIND.MESSAGE];
 
@@ -23,7 +23,7 @@ type MessagesIndex = PoolKindIndex<typeof POOL_KIND.MESSAGE>;
 
 const BASE64_MARK = ";base64,";
 
-const SELECT_MESSAGES_ON = selectExperiment(SYNC_FAMILY.MESSAGES.switch);
+const SELECT_MESSAGES_APPLIED = selectSyncApplied(SYNC_FAMILY.MESSAGES.switch);
 
 export interface ThreadOlder {
   readonly mutate: (asked: { readonly agentId: string; readonly before: number }) => void;
@@ -93,7 +93,7 @@ function chatOfRows(rows: readonly PooledMessage[], more: boolean): AppManagerCh
 }
 
 export function useMessagesFromDevice(): boolean {
-  return useQuery({ ...appStateQuery, select: SELECT_MESSAGES_ON }).data === true;
+  return useQuery({ ...appStateQuery, select: SELECT_MESSAGES_APPLIED }).data === true;
 }
 
 export function useThreadRows(index: MessagesIndex, value: string | undefined): ThreadRows {

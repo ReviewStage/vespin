@@ -13,6 +13,7 @@ import {
 import type { LiveRead } from "@repo/features/live-wire";
 import { type MirrorStandings, mirrorStandingsSchema } from "@repo/features/mirror-steps";
 import { type PortForwarding, portForwardingSchema } from "@repo/features/port-forward-acts";
+import { SYNC_SWITCHES, type SyncSwitch } from "@repo/features/sync-families";
 import {
   type ListedTasksView,
   TASK_CALL_FAILURE,
@@ -75,6 +76,7 @@ export interface HostBootstrap {
   account: AccountSnapshot;
   sessionReplay: SessionReplayState;
   access: AppAccessSlice;
+  syncApplied: readonly SyncSwitch[];
 }
 
 interface HostSettingsChange {
@@ -111,6 +113,7 @@ export interface HostOperator {
   onAccountChanged(listener: (account: AccountSnapshot) => void): () => void;
   onAccountAccessChanged(listener: (access: AppAccessSlice) => void): () => void;
   onSessionReplayChanged(listener: (replay: SessionReplayState) => void): () => void;
+  onSyncAppliedChanged(listener: (families: readonly SyncSwitch[]) => void): () => void;
   onTasksChanged(listener: (view: ListedTasksView) => void): () => void;
   onMachineCommandAsksChanged(listener: (asks: readonly MachineCommandAsk[]) => void): () => void;
   onMachineCommandDeviceChanged(listener: (deviceId: string | undefined) => void): () => void;
@@ -190,6 +193,16 @@ export interface LiveReadChanged {
 }
 
 const TASK_UNANSWERED = { failure: TASK_CALL_FAILURE.UNANSWERED } as const;
+
+const SYNC_SWITCH_NAMES: ReadonlySet<string> = new Set(SYNC_SWITCHES);
+
+function isSyncSwitch(value: UnparsedWireValue): value is SyncSwitch {
+  return isWireString(value) && SYNC_SWITCH_NAMES.has(value);
+}
+
+function syncSwitchesOf(value: UnparsedWireValue): readonly SyncSwitch[] | undefined {
+  return Array.isArray(value) ? value.filter(isSyncSwitch) : undefined;
+}
 
 export function createHostOperator(options: HostOperatorOptions): HostOperator {
   const { client } = options;
@@ -535,6 +548,12 @@ export function createHostOperator(options: HostOperatorOptions): HostOperator {
                 ...(isWireString(payload.email) ? { email: payload.email } : undefined),
               }
             : undefined,
+        listener,
+      ),
+    onSyncAppliedChanged: (listener) =>
+      on(
+        GATEWAY_EVENT.SYNC_APPLIED_CHANGED,
+        (payload) => (isRecord(payload) ? syncSwitchesOf(payload.families) : undefined),
         listener,
       ),
   };

@@ -844,6 +844,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       if (signedInId === undefined || local === undefined) return;
       const chosen = yield* Effect.orElseSucceed(settings.store.snapshot(), () => undefined);
       switches.opened(chosen?.experiments ?? NO_EXPERIMENTS);
+      kernel.emit(GATEWAY_EVENT.SYNC_APPLIED_CHANGED, carried({ families: switches.applied() }));
       inboxKeeping = inboxKeepingOf(local.keepsInbox, switches.on(SYNC_FAMILY.MESSAGES.switch));
 
       const waiting = yield* local.open(signedInId, agents.refused, {
@@ -990,6 +991,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
             account: carried(account.snapshot()),
             sessionReplay: carried(replay),
             access: carried(access),
+            syncApplied: carried(switches.applied()),
           };
         }),
     };

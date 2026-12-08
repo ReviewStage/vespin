@@ -222,6 +222,7 @@ function idleDocument(experiments: ExperimentChoices): AppStateSnapshot {
     machineCommands: { asks: [] },
     notifications: { status: NOTIFICATIONS_STATUS.UNKNOWN },
     sessionReplay: { permitted: false, halted: false },
+    syncApplied: [],
     portForwarding: null,
     mirrors: {},
     voiceCall: null,

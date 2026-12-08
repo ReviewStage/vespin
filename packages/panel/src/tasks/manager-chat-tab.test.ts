@@ -9,6 +9,8 @@ import {
   type AgentSummary,
 } from "@repo/features/agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test, vi } from "vitest";
@@ -31,6 +33,23 @@ const FAILED_BOOT: AgentSummary = {
   status: AGENT_STATUS.FAILED,
   turnId: null,
   brief: AGENT_BRIEF.BLANK,
+};
+
+const SAID: ManagerChatLiveMessage = {
+  id: "00000002",
+  seq: 2,
+  clientKey: "key-00000002",
+  authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+  authorUserId: null,
+  authorName: "Chief of Staff",
+  text: "Here's your week.",
+  attachments: [],
+  threadRoot: null,
+  broadcast: false,
+  turnId: null,
+  lineId: null,
+  createdAt: 2_000,
+  editedAt: null,
 };
 
 const roots: Root[] = [];
@@ -82,4 +101,37 @@ test("a Manager whose first launch failed says it by its boot alone, never as an
   const text = container.textContent ?? "";
   assert.ok(text.includes("Couldn't start the machine: it stopped answering."), text);
   assert.ok(!text.includes("never started"), text);
+});
+
+test("a Manager's chat switched on after the host opened its storage reads the chat as the host applied it", async () => {
+  installScrollIntoView();
+  handState(
+    { [SYNC_FAMILY.MESSAGES.switch]: true },
+    {
+      syncApplied: [],
+      [LIVE_READ.MANAGER_CHAT]: { [MANAGER]: { rows: { messages: [SAID] } } },
+    },
+  );
+  pushedTranscripts(() => []);
+
+  const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.RUNNING };
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  roots.push(root);
+
+  await act(async () =>
+    root.render(
+      withQueryClient(
+        createElement(ManagerChatTab, {
+          agent: manager,
+          control: agentsControl({ agents: [manager] }),
+          shown: true,
+        }),
+      ),
+    ),
+  );
+  await settle();
+
+  const text = container.textContent ?? "";
+  assert.ok(text.includes(SAID.text), text);
 });

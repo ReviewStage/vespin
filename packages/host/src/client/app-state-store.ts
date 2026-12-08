@@ -144,6 +144,7 @@ export function bootstrapPatch(held: AppState, boot: HostBootstrap): AppStatePat
     account: boot.account,
     access: boot.access,
     sessionReplay: { ...boot.sessionReplay, halted: held.sessionReplay.halted },
+    syncApplied: boot.syncApplied,
   };
 }
 
@@ -188,6 +189,7 @@ export function initialAppState(
     tasks: IDLE_TASKS_VIEW,
     agents: { unseen: [] },
     inbox: { waiting: [], tasks: [], failedRuns: [] },
+    syncApplied: [],
     [LIVE_READ.ACCOUNT_PREFERENCES]: NO_KEYS_HELD,
     [LIVE_READ.AGENT_ORIGINS]: NO_AGENT_ORIGINS,
     [LIVE_READ.AGENT_TURN_CHANGES]: NO_KEYS_HELD,

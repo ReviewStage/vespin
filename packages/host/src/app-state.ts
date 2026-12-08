@@ -76,6 +76,7 @@ import type {
 } from "@repo/features/pull-request-view";
 import type { ReplyButtonView } from "@repo/features/reply-button-wire";
 import type { SlackListedChannel } from "@repo/features/slack-bot-wire";
+import type { SyncSwitch } from "@repo/features/sync-families";
 import type {
   DescriptionRevisionsAnswer,
   TaskSummary,
@@ -763,6 +764,7 @@ export interface AppState {
   agents: AppAgentsSlice;
   inbox: AppInboxSlice;
   inboxStarts?: AppInboxStarts;
+  syncApplied: readonly SyncSwitch[];
   [LIVE_READ.AGENT_ORIGINS]: AppAgentOrigins;
   [LIVE_READ.AGENT_TURN_CHANGES]: AppAgentTurnChanges;
   [LIVE_READ.AGENT_FOLLOWERS]: AppAgentFollowers;

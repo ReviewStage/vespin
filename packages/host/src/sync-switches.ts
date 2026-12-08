@@ -33,6 +33,7 @@ export const SWITCHED_KINDS: ReadonlySet<StoredKind["name"]> = new Set(FAMILY_OF
 
 export interface SyncSwitches {
   readonly on: (family: SyncSwitch) => boolean;
+  readonly applied: () => readonly SyncSwitch[];
   readonly keeps: (name: StoredKind["name"]) => boolean;
   readonly opened: (choices: ExperimentChoices) => void;
   readonly kept: (store: PoolStore) => PoolStore;
@@ -66,6 +67,7 @@ export function syncSwitches(): SyncSwitches {
 
   return {
     on: (family) => families.has(family),
+    applied: () => [...families],
     keeps,
     opened: (choices) => {
       families = syncFamiliesOn(choices);
