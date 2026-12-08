@@ -254,7 +254,7 @@ export function settles(change: InboxChange): boolean {
 
 export interface AccountWideRead {
   readonly wait: () => TxWait | undefined;
-  readonly lists: (itemId: string) => boolean;
+  readonly lists?: (itemId: string) => boolean;
 }
 
 export interface AccountWideReads {
@@ -272,7 +272,8 @@ export function accountWideReads(): AccountWideReads {
     for (const heard of watching) heard();
   };
 
-  const listedEverywhere = (itemId: string) => [...standing].every((read) => read.lists(itemId));
+  const listedEverywhere = (itemId: string) =>
+    [...standing].every((read) => read.lists?.(itemId) ?? true);
 
   return {
     stand: (read) =>

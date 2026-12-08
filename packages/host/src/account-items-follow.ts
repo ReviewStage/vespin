@@ -205,6 +205,12 @@ function heldOfKept(items: readonly InboxItem[], kept: KeptInbox): Map<string, H
 
 const NO_ITEMS: AppInboxItems = { [INBOX_SCOPE_KIND.TASK]: {} };
 
+function listsItem(items: AppInboxItems, itemId: string): boolean {
+  return [items[INBOX_SCOPE_KIND.TASK], items.agents ?? {}].some((lists) =>
+    Object.values(lists).some((listed) => listed.some((item) => item.id === itemId)),
+  );
+}
+
 function holderOf({ item, taskId }: HeldItem): { readonly agents: boolean; readonly id: string } {
   return taskId === null ? { agents: true, id: item.agentId } : { agents: false, id: taskId };
 }
@@ -309,19 +315,26 @@ export function followAccountItems(
       let held: Held | undefined;
       let told = NO_ITEMS;
       let drawnFromStore = false;
+      let published = NO_ITEMS;
+
+      const toldAndMoved = (read: AppInboxRead) =>
+        Effect.andThen(
+          tell(read),
+          Effect.sync(() => {
+            published = read.rows ?? published;
+            dependencies.accountWide.moved();
+          }),
+        );
 
       const toldNow = Effect.suspend(() => {
         if (held === undefined) return Effect.void;
         answered = true;
 
-        return Effect.andThen(
-          tell({
-            rows: told,
-            ...(drawnFromStore ? { kept: true } : undefined),
-            ...(keptHolders.length === 0 ? undefined : { keptHolders }),
-          }),
-          Effect.sync(dependencies.accountWide.moved),
-        );
+        return toldAndMoved({
+          rows: told,
+          ...(drawnFromStore ? { kept: true } : undefined),
+          ...(keptHolders.length === 0 ? undefined : { keptHolders }),
+        });
       });
 
       const drawn = (ids: readonly string[]) =>
@@ -347,7 +360,7 @@ export function followAccountItems(
 
         yield* dependencies.accountWide.stand({
           wait: () => wait,
-          lists: (itemId) => threads.row(itemId) !== undefined,
+          lists: (itemId) => listsItem(published, itemId),
         });
 
         const messages = dependencies.pool.stand(INBOX_MESSAGE, {
@@ -380,7 +393,7 @@ export function followAccountItems(
             Effect.suspend(() => {
               answered = true;
 
-              return Effect.andThen(tell(told), Effect.sync(dependencies.accountWide.moved));
+              return toldAndMoved(told);
             }),
         });
 
@@ -405,7 +418,7 @@ export function followAccountItems(
 
       yield* dependencies.accountWide.stand({
         wait: () => wait,
-        lists: (itemId) => held?.has(itemId) === true,
+        lists: (itemId) => listsItem(published, itemId),
       });
 
       const toldRow = (id: string) => {
