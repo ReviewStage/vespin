@@ -12,8 +12,6 @@ const PRESS_LEADS_WITHIN_MS = 1_000;
 
 const INPUTS_THAT_NAVIGATE = ["click", "keydown"] as const;
 
-const INPUT_NAVIGATES_WITHIN_MS = 100;
-
 interface SurfaceOpenRecorder {
   readonly record: PanelSpanRecorder;
   readonly platform: SurfacePlatform;
@@ -49,6 +47,8 @@ let lastPressAt: number | undefined;
 
 let lastInputAt: number | undefined;
 
+let navigatedAt: number | undefined;
+
 let lastOpenAt = Number.NEGATIVE_INFINITY;
 
 let ledThisTurn: number | undefined;
@@ -61,8 +61,14 @@ function epochOf(pageTime: number): number {
   return Date.now() - performance.now() + pageTime;
 }
 
+function latestPress(): number | undefined {
+  if (lastPressAt === undefined) return navigatedAt;
+
+  return navigatedAt === undefined ? lastPressAt : Math.max(lastPressAt, navigatedAt);
+}
+
 function pressLeading(now: number): number | undefined {
-  const pressed = lastPressAt;
+  const pressed = latestPress();
 
   if (pressed === undefined || now - pressed > PRESS_LEADS_WITHIN_MS) return undefined;
 
@@ -81,7 +87,12 @@ function listenInputs(): () => void {
   if (typeof document === "undefined") return () => undefined;
 
   const heard = (event: Event) => {
-    lastInputAt = event.timeStamp;
+    if (event instanceof MouseEvent && event.detail === 0) return;
+    const input = event.timeStamp;
+    lastInputAt = input;
+    setTimeout(() => {
+      if (lastInputAt === input) lastInputAt = undefined;
+    }, 0);
   };
 
   for (const kind of INPUTS_THAT_NAVIGATE) {
@@ -99,11 +110,7 @@ export function noteSurfaceNavigation(moved: { readonly hrefChanged: boolean }):
   const input = lastInputAt;
   lastInputAt = undefined;
 
-  if (!moved.hrefChanged || input === undefined) return;
-
-  if (performance.now() - input > INPUT_NAVIGATES_WITHIN_MS) return;
-
-  if (lastPressAt === undefined || input > lastPressAt) lastPressAt = input;
+  if (moved.hrefChanged) navigatedAt = input;
 }
 
 export function installSurfaceOpenRecorder(
@@ -127,6 +134,7 @@ export function installSurfaceOpenRecorder(
     stopInputs();
     lastPressAt = undefined;
     lastInputAt = undefined;
+    navigatedAt = undefined;
 
     if (installed === standing) installed = undefined;
   };
