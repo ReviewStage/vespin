@@ -27,11 +27,26 @@ const SAIL_KEY_SAID = /api[ _-]?key/iu;
 
 const SAIL_KEY_MISSING_SAID = /^Missing Sail API key/u;
 
-const SAIL_PLAN_LIMIT_CODES: ReadonlySet<string> = new Set([
-  "quota_exceeded_error",
-  "credits_exhausted",
-  "billing_error",
-]);
+const SAIL_PLAN_LIMIT = {
+  QUOTA_EXCEEDED: "quota_exceeded_error",
+  CREDITS_EXHAUSTED: "credits_exhausted",
+  BILLING: "billing_error",
+} as const;
+
+const SAIL_PLAN_LIMIT_CODES: ReadonlySet<string> = new Set(Object.values(SAIL_PLAN_LIMIT));
+
+const SAIL_CHECKPOINT_SAID = /checkpoint/iu;
+
+const INSTABOX_CODE = { NO_ACCESS: "permission_denied", NOT_FOUND: "not_found" } as const;
+
+const INSTABOX_WAITED_OUT_CODE = {
+  RATE_LIMITED: "rate_limited",
+  CONCURRENCY_LIMIT: "concurrency_limit",
+} as const;
+
+const INSTABOX_WAITED_OUT: ReadonlySet<string> = new Set(Object.values(INSTABOX_WAITED_OUT_CODE));
+
+const INSTABOX_KEY_MISSING_SAID = /^Missing InstaBox API key/u;
 
 const SailBodySchema = Schema.Struct({
   error: Schema.Struct({
@@ -50,14 +65,6 @@ function sailPlanLimit(body: typeof SailBodySchema.Type | undefined): string | u
       each !== undefined && each !== null && SAIL_PLAN_LIMIT_CODES.has(each),
   );
 }
-
-const SAIL_CHECKPOINT_SAID = /checkpoint/iu;
-
-const INSTABOX_CODE = { NO_ACCESS: "permission_denied", NOT_FOUND: "not_found" } as const;
-
-const INSTABOX_WAITED_OUT: ReadonlySet<string> = new Set(["rate_limited", "concurrency_limit"]);
-
-const INSTABOX_KEY_MISSING_SAID = /^Missing InstaBox API key/u;
 
 export function vercelRefusal(cause: unknown): ProviderRefusal {
   if (cause instanceof APIError) return statusRefusal(cause.response.status, cause.message);

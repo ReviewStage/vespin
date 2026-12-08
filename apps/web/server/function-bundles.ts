@@ -240,16 +240,21 @@ export function undeclaredImports(
   return [...undeclared].sort();
 }
 
-function binarySource(web: string, importer: string, binary: NativeBinary): string {
+function installedManifest(from: string, fromPackage: string): string | undefined {
+  try {
+    return createRequire(from).resolve(`${fromPackage}/package.json`);
+  } catch {
+    return undefined;
+  }
+}
+
+function binarySource(web: string, importer: string, binary: NativeBinary): string | undefined {
   const beside = join(web, dirname(importer));
 
   if (binary.fromPackage === undefined) return join(beside, binary.file);
+  const manifest = installedManifest(join(beside, basename(importer)), binary.fromPackage);
 
-  const manifest = createRequire(join(beside, basename(importer))).resolve(
-    `${binary.fromPackage}/package.json`,
-  );
-
-  return join(dirname(manifest), binary.file);
+  return manifest === undefined ? undefined : join(dirname(manifest), binary.file);
 }
 
 export async function nativeBinaryFiles(
@@ -265,12 +270,10 @@ export async function nativeBinaryFiles(
       input.imports.some((imported) => imported.external && imported.path === binary.file),
     );
 
-    if (importer === undefined) continue;
+    const source = importer === undefined ? undefined : binarySource(web, importer[0], binary);
 
-    const file = {
-      name: basename(binary.file),
-      contents: await readFile(binarySource(web, importer[0], binary)),
-    };
+    if (source === undefined) continue;
+    const file = { name: basename(binary.file), contents: await readFile(source) };
 
     for (const [output, built] of Object.entries(metafile.outputs)) {
       if (!built.imports.some((imported) => imported.path === binary.file)) continue;
