@@ -17,6 +17,8 @@ import { writeDockIcons } from "./dock-icons.mjs";
 import { replayProjectKeyDefine, signingModeDefine } from "./package-config.mjs";
 import { tailwindPlugin } from "./tailwind.mjs";
 
+const NODE_BUNDLE_DEFINES = { "process.env.NODE_ENV": JSON.stringify("production") };
+
 const scriptDirectory = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(scriptDirectory, "..");
 const outputRoot = path.join(appRoot, "dist");
@@ -147,6 +149,16 @@ async function assertModuleEntry(document, entry) {
   }
 }
 
+async function assertProductionBundle(bundle) {
+  const source = await fs.readFile(path.join(outputRoot, bundle), "utf8");
+
+  if (source.includes("process.env.NODE_ENV")) {
+    throw new Error(
+      `${bundle} must not read NODE_ENV at run time, which a packaged app leaves unset`,
+    );
+  }
+}
+
 function sentryCli(...args) {
   const env = { ...process.env, ...SENTRY_PROJECT };
 
@@ -207,6 +219,7 @@ const stallWatchWorker = await build({
   platform: "node",
   format: "cjs",
   target: "node22",
+  define: NODE_BUNDLE_DEFINES,
   write: false,
   logLevel: "warning",
 });
@@ -254,6 +267,7 @@ await Promise.all([
     external: ["electron"],
     minify: true,
     define: {
+      ...NODE_BUNDLE_DEFINES,
       PACKAGED_SENTRY_DSN: JSON.stringify(process.env.SENTRY_DSN ?? ""),
       PACKAGED_SENTRY_RELEASE: JSON.stringify(sentryRelease),
       STALL_WATCH_WORKER: JSON.stringify(stallWatchWorkerText),
@@ -271,6 +285,7 @@ await Promise.all([
     format: "cjs",
     target: "node22",
     external: ["electron"],
+    define: NODE_BUNDLE_DEFINES,
     sourcemap: "external",
     logLevel: "info",
   }),
@@ -282,6 +297,7 @@ await Promise.all([
     format: "cjs",
     target: "node22",
     external: ["electron"],
+    define: NODE_BUNDLE_DEFINES,
     sourcemap: "external",
     logLevel: "info",
   }),
@@ -293,6 +309,7 @@ await Promise.all([
     format: "cjs",
     target: "node22",
     external: ["electron"],
+    define: NODE_BUNDLE_DEFINES,
     sourcemap: "external",
     logLevel: "info",
   }),
@@ -304,6 +321,7 @@ await Promise.all([
     format: "cjs",
     target: "node22",
     external: ["electron"],
+    define: NODE_BUNDLE_DEFINES,
     sourcemap: "external",
     logLevel: "info",
   }),
@@ -341,6 +359,12 @@ await Promise.all(
 await Promise.all(
   Object.entries(WINDOW_ENTRIES).map(([name, { document }]) =>
     assertModuleEntry(document, `${name}.js`),
+  ),
+);
+
+await Promise.all(
+  ["main.js", "kept-collections.js", "mirror-match.js", "task-code.js", "preload.js"].map(
+    assertProductionBundle,
   ),
 );
 
