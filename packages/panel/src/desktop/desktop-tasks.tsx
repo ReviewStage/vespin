@@ -742,6 +742,12 @@ function DescriptionDocument({
   );
 
   const openedId = opened?.id;
+
+  const openedPagePlace = useMemo(
+    () => (openedId === undefined ? undefined : { taskId: openedId }),
+    [openedId],
+  );
+
   const openedRepository = opened?.repository ?? null;
   const waitingOf = useMemo(() => waitingByAgent(inbox.board.waiting), [inbox.board.waiting]);
 
@@ -989,15 +995,15 @@ function DescriptionDocument({
 
   const planPages = useMemo(
     () =>
-      openedId === undefined ? null : (
+      openedPagePlace === undefined ? null : (
         <OverviewPages
           pages={pages}
-          place={{ taskId: openedId }}
+          place={openedPagePlace}
           shown={tasks.shown}
           onOpenPage={openPageTab}
         />
       ),
-    [openedId, pages, tasks.shown, openPageTab],
+    [openedPagePlace, pages, tasks.shown, openPageTab],
   );
 
   const descriptionHead = useCallback(
@@ -1486,7 +1492,7 @@ function DescriptionDocument({
                           taskId={task.id}
                           workspaceId={openedWorkspace}
                           repository={task.repository}
-                          pages={tasks.pages}
+                          pages={openedPagePlace}
                           agents={agents}
                           openAgents={mainTabs.openAgents}
                           shownAgent={followedAgent(mainTabs.tab, {

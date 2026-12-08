@@ -1,5 +1,5 @@
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
-import type { PageLine, TaskPagePlace } from "@repo/features/page-wire";
+import type { PageLine, PagePlace } from "@repo/features/page-wire";
 import { TERM } from "@repo/features/words";
 import { GROUP_HEADING, GROUP_LOOK, GroupHeader, type SelectionAct, TaskRows } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
@@ -24,7 +24,7 @@ export function OverviewPages({
   onOpenPage,
 }: {
   pages: readonly PageLine[] | undefined;
-  place: TaskPagePlace;
+  place: PagePlace;
   shown: boolean;
   onOpenPage: (pageId: string) => void;
 }): React.JSX.Element | null {
@@ -39,8 +39,7 @@ export function OverviewPages({
     new Set(listed.map((page) => page.id)),
   );
 
-  const placeOf = (pageId: string) =>
-    ({ kind: LINK_DESTINATION.PAGE, taskId: place.taskId, pageId }) as const;
+  const placeOf = (pageId: string) => ({ kind: LINK_DESTINATION.PAGE, ...place, pageId }) as const;
 
   const chosenPages = () => listed.filter((page) => selected.has(page.id));
 
