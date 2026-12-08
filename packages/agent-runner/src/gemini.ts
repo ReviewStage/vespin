@@ -16,6 +16,7 @@ import {
 } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { type AcpAgent, AcpRequestFailed, spawnAcpAgent } from "./acp.js";
+import { writeAgyContext } from "./agy-context.js";
 import { agyInstallScript } from "./agy-install.js";
 import {
   AGY_RELAY_BEARER,
@@ -1190,6 +1191,14 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
         try: () => writeAgyMcpConfig(home, plan, AGY_RELAY),
         catch: (cause) =>
           new GeminiFailed({ detail: `agy's MCP config could not be written: ${detailOf(cause)}` }),
+      });
+
+      yield* Effect.try({
+        try: () => writeAgyContext(home, config.cwd, AGY_RELAY),
+        catch: (cause) =>
+          new GeminiFailed({
+            detail: `agy's AGENTS.md rules could not be written: ${detailOf(cause)}`,
+          }),
       });
 
       const bashEnv = yield* Effect.try({
