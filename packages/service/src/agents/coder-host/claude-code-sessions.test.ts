@@ -110,7 +110,7 @@ import {
   runnerTook,
 } from "../../testing/runner-sandbox-fake.js";
 import { changedAgent } from "../agent-change.js";
-import { openAgentSandbox } from "../agent-sandbox-open.js";
+import { openAgentSandbox, withRecordedSandbox } from "../agent-sandbox-open.js";
 import { STORED_FILE_OPTION } from "../attached-files.js";
 import { claimedDeviceAgentLine } from "../device-agent.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
@@ -120,6 +120,7 @@ import { sandboxMachineLayer } from "../machine/sandbox-machine.js";
 import { providedSandboxLayer } from "../machine/sandbox-providers.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
+import { recordedSandboxUse } from "../sandbox-use.js";
 import {
   KEY_REFUSAL,
   RUNTIME_REFUSAL,
@@ -2097,5 +2098,21 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         );
       }),
     ),
+  );
+
+  it.effect("the sweep leaves a sandbox running that was used after the sweep claimed it", () =>
+    Effect.gen(function* () {
+      const { api, sessionId } = yield* openedIdle;
+      yield* TestClock.adjust(Duration.sum(SANDBOX_IDLE, Duration.minutes(1)));
+      const after = keptAfterResponse();
+      const now = yield* Clock.currentTimeMillis;
+
+      yield* putAwayIdleSandboxes(now).pipe(Effect.provide(Layer.merge(api.layer, after.layer)));
+      yield* withRecordedSandbox(sessionId, recordedSandboxUse).pipe(Effect.provide(api.layer));
+      yield* after.run;
+
+      assert.equal(api.memory.state.snapshots.length, 0);
+      assert.ok(api.sandboxes.some((each) => !each.deleted));
+    }),
   );
 });
