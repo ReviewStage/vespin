@@ -100,6 +100,8 @@ export const VIRTUAL_ROW_CONTAIN = {
 
 export type VirtualRowContain = (typeof VIRTUAL_ROW_CONTAIN)[keyof typeof VIRTUAL_ROW_CONTAIN];
 
+export type VirtualRowContainOf = VirtualRowContain | ((index: number) => VirtualRowContain);
+
 export interface VirtualRowAt {
   readonly key: string;
   readonly into: number;
@@ -308,7 +310,7 @@ export function VirtualRows({
   gap?: number;
   overscan?: number | undefined;
   anchor?: VirtualRowsAnchor;
-  contain?: VirtualRowContain | undefined;
+  contain?: VirtualRowContainOf | undefined;
   listItems?: boolean;
   options?: boolean;
   holdsFocus?: boolean;
@@ -653,7 +655,7 @@ export function VirtualRows({
     onPointerDown,
     "data-row-drop-rows": dropRows,
     "data-run-anchor": anchor,
-    "data-row-contain": contain,
+    "data-row-contain": Predicate.isFunction(contain) ? undefined : contain,
     ...(holdsFocus && {
       onFocus: (event: FocusEvent<HTMLElement>) => {
         focused.current =
@@ -705,6 +707,7 @@ export function VirtualRows({
             aria-setsize={place["aria-setsize"]}
             aria-posinset={place["aria-posinset"]}
             {...{ [VIRTUAL_ROW_KEY_ATTRIBUTE]: place[VIRTUAL_ROW_KEY_ATTRIBUTE] }}
+            data-row-contain={Predicate.isFunction(contain) ? contain(item.index) : undefined}
             className={rowClassOf(rowClassName, item.index)}
           >
             {children(item.index, place)}
