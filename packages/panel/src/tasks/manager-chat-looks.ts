@@ -2,6 +2,7 @@ import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { READ_MARK } from "@repo/features/read-mark";
 import {
   type ChatMark,
+  type ChatStay,
   openedChatStay,
   readMarkStay,
   unreadChatStay,
@@ -13,6 +14,7 @@ import { createStore, useSelector } from "@tanstack/react-store";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { actMutation, pressMutation } from "../act-mutations.js";
 import { managerThreadsQuery } from "../live-reads.js";
+import { useMutationCalls } from "../mutation-calls.js";
 import { useWindowLooked } from "../use-page-visible.js";
 
 export interface ManagerChatMark {
@@ -27,9 +29,17 @@ export function useChatMarkedUnread(agentId: string): boolean {
   return useSelector(markedUnreadStore, (marked) => marked === agentId);
 }
 
+function sameStay(one: ChatStay, other: ChatStay): boolean {
+  return (
+    one.agentId === other.agentId &&
+    one.newAfter === other.newAfter &&
+    one.newOverOwn === other.newOverOwn
+  );
+}
+
 export function useManagerChatLooks(agentId: string | undefined, mark: ChatMark): ManagerChatMark {
   const { saidAt } = mark;
-  const { mutate: markAgentRead } = useMutation(actMutation(ACT_KIND.AGENTS_MARK_READ));
+  const { mutate: markAgentRead } = useMutationCalls(actMutation(ACT_KIND.AGENTS_MARK_READ));
   const { mutate: markAgentUnread } = useMutation(pressMutation(ACT_KIND.AGENTS_MARK_READ));
   const [stay, setStay] = useState(() => openedChatStay(agentId, mark));
 
@@ -49,7 +59,11 @@ export function useManagerChatLooks(agentId: string | undefined, mark: ChatMark)
     let revealed = false;
 
     return whileKeptShown(page, () => {
-      if (revealed) setStay(openedChatStay(agentId, latest.current));
+      if (revealed) {
+        const opened = openedChatStay(agentId, latest.current);
+        setStay((standing) => (sameStay(standing, opened) ? standing : opened));
+      }
+
       revealed = true;
       looks.open(agentId);
 
@@ -128,7 +142,7 @@ export function useManagerThreadLooks({
   shown: threadShown,
   newestAt,
 }: ThreadLooking): void {
-  const { mutateAsync: markThread } = useMutation(actMutation(ACT_KIND.AGENTS_MARK_READ));
+  const { mutateAsync: markThread } = useMutationCalls(actMutation(ACT_KIND.AGENTS_MARK_READ));
   const looked = useWindowLooked();
   const page = useKeptShown();
   const pageShown = useKeptShownNow();
