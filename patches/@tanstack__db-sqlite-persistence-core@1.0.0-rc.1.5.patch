@@ -15,7 +15,7 @@ index 0609cf1484880f1dfb24d2904197904862b1220d..391f11dc3b283faa0f527b4f09806225
  				name: index.name ?? null,
  				resolver: toStableSerializable(index.resolver),
 diff --git a/dist/cjs/sqlite-core-adapter.cjs b/dist/cjs/sqlite-core-adapter.cjs
-index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..fd06c6092da3647b117119aa6e5edcdb077b1b9d 100644
+index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..2ef65460f833cea771f68b1a52d1de6d3f2fe02e 100644
 --- a/dist/cjs/sqlite-core-adapter.cjs
 +++ b/dist/cjs/sqlite-core-adapter.cjs
 @@ -1218,7 +1218,15 @@ var SQLiteCorePersistenceAdapter = class {
@@ -35,7 +35,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..fd06c6092da3647b117119aa6e5edcdb
  		const access = require_persisted.resolvePersistedStorageTarget(target, tx.cacheGenerationClaimId);
  		const collectionId = access.collectionId;
  		tx = {
-@@ -1771,7 +1779,154 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1771,7 +1779,155 @@ var SQLiteCorePersistenceAdapter = class {
  			};
  		});
  	}
@@ -67,14 +67,15 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..fd06c6092da3647b117119aa6e5edcdb
 +         MAX(kind = 'integer' OR kind = 'real') AS numbers,
 +         MAX(kind = 'text') AS texts,
 +         MAX(kind = 'null') AS nulls,
-+         MAX(kind = 'blob' OR (kind = 'text' AND field GLOB '[[{]*')) AS others,
++         MAX(kind = 'blob') AS others,
++         MAX(kind = 'text' AND field GLOB '[[{]*') AS bracketed,
 +         MAX((kind = 'integer' OR kind = 'real') AND (field > 9007199254740991 OR field < -9007199254740991)) AS unsafe,
 +         MAX(kind = 'text' AND (instr(bytes, x'EE') > 0 OR instr(bytes, x'EF') > 0 OR hex(bytes) GLOB '*ED[AB]*')) AS upper,
 +         MAX(kind = 'text' AND (instr(bytes, x'F0') > 0 OR instr(bytes, x'F1') > 0 OR instr(bytes, x'F2') > 0 OR instr(bytes, x'F3') > 0 OR instr(bytes, x'F4') > 0)) AS astral
 +       FROM (SELECT typeof(${field.sql}) AS kind, ${field.sql} AS field, CAST(${field.sql} AS BLOB) AS bytes FROM ${table})`);
-+		if (!found.nulls) return found;
-+		const [tagged] = await driver.query(`SELECT 1 AS tagged FROM ${table} WHERE ${field.sql} IS NULL AND json_type(value, ?) NOT IN ('null') LIMIT 1`, [field.jsonPath]);
-+		return tagged ? { ...found, others: 1 } : found;
++		const [container] = found.bracketed ? await driver.query(`SELECT 1 AS container FROM ${table} WHERE ((${field.sql} >= '[' AND ${field.sql} < char(92)) OR (${field.sql} >= '{' AND ${field.sql} < '|')) AND json_type(value, ?) IN ('object', 'array') LIMIT 1`, [field.jsonPath]) : [];
++		const [tagged] = found.nulls ? await driver.query(`SELECT 1 AS tagged FROM ${table} WHERE ${field.sql} IS NULL AND json_type(value, ?) NOT IN ('null') LIMIT 1`, [field.jsonPath]) : [];
++		return container || tagged ? { ...found, others: 1 } : found;
 +	}
 +	async ordersLikeMemory(table, field, compareOptions, driver) {
 +		const found = await this.valueKindsOf(table, field, driver);
@@ -190,7 +191,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..fd06c6092da3647b117119aa6e5edcdb
  		const collectionTableSql = quoteIdentifier(tableMapping.tableName);
  		const whereCompiled = options.where ? compileSqlExpression(options.where) : {
  			supported: false,
-@@ -1889,7 +2044,15 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1889,7 +2045,15 @@ var SQLiteCorePersistenceAdapter = class {
         WHERE collection_id = ?
         LIMIT 1`, [collectionId]))[0];
  	}
@@ -207,7 +208,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..fd06c6092da3647b117119aa6e5edcdb
  		const managedAtAdmission = cacheGenerationClaimId !== void 0 || hasCacheGenerationIdPrefix(collectionId) && (await this.driver.query(`SELECT physical_id FROM cache_generation WHERE physical_id = ?`, [collectionId]))[0] !== void 0;
  		let registration = await this.loadCollectionRegistration(collectionId);
  		if (!registration) {
-@@ -2024,7 +2187,15 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -2024,7 +2188,15 @@ var SQLiteCorePersistenceAdapter = class {
           WHERE collection_id = ${collectionIdLiteral};
         END`);
  	}
@@ -241,7 +242,7 @@ index fa04f8e7230198d74bc6bdf2754fea7b3a0945dd..aeeb2880cfc85d9324f90e2f1be9d04e
  				name: index.name ?? null,
  				resolver: toStableSerializable(index.resolver),
 diff --git a/dist/esm/sqlite-core-adapter.js b/dist/esm/sqlite-core-adapter.js
-index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..bde83799a6448dc15097b8417e40c847a99cbc05 100644
+index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..4b8a6500e7a3aa8cf83de353405778e2636a0703 100644
 --- a/dist/esm/sqlite-core-adapter.js
 +++ b/dist/esm/sqlite-core-adapter.js
 @@ -1218,7 +1218,15 @@ var SQLiteCorePersistenceAdapter = class {
@@ -261,7 +262,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..bde83799a6448dc15097b8417e40c847
  		const access = resolvePersistedStorageTarget(target, tx.cacheGenerationClaimId);
  		const collectionId = access.collectionId;
  		tx = {
-@@ -1771,7 +1779,154 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1771,7 +1779,155 @@ var SQLiteCorePersistenceAdapter = class {
  			};
  		});
  	}
@@ -293,14 +294,15 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..bde83799a6448dc15097b8417e40c847
 +         MAX(kind = 'integer' OR kind = 'real') AS numbers,
 +         MAX(kind = 'text') AS texts,
 +         MAX(kind = 'null') AS nulls,
-+         MAX(kind = 'blob' OR (kind = 'text' AND field GLOB '[[{]*')) AS others,
++         MAX(kind = 'blob') AS others,
++         MAX(kind = 'text' AND field GLOB '[[{]*') AS bracketed,
 +         MAX((kind = 'integer' OR kind = 'real') AND (field > 9007199254740991 OR field < -9007199254740991)) AS unsafe,
 +         MAX(kind = 'text' AND (instr(bytes, x'EE') > 0 OR instr(bytes, x'EF') > 0 OR hex(bytes) GLOB '*ED[AB]*')) AS upper,
 +         MAX(kind = 'text' AND (instr(bytes, x'F0') > 0 OR instr(bytes, x'F1') > 0 OR instr(bytes, x'F2') > 0 OR instr(bytes, x'F3') > 0 OR instr(bytes, x'F4') > 0)) AS astral
 +       FROM (SELECT typeof(${field.sql}) AS kind, ${field.sql} AS field, CAST(${field.sql} AS BLOB) AS bytes FROM ${table})`);
-+		if (!found.nulls) return found;
-+		const [tagged] = await driver.query(`SELECT 1 AS tagged FROM ${table} WHERE ${field.sql} IS NULL AND json_type(value, ?) NOT IN ('null') LIMIT 1`, [field.jsonPath]);
-+		return tagged ? { ...found, others: 1 } : found;
++		const [container] = found.bracketed ? await driver.query(`SELECT 1 AS container FROM ${table} WHERE ((${field.sql} >= '[' AND ${field.sql} < char(92)) OR (${field.sql} >= '{' AND ${field.sql} < '|')) AND json_type(value, ?) IN ('object', 'array') LIMIT 1`, [field.jsonPath]) : [];
++		const [tagged] = found.nulls ? await driver.query(`SELECT 1 AS tagged FROM ${table} WHERE ${field.sql} IS NULL AND json_type(value, ?) NOT IN ('null') LIMIT 1`, [field.jsonPath]) : [];
++		return container || tagged ? { ...found, others: 1 } : found;
 +	}
 +	async ordersLikeMemory(table, field, compareOptions, driver) {
 +		const found = await this.valueKindsOf(table, field, driver);
@@ -416,7 +418,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..bde83799a6448dc15097b8417e40c847
  		const collectionTableSql = quoteIdentifier(tableMapping.tableName);
  		const whereCompiled = options.where ? compileSqlExpression(options.where) : {
  			supported: false,
-@@ -1889,7 +2044,15 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1889,7 +2045,15 @@ var SQLiteCorePersistenceAdapter = class {
         WHERE collection_id = ?
         LIMIT 1`, [collectionId]))[0];
  	}
@@ -433,7 +435,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..bde83799a6448dc15097b8417e40c847
  		const managedAtAdmission = cacheGenerationClaimId !== void 0 || hasCacheGenerationIdPrefix(collectionId) && (await this.driver.query(`SELECT physical_id FROM cache_generation WHERE physical_id = ?`, [collectionId]))[0] !== void 0;
  		let registration = await this.loadCollectionRegistration(collectionId);
  		if (!registration) {
-@@ -2024,7 +2187,15 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -2024,7 +2188,15 @@ var SQLiteCorePersistenceAdapter = class {
           WHERE collection_id = ${collectionIdLiteral};
         END`);
  	}
