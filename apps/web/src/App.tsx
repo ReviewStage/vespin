@@ -130,23 +130,23 @@ export function App(): React.JSX.Element {
         scene={LANDING_SCENE.MANAGERS}
       />
       <LandingSection
-        title="Inbox"
-        lead="Answer your agents in one place."
+        title="Monitor all your agents with one inbox."
+        lead="Agents only post to your inbox when something needs your attention."
         scene={LANDING_SCENE.INBOX}
       />
       <LandingSection
-        title="Slack and CLI"
-        lead="Work from Slack or your terminal."
+        title="Start agents from Slack or your terminal."
+        lead={`Mention @${PRODUCT_NAME} in a thread, or run the vespin CLI.`}
         scene={LANDING_SCENE.STARTS}
       />
       <LandingSection
-        title="Subscriptions and keys"
-        lead="Your plans. Your keys."
+        title="Bring your own subscriptions and keys."
+        lead="Run agents on your Codex or Claude plan, or bring your own API keys."
         scene={LANDING_SCENE.KEYS}
       />
       <LandingSection
-        title="Mac and mobile"
-        lead="At your desk or on your phone."
+        title="Check in from anywhere."
+        lead="Use the Mac app at your desk, or the web app on your phone."
         scene={LANDING_SCENE.DEVICES}
       />
       <LandingMore title="And much more." items={MORE_FEATURES} />

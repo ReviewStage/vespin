@@ -30,7 +30,6 @@ import {
   WorkspaceFace,
 } from "./landing-desktop.js";
 import { DemoPointer, usePointer } from "./landing-pointer.js";
-import { PullRequestCard } from "./landing-scenes.js";
 import { still, useTimeline, useTyping } from "./landing-story.js";
 import {
   ChatComposer,
@@ -42,6 +41,7 @@ import {
   ManagerRef,
   MEMBER_SPEAKER,
   managerSpeaker,
+  PullRequestRef,
   TaskRef,
   TeamMessage,
 } from "./landing-team.js";
@@ -297,20 +297,11 @@ function ChiefPage({ beat, draft }: { beat: number; draft: string }): React.JSX.
             ) : null}
             {reached(BEAT.CHIEF) ? (
               <div className="ui-landing-enter">
-                <TeamMessage
-                  from={managerSpeaker(MANAGER.CHIEF)}
-                  ago={0}
-                  under={
-                    <PullRequestCard
-                      title="#218 feat(invites): reminders and withdrawal"
-                      added={186}
-                      removed={12}
-                    />
-                  }
-                >
+                <TeamMessage from={managerSpeaker(MANAGER.CHIEF)} ago={0}>
                   <Text>
                     <TaskRef name={STORY_TASK.NAME} /> is ready for review: invitees get one
-                    reminder after three days, and the sender or any admin can withdraw an invite.
+                    reminder after three days, and the sender or any admin can withdraw an invite:{" "}
+                    <PullRequestRef number={218} title="feat(invites): reminders and withdrawal" />.
                   </Text>
                 </TeamMessage>
               </div>

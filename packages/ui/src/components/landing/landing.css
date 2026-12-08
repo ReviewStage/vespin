@@ -1003,13 +1003,7 @@
   }
 
   .ui-landing-pull-request {
-    display: inline-flex;
     color: var(--ui-color-complete);
-  }
-
-  .ui-landing-pull-request > svg {
-    width: var(--ui-control-icon);
-    height: var(--ui-control-icon);
   }
 
   .ui-landing-crumb {

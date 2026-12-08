@@ -14,12 +14,10 @@ import { Badge } from "../badge/badge.js";
 import { BarItem, BarItems } from "../bar-item/bar-item.js";
 import { BUTTON_VARIANT, Button } from "../button/button.js";
 import { CARD_LOOK, Card } from "../card/card.js";
-import { CountParts, linesCount } from "../choice/count-part.js";
 import { CHOICE_LOOK, CHOICE_SELECT, ChoiceList } from "../choice-list/choice-list.js";
 import { CODE_CARD_TITLE, CodeCard } from "../code-card/code-card.js";
 import { Comment, type CommentAuthor } from "../comment/comment.js";
 import { FormField } from "../form-field/form-field.js";
-import { LIST_VARIANT, List, ListRow } from "../list-row/list-row.js";
 import { MANAGER_FACE_SIZE, ManagerFace } from "../manager-face/manager-face.js";
 import {
   SUGGESTION_CARD_COLUMNS,
@@ -54,6 +52,7 @@ import {
   ManagerRef,
   MEMBER_SPEAKER,
   managerSpeaker,
+  PullRequestRef,
   TaskRef,
   TeamMessage,
 } from "./landing-team.js";
@@ -78,11 +77,7 @@ const CHIEF_ASK =
 
 const CHIEF_TASK = { SSO: "SAML sign-in", FLAKY: "Quarantine the billing export test" } as const;
 
-const SSO_PULL_REQUEST = {
-  TITLE: "#224 feat(auth): SAML sign-in",
-  ADDED: 412,
-  REMOVED: 38,
-} as const;
+const SSO_PULL_REQUEST = { NUMBER: 224, TITLE: "feat(auth): SAML sign-in" } as const;
 
 const CHIEF_BEAT = {
   REST: 0,
@@ -206,35 +201,6 @@ const KEY_TILES: readonly number[] = Array.from(
   (_, place) => place,
 );
 
-export function PullRequestCard({
-  title,
-  added,
-  removed,
-}: {
-  title: string;
-  added: number;
-  removed: number;
-}): React.JSX.Element {
-  return (
-    <List label="Pull request" variant={LIST_VARIANT.CARD}>
-      <ListRow
-        leading={
-          <span className="ui-landing-pull-request">
-            <GLYPH.PULL_REQUEST />
-          </span>
-        }
-        title={title}
-        meta={
-          <span className="ui-landing-row-marks">
-            <CountParts parts={linesCount(added, removed)} />
-          </span>
-        }
-        onPress={still}
-      />
-    </List>
-  );
-}
-
 function pointerAt(aims: ReadonlyMap<number, string | null>, beat: number): string | null {
   for (let at = beat; at >= 0; at -= 1) {
     const aim = aims.get(at);
@@ -317,20 +283,11 @@ function ChiefHandOff(): React.JSX.Element {
 
 function ChiefCheckIn(): React.JSX.Element {
   return (
-    <TeamMessage
-      from={managerSpeaker(MANAGER.CHIEF)}
-      ago={0}
-      under={
-        <PullRequestCard
-          title={SSO_PULL_REQUEST.TITLE}
-          added={SSO_PULL_REQUEST.ADDED}
-          removed={SSO_PULL_REQUEST.REMOVED}
-        />
-      }
-    >
+    <TeamMessage from={managerSpeaker(MANAGER.CHIEF)} ago={0}>
       <Text>
         Checked in on both. <ManagerRef manager={MANAGER.QA} /> merged the quarantine, and{" "}
-        <TaskRef name={CHIEF_TASK.SSO} /> is ready for your review.
+        <TaskRef name={CHIEF_TASK.SSO} /> is ready for your review:{" "}
+        <PullRequestRef number={SSO_PULL_REQUEST.NUMBER} title={SSO_PULL_REQUEST.TITLE} />.
       </Text>
     </TeamMessage>
   );

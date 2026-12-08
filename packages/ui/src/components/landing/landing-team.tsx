@@ -1,3 +1,4 @@
+import { PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import { RESOLVE } from "@repo/features/inbox-ask-words";
 import { FEED_NEED, FEED_NEED_WORDS, INBOX_FEED_WORDS } from "@repo/features/inbox-feed-model";
 import { INBOX_SETTLED_STANDING, RECOMMENDED } from "@repo/features/inbox-list-model";
@@ -15,6 +16,7 @@ import {
   Undo2Icon,
 } from "../../icons/icons.js";
 import { GearIcon, MicrophoneIcon, PlusIcon, SidePanelIcon } from "../../icons/lucide-glyphs.js";
+import { PULL_REQUEST_GLYPH } from "../../marks/pull-request-glyph.js";
 import { TaskStatusMark } from "../../marks/task-marks.js";
 import { STATUS_TONE } from "../../status-tone.js";
 import { AVATAR_SIZE, Avatar } from "../avatar/avatar.js";
@@ -30,7 +32,7 @@ import { ComposerBody } from "../composer-frame/composer-body.js";
 import { ComposerFoot } from "../composer-frame/composer-foot.js";
 import { ComposerFrame } from "../composer-frame/composer-frame.js";
 import { FeedCard, type FeedCardStanding } from "../feed-card/feed-card.js";
-import { INLINE_REF_LOOK, InlineRef } from "../inline-ref/inline-ref.js";
+import { INLINE_REF_LOOK, INLINE_REF_NAME, InlineRef } from "../inline-ref/inline-ref.js";
 import { MANAGER_FACE_SIZE } from "../manager-face/manager-face.js";
 import { ChannelMessage } from "../message/channel-message.js";
 import { MoreButton } from "../more-button/more-button.js";
@@ -126,6 +128,26 @@ export function TaskRef({
       look={INLINE_REF_LOOK.PILL}
       glyph={<TaskStatusMark status={status} />}
       label={name}
+      hint={false}
+    />
+  );
+}
+
+export function PullRequestRef({
+  number,
+  title,
+}: {
+  number: number;
+  title: string;
+}): React.JSX.Element {
+  const Glyph = PULL_REQUEST_GLYPH[PULL_REQUEST_STATE.OPEN];
+
+  return (
+    <InlineRef
+      look={INLINE_REF_LOOK.PILL}
+      glyph={<Glyph className="ui-landing-pull-request" />}
+      label={`#${number} ${title}`}
+      name={INLINE_REF_NAME.WHOLE}
       hint={false}
     />
   );
