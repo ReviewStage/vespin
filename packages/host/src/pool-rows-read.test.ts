@@ -30,6 +30,7 @@ import {
   type PlacedInboxRow,
   placedRow,
 } from "./inbox-collections.js";
+import type { ManagerThreadsPool } from "./manager-threads-pool.js";
 import { PAGE, type PooledPage } from "./pages-kept.js";
 import { POOL_INDEX, POOL_KIND, type PoolRowsKey } from "./pool-rows.js";
 import { heldPoolRows } from "./pool-rows-read.js";
@@ -307,6 +308,55 @@ it.effect("a read that fails replaces the rows it drew with a failure, then read
     yield* until((read) => read?.rows?.length === 1 && read.failed !== true);
     vi.restoreAllMocks();
   }),
+);
+
+it.effect(
+  "a threads list's first paint is told as kept rows, and its whole answer of the same rows as live",
+  () =>
+    Effect.gen(function* () {
+      const { pool } = yield* poolOn(join(yield* folder, "pool.sqlite"));
+      const told = yield* Queue.unbounded<AppPoolRows>();
+
+      const threads: ManagerThreadsPool = {
+        drawn: (answered) =>
+          Effect.andThen(
+            Effect.sync(() => {
+              answered([], true);
+              answered([], false);
+            }),
+            Effect.never,
+          ),
+        older: Effect.never,
+        spared: () => Effect.never,
+        forget: Effect.void,
+      };
+
+      const reads = yield* heldPoolRows({
+        accountId: () => ACCOUNT,
+        pool,
+        threads,
+        gate: () => true,
+        tell: (laid) => void Queue.offerUnsafe(told, laid),
+      });
+
+      yield* reads.hold({
+        kind: POOL_KIND.MANAGER_THREAD,
+        index: POOL_INDEX.WHOLE,
+        value: ACCOUNT,
+      });
+
+      const kept: (boolean | undefined)[] = [];
+
+      while (kept.length < 2) {
+        const read = (yield* Queue.take(told))[POOL_KIND.MANAGER_THREAD]?.[POOL_INDEX.WHOLE]?.[
+          ACCOUNT
+        ];
+
+        if (read?.rows !== undefined) kept.push(read.kept);
+      }
+
+      assert.deepEqual(kept, [true, undefined]);
+    }),
 );
 
 it.effect("the description drafts laid in the pool draw whole, each under its task", () =>
