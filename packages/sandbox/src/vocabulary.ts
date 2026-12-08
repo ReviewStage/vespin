@@ -148,6 +148,7 @@ export const SANDBOX_CAPABILITY = {
   DRIVE_FORK: "drive-fork",
   EGRESS_SWAP: "egress-swap",
   PAUSE: "pause",
+  PUT_AWAY: "putAway",
 } as const;
 
 export type SandboxCapability = (typeof SANDBOX_CAPABILITY)[keyof typeof SANDBOX_CAPABILITY];
