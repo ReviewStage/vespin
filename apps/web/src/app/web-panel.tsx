@@ -53,8 +53,8 @@ function hiddenSinceNavigation(): boolean {
   );
 }
 
-function timeTabFromNavigation(): () => void {
-  if (hiddenSinceNavigation()) {
+function timeTabFromNavigation(hiddenBeforePanel: boolean): () => void {
+  if (hiddenBeforePanel || hiddenSinceNavigation()) {
     leaveWindowSpans();
 
     return () => undefined;
@@ -81,12 +81,16 @@ export interface WebPanel {
   readonly uninstall: () => void;
 }
 
-export function startWebPanel(history: RouterHistory, sentry: WebSentryReports): WebPanel {
+export function startWebPanel(
+  history: RouterHistory,
+  sentry: WebSentryReports,
+  hiddenBeforePanel: boolean,
+): WebPanel {
   const router = createPanelRouter(history, queryClient);
   void loadRouteChunksAt(router, history.location.pathname);
 
   const installed: (() => void)[] = [
-    timeTabFromNavigation(),
+    timeTabFromNavigation(hiddenBeforePanel),
     installPanelSpanRecorder(sentry.recordSpan),
   ];
 

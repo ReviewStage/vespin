@@ -24,7 +24,7 @@ function staticClosure(bundle: Bundle, roots: readonly string[]): ReadonlySet<st
   return reached;
 }
 
-function panelPreloads(bundle: Bundle, entry: string): readonly HtmlTagDescriptor[] {
+function panelPreloads(bundle: Bundle, entry: string): HtmlTagDescriptor[] {
   const panel = Object.values(bundle).find(
     (output) => output.type === "chunk" && output.moduleIds.some((id) => id.endsWith(PANEL_MODULE)),
   );

@@ -34,13 +34,21 @@ function panelAfterHost(
   history: ReturnType<typeof createBrowserHistory>,
   sentry: WebSentryReports,
 ): Promise<WebPanel> {
-  return new Promise((resolve, reject) => {
+  let hiddenBeforePanel = document.visibilityState !== "visible";
+
+  const noteHidden = () => {
+    if (document.visibilityState === "hidden") hiddenBeforePanel = true;
+  };
+
+  document.addEventListener("visibilitychange", noteHidden);
+
+  return new Promise<WebPanel>((resolve, reject) => {
     setTimeout(() => {
       import("./web-panel")
-        .then(({ startWebPanel }) => resolve(startWebPanel(history, sentry)))
+        .then(({ startWebPanel }) => resolve(startWebPanel(history, sentry, hiddenBeforePanel)))
         .catch(reject);
     }, 0);
-  });
+  }).finally(() => document.removeEventListener("visibilitychange", noteHidden));
 }
 
 export interface WebApp {
