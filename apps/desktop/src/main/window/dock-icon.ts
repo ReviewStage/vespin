@@ -120,7 +120,7 @@ async function drawDockIcon(
   }
 }
 
-export function followDockIcon(
+export function drawDockIconWithBand(
   iconDirectory: string,
   badge: DevBuildBadge | undefined,
   report: (message: string) => void,
