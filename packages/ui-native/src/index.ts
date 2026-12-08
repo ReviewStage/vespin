@@ -119,7 +119,6 @@ export {
   Composer,
   type ComposerDictation,
   ComposerFoot,
-  ComposerInCard,
   type ComposerMenu,
   type ComposerPills,
   type ComposerSaving,
