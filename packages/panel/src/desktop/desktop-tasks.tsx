@@ -113,6 +113,7 @@ import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useWindowAccount } from "../tasks/window-account.js";
 import type { MenuEntry } from "./action-menu.js";
 import { useAgentDraftDoors, useAgentTerminalDoors } from "./agent-actions.js";
+import { ChiefOfStaffHome } from "./agent-page-frame.js";
 import { AgentInboxFeed } from "./agent-threads.js";
 import {
   AutomationRunSteps,
@@ -125,7 +126,6 @@ import {
   useAutomationRunPlace,
   useTaskRun,
 } from "./automation-agent-run.js";
-import { ChiefOfStaffHome } from "./desktop-agent-page.js";
 import {
   AgentPane,
   MainTabBars,

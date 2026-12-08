@@ -10,6 +10,7 @@ import {
   SkeletonRegion,
 } from "@repo/ui";
 import { ConversationLead } from "@repo/ui/conversation";
+import { TAB_WORDS } from "@repo/ui/tab-strip-model";
 import { PromptInputCard } from "../ai-elements/prompt-input.js";
 import { BUTTON, ComposerCard, PLACEHOLDER } from "./agent-composer.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
@@ -136,11 +137,13 @@ function StartingLog(): React.JSX.Element {
 export function AgentTabSkeleton({
   label,
   chat = false,
+  reading = false,
 }: {
   label?: string | undefined;
   chat?: boolean;
+  reading?: boolean;
 }): React.JSX.Element {
-  const log = chat ? <ManagerChatSkeleton label={label} /> : <StartingLog />;
+  const log = chat ? <ManagerChatSkeleton label={label} /> : reading ? null : <StartingLog />;
 
   return (
     <PlaceholderScope surfaces={chat ? CHAT_SURFACES : TRANSCRIPT_SURFACES}>
@@ -151,5 +154,16 @@ export function AgentTabSkeleton({
         </AgentTabFoot>
       </AgentTabFrame>
     </PlaceholderScope>
+  );
+}
+
+export function ManagerThreadTabSkeleton(): React.JSX.Element {
+  return (
+    <AgentTabFrame label={TAB_WORDS.THREAD}>
+      <ManagerThreadSkeleton />
+      <AgentTabFoot>
+        <ComposerSkeleton />
+      </AgentTabFoot>
+    </AgentTabFrame>
   );
 }
