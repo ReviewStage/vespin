@@ -249,6 +249,7 @@ import {
 import type { AgentsControl } from "./use-agents.js";
 import { useFeedThreads } from "./use-feed-threads.js";
 import { useKeptThread } from "./use-inbox-items.js";
+import { useInboxOpenSpan } from "./use-inbox-open-span.js";
 import { type InboxReadMarks, useInboxReadMarks, useReadOnOpen } from "./use-inbox-read-marks.js";
 import { useKnownNames } from "./use-known-names.js";
 import {
@@ -2832,6 +2833,13 @@ function OpenedFeed({
 
   const landed = !reading && !threadsPending;
   const ordered = useMemo(() => feedOrder(session.order, entries), [entries, session]);
+
+  useInboxOpenSpan({
+    shown,
+    landed,
+    rows: ordered.entries.length,
+    subject: managerId ?? workspaceId ?? readerId ?? "",
+  });
 
   const focusKey = focus === undefined ? undefined : entryHolding(ordered.entries, focus)?.key;
 

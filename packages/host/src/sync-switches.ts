@@ -1,6 +1,8 @@
 import { SYNC_FAMILY, SYNC_SWITCHES, type SyncSwitch } from "@repo/features/sync-families";
 import { type ExperimentChoices, syncFamiliesOn } from "@repo/settings";
 import type { CollectionsStore, PoolStore, StoredKind } from "@repo/sync";
+import { INBOX_THREAD } from "./inbox-collections.js";
+import { INBOX_MESSAGE } from "./inbox-messages.js";
 
 export const SWITCHED_STORED = {
   TASK_RECORD: { name: "taskRecord", version: 1 },
@@ -31,7 +33,20 @@ const FAMILY_OF_STORED: ReadonlyMap<string, SyncSwitch> = new Map(
   ),
 );
 
-export const SWITCHED_KINDS: ReadonlySet<StoredKind["name"]> = new Set(FAMILY_OF_STORED.keys());
+const SWITCHED_KINDS: ReadonlySet<StoredKind["name"]> = new Set(FAMILY_OF_STORED.keys());
+
+export const INBOX_SWITCHED: ReadonlyMap<StoredKind["name"], SyncSwitch> = new Map(
+  [INBOX_THREAD.stored, INBOX_MESSAGE.stored].flatMap((kind): [string, SyncSwitch][] =>
+    kind === undefined ? [] : [[kind.name, SYNC_FAMILY.MESSAGES.switch]],
+  ),
+);
+
+export const DEVICE_KEPT_KINDS: ReadonlySet<StoredKind["name"]> = new Set([
+  ...SWITCHED_KINDS,
+  ...INBOX_SWITCHED.keys(),
+]);
+
+const NONE_BESIDE: ReadonlyMap<StoredKind["name"], SyncSwitch> = new Map();
 
 export interface SyncSwitches {
   readonly on: (family: SyncSwitch) => boolean;
@@ -40,12 +55,14 @@ export interface SyncSwitches {
   readonly kept: (store: PoolStore) => PoolStore;
 }
 
-export function syncSwitches(): SyncSwitches {
+export function syncSwitches(
+  beside: ReadonlyMap<StoredKind["name"], SyncSwitch> = NONE_BESIDE,
+): SyncSwitches {
   let families: ReadonlySet<SyncSwitch> = new Set();
   const switched = new WeakMap<CollectionsStore, CollectionsStore>();
 
   const keeps = (name: StoredKind["name"]): boolean => {
-    const family = FAMILY_OF_STORED.get(name);
+    const family = FAMILY_OF_STORED.get(name) ?? beside.get(name);
 
     return family === undefined || families.has(family);
   };

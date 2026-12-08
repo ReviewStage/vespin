@@ -39,6 +39,7 @@ export {
 
 export {
   KEEPS_INBOX,
+  keepsInboxOf,
   type LocalQueues,
   LocalStoreBackend,
   type LocalStoreBackendSeam,

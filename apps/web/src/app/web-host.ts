@@ -57,7 +57,7 @@ import {
   TerminalSocket,
 } from "@repo/host/effect";
 import { effectServiceLayer } from "@repo/host/service-layer";
-import { SWITCHED_KINDS } from "@repo/host/sync-switches";
+import { DEVICE_KEPT_KINDS } from "@repo/host/sync-switches";
 import { highlightSnippet } from "@repo/host/task-code";
 import type { AppPlatform } from "@repo/panel/app-platform";
 import type { NotificationsStatus } from "@repo/settings/settings-controls";
@@ -217,7 +217,7 @@ function localStoreLayer(): Layer.Layer<LocalStoreBackend> | Layer.Layer<never> 
       databases: indexedDB,
       keyRange: IDBKeyRange,
       locks: "locks" in navigator ? navigator.locks : undefined,
-      kept: SWITCHED_KINDS,
+      kept: DEVICE_KEPT_KINDS,
       disk: "storage" in navigator ? OPFS_DISK : undefined,
     }),
   );

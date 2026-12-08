@@ -10,7 +10,8 @@ import type {
 import { Context, Deferred, Effect, Exit, Result, Scope, Stream } from "effect";
 import type { DraftStore } from "./description-drafts.js";
 import type { HeldKeptStore } from "./held-kept.js";
-import { INBOX_KEEPING, type InboxKeeping } from "./inbox-collections.js";
+import { INBOX_KEEPING, INBOX_THREAD, type InboxKeeping } from "./inbox-collections.js";
+import { INBOX_MESSAGE } from "./inbox-messages.js";
 import {
   type HeardWords,
   heardWords,
@@ -20,8 +21,11 @@ import {
 } from "./kept-words.js";
 import {
   KEEPS_EVERY_KIND,
+  KEPT_KINDS,
   type KeepsKind,
   type KeptCollections,
+  type KeptKinds,
+  keepsKind,
   type LocalDatabaseFailed,
 } from "./local-database.js";
 import type {
@@ -71,6 +75,17 @@ export const KEEPS_INBOX = {
 } as const;
 
 export type KeepsInbox = (typeof KEEPS_INBOX)[keyof typeof KEEPS_INBOX];
+
+const INBOX_KINDS = [INBOX_THREAD, INBOX_MESSAGE];
+
+export function keepsInboxOf(kept: KeptKinds | undefined): KeepsInbox {
+  if (kept === KEPT_KINDS.EVERY) return KEEPS_INBOX.ALWAYS;
+
+  return kept !== undefined &&
+    INBOX_KINDS.every((kind) => kind.stored !== undefined && keepsKind(kept, kind.stored))
+    ? KEEPS_INBOX.ON_SWITCH
+    : KEEPS_INBOX.NEVER;
+}
 
 export function inboxKeepingOf(keeps: KeepsInbox, switchedOn: boolean): InboxKeeping {
   return keeps === KEEPS_INBOX.ALWAYS || (keeps === KEEPS_INBOX.ON_SWITCH && switchedOn)
