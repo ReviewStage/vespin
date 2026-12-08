@@ -98,7 +98,7 @@ export const VIRTUAL_ROW_CONTAIN = {
   PAINT: "paint",
 } as const;
 
-export type VirtualRowContain = (typeof VIRTUAL_ROW_CONTAIN)[keyof typeof VIRTUAL_ROW_CONTAIN];
+type VirtualRowContain = (typeof VIRTUAL_ROW_CONTAIN)[keyof typeof VIRTUAL_ROW_CONTAIN];
 
 export type VirtualRowContainOf = VirtualRowContain | ((index: number) => VirtualRowContain);
 
