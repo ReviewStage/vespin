@@ -26,7 +26,7 @@ import {
 } from "./effect/host.js";
 import { FirstDrawn } from "./first-drawn.js";
 import { KEPT_LIST } from "./kept-lists.js";
-import { LocalStoreBackend } from "./local-copy.js";
+import { KEEPS_INBOX, LocalStoreBackend } from "./local-copy.js";
 import { KEPT_KINDS, type KeepsKind, LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
@@ -406,6 +406,59 @@ describe("the account's local database", () => {
 
       return { built, acts: assembly.acts, told };
     });
+
+  it.effect(
+    "sends an Inbox write while the device's store is still opening, with the messages switch off",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
+          const opening = yield* Deferred.make<void>();
+          const markSent = yield* Deferred.make<void>();
+
+          const service = recordingHttpClient((request) => {
+            if (request.pathname === HOSTED_SERVICE_PATH.INBOX_READ) {
+              Deferred.doneUnsafe(markSent, Effect.void);
+            }
+
+            return answered(SERVICE.UNANSWERED)(request);
+          });
+
+          const backend = Layer.effect(
+            LocalStoreBackend,
+            Effect.map(sqliteBackend(stateRoot), (opened) => ({
+              ...opened,
+              keepsInbox: KEEPS_INBOX.ON_SWITCH,
+              open: (accountId: string, keeps: KeepsKind) =>
+                Effect.andThen(Deferred.await(opening), opened.open(accountId, keeps)),
+            })),
+          ).pipe(
+            Layer.provide(
+              Layer.mergeAll(nodeSqliteDriverLayer, NodeFileSystem.layer, NodePath.layer),
+            ),
+          );
+
+          const built = yield* Layer.build(
+            hostStandingBesideOpeningLayer.pipe(
+              Layer.provideMerge(hostAssemblyLayer([])),
+              Layer.provide(
+                Layer.mergeAll(
+                  machineOver(stateRoot, { service: service.layer }),
+                  fixedAccountSource({ account: SIGNED_IN }),
+                  backend,
+                ),
+              ),
+            ),
+          );
+
+          const { acts } = Context.get(built, HostAssemblyTag);
+          yield* Context.get(built, HostOpeningTag).begin;
+          yield* Effect.forkChild(acts.AGENTS_INBOX_READ_ALL({ itemIds: [] }));
+          yield* Deferred.await(markSent);
+          yield* Deferred.succeed(opening, undefined);
+        }),
+      ).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
+  );
 
   it.effect("draws a read held before a tab's kept workspaces stood from its kept copy", () =>
     Effect.gen(function* () {

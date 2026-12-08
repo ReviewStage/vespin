@@ -1021,6 +1021,8 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         switches.opened(chosen?.experiments ?? NO_EXPERIMENTS);
         inboxKeeping = inboxKeepingOf(local.keepsInbox, switches.on(SYNC_FAMILY.MESSAGES.switch));
 
+        if (inboxKeeping === INBOX_KEEPING.WHOLE) yield* keeping.opened(session);
+
         const waiting = yield* local.open(signedInId, agents.refused, {
           drawn: listDrawn,
           sized: ({ fileBytes, evictedKinds }) =>
