@@ -111,7 +111,7 @@ env:
 - runFlow:
     file: subflows/slow-search.yaml
     env:
-      ELEMENT: "Who reviews #128\\?"
+      ELEMENT: "Merge #128 now\\?"
 - assertVisible: "Reminder( .*)?"
 - waitForAnimationToEnd:
     timeout: 5000

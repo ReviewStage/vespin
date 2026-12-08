@@ -13,7 +13,7 @@ appId: dev.vespin.ios
     visible: "Needs you.*[1-9][0-9]*"
     timeout: 30000
 - scrollUntilVisible:
-    element: "Who reviews #128\\?"
+    element: "Merge #128 now\\?"
     direction: DOWN
     timeout: 120000
     centerElement: true
@@ -24,20 +24,20 @@ appId: dev.vespin.ios
     commands:
       - runFlow:
           when:
-            notVisible: "Who reviews #128\\?"
+            notVisible: "Merge #128 now\\?"
           commands:
             - scrollUntilVisible:
-                element: "Who reviews #128\\?"
+                element: "Merge #128 now\\?"
                 direction: DOWN
                 timeout: 30000
                 centerElement: true
                 optional: true
       - runFlow:
           when:
-            notVisible: "Who reviews #128\\?"
+            notVisible: "Merge #128 now\\?"
           commands:
             - scrollUntilVisible:
-                element: "Who reviews #128\\?"
+                element: "Merge #128 now\\?"
                 direction: UP
                 timeout: 30000
                 centerElement: true
@@ -45,14 +45,14 @@ appId: dev.vespin.ios
       - scrollUntilVisible:
           element:
             id: "feed-card-composer-field"
-            below: "Who reviews #128\\?"
+            below: "Merge #128 now\\?"
           direction: DOWN
           timeout: 30000
           centerElement: true
           optional: true
       - tapOn:
           id: "feed-card-composer-field"
-          below: "Who reviews #128\\?"
+          below: "Merge #128 now\\?"
           index: 0
           optional: true
       - extendedWaitUntil:

@@ -127,20 +127,20 @@ env:
       - assertVisible: "Answer…"
       - takeScreenshot: inbox-feed-chips-rail
 - scrollUntilVisible:
-    element: "Who reviews #128\\?"
+    element: "Merge #128 now\\?"
     direction: DOWN
     timeout: 120000
 - runFlow:
     file: subflows/scroll-to.yaml
     env:
-      ELEMENT: "Who reviews #128\\?"
+      ELEMENT: "Merge #128 now\\?"
       BELOW: "Inbox"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: inbox-feed-manager-thread
 - tapOn:
     id: "feed-card-composer-field"
-    below: "Who reviews #128\\?"
+    below: "Merge #128 now\\?"
     index: 0
 - inputText: "@gra"
 - extendedWaitUntil:
@@ -158,6 +158,17 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: inbox-feed-mention-picked
+- extendedWaitUntil:
+    visible: "Never on screen"
+    timeout: 3000
+    optional: true
+- tapOn: "Merge #128 now\\?"
+- extendedWaitUntil:
+    visible: "Merge it, the dialog looks right\\."
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: inbox-feed-read-thread
 - launchApp:
     clearState: true
     arguments:
