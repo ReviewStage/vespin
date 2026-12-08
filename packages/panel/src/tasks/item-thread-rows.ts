@@ -111,10 +111,11 @@ export function itemThreadDrawn(
       ? (item.thread ?? NO_MESSAGES)
       : kept.toSorted(inboxThreadOrder).map((row) => threadMessageOf(row, item, openAsk));
 
-  const held = new Set([
-    ...rows.map(sentKey),
-    ...thread.flatMap((message) => (message.clientKey === undefined ? [] : [message.clientKey])),
-  ]);
+  const landed = new Set(
+    thread.flatMap((message) => (message.clientKey === undefined ? [] : [message.clientKey])),
+  );
+
+  const held = new Set([...rows.map(sentKey), ...landed]);
 
   const sending = rows
     .filter(
@@ -122,7 +123,7 @@ export function itemThreadDrawn(
         row.seq === UNSEQUENCED &&
         !isRefused(row) &&
         !failedKeys.has(sentKey(row)) &&
-        !thread.some((message) => message.clientKey === sentKey(row)),
+        !landed.has(sentKey(row)),
     )
     .toSorted((one, other) => one.createdAt - other.createdAt);
 
