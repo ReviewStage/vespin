@@ -8,7 +8,7 @@ import {
   type Provider,
   type ProviderInstance,
 } from "computesdk";
-import { Clock, Data, Duration, Effect, Layer, Option, Predicate, Schedule, Schema } from "effect";
+import { Clock, Data, Duration, Effect, Layer, Option, Predicate, Schema } from "effect";
 import {
   type CommandEnv,
   detachedCommandLine,
@@ -73,7 +73,6 @@ const takenOf = Schema.decodeUnknownOption(Schema.Struct({ id: Schema.String }))
 const COMMAND_WAIT = {
   EXIT: Duration.seconds(2),
   GRACE: Duration.seconds(10),
-  POLL: Duration.seconds(1),
 } as const;
 
 const COMMAND_BOUND = {
@@ -393,23 +392,30 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       return { sandbox: yield* created(SANDBOX_CALL.GET_OR_CREATE, ask), created: true };
     });
 
-  const exitOf = (target: SandboxTarget, commandId: string, within: Duration.Duration) =>
-    processOf(SANDBOX_CALL.CMD, target, commandId).pipe(
-      Effect.flatMap((handle: ProcessHandle) =>
-        called(SANDBOX_CALL.CMD, () => handle.status()).pipe(
-          Effect.map(
-            (read): CommandExit =>
-              read.status === PROCESS_EXITED ? (read.exitCode ?? UNKNOWN_EXIT) : null,
-          ),
-          Effect.repeat({
-            schedule: Schedule.spaced(COMMAND_WAIT.POLL),
-            until: (exit) => exit !== null,
-            times: Math.floor(Duration.toMillis(within) / Duration.toMillis(COMMAND_WAIT.POLL)),
-          }),
+  const endedWithin = (handle: ProcessHandle, within: Duration.Duration) =>
+    called(SANDBOX_CALL.CMD, () => handle.wait({ timeout: Duration.toMillis(within) })).pipe(
+      Effect.map(({ exitCode, stdout, stderr }) => Option.some({ exitCode, stdout, stderr })),
+      Effect.catch(() =>
+        Effect.map(
+          called(SANDBOX_CALL.CMD, () => handle.status()),
+          (read) =>
+            read.status === PROCESS_EXITED
+              ? Option.some({
+                  exitCode: read.exitCode ?? UNKNOWN_EXIT,
+                  stdout: read.stdout,
+                  stderr: read.stderr,
+                })
+              : Option.none(),
         ),
       ),
       Effect.timeoutOption(Duration.sum(within, COMMAND_WAIT.GRACE)),
-      Effect.map((exit): CommandExit => Option.getOrNull(exit)),
+      Effect.map(Option.flatten),
+    );
+
+  const exitOf = (target: SandboxTarget, commandId: string, within: Duration.Duration) =>
+    processOf(SANDBOX_CALL.CMD, target, commandId).pipe(
+      Effect.flatMap((handle) => endedWithin(handle, within)),
+      Effect.map((ended): CommandExit => (Option.isSome(ended) ? ended.value.exitCode : null)),
       Effect.catchIf(
         (refusal) => isGone(refusal) || processSaid(refusal, PROCESS_SAID.MISSING),
         () => Effect.succeed<CommandExit>(COMMAND_GONE),
@@ -489,21 +495,9 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
         ),
       );
 
-      const ended = yield* called(SANDBOX_CALL.CMD, () => handle.status()).pipe(
-        Effect.repeat({
-          schedule: Schedule.spaced(COMMAND_WAIT.POLL),
-          until: (read) => read.status === PROCESS_EXITED,
-        }),
-        Effect.timeoutOption(
-          Duration.sum(Duration.sum(within, COMMAND_BOUND.KILL_AFTER), COMMAND_WAIT.GRACE),
-        ),
-      );
+      const ended = yield* endedWithin(handle, Duration.sum(within, COMMAND_BOUND.KILL_AFTER));
 
-      if (Option.isSome(ended)) {
-        const { exitCode, stdout, stderr } = ended.value;
-
-        return { exitCode: exitCode ?? UNKNOWN_EXIT, stdout, stderr };
-      }
+      if (Option.isSome(ended)) return ended.value;
 
       yield* called(SANDBOX_CALL.KILL, () => handle.kill("SIGKILL")).pipe(Effect.ignore);
 

@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
-import { Duration, Effect, Fiber, Predicate } from "effect";
+import { Duration, Effect, Predicate } from "effect";
 import { TestClock } from "effect/testing";
-import type { SandboxService } from "./sandbox.js";
 import { MEMORY_CALL } from "./testing/memory-provider.js";
 import { memorySandbox } from "./testing/memory-sandbox.js";
 import { COMMAND_GONE, SANDBOX_IDS, SANDBOX_STATUS, type SandboxError } from "./vocabulary.js";
@@ -126,9 +125,7 @@ it.effect(
 
       assert.deepEqual(memory.state.files, []);
 
-      const waiting = yield* Effect.forkChild(memory.service.commandExit(opened, commandId));
-      yield* TestClock.adjust(Duration.seconds(3));
-      assert.equal(yield* Fiber.join(waiting), null);
+      assert.equal(yield* memory.service.commandExit(opened, commandId, Duration.zero), null);
 
       const ran = memory.state.commands.find((each) => each.id === commandId);
       assert.ok(ran !== undefined);
