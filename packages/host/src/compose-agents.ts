@@ -469,7 +469,6 @@ export interface AgentsDependencies extends AccountGateDependencies {
   pool: EntityPool;
   messagesOn?: () => boolean;
   turns?: TurnsPool;
-  turnsOn?: () => boolean;
   agentListed?: (
     agentId: string,
   ) => (AgentSummary & { readonly workspaceId?: string | undefined }) | undefined;
@@ -619,9 +618,6 @@ export function composeAgents(
         onSome: (stalls) => Effect.provideService(follow, PlatformLoopStalls, stalls),
       });
 
-    const turnsOn = () =>
-      dependencies.turnsOn?.() === true && dependencies.accountId() !== undefined;
-
     const turnsForgotten = (agentId: string) =>
       dependencies.turns?.forgetAgent(agentId) ?? Effect.void;
 
@@ -640,8 +636,6 @@ export function composeAgents(
           ),
         ),
       accountId: dependencies.accountId,
-      landed: (key, window) =>
-        turnsOn() ? (dependencies.turns?.landed(key, window) ?? Effect.void) : Effect.void,
       refused: (key) => turnsForgotten(key.agentId),
     });
 

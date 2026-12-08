@@ -18,6 +18,7 @@ import {
   IDEMPOTENCY_KEY,
 } from "@repo/features";
 import { agentAtWork } from "@repo/features/agent-status";
+import { AGENT_TRANSCRIPT_READ } from "@repo/features/agent-transcript-live";
 import {
   CLIENT_PLATFORM,
   type ClientIdentity,
@@ -431,7 +432,34 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     const held = local?.held;
 
-    const turns = yield* turnsPool(pool);
+    const turns = yield* turnsPool({
+      pool,
+      on: () => switches.on(SYNC_FAMILY.TRANSCRIPTS.switch),
+      seal: ({ key, poll, after, cursor }) => {
+        const userId = accountId();
+
+        if (userId === undefined) return Effect.succeed(LIVE_SIGNED_OUT);
+
+        return Effect.map(
+          served(
+            agentClient.liveRead(
+              AGENT_TRANSCRIPT_READ,
+              {
+                id: key.agentId,
+                userId,
+                cursor,
+                ...(key.callId === undefined ? undefined : { call: key.callId }),
+              },
+              poll ? { after } : undefined,
+            ),
+          ),
+          (answer) =>
+            "failure" in answer
+              ? { ...answer, gone: answer.failure === HOSTED_API_ERROR.NOT_FOUND }
+              : answer,
+        );
+      },
+    });
 
     const messages = yield* messagesPool({
       pool,
@@ -620,7 +648,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         pool,
         messagesOn: () => switches.on(SYNC_FAMILY.MESSAGES.switch),
         turns,
-        turnsOn: () => switches.on(SYNC_FAMILY.TRANSCRIPTS.switch),
         agentListed,
       }),
     );

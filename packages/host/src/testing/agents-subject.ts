@@ -1658,7 +1658,7 @@ export function subject(
         ? undefined
         : { inboxKeepingKnown: options.inboxKeepingKnown }),
       ...(options.messagesOn === undefined ? undefined : { messagesOn: options.messagesOn }),
-      ...(options.turns === undefined ? undefined : { turns: options.turns, turnsOn: () => true }),
+      ...(options.turns === undefined ? undefined : { turns: options.turns }),
       ...(options.keptWords === undefined ? undefined : { keptWords: options.keptWords }),
       ...(options.keptModels === undefined ? undefined : { keptModels: options.keptModels }),
       held: options.held,

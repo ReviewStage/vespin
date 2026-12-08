@@ -146,13 +146,6 @@ export interface TranscriptFollowDependencies<Key = TranscriptKey> {
     cursor?: string,
   ) => Effect.Effect<AgentTranscriptLiveAnswer | Failed>;
   readonly accountId: () => string | undefined;
-  readonly landed?: (
-    key: Key,
-    window: {
-      readonly messages: readonly AgentTranscriptMessage[];
-      readonly answered: number;
-    },
-  ) => Effect.Effect<void>;
   readonly refused?: (key: Key) => Effect.Effect<void>;
 }
 
@@ -306,21 +299,12 @@ export function transcriptFollows<Key = TranscriptKey>(
               AGENT_TRANSCRIPT_READ.rows,
               joinedWindowRows,
             ),
-            (decoded) => {
-              const drawn = drawnOf(decoded, windowMessagesOf);
-
-              return Effect.andThen(
-                SubscriptionRef.set(state, {
-                  kind: LIVE_STATE.STANDING,
-                  digest: digestOf(decoded),
-                  drawn,
-                }),
-                dependencies.landed?.(key, {
-                  messages: drawn.messages,
-                  answered: decoded.window.length,
-                }) ?? Effect.void,
-              );
-            },
+            (decoded) =>
+              SubscriptionRef.set(state, {
+                kind: LIVE_STATE.STANDING,
+                digest: digestOf(decoded),
+                drawn: drawnOf(decoded, windowMessagesOf),
+              }),
           ).pipe(
             Effect.catch((broken) =>
               SubscriptionRef.set(state, {
