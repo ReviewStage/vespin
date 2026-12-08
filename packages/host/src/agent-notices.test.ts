@@ -11,6 +11,7 @@ import {
   AgentNoticeDoors,
   createAgentNotices,
   type LaterHeld,
+  NOTICE_KIND,
 } from "./agent-notices.js";
 
 const DUE_IN = Duration.minutes(1);
@@ -104,6 +105,10 @@ it.effect(
           });
           yield* TestClock.adjust(DUE_IN);
           yield* settle;
+          assert.deepEqual(
+            posted.map(({ subject }) => subject),
+            [{ kind: NOTICE_KIND.LATER_DUE, laterId: "due" }],
+          );
           yield* tell({ rows: [due], fresh: true });
           yield* TestClock.adjust(DUE_IN);
           yield* settle;
@@ -113,8 +118,9 @@ it.effect(
       yield* Effect.scoped(
         Effect.gen(function* () {
           const tell = yield* launched(posted, opened);
-          yield* tell({ rows: [due], fresh: false });
-          yield* tell({ rows: [due], fresh: true });
+          const earlier = laterRow("earlier", dueAt * 3);
+          yield* tell({ rows: [due, earlier], fresh: false });
+          yield* tell({ rows: [due, { ...earlier, remindAt: dueAt }], fresh: true });
         }),
       );
 

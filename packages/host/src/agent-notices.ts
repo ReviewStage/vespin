@@ -394,7 +394,7 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
     let badged: InboxAnswered = NOTHING_WAITING;
     let feed: InboxFeedCounted | undefined;
     let later: LaterHeld | undefined;
-    let laterUpcoming: ReadonlySet<string> = new Set();
+    let laterUpcoming: ReadonlyMap<string, number> = new Map();
 
     function postLaterDue(row: LaterLiveRow): void {
       const place = laterPlace(row.subject);
@@ -413,27 +413,32 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
       const was = laterUpcoming;
 
       if (held === undefined) {
-        laterUpcoming = new Set();
+        laterUpcoming = new Map();
 
         return;
       }
 
       const upcoming = held.rows.flatMap((row) =>
-        laterFilterOf(row, now) === LATER_FILTER.UPCOMING ? [row.id] : [],
+        laterFilterOf(row, now) === LATER_FILTER.UPCOMING && row.remindAt !== null
+          ? [[row.id, row.remindAt] as const]
+          : [],
       );
 
       if (!held.fresh) {
-        laterUpcoming = new Set([...was, ...upcoming]);
+        laterUpcoming = new Map([...was, ...upcoming]);
 
         return;
       }
 
-      laterUpcoming = new Set(upcoming);
+      laterUpcoming = new Map(upcoming);
 
       if (focused || !dependencies.notify()) return;
 
       for (const row of held.rows) {
-        if (was.has(row.id) && laterFilterOf(row, now) === LATER_FILTER.OVERDUE) postLaterDue(row);
+        const cameDue =
+          was.get(row.id) === row.remindAt && laterFilterOf(row, now) === LATER_FILTER.OVERDUE;
+
+        if (cameDue) postLaterDue(row);
       }
     }
 
