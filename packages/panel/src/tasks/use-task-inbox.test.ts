@@ -756,7 +756,7 @@ test("on a session that draws messages from the device, a refused start the pane
   );
 });
 
-test("on a session that draws messages from the device, a reply the service refused before the host's row reached the window stays only in the outbox, not again in the draft", async () => {
+test("on a session that draws messages from the device, a reply the service refused before the host's row reached the window goes back to the draft, and leaves it once the row draws it", async () => {
   const sent: AgentInboxMessageParams[] = [];
 
   const inbox = await ownKeptInbox(
@@ -775,8 +775,35 @@ test("on a session that draws messages from the device, a reply the service refu
   const drawn = inbox().board.open[0] ?? assert.fail("the kept thread");
   act(() => inbox().onMessage(drawn, { ...EMPTY_INBOX_DRAFT, note: WORDS }));
   await settle();
+  const restored = draftedText;
+  const clientKey = sent[0]?.clientKey ?? assert.fail("the send");
 
-  assert.equal(draftedText, "");
+  await act(async () => {
+    keepOnDevice(
+      [ITEM],
+      [
+        {
+          ...messageRow("refused", UNSEQUENCED),
+          itemId: ITEM.id,
+          agentId: null,
+          chatId: null,
+          clientKey,
+          text: WORDS,
+          refused: { failure: AGENT_CALL_FAILURE.NOT_PERMITTED },
+        },
+      ],
+    );
+  });
+  await settle();
+
+  assert.deepEqual(
+    {
+      restored,
+      drafted: draftedText,
+      shown: undeliveredRepliesOn(inbox(), drawn).map((reply) => reply.text),
+    },
+    { restored: WORDS, drafted: "", shown: [WORDS] },
+  );
 });
 
 test("with messages drawn from the service, Retry on a thread start the panel saved sends it as it always has", async () => {

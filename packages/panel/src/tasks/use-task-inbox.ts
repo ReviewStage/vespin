@@ -340,6 +340,11 @@ function notTakenNote(item: InboxItem): string {
   }
 }
 
+interface Restored {
+  readonly place: InboxPlace;
+  readonly draft: Draft;
+}
+
 interface Attempt {
   readonly key: string;
   readonly words: string;
@@ -491,6 +496,15 @@ function draftOfUndelivered(item: InboxItem, reply: UndeliveredReply): Draft {
   return keptDraft(undeliveredDraft(item.thread ?? [], reply), item.revision);
 }
 
+function holdsOnly(now: Draft, back: Draft): boolean {
+  return (
+    now.text === back.text &&
+    now.attachments.length === back.attachments.length &&
+    now.choices.length === back.choices.length &&
+    now.values.length === back.values.length
+  );
+}
+
 function holdsNothing(draft: Draft): boolean {
   return (
     draft.text === "" &&
@@ -632,6 +646,17 @@ export function useHeldTaskInbox(input: {
   const queued = useRef(new Map<string, readonly QueuedReply[]>());
   const { mutate: unsendInbox } = useMutation(actMutation(ACT_KIND.AGENTS_INBOX_UNSEND));
   const answered = useRef(new Map<string, InboxItem>());
+  const restored = useRef(new Map<string, Restored>());
+
+  useEffect(() => {
+    for (const row of unsent) {
+      const back = restored.current.get(keyOf(row));
+
+      if (back === undefined) continue;
+      restored.current.delete(keyOf(row));
+      writer.update(back.place, (now) => (holdsOnly(now, back.draft) ? EMPTY_DRAFT : now));
+    }
+  }, [unsent, writer]);
   const synced = useRef(syncedRows(pushed));
   const latest = useRef({ ...agents, taskId });
   latest.current = { ...agents, taskId };
@@ -810,20 +835,14 @@ export function useHeldTaskInbox(input: {
       const keptOn = draftsOn;
       requeue(item.id, (was) => [...was, reply]);
 
-      let unheard = false;
-
       void latest.current
         .messageInbox(reply.params)
-        .catch((): AgentInboxMessagedView => {
-          unheard = true;
-
-          return UNANSWERED;
-        })
+        .catch((): AgentInboxMessagedView => UNANSWERED)
         .then((answer) => {
           requeue(item.id, (was) => was.filter((each) => !ours(each)));
 
           if ("failure" in answer) {
-            const kept = !unheard;
+            const kept = unsentNow.current.some((row) => keyOf(row) === reply.params.clientKey);
 
             if (!kept) {
               const went = undeliveredOf(reply, keptOn, {
@@ -831,13 +850,15 @@ export function useHeldTaskInbox(input: {
                 failed: answer,
               });
 
+              const back = draftOfUndelivered(item, went);
+              const place = draftPlace(item, keptOn);
+
               attempts.current.set(item.id, {
                 key: reply.params.clientKey,
                 words: sentWords(went),
               });
-              writer.update(draftPlace(item, keptOn), (now) =>
-                withTakenBack(now, draftOfUndelivered(item, went)),
-              );
+              writer.update(place, (now) => withTakenBack(now, back));
+              restored.current.set(reply.params.clientKey, { place, draft: back });
             }
 
             if (!kept || answer.failure !== AGENT_CALL_FAILURE.UNANSWERED)
