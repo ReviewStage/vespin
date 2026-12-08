@@ -123,9 +123,10 @@ test.each([
   },
 );
 
-test("a sidebar whose list fails before anything draws times no open", async () => {
+test("a sidebar whose list fails before anything draws times no open, though it is opened again", async () => {
   const recorded = recording();
   writeAppState(signedInAs(ACCOUNT));
+  const failed = HELD_STANDING.NEVER_FAILED;
   await draw({
     subject: WORKSPACE,
     shown: true,
@@ -133,13 +134,9 @@ test("a sidebar whose list fails before anything draws times no open", async () 
     kept: false,
     rows: 0,
   });
-  await draw({
-    subject: WORKSPACE,
-    shown: true,
-    standing: HELD_STANDING.NEVER_FAILED,
-    kept: false,
-    rows: 0,
-  });
+  await draw({ subject: WORKSPACE, shown: true, standing: failed, kept: false, rows: 0 });
+  await draw({ subject: WORKSPACE, shown: false, standing: failed, kept: false, rows: 0 });
+  await draw({ subject: WORKSPACE, shown: true, standing: failed, kept: false, rows: 0 });
   await draw({
     subject: WORKSPACE,
     shown: true,
@@ -151,20 +148,42 @@ test("a sidebar whose list fails before anything draws times no open", async () 
   assert.deepEqual(recorded, []);
 });
 
-test.each([
-  { at: "a list already drawn", shown: true, standing: HELD_STANDING.LIVE },
-  { at: "a collapsed sidebar", shown: false, standing: HELD_STANDING.NEVER },
-])("$at times no open, nor one later", async ({ shown, standing }) => {
+test("a list already drawn when the sidebar is first seen times no open, nor one later", async () => {
   const recorded = recording();
   writeAppState(signedInAs(ACCOUNT));
-  await draw({ subject: WORKSPACE, shown, standing, kept: false, rows: 3 });
+  const live = HELD_STANDING.LIVE;
   await draw({
     subject: WORKSPACE,
-    shown: true,
-    standing: HELD_STANDING.LIVE,
+    shown: false,
+    standing: HELD_STANDING.NEVER,
     kept: false,
-    rows: 3,
+    rows: 0,
   });
+  await draw({ subject: WORKSPACE, shown: false, standing: live, kept: false, rows: 3 });
+  await draw({ subject: WORKSPACE, shown: true, standing: live, kept: false, rows: 3 });
+  await draw({ subject: WORKSPACE, shown: false, standing: live, kept: false, rows: 3 });
+  await draw({ subject: WORKSPACE, shown: true, standing: live, kept: false, rows: 3 });
 
   assert.deepEqual(recorded, []);
+});
+
+test("a sidebar opened while its list still reads is timed from then, and again after a sign-out", async () => {
+  const recorded = recording();
+  writeAppState(signedInAs(ACCOUNT));
+  const reading = HELD_STANDING.NEVER;
+  const live = HELD_STANDING.LIVE;
+  await draw({ subject: WORKSPACE, shown: false, standing: reading, kept: false, rows: 0 });
+  await draw({ subject: WORKSPACE, shown: true, standing: reading, kept: false, rows: 0 });
+  await draw({ subject: WORKSPACE, shown: true, standing: live, kept: false, rows: 3 });
+  await draw({ subject: undefined, shown: true, standing: reading, kept: false, rows: 0 });
+  await draw({ subject: WORKSPACE, shown: true, standing: reading, kept: false, rows: 0 });
+  await draw({ subject: WORKSPACE, shown: true, standing: live, kept: false, rows: 2 });
+
+  assert.deepEqual(
+    opened(recorded).map(({ source, rows }) => ({ source, rows })),
+    [
+      { source: SURFACE_SOURCE.NETWORK, rows: 3 },
+      { source: SURFACE_SOURCE.NETWORK, rows: 2 },
+    ],
+  );
 });

@@ -35,12 +35,17 @@ export function useSidebarOpenSpan({ subject, shown, standing, kept, rows }: Sid
   drawnNow.current = { standing, kept, applied };
 
   useEffect(() => {
-    if (subject === undefined || settledFor.current === subject) return;
+    if (subject === undefined) {
+      settledFor.current = undefined;
 
+      return;
+    }
+
+    if (!shown || settledFor.current === subject) return;
     const drawn = drawnNow.current;
     settledFor.current = subject;
 
-    if (!shown || drawnFrom(drawn.standing) !== undefined) return;
+    if (drawnFrom(drawn.standing) !== undefined) return;
 
     opening.current = beginSurfaceOpen(
       {
