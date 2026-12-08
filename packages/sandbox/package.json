@@ -18,8 +18,10 @@
   "dependencies": {
     "@computesdk/instabox": "catalog:",
     "@computesdk/vercel": "catalog:",
+    "@insforge/instabox-sdk": "catalog:",
     "@repo/wire": "workspace:*",
     "@vercel/oidc": "catalog:",
+    "@vercel/sandbox": "catalog:",
     "computesdk": "catalog:",
     "effect": "catalog:"
   },

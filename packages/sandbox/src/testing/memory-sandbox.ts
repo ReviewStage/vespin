@@ -8,6 +8,7 @@ import {
   type MemorySandboxRecord,
   type MemorySandboxState,
   memoryProvider,
+  memoryRefusal,
   memorySessionStart,
 } from "./memory-provider.js";
 
@@ -45,7 +46,12 @@ export function memorySandbox(
 
   const clock = { now: () => Date.now() };
   const provider = memoryProvider({ state, hooks, now: () => clock.now() })({});
-  const service = computeSandbox(provider, { vcpus: MEMORY_VCPUS, ...config });
+
+  const service = computeSandbox(provider, {
+    vcpus: MEMORY_VCPUS,
+    classify: memoryRefusal,
+    ...config,
+  });
 
   return {
     layer: Layer.effect(
