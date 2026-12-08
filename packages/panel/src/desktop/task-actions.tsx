@@ -82,7 +82,7 @@ import {
 } from "../tasks/task-standing.js";
 import type { TaskAgentsControl } from "../tasks/use-agents.js";
 import { type StandingWrites, useStandingWrites } from "../tasks/use-standing-writes.js";
-import { useReadMark, useReadMarks } from "../tasks/use-task-looks.js";
+import { useMarkedUnread, useReadMark } from "../tasks/use-task-looks.js";
 import { useTaskMaker } from "../tasks/use-task-origin.js";
 import {
   type TaskRelationWrites,
@@ -712,7 +712,7 @@ export function TaskActions({
   const actions = useTaskMenuItems(taskRowTab(tasks), task.id, {
     rename: onRename,
     drawn: true,
-    unread: useReadMarks().markedUnread(task.id),
+    unread: useMarkedUnread(task.id),
     opened: openedTaskOf(tasks),
   });
 
