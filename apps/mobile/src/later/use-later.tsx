@@ -186,6 +186,16 @@ export function useLater(onOpen?: (row: LaterShownRow) => void): Later {
     [menuOf, retime, laterOn, removeRow],
   );
 
+  const rowTimes = useCallback(
+    (row: LaterShownRow): LaterMenu =>
+      menuOf({
+        onLater: (until) => retime(row, row.subject, until),
+        onRemove: undefined,
+        standing: row.remindAt ?? undefined,
+      }),
+    [menuOf, retime],
+  );
+
   const removeAct = useCallback(
     (row: LaterShownRow, tone: RowAction["tone"]): RowAction => ({
       label: LATER_WORDS.REMOVE,
@@ -251,7 +261,7 @@ export function useLater(onOpen?: (row: LaterShownRow) => void): Later {
           : { look: MESSAGE_MARK_LOOK.UPCOMING, at: row.remindAt };
       },
       rowMenu: (row) => [
-        [laterMenu(undefined, row)],
+        [rowTimes(row)],
         [
           ...(onOpen === undefined
             ? []
@@ -268,10 +278,22 @@ export function useLater(onOpen?: (row: LaterShownRow) => void): Later {
         ],
       ],
       rowSwipes: (row) => ({
-        leading: [laterMenu(undefined, row)],
+        leading: [rowTimes(row)],
         trailing: [removeAct(row, ROW_ACTION_TONE.DESTRUCTIVE)],
       }),
       sheet,
     };
-  }, [rows, held.standing, acts, laterOn, laterMenu, removeRow, removeAct, now, onOpen, sheet]);
+  }, [
+    rows,
+    held.standing,
+    acts,
+    laterOn,
+    laterMenu,
+    rowTimes,
+    removeRow,
+    removeAct,
+    now,
+    onOpen,
+    sheet,
+  ]);
 }
