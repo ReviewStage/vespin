@@ -2,4 +2,4 @@ arm=a sha=d3422f2154c816b1012e88b398c8d490184c8a9d fixture=inbox-manager-long tr
 launch: dev.vespin.ios: 5263
 flow rc 0
 open_tab=dms-tab
-first_open=agent order=None entries=1
+first_open=agent order=first from=row entries=1

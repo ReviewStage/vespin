@@ -32,3 +32,17 @@ anchor: offset_ms=1796768209043.7 width_ms=476.7 slice=None..None (None ms) | po
 anchor: offset_ms=1796768530979.2 width_ms=277.7 slice=1796768547748..1796768548245 (497 ms) | poller: shots=48 interval_median_ms=393 max_ms=1396 | load 1.38 1.64 2.80 
 2026-12-08T22:31:26Z b-l2-t1 (b 1x flag=- traced=1) summary: tap_finger=1796768884813 anchor_offset_vs_rec_start=951.3 anchor_width=678.0 anchor_agree=46/47 video_touch_to_first_row=0 video_touch_to_list_row=0 video_touch_to_settled=317 anchored_finger_to_touch=417 anchored_finger_to_first_row=417 anchored_finger_to_list_row=417 anchored_finger_to_settled=734 raw_finger_to_touch=None raw_finger_to_first_row=None raw_finger_to_settled=None frames={'touch': 1006, 'list_row': 1006, 'settled': 1025}
 anchor: offset_ms=1796768868464.3 width_ms=678.0 slice=1796768884813..1796768885230 (417 ms) | poller: shots=47 interval_median_ms=392.0 max_ms=1398 | load 1.86 2.64 1.60 
+2026-12-08T23:13:36Z b-l2-r4 (b 1x flag=- traced=0) summary: tap_finger=1796771427944 anchor_offset_vs_rec_start=932.2 anchor_width=605.0 anchor_agree=52/52 video_touch_to_first_row=0 video_touch_to_list_row=0 video_touch_to_settled=250 anchored_finger_to_touch=447 anchored_finger_to_first_row=447 anchored_finger_to_list_row=447 anchored_finger_to_settled=697 raw_finger_to_touch=None raw_finger_to_first_row=None raw_finger_to_settled=None frames={'touch': 1031, 'list_row': 1031, 'settled': 1046}
+anchor: offset_ms=1796771411208.2 width_ms=605.0 slice=1796771427944..1796771428391 (447 ms) | poller: shots=52 interval_median_ms=380 max_ms=1380 | load 4.95 4.20 1.34 
+2026-12-08T23:15:06Z a-l1-r1 (a inbox-manager-long traced=0) flow rc 1 | open-drawn: none | load 1.38 2.21 
+2026-12-08T23:16:20Z b-l1-r1 (b inbox-manager-long traced=0) flow rc 1 | open-drawn: none | load 1.95 1.72 
+2026-12-08T23:17:34Z b-l1-r2 (b inbox-manager-long traced=0) flow rc 1 | open-drawn: none | load 1.81 2.93 
+2026-12-08T23:18:49Z a-l1-r2 (a inbox-manager-long traced=0) flow rc 1 | open-drawn: none | load 3.96 3.38 
+2026-12-08T23:23:33Z a-l1-r1 (a inbox-manager-long traced=0) flow rc 0 | open-drawn: agent None start=415 stand=872 busy=103 | load 3.50 5.22 
+2026-12-08T23:24:21Z b-l1-r1 (b inbox-manager-long traced=0) flow rc 0 open_tab=dms-tab  first_open=agent order=None entries=1 | open-drawn: agent None start=409 stand=848 busy=105 | load 3.57 3.51 
+2026-12-08T23:25:09Z b-l1-r2 (b inbox-manager-long traced=0) flow rc 0 open_tab=dms-tab  first_open=agent order=None entries=1 | open-drawn: agent None start=408 stand=847 busy=98 | load 2.66 3.34 
+2026-12-08T23:25:58Z a-l1-r2 (a inbox-manager-long traced=0) flow rc 0 open_tab=dms-tab  first_open=agent order=None entries=1 | open-drawn: agent None start=397 stand=832 busy=97 | load 2.35 2.67 
+2026-12-08T23:26:46Z a-l1-r3 (a inbox-manager-long traced=0) flow rc 0 open_tab=dms-tab  first_open=agent order=None entries=1 | open-drawn: agent None start=417 stand=852 busy=101 | load 2.19 2.92 
+2026-12-08T23:27:35Z b-l1-r3 (b inbox-manager-long traced=0) flow rc 0 open_tab=dms-tab  first_open=agent order=None entries=1 | open-drawn: agent None start=402 stand=839 busy=94 | load 2.17 2.41 
+2026-12-08T23:28:32Z a-l1-t1 (a inbox-manager-long traced=1) flow rc 0 open_tab=dms-tab  first_open=agent order=None entries=1 | open-drawn: agent None start=466 stand=885 busy=113 | load 1.88 2.01 
+2026-12-08T23:29:29Z b-l1-t1 (b inbox-manager-long traced=1) flow rc 0 open_tab=dms-tab  first_open=agent order=None entries=1 | open-drawn: agent None start=429 stand=851 busy=116 | load 3.14 2.89 
