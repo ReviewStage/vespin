@@ -12,6 +12,7 @@ import { repositoryPin } from "../schemas/repository-pin.js";
 import { lockAccount } from "./account-store.js";
 import { InstantColumnSchema } from "./columns.js";
 import type { TaskStoreEffect } from "./task-store.js";
+import { writeReceiptKept } from "./write-receipts.js";
 
 const PinRowSchema = Schema.Struct({
   repository: Schema.String,
@@ -79,11 +80,14 @@ export function setRepositoryPin(
         if (Option.isNone(account)) return Option.none();
 
         const answer = (rows: readonly (typeof TxidRowSchema.Type)[]) =>
-          Effect.map(listRepositoryPins(userId), (pins) => {
-            const txid = rows[0]?.txid;
+          Effect.andThen(
+            writeReceiptKept,
+            Effect.map(listRepositoryPins(userId), (pins) => {
+              const txid = rows[0]?.txid;
 
-            return Option.some(txid === undefined ? { pins } : { pins, txid });
-          });
+              return Option.some(txid === undefined ? { pins } : { pins, txid });
+            }),
+          );
 
         if (!pinned) return yield* answer(yield* deletePin({ userId, repository }));
         const standing = yield* listRepositoryPins(userId);

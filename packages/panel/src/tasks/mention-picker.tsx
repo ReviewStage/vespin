@@ -122,7 +122,7 @@ import { EntityGlyph } from "../entities/entity-glyph.js";
 import { entityMark } from "../entities/entity-mark.js";
 import { unreadShown } from "../failure-report.js";
 import { type IntegrationToolsReads, useIntegrationTools } from "../integration-tools.js";
-import { inboxItemsQuery, inboxItemsRetryMutation, pagesQuery, useHeld } from "../live-reads.js";
+import { inboxItemsRetryMutation, pagesQuery } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { useWorkspaceDirectory } from "../member-directory.js";
 import { memberRows } from "../member-rows.js";
@@ -153,6 +153,7 @@ import { PageCard } from "./page-card.js";
 import { PullRequestMark } from "./pull-request-mark.js";
 import { skillOption } from "./skill-ref.js";
 import { TaskKey } from "./task-standing.js";
+import { INBOX_ITEMS_REACH, useInboxItems } from "./use-inbox-items.js";
 import { useKnownNames } from "./use-known-names.js";
 import { useServiceTaskSearch } from "./use-service-task-search.js";
 import { MachineGlyph, MachineOwnerFace, useWorkspaceMachines } from "./workspace-machines.js";
@@ -423,6 +424,8 @@ function pageRows(
 }
 
 const selectPagePool = (state: AppStateSnapshot) => state[LIVE_READ.PAGES];
+
+const selectNoPagePool = (): undefined => undefined;
 
 function pageWhere(
   place: PagePlace,
@@ -1060,10 +1063,10 @@ export function useMentionPicker({
     [open, taskId, tasksWorkspace, workspaceTasks, slug],
   );
 
-  const feedRead = useHeld(inboxItemsQuery());
+  const threadsAsked = open && tasksWorkspace !== undefined;
+  const feedRead = useInboxItems(INBOX_ITEMS_REACH.WHOLE, threadsAsked);
   const feed = { data: heldValue(feedRead) };
   const retryFeed = useMutation(inboxItemsRetryMutation());
-  const threadsAsked = open && tasksWorkspace !== undefined;
 
   const threadRowsOffered = useMemo(
     () =>
@@ -1135,24 +1138,29 @@ export function useMentionPicker({
     ? machineRows(machines.machines, readerId, followerIds, people, thisMac, place)
     : [];
 
-  const ownPages: PagePlace | undefined =
-    taskId !== undefined ? { taskId } : self === undefined ? undefined : { agentId: self };
+  const ownPages = useMemo(
+    (): PagePlace | undefined =>
+      taskId !== undefined ? { taskId } : self === undefined ? undefined : { agentId: self },
+    [taskId, self],
+  );
 
   useQuery(pagesQuery(open ? ownPages : undefined));
-  const pagePool = useAppStateSlice(selectPagePool);
+  const pagePool = useAppStateSlice(open ? selectPagePool : selectNoPagePool);
   const known = useKnownNames();
 
-  const pages =
-    !open || pagePool === undefined || tasksWorkspaceId === undefined
-      ? undefined
-      : placedPages(pagePool, ownPages, (each) =>
-          pageWhere(each, tasksWorkspaceId, collections, known),
-        );
+  const { pagesHere, pagesOffered } = useMemo(() => {
+    if (pagePool === undefined || tasksWorkspaceId === undefined) {
+      return { pagesHere: NO_ROWS, pagesOffered: NO_ROWS };
+    }
 
-  const pagesHere = pages === undefined ? NO_ROWS : pageRows(pages.here, now, slug);
+    const placed = placedPages(pagePool, ownPages, (each) =>
+      pageWhere(each, tasksWorkspaceId, collections, known),
+    );
 
-  const pagesOffered =
-    pages === undefined ? NO_ROWS : [...pagesHere, ...pageRows(pages.elsewhere, now, slug)];
+    const here = pageRows(placed.here, now, slug);
+
+    return { pagesHere: here, pagesOffered: [...here, ...pageRows(placed.elsewhere, now, slug)] };
+  }, [pagePool, ownPages, tasksWorkspaceId, collections, known, now, slug]);
 
   const kinds = open
     ? mentionKinds(

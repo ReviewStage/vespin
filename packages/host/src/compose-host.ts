@@ -15,6 +15,7 @@ import {
   HostedTaskClient,
   HostedTerminalClient,
   HostedWorkspaceClient,
+  IDEMPOTENCY_KEY,
 } from "@repo/features";
 import { agentAtWork } from "@repo/features/agent-status";
 import {
@@ -402,6 +403,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       kernel.runMode.requiresAccount
         ? {
             mintKey: kernel.createId,
+            replayedForMs: IDEMPOTENCY_KEY.REPLAYED_FOR_MS,
             replayRefused: Effect.sync(() => offlineRefused.raise()),
             holder: accountId,
             store: local === undefined ? undefined : switches.kept(local.store),

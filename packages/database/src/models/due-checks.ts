@@ -12,6 +12,7 @@ export const DUE_CHECK_KIND = {
   LIVE_ACTIVITY: "live-activity",
   HELD_PUSH: "held-push",
   ATTACHMENT_BLOB_PURGE: "attachment-blob-purge",
+  LATER_REMINDER: "later-reminder",
 } as const;
 
 export type DueCheckKind = (typeof DUE_CHECK_KIND)[keyof typeof DUE_CHECK_KIND];

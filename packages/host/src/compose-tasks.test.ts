@@ -721,7 +721,13 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
-      const pool = yield* entityPool({ mintKey: () => "edit-key", replayRefused: Effect.void });
+
+      const pool = yield* entityPool({
+        mintKey: () => "edit-key",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
+
       const { call, openTask, description } = yield* subject(service, { pool });
       yield* openTask(INVITES);
       yield* followSettled;
@@ -805,7 +811,13 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
-      const pool = yield* entityPool({ mintKey: () => "edit-key", replayRefused: Effect.void });
+
+      const pool = yield* entityPool({
+        mintKey: () => "edit-key",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
+
       const { call, openTask, description } = yield* subject(service, { pool });
       yield* openTask(INVITES);
       yield* followSettled;
@@ -834,7 +846,13 @@ it.effect(
       const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
       const record = polledRecord(service, INVITES);
       service.recordLives[INVITES] = record;
-      const pool = yield* entityPool({ mintKey: () => "edit-key", replayRefused: Effect.void });
+
+      const pool = yield* entityPool({
+        mintKey: () => "edit-key",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
+
       const { call, openTask, description } = yield* subject(service, { pool });
       yield* openTask(INVITES);
       yield* followSettled;
@@ -875,7 +893,13 @@ it.effect(
 it.effect("an edit the service refuses outright answers at once and waits in no outbox", () =>
   Effect.gen(function* () {
     const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
-    const pool = yield* entityPool({ mintKey: () => "edit-key", replayRefused: Effect.void });
+
+    const pool = yield* entityPool({
+      mintKey: () => "edit-key",
+      replayedForMs: Number.POSITIVE_INFINITY,
+      replayRefused: Effect.void,
+    });
+
     const { call } = yield* subject(service, { pool });
     service.editUntaken = TASK_CALL_FAILURE.UNANSWERED;
     service.editCause = {
@@ -898,7 +922,13 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
-      const pool = yield* entityPool({ mintKey: () => "edit-key", replayRefused: Effect.void });
+
+      const pool = yield* entityPool({
+        mintKey: () => "edit-key",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
+
       const { call, openTask, description } = yield* subject(service, { pool });
       yield* openTask(INVITES);
       yield* followSettled;
@@ -1710,7 +1740,13 @@ it.effect(
       const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
       const history = polledLive<"revisions", HistoryRefusal>(["revisions"]);
       service.historyLives[INVITES] = history;
-      const pool = yield* entityPool({ mintKey: () => "restore-key", replayRefused: Effect.void });
+
+      const pool = yield* entityPool({
+        mintKey: () => "restore-key",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
+
       const harness = yield* subject(service, { held: memoryKept(), pool });
       yield* harness.call("TASKS_REFRESH", undefined);
       yield* harness.listed();

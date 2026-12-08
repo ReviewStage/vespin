@@ -9,8 +9,6 @@ export const LOCAL_QUEUE = {
 
 export type LocalQueue = (typeof LOCAL_QUEUE)[keyof typeof LOCAL_QUEUE];
 
-export const OUTBOX_LAID_BACK_FOR_MS = 7 * 24 * 60 * 60_000;
-
 export class LocalQueueReadFailed extends Data.TaggedError("LocalQueueReadFailed")<{
   readonly queue: LocalQueue;
   readonly cause: unknown;
@@ -44,6 +42,7 @@ const outboxRowSchema = Schema.Struct({
   name: Schema.String,
   idempotency_key: Schema.String,
   input: Schema.fromJsonString(Schema.Unknown),
+  kept_at: Schema.Number,
 });
 
 const refusedRowSchema = Schema.Struct({ entry: Schema.fromJsonString(Schema.Unknown) });
@@ -66,42 +65,38 @@ export interface LocalRefused {
 export function localOutbox(connection: LocalDatabaseConnection): LocalOutbox {
   return {
     added: (entry) =>
-      Effect.flatMap(Clock.currentTimeMillis, (now) =>
-        committed(LOCAL_QUEUE.OUTBOX, () =>
-          connection
-            .prepare(
-              "INSERT OR IGNORE INTO outbox (name, idempotency_key, input, kept_at) VALUES (?, ?, ?, ?)",
-            )
-            .run(entry.name, entry.key, JSON.stringify(entry.input), now),
-        ),
+      committed(LOCAL_QUEUE.OUTBOX, () =>
+        connection
+          .prepare(
+            "INSERT OR IGNORE INTO outbox (name, idempotency_key, input, kept_at) VALUES (?, ?, ?, ?)",
+          )
+          .run(entry.name, entry.key, JSON.stringify(entry.input), entry.laidAt),
       ),
     removed: (entry) =>
       committed(LOCAL_QUEUE.OUTBOX, () =>
         connection.prepare("DELETE FROM outbox WHERE idempotency_key = ?").run(entry.key),
       ),
     replaced: (entry) =>
-      Effect.flatMap(Clock.currentTimeMillis, (now) =>
-        committed(LOCAL_QUEUE.OUTBOX, () =>
-          connection
-            .prepare("UPDATE outbox SET input = ?, kept_at = ? WHERE idempotency_key = ?")
-            .run(JSON.stringify(entry.input), now, entry.key),
-        ),
+      committed(LOCAL_QUEUE.OUTBOX, () =>
+        connection
+          .prepare("UPDATE outbox SET input = ? WHERE idempotency_key = ?")
+          .run(JSON.stringify(entry.input), entry.key),
       ),
     restored: Effect.flatMap(Clock.currentTimeMillis, (now) =>
       Effect.try({
         try: () => {
-          inTransaction(connection, () => {
-            connection.prepare("UPDATE outbox SET kept_at = ? WHERE kept_at IS NULL").run(now);
-            connection
-              .prepare("DELETE FROM outbox WHERE kept_at < ?")
-              .run(now - OUTBOX_LAID_BACK_FOR_MS);
-          });
+          connection.prepare("UPDATE outbox SET kept_at = ? WHERE kept_at IS NULL").run(now);
 
           return decodeOutboxRows(
             connection
-              .prepare("SELECT name, idempotency_key, input FROM outbox ORDER BY seq")
+              .prepare("SELECT name, idempotency_key, input, kept_at FROM outbox ORDER BY seq")
               .all(),
-          ).map(({ name, idempotency_key, input }) => ({ name, key: idempotency_key, input }));
+          ).map(({ name, idempotency_key, input, kept_at }) => ({
+            name,
+            key: idempotency_key,
+            input,
+            laidAt: kept_at,
+          }));
         },
         catch: (cause) => new LocalQueueReadFailed({ queue: LOCAL_QUEUE.OUTBOX, cause }),
       }),
