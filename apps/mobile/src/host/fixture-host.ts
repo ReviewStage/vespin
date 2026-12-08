@@ -120,7 +120,6 @@ import { EXPERIMENT, SETUP_AUDIENCE, setupPlaceStored } from "@repo/settings";
 import { MESSAGE_ROLE } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { Predicate, Struct } from "effect";
-import { randomUUID } from "expo-crypto";
 
 const FIXTURE_WORKSPACE_IDS: readonly string[] = [FIXTURE_IDS.WORKSPACE];
 
@@ -308,6 +307,8 @@ const VIEW_CHOICES = new WeakMap<object, KeptViewChoices>();
 const NO_VIEW_CHOICES: KeptViewChoices = [];
 
 const LATER = new WeakMap<object, KeptLater>();
+
+const LATER_PUTS = new WeakMap<object, number>();
 
 const READ_MARKS = new WeakMap<object, KeptReadMarks>();
 
@@ -1275,6 +1276,13 @@ function keptLater(
   return item === undefined ? { id } : { item };
 }
 
+function laterPutId(state: Pick<AppStateStore, "snapshot" | "taskList" | "update">): string {
+  const n = (LATER_PUTS.get(state) ?? FIXTURE_LATER.length) + 1;
+  LATER_PUTS.set(state, n);
+
+  return `6a1b2c3d-4e5f-4a6b-8c7d-${n.toString(16).padStart(12, "0")}`;
+}
+
 function keepLater(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
   act: PortActCall,
@@ -1283,7 +1291,7 @@ function keepLater(
 
   switch (act.kind) {
     case ACT_KIND.LATER_PUT: {
-      const kept = laterPutKept(held, act.payload, randomUUID(), Date.now());
+      const kept = laterPutKept(held, act.payload, laterPutId(state), Date.now());
 
       return keptLater(state, kept, laterRowOn(kept, act.payload.subject)?.id ?? "");
     }
