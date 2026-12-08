@@ -1,19 +1,9 @@
 import { REWIND_WORDS } from "@repo/features/agent-rewind-model";
-import { LATER_WORDS } from "@repo/features/later-words";
 import type { LinkDestination } from "@repo/features/link-grammar";
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { chatWorkWords } from "@repo/features/manager-chat-view";
 import type { ContextMenuProps, MenuPlacement } from "@repo/ui";
-import {
-  BUTTON_SIZE,
-  CopyIcon,
-  HeldMessageAction,
-  IconButton,
-  MoreButton,
-  moreLabel,
-  Tooltip,
-  useMenu,
-} from "@repo/ui";
+import { BUTTON_SIZE, CopyIcon, HeldMessageAction, MoreButton, moreLabel, useMenu } from "@repo/ui";
 import { GLYPH, ListTreeIcon, MessageSquareTextIcon } from "@repo/ui/icons";
 import { type ReactNode, useRef, useState } from "react";
 import { MessageAction } from "../ai-elements/message.js";
@@ -24,7 +14,7 @@ import { ActionMenu, type MenuAction } from "../desktop/action-menu.js";
 import type { ChatWorkToggle } from "./chat-work.js";
 import { useMessageCopy } from "./copy-message.js";
 import type { WordFiles } from "./file-chips.js";
-import { laterEntry, laterGroups, removeDueEntries, useLaterPicker } from "./inbox-remind.js";
+import { laterEntry, removeDueEntries, useLaterPicker } from "./inbox-remind.js";
 import { type ChatPin, chatPinItem } from "./manager-chat-pins.js";
 import {
   type ChatReact,
@@ -101,7 +91,6 @@ export function useMessageActions({
   const copyMessage = useMessageCopy(files);
   const more = useMenu(true);
   const menu = useMenu(true);
-  const latering = useMenu(true);
   const room = useRef<HTMLElement | null>(typeof document === "undefined" ? null : document.body);
   const picker = useLaterPicker(room);
   const linkItemsOf = useLinkItems();
@@ -181,9 +170,6 @@ export function useMessageActions({
       [...linkItems, ...present(readItem)],
     ].filter((group) => group.length > 0);
 
-  const laterMenuGroups = () =>
-    later === undefined ? [] : laterGroups(later, pickFrom(latering.open?.placement));
-
   const offered =
     leading.some((group) => group.length > 0) ||
     later !== undefined ||
@@ -205,8 +191,7 @@ export function useMessageActions({
     ] as const
   ).flatMap(([key, item]) => (item === undefined ? [] : [{ key, item }]));
 
-  const barred =
-    reactions !== undefined || barItems.length > 0 || later !== undefined || moreOffered;
+  const barred = reactions !== undefined || barItems.length > 0 || moreOffered;
 
   const bar = !barred ? null : (
     <>
@@ -214,18 +199,6 @@ export function useMessageActions({
       {barItems.map(({ key, item }) => (
         <BarItem key={key} item={item} />
       ))}
-      {later === undefined ? null : (
-        <HeldMessageAction>
-          <Tooltip label={LATER_WORDS.LATER}>
-            <IconButton
-              icon={<GLYPH.TIME aria-hidden="true" />}
-              label={LATER_WORDS.LATER}
-              size={BUTTON_SIZE.COMPACT}
-              {...latering.trigger()}
-            />
-          </Tooltip>
-        </HeldMessageAction>
-      )}
       {moreOffered ? (
         <HeldMessageAction>
           <MoreButton thing={ACTION_WORDS.THING} size={BUTTON_SIZE.COMPACT} {...more.trigger()} />
@@ -237,23 +210,10 @@ export function useMessageActions({
   return {
     bar,
     contextMenu: offered ? menu.contextMenu() : undefined,
-    held:
-      menu.open !== undefined ||
-      more.open !== undefined ||
-      latering.open !== undefined ||
-      reactions?.picking === true,
+    held: menu.open !== undefined || more.open !== undefined || reactions?.picking === true,
     menu: (
       <>
         {picker.popover}
-        {later === undefined || latering.drawn === undefined ? null : (
-          <ActionMenu
-            label={LATER_WORDS.LATER}
-            menu={latering.drawn}
-            groups={laterMenuGroups()}
-            replayUnmasked
-            onClose={latering.close}
-          />
-        )}
         {!moreOffered || more.drawn === undefined ? null : (
           <ActionMenu
             label={moreLabel(ACTION_WORDS.THING)}
