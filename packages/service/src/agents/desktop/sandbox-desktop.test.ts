@@ -27,7 +27,6 @@ const desktopAnswering = (answer: CommandRun) =>
 
     return {
       desktop: sandboxDesktopOver(
-        sandbox.service,
         FAKE_IMAGE,
         Context.add(
           yield* Effect.context<DatabaseServices>(),

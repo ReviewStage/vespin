@@ -56,7 +56,7 @@ import { agentName } from "@repo/features/model-label";
 import { leadingCommand, SLASH_COMMAND } from "@repo/features/slash-command";
 import type { Task } from "@repo/features/task-wire";
 import { causeKind } from "@repo/runtime/effect";
-import type { Sandbox, SandboxRegistry } from "@repo/sandbox";
+import type { SandboxRegistry } from "@repo/sandbox";
 import { sentLineId } from "@repo/wire/host-ids";
 import { Clock, Effect, Option, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
@@ -462,7 +462,7 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
 ): Effect.fn.Return<
   SteerWritten,
   HostedRefusal,
-  DatabaseServices | HttpClient.HttpClient | Sandbox | SandboxRegistry
+  DatabaseServices | HttpClient.HttpClient | SandboxRegistry
 > {
   const newest = asked.adopts?.at(-1);
   const minted = asked.chat ?? (yield* chatOfLine(userId, agent, asked));

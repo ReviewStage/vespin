@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import {
   guardedSandboxRegistry,
   namespacedSandbox,
-  Sandbox,
   SandboxRegistry,
   type SandboxScope,
   type SandboxService,
@@ -64,17 +63,16 @@ function deploymentSandboxScope(
 }
 
 export function deploymentSandboxLayer<E, R>(
-  sandboxes: Layer.Layer<Sandbox | SandboxRegistry, E, R>,
+  sandboxes: Layer.Layer<SandboxRegistry, E, R>,
   environment: Readonly<Record<string, string | undefined>>,
-): Layer.Layer<Sandbox | SandboxRegistry, E, R> {
+): Layer.Layer<SandboxRegistry, E, R> {
   const scope = deploymentSandboxScope(environment);
   const guarded = (sandbox: SandboxService) => namespacedSandbox(sandbox, scope);
 
-  return Layer.merge(
-    Layer.effect(Sandbox, Effect.map(Sandbox, guarded)),
-    Layer.effect(
-      SandboxRegistry,
-      Effect.map(SandboxRegistry, (registry) => guardedSandboxRegistry(registry, guarded)),
+  return Layer.effect(
+    SandboxRegistry,
+    Effect.map(SandboxRegistry, (registry) =>
+      guardedSandboxRegistry(registry, scope.namespace, guarded),
     ),
   ).pipe(Layer.provide(sandboxes));
 }

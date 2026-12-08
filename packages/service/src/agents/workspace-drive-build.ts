@@ -20,6 +20,7 @@ import {
   touchedWhileOpen,
   UP_STATUSES,
 } from "@repo/sandbox";
+import type { SandboxProviderKey } from "@repo/wire";
 import { Cause, DateTime, Duration, Effect, Option } from "effect";
 import { bookSandboxUsageCheck } from "../billing/usage-queues.js";
 import { ORGANIZATION_TAG } from "./agent-sandbox-open.js";
@@ -44,6 +45,7 @@ import {
 } from "./repository-copies.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
 import { sandboxHome } from "./sandbox-home.js";
+import { onProviderSandbox } from "./sandbox-placement.js";
 import {
   connectedRepositories,
   credentialsOf,
@@ -94,6 +96,7 @@ const SEED_SKIPPED = {
 
 export interface DriveBuilder {
   readonly workspaceId: string;
+  readonly provider?: SandboxProviderKey;
   readonly ownerId: string;
   readonly name: string;
   readonly running: string;
@@ -283,8 +286,9 @@ const baseReady = (workspaceId: string) =>
     Effect.catchTag("ImageNotReady", () => Effect.succeed(false)),
   );
 
-export const driveBuildOpened = Effect.fn("web/driveBuildOpened")(function* (
+const driveBuildOpenedOn = Effect.fn("web/driveBuildOpened")(function* (
   workspaceId: string,
+  provider: SandboxProviderKey | undefined,
   whenBaseMissing: DriveBaseMissing,
 ) {
   const owner = yield* workspaceDriveOwner(workspaceId);
@@ -330,6 +334,7 @@ export const driveBuildOpened = Effect.fn("web/driveBuildOpened")(function* (
 
       return {
         workspaceId,
+        ...(provider === undefined ? undefined : { provider }),
         ownerId: owner.value.userId,
         name: place.name,
         running: place.running,
@@ -346,6 +351,12 @@ export const driveBuildOpened = Effect.fn("web/driveBuildOpened")(function* (
     ),
   );
 });
+
+export const driveBuildOpened = (
+  workspaceId: string,
+  provider: SandboxProviderKey | undefined,
+  whenBaseMissing: DriveBaseMissing,
+) => onProviderSandbox(provider, driveBuildOpenedOn(workspaceId, provider, whenBaseMissing));
 
 export const seedBuilderLiveSince = Effect.fn("web/seedBuilderLiveSince")(function* (
   workspaceId: string,
@@ -393,7 +404,7 @@ const failuresRecorded = (
     );
   });
 
-export const driveRoundStarted = Effect.fn("web/driveRoundStarted")(function* (
+const driveRoundStartedOn = Effect.fn("web/driveRoundStarted")(function* (
   builder: DriveBuilder,
   round: number,
   landed: readonly string[],
@@ -460,6 +471,12 @@ export const driveRoundStarted = Effect.fn("web/driveRoundStarted")(function* (
   } satisfies DriveRound;
 }, Effect.scoped);
 
+export const driveRoundStarted = (
+  builder: DriveBuilder,
+  round: number,
+  landed: readonly string[],
+) => onProviderSandbox(builder.provider, driveRoundStartedOn(builder, round, landed));
+
 const outcomesFailed = (workspaceId: string, outcomes: readonly CopyOutcome[]) =>
   failuresRecorded(
     workspaceId,
@@ -476,7 +493,7 @@ function unfinishedReason(overran: boolean, stalled: boolean): string {
   return stalled ? DRIVE_FAILURE.STALLED : DRIVE_FAILURE.DIED;
 }
 
-export const driveRoundPolled = Effect.fn("web/driveRoundPolled")(function* (
+const driveRoundPolledOn = Effect.fn("web/driveRoundPolled")(function* (
   builder: DriveBuilder,
   round: DriveRound,
 ) {
@@ -543,6 +560,9 @@ export const driveRoundPolled = Effect.fn("web/driveRoundPolled")(function* (
   } satisfies DriveRound;
 }, Effect.scoped);
 
+export const driveRoundPolled = (builder: DriveBuilder, round: DriveRound) =>
+  onProviderSandbox(builder.provider, driveRoundPolledOn(builder, round));
+
 const unrecordedSeedDeleted = (api: SandboxService, snapshotId: string) =>
   api
     .deleteSnapshot(snapshotId)
@@ -607,7 +627,7 @@ function changed(builder: DriveBuilder, landed: readonly string[]): boolean {
   return landed.length > 0 || (builder.openedFrom !== undefined && builder.pruned.length > 0);
 }
 
-export const driveBuildClosed = Effect.fn("web/driveBuildClosed")(function* (
+const driveBuildClosedOn = Effect.fn("web/driveBuildClosed")(function* (
   workspaceId: string,
   built: DriveBuilt | null,
 ) {
@@ -662,3 +682,9 @@ export const driveStepTried = <A, E, R>(
       ).pipe(Effect.annotateLogs({ workspaceId }));
     }),
   );
+
+export const driveBuildClosed = (
+  workspaceId: string,
+  provider: SandboxProviderKey | undefined,
+  built: DriveBuilt | null,
+) => onProviderSandbox(built?.builder.provider ?? provider, driveBuildClosedOn(workspaceId, built));

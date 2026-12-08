@@ -44,7 +44,7 @@ import { storeWriter } from "@repo/database/models/writer";
 import { AGENT_MACHINE, DEVICE_LEASE } from "@repo/features/agent-wire";
 import { redactCredentials } from "@repo/features/credential-redaction";
 import { causeKind } from "@repo/runtime/effect";
-import { COMMAND_GONE, type CommandExit, Sandbox, scrubbedOutput } from "@repo/sandbox";
+import { COMMAND_GONE, type CommandExit, scrubbedOutput } from "@repo/sandbox";
 import { Cause, Clock, Data, Duration, Effect, ErrorReporter, Exit, Option } from "effect";
 import { RUN_STATUS, TURN_FAILURE, TURN_STATUS } from "../../core.js";
 import {
@@ -59,6 +59,7 @@ import type { FoundPlace, MachineLifecycle, RecordedRunner } from "../machine/ag
 import { RUNNER_RECORD } from "../machine/agent-machine.js";
 import { deploymentLifecycle } from "../machine/agent-machines.js";
 import { runsOnHostVm } from "../machine/in-sandbox.js";
+import { onAgentSandbox, sessionPlacedSandbox } from "../sandbox-placement.js";
 import { heldProjection } from "../native-events/native-projection.js";
 import { FAILURE_CHARS } from "../native-events/runner-moments.js";
 import { keptUpIfEnding } from "../sandbox-use.js";
@@ -150,7 +151,7 @@ const placeOf = (machine: MachineLifecycle, agent: ReconciledAgent) =>
 const stderrOf = (runner: RecordedRunner) =>
   runner.handle.machine !== AGENT_MACHINE.VERCEL
     ? Effect.succeed(undefined)
-    : Effect.flatMap(Sandbox, (sandbox) =>
+    : Effect.flatMap(sessionPlacedSandbox(runner.handle.session), (sandbox) =>
         sandbox.commandStderrTail(
           { name: runner.handle.name, running: runner.handle.running },
           runner.handle.command,
@@ -618,12 +619,12 @@ export const keepRunningSandboxesUp = /* @__PURE__ */ Effect.fn("web/keepRunning
       heldAgentSandboxes(new Date(now), KEEP_UP_SWEEP.SANDBOXES),
     ]);
 
-    const names = [...new Set([...running, ...held])];
+    const agentOf = new Map([...running, ...held].map((each) => [each.sandboxName, each.agentId]));
     let missedByEvents = 0;
     let unconfirmed = 0;
 
-    const touched = (name: string) =>
-      keptUpIfEnding(name, KEEP_UP_SWEEP.ENDING_WITHIN).pipe(
+    const touched = ([name, agentId]: readonly [string, string]) =>
+      onAgentSandbox(agentId, keptUpIfEnding(name, KEEP_UP_SWEEP.ENDING_WITHIN)).pipe(
         Effect.timeoutOption(KEEP_UP_SWEEP.TOUCH),
         Effect.flatMap((done) => {
           if (Option.isNone(done)) {
@@ -643,7 +644,7 @@ export const keepRunningSandboxesUp = /* @__PURE__ */ Effect.fn("web/keepRunning
         }),
       );
 
-    const swept = yield* Effect.forEach(names, touched, {
+    const swept = yield* Effect.forEach(agentOf, touched, {
       concurrency: KEEP_UP_SWEEP.CONCURRENCY,
       discard: true,
     }).pipe(Effect.timeoutOption(KEEP_UP_SWEEP.SWEEP));
@@ -657,9 +658,9 @@ export const keepRunningSandboxesUp = /* @__PURE__ */ Effect.fn("web/keepRunning
     late?.add(missedByEvents);
 
     yield* Effect.logInfo("the sweep kept sandboxes up").pipe(
-      Effect.annotateLogs({ sandboxes: names.length, missedByEvents, unconfirmed }),
+      Effect.annotateLogs({ sandboxes: agentOf.size, missedByEvents, unconfirmed }),
     );
 
-    return names.length;
+    return agentOf.size;
   },
 );

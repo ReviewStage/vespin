@@ -14,6 +14,7 @@ import {
 } from "@repo/database/models/host-sandboxes";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { sandboxRequestsWaiting } from "@repo/database/models/sandbox-request-store";
+import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
 import { agentTable } from "@repo/database/schemas/agent";
 import { device } from "@repo/database/schemas/device";
 import { HOST_SANDBOX_STATE } from "@repo/database/schemas/host-sandbox";
@@ -44,7 +45,6 @@ import {
   Duration,
   Effect,
   Fiber,
-  Layer,
   Logger,
   Option,
   Redacted,
@@ -68,13 +68,11 @@ import { copyCredentialsWritten } from "../repository-copies.js";
 import type { MachineName, MachineRunning } from "./agent-machine.js";
 import {
   HOST_SANDBOX_IDLE,
-  HostSandbox,
   type HostSandboxService,
   hostSandboxOf,
   stopIdleHostSandboxes,
 } from "./host-sandbox.js";
 import { sandboxMachine } from "./sandbox-machine.js";
-import { providedSandboxLayer } from "./sandbox-providers.js";
 
 const KEYS = Redacted.make(`1:${randomBytes(32).toString("base64")}`);
 
@@ -490,7 +488,11 @@ it.layer(getTestDB())("a host sandbox", (it) => {
 
       const swept = Effect.flatMap(Clock.currentTimeMillis, (now) =>
         answeredUntilDone(
-          Effect.provideService(stopIdleHostSandboxes(now), Sandbox, api),
+          Effect.provideService(
+            stopIdleHostSandboxes(now),
+            SandboxRegistry,
+            sandboxRegistryOver(api),
+          ),
           answering,
         ),
       );
@@ -607,7 +609,11 @@ it.layer(getTestDB())("a host sandbox", (it) => {
 
       const swept = Effect.flatMap(Clock.currentTimeMillis, (now) =>
         answeredUntilDone(
-          Effect.provideService(stopIdleHostSandboxes(now), Sandbox, api),
+          Effect.provideService(
+            stopIdleHostSandboxes(now),
+            SandboxRegistry,
+            sandboxRegistryOver(api),
+          ),
           answering,
         ),
       );
@@ -650,7 +656,11 @@ it.layer(getTestDB())("a host sandbox", (it) => {
 
       const swept = Effect.flatMap(Clock.currentTimeMillis, (now) =>
         answeredUntilDone(
-          Effect.provideService(stopIdleHostSandboxes(now), Sandbox, api),
+          Effect.provideService(
+            stopIdleHostSandboxes(now),
+            SandboxRegistry,
+            sandboxRegistryOver(api),
+          ),
           answering,
         ),
       );
@@ -685,7 +695,11 @@ it.layer(getTestDB())("a host sandbox", (it) => {
       const now = yield* Clock.currentTimeMillis;
 
       const sweeping = yield* Effect.forkChild(
-        Effect.provideService(stopIdleHostSandboxes(now), Sandbox, api),
+        Effect.provideService(
+          stopIdleHostSandboxes(now),
+          SandboxRegistry,
+          sandboxRegistryOver(api),
+        ),
       );
 
       yield* answering;
@@ -738,7 +752,11 @@ it.layer(getTestDB())("a host sandbox", (it) => {
         const now = yield* Clock.currentTimeMillis;
 
         const sweeping = yield* Effect.forkChild(
-          Effect.provideService(stopIdleHostSandboxes(now), Sandbox, api),
+          Effect.provideService(
+            stopIdleHostSandboxes(now),
+            SandboxRegistry,
+            sandboxRegistryOver(api),
+          ),
         );
 
         const putAwayWaiting = Effect.map(sandboxRequestsWaiting(userId, deviceId), (waiting) =>
@@ -781,7 +799,11 @@ it.layer(getTestDB())("a host sandbox", (it) => {
       const now = yield* Clock.currentTimeMillis;
 
       const sweeping = yield* Effect.forkChild(
-        Effect.provideService(stopIdleHostSandboxes(now), Sandbox, api),
+        Effect.provideService(
+          stopIdleHostSandboxes(now),
+          SandboxRegistry,
+          sandboxRegistryOver(api),
+        ),
       );
 
       const pauseWaiting = Effect.map(sandboxRequestsWaiting(userId, deviceId), (waiting) =>
@@ -857,7 +879,11 @@ it.layer(getTestDB())("a host sandbox", (it) => {
         const now = yield* Clock.currentTimeMillis;
 
         const sweeping = yield* Effect.forkChild(
-          Effect.provideService(stopIdleHostSandboxes(now), Sandbox, api),
+          Effect.provideService(
+            stopIdleHostSandboxes(now),
+            SandboxRegistry,
+            sandboxRegistryOver(api),
+          ),
         );
 
         const pauseWaiting = Effect.map(sandboxRequestsWaiting(userId, deviceId), (waiting) =>
@@ -1084,7 +1110,7 @@ it.layer(getTestDB())("a host sandbox", (it) => {
   );
 
   it.effect(
-    "hands GitHub's tokens to the VM through the provided layer in written files and a sealed request's env, never a command's words, a log or a span, and asks the cloud nothing",
+    "hands GitHub's tokens to the VM through its session's placed provider in written files and a sealed request's env, never a command's words, a log or a span, and asks the cloud nothing",
     () =>
       Effect.gen(function* () {
         const host = yield* openHostAgent(true);
@@ -1108,18 +1134,23 @@ it.layer(getTestDB())("a host sandbox", (it) => {
           }),
         ]);
 
-        const context = yield* Effect.context<DatabaseServices>();
-
-        const provided = providedSandboxLayer(Layer.succeed(Sandbox, cloud.service)).pipe(
-          Layer.provide(Layer.succeed(HostSandbox, api)),
-          Layer.provideMerge(Layer.succeedContext(context)),
+        const context = Context.add(
+          yield* Effect.context<DatabaseServices>(),
+          SandboxRegistry,
+          sandboxRegistryOver(cloud.service, api),
         );
 
         const opened = yield* answeredUntilDone(openedOn(api, ask), answering);
+        const session = randomUUID();
+
+        yield* adoptedSessionSandbox(
+          { sessionId: session, agentId: host.agentId, recordedAt: new Date(0) },
+          { provider: SANDBOX_PROVIDER.HOST, namespace: "", instanceId: ask.label },
+        );
 
         const place = {
           machine: AGENT_MACHINE.VERCEL,
-          session: randomUUID(),
+          session,
           name: Brand.nominal<MachineName>()(ask.label),
           running: Brand.nominal<MachineRunning>()(opened.running),
         };
@@ -1128,20 +1159,19 @@ it.layer(getTestDB())("a host sandbox", (it) => {
         const github = { token: Redacted.make(GITHUB_TOKEN), fullName: "acme/shop", access: app };
         const clone = { token: Redacted.make(CLONE_TOKEN), fullName: "acme/tools", access: app };
 
-        const through = <A, E>(written: (sandbox: SandboxService) => Effect.Effect<A, E>) =>
-          answeredUntilDone(
-            Effect.flatMap(Sandbox, written).pipe(Effect.provide(provided)),
-            answering,
-          ).pipe(Effect.provide(logger), Effect.withTracer(tracer));
+        const through = <A, E>(written: Effect.Effect<A, E>) =>
+          answeredUntilDone(written, answering).pipe(
+            Effect.provide(logger),
+            Effect.withTracer(tracer),
+          );
 
-        yield* through((sandbox) =>
-          sandboxMachine(
-            sandbox,
-            () => assert.fail("no checkout runs"),
-            Context.add(context, SandboxRegistry, sandboxRegistryOver(sandbox)),
-          ).writeGitHubCredential(place, Effect.succeed(github)),
+        yield* through(
+          sandboxMachine(() => assert.fail("no checkout runs"), context).writeGitHubCredential(
+            place,
+            Effect.succeed(github),
+          ),
         );
-        yield* through((sandbox) => copyCredentialsWritten(sandbox, place, "run-1", [clone]));
+        yield* through(copyCredentialsWritten(api, place, "run-1", [clone]));
 
         const requests = mac.seen.map((each) => requestOf(each));
 

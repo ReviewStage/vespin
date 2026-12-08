@@ -19,7 +19,7 @@ import { readAccountNames } from "@repo/database/models/workspace-store";
 import type { StoreWriter } from "@repo/database/models/writer";
 import { agentAtWork } from "@repo/features/agent-status";
 import { AGENT_STATUS, type AgentSummary } from "@repo/features/agent-wire";
-import type { Sandbox, SandboxRegistry } from "@repo/sandbox";
+import type { SandboxRegistry } from "@repo/sandbox";
 import { Clock, DateTime, Effect, Exit, Result } from "effect";
 import type { HttpClient } from "effect/http";
 import { recordServerEvent, SERVER_EVENT } from "../../events/server-events.js";
@@ -159,7 +159,7 @@ export const stoppedTurn = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<
   boolean,
   HostedRefusal,
-  DatabaseServices | HttpClient.HttpClient | Sandbox | SandboxRegistry
+  DatabaseServices | HttpClient.HttpClient | SandboxRegistry
 > {
   return yield* canceledTurn(routedSessions(account), writer, agent, stop);
 });
@@ -172,7 +172,7 @@ export const stoppedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<
   boolean,
   HostedRefusal,
-  DatabaseServices | HttpClient.HttpClient | Sandbox | SandboxRegistry
+  DatabaseServices | HttpClient.HttpClient | SandboxRegistry
 > {
   const stopped = yield* stoppedTurn(writer, account, agent, stop);
 
@@ -199,7 +199,7 @@ export const canceledTurn = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<
   boolean,
   HostedRefusal,
-  DatabaseServices | HttpClient.HttpClient | Sandbox | SandboxRegistry
+  DatabaseServices | HttpClient.HttpClient | SandboxRegistry
 > {
   const target = { userId: agent.userId, conversationId: agent.conversationId };
   yield* hostedStoreOrUnavailable(cancelAgentWakeup(agent.id));
@@ -257,7 +257,7 @@ export const stoppedForGood = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<
   void,
   HostedRefusal,
-  DatabaseServices | HttpClient.HttpClient | Sandbox | SandboxRegistry
+  DatabaseServices | HttpClient.HttpClient | SandboxRegistry
 > {
   yield* stoppedTurn(writer, account, agent);
   yield* endedOrNotReady(agent);
@@ -280,7 +280,7 @@ export const everyStoppedForGood = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<
   void,
   HostedRefusal,
-  DatabaseServices | HttpClient.HttpClient | Sandbox | SandboxRegistry
+  DatabaseServices | HttpClient.HttpClient | SandboxRegistry
 > {
   yield* everySettled(agents, (agent) => stoppedForGood(writer, account, agent));
 });
@@ -288,11 +288,7 @@ export const everyStoppedForGood = /* @__PURE__ */ Effect.fnUntraced(function* (
 export const everyTurnStoppedByStarter = /* @__PURE__ */ Effect.fnUntraced(function* (
   writer: Effect.Effect<StoreWriter>,
   agents: readonly Agent[],
-): Effect.fn.Return<
-  void,
-  never,
-  DatabaseServices | HttpClient.HttpClient | Sandbox | SandboxRegistry
-> {
+): Effect.fn.Return<void, never, DatabaseServices | HttpClient.HttpClient | SandboxRegistry> {
   const sessionsOf = yield* sessionsRouter;
 
   const standing = yield* standingsOf(agents.map((agent) => agent.conversationId)).pipe(

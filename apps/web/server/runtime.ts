@@ -1,18 +1,17 @@
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-  deploymentDefaultSandboxLayer,
-  SandboxRegistry,
-  sandboxRegistryLayer,
-} from "@repo/sandbox";
+import { sandboxRegistryLayer } from "@repo/sandbox";
 import { cloudSandboxEntries, deploymentSandboxProvider } from "@repo/sandbox/provider";
 import { vercelSandboxSessionsLayer } from "@repo/sandbox/vercel-usage";
 import type { NativeAgentSessions } from "@repo/service/agents/coder-host/runtime-sessions";
 import { deploymentSandboxLayer } from "@repo/service/agents/deployment-sandboxes";
 import { agentMachinesLayer } from "@repo/service/agents/machine/agent-machines";
-import { hostSandboxLayer } from "@repo/service/agents/machine/host-sandbox";
-import { providedSandboxLayer } from "@repo/service/agents/machine/sandbox-providers";
+import {
+  HostSandbox,
+  hostSandboxEntry,
+  hostSandboxLayer,
+} from "@repo/service/agents/machine/host-sandbox";
 import { SANDBOX_UNEXTENDED_CAP } from "@repo/service/agents/sandbox-lifetime";
 import { agentSandboxDoors } from "@repo/service/agents/workspace-mcp/sandbox-door";
 import { webSqlClient } from "@repo/service/db/sql-client";
@@ -37,22 +36,21 @@ const hostImage = Effect.tryPromise(() =>
   readFile(join(dirname(fileURLToPath(import.meta.url)), HOST_IMAGE_FILE), "utf8"),
 ).pipe(Effect.map((pinned) => pinned.trim()));
 
-const registryLayer = sandboxRegistryLayer(cloudSandboxEntries, {
-  deploymentDefault: deploymentSandboxProvider(process.env),
-  unextendedCap: SANDBOX_UNEXTENDED_CAP,
-});
-
-const cloudLayer = deploymentSandboxLayer(
-  Layer.provideMerge(deploymentDefaultSandboxLayer, registryLayer),
-  process.env,
+const sandboxEntries = Effect.map(
+  Effect.all([cloudSandboxEntries, HostSandbox]),
+  ([clouds, host]) => [...clouds, hostSandboxEntry(host)],
 );
 
-const sandboxLayer = Layer.mergeAll(
-  providedSandboxLayer(cloudLayer).pipe(
-    Layer.provide(hostSandboxLayer(hostImage)),
-    Layer.provide(Layer.mergeAll(webSqlClient, hostedEnvironment)),
-  ),
-  Layer.effect(SandboxRegistry, SandboxRegistry).pipe(Layer.provide(cloudLayer)),
+const registryLayer = sandboxRegistryLayer(sandboxEntries, {
+  deploymentDefault: deploymentSandboxProvider(process.env),
+  unextendedCap: SANDBOX_UNEXTENDED_CAP,
+}).pipe(
+  Layer.provide(hostSandboxLayer(hostImage)),
+  Layer.provide(Layer.mergeAll(webSqlClient, hostedEnvironment)),
+);
+
+const sandboxLayer = Layer.merge(
+  deploymentSandboxLayer(registryLayer, process.env),
   vercelSandboxSessionsLayer,
 );
 

@@ -3,13 +3,7 @@ import {
   COMPUTER_MOUSE_BUTTON,
   COMPUTER_SCROLL_DIRECTION,
 } from "@repo/features/machine-command-wire";
-import {
-  type CommandAsk,
-  type CommandRun,
-  Sandbox,
-  type SandboxRegistry,
-  type SandboxService,
-} from "@repo/sandbox";
+import type { CommandAsk, CommandRun, SandboxRegistry } from "@repo/sandbox";
 import { Context, Data, Effect, Layer, Result } from "effect";
 import {
   runningAgentSandbox,
@@ -17,6 +11,7 @@ import {
   SANDBOX_UNREACHABLE_MESSAGE,
 } from "../agent-sandbox-running.js";
 import { AgentImage, type AgentImageService } from "../coder-host/agent-image.js";
+import { sessionPlacedSandbox } from "../sandbox-placement.js";
 import { LINK_SANDBOX_STATE_FOLDER, SANDBOX_STATE_FOLDER } from "../sandbox-state-folder.js";
 
 export const SANDBOX_DESKTOP = {
@@ -396,7 +391,6 @@ function pointArgs(at: DesktopPoint): readonly string[] {
 }
 
 export function sandboxDesktopOver(
-  api: SandboxService,
   image: AgentImageService,
   context: Context.Context<DatabaseServices | SandboxRegistry>,
 ): SandboxDesktopService {
@@ -419,6 +413,11 @@ export function sandboxDesktopOver(
 
   const ran = (sessionId: string, verb: DesktopVerb, args: readonly string[] = [], subject = "") =>
     Effect.gen(function* () {
+      const api = yield* Effect.mapError(
+        Effect.provideContext(sessionPlacedSandbox(sessionId), context),
+        () => unreachable(DESKTOP_UNREACHABLE.SANDBOX_UNAVAILABLE),
+      );
+
       const running = yield* Effect.mapError(
         runningAgentSandbox(api, image, sessionId, context),
         (failure) => unreachable(failure.reason),
@@ -514,12 +513,11 @@ export function sandboxDesktopOver(
 export const sandboxDesktopServices: Layer.Layer<
   SandboxDesktop,
   never,
-  Sandbox | SandboxRegistry | AgentImage | DatabaseServices
+  SandboxRegistry | AgentImage | DatabaseServices
 > = Layer.effect(
   SandboxDesktop,
   Effect.gen(function* () {
     return sandboxDesktopOver(
-      yield* Sandbox,
       yield* AgentImage,
       yield* Effect.context<DatabaseServices | SandboxRegistry>(),
     );

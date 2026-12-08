@@ -4,6 +4,7 @@ import { Clock, Effect, Layer } from "effect";
 import { type ComputeSandboxConfig, computeSandbox } from "../compute-sandbox.js";
 import {
   type SandboxProviderEntry,
+  type SandboxRegistryEntry,
   SandboxRegistry,
   type SandboxRegistryService,
 } from "../registry.js";
@@ -47,19 +48,36 @@ export function memorySandboxEntry(
   };
 }
 
-function memoryRegistry(provider: Provider, service: SandboxService): SandboxRegistryService {
-  const entries = new Map<SandboxProviderKey, SandboxProviderEntry>([
+function memoryRegistry(
+  provider: Provider,
+  cloud: SandboxService,
+  host: SandboxService,
+): SandboxRegistryService {
+  const entries = new Map<SandboxProviderKey, SandboxRegistryEntry>([
     [SANDBOX_PROVIDER.VERCEL, memorySandboxEntry(SANDBOX_PROVIDER.VERCEL, provider, true)],
-    [SANDBOX_PROVIDER.HOST, memorySandboxEntry(SANDBOX_PROVIDER.HOST, provider, false)],
+    [
+      SANDBOX_PROVIDER.HOST,
+      {
+        key: SANDBOX_PROVIDER.HOST,
+        service: host,
+        declared: { ports: [], stop: true, billed: false },
+        arch: () => DEVICE_ARCH.ARM64,
+        cloudPlaceable: false,
+      },
+    ],
   ]);
 
-  const opened = (key: SandboxProviderKey) =>
-    entries.has(key)
-      ? Effect.succeed(service)
+  const opened = (key: SandboxProviderKey) => {
+    if (key === SANDBOX_PROVIDER.HOST) return Effect.succeed(host);
+
+    return entries.has(key)
+      ? Effect.succeed(cloud)
       : Effect.fail(new SandboxUnavailable({ retryable: false, detail: `no ${key} sandboxes` }));
+  };
 
   return {
     deploymentDefault: SANDBOX_PROVIDER.VERCEL,
+    namespace: cloud.namespace,
     cloudProviders: [SANDBOX_PROVIDER.VERCEL],
     entry: (key) => entries.get(key),
     cloud: opened,
@@ -67,8 +85,11 @@ function memoryRegistry(provider: Provider, service: SandboxService): SandboxReg
   };
 }
 
-export function sandboxRegistryOver(service: SandboxService): SandboxRegistryService {
-  return memoryRegistry(memorySandbox().provider, service);
+export function sandboxRegistryOver(
+  service: SandboxService,
+  host: SandboxService = service,
+): SandboxRegistryService {
+  return memoryRegistry(memorySandbox().provider, service, host);
 }
 
 export function memorySandbox(
@@ -98,7 +119,7 @@ export function memorySandbox(
     ...config,
   });
 
-  const registry = memoryRegistry(provider, service);
+  const registry = memoryRegistry(provider, service, service);
 
   return {
     layer: Layer.merge(

@@ -46,7 +46,7 @@ export interface AgentImageFiles {
 
 type FromBase = <A, E, R>(
   create: (from: AgentSnapshotSource) => Effect.Effect<A, E, R>,
-) => Effect.Effect<A, E | SandboxUnavailable | ImageNotReady, R>;
+) => Effect.Effect<A, E | SandboxUnavailable | ImageNotReady, R | Sandbox>;
 
 export type AgentBaseSeam = <A, E, R>(
   create: (from: AgentSnapshotSource) => Effect.Effect<A, E, R>,
@@ -56,8 +56,8 @@ export interface AgentImageService extends AgentImageFiles {
   readonly base: (
     vcpus: number | undefined,
     published?: Ref.Ref<boolean>,
-  ) => Effect.Effect<AgentSnapshotSource, SandboxUnavailable | ImageNotReady>;
-  readonly baseGone: (snapshotId: string) => Effect.Effect<void>;
+  ) => Effect.Effect<AgentSnapshotSource, SandboxUnavailable | ImageNotReady, Sandbox>;
+  readonly baseGone: (snapshotId: string) => Effect.Effect<void, never, Sandbox>;
   readonly fromBase: (vcpus: number | undefined, published?: Ref.Ref<boolean>) => FromBase;
 }
 

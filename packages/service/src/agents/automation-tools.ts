@@ -40,7 +40,7 @@ import { cleanMachineName } from "@repo/features/machine-name";
 import { type ModelChoice, modelChoiceSchema } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
-import type { Sandbox, SandboxRegistry } from "@repo/sandbox";
+import type { SandboxRegistry } from "@repo/sandbox";
 import { isRecord, isWireArray } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
 import { Clock, Effect, Option, Predicate, Result, Schema, Struct } from "effect";
@@ -482,7 +482,6 @@ export const RUN_AUTOMATION_TOOL = {
 } as const;
 
 type AutomationToolServices =
-  | Sandbox
   | SandboxRegistry
   | DatabaseServices
   | ModelCatalog

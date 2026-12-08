@@ -13,7 +13,7 @@ import { redactCredentials } from "@repo/features/credential-redaction";
 import { MENTION_KIND, withoutMemberLinks } from "@repo/features/mention-link";
 import { agentName } from "@repo/features/model-label";
 import { causeKind } from "@repo/runtime/effect";
-import type { Sandbox, SandboxRegistry } from "@repo/sandbox";
+import type { SandboxRegistry } from "@repo/sandbox";
 import { TURN_STATUS } from "@repo/wire";
 import {
   isStoredToolPart,
@@ -144,7 +144,7 @@ export function reportToStarter(
 ): Effect.Effect<
   void,
   never,
-  DatabaseServices | HttpClient.HttpClient | GitHubApp | Sandbox | SandboxRegistry
+  DatabaseServices | HttpClient.HttpClient | GitHubApp | SandboxRegistry
 > {
   return Effect.gen(function* () {
     if (turn.status !== TURN_STATUS.FAILED && turn.status !== TURN_STATUS.SETTLED) return;

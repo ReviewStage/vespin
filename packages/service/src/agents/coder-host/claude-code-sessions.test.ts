@@ -37,6 +37,7 @@ import { recordSandboxOwner } from "@repo/database/models/sandbox-owners";
 import { setInstallScript } from "@repo/database/models/workspace-sandbox-script-store";
 import { recordWorkspaceSeed, workspaceSeedOf } from "@repo/database/models/workspace-seeds";
 import { type QueuedAgentTurn, storeWriter } from "@repo/database/models/writer";
+import { agentTable } from "@repo/database/schemas/agent";
 import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import { agentSessionSandboxTable } from "@repo/database/schemas/agent-session-sandbox";
 import { attachmentBlobTombstone } from "@repo/database/schemas/attachment-blob-tombstone";
@@ -62,11 +63,19 @@ import {
   Sandbox,
   type SandboxCreate,
   type SandboxGetOrCreate,
+  type SandboxPlacement,
   SandboxRegistry,
+  type SandboxService,
   SandboxUnavailable,
+  sandboxRegistry,
 } from "@repo/sandbox";
-import { MEMORY_PROVIDER, memorySandbox, sandboxRegistryOver } from "@repo/sandbox/testing";
-import { MESSAGE_CHANNEL, SANDBOX_PROVIDER } from "@repo/wire";
+import {
+  MEMORY_PROVIDER,
+  memorySandbox,
+  memorySandboxEntry,
+  sandboxRegistryOver,
+} from "@repo/sandbox/testing";
+import { MESSAGE_CHANNEL, SANDBOX_PROVIDER, type SandboxProviderKey } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { eq } from "drizzle-orm";
 import {
@@ -126,11 +135,11 @@ import { openAgentSandbox, withRecordedSandbox } from "../agent-sandbox-open.js"
 import { STORED_FILE_OPTION } from "../attached-files.js";
 import { claimedDeviceAgentLine } from "../device-agent.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
-import { HostSandbox, hostSandboxOf } from "../machine/host-sandbox.js";
+import { hostSandboxOf, hostVmSandbox } from "../machine/host-sandbox.js";
 import type { SandboxRunner } from "../machine/sandbox-checkout.js";
 import { sandboxMachineLayer } from "../machine/sandbox-machine.js";
-import { providedSandboxLayer } from "../machine/sandbox-providers.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
+import { releasedAtNextSweep, releaseUnusedSandboxes } from "../session-sandboxes.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
 import { recordedSandboxBeat, touchAgentSandbox } from "../sandbox-use.js";
 import {
@@ -378,43 +387,50 @@ const newestFailureDetail = (agent: Agent) =>
     (turns) => turns.get(agent.conversationId)?.failureDetail,
   );
 
-const recordingCreates = <E, R>(created: SandboxCreate[], sandbox: Layer.Layer<Sandbox, E, R>) => {
-  const recording = Layer.effect(
-    Sandbox,
-    Effect.map(Sandbox, (inner) => ({
-      ...inner,
-      getOrCreate: (ask: SandboxGetOrCreate) => {
-        created.push(ask);
+const recordingCreates = <E, R>(
+  created: SandboxCreate[],
+  sandboxes: Layer.Layer<Sandbox | SandboxRegistry, E, R>,
+) => {
+  const recorded = (inner: SandboxService): SandboxService => ({
+    ...inner,
+    getOrCreate: (ask: SandboxGetOrCreate) => {
+      created.push(ask);
 
-        return inner.getOrCreate(ask);
-      },
-    })),
-  ).pipe(Layer.provide(sandbox));
+      return inner.getOrCreate(ask);
+    },
+  });
 
   return Layer.merge(
-    recording,
-    Layer.effect(SandboxRegistry, Effect.map(Sandbox, sandboxRegistryOver)).pipe(
-      Layer.provide(recording),
+    Layer.effect(Sandbox, Effect.map(Sandbox, recorded)),
+    Layer.effect(
+      SandboxRegistry,
+      Effect.map(SandboxRegistry, (registry) => ({
+        ...registry,
+        cloud: (provider: SandboxProviderKey) => Effect.map(registry.cloud(provider), recorded),
+        open: (placement: SandboxPlacement) => Effect.map(registry.open(placement), recorded),
+      })),
     ),
-  );
+  ).pipe(Layer.provide(sandboxes));
 };
 
 const onHostSandboxes = (
   api: ReturnType<typeof runnerSandboxApi>,
   context: Context.Context<DatabaseServices>,
-) =>
-  Layer.merge(
+) => {
+  const host = hostSandboxOf({
+    context,
+    keys: Redacted.make(RING),
+    image: Effect.succeed(HOST_IMAGE),
+  });
+
+  return Layer.merge(
     api.sandboxLayer,
-    providedSandboxLayer(api.sandboxLayer).pipe(
-      Layer.provide(
-        Layer.succeed(
-          HostSandbox,
-          hostSandboxOf({ context, keys: Redacted.make(RING), image: Effect.succeed(HOST_IMAGE) }),
-        ),
-      ),
-      Layer.provide(Layer.succeedContext(context)),
-    ),
+    Layer.effect(
+      SandboxRegistry,
+      Effect.map(Sandbox, (cloud) => sandboxRegistryOver(cloud, host)),
+    ).pipe(Layer.provide(api.sandboxLayer)),
   );
+};
 
 const ON_A_HOST_VM = (deviceId: string) => ({
   machine: AGENT_MACHINE.DEVICE,
@@ -456,6 +472,7 @@ const repositoryAgent = (
   onHostVm = false,
   pays: (userId: string) => Effect.Effect<unknown, unknown, DatabaseServices> = savePlan,
   builds: Layer.Layer<never> = Layer.empty,
+  sandboxes: Layer.Layer<Sandbox | SandboxRegistry> = api.sandboxLayer,
 ) =>
   Effect.gen(function* () {
     const userId = `user-${randomUUID()}`;
@@ -494,7 +511,7 @@ const repositoryAgent = (
 
     const created: SandboxCreate[] = [];
     const context = yield* Effect.context<DatabaseServices>();
-    const placed = onHostVm ? onHostSandboxes(api, context) : api.sandboxLayer;
+    const placed = onHostVm ? onHostSandboxes(api, context) : sandboxes;
     const http = Layer.provideMerge(recordingCreates(created, placed), github.layer);
     const inTest = yield* Effect.context<never>();
     const placedInTest = Effect.provide(Layer.provide(placed, github.layer));
@@ -532,20 +549,70 @@ const repositoryAgent = (
 const settingUp = (command: { readonly command: string; readonly args: readonly string[] }) =>
   command.command === "bash" && (command.args.at(-1) ?? "").includes("vespin-setup");
 
+const onTwoProviders = (
+  fallback: ReturnType<typeof runnerSandboxApi>,
+  placed: ReturnType<typeof runnerSandboxApi>,
+) =>
+  Layer.mergeAll(
+    fallback.sandboxLayer,
+    placed.layer,
+    Layer.succeed(
+      SandboxRegistry,
+      sandboxRegistry(
+        [
+          memorySandboxEntry(SANDBOX_PROVIDER.VERCEL, fallback.memory.provider, true),
+          memorySandboxEntry(SANDBOX_PROVIDER.HOST, placed.memory.provider, true),
+        ],
+        { deploymentDefault: SANDBOX_PROVIDER.VERCEL, unextendedCap: Duration.hours(5) },
+      ),
+    ),
+  );
+
+const placedOn = (agentId: string, provider: SandboxProviderKey) =>
+  Database.use((db) =>
+    db.update(agentTable).set({ sandboxProvider: provider }).where(eq(agentTable.id, agentId)),
+  );
+
+const untouched = (api: ReturnType<typeof runnerSandboxApi>) => [
+  api.sandboxes.length,
+  api.commands.length,
+  api.runs.length,
+  api.uploads.length,
+  api.memory.state.snapshots.length,
+];
+
+const idledAndReleased = (agent: { readonly id: string; readonly conversationId: string }) =>
+  Effect.gen(function* () {
+    yield* runnerTook(agent.id);
+    const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+    yield* settleRunnerLostTurns(writer, agent.conversationId, yield* Clock.currentTimeMillis);
+    const now = yield* Clock.currentTimeMillis;
+    yield* releasedAtNextSweep(agent.id, now);
+
+    return yield* releaseUnusedSandboxes(now);
+  });
+
 const SLOW_SNAPSHOT = Duration.seconds(45);
 
-const snapshotsSlowly = (reached: Deferred.Deferred<void>) =>
-  Layer.effect(
-    Sandbox,
-    Effect.map(Sandbox, (api) => ({
-      ...api,
-      snapshot: (target: Parameters<typeof api.snapshot>[0]) =>
-        Deferred.succeed(reached, undefined).pipe(
-          Effect.andThen(Effect.sleep(SLOW_SNAPSHOT)),
-          Effect.andThen(api.snapshot(target)),
-        ),
+const snapshotsSlowly = (reached: Deferred.Deferred<void>) => {
+  const slowed = (api: SandboxService): SandboxService => ({
+    ...api,
+    snapshot: (target) =>
+      Deferred.succeed(reached, undefined).pipe(
+        Effect.andThen(Effect.sleep(SLOW_SNAPSHOT)),
+        Effect.andThen(api.snapshot(target)),
+      ),
+  });
+
+  return Layer.effect(
+    SandboxRegistry,
+    Effect.map(SandboxRegistry, (registry) => ({
+      ...registry,
+      cloud: (provider: SandboxProviderKey) => Effect.map(registry.cloud(provider), slowed),
+      open: (placement: SandboxPlacement) => Effect.map(registry.open(placement), slowed),
     })),
   );
+};
 
 const openedIdleOn = (plan?: Parameters<typeof runnerSandboxApi>[0]) =>
   Effect.gen(function* () {
@@ -1870,7 +1937,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect(
-    "a host VM agent's session from before its provider was recorded, read back as the cloud's, opens its standing VM on the Mac with no create and no cloud call, pauses there, and is deleted there",
+    "a host VM agent's session is recorded on the host, and opens its standing VM on the Mac with no create and no cloud call, pauses there, and is deleted there",
     () =>
       Effect.gen(function* () {
         const api = runnerSandboxApi();
@@ -1884,23 +1951,15 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         yield* runnerTook(host.agent.id);
         yield* endedAt(host.agent, RUN_STATUS.SUCCEEDED, yield* Clock.currentTimeMillis);
         const db = yield* Database;
-        yield* db
-          .update(agentSessionSandboxTable)
-          .set({
-            provider: MEMORY_PROVIDER,
-            namespace: "",
-            snapshotId: null,
-            snapshotAt: null,
-          })
-          .where(eq(agentSessionSandboxTable.sessionId, first.sessionId));
 
-        const [backfilled] = yield* db
+        const [recorded] = yield* db
           .select()
           .from(agentSessionSandboxTable)
           .where(eq(agentSessionSandboxTable.sessionId, first.sessionId));
 
-        assert.ok(backfilled !== undefined);
-        assert.ok(Option.isSome(yield* hostSandboxNamed(backfilled.instanceId)));
+        assert.ok(recorded !== undefined);
+        assert.equal(recorded.provider, SANDBOX_PROVIDER.HOST);
+        assert.ok(Option.isSome(yield* hostSandboxNamed(recorded.instanceId)));
         host.mac.seen.splice(0);
         const target = { userId: host.userId, conversationId: host.agent.conversationId };
 
@@ -1921,13 +1980,13 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         );
 
         yield* host.onHost(
-          Effect.flatMap(Sandbox, (sandbox) => sandbox.delete(backfilled.instanceId)),
+          Effect.flatMap(hostVmSandbox, (sandbox) => sandbox.delete(recorded.instanceId)),
         );
         const kinds = host.mac.seen.map((each) => requestOf(each).kind);
         const { state } = api.memory;
 
         assert.equal(idled, true);
-        assert.deepEqual([reopened.sandbox.name, reopened.created], [backfilled.instanceId, false]);
+        assert.deepEqual([reopened.sandbox.name, reopened.created], [recorded.instanceId, false]);
         assert.ok(!kinds.includes(SANDBOX_REQUEST_KIND.CREATE));
         assert.ok(kinds.includes(SANDBOX_REQUEST_KIND.PAUSE));
         assert.equal(kinds.at(-1), SANDBOX_REQUEST_KIND.DELETE);
@@ -2398,6 +2457,114 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.equal(refused, TURN_HANDOVER.FAILED);
         assert.equal((yield* newestTurn(agent)).status, TURN_STATUS.FAILED);
         assert.match((yield* newestFailureDetail(agent)) ?? "", /plan limit/u);
+      }),
+  );
+
+  it.effect(
+    "an agent placed on a second provider opens, runs, and is released there, never reaching the deployment's default",
+    () =>
+      Effect.gen(function* () {
+        const fallback = runnerSandboxApi();
+        const placed = runnerSandboxApi();
+        const sandboxes = onTwoProviders(fallback, placed);
+        const { userId, agent } = yield* openAgent;
+        yield* placedOn(agent.id, SANDBOX_PROVIDER.HOST);
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(services(placed, sandboxes)),
+        );
+
+        const opened = yield* deliveredOpen(
+          sessions,
+          yield* writtenLine(agent, "Fix the invitations."),
+        );
+
+        assert.equal(opened.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+        assert.ok(placed.commands.length > 0);
+
+        const swept = yield* idledAndReleased(agent).pipe(Effect.provide(sandboxes));
+
+        assert.equal(swept.published, 1);
+        assert.ok(placed.sandboxes.length > 0);
+        assert.ok(placed.sandboxes.every((each) => each.deleted));
+        assert.deepEqual(untouched(fallback), [0, 0, 0, 0, 0]);
+      }),
+  );
+
+  it.effect(
+    "two agents of one workspace on two providers never open from each other's seed, and releasing one leaves the other's sandbox and seed",
+    () =>
+      Effect.gen(function* () {
+        const ownApi = runnerSandboxApi();
+        const otherApi = runnerSandboxApi();
+        const sandboxes = onTwoProviders(ownApi, otherApi);
+
+        const {
+          userId,
+          agent: own,
+          sessions,
+        } = yield* repositoryAgent(
+          ownApi,
+          relayInstallation(),
+          false,
+          savePlan,
+          Layer.empty,
+          sandboxes,
+        );
+
+        const taskId = own.taskId;
+        assert.ok(taskId !== null);
+
+        const other = Option.getOrThrow(
+          yield* createAgent(userId, {
+            taskId,
+            idempotencyKey: "start-2",
+            model: "anthropic/claude-opus-5.5",
+            effort: "high",
+            descriptionSnapshot: "# Relay\n",
+            prompt: null,
+            repository: RELAY_FULL_NAME,
+            runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          }),
+        ).agent;
+
+        yield* placedOn(own.id, SANDBOX_PROVIDER.VERCEL);
+        yield* placedOn(other.id, SANDBOX_PROVIDER.HOST);
+        const seed = `snap_seed_${randomUUID()}`;
+        const seedKey = { provider: SANDBOX_PROVIDER.VERCEL, namespace: "" };
+
+        yield* recordWorkspaceSeed(own.organizationId, {
+          ...seedKey,
+          baseSnapshotId: FIXTURE_BASE_SNAPSHOT,
+          snapshotId: seed,
+          builtAt: new Date(yield* Clock.currentTimeMillis),
+        });
+
+        for (const each of [own, other]) {
+          const opened = yield* deliveredOpen(sessions, yield* writtenLine(each, "Push a branch."));
+          assert.equal(opened.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+        }
+
+        assert.deepEqual(
+          [ownApi.sandboxes, otherApi.sandboxes].map((made) =>
+            made.map((each) => each.sourceSnapshotId),
+          ),
+          [[seed], [undefined]],
+        );
+
+        const swept = yield* idledAndReleased(other).pipe(Effect.provide(sandboxes));
+
+        assert.equal(swept.published, 1);
+        assert.ok(otherApi.sandboxes.every((each) => each.deleted));
+        assert.ok(ownApi.sandboxes.every((each) => !each.deleted));
+        assert.deepEqual(
+          Option.map(
+            yield* workspaceSeedOf(own.organizationId, seedKey),
+            (each) => each.snapshotId,
+          ),
+          Option.some(seed),
+        );
+        assert.ok(!ownApi.memory.state.goneSnapshots.has(seed));
       }),
   );
 

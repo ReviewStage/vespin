@@ -1,6 +1,6 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import type { BrowserTabsPlace } from "@repo/features/agent-browser-tab-wire";
-import type { Sandbox, SandboxRegistry } from "@repo/sandbox";
+import type { SandboxRegistry } from "@repo/sandbox";
 import { Effect, type Layer } from "effect";
 import type { HttpClient } from "effect/http";
 import { HOSTED_REFUSAL, pathUuid, type UserIdResolver } from "../http/http-effect.js";
@@ -18,7 +18,7 @@ export interface AgentBrowserTabsProcedureSeams {
   readonly agentBrowser: Layer.Layer<
     AgentBrowser,
     never,
-    DatabaseServices | HttpClient.HttpClient | Sandbox | SandboxRegistry
+    DatabaseServices | HttpClient.HttpClient | SandboxRegistry
   >;
 }
 

@@ -194,11 +194,11 @@ const findFreshBeatKinds = SqlSchema.findAll({
 
 const findHeldLive = SqlSchema.findAll({
   Request: Schema.Struct({ at: Schema.Date, limit: Schema.Int }),
-  Result: Schema.Struct({ sandboxName: Schema.String }),
+  Result: Schema.Struct({ sandboxName: Schema.String, agentId: Schema.String }),
   execute: ({ at, limit }) =>
     Database.use((db) =>
       db
-        .select({ sandboxName: agentSandboxTable.sandboxName })
+        .select({ sandboxName: agentSandboxTable.sandboxName, agentId: agentSandboxTable.agentId })
         .from(agentSandboxTable)
         .where(and(eq(agentSandboxTable.state, AGENT_SANDBOX_STATE.LIVE), heldAt(at)))
         .orderBy(sql`random()`)
@@ -307,6 +307,9 @@ export function agentSandboxHolds(
   );
 }
 
-export function heldAgentSandboxes(now: Date, limit: number): HoldEffect<readonly string[]> {
-  return Effect.map(findHeldLive({ at: now, limit }), (rows) => rows.map((row) => row.sandboxName));
+export function heldAgentSandboxes(
+  now: Date,
+  limit: number,
+): HoldEffect<ReadonlyArray<{ readonly sandboxName: string; readonly agentId: string }>> {
+  return findHeldLive({ at: now, limit });
 }

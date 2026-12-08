@@ -1,13 +1,21 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { writeAgentRunnerRecord } from "@repo/database/models/agent-runner-record";
 import { recordAgentSandboxBeat } from "@repo/database/models/agent-sandbox-holds";
 import { recordAgentSandboxOpen } from "@repo/database/models/agent-sandboxes";
+import { registerDevice } from "@repo/database/models/device-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import { turns } from "@repo/database/schemas/storage";
-import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
+import {
+  DEVICE_LAYOUT,
+  getTestDB,
+  openAccount,
+  openAgentOnOwnTask,
+  openWorkspace,
+} from "@repo/database/testing";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER, TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
@@ -129,12 +137,18 @@ it.layer(getTestDB())("sandbox keep-up", (it) => {
       const now = yield* Clock.currentTimeMillis;
       const name = "sandbox-host-turn";
       sandboxes.stand({ name, expiresAt: now + MINUTE });
+      const deviceId = randomUUID();
+      yield* registerDevice(userId, { id: deviceId, name: "Studio", ...DEVICE_LAYOUT });
 
       yield* Effect.flatMap(Database, (db) =>
         Effect.all([
           db
             .update(agentTable)
-            .set({ machine: AGENT_MACHINE.DEVICE, sandboxProvider: SANDBOX_PROVIDER.HOST })
+            .set({
+              machine: AGENT_MACHINE.DEVICE,
+              sandboxProvider: SANDBOX_PROVIDER.HOST,
+              deviceId,
+            })
             .where(eq(agentTable.id, agentId)),
           writeAgentRunnerRecord(userId, "runner-session", {
             agentId,

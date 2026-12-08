@@ -17,7 +17,7 @@ import {
   ImageNotReady,
   isSandboxError,
   Sandbox,
-  type SandboxRegistry,
+  SandboxRegistry,
   type SandboxRunning,
   SandboxUnavailable,
   scrubbedOutput,
@@ -98,7 +98,11 @@ const PUBLISH_OUTCOME = { REJECTED: "rejected", UNCONFIRMED: "unconfirmed" } as 
 
 type PublishOutcome = (typeof PUBLISH_OUTCOME)[keyof typeof PUBLISH_OUTCOME];
 
-const buildMessageSchema = Schema.Struct({ provisionHash: Schema.String, vcpus: Schema.Number });
+const buildMessageSchema = Schema.Struct({
+  provisionHash: Schema.String,
+  vcpus: Schema.Number,
+  provider: Schema.optionalKey(Schema.String),
+});
 
 type BaseSnapshotMessage = typeof buildMessageSchema.Type;
 
@@ -163,7 +167,10 @@ function publicationOf(
     .update(Option.match(generation, { onNone: () => "", onSome: (at) => String(at.getTime()) }))
     .digest("hex");
 
-  return { message: { provisionHash: key.provisionHash, vcpus: key.vcpus }, idempotencyKey };
+  return {
+    message: { provisionHash: key.provisionHash, vcpus: key.vcpus, provider: key.provider },
+    idempotencyKey,
+  };
 }
 
 const keyFor = (provision: Provision, vcpus: number | undefined) =>
@@ -342,6 +349,27 @@ const consumeBaseSnapshotBuild = (
     Effect.withSpan("web/consumeBaseSnapshotBuild"),
     Effect.annotateLogs({ provisionHash: message.provisionHash, vcpus: message.vcpus }),
   );
+
+const consumeOnProvider = (message: BaseSnapshotMessage) =>
+  Effect.gen(function* () {
+    const registry = yield* SandboxRegistry;
+    const asked = message.provider ?? registry.deploymentDefault;
+    const provider = registry.cloudProviders.find((each) => each === asked);
+
+    if (provider === undefined) {
+      yield* Effect.logWarning(
+        `a base snapshot build named a provider this deployment does not run: ${asked}`,
+      );
+
+      return QUEUE_ACKNOWLEDGED;
+    }
+
+    return yield* Effect.provideService(
+      consumeBaseSnapshotBuild(message),
+      Sandbox,
+      yield* registry.cloud(provider),
+    );
+  });
 
 const queuedPublish =
   (sending: QueueSend) =>
@@ -584,11 +612,11 @@ const expiredRebuilt = (provision: Provision, snapshotId: string) =>
 
 export function agentImageFromDirectory(
   directory: string,
-): Layer.Layer<AgentImage, never, DatabaseServices | Sandbox | SandboxRegistry> {
+): Layer.Layer<AgentImage, never, DatabaseServices | SandboxRegistry> {
   return Layer.effect(
     AgentImage,
     Effect.gen(function* () {
-      const context = yield* Effect.context<DatabaseServices | Sandbox | SandboxRegistry>();
+      const context = yield* Effect.context<DatabaseServices | SandboxRegistry>();
       const builds = yield* BaseSnapshotBuilds;
       const files = agentImageFilesAt(directory);
 
@@ -642,8 +670,8 @@ export function agentImageFromDirectory(
 }
 
 export function baseSnapshotBuildsHandler(
-  services: Context.Context<DatabaseServices | Sandbox | SandboxRegistry>,
-  image: Layer.Layer<AgentImage, never, DatabaseServices | Sandbox | SandboxRegistry>,
+  services: Context.Context<DatabaseServices | SandboxRegistry>,
+  image: Layer.Layer<AgentImage, never, DatabaseServices | SandboxRegistry>,
 ): (request: Request) => Promise<Response> {
   return queueConsumer(
     services,
@@ -657,7 +685,7 @@ export function baseSnapshotBuildsHandler(
           return QUEUE_ACKNOWLEDGED;
         }
 
-        return yield* consumeBaseSnapshotBuild(decoded.value).pipe(Effect.provide(image));
+        return yield* consumeOnProvider(decoded.value).pipe(Effect.provide(image));
       }),
     BASE_SNAPSHOT_BUILD.FAILED_AGAIN,
   );

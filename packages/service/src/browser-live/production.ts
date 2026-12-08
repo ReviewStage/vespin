@@ -9,13 +9,13 @@ import {
 import { readVisibleAgentWorkspace } from "@repo/database/models/agent-store";
 import { standingSessionsNamed } from "@repo/database/models/recorded-session";
 import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
-import { Sandbox, type SandboxRegistry } from "@repo/sandbox";
+import type { SandboxRegistry } from "@repo/sandbox";
 import { Effect, Option } from "effect";
 import type { HttpClient } from "effect/http";
-import { withRecordedSandbox } from "../agents/agent-sandbox-open.js";
+import { withPlacedRecordedSandbox, withRecordedSandbox } from "../agents/agent-sandbox-open.js";
 import {
   AgentBrowser,
-  agentBrowserOver,
+  agentBrowserPlaced,
   proxiedCdpDialer,
 } from "../agents/browser/agent-browser.js";
 import { connectRestoring } from "../agents/browser/restore-tabs.js";
@@ -29,7 +29,6 @@ export type BrowserLiveServices =
   | DatabaseServices
   | HttpClient.HttpClient
   | AgentImage
-  | Sandbox
   | SandboxRegistry;
 
 export const browserLiveDependencies: Effect.Effect<
@@ -42,10 +41,7 @@ export const browserLiveDependencies: Effect.Effect<
   const run = <A, E>(effect: Effect.Effect<A, E, BrowserLiveServices>) =>
     Effect.provideContext(effect, context);
 
-  const sandbox = yield* Sandbox;
-
-  const browser = agentBrowserOver(
-    sandbox,
+  const browser = agentBrowserPlaced(
     proxiedCdpDialer,
     yield* AgentImage,
     yield* Effect.context<DatabaseServices | SandboxRegistry>(),
@@ -83,7 +79,7 @@ export const browserLiveDependencies: Effect.Effect<
     holdSandbox: (sessionId, holder) =>
       run(
         Effect.asVoid(
-          withRecordedSandbox(sessionId, (sandboxName) =>
+          withPlacedRecordedSandbox(sessionId, (sandboxName) =>
             recordedSandboxBeat(sandboxName, { kind: AGENT_SANDBOX_BEAT_KIND.VIEW, holder }),
           ),
         ),

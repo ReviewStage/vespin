@@ -31,7 +31,7 @@ import {
   type ModelProvider,
 } from "@repo/features/models-wire";
 import { catchAllButInterrupt, causeKind } from "@repo/runtime/effect";
-import type { Sandbox, SandboxRegistry } from "@repo/sandbox";
+import type { SandboxRegistry } from "@repo/sandbox";
 import { Clock, Duration, Effect, Option, Result, Schedule } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { AutomationCadence } from "../automations/automation-cadence.js";
@@ -167,11 +167,7 @@ const checkInMade = /* @__PURE__ */ Effect.fnUntraced(function* (
   );
 });
 
-export type ChiefOfStaffServices =
-  | DatabaseServices
-  | HttpClient.HttpClient
-  | Sandbox
-  | SandboxRegistry;
+export type ChiefOfStaffServices = DatabaseServices | HttpClient.HttpClient | SandboxRegistry;
 
 export function chiefOfStaffEnsured(
   membership: WorkspaceMembership,

@@ -35,7 +35,8 @@ const UNREACHED = Layer.mergeAll(
   }),
   Layer.mock(SandboxRegistry)({
     deploymentDefault: SANDBOX_PROVIDER.VERCEL,
-    cloudProviders: [],
+    namespace: "",
+    cloudProviders: [SANDBOX_PROVIDER.VERCEL],
     entry: () => undefined,
   }),
   Layer.succeed(
