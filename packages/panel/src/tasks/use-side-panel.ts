@@ -1868,7 +1868,7 @@ export function useSidePanel(
 
       if (here.current.stop !== at.stop) restore();
     };
-  }, [restoring, stage, keptOn, stop]);
+  }, [restoring, stage, keptOn, stop, holding.standing]);
 
   const shells = useOwnedShells(useContext(TerminalsContext).held, useWindowAccount());
 

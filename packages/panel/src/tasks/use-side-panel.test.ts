@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { fileTab, pageTab } from "@repo/ui/tab-strip-model";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, test } from "vitest";
+import { afterEach, test, vi } from "vitest";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { type OpenTask, type SidePanelControl, useSidePanel } from "./use-side-panel.js";
 
@@ -16,6 +16,8 @@ const MISSING = ".sandbox/agent.env";
 const SHARED_KEY = "app.sidePanel";
 const OTHER_WIDTH = 612;
 const NEXT = "task-next";
+const UNRECORDED = "task-unrecorded";
+const SIDE_WIDTH = 400;
 
 afterEach(() => {
   document.body.innerHTML = "";
@@ -232,5 +234,56 @@ test("A page carried as the window leaves a task it just returned to stays open 
   });
 
   assert.equal(panel?.open, true);
+  act(() => root.unmount());
+});
+
+test("A task with no panel record of its own opens at the width the task before it was drawn at, after quick switches", () => {
+  let panel: SidePanelControl | undefined;
+  let frames: FrameRequestCallback[] = [];
+
+  vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((frame) => {
+    frames.push(frame);
+
+    return frames.length;
+  });
+
+  vi.spyOn(globalThis, "cancelAnimationFrame").mockImplementation(() => undefined);
+
+  const paint = () => {
+    for (let pass = 0; pass < 3; pass++) {
+      const due = frames;
+      frames = [];
+      act(() => {
+        for (const frame of due) frame(0);
+      });
+    }
+  };
+
+  function Probe({ task }: { task: OpenTask }): null {
+    panel = useSidePanel(undefined, task, undefined, [], [PAGE]);
+
+    return null;
+  }
+
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  const stand = (id: string) =>
+    act(() => root.render(createElement(Probe, { task: { id, holds: {} } })));
+
+  stand(LINKED);
+  act(() => panel?.onOpen(pageTab(PAGE)));
+  act(() => panel?.onResize(SIDE_WIDTH));
+  paint();
+  stand(BEFORE);
+  act(() => panel?.onOpen(pageTab(PAGE)));
+  act(() => panel?.onResize(OTHER_WIDTH));
+  paint();
+  stand(NEXT);
+  stand(LINKED);
+  paint();
+  stand(UNRECORDED);
+  paint();
+
+  assert.equal(panel?.width, SIDE_WIDTH);
+  vi.restoreAllMocks();
   act(() => root.unmount());
 });
