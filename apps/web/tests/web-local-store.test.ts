@@ -99,6 +99,8 @@ const tabOpened = (on: Browser, account = ACCOUNT) =>
 const restored = (tab: { readonly queues: LocalQueues | undefined }) =>
   tab.queues === undefined ? Effect.succeed([]) : tab.queues.outbox.restored;
 
+const DRAFT = { id: "task-1", draft: "Mine.", base: "", current: "Theirs." };
+
 const queuesOf = (tab: { readonly queues: LocalQueues | undefined }) =>
   tab.queues === undefined ? Effect.die("the tab keeps no queues") : Effect.succeed(tab.queues);
 
@@ -145,12 +147,13 @@ const settled = (on: Browser, until: (names: readonly string[]) => boolean) =>
     Effect.repeat({ until, times: 100 }),
   );
 
-it.effect("deletes the account's store and its waiting writes at a sign-out", () =>
+it.effect("deletes the account's store, its waiting writes and its drafts at a sign-out", () =>
   Effect.gen(function* () {
     const on = browser();
     const tab = yield* tabOpened(on);
     yield* tab.answered(wholeAnswer([FIRST], "1"));
     yield* (yield* queuesOf(tab)).outbox.added(RENAME);
+    yield* (yield* queuesOf(tab)).drafts.kept("task-1", JSON.stringify(DRAFT));
     yield* tab.close;
 
     yield* webLocalStore(on).forget(ACCOUNT);
@@ -159,6 +162,7 @@ it.effect("deletes the account's store and its waiting writes at a sign-out", ()
     const after = yield* tabOpened(on);
     assert.equal(yield* after.loaded, undefined);
     assert.deepEqual(yield* restored(after), []);
+    assert.deepEqual(yield* (yield* queuesOf(after)).drafts.restored, []);
   }),
 );
 
@@ -339,7 +343,7 @@ it.effect(
 );
 
 it.effect(
-  "lays the writer tab's waiting writes and refused messages back after its reload, and never in a tab that reads beside it",
+  "lays the writer tab's waiting writes, refused messages and drafts back after its reload, and never in a tab that reads beside it",
   () =>
     Effect.gen(function* () {
       const on = browser();
@@ -351,6 +355,7 @@ it.effect(
       yield* kept.outbox.added(RENAME);
       yield* kept.outbox.added(RENAME);
       yield* kept.refused.keep([refusedMessage]);
+      assert.equal(yield* kept.drafts.kept("task-1", JSON.stringify(DRAFT)), true);
 
       assert.equal(reader.queues, undefined);
 
@@ -359,6 +364,7 @@ it.effect(
       const laidBack = yield* queuesOf(reloaded);
       assert.deepEqual(yield* laidBack.outbox.restored, [RENAME]);
       assert.deepEqual(yield* laidBack.refused.kept, [refusedMessage]);
+      assert.deepEqual(yield* laidBack.drafts.restored, [DRAFT]);
       assert.deepEqual(yield* restored(yield* tabOpened(on)), []);
 
       yield* laidBack.outbox.removed(RENAME);

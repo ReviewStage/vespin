@@ -497,6 +497,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         held,
         keptPageVersions: held,
         syncs: switches.on,
+        drafts: local?.drafts,
         client: new HostedTaskClient({
           serviceBaseUrl: kernel.hostedServiceBaseUrl,
           credential: account.credential,
@@ -848,6 +849,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         keeps: switches.keeps,
       });
 
+      yield* tasks.draftsOpened;
       yield* pool.requeue(waiting, [...tasks.queueable, ...agents.queueable()]);
     });
 
@@ -855,6 +857,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       yield* pool.letGoQueued;
       yield* agents.refused.forgotten;
       offlineRefused.clear();
+      yield* tasks.draftsForgotten;
       yield* Effect.provideContext(forgetRetiredEntityFile(kernel.stateRoot), fileSystemContext);
 
       if (local !== undefined) yield* local.forget;

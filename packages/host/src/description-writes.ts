@@ -45,7 +45,7 @@ export interface DescriptionWritesDependencies {
     key: string | undefined,
   ) => Effect.Effect<TaskCallResult<DescriptionEditAnswer, EditFailure>>;
   readonly saved: (task: Task, txid: string | undefined) => Effect.Effect<void>;
-  readonly conflicted: (draft: DescriptionDraft) => Effect.Effect<void>;
+  readonly conflicted: (draft: DescriptionDraft) => Effect.Effect<boolean>;
   readonly reread: (taskId: string) => Effect.Effect<Task | undefined>;
   readonly restore: (
     taskId: string,
@@ -154,9 +154,12 @@ export function descriptionWrites(dependencies: DescriptionWritesDependencies) {
           if ("conflict" in answer) {
             const refused = { refused: { conflict: answer.conflict } };
 
-            return waited
-              ? Effect.as(dependencies.conflicted(draftOf(taskId, edit, answer.conflict)), refused)
-              : Effect.succeed(refused);
+            if (!waited) return Effect.succeed(refused);
+
+            return Effect.map(
+              dependencies.conflicted(draftOf(taskId, edit, answer.conflict)),
+              (kept): EditWritten => (kept ? refused : { refused: UNANSWERED, unanswered: true }),
+            );
           }
 
           if ("refused" in answer) return Effect.succeed({ refused: { failure: answer.refused } });

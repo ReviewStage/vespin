@@ -32,16 +32,16 @@ interface Stood {
   readonly rows: HeldRows<Task, FieldChange<Task>>;
 }
 
-export function loadedFromDisk<Row extends { readonly id: string }>(
-  collection: RowCollection<Row, string>,
-  id: string,
-): Effect.Effect<Row | undefined> {
+function loadedFromDisk(
+  collection: RowCollection<Task, string>,
+  taskId: string,
+): Effect.Effect<Task | undefined> {
   return Effect.scoped(
     Effect.gen(function* () {
       const query = yield* Effect.acquireRelease(
         Effect.sync(() =>
           createLiveQueryCollection({
-            query: (q) => q.from({ row: collection }).where(({ row }) => eq(row.id, id)),
+            query: (q) => q.from({ task: collection }).where(({ task }) => eq(task.id, taskId)),
             startSync: true,
             gcTime: 0,
           }),
@@ -52,7 +52,7 @@ export function loadedFromDisk<Row extends { readonly id: string }>(
       yield* Effect.promise(() => query.preload());
       const [found] = query.toArray;
 
-      return found === undefined ? undefined : rowOf<Row, object>(found);
+      return found === undefined ? undefined : rowOf<Task, object>(found);
     }),
   );
 }

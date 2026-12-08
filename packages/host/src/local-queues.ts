@@ -5,6 +5,7 @@ import type { LocalDatabaseConnection } from "./local-database.js";
 export const LOCAL_QUEUE = {
   OUTBOX: "outbox",
   REFUSED: "refused",
+  DRAFT: "draft",
 } as const;
 
 export type LocalQueue = (typeof LOCAL_QUEUE)[keyof typeof LOCAL_QUEUE];
@@ -50,6 +51,10 @@ const refusedRowSchema = Schema.Struct({ entry: Schema.fromJsonString(Schema.Unk
 
 const refusedTextSchema = Schema.Struct({ entry: Schema.String });
 
+const draftRowSchema = Schema.Struct({ draft: Schema.fromJsonString(Schema.Unknown) });
+
+const decodeDraftRows = Schema.decodeUnknownSync(Schema.Array(draftRowSchema));
+
 const decodeOutboxRows = Schema.decodeUnknownSync(Schema.Array(outboxRowSchema));
 const decodeRefusedRows = Schema.decodeUnknownSync(Schema.Array(refusedRowSchema));
 const decodeRefusedTexts = Schema.decodeUnknownSync(Schema.Array(refusedTextSchema));
@@ -61,6 +66,12 @@ export interface LocalOutbox extends OutboxStore {
 export interface LocalRefused {
   readonly keep: (entries: readonly unknown[]) => Effect.Effect<void>;
   readonly kept: Effect.Effect<readonly unknown[], LocalQueueReadFailed>;
+}
+
+export interface LocalDrafts {
+  readonly kept: (taskId: string, json: string) => Effect.Effect<boolean>;
+  readonly settled: (taskId: string) => Effect.Effect<void>;
+  readonly restored: Effect.Effect<readonly unknown[], LocalQueueReadFailed>;
 }
 
 export function localOutbox(connection: LocalDatabaseConnection): LocalOutbox {
@@ -136,6 +147,36 @@ export function localRefused(connection: LocalDatabaseConnection): LocalRefused 
           (row) => row.entry,
         ),
       catch: (cause) => new LocalQueueReadFailed({ queue: LOCAL_QUEUE.REFUSED, cause }),
+    }),
+  };
+}
+
+export function localDrafts(connection: LocalDatabaseConnection): LocalDrafts {
+  return {
+    kept: (taskId, json) =>
+      Effect.try(() =>
+        connection
+          .prepare("INSERT OR REPLACE INTO draft (task, draft) VALUES (?, ?)")
+          .run(taskId, json),
+      ).pipe(
+        Effect.as(true),
+        Effect.catch((failure) =>
+          Effect.as(
+            Effect.logWarning(`the local ${LOCAL_QUEUE.DRAFT} was not written: ${failure._tag}`),
+            false,
+          ),
+        ),
+      ),
+    settled: (taskId) =>
+      committed(LOCAL_QUEUE.DRAFT, () =>
+        connection.prepare("DELETE FROM draft WHERE task = ?").run(taskId),
+      ),
+    restored: Effect.try({
+      try: () =>
+        decodeDraftRows(connection.prepare("SELECT draft FROM draft").all()).map(
+          (row) => row.draft,
+        ),
+      catch: (cause) => new LocalQueueReadFailed({ queue: LOCAL_QUEUE.DRAFT, cause }),
     }),
   };
 }
