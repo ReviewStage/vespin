@@ -1,0 +1,134 @@
+221 18.128333  How should I get started? I can look|through ada/relay and ada/ledger and|suggest a few Managers for your team,|
+224 18.180000  How should I get started? I can look|through ada/relay and ada/ledger ano|suggest a few Managers for your team,|
+225 18.203333  How should I get started? I can look|through ada/relay and ada/ledger and|suggest a few Managers for your team,|
+226 18.216667  How should I get started? | can look|through ada/relay and ada/ledger and|suggest a few Managers for your team,|
+227 18.233333  How should I get started? I can look|through ada/relay and ada/ledger and|suggest a few Managers for your team,|
+262 28.781667  nd the wi|lld teamr|How should I get started? I can loc|through ada/relay and ada/ledger|suggest a few Managers for your t|
+264 28.791667  nd the w|lld teamr|How should I get started? I can loc|through ada/relay and ada/ledger|suggest a few Managers for your t|
+265 28.806667  Send the weekly|Build teammate i|How should I get started?|through ada/relay and ada|suggest a few Managers fo|
+266 28.816667  Send the weekly dige|Build teammate invit:|How should I get sta|through ada/relay a|suggest a few Mana|
+267 28.835000  Send the weekly digest|Build teammate invitatio|How should I|through ada/r|suggest a few|
+268 28.845000  Send the weekly digest|Build teammate invitatio|suggest a few|hand some wo|in on what's ir|
+269 28.853333  Send the weekly digest|Build teammate invitations|suggest|hand son|in on wha|
+271 28.871667  Send the weekly digest|Build teammate invitations|sugg|hand|in on|
+273 28.888333  Send the weekly digest|Build teammate invitations|Su|ha|in|
+274 28.906667  Send the weekly digest|2|Build teammate invitations|
+275 28.916667  Send the weekly digest|Build teammate invitations|2|
+278 28.938333  Send the weekly digest|Build teammate invitations|
+280 28.953333  Send the weekly digest|4r|Build teammate invitations|30|
+282 28.968333  Send the weekly digest|Build teammate invitations|2|4h|3d|
+283 28.985000  Send the weekly digest|4h|Build teammate invitations|3d|
+288 29.021667  Send the weekly digest|4h|Build teammate invitations|Зd|
+289 29.026667  Send the weekly digest|4h|Build teammate invitations|3d|
+290 29.038333  Send the weekly digest|2|4h|Build teammate invitations|За|
+291 29.055000  Send the weekly digest|2|4h|Build teammate invitations|З0|
+292 29.060000  Send the weekly digest|2|4h|Build teammate invitations|30|
+293 29.071667  Send the weekly digest|2|4h|Build teammate invitations|3d|
+295 29.088333  Send the weekly digest|4h|Build teammate invitations|3d|
+297 29.105000  Send the weekly digest|4h|Build teammate invitations|За|
+299 29.123333  Send the weekly digest|4h|Build teammate invitations|
+300 29.130000  Send the weekly digest|4h|Build teammate invitations|30|
+303 29.171667  Send the weekly digest|4h|Build teammate invitations|З0|
+307 29.205000  Send the weekly digest|4h|Build teammate invitations|Зd|
+312 29.260000  Send the weekly digest|4h|Build teammate invitations|З0|
+319 29.351667  Send the weekly digest|4h|Build teammate invitations|3d|
+348 30.275000  Send the weekly digest|4h|Build teammate invitations|30|
+353 37.756667  Send the weekly digest|2|4h|Build teammate invitations|3d|
+354 37.773333  Send the weekly digest|2|4h|Build teammate invitations|7|30|
+355 37.788333  Send the weekly digest|2|4h|Build teammate invitations|30|
+356 37.806667  Send the weekly digest|2|4h|Build teammate invitations|
+358 37.841667  Send the weekly digest|2|4h|Build teammate invitations|7|З0|
+359 37.858333  Send the weekly digest|2|4h|Build teammate invitations|З0|
+360 37.873333  Send the weekly digest|2|4h|Build teammate invitations|30|
+362 37.906667  Send the weekly digest|2|4h|Build teammate invitations|7|30|
+363 37.913333  
+380 38.170000  Ideas|
+465 40.828333  Ideas|+ Add task|
+468 40.866667  + Add task|
+476 40.928333  
+481 40.956667  88 Experiments|
+484 40.986667  Experiments|
+496 41.060000  Experiments|+ Add task|
+501 41.095000  + Add task|
+509 41.155000  
+520 41.223333  Launch 1|
+526 41.273333  Launch 1|v|
+528 41.288333  Launch 1|
+531 41.310000  Launch 1|Launch checklist|• 7h|
+538 41.356667  Launch checklist|• 7h|
+546 41.408333  Launch checklist|+ Add task|• 7h|
+553 41.500000  + Add task|
+566 41.621667  
+576 41.796667  relay 2|
+595 42.105000  relay 2|7 01/2 ::: 4m|
+596 42.121667  relay 2|7|
+597 42.138333  relay 2|Teammate invitations 1 O 1/2 "": 4m ›|
+598 42.155000  relay 2|Teammate invitations|• 1/2 :.: 4m >|
+599 42.171667  relay 2|Teammate invitations|7|• 1/2 :.. 4m >|
+600 42.188333  relay 2|Teammate invitations|7|O1/2 :: 4m|>|
+601 42.205000  relay 2|Teammate invitations|7|O 1/2 :.: 4m|
+602 42.221667  relay 2|Teammate invitations|7 O1/2 :|.: 4m|
+603 42.238333  relay 2|Teammate invitations|7O1/2 :": 4m >|
+604 42.256667  relay 2|Teammate invitations|7 O1/2 ::: 4m|
+605 42.271667  relay 2|Teammate invitations|1 01/2 :: 4m|
+606 42.288333  relay 2|Teammate invitations|7] O1/2 ::: 4m|>|
+607 42.305000  relay 2|Teammate invitations|7 O1/2 :: 4m >|
+608 42.321667  relay 2|Teammate invitations|U O1/2 :" 4m >|
+609 42.336667  relay 2|Teammate invitations|7|•1/2 : 4m|
+610 42.353333  relay 2|Teammate invitations|7] O1/2 ::: 4m|>|
+611 42.371667  relay 2|Teammate invitations|7|O1/2 :.: 4m|>|
+612 42.388333  relay 2|Teammate invitations|7|O 1/2 :.: 4m|>|
+613 42.405000  Teammate invitations|7|• 1/2 :.: 4m|
+615 42.438333  Teammate invitations|7|• 1/2 ..: 4m|
+616 42.453333  Teammate invitations|• 1/2 :.: 4m|
+617 42.470000  Teammate invitations|7 O1/2 ::: 4m|
+618 42.488333  Teammate invitations|7|• 1/2 :.: 4m|
+619 42.505000  Teammate invitations|7|• 1/2 ..: 4m|
+620 42.521667  Teammate invitations|• 1/2 :.: 4m|>|
+621 42.538333  Teammate invitations|7|• 1/2 :.: 4m|
+622 42.555000  Teammate invitations|7|• 1/2 :.: 4m|>|
+623 42.571667  Teammate invitations|7|• 1/2 :.: 4m|
+624 42.588333  Teammate invitations|7|O1/2 :: 4m|>|
+625 42.605000  Teammate invitations|1 01/2 ::: 4m|
+626 42.621667  Teammate invitations|7|O 1/2 :.: 4m|
+627 42.638333  Teammate invitations|7|O 1/2 :: 4m|>|
+628 42.655000  Teammate invitations|701/2:|: 4m|
+629 42.671667  Teammate invitations|• 1/2 :|.: 4m|
+630 42.688333  Teammate invitations|7 O 1/2 :: 4m|>|
+631 42.705000  Teammate invitations|7 O1/2 !: 4m|
+632 42.721667  Teammate invitations|7 0 1/2 ::: 4m|
+633 42.738333  Teammate invitations|1 01/2 :: 4m|
+634 42.755000  Teammate invitations|7 01/2 :": 4m >|
+635 42.771667  Teammate invitations|7 0 1/2 ::: 4m|
+636 42.788333  Teammate invitations|1 01/2 :: 4m|
+637 42.805000  Teammate invitations|1 0 1/2 ::: 4m|
+638 42.821667  Teammate invitations|7 O1/2 :: 4m|
+639 42.840000  Teammate invitations|7|• 1/2 :: 4m|>|
+640 42.855000  Teammate invitations|7|O 1/2 :: 4m|
+641 42.871667  Teammate invitations|7|O 1/2 :.: 4m|>|
+642 42.888333  Teammate invitations|7 O1/2 :: 4m >|
+643 42.905000  Teammate invitations|7 O 1/2 ":: 4m >|
+644 42.921667  Teammate invitations|1 O 1/2 :: 4m >|
+645 42.938333  Teammate invitations|7 O1/2 ": 4m >|
+646 42.971667  Teammate invitations|7 O 1/2 :: 4m >|
+647 42.988333  Teammate invitations|7|• 1/2 :: 4m|
+648 43.005000  Teammate invitations|7 O1/2 :: 4m >|
+649 43.038333  Teammate invitations|7 O 1/2 ::: 4m >|
+650 43.055000  Teammate invitations|7 O1/2 :: 4m >|
+651 43.088333  Teammate invitations|U O1/2 :: 4m >|
+652 43.105000  Teammate invitations 7 0 1/2 :: 4m ›|
+653 43.138333  Teammate invitations|1 01/2 :: 4m|>|
+654 43.171667  Teammate invitations|7|O 1/2 :.: 4m|>|
+655 43.205000  Teammate invitations|7|O1/2 :.: 4m|
+658 44.301667  Teammate invitations|7|| O 1/2 :.: 4m|
+659 44.363333  Teammate invitations|7] O1/2 ::: 4m|
+660 44.428333  Teammate invitations|} O1/2 :" 4m >|
+661 44.483333  Teammate invitations|J O1/2 :" 4m >|
+662 44.540000  Teammate invitations € 7 01/2 4m ›|
+663 47.578333  Teammate invitations|J O1/2 :" 4m >|
+664 50.615000  Teammate invitations € 7 01/2 4m ›|
+665 53.650000  Teammate invitations|J O1/2 :" 4m >|
+666 56.680000  Teammate invitations € 7 01/2 4m ›|
+667 59.728333  Teammate invitations|J O1/2 :" 4m >|
+668 62.756667  Teammate invitations € 7 01/2 4m ›|
+669 65.833333  Teammate invitations|J O1/2 :" 4m >|
