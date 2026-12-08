@@ -549,13 +549,13 @@ type AttentionGroups = ReadonlyMap<string, readonly InboxRow[]>;
 
 const NO_ATTENTION: AttentionGroups = new Map();
 
-function attentionRowsOf(state: AppState, readerId: string | undefined) {
+function attentionReadOf(state: AppState, readerId: string | undefined) {
   return readerId === undefined
     ? undefined
-    : state[LIVE_READ.POOL_ROWS][POOL_KIND.INBOX_THREAD]?.[POOL_INDEX.ATTENTION]?.[readerId]?.rows;
+    : state[LIVE_READ.POOL_ROWS][POOL_KIND.INBOX_THREAD]?.[POOL_INDEX.ATTENTION]?.[readerId];
 }
 
-function attentionKeptThroughFailure(): (state: AppState) => AttentionGroups | undefined {
+export function inboxAttentionSelect(): (state: AppState) => AttentionGroups | undefined {
   let counted: { readonly readerId: string; readonly groups: AttentionGroups } | undefined;
 
   return memoizedSelect(
@@ -565,25 +565,25 @@ function attentionKeptThroughFailure(): (state: AppState) => AttentionGroups | u
       return [
         readerId,
         state[LIVE_READ.INBOX_ITEMS].stored === true,
-        attentionRowsOf(state, readerId),
+        attentionReadOf(state, readerId),
       ];
     },
-    (readerId, stored, rows): AttentionGroups | undefined => {
+    (readerId, stored, read): AttentionGroups | undefined => {
       if (readerId === undefined || !stored) {
         counted = undefined;
 
         return undefined;
       }
 
-      if (rows === undefined) return counted?.readerId === readerId ? counted.groups : NO_ATTENTION;
-      counted = { readerId, groups: attentionByHolder(rows) };
+      if (counted?.readerId !== readerId || read === undefined) counted = undefined;
+
+      if (read?.rows === undefined) return counted?.groups ?? NO_ATTENTION;
+      counted = { readerId, groups: attentionByHolder(read.rows) };
 
       return counted.groups;
     },
   );
 }
-
-export const selectInboxAttention = attentionKeptThroughFailure();
 
 const NO_OLDER: AppInboxItems = { [INBOX_SCOPE_KIND.TASK]: {} };
 

@@ -16,8 +16,8 @@ import {
 } from "../agent-notices.js";
 import { type AppState, type AppTranscripts, OWN_TRANSCRIPT } from "../app-state.js";
 import {
+  inboxAttentionSelect,
   memoizedSelect,
-  selectInboxAttention,
   selectInboxHoldings,
   selectInboxOn,
   selectInboxReader,
@@ -83,42 +83,46 @@ function selectFeedBadged(state: AppState): boolean {
   return selectInboxReader(state) !== undefined && selectInboxOn(state);
 }
 
-const selectFeedCounted = memoizedSelect(
-  (state: AppState) => [
-    selectInboxReader(state),
-    selectFeedBadged(state),
-    selectInboxHoldings(state),
-    selectInboxAttention(state),
-    state[LIVE_READ.MANAGER_THREADS],
-  ],
-  (readerId, on, holdings, attention, threads): Omit<InboxFeedCounted, "agents"> | undefined => {
-    if (readerId === undefined || !on) return undefined;
+function feedCountedSelect() {
+  const selectAttention = inboxAttentionSelect();
 
-    if (attention !== undefined) {
+  return memoizedSelect(
+    (state: AppState) => [
+      selectInboxReader(state),
+      selectFeedBadged(state),
+      selectInboxHoldings(state),
+      selectAttention(state),
+      state[LIVE_READ.MANAGER_THREADS],
+    ],
+    (readerId, on, holdings, attention, threads): Omit<InboxFeedCounted, "agents"> | undefined => {
+      if (readerId === undefined || !on) return undefined;
+
+      if (attention !== undefined) {
+        return {
+          groups: [...attention].map(([holder, items]) => ({ holder, items })),
+          threads: threads[readerId]?.rows?.threads ?? NONE,
+          readerId,
+        };
+      }
+
+      const onTasks = holdings.tasks.map(({ taskId }) => ({
+        holder: taskId,
+        items: inboxRowsOf(holdings.read.get(taskId) ?? NONE),
+      }));
+
+      const onAgents = Object.entries(holdings.agents).map(([agentId, items]) => ({
+        holder: agentId,
+        items: inboxRowsOf(items),
+      }));
+
       return {
-        groups: [...attention].map(([holder, items]) => ({ holder, items })),
+        groups: [...onTasks, ...onAgents],
         threads: threads[readerId]?.rows?.threads ?? NONE,
         readerId,
       };
-    }
-
-    const onTasks = holdings.tasks.map(({ taskId }) => ({
-      holder: taskId,
-      items: inboxRowsOf(holdings.read.get(taskId) ?? NONE),
-    }));
-
-    const onAgents = Object.entries(holdings.agents).map(([agentId, items]) => ({
-      holder: agentId,
-      items: inboxRowsOf(items),
-    }));
-
-    return {
-      groups: [...onTasks, ...onAgents],
-      threads: threads[readerId]?.rows?.threads ?? NONE,
-      readerId,
-    };
-  },
-);
+    },
+  );
+}
 
 function sameAgents(one: readonly ListedAgent[], other: readonly ListedAgent[]): boolean {
   return one.length === other.length && one.every((agent, at) => agent === other[at]);
@@ -232,7 +236,7 @@ export const linkClientNotices = /* @__PURE__ */ Effect.fn("client/linkClientNot
   );
 
   const feedCounted = Stream.changesWith(
-    Stream.map(state.changes, selectFeedCounted),
+    Stream.map(state.changes, feedCountedSelect()),
     (one, other) => one === other,
   );
 
