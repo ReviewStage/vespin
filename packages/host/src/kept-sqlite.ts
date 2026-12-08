@@ -52,6 +52,16 @@ function bound(params: readonly unknown[]): readonly SqliteValue[] {
   return params as readonly SqliteValue[];
 }
 
+function requeued(opening: Set<string>, recorded: readonly string[]): void {
+  const newer = [...opening];
+  opening.clear();
+
+  for (const name of [...recorded, ...newer]) {
+    opening.delete(name);
+    opening.add(name);
+  }
+}
+
 function queuedSqliteDriver(primitives: SqlitePrimitives, opening: Set<string>): SQLiteDriver {
   let queue: Promise<unknown> = Promise.resolve();
   let savepoints = 0;
@@ -104,9 +114,8 @@ function queuedSqliteDriver(primitives: SqlitePrimitives, opening: Set<string>):
 
           return result;
         } catch (cause) {
+          requeued(opening, recorded);
           await primitives.exec("ROLLBACK");
-
-          for (const name of recorded) opening.add(name);
           throw cause;
         }
       }),
@@ -196,8 +205,11 @@ export async function keptSqliteStore(
       return Promise.resolve();
     },
     close: () =>
-      (opening.size === 0 ? Promise.resolve() : driver.transaction(() => Promise.resolve()))
-        .then(() => driver.exec("PRAGMA optimize"))
+      driver
+        .exec("PRAGMA optimize")
+        .finally(() =>
+          opening.size === 0 ? undefined : driver.transaction(() => Promise.resolve()),
+        )
         .then(primitives.close, primitives.close),
   };
 }
