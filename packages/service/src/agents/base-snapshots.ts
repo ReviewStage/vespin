@@ -9,6 +9,7 @@ import {
   baseSnapshotBuilt,
   baseSnapshotExpired,
   claimBaseSnapshotBuild,
+  type ReadyBaseSnapshot,
   readyBaseSnapshotFor,
 } from "@repo/database/models/base-snapshots";
 import { causeKind, failureKind } from "@repo/runtime/effect";
@@ -36,6 +37,7 @@ import {
   Layer,
   Option,
   Predicate,
+  Ref,
   Result,
   Schedule,
   Schema,
@@ -91,6 +93,10 @@ const BASE_UNREAD = "the base snapshot could not be read";
 
 const BUILD_REFUSED = "the sandbox image could not be built";
 
+const PUBLISH_OUTCOME = { REJECTED: "rejected", UNCONFIRMED: "unconfirmed" } as const;
+
+type PublishOutcome = (typeof PUBLISH_OUTCOME)[keyof typeof PUBLISH_OUTCOME];
+
 const buildMessageSchema = Schema.Struct({ provisionHash: Schema.String, vcpus: Schema.Number });
 
 type BaseSnapshotMessage = typeof buildMessageSchema.Type;
@@ -98,13 +104,19 @@ type BaseSnapshotMessage = typeof buildMessageSchema.Type;
 const decodeBuildMessage = Schema.decodeUnknownEffect(buildMessageSchema);
 
 class BaseSnapshotNotPublished extends Data.TaggedError("BaseSnapshotNotPublished")<{
+  readonly outcome: PublishOutcome;
   readonly reason: string;
 }> {}
+
+interface BaseSnapshotPublication {
+  readonly message: BaseSnapshotMessage;
+  readonly idempotencyKey: string;
+}
 
 type QueueSend = (
   topic: string,
   message: BaseSnapshotMessage,
-  options: { readonly retentionSeconds: number },
+  options: { readonly idempotencyKey: string; readonly retentionSeconds: number },
 ) => Promise<{ readonly messageId: string | null }>;
 
 class BaseSnapshotUnprovisioned extends Data.TaggedError("BaseSnapshotUnprovisioned")<{
@@ -116,7 +128,7 @@ class BaseSnapshotUnprovisioned extends Data.TaggedError("BaseSnapshotUnprovisio
 
 interface BaseSnapshotBuildsService {
   readonly publish: (
-    message: BaseSnapshotMessage,
+    publication: BaseSnapshotPublication,
   ) => Effect.Effect<string | undefined, BaseSnapshotNotPublished, BaseSnapshotBuildServices>;
 }
 
@@ -132,6 +144,25 @@ function buildSandboxName(key: BaseSnapshotKey, claimedAt: Date): string {
     .digest("hex");
 
   return `${BUILD_SANDBOX.PREFIX}${digest.slice(0, BUILD_SANDBOX.DIGEST)}`;
+}
+
+function publicationOf(
+  key: BaseSnapshotKey,
+  generation: Option.Option<Date>,
+): BaseSnapshotPublication {
+  const idempotencyKey = createHash("sha256")
+    .update(key.provider)
+    .update("\0")
+    .update(key.namespace)
+    .update("\0")
+    .update(key.provisionHash)
+    .update("\0")
+    .update(String(key.vcpus))
+    .update("\0")
+    .update(Option.match(generation, { onNone: () => "", onSome: (at) => String(at.getTime()) }))
+    .digest("hex");
+
+  return { message: { provisionHash: key.provisionHash, vcpus: key.vcpus }, idempotencyKey };
 }
 
 const keyFor = (provision: Provision, vcpus: number | undefined) =>
@@ -311,21 +342,33 @@ const consumeBaseSnapshotBuild = (
     Effect.annotateLogs({ provisionHash: message.provisionHash, vcpus: message.vcpus }),
   );
 
-const queuedPublish = (sending: QueueSend) => (message: BaseSnapshotMessage) =>
-  Effect.tryPromise({
-    try: () =>
-      sending(BASE_SNAPSHOT_BUILD.TOPIC, message, {
-        retentionSeconds: Math.ceil(Duration.toSeconds(BASE_SNAPSHOT_BUILD.RETENTION)),
-      }),
-    catch: (failure) => new BaseSnapshotNotPublished({ reason: failureKind(failure) }),
-  }).pipe(
-    Effect.timeoutOption(BASE_SNAPSHOT_BUILD.PUBLISH_WAIT),
-    Effect.flatMap((sent) =>
-      Option.isSome(sent)
-        ? Effect.succeed(sent.value.messageId ?? undefined)
-        : Effect.fail(new BaseSnapshotNotPublished({ reason: "outlasted its bound" })),
-    ),
-  );
+const queuedPublish =
+  (sending: QueueSend) =>
+  ({ message, idempotencyKey }: BaseSnapshotPublication) =>
+    Effect.tryPromise({
+      try: () =>
+        sending(BASE_SNAPSHOT_BUILD.TOPIC, message, {
+          idempotencyKey,
+          retentionSeconds: Math.ceil(Duration.toSeconds(BASE_SNAPSHOT_BUILD.RETENTION)),
+        }),
+      catch: (failure) =>
+        new BaseSnapshotNotPublished({
+          outcome: PUBLISH_OUTCOME.REJECTED,
+          reason: failureKind(failure),
+        }),
+    }).pipe(
+      Effect.timeoutOption(BASE_SNAPSHOT_BUILD.PUBLISH_WAIT),
+      Effect.flatMap((sent) =>
+        Option.isSome(sent)
+          ? Effect.succeed(sent.value.messageId ?? undefined)
+          : Effect.fail(
+              new BaseSnapshotNotPublished({
+                outcome: PUBLISH_OUTCOME.UNCONFIRMED,
+                reason: "outlasted its bound",
+              }),
+            ),
+      ),
+    );
 
 const deliveredInProcess = (message: BaseSnapshotMessage) =>
   consumeBaseSnapshotBuild(message).pipe(
@@ -336,9 +379,9 @@ const deliveredInProcess = (message: BaseSnapshotMessage) =>
     ),
   );
 
-const inProcessPublish = (
-  message: BaseSnapshotMessage,
-): Effect.Effect<string | undefined, never, BaseSnapshotBuildServices> =>
+const inProcessPublish = ({
+  message,
+}: BaseSnapshotPublication): Effect.Effect<string | undefined, never, BaseSnapshotBuildServices> =>
   Effect.gen(function* () {
     const services = yield* Effect.context<BaseSnapshotBuildServices>();
     yield* Effect.forkDetach(deliveredInProcess(message).pipe(Effect.provideContext(services)));
@@ -406,53 +449,117 @@ const notReady = (build: Option.Option<BaseSnapshotBuild>, now: Date) =>
     });
   });
 
-const buildPublished = (message: BaseSnapshotMessage) =>
-  Effect.flatMap(BaseSnapshotBuilds, (builds) => builds.publish(message)).pipe(
-    Effect.retry({
-      schedule: Schedule.spaced(BASE_SNAPSHOT_BUILD.PUBLISH_RETRY.SPACED),
-      times: BASE_SNAPSHOT_BUILD.PUBLISH_RETRY.TIMES,
+const generationOf = (build: Option.Option<BaseSnapshotBuild>) =>
+  Option.map(build, ({ updatedAt }) => updatedAt);
+
+const notPublishedLogged = (failure: BaseSnapshotNotPublished, unconfirmed: boolean) =>
+  unconfirmed
+    ? Effect.logError(
+        `a base snapshot build's publish was unconfirmed after its retries: ${failure.reason}; it may still land under its idempotency key, and the next open publishes it again`,
+      )
+    : Effect.logError(
+        `a base snapshot build was rejected by its queue after its retries: ${failure.reason}; the next open publishes it again`,
+      );
+
+const buildPublished = (publication: BaseSnapshotPublication) =>
+  Effect.gen(function* () {
+    const builds = yield* BaseSnapshotBuilds;
+    const unconfirmed = yield* Ref.make(false);
+
+    const sent = yield* builds.publish(publication).pipe(
+      Effect.tapError((failure) =>
+        failure.outcome === PUBLISH_OUTCOME.UNCONFIRMED ? Ref.set(unconfirmed, true) : Effect.void,
+      ),
+      Effect.retry({
+        schedule: Schedule.spaced(BASE_SNAPSHOT_BUILD.PUBLISH_RETRY.SPACED),
+        times: BASE_SNAPSHOT_BUILD.PUBLISH_RETRY.TIMES,
+      }),
+      Effect.result,
+    );
+
+    if (Result.isFailure(sent))
+      return yield* notPublishedLogged(sent.failure, yield* Ref.get(unconfirmed));
+
+    yield* Effect.logInfo(
+      sent.success === undefined
+        ? "a base snapshot build was handed to this process"
+        : `a base snapshot build was published as message ${sent.success}`,
+    );
+  }).pipe(
+    Effect.annotateLogs({
+      provisionHash: publication.message.provisionHash,
+      vcpus: publication.message.vcpus,
     }),
-    Effect.flatMap((messageId) =>
-      Effect.logInfo(
-        messageId === undefined
-          ? "a base snapshot build was handed to this process"
-          : `a base snapshot build was published as message ${messageId}`,
-      ),
-    ),
-    Effect.catch((failure) =>
-      Effect.logError(
-        `a base snapshot build was not published after its retries: ${failure.reason}; the next open publishes it again`,
-      ),
-    ),
-    Effect.annotateLogs({ provisionHash: message.provisionHash, vcpus: message.vcpus }),
   );
 
-const chosenBase = (provision: Provision, vcpus: number | undefined) =>
+const publishedOnceIfClaimable = (
+  key: BaseSnapshotKey,
+  build: Option.Option<BaseSnapshotBuild>,
+  now: Date,
+  published: Ref.Ref<boolean>,
+) =>
+  Effect.gen(function* () {
+    if (!claimable(build, now) || (yield* Ref.getAndSet(published, true))) return;
+
+    yield* buildPublished(publicationOf(key, generationOf(build)));
+  });
+
+const fallenBack = (
+  key: BaseSnapshotKey,
+  fallback: ReadyBaseSnapshot,
+  now: Date,
+  published: Ref.Ref<boolean>,
+) =>
+  buildOf(key).pipe(
+    Effect.matchEffect({
+      onFailure: () =>
+        Effect.logWarning(
+          "a base snapshot's own build row could not be read; the open uses an older base and publishes no build",
+        ),
+      onSuccess: (build) => publishedOnceIfClaimable(key, build, now, published),
+    }),
+    Effect.as({ snapshotId: fallback.snapshotId } satisfies AgentSnapshotSource),
+  );
+
+const chosenBase = (
+  provision: Provision,
+  vcpus: number | undefined,
+  published: Ref.Ref<boolean> | undefined,
+) =>
   Effect.gen(function* () {
     const key = yield* keyFor(provision, vcpus);
+    const once = published ?? (yield* Ref.make(false));
 
     const chosen = yield* readyBaseSnapshotFor(key).pipe(
       Effect.mapError(() => new SandboxUnavailable({ retryable: true, detail: BASE_UNREAD })),
     );
 
-    const exact = Option.filter(
-      chosen,
-      (each) => each.provisionHash === key.provisionHash && each.vcpus === key.vcpus,
-    );
-
-    if (Option.isSome(exact))
-      return { snapshotId: exact.value.snapshotId } satisfies AgentSnapshotSource;
-    const build = yield* buildOf(key);
     const now = yield* DateTime.nowAsDate;
 
-    if (claimable(build, now)) {
-      yield* buildPublished({ provisionHash: key.provisionHash, vcpus: key.vcpus });
+    if (Option.isSome(chosen)) {
+      const { provisionHash, vcpus: chosenVcpus, snapshotId } = chosen.value;
+
+      return provisionHash === key.provisionHash && chosenVcpus === key.vcpus
+        ? ({ snapshotId } satisfies AgentSnapshotSource)
+        : yield* fallenBack(key, chosen.value, now, once);
     }
 
-    if (Option.isNone(chosen)) return yield* notReady(build, now);
+    const build = yield* buildOf(key);
+    yield* publishedOnceIfClaimable(key, build, now, once);
 
-    return { snapshotId: chosen.value.snapshotId } satisfies AgentSnapshotSource;
+    return yield* notReady(build, now);
   });
+
+const expiredKeyRebuilt = (key: BaseSnapshotKey) =>
+  buildOf(key).pipe(
+    Effect.matchEffect({
+      onFailure: () =>
+        Effect.logWarning(
+          "an expired base snapshot's build row could not be read; the next open publishes its build",
+        ),
+      onSuccess: (build) => buildPublished(publicationOf(key, generationOf(build))),
+    }),
+  );
 
 const expiredRebuilt = (provision: Provision, snapshotId: string) =>
   Effect.gen(function* () {
@@ -467,7 +574,7 @@ const expiredRebuilt = (provision: Provision, snapshotId: string) =>
 
     yield* Effect.forEach(
       expired,
-      (key) => buildPublished({ provisionHash: provision.hash, vcpus: key.vcpus }),
+      (key) => expiredKeyRebuilt({ ...key, provisionHash: provision.hash }),
       { discard: true },
     );
 
@@ -486,13 +593,13 @@ export function agentImageFromDirectory(
 
       const image: AgentImageService = {
         ...files,
-        base: (vcpus) =>
+        base: (vcpus, published) =>
           Effect.flatMap(
             Effect.mapError(
               files.provision,
               () => new SandboxUnavailable({ detail: IMAGE_MISSING }),
             ),
-            (provision) => chosenBase(provision, vcpus),
+            (provision) => chosenBase(provision, vcpus, published),
           ).pipe(within),
         baseGone: (snapshotId) =>
           Effect.flatMap(files.provision, (provision) =>
@@ -503,8 +610,8 @@ export function agentImageFromDirectory(
             ),
             within,
           ),
-        fromBase: (vcpus) => (create) =>
-          Effect.flatMap(image.base(vcpus), (base) =>
+        fromBase: (vcpus, published) => (create) =>
+          Effect.flatMap(image.base(vcpus, published), (base) =>
             create(base).pipe(
               Effect.tapError((failure) =>
                 Predicate.isTagged(failure, "SnapshotGone")
