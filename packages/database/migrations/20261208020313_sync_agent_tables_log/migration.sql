@@ -128,9 +128,19 @@ DECLARE
 BEGIN
 	IF TG_OP <> 'INSERT' THEN
 		sync_topics := sync_topics || jsonb_build_array(jsonb_build_array('task', OLD."task_id"::text));
+		sync_topics := sync_topics || coalesce((
+			SELECT jsonb_agg("sync_lookup"."topic") FROM "agent"
+			CROSS JOIN LATERAL (VALUES (jsonb_build_array('agent', "agent"."id"::text))) AS "sync_lookup"("topic")
+			WHERE "agent"."conversation_id" = OLD."conversation_id"
+		), '[]');
 	END IF;
 	IF TG_OP <> 'DELETE' THEN
 		sync_topics := sync_topics || jsonb_build_array(jsonb_build_array('task', NEW."task_id"::text));
+		sync_topics := sync_topics || coalesce((
+			SELECT jsonb_agg("sync_lookup"."topic") FROM "agent"
+			CROSS JOIN LATERAL (VALUES (jsonb_build_array('agent', "agent"."id"::text))) AS "sync_lookup"("topic")
+			WHERE "agent"."conversation_id" = NEW."conversation_id"
+		), '[]');
 	END IF;
 	IF TG_OP <> 'INSERT' THEN
 		sync_keys := sync_keys || jsonb_build_array(jsonb_build_object('id', OLD."id"));

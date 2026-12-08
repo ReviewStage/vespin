@@ -669,7 +669,15 @@ export const taskPageVersionSync = defineSyncTable(taskPageVersion, {
 });
 
 export const agentBrowserTabSync = defineSyncTable(agentBrowserTab, {
-  topics: [{ kind: TOPIC.TASK, column: agentBrowserTab.taskId }],
+  topics: [
+    { kind: TOPIC.TASK, column: agentBrowserTab.taskId },
+    {
+      through: agentTable,
+      key: agentTable.conversationId,
+      by: agentBrowserTab.conversationId,
+      topics: [{ kind: TOPIC.AGENT, column: agentTable.id }],
+    },
+  ],
   log: LOG.EVERY,
 });
 

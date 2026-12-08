@@ -11,6 +11,7 @@ import {
   getTestDB,
   installSyncTables,
   openAccount,
+  openAgentConversation,
   openManagerAgent,
   openWorkspace,
   startTask,
@@ -321,5 +322,41 @@ it.layer(getTestDB())("a task's reach", (it) => {
           [[TOPIC.REACH, id]],
         );
       }),
+  );
+});
+
+it.layer(getTestDB())("a browser tab's capture", (it) => {
+  it.effect("wakes and logs a cursor move under its agent's topic as well as its task's", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const owner = yield* openAccount;
+      const workspaceId = yield* openWorkspace(owner);
+      const conversationId = yield* openAgentConversation(owner, workspaceId);
+      const [agent] = yield* sql<{
+        agentId: string;
+        taskId: string;
+      }>`select id as "agentId", task_id as "taskId" from agent where conversation_id = ${conversationId}`;
+      const { agentId, taskId } = agent ?? assert.fail("no agent");
+      const tabId = randomUUID();
+
+      yield* sql`insert into agent_browser_tab (id, conversation_id, task_id, target_id, address, opened_by, created_at) values (${tabId}, ${conversationId}, ${taskId}, 'target-1', 'http://localhost:3000/', 'agent', now())`;
+
+      const pointed = yield* expectTopicsFire(
+        sql`update agent_browser_tab set cursor_x = 12, cursor_y = 34, cursor_at = now() where id = ${tabId}`,
+        [
+          [TOPIC.TASK, taskId],
+          [TOPIC.AGENT, agentId],
+        ],
+      );
+
+      const [logged] = yield* sql<{
+        topics: unknown;
+      }>`select topics from sync_log where table_name = 'agent_browser_tab' and txid::text in ${sql.in(pointed.txids)}`;
+
+      assert.deepEqual(logged?.topics, [
+        [TOPIC.AGENT, agentId],
+        [TOPIC.TASK, taskId],
+      ]);
+    }),
   );
 });
