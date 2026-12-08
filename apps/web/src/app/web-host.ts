@@ -81,7 +81,7 @@ import { type PageLeave, tabLeave } from "./page-leave";
 import { failedChunkAnswer, PART_DID_NOT_LOAD, PRELOAD_ERROR, staleBuildTab } from "./stale-build";
 import { developmentFixtureProfile } from "./web-fixture";
 import { opfsDisk } from "./web-kept-collections";
-import { webLocalStore } from "./web-local-store";
+import { storeFreeFor, webLocalStore } from "./web-local-store";
 import {
   askTabNotifications,
   onTabShownChanged,
@@ -218,7 +218,12 @@ function localStoreLayer(storage: Storage): Layer.Layer<LocalStoreBackend> | Lay
       keyRange: IDBKeyRange,
       locks: "locks" in navigator ? navigator.locks : undefined,
       kept: DEVICE_KEPT_KINDS,
-      disk: "storage" in navigator ? opfsDisk(storage) : undefined,
+      disk:
+        "storage" in navigator
+          ? opfsDisk(storage, (accountId) =>
+              storeFreeFor("locks" in navigator ? navigator.locks : undefined, accountId),
+            )
+          : undefined,
     }),
   );
 }

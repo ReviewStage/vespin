@@ -138,6 +138,20 @@ export interface TabLocks {
   ) => Promise<void>;
 }
 
+export interface HeldLocks {
+  readonly query: () => Promise<{ readonly held?: readonly { readonly name?: string }[] }>;
+}
+
+export async function storeFreeFor(
+  locks: HeldLocks | undefined,
+  accountId: string,
+): Promise<boolean> {
+  if (locks === undefined) return false;
+  const { held = [] } = await locks.query();
+
+  return !held.some((lock) => lock.name === storeName(accountId));
+}
+
 export interface WebLocalStoreSeam {
   readonly databases: IDBFactory;
   readonly keyRange: typeof IDBKeyRange;
@@ -1092,18 +1106,25 @@ export function webLocalStore({
         };
       }),
     forget: (accountId) =>
-      Effect.tryPromise({
-        try: async () => {
-          disk?.early?.forgotten();
-          await disk?.early?.forgone();
-          await Promise.all([
-            ...[storeName(accountId), heldStoreName(accountId), queuesStoreName(accountId)].map(
-              (name) => requested(databases.deleteDatabase(name)),
-            ),
-            forgetAccountFolders(disk, (forgotten) => forgotten === accountId, whileUnheld(locks)),
-          ]);
-        },
-        catch: (cause) => new LocalDatabaseFailed({ accountId, cause }),
-      }).pipe(Effect.asVoid),
+      Effect.andThen(
+        Effect.andThen(
+          Effect.sync(() => void disk?.early?.forgotten()),
+          earlyForgone(disk),
+        ),
+        Effect.tryPromise({
+          try: () =>
+            Promise.all([
+              ...[storeName(accountId), heldStoreName(accountId), queuesStoreName(accountId)].map(
+                (name) => requested(databases.deleteDatabase(name)),
+              ),
+              forgetAccountFolders(
+                disk,
+                (forgotten) => forgotten === accountId,
+                whileUnheld(locks),
+              ),
+            ]),
+          catch: (cause) => new LocalDatabaseFailed({ accountId, cause }),
+        }),
+      ).pipe(Effect.asVoid),
   };
 }

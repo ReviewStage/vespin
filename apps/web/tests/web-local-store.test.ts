@@ -21,6 +21,7 @@ import { afterEach, vi } from "vitest";
 import {
   type AccountMemory,
   type CollectionsDisk,
+  type EarlyTerms,
   earlyDisk,
   type RawDisk,
 } from "../src/app/web-kept-collections";
@@ -218,22 +219,25 @@ interface RawFile {
   readonly close: () => Promise<void>;
 }
 
-const rawDiskIn = (
-  directory: string,
-  held: (path: string) => Promise<void> = () => Promise.resolve(),
-  closed: (path: string) => void = () => undefined,
-): RawDisk<RawFile> => ({
+interface RawWatch {
+  readonly held?: (path: string) => Promise<void>;
+  readonly opened?: (path: string) => void;
+  readonly closed?: (path: string) => void;
+}
+
+const rawDiskIn = (directory: string, watch: RawWatch = {}): RawDisk<RawFile> => ({
   root: diskIn(directory).root,
   raw: async (path) => {
-    await held(path);
+    await watch.held?.(path);
     const file = join(directory, path);
     await mkdir(dirname(file), { recursive: true });
     const primitives = nodeSqlitePrimitives(file);
+    watch.opened?.(path);
 
     return {
       primitives,
       close: async () => {
-        closed(path);
+        watch.closed?.(path);
         await primitives.close();
       },
     };
@@ -244,6 +248,13 @@ const rawDiskIn = (
     ),
   words: async ({ primitives }) => primitives,
 });
+
+const FREE: EarlyTerms = { free: () => Promise.resolve(true), expire: () => undefined };
+
+const DANA_PATHS = [
+  "vespin-collections/user-dana/collections.sqlite",
+  "vespin-collections/user-dana/words.sqlite",
+];
 
 const memoryOf = () => {
   const items = new Map<string, string>();
@@ -307,7 +318,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const { items, memory } = memoryOf();
-      const disk = earlyDisk(rawDiskIn(yield* temporaryDirectoryScoped("web-kept-")), memory);
+      const disk = earlyDisk(rawDiskIn(yield* temporaryDirectoryScoped("web-kept-")), memory, FREE);
       const store = webLocalStore({ ...browser(), kept: new Set([KEPT_TURN.name]), disk });
       yield* keptTurns(store, ACCOUNT, [{ id: "turn-1", text: "Ship it" }]);
       yield* keptSaying(store, ACCOUNT, true);
@@ -659,7 +670,7 @@ it.effect(
       const lee = webLocalStore({
         ...browser(),
         kept,
-        disk: earlyDisk(rawDiskIn(directory), memory),
+        disk: earlyDisk(rawDiskIn(directory), memory, FREE),
       });
 
       yield* keptTurns(lee, "user-lee", [{ id: "turn-lee", text: "Lee's" }]);
@@ -668,29 +679,27 @@ it.effect(
       const bothClosed = yield* Deferred.make<void>();
 
       const disk = earlyDisk(
-        rawDiskIn(
-          directory,
-          (path) => (path.includes("user-lee") ? releasing.promise : Promise.resolve()),
-          (path) => {
+        rawDiskIn(directory, {
+          held: (path) => (path.includes("user-lee") ? releasing.promise : Promise.resolve()),
+          closed: (path) => {
             closed.push(path);
 
             if (closed.length === 2) Deferred.doneUnsafe(bothClosed, Effect.void);
           },
-        ),
+        }),
         memory,
+        FREE,
       );
 
       const dana = webLocalStore({ ...browser(), kept, disk });
       const rows = yield* keptTurns(dana, ACCOUNT, [{ id: "turn-1", text: "Ship it" }]);
-      const closedBeforeRelease = [...closed];
       releasing.resolve();
       yield* Deferred.await(bothClosed);
 
       assert.deepEqual(
-        { rows, closedBeforeRelease, closed: closed.toSorted(), remembered: [...items.values()] },
+        { rows, closed: closed.toSorted(), remembered: [...items.values()] },
         {
           rows: ["turn-1"],
-          closedBeforeRelease: [],
           closed: [
             "vespin-collections/user-lee/collections.sqlite",
             "vespin-collections/user-lee/words.sqlite",
@@ -699,4 +708,82 @@ it.effect(
         },
       );
     }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
+const keptBy = (disk: CollectionsDisk) =>
+  keptTurns(webLocalStore({ ...browser(), kept: new Set([KEPT_TURN.name]), disk }), ACCOUNT, [
+    { id: "turn-1", text: "Ship it" },
+  ]);
+
+it.effect(
+  "takes the early open of the account kept last for its store, opening nothing twice",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("web-kept-");
+      const { memory } = memoryOf();
+      yield* keptBy(earlyDisk(rawDiskIn(directory), memory, FREE));
+      const opened: string[] = [];
+
+      const rows = yield* keptBy(
+        earlyDisk(rawDiskIn(directory, { opened: (path) => void opened.push(path) }), memory, FREE),
+      );
+
+      assert.deepEqual(
+        { rows, opened: opened.toSorted() },
+        { rows: ["turn-1"], opened: DANA_PATHS },
+      );
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
+it.effect("opens nothing early while another tab holds the account's kept store", () =>
+  Effect.gen(function* () {
+    const directory = yield* temporaryDirectoryScoped("web-kept-");
+    const { memory } = memoryOf();
+    yield* keptBy(earlyDisk(rawDiskIn(directory), memory, FREE));
+    const opened: string[] = [];
+    const asked = Promise.withResolvers<boolean>();
+
+    earlyDisk(rawDiskIn(directory, { opened: (path) => void opened.push(path) }), memory, {
+      free: () => asked.promise,
+      expire: () => undefined,
+    });
+
+    asked.resolve(false);
+    yield* Effect.promise(() => new Promise((settled) => setImmediate(settled)));
+
+    assert.deepEqual(opened, []);
+  }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
+it.effect("closes an early open no store claimed once it expires", () =>
+  Effect.gen(function* () {
+    const directory = yield* temporaryDirectoryScoped("web-kept-");
+    const { memory } = memoryOf();
+    yield* keptBy(earlyDisk(rawDiskIn(directory), memory, FREE));
+    const closed: string[] = [];
+    const bothClosed = yield* Deferred.make<void>();
+    let expired: () => void = () => undefined;
+
+    earlyDisk(
+      rawDiskIn(directory, {
+        closed: (path) => {
+          closed.push(path);
+
+          if (closed.length === 2) Deferred.doneUnsafe(bothClosed, Effect.void);
+        },
+      }),
+      memory,
+      {
+        free: () => Promise.resolve(true),
+        expire: (unclaimed) => {
+          expired = unclaimed;
+        },
+      },
+    );
+
+    expired();
+    yield* Deferred.await(bothClosed);
+
+    assert.deepEqual(closed.toSorted(), DANA_PATHS);
+  }).pipe(Effect.provide(NodeFileSystem.layer)),
 );

@@ -102,13 +102,32 @@ function stored<A>(use: () => A): A | undefined {
   }
 }
 
+export interface EarlyTerms {
+  readonly free: (accountId: string) => Promise<boolean>;
+  readonly expire: (unclaimed: () => void) => void;
+}
+
+const HELD_ELSEWHERE = "another tab holds the account's kept store";
+
 export function earlyDisk<Raw extends Closable>(
   disk: RawDisk<Raw>,
   memory: AccountMemory,
+  terms: EarlyTerms,
 ): CollectionsDisk {
   const remembered = stored(() => memory.getItem(KEPT_ACCOUNT_KEY)) ?? null;
-  const early = earlyOpenings(remembered === null ? [] : accountPaths(remembered), disk.raw);
-  const raw = (path: string) => early.taken(path) ?? disk.raw(path);
+  const free = remembered === null ? Promise.resolve(false) : terms.free(remembered);
+
+  const early = earlyOpenings(remembered === null ? [] : accountPaths(remembered), (place) =>
+    free.then((isFree) => (isFree ? disk.raw(place) : Promise.reject(new Error(HELD_ELSEWHERE)))),
+  );
+
+  terms.expire(() => void early.forgone());
+
+  const raw = (path: string) => {
+    const opening = early.taken(path);
+
+    return opening === undefined ? disk.raw(path) : opening.catch(() => disk.raw(path));
+  };
 
   return {
     root: disk.root,
@@ -158,8 +177,16 @@ const OPFS_RAW: RawDisk<OpfsRaw> = {
   },
 };
 
-export function opfsDisk(memory: AccountMemory): CollectionsDisk {
-  return earlyDisk(OPFS_RAW, memory);
+export function opfsDisk(
+  memory: AccountMemory,
+  free: (accountId: string) => Promise<boolean>,
+): CollectionsDisk {
+  return earlyDisk(OPFS_RAW, memory, {
+    free,
+    expire: (unclaimed) => {
+      setTimeout(unclaimed, Duration.toMillis(OPEN_TIMEOUT));
+    },
+  });
 }
 
 export async function forgetAccountFolders(
@@ -226,7 +253,7 @@ export const earlyForgone = (
 ): Effect.Effect<void> =>
   Effect.promise(async () => {
     await disk?.early?.forgone(keptAccountId);
-  });
+  }).pipe(Effect.timeoutOption(OPEN_TIMEOUT), Effect.asVoid);
 
 export const webKeptCollections = (
   disk: CollectionsDisk | undefined,
