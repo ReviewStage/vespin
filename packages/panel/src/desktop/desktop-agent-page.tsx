@@ -50,8 +50,10 @@ import {
   Toolbar,
   type ToolbarTitleEdit,
   Tooltip,
+  useKeptShown,
   useMenu,
   useSideSplit,
+  whileKeptShown,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import {
@@ -64,10 +66,10 @@ import {
   threadTab,
 } from "@repo/ui/tab-strip-model";
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate, useParams } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { useSelector } from "@tanstack/react-store";
 import { Predicate } from "effect";
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef } from "react";
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef } from "react";
 import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
 import { readFailedShown } from "../failure-report.js";
 import { FIND_PAGE, FindScope } from "../find-in-tab.js";
@@ -1082,26 +1084,34 @@ export function ChiefOfStaffHome({
   );
 }
 
-export function AgentRoutePage({
+export const AgentRoutePage = memo(function AgentRoutePage({
+  agentId,
   tasks,
   held,
   away,
   staged = false,
   phoneStart = null,
 }: {
+  agentId: string;
   tasks: TasksControl;
   held: ManagerPagesHeld;
   away?: TaskHeadBack | undefined;
   staged?: boolean | undefined;
   phoneStart?: React.ReactNode;
 }): React.JSX.Element {
-  const { agentId } = useParams({ from: "/places/$workspace/agent/$agentId" });
   const found = useAgentFound(tasks, agentId);
   const taskId = "taskId" in found ? found.taskId : undefined;
   const { onShowAgent } = tasks;
-  useEffect(() => {
-    if (taskId !== undefined) onShowAgent(taskId, agentId);
-  }, [onShowAgent, taskId, agentId]);
+  const shown = useKeptShown();
+  useEffect(
+    () =>
+      whileKeptShown(shown, () => {
+        if (taskId !== undefined) onShowAgent(taskId, agentId);
+
+        return undefined;
+      }),
+    [onShowAgent, taskId, agentId, shown],
+  );
   const back = away === undefined ? undefined : <PhoneBack back={away} />;
   useShellMark("missing" in found || "agent" in found ? undefined : SHELL_MARK.TASK_PAGE);
 
@@ -1156,4 +1166,4 @@ export function AgentRoutePage({
       </Fill>
     </div>
   );
-}
+});
