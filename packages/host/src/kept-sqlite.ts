@@ -103,6 +103,20 @@ function queuedSqliteDriver(primitives: SqlitePrimitives, opening: Set<string>):
     exec: (sql) => inTurn(() => direct.exec(sql)),
     query: (sql, params) => inTurn(() => direct.query(sql, params)),
     run: (sql, params) => inTurn(() => direct.run(sql, params)),
+    readTransaction: (fn) =>
+      inTurn(async () => {
+        await primitives.exec("BEGIN");
+
+        try {
+          const result = await fn(direct);
+          await primitives.exec("COMMIT");
+
+          return result;
+        } catch (cause) {
+          await primitives.exec("ROLLBACK");
+          throw cause;
+        }
+      }),
     transaction: (fn) =>
       inTurn(async () => {
         await primitives.exec("BEGIN IMMEDIATE");

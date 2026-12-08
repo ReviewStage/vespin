@@ -56,8 +56,10 @@ export const OPFS_DISK: CollectionsDisk = {
   root: () => navigator.storage.getDirectory(),
   open: async (path) => {
     const opfs = await import("./web-kept-sqlite");
+    const opening = opfs.opfsDatabase(path);
+    warmStringCollation();
 
-    return opfs.keptCollectionsIn(await opfs.opfsDatabase(path), WEB_COLLECTIONS_SIZES);
+    return opfs.keptCollectionsIn(await opening, WEB_COLLECTIONS_SIZES);
   },
 };
 
@@ -100,9 +102,7 @@ export const webKeptCollections = (
 
     const opening = yield* Effect.option(
       Effect.tryPromise(async (signal) => {
-        const pending = disk.open(path);
-        warmStringCollation();
-        const database = await pending;
+        const database = await disk.open(path);
 
         if (signal.aborted) {
           await database.close();
