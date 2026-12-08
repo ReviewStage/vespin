@@ -145,8 +145,7 @@ it.layer(getTestDB())("an agent's refused base snapshot", (it) => {
             ? {
                 status: 429,
                 message: "monthly quota used",
-                code: "quota_exceeded",
-                retryable: false,
+                limit: "quota_exceeded",
               }
             : undefined,
       });

@@ -1592,6 +1592,9 @@ importers:
       '@vercel/oidc':
         specifier: 'catalog:'
         version: 4.0.9
+      '@vercel/sandbox':
+        specifier: 'catalog:'
+        version: 4.1.0
       computesdk:
         specifier: 'catalog:'
         version: 4.1.29(patch_hash=60eb49d846b6a3ddb1359b5caff960140adda1d4fbef56943ba8f2bf999250ff)

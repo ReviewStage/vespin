@@ -34,37 +34,17 @@ it.effect("a secret a provider echoes back is redacted from the detail", () =>
 it.effect.each([
   {
     said: "a plan limit is its own refusal and never taken again",
-    refusal: {
-      status: 429,
-      message: "machine cap reached",
-      code: "quota_exceeded",
-      retryable: false,
-    },
+    refusal: { status: 429, message: "machine cap reached", limit: "quota_exceeded" },
     answered: { tag: "SandboxPlanLimit", retryable: false },
   },
   {
-    said: "a 429 the provider marks retryable is taken again",
-    refusal: {
-      status: 429,
-      message: "too many in flight",
-      code: "concurrency_limit",
-      retryable: true,
-    },
+    said: "a refusal the provider marks retryable is taken again",
+    refusal: { status: 400, message: "too many in flight", retryable: true },
     answered: { tag: "SandboxUnavailable", retryable: true },
-  },
-  {
-    said: "a refusal the provider marks not retryable is not taken again, whatever its status",
-    refusal: { status: 503, message: "spec cannot run", code: "invalid_spec", retryable: false },
-    answered: { tag: "SandboxUnavailable", retryable: false },
   },
   {
     said: "a 401 is the provider refusing the deployment's credential, never taken again",
     refusal: { status: 401, message: "unauthorized" },
-    answered: { tag: "SandboxCredentialRefused", retryable: false },
-  },
-  {
-    said: "an expired key's code is the provider refusing the deployment's credential, whatever its status",
-    refusal: { message: "API key has expired", code: "api_key_expired" },
     answered: { tag: "SandboxCredentialRefused", retryable: false },
   },
 ])("$said", ({ refusal, answered }) =>
@@ -83,7 +63,7 @@ it.effect.each([
       answered,
     );
     assert.equal(
-      failure.message.includes(`(\`${refusal.code}\`)`),
+      failure.message.includes(`(\`${refusal.limit}\`)`),
       answered.tag === "SandboxPlanLimit",
     );
     assert.equal(
@@ -205,47 +185,33 @@ it.effect("a sandbox is reached by the id its provider answered, never its label
   }),
 );
 
-it.effect.each([
-  {
-    said: "an opaque provider's client code names no sandbox, so the open creates",
-    ids: SANDBOX_IDS.OPAQUE,
-    refusal: { message: 'sailbox id must start with "sb_"', code: "InvalidArgument" },
-    answered: { got: "none", created: true },
-  },
-  {
-    said: "an opaque provider's 400 names no sandbox, so the open creates",
-    ids: SANDBOX_IDS.OPAQUE,
-    refusal: { status: 400, message: "malformed sandbox id" },
-    answered: { got: "none", created: true },
-  },
-  {
-    said: "a labeled provider's 400 stays unavailable, never read as gone",
-    ids: SANDBOX_IDS.LABELED,
-    refusal: { status: 400, message: "malformed sandbox id" },
-    answered: { got: "SandboxUnavailable", created: undefined },
-  },
-])("an id refused as malformed: $said", ({ ids, refusal, answered }) =>
-  Effect.gen(function* () {
-    const memory = memorySandbox(
-      {
-        idOf: () => PROVIDER_ID,
-        refuse: (call, name) => (call === MEMORY_CALL.GET && name === NAME ? refusal : undefined),
-      },
-      { ids },
-    );
+it.effect.each([SANDBOX_IDS.OPAQUE, SANDBOX_IDS.LABELED])(
+  "a lookup the provider refuses is unavailable, never read as gone, so the open creates nothing (%s ids)",
+  (ids) =>
+    Effect.gen(function* () {
+      const memory = memorySandbox(
+        {
+          idOf: () => PROVIDER_ID,
+          refuse: (call, name) =>
+            call === MEMORY_CALL.GET && name === NAME
+              ? { status: 400, message: 'sailbox id must start with "sb_"' }
+              : undefined,
+        },
+        { ids },
+      );
 
-    const got = yield* memory.service.get(NAME).pipe(
-      Effect.map(() => "none"),
-      Effect.catch((failure) => Effect.succeed(failure._tag)),
-    );
+      const got = yield* memory.service.get(NAME).pipe(
+        Effect.map(() => "none"),
+        Effect.catch((failure) => Effect.succeed(failure._tag)),
+      );
 
-    const opened = yield* memory.service.getOrCreate({ ...CREATE_ASK, id: NAME }).pipe(
-      Effect.map((each) => each.created),
-      Effect.catch(() => Effect.succeed(undefined)),
-    );
+      const opened = yield* memory.service.getOrCreate({ ...CREATE_ASK, id: NAME }).pipe(
+        Effect.map((each) => each.created),
+        Effect.catch(() => Effect.succeed(undefined)),
+      );
 
-    assert.deepEqual({ got, created: opened }, answered);
-  }),
+      assert.deepEqual({ got, created: opened }, { got: "SandboxUnavailable", created: undefined });
+    }),
 );
 
 it.effect.each([

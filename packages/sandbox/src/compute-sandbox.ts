@@ -19,6 +19,7 @@ import {
   plainCommandLine,
   shellWord,
 } from "./command-line.js";
+import { type ProviderRefusal, REFUSAL, type RefusalClassifier, refused } from "./refusal.js";
 import {
   BeforeSandboxDelete,
   SANDBOX_LEASE_TTL,
@@ -61,67 +62,11 @@ const STATUS_OF_INSTANCE = {
   error: SANDBOX_STATUS.STOPPED,
 } as const satisfies Record<InstanceInfo["status"], SandboxStatus>;
 
-const ANSWERED = {
-  MALFORMED: 400,
-  UNAUTHORIZED: 401,
-  FORBIDDEN: 403,
-  NOT_FOUND: 404,
-  NAME_TAKEN: 409,
-  GONE: 410,
-  ENDING: 422,
-  TOO_MANY_REQUESTS: 429,
-  SERVER_ERROR: 500,
-} as const;
-
-const STATUS_SAID = /\bstatus(?: code)? (\d{3})\b/iu;
-
-const SNAPSHOT_SAID = /snapshot/iu;
-
-const ENDING_SAID = /stopping|snapshotting/iu;
-
 const PROCESS_SAID = { MISSING: /not found \(expired or never started\)/u } as const;
 
 const PROCESS_EXITED = "exited";
 
 const UNKNOWN_EXIT = -1;
-
-const AnsweredSchema = Schema.Struct({
-  status: Schema.optional(Schema.Number),
-  statusCode: Schema.optional(Schema.Number),
-  response: Schema.optional(Schema.Struct({ status: Schema.optional(Schema.Number) })),
-});
-
-const answeredOf = Schema.decodeUnknownOption(AnsweredSchema);
-
-const ClassifiedSchema = Schema.Struct({
-  code: Schema.optionalKey(Schema.String),
-  retryable: Schema.optionalKey(Schema.Boolean),
-});
-
-type Classified = typeof ClassifiedSchema.Type;
-
-const classifiedOf = Schema.decodeUnknownOption(ClassifiedSchema);
-
-const PLAN_LIMIT_CODES: ReadonlySet<string> = new Set([
-  "quota_exceeded",
-  "credit_exhausted",
-  "spend_limit_reached",
-  "subscription_required",
-  "payment_method_required",
-  "payment_failed",
-  "template_limit",
-  "template_not_allowed",
-  "spec_not_allowed",
-]);
-
-const CREDENTIAL_CODE =
-  /auth|(?:invalid|expired|revoked|missing)[_-]?(?:api[_-]?)?key|key[_-]?(?:invalid|expired|revoked)/iu;
-
-const CREDENTIAL_NAME = /auth/iu;
-
-const SANDBOX_ACCESS_CODE = "permission_denied";
-
-const MALFORMED_CODES: ReadonlySet<string> = new Set(["InvalidArgument", "invalid_argument"]);
 
 const takenOf = Schema.decodeUnknownOption(Schema.Struct({ id: Schema.String }));
 
@@ -180,11 +125,8 @@ const SANDBOX_CALL_SPAN = {
 
 class Refused extends Data.TaggedError("Refused")<{
   readonly call: SandboxCall;
-  readonly status?: number;
+  readonly refusal: ProviderRefusal;
   readonly detail?: string;
-  readonly code?: string;
-  readonly retryable?: boolean;
-  readonly names?: readonly string[];
 }> {}
 
 function said(text: string): string {
@@ -206,106 +148,33 @@ function causeDetail(cause: unknown): string {
   return said(lines.length === 0 ? valueKind(cause) : lines.join(" <- "));
 }
 
-function answeredStatus(cause: unknown): number | undefined {
-  const answered = Option.getOrUndefined(answeredOf(cause));
-  const carried = answered?.status ?? answered?.statusCode ?? answered?.response?.status;
-
-  if (carried !== undefined) return carried;
-  const written = cause instanceof Error ? STATUS_SAID.exec(cause.message)?.[1] : undefined;
-
-  return written === undefined ? undefined : Number(written);
+function unavailable(call: SandboxCall, detail: string): Refused {
+  return new Refused({ call, refusal: refused(REFUSAL.UNAVAILABLE), detail });
 }
 
-function causeChain(cause: unknown): readonly unknown[] {
-  const chain: unknown[] = [cause];
+function neutralOf({ call, refusal, detail }: Refused): SandboxError {
+  const said = detail === undefined ? undefined : { detail };
 
-  while (chain.length < CAUSE_DEPTH) {
-    const at = chain.at(-1);
-
-    if (!(at instanceof Error) || at.cause === undefined) break;
-    chain.push(at.cause);
+  switch (refusal.code) {
+    case REFUSAL.GONE:
+      return new SandboxGone({ call });
+    case REFUSAL.SNAPSHOT_GONE:
+      return new SnapshotGone({ call });
+    case REFUSAL.NAME_TAKEN:
+      return new SandboxNameTaken({ call });
+    case REFUSAL.ENDING:
+      return new SandboxEnding({ call });
+    case REFUSAL.CREDENTIAL:
+      return new SandboxCredentialRefused({ call, ...said });
+    case REFUSAL.PLAN_LIMIT:
+      return new SandboxPlanLimit({ call, code: refusal.limit ?? REFUSAL.PLAN_LIMIT, ...said });
+    case REFUSAL.UNAVAILABLE:
+      return new SandboxUnavailable({
+        call,
+        ...(refusal.retryable ? { retryable: true } : undefined),
+        ...said,
+      });
   }
-
-  return chain;
-}
-
-function classifiedBy(cause: unknown): Classified {
-  const said = causeChain(cause).map((each) => Option.getOrUndefined(classifiedOf(each)));
-  const code = said.find((each) => each?.code !== undefined)?.code;
-  const retryable = said.find((each) => each?.retryable !== undefined)?.retryable;
-
-  return {
-    ...(code === undefined ? undefined : { code }),
-    ...(retryable === undefined ? undefined : { retryable }),
-  };
-}
-
-function refusedBy(call: SandboxCall, cause: unknown): Refused {
-  if (cause instanceof Refused) return cause;
-  const status = answeredStatus(cause);
-
-  return new Refused({
-    call,
-    ...(status === undefined ? undefined : { status }),
-    detail: causeDetail(cause),
-    names: causeChain(cause).flatMap((each) => (each instanceof Error ? [each.name] : [])),
-    ...classifiedBy(cause),
-  });
-}
-
-function isCredentialRefused({ status, code = "", names = [] }: Refused): boolean {
-  if (code === SANDBOX_ACCESS_CODE) return false;
-
-  return (
-    status === ANSWERED.UNAUTHORIZED ||
-    status === ANSWERED.FORBIDDEN ||
-    CREDENTIAL_CODE.test(code) ||
-    names.some((name) => CREDENTIAL_NAME.test(name))
-  );
-}
-
-function isSnapshotGone({ status, detail = "" }: Refused): boolean {
-  return (status === ANSWERED.GONE || status === ANSWERED.NOT_FOUND) && SNAPSHOT_SAID.test(detail);
-}
-
-function neutralOf(refusal: Refused): SandboxError {
-  const { call, status } = refusal;
-  const detail = refusal.detail ?? "";
-
-  if (status === ANSWERED.NOT_FOUND && !SNAPSHOT_SAID.test(detail))
-    return new SandboxGone({ call });
-
-  if (status === ANSWERED.NAME_TAKEN) return new SandboxNameTaken({ call });
-
-  if (isSnapshotGone(refusal)) return new SnapshotGone({ call });
-
-  if (status === ANSWERED.ENDING && ENDING_SAID.test(detail)) return new SandboxEnding({ call });
-
-  if (isCredentialRefused(refusal)) {
-    return new SandboxCredentialRefused({
-      call,
-      ...(refusal.detail === undefined ? undefined : { detail: refusal.detail }),
-    });
-  }
-
-  if (refusal.code !== undefined && PLAN_LIMIT_CODES.has(refusal.code)) {
-    return new SandboxPlanLimit({
-      call,
-      code: refusal.code,
-      ...(refusal.detail === undefined ? undefined : { detail: refusal.detail }),
-    });
-  }
-
-  const retryable =
-    refusal.retryable ??
-    (status !== undefined &&
-      (status === ANSWERED.TOO_MANY_REQUESTS || status >= ANSWERED.SERVER_ERROR));
-
-  return new SandboxUnavailable({
-    call,
-    ...(retryable ? { retryable } : undefined),
-    ...(refusal.detail === undefined ? undefined : { detail: refusal.detail }),
-  });
 }
 
 function stderrTail(stderr: string, secrets: readonly string[]): string {
@@ -321,25 +190,16 @@ function stderrTail(stderr: string, secrets: readonly string[]): string {
   return tail.length > STDERR_TAIL_CHARS ? `…${tail.slice(-STDERR_TAIL_CHARS)}` : tail;
 }
 
-function called<A>(call: SandboxCall, run: () => Promise<A>): Effect.Effect<A, Refused> {
-  return Effect.tryPromise({ try: run, catch: (cause) => refusedBy(call, cause) }).pipe(
-    Effect.withSpan(SANDBOX_CALL_SPAN[call]),
-  );
+function isGone({ refusal }: Refused): boolean {
+  return refusal.code === REFUSAL.GONE;
 }
 
-function isGone(refusal: Refused): boolean {
-  return refusal.status === ANSWERED.NOT_FOUND;
-}
-
-function isMalformedId(refusal: Refused): boolean {
-  return (
-    refusal.status === ANSWERED.MALFORMED ||
-    (refusal.code !== undefined && MALFORMED_CODES.has(refusal.code))
-  );
+function isSnapshotGone({ refusal }: Refused): boolean {
+  return refusal.code === REFUSAL.SNAPSHOT_GONE;
 }
 
 function gone(call: SandboxCall, detail: string): Refused {
-  return new Refused({ call, status: ANSWERED.NOT_FOUND, detail });
+  return new Refused({ call, refusal: refused(REFUSAL.GONE), detail });
 }
 
 function processSaid(refusal: Refused, pattern: RegExp): boolean {
@@ -378,6 +238,7 @@ function uploadScript(staged: readonly { readonly file: SandboxFile; readonly fr
 
 export interface ComputeSandboxConfig {
   readonly name?: string;
+  readonly classify: RefusalClassifier;
   readonly vcpus: number;
   readonly ids?: SandboxIds;
   readonly lifetime?: Duration.Duration | undefined;
@@ -398,17 +259,20 @@ function boundedAsk(ask: CommandAsk, within: Duration.Duration): CommandAsk {
 export function computeSandbox(provider: Provider, config: ComputeSandboxConfig): SandboxService {
   const lifetime = provider.instances.lifetime;
 
-  const opaqueIds = (config.ids ?? SANDBOX_IDS.LABELED) === SANDBOX_IDS.OPAQUE;
+  const called = <A>(call: SandboxCall, run: () => Promise<A>): Effect.Effect<A, Refused> =>
+    Effect.tryPromise({
+      try: run,
+      catch: (cause) =>
+        cause instanceof Refused
+          ? cause
+          : new Refused({ call, refusal: config.classify(cause), detail: causeDetail(cause) }),
+    }).pipe(Effect.withSpan(SANDBOX_CALL_SPAN[call]));
 
   const instanceOf = (call: SandboxCall, name: string) =>
-    called(call, () => provider.instances.getById(name)).pipe(
-      Effect.catchIf(
-        (refusal) => opaqueIds && isMalformedId(refusal),
-        () => Effect.fail(gone(call, "no sandbox has that id")),
-      ),
-      Effect.flatMap((found) =>
+    Effect.flatMap(
+      called(call, () => provider.instances.getById(name)),
+      (found) =>
         found === null ? Effect.fail(gone(call, "no such sandbox")) : Effect.succeed(found),
-      ),
     );
 
   const isRunning = (info: InstanceInfo) =>
@@ -475,7 +339,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
   const processOf = (call: SandboxCall, target: SandboxTarget, commandId: string) =>
     Effect.flatMap(reached(call, target), (instance) =>
       instance.attachProcess === undefined
-        ? Effect.fail(new Refused({ call, detail: "the sandbox reattaches no process" }))
+        ? Effect.fail(unavailable(call, "the sandbox reattaches no process"))
         : called(call, () => instance.attachProcess?.(commandId) ?? Promise.reject()),
     );
 
@@ -490,7 +354,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       const sizeClass = ask.vcpus === undefined ? undefined : sizeClassOf(ask.vcpus);
 
       if (ask.vcpus !== undefined && sizeClass === undefined) {
-        return yield* new Refused({ call, detail: `no size has ${ask.vcpus} vCPUs` });
+        return yield* unavailable(call, `no size has ${ask.vcpus} vCPUs`);
       }
 
       const instance = yield* called(call, () =>
@@ -536,7 +400,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       if (!resumable || resume === undefined) {
         return yield* new Refused({
           call,
-          status: ANSWERED.GONE,
+          refusal: refused(REFUSAL.SNAPSHOT_GONE),
           detail: "the stopped sandbox kept no snapshot to resume",
         });
       }
@@ -630,7 +494,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       );
 
       if (written.exitCode !== 0) {
-        return yield* new Refused({ call: SANDBOX_CALL.FS_WRITE, detail: said(written.stderr) });
+        return yield* unavailable(SANDBOX_CALL.FS_WRITE, said(written.stderr));
       }
     });
 
@@ -825,7 +689,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
           Effect.timeoutOption(Duration.sum(COMMAND_WAIT.EXIT, COMMAND_WAIT.GRACE)),
           Effect.flatMap((status) =>
             Option.isNone(status)
-              ? Effect.fail(new Refused({ call: SANDBOX_CALL.LOGS, detail: "no answer in time" }))
+              ? Effect.fail(unavailable(SANDBOX_CALL.LOGS, "no answer in time"))
               : Effect.succeed(
                   status.value.stderr === "" ? undefined : stderrTail(status.value.stderr, secrets),
                 ),
@@ -849,10 +713,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
           const snapshots = provider.snapshot;
 
           if (snapshots === undefined) {
-            return yield* new Refused({
-              call: SANDBOX_CALL.SNAPSHOT,
-              detail: "the provider keeps no snapshots",
-            });
+            return yield* unavailable(SANDBOX_CALL.SNAPSHOT, "the provider keeps no snapshots");
           }
 
           yield* reached(SANDBOX_CALL.SNAPSHOT, target);
@@ -864,10 +725,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
           const id = Option.getOrUndefined(takenOf(taken))?.id;
 
           if (id === undefined) {
-            return yield* new Refused({
-              call: SANDBOX_CALL.SNAPSHOT,
-              detail: "the snapshot came back with no id",
-            });
+            return yield* unavailable(SANDBOX_CALL.SNAPSHOT, "the snapshot came back with no id");
           }
 
           if (snapshots.capabilities?.readiness === "eventual") {
@@ -887,7 +745,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
           () => provider.snapshot?.delete(snapshotId) ?? Promise.resolve(),
         ).pipe(
           Effect.catchIf(
-            (refusal) => refusal.status === ANSWERED.NOT_FOUND,
+            (refusal) => isGone(refusal) || isSnapshotGone(refusal),
             () => Effect.void,
           ),
         ),

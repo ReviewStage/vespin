@@ -9,6 +9,7 @@ import {
 } from "computesdk";
 import { Option, Schema } from "effect";
 import { ENV_HANDOFF, ENV_READ, IN_FOLDER } from "../command-line.js";
+import { answeredRefusal, type ProviderRefusal, REFUSAL } from "../refusal.js";
 import {
   type CommandAsk,
   type CommandRun,
@@ -40,7 +41,7 @@ export type MemoryCall = (typeof MEMORY_CALL)[keyof typeof MEMORY_CALL];
 export interface MemoryRefusal {
   readonly status?: number;
   readonly message: string;
-  readonly code?: string;
+  readonly limit?: string;
   readonly retryable?: boolean;
 }
 
@@ -157,19 +158,35 @@ const SCRIPT_KIND = {
   READ: REPLY_END,
 } as const;
 
+const SaidSchema = Schema.Struct({
+  limit: Schema.optionalKey(Schema.String),
+  retryable: Schema.optionalKey(Schema.Boolean),
+});
+
+const saidOf = Schema.decodeUnknownOption(SaidSchema);
+
 function refusal(
   status: number | undefined,
   message: string,
-  said: Partial<MemoryRefusal> = {},
+  said: Pick<MemoryRefusal, "limit" | "retryable"> = {},
 ): Error {
   const answered = status === undefined ? message : `Status code ${status} is not ok: ${message}`;
 
-  const thrown =
-    said.code === undefined && said.retryable === undefined
-      ? new Error(answered)
-      : new Error(answered, { cause: Object.assign(new Error(message), said) });
+  return Object.assign(new Error(answered), status === undefined ? {} : { status }, said);
+}
 
-  return status === undefined ? thrown : Object.assign(thrown, { status });
+export function memoryRefusal(cause: unknown): ProviderRefusal {
+  const said = Option.getOrUndefined(saidOf(cause));
+
+  if (said?.limit !== undefined) {
+    return { code: REFUSAL.PLAN_LIMIT, retryable: false, limit: said.limit };
+  }
+
+  const answered = answeredRefusal(cause);
+
+  return said?.retryable === undefined || answered.code !== REFUSAL.UNAVAILABLE
+    ? answered
+    : { ...answered, retryable: said.retryable };
 }
 
 function counter(prefix: string): () => string {
@@ -379,7 +396,7 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
 
     if (refusing !== undefined) {
       throw refusal(refusing.status, refusing.message, {
-        ...(refusing.code === undefined ? undefined : { code: refusing.code }),
+        ...(refusing.limit === undefined ? undefined : { limit: refusing.limit }),
         ...(refusing.retryable === undefined ? undefined : { retryable: refusing.retryable }),
       });
     }
