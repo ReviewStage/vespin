@@ -382,6 +382,7 @@ it.effect(
     Effect.gen(function* () {
       // SAFETY: an empty context stands where the store would be, so any read of it fails the probe.
       const noStore = Context.empty() as Context.Context<DatabaseServices>;
+
       const entry = hostSandboxEntry({
         context: noStore,
         keys: undefined,
