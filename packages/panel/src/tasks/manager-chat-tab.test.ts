@@ -10,6 +10,7 @@ import {
 } from "@repo/features/agent-wire";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { VERB } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
@@ -37,6 +38,23 @@ const FAILED_BOOT: AgentSummary = {
   status: AGENT_STATUS.FAILED,
   turnId: null,
   brief: AGENT_BRIEF.BLANK,
+};
+
+const SAID: ManagerChatLiveMessage = {
+  id: "00000002",
+  seq: 2,
+  clientKey: "key-00000002",
+  authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+  authorUserId: null,
+  authorName: "Chief of Staff",
+  text: "Here's your week.",
+  attachments: [],
+  threadRoot: null,
+  broadcast: false,
+  turnId: null,
+  lineId: null,
+  createdAt: 2_000,
+  editedAt: null,
 };
 
 const roots: Root[] = [];
@@ -95,6 +113,7 @@ test("a Manager's chat whose device read failed says so with a retry rather than
   handState(
     { [SYNC_FAMILY.MESSAGES.switch]: true },
     {
+      syncApplied: [SYNC_FAMILY.MESSAGES.switch],
       [LIVE_READ.POOL_ROWS]: {
         [POOL_KIND.MESSAGE]: { [POOL_INDEX.CHAT]: { [MANAGER]: { failed: true } } },
       },
@@ -202,6 +221,7 @@ test("a thread opened under sync-messages draws its root and replies from the de
   handState(
     { [SYNC_FAMILY.MESSAGES.switch]: true },
     {
+      syncApplied: [SYNC_FAMILY.MESSAGES.switch],
       [LIVE_READ.POOL_ROWS]: {
         [POOL_KIND.MESSAGE]: { [POOL_INDEX.CHAT]: { [MANAGER]: { rows: [] } } },
       },
@@ -242,6 +262,7 @@ test("a thread whose device read failed says so with a retry that asks the devic
   handState(
     { [SYNC_FAMILY.MESSAGES.switch]: true },
     {
+      syncApplied: [SYNC_FAMILY.MESSAGES.switch],
       [LIVE_READ.POOL_ROWS]: {
         [POOL_KIND.MESSAGE]: { [POOL_INDEX.CHAT]: { [MANAGER]: { rows: [] } } },
       },
@@ -281,4 +302,37 @@ test("a thread whose device read failed says so with a retry that asks the devic
   await settle();
 
   assert.deepEqual(reread.mock.calls.at(-1)?.[0], { agentId: MANAGER, root: "a1b2c3d4" });
+});
+
+test("a Manager's chat switched on after the host opened its storage reads the chat as the host applied it", async () => {
+  installScrollIntoView();
+  handState(
+    { [SYNC_FAMILY.MESSAGES.switch]: true },
+    {
+      syncApplied: [],
+      [LIVE_READ.MANAGER_CHAT]: { [MANAGER]: { rows: { messages: [SAID] } } },
+    },
+  );
+  pushedTranscripts(() => []);
+
+  const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.RUNNING };
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  roots.push(root);
+
+  await act(async () =>
+    root.render(
+      withQueryClient(
+        createElement(ManagerChatTab, {
+          agent: manager,
+          control: agentsControl({ agents: [manager] }),
+          shown: true,
+        }),
+      ),
+    ),
+  );
+  await settle();
+
+  const text = container.textContent ?? "";
+  assert.ok(text.includes(SAID.text), text);
 });

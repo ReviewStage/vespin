@@ -13,6 +13,7 @@ import {
 import type { LiveRead } from "@repo/features/live-wire";
 import { type MirrorStandings, mirrorStandingsSchema } from "@repo/features/mirror-steps";
 import { type PortForwarding, portForwardingSchema } from "@repo/features/port-forward-acts";
+import { SYNC_SWITCHES, type SyncSwitch } from "@repo/features/sync-families";
 import {
   type ListedTasksView,
   TASK_CALL_FAILURE,
@@ -50,7 +51,7 @@ import {
   type WireRecord,
 } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
-import { Clock, Effect, type Schema as EffectSchema, Option, Predicate, Result } from "effect";
+import { Clock, Effect, Schema as EffectSchema, Option, Predicate, Result } from "effect";
 import { Base64 } from "effect/encoding";
 import type {
   AppAccessSlice,
@@ -75,6 +76,7 @@ export interface HostBootstrap {
   account: AccountSnapshot;
   sessionReplay: SessionReplayState;
   access: AppAccessSlice;
+  syncApplied: readonly SyncSwitch[];
 }
 
 interface HostSettingsChange {
@@ -112,6 +114,7 @@ export interface HostOperator {
   onAccountChanged(listener: (account: AccountSnapshot) => void): () => void;
   onAccountAccessChanged(listener: (access: AppAccessSlice) => void): () => void;
   onSessionReplayChanged(listener: (replay: SessionReplayState) => void): () => void;
+  onSyncAppliedChanged(listener: (families: readonly SyncSwitch[]) => void): () => void;
   onTasksChanged(listener: (view: ListedTasksView) => void): () => void;
   onMachineCommandAsksChanged(listener: (asks: readonly MachineCommandAsk[]) => void): () => void;
   onMachineCommandDeviceChanged(listener: (deviceId: string | undefined) => void): () => void;
@@ -191,6 +194,10 @@ export interface LiveReadChanged {
 }
 
 const TASK_UNANSWERED = { failure: TASK_CALL_FAILURE.UNANSWERED } as const;
+
+const syncAppliedSchema = EffectSchema.Struct({
+  families: EffectSchema.Array(EffectSchema.Literals(SYNC_SWITCHES)),
+});
 
 export function createHostOperator(options: HostOperatorOptions): HostOperator {
   const { client } = options;
@@ -543,6 +550,16 @@ export function createHostOperator(options: HostOperatorOptions): HostOperator {
               }
             : undefined,
         listener,
+      ),
+    onSyncAppliedChanged: (listener) =>
+      on(
+        GATEWAY_EVENT.SYNC_APPLIED_CHANGED,
+        (payload) => {
+          const read = readEither(syncAppliedSchema, { excess: EXCESS_KEYS.DROP })(payload);
+
+          return Result.isSuccess(read) ? read.success : undefined;
+        },
+        ({ families }) => listener(families),
       ),
   };
 }

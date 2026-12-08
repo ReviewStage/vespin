@@ -50,6 +50,7 @@ const NONE_BESIDE: ReadonlyMap<StoredKind["name"], SyncSwitch> = new Map();
 
 export interface SyncSwitches {
   readonly on: (family: SyncSwitch) => boolean;
+  readonly applied: () => readonly SyncSwitch[];
   readonly keeps: (name: StoredKind["name"]) => boolean;
   readonly opened: (choices: ExperimentChoices) => void;
   readonly kept: (store: PoolStore) => PoolStore;
@@ -85,6 +86,7 @@ export function syncSwitches(
 
   return {
     on: (family) => families.has(family),
+    applied: () => [...families],
     keeps,
     opened: (choices) => {
       families = syncFamiliesOn(choices);

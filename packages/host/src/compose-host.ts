@@ -30,7 +30,7 @@ import { LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
 import { MESSAGES_READ } from "@repo/features/messages-live";
 import { agentName } from "@repo/features/model-label";
-import { SYNC_FAMILY } from "@repo/features/sync-families";
+import { SYNC_FAMILY, type SyncSwitch } from "@repo/features/sync-families";
 import {
   carried,
   GATEWAY_EVENT,
@@ -890,17 +890,25 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       Effect.forEach(FIRST_OPENED, (warmed) => warmed(pool), { discard: true }),
     );
 
+    let syncApplied: readonly SyncSwitch[] = [];
+    let capabilitiesOpened = 0;
+
+    const publishSyncApplied = (families: readonly SyncSwitch[]) => {
+      syncApplied = families;
+      kernel.emit(GATEWAY_EVENT.SYNC_APPLIED_CHANGED, carried({ families }));
+    };
+
     const openKept = (session: KeepingSession) =>
       Effect.gen(function* () {
         const signedInId = account.signedIn() ? accountId() : undefined;
 
-        if (!keeping.current(session)) return;
+        if (!keeping.current(session)) return false;
         inboxKeeping = composedKeeping;
 
-        if (signedInId === undefined || local === undefined) return;
+        if (signedInId === undefined || local === undefined) return false;
         const chosen = yield* Effect.orElseSucceed(settings.store.snapshot(), () => undefined);
 
-        if (!keeping.current(session)) return;
+        if (!keeping.current(session)) return false;
         switches.opened(chosen?.experiments ?? NO_EXPERIMENTS);
         inboxKeeping = inboxKeepingOf(local.keepsInbox, switches.on(SYNC_FAMILY.MESSAGES.switch));
 
@@ -913,6 +921,8 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         yield* tasks.draftsOpened;
         yield* pool.requeue(waiting, [...tasks.queueable, ...agents.queueable()]);
         yield* tasks.draftsResent;
+
+        return true;
       });
 
     const openLocal = (session: KeepingSession) =>
@@ -955,14 +965,18 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     const openCapabilities = Effect.gen(function* () {
       const session = keeping.begun();
+      capabilitiesOpened += 1;
+      const opening = capabilitiesOpened;
 
       if (account.signedIn()) {
         yield* settings.reconcileAccountPreferences();
         yield* account.refreshAccess;
         yield* passed(GATE_STEP.ACCESS);
-        yield* openLocal(session);
+        const opened = yield* openLocal(session);
         yield* poolRows.open;
         yield* poolThreads.open;
+
+        if (opened && opening === capabilitiesOpened) publishSyncApplied(switches.applied());
         yield* passed(GATE_STEP.LOCAL);
 
         if (inboxKeeping === INBOX_KEEPING.LEAN) {
@@ -991,6 +1005,8 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     });
 
     const closeCapabilities = Effect.gen(function* () {
+      capabilitiesOpened += 1;
+      publishSyncApplied([]);
       yield* keeping.departed;
       yield* account.forgetAccess;
       yield* forgetEntities;
@@ -1059,6 +1075,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
             account: carried(account.snapshot()),
             sessionReplay: carried(replay),
             access: carried(access),
+            syncApplied: carried(syncApplied),
           };
         }),
     };
