@@ -103,6 +103,7 @@ const page = (
   drawn,
   failed,
   standing,
+  kept: false,
   rows,
 });
 
@@ -115,6 +116,11 @@ test.each([
   {
     first: "the list the device kept",
     steps: [page(DANA, false), page(DANA, true, KEPT, 4)],
+    attributes: { source: SURFACE_SOURCE.LOCAL, placeholder: SURFACE_PLACEHOLDER.SKELETON },
+  },
+  {
+    first: "the kept list while it is still laid",
+    steps: [page(DANA, false), { ...page(DANA, true, NEVER, 4), kept: true }],
     attributes: { source: SURFACE_SOURCE.LOCAL, placeholder: SURFACE_PLACEHOLDER.SKELETON },
   },
   {
@@ -144,6 +150,10 @@ test.each([
       page(DANA, false, HELD_STANDING.NEVER_FAILED, 0, true),
       page(DANA, true, LIVE, 3),
     ],
+  },
+  {
+    when: "its list fails as its rows draw",
+    steps: [page(DANA, false), page(DANA, true, HELD_STANDING.NEVER_FAILED, 3, true)],
   },
   {
     when: "it is never on screen",

@@ -938,12 +938,16 @@ function PersonColumn({
   const created = useSteadyList(page.created);
   const held = personHeld(page);
 
+  const unnamed = person.kind === ACTOR_KIND.SOMEONE && person.reason === SOMEONE_REASON.UNNAMED;
+  const notFound = unnamed && members !== undefined && former !== undefined;
+
   usePersonOpenSpan({
     userId,
     shown: tasks.shown,
-    drawn: tasks.listRead || !personPageEmpty(page),
-    failed: tasks.listFailed,
+    drawn: !unnamed && (tasks.listRead || !personPageEmpty(page)),
+    failed: tasks.listFailed || notFound,
     standing: tasks.listStanding,
+    kept: tasks.listKept,
     rows: personRows(page),
   });
 
@@ -973,9 +977,7 @@ function PersonColumn({
     ),
   );
 
-  const unnamed = person.kind === ACTOR_KIND.SOMEONE && person.reason === SOMEONE_REASON.UNNAMED;
-
-  if (unnamed && members !== undefined && former !== undefined) {
+  if (notFound) {
     return (
       <NotFound
         replayUnmasked

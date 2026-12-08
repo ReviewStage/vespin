@@ -139,13 +139,12 @@ export function personCounts(page: PersonPage, counted: PersonCounted | undefine
 }
 
 export function personRows(page: PersonPage): number {
-  return (
-    page.working.length +
-    page.assigned.length +
-    page.created.length +
-    page.agents.length +
-    page.managers.length
-  );
+  const agentIds = new Set([
+    ...[...page.working, ...page.agents].map(({ agent }) => agent.id),
+    ...page.managers.map((manager) => manager.id),
+  ]);
+
+  return page.assigned.length + page.created.length + agentIds.size;
 }
 
 export function personPageEmpty(page: PersonPage): boolean {

@@ -19,17 +19,18 @@ export interface PersonDrawn {
   readonly drawn: boolean;
   readonly failed: boolean;
   readonly standing: HeldStanding;
+  readonly kept: boolean;
   readonly rows: number;
 }
 
-function drawnFrom(standing: HeldStanding) {
+function drawnFrom(standing: HeldStanding, kept: boolean) {
   if (standing === HELD_STANDING.LIVE) return FIRST_DRAW.LIVE;
 
-  return standing === HELD_STANDING.KEPT ? FIRST_DRAW.STORED : FIRST_DRAW.KEPT;
+  return standing === HELD_STANDING.KEPT || kept ? FIRST_DRAW.STORED : FIRST_DRAW.KEPT;
 }
 
 export function usePersonOpenSpan(person: PersonDrawn): void {
-  const { userId, shown, drawn, failed, standing, rows } = person;
+  const { userId, shown, drawn, failed, standing, kept, rows } = person;
   const applied = useQuery({ ...appStateQuery, select: SELECT_TASKS_APPLIED }).data === true;
   const opening = useRef<SurfaceOpening | undefined>(undefined);
   const drawnNow = useRef({ drawn, applied });
@@ -62,12 +63,11 @@ export function usePersonOpenSpan(person: PersonDrawn): void {
     if (begun === undefined || (!drawn && !failed)) return;
     opening.current = undefined;
 
-    if (drawn) {
-      endSurfaceOpen(
-        { ...begun, start: { ...begun.start, switched: applied } },
-        rows,
-        drawnFrom(standing),
-      );
-    }
-  }, [userId, shown, drawn, failed, standing, rows, applied]);
+    if (failed) return;
+    endSurfaceOpen(
+      { ...begun, start: { ...begun.start, switched: applied } },
+      rows,
+      drawnFrom(standing, kept),
+    );
+  }, [userId, shown, drawn, failed, standing, kept, rows, applied]);
 }
