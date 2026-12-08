@@ -3,9 +3,11 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
+import { LATER_SUBJECT } from "@repo/database/later-vocabulary";
 import { createAgent } from "@repo/database/models/agent-store";
 import type { AttachmentBody } from "@repo/database/models/attachment-body";
 import { createAutomation } from "@repo/database/models/automation-store";
+import { listLaterItems, putLaterItem } from "@repo/database/models/later-items";
 import { createTask, updateTask } from "@repo/database/models/task-store";
 import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
@@ -617,6 +619,68 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
       assert.equal(yield* inboxWaitingCount(reader, now), 2, "the service's count");
       assert.equal(counted, 2, "the reader's count");
     }),
+  );
+
+  it.effect(
+    "a reminder set the old way lands on the message it names, else the open ask, else the first message, reads back as the thread's earliest, and a null takes the thread's reminders away and leaves what is only saved",
+    () =>
+      Effect.gen(function* () {
+        const agent = yield* openAgent;
+        const reader = agent.userId;
+        const notice = { title: "Deploy finished", body: "The deploy to staging finished." };
+        yield* post(agent, { ...notice, key: "asked" });
+        const asked = yield* post(agent, { ...SETTINGS, key: "asked" });
+        const plain = yield* post(agent, { ...notice, key: "plain" });
+        const now = yield* Clock.currentTimeMillis;
+        const [soon, later] = [now + 60 * 60_000, now + 2 * 60 * 60_000];
+
+        const threadOf = (itemId: string) =>
+          Effect.map(readInboxItem(reader, itemId), (read) => Option.getOrThrow(read).item);
+
+        const askedItem = yield* threadOf(asked.id);
+        const ask = openAskOf(askedItem);
+        const first = askedItem.thread?.find((message) => message.id !== ask)?.id ?? "";
+        const plainFirst = (yield* threadOf(plain.id)).thread?.[0]?.id ?? "";
+
+        const remindedOn = (itemId: string) =>
+          Effect.map(readInboxItem(reader, itemId), (read) => {
+            const { item } = Option.getOrThrow(read);
+
+            return [item.remindAt, item.remindMessageId];
+          });
+
+        const landed = Effect.map(listLaterItems(reader), (items) =>
+          items.map((each) => [each.messageId, each.remindAt?.getTime() ?? null]).toSorted(),
+        );
+
+        yield* remindInboxItem(reader, asked.id, new Date(later));
+        const onAsk = yield* remindedOn(asked.id);
+        yield* remindInboxItem(reader, asked.id, new Date(soon), first);
+        const onNamed = yield* remindedOn(asked.id);
+        yield* remindInboxItem(reader, plain.id, new Date(later));
+        yield* putLaterItem(reader, { kind: LATER_SUBJECT.MESSAGE, messageId: ask }, null);
+        const standing = yield* landed;
+        yield* remindInboxItem(reader, asked.id, null);
+
+        assert.deepEqual(onAsk, [later, ask], "the open ask");
+        assert.deepEqual(onNamed, [soon, first], "the message named, in the ask's place");
+        assert.deepEqual(
+          standing,
+          [
+            [first, soon],
+            [ask, null],
+            [plainFirst, later],
+          ].toSorted(),
+        );
+        assert.deepEqual(yield* remindedOn(asked.id), [undefined, undefined]);
+        assert.deepEqual(
+          yield* landed,
+          [
+            [ask, null],
+            [plainFirst, later],
+          ].toSorted(),
+        );
+      }),
   );
 
   it.effect(

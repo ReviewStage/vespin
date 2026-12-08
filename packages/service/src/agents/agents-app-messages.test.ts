@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
 import { readAgent } from "@repo/database/models/agent-store";
@@ -57,6 +58,7 @@ import {
   managerChatPinAnswerSchema,
   managerChatReactAnswerSchema,
 } from "@repo/features/manager-chat-live";
+import { MANAGER_THREADS_READ } from "@repo/features/manager-threads-live";
 import { MENTION_KIND, mentionMarkdown } from "@repo/features/mention-link";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { taskDeleteAnswerSchema } from "@repo/features/task-wire";
@@ -66,8 +68,10 @@ import type { WireBoundaryInput } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { eq } from "drizzle-orm";
 import { Clock, Effect, Layer, Option, Result, Schema } from "effect";
+import { SqlClient } from "effect/sql";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { postInboxThread } from "../inbox/inbox-store.js";
+import { managerThreadsRead } from "../live/reads/manager-threads.js";
 import {
   AGENT,
   AGENT_CHAT_MESSAGES,
@@ -1042,6 +1046,27 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
 
         const threadNotFound = refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND);
 
+        const threadReminder = (userId: string) =>
+          Effect.gen(function* () {
+            const statements = Option.getOrThrow(
+              managerThreadsRead.statements({ userId, before: "" }),
+            );
+
+            const sqlClient = yield* SqlClient.SqlClient;
+
+            const run = (statement: LiveStatement) =>
+              sqlClient.unsafe(statement.sql, [...statement.params]);
+
+            const { threads } = yield* Schema.decodeUnknownEffect(MANAGER_THREADS_READ.rows)({
+              threads: yield* run(statements.threads),
+              messages: yield* run(statements.messages),
+            });
+
+            const thread = threads.find((row) => row.rootId === release);
+
+            return [thread?.remindAt, thread?.remindMessageId, thread?.remindThrough];
+          });
+
         assert.deepEqual(
           yield* remind(other, release, { until, messageId: reply }),
           threadNotFound,
@@ -1058,12 +1083,14 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           [reminded.remindAt, yield* reminders(owner), yield* reminders(other)],
           [until, [[until, yield* stored(reply)]], []],
         );
+        assert.deepEqual(yield* threadReminder(owner), [until, reply, null]);
 
         yield* remind(owner, release, { until });
         assert.deepEqual(yield* reminders(owner), [[until, yield* stored(release)]]);
 
         yield* remind(owner, release, { until: null });
         assert.deepEqual(yield* reminders(owner), []);
+        assert.deepEqual(yield* threadReminder(owner), [null, null, null]);
       }),
   );
 
