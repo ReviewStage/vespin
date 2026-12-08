@@ -128,6 +128,14 @@ provision_node() {
   node_meets_pin
 }
 
+machine_user() {
+  if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ] && id -u "$SUDO_USER" > /dev/null 2>&1; then
+    printf '%s' "$SUDO_USER"
+  else
+    printf '%s' "$DEFAULT_USER"
+  fi
+}
+
 provision_default_user() {
   if ! id -u "$DEFAULT_USER" > /dev/null 2>&1; then
     useradd --create-home --home-dir "$DEFAULT_HOME" --shell /bin/bash "$DEFAULT_USER"
@@ -245,6 +253,7 @@ provision_docker() {
   /usr/bin/docker buildx version > /dev/null
   /usr/bin/docker compose version > /dev/null
   usermod -aG docker "$DEFAULT_USER"
+  usermod -aG docker "$(machine_user)"
 }
 
 provision_playwright() {
@@ -341,6 +350,7 @@ provision_agent_user() {
   local group
   group="$(id -gn "$DEFAULT_USER")"
   usermod -aG "$group" "$AGENT_USER"
+  usermod -aG "$(id -gn "$(machine_user)")" "$AGENT_USER"
   usermod -aG docker "$AGENT_USER"
   local home="/home/$AGENT_USER"
   for folder in "${AGENT_HOME_FOLDERS[@]}"; do
@@ -351,7 +361,9 @@ provision_agent_user() {
 }
 
 provision_workspace() {
-  install -d -o "$DEFAULT_USER" -g "$(id -gn "$DEFAULT_USER")" -m 0755 /workspace
+  local owner
+  owner="$(machine_user)"
+  install -d -o "$owner" -g "$(id -gn "$owner")" -m 0755 /workspace
 }
 
 hold_service_starts
