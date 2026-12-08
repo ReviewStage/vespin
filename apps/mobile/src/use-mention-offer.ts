@@ -285,8 +285,10 @@ function useMentionState(
   const shared = useMentionSource(workspaceId, reading, building);
   const acts = useHostActs();
   const readTask = reading ? taskId : undefined;
+  const readAgent = reading && taskId === undefined ? agentId : undefined;
 
   useLiveFollow(readTask, (id) => acts[ACT_KIND.TASKS_PAGES_FOLLOW]({ taskId: id }));
+  useLiveFollow(readAgent, (id) => acts[ACT_KIND.TASKS_PAGES_FOLLOW]({ agentId: id }));
 
   const pagePool = useQuery({
     ...appStateQuery,
@@ -294,14 +296,24 @@ function useMentionState(
   }).data;
 
   const ownPages = useMemo(
-    (): PagePlace | undefined => (readTask === undefined ? undefined : { taskId: readTask }),
-    [readTask],
+    (): PagePlace | undefined =>
+      readTask !== undefined
+        ? { taskId: readTask }
+        : readAgent === undefined
+          ? undefined
+          : { agentId: readAgent },
+    [readTask, readAgent],
   );
 
-  const ownRead = readTask === undefined ? undefined : pagePool?.[PAGE_OWNER.TASK][readTask];
+  const ownRead =
+    ownPages === undefined
+      ? undefined
+      : "taskId" in ownPages
+        ? pagePool?.[PAGE_OWNER.TASK][ownPages.taskId]
+        : pagePool?.[PAGE_OWNER.AGENT][ownPages.agentId];
 
   const pagesRead =
-    readTask === undefined || ownRead?.rows !== undefined || ownRead?.failed === true;
+    ownPages === undefined || ownRead?.rows !== undefined || ownRead?.failed === true;
 
   const current = taskId === undefined ? undefined : shared?.tasks.get(taskId);
   const repository = current?.repository ?? place.repository ?? null;
@@ -387,7 +399,9 @@ function useMentionState(
       pagePool === undefined
         ? undefined
         : placedPages(pagePool, ownPages, (each) =>
-            "taskId" in each ? shared.tasks.get(each.taskId)?.name : undefined,
+            "taskId" in each
+              ? shared.tasks.get(each.taskId)?.name
+              : shared.agentNames.get(each.agentId),
           );
 
     const pageRowsOf = (pages: readonly PlacedPage<PageLine>[] | undefined) =>
