@@ -690,6 +690,13 @@ export const managerChatUnsendParamsSchema = EffectSchema.Struct({
 
 export type ManagerChatUnsendParams = typeof managerChatUnsendParamsSchema.Type;
 
+export const agentInboxUnsendParamsSchema = EffectSchema.Struct({
+  itemId: EffectSchema.NonEmptyString,
+  clientKey: EffectSchema.NonEmptyString,
+});
+
+export type AgentInboxUnsendParams = typeof agentInboxUnsendParamsSchema.Type;
+
 export const managerChatReactParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
   messageId: EffectSchema.NonEmptyString,

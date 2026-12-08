@@ -5,6 +5,7 @@ import {
   type AgentChatSendParams,
   type AgentInboxMessagedView,
   type AgentInboxMessageParams,
+  type AgentInboxUnsendParams,
   agentChatSendParamsSchema,
   agentInboxMessageParamsSchema,
   type ManagerChatEditAnswerView,
@@ -50,7 +51,7 @@ import {
 } from "./messages-pool.js";
 import { UNSEQUENCED } from "./pool-rows.js";
 
-interface MessageSender {
+export interface MessageSender {
   readonly userId: string;
   readonly name: string | null;
 }
@@ -88,7 +89,7 @@ interface SendQueue<Params, Answer> {
   readonly queued: Answer;
 }
 
-interface SentMessage {
+export interface SentMessage {
   readonly clientKey: string;
   readonly itemId: string | null;
   readonly agentId: string | null;
@@ -122,6 +123,7 @@ export interface MessageWrites {
     send: DeclaredHandler<Pressed<AgentInboxMessageParams, AgentInboxMessagedView>>,
   ) => DeclaredHandler<Pressed<AgentInboxMessageParams, AgentInboxMessagedView>>;
   readonly unsent: (params: ManagerChatUnsendParams) => Effect.Effect<boolean>;
+  readonly inboxUnsent: (params: AgentInboxUnsendParams) => Effect.Effect<boolean>;
   readonly edited: Pressed<ManagerChatEditParams, ManagerChatEditAnswerView>;
   readonly reacted: Pressed<ManagerChatReactParams, ManagerChatReactAnswerView>;
   readonly pinned: Pressed<ManagerChatPinParams, ManagerChatPinAnswerView>;
@@ -138,11 +140,11 @@ const MESSAGE_QUEUED_WRITE = {
 
 const UNANSWERED = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
 
-const senderSchema = Schema.NullOr(
+export const senderSchema = Schema.NullOr(
   Schema.Struct({ userId: Schema.String, name: Schema.NullOr(Schema.String) }),
 );
 
-const isChosenId = Schema.is(wireUuidSchema);
+export const isChosenId = Schema.is(wireUuidSchema);
 
 function attachmentsOf(sent: SentMessage): readonly ManagerChatAttachment[] {
   return (sent.attachments ?? []).map(({ name, mediaType, data }) => ({
@@ -152,7 +154,7 @@ function attachmentsOf(sent: SentMessage): readonly ManagerChatAttachment[] {
   }));
 }
 
-function drawnSend(
+export function drawnSend(
   sent: SentMessage,
   sender: MessageSender | undefined,
   at: number,
@@ -528,11 +530,21 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
         : pool.write(deleteDeclaration, { id: clientKey });
     });
 
+  const inboxUnsent = ({ itemId, clientKey }: AgentInboxUnsendParams) =>
+    Effect.suspend(() => {
+      const held = pool.row(MESSAGE, clientKey);
+
+      return held?.refused === undefined || held.itemId !== itemId
+        ? Effect.succeed(false)
+        : pool.write(deleteDeclaration, { id: clientKey });
+    });
+
   return {
     sends,
     sent,
     messaged,
     unsent,
+    inboxUnsent,
     edited,
     reacted,
     pinned,

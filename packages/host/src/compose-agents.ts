@@ -2249,6 +2249,8 @@ function composed(
     confirm: accountWide.confirm,
     tell: (told) => kernel.emit(GATEWAY_EVENT.INBOX_STARTS_CHANGED, carried(told)),
     now: () => kernel.now(),
+    on: () => dependencies.messagesOn?.() === true,
+    sender: () => dependencies.reader?.(),
   });
 
   const leanWrites = inboxWritesOn(INBOX_THREAD, threadItemOf);
@@ -2360,6 +2362,7 @@ function composed(
     ),
     AGENTS_CHAT_UNSEND: (params) =>
       Effect.andThen(messageWritten.unsent(params), managerChats.unsend(params)),
+    AGENTS_INBOX_UNSEND: (params) => Effect.asVoid(messageWritten.inboxUnsent(params)),
     AGENTS_CHAT_REACT: managerChats.reacting(messageWritten.reacted),
     AGENTS_CHAT_PIN: managerChats.pinning(messageWritten.pinned),
     AGENTS_CHAT_EDIT: managerChats.editing(messageWritten.edited),
@@ -2748,7 +2751,7 @@ function composed(
       anyWrite(pinned),
       ...(keptLean() ? leanWrites : wholeWrites).queueable,
       ...messageWritten.queueable,
-      threadStarts.queueable,
+      ...threadStarts.queueable,
     ],
   };
 }
