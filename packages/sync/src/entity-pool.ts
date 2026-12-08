@@ -1794,8 +1794,6 @@ function written<Row extends object, Change, Input, Answer>(
       );
     });
 
-    yield* keep;
-
     const turnsOn = [
       { keys, lastWrites: rows.lastWrites },
       ...besides.map((beside) => ({ keys: beside.keys, lastWrites: beside.lastWrites })),
@@ -1868,6 +1866,7 @@ function written<Row extends object, Change, Input, Answer>(
 
     const sent = Effect.gen(function* () {
       yield* drawnOn;
+      yield* keep;
       yield* awaitEach(before, (each) => (entry === undefined ? each.reached : each.answered));
 
       if (plan !== undefined && entry !== undefined && behindWaiting()) {
@@ -2086,6 +2085,7 @@ function written<Row extends object, Change, Input, Answer>(
         ) {
           if (restored !== undefined || queue.waiting.length > 0) {
             yield* drawnOn;
+            yield* keep;
             yield* answeredNow;
             yield* waits(entry, plan.queued(input));
 
