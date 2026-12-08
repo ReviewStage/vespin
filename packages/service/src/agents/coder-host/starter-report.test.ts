@@ -110,6 +110,27 @@ it.layer(SUITE)("a started agent's final message handed to its starter", (it) =>
     }),
   );
 
+  it.effect("a lost runner's stderr never reaches its starter", () =>
+    Effect.gen(function* () {
+      const agentSessions = recordingSessions();
+      const { agent } = yield* openStarted();
+      const printed = "PASSWORD=hunter2";
+
+      yield* endedAt(
+        agent,
+        RUN_STATUS.FAILED,
+        T0,
+        undefined,
+        TURN_FAILURE.RUNNER_LOST,
+        `runner exited 1: ${printed}`,
+      ).pipe(Effect.provide(reporting(agentSessions)));
+
+      const notice = said(agentSessions);
+      assert.ok(notice.includes("failed its turn"), notice);
+      assert.ok(!notice.includes("hunter2"), notice);
+    }),
+  );
+
   it.effect("nothing is handed to a starter that stands in another workspace", () =>
     Effect.gen(function* () {
       const agentSessions = recordingSessions();
