@@ -38,7 +38,6 @@ import { Duration, Effect, Exit, Fiber, Option, Queue, Schema, Scope } from "eff
 import { TestClock } from "effect/testing";
 import type { AppPoolRows, AppPoolThreads } from "./app-state.js";
 import type { ThreadKey } from "./message-marks.js";
-import { PIN } from "./message-pins.js";
 import { messageWrites } from "./message-writes.js";
 import {
   MESSAGE,
@@ -400,58 +399,6 @@ it.effect(
       );
 
       yield* emptied;
-      yield* follow.close;
-    }),
-);
-
-it.effect(
-  "pins keep the 200 a Manager pinned last, and leave as their message is unpinned, which keeps the message",
-  () =>
-    Effect.gen(function* () {
-      const file = join(yield* folder, "pool.sqlite");
-      const PINNED: ThreadKey = { kind: THREAD_KEY.PINNED, agentId: AGENT };
-
-      const pins = Array.from({ length: 200 }, (_, at) =>
-        message(`pinned-${at}`, at + 1, { pinnedAt: 1000 + at, pinnedByName: "A member" }),
-      );
-
-      const newest = message("newest", 500, { pinnedAt: 5000, pinnedByName: "A member" });
-      const newer = message("newer", 400, { pinnedAt: 4000, pinnedByName: "A member" });
-      const unpinned = { ...(pins[199] ?? newest), pinnedAt: null, pinnedByName: null };
-      const follow = yield* scripted(file, PINNED);
-      yield* follow.answered({ rows: pins, next: "10" });
-      yield* follow.answered({ rows: [newest, newer, unpinned], past: "10", next: "11" });
-      yield* follow.sealed;
-      const pinned = yield* follow.pool.collection(PIN);
-
-      const pinIds = Effect.gen(function* () {
-        const query = createLiveQueryCollection({
-          query: (q) => q.from({ pin: pinned }).where(({ pin }) => eq(pin.agentId, AGENT)),
-          startSync: true,
-          gcTime: 0,
-        });
-
-        yield* Effect.promise(() => query.preload());
-        const ids = query.toArray.map(({ id }) => id);
-        yield* Effect.promise(() => query.cleanup());
-
-        return ids;
-      });
-
-      const kept = yield* pinIds;
-
-      assert.equal(kept.length, 200);
-      assert.ok(kept.includes("newest") && kept.includes("newer"));
-      assert.ok(!kept.includes("pinned-0"));
-      assert.ok(!kept.includes("pinned-199"));
-
-      yield* follow.said({ rows: [newest], next: "12" });
-      yield* follow.sealed;
-      const messages = yield* rowsOf(yield* follow.pool.collection(MESSAGE), PINNED);
-      const left = messages.find(({ id }) => id === "newer");
-
-      assert.equal(left?.pinnedAt, null);
-      assert.ok(!(yield* pinIds).includes("newer"));
       yield* follow.close;
     }),
 );

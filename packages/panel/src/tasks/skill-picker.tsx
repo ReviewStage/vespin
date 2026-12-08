@@ -29,7 +29,6 @@ import {
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
-  useKeptShown,
 } from "@repo/ui";
 import {
   type ReactNode,
@@ -219,25 +218,8 @@ export function useSkillPicker({
   const [trigger, setTrigger] = useState<ComposerTrigger | undefined>(undefined);
 
   const [read, setRead] = useState<
-    | {
-        source: SkillSource;
-        read: SkillsRead;
-        start: number | undefined;
-        asked: number;
-        showing: number;
-      }
-    | undefined
+    { source: SkillSource; read: SkillsRead; start: number | undefined; asked: number } | undefined
   >();
-
-  const page = useKeptShown();
-  const [showing, setShowing] = useState(0);
-  useEffect(
-    () =>
-      page.listen(() => {
-        if (page.now()) setShowing((count) => count + 1);
-      }),
-    [page],
-  );
 
   const [highlight, setHighlight] = useState<Highlight | undefined>(undefined);
   const [closedAt, setClosedAt] = useState<number | undefined>(undefined);
@@ -309,20 +291,19 @@ export function useSkillPicker({
   const settled =
     read !== undefined &&
     read.source === source &&
-    read.showing === showing &&
     (start !== undefined ? read.start === start : "skills" in read.read || read.asked === asked);
 
   useEffect(() => {
     if (source === undefined || (!open && !wantsSkills) || settled) return;
     let live = true;
     source().then((answer) => {
-      if (live) setRead({ source, read: answer, start, asked, showing });
+      if (live) setRead({ source, read: answer, start, asked });
     });
 
     return () => {
       live = false;
     };
-  }, [source, open, wantsSkills, settled, start, asked, showing]);
+  }, [source, open, wantsSkills, settled, start, asked]);
 
   const choose = (entry: Entry) => {
     if (entry.kind === ENTRY_KIND.SKILL) {

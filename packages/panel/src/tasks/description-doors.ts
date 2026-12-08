@@ -1,10 +1,10 @@
 import { TASK_CALL_FAILURE } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import { sendAct } from "../act.js";
 import { heldTaskRetryMutation } from "../live-reads.js";
-import { appStateQuery, selectFixtureStaged } from "../use-app-state.js";
+import { selectFixtureStaged, useAppStateSlice } from "../use-app-state.js";
 import {
   type DescriptionEditMutation,
   descriptionEditMutation,
@@ -13,7 +13,7 @@ import {
 export function useDescriptionEdit(
   taskId: string | undefined,
 ): DescriptionEditMutation | undefined {
-  const fixture = useQuery({ ...appStateQuery, select: selectFixtureStaged }).data === true;
+  const fixture = useAppStateSlice(selectFixtureStaged) === true;
 
   return useMemo(
     () =>

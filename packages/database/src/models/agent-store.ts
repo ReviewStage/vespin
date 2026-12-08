@@ -116,7 +116,6 @@ import {
   latestTurnsOf,
   latestTurnsOfReached,
   type TurnUsageRow,
-  turnUsagesOf,
 } from "./message-reads.js";
 import { TaskAgentUnstopped } from "./task-store.js";
 import {
@@ -189,13 +188,7 @@ export interface AgentStarted {
 
 export type AgentLatestTurn = LatestTurn;
 
-export {
-  lastSettledTurnsOfReached,
-  latestTurnsOf,
-  latestTurnsOfReached,
-  type TurnUsageRow,
-  turnUsagesOf,
-};
+export { lastSettledTurnsOfReached, latestTurnsOf, latestTurnsOfReached, type TurnUsageRow };
 
 export type WithRepository<A extends { readonly repository: string | null }> = A & {
   readonly repository: string;
@@ -275,6 +268,7 @@ export interface AgentRouting {
   readonly payer: AgentPayer | null;
   readonly subscriptionId: string | null;
   readonly pendingSwitch: WireValue | null;
+  readonly createdAt: Date;
 }
 
 export const AGENT_RUN_AUTOMATION = sql<
@@ -1094,6 +1088,7 @@ const findAgentRouting = SqlSchema.findOneOption({
     payer: Schema.NullOr(PayerColumnSchema),
     subscriptionId: Schema.NullOr(Schema.String),
     pendingSwitch: Schema.NullOr(WireValueSchema),
+    createdAt: InstantColumnSchema,
   }),
   execute: ({ userId, agentId }) =>
     Database.use((db) =>
@@ -1105,6 +1100,7 @@ const findAgentRouting = SqlSchema.findOneOption({
           payer: agentTable.payer,
           subscriptionId: agentTable.subscriptionId,
           pendingSwitch: pendingSwitchSql,
+          createdAt: agentTable.createdAt,
         })
         .from(agentTable)
         .innerJoin(conversations, eq(conversations.id, agentTable.conversationId))

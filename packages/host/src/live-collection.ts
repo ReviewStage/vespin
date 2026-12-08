@@ -381,6 +381,7 @@ export interface HeldAnswers<Rows> {
   readonly retried: () => void;
   readonly rows: () => Rows | undefined;
   readonly redrawn: (rows: Rows) => void;
+  readonly painted: (rows: Rows) => void;
   readonly refused: (cause: FailureFacts) => void;
   readonly kept: () => boolean;
 }
@@ -534,6 +535,7 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
         }
       },
       redrawn: (rows) => lay(key, readOf(key)?.kept === true ? { rows, kept: true } : { rows }),
+      painted: (rows) => lay(key, { rows, kept: true }),
       refused: (cause) => {
         MutableHashMap.remove(served, key);
         lay(key, { failed: true, cause });

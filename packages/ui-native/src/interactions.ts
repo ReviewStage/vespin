@@ -16,6 +16,7 @@ const MODIFIER = {
   SIDE_MARGINS: "vespinSideMargins",
   ROW_MIN_HEIGHT: "vespinRowMinHeight",
   HOLDS_PLACE: "vespinHoldsPlace",
+  KEEPS_PLACE: "vespinKeepsPlace",
   FLOATING_FIELD_ROOM: "vespinFloatingFieldRoom",
   KEEPS_FIELD_IN_VIEW: "vespinKeepsFieldInView",
   DRAG_LINK: "vespinDragLink",
@@ -128,6 +129,10 @@ export function holdsPlace(rows?: KeyedRows): ModifierConfig {
     MODIFIER.HOLDS_PLACE,
     rows === undefined ? {} : { keys: [...rows.keys], lead: rows.lead, keyed: true },
   );
+}
+
+export function keepsPlace(): ModifierConfig {
+  return createModifier(MODIFIER.KEEPS_PLACE, {});
 }
 
 export function floatingFieldRoom(): ModifierConfig {

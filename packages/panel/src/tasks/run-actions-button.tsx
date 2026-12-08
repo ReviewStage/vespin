@@ -38,7 +38,7 @@ import {
 } from "../shortcut-target.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { showToast } from "../toast.js";
-import { appStateQuery, selectCapability } from "../use-app-state.js";
+import { selectCapability, useAppStateSlice } from "../use-app-state.js";
 import { localRunsQuery, runActionGlyph, shellsQuery } from "./run-action-shells.js";
 import type { HeldAction } from "./terminal-held.js";
 import { TERMINAL_KIND } from "./terminal-session.js";
@@ -239,9 +239,7 @@ export function useRunActions(
   const agentId = agent?.id ?? "";
   const local = agent?.machine === AGENT_MACHINE.DEVICE;
 
-  const macShells =
-    useQuery({ ...appStateQuery, select: selectCapability(HOST_CAPABILITY.LOCAL_TERMINALS) })
-      .data === true;
+  const macShells = useAppStateSlice(selectCapability(HOST_CAPABILITY.LOCAL_TERMINALS)) === true;
 
   const thisMac = useThisMac()?.deviceId;
 
@@ -255,9 +253,7 @@ export function useRunActions(
   const shells = useQuery(shellsQuery(agentId, shown, offered && !local)).data;
   const localRuns = useQuery(localRunsQuery(agentId, shown, offered && local)).data;
 
-  const desktop =
-    useQuery({ ...appStateQuery, select: selectCapability(HOST_CAPABILITY.DESKTOP_APP) }).data ===
-    true;
+  const desktop = useAppStateSlice(selectCapability(HOST_CAPABILITY.DESKTOP_APP)) === true;
 
   if (!offered || place === undefined) return undefined;
   const listed = shells !== undefined && "terminals" in shells ? shells : undefined;

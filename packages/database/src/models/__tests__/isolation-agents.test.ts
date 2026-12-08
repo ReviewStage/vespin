@@ -693,6 +693,7 @@ it.layer(getTestDB())(
                 payer: AGENT_PAYER.CHATGPT_SUBSCRIPTION,
                 subscriptionId: null,
                 pendingSwitch: null,
+                createdAt: agent.createdAt,
               });
             }),
         );

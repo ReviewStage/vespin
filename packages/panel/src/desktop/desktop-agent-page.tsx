@@ -112,7 +112,7 @@ import type { SidePanelTab } from "../tasks/use-side-panel.js";
 import { type TaskInboxControl, useTaskInbox } from "../tasks/use-task-inbox.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useChiefOfStaff } from "../tasks/workspace-managers.js";
-import { appStateQuery, selectManagerChatAsks } from "../use-app-state.js";
+import { selectManagerChatAsks, useAppStateSlice } from "../use-app-state.js";
 import { ActionMenu } from "./action-menu.js";
 import { agentMenuGroups, FACE_IN, useAgentActions } from "./agent-actions.js";
 import { AgentPane } from "./main-tabs.js";
@@ -589,7 +589,7 @@ function OwnAgentPage({
   const resolveAsk = useInboxResolver();
 
   const selectAsks = useMemo(() => selectManagerChatAsks(agent.id), [agent.id]);
-  const documentAsks = useQuery({ ...appStateQuery, select: selectAsks }).data;
+  const documentAsks = useAppStateSlice(selectAsks);
 
   const asks: ManagerAsks = useMemo(
     () => ({
@@ -929,6 +929,7 @@ function OwnAgentPage({
                             holder={holder}
                             managerId={agent.id}
                             workspaceId={agent.workspaceId}
+                            shown={tasks.shown && !sidePanel.fullScreen && !split.alone}
                           />
                         ) : manager && view === MANAGER_VIEW.INBOX ? (
                           <FindScope {...viewFind(FIND_PAGE.MANAGER_INBOX)}>

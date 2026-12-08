@@ -23,6 +23,8 @@ const AGENT_ID = "3f6b2c1a-8d4e-4a7b-9c2d-1e5f6a7b8c9d";
 
 const TRANSCRIPT = { kind: "agent", agentId: AGENT_ID } as const;
 
+const WORKER_CALL = "call-8";
+
 const FOLLOWED = "followed";
 
 const KEPT = "kept";
@@ -47,25 +49,42 @@ type KeptTurns = AppHostRead<readonly PoolKindRows[typeof POOL_KIND.TURN][]>;
 
 const KEPT_ROWS: KeptTurns = { rows: [{ ...said(KEPT), agentId: AGENT_ID, call: OWN_TRANSCRIPT }] };
 
-function mountTranscript(applied: boolean, keptTurns: KeptTurns | null = KEPT_ROWS) {
+const KEPT_TITLE = "Kept title";
+
+const KEPT_HEAD: PoolKindRows[typeof POOL_KIND.TRANSCRIPT_HEAD] = {
+  id: AGENT_ID,
+  head: { status: AGENT_STATUS.COMPLETED, title: KEPT_TITLE },
+};
+
+const FOLLOWED_TITLE = "Followed title";
+
+function mountTranscript(
+  applied: boolean,
+  keptTurns: KeptTurns | null = KEPT_ROWS,
+  keptHead: PoolKindRows[typeof POOL_KIND.TRANSCRIPT_HEAD] | null = KEPT_HEAD,
+  callId?: string,
+) {
+  const call = callId ?? OWN_TRANSCRIPT;
+
   const document = stateWith(
     { [SYNC_FAMILY.TRANSCRIPTS.switch]: true },
     {
       syncApplied: applied ? [SYNC_FAMILY.TRANSCRIPTS.switch] : [],
       [LIVE_READ.TRANSCRIPT]: {
         [AGENT_ID]: {
-          [OWN_TRANSCRIPT]: {
+          [call]: {
             rows: {
               messages: [said(FOLLOWED)],
               pages: 1,
-              word: { status: AGENT_STATUS.RUNNING, title: null, caughtUp: true },
+              word: { status: AGENT_STATUS.RUNNING, title: FOLLOWED_TITLE, caughtUp: true },
             },
           },
         },
       },
+      [LIVE_READ.POOL_TURNS]: keptTurns === null ? {} : { [AGENT_ID]: { [call]: keptTurns } },
       [LIVE_READ.POOL_ROWS]: {
-        [POOL_KIND.TURN]: {
-          [POOL_INDEX.AGENT]: keptTurns === null ? {} : { [AGENT_ID]: keptTurns },
+        [POOL_KIND.TRANSCRIPT_HEAD]: {
+          [POOL_INDEX.AGENT]: { [AGENT_ID]: { rows: keptHead === null ? [] : [keptHead] } },
         },
       },
     },
@@ -79,7 +98,7 @@ function mountTranscript(applied: boolean, keptTurns: KeptTurns | null = KEPT_RO
   const retried: unknown[] = [];
 
   fakeActPort({
-    [POOL_ACT_KIND.POOL_ROWS_RETRY]: (key) => {
+    [POOL_ACT_KIND.POOL_TURNS_RETRY]: (key) => {
       retried.push(key);
 
       return Promise.resolve();
@@ -89,7 +108,10 @@ function mountTranscript(applied: boolean, keptTurns: KeptTurns | null = KEPT_RO
   let control: AgentTranscriptControl | undefined;
 
   function Transcript() {
-    control = useAgentTranscript({ transcript: TRANSCRIPT, shown: true });
+    control = useAgentTranscript({
+      transcript: callId === undefined ? TRANSCRIPT : { ...TRANSCRIPT, callId },
+      shown: true,
+    });
 
     return createElement(
       "ol",
@@ -110,12 +132,14 @@ function textsIn(list: HTMLElement): readonly string[] {
 }
 
 test.each([
-  { applied: true, drawn: KEPT },
-  { applied: false, drawn: FOLLOWED },
+  { applied: true, callId: undefined, drawn: KEPT },
+  { applied: false, callId: undefined, drawn: FOLLOWED },
+  { applied: true, callId: WORKER_CALL, drawn: KEPT },
+  { applied: false, callId: WORKER_CALL, drawn: FOLLOWED },
 ])(
-  "an agent's transcript draws its turns kept on the device only once the host applied sync-transcripts, whatever the preference (applied: $applied)",
-  async ({ applied, drawn }) => {
-    const { list } = mountTranscript(applied);
+  "a transcript, an agent's own or a worker's, draws its turns kept on the device only once the host applied sync-transcripts, whatever the preference (applied: $applied, call: $callId)",
+  async ({ applied, callId, drawn }) => {
+    const { list } = mountTranscript(applied, KEPT_ROWS, KEPT_HEAD, callId);
 
     await vi.waitFor(() => assert.deepEqual(textsIn(list), [drawn]));
   },
@@ -124,8 +148,24 @@ test.each([
 test("a transcript drawn from kept turns counts no page read until its kept turns are", async () => {
   const { control } = mountTranscript(true, null);
 
-  await vi.waitFor(() => assert.equal(control()?.pageStatus, AGENT_STATUS.RUNNING));
+  await vi.waitFor(() => assert.equal(control()?.pageStatus, AGENT_STATUS.COMPLETED));
   assert.equal(control()?.pages, 0);
+  assert.equal(control()?.caughtUp, false);
+});
+
+test("a transcript drawn from kept turns draws its agent's facts from the head kept on the device", async () => {
+  const { control } = mountTranscript(true);
+
+  await vi.waitFor(() => assert.equal(control()?.pageTitle, KEPT_TITLE));
+  assert.equal(control()?.pageStatus, AGENT_STATUS.COMPLETED);
+  assert.equal(control()?.caughtUp, true);
+});
+
+test("a transcript drawn from kept turns with no head kept yet draws the followed agent's facts", async () => {
+  const { control } = mountTranscript(true, null, null);
+
+  await vi.waitFor(() => assert.equal(control()?.pageTitle, FOLLOWED_TITLE));
+  assert.equal(control()?.caughtUp, false);
 });
 
 test("Retry on a transcript whose kept turns failed to read reads them again", async () => {
@@ -134,7 +174,5 @@ test("Retry on a transcript whose kept turns failed to read reads them again", a
   await vi.waitFor(() => assert.equal(control()?.failed, true));
   act(() => control()?.onRetry());
 
-  await vi.waitFor(() =>
-    assert.deepEqual(retried, [{ kind: POOL_KIND.TURN, index: POOL_INDEX.AGENT, value: AGENT_ID }]),
-  );
+  await vi.waitFor(() => assert.deepEqual(retried, [{ agentId: AGENT_ID }]));
 });

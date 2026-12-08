@@ -164,7 +164,7 @@ import {
   isOwnChiefOfStaff,
   useChiefBox,
 } from "./chief-setup.js";
-import { ComputerDock } from "./computer-dock.js";
+import { ComputerDock, useAppsDocked } from "./computer-dock.js";
 import {
   AskAnswerMessage,
   AskEvents,
@@ -1386,6 +1386,8 @@ export function ManagerChatTab({
     [transcript.messages, composer.sent],
   );
 
+  const appsDocked = useAppsDocked(dockLines, standing.working);
+
   const { mutate: retryChat } = useMutation(managerChatRetryMutation());
 
   const liveWork = useLiveWorkToggle(
@@ -1738,7 +1740,7 @@ export function ManagerChatTab({
             <CallPlaceProvider owner={macOwner} route={callRoute}>
               <ComputerDock
                 agentId={agent.id}
-                messages={dockLines}
+                inUse={appsDocked}
                 working={standing.working}
                 onRoom={setAppsRoom}
               />

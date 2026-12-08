@@ -106,6 +106,7 @@ interface InboxPushIds {
   readonly messageId: string;
   readonly agentId: string;
   readonly taskId?: string;
+  readonly workspaceId: string;
   readonly revision: number;
 }
 
@@ -126,6 +127,7 @@ export interface ThreadPushPost {
   readonly item: InboxItem;
   readonly asked: boolean;
   readonly taskId: string | null;
+  readonly workspaceId: string;
 }
 
 function bodyWords(text: string): string {
@@ -283,7 +285,7 @@ function withMarkdown(payload: ApnsPayload, text: string, body: string | undefin
 function threadPostNotification(
   post: ThreadPushPost,
 ): ((badge: number) => MemberNotification) | undefined {
-  const { item, asked, taskId } = post;
+  const { item, asked, taskId, workspaceId } = post;
   const message = postedMessage(item, asked);
 
   if (message === undefined) return undefined;
@@ -293,6 +295,7 @@ function threadPostNotification(
     messageId: message.id,
     agentId: item.agentId,
     ...(taskId === null ? undefined : { taskId }),
+    workspaceId,
     revision: item.revision,
   };
 
@@ -465,7 +468,12 @@ function stillWaitingPost(userId: string, itemId: string) {
     if (!waiting) return Option.none<ThreadPushPost>();
     const home = yield* readInboxItemHome(userId, itemId);
 
-    return Option.map(home, ({ taskId }) => ({ item, asked: asks, taskId }));
+    return Option.map(home, ({ taskId, workspaceId }) => ({
+      item,
+      asked: asks,
+      taskId,
+      workspaceId,
+    }));
   });
 }
 

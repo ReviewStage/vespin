@@ -74,12 +74,12 @@
     "@orpc/experimental-effect": "catalog:",
     "@orpc/publisher": "catalog:",
     "@orpc/server": "catalog:",
-    "@shikijs/langs": "4.6.0",
-    "@shikijs/themes": "4.6.0",
+    "@shikijs/langs": "4.6.1",
+    "@shikijs/themes": "4.6.1",
     "@tanstack/db": "catalog:",
     "@tanstack/db-sqlite-persistence-core": "catalog:",
     "effect": "catalog:",
-    "shiki": "4.6.0"
+    "shiki": "4.6.1"
   },
   "devDependencies": {
     "@cursor/sdk": "1.4.0",

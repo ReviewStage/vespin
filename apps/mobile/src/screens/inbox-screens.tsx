@@ -205,6 +205,7 @@ import {
   openAskMedia,
   ThreadComposer,
   threadActs,
+  threadAsking,
   threadMenu,
   undeliveredOf,
 } from "./inbox-ask.js";
@@ -916,6 +917,12 @@ function ThreadDetail({
     repository: holderRepository(holder),
   };
 
+  const threadAsk = threadAsking(item, answer, askDoors);
+
+  const asking = messages.some((message) => message.id === threadAsk?.messageId)
+    ? threadAsk
+    : undefined;
+
   const withPictures = (node: ReactNode) => (
     <PicturesProvider
       owner={PICTURE_OWNER.INBOX}
@@ -947,6 +954,7 @@ function ThreadDetail({
       standing={
         item.status === INBOX_STATUS.OPEN ? undefined : inboxSettledStanding(inboxRowOf(item))
       }
+      asking={asking}
       {...(inStack
         ? {}
         : {
@@ -960,6 +968,7 @@ function ThreadDetail({
                 agentName={agentName}
                 place={{ workspaceId, taskId: task?.id, repository: holderRepository(holder) }}
                 doors={askDoors}
+                askInThread={asking !== undefined}
                 inColumn
               />
             ),
@@ -1012,6 +1021,7 @@ function ThreadDetail({
             agentName={agentName}
             place={{ workspaceId, taskId: task?.id, repository: holderRepository(holder) }}
             doors={askDoors}
+            askInThread={asking !== undefined}
           />
         }
       >

@@ -438,6 +438,8 @@ function DescriptionDocument({
 
   const listedActive = useNamedTask(tasks.activeTaskId, tasks.typedNames);
 
+  const descriptionShown = isOverviewTab(tasks.mainTabs.tab) && !tasks.sidePanel.fullScreen;
+
   const commentsTaskId = tasks.shown ? tasks.activeTaskId : undefined;
 
   const comments = useDescriptionComments(
@@ -445,6 +447,7 @@ function DescriptionDocument({
       () => (commentsTaskId === undefined ? undefined : { taskId: commentsTaskId }),
       [commentsTaskId],
     ),
+    tasks.taskOnScreen && descriptionShown,
   );
 
   const commentAsk = tasks.commentReveal?.taskId === inboxTaskId ? tasks.commentReveal : undefined;
@@ -470,7 +473,6 @@ function DescriptionDocument({
     [onOpenAutomations],
   );
 
-  const descriptionShown = isOverviewTab(tasks.mainTabs.tab) && !tasks.sidePanel.fullScreen;
   const { onChoose: chooseColumnTab } = tasks.mainTabs;
 
   const showOverview = useSteadyDoor(() => {
@@ -1005,8 +1007,6 @@ function DescriptionDocument({
 
   const listedCard = listedOpen ?? opened;
   const sideTab = sidePanel.tab;
-  const { onShowAgent, onSelect, me, workspaces, typedNames } = tasks;
-  const cardModels = tasks.agents.models;
 
   const cards = useMemo(
     () =>
@@ -1021,34 +1021,10 @@ function DescriptionDocument({
             task: {
               name: listedCard.name,
               status: listedCard.status,
-              card: taskCardOf(
-                {
-                  onShowAgent,
-                  onSelect,
-                  me,
-                  workspaces,
-                  typedNames,
-                  agents: { models: cardModels },
-                },
-                listedCard,
-                now,
-              ),
+              card: taskCardOf(tasks, listedCard, now),
             },
           }),
-    [
-      agents,
-      views.held,
-      tab,
-      sideTab,
-      listedCard,
-      onShowAgent,
-      onSelect,
-      me,
-      workspaces,
-      typedNames,
-      cardModels,
-      now,
-    ],
+    [agents, views.held, tab, sideTab, listedCard, tasks, now],
   );
 
   const openHere = useSteadyDoor(

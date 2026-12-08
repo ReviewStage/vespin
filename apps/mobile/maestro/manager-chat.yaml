@@ -54,8 +54,19 @@ env:
 - extendedWaitUntil:
     visible: "Audit log step 37 of 37."
     timeout: 40000
-- assertVisible: "Ship without it"
 - assertNotVisible: "Audit log step 25 of 37."
+- waitForAnimationToEnd:
+    timeout: 5000
+- runFlow:
+    when:
+      visible:
+        id: "dock-ask"
+    commands:
+      - tapOn:
+          id: "dock-ask"
+- extendedWaitUntil:
+    visible: "Ship without it"
+    timeout: 5000
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: manager-thread-ask-read

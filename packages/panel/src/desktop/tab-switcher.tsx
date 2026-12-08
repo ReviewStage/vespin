@@ -5,7 +5,7 @@ import { HOST_CAPABILITY } from "@repo/settings";
 import { APP_COMMAND, commandForKey } from "@repo/settings/shortcuts";
 import { createWait, DIALOG_SIZE, Dialog, TabCard, TabCards, VisuallyHidden } from "@repo/ui";
 import { TAB_WORDS } from "@repo/ui/tab-strip-model";
-import { useQuery } from "@tanstack/react-query";
+
 import { Effect } from "effect";
 import { useEffect, useId, useRef, useState } from "react";
 import { overlayHoldsKeyboard, useAppCommand, useOverlayHold } from "../app-commands.js";
@@ -29,7 +29,7 @@ import { agentEndMark, type KindLook, tabLook } from "../tasks/tab-look.js";
 import type { MainTab } from "../tasks/use-main-tabs.js";
 import type { SidePanelTab } from "../tasks/use-side-panel.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
-import { appStateQuery, selectCapability } from "../use-app-state.js";
+import { selectCapability, useAppStateSlice } from "../use-app-state.js";
 import { AutomationGlyph } from "./automation-agent-run.js";
 import { type HeldLook, heldLook, LOOK_STRIP } from "./switcher-looks.js";
 import {
@@ -225,9 +225,7 @@ export function TabSwitcher({
   steps: RecentSteps;
   tasks: TasksControl;
 }): React.JSX.Element | null {
-  const desktop =
-    useQuery({ ...appStateQuery, select: selectCapability(HOST_CAPABILITY.DESKTOP_APP) }).data ===
-    true;
+  const desktop = useAppStateSlice(selectCapability(HOST_CAPABILITY.DESKTOP_APP)) === true;
 
   const answers = available && desktop;
   const [state, setState] = useState<SwitcherState<RecentStep>>(SWITCHER_LET_GO);

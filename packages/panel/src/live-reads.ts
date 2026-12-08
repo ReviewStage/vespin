@@ -71,7 +71,7 @@ import { actMutation } from "./act-mutations.js";
 import { streamFrom } from "./act-stream.js";
 import { QUERY_ROOT } from "./query-keys.js";
 import { rendererPromise } from "./renderer-runtime.js";
-import { appStateQuery, onDocumentWritten } from "./use-app-state.js";
+import { appStateQuery, onDocumentWritten, useAppStateSlice } from "./use-app-state.js";
 
 type LiveReadName = keyof AppHostReads;
 
@@ -244,6 +244,15 @@ const LIVE_FOLLOWS: Readonly<Partial<Record<LiveReadName, LiveFollow>>> = {
     ),
   [LIVE_READ.POOL_THREAD]: ([agentId = "", root = ""]) =>
     askAct(ACT_KIND.POOL_THREAD_FOLLOW, { agentId: String(agentId), root: String(root) }),
+  [LIVE_READ.POOL_TURNS]: ([agentId = "", call = OWN_TRANSCRIPT], meta) => {
+    const shows = shownIn(meta);
+
+    return askAct(ACT_KIND.POOL_TURNS_FOLLOW, {
+      agentId: String(agentId),
+      ...(call === OWN_TRANSCRIPT ? undefined : { call: String(call) }),
+      ...(shows === undefined ? undefined : { shows }),
+    });
+  },
   [LIVE_READ.LINK_STANDINGS]: ([workspaceId = "", address = ""]) =>
     askAct(ACT_KIND.TASKS_LINK_STANDING_FOLLOW, {
       workspaceId: String(workspaceId),
@@ -420,6 +429,7 @@ const LIVE_QUERY_READS = [
   LIVE_READ.HOLDER_INBOX,
   LIVE_READ.POOL_ROWS,
   LIVE_READ.POOL_THREAD,
+  LIVE_READ.POOL_TURNS,
   LIVE_READ.LINK_STANDINGS,
   LIVE_READ.PAGES,
   LIVE_READ.BROWSER_TABS,
@@ -639,7 +649,7 @@ export function useHeld<Read extends LiveReadName>(
     [key, client],
   );
 
-  const { data } = useQuery({ ...appStateQuery, select });
+  const data = useAppStateSlice(select);
   const rows = data?.rows;
 
   useEffect(() => {
@@ -895,6 +905,14 @@ export const poolRowsQuery = <Kind extends PoolKind>(
 export const poolThreadQuery = (agentId: string, root: string | undefined) =>
   liveReadQuery(LIVE_READ.POOL_THREAD, root === undefined ? undefined : [agentId, root]);
 
+export const poolTurnsQuery = (transcript: AgentTranscriptKey | undefined) =>
+  liveReadQuery(
+    LIVE_READ.POOL_TURNS,
+    transcript === undefined
+      ? undefined
+      : [transcript.agentId, transcript.callId ?? OWN_TRANSCRIPT],
+  );
+
 export const linkStandingQuery = (link: LinkStandingKey | undefined) =>
   liveReadQuery(
     LIVE_READ.LINK_STANDINGS,
@@ -918,8 +936,8 @@ export const managerChatQuery = (agentId: string | undefined) =>
 export const managerChatThreadQuery = (agentId: string, root: string | undefined) =>
   liveReadQuery(LIVE_READ.MANAGER_CHAT_THREAD, root === undefined ? undefined : [agentId, root]);
 
-export const managerChatPinsQuery = (agentId: string) =>
-  liveReadQuery(LIVE_READ.MANAGER_CHAT_PINS, [agentId]);
+export const managerChatPinsQuery = (agentId: string | undefined) =>
+  liveReadQuery(LIVE_READ.MANAGER_CHAT_PINS, oneId(agentId));
 
 export const managerChatPinsRetryMutation = () =>
   actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_PINS_RETRY);
@@ -1158,6 +1176,8 @@ export const managerChatRetryMutation = () => actMutation(ACT_KIND.AGENTS_MANAGE
 export const poolRowsRetryMutation = () => actMutation(ACT_KIND.POOL_ROWS_RETRY);
 
 export const poolThreadRetryMutation = () => actMutation(ACT_KIND.POOL_THREAD_RETRY);
+
+export const poolTurnsRetryMutation = () => actMutation(ACT_KIND.POOL_TURNS_RETRY);
 
 export const managerChatThreadRetryMutation = () =>
   actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_RETRY);

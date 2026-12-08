@@ -343,6 +343,8 @@ export const MEMBER_MCP_EXCLUSIONS = {
     managerChatThread: SCREEN_ONLY,
     managerChatPins: SCREEN_ONLY,
     managerThreads: SCREEN_ONLY,
+    managerThreadRows: SCREEN_ONLY,
+    managerChatPinRows: SCREEN_ONLY,
     messages: SCREEN_ONLY,
     agentFollowers: SCREEN_ONLY,
     taskBrowserTabs: SCREEN_ONLY,

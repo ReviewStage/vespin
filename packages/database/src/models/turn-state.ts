@@ -36,6 +36,7 @@ import { agentRunnerRecord } from "../schemas/agent-runner-record.js";
 import { agentSandboxTable } from "../schemas/agent-sandbox.js";
 import { messages, turns } from "../schemas/storage.js";
 import { TurnUsageColumnSchema } from "./columns.js";
+import { keepTurnUsage } from "./conversation-usage.js";
 import { armDueCheck, DUE_CHECK_KIND } from "./due-checks.js";
 
 type TurnStateEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
@@ -230,7 +231,11 @@ const endOpen = SqlSchema.findAll({
     responseIds: Schema.Array(Schema.String),
     files: Schema.NullOr(TurnFilesSummarySchema),
   }),
-  Result: IdSchema,
+  Result: Schema.Struct({
+    id: Schema.String,
+    model: Schema.NullOr(Schema.String),
+    fastRefused: Schema.Boolean,
+  }),
   execute: (row) =>
     Database.use((db) =>
       db
@@ -253,7 +258,7 @@ const endOpen = SqlSchema.findAll({
             row.lapsedAt === null ? undefined : lapsedAt(row.lapsedAt),
           ),
         )
-        .returning({ id: turns.id }),
+        .returning({ id: turns.id, model: turns.model, fastRefused: turns.fastRefused }),
     ),
 });
 
@@ -1096,10 +1101,15 @@ export interface TurnEnd {
 }
 
 export function endTurn(target: TurnTarget, end: TurnEnd): TurnStateEffect<boolean> {
-  return Effect.map(
-    endOpen({ ...end, conversationId: target.conversationId }),
-    (ended) => ended.length > 0,
-  );
+  return Effect.gen(function* () {
+    const [ended] = yield* endOpen({ ...end, conversationId: target.conversationId });
+
+    if (ended === undefined) return false;
+
+    if (end.usage !== null) yield* keepTurnUsage(target, { ...ended, usage: end.usage });
+
+    return true;
+  });
 }
 
 export function requeueUntaken(

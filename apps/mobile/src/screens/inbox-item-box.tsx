@@ -17,10 +17,12 @@ export function InboxItemBox({
   listed,
   readerId,
   agentName,
+  askInThread = false,
 }: {
   readonly listed: InboxThreadHeld;
   readonly readerId: string | undefined;
   readonly agentName: string;
+  readonly askInThread?: boolean | undefined;
 }) {
   const { holder, item } = listed;
   const answer = useThreadAnswer(listed, readerId);
@@ -70,6 +72,7 @@ export function InboxItemBox({
         agentName={agentName}
         place={{ workspaceId, taskId: task?.id, repository: holderRepository(holder) }}
         doors={doors}
+        askInThread={askInThread}
         replies={
           undelivered.lines.length === 0
             ? undefined

@@ -22,13 +22,24 @@ const pooledPageSchema = Schema.Struct({
   agentId: Schema.optionalKey(Schema.String),
 });
 
-type PooledPage = typeof pooledPageSchema.Type;
+export type PooledPage = typeof pooledPageSchema.Type;
 
-const PAGE: RowKind<PooledPage, never> = {
+const WARMED_TASK = "";
+
+function taskPagesWindow(collection: RowCollection<PooledPage, string>, taskId: string) {
+  return createLiveQueryCollection({
+    query: (q) => q.from({ page: collection }).where(({ page }) => eq(page.taskId, taskId)),
+    startSync: true,
+    gcTime: 0,
+  });
+}
+
+export const PAGE: RowKind<PooledPage, never> = {
   key: (page) => page.id,
   stored: SWITCHED_STORED.PAGE,
   indexed: [{ field: (page) => page.taskId }, { field: (page) => page.agentId }],
   drawn: () => undefined,
+  first: (rows) => taskPagesWindow(rows, WARMED_TASK),
 };
 
 const isPooledPage = Schema.is(pooledPageSchema);

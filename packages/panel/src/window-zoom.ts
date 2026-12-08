@@ -10,11 +10,11 @@ import {
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { STATUS_TONE } from "@repo/ui";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
-import { useQuery } from "@tanstack/react-query";
+
 import { useLayoutEffect, useRef } from "react";
 import { useAppCommand } from "./app-commands.js";
 import { showToast } from "./toast.js";
-import { appStateQuery, selectCapability } from "./use-app-state.js";
+import { selectCapability, useAppStateSlice } from "./use-app-state.js";
 
 const ZOOM_PROPERTY = "--zoom";
 
@@ -26,9 +26,7 @@ export function useWindowZoom(
 ): void {
   const asked = useRef<ZoomPercent | undefined>(undefined);
 
-  const desktopApp =
-    useQuery({ ...appStateQuery, select: selectCapability(HOST_CAPABILITY.DESKTOP_APP) }).data ===
-    true;
+  const desktopApp = useAppStateSlice(selectCapability(HOST_CAPABILITY.DESKTOP_APP)) === true;
 
   const offerOf = (next: (from: ZoomPercent) => ZoomPercent): (() => void) | undefined => {
     if (!desktopApp || zoom === undefined || next(zoom) === zoom) return undefined;

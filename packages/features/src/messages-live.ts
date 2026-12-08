@@ -19,7 +19,11 @@ import {
   managerChatMessageOf,
   managerChatReactionKindSchema,
 } from "./manager-chat-live.js";
-import { MANAGER_CHAT_PINS_SHOWN } from "./manager-threads-live.js";
+import {
+  MANAGER_CHAT_PIN_ROWS,
+  MANAGER_CHAT_PINS_SHOWN,
+  MANAGER_THREAD_ROWS,
+} from "./manager-threads-live.js";
 import { HOSTED_SERVICE_PATH } from "./service-paths.js";
 import { countedNumber, HOSTED_API_ERROR, memberRefSchema } from "./service-wire.js";
 
@@ -99,6 +103,7 @@ const messageRowSchema = EffectSchema.Struct({
   thread: EffectSchema.NullOr(threadSummarySchema),
   slackMirrored: EffectSchema.Boolean,
   item: EffectSchema.optionalKey(EffectSchema.NullOr(askedItemSchema)),
+  settlesAsk: EffectSchema.optionalKey(EffectSchema.Boolean),
 });
 
 export type MessageRow = typeof messageRowSchema.Type;
@@ -124,6 +129,37 @@ export const MESSAGES_READ = liveRead({
       optional: true,
     }),
     files: SCOPE_INBOX_PARTS.files,
+  },
+  refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),
+});
+
+export const MANAGER_THREAD_ROWS_READ = liveRead({
+  name: "managerThreadRows",
+  path: HOSTED_SERVICE_PATH.LIVE_MANAGER_THREAD_ROWS,
+  params: {
+    before: LIVE_PARAM.OPTIONAL_TEXT,
+    [LIVE_USER_QUERY]: LIVE_PARAM.USER,
+  },
+  mode: LIVE_MODE.DELTA,
+  parts: {
+    threads: MANAGER_THREAD_ROWS,
+    messages: MESSAGES_READ.parts.messages,
+    files: MESSAGES_READ.parts.files,
+  },
+});
+
+export const MANAGER_CHAT_PIN_ROWS_READ = liveRead({
+  name: "managerChatPinRows",
+  path: HOSTED_SERVICE_PATH.LIVE_MANAGER_CHAT_PIN_ROWS,
+  params: {
+    id: LIVE_PARAM.ID,
+    [LIVE_USER_QUERY]: LIVE_PARAM.USER,
+  },
+  mode: LIVE_MODE.DELTA,
+  parts: {
+    threads: MANAGER_CHAT_PIN_ROWS,
+    messages: MESSAGES_READ.parts.messages,
+    files: MESSAGES_READ.parts.files,
   },
   refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),
 });

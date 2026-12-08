@@ -141,6 +141,7 @@ import {
   useSectionEdits,
 } from "./sidebar-sections.js";
 import { useWorkspaceRuns } from "./use-automation-runs.js";
+import { useSidebarOpenSpan } from "./use-sidebar-open-span.js";
 import { WorkspaceSwitcher, WorkspaceSwitcherSkeleton } from "./workspace-switcher.js";
 
 const WORK_RESERVE = 360;
@@ -681,6 +682,14 @@ function SidebarColumn({
       ),
     [chief, pinnedAgents, sectionsDrawn, other, groups, managerTops.sorted, folds],
   );
+
+  useSidebarOpenSpan({
+    subject: tasks.signedIn ? tasks.me : undefined,
+    shown: overlay.inSight,
+    standing: tasks.listStanding,
+    kept: tasks.listKept,
+    rows: walked.length,
+  });
 
   const sectionDialogs = useSectionDialogs(tasks, tasks.shown && overlay.inSight);
   const sectionEdits = useSectionEdits();

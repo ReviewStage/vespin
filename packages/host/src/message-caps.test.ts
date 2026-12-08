@@ -25,6 +25,8 @@ function kept(id: string, seq: number, fields: Partial<Kept> = {}): Kept {
   };
 }
 
+const NONE_SPARED: ReadonlySet<string> = new Set();
+
 function counted(prefix: string, from: number, count: number, fields: Partial<Kept> = {}) {
   return Array.from({ length: count }, (_, at) =>
     kept(`${prefix}-${from + at}`, from + at, fields),
@@ -36,7 +38,7 @@ describe("cappedOut", () => {
     const item = { itemId: "item-a" };
     const rows = [...counted("m", 1, 60, item), kept("pinned", 5.5, { ...item, pinnedAt: 1 })];
 
-    const out = cappedOut({ kind: MESSAGE_HOME.ITEM, itemId: "item-a" }, rows);
+    const out = cappedOut({ kind: MESSAGE_HOME.ITEM, itemId: "item-a" }, rows, NONE_SPARED);
 
     assert.deepEqual(
       out.gone.toSorted(),
@@ -51,12 +53,11 @@ describe("cappedOut", () => {
     const left = counted("left", 1000, 3, { threadRoot: "chat-top-1" });
     const broadcast = kept("broadcast", 2000, { threadRoot: "chat-top-1", broadcast: true });
 
-    const out = cappedOut({ kind: MESSAGE_HOME.AGENT, agentId: "manager-a" }, [
-      ...top,
-      pinned,
-      ...left,
-      broadcast,
-    ]);
+    const out = cappedOut(
+      { kind: MESSAGE_HOME.AGENT, agentId: "manager-a" },
+      [...top, pinned, ...left, broadcast],
+      NONE_SPARED,
+    );
 
     assert.deepEqual(
       out.gone.toSorted(),
@@ -86,9 +87,28 @@ describe("cappedOut", () => {
   it("keeps a kept root's newest 100 replies", () => {
     const root = kept("root", 1);
     const replies = counted("reply", 2, 103, { threadRoot: "chat-root" });
-    const out = cappedOut({ kind: MESSAGE_HOME.AGENT, agentId: "manager-a" }, [root, ...replies]);
+
+    const out = cappedOut(
+      { kind: MESSAGE_HOME.AGENT, agentId: "manager-a" },
+      [root, ...replies],
+      NONE_SPARED,
+    );
 
     assert.deepEqual(out.gone.toSorted(), ["reply-2", "reply-3", "reply-4"]);
     assert.deepEqual([...out.rootCuts], [["chat-root", 5]]);
+  });
+
+  it("keeps a root the threads list keeps, and its replies, past the newest 500", () => {
+    const top = counted("top", 1, 502);
+    const replies = counted("reply", 1000, 2, { threadRoot: "chat-top-1" });
+
+    const out = cappedOut(
+      { kind: MESSAGE_HOME.AGENT, agentId: "manager-a" },
+      [...top, ...replies],
+      new Set(["chat-top-1"]),
+    );
+
+    assert.deepEqual(out.gone.toSorted(), ["top-2"]);
+    assert.deepEqual(out.goneRoots, ["chat-top-2"]);
   });
 });

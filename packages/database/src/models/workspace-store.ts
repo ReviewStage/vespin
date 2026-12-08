@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { pinnedPictureUrl, soleGitHubAccountAvatarUrl } from "@repo/features/account-picture";
-import { AGENT_MACHINE, MANAGER_ROLE } from "@repo/features/agent-wire";
+import { AGENT_KIND, AGENT_MACHINE, MANAGER_ROLE } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { GITHUB_TOKEN_STATUS } from "@repo/features/github-token-wire";
 import { MANAGING_ROLES } from "@repo/features/workspace-role";
@@ -870,6 +870,22 @@ export function claimSoleWorkspace(
   organizationId: string,
 ): WorkspaceStoreEffect<void> {
   return updateSoleMemberToOwner({ userId, organizationId });
+}
+
+const findVisibleManagerIds = SqlSchema.findAll({
+  Request: Schema.String,
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: (userId) =>
+    Database.use((db) =>
+      db
+        .select({ id: agentTable.id })
+        .from(agentTable)
+        .where(and(eq(agentTable.kind, AGENT_KIND.MANAGER), agentVisibleTo(userId))),
+    ),
+});
+
+export function visibleManagerIds(userId: string): WorkspaceStoreEffect<readonly string[]> {
+  return Effect.map(findVisibleManagerIds(userId), (rows) => rows.map((row) => row.id));
 }
 
 export function memberWorkspaceIds(userId: string): WorkspaceStoreEffect<readonly string[]> {

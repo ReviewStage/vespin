@@ -10,6 +10,7 @@
   "models": "A provider's list, held in session memory only",
   "poolRows": "The pool's own read of rows already on the device; it fetches nothing",
   "poolThread": "The pool's own read of one Manager chat thread's rows on the device, landed there by the pool's follow",
+  "poolTurns": "The pool's own read of one transcript's turns on the device, an agent's own or a worker's, landed there by the turns pool's follow",
   "providerKeys": "A credential, which never enters the pool",
   "pullRequestPublished": "GitHub-sourced, so never synced: held in session memory keyed by the pull request's head SHA, per D9",
   "repositoryFile": "Live sandbox or Mac state, drawn as it stands with no device copy",

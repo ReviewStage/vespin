@@ -1916,7 +1916,7 @@ export const agentOlderAnswerSchema = EffectSchema.Struct({
 
 export type AgentOlderAnswer = typeof agentOlderAnswerSchema.Type;
 
-function movedLater(held: AgentTranscriptMessage, again: AgentTranscriptMessage): boolean {
+export function movedLater(held: AgentTranscriptMessage, again: AgentTranscriptMessage): boolean {
   return held.seq !== undefined && again.seq !== undefined && again.seq > held.seq;
 }
 

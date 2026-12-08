@@ -52,6 +52,7 @@ public final class LiveActivityModule: Module {
   private var watchers: [Task<Void, Never>] = []
   private var followed: Set<String> = []
   private var callPressObserver: NSObjectProtocol?
+  private var activeObserver: NSObjectProtocol?
   private var callPressQueue: AsyncStream<CallPress>.Continuation?
   private var callPressTaker: Task<Void, Never>?
 
@@ -65,6 +66,12 @@ public final class LiveActivityModule: Module {
         self.restoreTokens()
         self.keepNewest(preferring: nil)
         self.watch()
+        self.keepAgentsWidget()
+      }
+      self.activeObserver = NotificationCenter.default.addObserver(
+        forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
+      ) { [weak self] _ in
+        Task { @MainActor in self?.keepAgentsWidget() }
       }
       let (callPresses, nextCallPress) = AsyncStream.makeStream(of: CallPress.self)
       self.callPressQueue = nextCallPress
@@ -92,6 +99,9 @@ public final class LiveActivityModule: Module {
       self.watchers.forEach { $0.cancel() }
       if let callPressObserver = self.callPressObserver {
         NotificationCenter.default.removeObserver(callPressObserver)
+      }
+      if let activeObserver = self.activeObserver {
+        NotificationCenter.default.removeObserver(activeObserver)
       }
     }
 
@@ -163,6 +173,7 @@ public final class LiveActivityModule: Module {
       for activity in Activity<AgentsActivityAttributes>.activities {
         await activity.end(nil, dismissalPolicy: .immediate)
       }
+      await MainActor.run { self.keepAgentsWidget() }
     }
 
     AsyncFunction("startCall") { (attributes: String, contentState: String) async throws -> Void in
@@ -208,6 +219,7 @@ public final class LiveActivityModule: Module {
         guard let self else { return false }
         self.keepNewest(preferring: id)
         if !self.superseded.contains(id) { self.follow(id) }
+        self.keepAgentsWidget()
         return true
       })
   }
@@ -226,14 +238,32 @@ public final class LiveActivityModule: Module {
         return true
       })
     watchers.append(
+      Self.iterate({ Self.standing(id)?.contentUpdates.map { _ in true } }) { [weak self] _ in
+        self?.keepAgentsWidget()
+        return true
+      })
+    watchers.append(
       Self.iterate(
         { Self.standing(id)?.activityStateUpdates.map { $0 == .ended || $0 == .dismissed } },
-        made: { [weak self] made in if !made { self?.ended(activity: id) } }
+        made: { [weak self] made in
+          guard !made else { return }
+          self?.ended(activity: id)
+          self?.keepAgentsWidget()
+        }
       ) { [weak self] gone in
+        self?.keepAgentsWidget()
         guard gone else { return true }
         self?.ended(activity: id)
         return false
       })
+  }
+
+  @MainActor private func keepAgentsWidget() {
+    let shown = Activity<AgentsActivityAttributes>.activities.first { activity in
+      !superseded.contains(activity.id) && activity.activityState != .ended
+        && activity.activityState != .dismissed
+    }
+    AgentsWidgetSnapshot.keep(shown?.content.state)
   }
 
   private static func standing(_ id: String) -> Activity<AgentsActivityAttributes>? {

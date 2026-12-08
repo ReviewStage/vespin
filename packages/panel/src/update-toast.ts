@@ -4,14 +4,14 @@ import type { AppStateSnapshot } from "@repo/host/app-state";
 import { HOST_CAPABILITY } from "@repo/settings";
 import { UPDATE_STATUS, type UpdateSnapshot } from "@repo/settings/update";
 import { STATUS_TONE, UpdateIcon } from "@repo/ui";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { createStore, useSelector } from "@tanstack/react-store";
 import { Option, Schema } from "effect";
 import { useEffect } from "react";
 import { pressMutation } from "./act-mutations.js";
 import { readKeptOption, writeKept } from "./kept-storage.js";
 import { showToast, useToast, useWithdrawToast, withdrawToast } from "./toast.js";
-import { appStateQuery } from "./use-app-state.js";
+import { useAppStateSlice } from "./use-app-state.js";
 
 const ANNOUNCED_KEY = "app.update-announced";
 
@@ -157,7 +157,7 @@ export function useReadyToast(): void {
   const toast = useToast();
   const withdraw = useWithdrawToast();
   const { mutate: install } = useMutation(pressMutation(ACT_KIND.UPDATE_INSTALL));
-  const version = useQuery({ ...appStateQuery, select: selectReadyVersion }).data;
+  const version = useAppStateSlice(selectReadyVersion);
   useEffect(() => {
     if (version === undefined || readDismissed() === version) return;
     toast({

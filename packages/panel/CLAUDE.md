@@ -17,9 +17,10 @@ importing a package for one string constant resolves its whole export graph,
 ## One state channel in, one act channel out
 
 State arrives on `app:state` alone, read through `use-app-state.ts` and never
-subscribed to twice. Read it with `useQuery({ ...appStateQuery, select })` and the narrowest slice a surface
-draws from (a `select…` of `use-app-state.ts`, or a `memoizedSelect` over several), so a patch to one slice draws only
-its readers; `appStateQuery` with no `select` only where the whole document is handed on; or
+subscribed to twice. Read it with `useAppStateSlice(select)` and the narrowest slice a surface
+draws from (a `select…` of `use-app-state.ts`, or a `memoizedSelect` over several), a select that stays the same
+function across renders, so a patch to one slice draws only its readers and wakes no other
+(`[check: vespin/app-state-through-slice]` refuses a selected `useQuery` of the document); `appStateQuery` with no `select` only where the whole document is handed on; or
 `appStateIn(client)` for a callback that cannot wait a render, on the client its
 caller holds (`useQueryClient`'s, a root's, or a test's) — never a store of
 its own, so a hook and a callback cannot disagree. The channels beside it carry

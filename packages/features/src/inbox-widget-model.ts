@@ -32,6 +32,7 @@ type InboxWidgetRow = typeof inboxWidgetRowSchema.Type;
 
 const inboxWidgetSnapshotSchema = EffectSchema.Struct({
   workspace: EffectSchema.String,
+  workspaceId: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
   waiting: EffectSchema.Int.check(EffectSchema.isGreaterThanOrEqualTo(0)),
   wholeAccount: EffectSchema.Boolean,
   ids: EffectSchema.Array(EffectSchema.NonEmptyString).check(
@@ -49,6 +50,7 @@ const readSnapshotJson = EffectSchema.decodeUnknownOption(snapshotJsonSchema);
 
 export interface InboxWidgetSource {
   readonly workspace: string;
+  readonly workspaceId: string;
   readonly workspaces: number;
   readonly entries: readonly FeedEntry[];
 }
@@ -93,7 +95,7 @@ function waitingThread(entry: FeedEntry): WaitingThread | undefined {
 }
 
 export function inboxWidgetSnapshot(source: InboxWidgetSource): InboxWidgetSnapshot {
-  const { workspace, workspaces, entries } = source;
+  const { workspace, workspaceId, workspaces, entries } = source;
 
   const waiting = entries
     .flatMap((entry) => waitingThread(entry) ?? [])
@@ -112,6 +114,7 @@ export function inboxWidgetSnapshot(source: InboxWidgetSource): InboxWidgetSnaps
 
   return {
     workspace,
+    workspaceId,
     waiting: feedNeedsYouCount(entries),
     wholeAccount: workspaces === 1,
     ids,

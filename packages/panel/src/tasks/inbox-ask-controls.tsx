@@ -77,9 +77,7 @@ import {
   Text,
   TextField,
   Tooltip,
-  useKeptShown,
   type WordsDrawer,
-  whileKeptShown,
 } from "@repo/ui";
 import { isComposingKey } from "@repo/ui/composing-key";
 import { CheckIcon, GLYPH, Undo2Icon } from "@repo/ui/icons";
@@ -533,38 +531,35 @@ export function useOptionNumbers({
 }): void {
   const latest = useRef({ ask, draft, onPicks, hears });
   latest.current = { ask, draft, onPicks, hears };
-  const shownPage = useKeptShown();
   const numbered = ask !== undefined;
   useEffect(() => {
-    if (!numbered) return undefined;
+    if (!numbered) return;
 
-    return whileKeptShown(shownPage, () => {
-      const onKey = (event: KeyboardEvent) => {
-        const { ask, draft, onPicks, hears } = latest.current;
-        const shown = box.current;
+    const onKey = (event: KeyboardEvent) => {
+      const { ask, draft, onPicks, hears } = latest.current;
+      const shown = box.current;
 
-        if (!OPTION_NUMBER.test(event.key) || !bareKey(event) || event.shiftKey) return;
+      if (!OPTION_NUMBER.test(event.key) || !bareKey(event) || event.shiftKey) return;
 
-        if (event.defaultPrevented || event.isComposing || takesTyping(event.target)) return;
+      if (event.defaultPrevented || event.isComposing || takesTyping(event.target)) return;
 
-        if (shown === null || document.querySelector('[aria-modal="true"]') !== null) return;
+      if (shown === null || document.querySelector('[aria-modal="true"]') !== null) return;
 
-        if (ask === undefined || !hears(event)) return;
-        const number = Number(event.key);
-        const row = optionRows(shown)[number - 1];
-        const picked = askNumberedPick(ask, draft, number);
+      if (ask === undefined || !hears(event)) return;
+      const number = Number(event.key);
+      const row = optionRows(shown)[number - 1];
+      const picked = askNumberedPick(ask, draft, number);
 
-        if (row === undefined || picked === undefined) return;
-        event.preventDefault();
-        onPicks(picked);
-        row.focus();
-      };
+      if (row === undefined || picked === undefined) return;
+      event.preventDefault();
+      onPicks(picked);
+      row.focus();
+    };
 
-      document.addEventListener("keydown", onKey);
+    document.addEventListener("keydown", onKey);
 
-      return () => document.removeEventListener("keydown", onKey);
-    });
-  }, [numbered, box, shownPage]);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [numbered, box]);
 }
 
 interface AskDoors {
