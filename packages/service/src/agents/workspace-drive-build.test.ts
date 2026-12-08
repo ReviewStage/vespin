@@ -9,7 +9,7 @@ import { workspaceSeedOf } from "@repo/database/models/workspace-seeds";
 import { getTestDB, openWorkspace } from "@repo/database/testing";
 import { ImageNotReady, SandboxCredentialRefused, SandboxUnavailable } from "@repo/sandbox";
 import { ACTIVE_SANDBOX_PROVIDER } from "@repo/sandbox/provider";
-import { memorySandbox } from "@repo/sandbox/testing";
+import { MEMORY_CALL, type MemorySandboxHooks, memorySandbox } from "@repo/sandbox/testing";
 import { Cause, Effect, ErrorReporter, Exit, Layer, Option, Predicate } from "effect";
 import { FIXTURE_BASE_SNAPSHOT, fixtureAgentImage } from "../testing/agent-image-fake.js";
 import {
@@ -263,6 +263,41 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
       assert.deepEqual([polled.done, polled.builderGone], [true, true]);
       assert.deepEqual(yield* workspaceDriveFailures(workspaceId, EPOCH), []);
     }),
+  );
+
+  it.effect.each([
+    {
+      name: "reads it as gone",
+      hooks: (closing: () => boolean): MemorySandboxHooks => ({ unseen: () => closing() }),
+    },
+    {
+      name: "cannot read it",
+      hooks: (closing: () => boolean): MemorySandboxHooks => ({
+        refuse: (call) =>
+          closing() && call === MEMORY_CALL.GET
+            ? { status: 503, message: "the provider is unavailable" }
+            : undefined,
+      }),
+    },
+  ])(
+    "a builder still standing when its build closes is deleted, though its provider $name",
+    (row) =>
+      Effect.gen(function* () {
+        const installation = ownInstallation();
+        const workspaceId = yield* openConnectedWorkspace(installation);
+        const closing = { now: false };
+        const sandbox = memorySandbox(row.hooks(() => closing.now));
+        const services = Layer.mergeAll(sandbox.layer, githubReaching([installation]).layer, IMAGE);
+
+        const builder = yield* builderOpened(workspaceId, services);
+        closing.now = true;
+
+        yield* driveBuildClosed(workspaceId, { builder, landed: [] }).pipe(
+          Effect.provide(services),
+        );
+
+        assert.equal(sandbox.state.sandboxes.has(builder.name), false);
+      }),
   );
 
   it.effect(
