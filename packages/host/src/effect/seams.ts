@@ -77,6 +77,11 @@ export class PlatformLoopStalls extends Context.Service<PlatformLoopStalls, Loop
   "@repo/host/PlatformLoopStalls",
 ) {}
 
+export class PlatformMemoryWarnings extends Context.Service<
+  PlatformMemoryWarnings,
+  Stream.Stream<void>
+>()("@repo/host/PlatformMemoryWarnings") {}
+
 export interface IdSourceSeam {
   readonly create: () => string;
 }

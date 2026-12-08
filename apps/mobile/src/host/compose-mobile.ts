@@ -63,6 +63,7 @@ import {
   type KeepIssuedToken,
   OAUTH_ACCOUNT_CLIENT,
   oauthVaultAccountSourceLayerFor,
+  PlatformMemoryWarnings,
   PlatformRenewalWindow,
   PlatformScreensInProcess,
   PlatformTokenVault,
@@ -126,6 +127,7 @@ export interface DeviceSeams {
   readonly onAppActiveChanged: (listener: (active: boolean) => void) => () => void;
   readonly foregroundClock?: ForegroundClock;
   readonly onNetworkChanged: (listener: (online: boolean) => void) => () => void;
+  readonly onMemoryWarning?: (listener: () => void) => () => void;
   readonly tokenVault: TokenVault;
   readonly renewalWindow?: AccountRenewalWindow;
   readonly authSession: AuthSession;
@@ -192,6 +194,18 @@ function accountSeams(device: DeviceSeams) {
   );
 }
 
+const memoryWarned = (onMemoryWarning: (listener: () => void) => () => void) =>
+  Stream.callback<void>((queue) =>
+    Effect.acquireRelease(
+      Effect.sync(() =>
+        onMemoryWarning(() => {
+          Queue.offerUnsafe(queue, undefined);
+        }),
+      ),
+      (stop) => Effect.sync(stop),
+    ),
+  );
+
 function seamLayers(options: MobileHostOptions) {
   const { stateRoot, appVersion, fixture, device } = options;
 
@@ -217,6 +231,9 @@ function seamLayers(options: MobileHostOptions) {
     device.localDatabaseDriver === undefined
       ? Layer.empty
       : Layer.succeed(LocalDatabaseDriver, device.localDatabaseDriver),
+    device.onMemoryWarning === undefined
+      ? Layer.empty
+      : Layer.succeed(PlatformMemoryWarnings, memoryWarned(device.onMemoryWarning)),
     Layer.succeed(PlatformScreensInProcess, true),
     Layer.succeed(DrawsGaps, true),
     Layer.succeed(ReadsThreadsApart, true),
