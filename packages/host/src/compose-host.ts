@@ -72,7 +72,7 @@ import { composeThisMacHost } from "./compose-this-mac-host.js";
 import { composeWorkspaces } from "./compose-workspaces.js";
 import type { Composer, DuplicateGatewayMethod, DuplicateHostAct } from "./composer.js";
 import type { ComputerUseHelperSeam } from "./computer-use-helper.js";
-import { POOL_FOLLOWS } from "./contract/index.js";
+import { type POOL_ACTS, POOL_FOLLOWS } from "./contract/index.js";
 import { DrawsGaps, ReadsThreadsApart } from "./draws-gaps.js";
 import { mergedActs, mergedMethods } from "./effect/composer.js";
 import { type HostAssembly, HostAssemblyTag, hostDrain } from "./effect/host.js";
@@ -499,6 +499,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         held,
         keptPageVersions: held,
         syncs: switches.on,
+        drafts: local?.drafts,
         client: new HostedTaskClient({
           serviceBaseUrl: kernel.hostedServiceBaseUrl,
           credential: account.credential,
@@ -850,6 +851,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         keeps: switches.keeps,
       });
 
+      yield* tasks.draftsOpened;
       yield* pool.requeue(waiting, [...tasks.queueable, ...agents.queueable()]);
     });
 
@@ -857,6 +859,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       yield* pool.letGoQueued;
       yield* agents.refused.forgotten;
       offlineRefused.clear();
+      yield* tasks.draftsForgotten;
       yield* Effect.provideContext(forgetRetiredEntityFile(kernel.stateRoot), fileSystemContext);
 
       if (local !== undefined) yield* local.forget;
@@ -996,8 +999,10 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       bootstrapMethods,
     ]);
 
-    const poolActs: HostActTable<typeof POOL_FOLLOWS> = {
+    const poolActs: HostActTable<typeof POOL_ACTS & typeof POOL_FOLLOWS> = {
       POOL_ROWS_FOLLOW: { hold: poolRows.hold },
+      POOL_ROWS_OLDER: ({ index, value }) =>
+        Effect.map(messages.older(index, value), (more) => ({ more })),
     };
 
     const acts: HostActTable = yield* mergedActs([

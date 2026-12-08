@@ -8,6 +8,7 @@ import { TXID_RETURNING, TxidRowSchema } from "@repo/database/core/txid";
 import { LATER_SUBJECT } from "@repo/database/later-vocabulary";
 import { transactionArmingDueChecks } from "@repo/database/models/due-checks";
 import { putLaterItem } from "@repo/database/models/later-items";
+import { writeReceiptKept } from "@repo/database/models/write-receipts";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { laterItem } from "@repo/database/schemas/later-item";
 import { and, eq, inArray, isNotNull, isNull, ne, type SQL, sql } from "drizzle-orm";
@@ -125,7 +126,9 @@ export function clearThreadReminders(
   thread: ThreadMessages,
   dueAt: Date | null,
 ): LaterRemindersEffect<string | undefined> {
-  return clearedAmong(userId, thread, null, dueAt);
+  return transactionArmingDueChecks(
+    Effect.tap(clearedAmong(userId, thread, null, dueAt), () => writeReceiptKept),
+  );
 }
 
 export function remindThreadMessage(
@@ -138,6 +141,7 @@ export function remindThreadMessage(
     Effect.gen(function* () {
       yield* clearedAmong(userId, thread, messageId, null);
       const put = yield* putLaterItem(userId, { kind: LATER_SUBJECT.MESSAGE, messageId }, until);
+      yield* writeReceiptKept;
 
       return put.txid;
     }),

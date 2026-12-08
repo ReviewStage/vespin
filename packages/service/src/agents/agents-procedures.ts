@@ -32,6 +32,7 @@ import {
   markThreadUnread,
 } from "@repo/database/models/thread-reads";
 import { isWorkspaceMember, readAccountNames } from "@repo/database/models/workspace-store";
+import { withWriteReceipt } from "@repo/database/models/write-receipts";
 import { storeWriter } from "@repo/database/models/writer";
 import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { PERMISSION_MODE_APPLIES } from "@repo/features/agent-approval-wire";
@@ -208,7 +209,7 @@ const movedChatMark = /* @__PURE__ */ Effect.fnUntraced(function* (
     const now = new Date(yield* Clock.currentTimeMillis);
     const look = request.readMark === READ_MARK.READ ? markAgentRead : markAgentSeen;
 
-    return yield* hostedStoreOrUnavailable(look(userId, agentId, now));
+    return yield* hostedStoreOrUnavailable(withWriteReceipt(look(userId, agentId, now)));
   }
 
   if (request.unreadFrom === undefined) return undefined;
@@ -220,7 +221,9 @@ const movedChatMark = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (Option.isNone(message)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   const through = new Date(unreadThroughOf(message.value.createdAt.getTime()));
 
-  return yield* hostedStoreOrUnavailable(markAgentUnread(userId, agentId, through));
+  return yield* hostedStoreOrUnavailable(
+    withWriteReceipt(markAgentUnread(userId, agentId, through)),
+  );
 });
 
 const managerThread = (agentId: string, threadId: string) => ({
@@ -259,7 +262,7 @@ const movedThreadMark = /* @__PURE__ */ Effect.fnUntraced(function* (
     const now = new Date(yield* Clock.currentTimeMillis);
     const look = request.readMark === READ_MARK.READ ? markThreadRead : markThreadSeen;
 
-    return yield* hostedStoreOrUnavailable(look(userId, thread, now));
+    return yield* hostedStoreOrUnavailable(withWriteReceipt(look(userId, thread, now)));
   }
 
   const { unreadFrom } = request;
@@ -271,7 +274,9 @@ const movedThreadMark = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (message === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   const through = new Date(unreadThroughOf(message.createdAt.getTime()));
 
-  return yield* hostedStoreOrUnavailable(markThreadUnread(userId, thread, through));
+  return yield* hostedStoreOrUnavailable(
+    withWriteReceipt(markThreadUnread(userId, thread, through)),
+  );
 });
 
 const remindedThread = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -319,10 +324,12 @@ const doneThread = /* @__PURE__ */ Effect.fnUntraced(function* (
     : null;
 
   const { doneThrough, txid } = yield* hostedStoreOrUnavailable(
-    markThreadDone(
-      userId,
-      managerThread(agentId, root),
-      through === null ? null : new Date(through),
+    withWriteReceipt(
+      markThreadDone(
+        userId,
+        managerThread(agentId, root),
+        through === null ? null : new Date(through),
+      ),
     ),
   );
 

@@ -47,8 +47,8 @@ import {
   type MessageRefusal,
   type PooledMessage,
   pooled,
-  UNSEQUENCED,
 } from "./messages-pool.js";
+import { UNSEQUENCED } from "./pool-rows.js";
 
 interface MessageSender {
   readonly userId: string;

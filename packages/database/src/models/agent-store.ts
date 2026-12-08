@@ -126,6 +126,7 @@ import {
   reachableTask,
   taskReachableBy,
 } from "./workspace-store.js";
+import { writeReceiptKept } from "./write-receipts.js";
 import type { ConversationTarget } from "./writer.js";
 
 export type AgentStoreEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
@@ -3088,6 +3089,7 @@ export function archiveAgentCommitted(
 
         if (archived) yield* settleAgentInboxItems([agentId], now);
         const { txid, ...agent } = written.value;
+        yield* writeReceiptKept;
 
         return Option.some({ agent, txid, archivedNow: archived && archivedBefore === null });
       }),
