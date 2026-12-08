@@ -124,7 +124,7 @@ import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { HOSTS_READ, hostsOfLiveRows } from "@repo/features/host-live";
 import { HOST_PAIRING_POLL_STATUS } from "@repo/features/host-wire";
 import { INBOX_ITEMS_READ, INBOX_THREAD_READ, TASK_INBOX_READ } from "@repo/features/inbox-live";
-import { INBOX_ASK, INBOX_STATUS } from "@repo/features/inbox-wire";
+import { INBOX_ASK, INBOX_BOUNDS, INBOX_STATUS } from "@repo/features/inbox-wire";
 import {
   INSTALLED_SKILLS_READ,
   installedSkillsOfLiveRows,
@@ -3909,8 +3909,15 @@ it.layer(getTestDB())("the messages read", (it) => {
         const whole = yield* askMessages(dana, query, "");
         const [asked] = askRowsOf(whole.asks);
         assert.deepEqual(
-          [asked?.itemId, asked?.item?.title, asked?.item?.status, asked?.item?.closedBy],
-          [item.id, "App icon: sign off?", INBOX_STATUS.OPEN, null],
+          [
+            asked?.itemId,
+            asked?.item?.agentId,
+            asked?.item?.waitsOn?.userId,
+            asked?.item?.title,
+            asked?.item?.status,
+            asked?.item?.closedBy,
+          ],
+          [item.id, agentId, dana, "App icon: sign off?", INBOX_STATUS.OPEN, null],
         );
         const past = whole.asks?.sync?.next;
         assert.ok(past !== undefined);
@@ -3995,6 +4002,63 @@ it.layer(getTestDB())("the messages read", (it) => {
         assert.deepEqual(
           messageRowsOf(thread.messages).filter((row) => row.item != null),
           [],
+        );
+      }),
+  );
+
+  it.effect(
+    "a resolve of a replacement ask that has aged out of its item's window still moves its standing in the chat that raised it",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const { agentId } = yield* openChat(dana);
+        const { chatId, item } = yield* askInChat(dana, agentId);
+
+        yield* postInboxThread(
+          { userId: dana, taskId: null, agentId },
+          {
+            key: chatId,
+            title: "App icon: the round one?",
+            body: "Here's a rounder icon.",
+            ask: {
+              type: INBOX_ASK.DECIDE,
+              options: [{ label: "Approve the icon" }, { label: "Request changes" }],
+            },
+          },
+        );
+
+        for (let at = 0; at < INBOX_BOUNDS.MAX_MESSAGES_READ; at += 1) {
+          yield* postInboxMessage(dana, item.id, { text: `Note ${at}`, clientKey: randomUUID() });
+        }
+
+        const db = yield* Database;
+
+        yield* db
+          .update(inboxMessage)
+          .set({ createdAt: sql`${inboxMessage.createdAt} + interval '1 hour'` })
+          .where(and(eq(inboxMessage.itemId, item.id), sql`${inboxMessage.ask} is null`));
+
+        const [held] = yield* db
+          .select({ revision: inboxItem.revision })
+          .from(inboxItem)
+          .where(eq(inboxItem.id, item.id));
+
+        assert.ok(held !== undefined);
+        assert.ok(
+          Option.isSome(yield* closeInboxItemAsMember(dana, item.id, held.revision, randomUUID())),
+        );
+
+        const chat = yield* askMessages(
+          dana,
+          `kind=${THREAD_KEY.CHAT}&id=${agentId}&root=${chatId}`,
+          "",
+        );
+
+        assert.deepEqual(
+          askRowsOf(chat.asks).flatMap((row) =>
+            row.item == null ? [] : [[row.item.title, row.item.status]],
+          ),
+          [["App icon: the round one?", INBOX_STATUS.CLOSED]],
         );
       }),
   );
