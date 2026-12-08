@@ -138,6 +138,10 @@ const COMMAND_BOUND = {
 
 const BOUND_PASSED_EXIT = 124;
 
+const WAKE_PROBE = { COMMAND: "true", WITHIN: Duration.seconds(30) } as const;
+
+const WOKEN_STATUS = "running";
+
 const TOUCH = { LEAST: Duration.seconds(30) } as const;
 
 const UPLOAD_FOLDER = "/tmp/.sandbox-uploads";
@@ -406,16 +410,36 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       ),
     );
 
-  const standing = (call: SandboxCall, name: string) =>
-    Effect.flatMap(instanceOf(call, name), (instance) =>
-      Effect.map(
-        called(call, () => instance.getInfo()),
-        (info) => ({ instance, info }),
-      ),
-    );
-
   const isRunning = (info: InstanceInfo) =>
     STATUS_OF_INSTANCE[info.status] === SANDBOX_STATUS.RUNNING;
+
+  const awakeOf = (call: SandboxCall, instance: ProviderInstance, info: InstanceInfo) =>
+    isRunning(info)
+      ? Effect.succeed(info)
+      : called(call, () =>
+          instance.runCommand(WAKE_PROBE.COMMAND, {
+            timeout: Duration.toMillis(WAKE_PROBE.WITHIN),
+          }),
+        ).pipe(
+          Effect.flatMap((probe) =>
+            probe.exitCode === 0
+              ? Effect.map(
+                  called(call, () => instance.getInfo()),
+                  (woken): InstanceInfo =>
+                    isRunning(woken) ? woken : { ...woken, status: WOKEN_STATUS },
+                )
+              : Effect.succeed(info),
+          ),
+          Effect.orElseSucceed(() => info),
+        );
+
+  const standing = (call: SandboxCall, name: string) =>
+    Effect.flatMap(instanceOf(call, name), (instance) =>
+      called(call, () => instance.getInfo()).pipe(
+        Effect.flatMap((info) => awakeOf(call, instance, info)),
+        Effect.map((info) => ({ instance, info })),
+      ),
+    );
 
   const describedOf = (instance: ProviderInstance, info: InstanceInfo) => ({
     name: instance.instanceId,

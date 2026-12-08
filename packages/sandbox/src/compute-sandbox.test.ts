@@ -248,15 +248,42 @@ it.effect.each([
   }),
 );
 
-it.effect("a get of a stopped sandbox reads it as stopped without resuming it", () =>
+it.effect.each([
+  {
+    said: "one that wakes on use is read as running and reached as it stands",
+    wakesOnUse: true,
+    answered: { status: SANDBOX_STATUS.RUNNING, ran: "0", sameRun: true, resumed: 0 },
+  },
+  {
+    said: "one that stays stopped is read as stopped, found gone, and resumed on open",
+    wakesOnUse: false,
+    answered: { status: SANDBOX_STATUS.STOPPED, ran: "SandboxGone", sameRun: false, resumed: 1 },
+  },
+])("a stopped sandbox is tried, never trusted: $said", ({ wakesOnUse, answered }) =>
   Effect.gen(function* () {
-    const memory = memorySandbox();
-    memory.stand({ name: NAME, status: SANDBOX_STATUS.STOPPED });
+    const memory = memorySandbox({ wakesOnUse });
+    const stood = memory.stand({ name: NAME, status: SANDBOX_STATUS.STOPPED });
+    const asleep = stood.running;
 
     const read = yield* memory.service.get(NAME);
 
-    assert.equal(read?.status, SANDBOX_STATUS.STOPPED);
-    assert.deepEqual(memory.state.resumed, []);
+    const ran = yield* memory.service.run(NAME, { command: "true", args: [] }).pipe(
+      Effect.map((each) => String(each.exitCode)),
+      Effect.catch((failure) => Effect.succeed(failure._tag)),
+    );
+
+    const opened = yield* memory.service.getOrCreate({ ...CREATE_ASK, id: NAME });
+
+    assert.equal(opened.created, false);
+    assert.deepEqual(
+      {
+        status: read?.status,
+        ran,
+        sameRun: opened.sandbox.running === asleep,
+        resumed: memory.state.resumed.length,
+      },
+      answered,
+    );
   }),
 );
 
