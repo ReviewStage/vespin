@@ -459,6 +459,14 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
               : answer,
         );
       },
+      before: (key, before) =>
+        Effect.map(
+          served(agentClient.messagesBefore(key.agentId, before, key.callId, true)),
+          (answer) =>
+            "failure" in answer
+              ? { ...answer, gone: answer.failure === HOSTED_API_ERROR.NOT_FOUND }
+              : answer,
+        ),
     });
 
     const messages = yield* messagesPool({
@@ -1077,7 +1085,12 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     const poolActs: HostActTable<typeof POOL_ACTS & typeof POOL_FOLLOWS> = {
       POOL_ROWS_FOLLOW: { hold: poolRows.hold, retry: poolRows.retry },
-      POOL_ROWS_OLDER: ({ index, value }) => olderAnswered(messages.older(index, value)),
+      POOL_ROWS_OLDER: (key) =>
+        olderAnswered(
+          key.kind === POOL_KIND.TURN
+            ? turns.older(key.value)
+            : messages.older(key.index, key.value),
+        ),
       POOL_THREAD_FOLLOW: { hold: poolThreads.hold, retry: poolThreads.retry },
       POOL_THREAD_OLDER: (thread) => olderAnswered(messages.olderThread(thread)),
     };

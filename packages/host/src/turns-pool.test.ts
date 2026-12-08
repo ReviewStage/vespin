@@ -11,7 +11,7 @@ import { createLiveQueryCollection } from "@tanstack/db";
 import { Effect, Exit, Fiber, Queue, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { OWN_TRANSCRIPT } from "./app-state.js";
-import { POOL_INDEX, POOL_KIND } from "./pool-rows.js";
+import { OLDER_PAGE, POOL_INDEX, POOL_KIND } from "./pool-rows.js";
 import { heldPoolRows } from "./pool-rows-read.js";
 import { SWITCHED_STORED } from "./sync-switches.js";
 import { transcriptRead, windowRow } from "./testing/transcript-read.js";
@@ -54,7 +54,9 @@ function opened(file: string, read: ReturnType<typeof transcriptRead>) {
       }),
     );
 
-    const kept = yield* Scope.provide(scope)(turnsPool({ pool, on: () => true, seal: read.seal }));
+    const kept = yield* Scope.provide(scope)(
+      turnsPool({ pool, on: () => true, seal: read.seal, before: read.before }),
+    );
 
     const held = Effect.gen(function* () {
       const collection = yield* pool.collection(TURN);
@@ -161,10 +163,53 @@ it.effect(
       );
 
       assert.deepEqual(yield* kept.drawnUntil(AGENT, reaches("agent-a-300")), ids(AGENT, 201, 300));
-      assert.deepEqual(
-        yield* kept.held,
-        [...ids(AGENT, 1, 10), ...ids(AGENT, 201, 300)].toSorted(),
+      yield* kept.close;
+    }),
+);
+
+it.effect(
+  "a drawn transcript reads the page under its gap at once, and older pages read on down to its first turn, dropping a kept one the service no longer has",
+  () =>
+    Effect.gen(function* () {
+      const read = transcriptRead();
+      read.serve(AGENT, rowsOf(1, 10));
+      const kept = yield* opened(join(yield* folder, "pool.sqlite"), read);
+      yield* kept.drawnUntil(AGENT, reaches("agent-a-10"));
+      read.serve(
+        AGENT,
+        rowsOf(1, 300).filter((row) => row.seq !== 5),
       );
+
+      const drawn = yield* kept.drawing(AGENT);
+      assert.deepEqual(yield* drawn.until(reaches("agent-a-151")), ids(AGENT, 151, 300));
+      let page = yield* kept.turns.older(AGENT);
+
+      while (page === OLDER_PAGE.MORE) page = yield* kept.turns.older(AGENT);
+
+      assert.equal(page, OLDER_PAGE.DONE);
+      const whole = ids(AGENT, 1, 300).filter((id) => id !== "agent-a-5");
+      assert.deepEqual(yield* drawn.until(reaches("agent-a-1")), whole);
+      yield* drawn.stop;
+      yield* kept.close;
+    }),
+);
+
+it.effect(
+  "a transcript paged past its cap while drawn is cut back to its newest turns once let go",
+  () =>
+    Effect.gen(function* () {
+      const read = transcriptRead();
+      read.serve(AGENT, rowsOf(1, 300));
+      const kept = yield* opened(join(yield* folder, "pool.sqlite"), read);
+      const drawn = yield* kept.drawing(AGENT);
+      yield* drawn.until(reaches("agent-a-300"));
+      let page = yield* kept.turns.older(AGENT);
+
+      while (page === OLDER_PAGE.MORE) page = yield* kept.turns.older(AGENT);
+
+      assert.deepEqual(yield* drawn.until(reaches("agent-a-1")), ids(AGENT, 1, 300));
+      yield* drawn.stop;
+      assert.deepEqual(yield* kept.held, ids(AGENT, 101, 300));
       yield* kept.close;
     }),
 );

@@ -1,15 +1,23 @@
 import { HOSTED_API_ERROR } from "@repo/features";
+import type { AgentOlderAnswer } from "@repo/features/agent-wire";
 import { LIVE_POLL_URL, type SealedLiveQueryWire } from "@repo/features/live-wire";
-import type {
-  TranscriptWindowPartRow,
-  TranscriptWindowRow,
+import {
+  keptWindowMessages,
+  type TranscriptWindowPartRow,
+  type TranscriptWindowRow,
 } from "@repo/features/transcript-window";
 import { MESSAGE_ROLE } from "@repo/wire";
 import { Deferred, Effect } from "effect";
 import type { LiveFailure } from "../live-follow.js";
 import type { TurnsAnswer, TurnsSeal } from "../turns-pool.js";
 
+interface PageKey {
+  readonly agentId: string;
+}
+
 const WINDOW = 100;
+
+const PAGE = 50;
 
 export function windowRow(agentId: string, seq: number, partCount = 1): TranscriptWindowRow {
   return {
@@ -135,11 +143,42 @@ export function transcriptRead() {
       return Effect.succeed(answer(key.agentId, cursor));
     });
 
+  const pages: string[] = [];
+
+  const before = (
+    { agentId }: PageKey,
+    from: string,
+  ): Effect.Effect<AgentOlderAnswer | LiveFailure> =>
+    Effect.sync(() => {
+      pages.push(from);
+
+      if (refused.has(agentId)) return { failure: HOSTED_API_ERROR.NOT_FOUND, gone: true };
+
+      const below = (served.get(agentId) ?? [])
+        .map(({ row }) => row)
+        .filter((row) => row.seq < Number(from))
+        .toSorted((one, other) => other.seq - one.seq);
+
+      const page = below.slice(0, PAGE);
+
+      const messages = keptWindowMessages()(
+        page,
+        page.map((row) => partRow(row.id)),
+      );
+
+      const lowest = page.at(-1);
+
+      return below.length > PAGE && lowest !== undefined
+        ? { messages, before: String(lowest.seq) }
+        : { messages };
+    });
+
   const revised = (agentId: string) =>
     Math.max(0, ...(served.get(agentId) ?? []).map((each) => each.revision));
 
   return {
     asked,
+    pages,
     serve: (agentId: string, rows: readonly TranscriptWindowRow[]) => {
       const held = new Map((served.get(agentId) ?? []).map((each) => [each.row.id, each]));
       let revision = revised(agentId);
@@ -176,5 +215,6 @@ export function transcriptRead() {
       wake(agentId);
     },
     seal,
+    before,
   };
 }
