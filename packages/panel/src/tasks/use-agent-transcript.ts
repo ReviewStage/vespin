@@ -492,7 +492,7 @@ export function useAgentTranscript(input: {
     runStartedAt: word?.runStartedAt,
     pageStatus: word?.status,
     statusKept: word !== undefined && pages === 0,
-    caughtUp: word?.caughtUp ?? false,
+    caughtUp: fromDevice ? word !== undefined && turns.drawing.newest : (word?.caughtUp ?? false),
     hasOlder: fromDevice ? turns.hasOlder : before !== undefined,
     loadingOlder: fromDevice ? turns.loadingOlder : loadingOlder,
     olderFailed: fromDevice ? turns.olderFailed : olderFailed,

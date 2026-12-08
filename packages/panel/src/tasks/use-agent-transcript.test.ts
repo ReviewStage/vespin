@@ -154,9 +154,10 @@ test("a transcript drawn from kept turns draws its agent's facts from the head k
 });
 
 test("a transcript drawn from kept turns with no head kept yet draws the followed agent's facts", async () => {
-  const { control } = mountTranscript(true, KEPT_ROWS, null);
+  const { control } = mountTranscript(true, null, null);
 
   await vi.waitFor(() => assert.equal(control()?.pageTitle, FOLLOWED_TITLE));
+  assert.equal(control()?.caughtUp, false);
 });
 
 test("Retry on a transcript whose kept turns failed to read reads them again", async () => {
