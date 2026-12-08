@@ -401,6 +401,8 @@ export function shareAppState<T>(held: T, next: T, depth = 0): T {
   const array = isPlainArray(held) && isPlainArray(next);
 
   if (!array && !(isPlainObject(held) && isPlainObject(next))) return next;
+
+  if (!array && itemId(held) !== itemId(next)) return next;
   // SAFETY: both are plain arrays or plain objects, each read by its own keys.
   const before = held as ReadonlyRecord<string, unknown>;
   // SAFETY: both are plain arrays or plain objects, each read by its own keys.
