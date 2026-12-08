@@ -240,7 +240,7 @@ import {
 import { type ChatPin, useChatPin } from "./manager-chat-pins.js";
 import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reactions.js";
 import { ManagerThreadBox, ManagerThreadTab, type ThreadOpening } from "./manager-chat-tab.js";
-import { THREAD_WORDS } from "./manager-chat-threads.js";
+import { THREAD_WORDS, useThreadDoors } from "./manager-chat-threads.js";
 import { useManagerFeedGroups } from "./manager-inbox-count.js";
 import {
   AgentPlaceMentions,
@@ -1796,7 +1796,16 @@ function ManagerThreadCard({
   const drafted: ItemDrafted =
     asks === undefined ? undefined : (item) => holdsDraft(asks.inbox.draftOf(item));
 
+  const opener = useThreadDoors();
+
   const viewThread = () => {
+    if (opener?.agentId === thread.agentId) {
+      readEntry(entry, acts, drafted);
+      opener.onOpen(thread.rootId);
+
+      return;
+    }
+
     if (onViewThread !== undefined) {
       onViewThread({
         tab: threadTab(thread.rootId, thread.agentId),
