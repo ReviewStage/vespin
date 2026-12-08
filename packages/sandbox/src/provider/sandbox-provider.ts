@@ -3,6 +3,7 @@ import { Layer } from "effect";
 import { computeSandbox } from "../compute-sandbox.js";
 import { Sandbox } from "../sandbox.js";
 import { SANDBOX_IDS, SANDBOX_ROUTED_PORT } from "../vocabulary.js";
+import { vercelRefusal } from "./refusals.js";
 import { deploymentCredential } from "./vercel-credential.js";
 
 const SANDBOX_PROVIDERS = {
@@ -16,6 +17,7 @@ const SANDBOX_PROVIDERS = {
       ),
     ids: SANDBOX_IDS.LABELED,
     vcpus: 2,
+    classify: vercelRefusal,
   },
 } as const;
 
@@ -34,6 +36,7 @@ export function activeSandboxLayer(): Layer.Layer<Sandbox> {
       name: ACTIVE_SANDBOX_PROVIDER,
       ids: entry.ids,
       vcpus: entry.vcpus,
+      classify: entry.classify,
     }),
   );
 }
