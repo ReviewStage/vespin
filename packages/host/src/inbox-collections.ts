@@ -252,7 +252,7 @@ export function settles(change: InboxChange): boolean {
   return change.kind === INBOX_CHANGE.ANSWERED && change.item.status !== INBOX_STATUS.OPEN;
 }
 
-export interface AccountWideRead {
+interface AccountWideRead {
   readonly wait: () => TxWait | undefined;
   readonly lists?: (itemId: string) => boolean;
 }

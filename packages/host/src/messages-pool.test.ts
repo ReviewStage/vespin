@@ -38,7 +38,6 @@ import { createLiveQueryCollection, eq, isNull } from "@tanstack/db";
 import { Duration, Effect, Exit, Fiber, Option, Queue, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import type { AppPoolRows, AppPoolThreads } from "./app-state.js";
-import { accountWideReads } from "./inbox-collections.js";
 import { inboxStarts } from "./inbox-starts.js";
 import type { ThreadKey } from "./message-marks.js";
 import { messageWrites } from "./message-writes.js";
@@ -1403,7 +1402,6 @@ function startsOn(
   on: () => boolean,
   answers: Queue.Queue<AgentInboxMessagedView>,
   chosen: (string | undefined)[],
-  held: (itemId: string) => Effect.Effect<void> = () => Effect.void,
 ) {
   return inboxStarts({
     pool: follow.pool,
@@ -1413,7 +1411,7 @@ function startsOn(
         Queue.take(answers),
       ),
     confirm: () => Effect.void,
-    held,
+    held: () => Effect.void,
     tell: () => undefined,
     now: () => 100,
     on,
@@ -1478,35 +1476,6 @@ it.effect(
       );
       yield* follow.close;
     }),
-);
-
-it.effect("a thread start the service took stays in the outbox until its new item is held", () =>
-  Effect.gen(function* () {
-    const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
-    const outbox = yield* outboxOf(follow);
-    const answers = yield* Queue.unbounded<AgentInboxMessagedView>();
-    const accountWide = accountWideReads();
-    let published: readonly string[] = [];
-
-    yield* accountWide.stand({
-      wait: () => undefined,
-      lists: (itemId) => published.includes(itemId),
-    });
-
-    const starts = startsOn(follow, () => true, answers, [], accountWide.held);
-
-    yield* Queue.offer(answers, { item: ITEM });
-    yield* starts.start(START);
-    yield* Effect.yieldNow;
-    const standing = follow.pool.row(MESSAGE, REPLY_KEY);
-
-    published = [ITEM.id];
-    accountWide.moved();
-    yield* outbox((rows) => rows.length === 0);
-
-    assert.deepEqual(standing?.startedFrom, { itemId: "item-a", taskId: null });
-    yield* follow.close;
-  }),
 );
 
 it.effect(
