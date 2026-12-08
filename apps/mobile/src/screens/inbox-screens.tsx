@@ -853,11 +853,7 @@ function ThreadDetail({
       ...message,
       settles: noteSaid.get(message.id),
       after: eventsOf(index),
-      ...answeredParts(message, answered, {
-        title: cardTitle(item.title),
-        links,
-        thread: item.thread ?? [],
-      }),
+      ...answeredParts(message, answered, { title: cardTitle(item.title), links }),
       held:
         held !== undefined ? (
           <HeldAskCard ask={held} title={cardTitle(item.title)} links={links} />

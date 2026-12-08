@@ -350,11 +350,10 @@ describe("a member's answer edited to another pick", () => {
 
   const shown = chatAnswerShown({
     askThread: [asked, { ...SAID, answers: now }],
-    message: { answers: now, answersBefore: ANSWERS },
+    message: { answers: now },
   });
 
-  it("says what it changed from and offers the picks standing now to edit", () => {
-    expect(shown?.changedFrom).toBe("Merge now");
+  it("offers the picks standing now to edit", () => {
     expect(shown?.edit?.answered.draft.choices).toEqual(["Wait"]);
   });
 });

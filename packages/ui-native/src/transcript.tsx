@@ -542,8 +542,7 @@ function InboxReplyBody({
     <>
       {reply.stamp === undefined &&
       reply.answered === undefined &&
-      reply.values === undefined &&
-      reply.changedFrom === undefined ? null : (
+      reply.values === undefined ? null : (
         <InlineHost matchContents={{ vertical: true }}>
           <MessageAnswer message={reply} />
         </InlineHost>

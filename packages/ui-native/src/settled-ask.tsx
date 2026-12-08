@@ -239,13 +239,12 @@ export function SettledAskCard({
 export function chatAnswerParts(
   answer: ChatAnswerShown,
   links: Pick<OptionMediaDoors, "repository" | "openLink">,
-): Pick<ThreadMessage, "stamp" | "answered" | "values" | "changedFrom"> {
+): Pick<ThreadMessage, "stamp" | "answered" | "values"> {
   const { ask } = answer;
 
   return {
     stamp: answer.stamp,
     values: answer.values,
-    changedFrom: answer.changedFrom,
     answered:
       ask === undefined ? undefined : (
         <SettledAskCard

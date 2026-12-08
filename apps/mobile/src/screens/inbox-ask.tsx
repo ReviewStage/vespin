@@ -26,11 +26,7 @@ import {
   knownAsk,
   sentStamp,
 } from "@repo/features/inbox-list-model";
-import {
-  answerChangedFrom,
-  type InboxAnsweredAsk,
-  inboxAnsweredAsks,
-} from "@repo/features/inbox-settled-asks";
+import { type InboxAnsweredAsk, inboxAnsweredAsks } from "@repo/features/inbox-settled-asks";
 import {
   filesLost,
   UNDELIVERED_FILES_LOST,
@@ -402,23 +398,19 @@ interface AnsweredParts {
   readonly answered: ThreadMessage["answered"];
   readonly stamp: ThreadMessage["stamp"];
   readonly values: ThreadMessage["values"];
-  readonly changedFrom: ThreadMessage["changedFrom"];
 }
 
 export function answeredParts(
-  message: Pick<InboxThreadMessage, "id" | "stamp" | "values">,
+  message: Pick<InboxThreadMessage, "stamp" | "values">,
   answered: InboxAnsweredAsk | undefined,
   card: {
     readonly title: string;
     readonly links: Pick<OptionMediaDoors, "repository" | "openLink">;
-    readonly thread: readonly InboxMessage[];
   },
 ): AnsweredParts {
   const { stamp } = message;
-  const before = card.thread.find((each) => each.id === message.id)?.answersBefore;
 
   return {
-    changedFrom: answerChangedFrom(card.thread, before),
     answered:
       answered === undefined ? undefined : (
         <SettledAskCard
@@ -468,7 +460,7 @@ export function rowMessageParts(
       : new Map([[askedId, answeredAsk]]),
   );
 
-  const card = { title: cardTitle(item.title), links, thread: tail };
+  const card = { title: cardTitle(item.title), links };
 
   return thread.map((message) => {
     const stamp = message.id === latest?.id ? (latestStamp ?? message.stamp) : message.stamp;
@@ -480,11 +472,7 @@ export function rowMessageParts(
         typed: message.typed,
         ...messageFiles(message, files.files, files.openElsewhere),
         pictureScope: files.scope,
-        ...answeredParts(
-          { id: message.id, stamp, values: message.values },
-          answered.get(message.id),
-          card,
-        ),
+        ...answeredParts({ stamp, values: message.values }, answered.get(message.id), card),
       },
     };
   });

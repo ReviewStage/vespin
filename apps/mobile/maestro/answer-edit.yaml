@@ -25,7 +25,6 @@ env:
     env:
       ELEMENT: "Merge it, the dialog looks right.*"
       BESIDE: ${FLOATING_TABS}
-- assertNotVisible: "Changed from.*"
 - longPressOn: "Merge it, the dialog looks right.*"
 - tapOn: "Edit"
 - extendedWaitUntil:
@@ -49,13 +48,18 @@ env:
     notVisible: "Editing message"
     timeout: 5000
 - extendedWaitUntil:
-    visible: "Changed from Merge now"
+    visible:
+      text: "Wait.*"
+      selected: true
     timeout: 10000
 - runFlow:
     file: subflows/scroll-in.yaml
     env:
-      ELEMENT: "Changed from Merge now"
+      ELEMENT: "Merge it, the dialog looks right.*"
       BESIDE: ${FLOATING_TABS}
+- assertVisible:
+    text: "Wait.*"
+    selected: true
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: answer-edit-changed
