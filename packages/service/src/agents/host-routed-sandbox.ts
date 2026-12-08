@@ -18,11 +18,13 @@ function nameOf(target: SandboxTarget): string {
   return Predicate.isString(target) ? target : target.name;
 }
 
-function storeUnavailable(failure: StoreFailure): SandboxUnavailable {
-  return new SandboxUnavailable({
-    retryable: true,
-    detail: `the host sandboxes could not be read: ${failure.message}`,
-  });
+function storeUnavailable(failure: StoreFailure): Effect.Effect<never, SandboxUnavailable> {
+  return Effect.andThen(
+    Effect.logWarning("the host sandboxes could not be read", failure),
+    Effect.fail(
+      new SandboxUnavailable({ retryable: true, detail: "the host sandboxes could not be read" }),
+    ),
+  );
 }
 
 function hostLacks(call: SandboxCall): Effect.Effect<never, SandboxUnavailable> {
@@ -37,7 +39,7 @@ function hostRoutedSandbox(
   const onHost = (name: string) =>
     hostSandboxNamed(name).pipe(
       Effect.map(Option.isSome),
-      Effect.mapError(storeUnavailable),
+      Effect.catch(storeUnavailable),
       Effect.provideContext(database),
     );
 
@@ -59,7 +61,7 @@ function hostRoutedSandbox(
     listTagged: (tag, value) =>
       Effect.gen(function* () {
         const hosted = yield* hostSandboxesTagged(tag, value).pipe(
-          Effect.mapError(storeUnavailable),
+          Effect.catch(storeUnavailable),
           Effect.provideContext(database),
         );
 

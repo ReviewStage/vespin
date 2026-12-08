@@ -1,11 +1,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { registerDevice } from "@repo/database/models/device-store";
 import { recordHostSandbox } from "@repo/database/models/host-sandboxes";
-import { HOST_SANDBOX_KIND, HOST_SANDBOX_STATE } from "@repo/database/schemas/host-sandbox";
-import { DEVICE_LAYOUT, getTestDB, openAccount, openWorkspace } from "@repo/database/testing";
-import { DEVICE_ARCH } from "@repo/features/device-agent-wire";
+import { getTestDB, hostSandboxOn, openAccount, openHost } from "@repo/database/testing";
 import { HostSandbox, Sandbox } from "@repo/sandbox";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { Effect, Layer } from "effect";
@@ -17,25 +14,10 @@ const ECHO = { command: "echo", args: ["routed"] } as const;
 
 const hostedSandbox = (name: string, sessionId: string) =>
   Effect.gen(function* () {
-    const userId = yield* openAccount;
-    const organizationId = yield* openWorkspace(userId);
-    const deviceId = randomUUID();
-    yield* registerDevice(userId, { id: deviceId, name: "Studio", ...DEVICE_LAYOUT });
+    const host = yield* openHost(yield* openAccount);
+    yield* recordHostSandbox({ ...hostSandboxOn(host, { [SESSION_TAG]: sessionId }), name });
 
-    yield* recordHostSandbox({
-      name,
-      userId,
-      deviceId,
-      organizationId,
-      kind: HOST_SANDBOX_KIND.AGENT,
-      tags: { [SESSION_TAG]: sessionId },
-      imageDigest: "sha256:fixture",
-      arch: DEVICE_ARCH.ARM64,
-      desiredState: HOST_SANDBOX_STATE.RUNNING,
-      lastUsedAt: new Date("2026-12-07T12:00:00Z"),
-    });
-
-    return deviceId;
+    return host.deviceId;
   });
 
 function providers() {
