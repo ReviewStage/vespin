@@ -1,6 +1,14 @@
 name: CI
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - apps/web/agent-image/**
+      - apps/web/scripts/agent-image.ts
+      - packages/agent-runner/src/pins.ts
+      - packages/agent-runner/src/agy-install.ts
+      - .github/workflows/ci.yml
   pull_request:
   merge_group:
     types: [checks_requested]
@@ -16,6 +24,7 @@ concurrency:
 jobs:
   portable:
     name: ${{ matrix.name }}
+    if: ${{ github.event_name != 'push' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -38,6 +47,7 @@ jobs:
 
   tests:
     name: Tests (${{ matrix.slice }})
+    if: ${{ github.event_name != 'push' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -71,6 +81,7 @@ jobs:
 
   postgres:
     name: Postgres migrations and store
+    if: ${{ github.event_name != 'push' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -122,7 +133,7 @@ jobs:
 
   agent-image:
     name: Agent image
-    if: ${{ github.event_name != 'pull_request' }}
+    if: ${{ github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -205,6 +216,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+      packages: write
     strategy:
       fail-fast: false
       matrix:
@@ -217,23 +229,38 @@ jobs:
       - name: Look for a change to the image
         id: changed
         run: |
-          if [ "$EVENT" != pull_request ] || gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename' \
-            | grep -Eq '^(apps/web/agent-image/|apps/web/scripts/agent-image\.ts$|packages/agent-runner/src/(pins|agy-install)\.ts$|\.github/workflows/ci\.yml$)'; then
+          case "$EVENT" in
+            pull_request) files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename') ;;
+            merge_group) files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE_SHA...$GROUP_SHA" --jq '.files[].filename') ;;
+            *) echo "push=true" >> "$GITHUB_OUTPUT"; files=.github/workflows/ci.yml ;;
+          esac
+          if grep -Eq '^(apps/web/agent-image/|apps/web/scripts/agent-image\.ts$|packages/agent-runner/src/(pins|agy-install)\.ts$|\.github/workflows/ci\.yml$)' <<< "$files"; then
             echo "build=true" >> "$GITHUB_OUTPUT"
           fi
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
           PR: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          GROUP_SHA: ${{ github.event.merge_group.head_sha }}
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         if: steps.changed.outputs.build == 'true'
       - uses: ./.github/actions/setup
         if: steps.changed.outputs.build == 'true'
       - name: Stage the build context
+        id: stage
         if: steps.changed.outputs.build == 'true'
         run: |
           pnpm --filter @repo/agent-runner build
           pnpm --silent --filter @repo/web agent-image "$RUNNER_TEMP/agent-image"
+          echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/agent-image:$GITHUB_SHA-$ARCH" >> "$GITHUB_OUTPUT"
+        env:
+          ARCH: ${{ matrix.arch }}
+      - name: Log in to GitHub's registry
+        if: steps.changed.outputs.push == 'true'
+        run: docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
+        env:
+          GH_TOKEN: ${{ github.token }}
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
         if: steps.changed.outputs.build == 'true'
       - name: Build
@@ -244,7 +271,37 @@ jobs:
           platforms: linux/${{ matrix.arch }}
           build-args: AGENT_IMAGE_BASE=host
           provenance: false
-          outputs: type=cacheonly
+          tags: ${{ steps.stage.outputs.image }}
+          outputs: ${{ steps.changed.outputs.push == 'true' && 'type=image,push=true' || 'type=cacheonly' }}
+
+  agent-image-host-publish:
+    name: Agent image (host, publish)
+    if: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' }}
+    needs: [agent-image-host]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          sparse-checkout: apps/web/agent-image
+      - name: Join both architectures under one manifest
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/agent-image"
+          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
+          docker buildx imagetools create --tag "$image:$GITHUB_SHA" "$image:$GITHUB_SHA-amd64" "$image:$GITHUB_SHA-arm64"
+          digest=$(docker buildx imagetools inspect "$image:$GITHUB_SHA" --format '{{json .Manifest}}' | jq -r .digest)
+          sources=$(cat apps/web/agent-image/Dockerfile apps/web/agent-image/tmux.conf | sha256sum | cut -d ' ' -f 1)
+          {
+            echo "Pin it in \`apps/web/agent-image/host-image.json\`:"
+            echo '```json'
+            jq -n --arg image "$image@$digest" --arg sources "$sources" '{image: $image, sources: $sources}'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+        env:
+          GH_TOKEN: ${{ github.token }}
 
   merge-group-head:
     name: Merge group holds the PR's head
@@ -277,7 +334,7 @@ jobs:
   ci:
     name: CI
     if: ${{ always() }}
-    needs: [portable, tests, postgres, agent-image, agent-image-host, merge-group-head]
+    needs: [portable, tests, postgres, agent-image, agent-image-host, agent-image-host-publish, merge-group-head]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
