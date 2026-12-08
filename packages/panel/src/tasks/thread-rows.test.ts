@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   POOL_INDEX,
@@ -161,8 +162,8 @@ test("a Manager's chat draws its kept messages newest first, a queued send as pe
   assert.deepEqual(
     chat?.messages.map(({ id, text, authorKind }) => ({ id, text, authorKind })),
     [
-      { id: "chat-m2", text: "Yes, cut it.", authorKind: "person" },
-      { id: "chat-m1", text: "Cut the release?", authorKind: "agent" },
+      { id: "chat-m2", text: "Yes, cut it.", authorKind: MANAGER_CHAT_AUTHOR.PERSON },
+      { id: "chat-m1", text: "Cut the release?", authorKind: MANAGER_CHAT_AUTHOR.AGENT },
     ],
   );
   assert.deepEqual(

@@ -211,6 +211,11 @@ import { useAgentQueue, useQueueEditing } from "./use-agent-queue.js";
 import { useAgentTranscript } from "./use-agent-transcript.js";
 import type { AgentsControl } from "./use-agents.js";
 
+interface ChatReadFailure {
+  readonly cause: unknown;
+  readonly retry: () => void;
+}
+
 interface ChatManagerLook {
   readonly agentId: string;
   readonly name: string;
@@ -1048,6 +1053,16 @@ function useManagerChatBox({
   const heldOlder = useMutation(actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_OLDER));
   const chat = fromDevice ? pooled.chat : heldValue(read);
   const older: ThreadOlder = fromDevice ? pooled.older : heldOlder;
+  const { mutate: retryChat } = useMutation(managerChatRetryMutation());
+
+  const failure: ChatReadFailure | undefined = (() => {
+    if (fromDevice) return pooled.failed ? { cause: undefined, retry: pooled.retry } : undefined;
+
+    return read.standing === HELD_STANDING.NEVER_FAILED
+      ? { cause: read.cause, retry: () => retryChat({ agentId: agent.id }) }
+      : undefined;
+  })();
+
   const starter = teammateStarter(agent.startedBy, control.me);
   const approvals = useAgentApprovals({ agent, write: control.onAnswerApproval });
 
@@ -1264,6 +1279,7 @@ function useManagerChatBox({
     transcript,
     read,
     threadRead,
+    failure,
     chat,
     older,
     starter,
@@ -1303,7 +1319,7 @@ export function ManagerChatTab({
     thread: undefined,
   });
 
-  const { transcript, read, chat, older, starter, approvals, composer, box, pictures } = chatBox;
+  const { transcript, failure, chat, older, starter, approvals, composer, box, pictures } = chatBox;
   const { ends, marks, standing, name, view, delegation, drawLine, callRoute } = chatBox;
   const { members, former } = useMemberDirectory();
   const macOwner = useKept(macOwnerOf(agent.startedBy, members, control.me, former), sameFields);
@@ -1609,12 +1625,12 @@ export function ManagerChatTab({
   };
 
   const log = (() => {
-    if (read.standing === HELD_STANDING.NEVER_FAILED) {
+    if (failure !== undefined) {
       return (
         <TranscriptReadFailed
-          failedWith={read.cause}
+          failedWith={failure.cause}
           agentId={agent.id}
-          onRetry={() => retryChat({ agentId: agent.id })}
+          onRetry={failure.retry}
           centered
         />
       );

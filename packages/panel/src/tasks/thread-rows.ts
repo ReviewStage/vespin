@@ -11,9 +11,10 @@ import {
   UNSEQUENCED,
 } from "@repo/host/pool-rows";
 import { WINDOW_READ } from "@repo/host/read-window";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
 import { actMutation } from "../act-mutations.js";
+import { poolRowsQuery } from "../live-reads.js";
 import { usePoolRows } from "../pool-rows.js";
 import { appStateQuery, selectExperiment } from "../use-app-state.js";
 
@@ -35,6 +36,8 @@ export interface ThreadOlder {
 
 export interface ThreadRows {
   readonly chat: AppManagerChat | undefined;
+  readonly failed: boolean;
+  readonly retry: () => void;
   readonly older: ThreadOlder;
 }
 
@@ -101,6 +104,14 @@ export function useThreadRows(index: MessagesIndex, value: string | undefined): 
   const [whole, setWhole] = useState<string | undefined>(undefined);
   const more = value !== undefined && whole !== value;
   const rows = window.status === WINDOW_READ.ROWS ? window.rows : undefined;
+  const client = useQueryClient();
+
+  const retry = useCallback(() => {
+    void client.resetQueries({
+      queryKey: poolRowsQuery(POOL_KIND.MESSAGE, index, value).queryKey,
+      exact: true,
+    });
+  }, [client, index, value]);
 
   const chat = useMemo(
     () => (rows === undefined ? undefined : chatOfRows(rows, more)),
@@ -137,6 +148,8 @@ export function useThreadRows(index: MessagesIndex, value: string | undefined): 
 
   return {
     chat,
+    failed: window.status === WINDOW_READ.FAILED,
+    retry,
     older: {
       mutate,
       isPending,

@@ -9,6 +9,9 @@ import {
   type AgentSummary,
 } from "@repo/features/agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { SYNC_FAMILY } from "@repo/features/sync-families";
+import { VERB } from "@repo/features/words";
+import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test, vi } from "vitest";
@@ -82,4 +85,42 @@ test("a Manager whose first launch failed says it by its boot alone, never as an
   const text = container.textContent ?? "";
   assert.ok(text.includes("Couldn't start the machine: it stopped answering."), text);
   assert.ok(!text.includes("never started"), text);
+});
+
+test("a Manager's chat whose device read failed says so with a retry rather than loading on", async () => {
+  installScrollIntoView();
+  handState(
+    { [SYNC_FAMILY.MESSAGES.switch]: true },
+    {
+      [LIVE_READ.POOL_ROWS]: {
+        [POOL_KIND.MESSAGE]: { [POOL_INDEX.CHAT]: { [MANAGER]: { failed: true } } },
+      },
+    },
+  );
+
+  pushedTranscripts(() => []);
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  roots.push(root);
+  const manager = { ...FAILED_BOOT, status: AGENT_STATUS.COMPLETED };
+
+  await act(async () =>
+    root.render(
+      withQueryClient(
+        createElement(ManagerChatTab, {
+          agent: manager,
+          control: agentsControl({ agents: [manager] }),
+          shown: true,
+        }),
+      ),
+    ),
+  );
+  await settle();
+
+  const retry = [...container.querySelectorAll("button")].find((button) =>
+    [button.textContent, button.getAttribute("aria-label")].includes(VERB.TRY_AGAIN),
+  );
+
+  assert.ok(retry !== undefined, container.innerHTML);
 });

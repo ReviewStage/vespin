@@ -34,6 +34,10 @@ export const POOL_ROWS_SHOWN = { FEWEST: 1, MOST: 500 } as const;
 
 export const UNSEQUENCED = Number.MAX_SAFE_INTEGER;
 
+export const OLDER_PAGE = { DONE: "done", MORE: "more", FAILED: "failed" } as const;
+
+export type OlderPage = (typeof OLDER_PAGE)[keyof typeof OLDER_PAGE];
+
 const inboxThreadKey = Schema.Struct({
   kind: Schema.Literal(POOL_KIND.INBOX_THREAD),
   index: Schema.Literals([

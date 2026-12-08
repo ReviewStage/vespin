@@ -50,7 +50,14 @@ import {
   type ThreadKey,
 } from "./message-marks.js";
 import { type HeldPins, PIN, pinsLanded } from "./message-pins.js";
-import { POOL_INDEX, type POOL_KIND, type PoolKindIndex, UNSEQUENCED } from "./pool-rows.js";
+import {
+  OLDER_PAGE,
+  type OlderPage,
+  POOL_INDEX,
+  type POOL_KIND,
+  type PoolKindIndex,
+  UNSEQUENCED,
+} from "./pool-rows.js";
 import { SWITCHED_STORED } from "./sync-switches.js";
 
 const MESSAGES_DRAWN = 500;
@@ -135,7 +142,7 @@ export interface MessagesPool {
     answered: (rows: readonly PooledMessage[]) => void,
     shows?: number,
   ) => Effect.Effect<void>;
-  readonly older: (index: MessagesIndex, value: string) => Effect.Effect<boolean>;
+  readonly older: (index: MessagesIndex, value: string) => Effect.Effect<OlderPage>;
   readonly forget: Effect.Effect<void>;
 }
 
@@ -906,7 +913,7 @@ function pageBefore(stood: Stood, key: ThreadKey): Effect.Effect<number | undefi
   );
 }
 
-const PAGE = { DONE: "done", MORE: "more", STALE: "stale" } as const;
+const PAGE = { ...OLDER_PAGE, STALE: "stale" } as const;
 
 type Page = (typeof PAGE)[keyof typeof PAGE];
 
@@ -920,10 +927,10 @@ function pageLanded(
   if ("failure" in answer)
     return answer.gone === true
       ? Effect.as(refused(stood, key), PAGE.DONE)
-      : Effect.succeed(PAGE.DONE);
+      : Effect.succeed(PAGE.FAILED);
   const rows = decodePage(answer);
 
-  if (Option.isNone(rows)) return Effect.succeed(PAGE.DONE);
+  if (Option.isNone(rows)) return Effect.succeed(PAGE.FAILED);
   const answered = pooledOf(rows.value);
 
   return committed(
@@ -1077,9 +1084,9 @@ export function messagesPool(
 
     const follow = (key: ThreadKey) => restarting(attempt(key));
 
-    const olderOf = (key: ThreadKey): Effect.Effect<boolean> =>
+    const olderOf = (key: ThreadKey): Effect.Effect<OlderPage> =>
       !dependencies.on() || key.kind === THREAD_KEY.PINNED
-        ? Effect.succeed(false)
+        ? Effect.succeed(PAGE.DONE)
         : Effect.gen(function* () {
             const held = yield* standing;
             let page: Page = PAGE.STALE;
@@ -1088,7 +1095,7 @@ export function messagesPool(
 
             yield* cappedUnheld(held, key);
 
-            return page === PAGE.MORE;
+            return page;
           });
 
     const older: MessagesPool["older"] = (index, value) =>
@@ -1105,7 +1112,7 @@ export function messagesPool(
             Effect.as(Deferred.await(missed), Option.none<ThreadKey>()),
           );
 
-          return Option.isNone(key) ? false : yield* olderOf(key.value);
+          return Option.isNone(key) ? PAGE.DONE : yield* olderOf(key.value);
         }),
       );
 
