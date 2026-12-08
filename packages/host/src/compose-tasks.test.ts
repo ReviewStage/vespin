@@ -17,6 +17,7 @@ import { LIVE_POLL_URL, LIVE_READ, type SealedLiveQueryWire } from "@repo/featur
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { READ_MARK } from "@repo/features/read-mark";
 import { revisionsOfLiveRows } from "@repo/features/task-history-live";
+import { TASK_RELATIONS_READ, TASK_ROWS_READ } from "@repo/features/task-list-live";
 import {
   DESCRIPTION_ACTOR,
   DESCRIPTION_HISTORY_BOUNDS,
@@ -1869,6 +1870,88 @@ it.effect.each(
       yield* Deferred.succeed(unanswered, undefined);
       yield* again.settled;
       yield* again.quit;
+    }).pipe(Effect.provide(platform)),
+);
+
+function setAsks(service: FakeService, read: string, id: string) {
+  return service.syncAsks
+    .filter((ask) => ask.read === read && ask.id === id)
+    .map((ask) => ask.sync);
+}
+
+it.effect(
+  "a settled task held open outside the list follows its rows and relations by cursor, and reads them whole again after a failed ask or a refused cursor",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-followed-");
+      const blocked = { ...BILLING_DONE, blockedBy: [AUDIT_DONE.id] };
+      const service = fakeService([OPEN_TASK, blocked, AUDIT_DONE]);
+      service.taskRowAgents = [BILLING_AGENT];
+      const rows = () => setAsks(service, TASK_ROWS_READ.name, BILLING);
+      const relations = () => setAsks(service, TASK_RELATIONS_READ.name, BILLING);
+
+      const launch = yield* coldLaunch(directory, service, true);
+      yield* launch.holdDescription(BILLING);
+      yield* launch.settled;
+      assert.deepEqual(launch.names(), ["Audit log", "Billing export", "Teammate invitations"]);
+      assert.deepEqual(rows(), ["", "0"], "the follow goes on from the whole read's cursor");
+      assert.deepEqual(relations(), ["", "0"]);
+
+      service.tasks = [OPEN_TASK, { ...BILLING_DONE, name: "Billing export, monthly" }, AUDIT_DONE];
+      service.setsMoved();
+      yield* launch.settled;
+      assert.deepEqual(launch.names(), ["Billing export, monthly", "Teammate invitations"]);
+      assert.deepEqual(rows(), ["", "0", "1"], "a move is answered past the cursor");
+      assert.deepEqual(
+        launch.last()?.taskAgents?.map((each) => each.id),
+        [BILLING_AGENT.id],
+        "a delta keeps the agents it does not name",
+      );
+      assert.deepEqual(relations(), ["", "0", "1"]);
+
+      service.taskRowsFail = true;
+      service.setsMoved();
+      yield* launch.settled;
+      service.taskRowsFail = false;
+      yield* TestClock.adjust(Duration.minutes(1));
+      yield* launch.settled;
+      assert.equal(rows()[3], "", "the ask after a failure is whole");
+
+      service.cursorRefused = true;
+      service.tasks = [OPEN_TASK, AUDIT_DONE];
+      service.setsMoved();
+      yield* launch.settled;
+      assert.deepEqual(launch.names(), ["Teammate invitations"], "a whole answer lets it go");
+      yield* launch.quit;
+    }).pipe(Effect.provide(SYNCED_PLATFORM)),
+);
+
+it.effect.each(PLATFORMS)(
+  "a task held open outside the list draws its kept rows at once after a relaunch while its whole read runs, then follows from that read's cursor, %s",
+  ([, platform, syncs]) =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-followed-relaunch-");
+      const service = fakeService([OPEN_TASK, BILLING_DONE]);
+      const rows = () => setAsks(service, TASK_ROWS_READ.name, BILLING);
+
+      const before = yield* coldLaunch(directory, service, syncs);
+      yield* before.holdDescription(BILLING);
+      yield* before.settled;
+      yield* before.quit;
+
+      const answers = yield* Deferred.make<void>();
+      service.taskRowsAnswered.set(BILLING, Deferred.await(answers));
+      const asked = rows().length;
+      const after = yield* coldLaunch(directory, service, syncs);
+      yield* after.holdDescription(BILLING);
+      yield* after.settled;
+      assert.deepEqual(after.names(), ["Billing export", "Teammate invitations"]);
+      assert.deepEqual(rows().slice(asked), [""], "the relaunch asks once, whole");
+
+      yield* Deferred.succeed(answers, undefined);
+      yield* after.settled;
+      assert.deepEqual(rows().slice(asked), ["", "0"]);
+      yield* after.quit;
     }).pipe(Effect.provide(platform)),
 );
 
