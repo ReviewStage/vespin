@@ -149,7 +149,7 @@ env:
     direction: DOWN
 - swipe:
     from:
-      text: "Who sees pending invites.*"
+      text: "Write a number in Invites a member may send a day."
     direction: DOWN
 - scrollUntilVisible:
     element:
