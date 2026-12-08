@@ -2129,22 +2129,30 @@ const findRunningOnDevices = SqlSchema.findAll({
     readerId: Schema.String,
     organizationId: Schema.String,
     deviceIds: Schema.Array(Schema.String),
-    limit: Schema.Number,
+    perDevice: Schema.Number,
   }),
   Result: Schema.Struct({
     deviceId: Schema.String,
     id: Schema.String,
     name: Schema.String,
     taskId: Schema.NullOr(Schema.String),
+    count: Schema.Number,
   }),
-  execute: ({ readerId, organizationId, deviceIds, limit }) =>
-    Database.use((db) =>
-      db
+  execute: ({ readerId, organizationId, deviceIds, perDevice }) =>
+    Database.use((db) => {
+      const ranked = db
         .select({
-          deviceId: sql<string>`${agentTable.deviceId}`,
+          deviceId: sql<string>`${agentTable.deviceId}`.as("device_id"),
           id: agentTable.id,
-          name: AGENT_SHOWN_NAME,
+          name: AGENT_SHOWN_NAME.as("name"),
           taskId: agentTable.taskId,
+          createdAt: agentTable.createdAt,
+          rank: sql<number>`row_number() over (partition by ${agentTable.deviceId} order by ${agentTable.createdAt}, ${agentTable.id})`.as(
+            "rank",
+          ),
+          count: sql<number>`(count(*) over (partition by ${agentTable.deviceId}))::int`.as(
+            "count",
+          ),
         })
         .from(agentTable)
         .where(
@@ -2166,9 +2174,20 @@ const findRunningOnDevices = SqlSchema.findAll({
             ),
           ),
         )
-        .orderBy(asc(agentTable.createdAt), asc(agentTable.id))
-        .limit(limit),
-    ),
+        .as("ranked");
+
+      return db
+        .select({
+          deviceId: ranked.deviceId,
+          id: ranked.id,
+          name: ranked.name,
+          taskId: ranked.taskId,
+          count: ranked.count,
+        })
+        .from(ranked)
+        .where(lte(ranked.rank, perDevice))
+        .orderBy(asc(ranked.createdAt), asc(ranked.id));
+    }),
 });
 
 export interface RunningAgent {
@@ -2177,21 +2196,29 @@ export interface RunningAgent {
   readonly taskId: string | null;
 }
 
+export interface RunningOnDevice {
+  readonly agents: readonly RunningAgent[];
+  readonly count: number;
+}
+
 export function runningAgentsOnDevices(
   readerId: string,
   organizationId: string,
   deviceIds: readonly string[],
-  limit: number,
-): AgentStoreEffect<ReadonlyMap<string, readonly RunningAgent[]>> {
+  perDevice: number,
+): AgentStoreEffect<ReadonlyMap<string, RunningOnDevice>> {
   if (deviceIds.length === 0) return Effect.succeed(new Map());
 
   return Effect.map(
-    findRunningOnDevices({ readerId, organizationId, deviceIds, limit }),
+    findRunningOnDevices({ readerId, organizationId, deviceIds, perDevice }),
     (rows) => {
-      const byDevice = new Map<string, RunningAgent[]>();
+      const byDevice = new Map<string, RunningOnDevice>();
 
-      for (const { deviceId, ...agent } of rows) {
-        byDevice.set(deviceId, [...(byDevice.get(deviceId) ?? []), agent]);
+      for (const { deviceId, count, ...agent } of rows) {
+        byDevice.set(deviceId, {
+          agents: [...(byDevice.get(deviceId)?.agents ?? []), agent],
+          count,
+        });
       }
 
       return byDevice;

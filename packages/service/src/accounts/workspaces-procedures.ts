@@ -68,15 +68,16 @@ export function workspacesProcedures(seams: WorkspacesProcedureSeams) {
           context.userId,
           workspace.id,
           machines.map((machine) => machine.id),
-          WORKSPACE_MACHINES_BOUNDS.MAX_RUNNING_AGENTS,
+          WORKSPACE_MACHINES_BOUNDS.MAX_RUNNING_PER_MACHINE,
         ),
       );
 
       return {
-        machines: machines.map((machine) => ({
-          ...machine,
-          running: running.get(machine.id) ?? [],
-        })),
+        machines: machines.map((machine) => {
+          const on = running.get(machine.id);
+
+          return { ...machine, running: on?.agents ?? [], runningCount: on?.count ?? 0 };
+        }),
       };
     }),
     removeMember: account.removeMember.effect(function* ({ context, input }) {

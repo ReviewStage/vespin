@@ -236,7 +236,7 @@ export const workspaceMachinesRequestSchema = EffectSchema.Struct({
   userId: EffectSchema.optionalKey(EffectSchema.String.check(EffectSchema.isNonEmpty())),
 });
 
-export const WORKSPACE_MACHINES_BOUNDS = { MAX_RUNNING_AGENTS: 200 } as const;
+export const WORKSPACE_MACHINES_BOUNDS = { MAX_RUNNING_PER_MACHINE: 25 } as const;
 
 const machineRunningAgentSchema = EffectSchema.Struct({
   id: EffectSchema.String,
@@ -255,6 +255,7 @@ export const workspaceMachinesAnswerSchema = EffectSchema.Struct({
       commandMode: optionalReadingUnknown(machineCommandModeSchema),
       computerUse: EffectSchema.optionalKey(EffectSchema.Boolean),
       running: EffectSchema.optionalKey(EffectSchema.Array(machineRunningAgentSchema)),
+      runningCount: EffectSchema.optionalKey(EffectSchema.Number),
     }),
   ),
 });

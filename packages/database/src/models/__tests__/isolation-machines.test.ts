@@ -160,16 +160,18 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
           yield* joinWorkspace(shared, other);
           const theirsAlone = yield* openWorkspace(other);
           const studio = randomUUID();
+          const laptop = randomUUID();
           yield* registerDevice(other, { id: studio, name: "Studio", ...DEVICE_LAYOUT });
+          yield* registerDevice(other, { id: laptop, name: "Laptop", ...DEVICE_LAYOUT });
           const db = yield* Database;
 
-          const onStudio = (organizationId: string, turnOpen: boolean) =>
+          const onDevice = (deviceId: string, organizationId: string, turnOpen: boolean) =>
             Effect.gen(function* () {
               const id = yield* openAgentOnOwnTask(other, organizationId);
 
               const [row] = yield* db
                 .update(agentTable)
-                .set({ machine: AGENT_MACHINE.DEVICE, deviceId: studio, title: "Fix the login" })
+                .set({ machine: AGENT_MACHINE.DEVICE, deviceId, title: "Fix the login" })
                 .where(eq(agentTable.id, id))
                 .returning({ conversationId: agentTable.conversationId });
 
@@ -180,22 +182,34 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
               return id;
             });
 
-          const working = yield* onStudio(shared, true);
-          yield* onStudio(shared, false);
-          yield* onStudio(theirsAlone, true);
+          const working = yield* onDevice(studio, shared, true);
+          yield* onDevice(studio, shared, false);
+          yield* onDevice(studio, theirsAlone, true);
           const running = { id: working, name: "Fix the login", taskId: expect.any(String) };
           const limit = 10;
 
           expect(
             Object.fromEntries(yield* runningAgentsOnDevices(owner, shared, [studio], limit)),
-          ).toEqual({ [studio]: [running] });
+          ).toEqual({ [studio]: { agents: [running], count: 1 } });
           expect(
             Object.fromEntries(yield* runningAgentsOnDevices(other, shared, [studio], limit)),
-          ).toEqual({ [studio]: [running] });
+          ).toEqual({ [studio]: { agents: [running], count: 1 } });
           expect(
             (yield* runningAgentsOnDevices(owner, theirsAlone, [studio], limit)).size,
             "a workspace the reader is not in",
           ).toBe(0);
+
+          yield* onDevice(studio, shared, true);
+          const onLaptop = yield* onDevice(laptop, shared, true);
+          const laptopRunning = { ...running, id: onLaptop };
+
+          expect(
+            Object.fromEntries(yield* runningAgentsOnDevices(owner, shared, [studio, laptop], 1)),
+            "a busy machine neither crowds out another nor hides how many it runs",
+          ).toEqual({
+            [studio]: { agents: [running], count: 2 },
+            [laptop]: { agents: [laptopRunning], count: 1 },
+          });
         }),
     );
 
