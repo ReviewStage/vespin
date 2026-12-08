@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import type { StoredMemory } from "@repo/database/models/memory-store";
 import type { StoredTask } from "@repo/database/models/task-store";
-import { AGENT_TOOL } from "@repo/features/agent-tools";
+import { AGENT_TOOL, TRANSCRIPT_FROM } from "@repo/features/agent-tools";
 import type { DescriptionCommentThread } from "@repo/features/description-comment-wire";
 import { HARNESS_SPEC } from "@repo/features/harness-spec";
 import { shellQuoted } from "@repo/features/shell-quote";
@@ -196,29 +196,25 @@ function switchedModelName(model: string): string {
   return model.slice(model.indexOf("/") + 1);
 }
 
-export interface OlderStepsFile {
-  readonly path: string;
-  readonly steps: number;
-}
-
 export function switchedWords(
   switched: AgentSwitched,
   model: string,
-  older: OlderStepsFile | undefined,
+  agentId: string,
+  olderSteps: number | undefined,
 ): string {
   const from = `${HARNESS_SPEC[switched.from].name} (${switchedModelName(switched.fromModel)})`;
   const to = `${HARNESS_SPEC[switched.to].name} (${switchedModelName(model)})`;
 
-  const file =
-    older === undefined
+  const older =
+    olderSteps === undefined
       ? ""
-      : ` Your ${older.steps} older ${older.steps === 1 ? "step is" : "steps are"} in \`${older.path}\`. Read it before you answer.`;
+      : ` Your oldest ${olderSteps} ${olderSteps === 1 ? "step is" : "steps are"} not shown here, since they no longer fit: read them with ${AGENT_TOOL.READ_AGENT} on your own id, ${agentId}, from ${TRANSCRIPT_FROM.START}, when you need them.`;
 
   return (
     `The developer switched you from ${from} to ${to}. Your conversation so far follows as ` +
     "history. Tool calls in it name the earlier harness's tools, which you no longer have: use " +
     "your own. Files in your checkout may have changed since those steps, so read them again " +
-    `before you rely on them.${file}`
+    `before you rely on them.${older}`
   );
 }
 

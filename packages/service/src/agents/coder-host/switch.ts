@@ -30,6 +30,7 @@ import type { ModelChoice } from "@repo/features/models-wire";
 import type { WireValue } from "@repo/wire";
 import { Effect, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
+import { HostedEnvironment } from "../../environment.js";
 import {
   recordServerEvent,
   SERVER_EVENT,
@@ -54,7 +55,13 @@ import {
 import { contextWindowOf } from "./context.js";
 import { harnessOf } from "./native-runtime.js";
 import { harnessTakesMode, permissionModeOf } from "./permission-mode.js";
-import { type SwitchHistory, switchHistoryOf } from "./replay.js";
+import {
+  NO_SUMMARIZER,
+  type StepsSummarizer,
+  type SwitchHistory,
+  switchHistoryOf,
+} from "./replay.js";
+import { productionSummaryModel, summarizeSteps } from "./replay-summary.js";
 import { HALT_BEARER, runnerHalted } from "./runtime-sessions.js";
 import {
   asSummaryReads,
@@ -123,13 +130,30 @@ function targetOf(agent: Agent) {
   return { userId: agent.userId, conversationId: agent.conversationId };
 }
 
-const historyOf = (agent: Agent, choice: ModelChoice) =>
+function windowOf(agent: Agent, choice: ModelChoice): number {
+  return contextWindowOf([], choice.model, choice.contextWindow ?? agent.contextWindow);
+}
+
+const summarizerOf = (agent: Agent, choice: ModelChoice) =>
   Effect.gen(function* () {
-    const windowTokens = contextWindowOf(
-      [],
-      choice.model,
-      choice.contextWindow ?? agent.contextWindow,
+    const environment = yield* Effect.serviceOption(HostedEnvironment);
+
+    if (Option.isNone(environment)) return NO_SUMMARIZER;
+
+    const model = yield* productionSummaryModel(agent.userId, choice, choice.effort).pipe(
+      Effect.provideService(HostedEnvironment, environment.value),
     );
+
+    if (model === undefined) return NO_SUMMARIZER;
+    const windowTokens = windowOf(agent, choice);
+
+    return ((dropped, earlier) =>
+      summarizeSteps(model, dropped, windowTokens, earlier)) satisfies StepsSummarizer;
+  });
+
+const historyOf = (agent: Agent, choice: ModelChoice, summarize: StepsSummarizer) =>
+  Effect.gen(function* () {
+    const windowTokens = windowOf(agent, choice);
 
     const routing = yield* readAgentRouting(agent.userId, agent.id);
     const session = Option.getOrUndefined(routing)?.nativeSession ?? null;
@@ -139,7 +163,7 @@ const historyOf = (agent: Agent, choice: ModelChoice) =>
         ? undefined
         : yield* latestCompactSummary(agent.userId, agent.conversationId, session);
 
-    return yield* switchHistoryOf(agent, windowTokens, compacted);
+    return yield* switchHistoryOf(agent, windowTokens, compacted, summarize);
   });
 
 function stillWaiting(held: WireValue | null | undefined, pending: PendingSwitch): boolean {
@@ -154,9 +178,17 @@ function stillWaiting(held: WireValue | null | undefined, pending: PendingSwitch
   );
 }
 
-const switchApplied = (agent: Agent, from: Harness, pending: PendingSwitch) =>
+const switchApplied = (
+  agent: Agent,
+  from: Harness,
+  pending: PendingSwitch,
+  summarize: StepsSummarizer,
+) =>
   Effect.gen(function* () {
     const target = targetOf(agent);
+
+    if (yield* hostedStoreOrUnavailable(turnUnderWay(agent))) return undefined;
+    const history = yield* hostedStoreOrUnavailable(historyOf(agent, pending.choice, summarize));
 
     const moved = Effect.gen(function* () {
       if (yield* hostedStoreOrUnavailable(turnUnderWay(agent))) return undefined;
@@ -169,7 +201,6 @@ const switchApplied = (agent: Agent, from: Harness, pending: PendingSwitch) =>
       if (!stillWaiting(Option.getOrUndefined(standing)?.pendingSwitch, pending)) return undefined;
 
       const sessionId = yield* hostedStoreOrUnavailable(recordedRuntimeSession(target));
-      const history = yield* hostedStoreOrUnavailable(historyOf(agent, pending.choice));
 
       const switched: AgentSwitched = {
         from,
@@ -335,13 +366,21 @@ export const switchedAgent = /* @__PURE__ */ Effect.fn("web/switchedAgent")(func
     Effect.annotateLogs({ agentId: agent.id }),
   );
 
-  yield* afterResponse("switch: a picked switch", appliedPendingSwitch(agent));
+  yield* afterResponse(
+    "switch: a picked switch",
+    appliedPendingSwitch(agent, SWITCH_SUMMARY.WRITTEN),
+  );
 
   return asSummaryReads(agent, { to, choice });
 });
 
+const SWITCH_SUMMARY = { WRITTEN: "written", SKIPPED: "skipped" } as const;
+
+type SwitchSummary = (typeof SWITCH_SUMMARY)[keyof typeof SWITCH_SUMMARY];
+
 const appliedPendingSwitch = /* @__PURE__ */ Effect.fn("web/appliedPendingSwitch")(function* (
   agent: Agent,
+  summary: SwitchSummary,
 ) {
   const target = targetOf(agent);
   const routing = yield* hostedStoreOrUnavailable(readAgentRouting(agent.userId, agent.id));
@@ -365,14 +404,19 @@ const appliedPendingSwitch = /* @__PURE__ */ Effect.fn("web/appliedPendingSwitch
 
   if (yield* hostedStoreOrUnavailable(goalRunning(agent, from))) return;
 
-  const history = yield* switchApplied(agent, from, pending.value);
+  const summarize =
+    summary === SWITCH_SUMMARY.WRITTEN
+      ? yield* summarizerOf(agent, pending.value.choice)
+      : NO_SUMMARIZER;
+
+  const history = yield* switchApplied(agent, from, pending.value, summarize);
 
   if (history !== undefined) yield* switchCounted(agent, from, pending.value, history);
 });
 
 export const switchedBeforeSend = (agent: Agent, runtime: ConversationRuntime) =>
   Effect.gen(function* () {
-    yield* Effect.result(appliedPendingSwitch(agent));
+    yield* Effect.result(appliedPendingSwitch(agent, SWITCH_SUMMARY.SKIPPED));
     const routing = yield* hostedStoreOrUnavailable(readAgentRouting(agent.userId, agent.id));
 
     if (Option.getOrUndefined(routing)?.runtime === runtime) return Option.none<Agent>();
@@ -388,7 +432,7 @@ export const switchedBeforeSend = (agent: Agent, runtime: ConversationRuntime) =
   );
 
 export const agentAfterPendingSwitch = (agent: Agent) =>
-  appliedPendingSwitch(agent).pipe(
+  appliedPendingSwitch(agent, SWITCH_SUMMARY.WRITTEN).pipe(
     Effect.andThen(readAgent(agent.userId, agent.id)),
     Effect.map(Option.getOrElse(() => agent)),
     Effect.catchCause((cause) =>

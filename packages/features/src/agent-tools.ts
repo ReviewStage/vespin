@@ -9,6 +9,11 @@ import { DESCRIPTION_COMMENT_TOOL } from "./description-comment-wire.js";
 import { INBOX_TOOL } from "./inbox-wire.js";
 import { SHOW_PAGE_TOOL_NAME } from "./page-wire.js";
 
+export const TRANSCRIPT_FROM = {
+  END: "end",
+  START: "start",
+} as const;
+
 export const AGENT_TOOL = {
   LOOK_AT_PICTURE: "look_at_picture",
   LIST_AGENTS: "list_agents",

@@ -18,7 +18,6 @@ import type { StoredStartedFrom } from "@repo/database/schemas/agent";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
   firstMessageParts,
-  newestStepsWithin,
   REPLAY_SENDER,
   REPLAY_STEP_KIND,
   REPLAY_TOOL_STATE,
@@ -90,7 +89,6 @@ const REPLAY_BOUNDS = {
   MAX_ROWS: 10_000,
   EDITED_FILES: 50,
   CHAIN_DEPTH: 8,
-  OLDER_STEPS_FILE_BYTES: 4_000_000,
 } as const;
 
 const PAGE_ROWS = 200;
@@ -1156,10 +1154,18 @@ export interface SwitchHistory {
   readonly summary?: ReplaySummary | undefined;
 }
 
+export type StepsSummarizer = (
+  dropped: readonly ReplayStep[],
+  earlier: ReplaySummary | undefined,
+) => Effect.Effect<Option.Option<ReplaySummary>>;
+
+export const NO_SUMMARIZER: StepsSummarizer = () => Effect.succeed(Option.none());
+
 export const switchHistoryOf = (
   agent: Agent,
   windowTokens: number,
   compacted: string | undefined,
+  summarize: StepsSummarizer,
 ): Effect.Effect<SwitchHistory, StoreFailure, DatabaseServices> =>
   Effect.gen(function* () {
     const own = yield* ownStepsOf(agent, undefined);
@@ -1169,8 +1175,15 @@ export const switchHistoryOf = (
     const none = () => Effect.succeed(Option.none<ReplaySummary>());
     const whole = yield* fitReplay(own.steps, own.carried, budget, none);
 
-    if (whole.kept.length === own.steps.length || compacted === undefined) {
-      return { olderSteps: own.steps.length - whole.kept.length, summary: undefined };
+    if (whole.kept.length === own.steps.length) return { olderSteps: 0, summary: undefined };
+
+    if (compacted === undefined) {
+      const summarized = yield* fitReplay(own.steps, own.carried, budget, summarize);
+
+      return {
+        olderSteps: own.steps.length - summarized.kept.length,
+        summary: summarized.summary,
+      };
     }
 
     const recap: ReplaySummary = { text: compacted, steps: own.steps.length };
@@ -1183,32 +1196,17 @@ export const switchHistoryOf = (
     };
   });
 
-export interface SwitchReplay {
-  readonly text: string;
-  readonly older: { readonly text: string; readonly steps: number } | undefined;
-}
-
-function olderStepsPreamble(leftOut: number): string {
-  const lead =
-    "The oldest steps of your conversation, before you were switched to the harness you run on now, " +
-    "which no longer fit your window. Each is as it was said or run then.";
-
-  return leftOut === 0
-    ? lead
-    : `${lead} The oldest ${leftOut} of them ${leftOut === 1 ? "is" : "are"} left out, since they no longer fit this file.`;
-}
-
 export const switchReplayOf = (
   agent: Agent,
   fit: RestartFit,
   measured: SwitchHistory,
   preambleOf: (olderSteps: number | undefined) => string,
   sending?: string,
-): Effect.Effect<SwitchReplay, StoreFailure, DatabaseServices> =>
+): Effect.Effect<string, StoreFailure, DatabaseServices> =>
   Effect.gen(function* () {
     const own = yield* ownStepsOf(agent, sending);
 
-    if (own === undefined) return { text: preambleOf(undefined), older: undefined };
+    if (own === undefined) return preambleOf(undefined);
     const { steps, totalSteps } = own;
     const { windowTokens, instructionsTokens, besideBytes } = fit;
     const cut = Math.min(measured.olderSteps, steps.length);
@@ -1249,20 +1247,7 @@ export const switchReplayOf = (
         ? heldOf(yield* fitReplay(steps, own.carried, budget, none))
         : recapped;
 
-    const left = steps.slice(0, steps.length - held.kept.length);
+    const left = steps.length - held.kept.length;
 
-    if (left.length === 0) return { text: textOf(held, undefined), older: undefined };
-
-    const filed = newestStepsWithin(left, REPLAY_BOUNDS.OLDER_STEPS_FILE_BYTES);
-    const whole = filed.length === left.length;
-
-    const older = replayText({
-      agentId: agent.id,
-      preamble: olderStepsPreamble(left.length - filed.length),
-      ...(own.carried === undefined || !whole ? undefined : { summary: own.carried }),
-      steps: filed,
-      totalSteps,
-    });
-
-    return { text: textOf(held, filed.length), older: { text: older, steps: filed.length } };
+    return textOf(held, left === 0 ? undefined : left);
   });

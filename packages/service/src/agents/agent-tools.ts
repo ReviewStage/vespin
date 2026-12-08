@@ -52,7 +52,7 @@ import {
 } from "@repo/features/agent-runtime-models";
 import { modesOf, runtimeTakesMode } from "@repo/features/agent-runtime-modes";
 import { agentAtWork } from "@repo/features/agent-status";
-import { AGENT_TOOL } from "@repo/features/agent-tools";
+import { AGENT_TOOL, TRANSCRIPT_FROM } from "@repo/features/agent-tools";
 import {
   AGENT_ARCHIVER,
   AGENT_BOUNDS,
@@ -593,11 +593,6 @@ const LIST_MODELS_INPUT = Schema.Struct({
 });
 
 const readListModelsAsked = Schema.decodeUnknownResult(LIST_MODELS_INPUT);
-
-const TRANSCRIPT_FROM = {
-  END: "end",
-  START: "start",
-} as const;
 
 const TRANSCRIPT_PLACE = Schema.Struct({
   seq: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
