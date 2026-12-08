@@ -82,7 +82,15 @@ const openManager = (userId: string, workspaceId: string) =>
     return Option.getOrThrow(started).agent.id;
   });
 
-const say = (userId: string, agentId: string, text: string, inReplyTo: string | null = null) =>
+const FUNNEL = [{ id: randomUUID(), mediaType: "image/png", caption: "The funnel" }];
+
+const say = (
+  userId: string,
+  agentId: string,
+  text: string,
+  inReplyTo: string | null = null,
+  attachments = FUNNEL,
+) =>
   Effect.gen(function* () {
     const clientKey = randomUUID();
 
@@ -94,7 +102,7 @@ const say = (userId: string, agentId: string, text: string, inReplyTo: string | 
       authorUserId: userId,
       authorName: "Dean Stratakos",
       text,
-      attachments: [{ id: randomUUID(), mediaType: "image/png", caption: "The funnel" }],
+      attachments,
       inReplyTo,
       broadcast: false,
       turnId: null,
@@ -536,6 +544,157 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
             count: current.root?.thread?.count,
           },
           { current: [note.id, answer.id, said.id], older: [said.id], count: 1 },
+        );
+      }),
+  );
+
+  it.effect(
+    "draws a member's resolve without a word on an ask as its own row, and its thread's ask with it, only for a client that draws one, and for none once the ask is asked again",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount("Dean Stratakos");
+        const workspace = yield* openWorkspace(owner);
+        const agentId = yield* openManager(owner, workspace);
+        const asked = yield* say(owner, agentId, "App icon: sign off?");
+        const said = yield* say(owner, agentId, "Looks good", asked.id);
+        const resolve = yield* say(owner, agentId, "", asked.id, []);
+        const db = yield* Database;
+
+        const [item] = yield* db
+          .insert(inboxItem)
+          .values({
+            userId: owner,
+            organizationId: workspace,
+            agentId,
+            addresseeId: owner,
+            key: asked.id,
+            revision: 2,
+            version: INBOX_WIRE_VERSION,
+            title: "App icon: sign off?",
+            needsReply: false,
+            status: INBOX_STATUS.CLOSED,
+            answeredBy: null,
+            closedBy: owner,
+            answerKey: resolve.clientKey,
+            postedAt: SENT_AT,
+            updatedAt: SENT_AT,
+          })
+          .returning({ id: inboxItem.id });
+
+        yield* db
+          .update(inboxMessage)
+          .set({ itemId: item?.id ?? "" })
+          .where(eq(inboxMessage.clientKey, resolve.clientKey));
+
+        const drawn = (settledRows: string) =>
+          Effect.map(liveThreadOf(owner, agentId, asked.id, settledRows), (thread) => ({
+            chat: thread.messages.map((message) => message.id),
+            ask: (thread.asks?.[0]?.thread ?? []).map((message) => message.text),
+          }));
+
+        assert.deepEqual(
+          {
+            drawing: yield* drawn(MANAGER_CHAT_SETTLED_ROWS.WORDLESS),
+            released: yield* drawn(MANAGER_CHAT_SETTLED_ROWS.SERVED),
+          },
+          {
+            drawing: { chat: [resolve.id, said.id], ask: [""] },
+            released: { chat: [said.id], ask: [] },
+          },
+        );
+
+        yield* db
+          .update(inboxItem)
+          .set({ status: INBOX_STATUS.OPEN, answerKey: null, closedBy: null })
+          .where(eq(inboxItem.id, item?.id ?? ""));
+
+        assert.deepEqual(
+          {
+            drawing: yield* drawn(MANAGER_CHAT_SETTLED_ROWS.WORDLESS),
+            released: yield* drawn(MANAGER_CHAT_SETTLED_ROWS.SERVED),
+            oldest: yield* drawn(""),
+          },
+          {
+            drawing: { chat: [said.id], ask: [] },
+            released: { chat: [said.id], ask: [] },
+            oldest: { chat: [said.id], ask: [] },
+          },
+        );
+      }),
+  );
+
+  it.effect(
+    "draws an agent's withdraw of its ask as the agent's own row only for a client that draws one",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount("Dean Stratakos");
+        const workspace = yield* openWorkspace(owner);
+        const agentId = yield* openManager(owner, workspace);
+        const asked = yield* say(owner, agentId, "App icon: sign off?");
+        const said = yield* say(owner, agentId, "Looks good", asked.id);
+        const clientKey = randomUUID();
+
+        const withdrew = yield* writeManagerChatMessage(owner, {
+          agentId,
+          id: randomUUID().slice(0, 8),
+          clientKey,
+          authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+          authorUserId: null,
+          authorName: "Chief of Staff",
+          text: "Went with the current icon.",
+          attachments: [],
+          inReplyTo: asked.id,
+          broadcast: false,
+          turnId: null,
+          lineId: null,
+          now: SENT_AT,
+        });
+
+        assert.equal(withdrew.status, MANAGER_CHAT_OUTCOME.DONE);
+        const db = yield* Database;
+
+        const [item] = yield* db
+          .insert(inboxItem)
+          .values({
+            userId: owner,
+            organizationId: workspace,
+            agentId,
+            addresseeId: owner,
+            key: asked.id,
+            revision: 2,
+            version: INBOX_WIRE_VERSION,
+            title: "App icon: sign off?",
+            needsReply: false,
+            status: INBOX_STATUS.CLOSED,
+            answeredBy: null,
+            closedBy: null,
+            answerKey: null,
+            postedAt: SENT_AT,
+            updatedAt: SENT_AT,
+          })
+          .returning({ id: inboxItem.id });
+
+        yield* db
+          .update(inboxMessage)
+          .set({ itemId: item?.id ?? "" })
+          .where(eq(inboxMessage.clientKey, clientKey));
+
+        const drawn = (settledRows: string) =>
+          Effect.map(liveThreadOf(owner, agentId, asked.id, settledRows), (thread) =>
+            thread.messages.map((message) => message.id),
+          );
+
+        assert.deepEqual(
+          {
+            drawing: yield* drawn(MANAGER_CHAT_SETTLED_ROWS.WORDLESS),
+            released: yield* drawn(MANAGER_CHAT_SETTLED_ROWS.SERVED),
+            oldest: yield* drawn(""),
+          },
+          {
+            drawing: [withdrew.message.id, said.id],
+            released: [said.id],
+            oldest: [said.id],
+          },
         );
       }),
   );

@@ -277,7 +277,7 @@ const MESSAGES = liveRows({
   order: [["seq", ORDER.DESC]],
 });
 
-export const MANAGER_CHAT_SETTLED_ROWS = { API_VERSION: 16, SERVED: "1" } as const;
+export const MANAGER_CHAT_SETTLED_ROWS = { API_VERSION: 16, SERVED: "1", WORDLESS: "2" } as const;
 
 export const MANAGER_CHAT_READ = liveRead({
   name: "managerChat",

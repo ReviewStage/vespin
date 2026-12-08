@@ -1,11 +1,14 @@
 import { agentTable } from "@repo/database/schemas/agent";
+import { attachment } from "@repo/database/schemas/attachment";
 import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { chatColumns, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
 import { managerChatReaction } from "@repo/database/schemas/manager-chat-reaction";
 import { slackAgentThread } from "@repo/database/schemas/slack-installation";
-import type { InboxAnswers } from "@repo/features/inbox-wire";
+import { presentedClient } from "@repo/features/client-identity";
+import { WORDLESS_NOTES } from "@repo/features/inbox-live";
+import { INBOX_MESSAGE_AUTHOR, type InboxAnswers } from "@repo/features/inbox-wire";
 import {
   MANAGER_CHAT_AUTHOR,
   MANAGER_CHAT_REACTION,
@@ -106,16 +109,49 @@ const PINNED_BY_NAME = sql<string | null>`(
 )`;
 
 interface SaidRow {
+  readonly id: SQLWrapper;
   readonly itemId: SQLWrapper;
   readonly clientKey: SQLWrapper;
+  readonly author: SQLWrapper;
+  readonly text: SQLWrapper;
   readonly answers: SQLWrapper;
+  readonly attachments: SQLWrapper;
+  readonly ask: SQLWrapper;
+  readonly chatId: SQLWrapper;
+}
+
+function keyedAnswer(row: SaidRow): SQL<boolean> {
+  return sql<boolean>`exists (
+    select 1 from ${inboxItem}
+    where ${inboxItem.id} = ${row.itemId} and ${inboxItem.answerKey} = ${row.clientKey}
+  )`;
+}
+
+export function wordlessNote(row: SaidRow): SQL<boolean> {
+  return sql<boolean>`(${row.itemId} is not null and ${row.author} = ${INBOX_MESSAGE_AUTHOR.MEMBER}
+    and ${row.answers} is null and ${row.text} = '' and ${row.attachments} = '[]'::jsonb
+    and not exists (select 1 from ${attachment} where ${attachment.inboxMessageId} = ${row.id}))`;
+}
+
+function withdrawNote(row: SaidRow): SQL<boolean> {
+  return sql<boolean>`(${row.itemId} is not null and ${row.author} = ${INBOX_MESSAGE_AUTHOR.AGENT}
+    and ${row.ask} is null and ${row.answers} is null and ${row.chatId} is not null)`;
 }
 
 export function settlesAsk(row: SaidRow): SQL<boolean> {
-  return sql<boolean>`(${row.itemId} is not null and (${row.answers} is not null or exists (
-    select 1 from ${inboxItem}
-    where ${inboxItem.id} = ${row.itemId} and ${inboxItem.answerKey} = ${row.clientKey}
-  )))`;
+  return sql<boolean>`(${row.itemId} is not null and (${row.answers} is not null or ${keyedAnswer(row)} or ${wordlessNote(row)} or ${withdrawNote(row)}))`;
+}
+
+export function noteHidden(row: SaidRow, shown: boolean): SQL<boolean> {
+  return shown
+    ? sql<boolean>`(${wordlessNote(row)} and not ${keyedAnswer(row)})`
+    : sql<boolean>`(${wordlessNote(row)} or ${withdrawNote(row)})`;
+}
+
+export function wordlessShownTo(request: Request): boolean {
+  const client = presentedClient(request.headers);
+
+  return client !== undefined && client.apiVersion >= WORDLESS_NOTES.API_VERSION;
 }
 
 export const SLACK_MIRRORED = sql<boolean>`exists (

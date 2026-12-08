@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { DatabaseServices } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
 import {
@@ -19,11 +19,13 @@ import {
   type InboxAnswers,
   type InboxAsk,
 } from "@repo/features/inbox-wire";
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { isPersonChatMetadata } from "@repo/features/transcript-lines";
 import { MESSAGE_CHANNEL } from "@repo/wire";
 import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { logStoreFailure } from "../../http/store-failure.js";
+import type { WithdrawChat } from "../../inbox/inbox-store.js";
 import type { SteerChat, SteerLine } from "./steer.js";
 
 const TYPED: AwaitingLineMetadata = { channel: MESSAGE_CHANNEL.TYPED };
@@ -186,6 +188,26 @@ export function inboxReplyChat(
           inboxMessageId: reply.inboxMessageId,
         }),
       }),
+    ),
+    Effect.tapError(logStoreFailure),
+    Effect.orElseSucceed(() => undefined),
+  );
+}
+
+export function withdrawChatOf(
+  agent: { readonly userId: string; readonly agentId: string },
+  key: string,
+): Effect.Effect<WithdrawChat | undefined, never, DatabaseServices> {
+  return readManagerChatMessage(agent.userId, agent.agentId, key).pipe(
+    Effect.map((asked) =>
+      Option.isSome(asked) && asked.value.authorKind === MANAGER_CHAT_AUTHOR.AGENT
+        ? {
+            askId: asked.value.id,
+            chatId: mintedChatId(),
+            clientKey: randomUUID(),
+            authorName: asked.value.authorName,
+          }
+        : undefined,
     ),
     Effect.tapError(logStoreFailure),
     Effect.orElseSucceed(() => undefined),

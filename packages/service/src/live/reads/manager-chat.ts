@@ -35,8 +35,10 @@ import { bindLiveRead, liveRowsStatement, ownOrder } from "../live-read-binding.
 import {
   managerChatMessageColumns,
   managerChatThreadColumns,
+  noteHidden,
   SLACK_MIRRORED,
   settlesAsk,
+  wordlessShownTo,
 } from "../manager-chat-rows.js";
 import { SCOPE_INBOX_READS } from "./scope-inbox.js";
 
@@ -54,18 +56,20 @@ interface PageSpan {
   readonly summarized: boolean;
 }
 
-function shownTo(settledRows: string): SQL | undefined {
-  return settledRows === MANAGER_CHAT_SETTLED_ROWS.SERVED
-    ? undefined
-    : sql`not ${settlesAsk(inboxMessage)}`;
+function shownTo(settledRows: string): SQL {
+  if (settledRows === "") return sql`not ${settlesAsk(inboxMessage)}`;
+
+  return sql`not ${noteHidden(inboxMessage, settledRows === MANAGER_CHAT_SETTLED_ROWS.WORDLESS)}`;
 }
 
 function settledRowsFor(request: Request): string {
   const client = presentedClient(request.headers);
 
-  return client !== undefined && client.apiVersion >= MANAGER_CHAT_SETTLED_ROWS.API_VERSION
-    ? MANAGER_CHAT_SETTLED_ROWS.SERVED
-    : "";
+  if (client === undefined || client.apiVersion < MANAGER_CHAT_SETTLED_ROWS.API_VERSION) return "";
+
+  return wordlessShownTo(request)
+    ? MANAGER_CHAT_SETTLED_ROWS.WORDLESS
+    : MANAGER_CHAT_SETTLED_ROWS.SERVED;
 }
 
 function chatSpan(before: string, paging: string, settledRows: string): PageSpan {
@@ -156,9 +160,9 @@ function pageMessageIds(agentId: string, span: PageSpan) {
     );
 }
 
-function asksStatements(userId: string, agentId: string, span: PageSpan) {
+function asksStatements(userId: string, agentId: string, span: PageSpan, settledRows: string) {
   const { items, messages, files } = chatAskLiveStatements(
-    userId,
+    { userId, wordless: settledRows === MANAGER_CHAT_SETTLED_ROWS.WORDLESS },
     agentId,
     pageMessageIds(agentId, span),
   );
@@ -213,7 +217,10 @@ export const managerChatRead = bindLiveRead(MANAGER_CHAT_READ, {
   statements: ({ userId, id, before, paging, settledRows }) => {
     const span = chatSpan(before, paging, settledRows);
 
-    return { messages: messagesStatement(userId, id, span), ...asksStatements(userId, id, span) };
+    return {
+      messages: messagesStatement(userId, id, span),
+      ...asksStatements(userId, id, span, settledRows),
+    };
   },
   serve: (_params, _query, request) => Effect.succeed({ settledRows: settledRowsFor(request) }),
   admitBeside: admitManager,
@@ -241,7 +248,7 @@ export const managerChatThreadRead = bindLiveRead(MANAGER_CHAT_THREAD_READ, {
     return {
       messages: messagesStatement(userId, id, spans.replies),
       root: messagesStatement(userId, id, spans.root),
-      ...asksStatements(userId, id, asked),
+      ...asksStatements(userId, id, asked, settledRows),
     };
   },
   serve: (_params, _query, request) => Effect.succeed({ settledRows: settledRowsFor(request) }),
