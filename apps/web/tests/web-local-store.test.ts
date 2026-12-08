@@ -190,7 +190,9 @@ const folderIn = (folder: string) => ({
     yield* await readdir(folder);
   },
   removeEntry: (entry: string, options: { readonly recursive: boolean }) =>
-    rm(join(folder, entry), options),
+    rm(join(folder, entry), options).catch((failure: NodeJS.ErrnoException) => {
+      throw failure.code === "ENOENT" ? new DOMException(entry, "NotFoundError") : failure;
+    }),
   getDirectoryHandle: (name: string) => directoryIn(join(folder, name)),
 });
 
@@ -710,7 +712,7 @@ it.effect(
             "vespin-collections/user-lee/collections.sqlite",
             "vespin-collections/user-lee/words.sqlite",
           ],
-          remembered: [ACCOUNT],
+          remembered: [ACCOUNT, ACCOUNT],
         },
       );
     }).pipe(Effect.provide(NodeFileSystem.layer)),
@@ -737,6 +739,46 @@ it.effect(
       assert.deepEqual(
         { rows, opened: opened.toSorted() },
         { rows: ["turn-1"], opened: DANA_PATHS },
+      );
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
+const KEEPS_NO_INBOX = (name: string) => !INBOX_SWITCHED.has(name);
+
+it.effect(
+  "deletes the words store once the Inbox kinds are no longer kept, and opens it no more early",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("web-kept-");
+      const { memory } = memoryOf();
+
+      const store = (watch?: RawWatch) =>
+        webLocalStore({
+          ...browser(),
+          kept: KEPT_WITH_INBOX,
+          disk: earlyDisk(rawDiskIn(directory, watch), memory, FREE),
+        });
+
+      yield* keptSaying(store(), ACCOUNT, true);
+      yield* Effect.scoped(
+        Effect.flatMap(store().open(ACCOUNT, KEEPS_NO_INBOX), (opened) => opened.collections),
+      );
+
+      const afterSwitchOff = yield* Effect.promise(() =>
+        readdir(join(directory, "vespin-collections", ACCOUNT)),
+      );
+
+      const opened: string[] = [];
+      yield* Effect.scoped(
+        Effect.flatMap(
+          store({ opened: (path) => void opened.push(path) }).open(ACCOUNT, KEEPS_NO_INBOX),
+          (each) => each.collections,
+        ),
+      );
+
+      assert.deepEqual(
+        { afterSwitchOff: afterSwitchOff.filter((file) => file.startsWith("words")), opened },
+        { afterSwitchOff: [], opened: [DANA_PATHS[0]] },
       );
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
