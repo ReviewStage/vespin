@@ -3166,14 +3166,15 @@ function AgentTabView({
 
   const goalRead = useShared(
     useMemo(
-      () => readGoal(kept, transcript.hasOlder, goalReach),
+      () =>
+        goalReach === GOAL_REACH.NONE ? undefined : readGoal(kept, transcript.hasOlder, goalReach),
       [kept, transcript.hasOlder, goalReach],
     ),
   );
 
   const ownWords = useMemo(
-    () => newestOwnWords(kept, pendingWords, readerId),
-    [kept, pendingWords, readerId],
+    () => (agent.taskId === null ? undefined : newestOwnWords(kept, pendingWords, readerId)),
+    [agent.taskId, kept, pendingWords, readerId],
   );
 
   const appsDocked = useAppsDocked(dockLines, standing.working);
@@ -3189,8 +3190,7 @@ function AgentTabView({
       : undefined,
   );
 
-  const resumeNow = () => queue.change({ change: QUEUE_CHANGE.RESUME });
-  const resumeQueue = useSteady(resumeNow) ?? resumeNow;
+  const resumeQueue = useSteadyDoor(() => queue.change({ change: QUEUE_CHANGE.RESUME }));
 
   const dockPlace = useMemo(
     () => ({ owner: macOwner, route: callRoute, pictures, computerApps }),
@@ -3316,7 +3316,7 @@ function AgentTabView({
         {agent.taskId === null ? null : (
           <FollowOfferDock taskId={agent.taskId} words={ownWords} readerId={readerId} />
         )}
-        {goalReach === GOAL_REACH.NONE ? null : (
+        {goalRead === undefined ? null : (
           <GoalDock
             read={goalRead}
             going={pendingWords}
