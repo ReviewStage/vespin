@@ -1,4 +1,4 @@
-import { BasicIndex, createLiveQueryCollection, type VirtualRowProps } from "@tanstack/db";
+import { BasicIndex, createLiveQueryCollection, inArray, type VirtualRowProps } from "@tanstack/db";
 import {
   Clock,
   Deferred,
@@ -557,10 +557,29 @@ function confirmersOf<Row extends object, Change>(
       },
     };
 
-    return Effect.as(
-      unloaded.length === 0 ? Effect.void : patchedAndDrawn(rows, new Map(), unloaded),
-      [standIn],
-    );
+    return Effect.as(unloaded.length === 0 ? Effect.void : keyedIn(rows, unloaded), [standIn]);
+  });
+}
+
+function keyedIn<Row extends object, Change>(
+  rows: KindRows<Row, Change>,
+  keys: readonly string[],
+): Effect.Effect<void> {
+  const collection = rows.synced.collection;
+
+  const keyed = () =>
+    createLiveQueryCollection({
+      query: (q) =>
+        q.from({ row: collection }).where(({ row }) =>
+          // SAFETY: every kind's key reads one field, so on the query's row it answers that field's reference.
+          inArray(rows.kind.key(row as unknown as Row), [...keys]),
+        ),
+      startSync: true,
+      gcTime: 0,
+    });
+
+  return Effect.map(keptRowsIn(rows, keyed), (found) => {
+    rows.synced.adopt([...found.values()]);
   });
 }
 
