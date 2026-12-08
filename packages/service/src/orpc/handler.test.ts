@@ -2,14 +2,25 @@ import assert from "node:assert/strict";
 import { CLIENT_HEADER } from "@repo/features/client-identity";
 import "@orpc/experimental-effect/extensions/effect";
 import { it } from "@effect/vitest";
-import { oc } from "@orpc/contract";
-import { openapi } from "@orpc/openapi";
+import {
+  type AnyProcedureContract,
+  oc,
+  ProcedureContract,
+  type RouterContract,
+} from "@orpc/contract";
+import { getOpenAPIMeta, openapi } from "@orpc/openapi";
 import { implement } from "@orpc/server";
 import { HOSTED_API_ERROR } from "@repo/features";
-import { bodyCap, HOSTED_ERRORS } from "@repo/features/contract";
+import {
+  bodyCap,
+  HOSTED_ERRORS,
+  hostedContract,
+  isNavigable,
+  navigable,
+} from "@repo/features/contract";
 import { REPOSITORY_UNREACHED } from "@repo/features/repository-reach-wire";
 import { HTTP_METHOD } from "@repo/wire";
-import { Context, Effect, Schema, SchemaTransformation } from "effect";
+import { Context, Effect, Predicate, Schema, SchemaTransformation } from "effect";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { planLimitReached, repositoryNotReachable } from "../http/http-effect.js";
 import type { WebServices } from "../runtime.js";
@@ -25,6 +36,7 @@ const CAPPED_PATH = "/api/test/capped";
 const LIMITED_PATH = "/api/test/limited";
 const DECLARED_PATH = "/api/test/declared";
 const UNDECLARED_PATH = "/api/test/undeclared";
+const FRAME_PATH = "/api/test/{id}/frame";
 
 const CAP = 64;
 
@@ -83,6 +95,13 @@ const testContract = {
   undeclared: oc
     .meta(openapi({ method: HTTP_METHOD.GET, path: UNDECLARED_PATH }))
     .output(Schema.flip(itemSchema)),
+  frame: navigable(
+    oc
+      .errors(HOSTED_ERRORS)
+      .meta(openapi({ method: HTTP_METHOD.GET, path: FRAME_PATH }))
+      .input(Schema.Struct({ id: Schema.String }))
+      .output(Schema.flip(itemSchema)),
+  ),
 };
 
 const test = implement(testContract).$context<HostedContext>();
@@ -106,7 +125,19 @@ const testRouter = test.router({
   undeclared: test.undeclared.effect(function* () {
     return yield* Effect.fail(repositoryNotReachable(UNREACHED));
   }),
+  frame: test.frame.handler(({ input }) => ({ name: input.id })),
 });
+
+function proceduresOf(node: RouterContract, at: readonly string[]) {
+  if (node instanceof ProcedureContract) return [{ at: at.join("."), procedure: node }];
+
+  if (!Predicate.isObjectOrArray(node)) return [];
+
+  return Object.entries(node).flatMap(
+    ([key, child]): { at: string; procedure: AnyProcedureContract }[] =>
+      proceduresOf(child, [...at, key]),
+  );
+}
 
 it.effect(
   "a build naming an API version below the floor is refused as needing an update, and one naming none is answered a path the router does not serve",
@@ -140,3 +171,38 @@ it.effect(
       assert.equal(unnamed.status, HOSTED_HTTP_STATUS.NOT_FOUND);
     }),
 );
+
+it.effect(
+  "a request naming no client is refused a procedure, and served one a browser navigates to",
+  () =>
+    Effect.gen(function* () {
+      // SAFETY: the test procedures yield no service, so an empty context stands in for the web runtime's.
+      const services = Context.empty() as Context.Context<WebServices>;
+      const handle = hostedFetch(testRouter);
+
+      const unnamed = (path: string) =>
+        Effect.promise(() => handle(new Request(new URL(path, ORIGIN)), services));
+
+      const refused = yield* unnamed("/api/test/abc/when");
+      const framed = yield* unnamed("/api/test/abc/frame");
+
+      assert.equal(refused.status, HOSTED_HTTP_STATUS.UPGRADE_REQUIRED);
+      assert.deepEqual(
+        [framed.status, yield* Effect.promise(() => framed.json())],
+        [HOSTED_HTTP_STATUS.OK, { name: "abc" }],
+      );
+    }),
+);
+
+it("every hosted procedure answering a GET with its own status and headers, as a redirect does, is navigable, and no other is", () => {
+  const astray = proceduresOf(hostedContract, []).flatMap(({ at, procedure }) => {
+    const route = getOpenAPIMeta(procedure);
+
+    const answersNavigation =
+      route?.method === HTTP_METHOD.GET && route.outputStructure === "detailed";
+
+    return isNavigable(procedure) === answersNavigation ? [] : [at];
+  });
+
+  assert.deepEqual(astray, []);
+});

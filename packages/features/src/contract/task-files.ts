@@ -6,7 +6,7 @@ import {
   descriptionAttachmentAnswerSchema,
   descriptionAttachmentRequestSchema,
 } from "../description-attachment-wire.js";
-import { pageFrameAnswerSchema } from "../page-frame.js";
+import { pageFrameAnswerSchema } from "../page-frame-answer.js";
 import { taskPagesAnswerSchema, taskPageVersionAnswerSchema } from "../page-wire.js";
 import { PICTURE_BOUNDS } from "../picture-wire.js";
 import { HOSTED_SERVICE_PATH } from "../service-paths.js";
@@ -17,7 +17,7 @@ import {
   taskSkillsQueryFields,
   taskTreeAnswerSchema,
 } from "../task-wire.js";
-import { bodyCap, declaredProcedure, exactBodyInput, refuses } from "./base.js";
+import { bodyCap, declaredProcedure, exactBodyInput, navigable, refuses } from "./base.js";
 
 const PICTURE_BODY_BYTES =
   Math.ceil(Math.max(PICTURE_BOUNDS.MAX_BYTES, PICTURE_BOUNDS.MAX_SENT_VIDEO_BYTES) / 3) * 4 +
@@ -117,15 +117,17 @@ export const taskFilesContract = {
     .meta(openapi({ method: HTTP_METHOD.GET, path: `${TASK_PATH}/pages/{page}` }))
     .input(taskPageNewestSchema)
     .output(EffectSchema.flip(taskPageVersionAnswerSchema)),
-  pageFrame: declaredProcedure
-    .errors(NOT_FOUND)
-    .meta(
-      openapi({
-        method: HTTP_METHOD.GET,
-        path: `${TASK_PATH}/pages/{page}/versions/{version}/frame`,
-        outputStructure: "detailed",
-      }),
-    )
-    .input(taskPageVersionSchema)
-    .output(EffectSchema.flip(pageFrameAnswerSchema)),
+  pageFrame: navigable(
+    declaredProcedure
+      .errors(NOT_FOUND)
+      .meta(
+        openapi({
+          method: HTTP_METHOD.GET,
+          path: `${TASK_PATH}/pages/{page}/versions/{version}/frame`,
+          outputStructure: "detailed",
+        }),
+      )
+      .input(taskPageVersionSchema)
+      .output(EffectSchema.flip(pageFrameAnswerSchema)),
+  ),
 };

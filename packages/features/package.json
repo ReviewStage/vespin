@@ -428,6 +428,7 @@
     "./description-edit-words": "./src/description-edit-words.js",
     "./terminal-acts": "./src/terminal-acts.js",
     "./page-frame": "./src/page-frame.js",
+    "./page-frame-answer": "./src/page-frame-answer.js",
     "./preview-sign-in": "./src/preview-sign-in.js",
     "./browser-acts": "./src/browser-acts.js",
     "./browser-live-wire": "./src/browser-live-wire.js",
