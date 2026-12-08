@@ -1052,4 +1052,22 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a thread's addressee", (it) => 
         });
       }),
   );
+
+  it.effect("each reply to an item answers it touched later than the reply before", () =>
+    Effect.gen(function* () {
+      const agent = yield* openAgent;
+      const posted = yield* post(agent);
+
+      const reply = (text: string) =>
+        Effect.map(
+          postInboxMessage(agent.userId, posted.id, { text, clientKey: randomUUID() }),
+          (written) => Option.getOrThrow(written).item.touched ?? -1,
+        );
+
+      const first = yield* reply("Done.");
+      const second = yield* reply("Turned it on for release branches too.");
+
+      assert.ok(first < second, `touched ${first} then ${second}`);
+    }),
+  );
 });
