@@ -4,6 +4,7 @@ import { ReloadState } from "@repo/ui/error-boundary";
 import type { WireBoundaryInput } from "@repo/wire";
 import type { QueryClient } from "@tanstack/react-query";
 import {
+  type AnyRoute,
   createRootRouteWithContext,
   createRoute,
   createRouter,
@@ -33,6 +34,11 @@ import {
   UnknownWorkspacePlace,
   VersionHistoryRouteLoading,
 } from "./desktop/desktop-shell.js";
+import {
+  PLACE_ON_DEMAND,
+  type PlaceOnDemand,
+  prefetchAgentPlaces,
+} from "./desktop/pages-on-demand.js";
 import { notePlaceAsked, notePlaceDrawn } from "./panel-spans.js";
 import { movesNowhere } from "./places/window-steps.js";
 import {
@@ -598,8 +604,24 @@ export function createPanelRouter(history: RouterHistory, queryClient: QueryClie
 
 export type PanelRouter = ReturnType<typeof createPanelRouter>;
 
+const PLACES_DRAWN_ON_DEMAND: ReadonlyMap<AnyRoute, PlaceOnDemand> = new Map<
+  AnyRoute,
+  PlaceOnDemand
+>([
+  [agentRoute, PLACE_ON_DEMAND.PAGE],
+  [taskIndexRoute, PLACE_ON_DEMAND.TAB],
+  [taskAgentRoute, PLACE_ON_DEMAND.TAB],
+  [inboxRoute, PLACE_ON_DEMAND.CHAT],
+]);
+
 export function loadRouteChunksAt(router: PanelRouter, pathname: string): Promise<void> {
   const [matchedRoutes] = router.getMatchedRoutes(pathname);
+
+  const landing = matchedRoutes
+    .map((route) => PLACES_DRAWN_ON_DEMAND.get(route))
+    .find((place) => place !== undefined);
+
+  if (landing !== undefined) void prefetchAgentPlaces(landing);
 
   return Promise.all(matchedRoutes.map((route) => router.loadRouteChunk(route))).then(
     () => undefined,

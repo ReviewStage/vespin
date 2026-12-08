@@ -774,6 +774,37 @@ describe("the account's local database", () => {
     ).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
   );
 
+  it.effect("starts no live read once the account's capabilities stopped while they opened", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
+        const service = recordingHttpClient(answered(SERVICE.WRITTEN));
+        const workspacesLaid = yield* heldOpen;
+
+        const launched = yield* tab(
+          stateRoot,
+          hostStandingBesideOpeningLayer,
+          service,
+          workspacesLaid,
+        );
+
+        const opening = Context.get(launched.built, HostOpeningTag);
+        yield* opening.begin;
+        yield* Deferred.await(workspacesLaid.reached);
+        yield* launched.signOut;
+        const before = service.requests.length;
+        yield* Deferred.succeed(workspacesLaid.laid, undefined);
+        yield* opening.opened;
+        yield* settled(() => service.requests.length > before);
+
+        assert.deepEqual(
+          service.requests.slice(before).map((request) => request.pathname),
+          [],
+        );
+      }),
+    ).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
+  );
+
   it.effect("draws a read held before a tab's kept workspaces stood from its kept copy", () =>
     Effect.gen(function* () {
       const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");

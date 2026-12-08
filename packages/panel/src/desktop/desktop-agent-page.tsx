@@ -11,17 +11,11 @@ import type { InboxItem } from "@repo/features/inbox-wire";
 import type { NumberedAddress } from "@repo/features/link-grammar";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { chatAsksByMessage, managerAskMessage } from "@repo/features/manager-chat-ask";
-import {
-  MANAGER_VIEW,
-  MANAGER_VIEW_WORDS,
-  type ManagerView,
-} from "@repo/features/manager-overview-model";
+import { MANAGER_VIEW, type ManagerView } from "@repo/features/manager-overview-model";
 import type { PagePlace } from "@repo/features/page-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { SURFACE_KIND } from "@repo/features/surface-open";
 import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
 import { TRANSCRIPT_COPY } from "@repo/features/transcript-copy";
-import { readingWords } from "@repo/features/words";
 import { APP_COMMAND, type KeyedCommand } from "@repo/settings/shortcuts";
 import {
   BACK_BUTTON_LOOK,
@@ -29,25 +23,19 @@ import {
   BUTTON_SIZE,
   CHOICE_BAR_LOOK,
   ChoiceBar,
-  type ChoiceItem,
-  type CountPart,
   ERROR_STATE_PLACEMENT,
   ErrorState,
   FILL_ELEMENT,
   Fill,
   IconButton,
   type InlineEditHandle,
-  MoreButton,
   moreLabel,
   NO_BACK_KEY,
   NOT_FOUND_THING,
   NotFound,
   PANE_BAR_SIZE,
   PaneBar,
-  PlaceholderScope,
   SideSplit,
-  SKELETON_KIND,
-  Skeleton,
   TOOLBAR_CORNERS,
   Toolbar,
   type ToolbarTitleEdit,
@@ -68,7 +56,6 @@ import {
   threadTab,
 } from "@repo/ui/tab-strip-model";
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
 import { useSelector } from "@tanstack/react-store";
 import { Predicate } from "effect";
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef } from "react";
@@ -87,7 +74,6 @@ import {
 } from "../task-list-collections.js";
 import { agentName } from "../tasks/agent-model.js";
 import { agentPageFailure, agentPageQueryOptions } from "../tasks/agent-reads.js";
-import { AgentTabSkeleton } from "../tasks/agent-tab-skeleton.js";
 import { useChiefAsks } from "../tasks/chief-composer.js";
 import { isOwnChiefOfStaff } from "../tasks/chief-setup.js";
 import { OptionKeysContext, useOptionKeysIn } from "../tasks/inbox-ask-controls.js";
@@ -115,10 +101,17 @@ import { OpenAddressesHere, openPullRequestsHere } from "../tasks/use-open-link.
 import type { SidePanelTab } from "../tasks/use-side-panel.js";
 import { type TaskInboxControl, useTaskInbox } from "../tasks/use-task-inbox.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
-import { useChiefOfStaff } from "../tasks/workspace-managers.js";
 import { selectManagerChatAsks, useAppStateSlice } from "../use-app-state.js";
 import { ActionMenu } from "./action-menu.js";
 import { agentMenuGroups, FACE_IN, useAgentActions } from "./agent-actions.js";
+import {
+  AGENT_THING,
+  AgentPageLoading,
+  MANAGER_VIEWS_LABEL,
+  managerViews,
+  PHONE_PLACE,
+  SETTINGS,
+} from "./agent-page-frame.js";
 import { AgentPane } from "./main-tabs.js";
 import { RecentManagerFaceWell } from "./manager-face-recent.js";
 import { ManagerOverview } from "./manager-overview.js";
@@ -141,15 +134,7 @@ import {
 } from "./side-panel.js";
 import { useTabViews } from "./strip-tabs.js";
 
-const AGENT_ROUTE_SURFACES = [
-  SURFACE_KIND.CHAT,
-  SURFACE_KIND.TRANSCRIPT,
-  SURFACE_KIND.TASK,
-] as const;
-
 const NOT_READ = "This agent could not be read.";
-
-const PHONE_PLACE = "agent";
 
 const OWN_AGENT_KEYS: readonly KeyedCommand[] = [
   APP_COMMAND.COPY_CONTENT,
@@ -161,36 +146,6 @@ const NO_UNREAD: readonly StripTab[] = [];
 
 const NO_OPEN_AGENTS: readonly string[] = [];
 
-const AGENT_THING = "Agent";
-
-function managerViews(open: number): readonly ChoiceItem<ManagerView>[] {
-  const count: readonly CountPart[] | undefined = open === 0 ? undefined : [{ text: String(open) }];
-
-  return [
-    {
-      value: MANAGER_VIEW.MESSAGES,
-      label: MANAGER_VIEW_WORDS[MANAGER_VIEW.MESSAGES],
-      icon: <GLYPH.COMMENT />,
-    },
-    {
-      value: MANAGER_VIEW.INBOX,
-      label: MANAGER_VIEW_WORDS[MANAGER_VIEW.INBOX],
-      count,
-      icon: <GLYPH.INBOX />,
-    },
-    {
-      value: MANAGER_VIEW.CHAT_PINS,
-      label: MANAGER_VIEW_WORDS[MANAGER_VIEW.CHAT_PINS],
-      icon: <GLYPH.PIN />,
-    },
-    {
-      value: MANAGER_VIEW.OVERVIEW,
-      label: MANAGER_VIEW_WORDS[MANAGER_VIEW.OVERVIEW],
-      icon: <GLYPH.STATUS />,
-    },
-  ];
-}
-
 const THREAD_PANE_CHAT_MIN = 400;
 
 const THREAD_PANE_WORDS = {
@@ -198,15 +153,6 @@ const THREAD_PANE_WORDS = {
   CLOSE: "Close thread",
   BACK: "Messages",
   BACK_PLACE: "messages",
-} as const;
-
-const MANAGER_VIEWS_LABEL = MANAGER_VIEW_WORDS.LABEL;
-
-const SETTINGS = "Settings";
-
-const MANAGER_SKELETON = {
-  FACE: "var(--spacing-manager-face-row)",
-  NAME: "144px",
 } as const;
 
 type AgentFound =
@@ -1030,82 +976,6 @@ function OwnAgentPage({
   );
 }
 
-function holdView(): void {}
-
-function ManagerPageSkeleton({ back }: { back: React.ReactNode | undefined }): React.JSX.Element {
-  const name = <Skeleton width={MANAGER_SKELETON.NAME} />;
-  const more = <MoreButton thing={AGENT_THING} disabled />;
-
-  return (
-    <PlaceholderScope surfaces={AGENT_ROUTE_SURFACES}>
-      {back === undefined ? (
-        <>
-          <Toolbar
-            lead={<Skeleton kind={SKELETON_KIND.CIRCLE} width={MANAGER_SKELETON.FACE} />}
-            title={name}
-            actions={
-              <>
-                <IconButton icon={<GLYPH.SETTINGS />} label={SETTINGS} disabled />
-                {more}
-              </>
-            }
-          />
-          <PaneBar
-            middle={
-              <ChoiceBar
-                label={MANAGER_VIEWS_LABEL}
-                items={managerViews(0)}
-                value={MANAGER_VIEW.MESSAGES}
-                look={CHOICE_BAR_LOOK.UNDERLINE}
-                disabled
-                onChange={holdView}
-              />
-            }
-          />
-        </>
-      ) : (
-        <PhoneHead place={PHONE_PLACE} start={back} title={name} end={more} />
-      )}
-      <Fill className="desktop-task-column">
-        <Fill as={FILL_ELEMENT.SECTION} className="desktop-agent">
-          <AgentTabSkeleton label={readingWords("the agent")} chat />
-        </Fill>
-      </Fill>
-    </PlaceholderScope>
-  );
-}
-
-export function ChiefOfStaffHome({
-  tasks,
-  away,
-}: {
-  tasks: TasksControl;
-  away?: TaskHeadBack | undefined;
-}): React.JSX.Element {
-  const { workspace } = tasks;
-  const chief = useChiefOfStaff(workspace?.id, tasks.me, tasks.signedIn, tasks.agentsCarried);
-  const navigate = useNavigate();
-  const step = workspace?.slug ?? workspace?.id;
-  const chiefId = chief.agent?.id;
-
-  useEffect(() => {
-    if (chiefId === undefined || step === undefined) return;
-    void navigate({
-      to: "/$workspace/agent/$agentId",
-      params: { workspace: step, agentId: chiefId },
-      replace: true,
-    });
-  }, [navigate, chiefId, step]);
-
-  return (
-    <div className="desktop-task relative flex min-h-0 flex-1" data-panel-open="false">
-      <Fill as={FILL_ELEMENT.SECTION} className="agent-page" aria-label="Agent" data-chat="">
-        <ManagerPageSkeleton back={away === undefined ? undefined : null} />
-      </Fill>
-    </div>
-  );
-}
-
 export const AgentRoutePage = memo(function AgentRoutePage({
   agentId,
   tasks,
@@ -1159,32 +1029,23 @@ export const AgentRoutePage = memo(function AgentRoutePage({
       />
     );
 
+  if (!("failed" in found)) return <AgentPageLoading away={away} />;
+
   return (
     <div className="desktop-task relative flex min-h-0 flex-1" data-panel-open="false">
-      <Fill
-        as={FILL_ELEMENT.SECTION}
-        className="agent-page"
-        aria-label="Agent"
-        data-chat={"failed" in found ? undefined : ""}
-      >
-        {"failed" in found ? (
-          <>
-            {back === undefined ? (
-              <Toolbar />
-            ) : (
-              <PhoneHead place={PHONE_PLACE} start={back} title={null} end={null} />
-            )}
-            <ErrorState
-              failure={readFailedShown(FAILURE_SURFACE.AGENTS_READ, found.beneath)}
-              onRetry={found.onRetry}
-              placement={ERROR_STATE_PLACEMENT.CENTERED}
-            >
-              {NOT_READ}
-            </ErrorState>
-          </>
+      <Fill as={FILL_ELEMENT.SECTION} className="agent-page" aria-label="Agent">
+        {back === undefined ? (
+          <Toolbar />
         ) : (
-          <ManagerPageSkeleton back={back} />
+          <PhoneHead place={PHONE_PLACE} start={back} title={null} end={null} />
         )}
+        <ErrorState
+          failure={readFailedShown(FAILURE_SURFACE.AGENTS_READ, found.beneath)}
+          onRetry={found.onRetry}
+          placement={ERROR_STATE_PLACEMENT.CENTERED}
+        >
+          {NOT_READ}
+        </ErrorState>
       </Fill>
     </div>
   );

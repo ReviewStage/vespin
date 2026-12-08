@@ -77,7 +77,7 @@ import {
   whileKeptShown,
 } from "@repo/ui";
 import { ListIcon } from "@repo/ui/icons";
-import { LazyBoundary } from "@repo/ui/lazy-boundary";
+import { LANDED_FAILURE, LazyBoundary } from "@repo/ui/lazy-boundary";
 import { ReplayUnmask, ReplayWords } from "@repo/ui/session-replay-marks";
 import {
   agentOfTab,
@@ -141,7 +141,7 @@ import { useSteadyDoor, useSteadyDoors } from "../steady-door.js";
 import { useNamedTask } from "../task-list-collections.js";
 import { agentName, subagentActor } from "../tasks/agent-model.js";
 import { AgentActorRef, agentSubject, NOTHING_HELD } from "../tasks/agent-ref.js";
-import { AgentSubagentTab, type BriefTask, type TranscriptCards } from "../tasks/agent-tab.js";
+import type { BriefTask, TranscriptCards } from "../tasks/agent-tab.js";
 import {
   AgentTabCard,
   type CardReading,
@@ -150,6 +150,7 @@ import {
   heldLatest,
   lastFinished,
 } from "../tasks/agent-tab-card.js";
+import { AgentTabSkeleton } from "../tasks/agent-tab-skeleton.js";
 import { useAgentsElsewhere } from "../tasks/agents-elsewhere.js";
 import { ofPullRequest } from "../tasks/by-pull-request.js";
 import { useChangesPeopleOf } from "../tasks/changes-people.js";
@@ -234,7 +235,13 @@ import { selectCapability, useAppStateSlice } from "../use-app-state.js";
 import { useFileTreeWidth } from "./folded-groups.js";
 import { type KeptPage, keptPagesAfter } from "./kept-pages.js";
 import { AgentMenuTab } from "./main-tabs.js";
-import { PULL_REQUEST_TAB, pullRequestTabLoaded, TURN_CHANGES_TAB } from "./pages-on-demand.js";
+import {
+  AGENT_SUBAGENT_TAB,
+  agentTabLoaded,
+  PULL_REQUEST_TAB,
+  pullRequestTabLoaded,
+  TURN_CHANGES_TAB,
+} from "./pages-on-demand.js";
 import { PhoneBack, PhoneHead, PlaceMore, phoneFindGroups } from "./phone-head.js";
 import { SHELL_MARK, useShellMark } from "./shell-marks.js";
 import {
@@ -2243,29 +2250,35 @@ function TabContent({
         const { subagent } = tab;
 
         return (
-          <AgentSubagentTab
+          <LazyBoundary
             key={tab.subagent}
-            sender={
-              <AgentActorRef
-                subject={agentSubject(agents, parent.agent, NOTHING_HELD, false)}
-                models={agents.models}
-                onOpen={() => {
-                  onOpenTarget(parent);
-                  seekCall(subagent);
-                }}
-              />
-            }
-            agentId={tab.delegation.agent}
-            callId={tab.subagent}
-            task={tab.delegation.task}
-            status={standings.get(tab.subagent) ?? AGENT_STATUS.RUNNING}
-            control={agents}
-            shown={shown}
-            onStatus={(status) => onWorkerStatus(tab.subagent, status)}
-            onHeld={onWorkerHeld}
-            onOpenTarget={onOpenTarget}
-            cards={cards.agent(tab.delegation.agent)}
-          />
+            fallback={<AgentTabSkeleton reading />}
+            loaded={agentTabLoaded}
+            landedFailure={LANDED_FAILURE.PASSED_UP}
+          >
+            <AGENT_SUBAGENT_TAB
+              sender={
+                <AgentActorRef
+                  subject={agentSubject(agents, parent.agent, NOTHING_HELD, false)}
+                  models={agents.models}
+                  onOpen={() => {
+                    onOpenTarget(parent);
+                    seekCall(subagent);
+                  }}
+                />
+              }
+              agentId={tab.delegation.agent}
+              callId={tab.subagent}
+              task={tab.delegation.task}
+              status={standings.get(tab.subagent) ?? AGENT_STATUS.RUNNING}
+              control={agents}
+              shown={shown}
+              onStatus={(status) => onWorkerStatus(tab.subagent, status)}
+              onHeld={onWorkerHeld}
+              onOpenTarget={onOpenTarget}
+              cards={cards.agent(tab.delegation.agent)}
+            />
+          </LazyBoundary>
         );
       }
 
