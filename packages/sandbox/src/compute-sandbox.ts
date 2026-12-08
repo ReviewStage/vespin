@@ -476,7 +476,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
   const staleSecretsSwept = (instance: ProviderInstance) =>
     called(SANDBOX_CALL.CMD, () =>
       instance.runCommand(
-        `find ${ENV_FOLDER}/ ${UPLOAD_FOLDER}/ -mindepth 1 -maxdepth 1 -mmin +${STALE_SECRETS.OLDER_THAN_MINUTES} -exec rm -rf -- {} + || true`,
+        `find -P ${ENV_FOLDER} ${UPLOAD_FOLDER} -mindepth 1 -maxdepth 1 -type f -mmin +${STALE_SECRETS.OLDER_THAN_MINUTES} -delete || true`,
         { timeout: Duration.toMillis(STALE_SECRETS.BOUND) },
       ),
     ).pipe(Effect.ignore);
