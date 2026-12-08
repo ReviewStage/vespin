@@ -164,8 +164,10 @@ export function useMessageActions({
     remind === undefined || placement === undefined
       ? undefined
       : () =>
-          picker.pick({ left: placement.x, top: placement.y, bottom: placement.y }, (at) =>
-            remind.onRemind(at),
+          picker.pick(
+            { left: placement.x, top: placement.y, bottom: placement.y },
+            (at) => remind.onRemind(at),
+            remind.at,
           );
 
   const groups = () =>
