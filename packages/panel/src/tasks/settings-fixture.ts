@@ -108,6 +108,7 @@ import { NOTIFICATIONS_STATUS } from "@repo/settings/settings-controls";
 import { SETTINGS_VIEW, type SettingsLink } from "@repo/settings/settings-views";
 import { fixtureAdminRead } from "../admin/admin-fixture.js";
 import { appStateQuery } from "../use-app-state.js";
+import { FIXTURE_MANAGER_ID } from "./automations-fixture.js";
 import { fixtureClient } from "./tasks-fixture-loader.js";
 
 const NOW = Date.parse("2026-10-24T09:00:00Z");
@@ -131,18 +132,13 @@ const ADMIN_ACCESS = { admin: true } as const;
 
 const STAGED_SLACK_MANAGERS = [
   {
-    agentId: "5a1c0e00-0000-4000-8000-000000000001",
+    agentId: FIXTURE_MANAGER_ID.RELEASE,
     title: "Release manager",
     state: SLACK_MANAGER_APP_ROW_STATE.INSTALLED,
   },
   {
-    agentId: "5a1c0e00-0000-4000-8000-000000000002",
-    title: "Support triage",
-    state: SLACK_MANAGER_APP_ROW_STATE.CREATED,
-  },
-  {
-    agentId: "5a1c0e00-0000-4000-8000-000000000003",
-    title: "Docs editor",
+    agentId: FIXTURE_MANAGER_ID.REVIEW,
+    title: "Review manager",
     state: SLACK_MANAGER_APP_ROW_STATE.NONE,
   },
 ];

@@ -56,7 +56,7 @@ function onceAgo(agoDays: number) {
 const SMOKE_ONCE = onceAgo(4);
 const CUTOVER_ONCE = onceAgo(9);
 
-const MANAGER_ID = {
+export const FIXTURE_MANAGER_ID = {
   RELEASE: uuid("6b1f0c2d-4e3a-4b5c-9d6e", 1),
   REVIEW: uuid("6b1f0c2d-4e3a-4b5c-9d6e", 2),
 } as const;
@@ -311,7 +311,7 @@ function automations(workspaceId: string): readonly AutomationSummary[] {
       },
       nextRunAt: null,
       lastRun: REVIEW_RUNS[0] ?? null,
-      target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: MANAGER_ID.REVIEW },
+      target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: FIXTURE_MANAGER_ID.REVIEW },
       createdAt: NOW - 16 * DAY,
       scope: AUTOMATION_SCOPE.WORKSPACE,
       repositories: ["ada/relay", "ada/ledger"],
@@ -334,7 +334,7 @@ function automations(workspaceId: string): readonly AutomationSummary[] {
       },
       nextRunAt: NOW + 17 * HOUR,
       lastRun: SWEEP_RUNS[0] ?? null,
-      target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: MANAGER_ID.RELEASE },
+      target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: FIXTURE_MANAGER_ID.RELEASE },
       createdAt: NOW - 30 * DAY,
       scope: AUTOMATION_SCOPE.WORKSPACE,
       repositories: ["ada/relay"],
@@ -357,7 +357,7 @@ function automations(workspaceId: string): readonly AutomationSummary[] {
       createdAt: NOW - 6 * DAY,
       scope: AUTOMATION_SCOPE.WORKSPACE,
       repositories: ["ada/relay"],
-      target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: MANAGER_ID.RELEASE },
+      target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: FIXTURE_MANAGER_ID.RELEASE },
       mine: true,
       creatorId: ACCOUNT_ID,
     },
@@ -421,14 +421,14 @@ export function automationsTasksView(profile: string, list: ListedTasksView): Li
 
   const managers = [
     manager(
-      MANAGER_ID.RELEASE,
+      FIXTURE_MANAGER_ID.RELEASE,
       "Release manager",
       { character: MANAGER_FACE_CHARACTER.MUG, color: MANAGER_FACE_COLOR.ORANGE },
       first.id,
       20,
     ),
     manager(
-      MANAGER_ID.REVIEW,
+      FIXTURE_MANAGER_ID.REVIEW,
       "Review manager",
       { character: MANAGER_FACE_CHARACTER.GHOST, color: MANAGER_FACE_COLOR.PURPLE },
       first.id,
