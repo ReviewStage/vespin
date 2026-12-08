@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { AsyncLocalStorage } from "node:async_hooks";
 import { DatabaseSync } from "node:sqlite";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
@@ -50,7 +49,6 @@ import { DESCRIPTION_DRAFT } from "./description-drafts.js";
 import type { HeldKeptStore } from "./held-kept.js";
 import {
   DESKTOP_COLLECTIONS_BUDGET_BYTES,
-  type KeptSqliteStore,
   keptCollectionsOver,
   keptSqliteStore,
   type SqlitePrimitives,
@@ -108,18 +106,12 @@ interface RestoreGate {
 
 let restoreGate: RestoreGate | undefined;
 
-const filteredLoad = new AsyncLocalStorage<true>();
-
 const heldRestores = (primitives: SqlitePrimitives): SqlitePrimitives => ({
   ...primitives,
   all: async (sql, params) => {
     const gate = restoreGate;
 
-    if (
-      gate !== undefined &&
-      filteredLoad.getStore() === undefined &&
-      WHOLE_KIND_READ.test(sql.trim())
-    ) {
+    if (gate !== undefined && WHOLE_KIND_READ.test(sql.trim())) {
       gate.arrive();
       await gate.released;
     }
@@ -127,17 +119,6 @@ const heldRestores = (primitives: SqlitePrimitives): SqlitePrimitives => ({
     return primitives.all(sql, params);
   },
 });
-
-const filteredLoadsMarked = (store: KeptSqliteStore): KeptSqliteStore => {
-  const { adapter } = store;
-  const load = adapter.loadSubset.bind(adapter);
-
-  vi.spyOn(adapter, "loadSubset").mockImplementation((target, options, ctx) =>
-    filteredLoad.run(true, () => load(target, options, ctx)),
-  );
-
-  return store;
-};
 
 const RESTORES_HELD_PLATFORM = Layer.mergeAll(
   NodeFileSystem.layer,
@@ -164,11 +145,9 @@ const RESTORES_HELD_PLATFORM = Layer.mergeAll(
     collections: {
       open: async (file) =>
         keptCollectionsOver(
-          filteredLoadsMarked(
-            await keptSqliteStore(heldRestores(nodeSqlitePrimitives(file)), {
-              budgetBytes: DESKTOP_COLLECTIONS_BUDGET_BYTES,
-            }),
-          ),
+          await keptSqliteStore(heldRestores(nodeSqlitePrimitives(file)), {
+            budgetBytes: DESKTOP_COLLECTIONS_BUDGET_BYTES,
+          }),
         ),
       kept: DEVICE_KEPT_KINDS,
     },
