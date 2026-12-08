@@ -179,7 +179,7 @@ export function earlyDisk<Raw extends Closable>(
   };
 }
 
-export function opfsDisk(
+function opfsDisk(
   memory: AccountMemory,
   free: (accountId: string) => Promise<boolean>,
 ): CollectionsDisk {
@@ -189,6 +189,25 @@ export function opfsDisk(
       setTimeout(unclaimed, Duration.toMillis(OPEN_TIMEOUT));
     },
   });
+}
+
+export interface OpfsStorage {
+  readonly getDirectory: () => Promise<CollectionsRoot>;
+}
+
+export async function usableOpfsDisk(
+  storage: OpfsStorage | undefined,
+  memory: AccountMemory,
+  free: (accountId: string) => Promise<boolean>,
+): Promise<CollectionsDisk | undefined> {
+  const usable = await Promise.resolve()
+    .then(() => storage?.getDirectory())
+    .then(
+      () => storage !== undefined,
+      () => false,
+    );
+
+  return usable ? opfsDisk(memory, free) : undefined;
 }
 
 export async function forgetAccountFolders(
