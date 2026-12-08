@@ -96,6 +96,7 @@ export interface MemorySandboxHooks {
   readonly unseen?: (name: string) => boolean;
   readonly fixedLifetime?: boolean;
   readonly keepsNoSnapshots?: boolean;
+  readonly pauses?: boolean;
 }
 
 export interface MemorySandboxState {
@@ -711,6 +712,16 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
           if (state.sandboxes.delete(name)) state.deleted.push(name);
         },
         runCommand,
+        ...(hooks.pauses === true
+          ? {
+              pause: async (handle: MemoryHandle) => {
+                stop(recordOf(handle));
+              },
+              resume: async (handle: MemoryHandle) => {
+                resumed(recordOf(handle));
+              },
+            }
+          : undefined),
         getInfo: async (handle) => infoOf(handle),
         getUrl: async (handle, { port }) => `https://${upOf(handle).name}-${port}.memory`,
         ...(hooks.fixedLifetime === true

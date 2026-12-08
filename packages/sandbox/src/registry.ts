@@ -27,7 +27,6 @@ export type SandboxPlacement = CloudPlacement | DevicePlacement;
 
 export interface SandboxProviderDeclared {
   readonly ports: readonly number[];
-  readonly stop: boolean;
   readonly billed: boolean;
 }
 

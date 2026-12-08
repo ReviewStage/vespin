@@ -21,6 +21,7 @@ export interface SandboxCapabilities {
   readonly extendTimeout: boolean;
   readonly snapshot: boolean;
   readonly sizes: boolean;
+  readonly pause: boolean;
 }
 
 export const COMMAND_GONE = "gone";
@@ -42,6 +43,7 @@ export const SANDBOX_CALL = {
   PAUSE: "pause",
   SNAPSHOT: "snapshot",
   ROUTE: "route",
+  RESUME: "resume",
 } as const;
 
 export type SandboxCall = (typeof SANDBOX_CALL)[keyof typeof SANDBOX_CALL];
@@ -138,6 +140,7 @@ export const SANDBOX_CAPABILITY = {
   SNAPSHOT: "snapshot",
   DRIVE_FORK: "drive-fork",
   EGRESS_SWAP: "egress-swap",
+  PAUSE: "pause",
 } as const;
 
 export type SandboxCapability = (typeof SANDBOX_CAPABILITY)[keyof typeof SANDBOX_CAPABILITY];

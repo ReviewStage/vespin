@@ -51,6 +51,7 @@ export function namespacedSandbox(sandbox: SandboxService, scope: SandboxScope):
       return ask.id === undefined ? opened() : within(SANDBOX_CALL.GET_OR_CREATE, ask.id, opened);
     },
     delete: (name) => within(SANDBOX_CALL.DELETE, name, () => sandbox.delete(name)),
+    pause: (target) => within(SANDBOX_CALL.PAUSE, target, () => sandbox.pause(target)),
     route: (target, port) => within(SANDBOX_CALL.ROUTE, target, () => sandbox.route(target, port)),
     run: (target, ask) => within(SANDBOX_CALL.CMD, target, () => sandbox.run(target, ask)),
     start: (target, ask) => within(SANDBOX_CALL.CMD, target, () => sandbox.start(target, ask)),
