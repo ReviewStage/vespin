@@ -17,7 +17,11 @@ import {
   HostedWorkspaceClient,
 } from "@repo/features";
 import { agentAtWork } from "@repo/features/agent-status";
-import { type ClientIdentity, clientNamedOnService } from "@repo/features/client-identity";
+import {
+  CLIENT_PLATFORM,
+  type ClientIdentity,
+  clientNamedOnService,
+} from "@repo/features/client-identity";
 import { HostedInstalledSkillClient } from "@repo/features/installed-skill-client";
 import { INTEGRATION_LANDING } from "@repo/features/integration-wire";
 import { LIVE_SIGNED_OUT } from "@repo/features/live-wire";
@@ -272,6 +276,8 @@ const forgetRetiredEntityFile = Effect.fn("host/forgetRetiredEntityFile")(functi
   yield* Effect.ignore(fileSystem.remove(file, { force: true }));
   yield* Effect.ignore(fileSystem.remove(`${file}.tmp`, { force: true }));
 });
+
+const BADGE_DRAWN_ON: ReadonlySet<string> = new Set([CLIENT_PLATFORM.DESKTOP, CLIENT_PLATFORM.WEB]);
 
 export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
   chosen: readonly Chosen[],
@@ -879,7 +885,8 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
         if (inboxKeeping === INBOX_KEEPING.LEAN) {
           yield* agents.openInbox;
-          yield* holdAttention;
+
+          if (BADGE_DRAWN_ON.has(identity.platform)) yield* holdAttention;
         }
 
         yield* workspaces.laid;
