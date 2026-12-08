@@ -1,9 +1,26 @@
 import ExpoModulesCore
 import Foundation
+import OSLog
 
 private let untilFirstUnlock: [FileAttributeKey: Any] = [
   .protectionKey: FileProtectionType.completeUntilFirstUserAuthentication,
 ]
+
+private let protectionLog = Logger(subsystem: "dev.vespin.ios", category: "file-protection")
+
+private func nameOf(_ path: String) -> String {
+  let name = (path as NSString).lastPathComponent
+
+  return name.contains(".sqlite") ? name : "account folder"
+}
+
+private func protectionOf(_ files: FileManager, _ path: String) -> String {
+  guard let protection = try? files.attributesOfItem(atPath: path)[.protectionKey] as? FileProtectionType else {
+    return "none"
+  }
+
+  return protection.rawValue
+}
 
 public final class FileProtectionModule: Module {
   public func definition() -> ModuleDefinition {
@@ -14,8 +31,18 @@ public final class FileProtectionModule: Module {
       var protected = 0
 
       for path in paths where files.fileExists(atPath: path) {
-        guard (try? files.setAttributes(untilFirstUnlock, ofItemAtPath: path)) != nil else { continue }
-        protected += 1
+        let name = nameOf(path)
+
+        do {
+          try files.setAttributes(untilFirstUnlock, ofItemAtPath: path)
+          protected += 1
+          protectionLog.notice("\(name, privacy: .public) reads back \(protectionOf(files, path), privacy: .public)")
+        } catch {
+          let failure = error as NSError
+          protectionLog.error(
+            "\(name, privacy: .public) kept its class: \(failure.domain, privacy: .public) \(failure.code, privacy: .public)"
+          )
+        }
       }
 
       return protected
