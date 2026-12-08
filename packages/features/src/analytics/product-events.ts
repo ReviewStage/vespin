@@ -488,8 +488,7 @@ export const PRODUCT_PROTECTED_DATA = {
   UNAVAILABLE: "unavailable",
 } as const;
 
-export type ProductProtectedData =
-  (typeof PRODUCT_PROTECTED_DATA)[keyof typeof PRODUCT_PROTECTED_DATA];
+type ProductProtectedData = (typeof PRODUCT_PROTECTED_DATA)[keyof typeof PRODUCT_PROTECTED_DATA];
 
 export const PRODUCT_KEPT_OPENED = {
   OPENED: "opened",

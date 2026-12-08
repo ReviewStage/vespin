@@ -6,9 +6,8 @@ import {
   type ProductFileProtection,
   type ProductKeptOpened,
 } from "@repo/features/analytics";
-import { useEffect } from "react";
 import { protectedDataAvailable, protectionOf } from "./file-protection-module.js";
-import { type HostCount, useHostCount } from "./host/host-provider.js";
+import type { HostCount } from "./host/host-provider.js";
 import { launchBeganAway } from "./launch-state.js";
 
 type KeptOpen = ProductEventPropertiesFor<typeof PRODUCT_SURFACE_EVENT.KEPT_OPEN>;
@@ -57,11 +56,7 @@ export function keptOpenBegun(file: string): (opened: ProductKeptOpened) => void
   };
 }
 
-export function useKeptOpenCount(): void {
-  const count = useHostCount();
-
-  useEffect(() => {
-    hostCount = count;
-    handToHost();
-  }, [count]);
+export function countKeptOpenWith(count: HostCount): void {
+  hostCount = count;
+  handToHost();
 }

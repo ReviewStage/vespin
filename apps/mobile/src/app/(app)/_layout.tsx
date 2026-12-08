@@ -25,7 +25,7 @@ import { useHostConnectLink } from "../../host-connect-link.js";
 import { useRefusedStartsKept } from "../../inbox/use-thread-answer.js";
 import { useInboxWidget } from "../../inbox-widget/use-inbox-widget.js";
 import { useInputLagCount } from "../../input-lag.js";
-import { useKeptOpenCount } from "../../kept-open.js";
+import { useKeptOpenCount } from "../../kept-open-count.js";
 import { useLaunchLoadCount } from "../../launch-load.js";
 import { useLiveActivity } from "../../live-activity/use-live-activity.js";
 import { MenuCommands } from "../../menu-commands/menu-commands.js";
