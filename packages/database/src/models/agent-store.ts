@@ -2190,14 +2190,12 @@ const findRunningOnDevices = SqlSchema.findAll({
     }),
 });
 
-export interface RunningAgent {
-  readonly id: string;
-  readonly name: string;
-  readonly taskId: string | null;
-}
-
 export interface RunningOnDevice {
-  readonly agents: readonly RunningAgent[];
+  readonly agents: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly taskId: string | null;
+  }[];
   readonly count: number;
 }
 
