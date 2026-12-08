@@ -38,6 +38,7 @@ import {
   scrollTargetLayout,
   strikethrough,
 } from "@expo/ui/swift-ui/modifiers";
+import { CHANGED_FROM } from "@repo/features/inbox-settled-asks";
 import { SETTLED_DID, type SettledSaid } from "@repo/features/inbox-list-model";
 import type { LinkStanding } from "@repo/features/link-standing-model";
 import { repliesWords } from "@repo/features/manager-chat-view";
@@ -232,6 +233,7 @@ export type ThreadMessage = {
   readonly settled?: string | undefined;
   readonly settles?: SettledSaid | undefined;
   readonly values?: readonly { readonly label: string; readonly words: string }[] | undefined;
+  readonly changedFrom?: string | undefined;
   readonly undelivered?: UndeliveredLine | undefined;
   readonly pending?: boolean | undefined;
   readonly reactions?: readonly ReactionPill[] | undefined;
@@ -740,6 +742,7 @@ export type MessageParts = Pick<
   | "stamp"
   | "answered"
   | "values"
+  | "changedFrom"
   | "words"
   | "typed"
   | "media"
@@ -748,12 +751,22 @@ export type MessageParts = Pick<
   | "pictureScope"
 >;
 
+function ChangedFromLine({ words }: { readonly words: string }) {
+  const colors = useColors();
+
+  return (
+    <Text modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT_MUTED)]}>
+      {`${CHANGED_FROM} ${words}`}
+    </Text>
+  );
+}
+
 export function MessageAnswer({
   message,
 }: {
-  readonly message: Pick<MessageParts, "stamp" | "answered" | "values">;
+  readonly message: Pick<MessageParts, "stamp" | "answered" | "values" | "changedFrom">;
 }) {
-  const { stamp, answered, values } = message;
+  const { stamp, answered, values, changedFrom } = message;
 
   if (stamp === undefined && answered === undefined && values === undefined) return null;
 
@@ -762,6 +775,7 @@ export function MessageAnswer({
       {stamp === undefined ? null : <AnswerStamp stamp={stamp} />}
       {answered}
       {values === undefined ? null : <AnswerValues values={values} />}
+      {changedFrom === undefined ? null : <ChangedFromLine words={changedFrom} />}
     </VStack>
   );
 }

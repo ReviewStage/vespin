@@ -19,7 +19,13 @@ import {
   type SettledSaid,
   sentStamp,
 } from "./inbox-list-model.js";
-import { type InboxAnsweredAsk, threadAnsweredAsk } from "./inbox-settled-asks.js";
+import {
+  type AnswerEdit,
+  answerChangedFrom,
+  answerEditOf,
+  type InboxAnsweredAsk,
+  threadAnsweredAsk,
+} from "./inbox-settled-asks.js";
 import {
   fieldValueWords,
   INBOX_MESSAGE_AUTHOR,
@@ -472,6 +478,8 @@ export interface ChatAnswerShown {
   readonly stamp?: ChatStamp;
   readonly values?: readonly { readonly label: string; readonly words: string }[];
   readonly ask?: InboxAnsweredAsk & { readonly title: string };
+  readonly changedFrom?: string;
+  readonly edit?: AnswerEdit;
 }
 
 export function chatLineSettled(
@@ -494,7 +502,12 @@ export function inboxNoteSaid(item: InboxItem): ReadonlyMap<string, SettledSaid>
 }
 
 export function chatAnswerShown(
-  line: ChatLineAnswer & { readonly message: { readonly answers?: InboxAnswers | null } },
+  line: ChatLineAnswer & {
+    readonly message: {
+      readonly answers?: InboxAnswers | null;
+      readonly answersBefore?: InboxAnswers | null;
+    };
+  },
 ): ChatAnswerShown | undefined {
   const answers = line.message.answers ?? undefined;
 
@@ -503,9 +516,16 @@ export function chatAnswerShown(
   const sent = sentStamp(answers, thread.find((message) => message.id === answers.ask)?.ask);
   const stamp = { words: sent.words, ahead: sent.tone === ANSWER_TONE.AHEAD };
   const answered = threadAnsweredAsk(thread, answers);
+  const changedFrom = answerChangedFrom(thread, line.message.answersBefore ?? undefined);
+  const edit = answerEditOf(thread, answers);
+
+  const changes = {
+    ...(changedFrom === undefined ? undefined : { changedFrom }),
+    ...(edit === undefined ? undefined : { edit }),
+  };
 
   if (answered !== undefined) {
-    return { ask: { ...answered, title: line.askItem?.title ?? "" } };
+    return { ask: { ...answered, title: line.askItem?.title ?? "" }, ...changes };
   }
 
   const values = (answers.values ?? []).map(({ label, value }) => ({
@@ -513,7 +533,7 @@ export function chatAnswerShown(
     words: fieldValueWords(value),
   }));
 
-  return { stamp, ...(values.length === 0 ? undefined : { values }) };
+  return { stamp, ...(values.length === 0 ? undefined : { values }), ...changes };
 }
 
 export type ChatThreadReplier =

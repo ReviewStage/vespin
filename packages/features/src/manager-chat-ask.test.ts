@@ -16,6 +16,7 @@ import {
   CHAT_ASK,
   CHAT_THREAD_LINE,
   type ChatThreadAsk,
+  chatAnswerShown,
   chatAskOf,
   chatLineOpens,
   chatLineSettled,
@@ -332,5 +333,28 @@ it("a Manager's open question kept on the device as its digest alone still offer
     kind: CHAT_ASK.READER,
     ask: asked.ask,
     answers: { ask: asked.id, reply: INBOX_REPLY.CHOSE, choices: ["Merge now"] },
+  });
+});
+
+describe("a member's answer edited to another pick", () => {
+  const asked: InboxMessage = {
+    ...ASK,
+    ask: {
+      type: INBOX_ASK.DECIDE,
+      options: [{ label: "Merge now" }, { label: "Wait" }],
+      status: INBOX_ASK_STATUS.ANSWERED,
+    },
+  };
+
+  const now = { ask: ASK.id, reply: INBOX_REPLY.CHOSE, choices: ["Wait"] };
+
+  const shown = chatAnswerShown({
+    askThread: [asked, { ...SAID, answers: now }],
+    message: { answers: now, answersBefore: ANSWERS },
+  });
+
+  it("says what it changed from and offers the picks standing now to edit", () => {
+    expect(shown?.changedFrom).toBe("Merge now");
+    expect(shown?.edit?.answered.draft.choices).toEqual(["Wait"]);
   });
 });
