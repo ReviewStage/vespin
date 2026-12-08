@@ -28,7 +28,7 @@ import { Clock, Context, Duration, Effect } from "effect";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { actMutation } from "./act-mutations.js";
 import { integrationsQuery, integrationsRetryMutation } from "./live-reads.js";
-import { appStateQuery } from "./use-app-state.js";
+import { useAppStateSlice } from "./use-app-state.js";
 
 export interface IntegrationStatuses {
   readonly statusOf: (server: string) => IntegrationStatus | undefined;
@@ -103,7 +103,7 @@ function withSignIns(book: Book, change: (signIns: SignIns) => SignIns): Book {
 
 export function useIntegrationStatuses(): IntegrationStatuses {
   const { mutateAsync: cancelIntegration } = useMutation(actMutation(ACT_KIND.INTEGRATIONS_CANCEL));
-  const owner = useQuery({ ...appStateQuery, select: selectOwner }).data ?? null;
+  const owner = useAppStateSlice(selectOwner) ?? null;
   const held = useQuery(integrationsQuery(owner ?? undefined));
   const { mutateAsync: retryIntegrations } = useMutation(integrationsRetryMutation());
   const answer = held.data;

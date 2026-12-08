@@ -2,10 +2,10 @@ import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { APP_SETTING_SCHEMA, inWorkspaceOrder, workspaceOrderMoved } from "@repo/settings";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { pressMutation } from "../act-mutations.js";
-import { appStateQuery, drawAhead, selectWorkspaceOrder } from "../use-app-state.js";
+import { drawAhead, selectWorkspaceOrder, useAppStateSlice } from "../use-app-state.js";
 
 export interface WorkspaceOrder {
   readonly workspaces: readonly Workspace[];
@@ -23,7 +23,7 @@ function withWorkspaceOrder(state: AppStateSnapshot, workspaceOrder: string): Ap
 
 export function useWorkspaceOrder(workspaces: readonly Workspace[]): WorkspaceOrder {
   const client = useQueryClient();
-  const stored = useQuery({ ...appStateQuery, select: selectWorkspaceOrder }).data;
+  const stored = useAppStateSlice(selectWorkspaceOrder);
   const { mutateAsync: updateSetting } = useMutation(pressMutation(ACT_KIND.SETTING_UPDATE));
   const ordered = useMemo(() => inWorkspaceOrder(workspaces, stored), [workspaces, stored]);
 

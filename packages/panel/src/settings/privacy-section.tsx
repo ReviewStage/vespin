@@ -13,20 +13,17 @@ import {
   TEXT_LINK_LOOK,
   TextLink,
 } from "@repo/ui";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { pressMutation } from "../act-mutations.js";
 import { appPlatform } from "../app-platform.js";
 import { linkPressOf } from "../tasks/use-open-link.js";
-import { appStateQuery, supportAccessStanding } from "../use-app-state.js";
+import { selectSupportAccessNow, useAppStateSlice } from "../use-app-state.js";
 import { SchemaSettingRows } from "./schema-rows.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import type { SettingsWrites } from "./writes.js";
 
 function SupportAccessRow(): React.JSX.Element {
-  const standing = useQuery({
-    ...appStateQuery,
-    select: (state) => supportAccessStanding(state, Date.now()),
-  }).data;
+  const standing = useAppStateSlice(selectSupportAccessNow);
 
   const supportAccess = useMutation(pressMutation(ACT_KIND.ACCOUNT_SUPPORT_ACCESS));
   const granted = standing?.granted === true;

@@ -8,9 +8,9 @@ import { ANNOUNCE, BANNER_LOOK, Banner, STATUS_TONE, Tooltip, useAnnounce } from
 import { RefreshCwIcon, WifiOffIcon } from "@repo/ui/icons";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useDisclosure } from "@repo/ui/use-disclosure";
-import { useQuery } from "@tanstack/react-query";
+
 import { useRef } from "react";
-import { appStateQuery } from "../use-app-state.js";
+import { useAppStateSlice } from "../use-app-state.js";
 
 const LIVE_MARK_GLYPH = {
   [LIVE_MARK.MAC_OFFLINE]: WifiOffIcon,
@@ -19,7 +19,7 @@ const LIVE_MARK_GLYPH = {
 } as const satisfies Record<LiveMark, typeof WifiOffIcon>;
 
 export function OfflineMark(): React.JSX.Element | null {
-  const mark = useQuery({ ...appStateQuery, select: selectLiveMark }).data;
+  const mark = useAppStateSlice(selectLiveMark);
   useAnnounce(ANNOUNCE.POLITE, mark === undefined ? "" : LIVE_MARK_WORDS[mark].word);
   const shown = useDisclosure(mark !== undefined);
   const last = useRef(mark);
@@ -51,7 +51,7 @@ export function OfflineMark(): React.JSX.Element | null {
 }
 
 export function OfflineStrip(): React.JSX.Element | null {
-  const mark = useQuery({ ...appStateQuery, select: selectLiveMark }).data;
+  const mark = useAppStateSlice(selectLiveMark);
 
   if (mark === undefined) return null;
   const { hint } = LIVE_MARK_WORDS[mark];

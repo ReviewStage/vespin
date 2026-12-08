@@ -34,7 +34,7 @@ import {
 } from "@repo/ui";
 import { ACTOR_KIND, type Actor, accountActor, SOMEONE_REASON } from "@repo/ui/actor-model";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import {
   LifeBuoyIcon,
   LogOutIcon,
@@ -53,7 +53,7 @@ import { useCoarsePointer } from "../coarse-pointer.js";
 import { useOpenPerson } from "../person-door.js";
 import { signOutSayingFailure } from "../settings/account-section.js";
 import { useReadyToastStanding } from "../update-toast.js";
-import { appStateQuery, selectCapability } from "../use-app-state.js";
+import { selectCapability, selectUpdateNeeded, useAppStateSlice } from "../use-app-state.js";
 import { ActionMenu, type MenuEntry } from "./action-menu.js";
 import { OfflineMark } from "./offline-mark.js";
 
@@ -116,11 +116,9 @@ function UpdatePill({
 function SidebarUpdate({ updates }: { updates: UpdateControl }): React.JSX.Element | null {
   const { update } = updates;
 
-  const offered =
-    useQuery({ ...appStateQuery, select: selectCapability(HOST_CAPABILITY.UPDATES) }).data === true;
+  const offered = useAppStateSlice(selectCapability(HOST_CAPABILITY.UPDATES)) === true;
 
-  const updateNeeded =
-    useQuery({ ...appStateQuery, select: (state) => state.network.updateNeeded }).data === true;
+  const updateNeeded = useAppStateSlice(selectUpdateNeeded) === true;
 
   const toastStanding = useReadyToastStanding();
 

@@ -130,7 +130,6 @@ import { QUERY_ROOT } from "../query-keys.js";
 import { Highlighted } from "../search-field.js";
 import { useTaskListCollections, useTaskListRowAs } from "../task-list-collections.js";
 import {
-  appStateQuery,
   selectMachineCommandDevice,
   selectWorkspaces,
   useAppStateSlice,
@@ -1111,7 +1110,7 @@ export function useMentionPicker({
   const apps = useMacApps(open && macApps && onThatMac === true);
   const allowedApps = useAllowedApps(open && macApps && onThatMac !== undefined);
   const keptApps = useComputerApps();
-  const thisDevice = useQuery({ ...appStateQuery, select: selectMachineCommandDevice }).data;
+  const thisDevice = useAppStateSlice(selectMachineCommandDevice);
   const thisMac = useThisMac();
 
   const machinesAsked = open && tasksWorkspace !== undefined;

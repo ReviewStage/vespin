@@ -9,11 +9,11 @@ import { HELD_STANDING, type HeldRead } from "@repo/host/held-read";
 import { type PlacedInboxRow, threadOfRows } from "@repo/host/inbox-rows";
 import { POOL_INDEX, POOL_KIND, type PoolRow } from "@repo/host/pool-rows";
 import { type ReadWindow, WINDOW_READ } from "@repo/host/read-window";
-import { type QueryClient, useQuery } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { inboxItemsQuery, useHeld } from "../live-reads.js";
 import { usePoolRows } from "../pool-rows.js";
-import { appStateIn, appStateQuery } from "../use-app-state.js";
+import { appStateIn, useAppStateSlice } from "../use-app-state.js";
 
 export const INBOX_ITEMS_REACH = {
   ATTENTION: POOL_INDEX.ATTENTION,
@@ -128,8 +128,8 @@ export function selectInboxStored(state: AppState): boolean {
 }
 
 export function useInboxItems(reach: InboxItemsReach, asked = true): HeldRead<AppInboxItems> {
-  const { data: stored } = useQuery({ ...appStateQuery, select: selectInboxStored });
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
+  const stored = useAppStateSlice(selectInboxStored);
+  const readerId = useAppStateSlice(selectInboxReader);
   const lean = stored === true;
   const fed = useHeld(inboxItemsQuery());
   const window = usePoolRows(POOL_KIND.INBOX_THREAD, reach, lean && asked ? readerId : undefined);
@@ -139,7 +139,7 @@ export function useInboxItems(reach: InboxItemsReach, asked = true): HeldRead<Ap
 }
 
 export function useKeptThread(item: InboxItem | undefined): InboxItem | undefined {
-  const { data: stored } = useQuery({ ...appStateQuery, select: selectInboxStored });
+  const stored = useAppStateSlice(selectInboxStored);
   const lacking = stored === true && item?.thread === undefined ? item?.id : undefined;
   const window = usePoolRows(POOL_KIND.INBOX_MESSAGE, POOL_INDEX.THREAD, lacking);
   const rows = window.status === WINDOW_READ.ROWS && window.settled ? window.rows : undefined;

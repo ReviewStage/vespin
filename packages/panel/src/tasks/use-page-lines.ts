@@ -15,7 +15,7 @@ import {
   type FirstDraw,
   type SurfaceOpening,
 } from "../surface-open-span.js";
-import { appStateQuery, selectSyncApplied } from "../use-app-state.js";
+import { selectSyncApplied, useAppStateSlice } from "../use-app-state.js";
 
 const SELECT_TASKS_APPLIED = selectSyncApplied(SYNC_FAMILY.TASKS.switch);
 
@@ -54,7 +54,7 @@ function storedLines(
 export function usePageLines(place: PagePlace | undefined): DrawnPages {
   const read = useQuery(pagesQuery(place));
   const held = useHeld(pagesQuery(place));
-  const applied = useQuery({ ...appStateQuery, select: SELECT_TASKS_APPLIED }).data === true;
+  const applied = useAppStateSlice(SELECT_TASKS_APPLIED) === true;
   const keptPlace = applied ? place : undefined;
 
   const kept = usePoolRows(

@@ -15,7 +15,7 @@ import { useTaskListCollections, useTaskListRow } from "./task-list-collections.
 import { inboxItemHomeQueryOptions } from "./tasks/agent-reads.js";
 import { type KeptInboxItem, keptInboxItemIn } from "./tasks/use-inbox-items.js";
 import type { InboxChoice, TasksControl } from "./tasks/use-tasks-tab.js";
-import { appStateIn, appStateQuery } from "./use-app-state.js";
+import { appStateIn, useAppStateSlice } from "./use-app-state.js";
 
 const INBOX_LEAF = {
   ITEM: "/places/$workspace/inbox/$itemId",
@@ -117,7 +117,7 @@ function useFoundChoice(itemId: string | undefined, held: boolean): InboxChoice 
     [client, asked, itemId],
   );
 
-  const { data: kept } = useQuery({ ...appStateQuery, select });
+  const kept = useAppStateSlice(select);
   const unkept = asked && kept === null;
   const home = useQuery({ ...inboxItemHomeQueryOptions(itemId ?? ""), enabled: unkept });
   const { isPending, data } = home;

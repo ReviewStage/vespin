@@ -5,10 +5,10 @@ import { type InboxListed, NEEDS_YOU, taskHolder } from "@repo/features/inbox-li
 import type { AppInboxItems, AppInboxSlice, AppInboxWaitingItem } from "@repo/host/app-state";
 import { heldValue } from "@repo/host/held-read";
 import { HoverCard, HoverCardHead, HoverCardNote, Time, useMinute } from "@repo/ui";
-import { useQuery } from "@tanstack/react-query";
+
 import { type ReactNode, useMemo } from "react";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
-import { appStateQuery, selectInbox } from "../use-app-state.js";
+import { selectInbox, useAppStateSlice } from "../use-app-state.js";
 import { InboxItemCard } from "./inbox-item-parts.js";
 import { useMentionedPlace } from "./mentioned-place.js";
 import { INBOX_ITEMS_REACH, useInboxItems } from "./use-inbox-items.js";
@@ -54,7 +54,7 @@ function useLinkedItem(place: InboxItemPlace): InboxListed | undefined {
   const namedAgent = "agentId" in place ? place.agentId : undefined;
   const { itemId } = place;
   const fed = heldValue(useInboxItems(INBOX_ITEMS_REACH.WHOLE));
-  const inbox = useQuery({ ...appStateQuery, select: selectInbox }).data;
+  const inbox = useAppStateSlice(selectInbox);
 
   const found = useMemo(() => {
     if (namedTask !== undefined) return fedItemOf(fed, { taskId: namedTask, itemId });
@@ -74,7 +74,7 @@ function useLinkedItem(place: InboxItemPlace): InboxListed | undefined {
 }
 
 function useWaitingBrief(itemId: string): AppInboxWaitingItem | undefined {
-  const inbox = useQuery({ ...appStateQuery, select: selectInbox }).data;
+  const inbox = useAppStateSlice(selectInbox);
 
   return (inbox?.waiting ?? []).flatMap((task) => task.items).find((each) => each.id === itemId);
 }

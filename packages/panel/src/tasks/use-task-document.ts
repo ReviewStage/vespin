@@ -6,7 +6,7 @@ import type { HeldTask } from "@repo/features/tasks-view";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
 import { windowRows } from "@repo/host/read-window";
-import { useQuery } from "@tanstack/react-query";
+
 import { useEffect, useMemo, useRef } from "react";
 import { heldTaskQuery, useHeld } from "../live-reads.js";
 import { usePoolRows } from "../pool-rows.js";
@@ -17,7 +17,7 @@ import {
   type FirstDraw,
   type SurfaceOpening,
 } from "../surface-open-span.js";
-import { appStateQuery, selectSyncApplied } from "../use-app-state.js";
+import { selectSyncApplied, useAppStateSlice } from "../use-app-state.js";
 
 const SELECT_TASKS_APPLIED = selectSyncApplied(SYNC_FAMILY.TASKS.switch);
 
@@ -77,7 +77,7 @@ export function useTaskDocument(
   listed: TaskSummary | undefined,
 ): TaskDocument {
   const held = useHeld(heldTaskQuery(taskId));
-  const applied = useQuery({ ...appStateQuery, select: SELECT_TASKS_APPLIED }).data === true;
+  const applied = useAppStateSlice(SELECT_TASKS_APPLIED) === true;
   const kept = usePoolRows(POOL_KIND.TASK_RECORD, POOL_INDEX.TASK, applied ? taskId : undefined);
   const record = windowRows(kept).find((task) => task.id === taskId);
 

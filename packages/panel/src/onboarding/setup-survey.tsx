@@ -28,10 +28,10 @@ import {
   TextField,
 } from "@repo/ui";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
-import { appStateQuery, selectAppSettingsView } from "../use-app-state.js";
+import { selectAppSettingsView, useAppStateSlice } from "../use-app-state.js";
 
 const REFERRALS: readonly ChoiceOption<SurveyReferral>[] = SURVEY_OPTIONS.REFERRAL;
 const ROLES: readonly ChoiceOption<SurveyRole>[] = SURVEY_OPTIONS.ROLE;
@@ -93,9 +93,7 @@ function Question<Value extends string>({
 export function useSurvey(): Survey {
   const { mutate: updateSetting } = useMutation(actMutation(ACT_KIND.SETTING_UPDATE));
 
-  const stored = onboardingSurveyFrom(
-    useQuery({ ...appStateQuery, select: selectAppSettingsView }).data?.onboardingSurvey,
-  );
+  const stored = onboardingSurveyFrom(useAppStateSlice(selectAppSettingsView)?.onboardingSurvey);
 
   const [draft, setDraft] = useState<SurveyDraft>();
   const saving = useRef<OnboardingSurvey | undefined>(undefined);

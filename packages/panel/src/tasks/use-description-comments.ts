@@ -41,7 +41,7 @@ import {
   type SurfaceOpening,
 } from "../surface-open-span.js";
 import { useToast } from "../toast.js";
-import { appStateQuery, selectSyncApplied } from "../use-app-state.js";
+import { selectSyncApplied, useAppStateSlice } from "../use-app-state.js";
 
 const UNANSWERED = { failure: DESCRIPTION_COMMENT_CALL_FAILURE.UNANSWERED } as const;
 
@@ -85,7 +85,7 @@ function storedThreads(
 function useDrawnComments(subject: CommentSubject | undefined): DrawnComments {
   const read = useQuery(descriptionCommentsQuery(subject));
   const held = useHeld(descriptionCommentsQuery(subject));
-  const applied = useQuery({ ...appStateQuery, select: SELECT_TASKS_APPLIED }).data === true;
+  const applied = useAppStateSlice(SELECT_TASKS_APPLIED) === true;
   const described = applied ? subject : undefined;
   const pageId = described?.pageId;
 

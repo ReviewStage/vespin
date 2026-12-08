@@ -2,10 +2,10 @@ import { PRODUCT_NAME } from "@repo/features/product-name";
 import { ACT_KIND } from "@repo/host/acts";
 import { NOTIFICATIONS_STATUS } from "@repo/settings/settings-controls";
 import { PermissionGuide, SettingsSection } from "@repo/ui";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { actMutation, pressMutation } from "../act-mutations.js";
-import { appStateQuery, selectNotifications } from "../use-app-state.js";
+import { selectNotifications, useAppStateSlice } from "../use-app-state.js";
 import { GUIDED_GRANTS, useComputerUseStatus } from "./computer-use-section.js";
 import { usePermissionArt } from "./permission-art.js";
 import { SystemPermissionRows } from "./permissions-section.js";
@@ -28,7 +28,7 @@ export function PermissionGuideCard(): React.JSX.Element {
   const art = usePermissionArt();
   const { mutate: closeGuide } = useMutation(pressMutation(ACT_KIND.PERMISSION_GUIDE_CLOSE));
   const { mutate: dragIcon } = useMutation(pressMutation(ACT_KIND.PERMISSION_GUIDE_DRAG));
-  const notifications = useQuery({ ...appStateQuery, select: selectNotifications }).data?.status;
+  const notifications = useAppStateSlice(selectNotifications)?.status;
   const { fresh } = useComputerUseStatus(true);
   const permissions = fresh?.permissions;
 

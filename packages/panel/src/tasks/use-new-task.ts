@@ -11,10 +11,10 @@ import { startFailureNote } from "@repo/features/tasks-model";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useMemo } from "react";
 import { sendMutation } from "../act-mutations.js";
-import { appStateQuery, selectListedTasks } from "../use-app-state.js";
+import { selectListedTasks, useAppStateSlice } from "../use-app-state.js";
 import type { RepositoryChooser } from "./repository-chip.js";
 import { useRepositoriesIn } from "./task-repository-menus.js";
 import { type AgentsControl, MODELS_READ, type ModelsRead } from "./use-agents.js";
@@ -113,8 +113,7 @@ export interface NewTaskTab {
 export function useNewTask(doors: NewTaskDoors): NewTaskTab {
   const { agents, modelsRead } = doors;
 
-  const workspaces =
-    useQuery({ ...appStateQuery, select: selectListedWorkspaces }).data ?? NO_WORKSPACES;
+  const workspaces = useAppStateSlice(selectListedWorkspaces) ?? NO_WORKSPACES;
 
   const repositoriesIn = useRepositoriesIn();
   const macs = agents.macs;

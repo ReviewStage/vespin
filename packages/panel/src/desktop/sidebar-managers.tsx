@@ -22,13 +22,13 @@ import {
 } from "@repo/ui";
 import { ArrowUpDownIcon, FolderPlusIcon, GLYPH, SlidersHorizontalIcon } from "@repo/ui/icons";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
-import { useQuery } from "@tanstack/react-query";
+
 import { type RefObject, useContext, useMemo, useRef } from "react";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { type ManagerSortControl, useManagerSort } from "../tasks/manager-sort.js";
 import { useWorkspaceManagers } from "../tasks/workspace-managers.js";
-import { appStateQuery, selectFixtureStaged } from "../use-app-state.js";
+import { selectFixtureStaged, useAppStateSlice } from "../use-app-state.js";
 import { ActionMenu, type MenuSubmenu } from "./action-menu.js";
 import type { FoldedGroups } from "./folded-groups.js";
 import { NEW_MANAGER, useNewManagerDialog } from "./new-manager-dialog.js";
@@ -135,7 +135,7 @@ export function useManagerTops(
   const held = useListedManagers(tasks);
   const { listed } = held;
   const managers = useWithPendingManagers(tasks.workspace?.id, held.managers);
-  const staged = useQuery({ ...appStateQuery, select: selectFixtureStaged }).data === true;
+  const staged = useAppStateSlice(selectFixtureStaged) === true;
   const sorting = useManagerSort(tasks.workspace?.id, staged);
 
   const sorted = useMemo(() => {

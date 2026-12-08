@@ -71,7 +71,7 @@ import { actMutation } from "./act-mutations.js";
 import { streamFrom } from "./act-stream.js";
 import { QUERY_ROOT } from "./query-keys.js";
 import { rendererPromise } from "./renderer-runtime.js";
-import { appStateQuery, onDocumentWritten } from "./use-app-state.js";
+import { appStateQuery, onDocumentWritten, useAppStateSlice } from "./use-app-state.js";
 
 type LiveReadName = keyof AppHostReads;
 
@@ -649,7 +649,7 @@ export function useHeld<Read extends LiveReadName>(
     [key, client],
   );
 
-  const { data } = useQuery({ ...appStateQuery, select });
+  const data = useAppStateSlice(select);
   const rows = data?.rows;
 
   useEffect(() => {

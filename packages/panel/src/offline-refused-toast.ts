@@ -1,11 +1,11 @@
 import { offlineRefusedWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { STATUS_TONE } from "@repo/ui";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { pressMutation } from "./act-mutations.js";
 import { useToast, useWithdrawToast } from "./toast.js";
-import { appStateQuery, selectNetwork } from "./use-app-state.js";
+import { selectNetwork, useAppStateSlice } from "./use-app-state.js";
 
 const OFFLINE_REFUSED_SUBJECT = "offline-refused";
 
@@ -17,7 +17,7 @@ export function useOfflineRefusedToast(): void {
     pressMutation(ACT_KIND.TASKS_OFFLINE_REFUSED_CLEAR),
   );
 
-  const count = useQuery({ ...appStateQuery, select: selectNetwork }).data?.offlineRefused ?? 0;
+  const count = useAppStateSlice(selectNetwork)?.offlineRefused ?? 0;
   useEffect(() => {
     withdraw(OFFLINE_REFUSED_SUBJECT);
 

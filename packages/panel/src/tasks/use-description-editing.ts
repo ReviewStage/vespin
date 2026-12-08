@@ -27,7 +27,7 @@ import type { TasksEditAnswer } from "@repo/features/tasks-view";
 import { VERB } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { STATUS_TONE, useWait } from "@repo/ui";
-import { MutationObserver, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { MutationObserver, useMutation, useQueryClient } from "@tanstack/react-query";
 import { createStore, type Store, useCreateStore, useSelector } from "@tanstack/react-store";
 import { Duration, Effect } from "effect";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
@@ -44,6 +44,7 @@ import {
   type SignedInAccount,
   sameAccount,
   selectSignedIn,
+  useAppStateSlice,
 } from "../use-app-state.js";
 import type { DescriptionEditMutation } from "./description-edit-mutation.js";
 import { conflictWords, type EditPlace } from "./edit-ref.js";
@@ -232,7 +233,7 @@ export function useDescriptionWordsUnsaved(): boolean {
 }
 
 export function useDescriptionWordsOwner(): void {
-  const account = useQuery({ ...appStateQuery, select: selectSignedIn }).data;
+  const account = useAppStateSlice(selectSignedIn);
   const withdrawToast = useWithdrawToast();
   useLayoutEffect(() => {
     const held = wordsOwnerStore.state;
@@ -269,7 +270,7 @@ export function useDescriptionEditing(
   const [holding, setHolding] = useState(false);
   const [closedWith, setClosedWith] = useState<KeptHistory | undefined>(undefined);
   const [step, setStep] = useState<HistoryStep | undefined>(undefined);
-  const owner = useQuery({ ...appStateQuery, select: selectSignedIn }).data;
+  const owner = useAppStateSlice(selectSignedIn);
   const signedInNow = () => selectSignedIn(queryClient.getQueryData(appStateQuery.queryKey));
   const wroteAs = useRef(owner);
   const toast = useToast();

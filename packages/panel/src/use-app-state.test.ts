@@ -8,8 +8,13 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { fakeAppBridge } from "./testing/app-bridge.js";
 import { deliveryOf, signedInAs, stateWith } from "./testing/app-state.js";
-import { readAppState, testQueryClientNow, withQueryClient } from "./testing/copy-feedback.js";
-import { appStateQuery, drawAhead } from "./use-app-state.js";
+import {
+  readAppState,
+  testQueryClientNow,
+  withQueryClient,
+  writeAppState,
+} from "./testing/copy-feedback.js";
+import { appStateQuery, drawAhead, useAppStateSlice } from "./use-app-state.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -170,4 +175,27 @@ test("a write drawn ahead that is refused leaves the window on the document main
   refuse(false);
   await settle();
   assert.equal(held(), "a0");
+});
+
+test("a slice whose select answers an equal value after a write keeps the value it drew", async () => {
+  const first = stateWith({}, { version: 1, network: { online: true, reachable: true } });
+  const onlineOf = (state: AppStateSnapshot) => ({ online: state.network.online });
+  const drawn: { readonly online: boolean }[] = [];
+
+  function Reader(): null {
+    const answer = useAppStateSlice(onlineOf);
+
+    if (answer !== undefined) drawn.push(answer);
+
+    return null;
+  }
+
+  writeAppState(first);
+  root = createRoot(document.createElement("div"));
+  act(() => root?.render(withQueryClient(createElement(Reader))));
+  await settle();
+  act(() => writeAppState({ ...first, version: 2, network: { online: true, reachable: false } }));
+  await settle();
+
+  assert.equal(drawn.at(-1), drawn[0]);
 });

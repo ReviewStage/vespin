@@ -71,7 +71,7 @@ import {
 } from "../live-reads.js";
 import type { PictureReader } from "../picture-query.js";
 import { useSendQueue } from "../send-queue.js";
-import { appStateQuery, selectInboxStarts } from "../use-app-state.js";
+import { selectInboxStarts, useAppStateSlice } from "../use-app-state.js";
 
 import type { InboxAcknowledger } from "./inbox-acknowledge.js";
 import { useInboxArrivals } from "./inbox-arrivals.js";
@@ -107,7 +107,7 @@ const NO_STARTS: ReadonlyMap<string, readonly PendingInboxReply[]> = new Map();
 const refusedStartsKept = new Set<string>();
 
 export function useRefusedStartsKept(): void {
-  const { data } = useQuery({ ...appStateQuery, select: selectInboxStarts });
+  const data = useAppStateSlice(selectInboxStarts);
   const refused = data?.refused;
 
   useEffect(() => {
@@ -527,7 +527,7 @@ export function useHeldTaskInbox(input: {
     [replies, held.items],
   );
 
-  const { data: inboxStarts } = useQuery({ ...appStateQuery, select: selectInboxStarts });
+  const inboxStarts = useAppStateSlice(selectInboxStarts);
   const startsOut = useMemo(() => startsByItem(inboxStarts?.starts), [inboxStarts]);
 
   const pendingShown = useMemo(() => {

@@ -21,7 +21,7 @@ import {
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { STRIP_TAB_KIND } from "@repo/ui/tab-strip-model";
-import { useQuery } from "@tanstack/react-query";
+
 import { useContext, useEffect, useMemo, useState } from "react";
 import { TERMINAL_LOAD_FAILED } from "../bundle-loader.js";
 import { useTabActions } from "../desktop/strip-tabs.js";
@@ -30,7 +30,7 @@ import { FIND_STEP, type FindSource, useFindSource } from "../find-in-tab.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { TERMINAL_FIND, type TerminalFind } from "../terminal/contract.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
-import { appStateQuery, selectMirrors } from "../use-app-state.js";
+import { selectMirrors, useAppStateSlice } from "../use-app-state.js";
 import { AgentRef, agentSubject, NOTHING_HELD } from "./agent-ref.js";
 import { type RunTabLook, useRunTabLooks } from "./run-action-shells.js";
 import { useRunActionPress } from "./run-actions-button.js";
@@ -175,7 +175,7 @@ export function TerminalTab({
   const subject = agentSubject(agents, agentId, NOTHING_HELD, false);
   const session = useTerminalTabSession(tab, shown, onClose);
   useFindSource(useScrollbackFind(session.find));
-  const mirrors = useQuery({ ...appStateQuery, select: selectMirrors }).data;
+  const mirrors = useAppStateSlice(selectMirrors);
   const mirror = tab.kind === STRIP_TAB_KIND.LOCAL ? mirrors?.[agentId] : undefined;
   const tabs = useMemo(() => [tab], [tab]);
   const runLook = useRunTabLooks(tabs, shown)(tab);
