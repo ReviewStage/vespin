@@ -22,6 +22,7 @@ const SELECT_TASKS_APPLIED = selectSyncApplied(SYNC_FAMILY.TASKS.switch);
 export interface DrawnHistory {
   readonly rows: DescriptionRevisionsAnswer | undefined;
   readonly failed: boolean;
+  readonly pageable: boolean;
   readonly local: boolean;
   readonly from: FirstDraw | undefined;
   readonly applied: boolean;
@@ -54,12 +55,19 @@ export function useHistoryRows(taskId: string | undefined): DrawnHistory {
 
   return useMemo(() => {
     if (rows === undefined && !refused && stored !== undefined) {
-      return { rows: stored, failed: false, local: true, from: FIRST_DRAW.STORED, applied };
+      return {
+        rows: stored,
+        failed: false,
+        pageable: false,
+        local: true,
+        from: FIRST_DRAW.STORED,
+        applied,
+      };
     }
 
     const from = rows === undefined ? undefined : heldKept ? FIRST_DRAW.KEPT : FIRST_DRAW.LIVE;
 
-    return { rows, failed: isError, local: heldLive, from, applied };
+    return { rows, failed: isError, pageable: true, local: heldLive, from, applied };
   }, [rows, refused, stored, isError, heldLive, heldKept, applied]);
 }
 

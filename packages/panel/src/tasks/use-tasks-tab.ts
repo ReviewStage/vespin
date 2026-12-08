@@ -1635,8 +1635,13 @@ export function useTasksTab(input: {
   }, [retryHistory, historyTaskId]);
 
   const heldHistory = useMemo(
-    () => ({ rows: historyRead.rows, failed: historyRead.failed, onRetry: onRetryHistory }),
-    [historyRead.rows, historyRead.failed, onRetryHistory],
+    () => ({
+      rows: historyRead.rows,
+      failed: historyRead.failed,
+      pageable: historyRead.pageable,
+      onRetry: onRetryHistory,
+    }),
+    [historyRead.rows, historyRead.failed, historyRead.pageable, onRetryHistory],
   );
 
   const history = useDescriptionHistory({
