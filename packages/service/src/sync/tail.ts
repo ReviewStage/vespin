@@ -27,7 +27,7 @@ export const LOOK_KIND = {
 
 export type LookKind = (typeof LOOK_KIND)[keyof typeof LOOK_KIND];
 
-export const TAIL_READ = "sync-tail";
+const TAIL_READ = "sync-tail";
 
 const LOOKS = Metric.counter("app.live.looks", {
   description: "Looks a held live read took, by read and by how each was answered",

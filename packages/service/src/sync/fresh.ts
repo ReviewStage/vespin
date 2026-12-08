@@ -7,7 +7,7 @@ interface Taken<A> {
 
 export const FRESH_FROM = { RAN: "ran", JOINED: "joined" } as const;
 
-export type FreshFrom = (typeof FRESH_FROM)[keyof typeof FRESH_FROM];
+type FreshFrom = (typeof FRESH_FROM)[keyof typeof FRESH_FROM];
 
 export interface Freshened<A> {
   readonly value: A;
