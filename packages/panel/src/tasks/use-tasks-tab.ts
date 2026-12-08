@@ -769,9 +769,12 @@ export function useTasksTab(input: {
     else mainTabs.onChoose(MAIN_TAB.OVERVIEW);
   });
 
-  const taskPages = usePageLines(
-    viewed.activeTaskId === undefined ? undefined : { taskId: viewed.activeTaskId },
-  ).lines;
+  const activePages = useMemo(
+    () => (viewed.activeTaskId === undefined ? undefined : { taskId: viewed.activeTaskId }),
+    [viewed.activeTaskId],
+  );
+
+  const taskPages = usePageLines(activePages).lines;
 
   const pages = useMemo(() => (taskPages ?? NO_PAGES).map((page) => page.id), [taskPages]);
 
