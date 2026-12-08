@@ -1,6 +1,6 @@
-import { liveKeysIn } from "@repo/database/core/live-statement";
+import { liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
-import { memberWorkspaceIds } from "@repo/database/models/workspace-store";
+import { memberWorkspaceIds, visibleManagerIds } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { attachment } from "@repo/database/schemas/attachment";
 import { inboxItem } from "@repo/database/schemas/inbox";
@@ -33,7 +33,7 @@ import {
   MANAGER_THREADS_READ,
 } from "@repo/features/manager-threads-live";
 import { MANAGER_THREAD_ROWS_READ } from "@repo/features/messages-live";
-import { and, desc, eq, exists, isNull, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, exists, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect } from "effect";
 import {
@@ -42,6 +42,7 @@ import {
   THREAD_LATEST_SEQ,
   THREAD_PINNED_AT,
   THREAD_ROOT,
+  THREAD_ROOT_MESSAGE_ID,
   threadMentionsUnreadFor,
   threadReminderFor,
   threadsMemberIsIn,
@@ -58,6 +59,7 @@ import {
   filesStatement as threadFilesStatement,
   messagesStatement as threadMessagesStatement,
 } from "./messages.js";
+import { lostReach, TASK_ADMISSION_TABLES } from "./task-reach.js";
 
 const SEQ = /^\d{1,15}$/u;
 
@@ -108,13 +110,13 @@ function threadColumns(userId: string) {
   };
 }
 
-function threadsStatement(userId: string, before: string, narrowed?: SQL) {
+function threadsStatement(userId: string, before: string) {
   return liveRowsStatement(
     MANAGER_THREADS_READ.parts.threads,
     { ordered: false, ...threadColumns(userId) },
     (selection) =>
       ownOrder(
-        threadsMemberIsIn(userId, selection, { before: and(beforeOf(before), narrowed) })
+        threadsMemberIsIn(userId, selection, { before: beforeOf(before) })
           .orderBy(desc(THREAD_LATEST_SEQ), THREAD_ROOT.agentId, THREAD_ROOT.id)
           .limit(MANAGER_THREADS_PAGE + 1),
       ),
@@ -280,69 +282,130 @@ export const managerChatPinsRead = bindLiveRead(MANAGER_CHAT_PINS_READ, {
   admit: admitManager,
 });
 
-function memberThreadsOf(userId: string, before: string, narrowed?: SQL) {
-  return threadsMemberIsIn(
-    userId,
-    { agentId: THREAD_ROOT.agentId, rootId: THREAD_ROOT.id },
-    { before: and(beforeOf(before), narrowed) },
+function threadRowsStatement(userId: string, narrowed: SQL | undefined, limited: boolean) {
+  const { columns, instants } = threadColumns(userId);
+
+  return liveRowsStatement(
+    MANAGER_THREAD_ROWS_READ.parts.threads,
+    { ordered: false, columns: { ...columns, rootMessageId: THREAD_ROOT_MESSAGE_ID }, instants },
+    (selection) => {
+      const threads = threadsMemberIsIn(userId, selection, { before: narrowed }).orderBy(
+        desc(THREAD_LATEST_SEQ),
+        THREAD_ROOT.agentId,
+        THREAD_ROOT.id,
+      );
+
+      return ownOrder(limited ? threads.limit(MANAGER_THREADS_PAGE + 1) : threads);
+    },
   );
 }
 
-function touchedThreadsOf(moved: SyncMoved): SQL {
-  const rootsOf = (where: SQL) =>
-    queryBuilder
-      .select({
-        agentId: inboxMessage.agentId,
-        rootId: sql`coalesce(${inboxMessage.threadRoot}, ${inboxMessage.chatId})`,
-      })
-      .from(inboxMessage)
-      .where(where);
+function memberThreadsOf(userId: string, narrowed: SQL | undefined) {
+  return threadsMemberIsIn(
+    userId,
+    { agentId: THREAD_ROOT.agentId, rootId: THREAD_ROOT.id },
+    { before: narrowed },
+  );
+}
 
-  const reminded = liveKeysIn(inboxMessage.id, moved.keys(laterItemSync, laterItem.messageId));
+function rootsOf(where: SQL) {
+  return queryBuilder
+    .select({
+      agentId: inboxMessage.agentId,
+      rootId: sql`coalesce(${inboxMessage.threadRoot}, ${inboxMessage.chatId})`,
+    })
+    .from(inboxMessage)
+    .where(where);
+}
 
+function rootsAmong(where: SQL): SQL {
+  return sql`(${THREAD_ROOT.agentId}, ${THREAD_ROOT.id}) in (${rootsOf(where)})`;
+}
+
+function repliedThreadsOf(moved: SyncMoved): SQL {
+  const filed = queryBuilder
+    .select({ id: attachment.inboxMessageId })
+    .from(attachment)
+    .where(liveKeysIn(attachment.id, moved.keys(attachmentSync, attachment.id)));
+
+  const asked = queryBuilder
+    .select({ agentId: inboxItem.agentId, key: inboxItem.key })
+    .from(inboxItem)
+    .where(liveKeysIn(inboxItem.id, moved.keys(inboxItemSync, inboxItem.id)));
+
+  return rootsAmong(
+    or(
+      movedMessages(moved),
+      inArray(inboxMessage.id, filed),
+      sql`(${inboxMessage.agentId}, ${inboxMessage.chatId}) in (${asked})`,
+    ) ?? sql`false`,
+  );
+}
+
+function markedThreadsOf(moved: SyncMoved): SQL {
   return (
     or(
-      sql`(${THREAD_ROOT.agentId}, ${THREAD_ROOT.id}) in (${rootsOf(or(movedMessages(moved), reminded) ?? sql`false`)})`,
+      rootsAmong(liveKeysIn(inboxMessage.id, moved.keys(laterItemSync, laterItem.messageId))),
       liveKeysIn(THREAD_ROOT.id, moved.keys(threadReadSync, threadRead.threadId)),
       liveKeysIn(THREAD_ROOT.agentId, moved.keys(agentSync, agentTable.id)),
     ) ?? sql`false`
   );
 }
 
+function shownIn(threads: SQL): SQL {
+  return and(inThreads(threads), SHOWN_IN_THREAD) ?? sql`false`;
+}
+
 function threadRowsParts(userId: string, before: string) {
-  const messages = and(inThreads(sql`${pageOf(userId, before)}`), SHOWN_IN_THREAD) ?? sql`false`;
+  const shown = shownIn(sql`${pageOf(userId, before)}`);
 
   return {
-    threads: threadsStatement(userId, before),
-    messages: threadMessagesStatement(userId, messages),
-    files: threadFilesStatement(messages),
+    threads: threadRowsStatement(userId, beforeOf(before), true),
+    messages: threadMessagesStatement(userId, shown),
+    files: threadFilesStatement(shown),
   };
 }
 
-function threadRowsDelta(userId: string, moved: SyncMoved) {
-  const touched = touchedThreadsOf(moved);
-
-  const messages =
-    and(
-      movedMessages(moved),
-      inThreads(sql`${memberThreadsOf(userId, "", touched)}`),
-      SHOWN_IN_THREAD,
-    ) ?? sql`false`;
-
-  const shown =
-    and(inThreads(sql`${memberThreadsOf(userId, "", touched)}`), SHOWN_IN_THREAD) ?? sql`false`;
+function threadRowsDelta(userId: string, before: string, moved: SyncMoved) {
+  const replied = and(beforeOf(before), repliedThreadsOf(moved));
+  const touched = and(beforeOf(before), or(repliedThreadsOf(moved), markedThreadsOf(moved)));
+  const shown = shownIn(sql`${memberThreadsOf(userId, replied)}`);
 
   return {
-    threads: threadsStatement(userId, "", touched),
-    messages: threadMessagesStatement(userId, messages),
-    files: threadFilesStatement(
-      shown,
-      or(
-        liveKeysIn(attachment.id, moved.keys(attachmentSync, attachment.id)),
-        sql`${attachment.inboxMessageId} in (select ${inboxMessage.id} from ${inboxMessage} where ${messages})`,
-      ),
-    ),
+    threads: threadRowsStatement(userId, touched, false),
+    messages: threadMessagesStatement(userId, shown),
+    files: threadFilesStatement(shown),
   };
+}
+
+function rootsStanding(userId: string, keys: readonly string[]) {
+  const stillThreads = memberThreadsOf(userId, liveKeysIn(THREAD_ROOT_MESSAGE_ID, keys));
+
+  return liveStatementOf(
+    queryBuilder
+      .select({ id: sql<string>`${inboxMessage.id}::text`.as("id") })
+      .from(inboxMessage)
+      .where(
+        and(
+          liveKeysIn(inboxMessage.id, keys),
+          sql`not (${inboxMessage.threadRoot} is null and ${inboxMessage.agentId} is not null and (${inboxMessage.agentId}, ${inboxMessage.chatId}) not in (${stillThreads}))`,
+        ),
+      ),
+  );
+}
+
+function threadRowsTopics(userId: string) {
+  return Effect.map(
+    Effect.all([memberWorkspaceIds(userId), visibleManagerIds(userId)]),
+    ([workspaceIds, managerIds]): readonly SyncTopic[] => [
+      [TOPIC.ACCOUNT, userId],
+      ...workspaceIds.flatMap((workspaceId): readonly SyncTopic[] => [
+        [TOPIC.WORKSPACE, workspaceId],
+        [TOPIC.WORKSPACE_PEOPLE, workspaceId],
+      ]),
+      ...managerIds.map((agentId): SyncTopic => [TOPIC.AGENT, agentId]),
+    ],
+  );
 }
 
 export const managerThreadRowsRead = bindLiveRead(MANAGER_THREAD_ROWS_READ, {
@@ -362,19 +425,22 @@ export const managerThreadRowsRead = bindLiveRead(MANAGER_THREAD_ROWS_READ, {
     githubPersonalTokenSync,
     githubRepositoryReadSync,
   ],
-  topics: ({ userId }) => topicsOf(userId),
+  topics: ({ userId }) => threadRowsTopics(userId),
   statements: ({ userId, before }) => threadRowsParts(userId, before),
   delta: {
-    whole: [memberSync, inboxItemSync, taskSync, githubPersonalTokenSync, githubRepositoryReadSync],
+    whole: TASK_ADMISSION_TABLES,
     anyTopic: [],
     own: {
+      threads: { table: inboxMessageSync, column: inboxMessage.id },
       messages: inboxMessageSync,
       files: { table: attachmentSync, column: attachment.id },
     },
-    withheld: (_params, moved) => ({
+    withheld: ({ userId }, moved) => ({
+      threads: rootsStanding(userId, moved.keys(inboxMessageSync, inboxMessage.id)),
       messages: standing(inboxMessage, moved.keys(inboxMessageSync, inboxMessage.id)),
       files: standing(attachment, moved.keys(attachmentSync, attachment.id)),
     }),
-    statements: ({ userId }, moved) => threadRowsDelta(userId, moved),
+    lost: ({ userId }, moved) => lostReach(userId, moved),
+    statements: ({ userId, before }, moved) => threadRowsDelta(userId, before, moved),
   },
 });

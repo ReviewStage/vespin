@@ -4057,7 +4057,7 @@ it.layer(getTestDB())("the messages read", (it) => {
       const dana = yield* openUser;
       const { agentId } = yield* openChat(dana);
       const first = yield* sayInChat(dana, agentId, "Cut the release?", null);
-      yield* sayInChat(dana, agentId, "Tonight", first);
+      const tonight = yield* sayInChat(dana, agentId, "Tonight", first);
       const second = yield* sayInChat(dana, agentId, "Rename the app?", null);
       yield* sayInChat(dana, agentId, "Later", second);
 
@@ -4072,7 +4072,7 @@ it.layer(getTestDB())("the messages read", (it) => {
           threadRowsOf(replied.threads).map((row) => [row.rootId, row.replyCount]),
           chatIdsOf(replied.messages),
         ],
-        [[[first, 2]], [first, reply].toSorted()],
+        [[[first, 2]], [first, tonight, reply].toSorted()],
       );
 
       const next = replied.threads.sync?.next;
@@ -4092,6 +4092,34 @@ it.layer(getTestDB())("the messages read", (it) => {
           chatIdsOf(marked.messages),
         ],
         [[[second, true]], []],
+      );
+    }),
+  );
+
+  it.effect("a thread whose last reply is deleted is answered gone, its reply's row with it", () =>
+    Effect.gen(function* () {
+      const dana = yield* openUser;
+      const { agentId } = yield* openChat(dana);
+      const root = yield* sayInChat(dana, agentId, "Cut the release?", null);
+      const reply = yield* sayInChat(dana, agentId, "Tonight", root);
+
+      const whole = yield* askThreadRows(dana, "");
+      const past = whole.threads.sync?.next;
+      assert.ok(past !== undefined);
+      const rootMessageIds = threadRowsOf(whole.threads).map((row) => row.rootMessageId);
+      const replyMessageId = messageRowsOf(whole.messages).find((row) => row.chatId === reply)?.id;
+      assert.ok(replyMessageId !== undefined);
+
+      const db = yield* Database;
+      yield* db
+        .delete(inboxMessage)
+        .where(and(eq(inboxMessage.agentId, agentId), eq(inboxMessage.chatId, reply)));
+
+      const moved = yield* askMovedThreadRows(dana, past);
+
+      assert.deepEqual(
+        [threadRowsOf(moved.threads), moved.threads.gone?.toSorted(), moved.messages.gone],
+        [[], [...rootMessageIds, replyMessageId].toSorted(), [replyMessageId]],
       );
     }),
   );
