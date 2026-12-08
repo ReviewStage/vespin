@@ -18,6 +18,7 @@ import {
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { settleRunnerLostTurns, turnRunningIn } from "@repo/database/models/abandoned-turns";
 import {
+  agentSandboxBeatsOf,
   agentSandboxHeld,
   agentSandboxHolds,
   WORK_BEATS,
@@ -2793,6 +2794,29 @@ const runnerRetiredIfIdle = (
     }),
   );
 
+const putAwayHoldLogged = (sandboxName: string, now: Date, held: boolean) =>
+  agentSandboxBeatsOf(sandboxName).pipe(
+    Effect.flatMap((stored) => {
+      const beatAgesMs: Partial<Record<AgentSandboxBeatKind, number>> = {};
+
+      for (const each of stored) {
+        const age = now.getTime() - each.beatAt.getTime();
+        beatAgesMs[each.kind] = Math.min(beatAgesMs[each.kind] ?? age, age);
+      }
+
+      const ages = Object.entries(beatAgesMs)
+        .map(([kind, age]) => `${kind} ${age} ms`)
+        .join(", ");
+
+      return Effect.logInfo(
+        `a put-away ${held ? "left its sandbox up" : "goes ahead"}: newest beats ${ages || "none"}`,
+      ).pipe(Effect.annotateLogs({ sandboxName, held, beatAgesMs }));
+    }),
+    Effect.catch((failure) =>
+      Effect.logWarning(`a put-away's beats were not read: ${failure._tag}`),
+    ),
+  );
+
 const stoppedHolding = (
   machine: MachineLifecycle,
   unheld: UnheldSandbox,
@@ -2813,7 +2837,10 @@ const stoppedHolding = (
     const onHostVm = found.value.sandboxProvider === SANDBOX_PROVIDER.HOST;
 
     for (const held of new Set([sandboxName, recorded ?? sandboxName])) {
-      if (yield* agentSandboxHeld(held, now, beats)) {
+      const holds = yield* agentSandboxHeld(held, now, beats);
+      yield* putAwayHoldLogged(held, now, holds);
+
+      if (holds) {
         if (onHostVm) {
           yield* stopDeclined(sandboxName, yield* agentSandboxHolds(held, now, beats));
         }
