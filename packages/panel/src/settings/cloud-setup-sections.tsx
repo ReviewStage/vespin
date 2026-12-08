@@ -4,7 +4,6 @@ import {
   CLOUD_SETUP_ASK_WORDS,
   cloudSetupAskOf,
 } from "@repo/features/cloud-setup-brief";
-import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { knownTaskSectionIcon, type TaskSectionIcon } from "@repo/features/task-section-wire";
@@ -81,7 +80,6 @@ import { useTypedCodeColoring } from "../code-coloring.js";
 import { useConfirmAct } from "../confirm-act.js";
 import { SectionIconWell, sectionGlyph } from "../desktop/section-icon-picker.js";
 import { useRowDrag } from "../desktop/use-row-drag.js";
-import { EntityGlyph } from "../entities/entity-glyph.js";
 import { confirmFailure, refusalShown } from "../failure-report.js";
 import { sandboxSetupHeldQuery, sandboxSetupRetryMutation, useHeld } from "../live-reads.js";
 import { renameWrite } from "../rename-write.js";
@@ -392,6 +390,7 @@ function ScriptRow({
 function AddRepositoryButton({
   workspaceId,
   label,
+  variant = BUTTON_VARIANT.OUTLINE,
   icon = <PlusIcon />,
   taken,
   disabled = false,
@@ -400,7 +399,8 @@ function AddRepositoryButton({
 }: {
   workspaceId: string;
   label: string;
-  icon?: React.JSX.Element;
+  variant?: (typeof BUTTON_VARIANT)[keyof typeof BUTTON_VARIANT];
+  icon?: React.JSX.Element | null;
   taken: readonly string[];
   disabled?: boolean;
   align?: (typeof POPOVER_ALIGN)[keyof typeof POPOVER_ALIGN];
@@ -421,8 +421,8 @@ function AddRepositoryButton({
   return (
     <div className="relative inline-flex min-w-0" ref={menu.room}>
       <Button
-        variant={BUTTON_VARIANT.OUTLINE}
-        icon={icon}
+        variant={variant}
+        icon={icon ?? undefined}
         disabled={disabled}
         aria-haspopup="dialog"
         aria-expanded={menu.open}
@@ -1293,7 +1293,8 @@ export function SetUpWithAgentButton({
       <AddRepositoryButton
         workspaceId={workspace.id}
         label={CLOUD_SETUP_ASK_WORDS[CLOUD_SETUP_ASK.SET_UP]}
-        icon={<EntityGlyph kind={ENTITY_KIND.AGENT} />}
+        variant={BUTTON_VARIANT.PRIMARY}
+        icon={null}
         taken={[]}
         disabled={answer === undefined || agent.starting}
         align={POPOVER_ALIGN.START}
