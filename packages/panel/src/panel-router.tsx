@@ -17,7 +17,7 @@ import {
   useRouter,
 } from "@tanstack/react-router";
 import { Schema } from "effect";
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { flushSync } from "react-dom";
 import { App } from "./app.js";
 import {
@@ -45,6 +45,8 @@ import {
   adminRouteStands,
   pathUnder,
   type RouteAccess,
+  routeAccessIn,
+  sameRouteAccess,
   settingsPageRouteStands,
   settingsSubRouteStands,
   UNREAD_ROUTE_ACCESS,
@@ -629,19 +631,30 @@ export function loadRouteChunksAt(router: PanelRouter, pathname: string): Promis
   );
 }
 
-export async function resolveLandingRoute(router: PanelRouter): Promise<void> {
-  const following = router.history.subscribe(() => void router.load());
-
-  try {
-    await router.load();
-  } finally {
-    following();
-  }
+export interface LandingRoute {
+  readonly access: RouteAccess;
+  readonly loaded: Promise<void>;
+  readonly release: () => void;
 }
 
-export function PanelRouterProvider({ router }: { router: PanelRouter }): React.JSX.Element {
+export function landRoute(router: PanelRouter): LandingRoute {
+  const access = routeAccessIn(router.options.context.queryClient);
+  router.update({ ...router.options, context: { ...router.options.context, access } });
+  const release = router.history.subscribe(router.load);
+
+  return { access, loaded: router.load(), release };
+}
+
+export function PanelRouterProvider({
+  router,
+  landing,
+}: {
+  router: PanelRouter;
+  landing?: LandingRoute | undefined;
+}): React.JSX.Element {
   const access = useRouteAccess();
-  const asked = useRef(access);
+  const asked = useRef(landing?.access ?? access);
+  useLayoutEffect(() => landing?.release(), [landing]);
   useEffect(() => {
     const stopAsked = router.subscribe("onBeforeNavigate", (moved) => {
       notePlaceAsked();
@@ -656,7 +669,7 @@ export function PanelRouterProvider({ router }: { router: PanelRouter }): React.
     };
   }, [router]);
   useEffect(() => {
-    if (asked.current === access) return;
+    if (sameRouteAccess(asked.current, access)) return;
     asked.current = access;
     void router.invalidate();
   }, [router, access]);

@@ -8,10 +8,11 @@ import {
   settingsSubNamed,
   settingsViewNamed,
 } from "@repo/settings/settings-views";
-
+import type { QueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { useKeptChoice } from "./desktop/chosen-workspace.js";
+import { keptChoiceNow, useKeptChoice } from "./desktop/chosen-workspace.js";
 import {
+  appStateIn,
   selectInboxOn,
   selectListedTasks,
   selectSettingsHeld,
@@ -69,6 +70,26 @@ export function useRouteAccess(): RouteAccess {
   const listed = stepOf(useKeptChoice(read.workspaces));
 
   return useMemo((): RouteAccess => ({ ...read, listed }), [read, listed]);
+}
+
+export function routeAccessIn(client: QueryClient): RouteAccess {
+  const state = appStateIn(client);
+
+  if (state === undefined) return UNREAD_ROUTE_ACCESS;
+  const read = selectRouteAccess(state);
+
+  return { ...read, listed: stepOf(keptChoiceNow(read.workspaces)) };
+}
+
+export function sameRouteAccess(left: RouteAccess, right: RouteAccess): boolean {
+  return (
+    left.admin === right.admin &&
+    left.experiments === right.experiments &&
+    left.experimentsRead === right.experimentsRead &&
+    left.workspaces === right.workspaces &&
+    left.listed === right.listed &&
+    left.inbox === right.inbox
+  );
 }
 
 export function workspaceRouteStands(workspace: string, access: RouteAccess): boolean {

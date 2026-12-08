@@ -6,9 +6,10 @@ import { installShownFailureReporter } from "@repo/panel/failure-report";
 import { PanelRoot } from "@repo/panel/panel-root";
 import {
   createPanelRouter,
+  type LandingRoute,
+  landRoute,
   loadRouteChunksAt,
   PanelRouterProvider,
-  resolveLandingRoute,
 } from "@repo/panel/panel-router";
 import {
   endWindowSpanOnFirstDraw,
@@ -82,7 +83,10 @@ export function startWebPanel(
   hiddenBeforePanel: boolean,
 ): WebPanel {
   const router = createPanelRouter(history, queryClient);
-  void loadRouteChunksAt(router, history.location.pathname);
+  let chunksIn = false;
+  void loadRouteChunksAt(router, history.location.pathname).then(() => {
+    chunksIn = true;
+  });
 
   const installed: (() => void)[] = [
     timeTabFromNavigation(hiddenBeforePanel),
@@ -104,27 +108,31 @@ export function startWebPanel(
   };
 
   const drawn = (rootElement: HTMLElement, taskList: TaskListCollections): (() => void) => {
-    liftBootFrameOnFirstDraw(rootElement);
+    const leaveBootFrame = liftBootFrameOnFirstDraw(rootElement);
     endWindowSpanOnFirstDraw(rootElement, PANEL_SPAN.WINDOW_FIRST_PAINT);
     const root = createRoot(rootElement, { onCaughtError: reportCaught });
+    const landing = chunksIn ? landRoute(router) : undefined;
     let unmounted = false;
 
-    const render = () => {
+    const render = (landed: LandingRoute | undefined) => {
       if (unmounted) return;
       startTransition(() =>
         root.render(
           <PanelRoot failure={TAB_FAILED} onReload={reloadTab} taskList={taskList}>
             <WebAppearance />
-            <PanelRouterProvider router={router} />
+            <PanelRouterProvider router={router} landing={landed} />
           </PanelRoot>,
         ),
       );
     };
 
-    resolveLandingRoute(router).then(render, render);
+    if (landing === undefined) render(undefined);
+    else landing.loaded.finally(() => render(landing));
 
     return () => {
       unmounted = true;
+      landing?.release();
+      leaveBootFrame();
       root.unmount();
     };
   };

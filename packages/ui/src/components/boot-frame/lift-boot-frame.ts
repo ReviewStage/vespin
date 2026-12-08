@@ -13,15 +13,18 @@ export function liftBootFrame(rootElement: HTMLElement): void {
   liftedLiveFrame(rootElement)?.dispatchEvent(new Event(BOOT_FRAME.LEAVE));
 }
 
-export function liftBootFrameOnFirstDraw(rootElement: HTMLElement): void {
+export function liftBootFrameOnFirstDraw(rootElement: HTMLElement): () => void {
   const frame = liftedLiveFrame(rootElement);
 
-  if (frame === undefined) return;
+  if (frame === undefined) return () => undefined;
 
-  const drawn = new MutationObserver(() => {
+  const leave = () => {
     drawn.disconnect();
     frame.dispatchEvent(new Event(BOOT_FRAME.LEAVE));
-  });
+  };
 
+  const drawn = new MutationObserver(leave);
   drawn.observe(rootElement, { childList: true });
+
+  return leave;
 }
