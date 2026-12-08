@@ -10,7 +10,7 @@ import {
   type SurfacePlaceholder,
 } from "@repo/features/surface-open";
 import { KeptPane, PlaceholderScope, Skeleton, SPINNER_MEANS, Spinner } from "@repo/ui";
-import { act, createElement, type ReactNode } from "react";
+import { act, createElement, Fragment, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, test, vi } from "vitest";
 import type { PanelSpan } from "./panel-spans.js";
@@ -39,11 +39,17 @@ const STANDS = {
   ABSENT: "absent",
   SHOWN: "shown",
   HIDDEN: "hidden",
+  SHOWN_TWICE: "shown-twice",
 } as const;
 
 type Stands = (typeof STANDS)[keyof typeof STANDS];
 
 type ScopedSurface = typeof SURFACE_KIND.TASK | typeof SURFACE_KIND.SIDEBAR;
+
+const SCOPED = {
+  [SURFACE_KIND.TASK]: [SURFACE_KIND.TASK],
+  [SURFACE_KIND.SIDEBAR]: [SURFACE_KIND.SIDEBAR],
+} as const satisfies Record<ScopedSurface, readonly ScopedSurface[]>;
 
 let uninstall: (() => void) | undefined;
 
@@ -86,6 +92,16 @@ function placeholderOf(drawn: Draws): ReactNode {
   return createElement(Spinner, { label: "Reading", delay: false, means });
 }
 
+function placedOf(drawn: Draws, stands: Stands): ReactNode {
+  if (stands === STANDS.ABSENT) return null;
+
+  const first = createElement(Fragment, { key: "first" }, placeholderOf(drawn));
+
+  if (stands !== STANDS.SHOWN_TWICE) return [first];
+
+  return [first, createElement(Fragment, { key: "second" }, placeholderOf(drawn))];
+}
+
 function standScoped(surface: ScopedSurface, drawn: Draws, stands: Stands) {
   if (root === undefined) {
     const host = window.document.createElement("div");
@@ -94,8 +110,8 @@ function standScoped(surface: ScopedSurface, drawn: Draws, stands: Stands) {
   }
 
   const scoped = createElement(PlaceholderScope, {
-    surfaces: [surface],
-    children: stands === STANDS.ABSENT ? null : placeholderOf(drawn),
+    surfaces: SCOPED[surface],
+    children: placedOf(drawn, stands),
   });
 
   act(() =>
@@ -178,6 +194,15 @@ test.each([
     placeholder: SURFACE_PLACEHOLDER.SKELETON,
   },
   {
+    name: "a second skeleton going up during the open beside one already standing, both gone by its end, reads as a skeleton",
+    surface: SURFACE_KIND.TASK,
+    drawn: DRAWS.SKELETON,
+    before: [STANDS.SHOWN],
+    during: STANDS.SHOWN_TWICE,
+    after: [STANDS.ABSENT],
+    placeholder: SURFACE_PLACEHOLDER.SKELETON,
+  },
+  {
     name: "a skeleton in a kept pane the open brings on screen reads as a skeleton",
     surface: SURFACE_KIND.TASK,
     drawn: DRAWS.SKELETON,
@@ -192,6 +217,7 @@ test.each([
   before: readonly Stands[];
   lead?: number;
   during: Stands;
+  after?: readonly Stands[];
   placeholder: SurfacePlaceholder;
 }[])("$name", (row) => {
   const { surface, drawn, before, during, placeholder } = row;
@@ -219,6 +245,12 @@ test.each([
   assert.ok(page !== undefined);
   tick("lead" in row ? row.lead : undefined);
   standScoped(surface, drawn, during);
+
+  for (const stands of "after" in row ? row.after : []) {
+    tick();
+    standScoped(surface, drawn, stands);
+  }
+
   tick();
   endSurfaceOpen(page, 1);
 

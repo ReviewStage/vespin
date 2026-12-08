@@ -96,6 +96,7 @@ export interface SurfaceOpenDrawn {
 interface PlaceholderRun {
   standing: number;
   since: number;
+  latest: number;
 }
 
 type PlaceholderRuns = Record<DrawnPlaceholder, PlaceholderRun>;
@@ -157,6 +158,7 @@ function placeholderRuns(kind: SurfaceKind): PlaceholderRuns {
   const unseen = (): PlaceholderRun => ({
     standing: 0,
     since: Number.POSITIVE_INFINITY,
+    latest: Number.NEGATIVE_INFINITY,
   });
 
   const runs: PlaceholderRuns = {
@@ -170,9 +172,9 @@ function placeholderRuns(kind: SurfaceKind): PlaceholderRuns {
 }
 
 function shownWithin(run: PlaceholderRun, from: number, endedAt: number): boolean {
-  if (run.since > endedAt) return false;
+  if (run.latest >= from && run.latest <= endedAt) return true;
 
-  return run.since >= from || run.standing > 0;
+  return run.standing > 0 && run.since <= endedAt;
 }
 
 export function placeholderShown(
@@ -185,6 +187,7 @@ export function placeholderShown(
   for (const run of runs) {
     if (run.standing === 0) run.since = now;
 
+    run.latest = now;
     run.standing += 1;
   }
 
