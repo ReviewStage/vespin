@@ -13,8 +13,7 @@ import {
 import { LIVE_READ } from "@repo/features/live-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
-import { act, createElement } from "react";
+import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, test, vi } from "vitest";
 import { fakeActPort } from "../testing/app-bridge.js";
@@ -125,7 +124,7 @@ test("a search over the Inbox kept on the device scores a thread by the words it
   );
 });
 
-test("an open search over the Inbox kept on the device asks again when the kept threads it follows move, so a newly kept message's words count", async () => {
+test("every open search over the Inbox kept on the device asks once again when the device's kept words move, though no kept thread did", async () => {
   const asked: AgentInboxKeptWordsParams[] = [];
   let saying: readonly { readonly threadId: string; readonly said: readonly string[] }[] = [];
 
@@ -139,41 +138,44 @@ test("an open search over the Inbox kept on the device asks again when the kept 
     },
   });
 
-  const keptWith = (rows: readonly InboxItem[]): AppStateSnapshot => ({
+  const keptMoved = (moved: number): AppStateSnapshot => ({
     ...signedInAs(ACCOUNT),
     [LIVE_READ.INBOX_ITEMS]: { rows: { [INBOX_SCOPE_KIND.TASK]: {} }, stored: true },
-    [LIVE_READ.POOL_ROWS]: {
-      [POOL_KIND.INBOX_THREAD]: {
-        [POOL_INDEX.WHOLE]: {
-          [ACCOUNT.id]: { rows: rows.map((item) => ({ ...inboxRowOf(item), taskId: null })) },
-        },
-      },
-    },
+    inboxWordsMoved: moved,
   });
 
-  writeAppState(keptWith([]));
-  const drawn: (KeptSearchWords | undefined)[] = [];
+  writeAppState(keptMoved(0));
+  const drawn: (KeptSearchWords | undefined)[][] = [[], []];
 
-  function Searching(): null {
-    drawn.push(useKeptSearchWords("pager", true));
+  function Searching({ at }: { readonly at: number }): null {
+    drawn[at]?.push(useKeptSearchWords("pager", true));
 
     return null;
   }
 
   root = createRoot(globalThis.document.createElement("div"));
   await act(async () => {
-    root?.render(withQueryClient(createElement(Searching)));
+    root?.render(
+      withQueryClient(
+        createElement(
+          Fragment,
+          null,
+          createElement(Searching, { at: 0 }),
+          createElement(Searching, { at: 1 }),
+        ),
+      ),
+    );
   });
   await settleQueries();
 
   saying = [{ threadId: KEPT.id, said: ["pager"] }];
   await act(async () => {
-    writeAppState(keptWith([KEPT]));
+    writeAppState(keptMoved(1));
   });
   await settleQueries();
 
   assert.deepEqual(
-    { asked: asked.length, kept: drawn.at(-1)?.get(KEPT.id) },
-    { asked: 2, kept: ["pager"] },
+    { asked: asked.length, kept: drawn.map((each) => each.at(-1)?.get(KEPT.id)) },
+    { asked: 2, kept: [["pager"], ["pager"]] },
   );
 });

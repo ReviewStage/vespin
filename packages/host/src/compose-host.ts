@@ -395,6 +395,15 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const memoryWords = keptWordsInMemory();
     const keptWords = local?.words ?? heardWords(() => memoryWords);
 
+    let wordsMoved = 0;
+
+    const wordsUnheard = keptWords.heard(() => {
+      wordsMoved += 1;
+      kernel.emit(GATEWAY_EVENT.INBOX_WORDS_MOVED, carried({ moved: wordsMoved }));
+    });
+
+    yield* Effect.addFinalizer(() => Effect.sync(wordsUnheard));
+
     const switches = syncSwitches();
     const composedKeeping = inboxKeepingOf(local?.keepsInbox ?? KEEPS_INBOX.NEVER, false);
     let inboxKeeping: InboxKeeping = composedKeeping;
