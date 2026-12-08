@@ -4,11 +4,17 @@ import { automationTriggerText } from "@repo/features/automation-list-model";
 import type { AutomationSummary } from "@repo/features/automation-wire";
 import { readerZone } from "@repo/features/date-mention";
 import { DEVICE_PLATFORM_NAME } from "@repo/features/device-platform";
-import { ENTITY_KIND, type EntityKind, entityOfMention } from "@repo/features/entity-kind";
+import {
+  ENTITY_KIND,
+  type EntityKind,
+  entityOfMention,
+  type KnownNames,
+} from "@repo/features/entity-kind";
 import type { InboxItemPlace } from "@repo/features/inbox-attachment-link";
 import { inboxRowOf } from "@repo/features/inbox-digest";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
+import { LIVE_READ } from "@repo/features/live-wire";
 import { machineName, type ThisMac } from "@repo/features/machine-name";
 import type { MentionHolder } from "@repo/features/mention-holder";
 import { MENTION_FROM, MENTION_WIDEN, narrowingQuery } from "@repo/features/mention-kind";
@@ -38,15 +44,17 @@ import {
   offeredAgents,
   offeredTasks,
   offeredThreads,
+  type PlacedPage,
   pageCandidate,
   personCandidate,
+  placedPages,
   pullRequestCandidate,
   serverCandidates,
   skillCandidate,
   taskCandidate,
   threadCandidate,
 } from "@repo/features/mention-offer";
-import type { PageLine } from "@repo/features/page-wire";
+import type { PageLine, PagePlace } from "@repo/features/page-wire";
 import { hitRangesIn, searchHit } from "@repo/features/search-score";
 import { searchTokens } from "@repo/features/search-tokens";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
@@ -62,8 +70,9 @@ import {
   workspaceOfSlug,
 } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppInboxItems } from "@repo/host/app-state";
+import type { AppInboxItems, AppStateSnapshot } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import type { TaskListCollections } from "@repo/host/task-list-following";
 import { SHORTCUT_KEY } from "@repo/settings/shortcuts";
 import {
   BackButton,
@@ -113,7 +122,7 @@ import { EntityGlyph } from "../entities/entity-glyph.js";
 import { entityMark } from "../entities/entity-mark.js";
 import { unreadShown } from "../failure-report.js";
 import { type IntegrationToolsReads, useIntegrationTools } from "../integration-tools.js";
-import { inboxItemsQuery, inboxItemsRetryMutation, useHeld } from "../live-reads.js";
+import { inboxItemsRetryMutation, pagesQuery } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { useWorkspaceDirectory } from "../member-directory.js";
 import { memberRows } from "../member-rows.js";
@@ -144,6 +153,7 @@ import { PageCard } from "./page-card.js";
 import { PullRequestMark } from "./pull-request-mark.js";
 import { skillOption } from "./skill-ref.js";
 import { TaskKey } from "./task-standing.js";
+import { INBOX_ITEMS_REACH, useInboxItems } from "./use-inbox-items.js";
 import { useKnownNames } from "./use-known-names.js";
 import { useServiceTaskSearch } from "./use-service-task-search.js";
 import { MachineGlyph, MachineOwnerFace, useWorkspaceMachines } from "./workspace-machines.js";
@@ -399,18 +409,39 @@ function pullRequestRows(
 }
 
 function pageRows(
-  holder: MentionHolder | undefined,
-  pages: readonly MentionablePage[],
+  pages: readonly PlacedPage<PageLine>[],
   now: number,
   workspace: string,
 ): readonly PanelCandidate[] {
-  if (holder === undefined) return [];
-
-  return pages.map((page) => ({
-    ...pageCandidate(page, holder.taskId, now, workspace),
-    drawn: page.version > 1 ? undefined : <Time at={page.at} now={now} hint={false} />,
-    card: <PageCard place={holder} page={page} />,
+  return pages.map(({ page, place, where }) => ({
+    ...pageCandidate(page, { place, where }, now, workspace),
+    drawn:
+      where !== undefined || page.version > 1 ? undefined : (
+        <Time at={page.at} now={now} hint={false} />
+      ),
+    card: <PageCard place={place} page={page} />,
   }));
+}
+
+const selectPagePool = (state: AppStateSnapshot) => state[LIVE_READ.PAGES];
+
+const selectNoPagePool = (): undefined => undefined;
+
+function pageWhere(
+  place: PagePlace,
+  workspaceId: string,
+  collections: Pick<TaskListCollections, "tasks" | "agents">,
+  known: Pick<KnownNames, "agents">,
+): string | undefined {
+  if ("taskId" in place) {
+    const task = collections.tasks.get(place.taskId);
+
+    return task?.workspaceId === workspaceId ? task.name : undefined;
+  }
+
+  const agent = collections.agents.get(place.agentId);
+
+  return agent?.workspaceId === workspaceId ? known.agents.get(place.agentId) : undefined;
 }
 
 function skillRows(skills: readonly SkillOption[]): readonly PanelCandidate[] {
@@ -789,8 +820,6 @@ export function wordBox(word: ComposerTrigger): WordBoxResult {
   return { left, top, right: left, bottom };
 }
 
-export type MentionablePage = PageLine;
-
 export interface MentionableAgent {
   readonly id: string;
   readonly name: string;
@@ -816,7 +845,6 @@ export type MentionAgentsReader = (
   words: string | undefined,
 ) => Promise<readonly MentionableAgent[]>;
 
-const NO_PAGES: readonly MentionablePage[] = [];
 const NO_AGENTS: readonly MentionableAgent[] = [];
 const NO_PULL_REQUESTS: readonly MentionablePullRequest[] = [];
 
@@ -829,7 +857,6 @@ export interface MentionSource {
   readonly workspaceId?: string | undefined;
   readonly text: () => string;
   readonly askText?: (() => void) | undefined;
-  readonly pages?: readonly MentionablePage[] | undefined;
   readonly agents?: readonly MentionableAgent[] | undefined;
   readonly readAgents?: MentionAgentsReader | undefined;
   readonly pullRequests?: readonly MentionablePullRequest[] | undefined;
@@ -840,6 +867,7 @@ function heldKinds(
   self: string | undefined,
   held: {
     readonly tasks: number;
+    readonly pages: number;
     readonly people: number;
     readonly threads: number;
     readonly automations: number;
@@ -862,7 +890,7 @@ function heldKinds(
     [MENTION_FROM.TASKS, held.tasks > 0],
     [MENTION_FROM.PEOPLE, held.people > 0],
     [MENTION_FROM.DESCRIPTION, taskId !== undefined],
-    [MENTION_FROM.PAGES, holder !== undefined && (source.pages ?? NO_PAGES).length > 0],
+    [MENTION_FROM.PAGES, held.pages > 0],
     [MENTION_FROM.FILES, held.files],
     [MENTION_FROM.THREADS, held.threads > 0],
     [MENTION_FROM.AUTOMATIONS, held.automations > 0],
@@ -1035,10 +1063,10 @@ export function useMentionPicker({
     [open, taskId, tasksWorkspace, workspaceTasks, slug],
   );
 
-  const feedRead = useHeld(inboxItemsQuery());
+  const threadsAsked = open && tasksWorkspace !== undefined;
+  const feedRead = useInboxItems(INBOX_ITEMS_REACH.WHOLE, threadsAsked);
   const feed = { data: heldValue(feedRead) };
   const retryFeed = useMutation(inboxItemsRetryMutation());
-  const threadsAsked = open && tasksWorkspace !== undefined;
 
   const threadRowsOffered = useMemo(
     () =>
@@ -1110,10 +1138,35 @@ export function useMentionPicker({
     ? machineRows(machines.machines, readerId, followerIds, people, thisMac, place)
     : [];
 
+  const ownPages = useMemo(
+    (): PagePlace | undefined =>
+      taskId !== undefined ? { taskId } : self === undefined ? undefined : { agentId: self },
+    [taskId, self],
+  );
+
+  useQuery(pagesQuery(open ? ownPages : undefined));
+  const pagePool = useAppStateSlice(open ? selectPagePool : selectNoPagePool);
+  const known = useKnownNames();
+
+  const { pagesHere, pagesOffered } = useMemo(() => {
+    if (pagePool === undefined || tasksWorkspaceId === undefined) {
+      return { pagesHere: NO_ROWS, pagesOffered: NO_ROWS };
+    }
+
+    const placed = placedPages(pagePool, ownPages, (each) =>
+      pageWhere(each, tasksWorkspaceId, collections, known),
+    );
+
+    const here = pageRows(placed.here, now, slug);
+
+    return { pagesHere: here, pagesOffered: [...here, ...pageRows(placed.elsewhere, now, slug)] };
+  }, [pagePool, ownPages, tasksWorkspaceId, collections, known, now, slug]);
+
   const kinds = open
     ? mentionKinds(
         heldKinds(source, self, {
           tasks: taskRowsOffered.length,
+          pages: pagesOffered.length,
           people: people.length,
           threads: threadRowsOffered.length,
           automations: automationRowsOffered.length,
@@ -1181,8 +1234,6 @@ export function useMentionPicker({
     ? pullRequestRows(source?.pullRequests ?? NO_PULL_REQUESTS)
     : NO_ROWS;
 
-  const pagesOffered = open ? pageRows(holder, source?.pages ?? NO_PAGES, now, slug) : NO_ROWS;
-
   const offered =
     scope === undefined || source === undefined
       ? []
@@ -1197,7 +1248,7 @@ export function useMentionPicker({
                   row.thread.place.taskId === taskId,
               ),
               ...pullRequestsOffered,
-              ...pagesOffered,
+              ...pagesHere,
             ],
             description:
               taskId !== undefined

@@ -66,6 +66,9 @@ const IOS = {
   CHAT_PIN: notYet(
     "Pinning a Manager's chat message is offered on the desktop and the web first; iOS follows as its own task",
   ),
+  DESCRIPTION_DRAFT: notYet(
+    "iOS's description editor opens on the task's body; a draft kept on the device opens in Keep mine and Take theirs on the desktop and the web first",
+  ),
   CUSTOM_MCP_SERVERS: notYet(
     "Members add their own MCP servers from the desktop's and the web's Settings for now",
   ),
@@ -185,6 +188,16 @@ const PANEL_PAGE_FRAME = byDesign("The panel frames a page through the service (
 
 const EVERYWHERE: ClientParityRow = { desktop: YES, web: YES, ios: YES };
 
+const LATER_SCREEN = notYet(
+  "The host follows and writes the account's Later items; the Later screen that offers them comes next",
+);
+
+const NOWHERE_YET: ClientParityRow = {
+  desktop: LATER_SCREEN,
+  web: LATER_SCREEN,
+  ios: LATER_SCREEN,
+};
+
 const panel = (ios: ClientGapCell): ClientParityRow => ({ desktop: YES, web: YES, ios });
 
 const desktopOnly = (web: ClientGapCell, ios: ClientGapCell): ClientParityRow => ({
@@ -276,6 +289,11 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.VIEW_CHOICES_FOLLOW]: EVERYWHERE,
   [PORT_ACT_KIND.VIEW_CHOICES_RETRY]: panel(IOS.VIEW_CHOICES_RETRY),
   [PORT_ACT_KIND.VIEW_CHOICE_WRITE]: EVERYWHERE,
+  [PORT_ACT_KIND.LATER_FOLLOW]: NOWHERE_YET,
+  [PORT_ACT_KIND.LATER_RETRY]: NOWHERE_YET,
+  [PORT_ACT_KIND.LATER_PUT]: NOWHERE_YET,
+  [PORT_ACT_KIND.LATER_CHANGE]: NOWHERE_YET,
+  [PORT_ACT_KIND.LATER_REMOVE]: NOWHERE_YET,
   [PORT_ACT_KIND.MACHINE_ASK_ANSWER]: EVERYWHERE,
   [PORT_ACT_KIND.HOSTS_THIS_MAC_SET]: desktopOnly(
     byDesign("Runs agents on the Mac the app is on, which a tab is not"),
@@ -381,6 +399,8 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AGENTS_INBOX_THREAD_OLDER_SLID]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_INBOX_THREAD_OLDER_FOLLOW]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_INBOX_SEARCH]: EVERYWHERE,
+  [PORT_ACT_KIND.AGENTS_INBOX_KEPT_WORDS]: EVERYWHERE,
+  [PORT_ACT_KIND.AGENTS_INBOX_KEPT_THREAD]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_INBOX_READ_ALL]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_INBOX_ATTACHMENT]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_PICTURE]: EVERYWHERE,
@@ -403,6 +423,11 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.CHAPTERS_REPOSITORY_GENERATE]: EVERYWHERE,
 
   [PORT_ACT_KIND.POOL_ROWS_FOLLOW]: panel(IOS.POOL_ROWS),
+  [PORT_ACT_KIND.POOL_ROWS_RETRY]: panel(IOS.POOL_ROWS),
+  [PORT_ACT_KIND.POOL_THREAD_FOLLOW]: panel(IOS.POOL_ROWS),
+  [PORT_ACT_KIND.POOL_THREAD_RETRY]: panel(IOS.POOL_ROWS),
+  [PORT_ACT_KIND.POOL_THREAD_OLDER]: panel(IOS.POOL_ROWS),
+  [PORT_ACT_KIND.POOL_ROWS_OLDER]: panel(IOS.POOL_ROWS),
 
   [PORT_ACT_KIND.CLI_INSTALL]: desktopOnly(WEB.CLI, IOS.DESKTOP_ONLY),
 
@@ -476,6 +501,8 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.TASKS_SELECT]: panel(IOS.ACTIVE_TASK),
   [PORT_ACT_KIND.TASKS_CLOSE]: panel(IOS.ACTIVE_TASK),
   [PORT_ACT_KIND.TASKS_OFFLINE_REFUSED_CLEAR]: EVERYWHERE,
+  [PORT_ACT_KIND.TASKS_DESCRIPTION_DRAFT_SETTLE]: panel(IOS.DESCRIPTION_DRAFT),
+  [PORT_ACT_KIND.TASKS_DESCRIPTION_DRAFT_KEEP]: panel(IOS.DESCRIPTION_DRAFT),
   [PORT_ACT_KIND.TASKS_START]: EVERYWHERE,
   [PORT_ACT_KIND.TASKS_DELETE]: EVERYWHERE,
   [PORT_ACT_KIND.TASKS_RENAME]: EVERYWHERE,

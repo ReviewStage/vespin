@@ -19,9 +19,6 @@ export interface ThreadReadMark {
   readonly threadId: string;
   readonly readThrough: Date | null;
   readonly markedUnread: boolean;
-  readonly remindAt: Date | null;
-  readonly remindThrough: Date | null;
-  readonly remindMessageId: string | null;
   readonly doneThrough: Date | null;
 }
 
@@ -174,9 +171,6 @@ const findThreadMarks = SqlSchema.findAll({
     threadId: Schema.String,
     readThrough: Schema.NullOr(InstantColumnSchema),
     markedUnread: Schema.Boolean,
-    remindAt: Schema.NullOr(InstantColumnSchema),
-    remindThrough: Schema.NullOr(InstantColumnSchema),
-    remindMessageId: Schema.NullOr(Schema.String),
     doneThrough: Schema.NullOr(InstantColumnSchema),
   }),
   execute: ({ userId, kind, agentIds, threadIds }) =>
@@ -187,9 +181,6 @@ const findThreadMarks = SqlSchema.findAll({
           threadId: threadRead.threadId,
           readThrough: threadRead.readThrough,
           markedUnread: threadRead.markedUnread,
-          remindAt: threadRead.remindAt,
-          remindThrough: threadRead.remindThrough,
-          remindMessageId: threadRead.remindMessageId,
           doneThrough: threadRead.doneThrough,
         })
         .from(threadRead)
@@ -317,9 +308,6 @@ export function readThreadMarks(
         threadId,
         readThrough: own?.readThrough ?? null,
         markedUnread: own?.markedUnread ?? false,
-        remindAt: own?.remindAt ?? null,
-        remindThrough: own?.remindThrough ?? null,
-        remindMessageId: own?.remindMessageId ?? null,
         doneThrough: own?.doneThrough ?? null,
       };
     });

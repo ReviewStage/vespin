@@ -119,6 +119,7 @@ export type TranscriptNowAnswer = typeof transcriptNowAnswerSchema.Type;
 export const LIVE_READ = {
   ACCOUNT_PREFERENCES: "accountPreferences",
   VIEW_CHOICES: "viewChoices",
+  LATER: "later",
   ALLOWED_COMMANDS: "allowedCommands",
   AGENT_ORIGINS: "agentOrigins",
   AGENT_TURN_CHANGES: "agentTurnChanges",
@@ -191,6 +192,7 @@ export const LIVE_READ = {
   AUTOMATION_RUNS: "automationRuns",
   HELD_TASK: "heldTask",
   POOL_ROWS: "poolRows",
+  POOL_THREAD: "poolThread",
 } as const;
 
 export type LiveRead = (typeof LIVE_READ)[keyof typeof LIVE_READ];

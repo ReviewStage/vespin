@@ -11,6 +11,9 @@ type SurfaceFamily = (typeof SURFACE_FAMILY)[keyof typeof SURFACE_FAMILY];
 
 export const SURFACE_KIND = {
   TRANSCRIPT: "transcript",
+  CHAT: "chat",
+  THREAD: "thread",
+  INBOX: "inbox",
 } as const;
 
 export type SurfaceKind = (typeof SURFACE_KIND)[keyof typeof SURFACE_KIND];
@@ -52,15 +55,6 @@ export const SURFACE_OPEN_ATTRIBUTE = {
   VISITED: "surface.visited",
 } as const;
 
-const FAMILY_SWITCHED_ON = {
-  [SURFACE_FAMILY.MESSAGES]: false,
-  [SURFACE_FAMILY.TRANSCRIPTS]: false,
-  [SURFACE_FAMILY.TASKS]: false,
-  [SURFACE_FAMILY.AUTOMATIONS]: false,
-  [SURFACE_FAMILY.WORKSPACE]: false,
-  [SURFACE_FAMILY.REPOSITORIES]: false,
-} as const satisfies Record<SurfaceFamily, boolean>;
-
 export interface SurfaceOpenStart {
   readonly family: SurfaceFamily;
   readonly kind: SurfaceKind;
@@ -68,6 +62,7 @@ export interface SurfaceOpenStart {
   readonly heldNewest: boolean;
   readonly placeholder: SurfacePlaceholder;
   readonly visited: boolean;
+  readonly switched: boolean;
 }
 
 export interface SurfaceOpenAttributes {
@@ -104,7 +99,7 @@ export function surfaceOpenAttributes(
     [SURFACE_OPEN_ATTRIBUTE.SOURCE]: surfaceSource(start),
     [SURFACE_OPEN_ATTRIBUTE.ROWS]: drawn.rows,
     [SURFACE_OPEN_ATTRIBUTE.COLD]: drawn.cold,
-    [SURFACE_OPEN_ATTRIBUTE.SWITCH]: FAMILY_SWITCHED_ON[start.family],
+    [SURFACE_OPEN_ATTRIBUTE.SWITCH]: start.switched,
     [SURFACE_OPEN_ATTRIBUTE.PLATFORM]: drawn.platform,
     [SURFACE_OPEN_ATTRIBUTE.PLACEHOLDER]: start.placeholder,
     [SURFACE_OPEN_ATTRIBUTE.VISITED]: start.visited,

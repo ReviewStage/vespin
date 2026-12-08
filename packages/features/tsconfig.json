@@ -12,6 +12,9 @@
       "path": "../runtime"
     },
     {
+      "path": "../sync"
+    },
+    {
       "path": "../wire"
     }
   ]

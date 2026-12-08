@@ -39,6 +39,7 @@ export {
 
 export {
   KEEPS_INBOX,
+  keepsInboxOf,
   type LocalQueues,
   LocalStoreBackend,
   type LocalStoreBackendSeam,
@@ -83,6 +84,7 @@ export {
   MirrorPlatform,
   type MirrorPlatformSeam,
   PlatformLoopStalls,
+  PlatformMemoryWarnings,
   PlatformRenewalWindow,
   PlatformScreensInProcess,
   PlatformTokenVault,

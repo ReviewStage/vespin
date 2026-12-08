@@ -805,16 +805,27 @@ export function DesktopShell({
 
   const taskRows = useTaskListRows(tasks.typedNames);
 
-  const chipCards = useMemo(
-    () => ({
+  const { onShowAgent, onSelect, me, workspaces, typedNames } = tasks;
+  const cardModels = tasks.agents.models;
+
+  const chipCards = useMemo(() => {
+    const carded = {
+      onShowAgent,
+      onSelect,
+      me,
+      workspaces,
+      typedNames,
+      agents: { models: cardModels },
+    };
+
+    return {
       taskCard: (taskId: string, now: number, focus: TaskFocus | undefined) => {
         const task = taskRows.task(taskId);
 
-        return task === undefined ? undefined : homeTaskCardOf(tasks, task, now, focus);
+        return task === undefined ? undefined : homeTaskCardOf(carded, task, now, focus);
       },
-    }),
-    [tasks, taskRows],
-  );
+    };
+  }, [onShowAgent, onSelect, me, workspaces, typedNames, cardModels, taskRows]);
 
   const { onSignOut } = settings;
 

@@ -10,10 +10,15 @@ import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
 import { threadRead } from "@repo/database/schemas/thread-read";
 import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { AGENT_KIND } from "@repo/features/agent-wire";
-import { and, eq, exists, isNull, type SQL, type SQLWrapper, sql } from "drizzle-orm";
+import { and, eq, exists, isNull, or, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { alias, type SelectedFields } from "drizzle-orm/pg-core";
 import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
+import {
+  laterReminderOf,
+  type ReminderColumns,
+  type ThreadMessages,
+} from "../later/later-reminders.js";
 import { outerJoined } from "../live/live-read-binding.js";
 import { settlesAsk } from "../live/manager-chat-rows.js";
 import { askedOrAnsweredBy, type InboxStoreEffect, markInboxRead } from "./inbox-store.js";
@@ -82,6 +87,16 @@ export function threadMentionsUnreadFor(userId: string): SQL<boolean> {
   return sql<boolean>`coalesce(bool_or(${THREAD_REPLY.createdAt} > ${past} and ${THREAD_REPLY.authorUserId} is distinct from ${userId} and strpos(${THREAD_REPLY.text}, ${mention}) > 0), false)`;
 }
 
+const OF_THREAD: ThreadMessages = (message) =>
+  and(
+    eq(message.agentId, THREAD_ROOT.agentId),
+    or(eq(message.chatId, THREAD_ROOT.id), eq(message.threadRoot, THREAD_ROOT.id)),
+  );
+
+export function threadReminderFor(userId: string): ReminderColumns {
+  return laterReminderOf(userId, OF_THREAD);
+}
+
 export const THREAD_COLUMNS = {
   root: THREAD_ROOT,
   reply: THREAD_REPLY,
@@ -135,9 +150,6 @@ function threadsReadBy(userId: string, selection: SelectedFields, narrowed: SQL 
       agentTable.id,
       threadRead.readThrough,
       threadRead.markedUnread,
-      threadRead.remindAt,
-      threadRead.remindThrough,
-      threadRead.remindMessageId,
       threadRead.doneThrough,
     );
 }

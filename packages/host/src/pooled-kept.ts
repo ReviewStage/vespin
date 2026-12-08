@@ -7,7 +7,7 @@ import {
   type RowCollection,
   type RowKind,
 } from "@repo/sync";
-import { Cause, Effect, type Order, Scope, Semaphore } from "effect";
+import { Cause, Effect, type Order, type Scope, Semaphore } from "effect";
 import type { HeldKeeping, HeldKept } from "./held-kept.js";
 
 export function pooledOrElse(
@@ -82,40 +82,24 @@ interface PooledSet<Key, Row extends object, Change, Line> {
   ) => Effect.Effect<readonly Row[]>;
 }
 
-interface Stood<Row extends object, Change> {
+export interface Stood<Row extends object, Change> {
   readonly collection: RowCollection<Row, string>;
   readonly rows: HeldRows<Row, Change>;
 }
 
-function standingOn<Row extends object, Change>(
+export function ownedRows<Row extends object, Change>(
   pool: EntityPool,
   kind: RowKind<Row, Change>,
-): Effect.Effect<Effect.Effect<Stood<Row, Change>>, never, Scope.Scope> {
+): Effect.Effect<Stood<Row, Change>, never, Scope.Scope> {
   return Effect.gen(function* () {
-    const scope = yield* Effect.scope;
-    const turns = yield* Semaphore.make(1);
-    let stood: Stood<Row, Change> | undefined;
+    const rows = yield* pool.stand(kind, {
+      redraw: () => Effect.void,
+      confirmation: () => undefined,
+      kept: ephemeral(NOT_KEPT.POOL),
+      owns: true,
+    });
 
-    return turns.withPermits(1)(
-      Effect.gen(function* () {
-        const collection = yield* pool.collection(kind);
-
-        if (stood?.collection === collection) return stood;
-
-        const rows = yield* Scope.provide(scope)(
-          pool.stand(kind, {
-            redraw: () => Effect.void,
-            confirmation: () => undefined,
-            kept: ephemeral(NOT_KEPT.POOL),
-            owns: true,
-          }),
-        );
-
-        stood = { collection, rows };
-
-        return stood;
-      }),
-    );
+    return { collection: yield* pool.collection(kind), rows };
   });
 }
 
@@ -135,14 +119,10 @@ export function pooledSets<Key, Row extends object, Change, Line>(
   kept: HeldKeeping<Key, readonly Line[]>,
 ): Effect.Effect<HeldKept<Key, readonly Line[]>, never, Scope.Scope> {
   return Effect.gen(function* () {
-    const standing = yield* standingOn(pool, set.kind);
     const writes = yield* Semaphore.make(1);
     const orElse = pooledOrElse(set.unread);
     const beside = besideOf(kept);
     const onDisk = () => pool.standing(set.kind)?.onDisk === true;
-
-    const onDiskOf = (key: Key) =>
-      Effect.flatMap(standing, ({ collection }) => set.onDisk(collection, key));
 
     const goneOf = (found: readonly Row[], held: readonly Row[]) => {
       const kept = new Set(held.map((row) => set.kind.key(row)));
@@ -151,36 +131,41 @@ export function pooledSets<Key, Row extends object, Change, Line>(
     };
 
     const pooled = (key: Key) =>
-      Effect.gen(function* () {
-        yield* standing;
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { collection } = yield* ownedRows(pool, set.kind);
 
-        if (!onDisk()) return undefined;
-        const found = yield* onDiskOf(key);
+          if (!onDisk()) return undefined;
+          const found = yield* set.onDisk(collection, key);
 
-        return found.length === 0 ? undefined : found.toSorted(set.order).map(set.line);
-      });
+          return found.length === 0 ? undefined : found.toSorted(set.order).map(set.line);
+        }),
+      );
 
     const pooledKeep = (key: Key, lines: readonly Line[]) =>
-      Effect.gen(function* () {
-        const { rows } = yield* standing;
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { collection, rows } = yield* ownedRows(pool, set.kind);
 
-        if (!onDisk()) return yield* beside.keep(key, lines);
-        const found = yield* onDiskOf(key);
-        const stored = (set.latest?.(key) ?? lines).map((line) => set.stored(key, line));
-        yield* rows.answer(stored, { gone: goneOf(found, stored) });
-        yield* beside.forget(key);
-      });
+          if (!onDisk()) return yield* beside.keep(key, lines);
+          const found = yield* set.onDisk(collection, key);
+          const stored = (set.latest?.(key) ?? lines).map((line) => set.stored(key, line));
+          yield* rows.answer(stored, { gone: goneOf(found, stored) });
+          yield* beside.forget(key);
+        }),
+      );
 
     const pooledForget = (key: Key) =>
-      Effect.gen(function* () {
-        const { rows } = yield* standing;
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { collection, rows } = yield* ownedRows(pool, set.kind);
 
-        if (!onDisk()) return;
-        const { collection } = yield* standing;
-        const gone = goneOf(yield* (set.owned ?? set.onDisk)(collection, key), []);
+          if (!onDisk()) return;
+          const gone = goneOf(yield* (set.owned ?? set.onDisk)(collection, key), []);
 
-        if (gone.length > 0) yield* rows.answer([], { gone });
-      });
+          if (gone.length > 0) yield* rows.answer([], { gone });
+        }),
+      );
 
     return {
       loaded: (key) =>

@@ -1,11 +1,13 @@
 import type { DescriptionCommentAnchors } from "@repo/features/description-comment-wire";
 import type { DescriptionEditRequest } from "@repo/features/description-edit";
 import {
+  backToSent,
   DOCUMENT_EDITOR_STATE,
   type DocumentEditor,
   editorAnswered,
   editorCloseAsked,
   editorCloses,
+  editorKeptAside,
   editorKeptMine,
   editorLeft,
   editorOpened,
@@ -17,16 +19,19 @@ import {
   editorTyped,
   leavingSave,
   pendingSave,
+  waitingWords,
 } from "@repo/features/description-edit-model";
 import { type ConflictWords, KEEP_MINE } from "@repo/features/description-edit-words";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { TasksEditAnswer } from "@repo/features/tasks-view";
 import { VERB } from "@repo/features/words";
+import { ACT_KIND } from "@repo/host/acts";
 import { STATUS_TONE, useWait } from "@repo/ui";
-import { MutationObserver, useQuery, useQueryClient } from "@tanstack/react-query";
+import { MutationObserver, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createStore, type Store, useCreateStore, useSelector } from "@tanstack/react-store";
 import { Duration, Effect } from "effect";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { actMutation, pressMutation } from "../act-mutations.js";
 import type {
   DescriptionEditorPlacement,
   EditorHistory,
@@ -42,6 +47,7 @@ import {
 } from "../use-app-state.js";
 import type { DescriptionEditMutation } from "./description-edit-mutation.js";
 import { conflictWords, type EditPlace } from "./edit-ref.js";
+import { useDescriptionDraft } from "./use-description-draft.js";
 
 const SAVE_PAUSE = Duration.seconds(1);
 
@@ -274,6 +280,50 @@ export function useDescriptionEditing(
   const pausedAt = useSelector(pausedOn);
   const latest = useRef(editor);
   latest.current = editor;
+  const deviceDraft = useDescriptionDraft(taskId);
+
+  const { mutate: settleDraft } = useMutation(
+    pressMutation(ACT_KIND.TASKS_DESCRIPTION_DRAFT_SETTLE),
+  );
+
+  const takesUp = useRef(true);
+  const settlesOnSave = useRef<string | undefined>(undefined);
+  const keptWaiting = useRef<string | undefined>(undefined);
+
+  const { mutate: keepWords } = useMutation(pressMutation(ACT_KIND.TASKS_DESCRIPTION_DRAFT_KEEP));
+
+  const letGoKept = () => {
+    const kept = keptWaiting.current;
+
+    if (kept === undefined) return;
+    keptWaiting.current = undefined;
+    settleDraft({ taskId, draft: kept });
+  };
+
+  const keptWhileWaiting = (held: DocumentEditor) => {
+    const waiting = waitingWords(held);
+
+    if (waiting === undefined) {
+      if (backToSent(held)) letGoKept();
+
+      return;
+    }
+
+    const words = waiting.description.value;
+
+    if (keptWaiting.current === words) return;
+    keptWaiting.current = words;
+
+    keepWords(
+      { taskId, edit: waiting },
+      {
+        onSettled: (kept) => {
+          if (kept !== true && keptWaiting.current === words) keptWaiting.current = undefined;
+        },
+      },
+    );
+  };
+
   const stamp = useRef(0);
   const opening = useRef(0);
   const flight = useRef<Promise<TasksEditAnswer> | undefined>(undefined);
@@ -288,10 +338,14 @@ export function useDescriptionEditing(
     const held = latest.current;
 
     if (held === undefined || !sameAccount(signedInNow(), wroteAs.current)) return;
+    keptWhileWaiting(held);
     const request = pendingSave(held);
 
     if (request === undefined) return;
     const sentFrom = opening.current;
+    const settles = settlesOnSave.current;
+    const superseded = keptWaiting.current;
+    keptWaiting.current = undefined;
 
     const landed = (next: (now: DocumentEditor) => DocumentEditor) =>
       setEditor((now) => (now !== undefined && opening.current === sentFrom ? next(now) : now));
@@ -303,9 +357,28 @@ export function useDescriptionEditing(
       (answered) => {
         landed((now) => editorAnswered(now, answered));
 
-        if ("saved" in answered && opening.current === sentFrom) setSaves((count) => count + 1);
+        if (opening.current !== sentFrom) return;
+
+        if (!("saved" in answered)) {
+          keptWaiting.current ??= superseded;
+
+          return;
+        }
+
+        setSaves((count) => count + 1);
+
+        if (superseded !== undefined) settleDraft({ taskId, draft: superseded });
+
+        if (settles === undefined) return;
+
+        if (settlesOnSave.current === settles) settlesOnSave.current = undefined;
+        settleDraft({ taskId, draft: settles });
       },
-      (refused: Error) => landed((now) => editorRefused(now, refused.message)),
+      (refused: Error) => {
+        landed((now) => editorRefused(now, refused.message));
+
+        if (opening.current === sentFrom) keptWaiting.current ??= superseded;
+      },
     );
   };
 
@@ -366,6 +439,13 @@ export function useDescriptionEditing(
     if (pausedAt === stamp.current) send();
   });
 
+  const shownDraft = () =>
+    deviceDraft !== undefined &&
+    latest.current?.state.kind === DOCUMENT_EDITOR_STATE.CONFLICT &&
+    latest.current.draft === deviceDraft.draft
+      ? deviceDraft.draft
+      : undefined;
+
   useEffect(() => {
     if (editor === undefined || !editor.closing) return;
 
@@ -385,6 +465,9 @@ export function useDescriptionEditing(
     setCursor(undefined);
     setClosedWith(undefined);
     setStep(undefined);
+    takesUp.current = kept === undefined;
+    settlesOnSave.current = undefined;
+    keptWaiting.current = undefined;
 
     return () => {
       heldWords.current?.();
@@ -408,6 +491,21 @@ export function useDescriptionEditing(
         return;
       }
 
+      const waiting = waitingWords(held);
+      const kept = keptWaiting.current;
+
+      if (waiting !== undefined && sameAccount(signedInNow(), wroteAs.current)) {
+        new MutationObserver(
+          queryClient,
+          actMutation(ACT_KIND.TASKS_DESCRIPTION_DRAFT_KEEP),
+        ).mutate({ taskId, edit: waiting });
+      } else if (kept !== undefined && backToSent(held)) {
+        new MutationObserver(
+          queryClient,
+          actMutation(ACT_KIND.TASKS_DESCRIPTION_DRAFT_SETTLE),
+        ).mutate({ taskId, draft: kept });
+      }
+
       const saving = Symbol(taskId);
       mark(savingLeftStore, saving, true);
       flight.current?.then(
@@ -417,10 +515,28 @@ export function useDescriptionEditing(
     };
   }, [taskId]);
 
+  useEffect(() => {
+    if (deviceDraft === undefined || !takesUp.current) return;
+
+    if (text === undefined || latest.current !== undefined) return;
+    takesUp.current = false;
+    opening.current += 1;
+    wroteAs.current = signedInNow();
+    latest.current = editorKeptAside({
+      draft: deviceDraft.draft,
+      base: deviceDraft.base,
+      ...(deviceDraft.anchors !== undefined && { anchors: deviceDraft.anchors }),
+      current: text,
+      ...(deviceDraft.by !== undefined && text === deviceDraft.current && { by: deviceDraft.by }),
+    });
+    setEditor(latest.current);
+  });
+
   const open = (place?: DescriptionEditorPlacement) => {
     if (text === undefined) return;
 
     if (editor !== undefined && !editorCloses(editorCloseAsked(editor))) return;
+    takesUp.current = false;
     opening.current += 1;
     wroteAs.current = signedInNow();
     setEditor(editorOpened(text));
@@ -465,8 +581,17 @@ export function useDescriptionEditing(
       latest.current = editorRebased(latest.current, base, words);
       setEditor(latest.current);
     },
-    keepMine: () => changed(editorKeptMine),
-    takeTheirs: () => setEditor((now) => (now === undefined ? now : editorTookTheirs(now))),
+    keepMine: () => {
+      settlesOnSave.current = shownDraft();
+      changed(editorKeptMine);
+    },
+    takeTheirs: () => {
+      const shown = shownDraft();
+
+      if (shown !== undefined) settleDraft({ taskId, draft: shown });
+      letGoKept();
+      setEditor((now) => (now === undefined ? now : editorTookTheirs(now)));
+    },
     conflict:
       editor?.state.kind === DOCUMENT_EDITOR_STATE.CONFLICT
         ? conflictWords(editor.state.by, place)

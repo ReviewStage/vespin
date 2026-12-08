@@ -14,6 +14,7 @@ import {
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { saveDescriptionText, updateTask } from "@repo/database/models/task-store";
 import { agentTable } from "@repo/database/schemas/agent";
+import { inboxItem } from "@repo/database/schemas/inbox";
 import { getTestDB, joinWorkspace, startTask } from "@repo/database/testing";
 import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH } from "@repo/features";
 import { accountInboxAnswerSchema } from "@repo/features/account-inbox-wire";
@@ -39,10 +40,12 @@ import {
   inboxTakenBackSchema,
 } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import { READ_MARK } from "@repo/features/read-mark";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import type { WireBoundaryInput } from "@repo/wire";
 import { eq } from "drizzle-orm";
-import { Clock, DateTime, Effect, Option, Result } from "effect";
+import { Clock, DateTime, Duration, Effect, Option, Result } from "effect";
+import { TestClock } from "effect/testing";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { InboxTitleModelOf } from "../inbox/inbox-procedures.js";
 import { answerInboxAsk, postInboxThread } from "../inbox/inbox-store.js";
@@ -54,6 +57,7 @@ import {
   INBOX_CLOSE,
   INBOX_ITEM,
   INBOX_ITEM_READ,
+  INBOX_ITEM_READ_MARK,
   INBOX_ITEM_TAKE_BACK,
   INBOX_MESSAGES,
   INBOX_READ,
@@ -326,6 +330,100 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         assert.deepEqual(readAnswer(inboxReadAllSchema, HOSTED_HTTP_STATUS.OK, yield* all({})), {
           marked: 0,
         });
+      }),
+  );
+
+  it.effect(
+    "a member marks a thread unread from one of its messages, so it reads unread from that message on and read before it, and a message outside the thread or an outsider is refused",
+    () =>
+      Effect.gen(function* () {
+        const { owner, other, ask, post, read, message } = yield* openInbox();
+        const asked = yield* post(QUESTION);
+        assert.ok(Result.isSuccess(asked));
+        const elsewhere = yield* post({ ...QUESTION, key: "elsewhere", title: "Elsewhere" });
+        assert.ok(Result.isSuccess(elsewhere));
+        const { id } = asked.success;
+
+        for (const text of ["First thought.", "Second thought."]) {
+          yield* TestClock.adjust(Duration.minutes(1));
+          yield* message(id, { text, clientKey: randomUUID(), attachments: [] });
+        }
+
+        const item = () =>
+          Effect.map(
+            read(),
+            (page) => page.items.find((each) => each.id === id) ?? assert.fail("no item"),
+          );
+
+        const thread = (yield* item()).thread ?? [];
+        const [question, first, second] = thread;
+        assert.ok(question !== undefined && first !== undefined && second !== undefined);
+        assert.equal((yield* item()).unread, false, "a member's own messages leave it read");
+
+        const mark = (body: WireBoundaryInput, bearer = owner) =>
+          ask(request(INBOX_ITEM_READ_MARK, bearer, { method: "PUT", id, body }));
+
+        const { txid, ...marked } = readAnswer(
+          inboxReadStateSchema,
+          HOSTED_HTTP_STATUS.OK,
+          yield* mark({ readMark: READ_MARK.UNREAD, unreadFrom: first.id }),
+        );
+
+        assert.deepEqual(marked, { id, unread: true });
+        assert.match(txid ?? "", /^\d+$/u);
+        assert.deepEqual(
+          readAnswer(
+            inboxReadStateSchema,
+            HOSTED_HTTP_STATUS.OK,
+            yield* mark({ readMark: READ_MARK.UNREAD, unreadFrom: first.id }),
+          ),
+          { id, unread: true },
+          "the same mark again writes nothing, so it names no transaction to wait on",
+        );
+
+        const unreadFrom = yield* item();
+        const through = unreadFrom.readThrough ?? assert.fail("no read mark");
+        assert.equal(unreadFrom.unread, true);
+        assert.deepEqual(
+          thread.filter((each) => each.createdAt > through).map((each) => each.id),
+          [first.id, second.id],
+        );
+
+        assert.deepEqual(
+          yield* mark({ readMark: READ_MARK.UNREAD, unreadFrom: elsewhere.success.id }),
+          refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND),
+          "a message of another thread is not this thread's",
+        );
+        assert.deepEqual(
+          yield* mark({ readMark: READ_MARK.UNREAD, unreadFrom: first.id }, other),
+          refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND),
+          "an account outside the workspace reaches no item",
+        );
+        assert.equal((yield* item()).readThrough, through, "a refusal moves no mark");
+
+        const db = yield* Database;
+        yield* db
+          .update(inboxItem)
+          .set({ readThrough: new Date(elsewhere.success.updatedAt) })
+          .where(eq(inboxItem.id, elsewhere.success.id));
+        yield* ask(request(INBOX_ITEM_READ, owner, { method: "DELETE", id: elsewhere.success.id }));
+        const wholeUnread = (yield* read()).items.find((each) => each.id === elsewhere.success.id);
+        assert.deepEqual(
+          [wholeUnread?.unread, wholeUnread?.readThrough],
+          [true, undefined],
+          "a thread marked unread whole carries no mark of the item's shared one",
+        );
+
+        yield* mark({ readMark: READ_MARK.SEEN });
+        const seen = yield* item();
+        assert.deepEqual(
+          [seen.unread, seen.readThrough],
+          [true, seen.updatedAt],
+          "seen moves the mark past every message but keeps it marked unread",
+        );
+
+        yield* mark({ readMark: READ_MARK.READ });
+        assert.equal((yield* item()).unread, false);
       }),
   );
 

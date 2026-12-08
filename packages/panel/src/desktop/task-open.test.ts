@@ -372,6 +372,56 @@ test("a link to a Manager's page opened from elsewhere opens the page beside the
   assert.deepEqual(tab.control().sidePanel.tab, pageTab(pageId));
 });
 
+test("a page chosen in a Manager's side panel stands on the Manager", async () => {
+  const manager = { ...AGENT, id: "9d2b7b50-4e3f-4e9c-9c77-7a5d8b3f4c32", taskId: null };
+  const pageId = "2b8d4f6a-0c1e-4d3b-9a5f-7e9c1b3d5f7a";
+
+  const page = {
+    id: pageId,
+    title: "Release plan",
+    version: 1,
+    at: 1,
+    shownBy: { kind: PAGE_SHOWER.AGENT, agentId: manager.id },
+  };
+
+  handState(
+    {},
+    {
+      tasks: LISTED,
+      [LIVE_READ.PAGES]: {
+        [PAGE_OWNER.TASK]: {},
+        [PAGE_OWNER.AGENT]: { [manager.id]: { rows: [page] } },
+      },
+    },
+  );
+
+  fakeActPort({
+    ...fakeActPortCalls(),
+    [ACT_KIND.AGENTS_PAGE]: () =>
+      Promise.resolve({
+        agent: {
+          ...manager,
+          automationId: null,
+          workspaceId: PERSONAL.id,
+          repository: null,
+          kind: AGENT_KIND.MANAGER,
+        },
+      }),
+  });
+
+  const tab = mountTab();
+  await settle();
+  act(() => tab.control().agentView.onOpen(manager.id));
+  await settle();
+  act(() => tab.control().sidePanel.onChoose(pageTab(pageId)));
+  await settle();
+
+  assert.deepEqual(
+    tab.control().sidePanel.pages.map((each) => each.place),
+    [{ agentId: manager.id }],
+  );
+});
+
 test("a link to a task's page opened from elsewhere opens the page beside the task, off the details it was left on", async () => {
   const pageId = "4c6e8a0b-2d4f-4a6b-8c0d-1e3f5a7b9c2d";
   const listedAgent = { ...AGENT, taskId: "alerts", workspaceId: ACME.id, repository: null };

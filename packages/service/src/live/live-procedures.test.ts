@@ -6,8 +6,12 @@ import { Database } from "@repo/database/core/query";
 import { addSound } from "@repo/database/models/account-sounds";
 import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { beginAgentBoot } from "@repo/database/models/agent-boot-store";
-import { pointBrowserTab, upsertBrowserTab } from "@repo/database/models/agent-browser-tabs";
-import { followAgent } from "@repo/database/models/agent-follower-store";
+import {
+  closeBrowserTab,
+  pointBrowserTab,
+  upsertBrowserTab,
+} from "@repo/database/models/agent-browser-tabs";
+import { followAgent, unfollowAgent } from "@repo/database/models/agent-follower-store";
 import { createAgent, renameAgent } from "@repo/database/models/agent-store";
 import {
   actOnDescriptionCommentThread,
@@ -15,6 +19,7 @@ import {
   type DescriptionCommentOutcome,
   startDescriptionCommentThread,
 } from "@repo/database/models/description-comments";
+import { registerDevice } from "@repo/database/models/device-store";
 import {
   notePullRequestsMoved,
   PULL_REQUEST_MOVE,
@@ -33,7 +38,11 @@ import {
   linkIntegrationInstallation,
   markIntegrationInstallationDeleted,
 } from "@repo/database/models/integration-installation-store";
-import { queueMachineCommand } from "@repo/database/models/machine-command-store";
+import { postMachineAsk } from "@repo/database/models/machine-command-ask-store";
+import {
+  claimMachineCommand,
+  queueMachineCommand,
+} from "@repo/database/models/machine-command-store";
 import { writeManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import { reactManagerChat } from "@repo/database/models/manager-chat-reactions";
 import { rememberMemory } from "@repo/database/models/memory-store";
@@ -58,6 +67,7 @@ import { setWorkspaceSandboxVcpus } from "@repo/database/models/workspace-sandbo
 import { ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
 import { accountViewChoice } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
+import { agentBrowserTab } from "@repo/database/schemas/agent-browser-tab";
 import { attachment } from "@repo/database/schemas/attachment";
 import { member, user } from "@repo/database/schemas/auth";
 import { descriptionRevision } from "@repo/database/schemas/description-revision";
@@ -67,11 +77,17 @@ import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { repositoryPin } from "@repo/database/schemas/repository-pin";
 import { turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
+import { taskBlock } from "@repo/database/schemas/task-block";
 import { taskSection } from "@repo/database/schemas/task-section";
-import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
+import {
+  CONVERSATION_RUNTIME,
+  INBOX_ATTACHMENT_KIND,
+  SLACK_THREAD_ORIGIN,
+} from "@repo/database/storage-vocabulary";
 import { inboxItemSync } from "@repo/database/sync/tables";
 import {
   acceptInvitation,
+  DEVICE_LAYOUT,
   fakeWorkspaceSeams,
   getTestDB,
   joinWorkspace,
@@ -95,7 +111,7 @@ import { AGENT_TRANSCRIPT_READ } from "@repo/features/agent-transcript-live";
 import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
 import { AUTOMATION_FIRING } from "@repo/features/automation-wire";
 import { BROWSER_CURSOR_KIND } from "@repo/features/browser-agent-actions";
-import { TASK_BROWSER_TABS_READ } from "@repo/features/browser-tabs-live";
+import { AGENT_BROWSER_TABS_READ, TASK_BROWSER_TABS_READ } from "@repo/features/browser-tabs-live";
 import { CHAPTERS_MODEL } from "@repo/features/chapters-model-choice";
 import { CLIENT_HEADER } from "@repo/features/client-identity";
 import { TASK_COMMENTS_READ } from "@repo/features/description-comment-live";
@@ -108,7 +124,7 @@ import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { HOSTS_READ, hostsOfLiveRows } from "@repo/features/host-live";
 import { HOST_PAIRING_POLL_STATUS } from "@repo/features/host-wire";
 import { INBOX_ITEMS_READ, INBOX_THREAD_READ, TASK_INBOX_READ } from "@repo/features/inbox-live";
-import { INBOX_ASK } from "@repo/features/inbox-wire";
+import { INBOX_ASK, INBOX_STATUS } from "@repo/features/inbox-wire";
 import {
   INSTALLED_SKILLS_READ,
   installedSkillsOfLiveRows,
@@ -126,6 +142,7 @@ import {
   liveDigestOf,
   type SealedLiveQueryWire,
 } from "@repo/features/live-wire";
+import { MACHINE_ASKS_READ } from "@repo/features/machine-ask-live";
 import {
   MACHINE_COMMANDS_READ,
   machineCommandsOfLiveRows,
@@ -157,10 +174,16 @@ import {
 import { SIDEBAR_READ } from "@repo/features/sidebar-live";
 import { SOUND_CLIP_SLOT, SOUND_CLIP_TYPE } from "@repo/features/sound-clip-wire";
 import { TASK_HISTORY_READ } from "@repo/features/task-history-live";
-import { TASK_LIST_READ } from "@repo/features/task-list-live";
+import {
+  PERSON_PAGE_READ,
+  TASK_LIST_READ,
+  TASK_PAGE_READ,
+  TASK_RELATIONS_READ,
+  TASK_ROWS_READ,
+} from "@repo/features/task-list-live";
 import { AGENT_PAGES_READ, TASK_PAGES_READ } from "@repo/features/task-pages-live";
 import { TASK_RECORD_READ } from "@repo/features/task-record-live";
-import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
+import { DESCRIPTION_ACTOR, TASK_STATUS } from "@repo/features/task-wire";
 import { TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
 import { VIEW_CHOICES_READ } from "@repo/features/view-choice-live";
 import { VIEW_CHOICE_KEY, type ViewChoiceKey } from "@repo/features/view-choice-wire";
@@ -202,6 +225,7 @@ import { TestClock } from "effect/testing";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
+  closeInboxItemAsMember,
   markInboxItemRead,
   postInboxMessage,
   postInboxThread,
@@ -3464,6 +3488,299 @@ it.layer(getTestDB())("the task family's reads in delta mode", (it) => {
         );
       }),
   );
+
+  const pastOf = (part: SealedLiveQueryWire | undefined) =>
+    part?.sync?.next ?? assert.fail("no sync id");
+
+  const movedOf = (part: SealedLiveQueryWire | undefined) => ({
+    rows: keysOf(part, "id"),
+    gone: [...(part?.gone ?? [])].toSorted(),
+  });
+
+  it.effect(
+    "an agent's set read past its sync id answers the task the agent moved to and the task it left as gone",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const left = yield* startTask(dana, { name: "Teammate invitations" });
+        const joined = yield* startTask(dana, { name: "Billing" });
+        const agentId = yield* openTaskAgent(dana, left.workspaceId, left.id);
+        const path = `/api/live/task-rows?id=${agentId}`;
+        const before = yield* askParts(TASK_ROWS_READ, dana, path, "");
+        assert.deepEqual(keysOf(before.tasks, "id"), [left.id]);
+
+        const db = yield* Database;
+        yield* db.update(agentTable).set({ taskId: joined.id }).where(eq(agentTable.id, agentId));
+        const moved = yield* askParts(TASK_ROWS_READ, dana, path, pastOf(before.tasks));
+
+        assert.deepEqual(
+          [movedOf(moved.tasks).rows, movedOf(moved.tasks).gone.includes(left.id)],
+          [[joined.id], true],
+        );
+        assert.deepEqual(keysOf(moved.agents, "id"), [agentId]);
+      }),
+  );
+
+  it.effect(
+    "a task's relations past its sync id answer a blocker and a child that joined without their rows naming the task, and a blocker unlinked as gone",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const subject = yield* startTask(dana, { name: "Teammate invitations" });
+        const blocker = yield* startTask(dana, { name: "Billing" });
+        const child = yield* startTask(dana, { name: "Invite email" });
+        const path = `/api/live/task-relations?id=${subject.id}`;
+        const before = yield* askParts(TASK_RELATIONS_READ, dana, path, "");
+        assert.deepEqual(keysOf(before.tasks, "id"), []);
+
+        const db = yield* Database;
+        yield* db
+          .insert(taskBlock)
+          .values({ blockerTaskId: blocker.id, blockedTaskId: subject.id });
+        yield* db.update(task).set({ parentTaskId: subject.id }).where(eq(task.id, child.id));
+        const joined = yield* askParts(TASK_RELATIONS_READ, dana, path, pastOf(before.tasks));
+        assert.deepEqual(movedOf(joined.tasks).rows, [blocker.id, child.id].toSorted());
+
+        yield* db.delete(taskBlock).where(eq(taskBlock.blockerTaskId, blocker.id));
+        const unlinked = yield* askParts(TASK_RELATIONS_READ, dana, path, pastOf(joined.tasks));
+
+        assert.deepEqual(
+          [movedOf(unlinked.tasks).rows, movedOf(unlinked.tasks).gone.includes(blocker.id)],
+          [[], true],
+        );
+      }),
+  );
+
+  it.effect(
+    "a workspace's settled page past its sync id answers a task that settled, and the task as gone once it opens again",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const started = yield* startTask(dana, { name: "Teammate invitations" });
+        const path = `/api/live/task-page?workspaceId=${started.workspaceId}`;
+        const before = yield* askParts(TASK_PAGE_READ, dana, path, "");
+        assert.deepEqual(keysOf(before.tasks, "id"), []);
+
+        const db = yield* Database;
+        const now = new Date(yield* Clock.currentTimeMillis);
+
+        yield* db
+          .update(task)
+          .set({ status: TASK_STATUS.DONE, completedAt: now })
+          .where(eq(task.id, started.id));
+
+        const settled = yield* askParts(TASK_PAGE_READ, dana, path, pastOf(before.tasks));
+        assert.deepEqual(movedOf(settled.tasks).rows, [started.id]);
+
+        yield* db
+          .update(task)
+          .set({ status: TASK_STATUS.IN_PROGRESS, completedAt: null })
+          .where(eq(task.id, started.id));
+
+        const opened = yield* askParts(TASK_PAGE_READ, dana, path, pastOf(settled.tasks));
+
+        assert.deepEqual(
+          [movedOf(opened.tasks).rows, movedOf(opened.tasks).gone.includes(started.id)],
+          [[], true],
+        );
+      }),
+  );
+
+  it.effect(
+    "a person's page past its sync id answers a task of theirs that moved past its window, a task assigned to them, and the task as gone once assigned away",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const db = yield* Database;
+        const now = yield* Clock.currentTimeMillis;
+        const oldest = yield* startTask(dana, { name: "Oldest" });
+        yield* joinWorkspace(oldest.workspaceId, eli);
+
+        yield* db
+          .update(task)
+          .set({ updatedAt: new Date(now - 60_000) })
+          .where(eq(task.id, oldest.id));
+
+        for (const name of ["One", "Two", "Three", "Four", "Five"])
+          yield* startTask(dana, { name });
+
+        const page = (personId: string) =>
+          `/api/live/person-page?workspaceId=${oldest.workspaceId}&personId=${personId}`;
+
+        const danas = yield* askParts(PERSON_PAGE_READ, dana, page(dana), "");
+        const elis = yield* askParts(PERSON_PAGE_READ, dana, page(eli), "");
+        assert.equal(keysOf(danas.tasks, "id").includes(oldest.id), false, "past the window");
+
+        yield* db
+          .update(task)
+          .set({ name: "Oldest, renamed", assigneeId: eli, updatedAt: new Date(now - 60_000) })
+          .where(eq(task.id, oldest.id));
+
+        const movedDanas = yield* askParts(PERSON_PAGE_READ, dana, page(dana), pastOf(danas.tasks));
+        const movedElis = yield* askParts(PERSON_PAGE_READ, dana, page(eli), pastOf(elis.tasks));
+
+        assert.deepEqual(
+          [movedOf(movedDanas.tasks).rows, movedOf(movedElis.tasks).rows],
+          [[oldest.id], [oldest.id]],
+        );
+
+        yield* db.update(task).set({ assigneeId: dana }).where(eq(task.id, oldest.id));
+        const away = yield* askParts(PERSON_PAGE_READ, dana, page(eli), pastOf(movedElis.tasks));
+        assert.equal(movedOf(away.tasks).gone.includes(oldest.id), true);
+      }),
+  );
+
+  it.effect(
+    "a person's page past its sync id names no task or agent of a teammate's the reader cannot see as gone when it moves",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const shared = yield* startTask(dana, { name: "Teammate invitations" });
+        yield* joinWorkspace(shared.workspaceId, eli);
+
+        const hidden = yield* createTask(eli, {
+          name: "Payroll",
+          organizationId: shared.workspaceId,
+        });
+
+        const agentId = yield* openTaskAgent(eli, shared.workspaceId, hidden.id);
+        const db = yield* Database;
+
+        yield* db
+          .update(task)
+          .set({ githubAccess: GITHUB_ACCESS.TOKEN })
+          .where(eq(task.id, hidden.id));
+
+        const path = `/api/live/person-page?workspaceId=${shared.workspaceId}&personId=${eli}`;
+        const before = yield* askParts(PERSON_PAGE_READ, dana, path, "");
+        yield* db.update(task).set({ name: "Payroll run" }).where(eq(task.id, hidden.id));
+        yield* db.update(agentTable).set({ title: "Payroll" }).where(eq(agentTable.id, agentId));
+        const moved = yield* askParts(PERSON_PAGE_READ, dana, path, pastOf(before.tasks));
+
+        assert.deepEqual(
+          [movedOf(moved.tasks), movedOf(moved.agents)],
+          [
+            { rows: [], gone: [] },
+            { rows: [], gone: [] },
+          ],
+        );
+      }),
+  );
+
+  it.effect(
+    "a workspace's settled page past its sync id names no ownerless task the reader cannot see as gone when it moves",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const shared = yield* startTask(dana, { name: "Teammate invitations" });
+        yield* joinWorkspace(shared.workspaceId, eli);
+
+        const ownerless = yield* createTask(eli, {
+          name: "Payroll",
+          organizationId: shared.workspaceId,
+        });
+
+        const db = yield* Database;
+
+        yield* db
+          .update(task)
+          .set({ githubAccess: GITHUB_ACCESS.TOKEN, userId: null })
+          .where(eq(task.id, ownerless.id));
+
+        const path = `/api/live/task-page?workspaceId=${shared.workspaceId}`;
+        const before = yield* askParts(TASK_PAGE_READ, dana, path, "");
+        yield* db.update(task).set({ name: "Payroll run" }).where(eq(task.id, ownerless.id));
+
+        const asked = yield* Effect.forkChild(
+          askParts(TASK_PAGE_READ, dana, path, pastOf(before.tasks)),
+        );
+
+        yield* TestClock.adjust(Duration.seconds(25));
+        const moved = yield* Fiber.join(asked);
+        assert.deepEqual(movedOf(moved.tasks), { rows: [], gone: [] });
+      }),
+  );
+
+  it.effect(
+    "a reader past its sync id is answered whole, without a teammate's task or its agent, once the teammate restricts the task",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const shared = yield* startTask(dana, { name: "Teammate invitations" });
+        yield* joinWorkspace(shared.workspaceId, eli);
+
+        const restricted = yield* createTask(eli, {
+          name: "Payroll",
+          organizationId: shared.workspaceId,
+        });
+
+        const agentId = yield* openTaskAgent(eli, shared.workspaceId, restricted.id);
+        const path = `/api/live/person-page?workspaceId=${shared.workspaceId}&personId=${eli}`;
+        const list = yield* askTasks(dana, "");
+        const page = yield* askParts(PERSON_PAGE_READ, dana, path, "");
+
+        const seen = (
+          tasks: SealedLiveQueryWire | undefined,
+          agents: SealedLiveQueryWire | undefined,
+        ) => [
+          tasks?.sync?.past,
+          keysOf(tasks, "id").includes(restricted.id),
+          keysOf(agents, "id").includes(agentId),
+        ];
+
+        assert.deepEqual(
+          [seen(list.tasks, list.agents), seen(page.tasks, page.agents)],
+          [
+            [undefined, true, true],
+            [undefined, true, true],
+          ],
+        );
+
+        const db = yield* Database;
+
+        yield* db
+          .update(task)
+          .set({ githubAccess: GITHUB_ACCESS.TOKEN })
+          .where(eq(task.id, restricted.id));
+
+        const movedList = yield* askTasks(dana, pastOf(list.tasks));
+        const movedPage = yield* askParts(PERSON_PAGE_READ, dana, path, pastOf(page.tasks));
+
+        assert.deepEqual(
+          [seen(movedList.tasks, movedList.agents), seen(movedPage.tasks, movedPage.agents)],
+          [
+            [undefined, false, false],
+            [undefined, false, false],
+          ],
+        );
+      }),
+  );
+
+  it.effect(
+    "a person's page past its sync id answers their counts lowered once a task of theirs is deleted",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const kept = yield* startTask(dana, { name: "Teammate invitations" });
+        const deleted = yield* startTask(dana, { name: "Billing" });
+        const path = `/api/live/person-page?workspaceId=${kept.workspaceId}&personId=${dana}`;
+
+        const createdOf = (part: SealedLiveQueryWire | undefined) =>
+          Schema.decodeUnknownSync(PERSON_PAGE_READ.rows.fields.counts)(part?.rows ?? []).map(
+            (row) => row.created,
+          );
+
+        const before = yield* askParts(PERSON_PAGE_READ, dana, path, "");
+        const db = yield* Database;
+        yield* db.delete(task).where(eq(task.id, deleted.id));
+        const moved = yield* askParts(PERSON_PAGE_READ, dana, path, pastOf(before.counts));
+        assert.deepEqual([createdOf(before.counts), createdOf(moved.counts)], [[2], [1]]);
+      }),
+  );
 });
 
 const askMessages = (bearer: string, query: string, sync?: string, page?: string) =>
@@ -3540,7 +3857,180 @@ const sayInChat = (userId: string, agentId: string, text: string, inReplyTo: str
     return id;
   });
 
+const askInChat = (userId: string, agentId: string) =>
+  Effect.gen(function* () {
+    const chatId = randomUUID().slice(0, 8);
+
+    yield* writeManagerChatMessage(userId, {
+      agentId,
+      id: chatId,
+      clientKey: randomUUID(),
+      authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+      authorUserId: null,
+      authorName: "Chief of Staff",
+      text: "Here's the icon for sign-off.",
+      attachments: [],
+      inReplyTo: null,
+      broadcast: false,
+      turnId: null,
+      lineId: null,
+      now: new Date("2026-11-24T12:00:00Z"),
+    });
+
+    const posted = yield* postInboxThread(
+      { userId, taskId: null, agentId },
+      {
+        key: chatId,
+        title: "App icon: sign off?",
+        body: "Here's the icon for sign-off.",
+        ask: {
+          type: INBOX_ASK.DECIDE,
+          options: [{ label: "Approve the icon" }, { label: "Request changes" }],
+        },
+      },
+    );
+
+    return { chatId, item: Result.getOrThrow(posted) };
+  });
+
+const askRowsOf = (part: { readonly rows?: readonly unknown[] } | undefined) =>
+  messageRowsOf(part ?? {}).filter((row) => row.ask !== null);
+
 it.layer(getTestDB())("the messages read", (it) => {
+  it.effect(
+    "a Manager's chat carries the asks it raised, each with its item's standing on the ask's row, and a resolve moves that row to its reader live",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const { agentId } = yield* openChat(dana);
+        const { chatId, item } = yield* askInChat(dana, agentId);
+        const query = `kind=${THREAD_KEY.CHAT}&id=${agentId}&root=${chatId}`;
+
+        const whole = yield* askMessages(dana, query, "");
+        const [asked] = askRowsOf(whole.asks);
+        assert.deepEqual(
+          [asked?.itemId, asked?.item?.title, asked?.item?.status, asked?.item?.closedBy],
+          [item.id, "App icon: sign off?", INBOX_STATUS.OPEN, null],
+        );
+        const past = whole.asks?.sync?.next;
+        assert.ok(past !== undefined);
+
+        const closed = yield* closeInboxItemAsMember(dana, item.id, item.revision, randomUUID());
+        assert.ok(Option.isSome(closed));
+
+        const moved = yield* askMovedMessages(dana, query, past);
+        const [resolved] = askRowsOf(moved.asks);
+        assert.deepEqual(
+          [resolved?.id, resolved?.item?.status, resolved?.item?.closedBy?.userId],
+          [asked?.id, INBOX_STATUS.CLOSED, dana],
+        );
+      }),
+  );
+
+  it.effect(
+    "a replaced ask hands its item's standing to the ask that replaced it, the asks bring their files, and the item's own thread carries no standing",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const { agentId } = yield* openChat(dana);
+        const { chatId, item } = yield* askInChat(dana, agentId);
+
+        const [first] = askRowsOf(
+          (yield* askMessages(dana, `kind=${THREAD_KEY.ITEM}&id=${item.id}`, "")).messages,
+        );
+
+        assert.ok(first !== undefined);
+
+        const replaced = yield* postInboxThread(
+          { userId: dana, taskId: null, agentId },
+          {
+            key: chatId,
+            title: "App icon: the round one?",
+            body: "Here's a rounder icon.",
+            ask: {
+              type: INBOX_ASK.DECIDE,
+              options: [{ label: "Approve the icon" }, { label: "Request changes" }],
+            },
+          },
+        );
+
+        assert.equal(Result.getOrThrow(replaced).id, item.id);
+
+        const db = yield* Database;
+
+        const [file] = yield* db
+          .insert(attachment)
+          .values({
+            inboxItemId: item.id,
+            inboxMessageId: first.id,
+            kind: INBOX_ATTACHMENT_KIND.MESSAGE,
+            name: "icon.png",
+            position: 0,
+            contentType: "image/png",
+            bytes: new Uint8Array([1, 2, 3]),
+            byteCount: 3,
+            createdAt: new Date(),
+          })
+          .returning({ id: attachment.id });
+
+        const chat = yield* askMessages(
+          dana,
+          `kind=${THREAD_KEY.CHAT}&id=${agentId}&root=${chatId}`,
+          "",
+        );
+
+        const standings = askRowsOf(chat.asks).map((row) => [row.id === first.id, row.item?.title]);
+        assert.deepEqual(standings.toSorted(), [
+          [false, "App icon: the round one?"],
+          [true, undefined],
+        ]);
+        assert.deepEqual(
+          Schema.decodeUnknownSync(MESSAGES_READ.rows.fields.files)(chat.files.rows ?? []).map(
+            (row) => row.attachmentId,
+          ),
+          [file?.id],
+        );
+
+        const thread = yield* askMessages(dana, `kind=${THREAD_KEY.ITEM}&id=${item.id}`, "");
+        assert.deepEqual(
+          messageRowsOf(thread.messages).filter((row) => row.item != null),
+          [],
+        );
+      }),
+  );
+
+  it.effect(
+    "a Manager's chat carries none of another Manager's asks under the same message id",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const danas = yield* openChat(dana);
+        const elis = yield* openChat(eli);
+        const { chatId } = yield* askInChat(eli, elis.agentId);
+
+        yield* writeManagerChatMessage(dana, {
+          agentId: danas.agentId,
+          id: chatId,
+          clientKey: randomUUID(),
+          authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+          authorUserId: null,
+          authorName: "Chief of Staff",
+          text: "Morning.",
+          attachments: [],
+          inReplyTo: null,
+          broadcast: false,
+          turnId: null,
+          lineId: null,
+          now: new Date("2026-11-24T12:00:00Z"),
+        });
+
+        const chat = yield* askMessages(dana, `kind=${THREAD_KEY.CHAT}&id=${danas.agentId}`, "");
+        assert.deepEqual(chatIdsOf(chat.messages), [chatId]);
+        assert.deepEqual(chat.asks?.rows ?? [], []);
+      }),
+  );
+
   it.effect(
     "a member of another workspace is refused a Manager's chat, its pins, and an Inbox item, and is answered none of their words",
     () =>
@@ -3844,6 +4334,352 @@ it.layer(getTestDB())("the messages read", (it) => {
         const left = yield* Fiber.join(held);
         assert.equal(left.messages.sync?.past, undefined);
         assert.deepEqual(idsOf(left.messages), []);
+      }),
+  );
+});
+
+const sinceOf = (part: SealedLiveQueryWire | undefined) =>
+  part?.sync?.next ?? assert.fail("no sync id");
+
+const deltaOf = (part: SealedLiveQueryWire | undefined, key = "id") => ({
+  whole: part?.sync?.past === undefined,
+  rows: keysOf(part, key),
+  gone: [...(part?.gone ?? [])].toSorted(),
+});
+
+const openDevice = (userId: string) =>
+  Effect.gen(function* () {
+    const deviceId = randomUUID();
+    yield* registerDevice(userId, { id: deviceId, name: "Laptop", ...DEVICE_LAYOUT });
+
+    return deviceId;
+  });
+
+it.layer(getTestDB())("the agent views' reads in delta mode", (it) => {
+  it.effect(
+    "an account's Mac commands and asks past their sync id answer what moved, a claimed command as gone, and nothing of another device's or another account's",
+    () =>
+      Effect.gen(function* () {
+        const [dana, eli] = [yield* openUser, yield* openUser];
+
+        const [danaMac, danaPhone, eliMac] = [
+          yield* openDevice(dana),
+          yield* openDevice(dana),
+          yield* openDevice(eli),
+        ];
+
+        const shell = (command: string) => ({
+          id: randomUUID(),
+          kind: MACHINE_COMMAND_KIND.SHELL,
+          command,
+          timeoutSeconds: 60,
+        });
+
+        const first = shell("git status");
+        yield* queueMachineCommand(dana, first, danaMac);
+        const commands = `/api/live/mac-commands?kinds=shell&device=${danaMac}`;
+        const asks = "/api/live/machine-asks";
+        const commandsBefore = yield* askParts(MACHINE_COMMANDS_READ, dana, commands, "");
+        const asksBefore = yield* askParts(MACHINE_ASKS_READ, dana, asks, "");
+        assert.deepEqual(keysOf(commandsBefore.commands, "id"), [first.id]);
+
+        const second = shell("git push");
+        yield* queueMachineCommand(dana, second, danaMac);
+        const theirs = shell("git log");
+        yield* queueMachineCommand(eli, theirs, eliMac);
+        yield* queueMachineCommand(dana, shell("ls"), danaPhone);
+        const since = new Date(0);
+        yield* claimMachineCommand(dana, first.id, since, [MACHINE_COMMAND_KIND.SHELL], danaMac);
+        yield* claimMachineCommand(eli, theirs.id, since, [MACHINE_COMMAND_KIND.SHELL], eliMac);
+
+        const ask = (userId: string, id: string, deviceId: string) =>
+          postMachineAsk(userId, {
+            id,
+            deviceId,
+            subject: { command: "git push" },
+            windowSeconds: 300,
+          });
+
+        yield* ask(dana, first.id, danaMac);
+        yield* ask(eli, theirs.id, eliMac);
+
+        const commandsMoved = yield* askParts(
+          MACHINE_COMMANDS_READ,
+          dana,
+          commands,
+          sinceOf(commandsBefore.commands),
+        );
+
+        const asksMoved = yield* askParts(MACHINE_ASKS_READ, dana, asks, sinceOf(asksBefore.asks));
+
+        assert.deepEqual(
+          [deltaOf(commandsMoved.commands), deltaOf(asksMoved.asks)],
+          [
+            { whole: false, rows: [second.id], gone: [first.id] },
+            { whole: false, rows: [first.id], gone: [] },
+          ],
+        );
+      }),
+  );
+
+  it.effect(
+    "a task's browser tabs past their sync id answer a tab opened and a tab closed as gone, and answer whole without an agent's tabs once it moves to another task",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const started = yield* startTask(dana, { name: "Teammate invitations" });
+        const other = yield* startTask(dana, { name: "Billing" });
+        const agentId = yield* openTaskAgent(dana, started.workspaceId, started.id);
+        const conversationId = yield* conversationOf(agentId);
+
+        const open = (address: string) =>
+          upsertBrowserTab({
+            conversationId,
+            targetId: randomUUID(),
+            address,
+            title: address,
+            openedBy: { kind: AGENT_BROWSER_TAB_OPENER.AGENT },
+          });
+
+        const closed = yield* open("http://localhost:3000/");
+        const path = `/api/live/task-browser-tabs?id=${started.id}`;
+        const before = yield* askParts(TASK_BROWSER_TABS_READ, dana, path, "");
+        assert.deepEqual(keysOf(before.tabs, "id"), [closed.id]);
+
+        const opened = yield* open("http://localhost:3000/invites");
+        yield* closeBrowserTab(conversationId, closed.id);
+        const moved = yield* askParts(TASK_BROWSER_TABS_READ, dana, path, sinceOf(before.tabs));
+        assert.deepEqual(deltaOf(moved.tabs), {
+          whole: false,
+          rows: [opened.id],
+          gone: [closed.id],
+        });
+
+        const db = yield* Database;
+        yield* db.update(agentTable).set({ taskId: other.id }).where(eq(agentTable.id, agentId));
+        const left = yield* askParts(TASK_BROWSER_TABS_READ, dana, path, sinceOf(moved.tabs));
+        assert.deepEqual(deltaOf(left.tabs), { whole: true, rows: [], gone: [] });
+      }),
+  );
+
+  it.effect(
+    "a task's browser tabs past their sync id name nothing of a teammate's restricted agent, neither its tab closing as gone nor its edit as a whole answer",
+    () =>
+      Effect.gen(function* () {
+        const [dana, eli] = [yield* openUser, yield* openUser];
+        const started = yield* startTask(dana, { name: "Teammate invitations" });
+        yield* joinWorkspace(started.workspaceId, eli);
+        const seen = yield* openTaskAgent(dana, started.workspaceId, started.id);
+        const hidden = yield* openTaskAgent(eli, started.workspaceId, started.id);
+        const db = yield* Database;
+
+        yield* db
+          .update(agentTable)
+          .set({ githubAccess: GITHUB_ACCESS.TOKEN, repository: "octo-member/side" })
+          .where(eq(agentTable.id, hidden));
+
+        const open = (agentId: string, address: string) =>
+          Effect.flatMap(conversationOf(agentId), (conversationId) =>
+            upsertBrowserTab({
+              conversationId,
+              targetId: randomUUID(),
+              address,
+              title: address,
+              openedBy: { kind: AGENT_BROWSER_TAB_OPENER.AGENT },
+            }),
+          );
+
+        const shown = yield* open(seen, "http://localhost:3000/");
+        const closing = yield* open(hidden, "https://side.test/");
+        yield* open(hidden, "https://side.test/payroll");
+        const path = `/api/live/task-browser-tabs?id=${started.id}`;
+        const before = yield* askParts(TASK_BROWSER_TABS_READ, dana, path, "");
+        assert.deepEqual(keysOf(before.tabs, "id"), [shown.id]);
+
+        const opened = yield* open(seen, "http://localhost:3000/invites");
+        yield* closeBrowserTab(yield* conversationOf(hidden), closing.id);
+        const closed = yield* askParts(TASK_BROWSER_TABS_READ, dana, path, sinceOf(before.tabs));
+
+        yield* db.update(agentTable).set({ title: "Payroll" }).where(eq(agentTable.id, hidden));
+        const later = yield* open(seen, "http://localhost:3000/billing");
+        const edited = yield* askParts(TASK_BROWSER_TABS_READ, dana, path, sinceOf(closed.tabs));
+
+        assert.deepEqual(
+          [deltaOf(closed.tabs), deltaOf(edited.tabs)],
+          [
+            { whole: false, rows: [opened.id], gone: [] },
+            { whole: false, rows: [later.id], gone: [] },
+          ],
+        );
+      }),
+  );
+
+  it.effect(
+    "an agent's browser tabs past their sync id answer whole and empty once its task is restricted and a tab moves",
+    () =>
+      Effect.gen(function* () {
+        const [dana, eli] = [yield* openUser, yield* openUser];
+        const started = yield* startTask(dana, { name: "Payroll" });
+        yield* joinWorkspace(started.workspaceId, eli);
+        const agentId = yield* openTaskAgent(dana, started.workspaceId, started.id);
+        const conversationId = yield* conversationOf(agentId);
+
+        const tab = yield* upsertBrowserTab({
+          conversationId,
+          targetId: randomUUID(),
+          address: "https://payroll.test/",
+          title: "Payroll",
+          openedBy: { kind: AGENT_BROWSER_TAB_OPENER.AGENT },
+        });
+
+        const path = `/api/live/agent-browser-tabs?id=${agentId}`;
+        const before = yield* askParts(AGENT_BROWSER_TABS_READ, eli, path, "");
+        assert.deepEqual(keysOf(before.tabs, "id"), [tab.id]);
+
+        const held = yield* Effect.forkChild(
+          askParts(AGENT_BROWSER_TABS_READ, eli, path, sinceOf(before.tabs)),
+        );
+
+        yield* TestClock.adjust(Duration.seconds(1));
+        const db = yield* Database;
+
+        yield* db
+          .update(task)
+          .set({ githubAccess: GITHUB_ACCESS.TOKEN })
+          .where(eq(task.id, started.id));
+
+        yield* db
+          .update(agentBrowserTab)
+          .set({ title: "Payroll run" })
+          .where(eq(agentBrowserTab.id, tab.id));
+
+        yield* TestClock.adjust(Duration.seconds(25));
+        const moved = yield* Fiber.join(held);
+        assert.deepEqual(deltaOf(moved.tabs), { whole: true, rows: [], gone: [] });
+      }),
+  );
+
+  it.effect(
+    "a Manager's followers past their sync id answer a follower who joined and one who left as gone, and answer whole once a follower leaves the workspace",
+    () =>
+      Effect.gen(function* () {
+        const [dana, ben, eli] = [yield* openUser, yield* openUser, yield* openUser];
+        const workspaceId = yield* openWorkspace(dana);
+        yield* joinWorkspace(workspaceId, ben);
+        yield* joinWorkspace(workspaceId, eli);
+        const manager = yield* openChiefOfStaff(dana, workspaceId);
+        yield* followAgent(dana, { agentId: manager.id, followerId: ben, machines: false });
+        const path = `/api/live/agent-followers?id=${manager.id}`;
+        const before = yield* askParts(AGENT_FOLLOWERS_READ, dana, path, "");
+        assert.deepEqual(keysOf(before.followers, "userId"), [ben]);
+
+        yield* followAgent(dana, { agentId: manager.id, followerId: eli, machines: true });
+        yield* unfollowAgent(dana, manager.id, ben);
+        const moved = yield* askParts(AGENT_FOLLOWERS_READ, dana, path, sinceOf(before.followers));
+
+        assert.deepEqual(deltaOf(moved.followers, "userId"), {
+          whole: false,
+          rows: [eli],
+          gone: [ben],
+        });
+
+        const held = yield* Effect.forkChild(
+          askParts(AGENT_FOLLOWERS_READ, dana, path, sinceOf(moved.followers)),
+        );
+
+        yield* TestClock.adjust(Duration.seconds(1));
+        yield* leaveWorkspace(workspaceId, eli);
+        yield* TestClock.adjust(Duration.seconds(25));
+        const left = yield* Fiber.join(held);
+        assert.deepEqual(deltaOf(left.followers, "userId"), { whole: true, rows: [], gone: [] });
+      }),
+  );
+
+  it.effect(
+    "an agent's origin and pages past their sync id answer the origin whole once a teammate who ran it renames themselves, only the page shown since, and the pages whole once the agent is deleted",
+    () =>
+      Effect.gen(function* () {
+        const [dana, ben] = [yield* openUser, yield* openUser];
+        const workspaceId = yield* openWorkspace(dana);
+        yield* joinWorkspace(workspaceId, ben);
+        const chief = yield* openChiefOfStaff(dana, workspaceId);
+
+        const { id: taskId } = yield* createTask(dana, {
+          organizationId: workspaceId,
+          name: "Triage",
+        });
+
+        const started = yield* createAgent(dana, {
+          taskId,
+          descriptionSnapshot: null,
+          prompt: "Triage the inbox.",
+          idempotencyKey: randomUUID(),
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          repository: null,
+          automationOrigin: {
+            name: "Daily triage",
+            firing: { kind: AUTOMATION_FIRING.MANUAL, userId: ben },
+            prompt: "Triage the inbox.",
+          },
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+        });
+
+        const agentId = Option.getOrThrow(started).agent.id;
+
+        const show = (title: string) =>
+          Effect.map(
+            writePage(
+              dana,
+              agentPageOwner(chief.id),
+              { title, html: `<p>${title}</p>` },
+              { kind: PAGE_SHOWER.AGENT, agentId: chief.id },
+            ),
+            (page) => Option.getOrThrow(page).id,
+          );
+
+        yield* show("Week ahead");
+        const originPath = `/api/live/agent-origin?id=${agentId}`;
+        const pagesPath = `/api/live/agent-pages?id=${chief.id}`;
+        const originBefore = yield* askParts(AGENT_ORIGIN_READ, dana, originPath, "");
+        const pagesBefore = yield* askParts(AGENT_PAGES_READ, dana, pagesPath, "");
+        assert.deepEqual(keysOf(originBefore.origin, "runnerName"), ["Test User"]);
+
+        const db = yield* Database;
+        yield* db.update(user).set({ name: "Ben Renamed" }).where(eq(user.id, ben));
+        const shown = yield* show("Hiring plan");
+
+        const heldOrigin = yield* Effect.forkChild(
+          askParts(AGENT_ORIGIN_READ, dana, originPath, sinceOf(originBefore.origin)),
+        );
+
+        yield* TestClock.adjust(Duration.seconds(25));
+        const origin = yield* Fiber.join(heldOrigin);
+
+        const pages = yield* askParts(
+          AGENT_PAGES_READ,
+          dana,
+          pagesPath,
+          sinceOf(pagesBefore.pages),
+        );
+
+        assert.deepEqual(
+          [deltaOf(origin.origin, "runnerName"), deltaOf(pages.pages)],
+          [
+            { whole: true, rows: ["Ben Renamed"], gone: [] },
+            { whole: false, rows: [shown], gone: [] },
+          ],
+        );
+
+        const heldPages = yield* Effect.forkChild(
+          askParts(AGENT_PAGES_READ, dana, pagesPath, sinceOf(pages.pages)),
+        );
+
+        yield* TestClock.adjust(Duration.seconds(1));
+        yield* db.delete(agentTable).where(eq(agentTable.id, chief.id));
+        yield* TestClock.adjust(Duration.seconds(25));
+        const deleted = yield* Fiber.join(heldPages);
+        assert.deepEqual(deltaOf(deleted.pages), { whole: true, rows: [], gone: [] });
       }),
   );
 });

@@ -26,6 +26,7 @@ import {
   taskReachableBy,
   workspaceReachableBy,
 } from "@repo/database/models/workspace-store";
+import { writeReceiptKept } from "@repo/database/models/write-receipts";
 import { agentTable } from "@repo/database/schemas/agent";
 import { attachment, servedColumns } from "@repo/database/schemas/attachment";
 import { member, organization, user } from "@repo/database/schemas/auth";
@@ -33,6 +34,7 @@ import { automation } from "@repo/database/schemas/automation";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxItemRead } from "@repo/database/schemas/inbox-item-read";
 import { chatColumnsOf, inboxMessage } from "@repo/database/schemas/inbox-message";
+import { laterItem } from "@repo/database/schemas/later-item";
 import { task } from "@repo/database/schemas/task";
 import { INBOX_ATTACHMENT_KIND } from "@repo/database/storage-vocabulary";
 import { TOPIC } from "@repo/database/sync/notification";
@@ -42,6 +44,7 @@ import {
   inboxItemReadSync,
   inboxItemSync,
   inboxMessageSync,
+  laterItemSync,
   memberSync,
   taskSync,
   userSync,
@@ -94,6 +97,7 @@ import {
 } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { insideCode } from "@repo/features/mention-link";
+import { unreadThroughOf } from "@repo/features/read-mark";
 import { searchTokens } from "@repo/features/search-tokens";
 import {
   MP4_TYPE,
@@ -127,6 +131,13 @@ import { type AnyPgColumn, type AnyPgTable, alias } from "drizzle-orm/pg-core";
 import { Data, DateTime, Effect, Option, Result, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { type AnswerReach, answersWhere, REACHED_ROW } from "../agents/answer-reach.js";
+import {
+  clearThreadReminders,
+  laterReminderOf,
+  messageInThread,
+  remindThreadMessage,
+  type ThreadMessages,
+} from "../later/later-reminders.js";
 import { columnAs, liveRowsStatement, outerJoined } from "../live/live-read-binding.js";
 import {
   type AttachmentUploads,
@@ -274,6 +285,10 @@ function windowMessages(itemOf: SQL): SQL {
   );
 }
 
+export function itemWindowMessages(): SQL {
+  return windowMessages(qualified(inboxMessage, inboxMessage.itemId));
+}
+
 const THREAD_MESSAGES = messagesAs(
   sql`select * from ${inboxMessage} where ${inboxMessage.itemId} = ${ITEM_ID} and ${windowMessages(ITEM_ID)}`,
 );
@@ -309,9 +324,6 @@ const READ = {
   userId: qualified(inboxItemRead, inboxItemRead.userId),
   readThrough: qualified(inboxItemRead, inboxItemRead.readThrough),
   markedUnread: qualified(inboxItemRead, inboxItemRead.markedUnread),
-  remindAt: qualified(inboxItemRead, inboxItemRead.remindAt),
-  remindThrough: qualified(inboxItemRead, inboxItemRead.remindThrough),
-  remindMessageId: qualified(inboxItemRead, inboxItemRead.remindMessageId),
 };
 
 function unreadFor(readerId: string): SQL<boolean> {
@@ -324,20 +336,28 @@ function markedUnreadFor(readerId: string): SQL<boolean> {
   return sql<boolean>`coalesce((select ${READ.markedUnread} from ${inboxItemRead} where ${READ.itemId} = ${ITEM_ID} and ${READ.userId} = ${readerId}), false)`;
 }
 
-const REMINDER_STANDS = sql`coalesce(${READ.remindThrough} >= ${ITEM_UPDATED_AT}, not ${READ.markedUnread} and ${READ.readThrough} >= ${ITEM_UPDATED_AT})`;
+function readThroughFor(readerId: string): SQL<Date | null> {
+  const own = sql`from ${inboxItemRead} where ${READ.itemId} = ${ITEM_ID} and ${READ.userId} = ${readerId}`;
+
+  return sql<Date | null>`case when exists (select 1 ${own}) then (select case when ${READ.markedUnread} then ${READ.readThrough} else greatest(${READ.readThrough}, ${ITEM_READ_THROUGH}) end ${own}) else ${ITEM_READ_THROUGH} end`;
+}
+
+function readThroughMillisFor(readerId: string): SQL<number | null> {
+  return sql<number | null>`floor(extract(epoch from ${readThroughFor(readerId)}) * 1000)::float8`;
+}
+
+const OF_ITEM: ThreadMessages = (message) => eq(message.itemId, sql`${ITEM_ID}`);
 
 function remindAtFor(readerId: string): SQL<Date | null> {
-  return sql<Date | null>`(select ${READ.remindAt} from ${inboxItemRead} where ${READ.itemId} = ${ITEM_ID} and ${READ.userId} = ${readerId} and ${REMINDER_STANDS})`;
+  return laterReminderOf(readerId, OF_ITEM).remindAt;
 }
 
 function remindMessageIdFor(readerId: string): SQL<string | null> {
-  return sql<
-    string | null
-  >`(select ${READ.remindMessageId} from ${inboxItemRead} where ${READ.itemId} = ${ITEM_ID} and ${READ.userId} = ${readerId} and ${REMINDER_STANDS})`;
+  return laterReminderOf(readerId, OF_ITEM).messageId;
 }
 
 function remindAtMillisFor(readerId: string): SQL<number | null> {
-  return sql<number | null>`floor(extract(epoch from ${remindAtFor(readerId)}) * 1000)::float8`;
+  return laterReminderOf(readerId, OF_ITEM).remindAtMillis;
 }
 
 type LiveReminderForResult = { remindAt: SQL; snoozedUntil: SQL };
@@ -368,6 +388,7 @@ function inboxColumns(readerId: string) {
     thread: messagesOf(THREAD_MESSAGES, readerId),
     unread: unreadFor(readerId),
     markedUnread: markedUnreadFor(readerId),
+    readThrough: readThroughMillisFor(readerId),
     remindAt: remindAtMillisFor(readerId),
     remindMessageId: remindMessageIdFor(readerId),
   };
@@ -480,6 +501,7 @@ const InboxRowSchema = Schema.Struct({
   updatedAt: InstantColumnSchema,
   unread: Schema.Boolean,
   markedUnread: Schema.Boolean,
+  readThrough: Schema.NullOr(Schema.Number),
   remindAt: Schema.NullOr(Schema.Number),
   remindMessageId: Schema.NullOr(Schema.String),
 });
@@ -519,6 +541,7 @@ function storedItem(row: InboxRow, keysFor?: string): StoredInboxItem {
       updatedAt: row.updatedAt.getTime(),
       unread: row.unread,
       ...(row.markedUnread ? { markedUnread: true } : undefined),
+      ...(row.readThrough === null ? undefined : { readThrough: row.readThrough }),
       ...(row.remindAt === null
         ? undefined
         : { remindAt: row.remindAt, snoozedUntil: row.remindAt }),
@@ -1603,6 +1626,7 @@ function itemsLiveStatements(readerId: string, read: SQL | undefined, chosen?: S
       instants: {
         postedAt: inboxItem.postedAt,
         updatedAt: inboxItem.updatedAt,
+        readThrough: readThroughFor(readerId),
         ...liveReminderFor(readerId),
         settledAt: sql`coalesce(${inboxItem.settledAt}, case when ${SETTLED} then ${inboxItem.updatedAt} end)`,
       },
@@ -1793,6 +1817,20 @@ function stampsAndItemsOf(
   return { stamps, ...itemsLiveStatements(userId, whole) };
 }
 
+function remindedItems(moved: SyncMoved): SQL | undefined {
+  const messages = moved.keys(laterItemSync, laterItem.messageId);
+
+  if (messages.length === 0) return undefined;
+
+  return inArray(
+    inboxItem.id,
+    queryBuilder
+      .select({ id: inboxMessage.itemId })
+      .from(inboxMessage)
+      .where(liveKeysIn(inboxMessage.id, messages)),
+  );
+}
+
 const ITEM_NAMERS = [inboxMessageSync, inboxItemReadSync, attachmentSync, taskSync, agentSync];
 
 function movedItems(moved: SyncMoved): SQL {
@@ -1822,6 +1860,7 @@ function movedItems(moved: SyncMoved): SQL {
       liveKeysIn(inboxItem.addresseeId, members),
       members.length === 0 ? undefined : inArray(inboxItem.taskId, assigned),
       members.length === 0 ? undefined : inArray(inboxItem.id, authored),
+      remindedItems(moved),
     ) ?? sql`false`
   );
 }
@@ -2065,6 +2104,7 @@ function movedTaskItems(taskId: string, moved: SyncMoved): SQL {
       itemsOf(inboxMessage.itemId, inboxMessage, inboxMessage.id, messages),
       itemsOf(attachment.inboxItemId, attachment, attachment.id, files),
       itemsOf(inboxItemRead.itemId, inboxItemRead, inboxItemRead.id, marks),
+      remindedItems(moved),
       liveKeysIn(inboxItem.addresseeId, members),
       assigned,
       whole,
@@ -2338,16 +2378,10 @@ const upsertUnread = SqlSchema.findOneOption({
     ),
 });
 
-const upsertReminder = SqlSchema.findOneOption({
-  Request: Schema.Struct({
-    userId: Schema.String,
-    itemId: Schema.String,
-    until: Schema.NullOr(Schema.Date),
-    messageId: Schema.NullOr(Schema.String),
-    dueAt: Schema.NullOr(Schema.Date),
-  }),
+const upsertSeen = SqlSchema.findOneOption({
+  Request: ReaderItemSchema,
   Result: MarkedSchema,
-  execute: ({ userId, itemId, until, messageId, dueAt }) =>
+  execute: ({ userId, itemId }) =>
     Database.use((db) =>
       db
         .insert(inboxItemRead)
@@ -2356,39 +2390,67 @@ const upsertReminder = SqlSchema.findOneOption({
             .select({
               itemId: inboxItem.id,
               userId: sql<string>`${userId}::text`.as(inboxItemRead.userId.name),
-              remindAt:
-                sql<Date | null>`${until === null ? null : until.toISOString()}::timestamptz`.as(
-                  inboxItemRead.remindAt.name,
-                ),
-              remindThrough: (until === null
-                ? sql<Date | null>`null::timestamptz`
-                : sql<Date | null>`${inboxItem.updatedAt}`
-              ).as(inboxItemRead.remindThrough.name),
-              remindMessageId: sql<string | null>`${messageId}::text`.as(
-                inboxItemRead.remindMessageId.name,
-              ),
+              readThrough: inboxItem.updatedAt,
             })
             .from(inboxItem)
-            .where(
-              and(
-                eq(inboxItem.id, itemId),
-                itemVisibleTo(userId),
-                messageId === null
-                  ? undefined
-                  : sql`exists (select 1 from ${inboxMessage} where ${qualified(inboxMessage, inboxMessage.itemId)} = ${ITEM_ID} and ${qualified(inboxMessage, inboxMessage.id)}::text = ${messageId})`,
-              ),
-            ),
+            .where(and(eq(inboxItem.id, itemId), itemVisibleTo(userId))),
         )
         .onConflictDoUpdate({
           target: [inboxItemRead.itemId, inboxItemRead.userId],
-          set: {
-            remindAt: excluded(inboxItemRead.remindAt),
-            remindThrough: excluded(inboxItemRead.remindThrough),
-            remindMessageId: excluded(inboxItemRead.remindMessageId),
-          },
-          ...(until === null && dueAt !== null
-            ? { setWhere: eq(inboxItemRead.remindAt, dueAt) }
-            : undefined),
+          set: { readThrough: READ_ON.readThrough },
+          setWhere: sql`${inboxItemRead.readThrough} is null or ${inboxItemRead.readThrough} < ${excluded(inboxItemRead.readThrough)}`,
+        })
+        .returning({ itemId: inboxItemRead.itemId, txid: CURRENT_TXID }),
+    ),
+});
+
+const findItemMessageSent = SqlSchema.findOneOption({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    itemId: Schema.String,
+    messageId: Schema.String,
+  }),
+  Result: Schema.Struct({ createdAt: InstantColumnSchema }),
+  execute: ({ userId, itemId, messageId }) =>
+    Database.use((db) =>
+      db
+        .select({ createdAt: inboxMessage.createdAt })
+        .from(inboxMessage)
+        .innerJoin(inboxItem, eq(inboxItem.id, inboxMessage.itemId))
+        .where(
+          and(
+            eq(inboxItem.id, itemId),
+            sql`${qualified(inboxMessage, inboxMessage.id)}::text = ${messageId}`,
+            itemVisibleTo(userId),
+          ),
+        ),
+    ),
+});
+
+const upsertUnreadThrough = SqlSchema.findOneOption({
+  Request: Schema.Struct({ userId: Schema.String, itemId: Schema.String, through: Schema.Date }),
+  Result: MarkedSchema,
+  execute: ({ userId, itemId, through }) =>
+    Database.use((db) =>
+      db
+        .insert(inboxItemRead)
+        .select(
+          db
+            .select({
+              itemId: inboxItem.id,
+              userId: sql<string>`${userId}::text`.as(inboxItemRead.userId.name),
+              readThrough: sql<Date>`${through.toISOString()}::timestamptz`.as(
+                inboxItemRead.readThrough.name,
+              ),
+              markedUnread: sql<boolean>`true`.as(inboxItemRead.markedUnread.name),
+            })
+            .from(inboxItem)
+            .where(and(eq(inboxItem.id, itemId), itemVisibleTo(userId))),
+        )
+        .onConflictDoUpdate({
+          target: [inboxItemRead.itemId, inboxItemRead.userId],
+          set: { readThrough: excluded(inboxItemRead.readThrough), markedUnread: true },
+          setWhere: sql`not ${inboxItemRead.markedUnread} or ${inboxItemRead.readThrough} is distinct from ${excluded(inboxItemRead.readThrough)}`,
         })
         .returning({ itemId: inboxItemRead.itemId, txid: CURRENT_TXID }),
     ),
@@ -3183,6 +3245,63 @@ export function markInboxItemUnread(
   return Effect.flatMap(upsertUnread(request), (marked) => markerFound(marked, request));
 }
 
+export function markInboxItemSeen(
+  userId: string,
+  itemId: string,
+): InboxStoreEffect<(InboxMarked & { readonly unread: boolean }) | false> {
+  const request = { userId, itemId };
+
+  return Effect.gen(function* () {
+    const marked = yield* markerFound(yield* upsertSeen(request), request);
+
+    if (marked === false) return false;
+    const read = yield* findReaderUnread(request);
+
+    return { ...marked, unread: Option.isSome(read) && read.value.unread };
+  });
+}
+
+export function markInboxItemUnreadFrom(
+  userId: string,
+  itemId: string,
+  messageId: string,
+): InboxStoreEffect<InboxMarked | false> {
+  return Effect.gen(function* () {
+    const sent = yield* findItemMessageSent({ userId, itemId, messageId });
+
+    if (Option.isNone(sent)) return false;
+    const through = new Date(unreadThroughOf(sent.value.createdAt.getTime()));
+    const marked = yield* upsertUnreadThrough({ userId, itemId, through });
+
+    return yield* markerFound(marked, { userId, itemId });
+  });
+}
+
+const OPEN_ASK_FIRST = sql`(select ${inboxItem.openAskMessageId} from ${inboxItem} where ${inboxItem.id} = ${inboxMessage.itemId})`;
+
+function remindedOn(
+  userId: string,
+  thread: ThreadMessages,
+  until: Date,
+  messageId: string | null,
+): InboxStoreEffect<string | false> {
+  return Effect.gen(function* () {
+    const asked =
+      messageId === null
+        ? yield* messageInThread(thread, (message) => sql`${message.id} = ${OPEN_ASK_FIRST}`)
+        : yield* messageInThread(thread, (message) => sql`${message.id}::text = ${messageId}`);
+
+    const target =
+      Option.isSome(asked) || messageId !== null
+        ? asked
+        : yield* messageInThread(thread, () => undefined);
+
+    if (Option.isNone(target)) return false;
+
+    return yield* remindThreadMessage(userId, thread, target.value, until);
+  });
+}
+
 export function remindInboxItem(
   userId: string,
   itemId: string,
@@ -3193,22 +3312,21 @@ export function remindInboxItem(
   const request = { userId, itemId };
 
   return Effect.gen(function* () {
-    const on = until === null ? null : messageId;
+    if (Option.isNone(yield* findReachedItem(request))) return false;
+    const thread: ThreadMessages = (message) => eq(message.itemId, itemId);
 
-    const written = yield* upsertReminder({
-      ...request,
-      until,
-      messageId: on,
-      dueAt: until === null ? (dueAt ?? null) : null,
-    });
+    const txid =
+      until === null
+        ? yield* clearThreadReminders(userId, thread, dueAt ?? null)
+        : yield* remindedOn(userId, thread, until, messageId);
 
-    if (Option.isNone(written) && on !== null) return false;
-    const marked = yield* markerFound(written, request);
-
-    if (marked === false) return false;
+    if (txid === false) return false;
     const read = yield* findReaderUnread(request);
 
-    return { ...marked, unread: Option.isSome(read) && read.value.unread };
+    return {
+      ...(txid === undefined ? undefined : { txid }),
+      unread: Option.isSome(read) && read.value.unread,
+    };
   });
 }
 
@@ -3273,6 +3391,7 @@ export function withdrawInboxAnswer(
   userId: string,
   itemId: string,
   answerKey: string,
+  receipt: InboxStoreEffect<void> = writeReceiptKept,
 ): InboxStoreEffect<Option.Option<InboxItem>> {
   return transactionArmingDueChecks(
     Effect.gen(function* () {
@@ -3289,6 +3408,7 @@ export function withdrawInboxAnswer(
       }
 
       yield* upsertRead({ userId, itemId });
+      yield* receipt;
 
       return Option.map(yield* findItem({ userId, itemId }), (row) => storedItem(row, userId).item);
     }),
@@ -3367,6 +3487,7 @@ function closeAsMember(
             withdrawnBy: userId,
           });
           yield* upsertRead({ userId, itemId });
+          yield* writeReceiptKept;
           const { txid } = closed.value;
 
           return Option.map(yield* findItem({ userId, itemId }), (row) => ({
@@ -3441,6 +3562,7 @@ export function withdrawInboxClose(
   userId: string,
   itemId: string,
   closeKey: string,
+  receipt: InboxStoreEffect<void> = writeReceiptKept,
 ): InboxStoreEffect<Option.Option<InboxItem>> {
   return transactionArmingDueChecks(
     Effect.gen(function* () {
@@ -3453,6 +3575,7 @@ export function withdrawInboxClose(
 
       if (openAsk !== null) yield* reopenAskOrNone(itemId, openAsk);
       yield* upsertRead({ userId, itemId });
+      yield* receipt;
 
       return Option.map(yield* findItem({ userId, itemId }), (row) => storedItem(row, userId).item);
     }),
@@ -3559,6 +3682,7 @@ export function acknowledgeInboxItem(
 
         if (Option.isNone(nodded)) return Option.none();
         yield* upsertRead({ userId, itemId });
+        yield* writeReceiptKept;
         const { txid } = nodded.value;
 
         return Option.map(yield* findItem({ userId, itemId }), (row) => ({

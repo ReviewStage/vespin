@@ -10,10 +10,14 @@ import {
 import type { ResponseHeadersHandlerPluginContext } from "@orpc/server/plugins";
 import type { DatabaseServices } from "@repo/database/core/query";
 import { type KeyRing, parseKeyRing } from "@repo/database/models/provider-key-seal";
-import { keepWriteReceipt, writeReceiptStands } from "@repo/database/models/write-receipts";
+import {
+  KeyedWrite,
+  keepWriteReceipt,
+  writeReceiptStands,
+} from "@repo/database/models/write-receipts";
 import { IDEMPOTENCY_KEY } from "@repo/features";
 import { type HostedContract, hostedContract } from "@repo/features/contract";
-import { Clock, Context, Effect, Option, Predicate, References, Result, Tracer } from "effect";
+import { Clock, Context, Effect, Option, Predicate, Ref, References, Result, Tracer } from "effect";
 import { Headers } from "effect/http";
 import {
   admittedHostVersion,
@@ -39,8 +43,6 @@ import {
 } from "../http/http-effect.js";
 import { callerTrace } from "../observability/caller-trace.js";
 import type { WebServices } from "../runtime.js";
-
-const WRITE_RECEIPT_KEPT_MS = 30 * 24 * 60 * 60_000;
 
 export interface HostedContext
   extends WithEffectContext<WebServices>,
@@ -270,13 +272,24 @@ function receiptMiddleware(kept: ReceiptKept) {
       return yield* Effect.fail(HOSTED_REFUSAL.ALREADY_WRITTEN);
     }
 
-    const answered = yield* next();
+    const keptWithWrite = yield* Ref.make(false);
+
+    const keyed = Context.add(context["effect/context"], KeyedWrite, {
+      userId,
+      key,
+      keptMs: IDEMPOTENCY_KEY.RECEIPT_KEPT_MS,
+      kept: keptWithWrite,
+    });
+
+    const answered = yield* next({ context: { "effect/context": keyed } });
 
     if (kept === RECEIPT_KEPT.SAVED && !Predicate.hasProperty(answered.output, "task")) {
       return answered;
     }
 
-    yield* keepWriteReceipt(userId, key, WRITE_RECEIPT_KEPT_MS).pipe(
+    if (yield* Ref.get(keptWithWrite)) return answered;
+
+    yield* keepWriteReceipt(userId, key, IDEMPOTENCY_KEY.RECEIPT_KEPT_MS).pipe(
       Effect.catch((failure) => Effect.logWarning("a write's receipt was not kept", failure)),
     );
 

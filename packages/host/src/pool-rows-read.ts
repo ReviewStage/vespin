@@ -29,7 +29,8 @@ import {
   Option,
   type Scope,
 } from "effect";
-import { type AppPoolRows, NO_KEYS_HELD } from "./app-state.js";
+import { type AppPoolRows, type AppPoolThreads, NO_KEYS_HELD } from "./app-state.js";
+import { DESCRIPTION_DRAFT, type DescriptionDraft } from "./description-drafts.js";
 import { INBOX_THREAD, type PlacedInboxRow } from "./inbox-collections.js";
 import { INBOX_MESSAGE, type ThreadMessage } from "./inbox-messages.js";
 import { inboxRowAttends } from "./inbox-rows.js";
@@ -44,7 +45,9 @@ import {
   type PoolRow,
   type PoolRowsFollow,
   type PoolRowsKey,
+  type PoolThreadKey,
 } from "./pool-rows.js";
+import type { TurnsPool } from "./turns-pool.js";
 
 type RowRefs = Readonly<Record<string, Ref<unknown>>>;
 
@@ -97,11 +100,18 @@ const POOL_KINDS = {
     kind: INBOX_MESSAGE,
     indexes: { [POOL_INDEX.THREAD]: fieldIs<ThreadMessage>("threadId") },
   },
+  [POOL_KIND.DESCRIPTION_DRAFT]: {
+    kind: DESCRIPTION_DRAFT,
+    indexes: {
+      [POOL_INDEX.TASK]: fieldIs<DescriptionDraft>("id"),
+      [POOL_INDEX.WHOLE]: () => ({ matches: () => true }),
+    },
+  },
 } as const satisfies {
-  readonly [Kind in Exclude<PoolKind, typeof POOL_KIND.MESSAGE>]: PoolKindDeclaration<
-    PoolKindRows[Kind],
-    PoolKindIndex<Kind>
-  >;
+  readonly [Kind in Exclude<
+    PoolKind,
+    typeof POOL_KIND.MESSAGE | typeof POOL_KIND.TURN
+  >]: PoolKindDeclaration<PoolKindRows[Kind], PoolKindIndex<Kind>>;
 };
 
 const REREAD = { FIRST: Duration.seconds(1), MOST: Duration.minutes(1) } as const;
@@ -268,7 +278,7 @@ function followed(
   answers: HeldAnswers<readonly PoolRow[]>,
   shows: number | undefined,
 ): Effect.Effect<void> {
-  const { pool, messages } = dependencies;
+  const { pool, messages, turns } = dependencies;
 
   switch (key.kind) {
     case POOL_KIND.INBOX_THREAD:
@@ -277,33 +287,48 @@ function followed(
         : indexedOf(pool, POOL_KINDS[key.kind], key.index, key.value, answers);
     case POOL_KIND.INBOX_MESSAGE:
       return indexedOf(pool, POOL_KINDS[key.kind], key.index, key.value, answers);
+    case POOL_KIND.DESCRIPTION_DRAFT:
+      return indexedOf(pool, POOL_KINDS[key.kind], key.index, key.value, answers);
     case POOL_KIND.MESSAGE:
       return messages === undefined
         ? Effect.sync(() => answers.answered([]))
         : followedOf((answered) => messages.drawn(key.index, key.value, answered, shows), answers);
+    case POOL_KIND.TURN:
+      return turns === undefined
+        ? Effect.sync(() => answers.answered([]))
+        : followedOf((answered) => turns.drawn(key.value, answered, shows), answers);
   }
 }
 
 export interface PoolRowsDependencies {
   readonly pool: EntityPool;
   readonly messages?: MessagesPool | undefined;
+  readonly turns?: TurnsPool | undefined;
   readonly accountId: () => string | undefined;
   readonly gate: () => boolean;
   readonly tell: (held: AppPoolRows) => void;
 }
 
 function keyOf(follow: PoolRowsFollow): PoolRowsKey {
-  return follow.kind === POOL_KIND.MESSAGE
-    ? { kind: follow.kind, index: follow.index, value: follow.value }
-    : follow;
+  switch (follow.kind) {
+    case POOL_KIND.MESSAGE:
+      return { kind: follow.kind, index: follow.index, value: follow.value };
+    case POOL_KIND.TURN:
+      return { kind: follow.kind, index: follow.index, value: follow.value };
+    default:
+      return follow;
+  }
 }
 
 function shownBy(follow: PoolRowsFollow): number | undefined {
-  return follow.kind === POOL_KIND.MESSAGE ? follow.shows : undefined;
+  return follow.kind === POOL_KIND.MESSAGE || follow.kind === POOL_KIND.TURN
+    ? follow.shows
+    : undefined;
 }
 
-type HeldPoolRows = Omit<HeldSlice<PoolRowsKey>, "hold"> & {
+type HeldPoolRows = Omit<HeldSlice<PoolRowsKey>, "hold" | "retry"> & {
   readonly hold: (follow: PoolRowsFollow) => Effect.Effect<void, never, Scope.Scope>;
+  readonly retry: (follow: PoolRowsFollow) => Effect.Effect<void>;
 };
 
 export function heldPoolRows(
@@ -345,6 +370,31 @@ export function heldPoolRows(
       );
     };
 
-    return { ...slice, hold };
+    return { ...slice, hold, retry: (follow) => slice.retry(keyOf(follow)) };
+  });
+}
+
+export interface PoolThreadsDependencies {
+  readonly messages?: MessagesPool | undefined;
+  readonly gate: () => boolean;
+  readonly tell: (held: AppPoolThreads) => void;
+}
+
+export function heldPoolThreads(
+  dependencies: PoolThreadsDependencies,
+): Effect.Effect<HeldSlice<PoolThreadKey>, never, Scope.Scope> {
+  const { messages } = dependencies;
+
+  return heldSlice<typeof LIVE_READ.POOL_THREAD, PoolThreadKey>({
+    empty: NO_KEYS_HELD,
+    path: (key) => [key.agentId, key.root],
+    gate: dependencies.gate,
+    follow: (key, answers) =>
+      messages === undefined
+        ? Effect.sync(() => answers.answered([]))
+        : followedOf((answered) => messages.drawnThread(key, answered), answers),
+    tell: dependencies.tell,
+    pause: true,
+    kept: ephemeral(NOT_KEPT.POOL),
   });
 }

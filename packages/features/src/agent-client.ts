@@ -196,6 +196,7 @@ import {
   type InboxItemRemindRequest,
   type InboxMessageRequest,
   type InboxReadAllRequest,
+  type InboxReadMarkRequest,
   type InboxRemindRequest,
   type InboxStartRequest,
   type InboxTakeBackRequest,
@@ -206,6 +207,13 @@ import {
   inboxStartRequestSchema,
   inboxTakeBackRequestSchema,
 } from "./inbox-wire.js";
+import type {
+  LaterChangeParams,
+  LaterIdParams,
+  LaterPutParams,
+  LaterRemovedView,
+  LaterWrittenView,
+} from "./later-view.js";
 import {
   liveActivityEndedRequestSchema,
   liveActivityTokenRequestSchema,
@@ -608,6 +616,27 @@ export class HostedAgentClient {
     params: ViewChoiceWriteParams,
   ): Effect.Effect<ViewChoiceWrittenView, never, HttpClient.HttpClient> {
     return hostedCall(this.#hosted.account.writeViewChoice, params);
+  }
+
+  putLater(
+    params: LaterPutParams,
+    key?: string,
+  ): Effect.Effect<LaterWrittenView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.later.put, params, keyed(key));
+  }
+
+  changeLater(
+    { id, ...change }: LaterChangeParams,
+    key?: string,
+  ): Effect.Effect<LaterWrittenView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.later.change, { params: { id }, body: change }, keyed(key));
+  }
+
+  removeLater(
+    { id }: LaterIdParams,
+    key?: string,
+  ): Effect.Effect<LaterRemovedView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.later.remove, { id }, keyed(key));
   }
 
   readProviderKeys(): Effect.Effect<ProviderKeysAnswerView, never, HttpClient.HttpClient> {
@@ -1676,6 +1705,21 @@ export class HostedAgentClient {
       hostedCall(
         this.#hosted.inbox.markItemUnread,
         { id: itemId },
+        inboxWrite(HOSTED_DEADLINE.USUAL, key),
+      ),
+      writtenAlreadyKept,
+    );
+  }
+
+  markInboxItemReadMark(
+    itemId: string,
+    request: InboxReadMarkRequest,
+    key?: string,
+  ): Effect.Effect<AgentInboxReadStateView, never, HttpClient.HttpClient> {
+    return Effect.map(
+      hostedCall(
+        this.#hosted.inbox.markItemReadMark,
+        { params: { id: itemId }, body: request },
         inboxWrite(HOSTED_DEADLINE.USUAL, key),
       ),
       writtenAlreadyKept,

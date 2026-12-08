@@ -71,6 +71,10 @@ CREATE TABLE IF NOT EXISTS refused (
   seq INTEGER PRIMARY KEY AUTOINCREMENT,
   entry TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS draft (
+  task TEXT PRIMARY KEY,
+  draft TEXT NOT NULL
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS held_read (
   read TEXT NOT NULL,
   key TEXT NOT NULL,
@@ -192,6 +196,7 @@ export interface KeptCollectionsDatabase {
   readonly keep: (stored: StoredKind) => KeepCollection;
   readonly close: () => Promise<void>;
   readonly generations?: CacheGenerations | undefined;
+  readonly words?: ((file: string) => Promise<KeptWordsDatabase>) | undefined;
 }
 
 interface CacheGenerations {
@@ -201,6 +206,7 @@ interface CacheGenerations {
     claimId: string,
   ) => Promise<{ readonly claimId: string }>;
   readonly releaseCacheGenerationClaim?: (claimId: string) => Promise<void>;
+  readonly settleCacheClaims?: () => Promise<void>;
 }
 
 const RETIRED_STORED = ["inboxItem"] as const;
@@ -212,6 +218,7 @@ export type KeptKinds = ReadonlySet<StoredKind["name"]> | typeof KEPT_KINDS.EVER
 export interface KeptCollectionsDriver {
   readonly open: (file: string) => Promise<KeptCollectionsDatabase>;
   readonly kept: KeptKinds;
+  readonly heldRows?: number | undefined;
 }
 
 export type KeepsKind = (name: StoredKind["name"]) => boolean;
@@ -236,6 +243,8 @@ export interface KeptCollections {
   readonly keep: (stored: StoredKind) => KeepCollection | undefined;
   readonly words: KeptWords;
   readonly retired: Effect.Effect<void, LocalDatabaseFailed>;
+  readonly settled: Effect.Effect<void, LocalDatabaseFailed>;
+  readonly heldRows?: number | undefined;
 }
 
 export class LocalDatabaseDriver extends Context.Service<
@@ -441,14 +450,61 @@ function retiredCollectionsDropped(
   });
 }
 
+function claimsSettled(
+  generations: CacheGenerations | undefined,
+  accountId: string,
+): Effect.Effect<void, LocalDatabaseFailed> {
+  const settle = generations?.settleCacheClaims;
+
+  if (settle === undefined) return Effect.void;
+
+  return Effect.tryPromise({
+    try: () => settle.call(generations),
+    catch: (cause) => new LocalDatabaseFailed({ accountId, cause }),
+  });
+}
+
+export function warmStringCollation(): void {
+  void new Intl.Collator().compare("", "");
+}
+
+const keptWordsBeside = (
+  opening: Promise<KeptWordsDatabase>,
+): Effect.Effect<KeptWords, never, Scope.Scope> =>
+  Effect.gen(function* () {
+    opening.catch(() => undefined);
+
+    yield* Effect.addFinalizer(() =>
+      Effect.promise(() =>
+        opening.then(
+          (database) => database.close(),
+          () => undefined,
+        ),
+      ),
+    );
+
+    return keptWordsOnceOpen(opening.then(keptWordsIn));
+  });
+
+export interface KeptWordsPlace {
+  readonly place: string;
+  readonly open?: ((file: string) => Promise<KeptWordsDatabase>) | undefined;
+}
+
 export const keptCollectionsAt = Effect.fn("host/keptCollectionsAt")(function* (
   collections: KeptCollectionsDriver,
   place: string,
   accountId: string,
+  wordsAt?: KeptWordsPlace,
 ): Effect.fn.Return<KeptCollections, LocalDatabaseFailed, Scope.Scope> {
   const opened = yield* Effect.acquireRelease(
     Effect.tryPromise({
-      try: () => collections.open(place),
+      try: () => {
+        const opening = collections.open(place);
+        warmStringCollation();
+
+        return opening;
+      },
       catch: (cause) => new LocalDatabaseFailed({ accountId, cause }),
     }),
     (database) => Effect.promise(() => database.close()),
@@ -457,10 +513,17 @@ export const keptCollectionsAt = Effect.fn("host/keptCollectionsAt")(function* (
   const keep = (stored: StoredKind) =>
     keepsKind(collections.kept, stored) ? opened.keep(stored) : undefined;
 
+  const wordsOpen = opened.words ?? wordsAt?.open;
+
   return {
     keep,
-    words: keptWordsInMemory(),
+    words:
+      wordsAt === undefined || wordsOpen === undefined
+        ? keptWordsInMemory()
+        : yield* keptWordsBeside(wordsOpen(wordsAt.place)),
     retired: retiredCollectionsDropped(opened.generations, accountId),
+    settled: claimsSettled(opened.generations, accountId),
+    heldRows: collections.heldRows,
   };
 });
 
@@ -493,28 +556,14 @@ export const openKeptCollections = Effect.fn("host/openKeptCollections")(functio
     }).pipe(Effect.mapError(failed));
 
   const file = yield* placedFile(COLLECTIONS_FILE);
-  const kept = yield* keptCollectionsAt(collections, file, accountId);
-
-  if (words === undefined) return kept;
   const wordsFile = yield* placedFile(WORDS_FILE).pipe(Effect.option);
 
-  if (Option.isNone(wordsFile)) return kept;
-
-  const wordsDatabase = words(wordsFile.value);
-  wordsDatabase.catch(() => undefined);
-
-  yield* Effect.addFinalizer(() =>
-    Effect.promise(() =>
-      wordsDatabase.then(
-        (database) => database.close(),
-        () => undefined,
-      ),
-    ),
+  return yield* keptCollectionsAt(
+    collections,
+    file,
+    accountId,
+    Option.isNone(wordsFile) ? undefined : { place: wordsFile.value, open: words },
   );
-
-  const keptWords = wordsDatabase.then(keptWordsIn);
-
-  return { ...kept, words: keptWordsOnceOpen(keptWords) };
 });
 
 export const forgetLocalDatabase = Effect.fn("host/forgetLocalDatabase")(function* (

@@ -8,8 +8,10 @@ import type {
   RowsStore,
 } from "@repo/sync";
 import { Context, Deferred, Effect, Exit, Result, Scope, Stream } from "effect";
+import type { DraftStore } from "./description-drafts.js";
 import type { HeldKeptStore } from "./held-kept.js";
-import { INBOX_KEEPING, type InboxKeeping } from "./inbox-collections.js";
+import { INBOX_KEEPING, INBOX_THREAD, type InboxKeeping } from "./inbox-collections.js";
+import { INBOX_MESSAGE } from "./inbox-messages.js";
 import {
   type HeardWords,
   heardWords,
@@ -19,17 +21,27 @@ import {
 } from "./kept-words.js";
 import {
   KEEPS_EVERY_KIND,
+  KEPT_KINDS,
   type KeepsKind,
   type KeptCollections,
+  type KeptKinds,
+  keepsKind,
   type LocalDatabaseFailed,
 } from "./local-database.js";
-import type { LocalOutbox, LocalQueueReadFailed, LocalRefused } from "./local-queues.js";
+import type {
+  LocalDrafts,
+  LocalOutbox,
+  LocalQueueReadFailed,
+  LocalRefused,
+} from "./local-queues.js";
 
 const LOCAL_DATABASE_REPORT = {
   OPEN_FAILED: "host.localDatabase.openFailed",
   COLLECTIONS_FAILED: "host.localDatabase.collectionsFailed",
   RETIRE_FAILED: "host.localDatabase.retireFailed",
+  SETTLE_FAILED: "host.localDatabase.settleFailed",
   OUTBOX_UNREAD: "host.localDatabase.outboxUnread",
+  DRAFTS_UNREAD: "host.localDatabase.draftsUnread",
   REFUSED_UNREAD: "host.localDatabase.refusedUnread",
   FORGET_FAILED: "host.localDatabase.forgetFailed",
 } as const;
@@ -43,6 +55,7 @@ export interface RefusedMessages {
 export interface LocalQueues {
   readonly outbox: LocalOutbox;
   readonly refused: LocalRefused;
+  readonly drafts: LocalDrafts;
 }
 
 export interface LocalStoreOpened {
@@ -64,6 +77,17 @@ export const KEEPS_INBOX = {
 
 export type KeepsInbox = (typeof KEEPS_INBOX)[keyof typeof KEEPS_INBOX];
 
+const INBOX_KINDS = [INBOX_THREAD, INBOX_MESSAGE];
+
+export function keepsInboxOf(kept: KeptKinds | undefined): KeepsInbox {
+  if (kept === KEPT_KINDS.EVERY) return KEEPS_INBOX.ALWAYS;
+
+  return kept !== undefined &&
+    INBOX_KINDS.every((kind) => kind.stored !== undefined && keepsKind(kept, kind.stored))
+    ? KEEPS_INBOX.ON_SWITCH
+    : KEEPS_INBOX.NEVER;
+}
+
 export function inboxKeepingOf(keeps: KeepsInbox, switchedOn: boolean): InboxKeeping {
   return keeps === KEEPS_INBOX.ALWAYS || (keeps === KEEPS_INBOX.ON_SWITCH && switchedOn)
     ? INBOX_KEEPING.LEAN
@@ -84,11 +108,12 @@ export class LocalStoreBackend extends Context.Service<LocalStoreBackend, LocalS
 ) {}
 
 export interface LocalOpening {
+  readonly drawn?: Effect.Effect<void>;
   readonly warm?: Effect.Effect<void>;
   readonly keeps?: KeepsKind;
 }
 
-export interface LocalCopy {
+interface LocalCopy {
   readonly store: PoolStore;
   readonly open: (
     accountId: string,
@@ -99,11 +124,13 @@ export interface LocalCopy {
   readonly keepsInbox: KeepsInbox;
   readonly words: HeardWords;
   readonly held: HeldKeptStore;
+  readonly drafts: DraftStore;
 }
 
 interface Opened {
   readonly rows: RowsStore;
   readonly outbox: OutboxStore | undefined;
+  readonly drafts: LocalDrafts | undefined;
   readonly held: HeldKeptStore | undefined;
   readonly collections: CollectionsStore | undefined;
   readonly words: KeptWords;
@@ -121,6 +148,7 @@ function reported(
 const keptOpened = (
   collections: LocalStoreOpened["collections"],
   scope: Scope.Scope,
+  drawn: Effect.Effect<void>,
   settle: (keep: Pick<Opened, "collections">, words: KeptWords) => void,
 ) =>
   Effect.gen(function* () {
@@ -135,13 +163,21 @@ const keptOpened = (
     if (keep === undefined) return;
 
     yield* Effect.forkIn(
-      keep.retired.pipe(
-        Effect.catch((failure) => reported(LOCAL_DATABASE_REPORT.RETIRE_FAILED, failure)),
+      Effect.andThen(
+        drawn,
+        Effect.andThen(
+          keep.retired.pipe(
+            Effect.catch((failure) => reported(LOCAL_DATABASE_REPORT.RETIRE_FAILED, failure)),
+          ),
+          keep.settled.pipe(
+            Effect.catch((failure) => reported(LOCAL_DATABASE_REPORT.SETTLE_FAILED, failure)),
+          ),
+        ),
       ),
       scope,
     );
 
-    settle({ collections: { keep: keep.keep, scope } }, keep.words);
+    settle({ collections: { keep: keep.keep, scope, heldRows: keep.heldRows } }, keep.words);
   });
 
 export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalStoreBackendSeam) {
@@ -163,6 +199,7 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
     outbox: {
       added: (entry: QueuedEntry) => opened?.outbox?.added(entry) ?? Effect.void,
       removed: (entry: QueuedEntry) => opened?.outbox?.removed(entry) ?? Effect.void,
+      replaced: (entry: QueuedEntry) => opened?.outbox?.replaced(entry) ?? Effect.void,
     },
     rows: {
       answered: (answer: KeptAnswer) => opened?.rows.answered(answer) ?? Effect.void,
@@ -185,10 +222,24 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
     },
   };
 
+  const drafts: DraftStore = {
+    kept: (draft) => opened?.drafts?.kept(draft.id, JSON.stringify(draft)) ?? Effect.succeed(true),
+    settled: (taskId) => opened?.drafts?.settled(taskId) ?? Effect.succeed(true),
+    restored: Effect.suspend(() => {
+      const stored = opened?.drafts;
+
+      if (stored === undefined) return Effect.succeed([]);
+
+      return Effect.catch(stored.restored, (failure) =>
+        Effect.as(reported(LOCAL_DATABASE_REPORT.DRAFTS_UNREAD, failure), []),
+      );
+    }),
+  };
+
   const open = (
     accountId: string,
     refused: RefusedMessages,
-    { warm = Effect.void, keeps = KEEPS_EVERY_KIND }: LocalOpening = {},
+    { drawn = Effect.void, warm = Effect.void, keeps = KEEPS_EVERY_KIND }: LocalOpening = {},
   ) =>
     Effect.gen(function* () {
       const refusedOpened = (kept: LocalRefused, scope: Scope.Scope) =>
@@ -238,6 +289,7 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
       const standing: Opened = {
         rows,
         outbox: queues?.outbox,
+        drafts: queues?.drafts,
         held: store.success.held,
         collections: undefined,
         words: keptWordsOnceOpen(wordsOpening),
@@ -248,7 +300,7 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
       opened = standing;
 
       yield* Effect.forkIn(
-        keptOpened(store.success.collections, scope, (keep, words) => {
+        keptOpened(store.success.collections, scope, drawn, (keep, words) => {
           wordsOpened(words);
 
           if (opened === standing) opened = { ...standing, ...keep };
@@ -292,5 +344,5 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
 
   const words = heardWords(() => opened?.words ?? unopenedWords);
 
-  return { store, open, forget, keepsInbox, words, held } satisfies LocalCopy;
+  return { store, open, forget, keepsInbox, words, held, drafts } satisfies LocalCopy;
 });

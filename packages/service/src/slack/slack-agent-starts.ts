@@ -37,7 +37,9 @@ import {
 } from "@repo/features/agent-wire";
 import { MEDIA_EXTENSION } from "@repo/features/conversation-picture-wire";
 import { sniffImageType } from "@repo/features/image-signature";
-import { INBOX_IMAGE_TYPE } from "@repo/features/inbox-wire";
+import { EMPTY_INBOX_DRAFT, inboxThreadSend } from "@repo/features/inbox-draft";
+import { readersItem } from "@repo/features/inbox-list-model";
+import { INBOX_ASK_STATUS, INBOX_IMAGE_TYPE } from "@repo/features/inbox-wire";
 import { startsLikePdf } from "@repo/features/media-signature";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { TASK_STATUS } from "@repo/features/task-wire";
@@ -77,8 +79,10 @@ import { TURN_FAILURE } from "../core.js";
 import { HostedEnvironment } from "../environment.js";
 import { workspaceRepository } from "../github/workspace-repository.js";
 import { HOSTED_API_ERROR } from "../http/http.js";
+import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../http/http-effect.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { messageAsMember } from "../inbox/inbox-procedures.js";
+import { readInboxItem } from "../inbox/inbox-store.js";
 import { readConversationPictureBytes } from "../storage/attachment-bytes.js";
 import {
   SlackBot,
@@ -88,7 +92,7 @@ import {
 } from "./slack-bot.js";
 import { slackSenderOf } from "./slack-sender.js";
 import { slackPostFiring } from "./slack-trigger.js";
-import { threadDmAt } from "./thread-dms.js";
+import { askDmIn, rewriteThreadDm, settledLine, threadDmAt } from "./thread-dms.js";
 
 const SLACK_EVENT = { APP_MENTION: "app_mention", MESSAGE: "message" } as const;
 
@@ -779,6 +783,63 @@ const startFromSlack = Effect.fnUntraced(function* (
   });
 });
 
+const dmReplyAnswers = Effect.fnUntraced(function* (
+  addressed: SlackAddressed,
+  userId: string,
+  itemId: string,
+  attachments: readonly AgentAttachment[],
+) {
+  const stored = yield* hostedStoreOrUnavailable(readInboxItem(userId, itemId));
+
+  if (Option.isNone(stored)) return undefined;
+  const { item } = stored.value;
+  const thread = item.thread ?? [];
+  const replayed = thread.find((message) => message.clientKey === addressed.eventId);
+  const draft = { ...EMPTY_INBOX_DRAFT, note: addressed.text, attachments };
+
+  const answers =
+    replayed === undefined
+      ? inboxThreadSend(thread, draft, readersItem(item, userId))?.answers
+      : replayed.answers;
+
+  if (answers === undefined) return undefined;
+
+  const askDm = yield* hostedStoreOrUnavailable(
+    askDmIn(answers.ask, { channel: addressed.channel, threadTs: threadOf(addressed) }),
+  );
+
+  const asked = thread.find((message) => message.id === answers.ask);
+
+  return Option.isNone(askDm) || asked === undefined
+    ? undefined
+    : { answers, askDm: askDm.value, asked };
+});
+
+const postDmReply = Effect.fnUntraced(function* (
+  addressed: SlackAddressed,
+  userId: string,
+  itemId: string,
+  attachments: readonly AgentAttachment[],
+) {
+  const writer = storeWriter({ tools: CODER_TOOL_SET });
+  const said = { text: addressed.text, clientKey: addressed.eventId, attachments };
+  const plain = Effect.as(messageAsMember(writer, userId, itemId, said), undefined);
+  const answering = yield* dmReplyAnswers(addressed, userId, itemId, attachments);
+
+  if (answering === undefined) return yield* plain;
+
+  return yield* messageAsMember(writer, userId, itemId, {
+    ...said,
+    answers: answering.answers,
+  }).pipe(
+    Effect.as(answering),
+    Effect.catchIf(
+      (refusal) => refusal.error === HOSTED_REFUSAL.INVALID_REQUEST.error,
+      () => plain,
+    ),
+  );
+});
+
 const replyToThreadDm = Effect.fnUntraced(function* (
   bot: SlackWorkspaceBot,
   addressed: SlackAddressed,
@@ -799,13 +860,8 @@ const replyToThreadDm = Effect.fnUntraced(function* (
     return;
   }
 
-  const posted = yield* Effect.result(
-    messageAsMember(storeWriter({ tools: CODER_TOOL_SET }), member.value, dm.itemId, {
-      text: addressed.text,
-      clientKey: addressed.eventId,
-      attachments: yield* sharedFiles(bot, addressed.files),
-    }),
-  );
+  const attachments = yield* sharedFiles(bot, addressed.files);
+  const posted = yield* Effect.result(postDmReply(addressed, member.value, dm.itemId, attachments));
 
   if (Result.isFailure(posted)) {
     yield* bot.reply(addressed.channel, thread, refusalReply("post your reply", posted.failure));
@@ -814,6 +870,17 @@ const replyToThreadDm = Effect.fnUntraced(function* (
   }
 
   yield* bot.react(addressed.channel, addressed.ts, HEARD_EMOJI);
+  const answered = posted.success;
+
+  if (answered === undefined) return;
+  const { asked } = answered;
+
+  yield* rewriteThreadDm(
+    answered.askDm,
+    dm.itemId,
+    { id: asked.id, text: asked.text, ask: asked.ask },
+    settledLine(INBOX_ASK_STATUS.ANSWERED),
+  ).pipe(Effect.tapError(logStoreFailure), Effect.ignore);
 });
 
 const actOnAddressed = Effect.fnUntraced(function* (addressed: SlackAddressed) {

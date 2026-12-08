@@ -1,5 +1,6 @@
 import type { AgentInboxMessagedView, ManagerChatRefusal } from "@repo/features/agent-view";
-import { LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import { INBOX_BOUNDS } from "@repo/features/inbox-wire";
+import { LIVE_SIGNED_OUT, type SealedLiveQueryWire } from "@repo/features/live-wire";
 import {
   MESSAGES_PAGE,
   MESSAGES_PINNED,
@@ -19,8 +20,8 @@ import {
   type RowKind,
   rowOf,
 } from "@repo/sync";
-import { and, createLiveQueryCollection, eq, isNull, not, type Ref } from "@tanstack/db";
-import { Deferred, Effect, Option, Queue, Schema, Scope, Semaphore } from "effect";
+import { and, createLiveQueryCollection, eq, inArray, isNull, not, type Ref } from "@tanstack/db";
+import { Deferred, Effect, Option, Predicate, Queue, Schema, Scope, Semaphore } from "effect";
 import {
   type FirstRead,
   firstRead,
@@ -50,7 +51,15 @@ import {
   type ThreadKey,
 } from "./message-marks.js";
 import { type HeldPins, PIN, pinsLanded } from "./message-pins.js";
-import { POOL_INDEX, type POOL_KIND, type PoolKindIndex } from "./pool-rows.js";
+import {
+  OLDER_PAGE,
+  type OlderPage,
+  POOL_INDEX,
+  type POOL_KIND,
+  type PoolKindIndex,
+  type PoolThreadKey,
+  UNSEQUENCED,
+} from "./pool-rows.js";
 import { SWITCHED_STORED } from "./sync-switches.js";
 
 const MESSAGES_DRAWN = 500;
@@ -61,7 +70,7 @@ const WARMED_CHAT: ThreadKey = { kind: THREAD_KEY.CHAT, agentId: "" };
 
 type MessagesRows = typeof MESSAGES_READ.rows.Type;
 
-type MessagesPart = keyof typeof MESSAGES_READ.parts & string;
+type MessagesPart = Exclude<keyof typeof MESSAGES_READ.parts & string, "asks">;
 
 type MessageFile = MessagesRows["files"][number];
 
@@ -75,10 +84,28 @@ export type PooledMessage = MessageRow & {
   readonly refused?: MessageRefusal | undefined;
 };
 
-export const UNSEQUENCED = Number.MAX_SAFE_INTEGER;
+interface SentChange {
+  readonly sent: PooledMessage;
+}
 
-export const MESSAGE: RowKind<PooledMessage, FieldChange<PooledMessage>> = {
-  ...fieldKind<PooledMessage>((message) => message.id),
+export type MessageChange = FieldChange<PooledMessage> | SentChange;
+
+const MESSAGE_FIELDS = fieldKind<PooledMessage>((message) => message.id);
+
+function sentOver(sent: PooledMessage, row: PooledMessage | undefined) {
+  if (row === undefined) return sent;
+
+  return row.refused === undefined && sent.refused === undefined
+    ? undefined
+    : { ...row, refused: sent.refused };
+}
+
+export const MESSAGE: RowKind<PooledMessage, MessageChange> = {
+  key: MESSAGE_FIELDS.key,
+  drawn: (change, row) =>
+    Predicate.isFunction(change) || "made" in change
+      ? MESSAGE_FIELDS.drawn(change, row)
+      : sentOver(change.sent, row),
   stored: SWITCHED_STORED.MESSAGE,
   indexed: [
     { field: (message) => message.agentId, after: ["topLevel", "seq"] },
@@ -91,7 +118,9 @@ export const MESSAGE: RowKind<PooledMessage, FieldChange<PooledMessage>> = {
 
 const KEPT_MESSAGES = { name: "messages", kind: SWITCHED_STORED.MESSAGE.name } as const;
 
-export type MessagesAnswer = SealedRead<MessagesPart>;
+export type MessagesAnswer = SealedRead<MessagesPart> & {
+  readonly queries: { readonly asks?: SealedLiveQueryWire };
+};
 
 export interface MessagesSeal {
   readonly key: ThreadKey;
@@ -117,7 +146,12 @@ export interface MessagesPool {
     answered: (rows: readonly PooledMessage[]) => void,
     shows?: number,
   ) => Effect.Effect<void>;
-  readonly older: (index: MessagesIndex, value: string) => Effect.Effect<boolean>;
+  readonly drawnThread: (
+    thread: PoolThreadKey,
+    answered: (rows: readonly PooledMessage[]) => void,
+  ) => Effect.Effect<void>;
+  readonly older: (index: MessagesIndex, value: string) => Effect.Effect<OlderPage>;
+  readonly olderThread: (thread: PoolThreadKey) => Effect.Effect<OlderPage>;
   readonly forget: Effect.Effect<void>;
 }
 
@@ -126,12 +160,24 @@ interface ByHome {
   readonly agents: Map<string, number>;
 }
 
+interface DrawnAt {
+  floor: number | undefined;
+  lowest: number | undefined;
+}
+
+interface DrawnWindow {
+  readonly key: ThreadKey;
+  readonly paged: (rows: readonly PooledMessage[]) => void;
+  readonly revealed: Effect.Effect<boolean>;
+}
+
 interface Stood {
   readonly collection: RowCollection<PooledMessage, string>;
   readonly rows: HeldRows<PooledMessage>;
   readonly pins: HeldPins;
   marks: MessageMarks;
   readonly heard: Set<(moved: boolean) => void>;
+  readonly drawns: Set<DrawnWindow>;
   landing: number;
   readonly commits: Semaphore.Semaphore;
   readonly generations: ByHome;
@@ -417,6 +463,10 @@ function filesMoved(
   });
 }
 
+const ASKED_HOW = { WHOLE: "whole", DELTA: "delta", PAGE: "page" } as const;
+
+type AskedHow = (typeof ASKED_HOW)[keyof typeof ASKED_HOW];
+
 interface Landing {
   readonly rows: readonly PooledMessage[];
   readonly gone: readonly string[];
@@ -511,6 +561,7 @@ function wholeLanding(
           ...message,
           pinnedAt: null,
           pinnedByName: null,
+          pinnedById: null,
         }));
 
         return { rows: [...answered, ...unpinned], gone: [] };
@@ -636,22 +687,107 @@ function pooledOf(rows: MessagesRows): readonly PooledMessage[] {
   return rows.messages.map((message) => pooled(message, filesOf.get(message.id) ?? []));
 }
 
+function askedOf(rows: MessagesRows): readonly PooledMessage[] {
+  const filesOf = filesByMessage(rows.files);
+
+  return (rows.asks ?? []).map((message) => pooled(message, filesOf.get(message.id) ?? []));
+}
+
+function itemsQuery(collection: RowCollection<PooledMessage, string>, itemIds: readonly string[]) {
+  return createLiveQueryCollection({
+    query: (q) =>
+      q.from({ message: collection }).where(({ message }) => inArray(message.itemId, [...itemIds])),
+    startSync: true,
+    gcTime: 0,
+  });
+}
+
+function itemIdsOf(rows: readonly PooledMessage[]): readonly string[] {
+  return [...new Set(rows.flatMap((message) => (message.itemId === null ? [] : [message.itemId])))];
+}
+
+function askedFloors(asked: readonly PooledMessage[]): ReadonlyMap<string, number> {
+  const byItem = new Map<string, number[]>();
+
+  for (const message of asked) {
+    if (message.itemId === null) continue;
+    byItem.set(message.itemId, [...(byItem.get(message.itemId) ?? []), message.seq]);
+  }
+
+  return new Map(
+    [...byItem].flatMap(([itemId, seqs]) => {
+      const newest = seqs.toSorted((one, other) => other - one);
+
+      const floor =
+        newest.length < INBOX_BOUNDS.MAX_MESSAGES_READ
+          ? Number.NEGATIVE_INFINITY
+          : newest[INBOX_BOUNDS.MAX_MESSAGES_READ - 1];
+
+      return floor === undefined ? [] : [[itemId, floor] as const];
+    }),
+  );
+}
+
+function askedLanding(
+  stood: Stood,
+  landing: Landing,
+  asked: readonly PooledMessage[],
+  how: AskedHow,
+): Effect.Effect<Landing> {
+  const itemIds = itemIdsOf([...landing.rows, ...asked]);
+
+  if (itemIds.length === 0) return Effect.succeed(landing);
+
+  return Effect.map(
+    readOnce(() => itemsQuery(stood.collection, itemIds)),
+    (held) => {
+      const heldById = new Map(held.map((message) => [message.id, message]));
+      const carried = new Set(asked.map((message) => message.id));
+      const floors = how === ASKED_HOW.WHOLE ? askedFloors(asked) : new Map<string, number>();
+
+      const stale = held.filter((message) => {
+        const floor = message.itemId === null ? undefined : floors.get(message.itemId);
+
+        return (
+          floor !== undefined && message.seq >= floor && !carried.has(message.id) && !local(message)
+        );
+      });
+
+      const standingKept = landing.rows.map((message) => {
+        const standing = heldById.get(message.id)?.item;
+
+        return message.item == null && standing != null ? { ...message, item: standing } : message;
+      });
+
+      const landed =
+        how === ASKED_HOW.PAGE ? asked.filter((message) => !heldById.has(message.id)) : asked;
+
+      return {
+        ...landing,
+        rows: [...standingKept, ...landed],
+        gone: [...landing.gone, ...stale.map((message) => message.id)],
+      };
+    },
+  );
+}
+
 const decodePage = (answer: MessagesAnswer) =>
   Schema.decodeUnknownOption(MESSAGES_READ.rows)({
     messages: answer.queries.messages.rows,
+    asks: answer.queries.asks?.rows ?? [],
     files: answer.queries.files.rows,
   });
 
 function aboveGap(
   key: ThreadKey,
   rows: readonly PooledMessage[],
-  gap: MessageGap,
+  above: number,
 ): readonly PooledMessage[] {
   const lowest = lowestSeq(rows);
 
   return rows.filter(
     (message) =>
-      message.seq >= gap.above ||
+      message.seq >= above ||
       (key.kind === THREAD_KEY.ITEM && message.seq === lowest) ||
       (key.kind === THREAD_KEY.CHAT && key.root !== undefined && message.chatId === key.root),
   );
@@ -766,11 +902,17 @@ function landed(
       counted(stood.generations, key, 1);
       owe(stood, key);
       const answered = pooledOf(rows);
+      const asked = askedOf(rows);
       const whole = standing?.past === undefined;
 
-      const landing = whole
-        ? yield* wholeLanding(stood, key, answered)
-        : yield* deltaLanding(stood, key, answered, rows.files, standing.gone);
+      const landing = yield* askedLanding(
+        stood,
+        whole
+          ? yield* wholeLanding(stood, key, answered)
+          : yield* deltaLanding(stood, key, answered, rows.files, standing.gone),
+        asked,
+        whole ? ASKED_HOW.WHOLE : ASKED_HOW.DELTA,
+      );
 
       yield* laid(stood, key, landing, standing, whole);
     }),
@@ -887,7 +1029,7 @@ function pageBefore(stood: Stood, key: ThreadKey): Effect.Effect<number | undefi
   );
 }
 
-const PAGE = { DONE: "done", MORE: "more", STALE: "stale" } as const;
+const PAGE = { ...OLDER_PAGE, STALE: "stale" } as const;
 
 type Page = (typeof PAGE)[keyof typeof PAGE];
 
@@ -898,13 +1040,16 @@ function pageLanded(
   before: number,
   generation: number,
 ): Effect.Effect<Page> {
+  const failed = committed(
+    stood,
+    Effect.sync(() => (countOf(stood.generations, key) === generation ? PAGE.FAILED : PAGE.STALE)),
+  );
+
   if ("failure" in answer)
-    return answer.gone === true
-      ? Effect.as(refused(stood, key), PAGE.DONE)
-      : Effect.succeed(PAGE.DONE);
+    return answer.gone === true ? Effect.as(refused(stood, key), PAGE.DONE) : failed;
   const rows = decodePage(answer);
 
-  if (Option.isNone(rows)) return Effect.succeed(PAGE.DONE);
+  if (Option.isNone(rows)) return failed;
   const answered = pooledOf(rows.value);
 
   return committed(
@@ -914,16 +1059,112 @@ function pageLanded(
       owe(stood, key);
 
       return Effect.map(
-        Effect.flatMap(pageLanding(stood, key, answered, before), (landing) =>
-          laid(stood, key, landing, undefined, false),
+        Effect.flatMap(
+          Effect.flatMap(pageLanding(stood, key, answered, before), (landing) =>
+            askedLanding(stood, landing, askedOf(rows.value), ASKED_HOW.PAGE),
+          ),
+          (landing) => laid(stood, key, landing, undefined, false),
         ),
-        () =>
-          answered.length >= windowOf(key) || gapsOf(stood.marks, key).length > 0
+        () => {
+          for (const drawn of stood.drawns) drawn.paged(answered);
+
+          return answered.length >= windowOf(key) || gapsOf(stood.marks, key).length > 0
             ? PAGE.MORE
-            : PAGE.DONE,
+            : PAGE.DONE;
+        },
       );
     }),
   );
+}
+
+function sameThread(one: ThreadKey, other: ThreadKey): boolean {
+  switch (one.kind) {
+    case THREAD_KEY.ITEM:
+      return other.kind === THREAD_KEY.ITEM && other.itemId === one.itemId;
+    case THREAD_KEY.PINNED:
+      return other.kind === THREAD_KEY.PINNED && other.agentId === one.agentId;
+    case THREAD_KEY.CHAT:
+      return (
+        other.kind === THREAD_KEY.CHAT && other.agentId === one.agentId && other.root === one.root
+      );
+  }
+}
+
+function drawnWidening(
+  stood: Stood,
+  key: ThreadKey,
+  window: ReturnType<typeof drawnQueries>["window"],
+  first: number,
+  grows: Queue.Queue<void>,
+  at: DrawnAt,
+): Effect.Effect<void, never, Scope.Scope> {
+  return Effect.gen(function* () {
+    let limit = first;
+
+    const widened = (to: number) =>
+      Effect.promise(async () => {
+        if (to <= limit) return;
+        limit = to;
+        await window.utils.setWindow({ offset: 0, limit });
+      });
+
+    const threadRows = Effect.map(
+      readOnce(() => homeQuery(stood.collection, key)),
+      (held) => held.filter((row) => inThread(key, row)),
+    );
+
+    const regrown = Effect.suspend(() => {
+      const from = at.floor;
+
+      if (from === undefined) return Effect.void;
+
+      return Effect.flatMap(threadRows, (rows) =>
+        widened(rows.filter((row) => row.seq >= from).length + MESSAGES_PAGE),
+      );
+    });
+
+    const lowered = (to: number) => {
+      if (key.kind === THREAD_KEY.PINNED || (at.floor !== undefined && at.floor <= to))
+        return false;
+      at.floor = to;
+
+      return true;
+    };
+
+    const revealed = Effect.gen(function* () {
+      const drawnFrom = at.lowest;
+
+      if (drawnFrom === undefined) return false;
+
+      const below = (yield* threadRows)
+        .filter((row) => row.seq < drawnFrom)
+        .toSorted((one, other) => other.seq - one.seq);
+
+      const to = (below[MESSAGES_PAGE - 1] ?? below.at(-1))?.seq;
+
+      if (to === undefined || !lowered(to)) return false;
+      yield* regrown;
+
+      return true;
+    });
+
+    const drawn: DrawnWindow = {
+      key,
+      paged: (rows) => {
+        const lowest = lowestSeq(rows.filter((row) => inThread(key, row)));
+
+        if (lowest !== undefined && lowered(lowest)) Queue.offerUnsafe(grows, undefined);
+      },
+      revealed,
+    };
+
+    yield* Effect.acquireRelease(
+      Effect.sync(() => stood.drawns.add(drawn)),
+      () => Effect.sync(() => stood.drawns.delete(drawn)),
+    );
+    yield* Effect.forkScoped(Effect.forever(Effect.andThen(Queue.take(grows), regrown)));
+    yield* Effect.forkScoped(Effect.andThen(Effect.sleep(0), widened(MESSAGES_DRAWN)));
+  });
 }
 
 function olderPage(
@@ -989,6 +1230,7 @@ export function messagesPool(
           pins: { collection: pinned, rows: pins, turns: yield* Semaphore.make(1) },
           marks: Option.getOrElse(decodeMarks(rows.stored), () => NO_MARKS),
           heard: new Set(),
+          drawns: new Set(),
           landing: 0,
           commits: yield* Semaphore.make(1),
           generations: byHome(),
@@ -1058,9 +1300,9 @@ export function messagesPool(
 
     const follow = (key: ThreadKey) => restarting(attempt(key));
 
-    const olderOf = (key: ThreadKey): Effect.Effect<boolean> =>
+    const olderOf = (key: ThreadKey): Effect.Effect<OlderPage> =>
       !dependencies.on() || key.kind === THREAD_KEY.PINNED
-        ? Effect.succeed(false)
+        ? Effect.succeed(PAGE.DONE)
         : Effect.gen(function* () {
             const held = yield* standing;
             let page: Page = PAGE.STALE;
@@ -1069,8 +1311,24 @@ export function messagesPool(
 
             yield* cappedUnheld(held, key);
 
-            return page === PAGE.MORE;
+            return page;
           });
+
+    const revealedOf = (key: ThreadKey) =>
+      Effect.flatMap(standing, (held) => {
+        if (gapsOf(held.marks, key).length > 0) return Effect.succeed(false);
+        const drawns = [...held.drawns].filter((drawn) => sameThread(drawn.key, key));
+
+        return Effect.map(
+          Effect.forEach(drawns, (drawn) => drawn.revealed),
+          (each) => each.includes(true),
+        );
+      });
+
+    const olderShown = (key: ThreadKey): Effect.Effect<OlderPage> =>
+      Effect.flatMap(revealedOf(key), (revealed) =>
+        revealed ? Effect.succeed(PAGE.MORE) : olderOf(key),
+      );
 
     const older: MessagesPool["older"] = (index, value) =>
       Effect.scoped(
@@ -1086,115 +1344,134 @@ export function messagesPool(
             Effect.as(Deferred.await(missed), Option.none<ThreadKey>()),
           );
 
-          return Option.isNone(key) ? false : yield* olderOf(key.value);
+          return Option.isNone(key) ? PAGE.DONE : yield* olderShown(key.value);
         }),
       );
+
+    const drawnAt = (
+      collection: RowCollection<PooledMessage, string>,
+      key: ThreadKey,
+      answered: (rows: readonly PooledMessage[]) => void,
+      shows: number | undefined,
+    ) =>
+      Effect.gen(function* () {
+        const held = yield* standing;
+        yield* holding(key);
+
+        if (dependencies.on()) yield* Effect.forkScoped(follow(key));
+
+        const first = Math.min(shows ?? MESSAGES_FIRST_DRAWN, MESSAGES_DRAWN);
+
+        const { window, queries } = yield* Effect.acquireRelease(
+          Effect.sync(() => drawnQueries(collection, key, first)),
+          (made) => Effect.promise(() => Promise.all(made.queries.map((query) => query.cleanup()))),
+        );
+
+        const moved = yield* Deferred.make<void>();
+        const prefetches = yield* Queue.sliding<void>(1);
+        const grows = yield* Queue.sliding<void>(1);
+        const at: DrawnAt = { floor: undefined, lowest: undefined };
+        let prefetched: number | undefined;
+        let read = false;
+        let missed = false;
+
+        const lay = () => {
+          if (!read) return;
+
+          if (held.landing > 0) {
+            missed = true;
+
+            return;
+          }
+
+          missed = false;
+
+          if (pool.standing(MESSAGE)?.collection !== collection) {
+            Deferred.doneUnsafe(moved, Effect.void);
+
+            return;
+          }
+
+          const gap = newestGap(gapsOf(held.marks, key));
+
+          const byId = new Map(
+            queries
+              .flatMap((query) => query.toArray)
+              .map((row) => rowOf<PooledMessage, object>(row))
+              .map((row) => [row.id, row]),
+          );
+
+          const rows = unreplaced(
+            pendingLaid(key, [...byId.values()], pool.standing(MESSAGE)?.pending),
+          );
+
+          const above = Math.max(
+            gap?.above ?? Number.NEGATIVE_INFINITY,
+            at.floor ?? Number.NEGATIVE_INFINITY,
+          );
+
+          const shown = above === Number.NEGATIVE_INFINITY ? rows : aboveGap(key, rows, above);
+          at.lowest = lowestSeq(shown);
+          answered(shown);
+          Queue.offerUnsafe(grows, undefined);
+
+          if (gap !== undefined && gap.above !== prefetched) {
+            prefetched = gap.above;
+            Queue.offerUnsafe(prefetches, undefined);
+          }
+        };
+
+        yield* Effect.forkScoped(
+          Effect.forever(Effect.andThen(Queue.take(prefetches), olderOf(key))),
+        );
+        yield* Effect.acquireRelease(
+          Effect.sync(() =>
+            queries.map((query) => query.subscribeChanges(lay, { includeInitialState: false })),
+          ),
+          (subscriptions) =>
+            Effect.sync(() => {
+              for (const subscription of subscriptions) subscription.unsubscribe();
+            }),
+        );
+        yield* Effect.acquireRelease(
+          Effect.sync(() => pool.watch(lay)),
+          (stop) => Effect.sync(stop),
+        );
+
+        const heard = (moved: boolean) => {
+          if (!moved || missed) lay();
+        };
+
+        yield* Effect.acquireRelease(
+          Effect.sync(() => held.heard.add(heard)),
+          () => Effect.sync(() => held.heard.delete(heard)),
+        );
+        yield* Effect.promise(() => Promise.all(queries.map((query) => query.preload())));
+        read = true;
+        lay();
+        yield* drawnWidening(held, key, window, first, grows, at);
+        yield* Deferred.await(moved);
+      });
 
     const drawn: MessagesPool["drawn"] = (index, value, answered, shows) =>
       Effect.scoped(
         Effect.gen(function* () {
           const collection = yield* pool.collection(MESSAGE);
           const key = yield* threadOf(collection, index, value, () => answered([]));
-          const held = yield* standing;
-          yield* holding(key);
 
-          if (dependencies.on()) yield* Effect.forkScoped(follow(key));
-
-          const { window, queries } = yield* Effect.acquireRelease(
-            Effect.sync(() =>
-              drawnQueries(
-                collection,
-                key,
-                Math.min(shows ?? MESSAGES_FIRST_DRAWN, MESSAGES_DRAWN),
-              ),
-            ),
-            (made) =>
-              Effect.promise(() => Promise.all(made.queries.map((query) => query.cleanup()))),
-          );
-
-          const moved = yield* Deferred.make<void>();
-          const prefetches = yield* Queue.sliding<void>(1);
-          let prefetched: number | undefined;
-          let read = false;
-          let missed = false;
-
-          const lay = () => {
-            if (!read) return;
-
-            if (held.landing > 0) {
-              missed = true;
-
-              return;
-            }
-
-            missed = false;
-
-            if (pool.standing(MESSAGE)?.collection !== collection) {
-              Deferred.doneUnsafe(moved, Effect.void);
-
-              return;
-            }
-
-            const gap = newestGap(gapsOf(held.marks, key));
-
-            const byId = new Map(
-              queries
-                .flatMap((query) => query.toArray)
-                .map((row) => rowOf<PooledMessage, object>(row))
-                .map((row) => [row.id, row]),
-            );
-
-            const rows = unreplaced(
-              pendingLaid(key, [...byId.values()], pool.standing(MESSAGE)?.pending),
-            );
-
-            answered(gap === undefined ? rows : aboveGap(key, rows, gap));
-
-            if (gap !== undefined && gap.above !== prefetched) {
-              prefetched = gap.above;
-              Queue.offerUnsafe(prefetches, undefined);
-            }
-          };
-
-          yield* Effect.forkScoped(
-            Effect.forever(Effect.andThen(Queue.take(prefetches), olderOf(key))),
-          );
-          yield* Effect.acquireRelease(
-            Effect.sync(() =>
-              queries.map((query) => query.subscribeChanges(lay, { includeInitialState: false })),
-            ),
-            (subscriptions) =>
-              Effect.sync(() => {
-                for (const subscription of subscriptions) subscription.unsubscribe();
-              }),
-          );
-          yield* Effect.acquireRelease(
-            Effect.sync(() => pool.watch(lay)),
-            (stop) => Effect.sync(stop),
-          );
-
-          const heard = (moved: boolean) => {
-            if (!moved || missed) lay();
-          };
-
-          yield* Effect.acquireRelease(
-            Effect.sync(() => held.heard.add(heard)),
-            () => Effect.sync(() => held.heard.delete(heard)),
-          );
-          yield* Effect.promise(() => Promise.all(queries.map((query) => query.preload())));
-          read = true;
-          lay();
-          yield* Effect.forkScoped(
-            Effect.andThen(
-              Effect.sleep(0),
-              Effect.promise(async () => {
-                await window.utils.setWindow({ offset: 0, limit: MESSAGES_DRAWN });
-              }),
-            ),
-          );
-          yield* Deferred.await(moved);
+          return yield* drawnAt(collection, key, answered, shows);
         }),
       );
+
+    const drawnThread: MessagesPool["drawnThread"] = ({ agentId, root }, answered) =>
+      Effect.scoped(
+        Effect.flatMap(pool.collection(MESSAGE), (collection) =>
+          drawnAt(collection, { kind: THREAD_KEY.CHAT, agentId, root }, answered, undefined),
+        ),
+      );
+
+    const olderThread: MessagesPool["olderThread"] = ({ agentId, root }) =>
+      olderShown({ kind: THREAD_KEY.CHAT, agentId, root });
 
     const forget = Effect.flatMap(standing, (held) =>
       committed(
@@ -1209,6 +1486,6 @@ export function messagesPool(
       ),
     );
 
-    return { follow, drawn, older, forget };
+    return { follow, drawn, drawnThread, older, olderThread, forget };
   });
 }

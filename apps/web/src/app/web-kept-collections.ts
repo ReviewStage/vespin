@@ -3,17 +3,23 @@ import {
   type KeptCollections,
   type KeptCollectionsDatabase,
   type KeptKinds,
+  type KeptWordsDatabase,
   keepsNoKind,
   keptCollectionsAt,
   type LocalDatabaseFailed,
+  warmStringCollation,
 } from "@repo/host/local-database";
 import { Duration, Effect, Option, type Scope } from "effect";
 
-const WEB_COLLECTIONS_BUDGET_BYTES = 256 * 1024 * 1024;
+const WEB_COLLECTIONS_SIZES = { budgetBytes: 256 * 1024 * 1024, pageBytes: 16 * 1024 } as const;
+
+const WEB_HELD_ROWS = 20_000;
 
 const ACCOUNTS_FOLDER = "vespin-collections";
 
 const DATABASE_FILE = "collections.sqlite";
+
+const WORDS_FILE = "words.sqlite";
 
 const OPEN_TIMEOUT = Duration.seconds(10);
 
@@ -32,12 +38,13 @@ interface CollectionsRoot {
 export interface CollectionsDisk {
   readonly root: () => Promise<CollectionsRoot>;
   readonly open: (path: string) => Promise<KeptCollectionsDatabase>;
+  readonly words?: (path: string) => Promise<KeptWordsDatabase>;
 }
 
 export type WhileUnheld = (accountId: string, remove: () => Promise<void>) => Promise<void>;
 
-function databasePath(accountId: string): string {
-  return `${ACCOUNTS_FOLDER}/${accountId}/${DATABASE_FILE}`;
+function databasePath(accountId: string, file = DATABASE_FILE): string {
+  return `${ACCOUNTS_FOLDER}/${accountId}/${file}`;
 }
 
 function isGone(cause: unknown): boolean {
@@ -53,8 +60,15 @@ export const OPFS_DISK: CollectionsDisk = {
   root: () => navigator.storage.getDirectory(),
   open: async (path) => {
     const opfs = await import("./web-kept-sqlite");
+    const opening = opfs.opfsDatabase(path);
+    warmStringCollation();
 
-    return opfs.keptCollectionsIn(await opfs.opfsDatabase(path), WEB_COLLECTIONS_BUDGET_BYTES);
+    return opfs.keptCollectionsIn(await opening, WEB_COLLECTIONS_SIZES);
+  },
+  words: async (path) => {
+    const opfs = await import("./web-kept-sqlite");
+
+    return opfs.keptWordsIn(await opfs.opfsDatabase(path));
   },
 };
 
@@ -85,6 +99,22 @@ export async function forgetAccountFolders(
   );
 }
 
+const openedWithin = <Database extends { readonly close: () => Promise<void> }>(
+  open: () => Promise<Database>,
+): Effect.Effect<Option.Option<Database>> =>
+  Effect.option(
+    Effect.tryPromise(async (signal) => {
+      const database = await open();
+
+      if (signal.aborted) {
+        await database.close();
+        throw signal.reason;
+      }
+
+      return database;
+    }).pipe(Effect.timeout(OPEN_TIMEOUT)),
+  );
+
 export const webKeptCollections = (
   disk: CollectionsDisk | undefined,
   kept: KeptKinds,
@@ -94,21 +124,20 @@ export const webKeptCollections = (
   Effect.gen(function* () {
     if (disk === undefined || keepsNoKind(kept, keeps)) return undefined;
     const path = databasePath(accountId);
+    const openWords = disk.words;
 
-    const opening = yield* Effect.option(
-      Effect.tryPromise(async (signal) => {
-        const database = await disk.open(path);
-
-        if (signal.aborted) {
-          await database.close();
-          throw signal.reason;
-        }
-
-        return database;
-      }).pipe(Effect.timeout(OPEN_TIMEOUT)),
+    const [opening, words] = yield* Effect.all(
+      [
+        openedWithin(() => disk.open(path)),
+        openWords === undefined
+          ? Effect.succeedNone
+          : openedWithin(() => openWords(databasePath(accountId, WORDS_FILE))),
+      ],
+      { concurrency: "unbounded" },
     );
 
     if (Option.isNone(opening)) {
+      if (Option.isSome(words)) yield* Effect.promise(() => words.value.close());
       yield* Effect.logWarning(
         "the kept collections' store did not open, so stored kinds stay in memory",
       );
@@ -116,11 +145,19 @@ export const webKeptCollections = (
       return undefined;
     }
 
+    if (openWords !== undefined && Option.isNone(words)) {
+      yield* Effect.logWarning("the kept words' store did not open, so they stay in memory");
+    }
+
     const database = opening.value;
 
     return yield* keptCollectionsAt(
-      { open: () => Promise.resolve(database), kept },
+      { open: () => Promise.resolve(database), kept, heldRows: WEB_HELD_ROWS },
       path,
       accountId,
+      {
+        place: databasePath(accountId, WORDS_FILE),
+        open: Option.isSome(words) ? () => Promise.resolve(words.value) : undefined,
+      },
     );
   });

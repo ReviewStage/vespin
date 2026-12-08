@@ -146,6 +146,7 @@ export interface TranscriptFollowDependencies<Key = TranscriptKey> {
     cursor?: string,
   ) => Effect.Effect<AgentTranscriptLiveAnswer | Failed>;
   readonly accountId: () => string | undefined;
+  readonly refused?: (key: Key) => Effect.Effect<void>;
 }
 
 export type TranscriptFollows<Key = TranscriptKey> = RcMap.RcMap<Key, Standing, SealUnanswered>;
@@ -273,11 +274,16 @@ export function transcriptFollows<Key = TranscriptKey>(
         ): Effect.Effect<AgentTranscriptLiveAnswer | Failed> =>
           userId === undefined
             ? Effect.succeed(LIVE_SIGNED_OUT)
-            : dependencies.seal(key, poll, userId, after, cursor);
+            : Effect.tap(dependencies.seal(key, poll, userId, after, cursor), (answer) =>
+                "failure" in answer && answer.failure === AGENT_CALL_FAILURE.NOT_FOUND
+                  ? (dependencies.refused?.(key) ?? Effect.void)
+                  : Effect.void,
+              );
 
         const first = yield* sealedOf(seal);
 
         if (Option.isNone(first)) return { kind: LIVE_STATE.REFUSED } as const;
+
         const state = yield* SubscriptionRef.make<TranscriptState>({ kind: LIVE_STATE.WAITING });
         const windowMessagesOf = keptWindowMessages();
         yield* Effect.forkScoped(

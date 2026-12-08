@@ -10,7 +10,7 @@ import { nodeSqlitePrimitives } from "@repo/host/node";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { type KeptAnswer, type KeptLoad, type QueuedEntry, syncedCollection } from "@repo/sync";
 import { createLiveQueryCollection } from "@tanstack/db";
-import { Effect, Exit, Scope } from "effect";
+import { Effect, Exit, Fiber, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { afterEach, vi } from "vitest";
@@ -24,7 +24,12 @@ const TASK_LIST = { read: "taskList", kind: "task", workspace: "w1" } as const;
 const FIRST = { id: "t1", name: "First" };
 const SECOND = { id: "t2", name: "Second" };
 
-const RENAME: QueuedEntry = { name: "tasks.rename", key: "key-1", input: { taskId: "t1" } };
+const RENAME: QueuedEntry = {
+  name: "tasks.rename",
+  key: "key-1",
+  input: { taskId: "t1" },
+  laidAt: 0,
+};
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -99,6 +104,8 @@ const tabOpened = (on: Browser, account = ACCOUNT) =>
 const restored = (tab: { readonly queues: LocalQueues | undefined }) =>
   tab.queues === undefined ? Effect.succeed([]) : tab.queues.outbox.restored;
 
+const DRAFT = { id: "task-1", draft: "Mine.", base: "", current: "Theirs." };
+
 const queuesOf = (tab: { readonly queues: LocalQueues | undefined }) =>
   tab.queues === undefined ? Effect.die("the tab keeps no queues") : Effect.succeed(tab.queues);
 
@@ -145,12 +152,13 @@ const settled = (on: Browser, until: (names: readonly string[]) => boolean) =>
     Effect.repeat({ until, times: 100 }),
   );
 
-it.effect("deletes the account's store and its waiting writes at a sign-out", () =>
+it.effect("deletes the account's store, its waiting writes and its drafts at a sign-out", () =>
   Effect.gen(function* () {
     const on = browser();
     const tab = yield* tabOpened(on);
     yield* tab.answered(wholeAnswer([FIRST], "1"));
     yield* (yield* queuesOf(tab)).outbox.added(RENAME);
+    yield* (yield* queuesOf(tab)).drafts.kept("task-1", JSON.stringify(DRAFT));
     yield* tab.close;
 
     yield* webLocalStore(on).forget(ACCOUNT);
@@ -159,6 +167,7 @@ it.effect("deletes the account's store and its waiting writes at a sign-out", ()
     const after = yield* tabOpened(on);
     assert.equal(yield* after.loaded, undefined);
     assert.deepEqual(yield* restored(after), []);
+    assert.deepEqual(yield* (yield* queuesOf(after)).drafts.restored, []);
   }),
 );
 
@@ -190,10 +199,34 @@ const diskIn = (directory: string): CollectionsDisk => ({
     await mkdir(dirname(file), { recursive: true });
 
     return keptCollectionsOver(
-      await keptSqliteStore(nodeSqlitePrimitives(file), Number.MAX_SAFE_INTEGER),
+      await keptSqliteStore(nodeSqlitePrimitives(file), { budgetBytes: Number.MAX_SAFE_INTEGER }),
     );
   },
+  words: async (path) => {
+    const file = join(directory, path);
+    await mkdir(dirname(file), { recursive: true });
+
+    return nodeSqlitePrimitives(file);
+  },
 });
+
+const SAID = { messageId: "message-1", threadId: "thread-1", words: "ship it" };
+
+const keptSaying = (store: LocalStoreBackendSeam, account: string, said: boolean) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const opened = yield* store.open(account, KEEPS_EVERY_KIND);
+      const collections = yield* opened.collections;
+
+      if (collections === undefined) return yield* Effect.die("the tab keeps no kind on disk");
+
+      return yield* Effect.promise(async () => {
+        if (said) await collections.words.replaced([SAID]);
+
+        return [...(await collections.words.threadsSaying(["ship"])).keys()];
+      });
+    }),
+  );
 
 const keptTurns = (store: LocalStoreBackendSeam, account: string, taken: readonly Turn[] = []) =>
   Effect.scoped(
@@ -223,23 +256,75 @@ const keptTurns = (store: LocalStoreBackendSeam, account: string, taken: readonl
   );
 
 it.effect(
-  "deletes the account's kept rows from disk at a sign-out, so neither it nor the next account reads them",
+  "deletes the account's kept rows and their words from disk at a sign-out, so neither it nor the next account reads them",
   () =>
     Effect.gen(function* () {
       const disk = diskIn(yield* temporaryDirectoryScoped("web-kept-"));
       const store = webLocalStore({ ...browser(), kept: new Set([KEPT_TURN.name]), disk });
       yield* keptTurns(store, ACCOUNT, [{ id: "turn-1", text: "Ship it" }]);
-      const reopened = yield* keptTurns(store, ACCOUNT);
+      yield* keptSaying(store, ACCOUNT, true);
+
+      const reopened = {
+        rows: yield* keptTurns(store, ACCOUNT),
+        words: yield* keptSaying(store, ACCOUNT, false),
+      };
 
       yield* store.forget(ACCOUNT);
 
       assert.deepEqual(
         {
           reopened,
-          signedBackIn: yield* keptTurns(store, ACCOUNT),
-          next: yield* keptTurns(store, "user-lee"),
+          signedBackIn: {
+            rows: yield* keptTurns(store, ACCOUNT),
+            words: yield* keptSaying(store, ACCOUNT, false),
+          },
+          next: {
+            rows: yield* keptTurns(store, "user-lee"),
+            words: yield* keptSaying(store, "user-lee", false),
+          },
         },
-        { reopened: ["turn-1"], signedBackIn: [], next: [] },
+        {
+          reopened: { rows: ["turn-1"], words: [SAID.threadId] },
+          signedBackIn: { rows: [], words: [] },
+          next: { rows: [], words: [] },
+        },
+      );
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
+it.effect(
+  "keeps a tab's words in memory when their store never opens, and still forgets the account at a sign-out",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("web-kept-");
+      const onDisk = diskIn(directory);
+      let opened = false;
+
+      const disk: CollectionsDisk = {
+        ...onDisk,
+        open: (path) =>
+          onDisk.open(path).then((database) => {
+            opened = true;
+
+            return database;
+          }),
+        words: () => new Promise(() => undefined),
+      };
+
+      const store = webLocalStore({ ...browser(), kept: new Set([KEPT_TURN.name]), disk });
+      const saying = yield* Effect.forkChild(keptSaying(store, ACCOUNT, true));
+
+      yield* Effect.promise(() => new Promise((resolve) => setImmediate(resolve))).pipe(
+        Effect.repeat({ until: () => opened, times: 100 }),
+      );
+      yield* TestClock.adjust("10 seconds");
+
+      assert.deepEqual(yield* Fiber.join(saying), [SAID.threadId]);
+      yield* store.forget(ACCOUNT);
+
+      assert.deepEqual(
+        yield* Effect.promise(() => readdir(join(directory, "vespin-collections"))),
+        [],
       );
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
@@ -339,7 +424,7 @@ it.effect(
 );
 
 it.effect(
-  "lays the writer tab's waiting writes and refused messages back after its reload, and never in a tab that reads beside it",
+  "lays the writer tab's waiting writes, refused messages and drafts back after its reload, and never in a tab that reads beside it",
   () =>
     Effect.gen(function* () {
       const on = browser();
@@ -351,6 +436,7 @@ it.effect(
       yield* kept.outbox.added(RENAME);
       yield* kept.outbox.added(RENAME);
       yield* kept.refused.keep([refusedMessage]);
+      assert.equal(yield* kept.drafts.kept("task-1", JSON.stringify(DRAFT)), true);
 
       assert.equal(reader.queues, undefined);
 
@@ -359,6 +445,7 @@ it.effect(
       const laidBack = yield* queuesOf(reloaded);
       assert.deepEqual(yield* laidBack.outbox.restored, [RENAME]);
       assert.deepEqual(yield* laidBack.refused.kept, [refusedMessage]);
+      assert.deepEqual(yield* laidBack.drafts.restored, [DRAFT]);
       assert.deepEqual(yield* restored(yield* tabOpened(on)), []);
 
       yield* laidBack.outbox.removed(RENAME);
@@ -370,7 +457,7 @@ it.effect(
       yield* (yield* queuesOf(later)).outbox.added(RENAME);
       yield* later.close;
       yield* TestClock.adjust("8 days");
-      assert.deepEqual(yield* restored(yield* tabOpened(on)), []);
+      assert.deepEqual(yield* restored(yield* tabOpened(on)), [RENAME]);
     }),
 );
 

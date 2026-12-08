@@ -95,7 +95,6 @@ import {
   personMachinesQuery,
   personMachinesRetryMutation,
   personPageQuery,
-  personPageRetryMutation,
   useHeld,
 } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
@@ -881,43 +880,6 @@ function PersonTaskRows({
   );
 }
 
-function sameCounts(one: PersonCounts, other: PersonCounts): boolean {
-  return (
-    one.assigned === other.assigned && one.created === other.created && one.agents === other.agents
-  );
-}
-
-function usePersonPageAskedAgain(
-  workspaceId: string | undefined,
-  personId: string,
-  held: PersonCounts,
-): void {
-  const { mutate: askAgain } = useMutation(personPageRetryMutation());
-
-  const seen = useRef<{ workspaceId: string; personId: string; held: PersonCounts } | undefined>(
-    undefined,
-  );
-
-  useEffect(() => {
-    if (workspaceId === undefined) {
-      seen.current = undefined;
-
-      return;
-    }
-
-    const before = seen.current;
-    seen.current = { workspaceId, personId, held };
-
-    const moved =
-      before !== undefined &&
-      before.workspaceId === workspaceId &&
-      before.personId === personId &&
-      !sameCounts(before.held, held);
-
-    if (moved) askAgain({ workspaceId, personId });
-  }, [workspaceId, personId, held, askAgain]);
-}
-
 function heldCounted(
   page: AppPersonPage | undefined,
   held: PersonCounts,
@@ -976,7 +938,6 @@ function PersonColumn({
   const held = personHeld(page);
 
   const counts = personCounts(page, heldCounted(heldValue(heldPage), held));
-  usePersonPageAskedAgain(workspaceId, userId, held);
 
   const pullRequests = useMemo(
     () => new Map((listedPullRequests ?? []).map((each) => [each.agentId, each.pullRequest])),
