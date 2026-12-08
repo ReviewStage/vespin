@@ -229,6 +229,7 @@ export interface FakeService extends TasksClient, WorkspacesClient {
   editAnswer: DescriptionEditAnswer | undefined;
   editTxid: string | undefined;
   editUntaken: Exclude<EditFailure, typeof TASK_CALL_FAILURE.NOT_FOUND> | undefined;
+  editsWritten: Set<string>;
   editKeys: (string | undefined)[];
   editCause: FailureFacts;
   pins: RepositoryPin[];
@@ -723,6 +724,7 @@ export function fakeService(tasks: Task[]): FakeService {
     editAnswer: undefined,
     editTxid: undefined,
     editUntaken: undefined,
+    editsWritten: new Set(),
     editKeys: [],
     editCause: { _tag: FAILURE_FACT.HOSTED_UNANSWERED, fault: CALL_FAULT.NETWORK },
     pins: [],
@@ -1223,6 +1225,10 @@ export function fakeService(tasks: Task[]): FakeService {
 
         if (service.editUntaken !== undefined) {
           return { ok: false, failure: service.editUntaken, cause: service.editCause };
+        }
+
+        if (key !== undefined && service.editsWritten.has(key)) {
+          return { ok: false, failure: WRITE_UNTAKEN.ALREADY_WRITTEN, cause: service.editCause };
         }
 
         if (service.editAnswer !== undefined) return { ok: true, answer: service.editAnswer };

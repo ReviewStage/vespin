@@ -3,6 +3,7 @@ import {
   applyDocumentEdit,
   type DescriptionEditAnswer,
   type DescriptionEditRequest,
+  descriptionEditRequestSchema,
 } from "@repo/features/description-edit";
 import { WRITE_UNTAKEN, writeUntakenOf } from "@repo/features/keyed-write";
 import { descriptionRevisionSeqSchema, type Task } from "@repo/features/task-wire";
@@ -14,10 +15,15 @@ import {
 } from "@repo/features/tasks-view";
 import type { FieldChange, Refused, WriteDeclaration, Written } from "@repo/sync";
 import { Effect, Schema } from "effect";
-import { TASK_QUEUED_WRITE } from "./queued-writes.js";
+import { callKey, TASK_QUEUED_WRITE } from "./queued-writes.js";
 import { TASK_RECORD } from "./task-record-kept.js";
 
-type EditParams = typeof tasksEditParamsSchema.Type;
+const editQueuedSchema = Schema.Struct({
+  ...tasksEditParamsSchema.fields,
+  since: Schema.optionalKey(descriptionEditRequestSchema),
+});
+
+type EditQueued = typeof editQueuedSchema.Type;
 
 type EditFailure =
   | typeof TASK_CALL_FAILURE.UNANSWERED
@@ -25,6 +31,10 @@ type EditFailure =
   | typeof WRITE_UNTAKEN.ALREADY_WRITTEN;
 
 type EditWritten = Written<FieldChange<Task>, TasksEditAnswer> | Refused<TasksEditAnswer>;
+
+type EditHeard =
+  | { readonly took: Task | undefined; readonly txid: string | undefined }
+  | { readonly refused: Refused<TasksEditAnswer> };
 
 type RestoreWritten = Written<FieldChange<Task>, TasksRestoreAnswer> | Refused<TasksRestoreAnswer>;
 
@@ -74,9 +84,23 @@ function editedBody(edit: DescriptionEditRequest): FieldChange<Task> {
   };
 }
 
+function editsCoalesced(queued: EditQueued, next: EditQueued): EditQueued {
+  const sent = queued.edit.description.value;
+  const latest = queued.since?.description.value ?? sent;
+  const outcome = applyDocumentEdit(latest, next.edit);
+  const value = "applied" in outcome ? outcome.applied : next.edit.description.value;
+  const { since: _since, ...first } = queued;
+
+  if (value === sent) return first;
+  const { comments } = next.edit;
+  const description = { base: sent, value };
+
+  return { ...first, since: comments === undefined ? { description } : { description, comments } };
+}
+
 function untakenEdit(
   failed: Exclude<TaskCallResult<DescriptionEditAnswer, EditFailure>, { readonly ok: true }>,
-): EditWritten {
+): Refused<TasksEditAnswer> {
   if (failed.failure === TASK_CALL_FAILURE.NOT_FOUND)
     return { refused: { failure: failed.failure } };
 
@@ -103,38 +127,85 @@ export function descriptionWrites(dependencies: DescriptionWritesDependencies) {
     );
   }
 
-  const edited: WriteDeclaration<Task, FieldChange<Task>, EditParams, TasksEditAnswer> = {
+  function editSent(
+    taskId: string,
+    edit: DescriptionEditRequest,
+    key: string | undefined,
+  ): Effect.Effect<EditHeard> {
+    return Effect.flatMap(
+      dependencies.edit(taskId, edit, key),
+      (written): Effect.Effect<EditHeard> => {
+        if (!written.ok && written.failure === WRITE_UNTAKEN.ALREADY_WRITTEN) {
+          return Effect.map(dependencies.reread(taskId), (took) => ({ took, txid: undefined }));
+        }
+
+        if (!written.ok) return Effect.succeed({ refused: untakenEdit(written) });
+        const { answer } = written;
+
+        if ("conflict" in answer) {
+          return Effect.succeed({ refused: { refused: { conflict: answer.conflict } } });
+        }
+
+        if ("refused" in answer) {
+          return Effect.succeed({ refused: { refused: { failure: answer.refused } } });
+        }
+
+        return Effect.succeed({ took: answer.task, txid: answer.txid });
+      },
+    );
+  }
+
+  function editKept(heard: EditHeard): Effect.Effect<EditWritten> {
+    if ("refused" in heard) return Effect.succeed(heard.refused);
+    const { took, txid } = heard;
+
+    if (took === undefined) return Effect.succeed({ answer: SAVED, txid, settled: true });
+
+    return Effect.as(dependencies.saved(took, txid), { answer: SAVED, txid, taken: () => took });
+  }
+
+  function remainderSent(
+    taskId: string,
+    since: DescriptionEditRequest,
+    key: string | undefined,
+    heard: EditHeard,
+  ): Effect.Effect<EditWritten> {
+    if ("refused" in heard) return Effect.succeed(heard.refused);
+    const body = heard.took?.description.body;
+
+    if (body === undefined) return Effect.succeed({ refused: UNANSWERED, unanswered: true });
+
+    if (body === since.description.value) return editKept(heard);
+
+    if (body !== since.description.base) {
+      return Effect.succeed({ refused: { conflict: { current: body } } });
+    }
+
+    return Effect.flatMap(editSent(taskId, since, callKey(key, 1)), editKept);
+  }
+
+  const edited: WriteDeclaration<Task, FieldChange<Task>, EditQueued, TasksEditAnswer> = {
     kind: TASK_RECORD,
     keys: ({ taskId }) => [taskId],
-    change: ({ edit }) => editedBody(edit),
-    send: ({ taskId, edit }, { key }) =>
-      Effect.flatMap(
-        dependencies.edit(taskId, edit, key),
-        (written): Effect.Effect<EditWritten> => {
-          if (!written.ok && written.failure === WRITE_UNTAKEN.ALREADY_WRITTEN) {
-            return alreadyWritten(taskId, SAVED);
-          }
-
-          if (!written.ok) return Effect.succeed(untakenEdit(written));
-          const { answer } = written;
-
-          if ("conflict" in answer)
-            return Effect.succeed({ refused: { conflict: answer.conflict } });
-
-          if ("refused" in answer) return Effect.succeed({ refused: { failure: answer.refused } });
-
-          return Effect.as(dependencies.saved(answer.task, answer.txid), {
-            answer: SAVED,
-            txid: answer.txid,
-            taken: () => answer.task,
-          });
-        },
+    change: ({ edit, since }) =>
+      editedBody(
+        since === undefined
+          ? edit
+          : {
+              ...since,
+              description: { base: edit.description.base, value: since.description.value },
+            },
+      ),
+    send: ({ taskId, edit, since }, { key }) =>
+      Effect.flatMap(editSent(taskId, edit, key), (heard) =>
+        since === undefined ? editKept(heard) : remainderSent(taskId, since, key, heard),
       ),
     queue: {
       name: TASK_QUEUED_WRITE.EDIT_DESCRIPTION,
-      input: tasksEditParamsSchema,
+      input: editQueuedSchema,
       queued: () => UNANSWERED,
       holds: () => true,
+      coalesced: editsCoalesced,
     },
   };
 
