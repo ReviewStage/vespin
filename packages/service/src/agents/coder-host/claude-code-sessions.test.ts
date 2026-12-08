@@ -657,6 +657,28 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect(
+    "a repository agent's setup starts as the agent's own user, its GitHub token in its environment and on no line its provider is sent",
+    () =>
+      Effect.gen(function* () {
+        const api = runnerSandboxApi();
+        const { agent, sessions } = yield* repositoryAgent(api);
+        yield* setInstallScript(agent.organizationId, "echo installed", new Date(0));
+        const opened = yield* deliveredOpen(sessions, yield* writtenLine(agent, "Push a branch."));
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+
+        const setup = api.commands.find(settingUp);
+        assert.ok(setup !== undefined);
+        assert.equal(setup.user, "agent");
+        const token = setup.env.GH_TOKEN ?? "";
+        assert.ok(token.length > 0);
+        assert.equal(
+          api.memory.state.sent.some((line) => line.includes(token)),
+          false,
+        );
+      }),
+  );
+
+  it.effect(
     "a local agent launches on its machine's own Claude Code login with nothing saved in Vespin, its CLI handed no credential of the account's",
     () =>
       Effect.gen(function* () {
