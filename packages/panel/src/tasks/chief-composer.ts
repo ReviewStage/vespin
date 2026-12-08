@@ -3,9 +3,9 @@ import { type RefObject, useEffect, useRef, useSyncExternalStore } from "react";
 import { EDITOR_ROOT_SELECTOR } from "../description-editor/contract.js";
 import {
   agentPageLoaded,
+  landPlaces,
   managerChatLoaded,
   PLACE_ON_DEMAND,
-  prefetchAgentPlaces,
 } from "../desktop/pages-on-demand.js";
 
 let asked = 0;
@@ -13,6 +13,10 @@ let asked = 0;
 let answered = 0;
 
 const ASK_WAITS_MS = 2000;
+
+const LANDING_WAITS_MS = 10_000;
+
+const CHIEF_PLACES = [PLACE_ON_DEMAND.PAGE, PLACE_ON_DEMAND.CHAT] as const;
 
 let pendingUntil: number | undefined;
 
@@ -81,9 +85,17 @@ function askNow(): void {
   for (const hear of hearers) hear();
 }
 
+function askOnceLanded(): void {
+  const pressedAt = performance.now();
+
+  void landPlaces(CHIEF_PLACES).then(() => {
+    if (performance.now() <= pressedAt + LANDING_WAITS_MS) askNow();
+  });
+}
+
 export function askChiefComposer(): void {
   if (agentPageLoaded() && managerChatLoaded()) askNow();
-  else void prefetchAgentPlaces(PLACE_ON_DEMAND.PAGE).then(askNow);
+  else askOnceLanded();
 }
 
 export function useChiefAsks(heard: () => void, hears: boolean): void {

@@ -5,7 +5,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, test, vi } from "vitest";
 import { ErrorBoundary } from "../error-boundary/error-boundary.js";
-import { LazyBoundary } from "./lazy-boundary.js";
+import { LANDED_FAILURE, LazyBoundary } from "./lazy-boundary.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -30,34 +30,49 @@ function Crashing(): never {
   throw new Error("The place failed to draw.");
 }
 
-function drawCrashing(landed: boolean): string {
+function drawCrashing(loaded: () => boolean): () => string {
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   const container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
-  act(() =>
-    root?.render(
-      createElement(
-        ErrorBoundary,
-        { failure: ROUTE_FAILED },
+
+  const draw = () =>
+    act(() =>
+      root?.render(
         createElement(
-          LazyBoundary,
-          { fallback: null, loaded: () => landed },
-          createElement(Crashing),
+          ErrorBoundary,
+          { failure: ROUTE_FAILED },
+          createElement(LazyBoundary, {
+            fallback: null,
+            loaded,
+            landedFailure: LANDED_FAILURE.PASSED_UP,
+            children: createElement(Crashing),
+          }),
         ),
       ),
-    ),
-  );
+    );
 
-  return container.textContent ?? "";
+  draw();
+
+  return () => {
+    draw();
+
+    return container.textContent ?? "";
+  };
 }
 
 test("a place whose code landed passes its failure to the boundary above", () => {
-  assert.ok(drawCrashing(true).includes(ROUTE_FAILED));
+  const drawn = drawCrashing(() => true)();
+
+  assert.ok(drawn.includes(ROUTE_FAILED));
 });
 
-test("a place whose code never landed offers to reload where it stands", () => {
-  const drawn = drawCrashing(false);
+test("a place whose code had not landed when it failed keeps its reload, even once the code lands", () => {
+  let landed = false;
+  const redraw = drawCrashing(() => landed);
+  landed = true;
+
+  const drawn = redraw();
 
   assert.ok(!drawn.includes(ROUTE_FAILED));
   assert.match(drawn, /Something went wrong/);

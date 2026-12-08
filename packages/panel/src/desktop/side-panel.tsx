@@ -77,7 +77,7 @@ import {
   whileKeptShown,
 } from "@repo/ui";
 import { ListIcon } from "@repo/ui/icons";
-import { LazyBoundary } from "@repo/ui/lazy-boundary";
+import { LANDED_FAILURE, LazyBoundary } from "@repo/ui/lazy-boundary";
 import { ReplayUnmask, ReplayWords } from "@repo/ui/session-replay-marks";
 import {
   agentOfTab,
@@ -2254,6 +2254,7 @@ function TabContent({
             key={tab.subagent}
             fallback={<AgentTabSkeleton reading />}
             loaded={agentTabLoaded}
+            landedFailure={LANDED_FAILURE.PASSED_UP}
           >
             <AGENT_SUBAGENT_TAB
               sender={

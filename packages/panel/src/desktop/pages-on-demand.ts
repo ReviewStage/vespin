@@ -1,4 +1,7 @@
-import { type ComponentType, createElement, lazy, useState } from "react";
+import { type ComponentProps, type ComponentType, createElement, lazy, useState } from "react";
+import type { PullRequestTab } from "../tasks/agent-pull-request-tab.js";
+import type { AgentTab } from "../tasks/agent-tab.js";
+import type { ManagerChatTab, ManagerThreadTab } from "../tasks/manager-chat-tab.js";
 
 export const PLACE_ON_DEMAND = {
   PAGE: "page",
@@ -66,19 +69,29 @@ const PREFETCH_ORDER: readonly PlaceOnDemand[] = [
   PLACE_ON_DEMAND.PAGE,
 ];
 
-export const PULL_REQUEST_TAB = drawnOnDemand(pullRequestTab, (loaded) => loaded.PullRequestTab);
+export const PULL_REQUEST_TAB: ComponentType<ComponentProps<typeof PullRequestTab>> = drawnOnDemand(
+  pullRequestTab,
+  (loaded) => loaded.PullRequestTab,
+);
 
 export const TURN_CHANGES_TAB = drawnOnDemand(pullRequestTab, (loaded) => loaded.TurnChangesTab);
 
 export const AGENT_ROUTE_PAGE = drawnOnDemand(agentPage, (loaded) => loaded.AgentRoutePage);
 
-export const AGENT_TAB = drawnOnDemand(agentTab, (loaded) => loaded.AgentTab);
+export const AGENT_TAB: ComponentType<ComponentProps<typeof AgentTab>> = drawnOnDemand(
+  agentTab,
+  (loaded) => loaded.AgentTab,
+);
 
 export const AGENT_SUBAGENT_TAB = drawnOnDemand(agentTab, (loaded) => loaded.AgentSubagentTab);
 
-export const MANAGER_CHAT_TAB = drawnOnDemand(managerChat, (loaded) => loaded.ManagerChatTab);
+export const MANAGER_CHAT_TAB: ComponentType<ComponentProps<typeof ManagerChatTab>> = drawnOnDemand(
+  managerChat,
+  (loaded) => loaded.ManagerChatTab,
+);
 
-export const MANAGER_THREAD_TAB = drawnOnDemand(managerChat, (loaded) => loaded.ManagerThreadTab);
+export const MANAGER_THREAD_TAB: ComponentType<ComponentProps<typeof ManagerThreadTab>> =
+  drawnOnDemand(managerChat, (loaded) => loaded.ManagerThreadTab);
 
 export const MANAGER_THREAD_BOX = drawnOnDemand(managerChat, (loaded) => loaded.ManagerThreadBox);
 
@@ -92,6 +105,13 @@ export const managerChatLoaded = managerChat.loaded;
 
 export function prefetchPullRequestTab(): void {
   pullRequestTab.load().catch(() => undefined);
+}
+
+export function landPlaces(places: readonly PlaceOnDemand[]): Promise<void> {
+  return Promise.all(places.map((place) => PLACES_ON_DEMAND[place]())).then(
+    () => undefined,
+    () => undefined,
+  );
 }
 
 export function prefetchAgentPlaces(landing?: PlaceOnDemand): Promise<void> {

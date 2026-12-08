@@ -29,7 +29,7 @@ import {
   Tooltip,
   useMenu,
 } from "@repo/ui";
-import { LazyBoundary } from "@repo/ui/lazy-boundary";
+import { LANDED_FAILURE, LazyBoundary } from "@repo/ui/lazy-boundary";
 import {
   agentTab,
   draftTab,
@@ -901,6 +901,7 @@ export function MainTabContent({
           <LazyBoundary
             fallback={<AgentTabSkeleton chat={chat && agent !== undefined} reading />}
             loaded={chat && agent !== undefined ? managerChatLoaded : agentTabLoaded}
+            landedFailure={LANDED_FAILURE.PASSED_UP}
           >
             {chat && agent !== undefined ? (
               <MANAGER_CHAT_TAB

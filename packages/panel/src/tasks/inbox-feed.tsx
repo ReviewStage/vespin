@@ -150,7 +150,7 @@ import {
   ConversationScrollButton,
 } from "@repo/ui/conversation";
 import { GLYPH } from "@repo/ui/icons";
-import { LazyBoundary } from "@repo/ui/lazy-boundary";
+import { LANDED_FAILURE, LazyBoundary } from "@repo/ui/lazy-boundary";
 import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import {
   type InboxThreadStripTab,
@@ -1787,6 +1787,7 @@ export function FeedManagerThreadTab({
           key={tab.thread}
           fallback={<ManagerThreadTabSkeleton />}
           loaded={managerChatLoaded}
+          landedFailure={LANDED_FAILURE.PASSED_UP}
         >
           <MANAGER_THREAD_TAB
             agent={manager}
@@ -2037,7 +2038,11 @@ function ManagerThreadCard({
         </div>
       </AgentPicturesProvider>
       {manager === undefined || !near ? null : (
-        <LazyBoundary fallback={null} loaded={managerChatLoaded}>
+        <LazyBoundary
+          fallback={null}
+          loaded={managerChatLoaded}
+          landedFailure={LANDED_FAILURE.PASSED_UP}
+        >
           <MANAGER_THREAD_BOX
             agent={manager}
             control={agents}

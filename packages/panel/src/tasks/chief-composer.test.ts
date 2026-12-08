@@ -117,7 +117,7 @@ test("an ask made while the Chief of Staff's page is still downloading waits for
   }
 
   asking.askChiefComposer();
-  now.mockReturnValue(60_000);
+  now.mockReturnValue(5_000);
   await landing.prefetchAgentPlaces();
 
   const root = createRoot(document.body.appendChild(document.createElement("div")));

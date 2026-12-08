@@ -37,7 +37,7 @@ import {
   withinReach,
 } from "@repo/ui";
 import { afterPaint } from "@repo/ui/after-paint";
-import { LazyBoundary } from "@repo/ui/lazy-boundary";
+import { LANDED_FAILURE, LazyBoundary } from "@repo/ui/lazy-boundary";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { STRIP_TAB_KIND } from "@repo/ui/tab-strip-model";
 
@@ -860,6 +860,7 @@ function KeptPages(): React.JSX.Element {
             key={place.id}
             fallback={<AgentPageLoading away={phoneAway(room, away)} />}
             loaded={agentPageLoaded}
+            landedFailure={LANDED_FAILURE.PASSED_UP}
           >
             <AGENT_ROUTE_PAGE
               agentId={place.id}
