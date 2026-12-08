@@ -32,6 +32,7 @@ import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
 import { type AppDescriptionComments, type AppState, AT_HEAD, NO_REPOSITORY } from "./app-state.js";
 import { CommentSubjectKey, descriptionCommentReads } from "./description-comment-reads.js";
+import { DESCRIPTION_DRAFT } from "./description-drafts.js";
 import type { HeldKeptStore } from "./held-kept.js";
 import {
   DESKTOP_COLLECTIONS_BUDGET_BYTES,
@@ -152,7 +153,7 @@ const launchedOver = (directory: string, ...keys: readonly [string, ...string[]]
       restored: () => Effect.void,
     });
 
-    return { pool, waiting, held: copy.held };
+    return { pool, waiting, held: copy.held, drafts: copy.drafts };
   });
 
 it.effect.each(PLATFORMS)(
@@ -804,6 +805,185 @@ it.effect(
       assert.deepEqual(pool.queued(), []);
       yield* Scope.close(again, Exit.void);
     }).pipe(Effect.provide(LOCAL_PLATFORM)),
+);
+
+it.effect(
+  "an edit kept through a relaunch that conflicts once sent is kept on the device as the task's draft, with the body it met, through another relaunch",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-draft-");
+      const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
+      const launched = launchedOver(directory, "edit-key");
+
+      const quit = yield* Scope.make();
+      const before = yield* Scope.provide(quit)(launched);
+
+      const first = yield* Scope.provide(quit)(
+        subject(service, { pool: before.pool, drafts: before.drafts }),
+      );
+
+      yield* first.openTask(INVITES);
+      yield* followSettled;
+      const base = first.description(INVITES)?.description.body ?? "";
+      const typed = `${base}\n\nInvites expire.`;
+      const theirs = `${base}\n\nOnly owners invite.`;
+      service.editUntaken = TASK_CALL_FAILURE.UNANSWERED;
+
+      yield* Effect.forkIn(
+        first.call("TASKS_EDIT", {
+          taskId: INVITES,
+          edit: { description: { base, value: typed } },
+        }),
+        quit,
+      );
+      yield* followSettled;
+      yield* Scope.close(quit, Exit.void);
+
+      const again = yield* Scope.make();
+      const relaunch = yield* Scope.provide(again)(launched);
+
+      const relaunched = yield* Scope.provide(again)(
+        subject(service, { pool: relaunch.pool, drafts: relaunch.drafts }),
+      );
+
+      yield* relaunch.pool.requeue(relaunch.waiting, relaunched.tasks.queueable);
+      service.editUntaken = undefined;
+      service.editAnswer = { conflict: { current: theirs } };
+      yield* relaunch.pool.resend;
+      yield* followSettled;
+      yield* Scope.close(again, Exit.void);
+
+      const last = yield* launched;
+      const opened = yield* subject(service, { pool: last.pool, drafts: last.drafts });
+      yield* opened.tasks.draftsOpened;
+
+      assert.deepEqual(last.pool.row(DESCRIPTION_DRAFT, INVITES), {
+        id: INVITES,
+        draft: typed,
+        base,
+        current: theirs,
+      });
+      assert.deepEqual(last.waiting, []);
+    }).pipe(Effect.provide(LOCAL_PLATFORM)),
+);
+
+it.effect(
+  "an edit that conflicts once sent stays queued when its draft could not be kept on the device",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
+      const pool = yield* entityPool({ mintKey: () => "edit-key", replayRefused: Effect.void });
+
+      const unkept = {
+        kept: () => Effect.succeed(false),
+        settled: () => Effect.void,
+        restored: Effect.succeed([]),
+      };
+
+      const { call, openTask, description } = yield* subject(service, { pool, drafts: unkept });
+      yield* openTask(INVITES);
+      yield* followSettled;
+      const base = description(INVITES)?.description.body ?? "";
+      service.editUntaken = TASK_CALL_FAILURE.UNANSWERED;
+
+      yield* Effect.forkChild(
+        call("TASKS_EDIT", {
+          taskId: INVITES,
+          edit: { description: { base, value: `${base}\n\nInvites expire.` } },
+        }),
+      );
+      yield* followSettled;
+      service.editUntaken = undefined;
+      service.editAnswer = { conflict: { current: `${base}\n\nOnly owners invite.` } };
+      yield* pool.resend;
+      yield* followSettled;
+
+      assert.deepEqual(
+        pool.queued().map((entry) => entry.key),
+        ["edit-key"],
+      );
+    }),
+);
+
+it.effect(
+  "two queued edits that both conflict once sent leave one draft, from the first edit's base to the newest words",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
+      let minted = 0;
+
+      const pool = yield* entityPool({
+        mintKey: () => `edit-key-${++minted}`,
+        replayRefused: Effect.void,
+      });
+
+      const { call, openTask, description } = yield* subject(service, { pool });
+
+      yield* openTask(INVITES);
+      yield* followSettled;
+      const base = description(INVITES)?.description.body ?? "";
+      const typed = `${base}\n\nInvites expire.`;
+      const typedAfter = `${typed}\n\nAdmins can resend them.`;
+      const theirs = `${base}\n\nOnly owners invite.`;
+      service.editUntaken = TASK_CALL_FAILURE.UNANSWERED;
+
+      for (const [from, value] of [
+        [base, typed],
+        [typed, typedAfter],
+      ] as const) {
+        yield* Effect.forkChild(
+          call("TASKS_EDIT", { taskId: INVITES, edit: { description: { base: from, value } } }),
+        );
+        yield* followSettled;
+      }
+
+      service.editUntaken = undefined;
+      service.editAnswer = { conflict: { current: theirs } };
+      yield* pool.resend;
+      yield* followSettled;
+
+      assert.deepEqual(pool.row(DESCRIPTION_DRAFT, INVITES), {
+        id: INVITES,
+        draft: typedAfter,
+        base,
+        current: theirs,
+      });
+    }),
+);
+
+it.effect(
+  "a draft stands through a save of other words and is settled by the save that lands its own",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
+      const pool = yield* entityPool({ mintKey: () => "edit-key", replayRefused: Effect.void });
+      const { call, openTask, description } = yield* subject(service, { pool });
+
+      yield* openTask(INVITES);
+      yield* followSettled;
+      const base = description(INVITES)?.description.body ?? "";
+      const mine = `${base}\n\nInvites expire.`;
+      const theirs = `${base}\n\nOnly owners invite.`;
+      service.editUntaken = TASK_CALL_FAILURE.UNANSWERED;
+      yield* Effect.forkChild(
+        call("TASKS_EDIT", { taskId: INVITES, edit: { description: { base, value: mine } } }),
+      );
+      yield* followSettled;
+      service.editUntaken = undefined;
+      service.editAnswer = { conflict: { current: theirs } };
+      yield* pool.resend;
+      yield* followSettled;
+      service.editAnswer = undefined;
+
+      for (const value of [theirs, mine]) {
+        yield* call("TASKS_EDIT", {
+          taskId: INVITES,
+          edit: { description: { base: description(INVITES)?.description.body ?? "", value } },
+        });
+        yield* followSettled;
+        assert.equal(pool.row(DESCRIPTION_DRAFT, INVITES) === undefined, value === mine);
+      }
+    }),
 );
 
 it.effect(

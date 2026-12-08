@@ -126,6 +126,7 @@ import {
   type TASKS_FOLLOWS,
   WORKSPACE_ACTS,
 } from "../contract/index.js";
+import type { DraftStore } from "../description-drafts.js";
 import type { HeldKeptStore } from "../held-kept.js";
 import { type ActHandler, ActRefused, type HostActTable } from "../host-acts.js";
 import { KEPT_CONTENT_CHARACTERS, keptContent } from "../kept-content.js";
@@ -1682,6 +1683,7 @@ export function subject(
     pool?: EntityPool;
     modelsMoved?: Effect.Effect<void>;
     held?: HeldKeptStore;
+    drafts?: DraftStore;
     syncs?: boolean;
   } = {},
 ) {
@@ -1747,6 +1749,7 @@ export function subject(
       pool,
       offlineRefused: { clear: () => undefined },
       held: options.held,
+      drafts: options.drafts,
       syncs: () => options.syncs === true,
     }).pipe(Effect.provide(noNetwork));
 
