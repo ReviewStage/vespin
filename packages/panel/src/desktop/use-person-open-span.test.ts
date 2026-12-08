@@ -93,6 +93,7 @@ const RIO = "user-rio";
 
 const page = (userId: string, standing: HeldStanding = NEVER, rows = 0): PersonDrawn => ({
   userId,
+  workspaceId: "workspace-personal",
   shown: true,
   named: true,
   listed: rows > 0,
@@ -157,20 +158,26 @@ test.each([
     attributes: { source: SURFACE_SOURCE.LOCAL, placeholder: SURFACE_PLACEHOLDER.SKELETON },
   },
   {
+    first: "the service's answer that they have no tasks",
+    steps: [page(DANA), { ...page(DANA, LIVE), listed: true }],
+    attributes: { source: SURFACE_SOURCE.NETWORK, placeholder: SURFACE_PLACEHOLDER.SKELETON },
+    rows: 0,
+  },
+  {
     first: "the service's answer",
     steps: [page(DANA), page(DANA, LIVE, 4)],
     attributes: { source: SURFACE_SOURCE.NETWORK, placeholder: SURFACE_PLACEHOLDER.SKELETON },
   },
 ])(
   "a person page first drawn from $first times its open once, saying where its rows came from",
-  async ({ steps, attributes }) => {
+  async ({ steps, attributes, rows = 4 }) => {
     const recorded = recording();
     writeAppState({ ...signedInAs(ACCOUNT), syncApplied: [SYNC_FAMILY.TASKS.switch] });
 
     for (const step of [...steps, page(DANA, LIVE, 5)]) await draw(step);
 
     assert.deepEqual(opened(recorded), [
-      { kind: SURFACE_KIND.PERSON, ...attributes, switched: true, rows: 4 },
+      { kind: SURFACE_KIND.PERSON, ...attributes, switched: true, rows },
     ]);
   },
 );
@@ -212,18 +219,21 @@ test.each([
   assert.deepEqual(recorded, []);
 });
 
-test("a person page opened for another person times that open too", async () => {
+test("a person page opened for another person, or the same person in another workspace, times that open too", async () => {
   const recorded = recording();
   writeAppState(signedInAs(ACCOUNT));
   await draw(page(DANA, LIVE, 3));
   await draw({ ...page(RIO, LIVE), named: false });
   await draw(page(RIO, LIVE, 2));
+  await draw({ ...page(RIO, NEVER), workspaceId: "workspace-team" });
+  await draw({ ...page(RIO, LIVE, 1), workspaceId: "workspace-team" });
 
   assert.deepEqual(
     opened(recorded).map(({ source, rows }) => ({ source, rows })),
     [
       { source: SURFACE_SOURCE.LOCAL, rows: 3 },
       { source: SURFACE_SOURCE.NETWORK, rows: 2 },
+      { source: SURFACE_SOURCE.NETWORK, rows: 1 },
     ],
   );
 });

@@ -15,6 +15,7 @@ const SELECT_TASKS_APPLIED = selectSyncApplied(SYNC_FAMILY.TASKS.switch);
 
 export interface PersonDrawn {
   readonly userId: string;
+  readonly workspaceId: string | undefined;
   readonly shown: boolean;
   readonly named: boolean;
   readonly listed: boolean;
@@ -32,19 +33,27 @@ function drawnFrom(standing: HeldStanding, kept: boolean) {
 }
 
 export function usePersonOpenSpan(person: PersonDrawn): void {
-  const { userId, shown, named, listed, missing, listFailed, standing, kept, rows } = person;
+  const { userId, workspaceId, shown, named, listed, missing, listFailed, standing, kept, rows } =
+    person;
+
   const drawn = named && listed;
   const neverStood = standing === HELD_STANDING.NEVER_FAILED && !kept;
   const applied = useQuery({ ...appStateQuery, select: SELECT_TASKS_APPLIED }).data === true;
   const opening = useRef<SurfaceOpening | undefined>(undefined);
-  const settledFor = useRef<string | undefined>(undefined);
+
+  const settledFor = useRef<{ userId: string; workspaceId: string | undefined } | undefined>(
+    undefined,
+  );
+
   const drawnNow = useRef({ drawn, applied, first: drawnFrom(standing, kept) });
   drawnNow.current = { drawn, applied, first: drawnFrom(standing, kept) };
 
   useEffect(() => {
-    if (!shown || settledFor.current === userId) return;
+    const settled = settledFor.current;
+
+    if (!shown || (settled?.userId === userId && settled.workspaceId === workspaceId)) return;
     const now = drawnNow.current;
-    settledFor.current = userId;
+    settledFor.current = { userId, workspaceId };
 
     opening.current = beginSurfaceOpen(
       {
@@ -61,7 +70,7 @@ export function usePersonOpenSpan(person: PersonDrawn): void {
     return () => {
       opening.current = undefined;
     };
-  }, [userId, shown]);
+  }, [userId, workspaceId, shown]);
 
   useEffect(() => {
     const begun = opening.current;

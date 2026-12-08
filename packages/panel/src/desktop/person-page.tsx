@@ -944,6 +944,7 @@ function PersonColumn({
 
   usePersonOpenSpan({
     userId,
+    workspaceId,
     shown: tasks.shown,
     named: !unnamed,
     listed: tasksShown,
