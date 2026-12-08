@@ -259,6 +259,37 @@ function chosen(turn: Ref<PooledTurn>, of: TurnsOf) {
     : and(eq(turn.agentId, of.agentId), eq(turn.call, of.call));
 }
 
+function keptHeadIds(
+  collection: RowCollection<TranscriptHeadRow, string>,
+): Effect.Effect<readonly string[]> {
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const query = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          createLiveQueryCollection({
+            query: (q) => q.from({ head: collection }),
+            startSync: true,
+            gcTime: 0,
+          }),
+        ),
+        (made) => Effect.promise(() => made.cleanup()),
+      );
+
+      yield* Effect.promise(() => query.preload());
+
+      return query.toArray.map((row) => rowOf<TranscriptHeadRow, object>(row).id);
+    }),
+  );
+}
+
+function strayHeads(ids: readonly string[], marks: TurnMarks): readonly string[] {
+  const owned = new Set(
+    marks.opened.filter((each) => each.call === OWN_TRANSCRIPT).map((each) => each.agentId),
+  );
+
+  return ids.filter((id) => !owned.has(id));
+}
+
 function heldOf(
   collection: RowCollection<PooledTurn, string>,
   of: TurnsOf | undefined,
@@ -515,19 +546,25 @@ export function turnsPool(
           );
 
           const marks = decodeMarks(rows.stored);
+          const kept = Option.getOrElse(marks, () => NO_MARKS);
+          const stray = strayHeads(
+            yield* keptHeadIds(yield* pool.collection(TRANSCRIPT_HEAD)),
+            kept,
+          );
+
+          if (stray.length > 0) yield* heads.answer([], { gone: stray });
           stood = {
             collection,
             rows,
             heads,
             holding,
-            marks: Option.getOrElse(marks, () => NO_MARKS),
+            marks: kept,
           };
 
           if (Option.isNone(marks)) {
             const gone = (yield* heldOf(collection, undefined)).map((turn) => turn.id);
 
             if (gone.length > 0) yield* rows.answer([], { gone, cursor: NO_MARKS });
-            yield* heads.answer([], { gone: heads.rows().map((row) => row.id) });
           }
 
           return stood;
@@ -836,7 +873,8 @@ export function turnsPool(
           held.marks = NO_MARKS;
 
           yield* held.rows.answer([], { gone, cursor: held.marks });
-          yield* held.heads.answer([], { gone: held.heads.rows().map((row) => row.id) });
+          const heads = yield* keptHeadIds(yield* pool.collection(TRANSCRIPT_HEAD));
+          yield* held.heads.answer([], { gone: heads });
           yield* letGo;
         }),
       ),

@@ -15,7 +15,13 @@ import { OLDER_PAGE, type OlderPage, POOL_INDEX, POOL_KIND } from "./pool-rows.j
 import { heldPoolRows } from "./pool-rows-read.js";
 import { SWITCHED_STORED } from "./sync-switches.js";
 import { transcriptRead, windowRow } from "./testing/transcript-read.js";
-import { type PooledTurn, type TranscriptHeadRow, TURN, turnsPool } from "./turns-pool.js";
+import {
+  type PooledTurn,
+  TRANSCRIPT_HEAD,
+  type TranscriptHeadRow,
+  TURN,
+  turnsPool,
+} from "./turns-pool.js";
 
 const AGENT = "agent-a";
 
@@ -744,5 +750,39 @@ it.effect(
       assert.deepEqual(yield* Queue.take(told), []);
       yield* Scope.close(holding, Exit.void);
       yield* reopened.close;
+    }),
+);
+
+it.effect(
+  "a device that forgets every transcript keeps no head, those only on its disk included",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const read = transcriptRead();
+      read.serve(AGENT, rowsOf(1, 3));
+      read.head(AGENT, { status: AGENT_STATUS.RUNNING, title: "Fix the refresh" });
+      const seeded = yield* opened(file, read);
+      yield* seeded.drawnUntil(AGENT, reaches("agent-a-3"));
+      yield* seeded.close;
+
+      const silent = { ...read, seal: () => Effect.never };
+      const cold = yield* opened(file, silent);
+      yield* cold.turns.forget;
+      yield* cold.close;
+
+      const again = yield* opened(file, silent);
+      yield* again.turns.headsStood;
+      const heads = yield* again.pool.collection(TRANSCRIPT_HEAD);
+
+      const all = createLiveQueryCollection({
+        query: (q) => q.from({ head: heads }),
+        startSync: true,
+        gcTime: 0,
+      });
+
+      yield* Effect.promise(() => all.preload());
+      assert.deepEqual(all.toArray, []);
+      yield* Effect.promise(() => all.cleanup());
+      yield* again.close;
     }),
 );
