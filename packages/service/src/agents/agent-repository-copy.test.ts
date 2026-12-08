@@ -5,9 +5,9 @@ import { createAgent } from "@repo/database/models/agent-store";
 import { readFirewallClones } from "@repo/database/models/sandbox-firewall-store";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, openManagerAgent, openWorkspace } from "@repo/database/testing";
-import { AGENT_MACHINE } from "@repo/features/agent-wire";
+import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { Effect, Layer, Option } from "effect";
+import { Effect, Exit, Layer, Option } from "effect";
 import {
   connectWorkspaceGitHub,
   githubReaching,
@@ -275,5 +275,52 @@ it.layer(getTestDB())("an agent's background repository copy", (it) => {
 
         assert.equal(sources.github?.fullName, "Acme/Relay");
       }),
+  );
+
+  it.effect("a VM Manager whose one GitHub token GitHub refuses fails rather than losing it", () =>
+    Effect.gen(function* () {
+      const id = randomInt(100_000, 1_000_000_000);
+
+      const acme: InstallationFixture = {
+        id,
+        login: "Acme",
+        accountId: id + 1,
+        repositories: [{ owner: "Acme", name: "Relay" }],
+      };
+
+      const owner = yield* openGithubUser();
+      const workspaceId = yield* openWorkspace(owner);
+      yield* connectWorkspaceGitHub(workspaceId, acme);
+
+      const created = yield* createAgent(owner, {
+        taskId: null,
+        workspaceId,
+        idempotencyKey: `manager-vm-refused-${id}`,
+        model: "anthropic/claude-opus-5.5",
+        effort: "high",
+        repository: null,
+        descriptionSnapshot: null,
+        prompt: null,
+        runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+        kind: AGENT_KIND.MANAGER,
+        machine: AGENT_MACHINE.DEVICE,
+        inVm: true,
+      });
+
+      const manager = Option.getOrThrow(created).agent;
+
+      const github = githubReaching([acme], undefined, {}, (sent) =>
+        handedRepositoryMint(sent)
+          ? Response.json({ message: "Validation Failed" }, { status: 422 })
+          : undefined,
+      );
+
+      const renewed = yield* agentFirewallSources(
+        { userId: owner, conversationId: manager.conversationId },
+        manager,
+      ).pipe(Effect.provide(Layer.merge(github.layer, LOCAL_AGENT_ENVIRONMENT)), Effect.exit);
+
+      assert.ok(Exit.isFailure(renewed));
+    }),
   );
 });

@@ -362,15 +362,17 @@ const deviceVmFirewallSources = Effect.fnUntraced(function* (
   target: ConversationTarget,
   agent: Agent,
 ): Effect.fn.Return<FirewallSources, CheckoutRefused, CheckoutServices> {
+  if (!hasRepository(agent)) {
+    const minted = yield* deviceVmMint(target, agent).pipe(Effect.mapError(refusedBy));
+
+    return Option.isSome(minted) ? { github: deviceVmCredentialOf(minted.value) } : {};
+  }
+
   const minted = yield* deviceVmRepositoryToken(target, agent);
 
   if (Option.isSome(minted)) return { github: deviceVmCredentialOf(minted.value) };
 
-  if (hasRepository(agent)) {
-    return { github: repositoryCredentialOf(yield* agentRepositoryToken(target, agent)) };
-  }
-
-  return {};
+  return { github: repositoryCredentialOf(yield* agentRepositoryToken(target, agent)) };
 });
 
 export const launchFirewallSources = (target: ConversationTarget, agent: Agent) =>
