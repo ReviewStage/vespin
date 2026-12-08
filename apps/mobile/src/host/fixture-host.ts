@@ -64,7 +64,6 @@ import {
   type InboxReadMarks,
   type InboxReminders,
   type InboxSentReplies,
-  type InboxUnreadFroms,
   inboxActAnswer,
   inboxAppState,
   inboxAutomationsAppState,
@@ -179,8 +178,6 @@ const THREAD_REMINDERS = new WeakMap<object, ThreadReminders>();
 const NO_THREAD_REMINDERS: ThreadReminders = new Map();
 
 const INBOX_READ_MARKS = new WeakMap<object, InboxReadMarks>();
-
-const INBOX_UNREAD_FROMS = new WeakMap<object, InboxUnreadFroms>();
 
 const SENT_REPLIES = new WeakMap<object, InboxSentReplies>();
 
@@ -856,7 +853,6 @@ export function stageFixture(
         REMINDERS.get(state) ?? NO_REMINDERS,
       ),
       INBOX_READ_MARKS.get(state) ?? NO_INBOX_READ_MARKS,
-      INBOX_UNREAD_FROMS.get(state),
     ),
     MEMORY_WORDS.get(state) ?? NO_MEMORY_WORDS,
   );
@@ -1259,16 +1255,11 @@ function keepInboxReadMark(
   act: PortActCall,
 ): void {
   if (act.kind !== ACT_KIND.AGENTS_INBOX_READ_STATE) return;
-  const { itemId, unread, unreadFrom } = act.payload;
+  const { itemId, unread } = act.payload;
   INBOX_READ_MARKS.set(
     state,
     new Map(INBOX_READ_MARKS.get(state) ?? NO_INBOX_READ_MARKS).set(itemId, unread),
   );
-  const froms = new Map(INBOX_UNREAD_FROMS.get(state));
-
-  if (unread && unreadFrom !== undefined) froms.set(itemId, unreadFrom.sentAt);
-  else froms.delete(itemId);
-  INBOX_UNREAD_FROMS.set(state, froms);
   stageFixture(state);
 }
 

@@ -64,13 +64,7 @@ import {
 } from "@repo/features/manager-threads-live";
 import { agentName as agentNameOf, providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
-import {
-  type NewLine,
-  type NewLineHolds,
-  newLineHolds,
-  newLineOf,
-  splittingReadThrough,
-} from "@repo/features/new-line-model";
+import { type NewLineHolds, newLineHolds, newLineOf } from "@repo/features/new-line-model";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { READ_MARK } from "@repo/features/read-mark";
 import { type ShownHolds, shownHolds } from "@repo/features/shown-replies-model";
@@ -107,7 +101,7 @@ import {
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { useFocusEffect, useRouter } from "expo-router";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useMemo, useState } from "react";
 import { useThreadBoxClaimed } from "../agents/thread-box-claims.js";
 import { useShownAgent } from "../agents/use-agent.js";
 import { appStateQuery } from "../host/app-state-query.js";
@@ -400,7 +394,7 @@ function itemCardMessages(
   agent: { readonly name: string; readonly harness: ModelProvider | undefined },
   doors: FeedDoors,
   actions: {
-    readonly markUnread: (message: InboxThreadMessage) => void;
+    readonly markUnread: () => void;
     readonly reminds: boolean;
     readonly removeDue?: RowAction | undefined;
     readonly links: RowMessageLinks;
@@ -441,7 +435,7 @@ function itemCardMessages(
           onOpen: writerOpen(item.agentId, message.writer),
         },
         menu: messageMenu(
-          () => actions.markUnread(message),
+          actions.markUnread,
           actions.reminds
             ? remind.messageMenu({
                 item,
@@ -508,53 +502,6 @@ function useCardDrawing(
   );
 }
 
-interface LineMarking {
-  accepted: { readonly line: NewLine; readonly pick: number };
-  shown: number;
-  picks: number;
-}
-
-function markLineFrom(
-  card: {
-    readonly markings: Map<string, LineMarking>;
-    readonly newLines: NewLineHolds;
-    readonly key: string;
-  },
-  line: NewLine,
-  send: (kept: () => void) => Promise<boolean>,
-): void {
-  const { markings, newLines, key } = card;
-
-  const standing = markings.get(key) ?? {
-    accepted: { line: newLines.line(key, false, null), pick: 0 },
-    shown: 0,
-    picks: 0,
-  };
-
-  markings.set(key, standing);
-  standing.picks += 1;
-  const pick = standing.picks;
-  standing.shown = pick;
-  newLines.move(key, line);
-  console.warn(`[new-line] pick ${pick} moved ${key} to ${line?.id ?? "none"}`);
-
-  const kept = () => {
-    if (pick > standing.accepted.pick) standing.accepted = { line, pick };
-
-    if (standing.shown > pick) return;
-    standing.shown = pick;
-    newLines.move(key, line);
-  };
-
-  void send(kept).then((went) => {
-    console.warn(`[new-line] pick ${pick} went=${String(went)} shown=${standing.shown}`);
-
-    if (went || standing.shown !== pick) return;
-    standing.shown = standing.accepted.pick;
-    newLines.move(key, standing.accepted.line);
-  });
-}
-
 function TaskThreadCard({
   entry,
   doors,
@@ -607,9 +554,6 @@ function TaskThreadCard({
   );
 
   const files = useThreadMedia(item.id, media, pending);
-
-  const markings = useRef(new Map<string, LineMarking>());
-
   const { onOpenItem, opened } = doors;
 
   const open = useCallback(() => {
@@ -637,13 +581,7 @@ function TaskThreadCard({
     () =>
       withResolveLines(
         itemCardMessages(item, drawnMessages, { name: agentName, harness }, doors, {
-          markUnread: (message) =>
-            markLineFrom(
-              { markings: markings.current, newLines: doors.newLines, key: entry.key },
-              whole && message.id === rootMessage?.id ? null : { id: message.id, at: message.at },
-              (kept) =>
-                inboxActs.markUnreadFrom(item, { messageId: message.id, sentAt: message.at }, kept),
-            ),
+          markUnread: () => inboxActs.mark(item, true),
           reminds: true,
           dueAt: entry.dueAt,
           removeDue,
@@ -676,9 +614,6 @@ function TaskThreadCard({
       openThreadOnWeb,
       task?.id,
       removeDue,
-      entry.key,
-      whole,
-      rootMessage,
     ],
   );
 
@@ -711,21 +646,13 @@ function TaskThreadCard({
     replies: whole ? tailRest : tailWeighed,
     replyCount: whole ? tailRest.length : undefined,
     unread: isUnread(item),
-    readThrough: splittingReadThrough(tailWeighed, item.readThrough),
   };
 
-  const heldLine = doors.newLines.line(entry.key, true, newLineOf(tailThread), {
-    readThrough: item.readThrough,
-    markedUnread: item.markedUnread === true,
-  });
-
-  useEffect(() => {
-    console.warn(
-      `[new-line] card ${item.id} line=${heldLine?.id ?? "none"} unread=${String(isUnread(item))} marked=${String(item.markedUnread === true)} readThrough=${String(item.readThrough)} shown=${drawnThread.replies.length}`,
-    );
-  }, [heldLine?.id, item, drawnThread.replies.length]);
-
-  const body = feedCardBody(drawnThread, heldLine, drawnThread.replies);
+  const body = feedCardBody(
+    drawnThread,
+    doors.newLines.line(entry.key, true, newLineOf(tailThread)),
+    drawnThread.replies,
+  );
 
   const openPlace = () =>
     router.push(
@@ -894,7 +821,6 @@ function ManagerThreadCard({
   const acts = useHostActs();
   const write = useWrite();
   const inboxActs = useInboxActs();
-  const markings = useRef(new Map<string, LineMarking>());
   const { readerId, pictureOf, writerOpen } = doors;
   const { agentId, rootId } = entry.thread;
   const manager = useAgentRow(agentId);
@@ -1065,13 +991,7 @@ function ManagerThreadCard({
   const inboxMessages = new Map(
     askThreads.flatMap(({ item, thread: read }) =>
       itemCardMessages(item, read, { name, harness: undefined }, doors, {
-        markUnread: (message) =>
-          markLineFrom(
-            { markings: markings.current, newLines: doors.newLines, key: entry.key },
-            { id: message.id, at: message.at },
-            (kept) =>
-              inboxActs.markUnreadFrom(item, { messageId: message.id, sentAt: message.at }, kept),
-          ),
+        markUnread: () => inboxActs.mark(item, true),
         reminds: false,
         removeDue,
         links: askLinks,
@@ -1497,35 +1417,14 @@ export function InboxFeedList({
   const entries = useMemo(() => sections.flatMap((section) => section.entries), [sections]);
   const { inView, opened } = useFeedViewReads(entries);
   const remind = useMemo(() => ({ messageMenu, removeDue }), [messageMenu, removeDue]);
-  const [heldLines, setHeldLines] = useState(newLineHolds);
-  const linesNow = useRef(heldLines);
+  const [newLines, setNewLines] = useState(newLineHolds);
   const [reminders, setReminders] = useState(heldReminders);
   const [shownReplies, setShownReplies] = useState(shownHolds);
   const [shownLines, setShownLines] = useState(shownHolds);
 
-  const newLines: NewLineHolds = useMemo(
-    () => ({
-      line: (key, ready, fresh, mark) => linesNow.current.line(key, ready, fresh, mark),
-      move: (key, line) => {
-        linesNow.current.move(key, line);
-        setHeldLines((now) => ({ ...now }));
-      },
-    }),
-    [heldLines],
-  );
-
-  useEffect(() => {
-    console.warn("[new-line] feed list mounted");
-
-    return () => console.warn("[new-line] feed list unmounted");
-  }, []);
-
   useFocusEffect(
     useCallback(() => {
-      console.warn("[new-line] feed holds reset on focus");
-      const fresh = newLineHolds();
-      linesNow.current = fresh;
-      setHeldLines(fresh);
+      setNewLines(newLineHolds());
       setReminders(heldReminders());
       setShownReplies(shownHolds());
       setShownLines(shownHolds());
