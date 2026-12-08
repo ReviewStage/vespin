@@ -493,3 +493,69 @@ it.effect(
       assert.equal(standing?.onDisk, true);
     }).pipe(Effect.scoped, Effect.provide(device)),
 );
+
+function counted() {
+  let opened = 0;
+  let open = 0;
+  const failing = { reopen: 0, close: 0 };
+
+  const opening = async () => {
+    if (failing.reopen > 0) {
+      failing.reopen -= 1;
+      throw new Error("the file is locked");
+    }
+
+    opened += 1;
+    open += 1;
+
+    return opened;
+  };
+
+  const closing = async () => {
+    if (failing.close > 0) {
+      failing.close -= 1;
+      throw new Error("the file is busy");
+    }
+
+    open -= 1;
+  };
+
+  return { opening, closing, failing, open: () => open };
+}
+
+it.effect(
+  "a reopen that fails refuses the reads asked after it at once, and the next return to the front reopens the store",
+  () =>
+    Effect.gen(function* () {
+      const files = counted();
+      const store = parked(yield* Effect.promise(files.opening), files.opening, files.closing);
+      yield* Effect.promise(() => store.park());
+      files.failing.reopen = 1;
+      yield* Effect.promise(() => store.resume());
+
+      const afterFailure = yield* Effect.promise(() =>
+        store.use(async (file) => file).then(String, () => "refused"),
+      );
+
+      yield* Effect.promise(() => store.resume());
+      const afterRetry = yield* Effect.promise(() => store.use(async (file) => file));
+
+      assert.deepEqual(
+        { afterFailure, afterRetry, open: files.open() },
+        { afterFailure: "refused", afterRetry: 2, open: 1 },
+      );
+    }),
+);
+
+it.effect("a move to the background whose close fails keeps the store open for its reads", () =>
+  Effect.gen(function* () {
+    const files = counted();
+    const store = parked(yield* Effect.promise(files.opening), files.opening, files.closing);
+    files.failing.close = 1;
+    yield* Effect.promise(() => store.park());
+    const read = yield* Effect.promise(() => store.use(async (file) => file));
+    yield* Effect.promise(() => store.park());
+
+    assert.deepEqual({ read, open: files.open() }, { read: 1, open: 0 });
+  }),
+);

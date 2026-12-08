@@ -56,6 +56,7 @@ export function parked<Database>(
   let current: Database | undefined = opened;
   let gate = openGate(opened);
   let ended = false;
+  let refused = false;
   let using = 0;
   let idle: (() => void) | undefined;
   let turns: Promise<void> = Promise.resolve();
@@ -85,7 +86,7 @@ export function parked<Database>(
 
   const shut = async (database: Database) => {
     await drained();
-    await closed(database).catch(() => undefined);
+    await closed(database);
   };
 
   const use = async <A>(step: (database: Database) => Promise<A>): Promise<A> => {
@@ -109,13 +110,26 @@ export function parked<Database>(
 
       if (standing === undefined) return;
       current = undefined;
-      gate = gateOf();
-      await shut(standing);
+      const waiting = gateOf<Database>();
+      gate = waiting;
+
+      try {
+        await shut(standing);
+      } catch {
+        current = standing;
+        waiting.open(standing);
+      }
     });
 
   const resume = () =>
     inTurn(async () => {
       if (ended || current !== undefined) return;
+
+      if (refused) {
+        refused = false;
+        gate = gateOf();
+      }
+
       const waiting = gate;
 
       try {
@@ -123,7 +137,7 @@ export function parked<Database>(
         current = reopened;
         waiting.open(reopened);
       } catch (cause) {
-        gate = gateOf();
+        refused = true;
         waiting.refuse(cause);
       }
     });
@@ -138,7 +152,7 @@ export function parked<Database>(
       gate = refusedGate();
       waiting.refuse(new KeptStoreClosed());
 
-      if (standing !== undefined) await shut(standing);
+      if (standing !== undefined) await shut(standing).catch(() => undefined);
     });
 
   return { use, park, resume, close };

@@ -8,7 +8,7 @@ import { openURL } from "expo-linking";
 import { openDatabaseAsync, openDatabaseSync } from "expo-sqlite";
 import { AppState } from "react-native";
 import { keepHostLine } from "../crash-reports.js";
-import { foregroundClock, launchBeganAway } from "../launch-state.js";
+import { foregroundClock, launchActiveAt, launchBeganAway } from "../launch-state.js";
 import { liveActivityModule } from "../live-activity/live-activity-module.js";
 import { openSheetUntilClosed, openSignInSheet, webAuthSession } from "./auth-session.js";
 import type { DeviceSeams } from "./compose-mobile.js";
@@ -45,17 +45,23 @@ function onMemoryWarning(listener: () => void): () => void {
 function onAwayChanged(changed: (away: boolean) => Promise<void>): () => void {
   let wasAway = AppState.currentState === "background";
 
-  const subscription = AppState.addEventListener("change", (state) => {
-    const away = state === "background";
-
-    if (away === wasAway) return;
-    wasAway = away;
+  const moved = (away: boolean) => {
     const hold = away ? liveActivityModule.beginBackgroundTask(KEPT_PARKING_HOLD) : REFUSED_HOLD;
 
     changed(away).finally(() => {
       if (hold !== REFUSED_HOLD) liveActivityModule.endBackgroundTask(hold);
     });
+  };
+
+  const subscription = AppState.addEventListener("change", (state) => {
+    const away = state === "background";
+
+    if (away === wasAway) return;
+    wasAway = away;
+    moved(away);
   });
+
+  if (wasAway && launchActiveAt() !== undefined) moved(true);
 
   return () => subscription.remove();
 }
