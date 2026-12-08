@@ -1,11 +1,16 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
+import { mkdir, readlink, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { promisify } from "node:util";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { agentTable } from "@repo/database/schemas/agent";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
 import { SANDBOX_STATUS, Sandbox } from "@repo/sandbox";
 import { type MemorySandbox, memorySandbox } from "@repo/sandbox/testing";
+import { temporaryDirectory } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
 import { Duration, Effect } from "effect";
 import { fixtureAgentImage } from "../testing/agent-image-fake.js";
@@ -55,6 +60,42 @@ const reopened = (sandboxes: MemorySandbox, sessionId: string) =>
     Effect.provideService(Sandbox, sandboxes.service),
     Effect.provideService(AgentImage, fixtureAgentImage()),
   );
+
+const run = promisify(execFile);
+
+const STUBBED_MOUNT = {
+  mountpoint: "#!/bin/sh\nexit 0\n",
+  umount: '#!/bin/sh\nfind "$2" -mindepth 1 -delete\n',
+} as const;
+
+const mountedDrive = (root: string) =>
+  Effect.promise(async () => {
+    const bin = join(root, "bin");
+    await mkdir(join(root, "workspace", ".luke"), { recursive: true });
+    await writeFile(join(root, "workspace", ".luke", "state"), "kept");
+    await mkdir(bin);
+
+    for (const [name, script] of Object.entries(STUBBED_MOUNT)) {
+      await writeFile(join(bin, name), script, { mode: 0o755 });
+    }
+
+    return memorySandbox({
+      run: (command) => {
+        if (command.ask.command !== "sudo" || !command.ask.args.includes("move")) return undefined;
+        const [, flag, script, name, ...paths] = command.ask.args;
+
+        return Effect.promise(async () => {
+          const ran = await run(
+            "bash",
+            [flag ?? "", script ?? "", name ?? "", ...paths.map((path) => join(root, path))],
+            { cwd: root, env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` } },
+          );
+
+          return { exitCode: 0, stdout: ran.stdout, stderr: ran.stderr };
+        });
+      },
+    });
+  });
 
 const putAway = (sandboxes: MemorySandbox, sessionId: string, name: string) =>
   Effect.gen(function* () {
@@ -190,6 +231,24 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
   );
 
   it.effect(
+    "whose own drive is moved onto its disk links a bare .luke as .agent, as a launch would",
+    (t) =>
+      Effect.gen(function* () {
+        const { sessionId, agentId, name } = yield* openRecordedSandbox;
+        const root = yield* Effect.promise(() => temporaryDirectory(t, "own-drive-"));
+        const sandboxes = yield* mountedDrive(root);
+        sandboxes.stand({ name, tags: { sessionId, agentId } });
+
+        yield* putAway(sandboxes, sessionId, name);
+
+        assert.equal(
+          yield* Effect.promise(() => readlink(join(root, "workspace", ".agent"))),
+          ".luke",
+        );
+      }),
+  );
+
+  it.effect(
     "whose own drive could not be moved onto its disk takes no snapshot and keeps its sandbox",
     () =>
       Effect.gen(function* () {
@@ -197,7 +256,7 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
 
         const sandboxes = memorySandbox({
           run: (command) =>
-            command.ask.command === "sudo" && command.ask.args.at(-2) === "move"
+            command.ask.command === "sudo" && command.ask.args.includes("move")
               ? { exitCode: 1, stdout: "", stderr: "umount: target is busy" }
               : undefined,
         });
