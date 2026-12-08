@@ -1,5 +1,3 @@
-import { REWIND_WORDS } from "@repo/features/agent-rewind-model";
-import { AGENT_STATUS } from "@repo/features/agent-wire";
 import type { InboxDraft } from "@repo/features/inbox-draft";
 import { type AnswerEdit, answerEdited, answerEditSaves } from "@repo/features/inbox-settled-asks";
 import type { InboxAnswers } from "@repo/features/inbox-wire";
@@ -7,8 +5,7 @@ import { withEditPress } from "@repo/features/manager-chat-live";
 import { CHAT_EDIT_WORDS } from "@repo/features/manager-chat-view";
 import { FAILURE_SURFACE, failureAboutOf } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
-import { BUTTON_VARIANT, Button, STATUS_TONE } from "@repo/ui";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { STATUS_TONE } from "@repo/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { pressMutation } from "../act-mutations.js";
@@ -21,8 +18,8 @@ import {
 } from "../composer-drafts.js";
 import { showToast } from "../toast.js";
 import { drawAhead } from "../use-app-state.js";
-import { AgentComposer, type ComposerWords } from "./agent-composer.js";
 import { useHandedWords } from "./box-words.js";
+import { EditInPlaceComposer } from "./edit-in-place-composer.js";
 import { AskControls, DraftQuestion, sendFromPane } from "./inbox-ask-controls.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import { useChatAsks } from "./manager-chat-ask.js";
@@ -103,12 +100,6 @@ export interface ChatEditBox {
   readonly skills?: SkillSource | undefined;
 }
 
-const EDIT_WORDING: ComposerWords = {
-  placeholder: REWIND_WORDS.EDIT,
-  label: REWIND_WORDS.EDIT,
-  send: CHAT_EDIT_WORDS.SAVE,
-};
-
 const noop = () => undefined;
 
 interface ChatEditAsk {
@@ -164,23 +155,12 @@ export function ChatEditField({
   };
 
   return (
-    <AgentComposer
+    <EditInPlaceComposer
       agentId={box.agentId}
-      status={AGENT_STATUS.COMPLETED}
       composer={composer}
-      model={undefined}
-      models={undefined}
-      modelsFailed={false}
-      readModels={noop}
-      usage={undefined}
-      servers={undefined}
-      onStop={() => Promise.resolve(false)}
-      followsUp
       keywords={box.keywords}
       skills={box.skills}
       takesFiles={false}
-      inPlace
-      wording={EDIT_WORDING}
       answer={
         ask === undefined
           ? undefined
@@ -192,12 +172,7 @@ export function ChatEditField({
               note: undefined,
             }
       }
-      onLeave={onCancel}
-      beforeSend={() => (
-        <Button variant={BUTTON_VARIANT.QUIET} onClick={onCancel}>
-          <ReplayUnmask>{CHAT_EDIT_WORDS.CANCEL}</ReplayUnmask>
-        </Button>
-      )}
+      onCancel={onCancel}
     />
   );
 }
