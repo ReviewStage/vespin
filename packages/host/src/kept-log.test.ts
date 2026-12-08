@@ -90,3 +90,19 @@ it.each(MOVED_ROWS)(
     assert.equal(window.gaps, undefined);
   },
 );
+
+it("a gap whose cursor is null, left with only a moved row under it, pages from that null cursor", () => {
+  const held: LogWindow<AgentTranscriptMessage, string | null> = {
+    rows: [message(1), ...messages(61, 110)],
+    before: "1",
+    gaps: [{ before: null, below: "message-1" }],
+  };
+
+  const window = withNewestPage(
+    held,
+    { rows: [...messages(63, 111), message(1, 112)], before: "63" },
+    { apply: applyMessagesPage, dropsNewer: true, drawsGaps: true, moved: movedLater },
+  );
+
+  assert.equal(window.before, null);
+});

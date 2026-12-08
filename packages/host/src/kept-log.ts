@@ -125,7 +125,7 @@ function withoutMoved<Row extends LogRow, Cursor>(
 
   const starts = (stood.starts ?? []).filter((start) => !gone.has(start.from));
 
-  return windowOf(rows, opened?.gap.before ?? stood.before, gaps, starts);
+  return windowOf(rows, opened === undefined ? stood.before : opened.gap.before, gaps, starts);
 }
 
 export function withNewestPage<Row extends LogRow, Cursor>(
