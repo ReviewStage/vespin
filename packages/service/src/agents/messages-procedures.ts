@@ -607,11 +607,7 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
           return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
         }
 
-        if (answers !== undefined) {
-          if (standing.inboxMessageId === null) {
-            return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-          }
-
+        if (standing.inboxMessageId !== null) {
           return yield* itemMessageEdit(writer, userId, agent, {
             messageId: standing.inboxMessageId,
             text,
@@ -619,6 +615,8 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
             clientKey,
           });
         }
+
+        if (answers !== undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 
         if (standing.text === text) return { changed: false };
 

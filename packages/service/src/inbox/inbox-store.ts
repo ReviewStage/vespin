@@ -4011,6 +4011,65 @@ const findOwnMessage = SqlSchema.findOneOption({
     ),
 });
 
+const findChatAnswers = SqlSchema.findAll({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    agentId: Schema.String,
+    messageIds: Schema.Array(Schema.String),
+  }),
+  Result: Schema.Struct({
+    id: Schema.String,
+    answers: inboxAnswersSchema,
+    ask: Schema.NullOr(inboxReadAskSchema),
+  }),
+  execute: ({ userId, agentId, messageIds }) =>
+    Database.use((db) =>
+      db
+        .select({ id: inboxMessage.id, answers: inboxMessage.answers, ask: ASK_MESSAGE.ask })
+        .from(inboxMessage)
+        .innerJoin(inboxItem, eq(inboxItem.id, inboxMessage.itemId))
+        .leftJoin(
+          ASK_MESSAGE,
+          and(
+            eq(ASK_MESSAGE.itemId, inboxMessage.itemId),
+            eq(sql`${ASK_MESSAGE.id}::text`, sql`${inboxMessage.answers} ->> 'ask'`),
+          ),
+        )
+        .where(
+          and(
+            inArray(inboxMessage.id, messageIds),
+            isNotNull(inboxMessage.answers),
+            eq(inboxItem.agentId, agentId),
+            itemVisibleTo(userId),
+          ),
+        ),
+    ),
+});
+
+export interface ChatAnswer {
+  readonly ask: InboxAsk | undefined;
+  readonly answers: InboxAnswers;
+}
+
+export function readChatAnswers(
+  userId: string,
+  agentId: string,
+  messageIds: readonly string[],
+): InboxStoreEffect<ReadonlyMap<string, ChatAnswer>> {
+  if (messageIds.length === 0) return Effect.succeed(new Map());
+
+  return Effect.map(
+    findChatAnswers({ userId, agentId, messageIds }),
+    (rows) =>
+      new Map(
+        rows.map((row) => [
+          row.id,
+          { ask: row.ask === null ? undefined : knownAsk(row.ask), answers: row.answers },
+        ]),
+      ),
+  );
+}
+
 const MessageEditSchema = Schema.Struct({
   text: Schema.String,
   answers: Schema.NullOr(inboxAnswersSchema),

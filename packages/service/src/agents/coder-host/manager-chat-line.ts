@@ -74,13 +74,22 @@ function stepLines(answered: AnsweredAsk): string {
   return answered.steps.map((step) => `- [${step.ticked ? "x" : " "}] ${step.words}`).join("\n");
 }
 
-function snapshotWords(ask: InboxAsk | undefined, snapshot: MessageSnapshot): string {
-  if (snapshot.answers === null) return snapshot.text;
-  const answered = answeredAsk(ask, snapshot.answers);
+function answerSnapshotWords(ask: InboxAsk | undefined, answers: InboxAnswers, text: string) {
+  const answered = answeredAsk(ask, answers);
 
-  return [answerCopyWords(answered, snapshot.text), stepLines(answered)]
+  return [answerCopyWords(answered, text), stepLines(answered)]
     .filter((part) => part !== "")
     .join("\n\n");
+}
+
+export function chatAnswerWords(ask: InboxAsk | undefined, answers: InboxAnswers): string {
+  return answerSnapshotWords(ask, answers, "");
+}
+
+function snapshotWords(ask: InboxAsk | undefined, snapshot: MessageSnapshot): string {
+  return snapshot.answers === null
+    ? snapshot.text
+    : answerSnapshotWords(ask, snapshot.answers, snapshot.text);
 }
 
 function editPlace(edit: InboxMessageEditShown): string {
