@@ -6,11 +6,12 @@ import { ACCOUNT_PROVIDER, ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH, IDEMPOTENCY_KEY } from "@repo/features";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { LIVE_POLL_URL, LIVE_READ } from "@repo/features/live-wire";
+import { SYNC_FAMILY } from "@repo/features/sync-families";
 import type { WorkspacesLiveAnswer } from "@repo/features/workspace-live";
-import { GATEWAY_EVENT } from "@repo/gateway";
+import { GATEWAY_EVENT, GATEWAY_METHOD } from "@repo/gateway";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import type { KeptName } from "@repo/sync";
-import type { WireValue } from "@repo/wire";
+import { isRecord, type WireValue } from "@repo/wire";
 import { type RecordedRequest, recordingHttpClient } from "@repo/wire/testing";
 import { Context, Deferred, Effect, ErrorReporter, Layer, Path } from "effect";
 import * as FileSystem from "effect/FileSystem";
@@ -189,6 +190,11 @@ describe("the account's local database", () => {
         polled,
         requests: service.requests,
         acts: Context.get(built, HostAssemblyTag).acts,
+        syncApplied: Effect.map(
+          Context.get(built, HostAssemblyTag).gateway.call(GATEWAY_METHOD.CLIENT_BOOTSTRAP),
+          (answer) =>
+            answer.ok && isRecord(answer.result) ? answer.result.syncApplied : undefined,
+        ),
         signOut: Effect.suspend(() => gate?.stopCapabilities ?? Effect.die("never opened")),
       };
     });
@@ -212,6 +218,33 @@ describe("the account's local database", () => {
         assert.equal(yield* fileSystem.exists(host.folder), false);
       }),
     ).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
+  );
+
+  it.effect(
+    "tells a window the sync switches its storage opened with, and none once the account signs out",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
+          const fileSystem = yield* FileSystem.FileSystem;
+          yield* fileSystem.writeFileString(
+            `${stateRoot}/settings.json`,
+            JSON.stringify({
+              version: 2,
+              experiments: {
+                accountEmail: SIGNED_IN.email,
+                choices: { [SYNC_FAMILY.MESSAGES.switch]: true },
+              },
+            }),
+          );
+
+          const host = yield* signedIn(nodeSqliteDriverLayer, { stateRoot });
+          assert.deepEqual(yield* host.syncApplied, [SYNC_FAMILY.MESSAGES.switch]);
+
+          yield* host.signOut;
+          assert.deepEqual(yield* host.syncApplied, []);
+        }),
+      ).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
   );
 
   const renameSent = (requests: readonly RecordedRequest[]) =>
