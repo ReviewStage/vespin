@@ -26,7 +26,6 @@ import {
   createRoute,
   createRouter,
   RouterProvider,
-  useParams,
 } from "@tanstack/react-router";
 import { Effect } from "effect";
 import { act, createElement } from "react";
@@ -174,11 +173,7 @@ async function openChief(asks: readonly InboxItem[] = []) {
   const agent = createRoute({
     getParentRoute: () => workspace,
     path: "agent/$agentId",
-    component: function AgentRouted() {
-      const { agentId } = useParams({ from: "/places/$workspace/agent/$agentId" });
-
-      return createElement(AgentRoutePage, { agentId, tasks, held });
-    },
+    component: () => createElement(AgentRoutePage, { tasks, held }),
   });
 
   const router = createRouter({
