@@ -10,7 +10,12 @@ import {
 } from "@repo/features/inbox-wire";
 import { chatMessageOfRow } from "@repo/features/messages-live";
 import type { OlderAskNamed } from "@repo/features/older-reads";
-import { SURFACE_FAMILY, SURFACE_PLACEHOLDER, type SurfaceKind } from "@repo/features/surface-open";
+import {
+  SURFACE_FAMILY,
+  SURFACE_PLACEHOLDER,
+  type SurfaceKind,
+  type SurfacePlaceholder,
+} from "@repo/features/surface-open";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppManagerChat, AppManagerChatThread } from "@repo/host/app-state";
@@ -332,10 +337,12 @@ export interface MessagesOpen {
   readonly heldSome: boolean;
   readonly heldNewest: boolean;
   readonly rows: number;
+  readonly whileReading?: SurfacePlaceholder;
 }
 
 export function useMessagesOpenSpan(open: MessagesOpen): void {
   const { shown, subject, kind, switched, heldSome, heldNewest, rows } = open;
+  const whileReading = open.whileReading ?? SURFACE_PLACEHOLDER.SKELETON;
   const opening = useRef<SurfaceOpening | undefined>(undefined);
   const heldNow = useRef({ heldSome, heldNewest });
   heldNow.current = { heldSome, heldNewest };
@@ -351,7 +358,7 @@ export function useMessagesOpenSpan(open: MessagesOpen): void {
         switched,
         heldSome: held.heldSome,
         heldNewest: held.heldNewest,
-        placeholder: held.heldSome ? SURFACE_PLACEHOLDER.NONE : SURFACE_PLACEHOLDER.SKELETON,
+        placeholder: held.heldSome ? SURFACE_PLACEHOLDER.NONE : whileReading,
       },
       subject,
     );
@@ -359,7 +366,7 @@ export function useMessagesOpenSpan(open: MessagesOpen): void {
     return () => {
       opening.current = undefined;
     };
-  }, [shown, subject, kind, switched]);
+  }, [shown, subject, kind, switched, whileReading]);
 
   useEffect(() => {
     const begun = opening.current;

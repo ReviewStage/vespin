@@ -72,16 +72,24 @@ async function drawn(
   return draws;
 }
 
-test("under device messages the Pinned tab draws the device's pinned threads, keeping a pinned reply older than the latest replies", async () => {
+test("under device messages the Pinned tab draws the device's pinned threads, keeping a pinned reply older than the latest replies and one that settles an ask", async () => {
   fakeActPort({ [ACT_KIND.POOL_ROWS_FOLLOW]: () => heldUntilClosed(() => undefined) });
 
   const pinnedEarly = { ...messageRow("r2", 2, "chat-one"), pinnedAt: 40, pinnedByName: "Dana" };
+
+  const pinnedAnswer = {
+    ...messageRow("answer", 6, "chat-one"),
+    settlesAsk: true,
+    pinnedAt: 41,
+    pinnedByName: "Dana",
+  };
+
   const later = [3, 4, 5].map((seq) => messageRow(`r${seq}`, seq, "chat-one"));
   const unpinnedEarly = messageRow("r1", 1.5, "chat-one");
 
   const draws = await drawn({
     rows: [
-      { ...threadRow("one", [unpinnedEarly, pinnedEarly, ...later]), pinnedAt: 40 },
+      { ...threadRow("one", [unpinnedEarly, pinnedEarly, ...later, pinnedAnswer]), pinnedAt: 40 },
       { ...threadRow("two", []), pinnedAt: 30 },
     ],
   });
@@ -98,7 +106,7 @@ test("under device messages the Pinned tab draws the device's pinned threads, ke
     [
       {
         root: "chat-one",
-        replies: ["chat-r2", "chat-r3", "chat-r4", "chat-r5"],
+        replies: ["chat-r2", "chat-r3", "chat-r4", "chat-r5", "chat-answer"],
         earlier: ["chat-r1"],
       },
       { root: "chat-two", replies: [], earlier: [] },

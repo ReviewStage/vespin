@@ -1,6 +1,6 @@
 import type { InboxAnyHolder } from "@repo/features/inbox-list-model";
 import { CHAT_PINS_TAB_WORDS } from "@repo/features/manager-chat-view";
-import { SURFACE_KIND } from "@repo/features/surface-open";
+import { SURFACE_KIND, SURFACE_PLACEHOLDER } from "@repo/features/surface-open";
 import { EmptyState } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { PinnedThreadCards } from "./inbox-feed.js";
@@ -39,6 +39,7 @@ export function ManagerChatPinsTab({
     heldSome,
     heldNewest,
     rows: threads?.length ?? 0,
+    whileReading: SURFACE_PLACEHOLDER.BLANK,
   });
 
   if (failed) {
