@@ -1,0 +1,28 @@
+appId: dev.vespin.ios
+env:
+  MENU: ${MENU || 'row'}
+---
+- runFlow:
+    when:
+      true: ${MENU == 'row'}
+    commands:
+      - repeat:
+          times: 3
+          commands:
+            - swipe:
+                start: "55%, 80%"
+                end: "55%, 62%"
+                duration: 150
+            - waitForAnimationToEnd
+- runFlow:
+    when:
+      true: ${MENU == 'page'}
+    commands:
+      - repeat:
+          times: 3
+          commands:
+            - swipe:
+                start: "68%, 80%"
+                end: "68%, 62%"
+                duration: 150
+            - waitForAnimationToEnd
