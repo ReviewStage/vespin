@@ -43,11 +43,12 @@ function ContinuedGutter({
   );
 }
 
-function PinnedLine({ words }: { words: string }): React.JSX.Element {
+function PinnedLine({ words, by }: { words: string; by: ReactNode }): React.JSX.Element {
   return (
     <span className="ui-channel-message-pinned flex min-w-0 items-center gap-icon-gap-compact text-caption text-muted-foreground [&_svg]:size-ui-12 [&_svg]:flex-none">
       <GLYPH.PIN aria-hidden="true" />
       <OneLine>{words}</OneLine>
+      {by}
     </span>
   );
 }
@@ -72,6 +73,7 @@ export function ChannelMessage({
   onRemoveReminder,
   settled,
   pinned,
+  pinnedBy,
   children,
 }: {
   avatar: ReactNode;
@@ -93,6 +95,7 @@ export function ChannelMessage({
   onRemoveReminder?: (() => void) | undefined;
   settled?: SettledSaid | undefined;
   pinned?: string | undefined;
+  pinnedBy?: ReactNode;
   children: ReactNode;
 }): React.JSX.Element {
   const joined = continues && settled === undefined;
@@ -116,7 +119,7 @@ export function ChannelMessage({
         className="ui-channel-message-body flex min-w-0 flex-1 flex-col gap-ui-4"
         {...withContextMenu<HTMLDivElement>(contextMenu, {})}
       >
-        {pinned === undefined ? null : <PinnedLine words={pinned} />}
+        {pinned === undefined ? null : <PinnedLine words={pinned} by={pinnedBy} />}
         {joined ? null : (
           <div
             className={`ui-channel-message-head flex min-w-0 items-baseline gap-ui-6 ${settled === undefined ? "" : "flex-wrap gap-y-0"}`}

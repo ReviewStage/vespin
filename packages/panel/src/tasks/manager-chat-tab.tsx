@@ -182,7 +182,7 @@ import {
 } from "./manager-chat-ask.js";
 import { type ChatEdit, ChatEditField, useChatEdit } from "./manager-chat-edit.js";
 import { useManagerChatLooks, useManagerThreadLooks } from "./manager-chat-looks.js";
-import { type ChatPin, useChatPin } from "./manager-chat-pins.js";
+import { type ChatPin, chatPinnedBy, useChatPin } from "./manager-chat-pins.js";
 import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reactions.js";
 import {
   THREAD_WORDS,
@@ -388,6 +388,7 @@ function ManagerMessage({
             continues={!place.opens}
             settled={chatLineSettled(line)}
             pinned={chatPinnedWords(message)}
+            pinnedBy={chatPinnedBy(message)}
             open={thread.open}
             reminded={reminded}
             remindedAt={remindedAt}
@@ -449,6 +450,7 @@ function PersonMessage({ line, doors }: { line: ManagerChatLine; doors: ChatDoor
           <ChannelMessage
             messageId={message.id}
             pinned={chatPinnedWords(message)}
+            pinnedBy={chatPinnedBy(message)}
             avatar={avatar}
             name={name}
             at={sentTime(message.createdAt)}
@@ -529,6 +531,7 @@ function PersonMessageRow({
         continues={!place.opens}
         settled={chatLineSettled(line)}
         pinned={chatPinnedWords(message)}
+        pinnedBy={chatPinnedBy(message)}
         open={thread.open}
         reminded={reminded}
         remindedAt={remindedAt}

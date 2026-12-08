@@ -10,10 +10,11 @@ import { ACT_KIND } from "@repo/host/acts";
 import { STATUS_TONE } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useCallback } from "react";
+import { type ReactNode, useCallback } from "react";
 import { pressMutation } from "../act-mutations.js";
+import { ActorRef } from "../actor-ref.js";
 import type { MenuAction } from "../desktop/action-menu.js";
-import { useMemberDirectory } from "../member-directory.js";
+import { useMemberDirectory, usePerson } from "../member-directory.js";
 import { showToast } from "../toast.js";
 import { drawAhead } from "../use-app-state.js";
 import { withChatMessagesDrawn } from "./manager-chat-drawn.js";
@@ -93,4 +94,20 @@ export function chatPinItem(
         icon: <GLYPH.PIN aria-hidden="true" />,
         onSelect: () => pin(message.id, true),
       };
+}
+
+function PinnedByChip({ name }: { name: string }): ReactNode {
+  const { members } = useMemberDirectory();
+  const member = members?.find((each) => each.name === name);
+  const actor = usePerson(member === undefined ? undefined : { userId: member.userId, name });
+
+  return member === undefined ? name : <ActorRef actor={actor} chip />;
+}
+
+export function chatPinnedBy(message: Pick<ManagerChatLiveMessage, "pinnedByName">): ReactNode {
+  const name = message.pinnedByName;
+
+  return name === null || name === undefined || name === "" ? undefined : (
+    <PinnedByChip name={name} />
+  );
 }
