@@ -149,9 +149,9 @@ import {
   useReader,
 } from "./inbox-message.js";
 import { type InboxPager, InboxPagerControls } from "./inbox-pager.js";
-import type { InboxReminder } from "./inbox-remind.js";
 import { ResolvedComment } from "./inbox-resolved.js";
 import { itemThreadDrawn, useItemThreadRows } from "./item-thread-rows.js";
+import type { ItemLaters } from "./message-later.js";
 import { REPLY_SCOPE, ReplyDoorProvider } from "./reply-to-selection.js";
 import { TAB_KIND, tabLook } from "./tab-look.js";
 import { useMessagesFromDevice, useMessagesOpenSpan } from "./thread-rows.js";
@@ -685,7 +685,7 @@ function InboxItemMenu({
   shown,
   onMark,
   onClose,
-  onRemind,
+  laters,
   lead = NO_LEAD,
   trail = NO_LEAD,
   heading,
@@ -693,7 +693,7 @@ function InboxItemMenu({
   item: InboxItem;
   shown: boolean;
   onMark: InboxPaneDoors["onMark"];
-  onRemind?: InboxReminder | undefined;
+  laters?: ItemLaters | undefined;
   onClose: InboxResolver | undefined;
   lead?: readonly MenuAction[][];
   trail?: readonly MenuAction[][];
@@ -705,7 +705,7 @@ function InboxItemMenu({
   const { groups: itemGroups } = useInboxItemActions(item, {
     onMark,
     onResolve: onClose,
-    remind: onRemind === undefined ? undefined : { onRemind },
+    later: laters === undefined ? undefined : { laters },
   });
 
   const groups = itemGroups(lead, lead === NO_LEAD ? trail : [...phoneFindGroups(), ...trail]);
@@ -811,7 +811,7 @@ export interface InboxPaneDoors {
   readonly onOpenAgent: (agentId: string) => void;
   readonly code: InboxCodeDoors;
   readonly onMark?: ((item: InboxItem, unread: boolean) => void) | undefined;
-  readonly onRemind?: InboxReminder | undefined;
+  readonly laters?: ItemLaters | undefined;
   readonly onClose?: InboxResolver | undefined;
   readonly keys?: boolean | undefined;
 }
@@ -1212,7 +1212,7 @@ export function InboxPane({
         item={item}
         shown={!hidden}
         onMark={doors.onMark}
-        onRemind={doors.onRemind}
+        laters={doors.laters}
         onClose={doors.onClose}
       />
     </>
@@ -1243,7 +1243,7 @@ export function InboxPane({
                 item={item}
                 shown={!hidden}
                 onMark={doors.onMark}
-                onRemind={doors.onRemind}
+                laters={doors.laters}
                 onClose={doors.onClose}
                 lead={phonePathGroups(holder, by, doors)}
                 trail={phonePanelGroups(phone)}

@@ -31,6 +31,7 @@ import {
 import { InboxList, InboxListNote, InboxPaneEmpty } from "../tasks/inbox-list.js";
 import { useInboxPager } from "../tasks/inbox-pager.js";
 import { INBOX_PANE_ACTIONS, InboxPane, type InboxPaneDoors } from "../tasks/inbox-pane.js";
+import { useItemLaters } from "../tasks/message-later.js";
 import { type AgentsSource, useTaskAgents } from "../tasks/use-agents.js";
 import { useHeldInboxList } from "../tasks/use-held-inbox-list.js";
 import { useInboxReadMarks, useNodOnOpen, useReadOnOpen } from "../tasks/use-inbox-read-marks.js";
@@ -157,6 +158,7 @@ export function AgentThreads({
   const pager = useInboxPager(steps, list, chosen, step, { shown: active });
   useAppCommand(APP_COMMAND.EXIT_AGENT_THREADS, active && tabbed !== true ? onBack : undefined);
   const marks = useInboxReadMarks({ workspaceId: tasks.workspace?.id, readerId: me });
+  const laters = useItemLaters();
   const resolveItems = useInboxResolver();
   const opened = active && columns.shown !== INBOX_COLUMNS.LIST ? listed : undefined;
   useReadOnOpen({
@@ -220,7 +222,7 @@ export function AgentThreads({
           onChoose={choose}
           onMark={(each, unread, saying) => marks.onMark(each.item, unread, saying)}
           onClose={resolveItems}
-          onRemind={marks.onRemind}
+          laters={laters}
           onPointing={onPointing}
         />
         {listed === undefined || shownItem === undefined ? (
@@ -250,7 +252,7 @@ export function AgentThreads({
               ...agentPaneDoors(tasks, listed, agentId, onBack),
               onMark: (item, unread) => marks.onMark(inboxRowOf(item), unread),
               onClose: resolveItems,
-              onRemind: marks.onRemind,
+              laters,
             }}
           />
         )}

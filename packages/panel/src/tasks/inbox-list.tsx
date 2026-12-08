@@ -1,5 +1,5 @@
 import { ENTITY_KIND } from "@repo/features/entity-kind";
-import type { InboxFields, InboxRow } from "@repo/features/inbox-digest";
+import type { InboxRow } from "@repo/features/inbox-digest";
 import { inboxShownTicks } from "@repo/features/inbox-draft";
 import {
   EVERYONES,
@@ -184,7 +184,12 @@ import {
   listHeadControl,
   VIEW_OPTIONS,
 } from "./inbox-columns.js";
-import { INBOX_ITEM_KEYS, inboxItemSubject, useInboxItemActions } from "./inbox-item-actions.js";
+import {
+  INBOX_ITEM_KEYS,
+  type InboxLaterDoors,
+  inboxItemSubject,
+  useInboxItemActions,
+} from "./inbox-item-actions.js";
 import {
   addressedWords,
   InboxItemCard,
@@ -193,9 +198,9 @@ import {
   useInboxStanding,
 } from "./inbox-item-parts.js";
 import { useInboxLinePieces } from "./inbox-message.js";
-import { type InboxReminder, useRemindMany } from "./inbox-remind.js";
 import { useInboxRowActs } from "./inbox-row-acts.js";
 import { type InboxListMark, type InboxSelection, useInboxSelection } from "./inbox-selection.js";
+import type { ItemLaters } from "./message-later.js";
 import { PlanGlyph } from "./tab-look.js";
 import { usePlainLinkNames } from "./use-link-standing.js";
 
@@ -325,8 +330,7 @@ export const InboxItemRow = memo(function InboxItemRow({
   onChoose,
   onMark,
   onResolve,
-  onRemind,
-  onPickRemind,
+  later,
   several,
   place,
 }: {
@@ -346,8 +350,7 @@ export const InboxItemRow = memo(function InboxItemRow({
   onChoose: (listed: InboxListed<InboxAnyHolder>) => void;
   onMark?: ((listed: InboxListed<InboxAnyHolder>, unread: boolean) => void) | undefined;
   onResolve?: InboxResolver | undefined;
-  onRemind?: InboxReminder | undefined;
-  onPickRemind?: ((item: InboxFields) => void) | undefined;
+  later?: InboxLaterDoors | undefined;
   several?: InboxChosen | undefined;
   place?: VirtualRowPlace | undefined;
 }): React.JSX.Element {
@@ -368,10 +371,7 @@ export const InboxItemRow = memo(function InboxItemRow({
   const { groups, openInTab } = useInboxItemActions(item, {
     onMark: onMark === undefined ? undefined : (_item, next) => onMark(listed, next),
     onResolve,
-    remind:
-      onRemind === undefined || onPickRemind === undefined
-        ? undefined
-        : { onRemind, onPick: onPickRemind },
+    later,
   });
 
   return (
@@ -1273,7 +1273,7 @@ export function InboxList({
   onChoose,
   onMark,
   onClose,
-  onRemind,
+  laters,
   onPointing,
   onAtEnd,
 }: {
@@ -1288,7 +1288,7 @@ export function InboxList({
   onChoose: (listed: InboxListed<InboxAnyHolder>) => void;
   onMark?: InboxListMark | undefined;
   onClose?: InboxResolver | undefined;
-  onRemind?: InboxReminder | undefined;
+  laters?: ItemLaters | undefined;
   onPointing?: ((pointing: boolean) => void) | undefined;
   onAtEnd?: ((atEnd: boolean) => void) | undefined;
 }): React.JSX.Element {
@@ -1360,23 +1360,21 @@ export function InboxList({
   const choose = useSteadyDoor(onChoose);
 
   const acts = useInboxRowActs({
-    doors: { onMark, onResolve: onClose, onRemind },
+    doors: { onMark, onResolve: onClose, laters },
     room: bodyRef,
     rowOf: rows.find,
     chosen: drawn.find(({ item }) => item.id === chosen)?.item,
     shown: head.shown,
   });
 
-  const remindMany = useRemindMany(onRemind);
-
   const selection = useInboxSelection({
     listed: picks,
     onClear: unpick,
     onMark,
     onClose,
-    onRemindMany: onRemind === undefined ? undefined : remindMany,
+    laters,
     onPick:
-      onRemind === undefined
+      laters === undefined
         ? undefined
         : (chosen, onAt) => {
             const anchor = chosen.find((item) => rows.find(item.id) !== undefined) ?? chosen[0];

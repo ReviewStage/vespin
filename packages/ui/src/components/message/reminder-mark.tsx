@@ -20,13 +20,13 @@ const MARK_INK = {
 } as const satisfies Record<ReminderMarkTone, string>;
 
 export const LATER_MARK = {
-  SAVED: "saved",
+  SET_ASIDE: "set-aside",
   UPCOMING: "upcoming",
   DUE: "due",
 } as const;
 
 export type LaterMark =
-  | { readonly standing: typeof LATER_MARK.SAVED }
+  | { readonly standing: typeof LATER_MARK.SET_ASIDE }
   | {
       readonly standing: typeof LATER_MARK.UPCOMING | typeof LATER_MARK.DUE;
       readonly at: number;
@@ -36,13 +36,11 @@ export type LaterMark =
 export function ReminderMark({
   at,
   now,
-  upcoming = false,
   tone = REMINDER_MARK_TONE.MUTED,
   onRemove,
 }: {
   at?: number | undefined;
   now?: number | undefined;
-  upcoming?: boolean | undefined;
   tone?: ReminderMarkTone | undefined;
   onRemove?: (() => void) | undefined;
 }): React.JSX.Element {
@@ -50,15 +48,13 @@ export function ReminderMark({
     <span className="ui-reminder-mark inline-flex min-w-0 flex-none items-center gap-icon-gap-compact text-caption [&_svg]:size-ui-12">
       <span className={`inline-flex items-center gap-icon-gap-compact ${MARK_INK[tone]}`}>
         <GLYPH.TIME aria-hidden="true" />
-        <ReplayUnmask>{upcoming ? `${REMIND_WORDS.DUE}:` : REMIND_WORDS.DUE}</ReplayUnmask>
+        <ReplayUnmask>{REMIND_WORDS.DUE}</ReplayUnmask>
       </span>
       {at === undefined ? null : (
         <>
-          {upcoming ? null : (
-            <span className="text-muted-foreground" aria-hidden="true">
-              ·
-            </span>
-          )}
+          <span className="text-muted-foreground" aria-hidden="true">
+            ·
+          </span>
           <Time
             at={at}
             look={TIME_LOOK.DUE}
@@ -84,37 +80,47 @@ export function ReminderMark({
   );
 }
 
-export function SavedMark(): React.JSX.Element {
+export function LaterMarkShown({ mark }: { mark: LaterMark }): React.JSX.Element {
+  const upcoming = mark.standing === LATER_MARK.UPCOMING ? mark.at : undefined;
+
+  const tone =
+    mark.standing === LATER_MARK.DUE ? REMINDER_MARK_TONE.ATTENTION : REMINDER_MARK_TONE.MUTED;
+
+  const onRemove = mark.standing === LATER_MARK.SET_ASIDE ? undefined : mark.onRemove;
+
   return (
-    <span className="ui-saved-mark inline-flex min-w-0 flex-none items-center gap-icon-gap-compact text-caption text-muted-foreground [&_svg]:size-ui-12">
-      <GLYPH.SAVE aria-hidden="true" />
-      <ReplayUnmask>{LATER_WORDS.SAVED}</ReplayUnmask>
+    <span className="ui-later-mark inline-flex min-w-0 flex-none items-center gap-icon-gap-compact text-caption [&_svg]:size-ui-12">
+      <span className={`inline-flex items-center gap-icon-gap-compact ${MARK_INK[tone]}`}>
+        <GLYPH.TIME aria-hidden="true" />
+        <ReplayUnmask>
+          {upcoming === undefined ? LATER_WORDS.LATER : `${LATER_WORDS.LATER}:`}
+        </ReplayUnmask>
+      </span>
+      {upcoming === undefined ? null : (
+        <Time at={upcoming} look={TIME_LOOK.DUE} hint={false} className="text-muted-foreground" />
+      )}
+      {onRemove === undefined ? null : (
+        <span className="-my-ui-4 inline-flex">
+          <Tooltip label={LATER_WORDS.REMOVE}>
+            <IconButton
+              icon={<GLYPH.CLOSE />}
+              label={LATER_WORDS.REMOVE}
+              size={BUTTON_SIZE.COMPACT}
+              onClick={onRemove}
+            />
+          </Tooltip>
+        </span>
+      )}
     </span>
   );
 }
 
-export function LaterMarkShown({ mark }: { mark: LaterMark }): React.JSX.Element {
-  if (mark.standing === LATER_MARK.SAVED) return <SavedMark />;
-
-  return mark.standing === LATER_MARK.DUE ? (
-    <ReminderMark onRemove={mark.onRemove} />
-  ) : (
-    <ReminderMark at={mark.at} upcoming onRemove={mark.onRemove} />
-  );
-}
-
-export function ReminderGlyph({
-  saved = false,
-}: {
-  saved?: boolean | undefined;
-}): React.JSX.Element {
-  const Glyph = saved ? GLYPH.SAVE : GLYPH.TIME;
-
+export function ReminderGlyph(): React.JSX.Element {
   return (
     <span className="ui-reminder-glyph inline-flex items-center text-muted-foreground [&_svg]:size-ui-12">
-      <Glyph aria-hidden="true" />
+      <GLYPH.TIME aria-hidden="true" />
       <VisuallyHidden>
-        <ReplayUnmask>{saved ? LATER_WORDS.SAVED : REMIND_WORDS.DUE}</ReplayUnmask>
+        <ReplayUnmask>{LATER_WORDS.LATER}</ReplayUnmask>
       </VisuallyHidden>
     </span>
   );

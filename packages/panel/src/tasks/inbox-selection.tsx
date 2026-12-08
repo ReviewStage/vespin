@@ -1,8 +1,8 @@
 import { RESOLVE } from "@repo/features/inbox-ask-words";
-import type { InboxFields } from "@repo/features/inbox-digest";
 import { type InboxAnyHolder, type InboxListed, isUnread } from "@repo/features/inbox-list-model";
 import { INBOX_STATUS } from "@repo/features/inbox-wire";
 import { markedNote } from "@repo/features/inbox-write-words";
+import { LATER_WORDS } from "@repo/features/later-words";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { MailIcon, type SelectionGlyphAct, STATUS_TONE } from "@repo/ui";
 import { GLYPH, MailOpenIcon } from "@repo/ui/icons";
@@ -11,8 +11,9 @@ import { firstNotKept, type Kept } from "../act.js";
 import { COMMAND_PLACE, commandWords, PANEL_COMMAND } from "../command-items.js";
 import { useToast } from "../toast.js";
 import type { InboxResolver } from "./inbox-close.js";
-import { type InboxRemindMany, REMIND_ME, remindManyGroups } from "./inbox-remind.js";
+import { laterManyGroups } from "./inbox-remind.js";
 import { useInboxPresses } from "./inbox-writes.js";
+import type { ItemLaters, LaterThread } from "./message-later.js";
 import type { MarkSaying } from "./use-inbox-read-marks.js";
 
 export type InboxListMark = (
@@ -30,15 +31,15 @@ export function useInboxSelection({
   onClear,
   onMark,
   onClose,
-  onRemindMany,
+  laters,
   onPick,
 }: {
   listed: readonly InboxListed<InboxAnyHolder>[];
   onClear: () => void;
   onMark?: InboxListMark | undefined;
   onClose?: InboxResolver | undefined;
-  onRemindMany?: InboxRemindMany | undefined;
-  onPick?: ((items: readonly InboxFields[], onAt: (at: number) => void) => void) | undefined;
+  laters?: ItemLaters | undefined;
+  onPick?: ((items: readonly LaterThread[], onAt: (at: number) => void) => void) | undefined;
 }): InboxSelection {
   const toast = useToast();
   const chosenNow = useRef(listed);
@@ -102,18 +103,31 @@ export function useInboxSelection({
             onAct: acted(() => (unread.length > 0 ? markAll(unread, false) : markAll(read, true))),
           },
         ]),
-    ...(onRemindMany === undefined || first === undefined
+    ...(laters === undefined || first === undefined
       ? []
       : [
           {
-            label: REMIND_ME,
+            label: LATER_WORDS.LATER,
             icon: <GLYPH.TIME />,
             replayUnmasked: true,
-            menu: remindManyGroups(
+            menu: laterManyGroups(
               items,
-              (chosen, until) => {
-                onRemindMany(chosen, until);
-                onClear();
+              (item) => {
+                const later = laters(item);
+
+                return later === undefined
+                  ? undefined
+                  : {
+                      ...later,
+                      onLater: (until) => {
+                        later.onLater(until);
+                        onClear();
+                      },
+                      onRemove: () => {
+                        later.onRemove();
+                        onClear();
+                      },
+                    };
               },
               onPick === undefined
                 ? undefined
@@ -123,7 +137,7 @@ export function useInboxSelection({
                         chosenNow.current.some((each) => each.item.id === item.id),
                       );
 
-                      onRemindMany(still, at);
+                      for (const item of still) laters(item)?.onLater(at);
                       onClear();
                     }),
             ),

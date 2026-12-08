@@ -32,7 +32,7 @@ function ContinuedGutter({
   later: LaterMark | undefined;
   sentAt: number | undefined;
 }): React.JSX.Element | null {
-  if (later !== undefined) return <ReminderGlyph saved={later.standing === LATER_MARK.SAVED} />;
+  if (later !== undefined) return <ReminderGlyph />;
 
   if (sentAt === undefined) return null;
 

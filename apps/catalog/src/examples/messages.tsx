@@ -33,7 +33,6 @@ import {
   ReminderGlyph,
   ReminderMark,
   RetryIcon,
-  SavedMark,
   SlackThreadMark,
   SlackThreadNote,
   STATUS_TONE,
@@ -305,14 +304,14 @@ function Messages(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection
         id="channel-message-reminded"
-        title="A channel's message the reader saved for later: Saved for later after its time; Reminder: and when, while its reminder is upcoming; once due, the attention tint and Reminder; and the clock or bookmark alone in the gutter where it continues its sender's run, so it adds no line"
+        title="A channel's message the reader put in Later: Later after its time when set aside; Later: and when, while its time is upcoming; once due, the attention tint and Later with its remove; and the clock alone in the gutter where it continues its sender's run, so it adds no line"
       >
         <div className="catalog-frame">
           <ChannelMessage
             avatar={<Avatar name="Ada Lovelace" size={AVATAR_SIZE.CARD} decorative />}
             name="Ada Lovelace"
             at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
-            later={{ standing: LATER_MARK.SAVED }}
+            later={{ standing: LATER_MARK.SET_ASIDE }}
           >
             <Text>Here's the invitation copy for review.</Text>
           </ChannelMessage>
@@ -391,16 +390,15 @@ function Messages(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection
         id="reminder-mark"
-        title="A reminder as every surface says it: the clock or bookmark alone in a run's gutter; the mark after a message's time, muted, upcoming and due; at a card's head, in the attention ink; without a known time; saved for later; a due mark with its remove; and the Inbox row's time it comes back at, in the accent's ink"
+        title="A reminder as every surface says it: the clock alone in a run's gutter; the mark after a message's time, muted; at a card's head, in the attention ink; without a known time; the Later mark set aside, upcoming, and due with its remove; and the Inbox row's time it comes back at, in the accent's ink"
       >
         <div className="catalog-frame catalog-stack">
           <ReminderGlyph />
-          <ReminderGlyph saved />
-          <ReminderMark at={SENT_AT} upcoming />
           <ReminderMark at={SENT_AT} />
           <ReminderMark at={SENT_AT} tone={REMINDER_MARK_TONE.ATTENTION} />
           <ReminderMark />
-          <SavedMark />
+          <LaterMarkShown mark={{ standing: LATER_MARK.SET_ASIDE }} />
+          <LaterMarkShown mark={{ standing: LATER_MARK.UPCOMING, at: SENT_AT + DAY_MS }} />
           <LaterMarkShown
             mark={{ standing: LATER_MARK.DUE, at: SENT_AT, onRemove: () => undefined }}
           />

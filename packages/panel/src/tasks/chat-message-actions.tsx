@@ -1,5 +1,4 @@
 import { REWIND_WORDS } from "@repo/features/agent-rewind-model";
-import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
 import { LATER_WORDS } from "@repo/features/later-words";
 import type { LinkDestination } from "@repo/features/link-grammar";
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
@@ -25,12 +24,7 @@ import { ActionMenu, type MenuAction } from "../desktop/action-menu.js";
 import type { ChatWorkToggle } from "./chat-work.js";
 import { useMessageCopy } from "./copy-message.js";
 import type { WordFiles } from "./file-chips.js";
-import {
-  messageRemindEntries,
-  messageRemindGroups,
-  removeDueEntries,
-  useRemindPicker,
-} from "./inbox-remind.js";
+import { laterEntry, laterGroups, removeDueEntries, useLaterPicker } from "./inbox-remind.js";
 import { type ChatPin, chatPinItem } from "./manager-chat-pins.js";
 import {
   type ChatReact,
@@ -38,7 +32,7 @@ import {
   useChatReactionMenu,
 } from "./manager-chat-reactions.js";
 import { THREAD_WORDS } from "./manager-chat-threads.js";
-import type { MessageLater, MessageSave } from "./message-later.js";
+import type { MessageLater } from "./message-later.js";
 
 const ACTION_WORDS = {
   COPY: "Copy",
@@ -52,12 +46,6 @@ function BarItem({ item }: { item: MenuAction }): ReactNode {
       {item.icon}
     </MessageAction>
   );
-}
-
-function saveAction({ saved, onToggle }: MessageSave): MenuAction {
-  return saved
-    ? { label: LATER_WORDS.UNSAVE, icon: <GLYPH.UNSAVE aria-hidden="true" />, onSelect: onToggle }
-    : { label: LATER_WORDS.SAVE, icon: <GLYPH.SAVE aria-hidden="true" />, onSelect: onToggle };
 }
 
 interface MessageReactions {
@@ -77,7 +65,7 @@ export interface MessageOffers {
   readonly onMarkUnread?: (() => void) | undefined;
   readonly work?: ChatWorkToggle | undefined;
   readonly resolve?: MenuAction | undefined;
-  readonly later?: Pick<MessageLater, "remind" | "save"> | undefined;
+  readonly later?: MessageLater | undefined;
   readonly removeDue?: (() => void) | undefined;
 }
 
@@ -113,11 +101,9 @@ export function useMessageActions({
   const copyMessage = useMessageCopy(files);
   const more = useMenu(true);
   const menu = useMenu(true);
-  const reminding = useMenu(true);
-  const remind = later?.remind;
-  const saveItem = later === undefined ? undefined : saveAction(later.save);
+  const latering = useMenu(true);
   const room = useRef<HTMLElement | null>(typeof document === "undefined" ? null : document.body);
-  const picker = useRemindPicker(room);
+  const picker = useLaterPicker(room);
   const linkItemsOf = useLinkItems();
   const linkItems = link === undefined ? [] : linkItemsOf(link);
 
@@ -170,48 +156,44 @@ export function useMessageActions({
   ];
 
   const pickFrom = (placement: MenuPlacement | undefined) =>
-    remind === undefined || placement === undefined
+    later === undefined || placement === undefined
       ? undefined
       : () =>
           picker.pick(
             { left: placement.x, top: placement.y, bottom: placement.y },
-            (at) => remind.onRemind(at),
-            remind.at,
+            (at) => later.onLater(at),
+            later.at,
           );
 
   const groups = () =>
     [
       ...leading,
-      remind === undefined
+      later === undefined
         ? removeDueEntries(removeDue)
-        : [...messageRemindEntries(remind, pickFrom(menu.open?.placement)), ...present(saveItem)],
+        : [laterEntry(later, pickFrom(menu.open?.placement))],
       present(workItem),
     ].filter((group) => group.length > 0);
 
   const moreGroups = () =>
     [
       present(copyItem, pin),
-      remind === undefined
-        ? []
-        : [...messageRemindEntries(remind, pickFrom(more.open?.placement)), ...present(saveItem)],
+      later === undefined ? [] : [laterEntry(later, pickFrom(more.open?.placement))],
       [...linkItems, ...present(readItem)],
     ].filter((group) => group.length > 0);
 
-  const remindGroups = () =>
-    remind === undefined ? [] : messageRemindGroups(remind, pickFrom(reminding.open?.placement));
-
-  const remindLabel = remind?.holds === true ? REMIND_WORDS.CHANGE : REMIND_WORDS.ABOUT_THIS;
+  const laterMenuGroups = () =>
+    later === undefined ? [] : laterGroups(later, pickFrom(latering.open?.placement));
 
   const offered =
     leading.some((group) => group.length > 0) ||
-    remind !== undefined ||
+    later !== undefined ||
     removeDue !== undefined ||
     workItem !== undefined;
 
   const moreOffered =
     copyItem !== undefined ||
     pin !== undefined ||
-    remind !== undefined ||
+    later !== undefined ||
     linkItems.length > 0 ||
     readItem !== undefined;
 
@@ -232,19 +214,18 @@ export function useMessageActions({
       {barItems.map(({ key, item }) => (
         <BarItem key={key} item={item} />
       ))}
-      {remind === undefined ? null : (
+      {later === undefined ? null : (
         <HeldMessageAction>
-          <Tooltip label={remindLabel}>
+          <Tooltip label={LATER_WORDS.LATER}>
             <IconButton
               icon={<GLYPH.TIME aria-hidden="true" />}
-              label={remindLabel}
+              label={LATER_WORDS.LATER}
               size={BUTTON_SIZE.COMPACT}
-              {...reminding.trigger()}
+              {...latering.trigger()}
             />
           </Tooltip>
         </HeldMessageAction>
       )}
-      {saveItem === undefined ? null : <BarItem item={saveItem} />}
       {moreOffered ? (
         <HeldMessageAction>
           <MoreButton thing={ACTION_WORDS.THING} size={BUTTON_SIZE.COMPACT} {...more.trigger()} />
@@ -259,18 +240,18 @@ export function useMessageActions({
     held:
       menu.open !== undefined ||
       more.open !== undefined ||
-      reminding.open !== undefined ||
+      latering.open !== undefined ||
       reactions?.picking === true,
     menu: (
       <>
         {picker.popover}
-        {remind === undefined || reminding.drawn === undefined ? null : (
+        {later === undefined || latering.drawn === undefined ? null : (
           <ActionMenu
-            label={remindLabel}
-            menu={reminding.drawn}
-            groups={remindGroups()}
+            label={LATER_WORDS.LATER}
+            menu={latering.drawn}
+            groups={laterMenuGroups()}
             replayUnmasked
-            onClose={reminding.close}
+            onClose={latering.close}
           />
         )}
         {!moreOffered || more.drawn === undefined ? null : (
