@@ -834,7 +834,7 @@ function usePressedWhileBehind(
 }
 
 function KeptPages(): React.JSX.Element {
-  const { tasks, room, looks, away, sidebar, phoneAccount, mentionedAgents, chipCards } =
+  const { tasks, room, looks, away, sidebar, phoneAccount, mentionedAgents, chipCards, shell } =
     useShellPlaces();
 
   const [kept] = useState(() => new PagesKept());
@@ -844,8 +844,7 @@ function KeptPages(): React.JSX.Element {
   const revealed = active !== undefined && samePlace(shown, active);
   const caughtUp = active !== undefined && settled && samePlace(painted, active);
   const behind = revealed && active !== undefined && kept.kept(active) && !caughtUp;
-  const area = useRef<HTMLDivElement | null>(null);
-  const pressed = usePressedWhileBehind(active, behind, area);
+  const pressed = usePressedWhileBehind(active, behind, shell);
 
   const drawn = (place: KeptPlace, handed: TasksControl) => (
     <MentionedAgents value={mentionedAgents}>
@@ -879,24 +878,22 @@ function KeptPages(): React.JSX.Element {
 
   return (
     <KeptPoolProvider value={tasks.shown}>
-      <div ref={area} className="contents">
-        {[...kept.pages()].map(([kind, ofKind]) => (
-          <Fragment key={kind}>
-            {[...ofKind]
-              .sort(([, one], [, other]) => one.slot - other.slot)
-              .map(([id, { page, slot }]) => (
-                <KeptPane
-                  key={slot}
-                  holding={id}
-                  shown={samePlace(shown, { kind, id })}
-                  answering={samePlace(active, { kind, id })}
-                >
-                  {page}
-                </KeptPane>
-              ))}
-          </Fragment>
-        ))}
-      </div>
+      {[...kept.pages()].map(([kind, ofKind]) => (
+        <Fragment key={kind}>
+          {[...ofKind]
+            .sort(([, one], [, other]) => one.slot - other.slot)
+            .map(([id, { page, slot }]) => (
+              <KeptPane
+                key={slot}
+                holding={id}
+                shown={samePlace(shown, { kind, id })}
+                answering={samePlace(active, { kind, id })}
+              >
+                {page}
+              </KeptPane>
+            ))}
+        </Fragment>
+      ))}
     </KeptPoolProvider>
   );
 }
