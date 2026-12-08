@@ -49,11 +49,10 @@ import {
   type ThreadKey,
 } from "./message-marks.js";
 import {
+  type MessagesIndex,
   OLDER_PAGE,
   type OlderPage,
   POOL_INDEX,
-  type POOL_KIND,
-  type PoolKindIndex,
   type PoolThreadKey,
   UNSEQUENCED,
 } from "./pool-rows.js";
@@ -79,10 +78,17 @@ export type MessageRefusal =
   | ManagerChatRefusal
   | Extract<AgentInboxMessagedView, { readonly failure: unknown }>;
 
+interface StartedFrom {
+  readonly itemId: string;
+  readonly taskId: string | null;
+}
+
 export type PooledMessage = MessageRow & {
   readonly files: readonly MessageFile[];
   readonly topLevel: boolean;
   readonly refused?: MessageRefusal | undefined;
+  readonly delivered?: true | undefined;
+  readonly startedFrom?: StartedFrom | undefined;
 };
 
 interface SentChange {
@@ -95,10 +101,11 @@ const MESSAGE_FIELDS = fieldKind<PooledMessage>((message) => message.id);
 
 function sentOver(sent: PooledMessage, row: PooledMessage | undefined) {
   if (row === undefined) return sent;
+  const delivered = row.seq === UNSEQUENCED ? sent.delivered : row.delivered;
 
-  return row.refused === undefined && sent.refused === undefined
+  return row.refused === sent.refused && row.delivered === delivered
     ? undefined
-    : { ...row, refused: sent.refused };
+    : { ...row, refused: sent.refused, delivered };
 }
 
 export const MESSAGE: RowKind<PooledMessage, MessageChange> = {
@@ -115,6 +122,7 @@ export const MESSAGE: RowKind<PooledMessage, MessageChange> = {
     { field: (message) => message.chatId, after: ["agentId", "seq"] },
     { field: (message) => message.id, later: true },
     { field: (message) => message.item?.agentId, later: true },
+    { field: (message) => message.seq, later: true },
   ],
   first: (rows) => drawnQueries(rows, WARMED_CHAT, MESSAGES_FIRST_DRAWN).window,
 };
@@ -154,8 +162,6 @@ export interface LaidMessages {
   readonly goneFiles: readonly string[];
   readonly at: bigint | undefined;
 }
-
-type MessagesIndex = PoolKindIndex<typeof POOL_KIND.MESSAGE>;
 
 export interface MessagesPool {
   readonly follow: (key: ThreadKey) => Effect.Effect<void>;

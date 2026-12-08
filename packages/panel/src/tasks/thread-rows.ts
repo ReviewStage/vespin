@@ -20,8 +20,8 @@ import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppManagerChat, AppManagerChatThread } from "@repo/host/app-state";
 import {
+  type MessagesIndex,
   POOL_KIND,
-  type PoolKindIndex,
   type PoolKindRows,
   UNSEQUENCED,
 } from "@repo/host/pool-rows";
@@ -37,8 +37,6 @@ import { beginSurfaceOpen, endSurfaceOpen, type SurfaceOpening } from "../surfac
 import { selectSyncApplied, useAppStateSlice } from "../use-app-state.js";
 
 type PooledMessage = PoolKindRows[typeof POOL_KIND.MESSAGE];
-
-type MessagesIndex = PoolKindIndex<typeof POOL_KIND.MESSAGE>;
 
 const BASE64_MARK = ";base64,";
 
