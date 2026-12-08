@@ -40,16 +40,19 @@ const chosen = (found: Option.Option<{ readonly chatId: string; readonly how: st
 
 it.layer(getTestDB())("the message a Manager's call came from", (it) => {
   it.effect(
-    "a name is taken only for a member's line in the caller's own chat that one of its turns took; any other falls through to the turn's lines",
+    "a name is taken only for a member's line in the caller's own chat that one of its turns took; any other, another account's included, falls through to the turn's lines",
     () =>
       Effect.gen(function* () {
         const owner = yield* openAccount;
+        const stranger = yield* openAccount;
         const workspaceId = yield* openWorkspace(owner);
         const manager = yield* openManagerAgent(owner, workspaceId);
         const other = yield* openManagerAgent(owner, workspaceId);
+        const strangers = yield* openManagerAgent(stranger, yield* openWorkspace(stranger));
         const earlier = yield* openRunningTurn(targetOf(manager), []);
         const turnId = yield* openRunningTurn(targetOf(manager), []);
         const otherTurn = yield* openRunningTurn(targetOf(other), []);
+        const strangerTurn = yield* openRunningTurn(targetOf(strangers), []);
 
         yield* takeChatLine(manager, { member: owner, chatId: "0a0a0a0a", turnId: earlier });
         yield* takeChatLine(manager, { member: owner, chatId: "a1a1a1a1", turnId });
@@ -57,6 +60,12 @@ it.layer(getTestDB())("the message a Manager's call came from", (it) => {
         yield* takeChatLine(manager, { member: owner, chatId: "c3c3c3c3", turnId });
         yield* takeChatLine(manager, { member: owner, chatId: "d4d4d4d4", turnId: null });
         yield* takeChatLine(other, { member: owner, chatId: "e5e5e5e5", turnId: otherTurn });
+
+        yield* takeChatLine(strangers, {
+          member: stranger,
+          chatId: "a7a7a7a7",
+          turnId: strangerTurn,
+        });
 
         yield* writeManagerChatMessage(owner, {
           agentId: manager.id,
@@ -86,6 +95,7 @@ it.layer(getTestDB())("the message a Manager's call came from", (it) => {
               "d4d4d4d4",
               "e5e5e5e5",
               "f6f6f6f6",
+              "a7a7a7a7",
               "9z9z9z9z",
             ].map(named),
           ),
@@ -93,6 +103,7 @@ it.layer(getTestDB())("the message a Manager's call came from", (it) => {
             ["a1a1a1a1", FROM_MESSAGE_HOW.NAMED],
             ["b2b2b2b2", FROM_MESSAGE_HOW.NAMED],
             ["0a0a0a0a", FROM_MESSAGE_HOW.NAMED],
+            ["c3c3c3c3", FROM_MESSAGE_HOW.INFERRED],
             ["c3c3c3c3", FROM_MESSAGE_HOW.INFERRED],
             ["c3c3c3c3", FROM_MESSAGE_HOW.INFERRED],
             ["c3c3c3c3", FROM_MESSAGE_HOW.INFERRED],
@@ -148,19 +159,31 @@ it.layer(getTestDB())("the message a Manager's call came from", (it) => {
       }),
   );
 
-  it.effect("a turn no member's line woke, or no running turn at all, comes from no message", () =>
-    Effect.gen(function* () {
-      const owner = yield* openAccount;
-      const manager = yield* openManagerAgent(owner, yield* openWorkspace(owner));
-      const woken = yield* openRunningTurn(targetOf(manager), [{ automation: "Nightly triage" }]);
-      yield* takeChatLine(manager, { member: owner, chatId: "a1a1a1a1", turnId: null });
+  it.effect(
+    "a turn no member's line woke, another account's turn, or no running turn at all, comes from no message",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount;
+        const stranger = yield* openAccount;
+        const manager = yield* openManagerAgent(owner, yield* openWorkspace(owner));
+        const strangers = yield* openManagerAgent(stranger, yield* openWorkspace(stranger));
+        const woken = yield* openRunningTurn(targetOf(manager), [{ automation: "Nightly triage" }]);
+        const strangerTurn = yield* openRunningTurn(targetOf(strangers), []);
+        yield* takeChatLine(manager, { member: owner, chatId: "a1a1a1a1", turnId: null });
 
-      const found = yield* Effect.all([
-        findFromMessage(callerOf(manager), { turnId: woken, named: undefined }),
-        findFromMessage(callerOf(manager), { turnId: null, named: undefined }),
-      ]);
+        yield* takeChatLine(strangers, {
+          member: stranger,
+          chatId: "b2b2b2b2",
+          turnId: strangerTurn,
+        });
 
-      assert.deepEqual(found.map(chosen), [null, null]);
-    }),
+        const found = yield* Effect.all([
+          findFromMessage(callerOf(manager), { turnId: woken, named: undefined }),
+          findFromMessage(callerOf(manager), { turnId: strangerTurn, named: undefined }),
+          findFromMessage(callerOf(manager), { turnId: null, named: undefined }),
+        ]);
+
+        assert.deepEqual(found.map(chosen), [null, null, null]);
+      }),
   );
 });

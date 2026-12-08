@@ -1,8 +1,8 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "a772ff62-5094-47d1-81b0-728394e27a1f",
-  "prevIds": ["4bca5e79-053b-41a2-abf2-1682daba488b", "ef1b8804-31bb-4df4-8e1b-7ac7e5b20097"],
+  "id": "fc906d99-2846-4f24-9e40-d266de348f0a",
+  "prevIds": ["2e7591db-bdfd-4b4c-a8e3-1131a788b40f"],
   "ddl": [
     {
       "isRlsEnabled": false,
@@ -457,6 +457,12 @@
     {
       "isRlsEnabled": false,
       "name": "integration_installation",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
+      "name": "later_item",
       "entityType": "tables",
       "schema": "public"
     },
@@ -10719,6 +10725,110 @@
       "typeSchema": null,
       "notNull": true,
       "dimensions": 0,
+      "default": "gen_random_uuid()",
+      "generated": null,
+      "identity": null,
+      "name": "id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "later_item"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "user_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "later_item"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "subject_kind",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "later_item"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "message_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "later_item"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "saved_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "later_item"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "remind_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "later_item"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "completed_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "later_item"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "notified_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "later_item"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
       "default": null,
       "generated": null,
       "identity": null,
@@ -20226,6 +20336,76 @@
       "nameExplicit": true,
       "columns": [
         {
+          "value": "message_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "user_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": true,
+      "where": "\"message_id\" is not null",
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "later_item_message",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "later_item"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "user_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "later_item_user",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "later_item"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "remind_at",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": "\"remind_at\" is not null and \"completed_at\" is null and \"notified_at\" is null",
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "later_item_due",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "later_item"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
           "value": "refresh_due_at",
           "isExpression": false,
           "asc": true,
@@ -24057,6 +24237,32 @@
     },
     {
       "nameExplicit": false,
+      "columns": ["user_id"],
+      "schemaTo": "public",
+      "tableTo": "user",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "later_item_user_id_user_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "later_item"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["message_id"],
+      "schemaTo": "public",
+      "tableTo": "inbox_message",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "later_item_message_id_inbox_message_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "later_item"
+    },
+    {
+      "nameExplicit": false,
       "columns": ["push_device_id"],
       "schemaTo": "public",
       "tableTo": "push_device",
@@ -26361,6 +26567,14 @@
       "entityType": "pks"
     },
     {
+      "columns": ["id"],
+      "nameExplicit": false,
+      "name": "later_item_pkey",
+      "schema": "public",
+      "table": "later_item",
+      "entityType": "pks"
+    },
+    {
       "columns": ["push_device_id"],
       "nameExplicit": false,
       "name": "live_activity_pkey",
@@ -26957,6 +27171,20 @@
       "entityType": "checks",
       "schema": "public",
       "table": "installed_skill_file"
+    },
+    {
+      "value": "\"subject_kind\" in ('message')",
+      "name": "later_item_kind",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "later_item"
+    },
+    {
+      "value": "num_nonnulls(\"message_id\") = 1 and (\"subject_kind\" = 'message') = (\"message_id\" is not null)",
+      "name": "later_item_subject",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "later_item"
     },
     {
       "value": "char_length(\"app\") between 1 and 255",
