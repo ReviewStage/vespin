@@ -72,7 +72,7 @@ function Landing(): React.JSX.Element {
       />
       <LandingSection
         title="Bring your own subscriptions and keys."
-        lead="Run agents on your Codex or Claude plan, or bring your own API keys."
+        lead="Run agents on your Codex, Claude, or Google AI plan, or bring your own API keys."
         scene={LANDING_SCENE.KEYS}
         aside={
           <LandingFacts
@@ -83,7 +83,7 @@ function Landing(): React.JSX.Element {
               },
               {
                 title: `Nothing billed by ${PRODUCT_NAME}`,
-                detail: "Anthropic or OpenAI bills your plan or key for model calls.",
+                detail: "Anthropic, OpenAI, or Google bills your plan or key for model calls.",
               },
             ]}
           />

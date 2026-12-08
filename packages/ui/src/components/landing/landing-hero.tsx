@@ -1,18 +1,14 @@
+import { MANAGER_ROLE } from "@repo/features/agent-wire";
+import { managerGreeting } from "@repo/features/manager-greeting";
+import { MANAGER_VIEW, MANAGER_VIEW_WORDS } from "@repo/features/manager-overview-model";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { SIDEBAR_AGENT_HEAD } from "@repo/features/sidebar-agents-model";
 import { TASK_STATUS, type TaskStatus } from "@repo/features/task-wire";
 import { VERB } from "@repo/features/words";
 import { THEME } from "@repo/settings";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { cssCustomProperties } from "../../css.js";
-import {
-  CheckCheckIcon,
-  CheckIcon,
-  GLYPH,
-  ICON_SIZE,
-  PlugIcon,
-  SlidersHorizontalIcon,
-  SquareCheckIcon,
-} from "../../icons/icons.js";
+import { GLYPH, ICON_SIZE, PlugIcon } from "../../icons/icons.js";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -31,63 +27,49 @@ import { TaskStatusMark } from "../../marks/task-marks.js";
 import { STATUS_TONE } from "../../status-tone.js";
 import { PROFILE, surfaceAttributes } from "../../tokens/surface.js";
 import { AVATAR_OUTLINE, AVATAR_SIZE, Avatar } from "../avatar/avatar.js";
-import { Breadcrumbs } from "../breadcrumbs/breadcrumbs.js";
-import { BUTTON_SIZE, BUTTON_VARIANT, IconButton } from "../button/button.js";
+import { BUTTON_SIZE, IconButton } from "../button/button.js";
 import { CHIP_LOOK, Chip, ChipName } from "../chip/chip.js";
-import { CHOICE_LOOK, CHOICE_SELECT, ChoiceList } from "../choice-list/choice-list.js";
-import { Comment, type CommentAuthor } from "../comment/comment.js";
+import { CHOICE_BAR_LOOK, ChoiceBar } from "../choice-bar/choice-bar.js";
 import { ComposerBody } from "../composer-frame/composer-body.js";
 import { ComposerFoot } from "../composer-frame/composer-foot.js";
 import { ComposerFrame } from "../composer-frame/composer-frame.js";
-import { DetailPage } from "../detail-page/detail-page.js";
 import { Disclosure, DisclosureBody, DisclosureSummary } from "../disclosure/disclosure.js";
 import { GlyphSlot } from "../glyph-slot/glyph-slot.js";
 import { GROUP_HEADING, GROUP_LOOK, GroupHeader } from "../group-header/group-header.js";
 import { INLINE_REF_LOOK, InlineRef } from "../inline-ref/inline-ref.js";
 import { LineRow } from "../line-button/line-button.js";
-import {
-  LIST_DENSITY,
-  LIST_ROW_CURRENT,
-  LIST_ROW_CURRENT_LOOK,
-  LIST_ROW_INK,
-  LIST_ROW_LEAD,
-  LIST_ROW_META,
-  LIST_VARIANT,
-  List,
-  ListRow,
-} from "../list-row/list-row.js";
-import { useMenu } from "../menu/menu.js";
-import { MoreButton } from "../more-button/more-button.js";
+import { LIST_DENSITY, LIST_VARIANT, List, ListRow } from "../list-row/list-row.js";
+import { MANAGER_FACE_SIZE } from "../manager-face/manager-face.js";
+import { ChannelMessage } from "../message/channel-message.js";
 import { NAV_ITEM_VARIANT, NavItem } from "../nav-item/nav-item.js";
-import { PAGE_FRAME } from "../page-frame/page-frame.js";
-import {
-  PROGRESS_COUNT_LOOK,
-  PROGRESS_RING_TONE,
-  ProgressCount,
-  ProgressRing,
-} from "../progress-ring/progress-ring.js";
-import { SearchField } from "../search-field/search-field.js";
+import { PROGRESS_RING_TONE, ProgressRing } from "../progress-ring/progress-ring.js";
 import { SidebarAccountRow, SidebarFoot, SidebarRule } from "../sidebar/sidebar.js";
-import { SplitButton } from "../split-button/split-button.js";
 import { TABS_GROUND, Tab, Tabs } from "../tabs/tabs.js";
 import { TEXT_ELEMENT, TEXT_TONE, Text } from "../text/text.js";
 import { TEXT_VARIANT } from "../text/text-role.js";
 import { TEXT_AREA_LOOK, TextArea } from "../text-field/text-field.js";
 import { TIME_LOOK, Time } from "../time/time.js";
-import { Toolbar } from "../toolbar/toolbar.js";
-import { TOOLBAR_INSET } from "../toolbar/toolbar-frame.js";
-import { UnreadMark } from "../unread-mark/unread-mark.js";
 import { WorkingMark } from "../working-mark/working-mark.js";
 import { TypingCaret } from "./landing-caret.js";
 import {
+  agentFace as agentMark,
+  CHIEF_OF_STAFF,
+  ChiefOfStaffFace,
+  ChiefOfStaffGroup,
   DESKTOP_PLACE,
   DesktopPlaces,
   REPOSITORY,
+  SidebarAgentRow,
   useLandingMember,
   WorkspaceFace,
 } from "./landing-desktop.js";
 import { DemoPointer, usePointer } from "./landing-pointer.js";
-import { PullRequestCard } from "./landing-scenes.js";
+import {
+  InboxFeed,
+  type LandingAnswer,
+  type LandingAsk,
+  PullRequestCard,
+} from "./landing-scenes.js";
 import { MINUTE, STORY_NOW, still, useTimeline, useTyping } from "./landing-story.js";
 
 const APP_SURFACE = surfaceAttributes(PROFILE.DESKTOP, THEME.DARK);
@@ -95,7 +77,7 @@ const APP_SURFACE = surfaceAttributes(PROFILE.DESKTOP, THEME.DARK);
 const LEAST_WIDTH = 1040;
 
 type View =
-  | { readonly place: typeof DESKTOP_PLACE.HOME }
+  | { readonly place: typeof DESKTOP_PLACE.CHIEF }
   | { readonly place: typeof DESKTOP_PLACE.INBOX }
   | { readonly place: typeof DESKTOP_PLACE.TASK; readonly task: string };
 
@@ -159,7 +141,7 @@ type Task = {
 
 const LIST = {
   PINNED: "pinned",
-  MINE: "mine",
+  OTHER: "other",
 } as const;
 
 const STORY_TASK = { ID: "reminders", NAME: "Invite reminders" } as const;
@@ -261,7 +243,7 @@ const TASKS: readonly Task[] = [
   {
     id: "export",
     name: "Billing export",
-    list: LIST.MINE,
+    list: LIST.OTHER,
     status: TASK_STATUS.IN_PROGRESS,
     working: false,
     ago: 60 * 24,
@@ -286,7 +268,7 @@ const TASKS: readonly Task[] = [
   {
     id: "alerts",
     name: "Usage alerts",
-    list: LIST.MINE,
+    list: LIST.OTHER,
     status: TASK_STATUS.IN_PROGRESS,
     working: false,
     ago: 60 * 24,
@@ -308,19 +290,9 @@ const TASKS: readonly Task[] = [
     ],
   },
   {
-    id: "onboarding",
-    name: "Onboarding checklist",
-    list: LIST.MINE,
-    status: TASK_STATUS.TODO,
-    working: false,
-    ago: 60 * 24,
-    agent: "New agent",
-    lines: [],
-  },
-  {
     id: "search",
     name: "Search across tasks",
-    list: LIST.MINE,
+    list: LIST.OTHER,
     status: TASK_STATUS.IN_PROGRESS,
     working: false,
     ago: 60 * 48,
@@ -344,110 +316,29 @@ const TASKS: readonly Task[] = [
   },
 ];
 
-const FOLLOWING = 4;
+const OTHER_NEEDS = 1;
 
-const ASK = {
-  DECIDE: "decide",
-  DO: "do",
-  NOTICE: "notice",
-  SETTLED: "settled",
-} as const;
-
-type Ask = (typeof ASK)[keyof typeof ASK];
-
-const ASK_GLYPH: Readonly<Record<Ask, ReactNode>> = {
-  [ASK.DECIDE]: <GLYPH.DECIDE />,
-  [ASK.DO]: <SquareCheckIcon />,
-  [ASK.NOTICE]: null,
-  [ASK.SETTLED]: <CheckIcon />,
+const HERO_ASK: LandingAsk = {
+  agent: STORY_TASK.NAME,
+  title: "Who can withdraw an invite?",
+  words:
+    "An invite is a pending memberships row, so withdrawing one deletes it. The description leaves open who may.",
+  ago: 0,
+  options: [
+    {
+      value: "sender",
+      label: "The member who sent it",
+      detail: "Admins can't touch someone else's invite.",
+    },
+    { value: "admin", label: "Any admin", detail: "Senders wait on an admin to take one back." },
+    {
+      value: "both",
+      label: "Both",
+      detail: "The sender, or any admin of the workspace.",
+      badge: "Recommended",
+    },
+  ],
 };
-
-type Item = {
-  readonly id: string;
-  readonly task: string;
-  readonly agent: string;
-  readonly title: string;
-  readonly line: string;
-  readonly ask: Ask;
-  readonly ago: number;
-  readonly words: string;
-};
-
-const QUESTION_ID = "question";
-
-const OPTIONS = [
-  {
-    value: "sender",
-    label: "The member who sent it",
-    detail: "Admins can't touch someone else's invite.",
-  },
-  { value: "admin", label: "Any admin", detail: "Senders wait on an admin to take one back." },
-  {
-    value: "both",
-    label: "Both",
-    detail: "The sender, or any admin of the workspace.",
-    badge: "Recommended",
-  },
-] as const;
-
-const ITEMS: readonly Item[] = [
-  {
-    id: QUESTION_ID,
-    task: STORY_TASK.ID,
-    agent: STORY_TASK.NAME,
-    title: "Who can withdraw an invite?",
-    line: "The member who sent it / Any admin / Both (recommended)",
-    ask: ASK.DECIDE,
-    ago: 0,
-    words:
-      "An invite is a pending memberships row, so withdrawing one deletes it. The description leaves open who may.",
-  },
-  {
-    id: "recorded",
-    task: "invites",
-    agent: "Accept page",
-    title: "Recorded the invite flow",
-    line: "Sent an invite, opened it signed out, and joined.",
-    ask: ASK.NOTICE,
-    ago: 23,
-    words:
-      "I sent an invite, opened its link signed out, signed up, and landed in the workspace as a member. An expired link shows Ask for a new invite.",
-  },
-  {
-    id: "domain",
-    task: "digest",
-    agent: "Digest template",
-    title: "Verify the digest's sender domain",
-    line: "3 steps left · Open the mail provider's Domains page and add mail.vespin.dev.",
-    ask: ASK.DO,
-    ago: 25,
-    words:
-      "The digest can't send until the mail provider trusts our domain. Add its three DNS records, then tell me and I'll send a test.",
-  },
-  {
-    id: "migration",
-    task: "invites",
-    agent: "Invite emails",
-    title: "Run the memberships migration on preview?",
-    line: "Approve (recommended) / Decline",
-    ask: ASK.DECIDE,
-    ago: 40,
-    words:
-      "The pending memberships table is ready. Should I run the migration on the preview database so the accept page can be tried there?",
-  },
-  {
-    id: "subject",
-    task: "digest",
-    agent: "Digest template",
-    title: "The digest's subject line",
-    line: "Answered",
-    ask: ASK.SETTLED,
-    ago: 62,
-    words: `Going with “Your week at ${PRODUCT_NAME}” as the subject, as you said.`,
-  },
-];
-
-type Answer = { readonly pick: string | null; readonly note: string; readonly sent: boolean };
 
 function agentFace(name: string): React.JSX.Element {
   return (
@@ -459,10 +350,6 @@ function agentFace(name: string): React.JSX.Element {
       decorative
     />
   );
-}
-
-function agentAuthor(name: string): CommentAuthor {
-  return { name, outline: AVATAR_OUTLINE.SQUARE, glyph: <HarnessMark provider="anthropic" /> };
 }
 
 function useAppFit() {
@@ -557,6 +444,7 @@ function AgentComposer({
       <ComposerFoot
         send={{ label: "Send", empty: send === undefined, onSend: send }}
         stop={working && send === undefined ? { label: "Stop", onStop: still } : undefined}
+        talk={working ? undefined : { onPress: still }}
         tools={
           <>
             <IconButton icon={<PlusIcon />} label="Attach files" onClick={still} />
@@ -591,62 +479,27 @@ function AgentComposer({
   );
 }
 
-function SidebarTaskRow({
-  task,
-  current,
-  onOpen,
-}: {
-  task: Task;
-  current: boolean;
-  onOpen: () => void;
-}): React.JSX.Element {
-  return (
-    <ListRow
-      density={LIST_DENSITY.DENSE}
-      ink={LIST_ROW_INK.SIDEBAR}
-      leading={<TaskStatusMark status={task.status} />}
-      title={task.name}
-      meta={
-        <span className="ui-hero-row-time">
-          {task.progress === undefined ? null : (
-            <ProgressCount
-              done={task.progress.done}
-              total={task.progress.total}
-              label="sub-tasks done"
-              look={PROGRESS_COUNT_LOOK.BARE}
-            />
-          )}
-          {task.working && task.progress === undefined ? <WorkingMark /> : null}
-          <Time at={STORY_NOW - task.ago * MINUTE} now={STORY_NOW} hint={false} />
-        </span>
-      }
-      current={current ? LIST_ROW_CURRENT.PAGE : undefined}
-      unread={task.unread === true}
-      onPress={onOpen}
-    />
-  );
-}
-
 function Sidebar({
   view,
   tasks,
   needYou,
-  go,
 }: {
   view: View;
   tasks: readonly Task[];
   needYou: number;
-  go: (view: View) => void;
 }): React.JSX.Element {
   const member = useLandingMember();
   const openTask = view.place === DESKTOP_PLACE.TASK ? view.task : undefined;
 
   const row = (task: Task) => (
-    <SidebarTaskRow
+    <SidebarAgentRow
       key={task.id}
-      task={task}
+      name={task.agent}
+      leading={agentMark(task.agent, AVATAR_SIZE.ROW)}
+      working={task.working}
+      ago={task.ago}
       current={task.id === openTask}
-      onOpen={() => go({ place: DESKTOP_PLACE.TASK, task: task.id })}
+      unread={task.unread === true}
     />
   );
 
@@ -671,43 +524,29 @@ function Sidebar({
             {PRODUCT_NAME}
           </span>
         </NavItem>
-        <IconButton
-          icon={<ComposeIcon />}
-          label="New task"
-          onClick={() => go({ place: DESKTOP_PLACE.HOME })}
-        />
       </div>
       <div className="ui-hero-sidebar-body">
-        <DesktopPlaces
-          place={view.place}
-          needYou={needYou}
-          go={(place) =>
-            go(
-              place === DESKTOP_PLACE.INBOX
-                ? { place: DESKTOP_PLACE.INBOX }
-                : { place: DESKTOP_PLACE.HOME },
-            )
-          }
-        />
+        <DesktopPlaces place={view.place} needYou={needYou} />
         <SidebarRule />
-        <nav className="ui-hero-sidebar-group" aria-label="Pinned">
-          <GroupHeader heading={GROUP_HEADING.NONE} look={GROUP_LOOK.HEADING} label="Pinned" />
-          <List label="Pinned" density={LIST_DENSITY.DENSE}>
-            {tasks.filter((task) => task.list === LIST.PINNED).map(row)}
-          </List>
-        </nav>
-        <div className="ui-hero-sidebar-group">
+        <ChiefOfStaffGroup current={view.place === DESKTOP_PLACE.CHIEF} ago={0} />
+        <nav className="ui-hero-sidebar-group" aria-label={SIDEBAR_AGENT_HEAD.PINNED}>
           <GroupHeader
             heading={GROUP_HEADING.NONE}
             look={GROUP_LOOK.HEADING}
-            label="Following"
-            count={{ value: FOLLOWING, noun: "tasks" }}
+            label={SIDEBAR_AGENT_HEAD.PINNED}
           />
-        </div>
-        <nav className="ui-hero-sidebar-group" aria-label="My tasks">
-          <GroupHeader heading={GROUP_HEADING.NONE} label="My tasks" />
-          <List label="My tasks" density={LIST_DENSITY.DENSE}>
-            {tasks.filter((task) => task.list === LIST.MINE).map(row)}
+          <List label={SIDEBAR_AGENT_HEAD.PINNED} density={LIST_DENSITY.DENSE}>
+            {tasks.filter((task) => task.list === LIST.PINNED).map(row)}
+          </List>
+        </nav>
+        <nav className="ui-hero-sidebar-group" aria-label={SIDEBAR_AGENT_HEAD.OTHER_AGENTS}>
+          <GroupHeader
+            heading={GROUP_HEADING.NONE}
+            look={GROUP_LOOK.HEADING}
+            label={SIDEBAR_AGENT_HEAD.OTHER_AGENTS}
+          />
+          <List label={SIDEBAR_AGENT_HEAD.OTHER_AGENTS} density={LIST_DENSITY.DENSE}>
+            {tasks.filter((task) => task.list === LIST.OTHER).map(row)}
           </List>
         </nav>
       </div>
@@ -731,157 +570,6 @@ function Sidebar({
         </SidebarAccountRow>
       </SidebarFoot>
     </aside>
-  );
-}
-
-function InboxRow({
-  item,
-  task,
-  settled,
-  current,
-  onOpen,
-}: {
-  item: Item;
-  task: Task | undefined;
-  settled: string | null;
-  current: boolean;
-  onOpen: () => void;
-}): React.JSX.Element {
-  const ask = settled === null ? item.ask : ASK.SETTLED;
-  const glyph = ASK_GLYPH[ask];
-  const unread = ask !== ASK.SETTLED && item.ago < 30;
-
-  return (
-    <ListRow
-      ink={LIST_ROW_INK.SIDEBAR}
-      currentLook={LIST_ROW_CURRENT_LOOK.TINT}
-      leading={<UnreadMark unread={unread} />}
-      title={item.title}
-      lead={{
-        icon: <TaskStatusMark status={task?.status ?? TASK_STATUS.IN_PROGRESS} />,
-        label: task?.name ?? "",
-      }}
-      leadAt={LIST_ROW_LEAD.ABOVE}
-      description={
-        <span className="ui-hero-line">
-          {glyph === null ? null : (
-            <span className="ui-hero-line-glyph" data-open={ask !== ASK.SETTLED}>
-              {glyph}
-            </span>
-          )}
-          {settled ?? item.line}
-        </span>
-      }
-      meta={<Time at={STORY_NOW - item.ago * MINUTE} now={STORY_NOW} hint={false} />}
-      metaAt={LIST_ROW_META.TITLE}
-      current={current ? LIST_ROW_CURRENT.PAGE : undefined}
-      unread={unread}
-      onPress={onOpen}
-    />
-  );
-}
-
-function QuestionChoices({
-  pick,
-  readOnly,
-  onPick = still,
-}: {
-  pick: string | null;
-  readOnly: boolean;
-  onPick?: ((value: string) => void) | undefined;
-}): React.JSX.Element {
-  return (
-    <ChoiceList
-      legend="Options"
-      options={OPTIONS}
-      value={pick === null ? [] : [pick]}
-      select={CHOICE_SELECT.ONE}
-      look={CHOICE_LOOK.MARKED}
-      numbered={!readOnly}
-      readOnly={readOnly}
-      onChange={(value) => {
-        const [picked] = value;
-
-        if (picked !== undefined) onPick(picked);
-      }}
-    />
-  );
-}
-
-function answerLine(pick: string | null): string {
-  const option = OPTIONS.find((each) => each.value === pick);
-
-  if (option === undefined) return "Answered";
-
-  return "badge" in option ? `${option.label} (recommended)` : option.label;
-}
-
-function InboxThread({ item, answer }: { item: Item; answer: Answer }): React.JSX.Element {
-  const member = useLandingMember();
-  const question = item.id === QUESTION_ID;
-  const asking = question && !answer.sent;
-
-  return (
-    <div className="ui-hero-thread">
-      <header className="ui-hero-subject">
-        <Text variant={TEXT_VARIANT.DIALOG} as={TEXT_ELEMENT.H2}>
-          {item.title}
-        </Text>
-      </header>
-      <ol className="ui-hero-comments">
-        <li className="ui-hero-comment">
-          <Comment
-            author={agentAuthor(item.agent)}
-            at={STORY_NOW - item.ago * MINUTE}
-            now={STORY_NOW}
-          >
-            <Text>{item.words}</Text>
-          </Comment>
-        </li>
-        {question && answer.sent ? (
-          <li className="ui-hero-comment ui-hero-enter">
-            <Comment author={member} at={STORY_NOW} now={STORY_NOW}>
-              <QuestionChoices pick={answer.pick} readOnly />
-              {answer.note === "" ? null : <Text>{answer.note}</Text>}
-            </Comment>
-          </li>
-        ) : null}
-        <li className="ui-hero-comment">
-          <Comment author={member} nameRef="You">
-            {asking ? (
-              <AgentComposer
-                label="Add a note"
-                words={answer.note}
-                onWords={still}
-                onSend={still}
-                sendable={answer.pick !== null}
-                head={
-                  <div className="ui-hero-draft-ask">
-                    <div className="ui-hero-draft-ask-options">
-                      <QuestionChoices pick={answer.pick} readOnly={false} onPick={still} />
-                    </div>
-                    <IconButton
-                      icon={<GLYPH.CLOSE />}
-                      label="Resolve without answering"
-                      size={BUTTON_SIZE.COMPACT}
-                      onClick={still}
-                    />
-                  </div>
-                }
-              />
-            ) : (
-              <AgentComposer
-                label="Reply"
-                words=""
-                onWords={still}
-                onSend={still}
-                sendable={false}
-              />
-            )}
-          </Comment>
-        </li>
-      </ol>
-    </div>
   );
 }
 
@@ -1010,7 +698,6 @@ function TaskPage({
   typing: boolean;
 }): React.JSX.Element {
   const started = task.lines.length > 0;
-  const checks = useMenu(false);
 
   return (
     <div className="ui-hero-page ui-hero-task">
@@ -1035,16 +722,6 @@ function TaskPage({
           <IconButton icon={<PlusIcon />} label="Open a tab" onClick={still} />
         </span>
         <span className="ui-hero-tabs-end">
-          <span className="ui-hero-check">
-            <SplitButton
-              variant={BUTTON_VARIANT.OUTLINE}
-              icon={<CheckIcon />}
-              menu={{ label: "More checks", ...checks.trigger() }}
-              onClick={still}
-            >
-              Check
-            </SplitButton>
-          </span>
           <IconButton icon={<SidePanelIcon />} label="Show side panel" onClick={still} />
         </span>
       </div>
@@ -1100,61 +777,72 @@ function TaskPage({
 }
 
 const BEAT = {
-  HOME: 0,
+  CHIEF: 0,
   AIM_FIELD: 1,
   TYPE: 2,
   AIM_START: 3,
   START: 4,
-  READ: 5,
-  EDIT: 6,
-  TEST: 7,
-  ASK: 8,
-  INBOX: 9,
-  AIM_PICK: 10,
-  PICK: 11,
-  AIM_ANSWER: 12,
-  ANSWER: 13,
-  AIM_BACK: 14,
-  BACK: 15,
-  FIX: 16,
-  DONE: 17,
-  AIM_HOME: 18,
-  HOME_AGAIN: 19,
-  SETTLE: 20,
+  HANDED: 5,
+  AIM_AGENT: 6,
+  OPEN_AGENT: 7,
+  READ: 8,
+  EDIT: 9,
+  TEST: 10,
+  ASK: 11,
+  INBOX: 12,
+  AIM_PICK: 13,
+  PICK: 14,
+  AIM_ANSWER: 15,
+  ANSWER: 16,
+  AIM_BACK: 17,
+  BACK: 18,
+  FIX: 19,
+  DONE: 20,
+  AIM_CHIEF: 21,
+  CHIEF_AGAIN: 22,
+  SETTLE: 23,
 } as const;
 
 const STORY_BEATS: readonly number[] = [
-  900, 700, 3300, 700, 900, 700, 700, 900, 1700, 900, 700, 600, 700, 900, 800, 900, 1100, 2800, 800,
-  900, 1000,
+  900, 700, 3300, 700, 900, 1400, 700, 700, 700, 700, 900, 1700, 900, 700, 600, 700, 900, 800, 900,
+  1100, 2800, 800, 900, 1000,
 ];
 
+const STORY_ROW = `.ui-hero-sidebar [aria-label="${SIDEBAR_AGENT_HEAD.OTHER_AGENTS}"] li`;
+
+const CHIEF_ROW = `.ui-hero-sidebar [aria-label="${CHIEF_OF_STAFF}"] li`;
+
 const POINTER_AIM = new Map<number, string | null>([
-  [BEAT.HOME, null],
-  [BEAT.AIM_FIELD, ".ui-hero-home textarea"],
-  [BEAT.TYPE, ".ui-hero-home textarea"],
-  [BEAT.AIM_START, '.ui-hero-home button[aria-label="Send"]'],
-  [BEAT.START, '.ui-hero-home button[aria-label="Send"]'],
+  [BEAT.CHIEF, null],
+  [BEAT.AIM_FIELD, ".ui-hero-chief textarea"],
+  [BEAT.TYPE, ".ui-hero-chief textarea"],
+  [BEAT.AIM_START, '.ui-hero-chief button[aria-label="Send"]'],
+  [BEAT.START, '.ui-hero-chief button[aria-label="Send"]'],
+  [BEAT.HANDED, null],
+  [BEAT.AIM_AGENT, STORY_ROW],
   [BEAT.ASK, '.ui-hero-agent-foot [aria-label="Inbox"] li'],
   [BEAT.INBOX, '.ui-hero-agent-foot [aria-label="Inbox"] li'],
-  [BEAT.AIM_PICK, '.ui-hero-thread [data-value="both"]'],
-  [BEAT.PICK, '.ui-hero-thread [data-value="both"]'],
-  [BEAT.AIM_ANSWER, '.ui-hero-thread button[aria-label="Send"]'],
-  [BEAT.ANSWER, '.ui-hero-thread button[aria-label="Send"]'],
-  [BEAT.AIM_BACK, '.ui-hero-sidebar [aria-label="Pinned"] li'],
-  [BEAT.BACK, '.ui-hero-sidebar [aria-label="Pinned"] li'],
-  [BEAT.AIM_HOME, ".ui-hero-sidebar .sidebar-places > :nth-child(2)"],
-  [BEAT.HOME_AGAIN, ".ui-hero-sidebar .sidebar-places > :nth-child(2)"],
+  [BEAT.AIM_PICK, '.ui-hero-feed [data-value="both"]'],
+  [BEAT.PICK, '.ui-hero-feed [data-value="both"]'],
+  [BEAT.AIM_ANSWER, '.ui-hero-feed button[aria-label="Send"]'],
+  [BEAT.ANSWER, '.ui-hero-feed button[aria-label="Send"]'],
+  [BEAT.AIM_BACK, STORY_ROW],
+  [BEAT.BACK, STORY_ROW],
+  [BEAT.FIX, null],
+  [BEAT.AIM_CHIEF, CHIEF_ROW],
+  [BEAT.CHIEF_AGAIN, CHIEF_ROW],
   [BEAT.SETTLE, null],
 ]);
 
 const PRESSES: ReadonlySet<number> = new Set([
   BEAT.TYPE,
   BEAT.START,
+  BEAT.OPEN_AGENT,
   BEAT.INBOX,
   BEAT.PICK,
   BEAT.ANSWER,
   BEAT.BACK,
-  BEAT.HOME_AGAIN,
+  BEAT.CHIEF_AGAIN,
 ]);
 
 function pointerTarget(beat: number): string | null {
@@ -1168,6 +856,8 @@ function pointerTarget(beat: number): string | null {
 }
 
 const TASK_ASK = "Remind invitees after three days, and let invites be withdrawn.";
+
+const CHIEF_HANDED = `I started an agent on it in ${REPOSITORY}.`;
 
 const PICKED = "both";
 
@@ -1217,7 +907,7 @@ function storyLines(beat: number): readonly Line[] {
       id: "answer",
       words: "Chose “Both”.",
       at: "Today, 4:26 PM",
-      answered: "Who can withdraw an invite?",
+      answered: HERO_ASK.title,
     });
   }
 
@@ -1251,7 +941,7 @@ function storyTask(beat: number): Task {
   const task: StoryTask = {
     id: STORY_TASK.ID,
     name: STORY_TASK.NAME,
-    list: LIST.PINNED,
+    list: LIST.OTHER,
     status: done ? TASK_STATUS.DONE : TASK_STATUS.IN_PROGRESS,
     working: !done && !(beat >= BEAT.ASK && beat < BEAT.BACK),
     ago: 0,
@@ -1272,52 +962,144 @@ function storyTask(beat: number): Task {
 }
 
 function storyView(beat: number): View {
-  if (beat < BEAT.START || beat >= BEAT.HOME_AGAIN) return { place: DESKTOP_PLACE.HOME };
+  if (beat < BEAT.OPEN_AGENT || beat >= BEAT.CHIEF_AGAIN) return { place: DESKTOP_PLACE.CHIEF };
 
   if (beat >= BEAT.INBOX && beat < BEAT.BACK) return { place: DESKTOP_PLACE.INBOX };
 
   return { place: DESKTOP_PLACE.TASK, task: STORY_TASK.ID };
 }
 
-function HomePage({
+const CHIEF_VIEWS = [
+  {
+    value: MANAGER_VIEW.MESSAGES,
+    label: MANAGER_VIEW_WORDS[MANAGER_VIEW.MESSAGES],
+    icon: <GLYPH.COMMENT />,
+  },
+  {
+    value: MANAGER_VIEW.INBOX,
+    label: MANAGER_VIEW_WORDS[MANAGER_VIEW.INBOX],
+    icon: <GLYPH.INBOX />,
+  },
+  {
+    value: MANAGER_VIEW.CHAT_PINS,
+    label: MANAGER_VIEW_WORDS[MANAGER_VIEW.CHAT_PINS],
+    icon: <GLYPH.PIN />,
+  },
+  {
+    value: MANAGER_VIEW.OVERVIEW,
+    label: MANAGER_VIEW_WORDS[MANAGER_VIEW.OVERVIEW],
+    icon: <GLYPH.STATUS />,
+  },
+] as const;
+
+const CHIEF_GREETING = managerGreeting(null, MANAGER_ROLE.CHIEF_OF_STAFF);
+
+function ChiefMessage({ ago, children }: { ago: number; children: ReactNode }): React.JSX.Element {
+  return (
+    <ChannelMessage
+      avatar={<ChiefOfStaffFace size={MANAGER_FACE_SIZE.MESSAGE} />}
+      name={CHIEF_OF_STAFF}
+      at={<Time at={STORY_NOW - ago * MINUTE} now={STORY_NOW} look={TIME_LOOK.DAY} />}
+    >
+      {children}
+    </ChannelMessage>
+  );
+}
+
+function ChiefPage({
   draft,
   typing,
-  inbox,
+  sent,
+  handed,
 }: {
   draft: string;
   typing: boolean;
-  inbox: ReactNode;
+  sent: boolean;
+  handed: boolean;
 }): React.JSX.Element {
   const member = useLandingMember();
-  const firstName = member.name.split(" ")[0] ?? member.name;
 
   return (
-    <div className="ui-hero-page ui-hero-home">
-      <section className="ui-hero-sheet" aria-label="Home">
-        <DetailPage frame={PAGE_FRAME.PAGE} title={`Welcome back, ${firstName}`}>
-          <div className="ui-hero-new-task">
-            <span className="ui-hero-new-task-head">
-              <Chip look={CHIP_LOOK.FIELD} chevron onClick={still}>
-                <ChipName>
-                  <span className="ui-hero-chip-words">
-                    <GLYPH.REPOSITORY />
-                    {REPOSITORY}
-                  </span>
-                </ChipName>
-              </Chip>
-            </span>
-            <AgentComposer
-              label="Describe the task"
-              words={draft}
-              onWords={still}
-              onSend={still}
-              sendable={draft.trim() !== ""}
-              rows={3}
-              typing={typing}
-            />
+    <div className="ui-hero-page ui-hero-chief">
+      <div className="ui-hero-bar">
+        <span className="ui-hero-task-title">
+          <ChiefOfStaffFace size={MANAGER_FACE_SIZE.ROW} />
+          {CHIEF_OF_STAFF}
+        </span>
+      </div>
+      <div className="ui-hero-task-tabs">
+        <ChoiceBar
+          label={MANAGER_VIEW_WORDS.LABEL}
+          items={CHIEF_VIEWS}
+          value={MANAGER_VIEW.MESSAGES}
+          look={CHOICE_BAR_LOOK.UNDERLINE}
+          onChange={still}
+        />
+      </div>
+      <section className="ui-hero-sheet ui-hero-agent" aria-label={CHIEF_OF_STAFF}>
+        <div className="ui-hero-log">
+          <span className="ui-hero-log-room" aria-hidden="true" />
+          <div className="ui-hero-log-lines">
+            <ChiefMessage ago={60 * 24}>{CHIEF_GREETING}</ChiefMessage>
+            {sent ? (
+              <div className="ui-hero-enter">
+                <ChannelMessage
+                  avatar={
+                    <Avatar
+                      name={member.name}
+                      src={member.picture}
+                      size={AVATAR_SIZE.CARD}
+                      decorative
+                    />
+                  }
+                  name={member.name}
+                  at={<Time at={STORY_NOW} now={STORY_NOW} look={TIME_LOOK.DAY} />}
+                >
+                  {TASK_ASK}
+                </ChannelMessage>
+              </div>
+            ) : null}
+            {handed ? (
+              <div className="ui-hero-enter">
+                <ChiefMessage ago={0}>
+                  {CHIEF_HANDED}
+                  <CallRow
+                    call={{
+                      id: "start",
+                      icon: <PlayIcon />,
+                      verb: "Started an agent",
+                      subject: STORY_TASK.NAME,
+                    }}
+                  />
+                </ChiefMessage>
+              </div>
+            ) : null}
           </div>
-          {inbox}
-        </DetailPage>
+        </div>
+        <div className="ui-hero-agent-foot">
+          <AgentComposer
+            label="Send a follow-up"
+            words={draft}
+            onWords={still}
+            onSend={still}
+            sendable={draft.trim() !== ""}
+            working={sent && !handed}
+            typing={typing}
+          />
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function InboxPage({ answer }: { answer: LandingAnswer }): React.JSX.Element {
+  return (
+    <div className="ui-hero-page">
+      <div className="ui-hero-bar">
+        <span className="ui-hero-task-title">Inbox</span>
+      </div>
+      <section className="ui-hero-sheet ui-hero-feed" aria-label="Inbox">
+        <InboxFeed asks={[{ ask: HERO_ASK, answer }]} />
       </section>
     </div>
   );
@@ -1330,109 +1112,28 @@ export function LandingHeroApp(): React.JSX.Element {
   const typed = useTyping(TASK_ASK, beat === BEAT.TYPE, false);
   const view = storyView(beat);
   const point = usePointer(fit.ref, pointerTarget(beat), beat);
-  const started = beat >= BEAT.START && beat < BEAT.HOME_AGAIN;
+  const started = beat >= BEAT.HANDED;
   const tasks = started ? [storyTask(beat), ...TASKS] : TASKS;
 
-  const answer: Answer = {
+  const answer: LandingAnswer = {
     pick: beat >= BEAT.PICK ? PICKED : null,
     note: "",
     sent: beat >= BEAT.ANSWER,
   };
 
   const asked = beat >= BEAT.ASK && beat < BEAT.ANSWER;
-  const items = ITEMS.filter((item) => item.id !== QUESTION_ID || asked);
-
-  const settledLine = (item: Item) =>
-    item.id === QUESTION_ID && answer.sent ? answerLine(answer.pick) : null;
-
-  const needYou = items.filter(
-    (item) => item.ask !== ASK.SETTLED && item.ask !== ASK.NOTICE && settledLine(item) === null,
-  ).length;
-
-  const inboxRows = (current: string | null) => (
-    <List label="Inbox items">
-      {items.map((each) => (
-        <InboxRow
-          key={each.id}
-          item={each}
-          task={tasks.find((owner) => owner.id === each.task)}
-          settled={settledLine(each)}
-          current={each.id === current}
-          onOpen={still}
-        />
-      ))}
-    </List>
-  );
-
-  const inboxPage = (): ReactNode => {
-    const item = ITEMS.find((each) => each.id === QUESTION_ID);
-    const task = tasks.find((each) => each.id === item?.task);
-
-    return (
-      <div className="ui-hero-page ui-hero-inbox">
-        <nav className="ui-hero-inbox-list" aria-label="Inbox">
-          <div className="ui-hero-bar" />
-          <div className="ui-hero-inbox-list-body">
-            <div className="ui-hero-inbox-head">
-              <SearchField
-                label="Search inbox"
-                placeholder="Search inbox"
-                value=""
-                onChange={still}
-              />
-              <IconButton icon={<CheckCheckIcon />} label="Mark all read" onClick={still} />
-              <IconButton icon={<SlidersHorizontalIcon />} label="View options" onClick={still} />
-            </div>
-            <div className="ui-hero-inbox-rows">{inboxRows(QUESTION_ID)}</div>
-          </div>
-        </nav>
-        <section className="ui-hero-inbox-item" aria-label="Inbox item">
-          <div className="ui-hero-bar">
-            <Toolbar
-              start={TOOLBAR_INSET.COLUMN}
-              title={
-                item === undefined ? undefined : (
-                  <Breadcrumbs
-                    label="Path"
-                    crumbs={[
-                      {
-                        label: task?.name ?? "",
-                        glyph: <TaskStatusMark status={task?.status ?? TASK_STATUS.IN_PROGRESS} />,
-                      },
-                      { label: item.agent, glyph: agentFace(item.agent) },
-                    ]}
-                  />
-                )
-              }
-              actions={<MoreButton thing="thread" onClick={still} />}
-            />
-          </div>
-          <div className="ui-hero-inbox-item-body">
-            {item === undefined ? null : <InboxThread item={item} answer={answer} />}
-          </div>
-        </section>
-      </div>
-    );
-  };
+  const needYou = OTHER_NEEDS + (asked ? 1 : 0);
 
   const page = (): ReactNode => {
-    if (view.place === DESKTOP_PLACE.INBOX) return inboxPage();
+    if (view.place === DESKTOP_PLACE.INBOX) return <InboxPage answer={answer} />;
 
-    if (view.place === DESKTOP_PLACE.HOME) {
+    if (view.place === DESKTOP_PLACE.CHIEF) {
       return (
-        <HomePage
+        <ChiefPage
           draft={beat === BEAT.TYPE ? typed : beat === BEAT.AIM_START ? TASK_ASK : ""}
           typing={beat === BEAT.TYPE}
-          inbox={
-            <section className="ui-hero-home-section">
-              <GroupHeader
-                heading={GROUP_HEADING.H2}
-                label="Inbox"
-                count={{ value: needYou, noun: "need you", tone: STATUS_TONE.ATTENTION }}
-              />
-              {inboxRows(null)}
-            </section>
-          }
+          sent={beat >= BEAT.START}
+          handed={beat >= BEAT.HANDED}
         />
       );
     }
@@ -1449,12 +1150,12 @@ export function LandingHeroApp(): React.JSX.Element {
       ref={fit.ref}
       className="ui-hero-app-room"
       role="img"
-      aria-label="The Mac app: a task is started from Home, its agent asks a question in the Inbox, is answered, and opens its pull request"
+      aria-label="The Mac app: the Chief of Staff starts an agent on a task, the agent asks a question in the Inbox, is answered, and opens its pull request"
       style={fit.style}
       data-scaled={fit.scale < 1}
     >
       <div ref={app} className="ui-hero-app" inert {...APP_SURFACE}>
-        <Sidebar view={view} tasks={tasks} needYou={needYou} go={still} />
+        <Sidebar view={view} tasks={tasks} needYou={needYou} />
         <main className="ui-hero-main" data-page={view.place}>
           {page()}
         </main>

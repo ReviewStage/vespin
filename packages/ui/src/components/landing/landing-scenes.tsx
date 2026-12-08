@@ -1,21 +1,14 @@
 import { AUTOMATION_TRIGGER } from "@repo/features/automation-wire";
+import { RESOLVE } from "@repo/features/inbox-ask-words";
+import { FEED_NEED, FEED_NEED_WORDS, INBOX_FEED_WORDS } from "@repo/features/inbox-feed-model";
+import { INBOX_SETTLED_STANDING } from "@repo/features/inbox-list-model";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { TASK_STATUS, type TaskStatus } from "@repo/features/task-wire";
+import { TASK_STATUS } from "@repo/features/task-wire";
 import { THEME } from "@repo/settings";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { cssCustomProperties } from "../../css.js";
-import {
-  CheckIcon,
-  GLYPH,
-  ICON_SIZE,
-  InboxIcon,
-  ListTodoIcon,
-  SendIcon,
-  SlidersHorizontalIcon,
-  SquareCheckIcon,
-  ZapIcon,
-} from "../../icons/icons.js";
+import { GLYPH, ICON_SIZE, InboxIcon, ListTodoIcon, SendIcon, ZapIcon } from "../../icons/icons.js";
 import {
   ComposeIcon,
   MicrophoneIcon,
@@ -28,44 +21,34 @@ import { FiringGlyph } from "../../marks/firing-glyph.js";
 import { HarnessMark } from "../../marks/harness-mark.js";
 import { ProductMark } from "../../marks/product-mark.js";
 import { MARK_PROVIDER, PROVIDER_MARK_SIZE, ProviderMark } from "../../marks/provider-mark.js";
-import { TaskStatusMark } from "../../marks/task-marks.js";
 import { PROFILE, surfaceAttributes } from "../../tokens/surface.js";
 import { AVATAR_OUTLINE, AVATAR_SIZE, Avatar } from "../avatar/avatar.js";
 import { Badge } from "../badge/badge.js";
-import { BarAction, BarItem, BarItems } from "../bar-item/bar-item.js";
-import { Breadcrumbs } from "../breadcrumbs/breadcrumbs.js";
-import { BUTTON_SIZE, BUTTON_VARIANT, Button, IconButton } from "../button/button.js";
+import { BarItem, BarItems } from "../bar-item/bar-item.js";
+import { BUTTON_VARIANT, Button, IconButton } from "../button/button.js";
 import { CARD_LOOK, Card } from "../card/card.js";
-import { Checkbox } from "../checkbox/checkbox.js";
 import { CHIP_LOOK, CHIP_WIDTH, Chip, ChipName } from "../chip/chip.js";
 import { CountParts, linesCount } from "../choice/count-part.js";
 import { CHOICE_LOOK, CHOICE_SELECT, ChoiceList } from "../choice-list/choice-list.js";
 import { CODE_CARD_TITLE, CodeCard } from "../code-card/code-card.js";
-import { Comment, type CommentAuthor } from "../comment/comment.js";
+import { Comment } from "../comment/comment.js";
 import { ComposerBody } from "../composer-frame/composer-body.js";
 import { ComposerFoot } from "../composer-frame/composer-foot.js";
 import { ComposerFrame } from "../composer-frame/composer-frame.js";
 import { Disclosure, DisclosureBody, DisclosureSummary } from "../disclosure/disclosure.js";
+import { FeedCard } from "../feed-card/feed-card.js";
 import { FoldingButton } from "../folding-button/folding-button.js";
 import { GlyphSlot } from "../glyph-slot/glyph-slot.js";
+import { GROUP_LOOK, GroupHeader } from "../group-header/group-header.js";
 import { INLINE_REF_LOOK, InlineRef, type InlineRefLook } from "../inline-ref/inline-ref.js";
-import { INLINE_REF_FIT, type InlineRefFit } from "../inline-ref/inline-ref-fit.js";
+import type { InlineRefFit } from "../inline-ref/inline-ref-fit.js";
 import { LineRow } from "../line-button/line-button.js";
-import {
-  LIST_ROW_CURRENT,
-  LIST_ROW_CURRENT_LOOK,
-  LIST_ROW_INK,
-  LIST_ROW_LEAD,
-  LIST_ROW_META,
-  LIST_VARIANT,
-  List,
-  ListRow,
-} from "../list-row/list-row.js";
+import { LIST_ROW_META, LIST_VARIANT, List, ListRow } from "../list-row/list-row.js";
+import { ChannelMessage } from "../message/channel-message.js";
 import { MessageFrame } from "../message/message.js";
 import { MessageHead } from "../message/message-head.js";
 import { MoreButton } from "../more-button/more-button.js";
 import { NOTE_LINE_LOOK, NoteLine } from "../note-line/note-line.js";
-import { SearchField } from "../search-field/search-field.js";
 import { SettingsRow } from "../settings-row/settings-row.js";
 import { SETTINGS_SECTION_FRAME, SettingsSection } from "../settings-section/settings-section.js";
 import { Switch } from "../switch/switch.js";
@@ -76,11 +59,11 @@ import { TEXT_AREA_LOOK, TextArea } from "../text-field/text-field.js";
 import { TIME_LOOK, Time } from "../time/time.js";
 import { Toolbar } from "../toolbar/toolbar.js";
 import { TOOLBAR_INSET, TOOLBAR_LOOK } from "../toolbar/toolbar-frame.js";
-import { UnreadMark } from "../unread-mark/unread-mark.js";
 import { WorkingMark } from "../working-mark/working-mark.js";
 import { TypingCaret } from "./landing-caret.js";
 import {
   agentFace,
+  CHIEF_OF_STAFF,
   DESKTOP_PLACE,
   DesktopSidebar,
   type LandingPerson,
@@ -110,14 +93,6 @@ export const LANDING_SCENE = {
 export type LandingScene = (typeof LANDING_SCENE)[keyof typeof LANDING_SCENE];
 
 const DESKTOP_SURFACE = surfaceAttributes(PROFILE.DESKTOP, THEME.DARK);
-
-function agentAuthor(name: string): CommentAuthor {
-  return {
-    name,
-    outline: AVATAR_OUTLINE.SQUARE,
-    glyph: <HarnessMark provider={MODEL_PROVIDER.ANTHROPIC} />,
-  };
-}
 
 function AgentPill({
   name,
@@ -155,67 +130,8 @@ function DesktopWindow({
   );
 }
 
-const LINE = {
-  DECIDE: "decide",
-  DO: "do",
-  SETTLED: "settled",
-} as const;
-
-type Line = (typeof LINE)[keyof typeof LINE];
-
-const LINE_GLYPH: Readonly<Record<Line, ReactNode>> = {
-  [LINE.DECIDE]: <GLYPH.DECIDE />,
-  [LINE.DO]: <SquareCheckIcon />,
-  [LINE.SETTLED]: <CheckIcon />,
-};
-
-type InboxItem = {
-  readonly id: string;
-  readonly task: string;
-  readonly status: TaskStatus;
-  readonly title: string;
-  readonly line: string;
-  readonly kind: Line;
-  readonly ago: number;
-  readonly unread?: boolean;
-  readonly current?: boolean;
-};
-
-function InboxRow({ item }: { item: InboxItem }): React.JSX.Element {
-  const open = item.kind !== LINE.SETTLED;
-
-  return (
-    <ListRow
-      ink={LIST_ROW_INK.SIDEBAR}
-      currentLook={LIST_ROW_CURRENT_LOOK.TINT}
-      leading={<UnreadMark unread={item.unread === true} />}
-      title={item.title}
-      lead={{ icon: <TaskStatusMark status={item.status} />, label: item.task }}
-      leadAt={LIST_ROW_LEAD.ABOVE}
-      description={
-        <span className="ui-landing-line">
-          <span className="ui-landing-line-glyph" data-open={open}>
-            {LINE_GLYPH[item.kind]}
-          </span>
-          {item.line}
-        </span>
-      }
-      meta={
-        <span className="ui-landing-row-marks">
-          <Time at={STORY_NOW - item.ago * MINUTE} now={STORY_NOW} hint={false} />
-        </span>
-      }
-      metaAt={LIST_ROW_META.TITLE}
-      current={item.current === true ? LIST_ROW_CURRENT.PAGE : undefined}
-      unread={item.unread === true}
-      onPress={still}
-    />
-  );
-}
-
 const QUESTION = {
   TITLE: "Who can withdraw an invite?",
-  TASK: "Teammate invitations",
   AGENT: "Invite emails",
   WORDS:
     "An invite is a pending membership row, so withdrawing one deletes it. The description leaves open who may.",
@@ -237,100 +153,76 @@ const QUESTION = {
   NOTE: "Log who withdrew it.",
 } as const;
 
-const OTHER_ITEMS: readonly InboxItem[] = [
-  {
-    id: "domain",
-    task: "Weekly digest email",
-    status: TASK_STATUS.IN_PROGRESS,
-    title: "Verify the digest's sender domain",
-    line: "3 steps left · Open the mail provider's Domains page",
-    kind: LINE.DO,
-    ago: 25,
-  },
-  {
-    id: "migration",
-    task: "Teammate invitations",
-    status: TASK_STATUS.IN_PROGRESS,
-    title: "Run the memberships migration on preview?",
-    line: "Approve (recommended) / Decline",
-    kind: LINE.DECIDE,
-    ago: 40,
-  },
-  {
-    id: "alerts",
-    task: "Usage alerts",
-    status: TASK_STATUS.IN_PROGRESS,
-    title: "Which threshold alerts first?",
-    line: "80% of the plan (recommended) / 90% / 100%",
-    kind: LINE.DECIDE,
-    ago: 48,
-  },
-  {
-    id: "webhook",
-    task: "Billing export",
-    status: TASK_STATUS.IN_PROGRESS,
-    title: "Add the billing webhook's signing secret",
-    line: "2 steps left · Copy it from the payment provider's dashboard",
-    kind: LINE.DO,
-    ago: 55,
-  },
-  {
-    id: "subject",
-    task: "Weekly digest email",
-    status: TASK_STATUS.IN_PROGRESS,
-    title: "The digest's subject line",
-    line: "Answered",
-    kind: LINE.SETTLED,
-    ago: 62,
-  },
-];
+const MIGRATION = {
+  TITLE: "Run the memberships migration on preview?",
+  AGENT: "Invite emails",
+  WORDS:
+    "The pending memberships table is ready. Should I run the migration on the preview database so the accept page can be tried there?",
+  OPTIONS: [
+    { value: "approve", label: "Approve", badge: "Recommended" },
+    { value: "decline", label: "Decline" },
+  ],
+} as const;
 
-function inboxItems(step: number): readonly InboxItem[] {
-  if (step < 1) return OTHER_ITEMS;
-  const answered = step >= 5;
+export type LandingAskOption = {
+  readonly value: string;
+  readonly label: string;
+  readonly detail?: string;
+  readonly badge?: string;
+};
 
-  const question: InboxItem = {
-    id: "question",
-    task: QUESTION.TASK,
-    status: TASK_STATUS.IN_PROGRESS,
-    title: QUESTION.TITLE,
-    line: answered ? "Both (recommended)" : "The member who sent it / Any admin / Both",
-    kind: answered ? LINE.SETTLED : LINE.DECIDE,
-    ago: 1,
-    unread: step < 2,
-    current: step >= 2,
-  };
+export type LandingAsk = {
+  readonly agent: string;
+  readonly title: string;
+  readonly words: string;
+  readonly ago: number;
+  readonly options: readonly LandingAskOption[];
+};
 
-  return [question, ...OTHER_ITEMS];
-}
+export type LandingAnswer = {
+  readonly pick: string | null;
+  readonly note: string;
+  readonly typing?: boolean | undefined;
+  readonly sent: boolean;
+};
 
-function ThreadPath(): React.JSX.Element {
-  return (
-    <Breadcrumbs
-      label="Path"
-      crumbs={[
-        { label: QUESTION.TASK, glyph: <TaskStatusMark status={TASK_STATUS.IN_PROGRESS} /> },
-        { label: QUESTION.AGENT, glyph: agentFace(QUESTION.AGENT, AVATAR_SIZE.INLINE) },
-      ]}
-    />
-  );
-}
+const ASKED: LandingAsk = {
+  agent: QUESTION.AGENT,
+  title: QUESTION.TITLE,
+  words: QUESTION.WORDS,
+  ago: 1,
+  options: QUESTION.OPTIONS,
+};
+
+const MIGRATION_ASK: LandingAsk = {
+  agent: MIGRATION.AGENT,
+  title: MIGRATION.TITLE,
+  words: MIGRATION.WORDS,
+  ago: 40,
+  options: MIGRATION.OPTIONS,
+};
+
+const UNANSWERED: LandingAnswer = { pick: null, note: "", sent: false };
 
 function AskChoices({
-  picked,
+  options,
+  pick,
   readOnly,
 }: {
-  picked: boolean;
+  options: readonly LandingAskOption[];
+  pick: string | null;
   readOnly: boolean;
 }): React.JSX.Element {
+  const pills = options.every((option) => option.detail === undefined);
+
   return (
     <ChoiceList
       legend="Options"
-      options={QUESTION.OPTIONS}
-      value={picked ? [QUESTION.PICK] : []}
+      options={options}
+      value={pick === null ? [] : [pick]}
       select={CHOICE_SELECT.ONE}
-      look={CHOICE_LOOK.MARKED}
-      numbered={!readOnly}
+      look={pills ? CHOICE_LOOK.PILL : CHOICE_LOOK.MARKED}
+      numbered={!readOnly && !pills}
       readOnly={readOnly}
       onChange={still}
     />
@@ -392,147 +284,107 @@ function ReplyComposer({
   );
 }
 
-function DraftAnswer({
-  picked,
-  note,
-  typing,
+function MessageTime({ ago }: { ago: number }): React.JSX.Element {
+  return <Time at={STORY_NOW - ago * MINUTE} now={STORY_NOW} look={TIME_LOOK.DAY} />;
+}
+
+export function AskFeedCard({
+  ask,
+  answer = UNANSWERED,
 }: {
-  picked: boolean;
-  note: string;
-  typing: boolean;
+  ask: LandingAsk;
+  answer?: LandingAnswer | undefined;
 }): React.JSX.Element {
+  const member = useLandingMember();
+
   return (
-    <>
-      <ReplyComposer placeholder="Add a note" words={note} sendable={picked} typing={typing}>
-        <div className="ui-landing-draft-ask">
-          <div className="ui-landing-draft-ask-options">
-            <AskChoices picked={picked} readOnly={false} />
-          </div>
-          <IconButton
-            icon={<GLYPH.CLOSE />}
-            label="Resolve without answering"
-            size={BUTTON_SIZE.COMPACT}
-            onClick={still}
-          />
+    <FeedCard
+      place={ask.agent}
+      glyph={agentFace(ask.agent, AVATAR_SIZE.INLINE)}
+      title={ask.title}
+      onOpenPlace={still}
+      unread={!answer.sent}
+      need={answer.sent ? undefined : FEED_NEED_WORDS[FEED_NEED.ASK]}
+      standing={
+        answer.sent
+          ? {
+              status: TASK_STATUS.DONE,
+              label: INBOX_SETTLED_STANDING.ANSWERED,
+              settled: INBOX_SETTLED_STANDING.ANSWERED,
+            }
+          : { status: TASK_STATUS.TODO, label: RESOLVE, press: { onPress: still } }
+      }
+    >
+      <ChannelMessage
+        avatar={agentFace(ask.agent, AVATAR_SIZE.CARD)}
+        name={ask.agent}
+        at={<MessageTime ago={ask.ago} />}
+      >
+        {ask.words}
+      </ChannelMessage>
+      {answer.sent ? (
+        <div className="ui-landing-enter">
+          <ChannelMessage
+            avatar={
+              <Avatar name={member.name} src={member.picture} size={AVATAR_SIZE.CARD} decorative />
+            }
+            name={member.name}
+            at={<MessageTime ago={0} />}
+          >
+            <AskChoices options={ask.options} pick={answer.pick} readOnly />
+            {answer.note === "" ? null : <p>{answer.note}</p>}
+          </ChannelMessage>
         </div>
-      </ReplyComposer>
-      <div className="ui-landing-new-thread">
-        <Checkbox checked={false} onChange={still}>
-          Send as a new thread to{" "}
-          <AgentPill name={QUESTION.AGENT} look={INLINE_REF_LOOK.WASH} fit={INLINE_REF_FIT.FLOW} />
-        </Checkbox>
-      </div>
-    </>
+      ) : (
+        <ReplyComposer
+          placeholder="Add a note"
+          words={answer.note}
+          sendable={answer.pick !== null}
+          typing={answer.typing}
+        >
+          <div className="ui-landing-draft-ask">
+            <AskChoices options={ask.options} pick={answer.pick} readOnly={false} />
+          </div>
+        </ReplyComposer>
+      )}
+    </FeedCard>
   );
 }
 
-function QuestionThread({
-  step,
-  note,
-  typing = false,
+export function InboxFeed({
+  asks,
 }: {
-  step: number;
-  note?: string | undefined;
-  typing?: boolean | undefined;
+  asks: readonly { readonly ask: LandingAsk; readonly answer?: LandingAnswer }[];
 }): React.JSX.Element {
-  const member = useLandingMember();
-  const sent = step >= 5;
+  const waiting = asks.filter((each) => each.answer?.sent !== true).length;
 
   return (
-    <div className="ui-landing-thread">
-      <header className="ui-landing-subject">
-        <Text variant={TEXT_VARIANT.DIALOG} as={TEXT_ELEMENT.H2}>
-          {QUESTION.TITLE}
-        </Text>
-      </header>
-      <ol className="ui-landing-comments">
-        <li className="ui-landing-comment">
-          <Comment
-            author={agentAuthor(QUESTION.AGENT)}
-            at={STORY_NOW - 12 * MINUTE}
-            now={STORY_NOW}
-          >
-            <Text>{QUESTION.WORDS}</Text>
-          </Comment>
-        </li>
-        {sent ? (
-          <li className="ui-landing-comment ui-landing-enter">
-            <Comment author={member} at={STORY_NOW} now={STORY_NOW}>
-              <AskChoices picked readOnly />
-              <Text>{QUESTION.NOTE}</Text>
-            </Comment>
-          </li>
-        ) : null}
-        <li className="ui-landing-comment">
-          <Comment author={member} nameRef="You">
-            {sent ? (
-              <ReplyComposer placeholder="Reply" sendable={false} />
-            ) : (
-              <DraftAnswer
-                picked={step >= 3}
-                note={note ?? (step >= 4 ? QUESTION.NOTE : "")}
-                typing={typing}
-              />
-            )}
-          </Comment>
-        </li>
-      </ol>
+    <div className="ui-landing-feed">
+      <GroupHeader
+        look={GROUP_LOOK.SECTION}
+        label={INBOX_FEED_WORDS.NEEDS_YOU}
+        count={waiting === 0 ? undefined : { value: waiting }}
+        fold={{ defaultOpen: true }}
+      >
+        <div className="ui-landing-feed-cards">
+          {asks.map((each) => (
+            <AskFeedCard key={each.ask.title} ask={each.ask} answer={each.answer} />
+          ))}
+        </div>
+      </GroupHeader>
     </div>
   );
 }
 
-function InboxPage({ step }: { step: number }): React.JSX.Element {
-  const open = step >= 2;
-
+function InboxPage(): React.JSX.Element {
   return (
     <div className="ui-landing-app">
       <DesktopSidebar place={DESKTOP_PLACE.INBOX} />
       <div className="ui-landing-main ui-landing-inbox">
-        <nav className="ui-landing-inbox-list" aria-label="Inbox">
-          <Toolbar
-            title="Inbox"
-            end={TOOLBAR_INSET.COLUMN}
-            actions={
-              <IconButton icon={<SlidersHorizontalIcon />} label="View options" onClick={still} />
-            }
-          />
-          <div className="ui-landing-sheet-start">
-            <search className="ui-landing-search">
-              <SearchField
-                label="Search inbox"
-                placeholder="Search inbox"
-                value=""
-                onChange={still}
-              />
-            </search>
-            <div className="ui-landing-rows">
-              <List label="Inbox items">
-                {inboxItems(step).map((item) => (
-                  <InboxRow key={item.id} item={item} />
-                ))}
-              </List>
-            </div>
-          </div>
-        </nav>
-        <section className="ui-landing-inbox-thread">
-          <Toolbar
-            start={TOOLBAR_INSET.COLUMN}
-            title={open ? <ThreadPath /> : undefined}
-            actions={open ? <MoreButton thing="thread" onClick={still} /> : undefined}
-          />
-          <div className="ui-landing-sheet-end">
-            {open ? (
-              <QuestionThread step={step} />
-            ) : (
-              <div className="ui-landing-empty">
-                <GlyphSlot size={ICON_SIZE.LARGE}>
-                  <InboxIcon />
-                </GlyphSlot>
-                <Text tone={TEXT_TONE.MUTED}>Choose an item</Text>
-              </div>
-            )}
-          </div>
-        </section>
+        <Toolbar title="Inbox" end={TOOLBAR_INSET.COLUMN} />
+        <div className="ui-landing-sheet-start">
+          <InboxFeed asks={[{ ask: ASKED }, { ask: MIGRATION_ASK }]} />
+        </div>
       </div>
       <SidePanelToggle />
     </div>
@@ -557,140 +409,76 @@ function ColumnCard({
 }
 
 const INBOX_BEAT = {
-  LIST: 0,
+  FEED: 0,
   ARRIVE: 1,
-  AIM_ROW: 2,
-  PRESS_ROW: 3,
-  OPEN: 4,
-  AIM_PICK: 5,
-  PICK: 6,
-  AIM_NOTE: 7,
-  TYPE: 8,
-  AIM_SEND: 9,
-  SEND: 10,
-  SENT: 11,
-  BACK: 12,
-  HOLD: 13,
+  AIM_PICK: 2,
+  PICK: 3,
+  AIM_NOTE: 4,
+  TYPE: 5,
+  AIM_SEND: 6,
+  SEND: 7,
+  SENT: 8,
+  HOLD: 9,
 } as const;
 
-const INBOX_DURATIONS: readonly number[] = [
-  900, 1000, 700, 350, 650, 700, 450, 700, 1100, 700, 350, 800, 1000, 1400,
-];
+const INBOX_DURATIONS: readonly number[] = [900, 1000, 700, 450, 700, 1100, 700, 350, 1400, 1400];
 
-const POINTER_AIM = {
-  REST: "rest",
-  ROW: "row",
-  PICK: "pick",
-  NOTE: "note",
-  SEND: "send",
-} as const;
+const AIM_TARGET = new Map<number, string | null>([
+  [INBOX_BEAT.FEED, null],
+  [INBOX_BEAT.AIM_PICK, `.ui-landing-feed [data-value="${QUESTION.PICK}"]`],
+  [INBOX_BEAT.AIM_NOTE, ".ui-landing-feed textarea"],
+  [INBOX_BEAT.AIM_SEND, '.ui-landing-feed button[aria-label="Send"]'],
+  [INBOX_BEAT.SENT, null],
+]);
 
-type PointerAim = (typeof POINTER_AIM)[keyof typeof POINTER_AIM];
+const INBOX_PRESSES: ReadonlySet<number> = new Set([
+  INBOX_BEAT.PICK,
+  INBOX_BEAT.TYPE,
+  INBOX_BEAT.SEND,
+]);
 
-function pointerAim(beat: number): PointerAim {
-  if (beat >= INBOX_BEAT.AIM_ROW && beat <= INBOX_BEAT.OPEN) return POINTER_AIM.ROW;
+function inboxAim(beat: number): string | null {
+  for (let at = beat; at >= 0; at -= 1) {
+    const aim = AIM_TARGET.get(at);
 
-  if (beat === INBOX_BEAT.AIM_PICK || beat === INBOX_BEAT.PICK) return POINTER_AIM.PICK;
+    if (aim !== undefined) return aim;
+  }
 
-  if (beat === INBOX_BEAT.AIM_NOTE || beat === INBOX_BEAT.TYPE) return POINTER_AIM.NOTE;
-
-  if (beat >= INBOX_BEAT.AIM_SEND && beat <= INBOX_BEAT.SENT) return POINTER_AIM.SEND;
-
-  return POINTER_AIM.REST;
-}
-
-function pressedAt(beat: number): boolean {
-  return (
-    beat === INBOX_BEAT.PRESS_ROW ||
-    beat === INBOX_BEAT.PICK ||
-    beat === INBOX_BEAT.TYPE ||
-    beat === INBOX_BEAT.SEND
-  );
-}
-
-const AIM_TARGET: Readonly<Record<PointerAim, string | null>> = {
-  [POINTER_AIM.REST]: null,
-  [POINTER_AIM.ROW]: ".ui-landing-demo-list li",
-  [POINTER_AIM.PICK]: `.ui-landing-demo-thread [data-value="${QUESTION.PICK}"]`,
-  [POINTER_AIM.NOTE]: ".ui-landing-demo-thread textarea",
-  [POINTER_AIM.SEND]: '.ui-landing-demo-thread button[aria-label="Send"]',
-};
-
-function listStep(beat: number): number {
-  if (beat < INBOX_BEAT.ARRIVE) return 0;
-
-  if (beat < INBOX_BEAT.PRESS_ROW) return 1;
-
-  if (beat < INBOX_BEAT.SENT) return 2;
-
-  return 0;
-}
-
-function threadStep(beat: number): number {
-  if (beat < INBOX_BEAT.PICK) return 2;
-
-  if (beat < INBOX_BEAT.SENT) return 3;
-
-  return 5;
+  return null;
 }
 
 function InboxScene(): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null);
   const beat = useTimeline(ref, INBOX_DURATIONS);
-  const open = beat >= INBOX_BEAT.OPEN && beat < INBOX_BEAT.BACK;
-  const aim = pointerAim(beat);
-  const point = usePointer(ref, AIM_TARGET[aim], beat);
-
-  const pressed = pressedAt(beat);
+  const point = usePointer(ref, inboxAim(beat), beat);
   const note = useTyping(QUESTION.NOTE, beat === INBOX_BEAT.TYPE, beat > INBOX_BEAT.TYPE);
+
+  const answer: LandingAnswer = {
+    pick: beat >= INBOX_BEAT.PICK ? QUESTION.PICK : null,
+    note,
+    typing: beat === INBOX_BEAT.TYPE,
+    sent: beat >= INBOX_BEAT.SENT,
+  };
+
+  const asks =
+    beat >= INBOX_BEAT.ARRIVE
+      ? [{ ask: ASKED, answer }, { ask: MIGRATION_ASK }]
+      : [{ ask: MIGRATION_ASK }];
 
   return (
     <div
       ref={ref}
       className="ui-landing-scene ui-landing-closeup"
       role="img"
-      aria-label="The Inbox: a question arrives, is opened, answered, and settled"
+      aria-label="The Inbox: a question arrives, is answered in place, and settled"
       {...DESKTOP_SURFACE}
     >
       <div className="ui-landing-closeup-cards" inert>
-        <ColumnCard
-          bar={
-            <Toolbar
-              start={TOOLBAR_INSET.COLUMN}
-              title={open ? <ThreadPath /> : "Inbox"}
-              actions={
-                open ? (
-                  <MoreButton thing="thread" onClick={still} />
-                ) : (
-                  <IconButton
-                    icon={<SlidersHorizontalIcon />}
-                    label="View options"
-                    onClick={still}
-                  />
-                )
-              }
-            />
-          }
-        >
-          <div className="ui-landing-demo" data-open={open}>
-            <div className="ui-landing-demo-list ui-landing-rows">
-              <List label="Inbox items">
-                {inboxItems(listStep(beat)).map((item) => (
-                  <InboxRow key={item.id} item={item} />
-                ))}
-              </List>
-            </div>
-            <div className="ui-landing-demo-thread">
-              <QuestionThread
-                step={threadStep(beat)}
-                note={note}
-                typing={beat === INBOX_BEAT.TYPE}
-              />
-            </div>
-          </div>
+        <ColumnCard bar={<Toolbar start={TOOLBAR_INSET.COLUMN} title="Inbox" />}>
+          <InboxFeed asks={asks} />
         </ColumnCard>
       </div>
-      <DemoPointer point={point} pressed={pressed} />
+      <DemoPointer point={point} pressed={INBOX_PRESSES.has(beat)} />
     </div>
   );
 }
@@ -1130,48 +918,42 @@ function AutomationsScene(): React.JSX.Element {
 }
 
 function PhoneInbox(): React.JSX.Element {
+  const member = useLandingMember();
+
   return (
     <div className="ui-landing-phone-app">
       <Toolbar
         look={TOOLBAR_LOOK.PHONE}
         start={TOOLBAR_INSET.COLUMN}
         end={TOOLBAR_INSET.COLUMN}
-        lead={<IconButton icon={<ComposeIcon />} label="New task" onClick={still} />}
+        lead={<Avatar name={member.name} src={member.picture} size={AVATAR_SIZE.ROW} decorative />}
         title={
           <Text as={TEXT_ELEMENT.H1} variant={TEXT_VARIANT.TOOLBAR_TITLE}>
             Inbox
           </Text>
         }
-        actions={<MoreButton thing="Inbox" onClick={still} />}
       />
-      <search className="ui-landing-search">
-        <SearchField label="Search inbox" placeholder="Search inbox" value="" onChange={still} />
-      </search>
-      <div className="ui-landing-rows">
-        <List label="Inbox items">
-          {inboxItems(1).map((item) => (
-            <InboxRow key={item.id} item={item} />
-          ))}
-        </List>
+      <div className="ui-landing-phone-feed">
+        <InboxFeed asks={[{ ask: ASKED }, { ask: MIGRATION_ASK }]} />
       </div>
       <nav className="ui-landing-phone-places" aria-label="Places">
         <BarItems>
-          <BarItem
-            icon={<InboxIcon />}
-            current
-            count={{ value: 2, noun: "need you" }}
-            onPress={still}
-          >
+          <BarItem icon={<GLYPH.MANAGER />} label={CHIEF_OF_STAFF} onPress={still}>
+            Chief
+          </BarItem>
+          <BarItem icon={<InboxIcon />} current count={{ value: 2 }} onPress={still}>
             Inbox
           </BarItem>
           <BarItem icon={<ListTodoIcon />} onPress={still}>
             Tasks
           </BarItem>
+          <BarItem icon={<ZapIcon />} onPress={still}>
+            Automations
+          </BarItem>
           <BarItem icon={<SearchIcon />} onPress={still}>
             Search
           </BarItem>
         </BarItems>
-        <BarAction icon={<PlusIcon />} label="New task" onPress={still} />
       </nav>
     </div>
   );
@@ -1182,7 +964,7 @@ function DevicesScene(): React.JSX.Element {
     <div className="ui-landing-scene ui-landing-devices">
       <div className="ui-landing-devices-window">
         <DesktopWindow label="The Inbox in the Mac app">
-          <InboxPage step={2} />
+          <InboxPage />
         </DesktopWindow>
       </div>
       <div className="ui-landing-devices-phone">
@@ -1208,13 +990,14 @@ function KeysScene(): React.JSX.Element {
     [KEY_HUB - 1, <HarnessMark key="claude" provider={MODEL_PROVIDER.ANTHROPIC} />],
     [KEY_HUB, <ProductMark key="vespin" inherit />],
     [KEY_HUB + 1, <HarnessMark key="codex" provider={MODEL_PROVIDER.OPENAI} />],
+    [KEY_HUB + KEY_GRID.COLUMNS, <HarnessMark key="gemini" provider={MODEL_PROVIDER.GOOGLE} />],
   ]);
 
   return (
     <div
       className="ui-landing-scene ui-landing-keys"
       role="img"
-      aria-label={`Claude's and OpenAI's marks lit either side of ${PRODUCT_NAME}'s`}
+      aria-label={`Claude's and OpenAI's marks lit either side of ${PRODUCT_NAME}'s, and Gemini's under it`}
       {...DESKTOP_SURFACE}
     >
       <div className="ui-landing-key-grid" inert>

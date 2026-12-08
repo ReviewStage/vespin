@@ -1,19 +1,22 @@
+import {
+  MANAGER_FACE_CHARACTER,
+  MANAGER_FACE_COLOR,
+  type ManagerFace as ManagerFaceValue,
+} from "@repo/features/manager-face";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { TASK_STATUS, type TaskStatus } from "@repo/features/task-wire";
+import { SIDEBAR_AGENT_HEAD } from "@repo/features/sidebar-agents-model";
 import { createContext, type ReactNode, useContext } from "react";
-import { ChevronDownIcon, GLYPH, InboxIcon, ListTodoIcon, ZapIcon } from "../../icons/icons.js";
+import { ChevronDownIcon, InboxIcon, ListTodoIcon, ZapIcon } from "../../icons/icons.js";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
   GearIcon,
-  SearchIcon,
   SidebarIcon,
   SidePanelIcon,
 } from "../../icons/lucide-glyphs.js";
 import { HarnessMark } from "../../marks/harness-mark.js";
 import { ProductMark } from "../../marks/product-mark.js";
-import { TaskStatusMark } from "../../marks/task-marks.js";
 import { STATUS_TONE } from "../../status-tone.js";
 import { AVATAR_OUTLINE, AVATAR_SIZE, Avatar, type AvatarSize } from "../avatar/avatar.js";
 import { IconButton } from "../button/button.js";
@@ -25,6 +28,11 @@ import {
   List,
   ListRow,
 } from "../list-row/list-row.js";
+import {
+  MANAGER_FACE_SIZE,
+  ManagerFace,
+  type ManagerFaceSize,
+} from "../manager-face/manager-face.js";
 import { NAV_CURRENT, NAV_ITEM_VARIANT, NavItem } from "../nav-item/nav-item.js";
 import { SidebarPlaces, SidebarRule } from "../sidebar/sidebar.js";
 import { TEXT_ELEMENT, Text } from "../text/text.js";
@@ -34,7 +42,7 @@ import { WorkingMark } from "../working-mark/working-mark.js";
 import { MINUTE, STORY_NOW, still } from "./landing-story.js";
 
 export const DESKTOP_PLACE = {
-  HOME: "home",
+  CHIEF: "chief",
   INBOX: "inbox",
   TASK: "task",
   AUTOMATIONS: "automations",
@@ -42,48 +50,18 @@ export const DESKTOP_PLACE = {
 
 export type DesktopPlace = (typeof DESKTOP_PLACE)[keyof typeof DESKTOP_PLACE];
 
-type SidebarTask = {
+type SidebarAgent = {
   readonly id: string;
   readonly name: string;
-  readonly status: TaskStatus;
   readonly working: boolean;
   readonly ago: number;
 };
 
-const MY_TASKS: readonly { readonly repository: string; readonly tasks: readonly SidebarTask[] }[] =
-  [
-    {
-      repository: "vespin",
-      tasks: [
-        {
-          id: "invites",
-          name: "Teammate invitations",
-          status: TASK_STATUS.IN_PROGRESS,
-          working: true,
-          ago: 1,
-        },
-        {
-          id: "digest",
-          name: "Weekly digest email",
-          status: TASK_STATUS.IN_PROGRESS,
-          working: true,
-          ago: 25,
-        },
-      ],
-    },
-    {
-      repository: "stage-cli",
-      tasks: [
-        {
-          id: "export",
-          name: "Billing export",
-          status: TASK_STATUS.TODO,
-          working: false,
-          ago: 180,
-        },
-      ],
-    },
-  ];
+const OTHER_AGENTS: readonly SidebarAgent[] = [
+  { id: "invites", name: "Invite emails", working: true, ago: 1 },
+  { id: "digest", name: "Digest template", working: true, ago: 25 },
+  { id: "export", name: "Billing export", working: false, ago: 180 },
+];
 
 export type LandingPerson = {
   readonly name: string;
@@ -127,6 +105,11 @@ export function WorkspaceFace({ size }: { size: AvatarSize }): React.JSX.Element
 
 export const REPOSITORY = "ReviewStage/vespin";
 
+const CHIEF_OF_STAFF_FACE: ManagerFaceValue = {
+  character: MANAGER_FACE_CHARACTER.MUG,
+  color: MANAGER_FACE_COLOR.BLUE,
+};
+
 export function agentFace(name: string, size: AvatarSize): ReactNode {
   return (
     <Avatar
@@ -161,6 +144,12 @@ export function SidePanelToggle(): React.JSX.Element {
   );
 }
 
+export const CHIEF_OF_STAFF = SIDEBAR_AGENT_HEAD.CHIEF_OF_STAFF;
+
+export function ChiefOfStaffFace({ size }: { size: ManagerFaceSize }): React.JSX.Element {
+  return <ManagerFace face={CHIEF_OF_STAFF_FACE} size={size} />;
+}
+
 export function DesktopPlaces({
   place,
   needYou = 2,
@@ -175,14 +164,6 @@ export function DesktopPlaces({
 
   return (
     <SidebarPlaces label="Places">
-      <NavItem icon={<SearchIcon />}>Search</NavItem>
-      <NavItem
-        icon={<GLYPH.HOME />}
-        current={current(DESKTOP_PLACE.HOME)}
-        onClick={press(DESKTOP_PLACE.HOME)}
-      >
-        Home
-      </NavItem>
       <NavItem
         icon={<InboxIcon />}
         current={current(DESKTOP_PLACE.INBOX)}
@@ -199,12 +180,68 @@ export function DesktopPlaces({
   );
 }
 
+export function SidebarAgentRow({
+  name,
+  leading,
+  working,
+  ago,
+  current,
+  unread = false,
+}: {
+  name: string;
+  leading: ReactNode;
+  working: boolean;
+  ago: number;
+  current: boolean;
+  unread?: boolean | undefined;
+}): React.JSX.Element {
+  return (
+    <ListRow
+      density={LIST_DENSITY.DENSE}
+      ink={LIST_ROW_INK.SIDEBAR}
+      leading={leading}
+      title={name}
+      meta={
+        <span className="ui-landing-row-time">
+          {working ? <WorkingMark /> : null}
+          <Time at={STORY_NOW - ago * MINUTE} now={STORY_NOW} hint={false} />
+        </span>
+      }
+      current={current ? LIST_ROW_CURRENT.PAGE : undefined}
+      unread={unread}
+      onPress={still}
+    />
+  );
+}
+
+export function ChiefOfStaffGroup({
+  current,
+  ago,
+}: {
+  current: boolean;
+  ago: number;
+}): React.JSX.Element {
+  return (
+    <nav className="ui-landing-sidebar-group" aria-label={CHIEF_OF_STAFF}>
+      <List label={CHIEF_OF_STAFF} density={LIST_DENSITY.DENSE}>
+        <SidebarAgentRow
+          name={CHIEF_OF_STAFF}
+          leading={<ChiefOfStaffFace size={MANAGER_FACE_SIZE.ROW} />}
+          working={false}
+          ago={ago}
+          current={current}
+        />
+      </List>
+    </nav>
+  );
+}
+
 export function DesktopSidebar({
   place,
-  openTask,
+  openAgent,
 }: {
   place: DesktopPlace;
-  openTask?: string | undefined;
+  openAgent?: string | undefined;
 }): React.JSX.Element {
   const member = useLandingMember();
 
@@ -223,36 +260,21 @@ export function DesktopSidebar({
       </div>
       <DesktopPlaces place={place} />
       <SidebarRule />
-      <nav className="ui-landing-sidebar-group" aria-label="My tasks">
-        <GroupHeader heading={GROUP_HEADING.NONE} label="My tasks" />
-        {MY_TASKS.map((group) => (
-          <div key={group.repository} className="ui-landing-repository">
-            <GroupHeader
-              heading={GROUP_HEADING.NONE}
-              glyph={<GLYPH.REPOSITORY />}
-              label={group.repository}
+      <ChiefOfStaffGroup current={place === DESKTOP_PLACE.CHIEF} ago={4} />
+      <nav className="ui-landing-sidebar-group" aria-label={SIDEBAR_AGENT_HEAD.OTHER_AGENTS}>
+        <GroupHeader heading={GROUP_HEADING.NONE} label={SIDEBAR_AGENT_HEAD.OTHER_AGENTS} />
+        <List label={SIDEBAR_AGENT_HEAD.OTHER_AGENTS} density={LIST_DENSITY.DENSE}>
+          {OTHER_AGENTS.map((agent) => (
+            <SidebarAgentRow
+              key={agent.id}
+              name={agent.name}
+              leading={agentFace(agent.name, AVATAR_SIZE.ROW)}
+              working={agent.working}
+              ago={agent.ago}
+              current={agent.id === openAgent}
             />
-            <List label={group.repository} density={LIST_DENSITY.DENSE}>
-              {group.tasks.map((task) => (
-                <ListRow
-                  key={task.id}
-                  density={LIST_DENSITY.DENSE}
-                  ink={LIST_ROW_INK.SIDEBAR}
-                  leading={<TaskStatusMark status={task.status} />}
-                  title={task.name}
-                  meta={
-                    <span className="ui-landing-row-time">
-                      {task.working ? <WorkingMark /> : null}
-                      <Time at={STORY_NOW - task.ago * MINUTE} now={STORY_NOW} hint={false} />
-                    </span>
-                  }
-                  current={task.id === openTask ? LIST_ROW_CURRENT.PAGE : undefined}
-                  onPress={still}
-                />
-              ))}
-            </List>
-          </div>
-        ))}
+          ))}
+        </List>
       </nav>
       <div className="ui-landing-sidebar-foot">
         <NavItem
