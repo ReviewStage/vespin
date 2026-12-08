@@ -8,7 +8,7 @@ export const SANDBOX_REQUEST_BOUNDS = {
   REASON_CHARS: 2_000,
   MAX_OUTPUT_CHARS: 350_000,
   ANSWER_BODY_BYTES: 4_400_000,
-  MAX_FILE_BYTES: 2 * 1024 * 1024,
+  MAX_FILES_BYTES: 3 * 1024 * 1024,
 } as const;
 
 export const SANDBOX_REQUEST_KIND = {
@@ -53,7 +53,7 @@ export const SANDBOX_OUTCOME = {
   FAILED: "failed",
 } as const;
 
-const sandboxNameSchema = EffectSchema.String.check(
+export const sandboxNameSchema = EffectSchema.String.check(
   EffectSchema.isMinLength(1),
   EffectSchema.isMaxLength(SANDBOX_REQUEST_BOUNDS.NAME_CHARS),
 );
@@ -104,9 +104,7 @@ function answer<const Kind extends SandboxRequestKind, Fields extends EffectSche
 
 const sandboxFileSchema = EffectSchema.Struct({
   path: vmPath,
-  contents: EffectSchema.Uint8ArrayFromBase64.check(
-    EffectSchema.isMaxLength(SANDBOX_REQUEST_BOUNDS.MAX_FILE_BYTES),
-  ),
+  contents: EffectSchema.Uint8ArrayFromBase64,
   mode: EffectSchema.Int,
   owner: userNameSchema,
 });
@@ -161,7 +159,14 @@ export const sandboxRequestSchema = EffectSchema.Union([
   request(SANDBOX_REQUEST_KIND.STDERR_TAIL, { ...commandIdField, maxBytes: positiveInt }),
   request(SANDBOX_REQUEST_KIND.KILL, commandIdField),
   request(SANDBOX_REQUEST_KIND.WRITE_FILES, {
-    files: EffectSchema.Array(sandboxFileSchema).check(EffectSchema.isMinLength(1)),
+    files: EffectSchema.Array(sandboxFileSchema).check(
+      EffectSchema.isMinLength(1),
+      EffectSchema.makeFilter(
+        (files: ReadonlyArray<{ readonly contents: Uint8Array }>) =>
+          files.reduce((total, file) => total + file.contents.length, 0) <=
+            SANDBOX_REQUEST_BOUNDS.MAX_FILES_BYTES || "files over the claim's size limit",
+      ),
+    ),
   }),
   request(SANDBOX_REQUEST_KIND.SET_BRANCH_POINT, nothing),
   request(SANDBOX_REQUEST_KIND.REPORT, { vms: EffectSchema.Array(heldVmSchema) }),
