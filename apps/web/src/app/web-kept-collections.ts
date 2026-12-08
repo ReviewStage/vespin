@@ -11,6 +11,8 @@ import { Duration, Effect, Option, type Scope } from "effect";
 
 const WEB_COLLECTIONS_BUDGET_BYTES = 256 * 1024 * 1024;
 
+const WEB_HELD_ROWS = 20_000;
+
 const ACCOUNTS_FOLDER = "vespin-collections";
 
 const DATABASE_FILE = "collections.sqlite";
@@ -119,7 +121,7 @@ export const webKeptCollections = (
     const database = opening.value;
 
     return yield* keptCollectionsAt(
-      { open: () => Promise.resolve(database), kept },
+      { open: () => Promise.resolve(database), kept, heldRows: WEB_HELD_ROWS },
       path,
       accountId,
     );
