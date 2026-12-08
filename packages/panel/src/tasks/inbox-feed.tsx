@@ -1235,6 +1235,11 @@ function TaskThreadBody({
 
   const fresh = useFreshReplies(row.id);
   const [markedLine, setMarkedLine] = useState<{ readonly line: NewLine } | undefined>(undefined);
+
+  const marking = useRef<
+    { unmarked: NewLine; accepted: { readonly line: NewLine } | undefined } | undefined
+  >(undefined);
+
   const picks = useRef(0);
 
   const newAt = newLineAt(
@@ -1243,8 +1248,9 @@ function TaskThreadBody({
   );
 
   const markUnreadFrom = (message: InboxMessage) => {
-    const before = line;
     const moved = message.id === root?.id ? null : { id: message.id, at: message.createdAt };
+    marking.current ??= { unmarked: line, accepted: undefined };
+    const standing = marking.current;
     picks.current += 1;
     const pick = picks.current;
     moveLine(moved);
@@ -1252,9 +1258,15 @@ function TaskThreadBody({
     void marks
       .onMarkUnreadFrom(row, { messageId: message.id, sentAt: message.createdAt })
       .then((kept) => {
-        if (kept.kept || pick !== picks.current) return;
-        moveLine(before);
-        setMarkedLine(undefined);
+        if (kept.kept) {
+          standing.accepted = { line: moved };
+
+          return;
+        }
+
+        if (pick !== picks.current) return;
+        moveLine(standing.accepted === undefined ? standing.unmarked : standing.accepted.line);
+        setMarkedLine(standing.accepted);
       });
   };
 

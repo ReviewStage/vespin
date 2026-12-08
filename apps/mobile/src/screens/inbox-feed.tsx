@@ -106,7 +106,7 @@ import {
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { useFocusEffect, useRouter } from "expo-router";
-import { type ReactNode, useCallback, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
 import { useThreadBoxClaimed } from "../agents/thread-box-claims.js";
 import { useShownAgent } from "../agents/use-agent.js";
 import { appStateQuery } from "../host/app-state-query.js";
@@ -559,6 +559,7 @@ function TaskThreadCard({
   );
 
   const files = useThreadMedia(item.id, media, pending);
+  const picks = useRef(0);
   const { onOpenItem, opened } = doors;
 
   const open = useCallback(() => {
@@ -587,11 +588,18 @@ function TaskThreadCard({
       withResolveLines(
         itemCardMessages(item, drawnMessages, { name: agentName, harness }, doors, {
           markUnread: (message) => {
+            const before = doors.newLines.line(entry.key, false, null);
+            picks.current += 1;
+            const pick = picks.current;
             doors.newLines.move(
               entry.key,
               whole && message.id === rootMessage?.id ? null : { id: message.id, at: message.at },
             );
-            inboxActs.markUnreadFrom(item, { messageId: message.id, sentAt: message.at });
+            void inboxActs
+              .markUnreadFrom(item, { messageId: message.id, sentAt: message.at })
+              .then((kept) => {
+                if (!kept && pick === picks.current) doors.newLines.move(entry.key, before);
+              });
           },
           reminds: true,
           dueAt: entry.dueAt,
@@ -1007,7 +1015,7 @@ function ManagerThreadCard({
     askThreads.flatMap(({ item, thread: read }) =>
       itemCardMessages(item, read, { name, harness: undefined }, doors, {
         markUnread: (message) =>
-          inboxActs.markUnreadFrom(item, { messageId: message.id, sentAt: message.at }),
+          void inboxActs.markUnreadFrom(item, { messageId: message.id, sentAt: message.at }),
         reminds: false,
         removeDue,
         links: askLinks,
