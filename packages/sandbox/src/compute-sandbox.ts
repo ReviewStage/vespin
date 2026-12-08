@@ -301,6 +301,8 @@ export interface ComputeSandboxConfig {
   readonly vcpus: number;
   readonly ids?: SandboxIds;
   readonly lifetime?: Duration.Duration | undefined;
+  readonly tags?: boolean;
+  readonly restoreEnv?: boolean;
 }
 
 function secondsOf(duration: Duration.Duration): string {
@@ -395,14 +397,16 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
   const createOptions = (ask: SandboxCreate, sizeClass: InstanceSizeClass | undefined) => {
     const source = "snapshotId" in ask.from ? { snapshotId: ask.from.snapshotId } : {};
     const restoring = "snapshotId" in source;
+    const envTaken = !restoring || config.restoreEnv !== false;
+    const env = Object.keys(ask.env).length > 0 && envTaken ? { envs: { ...ask.env } } : {};
     const sized = sizeClass !== undefined && (!restoring || sizeHeld(sizeClass, source));
     const capped = capabilities.extendTimeout ? undefined : config.lifetime;
 
     return {
       name: ask.label,
       ...source,
-      envs: { ...ask.env },
-      metadata: { ...ask.tags },
+      ...env,
+      ...(config.tags === false ? undefined : { metadata: { ...ask.tags } }),
       ...(sized ? { sizeClass } : undefined),
       ...(capped === undefined ? undefined : { timeout: Duration.toMillis(capped) }),
     };

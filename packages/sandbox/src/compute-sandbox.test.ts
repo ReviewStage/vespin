@@ -119,41 +119,55 @@ it.effect("deleting a sandbox the provider no longer has succeeds", () =>
   }),
 );
 
+const ENV = { NO_COLOR: "1" };
+
+const TAGS = { sessionId: "session-fixture" };
+
 const LIFETIME = Duration.hours(25);
 
 it.effect.each([
   {
-    said: "a provider that takes it is sent a restore's size, and no lifetime where none is set",
+    said: "a provider that takes them is sent a restore's size, env and tags",
     hooks: {},
     config: {},
-    restoredVcpus: 2,
+    restored: { vcpus: 2, env: ENV, tags: TAGS },
+    blankTags: TAGS,
     lifetimeMs: undefined,
   },
   {
-    said: "a restore the provider keeps whole is sent no size, and every create its unextendable lifetime",
+    said: "a restore the provider keeps whole is sent no size or env, tags only where taken, and every create its unextendable lifetime",
     hooks: { restoreKeepsSize: true },
-    config: { lifetime: LIFETIME },
-    restoredVcpus: undefined,
+    config: { tags: false, restoreEnv: false, lifetime: LIFETIME },
+    restored: { vcpus: undefined, env: {}, tags: {} },
+    blankTags: {},
     lifetimeMs: Duration.toMillis(LIFETIME),
   },
-])("$said", ({ hooks, config, restoredVcpus, lifetimeMs }) =>
+])("$said", ({ hooks, config, restored, blankTags, lifetimeMs }) =>
   Effect.gen(function* () {
     const memory = memorySandbox(hooks, config);
 
-    yield* memory.service.create({ ...CREATE_ASK, label: "blank", vcpus: 2 });
+    yield* memory.service.create({ ...CREATE_ASK, label: "blank", vcpus: 2, env: ENV, tags: TAGS });
 
     yield* memory.service.create({
       ...CREATE_ASK,
       label: "restored",
       from: { snapshotId: "snap_fixture" },
       vcpus: 2,
+      env: ENV,
+      tags: TAGS,
     });
 
     assert.deepEqual(
-      memory.state.made.map(({ name, vcpus, lifetimeMs }) => ({ name, vcpus, lifetimeMs })),
+      memory.state.made.map(({ name, vcpus, env, tags, lifetimeMs }) => ({
+        name,
+        vcpus,
+        env,
+        tags,
+        lifetimeMs,
+      })),
       [
-        { name: "blank", vcpus: 2, lifetimeMs },
-        { name: "restored", vcpus: restoredVcpus, lifetimeMs },
+        { name: "blank", vcpus: 2, env: ENV, tags: blankTags, lifetimeMs },
+        { name: "restored", ...restored, lifetimeMs },
       ],
     );
   }),
