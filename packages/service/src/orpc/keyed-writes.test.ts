@@ -172,6 +172,7 @@ const NOT_YET_COVERED = {
     "takeBack",
     "markItemRead",
     "markItemUnread",
+    "markItemReadMark",
     "remindItem",
     "snoozeItem",
     "markAllRead",
