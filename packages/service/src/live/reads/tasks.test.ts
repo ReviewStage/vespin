@@ -29,6 +29,7 @@ import {
   DEVICE_LAYOUT,
   getTestDB,
   joinWorkspace,
+  openChiefOfStaff,
   openedPullRequest,
   openManagerAgent,
   openWorkspace,
@@ -1006,15 +1007,17 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
   );
 
   it.effect(
-    "carry the chat message a task or agent came from, reading a way of naming it no build knows as inferred",
+    "carry the chat message a task or agent came from to whoever can read that chat, reading a way of naming it no build knows as inferred",
     () =>
       Effect.gen(function* () {
         const db = yield* Database;
         const owner = yield* openUser;
+        const teammate = yield* openUser;
         const plan = yield* startTask(owner, { name: "Teammate invitations" });
         const other = yield* startTask(owner, { name: "Billing export" });
+        yield* joinWorkspace(plan.workspaceId, teammate);
         const agent = yield* openAgent(owner, { taskId: plan.id }, 30_000);
-        const manager = randomUUID();
+        const manager = (yield* openChiefOfStaff(owner, plan.workspaceId)).id;
         const named = { agentId: manager, chatId: "a1a1a1a1", how: FROM_MESSAGE_HOW.NAMED };
 
         yield* db.update(task).set({ fromMessage: named }).where(eq(task.id, plan.id));
@@ -1025,16 +1028,30 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
           })
           .where(eq(agentTable.id, agent.id));
 
-        const rows = yield* liveRowsOf(owner);
-        const tasks = taskListOfLiveRows(rows, NOW).tasks;
-        const listed = taskAgentsOfLiveRows(rows, NOW).find(({ id }) => id === agent.id);
+        const fromMessagesOf = (reader: string) =>
+          Effect.map(liveRowsOf(reader), (rows) => {
+            const tasks = taskListOfLiveRows(rows, NOW).tasks;
+            const listed = taskAgentsOfLiveRows(rows, NOW).find(({ id }) => id === agent.id);
 
-        assert.deepEqual(tasks.find(({ id }) => id === plan.id)?.fromMessage, named);
-        assert.ok(!Object.hasOwn(tasks.find(({ id }) => id === other.id) ?? {}, "fromMessage"));
-        assert.deepEqual(listed?.fromMessage, {
-          agentId: manager,
-          chatId: "b2b2b2b2",
-          how: FROM_MESSAGE_HOW.INFERRED,
+            return {
+              plan: tasks.find(({ id }) => id === plan.id)?.fromMessage,
+              other: Object.hasOwn(tasks.find(({ id }) => id === other.id) ?? {}, "fromMessage"),
+              agent: listed?.fromMessage,
+              seen: listed !== undefined,
+            };
+          });
+
+        assert.deepEqual(yield* fromMessagesOf(owner), {
+          plan: named,
+          other: false,
+          agent: { agentId: manager, chatId: "b2b2b2b2", how: FROM_MESSAGE_HOW.INFERRED },
+          seen: true,
+        });
+        assert.deepEqual(yield* fromMessagesOf(teammate), {
+          plan: undefined,
+          other: false,
+          agent: undefined,
+          seen: true,
         });
       }),
   );
