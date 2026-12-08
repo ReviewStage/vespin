@@ -217,6 +217,7 @@ const LATEST_ASK = queryBuilder
 const ASKED_ITEM = sql<AskedItemEncoded | null>`(
   select jsonb_build_object(
     'id', ${inboxItem.id},
+    'agentId', ${inboxItem.agentId},
     'key', ${inboxItem.key},
     'title', ${inboxItem.title},
     'revision', ${inboxItem.revision},

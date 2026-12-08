@@ -51,6 +51,7 @@ const threadSummarySchema = EffectSchema.Struct({
 
 const askedItemSchema = EffectSchema.Struct({
   id: EffectSchema.String,
+  agentId: EffectSchema.optionalKey(EffectSchema.String),
   key: EffectSchema.String,
   title: EffectSchema.String,
   revision: countedNumber,

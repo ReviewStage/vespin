@@ -3909,8 +3909,14 @@ it.layer(getTestDB())("the messages read", (it) => {
         const whole = yield* askMessages(dana, query, "");
         const [asked] = askRowsOf(whole.asks);
         assert.deepEqual(
-          [asked?.itemId, asked?.item?.title, asked?.item?.status, asked?.item?.closedBy],
-          [item.id, "App icon: sign off?", INBOX_STATUS.OPEN, null],
+          [
+            asked?.itemId,
+            asked?.item?.agentId,
+            asked?.item?.title,
+            asked?.item?.status,
+            asked?.item?.closedBy,
+          ],
+          [item.id, agentId, "App icon: sign off?", INBOX_STATUS.OPEN, null],
         );
         const past = whole.asks?.sync?.next;
         assert.ok(past !== undefined);

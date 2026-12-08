@@ -671,6 +671,7 @@ function askOf(
   status: InboxStatus = INBOX_STATUS.OPEN,
   itemId = "item-1",
   key = "chat-m-20",
+  agentId = AGENT,
 ): MessageRow {
   return message(id, seq, {
     itemId,
@@ -678,6 +679,7 @@ function askOf(
     chatId: null,
     item: {
       id: itemId,
+      agentId,
       key,
       title: "App icon: sign off?",
       revision: 1,
@@ -754,7 +756,7 @@ it.effect(
 );
 
 it.effect(
-  "a thread drawn from the device carries the rows of the asks raised from its messages, and none of another chat's",
+  "a thread drawn from the device carries the rows of the asks raised from its messages, and none of another chat's or another Manager's chat of the same id",
   () =>
     Effect.gen(function* () {
       const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
@@ -774,6 +776,7 @@ it.effect(
           askOf("ask-1", 30),
           answer,
           askOf("ask-2", 33, INBOX_STATUS.OPEN, "item-2", "chat-m-99"),
+          askOf("ask-3", 34, INBOX_STATUS.OPEN, "item-3", "chat-m-20", "manager-b"),
         ],
         next: "21",
       });

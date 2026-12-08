@@ -425,6 +425,7 @@ function itemRowsQuery(collection: RowCollection<PooledMessage, string>) {
 }
 
 function askedIn(
+  agentId: string,
   thread: readonly PooledMessage[],
   itemRows: readonly PooledMessage[],
 ): readonly PooledMessage[] {
@@ -432,7 +433,10 @@ function askedIn(
 
   const itemIds = new Set(
     itemRows.flatMap((message) =>
-      message.item != null && message.itemId !== null && chatIds.has(message.item.key)
+      message.item != null &&
+      message.itemId !== null &&
+      message.item.agentId === agentId &&
+      chatIds.has(message.item.key)
         ? [message.itemId]
         : [],
     ),
@@ -1380,7 +1384,7 @@ export function messagesPool(
       key: ThreadKey,
       answered: (rows: readonly PooledMessage[]) => void,
       shows: number | undefined,
-      withAsks = false,
+      askedBy?: string,
     ) =>
       Effect.gen(function* () {
         const held = yield* standing;
@@ -1395,12 +1399,13 @@ export function messagesPool(
           (made) => Effect.promise(() => Promise.all(made.queries.map((query) => query.cleanup()))),
         );
 
-        const asks = withAsks
-          ? yield* Effect.acquireRelease(
-              Effect.sync(() => itemRowsQuery(collection)),
-              (made) => Effect.promise(() => made.cleanup()),
-            )
-          : undefined;
+        const asks =
+          askedBy !== undefined
+            ? yield* Effect.acquireRelease(
+                Effect.sync(() => itemRowsQuery(collection)),
+                (made) => Effect.promise(() => made.cleanup()),
+              )
+            : undefined;
 
         const queries = asks === undefined ? drawnRows : [...drawnRows, asks];
 
@@ -1451,11 +1456,12 @@ export function messagesPool(
           at.lowest = lowestSeq(shown);
 
           answered(
-            asks === undefined
+            asks === undefined || askedBy === undefined
               ? shown
               : [
                   ...shown,
                   ...askedIn(
+                    askedBy,
                     shown,
                     asks.toArray.map((row) => rowOf<PooledMessage, object>(row)),
                   ),
@@ -1514,7 +1520,13 @@ export function messagesPool(
     const drawnThread: MessagesPool["drawnThread"] = ({ agentId, root }, answered) =>
       Effect.scoped(
         Effect.flatMap(pool.collection(MESSAGE), (collection) =>
-          drawnAt(collection, { kind: THREAD_KEY.CHAT, agentId, root }, answered, undefined, true),
+          drawnAt(
+            collection,
+            { kind: THREAD_KEY.CHAT, agentId, root },
+            answered,
+            undefined,
+            agentId,
+          ),
         ),
       );
 
