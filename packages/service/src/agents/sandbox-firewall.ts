@@ -249,10 +249,10 @@ export function composePolicy(
   keptClones: readonly FirewallEntry[] = [],
 ): NetworkPolicy {
   const entries = [
-    ...(sources.github === undefined ? [] : [githubEntry(sources.github)]),
     ...(sources.clone === undefined ? [] : [cloneEntry(sources.clone)]),
     ...(sources.clones ?? []).map(cloneEntry),
     ...keptClones,
+    ...(sources.github === undefined ? [] : [githubEntry(sources.github)]),
     ...SWAP_ORDER.flatMap((kind) => {
       const entry = swaps.get(kind);
 
