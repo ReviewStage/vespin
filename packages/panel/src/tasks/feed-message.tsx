@@ -329,7 +329,7 @@ export function AskQuietMessage({
         contextMenu={actions.contextMenu}
         held={actions.held}
       >
-        {quiet.why}
+        {quiet.why === undefined ? null : <span className="wrap-anywhere">{quiet.why}</span>}
       </ChannelMessage>
       {actions.menu}
     </>
