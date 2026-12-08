@@ -1959,7 +1959,12 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       const userId = dependencies.accountId();
       const { collections } = taskList;
 
-      if (!followedTasks.has(taskId) || collections.listed(taskId) || userId === undefined) {
+      if (
+        !syncsTasks() ||
+        !followedTasks.has(taskId) ||
+        collections.listed(taskId) ||
+        userId === undefined
+      ) {
         return Effect.void;
       }
 
@@ -1982,6 +1987,8 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     Effect.suspend(() => {
       const userId = dependencies.accountId();
       const { collections } = taskList;
+
+      if (!syncsTasks()) return Effect.void;
 
       if (!readableOutside() || userId === undefined) {
         followsWaiting.add(taskId);
@@ -3981,9 +3988,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       hold: ({ taskId }) =>
         Effect.andThen(
           Effect.andThen(openedOutside(taskId), relationsOpened(taskId, !syncsTasks())),
-          syncsTasks()
-            ? Effect.andThen(taskFollowed(taskId), documents.hold(taskId))
-            : documents.hold(taskId),
+          Effect.andThen(taskFollowed(taskId), documents.hold(taskId)),
         ),
       retry: ({ taskId }) => (gate() ? documents.retry(taskId) : Effect.void),
     },
