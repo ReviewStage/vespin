@@ -15,6 +15,7 @@ import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { saveDescriptionText, updateTask } from "@repo/database/models/task-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { inboxItem } from "@repo/database/schemas/inbox";
+import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { getTestDB, joinWorkspace, startTask } from "@repo/database/testing";
 import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH } from "@repo/features";
 import { accountInboxAnswerSchema } from "@repo/features/account-inbox-wire";
@@ -39,7 +40,7 @@ import {
   inboxReadStateSchema,
   inboxTakenBackSchema,
 } from "@repo/features/inbox-wire";
-import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import { MANAGER_CHAT_AUTHOR, managerChatEditAnswerSchema } from "@repo/features/manager-chat-live";
 import { READ_MARK } from "@repo/features/read-mark";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import type { WireBoundaryInput } from "@repo/wire";
@@ -52,6 +53,7 @@ import { answerInboxAsk, postInboxThread } from "../inbox/inbox-store.js";
 import {
   ACCOUNT_INBOX,
   AGENT_MESSAGES,
+  chatMessagePath,
   fakeAgentSessions,
   INBOX_ATTACHMENT,
   INBOX_CLOSE,
@@ -564,59 +566,67 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
       }),
   );
 
+  const managerChatAnswered = (agentSessions = fakeAgentSessions()) =>
+    Effect.gen(function* () {
+      const opened = yield* openInbox(agentSessions);
+      const { owner, agent, post, message } = opened;
+      const db = yield* Database;
+
+      yield* db
+        .update(agentTable)
+        .set({ kind: AGENT_KIND.MANAGER })
+        .where(eq(agentTable.id, agent.id));
+
+      yield* writeManagerChatMessage(owner, {
+        agentId: agent.id,
+        id: "a1b2c3d4",
+        clientKey: randomUUID(),
+        authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+        authorUserId: null,
+        authorName: "Chief of Staff",
+        text: "Here's the icon for sign-off.",
+        attachments: [],
+        inReplyTo: null,
+        broadcast: false,
+        turnId: null,
+        lineId: null,
+        now: new Date(yield* Clock.currentTimeMillis),
+      });
+
+      const posted = yield* post({
+        key: "a1b2c3d4",
+        title: "App icon: sign off?",
+        body: "Here's the icon for sign-off.",
+        ask: {
+          type: INBOX_ASK.DECIDE,
+          options: [{ label: "Approve the icon" }, { label: "Request changes" }],
+        },
+      });
+
+      assert.ok(Result.isSuccess(posted));
+      const askId = posted.success.thread?.[0]?.id ?? assert.fail("the ask was not written");
+
+      const answered = yield* message(posted.success.id, {
+        text: "Ship it.",
+        clientKey: randomUUID(),
+        attachments: [],
+        answers: { ask: askId, reply: INBOX_REPLY.CHOSE, choices: ["Approve the icon"] },
+      });
+
+      assert.equal(answered.status, HOSTED_HTTP_STATUS.OK);
+      const thread = yield* readManagerChatThread(owner, agent.id, "a1b2c3d4");
+      const said = thread.find((message) => message.authorKind === MANAGER_CHAT_AUTHOR.PERSON);
+      assert.ok(said !== undefined, JSON.stringify(thread));
+
+      return { ...opened, db, askId, said };
+    });
+
   it.effect(
     "a member's answer on a Manager's chat ask is their message in the ask's thread, with an id of its own the Manager hears it by",
     () =>
       Effect.gen(function* () {
         const agentSessions = fakeAgentSessions();
-        const { owner, agent, post, message } = yield* openInbox(agentSessions);
-        const db = yield* Database;
-
-        yield* db
-          .update(agentTable)
-          .set({ kind: AGENT_KIND.MANAGER })
-          .where(eq(agentTable.id, agent.id));
-
-        yield* writeManagerChatMessage(owner, {
-          agentId: agent.id,
-          id: "a1b2c3d4",
-          clientKey: randomUUID(),
-          authorKind: MANAGER_CHAT_AUTHOR.AGENT,
-          authorUserId: null,
-          authorName: "Chief of Staff",
-          text: "Here's the icon for sign-off.",
-          attachments: [],
-          inReplyTo: null,
-          broadcast: false,
-          turnId: null,
-          lineId: null,
-          now: new Date(yield* Clock.currentTimeMillis),
-        });
-
-        const posted = yield* post({
-          key: "a1b2c3d4",
-          title: "App icon: sign off?",
-          body: "Here's the icon for sign-off.",
-          ask: {
-            type: INBOX_ASK.DECIDE,
-            options: [{ label: "Approve the icon" }, { label: "Request changes" }],
-          },
-        });
-
-        assert.ok(Result.isSuccess(posted));
-        const askId = posted.success.thread?.[0]?.id ?? assert.fail("the ask was not written");
-
-        const answered = yield* message(posted.success.id, {
-          text: "Ship it.",
-          clientKey: randomUUID(),
-          attachments: [],
-          answers: { ask: askId, reply: INBOX_REPLY.CHOSE, choices: ["Approve the icon"] },
-        });
-
-        assert.equal(answered.status, HOSTED_HTTP_STATUS.OK);
-        const thread = yield* readManagerChatThread(owner, agent.id, "a1b2c3d4");
-        const said = thread.find((message) => message.authorKind === MANAGER_CHAT_AUTHOR.PERSON);
-        assert.ok(said !== undefined, JSON.stringify(thread));
+        const { said } = yield* managerChatAnswered(agentSessions);
 
         const heard = JSON.stringify(agentSessions.sent.at(-1)?.message);
 
@@ -626,6 +636,171 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         );
         assert.ok(heard.includes(`message ${said.id} in thread a1b2c3d4:`), heard);
         assert.ok(heard.includes('Answering your ask \\"App icon: sign off?\\": Chose'), heard);
+      }),
+  );
+
+  it.effect(
+    "a member's edit of their own chat answer changes its picks in place, keeps the answer it replaced, and tells the Manager both; a pick the ask never offered is refused",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+        const { owner, agent, ask, db, askId, said } = yield* managerChatAnswered(agentSessions);
+
+        const edit = (choices: readonly string[]) =>
+          ask(
+            request(chatMessagePath(said.id), owner, {
+              method: "PATCH",
+              id: agent.id,
+              body: {
+                text: "Ship it.",
+                clientKey: randomUUID(),
+                answers: { ask: askId, reply: INBOX_REPLY.CHOSE, choices },
+              },
+            }),
+          );
+
+        const changed = (choices: readonly string[]) =>
+          Effect.map(
+            edit(choices),
+            (answered) =>
+              readAnswer(managerChatEditAnswerSchema, HOSTED_HTTP_STATUS.OK, answered).changed,
+          );
+
+        assert.equal(yield* changed(["Request changes"]), true);
+        const heard = JSON.stringify(agentSessions.sent.at(-1)?.message);
+        const told = agentSessions.sent.length;
+
+        assert.equal(yield* changed(["Request changes"]), false);
+        assert.equal(agentSessions.sent.length, told, "the answer as it stands tells nothing");
+        assert.ok(heard.includes('edited their answer to \\"App icon: sign off?\\"'), heard);
+        assert.ok(heard.includes(`(message ${said.id} in thread a1b2c3d4)`), heard);
+        assert.ok(heard.includes('Before:\\nChose \\"Approve the icon\\".'), heard);
+        assert.ok(heard.includes('After:\\nChose \\"Request changes\\".'), heard);
+
+        const [row] = yield* db
+          .select({ answers: inboxMessage.answers })
+          .from(inboxMessage)
+          .where(eq(inboxMessage.id, said.inboxMessageId ?? ""));
+
+        assert.deepEqual(row?.answers?.choices, ["Request changes"]);
+        assert.deepEqual(
+          yield* edit(["Ship it anyway"]),
+          refusal(HOSTED_HTTP_STATUS.BAD_REQUEST, HOSTED_API_ERROR.INVALID_REQUEST),
+        );
+      }),
+  );
+
+  it.effect(
+    "a member edits their own answer and reply on a coding agent's Inbox item by the message's row id, and the agent hears each before and after; another account's edit of it is not found",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+        const { owner, other, agent, ask, post, message } = yield* openInbox(agentSessions);
+        const db = yield* Database;
+
+        const posted = yield* post({
+          key: "checklist",
+          title: "Ready to cut the release?",
+          body: "Check the release steps.",
+          ask: { type: INBOX_ASK.DO, steps: ["Bump the version", "Tag the commit"] },
+        });
+
+        assert.ok(Result.isSuccess(posted));
+        const itemId = posted.success.id;
+        const askId = openAskOf(posted.success);
+
+        yield* message(itemId, {
+          text: "",
+          clientKey: randomUUID(),
+          attachments: [],
+          answers: { ask: askId, reply: INBOX_REPLY.ANSWERED, steps: [0] },
+        });
+
+        yield* message(itemId, {
+          text: "Tagging after lunch.",
+          clientKey: randomUUID(),
+          attachments: [],
+        });
+
+        const rows = yield* db
+          .select({ id: inboxMessage.id, answers: inboxMessage.answers })
+          .from(inboxMessage)
+          .where(eq(inboxMessage.itemId, itemId));
+
+        const answerId = rows.find((row) => row.answers !== null)?.id ?? assert.fail("no answer");
+
+        const replyId =
+          rows.find((row) => row.answers === null && row.id !== askId)?.id ??
+          assert.fail("no reply");
+
+        const edit = (
+          messageId: string,
+          body: Readonly<Record<string, WireBoundaryInput>>,
+          bearer = owner,
+        ) =>
+          ask(
+            request(chatMessagePath(messageId), bearer, {
+              method: "PATCH",
+              id: agent.id,
+              body: { clientKey: randomUUID(), ...body },
+            }),
+          );
+
+        const heardAfter = (answered: Parameters<typeof readAnswer>[2]) =>
+          Effect.sync(() => {
+            const changed = readAnswer(
+              managerChatEditAnswerSchema,
+              HOSTED_HTTP_STATUS.OK,
+              answered,
+            );
+
+            assert.equal(changed.changed, true);
+
+            return JSON.stringify(agentSessions.sent.at(-1)?.message);
+          });
+
+        const ticked = yield* heardAfter(
+          yield* edit(answerId, {
+            text: "",
+            answers: { ask: askId, reply: INBOX_REPLY.ANSWERED, steps: [1] },
+          }),
+        );
+
+        assert.ok(
+          ticked.includes('edited their answer to \\"Ready to cut the release?\\"'),
+          ticked,
+        );
+        assert.ok(ticked.includes("(Inbox item checklist)"), ticked);
+        assert.ok(
+          ticked.includes("Before:\\nTicked 1 of 2 steps.\\n\\n- [x] Bump the version"),
+          ticked,
+        );
+        assert.ok(
+          ticked.includes("After:\\nTicked 1 of 2 steps.\\n\\n- [ ] Bump the version"),
+          ticked,
+        );
+
+        const reworded = yield* heardAfter(yield* edit(replyId, { text: "Tagging now." }));
+
+        assert.ok(
+          reworded.includes('edited their reply on \\"Ready to cut the release?\\"'),
+          reworded,
+        );
+        assert.ok(
+          reworded.includes("Before:\\nTagging after lunch.\\n\\nAfter:\\nTagging now."),
+          reworded,
+        );
+        assert.deepEqual(
+          yield* edit(answerId, { text: "Mine now." }, other),
+          refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND),
+        );
+
+        const [answer] = yield* db
+          .select({ answers: inboxMessage.answers })
+          .from(inboxMessage)
+          .where(eq(inboxMessage.id, answerId));
+
+        assert.deepEqual(answer?.answers?.steps, [1]);
       }),
   );
 
@@ -725,8 +900,8 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           [HOSTED_HTTP_STATUS.OK, HOSTED_HTTP_STATUS.OK, HOSTED_HTTP_STATUS.BAD_REQUEST],
         );
 
-        const heard = (yield* transcript()).lines.filter(
-          (line) => line !== undefined && line.includes("Keep it short."),
+        const heard = (yield* transcript()).lines.filter((line) =>
+          line?.includes("Keep it short."),
         );
 
         assert.equal(heard.length, 1, JSON.stringify(heard));

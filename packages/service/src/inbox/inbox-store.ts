@@ -3951,6 +3951,216 @@ function sameMessage(
   );
 }
 
+const ASK_MESSAGE = alias(inboxMessage, "ask_message");
+
+const OwnMessageSchema = Schema.Struct({
+  name: Schema.NullOr(Schema.String),
+  text: Schema.String,
+  answers: Schema.NullOr(inboxAnswersSchema),
+  ask: Schema.NullOr(inboxReadAskSchema),
+  title: Schema.String,
+  key: Schema.String,
+  chatId: Schema.NullOr(Schema.String),
+  threadRoot: Schema.NullOr(Schema.String),
+  editedAt: Schema.NullOr(InstantColumnSchema),
+  files: Schema.Array(FileRowSchema),
+});
+
+const findOwnMessage = SqlSchema.findOneOption({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    agentId: Schema.String,
+    messageId: Schema.String,
+  }),
+  Result: OwnMessageSchema,
+  execute: ({ userId, agentId, messageId }) =>
+    Database.use((db) =>
+      db
+        .select({
+          name: user.name,
+          text: inboxMessage.text,
+          answers: inboxMessage.answers,
+          ask: ASK_MESSAGE.ask,
+          title: inboxItem.title,
+          key: inboxItem.key,
+          chatId: inboxMessage.chatId,
+          threadRoot: inboxMessage.threadRoot,
+          editedAt: inboxMessage.editedAt,
+          files: sql<unknown>`${MESSAGE_FILES}`,
+        })
+        .from(inboxMessage)
+        .innerJoin(inboxItem, eq(inboxItem.id, inboxMessage.itemId))
+        .leftJoin(user, eq(user.id, inboxMessage.userId))
+        .leftJoin(
+          ASK_MESSAGE,
+          and(
+            eq(ASK_MESSAGE.itemId, inboxMessage.itemId),
+            eq(sql`${ASK_MESSAGE.id}::text`, sql`${inboxMessage.answers} ->> 'ask'`),
+          ),
+        )
+        .where(
+          and(
+            eq(inboxMessage.id, messageId),
+            eq(inboxMessage.author, INBOX_MESSAGE_AUTHOR.MEMBER),
+            eq(inboxMessage.userId, userId),
+            eq(inboxItem.agentId, agentId),
+            itemVisibleTo(userId),
+          ),
+        )
+        .for("update", { of: inboxMessage }),
+    ),
+});
+
+const MessageEditSchema = Schema.Struct({
+  text: Schema.String,
+  answers: Schema.NullOr(inboxAnswersSchema),
+});
+
+type InboxMessageEdit = typeof MessageEditSchema.Type;
+
+const writeMessageEdit = SqlSchema.void({
+  Request: Schema.Struct({
+    messageId: Schema.String,
+    edit: MessageEditSchema,
+    editedAt: Schema.NullOr(Schema.Date),
+  }),
+  execute: ({ messageId, edit, editedAt }) =>
+    Database.use((db) =>
+      db
+        .update(inboxMessage)
+        .set({ ...edit, editedAt })
+        .where(eq(inboxMessage.id, messageId)),
+    ),
+});
+
+const undoMessageEdit = SqlSchema.void({
+  Request: Schema.Struct({
+    messageId: Schema.String,
+    edit: MessageEditSchema,
+    editedAt: Schema.NullOr(Schema.Date),
+    undone: Schema.Date,
+  }),
+  execute: ({ messageId, edit, editedAt, undone }) =>
+    Database.use((db) =>
+      db
+        .update(inboxMessage)
+        .set({ ...edit, editedAt })
+        .where(and(eq(inboxMessage.id, messageId), eq(inboxMessage.editedAt, undone))),
+    ),
+});
+
+export const INBOX_MESSAGE_EDIT = {
+  CHANGED: "changed",
+  SAME: "same",
+  REFUSED: "refused",
+} as const;
+
+export interface InboxMessageEdited {
+  readonly outcome: typeof INBOX_MESSAGE_EDIT.CHANGED;
+  readonly messageId: string;
+  readonly before: InboxMessageEdit & { readonly editedAt: Date | null };
+  readonly after: InboxMessageEdit;
+  readonly editedAt: Date;
+  readonly ask: InboxAsk | undefined;
+  readonly name: string;
+  readonly title: string;
+  readonly key: string;
+  readonly chatId: string | null;
+  readonly threadRoot: string | null;
+}
+
+export type InboxMessageEditOutcome =
+  | InboxMessageEdited
+  | { readonly outcome: typeof INBOX_MESSAGE_EDIT.SAME }
+  | { readonly outcome: typeof INBOX_MESSAGE_EDIT.REFUSED; readonly refusal: string };
+
+function editRefusal(
+  row: typeof OwnMessageSchema.Type,
+  ask: InboxAsk | undefined,
+  text: string,
+  answers: InboxAnswers | undefined,
+): string | undefined {
+  const files = row.files.map((file) => inboxFileOfRow(file));
+
+  if (answers !== undefined && row.answers?.ask !== answers.ask) {
+    return "An answer stays on the ask it answered.";
+  }
+
+  const standing = answers ?? row.answers;
+
+  if (standing === null) {
+    return text === "" && files.length === 0 ? "A reply needs words or a file." : undefined;
+  }
+
+  return ask === undefined
+    ? "The ask is one this version does not know."
+    : inboxAnswersRefusal(ask, standing, text, files);
+}
+
+export function editInboxMessage(
+  userId: string,
+  edit: {
+    readonly agentId: string;
+    readonly messageId: string;
+    readonly text: string;
+    readonly answers?: InboxAnswers | undefined;
+  },
+): InboxStoreEffect<Option.Option<InboxMessageEditOutcome>> {
+  const { agentId, messageId, text, answers } = edit;
+
+  return Effect.flatMap(SqlClient.SqlClient, (client) =>
+    client.withTransaction(
+      Effect.gen(function* () {
+        const found = yield* findOwnMessage({ userId, agentId, messageId });
+
+        if (Option.isNone(found)) return Option.none();
+        const row = found.value;
+        const ask = row.ask === null ? undefined : knownAsk(row.ask);
+        const refusal = editRefusal(row, ask, text, answers);
+
+        if (refusal !== undefined) {
+          return Option.some({ outcome: INBOX_MESSAGE_EDIT.REFUSED, refusal } as const);
+        }
+
+        const repicked =
+          answers !== undefined && row.answers !== null && !sameAnswers(row.answers, answers);
+
+        if (!repicked && row.text === text) {
+          return Option.some({ outcome: INBOX_MESSAGE_EDIT.SAME } as const);
+        }
+
+        const now = yield* DateTime.nowAsDate;
+        const was = { text: row.text, answers: row.answers };
+
+        const after = { text, answers: repicked ? answers : row.answers };
+
+        yield* writeMessageEdit({ messageId, edit: after, editedAt: now });
+
+        return Option.some({
+          outcome: INBOX_MESSAGE_EDIT.CHANGED,
+          messageId,
+          before: { ...was, editedAt: row.editedAt },
+          after,
+          editedAt: now,
+          ask,
+          name: row.name ?? "",
+          title: row.title,
+          key: row.key,
+          chatId: row.chatId,
+          threadRoot: row.threadRoot,
+        } as const);
+      }),
+    ),
+  );
+}
+
+export function undoInboxMessageEdit(edited: InboxMessageEdited): InboxStoreEffect<void> {
+  const { messageId, before, editedAt: undone } = edited;
+  const { editedAt, ...edit } = before;
+
+  return undoMessageEdit({ messageId, edit, editedAt, undone });
+}
+
 function wroteMessage(
   itemId: string,
   messageId: string,
