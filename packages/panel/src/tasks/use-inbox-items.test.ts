@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
-import { inboxRowOf } from "@repo/features/inbox-digest";
+import { inboxItemOfRow, inboxRowOf } from "@repo/features/inbox-digest";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -29,7 +29,7 @@ import {
   withQueryClient,
   writeAppState,
 } from "../testing/copy-feedback.js";
-import { INBOX_ITEMS_REACH, useInboxItems } from "./use-inbox-items.js";
+import { INBOX_ITEMS_REACH, useInboxItems, useKeptThread } from "./use-inbox-items.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -145,5 +145,60 @@ test("a session that keeps the Inbox on the device lists the account's kept thre
       openAsks: [...onTask, ...onAgent].map((item) => inboxRowOf(item).digest.openAsks.length),
     },
     { onTask: [TASK_ITEM.id], onAgent: [AGENT_ITEM.id], openAsks: [1, 1] },
+  );
+});
+
+test("a kept thread's card draws its messages from the thread's kept message rows, in thread order", async () => {
+  fakeActPort({ [ACT_KIND.POOL_ROWS_FOLLOW]: () => heldUntilClosed(() => undefined) });
+
+  const reply = {
+    id: "f1b2c3d4-0000-4000-8000-000000000009",
+    author: INBOX_MESSAGE_AUTHOR.MEMBER,
+    member: { userId: ACCOUNT.id, name: ACCOUNT.name },
+    text: "Retry once.",
+    createdAt: 3_000,
+  };
+
+  const asked = TASK_ITEM.thread?.[0] ?? assert.fail("the asking message");
+
+  writeAppState({
+    ...signedInAs(ACCOUNT),
+    [LIVE_READ.INBOX_ITEMS]: { rows: { [INBOX_SCOPE_KIND.TASK]: {} }, stored: true },
+    [LIVE_READ.POOL_ROWS]: {
+      [POOL_KIND.INBOX_MESSAGE]: {
+        [POOL_INDEX.THREAD]: {
+          [TASK_ITEM.id]: {
+            rows: [
+              { ...reply, threadId: TASK_ITEM.id },
+              { ...asked, threadId: TASK_ITEM.id },
+            ],
+          },
+        },
+      },
+    },
+  });
+
+  const kept = inboxItemOfRow(inboxRowOf(TASK_ITEM));
+  const drawn: (InboxItem | undefined)[] = [];
+
+  function Card(): null {
+    drawn.push(useKeptThread(kept));
+
+    return null;
+  }
+
+  root = createRoot(globalThis.document.createElement("div"));
+  await act(async () => {
+    root?.render(
+      withQueryClient(
+        createElement(Fragment, null, createElement(LiveReadSubscription), createElement(Card)),
+      ),
+    );
+  });
+  await settleQueries();
+
+  assert.deepEqual(
+    drawn.at(-1)?.thread?.map((message) => message.text),
+    ["A failed email is retried as the agent sets it up.", "Retry once."],
   );
 });
