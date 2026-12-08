@@ -14,6 +14,7 @@ import { openSheetUntilClosed, openSignInSheet, webAuthSession } from "./auth-se
 import type { DeviceSeams } from "./compose-mobile.js";
 import { expoFileSystem, hostStateRootIn } from "./expo-file-system.js";
 import { expoSqliteDriver } from "./expo-sqlite-driver.js";
+import { keptFilesProtected, protectUntilFirstUnlock } from "./file-protection.js";
 import { keychainTokens } from "./keychain-tokens.js";
 import { openRelaySocket } from "./relay-socket.js";
 import { keepShareToken } from "./share-token-module.js";
@@ -112,7 +113,10 @@ export function deviceSeams(): DeviceSeams {
     tokenVault: keychainTokens,
     authSession: webAuthSession,
     keepShareToken,
-    localDatabaseDriver: expoSqliteDriver(openDatabaseSync, openDatabaseAsync, onAwayChanged),
+    localDatabaseDriver: keptFilesProtected(
+      expoSqliteDriver(openDatabaseSync, openDatabaseAsync, onAwayChanged),
+      protectUntilFirstUnlock,
+    ),
     keepLine: keepHostLine,
     renewalWindow,
   };
