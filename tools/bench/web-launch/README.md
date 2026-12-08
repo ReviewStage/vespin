@@ -46,10 +46,15 @@ pnpm --filter @repo/bench web-launch -- --tasks 3240 --agents 4831 --runs 20
   `web-launch` folder in the temporary directory by default), cleared and
   rewritten each run, so two runs at once each need their own.
 - **`--page label=<query>`:** adds to that build's page address;
-  `unset-pragmas` skips setting `page_size` and `auto_vacuum` on open, and
-  `boot=<ms>` waits that long between building the store, which starts the
-  early open of the account kept last, and relaunching it, as the panel's
-  boot does before the host asks for the store.
+  `unset-pragmas` skips setting `page_size` and `auto_vacuum` on a new
+  file; `boot=<ms>` waits that long between building the store, which starts
+  the early open of the account kept last, and relaunching it, as the
+  panel's boot does before the host asks for the store; and `blocks` times
+  the page's main thread from the store opening until the task list has not
+  changed for a second: the longest gap between two back-to-back
+  macrotasks, which is the longest task, up to the draw and up to settled,
+  and when the list settled. The probe keeps the thread busy between tasks,
+  so time the draw itself without it.
 - **`--runs`** (20) and **`--warm`** (2, not counted) set the launches.
 - **`--statements`:** prints every SQL statement of the last launch up to
   the draw, with its start, its round trip, and its rows.

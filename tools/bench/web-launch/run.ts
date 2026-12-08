@@ -51,7 +51,13 @@ interface SqlCall {
 }
 
 interface Launched {
-  readonly result?: { openMs: number; listedMs: number; tasks: number; agents: number };
+  readonly result?: {
+    openMs: number;
+    listedMs: number;
+    tasks: number;
+    agents: number;
+    blocks?: { settledMs: number; worstTaskMs: number; worstBeforeListedMs: number };
+  };
   readonly sql?: readonly SqlCall[];
   readonly failure?: string;
 }
@@ -138,6 +144,9 @@ interface Run {
   readonly statements: number;
   readonly tasks: number;
   readonly agents: number;
+  readonly settledMs: number;
+  readonly worstTaskMs: number;
+  readonly worstBeforeListedMs: number;
 }
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -378,6 +387,9 @@ function runOf(
     statements: before.length,
     tasks: launched.result.tasks,
     agents: launched.result.agents,
+    settledMs: launched.result.blocks?.settledMs ?? Number.NaN,
+    worstTaskMs: launched.result.blocks?.worstTaskMs ?? Number.NaN,
+    worstBeforeListedMs: launched.result.blocks?.worstBeforeListedMs ?? Number.NaN,
   };
 }
 
@@ -511,6 +523,9 @@ const COLUMNS = [
   ["sqlWaitedMs", "  of it, awaiting SQL"],
   ["lastSqlToListedMs", "  of it, last SQL → list drawn"],
   ["statements", "statements before the draw"],
+  ["worstBeforeListedMs", "longest main-thread task to the draw"],
+  ["worstTaskMs", "longest main-thread task to settled"],
+  ["settledMs", "store opened → list settled"],
 ] as const;
 
 say("");
@@ -518,6 +533,8 @@ say("");
 say(`${"".padEnd(36)}${builds.map((build) => `${build.label} p50 / p90`.padStart(24)).join("")}`);
 
 for (const [key, words] of COLUMNS) {
+  if (runs.every((run) => Number.isNaN(run[key]))) continue;
+
   const cells = builds.map((build) => {
     const of = runs.flatMap((run) => (run.label === build.label ? [run[key]] : []));
 

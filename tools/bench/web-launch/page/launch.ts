@@ -31,6 +31,13 @@ export interface Relaunched {
   readonly listedMs: number;
   readonly tasks: number;
   readonly agents: number;
+  readonly blocks?: Blocks;
+}
+
+export interface Blocks {
+  readonly settledMs: number;
+  readonly worstTaskMs: number;
+  readonly worstBeforeListedMs: number;
 }
 
 export interface Counts {
@@ -53,6 +60,43 @@ const toldView = Schema.decodeUnknownOption(
 
 const uuid = (prefix: number, at: number) =>
   `${String(prefix).padStart(8, "0")}-0000-4000-8000-${at.toString(16).padStart(12, "0")}`;
+
+const QUIET_MS = 1000;
+
+const SETTLE_CAP_MS = 10_000;
+
+function mainThreadGaps(now: () => number) {
+  const channel = new MessageChannel();
+  let last = now();
+  let worst = 0;
+  let running = true;
+
+  channel.port1.onmessage = () => {
+    const at = now();
+    worst = Math.max(worst, at - last);
+    last = at;
+
+    if (running) channel.port2.postMessage(undefined);
+  };
+
+  channel.port2.postMessage(undefined);
+
+  return {
+    worst: () => Math.max(worst, now() - last),
+    stop: () => {
+      running = false;
+      channel.port1.close();
+    },
+  };
+}
+
+async function quietened(changedAt: () => number, now: () => number): Promise<void> {
+  const startedAt = now();
+
+  while (now() - changedAt() < QUIET_MS && now() - startedAt < SETTLE_CAP_MS) {
+    await new Promise<void>((resolve) => setTimeout(resolve, 100));
+  }
+}
 
 const tick = Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
 
@@ -151,6 +195,7 @@ export const relaunched = (
   backend: LocalStoreBackendSeam,
   { mark, now }: Marks,
   housekeeping: Housekeeping,
+  probesBlocks = false,
 ) =>
   Effect.gen(function* () {
     const service: FakeService = accountRows(0, 0).service;
@@ -158,6 +203,7 @@ export const relaunched = (
     const poolDrawn = yield* Deferred.make<void>();
     const said = yield* Deferred.make<Counts>();
     let saidAt = 0;
+    let changedAt = 0;
     const opened = yield* pooled(backend, Deferred.await(poolDrawn));
     const { copy, pool } = opened;
 
@@ -166,7 +212,10 @@ export const relaunched = (
       now: () => 0,
       createId: () => crypto.randomUUID(),
       emit: (kind: GatewayEventKind, payload: WireValue) => {
-        if (kind !== GATEWAY_EVENT.TASKS_CHANGED || saidAt !== 0) return;
+        if (kind !== GATEWAY_EVENT.TASKS_CHANGED) return;
+        changedAt = now();
+
+        if (saidAt !== 0) return;
         const view = Option.getOrUndefined(toldView(payload));
 
         if (view?.listed !== true) return;
@@ -229,16 +278,28 @@ export const relaunched = (
       ),
     );
     mark("launch.store.opening");
+    const gaps = probesBlocks ? mainThreadGaps(now) : undefined;
     const startedAt = now();
     yield* storeOpened(opened, housekeeping === HOUSEKEEPING.EARLY ? Effect.void : tasks.listLaid);
     const openedAt = now();
     mark("launch.store.opened");
     yield* tasks.open;
     const counts = yield* Deferred.await(said);
+    const worstBeforeListedMs = gaps?.worst() ?? 0;
 
-    return {
+    if (gaps !== undefined) yield* Effect.promise(() => quietened(() => changedAt, now));
+    gaps?.stop();
+
+    const timed: Relaunched = {
       openMs: openedAt - startedAt,
       listedMs: saidAt - openedAt,
       ...counts,
+    };
+
+    if (gaps === undefined) return timed;
+
+    return {
+      ...timed,
+      blocks: { settledMs: changedAt - openedAt, worstTaskMs: gaps.worst(), worstBeforeListedMs },
     } satisfies Relaunched;
   });
