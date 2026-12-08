@@ -60,7 +60,7 @@ function HowToLine(): React.JSX.Element {
       <OutsideLink href={SLACK_CONFIG_TOKEN_APPS_URL} open={openLink}>
         {WORDS.OPEN}
       </OutsideLink>{" "}
-      under Your App Configuration Tokens. Slack advises not sharing them.
+      under Your App Configuration Tokens.
     </>
   );
 }
