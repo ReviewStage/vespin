@@ -3,7 +3,7 @@ import { Schema as EffectSchema } from "effect";
 import { wireUuidSchema } from "./service-wire.js";
 import { workspaceIdSchema } from "./task-wire.js";
 
-export const SLACK_MANAGER_APP_STANDING = {
+const SLACK_MANAGER_APP_STANDING = {
   CREATED: "created",
   INSTALLED: "installed",
 } as const;
@@ -22,8 +22,6 @@ export const slackManagerAppCreateRequestSchema = EffectSchema.Struct({
   workspaceId: workspaceIdSchema,
   agentId: wireUuidSchema,
 });
-
-export type SlackManagerAppCreateRequest = typeof slackManagerAppCreateRequestSchema.Type;
 
 const slackManagerAppSummarySchema = EffectSchema.Struct({
   appId: EffectSchema.String,

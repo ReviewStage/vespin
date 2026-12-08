@@ -19,7 +19,7 @@ import { slackManagerAppProcedures } from "./slack-manager-app-procedures.js";
 
 const ORIGIN = "https://app.test";
 const RING = `1:${Buffer.alloc(32, 3).toString("base64")}`;
-const ACCESS_TOKEN = "xoxe.xoxp-config-access-fixture-0000";
+const ACCESS_TOKEN = "config-access-fixture-token";
 const CLIENT_SECRET = "client-secret-fixture";
 const SIGNING_SECRET = "signing-secret-fixture";
 const TEAM_ID = "T0001";
@@ -109,7 +109,7 @@ const openManagerWithToken = (slack: Layer.Layer<HttpClient.HttpClient>) =>
       organizationId: workspaceId,
       userId,
       accessToken: Redacted.make(ACCESS_TOKEN),
-      refreshToken: Redacted.make("xoxe-config-refresh-fixture-0000"),
+      refreshToken: Redacted.make("config-refresh-fixture-token"),
       accessTokenExpiresAt: new Date(Date.UTC(2100, 0, 1)),
     });
 
