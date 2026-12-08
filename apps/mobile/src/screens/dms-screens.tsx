@@ -341,7 +341,8 @@ function useAgentsListReady(shows: ListShows): void {
 
   const { data: kept = false } = useQuery({
     ...appStateQuery,
-    select: (state) => taskListStanding(state.tasks) === HELD_STANDING.KEPT,
+    select: (state) =>
+      state.tasks.listKept === true || taskListStanding(state.tasks) === HELD_STANDING.KEPT,
   });
 
   useAppReadyCount(
