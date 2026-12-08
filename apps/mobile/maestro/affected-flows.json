@@ -226,6 +226,7 @@
     {
       "paths": [
         "apps/mobile/src/tab-stack.tsx",
+        "apps/mobile/src/kept-places.tsx",
         "apps/mobile/src/app/(app)/(tabs)/_layout.tsx",
         "apps/mobile/src/app/(app)/index.tsx",
         "apps/mobile/maestro/tab-bar-conversation.yaml",
