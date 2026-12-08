@@ -515,11 +515,18 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
           return { sandbox: openedOf(instance, info), created: false };
         }
 
-        if (putAway === PUT_AWAY.PAUSE && instance.resume !== undefined) {
-          const sandbox = yield* resumedOf(instance);
+        const resumed =
+          putAway === PUT_AWAY.PAUSE && instance.resume !== undefined && info.status !== "error"
+            ? yield* resumedOf(instance).pipe(
+                Effect.map(Option.some),
+                Effect.catchIf(isGone, () => Effect.succeed(Option.none())),
+              )
+            : Option.none();
+
+        if (Option.isSome(resumed)) {
           yield* staleSecretsSwept(instance);
 
-          return { sandbox, created: false };
+          return { sandbox: resumed.value, created: false };
         }
 
         yield* deleted(instance.instanceId);
