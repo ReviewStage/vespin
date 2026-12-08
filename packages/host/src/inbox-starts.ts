@@ -172,7 +172,14 @@ export function inboxStarts(dependencies: InboxStartsDependencies): InboxStarts 
       const sent = Effect.andThen(stood, dependencies.send({ ...request, id: input.clientKey }));
 
       return Effect.map(sent, (answer) => {
-        if (!("failure" in answer)) return { answer, txid: answer.txid, taken: START_LANDED };
+        if (!("failure" in answer)) {
+          return {
+            answer,
+            txid: answer.txid,
+            taken: START_LANDED,
+            carried: dependencies.confirm(answer.txid),
+          };
+        }
 
         const taken = { sent: startRow(input, answer) };
 

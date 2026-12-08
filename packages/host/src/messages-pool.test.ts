@@ -35,7 +35,7 @@ import {
 } from "@repo/sync";
 import { nodeKeptCollections } from "@repo/sync/testing";
 import { createLiveQueryCollection, eq, isNull } from "@tanstack/db";
-import { Duration, Effect, Exit, Fiber, Option, Queue, Schema, Scope } from "effect";
+import { Deferred, Duration, Effect, Exit, Fiber, Option, Queue, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import type { AppPoolRows, AppPoolThreads } from "./app-state.js";
 import { inboxStarts } from "./inbox-starts.js";
@@ -1402,6 +1402,7 @@ function startsOn(
   on: () => boolean,
   answers: Queue.Queue<AgentInboxMessagedView>,
   chosen: (string | undefined)[],
+  confirm: () => Effect.Effect<void> = () => Effect.void,
 ) {
   return inboxStarts({
     pool: follow.pool,
@@ -1410,7 +1411,7 @@ function startsOn(
         Effect.sync(() => chosen.push(request.id)),
         Queue.take(answers),
       ),
-    confirm: () => Effect.void,
+    confirm,
     tell: () => undefined,
     now: () => 100,
     on,
@@ -1475,6 +1476,37 @@ it.effect(
       );
       yield* follow.close;
     }),
+);
+
+it.effect("a thread start the service took stays in the outbox until its new item is held", () =>
+  Effect.gen(function* () {
+    const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
+    const outbox = yield* outboxOf(follow);
+    const answers = yield* Queue.unbounded<AgentInboxMessagedView>();
+    const confirming = yield* Deferred.make<void>();
+    const held = yield* Deferred.make<void>();
+
+    const starts = startsOn(
+      follow,
+      () => true,
+      answers,
+      [],
+      () => Effect.andThen(Deferred.succeed(confirming, undefined), Deferred.await(held)),
+    );
+
+    yield* Queue.offer(answers, { item: ITEM });
+    const started = yield* Effect.forkChild(starts.start(START));
+    yield* Deferred.await(confirming);
+    yield* Effect.yieldNow;
+    const standing = follow.pool.row(MESSAGE, REPLY_KEY);
+
+    yield* Deferred.succeed(held, undefined);
+    yield* outbox((rows) => rows.length === 0);
+    yield* Fiber.join(started);
+
+    assert.deepEqual(standing?.startedFrom, { itemId: "item-a", taskId: null });
+    yield* follow.close;
+  }),
 );
 
 it.effect(
