@@ -611,7 +611,11 @@ function confirmersOf<Row extends object, Change>(
       },
     };
 
-    return Effect.as(Effect.andThen(loadedFromDisk(rows, keys), earlier), [standIn]);
+    return Effect.map(Effect.andThen(loadedFromDisk(rows, keys), earlier), () => {
+      const since = holdersOf(rows.reads, keys);
+
+      return since.length > 0 ? since : [standIn];
+    });
   });
 }
 
@@ -1868,9 +1872,7 @@ function written<Row extends object, Change, Input, Answer>(
         if (taken !== undefined) {
           yield* takenInPlace(rows, yield* confirmersOf(rows, keys, Effect.void), keys, taken);
         }
-
-        yield* drop;
-      });
+      }).pipe(Effect.ensuring(drop));
 
     const answeredAhead = Effect.scoped(
       Effect.gen(function* () {
