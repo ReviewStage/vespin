@@ -48,6 +48,7 @@ export interface MemoryRefusal {
 export interface MemorySandboxRecord {
   readonly name: string;
   status: SandboxStatus;
+  failed?: boolean;
   running: string;
   tags: Readonly<Record<string, string>>;
   snapshotId: string | undefined;
@@ -190,6 +191,12 @@ function snapshotMissing(): Error {
 function upCount(state: MemorySandboxState): number {
   return [...state.sandboxes.values()].filter((each) => each.status === SANDBOX_STATUS.RUNNING)
     .length;
+}
+
+function infoStatusOf(record: MemorySandboxRecord): InstanceInfo["status"] {
+  if (record.failed === true) return "error";
+
+  return record.status === SANDBOX_STATUS.STOPPED ? "stopped" : "running";
 }
 
 function counter(prefix: string): () => string {
@@ -652,7 +659,7 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
     return {
       id: record.name,
       provider: MEMORY_PROVIDER,
-      status: record.status === SANDBOX_STATUS.STOPPED ? "stopped" : "running",
+      status: infoStatusOf(record),
       createdAt: new Date(record.createdAt),
       timeout: record.expiresAt === undefined ? 0 : record.expiresAt - record.createdAt,
       metadata: { ...record.tags },
