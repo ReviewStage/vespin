@@ -6,6 +6,13 @@ export const HOST_INSTALL_PATH = {
   STATE: [".local", "state", "vespin-host"],
 } as const;
 
+export const HOST_SMOLVM = {
+  FOLDER: "smolvm",
+  BINARY: "smolvm-bin",
+  LIB: "lib",
+  AGENT_ROOTFS: "agent-rootfs.tar",
+} as const;
+
 export const HOST_TARGET = {
   LINUX_X64: "linux-x64",
   LINUX_ARM64: "linux-arm64",

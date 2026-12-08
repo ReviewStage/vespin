@@ -337,6 +337,7 @@ export const deviceSync = defineSyncTable(device, {
     device.cursorSdk,
     device.capabilities,
     device.setupFailure,
+    device.vmsUnavailable,
     device.updateFailure,
     device.secretHash,
     device.lastSeenAt,

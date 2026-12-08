@@ -16,6 +16,7 @@ import type {
   DeviceMachine,
   DevicePlatform,
   DeviceSetup,
+  DeviceVmsUnavailable,
   HostUpdate,
 } from "./device-agent-wire.js";
 import { DEVICE_AGENT_REQUEST_KIND } from "./device-agent-wire.js";
@@ -65,6 +66,7 @@ export interface DeviceAgentDevice extends DeviceMachine {
   readonly capabilities: readonly DeviceCapability[];
   readonly setup?: DeviceSetup | undefined;
   readonly setupFailure?: string | undefined;
+  readonly vmsUnavailable?: DeviceVmsUnavailable | undefined;
 }
 
 type DeclaredBy<Procedure extends AnyProcedureContract> = keyof Procedure["~orpc"]["errorMap"] &
@@ -176,7 +178,15 @@ export class HostedDeviceAgentClient {
     deviceId: string,
     device: DeviceAgentDevice,
   ): Effect.Effect<boolean, never, HttpClient.HttpClient> {
-    const { codexExecutable, cursorSdk, capabilities, setup, setupFailure, ...rest } = device;
+    const {
+      codexExecutable,
+      cursorSdk,
+      capabilities,
+      setup,
+      setupFailure,
+      vmsUnavailable,
+      ...rest
+    } = device;
 
     const input = {
       deviceId,
@@ -186,6 +196,7 @@ export class HostedDeviceAgentClient {
       ...(capabilities.length === 0 ? undefined : { capabilities }),
       ...(setup === undefined ? undefined : { setup }),
       ...(setup === undefined || setupFailure === undefined ? undefined : { setupFailure }),
+      ...(vmsUnavailable === undefined ? undefined : { vmsUnavailable }),
     };
 
     return Effect.map(
