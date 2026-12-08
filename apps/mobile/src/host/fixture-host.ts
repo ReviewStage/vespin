@@ -105,6 +105,7 @@ import {
   STREAMED_AGENT_ID,
   savedMemoriesAppState,
   streamedTurnAppState,
+  type ThreadReminder,
   type ThreadReminders,
   type ThreadResolves,
   type TopLanding,
@@ -1286,10 +1287,11 @@ function laterPutId(state: Pick<AppStateStore, "snapshot" | "taskList" | "update
   return `6a1b2c3d-4e5f-4a6b-8c7d-${n.toString(16).padStart(12, "0")}`;
 }
 
-function letThreadReminderGo(
+function keepThreadReminderOn(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
   held: KeptLater,
   id: string,
+  until: number | null,
 ): void {
   const subject = held.find((row) => row.id === id)?.subject;
   const chatId = subject !== undefined && "chatId" in subject ? subject.chatId : null;
@@ -1298,7 +1300,13 @@ function letThreadReminderGo(
   if (chatId === null || reminders === undefined) return;
   THREAD_REMINDERS.set(
     state,
-    new Map([...reminders].filter(([, reminder]) => reminder.messageId !== chatId)),
+    new Map(
+      [...reminders].flatMap(([root, reminder]): [string, ThreadReminder][] => {
+        if (reminder.messageId !== chatId) return [[root, reminder]];
+
+        return until === null ? [] : [[root, { ...reminder, until }]];
+      }),
+    ),
   );
 }
 
@@ -1310,18 +1318,27 @@ function keepLater(
 
   switch (act.kind) {
     case ACT_KIND.LATER_PUT: {
-      const kept = laterPutKept(held, act.payload, laterPutId(state), Date.now());
+      const kept = laterPutKept(
+        held,
+        act.payload,
+        laterPutId(state),
+        Date.now(),
+        KEPT_CHAT.get(state) ?? NO_KEPT_CHAT,
+      );
 
       return keptLater(state, kept, laterRowOn(kept, act.payload.subject)?.id ?? "");
     }
 
-    case ACT_KIND.LATER_CHANGE:
-      if (act.payload.remindAt === null) letThreadReminderGo(state, held, act.payload.id);
+    case ACT_KIND.LATER_CHANGE: {
+      const until = act.payload.completed === true ? null : act.payload.remindAt;
+
+      if (until !== undefined) keepThreadReminderOn(state, held, act.payload.id, until);
 
       return keptLater(state, laterChangeKept(held, act.payload, Date.now()), act.payload.id);
+    }
 
     case ACT_KIND.LATER_REMOVE:
-      letThreadReminderGo(state, held, act.payload.id);
+      keepThreadReminderOn(state, held, act.payload.id, null);
 
       return keptLater(state, laterRemoveKept(held, act.payload.id), act.payload.id);
 

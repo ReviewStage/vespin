@@ -10,20 +10,17 @@ env:
 - extendedWaitUntil:
     visible: "Left before it ships.*"
     timeout: 30000
-- retry:
-    maxRetries: 1
-    commands:
-      - runFlow:
-          file: subflows/scroll-in.yaml
-          env:
-            ELEMENT: "Left before it ships.*"
-            DIRECTION: UP
-            PARTIAL: "true"
-            CLEAR: "true"
-      - waitForAnimationToEnd:
-          timeout: 5000
-      - longPressOn: "Left before it ships.*"
-      - assertVisible: "Save for later"
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "Left before it ships.*"
+      DIRECTION: UP
+      PARTIAL: "true"
+      CLEAR: "true"
+- waitForAnimationToEnd:
+    timeout: 5000
+- longPressOn: "Left before it ships.*"
+- assertVisible: "Save for later"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: later-message-menu
@@ -33,20 +30,17 @@ env:
     timeout: 5000
 - assertVisible: "Saved for later"
 - takeScreenshot: later-saved-mark
-- retry:
-    maxRetries: 1
-    commands:
-      - runFlow:
-          file: subflows/scroll-in.yaml
-          env:
-            ELEMENT: "Left before it ships.*"
-            DIRECTION: UP
-            PARTIAL: "true"
-            CLEAR: "true"
-      - waitForAnimationToEnd:
-          timeout: 5000
-      - longPressOn: "Left before it ships.*"
-      - assertVisible: "Remove from Later"
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "Left before it ships.*"
+      DIRECTION: UP
+      PARTIAL: "true"
+      CLEAR: "true"
+- waitForAnimationToEnd:
+    timeout: 5000
+- longPressOn: "Left before it ships.*"
+- assertVisible: "Remove from Later"
 - assertVisible: "Remind me about this"
 - waitForAnimationToEnd:
     timeout: 5000
@@ -55,20 +49,17 @@ env:
 - assertNotVisible: ".*wasn't.*"
 - waitForAnimationToEnd:
     timeout: 5000
-- retry:
-    maxRetries: 1
-    commands:
-      - runFlow:
-          file: subflows/scroll-in.yaml
-          env:
-            ELEMENT: "Left before it ships.*"
-            DIRECTION: UP
-            PARTIAL: "true"
-            CLEAR: "true"
-      - waitForAnimationToEnd:
-          timeout: 5000
-      - longPressOn: "Left before it ships.*"
-      - assertVisible: "Save for later"
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "Left before it ships.*"
+      DIRECTION: UP
+      PARTIAL: "true"
+      CLEAR: "true"
+- waitForAnimationToEnd:
+    timeout: 5000
+- longPressOn: "Left before it ships.*"
+- assertVisible: "Save for later"
 - runFlow:
     file: subflows/dismiss.yaml
 - launchApp:

@@ -47,20 +47,17 @@ env:
     below: "Pick a date.*"
 - waitForAnimationToEnd:
     timeout: 5000
-- retry:
-    maxRetries: 1
-    commands:
-      - runFlow:
-          file: subflows/scroll-in.yaml
-          env:
-            ELEMENT: "Left before it ships.*"
-            DIRECTION: UP
-            PARTIAL: "true"
-            CLEAR: "true"
-      - waitForAnimationToEnd:
-          timeout: 5000
-      - longPressOn: "Left before it ships.*"
-      - assertVisible: "Remind me about this"
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "Left before it ships.*"
+      DIRECTION: UP
+      PARTIAL: "true"
+      CLEAR: "true"
+- waitForAnimationToEnd:
+    timeout: 5000
+- longPressOn: "Left before it ships.*"
+- assertVisible: "Remind me about this"
 - assertVisible: "Remove from Later"
 - runFlow:
     file: subflows/dismiss.yaml

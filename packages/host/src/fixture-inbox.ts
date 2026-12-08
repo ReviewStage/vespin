@@ -3940,12 +3940,21 @@ const LATER_CHATS: ReadonlyMap<string, { readonly chat: AppManagerChat; readonly
     [AGENT.CHIEF_OF_STAFF, { chat: CHIEF_OF_STAFF_CHAT, name: CHIEF_OF_STAFF_NAME }],
   ]);
 
+type KeptChatSends = ReadonlyMap<string, readonly ManagerChatLiveMessage[]>;
+
+const NO_CHAT_SENDS: KeptChatSends = new Map();
+
 function laterChatSubject(
   chatId: string,
   agentId: string = AGENT.MANAGER,
+  sent: KeptChatSends = NO_CHAT_SENDS,
 ): LaterLiveRow["subject"] {
   const held = LATER_CHATS.get(agentId);
-  const message = held?.chat.messages.find((each) => each.id === chatId);
+
+  const message =
+    held?.chat.messages.find((each) => each.id === chatId) ??
+    sent.get(agentId)?.find((each) => each.id === chatId);
+
   const title = held?.name ?? RELEASE_MANAGER_NAME;
 
   return {
@@ -3988,9 +3997,9 @@ function laterItemSubject(itemId: string, messageId: string): LaterLiveRow["subj
   };
 }
 
-function laterSubjectRow(subject: LaterSubject): LaterLiveRow["subject"] {
+function laterSubjectRow(subject: LaterSubject, sent: KeptChatSends): LaterLiveRow["subject"] {
   return "chatId" in subject
-    ? laterChatSubject(subject.chatId, subject.agentId)
+    ? laterChatSubject(subject.chatId, subject.agentId, sent)
     : laterItemSubject(subject.itemId, subject.messageId);
 }
 
@@ -4047,6 +4056,7 @@ export function laterPutKept(
   { subject, remindAt }: LaterPutParams,
   id: string,
   now: number,
+  sent: KeptChatSends,
 ): KeptLater {
   const standing = laterRowOn(kept, subject);
 
@@ -4054,7 +4064,7 @@ export function laterPutKept(
     return kept.map((row) => (row === standing ? { ...row, remindAt, completedAt: null } : row));
 
   return [
-    { id, subject: laterSubjectRow(subject), savedAt: now, remindAt, completedAt: null },
+    { id, subject: laterSubjectRow(subject, sent), savedAt: now, remindAt, completedAt: null },
     ...kept,
   ];
 }
