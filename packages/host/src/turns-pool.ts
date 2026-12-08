@@ -185,6 +185,12 @@ export interface TurnsPool {
   >;
   readonly forget: Effect.Effect<void>;
   readonly headsStood: Effect.Effect<void>;
+  readonly kept: (agentId: string) => Effect.Effect<KeptTranscript>;
+}
+
+export interface KeptTranscript {
+  readonly messages: readonly AgentTranscriptMessage[];
+  readonly head: TranscriptHead | undefined;
 }
 
 interface Stood {
@@ -278,6 +284,31 @@ function keptHeadIds(
       yield* Effect.promise(() => query.preload());
 
       return query.toArray.map((row) => rowOf<TranscriptHeadRow, object>(row).id);
+    }),
+  );
+}
+
+function keptHeadOf(
+  collection: RowCollection<TranscriptHeadRow, string>,
+  agentId: string,
+): Effect.Effect<TranscriptHead | undefined> {
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const query = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          createLiveQueryCollection({
+            query: (q) => q.from({ head: collection }).where(({ head }) => eq(head.id, agentId)),
+            startSync: true,
+            gcTime: 0,
+          }),
+        ),
+        (made) => Effect.promise(() => made.cleanup()),
+      );
+
+      yield* Effect.promise(() => query.preload());
+      const [row] = query.toArray;
+
+      return row === undefined ? undefined : rowOf<TranscriptHeadRow, object>(row).head;
     }),
   );
 }
@@ -987,6 +1018,27 @@ export function turnsPool(
         }),
       );
 
-    return { forgetAgent, drawn, older, borrowed, forget, headsStood: Effect.asVoid(standing) };
+    const kept: TurnsPool["kept"] = (agentId) =>
+      Effect.gen(function* () {
+        const held = yield* standing;
+        const turns = yield* heldOf(held.collection, { agentId, call: OWN_TRANSCRIPT });
+        const head = yield* keptHeadOf(yield* pool.collection(TRANSCRIPT_HEAD), agentId);
+
+        const messages = turns
+          .toSorted((one, other) => one.seq - other.seq)
+          .map(({ agentId: _agentId, call: _call, ...message }) => message);
+
+        return { messages, head };
+      });
+
+    return {
+      forgetAgent,
+      drawn,
+      older,
+      borrowed,
+      forget,
+      headsStood: Effect.asVoid(standing),
+      kept,
+    };
   });
 }

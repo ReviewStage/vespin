@@ -346,6 +346,7 @@ import {
   transcriptFollows,
   windowsPage,
 } from "./transcript-follow.js";
+import { followKeptTranscript } from "./transcript-kept-follow.js";
 import type { TurnsPool } from "./turns-pool.js";
 import { sentUntilAnswered } from "./unanswered-resend.js";
 import type { WindowFocus } from "./window-focus.js";
@@ -658,20 +659,26 @@ export function composeAgents(
             key.callId === undefined
               ? queues.held(key.agentId, answers)
               : Effect.succeed(heldTranscript(answers)),
-            (held) =>
-              besidePlatform(
-                followTranscript(
-                  transcripts,
-                  key,
-                  {
-                    newest: () => asked(client.messagesNewest(key.agentId, key.callId, true)),
-                    after: (after) =>
-                      asked(client.messagesNow(key.agentId, after, key.callId, true)),
-                  },
-                  held,
-                  dependencies.drawsGaps === true,
-                ),
-              ),
+            (held) => {
+              const turns = dependencies.turns;
+              const borrowed = turns?.borrowed(key) ?? Option.none();
+
+              return turns !== undefined && Option.isSome(borrowed)
+                ? followKeptTranscript(borrowed.value, turns.kept(key.agentId), held)
+                : besidePlatform(
+                    followTranscript(
+                      transcripts,
+                      key,
+                      {
+                        newest: () => asked(client.messagesNewest(key.agentId, key.callId, true)),
+                        after: (after) =>
+                          asked(client.messagesNow(key.agentId, after, key.callId, true)),
+                      },
+                      held,
+                      dependencies.drawsGaps === true,
+                    ),
+                  );
+            },
           ),
         ),
       tell: liveTold(dependencies.kernel.emit, AGENT_FOLLOWS.AGENTS_TRANSCRIPT),

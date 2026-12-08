@@ -3153,7 +3153,7 @@ it.effect(
 );
 
 it.effect(
-  "with transcripts kept, an agent's own transcript wakes on its kept turns' read, so a move that read sees brings the newest word without a read of its own",
+  "with transcripts kept, an agent's own transcript draws its kept turns and head, and moves with them, with no read of its own",
   () =>
     Effect.gen(function* () {
       const pool = yield* entityPool();
@@ -3168,12 +3168,15 @@ it.effect(
 
       const harness = yield* subject({ pool, turns });
       read.serve(AGENT_ID, [windowRow(AGENT_ID, 1)]);
-      harness.pageNewest(newestPage("1:0", "Reading the invites."));
-      harness.pageNow(pageNow("1:0", { holds: false }));
+      read.head(AGENT_ID, { status: AGENT_STATUS.RUNNING, title: "Teammate invitations" });
       yield* harness.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
       yield* settled;
 
-      harness.pageNow(pageNow("1:0", { holds: false, status: AGENT_STATUS.COMPLETED }));
+      const opened = harness.held().at(-1);
+      assert.equal(opened?.word?.title, "Teammate invitations");
+      assert.equal(opened?.messages.length, 1);
+
+      read.head(AGENT_ID, { status: AGENT_STATUS.COMPLETED, title: "Teammate invitations" });
       read.turn(AGENT_ID, AGENT_STATUS.COMPLETED);
       yield* TestClock.adjust("1 second");
       yield* settled;

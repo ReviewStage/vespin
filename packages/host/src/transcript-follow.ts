@@ -689,7 +689,13 @@ function forgetCursor(held: HeldTranscript): Effect.Effect<void> {
   });
 }
 
-function letGo(held: HeldTranscript): Effect.Effect<void> {
+export function heldUnanswered(held: HeldTranscript, cause: FailureFacts): Effect.Effect<void> {
+  return Effect.suspend(() =>
+    held.redrawn(toldTranscript(held.rows(), unansweredPage(cause), undefined, undefined, false)),
+  );
+}
+
+export function letGo(held: HeldTranscript): Effect.Effect<void> {
   return Effect.suspend(() => {
     const rows = held.rows();
 
