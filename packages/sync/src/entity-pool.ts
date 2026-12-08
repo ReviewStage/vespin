@@ -14,7 +14,7 @@ import {
   Semaphore,
   Stream,
 } from "effect";
-import { type Ephemeral, keptOf } from "./read-keeping.js";
+import { type Ephemeral, ephemeral, keptOf, NOT_KEPT } from "./read-keeping.js";
 import {
   type CollectionMark,
   type KeepCollection,
@@ -505,6 +505,49 @@ function holdersOf<Row, Change>(
   return [...reads].filter(
     (holding) => holding !== except && keys.some((key) => shows(holding, key)),
   );
+}
+
+function confirmersOf<Row extends object, Change>(
+  rows: KindRows<Row, Change>,
+  keys: readonly string[],
+): Effect.Effect<readonly Holding<Row, Change>[]> {
+  return Effect.gen(function* () {
+    const holders = holdersOf(rows.reads, keys);
+
+    if (holders.length > 0 || !rows.synced.kept) return holders;
+    const missing = keys.filter((key) => rows.synced.row(key) === undefined);
+
+    if (missing.length > 0) {
+      const collection = rows.synced.collection;
+
+      const loaded = yield* keptRowsIn(rows, () =>
+        createLiveQueryCollection({
+          query: (q) => q.from({ row: collection }),
+          startSync: true,
+          gcTime: 0,
+        }),
+      );
+
+      rows.synced.adopt(missing.flatMap((key) => loaded.get(key) ?? []));
+    }
+
+    return [
+      {
+        read: {
+          redraw: () => Effect.void,
+          confirmation: () => undefined,
+          kept: ephemeral(NOT_KEPT.POOL),
+          owns: true,
+        },
+        held: new Set(),
+        adopted: new Set(),
+        reported: new Map(),
+        reportsWhole: true,
+        unreported: new Set(),
+        showsAll: true,
+      },
+    ];
+  });
 }
 
 function redrawn<Row, Change>(
@@ -1650,7 +1693,7 @@ function written<Row extends object, Change, Input, Answer>(
           if (kept.settled === true) return Effect.void;
 
           yield* Effect.forEach(
-            holdersOf(rows.reads, keys),
+            yield* confirmersOf(rows, keys),
             (holding) =>
               confirmedOn(
                 rows,
