@@ -1,9 +1,9 @@
 ---
 title: "Workspace"
-description: "vespin workspace, env, github, repo, setup, slack, sentry, integrations, keys, preferences, and models"
+description: "vespin workspace, env, github, repo, setup, slack, sentry, integrations, keys, preferences, models, and skills"
 ---
 
-Manage workspaces and members, environment variables, GitHub, repositories, cloud setup, Slack, Sentry, integrations, keys, and models. Every command also takes the global flags `--json`, `-q`, `-w`, and `--url`, described in [CLI](/cli#scripts-and-coding-agents).
+Manage workspaces and members, environment variables, GitHub, repositories, cloud setup, Slack, Sentry, integrations, keys, models, and skills. Every command also takes the global flags `--json`, `-q`, `-w`, and `--url`, described in [CLI](/cli#scripts-and-coding-agents).
 
 ## vespin workspace list
 
@@ -491,6 +491,23 @@ vespin repo ls acme/app
 vespin repo ls acme/app src -r
 ```
 
+## vespin repo skills
+
+List the skills an agent may load by name: the repository's, then your installed ones
+
+```sh
+vespin repo skills [flags] <repository>
+```
+
+| Argument or flag | What it does |
+| --- | --- |
+| `repository string` | The GitHub repository, owner/name |
+
+```sh
+# The skills offered for that repository
+vespin repo skills acme/app
+```
+
 ## vespin repo issue
 
 Print the title, state, and link of an issue or pull request of a repository
@@ -758,6 +775,83 @@ vespin models
 
 # The model ids alone
 vespin models -q
+```
+
+## vespin skills list
+
+List the skills installed for your agents: the workspace's, then yours
+
+```sh
+vespin skills list [flags]
+```
+
+```sh
+# Every skill here
+vespin skills list
+```
+
+## vespin skills view
+
+Print a skill's `SKILL.md` and list its files
+
+```sh
+vespin skills view [flags] <skill>
+```
+
+| Argument or flag | What it does |
+| --- | --- |
+| `skill string` | The skill, by its id or its name |
+
+```sh
+# Read it
+vespin skills view frontend-design
+```
+
+## vespin skills install
+
+Install skills from GitHub or a skill's text, after previewing them
+
+```sh
+vespin skills install [flags] <source>
+```
+
+| Argument or flag | What it does |
+| --- | --- |
+| `source string` | A GitHub repository (owner/name or its address), a link to one of its folders, an `npx skills add` line, or - for a skill's text on stdin |
+| `--preview` | Print what would be installed, and install nothing |
+| `--scope choice` | personal (yours alone) or workspace (every member's agents) (choices: personal, workspace) |
+| `--skill string` | From a repository, a skill to install by name; repeat it for several. Defaults to the ones the source names, or the one there is |
+| `--name string` | For a skill's text, the name to install it by |
+| `--description string` | For a skill's text, the description to install it by |
+| `--yes` | Install without asking |
+
+```sh
+# List the skills a repository holds
+vespin skills install anthropics/skills --preview
+
+# Install one of them for you alone
+vespin skills install anthropics/skills --skill frontend-design --yes
+
+# Install a skill's text for the workspace
+vespin skills install - --scope workspace --yes < SKILL.md
+```
+
+## vespin skills remove
+
+Remove an installed skill and its files
+
+```sh
+vespin skills remove [flags] <skill>
+```
+
+| Argument or flag | What it does |
+| --- | --- |
+| `skill string` | The skill, by its id or its name |
+| `--yes` | Remove without asking |
+
+```sh
+# Asks first
+vespin skills remove frontend-design
 ```
 
 ## vespin integrations list

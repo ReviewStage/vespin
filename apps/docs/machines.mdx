@@ -9,13 +9,13 @@ You manage your machines in **Settings › Machines**.
 
 ## Choose where an agent runs
 
-When you start an agent, the **Machine** chip in the message box picks where it runs: **Cloud**, or one of your machines that's online. An agent stays on the machine it started on.
+When you start an agent, the **Machine** chip in the message box picks where it runs: **Cloud**, one of your machines that's online, or a teammate's Mac. An agent stays on the machine it started on.
 
 Only your own agents run on your machines. A teammate can still start an agent on your Mac. It is yours: it runs on your Mac's sign-ins and is listed with you as its starter. Your Mac takes them while it's online and **Run agents here when picked** is on, as it takes your own. A teammate's agent can also send terminal commands to your Mac, as [Terminal commands](#terminal-commands) explains.
 
 ## This Mac
 
-In the Mac app, turn on **Run agents on this Mac** to run agents on the Mac you're using. Agents won't start until you allow Vespin in **System Settings › General › Login Items**. Turning it off stops any agent running there.
+In the Mac app, turn on **Run agents here when picked** under **This Mac** to run agents on the Mac you're using. Agents won't start until you allow Vespin in **System Settings › General › Login Items**. Turning it off pauses new agents there.
 
 ## Add a machine
 
@@ -78,7 +78,7 @@ Commands from a teammate's agent reach your Mac too. That happens when you're as
 
 ## Remove a machine
 
-Choose **Remove** from a machine's **⋯** menu. Vespin stops sending it agents and uninstalls itself from the machine. Agent folders stay in `~/.vespin/agents`, and tasks and transcripts stay in Vespin. If the machine is offline, it uninstalls the next time it comes online.
+Click **Remove** in the machine's settings. Vespin stops sending it agents and uninstalls itself from the machine. Agent folders stay in `~/.vespin/agents`, and tasks and transcripts stay in Vespin. If the machine is offline, it uninstalls the next time it comes online.
 
 You can also run `~/.local/bin/vespin-host uninstall` on the machine. That deletes the agent folders too, unless you add `--keep-agents`.
 

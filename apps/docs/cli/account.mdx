@@ -1,9 +1,9 @@
 ---
 title: "Account and install"
-description: "vespin login, logout, whoami, version, and update"
+description: "vespin login, logout, whoami, feedback, version, and update"
 ---
 
-Sign in, check who you are, and keep the CLI current. Every command also takes the global flags `--json`, `-q`, `-w`, and `--url`, described in [CLI](/cli#scripts-and-coding-agents).
+Sign in, check who you are, send feedback, and keep the CLI current. Every command also takes the global flags `--json`, `-q`, `-w`, and `--url`, described in [CLI](/cli#scripts-and-coding-agents).
 
 ## vespin login
 
@@ -52,6 +52,24 @@ vespin whoami
 
 # The same, as JSON for a script
 vespin whoami --json
+```
+
+## vespin feedback
+
+Send feedback on Vespin to the people who make it.
+
+```sh
+vespin feedback [flags] [<text...>]
+```
+
+| Argument or flag | What it does |
+| --- | --- |
+| `text... string` | What was awkward, confusing, or missing, in plain words (optional) |
+| `--input, -F string` | The note, from a file or - for stdin, in place of words |
+
+```sh
+# Send a note
+vespin feedback "task list cannot filter by assignee."
 ```
 
 ## vespin update
