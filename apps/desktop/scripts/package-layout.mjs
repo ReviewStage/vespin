@@ -43,6 +43,11 @@ export const BUNDLED_HOST = {
   launcherPath: "MacOS/vespin-host",
   nodePath: "Helpers/node",
   libPath: "host/lib",
+  smolvm: {
+    path: "host/smolvm",
+    binary: "smolvm-bin",
+    data: [".tar", ".zst"],
+  },
   plistPath: "Library/LaunchAgents/dev.vespin.host.plist",
 };
 

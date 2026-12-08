@@ -2,7 +2,11 @@ import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
 import { HOSTED_SERVICE_PATH } from "@repo/features";
 import { DEVICE_BEAT } from "@repo/features/agent-wire";
-import { DEVICE_AGENT_LINE_KIND, DEVICE_ARCH } from "@repo/features/device-agent-wire";
+import {
+  DEVICE_AGENT_LINE_KIND,
+  DEVICE_ARCH,
+  DEVICE_VMS_UNAVAILABLE,
+} from "@repo/features/device-agent-wire";
 import {
   HOST_PAIRING_POLL_STATUS,
   HOST_WIRE,
@@ -202,6 +206,7 @@ describe("a host's daemon", () => {
           device: DEVICE,
           version: VERSION,
           platform: platformOn(FRA_01, stateRoot),
+          vms: Effect.succeed(DEVICE_VMS_UNAVAILABLE.NO_KVM),
         }).pipe(Effect.provide(Layer.merge(layer, http.layer)), Effect.forkScoped);
 
         yield* settled(() => spawner.spawned.some(isRunner));

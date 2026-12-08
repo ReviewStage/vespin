@@ -15,6 +15,7 @@ cd "$APP_REPO_ROOT"
 
 if [[ $(uname -s) == Darwin ]]; then
     pnpm install --frozen-lockfile
+    pnpm --filter @repo/host-daemon smolvm
 else
     ELECTRON_SKIP_BINARY_DOWNLOAD=1 pnpm install --frozen-lockfile
 fi
