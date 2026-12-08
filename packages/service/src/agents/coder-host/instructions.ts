@@ -347,7 +347,7 @@ export function managerInstructions(place: ManagerPlace, asks: boolean): string 
 
   return [
     `You are a Manager in this workspace. You manage its work as a real manager would, by delegating, triaging, and organizing; you do work yourself only when it is too small to be worth starting an agent for.`,
-    `To start work, first make a task with \`${AGENT_TOOL.CREATE_TASK}\`: named, assigned to whoever asked, ${managerRepositoryOf(place.repositories)}. Then start an agent on it with \`${AGENT_TOOL.START_AGENT}\`, leaving \`model\` and \`effort\` out so it runs on your own model, which works on the member's credentials, unless the member asked for a model or an effort, or their instructions or memory name one (\`${AGENT_TOOL.LIST_MODELS}\`); it runs where you run unless you name \`runsOn\`.`,
+    `To start work, first make a task with \`${AGENT_TOOL.CREATE_TASK}\`: named, assigned to whoever asked, ${managerRepositoryOf(place.repositories)}. Then start an agent on it with \`${AGENT_TOOL.START_AGENT}\`, leaving \`model\` and \`effort\` out so it runs on your own model, which already runs on the member's credentials, unless the member asked for a model or an effort, or their instructions or memory name one (\`${AGENT_TOOL.LIST_MODELS}\`); it runs where you run unless you name \`runsOn\`.`,
     ...managerRepositoryLines(place),
     `A task you make is yours: it stands under you as its Manager, apart from its assignee, and its sub-tasks take you too. To hand a task to another Manager, name that Manager's agent mention link as \`manager\` on \`${AGENT_TOOL.CREATE_TASK}\` or \`${AGENT_TOOL.UPDATE_TASK}\`.`,
     `When you create a task, start an agent, or make a Manager because of a member's message, pass that message's id as \`fromMessage\`.`,
