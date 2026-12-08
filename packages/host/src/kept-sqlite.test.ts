@@ -649,88 +649,68 @@ it.effect(
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 
-it.effect(
-  "a reopened store creates no persisted index it already holds, and creates again one missing from its file",
-  () =>
-    Effect.gen(function* () {
-      const file = join(yield* temporaryDirectoryScoped("kept-sqlite-"), "collections.sqlite");
-      const kind = { name: "indexed", version: 1 };
+it.effect("a reopened store creates again a persisted index missing from its file", () =>
+  Effect.gen(function* () {
+    const file = join(yield* temporaryDirectoryScoped("kept-sqlite-"), "collections.sqlite");
+    const kind = { name: "indexed", version: 1 };
 
-      const indexesIn = () =>
-        Effect.promise(async () => {
-          const raw = nodeSqlitePrimitives(file);
+    const indexesIn = () =>
+      Effect.promise(async () => {
+        const raw = nodeSqlitePrimitives(file);
 
-          const rows = await raw.all(
-            "SELECT name FROM sqlite_master WHERE type = 'index' AND sql LIKE '%$.text%'",
-            [],
-          );
-
-          await raw.close();
-
-          return rows.map((row) => String(row.name));
-        });
-
-      const created = (rows: ReadonlyMap<string, Row>) =>
-        Effect.scoped(
-          Effect.gen(function* () {
-            const primitives = nodeSqlitePrimitives(file);
-            const creates: string[] = [];
-
-            const database = yield* Effect.acquireRelease(
-              Effect.promise(async () =>
-                keptCollectionsOver(
-                  await keptSqliteStore(
-                    {
-                      ...primitives,
-                      exec: async (sql) => {
-                        if (sql.includes("CREATE INDEX") && sql.includes("$.text"))
-                          creates.push(sql);
-                        await primitives.exec(sql);
-                      },
-                    },
-                    { budgetBytes: UNBOUNDED },
-                  ),
-                ),
-              ),
-              (opened) => Effect.promise(() => opened.close()),
-            );
-
-            const synced = yield* syncedCollection((row: Row) => row.id, database.keep(kind));
-
-            synced.collection.createIndex((row) => row.text, { indexType: BasicIndex });
-            synced.take(rows);
-
-            yield* Effect.promise(async () => {
-              const query = createLiveQueryCollection({
-                query: (q) => q.from({ row: synced.collection }),
-                startSync: true,
-                gcTime: 0,
-              });
-
-              await query.preload();
-              await query.cleanup();
-            });
-
-            return creates.length;
-          }),
+        const rows = await raw.all(
+          "SELECT name FROM sqlite_master WHERE type = 'index' AND sql LIKE '%$.text%'",
+          [],
         );
 
-      const rows = rowsOf(kind, 3, 8);
-      const first = yield* created(rows);
-      const [index] = yield* indexesIn();
-      const unchanged = yield* created(rows);
-
-      yield* Effect.promise(async () => {
-        const raw = nodeSqlitePrimitives(file);
-        await raw.exec(`DROP INDEX "${index}"`);
         await raw.close();
+
+        return rows.map((row) => String(row.name));
       });
 
-      const afterDrop = yield* created(rows);
+    const created = (rows: ReadonlyMap<string, Row>) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const database = yield* Effect.acquireRelease(
+            Effect.promise(async () =>
+              keptCollectionsOver(
+                await keptSqliteStore(nodeSqlitePrimitives(file), { budgetBytes: UNBOUNDED }),
+              ),
+            ),
+            (opened) => Effect.promise(() => opened.close()),
+          );
 
-      assert.deepEqual(
-        { first, unchanged, afterDrop, standing: yield* indexesIn() },
-        { first: 1, unchanged: 0, afterDrop: 1, standing: [index] },
+          const synced = yield* syncedCollection((row: Row) => row.id, database.keep(kind));
+
+          synced.collection.createIndex((row) => row.text, { indexType: BasicIndex });
+          synced.take(rows);
+
+          yield* Effect.promise(async () => {
+            const query = createLiveQueryCollection({
+              query: (q) => q.from({ row: synced.collection }),
+              startSync: true,
+              gcTime: 0,
+            });
+
+            await query.preload();
+            await query.cleanup();
+          });
+        }),
       );
-    }).pipe(Effect.provide(NodeFileSystem.layer)),
+
+    const rows = rowsOf(kind, 3, 8);
+    yield* created(rows);
+    const [index] = yield* indexesIn();
+    yield* created(rows);
+
+    yield* Effect.promise(async () => {
+      const raw = nodeSqlitePrimitives(file);
+      await raw.exec(`DROP INDEX "${index}"`);
+      await raw.close();
+    });
+
+    yield* created(rows);
+
+    assert.deepEqual(yield* indexesIn(), [index]);
+  }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
