@@ -92,6 +92,7 @@ export interface MemorySandboxHooks {
   readonly written?: (file: SandboxFile) => void;
   readonly snapshotLeaves?: SandboxStatus;
   readonly idOf?: (label: string) => string;
+  readonly restoreKeepsSize?: boolean;
   readonly wakesOnUse?: boolean;
   readonly unseen?: (name: string) => boolean;
   readonly keepsNoSnapshots?: boolean;
@@ -687,10 +688,10 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
 
   return defineProvider<MemoryHandle>({
     name: MEMORY_PROVIDER,
-    sizes: (_config, profile) => ({
-      status: "supported",
-      nativeOptions: { vcpus: profile.vcpus },
-    }),
+    sizes: (_config, profile, options) =>
+      hooks.restoreKeepsSize === true && options?.snapshotId !== undefined
+        ? { status: "unsupported", reason: "a restore keeps its snapshot's size" }
+        : { status: "supported", nativeOptions: { vcpus: profile.vcpus } },
     methods: {
       instances: {
         create: async (_config, options) => {
