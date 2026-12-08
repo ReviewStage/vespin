@@ -1,7 +1,7 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "14d69c63-b91e-48fa-808c-b731f79fce68",
+  "id": "cea191cf-249c-48cb-9ba5-18c88cfe2f46",
   "prevIds": ["85a00395-e5f2-4fc3-ace7-7c14cd458a3e"],
   "ddl": [
     {
@@ -21791,34 +21791,6 @@
       "nameExplicit": true,
       "columns": [
         {
-          "value": "task_id",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        },
-        {
-          "value": "position",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        }
-      ],
-      "isUnique": true,
-      "where": "\"task_id\" is not null",
-      "with": "",
-      "method": "btree",
-      "concurrently": false,
-      "name": "origin_link_task_position",
-      "entityType": "indexes",
-      "schema": "public",
-      "table": "origin_link"
-    },
-    {
-      "nameExplicit": true,
-      "columns": [
-        {
           "value": "agent_id",
           "isExpression": false,
           "asc": true,
@@ -21839,34 +21811,6 @@
       "method": "btree",
       "concurrently": false,
       "name": "origin_link_agent",
-      "entityType": "indexes",
-      "schema": "public",
-      "table": "origin_link"
-    },
-    {
-      "nameExplicit": true,
-      "columns": [
-        {
-          "value": "agent_id",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        },
-        {
-          "value": "position",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        }
-      ],
-      "isUnique": true,
-      "where": "\"agent_id\" is not null",
-      "with": "",
-      "method": "btree",
-      "concurrently": false,
-      "name": "origin_link_agent_position",
       "entityType": "indexes",
       "schema": "public",
       "table": "origin_link"
@@ -21910,42 +21854,14 @@
       "nameExplicit": true,
       "columns": [
         {
-          "value": "repository",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        },
-        {
-          "value": "pull_request_number",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        },
-        {
-          "value": "position",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        }
-      ],
-      "isUnique": true,
-      "where": "\"pull_request_number\" is not null",
-      "with": "",
-      "method": "btree",
-      "concurrently": false,
-      "name": "origin_link_pull_request_position",
-      "entityType": "indexes",
-      "schema": "public",
-      "table": "origin_link"
-    },
-    {
-      "nameExplicit": true,
-      "columns": [
-        {
           "value": "inbox_message_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "subject_kind",
           "isExpression": false,
           "asc": true,
           "nullsFirst": false,
@@ -21965,34 +21881,6 @@
       "method": "btree",
       "concurrently": false,
       "name": "origin_link_message",
-      "entityType": "indexes",
-      "schema": "public",
-      "table": "origin_link"
-    },
-    {
-      "nameExplicit": true,
-      "columns": [
-        {
-          "value": "inbox_message_id",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        },
-        {
-          "value": "position",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        }
-      ],
-      "isUnique": true,
-      "where": "\"inbox_message_id\" is not null",
-      "with": "",
-      "method": "btree",
-      "concurrently": false,
-      "name": "origin_link_message_position",
       "entityType": "indexes",
       "schema": "public",
       "table": "origin_link"
@@ -22021,34 +21909,6 @@
       "method": "btree",
       "concurrently": false,
       "name": "origin_link_run",
-      "entityType": "indexes",
-      "schema": "public",
-      "table": "origin_link"
-    },
-    {
-      "nameExplicit": true,
-      "columns": [
-        {
-          "value": "automation_run_id",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        },
-        {
-          "value": "position",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        }
-      ],
-      "isUnique": true,
-      "where": "\"automation_run_id\" is not null",
-      "with": "",
-      "method": "btree",
-      "concurrently": false,
-      "name": "origin_link_run_position",
       "entityType": "indexes",
       "schema": "public",
       "table": "origin_link"

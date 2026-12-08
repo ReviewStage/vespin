@@ -126,32 +126,17 @@ export const originLink = pgTable(
     uniqueIndex("origin_link_task")
       .on(table.taskId, table.originId)
       .where(sql`${table.taskId} is not null`),
-    uniqueIndex("origin_link_task_position")
-      .on(table.taskId, table.position)
-      .where(sql`${table.taskId} is not null`),
     uniqueIndex("origin_link_agent")
       .on(table.agentId, table.originId)
-      .where(sql`${table.agentId} is not null`),
-    uniqueIndex("origin_link_agent_position")
-      .on(table.agentId, table.position)
       .where(sql`${table.agentId} is not null`),
     uniqueIndex("origin_link_pull_request")
       .on(table.repository, table.pullRequestNumber, table.originId)
       .where(sql`${table.pullRequestNumber} is not null`),
-    uniqueIndex("origin_link_pull_request_position")
-      .on(table.repository, table.pullRequestNumber, table.position)
-      .where(sql`${table.pullRequestNumber} is not null`),
     uniqueIndex("origin_link_message")
-      .on(table.inboxMessageId, table.originId)
-      .where(sql`${table.inboxMessageId} is not null`),
-    uniqueIndex("origin_link_message_position")
-      .on(table.inboxMessageId, table.position)
+      .on(table.inboxMessageId, table.subjectKind, table.originId)
       .where(sql`${table.inboxMessageId} is not null`),
     uniqueIndex("origin_link_run")
       .on(table.automationRunId, table.originId)
-      .where(sql`${table.automationRunId} is not null`),
-    uniqueIndex("origin_link_run_position")
-      .on(table.automationRunId, table.position)
       .where(sql`${table.automationRunId} is not null`),
   ],
 );

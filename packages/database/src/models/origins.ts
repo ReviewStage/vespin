@@ -1,17 +1,26 @@
-import { and, asc, eq, isNotNull, type SQL, sql } from "drizzle-orm";
-import { Effect, Schema } from "effect";
+import { and, asc, eq, exists, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import { Data, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
-import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
 import {
   ORIGIN_KIND,
   ORIGIN_LINK_HOW,
   ORIGIN_SUBJECT,
   type OriginLinkHow,
 } from "../origin-vocabulary.js";
+import { agentTable } from "../schemas/agent.js";
+import { automation, automationRun } from "../schemas/automation.js";
 import { origin, originLink } from "../schemas/origin.js";
-import { workspaceReachableBy } from "./workspace-store.js";
+import { task } from "../schemas/task.js";
+import {
+  agentReachableBy,
+  agentVisibleTo,
+  taskReachableBy,
+  workspaceReachableBy,
+} from "./workspace-store.js";
 
-type OriginsEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
+type OriginsEffect<A, E = never> = Effect.Effect<A, E | StoreFailure, DatabaseServices>;
 
 type OriginSource =
   | {
@@ -21,15 +30,19 @@ type OriginSource =
     }
   | {
       readonly kind: typeof ORIGIN_KIND.SLACK_MESSAGE;
+      readonly workspaceId: string;
       readonly channel: string;
       readonly ts: string;
     }
   | { readonly kind: typeof ORIGIN_KIND.AUTOMATION_RUN; readonly runId: string }
   | { readonly kind: typeof ORIGIN_KIND.INITIATIVE; readonly agentId: string };
 
-export type OriginSubject =
+type ReadableSubject =
   | { readonly kind: typeof ORIGIN_SUBJECT.TASK; readonly taskId: string }
-  | { readonly kind: typeof ORIGIN_SUBJECT.AGENT; readonly agentId: string }
+  | { readonly kind: typeof ORIGIN_SUBJECT.AGENT; readonly agentId: string };
+
+export type OriginSubject =
+  | ReadableSubject
   | {
       readonly kind: typeof ORIGIN_SUBJECT.PULL_REQUEST;
       readonly repository: string;
@@ -42,7 +55,6 @@ export type OriginSubject =
   | { readonly kind: typeof ORIGIN_SUBJECT.RUN; readonly runId: string };
 
 export interface NewOrigin {
-  readonly workspaceId: string;
   readonly source: OriginSource;
   readonly requesterUserId: string | null;
 }
@@ -59,6 +71,10 @@ export interface SubjectOrigin {
   readonly requesterUserId: string | null;
   readonly how: OriginLinkHow;
 }
+
+export class OriginSourceGone extends Data.TaggedError("OriginSourceGone") {}
+
+const sourceAgent = alias(agentTable, "origin_source_agent");
 
 const SourceColumnsSchema = Schema.Union([
   Schema.Struct({
@@ -116,12 +132,17 @@ function sourceColumns(source: OriginSource) {
   }
 }
 
-function sourceOf(columns: typeof SourceColumnsSchema.Type): OriginSource {
+function sourceOf(workspaceId: string, columns: typeof SourceColumnsSchema.Type): OriginSource {
   switch (columns.kind) {
     case ORIGIN_KIND.MEMBER_MESSAGE:
       return { kind: columns.kind, managerId: columns.agentId, chatId: columns.chatId };
     case ORIGIN_KIND.SLACK_MESSAGE:
-      return { kind: columns.kind, channel: columns.slackChannel, ts: columns.slackTs };
+      return {
+        kind: columns.kind,
+        workspaceId,
+        channel: columns.slackChannel,
+        ts: columns.slackTs,
+      };
     case ORIGIN_KIND.AUTOMATION_RUN:
       return { kind: columns.kind, runId: columns.automationRunId };
     case ORIGIN_KIND.INITIATIVE:
@@ -159,7 +180,7 @@ function subjectIs(subject: OriginSubject): SQL {
       return sql`${eq(originLink.repository, subject.repository.toLowerCase())} and ${eq(originLink.pullRequestNumber, subject.number)}`;
     case ORIGIN_SUBJECT.MESSAGE:
     case ORIGIN_SUBJECT.ASK:
-      return eq(originLink.inboxMessageId, subject.messageId);
+      return sql`${eq(originLink.inboxMessageId, subject.messageId)} and ${eq(originLink.subjectKind, subject.kind)}`;
     case ORIGIN_SUBJECT.RUN:
       return eq(originLink.automationRunId, subject.runId);
   }
@@ -185,7 +206,7 @@ function linkedOnce(subject: OriginSubject) {
     case ORIGIN_SUBJECT.MESSAGE:
     case ORIGIN_SUBJECT.ASK:
       return {
-        target: [originLink.inboxMessageId, originLink.originId],
+        target: [originLink.inboxMessageId, originLink.subjectKind, originLink.originId],
         where: isNotNull(originLink.inboxMessageId),
       };
     case ORIGIN_SUBJECT.RUN:
@@ -196,12 +217,12 @@ function linkedOnce(subject: OriginSubject) {
   }
 }
 
-function sameSource(workspaceId: string, source: OriginSource): SQL {
+function sameSource(source: OriginSource): SQL {
   switch (source.kind) {
     case ORIGIN_KIND.MEMBER_MESSAGE:
       return sql`${eq(origin.agentId, source.managerId)} and ${eq(origin.chatId, source.chatId)}`;
     case ORIGIN_KIND.SLACK_MESSAGE:
-      return sql`${eq(origin.organizationId, workspaceId)} and ${eq(origin.slackChannel, source.channel)} and ${eq(origin.slackTs, source.ts)}`;
+      return sql`${eq(origin.organizationId, source.workspaceId)} and ${eq(origin.slackChannel, source.channel)} and ${eq(origin.slackTs, source.ts)}`;
     case ORIGIN_KIND.AUTOMATION_RUN:
       return eq(origin.automationRunId, source.runId);
     case ORIGIN_KIND.INITIATIVE:
@@ -209,12 +230,85 @@ function sameSource(workspaceId: string, source: OriginSource): SQL {
   }
 }
 
-const insertOrigin = (written: NewOrigin) =>
+function subjectSeenBy(userId: string, subject: ReadableSubject): SQL {
+  switch (subject.kind) {
+    case ORIGIN_SUBJECT.TASK:
+      return exists(
+        queryBuilder
+          .select({ one: task.id })
+          .from(task)
+          .where(and(eq(task.id, subject.taskId), taskReachableBy(userId))),
+      );
+    case ORIGIN_SUBJECT.AGENT:
+      return exists(
+        queryBuilder
+          .select({ one: agentTable.id })
+          .from(agentTable)
+          .where(and(eq(agentTable.id, subject.agentId), agentVisibleTo(userId))),
+      );
+  }
+}
+
+function sourceReachedBy(userId: string): SQL {
+  const agentReached = exists(
+    queryBuilder
+      .select({ one: sourceAgent.id })
+      .from(sourceAgent)
+      .where(and(eq(sourceAgent.id, origin.agentId), agentReachableBy(userId, sourceAgent))),
+  );
+
+  return sql`${workspaceReachableBy(userId, origin.organizationId)} and ${or(isNull(origin.agentId), agentReached)}`;
+}
+
+const WorkspaceRowSchema = Schema.Struct({ workspaceId: Schema.String });
+
+const findAgentWorkspace = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: WorkspaceRowSchema,
+  execute: (agentId) =>
+    Database.use((db) =>
+      db
+        .select({ workspaceId: agentTable.organizationId })
+        .from(agentTable)
+        .where(eq(agentTable.id, agentId)),
+    ),
+});
+
+const findRunWorkspace = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: WorkspaceRowSchema,
+  execute: (runId) =>
+    Database.use((db) =>
+      db
+        .select({ workspaceId: automation.organizationId })
+        .from(automationRun)
+        .innerJoin(automation, eq(automation.id, automationRun.automationId))
+        .where(eq(automationRun.id, runId)),
+    ),
+});
+
+function workspaceOf(source: OriginSource): OriginsEffect<Option.Option<string>> {
+  const found = (row: Option.Option<typeof WorkspaceRowSchema.Type>) =>
+    Option.map(row, ({ workspaceId }) => workspaceId);
+
+  switch (source.kind) {
+    case ORIGIN_KIND.MEMBER_MESSAGE:
+      return Effect.map(findAgentWorkspace(source.managerId), found);
+    case ORIGIN_KIND.INITIATIVE:
+      return Effect.map(findAgentWorkspace(source.agentId), found);
+    case ORIGIN_KIND.AUTOMATION_RUN:
+      return Effect.map(findRunWorkspace(source.runId), found);
+    case ORIGIN_KIND.SLACK_MESSAGE:
+      return Effect.succeed(Option.some(source.workspaceId));
+  }
+}
+
+const insertOrigin = (written: NewOrigin, workspaceId: string) =>
   Database.use((db) =>
     db
       .insert(origin)
       .values({
-        organizationId: written.workspaceId,
+        organizationId: workspaceId,
         kind: written.source.kind,
         requesterUserId: written.requesterUserId,
         ...sourceColumns(written.source),
@@ -223,14 +317,12 @@ const insertOrigin = (written: NewOrigin) =>
       .returning({ id: origin.id }),
   );
 
-const findStandingOrigin = (written: NewOrigin) =>
+const findStandingOrigin = (source: OriginSource) =>
   Database.use((db) =>
     db
       .select({ id: origin.id })
       .from(origin)
-      .where(
-        and(eq(origin.kind, written.source.kind), sameSource(written.workspaceId, written.source)),
-      )
+      .where(and(eq(origin.kind, source.kind), sameSource(source)))
       .limit(1),
   );
 
@@ -250,7 +342,7 @@ const insertLinks = (subject: OriginSubject, named: readonly OriginNamed[]) =>
       .onConflictDoNothing(linkedOnce(subject)),
   );
 
-const findSubjectOrigins = (userId: string, subject: OriginSubject) =>
+const findSubjectOrigins = (userId: string, subject: ReadableSubject) =>
   SqlSchema.findAll({
     Request: Schema.Void,
     Result: SubjectOriginRowSchema,
@@ -273,19 +365,22 @@ const findSubjectOrigins = (userId: string, subject: OriginSubject) =>
           })
           .from(originLink)
           .innerJoin(origin, eq(origin.id, originLink.originId))
-          .where(and(subjectIs(subject), workspaceReachableBy(userId, origin.organizationId)))
-          .orderBy(asc(originLink.position)),
+          .where(and(subjectIs(subject), subjectSeenBy(userId, subject), sourceReachedBy(userId)))
+          .orderBy(asc(originLink.position), asc(originLink.createdAt), asc(originLink.id)),
       ),
   })(undefined);
 
-export function recordOrigin(written: NewOrigin): OriginsEffect<string> {
+export function recordOrigin(written: NewOrigin): OriginsEffect<string, OriginSourceGone> {
   return Effect.gen(function* () {
-    const [inserted] = yield* insertOrigin(written);
+    const workspaceId = yield* workspaceOf(written.source);
+
+    if (Option.isNone(workspaceId)) return yield* new OriginSourceGone();
+    const [inserted] = yield* insertOrigin(written, workspaceId.value);
 
     if (inserted !== undefined) return inserted.id;
-    const [standing] = yield* findStandingOrigin(written);
+    const [standing] = yield* findStandingOrigin(written.source);
 
-    if (standing === undefined) return yield* Effect.die("the conflicting origin is gone");
+    if (standing === undefined) return yield* new OriginSourceGone();
 
     return standing.id;
   });
@@ -302,9 +397,9 @@ export function linkOrigins(
 
 export function readSubjectOrigins(
   userId: string,
-  subject: OriginSubject,
+  subject: ReadableSubject,
 ): OriginsEffect<readonly SubjectOrigin[]> {
   return Effect.map(findSubjectOrigins(userId, subject), (rows) =>
-    rows.map((row) => ({ ...row, source: sourceOf(row.source) })),
+    rows.map((row) => ({ ...row, source: sourceOf(row.workspaceId, row.source) })),
   );
 }
