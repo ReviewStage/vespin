@@ -118,7 +118,7 @@ const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
 it.layer(SUITE)("messaging a coding agent", (it) => {
   it.effect(
-    "a host VM agent whose Mac went to sleep mid-turn ends on the Mac's name for its owner, and on no name for a teammate",
+    "a host VM agent is listed as having no ports, and when its Mac went to sleep mid-turn it ends on the Mac's name for its owner, and on no name for a teammate",
     () =>
       Effect.gen(function* () {
         const { owner, other, task, agent, ask } = yield* messagedAgent(fakeAgentSessions(), {
@@ -129,6 +129,16 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         const deviceId = randomUUID();
         yield* registerDevice(owner, { id: deviceId, name: "Studio Mac", ...DEVICE_LAYOUT });
 
+        const portsUnavailable = Effect.map(
+          ask(request(TASK_AGENTS, owner, { id: task.id })),
+          (answered) =>
+            readAnswer(agentListAnswerSchema, HOSTED_HTTP_STATUS.OK, answered).agents.map(
+              (each) => each.portsUnavailable,
+            ),
+        );
+
+        const inCloud = yield* portsUnavailable;
+
         yield* (yield* Database)
           .update(agentTable)
           .set({
@@ -138,6 +148,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           })
           .where(eq(agentTable.id, agent.id));
 
+        assert.deepEqual([inCloud, yield* portsUnavailable], [[undefined], [true]]);
         const stored = Option.getOrThrow(yield* readAgent(owner, agent.id));
 
         yield* settleRunnerLostTurns(

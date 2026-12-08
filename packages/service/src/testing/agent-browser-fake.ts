@@ -5,12 +5,15 @@ import {
   type CommandAsk,
   type CommandRun,
   type OpenedSandbox,
+  SANDBOX_CALL,
+  SANDBOX_CAPABILITY,
   SANDBOX_STATUS,
   type SandboxError,
   type SandboxGetOrCreate,
   type SandboxService,
   type SandboxStatus,
   SandboxUnavailable,
+  SandboxUnsupported,
 } from "@repo/sandbox";
 import { MEMORY_PROVIDER, memorySandbox, sandboxRegistryOver } from "@repo/sandbox/testing";
 import { type Cause, Effect, Layer, Option, Predicate, Queue, Ref, Schema, Stream } from "effect";
@@ -171,6 +174,7 @@ export interface FakeSandboxScenario {
   readonly pendingResumes?: number;
   readonly startExit?: number;
   readonly unavailable?: true;
+  readonly unrouted?: true;
   readonly resumeRefusal?: SandboxError;
   readonly resumeRefusals?: number;
   readonly snapshotGone?: true;
@@ -324,7 +328,16 @@ export function fakeSandboxApi(scenario: FakeSandboxScenario) {
         return { exitCode, stdout: `${stdout}\n`, stderr: "" };
       }),
     route: (_target, port) =>
-      refused() ?? Effect.succeed({ port, url: `https://sbx-fixture-${port}.memory` }),
+      refused() ??
+      (scenario.unrouted === true
+        ? Effect.fail(
+            new SandboxUnsupported({
+              call: SANDBOX_CALL.ROUTE,
+              capability: SANDBOX_CAPABILITY.PORTS,
+              provider: MEMORY_PROVIDER,
+            }),
+          )
+        : Effect.succeed({ port, url: `https://sbx-fixture-${port}.memory` })),
   };
 
   return { api, registry: sandboxRegistryOver(api), ran, creates };

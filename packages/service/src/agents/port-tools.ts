@@ -32,6 +32,8 @@ const PORT_TOOL_REFUSAL = {
   SNAPSHOT_GONE: "Not run: the sandbox's snapshot is gone, so nothing in it can be reached.",
   UNREACHED: "Not run: the sandbox is not one you may reach.",
   UNAVAILABLE: "Not run: the sandbox could not be reached just now. The call may be made again.",
+  UNROUTED:
+    "Not shared: ports and preview links aren't available yet on the Mac you run on, so no link can open on it.",
 } as const;
 
 const REFUSAL_WORDS = new Map<HostedRefusal["error"], string>([
@@ -79,16 +81,20 @@ export interface PortsReach {
   readonly agentId: string;
 }
 
+type PortsRefusal = HostedRefusal | { readonly _tag: "PortsUnrouted" };
+
+function refusalWords(refusal: PortsRefusal): string {
+  if ("_tag" in refusal) return PORT_TOOL_REFUSAL.UNROUTED;
+
+  return REFUSAL_WORDS.get(refusal.error) ?? PORT_TOOL_REFUSAL.UNAVAILABLE;
+}
+
 function answered<A extends object>(
-  operation: Effect.Effect<A, HostedRefusal, AgentSandbox | DatabaseServices | PageLinks>,
+  operation: Effect.Effect<A, PortsRefusal, AgentSandbox | DatabaseServices | PageLinks>,
 ): Effect.Effect<WireRecord, never, AgentSandbox | DatabaseServices | PageLinks> {
   return operation.pipe(
     Effect.map((answer) => ({ status: ACTION_RESULT_STATUS.ACCEPTED, ...answer })),
-    Effect.catch((refusal) =>
-      Effect.succeed(
-        agentToolRejected(REFUSAL_WORDS.get(refusal.error) ?? PORT_TOOL_REFUSAL.UNAVAILABLE),
-      ),
-    ),
+    Effect.catch((refusal) => Effect.succeed(agentToolRejected(refusalWords(refusal)))),
   );
 }
 

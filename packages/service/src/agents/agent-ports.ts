@@ -1,7 +1,6 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { taskKeyOfAgent } from "@repo/database/models/task-number-store";
 import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
-import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { AGENT_PORTS_FORWARDING, type AgentPortsForwarding } from "@repo/features/contract";
 import type {
   ListeningPortsAnswer,
@@ -9,7 +8,7 @@ import type {
   SharedPortAnswer,
 } from "@repo/features/listening-ports-wire";
 import type { SandboxError, SandboxRegistry } from "@repo/sandbox";
-import { Effect, Option } from "effect";
+import { Data, Effect, Option, Result } from "effect";
 import {
   HOSTED_REFUSAL,
   type HostedRefusal,
@@ -18,21 +17,37 @@ import {
 import { PageLinks, type PageSandbox } from "../pages/page-links.js";
 import { previewNameOf, previewOrigin } from "../previews/preview-links.js";
 import { withRecordedSandbox } from "./agent-sandbox-open.js";
-import { isSandboxServicePort } from "./sandbox-port-proxy.js";
+import { runsInSandbox } from "./machine/in-sandbox.js";
+import { isSandboxServicePort, routesNoPorts } from "./sandbox-port-proxy.js";
 import { recordedSandboxBeat, recordedSandboxBeatReleased } from "./sandbox-use.js";
 import { AgentSandbox, type AgentSandboxService } from "./terminal/agent-sandbox.js";
 import { reachedAgentSession, sandboxOrUpstream } from "./terminal/sandbox-reach.js";
 
 type PortsEffect<A> = Effect.Effect<A, HostedRefusal, AgentSandbox | DatabaseServices | PageLinks>;
 
+class PortsUnrouted extends Data.TaggedError("PortsUnrouted") {}
+
 const cloudSession = (userId: string, id: string) =>
   Effect.map(reachedAgentSession(userId, id), (reached) =>
-    reached.machine === AGENT_MACHINE.DEVICE ? undefined : reached.sessionId,
+    runsInSandbox(reached.agent) ? reached.sessionId : undefined,
   );
 
 const onSandbox = <A>(call: (sandbox: AgentSandboxService) => Effect.Effect<A, SandboxError>) =>
   Effect.gen(function* () {
     return yield* sandboxOrUpstream(call(yield* AgentSandbox));
+  });
+
+const onRoutedSandbox = <A>(
+  call: (sandbox: AgentSandboxService) => Effect.Effect<A, SandboxError>,
+) =>
+  Effect.gen(function* () {
+    const ran = yield* Effect.result(call(yield* AgentSandbox));
+
+    if (Result.isSuccess(ran)) return ran.success;
+
+    if (routesNoPorts(ran.failure)) return yield* new PortsUnrouted();
+
+    return yield* sandboxOrUpstream(Effect.fail(ran.failure));
   });
 
 const linkOf = (userId: string, id: string, sandbox: PageSandbox) =>
@@ -99,7 +114,11 @@ export function shareAgentPort(
   userId: string,
   id: string,
   port: number,
-): PortsEffect<PortShareAnswer> {
+): Effect.Effect<
+  PortShareAnswer,
+  HostedRefusal | PortsUnrouted,
+  AgentSandbox | DatabaseServices | PageLinks
+> {
   return Effect.gen(function* () {
     const { sandbox: links } = yield* PageLinks;
 
@@ -109,7 +128,7 @@ export function shareAgentPort(
     const sessionId = yield* cloudSession(userId, id);
 
     if (sessionId === undefined) return yield* Effect.fail(HOSTED_REFUSAL.SANDBOX_STOPPED);
-    const shared = yield* onSandbox((sandbox) => sandbox.share(sessionId, port));
+    const shared = yield* onRoutedSandbox((sandbox) => sandbox.share(sessionId, port));
 
     if (!shared) return yield* Effect.fail(HOSTED_REFUSAL.SANDBOX_STOPPED);
 

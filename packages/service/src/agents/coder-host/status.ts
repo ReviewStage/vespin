@@ -47,6 +47,7 @@ import {
 import type { SandboxVcpus } from "@repo/features/sandbox-size";
 import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { TURN_FAILURE, TURN_STATUS, type TurnFailure } from "../../core.js";
+import { runsOnHostVm } from "../machine/in-sandbox.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
 import { UNCHOSEN_SANDBOX_VCPUS } from "../sandbox-home.js";
 import { KEY_REFUSAL, PLAN_REFUSAL, RUNTIME_REFUSAL } from "../sessions/agent-sessions.js";
@@ -412,6 +413,7 @@ function summaryFields(
       ? { machine: agent.machine }
       : { sandboxVcpus: standing.sandboxVcpus ?? UNCHOSEN_SANDBOX_VCPUS }),
     ...(mac === undefined ? undefined : { mac }),
+    ...(runsOnHostVm(agent) ? { portsUnavailable: true } : undefined),
     createdAt: agent.createdAt.getTime(),
     status: statusOfStanding(agent, standing, now),
     turnId: standing.turn?.id ?? null,

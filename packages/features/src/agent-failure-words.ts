@@ -69,6 +69,10 @@ export function hostAsleepWords(host: string | undefined): string {
   return `Failed: ${host ?? UNNAMED_HOST} is asleep or offline`;
 }
 
+export function notOnHostYetWords(host: string | undefined): string {
+  return `Not available on ${host ?? UNNAMED_HOST} yet`;
+}
+
 const LAUNCH_STOPPED_WORDS = {
   [DEVICE_LAUNCH_STEP.PREPARING]: "preparing the agent's folder",
   [DEVICE_LAUNCH_STEP.FETCHING]: "fetching the repository",

@@ -39,7 +39,7 @@ import { AgentImage, type AgentImageService } from "../coder-host/agent-image.js
 import { githubCredentialFiles, type RepositoryCredential } from "../github-credential.js";
 import { droppedPortProxy, heldPortProxy } from "../held-port-proxy.js";
 import { sessionPlacedSandbox } from "../sandbox-placement.js";
-import type { PortProxy, PortProxyRefused } from "../sandbox-port-proxy.js";
+import { type PortProxy, type PortProxyRefused, portProxyRouted } from "../sandbox-port-proxy.js";
 import { recordedTerminalEnded, recordedTerminalOpened } from "../sandbox-use.js";
 import { workspaceEnvironmentOf } from "../workspace-environment.js";
 import { listeningPortsOf, readSocketTables } from "./listening-ports.js";
@@ -463,6 +463,7 @@ function agentSandboxOver(
         const { running } = yield* standing(sessionId);
 
         if (running === undefined) return false;
+        yield* portProxyRouted(api, running);
         yield* api.run(running, STOP_RELAY);
         yield* api.start(running, recordingRelay(port));
 

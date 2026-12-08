@@ -2,10 +2,12 @@ import { createHash } from "node:crypto";
 import {
   type CommandAsk,
   type CommandRun,
+  SANDBOX_CAPABILITY,
   SANDBOX_ROUTED_PORT,
   type SandboxError,
   type SandboxRunning,
   type SandboxService,
+  SandboxUnsupported,
 } from "@repo/sandbox";
 import { Data, Duration, Effect, Redacted, type Scope } from "effect";
 import { WebSocket } from "ws";
@@ -184,18 +186,28 @@ export function isSandboxServicePort(port: number): boolean {
   return SERVICE_PORTS.has(port);
 }
 
+export function routesNoPorts(failure: unknown): failure is SandboxUnsupported {
+  return failure instanceof SandboxUnsupported && failure.capability === SANDBOX_CAPABILITY.PORTS;
+}
+
+export function portProxyRouted(
+  api: SandboxService,
+  running: SandboxRunning,
+): Effect.Effect<void, SandboxError> {
+  return Effect.asVoid(api.route(running, PORT_PROXY.PORT));
+}
+
 export function openPortProxy(
   api: SandboxService,
   running: SandboxRunning,
 ): Effect.Effect<PortProxy, SandboxError | PortProxyRefused> {
   return Effect.gen(function* () {
+    const route = yield* api.route(running, PORT_PROXY.PORT);
     const bearer = portProxyBearerOf(yield* api.run(running, startPortProxy()));
 
     if (bearer === undefined) {
       return yield* new PortProxyRefused({ detail: "the proxy did not start" });
     }
-
-    const route = yield* api.route(running, PORT_PROXY.PORT);
 
     return { url: route.url, bearer };
   });

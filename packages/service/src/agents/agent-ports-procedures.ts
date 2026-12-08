@@ -3,7 +3,7 @@ import { AGENT_PORTS_FORWARDING } from "@repo/features/contract";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { Effect, type Layer } from "effect";
 import type { HttpClient } from "effect/http";
-import type { UserIdResolver } from "../http/http-effect.js";
+import { HOSTED_REFUSAL, type UserIdResolver } from "../http/http-effect.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
 import {
   forwardedAgentPorts,
@@ -50,7 +50,9 @@ export function agentPortsProcedures(seams: AgentPortsProcedureSeams) {
     }),
     share: signedIn.share.effect(function* ({ input, context }) {
       return yield* Effect.provide(
-        shareAgentPort(context.userId, input.params.id, input.body.port),
+        shareAgentPort(context.userId, input.params.id, input.body.port).pipe(
+          Effect.catchTag("PortsUnrouted", () => Effect.fail(HOSTED_REFUSAL.UPSTREAM_ERROR)),
+        ),
         seams.sandbox,
       );
     }),

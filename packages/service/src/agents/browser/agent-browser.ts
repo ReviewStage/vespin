@@ -50,7 +50,13 @@ import { AgentImage, type AgentImageService } from "../coder-host/agent-image.js
 import { copyUploaded, phoneVideoUploadAsk } from "../machine/phone-video.js";
 import { uploadFileAsk } from "../machine/sandbox-upload.js";
 import { sessionPlacedSandbox } from "../sandbox-placement.js";
-import { openPortProxy, type PortProxy, proxyFetch, proxySocket } from "../sandbox-port-proxy.js";
+import {
+  openPortProxy,
+  type PortProxy,
+  proxyFetch,
+  proxySocket,
+  routesNoPorts,
+} from "../sandbox-port-proxy.js";
 import {
   CDP_FAILURE,
   type CdpCommand,
@@ -98,6 +104,7 @@ export const BROWSER_UNREACHABLE = {
   NO_CHROMIUM: "no-chromium",
   NOT_STARTED: "not-started",
   BRIDGE_FAILED: "bridge-failed",
+  NO_PORTS: "no-ports",
 } as const;
 
 export type BrowserUnreachableReason =
@@ -113,6 +120,7 @@ const UNREACHABLE_MESSAGE = {
   [BROWSER_UNREACHABLE.NO_CHROMIUM]: "the agent's sandbox carries no browser",
   [BROWSER_UNREACHABLE.NOT_STARTED]: "the browser did not start in the agent's sandbox",
   [BROWSER_UNREACHABLE.BRIDGE_FAILED]: "the browser in the agent's sandbox could not be reached",
+  [BROWSER_UNREACHABLE.NO_PORTS]: "the browser isn't available yet on the agent's machine",
 } as const satisfies Record<BrowserUnreachableReason, string>;
 
 export class BrowserUnreachable extends Data.TaggedError("BrowserUnreachable")<{
@@ -587,7 +595,11 @@ export function agentBrowserOver(
             const proxy = yield* openPortProxy(api, running).pipe(
               Effect.catchTag("PortProxyRefused", () => bridgeFailed(BRIDGE_FAILURE.NO_PROXY)),
               Effect.mapError((failure) =>
-                Predicate.isTagged(failure, "BrowserUnreachable") ? failure : sandboxUnavailable(),
+                Match.value(failure).pipe(
+                  Match.tag("BrowserUnreachable", (refused) => refused),
+                  Match.when(routesNoPorts, () => unreachable(BROWSER_UNREACHABLE.NO_PORTS)),
+                  Match.orElse(() => sandboxUnavailable()),
+                ),
               ),
             );
 
