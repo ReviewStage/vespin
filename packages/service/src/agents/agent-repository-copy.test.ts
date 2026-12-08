@@ -32,7 +32,7 @@ const SANDBOX_NAME = "agent-sandbox-copy-fixture";
 const recordedSandbox = (agentId: string) =>
   adoptedSessionSandbox(
     { sessionId: SESSION, agentId, recordedAt: new Date(0) },
-    { provider: ACTIVE_SANDBOX_PROVIDER, instanceId: SANDBOX_NAME },
+    { provider: ACTIVE_SANDBOX_PROVIDER, namespace: "", instanceId: SANDBOX_NAME },
   );
 
 it.layer(getTestDB())("an agent's background repository copy", (it) => {

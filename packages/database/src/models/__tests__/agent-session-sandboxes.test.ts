@@ -29,6 +29,10 @@ const FIXTURE_PROVIDER = "fixture-provider";
 
 const OTHER_PROVIDER = "other-provider";
 
+const FIXTURE_HOME = { provider: FIXTURE_PROVIDER, namespace: "" };
+
+const PREVIEW_HOME = { provider: FIXTURE_PROVIDER, namespace: "pv000000-" };
+
 const MIGRATION = "20261211210200_agent_session_sandbox";
 
 const RECORDED_AT = new Date("2026-12-04T12:00:00Z");
@@ -46,7 +50,7 @@ const minting = (made: string[]) =>
     yield* Effect.yieldNow;
     made.push(instanceId);
 
-    return { provider: FIXTURE_PROVIDER, instanceId };
+    return { ...FIXTURE_HOME, instanceId };
   });
 
 const openedOrMinted = (made: string[]) => (recorded: string | undefined) =>
@@ -64,8 +68,8 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
 
         const opened = yield* Effect.all(
           [
-            openedSessionSandbox(ask, FIXTURE_PROVIDER, openedOrMinted(made)),
-            openedSessionSandbox(ask, FIXTURE_PROVIDER, openedOrMinted(made)),
+            openedSessionSandbox(ask, FIXTURE_HOME, openedOrMinted(made)),
+            openedSessionSandbox(ask, FIXTURE_HOME, openedOrMinted(made)),
           ],
           { concurrency: "unbounded" },
         );
@@ -85,11 +89,11 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
     Effect.gen(function* () {
       const { ask } = yield* openSession;
       const made: string[] = [];
-      const first = yield* openedSessionSandbox(ask, FIXTURE_PROVIDER, openedOrMinted(made));
+      const first = yield* openedSessionSandbox(ask, FIXTURE_HOME, openedOrMinted(made));
       const at = new Date("2026-12-04T12:05:00Z");
       yield* recordSessionSnapshot(ask.sessionId, first.opened.instanceId, "snap_saved", at);
 
-      const moved = yield* openedSessionSandbox(ask, FIXTURE_PROVIDER, () =>
+      const moved = yield* openedSessionSandbox(ask, FIXTURE_HOME, () =>
         openedOrMinted(made)(undefined),
       );
 
@@ -99,6 +103,7 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
         Option.some({
           agentId: ask.agentId,
           provider: FIXTURE_PROVIDER,
+          namespace: "",
           instanceId: made[1],
           snapshotId: "snap_saved",
           snapshotAt: at,
@@ -114,8 +119,8 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
 
       const settled = yield* Effect.all(
         [
-          settledSessionSandbox(ask, FIXTURE_PROVIDER, minting(made)),
-          settledSessionSandbox(ask, FIXTURE_PROVIDER, minting(made)),
+          settledSessionSandbox(ask, FIXTURE_HOME, minting(made)),
+          settledSessionSandbox(ask, FIXTURE_HOME, minting(made)),
         ],
         { concurrency: "unbounded" },
       );
@@ -130,6 +135,7 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
         Option.some({
           agentId: ask.agentId,
           provider: FIXTURE_PROVIDER,
+          namespace: "",
           instanceId: made[0],
           snapshotId: null,
           snapshotAt: null,
@@ -139,31 +145,30 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
   );
 
   it.effect(
-    "on a provider this build does not know reads as unknown and is replaced when settled",
+    "copied from another deployment reads as foreign, is never handed back, and is replaced when opened",
     () =>
       Effect.gen(function* () {
         const { ask } = yield* openSession;
         yield* Effect.flatMap(
           SqlClient.SqlClient,
           (client) =>
-            client`insert into agent_session_sandbox (session_id, agent_id, provider, instance_id, recorded_at) values (${ask.sessionId}, ${ask.agentId}, 'elsewhere', 'm_elsewhere', ${ask.recordedAt})`,
+            client`insert into agent_session_sandbox (session_id, agent_id, provider, instance_id, recorded_at) values (${ask.sessionId}, ${ask.agentId}, ${FIXTURE_PROVIDER}, 'agent-sandbox-production', ${ask.recordedAt})`,
         );
 
-        assert.deepEqual(
-          yield* sessionSandboxOf(ask.sessionId),
-          Option.some({
-            agentId: ask.agentId,
-            provider: "elsewhere",
-            instanceId: "m_elsewhere",
-            snapshotId: null,
-            snapshotAt: null,
-          }),
+        assert.equal(Option.getOrUndefined(yield* sessionSandboxOf(ask.sessionId))?.namespace, "");
+
+        const opened = yield* openedSessionSandbox(ask, PREVIEW_HOME, (recorded) =>
+          Effect.succeed({ instanceId: `pv000000-${recorded ?? "minted"}` }),
         );
 
-        const made: string[] = [];
-        const settled = yield* settledSessionSandbox(ask, FIXTURE_PROVIDER, minting(made));
-
-        assert.deepEqual(settled, { provider: FIXTURE_PROVIDER, instanceId: made[0] });
+        assert.deepEqual(opened, {
+          opened: { instanceId: "pv000000-minted" },
+          replaced: undefined,
+        });
+        assert.equal(
+          Option.getOrUndefined(yield* sessionSandboxOf(ask.sessionId))?.namespace,
+          PREVIEW_HOME.namespace,
+        );
       }),
   );
 
@@ -198,6 +203,7 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
           Option.some({
             agentId,
             provider: "vercel",
+            namespace: "",
             instanceId: `agent-sandbox-${digest.slice(0, 32)}`,
             snapshotId: null,
             snapshotAt: null,
@@ -213,7 +219,7 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
         const { ask } = yield* openSession;
         const made: string[] = [];
 
-        const { instanceId } = yield* settledSessionSandbox(ask, FIXTURE_PROVIDER, minting(made));
+        const { instanceId } = yield* settledSessionSandbox(ask, FIXTURE_HOME, minting(made));
 
         assert.deepEqual(
           yield* recordSessionSnapshot(
@@ -245,28 +251,35 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
         yield* forgetSessionSnapshot(ask.sessionId, "snap_first");
 
         assert.deepEqual(
-          yield* instanceSnapshotOf(ask.agentId, instanceId),
+          yield* instanceSnapshotOf(FIXTURE_HOME, ask.agentId, instanceId),
           Option.some({ sessionId: ask.sessionId, snapshotId: "snap_second" }),
+        );
+        assert.deepEqual(
+          yield* instanceSnapshotOf(PREVIEW_HOME, ask.agentId, instanceId),
+          Option.none(),
         );
 
         yield* forgetSessionSnapshot(ask.sessionId, "snap_second");
 
-        assert.deepEqual(yield* instanceSnapshotOf(ask.agentId, instanceId), Option.none());
+        assert.deepEqual(
+          yield* instanceSnapshotOf(FIXTURE_HOME, ask.agentId, instanceId),
+          Option.none(),
+        );
       }),
   );
 
   it.effect(
-    "reads as idle only the provider's live sandboxes of a swept agent provider, last used between the bounds, or with no lower bound before the upper, and not put away since",
+    "reads as idle only the deployment's own live sandboxes of a swept agent provider, last used between the bounds, or with no lower bound before the upper, and not put away since",
     () =>
       Effect.gen(function* () {
-        const opened = (at: string, provider = FIXTURE_PROVIDER) =>
+        const opened = (at: string, home = FIXTURE_HOME) =>
           Effect.gen(function* () {
             const { userId, ask } = yield* openSession;
 
             const { instanceId } = yield* settledSessionSandbox(
               ask,
-              provider,
-              Effect.map(minting([]), (made) => ({ ...made, provider })),
+              home,
+              Effect.map(minting([]), (made) => ({ ...made, ...home })),
             );
 
             yield* recordAgentSandboxOpen(ask.agentId, {
@@ -286,7 +299,8 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
         const putAway = (sandbox: { sandboxName: string; sessionId: string }, at: string) =>
           recordSessionSnapshot(sandbox.sessionId, sandbox.sandboxName, "snap_saved", new Date(at));
 
-        yield* opened("2026-12-04T11:30:00Z", OTHER_PROVIDER);
+        yield* opened("2026-12-04T11:30:00Z", { provider: OTHER_PROVIDER, namespace: "" });
+        yield* opened("2026-12-04T11:31:00Z", PREVIEW_HOME);
         const old = yield* opened("2026-12-04T11:40:00Z");
         const idle = yield* opened("2026-12-04T11:52:00Z");
         yield* opened("2026-12-04T11:57:00Z");
@@ -302,7 +316,7 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
         );
 
         const read = yield* idleAgentSandboxes(
-          FIXTURE_PROVIDER,
+          FIXTURE_HOME,
           new Date("2026-12-04T11:55:00Z"),
           new Date("2026-12-04T11:48:00Z"),
           10,
@@ -312,7 +326,7 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
         assert.deepEqual(read, [resumed, idle]);
 
         const unbounded = yield* idleAgentSandboxes(
-          FIXTURE_PROVIDER,
+          FIXTURE_HOME,
           new Date("2026-12-04T11:55:00Z"),
           undefined,
           3,

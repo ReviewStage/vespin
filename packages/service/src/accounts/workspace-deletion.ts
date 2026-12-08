@@ -4,9 +4,9 @@ import { workspaceScheduledAutomations } from "@repo/database/models/automation-
 import { deleteConversations } from "@repo/database/models/conversation-delete";
 import { workspaceSeedOf } from "@repo/database/models/workspace-seeds";
 import { workspaceAgentConversations } from "@repo/database/models/workspace-store";
-import { ACTIVE_SANDBOX_PROVIDER } from "@repo/sandbox/provider";
 import { Effect, Option } from "effect";
 import { discardedWithWorkspace } from "../agents/device-discard.js";
+import { sandboxHome } from "../agents/sandbox-home.js";
 import {
   deletedWithWorkspace,
   deploymentSandboxDeletes,
@@ -31,7 +31,8 @@ export const beforeWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/beforeWork
   function* (organizationId: string) {
     const agents = yield* workspaceAgentConversations(organizationId);
     const schedules = yield* workspaceScheduledAutomations(organizationId);
-    const seed = yield* workspaceSeedOf(organizationId, ACTIVE_SANDBOX_PROVIDER);
+    const home = yield* sandboxHome;
+    const seed = yield* workspaceSeedOf(organizationId, home);
 
     const sessionIds = agents.flatMap((agent) =>
       agent.sessionId === null ? [] : [agent.sessionId],
@@ -39,7 +40,9 @@ export const beforeWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/beforeWork
 
     const instances = new Map(
       (yield* sessionSandboxesOf(sessionIds)).flatMap((stored) =>
-        stored.provider === ACTIVE_SANDBOX_PROVIDER ? [[stored.sessionId, stored]] : [],
+        stored.provider === home.provider && stored.namespace === home.namespace
+          ? [[stored.sessionId, stored]]
+          : [],
       ),
     );
 

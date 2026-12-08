@@ -6,9 +6,9 @@ import {
   Sandbox,
   sandboxProviderCan,
 } from "@repo/sandbox";
-import { ACTIVE_SANDBOX_PROVIDER } from "@repo/sandbox/provider";
 import { SANDBOX_PROVIDER_KEYS } from "@repo/wire";
 import { Duration, Effect, Option } from "effect";
+import { sandboxHome } from "../sandbox-home.js";
 import { sandboxPutAwayIfIdle } from "./runner-sessions.js";
 
 const PUT_AWAY_SWEEP = {
@@ -32,7 +32,7 @@ export const putAwayIdleSandboxes = /* @__PURE__ */ Effect.fn("web/putAwayIdleSa
         : new Date(now - Duration.toMillis(Duration.sum(untouchedLifetime, SANDBOX_STOP_AFTER)));
 
     const idle = yield* idleAgentSandboxes(
-      ACTIVE_SANDBOX_PROVIDER,
+      yield* sandboxHome,
       new Date(now - Duration.toMillis(SANDBOX_LEASE_TTL)),
       usedAfter,
       PUT_AWAY_SWEEP.LIMIT,

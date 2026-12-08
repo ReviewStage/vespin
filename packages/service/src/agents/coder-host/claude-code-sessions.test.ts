@@ -497,6 +497,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
       yield* recordWorkspaceSeed(agent.organizationId, {
         provider: ACTIVE_SANDBOX_PROVIDER,
+        namespace: "",
         baseSnapshotId: FIXTURE_BASE_SNAPSHOT,
         snapshotId: seed,
         builtAt: new Date(yield* Clock.currentTimeMillis),
@@ -512,7 +513,10 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         seed,
         from: api.sandboxes.find((each) => !each.deleted)?.sourceSnapshotId,
         kept: Option.map(
-          yield* workspaceSeedOf(agent.organizationId, ACTIVE_SANDBOX_PROVIDER),
+          yield* workspaceSeedOf(agent.organizationId, {
+            provider: ACTIVE_SANDBOX_PROVIDER,
+            namespace: "",
+          }),
           (each) => each.snapshotId,
         ),
       };
