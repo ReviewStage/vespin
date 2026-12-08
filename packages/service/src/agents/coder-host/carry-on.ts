@@ -25,7 +25,7 @@ import { afterResponse } from "../../http/after-response.js";
 import { hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { agentLogIds } from "./agent-log.js";
 import type { QueueSessions } from "./runtime-sessions.js";
-import { hostLostOf } from "./status.js";
+import { hostLostOf, hostVmLapsedOf } from "./status.js";
 import { resendLostLines, STEER_DELIVERY, steerAgentWritten } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
@@ -108,7 +108,9 @@ function cutOffReasonOf(
     return onMac ? CARRY_ON_REASON.HOST_RESTART : CARRY_ON_REASON.RUNNER_LOST;
   }
 
-  return hostLostOf(turn) === undefined ? undefined : CARRY_ON_REASON.HOST_RESTART;
+  return hostLostOf(turn) === undefined && !hostVmLapsedOf(turn)
+    ? undefined
+    : CARRY_ON_REASON.HOST_RESTART;
 }
 
 function carryOnDecision(input: CarryOnInput): CarryOnDecision {

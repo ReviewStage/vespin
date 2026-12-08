@@ -77,7 +77,6 @@ import { Clock, Duration, Effect, Layer, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { vi } from "vitest";
-import { TURN_FAILURE } from "../core.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { postInboxThread } from "../inbox/inbox-store.js";
 import { managerThreadsRead } from "../live/reads/manager-threads.js";
@@ -116,8 +115,8 @@ import {
 import { movedOntoHostVm } from "../testing/host-vm-agent.js";
 import { harnessFor } from "../testing/native-harness-fake.js";
 import { STORED_FILE_OPTION } from "./attached-files.js";
+import { HOST_VM_AWAY_DETAIL, hostAwayDetail } from "./coder-host/status.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
-import { HOST_UNREACHED } from "./machine/host-unreached.js";
 import { REPOSITORY_REFUSAL } from "./repository-shell.js";
 import { PLAN_REFUSAL, type PlanRefusal } from "./sessions/agent-sessions.js";
 
@@ -132,7 +131,7 @@ const FIXTURE_AUTH_SECRET = "fixture-auth-secret-of-thirty-two-characters";
 
 it.layer(SUITE)("messaging a coding agent", (it) => {
   it.effect(
-    "a host VM agent whose Mac could not be reached ends on the Mac's name for its owner, and on no name for a teammate",
+    "a host VM agent whose Mac went to sleep mid-turn ends on the Mac's name for its owner, and on no name for a teammate",
     () =>
       Effect.gen(function* () {
         const { owner, other, task, agent, ask } = yield* messagedAgent(fakeAgentSessions(), {
@@ -148,25 +147,51 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           yield* storeWriter({ tools: CODER_TOOL_SET }),
           stored.conversationId,
           yield* Clock.currentTimeMillis,
-          `${REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE} the sandbox's create was unavailable: ProviderRefused: ${HOST_UNREACHED.OFFLINE}`,
-          undefined,
-          TURN_FAILURE.SANDBOX,
+          HOST_VM_AWAY_DETAIL,
         );
 
         const readAs = (userId: string) =>
           Effect.map(ask(request(AGENT_MESSAGES, userId, { id: agent.id })), (answered) => {
             const read = readAnswer(agentMessagesAnswerSchema, HOSTED_HTTP_STATUS.OK, answered);
 
-            return [read.failureReason, read.hostAsleep];
+            return [read.failureReason, read.hostAsleep, read.hostLost];
           });
 
         assert.deepEqual(
           [yield* readAs(owner), yield* readAs(other)],
           [
-            [AGENT_FAILURE.SANDBOX, { host: "Studio Mac" }],
-            [AGENT_FAILURE.SANDBOX, {}],
+            [AGENT_FAILURE.SANDBOX, { host: "Studio Mac" }, undefined],
+            [AGENT_FAILURE.SANDBOX, {}, undefined],
           ],
         );
+      }),
+  );
+
+  it.effect.each([
+    ["the words of a lapse that went before", hostAwayDetail("origin")],
+    ["the words of its own lapse", HOST_VM_AWAY_DETAIL],
+  ])(
+    "a host VM agent whose checkout failed on stderr ending in %s reads as the checkout's failure, never its Mac asleep",
+    ([, words]) =>
+      Effect.gen(function* () {
+        const { owner, agent, ask } = yield* messagedAgent(fakeAgentSessions(), { running: true });
+        yield* movedOntoHostVm(owner, agent.id, "Studio Mac");
+        const stored = Option.getOrThrow(yield* readAgent(owner, agent.id));
+
+        yield* settleRunnerLostTurns(
+          yield* storeWriter({ tools: CODER_TOOL_SET }),
+          stored.conversationId,
+          yield* Clock.currentTimeMillis,
+          `${REPOSITORY_REFUSAL.CHECKOUT_FAILED}: fatal: ${words}`,
+        );
+
+        const read = readAnswer(
+          agentMessagesAnswerSchema,
+          HOSTED_HTTP_STATUS.OK,
+          yield* ask(request(AGENT_MESSAGES, owner, { id: agent.id })),
+        );
+
+        assert.deepEqual([read.failureReason, read.hostAsleep], [AGENT_FAILURE.SANDBOX, undefined]);
       }),
   );
 
