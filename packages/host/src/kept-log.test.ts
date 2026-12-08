@@ -55,6 +55,21 @@ const MOVED_ROWS: readonly {
     laid: [...ids(61, 111), "message-1"],
     before: "61",
   },
+  {
+    name: "as the only rows under two gaps, pages from the newer gap's cursor",
+    held: {
+      rows: [message(1), message(20), ...messages(61, 110)],
+      before: "1",
+      gaps: [
+        { before: "61", below: "message-20" },
+        { before: "20", below: "message-1" },
+      ],
+    },
+    page: { rows: [...messages(63, 111), message(1, 112), message(20, 113)], before: "63" },
+    drawsGaps: true,
+    laid: [...ids(61, 111), "message-1", "message-20"],
+    before: "61",
+  },
 ];
 
 it.each(MOVED_ROWS)(

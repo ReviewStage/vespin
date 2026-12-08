@@ -108,22 +108,24 @@ function withoutMoved<Row extends LogRow, Cursor>(
 
   if (gone.size === 0) return stood;
   const rows = stood.rows.filter((row) => !gone.has(row.id));
-  let before = stood.before;
 
-  const gaps = (stood.gaps ?? []).flatMap((gap) => {
-    if (!gone.has(gap.below)) return [gap];
+  const underOf = (gap: LogGap<Cursor>) => {
+    if (!gone.has(gap.below)) return gap.below;
     const at = stood.rows.findIndex((row) => row.id === gap.below);
-    const under = stood.rows.slice(0, at).findLast((row) => !gone.has(row.id));
 
-    if (under !== undefined) return [{ ...gap, below: under.id }];
-    before = gap.before;
+    return stood.rows.slice(0, at).findLast((row) => !gone.has(row.id))?.id;
+  };
 
-    return [];
-  });
+  const anchored = (stood.gaps ?? []).map((gap) => ({ gap, under: underOf(gap) }));
+  const opened = anchored.find(({ under }) => under === undefined);
+
+  const gaps = anchored.flatMap(({ gap, under }) =>
+    under === undefined ? [] : [{ ...gap, below: under }],
+  );
 
   const starts = (stood.starts ?? []).filter((start) => !gone.has(start.from));
 
-  return windowOf(rows, before, gaps, starts);
+  return windowOf(rows, opened?.gap.before ?? stood.before, gaps, starts);
 }
 
 export function withNewestPage<Row extends LogRow, Cursor>(
