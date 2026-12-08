@@ -72,6 +72,8 @@ const SAVED_SANDBOX_MOVED = "the agent's put-away sandbox was opened elsewhere";
 const PROVIDER_ID_LIKE_LABEL =
   "the sandbox provider answered an id shaped like one of our own sandbox labels";
 
+const RESOLVE_HOST_NAME = `getent hosts "$(uname -n)" > /dev/null || printf '127.0.1.1 %s\\n' "$(uname -n)" >> /etc/hosts`;
+
 const SAVED_SANDBOX_FORKED_WITHIN = Duration.days(29);
 
 const OWN_DRIVE_KEPT = "/var/tmp/vespin-workspace-kept";
@@ -427,6 +429,20 @@ const providerAnswered = (api: SandboxService, got: SandboxGotOrCreated) => {
   );
 };
 
+const hostNameResolved = (api: SandboxService, place: SandboxRunning) =>
+  api.run(place, { command: "sudo", args: ["-n", "sh", "-c", RESOLVE_HOST_NAME] }).pipe(
+    Effect.flatMap((ran) =>
+      ran.exitCode === 0
+        ? Effect.void
+        : Effect.logWarning(
+            `A sandbox's host name was not added to its hosts: exit ${ran.exitCode}`,
+          ),
+    ),
+    Effect.catch((failure) =>
+      Effect.logWarning(`A sandbox's host name was not added to its hosts: ${failure._tag}`),
+    ),
+  );
+
 const createdFrom = (
   of: AgentSandboxOf,
   from: AgentSnapshotSource | typeof OWN_IMAGE,
@@ -467,6 +483,8 @@ const createdFrom = (
           : new SandboxUnavailable({ retryable: true, detail: INSTANCE_UNSETTLED }),
       ),
     );
+
+    yield* hostNameResolved(api, opened.sandbox);
 
     if (opened.created) yield* createdRecorded(api, of.agentId, opened.instanceId, replaced);
 
