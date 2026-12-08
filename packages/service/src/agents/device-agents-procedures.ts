@@ -15,6 +15,11 @@ import {
   pollHostPairing,
 } from "@repo/database/models/host-pairing-store";
 import { enrollOwnDevice, hostsOf, registerHost } from "@repo/database/models/host-store";
+import { parseKeyRing } from "@repo/database/models/provider-key-seal";
+import {
+  answerSandboxRequest,
+  claimSandboxRequest,
+} from "@repo/database/models/sandbox-request-store";
 import { storeWriter } from "@repo/database/models/writer";
 import {
   DEVICE_AGENT_BOUNDS,
@@ -35,7 +40,7 @@ import {
 } from "@repo/features/host-wire";
 import { cleanMachineName } from "@repo/features/machine-name";
 import { TURN_DEADLINE } from "@repo/features/turn-deadline";
-import { Duration, Effect, Option } from "effect";
+import { Duration, Effect, Option, Result } from "effect";
 import {
   admittedHostVersion,
   hostSecretHash,
@@ -43,6 +48,7 @@ import {
   mintHostUserCode,
   presentedHostVersion,
 } from "../auth/device-secret.js";
+import { HostedEnvironment } from "../environment.js";
 import { recordServerEvent, SERVER_EVENT, SERVER_HOST_KIND } from "../events/server-events.js";
 import { afterResponse } from "../http/after-response.js";
 import {
@@ -70,6 +76,7 @@ import {
   deviceAgentDeviceOf,
   deviceAgentLinesFor,
   deviceAgentRequestsFor,
+  deviceSandboxRequestsFor,
   settledDeviceAgentLine,
 } from "./device-agent.js";
 import { removeAccountHost } from "./hosts-procedures.js";
@@ -182,6 +189,23 @@ const enrollingMachine = ({ name, platform, arch }: OwnDeviceEnrollRequest) => {
     ? Effect.succeed(undefined)
     : Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 };
+
+const sandboxKeyRing = Effect.gen(function* () {
+  const environment = yield* Effect.serviceOption(HostedEnvironment);
+  const keys = Option.getOrUndefined(environment)?.providerKeyEncryptionKeys;
+  const ring = keys === undefined ? undefined : parseKeyRing(keys);
+
+  if (ring !== undefined && Result.isSuccess(ring)) return ring.success;
+  yield* Effect.logError("the deployment has no key ring for sandbox requests");
+
+  return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
+});
+
+const sandboxSpan = (request: { readonly kind: string; readonly sandboxName: string }) =>
+  Effect.annotateCurrentSpan({
+    sandboxRequestKind: request.kind,
+    sandboxName: request.sandboxName,
+  });
 
 const keptOrNotFound = (kept: boolean) =>
   kept ? Effect.succeed(DONE) : Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -416,6 +440,41 @@ export function deviceAgentsProcedures(seams: DeviceAgentsProcedureSeams) {
           answerDeviceAgentRequest(context.userId, input.deviceId, input.id, input.answer),
         ),
       );
+    }),
+    sandboxRequests: deviceAgents.sandboxRequests.effect(function* ({ context, input }) {
+      yield* followed(context, input.deviceId);
+
+      const requests = yield* hostedStoreOrUnavailable(
+        deviceSandboxRequestsFor(context.userId, input.deviceId),
+      );
+
+      return { requests };
+    }),
+    claimSandboxRequest: deviceAgents.claimSandboxRequest.effect(function* ({ context, input }) {
+      yield* followed(context, input.deviceId);
+      const ring = yield* sandboxKeyRing;
+
+      const claimed = yield* hostedStoreOrUnavailable(
+        claimSandboxRequest(ring, context.userId, input.deviceId, input.id),
+      );
+
+      if (Option.isNone(claimed)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+      yield* sandboxSpan(claimed.value);
+
+      return { request: claimed.value };
+    }),
+    answerSandboxRequest: deviceAgents.answerSandboxRequest.effect(function* ({ context, input }) {
+      yield* Effect.annotateCurrentSpan("sandboxOutcome", input.outcome.outcome);
+      yield* followed(context, input.deviceId);
+      const ring = yield* sandboxKeyRing;
+
+      const answered = yield* hostedStoreOrUnavailable(
+        answerSandboxRequest(ring, context.userId, input.deviceId, input.id, input.outcome),
+      );
+
+      if (Option.isSome(answered)) yield* sandboxSpan(answered.value);
+
+      return yield* keptOrNotFound(Option.isSome(answered));
     }),
   };
 }

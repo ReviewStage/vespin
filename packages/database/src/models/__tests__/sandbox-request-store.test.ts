@@ -1,0 +1,309 @@
+import assert from "node:assert/strict";
+import { randomBytes, randomUUID } from "node:crypto";
+import { describe, it } from "@effect/vitest";
+import { DEVICE_ARCH, type DeviceAgentObject } from "@repo/features/device-agent-wire";
+import {
+  SANDBOX_OUTCOME,
+  SANDBOX_REQUEST_KIND,
+  SANDBOX_VM_STATE,
+  SANDBOX_VM_WANTED,
+  type SandboxAnswer,
+  type SandboxRequest,
+} from "@repo/features/sandbox-request-wire";
+import { eq } from "drizzle-orm";
+import { Effect, Option, Redacted, Result } from "effect";
+import { Database } from "../../core/query.js";
+import { sandboxRequest } from "../../schemas/device-agent.js";
+import { DEVICE_LAYOUT, getTestDB, openAccounts } from "../../testing/index.js";
+import { registerDevice } from "../device-store.js";
+import { parseKeyRing } from "../provider-key-seal.js";
+import {
+  answerSandboxRequest,
+  claimSandboxRequest,
+  queueSandboxRequest,
+  sandboxRequestsWaiting,
+  takeSandboxRequestOutcome,
+  withdrawSandboxRequest,
+} from "../sandbox-request-store.js";
+
+const ring = Result.getOrThrow(
+  parseKeyRing(Redacted.make(`1:${randomBytes(32).toString("base64")}`)),
+);
+
+const COMMAND_ID = "6f1c2b4e-8d3a-4f5b-9c7e-0a1b2c3d4e5f";
+
+const DIGEST = `sha256:${"ab".repeat(32)}`;
+
+interface KindCase {
+  readonly request: SandboxRequest;
+  readonly wireArgs: DeviceAgentObject;
+  readonly answer: SandboxAnswer;
+}
+
+const CASES: readonly KindCase[] = [
+  {
+    request: {
+      kind: SANDBOX_REQUEST_KIND.CREATE,
+      args: {
+        image: DIGEST,
+        vcpus: 4,
+        memoryMib: 8192,
+        user: "agent",
+        tags: { workspace: "acme" },
+        source: "source-acme",
+        branchable: false,
+      },
+    },
+    wireArgs: {
+      image: DIGEST,
+      vcpus: 4,
+      memoryMib: 8192,
+      user: "agent",
+      tags: { workspace: "acme" },
+      source: "source-acme",
+      branchable: false,
+    },
+    answer: { kind: SANDBOX_REQUEST_KIND.CREATE, arch: DEVICE_ARCH.ARM64 },
+  },
+  {
+    request: { kind: SANDBOX_REQUEST_KIND.START, args: {} },
+    wireArgs: {},
+    answer: { kind: SANDBOX_REQUEST_KIND.START },
+  },
+  {
+    request: { kind: SANDBOX_REQUEST_KIND.STOP, args: {} },
+    wireArgs: {},
+    answer: { kind: SANDBOX_REQUEST_KIND.STOP },
+  },
+  {
+    request: { kind: SANDBOX_REQUEST_KIND.DELETE, args: {} },
+    wireArgs: {},
+    answer: { kind: SANDBOX_REQUEST_KIND.DELETE },
+  },
+  {
+    request: { kind: SANDBOX_REQUEST_KIND.GET, args: {} },
+    wireArgs: {},
+    answer: {
+      kind: SANDBOX_REQUEST_KIND.GET,
+      state: SANDBOX_VM_STATE.STOPPED,
+      arch: DEVICE_ARCH.X64,
+    },
+  },
+  {
+    request: {
+      kind: SANDBOX_REQUEST_KIND.RUN,
+      args: {
+        command: ["git", "fetch", "origin"],
+        user: "agent",
+        env: { GIT_TERMINAL_PROMPT: "0" },
+        cwd: "/workspace",
+        timeoutMs: 60_000,
+      },
+    },
+    wireArgs: {
+      command: ["git", "fetch", "origin"],
+      user: "agent",
+      env: { GIT_TERMINAL_PROMPT: "0" },
+      cwd: "/workspace",
+      timeoutMs: 60_000,
+    },
+    answer: {
+      kind: SANDBOX_REQUEST_KIND.RUN,
+      exitCode: 128,
+      stdout: "",
+      stderr: "fatal: could not read Username",
+    },
+  },
+  {
+    request: {
+      kind: SANDBOX_REQUEST_KIND.START_COMMAND,
+      args: {
+        commandId: COMMAND_ID,
+        command: ["node", "runner.js"],
+        user: "agent",
+        env: { RUNNER_TOKEN: "runner-secret-7d1f" },
+      },
+    },
+    wireArgs: {
+      commandId: COMMAND_ID,
+      command: ["node", "runner.js"],
+      user: "agent",
+      env: { RUNNER_TOKEN: "runner-secret-7d1f" },
+    },
+    answer: { kind: SANDBOX_REQUEST_KIND.START_COMMAND },
+  },
+  {
+    request: {
+      kind: SANDBOX_REQUEST_KIND.WRITE_STDIN,
+      args: { commandId: COMMAND_ID, data: new TextEncoder().encode("hi") },
+    },
+    wireArgs: { commandId: COMMAND_ID, data: "aGk=" },
+    answer: { kind: SANDBOX_REQUEST_KIND.WRITE_STDIN },
+  },
+  {
+    request: {
+      kind: SANDBOX_REQUEST_KIND.COMMAND_EXIT,
+      args: { commandId: COMMAND_ID, waitMs: 5_000 },
+    },
+    wireArgs: { commandId: COMMAND_ID, waitMs: 5_000 },
+    answer: { kind: SANDBOX_REQUEST_KIND.COMMAND_EXIT, exitCode: null },
+  },
+  {
+    request: {
+      kind: SANDBOX_REQUEST_KIND.STDERR_TAIL,
+      args: { commandId: COMMAND_ID, maxBytes: 4_096 },
+    },
+    wireArgs: { commandId: COMMAND_ID, maxBytes: 4_096 },
+    answer: { kind: SANDBOX_REQUEST_KIND.STDERR_TAIL, stderr: "listening" },
+  },
+  {
+    request: { kind: SANDBOX_REQUEST_KIND.KILL, args: { commandId: COMMAND_ID } },
+    wireArgs: { commandId: COMMAND_ID },
+    answer: { kind: SANDBOX_REQUEST_KIND.KILL },
+  },
+  {
+    request: {
+      kind: SANDBOX_REQUEST_KIND.WRITE_FILES,
+      args: {
+        files: [
+          {
+            path: "/home/agent/.env",
+            contents: new TextEncoder().encode("KEY=v"),
+            mode: 0o600,
+            owner: "agent",
+          },
+        ],
+      },
+    },
+    wireArgs: {
+      files: [{ path: "/home/agent/.env", contents: "S0VZPXY=", mode: 0o600, owner: "agent" }],
+    },
+    answer: { kind: SANDBOX_REQUEST_KIND.WRITE_FILES },
+  },
+  {
+    request: { kind: SANDBOX_REQUEST_KIND.SET_BRANCH_POINT, args: {} },
+    wireArgs: {},
+    answer: { kind: SANDBOX_REQUEST_KIND.SET_BRANCH_POINT },
+  },
+  {
+    request: {
+      kind: SANDBOX_REQUEST_KIND.REPORT,
+      args: {
+        vms: [
+          { name: "source-acme", state: SANDBOX_VM_STATE.RUNNING, branches: 2 },
+          { name: "agent-1", state: SANDBOX_VM_STATE.STOPPED },
+        ],
+      },
+    },
+    wireArgs: {
+      vms: [
+        { name: "source-acme", state: SANDBOX_VM_STATE.RUNNING, branches: 2 },
+        { name: "agent-1", state: SANDBOX_VM_STATE.STOPPED },
+      ],
+    },
+    answer: {
+      kind: SANDBOX_REQUEST_KIND.REPORT,
+      wanted: [
+        { name: "source-acme", state: SANDBOX_VM_WANTED.RUNNING },
+        { name: "agent-1", state: SANDBOX_VM_WANTED.DELETED },
+      ],
+    },
+  },
+];
+
+const openDevice = (userId: string) =>
+  Effect.gen(function* () {
+    const deviceId = randomUUID();
+    yield* registerDevice(userId, { id: deviceId, name: "Studio", ...DEVICE_LAYOUT });
+
+    return deviceId;
+  });
+
+const storedColumns = (id: string) =>
+  Effect.gen(function* () {
+    const db = yield* Database;
+
+    const [row] = yield* db
+      .select({ args: sandboxRequest.sealedArgs, outcome: sandboxRequest.sealedOutcome })
+      .from(sandboxRequest)
+      .where(eq(sandboxRequest.id, id));
+
+    return row === undefined ? "" : `${row.args}${row.outcome ?? ""}`;
+  });
+
+it.layer(getTestDB())("the sandbox request store", (it) => {
+  describe("a request crosses the store sealed and comes back whole", () => {
+    it.effect.each(CASES)("$request.kind", ({ request, wireArgs, answer }) =>
+      Effect.gen(function* () {
+        const { owner } = yield* openAccounts;
+        const deviceId = yield* openDevice(owner);
+        const id = randomUUID();
+        const sandboxName = "agent-1";
+
+        assert.equal(
+          yield* queueSandboxRequest(ring, owner, { id, deviceId, sandboxName, request }),
+          true,
+        );
+        assert.deepEqual(yield* sandboxRequestsWaiting(owner, deviceId), [
+          { id, sandboxName, kind: request.kind },
+        ]);
+        assert.deepEqual(
+          yield* claimSandboxRequest(ring, owner, deviceId, id),
+          Option.some({ id, sandboxName, kind: request.kind, args: wireArgs }),
+        );
+        const outcome = { outcome: SANDBOX_OUTCOME.DONE, answer } as const;
+        assert.ok(Option.isSome(yield* answerSandboxRequest(ring, owner, deviceId, id, outcome)));
+        const stored = yield* storedColumns(id);
+
+        for (const plain of [JSON.stringify(wireArgs), JSON.stringify(answer)]) {
+          assert.ok(!stored.includes(plain), `the row holds ${plain} in the clear`);
+        }
+
+        assert.deepEqual(yield* takeSandboxRequestOutcome(ring, owner, id), Option.some(outcome));
+        assert.equal(yield* storedColumns(id), "", "the answered row is deleted once read");
+      }),
+    );
+  });
+
+  it.effect(
+    "one account's device neither lists, claims, answers, nor withdraws another's request",
+    () =>
+      Effect.gen(function* () {
+        const { owner, other } = yield* openAccounts;
+        const deviceId = yield* openDevice(owner);
+        const theirDevice = yield* openDevice(other);
+        const id = randomUUID();
+        const request = { kind: SANDBOX_REQUEST_KIND.START, args: {} } as const;
+        const queued = { id, deviceId, sandboxName: "agent-1", request };
+        const unsupported = { outcome: SANDBOX_OUTCOME.UNSUPPORTED } as const;
+
+        assert.equal(
+          yield* queueSandboxRequest(ring, other, { ...queued, id: randomUUID() }),
+          false,
+          "a request is not queued to another account's device",
+        );
+        yield* queueSandboxRequest(ring, owner, queued);
+        yield* withdrawSandboxRequest(other, id);
+
+        assert.deepEqual(yield* sandboxRequestsWaiting(other, deviceId), []);
+        assert.deepEqual(yield* sandboxRequestsWaiting(other, theirDevice), []);
+        assert.ok(Option.isNone(yield* claimSandboxRequest(ring, other, deviceId, id)));
+        assert.ok(Option.isNone(yield* claimSandboxRequest(ring, other, theirDevice, id)));
+        assert.ok(Option.isSome(yield* claimSandboxRequest(ring, owner, deviceId, id)));
+        assert.ok(
+          Option.isNone(yield* answerSandboxRequest(ring, other, theirDevice, id, unsupported)),
+        );
+        assert.ok(
+          Option.isNone(yield* answerSandboxRequest(ring, other, deviceId, id, unsupported)),
+        );
+        assert.ok(
+          Option.isSome(yield* answerSandboxRequest(ring, owner, deviceId, id, unsupported)),
+        );
+        assert.ok(Option.isNone(yield* takeSandboxRequestOutcome(ring, other, id)));
+        assert.deepEqual(
+          yield* takeSandboxRequestOutcome(ring, owner, id),
+          Option.some(unsupported),
+        );
+      }),
+  );
+});
