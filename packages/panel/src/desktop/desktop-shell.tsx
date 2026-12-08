@@ -51,7 +51,6 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
-  useReducer,
   useRef,
   useState,
 } from "react";
@@ -683,7 +682,6 @@ class PagesKept {
   readonly #pages = new Map<KeptPageKind, Map<string, PageInSlot>>();
   #recent: readonly KeptPlace[] = [];
   #reader: string | undefined;
-  #withheld: KeptPlace | undefined;
 
   handed(place: KeptPlace, tasks: TasksControl): TasksControl {
     const last = this.#pages.get(place.kind)?.get(place.id)?.handed;
@@ -706,8 +704,6 @@ class PagesKept {
     const standing = this.#pages.get(place.kind)?.get(place.id)?.slot;
     const freed = standing === undefined ? this.#freedFor(place) : undefined;
     const slot = standing ?? freed ?? this.#freeSlot(place.kind);
-
-    if (freed !== undefined) this.#withheld = place;
     this.#hold(place, { ...kept, slot });
     const recent = [place, ...this.#recent.filter((each) => !samePlace(each, place))];
 
@@ -730,14 +726,6 @@ class PagesKept {
 
   pages(): ReadonlyMap<KeptPageKind, ReadonlyMap<string, PageInSlot>> {
     return this.#pages;
-  }
-
-  withheld(): KeptPlace | undefined {
-    return this.#withheld;
-  }
-
-  reveal(): void {
-    this.#withheld = undefined;
   }
 
   #freedFor(place: KeptPlace): number | undefined {
@@ -815,7 +803,6 @@ function KeptPages(): React.JSX.Element {
     useShellPlaces();
 
   const [kept] = useState(() => new PagesKept());
-  const [, revealWithheld] = useReducer((reveals: number) => reveals + 1, 0);
   kept.readBy(tasks.me);
   const { active, shown, settled } = useKeptPlaces(tasks, kept);
   const painted = usePaintedPlace(shown);
@@ -854,13 +841,6 @@ function KeptPages(): React.JSX.Element {
     }
   }
 
-  const withheld = kept.withheld();
-  useLayoutEffect(() => {
-    if (withheld === undefined) return;
-    kept.reveal();
-    revealWithheld();
-  }, [kept, withheld]);
-
   return (
     <KeptPoolProvider value={tasks.shown}>
       {[...kept.pages()].map(([kind, ofKind]) => (
@@ -870,7 +850,8 @@ function KeptPages(): React.JSX.Element {
             .map(([id, { page, slot }]) => (
               <KeptPane
                 key={slot}
-                shown={samePlace(shown, { kind, id }) && !samePlace(withheld, { kind, id })}
+                holding={id}
+                shown={samePlace(shown, { kind, id })}
                 answering={samePlace(active, { kind, id })}
               >
                 {page}
