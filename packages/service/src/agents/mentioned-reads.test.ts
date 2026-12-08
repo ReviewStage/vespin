@@ -62,7 +62,11 @@ it.layer(getTestDB())("a task a message names by its number", (it) => {
       yield* openWorkspace(stranger);
       const { workspace, task, words } = yield* numberedSection(dean);
 
-      const reads = yield* readMentioned(stranger, words, { task, workspaceId: workspace });
+      const reads = yield* readMentioned(stranger, words, {
+        task,
+        workspaceId: workspace,
+        reach: undefined,
+      });
 
       assert.equal(mentionedContext(words, task, reads), undefined);
     }),
@@ -77,7 +81,11 @@ it.layer(getTestDB())("a task a message names by its number", (it) => {
         const { words } = yield* numberedSection(dean);
         const { workspace, task } = yield* agentTask(stranger);
 
-        const reads = yield* readMentioned(stranger, words, { task, workspaceId: workspace });
+        const reads = yield* readMentioned(stranger, words, {
+          task,
+          workspaceId: workspace,
+          reach: undefined,
+        });
 
         assert.equal(mentionedContext(words, task, reads), undefined);
       }),
@@ -107,9 +115,18 @@ it.layer(getTestDB())("a page a message names", (it) => {
         slug,
       );
 
-      const words = `Read [@Seats](${link}).`;
+      const stale = linkOf(
+        { kind: LINK_DESTINATION.PAGE, agentId: manager.id, pageId: "seats-draft" },
+        slug,
+      );
 
-      const reads = yield* readMentioned(dean, words, { task, workspaceId: workspace });
+      const words = `Read [@Seats](${link}), not [@Draft](${stale}).`;
+
+      const reads = yield* readMentioned(dean, words, {
+        task,
+        workspaceId: workspace,
+        reach: undefined,
+      });
 
       assert.match(mentionedContext(words, task, reads) ?? "", new RegExp(`pageId: "${page.id}"`));
     }),
