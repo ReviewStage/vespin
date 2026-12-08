@@ -157,6 +157,7 @@ interface Stood {
   readonly pins: HeldPins;
   marks: MessageMarks;
   readonly heard: Set<(moved: boolean) => void>;
+  readonly paged: Set<(rows: readonly PooledMessage[]) => void>;
   landing: number;
   readonly commits: Semaphore.Semaphore;
   readonly generations: ByHome;
@@ -946,13 +947,62 @@ function pageLanded(
         Effect.flatMap(pageLanding(stood, key, answered, before), (landing) =>
           laid(stood, key, landing, undefined, false),
         ),
-        () =>
-          answered.length >= windowOf(key) || gapsOf(stood.marks, key).length > 0
+        () => {
+          for (const hear of stood.paged) hear(answered);
+
+          return answered.length >= windowOf(key) || gapsOf(stood.marks, key).length > 0
             ? PAGE.MORE
-            : PAGE.DONE,
+            : PAGE.DONE;
+        },
       );
     }),
   );
+}
+
+function drawnWidening(
+  stood: Stood,
+  key: ThreadKey,
+  window: ReturnType<typeof drawnQueries>["window"],
+  first: number,
+): Effect.Effect<void, never, Scope.Scope> {
+  return Effect.gen(function* () {
+    const grows = yield* Queue.sliding<void>(1);
+    let limit = first;
+    let reached = Number.POSITIVE_INFINITY;
+
+    const widened = (to: number) =>
+      Effect.promise(async () => {
+        if (to <= limit) return;
+        limit = to;
+        await window.utils.setWindow({ offset: 0, limit });
+      });
+
+    const paged = (rows: readonly PooledMessage[]) => {
+      const lowest = lowestSeq(rows.filter((row) => inThread(key, row)));
+
+      if (lowest === undefined || lowest >= reached) return;
+      reached = lowest;
+      Queue.offerUnsafe(grows, undefined);
+    };
+
+    yield* Effect.acquireRelease(
+      Effect.sync(() => stood.paged.add(paged)),
+      () => Effect.sync(() => stood.paged.delete(paged)),
+    );
+    yield* Effect.forkScoped(
+      Effect.forever(
+        Effect.andThen(
+          Queue.take(grows),
+          Effect.flatMap(
+            readOnce(() => homeQuery(stood.collection, key)),
+            (held) =>
+              widened(held.filter((row) => inThread(key, row) && row.seq >= reached).length),
+          ),
+        ),
+      ),
+    );
+    yield* Effect.forkScoped(Effect.andThen(Effect.sleep(0), widened(MESSAGES_DRAWN)));
+  });
 }
 
 function olderPage(
@@ -1018,6 +1068,7 @@ export function messagesPool(
           pins: { collection: pinned, rows: pins, turns: yield* Semaphore.make(1) },
           marks: Option.getOrElse(decodeMarks(rows.stored), () => NO_MARKS),
           heard: new Set(),
+          paged: new Set(),
           landing: 0,
           commits: yield* Semaphore.make(1),
           generations: byHome(),
@@ -1129,14 +1180,10 @@ export function messagesPool(
 
           if (dependencies.on()) yield* Effect.forkScoped(follow(key));
 
+          const first = Math.min(shows ?? MESSAGES_FIRST_DRAWN, MESSAGES_DRAWN);
+
           const { window, queries } = yield* Effect.acquireRelease(
-            Effect.sync(() =>
-              drawnQueries(
-                collection,
-                key,
-                Math.min(shows ?? MESSAGES_FIRST_DRAWN, MESSAGES_DRAWN),
-              ),
-            ),
+            Effect.sync(() => drawnQueries(collection, key, first)),
             (made) =>
               Effect.promise(() => Promise.all(made.queries.map((query) => query.cleanup()))),
           );
@@ -1213,14 +1260,7 @@ export function messagesPool(
           yield* Effect.promise(() => Promise.all(queries.map((query) => query.preload())));
           read = true;
           lay();
-          yield* Effect.forkScoped(
-            Effect.andThen(
-              Effect.sleep(0),
-              Effect.promise(async () => {
-                await window.utils.setWindow({ offset: 0, limit: MESSAGES_DRAWN });
-              }),
-            ),
-          );
+          yield* drawnWidening(held, key, window, first);
           yield* Deferred.await(moved);
         }),
       );
