@@ -13,7 +13,13 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import { conversations } from "@repo/database/schemas/storage";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
-import { SANDBOX_IDS, SANDBOX_STATUS, SandboxRegistry, type SandboxService } from "@repo/sandbox";
+import {
+  PUT_AWAY,
+  SANDBOX_IDS,
+  SANDBOX_STATUS,
+  SandboxRegistry,
+  type SandboxService,
+} from "@repo/sandbox";
 import {
   MEMORY_CALL,
   type MemorySandbox,
@@ -278,12 +284,23 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
       }),
   );
 
-  it.effect(
-    "on a provider that pauses but keeps no snapshots is paused with its record kept, and opens again as the same sandbox resumed",
-    () =>
+  it.effect.each([
+    {
+      name: "a provider that pauses but keeps no snapshots",
+      hooks: { keepsNoSnapshots: true, pauses: true },
+      putAway: undefined,
+    },
+    {
+      name: "an entry that keeps snapshots but prefers to pause",
+      hooks: { pauses: true },
+      putAway: PUT_AWAY.PAUSE,
+    },
+  ])(
+    "on $name is paused with its record kept, and opens again as the same sandbox resumed",
+    (row) =>
       Effect.gen(function* () {
         const { sessionId, name } = yield* openRecordedSandbox;
-        const sandboxes = memorySandbox({ keepsNoSnapshots: true, pauses: true });
+        const sandboxes = memorySandbox(row.hooks, { putAway: row.putAway });
         sandboxes.stand({ name });
 
         yield* putAway(sandboxes, sessionId, name);

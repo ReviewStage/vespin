@@ -17,6 +17,13 @@ export const UP_STATUSES: ReadonlySet<SandboxStatus | undefined> = new Set([
 
 export const SANDBOX_ROUTED_PORT = 9400;
 
+export const PUT_AWAY = {
+  SNAPSHOT: "snapshot",
+  PAUSE: "pause",
+} as const;
+
+export type PutAway = (typeof PUT_AWAY)[keyof typeof PUT_AWAY];
+
 export interface SandboxCapabilities {
   readonly extendTimeout: boolean;
   readonly snapshot: boolean;
