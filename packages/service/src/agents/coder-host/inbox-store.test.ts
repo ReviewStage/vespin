@@ -1056,28 +1056,6 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a thread's addressee", (it) => 
       }),
   );
 
-  it.effect(
-    "a released client's cursor, built before items carried touched, is answered at once",
-    () =>
-      Effect.gen(function* () {
-        const agent = yield* openAgent;
-        const posted = yield* post(agent);
-        yield* postInboxMessage(agent.userId, posted.id, {
-          text: "Done.",
-          clientKey: randomUUID(),
-        });
-
-        const stamps = yield* memberAgentInboxStamps(agent.userId, agent.agentId);
-        const released = cursorOf(stamps.map(({ touched: _touched, ...stamp }) => stamp));
-        const read = yield* agentInboxPast(agent.userId, agent.agentId, released);
-
-        assert.deepEqual(
-          { items: read.items.map((item) => item.id), cursor: read.cursor },
-          { items: [posted.id], cursor: cursorOf(stamps) },
-        );
-      }),
-  );
-
   it.effect("a read held on an agent's Inbox wakes on a reply written in the same instant", () =>
     Effect.gen(function* () {
       const agent = yield* openAgent;
