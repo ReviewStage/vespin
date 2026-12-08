@@ -52,7 +52,7 @@ const HELD_IN_MEMORY: DraftStore = {
   restored: Effect.succeed([]),
 };
 
-export type WaitingDraft = Omit<DescriptionDraft, "current" | "by">;
+type WaitingDraft = Omit<DescriptionDraft, "current" | "by">;
 
 function waitsOnSave(draft: DescriptionDraft): boolean {
   return draft.current === draft.base;
