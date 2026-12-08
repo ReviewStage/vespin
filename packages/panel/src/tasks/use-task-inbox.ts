@@ -179,7 +179,7 @@ function holdsSent(item: InboxItem, key: string): boolean {
 
 const NOTHING_TAKEN: ReadonlySet<string> = new Set();
 
-function answersSent(
+export function answersSent(
   item: InboxItem,
   replies: readonly PendingInboxReply[] | undefined,
   readerId: string | undefined,
