@@ -99,6 +99,9 @@ export const createOperatorClient = /* @__PURE__ */ Effect.fn("client/createOper
       gateway.host.onInboxStartsChanged((inboxStarts) => {
         state.update({ inboxStarts });
       }),
+      gateway.host.onInboxWordsMoved((inboxWordsMoved) => {
+        state.update({ inboxWordsMoved });
+      }),
       gateway.host.onThisMacHostChanged((held) => {
         state.update({ [LIVE_READ.THIS_MAC_HOST]: held });
       }),
@@ -113,6 +116,9 @@ export const createOperatorClient = /* @__PURE__ */ Effect.fn("client/createOper
       }),
       gateway.host.onSessionReplayChanged((replay) => {
         state.update({ sessionReplay: { ...replay, halted: false } });
+      }),
+      gateway.host.onSyncAppliedChanged((syncApplied) => {
+        state.update({ syncApplied });
       }),
     );
 

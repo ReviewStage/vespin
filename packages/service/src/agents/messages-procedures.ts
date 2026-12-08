@@ -17,7 +17,6 @@ import {
   reactManagerChat,
 } from "@repo/database/models/manager-chat-reactions";
 import { listProviderKeyRows } from "@repo/database/models/provider-key-store";
-import { listStandingVoiceCalls } from "@repo/database/models/voice-calls";
 import { readAccountNames } from "@repo/database/models/workspace-store";
 import {
   type ConversationTarget,
@@ -89,6 +88,7 @@ import {
   transcriptPast,
 } from "./coder-host/transcript.js";
 import { reactionNamed } from "./reaction-emoji.js";
+import { standingCallsOf, transcriptHeadOfPage } from "./transcript-head.js";
 
 const ORPC_BAD_REQUEST = "BAD_REQUEST";
 
@@ -217,36 +217,9 @@ function transcriptAnswer(
     ...(wakeIn === undefined ? undefined : { wakeIn }),
     messages: wireMessages(page.messages, cut),
     cursor: cursorToWire(page.cursor),
-    status: page.status,
-    ...(page.runStartedAt === undefined ? undefined : { runStartedAt: page.runStartedAt }),
-    ...(page.delegations === undefined ? undefined : { delegations: page.delegations }),
-    ...(page.subagentTitles === undefined ? undefined : { subagentTitles: page.subagentTitles }),
-    ...(page.subagents === undefined ? undefined : { subagents: page.subagents }),
-    title,
-    ...(page.failureReason === undefined ? undefined : { failureReason: page.failureReason }),
-    ...(page.hostLost === undefined ? undefined : { hostLost: page.hostLost }),
-    ...(page.usage === undefined ? undefined : { usage: page.usage }),
-    ...(page.context === undefined ? undefined : { context: page.context }),
-    ...(page.queue === undefined ? undefined : { queue: page.queue }),
-    ...(page.launch === undefined ? undefined : { launch: page.launch }),
-    ...(page.launchUnstarted === undefined ? undefined : { launchUnstarted: page.launchUnstarted }),
-    ...(page.boot === undefined ? undefined : { boot: page.boot }),
-    ...(page.switchReach === undefined ? undefined : { switchReach: page.switchReach }),
+    ...transcriptHeadOfPage(page, title),
   };
 }
-
-const standingCallsOf = (userId: string, agentId: string) =>
-  Effect.map(listStandingVoiceCalls(userId, agentId), (rows) =>
-    rows.length === 0
-      ? undefined
-      : {
-          calls: rows.map((row) => ({
-            callId: row.id,
-            callerId: row.callerId,
-            startedAt: row.startedAt.getTime(),
-          })),
-        },
-  );
 
 function newestAnswer(
   newest: TranscriptNewest,

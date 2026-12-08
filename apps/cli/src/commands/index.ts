@@ -10,6 +10,7 @@ import { githubCommand } from "./github.js";
 import { inboxCommand } from "./inbox.js";
 import { integrationsCommand } from "./integrations.js";
 import { keysCommand } from "./keys.js";
+import { laterCommand } from "./later.js";
 import { mcpCommand } from "./mcp.js";
 import { memoryCommand } from "./memory.js";
 import { modelsCommand } from "./models.js";
@@ -43,6 +44,7 @@ export const COMMANDS = [
   setupCommand,
   slackCommand,
   inboxCommand,
+  laterCommand,
   memoryCommand,
   automationCommand,
   modelsCommand,

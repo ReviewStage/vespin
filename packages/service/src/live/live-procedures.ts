@@ -24,7 +24,7 @@ import {
   liveDigestOn,
   type SealedLiveQueryWire,
 } from "@repo/features/live-wire";
-import { Clock, Duration, Effect, Record as EffectRecord, Option, Predicate } from "effect";
+import { Clock, Duration, Effect, Record as EffectRecord, Hash, Option, Predicate } from "effect";
 import { SqlClient } from "effect/sql";
 import { pluginWriteOrUnavailable } from "../accounts/workspace-create.js";
 import { chiefsOfStaffEnsured } from "../agents/chief-of-staff.js";
@@ -73,6 +73,7 @@ import { inboxSearchRead } from "./reads/inbox-search.js";
 import { inboxThreadRead } from "./reads/inbox-thread.js";
 import { installedSkillsRead } from "./reads/installed-skills.js";
 import { integrationStatusesRead } from "./reads/integration-statuses.js";
+import { laterRead } from "./reads/later.js";
 import { machineAsksRead } from "./reads/machine-asks.js";
 import { machineCommandsRead } from "./reads/machine-commands.js";
 import { machinesRead } from "./reads/machines.js";
@@ -141,6 +142,17 @@ interface ReadParts<Part extends string> {
 }
 
 type PartRead = (sealer: LiveSealer) => LiveSealer["seal"];
+
+function movingFolded<Part extends string>(
+  read: ReadParts<Part>,
+  on: Part,
+  moving: string,
+): ReadParts<Part> {
+  const part = read.queries[on];
+  const digest = `${part.digest ?? ""}~${Hash.string(moving)}`;
+
+  return { ...read, queries: { ...read.queries, [on]: { ...part, digest } } };
+}
 
 function readParts<Part extends string>(
   statements: Readonly<Record<Part, LiveStatement>>,
@@ -286,7 +298,21 @@ const cursorParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends An
       const statements = query.statements(params, past);
 
       if (Option.isNone(statements)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
-      const read = yield* readParts(statements.value, how);
+      const { moving } = following;
+
+      const [parts, moved] = yield* Effect.all(
+        [
+          readParts(statements.value, how),
+          moving === undefined
+            ? Effect.succeed(undefined)
+            : moving.read(params).pipe(Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE)),
+        ],
+        { concurrency: 2 },
+      );
+
+      const read =
+        moving === undefined || moved === undefined ? parts : movingFolded(parts, moving.on, moved);
+
       const at = { ...(past === undefined ? undefined : { past }), next: standing.next };
 
       return {
@@ -880,6 +906,7 @@ export function liveProcedures(
     machines: signedIn.machines.effect(answerBoundRead(machinesRead)),
     machineAsks: signedIn.machineAsks.effect(answerBoundRead(machineAsksRead)),
     viewChoices: signedIn.viewChoices.effect(answerBoundRead(viewChoicesRead)),
+    later: signedIn.later.effect(answerBoundRead(laterRead)),
     workspaceMemories: signedIn.workspaceMemories.effect(answerBoundRead(workspaceMemoriesRead)),
     installedSkills: signedIn.installedSkills.effect(answerBoundRead(installedSkillsRead)),
 

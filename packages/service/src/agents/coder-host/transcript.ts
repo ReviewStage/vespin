@@ -130,6 +130,7 @@ export interface TranscriptPage {
   readonly hostLost?: { readonly host: string };
   readonly usage?: AgentUsage;
   readonly payer?: AgentPayer;
+  readonly payerSubscriptionId?: string;
   readonly context?: AgentContext;
   readonly delegations?: readonly AgentDelegationStart[];
   readonly subagentTitles?: readonly AgentSubagentTitle[];
@@ -558,6 +559,29 @@ export const transcriptMessagesOf = (
     return records.map((record) => transcriptMessageOf(record, journalTurns, linesRead));
   });
 
+type Standing = Effect.Success<ReturnType<typeof statusNow>>;
+
+export interface TranscriptHeadPage {
+  readonly page: TranscriptPage;
+  readonly wakeIn?: number;
+}
+
+function pageOfStanding(
+  messages: readonly TranscriptMessage[],
+  cursor: MessageCursor,
+  { status, runStartedAt, failureReason, hostLost, boot }: Standing,
+): TranscriptPage {
+  return {
+    messages,
+    cursor,
+    status,
+    runStartedAt,
+    ...(failureReason === undefined ? undefined : { failureReason }),
+    ...(hostLost === undefined ? undefined : { hostLost }),
+    ...(boot === undefined ? undefined : { boot }),
+  };
+}
+
 function pagePast(
   target: ConversationTarget,
   tools: ToolSet,
@@ -585,21 +609,27 @@ function pagePast(
     );
 
     const { read, cursor } = past;
-    const { status, runStartedAt, failureReason, hostLost, turn, graceEdge, boot } = standing;
+    const messages = yield* transcriptMessagesOf(target, read.ok ? read.value : []);
 
-    return {
-      page: {
-        messages: yield* transcriptMessagesOf(target, read.ok ? read.value : []),
-        cursor,
-        status,
-        runStartedAt,
-        ...(failureReason === undefined ? undefined : { failureReason }),
-        ...(hostLost === undefined ? undefined : { hostLost }),
-        ...(boot === undefined ? undefined : { boot }),
-      },
-      turn,
-      graceEdge,
-    };
+    return { page: pageOfStanding(messages, cursor, standing), ...standing };
+  });
+}
+
+export function transcriptHeadOf(
+  target: ConversationTarget,
+  tools: ToolSet,
+  agent: AgentStart,
+  own: OwnAgent,
+): TranscriptEffect<TranscriptHeadPage, ModelCatalog> {
+  return Effect.gen(function* () {
+    const standing = yield* statusNow(target, agent, own);
+    const empty = pageOfStanding([], CURSOR_START, standing);
+    const page = yield* withUsage(target, tools, empty, standing.turn, own);
+
+    if (!agentAtWork(page.status) || standing.graceEdge === undefined) return { page };
+    const now = yield* Clock.currentTimeMillis;
+
+    return { page, wakeIn: Math.max(1, standing.graceEdge - now) };
   });
 }
 

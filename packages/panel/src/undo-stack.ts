@@ -262,6 +262,7 @@ type RowSend<Kind extends PortActKind> = (
 
 export interface RowWrite<Rows, Fields extends object, Kind extends PortActKind> {
   readonly read: (rows: Rows, id: string) => Fields | undefined;
+  readonly readNow?: (id: string) => Promise<Fields | undefined>;
   readonly holds: (now: Fields, wanted: Fields) => boolean;
   readonly kind: Kind;
   readonly send: (send: RowSend<Kind>, id: string, fields: Fields) => Promise<Kept>;
@@ -336,14 +337,34 @@ function rowsRun<Rows, Fields extends object, Kind extends PortActKind>(
   from: (change: RowChange<Fields>) => Fields,
   to: (change: RowChange<Fields>) => Fields,
 ): Promise<UndoRun> {
-  const rows = doors.rows();
+  const since = generation;
+  const drawnFirst = doors.rows();
 
-  const sent = changes.filter((change) => {
-    const now = write.read(rows, change.id);
+  const keptOf = (id: string): Promise<Fields | undefined> =>
+    write.read(drawnFirst, id) !== undefined || write.readNow === undefined
+      ? Promise.resolve(undefined)
+      : write.readNow(id).catch(() => undefined);
 
-    return now !== undefined && write.holds(now, from(change));
+  return Promise.all(changes.map((change) => keptOf(change.id))).then((kept) => {
+    if (since !== generation) return CHANGED_RUN;
+    const rows = doors.rows();
+
+    const sent = changes.filter((change, at) => {
+      const now = write.read(rows, change.id) ?? kept[at];
+
+      return now !== undefined && write.holds(now, from(change));
+    });
+
+    return rowsSent(write, doors, sent, to);
   });
+}
 
+function rowsSent<Rows, Fields extends object, Kind extends PortActKind>(
+  write: RowWrite<Rows, Fields, Kind>,
+  doors: RowDoors<Rows, Kind>,
+  sent: readonly RowChange<Fields>[],
+  to: (change: RowChange<Fields>) => Fields,
+): Promise<UndoRun> {
   if (sent.length === 0) return Promise.resolve(CHANGED_RUN);
 
   return Promise.all(sent.map((change) => write.send(doors.send, change.id, to(change)))).then(

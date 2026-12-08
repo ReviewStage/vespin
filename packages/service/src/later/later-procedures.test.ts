@@ -1,0 +1,225 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { it } from "@effect/vitest";
+import { Database } from "@repo/database/core/query";
+import { createAgent } from "@repo/database/models/agent-store";
+import { user } from "@repo/database/schemas/auth";
+import { inboxMessage } from "@repo/database/schemas/inbox-message";
+import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
+import { getTestDB, joinWorkspace, leaveWorkspace, startTask } from "@repo/database/testing";
+import { HOSTED_SERVICE_PATH } from "@repo/features";
+import { INBOX_ASK, INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
+import { LATER_READ } from "@repo/features/later-live";
+import {
+  LATER_SUBJECT,
+  type LaterRow,
+  laterListedSchema,
+  laterRemovedSchema,
+  laterWrittenSchema,
+} from "@repo/features/later-wire";
+import { HTTP_METHOD, type WireRecord } from "@repo/wire";
+import { Clock, Effect, Layer, Option, Result, Schema } from "effect";
+import { SqlClient } from "effect/sql";
+import { HOSTED_HTTP_STATUS } from "../http/http.js";
+import { postInboxThread, readInboxItem } from "../inbox/inbox-store.js";
+import { laterRead } from "../live/reads/later.js";
+import { hostedAnswer } from "../testing/hosted-route.js";
+import { laterProcedures } from "./later-procedures.js";
+
+const ORIGIN = "https://app.test";
+
+const ASK = {
+  key: "release",
+  title: "Cut the release",
+  body: "Cut the release once the checks pass.",
+  ask: { type: INBOX_ASK.DO, steps: [] },
+  needsReply: false,
+} as const;
+
+const procedures = laterProcedures({
+  resolveUserId: (incoming) =>
+    Effect.succeed(
+      Option.fromNullishOr(incoming.headers.get("authorization")?.replace("Bearer ", "")),
+    ),
+});
+
+const openUser = Effect.gen(function* () {
+  const userId = `user-${randomUUID()}`;
+  yield* (yield* Database)
+    .insert(user)
+    .values({ id: userId, name: "Test User", email: `${userId}@app.test` });
+
+  return userId;
+});
+
+const openSubjects = Effect.gen(function* () {
+  const [owner, teammate, outsider] = [yield* openUser, yield* openUser, yield* openUser];
+  const task = yield* startTask(owner, { name: "Release" });
+  yield* joinWorkspace(task.workspaceId, teammate);
+
+  const started = yield* createAgent(owner, {
+    taskId: task.id,
+    idempotencyKey: randomUUID(),
+    model: "anthropic/claude-opus-5.5",
+    effort: "high",
+    repository: "acme/relay",
+    descriptionSnapshot: "# Release\n",
+    prompt: null,
+    runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+  });
+
+  const agentId = Option.getOrThrow(started).agent.id;
+  const agent = { userId: owner, taskId: task.id, agentId };
+  const posted = Result.getOrThrow(yield* postInboxThread(agent, ASK));
+  const read = Option.getOrThrow(yield* readInboxItem(owner, posted.id));
+  const askMessageId = read.item.thread?.[0]?.id ?? "";
+  const chatId = randomUUID();
+
+  yield* (yield* Database).insert(inboxMessage).values({
+    agentId,
+    chatId,
+    author: INBOX_MESSAGE_AUTHOR.AGENT,
+    authorName: "Manager",
+    text: "Tag it v2?",
+    clientKey: randomUUID(),
+    createdAt: new Date("2026-12-07T20:00:00Z"),
+  });
+
+  return {
+    owner,
+    teammate,
+    outsider,
+    workspaceId: task.workspaceId,
+    item: { kind: LATER_SUBJECT.MESSAGE, itemId: posted.id, messageId: askMessageId },
+    chat: { kind: LATER_SUBJECT.MESSAGE, agentId, chatId },
+    askMessageId,
+  };
+});
+
+const asked = (userId: string, method: string, path: string, body?: WireRecord) =>
+  Effect.gen(function* () {
+    const services = Layer.mergeAll(
+      Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+      Layer.succeed(Database, yield* Database),
+      Layer.succeed(Clock.Clock, yield* Clock.Clock),
+    );
+
+    const request = new Request(new URL(path, ORIGIN), {
+      method,
+      headers: { authorization: `Bearer ${userId}`, "content-type": "application/json" },
+      ...(body === undefined ? undefined : { body: JSON.stringify(body) }),
+    });
+
+    const response = yield* hostedAnswer({ later: procedures }, services, request);
+    const answer: unknown = yield* Effect.promise(() => response.json());
+
+    return { status: response.status, answer };
+  });
+
+const itemPath = (id: string) => `${HOSTED_SERVICE_PATH.LATER}/${id}`;
+
+const put = (userId: string, subject: WireRecord, remindAt: number | null = null) =>
+  asked(userId, HTTP_METHOD.PUT, HOSTED_SERVICE_PATH.LATER, { subject, remindAt });
+
+const written = (answered: { readonly status: number; readonly answer: unknown }) => {
+  assert.equal(answered.status, HOSTED_HTTP_STATUS.OK, JSON.stringify(answered.answer));
+
+  return Schema.decodeUnknownSync(laterWrittenSchema)(answered.answer).item;
+};
+
+const listedOf = (userId: string) =>
+  Effect.gen(function* () {
+    const answered = yield* asked(userId, HTTP_METHOD.GET, HOSTED_SERVICE_PATH.LATER);
+    assert.equal(answered.status, HOSTED_HTTP_STATUS.OK, JSON.stringify(answered.answer));
+
+    return Schema.decodeUnknownSync(laterListedSchema)(answered.answer).items.map(({ id }) => id);
+  });
+
+const statusOf = Effect.map((answered: { readonly status: number }) => answered.status);
+
+const liveLaterOf = (userId: string) =>
+  Effect.gen(function* () {
+    const statements = Option.getOrThrow(laterRead.statements({ userId }));
+    const sqlClient = yield* SqlClient.SqlClient;
+    const rows = yield* sqlClient.unsafe(statements.items.sql, [...statements.items.params]);
+    const { items } = yield* Schema.decodeUnknownEffect(LATER_READ.rows)({ items: rows });
+
+    return items.map((row: LaterRow) => row.id);
+  });
+
+it.layer(getTestDB())("the account's Later items", (it) => {
+  it.effect(
+    "are put on a message their reader reaches, once per message, drawn by its place, and changed and removed by their owner alone",
+    () =>
+      Effect.gen(function* () {
+        const { owner, teammate, outsider, item, chat, askMessageId } = yield* openSubjects;
+        const remindAt = (yield* Clock.currentTimeMillis) + 60 * 60_000;
+        const saved = written(yield* put(owner, item));
+        const reminded = written(yield* put(owner, item, remindAt));
+        const onChat = written(yield* put(owner, chat));
+        const NOT_FOUND = HOSTED_HTTP_STATUS.NOT_FOUND;
+
+        assert.equal(reminded.id, saved.id, "a second put lands on the same row");
+        assert.deepEqual([saved.remindAt, reminded.remindAt], [null, remindAt]);
+        assert.ok(saved.subject.kind === LATER_SUBJECT.MESSAGE);
+        assert.deepEqual(
+          [saved.subject.messageId, saved.subject.title, saved.subject.preview],
+          [askMessageId, ASK.title, ASK.body],
+        );
+        assert.ok(onChat.subject.kind === LATER_SUBJECT.MESSAGE);
+        assert.deepEqual(
+          [onChat.subject.chatId, onChat.subject.preview],
+          [chat.chatId, "Tag it v2?"],
+        );
+
+        assert.equal(yield* statusOf(put(outsider, item)), NOT_FOUND);
+        assert.equal(yield* statusOf(put(outsider, chat)), NOT_FOUND);
+        assert.equal(yield* statusOf(put(owner, { ...item, messageId: randomUUID() })), NOT_FOUND);
+        assert.equal(yield* statusOf(put(owner, { ...chat, agentId: "not-an-id" })), NOT_FOUND);
+
+        const patch = (userId: string, id: string, body: WireRecord) =>
+          asked(userId, HTTP_METHOD.PATCH, itemPath(id), body);
+
+        const remove = (userId: string, id: string) =>
+          asked(userId, HTTP_METHOD.DELETE, itemPath(id));
+
+        assert.equal(yield* statusOf(patch(teammate, saved.id, { completed: true })), NOT_FOUND);
+        assert.equal(yield* statusOf(remove(teammate, saved.id)), NOT_FOUND);
+
+        const completed = written(yield* patch(owner, saved.id, { completed: true }));
+
+        const reopened = written(
+          yield* patch(owner, saved.id, { completed: false, remindAt: null }),
+        );
+
+        assert.notEqual(completed.completedAt, null);
+        assert.deepEqual([reopened.completedAt, reopened.remindAt], [null, null]);
+        const removed = yield* remove(owner, saved.id);
+        assert.equal(removed.status, HOSTED_HTTP_STATUS.OK);
+        assert.equal(Schema.decodeUnknownSync(laterRemovedSchema)(removed.answer).id, saved.id);
+        assert.equal(yield* statusOf(remove(owner, saved.id)), NOT_FOUND);
+        assert.deepEqual(yield* liveLaterOf(owner), [onChat.id]);
+        assert.deepEqual(yield* liveLaterOf(teammate), []);
+        assert.deepEqual(yield* listedOf(owner), [onChat.id]);
+        assert.deepEqual(yield* listedOf(teammate), []);
+      }),
+  );
+
+  it.effect("are read and written only while their owner reaches the message they are on", () =>
+    Effect.gen(function* () {
+      const { teammate, workspaceId, item } = yield* openSubjects;
+      const saved = written(yield* put(teammate, item));
+      assert.deepEqual(yield* liveLaterOf(teammate), [saved.id]);
+
+      yield* leaveWorkspace(workspaceId, teammate);
+
+      assert.equal(
+        yield* statusOf(
+          asked(teammate, HTTP_METHOD.PATCH, itemPath(saved.id), { completed: true }),
+        ),
+        HOSTED_HTTP_STATUS.NOT_FOUND,
+      );
+      assert.deepEqual(yield* liveLaterOf(teammate), []);
+    }),
+  );
+});

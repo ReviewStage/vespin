@@ -577,12 +577,6 @@ private struct PreviewNodeData: Decodable {
   let system: String?
   let size: Double?
   let side: Double?
-  let cell: Double?
-  let pitch: Double?
-  let inset: Double?
-  let track: [[Int]]?
-  let dots: [WorkingDot]?
-  let opacity: WorkingOpacity?
   let corner: Double?
   let well: String?
   let mark: TileMark?
@@ -593,17 +587,6 @@ private struct PreviewNodeData: Decodable {
   let letterInk: String?
   let picture: String?
   let edge: String?
-
-  struct WorkingDot: Decodable {
-    let restsOn: Int
-    let tail: Bool
-  }
-
-  struct WorkingOpacity: Decodable {
-    let track: Double
-    let tail: Double
-    let lead: Double
-  }
 
   struct TileMark: Decodable {
     let asset: String
@@ -787,30 +770,9 @@ private struct PreviewWorkingMark: View {
 
   var body: some View {
     let side = CGFloat(node.side ?? 0)
-    let track = node.track ?? []
-    let opacity = node.opacity
-    return ZStack(alignment: .topLeading) {
-      ForEach(Array(track.indices), id: \.self) { index in
-        square(index, shade: opacity?.track ?? 0)
-      }
-      ForEach(Array((node.dots ?? []).enumerated()), id: \.offset) { _, dot in
-        square(dot.restsOn, shade: dot.tail ? opacity?.tail ?? 0 : opacity?.lead ?? 0)
-      }
-    }
-    .frame(width: side, height: side, alignment: .topLeading)
-    .accessibilityHidden(true)
-  }
-
-  private func square(_ index: Int, shade: Double) -> some View {
-    let track = node.track ?? []
-    let cell = CGFloat(node.cell ?? 0)
-    let pitch = CGFloat(node.pitch ?? 0)
-    let inset = CGFloat(node.inset ?? 0)
-    let at = track.isEmpty ? [0, 0] : track[index % track.count]
-    return RoundedRectangle(cornerRadius: cell / 4)
-      .frame(width: cell, height: cell)
+    return WorkingBreathMark()
+      .frame(width: side, height: side)
       .foregroundStyle(Color(vespinHex: node.ink ?? ""))
-      .opacity(shade)
-      .offset(x: inset + CGFloat(at[0]) * pitch, y: inset + CGFloat(at[1]) * pitch)
+      .accessibilityHidden(true)
   }
 }

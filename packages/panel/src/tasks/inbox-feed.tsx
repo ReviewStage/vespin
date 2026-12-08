@@ -62,6 +62,7 @@ import {
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import {
   CHAT_ASK,
+  CHAT_ASK_QUIET,
   CHAT_THREAD_LINE,
   type ChatAskQuiet,
   type ChatAskResolve,
@@ -94,7 +95,6 @@ import {
 import {
   type NewLine,
   type NewLineHolds,
-  type NewLineMark,
   type NewLineMessage,
   newLineAt,
   newLineHolds,
@@ -152,7 +152,6 @@ import {
   inboxThreadTab,
   TAB_WORDS,
   type ThreadStripTab,
-  threadTab,
 } from "@repo/ui/tab-strip-model";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Store, useSelector } from "@tanstack/react-store";
@@ -240,7 +239,7 @@ import {
 import { type ChatPin, useChatPin } from "./manager-chat-pins.js";
 import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reactions.js";
 import { ManagerThreadBox, ManagerThreadTab, type ThreadOpening } from "./manager-chat-tab.js";
-import { THREAD_WORDS } from "./manager-chat-threads.js";
+import { THREAD_WORDS, useThreadDoors } from "./manager-chat-threads.js";
 import { useManagerFeedGroups } from "./manager-inbox-count.js";
 import {
   AgentPlaceMentions,
@@ -249,6 +248,8 @@ import {
 } from "./task-mentions.js";
 import type { AgentsControl } from "./use-agents.js";
 import { useFeedThreads } from "./use-feed-threads.js";
+import { useKeptThread } from "./use-inbox-items.js";
+import { type InboxOpenSlot, inboxOpenSlot, useInboxOpenSpan } from "./use-inbox-open-span.js";
 import { type InboxReadMarks, useInboxReadMarks, useReadOnOpen } from "./use-inbox-read-marks.js";
 import { useKnownNames } from "./use-known-names.js";
 import {
@@ -881,9 +882,8 @@ function useCardStanding(
 }
 
 export interface ViewedThread {
-  readonly tab: InboxThreadStripTab | ThreadStripTab;
+  readonly tab: InboxThreadStripTab;
   readonly unread: boolean;
-  readonly mark?: NewLineMark | undefined;
 }
 
 function itemInboxInput(
@@ -1124,11 +1124,12 @@ function TaskThreadBody({
 
   const sentOn = inbox?.sentOn;
 
-  const item = useMemo(() => {
-    const picked = newerItem(held, whole);
+  const picked = useKeptThread(newerItem(held, whole));
 
-    return picked === undefined || sentOn === undefined ? picked : sentOn(picked);
-  }, [held, whole, sentOn]);
+  const item = useMemo(
+    () => (picked === undefined || sentOn === undefined ? picked : sentOn(picked)),
+    [picked, sentOn],
+  );
 
   const [earlierOpen, openEarlier] = useEarlierOpen(row.id, allReplies);
   const scope = useRef<HTMLDivElement>(null);
@@ -1188,7 +1189,13 @@ function TaskThreadBody({
     for (const event of quiet ?? []) {
       if (event.note !== undefined && withdrawNotes.has(event.note.id)) continue;
 
-      const stands = drawnThread.findLast((each) => each.createdAt <= event.at) ?? drawnThread[0];
+      const asked =
+        event.kind === CHAT_ASK_QUIET.REPLACED
+          ? drawnThread.find((each) => each.id === event.key)
+          : undefined;
+
+      const stands =
+        asked ?? drawnThread.findLast((each) => each.createdAt <= event.at) ?? drawnThread[0];
 
       if (stands !== undefined) after.set(stands.id, [...(after.get(stands.id) ?? []), event]);
     }
@@ -1751,7 +1758,7 @@ function ManagerThreadCard({
   near: boolean;
   pinned?: CardPinned | undefined;
 }): React.JSX.Element {
-  const { tasks, agents, acts, onViewThread } = doors;
+  const { tasks, agents, acts } = doors;
   const readerId = tasks.me;
   const now = useMinute();
   const current = useCurrentCard(entry.key);
@@ -1794,11 +1801,13 @@ function ManagerThreadCard({
   const drafted: ItemDrafted =
     asks === undefined ? undefined : (item) => holdsDraft(asks.inbox.draftOf(item));
 
+  const opener = useThreadDoors();
+
   const viewThread = () => {
-    if (onViewThread !== undefined) {
-      onViewThread({
-        tab: threadTab(thread.rootId, thread.agentId),
-        unread: entry.unread,
+    if (opener !== undefined) {
+      opener.onOpen({
+        agentId: thread.agentId,
+        root: thread.rootId,
         mark: { unread: thread.unread, readThrough: thread.readThrough },
       });
       readEntry(entry, acts, drafted);
@@ -2766,11 +2775,25 @@ export function InboxFeed(props: InboxFeedProps): React.JSX.Element {
     <Fragment key={props.tasks.me}>
       <Fragment key={holderId}>
         <Fragment key={openings}>
-          <OpenedFeed key={layings} {...props} session={session} onLayAfresh={layAfresh} />
+          <InboxOpening {...props} layings={layings} session={session} onLayAfresh={layAfresh} />
         </Fragment>
       </Fragment>
     </Fragment>
   );
+}
+
+type OpenedFeedProps = InboxFeedProps & {
+  session: FeedSession;
+  onLayAfresh: (laid: FeedLaid, kept?: KeptPlace) => void;
+};
+
+function InboxOpening({
+  layings,
+  ...props
+}: OpenedFeedProps & { layings: number }): React.JSX.Element {
+  const [slot] = useState(inboxOpenSlot);
+
+  return <OpenedFeed key={layings} {...props} openSlot={slot} />;
 }
 
 function OpenedFeed({
@@ -2792,10 +2815,8 @@ function OpenedFeed({
   onFeedKeys,
   session,
   onLayAfresh,
-}: InboxFeedProps & {
-  session: FeedSession;
-  onLayAfresh: (laid: FeedLaid, kept?: KeptPlace) => void;
-}): React.JSX.Element {
+  openSlot,
+}: OpenedFeedProps & { openSlot: InboxOpenSlot }): React.JSX.Element {
   const now = useMinute();
   const readerId = tasks.me;
 
@@ -2894,6 +2915,16 @@ function OpenedFeed({
   if (reach > paged) setPaged(reach);
   const drawn = cards.slice(0, Math.max(paged, reach));
   const nextPage = useCallback(() => setPaged((count) => count + FEED_PAGE), []);
+  const waiting = !landed && ordered.entries.length === 0;
+
+  useInboxOpenSpan({
+    slot: openSlot,
+    shown,
+    landed,
+    waiting,
+    rows: drawn.length,
+    subject: managerId ?? workspaceId ?? readerId ?? "",
+  });
 
   const resolve = useInboxResolver();
   const [folds] = useState(cardFolds);
@@ -3099,8 +3130,6 @@ function OpenedFeed({
     return letGo;
   }, [landed, focusKey]);
 
-  const waiting = !landed && ordered.entries.length === 0;
-
   const olderReach =
     landed && olderThreads !== undefined && !olderFailed ? (
       <OlderThreadsReach onNear={olderThreads} />
@@ -3236,7 +3265,7 @@ export function ManagerInboxFeed({
   focus?: string | undefined;
   keysAside: boolean;
   onFeedKeys: () => void;
-  inbox: Pick<HeldTaskInboxControl, "board" | "reading">;
+  inbox: Pick<HeldTaskInboxControl, "board" | "reading" | "failed" | "onRetry">;
   holder: InboxAnyHolder;
   managerId: string;
   workspaceId: string;
@@ -3260,6 +3289,8 @@ export function ManagerInboxFeed({
       whole={whole}
       marks={marks}
       reading={inbox.reading}
+      failed={inbox.failed}
+      onRetry={inbox.onRetry}
       shown={shown}
       managerId={managerId}
       focus={focus}

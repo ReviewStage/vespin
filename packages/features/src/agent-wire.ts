@@ -158,6 +158,20 @@ export const agentSourceSchema = EffectSchema.Struct({
 
 export type AgentSource = typeof agentSourceSchema.Type;
 
+export const FROM_MESSAGE_HOW = {
+  NAMED: "named",
+  ONLY: "only",
+  INFERRED: "inferred",
+} as const;
+
+export const fromMessageSchema = EffectSchema.Struct({
+  agentId: EffectSchema.String,
+  chatId: EffectSchema.String,
+  how: literalsReadingUnknown(Object.values(FROM_MESSAGE_HOW), FROM_MESSAGE_HOW.INFERRED),
+});
+
+export type FromMessage = typeof fromMessageSchema.Type;
+
 export const AGENT_MACHINE = {
   VERCEL: "vercel",
   DEVICE: "device",
@@ -893,6 +907,7 @@ export const agentSummarySchema = EffectSchema.Struct({
   automationId: EffectSchema.optionalKey(wireUuidSchema),
   automationName: EffectSchema.optionalKey(EffectSchema.String),
   source: optionalReadingUnknown(agentSourceSchema),
+  fromMessage: optionalReadingUnknown(fromMessageSchema),
   owner: optionalReadingUnknown(agentOwnerSchema),
   from: EffectSchema.optionalKey(
     EffectSchema.Struct({

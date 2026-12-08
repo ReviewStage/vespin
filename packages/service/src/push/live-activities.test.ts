@@ -13,12 +13,14 @@ import { user } from "@repo/database/schemas/auth";
 import { turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, startTask } from "@repo/database/testing";
+import { AGENT_KIND } from "@repo/features/agent-wire";
+import { liveActivityContentStateSchema } from "@repo/features/live-activity-wire";
 import { PUSH_ENVIRONMENT } from "@repo/features/push-device-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { Clock, DateTime, Duration, Effect, Layer, Option } from "effect";
+import { Clock, DateTime, Duration, Effect, Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { dueCheckListener } from "../due-checks/due-checks.js";
 import { recordingApnsSender } from "../testing/apns-fake.js";
@@ -81,13 +83,21 @@ const runningAgent = (userId: string, title: string, place: ManagedPlace = {}) =
     assert.ok(Option.isSome(started));
     const { agent } = started.value;
     yield* db.update(agentTable).set({ title }).where(eq(agentTable.id, agent.id));
+    const { startedAt, settle } = yield* runningTurn(userId, agent.conversationId);
+
+    return { agentId: agent.id, startedAt, settle };
+  });
+
+const runningTurn = (userId: string, conversationId: string) =>
+  Effect.gen(function* () {
+    const db = yield* Database;
     const now = yield* DateTime.nowAsDate;
 
     const [turn] = yield* db
       .insert(turns)
       .values({
         userId,
-        conversationId: agent.conversationId,
+        conversationId,
         origin: TURN_ORIGIN.TYPED,
         status: TURN_STATUS.RUNNING,
         queuedAt: now,
@@ -102,10 +112,75 @@ const runningAgent = (userId: string, title: string, place: ManagedPlace = {}) =
       .set({ status: TURN_STATUS.SETTLED, settledAt: yield* DateTime.nowAsDate })
       .where(eq(turns.id, turn.id));
 
-    return { agentId: agent.id, startedAt: now.getTime(), settle };
+    return { startedAt: now.getTime(), settle };
+  });
+
+const openManager = (userId: string, title: string) =>
+  Effect.gen(function* () {
+    const { workspaceId } = yield* startTask(userId, { name: `${title}'s desk` });
+
+    const started = yield* createAgent(userId, {
+      taskId: null,
+      workspaceId,
+      idempotencyKey: randomUUID(),
+      model: "anthropic/claude-opus-5.5",
+      effort: "high",
+      repository: null,
+      descriptionSnapshot: null,
+      prompt: null,
+      runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+      kind: AGENT_KIND.MANAGER,
+      title,
+    });
+
+    return Option.getOrThrow(started).agent;
   });
 
 it.layer(getTestDB())("a member's live activity", (it) => {
+  it.effect(
+    "the busiest Manager's row lists its own newest agents, never itself or another's",
+    () => {
+      const sender = recordingApnsSender();
+
+      return Effect.gen(function* () {
+        const owner = yield* openUser;
+        yield* phoneOf(owner);
+        const release = yield* openManager(owner, "Release desk");
+        const triage = yield* openManager(owner, "Triage desk");
+        yield* runningAgent(owner, "Cut the release", { managerAgentId: release.id });
+        yield* TestClock.adjust(Duration.seconds(1));
+        yield* runningAgent(owner, "Ship the invitations", { managerAgentId: triage.id });
+        yield* TestClock.adjust(Duration.seconds(1));
+        yield* runningAgent(owner, "Watch the release", { managerAgentId: release.id });
+        yield* TestClock.adjust(Duration.seconds(1));
+        yield* runningAgent(owner, "Answer the reviewers");
+        yield* TestClock.adjust(Duration.seconds(1));
+        yield* runningAgent(owner, "Draft the notes", { startedByAgentId: release.id });
+        yield* TestClock.adjust(Duration.seconds(1));
+        yield* runningTurn(owner, release.conversationId);
+
+        yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ASKED);
+
+        const { managers } = Schema.decodeUnknownSync(liveActivityContentStateSchema)(
+          sender.sent[0]?.payload.aps["content-state"],
+        );
+
+        assert.deepEqual(
+          managers?.map((row) => [
+            row.name,
+            row.working,
+            row.agents?.map((agent) => agent.title),
+            row.unlisted,
+          ]),
+          [
+            ["Release desk", 4, ["Draft the notes", "Watch the release"], 1],
+            ["Triage desk", 1, undefined, undefined],
+          ],
+        );
+      }).pipe(Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)));
+    },
+  );
+
   it.effect("one member's refresh never pushes another's phone", () => {
     const sender = recordingApnsSender();
 

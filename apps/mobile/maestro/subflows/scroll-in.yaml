@@ -3,6 +3,7 @@ env:
   DIRECTION: ${DIRECTION || 'DOWN'}
   BESIDE: ${BESIDE || 'false'}
   PARTIAL: ${PARTIAL || 'false'}
+  CLEAR: ${CLEAR || 'false'}
 ---
 - runFlow:
     when:
@@ -17,6 +18,26 @@ env:
                 start: "50%, 40%"
                 end: "50%, 65%"
                 duration: 1200
+      - runFlow:
+          when:
+            true: ${CLEAR == 'true'}
+            visible: "Vertical scroll bar.*"
+          commands:
+            - runFlow:
+                when:
+                  notVisible:
+                    text: "${ELEMENT}"
+                    below: "Vertical scroll bar.*"
+                commands:
+                  - swipe:
+                      start: "50%, 40%"
+                      end: "50%, 55%"
+                      duration: 1200
+            - waitForAnimationToEnd:
+                timeout: 5000
+            - assertVisible:
+                text: "${ELEMENT}"
+                below: "Vertical scroll bar.*"
       - runFlow:
           when:
             true: ${PARTIAL != 'true'}

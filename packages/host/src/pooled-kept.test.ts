@@ -31,7 +31,7 @@ const OWNER = "task-a";
 const NOTE: RowKind<Note, FieldChange<Note>> = {
   ...fieldKind<Note>((note) => note.id),
   stored: { name: "note", version: 1 },
-  indexed: [(note) => note.owner],
+  indexed: [{ field: (note) => note.owner }],
 };
 
 const BY_ID: Order.Order<Note> = Order.mapInput(Order.String, (note: Note) => note.id);
@@ -63,11 +63,12 @@ function poolOn(file: string) {
       scope,
       Effect.promise(() => database.close()),
     );
-    const collections: CollectionsStore = { keep: database.keep, scope };
+    const collections: CollectionsStore = { keep: database.keep, scope, heldRows: undefined };
 
     const pool = yield* Scope.provide(scope)(
       entityPool({
         mintKey: () => "key",
+        replayedForMs: Number.POSITIVE_INFINITY,
         replayRefused: Effect.void,
         store: { collections: () => collections },
       }),
@@ -122,4 +123,34 @@ it.effect("a keep that a live answer overtook during its lookup keeps the live a
     );
     yield* close;
   }),
+);
+
+it.effect(
+  "a keeper between its keeps lets the pool relieve its kind, and loads the set from disk after",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* folder;
+      const { pool, close } = yield* poolOn(join(directory, "collections.sqlite"));
+
+      const kept = yield* pooledSets<string, Note, FieldChange<Note>, Note>(
+        pool,
+        {
+          kind: NOTE,
+          unread: "host.notes.pooledUnread",
+          onDisk: notesOnDisk,
+          stored: (_owner, line: Note) => line,
+          line: (row) => row,
+          order: BY_ID,
+        },
+        NOT_STORED,
+      );
+
+      yield* kept.keep(OWNER, [note("a"), note("b")]);
+      yield* pool.relieve;
+      const relieved = pool.standing(NOTE) === undefined;
+      const loaded = yield* kept.loaded(OWNER);
+
+      assert.deepEqual([relieved, loaded?.map((each) => each.id)], [true, ["a", "b"]]);
+      yield* close;
+    }),
 );

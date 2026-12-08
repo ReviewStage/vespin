@@ -36,6 +36,7 @@ export const QUERY_ROOT = {
   CODE_COLORING: "code-coloring",
   AGENT_PAGE: "agent-page",
   INBOX_ITEM_HOME: "inbox-item-home",
+  INBOX_KEPT_WORDS: "inbox-kept-words",
   TASK_BY_NUMBER: "task-by-number",
   AGENT_MESSAGES: "agent-messages",
   REPOSITORY_SKILLS: "repository-skills",
@@ -70,6 +71,7 @@ const ACCOUNT_SCOPED_ROOTS: ReadonlySet<unknown> = new Set<string>([
   QUERY_ROOT.MACHINE_ALLOWED_APPS,
   QUERY_ROOT.MAC_APP_ICON_ASKED,
   QUERY_ROOT.WORKSPACE_MACHINES,
+  QUERY_ROOT.INBOX_KEPT_WORDS,
 ]);
 
 export function forgetAccountReads(client: QueryClient): Promise<void> {

@@ -1,0 +1,62 @@
+diff --git a/dist/assets/opfs-worker.js b/dist/assets/opfs-worker.js
+index 555043d84589fee33e1a319d41cde352f65225fd..efc6e590b99cb2041d50d205997d16c08f03c9a0 100644
+--- a/dist/assets/opfs-worker.js
++++ b/dist/assets/opfs-worker.js
+@@ -5101,6 +5101,23 @@
+ 			this.fileHandle = fileHandle;
+ 		}
+ 	};
++	const READ_AHEAD_CHUNK = 262144;
++	const READ_AHEAD_KEPT = 16;
++	function readAhead(persistentFile, handle, pData, iOffset) {
++		const at = Math.floor(iOffset / READ_AHEAD_CHUNK) * READ_AHEAD_CHUNK;
++		if (iOffset < 100 || iOffset + pData.byteLength > at + READ_AHEAD_CHUNK) return handle.read(pData.subarray(), { at: iOffset });
++		const chunks = persistentFile.readAhead ??= new Map();
++		let bytes = chunks.get(at);
++		if (bytes === void 0) {
++			const read = new Uint8Array(READ_AHEAD_CHUNK);
++			bytes = read.subarray(0, handle.read(read, { at }));
++			if (chunks.size >= READ_AHEAD_KEPT) chunks.delete(chunks.keys().next().value);
++		} else chunks.delete(at);
++		chunks.set(at, bytes);
++		const slice = bytes.subarray(iOffset - at, Math.min(iOffset - at + pData.byteLength, bytes.byteLength));
++		pData.set(slice);
++		return slice.byteLength;
++	}
+ 	var OPFSCoopSyncVFS = class OPFSCoopSyncVFS extends FacadeVFS {
+ 		/** @type {Map<number, File>} */ mapIdToFile = /* @__PURE__ */ new Map();
+ 		lastError = null;
+@@ -5274,7 +5291,8 @@
+ 		jRead(fileId, pData, iOffset) {
+ 			try {
+ 				const file = this.mapIdToFile.get(fileId);
+-				const bytesRead = (file.accessHandle || file.persistentFile.accessHandle).read(pData.subarray(), { at: iOffset });
++				const handle = file.accessHandle || file.persistentFile.accessHandle;
++				const bytesRead = file.flags & 256 ? readAhead(file.persistentFile, handle, pData, iOffset) : handle.read(pData.subarray(), { at: iOffset });
+ 				if (file.flags & 256 && !file.persistentFile.isFileLocked) this.#releaseAccessHandle(file);
+ 				if (bytesRead < pData.byteLength) {
+ 					pData.fill(0, bytesRead);
+@@ -5295,6 +5313,7 @@
+ 		jWrite(fileId, pData, iOffset) {
+ 			try {
+ 				const file = this.mapIdToFile.get(fileId);
++				if (file.persistentFile) file.persistentFile.readAhead = null;
+ 				if ((file.accessHandle || file.persistentFile.accessHandle).write(pData.subarray(), { at: iOffset }) !== pData.byteLength) throw new Error("short write");
+ 				return 0;
+ 			} catch (e) {
+@@ -5310,6 +5329,7 @@
+ 		jTruncate(fileId, iSize) {
+ 			try {
+ 				const file = this.mapIdToFile.get(fileId);
++				if (file.persistentFile) file.persistentFile.readAhead = null;
+ 				(file.accessHandle || file.persistentFile.accessHandle).truncate(iSize);
+ 				return 0;
+ 			} catch (e) {
+@@ -5481,6 +5501,7 @@
+ 			DB_RELATED_FILE_SUFFIXES.forEach((suffix) => {
+ 				const persistentFile = this.persistentFiles.get(file.path + suffix);
+ 				if (persistentFile) {
++					persistentFile.readAhead = null;
+ 					persistentFile.accessHandle?.close();
+ 					persistentFile.accessHandle = null;
+ 				}

@@ -11,12 +11,13 @@ export interface PinRow {
   readonly seq: number;
   readonly pinnedAt: number;
   readonly pinnedByName: string | null;
+  readonly pinnedById?: string | null | undefined;
 }
 
 export const PIN: RowKind<PinRow, never> = {
   key: (pin) => pin.id,
   stored: SWITCHED_STORED.PIN,
-  indexed: [(pin) => pin.agentId, (pin) => pin.pinnedAt],
+  indexed: [{ field: (pin) => pin.agentId }, { field: (pin) => pin.pinnedAt }],
   drawn: () => undefined,
 };
 
@@ -45,6 +46,7 @@ function pinOf(message: MessageRow): PinRow | undefined {
     seq: message.seq,
     pinnedAt,
     pinnedByName: message.pinnedByName,
+    pinnedById: message.pinnedById ?? null,
   };
 }
 

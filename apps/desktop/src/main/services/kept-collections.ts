@@ -1,8 +1,12 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { DESKTOP_COLLECTIONS_BUDGET_BYTES, keptCollectionsOver } from "@repo/host/kept-sqlite";
+import {
+  DESKTOP_COLLECTIONS_BUDGET_BYTES,
+  DESKTOP_HELD_ROWS,
+  keptCollectionsOver,
+} from "@repo/host/kept-sqlite";
 import { portedKeptStore } from "@repo/host/kept-sqlite-remote";
 import type { KeptCollectionsDriver } from "@repo/host/local-database";
-import { SWITCHED_KINDS } from "@repo/host/sync-switches";
+import { DEVICE_KEPT_KINDS } from "@repo/host/sync-switches";
 import { utilityProcessSpawn } from "./utility-process-spawn";
 
 const ENTRY = "kept-collections.js";
@@ -19,6 +23,7 @@ export function keptCollectionsInUtilityProcess(resourceDirectory: string): Kept
           DESKTOP_COLLECTIONS_BUDGET_BYTES,
         ),
       ),
-    kept: SWITCHED_KINDS,
+    kept: DEVICE_KEPT_KINDS,
+    heldRows: DESKTOP_HELD_ROWS,
   };
 }

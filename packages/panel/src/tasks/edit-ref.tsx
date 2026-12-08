@@ -26,12 +26,13 @@ import {
   editActor,
   latestActivity,
 } from "@repo/ui/actor-model";
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import { ActorRef, PersonCard } from "../actor-ref.js";
 import { useMemberDirectory } from "../member-directory.js";
+import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { agentName, providerOf } from "./agent-model.js";
 import { AgentCard, agentSubject, NOTHING_HELD } from "./agent-ref.js";
-import { agentsNow, type HeldAgents, useTaskAgent } from "./use-agents.js";
+import { agentsNow, type HeldAgents } from "./use-agents.js";
 
 const ACTOR_OF_GLYPH = {
   [GLYPH_STATE.WORKING]: ACTOR_STATE.WORKING,
@@ -39,12 +40,84 @@ const ACTOR_OF_GLYPH = {
   [GLYPH_STATE.REST]: ACTOR_STATE.REST,
 } as const satisfies Record<GlyphState, ActorState>;
 
+type AgentOpen = ((agentId: string) => void) | undefined;
+
 export interface EditAgents {
-  readonly control: HeldAgents;
-  readonly onOpen: ((agentId: string) => void) | undefined;
+  readonly listedNow: () => ReturnType<typeof agentsNow>;
+  readonly agentNow: (agentId: string) => AgentSummary | undefined;
+  readonly models: HeldAgents["models"];
+  readonly followsRows: boolean;
+  readonly onOpen: AgentOpen;
 }
 
 export type TaskReader = Pick<EditReader, "readerId">;
+
+function agentIn(control: HeldAgents, agentId: string): AgentSummary | undefined {
+  if ("rows" in control) return control.rowNow(agentId);
+
+  return (
+    control.agents?.find((each) => each.id === agentId) ??
+    control.archived?.find((each) => each.id === agentId)
+  );
+}
+
+interface OwnControl {
+  readonly subject: string | undefined;
+  control: HeldAgents;
+}
+
+function subjectOf(control: HeldAgents): string | undefined {
+  return "rows" in control ? control.rows.taskId : undefined;
+}
+
+export function editAgentsOf(control: HeldAgents, onOpen: AgentOpen): EditAgents {
+  return {
+    listedNow: () => agentsNow(control),
+    agentNow: (agentId) => agentIn(control, agentId),
+    models: control.models,
+    followsRows: "rows" in control,
+    onOpen,
+  };
+}
+
+export function useEditAgents(
+  control: HeldAgents | undefined,
+  onOpen: AgentOpen,
+): EditAgents | undefined {
+  const own = useRef<OwnControl | undefined>(undefined);
+  const subject = control === undefined ? undefined : subjectOf(control);
+
+  const held = own.current;
+
+  if (control !== undefined && held !== undefined && held.subject === subject) {
+    held.control = control;
+  } else if (control !== undefined) {
+    own.current = { subject, control };
+  }
+
+  const kept = control === undefined ? undefined : own.current;
+  const models = control?.models;
+  const followsRows = control !== undefined && "rows" in control;
+
+  const unfollowed =
+    control === undefined || !followsRows
+      ? control
+      : control.rows.followed
+        ? undefined
+        : control.rows.held;
+
+  return useMemo(() => {
+    if (kept === undefined) return undefined;
+
+    return {
+      listedNow: () => agentsNow(kept.control),
+      agentNow: (agentId) => agentIn(kept.control, agentId),
+      models,
+      followsRows,
+      onOpen,
+    };
+  }, [kept, models, followsRows, unfollowed, onOpen]);
+}
 
 export interface EditPlace {
   readonly reader: EditReader;
@@ -59,14 +132,8 @@ function agentOf(
   const { agentId } = edit;
 
   if (agentId === undefined || agents === undefined) return undefined;
-  const { control } = agents;
 
-  if ("rows" in control) return control.rowNow(agentId);
-
-  return (
-    control.agents?.find((each) => each.id === agentId) ??
-    control.archived?.find((each) => each.id === agentId)
-  );
+  return agents.agentNow(agentId);
 }
 
 function writerOf(edit: DescriptionLastEdit, place: EditPlace): Actor | undefined {
@@ -98,7 +165,7 @@ export function conflictWords(
   const named =
     agent === undefined || writer.kind !== ACTOR_KIND.AGENT
       ? writer
-      : { ...writer, name: agentName(agent, place.agents?.control.models) };
+      : { ...writer, name: agentName(agent, place.agents?.models) };
 
   return namedConflict(actorName(named));
 }
@@ -143,7 +210,10 @@ function WriterRef({
   sentence: boolean;
   faceOnly: boolean;
 }): React.JSX.Element | null {
-  useTaskAgent(place.agents?.control, edit.agentId);
+  useTaskListRow(
+    useTaskListCollections().agents,
+    place.agents?.followsRows === true ? edit.agentId : undefined,
+  );
   const agent = agentOf(edit, place.agents);
   const actor = writerOf(edit, place);
 
@@ -157,13 +227,13 @@ function WriterRef({
     return <ActorRef actor={actor} faceOnly={faceOnly} />;
   }
 
-  const { control, onOpen } = place.agents;
-  const subject = agentSubject(agentsNow(control), agent.id, NOTHING_HELD, false);
+  const { onOpen, models } = place.agents;
+  const subject = agentSubject(place.agents.listedNow(), agent.id, NOTHING_HELD, false);
 
   return (
     <ActorRef
       actor={{ ...actor, name: subject.name }}
-      card={<AgentCard subject={subject} models={control.models} />}
+      card={<AgentCard subject={subject} models={models} />}
       onOpen={onOpen === undefined ? undefined : () => onOpen(agent.id)}
       faceOnly={faceOnly}
     />

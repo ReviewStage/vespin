@@ -6,11 +6,10 @@ import type { ManagerFace } from "@repo/features/manager-face";
 import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
 import { agentName, modelLabel } from "@repo/features/model-label";
 import type { CatalogModel } from "@repo/features/models-wire";
-import { PAGE_OWNER, type PageLine } from "@repo/features/page-wire";
 import type { TaskStatus, TaskSummary } from "@repo/features/task-wire";
 import type { TasksView } from "@repo/features/tasks-view";
 import { taskKey } from "@repo/features/workspace-key";
-import type { AppStateSnapshot } from "@repo/host/app-state";
+import type { AppPages, AppStateSnapshot } from "@repo/host/app-state";
 import {
   and,
   type ChangeMessage,
@@ -21,7 +20,7 @@ import {
   useLiveQuery,
 } from "@tanstack/react-db";
 import { useQuery } from "@tanstack/react-query";
-import { useMemo, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { useAutomation } from "../automation-directory.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
@@ -63,34 +62,78 @@ function agentsNamedBy(
   return named;
 }
 
-function activePagesOf(state: AppStateSnapshot | undefined): readonly PageLine[] | undefined {
-  const taskId = state?.tasks.activeTaskId;
+function pageNamesOf(pages: AppPages): ReadonlyMap<string, string> {
+  const held = Object.values(pages).flatMap((owner) => Object.values(owner));
 
-  return taskId === undefined ? undefined : state?.[LIVE_READ.PAGES][PAGE_OWNER.TASK][taskId]?.rows;
+  return new Map(held.flatMap((read) => read.rows ?? []).map((page) => [page.id, page.title]));
 }
 
 interface PlaceNames {
   readonly pages: ReadonlyMap<string, string>;
-  readonly pagesTaskId: string | undefined;
   readonly inboxItems: ReadonlyMap<string, string>;
 }
 
 const NO_NAMES: ReadonlyMap<string, string> = new Map();
 
 const selectPlaceNames = memoizedSelect(
-  (state) => [state.tasks.activeTaskId, state.inbox, activePagesOf(state)],
-  (pagesTaskId, inbox, activePages): PlaceNames => ({
-    pages: new Map(activePages?.map((page) => [page.id, page.title])),
-    pagesTaskId,
+  (state) => [state[LIVE_READ.PAGES], state.inbox],
+  (pages, inbox): PlaceNames => ({
+    pages: pageNamesOf(pages),
     inboxItems: new Map(
       inbox.waiting.flatMap((task) => task.items).map((item) => [item.id, item.title]),
     ),
   }),
 );
 
+interface PlaceTitles {
+  readonly page: string | undefined;
+  readonly item: string | undefined;
+}
+
+const NO_TITLES: PlaceTitles = { page: undefined, item: undefined };
+
+const PAGE_TITLES = new WeakMap<AppPages, ReadonlyMap<string, string>>();
+
+const ITEM_TITLES = new WeakMap<AppStateSnapshot["inbox"], ReadonlyMap<string, string>>();
+
+function pageTitlesIn(pages: AppPages): ReadonlyMap<string, string> {
+  const kept = PAGE_TITLES.get(pages);
+
+  if (kept !== undefined) return kept;
+  const titles = pageNamesOf(pages);
+  PAGE_TITLES.set(pages, titles);
+
+  return titles;
+}
+
+function itemTitlesIn(inbox: AppStateSnapshot["inbox"]): ReadonlyMap<string, string> {
+  const kept = ITEM_TITLES.get(inbox);
+
+  if (kept !== undefined) return kept;
+
+  const titles = new Map(
+    inbox.waiting.flatMap((task) => task.items).map((item) => [item.id, item.title]),
+  );
+
+  ITEM_TITLES.set(inbox, titles);
+
+  return titles;
+}
+
+function placeTitlesOf(
+  state: AppStateSnapshot,
+  ids: Pick<NamedIds, "pageId" | "itemId">,
+): PlaceTitles {
+  const page =
+    ids.pageId === undefined ? undefined : pageTitlesIn(state[LIVE_READ.PAGES]).get(ids.pageId);
+
+  const item = ids.itemId === undefined ? undefined : itemTitlesIn(state.inbox).get(ids.itemId);
+
+  return page === undefined && item === undefined ? NO_TITLES : { page, item };
+}
+
 const NO_PLACE_NAMES: PlaceNames = {
   pages: NO_NAMES,
-  pagesTaskId: undefined,
   inboxItems: NO_NAMES,
 };
 
@@ -425,6 +468,8 @@ interface NamedIds {
   readonly taskId: string | undefined;
   readonly agentId: string | undefined;
   readonly automationId: string | undefined;
+  readonly pageId: string | undefined;
+  readonly itemId: string | undefined;
 }
 
 function namedIdsOf(named: Entity | LinkDestination): NamedIds {
@@ -432,6 +477,8 @@ function namedIdsOf(named: Entity | LinkDestination): NamedIds {
     taskId: "taskId" in named ? named.taskId : "taskId" in named ? named.taskId : undefined,
     agentId: "agentId" in named ? named.agentId : undefined,
     automationId: "automationId" in named ? named.automationId : undefined,
+    pageId: "pageId" in named ? named.pageId : undefined,
+    itemId: "itemId" in named ? named.itemId : undefined,
   };
 }
 
@@ -460,7 +507,29 @@ export function useNamesOf(named: Entity | LinkDestination): KnownNames {
   const agent = useTaskListRow(agents, ids.agentId);
   const startedBy = useStartedByName(ids.automationId);
   const models = useMentionedPlace().models;
-  const place = useQuery({ ...appStateQuery, select: selectPlaceNames }).data ?? NO_PLACE_NAMES;
+  const { pageId, itemId } = ids;
+
+  const selectTitles = useCallback(
+    (state: AppStateSnapshot) => placeTitlesOf(state, { pageId, itemId }),
+    [pageId, itemId],
+  );
+
+  const titles = useQuery({ ...appStateQuery, select: selectTitles }).data ?? NO_TITLES;
+
+  const place = useMemo(
+    (): PlaceNames => ({
+      pages:
+        pageId === undefined || titles.page === undefined
+          ? NO_NAMES
+          : new Map([[pageId, titles.page]]),
+      inboxItems:
+        itemId === undefined || titles.item === undefined
+          ? NO_NAMES
+          : new Map([[itemId, titles.item]]),
+    }),
+    [titles, pageId, itemId],
+  );
+
   const people = usePeople();
 
   const held = useMemo(

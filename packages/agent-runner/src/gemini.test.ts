@@ -1,12 +1,22 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { it } from "@effect/vitest";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { type Cause, Effect, Fiber, Layer, Queue, type Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
+import { answerAgyContextHook } from "./agy-context.js";
 import { agyPath } from "./agy-install.js";
 import { AGY_MCP_RELAY_ARG, AGY_RELAY_BEARER } from "./agy-mcp.js";
 import { AGY_PIN } from "./pins.js";
@@ -273,6 +283,85 @@ it.effect(
         { type: RUNNER_EVENT.END, reason: RUNNER_END.IDLED },
       ]);
       assert.ok(!service.bodies.join("").includes(GEMINI_KEY));
+    }),
+);
+
+it.effect(
+  "hands agy what it cuts of a checkout's AGENTS.md past 24,000 bytes, and each nested AGENTS.md in the checkout once, however deep, on the first read of a file under its folder",
+  () =>
+    Effect.gen(function* () {
+      const checkout = mkdtempSync(join(tmpdir(), "gemini-checkout-"));
+      homes.push(checkout);
+
+      const lines = Array.from(
+        { length: 1_000 },
+        (_, index) => `Rule ${String(index + 1).padStart(4, "0")}: keep the build green always.\n`,
+      );
+
+      writeFileSync(join(checkout, "AGENTS.md"), lines.join(""));
+      mkdirSync(join(checkout, "packages", "ui", "src"), { recursive: true });
+      writeFileSync(
+        join(checkout, "packages", "ui", "AGENTS.md"),
+        "Draw with the design system.\n",
+      );
+
+      const deep = join(
+        checkout,
+        ...Array.from({ length: 8 }, (_, index) => `${"d".repeat(40)}${index}`),
+      );
+
+      mkdirSync(deep, { recursive: true });
+      writeFileSync(join(deep, "AGENTS.md"), "Deep folder rules.\n");
+
+      const outside = join(mkdtempSync(join(tmpdir(), "gemini-outside-")), "AGENTS.md");
+      homes.push(dirname(outside));
+      writeFileSync(outside, "Outside the checkout.\n");
+      mkdirSync(join(checkout, "linked"));
+      symlinkSync(outside, join(checkout, "linked", "AGENTS.md"));
+
+      const env = sandboxEnv();
+      const home = env.HOME;
+      const ran = yield* launch([{ prompts: [{}] }], fakeService(), env);
+      yield* ran.write({ ...CONFIG, cwd: checkout });
+      yield* ran.write(message("Go on.", LINE.FIRST));
+      assert.equal(yield* Fiber.join(ran.run), RUNNER_END.TURN_ENDED);
+
+      const rulesFolder = join(home, ".gemini/config/rules");
+
+      const rules = readdirSync(rulesFolder)
+        .map((name) => readFileSync(join(rulesFolder, name), "utf8"))
+        .join("");
+
+      assert.ok(rules.includes("Rule 0601:") && rules.includes("Rule 1000:"));
+      assert.ok(!rules.includes("Rule 0600:"));
+
+      const beforeModel = () =>
+        answerAgyContextHook(
+          home,
+          checkout,
+          JSON.stringify({ hookEventName: "PreInvocation", conversationId: FAKE_SESSION }),
+        );
+
+      const afterRead = (path: string) =>
+        answerAgyContextHook(
+          home,
+          checkout,
+          JSON.stringify({
+            hookEventName: "PostToolUse",
+            conversationId: FAKE_SESSION,
+            toolCall: { name: "read_file", args: { Path: path } },
+          }),
+        );
+
+      assert.equal(beforeModel(), "{}");
+      afterRead(join(checkout, "packages", "ui", "src", "button.tsx"));
+      assert.match(beforeModel(), /packages\/ui\/AGENTS\.md.*Draw with the design system/su);
+      afterRead(join(checkout, "packages", "ui", "README.md"));
+      assert.equal(beforeModel(), "{}");
+      afterRead(join(deep, "notes.md"));
+      assert.match(beforeModel(), /Deep folder rules/u);
+      afterRead(join(checkout, "linked", "notes.md"));
+      assert.equal(beforeModel(), "{}");
     }),
 );
 

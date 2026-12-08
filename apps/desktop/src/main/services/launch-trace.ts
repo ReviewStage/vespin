@@ -1,10 +1,15 @@
 import { SENTRY_LAUNCH_SPAN } from "@repo/features/sentry-tracing";
 import type { GateStep } from "@repo/host";
 import * as Sentry from "@sentry/electron/main";
+import { Deferred, type Effect, Exit } from "effect";
 
 const GATE_STEP_OP = "launch.gate";
 
 let passed: { readonly step: GateStep; readonly at: number }[] | undefined = [];
+
+const drawn = Deferred.makeUnsafe<void>();
+
+export const launchDrawn: Effect.Effect<void> = Deferred.await(drawn);
 
 function now(): number {
   return performance.timeOrigin + performance.now();
@@ -15,6 +20,8 @@ export function watchLaunchGate(step: GateStep): void {
 }
 
 export function endLaunchTrace(): void {
+  Deferred.doneUnsafe(drawn, Exit.void);
+
   if (passed === undefined) return;
   const steps = passed;
   passed = undefined;

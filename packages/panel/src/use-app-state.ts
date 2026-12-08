@@ -60,6 +60,7 @@ export {
   selectSharesUsageData,
   selectSignedIn,
   selectStoredExperimentChoices,
+  selectSyncApplied,
   selectTasks,
   selectVoiceCall,
   selectWorkspaceOrder,

@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import {
   existsSync,
   mkdirSync,
@@ -56,23 +57,7 @@ const nodeOpenDatabaseAsync: Parameters<typeof expoSqliteDriver>[1] = async (
 ) => {
   const file = `${directory}/${name}`;
 
-  return {
-    ...nodeAsyncConnection(file),
-    withExclusiveTransactionAsync: async (task) => {
-      const transaction = nodeAsyncConnection(file);
-      await transaction.execAsync("BEGIN");
-
-      try {
-        await task(transaction);
-        await transaction.execAsync("COMMIT");
-      } catch (cause) {
-        await transaction.execAsync("ROLLBACK");
-        throw cause;
-      } finally {
-        await transaction.closeAsync();
-      }
-    },
-  };
+  return nodeAsyncConnection(file);
 };
 
 class NodeDirectory {
@@ -156,4 +141,105 @@ it.effect("keeps a row written through the driver for the next open", () =>
 
     expect(rows).toEqual([{ kind: "plan", key: "p1", row: '{"title":"Ship"}' }]);
   }).pipe(Effect.scoped, Effect.provide(device)),
+);
+
+it.effect(
+  "the kept collections let go of their file while the app is in the background, and a read asked there finishes once it reopens",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped().pipe(Effect.provide(NodeFileSystem.layer));
+      let open = 0;
+
+      const counted: Parameters<typeof expoSqliteDriver>[1] = async (name, options, directory) => {
+        const database = await nodeOpenDatabaseAsync(name, options, directory);
+        open += 1;
+
+        return {
+          ...database,
+          closeAsync: async () => {
+            open -= 1;
+            await database.closeAsync();
+          },
+        };
+      };
+
+      const { collections } = expoSqliteDriver(nodeOpenDatabase, counted);
+      assert.ok(collections !== undefined);
+      const kept = yield* Effect.promise(() => collections.open(`${root}/collections.sqlite`));
+      const { parking, generations } = kept;
+      assert.ok(parking !== undefined && generations?.claimCacheGeneration !== undefined);
+      yield* Effect.promise(() => parking.park());
+      const whileAway = open;
+      const claiming = generations.claimCacheGeneration("inboxThread");
+      yield* Effect.promise(() => parking.resume());
+      const claimed = yield* Effect.promise(() => claiming);
+      yield* Effect.promise(() => kept.close());
+
+      expect({ whileAway, claimed: claimed.claimId.length > 0, afterClose: open }).toEqual({
+        whileAway: 0,
+        claimed: true,
+        afterClose: 0,
+      });
+    }),
+);
+
+it.effect(
+  "a move to the background while a write transaction is open lets it commit before the file closes",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped().pipe(Effect.provide(NodeFileSystem.layer));
+      let parkMidway: (() => Promise<void>) | undefined;
+      let parkedMidway: (parked: Promise<void>) => void = () => undefined;
+
+      const midway = new Promise<void>((parked) => {
+        parkedMidway = parked;
+      });
+
+      let open = 0;
+
+      const parkingMidway: Parameters<typeof expoSqliteDriver>[1] = async (
+        name,
+        options,
+        directory,
+      ) => {
+        const database = await nodeOpenDatabaseAsync(name, options, directory);
+        open += 1;
+
+        return {
+          ...database,
+          execAsync: async (source: string) => {
+            await database.execAsync(source);
+            const park = parkMidway;
+
+            if (source !== "BEGIN IMMEDIATE" || park === undefined) return;
+            parkMidway = undefined;
+            parkedMidway(park());
+          },
+          closeAsync: async () => {
+            open -= 1;
+            await database.closeAsync();
+          },
+        };
+      };
+
+      const { collections } = expoSqliteDriver(nodeOpenDatabase, parkingMidway);
+      assert.ok(collections !== undefined);
+      const kept = yield* Effect.promise(() => collections.open(`${root}/collections.sqlite`));
+      const { parking, generations } = kept;
+      assert.ok(parking !== undefined && generations?.claimCacheGeneration !== undefined);
+      parkMidway = parking.park;
+
+      const claiming = generations.claimCacheGeneration("inboxThread").then(
+        () => "claimed",
+        (cause: unknown) => String(cause),
+      );
+
+      yield* Effect.promise(() => midway);
+      const whileAway = open;
+      yield* Effect.promise(() => parking.resume());
+      const claimed = yield* Effect.promise(() => claiming);
+      yield* Effect.promise(() => kept.close());
+
+      expect({ whileAway, claimed }).toEqual({ whileAway: 0, claimed: "claimed" });
+    }),
 );

@@ -120,7 +120,7 @@ interface Drawn {
   readonly queueRevision: number | undefined;
 }
 
-type TranscriptState = LiveState<
+export type TranscriptState = LiveState<
   { readonly digest: string; readonly drawn: Drawn },
   { readonly cause: FailureFacts }
 >;
@@ -146,6 +146,12 @@ export interface TranscriptFollowDependencies<Key = TranscriptKey> {
     cursor?: string,
   ) => Effect.Effect<AgentTranscriptLiveAnswer | Failed>;
   readonly accountId: () => string | undefined;
+  readonly refused?: (key: Key) => Effect.Effect<void>;
+  readonly borrowed?: (
+    key: Key,
+  ) => Option.Option<
+    Effect.Effect<SubscriptionRef.SubscriptionRef<TranscriptState>, never, Scope.Scope>
+  >;
 }
 
 export type TranscriptFollows<Key = TranscriptKey> = RcMap.RcMap<Key, Standing, SealUnanswered>;
@@ -198,6 +204,16 @@ function drawnOf(rows: AgentTranscriptLiveRows, windowMessagesOf: WindowMessages
         .map((row) => row.id),
     ),
     queueRevision: queue.length === 0 ? undefined : Math.max(...queue),
+  };
+}
+
+const NO_WINDOW_MESSAGES: WindowMessages = () => [];
+
+export function transcriptStood(rows: AgentTranscriptLiveRows): TranscriptState {
+  return {
+    kind: LIVE_STATE.STANDING,
+    digest: digestOf(rows),
+    drawn: drawnOf(rows, NO_WINDOW_MESSAGES),
   };
 }
 
@@ -264,6 +280,12 @@ export function transcriptFollows<Key = TranscriptKey>(
     idleTimeToLive: IDLE,
     lookup: (key: Key) =>
       Effect.gen(function* () {
+        const borrowed = dependencies.borrowed?.(key) ?? Option.none();
+
+        if (Option.isSome(borrowed)) {
+          return { kind: LIVE_STATE.LIVE, state: yield* borrowed.value } as const;
+        }
+
         const userId = dependencies.accountId();
 
         const seal = (
@@ -273,11 +295,16 @@ export function transcriptFollows<Key = TranscriptKey>(
         ): Effect.Effect<AgentTranscriptLiveAnswer | Failed> =>
           userId === undefined
             ? Effect.succeed(LIVE_SIGNED_OUT)
-            : dependencies.seal(key, poll, userId, after, cursor);
+            : Effect.tap(dependencies.seal(key, poll, userId, after, cursor), (answer) =>
+                "failure" in answer && answer.failure === AGENT_CALL_FAILURE.NOT_FOUND
+                  ? (dependencies.refused?.(key) ?? Effect.void)
+                  : Effect.void,
+              );
 
         const first = yield* sealedOf(seal);
 
         if (Option.isNone(first)) return { kind: LIVE_STATE.REFUSED } as const;
+
         const state = yield* SubscriptionRef.make<TranscriptState>({ kind: LIVE_STATE.WAITING });
         const windowMessagesOf = keptWindowMessages();
         yield* Effect.forkScoped(

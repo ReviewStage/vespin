@@ -50,7 +50,7 @@ export type CommentThreadRow = DescriptionCommentThread & { readonly taskId: str
 export const COMMENT_THREAD: RowKind<CommentThreadRow, FieldChange<CommentThreadRow>> = {
   ...fieldKind((row: CommentThreadRow) => row.id),
   stored: SWITCHED_STORED.COMMENT_THREAD,
-  indexed: [(row) => row.taskId],
+  indexed: [{ field: (row) => row.taskId }],
 };
 
 const isCommentThreadRow = Schema.is(

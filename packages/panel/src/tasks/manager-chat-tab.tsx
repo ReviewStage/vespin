@@ -64,9 +64,11 @@ import {
 } from "@repo/features/new-line-model";
 import { OLDER_READ, olderAskedHere } from "@repo/features/older-reads";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { SURFACE_KIND } from "@repo/features/surface-open";
 import { ACT_KIND } from "@repo/host/acts";
 import type { ManagerChatGap } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { POOL_INDEX } from "@repo/host/pool-rows";
 import {
   ChannelMessage,
   EmptyState,
@@ -182,7 +184,7 @@ import {
 } from "./manager-chat-ask.js";
 import { type ChatEdit, ChatEditField, useChatEdit } from "./manager-chat-edit.js";
 import { useManagerChatLooks, useManagerThreadLooks } from "./manager-chat-looks.js";
-import { type ChatPin, useChatPin } from "./manager-chat-pins.js";
+import { type ChatPin, chatPinnedBy, useChatPin } from "./manager-chat-pins.js";
 import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reactions.js";
 import {
   THREAD_WORDS,
@@ -194,6 +196,14 @@ import {
 import { CHAT_MESSAGE_GONE, useMessageAsked, useMessageReveal } from "./message-links.js";
 import { REPLY_SCOPE, ReplyToSelection, useBoxReplyDoor } from "./reply-to-selection.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";
+import {
+  type ThreadOlder,
+  threadReadOf,
+  useMessagesFromDevice,
+  useMessagesOpenSpan,
+  usePoolThread,
+  useThreadRows,
+} from "./thread-rows.js";
 import { type AgentThreads, ThreadsDock } from "./threads-dock.js";
 import { CallPlaceProvider } from "./transcript-blocks.js";
 import { OlderReadFailed, TranscriptReadFailed } from "./transcript-read-failed.js";
@@ -208,6 +218,11 @@ import { useAgentEndDoors } from "./use-agent-end-doors.js";
 import { useAgentQueue, useQueueEditing } from "./use-agent-queue.js";
 import { useAgentTranscript } from "./use-agent-transcript.js";
 import type { AgentsControl } from "./use-agents.js";
+
+interface ChatReadFailure {
+  readonly cause: unknown;
+  readonly retry: () => void;
+}
 
 interface ChatManagerLook {
   readonly agentId: string;
@@ -388,6 +403,7 @@ function ManagerMessage({
             continues={!place.opens}
             settled={chatLineSettled(line)}
             pinned={chatPinnedWords(message)}
+            pinnedBy={chatPinnedBy(message)}
             open={thread.open}
             reminded={reminded}
             remindedAt={remindedAt}
@@ -449,6 +465,7 @@ function PersonMessage({ line, doors }: { line: ManagerChatLine; doors: ChatDoor
           <ChannelMessage
             messageId={message.id}
             pinned={chatPinnedWords(message)}
+            pinnedBy={chatPinnedBy(message)}
             avatar={avatar}
             name={name}
             at={sentTime(message.createdAt)}
@@ -529,6 +546,7 @@ function PersonMessageRow({
         continues={!place.opens}
         settled={chatLineSettled(line)}
         pinned={chatPinnedWords(message)}
+        pinnedBy={chatPinnedBy(message)}
         open={thread.open}
         reminded={reminded}
         remindedAt={remindedAt}
@@ -1013,6 +1031,10 @@ function withThreadAsks(
   return moved ? { ...asks, byMessage } : asks;
 }
 
+type ChatOlderAsk = { readonly agentId: string; readonly before: number };
+
+type ThreadOlderAsk = { readonly agentId: string; readonly root: string; readonly before: number };
+
 function useManagerChatBox({
   agent,
   control,
@@ -1033,12 +1055,51 @@ function useManagerChatBox({
     shown,
   });
 
-  const read = useHeld(managerChatQuery(agent.id));
-  const threadRead = useHeld(managerChatThreadQuery(agent.id, thread));
-  const threadPage = heldValue(threadRead);
+  const fromDevice = useMessagesFromDevice();
+  const pooled = useThreadRows<ChatOlderAsk>(POOL_INDEX.CHAT, fromDevice ? agent.id : undefined);
+  const threadOnDevice = fromDevice && thread !== undefined;
+  const pooledThread = usePoolThread<ThreadOlderAsk>(agent.id, threadOnDevice ? thread : undefined);
+  const read = useHeld(managerChatQuery(fromDevice ? undefined : agent.id));
+  const threadRead = useHeld(managerChatThreadQuery(agent.id, fromDevice ? undefined : thread));
   const { mutateAsync: sendChat } = useMutation(actMutation(ACT_KIND.AGENTS_CHAT_SEND));
   const { mutateAsync: unsendChat } = useMutation(actMutation(ACT_KIND.AGENTS_CHAT_UNSEND));
-  const chat = heldValue(read);
+  const heldOlder = useMutation(actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_OLDER));
+  const heldThreadOlder = useMutation(actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER));
+  const chat = fromDevice ? pooled.chat : heldValue(read);
+
+  const threadPage =
+    threadOnDevice && thread !== undefined
+      ? threadReadOf(pooledThread.chat, thread)
+      : heldValue(threadRead);
+
+  const { mutate: retryThread } = useMutation(managerChatThreadRetryMutation());
+
+  const threadFailure: ChatReadFailure | undefined = (() => {
+    if (threadOnDevice) {
+      return pooledThread.failed ? { cause: undefined, retry: pooledThread.retry } : undefined;
+    }
+
+    return thread !== undefined && threadRead.standing === HELD_STANDING.NEVER_FAILED
+      ? { cause: threadRead.cause, retry: () => retryThread({ agentId: agent.id, root: thread }) }
+      : undefined;
+  })();
+
+  const older: ThreadOlder<ChatOlderAsk> = fromDevice ? pooled.older : heldOlder;
+  const { mutate: retryChat } = useMutation(managerChatRetryMutation());
+
+  const failure: ChatReadFailure | undefined = (() => {
+    if (fromDevice) return pooled.failed ? { cause: undefined, retry: pooled.retry } : undefined;
+
+    return read.standing === HELD_STANDING.NEVER_FAILED
+      ? { cause: read.cause, retry: () => retryChat({ agentId: agent.id }) }
+      : undefined;
+  })();
+
+  const threadOlder: ThreadOlder<ThreadOlderAsk> = threadOnDevice
+    ? pooledThread.older
+    : heldThreadOlder;
+
+  const sending = (threadOnDevice ? pooledThread.chat?.sending : chat?.sending) ?? NONE_SENDING;
   const starter = teammateStarter(agent.startedBy, control.me);
   const approvals = useAgentApprovals({ agent, write: control.onAnswerApproval });
 
@@ -1096,10 +1157,10 @@ function useManagerChatBox({
     sending: useMemo(
       () =>
         sendingLinesOf(
-          (chat?.sending ?? NONE_SENDING).filter((message) => message.threadRoot === thread),
+          sending.filter((message) => message.threadRoot === thread),
           (message) => filesOf(queryClient, agent.id, sentFiles.current, message),
         ),
-      [chat?.sending, queryClient, agent.id, thread],
+      [sending, queryClient, agent.id, thread],
     ),
     running: turnUnderWay(agent),
     send,
@@ -1164,10 +1225,10 @@ function useManagerChatBox({
         transcript.messages,
         {
           running,
-          sending: chat?.sending ?? NONE_SENDING,
+          sending,
         },
       ),
-    [chat?.messages, threadPage, chat?.sending, transcript.messages, running],
+    [chat?.messages, threadPage, sending, transcript.messages, running],
   );
 
   const delegation = useMemo(
@@ -1255,7 +1316,13 @@ function useManagerChatBox({
     transcript,
     read,
     threadRead,
+    failure,
+    threadPage,
+    threadFailure,
+    threadOlder,
     chat,
+    older,
+    fromDevice,
     starter,
     approvals,
     composer,
@@ -1293,8 +1360,19 @@ export function ManagerChatTab({
     thread: undefined,
   });
 
-  const { transcript, read, chat, starter, approvals, composer, box, pictures, ends } = chatBox;
-  const { marks, standing, name, view, delegation, drawLine, callRoute } = chatBox;
+  const { transcript, read, failure, chat, older, fromDevice, starter, approvals } = chatBox;
+  const { composer, box, pictures } = chatBox;
+
+  useMessagesOpenSpan({
+    shown,
+    subject: agent.id,
+    kind: SURFACE_KIND.CHAT,
+    switched: fromDevice,
+    heldSome: chat !== undefined,
+    heldNewest: fromDevice ? chat !== undefined : read.standing === HELD_STANDING.LIVE,
+    rows: chat?.messages.length ?? 0,
+  });
+  const { ends, marks, standing, name, view, delegation, drawLine, callRoute } = chatBox;
   const { members, former } = useMemberDirectory();
   const macOwner = useKept(macOwnerOf(agent.startedBy, members, control.me, former), sameFields);
   const [appsRoom, setAppsRoom] = useState(0);
@@ -1320,7 +1398,7 @@ export function ManagerChatTab({
     isError: olderErred,
     variables: olderAsked,
     data: olderAnswer,
-  } = useMutation(actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_OLDER));
+  } = older;
 
   const queue = useAgentQueue(agent.id, transcript.queue);
   const queueEditing = useQueueEditing(composer, queue, pictures);
@@ -1331,6 +1409,10 @@ export function ManagerChatTab({
   const { endPress, endTrail, continuable } = ends;
 
   const opener = useThreadDoors();
+
+  const openRoot =
+    opener === undefined ? undefined : (root: string) => opener.onOpen({ agentId: agent.id, root });
+
   const live = useMemo(() => newestChatPage(chat?.messages), [chat?.messages]);
   const place = useChatPlace();
 
@@ -1341,9 +1423,14 @@ export function ManagerChatTab({
         : {
             ...chatBox.doors,
             markUnread,
-            thread: { replies: view.threads, open: opener.open, onOpen: opener.onOpen, live },
+            thread: {
+              replies: view.threads,
+              open: opener.open,
+              onOpen: (root: string) => opener.onOpen({ agentId: agent.id, root }),
+              live,
+            },
           },
-    [chatBox.doors, view.threads, opener, markUnread, live],
+    [chatBox.doors, view.threads, opener, markUnread, live, agent.id],
   );
 
   const ended =
@@ -1430,7 +1517,7 @@ export function ManagerChatTab({
         ? asked?.messageId
         : undefined;
 
-  const openAsked = useSteadyDoor((thread: string) => opener?.onOpen(thread));
+  const openAsked = useSteadyDoor((thread: string) => openRoot?.(thread));
   useEffect(() => {
     if (askedRoot !== undefined) openAsked(askedRoot);
   }, [asked?.ask, askedRoot, openAsked]);
@@ -1462,8 +1549,8 @@ export function ManagerChatTab({
         return rowsHandle.current?.bringIn(key, then) ?? false;
       }
 
-      if (landing.kind !== CHAT_LANDING.THREAD || opener === undefined) return false;
-      opener.onOpen(landing.root);
+      if (landing.kind !== CHAT_LANDING.THREAD || openRoot === undefined) return false;
+      openRoot(landing.root);
 
       return true;
     },
@@ -1590,12 +1677,12 @@ export function ManagerChatTab({
   };
 
   const log = (() => {
-    if (read.standing === HELD_STANDING.NEVER_FAILED) {
+    if (failure !== undefined) {
       return (
         <TranscriptReadFailed
-          failedWith={read.cause}
+          failedWith={failure.cause}
           agentId={agent.id}
-          onRetry={() => retryChat({ agentId: agent.id })}
+          onRetry={failure.retry}
           centered
         />
       );
@@ -1785,9 +1872,18 @@ export function ManagerThreadTab({
   takesFocus?: boolean | undefined;
 }): ReactNode {
   const chatBox = useManagerChatBox({ agent, control, shown, onOpenTarget, cards, thread: root });
-  const { read, threadRead, chat, composer, box, pictures, marks, view, drawLine, doors } = chatBox;
-  const { mutate: retryChat } = useMutation(managerChatRetryMutation());
-  const { mutate: retryThread } = useMutation(managerChatThreadRetryMutation());
+  const { failure, threadRead, threadPage, threadFailure, threadOlder, chat } = chatBox;
+  const { composer, box, pictures, marks, view, drawLine, doors, fromDevice } = chatBox;
+
+  useMessagesOpenSpan({
+    shown,
+    subject: root,
+    kind: SURFACE_KIND.THREAD,
+    switched: fromDevice,
+    heldSome: threadPage !== undefined,
+    heldNewest: fromDevice ? threadPage !== undefined : threadRead.standing === HELD_STANDING.LIVE,
+    rows: threadPage?.messages.length ?? 0,
+  });
 
   const {
     mutate: readOlder,
@@ -1795,13 +1891,13 @@ export function ManagerThreadTab({
     isPending: olderOut,
     variables: olderAsked,
     data: olderAnswer,
-  } = useMutation(actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER));
+  } = threadOlder;
 
   const list = useRef<HTMLDivElement>(null);
   const rowsHandle = useRef<VirtualRowsHandle>(null);
   const [askAt, setAskAt] = useState<HTMLElement | null>(null);
   const chatAsks = useChatAsks();
-  const threadAsks = heldValue(threadRead)?.asks;
+  const threadAsks = threadPage?.asks;
 
   const asks = useMemo(
     () => withThreadAsks(chatAsks, threadAsks, agent.id),
@@ -1812,7 +1908,7 @@ export function ManagerThreadTab({
     (line) => line.message.id === root && line.message.threadRoot === null,
   );
 
-  const thread = heldValue(threadRead);
+  const thread = threadPage;
   const before = thread?.before;
   const next = thread?.gaps?.[0]?.above ?? before;
 
@@ -1823,12 +1919,12 @@ export function ManagerThreadTab({
     ) === OLDER_READ.FAILED;
 
   const reached = thread !== undefined;
-  const threadFailed = threadRead.standing === HELD_STANDING.NEVER_FAILED;
 
   const chatHoldsThread =
     (view.threads.get(root)?.length ?? 0) > 0 || rootLine?.message.thread?.count === 0;
 
-  const ready = reached || (threadFailed && rootLine !== undefined && chatHoldsThread);
+  const ready =
+    reached || (threadFailure !== undefined && rootLine !== undefined && chatHoldsThread);
 
   const gone = chat !== undefined && ready && rootLine === undefined;
   useEffect(() => {
@@ -1958,18 +2054,18 @@ export function ManagerThreadTab({
   const askScope = logDrawn ? list : NO_SCOPE;
 
   const log =
-    read.standing === HELD_STANDING.NEVER_FAILED ? (
+    failure !== undefined ? (
       <TranscriptReadFailed
-        failedWith={read.cause}
+        failedWith={failure.cause}
         agentId={agent.id}
-        onRetry={() => retryChat({ agentId: agent.id })}
+        onRetry={failure.retry}
         centered
       />
-    ) : threadFailed && !ready ? (
+    ) : threadFailure !== undefined && !ready ? (
       <TranscriptReadFailed
-        failedWith={threadRead.cause}
+        failedWith={threadFailure.cause}
         agentId={agent.id}
-        onRetry={() => retryThread({ agentId: agent.id, root })}
+        onRetry={threadFailure.retry}
         centered
       />
     ) : !ready || (chat === undefined && rootLine === undefined) ? (
@@ -1980,7 +2076,7 @@ export function ManagerThreadTab({
       </EmptyState>
     ) : (
       <Conversation list={list} place={place}>
-        <ConversationContent>
+        <ConversationContent className="manager-thread-log">
           <ConversationRows
             keys={keys}
             estimate={CHAT_ROW_ESTIMATE_PX}

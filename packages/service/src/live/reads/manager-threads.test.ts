@@ -23,13 +23,8 @@ import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
-import { SyncListener, type SyncListening } from "@repo/database/sync/listener";
-import {
-  type SyncChange,
-  SyncNotificationSchema,
-  type SyncTopic,
-  TOPIC,
-} from "@repo/database/sync/notification";
+import { SyncListener } from "@repo/database/sync/listener";
+import { TOPIC } from "@repo/database/sync/notification";
 import { getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { INBOX_REPLY, INBOX_STATUS, INBOX_WIRE_VERSION } from "@repo/features/inbox-wire";
@@ -41,8 +36,9 @@ import {
   managerThreadsPageOf,
 } from "@repo/features/manager-threads-live";
 import { and, eq } from "drizzle-orm";
-import { Effect, Option, Schema, Stream } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
+import { changesSent, wakes } from "../../testing/sync-wakes.js";
 import { managerChatPinsRead, managerThreadsRead } from "./manager-threads.js";
 
 const at = (minutes: number) => new Date(Date.UTC(2026, 10, 24, 12, minutes));
@@ -173,35 +169,6 @@ const topicsOf = (reader: string) =>
 
     return Effect.isEffect(looked) ? yield* looked : looked;
   });
-
-const decodeNotification = Schema.decodeEffect(SyncNotificationSchema);
-
-const encodeNotification = Schema.encodeEffect(SyncNotificationSchema);
-
-const changesSent = (listening: SyncListening) =>
-  Effect.gen(function* () {
-    const beat = randomUUID();
-    yield* listening.notify(yield* encodeNotification({ h: beat }));
-
-    const heard = yield* Stream.runCollect(
-      Stream.takeWhile(
-        Stream.mapEffect(listening.payloads, (payload) => decodeNotification(payload)),
-        (notification) => !("h" in notification && notification.h === beat),
-      ),
-    );
-
-    return Array.from(heard).filter(
-      (notification): notification is SyncChange => "t" in notification,
-    );
-  });
-
-function wakes(changes: readonly SyncChange[], watched: readonly SyncTopic[]): boolean {
-  return changes.some((change) =>
-    change.t.some(([kind, id]) =>
-      watched.some(([watchedKind, watchedId]) => watchedKind === kind && watchedId === id),
-    ),
-  );
-}
 
 it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
   it.effect(
