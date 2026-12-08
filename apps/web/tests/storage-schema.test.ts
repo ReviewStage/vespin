@@ -95,7 +95,6 @@ const DECLARED_TABLES = [
   "machine_command_ask",
   "machine_command_device_listener",
   "machine_command_listener",
-  "manager_chat_message",
   "manager_chat_pin",
   "manager_chat_reaction",
   "memory",

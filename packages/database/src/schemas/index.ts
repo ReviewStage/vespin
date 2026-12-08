@@ -104,8 +104,6 @@ export * from "./machine-command.js";
 
 export * from "./machine-command-ask.js";
 
-export * from "./manager-chat-message.js";
-
 export * from "./manager-chat-pin.js";
 
 export * from "./manager-chat-reaction.js";
