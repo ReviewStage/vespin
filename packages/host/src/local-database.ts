@@ -497,6 +497,24 @@ export const keptCollectionsAt = Effect.fn("host/keptCollectionsAt")(function* (
   };
 });
 
+export const keptWordsBeside = (
+  opening: Promise<KeptWordsDatabase>,
+): Effect.Effect<KeptWords, never, Scope.Scope> =>
+  Effect.gen(function* () {
+    opening.catch(() => undefined);
+
+    yield* Effect.addFinalizer(() =>
+      Effect.promise(() =>
+        opening.then(
+          (database) => database.close(),
+          () => undefined,
+        ),
+      ),
+    );
+
+    return keptWordsOnceOpen(opening.then(keptWordsIn));
+  });
+
 export const openKeptCollections = Effect.fn("host/openKeptCollections")(function* (
   stateRoot: string,
   accountId: string,
@@ -533,21 +551,7 @@ export const openKeptCollections = Effect.fn("host/openKeptCollections")(functio
 
   if (Option.isNone(wordsFile)) return kept;
 
-  const wordsDatabase = words(wordsFile.value);
-  wordsDatabase.catch(() => undefined);
-
-  yield* Effect.addFinalizer(() =>
-    Effect.promise(() =>
-      wordsDatabase.then(
-        (database) => database.close(),
-        () => undefined,
-      ),
-    ),
-  );
-
-  const keptWords = wordsDatabase.then(keptWordsIn);
-
-  return { ...kept, words: keptWordsOnceOpen(keptWords) };
+  return { ...kept, words: yield* keptWordsBeside(words(wordsFile.value)) };
 });
 
 export const forgetLocalDatabase = Effect.fn("host/forgetLocalDatabase")(function* (

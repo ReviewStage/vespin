@@ -202,7 +202,31 @@ const diskIn = (directory: string): CollectionsDisk => ({
       await keptSqliteStore(nodeSqlitePrimitives(file), { budgetBytes: Number.MAX_SAFE_INTEGER }),
     );
   },
+  words: async (path) => {
+    const file = join(directory, path);
+    await mkdir(dirname(file), { recursive: true });
+
+    return nodeSqlitePrimitives(file);
+  },
 });
+
+const SAID = { messageId: "message-1", threadId: "thread-1", words: "ship it" };
+
+const keptSaying = (store: LocalStoreBackendSeam, account: string, said: boolean) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const opened = yield* store.open(account, KEEPS_EVERY_KIND);
+      const collections = yield* opened.collections;
+
+      if (collections === undefined) return yield* Effect.die("the tab keeps no kind on disk");
+
+      return yield* Effect.promise(async () => {
+        if (said) await collections.words.replaced([SAID]);
+
+        return [...(await collections.words.threadsSaying(["ship"])).keys()];
+      });
+    }),
+  );
 
 const keptTurns = (store: LocalStoreBackendSeam, account: string, taken: readonly Turn[] = []) =>
   Effect.scoped(
@@ -232,23 +256,38 @@ const keptTurns = (store: LocalStoreBackendSeam, account: string, taken: readonl
   );
 
 it.effect(
-  "deletes the account's kept rows from disk at a sign-out, so neither it nor the next account reads them",
+  "deletes the account's kept rows and their words from disk at a sign-out, so neither it nor the next account reads them",
   () =>
     Effect.gen(function* () {
       const disk = diskIn(yield* temporaryDirectoryScoped("web-kept-"));
       const store = webLocalStore({ ...browser(), kept: new Set([KEPT_TURN.name]), disk });
       yield* keptTurns(store, ACCOUNT, [{ id: "turn-1", text: "Ship it" }]);
-      const reopened = yield* keptTurns(store, ACCOUNT);
+      yield* keptSaying(store, ACCOUNT, true);
+
+      const reopened = {
+        rows: yield* keptTurns(store, ACCOUNT),
+        words: yield* keptSaying(store, ACCOUNT, false),
+      };
 
       yield* store.forget(ACCOUNT);
 
       assert.deepEqual(
         {
           reopened,
-          signedBackIn: yield* keptTurns(store, ACCOUNT),
-          next: yield* keptTurns(store, "user-lee"),
+          signedBackIn: {
+            rows: yield* keptTurns(store, ACCOUNT),
+            words: yield* keptSaying(store, ACCOUNT, false),
+          },
+          next: {
+            rows: yield* keptTurns(store, "user-lee"),
+            words: yield* keptSaying(store, "user-lee", false),
+          },
         },
-        { reopened: ["turn-1"], signedBackIn: [], next: [] },
+        {
+          reopened: { rows: ["turn-1"], words: [SAID.threadId] },
+          signedBackIn: { rows: [], words: [] },
+          next: { rows: [], words: [] },
+        },
       );
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );

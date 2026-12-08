@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import type { ConversationPaging } from "@repo/features";
@@ -979,24 +978,6 @@ function deliverItems(
   });
 }
 
-function nodeWordsDatabase(file: string) {
-  const database = new DatabaseSync(file);
-  // SAFETY: the words bind text and numbers alone, each of which `node:sqlite` takes.
-  const bound = (params: readonly unknown[]) => params as SQLInputValue[];
-
-  return {
-    exec: async (sql: string) => {
-      database.exec(sql);
-    },
-    run: async (sql: string, params: readonly unknown[]) => {
-      database.prepare(sql).run(...bound(params));
-    },
-    all: async (sql: string, params: readonly unknown[]) =>
-      database.prepare(sql).all(...bound(params)),
-    close: async () => database.close(),
-  };
-}
-
 const keptPlatform = Layer.mergeAll(
   NodeFileSystem.layer,
   NodePath.layer,
@@ -1010,7 +991,6 @@ const keptPlatform = Layer.mergeAll(
       return {
         ...driver,
         collections: { ...collections, kept: KEPT_KINDS.EVERY },
-        words: async (file: string) => nodeWordsDatabase(file),
       };
     }),
   ).pipe(Layer.provide(nodeSqliteDriverLayer)),
@@ -1133,6 +1113,33 @@ function messageRowOf(item: InboxItem, id: string, createdAt: number) {
 }
 
 it.effect(
+  "a kept message's words are found again after a relaunch, before any read lands, as the thread they were kept for",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped("compose-agents-kept-words-");
+      const quit = yield* Scope.make();
+      const first = yield* Scope.provide(quit)(keptLaunch(root));
+      first.sealItems(LIVE_ANSWERED);
+      yield* first.open;
+      yield* settled;
+
+      first.live.items.set({
+        stamps: [stampOf(HELD_ITEM, TASK_ID)],
+        items: [{ ...ITEM_ROW, ...HELD_ITEM }],
+        messages: [messageRowOf(HELD_ITEM, "1e2f3a4b-5c6d-4e7f-8a9b-0c1d2e3f4a5b", 1)],
+        files: [],
+      });
+
+      yield* toldTimes(first.accountItems, 1);
+      yield* Scope.close(quit, Exit.void);
+
+      const next = yield* keptLaunch(root);
+
+      assert.deepEqual(yield* searchedThreads(next, ["said"]), [HELD_ITEM.id]);
+    }).pipe(Effect.provide(keptPlatform)),
+);
+
+it.effect(
   "a sign-out deletes the account's kept Inbox with its folder, and the next account signed in on the same host reads none of the first's items",
   () =>
     Effect.gen(function* () {
@@ -1165,10 +1172,20 @@ it.effect(
 
       assert.equal(existsSync(join(root, "accounts", "user-dana")), false);
       assert.deepEqual(yield* keptItemIds(first.pool), []);
+      const after = yield* searchedThreads(first, ["said"]);
+      yield* first.local.forget;
+      signedIn = "user-dana";
+
+      yield* first.local.open("user-dana", {
+        kept: () => [],
+        moves: Stream.empty,
+        restored: () => Effect.void,
+      });
+
       assert.deepEqual(
-        { before: said, signingOut, after: yield* searchedThreads(first, ["said"]) },
-        { before: [HELD_ITEM.id], signingOut: [], after: [] },
-        "the next account's search finds none of the first's messages' words",
+        { before: said, signingOut, after, back: yield* searchedThreads(first, ["said"]) },
+        { before: [HELD_ITEM.id], signingOut: [], after: [], back: [] },
+        "neither the next account nor the first signed in again finds the first's messages' words",
       );
     }).pipe(Effect.provide(keptPlatform)),
 );

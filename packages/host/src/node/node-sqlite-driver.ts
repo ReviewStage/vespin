@@ -41,6 +41,7 @@ const nodeSqliteDriver: LocalDatabaseDriverSeam = {
       ),
     kept: new Set(),
   },
+  words: async (file) => nodeSqlitePrimitives(file),
 };
 
 export const nodeSqliteDriverLayer = Layer.succeed(LocalDatabaseDriver, nodeSqliteDriver);

@@ -3,8 +3,10 @@ import {
   type KeptCollections,
   type KeptCollectionsDatabase,
   type KeptKinds,
+  type KeptWordsDatabase,
   keepsNoKind,
   keptCollectionsAt,
+  keptWordsBeside,
   type LocalDatabaseFailed,
   warmStringCollation,
 } from "@repo/host/local-database";
@@ -17,6 +19,8 @@ const WEB_HELD_ROWS = 20_000;
 const ACCOUNTS_FOLDER = "vespin-collections";
 
 const DATABASE_FILE = "collections.sqlite";
+
+const WORDS_FILE = "words.sqlite";
 
 const OPEN_TIMEOUT = Duration.seconds(10);
 
@@ -35,12 +39,13 @@ interface CollectionsRoot {
 export interface CollectionsDisk {
   readonly root: () => Promise<CollectionsRoot>;
   readonly open: (path: string) => Promise<KeptCollectionsDatabase>;
+  readonly words?: (path: string) => Promise<KeptWordsDatabase>;
 }
 
 export type WhileUnheld = (accountId: string, remove: () => Promise<void>) => Promise<void>;
 
-function databasePath(accountId: string): string {
-  return `${ACCOUNTS_FOLDER}/${accountId}/${DATABASE_FILE}`;
+function databasePath(accountId: string, file = DATABASE_FILE): string {
+  return `${ACCOUNTS_FOLDER}/${accountId}/${file}`;
 }
 
 function isGone(cause: unknown): boolean {
@@ -60,6 +65,11 @@ export const OPFS_DISK: CollectionsDisk = {
     warmStringCollation();
 
     return opfs.keptCollectionsIn(await opening, WEB_COLLECTIONS_SIZES);
+  },
+  words: async (path) => {
+    const opfs = await import("./web-kept-sqlite");
+
+    return opfs.keptWordsIn(await opfs.opfsDatabase(path));
   },
 };
 
@@ -123,9 +133,16 @@ export const webKeptCollections = (
 
     const database = opening.value;
 
-    return yield* keptCollectionsAt(
+    const collections = yield* keptCollectionsAt(
       { open: () => Promise.resolve(database), kept, heldRows: WEB_HELD_ROWS },
       path,
       accountId,
     );
+
+    if (disk.words === undefined) return collections;
+
+    return {
+      ...collections,
+      words: yield* keptWordsBeside(disk.words(databasePath(accountId, WORDS_FILE))),
+    };
   });
