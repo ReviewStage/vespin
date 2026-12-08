@@ -89,17 +89,56 @@ function askOf(item: InboxItem, message: InboxMessage): PooledMessage["ask"] {
   return answered ? { ...ask, status: INBOX_ASK_STATUS.ANSWERED } : ask;
 }
 
+interface ChatAsk {
+  readonly item: InboxItem;
+  readonly twin: InboxMessage;
+}
+
+function chatAskOf(
+  items: readonly InboxItem[],
+  agentId: string,
+  chatId: string,
+): ChatAsk | undefined {
+  const item = items.find((each) => each.agentId === agentId && each.key === chatId);
+
+  const twin = (item?.thread ?? []).find(
+    (message) => message.author === INBOX_MESSAGE_AUTHOR.AGENT && message.ask !== undefined,
+  );
+
+  return item === undefined || twin === undefined ? undefined : { item, twin };
+}
+
+function askedItemOf(item: InboxItem): NonNullable<PooledMessage["item"]> {
+  const asked = {
+    id: item.id,
+    agentId: item.agentId,
+    key: item.key,
+    title: item.title,
+    revision: item.revision,
+    status: item.status,
+    closedReason: item.closedReason ?? null,
+    closedBy: item.closedBy ?? null,
+    settledAt: item.settledAt ?? null,
+    updatedAt: item.updatedAt,
+  };
+
+  return item.waitsOn === undefined ? asked : { ...asked, waitsOn: item.waitsOn };
+}
+
 function deviceRow(
   item: InboxItem,
   message: InboxMessage,
   seq: number,
   staged: DeviceMarksStaged,
 ): PooledMessage {
+  const asked = chatAskOf([item], item.agentId, item.key);
+  const onChat = asked?.twin.id === message.id;
+
   return {
     id: message.id,
     itemId: item.id,
-    agentId: null,
-    chatId: null,
+    agentId: onChat ? item.agentId : null,
+    chatId: onChat ? item.key : null,
     seq,
     clientKey: null,
     author: message.author,
@@ -166,8 +205,12 @@ function chatRow(
   message: ManagerChatLiveMessage,
   items: readonly InboxItem[],
 ): PooledMessage {
-  const twin = message.inboxMessageId ?? undefined;
-  const item = items.find((each) => (each.thread ?? []).some((said) => said.id === twin));
+  const asked = chatAskOf(items, agentId, message.id);
+  const twin = message.inboxMessageId ?? asked?.twin.id;
+
+  const item =
+    asked?.item ?? items.find((each) => (each.thread ?? []).some((said) => said.id === twin));
+
   const id = twin ?? message.id;
 
   return {
@@ -184,7 +227,7 @@ function chatRow(
     userId: message.authorUserId,
     name: message.authorName,
     text: message.text,
-    ask: null,
+    ask: asked === undefined ? null : askOf(asked.item, asked.twin),
     answers: message.answers ?? null,
     addresseeId: null,
     addresseeName: null,
@@ -202,6 +245,7 @@ function chatRow(
     pinnedById: message.pinnedById ?? null,
     thread: chatThreadOf(message),
     slackMirrored: false,
+    item: asked === undefined ? null : askedItemOf(asked.item),
     files: [],
     topLevel: message.threadRoot === null,
   };
