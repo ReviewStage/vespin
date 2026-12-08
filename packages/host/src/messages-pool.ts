@@ -1309,6 +1309,17 @@ export interface ThreadRootRef {
   readonly agentId: string;
   readonly rootId: string;
   readonly rootMessageId: string;
+  readonly shownIds?: readonly string[];
+}
+
+export interface ThreadsWanted {
+  readonly ids: ReadonlySet<string>;
+  readonly whole: ReadonlySet<string>;
+}
+
+export interface ThreadsHeld {
+  readonly messages: readonly PooledMessage[];
+  readonly unheld: ReadonlySet<string>;
 }
 
 export interface ThreadMessages {
@@ -1324,46 +1335,80 @@ export interface ThreadMessagesQuery extends ReadQuery {
   ) => { readonly unsubscribe: () => void };
 }
 
+export function threadsWanted(
+  threads: readonly ThreadRootRef[],
+  whole: ReadonlySet<string>,
+): ThreadsWanted {
+  const ids = new Set<string>();
+  const wholeRoots = new Set<string>();
+
+  for (const thread of threads) {
+    ids.add(thread.rootMessageId);
+
+    if (thread.shownIds === undefined || whole.has(thread.rootMessageId)) {
+      wholeRoots.add(thread.rootId);
+      continue;
+    }
+
+    for (const id of thread.shownIds) ids.add(id);
+  }
+
+  return { ids, whole: wholeRoots };
+}
+
 export function threadMessagesQuery(
   collection: RowCollection<PooledMessage, string>,
-  threads: readonly ThreadRootRef[],
+  wanted: ThreadsWanted,
 ): ThreadMessagesQuery {
-  const roots = threads.map((thread) => thread.rootId);
-  const rootMessages = threads.map((thread) => thread.rootMessageId);
+  const ids = [...wanted.ids];
+  const whole = [...wanted.whole];
 
   return createLiveQueryCollection({
     query: (q) =>
       q
         .from({ message: collection })
         .where(({ message }) =>
-          or(inArray(message.threadRoot, roots), inArray(message.id, rootMessages)),
+          whole.length === 0
+            ? inArray(message.id, ids)
+            : or(inArray(message.threadRoot, whole), inArray(message.id, ids)),
         ),
     startSync: true,
     gcTime: 0,
   });
 }
 
-export function threadMessagesLoaded(
+function wholeHeld(
+  rows: Iterable<object>,
+  whole: ReadonlySet<string>,
+  held: PooledMessage[],
+): void {
+  if (whole.size === 0) return;
+
+  for (const row of rows) {
+    const message = rowOf<PooledMessage, object>(row);
+
+    if (message.threadRoot !== null && whole.has(message.threadRoot)) held.push(message);
+  }
+}
+
+export function threadMessagesHeld(
   collection: RowCollection<PooledMessage, string>,
-  threads: readonly ThreadRootRef[],
-): readonly PooledMessage[] | undefined {
-  const roots = new Set(threads.map((thread) => thread.rootId));
-  const rootMessages = new Set(threads.map((thread) => thread.rootMessageId));
-  const loaded: PooledMessage[] = [];
+  wanted: ThreadsWanted,
+  query: ThreadMessagesQuery | undefined,
+): ThreadsHeld {
+  const messages: PooledMessage[] = [];
+  const unheld = new Set<string>();
 
-  for (const held of collection.values()) {
-    const message = rowOf<PooledMessage, object>(held);
+  for (const id of wanted.ids) {
+    const row = collection.get(id);
 
-    if (
-      rootMessages.has(message.id) ||
-      (message.threadRoot !== null && roots.has(message.threadRoot))
-    )
-      loaded.push(message);
+    if (row === undefined) unheld.add(id);
+    else messages.push(rowOf<PooledMessage, object>(row));
   }
 
-  const found = new Set(loaded.map((message) => message.id));
+  wholeHeld(query === undefined ? collection.values() : query.toArray, wanted.whole, messages);
 
-  return [...rootMessages].every((id) => found.has(id)) ? loaded : undefined;
+  return { messages, unheld };
 }
 
 export function threadMessagesOf(

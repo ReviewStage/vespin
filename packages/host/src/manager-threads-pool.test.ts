@@ -330,6 +330,37 @@ function reply(id: string, seq: number, root: string): MessageRow {
 }
 
 it.effect(
+  "a thread draws the replies its row names, and one whose row names a reply the device does not hold draws every reply it holds",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const held = yield* opened(file);
+
+      const threadsSaid = (rows: readonly DrawnManagerThread[]) =>
+        rows.map((row) => [row.root.id, ...row.replies.map((laid) => laid.id)].join()).join("|");
+
+      yield* held.answered({
+        threads: [
+          { ...thread("one", 3), shownIds: ["r2"] },
+          { ...thread("two", 6), shownIds: ["s2", "s-unheld"] },
+        ],
+        messages: [
+          message("one", 1),
+          reply("r1", 2, "one"),
+          reply("r2", 3, "one"),
+          message("two", 4),
+          reply("s1", 5, "two"),
+          reply("s2", 6, "two"),
+        ],
+        next: "10",
+      });
+      yield* held.drawnWhere((rows) => threadsSaid(rows) === "two,s1,s2|one,r2");
+
+      yield* held.close;
+    }),
+);
+
+it.effect(
   "a drawn thread carries its root and replies oldest first, a reply landing later joins it, and a thread whose root is not kept draws nothing",
   () =>
     Effect.gen(function* () {
