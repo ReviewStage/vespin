@@ -24,9 +24,11 @@ private enum ModifierName {
   static let rowHeard = RowHeardModifier.name
   static let headerMenu = HeaderMenuModifier.name
   static let rowTime = RowTimeModifier.name
+  static let workingBreath = WorkingBreathModifier.name
   static let all = [
     cellFocusRingOff, prominentInk, fillOffProminence, columnSubtitle, stackSubtitle, stackScrollEdge, sideMargins, rowMinHeight, holdsPlace,
     floatingFieldRoom, keepsFieldInView, dragLink, dropPictures, dropLink, rowMenu, rowSwipes, rowHeard, headerMenu, rowTime,
+    workingBreath,
   ]
 }
 
@@ -99,6 +101,9 @@ public final class NativeInteractionsModule: Module {
       }
       ViewModifierRegistry.register(ModifierName.rowTime) { params, appContext, _ in
         return try RowTimeModifier(from: params, appContext: appContext)
+      }
+      ViewModifierRegistry.register(ModifierName.workingBreath) { params, appContext, _ in
+        return try WorkingBreathModifier(from: params, appContext: appContext)
       }
     }
 

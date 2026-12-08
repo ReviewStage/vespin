@@ -704,6 +704,13 @@
       "flows": ["pull-request-chip", "keep", "message-menu"]
     },
     {
+      "paths": [
+        "apps/mobile/modules/native-interactions/ios/WorkingBreath.swift",
+        "packages/ui-native/src/mark-look.ts"
+      ],
+      "flows": ["answer", "thread-latest", "agent", "transcript-open"]
+    },
+    {
       "paths": ["packages/ui-native/src/row-preview-model.ts"],
       "flows": ["pull-request-chip", "parent-row-menu"]
     },

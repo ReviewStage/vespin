@@ -26,6 +26,7 @@ const MODIFIER = {
   ROW_HEARD: "vespinRowHeard",
   HEADER_MENU: "vespinHeaderMenu",
   ROW_TIME: "vespinRowTime",
+  WORKING_BREATH: "vespinWorkingBreath",
 } as const;
 
 export const BAR_KIND = { COLUMN: "column", STACK: "stack" } as const;
@@ -34,6 +35,10 @@ export type BarKind = (typeof BAR_KIND)[keyof typeof BAR_KIND];
 
 export function rowTime(at: number): ModifierConfig {
   return createModifier(MODIFIER.ROW_TIME, { at });
+}
+
+export function workingBreath(): ModifierConfig {
+  return createModifier(MODIFIER.WORKING_BREATH, {});
 }
 
 export function cellFocusRingOff(): ModifierConfig {
