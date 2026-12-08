@@ -9,6 +9,7 @@ import type { DrawnPinnedThread } from "./manager-pins-pool.js";
 import type { DrawnManagerThread } from "./manager-threads-pool.js";
 import type { PooledMessage } from "./messages-pool.js";
 import type { PooledPage } from "./pages-kept.js";
+import type { PooledRevisions } from "./revisions-kept.js";
 import type { PooledTurn, TranscriptHeadRow } from "./turns-pool.js";
 
 export const POOL_KIND = {
@@ -23,6 +24,7 @@ export const POOL_KIND = {
   TASK_RECORD: "taskRecord",
   COMMENT_THREAD: "commentThread",
   PAGE: "page",
+  REVISION: "revision",
 } as const;
 
 export type PoolKind = (typeof POOL_KIND)[keyof typeof POOL_KIND];
@@ -50,6 +52,7 @@ export interface PoolKindRows {
   readonly [POOL_KIND.TASK_RECORD]: Task;
   readonly [POOL_KIND.COMMENT_THREAD]: CommentThreadRow;
   readonly [POOL_KIND.PAGE]: PooledPage;
+  readonly [POOL_KIND.REVISION]: PooledRevisions;
 }
 
 export type PoolRow = PoolKindRows[PoolKind];
@@ -127,6 +130,12 @@ const pageKey = Schema.Struct({
   value: Schema.NonEmptyString,
 });
 
+const revisionKey = Schema.Struct({
+  kind: Schema.Literal(POOL_KIND.REVISION),
+  index: Schema.Literal(POOL_INDEX.TASK),
+  value: Schema.NonEmptyString,
+});
+
 const poolRowsKeySchema = Schema.Union([
   inboxThreadKey,
   inboxMessageKey,
@@ -138,6 +147,7 @@ const poolRowsKeySchema = Schema.Union([
   taskRecordKey,
   commentThreadKey,
   pageKey,
+  revisionKey,
 ]);
 
 export type PoolRowsKey = typeof poolRowsKeySchema.Type;
@@ -157,6 +167,7 @@ export const poolRowsFollowSchema = Schema.Union([
   taskRecordKey,
   commentThreadKey,
   pageKey,
+  revisionKey,
 ]);
 
 export type PoolRowsFollow = typeof poolRowsFollowSchema.Type;

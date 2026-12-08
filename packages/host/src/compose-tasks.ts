@@ -77,10 +77,7 @@ import { TASK_RECORD_READ } from "@repo/features/task-record-live";
 import {
   assigneeAfterChange,
   blocksWork,
-  DESCRIPTION_HISTORY_BOUNDS,
   type DescriptionRevisionsAnswer,
-  descriptionRevisionLineSchema,
-  descriptionRevisionSeqSchema,
   isTaskSettled,
   startRelationsOf,
   TASK_BLOCK_CHANGE,
@@ -261,6 +258,7 @@ import {
   repositoryFolderKey,
   repositoryPathsKey,
 } from "./repository-file-reads.js";
+import { keptHistories, pooledRevisions } from "./revisions-kept.js";
 import type { RunMode } from "./run-mode.js";
 import { keptSettledPages, type SettledPageRead, settledPagesKeep } from "./settled-pages-kept.js";
 import { sidebarCollections, sidebarWrites } from "./sidebar-collections.js";
@@ -671,38 +669,7 @@ function editOutcome(answer: TasksEditAnswer): WriteOutcome {
   return "conflict" in answer ? { theirs: answer.conflict.current } : WRITE_OUTCOME.REFUSED;
 }
 
-const KEPT_TASK_READS = { HISTORIES: 20, PAGES: 40, HISTORY_PAGES: 3 } as const;
-
-const keptHistoryPagesSchema = Schema.Struct({
-  revisions: Schema.Array(descriptionRevisionLineSchema).check(
-    Schema.isMaxLength(DESCRIPTION_HISTORY_BOUNDS.PAGE * KEPT_TASK_READS.HISTORY_PAGES),
-  ),
-  earlier: Schema.optionalKey(descriptionRevisionSeqSchema),
-});
-
-function keptHistoryPage({ revisions, earlier }: DescriptionRevisionsAnswer, pages: number) {
-  const page = revisions.slice(0, DESCRIPTION_HISTORY_BOUNDS.PAGE * pages);
-  const oldest = page.at(-1);
-
-  if (page.length < revisions.length && oldest !== undefined) {
-    return { revisions: page, earlier: oldest.seq };
-  }
-
-  return earlier === undefined ? { revisions } : { revisions, earlier };
-}
-
-function keptHistories(store: HeldKeptStore): HeldKept<string, DescriptionRevisionsAnswer> {
-  return keptHeld(store, {
-    read: "taskHistoryPages",
-    version: 1,
-    entries: KEPT_TASK_READS.HISTORIES,
-    keyOf: (taskId: string) => taskId,
-    schema: keptHistoryPagesSchema,
-    keptOf: (answer: DescriptionRevisionsAnswer) =>
-      keptHistoryPage(answer, KEPT_TASK_READS.HISTORY_PAGES),
-    rowsOf: (kept): DescriptionRevisionsAnswer => kept,
-  });
-}
+const KEPT_TASK_READS = { PAGES: 40 } as const;
 
 function keptPages(store: HeldKeptStore): HeldKept<PageOwnerKey, readonly PageLine[]> {
   return keptHeld(store, {
@@ -1164,13 +1131,22 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     );
   }
 
+  const syncsTasks = () => dependencies.syncs?.(SYNC_FAMILY.TASKS.switch) === true;
+
+  const legacyHistories: HeldKeeping<string, DescriptionRevisionsAnswer> =
+    dependencies.held === undefined ? NOT_STORED : keptHistories(dependencies.held);
+
   const heldHistories = yield* heldSlice<typeof LIVE_READ.HISTORY, string>({
     empty: NO_KEYS_HELD,
     path: (taskId) => [taskId],
     gate,
     follow: followHistory,
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_HISTORY_FOLLOW),
-    kept: dependencies.held === undefined ? NOT_STORED : keptHistories(dependencies.held),
+    kept: switchedKept(
+      syncsTasks,
+      yield* pooledRevisions(dependencies.pool, legacyHistories),
+      legacyHistories,
+    ),
   });
 
   const decodeBrowserTabs = Schema.decodeUnknownOption(TASK_BROWSER_TABS_READ.rows);
@@ -1265,8 +1241,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         }),
     });
   }
-
-  const syncsTasks = () => dependencies.syncs?.(SYNC_FAMILY.TASKS.switch) === true;
 
   const legacyPages: HeldKeeping<PageOwnerKey, readonly PageLine[]> =
     dependencies.held === undefined ? NOT_STORED : keptPages(dependencies.held);

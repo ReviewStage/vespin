@@ -151,6 +151,7 @@ import {
 } from "./pool-rows.js";
 import { heldPoolRows, heldPoolThreads, heldPoolTurns, type TasksHeld } from "./pool-rows-read.js";
 import { offlineRefusedCount } from "./queued-writes.js";
+import { REVISION } from "./revisions-kept.js";
 import { createGatewayService } from "./service.js";
 import { ServiceCallWatch } from "./service-call-watch.js";
 import { INBOX_SWITCHED, syncSwitches } from "./sync-switches.js";
@@ -305,6 +306,7 @@ const FIRST_OPENED: readonly ((pool: EntityPool) => Effect.Effect<void>)[] = [
   (pool) => pool.warm(TASK_RECORD),
   (pool) => pool.warm(COMMENT_THREAD),
   (pool) => pool.warm(PAGE),
+  (pool) => pool.warm(REVISION),
 ];
 
 const RETIRED_ENTITY_FILE = "entities.sealed";
@@ -607,6 +609,8 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         comments: (taskId) =>
           Effect.flatMap(Deferred.await(taskHolds), (held) => held.comments(taskId)),
         pages: (place) => Effect.flatMap(Deferred.await(taskHolds), (held) => held.pages(place)),
+        history: (taskId) =>
+          Effect.flatMap(Deferred.await(taskHolds), (held) => held.history(taskId)),
       },
       accountId,
       gate: () => !kernel.runMode.requiresAccount || account.signedIn(),
@@ -1168,6 +1172,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       task: (taskId) => tasks.acts.TASKS_HELD_FOLLOW.hold({ taskId }),
       comments: (taskId) => tasks.acts.TASKS_COMMENTS_FOLLOW.hold({ taskId }),
       pages: (place) => tasks.acts.TASKS_PAGES_FOLLOW.hold(place),
+      history: (taskId) => tasks.acts.TASKS_HISTORY_FOLLOW.hold({ taskId }),
     });
     yield* account.link({
       startCapabilities: openCapabilities,

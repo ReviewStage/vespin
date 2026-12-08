@@ -71,7 +71,7 @@ import { useChosenWorkspace } from "../desktop/chosen-workspace.js";
 import { showAgentsColumn } from "../desktop/main-tabs.js";
 import { ManagerPagesHeld } from "../desktop/manager-page-held.js";
 import { keptItemHome, listedInboxChoice, useInboxRoute } from "../inbox-route.js";
-import { heldTaskQuery, historyQuery, historyRetryMutation } from "../live-reads.js";
+import { heldTaskQuery, historyRetryMutation } from "../live-reads.js";
 import { useMutationCalls } from "../mutation-calls.js";
 import { PANEL_SPAN, PANEL_SPAN_ATTRIBUTE, recordPanelSpan } from "../panel-spans.js";
 import {
@@ -156,6 +156,7 @@ import {
   type HistorySpot,
   useDescriptionHistory,
 } from "./use-description-history.js";
+import { useHistoryOpenSpan, useHistoryRows } from "./use-history-rows.js";
 import { useIdleTabs } from "./use-idle-tabs.js";
 import { useInboxWaitingTasks } from "./use-inbox-slices.js";
 import { useInboxTaskAgents } from "./use-inbox-task-agents.js";
@@ -1623,10 +1624,9 @@ export function useTasksTab(input: {
 
   const historyTaskId = region.kind === TASK_REGION.READY ? region.task.id : undefined;
 
-  const historyRead = useQuery({
-    ...historyQuery(historyTaskId),
-    enabled: shown && historyOpen && historyTaskId !== undefined,
-  });
+  const historyShown = shown && historyOpen;
+  const historyRead = useHistoryRows(historyShown ? historyTaskId : undefined);
+  useHistoryOpenSpan(historyTaskId, historyShown, historyRead);
 
   const { mutate: retryHistory } = useMutationCalls(historyRetryMutation());
 
@@ -1635,8 +1635,8 @@ export function useTasksTab(input: {
   }, [retryHistory, historyTaskId]);
 
   const heldHistory = useMemo(
-    () => ({ rows: historyRead.data, failed: historyRead.isError, onRetry: onRetryHistory }),
-    [historyRead.data, historyRead.isError, onRetryHistory],
+    () => ({ rows: historyRead.rows, failed: historyRead.failed, onRetry: onRetryHistory }),
+    [historyRead.rows, historyRead.failed, onRetryHistory],
   );
 
   const history = useDescriptionHistory({

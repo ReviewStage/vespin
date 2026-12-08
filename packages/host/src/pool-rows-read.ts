@@ -62,6 +62,7 @@ import {
   type PoolTurnsFollow,
   type PoolTurnsKey,
 } from "./pool-rows.js";
+import { type PooledRevisions, REVISION } from "./revisions-kept.js";
 import { TASK_RECORD } from "./task-record-kept.js";
 import { TRANSCRIPT_HEAD, type TranscriptHeadRow, type TurnsPool } from "./turns-pool.js";
 
@@ -164,6 +165,10 @@ const POOL_KINDS = {
       [POOL_INDEX.TASK]: fieldIs<PooledPage>("taskId"),
       [POOL_INDEX.AGENT]: fieldIs<PooledPage>("agentId"),
     },
+  },
+  [POOL_KIND.REVISION]: {
+    kind: REVISION,
+    indexes: { [POOL_INDEX.TASK]: fieldIs<PooledRevisions>("id") },
   },
 } as const satisfies {
   readonly [Kind in Exclude<
@@ -389,6 +394,11 @@ function followed(
         key.index === POOL_INDEX.TASK ? dependencies.tasksHeld?.comments(key.value) : undefined,
         indexedOf(pool, POOL_KINDS[key.kind], key.index, key.value, answers),
       );
+    case POOL_KIND.REVISION:
+      return heldBeside(
+        dependencies.tasksHeld?.history(key.value),
+        indexedOf(pool, POOL_KINDS[key.kind], key.index, key.value, answers),
+      );
     case POOL_KIND.PAGE:
       return heldBeside(
         dependencies.tasksHeld?.pages(
@@ -415,6 +425,7 @@ export interface TasksHeld {
   readonly task: (taskId: string) => Effect.Effect<void, never, Scope.Scope>;
   readonly comments: (taskId: string) => Effect.Effect<void, never, Scope.Scope>;
   readonly pages: (place: PagePlace) => Effect.Effect<void, never, Scope.Scope>;
+  readonly history: (taskId: string) => Effect.Effect<void, never, Scope.Scope>;
 }
 
 export interface PoolRowsDependencies {
