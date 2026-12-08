@@ -509,12 +509,6 @@ interface SidebarColumnProps {
 function useFirstUsableSpan(tasks: SidebarTasksControl): void {
   const { listStanding } = tasks;
   const collections = useTaskListCollections();
-  useSidebarOpenSpan({
-    subject: tasks.signedIn ? tasks.me : undefined,
-    standing: listStanding,
-    kept: tasks.listKept,
-    rows: collections.tasks.size,
-  });
   useEffect(() => {
     if (listStanding === HELD_STANDING.NEVER_FAILED) {
       leaveWindowSpan(PANEL_SPAN.WINDOW_FIRST_USABLE);
@@ -688,6 +682,14 @@ function SidebarColumn({
       ),
     [chief, pinnedAgents, sectionsDrawn, other, groups, managerTops.sorted, folds],
   );
+
+  useSidebarOpenSpan({
+    subject: tasks.signedIn ? tasks.me : undefined,
+    shown: overlay.inSight,
+    standing: tasks.listStanding,
+    kept: tasks.listKept,
+    rows: walked.length,
+  });
 
   const sectionDialogs = useSectionDialogs(tasks, tasks.shown && overlay.inSight);
   const sectionEdits = useSectionEdits();

@@ -115,9 +115,9 @@ test.each([
       syncApplied: applied ? [SYNC_FAMILY.TASKS.switch] : [],
     });
     const waiting: HeldStanding = HELD_STANDING.NEVER;
-    await draw({ subject: WORKSPACE, standing: waiting, kept, rows: 0 });
-    await draw({ subject: WORKSPACE, standing: drawnBy, kept, rows: 4 });
-    await draw({ subject: WORKSPACE, standing: HELD_STANDING.LIVE, kept, rows: 5 });
+    await draw({ subject: WORKSPACE, shown: true, standing: waiting, kept, rows: 0 });
+    await draw({ subject: WORKSPACE, shown: true, standing: drawnBy, kept, rows: 4 });
+    await draw({ subject: WORKSPACE, shown: true, standing: HELD_STANDING.LIVE, kept, rows: 5 });
 
     assert.deepEqual(opened(recorded), [{ kind: SURFACE_KIND.SIDEBAR, ...attributes, rows: 4 }]);
   },
@@ -126,25 +126,45 @@ test.each([
 test("a sidebar whose list fails before anything draws times no open", async () => {
   const recorded = recording();
   writeAppState(signedInAs(ACCOUNT));
-  await draw({ subject: WORKSPACE, standing: HELD_STANDING.NEVER, kept: false, rows: 0 });
-  await draw({ subject: WORKSPACE, standing: HELD_STANDING.NEVER_FAILED, kept: false, rows: 0 });
-  await draw({ subject: WORKSPACE, standing: HELD_STANDING.LIVE, kept: false, rows: 3 });
+  await draw({
+    subject: WORKSPACE,
+    shown: true,
+    standing: HELD_STANDING.NEVER,
+    kept: false,
+    rows: 0,
+  });
+  await draw({
+    subject: WORKSPACE,
+    shown: true,
+    standing: HELD_STANDING.NEVER_FAILED,
+    kept: false,
+    rows: 0,
+  });
+  await draw({
+    subject: WORKSPACE,
+    shown: true,
+    standing: HELD_STANDING.LIVE,
+    kept: false,
+    rows: 3,
+  });
 
   assert.deepEqual(recorded, []);
 });
 
-test("a sidebar mounted over a list the service already answered times it as the service's", async () => {
+test.each([
+  { at: "a list already drawn", shown: true, standing: HELD_STANDING.LIVE },
+  { at: "a collapsed sidebar", shown: false, standing: HELD_STANDING.NEVER },
+])("$at times no open, nor one later", async ({ shown, standing }) => {
   const recorded = recording();
   writeAppState(signedInAs(ACCOUNT));
-  await draw({ subject: WORKSPACE, standing: HELD_STANDING.LIVE, kept: false, rows: 3 });
+  await draw({ subject: WORKSPACE, shown, standing, kept: false, rows: 3 });
+  await draw({
+    subject: WORKSPACE,
+    shown: true,
+    standing: HELD_STANDING.LIVE,
+    kept: false,
+    rows: 3,
+  });
 
-  assert.deepEqual(opened(recorded), [
-    {
-      kind: SURFACE_KIND.SIDEBAR,
-      source: SURFACE_SOURCE.NETWORK,
-      placeholder: SURFACE_PLACEHOLDER.NONE,
-      switched: false,
-      rows: 3,
-    },
-  ]);
+  assert.deepEqual(recorded, []);
 });
