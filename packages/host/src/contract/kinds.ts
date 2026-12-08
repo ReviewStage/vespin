@@ -370,6 +370,7 @@ const PORT_FORWARD_ACT_KIND = {
 export const POOL_ACT_KIND = {
   POOL_ROWS_FOLLOW: "pool.rowsFollow",
   POOL_ROWS_OLDER: "pool.rowsOlder",
+  POOL_ROWS_RETRY: "pool.rowsRetry",
 } as const;
 
 export const PULL_REQUEST_ACT_KIND = {
@@ -735,6 +736,7 @@ export const PORT_ACT_USE = {
 
   POOL_ROWS_FOLLOW: ACT_USE.READ,
   POOL_ROWS_OLDER: ACT_USE.WRITE,
+  POOL_ROWS_RETRY: ACT_USE.READ,
 
   INSTALLED_SKILLS_FOLLOW: ACT_USE.READ,
   INSTALLED_SKILLS_RETRY: ACT_USE.READ,

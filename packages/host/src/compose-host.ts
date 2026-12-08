@@ -120,7 +120,7 @@ import { LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { MESSAGE, messagesParams, messagesPool } from "./messages-pool.js";
 import { HOST_NODE_CAPABILITY } from "./node-capabilities.js";
-import { POOL_INDEX, POOL_KIND } from "./pool-rows.js";
+import { OLDER_PAGE, POOL_INDEX, POOL_KIND } from "./pool-rows.js";
 import { heldPoolRows } from "./pool-rows-read.js";
 import { offlineRefusedCount } from "./queued-writes.js";
 import { createGatewayService } from "./service.js";
@@ -1015,9 +1015,13 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     ]);
 
     const poolActs: HostActTable<typeof POOL_ACTS & typeof POOL_FOLLOWS> = {
-      POOL_ROWS_FOLLOW: { hold: poolRows.hold },
+      POOL_ROWS_FOLLOW: { hold: poolRows.hold, retry: poolRows.retry },
       POOL_ROWS_OLDER: ({ index, value }) =>
-        Effect.map(messages.older(index, value), (more) => ({ more })),
+        Effect.flatMap(messages.older(index, value), (page) =>
+          page === OLDER_PAGE.FAILED
+            ? Effect.fail(new ActRefused({}))
+            : Effect.succeed({ more: page === OLDER_PAGE.MORE }),
+        ),
     };
 
     const acts: HostActTable = yield* mergedActs([
