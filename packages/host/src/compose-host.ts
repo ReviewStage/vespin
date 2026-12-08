@@ -86,6 +86,7 @@ import {
   type ThisMacHostSeam,
 } from "./effect/seams.js";
 import { FirstDrawn } from "./first-drawn.js";
+import { FixtureKeptInbox, followFixtureKeptInbox } from "./fixture-kept-inbox.js";
 import { GATE_STEP, type GateStep, GateWatch } from "./gate-watch.js";
 import { ActRefused, type HostActTable, liveTold } from "./host-acts.js";
 import {
@@ -289,6 +290,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const { report } = yield* Reporter;
     const localDriver = yield* Effect.serviceOption(LocalDatabaseDriver);
     const localBackend = yield* Effect.serviceOption(LocalStoreBackend);
+    const fixtureKept = Option.getOrUndefined(yield* Effect.serviceOption(FixtureKeptInbox));
     const fileSystemContext = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
     yield* Effect.provideContext(forgetRetiredEntityFile(kernel.stateRoot), fileSystemContext);
 
@@ -373,10 +375,11 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
           )
         : undefined;
 
-    const local =
-      backend !== undefined && kernel.runMode.requiresAccount
-        ? yield* localCopy(backend)
-        : undefined;
+    const keepsLocal = kernel.runMode.requiresAccount || kernel.runMode.keepsLocalCopy;
+    const local = backend !== undefined && keepsLocal ? yield* localCopy(backend) : undefined;
+
+    const fixtureHolder = kernel.runMode.keepsLocalCopy ? fixtureKept?.holder : undefined;
+    const holder = kernel.runMode.requiresAccount ? accountId : () => fixtureHolder;
 
     const memoryWords = keptWordsInMemory();
     const keptWords = local?.words ?? heardWords(() => memoryWords);
@@ -385,11 +388,11 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     let inboxKeeping: InboxKeeping = INBOX_KEEPING.WHOLE;
 
     const pool = yield* entityPool(
-      kernel.runMode.requiresAccount
+      keepsLocal
         ? {
             mintKey: kernel.createId,
             replayRefused: Effect.sync(() => offlineRefused.raise()),
-            holder: accountId,
+            holder,
             store: local === undefined ? undefined : switches.kept(local.store),
           }
         : undefined,
@@ -818,6 +821,12 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       yield* pool.requeue(waiting, [...tasks.queueable, ...agents.queueable()]);
     });
 
+    const openFixtureKept = Effect.gen(function* () {
+      if (fixtureKept === undefined || fixtureHolder === undefined || local === undefined) return;
+      yield* local.open(fixtureHolder, agents.refused, { keeps: switches.keeps });
+      yield* Effect.forkScoped(followFixtureKeptInbox(pool, keptWords, fixtureKept.answers));
+    });
+
     const forgetEntities = Effect.gen(function* () {
       yield* pool.letGoQueued;
       yield* agents.refused.forgotten;
@@ -978,6 +987,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       inboxRows: inboxRowsSource(pool, keptWords),
       armed: Effect.gen(function* () {
         if (account.capabilitiesActive()) yield* openCapabilities;
+        yield* openFixtureKept;
         yield* Effect.forkScoped(account.session.refreshOnce());
 
         const { deviceZone } = identity;

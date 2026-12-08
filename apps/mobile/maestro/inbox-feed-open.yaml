@@ -6,6 +6,7 @@ env:
     clearState: true
     arguments:
       fixture: inbox
+      keptStore: "true"
 - runFlow:
     file: subflows/tab.yaml
     env:

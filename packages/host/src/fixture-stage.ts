@@ -7,6 +7,7 @@ import {
 import { FIXTURE_FALLBACKS_PAGE } from "./fixture-fallbacks-agent.js";
 
 export const FIXTURE_IDS = {
+  ACCOUNT: "user-ada",
   WORKSPACE: "workspace-personal",
   TASK: "0f6a2c4e-8b1d-4e3f-9a57-1c2b3d4e5f60",
   AGENT: "4c8e2a6b-1d3f-4e5a-9b7c-2d4e6f8a0b1c",

@@ -19,6 +19,8 @@ const LAUNCH_ARGUMENT = {
   LONG_LISTS: "longLists",
   LAND_ROWS: "landRows",
   HOLD_TASKS_READ: "holdTasksRead",
+  KEPT_STORE: "keptStore",
+  HOLD_INBOX_READ: "holdInboxRead",
   RESET_CREDITS: "resetCredits",
   DESCRIPTION_DIAGRAM: "descriptionDiagram",
   SUGGESTION: "suggestion",
@@ -216,6 +218,14 @@ export function launchLandRows(): boolean {
 
 export function launchHoldsTasksRead(): boolean {
   return launchFixtureProfile() !== undefined && launchSaysTrue(LAUNCH_ARGUMENT.HOLD_TASKS_READ);
+}
+
+export function launchKeptStore(): boolean {
+  return launchFixtureProfile() !== undefined && launchSaysTrue(LAUNCH_ARGUMENT.KEPT_STORE);
+}
+
+export function launchHoldsInboxRead(): boolean {
+  return launchKeptStore() && launchSaysTrue(LAUNCH_ARGUMENT.HOLD_INBOX_READ);
 }
 
 export function launchResetCredits(): boolean {

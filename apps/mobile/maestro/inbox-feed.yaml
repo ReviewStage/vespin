@@ -7,6 +7,7 @@ env:
     clearState: true
     arguments:
       fixture: inbox
+      keptStore: "true"
 - runFlow:
     file: subflows/tab.yaml
     env:
@@ -194,6 +195,7 @@ env:
     clearState: true
     arguments:
       fixture: inbox
+      keptStore: "true"
       landThreads: "true"
 - runFlow:
     file: subflows/tab.yaml

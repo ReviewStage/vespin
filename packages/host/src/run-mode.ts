@@ -4,9 +4,14 @@ export interface RunMode {
   readonly animates: boolean;
   readonly takesFocus: boolean;
   readonly sendsNetwork: boolean;
+  readonly keepsLocalCopy: boolean;
 }
 
-export function runModeFor(input: { capture: boolean; fixture: boolean }): RunMode {
+export function runModeFor(input: {
+  capture: boolean;
+  fixture: boolean;
+  keptStore?: boolean;
+}): RunMode {
   const deterministic = input.capture || input.fixture;
   const interactive = !input.capture;
 
@@ -16,6 +21,7 @@ export function runModeFor(input: { capture: boolean; fixture: boolean }): RunMo
     animates: interactive,
     takesFocus: interactive,
     sendsNetwork: !deterministic,
+    keepsLocalCopy: input.fixture && input.keptStore === true,
   };
 }
 

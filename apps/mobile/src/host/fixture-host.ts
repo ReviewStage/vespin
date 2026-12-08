@@ -1,5 +1,9 @@
 import { ACCOUNT_STATUS, signedInAccountId } from "@repo/credentials/snapshot";
-import { AGENT_CALL_FAILURE, type SendingMessage } from "@repo/features/agent-view";
+import {
+  AGENT_CALL_FAILURE,
+  INBOX_SCOPE_KIND,
+  type SendingMessage,
+} from "@repo/features/agent-view";
 import {
   AGENT_KIND,
   type ListedAgent,
@@ -39,6 +43,7 @@ import {
 } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
 import {
+  type AppInboxItems,
   type AppStateSnapshot,
   OWN_TRANSCRIPT,
   RUN_PROFILE,
@@ -186,6 +191,22 @@ const NO_SENT_REPLIES: InboxSentReplies = new Map();
 const STARTS_REFUSED = new WeakMap<object, ReadonlySet<string>>();
 
 const NO_INBOX_READ_MARKS: InboxReadMarks = new Map();
+
+const KEPT_INBOX = new WeakMap<object, (items: AppInboxItems) => void>();
+
+const NO_STORED_ITEMS: AppInboxItems = { [INBOX_SCOPE_KIND.TASK]: {} };
+
+function keptInboxStaged<Staged extends Pick<AppStateSnapshot, typeof LIVE_READ.INBOX_ITEMS>>(
+  staged: Staged,
+  offer: ((items: AppInboxItems) => void) | undefined,
+): Staged {
+  const read = staged[LIVE_READ.INBOX_ITEMS];
+
+  if (offer === undefined || read.rows === undefined) return staged;
+  offer(read.rows);
+
+  return { ...staged, [LIVE_READ.INBOX_ITEMS]: { ...read, rows: NO_STORED_ITEMS, stored: true } };
+}
 
 const MACHINE_ASKED = new WeakSet<object>();
 
@@ -918,7 +939,10 @@ export function stageFixture(
     ? withSuggestion(laid, SUGGESTION_SENT.get(state))
     : laid;
 
-  const staged = EMPTY_TASKS.has(state) ? withSetupFinished(suggested) : suggested;
+  const staged = keptInboxStaged(
+    EMPTY_TASKS.has(state) ? withSetupFinished(suggested) : suggested,
+    KEPT_INBOX.get(state),
+  );
 
   const landed = heldReadManagers(landedTasksList(listed.lists, landedRows), reading);
   const emptied = EMPTY_TASKS.has(state) ? withoutTasks(landed) : landed;
@@ -1023,6 +1047,13 @@ interface TasksReadHold {
 }
 
 const TASKS_READ_HELD = new WeakMap<object, TasksReadHold>();
+
+export function keepInboxStored(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  offer: (items: AppInboxItems) => void,
+): void {
+  KEPT_INBOX.set(state, offer);
+}
 
 const HELD_READ_MANAGERS = 14;
 

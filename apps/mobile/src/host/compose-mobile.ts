@@ -9,6 +9,9 @@ import type { OpenTerminalSocket } from "@repo/features/relay-socket";
 import type { TokenVault } from "@repo/host";
 import {
   DrawsGaps,
+  FixtureKeptInbox,
+  type FixtureKeptInboxChannel,
+  fixtureKeptInboxChannel,
   GateWatch,
   ReadsThreadsApart,
   runModeFor,
@@ -74,6 +77,7 @@ import {
   StateRoot,
   TerminalSocket,
 } from "@repo/host/effect";
+import { FIXTURE_IDS } from "@repo/host/fixture-stage";
 import type { InboxRowsSource } from "@repo/host/inbox-rows";
 import { LocalDatabaseDriver, type LocalDatabaseDriverSeam } from "@repo/host/local-database";
 import { effectServiceLayer } from "@repo/host/service-layer";
@@ -154,6 +158,8 @@ export interface MobileHostOptions {
   readonly fixtureLongLists?: boolean | undefined;
   readonly fixtureLandRows?: boolean | undefined;
   readonly fixtureHoldTasksRead?: boolean | undefined;
+  readonly fixtureKeptStore?: boolean | undefined;
+  readonly fixtureHoldInboxRead?: boolean | undefined;
   readonly fixtureResetCredits?: boolean | undefined;
   readonly fixtureDescriptionDiagram?: boolean | undefined;
   readonly fixtureRefusesWrites?: boolean | undefined;
@@ -192,12 +198,27 @@ function accountSeams(device: DeviceSeams) {
   );
 }
 
-function seamLayers(options: MobileHostOptions) {
-  const { stateRoot, appVersion, fixture, device } = options;
+function mobileRunMode(options: MobileHostOptions) {
+  return runModeFor({
+    capture: false,
+    fixture: options.fixture !== undefined,
+    keptStore: options.fixtureKeptStore === true,
+  });
+}
+
+function fixtureKeptInbox(options: MobileHostOptions): FixtureKeptInboxChannel | undefined {
+  return mobileRunMode(options).keepsLocalCopy
+    ? fixtureKeptInboxChannel(FIXTURE_IDS.ACCOUNT, options.fixtureHoldInboxRead === true)
+    : undefined;
+}
+
+function seamLayers(options: MobileHostOptions, keptInbox: FixtureKeptInboxChannel | undefined) {
+  const { stateRoot, appVersion, device } = options;
 
   return Layer.mergeAll(
     Layer.succeed(StateRoot, stateRoot),
-    Layer.succeed(RunMode, runModeFor({ capture: false, fixture: fixture !== undefined })),
+    Layer.succeed(RunMode, mobileRunMode(options)),
+    keptInbox === undefined ? Layer.empty : Layer.succeed(FixtureKeptInbox, keptInbox.seam),
     Layer.succeed(AppIdentity, {
       appVersion,
       packaged: true,
@@ -326,6 +347,7 @@ const stagedFixture = (
     | "landRows"
     | "holdTasksRead"
     | "landTasksRead"
+    | "keepInboxStored"
   >,
   state: AppStateStore,
   updateNeeded: boolean,
@@ -344,6 +366,7 @@ const stagedFixture = (
   pullRequestChips: boolean,
   emptyTasks: boolean,
   noChiefOfStaff: boolean,
+  keptInbox: FixtureKeptInboxChannel | undefined,
 ) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
@@ -351,6 +374,8 @@ const stagedFixture = (
       const landRow = fixtureHost.landRows;
 
       if (holdTasksRead) fixtureHost.holdTasksRead(state);
+
+      if (keptInbox !== undefined) fixtureHost.keepInboxStored(state, keptInbox.offer);
       stageFixture(
         state,
         updateNeeded,
@@ -415,7 +440,7 @@ const composedMobile = (options: MobileHostOptions) =>
       const { fork, appVersion, fixture, device } = options;
       const assembly = yield* HostAssemblyTag;
       const services: Context.Context<never> = yield* Effect.context();
-      const runMode = runModeFor({ capture: false, fixture: fixture !== undefined });
+      const runMode = mobileRunMode(options);
 
       const state = new AppStateStore(
         initialAppState(
@@ -503,11 +528,12 @@ export function composeMobile(
   options: MobileHostOptions,
 ): Layer.Layer<MobileHostTag | HostTag, DuplicateGatewayMethod | DuplicateHostAct> {
   const { httpClient, device } = options;
+  const keptInbox = fixtureKeptInbox(options);
 
   const assembly = Layer.provide(
     hostAssemblyLayer([HOST_PLATFORM_CONCERN.TERMINALS]),
     Layer.mergeAll(
-      Layer.provideMerge(hostKernelLayer, seamLayers(options)),
+      Layer.provideMerge(hostKernelLayer, seamLayers(options, keptInbox)),
       device.fileSystem,
       Path.layer,
       httpClient,
@@ -576,6 +602,7 @@ export function composeMobile(
               options.fixturePullRequestChips === true,
               options.fixtureEmptyTasks === true,
               options.fixtureNoChiefOfStaff === true,
+              keptInbox,
             );
 
       const opening = Layer.effectDiscard(Effect.flatMap(HostOpeningTag, (held) => held.begin));

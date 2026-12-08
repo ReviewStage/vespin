@@ -4,6 +4,7 @@ appId: dev.vespin.ios
     clearState: true
     arguments:
       fixture: inbox
+      keptStore: "true"
       landThreads: "true"
 - runFlow:
     file: subflows/tab.yaml

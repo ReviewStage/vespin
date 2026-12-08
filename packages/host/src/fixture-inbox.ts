@@ -337,7 +337,7 @@ const STAGED_PROFILES: ReadonlySet<string> = new Set<string>([
   RUN_PROFILE.TASKS_OPEN,
 ]);
 
-const ADA = { userId: "user-ada", name: "Ada Lovelace" } as const;
+const ADA = { userId: FIXTURE_IDS.ACCOUNT, name: "Ada Lovelace" } as const;
 
 const GRACE = { userId: "user-grace", name: "Grace Hopper" } as const;
 
