@@ -638,7 +638,7 @@ function KeptPage({
   );
 }
 
-const KEPT_PAGES = 5;
+const KEPT_PAGES = 3;
 
 const KEPT_PAGE = {
   TASK: "task",
