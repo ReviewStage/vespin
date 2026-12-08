@@ -1,0 +1,16 @@
+# hl=first frame the sidebar highlight moves; swap=first frame detail differs from old page; settled=first frame after which detail stops changing (cfr60 frames); tap order: 1,2,4,5,6,7,8,11,12,13,14,17,18,19,20 (see seq-taps.txt)
+main-r1 hl 438 swap 460 (+22) settled 482 (+44) swap_to_settle 22
+main-r1 hl 695 swap 718 (+23) settled 732 (+37) swap_to_settle 14
+main-r1 hl 1259 swap None (+-) settled 1281 (+22) swap_to_settle -
+main-r1 hl 1523 swap 1539 (+16) settled 1554 (+31) swap_to_settle 15
+main-r1 hl 1803 swap 1821 (+18) settled 1829 (+26) swap_to_settle 8
+main-r1 hl 2050 swap 2066 (+16) settled 2080 (+30) swap_to_settle 14
+main-r1 hl 2330 swap 2349 (+19) settled 2357 (+27) swap_to_settle 8
+main-r1 hl 3152 swap 3168 (+16) settled 3184 (+32) swap_to_settle 16
+main-r1 hl 3432 swap 3451 (+19) settled 3458 (+26) swap_to_settle 7
+main-r1 hl 3680 swap 3697 (+17) settled 3719 (+39) swap_to_settle 22
+main-r1 hl 3926 swap 3944 (+18) settled 3953 (+27) swap_to_settle 9
+main-r1 hl 4740 swap 4757 (+17) settled 4772 (+32) swap_to_settle 15
+main-r1 hl 5019 swap 5037 (+18) settled 5045 (+26) swap_to_settle 8
+main-r1 hl 5266 swap 5283 (+17) settled 5303 (+37) swap_to_settle 20
+main-r1 hl 5529 swap 5548 (+19) settled 5556 (+27) swap_to_settle 8
