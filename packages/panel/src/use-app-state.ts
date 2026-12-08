@@ -5,7 +5,6 @@ import {
   type AppStateBridgeReads,
   followAppStateOver,
   shareAppState,
-  supportAccessStanding,
 } from "@repo/host/app-state-reads";
 import {
   type TaskListAsks,
@@ -323,8 +322,12 @@ export const selectListedTasks = (state: AppStateSnapshot): TasksView =>
 export const selectUpdateNeeded = (state: AppStateSnapshot): true | undefined =>
   state.network.updateNeeded;
 
-export const selectSupportAccessNow = (state: AppStateSnapshot) =>
-  supportAccessStanding(state, Date.now());
+export const selectSupportAccessInputs = (
+  state: AppStateSnapshot,
+): Pick<AppStateSnapshot, "access" | "account"> => ({
+  access: state.access,
+  account: state.account,
+});
 
 export const selectFixtureStaged = (state: AppStateSnapshot): boolean =>
   loadedTasksFixture()?.fixtureTasksView(state.run) !== undefined;

@@ -17,13 +17,18 @@ import { useMutation } from "@tanstack/react-query";
 import { pressMutation } from "../act-mutations.js";
 import { appPlatform } from "../app-platform.js";
 import { linkPressOf } from "../tasks/use-open-link.js";
-import { selectSupportAccessNow, useAppStateSlice } from "../use-app-state.js";
+import {
+  selectSupportAccessInputs,
+  supportAccessStanding,
+  useAppStateSlice,
+} from "../use-app-state.js";
 import { SchemaSettingRows } from "./schema-rows.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import type { SettingsWrites } from "./writes.js";
 
 function SupportAccessRow(): React.JSX.Element {
-  const standing = useAppStateSlice(selectSupportAccessNow);
+  const inputs = useAppStateSlice(selectSupportAccessInputs);
+  const standing = inputs === undefined ? undefined : supportAccessStanding(inputs, Date.now());
 
   const supportAccess = useMutation(pressMutation(ACT_KIND.ACCOUNT_SUPPORT_ACCESS));
   const granted = standing?.granted === true;

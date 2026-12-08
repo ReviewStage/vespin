@@ -15,7 +15,7 @@ import {
   type FirstDraw,
   type SurfaceOpening,
 } from "../surface-open-span.js";
-import { appStateQuery, selectSyncApplied } from "../use-app-state.js";
+import { selectSyncApplied, useAppStateSlice } from "../use-app-state.js";
 
 const SELECT_TASKS_APPLIED = selectSyncApplied(SYNC_FAMILY.TASKS.switch);
 
@@ -31,7 +31,7 @@ export interface DrawnHistory {
 export function useHistoryRows(taskId: string | undefined): DrawnHistory {
   const read = useQuery(historyQuery(taskId));
   const held = useHeld(historyQuery(taskId));
-  const applied = useQuery({ ...appStateQuery, select: SELECT_TASKS_APPLIED }).data === true;
+  const applied = useAppStateSlice(SELECT_TASKS_APPLIED) === true;
   const keptTask = applied ? taskId : undefined;
   const kept = usePoolRows(POOL_KIND.REVISION, POOL_INDEX.TASK, keptTask);
   const keptRows = windowRows(kept);
