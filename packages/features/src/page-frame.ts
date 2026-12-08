@@ -1,6 +1,3 @@
-import { navigationPath } from "./contract/base.js";
-import { hostedContract } from "./contract/index.js";
-
 export const PAGE_SCHEME = "app-page";
 
 export const PAGE_SANDBOX_ORIGIN = "https://vespin.page";
@@ -19,14 +16,6 @@ export function pageFrameUrl(page: FramedPage): string {
   const owner = "taskId" in page ? page.taskId : `${AGENT_STEP}/${page.agentId}`;
 
   return `${PAGE_SCHEME}://${PAGE_HOST}/${owner}/${page.pageId}/${page.version}`;
-}
-
-export function hostedPageFramePath(page: FramedPage): string {
-  const shown = { page: page.pageId, version: String(page.version) };
-
-  return "taskId" in page
-    ? navigationPath(hostedContract.taskFiles.pageFrame, { id: page.taskId, ...shown })
-    : navigationPath(hostedContract.agentPages.frame, { id: page.agentId, ...shown });
 }
 
 function versionOf(spelled: string | undefined): number | undefined {
