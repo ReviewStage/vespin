@@ -13,7 +13,7 @@ export interface LaterStanding {
   readonly completedAt: number | null;
 }
 
-export type LaterCounts = Readonly<Record<LaterFilter, number>>;
+type LaterCounts = Readonly<Record<LaterFilter, number>>;
 
 export interface LaterList<Item extends LaterStanding> {
   readonly items: readonly Item[];
@@ -30,7 +30,7 @@ function laterOrder(one: LaterStanding, other: LaterStanding): number {
   return other.savedAt - one.savedAt;
 }
 
-export function laterFilterOf(item: LaterStanding, now: number): LaterFilter {
+function laterFilterOf(item: LaterStanding, now: number): LaterFilter {
   if (item.completedAt !== null) return LATER_FILTER.COMPLETED;
 
   if (item.remindAt === null) return LATER_FILTER.NO_REMINDER;

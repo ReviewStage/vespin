@@ -9,7 +9,7 @@ export const LATER_SUBJECT = {
 
 export type LaterSubjectKind = (typeof LATER_SUBJECT)[keyof typeof LATER_SUBJECT];
 
-export const LATER_SUBJECT_UNKNOWN = "unknown";
+const LATER_SUBJECT_UNKNOWN = "unknown";
 
 export const LATER_BOUNDS = {
   PREVIEW_CHARS: 280,
@@ -29,7 +29,7 @@ const inboxMessageSubjectSchema = EffectSchema.Struct({
   messageId: EffectSchema.NonEmptyString,
 });
 
-export const laterSubjectSchema = EffectSchema.Union([
+const laterSubjectSchema = EffectSchema.Union([
   chatMessageSubjectSchema,
   inboxMessageSubjectSchema,
 ]);
@@ -40,8 +40,6 @@ export const laterPutRequestSchema = EffectSchema.Struct({
   subject: laterSubjectSchema,
   remindAt: EffectSchema.NullOr(laterInstantSchema),
 });
-
-export type LaterPutRequest = typeof laterPutRequestSchema.Type;
 
 export const laterChangeRequestSchema = EffectSchema.Struct({
   remindAt: EffectSchema.optionalKey(EffectSchema.NullOr(laterInstantSchema)),
@@ -65,8 +63,6 @@ const laterMessageSubjectRowSchema = EffectSchema.Struct({
   sentAt: countedNumber,
 });
 
-export type LaterMessageSubjectRow = typeof laterMessageSubjectRowSchema.Type;
-
 const laterUnknownSubjectRowSchema = EffectSchema.Struct({
   kind: EffectSchema.Literal(LATER_SUBJECT_UNKNOWN),
 });
@@ -76,8 +72,6 @@ export const laterSubjectRowSchema = readingUnknownAs(
   { kind: LATER_SUBJECT_UNKNOWN },
 );
 
-export type LaterSubjectRow = typeof laterSubjectRowSchema.Type;
-
 export const laterRowFields = {
   id: EffectSchema.String,
   subject: laterSubjectRowSchema,
@@ -86,17 +80,9 @@ export const laterRowFields = {
   completedAt: EffectSchema.NullOr(countedNumber),
 };
 
-export const laterRowSchema = EffectSchema.Struct(laterRowFields);
+const laterRowSchema = EffectSchema.Struct(laterRowFields);
 
 export type LaterRow = typeof laterRowSchema.Type;
-
-export type KnownLaterRow = LaterRow & {
-  readonly subject: Exclude<LaterSubjectRow, { readonly kind: typeof LATER_SUBJECT_UNKNOWN }>;
-};
-
-export function isKnownLaterRow(row: LaterRow): row is KnownLaterRow {
-  return row.subject.kind !== LATER_SUBJECT_UNKNOWN;
-}
 
 export const laterWrittenSchema = EffectSchema.Struct({
   item: laterRowSchema,
@@ -109,5 +95,3 @@ export const laterRemovedSchema = EffectSchema.Struct({
   id: EffectSchema.String,
   txid: EffectSchema.optionalKey(EffectSchema.String),
 });
-
-export type LaterRemoved = typeof laterRemovedSchema.Type;

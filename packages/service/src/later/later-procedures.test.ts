@@ -178,6 +178,7 @@ it.layer(getTestDB())("the account's Later items", (it) => {
         assert.equal(yield* statusOf(remove(teammate, saved.id)), NOT_FOUND);
 
         const completed = written(yield* patch(owner, saved.id, { completed: true }));
+
         const reopened = written(
           yield* patch(owner, saved.id, { completed: false, remindAt: null }),
         );
