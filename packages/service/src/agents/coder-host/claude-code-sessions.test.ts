@@ -1469,6 +1469,29 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
     }),
   );
 
+  it.effect("a Browser view's beat two and a half minutes old no longer holds its sandbox", () =>
+    Effect.gen(function* () {
+      const { api, agent, sessionId } = yield* openedIdle;
+      const after = keptAfterResponse();
+      const provided = Layer.merge(api.layer, after.layer);
+      const beat = { kind: AGENT_SANDBOX_BEAT_KIND.VIEW, holder: "browser" };
+
+      yield* withRecordedSandbox(sessionId, (name) => recordedSandboxBeat(name, beat)).pipe(
+        Effect.andThen(after.run),
+        Effect.provide(provided),
+      );
+      yield* TestClock.adjust(Duration.seconds(150));
+
+      const stopped = yield* sandboxStoppedIfUnheld({
+        userId: agent.userId,
+        agentId: agent.id,
+        sessionId,
+      }).pipe(Effect.provide(provided));
+
+      assert.equal(stopped, true);
+    }),
+  );
+
   it.effect(
     "an open chat whose beat came early and then late keeps its sandbox up, until the beat goes stale",
     () =>
