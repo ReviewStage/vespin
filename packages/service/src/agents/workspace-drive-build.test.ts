@@ -351,6 +351,41 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
       }),
   );
 
+  it.effect(
+    "a copy that neither lands a repository nor grows on disk ends its round, failing what it had not copied",
+    () =>
+      Effect.gen(function* () {
+        const installation = ownInstallation();
+        const workspaceId = yield* openConnectedWorkspace(installation);
+
+        const { services } = copyingSandbox(installation, [
+          printed(["copying-kib 40"], ""),
+          printed([`${RELAY}\nlanded\n`, "copying-kib 40"], ""),
+          printed([`${RELAY}\nlanded\n`, "copying-kib 40"], ""),
+        ]);
+
+        const builder = yield* builderOpened(workspaceId, services);
+        const round = yield* driveRoundStarted(builder, 1, []).pipe(Effect.provide(services));
+        assert.ok(round !== null);
+
+        yield* TestClock.adjust(Duration.minutes(14));
+        const grown = yield* driveRoundPolled(builder, round).pipe(Effect.provide(services));
+        yield* TestClock.adjust(Duration.minutes(14));
+        const landed = yield* driveRoundPolled(builder, grown).pipe(Effect.provide(services));
+        yield* TestClock.adjust(Duration.minutes(15));
+        const stalled = yield* driveRoundPolled(builder, landed).pipe(Effect.provide(services));
+
+        assert.deepEqual([grown.done, landed.done, stalled.done], [false, false, true]);
+        assert.deepEqual(stalled.landed, [RELAY]);
+        assert.deepEqual(yield* workspaceDriveFailures(workspaceId, EPOCH), [
+          {
+            repository: MONOLITH,
+            failure: "the copy stopped making progress before it copied the repository",
+          },
+        ]);
+      }),
+  );
+
   it.effect("a builder that stopped mid-round ends the build and blames no repository", () =>
     Effect.gen(function* () {
       const installation = ownInstallation();

@@ -1,7 +1,7 @@
 import { AGENT_USER } from "@repo/agent-runner/pins";
 import { CHECKOUT_BRANCH_FUNCTIONS } from "@repo/features/checkout-branch";
 import { type SandboxService, type SandboxTarget, SandboxUnavailable } from "@repo/sandbox";
-import { Effect, Redacted } from "effect";
+import { Duration, Effect, Redacted } from "effect";
 import {
   cloneConfigFile,
   includedConfigEnv,
@@ -42,6 +42,13 @@ export interface CopyOutcome {
 export interface CopyProgress {
   readonly outcomes: readonly CopyOutcome[];
   readonly state: CopyState;
+  readonly copyingKib: number;
+}
+
+export interface CopyPace {
+  readonly outcomes: number;
+  readonly copyingKib: number;
+  readonly movedAt: number;
 }
 
 const COPY_FILE = {
@@ -49,6 +56,7 @@ const COPY_FILE = {
   LOCK: "lock",
   DONE: "done",
   CREDENTIALS: "credentials.gitconfig",
+  MANIFEST: "manifest",
 } as const;
 
 const CREDENTIALS_VARIABLE = "APP_COPY_CREDENTIALS";
@@ -61,6 +69,15 @@ const COPY_ENVIRONMENT = {
   PAGER: "cat",
   GIT_PAGER: "cat",
 } as const;
+
+const COPY_STALL = {
+  AFTER: Duration.sum(
+    Duration.seconds(Number(COPY_ENVIRONMENT.GIT_HTTP_LOW_SPEED_TIME)),
+    Duration.minutes(5),
+  ),
+} as const;
+
+const COPYING_KIB = "copying-kib ";
 
 const COPY_ONE_VARIABLE = "APP_COPY_ONE";
 
@@ -118,6 +135,7 @@ const COPY_SCRIPT = [
   "fi",
   'echo "$$" > "$lock/pid"',
   `mkdir -p "$run/${COPY_FILE.OUTCOMES}"`,
+  `printf '%s' "$${MANIFEST_VARIABLE}" > "$run/${COPY_FILE.MANIFEST}"`,
   "export run",
   "index=0",
   "while IFS= read -r line; do",
@@ -139,6 +157,14 @@ const CREDENTIALS_SCRIPT = [
 
 const PROGRESS_SCRIPT = [
   'run="$1"',
+  "kib=0",
+  `while IFS="${TAB}" read -r folder rest; do`,
+  `  partial="${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/$folder.copying"`,
+  '  [ -d "$partial" ] || continue',
+  '  size="$(du -sk -- "$partial" 2>/dev/null | cut -f1)"',
+  '  [ -n "$size" ] && kib=$((kib + size))',
+  `done < "$run/${COPY_FILE.MANIFEST}"`,
+  `printf '${COPYING_KIB}%s\\0' "$kib"`,
   `for file in "$run/${COPY_FILE.OUTCOMES}"/*; do`,
   '  case "$file" in *.part) continue ;; esac',
   '  [ -f "$file" ] || continue',
@@ -193,14 +219,36 @@ function progressOf(printed: string): CopyProgress {
   const state: CopyState =
     last === COPY_STATE.DONE || last === COPY_STATE.DEAD ? last : COPY_STATE.RUNNING;
 
+  const copying = records.find((record) => record.startsWith(COPYING_KIB));
+
   return {
     outcomes: records.flatMap((record) => {
-      const outcome = outcomeOf(record);
+      const outcome = record.startsWith(COPYING_KIB) ? undefined : outcomeOf(record);
 
       return outcome === undefined ? [] : [outcome];
     }),
     state,
+    copyingKib: Number(copying?.slice(COPYING_KIB.length)) || 0,
   };
+}
+
+export function copyPaceFrom(now: number): CopyPace {
+  return { outcomes: 0, copyingKib: 0, movedAt: now };
+}
+
+export function copyPaced(pace: CopyPace, progress: CopyProgress, now: number): CopyPace {
+  const moved =
+    progress.outcomes.length !== pace.outcomes || progress.copyingKib !== pace.copyingKib;
+
+  return {
+    outcomes: progress.outcomes.length,
+    copyingKib: progress.copyingKib,
+    movedAt: moved ? now : pace.movedAt,
+  };
+}
+
+export function copyStalled(pace: CopyPace, now: number): boolean {
+  return now - pace.movedAt >= Duration.toMillis(COPY_STALL.AFTER);
 }
 
 export const copyCredentialsWritten = Effect.fn("web/copyCredentialsWritten")(function* (

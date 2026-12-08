@@ -31,10 +31,14 @@ import {
   COPY_OUTCOME,
   COPY_STATE,
   type CopyOutcome,
+  type CopyPace,
   copiesCleared,
   copiesStarted,
   copyCredentialsWritten,
+  copyPaced,
+  copyPaceFrom,
   copyProgress,
+  copyStalled,
   type RepositoryCopy,
 } from "./repository-copies.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
@@ -65,6 +69,7 @@ const DRIVE_BUILD = {
 const DRIVE_FAILURE = {
   DIED: "the copy stopped before it copied the repository",
   OVERRAN: "the copy ran past six hours before it copied the repository",
+  STALLED: "the copy stopped making progress before it copied the repository",
   UNSAID: "git said nothing",
 } as const;
 
@@ -106,6 +111,7 @@ export interface DriveRound {
   readonly copies: readonly DriveCopyRepository[];
   readonly startedAt: number;
   readonly credentialsAt: number;
+  readonly pace: CopyPace;
   readonly recorded: readonly string[];
   readonly landed: readonly string[];
   readonly done: boolean;
@@ -405,6 +411,7 @@ export const driveRoundStarted = Effect.fn("web/driveRoundStarted")(function* (
     copies,
     startedAt: now,
     credentialsAt: now,
+    pace: copyPaceFrom(now),
     recorded: [],
     landed: [],
     done: false,
@@ -421,6 +428,12 @@ const outcomesFailed = (workspaceId: string, outcomes: readonly CopyOutcome[]) =
         : [],
     ),
   );
+
+function unfinishedReason(overran: boolean, stalled: boolean): string {
+  if (overran) return DRIVE_FAILURE.OVERRAN;
+
+  return stalled ? DRIVE_FAILURE.STALLED : DRIVE_FAILURE.DIED;
+}
 
 export const driveRoundPolled = Effect.fn("web/driveRoundPolled")(function* (
   builder: DriveBuilder,
@@ -458,23 +471,28 @@ export const driveRoundPolled = Effect.fn("web/driveRoundPolled")(function* (
 
   yield* outcomesFailed(builder.workspaceId, fresh);
   const settled = new Set([...round.recorded, ...fresh.map((each) => each.folder)]);
+  const pace = copyPaced(round.pace, progress, now);
   const overran = now - round.startedAt >= Duration.toMillis(DRIVE_BUILD.ROUND_LIMIT);
-  const ended = progress.state !== COPY_STATE.RUNNING || overran;
+  const stalled = progress.state === COPY_STATE.RUNNING && copyStalled(pace, now);
+  const ended = progress.state !== COPY_STATE.RUNNING || overran || stalled;
 
   if (ended && progress.state !== COPY_STATE.DONE) {
+    const reason = unfinishedReason(overran, stalled);
+
     yield* failuresRecorded(
       builder.workspaceId,
       round.copies.flatMap((copy) =>
-        settled.has(copy.folder)
-          ? []
-          : [{ folder: copy.folder, reason: overran ? DRIVE_FAILURE.OVERRAN : DRIVE_FAILURE.DIED }],
+        settled.has(copy.folder) ? [] : [{ folder: copy.folder, reason }],
       ),
     );
   }
 
+  if (overran || stalled) yield* copiesCleared(api, runningOf(builder));
+
   return {
     ...round,
     credentialsAt: renewed ? now : round.credentialsAt,
+    pace,
     recorded: [...settled],
     landed: [
       ...round.landed,
