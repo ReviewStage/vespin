@@ -31,19 +31,19 @@ import {
 import { type InboxAsk, openAskOf, recommendedLabels } from "@repo/features/inbox-wire";
 import { iosAgentRoute } from "@repo/features/ios-app-links";
 import { MANAGER_CHAT_AUTHOR, sendingChatAttachments } from "@repo/features/manager-chat-live";
+import { cardThreadOf } from "@repo/features/manager-chat-thread-read";
 import type { ManagerFace } from "@repo/features/manager-face";
 import {
   type ManagerThreadMessage,
   type ManagerThreadView,
   threadClientKeys,
-  withChatReplies,
 } from "@repo/features/manager-threads-live";
 import { agentName as agentNameOf, providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { cardTitle } from "@repo/features/plain-words";
 import { READ_MARK } from "@repo/features/read-mark";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectManagerChat } from "@repo/host/app-state-reads";
+import { selectManagerChat, selectManagerChatThread } from "@repo/host/app-state-reads";
 import {
   ASK_GLYPH,
   chatCardPictures,
@@ -443,10 +443,12 @@ function ManagerThreadCard({
   const memberOf = useMemberFaces(manager?.workspaceId);
   const chatSelect = useMemo(() => selectManagerChat(agentId), [agentId]);
   const chat = useQuery({ ...appStateQuery, select: chatSelect }).data?.rows;
+  const threadSelect = useMemo(() => selectManagerChatThread(agentId, rootId), [agentId, rootId]);
+  const threadRead = useQuery({ ...appStateQuery, select: threadSelect }).data?.rows;
 
   const thread = useMemo(
-    () => withChatReplies(entry.thread, chat?.messages, readerId),
-    [entry.thread, chat?.messages, readerId],
+    () => cardThreadOf(entry.thread, chat?.messages, threadRead, readerId),
+    [entry.thread, chat?.messages, threadRead, readerId],
   );
 
   const name = thread.managerTitle ?? UNNAMED_MANAGER;
