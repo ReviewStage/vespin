@@ -1475,6 +1475,8 @@ export function threadMessagesQuery(
   };
 
   const load = async () => {
+    await Promise.resolve();
+
     while (!stopped && !loaded) {
       if (!painting) await inputYielded();
 
@@ -1483,12 +1485,12 @@ export function threadMessagesQuery(
       if (part === undefined) loaded = !stopped;
       else if (!stopped) await partMade(part);
     }
+
+    loading = undefined;
   };
 
   const preload = () => {
-    loading ??= load().finally(() => {
-      loading = undefined;
-    });
+    loading ??= load();
 
     return loading;
   };
