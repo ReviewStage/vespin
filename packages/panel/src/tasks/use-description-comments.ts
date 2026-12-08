@@ -106,7 +106,7 @@ function useDrawnComments(subject: CommentSubject | undefined): DrawnComments {
   const refused = isError || standing === HELD_STANDING.NEVER_FAILED;
 
   return useMemo(() => {
-    if (rows === undefined && !refused && stored !== undefined) {
+    if (stored !== undefined && !refused && !heldLive) {
       return {
         threads: stored,
         read: true,

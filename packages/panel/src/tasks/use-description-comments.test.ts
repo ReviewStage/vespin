@@ -42,7 +42,12 @@ const ANSWERED = "Answered by the service";
 
 const FAILED = "failed";
 
-const HELD_COMMENTS = { NONE: "none", ANSWERED: "answered", REFUSED: "refused" } as const;
+const HELD_COMMENTS = {
+  NONE: "none",
+  KEPT: "kept",
+  ANSWERED: "answered",
+  REFUSED: "refused",
+} as const;
 
 type HeldThreads = AppHostRead<readonly DescriptionCommentThread[]>;
 
@@ -52,6 +57,10 @@ function heldAnswer(held: HeldComments) {
   switch (held) {
     case HELD_COMMENTS.NONE:
       return {};
+    case HELD_COMMENTS.KEPT:
+      return {
+        [TASK_ID]: { rows: [thread(ANSWERED)], kept: true },
+      } satisfies Record<string, HeldThreads>;
     case HELD_COMMENTS.ANSWERED:
       return { [TASK_ID]: { rows: [thread(ANSWERED)] } } satisfies Record<string, HeldThreads>;
     case HELD_COMMENTS.REFUSED:
@@ -183,6 +192,14 @@ test.each([
   },
   {
     applied: true,
+    held: HELD_COMMENTS.KEPT,
+    shownFirst: false,
+    onPage: false,
+    drawn: KEPT,
+    recorded: [{ source: SURFACE_SOURCE.LOCAL }],
+  },
+  {
+    applied: true,
     held: HELD_COMMENTS.ANSWERED,
     shownFirst: false,
     onPage: false,
@@ -198,7 +215,7 @@ test.each([
     recorded: [],
   },
 ])(
-  "a task's comments, and a page's, draw the threads the device keeps while their held read is pending, once the host applied sync-tasks, and the held read's answer or refusal over them (applied: $applied, shown first: $shownFirst, on a page: $onPage, drawn: $drawn)",
+  "a task's comments, and a page's, draw the threads the device keeps over a held read the device kept too, once the host applied sync-tasks, and the held read's live answer or refusal over them (applied: $applied, shown first: $shownFirst, on a page: $onPage, drawn: $drawn)",
   async ({ applied, held, shownFirst, onPage, drawn, recorded }) => {
     const spans: PanelSpan[] = [];
     uninstall = installSurfaceOpenRecorder((span) => spans.push(span), SURFACE_PLATFORM.WEB);

@@ -70,31 +70,26 @@ export function pooledDescriptions(
     const kept = "ephemeral" in beside ? undefined : beside;
     const onDisk = () => pool.standing(TASK_RECORD)?.onDisk === true;
 
+    const besideLoaded = (taskId: string) => kept?.loaded(taskId) ?? Effect.undefined;
+
     const pooled = (taskId: string) =>
       Effect.scoped(
         Effect.gen(function* () {
           const { collection } = yield* ownedRows(pool, TASK_RECORD);
 
-          if (!onDisk()) return undefined;
+          if (!onDisk()) return yield* besideLoaded(taskId);
 
           const found =
             pool.row(TASK_RECORD, taskId) ?? (yield* loadedFromDisk(collection, taskId));
 
-          return isTask(found) ? found : undefined;
+          return isTask(found) ? { task: found } : undefined;
         }),
       );
 
-    const besideLoaded = (taskId: string) => kept?.loaded(taskId) ?? Effect.undefined;
     const besideKept = (taskId: string, held: HeldTask) => kept?.keep(taskId, held) ?? Effect.void;
 
     return {
-      loaded: (taskId) =>
-        orElse(
-          Effect.flatMap(pooled(taskId), (task) =>
-            task !== undefined ? Effect.succeed({ task }) : besideLoaded(taskId),
-          ),
-          besideLoaded(taskId),
-        ),
+      loaded: (taskId) => orElse(pooled(taskId), besideLoaded(taskId)),
       keep: (taskId, held) =>
         orElse(
           Effect.scoped(

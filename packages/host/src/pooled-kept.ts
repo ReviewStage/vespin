@@ -135,7 +135,7 @@ export function pooledSets<Key, Row extends object, Change, Line>(
         Effect.gen(function* () {
           const { collection } = yield* ownedRows(pool, set.kind);
 
-          if (!onDisk()) return undefined;
+          if (!onDisk()) return yield* beside.loaded(key);
           const found = yield* set.onDisk(collection, key);
 
           return found.length === 0 ? undefined : found.toSorted(set.order).map(set.line);
@@ -168,13 +168,7 @@ export function pooledSets<Key, Row extends object, Change, Line>(
       );
 
     return {
-      loaded: (key) =>
-        orElse(
-          Effect.flatMap(pooled(key), (lines) =>
-            lines !== undefined ? Effect.succeed(lines) : beside.loaded(key),
-          ),
-          beside.loaded(key),
-        ),
+      loaded: (key) => orElse(pooled(key), beside.loaded(key)),
       keep: (key, lines) =>
         writes.withPermits(1)(orElse(pooledKeep(key, lines), beside.keep(key, lines))),
       forget: (key) =>

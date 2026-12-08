@@ -48,7 +48,7 @@ function drawnDocument(
   }
 
   const fromDevice =
-    stored !== undefined && (held === undefined || stored.updatedAt > held.task.updatedAt);
+    stored !== undefined && (held === undefined || stored.updatedAt >= held.task.updatedAt);
 
   if (fromDevice) {
     return { read: { rows: { task: stored } }, local: true, from: FIRST_DRAW.STORED, applied };

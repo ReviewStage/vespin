@@ -91,9 +91,10 @@ function mountDocument(applied: boolean, held: Task | undefined) {
 test.each([
   { applied: true, held: undefined, drawn: KEPT },
   { applied: false, held: undefined, drawn: READING },
-  { applied: true, held: described(ANSWERED, 2), drawn: ANSWERED },
+  { applied: true, held: described(ANSWERED, 2), drawn: KEPT },
+  { applied: true, held: described(ANSWERED, 3), drawn: ANSWERED },
 ])(
-  "a task's description draws the row the device keeps before its held read answers, once the host applied sync-tasks, and its held read's answer over it unless the kept row is newer (applied: $applied, drawn: $drawn)",
+  "a task's description draws the row the device keeps once the host applied sync-tasks, ties included, and its held read's answer only when that is newer (applied: $applied, drawn: $drawn)",
   async ({ applied, held, drawn }) => {
     const shown = mountDocument(applied, held);
 
