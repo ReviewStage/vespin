@@ -2,6 +2,7 @@ import {
   type Collection,
   type CollectionConfig,
   createCollection,
+  type LoadSubsetOptions,
   type SyncConfig,
   type UtilsRecord,
   type VirtualRowProps,
@@ -38,6 +39,10 @@ type RowChange<Row extends object, Key extends string> =
   | { readonly type: "insert"; readonly value: Row }
   | { readonly type: "update"; readonly value: Row }
   | { readonly type: "delete"; readonly key: Key };
+
+type PersistedRead<Row extends object, Key extends string> = (
+  options: LoadSubsetOptions,
+) => Promise<readonly { readonly key: Key; readonly value: Row }[] | undefined>;
 
 type SyncWriter<Row extends object, Key extends string> = Parameters<
   SyncConfig<Row, Key>["sync"]
@@ -117,6 +122,7 @@ export interface SyncedCollection<Row extends object, Key extends string> {
   readonly row: (key: Key) => Row | undefined;
   readonly accepted: () => Effect.Effect<void>;
   readonly adopt: (rows: readonly Row[]) => readonly Key[];
+  readonly read: (options: LoadSubsetOptions) => Effect.Effect<ReadonlyMap<Key, Row> | undefined>;
 }
 
 export function syncedCollection<Row extends object, Key extends string>(
@@ -214,6 +220,26 @@ export function syncedCollection<Row extends object, Key extends string>(
       );
     };
 
+    const persistedRead = (): PersistedRead<Row, Key> | undefined => {
+      if (keep === undefined) return undefined;
+
+      // SAFETY: the persistence core's patch gives a kept collection `readPersistedRows`, which answers the rows this collection wrote to disk by key, or undefined where the read failed; a collection kept some other way leaves it undefined.
+      return collection.utils.readPersistedRows as PersistedRead<Row, Key> | undefined;
+    };
+
+    const read = (options: LoadSubsetOptions): Effect.Effect<ReadonlyMap<Key, Row> | undefined> => {
+      const reader = persistedRead();
+
+      if (reader === undefined) return Effect.undefined;
+
+      return Effect.tryPromise(() => reader(options)).pipe(
+        Effect.map((rows) =>
+          rows === undefined ? undefined : new Map(rows.map((row) => [row.key, row.value])),
+        ),
+        Effect.orElseSucceed(() => undefined),
+      );
+    };
+
     const take = (
       next: ReadonlyMap<Key, Row>,
       marks?: readonly CollectionMark[],
@@ -307,6 +333,7 @@ export function syncedCollection<Row extends object, Key extends string>(
 
           return [key];
         }),
+      read,
     };
   });
 }

@@ -288,9 +288,6 @@ export function taskListCollections(
         (id) => (agents.row(id)?.pinnedAt ?? null) !== null,
       );
 
-    const planCollection = yield* pool.collection(PLAN);
-    const agentCollection = yield* pool.collection(AGENT);
-
     const plans: HeldRows<PlanRow> = yield* pool.stand(PLAN, {
       redraw: plansRedraw,
       confirmation,
@@ -298,7 +295,7 @@ export function taskListCollections(
       kept: KEPT_LIST.TASK_LIST_PLANS,
       owns: true,
       ranks: (row) => (pinnedTask(row) ? Number.NEGATIVE_INFINITY : -row.updatedAt),
-      restores: { first: (held) => firstPlans(planCollection, held) },
+      restores: { first: firstPlans },
     });
 
     const agentsDrawn = (keys: readonly string[]) => {
@@ -357,7 +354,6 @@ export function taskListCollections(
       restores: {
         first: (held) =>
           firstAgents(
-            agentCollection,
             plans.rows().map((row) => row.id),
             held,
           ),

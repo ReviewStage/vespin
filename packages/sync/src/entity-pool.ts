@@ -1,4 +1,9 @@
-import { BasicIndex, createLiveQueryCollection, type VirtualRowProps } from "@tanstack/db";
+import {
+  BasicIndex,
+  createLiveQueryCollection,
+  type LoadSubsetOptions,
+  type VirtualRowProps,
+} from "@tanstack/db";
 import {
   Clock,
   Deferred,
@@ -53,7 +58,7 @@ export interface FirstWindow extends HeldWindow {
 }
 
 export interface RestoredBehind {
-  readonly first?: (held: readonly string[]) => FirstWindow;
+  readonly first?: (held: readonly string[]) => LoadSubsetOptions;
 }
 
 export interface RowKind<Row extends object, Change, Window extends HeldWindow = HeldWindow> {
@@ -1201,8 +1206,9 @@ function keptRestored<Row extends object, Change>(
     const { first } = behind;
 
     if (first !== undefined) {
-      const loaded = yield* keptRowsIn(rows, () => first(keys));
-      adoptedIn(rows, holding, keys, loaded);
+      const loaded = yield* rows.synced.read(first(keys));
+
+      if (loaded !== undefined) adoptedIn(rows, holding, keys, loaded);
     }
 
     const scope = yield* Effect.scope;

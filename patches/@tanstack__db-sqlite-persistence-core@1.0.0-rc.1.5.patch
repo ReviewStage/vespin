@@ -1,5 +1,5 @@
 diff --git a/dist/cjs/persisted.cjs b/dist/cjs/persisted.cjs
-index 0609cf1484880f1dfb24d2904197904862b1220d..391f11dc3b283faa0f527b4f09806225dae65e9c 100644
+index 0609cf1484880f1dfb24d2904197904862b1220d..ce0f04a27923149136aaa75ef5e0a36d4f107c87 100644
 --- a/dist/cjs/persisted.cjs
 +++ b/dist/cjs/persisted.cjs
 @@ -2738,7 +2738,10 @@ var PersistedCollectionRuntime = class {
@@ -14,6 +14,19 @@ index 0609cf1484880f1dfb24d2904197904862b1220d..391f11dc3b283faa0f527b4f09806225
  			metadata: {
  				name: index.name ?? null,
  				resolver: toStableSerializable(index.resolver),
+@@ -3655,7 +3658,11 @@ function persistedCollectionOptions(options) {
+ 			...syncOptions,
+ 			id: collectionId,
+ 			sync: createWrappedSyncConfig(syncOptions.sync, runtime, persistedReadinessTracker),
+-			persistence
++			persistence,
++			utils: {
++				...syncOptions.utils ?? {},
++				readPersistedRows: (subsetOptions) => runtime.readDemandRows(subsetOptions)
++			}
+ 		};
+ 		return (0, _tanstack_db.withCollectionConfigFactory)(result, () => persistedCollectionOptions({
+ 			...options,
 diff --git a/dist/cjs/persisted.d.cts b/dist/cjs/persisted.d.cts
 index d77969ebc8887382d64ea65f654e3b99084d5ded..fb1af4a6e459695e5119b8ede601c2f5a79df762 100644
 --- a/dist/cjs/persisted.d.cts
@@ -842,7 +855,7 @@ index abab15bc705d6bad761d4d08f741d306f6ca5bab..a937f89cd53a9a885107c1c0aaf85d86
  /**
   * Forwards a driver's shared logical scheduling identity to a transparent
 diff --git a/dist/esm/persisted.js b/dist/esm/persisted.js
-index fa04f8e7230198d74bc6bdf2754fea7b3a0945dd..aeeb2880cfc85d9324f90e2f1be9d04e8c700bec 100644
+index fa04f8e7230198d74bc6bdf2754fea7b3a0945dd..dd567aa4dc9101faa6662fb94a50d8a726d8baa5 100644
 --- a/dist/esm/persisted.js
 +++ b/dist/esm/persisted.js
 @@ -2738,7 +2738,10 @@ var PersistedCollectionRuntime = class {
@@ -857,6 +870,19 @@ index fa04f8e7230198d74bc6bdf2754fea7b3a0945dd..aeeb2880cfc85d9324f90e2f1be9d04e
  			metadata: {
  				name: index.name ?? null,
  				resolver: toStableSerializable(index.resolver),
+@@ -3655,7 +3658,11 @@ function persistedCollectionOptions(options) {
+ 			...syncOptions,
+ 			id: collectionId,
+ 			sync: createWrappedSyncConfig(syncOptions.sync, runtime, persistedReadinessTracker),
+-			persistence
++			persistence,
++			utils: {
++				...syncOptions.utils ?? {},
++				readPersistedRows: (subsetOptions) => runtime.readDemandRows(subsetOptions)
++			}
+ 		};
+ 		return withCollectionConfigFactory(result, () => persistedCollectionOptions({
+ 			...options,
 diff --git a/dist/esm/sqlite-core-adapter.js b/dist/esm/sqlite-core-adapter.js
 index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..aa4229e163ed383d57cfeefff125fd0a27672dbb 100644
 --- a/dist/esm/sqlite-core-adapter.js
