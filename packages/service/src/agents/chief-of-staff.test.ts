@@ -5,6 +5,8 @@ import { writeAccountTimeZone } from "@repo/database/models/account-time-zone";
 import { readAgent } from "@repo/database/models/agent-store";
 import { listAutomations } from "@repo/database/models/automation-store";
 import { ensureChiefOfStaff } from "@repo/database/models/chief-of-staff";
+import { latestTurnsOf } from "@repo/database/models/message-reads";
+import { storeWriter } from "@repo/database/models/writer";
 import { getTestDB, openAccount, openWorkspace } from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { MANAGER_ROLE } from "@repo/features/agent-wire";
@@ -12,9 +14,11 @@ import { AUTOMATION_TARGET } from "@repo/features/automation-wire";
 import { harnessOfProvider } from "@repo/features/harness-spec";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
+import { RUN_EVENT, RUN_STATUS, TURN_FAILURE } from "@repo/features/turn-run";
+import { sessionKey } from "@repo/runtime/vocabulary";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { noNetwork } from "@repo/wire/testing";
-import { Duration, Effect, Fiber, Layer, Option } from "effect";
+import { Clock, Duration, Effect, Fiber, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 import {
   AutomationCadence,
@@ -27,6 +31,7 @@ import { scriptedHarnessLayer } from "../testing/native-harness-fake.js";
 import { chiefOfStaffEnsured } from "./chief-of-staff.js";
 import { introduceOpenedManager } from "./coder-host/manager-intro.js";
 import { routedSessions } from "./coder-host/runtime-sessions.js";
+import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import {
   SESSION_CANCEL_OUTCOME,
   SESSION_RESET_OUTCOME,
@@ -51,19 +56,23 @@ const madeChief = Effect.gen(function* () {
 
 const services = Layer.mergeAll(getTestDB(), noNetwork, memorySandbox().layer);
 
-const opens: string[] = [];
+const handed: string[] = [];
 
 const FIRST_OPEN_REFUSED = scriptedHarnessLayer((account) => ({
   open: () =>
     Effect.sync(() => {
-      opens.push(account);
+      handed.push(account);
 
-      return opens.length === 1
+      return handed.length === 1
         ? ({ outcome: SESSION_SEND_OUTCOME.FAILED, status: 503 } as const)
         : ({ outcome: SESSION_SEND_OUTCOME.ACCEPTED, sessionId: `wrun_${account}` } as const);
     }),
   send: (sessionId) =>
-    Effect.succeed({ outcome: SESSION_SEND_OUTCOME.ACCEPTED, sessionId, deliveryId: sessionId }),
+    Effect.sync(() => {
+      handed.push(sessionId);
+
+      return { outcome: SESSION_SEND_OUTCOME.ACCEPTED, sessionId, deliveryId: sessionId } as const;
+    }),
   cancel: () => Effect.succeed({ outcome: SESSION_CANCEL_OUTCOME.ACCEPTED }),
   reset: () => Effect.succeed({ outcome: SESSION_RESET_OUTCOME.RESET }),
 }));
@@ -82,6 +91,26 @@ const opening = Layer.mergeAll(
     },
   ]),
 );
+
+const lostBeforeItStarted = (userId: string, agentId: string) =>
+  Effect.gen(function* () {
+    const agent = Option.getOrThrow(yield* readAgent(userId, agentId));
+    const target = { userId, conversationId: agent.conversationId };
+    const [queued] = (yield* latestTurnsOf(userId, [agent.conversationId])).values();
+    assert.ok(queued !== undefined);
+    const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+
+    yield* writer.consume(target, {
+      kind: RUN_EVENT.TURN_ENDED,
+      conversationId: sessionKey(agent.conversationId),
+      turnId: queued.id,
+      sequence: 1,
+      status: RUN_STATUS.FAILED,
+      failure: TURN_FAILURE.LINE_UNTAKEN,
+      responseIds: [],
+      at: yield* Clock.currentTimeMillis,
+    });
+  });
 
 it.layer(services)("a new Chief of Staff", (it) => {
   it.effect("wakes itself on weekdays at 9:00 in its owner's time zone", () =>
@@ -148,10 +177,18 @@ it.layer(opening)("a Chief of Staff whose greeting never ran", (it) => {
       const opened = () =>
         introduceOpenedManager(routedSessions<TypedTurn>(userId), Option.getOrThrow(made), userId);
 
-      const greeted = [yield* opened(), yield* opened(), yield* opened()];
+      const refusedThenSent = [yield* opened(), yield* opened(), yield* opened()];
+      yield* lostBeforeItStarted(userId, Option.getOrThrow(made));
+      const lostThenSent = [yield* opened(), yield* opened()];
 
-      assert.deepEqual(greeted, [false, true, false]);
-      assert.equal(opens.length, 2);
+      assert.deepEqual(
+        [refusedThenSent, lostThenSent],
+        [
+          [false, true, false],
+          [true, false],
+        ],
+      );
+      assert.equal(handed.length, 3);
     }),
   );
 });

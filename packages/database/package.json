@@ -17,6 +17,7 @@
     "./later-vocabulary": "./src/later-vocabulary.js",
     "./models/abandoned-turns": "./src/models/abandoned-turns.js",
     "./models/turn-state": "./src/models/turn-state.js",
+    "./models/unstarted-line": "./src/models/unstarted-line.js",
     "./models/conversation-usage": "./src/models/conversation-usage.js",
     "./models/turn-asker": "./src/models/turn-asker.js",
     "./models/from-message": "./src/models/from-message.js",
