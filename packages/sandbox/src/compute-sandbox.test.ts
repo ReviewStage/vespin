@@ -302,3 +302,23 @@ it.effect("written files land with their bytes and mode", () =>
     );
   }),
 );
+
+it.effect("a skill tree too long for one command line is written whole", () =>
+  Effect.gen(function* () {
+    const memory = memorySandbox();
+    const opened = yield* memory.service.create(CREATE_ASK);
+
+    const files = Array.from({ length: 1500 }, (_, index) => ({
+      path: `/home/agent/.claude/skills/a-skill-with-a-long-name/references/section-${index}.md`,
+      contents: new TextEncoder().encode(`section ${index}`),
+      mode: 0o644,
+    }));
+
+    yield* memory.service.writeFiles(opened, files);
+
+    assert.deepEqual(
+      memory.state.files.map(({ file }) => file),
+      files,
+    );
+  }),
+);
