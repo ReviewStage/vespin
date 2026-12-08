@@ -196,6 +196,7 @@ import {
   type InboxItemRemindRequest,
   type InboxMessageRequest,
   type InboxReadAllRequest,
+  type InboxReadMarkRequest,
   type InboxRemindRequest,
   type InboxStartRequest,
   type InboxTakeBackRequest,
@@ -1676,6 +1677,21 @@ export class HostedAgentClient {
       hostedCall(
         this.#hosted.inbox.markItemUnread,
         { id: itemId },
+        inboxWrite(HOSTED_DEADLINE.USUAL, key),
+      ),
+      writtenAlreadyKept,
+    );
+  }
+
+  markInboxItemReadMark(
+    itemId: string,
+    request: InboxReadMarkRequest,
+    key?: string,
+  ): Effect.Effect<AgentInboxReadStateView, never, HttpClient.HttpClient> {
+    return Effect.map(
+      hostedCall(
+        this.#hosted.inbox.markItemReadMark,
+        { params: { id: itemId }, body: request },
         inboxWrite(HOSTED_DEADLINE.USUAL, key),
       ),
       writtenAlreadyKept,
