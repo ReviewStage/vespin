@@ -1,3 +1,4 @@
+import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
@@ -12,8 +13,10 @@ import {
   ConfirmDialog,
   GAP,
   OutsideLink,
+  ProviderMark,
   SecretField,
   SettingsRow,
+  SettingsRowMark,
   SettingsSection,
   Stack,
   useConfirmDialog,
@@ -28,8 +31,8 @@ import { useOpenLink } from "../tasks/use-open-link.js";
 import { replayMaskedError } from "./marks.js";
 
 const WORDS = {
-  LABEL: "Config token",
-  SAVED: "Saved. Paste new tokens to replace them.",
+  LABEL: "Slack config token",
+  SAVED: "Saved",
   ACCESS: "Access token",
   REFRESH: "Refresh token",
   SAVE: "Save",
@@ -41,6 +44,12 @@ const WORDS = {
   REMOVE_FAILED: "The tokens could not be removed. Try again.",
 } as const;
 
+const SLACK_MARK = (
+  <SettingsRowMark>
+    <ProviderMark provider={INTEGRATION_PROVIDER.SLACK} />
+  </SettingsRowMark>
+);
+
 type TokenAnswer = SlackConfigTokenAnswer | { readonly failure: string };
 
 function tokenQueryKey(workspaceId: string) {
@@ -51,17 +60,13 @@ function savedOf(answer: TokenAnswer | undefined): boolean {
   return answer !== undefined && !("failure" in answer) && answer.saved;
 }
 
-function HowToLine(): React.JSX.Element {
+function AppsLink(): React.JSX.Element {
   const openLink = useOpenLink();
 
   return (
-    <>
-      Generate them at{" "}
-      <OutsideLink href={SLACK_CONFIG_TOKEN_APPS_URL} open={openLink}>
-        {WORDS.OPEN}
-      </OutsideLink>{" "}
-      under Your App Configuration Tokens.
-    </>
+    <OutsideLink href={SLACK_CONFIG_TOKEN_APPS_URL} open={openLink}>
+      {WORDS.OPEN}
+    </OutsideLink>
   );
 }
 
@@ -150,55 +155,56 @@ export function SlackConfigTokenSection({
     setProblem(undefined);
   };
 
+  const error = replayMaskedError(
+    refusedShown(problem, FAILURE_SURFACE.WORKSPACE_SLACK_CONFIG_TOKEN),
+  );
+
   return (
     <SettingsSection>
-      <SettingsRow
-        label={WORDS.LABEL}
-        description={
-          <>
-            {saved ? `${WORDS.SAVED} ` : null}
-            <HowToLine />
-          </>
-        }
-        error={replayMaskedError(
-          refusedShown(problem, FAILURE_SURFACE.WORKSPACE_SLACK_CONFIG_TOKEN),
-        )}
-        below={() => (
-          <Stack gap={GAP.FIELD}>
-            <SecretField
-              label={WORDS.ACCESS}
-              saved={saved}
-              placeholder="xoxe.xoxp-…"
-              disabled={writing}
-              value={accessToken}
-              onChange={change(setAccessToken)}
-              onEnter={save}
-            />
-            <SecretField
-              label={WORDS.REFRESH}
-              saved={saved}
-              placeholder="xoxe-…"
-              disabled={writing}
-              value={refreshToken}
-              onChange={change(setRefreshToken)}
-              onEnter={save}
-            />
-          </Stack>
-        )}
-      >
-        {() => (
-          <>
-            {saved ? (
-              <Button
-                variant={BUTTON_VARIANT.DANGER_OUTLINE}
-                busy={removal.busy}
-                disabled={saving.isPending}
-                busyLabel={WORDS.REMOVING}
-                onClick={removal.ask}
-              >
-                {WORDS.REMOVE}
-              </Button>
-            ) : null}
+      {saved ? (
+        <SettingsRow
+          leading={SLACK_MARK}
+          label={WORDS.LABEL}
+          description={WORDS.SAVED}
+          error={error}
+        >
+          {() => (
+            <Button
+              variant={BUTTON_VARIANT.DANGER_OUTLINE}
+              busy={removal.busy}
+              busyLabel={WORDS.REMOVING}
+              onClick={removal.ask}
+            >
+              {WORDS.REMOVE}
+            </Button>
+          )}
+        </SettingsRow>
+      ) : (
+        <SettingsRow
+          leading={SLACK_MARK}
+          label={WORDS.LABEL}
+          description={<AppsLink />}
+          error={error}
+          below={() => (
+            <Stack gap={GAP.FIELD}>
+              <SecretField
+                label={WORDS.ACCESS}
+                disabled={writing}
+                value={accessToken}
+                onChange={change(setAccessToken)}
+                onEnter={save}
+              />
+              <SecretField
+                label={WORDS.REFRESH}
+                disabled={writing}
+                value={refreshToken}
+                onChange={change(setRefreshToken)}
+                onEnter={save}
+              />
+            </Stack>
+          )}
+        >
+          {() => (
             <Button
               variant={BUTTON_VARIANT.OUTLINE}
               disabled={!filled || removal.busy}
@@ -208,9 +214,9 @@ export function SlackConfigTokenSection({
             >
               {WORDS.SAVE}
             </Button>
-          </>
-        )}
-      </SettingsRow>
+          )}
+        </SettingsRow>
+      )}
       <ConfirmDialog
         open
         confirm={removal}
