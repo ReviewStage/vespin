@@ -12,11 +12,15 @@ import { FAILURE_FACT } from "@repo/features/failure-facts";
 import { inboxRowOf } from "@repo/features/inbox-digest";
 import { EMPTY_INBOX_DRAFT } from "@repo/features/inbox-draft";
 import {
+  INBOX_ASK,
+  INBOX_ASK_STATUS,
   INBOX_MESSAGE_AUTHOR,
+  INBOX_REPLY,
   INBOX_STATUS,
   INBOX_WIRE_VERSION,
   type InboxItem,
 } from "@repo/features/inbox-wire";
+import { INBOX_SENDING, inboxSendingDrawn } from "@repo/features/inbox-writes";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { type ShownFailureSentry, sendShownFailure } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
@@ -442,5 +446,45 @@ test("an agent's own Inbox kept on the device reads until its feed answers, then
   assert.deepEqual(
     { before, after: inbox().reading, open: inbox().board.open.length },
     { before: true, after: false, open: 0 },
+  );
+});
+
+test("an answer drawn on its thread before the service takes it stands once, never again as sending", () => {
+  const question = ITEM.thread?.[0] ?? assert.fail("the question");
+
+  const asking: InboxItem = {
+    ...ITEM,
+    needsReply: true,
+    thread: [
+      {
+        ...question,
+        ask: {
+          type: INBOX_ASK.DECIDE,
+          options: [{ label: "Raise it" }, { label: "Keep it" }],
+          status: INBOX_ASK_STATUS.OPEN,
+        },
+      },
+    ],
+  };
+
+  const answers = { ask: question.id, reply: INBOX_REPLY.CHOSE, choices: ["Raise it"] };
+  const key = "e1b2c3d4-0000-4000-8000-000000000041";
+
+  const drawn = inboxSendingDrawn(
+    asking,
+    [{ kind: INBOX_SENDING.REPLY, key, text: WORDS, answers, at: 2_000 }],
+    READER,
+  );
+
+  const pending = new Map([
+    [asking.id, [{ key, text: WORDS, attachments: [], answers, at: 2_000 }]],
+  ]);
+
+  assert.deepEqual(
+    [
+      ...(drawn.thread ?? []).map((message) => message.text),
+      ...pendingRepliesOn(pending, drawn).map((reply) => reply.text),
+    ].filter((words) => words === WORDS),
+    [WORDS],
   );
 });

@@ -169,19 +169,30 @@ test.each([
     rows: [ASKED],
     digested: [ASKED, REPLY],
   },
+  {
+    on: "its digest while its kept rows have yet to answer",
+    rows: undefined,
+    digested: [ASKED, REPLY],
+  },
 ])("a kept thread's card draws its messages from $on", async ({ rows, digested }) => {
   fakeActPort({ [ACT_KIND.POOL_ROWS_FOLLOW]: () => heldUntilClosed(() => undefined) });
 
   writeAppState({
     ...signedInAs(ACCOUNT),
     [LIVE_READ.INBOX_ITEMS]: { rows: { [INBOX_SCOPE_KIND.TASK]: {} }, stored: true },
-    [LIVE_READ.POOL_ROWS]: {
-      [POOL_KIND.INBOX_MESSAGE]: {
-        [POOL_INDEX.THREAD]: {
-          [TASK_ITEM.id]: { rows: rows.map((message) => ({ ...message, threadId: TASK_ITEM.id })) },
-        },
-      },
-    },
+    ...(rows === undefined
+      ? undefined
+      : {
+          [LIVE_READ.POOL_ROWS]: {
+            [POOL_KIND.INBOX_MESSAGE]: {
+              [POOL_INDEX.THREAD]: {
+                [TASK_ITEM.id]: {
+                  rows: rows.map((message) => ({ ...message, threadId: TASK_ITEM.id })),
+                },
+              },
+            },
+          },
+        }),
   });
 
   const kept = inboxItemOfRow(inboxRowOf({ ...TASK_ITEM, thread: digested }));
