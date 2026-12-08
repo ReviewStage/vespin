@@ -10,9 +10,11 @@ import {
   agentSandboxTerminalTable,
 } from "../schemas/agent-sandbox.js";
 
+const BEAT_EVERY = Duration.minutes(1);
+
 const AGENT_SANDBOX_HOLD = {
-  FRESH: Duration.minutes(2),
-  BEAT_EVERY: Duration.minutes(1),
+  BEAT_EVERY,
+  FRESH: Duration.times(BEAT_EVERY, 3),
 } as const;
 
 type HoldEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;

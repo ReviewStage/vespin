@@ -33,6 +33,7 @@ import { recordSandboxOwner } from "@repo/database/models/sandbox-owners";
 import { setInstallScript } from "@repo/database/models/workspace-sandbox-script-store";
 import { recordWorkspaceSeed, workspaceSeedOf } from "@repo/database/models/workspace-seeds";
 import { type QueuedAgentTurn, storeWriter } from "@repo/database/models/writer";
+import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import { attachmentBlobTombstone } from "@repo/database/schemas/attachment-blob-tombstone";
 import { user } from "@repo/database/schemas/auth";
 import { runnerLine } from "@repo/database/schemas/runner-line";
@@ -102,7 +103,7 @@ import type { SandboxRunner } from "../machine/sandbox-checkout.js";
 import { sandboxMachineLayer } from "../machine/sandbox-machine.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
-import { recordedSandboxUse } from "../sandbox-use.js";
+import { recordedSandboxBeat, recordedSandboxUse } from "../sandbox-use.js";
 import {
   RUNTIME_REFUSAL,
   SESSION_CANCEL_OUTCOME,
@@ -119,7 +120,7 @@ import { runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import { AgentImage } from "./agent-image.js";
 import { CODER } from "./bounds.js";
 import { claudeCodeSessions } from "./claude-code-sessions.js";
-import type { RunnerSessionsOptions } from "./runner-sessions.js";
+import { type RunnerSessionsOptions, sandboxStoppedIfUnheld } from "./runner-sessions.js";
 import { NativeAgentSessions, TURN_HANDOVER } from "./runtime-sessions.js";
 import { putAwayIdleSandboxes } from "./sandbox-put-away.js";
 import { agentFailureOf } from "./status.js";
@@ -1466,5 +1467,42 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       assert.equal(api.memory.state.snapshots.length, 0);
       assert.ok(api.sandboxes.some((each) => !each.deleted));
     }),
+  );
+
+  it.effect(
+    "an open chat whose beat came early and then late keeps its sandbox up, until the beat goes stale",
+    () =>
+      Effect.gen(function* () {
+        const { api, agent, sessionId } = yield* openedIdle;
+        const after = keptAfterResponse();
+        const provided = Layer.merge(api.layer, after.layer);
+        const beat = { kind: AGENT_SANDBOX_BEAT_KIND.CHAT, holder: "panel" };
+
+        const beaten = withRecordedSandbox(sessionId, (name) =>
+          recordedSandboxBeat(name, beat),
+        ).pipe(Effect.andThen(after.run), Effect.provide(provided));
+
+        const putAway = sandboxStoppedIfUnheld({
+          userId: agent.userId,
+          agentId: agent.id,
+          sessionId,
+        }).pipe(
+          Effect.tap(() => after.run),
+          Effect.provide(provided),
+        );
+
+        yield* beaten;
+        yield* TestClock.adjust(Duration.millis(59_700));
+        yield* beaten;
+        yield* TestClock.adjust(Duration.millis(60_800));
+
+        assert.equal(yield* putAway, false);
+        assert.equal(api.memory.state.snapshots.length, 0);
+
+        yield* TestClock.adjust(Duration.minutes(3));
+
+        assert.equal(yield* putAway, true);
+        assert.equal(api.memory.state.snapshots.length, 1);
+      }),
   );
 });
