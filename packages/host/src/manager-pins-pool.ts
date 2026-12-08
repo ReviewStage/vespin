@@ -238,9 +238,13 @@ export function managerPinsPool(
 
           yield* Scope.addFinalizer(
             holding,
-            Effect.promise(() =>
-              Promise.all([...drawnQueries.values()].map((made) => made.cleanup())),
-            ),
+            Effect.promise(() => {
+              const made = [...drawnQueries.values()];
+
+              drawnQueries.clear();
+
+              return Promise.all(made.map((query) => query.cleanup()));
+            }),
           );
 
           stood = {
@@ -421,7 +425,8 @@ export function managerPinsPool(
             kind: MANAGER_PIN,
             collection: held.collection,
             query: Effect.suspend(() => {
-              const kept = held.drawnQueries.get(agentId);
+              const current = stood === held;
+              const kept = current ? held.drawnQueries.get(agentId) : undefined;
 
               if (kept !== undefined) return Effect.succeed(kept);
 
@@ -431,7 +436,7 @@ export function managerPinsPool(
                 Math.min(shows ?? PINS_FIRST_DRAWN, MANAGER_CHAT_PINS_SHOWN),
               );
 
-              if (stood !== held)
+              if (!current)
                 return Effect.as(
                   Effect.addFinalizer(() => Effect.promise(() => made.cleanup())),
                   made,
