@@ -667,10 +667,6 @@ body,
   }
 }
 
-.transcript-message.is-user[data-editing] .agent-composer {
-  padding: 0;
-}
-
 .agent-origin > :has([data-origin-description], [data-replay-card]) {
   width: 100%;
 }

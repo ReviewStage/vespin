@@ -297,6 +297,16 @@ export function answeredDraft(ask: InboxAsk, answers: InboxAnswers): InboxDraft 
   };
 }
 
+export function editedAnswers(asking: InboxAsking, draft: InboxDraft): InboxAnswers | undefined {
+  const answers = attachedAnswers(asking, draft, true);
+
+  if (answers === undefined || !knownAsk(asking.ask)) return undefined;
+
+  return inboxAnswersRefusal(asking.ask, answers, draft.note, draft.attachments) === undefined
+    ? answers
+    : undefined;
+}
+
 export function askNumberedPick(
   ask: InboxReadAsk,
   draft: InboxDraft,

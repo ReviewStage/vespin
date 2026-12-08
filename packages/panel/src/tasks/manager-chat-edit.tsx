@@ -1,13 +1,11 @@
-import { REWIND_WORDS } from "@repo/features/agent-rewind-model";
-import { AGENT_STATUS } from "@repo/features/agent-wire";
-import { LIVE_READ } from "@repo/features/live-wire";
-import { type ManagerChatEditPress, withEditPress } from "@repo/features/manager-chat-live";
+import type { InboxDraft } from "@repo/features/inbox-draft";
+import { type AnswerEdit, answerEdited, answerEditSaves } from "@repo/features/inbox-settled-asks";
+import type { InboxAnswers } from "@repo/features/inbox-wire";
+import { withEditPress } from "@repo/features/manager-chat-live";
 import { CHAT_EDIT_WORDS } from "@repo/features/manager-chat-view";
 import { FAILURE_SURFACE, failureAboutOf } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot } from "@repo/host/app-state";
-import { BUTTON_VARIANT, Button, STATUS_TONE } from "@repo/ui";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { STATUS_TONE } from "@repo/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { pressMutation } from "../act-mutations.js";
@@ -20,8 +18,12 @@ import {
 } from "../composer-drafts.js";
 import { showToast } from "../toast.js";
 import { drawAhead } from "../use-app-state.js";
-import { AgentComposer, type ComposerWords } from "./agent-composer.js";
 import { useHandedWords } from "./box-words.js";
+import { EditInPlaceComposer } from "./edit-in-place-composer.js";
+import { AskControls, DraftQuestion, sendFromPane } from "./inbox-ask-controls.js";
+import { InboxPictures } from "./inbox-pictures.js";
+import { useChatAsks } from "./manager-chat-ask.js";
+import { withChatMessagesDrawn } from "./manager-chat-drawn.js";
 import type { HeldUpdate } from "./refused-send.js";
 import type { SkillSource } from "./skill-picker.js";
 import type { AgentComposerControl } from "./use-agent-composer.js";
@@ -31,27 +33,7 @@ export interface ChatEdit {
   readonly box: ChatEditBox;
   readonly onOpen: (messageId: string) => void;
   readonly onClose: () => void;
-  readonly onSave: (messageId: string, text: string, was: string) => void;
-}
-
-function withChatEdit(
-  state: AppStateSnapshot,
-  agentId: string,
-  press: ManagerChatEditPress,
-): AppStateSnapshot {
-  const chats = state[LIVE_READ.MANAGER_CHAT];
-  const held = chats[agentId];
-  const chat = held?.rows;
-
-  if (held === undefined || chat === undefined) return state;
-  const messages = withEditPress(chat.messages, press);
-
-  if (messages === chat.messages) return state;
-
-  return {
-    ...state,
-    [LIVE_READ.MANAGER_CHAT]: { ...chats, [agentId]: { ...held, rows: { ...chat, messages } } },
-  };
+  readonly onSave: (messageId: string, text: string, was: string, answers?: InboxAnswers) => void;
 }
 
 export function useChatEdit(box: ChatEditBox): ChatEdit {
@@ -61,19 +43,23 @@ export function useChatEdit(box: ChatEditBox): ChatEdit {
   const [editing, setEditing] = useState<string | undefined>(undefined);
 
   const onSave = useCallback(
-    (messageId: string, typed: string, was: string) => {
+    (messageId: string, typed: string, was: string, answers?: InboxAnswers) => {
       const text = typed.trim();
       setEditing(undefined);
 
-      if (text === "" || text === was) return;
+      if (answers === undefined && (text === "" || text === was)) return;
       const { promise: settled, resolve } = Promise.withResolvers<void>();
+      const picked = answers === undefined ? undefined : { answers };
       drawAhead(
         client,
-        (state) => withChatEdit(state, agentId, { messageId, text, editedAt: Date.now() }),
+        (state) =>
+          withChatMessagesDrawn(state, agentId, (messages) =>
+            withEditPress(messages, { messageId, text, ...picked, editedAt: Date.now() }),
+          ),
         settled,
       );
 
-      edit({ agentId, messageId, text, clientKey: crypto.randomUUID() }).then(
+      edit({ agentId, messageId, text, ...picked, clientKey: crypto.randomUUID() }).then(
         (answer) => {
           if ("failure" in answer) {
             showToast({
@@ -114,24 +100,25 @@ export interface ChatEditBox {
   readonly skills?: SkillSource | undefined;
 }
 
-const EDIT_WORDING: ComposerWords = {
-  placeholder: REWIND_WORDS.EDIT,
-  label: REWIND_WORDS.EDIT,
-  send: CHAT_EDIT_WORDS.SAVE,
-};
-
 const noop = () => undefined;
+
+interface ChatEditAsk {
+  readonly question: React.ReactNode;
+  readonly saves: (text: string) => boolean;
+}
 
 export function ChatEditField({
   messageId,
   words,
   box,
+  ask,
   onSave,
   onCancel,
 }: {
   messageId: string;
   words: string;
   box: ChatEditBox;
+  ask?: ChatEditAsk | undefined;
   onSave: (text: string) => void;
   onCancel: () => void;
 }): React.JSX.Element {
@@ -168,29 +155,92 @@ export function ChatEditField({
   };
 
   return (
-    <AgentComposer
+    <EditInPlaceComposer
       agentId={box.agentId}
-      status={AGENT_STATUS.COMPLETED}
       composer={composer}
-      model={undefined}
-      models={undefined}
-      modelsFailed={false}
-      readModels={noop}
-      usage={undefined}
-      servers={undefined}
-      onStop={() => Promise.resolve(false)}
-      followsUp
       keywords={box.keywords}
       skills={box.skills}
       takesFiles={false}
-      inPlace
-      wording={EDIT_WORDING}
-      onLeave={onCancel}
-      beforeSend={() => (
-        <Button variant={BUTTON_VARIANT.QUIET} onClick={onCancel}>
-          <ReplayUnmask>{CHAT_EDIT_WORDS.CANCEL}</ReplayUnmask>
-        </Button>
-      )}
+      answer={
+        ask === undefined
+          ? undefined
+          : {
+              question: ask.question,
+              sendable: ask.saves(draft),
+              inWords: false,
+              refuses: undefined,
+              note: undefined,
+            }
+      }
+      onCancel={onCancel}
     />
+  );
+}
+
+export function AnswerEditField({
+  messageId,
+  itemId,
+  words,
+  box,
+  edit,
+  title,
+  onSave,
+  onCancel,
+}: {
+  messageId: string;
+  itemId: string | undefined;
+  words: string;
+  box: ChatEditBox;
+  edit: AnswerEdit;
+  title: string | undefined;
+  onSave: (text: string, answers: InboxAnswers | undefined) => void;
+  onCancel: () => void;
+}): React.JSX.Element {
+  const [draft, setDraft] = useState<InboxDraft>(edit.answered.draft);
+  const pane = useRef<HTMLDivElement>(null);
+  const images = useChatAsks()?.inbox.images;
+
+  const field = (
+    <div ref={pane} className="min-w-0">
+      <ChatEditField
+        messageId={messageId}
+        words={words}
+        box={box}
+        ask={{
+          question: (
+            <DraftQuestion pane={pane}>
+              <AskControls
+                ask={edit.answered.ask}
+                title={title}
+                doors={{
+                  draft,
+                  disabled: false,
+                  text: {
+                    self: box.agentId,
+                    agent: undefined,
+                    skills: box.skills,
+                    keywords: box.keywords ?? [],
+                    onEnter: () => sendFromPane(pane.current),
+                  },
+                  onDraft: setDraft,
+                }}
+                numbered={false}
+              />
+            </DraftQuestion>
+          ),
+          saves: (text) => answerEditSaves(edit, draft, text.trim()),
+        }}
+        onSave={(text) => onSave(text, answerEdited(edit, draft, text.trim()))}
+        onCancel={onCancel}
+      />
+    </div>
+  );
+
+  return itemId === undefined || images === undefined ? (
+    field
+  ) : (
+    <InboxPictures itemId={itemId} control={images}>
+      {field}
+    </InboxPictures>
   );
 }

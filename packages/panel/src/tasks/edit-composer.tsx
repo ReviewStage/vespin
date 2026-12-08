@@ -3,15 +3,9 @@ import {
   RESTORE_FILES_SHORT_WORDS,
   RESTORE_FILES_WORDS,
 } from "@repo/features/agent-rewind-model";
-import {
-  AGENT_STATUS,
-  type AgentAttachment,
-  type AgentTranscriptMessage,
-} from "@repo/features/agent-wire";
+import type { AgentAttachment, AgentTranscriptMessage } from "@repo/features/agent-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
-  BUTTON_VARIANT,
-  Button,
   Checkbox,
   CONFIRM_LOSS,
   ConfirmDialog,
@@ -29,14 +23,12 @@ import {
   useDraftWriter,
 } from "../composer-drafts.js";
 import { confirmFailure } from "../failure-report.js";
-import { AgentComposer } from "./agent-composer.js";
 import { type LineAttachment, useLineAttachments } from "./agent-pictures.js";
 import { useHandedWords } from "./box-words.js";
+import { EditInPlaceComposer } from "./edit-in-place-composer.js";
 import type { HeldUpdate } from "./refused-send.js";
 import type { SkillSource } from "./skill-picker.js";
 import type { AgentComposerControl } from "./use-agent-composer.js";
-
-const CANCEL_WORDS = "Cancel";
 
 function sendQuestion(
   takes: string | undefined,
@@ -206,22 +198,13 @@ export function EditComposer({
 
   return (
     <>
-      <AgentComposer
+      <EditInPlaceComposer
         agentId={edit.agentId}
-        status={AGENT_STATUS.COMPLETED}
         composer={composer}
-        model={undefined}
-        models={undefined}
-        modelsFailed={false}
-        readModels={noop}
-        usage={undefined}
-        servers={undefined}
-        onStop={() => Promise.resolve(false)}
-        followsUp
         keywords={edit.keywords}
         skills={edit.skills}
+        takesFiles
         sendable={!line.reading}
-        onLeave={edit.onCancel}
         tools={(narrow) =>
           edit.restorable ? (
             <Checkbox checked={restoreFiles} onChange={setRestoreFiles}>
@@ -229,11 +212,7 @@ export function EditComposer({
             </Checkbox>
           ) : undefined
         }
-        beforeSend={() => (
-          <Button variant={BUTTON_VARIANT.QUIET} onClick={edit.onCancel}>
-            {CANCEL_WORDS}
-          </Button>
-        )}
+        onCancel={edit.onCancel}
       />
       <ConfirmDialog
         open
