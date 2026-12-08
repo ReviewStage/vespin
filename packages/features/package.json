@@ -281,6 +281,7 @@
     "./sound-clip-wire": "./src/sound-clip-wire.js",
     "./later-live": "./src/later-live.js",
     "./later-model": "./src/later-model.js",
+    "./later-view": "./src/later-view.js",
     "./later-wire": "./src/later-wire.js",
     "./view-choice-live": "./src/view-choice-live.js",
     "./view-choice-folds": "./src/view-choice-folds.js",

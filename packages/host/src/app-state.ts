@@ -49,6 +49,7 @@ import type { InstalledSkillSummary } from "@repo/features/installed-skill-route
 import type { InstalledSkillContentView } from "@repo/features/installed-skill-view";
 import type { IntegrationStatusesAnswer } from "@repo/features/integration-live";
 import type { IntegrationToolsAnswer } from "@repo/features/integration-wire";
+import type { LaterLiveRow } from "@repo/features/later-live";
 import { LIVE_READ, type LiveRead } from "@repo/features/live-wire";
 import type { MachineAskLine } from "@repo/features/machine-ask-live";
 import type { MachineLine } from "@repo/features/machine-live";
@@ -416,6 +417,8 @@ export type AppMachineAsks = Readonly<Record<string, AppHostRead<readonly Machin
 
 export type AppViewChoices = Readonly<Record<string, AppHostRead<readonly ViewChoiceLiveRow[]>>>;
 
+export type AppLater = Readonly<Record<string, AppHostRead<readonly LaterLiveRow[]>>>;
+
 export type AppWorkspaceInvitation = AppSending<WorkspaceInvitation>;
 
 export type AppWorkspaceInvitations = Readonly<
@@ -699,6 +702,7 @@ export interface AppHostReads {
   [LIVE_READ.MACHINES]: readonly MachineLine[];
   [LIVE_READ.MACHINE_ASKS]: readonly MachineAskLine[];
   [LIVE_READ.VIEW_CHOICES]: readonly ViewChoiceLiveRow[];
+  [LIVE_READ.LATER]: readonly LaterLiveRow[];
   [LIVE_READ.WORKSPACE_INVITATIONS]: readonly AppWorkspaceInvitation[];
   [LIVE_READ.THIS_MAC_HOST]: AppThisMacHost;
   [LIVE_READ.TRANSCRIPT]: AppTranscript;
@@ -809,6 +813,7 @@ export interface AppState {
   [LIVE_READ.MACHINES]: AppMachines;
   [LIVE_READ.MACHINE_ASKS]: AppMachineAsks;
   [LIVE_READ.VIEW_CHOICES]: AppViewChoices;
+  [LIVE_READ.LATER]: AppLater;
   [LIVE_READ.WORKSPACE_INVITATIONS]: AppWorkspaceInvitations;
   [LIVE_READ.THIS_MAC_HOST]: AppThisMacHosts;
   [LIVE_READ.TRANSCRIPT]: AppTranscripts;
@@ -992,6 +997,7 @@ export const HOST_READ_SLICE = {
   [LIVE_READ.MACHINES]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.MACHINE_ASKS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.VIEW_CHOICES]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
+  [LIVE_READ.LATER]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.WORKSPACE_INVITATIONS]: {
     keys: READ_KEYS.ONE,
     on: KEYS_ON.SLICE,
