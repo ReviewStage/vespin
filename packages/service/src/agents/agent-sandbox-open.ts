@@ -33,6 +33,7 @@ import { DateTime, Duration, Effect, Option, Predicate, Schedule } from "effect"
 import { afterResponse } from "../http/after-response.js";
 import { AgentImage, type AgentSnapshotSource } from "./coder-host/agent-image.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
+import { LINK_SANDBOX_STATE_FOLDER } from "./sandbox-state-folder.js";
 
 const SANDBOX_NAME = "agent-sandbox-";
 
@@ -71,7 +72,7 @@ const OWN_DRIVE_KEPT = "/var/tmp/vespin-workspace-kept";
 
 const OWN_DRIVE_MOVED_SCRIPT = [
   'workspace="$1"',
-  `kept="${OWN_DRIVE_KEPT}"`,
+  'kept="$2"',
   'mountpoint -q "$workspace" || exit 0',
   "set -e",
   "for proc in /proc/[0-9]*; do",
@@ -88,6 +89,7 @@ const OWN_DRIVE_MOVED_SCRIPT = [
   'umount -- "$workspace"',
   'find "$kept" -mindepth 1 -maxdepth 1 -exec mv -t "$workspace" -- {} +',
   'rmdir -- "$kept"',
+  `cd -- "$workspace" && ${LINK_SANDBOX_STATE_FOLDER}`,
 ].join("\n");
 
 export const ACTIVE_SANDBOX_PROVIDER = SANDBOX_PROVIDER.VERCEL;
@@ -418,6 +420,7 @@ const ownDriveMoved = (api: SandboxService, place: SandboxRunning) =>
         OWN_DRIVE_MOVED_SCRIPT,
         "move",
         REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE,
+        OWN_DRIVE_KEPT,
       ],
     });
 
