@@ -22,6 +22,7 @@ import { Database, type DatabaseServices, type StoreFailure } from "../core/quer
 import { conversations, messages, recordedSpokenLine, turns } from "../schemas/storage.js";
 import { expireTurnApprovals } from "./agent-approvals.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
+import { forgetConversationUsage } from "./conversation-usage.js";
 import {
   DISPATCH_CLAIM,
   DispatchClaimHeld,
@@ -513,6 +514,7 @@ const cut = (target: ConversationTarget, messageId: string, place: number) =>
     if (dropped.length > 0) yield* deleteTurns({ conversationId, turnIds: dropped });
     yield* deletingAttachments(deleteWorkersFrom({ conversationId, from }));
     yield* markRewound({ conversationId, clientId, heard, turnIds });
+    yield* forgetConversationUsage(conversationId);
 
     return Result.succeed<ConversationRewound>({ clientId, turnIds });
   });
