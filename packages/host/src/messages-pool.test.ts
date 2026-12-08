@@ -747,6 +747,49 @@ it.effect(
     }),
 );
 
+it.effect(
+  "a thread drawn from the device carries an ask kept on its own chat row once, beside its answer",
+  () =>
+    Effect.gen(function* () {
+      const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
+      const told = yield* Queue.unbounded<readonly PooledMessage[]>();
+
+      yield* Effect.forkChild(
+        follow.messages.drawnThread({ agentId: AGENT, root: "chat-m-20" }, (rows) =>
+          Queue.offerUnsafe(told, rows),
+        ),
+      );
+
+      const asked = {
+        ...askOf("m-21", 21, INBOX_STATUS.OPEN, "item-1", "chat-m-21"),
+        agentId: AGENT,
+        chatId: "chat-m-21",
+        threadRoot: "chat-m-20",
+      };
+
+      const answer = message("answer-1", 32, { itemId: "item-1", agentId: null, chatId: null });
+
+      yield* follow.answered({
+        rows: [
+          message("m-20", 20),
+          message("m-21", 21, { itemId: "item-1", threadRoot: "chat-m-20" }),
+        ],
+        asks: [asked, answer],
+        next: "21",
+      });
+
+      const drawn = (): Effect.Effect<readonly string[]> =>
+        Effect.flatMap(Queue.take(told), (rows) =>
+          rows.some((row) => row.agentId === null)
+            ? Effect.succeed(rows.map((row) => row.id).toSorted())
+            : drawn(),
+        );
+
+      assert.deepEqual(yield* drawn(), ["answer-1", "m-20", "m-21"]);
+      yield* follow.close;
+    }),
+);
+
 it.effect("an earlier page never lays an older copy of an ask over a newer one", () =>
   Effect.gen(function* () {
     const follow = yield* scripted(join(yield* folder, "pool.sqlite"), TOP);

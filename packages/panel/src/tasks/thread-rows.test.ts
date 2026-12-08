@@ -2,7 +2,12 @@
 
 import assert from "node:assert/strict";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
-import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
+import {
+  INBOX_ASK,
+  INBOX_ASK_STATUS,
+  INBOX_MESSAGE_AUTHOR,
+  INBOX_STATUS,
+} from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { SURFACE_KIND, SURFACE_PLATFORM } from "@repo/features/surface-open";
@@ -180,6 +185,51 @@ test("a Manager's chat draws its kept messages newest first, a queued send as pe
     ],
   );
   assert.equal(chat?.before, 1);
+});
+
+test("a Manager's ask kept on its own chat row draws once in the chat and stands as its item's ask", async () => {
+  fakeActPort({
+    [ACT_KIND.POOL_ROWS_FOLLOW]: () => heldUntilClosed(() => undefined),
+  });
+
+  const asking = message("m1", 1, {
+    itemId: "item-1",
+    text: "Cut the release?",
+    ask: { type: INBOX_ASK.DECIDE, status: INBOX_ASK_STATUS.OPEN, options: [{ label: "Cut" }] },
+    item: {
+      id: "item-1",
+      agentId: MANAGER,
+      key: "chat-m1",
+      title: "Cut the release?",
+      revision: 1,
+      status: INBOX_STATUS.OPEN,
+      closedReason: null,
+      closedBy: null,
+      settledAt: null,
+      updatedAt: 1_800_000_000_001,
+    },
+  });
+
+  const chat = (await drawn([asking])).at(-1)?.chat;
+
+  assert.deepEqual(
+    chat?.messages.map(({ id }) => id),
+    ["chat-m1"],
+  );
+  assert.deepEqual(
+    chat?.asks?.map(({ key, status, thread }) => ({
+      key,
+      status,
+      thread: (thread ?? []).map(({ id, ask }) => ({ id, asked: ask?.status })),
+    })),
+    [
+      {
+        key: "chat-m1",
+        status: INBOX_STATUS.OPEN,
+        thread: [{ id: "m1", asked: INBOX_ASK_STATUS.OPEN }],
+      },
+    ],
+  );
 });
 
 test("reading earlier from the device's pool stops offering older once the thread holds its start", async () => {
