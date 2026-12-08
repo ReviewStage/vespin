@@ -207,29 +207,12 @@ function gitEndpointRules(fullName: string, authorization: string): readonly Hea
   );
 }
 
-function githubEntry(credential: RepositoryCredential): FirewallEntry {
-  const { token, fullName, access } = credential;
-
-  if (access.kind !== GITHUB_ACCESS.TOKEN) {
-    const basic = gitBasic(token, access);
-
-    return entryOf([
-      [GITHUB_HOST.GIT, [authorizing(basic)]],
-      [GITHUB_HOST.API, [authorizing(basic)]],
-    ]);
-  }
-
-  const bearer = `Bearer ${Redacted.value(token)}`;
+function githubEntry({ token, access }: RepositoryCredential): FirewallEntry {
+  const basic = gitBasic(token, access);
 
   return entryOf([
-    [GITHUB_HOST.GIT, gitEndpointRules(fullName, gitBasic(token, access))],
-    [
-      GITHUB_HOST.API,
-      [
-        authorizing(bearer, { exact: `/repos/${fullName}` }),
-        authorizing(bearer, { startsWith: `/repos/${fullName}/` }),
-      ],
-    ],
+    [GITHUB_HOST.GIT, [authorizing(basic)]],
+    [GITHUB_HOST.API, [authorizing(basic)]],
   ]);
 }
 
@@ -266,10 +249,10 @@ export function composePolicy(
   keptClones: readonly FirewallEntry[] = [],
 ): NetworkPolicy {
   const entries = [
-    ...(sources.github === undefined ? [] : [githubEntry(sources.github)]),
     ...(sources.clone === undefined ? [] : [cloneEntry(sources.clone)]),
     ...(sources.clones ?? []).map(cloneEntry),
     ...keptClones,
+    ...(sources.github === undefined ? [] : [githubEntry(sources.github)]),
     ...SWAP_ORDER.flatMap((kind) => {
       const entry = swaps.get(kind);
 
