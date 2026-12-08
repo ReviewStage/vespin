@@ -93,16 +93,6 @@ the desktop notifies you when a reminder comes due.
 [#13470](https://github.com/ReviewStage/vespin/pull/13470),
 [#13681](https://github.com/ReviewStage/vespin/pull/13681)
 
-### React to and pin any Inbox message
-
-Every message in an Inbox thread now takes reactions and pins, as a
-Manager's chat does, your own answers to an agent's question included.
-
-[#13672](https://github.com/ReviewStage/vespin/pull/13672),
-[#13658](https://github.com/ReviewStage/vespin/pull/13658),
-[#13649](https://github.com/ReviewStage/vespin/pull/13649),
-[#13702](https://github.com/ReviewStage/vespin/pull/13702)
-
 ### See what a message started
 
 In a Manager's chat, your message now shows the tasks, agents, and pull
