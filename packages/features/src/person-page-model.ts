@@ -141,8 +141,8 @@ export function personCounts(page: PersonPage, counted: PersonCounted | undefine
 export function personRows(page: PersonPage): number {
   return (
     page.working.length +
-    page.assigned.length +
-    page.created.length +
+    Math.min(page.assigned.length, PERSON_TASKS_SHOWN) +
+    Math.min(page.created.length, PERSON_TASKS_SHOWN) +
     page.agents.length +
     page.managers.length
   );

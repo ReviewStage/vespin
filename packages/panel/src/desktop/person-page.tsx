@@ -944,8 +944,9 @@ function PersonColumn({
   usePersonOpenSpan({
     userId,
     shown: tasks.shown,
-    drawn: !unnamed && (tasks.listRead || !personPageEmpty(page)),
+    named: !unnamed,
     missing: notFound || (refused && unnamed),
+    listFailed: tasks.listFailed,
     standing: tasks.listStanding,
     kept: tasks.listKept,
     rows: personRows(page),

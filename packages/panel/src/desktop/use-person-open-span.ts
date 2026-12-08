@@ -16,22 +16,21 @@ const SELECT_TASKS_APPLIED = selectSyncApplied(SYNC_FAMILY.TASKS.switch);
 export interface PersonDrawn {
   readonly userId: string;
   readonly shown: boolean;
-  readonly drawn: boolean;
+  readonly named: boolean;
   readonly missing: boolean;
+  readonly listFailed: boolean;
   readonly standing: HeldStanding;
   readonly kept: boolean;
   readonly rows: number;
 }
 
-function drawnFrom(standing: HeldStanding, kept: boolean) {
-  if (standing === HELD_STANDING.LIVE) return FIRST_DRAW.LIVE;
-
-  return standing === HELD_STANDING.KEPT || kept ? FIRST_DRAW.STORED : FIRST_DRAW.KEPT;
+function listDrawn(standing: HeldStanding, kept: boolean): boolean {
+  return standing === HELD_STANDING.LIVE || standing === HELD_STANDING.KEPT || kept;
 }
 
 export function usePersonOpenSpan(person: PersonDrawn): void {
-  const { userId, shown, drawn, missing, standing, kept, rows } = person;
-  const failed = missing || standing === HELD_STANDING.NEVER_FAILED;
+  const { userId, shown, named, missing, listFailed, standing, kept, rows } = person;
+  const drawn = named && listDrawn(standing, kept);
   const applied = useQuery({ ...appStateQuery, select: SELECT_TASKS_APPLIED }).data === true;
   const opening = useRef<SurfaceOpening | undefined>(undefined);
   const settledFor = useRef<string | undefined>(undefined);
@@ -63,14 +62,20 @@ export function usePersonOpenSpan(person: PersonDrawn): void {
   useEffect(() => {
     const begun = opening.current;
 
-    if (begun === undefined || (!drawn && !failed)) return;
-    opening.current = undefined;
+    if (begun === undefined) return;
 
-    if (failed) return;
+    if (missing || (!drawn && listFailed)) {
+      opening.current = undefined;
+
+      return;
+    }
+
+    if (!drawn) return;
+    opening.current = undefined;
     endSurfaceOpen(
       { ...begun, start: { ...begun.start, switched: applied } },
       rows,
-      drawnFrom(standing, kept),
+      standing === HELD_STANDING.LIVE ? FIRST_DRAW.LIVE : FIRST_DRAW.STORED,
     );
-  }, [userId, shown, drawn, failed, standing, kept, rows, applied]);
+  }, [userId, shown, drawn, missing, listFailed, standing, rows, applied]);
 }

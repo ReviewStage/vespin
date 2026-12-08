@@ -91,17 +91,12 @@ const DANA = "user-dana";
 
 const RIO = "user-rio";
 
-const page = (
-  userId: string,
-  drawn: boolean,
-  standing: HeldStanding = NEVER,
-  rows = 0,
-  missing = false,
-): PersonDrawn => ({
+const page = (userId: string, standing: HeldStanding = NEVER, rows = 0): PersonDrawn => ({
   userId,
   shown: true,
-  drawn,
-  missing,
+  named: true,
+  missing: false,
+  listFailed: false,
   standing,
   kept: false,
   rows,
@@ -110,27 +105,32 @@ const page = (
 test.each([
   {
     first: "rows already in memory",
-    steps: [page(DANA, true, LIVE, 4)],
+    steps: [page(DANA, LIVE, 4)],
+    attributes: { source: SURFACE_SOURCE.LOCAL, placeholder: SURFACE_PLACEHOLDER.NONE },
+  },
+  {
+    first: "rows in memory, and is shown again",
+    steps: [page(DANA, LIVE, 4), { ...page(DANA, LIVE, 4), shown: false }],
     attributes: { source: SURFACE_SOURCE.LOCAL, placeholder: SURFACE_PLACEHOLDER.NONE },
   },
   {
     first: "the list the device kept",
-    steps: [page(DANA, false), page(DANA, true, KEPT, 4)],
+    steps: [page(DANA), page(DANA, KEPT, 4)],
     attributes: { source: SURFACE_SOURCE.LOCAL, placeholder: SURFACE_PLACEHOLDER.SKELETON },
   },
   {
     first: "the kept list while it is still laid",
-    steps: [page(DANA, false), { ...page(DANA, true, NEVER, 4), kept: true }],
+    steps: [page(DANA), { ...page(DANA, NEVER, 4), kept: true }],
     attributes: { source: SURFACE_SOURCE.LOCAL, placeholder: SURFACE_PLACEHOLDER.SKELETON },
   },
   {
-    first: "rows in memory, and is shown again",
-    steps: [page(DANA, true, LIVE, 4), { ...page(DANA, true, LIVE, 4), shown: false }],
-    attributes: { source: SURFACE_SOURCE.LOCAL, placeholder: SURFACE_PLACEHOLDER.NONE },
+    first: "the kept list over a failed read",
+    steps: [page(DANA), { ...page(DANA, KEPT, 4), listFailed: true }],
+    attributes: { source: SURFACE_SOURCE.LOCAL, placeholder: SURFACE_PLACEHOLDER.SKELETON },
   },
   {
     first: "the service's answer",
-    steps: [page(DANA, false), page(DANA, true, LIVE, 4)],
+    steps: [page(DANA), page(DANA, LIVE, 4)],
     attributes: { source: SURFACE_SOURCE.NETWORK, placeholder: SURFACE_PLACEHOLDER.SKELETON },
   },
 ])(
@@ -139,7 +139,7 @@ test.each([
     const recorded = recording();
     writeAppState({ ...signedInAs(ACCOUNT), syncApplied: [SYNC_FAMILY.TASKS.switch] });
 
-    for (const step of [...steps, page(DANA, true, LIVE, 5)]) await draw(step);
+    for (const step of [...steps, page(DANA, LIVE, 5)]) await draw(step);
 
     assert.deepEqual(opened(recorded), [
       { kind: SURFACE_KIND.PERSON, ...attributes, switched: true, rows: 4 },
@@ -151,24 +151,24 @@ test.each([
   {
     when: "its list fails before it draws",
     steps: [
-      page(DANA, false),
-      page(DANA, false, HELD_STANDING.NEVER_FAILED),
-      page(DANA, true, LIVE, 3),
+      page(DANA),
+      { ...page(DANA, HELD_STANDING.NEVER_FAILED), listFailed: true },
+      page(DANA, LIVE, 3),
     ],
   },
   {
-    when: "its list fails as its rows draw",
-    steps: [page(DANA, false), page(DANA, true, HELD_STANDING.NEVER_FAILED, 3)],
-  },
-  {
     when: "its person cannot be read",
-    steps: [page(DANA, false), page(DANA, false, LIVE, 0, true), page(DANA, true, LIVE, 3)],
+    steps: [
+      { ...page(DANA), named: false },
+      { ...page(DANA, LIVE), named: false, missing: true },
+      page(DANA, LIVE, 3),
+    ],
   },
   {
     when: "it is never on screen",
     steps: [
-      { ...page(DANA, false), shown: false },
-      { ...page(DANA, true, LIVE, 3), shown: false },
+      { ...page(DANA), shown: false },
+      { ...page(DANA, LIVE, 3), shown: false },
     ],
   },
 ])("a person page times no open when $when", async ({ steps }) => {
@@ -183,9 +183,9 @@ test.each([
 test("a person page opened for another person times that open too", async () => {
   const recorded = recording();
   writeAppState(signedInAs(ACCOUNT));
-  await draw(page(DANA, true, LIVE, 3));
-  await draw(page(RIO, false, LIVE));
-  await draw(page(RIO, true, LIVE, 2));
+  await draw(page(DANA, LIVE, 3));
+  await draw({ ...page(RIO, LIVE), named: false });
+  await draw(page(RIO, LIVE, 2));
 
   assert.deepEqual(
     opened(recorded).map(({ source, rows }) => ({ source, rows })),
