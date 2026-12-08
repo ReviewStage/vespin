@@ -22,6 +22,7 @@ export const SANDBOX_CAPABILITY = {
   SIZES: "sizes",
   REATTACH: "reattach",
   PAUSE: "pause",
+  PUT_AWAY: "putAway",
 } as const;
 
 export type SandboxCapability = (typeof SANDBOX_CAPABILITY)[keyof typeof SANDBOX_CAPABILITY];
