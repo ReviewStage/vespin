@@ -796,7 +796,13 @@ it.effect(
 
       let minted = 0;
       const mintKey = () => `key-${++minted}`;
-      const pool = yield* entityPool({ mintKey, replayRefused: Effect.void });
+
+      const pool = yield* entityPool({
+        mintKey,
+        replayRefused: Effect.void,
+        replayedForMs: Number.POSITIVE_INFINITY,
+      });
+
       const list = yield* standing(pool);
       yield* list.rows.answer([{ id: "1", name: "Triage", runs: 0 }]);
 
