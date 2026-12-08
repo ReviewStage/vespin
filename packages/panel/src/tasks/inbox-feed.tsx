@@ -2872,9 +2872,9 @@ function OpenedFeed({
   );
 
   useLayoutEffect(() => {
+    if (!landed) return;
     session.order = ordered.order;
-
-    if (landed) session.laid = laidOut.laid;
+    session.laid = laidOut.laid;
   });
 
   const [sectionsOpen, setSectionsOpen] = useState(FEED_SECTIONS_OPEN_AT_FIRST);

@@ -92,6 +92,7 @@ export function threadViewOf(
 function useDeviceThreads(readerId: string | undefined): ThreadsRead {
   const window = usePoolRows(POOL_KIND.MANAGER_THREAD, POOL_INDEX.WHOLE, readerId);
   const rows = window.status === WINDOW_READ.ROWS ? window.rows : undefined;
+  const whole = window.status === WINDOW_READ.ROWS && window.settled;
   const every = useMemo(() => rows?.map((row) => threadViewOf(row)) ?? NO_THREADS, [rows]);
   const [endedAt, setEndedAt] = useState<readonly DrawnThread[] | undefined>(undefined);
   const asking = useRef(false);
@@ -115,8 +116,8 @@ function useDeviceThreads(readerId: string | undefined): ThreadsRead {
 
   return {
     every,
-    pending: window.status === WINDOW_READ.READING,
-    older: rows === undefined || endedAt === rows ? undefined : older,
+    pending: window.status === WINDOW_READ.READING || (rows !== undefined && !whole),
+    older: !whole || endedAt === rows ? undefined : older,
     olderFailed: isError,
     heldSome: rows !== undefined,
     heldNewest: rows !== undefined,

@@ -70,7 +70,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function drawn(rows: readonly Thread[]): Promise<FeedThreads[]> {
+async function drawn(rows: readonly Thread[], painted = false): Promise<FeedThreads[]> {
   const draws: FeedThreads[] = [];
 
   function Drawing(): null {
@@ -83,7 +83,9 @@ async function drawn(rows: readonly Thread[]): Promise<FeedThreads[]> {
     ...document,
     syncApplied: [SYNC_FAMILY.MESSAGES.switch],
     [LIVE_READ.POOL_ROWS]: {
-      [POOL_KIND.MANAGER_THREAD]: { [POOL_INDEX.WHOLE]: { [READER]: { rows } } },
+      [POOL_KIND.MANAGER_THREAD]: {
+        [POOL_INDEX.WHOLE]: { [READER]: painted ? { rows, kept: true } : { rows } },
+      },
     },
   });
   root = createRoot(globalThis.document.createElement("div"));
@@ -144,4 +146,19 @@ test("under device messages the threads list draws the device's thread rows with
     { kind: POOL_KIND.MANAGER_THREAD, index: POOL_INDEX.WHOLE, value: READER },
   ]);
   assert.equal(draws.at(-1)?.older, undefined);
+});
+
+test("under device messages a threads list the device has only painted its first screen of draws those threads, reads as pending, and asks no older page", async () => {
+  fakeActPort({ [ACT_KIND.POOL_ROWS_FOLLOW]: () => heldUntilClosed(() => undefined) });
+
+  const last = (await drawn([thread("one", replies)], true)).at(-1);
+
+  assert.deepEqual(
+    {
+      threads: last?.threads.map((shown) => shown.root.id),
+      pending: last?.pending,
+      older: last?.older,
+    },
+    { threads: ["chat-one"], pending: true, older: undefined },
+  );
 });

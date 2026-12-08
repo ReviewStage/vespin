@@ -94,17 +94,23 @@ interface Wanted {
   readonly rootMessages: ReadonlySet<string>;
 }
 
+interface ThreadsMessages {
+  readonly messages: readonly PooledMessage[];
+  readonly painted?: ReadonlySet<string>;
+}
+
 function messagesFollowed(
   pool: EntityPool,
   moved: () => void,
 ): Effect.Effect<
-  (threads: readonly DrawnRow[]) => readonly PooledMessage[] | undefined,
+  (threads: readonly DrawnRow[]) => ThreadsMessages | undefined,
   never,
   Scope.Scope
 > {
   return Effect.gen(function* () {
     let current: Queried | undefined;
     let wanted: Wanted | undefined;
+    let answered = false;
     const asks = yield* Queue.sliding<void>(1);
 
     yield* Effect.addFinalizer(() =>
@@ -151,27 +157,30 @@ function messagesFollowed(
       current?.collection === asked.collection &&
       [...current.rootMessages].every((root) => asked.rootMessages.has(root));
 
-    return (threads) => {
+    const messagesOf = (threads: readonly DrawnRow[]): ThreadsMessages | undefined => {
       const collection = pool.standing(MESSAGE)?.collection;
 
       if (collection === undefined) return undefined;
       const asked = wantedOf(collection, threads);
 
-      if (answers(asked) && current?.query.isReady() === true) return heldMessages(current);
+      if (answers(asked) && current?.query.isReady() === true) {
+        return { messages: heldMessages(current) };
+      }
+
       const loaded = threadMessagesLoaded(collection, threads);
 
-      if (answers(asked)) return loaded;
+      if (answers(asked)) return loaded === undefined ? undefined : { messages: loaded };
 
       if (loaded !== undefined) {
         wanted = asked;
         Queue.offerUnsafe(asks, undefined);
 
-        return loaded;
+        return { messages: loaded };
       }
 
-      if (current !== undefined && paintedAmong(asked)) {
+      if (!answered && current !== undefined && paintedAmong(asked)) {
         if (!current.query.isReady()) return undefined;
-        const painted = heldMessages(current);
+        const painted = { messages: heldMessages(current), painted: current.rootMessages };
 
         wanted = asked;
         Queue.offerUnsafe(asks, undefined);
@@ -179,14 +188,23 @@ function messagesFollowed(
         return painted;
       }
 
-      wanted =
-        current === undefined ? wantedOf(collection, threads.slice(0, THREADS_PAINTED)) : asked;
+      wanted = answered ? asked : wantedOf(collection, threads.slice(0, THREADS_PAINTED));
       requeried();
 
       return undefined;
     };
+
+    return (threads) => {
+      const laid = messagesOf(threads);
+
+      if (laid !== undefined) answered = true;
+
+      return laid;
+    };
   });
 }
+
+export type ThreadsAnswered<Drawn> = (rows: readonly Drawn[], painted: boolean) => void;
 
 export interface DrawnRow extends ThreadRootRef {
   readonly id: string;
@@ -217,7 +235,7 @@ export interface ThreadsDrawing<Row extends DrawnRow> {
   readonly collection: RowCollection<Row, string>;
   readonly query: Effect.Effect<DrawnRowsQuery, never, Scope.Scope>;
   readonly confirmed: (threads: readonly Row[]) => readonly Row[];
-  readonly answer: (rows: readonly DrawnThread<Row>[]) => void;
+  readonly answer: ThreadsAnswered<DrawnThread<Row>>;
 }
 
 export function threadsDrawn<Row extends DrawnRow>(
@@ -260,12 +278,19 @@ export function threadsDrawn<Row extends DrawnRow>(
       const kept = messagesOf(threads);
 
       if (kept === undefined) return;
-      const drawn = joined(threads, kept, pool.standing(MESSAGE)?.pending);
+      const painted = kept.painted;
+
+      const shown =
+        painted === undefined
+          ? threads
+          : threads.filter((thread) => painted.has(thread.rootMessageId));
+
+      const drawn = joined(shown, kept.messages, pool.standing(MESSAGE)?.pending);
 
       messagesMoved = false;
       last = { threads, pending };
       drawnIds = drawnIdsOf(drawn);
-      answer(drawn);
+      answer(drawn, painted !== undefined);
     };
 
     yield* Effect.acquireRelease(
