@@ -20,7 +20,7 @@ import {
 import { messageRefusalWords, NOT_HEARD_BACK } from "@repo/features/agent-refusal-words";
 import { agentAtWork } from "@repo/features/agent-status";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
-import type { AgentStatus } from "@repo/features/agent-wire";
+import type { AgentStatus, HostAsleep } from "@repo/features/agent-wire";
 import { FAILURE_REASON, remedyLabel } from "@repo/features/failure-remedy";
 import { providerOf } from "@repo/features/model-label";
 import { ACT_KIND } from "@repo/host/acts";
@@ -47,6 +47,7 @@ function endLineOf(input: {
   readonly status: AgentStatus | undefined;
   readonly readerId: string | undefined;
   readonly hostLost: { readonly host: string } | undefined;
+  readonly hostAsleep: HostAsleep | undefined;
   readonly loaded: boolean;
   readonly offersContinue: boolean;
   readonly offersPress: boolean;
@@ -86,7 +87,16 @@ function endLineOf(input: {
     picked !== undefined && CONTINUES.has(picked) && !input.offersContinue ? undefined : picked;
 
   const continuable = press === END_LINE_PRESS.CONTINUE;
-  const parts = endLineParts(status, failure, starter, continuable, input.hostLost);
+
+  const parts = endLineParts(
+    status,
+    failure,
+    starter,
+    continuable,
+    input.hostLost,
+    undefined,
+    input.hostAsleep,
+  );
 
   return parts === undefined ? undefined : { ...parts, press, continued };
 }
@@ -97,6 +107,7 @@ export function useAgentEndLine({
   status,
   readerId,
   hostLost,
+  hostAsleep,
   taskId,
   archived,
   loaded,
@@ -108,6 +119,7 @@ export function useAgentEndLine({
   readonly status: AgentStatus | undefined;
   readonly readerId: string | undefined;
   readonly hostLost: { readonly host: string } | undefined;
+  readonly hostAsleep: HostAsleep | undefined;
   readonly taskId: string | undefined;
   readonly archived: boolean;
   readonly loaded: boolean;
@@ -128,6 +140,7 @@ export function useAgentEndLine({
     status,
     readerId,
     hostLost,
+    hostAsleep,
     offersContinue: taskId !== undefined,
     loaded,
     offersPress: !archived,

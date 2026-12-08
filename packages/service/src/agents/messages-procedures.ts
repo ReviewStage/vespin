@@ -88,7 +88,7 @@ import {
   transcriptPast,
 } from "./coder-host/transcript.js";
 import { reactionNamed } from "./reaction-emoji.js";
-import { standingCallsOf, transcriptHeadOfPage } from "./transcript-head.js";
+import { pageSeenBy, standingCallsOf, transcriptHeadOfPage } from "./transcript-head.js";
 
 const ORPC_BAD_REQUEST = "BAD_REQUEST";
 
@@ -203,6 +203,14 @@ function titleEdgeOf(parent: ConversationTarget, childConversationId?: string): 
 
 function readsNow(wait: string | undefined): boolean {
   return wait === TRANSCRIPT_NOW_QUERY.NONE;
+}
+
+function seenBy<P extends { readonly page: TranscriptPage }>(
+  read: P,
+  reader: string,
+  agent: Pick<Agent, "userId">,
+): P {
+  return { ...read, page: pageSeenBy(read.page, reader, agent.userId) };
 }
 
 function transcriptAnswer(
@@ -356,7 +364,7 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
 
       return {
         ...transcriptAnswer(
-          page,
+          seenBy({ page }, context.userId, agent).page,
           Option.match(titled, {
             onNone: () => agent.title,
             onSome: (now: Agent) => now.title,
@@ -702,8 +710,12 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
           { concurrency: "unbounded" },
         );
 
-      const newest = yield* hostedStoreOrUnavailable(
-        transcriptNewest(target, CODER_TOOL_SET, standing, afterRows, agent),
+      const newest = seenBy(
+        yield* hostedStoreOrUnavailable(
+          transcriptNewest(target, CODER_TOOL_SET, standing, afterRows, agent),
+        ),
+        context.userId,
+        agent,
       );
 
       const { rewound } = newest;

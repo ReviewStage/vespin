@@ -1,14 +1,21 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
-import { AGENT_FAILURE, type AgentFailure } from "@repo/features/agent-wire";
+import { endLineReason } from "@repo/features/agent-continue-model";
+import { END_LINE_PRESS, endLineParts, endLinePress } from "@repo/features/agent-end-line";
+import {
+  AGENT_FAILURE,
+  AGENT_STATUS,
+  type AgentFailure,
+  type HostAsleep,
+} from "@repo/features/agent-wire";
 import { type ShownFailureSentry, sendShownFailure } from "@repo/features/shown-failure";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test } from "vitest";
 import { installShownFailureReporter } from "../failure-report.js";
 import { testQueryClientNow } from "../testing/copy-feedback.js";
-import { AgentEndRow } from "./agent-end-row.js";
+import { AgentEndRow, TryAgainPress } from "./agent-end-row.js";
 
 const mounted: Root[] = [];
 
@@ -91,4 +98,65 @@ test("a turn the sweep failed and reported opens no second issue, but keeps its 
 
   assert.deepEqual(told.lines, [...swept, AGENT_FAILURE.MODEL]);
   assert.deepEqual(told.issues, [AGENT_FAILURE.MODEL]);
+});
+
+function mountSandboxFailure(hostAsleep: HostAsleep | undefined): HTMLElement {
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  mounted.push(root);
+
+  const failure = AGENT_FAILURE.SANDBOX;
+
+  const ended = endLineParts(
+    AGENT_STATUS.FAILED,
+    failure,
+    undefined,
+    false,
+    undefined,
+    undefined,
+    hostAsleep,
+  );
+
+  assert.ok(ended);
+
+  const press = endLinePress({
+    status: AGENT_STATUS.FAILED,
+    endReason: endLineReason(failure),
+    failure,
+    continued: false,
+    boxClosed: false,
+  });
+
+  act(() =>
+    root.render(
+      createElement(AgentEndRow, {
+        ended,
+        endReason: endLineReason(failure),
+        keyProvider: undefined,
+        onOpenApiKeys: undefined,
+        about: { agentId: "agent-fixture", turnId: "turn-fixture" },
+        press:
+          press === END_LINE_PRESS.TRY_AGAIN
+            ? createElement(TryAgainPress, { onPress: () => Promise.resolve(true) })
+            : null,
+      }),
+    ),
+  );
+
+  return container;
+}
+
+test.each([
+  [
+    "a host VM agent whose Mac is offline",
+    { host: "Studio Mac" },
+    "Failed: Studio Mac is asleep or offline",
+  ],
+  ["a cloud agent whose sandbox failed", undefined, "Failed: the sandbox or checkout failed"],
+] as const)("%s ends on its failure line with Try again", (_, hostAsleep, words) => {
+  const container = mountSandboxFailure(hostAsleep);
+  const buttons = [...container.querySelectorAll("button")].map((button) => button.textContent);
+
+  assert.ok(container.textContent?.includes(words), container.textContent ?? "");
+  assert.ok(buttons.includes("Try again"), buttons.join(", "));
 });

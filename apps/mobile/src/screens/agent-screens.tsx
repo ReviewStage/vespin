@@ -1585,6 +1585,7 @@ const AgentConversation = memo(function AgentConversation({
     status,
     readerId,
     hostLost: transcript?.word?.hostLost,
+    hostAsleep: transcript?.word?.hostAsleep,
     taskId,
     archived,
     loaded: (transcript?.pages ?? 0) > 0,

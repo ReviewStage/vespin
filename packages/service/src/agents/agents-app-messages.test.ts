@@ -5,6 +5,7 @@ import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
 import { readAgent } from "@repo/database/models/agent-store";
+import { registerDevice } from "@repo/database/models/device-store";
 import { listLaterItems } from "@repo/database/models/later-items";
 import {
   readManagerChatPage,
@@ -23,6 +24,7 @@ import { queuedMessage } from "@repo/database/schemas/agent-queue";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { task as taskTable } from "@repo/database/schemas/task";
 import {
+  DEVICE_LAYOUT,
   getTestDB,
   joinWorkspace,
   madeChiefOfStaffInPlace,
@@ -35,6 +37,7 @@ import { BOOT_PHASE } from "@repo/features/agent-boot";
 import { endLineParts } from "@repo/features/agent-end-line";
 import {
   AGENT_BOUNDS,
+  AGENT_FAILURE,
   AGENT_KIND,
   AGENT_MACHINE,
   AGENT_STATUS,
@@ -64,11 +67,12 @@ import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provide
 import { taskDeleteAnswerSchema } from "@repo/features/task-wire";
 import { RUN_ON_MAC_OFF, workspaceToolsAnswerSchema } from "@repo/features/workspace-tools-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
-import type { WireBoundaryInput } from "@repo/wire";
+import { SANDBOX_PROVIDER, type WireBoundaryInput } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { eq } from "drizzle-orm";
 import { Clock, Effect, Layer, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
+import { TURN_FAILURE } from "../core.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { postInboxThread } from "../inbox/inbox-store.js";
 import { managerThreadsRead } from "../live/reads/manager-threads.js";
@@ -103,6 +107,8 @@ import {
 } from "../testing/agents-app-support.js";
 import { harnessFor } from "../testing/native-harness-fake.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
+import { HOST_UNREACHED } from "./machine/host-unreached.js";
+import { REPOSITORY_REFUSAL } from "./repository-shell.js";
 import { PLAN_REFUSAL, type PlanRefusal } from "./sessions/agent-sessions.js";
 
 const TRANSCRIPT_ANSWER = Schema.Struct({
@@ -113,6 +119,55 @@ const TRANSCRIPT_ANSWER = Schema.Struct({
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
 it.layer(SUITE)("messaging a coding agent", (it) => {
+  it.effect(
+    "a host VM agent whose Mac could not be reached ends on the Mac's name for its owner, and on no name for a teammate",
+    () =>
+      Effect.gen(function* () {
+        const { owner, other, task, agent, ask } = yield* messagedAgent(fakeAgentSessions(), {
+          running: true,
+        });
+
+        yield* joinWorkspace(task.workspaceId, other);
+        const deviceId = randomUUID();
+        yield* registerDevice(owner, { id: deviceId, name: "Studio Mac", ...DEVICE_LAYOUT });
+
+        yield* (yield* Database)
+          .update(agentTable)
+          .set({
+            machine: AGENT_MACHINE.DEVICE,
+            sandboxProvider: SANDBOX_PROVIDER.HOST,
+            deviceId,
+          })
+          .where(eq(agentTable.id, agent.id));
+
+        const stored = Option.getOrThrow(yield* readAgent(owner, agent.id));
+
+        yield* settleRunnerLostTurns(
+          yield* storeWriter({ tools: CODER_TOOL_SET }),
+          stored.conversationId,
+          yield* Clock.currentTimeMillis,
+          `${REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE} the sandbox's create was unavailable: ProviderRefused: ${HOST_UNREACHED.OFFLINE}`,
+          undefined,
+          TURN_FAILURE.SANDBOX,
+        );
+
+        const readAs = (userId: string) =>
+          Effect.map(ask(request(AGENT_MESSAGES, userId, { id: agent.id })), (answered) => {
+            const read = readAnswer(agentMessagesAnswerSchema, HOSTED_HTTP_STATUS.OK, answered);
+
+            return [read.failureReason, read.hostAsleep];
+          });
+
+        assert.deepEqual(
+          [yield* readAs(owner), yield* readAs(other)],
+          [
+            [AGENT_FAILURE.SANDBOX, { host: "Studio Mac" }],
+            [AGENT_FAILURE.SANDBOX, {}],
+          ],
+        );
+      }),
+  );
+
   it.effect(
     "a teammate's session cookie messages the owner's agent through its harness acting for the owner, and stops it and deletes its task through the harness acting for the teammate and never for the owner the rows name",
     () =>
