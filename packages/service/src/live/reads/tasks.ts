@@ -188,6 +188,7 @@ function tasksStatement(userId: string, narrowed: SQL = sql`true`) {
         number: task.number,
         creatorActor: task.creatorActor,
         creatorAgentId: task.creatorAgentId,
+        fromMessage: task.fromMessage,
         parentTaskId: task.parentTaskId,
         subTaskCount: subTaskCountOf(userId, false),
         finishedSubTaskCount: subTaskCountOf(userId, true),
@@ -319,6 +320,7 @@ function agentsStatement(userId: string, narrowed: SQL = sql`true`) {
         pullRequests: PULL_REQUEST_ARRAY_OF_AGENT,
         startedFrom: agentTable.startedFrom,
         source: agentTable.source,
+        fromMessage: agentTable.fromMessage,
         runtime: sql<
           typeof conversations.runtime._.data | null
         >`coalesce(${conversations.nativeHanded} -> ${HANDED_SWITCH_KEY.PENDING}::text ->> 'to', ${conversations.runtime})`,
