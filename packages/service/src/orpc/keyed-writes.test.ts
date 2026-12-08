@@ -3,13 +3,20 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { type AnyContractRouter, ProcedureContract } from "@orpc/contract";
 import { Database } from "@repo/database/core/query";
+import { LATER_SUBJECT as STORED_SUBJECT } from "@repo/database/later-vocabulary";
+import { createAgent } from "@repo/database/models/agent-store";
 import { DESCRIPTION_REVISION, listRevisions } from "@repo/database/models/description-revisions";
+import { listLaterItems, putLaterItem } from "@repo/database/models/later-items";
 import { listRepositoryPins } from "@repo/database/models/repository-pin-store";
 import { listTaskSections } from "@repo/database/models/task-section-store";
 import { readTask } from "@repo/database/models/task-store";
+import { inboxMessage } from "@repo/database/schemas/inbox-message";
+import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { fakeWorkspaceSeams, getTestDB, openWorkspace, startTask } from "@repo/database/testing";
 import { HOSTED_API_ERROR, IDEMPOTENCY_KEY } from "@repo/features";
 import { hostedContract } from "@repo/features/contract";
+import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
+import { LATER_SUBJECT } from "@repo/features/later-wire";
 import { TASK_SECTION_WRITE } from "@repo/features/task-section-wire";
 import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
 import type { WireBoundaryInput } from "@repo/wire";
@@ -19,6 +26,7 @@ import { TestClock } from "effect/testing";
 import { sessionSandboxesLayer } from "../agents/session-sandboxes.js";
 import { recordingProductAnalytics } from "../events/server-events.js";
 import { repositoryPinsProcedures } from "../github/repository-pins-procedures.js";
+import { laterProcedures } from "../later/later-procedures.js";
 import type { WebServices } from "../runtime.js";
 import { saveNotes } from "../tasks/description-notes.js";
 import { taskSectionsProcedures } from "../tasks/task-sections-procedures.js";
@@ -73,6 +81,53 @@ const describedTwice = (userId: string) =>
 
     return taskId;
   });
+
+const chatMessage = (userId: string) =>
+  Effect.gen(function* () {
+    const task = yield* startTask(userId, { name: "Release" });
+
+    const started = yield* createAgent(userId, {
+      taskId: task.id,
+      idempotencyKey: randomUUID(),
+      model: "anthropic/claude-opus-5.5",
+      effort: "high",
+      repository: "acme/relay",
+      descriptionSnapshot: "# Release\n",
+      prompt: null,
+      runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+    });
+
+    const agentId = Option.getOrThrow(started).agent.id;
+    const chatId = randomUUID();
+
+    const [message] = yield* (yield* Database)
+      .insert(inboxMessage)
+      .values({
+        agentId,
+        chatId,
+        author: INBOX_MESSAGE_AUTHOR.AGENT,
+        authorName: "Manager",
+        text: "Tag it v2?",
+        clientKey: randomUUID(),
+        createdAt: new Date(yield* Clock.currentTimeMillis),
+      })
+      .returning({ id: inboxMessage.id });
+
+    return {
+      subject: { kind: LATER_SUBJECT.MESSAGE, agentId, chatId },
+      messageId: message?.id ?? "",
+    };
+  });
+
+const savedLater = (userId: string) =>
+  Effect.gen(function* () {
+    const { messageId } = yield* chatMessage(userId);
+    const subject = { kind: STORED_SUBJECT.MESSAGE, messageId };
+
+    return (yield* putLaterItem(userId, subject, null)).id;
+  });
+
+const laterOf = (userId: string) => listLaterItems(userId);
 
 const revisionsOf = (userId: string, taskId: string) =>
   Effect.map(listRevisions(userId, taskId), ({ revisions }) => revisions.length);
@@ -150,6 +205,25 @@ const COVERED = {
           ),
         };
       }),
+  },
+  later: {
+    put: (userId) =>
+      Effect.map(chatMessage(userId), ({ subject }) => ({
+        asked: { method: "PUT", path: "/api/later", body: { subject, remindAt: null } },
+        landed: Effect.map(laterOf(userId), (items) => items.length > 0),
+      })),
+    change: (userId) =>
+      Effect.map(savedLater(userId), (id) => ({
+        asked: { method: "PATCH", path: `/api/later/${id}`, body: { completed: true } },
+        landed: Effect.map(laterOf(userId), (items) =>
+          items.some((item) => item.completedAt !== null),
+        ),
+      })),
+    remove: (userId) =>
+      Effect.map(savedLater(userId), (id) => ({
+        asked: { method: "DELETE", path: `/api/later/${id}`, body: undefined },
+        landed: Effect.map(laterOf(userId), (items) => items.length === 0),
+      })),
   },
   repositoryPins: {
     set: (userId) =>
@@ -246,6 +320,7 @@ const sending = (userId: string) =>
       }),
       taskSections: taskSectionsProcedures({ resolveUserId }),
       repositoryPins: repositoryPinsProcedures({ resolveUserId }),
+      later: laterProcedures({ resolveUserId }),
     });
 
     // SAFETY: the keyed procedures yield the store, the clock, GitHub and analytics alone, which this context holds.

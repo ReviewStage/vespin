@@ -1,4 +1,4 @@
-import type { DatabaseServices } from "@repo/database/core/query";
+import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { LATER_SUBJECT as STORED_SUBJECT } from "@repo/database/later-vocabulary";
 import { transactionArmingDueChecks } from "@repo/database/models/due-checks";
 import {
@@ -9,6 +9,7 @@ import {
   type LaterSubject as StoredSubject,
   uncompleteLaterItem,
 } from "@repo/database/models/later-items";
+import { writeReceiptKept } from "@repo/database/models/write-receipts";
 import {
   LATER_SUBJECT,
   type LaterChangeRequest,
@@ -77,6 +78,12 @@ const reachedRow = /* @__PURE__ */ Effect.fnUntraced(function* (
   return { item: row.value, ...(txid === undefined ? undefined : { txid }) } satisfies LaterWritten;
 });
 
+function writtenWithReceipt<A, R>(write: Effect.Effect<A, StoreFailure, R>) {
+  return hostedStoreOrUnavailable(
+    transactionArmingDueChecks(Effect.tap(write, () => writeReceiptKept)),
+  );
+}
+
 function instantOf(at: number | null): Date | null {
   return at === null ? null : new Date(at);
 }
@@ -106,9 +113,7 @@ const changed = /* @__PURE__ */ Effect.fnUntraced(function* (
 ) {
   yield* reachedRow(userId, id);
 
-  const txid = yield* hostedStoreOrUnavailable(
-    transactionArmingDueChecks(changedRow(userId, id, change)),
-  );
+  const txid = yield* writtenWithReceipt(changedRow(userId, id, change));
 
   return yield* reachedRow(userId, id, txid);
 });
@@ -120,7 +125,7 @@ export function laterProcedures(seams: LaterProcedureSeams) {
     put: later.put.use(writeReceiptMiddleware).effect(function* ({ input, context }) {
       const subject = yield* storedSubject(context.userId, input.subject);
 
-      const put = yield* hostedStoreOrUnavailable(
+      const put = yield* writtenWithReceipt(
         putLaterItem(context.userId, subject, instantOf(input.remindAt)),
       );
 
@@ -134,7 +139,7 @@ export function laterProcedures(seams: LaterProcedureSeams) {
     remove: later.remove.use(writeReceiptMiddleware).effect(function* ({ input, context }) {
       const id = yield* pathUuid(input.id);
       yield* reachedRow(context.userId, id);
-      const txid = yield* hostedStoreOrUnavailable(removeLaterItem(context.userId, id));
+      const txid = yield* writtenWithReceipt(removeLaterItem(context.userId, id));
 
       return { id, ...(txid === undefined ? undefined : { txid }) };
     }),
