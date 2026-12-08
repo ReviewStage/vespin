@@ -7,12 +7,12 @@ import { defineConfig, type Plugin } from "vite";
 import { panelBuild } from "./scripts/panel-build";
 import { siteMarkdown } from "./scripts/site-markdown";
 import { skewProtection } from "./scripts/skew-protection";
+import { vendorChunks } from "./scripts/vendor-chunks";
 
 const resolveEntry = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
 const WEB_DEPLOYMENT_DEFINES = {
   WEB_DEPLOYMENT: JSON.stringify(process.env.VERCEL_ENV ?? ""),
-  WEB_DEPLOYMENT_COMMIT: JSON.stringify(process.env.VERCEL_GIT_COMMIT_SHA ?? ""),
   WEB_SENTRY_DSN: JSON.stringify(process.env.SENTRY_DSN ?? ""),
 };
 
@@ -42,7 +42,11 @@ export default defineConfig({
     ...panelBuild(PANEL_ASSET_BASE),
     siteMarkdown(),
     pageInMacAppAtCleanPath(),
-    skewProtection(SKEW_PROTECTED_DEPLOYMENT),
+    vendorChunks(),
+    skewProtection({
+      deployment: SKEW_PROTECTED_DEPLOYMENT,
+      commit: process.env.VERCEL_GIT_COMMIT_SHA,
+    }),
   ],
   build: {
     reportCompressedSize: false,

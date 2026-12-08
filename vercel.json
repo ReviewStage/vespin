@@ -428,6 +428,20 @@
           ]
         },
         {
+          "src": "/(?!api/|assets/).*",
+          "has": [
+            {
+              "type": "header",
+              "key": "sec-fetch-dest",
+              "value": "document"
+            }
+          ],
+          "headers": {
+            "Set-Cookie": "__vdpl=; Path=/assets; Max-Age=0; Secure; SameSite=Strict"
+          },
+          "continue": true
+        },
+        {
           "src": "/app\\.html",
           "status": 308,
           "headers": {
