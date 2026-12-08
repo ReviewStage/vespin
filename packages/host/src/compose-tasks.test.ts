@@ -120,6 +120,7 @@ const WHOLE_KIND_READ = /^SELECT key, value, metadata, row_version FROM "[^"]+"\
 interface RestoreGate {
   readonly arrive: () => void;
   readonly released: Promise<void>;
+  readonly key: string;
 }
 
 let restoreGate: RestoreGate | undefined;
@@ -129,7 +130,12 @@ const heldRestores = (primitives: SqlitePrimitives): SqlitePrimitives => ({
   all: async (sql, params) => {
     const gate = restoreGate;
 
-    if (gate !== undefined && WHOLE_KIND_READ.test(sql.trim())) {
+    const restoring =
+      gate !== undefined &&
+      (WHOLE_KIND_READ.test(sql.trim()) ||
+        params.some((param) => String(param).includes(gate.key)));
+
+    if (gate !== undefined && restoring) {
       gate.arrive();
       await gate.released;
     }
@@ -2952,11 +2958,11 @@ it.effect.each(PLATFORMS)(
     }).pipe(Effect.provide(platform)),
 );
 
-const heldRestore = (directory: string, service: FakeService) =>
+const heldRestore = (directory: string, service: FakeService, key: string) =>
   Effect.gen(function* () {
     const arrived = Promise.withResolvers<void>();
     const released = Promise.withResolvers<void>();
-    restoreGate = { arrive: arrived.resolve, released: released.promise };
+    restoreGate = { arrive: arrived.resolve, released: released.promise, key };
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
         restoreGate = undefined;
@@ -2995,7 +3001,7 @@ it.effect(
       yield* before.quit;
 
       service.taskRowsFail = true;
-      const after = yield* heldRestore(directory, service);
+      const after = yield* heldRestore(directory, service, BILLING);
       assert.ok((yield* after.opened(BILLING))?.includes("Billing export"));
       yield* after.quit;
     }).pipe(Effect.provide(RESTORES_HELD_PLATFORM)),

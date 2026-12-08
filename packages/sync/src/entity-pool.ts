@@ -65,6 +65,7 @@ export interface FirstWindow extends HeldWindow {
 
 export interface RestoredBehind {
   readonly first?: (held: readonly string[]) => LoadSubsetOptions;
+  readonly keyed?: (keys: readonly string[]) => LoadSubsetOptions;
 }
 
 export interface RowKind<Row extends object, Change, Window extends HeldWindow = HeldWindow> {
@@ -777,6 +778,8 @@ function movedOnly<Row extends object, Change>(
 
 const LAID_A_SLICE = 500;
 
+const RESTORED_PART = 100;
+
 function stillTaken<Row extends object, Change>(
   rows: KindRows<Row, Change>,
   taken: Iterable<readonly [string, Row]>,
@@ -1187,14 +1190,36 @@ function adoptedIn<Row extends object, Change>(
   holding: Holding<Row, Change>,
   keys: readonly string[],
   loaded: ReadonlyMap<string, Row>,
+  adopting: readonly string[] = keys,
 ): void {
-  const restored = keys.flatMap((key) => loaded.get(key) ?? []);
+  const restored = adopting.flatMap((key) => loaded.get(key) ?? []);
   const adopted = new Set(rows.synced.adopt(restored));
   const since = [...holding.held].filter((key) => !adopted.has(key));
   holding.held = new Set([
     ...keys.filter((key) => adopted.has(key) || holding.held.has(key)),
     ...since,
   ]);
+}
+
+function restoredInParts<Row extends object, Change>(
+  rows: KindRows<Row, Change>,
+  holding: Holding<Row, Change>,
+  keys: readonly string[],
+  keyed: (keys: readonly string[]) => LoadSubsetOptions,
+  restoredWhole: Effect.Effect<void>,
+): Effect.Effect<void> {
+  return Effect.gen(function* () {
+    const left = keys.filter((key) => !holding.held.has(key));
+
+    for (let at = 0; at < left.length; at += RESTORED_PART) {
+      if (at > 0) yield* Effect.yieldNow;
+      const part = left.slice(at, at + RESTORED_PART);
+      const loaded = yield* rows.synced.read(keyed(part));
+
+      if (loaded === undefined) return yield* restoredWhole;
+      adoptedIn(rows, holding, keys, loaded, part);
+    }
+  });
 }
 
 function keptRestored<Row extends object, Change>(
@@ -1226,13 +1251,19 @@ function keptRestored<Row extends object, Change>(
     const scope = yield* Effect.scope;
     const done = yield* Deferred.make<void>();
     let started = false;
+    const whole = Effect.asVoid(restoredWhole);
+
+    const rest =
+      behind.keyed === undefined
+        ? whole
+        : restoredInParts(rows, holding, keys, behind.keyed, whole);
 
     const start = Effect.suspend(() => {
       if (started) return Effect.void;
       started = true;
 
       return Effect.forkIn(
-        Effect.flatMap(Effect.exit(restoredWhole), (exit) => Deferred.done(done, exit)),
+        Effect.flatMap(Effect.exit(rest), (exit) => Deferred.done(done, exit)),
         scope,
       );
     });

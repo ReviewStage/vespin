@@ -28,7 +28,7 @@ import {
   createLiveQueryCollection,
   localOnlyCollectionOptions,
 } from "@tanstack/db";
-import { Deferred, Effect, FiberSet, Option, Schema, type Scope, Semaphore } from "effect";
+import { Clock, Deferred, Effect, FiberSet, Option, Schema, type Scope, Semaphore } from "effect";
 import { drawnRows } from "./drawn-rows.js";
 import { KEPT_LIST } from "./kept-lists.js";
 import { keyedListLog } from "./list-moves.js";
@@ -37,7 +37,13 @@ import { confirmWrite, type SyncStanding, syncIdOf, type TxWait } from "./live-f
 import { SWITCHED_STORED } from "./sync-switches.js";
 import { archivedAgents, heldApart, mergedByStart } from "./task-list-archived.js";
 import { taskListContinuations } from "./task-list-continuations.js";
-import { firstAgents, firstPlans, newestAgents, newestPlans } from "./task-list-first.js";
+import {
+  firstAgents,
+  firstPlans,
+  keyedRows,
+  newestAgents,
+  newestPlans,
+} from "./task-list-first.js";
 import { taskListPullRequests } from "./task-list-pull-requests.js";
 import type { AgentRow, PastGrace, PlanRow } from "./task-list-rows.js";
 import { planTallies } from "./task-list-tallies.js";
@@ -148,15 +154,23 @@ function answeredTasks(rows: TaskListLiveRows): Set<string> {
   ]);
 }
 
-const DRAWN_CHUNK = 100;
+const DRAWN_CHUNK = 25;
+
+const DRAWN_SLICE_MS = 8;
 
 function inChunks(
   keys: readonly string[],
   draw: (keys: readonly string[]) => void,
 ): Effect.Effect<void> {
   return Effect.gen(function* () {
+    let sliceFrom = yield* Clock.currentTimeMillis;
+
     for (let at = 0; at < keys.length; at += DRAWN_CHUNK) {
-      if (at > 0) yield* Effect.yieldNow;
+      if (at > 0 && (yield* Clock.currentTimeMillis) - sliceFrom >= DRAWN_SLICE_MS) {
+        yield* Effect.yieldNow;
+        sliceFrom = yield* Clock.currentTimeMillis;
+      }
+
       draw(keys.slice(at, at + DRAWN_CHUNK));
     }
   });
@@ -295,7 +309,7 @@ export function taskListCollections(
       kept: KEPT_LIST.TASK_LIST_PLANS,
       owns: true,
       ranks: (row) => (pinnedTask(row) ? Number.NEGATIVE_INFINITY : -row.updatedAt),
-      restores: { first: firstPlans },
+      restores: { first: firstPlans, keyed: keyedRows },
     });
 
     const agentsDrawn = (keys: readonly string[]) => {
@@ -357,6 +371,7 @@ export function taskListCollections(
             plans.rows().map((row) => row.id),
             held,
           ),
+        keyed: keyedRows,
       },
     });
 
@@ -366,7 +381,7 @@ export function taskListCollections(
       kept: { ...KEPT_LIST.COLD_PLANS, keeps: (row) => keptCold.has(row.id) },
       redraw: plansRedraw,
       confirmation: () => undefined,
-      restores: {},
+      restores: { keyed: keyedRows },
     });
 
     const coldAgents: HeldRows<AgentRow> = yield* pool.stand(AGENT, {
@@ -376,7 +391,7 @@ export function taskListCollections(
       },
       redraw: agentsRedraw,
       confirmation: () => undefined,
-      restores: {},
+      restores: { keyed: keyedRows },
     });
 
     const answering = (yield* Semaphore.make(1)).withPermits(1);
