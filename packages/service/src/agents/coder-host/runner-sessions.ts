@@ -94,6 +94,7 @@ import { TURN_STATUS, type WireValue } from "@repo/wire";
 import type { UserContent } from "ai";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import {
+  Array as Arr,
   Clock,
   Context,
   Deferred,
@@ -118,6 +119,7 @@ import {
 import { AfterResponse, afterResponse } from "../../http/after-response.js";
 import { logStoreFailure, logStoreFailureAmong } from "../../http/store-failure.js";
 import { agentSpanAttributes, sentryRunnerTrace } from "../../observability/sentry.js";
+import { BLOB_STORE_FAILURE, BlobStore, BlobStoreFailure } from "../../storage/blob-store.js";
 import { agentSandboxName, agentSandboxOf } from "../agent-sandbox-open.js";
 import { writtenFileLine, writtenTextLine } from "../attached-files.js";
 import {
@@ -620,13 +622,27 @@ function carriedFile(file: SandboxFile): RunnerLineFile {
   };
 }
 
-function writtenFile(file: RunnerLineFile): SandboxFile {
-  return {
-    path: file.path,
-    contents: new Uint8Array(Buffer.from(file.contents, "base64")),
-    mode: file.mode,
-  };
-}
+const writtenFile = (file: RunnerLineFile) =>
+  Effect.gen(function* () {
+    if ("contents" in file) {
+      return Option.some<SandboxFile>({
+        path: file.path,
+        contents: new Uint8Array(Buffer.from(file.contents, "base64")),
+        mode: file.mode,
+      });
+    }
+
+    const store = yield* BlobStore;
+    const bytes = yield* store.get(file.blobKey);
+
+    if (Option.isNone(bytes)) {
+      yield* Effect.logWarning(`a runner line's file is no longer kept: ${file.path}`);
+
+      return Option.none<SandboxFile>();
+    }
+
+    return Option.some<SandboxFile>({ path: file.path, contents: bytes.value, mode: file.mode });
+  });
 
 function queuedFor(
   userId: string,
@@ -734,6 +750,8 @@ function mayTakeAgain(failure: { readonly _tag: string }): boolean {
   }
 
   if (failure instanceof SandboxUnavailable) return failure.retryable === true;
+
+  if (failure instanceof BlobStoreFailure) return failure.reason === BLOB_STORE_FAILURE.REQUEST;
 
   if (failure instanceof SandboxGone) return failure.call === SANDBOX_CALL.GET_OR_CREATE;
 
@@ -1327,9 +1345,15 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
     };
 
     const waitingFilesWritten = (agent: Agent, place: MachinePlace) =>
-      Effect.flatMap(waitingRunnerFiles(userId, agent.id), (files) =>
-        files.length === 0 ? Effect.void : machine.writeFiles(place, files.map(writtenFile)),
-      );
+      Effect.gen(function* () {
+        const kept = yield* waitingRunnerFiles(userId, agent.id);
+
+        if (kept.length === 0) return;
+        const read = yield* Effect.forEach(kept, writtenFile, { concurrency: "unbounded" });
+        const files = Arr.getSomes(read);
+
+        if (files.length > 0) yield* machine.writeFiles(place, files);
+      });
 
     const failed = (call: string) => (failure: { readonly _tag: string }) =>
       Effect.as(
