@@ -23,7 +23,6 @@ import { ComposerBody } from "../composer-frame/composer-body.js";
 import { ComposerFoot } from "../composer-frame/composer-foot.js";
 import { ComposerFrame } from "../composer-frame/composer-frame.js";
 import { FeedCard, type FeedCardStanding } from "../feed-card/feed-card.js";
-import { GROUP_LOOK, GroupHeader } from "../group-header/group-header.js";
 import { INLINE_REF_LOOK, InlineRef } from "../inline-ref/inline-ref.js";
 import { MANAGER_FACE_SIZE } from "../manager-face/manager-face.js";
 import { ChannelMessage } from "../message/channel-message.js";
@@ -165,6 +164,7 @@ export function ChatComposer({
   typing = false,
   rows = 1,
   tools = true,
+  ready = false,
   children,
 }: {
   label: string;
@@ -172,9 +172,10 @@ export function ChatComposer({
   typing?: boolean | undefined;
   rows?: number | undefined;
   tools?: boolean | undefined;
+  ready?: boolean | undefined;
   children?: ReactNode;
 }): React.JSX.Element {
-  const sendable = words.trim() !== "";
+  const sendable = ready || words.trim() !== "";
 
   return (
     <ComposerFrame>
@@ -199,7 +200,7 @@ export function ChatComposer({
           <>
             <IconButton icon={<PlusIcon />} label="Attach files" onClick={still} />
             {tools ? (
-              <>
+              <span className="ui-landing-composer-extra">
                 <Chip look={CHIP_LOOK.TOOLBAR} onClick={still}>
                   <ChipName>
                     <span className="ui-hero-chip-words">
@@ -211,7 +212,7 @@ export function ChatComposer({
                   </ChipName>
                 </Chip>
                 <IconButton icon={<PlugIcon />} label="Forward a port" onClick={still} />
-              </>
+              </span>
             ) : null}
           </>
         }
@@ -225,7 +226,9 @@ export function ChatComposer({
                 </ChipName>
               </Chip>
             ) : null}
-            <IconButton icon={<MicrophoneIcon />} label="Dictate" onClick={still} />
+            <span className="ui-landing-composer-extra">
+              <IconButton icon={<MicrophoneIcon />} label="Dictate" onClick={still} />
+            </span>
           </>
         }
       />
@@ -252,7 +255,6 @@ export type LandingAskState = {
   readonly ask: LandingAsk;
   readonly picked: string | null;
   readonly answered: boolean;
-  readonly current?: boolean | undefined;
 };
 
 function askStanding(answered: boolean): FeedCardStanding {
@@ -265,12 +267,7 @@ function askStanding(answered: boolean): FeedCardStanding {
     : { status: TASK_STATUS.TODO, label: RESOLVE, press: { onPress: still } };
 }
 
-function ManagerAskCard({
-  ask,
-  picked,
-  answered,
-  current = false,
-}: LandingAskState): React.JSX.Element {
+function ManagerAskCard({ ask, picked, answered }: LandingAskState): React.JSX.Element {
   return (
     <FeedCard
       place={TEAM[ask.manager].name}
@@ -280,7 +277,6 @@ function ManagerAskCard({
       unread={!answered}
       need={answered ? undefined : FEED_NEED_WORDS[FEED_NEED.ASK]}
       standing={askStanding(answered)}
-      current={current}
     >
       <TeamMessage from={managerSpeaker(ask.manager)} ago={ask.ago}>
         <Text>{ask.words}</Text>
@@ -291,7 +287,7 @@ function ManagerAskCard({
         </TeamMessage>
       ) : (
         <div className="ui-landing-ask-reply">
-          <ChatComposer label="Add a note" tools={false}>
+          <ChatComposer label="Add a note" tools={false} ready={picked !== null}>
             <AskPresses options={ask.options} picked={picked} />
           </ChatComposer>
         </div>
@@ -328,36 +324,14 @@ export function LandingFeed({
   asks: readonly LandingAskState[];
   notices?: readonly LandingNotice[] | undefined;
 }): React.JSX.Element {
-  const waiting = asks.filter((each) => !each.answered).length;
-
   return (
     <div className="ui-landing-feed">
-      <GroupHeader
-        look={GROUP_LOOK.SECTION}
-        label={INBOX_FEED_WORDS.NEEDS_YOU}
-        count={waiting === 0 ? undefined : { value: waiting }}
-        fold={{ defaultOpen: true }}
-      >
-        <div className="ui-landing-feed-cards">
-          {asks.map((each) => (
-            <ManagerAskCard key={each.ask.title} {...each} />
-          ))}
-        </div>
-      </GroupHeader>
-      {notices.length === 0 ? null : (
-        <GroupHeader
-          look={GROUP_LOOK.SECTION}
-          label={INBOX_FEED_WORDS.NEW}
-          count={{ value: notices.length }}
-          fold={{ defaultOpen: true }}
-        >
-          <div className="ui-landing-feed-cards">
-            {notices.map((notice) => (
-              <NoticeCard key={notice.title} notice={notice} />
-            ))}
-          </div>
-        </GroupHeader>
-      )}
+      {asks.map((each) => (
+        <ManagerAskCard key={each.ask.title} {...each} />
+      ))}
+      {notices.map((notice) => (
+        <NoticeCard key={notice.title} notice={notice} />
+      ))}
     </div>
   );
 }

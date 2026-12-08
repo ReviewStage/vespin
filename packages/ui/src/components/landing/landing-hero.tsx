@@ -341,7 +341,6 @@ function InboxPage({ beat }: { beat: number }): React.JSX.Element {
               ask: QUESTION,
               picked: beat >= BEAT.PICK ? WITHDRAW.SENDER : null,
               answered,
-              current: true,
             },
           ]}
           notices={NOTICES}

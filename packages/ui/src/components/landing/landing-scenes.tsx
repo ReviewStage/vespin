@@ -460,8 +460,24 @@ function NewManager({ form }: { form: boolean }): React.JSX.Element {
 function ManagerHello({ beat }: { beat: number }): React.JSX.Element {
   const reached = (at: number) => beat >= at;
 
+  const composer = reached(MANAGERS_BEAT.STARTERS) ? (
+    <ChatComposer label="Add a note" tools={false}>
+      <ChoiceList
+        legend="Options"
+        options={STARTERS}
+        value={[]}
+        select={CHOICE_SELECT.ONE}
+        look={CHOICE_LOOK.MARKED}
+        numbered
+        onChange={still}
+      />
+    </ChatComposer>
+  ) : (
+    <ChatComposer label="Send a follow-up" />
+  );
+
   return (
-    <ChatPage manager={MANAGER.BACKEND} composer={<ChatComposer label="Send a follow-up" />}>
+    <ChatPage manager={MANAGER.BACKEND} composer={composer}>
       <TeamMessage from={managerSpeaker(MANAGER.BACKEND)} ago={0}>
         <Text>{`Hi, I'm ${PICKED_TEMPLATE.name}.`}</Text>
       </TeamMessage>
@@ -471,21 +487,7 @@ function ManagerHello({ beat }: { beat: number }): React.JSX.Element {
         </TeamMessage>
       </Entering>
       <Entering shown={reached(MANAGERS_BEAT.STARTERS)}>
-        <TeamMessage
-          from={managerSpeaker(MANAGER.BACKEND)}
-          ago={0}
-          under={
-            <ChoiceList
-              legend="Options"
-              options={STARTERS}
-              value={[]}
-              select={CHOICE_SELECT.ONE}
-              look={CHOICE_LOOK.MARKED}
-              numbered
-              onChange={still}
-            />
-          }
-        >
+        <TeamMessage from={managerSpeaker(MANAGER.BACKEND)} ago={0}>
           <Text>
             How should I get started? I can look over open backend issues, find the slowest
             endpoints, or check the next migration.
@@ -562,7 +564,6 @@ function InboxFeed({
             ask: INBOX_ASK,
             picked: picked ? PROGRESS.ACCOUNT : null,
             answered,
-            current: true,
           },
         ]}
         notices={FEED_NOTICES}
