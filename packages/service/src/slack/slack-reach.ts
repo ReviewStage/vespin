@@ -77,7 +77,6 @@ export const reachChannel = Effect.fn("web/reachSlackChannel")(function* (
   const current = Option.getOrUndefined(reach.thread);
 
   const inCurrent =
-    !reach.bot.managerApp &&
     current !== undefined &&
     current.channelId === named &&
     (use === SLACK_USE.POST || threadTs === current.threadTs);
