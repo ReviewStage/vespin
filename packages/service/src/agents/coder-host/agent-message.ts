@@ -35,6 +35,7 @@ import {
 } from "../agent-tools.js";
 import { workspaceAgentsByIdPrefix, workspaceMessageableAgent } from "../workspace-agents.js";
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
+import { carriedChatIds, causeCarriedBy } from "./from-message.js";
 import { agentLineSender, steerAgent } from "./steer.js";
 
 const MESSAGE_FRAME_ROOM_CHARS = 1_000;
@@ -186,8 +187,19 @@ export function messageRefusalWords(refusal: HostedRefusal): string {
     : `${words} It resets at ${new Date(refusal.resetsAt).toISOString()}.`;
 }
 
-function messageLine(sender: Agent, senderMention: string, text: string): string {
-  const head = `${AGENT_MESSAGE_LEAD} · ${senderMention} to you:`;
+function relayedWords(chatIds: readonly string[]): string {
+  return chatIds.length === 0
+    ? ""
+    : `, relaying member message ${chatIds.join(", ")} (name it as fromMessage),`;
+}
+
+function messageLine(
+  sender: Agent,
+  senderMention: string,
+  text: string,
+  chatIds: readonly string[],
+): string {
+  const head = `${AGENT_MESSAGE_LEAD} · ${senderMention}${relayedWords(chatIds)} to you:`;
 
   return [head, text, agentMessageReplyLine(sender.id)].join("\n\n");
 }
@@ -202,6 +214,7 @@ const steerAgentMessage = (
   Effect.gen(function* () {
     const userId = callerUserId(call.caller);
     const step = yield* workspaceStepOf(userId, workspaceId);
+    const cause = yield* causeCarriedBy(sender);
 
     const mention = writtenMention(
       { kind: MENTION_KIND.AGENT, agentId: sender.id },
@@ -215,10 +228,15 @@ const steerAgentMessage = (
       handedAs(userId, target),
       target,
       {
-        text: messageLine(sender, mention, text),
+        text: messageLine(sender, mention, text, carriedChatIds(cause)),
         clientKey: call.clientKey,
         sender: agentLineSender(sender),
-        metadata: { channel: MESSAGE_CHANNEL.AGENT_MESSAGE },
+        metadata: {
+          channel: MESSAGE_CHANNEL.AGENT_MESSAGE,
+          ...(cause.origins.length === 0
+            ? undefined
+            : { origins: cause.origins.map((each) => each.originId) }),
+        },
         ...(handedAs(userId, target) === userId ? undefined : { handedFor: userId }),
       },
     ).pipe(Effect.result);

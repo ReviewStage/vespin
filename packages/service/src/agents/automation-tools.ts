@@ -8,6 +8,7 @@ import {
 import { type Device, devicesSeenSince } from "@repo/database/models/device-store";
 import { workspaceIntegrationInstallations } from "@repo/database/models/integration-installation-store";
 import { workspaceSlackInstallation } from "@repo/database/models/slack-installation-store";
+import { ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   AGENT_MACHINE,
@@ -77,6 +78,7 @@ import {
   orStoreRefusal,
 } from "./agent-tools.js";
 import { calledId } from "./called-id.js";
+import { causeCarriedBy, inheritedAll, linkCause } from "./coder-host/from-message.js";
 import { acceptedAgentChoice } from "./coder-host/start.js";
 import { workspaceAgent } from "./workspace-agents.js";
 
@@ -1149,6 +1151,16 @@ export function runDeleteAutomation(
   );
 }
 
+const linkRunToCaller = (call: AgentCall, runId: string) => {
+  const caller = callerAgent(call.caller);
+
+  if (caller === undefined) return Effect.void;
+
+  return Effect.flatMap(causeCarriedBy(caller), (cause) =>
+    linkCause({ kind: ORIGIN_SUBJECT.RUN, runId }, inheritedAll(cause)),
+  );
+};
+
 export function runRunAutomation(
   call: AgentCall,
   input: UnparsedWireValue,
@@ -1180,6 +1192,8 @@ export function runRunAutomation(
       ).pipe(Effect.result);
 
       if (Result.isFailure(ran)) return agentToolRejected(refusalWords(ran.failure));
+
+      if (ran.success.made) yield* linkRunToCaller(call, ran.success.run.id);
 
       return {
         status: ACTION_RESULT_STATUS.ACCEPTED,

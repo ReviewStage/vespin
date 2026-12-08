@@ -18,6 +18,7 @@ import {
 } from "@repo/database/models/attachment-body";
 import { InstantColumnSchema } from "@repo/database/models/columns";
 import { transactionArmingDueChecks } from "@repo/database/models/due-checks";
+import { linkOrigins, readAgentOriginsUngated } from "@repo/database/models/origins";
 import {
   MANAGER_CHAT_OUTCOME,
   writeManagerChatMessage,
@@ -30,6 +31,7 @@ import {
   itemVisibleTo,
 } from "@repo/database/models/workspace-store";
 import { writeReceiptKept } from "@repo/database/models/write-receipts";
+import { ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { agentTable } from "@repo/database/schemas/agent";
 import { attachment, servedColumns } from "@repo/database/schemas/attachment";
 import { member, organization, user } from "@repo/database/schemas/auth";
@@ -2888,6 +2890,15 @@ function askedOnChatRow(
   );
 }
 
+function linkAskToAgent(agent: InboxAgent, messageId: string): InboxStoreEffect<void> {
+  return Effect.flatMap(readAgentOriginsUngated(agent.agentId), (origins) =>
+    linkOrigins(
+      { kind: ORIGIN_SUBJECT.ASK, messageId },
+      origins.map((each) => ({ originId: each.id, how: ORIGIN_LINK_HOW.INHERITED })),
+    ),
+  );
+}
+
 function keepPost(
   agent: InboxAgent,
   workspace: LockedWorkspace,
@@ -2934,7 +2945,11 @@ function keepPost(
       withdrawnAt: null,
     });
 
-    if (ask !== null) yield* holdAsk({ itemId, messageId: message.id });
+    if (ask !== null) {
+      yield* holdAsk({ itemId, messageId: message.id });
+      yield* linkAskToAgent(agent, message.id);
+    }
+
     const replaced = ask === null ? [] : yield* replaceThreadAsksIn(agent, post.key, now);
     yield* writeMessageFiles(
       post.pictures.map((picture, position) => ({
