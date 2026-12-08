@@ -95,10 +95,12 @@ struct SmallAgents: View {
 }
 
 struct MediumAgents: View {
+  static let headerGap: CGFloat = 6
+
   let state: AgentsActivityAttributes.ContentState
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
+    VStack(alignment: .leading, spacing: Self.headerGap) {
       HStack {
         if state.running > 0 {
           CountLabel(state: state)
@@ -118,6 +120,8 @@ struct MediumAgents: View {
 }
 
 struct NestedRows: View {
+  static let spacing: CGFloat = 5
+
   struct Shown: Identifiable {
     let manager: AgentsActivityAttributes.Manager
     let agents: [AgentsActivityAttributes.Agent]
@@ -145,7 +149,7 @@ struct NestedRows: View {
 
   var body: some View {
     let laid = plan
-    VStack(spacing: ManagedList.spacing) {
+    VStack(spacing: Self.spacing) {
       ForEach(laid.managers) { shown in
         Link(destination: AgentsActivityAttributes.ContentState.route(agent: shown.manager.id)) {
           ManagerRow(

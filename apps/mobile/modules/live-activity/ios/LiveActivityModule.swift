@@ -245,7 +245,11 @@ public final class LiveActivityModule: Module {
     watchers.append(
       Self.iterate(
         { Self.standing(id)?.activityStateUpdates.map { $0 == .ended || $0 == .dismissed } },
-        made: { [weak self] made in if !made { self?.ended(activity: id) } }
+        made: { [weak self] made in
+          guard !made else { return }
+          self?.ended(activity: id)
+          self?.keepAgentsWidget()
+        }
       ) { [weak self] gone in
         self?.keepAgentsWidget()
         guard gone else { return true }
@@ -255,9 +259,10 @@ public final class LiveActivityModule: Module {
   }
 
   @MainActor private func keepAgentsWidget() {
-    let shown = Activity<AgentsActivityAttributes>.activities
-      .filter { !superseded.contains($0.id) && $0.activityState != .dismissed }
-      .max { older, newer in older.activityState == .ended && newer.activityState != .ended }
+    let shown = Activity<AgentsActivityAttributes>.activities.first { activity in
+      !superseded.contains(activity.id) && activity.activityState != .ended
+        && activity.activityState != .dismissed
+    }
     AgentsWidgetSnapshot.keep(shown?.content.state)
   }
 

@@ -20,11 +20,14 @@ enum AgentsWidgetSnapshot {
 
   static func keep(_ state: AgentsActivityAttributes.ContentState?) {
     guard let file, read() != state else { return }
-    if let state {
-      guard let data = try? JSONEncoder().encode(state) else { return }
-      try? data.write(to: file, options: .atomic)
-    } else {
-      try? FileManager.default.removeItem(at: file)
+    do {
+      if let state {
+        try JSONEncoder().encode(state).write(to: file, options: .atomic)
+      } else {
+        try FileManager.default.removeItem(at: file)
+      }
+    } catch {
+      return
     }
     WidgetCenter.shared.reloadTimelines(ofKind: kind)
   }
