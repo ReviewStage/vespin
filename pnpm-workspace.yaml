@@ -110,6 +110,7 @@ patchedDependencies:
   "@better-auth/oauth-provider@1.7.7": patches/@better-auth__oauth-provider@1.7.7.patch
   drizzle-orm@1.0.0-rc.4: patches/drizzle-orm@1.0.0-rc.4.patch
   "@sentry/browser@11.8.0": patches/@sentry__browser@11.8.0.patch
+  "@tanstack/browser-db-sqlite-persistence@1.0.0-rc.1.5": patches/@tanstack__browser-db-sqlite-persistence@1.0.0-rc.1.5.patch
   "@tanstack/db@1.0.0-rc.1.5": patches/@tanstack__db@1.0.0-rc.1.5.patch
   "@tanstack/db-sqlite-persistence-core@1.0.0-rc.1.5": patches/@tanstack__db-sqlite-persistence-core@1.0.0-rc.1.5.patch
   "@formatjs/intl-datetimeformat@8.0.3": patches/@formatjs__intl-datetimeformat@8.0.3.patch
