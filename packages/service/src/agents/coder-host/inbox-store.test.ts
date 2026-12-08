@@ -804,12 +804,10 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         );
         yield* updateTask(reader, agent.taskId ?? "", { status: TASK_STATUS.DONE });
 
-        const finished = Effect.map(
-          listLaterItems(reader),
-          (items) => items.find((each) => each.messageId === settledAsk)?.completedAt !== null,
-        );
+        const row = (yield* listLaterItems(reader)).find((each) => each.messageId === settledAsk);
 
-        assert.equal(yield* finished, true, "the task's settle withdrew it");
+        assert.ok(row !== undefined, "the Later row stays");
+        assert.notEqual(row.completedAt, null, "the task's settle withdrew it");
       }),
   );
 

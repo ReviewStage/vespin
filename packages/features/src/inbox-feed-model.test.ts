@@ -16,6 +16,7 @@ import {
   feedFresh,
   feedLay,
   inboxFeedEntries,
+  managerThreadReason,
 } from "./inbox-feed-model.js";
 import {
   INBOX_ASK,
@@ -284,6 +285,16 @@ function managerThread(
     dueAsks: [],
   };
 }
+
+test("a Manager thread set aside on one ask still needs the reader for another open ask", () => {
+  const { item: asked } = taskThread([ASK_MESSAGE, message("1", 10, false)]);
+  const other = { ...asked, id: "other", waitsOn: { userId: READER, name: "Reader" } };
+  const setAside = { ...other, id: asked.id, setAside: true };
+  const thread = { ...managerThread([]).thread, setAside: true };
+
+  assert.equal(managerThreadReason(thread, [setAside, other], READER, 100)?.needsReader, true);
+  assert.notEqual(managerThreadReason(thread, [setAside], READER, 100)?.needsReader, true);
+});
 
 test("a Manager's card whose asks were answered and resolved reads as answered, whichever came first", () => {
   const resolved = taskThread([message("1", 10, false)], { status: INBOX_STATUS.CLOSED });

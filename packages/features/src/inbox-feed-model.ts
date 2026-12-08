@@ -327,14 +327,13 @@ function managerThreadNeeds(
   readerId: string | undefined,
   now: number,
 ): FeedNeeds {
-  if (
-    thread !== undefined &&
-    (thread.setAside === true || threadReminder(thread, now).remindAt !== undefined)
-  ) {
-    return { ask: false, mention: false, due: false };
-  }
+  const none = { ask: false, mention: false, due: false };
+
+  if (thread !== undefined && threadReminder(thread, now).remindAt !== undefined) return none;
 
   const ask = threadAskStanding(asks, readerId, now)?.kind === THREAD_ASK.NEEDS_YOU;
+
+  if (!ask && thread?.setAside === true) return none;
 
   const mention =
     thread !== undefined &&
