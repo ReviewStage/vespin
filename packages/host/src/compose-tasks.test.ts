@@ -946,6 +946,41 @@ it.effect(
 );
 
 it.effect(
+  "a draft stands through a save of other words and is settled by the save that lands its own",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
+      const pool = yield* entityPool({ mintKey: () => "edit-key", replayRefused: Effect.void });
+      const { call, openTask, description } = yield* subject(service, { pool });
+
+      yield* openTask(INVITES);
+      yield* followSettled;
+      const base = description(INVITES)?.description.body ?? "";
+      const mine = `${base}\n\nInvites expire.`;
+      const theirs = `${base}\n\nOnly owners invite.`;
+      service.editUntaken = TASK_CALL_FAILURE.UNANSWERED;
+      yield* Effect.forkChild(
+        call("TASKS_EDIT", { taskId: INVITES, edit: { description: { base, value: mine } } }),
+      );
+      yield* followSettled;
+      service.editUntaken = undefined;
+      service.editAnswer = { conflict: { current: theirs } };
+      yield* pool.resend;
+      yield* followSettled;
+      service.editAnswer = undefined;
+
+      for (const value of [theirs, mine]) {
+        yield* call("TASKS_EDIT", {
+          taskId: INVITES,
+          edit: { description: { base: description(INVITES)?.description.body ?? "", value } },
+        });
+        yield* followSettled;
+        assert.equal(pool.row(DESCRIPTION_DRAFT, INVITES) === undefined, value === mine);
+      }
+    }),
+);
+
+it.effect(
   "an edit answered as already written keeps its body on the open description when its read back gets no answer",
   () =>
     Effect.gen(function* () {
