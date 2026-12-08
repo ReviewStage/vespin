@@ -13,7 +13,13 @@ import {
   type TasksRestoreAnswer,
   tasksEditParamsSchema,
 } from "@repo/features/tasks-view";
-import type { FieldChange, Refused, WriteDeclaration, Written } from "@repo/sync";
+import {
+  type FieldChange,
+  type Refused,
+  type WriteDeclaration,
+  type Written,
+  wholeChange,
+} from "@repo/sync";
 import { Effect, Schema } from "effect";
 import type { DescriptionDraft } from "./description-drafts.js";
 import { TASK_QUEUED_WRITE } from "./queued-writes.js";
@@ -131,7 +137,7 @@ export function descriptionWrites(dependencies: DescriptionWritesDependencies) {
           : Effect.as(dependencies.saved(task, undefined), {
               answer,
               txid: undefined,
-              taken: () => task,
+              taken: wholeChange(task),
             }),
     );
   }
@@ -167,7 +173,7 @@ export function descriptionWrites(dependencies: DescriptionWritesDependencies) {
           return Effect.as(dependencies.saved(answer.task, answer.txid), {
             answer: SAVED,
             txid: answer.txid,
-            taken: () => answer.task,
+            taken: wholeChange(answer.task),
           });
         },
       ),
@@ -199,7 +205,7 @@ export function descriptionWrites(dependencies: DescriptionWritesDependencies) {
             return Effect.map(dependencies.restored(task, txid, seq), (answer) => ({
               answer,
               txid,
-              taken: () => task,
+              taken: wholeChange(task),
             }));
           }
 
