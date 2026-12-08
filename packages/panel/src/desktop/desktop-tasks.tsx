@@ -133,7 +133,6 @@ import {
 } from "./main-tabs.js";
 import { OverviewAgents } from "./overview-agents.js";
 import { OverviewHead } from "./overview-head.js";
-import { OverviewPages } from "./overview-pages.js";
 import {
   PhoneBack,
   PhoneHead,
@@ -986,33 +985,10 @@ function DescriptionDocument({
     ],
   );
 
-  const openPageTab = useSteadyDoor((pageId: string) => {
-    if (detailsOver) showAgents();
-    openPanelTab(pageTab(pageId));
-  });
-
-  const { pages } = tasks;
-
-  const planPages = useMemo(
-    () =>
-      openedPagePlace === undefined ? null : (
-        <OverviewPages
-          pages={pages}
-          place={openedPagePlace}
-          shown={tasks.shown}
-          onOpenPage={openPageTab}
-        />
-      ),
-    [openedPagePlace, pages, tasks.shown, openPageTab],
-  );
-
   const descriptionHead = useCallback(
     (room: DescriptionRoom) =>
       read === undefined ? (
-        <Fragment key={openedId}>
-          {planAgents}
-          {planPages}
-        </Fragment>
+        <Fragment key={openedId}>{planAgents}</Fragment>
       ) : (
         <OverviewHead
           key={openedId}
@@ -1021,11 +997,10 @@ function DescriptionDocument({
           door={relations}
           room={room}
           agents={planAgents}
-          pages={planPages}
           onOpenTask={openTask}
         />
       ),
-    [openedId, read, tasks, relations, openTask, planAgents, planPages],
+    [openedId, read, tasks, relations, openTask, planAgents],
   );
 
   const listedCard = listedOpen ?? opened;
@@ -1071,7 +1046,7 @@ function DescriptionDocument({
     opened,
     workspace,
     read?.description.body,
-    { pages, agents },
+    { pages: tasks.pages, agents },
     { typedNames: tasks.typedNames, models: tasks.agents.models },
     {
       onOpenTask: openMention,

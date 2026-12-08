@@ -10,7 +10,6 @@ import {
   type ManagerPullRequest,
   managerOverview,
 } from "@repo/features/manager-overview-model";
-import type { PagePlace } from "@repo/features/page-wire";
 import type { PersonAgent } from "@repo/features/person-page-model";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { TERM } from "@repo/features/words";
@@ -47,10 +46,9 @@ import {
 import { actorName, personActor } from "@repo/ui/actor-model";
 import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { changesTab } from "@repo/ui/tab-strip-model";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { type ComponentProps, useMemo, useState } from "react";
 import { useCoarsePointer } from "../coarse-pointer.js";
-import { pagesQuery } from "../live-reads.js";
 import { MemberDirectory, useMemberDirectory } from "../member-directory.js";
 import { useTaskListCollections, useTaskListRow, useTasksAbout } from "../task-list-collections.js";
 import { AgentCard, listedRowSubject } from "../tasks/agent-ref.js";
@@ -67,7 +65,6 @@ import {
   useListedAgentPullRequests,
 } from "../tasks/use-workspace-agents.js";
 import { AGENT_ROW_CELLS, AgentListRow } from "./agent-list-row.js";
-import { OverviewPages } from "./overview-pages.js";
 import { PersonSectionFrame } from "./person-frame.js";
 import { RecentTasks } from "./recent-tasks.js";
 
@@ -369,16 +366,13 @@ export function ManagerOverview({
   manager,
   threads,
   staged,
-  pages,
 }: {
   tasks: TasksControl;
   manager: ListedAgent;
   threads: AgentThreads | undefined;
   staged: boolean;
-  pages: { readonly place: PagePlace; readonly onOpen: (pageId: string) => void };
 }): React.JSX.Element {
   const now = useMinute();
-  const pageLines = useQuery(pagesQuery(pages.place)).data;
   const unread = useUnreadTasks({ staged });
   const liveAgents = useAgentsStartedBy(tasks.agentsCarried, { agentId: manager.id });
   const workedOn = useMemo(() => agentTaskIds(liveAgents), [liveAgents]);
@@ -418,12 +412,6 @@ export function ManagerOverview({
         <ReplayUnmask>
           <Stack gap={GAP.BLOCK}>
             {threads === undefined ? null : <WaitingOnYou threads={threads} />}
-            <OverviewPages
-              pages={pageLines}
-              place={pages.place}
-              shown={tasks.shown}
-              onOpenPage={pages.onOpen}
-            />
             <div className="manager-overview-columns">
               <div className="manager-overview-column">
                 <ManagerAgents tasks={tasks} agents={overview.agents} pullRequests={byAgent} />

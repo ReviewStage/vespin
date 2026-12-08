@@ -638,11 +638,6 @@ function OwnAgentPage({
     openPanelTab(pageTab(page), at),
   );
 
-  const overviewPages = useMemo(
-    () => ({ place: pagePlace, onOpen: (page: string) => openPageBeside(page, pagePlace) }),
-    [pagePlace, openPageBeside],
-  );
-
   const openHere = useMemo(
     () =>
       openPullRequestsHere(
@@ -916,7 +911,6 @@ function OwnAgentPage({
                     manager={agent}
                     threads={threads}
                     staged={staged}
-                    pages={overviewPages}
                   />
                 </FindScope>
               ) : manager && view === MANAGER_VIEW.CHAT_PINS ? (
