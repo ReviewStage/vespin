@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { cutText, valueKind } from "@repo/wire";
 import {
+  type CreateInstanceOptions,
   INSTANCE_SIZE_PROFILES,
   type InstanceInfo,
   type InstanceSizeClass,
@@ -383,6 +384,26 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
   const neutral = <A>(effect: Effect.Effect<A, Refused>): Effect.Effect<A, SandboxError> =>
     Effect.mapError(effect, (refusal) => neutralOf(refusal, providerName));
 
+  const sizeHeld = (sizeClass: InstanceSizeClass, source: CreateInstanceOptions) =>
+    !isInstanceSizeManager(provider.sizes) ||
+    provider.sizes.resolve(sizeClass, source).status === "supported";
+
+  const createOptions = (ask: SandboxCreate, sizeClass: InstanceSizeClass | undefined) => {
+    const source = "snapshotId" in ask.from ? { snapshotId: ask.from.snapshotId } : {};
+    const restoring = "snapshotId" in source;
+    const sized = sizeClass !== undefined && (!restoring || sizeHeld(sizeClass, source));
+    const capped = capabilities.extendTimeout ? undefined : config.lifetime;
+
+    return {
+      name: ask.label,
+      ...source,
+      envs: { ...ask.env },
+      metadata: { ...ask.tags },
+      ...(sized ? { sizeClass } : undefined),
+      ...(capped === undefined ? undefined : { timeout: Duration.toMillis(capped) }),
+    };
+  };
+
   const created = (call: SandboxCall, ask: SandboxCreate) =>
     Effect.gen(function* () {
       const sizeClass = ask.vcpus === undefined ? undefined : sizeClassOf(ask.vcpus);
@@ -399,17 +420,8 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
         return yield* unsupported(call, SANDBOX_CAPABILITY.SNAPSHOT);
       }
 
-      const capped = capabilities.extendTimeout ? undefined : config.lifetime;
-
       const instance = yield* called(call, () =>
-        provider.instances.create({
-          name: ask.label,
-          ...("snapshotId" in ask.from ? { snapshotId: ask.from.snapshotId } : undefined),
-          envs: { ...ask.env },
-          metadata: { ...ask.tags },
-          ...(sizeClass === undefined ? undefined : { sizeClass }),
-          ...(capped === undefined ? undefined : { timeout: Duration.toMillis(capped) }),
-        }),
+        provider.instances.create(createOptions(ask, sizeClass)),
       );
 
       return openedOf(instance, yield* called(call, () => instance.getInfo()));
