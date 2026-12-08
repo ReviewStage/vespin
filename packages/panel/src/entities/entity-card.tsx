@@ -26,6 +26,7 @@ import {
   MentionedAgentCard,
   PullRequestChipCard,
 } from "../tasks/mentioned-agent-card.js";
+import { MessageChipCard } from "../tasks/message-chip-card.js";
 import { ServerCard } from "../tasks/server-card.js";
 import { TAB_KIND } from "../tasks/tab-look.js";
 import { MachineChipCard } from "../tasks/workspace-machines.js";
@@ -131,7 +132,14 @@ const ENTITY_CARD: EntityCards = {
   [ENTITY_KIND.PULL_REQUEST_THREAD]: OWN_CARD,
   [ENTITY_KIND.ISSUE]: OWN_CARD,
   [ENTITY_KIND.LINK]: OWN_CARD,
-  [ENTITY_KIND.MESSAGE]: OWN_CARD,
+  [ENTITY_KIND.MESSAGE]: (message, at) => (
+    <MessageChipCard
+      agentId={message.agentId}
+      messageId={message.messageId}
+      reading={reading(at)}
+      fallback={at.own}
+    />
+  ),
   [ENTITY_KIND.HOME]: OWN_CARD,
   [ENTITY_KIND.BOARD]: OWN_CARD,
   [ENTITY_KIND.INBOX]: OWN_CARD,

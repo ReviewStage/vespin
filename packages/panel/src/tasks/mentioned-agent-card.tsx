@@ -34,18 +34,18 @@ const TASK_WORDS = {
 
 const NO_PULL_REQUESTS: AgentsControl["pullRequests"] = new Map();
 
-const UNLISTED = {
+export const UNLISTED = {
   READING: "reading",
   ABSENT: "absent",
 } as const;
 
 type Listed = AgentSummary | (typeof UNLISTED)[keyof typeof UNLISTED];
 
-function agentOf(listed: Listed): AgentSummary | undefined {
+export function agentOf(listed: Listed): AgentSummary | undefined {
   return Predicate.isString(listed) ? undefined : listed;
 }
 
-function useListedAgent(agentId: string): Listed {
+export function useListedAgent(agentId: string): Listed {
   const agent = useTaskListRow(useTaskListCollections().agents, agentId);
   const listed = useQuery({ ...appStateQuery, select: selectAgentsListed }).data;
   const pending = useAgentPending(agentId);
