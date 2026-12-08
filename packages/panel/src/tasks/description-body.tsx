@@ -24,6 +24,7 @@ import {
   EDITABLE_BLOCK_CLASS,
   ErrorState,
   IconButton,
+  QuietWords,
   SavedTick,
   STATUS_TONE,
   TEXT_BUTTON_LINES,
@@ -32,8 +33,10 @@ import {
   Text,
   TextButton,
   Tooltip,
+  useKeptShown,
   useMinute,
   VisuallyHidden,
+  whileKeptShown,
 } from "@repo/ui";
 import { actorName } from "@repo/ui/actor-model";
 import { commentSpansIn, useDescriptionCommentsControl } from "@repo/ui/description-comments";
@@ -120,7 +123,12 @@ import {
 import { type MentionDoors, mentionLinkDrawer, type OpenFileLines } from "./mention-chip.js";
 import { TaskPath, TaskStandingChips, type TaskStandingDoor } from "./task-standing.js";
 import { TaskTitle } from "./task-title.js";
-import { EDITOR_PLACE, type EditorHost, useDescriptionEditing } from "./use-description-editing.js";
+import {
+  type DescriptionEditing,
+  EDITOR_PLACE,
+  type EditorHost,
+  useDescriptionEditing,
+} from "./use-description-editing.js";
 import { useOpenLink } from "./use-open-link.js";
 import { NO_LOOKS, type TaskLooks } from "./use-task-looks.js";
 import { useTaskMaker } from "./use-task-origin.js";
@@ -240,6 +248,8 @@ function EmptyDescriptionWords(): React.JSX.Element {
   );
 }
 
+const WAITING_TO_SAVE = "Waiting to save";
+
 const editedLabel = (ago: string): string => `Edited ${ago}. Show version history`;
 
 function Ago({ at }: { at: number }): React.JSX.Element {
@@ -252,6 +262,7 @@ function DescriptionByline({
   datedFrom,
   place,
   saves,
+  waiting,
   onShowHistory,
   onPreloadHistory,
   comments,
@@ -261,6 +272,7 @@ function DescriptionByline({
   edit: DescriptionLastEdit | undefined;
   place: EditPlace;
   saves: number | undefined;
+  waiting: boolean;
   onShowHistory: ShowHistory | undefined;
   onPreloadHistory: (() => void) | undefined;
   comments: boolean;
@@ -306,7 +318,13 @@ function DescriptionByline({
           </>
         )
       }
-      saved={saves === undefined ? undefined : <SavedTick saves={saves} />}
+      saved={
+        waiting ? (
+          <QuietWords>{WAITING_TO_SAVE}</QuietWords>
+        ) : saves === undefined ? undefined : (
+          <SavedTick saves={saves} />
+        )
+      }
       end={comments ? <CommentsToggle /> : undefined}
     />
   );
@@ -319,9 +337,11 @@ function changedLine(count: number, named: boolean): string {
 }
 
 function ChangedLine({
+  taskId,
   looks,
   marks,
 }: {
+  taskId: string;
   looks: TaskLooks;
   marks: SectionMarks;
 }): React.JSX.Element | null {
@@ -344,7 +364,7 @@ function ChangedLine({
           )}
         </span>
         <span aria-hidden="true">·</span>
-        <Button onClick={looks.dismiss}>Dismiss</Button>
+        <Button onClick={() => looks.dismiss(taskId)}>Dismiss</Button>
       </ReplayUnmask>
     </p>
   );
@@ -898,6 +918,60 @@ export interface TitleRename {
   readonly asked: string | undefined;
 }
 
+function DescriptionHistoryKeys({
+  editable,
+  shown,
+  editing,
+  scroller,
+}: {
+  editable: boolean;
+  shown: boolean;
+  editing: DescriptionEditing;
+  scroller: RefObject<HTMLDivElement | null>;
+}): null {
+  const onPage = useCallback(() => {
+    const focused = document.activeElement;
+
+    return (
+      focused === null || focused === document.body || scroller.current?.contains(focused) === true
+    );
+  }, [scroller]);
+
+  const [focusOnPage, setFocusOnPage] = useState(onPage);
+  const pageShown = useKeptShown();
+  useEffect(() => {
+    if (!editable) return undefined;
+
+    return whileKeptShown(pageShown, () => {
+      const heard = () => setFocusOnPage(onPage());
+      heard();
+      document.addEventListener("focusin", heard);
+      document.addEventListener("focusout", heard);
+
+      return () => {
+        document.removeEventListener("focusin", heard);
+        document.removeEventListener("focusout", heard);
+      };
+    });
+  }, [editable, onPage, pageShown]);
+
+  const stepping =
+    editable && shown && focusOnPage && editing.editor === undefined ? editing.history : undefined;
+
+  useAppCommand(
+    APP_COMMAND.UNDO,
+    stepping?.undoes === true ? () => editing.stepHistory(HISTORY_STEP.UNDO) : undefined,
+    onPage,
+  );
+  useAppCommand(
+    APP_COMMAND.REDO,
+    stepping?.redoes === true ? () => editing.stepHistory(HISTORY_STEP.REDO) : undefined,
+    onPage,
+  );
+
+  return null;
+}
+
 export const DescriptionBody = memo(function DescriptionBody({
   task,
   onShowHistory,
@@ -927,7 +1001,7 @@ export const DescriptionBody = memo(function DescriptionBody({
   looks?: TaskLooks;
   sectionLinks?: SectionLinks;
   reader?: TaskReader;
-  agents?: EditAgents;
+  agents?: EditAgents | undefined;
   standing?: TaskStandingDoor;
   head?: ((room: DescriptionRoom) => React.ReactNode) | undefined;
   intro?: React.ReactNode;
@@ -942,12 +1016,11 @@ export const DescriptionBody = memo(function DescriptionBody({
   const text = editable ? task.description.body : undefined;
   const editReader = useEditReader(reader);
   const sectionEdits = task.sectionEdits ?? NO_SECTION_EDITS;
-  const agentsControl = agents?.control;
   const openAgent = useSteadyDoor(agents?.onOpen);
 
   const steadyAgents = useMemo<EditAgents | undefined>(
-    () => (agentsControl === undefined ? undefined : { control: agentsControl, onOpen: openAgent }),
-    [agentsControl, openAgent],
+    () => (agents === undefined ? undefined : { ...agents, onOpen: openAgent }),
+    [agents, openAgent],
   );
 
   const place = useMemo<EditPlace>(
@@ -1012,72 +1085,40 @@ export const DescriptionBody = memo(function DescriptionBody({
   const { link, doors: mentionDoors } = useMentionChips(linked, anchors, sectionLinks);
   const writes = useRef<DescriptionWrites>({ saved: undefined });
 
+  const pageShown = useKeptShown();
   useEffect(() => {
-    if (!editable) return;
+    if (!editable) return undefined;
 
-    const select = (event: KeyboardEvent) => {
-      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    return whileKeptShown(pageShown, () => {
+      const select = (event: KeyboardEvent) => {
+        if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
 
-      if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-      const element = scroller.current;
+        if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+        const element = scroller.current;
 
-      if (element === null || document.activeElement !== document.body) return;
-      const shown = element.getBoundingClientRect();
+        if (element === null || document.activeElement !== document.body) return;
+        const shown = element.getBoundingClientRect();
 
-      const blocks = [...element.querySelectorAll<HTMLElement>(`.${EDITABLE_BLOCK_CLASS}`)].filter(
-        (block) => {
+        const blocks = [
+          ...element.querySelectorAll<HTMLElement>(`.${EDITABLE_BLOCK_CLASS}`),
+        ].filter((block) => {
           const at = block.getBoundingClientRect();
 
           return at.bottom > shown.top && at.top < shown.bottom;
-        },
-      );
+        });
 
-      const chosen = event.key === "ArrowDown" ? blocks[0] : blocks.at(-1);
+        const chosen = event.key === "ArrowDown" ? blocks[0] : blocks.at(-1);
 
-      if (chosen === undefined) return;
-      event.preventDefault();
-      chosen.focus({ preventScroll: true });
-    };
+        if (chosen === undefined) return;
+        event.preventDefault();
+        chosen.focus({ preventScroll: true });
+      };
 
-    window.addEventListener("keydown", select);
+      window.addEventListener("keydown", select);
 
-    return () => window.removeEventListener("keydown", select);
-  }, [editable]);
-
-  const onPage = useCallback(() => {
-    const focused = document.activeElement;
-
-    return (
-      focused === null || focused === document.body || scroller.current?.contains(focused) === true
-    );
-  }, []);
-
-  const [focusOnPage, setFocusOnPage] = useState(onPage);
-  useEffect(() => {
-    if (!editable) return;
-    const heard = () => setFocusOnPage(onPage());
-    document.addEventListener("focusin", heard);
-    document.addEventListener("focusout", heard);
-
-    return () => {
-      document.removeEventListener("focusin", heard);
-      document.removeEventListener("focusout", heard);
-    };
-  }, [editable, onPage]);
-
-  const stepping =
-    editable && shown && focusOnPage && editing.editor === undefined ? editing.history : undefined;
-
-  useAppCommand(
-    APP_COMMAND.UNDO,
-    stepping?.undoes === true ? () => editing.stepHistory(HISTORY_STEP.UNDO) : undefined,
-    onPage,
-  );
-  useAppCommand(
-    APP_COMMAND.REDO,
-    stepping?.redoes === true ? () => editing.stepHistory(HISTORY_STEP.REDO) : undefined,
-    onPage,
-  );
+      return () => window.removeEventListener("keydown", select);
+    });
+  }, [editable, pageShown]);
 
   const revealed = useRef<number | undefined>(undefined);
   useEffect(() => {
@@ -1343,11 +1384,18 @@ export const DescriptionBody = memo(function DescriptionBody({
             datedFrom={datedFrom}
             place={place}
             saves={editing.saves}
+            waiting={editing.waiting}
             onShowHistory={onShowHistory}
             onPreloadHistory={onPreloadHistory}
             comments={commentsHere}
           />
-          <ChangedLine looks={looks} marks={marks} />
+          <DescriptionHistoryKeys
+            editable={editable}
+            shown={shown}
+            editing={editing}
+            scroller={scroller}
+          />
+          <ChangedLine taskId={task.id} looks={looks} marks={marks} />
           <Fragment key={HEAD_KEY}>{head?.(room)}</Fragment>
           <DocumentRule />
           {intro}

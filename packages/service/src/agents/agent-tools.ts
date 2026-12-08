@@ -157,6 +157,7 @@ import {
   forwardedImages,
   type ImageForwarder,
 } from "./coder-host/forwarded-images.js";
+import { fromMessageOf } from "./coder-host/from-message.js";
 import { agentPublishedUnwritten } from "./coder-host/published.js";
 import { callEntry, lineWords, senderName } from "./coder-host/replay.js";
 import type { SummaryModelOf } from "./coder-host/replay-summary.js";
@@ -788,6 +789,14 @@ const START_CHOICE_FIELDS = {
 
 export const MEMBER_START_CHOICE_FIELDS = START_CHOICE_FIELDS.named;
 
+export const FROM_MESSAGE_INPUT = Schema.optionalKey(
+  describeWire(
+    Schema.Trim,
+    "For a Manager, the id of the member's chat message this is done for, the id after " +
+      '"message" in that line\'s heading; left out, the latest member message your turn took.',
+  ),
+);
+
 const START_AGENT_INPUT = Schema.Struct({
   taskId: describeWire(
     TASK_REF_INPUT,
@@ -834,6 +843,7 @@ const START_AGENT_INPUT = Schema.Struct({
         `which is stopped; mode ${START_FROM_MODE.FORK} forks it at messageId, and it goes on.`,
     ),
   ),
+  fromMessage: FROM_MESSAGE_INPUT,
 });
 
 const readAgentRef = Schema.decodeUnknownResult(READ_AGENT_INPUT);
@@ -2429,6 +2439,8 @@ export function runStartAgent(
       const note =
         calling === undefined ? asked.success.note : startedByNote(calling, asked.success.note);
 
+      const fromMessage = yield* fromMessageOf(calling, asked.success.fromMessage);
+
       const started = yield* startAgent(Effect.succeed(agentSessions), userId, {
         ...place,
         idempotencyKey: call.clientKey,
@@ -2443,6 +2455,7 @@ export function runStartAgent(
         permissionMode,
         summaryModel: call.summaryModel,
         byTool: true,
+        fromMessage,
         ...(calling === undefined
           ? undefined
           : { noteHeading: START_NOTE_HEADING.AGENT, startedBy: calling }),

@@ -1,7 +1,7 @@
-import { appStateQuery, selectAppSettingsView } from "@repo/panel/use-app-state";
+import { selectAppSettingsView, useAppStateSlice } from "@repo/panel/use-app-state";
 import type { Theme } from "@repo/settings";
 import { wearTheme } from "@repo/ui/appearance";
-import { useQuery } from "@tanstack/react-query";
+
 import { useLayoutEffect } from "react";
 import { THEME_KEY, tintChrome } from "../theme-chrome";
 
@@ -18,7 +18,7 @@ function wearAccountTheme(theme: Theme, root = document.documentElement): () => 
 }
 
 export function WebAppearance(): null {
-  const theme = useQuery({ ...appStateQuery, select: selectAppSettingsView }).data?.theme;
+  const theme = useAppStateSlice(selectAppSettingsView)?.theme;
   useLayoutEffect(() => (theme === undefined ? undefined : wearAccountTheme(theme)), [theme]);
 
   return null;

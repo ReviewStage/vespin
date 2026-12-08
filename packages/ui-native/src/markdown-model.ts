@@ -304,7 +304,6 @@ const NO_NAMES = {
   agents: new Map(),
   agentModels: new Map(),
   pages: new Map(),
-  pagesTaskId: undefined,
   inboxItems: new Map(),
   people: new Map(),
   automations: new Map(),

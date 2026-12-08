@@ -407,6 +407,7 @@ it.effect(
 
       const pool = yield* entityPool({
         mintKey: () => "key",
+        replayedForMs: Number.POSITIVE_INFINITY,
         replayRefused: Effect.void,
         store: {
           rows: {
@@ -515,6 +516,54 @@ function variablesShown(
   // SAFETY: the host tells its held variables whole on their slice, each workspace's read under its id.
   return (isRecord(read) ? read.rows : undefined) as readonly AppWorkspaceVariable[] | undefined;
 }
+
+it.effect("two holders opening one workspace's variables cold read its kept copy once", () =>
+  Effect.gen(function* () {
+    const service = fakeService([]);
+    service.memberships = [PERSONAL, { ...ACME, role: WORKSPACE_ROLE.OWNER }];
+    const disk = new Map([["workspaceEnvironment", new Map([[ACME.id, JSON.stringify([])]])]]);
+    const reading = yield* Deferred.make<void>();
+    let loads = 0;
+
+    const keysOf = (read: string) => {
+      const keys = disk.get(read) ?? new Map<string, string>();
+      disk.set(read, keys);
+
+      return keys;
+    };
+
+    const held: HeldKeptStore = {
+      loaded: ({ read, key }) =>
+        Effect.andThen(
+          Effect.sync(() => loads++),
+          Effect.andThen(
+            Deferred.await(reading),
+            Effect.sync(() => disk.get(read)?.get(key)),
+          ),
+        ),
+      kept: ({ read, key }, json) => Effect.sync(() => void keysOf(read).set(key, json)),
+      forgotten: ({ read, key }) => Effect.sync(() => void disk.get(read)?.delete(key)),
+    };
+
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const { workspaces, settled } = yield* subject(service, { held });
+        const hold = workspaces.acts.WORKSPACE_ENVIRONMENT_FOLLOW.hold({ workspaceId: ACME.id });
+
+        const holders = yield* Effect.forkChild(
+          Effect.all([hold, hold], { concurrency: "unbounded" }),
+        );
+
+        yield* Effect.repeat(Effect.yieldNow, { times: 50 });
+        yield* Deferred.succeed(reading, undefined);
+        yield* Fiber.join(holders);
+        yield* settled;
+      }),
+    );
+
+    assert.equal(loads, 1);
+  }),
+);
 
 it.effect(
   "a save draws its variables at once, a secret's with no value, a refused one is taken back, and what is kept on the disk holds no value",

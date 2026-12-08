@@ -13,9 +13,9 @@ import {
   type PermissionStanding,
   SettingsSection,
 } from "@repo/ui";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { pressMutation } from "../act-mutations.js";
-import { appStateQuery, selectNotifications } from "../use-app-state.js";
+import { selectNotifications, useAppStateSlice } from "../use-app-state.js";
 import { ComputerUsePermissionRows } from "./computer-use-section.js";
 import { usePermissionArt } from "./permission-art.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
@@ -34,7 +34,7 @@ function microphoneStanding(status: MicrophoneStatus): PermissionStanding {
 
 function NotificationsRow(): React.JSX.Element {
   const art = usePermissionArt();
-  const status = useQuery({ ...appStateQuery, select: selectNotifications }).data?.status;
+  const status = useAppStateSlice(selectNotifications)?.status;
   const { mutate: askNotifications } = useMutation(pressMutation(ACT_KIND.NOTIFICATIONS_REQUEST));
 
   const { mutate: openNotificationSettings } = useMutation(

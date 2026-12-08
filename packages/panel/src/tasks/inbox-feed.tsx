@@ -1,31 +1,32 @@
+import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { ENTITY_KIND, type Entity } from "@repo/features/entity-kind";
 import { type HeldReminders, heldReminders } from "@repo/features/held-reminder-model";
-import { RESOLVE } from "@repo/features/inbox-ask-words";
 import type { InboxRow } from "@repo/features/inbox-digest";
 import { EMPTY_INBOX_DRAFT, type InboxDraft } from "@repo/features/inbox-draft";
 import {
   earlierRepliesWords,
   FEED_ENTRY,
-  FEED_HANDLING,
   FEED_NEED_WORDS,
   FEED_NOTHING_LAID,
   FEED_SECTION,
   FEED_SECTIONS_OPEN_AT_FIRST,
+  FEED_SETTLE,
   type FeedAgentFailed,
   type FeedEntry,
   type FeedFresh,
-  type FeedHandling,
   type FeedLaid,
   type FeedLaidOut,
   type FeedManagerThread,
   type FeedOrder,
   type FeedSection,
   type FeedSectionsOpen,
+  type FeedSettle,
   type FeedTaskThread,
   feedEntryHandled,
-  feedEntryHandling,
+  feedEntryMark,
   feedEntryRead,
+  feedEntryTitle,
   feedFresh,
   feedLay,
   feedNeedsYouCount,
@@ -53,7 +54,6 @@ import {
 import type { UndeliveredReply } from "@repo/features/inbox-undelivered";
 import {
   INBOX_MESSAGE_AUTHOR,
-  INBOX_STATUS,
   type InboxItem,
   type InboxMessage,
   inboxThreadWithOlder,
@@ -62,6 +62,7 @@ import {
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import {
   CHAT_ASK,
+  CHAT_ASK_QUIET,
   CHAT_THREAD_LINE,
   type ChatAskQuiet,
   type ChatAskResolve,
@@ -94,16 +95,16 @@ import {
 import {
   type NewLine,
   type NewLineHolds,
-  type NewLineMark,
   type NewLineMessage,
   newLineAt,
   newLineHolds,
   newLineOf,
+  splittingReadThrough,
 } from "@repo/features/new-line-model";
 import { READ_MARK, type ReadMark } from "@repo/features/read-mark";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { type ShownHolds, type ShownReply, shownHolds } from "@repo/features/shown-replies-model";
-import { TASK_STATUS, type TaskStatus } from "@repo/features/task-wire";
+import { SURFACE_KIND } from "@repo/features/surface-open";
 import { readFailedWords, readingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
@@ -131,6 +132,7 @@ import {
   Skeleton,
   SkeletonRegion,
   STATUS_TONE,
+  StandingMark,
   TEXT_BUTTON_TONE,
   TextButton,
   Tooltip,
@@ -153,7 +155,6 @@ import {
   inboxThreadTab,
   TAB_WORDS,
   type ThreadStripTab,
-  threadTab,
 } from "@repo/ui/tab-strip-model";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Store, useSelector } from "@tanstack/react-store";
@@ -173,7 +174,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import type { ActResult } from "../act.js";
+import { type ActResult, type Unreached, unreachedAs } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
@@ -181,6 +182,7 @@ import { entityMark } from "../entities/entity-mark.js";
 import { unreadShown } from "../failure-report.js";
 import { useFindOpen, useFindWait } from "../find-in-tab.js";
 import { managerChatQuery } from "../live-reads.js";
+import { useMutationCalls } from "../mutation-calls.js";
 import { centerWithin, topWithin } from "../scroll-within.js";
 import {
   useFailedAgents,
@@ -189,6 +191,8 @@ import {
   useTaskListRow,
 } from "../task-list-collections.js";
 import { showToast } from "../toast.js";
+import { toastChip } from "../toast-chip.js";
+import { pressTakeBack, type TakeBackWrite } from "../undo-stack.js";
 import { useWindowReturned } from "../use-page-visible.js";
 import { agentName } from "./agent-model.js";
 import { AgentPicturesProvider, useAgentPictureDoor } from "./agent-pictures.js";
@@ -238,15 +242,18 @@ import {
 import { type ChatPin, useChatPin } from "./manager-chat-pins.js";
 import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reactions.js";
 import { ManagerThreadBox, ManagerThreadTab, type ThreadOpening } from "./manager-chat-tab.js";
-import { THREAD_WORDS } from "./manager-chat-threads.js";
+import { THREAD_WORDS, useThreadDoors } from "./manager-chat-threads.js";
 import { useManagerFeedGroups } from "./manager-inbox-count.js";
 import {
   AgentPlaceMentions,
   HolderPlaceMentions,
   SharedMentionsProvider,
 } from "./task-mentions.js";
+import { useMessagesOpenSpan } from "./thread-rows.js";
 import type { AgentsControl } from "./use-agents.js";
 import { useFeedThreads } from "./use-feed-threads.js";
+import { useKeptThread } from "./use-inbox-items.js";
+import { type InboxOpenSlot, inboxOpenSlot, useInboxOpenSpan } from "./use-inbox-open-span.js";
 import { type InboxReadMarks, useInboxReadMarks, useReadOnOpen } from "./use-inbox-read-marks.js";
 import { useKnownNames } from "./use-known-names.js";
 import {
@@ -266,6 +273,8 @@ const FEED_WORDS = {
   READING: readingWords("your inbox"),
   MARK_REFUSED: "Couldn't mark the thread. Try again.",
   REMIND_REFUSED: "Couldn't set the thread's reminder. Try again.",
+  DONE_REFUSED: "Couldn't mark the thread done. Try again.",
+  UNDONE_REFUSED: "Couldn't reopen the thread. Try again.",
   OLDER_NOT_READ: readFailedWords("your earlier Manager threads"),
   EARLIER_MESSAGES: INBOX_EARLIER_WORDS.EARLIER_MESSAGES,
   READING_EARLIER: INBOX_EARLIER_WORDS.READING_EARLIER,
@@ -309,7 +318,63 @@ interface FeedActs {
     readonly until: number | null;
     readonly messageId?: string;
   }) => void;
+  readonly doneThread: (press: ThreadDonePress) => void;
 }
+
+interface ThreadDonePress {
+  readonly agentId: string;
+  readonly thread: string;
+  readonly title: string;
+}
+
+type DoneThreadAnswer =
+  | ActResult<typeof ACT_KIND.AGENTS_DONE_THREAD>
+  | Unreached<typeof AGENT_CALL_FAILURE.UNANSWERED>;
+
+const doneUnreached = unreachedAs(AGENT_CALL_FAILURE.UNANSWERED);
+
+const doneAnswers = new WeakMap<ThreadDonePress, Promise<DoneThreadAnswer>>();
+
+interface DoneThreadDoors {
+  readonly done: (input: {
+    readonly agentId: string;
+    readonly thread: string;
+    readonly done: boolean;
+  }) => Promise<ActResult<typeof ACT_KIND.AGENTS_DONE_THREAD>>;
+}
+
+function doneRefusal(words: string, answer: DoneThreadAnswer) {
+  return "failure" in answer
+    ? { words, failure: { surface: FAILURE_SURFACE.ACT, cause: answer } }
+    : undefined;
+}
+
+const DONE_WRITE = {
+  words: () => FEED_WORDS.MARKED_DONE,
+  chip: ({ title }) => toastChip(ENTITY_KIND.INBOX_ITEM, title),
+  unmasked: () => true,
+  act: ({ done }, press) => {
+    const answered = done({ agentId: press.agentId, thread: press.thread, done: true }).catch(
+      doneUnreached,
+    );
+
+    doneAnswers.set(press, answered);
+
+    return answered;
+  },
+  undo: ({ done }, press) =>
+    (doneAnswers.get(press) ?? Promise.resolve(undefined)).then((answer) =>
+      answer !== undefined && "failure" in answer
+        ? answer
+        : done({ agentId: press.agentId, thread: press.thread, done: false }).catch(doneUnreached),
+    ),
+  refused: (_, answer) => {
+    const refusal = doneRefusal(FEED_WORDS.DONE_REFUSED, answer);
+
+    return refusal === undefined ? undefined : { ...refusal, whole: true };
+  },
+  unheld: (_, answer) => doneRefusal(FEED_WORDS.UNDONE_REFUSED, answer),
+} satisfies TakeBackWrite<DoneThreadDoors, ThreadDonePress, DoneThreadAnswer, DoneThreadAnswer>;
 
 type ThreadWriteAnswer =
   | ActResult<typeof ACT_KIND.AGENTS_MARK_READ>
@@ -343,6 +408,7 @@ function useFeedActs(marks: InboxReadMarks): FeedActs {
   });
 
   const { mutate: remind } = useMutation(actMutation(ACT_KIND.AGENTS_INBOX_REMIND));
+  const { mutateAsync: done } = useMutationCalls(actMutation(ACT_KIND.AGENTS_DONE_THREAD));
 
   return useMemo(
     () => ({
@@ -350,8 +416,9 @@ function useFeedActs(marks: InboxReadMarks): FeedActs {
       markAgent: (input) => markAgent(input),
       letGo: (itemId, dueAt) => remind({ itemId, until: null, dueAt }),
       remindThread: (input) => remindThread(input),
+      doneThread: (press) => void pressTakeBack(DONE_WRITE, { done }, press),
     }),
-    [marks, markAgent, remind, remindThread],
+    [marks, markAgent, remind, remindThread, done],
   );
 }
 
@@ -581,11 +648,12 @@ function useShownReplies<Reply extends ShownReply>(
     : feed.shown(key, ready, replies, { count: LATEST_REPLIES, partial });
 }
 
-function useNewLine(key: string, ready: boolean, fresh: NewLine): NewLine {
+function useNewLine(key: string, ready: boolean, fresh: NewLine) {
   const feed = useContext(NewLinesContext);
   const [own] = useState(newLineHolds);
+  const holds = feed ?? own;
 
-  return (feed ?? own).line(key, ready, fresh);
+  return { line: holds.line(key, ready, fresh), move: (line: NewLine) => holds.move(key, line) };
 }
 
 function useItemPlace(holder: InboxAnyHolder, tasks: TasksControl): string {
@@ -664,7 +732,7 @@ function ItemMessage({
   images: InboxImageReads;
   under?: ReactNode;
   onView: (() => void) | undefined;
-  onMarkUnread: () => void;
+  onMarkUnread: (message: InboxMessage) => void;
   reminding: (messageId: string) => MessageReminding;
   continues: boolean;
   settled: SettledSaid | undefined;
@@ -694,7 +762,7 @@ function ItemMessage({
       images={images}
       under={under}
       onView={onView}
-      onMarkUnread={onMarkUnread}
+      onMarkUnread={() => onMarkUnread(line.message)}
       continues={continues}
       settled={settled}
       {...reminding(line.message.id)}
@@ -720,14 +788,6 @@ interface CardDoors {
   readonly resolve: InboxResolver;
   readonly onViewThread: ((viewed: ViewedThread) => void) | undefined;
 }
-
-const HANDLING_MARK = {
-  [FEED_HANDLING.NEEDS_YOU]: TASK_STATUS.TODO,
-  [FEED_HANDLING.WAITING]: TASK_STATUS.IN_PROGRESS,
-  [FEED_HANDLING.OPEN]: TASK_STATUS.TODO,
-  [FEED_HANDLING.HANDLED]: TASK_STATUS.DONE,
-  [FEED_HANDLING.WITHDRAWN]: TASK_STATUS.CANCELED,
-} as const satisfies Record<FeedHandling, TaskStatus>;
 
 interface CardFolds {
   readonly chosen: Store<ReadonlyMap<string, boolean>>;
@@ -755,19 +815,35 @@ function cardFolds(): CardFolds {
 
 function settleEntry(
   entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
+  settle: FeedSettle<InboxRow> | undefined,
   acts: FeedActs,
   resolve: InboxResolver,
 ): void {
-  const open = resolvedItems(entry).filter((item) => item.status === INBOX_STATUS.OPEN);
-  const closing = new Set(open.map((item) => item.id));
+  if (settle === undefined) {
+    readEntry(entry, acts);
+
+    return;
+  }
+
+  if (settle.kind === FEED_SETTLE.MARK_DONE) {
+    if (entry.kind !== FEED_ENTRY.MANAGER_THREAD) return;
+    readEntry(entry, acts);
+    acts.doneThread({
+      agentId: entry.thread.agentId,
+      thread: entry.thread.rootId,
+      title: feedEntryTitle(entry) ?? "",
+    });
+
+    return;
+  }
+
+  const closing = new Set(settle.items.map((item) => item.id));
 
   if (entry.kind === FEED_ENTRY.MANAGER_THREAD) {
     readEntry({ ...entry, asks: entry.asks.filter(({ item }) => !closing.has(item.id)) }, acts);
-  } else if (open.length === 0) {
-    readEntry(entry, acts);
   }
 
-  if (open.length > 0) resolve(open);
+  resolve(settle.items, settle.words);
 }
 
 interface CardStanding {
@@ -783,14 +859,14 @@ function useCardStanding(
   const place = useContext(CardFoldsContext);
   const chosen = useSelector(place?.folds.chosen ?? NO_CHOSEN_FOLDS, (held) => held.get(entry.key));
   const open = chosen ?? place?.openAtFirst ?? true;
-  const handling = feedEntryHandling(entry, tasks.me, now);
+  const mark = feedEntryMark(entry, tasks.me, now);
 
-  if (handling === undefined) return {};
-  const status = HANDLING_MARK[handling.handling];
+  if (mark === undefined) return {};
+  const { status, label, settled, settle } = mark;
 
-  if ("settled" in handling) {
+  if (settled !== undefined) {
     return {
-      standing: { status, label: handling.settled, settled: handling.settled },
+      standing: { status, label, settled },
       fold:
         place === undefined
           ? undefined
@@ -801,9 +877,9 @@ function useCardStanding(
   return {
     standing: {
       status,
-      label: RESOLVE,
+      label,
       press: {
-        onPress: () => settleEntry(entry, acts, resolve),
+        onPress: () => settleEntry(entry, settle, acts, resolve),
         command: APP_COMMAND.RESOLVE,
       },
     },
@@ -811,9 +887,8 @@ function useCardStanding(
 }
 
 export interface ViewedThread {
-  readonly tab: InboxThreadStripTab | ThreadStripTab;
+  readonly tab: InboxThreadStripTab;
   readonly unread: boolean;
-  readonly mark?: NewLineMark | undefined;
 }
 
 function itemInboxInput(
@@ -1054,15 +1129,15 @@ function TaskThreadBody({
 
   const sentOn = inbox?.sentOn;
 
-  const item = useMemo(() => {
-    const picked = newerItem(held, whole);
+  const picked = useKeptThread(newerItem(held, whole));
 
-    return picked === undefined || sentOn === undefined ? picked : sentOn(picked);
-  }, [held, whole, sentOn]);
+  const item = useMemo(
+    () => (picked === undefined || sentOn === undefined ? picked : sentOn(picked)),
+    [picked, sentOn],
+  );
 
   const [earlierOpen, openEarlier] = useEarlierOpen(row.id, allReplies);
   const scope = useRef<HTMLDivElement>(null);
-  const markUnread = () => void marks.onMark(row, true);
   const carried = item?.thread ?? NO_MESSAGES;
   const older = useThreadOlder(item?.id, holderWorkspaceId(holder), carried);
 
@@ -1118,7 +1193,13 @@ function TaskThreadBody({
     for (const event of quiet ?? []) {
       if (event.note !== undefined && withdrawNotes.has(event.note.id)) continue;
 
-      const stands = drawnThread.findLast((each) => each.createdAt <= event.at) ?? drawnThread[0];
+      const asked =
+        event.kind === CHAT_ASK_QUIET.REPLACED
+          ? drawnThread.find((each) => each.id === event.key)
+          : undefined;
+
+      const stands =
+        asked ?? drawnThread.findLast((each) => each.createdAt <= event.at) ?? drawnThread[0];
 
       if (stands !== undefined) after.set(stands.id, [...(after.get(stands.id) ?? []), event]);
     }
@@ -1143,22 +1224,59 @@ function TaskThreadBody({
     ]);
   }, [drawnThread, skipped, resolvedAfter]);
 
-  const line = useNewLine(
+  const lineRoot = root === undefined ? undefined : itemLineMessage(root, readerId);
+  const lineReplies = replies.map((each) => itemLineMessage(each, readerId));
+
+  const { line, move: moveLine } = useNewLine(
     row.id,
     item !== undefined && boxed,
     newLineOf({
-      root: root === undefined ? undefined : itemLineMessage(root, readerId),
-      replies: replies.map((each) => itemLineMessage(each, readerId)),
+      root: lineRoot,
+      replies: lineReplies,
       unread,
+      readThrough: splittingReadThrough(
+        lineRoot === undefined ? lineReplies : [lineRoot, ...lineReplies],
+        item?.readThrough,
+      ),
     }),
   );
 
   const fresh = useFreshReplies(row.id);
+  const [markedLine, setMarkedLine] = useState<{ readonly line: NewLine } | undefined>(undefined);
+
+  const marking = useRef<
+    { unmarked: NewLine; accepted: { readonly line: NewLine } | undefined } | undefined
+  >(undefined);
+
+  const picks = useRef(0);
 
   const newAt = newLineAt(
     shown.map((each) => itemLineMessage(each, readerId)),
-    fresh?.first ?? line,
+    markedLine === undefined ? (fresh?.first ?? line) : markedLine.line,
   );
+
+  const markUnreadFrom = (message: InboxMessage) => {
+    const moved = message.id === root?.id ? null : { id: message.id, at: message.createdAt };
+    marking.current ??= { unmarked: line, accepted: undefined };
+    const standing = marking.current;
+    picks.current += 1;
+    const pick = picks.current;
+    moveLine(moved);
+    setMarkedLine({ line: moved });
+    void marks
+      .onMarkUnreadFrom(row, { messageId: message.id, sentAt: message.createdAt })
+      .then((kept) => {
+        if (kept.kept) {
+          standing.accepted = { line: moved };
+
+          return;
+        }
+
+        if (pick !== picks.current) return;
+        moveLine(standing.accepted === undefined ? standing.unmarked : standing.accepted.line);
+        setMarkedLine(standing.accepted);
+      });
+  };
 
   const newId = newAt === undefined ? undefined : shown[newAt]?.id;
   const ask = item === undefined ? undefined : chatAskOf(item, readerId);
@@ -1229,7 +1347,7 @@ function TaskThreadBody({
         images={images}
         under={line.kind === ITEM_LINE.HELD && line.message.id === askedAt ? askUnder : undefined}
         onView={onView}
-        onMarkUnread={markUnread}
+        onMarkUnread={markUnreadFrom}
         continues={continuing.has(key)}
         settled={
           line.kind === ITEM_LINE.HELD && withdrawNotes.has(line.message.id)
@@ -1349,6 +1467,7 @@ function TaskThreadCard({
     <FeedCard
       current={current}
       place={place}
+      title={feedEntryTitle(entry)}
       glyph={<PlaceMark entity={holderEntity(holder, entry.item.agentId)} name={place} />}
       onOpenPlace={openPlace}
       unread={entry.unread}
@@ -1680,7 +1799,7 @@ function ManagerThreadCard({
   near: boolean;
   pinned?: CardPinned | undefined;
 }): React.JSX.Element {
-  const { tasks, agents, acts, onViewThread } = doors;
+  const { tasks, agents, acts } = doors;
   const readerId = tasks.me;
   const now = useMinute();
   const current = useCurrentCard(entry.key);
@@ -1723,11 +1842,13 @@ function ManagerThreadCard({
   const drafted: ItemDrafted =
     asks === undefined ? undefined : (item) => holdsDraft(asks.inbox.draftOf(item));
 
+  const opener = useThreadDoors();
+
   const viewThread = () => {
-    if (onViewThread !== undefined) {
-      onViewThread({
-        tab: threadTab(thread.rootId, thread.agentId),
-        unread: entry.unread,
+    if (opener !== undefined) {
+      opener.onOpen({
+        agentId: thread.agentId,
+        root: thread.rootId,
         mark: { unread: thread.unread, readThrough: thread.readThrough },
       });
       readEntry(entry, acts, drafted);
@@ -1758,7 +1879,7 @@ function ManagerThreadCard({
 
   const replied = thread.replies.map((each) => threadLineMessage(each, readerId));
 
-  const newLine = useNewLine(
+  const { line: newLine } = useNewLine(
     entry.key,
     near,
     newLineOf({
@@ -1906,6 +2027,7 @@ function ManagerThreadCard({
     <FeedCard
       current={current}
       place={place}
+      title={feedEntryTitle(entry)}
       glyph={
         <PlaceMark entity={{ kind: ENTITY_KIND.AGENT, agentId: thread.agentId }} name={place} />
       }
@@ -2451,21 +2573,6 @@ function unreadEntry(
   }
 }
 
-function resolvedItems(
-  entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
-): readonly InboxRow[] {
-  switch (entry.kind) {
-    case FEED_ENTRY.TASK_THREAD:
-      return [entry.item];
-    case FEED_ENTRY.MANAGER_THREAD:
-      return entry.asks.map(({ item }) => item);
-    case FEED_ENTRY.AGENT_FAILED:
-      return [];
-    default:
-      return absurd(entry);
-  }
-}
-
 interface FeedTriage {
   readonly current: CurrentCard;
   readonly sheet: boolean;
@@ -2473,6 +2580,7 @@ interface FeedTriage {
 }
 
 function useFeedTriage({
+  readerId,
   cards,
   lines,
   frame,
@@ -2483,6 +2591,7 @@ function useFeedTriage({
   folds,
   onFeedKeys,
 }: {
+  readerId: string | undefined;
   cards: readonly FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>[];
   lines: React.RefObject<HTMLDivElement | null>;
   frame: React.RefObject<HTMLDivElement | null>;
@@ -2518,7 +2627,7 @@ function useFeedTriage({
   };
 
   const resolveStoodOn = (entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>) => {
-    settleEntry(entry, acts, resolve);
+    settleEntry(entry, feedEntryMark(entry, readerId, Date.now())?.settle, acts, resolve);
     standOn((cards[at + 1] ?? cards[at - 1])?.key);
   };
 
@@ -2707,11 +2816,25 @@ export function InboxFeed(props: InboxFeedProps): React.JSX.Element {
     <Fragment key={props.tasks.me}>
       <Fragment key={holderId}>
         <Fragment key={openings}>
-          <OpenedFeed key={layings} {...props} session={session} onLayAfresh={layAfresh} />
+          <InboxOpening {...props} layings={layings} session={session} onLayAfresh={layAfresh} />
         </Fragment>
       </Fragment>
     </Fragment>
   );
+}
+
+type OpenedFeedProps = InboxFeedProps & {
+  session: FeedSession;
+  onLayAfresh: (laid: FeedLaid, kept?: KeptPlace) => void;
+};
+
+function InboxOpening({
+  layings,
+  ...props
+}: OpenedFeedProps & { layings: number }): React.JSX.Element {
+  const [slot] = useState(inboxOpenSlot);
+
+  return <OpenedFeed key={layings} {...props} openSlot={slot} />;
 }
 
 function OpenedFeed({
@@ -2733,10 +2856,8 @@ function OpenedFeed({
   onFeedKeys,
   session,
   onLayAfresh,
-}: InboxFeedProps & {
-  session: FeedSession;
-  onLayAfresh: (laid: FeedLaid, kept?: KeptPlace) => void;
-}): React.JSX.Element {
+  openSlot,
+}: OpenedFeedProps & { openSlot: InboxOpenSlot }): React.JSX.Element {
   const now = useMinute();
   const readerId = tasks.me;
 
@@ -2745,7 +2866,20 @@ function OpenedFeed({
     pending: threadsPending,
     older: olderThreads,
     olderFailed,
+    fromDevice: threadsFromDevice,
+    heldSome: threadsHeldSome,
+    heldNewest: threadsHeldNewest,
   } = useFeedThreads(readerId, workspaceId);
+
+  useMessagesOpenSpan({
+    shown,
+    subject: readerId ?? "",
+    kind: SURFACE_KIND.THREADS,
+    switched: threadsFromDevice,
+    heldSome: threadsHeldSome,
+    heldNewest: threadsHeldNewest,
+    rows: threads.length,
+  });
 
   const allFailed = useFailedAgents();
   const acts = useFeedActs(marks);
@@ -2777,9 +2911,9 @@ function OpenedFeed({
   );
 
   useLayoutEffect(() => {
+    if (!landed) return;
     session.order = ordered.order;
-
-    if (landed) session.laid = laidOut.laid;
+    session.laid = laidOut.laid;
   });
 
   const [sectionsOpen, setSectionsOpen] = useState(FEED_SECTIONS_OPEN_AT_FIRST);
@@ -2835,6 +2969,16 @@ function OpenedFeed({
   if (reach > paged) setPaged(reach);
   const drawn = cards.slice(0, Math.max(paged, reach));
   const nextPage = useCallback(() => setPaged((count) => count + FEED_PAGE), []);
+  const waiting = !landed && ordered.entries.length === 0;
+
+  useInboxOpenSpan({
+    slot: openSlot,
+    shown,
+    landed,
+    waiting,
+    rows: drawn.length,
+    subject: managerId ?? workspaceId ?? readerId ?? "",
+  });
 
   const resolve = useInboxResolver();
   const [folds] = useState(cardFolds);
@@ -2984,6 +3128,7 @@ function OpenedFeed({
   });
 
   const triage = useFeedTriage({
+    readerId,
     cards,
     lines: stream,
     frame: feedFrame,
@@ -3038,8 +3183,6 @@ function OpenedFeed({
 
     return letGo;
   }, [landed, focusKey]);
-
-  const waiting = !landed && ordered.entries.length === 0;
 
   const olderReach =
     landed && olderThreads !== undefined && !olderFailed ? (
@@ -3176,7 +3319,7 @@ export function ManagerInboxFeed({
   focus?: string | undefined;
   keysAside: boolean;
   onFeedKeys: () => void;
-  inbox: Pick<HeldTaskInboxControl, "board" | "reading">;
+  inbox: Pick<HeldTaskInboxControl, "board" | "reading" | "failed" | "onRetry">;
   holder: InboxAnyHolder;
   managerId: string;
   workspaceId: string;
@@ -3200,6 +3343,8 @@ export function ManagerInboxFeed({
       whole={whole}
       marks={marks}
       reading={inbox.reading}
+      failed={inbox.failed}
+      onRetry={inbox.onRetry}
       shown={shown}
       managerId={managerId}
       focus={focus}
@@ -3272,5 +3417,102 @@ export function PinnedThreadCards({
         />
       ))}
     </FeedCards>
+  );
+}
+
+const THREAD_PANE = "[data-thread-pane]";
+
+function entryRoot(entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>): string | undefined {
+  switch (entry.kind) {
+    case FEED_ENTRY.TASK_THREAD:
+      return chatAskMessage(entry.item);
+    case FEED_ENTRY.MANAGER_THREAD:
+      return entry.thread.rootId;
+    case FEED_ENTRY.AGENT_FAILED:
+      return undefined;
+  }
+}
+
+function paneHoldsFocus(mark: HTMLElement | null): boolean {
+  const pane = mark?.closest(THREAD_PANE);
+  const focused = document.activeElement;
+
+  return pane != null && focused !== null && pane.contains(focused);
+}
+
+function EntryStanding({
+  entry,
+  doors,
+  keys,
+}: {
+  entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>;
+  doors: CardDoors;
+  keys: boolean;
+}): React.JSX.Element | null {
+  const mark = useRef<HTMLSpanElement>(null);
+  const { standing } = useCardStanding(entry, doors);
+  const press = standing?.press?.onPress;
+  const holds = () => paneHoldsFocus(mark.current);
+
+  useAppCommand(
+    APP_COMMAND.RESOLVE,
+    keys && press !== undefined ? () => (holds() ? press() : undefined) : undefined,
+    holds,
+  );
+
+  return standing === undefined ? null : (
+    <span ref={mark} className="contents">
+      <StandingMark standing={standing} />
+    </span>
+  );
+}
+
+export function ThreadStanding({
+  tasks,
+  agents,
+  inbox,
+  holder,
+  managerId,
+  workspaceId,
+  root,
+  keys,
+}: {
+  tasks: TasksControl;
+  agents: AgentsControl;
+  inbox: Pick<HeldTaskInboxControl, "board">;
+  holder: InboxAnyHolder;
+  managerId: string;
+  workspaceId: string;
+  root: string;
+  keys: boolean;
+}): React.JSX.Element | null {
+  const readerId = tasks.me;
+  const now = useMinute();
+  const marks = useInboxReadMarks({ workspaceId, readerId });
+  const acts = useFeedActs(marks);
+  const resolve = useInboxResolver();
+  const { threads } = useFeedThreads(readerId, workspaceId);
+  const groups = useManagerFeedGroups(holder, inbox.board.open, inbox.board.settled);
+
+  const entry = useMemo(
+    () =>
+      inboxFeedEntries({
+        groups,
+        threads,
+        agents: NO_FAILED_AGENTS,
+        readerId,
+        now,
+        managerId,
+      }).find((each) => entryRoot(each) === root),
+    [threads, groups, readerId, now, managerId, root],
+  );
+
+  const doors: CardDoors = useMemo(
+    () => ({ tasks, agents, acts, resolve, onViewThread: undefined }),
+    [tasks, agents, acts, resolve],
+  );
+
+  return entry === undefined ? null : (
+    <EntryStanding key={entry.key} entry={entry} doors={doors} keys={keys} />
   );
 }

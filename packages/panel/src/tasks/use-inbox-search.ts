@@ -4,20 +4,20 @@ import {
   type InboxGroup,
   type InboxListed,
   inboxGroups,
-  inboxSearchWordsOf,
   needsYou,
 } from "@repo/features/inbox-list-model";
 import { INBOX_SEARCH_PLACE } from "@repo/features/inbox-service-search";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import type { TaskSummary } from "@repo/features/task-wire";
 import type { AppInboxTaskHolding } from "@repo/host/app-state";
-import { inboxHoldingsWithOlder } from "@repo/host/app-state-reads";
+import { inboxHoldingsWithOlder, inboxOlderItem } from "@repo/host/app-state-reads";
 import { useMemo } from "react";
 import { useTaskListRows } from "../task-list-collections.js";
 import { wholeInboxItems } from "./inbox-whole-items.js";
 import { NO_HOLDINGS, taskHoldings, useHolderInboxItems } from "./use-holder-inbox-items.js";
 import { useInboxServiceSearch } from "./use-inbox-service-search.js";
 import { useListedInbox } from "./use-inbox-slices.js";
+import { searchWordsOf, useKeptSearchWords } from "./use-kept-search-words.js";
 import { useTasklessInboxGroups } from "./use-taskless-inbox-groups.js";
 import type { TasksControl } from "./use-tasks-tab.js";
 
@@ -93,11 +93,15 @@ export function useInboxSearch(tasks: TasksControl, asked: boolean, query: strin
     [found, read.items, held],
   );
 
+  const kept = useKeptSearchWords(query, asked);
+
   const wordsOf = useMemo(() => {
     const whole = wholeInboxItems(withFound?.read ?? read.items, tasklessWhole);
 
-    return inboxSearchWordsOf((itemId) => whole.get(itemId));
-  }, [withFound, read.items, tasklessWhole]);
+    return searchWordsOf(kept, (itemId) =>
+      kept === undefined ? whole.get(itemId) : (inboxOlderItem(found, itemId) ?? whole.get(itemId)),
+    );
+  }, [kept, found, withFound, read.items, tasklessWhole]);
 
   const items = useMemo(() => {
     if (!asked) return searchOrder([], tasks.me);

@@ -8,6 +8,10 @@ appId: dev.vespin.ios
     visible: "Sign in to Vespin"
     timeout: 30000
 - tapOn: "Continue with GitHub"
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
     visible: "Know when an agent needs you"
     timeout: 30000

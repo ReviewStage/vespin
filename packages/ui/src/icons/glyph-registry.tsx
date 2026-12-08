@@ -61,6 +61,7 @@ import {
   PhoneOff,
   Pin,
   PinOff,
+  Replace,
   RotateCcw,
   Server,
   ShieldUser,
@@ -184,6 +185,7 @@ export const GLYPH = {
   RESOLVED: CircleCheckIcon,
   FAILED: AlertIcon,
   WITHDRAWN: lucideGlyph(CircleArrowOutUpLeft),
+  REPLACED: lucideGlyph(Replace),
 
   ADD: PlusIcon,
   CLOSE: CloseIcon,

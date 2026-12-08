@@ -18,6 +18,7 @@ import {
   personPage,
   personPageEmpty,
   personRef,
+  personRows,
 } from "@repo/features/person-page-model";
 import {
   PERSON_PAGE_WORDS,
@@ -25,7 +26,6 @@ import {
   personWords,
 } from "@repo/features/person-page-words";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { ASSIGNED_TO } from "@repo/features/task-list-model";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { type Noun, readingWords, TERM } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
@@ -57,7 +57,6 @@ import {
   NoteLine,
   NotFound,
   PAGE_FRAME,
-  ShowMoreRow,
   STATUS_TONE,
   Stack,
   TEXT_ELEMENT,
@@ -84,7 +83,7 @@ import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { changesTab } from "@repo/ui/tab-strip-model";
 import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ChartColumnIcon, ListFilterIcon, MailIcon, UsersIcon } from "lucide-react";
+import { ChartColumnIcon, MailIcon, UsersIcon } from "lucide-react";
 import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { ACTOR_SIZE, ActorMark, YouBadge } from "../actor-ref.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
@@ -97,7 +96,6 @@ import {
   personMachinesQuery,
   personMachinesRetryMutation,
   personPageQuery,
-  personPageRetryMutation,
   useHeld,
 } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
@@ -110,7 +108,7 @@ import { MemberActivity } from "../settings/usage-activity.js";
 import { MemberUsage } from "../settings/usage-overview.js";
 import { useShortcutTargetsOf } from "../shortcut-target.js";
 import { usePhoneRoom } from "../stage-room.js";
-import { useSteadyDoor, useSteadyList } from "../steady-door.js";
+import { useSteadyList } from "../steady-door.js";
 import { useTaskListCollections, useTaskListRow, useTasksAbout } from "../task-list-collections.js";
 import { AgentCard, listedRowSubject } from "../tasks/agent-ref.js";
 import { AUTOMATIONS_PAGE } from "../tasks/automations-place.js";
@@ -133,7 +131,6 @@ import { AGENT_ROW_CELLS, AGENT_ROW_LOOK, AgentListRow } from "./agent-list-row.
 import { useAgentsSelection } from "./agents-selection.js";
 import { AutomationListRow } from "./automation-list-row.js";
 import { ManagerRow } from "./manager-row.js";
-
 import {
   PERSON_SECTION_FOLD,
   PersonBody,
@@ -150,9 +147,9 @@ import {
 import type { TaskHeadBack } from "./phone-head.js";
 import { PhoneBack, PhoneHead, phoneBar, phoneFindGroups } from "./phone-head.js";
 import { RecentTasks, RecentTasksSkeleton } from "./recent-tasks.js";
-import { useTaskListView } from "./task-list-view.js";
 import type { ChosenRows } from "./tasks-selection.js";
 import { useAutomations } from "./use-automations.js";
+import { usePersonOpenSpan } from "./use-person-open-span.js";
 
 function headLine(person: Actor): ReactNode {
   if (person.kind === ACTOR_KIND.PERSON) {
@@ -455,15 +452,11 @@ function PersonActions({
   tasks,
   userId,
   person,
-  shared,
-  onShowTasks,
   phone = false,
 }: {
   tasks: TasksControl;
   userId: string;
   person: Actor;
-  shared: boolean;
-  onShowTasks: () => void;
   phone?: boolean;
 }): React.JSX.Element {
   const openSettings = useOpenSettings();
@@ -472,7 +465,6 @@ function PersonActions({
   useShortcutTargetsOf(APP_COMMAND.COPY_LINK);
   const menu = useMenu(tasks.shown);
   const member = person.kind === ACTOR_KIND.PERSON ? person : undefined;
-  const you = member?.you === true;
   const { workspace } = tasks;
 
   const manages =
@@ -483,8 +475,6 @@ function PersonActions({
 
   const link =
     slug === undefined ? undefined : linkOf({ kind: LINK_DESTINATION.PERSON, userId }, slug);
-
-  const showTasks = personWords(PERSON_SECTION_WORDS.SHOW_TASKS, you);
 
   const copies = [
     ...(link === undefined ? [] : linkItems(copy, link)),
@@ -501,9 +491,6 @@ function PersonActions({
 
   const actions: MenuAction[][] = [
     ...(copies.length === 0 ? [] : [copies]),
-    ...(phone && shared
-      ? [[{ label: showTasks, icon: <ListFilterIcon />, onSelect: onShowTasks }]]
-      : []),
     ...(workspace === undefined || !manages
       ? []
       : [
@@ -524,11 +511,6 @@ function PersonActions({
 
   return (
     <>
-      {shared && !phone ? (
-        <Button variant={BUTTON_VARIANT.QUIET} icon={<ListFilterIcon />} onClick={onShowTasks}>
-          {showTasks}
-        </Button>
-      ) : null}
       {actions.length === 0 && !phone ? null : (
         <>
           <MoreButton thing={PERSON} {...menu.trigger()} />
@@ -850,14 +832,12 @@ const PersonTasks = memo(function PersonTasks({
   count,
   tasks,
   unread,
-  onShowAll,
 }: {
   title: string;
   listed: readonly TaskSummary[];
   count: number;
   tasks: TasksControl;
   unread: (task: TaskSummary) => boolean;
-  onShowAll?: (() => void) | undefined;
 }): React.JSX.Element | null {
   if (listed.length === 0) return null;
 
@@ -869,12 +849,7 @@ const PersonTasks = memo(function PersonTasks({
       noun={TERM.TASK}
       fold={PERSON_SECTION_FOLD}
     >
-      <Stack gap={GAP.TIGHT}>
-        <PersonTaskRows title={title} listed={listed} tasks={tasks} unread={unread} />
-        {onShowAll === undefined ? null : (
-          <ShowMoreRow more={count - PERSON_TASKS_SHOWN} shown={false} onToggle={onShowAll} />
-        )}
-      </Stack>
+      <PersonTaskRows title={title} listed={listed} tasks={tasks} unread={unread} />
     </PersonSectionFrame>
   );
 });
@@ -904,43 +879,6 @@ function PersonTaskRows({
       />
     </ReplayMask>
   );
-}
-
-function sameCounts(one: PersonCounts, other: PersonCounts): boolean {
-  return (
-    one.assigned === other.assigned && one.created === other.created && one.agents === other.agents
-  );
-}
-
-function usePersonPageAskedAgain(
-  workspaceId: string | undefined,
-  personId: string,
-  held: PersonCounts,
-): void {
-  const { mutate: askAgain } = useMutation(personPageRetryMutation());
-
-  const seen = useRef<{ workspaceId: string; personId: string; held: PersonCounts } | undefined>(
-    undefined,
-  );
-
-  useEffect(() => {
-    if (workspaceId === undefined) {
-      seen.current = undefined;
-
-      return;
-    }
-
-    const before = seen.current;
-    seen.current = { workspaceId, personId, held };
-
-    const moved =
-      before !== undefined &&
-      before.workspaceId === workspaceId &&
-      before.personId === personId &&
-      !sameCounts(before.held, held);
-
-    if (moved) askAgain({ workspaceId, personId });
-  }, [workspaceId, personId, held, askAgain]);
 }
 
 function heldCounted(
@@ -985,15 +923,6 @@ function PersonColumn({
   const listedPullRequests = useListedAgentPullRequests(tasks.agentsCarried);
   const ref = personRef(userId, listed, liveAgents) ?? member ?? known ?? left;
   const person = personActor(ref, members, readerId, former);
-  const taskView = useTaskListView(tasks.workspace?.id, staged);
-  const memberCount = tasks.workspace?.memberCount;
-  const shared = memberCount === undefined ? (members?.length ?? 0) > 1 : memberCount > 1;
-
-  const showTasks = useSteadyDoor(() =>
-    taskView.onAssignedTo(
-      userId === tasks.me ? { kind: ASSIGNED_TO.ME } : { kind: ASSIGNED_TO.MEMBER, userId },
-    ),
-  );
 
   const workspaceId = tasks.workspace?.id;
 
@@ -1009,8 +938,23 @@ function PersonColumn({
   const created = useSteadyList(page.created);
   const held = personHeld(page);
 
+  const unnamed = person.kind === ACTOR_KIND.SOMEONE && person.reason === SOMEONE_REASON.UNNAMED;
+  const notFound = unnamed && members !== undefined && former !== undefined;
+  const tasksShown = tasks.listRead || !personPageEmpty(page);
+
+  usePersonOpenSpan({
+    userId,
+    shown: tasks.shown,
+    named: !unnamed,
+    listed: tasksShown,
+    missing: notFound || (refused && unnamed),
+    listFailed: tasks.listFailed,
+    standing: tasks.listStanding,
+    kept: tasks.listKept,
+    rows: personRows(page),
+  });
+
   const counts = personCounts(page, heldCounted(heldValue(heldPage), held));
-  usePersonPageAskedAgain(workspaceId, userId, held);
 
   const pullRequests = useMemo(
     () => new Map((listedPullRequests ?? []).map((each) => [each.agentId, each.pullRequest])),
@@ -1036,9 +980,7 @@ function PersonColumn({
     ),
   );
 
-  const unnamed = person.kind === ACTOR_KIND.SOMEONE && person.reason === SOMEONE_REASON.UNNAMED;
-
-  if (unnamed && members !== undefined && former !== undefined) {
+  if (notFound) {
     return (
       <NotFound
         replayUnmasked
@@ -1070,14 +1012,7 @@ function PersonColumn({
     ) : null;
 
   const actions = (
-    <PersonActions
-      tasks={tasks}
-      userId={userId}
-      person={person}
-      shared={shared}
-      onShowTasks={showTasks}
-      phone={away !== undefined}
-    />
+    <PersonActions tasks={tasks} userId={userId} person={person} phone={away !== undefined} />
   );
 
   const detail = (
@@ -1113,7 +1048,7 @@ function PersonColumn({
                 {`${you ? "Your" : "Their"} tasks could not be read.`}
               </ErrorState>
             </div>
-          ) : !tasks.listRead && personPageEmpty(page) ? (
+          ) : !tasksShown ? (
             <RecentTasksSkeleton
               label={readingWords(`${theirs} tasks`)}
               face={false}
@@ -1152,7 +1087,6 @@ function PersonColumn({
             count={counts.assigned}
             tasks={tasks}
             unread={unread}
-            onShowAll={shared ? showTasks : undefined}
           />
           <PersonTasks
             title={personWords(PERSON_SECTION_WORDS.CREATED, you)}

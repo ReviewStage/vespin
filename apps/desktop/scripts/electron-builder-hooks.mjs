@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { signAsync } from "@electron/osx-sign";
 import { machOAboveMinimum } from "./mach-o-minimum.mjs";
 import {
@@ -156,8 +157,7 @@ export async function signElectronBuilderApp(configuration, teamIds) {
   if (teamIds !== undefined) assertDesignatedRequirement(configuration.app, teamIds);
 }
 
-export function assertPackagedMinimumSystemVersion(context) {
-  const appPath = path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`);
+function assertPackagedMinimumSystemVersion(appPath) {
   const above = machOAboveMinimum(appPath, MACOS_DEPLOYMENT_TARGET);
 
   if (above.length > 0) {
@@ -167,6 +167,30 @@ export function assertPackagedMinimumSystemVersion(context) {
       `These files in ${appPath} need a newer macOS than its minimum, ${MACOS_DEPLOYMENT_TARGET}:\n${listed}`,
     );
   }
+}
+
+function assertPackagedProductionBundles(appPath) {
+  const hostLib = path.join(appPath, "Contents", "Resources", BUNDLED_HOST.libPath);
+  const desktopDist = fileURLToPath(new URL("../dist", import.meta.url));
+
+  execFileSync(
+    fileURLToPath(new URL("../../../scripts/assert-production-bundles.sh", import.meta.url)),
+    [
+      path.join(hostLib, "vespin-host.mjs"),
+      path.join(hostLib, "agent-runner.mjs"),
+      path.join(desktopDist, "main.js"),
+      path.join(desktopDist, "preload.js"),
+      desktopDist,
+    ],
+    { stdio: "inherit" },
+  );
+}
+
+export function assertPackagedApp(context) {
+  const appPath = path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`);
+
+  assertPackagedMinimumSystemVersion(appPath);
+  assertPackagedProductionBundles(appPath);
 }
 
 function shouldNotarize() {

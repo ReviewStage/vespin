@@ -17,9 +17,9 @@ import { inboxWithOlder } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { useQueries } from "@tanstack/react-query";
 import { useCallback, useMemo, useRef, useSyncExternalStore } from "react";
-import { inboxItemsQuery, useHeld } from "../live-reads.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { agentPageQueryOptions } from "./agent-reads.js";
+import { INBOX_ITEMS_REACH, useInboxItems } from "./use-inbox-items.js";
 
 const NO_GROUPS: readonly InboxGroup<InboxAgentHolder>[] = [];
 
@@ -126,7 +126,7 @@ export function useTasklessInboxGroups(
   models: readonly CatalogModel[] | undefined,
   older?: AppInboxItems | undefined,
 ): TasklessInboxGroups {
-  const feed = useHeld(inboxItemsQuery());
+  const feed = useInboxItems(INBOX_ITEMS_REACH.WHOLE);
   const feedData = heldValue(feed);
   const fed = feedData?.agents;
 

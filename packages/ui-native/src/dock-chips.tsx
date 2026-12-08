@@ -17,7 +17,7 @@ import {
 } from "@expo/ui/swift-ui/modifiers";
 import type { ReactNode } from "react";
 import { useScaledSize } from "./accessibility.js";
-import { useDockLatest } from "./dock-latest.js";
+import { type DockAsk, useDockAsk, useDockLatest } from "./dock-latest.js";
 import { FadingScroll } from "./fading-scroll.js";
 import { font } from "./font.js";
 import { BAR_MARGIN, DockedRow } from "./glass-bar.js";
@@ -37,6 +37,10 @@ const FILE_ADDRESS = "file://";
 const ROW_GAP = SPACE.S2;
 
 const JUMP_TO_LATEST = "Jump to latest";
+
+const ASK_HINT = "Scrolls to the open ask";
+
+const ASK_CHIP_ID = "dock-ask";
 
 const LINE_OF_WORDS = " ";
 
@@ -125,6 +129,37 @@ function Capsule({ chip }: { readonly chip: DockChip }) {
   );
 }
 
+function AskCapsule({ ask }: { readonly ask: DockAsk }) {
+  const colors = useColors();
+  const glyph = useScaledSize(MARK_SIZE.GLYPH);
+
+  return (
+    <Button
+      onPress={ask.onPress}
+      modifiers={[
+        buttonStyle("glass"),
+        tint(colors.TEXT),
+        accessibilityLabel(ask.words),
+        accessibilityHint(ASK_HINT),
+        accessibilityIdentifier(ASK_CHIP_ID),
+      ]}
+    >
+      <HStack spacing={GLYPH_GAP.REGULAR}>
+        <Image {...glyphImage(ask.glyph)} size={glyph} color={colors.ACCENT} />
+        <Text
+          modifiers={[
+            font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "semibold" }),
+            foregroundStyle(colors.ACCENT),
+            lineLimit(1),
+          ]}
+        >
+          {ask.words}
+        </Text>
+      </HStack>
+    </Button>
+  );
+}
+
 function JumpToLatest({ onPress }: { readonly onPress: () => void }) {
   const colors = useColors();
   const glyph = useScaledSize(MARK_SIZE.GLYPH);
@@ -154,34 +189,36 @@ export function DockChips({
   readonly opened?: ReactNode;
 }) {
   const latest = useDockLatest();
+  const ask = useDockAsk();
+  const capsuled = chips.length > 0 || ask !== undefined;
 
-  if (chips.length === 0 && opened === undefined && latest === undefined) return null;
+  if (!capsuled && opened === undefined && latest === undefined) return null;
 
   const landed = latest !== undefined && latest.count > 0 ? latest : undefined;
   const atEnd = landed === undefined ? latest : undefined;
 
-  const capsules =
-    chips.length === 0 ? (
-      <Spacer />
-    ) : (
-      <FadingScroll inset={{ leading: BAR_MARGIN, trailing: atEnd === undefined ? BAR_MARGIN : 0 }}>
-        <HStack
-          spacing={ROW_GAP}
-          modifiers={[
-            fixedSize({ horizontal: true }),
-            padding({
-              vertical: GLASS_SHADOW_ROOM,
-              leading: BAR_MARGIN,
-              trailing: atEnd === undefined ? BAR_MARGIN : ROW_GAP,
-            }),
-          ]}
-        >
-          {chips.map((chip) => (
-            <Capsule key={chip.id} chip={chip} />
-          ))}
-        </HStack>
-      </FadingScroll>
-    );
+  const capsules = !capsuled ? (
+    <Spacer />
+  ) : (
+    <FadingScroll inset={{ leading: BAR_MARGIN, trailing: atEnd === undefined ? BAR_MARGIN : 0 }}>
+      <HStack
+        spacing={ROW_GAP}
+        modifiers={[
+          fixedSize({ horizontal: true }),
+          padding({
+            vertical: GLASS_SHADOW_ROOM,
+            leading: BAR_MARGIN,
+            trailing: atEnd === undefined ? BAR_MARGIN : ROW_GAP,
+          }),
+        ]}
+      >
+        {ask === undefined ? null : <AskCapsule ask={ask} />}
+        {chips.map((chip) => (
+          <Capsule key={chip.id} chip={chip} />
+        ))}
+      </HStack>
+    </FadingScroll>
+  );
 
   return (
     <VStack spacing={ROW_GAP}>
@@ -196,7 +233,7 @@ export function DockChips({
           <Spacer />
         </HStack>
       )}
-      {chips.length === 0 && atEnd === undefined ? null : (
+      {!capsuled && atEnd === undefined ? null : (
         <HStack spacing={0}>
           {capsules}
           {atEnd === undefined ? null : (
@@ -215,8 +252,11 @@ export function DockChips({
 
 export function useDockAbove(above: ReactNode | undefined): ReactNode | undefined {
   const latest = useDockLatest();
+  const ask = useDockAsk();
 
-  return above ?? (latest === undefined ? undefined : <DockChips chips={[]} />);
+  return (
+    above ?? (latest === undefined && ask === undefined ? undefined : <DockChips chips={[]} />)
+  );
 }
 
 export function LatestFoot() {

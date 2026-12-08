@@ -45,6 +45,7 @@ import {
   useRouteAccess,
   workspaceRouteStands,
 } from "./route-gates.js";
+import { noteSurfaceNavigation } from "./surface-open-span.js";
 
 const taskSearchSchema = Schema.toStandardSchemaV1(
   Schema.StructWithRest(Schema.Struct({ comment: Schema.optionalKey(Schema.String) }), [
@@ -601,7 +602,11 @@ export function PanelRouterProvider({ router }: { router: PanelRouter }): React.
   const access = useRouteAccess();
   const asked = useRef(access);
   useEffect(() => {
-    const stopAsked = router.subscribe("onBeforeNavigate", notePlaceAsked);
+    const stopAsked = router.subscribe("onBeforeNavigate", (moved) => {
+      notePlaceAsked();
+      noteSurfaceNavigation(moved);
+    });
+
     const stopDrawn = router.subscribe("onRendered", notePlaceDrawn);
 
     return () => {

@@ -118,6 +118,10 @@ import {
   INTEGRATION_PROVIDER_LIST,
   INTEGRATION_STATUS,
 } from "@repo/features/integration-wire";
+import type { LaterLiveRow } from "@repo/features/later-live";
+import type { LaterChangeParams, LaterPutParams } from "@repo/features/later-view";
+import { LATER_SUBJECT, type LaterSubject } from "@repo/features/later-wire";
+import { laterRowOn } from "@repo/features/later-words";
 import { LINK_DESTINATION, linkOf, mentionMarkdownLink } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { MachineAskLine } from "@repo/features/machine-ask-live";
@@ -932,6 +936,8 @@ const INBOXES: ReadonlyMap<string, readonly InboxItem[]> = new Map([
 
 const MANAGER_THREAD_ROOT = "7b2d40e8";
 
+const MANAGER_DUE_REPLY = "5d9e2a70";
+
 const MANAGER_ASK_ROOT = "a3c9e1f4";
 
 const AGENT_INBOXES = {
@@ -1078,6 +1084,62 @@ const ASKS_MANAGER_ITEMS: readonly InboxItem[] = [
       recommended: "Questions still waiting on you",
       ...OPEN,
     }),
+  ]),
+  item(74, AGENT.MANAGER, "digest-send-day", "Which day does the digest go out?", [
+    agentSaid(
+      740,
+      9 * HOUR,
+      "The digest can go out on Monday morning, to start the week, or on Friday afternoon, to close it. Which day?",
+      {
+        type: INBOX_ASK.DECIDE,
+        options: [
+          { label: "Monday morning", detail: "Readers plan the week from it." },
+          { label: "Friday afternoon", detail: "Readers see what shipped before the weekend." },
+        ],
+        recommended: "Monday morning",
+        ...OPEN,
+      },
+    ),
+    adaSaid(
+      741,
+      8 * HOUR,
+      "Before I pick: how many readers open a Friday mail at all? Our last survey said most of the team reads mail on Monday, but the support folks read it on Friday.",
+    ),
+    adaSaid(
+      742,
+      7 * HOUR,
+      "I asked Grace. She thinks Monday, since the digest names what's still waiting on someone, and that's what a Monday needs.",
+    ),
+    adaSaid(
+      743,
+      6 * HOUR,
+      "One more thought: whichever day it is, the digest should name the week it covers in its subject, so a late reader knows what they're reading.",
+    ),
+    adaSaid(
+      744,
+      5 * HOUR,
+      "And it should skip a week where nothing merged, rather than send an empty digest that reads as a mistake.",
+    ),
+    adaSaid(
+      745,
+      4 * HOUR,
+      "Grace sent the numbers: two thirds of the team open the Monday mail before ten, and fewer than half open a Friday one at all.",
+    ),
+    adaSaid(
+      746,
+      3 * HOUR,
+      "Support reads on Friday because their week ends there, but they'd read a Monday digest too if it named their open tickets.",
+    ),
+    adaSaid(
+      747,
+      2 * HOUR,
+      "So the digest should carry a section for support's open tickets, whichever day it goes out. I'll add that to the sections thread.",
+    ),
+    adaSaid(
+      748,
+      HOUR,
+      "I'll pick the day after one more look at the numbers. Hold the schedule until then.",
+    ),
   ]),
 ];
 
@@ -1406,7 +1468,11 @@ const PLACED_MANAGERS: readonly AgentSummary[] = [
     ...agentOn(AGENT.TRIAGE_MANAGER, "", "Triage manager", AGENT_STATUS.COMPLETED, 2 * DAY),
     taskId: null,
     kind: AGENT_KIND.MANAGER,
-    face: { character: MANAGER_FACE_CHARACTER.GHOST, color: MANAGER_FACE_COLOR.PURPLE },
+    face: {
+      character: MANAGER_FACE_CHARACTER.GHOST,
+      color: MANAGER_FACE_COLOR.PURPLE,
+      glyph: "bug",
+    },
   },
   {
     ...agentOn(AGENT.ALERTS_MANAGER, "", "Alerts manager", AGENT_STATUS.COMPLETED, 3 * DAY),
@@ -3860,6 +3926,178 @@ export function viewChoicesAppState(
   return { ...state, [LIVE_READ.VIEW_CHOICES]: { ...held, [accountId]: { rows: kept } } };
 }
 
+export type KeptLater = readonly LaterLiveRow[];
+
+const LATER_AGENT_NAME = "Build teammate invitations";
+
+const RELEASE_MANAGER_NAME = "Release manager";
+
+const CHIEF_OF_STAFF_NAME = "Chief of Staff";
+
+const LATER_CHATS: ReadonlyMap<string, { readonly chat: AppManagerChat; readonly name: string }> =
+  new Map([
+    [AGENT.MANAGER, { chat: MANAGER_CHAT, name: RELEASE_MANAGER_NAME }],
+    [AGENT.CHIEF_OF_STAFF, { chat: CHIEF_OF_STAFF_CHAT, name: CHIEF_OF_STAFF_NAME }],
+  ]);
+
+type KeptChatSends = ReadonlyMap<string, readonly ManagerChatLiveMessage[]>;
+
+const NO_CHAT_SENDS: KeptChatSends = new Map();
+
+function laterChatSubject(
+  chatId: string,
+  agentId: string = AGENT.MANAGER,
+  sent: KeptChatSends = NO_CHAT_SENDS,
+): LaterLiveRow["subject"] {
+  const held = LATER_CHATS.get(agentId);
+
+  const message =
+    held?.chat.messages.find((each) => each.id === chatId) ??
+    sent.get(agentId)?.find((each) => each.id === chatId);
+
+  const title = held?.name ?? RELEASE_MANAGER_NAME;
+
+  return {
+    kind: LATER_SUBJECT.MESSAGE,
+    messageId: message?.inboxMessageId ?? fixtureId(chatId.length + 9800),
+    agentId,
+    chatId,
+    threadRoot: message?.threadRoot ?? null,
+    itemId: null,
+    taskId: null,
+    title,
+    authorUserId: message?.authorUserId ?? null,
+    authorName: message?.authorName ?? title,
+    preview: message?.text ?? "",
+    sentAt: message?.createdAt ?? LANDED,
+  };
+}
+
+function laterItemSubject(itemId: string, messageId: string): LaterLiveRow["subject"] {
+  const held = [...INVITES_ITEMS, ...DIGEST_ITEMS, ...ROUNDING_ITEMS, ...ASKS_MANAGER_ITEMS].find(
+    (each) => each.id === itemId,
+  );
+
+  const message = held?.thread?.find((each) => each.id === messageId);
+  const member = message?.author === INBOX_MESSAGE_AUTHOR.MEMBER ? message.member : undefined;
+
+  return {
+    kind: LATER_SUBJECT.MESSAGE,
+    messageId,
+    agentId: held?.agentId ?? null,
+    chatId: null,
+    threadRoot: null,
+    itemId,
+    taskId: null,
+    title: held?.title ?? null,
+    authorUserId: member?.userId ?? null,
+    authorName: member?.name ?? LATER_AGENT_NAME,
+    preview: message?.text ?? "",
+    sentAt: message?.createdAt ?? LANDED,
+  };
+}
+
+function laterSubjectRow(subject: LaterSubject, sent: KeptChatSends): LaterLiveRow["subject"] {
+  return "chatId" in subject
+    ? laterChatSubject(subject.chatId, subject.agentId, sent)
+    : laterItemSubject(subject.itemId, subject.messageId);
+}
+
+export const FIXTURE_LATER: KeptLater = [
+  {
+    id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c01",
+    subject: laterChatSubject(MANAGER_THREAD_ROOT),
+    savedAt: LANDED - 3 * HOUR,
+    remindAt: LANDED - 20 * MINUTE,
+    completedAt: null,
+  },
+  {
+    id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c02",
+    subject: laterItemSubject(fixtureId(2), fixtureId(102)),
+    savedAt: LANDED - 2 * HOUR,
+    remindAt: LANDED + DAY,
+    completedAt: null,
+  },
+  {
+    id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c03",
+    subject: laterChatSubject("e0f5a612"),
+    savedAt: LANDED - HOUR,
+    remindAt: null,
+    completedAt: null,
+  },
+  {
+    id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c04",
+    subject: laterItemSubject(fixtureId(1), fixtureId(101)),
+    savedAt: LANDED - DAY,
+    remindAt: LANDED - 4 * HOUR,
+    completedAt: LANDED - 3 * HOUR,
+  },
+];
+
+export function dueLaterKept(kept: KeptLater): KeptLater {
+  const on = { kind: LATER_SUBJECT.MESSAGE, agentId: AGENT.MANAGER, chatId: MANAGER_DUE_REPLY };
+
+  if (laterRowOn(kept, on) !== undefined) return kept;
+
+  return [
+    ...kept,
+    {
+      id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c05",
+      subject: laterChatSubject(MANAGER_DUE_REPLY),
+      savedAt: LANDED - 2 * HOUR,
+      remindAt: LANDED - 10 * MINUTE,
+      completedAt: null,
+    },
+  ];
+}
+
+export function laterPutKept(
+  kept: KeptLater,
+  { subject, remindAt }: LaterPutParams,
+  id: string,
+  now: number,
+  sent: KeptChatSends,
+): KeptLater {
+  const standing = laterRowOn(kept, subject);
+
+  if (standing !== undefined)
+    return kept.map((row) => (row === standing ? { ...row, remindAt, completedAt: null } : row));
+
+  return [
+    { id, subject: laterSubjectRow(subject, sent), savedAt: now, remindAt, completedAt: null },
+    ...kept,
+  ];
+}
+
+export function laterChangeKept(
+  kept: KeptLater,
+  { id, remindAt, completed }: LaterChangeParams,
+  now: number,
+): KeptLater {
+  return kept.map((row) =>
+    row.id !== id
+      ? row
+      : {
+          ...row,
+          ...(remindAt === undefined ? undefined : { remindAt }),
+          ...(completed === undefined ? undefined : { completedAt: completed ? now : null }),
+        },
+  );
+}
+
+export function laterRemoveKept(kept: KeptLater, id: string): KeptLater {
+  return kept.filter((row) => row.id !== id);
+}
+
+export function laterAppState(state: AppStateSnapshot, kept: KeptLater): AppStateSnapshot {
+  const accountId = signedInAccountId(state.account);
+  const held = state[LIVE_READ.LATER];
+
+  if (accountId === undefined || held[accountId]?.rows === kept) return state;
+
+  return { ...state, [LIVE_READ.LATER]: { ...held, [accountId]: { rows: kept } } };
+}
+
 const LANDED_WORDS =
   "The digest is ready to send. Should it go out at 9 AM, or wait for the weekly rollup?";
 
@@ -3904,7 +4142,7 @@ export function dueThreadReminders(): ThreadReminders {
 
   if (thread === undefined) return new Map();
 
-  return new Map([[thread.rootId, { until: thread.lastActivityAt, messageId: "5d9e2a70" }]]);
+  return new Map([[thread.rootId, { until: thread.lastActivityAt, messageId: MANAGER_DUE_REPLY }]]);
 }
 
 export function threadRemindersAppState(
@@ -4670,6 +4908,7 @@ const ANSWERS: StagedAnswers = {
   },
   [ACT_KIND.AGENTS_INBOX_READ_STATE]: ({ itemId, unread }) => ({ id: itemId, unread }),
   [ACT_KIND.AGENTS_REMIND_THREAD]: ({ thread, until }) => ({ thread, remindAt: until }),
+  [ACT_KIND.AGENTS_DONE_THREAD]: ({ thread, done }) => ({ thread, doneThrough: done ? 0 : null }),
   [ACT_KIND.AGENTS_INBOX_REMIND]: ({ itemId }) => {
     const held = stagedItem(itemId);
 

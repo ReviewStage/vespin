@@ -4,6 +4,7 @@ import {
   type MentionSources,
   mentionOffer,
   mentionPaths,
+  placedPages,
   repositoriesPathCandidates,
 } from "./mention-offer.js";
 
@@ -89,6 +90,36 @@ describe("repositoriesPathCandidates", () => {
     expect(offeredFiles(rows, "files:team/acme/")).toEqual([
       { name: "acme/", target: "https://github.com/team/acme" },
       { name: "README.md", target: "https://github.com/team/acme/blob/HEAD/README.md" },
+    ]);
+  });
+});
+
+describe("placedPages", () => {
+  it("keeps the place's own pages here and the workspace's others elsewhere, newest first", () => {
+    const page = (id: string, at: number) => ({ id, at });
+
+    const placed = placedPages(
+      {
+        task: {
+          own: { rows: [page("own-task-page", 1)] },
+          other: { rows: [page("other-task-page", 2)] },
+          outside: { rows: [page("outside-page", 9)] },
+        },
+        agent: { manager: { rows: [page("manager-page", 3)] } },
+      },
+      { taskId: "own" },
+      (place) =>
+        "taskId" in place
+          ? place.taskId === "other"
+            ? "Other task"
+            : undefined
+          : "Release manager",
+    );
+
+    expect(placed.here.map((each) => each.page.id)).toEqual(["own-task-page"]);
+    expect(placed.elsewhere.map((each) => [each.page.id, each.where])).toEqual([
+      ["manager-page", "Release manager"],
+      ["other-task-page", "Other task"],
     ]);
   });
 });

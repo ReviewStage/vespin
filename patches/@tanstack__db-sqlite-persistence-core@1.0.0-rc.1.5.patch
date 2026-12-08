@@ -1,8 +1,553 @@
+diff --git a/dist/cjs/persisted.cjs b/dist/cjs/persisted.cjs
+index 0609cf1484880f1dfb24d2904197904862b1220d..ce0f04a27923149136aaa75ef5e0a36d4f107c87 100644
+--- a/dist/cjs/persisted.cjs
++++ b/dist/cjs/persisted.cjs
+@@ -2738,7 +2738,10 @@ var PersistedCollectionRuntime = class {
+ 	}
+ 	buildPersistedIndexSpec(index) {
+ 		return {
+-			expressionSql: [stableSerialize(index.expression)],
++			expressionSql: [stableSerialize(index.expression), ...(index.options?.persistedWith ?? []).map((path) => stableSerialize({
++				type: `ref`,
++				path
++			}))],
+ 			metadata: {
+ 				name: index.name ?? null,
+ 				resolver: toStableSerializable(index.resolver),
+@@ -3655,7 +3658,11 @@ function persistedCollectionOptions(options) {
+ 			...syncOptions,
+ 			id: collectionId,
+ 			sync: createWrappedSyncConfig(syncOptions.sync, runtime, persistedReadinessTracker),
+-			persistence
++			persistence,
++			utils: {
++				...syncOptions.utils ?? {},
++				readPersistedRows: (subsetOptions) => runtime.readDemandRows(subsetOptions)
++			}
+ 		};
+ 		return (0, _tanstack_db.withCollectionConfigFactory)(result, () => persistedCollectionOptions({
+ 			...options,
+diff --git a/dist/cjs/persisted.d.cts b/dist/cjs/persisted.d.cts
+index d77969ebc8887382d64ea65f654e3b99084d5ded..fb1af4a6e459695e5119b8ede601c2f5a79df762 100644
+--- a/dist/cjs/persisted.d.cts
++++ b/dist/cjs/persisted.d.cts
+@@ -375,6 +375,7 @@ export interface PersistenceAdapter {
+     releaseCacheGenerationClaim?: (claimId: string) => Promise<void>;
+     renewCacheGenerationClaim?: (storageCollectionId: string, claimId: string) => Promise<number | undefined>;
+     getCacheGenerationNow?: () => number;
++    settleCacheClaims?: () => Promise<void>;
+     /** Atomically certify or apply one source transaction after a lost response. */
+     reconcileCommittedTx?: (target: PersistedStorageTarget, tx: PersistedTx, anchor: CommittedTxAnchor) => Promise<ReconciledCommittedTx>;
+     loadCollectionMetadata?: (target: PersistedStorageTarget, ctx?: {
+@@ -446,6 +447,7 @@ export interface SQLiteDriver {
+     run: (sql: string, params?: ReadonlyArray<unknown>) => Promise<void>;
+     transaction: <T>(fn: (transactionDriver: SQLiteDriver) => Promise<T>) => Promise<T>;
+     transactionWithDriver?: <T>(fn: (transactionDriver: SQLiteDriver) => Promise<T>) => Promise<T>;
++    readTransaction?: <T>(fn: (transactionDriver: SQLiteDriver) => Promise<T>) => Promise<T>;
+ }
+ /**
+  * Forwards a driver's shared logical scheduling identity to a transparent
 diff --git a/dist/cjs/sqlite-core-adapter.cjs b/dist/cjs/sqlite-core-adapter.cjs
-index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..69d86b8e0584386705ce8701ad47718fb6efc419 100644
+index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..6535160650abbc6066aa02250ae7e649c23503c3 100644
 --- a/dist/cjs/sqlite-core-adapter.cjs
 +++ b/dist/cjs/sqlite-core-adapter.cjs
-@@ -1771,7 +1771,75 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -110,7 +110,8 @@ function observeSharedLogicalSchedulingSupport(driver, onSupport) {
+ 		query: (sql, params = []) => observe(driver.query(sql, params)),
+ 		run: (sql, params = []) => observe(driver.run(sql, params)),
+ 		transaction: (fn) => observe(driver.transaction(fn)),
+-		transactionWithDriver: (fn) => observe(driver.transactionWithDriver ? driver.transactionWithDriver(fn) : driver.transaction(fn))
++		transactionWithDriver: (fn) => observe(driver.transactionWithDriver ? driver.transactionWithDriver(fn) : driver.transaction(fn)),
++		readTransaction: driver.readTransaction ? (fn) => observe(driver.readTransaction(fn)) : void 0
+ 	};
+ }
+ var DEFAULT_SCHEMA_VERSION = 1;
+@@ -686,7 +687,7 @@ function compileNativeRefGuard(ref) {
+ 	const kinds = createJsonPathVariants(_tanstack_db.IR.getPropRefPropertyPath(ref).map(String)).map((path) => `json_extract(value, ${toSqliteLiteral(`${path}.${require_sqlite_value.PERSISTED_TYPE_TAG}`)})`);
+ 	return `${kinds.length === 1 ? kinds[0] : `COALESCE(${kinds.join(`, `)})`} IN ('Temporal.Instant', 'Temporal.PlainDate')`;
+ }
+-function compileSafeSqlPrefilter(expression, compiled) {
++function compileSafeSqlPrefilter(expression, compiled, plainNulls = () => false) {
+ 	const direct = () => {
+ 		const candidate = compiled ?? compileSqlExpression(expression);
+ 		return candidate.supported ? candidate : void 0;
+@@ -695,7 +696,7 @@ function compileSafeSqlPrefilter(expression, compiled) {
+ 	if (expression.type === `ref`) return void 0;
+ 	if (expression.name === `and` || expression.name === `or`) {
+ 		if (expression.args.length === 0) return direct();
+-		const candidates = expression.args.map((argument) => compileSafeSqlPrefilter(argument));
++		const candidates = expression.args.map((argument) => compileSafeSqlPrefilter(argument, void 0, plainNulls));
+ 		if (expression.name === `or` && candidates.some((candidate) => !candidate)) return void 0;
+ 		const selected = candidates.filter((candidate) => candidate !== void 0);
+ 		if (selected.length === 0) return void 0;
+@@ -716,7 +717,7 @@ function compileSafeSqlPrefilter(expression, compiled) {
+ 	if (expression.args.length === 2) {
+ 		const nativeRef = nativeComparisonRef(expression);
+ 		if (nativeRef) {
+-			if (expression.name === `eq` || expression.name === `in`) return compiled;
++			if (expression.name === `eq` || expression.name === `in` || plainNulls(nativeRef)) return compiled;
+ 			const fieldSql = compileSqlExpression(nativeRef, `index-expression`).sql;
+ 			return {
+ 				...compiled,
+@@ -739,10 +740,11 @@ function compileSafeSqlPrefilter(expression, compiled) {
+ 				const fieldSql = compileSqlExpression(field, `index-expression`).sql;
+ 				const literalSql = compileSqlExpression(literal, typeof literal.value === `bigint` ? `index-expression` : `predicate`);
+ 				const greaterSide = field === left && [`gt`, `gte`].includes(expression.name) || field === right && [`lt`, `lte`].includes(expression.name);
++				const nullCandidates = plainNulls(field) ? `` : ` OR ${fieldSql} IS NULL`;
+ 				const roundedNumberCandidates = typeof literal.value === `bigint` && !Number.isSafeInteger(Number(literal.value)) ? literal.value > 0n ? ` OR ${fieldSql} >= ${Number.MAX_SAFE_INTEGER}` : ` OR ${fieldSql} <= -${Number.MAX_SAFE_INTEGER}` : ``;
+ 				return {
+ 					supported: true,
+-					sql: greaterSide ? `(${fieldSql} >= ${literalSql.sql} OR ${fieldSql} IS NULL${roundedNumberCandidates})` : `(${fieldSql} <= ${literalSql.sql} OR ${fieldSql} IS NULL OR ${fieldSql} >= ''${roundedNumberCandidates})`,
++					sql: greaterSide ? `(${fieldSql} >= ${literalSql.sql}${nullCandidates}${roundedNumberCandidates})` : `(${fieldSql} <= ${literalSql.sql}${nullCandidates} OR ${fieldSql} >= ''${roundedNumberCandidates})`,
+ 					params: literalSql.params
+ 				};
+ 			}
+@@ -855,7 +857,21 @@ var SQLiteCorePersistenceAdapter = class {
+ 	claimCacheGeneration(collectionId) {
+ 		return this.runRegular(async () => {
+ 			await this.ensureInitialized();
+-			return this.driver.transaction(async (driver) => {
++			const standing = this.claimsDeferred && (await this.driver.query(`SELECT physical_id FROM cache_generation
++         WHERE logical_id = ? AND retired = 0`, [collectionId]))[0]?.physical_id;
++			if (standing) {
++				const claim = {
++					storageCollectionId: standing,
++					claimId: (0, _tanstack_db.safeRandomUUID)(),
++					expiresAtMs: this.now() + this.cacheGenerationClaimTtlMs
++				};
++				this.pendingClaims.set(claim.claimId, {
++					...claim,
++					logicalId: collectionId
++				});
++				return claim;
++			}
++			return this.runInTransaction(async (driver) => {
+ 				const expiresAtMs = this.now() + this.cacheGenerationClaimTtlMs;
+ 				const initialPhysicalId = `${CACHE_GENERATION_ID_PREFIX}${(0, _tanstack_db.safeRandomUUID)()}`;
+ 				await driver.run(`INSERT INTO cache_generation (logical_id, generation, physical_id, retired)
+@@ -891,7 +907,7 @@ var SQLiteCorePersistenceAdapter = class {
+ 	rotateCacheGeneration(collectionId, claimId, resetMetadata, expectedStorageCollectionId) {
+ 		return this.runRegular(async () => {
+ 			await this.ensureInitialized();
+-			return this.driver.transaction(async (driver) => {
++			return this.runInTransaction(async (driver) => {
+ 				const now = this.now();
+ 				const expiresAtMs = now + this.cacheGenerationClaimTtlMs;
+ 				const claimed = await driver.query(`SELECT physical_id, expires_at_ms
+@@ -957,6 +973,7 @@ var SQLiteCorePersistenceAdapter = class {
+ 	}
+ 	releaseCacheGenerationClaim(claimId) {
+ 		return this.runRegular(async () => {
++			if (this.pendingClaims.delete(claimId)) return;
+ 			await this.ensureInitialized();
+ 			await this.runInTransaction(async (driver) => {
+ 				await driver.run(`DELETE FROM cache_generation_claim WHERE claim_id = ?`, [claimId]);
+@@ -1013,6 +1030,7 @@ var SQLiteCorePersistenceAdapter = class {
+ 			await driver.run(`DELETE FROM collection_registry WHERE collection_id = ?`, [generation.physical_id]);
+ 			await driver.run(`DELETE FROM cache_generation WHERE physical_id = ?`, [generation.physical_id]);
+ 			this.collectionTableCache.delete(generation.physical_id);
++			this.persistedIndexes.delete(generation.physical_id);
+ 		}
+ 	}
+ 	getCacheGenerationNow() {
+@@ -1024,6 +1042,9 @@ var SQLiteCorePersistenceAdapter = class {
+ 		this.initialized = false;
+ 		this.collectionTableCache = /* @__PURE__ */ new Map();
+ 		this.collectionTableLoads = /* @__PURE__ */ new Map();
++		this.persistedIndexes = /* @__PURE__ */ new Map();
++		this.pendingClaims = /* @__PURE__ */ new Map();
++		this.claimsDeferred = true;
+ 		this.runInRegularScope = Object.assign((task) => this.runRegular(() => task(this.hydrationAdapter)), { afterQueuedWork: () => this.resolveScheduler()?.afterQueuedWork() ?? settled(Promise.all([...this.activeUnscheduledHydrations].map(settled))) });
+ 		const maxBoundParameters = options.driver.maxBoundParameters;
+ 		if (maxBoundParameters !== void 0 && (!Number.isInteger(maxBoundParameters) || maxBoundParameters < 4)) throw new require_errors.InvalidPersistedCollectionConfigError(`SQLite driver maxBoundParameters must be an integer of at least 4`);
+@@ -1089,33 +1110,98 @@ var SQLiteCorePersistenceAdapter = class {
+ 		return this.scheduler;
+ 	}
+ 	runInTransaction(fn) {
+-		if (typeof this.driver.transactionWithDriver === `function`) return this.driver.transactionWithDriver(fn);
+-		return this.driver.transaction(fn);
++		let pending = [];
++		const claimed = async (driver) => {
++			pending = [...this.pendingClaims.values()];
++			for (const claim of pending) await driver.run(`INSERT OR IGNORE INTO cache_generation_claim
++             (claim_id, logical_id, physical_id, expires_at_ms)
++           SELECT ?, ?, ?, ?
++           WHERE EXISTS (
++             SELECT 1 FROM cache_generation WHERE physical_id = ? AND retired = 0
++           )`, [
++				claim.claimId,
++				claim.logicalId,
++				claim.storageCollectionId,
++				claim.expiresAtMs,
++				claim.storageCollectionId
++			]);
++			return fn(driver);
++		};
++		const ran = typeof this.driver.transactionWithDriver === `function` ? this.driver.transactionWithDriver(claimed) : this.driver.transaction(claimed);
++		return ran.then((result) => {
++			for (const claim of pending) this.pendingClaims.delete(claim.claimId);
++			return result;
++		});
++	}
++	runInReadTransaction(fn) {
++		if (typeof this.driver.readTransaction === `function`) return this.driver.readTransaction(fn);
++		return this.runInTransaction(fn);
++	}
++	settleCacheClaims() {
++		return this.runRegular(async () => {
++			this.claimsDeferred = false;
++			if (this.pendingClaims.size === 0) return;
++			await this.ensureInitialized();
++			await this.runInTransaction((driver) => this.collectRetiredCacheGenerations(driver));
++		});
+ 	}
+ 	async assertCurrentSchemaVersion(collectionId, driver, operation) {
+-		const persistedSchemaVersion = (await driver.query(`SELECT schema_version
++		this.assertSchemaVersionIs(collectionId, (await driver.query(`SELECT schema_version
+        FROM collection_registry
+        WHERE collection_id = ?
+-       LIMIT 1`, [collectionId]))[0]?.schema_version;
++       LIMIT 1`, [collectionId]))[0]?.schema_version, operation);
++	}
++	assertSchemaVersionIs(collectionId, persistedSchemaVersion, operation) {
+ 		if (persistedSchemaVersion !== this.schemaVersion) throw new require_errors.InvalidPersistedCollectionConfigError(`Schema version mismatch for collection "${collectionId}": found ${persistedSchemaVersion ?? `missing`}, expected ${this.schemaVersion}. Refusing to ${operation} through a stale cached adapter.`);
+ 	}
+-	async assertCacheGenerationReadClaim(driver, storageCollectionId, claimId) {
+-		await this.ensureInitialized();
++	cacheGenerationClaimCheck(storageCollectionId, claimId) {
++		const lapsed = `Persisted cache claim is no longer active for collection "${storageCollectionId}"`;
++		const pending = claimId === void 0 ? void 0 : this.pendingClaims.get(claimId);
++		if (pending) {
++			if (pending.storageCollectionId !== storageCollectionId || pending.expiresAtMs <= this.now()) return { message: lapsed };
++			return {
++				message: lapsed,
++				sql: `EXISTS (SELECT 1 FROM cache_generation WHERE physical_id = ? AND retired = 0)`,
++				params: [storageCollectionId]
++			};
++		}
+ 		if (!claimId) {
+-			if (!hasCacheGenerationIdPrefix(storageCollectionId)) return;
+-			if ((await driver.query(`SELECT physical_id FROM cache_generation WHERE physical_id = ?`, [storageCollectionId]))[0]) throw new require_errors.InvalidPersistedCollectionConfigError(`Persisted cache claim is required for collection "${storageCollectionId}"`);
+-			return;
++			if (!hasCacheGenerationIdPrefix(storageCollectionId)) return void 0;
++			return {
++				message: `Persisted cache claim is required for collection "${storageCollectionId}"`,
++				sql: `NOT EXISTS (SELECT 1 FROM cache_generation WHERE physical_id = ?)`,
++				params: [storageCollectionId]
++			};
+ 		}
+-		if (!(await driver.query(`SELECT claim.claim_id
+-       FROM cache_generation_claim AS claim
+-       JOIN cache_generation AS generation
+-         ON generation.physical_id = claim.physical_id
+-       WHERE claim.claim_id = ? AND claim.physical_id = ?
+-         AND claim.expires_at_ms > ?`, [
+-			claimId,
+-			storageCollectionId,
+-			this.now()
+-		]))[0]) throw new require_errors.InvalidPersistedCollectionConfigError(`Persisted cache claim is no longer active for collection "${storageCollectionId}"`);
++		return {
++			message: lapsed,
++			sql: `EXISTS (SELECT 1
++         FROM cache_generation_claim AS claim
++         JOIN cache_generation AS generation
++           ON generation.physical_id = claim.physical_id
++         WHERE claim.claim_id = ? AND claim.physical_id = ?
++           AND claim.expires_at_ms > ?)`,
++			params: [
++				claimId,
++				storageCollectionId,
++				this.now()
++			]
++		};
++	}
++	async assertCacheGenerationReadClaim(driver, storageCollectionId, claimId) {
++		await this.ensureInitialized();
++		const check = this.cacheGenerationClaimCheck(storageCollectionId, claimId);
++		if (!check) return;
++		if (!check.sql || !(await driver.query(`SELECT ${check.sql} AS held`, check.params))[0]?.held) throw new require_errors.InvalidPersistedCollectionConfigError(check.message);
++	}
++	async assertReadable(driver, collectionId, claimId, operation) {
++		await this.ensureInitialized();
++		const check = this.cacheGenerationClaimCheck(collectionId, claimId);
++		if (check && !check.sql) throw new require_errors.InvalidPersistedCollectionConfigError(check.message);
++		const state = (await driver.query(`SELECT ${check ? check.sql : `1`} AS held,
++         (SELECT schema_version FROM collection_registry WHERE collection_id = ? LIMIT 1) AS schema_version`, [...check ? check.params : [], collectionId]))[0];
++		if (!state?.held) throw new require_errors.InvalidPersistedCollectionConfigError(check.message);
++		this.assertSchemaVersionIs(collectionId, state.schema_version ?? void 0, operation);
+ 	}
+ 	loadSubset(target, options, ctx) {
+ 		return this.runRegular(() => this.loadSubsetUnscheduled(target, options, ctx));
+@@ -1127,11 +1213,10 @@ var SQLiteCorePersistenceAdapter = class {
+ 			...ctx,
+ 			cacheGenerationClaimId: access.claimId
+ 		} : ctx;
+-		await this.assertCacheGenerationReadClaim(this.driver, collectionId, ctx?.cacheGenerationClaimId);
++		if (!this.collectionTableCache.has(collectionId)) await this.assertCacheGenerationReadClaim(this.driver, collectionId, ctx?.cacheGenerationClaimId);
+ 		const tableMapping = await this.ensureCollectionReady(collectionId, ctx?.cacheGenerationClaimId);
+-		return this.runInTransaction(async (transactionDriver) => {
+-			await this.assertCacheGenerationReadClaim(transactionDriver, collectionId, ctx?.cacheGenerationClaimId);
+-			await this.assertCurrentSchemaVersion(collectionId, transactionDriver, `load persisted rows`);
++		return this.runInReadTransaction(async (transactionDriver) => {
++			await this.assertReadable(transactionDriver, collectionId, ctx?.cacheGenerationClaimId, `load persisted rows`);
+ 			await this.touchRequiredIndexes(collectionId, ctx?.requiredIndexSignatures, transactionDriver);
+ 			if (options.cursor) {
+ 				const whereCurrentOptions = {
+@@ -1169,23 +1254,17 @@ var SQLiteCorePersistenceAdapter = class {
+ 			...ctx,
+ 			cacheGenerationClaimId: access.claimId
+ 		} : ctx;
+-		await this.assertCacheGenerationReadClaim(this.driver, collectionId, ctx?.cacheGenerationClaimId);
++		if (!this.collectionTableCache.has(collectionId)) await this.assertCacheGenerationReadClaim(this.driver, collectionId, ctx?.cacheGenerationClaimId);
+ 		const tableMapping = await this.ensureCollectionReady(collectionId, ctx?.cacheGenerationClaimId);
+ 		const includeRows = ctx?.includeRows !== false;
+-		return this.runInTransaction(async (transactionDriver) => {
+-			await this.assertCacheGenerationReadClaim(transactionDriver, collectionId, ctx?.cacheGenerationClaimId);
+-			await this.assertCurrentSchemaVersion(collectionId, transactionDriver, `load a resume snapshot`);
++		return this.runInReadTransaction(async (transactionDriver) => {
++			await this.assertReadable(transactionDriver, collectionId, ctx?.cacheGenerationClaimId, `load a resume snapshot`);
+ 			if (includeRows) await this.touchRequiredIndexes(collectionId, ctx?.requiredIndexSignatures, transactionDriver);
+ 			const rows = includeRows ? await this.loadSubsetInternal(tableMapping, {}, transactionDriver) : [];
+-			const { latestRowVersion, keySet, sourceProgressCompatible } = await this.readResumeEvidence(collectionId, transactionDriver);
++			const { latestRowVersion, keySet, sourceProgressCompatible, latestTerm, latestSeq, resetEpoch } = await this.readResumeState(collectionId, transactionDriver);
+ 			const collectionMetadataRows = await transactionDriver.query(`SELECT key, value
+          FROM collection_metadata
+          WHERE collection_id = ?`, [collectionId]);
+-			const { latestTerm, latestSeq } = await this.readStreamPosition(collectionId, transactionDriver);
+-			const resetRows = await transactionDriver.query(`SELECT reset_epoch
+-         FROM collection_reset_epoch
+-         WHERE collection_id = ?
+-         LIMIT 1`, [collectionId]);
+ 			return {
+ 				rows: rows.map((row) => ({
+ 					key: row.key,
+@@ -1201,7 +1280,7 @@ var SQLiteCorePersistenceAdapter = class {
+ 				latestTerm,
+ 				latestSeq,
+ 				latestRowVersion,
+-				resetEpoch: resetRows[0]?.reset_epoch ?? 0
++				resetEpoch
+ 			};
+ 		});
+ 	}
+@@ -1218,14 +1297,22 @@ var SQLiteCorePersistenceAdapter = class {
+ 		if (!require_committed_tx_anchor.isValidCommittedTxAnchor(anchor)) throw new Error(`Cannot reconcile a committed transaction without a valid durable anchor`);
+ 		return this.applyCommittedTxInternal(target, tx, anchor);
+ 	}
+-	async applyCommittedTxInternal(target, tx, anchor) {
++	async applyCommittedTxInternal(...args) {
++		this.rowsChanged();
++		try {
++			return await this.applyCommittedTxInternalWatched(...args);
++		} finally {
++			this.rowsChanged();
++		}
++	}
++	async applyCommittedTxInternalWatched(target, tx, anchor) {
+ 		const access = require_persisted.resolvePersistedStorageTarget(target, tx.cacheGenerationClaimId);
+ 		const collectionId = access.collectionId;
+ 		tx = {
+ 			...tx,
+ 			cacheGenerationClaimId: access.claimId
+ 		};
+-		await this.assertCacheGenerationReadClaim(this.driver, collectionId, tx.cacheGenerationClaimId);
++		if (!this.collectionTableCache.has(collectionId)) await this.assertCacheGenerationReadClaim(this.driver, collectionId, tx.cacheGenerationClaimId);
+ 		const tableMapping = await this.ensureCollectionReady(collectionId, tx.cacheGenerationClaimId);
+ 		const collectionTableSql = quoteIdentifier(tableMapping.tableName);
+ 		const tombstoneTableSql = quoteIdentifier(tableMapping.tombstoneTableName);
+@@ -1482,11 +1569,10 @@ var SQLiteCorePersistenceAdapter = class {
+ 			...ctx,
+ 			cacheGenerationClaimId: access.claimId
+ 		} : ctx;
+-		await this.assertCacheGenerationReadClaim(this.driver, collectionId, ctx?.cacheGenerationClaimId);
++		if (!this.collectionTableCache.has(collectionId)) await this.assertCacheGenerationReadClaim(this.driver, collectionId, ctx?.cacheGenerationClaimId);
+ 		await this.ensureCollectionReady(collectionId, ctx?.cacheGenerationClaimId);
+-		return this.runInTransaction(async (transactionDriver) => {
+-			await this.assertCacheGenerationReadClaim(transactionDriver, collectionId, ctx?.cacheGenerationClaimId);
+-			await this.assertCurrentSchemaVersion(collectionId, transactionDriver, `load collection metadata`);
++		return this.runInReadTransaction(async (transactionDriver) => {
++			await this.assertReadable(transactionDriver, collectionId, ctx?.cacheGenerationClaimId, `load collection metadata`);
+ 			return (await transactionDriver.query(`SELECT key, value
+          FROM collection_metadata
+          WHERE collection_id = ?`, [collectionId])).map((row) => ({
+@@ -1505,11 +1591,10 @@ var SQLiteCorePersistenceAdapter = class {
+ 			...ctx,
+ 			cacheGenerationClaimId: access.claimId
+ 		} : ctx;
+-		await this.assertCacheGenerationReadClaim(this.driver, collectionId, ctx?.cacheGenerationClaimId);
++		if (!this.collectionTableCache.has(collectionId)) await this.assertCacheGenerationReadClaim(this.driver, collectionId, ctx?.cacheGenerationClaimId);
+ 		const collectionTableSql = quoteIdentifier((await this.ensureCollectionReady(collectionId, ctx?.cacheGenerationClaimId)).tableName);
+-		return this.runInTransaction(async (transactionDriver) => {
+-			await this.assertCacheGenerationReadClaim(transactionDriver, collectionId, ctx?.cacheGenerationClaimId);
+-			await this.assertCurrentSchemaVersion(collectionId, transactionDriver, `scan persisted rows`);
++		return this.runInReadTransaction(async (transactionDriver) => {
++			await this.assertReadable(transactionDriver, collectionId, ctx?.cacheGenerationClaimId, `scan persisted rows`);
+ 			return decodeStoredSqliteRows(await transactionDriver.query(options?.metadataOnly ? `SELECT key, value, metadata, row_version
+              FROM ${collectionTableSql}
+              WHERE metadata IS NOT NULL` : `SELECT key, value, metadata, row_version
+@@ -1530,7 +1615,7 @@ var SQLiteCorePersistenceAdapter = class {
+ 			...ctx,
+ 			cacheGenerationClaimId: access.claimId
+ 		} : ctx;
+-		await this.assertCacheGenerationReadClaim(this.driver, collectionId, ctx?.cacheGenerationClaimId);
++		if (!this.collectionTableCache.has(collectionId)) await this.assertCacheGenerationReadClaim(this.driver, collectionId, ctx?.cacheGenerationClaimId);
+ 		const collectionTableSql = quoteIdentifier((await this.ensureCollectionReady(collectionId, ctx?.cacheGenerationClaimId)).tableName);
+ 		const indexName = buildIndexName(collectionId, signature);
+ 		const indexNameSql = quoteIdentifier(indexName);
+@@ -1539,15 +1624,18 @@ var SQLiteCorePersistenceAdapter = class {
+ 		const persistedExpressionSql = JSON.stringify(normalizedExpressionSql);
+ 		const whereSql = spec.whereSql ? normalizeIndexSqlFragment(spec.whereSql) : void 0;
+ 		const persistedWhereSql = whereSql ?? null;
++		const standing = (await this.persistedIndexesOf(collectionId)).get(signature);
++		if (standing && standing.present && standing.removed === 0 && standing.index_name === indexName && standing.expression_sql === persistedExpressionSql && standing.where_sql === persistedWhereSql) return;
++		this.persistedIndexes.delete(collectionId);
+ 		await this.runInTransaction(async (transactionDriver) => {
+-			await this.assertCacheGenerationReadClaim(transactionDriver, collectionId, ctx?.cacheGenerationClaimId);
+-			await this.assertCurrentSchemaVersion(collectionId, transactionDriver, `create a persisted index`);
+-			const existing = (await transactionDriver.query(`SELECT index_name, expression_sql, where_sql
++			await this.assertReadable(transactionDriver, collectionId, ctx?.cacheGenerationClaimId, `create a persisted index`);
++			const existing = (await transactionDriver.query(`SELECT index_name, expression_sql, where_sql, removed
+          FROM persisted_index_registry
+          WHERE collection_id = ? AND signature = ?
+          LIMIT 1`, [collectionId, signature]))[0];
+-			if (existing && (existing.index_name !== indexName || existing.expression_sql !== persistedExpressionSql || existing.where_sql !== persistedWhereSql)) await transactionDriver.exec(`DROP INDEX IF EXISTS ${quoteIdentifier(existing.index_name)}`);
+-			await transactionDriver.run(`INSERT INTO persisted_index_registry (
++			const same = existing && existing.index_name === indexName && existing.expression_sql === persistedExpressionSql && existing.where_sql === persistedWhereSql;
++			if (existing && !same) await transactionDriver.exec(`DROP INDEX IF EXISTS ${quoteIdentifier(existing.index_name)}`);
++			if (!same || existing.removed !== 0) await transactionDriver.run(`INSERT INTO persisted_index_registry (
+            collection_id,
+            signature,
+            index_name,
+@@ -1588,15 +1676,15 @@ var SQLiteCorePersistenceAdapter = class {
+ 	async markIndexRemovedUnscheduled(target, signature, ctx) {
+ 		const access = require_persisted.resolvePersistedStorageTarget(target, ctx?.cacheGenerationClaimId);
+ 		const collectionId = access.collectionId;
++		this.persistedIndexes.delete(collectionId);
+ 		ctx = access.claimId ? {
+ 			...ctx,
+ 			cacheGenerationClaimId: access.claimId
+ 		} : ctx;
+-		await this.assertCacheGenerationReadClaim(this.driver, collectionId, ctx?.cacheGenerationClaimId);
++		if (!this.collectionTableCache.has(collectionId)) await this.assertCacheGenerationReadClaim(this.driver, collectionId, ctx?.cacheGenerationClaimId);
+ 		await this.ensureCollectionReady(collectionId, ctx?.cacheGenerationClaimId);
+ 		await this.runInTransaction(async (transactionDriver) => {
+-			await this.assertCacheGenerationReadClaim(transactionDriver, collectionId, ctx?.cacheGenerationClaimId);
+-			await this.assertCurrentSchemaVersion(collectionId, transactionDriver, `remove a persisted index`);
++			await this.assertReadable(transactionDriver, collectionId, ctx?.cacheGenerationClaimId, `remove a persisted index`);
+ 			const indexName = (await transactionDriver.query(`SELECT index_name
+          FROM persisted_index_registry
+          WHERE collection_id = ? AND signature = ?
+@@ -1619,11 +1707,10 @@ var SQLiteCorePersistenceAdapter = class {
+ 			...ctx,
+ 			cacheGenerationClaimId: access.claimId
+ 		} : ctx;
+-		await this.assertCacheGenerationReadClaim(this.driver, collectionId, ctx?.cacheGenerationClaimId);
++		if (!this.collectionTableCache.has(collectionId)) await this.assertCacheGenerationReadClaim(this.driver, collectionId, ctx?.cacheGenerationClaimId);
+ 		await this.ensureCollectionReady(collectionId, ctx?.cacheGenerationClaimId);
+ 		return this.runInTransaction(async (transactionDriver) => {
+-			await this.assertCacheGenerationReadClaim(transactionDriver, collectionId, ctx?.cacheGenerationClaimId);
+-			await this.assertCurrentSchemaVersion(collectionId, transactionDriver, `reserve a leadership term`);
++			await this.assertReadable(transactionDriver, collectionId, ctx?.cacheGenerationClaimId, `reserve a leadership term`);
+ 			await transactionDriver.run(`INSERT INTO leader_term (collection_id, latest_term)
+          VALUES (?, ? + 1)
+          ON CONFLICT(collection_id) DO UPDATE SET
+@@ -1649,11 +1736,10 @@ var SQLiteCorePersistenceAdapter = class {
+ 			...ctx,
+ 			cacheGenerationClaimId: access.claimId
+ 		} : ctx;
+-		await this.assertCacheGenerationReadClaim(this.driver, collectionId, ctx?.cacheGenerationClaimId);
++		if (!this.collectionTableCache.has(collectionId)) await this.assertCacheGenerationReadClaim(this.driver, collectionId, ctx?.cacheGenerationClaimId);
+ 		await this.ensureCollectionReady(collectionId, ctx?.cacheGenerationClaimId);
+-		return this.runInTransaction(async (transactionDriver) => {
+-			await this.assertCacheGenerationReadClaim(transactionDriver, collectionId, ctx?.cacheGenerationClaimId);
+-			await this.assertCurrentSchemaVersion(collectionId, transactionDriver, `read the stream position`);
++		return this.runInReadTransaction(async (transactionDriver) => {
++			await this.assertReadable(transactionDriver, collectionId, ctx?.cacheGenerationClaimId, `read the stream position`);
+ 			const [position, latestRowVersion] = await Promise.all([this.readStreamPosition(collectionId, transactionDriver), this.readLatestRowVersion(collectionId, transactionDriver)]);
+ 			return {
+ 				...position,
+@@ -1668,32 +1754,42 @@ var SQLiteCorePersistenceAdapter = class {
+        LIMIT 1`, [collectionId]))[0]?.latest_row_version ?? 0;
+ 	}
+ 	async readStreamPosition(collectionId, driver) {
+-		const [termRows, seqRows] = await Promise.all([driver.query(`SELECT latest_term
+-         FROM leader_term
+-         WHERE collection_id = ?
+-         LIMIT 1`, [collectionId]), driver.query(`SELECT MAX(seq) AS max_seq
+-         FROM applied_tx
+-         WHERE collection_id = ? AND term = (
+-           SELECT latest_term FROM leader_term WHERE collection_id = ? LIMIT 1
+-         )`, [collectionId, collectionId])]);
++		const position = (await driver.query(`SELECT
++         (SELECT latest_term FROM leader_term WHERE collection_id = ? LIMIT 1) AS latest_term,
++         (SELECT MAX(seq) FROM applied_tx
++          WHERE collection_id = ? AND term = (
++            SELECT latest_term FROM leader_term WHERE collection_id = ? LIMIT 1
++          )) AS max_seq`, [
++			collectionId,
++			collectionId,
++			collectionId
++		]))[0];
+ 		return {
+-			latestTerm: termRows[0]?.latest_term ?? 0,
+-			latestSeq: seqRows[0]?.max_seq ?? 0
++			latestTerm: position?.latest_term ?? 0,
++			latestSeq: position?.max_seq ?? 0
+ 		};
+ 	}
+-	async readResumeEvidence(collectionId, driver) {
+-		const version = (await driver.query(`SELECT
+-         latest_row_version,
+-         key_set_evidence_available,
+-         key_set_evidence_incompatible AS key_set_incompatible,
+-         source_progress_incompatible
+-       FROM collection_version
+-       WHERE collection_id = ?
+-       LIMIT 1`, [collectionId]))[0];
++	async readResumeState(collectionId, driver) {
++		const state = (await driver.query(`SELECT
++         version.latest_row_version,
++         version.key_set_evidence_available,
++         version.key_set_evidence_incompatible AS key_set_incompatible,
++         version.source_progress_incompatible,
++         (SELECT latest_term FROM leader_term WHERE collection_id = target.id LIMIT 1) AS latest_term,
++         (SELECT MAX(seq) FROM applied_tx
++          WHERE collection_id = target.id AND term = (
++            SELECT latest_term FROM leader_term WHERE collection_id = target.id LIMIT 1
++          )) AS max_seq,
++         (SELECT reset_epoch FROM collection_reset_epoch WHERE collection_id = target.id LIMIT 1) AS reset_epoch
++       FROM (SELECT ? AS id) AS target
++       LEFT JOIN collection_version AS version ON version.collection_id = target.id`, [collectionId]))[0];
+ 		return {
+-			latestRowVersion: version?.latest_row_version ?? 0,
+-			sourceProgressCompatible: version?.source_progress_incompatible === 0,
+-			keySet: { status: version?.key_set_evidence_available !== 1 ? `unknown` : version.key_set_incompatible === 1 ? `incompatible` : `consistent` }
++			latestRowVersion: state?.latest_row_version ?? 0,
++			sourceProgressCompatible: state?.source_progress_incompatible === 0,
++			keySet: { status: state?.key_set_evidence_available !== 1 ? `unknown` : state.key_set_incompatible === 1 ? `incompatible` : `consistent` },
++			latestTerm: state?.latest_term ?? 0,
++			latestSeq: state?.max_seq ?? 0,
++			resetEpoch: state?.reset_epoch ?? 0
+ 		};
+ 	}
+ 	pullSince(target, fromRowVersion, ctx) {
+@@ -1706,13 +1802,12 @@ var SQLiteCorePersistenceAdapter = class {
+ 			...ctx,
+ 			cacheGenerationClaimId: access.claimId
+ 		} : ctx;
+-		await this.assertCacheGenerationReadClaim(this.driver, collectionId, ctx?.cacheGenerationClaimId);
++		if (!this.collectionTableCache.has(collectionId)) await this.assertCacheGenerationReadClaim(this.driver, collectionId, ctx?.cacheGenerationClaimId);
+ 		const tableMapping = await this.ensureCollectionReady(collectionId, ctx?.cacheGenerationClaimId);
+ 		const collectionTableSql = quoteIdentifier(tableMapping.tableName);
+ 		const tombstoneTableSql = quoteIdentifier(tableMapping.tombstoneTableName);
+-		return this.runInTransaction(async (transactionDriver) => {
+-			await this.assertCacheGenerationReadClaim(transactionDriver, collectionId, ctx?.cacheGenerationClaimId);
+-			await this.assertCurrentSchemaVersion(collectionId, transactionDriver, `read persisted transaction deltas`);
++		return this.runInReadTransaction(async (transactionDriver) => {
++			await this.assertReadable(transactionDriver, collectionId, ctx?.cacheGenerationClaimId, `read persisted transaction deltas`);
+ 			const [changedRows, deletedRows, latestVersionRows, replayRows, replayAvailabilityRows] = await Promise.all([
+ 				transactionDriver.query(`SELECT key
+          FROM ${collectionTableSql}
+@@ -1771,14 +1866,194 @@ var SQLiteCorePersistenceAdapter = class {
  			};
  		});
  	}
@@ -13,19 +558,70 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..69d86b8e0584386705ce8701ad47718f
 +		if (!compiled.supported || compiled.params.length > 0) return void 0;
 +		return { jsonPath: `$.${expression.path.join(`.`)}`, sql: compiled.sql };
 +	}
-+	async valueKindsOf(table, jsonPath, driver) {
-+		const [found] = await driver.query(`SELECT
++	rowsChanged() {
++		this.rowsEpoch = (this.rowsEpoch ?? 0) + 1;
++		this.valueKinds?.clear();
++		this.plainNulls?.clear();
++	}
++	async valueKindsOf(table, field, driver) {
++		const epoch = this.rowsEpoch ?? 0;
++		const known = this.valueKinds?.get(table)?.get(field.jsonPath);
++		if (known?.epoch === epoch) return known.found;
++		const found = await this.valueKindsRead(table, field, driver);
++		if ((this.rowsEpoch ?? 0) !== epoch) return found;
++		this.valueKinds ??= new Map();
++		const paths = this.valueKinds.get(table) ?? new Map();
++		paths.set(field.jsonPath, { epoch, found });
++		this.valueKinds.set(table, paths);
++		return found;
++	}
++	async valueKindsRead(table, field, driver) {
++		const [found = {}] = await driver.query(`SELECT
 +         MAX(kind = 'integer' OR kind = 'real') AS numbers,
 +         MAX(kind = 'text') AS texts,
-+         MAX(kind IS NOT NULL AND kind NOT IN ('integer', 'real', 'text', 'null')) AS others,
-+         MAX(kind = 'integer' AND (field > 9007199254740991 OR field < -9007199254740991)) AS unsafe,
++         MAX(kind = 'null') AS nulls,
++         MAX(kind = 'blob') AS others,
++         MAX(kind = 'text' AND field GLOB '[[{]*') AS bracketed,
++         MAX((kind = 'integer' OR kind = 'real') AND (field > 9007199254740991 OR field < -9007199254740991)) AS unsafe,
 +         MAX(kind = 'text' AND (instr(bytes, x'EE') > 0 OR instr(bytes, x'EF') > 0 OR hex(bytes) GLOB '*ED[AB]*')) AS upper,
 +         MAX(kind = 'text' AND (instr(bytes, x'F0') > 0 OR instr(bytes, x'F1') > 0 OR instr(bytes, x'F2') > 0 OR instr(bytes, x'F3') > 0 OR instr(bytes, x'F4') > 0)) AS astral
-+       FROM (SELECT json_type(value, ?) AS kind, json_extract(value, ?) AS field, CAST(json_extract(value, ?) AS BLOB) AS bytes FROM ${table})`, [jsonPath, jsonPath, jsonPath]);
-+		return found ?? {};
++       FROM (SELECT typeof(${field.sql}) AS kind, ${field.sql} AS field, CAST(${field.sql} AS BLOB) AS bytes FROM ${table})`);
++		if (found.others || found.numbers && found.texts) return found;
++		const [container] = found.bracketed ? await driver.query(`SELECT 1 AS container FROM ${table} WHERE ((${field.sql} >= '[' AND ${field.sql} < char(92)) OR (${field.sql} >= '{' AND ${field.sql} < '|')) AND json_type(value, ?) IN ('object', 'array') LIMIT 1`, [field.jsonPath]) : [];
++		const [tagged] = found.nulls ? await driver.query(`SELECT 1 AS tagged FROM ${table} WHERE ${field.sql} IS NULL AND json_type(value, ?) NOT IN ('null') LIMIT 1`, [field.jsonPath]) : [];
++		return container || tagged ? { ...found, others: 1 } : found;
 +	}
-+	async ordersLikeMemory(table, jsonPath, compareOptions, driver) {
-+		const found = await this.valueKindsOf(table, jsonPath, driver);
++	rangeFieldsOf(where) {
++		if (where?.type !== `func`) return [];
++		if (where.name === `and` || where.name === `or`) return where.args.flatMap((arg) => this.rangeFieldsOf(arg));
++		if (![`gt`, `gte`, `lt`, `lte`].includes(where.name)) return [];
++		return where.args.flatMap((arg) => {
++			const field = this.pushableFieldOf(arg);
++			return field ? [field] : [];
++		});
++	}
++	async plainNullFieldsOf(table, where, driver) {
++		const plain = new Set();
++		for (const field of this.rangeFieldsOf(where)) {
++			if (await this.nullsArePlain(table, field, driver)) plain.add(field.jsonPath);
++		}
++		return plain;
++	}
++	async nullsArePlain(table, field, driver) {
++		const epoch = this.rowsEpoch ?? 0;
++		const known = this.plainNulls?.get(table)?.get(field.jsonPath);
++		if (known?.epoch === epoch) return known.plain;
++		const [tagged] = await driver.query(`SELECT 1 AS tagged FROM ${table} WHERE ${field.sql} IS NULL AND json_type(value, ?) NOT IN ('null') LIMIT 1`, [field.jsonPath]);
++		const plain = tagged === void 0;
++		if ((this.rowsEpoch ?? 0) !== epoch) return plain;
++		this.plainNulls ??= new Map();
++		const paths = this.plainNulls.get(table) ?? new Map();
++		paths.set(field.jsonPath, { epoch, plain });
++		this.plainNulls.set(table, paths);
++		return plain;
++	}
++	async ordersLikeMemory(table, field, compareOptions, driver) {
++		const found = await this.valueKindsOf(table, field, driver);
 +		if (found.others || found.numbers && found.texts) return false;
 +		if (found.numbers) return !found.unsafe;
 +		if (!found.texts) return true;
@@ -44,7 +640,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..69d86b8e0584386705ce8701ad47718f
 +		if (!field) return void 0;
 +		const table = quoteIdentifier(tableMapping.tableName);
 +		const { compareOptions } = options.orderBy[0];
-+		if (!await this.ordersLikeMemory(table, field.jsonPath, compareOptions, driver)) return void 0;
++		if (!await this.ordersLikeMemory(table, field, compareOptions, driver)) return void 0;
 +		const descending = compareOptions.direction === `desc`;
 +		const nullsLead = compareOptions.nulls === `first` !== descending;
 +		const reach = (options.offset ?? 0) + options.limit;
@@ -66,23 +662,728 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..69d86b8e0584386705ce8701ad47718f
 +		const equality = this.numberEqualityOf(options.where);
 +		if (!equality) return void 0;
 +		const table = quoteIdentifier(tableMapping.tableName);
-+		const found = await this.valueKindsOf(table, equality.field.jsonPath, driver);
++		const found = await this.valueKindsOf(table, equality.field, driver);
 +		if (found.others || found.texts || found.unsafe) return void 0;
 +		const rows = await driver.query(`SELECT key, value, metadata, row_version FROM ${table} WHERE ${equality.field.sql} = ?`, [equality.value]);
 +		const matched = this.applyInMemoryWhere(decodeStoredSqliteRows(rows), options.where);
 +		return this.applyInMemoryPagination(this.applyInMemoryOrderBy(matched, options.orderBy), options.limit, options.offset);
 +	}
++	equalityClausesOf(where) {
++		if (where?.type !== `func`) return void 0;
++		if (where.name === `and`) {
++			const clauses = where.args.map((arg) => this.equalityClausesOf(arg));
++			return clauses.every((clause) => clause !== void 0) ? clauses.flat() : void 0;
++		}
++		if (where.name !== `eq` || where.args.length !== 2) return void 0;
++		const [left, right] = where.args;
++		const [ref, literal] = left?.type === `ref` ? [left, right] : [right, left];
++		const field = this.pushableFieldOf(ref);
++		if (!field || literal?.type !== `val`) return void 0;
++		const { value } = literal;
++		const key = `${field.sql} = ?`;
++		if (typeof value === `string`) return !value.isWellFormed() ? void 0 : [{ key, keyParams: [value], sql: `${key} AND json_type(value, ?) = 'text'`, params: [value, field.jsonPath] }];
++		if (typeof value === `boolean`) return [{ key, keyParams: [value ? 1 : 0], sql: `${key} AND json_type(value, ?) = ?`, params: [value ? 1 : 0, field.jsonPath, value ? `true` : `false`] }];
++		if (typeof value === `number` && Number.isFinite(value) && Math.abs(value) <= Number.MAX_SAFE_INTEGER) return [{ key, keyParams: [value], sql: `${key} AND json_type(value, ?) IN ('integer', 'real')`, params: [value, field.jsonPath] }];
++		return void 0;
++	}
++	async selectionOrdersLikeMemory(table, selection, field, driver) {
++		const sort = field.sql;
++		const [mixed] = await driver.query(`SELECT 1 AS mixed FROM ${table} WHERE ${selection.keyWhere} AND (typeof(${sort}) NOT IN ('integer', 'real', 'null') OR ${sort} NOT BETWEEN -9007199254740991 AND 9007199254740991 OR (${sort} IS NULL AND json_type(value, ?) = 'object')) LIMIT 1`, [...selection.keyParams, field.jsonPath]);
++		return mixed === void 0;
++	}
++	async loadEqualWindowRows(table, selection, order, reach, driver) {
++		const { where, params } = selection;
++		const field = this.pushableFieldOf(order.expression);
++		if (!field || !await this.selectionOrdersLikeMemory(table, selection, field, driver)) return void 0;
++		const columns = `SELECT key, value, metadata, row_version FROM ${table}`;
++		const descending = order.compareOptions.direction === `desc`;
++		const nullsLead = order.compareOptions.nulls === `first` !== descending;
++		const nullsOf = () => driver.query(`${columns} WHERE ${where} AND ${field.sql} IS NULL`, params);
++		const leading = nullsLead ? await nullsOf() : [];
++		const room = Math.max(0, reach - leading.length);
++		const head = room === 0 ? [] : await driver.query(`SELECT key, value, metadata, row_version, ${field.sql} AS window_boundary FROM ${table} WHERE ${where} AND ${field.sql} IS NOT NULL ORDER BY ${field.sql} ${descending ? `DESC` : `ASC`} LIMIT ?`, [...params, room]);
++		const last = head.at(-1);
++		const ties = head.length < room || last === void 0 ? [] : await driver.query(`${columns} WHERE ${where} AND ${field.sql} = ?`, [...params, last.window_boundary]);
++		const trailing = nullsLead || head.length >= room ? [] : await nullsOf();
++		return [...new Map([...leading, ...head, ...ties, ...trailing].map((row) => [row.key, row])).values()];
++	}
++	async equalRowsOf(table, selection, options, driver) {
++		if (options.limit === void 0) return driver.query(`SELECT key, value, metadata, row_version FROM ${table} WHERE ${selection.where}`, selection.params);
++		const [order, ...more] = options.orderBy ?? [];
++		if (order === void 0 || more.length > 0) return void 0;
++		return this.loadEqualWindowRows(table, selection, order, (options.offset ?? 0) + options.limit, driver);
++	}
++	async loadEqualRows(tableMapping, options, driver) {
++		const clauses = options.where && this.equalityClausesOf(options.where);
++		if (!clauses || clauses.length === 0) return void 0;
++		const table = quoteIdentifier(tableMapping.tableName);
++		const selection = {
++			where: clauses.map((clause) => `(${clause.sql})`).join(` AND `),
++			params: clauses.flatMap((clause) => clause.params),
++			keyWhere: clauses.map((clause) => `(${clause.key})`).join(` AND `),
++			keyParams: clauses.flatMap((clause) => clause.keyParams)
++		};
++		const rows = await this.equalRowsOf(table, selection, options, driver);
++		if (!rows) return void 0;
++		const matched = this.applyInMemoryWhere(decodeStoredSqliteRows(rows), options.where);
++		return this.applyInMemoryPagination(this.applyInMemoryOrderBy(matched, options.orderBy), options.limit, options.offset);
++	}
  	async loadSubsetInternal(tableMapping, options, driver = this.driver) {
-+		const pushedDown = await this.loadOrderedWindow(tableMapping, options, driver) ?? await this.loadNumberEqualRows(tableMapping, options, driver);
++		const pushedDown = await this.loadOrderedWindow(tableMapping, options, driver) ?? await this.loadEqualRows(tableMapping, options, driver) ?? await this.loadNumberEqualRows(tableMapping, options, driver);
 +		if (pushedDown) return pushedDown;
  		const collectionTableSql = quoteIdentifier(tableMapping.tableName);
  		const whereCompiled = options.where ? compileSqlExpression(options.where) : {
  			supported: false,
+ 			sql: ``,
+ 			params: []
+ 		};
+-		const safePrefilter = options.where ? compileSafeSqlPrefilter(options.where, whereCompiled) : void 0;
++		const plainNulls = options.where ? await this.plainNullFieldsOf(collectionTableSql, options.where, driver) : new Set();
++		const safePrefilter = options.where ? compileSafeSqlPrefilter(options.where, whereCompiled, (ref) => plainNulls.has(this.pushableFieldOf(ref)?.jsonPath)) : void 0;
+ 		const orderByCompiled = compileOrderByClauses(options.orderBy);
+ 		const queryParams = [];
+ 		let sql = `SELECT key, value, metadata, row_version FROM ${collectionTableSql}`;
+@@ -1829,13 +2104,7 @@ var SQLiteCorePersistenceAdapter = class {
+ 		if (limit === void 0) return rows.slice(start);
+ 		return rows.slice(start, start + limit);
+ 	}
+-	async touchRequiredIndexes(collectionId, requiredIndexSignatures, driver = this.driver) {
+-		if (!requiredIndexSignatures || requiredIndexSignatures.length === 0) return;
+-		for (const signature of requiredIndexSignatures) await driver.run(`UPDATE persisted_index_registry
+-         SET last_used_at = CAST(strftime('%s', 'now') AS INTEGER),
+-             updated_at = CAST(strftime('%s', 'now') AS INTEGER)
+-         WHERE collection_id = ? AND signature = ? AND removed = 0`, [collectionId, signature]);
+-	}
++	async touchRequiredIndexes(collectionId, requiredIndexSignatures, driver = this.driver) {}
+ 	async pruneAppliedTxRows(collectionId, driver = this.driver) {
+ 		if (this.appliedTxPruneMaxAgeSeconds !== void 0 && this.appliedTxPruneMaxAgeSeconds > 0) await driver.run(`DELETE FROM applied_tx
+          WHERE collection_id = ?
+@@ -1854,6 +2123,19 @@ var SQLiteCorePersistenceAdapter = class {
+          LIMIT ?
+        )`, [collectionId, excessRows]);
+ 	}
++	persistedIndexesOf(collectionId) {
++		const standing = this.persistedIndexes.get(collectionId);
++		if (standing) return standing;
++		const loading = this.driver.query(`SELECT registry.signature, registry.index_name, registry.expression_sql, registry.where_sql, registry.removed,
++         EXISTS (SELECT 1 FROM sqlite_master AS master WHERE master.type = 'index' AND master.name = registry.index_name) AS present
++         FROM persisted_index_registry AS registry
++         WHERE registry.collection_id = ?`, [collectionId]).then((rows) => new Map(rows.map((row) => [row.signature, row])));
++		this.persistedIndexes.set(collectionId, loading);
++		loading.catch(() => {
++			if (this.persistedIndexes.get(collectionId) === loading) this.persistedIndexes.delete(collectionId);
++		});
++		return loading;
++	}
+ 	async ensureCollectionReady(collectionId, cacheGenerationClaimId) {
+ 		await this.ensureInitialized();
+ 		const cached = this.collectionTableCache.get(collectionId);
+@@ -1884,14 +2166,26 @@ var SQLiteCorePersistenceAdapter = class {
+                      WHERE collection_id = registry.collection_id)
+          AND EXISTS (SELECT 1 FROM collection_reset_epoch
+                      WHERE collection_id = registry.collection_id)
+-         AS setup_complete
++         AS setup_complete,
++         EXISTS (SELECT 1 FROM cache_generation
++                 WHERE physical_id = registry.collection_id)
++         AS generation_live
+        FROM collection_registry AS registry
+        WHERE collection_id = ?
+        LIMIT 1`, [collectionId]))[0];
+ 	}
+-	async ensureCollectionReadyInternal(collectionId, cacheGenerationClaimId) {
++	async ensureCollectionReadyInternal(...args) {
++		this.rowsChanged();
++		try {
++			return await this.ensureCollectionReadyInternalWatched(...args);
++		} finally {
++			this.rowsChanged();
++		}
++	}
++	async ensureCollectionReadyInternalWatched(collectionId, cacheGenerationClaimId) {
+ 		const managedAtAdmission = cacheGenerationClaimId !== void 0 || hasCacheGenerationIdPrefix(collectionId) && (await this.driver.query(`SELECT physical_id FROM cache_generation WHERE physical_id = ?`, [collectionId]))[0] !== void 0;
+ 		let registration = await this.loadCollectionRegistration(collectionId);
++		const settled = registration?.schema_version === this.schemaVersion && registration.setup_complete === 1 && (!managedAtAdmission || registration.generation_live === 1);
+ 		if (!registration) {
+ 			const tableName = require_persisted.createPersistedTableName(collectionId, `c`);
+ 			const tombstoneTableName = require_persisted.createPersistedTableName(collectionId, `t`);
+@@ -1919,7 +2213,7 @@ var SQLiteCorePersistenceAdapter = class {
+ 		const tombstoneTableName = registration.tombstone_table_name;
+ 		if (registration.schema_version !== this.schemaVersion) await this.handleSchemaMismatch(collectionId, registration.schema_version, this.schemaVersion, tableName, tombstoneTableName, cacheGenerationClaimId);
+ 		if (registration.setup_complete !== 1) await this.createCollectionTables(collectionId, tableName, tombstoneTableName);
+-		if (managedAtAdmission) {
++		if (managedAtAdmission && !settled) {
+ 			if (!(await this.driver.query(`SELECT physical_id FROM cache_generation WHERE physical_id = ?`, [collectionId]))[0]) {
+ 				await this.driver.exec(`DROP TABLE IF EXISTS ${quoteIdentifier(tableName)}`);
+ 				await this.driver.exec(`DROP TABLE IF EXISTS ${quoteIdentifier(tombstoneTableName)}`);
+@@ -2024,7 +2318,16 @@ var SQLiteCorePersistenceAdapter = class {
+          WHERE collection_id = ${collectionIdLiteral};
+        END`);
+ 	}
+-	async handleSchemaMismatch(collectionId, previousSchemaVersion, nextSchemaVersion, tableName, tombstoneTableName, cacheGenerationClaimId) {
++	async handleSchemaMismatch(...args) {
++		this.rowsChanged();
++		try {
++			return await this.handleSchemaMismatchWatched(...args);
++		} finally {
++			this.persistedIndexes.delete(args[0]);
++			this.rowsChanged();
++		}
++	}
++	async handleSchemaMismatchWatched(collectionId, previousSchemaVersion, nextSchemaVersion, tableName, tombstoneTableName, cacheGenerationClaimId) {
+ 		if (this.schemaMismatchPolicy === `sync-absent-error`) throw new require_errors.InvalidPersistedCollectionConfigError(`Schema version mismatch for collection "${collectionId}": found ${previousSchemaVersion}, expected ${nextSchemaVersion}. Set schemaMismatchPolicy to "sync-present-reset" or "reset" to allow automatic reset.`);
+ 		const collectionTableSql = quoteIdentifier(tableName);
+ 		const tombstoneTableSql = quoteIdentifier(tombstoneTableName);
+diff --git a/dist/esm/persisted.d.ts b/dist/esm/persisted.d.ts
+index abab15bc705d6bad761d4d08f741d306f6ca5bab..a937f89cd53a9a885107c1c0aaf85d86fafd88c3 100644
+--- a/dist/esm/persisted.d.ts
++++ b/dist/esm/persisted.d.ts
+@@ -375,6 +375,7 @@ export interface PersistenceAdapter {
+     releaseCacheGenerationClaim?: (claimId: string) => Promise<void>;
+     renewCacheGenerationClaim?: (storageCollectionId: string, claimId: string) => Promise<number | undefined>;
+     getCacheGenerationNow?: () => number;
++    settleCacheClaims?: () => Promise<void>;
+     /** Atomically certify or apply one source transaction after a lost response. */
+     reconcileCommittedTx?: (target: PersistedStorageTarget, tx: PersistedTx, anchor: CommittedTxAnchor) => Promise<ReconciledCommittedTx>;
+     loadCollectionMetadata?: (target: PersistedStorageTarget, ctx?: {
+@@ -446,6 +447,7 @@ export interface SQLiteDriver {
+     run: (sql: string, params?: ReadonlyArray<unknown>) => Promise<void>;
+     transaction: <T>(fn: (transactionDriver: SQLiteDriver) => Promise<T>) => Promise<T>;
+     transactionWithDriver?: <T>(fn: (transactionDriver: SQLiteDriver) => Promise<T>) => Promise<T>;
++    readTransaction?: <T>(fn: (transactionDriver: SQLiteDriver) => Promise<T>) => Promise<T>;
+ }
+ /**
+  * Forwards a driver's shared logical scheduling identity to a transparent
+diff --git a/dist/esm/persisted.js b/dist/esm/persisted.js
+index fa04f8e7230198d74bc6bdf2754fea7b3a0945dd..dd567aa4dc9101faa6662fb94a50d8a726d8baa5 100644
+--- a/dist/esm/persisted.js
++++ b/dist/esm/persisted.js
+@@ -2738,7 +2738,10 @@ var PersistedCollectionRuntime = class {
+ 	}
+ 	buildPersistedIndexSpec(index) {
+ 		return {
+-			expressionSql: [stableSerialize(index.expression)],
++			expressionSql: [stableSerialize(index.expression), ...(index.options?.persistedWith ?? []).map((path) => stableSerialize({
++				type: `ref`,
++				path
++			}))],
+ 			metadata: {
+ 				name: index.name ?? null,
+ 				resolver: toStableSerializable(index.resolver),
+@@ -3655,7 +3658,11 @@ function persistedCollectionOptions(options) {
+ 			...syncOptions,
+ 			id: collectionId,
+ 			sync: createWrappedSyncConfig(syncOptions.sync, runtime, persistedReadinessTracker),
+-			persistence
++			persistence,
++			utils: {
++				...syncOptions.utils ?? {},
++				readPersistedRows: (subsetOptions) => runtime.readDemandRows(subsetOptions)
++			}
+ 		};
+ 		return withCollectionConfigFactory(result, () => persistedCollectionOptions({
+ 			...options,
 diff --git a/dist/esm/sqlite-core-adapter.js b/dist/esm/sqlite-core-adapter.js
-index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..67553e7dcf4f4ba5aecc3a1a980e1bcf69c2455d 100644
+index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..aa4229e163ed383d57cfeefff125fd0a27672dbb 100644
 --- a/dist/esm/sqlite-core-adapter.js
 +++ b/dist/esm/sqlite-core-adapter.js
-@@ -1771,7 +1771,75 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -110,7 +110,8 @@ function observeSharedLogicalSchedulingSupport(driver, onSupport) {
+ 		query: (sql, params = []) => observe(driver.query(sql, params)),
+ 		run: (sql, params = []) => observe(driver.run(sql, params)),
+ 		transaction: (fn) => observe(driver.transaction(fn)),
+-		transactionWithDriver: (fn) => observe(driver.transactionWithDriver ? driver.transactionWithDriver(fn) : driver.transaction(fn))
++		transactionWithDriver: (fn) => observe(driver.transactionWithDriver ? driver.transactionWithDriver(fn) : driver.transaction(fn)),
++		readTransaction: driver.readTransaction ? (fn) => observe(driver.readTransaction(fn)) : void 0
+ 	};
+ }
+ var DEFAULT_SCHEMA_VERSION = 1;
+@@ -686,7 +687,7 @@ function compileNativeRefGuard(ref) {
+ 	const kinds = createJsonPathVariants(IR.getPropRefPropertyPath(ref).map(String)).map((path) => `json_extract(value, ${toSqliteLiteral(`${path}.${PERSISTED_TYPE_TAG}`)})`);
+ 	return `${kinds.length === 1 ? kinds[0] : `COALESCE(${kinds.join(`, `)})`} IN ('Temporal.Instant', 'Temporal.PlainDate')`;
+ }
+-function compileSafeSqlPrefilter(expression, compiled) {
++function compileSafeSqlPrefilter(expression, compiled, plainNulls = () => false) {
+ 	const direct = () => {
+ 		const candidate = compiled ?? compileSqlExpression(expression);
+ 		return candidate.supported ? candidate : void 0;
+@@ -695,7 +696,7 @@ function compileSafeSqlPrefilter(expression, compiled) {
+ 	if (expression.type === `ref`) return void 0;
+ 	if (expression.name === `and` || expression.name === `or`) {
+ 		if (expression.args.length === 0) return direct();
+-		const candidates = expression.args.map((argument) => compileSafeSqlPrefilter(argument));
++		const candidates = expression.args.map((argument) => compileSafeSqlPrefilter(argument, void 0, plainNulls));
+ 		if (expression.name === `or` && candidates.some((candidate) => !candidate)) return void 0;
+ 		const selected = candidates.filter((candidate) => candidate !== void 0);
+ 		if (selected.length === 0) return void 0;
+@@ -716,7 +717,7 @@ function compileSafeSqlPrefilter(expression, compiled) {
+ 	if (expression.args.length === 2) {
+ 		const nativeRef = nativeComparisonRef(expression);
+ 		if (nativeRef) {
+-			if (expression.name === `eq` || expression.name === `in`) return compiled;
++			if (expression.name === `eq` || expression.name === `in` || plainNulls(nativeRef)) return compiled;
+ 			const fieldSql = compileSqlExpression(nativeRef, `index-expression`).sql;
+ 			return {
+ 				...compiled,
+@@ -739,10 +740,11 @@ function compileSafeSqlPrefilter(expression, compiled) {
+ 				const fieldSql = compileSqlExpression(field, `index-expression`).sql;
+ 				const literalSql = compileSqlExpression(literal, typeof literal.value === `bigint` ? `index-expression` : `predicate`);
+ 				const greaterSide = field === left && [`gt`, `gte`].includes(expression.name) || field === right && [`lt`, `lte`].includes(expression.name);
++				const nullCandidates = plainNulls(field) ? `` : ` OR ${fieldSql} IS NULL`;
+ 				const roundedNumberCandidates = typeof literal.value === `bigint` && !Number.isSafeInteger(Number(literal.value)) ? literal.value > 0n ? ` OR ${fieldSql} >= ${Number.MAX_SAFE_INTEGER}` : ` OR ${fieldSql} <= -${Number.MAX_SAFE_INTEGER}` : ``;
+ 				return {
+ 					supported: true,
+-					sql: greaterSide ? `(${fieldSql} >= ${literalSql.sql} OR ${fieldSql} IS NULL${roundedNumberCandidates})` : `(${fieldSql} <= ${literalSql.sql} OR ${fieldSql} IS NULL OR ${fieldSql} >= ''${roundedNumberCandidates})`,
++					sql: greaterSide ? `(${fieldSql} >= ${literalSql.sql}${nullCandidates}${roundedNumberCandidates})` : `(${fieldSql} <= ${literalSql.sql}${nullCandidates} OR ${fieldSql} >= ''${roundedNumberCandidates})`,
+ 					params: literalSql.params
+ 				};
+ 			}
+@@ -855,7 +857,21 @@ var SQLiteCorePersistenceAdapter = class {
+ 	claimCacheGeneration(collectionId) {
+ 		return this.runRegular(async () => {
+ 			await this.ensureInitialized();
+-			return this.driver.transaction(async (driver) => {
++			const standing = this.claimsDeferred && (await this.driver.query(`SELECT physical_id FROM cache_generation
++         WHERE logical_id = ? AND retired = 0`, [collectionId]))[0]?.physical_id;
++			if (standing) {
++				const claim = {
++					storageCollectionId: standing,
++					claimId: safeRandomUUID(),
++					expiresAtMs: this.now() + this.cacheGenerationClaimTtlMs
++				};
++				this.pendingClaims.set(claim.claimId, {
++					...claim,
++					logicalId: collectionId
++				});
++				return claim;
++			}
++			return this.runInTransaction(async (driver) => {
+ 				const expiresAtMs = this.now() + this.cacheGenerationClaimTtlMs;
+ 				const initialPhysicalId = `${CACHE_GENERATION_ID_PREFIX}${safeRandomUUID()}`;
+ 				await driver.run(`INSERT INTO cache_generation (logical_id, generation, physical_id, retired)
+@@ -891,7 +907,7 @@ var SQLiteCorePersistenceAdapter = class {
+ 	rotateCacheGeneration(collectionId, claimId, resetMetadata, expectedStorageCollectionId) {
+ 		return this.runRegular(async () => {
+ 			await this.ensureInitialized();
+-			return this.driver.transaction(async (driver) => {
++			return this.runInTransaction(async (driver) => {
+ 				const now = this.now();
+ 				const expiresAtMs = now + this.cacheGenerationClaimTtlMs;
+ 				const claimed = await driver.query(`SELECT physical_id, expires_at_ms
+@@ -957,6 +973,7 @@ var SQLiteCorePersistenceAdapter = class {
+ 	}
+ 	releaseCacheGenerationClaim(claimId) {
+ 		return this.runRegular(async () => {
++			if (this.pendingClaims.delete(claimId)) return;
+ 			await this.ensureInitialized();
+ 			await this.runInTransaction(async (driver) => {
+ 				await driver.run(`DELETE FROM cache_generation_claim WHERE claim_id = ?`, [claimId]);
+@@ -1013,6 +1030,7 @@ var SQLiteCorePersistenceAdapter = class {
+ 			await driver.run(`DELETE FROM collection_registry WHERE collection_id = ?`, [generation.physical_id]);
+ 			await driver.run(`DELETE FROM cache_generation WHERE physical_id = ?`, [generation.physical_id]);
+ 			this.collectionTableCache.delete(generation.physical_id);
++			this.persistedIndexes.delete(generation.physical_id);
+ 		}
+ 	}
+ 	getCacheGenerationNow() {
+@@ -1024,6 +1042,9 @@ var SQLiteCorePersistenceAdapter = class {
+ 		this.initialized = false;
+ 		this.collectionTableCache = /* @__PURE__ */ new Map();
+ 		this.collectionTableLoads = /* @__PURE__ */ new Map();
++		this.persistedIndexes = /* @__PURE__ */ new Map();
++		this.pendingClaims = /* @__PURE__ */ new Map();
++		this.claimsDeferred = true;
+ 		this.runInRegularScope = Object.assign((task) => this.runRegular(() => task(this.hydrationAdapter)), { afterQueuedWork: () => this.resolveScheduler()?.afterQueuedWork() ?? settled(Promise.all([...this.activeUnscheduledHydrations].map(settled))) });
+ 		const maxBoundParameters = options.driver.maxBoundParameters;
+ 		if (maxBoundParameters !== void 0 && (!Number.isInteger(maxBoundParameters) || maxBoundParameters < 4)) throw new InvalidPersistedCollectionConfigError(`SQLite driver maxBoundParameters must be an integer of at least 4`);
+@@ -1089,33 +1110,98 @@ var SQLiteCorePersistenceAdapter = class {
+ 		return this.scheduler;
+ 	}
+ 	runInTransaction(fn) {
+-		if (typeof this.driver.transactionWithDriver === `function`) return this.driver.transactionWithDriver(fn);
+-		return this.driver.transaction(fn);
++		let pending = [];
++		const claimed = async (driver) => {
++			pending = [...this.pendingClaims.values()];
++			for (const claim of pending) await driver.run(`INSERT OR IGNORE INTO cache_generation_claim
++             (claim_id, logical_id, physical_id, expires_at_ms)
++           SELECT ?, ?, ?, ?
++           WHERE EXISTS (
++             SELECT 1 FROM cache_generation WHERE physical_id = ? AND retired = 0
++           )`, [
++				claim.claimId,
++				claim.logicalId,
++				claim.storageCollectionId,
++				claim.expiresAtMs,
++				claim.storageCollectionId
++			]);
++			return fn(driver);
++		};
++		const ran = typeof this.driver.transactionWithDriver === `function` ? this.driver.transactionWithDriver(claimed) : this.driver.transaction(claimed);
++		return ran.then((result) => {
++			for (const claim of pending) this.pendingClaims.delete(claim.claimId);
++			return result;
++		});
++	}
++	runInReadTransaction(fn) {
++		if (typeof this.driver.readTransaction === `function`) return this.driver.readTransaction(fn);
++		return this.runInTransaction(fn);
++	}
++	settleCacheClaims() {
++		return this.runRegular(async () => {
++			this.claimsDeferred = false;
++			if (this.pendingClaims.size === 0) return;
++			await this.ensureInitialized();
++			await this.runInTransaction((driver) => this.collectRetiredCacheGenerations(driver));
++		});
+ 	}
+ 	async assertCurrentSchemaVersion(collectionId, driver, operation) {
+-		const persistedSchemaVersion = (await driver.query(`SELECT schema_version
++		this.assertSchemaVersionIs(collectionId, (await driver.query(`SELECT schema_version
+        FROM collection_registry
+        WHERE collection_id = ?
+-       LIMIT 1`, [collectionId]))[0]?.schema_version;
++       LIMIT 1`, [collectionId]))[0]?.schema_version, operation);
++	}
++	assertSchemaVersionIs(collectionId, persistedSchemaVersion, operation) {
+ 		if (persistedSchemaVersion !== this.schemaVersion) throw new InvalidPersistedCollectionConfigError(`Schema version mismatch for collection "${collectionId}": found ${persistedSchemaVersion ?? `missing`}, expected ${this.schemaVersion}. Refusing to ${operation} through a stale cached adapter.`);
+ 	}
+-	async assertCacheGenerationReadClaim(driver, storageCollectionId, claimId) {
+-		await this.ensureInitialized();
++	cacheGenerationClaimCheck(storageCollectionId, claimId) {
++		const lapsed = `Persisted cache claim is no longer active for collection "${storageCollectionId}"`;
++		const pending = claimId === void 0 ? void 0 : this.pendingClaims.get(claimId);
++		if (pending) {
++			if (pending.storageCollectionId !== storageCollectionId || pending.expiresAtMs <= this.now()) return { message: lapsed };
++			return {
++				message: lapsed,
++				sql: `EXISTS (SELECT 1 FROM cache_generation WHERE physical_id = ? AND retired = 0)`,
++				params: [storageCollectionId]
++			};
++		}
+ 		if (!claimId) {
+-			if (!hasCacheGenerationIdPrefix(storageCollectionId)) return;
+-			if ((await driver.query(`SELECT physical_id FROM cache_generation WHERE physical_id = ?`, [storageCollectionId]))[0]) throw new InvalidPersistedCollectionConfigError(`Persisted cache claim is required for collection "${storageCollectionId}"`);
+-			return;
++			if (!hasCacheGenerationIdPrefix(storageCollectionId)) return void 0;
++			return {
++				message: `Persisted cache claim is required for collection "${storageCollectionId}"`,
++				sql: `NOT EXISTS (SELECT 1 FROM cache_generation WHERE physical_id = ?)`,
++				params: [storageCollectionId]
++			};
+ 		}
+-		if (!(await driver.query(`SELECT claim.claim_id
+-       FROM cache_generation_claim AS claim
+-       JOIN cache_generation AS generation
+-         ON generation.physical_id = claim.physical_id
+-       WHERE claim.claim_id = ? AND claim.physical_id = ?
+-         AND claim.expires_at_ms > ?`, [
+-			claimId,
+-			storageCollectionId,
+-			this.now()
+-		]))[0]) throw new InvalidPersistedCollectionConfigError(`Persisted cache claim is no longer active for collection "${storageCollectionId}"`);
++		return {
++			message: lapsed,
++			sql: `EXISTS (SELECT 1
++         FROM cache_generation_claim AS claim
++         JOIN cache_generation AS generation
++           ON generation.physical_id = claim.physical_id
++         WHERE claim.claim_id = ? AND claim.physical_id = ?
++           AND claim.expires_at_ms > ?)`,
++			params: [
++				claimId,
++				storageCollectionId,
++				this.now()
++			]
++		};
++	}
++	async assertCacheGenerationReadClaim(driver, storageCollectionId, claimId) {
++		await this.ensureInitialized();
++		const check = this.cacheGenerationClaimCheck(storageCollectionId, claimId);
++		if (!check) return;
++		if (!check.sql || !(await driver.query(`SELECT ${check.sql} AS held`, check.params))[0]?.held) throw new InvalidPersistedCollectionConfigError(check.message);
++	}
++	async assertReadable(driver, collectionId, claimId, operation) {
++		await this.ensureInitialized();
++		const check = this.cacheGenerationClaimCheck(collectionId, claimId);
++		if (check && !check.sql) throw new InvalidPersistedCollectionConfigError(check.message);
++		const state = (await driver.query(`SELECT ${check ? check.sql : `1`} AS held,
++         (SELECT schema_version FROM collection_registry WHERE collection_id = ? LIMIT 1) AS schema_version`, [...check ? check.params : [], collectionId]))[0];
++		if (!state?.held) throw new InvalidPersistedCollectionConfigError(check.message);
++		this.assertSchemaVersionIs(collectionId, state.schema_version ?? void 0, operation);
+ 	}
+ 	loadSubset(target, options, ctx) {
+ 		return this.runRegular(() => this.loadSubsetUnscheduled(target, options, ctx));
+@@ -1127,11 +1213,10 @@ var SQLiteCorePersistenceAdapter = class {
+ 			...ctx,
+ 			cacheGenerationClaimId: access.claimId
+ 		} : ctx;
+-		await this.assertCacheGenerationReadClaim(this.driver, collectionId, ctx?.cacheGenerationClaimId);
++		if (!this.collectionTableCache.has(collectionId)) await this.assertCacheGenerationReadClaim(this.driver, collectionId, ctx?.cacheGenerationClaimId);
+ 		const tableMapping = await this.ensureCollectionReady(collectionId, ctx?.cacheGenerationClaimId);
+-		return this.runInTransaction(async (transactionDriver) => {
+-			await this.assertCacheGenerationReadClaim(transactionDriver, collectionId, ctx?.cacheGenerationClaimId);
+-			await this.assertCurrentSchemaVersion(collectionId, transactionDriver, `load persisted rows`);
++		return this.runInReadTransaction(async (transactionDriver) => {
++			await this.assertReadable(transactionDriver, collectionId, ctx?.cacheGenerationClaimId, `load persisted rows`);
+ 			await this.touchRequiredIndexes(collectionId, ctx?.requiredIndexSignatures, transactionDriver);
+ 			if (options.cursor) {
+ 				const whereCurrentOptions = {
+@@ -1169,23 +1254,17 @@ var SQLiteCorePersistenceAdapter = class {
+ 			...ctx,
+ 			cacheGenerationClaimId: access.claimId
+ 		} : ctx;
+-		await this.assertCacheGenerationReadClaim(this.driver, collectionId, ctx?.cacheGenerationClaimId);
++		if (!this.collectionTableCache.has(collectionId)) await this.assertCacheGenerationReadClaim(this.driver, collectionId, ctx?.cacheGenerationClaimId);
+ 		const tableMapping = await this.ensureCollectionReady(collectionId, ctx?.cacheGenerationClaimId);
+ 		const includeRows = ctx?.includeRows !== false;
+-		return this.runInTransaction(async (transactionDriver) => {
+-			await this.assertCacheGenerationReadClaim(transactionDriver, collectionId, ctx?.cacheGenerationClaimId);
+-			await this.assertCurrentSchemaVersion(collectionId, transactionDriver, `load a resume snapshot`);
++		return this.runInReadTransaction(async (transactionDriver) => {
++			await this.assertReadable(transactionDriver, collectionId, ctx?.cacheGenerationClaimId, `load a resume snapshot`);
+ 			if (includeRows) await this.touchRequiredIndexes(collectionId, ctx?.requiredIndexSignatures, transactionDriver);
+ 			const rows = includeRows ? await this.loadSubsetInternal(tableMapping, {}, transactionDriver) : [];
+-			const { latestRowVersion, keySet, sourceProgressCompatible } = await this.readResumeEvidence(collectionId, transactionDriver);
++			const { latestRowVersion, keySet, sourceProgressCompatible, latestTerm, latestSeq, resetEpoch } = await this.readResumeState(collectionId, transactionDriver);
+ 			const collectionMetadataRows = await transactionDriver.query(`SELECT key, value
+          FROM collection_metadata
+          WHERE collection_id = ?`, [collectionId]);
+-			const { latestTerm, latestSeq } = await this.readStreamPosition(collectionId, transactionDriver);
+-			const resetRows = await transactionDriver.query(`SELECT reset_epoch
+-         FROM collection_reset_epoch
+-         WHERE collection_id = ?
+-         LIMIT 1`, [collectionId]);
+ 			return {
+ 				rows: rows.map((row) => ({
+ 					key: row.key,
+@@ -1201,7 +1280,7 @@ var SQLiteCorePersistenceAdapter = class {
+ 				latestTerm,
+ 				latestSeq,
+ 				latestRowVersion,
+-				resetEpoch: resetRows[0]?.reset_epoch ?? 0
++				resetEpoch
+ 			};
+ 		});
+ 	}
+@@ -1218,14 +1297,22 @@ var SQLiteCorePersistenceAdapter = class {
+ 		if (!isValidCommittedTxAnchor(anchor)) throw new Error(`Cannot reconcile a committed transaction without a valid durable anchor`);
+ 		return this.applyCommittedTxInternal(target, tx, anchor);
+ 	}
+-	async applyCommittedTxInternal(target, tx, anchor) {
++	async applyCommittedTxInternal(...args) {
++		this.rowsChanged();
++		try {
++			return await this.applyCommittedTxInternalWatched(...args);
++		} finally {
++			this.rowsChanged();
++		}
++	}
++	async applyCommittedTxInternalWatched(target, tx, anchor) {
+ 		const access = resolvePersistedStorageTarget(target, tx.cacheGenerationClaimId);
+ 		const collectionId = access.collectionId;
+ 		tx = {
+ 			...tx,
+ 			cacheGenerationClaimId: access.claimId
+ 		};
+-		await this.assertCacheGenerationReadClaim(this.driver, collectionId, tx.cacheGenerationClaimId);
++		if (!this.collectionTableCache.has(collectionId)) await this.assertCacheGenerationReadClaim(this.driver, collectionId, tx.cacheGenerationClaimId);
+ 		const tableMapping = await this.ensureCollectionReady(collectionId, tx.cacheGenerationClaimId);
+ 		const collectionTableSql = quoteIdentifier(tableMapping.tableName);
+ 		const tombstoneTableSql = quoteIdentifier(tableMapping.tombstoneTableName);
+@@ -1482,11 +1569,10 @@ var SQLiteCorePersistenceAdapter = class {
+ 			...ctx,
+ 			cacheGenerationClaimId: access.claimId
+ 		} : ctx;
+-		await this.assertCacheGenerationReadClaim(this.driver, collectionId, ctx?.cacheGenerationClaimId);
++		if (!this.collectionTableCache.has(collectionId)) await this.assertCacheGenerationReadClaim(this.driver, collectionId, ctx?.cacheGenerationClaimId);
+ 		await this.ensureCollectionReady(collectionId, ctx?.cacheGenerationClaimId);
+-		return this.runInTransaction(async (transactionDriver) => {
+-			await this.assertCacheGenerationReadClaim(transactionDriver, collectionId, ctx?.cacheGenerationClaimId);
+-			await this.assertCurrentSchemaVersion(collectionId, transactionDriver, `load collection metadata`);
++		return this.runInReadTransaction(async (transactionDriver) => {
++			await this.assertReadable(transactionDriver, collectionId, ctx?.cacheGenerationClaimId, `load collection metadata`);
+ 			return (await transactionDriver.query(`SELECT key, value
+          FROM collection_metadata
+          WHERE collection_id = ?`, [collectionId])).map((row) => ({
+@@ -1505,11 +1591,10 @@ var SQLiteCorePersistenceAdapter = class {
+ 			...ctx,
+ 			cacheGenerationClaimId: access.claimId
+ 		} : ctx;
+-		await this.assertCacheGenerationReadClaim(this.driver, collectionId, ctx?.cacheGenerationClaimId);
++		if (!this.collectionTableCache.has(collectionId)) await this.assertCacheGenerationReadClaim(this.driver, collectionId, ctx?.cacheGenerationClaimId);
+ 		const collectionTableSql = quoteIdentifier((await this.ensureCollectionReady(collectionId, ctx?.cacheGenerationClaimId)).tableName);
+-		return this.runInTransaction(async (transactionDriver) => {
+-			await this.assertCacheGenerationReadClaim(transactionDriver, collectionId, ctx?.cacheGenerationClaimId);
+-			await this.assertCurrentSchemaVersion(collectionId, transactionDriver, `scan persisted rows`);
++		return this.runInReadTransaction(async (transactionDriver) => {
++			await this.assertReadable(transactionDriver, collectionId, ctx?.cacheGenerationClaimId, `scan persisted rows`);
+ 			return decodeStoredSqliteRows(await transactionDriver.query(options?.metadataOnly ? `SELECT key, value, metadata, row_version
+              FROM ${collectionTableSql}
+              WHERE metadata IS NOT NULL` : `SELECT key, value, metadata, row_version
+@@ -1530,7 +1615,7 @@ var SQLiteCorePersistenceAdapter = class {
+ 			...ctx,
+ 			cacheGenerationClaimId: access.claimId
+ 		} : ctx;
+-		await this.assertCacheGenerationReadClaim(this.driver, collectionId, ctx?.cacheGenerationClaimId);
++		if (!this.collectionTableCache.has(collectionId)) await this.assertCacheGenerationReadClaim(this.driver, collectionId, ctx?.cacheGenerationClaimId);
+ 		const collectionTableSql = quoteIdentifier((await this.ensureCollectionReady(collectionId, ctx?.cacheGenerationClaimId)).tableName);
+ 		const indexName = buildIndexName(collectionId, signature);
+ 		const indexNameSql = quoteIdentifier(indexName);
+@@ -1539,15 +1624,18 @@ var SQLiteCorePersistenceAdapter = class {
+ 		const persistedExpressionSql = JSON.stringify(normalizedExpressionSql);
+ 		const whereSql = spec.whereSql ? normalizeIndexSqlFragment(spec.whereSql) : void 0;
+ 		const persistedWhereSql = whereSql ?? null;
++		const standing = (await this.persistedIndexesOf(collectionId)).get(signature);
++		if (standing && standing.present && standing.removed === 0 && standing.index_name === indexName && standing.expression_sql === persistedExpressionSql && standing.where_sql === persistedWhereSql) return;
++		this.persistedIndexes.delete(collectionId);
+ 		await this.runInTransaction(async (transactionDriver) => {
+-			await this.assertCacheGenerationReadClaim(transactionDriver, collectionId, ctx?.cacheGenerationClaimId);
+-			await this.assertCurrentSchemaVersion(collectionId, transactionDriver, `create a persisted index`);
+-			const existing = (await transactionDriver.query(`SELECT index_name, expression_sql, where_sql
++			await this.assertReadable(transactionDriver, collectionId, ctx?.cacheGenerationClaimId, `create a persisted index`);
++			const existing = (await transactionDriver.query(`SELECT index_name, expression_sql, where_sql, removed
+          FROM persisted_index_registry
+          WHERE collection_id = ? AND signature = ?
+          LIMIT 1`, [collectionId, signature]))[0];
+-			if (existing && (existing.index_name !== indexName || existing.expression_sql !== persistedExpressionSql || existing.where_sql !== persistedWhereSql)) await transactionDriver.exec(`DROP INDEX IF EXISTS ${quoteIdentifier(existing.index_name)}`);
+-			await transactionDriver.run(`INSERT INTO persisted_index_registry (
++			const same = existing && existing.index_name === indexName && existing.expression_sql === persistedExpressionSql && existing.where_sql === persistedWhereSql;
++			if (existing && !same) await transactionDriver.exec(`DROP INDEX IF EXISTS ${quoteIdentifier(existing.index_name)}`);
++			if (!same || existing.removed !== 0) await transactionDriver.run(`INSERT INTO persisted_index_registry (
+            collection_id,
+            signature,
+            index_name,
+@@ -1588,15 +1676,15 @@ var SQLiteCorePersistenceAdapter = class {
+ 	async markIndexRemovedUnscheduled(target, signature, ctx) {
+ 		const access = resolvePersistedStorageTarget(target, ctx?.cacheGenerationClaimId);
+ 		const collectionId = access.collectionId;
++		this.persistedIndexes.delete(collectionId);
+ 		ctx = access.claimId ? {
+ 			...ctx,
+ 			cacheGenerationClaimId: access.claimId
+ 		} : ctx;
+-		await this.assertCacheGenerationReadClaim(this.driver, collectionId, ctx?.cacheGenerationClaimId);
++		if (!this.collectionTableCache.has(collectionId)) await this.assertCacheGenerationReadClaim(this.driver, collectionId, ctx?.cacheGenerationClaimId);
+ 		await this.ensureCollectionReady(collectionId, ctx?.cacheGenerationClaimId);
+ 		await this.runInTransaction(async (transactionDriver) => {
+-			await this.assertCacheGenerationReadClaim(transactionDriver, collectionId, ctx?.cacheGenerationClaimId);
+-			await this.assertCurrentSchemaVersion(collectionId, transactionDriver, `remove a persisted index`);
++			await this.assertReadable(transactionDriver, collectionId, ctx?.cacheGenerationClaimId, `remove a persisted index`);
+ 			const indexName = (await transactionDriver.query(`SELECT index_name
+          FROM persisted_index_registry
+          WHERE collection_id = ? AND signature = ?
+@@ -1619,11 +1707,10 @@ var SQLiteCorePersistenceAdapter = class {
+ 			...ctx,
+ 			cacheGenerationClaimId: access.claimId
+ 		} : ctx;
+-		await this.assertCacheGenerationReadClaim(this.driver, collectionId, ctx?.cacheGenerationClaimId);
++		if (!this.collectionTableCache.has(collectionId)) await this.assertCacheGenerationReadClaim(this.driver, collectionId, ctx?.cacheGenerationClaimId);
+ 		await this.ensureCollectionReady(collectionId, ctx?.cacheGenerationClaimId);
+ 		return this.runInTransaction(async (transactionDriver) => {
+-			await this.assertCacheGenerationReadClaim(transactionDriver, collectionId, ctx?.cacheGenerationClaimId);
+-			await this.assertCurrentSchemaVersion(collectionId, transactionDriver, `reserve a leadership term`);
++			await this.assertReadable(transactionDriver, collectionId, ctx?.cacheGenerationClaimId, `reserve a leadership term`);
+ 			await transactionDriver.run(`INSERT INTO leader_term (collection_id, latest_term)
+          VALUES (?, ? + 1)
+          ON CONFLICT(collection_id) DO UPDATE SET
+@@ -1649,11 +1736,10 @@ var SQLiteCorePersistenceAdapter = class {
+ 			...ctx,
+ 			cacheGenerationClaimId: access.claimId
+ 		} : ctx;
+-		await this.assertCacheGenerationReadClaim(this.driver, collectionId, ctx?.cacheGenerationClaimId);
++		if (!this.collectionTableCache.has(collectionId)) await this.assertCacheGenerationReadClaim(this.driver, collectionId, ctx?.cacheGenerationClaimId);
+ 		await this.ensureCollectionReady(collectionId, ctx?.cacheGenerationClaimId);
+-		return this.runInTransaction(async (transactionDriver) => {
+-			await this.assertCacheGenerationReadClaim(transactionDriver, collectionId, ctx?.cacheGenerationClaimId);
+-			await this.assertCurrentSchemaVersion(collectionId, transactionDriver, `read the stream position`);
++		return this.runInReadTransaction(async (transactionDriver) => {
++			await this.assertReadable(transactionDriver, collectionId, ctx?.cacheGenerationClaimId, `read the stream position`);
+ 			const [position, latestRowVersion] = await Promise.all([this.readStreamPosition(collectionId, transactionDriver), this.readLatestRowVersion(collectionId, transactionDriver)]);
+ 			return {
+ 				...position,
+@@ -1668,32 +1754,42 @@ var SQLiteCorePersistenceAdapter = class {
+        LIMIT 1`, [collectionId]))[0]?.latest_row_version ?? 0;
+ 	}
+ 	async readStreamPosition(collectionId, driver) {
+-		const [termRows, seqRows] = await Promise.all([driver.query(`SELECT latest_term
+-         FROM leader_term
+-         WHERE collection_id = ?
+-         LIMIT 1`, [collectionId]), driver.query(`SELECT MAX(seq) AS max_seq
+-         FROM applied_tx
+-         WHERE collection_id = ? AND term = (
+-           SELECT latest_term FROM leader_term WHERE collection_id = ? LIMIT 1
+-         )`, [collectionId, collectionId])]);
++		const position = (await driver.query(`SELECT
++         (SELECT latest_term FROM leader_term WHERE collection_id = ? LIMIT 1) AS latest_term,
++         (SELECT MAX(seq) FROM applied_tx
++          WHERE collection_id = ? AND term = (
++            SELECT latest_term FROM leader_term WHERE collection_id = ? LIMIT 1
++          )) AS max_seq`, [
++			collectionId,
++			collectionId,
++			collectionId
++		]))[0];
+ 		return {
+-			latestTerm: termRows[0]?.latest_term ?? 0,
+-			latestSeq: seqRows[0]?.max_seq ?? 0
++			latestTerm: position?.latest_term ?? 0,
++			latestSeq: position?.max_seq ?? 0
+ 		};
+ 	}
+-	async readResumeEvidence(collectionId, driver) {
+-		const version = (await driver.query(`SELECT
+-         latest_row_version,
+-         key_set_evidence_available,
+-         key_set_evidence_incompatible AS key_set_incompatible,
+-         source_progress_incompatible
+-       FROM collection_version
+-       WHERE collection_id = ?
+-       LIMIT 1`, [collectionId]))[0];
++	async readResumeState(collectionId, driver) {
++		const state = (await driver.query(`SELECT
++         version.latest_row_version,
++         version.key_set_evidence_available,
++         version.key_set_evidence_incompatible AS key_set_incompatible,
++         version.source_progress_incompatible,
++         (SELECT latest_term FROM leader_term WHERE collection_id = target.id LIMIT 1) AS latest_term,
++         (SELECT MAX(seq) FROM applied_tx
++          WHERE collection_id = target.id AND term = (
++            SELECT latest_term FROM leader_term WHERE collection_id = target.id LIMIT 1
++          )) AS max_seq,
++         (SELECT reset_epoch FROM collection_reset_epoch WHERE collection_id = target.id LIMIT 1) AS reset_epoch
++       FROM (SELECT ? AS id) AS target
++       LEFT JOIN collection_version AS version ON version.collection_id = target.id`, [collectionId]))[0];
+ 		return {
+-			latestRowVersion: version?.latest_row_version ?? 0,
+-			sourceProgressCompatible: version?.source_progress_incompatible === 0,
+-			keySet: { status: version?.key_set_evidence_available !== 1 ? `unknown` : version.key_set_incompatible === 1 ? `incompatible` : `consistent` }
++			latestRowVersion: state?.latest_row_version ?? 0,
++			sourceProgressCompatible: state?.source_progress_incompatible === 0,
++			keySet: { status: state?.key_set_evidence_available !== 1 ? `unknown` : state.key_set_incompatible === 1 ? `incompatible` : `consistent` },
++			latestTerm: state?.latest_term ?? 0,
++			latestSeq: state?.max_seq ?? 0,
++			resetEpoch: state?.reset_epoch ?? 0
+ 		};
+ 	}
+ 	pullSince(target, fromRowVersion, ctx) {
+@@ -1706,13 +1802,12 @@ var SQLiteCorePersistenceAdapter = class {
+ 			...ctx,
+ 			cacheGenerationClaimId: access.claimId
+ 		} : ctx;
+-		await this.assertCacheGenerationReadClaim(this.driver, collectionId, ctx?.cacheGenerationClaimId);
++		if (!this.collectionTableCache.has(collectionId)) await this.assertCacheGenerationReadClaim(this.driver, collectionId, ctx?.cacheGenerationClaimId);
+ 		const tableMapping = await this.ensureCollectionReady(collectionId, ctx?.cacheGenerationClaimId);
+ 		const collectionTableSql = quoteIdentifier(tableMapping.tableName);
+ 		const tombstoneTableSql = quoteIdentifier(tableMapping.tombstoneTableName);
+-		return this.runInTransaction(async (transactionDriver) => {
+-			await this.assertCacheGenerationReadClaim(transactionDriver, collectionId, ctx?.cacheGenerationClaimId);
+-			await this.assertCurrentSchemaVersion(collectionId, transactionDriver, `read persisted transaction deltas`);
++		return this.runInReadTransaction(async (transactionDriver) => {
++			await this.assertReadable(transactionDriver, collectionId, ctx?.cacheGenerationClaimId, `read persisted transaction deltas`);
+ 			const [changedRows, deletedRows, latestVersionRows, replayRows, replayAvailabilityRows] = await Promise.all([
+ 				transactionDriver.query(`SELECT key
+          FROM ${collectionTableSql}
+@@ -1771,14 +1866,194 @@ var SQLiteCorePersistenceAdapter = class {
  			};
  		});
  	}
@@ -93,19 +1394,70 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..67553e7dcf4f4ba5aecc3a1a980e1bcf
 +		if (!compiled.supported || compiled.params.length > 0) return void 0;
 +		return { jsonPath: `$.${expression.path.join(`.`)}`, sql: compiled.sql };
 +	}
-+	async valueKindsOf(table, jsonPath, driver) {
-+		const [found] = await driver.query(`SELECT
++	rowsChanged() {
++		this.rowsEpoch = (this.rowsEpoch ?? 0) + 1;
++		this.valueKinds?.clear();
++		this.plainNulls?.clear();
++	}
++	async valueKindsOf(table, field, driver) {
++		const epoch = this.rowsEpoch ?? 0;
++		const known = this.valueKinds?.get(table)?.get(field.jsonPath);
++		if (known?.epoch === epoch) return known.found;
++		const found = await this.valueKindsRead(table, field, driver);
++		if ((this.rowsEpoch ?? 0) !== epoch) return found;
++		this.valueKinds ??= new Map();
++		const paths = this.valueKinds.get(table) ?? new Map();
++		paths.set(field.jsonPath, { epoch, found });
++		this.valueKinds.set(table, paths);
++		return found;
++	}
++	async valueKindsRead(table, field, driver) {
++		const [found = {}] = await driver.query(`SELECT
 +         MAX(kind = 'integer' OR kind = 'real') AS numbers,
 +         MAX(kind = 'text') AS texts,
-+         MAX(kind IS NOT NULL AND kind NOT IN ('integer', 'real', 'text', 'null')) AS others,
-+         MAX(kind = 'integer' AND (field > 9007199254740991 OR field < -9007199254740991)) AS unsafe,
++         MAX(kind = 'null') AS nulls,
++         MAX(kind = 'blob') AS others,
++         MAX(kind = 'text' AND field GLOB '[[{]*') AS bracketed,
++         MAX((kind = 'integer' OR kind = 'real') AND (field > 9007199254740991 OR field < -9007199254740991)) AS unsafe,
 +         MAX(kind = 'text' AND (instr(bytes, x'EE') > 0 OR instr(bytes, x'EF') > 0 OR hex(bytes) GLOB '*ED[AB]*')) AS upper,
 +         MAX(kind = 'text' AND (instr(bytes, x'F0') > 0 OR instr(bytes, x'F1') > 0 OR instr(bytes, x'F2') > 0 OR instr(bytes, x'F3') > 0 OR instr(bytes, x'F4') > 0)) AS astral
-+       FROM (SELECT json_type(value, ?) AS kind, json_extract(value, ?) AS field, CAST(json_extract(value, ?) AS BLOB) AS bytes FROM ${table})`, [jsonPath, jsonPath, jsonPath]);
-+		return found ?? {};
++       FROM (SELECT typeof(${field.sql}) AS kind, ${field.sql} AS field, CAST(${field.sql} AS BLOB) AS bytes FROM ${table})`);
++		if (found.others || found.numbers && found.texts) return found;
++		const [container] = found.bracketed ? await driver.query(`SELECT 1 AS container FROM ${table} WHERE ((${field.sql} >= '[' AND ${field.sql} < char(92)) OR (${field.sql} >= '{' AND ${field.sql} < '|')) AND json_type(value, ?) IN ('object', 'array') LIMIT 1`, [field.jsonPath]) : [];
++		const [tagged] = found.nulls ? await driver.query(`SELECT 1 AS tagged FROM ${table} WHERE ${field.sql} IS NULL AND json_type(value, ?) NOT IN ('null') LIMIT 1`, [field.jsonPath]) : [];
++		return container || tagged ? { ...found, others: 1 } : found;
 +	}
-+	async ordersLikeMemory(table, jsonPath, compareOptions, driver) {
-+		const found = await this.valueKindsOf(table, jsonPath, driver);
++	rangeFieldsOf(where) {
++		if (where?.type !== `func`) return [];
++		if (where.name === `and` || where.name === `or`) return where.args.flatMap((arg) => this.rangeFieldsOf(arg));
++		if (![`gt`, `gte`, `lt`, `lte`].includes(where.name)) return [];
++		return where.args.flatMap((arg) => {
++			const field = this.pushableFieldOf(arg);
++			return field ? [field] : [];
++		});
++	}
++	async plainNullFieldsOf(table, where, driver) {
++		const plain = new Set();
++		for (const field of this.rangeFieldsOf(where)) {
++			if (await this.nullsArePlain(table, field, driver)) plain.add(field.jsonPath);
++		}
++		return plain;
++	}
++	async nullsArePlain(table, field, driver) {
++		const epoch = this.rowsEpoch ?? 0;
++		const known = this.plainNulls?.get(table)?.get(field.jsonPath);
++		if (known?.epoch === epoch) return known.plain;
++		const [tagged] = await driver.query(`SELECT 1 AS tagged FROM ${table} WHERE ${field.sql} IS NULL AND json_type(value, ?) NOT IN ('null') LIMIT 1`, [field.jsonPath]);
++		const plain = tagged === void 0;
++		if ((this.rowsEpoch ?? 0) !== epoch) return plain;
++		this.plainNulls ??= new Map();
++		const paths = this.plainNulls.get(table) ?? new Map();
++		paths.set(field.jsonPath, { epoch, plain });
++		this.plainNulls.set(table, paths);
++		return plain;
++	}
++	async ordersLikeMemory(table, field, compareOptions, driver) {
++		const found = await this.valueKindsOf(table, field, driver);
 +		if (found.others || found.numbers && found.texts) return false;
 +		if (found.numbers) return !found.unsafe;
 +		if (!found.texts) return true;
@@ -124,7 +1476,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..67553e7dcf4f4ba5aecc3a1a980e1bcf
 +		if (!field) return void 0;
 +		const table = quoteIdentifier(tableMapping.tableName);
 +		const { compareOptions } = options.orderBy[0];
-+		if (!await this.ordersLikeMemory(table, field.jsonPath, compareOptions, driver)) return void 0;
++		if (!await this.ordersLikeMemory(table, field, compareOptions, driver)) return void 0;
 +		const descending = compareOptions.direction === `desc`;
 +		const nullsLead = compareOptions.nulls === `first` !== descending;
 +		const reach = (options.offset ?? 0) + options.limit;
@@ -146,15 +1498,175 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..67553e7dcf4f4ba5aecc3a1a980e1bcf
 +		const equality = this.numberEqualityOf(options.where);
 +		if (!equality) return void 0;
 +		const table = quoteIdentifier(tableMapping.tableName);
-+		const found = await this.valueKindsOf(table, equality.field.jsonPath, driver);
++		const found = await this.valueKindsOf(table, equality.field, driver);
 +		if (found.others || found.texts || found.unsafe) return void 0;
 +		const rows = await driver.query(`SELECT key, value, metadata, row_version FROM ${table} WHERE ${equality.field.sql} = ?`, [equality.value]);
 +		const matched = this.applyInMemoryWhere(decodeStoredSqliteRows(rows), options.where);
 +		return this.applyInMemoryPagination(this.applyInMemoryOrderBy(matched, options.orderBy), options.limit, options.offset);
 +	}
++	equalityClausesOf(where) {
++		if (where?.type !== `func`) return void 0;
++		if (where.name === `and`) {
++			const clauses = where.args.map((arg) => this.equalityClausesOf(arg));
++			return clauses.every((clause) => clause !== void 0) ? clauses.flat() : void 0;
++		}
++		if (where.name !== `eq` || where.args.length !== 2) return void 0;
++		const [left, right] = where.args;
++		const [ref, literal] = left?.type === `ref` ? [left, right] : [right, left];
++		const field = this.pushableFieldOf(ref);
++		if (!field || literal?.type !== `val`) return void 0;
++		const { value } = literal;
++		const key = `${field.sql} = ?`;
++		if (typeof value === `string`) return !value.isWellFormed() ? void 0 : [{ key, keyParams: [value], sql: `${key} AND json_type(value, ?) = 'text'`, params: [value, field.jsonPath] }];
++		if (typeof value === `boolean`) return [{ key, keyParams: [value ? 1 : 0], sql: `${key} AND json_type(value, ?) = ?`, params: [value ? 1 : 0, field.jsonPath, value ? `true` : `false`] }];
++		if (typeof value === `number` && Number.isFinite(value) && Math.abs(value) <= Number.MAX_SAFE_INTEGER) return [{ key, keyParams: [value], sql: `${key} AND json_type(value, ?) IN ('integer', 'real')`, params: [value, field.jsonPath] }];
++		return void 0;
++	}
++	async selectionOrdersLikeMemory(table, selection, field, driver) {
++		const sort = field.sql;
++		const [mixed] = await driver.query(`SELECT 1 AS mixed FROM ${table} WHERE ${selection.keyWhere} AND (typeof(${sort}) NOT IN ('integer', 'real', 'null') OR ${sort} NOT BETWEEN -9007199254740991 AND 9007199254740991 OR (${sort} IS NULL AND json_type(value, ?) = 'object')) LIMIT 1`, [...selection.keyParams, field.jsonPath]);
++		return mixed === void 0;
++	}
++	async loadEqualWindowRows(table, selection, order, reach, driver) {
++		const { where, params } = selection;
++		const field = this.pushableFieldOf(order.expression);
++		if (!field || !await this.selectionOrdersLikeMemory(table, selection, field, driver)) return void 0;
++		const columns = `SELECT key, value, metadata, row_version FROM ${table}`;
++		const descending = order.compareOptions.direction === `desc`;
++		const nullsLead = order.compareOptions.nulls === `first` !== descending;
++		const nullsOf = () => driver.query(`${columns} WHERE ${where} AND ${field.sql} IS NULL`, params);
++		const leading = nullsLead ? await nullsOf() : [];
++		const room = Math.max(0, reach - leading.length);
++		const head = room === 0 ? [] : await driver.query(`SELECT key, value, metadata, row_version, ${field.sql} AS window_boundary FROM ${table} WHERE ${where} AND ${field.sql} IS NOT NULL ORDER BY ${field.sql} ${descending ? `DESC` : `ASC`} LIMIT ?`, [...params, room]);
++		const last = head.at(-1);
++		const ties = head.length < room || last === void 0 ? [] : await driver.query(`${columns} WHERE ${where} AND ${field.sql} = ?`, [...params, last.window_boundary]);
++		const trailing = nullsLead || head.length >= room ? [] : await nullsOf();
++		return [...new Map([...leading, ...head, ...ties, ...trailing].map((row) => [row.key, row])).values()];
++	}
++	async equalRowsOf(table, selection, options, driver) {
++		if (options.limit === void 0) return driver.query(`SELECT key, value, metadata, row_version FROM ${table} WHERE ${selection.where}`, selection.params);
++		const [order, ...more] = options.orderBy ?? [];
++		if (order === void 0 || more.length > 0) return void 0;
++		return this.loadEqualWindowRows(table, selection, order, (options.offset ?? 0) + options.limit, driver);
++	}
++	async loadEqualRows(tableMapping, options, driver) {
++		const clauses = options.where && this.equalityClausesOf(options.where);
++		if (!clauses || clauses.length === 0) return void 0;
++		const table = quoteIdentifier(tableMapping.tableName);
++		const selection = {
++			where: clauses.map((clause) => `(${clause.sql})`).join(` AND `),
++			params: clauses.flatMap((clause) => clause.params),
++			keyWhere: clauses.map((clause) => `(${clause.key})`).join(` AND `),
++			keyParams: clauses.flatMap((clause) => clause.keyParams)
++		};
++		const rows = await this.equalRowsOf(table, selection, options, driver);
++		if (!rows) return void 0;
++		const matched = this.applyInMemoryWhere(decodeStoredSqliteRows(rows), options.where);
++		return this.applyInMemoryPagination(this.applyInMemoryOrderBy(matched, options.orderBy), options.limit, options.offset);
++	}
  	async loadSubsetInternal(tableMapping, options, driver = this.driver) {
-+		const pushedDown = await this.loadOrderedWindow(tableMapping, options, driver) ?? await this.loadNumberEqualRows(tableMapping, options, driver);
++		const pushedDown = await this.loadOrderedWindow(tableMapping, options, driver) ?? await this.loadEqualRows(tableMapping, options, driver) ?? await this.loadNumberEqualRows(tableMapping, options, driver);
 +		if (pushedDown) return pushedDown;
  		const collectionTableSql = quoteIdentifier(tableMapping.tableName);
  		const whereCompiled = options.where ? compileSqlExpression(options.where) : {
  			supported: false,
+ 			sql: ``,
+ 			params: []
+ 		};
+-		const safePrefilter = options.where ? compileSafeSqlPrefilter(options.where, whereCompiled) : void 0;
++		const plainNulls = options.where ? await this.plainNullFieldsOf(collectionTableSql, options.where, driver) : new Set();
++		const safePrefilter = options.where ? compileSafeSqlPrefilter(options.where, whereCompiled, (ref) => plainNulls.has(this.pushableFieldOf(ref)?.jsonPath)) : void 0;
+ 		const orderByCompiled = compileOrderByClauses(options.orderBy);
+ 		const queryParams = [];
+ 		let sql = `SELECT key, value, metadata, row_version FROM ${collectionTableSql}`;
+@@ -1829,13 +2104,7 @@ var SQLiteCorePersistenceAdapter = class {
+ 		if (limit === void 0) return rows.slice(start);
+ 		return rows.slice(start, start + limit);
+ 	}
+-	async touchRequiredIndexes(collectionId, requiredIndexSignatures, driver = this.driver) {
+-		if (!requiredIndexSignatures || requiredIndexSignatures.length === 0) return;
+-		for (const signature of requiredIndexSignatures) await driver.run(`UPDATE persisted_index_registry
+-         SET last_used_at = CAST(strftime('%s', 'now') AS INTEGER),
+-             updated_at = CAST(strftime('%s', 'now') AS INTEGER)
+-         WHERE collection_id = ? AND signature = ? AND removed = 0`, [collectionId, signature]);
+-	}
++	async touchRequiredIndexes(collectionId, requiredIndexSignatures, driver = this.driver) {}
+ 	async pruneAppliedTxRows(collectionId, driver = this.driver) {
+ 		if (this.appliedTxPruneMaxAgeSeconds !== void 0 && this.appliedTxPruneMaxAgeSeconds > 0) await driver.run(`DELETE FROM applied_tx
+          WHERE collection_id = ?
+@@ -1854,6 +2123,19 @@ var SQLiteCorePersistenceAdapter = class {
+          LIMIT ?
+        )`, [collectionId, excessRows]);
+ 	}
++	persistedIndexesOf(collectionId) {
++		const standing = this.persistedIndexes.get(collectionId);
++		if (standing) return standing;
++		const loading = this.driver.query(`SELECT registry.signature, registry.index_name, registry.expression_sql, registry.where_sql, registry.removed,
++         EXISTS (SELECT 1 FROM sqlite_master AS master WHERE master.type = 'index' AND master.name = registry.index_name) AS present
++         FROM persisted_index_registry AS registry
++         WHERE registry.collection_id = ?`, [collectionId]).then((rows) => new Map(rows.map((row) => [row.signature, row])));
++		this.persistedIndexes.set(collectionId, loading);
++		loading.catch(() => {
++			if (this.persistedIndexes.get(collectionId) === loading) this.persistedIndexes.delete(collectionId);
++		});
++		return loading;
++	}
+ 	async ensureCollectionReady(collectionId, cacheGenerationClaimId) {
+ 		await this.ensureInitialized();
+ 		const cached = this.collectionTableCache.get(collectionId);
+@@ -1884,14 +2166,26 @@ var SQLiteCorePersistenceAdapter = class {
+                      WHERE collection_id = registry.collection_id)
+          AND EXISTS (SELECT 1 FROM collection_reset_epoch
+                      WHERE collection_id = registry.collection_id)
+-         AS setup_complete
++         AS setup_complete,
++         EXISTS (SELECT 1 FROM cache_generation
++                 WHERE physical_id = registry.collection_id)
++         AS generation_live
+        FROM collection_registry AS registry
+        WHERE collection_id = ?
+        LIMIT 1`, [collectionId]))[0];
+ 	}
+-	async ensureCollectionReadyInternal(collectionId, cacheGenerationClaimId) {
++	async ensureCollectionReadyInternal(...args) {
++		this.rowsChanged();
++		try {
++			return await this.ensureCollectionReadyInternalWatched(...args);
++		} finally {
++			this.rowsChanged();
++		}
++	}
++	async ensureCollectionReadyInternalWatched(collectionId, cacheGenerationClaimId) {
+ 		const managedAtAdmission = cacheGenerationClaimId !== void 0 || hasCacheGenerationIdPrefix(collectionId) && (await this.driver.query(`SELECT physical_id FROM cache_generation WHERE physical_id = ?`, [collectionId]))[0] !== void 0;
+ 		let registration = await this.loadCollectionRegistration(collectionId);
++		const settled = registration?.schema_version === this.schemaVersion && registration.setup_complete === 1 && (!managedAtAdmission || registration.generation_live === 1);
+ 		if (!registration) {
+ 			const tableName = createPersistedTableName(collectionId, `c`);
+ 			const tombstoneTableName = createPersistedTableName(collectionId, `t`);
+@@ -1919,7 +2213,7 @@ var SQLiteCorePersistenceAdapter = class {
+ 		const tombstoneTableName = registration.tombstone_table_name;
+ 		if (registration.schema_version !== this.schemaVersion) await this.handleSchemaMismatch(collectionId, registration.schema_version, this.schemaVersion, tableName, tombstoneTableName, cacheGenerationClaimId);
+ 		if (registration.setup_complete !== 1) await this.createCollectionTables(collectionId, tableName, tombstoneTableName);
+-		if (managedAtAdmission) {
++		if (managedAtAdmission && !settled) {
+ 			if (!(await this.driver.query(`SELECT physical_id FROM cache_generation WHERE physical_id = ?`, [collectionId]))[0]) {
+ 				await this.driver.exec(`DROP TABLE IF EXISTS ${quoteIdentifier(tableName)}`);
+ 				await this.driver.exec(`DROP TABLE IF EXISTS ${quoteIdentifier(tombstoneTableName)}`);
+@@ -2024,7 +2318,16 @@ var SQLiteCorePersistenceAdapter = class {
+          WHERE collection_id = ${collectionIdLiteral};
+        END`);
+ 	}
+-	async handleSchemaMismatch(collectionId, previousSchemaVersion, nextSchemaVersion, tableName, tombstoneTableName, cacheGenerationClaimId) {
++	async handleSchemaMismatch(...args) {
++		this.rowsChanged();
++		try {
++			return await this.handleSchemaMismatchWatched(...args);
++		} finally {
++			this.persistedIndexes.delete(args[0]);
++			this.rowsChanged();
++		}
++	}
++	async handleSchemaMismatchWatched(collectionId, previousSchemaVersion, nextSchemaVersion, tableName, tombstoneTableName, cacheGenerationClaimId) {
+ 		if (this.schemaMismatchPolicy === `sync-absent-error`) throw new InvalidPersistedCollectionConfigError(`Schema version mismatch for collection "${collectionId}": found ${previousSchemaVersion}, expected ${nextSchemaVersion}. Set schemaMismatchPolicy to "sync-present-reset" or "reset" to allow automatic reset.`);
+ 		const collectionTableSql = quoteIdentifier(tableName);
+ 		const tombstoneTableSql = quoteIdentifier(tombstoneTableName);

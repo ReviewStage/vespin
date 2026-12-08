@@ -1,11 +1,11 @@
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { PULL_REQUEST_OPEN } from "@repo/settings";
-import { type QueryClient, useQuery } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import {
   appStateIn,
-  appStateQuery,
   selectAppSettingsView,
   selectSignedIn,
+  useAppStateSlice,
 } from "../use-app-state.js";
 
 const selectPullRequestsOnGitHub = (state: AppStateSnapshot): boolean =>
@@ -13,7 +13,7 @@ const selectPullRequestsOnGitHub = (state: AppStateSnapshot): boolean =>
   selectAppSettingsView(state)?.pullRequestOpen === PULL_REQUEST_OPEN.GITHUB;
 
 export function usePullRequestsOnGitHub(): boolean {
-  return useQuery({ ...appStateQuery, select: selectPullRequestsOnGitHub }).data === true;
+  return useAppStateSlice(selectPullRequestsOnGitHub) === true;
 }
 
 export function pullRequestsOnGitHubNow(client: QueryClient): boolean {

@@ -24,6 +24,7 @@ import {
   MessageLine,
   MessageNotSent,
   MetaReason,
+  MetaReasonWords,
   NewMessagesRule,
   REMINDER_MARK_TONE,
   ReminderDue,
@@ -62,6 +63,15 @@ const SENT_AT = new Date(2026, 9, 14, 15, 42).getTime();
 const ADA = (
   <InlineRef
     look={INLINE_REF_LOOK.WASH}
+    glyph={<Avatar name="Ada Lovelace" size={AVATAR_SIZE.INLINE} decorative />}
+    label="Ada Lovelace"
+    onPress={() => {}}
+  />
+);
+
+const ADA_CHIP = (
+  <InlineRef
+    look={INLINE_REF_LOOK.PILL}
     glyph={<Avatar name="Ada Lovelace" size={AVATAR_SIZE.INLINE} decorative />}
     label="Ada Lovelace"
     onPress={() => {}}
@@ -256,6 +266,23 @@ function Messages(): React.JSX.Element {
           >
             <Text>Wanna do standup now?</Text>
           </ChannelMessage>
+          <ChannelMessage
+            avatar={MANAGER_AVATAR}
+            name="Iris"
+            at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+            pinned="Pinned by"
+            pinnedBy={ADA_CHIP}
+          >
+            <Text>Standup moves to 10:30 on Fridays.</Text>
+          </ChannelMessage>
+          <ChannelMessage
+            avatar={MANAGER_AVATAR}
+            name="Iris"
+            at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+            open
+          >
+            <Text>The thread on this one is open in the side panel.</Text>
+          </ChannelMessage>
           <NewMessagesRule />
           {RUN.map((words, index) => (
             <ChannelMessage
@@ -425,13 +452,19 @@ function Messages(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection
         id="message-thread-asks"
-        title="Slack's thread bar, and why a thread needs the reader inside it and after its rule, a MetaReason: Asked you, Mentioned you, or Reminder in the attention ink, and where its ask stands, muted, once it waits on someone else or was answered"
+        title="Slack's thread bar, and why a thread needs the reader inside it and after its rule, a MetaReason: Asked you, Mentioned you, or Reminder in the attention ink, and where its ask stands, muted, once it waits on someone else or was answered; a root asking before anyone answered says its reason alone"
       >
         <div className="catalog-frame">
           <ThreadReplies
             count={2}
             faces={[]}
             lastAt={SENT_AT}
+            mark={{ words: "Asked you", tone: STATUS_TONE.ATTENTION }}
+            onOpen={() => {}}
+          />
+          <ThreadReplies
+            count={0}
+            faces={[]}
             mark={{ words: "Asked you", tone: STATUS_TONE.ATTENTION }}
             onOpen={() => {}}
           />
@@ -454,6 +487,7 @@ function Messages(): React.JSX.Element {
           />
           <ThreadRule count={3} mark={{ words: "Answered", tone: STATUS_TONE.NEUTRAL }} />
           <MetaReason reason={{ words: "Reminder", tone: STATUS_TONE.ATTENTION }} />
+          <MetaReasonWords reason={{ words: "Asked you", tone: STATUS_TONE.ATTENTION }} />
         </div>
       </CatalogSection>
       <CatalogSection

@@ -12,6 +12,7 @@ import {
   foregroundStyle,
   frame,
   labelStyle,
+  layoutPriority,
   lineLimit,
   listRowBackground,
   listRowInsets,
@@ -411,8 +412,38 @@ function PlaceMark({ mark }: { readonly mark: FeedPlaceMark }) {
   return <AgentTile face={mark.face} harness={mark.harness} size={size} />;
 }
 
+export interface FeedCardStanding {
+  readonly status: TaskStatus;
+  readonly label: string;
+  readonly settled?: string | undefined;
+  readonly onPress?: (() => void) | undefined;
+}
+
+function StandingMark({ standing }: { readonly standing: FeedCardStanding }) {
+  const mark = <TaskStatusMark status={standing.status} />;
+
+  if (standing.onPress === undefined) {
+    return (
+      <HStack modifiers={[accessibilityElement("ignore"), accessibilityLabel(standing.label)]}>
+        {mark}
+      </HStack>
+    );
+  }
+
+  return (
+    <Button
+      onPress={standing.onPress}
+      modifiers={[buttonStyle("plain"), accessibilityLabel(standing.label)]}
+    >
+      {mark}
+    </Button>
+  );
+}
+
 function FeedHead({
   place,
+  title,
+  standing,
   mark,
   onOpenPlace,
   unread,
@@ -420,6 +451,8 @@ function FeedHead({
   reminder,
 }: {
   readonly place: string;
+  readonly title?: string | undefined;
+  readonly standing?: FeedCardStanding | undefined;
   readonly mark?: FeedPlaceMark | undefined;
   readonly onOpenPlace: () => void;
   readonly unread: boolean;
@@ -439,6 +472,7 @@ function FeedHead({
           frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
         ]}
       >
+        {standing === undefined ? null : <StandingMark standing={standing} />}
         <Button
           onPress={onOpenPlace}
           modifiers={[
@@ -446,6 +480,7 @@ function FeedHead({
             accessibilityElement("combine"),
             accessibilityAddTraits(["isLink"]),
             accessibilityHint(PLACE_HINT),
+            layoutPriority(1),
           ]}
         >
           <HStack spacing={GLYPH_GAP.COMPACT}>
@@ -461,6 +496,18 @@ function FeedHead({
             </Text>
           </HStack>
         </Button>
+        {title === undefined ? null : (
+          <Text
+            modifiers={[
+              font({ textStyle: TYPE_ROLE.ROW_LINE }),
+              foregroundStyle(colors.TEXT),
+              lineLimit(large ? 3 : 1),
+            ]}
+          >
+            <Text modifiers={[foregroundStyle(colors.TEXT_MUTED)]}>{"· "}</Text>
+            {title}
+          </Text>
+        )}
         {reminder === undefined ? null : (
           <HStack spacing={GLYPH_GAP.COMPACT}>
             <Text
@@ -477,6 +524,9 @@ function FeedHead({
         )}
         {need === undefined || reminder !== undefined ? null : (
           <MetaReasonText reason={{ words: need, needsReader: true }} />
+        )}
+        {standing?.settled === undefined || need !== undefined || reminder !== undefined ? null : (
+          <MetaReasonText reason={{ words: standing.settled, needsReader: false }} />
         )}
         <Spacer />
       </HStack>
@@ -529,6 +579,8 @@ export type FeedCardThread = {
 
 export function FeedCard({
   place,
+  title,
+  standing,
   mark,
   onOpenPlace,
   unread,
@@ -541,6 +593,8 @@ export function FeedCard({
   drawing,
 }: {
   readonly place: string;
+  readonly title?: string | undefined;
+  readonly standing?: FeedCardStanding | undefined;
   readonly mark?: FeedPlaceMark | undefined;
   readonly onOpenPlace: () => void;
   readonly unread: boolean;
@@ -563,6 +617,8 @@ export function FeedCard({
     <VStack alignment="leading" spacing={0} modifiers={viewed}>
       <FeedHead
         place={place}
+        title={title}
+        standing={standing}
         mark={mark}
         onOpenPlace={onOpenPlace}
         unread={unread}

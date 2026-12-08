@@ -23,6 +23,7 @@ import {
   CONTEXT_WINDOW,
   type ContextWindow,
   contextWindowSchema,
+  type FromMessage,
   MANAGER_ROLE,
   type ManagerRole,
   PULL_REQUEST_STATE,
@@ -98,7 +99,7 @@ import {
 } from "../storage-vocabulary.js";
 import { agentAutomationNameSql, agentAutomationRunSql } from "./agent-name.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
-import { ArchivedByColumnSchema, InstantColumnSchema } from "./columns.js";
+import { ArchivedByColumnSchema, FromMessageColumnSchema, InstantColumnSchema } from "./columns.js";
 import { deleteConversations } from "./conversation-delete.js";
 import { transactionArmingDueChecks } from "./due-checks.js";
 import {
@@ -115,7 +116,6 @@ import {
   latestTurnsOf,
   latestTurnsOfReached,
   type TurnUsageRow,
-  turnUsagesOf,
 } from "./message-reads.js";
 import { TaskAgentUnstopped } from "./task-store.js";
 import {
@@ -126,6 +126,7 @@ import {
   reachableTask,
   taskReachableBy,
 } from "./workspace-store.js";
+import { writeReceiptKept } from "./write-receipts.js";
 import type { ConversationTarget } from "./writer.js";
 
 export type AgentStoreEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
@@ -187,13 +188,7 @@ export interface AgentStarted {
 
 export type AgentLatestTurn = LatestTurn;
 
-export {
-  lastSettledTurnsOfReached,
-  latestTurnsOf,
-  latestTurnsOfReached,
-  type TurnUsageRow,
-  turnUsagesOf,
-};
+export { lastSettledTurnsOfReached, latestTurnsOf, latestTurnsOfReached, type TurnUsageRow };
 
 export type WithRepository<A extends { readonly repository: string | null }> = A & {
   readonly repository: string;
@@ -238,6 +233,7 @@ export type NewAgent = AgentPlace & {
   readonly startedFrom?: StoredStartedFrom | undefined;
   readonly source?: AgentSource | undefined;
   readonly startedByAgentId?: string | undefined;
+  readonly fromMessage?: FromMessage | undefined;
   readonly title?: string | undefined;
   readonly idempotencyKey: string;
   readonly model: string;
@@ -272,6 +268,7 @@ export interface AgentRouting {
   readonly payer: AgentPayer | null;
   readonly subscriptionId: string | null;
   readonly pendingSwitch: WireValue | null;
+  readonly createdAt: Date;
 }
 
 export const AGENT_RUN_AUTOMATION = sql<
@@ -614,6 +611,7 @@ const insertAgent = SqlSchema.findOne({
     startedFrom: StartedFromColumnSchema,
     source: Schema.NullOr(agentSourceSchema),
     startedByAgentId: Schema.NullOr(Schema.String),
+    fromMessage: FromMessageColumnSchema,
     title: Schema.NullOr(Schema.String),
     idempotencyKey: Schema.String,
     model: Schema.String,
@@ -651,6 +649,7 @@ const insertAgent = SqlSchema.findOne({
           startedFrom: write.startedFrom,
           source: write.source,
           startedByAgentId: write.startedByAgentId,
+          fromMessage: write.fromMessage,
           title: write.title,
           conversationId: write.conversationId,
           model: write.model,
@@ -1089,6 +1088,7 @@ const findAgentRouting = SqlSchema.findOneOption({
     payer: Schema.NullOr(PayerColumnSchema),
     subscriptionId: Schema.NullOr(Schema.String),
     pendingSwitch: Schema.NullOr(WireValueSchema),
+    createdAt: InstantColumnSchema,
   }),
   execute: ({ userId, agentId }) =>
     Database.use((db) =>
@@ -1100,6 +1100,7 @@ const findAgentRouting = SqlSchema.findOneOption({
           payer: agentTable.payer,
           subscriptionId: agentTable.subscriptionId,
           pendingSwitch: pendingSwitchSql,
+          createdAt: agentTable.createdAt,
         })
         .from(agentTable)
         .innerJoin(conversations, eq(conversations.id, agentTable.conversationId))
@@ -2351,6 +2352,7 @@ export function createAgent(
           startedFrom: started.startedFrom ?? null,
           source: started.source ?? null,
           startedByAgentId: yield* starterOf(userId, organizationId, started.startedByAgentId),
+          fromMessage: started.fromMessage ?? null,
           title: started.title ?? null,
           idempotencyKey: started.idempotencyKey,
           model: started.model,
@@ -3088,6 +3090,7 @@ export function archiveAgentCommitted(
 
         if (archived) yield* settleAgentInboxItems([agentId], now);
         const { txid, ...agent } = written.value;
+        yield* writeReceiptKept;
 
         return Option.some({ agent, txid, archivedNow: archived && archivedBefore === null });
       }),

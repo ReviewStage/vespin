@@ -6,6 +6,7 @@ import {
   readVisibleAgentWorkspace,
 } from "@repo/database/models/agent-store";
 import { readTaskWorkspace } from "@repo/database/models/task-store";
+import { withWriteReceipt, writeReceiptUndone } from "@repo/database/models/write-receipts";
 import { type StoreWriter, storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import type { AgentAttachment } from "@repo/features/agent-wire";
@@ -20,6 +21,7 @@ import {
   type InboxAnswers,
   type InboxItem,
   type InboxItemRemindRequest,
+  type InboxReadMarkRequest,
   type InboxReply,
   inboxAnswerHeard,
   inboxAnswerMessage,
@@ -29,6 +31,7 @@ import {
   inboxThreadMessage,
   inboxTodoTicks,
 } from "@repo/features/inbox-wire";
+import { READ_MARK } from "@repo/features/read-mark";
 import { MESSAGE_CHANNEL, THREAD_LINE_EVENT, type ThreadLineMetadata } from "@repo/wire";
 import type { LanguageModel } from "ai";
 import { Effect, Option } from "effect";
@@ -68,7 +71,9 @@ import {
   INBOX_MESSAGE_OUTCOME,
   type InboxItemWritten,
   markInboxItemRead,
+  markInboxItemSeen,
   markInboxItemUnread,
+  markInboxItemUnreadFrom,
   postInboxMessage,
   readInboxItem,
   readInboxItemHome,
@@ -200,7 +205,7 @@ const handedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   yield* handedOver.pipe(
     Effect.catchIf(retiredRefusal, () => Effect.void),
     Effect.onError(() =>
-      withdrawInboxAnswer(userId, itemId, clientKey).pipe(
+      withdrawInboxAnswer(userId, itemId, clientKey, writeReceiptUndone).pipe(
         Effect.tapError(logStoreFailure),
         Effect.ignore,
       ),
@@ -492,7 +497,7 @@ export const closeAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   yield* handedOver.pipe(
     Effect.catchIf(retiredRefusal, () => Effect.void),
     Effect.onError(() =>
-      withdrawInboxClose(userId, itemId, clientKey).pipe(
+      withdrawInboxClose(userId, itemId, clientKey, writeReceiptUndone).pipe(
         Effect.tapError(logStoreFailure),
         Effect.ignore,
       ),
@@ -778,13 +783,56 @@ export const markReadAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   unread: boolean,
 ) {
   const marked = yield* hostedStoreOrUnavailable(
-    unread ? markInboxItemUnread(userId, itemId) : markInboxItemRead(userId, itemId),
+    withWriteReceipt(
+      unread ? markInboxItemUnread(userId, itemId) : markInboxItemRead(userId, itemId),
+      (marked) => marked !== false,
+    ),
   );
 
   if (marked === false) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
   return { id: itemId, unread, ...marked };
 });
+
+const seenAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (userId: string, itemId: string) {
+  const seen = yield* hostedStoreOrUnavailable(
+    withWriteReceipt(markInboxItemSeen(userId, itemId), (marked) => marked !== false),
+  );
+
+  if (seen === false) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+  return { id: itemId, ...seen };
+});
+
+const unreadFromAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  itemId: string,
+  messageId: string,
+) {
+  const marked = yield* hostedStoreOrUnavailable(
+    withWriteReceipt(
+      markInboxItemUnreadFrom(userId, itemId, messageId),
+      (moved) => moved !== false,
+    ),
+  );
+
+  if (marked === false) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+  return { id: itemId, unread: true, ...marked };
+});
+
+function readMarkMoved(userId: string, itemId: string, request: InboxReadMarkRequest) {
+  switch (request.readMark) {
+    case READ_MARK.READ:
+      return markReadAsMember(userId, itemId, false);
+    case READ_MARK.SEEN:
+      return seenAsMember(userId, itemId);
+    case READ_MARK.UNREAD:
+      return request.unreadFrom === undefined
+        ? markReadAsMember(userId, itemId, true)
+        : unreadFromAsMember(userId, itemId, request.unreadFrom);
+  }
+}
 
 export const remindAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
@@ -927,6 +975,14 @@ export function inboxProcedures(seams: InboxProcedureSeams) {
 
       return yield* markReadAsMember(context.userId, itemId, true);
     }),
+    markItemReadMark: signedIn.markItemReadMark.use(writeReceiptMiddleware).effect(function* ({
+      input,
+      context,
+    }) {
+      const itemId = yield* pathUuid(input.params.id);
+
+      return yield* readMarkMoved(context.userId, itemId, input.body);
+    }),
     remindItem: signedIn.remindItem.use(writeReceiptMiddleware).effect(function* ({
       input,
       context,
@@ -944,7 +1000,7 @@ export function inboxProcedures(seams: InboxProcedureSeams) {
       context,
     }) {
       return yield* hostedStoreOrUnavailable(
-        markInboxAndThreadsRead(context.userId, input.workspaceId),
+        withWriteReceipt(markInboxAndThreadsRead(context.userId, input.workspaceId)),
       );
     }),
   };

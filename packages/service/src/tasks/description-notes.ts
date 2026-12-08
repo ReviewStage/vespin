@@ -13,6 +13,7 @@ import {
   type StoredTask,
   saveDescriptionText,
 } from "@repo/database/models/task-store";
+import { writeReceiptKept } from "@repo/database/models/write-receipts";
 import { applyDocumentEdit, type DescriptionEditRequest } from "@repo/features/description-edit";
 import {
   applyNotesToText,
@@ -201,6 +202,8 @@ function savedUnderLock<T extends TextTaken, F>(
         {},
       );
     }
+
+    yield* writeReceiptKept;
 
     return { status: DESCRIPTION_SAVE_STATUS.SAVED, task: saved.value, taken, moved, txid };
   });

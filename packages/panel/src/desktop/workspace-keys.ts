@@ -1,18 +1,16 @@
 import { HOST_CAPABILITY } from "@repo/settings";
 import { type ShortcutChord, WORKSPACE_CHORDS, workspaceIndexFor } from "@repo/settings/shortcuts";
-import { useQuery } from "@tanstack/react-query";
+
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { overlayHoldsKeyboard } from "../app-commands.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
-import { appStateQuery, selectCapability } from "../use-app-state.js";
+import { selectCapability, useAppStateSlice } from "../use-app-state.js";
 import { useWorkspaceOrder } from "./workspace-order.js";
 
 const NO_CHORDS: readonly ShortcutChord[] = [];
 
 export function useWorkspaceChords(): readonly ShortcutChord[] {
-  const desktop =
-    useQuery({ ...appStateQuery, select: selectCapability(HOST_CAPABILITY.DESKTOP_APP) }).data ===
-    true;
+  const desktop = useAppStateSlice(selectCapability(HOST_CAPABILITY.DESKTOP_APP)) === true;
 
   return desktop ? WORKSPACE_CHORDS : NO_CHORDS;
 }

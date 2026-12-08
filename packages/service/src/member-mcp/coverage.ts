@@ -118,6 +118,9 @@ export const MEMBER_MCP_COVERAGE = {
   [MEMBER_MCP_TOOL.MARK_THREAD_READ]: { inbox: ["markItemRead", "markItemUnread"] },
   [MEMBER_MCP_TOOL.MARK_INBOX_READ]: { inbox: ["markAllRead"] },
   [MEMBER_MCP_TOOL.REMIND_THREAD]: { inbox: ["remindItem", "snoozeItem"] },
+  [MEMBER_MCP_TOOL.REMIND_MESSAGE]: { later: ["put"] },
+  [MEMBER_MCP_TOOL.SAVE_MESSAGE]: { later: ["put", "remove"] },
+  [MEMBER_MCP_TOOL.LIST_LATER]: { later: ["list"] },
   [MEMBER_MCP_TOOL.START_THREAD]: { inbox: ["start"] },
   [MEMBER_MCP_TOOL.AGENT_PULL_REQUEST_ACTION]: { agentPullRequests: ["action"] },
   [MEMBER_MCP_TOOL.READ_PULL_REQUEST]: {
@@ -317,6 +320,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
   },
   inbox: {
     home: SCREEN_ONLY,
+    markItemReadMark: NOT_YET_BUILT,
     takeBack: NOT_YET_BUILT,
   },
   integrations: {
@@ -339,6 +343,8 @@ export const MEMBER_MCP_EXCLUSIONS = {
     managerChatThread: SCREEN_ONLY,
     managerChatPins: SCREEN_ONLY,
     managerThreads: SCREEN_ONLY,
+    managerThreadRows: SCREEN_ONLY,
+    managerChatPinRows: SCREEN_ONLY,
     messages: SCREEN_ONLY,
     agentFollowers: SCREEN_ONLY,
     taskBrowserTabs: SCREEN_ONLY,
@@ -364,6 +370,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
     machines: SCREEN_ONLY,
     machineAsks: SCREEN_ONLY,
     viewChoices: SCREEN_ONLY,
+    later: SCREEN_ONLY,
     workspaceMemories: SCREEN_ONLY,
     installedSkills: SCREEN_ONLY,
     workspaceIntegrations: SCREEN_ONLY,
@@ -414,6 +421,9 @@ export const MEMBER_MCP_EXCLUSIONS = {
     keepPicture: SCREEN_ONLY,
     newestPage: SCREEN_ONLY,
     pageFrame: SCREEN_ONLY,
+  },
+  later: {
+    change: NOT_YET_BUILT,
   },
   agentFollowers: {
     list: SCREEN_ONLY,

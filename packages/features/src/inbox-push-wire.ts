@@ -7,6 +7,8 @@ export const PUSH_KIND = {
   POST: "post",
   RUN_FAILED: "run-failed",
   SETTLED: "settled",
+  REMINDER: "reminder",
+  AGENTS: "agents",
 } as const;
 
 export const PUSH_CATEGORY = {
@@ -34,6 +36,7 @@ const threadPushSchema = EffectSchema.Struct({
   messageId: idSchema,
   agentId: idSchema,
   taskId: EffectSchema.optionalKey(idSchema),
+  workspaceId: EffectSchema.optionalKey(idSchema),
   revision: EffectSchema.Int,
   ask: EffectSchema.optionalKey(EffectSchema.String),
   options: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
@@ -52,10 +55,31 @@ const settledPushSchema = EffectSchema.Struct({
   itemId: idSchema,
 });
 
+const agentsPushSchema = EffectSchema.Struct({
+  kind: EffectSchema.Literal(PUSH_KIND.AGENTS),
+  state: EffectSchema.Record(EffectSchema.String, EffectSchema.Unknown),
+});
+
+const threadReminderPushSchema = EffectSchema.Struct({
+  kind: EffectSchema.Literal(PUSH_KIND.REMINDER),
+  laterItemId: idSchema,
+  itemId: idSchema,
+  messageId: idSchema,
+});
+
+const chatReminderPushSchema = EffectSchema.Struct({
+  kind: EffectSchema.Literal(PUSH_KIND.REMINDER),
+  laterItemId: idSchema,
+  agentId: idSchema,
+  chatId: idSchema,
+});
+
 const inboxPushSchema = EffectSchema.Union([
   threadPushSchema,
   runFailedPushSchema,
   settledPushSchema,
+  threadReminderPushSchema,
+  chatReminderPushSchema,
 ]);
 
 export type InboxPush = typeof inboxPushSchema.Type;
@@ -87,6 +111,12 @@ const decodePush = EffectSchema.decodeUnknownOption(inboxPushSchema);
 
 export const inboxPushOf = flow(decodePush, Option.getOrUndefined);
 
+export const agentsPushStateOf = flow(
+  EffectSchema.decodeUnknownOption(agentsPushSchema),
+  Option.map((push) => push.state),
+  Option.getOrUndefined,
+);
+
 const EXPO_PUSH_TRIGGER = "push";
 
 const pushTriggerSchema = EffectSchema.Struct({
@@ -114,11 +144,19 @@ function routeOf(
 ): string | undefined {
   if (push.kind === PUSH_KIND.RUN_FAILED) return iosAgentRoute(push.agentId);
 
+  if ("chatId" in push) {
+    return iosAppRouteOf({
+      kind: LINK_DESTINATION.MESSAGE,
+      agentId: push.agentId,
+      messageId: push.chatId,
+    });
+  }
+
   return iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: push.itemId });
 }
 
 function pressOf(
-  push: Extract<InboxPush, { readonly itemId: string; readonly messageId: string }>,
+  push: typeof threadPushSchema.Type,
   action: InboxPushAction,
 ): InboxPushPress | undefined {
   if (action.actionId === INBOX_PUSH_ACTION.REPLY) {
@@ -144,7 +182,8 @@ export function inboxPushResponseOf(
 
   if (route === undefined) return undefined;
 
-  const press = push.kind === PUSH_KIND.RUN_FAILED ? undefined : pressOf(push, action);
+  const press =
+    push.kind === PUSH_KIND.ASK || push.kind === PUSH_KIND.POST ? pressOf(push, action) : undefined;
 
   return press === undefined ? { route } : { route, press };
 }

@@ -53,6 +53,13 @@ import {
   voiceSessionAnswerViewSchema,
   voiceSessionParamsSchema,
 } from "@repo/features/agent-view";
+import {
+  laterChangeParamsSchema,
+  laterIdParamsSchema,
+  laterPutParamsSchema,
+  laterRemovedViewSchema,
+  laterWrittenViewSchema,
+} from "@repo/features/later-view";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { ACT } from "@repo/sync";
 import { Schema as EffectSchema } from "effect";
@@ -254,6 +261,30 @@ export const ACCOUNT_ASK_ACTS = declaredActs({
     door: ACT.ROW_WRITE,
     unanswered: UNANSWERED,
   }),
+  LATER_PUT: hostAct({
+    input: laterPutParamsSchema,
+    output: laterWrittenViewSchema,
+    refusal: "Could not save it for later on this system.",
+    panelOnly: true,
+    door: ACT.ROW_WRITE,
+    unanswered: UNANSWERED,
+  }),
+  LATER_CHANGE: hostAct({
+    input: laterChangeParamsSchema,
+    output: laterWrittenViewSchema,
+    refusal: "Could not change what you saved for later on this system.",
+    panelOnly: true,
+    door: ACT.ROW_WRITE,
+    unanswered: UNANSWERED,
+  }),
+  LATER_REMOVE: hostAct({
+    input: laterIdParamsSchema,
+    output: laterRemovedViewSchema,
+    refusal: "Could not remove what you saved for later on this system.",
+    panelOnly: true,
+    door: ACT.ROW_WRITE,
+    unanswered: UNANSWERED,
+  }),
   SOUND_CHOOSE: hostAct({
     input: soundChoiceParamsSchema,
     output: soundChoiceAnswerViewSchema,
@@ -345,6 +376,16 @@ export const ACCOUNT_ASK_ACTS = declaredActs({
 });
 
 export const ACCOUNT_ASK_FOLLOWS = liveFollows({
+  LATER_FOLLOW: liveFollow({
+    slice: LIVE_READ.LATER,
+    hold: HOLD.ACCOUNT,
+    refusal: "Could not follow what you saved for later on this system.",
+    panelOnly: true,
+    retry: {
+      name: "LATER_RETRY",
+      refusal: "Could not read what you saved for later again on this system.",
+    },
+  }),
   VIEW_CHOICES_FOLLOW: liveFollow({
     slice: LIVE_READ.VIEW_CHOICES,
     hold: HOLD.ACCOUNT,

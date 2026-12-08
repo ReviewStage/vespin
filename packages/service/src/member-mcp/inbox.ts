@@ -113,7 +113,10 @@ function threadOf(item: InboxItem, userId: string): WireRecord {
     unread: item.unread === true,
     ...(asking === undefined ? undefined : { askId: asking.message.id }),
     ...(earlier > 0 ? { earlier } : undefined),
-    thread: told.map((message) => threadLineOf(message, writerOf(message, userId))),
+    thread: told.map((message) => ({
+      id: message.id,
+      ...threadLineOf(message, writerOf(message, userId)),
+    })),
     ...(item.answeredBy === undefined
       ? undefined
       : { answeredBy: item.answeredBy.name, answeredByUserId: item.answeredBy.userId }),

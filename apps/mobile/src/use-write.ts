@@ -46,6 +46,7 @@ export type Write = <Answer>(
 export const WRITE_SUBJECT = {
   THREAD_READ: "thread-read",
   THREAD_REMINDER: "thread-reminder",
+  THREAD_DONE: "thread-done",
   TASK_STATUS: "task-status",
   TASK_DESCRIPTION: "task-description",
   TASK_PRIORITY: "task-priority",
@@ -66,6 +67,7 @@ export const WRITE_SUBJECT = {
   TASK_WORKSPACE: "task-workspace",
   SANDBOX_SIZE: "sandbox-size",
   AUTOMATION_SWITCH: "automation-switch",
+  LATER: "later",
 } as const;
 
 type WriteSubjectKind = (typeof WRITE_SUBJECT)[keyof typeof WRITE_SUBJECT];

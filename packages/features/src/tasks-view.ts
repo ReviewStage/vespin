@@ -666,6 +666,10 @@ export const tasksSettledPageParamsSchema = EffectSchema.Struct({
   before: EffectSchema.optionalKey(settledPageCursorSchema),
 });
 
+export const tasksSettledFollowParamsSchema = EffectSchema.Struct({
+  workspaceId: EffectSchema.NonEmptyString,
+});
+
 export const tasksSettledPageAnswerSchema = EffectSchema.Union([
   EffectSchema.Struct({ next: EffectSchema.optionalKey(settledPageCursorSchema) }),
   EffectSchema.Struct({ failure: EffectSchema.Literal(TASK_CALL_FAILURE.UNANSWERED) }),
@@ -714,6 +718,8 @@ export const tasksRestoreAnswerSchema = EffectSchema.Struct({
   restored: EffectSchema.Boolean,
   replaced: EffectSchema.optionalKey(descriptionRevisionSeqSchema),
 });
+
+export type TasksRestoreAnswer = typeof tasksRestoreAnswerSchema.Type;
 
 export const tasksRevisionAnswerSchema = EffectSchema.Union([
   descriptionRevisionAnswerSchema,
@@ -772,7 +778,7 @@ export const tasksPageParamsSchema = EffectSchema.Union([
 export type TasksPageParams = typeof tasksPageParamsSchema.Type;
 
 export const tasksPageHtmlParamsSchema = EffectSchema.Struct({
-  taskId: EffectSchema.NonEmptyString,
+  place: pagePlaceSchema,
   pageId: EffectSchema.NonEmptyString,
   version: EffectSchema.optionalKey(pageVersionNumberSchema),
   kept: EffectSchema.optionalKey(EffectSchema.Literal(true)),

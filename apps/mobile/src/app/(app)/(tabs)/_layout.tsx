@@ -10,7 +10,7 @@ import {
   useHeldValue,
 } from "@repo/ui-native";
 import { useQuickActionRouting } from "expo-quick-actions/router";
-import { Slot, usePathname, useRouter, useSegments } from "expo-router";
+import { usePathname, useRouter, useSegments } from "expo-router";
 import { NativeTabs } from "expo-router/native-tabs";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { useAccountFiles } from "../../../account-files.js";
@@ -20,6 +20,7 @@ import { useDmsBadge } from "../../../agents/use-dms.js";
 import { useAppReadyFallback } from "../../../app-ready.js";
 import { useInboxShown, useKeepInboxShown } from "../../../inbox/inbox-shown.js";
 import { useInboxTabBadge } from "../../../inbox/use-inbox-feed.js";
+import { KeptPlaces } from "../../../kept-places.js";
 import { useMemberPicturesFollow } from "../../../member-pictures.js";
 import { APP_SIDEBAR, useSidebarChoiceLapse } from "../../../sidebar-shown.js";
 import { SPLIT_TAB } from "../../../split-route.js";
@@ -79,7 +80,7 @@ function PlacesSlot() {
   return (
     <>
       <FailureNoticeColumn>
-        <Slot />
+        <KeptPlaces backBehavior="history" />
       </FailureNoticeColumn>
       <TabsKept />
     </>

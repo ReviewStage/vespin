@@ -33,6 +33,7 @@ import {
   agentSourceSchema,
   agentSummarySchema,
   CONTEXT_WINDOW,
+  fromMessageSchema,
   type ListedAgent,
   MANAGER_ROLE,
   NATIVE_AGENT_RUNTIMES,
@@ -107,6 +108,7 @@ const taskLiveRowSchema = EffectSchema.Struct({
     ),
   ),
   creatorAgentId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
+  fromMessage: optionalReadingUnknown(EffectSchema.NullOr(fromMessageSchema)),
   parentTaskId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   subTaskCount: EffectSchema.optionalKey(EffectSchema.Int),
   finishedSubTaskCount: EffectSchema.optionalKey(EffectSchema.Int),
@@ -161,6 +163,7 @@ const agentLiveRowSchema = EffectSchema.Struct({
   pullRequests: EffectSchema.optionalKey(EffectSchema.Array(agentPullRequestSchema)),
   startedFrom: EffectSchema.NullOr(agentSummarySchema.fields.from.schema),
   source: optionalReadingUnknown(EffectSchema.NullOr(agentSourceSchema)),
+  fromMessage: optionalReadingUnknown(EffectSchema.NullOr(fromMessageSchema)),
   pinnedAt: EffectSchema.NullOr(countedNumber),
   pinPosition: EffectSchema.NullOr(EffectSchema.String),
   readThrough: EffectSchema.optionalKey(countedNumber),
@@ -256,7 +259,7 @@ export const TASK_ROWS_READ = liveRead({
   name: "taskRows",
   path: HOSTED_SERVICE_PATH.LIVE_TASK_ROWS,
   params: { id: LIVE_PARAM.ID, [LIVE_USER_QUERY]: LIVE_PARAM.USER },
-  mode: LIVE_MODE.SNAPSHOT,
+  mode: LIVE_MODE.DELTA,
   parts: {
     tasks: TASK_LIST_READ.parts.tasks,
     agents: TASK_LIST_READ.parts.agents,
@@ -267,7 +270,7 @@ export const TASK_RELATIONS_READ = liveRead({
   name: "taskRelations",
   path: HOSTED_SERVICE_PATH.LIVE_TASK_RELATIONS,
   params: { id: LIVE_PARAM.ID, [LIVE_USER_QUERY]: LIVE_PARAM.USER },
-  mode: LIVE_MODE.SNAPSHOT,
+  mode: LIVE_MODE.DELTA,
   parts: {
     tasks: TASK_LIST_READ.parts.tasks,
     agents: TASK_LIST_READ.parts.agents,
@@ -295,7 +298,7 @@ export interface SettledPageCursor {
 }
 
 export const TASK_PAGE_READ = liveRead({
-  name: "taskPage",
+  name: LIVE_READ.TASK_PAGE,
   path: HOSTED_SERVICE_PATH.LIVE_TASK_PAGE,
   params: {
     workspaceId: LIVE_PARAM.TEXT,
@@ -303,7 +306,7 @@ export const TASK_PAGE_READ = liveRead({
     beforeId: LIVE_PARAM.OPTIONAL_ID,
     [LIVE_USER_QUERY]: LIVE_PARAM.USER,
   },
-  mode: LIVE_MODE.SNAPSHOT,
+  mode: LIVE_MODE.DELTA,
   parts: {
     tasks: TASK_LIST_READ.parts.tasks,
     agents: TASK_LIST_READ.parts.agents,
@@ -343,7 +346,7 @@ export const PERSON_PAGE_READ = liveRead({
     personId: LIVE_PARAM.TEXT,
     [LIVE_USER_QUERY]: LIVE_PARAM.USER,
   },
-  mode: LIVE_MODE.SNAPSHOT,
+  mode: LIVE_MODE.DELTA,
   parts: {
     counts: liveRows({
       row: EffectSchema.Struct({
@@ -604,6 +607,7 @@ export function taskSummaryOf(
       ? undefined
       : { createdBy: { userId: row.ownerId, name: row.ownerName } }),
     ...originOf(row),
+    ...(row.fromMessage == null ? undefined : { fromMessage: row.fromMessage }),
     ...(row.pinnedAt === null ? undefined : { pinnedAt: row.pinnedAt }),
     ...(row.pinnedAt === null || row.pinPosition === null
       ? undefined
@@ -753,6 +757,7 @@ function agentSummaryOf(
     ...(row.automationId === null ? undefined : { automationId: row.automationId }),
     ...(row.automationName === null ? undefined : { automationName: row.automationName }),
     ...(row.source == null ? undefined : { source: row.source }),
+    ...(row.fromMessage == null ? undefined : { fromMessage: row.fromMessage }),
     ...(owner === undefined ? undefined : { owner }),
     ...(row.startedFrom === null ? undefined : { from: row.startedFrom }),
     ...(continuedBy === undefined ? undefined : { continuedBy }),

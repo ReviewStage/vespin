@@ -149,6 +149,23 @@ export function editorOpened(text: string): DocumentEditor {
   };
 }
 
+export interface KeptAsideDraft {
+  readonly draft: string;
+  readonly base: string;
+  readonly anchors?: DescriptionCommentAnchors;
+  readonly current: string;
+  readonly by?: DescriptionLastEdit;
+}
+
+export function editorKeptAside(kept: KeptAsideDraft): DocumentEditor {
+  const { draft, base, anchors, current, by } = kept;
+  const kind = DOCUMENT_EDITOR_STATE.CONFLICT;
+  const state = by === undefined ? { kind, current } : { kind, current, by };
+  const editor = { draft, base, state, closing: false };
+
+  return anchors === undefined ? editor : { ...editor, anchors };
+}
+
 export function editorTyped(
   editor: DocumentEditor,
   draft: string,
@@ -169,11 +186,9 @@ export function editorTyped(
   return typed;
 }
 
-export function pendingSave(editor: DocumentEditor): DescriptionEditRequest | undefined {
-  if (editor.sending !== undefined) return undefined;
-
+function saveFrom(editor: DocumentEditor, base: string): DescriptionEditRequest | undefined {
   if (editor.state.kind !== DOCUMENT_EDITOR_STATE.EDITING) return undefined;
-  const { base, draft, anchors } = editor;
+  const { draft, anchors } = editor;
 
   if (draft === base || tooLong(draft)) return undefined;
   const document = { base, value: draft };
@@ -181,6 +196,24 @@ export function pendingSave(editor: DocumentEditor): DescriptionEditRequest | un
   return anchors === undefined
     ? { description: document }
     : { description: document, comments: anchors };
+}
+
+export function pendingSave(editor: DocumentEditor): DescriptionEditRequest | undefined {
+  return editor.sending === undefined ? saveFrom(editor, editor.base) : undefined;
+}
+
+export function backToSent(editor: DocumentEditor): boolean {
+  return (
+    editor.sending !== undefined &&
+    editor.state.kind === DOCUMENT_EDITOR_STATE.EDITING &&
+    editor.draft === editor.sending.description.value
+  );
+}
+
+export function waitingWords(editor: DocumentEditor): DescriptionEditRequest | undefined {
+  return editor.sending === undefined
+    ? undefined
+    : saveFrom(editor, editor.sending.description.value);
 }
 
 export function editorSent(

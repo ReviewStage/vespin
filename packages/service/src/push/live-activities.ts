@@ -13,23 +13,26 @@ import {
   listRunningAgentTurns,
   type RunningAgentTurn,
   readAgentManagers,
+  recordAgentsWidgetPushed,
   recordLiveActivityEnded,
   recordLiveActivityPushed,
   recordLiveActivityRefreshDue,
   releaseLiveActivityStart,
 } from "@repo/database/models/live-activity-store";
+import { PUSH_KIND } from "@repo/features/inbox-push-wire";
 import {
   LIVE_ACTIVITY_ATTRIBUTES_TYPE,
   LIVE_ACTIVITY_BOUNDS,
   type LiveActivityAgent,
   type LiveActivityContentState,
   type LiveActivityManager,
+  liveActivityContentStateSchema,
 } from "@repo/features/live-activity-wire";
 import { agentName, providerOf } from "@repo/features/model-label";
 import { PUSH_NOTIFY } from "@repo/features/push-device-wire";
 import { causeKind } from "@repo/runtime/effect";
 import { cutText } from "@repo/wire";
-import { Cause, Clock, Context, Duration, Effect, Option } from "effect";
+import { Cause, Clock, Context, Duration, Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import {
   DUE_CHECK_ACTED,
@@ -71,6 +74,20 @@ const LIVE_ACTIVITY_PUSH = {
   RETRY_AFTER: Duration.minutes(1),
 } as const;
 
+const AGENTS_WIDGET_PUSH = {
+  QUIET: Duration.minutes(20),
+  BURST: Duration.minutes(1),
+} as const;
+
+const decodeSentWidgetState = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      running: liveActivityContentStateSchema.fields.running,
+      waiting: liveActivityContentStateSchema.fields.waiting,
+    }),
+  ),
+);
+
 const NOTHING_SHOWN: LiveActivityContentState = { running: 0, waiting: 0, agents: [] };
 
 interface ShownState {
@@ -87,8 +104,10 @@ const NOTHING_DUE: LiveActivityNext = { dueAt: null, failed: false };
 
 const START_ALERT_BODY = "Started working.";
 
+const ESCAPED_IN_JSON = /[\p{Cc}\p{Cs}]/gu;
+
 function clipped(words: string, bound: number): string {
-  return cutText(words, bound, { trimEnd: true });
+  return cutText(words.replace(ESCAPED_IN_JSON, " "), bound, { trimEnd: true });
 }
 
 function epochSeconds(ms: number): number {
@@ -135,6 +154,8 @@ function managerRowsOf(
     );
 
     const rows = new Map<string, LiveActivityManager>();
+    const turnsUnder = new Map<string, RunningAgentTurn[]>();
+    const managersWorking = new Set<string>();
     const loose: RunningAgentTurn[] = [];
 
     for (const turn of running) {
@@ -144,6 +165,12 @@ function managerRowsOf(
         loose.push(turn);
         continue;
       }
+
+      const under = turnsUnder.get(manager.id) ?? [];
+      turnsUnder.set(manager.id, under);
+
+      if (turn.agentId === manager.id) managersWorking.add(manager.id);
+      else if (under.length < LIVE_ACTIVITY_BOUNDS.MAX_MANAGER_AGENTS) under.push(turn);
 
       const row = rows.get(manager.id);
       rows.set(
@@ -159,12 +186,16 @@ function managerRowsOf(
       );
     }
 
-    if (rows.size === 0) return {};
-
-    const managers = [...rows.values()]
+    const [top, ...rest] = [...rows.values()]
       .sort((a, b) => b.working - a.working)
       .slice(0, LIVE_ACTIVITY_BOUNDS.MAX_ROWS);
 
+    if (top === undefined) return {};
+
+    const topAgents = yield* listedAgents(userId, turnsUnder.get(top.id) ?? []);
+    const agentsWorking = top.working - (managersWorking.has(top.id) ? 1 : 0);
+    const unlisted = Math.max(0, agentsWorking - topAgents.length);
+    const managers = [{ ...top, agents: topAgents, unlisted }, ...rest];
     const room = LIVE_ACTIVITY_BOUNDS.MAX_ROWS - managers.length;
 
     return { managers, unmanaged: yield* listedAgents(userId, loose.slice(0, room)) };
@@ -545,6 +576,79 @@ function refreshPhone(
   });
 }
 
+function widgetPayload(state: LiveActivityContentState): ApnsPayload {
+  return {
+    aps: { "content-available": 1, badge: state.waiting },
+    kind: PUSH_KIND.AGENTS,
+    state,
+  };
+}
+
+function needsYouMoved(sentState: string, state: LiveActivityContentState): boolean {
+  return Option.match(decodeSentWidgetState(sentState), {
+    onNone: () => true,
+    onSome: (sent) =>
+      sent.waiting !== state.waiting || (sent.running === 0) !== (state.running === 0),
+  });
+}
+
+function widgetPushAt(
+  phone: LiveActivityPhone,
+  state: LiveActivityContentState,
+  sentState: string,
+  now: number,
+): number | null {
+  const { widgetSentAt, widgetSentState } = phone;
+
+  if (widgetSentState === sentState) return null;
+
+  if (widgetSentAt === null || widgetSentState === null) return now;
+
+  const gap = needsYouMoved(widgetSentState, state)
+    ? AGENTS_WIDGET_PUSH.BURST
+    : AGENTS_WIDGET_PUSH.QUIET;
+
+  return Math.max(now, widgetSentAt.getTime() + Duration.toMillis(gap));
+}
+
+function refreshWidgetOn(
+  userId: string,
+  phone: LiveActivityPhone,
+  shown: ShownState,
+  now: number,
+): Effect.Effect<LiveActivityNext, StoreFailure, DatabaseServices | ApnsSender> {
+  return Effect.gen(function* () {
+    if (phone.notify === PUSH_NOTIFY.NEVER) return NOTHING_DUE;
+    const { state, cutAt } = shown;
+    const sentState = JSON.stringify(state);
+    const pushAt = widgetPushAt(phone, state, sentState, now);
+    const settled = { dueAt: cutAt, failed: false };
+
+    if (pushAt === null) return settled;
+
+    if (pushAt > now) return earliest([settled, { dueAt: pushAt, failed: false }]);
+    const sender = yield* ApnsSender;
+
+    const delivery = yield* sender.send({
+      device: { token: phone.token, environment: phone.environment, bundleId: phone.bundleId },
+      pushType: APNS_PUSH_TYPE.BACKGROUND,
+      payload: widgetPayload(state),
+      expiration: epochSeconds(now + Duration.toMillis(AGENTS_WIDGET_PUSH.QUIET)),
+    });
+
+    if (delivery === APNS_DELIVERY.FAILED) return failedAt(now);
+
+    if (delivery === APNS_DELIVERY.DELIVERED) {
+      yield* recordAgentsWidgetPushed(userId, phone.pushDeviceId, {
+        sentAt: new Date(now),
+        sentState,
+      });
+    }
+
+    return settled;
+  });
+}
+
 interface RefreshedActivity {
   readonly dueAt: number | null;
   readonly moved: boolean;
@@ -562,7 +666,12 @@ function refreshedOn(
 ): Effect.Effect<Omit<RefreshedActivity, "wasDue">, StoreFailure, DatabaseServices | ApnsSender> {
   return Effect.gen(function* () {
     const refreshed = phone.notify !== PUSH_NOTIFY.NEVER || phone.startedAt !== null;
-    const next = refreshed ? yield* refreshPhone(userId, phone, shown, cause, now) : NOTHING_DUE;
+
+    const activity = refreshed
+      ? yield* refreshPhone(userId, phone, shown, cause, now)
+      : NOTHING_DUE;
+
+    const next = earliest([activity, yield* refreshWidgetOn(userId, phone, shown, now)]);
     const stored = phone.refreshDueAt?.getTime() ?? null;
     const dueAt = retryKept(next, stored, now);
 

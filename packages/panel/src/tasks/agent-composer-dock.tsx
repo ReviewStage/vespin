@@ -3,9 +3,9 @@ import type { AgentSummary } from "@repo/features/agent-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { AGENT_ENTER } from "@repo/settings";
 import type { Actor } from "@repo/ui/actor-model";
-import { useQuery } from "@tanstack/react-query";
+
 import { memo, type ReactNode, type RefObject } from "react";
-import { appStateQuery, selectAppSettingsView } from "../use-app-state.js";
+import { selectAppSettingsView, useAppStateSlice } from "../use-app-state.js";
 import type { AgentBox } from "./agent-box.js";
 import { AgentComposer, type ComposerWords } from "./agent-composer.js";
 import type { CallRoute } from "./agent-machines.js";
@@ -106,7 +106,7 @@ function DrawnComposerDock({
   takesFocus?: boolean | undefined;
   sendable?: boolean | undefined;
 }): ReactNode {
-  const enterQueues = useQuery({ ...appStateQuery, select: selectEnterQueues }).data === true;
+  const enterQueues = useAppStateSlice(selectEnterQueues) === true;
   const queueEditing = queue?.editing;
   const shared = useSharedUnarchive(onUnarchive);
 

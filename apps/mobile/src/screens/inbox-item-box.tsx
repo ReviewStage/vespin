@@ -3,7 +3,7 @@ import { holderRepository, holderTask, holderWorkspaceId } from "@repo/features/
 import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
-import { UndeliveredReply } from "@repo/ui-native";
+import { type OptionMediaDoors, UndeliveredReply } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
@@ -11,23 +11,20 @@ import { type InboxThreadHeld, useReadOnOpen, useThreadMedia } from "../inbox/us
 import { useThreadAnswer, useUndeliveredShown } from "../inbox/use-thread-answer.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
 import { PicturesProvider } from "../use-pictures.js";
-import {
-  ThreadComposer as AskComposer,
-  type OptionMediaDoors,
-  openAskMedia,
-  undeliveredLineOf,
-} from "./inbox-ask.js";
+import { ThreadComposer as AskComposer, openAskMedia, undeliveredLineOf } from "./inbox-ask.js";
 
 export function InboxItemBox({
   listed,
   readerId,
   agentName,
   inCard = false,
+  askInThread = false,
 }: {
   readonly listed: InboxThreadHeld;
   readonly readerId: string | undefined;
   readonly agentName: string;
   readonly inCard?: boolean | undefined;
+  readonly askInThread?: boolean | undefined;
 }) {
   const { holder, item } = listed;
   const glanced = inCard ? { ...listed, glance: true as const } : listed;
@@ -79,6 +76,7 @@ export function InboxItemBox({
         place={{ workspaceId, taskId: task?.id, repository: holderRepository(holder) }}
         doors={doors}
         inCard={inCard}
+        askInThread={askInThread}
         replies={
           undelivered.lines.length === 0
             ? undefined

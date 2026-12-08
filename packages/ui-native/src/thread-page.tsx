@@ -69,18 +69,21 @@ import { useAccessibilitySize, useReduceMotion } from "./accessibility.js";
 import { AudioClip } from "./audio-clip.js";
 import { BarContent } from "./bar-content.js";
 import { type ReactionPill, ReactionPills } from "./button.js";
+import { Card } from "./card.js";
 import {
+  ASK_SEEN_REACH,
   DockLatestProvider,
   LATEST_REACH,
   useDockSent,
   useLandedBelow,
+  useOfferAsk,
   useOfferLatest,
 } from "./dock-latest.js";
 import { TRY_AGAIN_WORDS } from "./empty-state.js";
 import { FileChip } from "./file-chip.js";
 import { font } from "./font.js";
 import { useDockRoom } from "./glass-bar.js";
-import { GLYPH, glyphImage } from "./glyph.js";
+import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import {
   CopyWordsSwiftMenu,
   MessageWords,
@@ -103,7 +106,7 @@ import { PictureSet, type SetPicture } from "./picture-set.js";
 import type { PictureRef } from "./picture-source.js";
 import { ProblemLine } from "./problem-line.js";
 import { PendingTag } from "./pull-request-page.js";
-import { type MessageReminded, ReminderMark } from "./reminder-mark.js";
+import { type MessageReminded, messageMarkDue, ReminderMark } from "./reminder-mark.js";
 import type { LongPressGroup } from "./row-menu-model.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
 import {
@@ -135,6 +138,8 @@ const WRITER_HINT = "Opens their page";
 const WRITER_ID = "thread-writer";
 
 const WRITER_GAP = GLYPH_GAP.ROW;
+
+const EVENT_TIME_GAP = "  ";
 
 const FIRST_DRAWN = 10;
 
@@ -279,7 +284,72 @@ type ThreadPageProps = {
   readonly acts?: readonly BarFootItem[] | undefined;
   readonly menu?: BarMenu | undefined;
   readonly foot?: ReactNode | undefined;
+  readonly asking?: ThreadAsking | undefined;
 };
+
+export type ThreadAsking = {
+  readonly messageId: string;
+  readonly head: { readonly glyph: Glyph; readonly words: string };
+  readonly card: ReactNode;
+};
+
+const SCROLL_ANCHOR = { TOP: "top", CENTER: "center", BOTTOM: "bottom" } as const;
+
+type ScrollAnchor = (typeof SCROLL_ANCHOR)[keyof typeof SCROLL_ANCHOR];
+
+type ScrollAim = {
+  readonly anchor: ScrollAnchor;
+  readonly to: string | undefined;
+  readonly serial: number;
+};
+
+const ASK_IN_THREAD_ID = "thread-ask";
+
+type AskFrame = { readonly y: number; readonly height: number };
+
+function ThreadRun({
+  runId,
+  onFrame,
+  children,
+}: {
+  readonly runId: string;
+  readonly onFrame: ((frame: AskFrame) => void) | undefined;
+  readonly children: ReactNode;
+}) {
+  const modifiers = useMemo(
+    () => (onFrame === undefined ? [id(runId)] : [id(runId), onGeometryChange(onFrame)]),
+    [runId, onFrame],
+  );
+
+  return (
+    <VStack alignment="leading" spacing={RUN_GAP} modifiers={modifiers}>
+      {children}
+    </VStack>
+  );
+}
+
+function AskInThread({
+  card,
+  onFrame,
+}: {
+  readonly card: ReactNode;
+  readonly onFrame: (frame: AskFrame) => void;
+}) {
+  const seen = useMemo(() => onGeometryChange(onFrame), [onFrame]);
+
+  return (
+    <VStack
+      alignment="leading"
+      modifiers={[
+        padding({ leading: WORDS_INSET, trailing: SPACE.S4 }),
+        id(ASK_IN_THREAD_ID),
+        seen,
+      ]}
+    >
+      <Card>{card}</Card>
+    </VStack>
+  );
+}
 
 function OlderLine({
   words,
@@ -462,7 +532,7 @@ function stampLook(stamp: NonNullable<ThreadMessage["stamp"]>) {
 function ReminderLine({ reminded }: { readonly reminded: MessageReminded }) {
   return (
     <HStack modifiers={[padding({ leading: WORDS_INSET, trailing: SPACE.S4 })]}>
-      <ReminderMark at={reminded.at} onRemove={reminded.onRemove} />
+      <ReminderMark at={reminded.at} look={reminded.look} onRemove={reminded.onRemove} />
       <Spacer />
     </HStack>
   );
@@ -546,24 +616,18 @@ export function EventLine({
       <HStack spacing={GLYPH_GAP.MESSAGE} alignment="top">
         <WriterFace writer={event.who} />
         <VStack alignment="leading" spacing={SPACE.S1}>
-          <HStack spacing={WRITER_GAP} alignment="firstTextBaseline">
+          <Text
+            modifiers={[font({ textStyle: TYPE_ROLE.WRITER }), foregroundStyle(colors.TEXT_MUTED)]}
+          >
             <Text
               modifiers={[
                 font({ textStyle: TYPE_ROLE.WRITER, weight: "bold" }),
                 foregroundStyle(colors.TEXT),
-                lineLimit(1),
               ]}
             >
               {event.who.name}
             </Text>
-            <Text
-              modifiers={[
-                font({ textStyle: TYPE_ROLE.WRITER }),
-                foregroundStyle(colors.TEXT_MUTED),
-              ]}
-            >
-              {event.did}
-            </Text>
+            {` ${event.did}`}
             {when === undefined ? null : (
               <Text
                 modifiers={[
@@ -572,11 +636,10 @@ export function EventLine({
                   foregroundStyle(colors.TEXT_MUTED),
                 ]}
               >
-                {when}
+                {`${EVENT_TIME_GAP}${when}`}
               </Text>
             )}
-            <Spacer />
-          </HStack>
+          </Text>
           {event.reason === undefined ? null : (
             <Text modifiers={[font({ textStyle: TYPE_ROLE.WRITER }), foregroundStyle(colors.TEXT)]}>
               {event.reason}
@@ -926,7 +989,7 @@ export function MessageView({
                 accessibilityElement("contain"),
                 accessibilityLabel(`${writer.name}, ${sinceHeard(message.at, moment)}`),
               ]),
-          ...(message.reminded !== undefined
+          ...(messageMarkDue(message.reminded)
             ? [
                 padding({ vertical: SPACE.S1 }),
                 background(
@@ -1024,6 +1087,7 @@ function ThreadPageBody(props: ThreadPageProps) {
     foot,
     standing,
     gone,
+    asking,
     ...drawing
   } = props;
 
@@ -1036,7 +1100,12 @@ function ThreadPageBody(props: ThreadPageProps) {
 
   const root = replies?.root ?? (older === undefined ? undefined : messages[0]?.id);
   const leads = older?.from;
-  const runs = useMemo(() => threadRuns(messages, root, leads), [messages, root, leads]);
+  const askingId = asking?.messageId;
+
+  const runs = useMemo(
+    () => threadRuns(messages, root, leads, askingId),
+    [messages, root, leads, askingId],
+  );
 
   const [olderSeen, showOlder] = useState(false);
   const olderShown = olderSeen && older?.words !== undefined;
@@ -1051,19 +1120,104 @@ function ThreadPageBody(props: ThreadPageProps) {
   const keys = useMemo(() => messages.map((message) => message.id), [messages]);
   const landed = useLandedBelow(keys, away);
 
+  const [followsSent, setFollowsSent] = useState(false);
+
   const settled = useMemo(
     () =>
       onScrollPhaseChange((phase, at) => {
+        if (phase === "interacting") setFollowsSent(false);
+
         if (phase !== "idle") return;
         setAway(at.contentHeight - at.contentOffsetY - at.containerHeight > LATEST_REACH);
       }),
     [],
   );
 
+  const [aim, setAim] = useState<ScrollAim>({
+    anchor: SCROLL_ANCHOR.BOTTOM,
+    to: undefined,
+    serial: 0,
+  });
+
+  useEffect(() => {
+    const to = aim.to;
+
+    if (to === undefined) return;
+
+    const frame = requestAnimationFrame(() => {
+      position.value = to;
+    });
+
+    return () => cancelAnimationFrame(frame);
+  }, [aim, position]);
+
+  const aimedAway = aim.anchor !== SCROLL_ANCHOR.BOTTOM;
+
   const jumpToLatest = useCallback(() => {
     setAway(false);
-    position.value = THREAD_END;
-  }, [position]);
+
+    if (!aimedAway) {
+      position.value = THREAD_END;
+
+      return;
+    }
+
+    setAim((was) => ({ anchor: SCROLL_ANCHOR.BOTTOM, to: THREAD_END, serial: was.serial + 1 }));
+  }, [position, aimedAway]);
+
+  const [askShown, setAskShown] = useState(true);
+  const { height: windowHeight } = useWindowDimensions();
+  const askRunHeight = useRef(0);
+  const askHeight = useRef(0);
+
+  const measureAskRun = useCallback((frame: AskFrame) => {
+    askRunHeight.current = frame.height;
+  }, []);
+
+  const askFramed = useCallback(
+    (frame: AskFrame) => {
+      askHeight.current = frame.height;
+      setAskShown(
+        frame.y + frame.height > ASK_SEEN_REACH &&
+          frame.y < windowHeight - footRoom - ASK_SEEN_REACH,
+      );
+    },
+    [windowHeight, footRoom],
+  );
+
+  const offerAsk = useOfferAsk();
+  const askGlyph = asking?.head.glyph;
+  const askWords = asking?.head.words;
+
+  useEffect(() => {
+    const unseen = askingId !== undefined && !askShown;
+
+    if (offerAsk === undefined || !unseen || askGlyph === undefined || askWords === undefined)
+      return;
+
+    offerAsk({
+      glyph: askGlyph,
+      words: askWords,
+      onPress: () => {
+        const fits =
+          askRunHeight.current + PAGE_GAP + askHeight.current <
+          windowHeight - footRoom - ASK_SEEN_REACH;
+
+        setFollowsSent(false);
+        setAim((was) =>
+          fits
+            ? { anchor: SCROLL_ANCHOR.TOP, to: askingId, serial: was.serial + 1 }
+            : { anchor: SCROLL_ANCHOR.CENTER, to: ASK_IN_THREAD_ID, serial: was.serial + 1 },
+        );
+      },
+    });
+
+    return () => offerAsk(undefined);
+  }, [offerAsk, askingId, askGlyph, askWords, askShown, windowHeight, footRoom]);
+
+  useEffect(() => {
+    if (askingId === undefined) setAskShown(true);
+  }, [askingId]);
 
   const sent = useDockSent();
   const sentBefore = useRef(sent);
@@ -1071,8 +1225,24 @@ function ThreadPageBody(props: ThreadPageProps) {
   useEffect(() => {
     if (sentBefore.current === sent) return;
     sentBefore.current = sent;
+    setFollowsSent(true);
     jumpToLatest();
   }, [sent, jumpToLatest]);
+
+  const newest = messages.at(-1);
+  const newestId = newest?.id;
+  const newestUndelivered = newest?.undelivered !== undefined;
+
+  useEffect(() => {
+    if (!followsSent) return;
+    position.value = null;
+
+    const frame = requestAnimationFrame(() => {
+      position.value = THREAD_END;
+    });
+
+    return () => cancelAnimationFrame(frame);
+  }, [followsSent, messages.length, newestId, newestUndelivered, position]);
 
   const offerLatest = useOfferLatest();
 
@@ -1106,7 +1276,7 @@ function ThreadPageBody(props: ThreadPageProps) {
               defaultScrollAnchorForRole("bottom", "initialOffset"),
               defaultScrollAnchorForRole(away && !olderShown ? "top" : "bottom", "sizeChanges"),
               defaultScrollAnchorForRole("top", "alignment"),
-              scrollPosition(position, { anchor: "bottom" }),
+              scrollPosition(position, { anchor: aim.anchor }),
               settled,
             ]}
           >
@@ -1139,10 +1309,11 @@ function ThreadPageBody(props: ThreadPageProps) {
                 const first = run[0];
 
                 if (first === undefined) return null;
+                const asks = asking !== undefined && asking.messageId === first.id;
 
                 return (
                   <Fragment key={first.id}>
-                    <VStack alignment="leading" spacing={RUN_GAP} modifiers={[id(first.id)]}>
+                    <ThreadRun runId={first.id} onFrame={asks ? measureAskRun : undefined}>
                       {run.map((message, index) => (
                         <VStack key={message.id} alignment="leading" spacing={SPACE.S4}>
                           <MessageView message={message} head={index === 0} {...drawing} />
@@ -1151,7 +1322,8 @@ function ThreadPageBody(props: ThreadPageProps) {
                           ))}
                         </VStack>
                       ))}
-                    </VStack>
+                    </ThreadRun>
+                    {asks ? <AskInThread card={asking.card} onFrame={askFramed} /> : null}
                     {replies !== undefined && replies.count > 0 && first.id === replies.root ? (
                       <RepliesRule count={replies.count} />
                     ) : null}

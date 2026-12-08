@@ -4,10 +4,7 @@ import path from "node:path";
 
 const DOCK_GRID = { CANVAS: 512, TILE: 412 };
 
-const DOCK_ICONS = [
-  { file: "icon-light.png", rendition: "Default", flat: "icon-light-512.png" },
-  { file: "icon-dark.png", rendition: "Dark", flat: "icon-dark-512.png" },
-];
+const DOCK_ICONS = [{ file: "icon-light.png", rendition: "Default", flat: "icon-light-512.png" }];
 
 const ICON_COMPOSER_TOOL = [
   "Applications",

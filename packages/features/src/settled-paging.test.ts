@@ -28,4 +28,22 @@ describe("settledPaging", () => {
     expect(asked).toEqual([undefined, undefined]);
     expect(heard).toEqual([true, false]);
   });
+
+  it("reads on from a run that said it ended once its follow finds more", async () => {
+    const asked: (string | undefined)[] = [];
+
+    const paging = settledPaging<string>(async (_scope, before) => {
+      asked.push(before);
+
+      return { next: undefined };
+    });
+
+    paging.show("workspace");
+    await settled();
+    paging.onRunEnd(true);
+    paging.more("workspace", "fiftieth");
+    await settled();
+
+    expect(asked).toEqual([undefined, "fiftieth"]);
+  });
 });

@@ -59,7 +59,7 @@ import {
   useTaskListRow,
 } from "../task-list-collections.js";
 import { lastEditOf } from "../tasks/description-body.js";
-import { EditedBy, type EditPlace, useEditReader } from "../tasks/edit-ref.js";
+import { EditedBy, type EditPlace, editAgentsOf, useEditReader } from "../tasks/edit-ref.js";
 import { useFollowerWrites } from "../tasks/following-chip.js";
 import { CHOOSE_LABEL, RepositoryMenuPanel } from "../tasks/repository-chip.js";
 import { PRIORITY_ROWS } from "../tasks/standing-rows.js";
@@ -82,7 +82,7 @@ import {
 } from "../tasks/task-standing.js";
 import type { TaskAgentsControl } from "../tasks/use-agents.js";
 import { type StandingWrites, useStandingWrites } from "../tasks/use-standing-writes.js";
-import { useReadMark, useReadMarks } from "../tasks/use-task-looks.js";
+import { useMarkedUnread, useReadMark } from "../tasks/use-task-looks.js";
 import { useTaskMaker } from "../tasks/use-task-origin.js";
 import {
   type TaskRelationWrites,
@@ -519,7 +519,7 @@ function TaskMenuFooter({
   const place: EditPlace = {
     reader,
     sections: opened?.task.sectionEdits ?? [],
-    agents: opened === undefined ? undefined : { control: opened.agents, onOpen: undefined },
+    agents: opened === undefined ? undefined : editAgentsOf(opened.agents, undefined),
   };
 
   const named = edit !== undefined && edit.actor !== DESCRIPTION_ACTOR.EARLIER;
@@ -712,7 +712,7 @@ export function TaskActions({
   const actions = useTaskMenuItems(taskRowTab(tasks), task.id, {
     rename: onRename,
     drawn: true,
-    unread: useReadMarks().markedUnread(task.id),
+    unread: useMarkedUnread(task.id),
     opened: openedTaskOf(tasks),
   });
 

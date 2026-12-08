@@ -21,7 +21,7 @@ import {
 import { managerEligible } from "@repo/features/workspace-managers-model";
 import { CONFIRM_LOSS, ConfirmDialog, STATUS_TONE, useConfirmDialog } from "@repo/ui";
 import type { ConfirmAct } from "@repo/ui/confirm-state";
-import { useQuery } from "@tanstack/react-query";
+
 import { useState } from "react";
 import { askKept, firstNotKept, KEPT, type Kept, notKept } from "../act.js";
 import { TaskStatusGlyph } from "../entities/entity-glyph.js";
@@ -30,7 +30,7 @@ import { useTaskListCollections } from "../task-list-collections.js";
 import { useToast } from "../toast.js";
 import { toastChip } from "../toast-chip.js";
 import { heldTask, pressRows, ROW_WRITE, type TaskRows } from "../undo-stack.js";
-import { appStateQuery, selectFixtureStaged } from "../use-app-state.js";
+import { selectFixtureStaged, useAppStateSlice } from "../use-app-state.js";
 import { useTaskRowDoors } from "./task-row-doors.js";
 
 const PRIORITY_CHANGED_NOTE = "Priority changed";
@@ -117,7 +117,7 @@ export interface StandingWrites {
 
 export function useStandingWrites(typedNames: () => TaskNames): StandingWrites {
   const toast = useToast();
-  const fixture = useQuery({ ...appStateQuery, select: selectFixtureStaged }).data === true;
+  const fixture = useAppStateSlice(selectFixtureStaged) === true;
   const standingDoors = useTaskRowDoors(ROW_WRITE.TASK_STANDING.kind, typedNames);
   const sendStandingRow = standingDoors.send;
   const collections = useTaskListCollections();

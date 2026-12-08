@@ -1,6 +1,7 @@
 import { type InboxRow, inboxRowDrawn, inboxRowOf } from "@repo/features/inbox-digest";
 import { INBOX_STATUS, type InboxItem, inboxItemSchema } from "@repo/features/inbox-wire";
 import type { Refused, RowKind, Written } from "@repo/sync";
+import { readByField } from "@repo/sync";
 import { Effect, Schema, type Scope } from "effect";
 import { INBOX_KEPT_VERSION } from "./inbox-messages.js";
 import { confirmWrite, type TxWait } from "./live-follow.js";
@@ -34,6 +35,7 @@ export type InboxChange =
       readonly kind: typeof INBOX_CHANGE.MARKED;
       readonly itemIds: ReadonlySet<string>;
       readonly unread: boolean;
+      readonly readThrough?: number | undefined;
     }
   | {
       readonly kind: typeof INBOX_CHANGE.REMINDED;
@@ -75,6 +77,27 @@ function remindedItem(
     : { ...rest, remindAt: until, remindMessageId: messageId };
 }
 
+function markedItem(
+  item: InboxItem,
+  change: Extract<InboxChange, { readonly kind: typeof INBOX_CHANGE.MARKED }>,
+): InboxItem | undefined {
+  const readThrough = change.unread
+    ? (change.readThrough ?? item.readThrough)
+    : Math.max(item.readThrough ?? item.updatedAt, item.updatedAt);
+
+  if (
+    (item.unread === true) === change.unread &&
+    (item.markedUnread === true) === change.unread &&
+    item.readThrough === readThrough
+  ) {
+    return undefined;
+  }
+
+  const marked = { ...item, unread: change.unread, markedUnread: change.unread };
+
+  return readThrough === undefined ? marked : { ...marked, readThrough };
+}
+
 function changedItem(change: InboxChange, item: InboxItem): InboxItem | undefined {
   switch (change.kind) {
     case INBOX_CHANGE.SETTLED:
@@ -88,10 +111,7 @@ function changedItem(change: InboxChange, item: InboxItem): InboxItem | undefine
     case INBOX_CHANGE.REPLIED:
       return item.id === change.itemId ? change.item(item) : undefined;
     case INBOX_CHANGE.MARKED:
-      return change.itemIds.has(item.id) &&
-        ((item.unread === true) !== change.unread || (item.markedUnread === true) !== change.unread)
-        ? { ...item, unread: change.unread, markedUnread: change.unread }
-        : undefined;
+      return change.itemIds.has(item.id) ? markedItem(item, change) : undefined;
     case INBOX_CHANGE.REMINDED:
       return item.id === change.itemId ? remindedItem(item, change) : undefined;
     case INBOX_CHANGE.ANSWERED:
@@ -204,6 +224,11 @@ export type PlacedInboxFields = Omit<InboxItem, "thread"> & { readonly taskId: s
 export const INBOX_THREAD: RowKind<PlacedInboxRow, InboxChange> = {
   key: (row) => row.id,
   stored: { name: "inboxThread", version: INBOX_KEPT_VERSION },
+  byKeys: readByField<PlacedInboxRow>("id"),
+  indexed: [
+    { field: (row) => row.id, later: true },
+    { field: (row) => row.agentId, later: true },
+  ],
   drawn: (change, row) => (row === undefined ? undefined : drawnRow(change, row)),
 };
 

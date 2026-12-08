@@ -43,6 +43,15 @@ import {
   threadsWithMessages,
 } from "@repo/features/manager-threads-live";
 import { agentGoneFacts } from "@repo/features/shown-agent-read";
+import {
+  changesOn,
+  emptyOverlay,
+  layOverlay,
+  type Overlay,
+  type OverlayKind,
+  settleOverlay,
+  takeOverlay,
+} from "@repo/sync/overlay";
 import { Clock, Data, Effect, Option, PubSub, Schema, type Scope, Stream } from "effect";
 import {
   type AppHeldById,
@@ -175,6 +184,19 @@ const encodeKeptSend = Schema.encodeSync(keptSendSchema);
 const UNSENT: ManagerChatRefusal = { failure: AGENT_CALL_FAILURE.UNANSWERED };
 
 const NO_PAGE: AppManagerChat = { messages: [] };
+
+const OVERLAY_OWNER = {
+  CHAT_SEND: "host.managerChatSend",
+} as const;
+
+const NOTHING_GONE: ReadonlySet<string> = new Set();
+
+const SENDING: OverlayKind<AppManagerChat, ManagerChatSending> = {
+  key: (message) => message.clientKey,
+  settledBy: (chat, message) =>
+    chat?.messages.some((each) => each.clientKey === message.clientKey) === true,
+  lay: (chat, sending) => (sending.length === 0 ? chat : { ...chat, sending }),
+};
 
 function keptSendOf(agentId: string, message: ManagerChatSending): KeptSend | undefined {
   const { clientKey, text, sentAt, threadRoot, attachments, refused = UNSENT } = message;
@@ -644,45 +666,37 @@ function keptThreads(store: HeldKeptStore): HeldKept<ManagerChatThreadKey, AppMa
   };
 }
 
-function withSending(
-  sending: readonly ManagerChatSending[],
-  message: ManagerChatSending,
-): readonly ManagerChatSending[] {
-  const at = sending.findIndex((each) => each.clientKey === message.clientKey);
-
-  return at === -1 ? [...sending, message] : sending.with(at, message);
-}
-
 export function heldManagerChats(
   dependencies: ManagerChatFollowDependencies,
 ): Effect.Effect<HeldManagerChats, never, Scope.Scope> {
   return Effect.gen(function* () {
     const apart = dependencies.threadsApart === true;
-    const sendings = new Map<string, readonly ManagerChatSending[]>();
+    let sendings: Overlay<ManagerChatSending> = emptyOverlay();
     const failedReads = new Map<string, NonNullable<AppManagerChat["failed"]>>();
     const answeredReads = new Set<string>();
     const moves = yield* PubSub.unbounded<void>();
 
-    const sendingsAre = (agentId: string, sending: readonly ManagerChatSending[]) => {
-      if (sending === sendings.get(agentId) || (sending.length === 0 && !sendings.has(agentId))) {
-        return;
-      }
+    const sendingsMoved = (
+      step: (overlay: Overlay<ManagerChatSending>) => Overlay<ManagerChatSending>,
+    ) => {
+      const next = step(sendings);
 
-      if (sending.length === 0) sendings.delete(agentId);
-      else sendings.set(agentId, sending);
+      if (next === sendings) return false;
+      sendings = next;
       PubSub.publishUnsafe(moves, undefined);
+
+      return true;
     };
+
+    const sendsLanded = (agentId: string, page: ManagerChatPageView) =>
+      sendings.has(agentId) &&
+      sendingsMoved(settleOverlay(SENDING, new Map([[agentId, page]]), NOTHING_GONE));
 
     const drawn = (
       agentId: string,
       chat: ManagerChatPageView & Pick<AppManagerChat, "gaps">,
     ): AppManagerChat => {
-      const landed = new Set(chat.messages.map((message) => message.clientKey));
-
-      const was = sendings.get(agentId) ?? [];
-      const sending = was.filter((message) => !landed.has(message.clientKey));
-
-      sendingsAre(agentId, sending.length === was.length ? was : sending);
+      sendsLanded(agentId, chat);
       const { messages, before, gaps, asks } = chat;
 
       const page = {
@@ -692,7 +706,7 @@ export function heldManagerChats(
         ...(asks === undefined ? undefined : { asks }),
       };
 
-      return sending.length === 0 ? page : { ...page, sending };
+      return SENDING.lay(page, changesOn(sendings, agentId));
     };
 
     const failuresNoted = (
@@ -746,13 +760,7 @@ export function heldManagerChats(
     };
 
     const repliesLanded = (agentId: string, page: ManagerChatPageView) => {
-      const landed = new Set(page.messages.map((message) => message.clientKey));
-      const was = sendings.get(agentId) ?? [];
-      const sending = was.filter((message) => !landed.has(message.clientKey));
-
-      if (sending.length === was.length) return;
-      sendingsAre(agentId, sending);
-      redraw(agentId);
+      if (sendsLanded(agentId, page)) redraw(agentId);
     };
 
     const threadRoots = new Map<string, Set<string>>();
@@ -871,7 +879,7 @@ export function heldManagerChats(
       });
 
     const draw = (agentId: string, message: ManagerChatSending) => {
-      sendingsAre(agentId, withSending(sendings.get(agentId) ?? [], message));
+      sendingsMoved(layOverlay(OVERLAY_OWNER.CHAT_SEND, SENDING, agentId, message));
       redraw(agentId);
     };
 
@@ -951,11 +959,11 @@ export function heldManagerChats(
 
     const unsend = ({ agentId, clientKey }: ManagerChatUnsendParams) =>
       Effect.sync(() => {
-        const kept = (sendings.get(agentId) ?? []).filter(
-          (message) => message.clientKey !== clientKey || message.refused === undefined,
+        const refused = changesOn(sendings, agentId).some(
+          (message) => message.clientKey === clientKey && message.refused !== undefined,
         );
 
-        sendingsAre(agentId, kept);
+        if (refused) sendingsMoved(takeOverlay(SENDING, agentId, new Set([clientKey])));
         redraw(agentId);
       });
 
@@ -992,6 +1000,7 @@ export function heldManagerChats(
             pinned: params.pinned,
             pinnedAt: yield* Clock.currentTimeMillis,
             pinnedByName: params.pinnedByName ?? null,
+            pinnedById: params.pinnedById ?? null,
           };
 
           const chat = slice.rowsOf(params.agentId);
@@ -1031,8 +1040,8 @@ export function heldManagerChats(
     const keptSends = () => {
       const reader = dependencies.accountId();
 
-      return [...sendings].flatMap(([agentId, messages]) =>
-        messages.flatMap((message) => {
+      return [...sendings.keys()].flatMap((agentId) =>
+        changesOn(sendings, agentId).flatMap((message) => {
           const kept = message.sentBy === reader ? keptSendOf(agentId, message) : undefined;
 
           return kept === undefined ? [] : [encodeKeptSend(kept)];
@@ -1048,16 +1057,16 @@ export function heldManagerChats(
 
           if (read === undefined) continue;
           const [agentId, message] = read;
-          const was = sendings.get(agentId) ?? [];
+          const held = changesOn(sendings, agentId);
 
-          if (was.some((each) => each.clientKey === message.clientKey)) continue;
+          if (held.some((each) => each.clientKey === message.clientKey)) continue;
           draw(agentId, message);
         }
       });
 
     const end = Effect.andThen(
       Effect.sync(() => {
-        sendings.clear();
+        sendings = emptyOverlay();
         PubSub.publishUnsafe(moves, undefined);
       }),
       Effect.andThen(

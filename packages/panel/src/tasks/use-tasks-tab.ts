@@ -34,12 +34,7 @@ import {
 import { TASK_CALL_FAILURE, TASKS_READ, type TasksView } from "@repo/features/tasks-view";
 import { type Workspace, workspaceOfSlug } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import {
-  HELD_STANDING,
-  type HeldStanding,
-  heldValue,
-  taskListStanding,
-} from "@repo/host/held-read";
+import { type HeldStanding, taskListStanding } from "@repo/host/held-read";
 import type { SettingsLink } from "@repo/settings/settings-views";
 import { STATUS_TONE, useRest } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
@@ -76,13 +71,7 @@ import { useChosenWorkspace } from "../desktop/chosen-workspace.js";
 import { showAgentsColumn } from "../desktop/main-tabs.js";
 import { ManagerPagesHeld } from "../desktop/manager-page-held.js";
 import { keptItemHome, listedInboxChoice, useInboxRoute } from "../inbox-route.js";
-import {
-  heldTaskQuery,
-  historyQuery,
-  historyRetryMutation,
-  pagesQuery,
-  useHeld,
-} from "../live-reads.js";
+import { heldTaskQuery, historyRetryMutation } from "../live-reads.js";
 import { useMutationCalls } from "../mutation-calls.js";
 import { PANEL_SPAN, PANEL_SPAN_ATTRIBUTE, recordPanelSpan } from "../panel-spans.js";
 import {
@@ -112,7 +101,6 @@ import {
 } from "../task-list-collections.js";
 import type { TaskRoute } from "../task-route.js";
 import { useToast } from "../toast.js";
-import { appStateIn } from "../use-app-state.js";
 import { useVersionHistoryRoute } from "../version-history-route.js";
 import {
   type HomeRoute,
@@ -168,11 +156,13 @@ import {
   type HistorySpot,
   useDescriptionHistory,
 } from "./use-description-history.js";
+import { useHistoryOpenSpan, useHistoryRows } from "./use-history-rows.js";
 import { useIdleTabs } from "./use-idle-tabs.js";
 import { useInboxWaitingTasks } from "./use-inbox-slices.js";
 import { useInboxTaskAgents } from "./use-inbox-task-agents.js";
 import { isOverviewTab, type MainTab, type MainTabsControl, useMainTabs } from "./use-main-tabs.js";
 import { type NewTask, type NewTaskShown, useNewTask } from "./use-new-task.js";
+import { usePageLines } from "./use-page-lines.js";
 import { usePinWrites } from "./use-pin-writes.js";
 import { usePinnedTabTasks } from "./use-pinned-tab-tasks.js";
 import {
@@ -183,6 +173,7 @@ import {
   type TaskHolds,
   useSidePanel,
 } from "./use-side-panel.js";
+import { useTaskDocument, useTaskOpenSpan } from "./use-task-document.js";
 import { useTaskPullRequests } from "./use-task-work.js";
 import { useEndTerminalTab, useHeldTerminalTabs } from "./use-terminal-session.js";
 import { useWarmAgent, warmableAgent } from "./use-warm-agent.js";
@@ -275,6 +266,7 @@ export interface TasksControl {
   onStepIn: (workspaceId: string, to: Place) => void;
   onLeftWorkspace: (workspaceId: string) => void;
   activeTaskId: string | undefined;
+  taskOnScreen: boolean;
   boundFor: string | undefined;
   onPointTask: (taskId: string | undefined) => void;
   listFailed: boolean;
@@ -325,7 +317,8 @@ export interface TasksControl {
   }) => void;
   inboxShown: string | null;
   inboxView: InboxViewControl;
-  onThreadsShown: (agentId: string | undefined) => void;
+  onThreadsShown: (agentId: string) => void;
+  onThreadsLeft: (agentId: string) => void;
   agentThreads: AgentThreadViews;
   managerPages: ManagerPagesHeld;
   agentView: AgentViewControl;
@@ -716,21 +709,14 @@ export function useTasksTab(input: {
   const inboxWaiting = useInboxWaitingTasks();
   const signedIn = fixture !== undefined || input.signedIn;
   const page = tasksPage(viewed);
-  const heldDescription = useHeld(heldTaskQuery(viewed.activeTaskId));
-  const heldDescriptionRows = heldValue(heldDescription);
-  const heldDescriptionFailed = heldDescription.standing === HELD_STANDING.NEVER_FAILED;
   const openedTaskId = viewed.activeTaskId;
+  const openListed = useTaskListRow(listCollections.tasks, openedTaskId);
+  const openTaskDocument = useTaskDocument(openedTaskId, openListed);
+  const openDocumentRead = openTaskDocument.read;
 
   const region = useMemo(
-    () =>
-      renamedRegion(
-        documentRegion(
-          { activeTaskId: openedTaskId },
-          { rows: heldDescriptionRows, failed: heldDescriptionFailed },
-        ),
-        drafts,
-      ),
-    [openedTaskId, heldDescriptionRows, heldDescriptionFailed, drafts],
+    () => renamedRegion(documentRegion({ activeTaskId: openedTaskId }, openDocumentRead), drafts),
+    [openedTaskId, openDocumentRead, drafts],
   );
 
   const mainRef = useRef<MainTabsControl | undefined>(undefined);
@@ -748,7 +734,6 @@ export function useTasksTab(input: {
     [openDocument, viewed.activeTaskId],
   );
 
-  const openListed = useTaskListRow(listCollections.tasks, viewed.activeTaskId);
   const openAgentsPending = useTaskAgentsPending(viewed.activeTaskId);
 
   const { control: agents, modelsRead } = useAgents({
@@ -786,9 +771,12 @@ export function useTasksTab(input: {
     else mainTabs.onChoose(MAIN_TAB.OVERVIEW);
   });
 
-  const taskPages = useQuery(
-    pagesQuery(viewed.activeTaskId === undefined ? undefined : { taskId: viewed.activeTaskId }),
-  ).data;
+  const activePages = useMemo(
+    () => (viewed.activeTaskId === undefined ? undefined : { taskId: viewed.activeTaskId }),
+    [viewed.activeTaskId],
+  );
+
+  const taskPages = usePageLines(activePages).lines;
 
   const pages = useMemo(() => (taskPages ?? NO_PAGES).map((page) => page.id), [taskPages]);
 
@@ -799,13 +787,6 @@ export function useTasksTab(input: {
 
   const inboxTask = inboxChosen === undefined ? undefined : choiceTaskOf(inboxChosen);
 
-  const inboxPages = useQuery(
-    pagesQuery(
-      inboxView === undefined || inboxTask === undefined ? undefined : { taskId: inboxTask },
-    ),
-  ).data;
-
-  const inboxPageIds = useMemo(() => (inboxPages ?? NO_PAGES).map((page) => page.id), [inboxPages]);
   const inboxTaskAgents = useInboxTaskAgents(inboxView === undefined ? undefined : inboxTask);
   const activeTaskId = viewed.activeTaskId;
 
@@ -847,8 +828,20 @@ export function useTasksTab(input: {
   );
 
   const panelPages = useMemo(
-    () => (panelTaskId === undefined ? undefined : { taskId: panelTaskId }),
-    [panelTaskId],
+    () =>
+      ownAgentId !== undefined
+        ? { agentId: ownAgentId }
+        : panelTaskId === undefined
+          ? undefined
+          : { taskId: panelTaskId },
+    [ownAgentId, panelTaskId],
+  );
+
+  const panelPageLines = usePageLines(panelPages).lines;
+
+  const panelPageIds = useMemo(
+    () => (panelPageLines ?? NO_PAGES).map((page) => page.id),
+    [panelPageLines],
   );
 
   const columnAgent =
@@ -872,7 +865,7 @@ export function useTasksTab(input: {
   const sidePanel = useSidePanel(
     stagedPanel,
     ownAgentId !== undefined
-      ? { id: undefined, holds: NO_HOLDS, bare: true, stop: ownAgentId }
+      ? { id: undefined, holds: NO_HOLDS, bare: true, pages: panelPages, stop: ownAgentId }
       : inboxView !== undefined
         ? {
             id: inboxTask,
@@ -893,7 +886,7 @@ export function useTasksTab(input: {
           },
     inboxView !== undefined || ownAgentId !== undefined ? NO_IDS : mainTabs.openAgents,
     NO_IDS,
-    ownAgentId !== undefined ? NO_IDS : inboxView !== undefined ? inboxPageIds : pages,
+    panelPageIds,
     ownAgentId !== undefined
       ? NO_IDS
       : inboxView !== undefined
@@ -1040,6 +1033,12 @@ export function useTasksTab(input: {
     }
   }, [draftInView, blankDraft, columnSettled]);
   const [threadsShown, setThreadsShown] = useState<string | undefined>(undefined);
+
+  const onThreadsLeft = useCallback(
+    (agentId: string) => setThreadsShown((shown) => (shown === agentId ? undefined : shown)),
+    [],
+  );
+
   const agentThreads = useAgentThreadViews();
   const [managerPages] = useState(() => new ManagerPagesHeld());
 
@@ -1632,10 +1631,9 @@ export function useTasksTab(input: {
 
   const historyTaskId = region.kind === TASK_REGION.READY ? region.task.id : undefined;
 
-  const historyRead = useQuery({
-    ...historyQuery(historyTaskId),
-    enabled: shown && historyOpen && historyTaskId !== undefined,
-  });
+  const historyShown = shown && historyOpen;
+  const historyRead = useHistoryRows(historyShown ? historyTaskId : undefined);
+  useHistoryOpenSpan(historyTaskId, historyShown, historyRead);
 
   const { mutate: retryHistory } = useMutationCalls(historyRetryMutation());
 
@@ -1644,8 +1642,13 @@ export function useTasksTab(input: {
   }, [retryHistory, historyTaskId]);
 
   const heldHistory = useMemo(
-    () => ({ rows: historyRead.data, failed: historyRead.isError, onRetry: onRetryHistory }),
-    [historyRead.data, historyRead.isError, onRetryHistory],
+    () => ({
+      rows: historyRead.rows,
+      failed: historyRead.failed,
+      pageable: historyRead.pageable,
+      onRetry: onRetryHistory,
+    }),
+    [historyRead.rows, historyRead.failed, historyRead.pageable, onRetryHistory],
   );
 
   const history = useDescriptionHistory({
@@ -2136,7 +2139,7 @@ export function useTasksTab(input: {
       if ("taskId" in standing) return;
     }
 
-    const kept = keptItemHome(appStateIn(queryClient), place.itemId);
+    const kept = keptItemHome(queryClient, place.itemId);
 
     const keptHome =
       kept === undefined
@@ -2562,6 +2565,7 @@ export function useTasksTab(input: {
   );
 
   const taskOnScreen = stateShown && page === TASKS_PAGE.TASK && !overPlan && !historyRoute.open;
+  useTaskOpenSpan(openedTaskId, taskOnScreen, openTaskDocument);
 
   const pinnedHere = (tab: StripTab) => {
     const pin = stripTabPin(tab);
@@ -2750,6 +2754,7 @@ export function useTasksTab(input: {
       leaveTask();
     },
     activeTaskId: viewed.activeTaskId,
+    taskOnScreen,
     boundFor,
     onPointTask: pointTask,
     listFailed: viewed.listStatus === TASKS_READ.FAILED,
@@ -2796,13 +2801,14 @@ export function useTasksTab(input: {
     takeTabKeys: takeKeys,
     inboxShown: shownInbox,
     onThreadsShown: setThreadsShown,
+    onThreadsLeft,
     agentThreads,
     managerPages,
     inboxView: {
       onClear: () => backs.list(ROUTED_PLACE.INBOX, routedInbox.listAddress, routedInbox.onClear),
       single: inboxView !== undefined && inboxSingle,
       onSingle: setInboxSingle,
-      pages: inboxPages,
+      pages: inboxView === undefined ? undefined : panelPageLines,
       onTaskAgents: inboxTaskAgents.onRead,
     },
     agentView: {

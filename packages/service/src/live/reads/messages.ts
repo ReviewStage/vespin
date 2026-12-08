@@ -37,14 +37,39 @@ import {
   type ThreadKeyKind,
 } from "@repo/features/messages-live";
 import { isUuid } from "@repo/wire";
-import { and, desc, eq, exists, inArray, isNull, lt, not, or, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  exists,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  not,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
-import { itemVisibleTo, readInboxItemHome } from "../../inbox/inbox-store.js";
+import {
+  itemVisibleTo,
+  itemWindowMessages,
+  readInboxItemHome,
+  WAITS_ON,
+  WAITS_ON_NAME,
+} from "../../inbox/inbox-store.js";
 import type { SyncMoved } from "../../sync/live-query.js";
 import { answerSpanAnnotated } from "../answer-span.js";
 import { bindLiveRead, columnAs, liveRowsStatement } from "../live-read-binding.js";
-import { managerChatMessageColumns, replierNameOf, SLACK_MIRRORED } from "../manager-chat-rows.js";
+import {
+  managerChatMessageColumns,
+  replierNameOf,
+  SLACK_MIRRORED,
+  settlesAsk,
+} from "../manager-chat-rows.js";
 import { admitManager, managerChatTopics } from "./manager-chat.js";
 import { ITEM_GATES } from "./scope-inbox.js";
 
@@ -157,7 +182,11 @@ function anchorsOf({ kind, id, root, before }: ThreadKey): SQL | undefined {
   return or(inArray(inboxMessage.id, first), inArray(inboxMessage.id, openAsk));
 }
 
-type HeldThread = (typeof MESSAGES_READ.parts.messages.row)["Encoded"]["thread"];
+type MessageRowEncoded = (typeof MESSAGES_READ.parts.messages.row)["Encoded"];
+
+type HeldThread = MessageRowEncoded["thread"];
+
+type AskedItemEncoded = NonNullable<MessageRowEncoded["item"]>;
 
 const HELD = sql.identifier("held");
 
@@ -187,7 +216,46 @@ function nameOf(userId: SQL | typeof inboxMessage.userId): SQL<string | null> {
   return sql<string | null>`(select ${user.name} from ${user} where ${user.id} = ${userId})`;
 }
 
-function messagesStatement(userId: string, where: SQL) {
+const latestAsk = alias(inboxMessage, "latest_ask");
+
+const LATEST_ASK = queryBuilder
+  .select({ id: latestAsk.id })
+  .from(latestAsk)
+  .where(and(eq(latestAsk.itemId, inboxItem.id), isNotNull(latestAsk.ask)))
+  .orderBy(desc(latestAsk.seq))
+  .limit(1);
+
+const LATEST_ASK_OF_ROW = queryBuilder
+  .select({ id: latestAsk.id })
+  .from(latestAsk)
+  .where(and(eq(latestAsk.itemId, inboxMessage.itemId), isNotNull(latestAsk.ask)))
+  .orderBy(desc(latestAsk.seq))
+  .limit(1);
+
+const ASKED_ITEM = sql<AskedItemEncoded | null>`(
+  select jsonb_build_object(
+    'id', ${inboxItem.id},
+    'agentId', ${inboxItem.agentId},
+    'key', ${inboxItem.key},
+    'waitsOn', jsonb_build_object('userId', ${WAITS_ON}, 'name', coalesce(${WAITS_ON_NAME}, '')),
+    'title', ${inboxItem.title},
+    'revision', ${inboxItem.revision},
+    'status', ${inboxItem.status},
+    'closedReason', ${inboxItem.closedReason},
+    'closedBy', case when ${inboxItem.closedBy} is null then null else jsonb_build_object(
+      'userId', ${inboxItem.closedBy},
+      'name', coalesce(${nameOf(sql`${inboxItem.closedBy}`)}, '')
+    ) end,
+    'settledAt', floor(extract(epoch from ${inboxItem.settledAt}) * 1000)::float8,
+    'updatedAt', floor(extract(epoch from ${inboxItem.updatedAt}) * 1000)::float8
+  )
+  from ${inboxItem}
+  where ${inboxItem.id} = ${inboxMessage.itemId} and ${inArray(inboxMessage.id, LATEST_ASK)}
+)`;
+
+const NO_ITEM = sql<AskedItemEncoded | null>`null`;
+
+export function messagesStatement(userId: string, where: SQL, item = NO_ITEM) {
   const { columns, instants } = managerChatMessageColumns(userId);
 
   return liveRowsStatement(
@@ -227,8 +295,11 @@ function messagesStatement(userId: string, where: SQL) {
         reactorNames: columns.reactorNames,
         reactorUserIds: columns.reactorUserIds,
         pinnedByName: columns.pinnedByName,
+        pinnedById: columns.pinnedById,
         thread: THREAD,
         slackMirrored: SLACK_MIRRORED,
+        item,
+        settlesAsk: settlesAsk(inboxMessage),
       },
       instants: {
         createdAt: inboxMessage.createdAt,
@@ -240,7 +311,7 @@ function messagesStatement(userId: string, where: SQL) {
   );
 }
 
-function filesStatement(where: SQL, moved?: SQL) {
+export function filesStatement(where: SQL, moved?: SQL) {
   return liveRowsStatement(
     SCOPE_INBOX_PARTS.files,
     {
@@ -271,8 +342,35 @@ function filesStatement(where: SQL, moved?: SQL) {
   );
 }
 
-function partsOf(userId: string, where: SQL) {
-  return { messages: messagesStatement(userId, where), files: filesStatement(where) };
+function askedOf(key: ThreadKey, chosen: SQL): SQL {
+  if (key.kind !== THREAD_KEY.CHAT) return sql`false`;
+
+  const raised = queryBuilder
+    .select({ one: sql`1` })
+    .from(inboxMessage)
+    .where(and(chosen, sql`${inboxMessage.chatId} = ${inboxItem.key}`));
+
+  const items = queryBuilder
+    .select({ id: inboxItem.id })
+    .from(inboxItem)
+    .where(and(eq(inboxItem.agentId, key.id), itemVisibleTo(key.userId), exists(raised)));
+
+  return (
+    and(
+      inArray(inboxMessage.itemId, items),
+      or(itemWindowMessages(), inArray(inboxMessage.id, LATEST_ASK_OF_ROW)),
+    ) ?? sql`false`
+  );
+}
+
+function partsOf(key: ThreadKey, where: SQL) {
+  const asked = askedOf(key, where);
+
+  return {
+    messages: messagesStatement(key.userId, where),
+    asks: messagesStatement(key.userId, asked, ASKED_ITEM),
+    files: filesStatement(or(where, asked) ?? where),
+  };
 }
 
 function newestIdsOf(key: ThreadKey, limit: number) {
@@ -388,7 +486,7 @@ function namedMemberOf(renamed: readonly string[]): SQL | undefined {
   );
 }
 
-function movedMessages(moved: SyncMoved): SQL {
+export function movedMessages(moved: SyncMoved): SQL {
   const messages = liveKeysIn(inboxMessage.id, moved.keys(inboxMessageSync, inboxMessage.id));
 
   const marked = [
@@ -411,21 +509,44 @@ function movedIdsOf(where: SQL) {
   return queryBuilder.select({ id: inboxMessage.id }).from(inboxMessage).where(where);
 }
 
+function closedByRenamedOf(renamed: readonly string[]) {
+  return queryBuilder
+    .select({ id: inboxItem.id })
+    .from(inboxItem)
+    .where(liveKeysIn(inboxItem.closedBy, renamed));
+}
+
 function deltaOf(key: ThreadKey, moved: SyncMoved) {
   const home = homeOf(key);
   const messages = sql`(${home} and ${movedMessages(moved)})`;
   const files = liveKeysIn(attachment.id, moved.keys(attachmentSync, attachment.id));
 
+  const asked = askedOf(key, keyRows({ ...key, before: "" }));
+
+  const askMoved = or(
+    liveKeysIn(inboxMessage.id, moved.keys(inboxMessageSync, inboxMessage.id)),
+    and(
+      or(
+        liveKeysIn(inboxMessage.itemId, moved.keys(inboxItemSync, inboxItem.id)),
+        inArray(inboxMessage.itemId, closedByRenamedOf(moved.keys(userSync, user.id))),
+      ),
+      sql`${inboxMessage.ask} is not null`,
+    ),
+  );
+
+  const asks = sql`(${asked} and ${askMoved ?? sql`false`})`;
+
   return {
     messages: messagesStatement(key.userId, messages),
+    asks: messagesStatement(key.userId, asks, ASKED_ITEM),
     files: filesStatement(
-      home,
-      or(files, inArray(attachment.inboxMessageId, movedIdsOf(messages))),
+      or(home, asked) ?? home,
+      or(files, inArray(attachment.inboxMessageId, movedIdsOf(or(messages, asks) ?? messages))),
     ),
   };
 }
 
-function standing(table: typeof inboxMessage | typeof attachment, keys: readonly string[]) {
+export function standing(table: typeof inboxMessage | typeof attachment, keys: readonly string[]) {
   return liveStatementOf(
     queryBuilder
       .select({ id: sql<string>`${table.id}::text`.as("id") })
@@ -512,7 +633,7 @@ export const messagesRead = bindLiveRead(MESSAGES_READ, {
   statements: (params) => {
     const key = keyOf(params);
 
-    return partsOf(key.userId, newestOf(key));
+    return partsOf(key, newestOf(key));
   },
   admit: (params) => {
     const key = keyOf(params);
@@ -525,10 +646,12 @@ export const messagesRead = bindLiveRead(MESSAGES_READ, {
     anyTopic: [],
     own: {
       messages: inboxMessageSync,
+      asks: inboxMessageSync,
       files: { table: attachmentSync, column: attachment.id },
     },
     withheld: (_params, moved) => ({
       messages: standing(inboxMessage, moved.keys(inboxMessageSync, inboxMessage.id)),
+      asks: standing(inboxMessage, moved.keys(inboxMessageSync, inboxMessage.id)),
       files: standing(attachment, moved.keys(attachmentSync, attachment.id)),
     }),
     lost: (params, moved) => lostOf(keyOf(params), moved),
@@ -540,7 +663,7 @@ export const messagesRead = bindLiveRead(MESSAGES_READ, {
       statements: (params, { keys, first }) => {
         const key = keyOf(params);
 
-        return partsOf(key.userId, pageOf(key, keys, first));
+        return partsOf(key, pageOf(key, keys, first));
       },
     },
   },

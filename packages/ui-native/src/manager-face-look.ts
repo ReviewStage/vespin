@@ -42,8 +42,12 @@ export function managerFaceGlyph(face: ManagerFace): Glyph | undefined {
   return face.glyph === undefined ? undefined : lucideGlyph(face.glyph);
 }
 
-export function managerFaceInk(face: ManagerFace, dark: boolean, text: string): string {
+export function managerGlyphInk(face: ManagerFace, dark: boolean): string | undefined {
   const ink = MANAGER_FACE_GLYPH_INK[face.color];
 
-  return ink === undefined ? text : sectionInk(ink, dark);
+  return ink === undefined ? undefined : sectionInk(ink, dark);
+}
+
+export function managerFaceInk(face: ManagerFace, dark: boolean, text: string): string {
+  return managerGlyphInk(face, dark) ?? text;
 }

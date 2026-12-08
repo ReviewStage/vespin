@@ -8,9 +8,9 @@ import {
   NO_EXPERIMENTS,
   type WorkspaceExperiment,
 } from "@repo/settings";
-import { useQuery } from "@tanstack/react-query";
+
 import { useCallback } from "react";
-import { appStateQuery, selectStoredExperimentChoices } from "./use-app-state.js";
+import { selectStoredExperimentChoices, useAppStateSlice } from "./use-app-state.js";
 
 export function useWorkspaceExperiment(
   workspaceId: string | undefined,
@@ -21,7 +21,7 @@ export function useWorkspaceExperiment(
     [workspaceId, experiment],
   );
 
-  return useQuery({ ...appStateQuery, select }).data === true;
+  return useAppStateSlice(select) === true;
 }
 
 export function useDescriptionsDatedFrom(workspaceId: string | undefined): number {
@@ -38,7 +38,7 @@ export function useDescriptionsDatedFrom(workspaceId: string | undefined): numbe
     [workspaceId],
   );
 
-  return useQuery({ ...appStateQuery, select }).data ?? DESCRIPTIONS_GRADUATED_AT;
+  return useAppStateSlice(select) ?? DESCRIPTIONS_GRADUATED_AT;
 }
 
 export function useExperimentsIn(workspaceId: string | undefined): ExperimentChoices {
@@ -51,5 +51,5 @@ export function useExperimentsIn(workspaceId: string | undefined): ExperimentCho
     [workspaceId],
   );
 
-  return useQuery({ ...appStateQuery, select }).data ?? NO_EXPERIMENTS;
+  return useAppStateSlice(select) ?? NO_EXPERIMENTS;
 }

@@ -113,6 +113,7 @@ export function answeredNow(
     text: sent.text,
     answers: sent.answers,
     ...filesNamed(sent.files),
+    clientKey: sent.key,
     createdAt: now,
   };
 

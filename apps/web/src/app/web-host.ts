@@ -4,7 +4,7 @@ import { feedbackDelivery } from "@repo/features/feedback";
 import type { LinkPlatform } from "@repo/features/link-open";
 import { TERMINAL_PORT_CHANNEL } from "@repo/features/terminal-acts";
 import { BUILD_TOO_OLD_WORDS } from "@repo/features/words";
-import { DrawsGaps, ReadsThreadsApart, runModeFor } from "@repo/host";
+import { DrawsGaps, FirstDrawn, ReadsThreadsApart, runModeFor } from "@repo/host";
 import {
   type ActPortDependencies,
   type AgentProceduresDependencies,
@@ -57,18 +57,31 @@ import {
   TerminalSocket,
 } from "@repo/host/effect";
 import { effectServiceLayer } from "@repo/host/service-layer";
+import { DEVICE_KEPT_KINDS } from "@repo/host/sync-switches";
 import { highlightSnippet } from "@repo/host/task-code";
 import type { AppPlatform } from "@repo/panel/app-platform";
 import type { NotificationsStatus } from "@repo/settings/settings-controls";
 import type { RouterHistory } from "@tanstack/react-router";
-import { Cause, ConfigProvider, Context, Effect, Layer, Path, Queue, Stream } from "effect";
+import {
+  Cause,
+  ConfigProvider,
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  Layer,
+  Path,
+  Queue,
+  Stream,
+} from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import { type ConnectTabs, connectTabs, tabBrowser } from "./connect-tab";
 import { FILES_KEY, localStorageFileSystem, tabStorage } from "./local-storage-file-system";
 import { type PageLeave, tabLeave } from "./page-leave";
 import { failedChunkAnswer, PART_DID_NOT_LOAD, PRELOAD_ERROR, staleBuildTab } from "./stale-build";
 import { developmentFixtureProfile } from "./web-fixture";
-import { webLocalStore } from "./web-local-store";
+import { opfsDisk } from "./web-kept-collections";
+import { storeFreeFor, webLocalStore } from "./web-local-store";
 import {
   askTabNotifications,
   onTabShownChanged,
@@ -195,7 +208,7 @@ function tabOnline(): Stream.Stream<boolean> {
 
 const appVersion = webDeploymentCommit();
 
-function localStoreLayer(): Layer.Layer<LocalStoreBackend> | Layer.Layer<never> {
+function localStoreLayer(storage: Storage): Layer.Layer<LocalStoreBackend> | Layer.Layer<never> {
   if (typeof indexedDB === "undefined") return Layer.empty;
 
   return Layer.succeed(
@@ -204,13 +217,33 @@ function localStoreLayer(): Layer.Layer<LocalStoreBackend> | Layer.Layer<never> 
       databases: indexedDB,
       keyRange: IDBKeyRange,
       locks: "locks" in navigator ? navigator.locks : undefined,
+      kept: DEVICE_KEPT_KINDS,
+      disk:
+        "storage" in navigator
+          ? opfsDisk(storage, (accountId) =>
+              storeFreeFor("locks" in navigator ? navigator.locks : undefined, accountId),
+            )
+          : undefined,
     }),
   );
 }
 
-function seamLayers(storage: Storage, fixture: RunProfile | undefined) {
+function settleAfterFrame(drawn: Deferred.Deferred<void>): () => void {
+  return () => {
+    requestAnimationFrame(() => {
+      setTimeout(() => Deferred.doneUnsafe(drawn, Exit.void), 0);
+    });
+  };
+}
+
+function seamLayers(
+  storage: Storage,
+  fixture: RunProfile | undefined,
+  drawn: Deferred.Deferred<void>,
+) {
   return Layer.mergeAll(
     Layer.succeed(StateRoot, STATE_ROOT),
+    Layer.succeed(FirstDrawn, Deferred.await(drawn)),
     Layer.succeed(DrawsGaps, true),
     Layer.succeed(ReadsThreadsApart, true),
     Layer.succeed(RunMode, runModeFor({ capture: false, fixture: fixture !== undefined })),
@@ -227,7 +260,7 @@ function seamLayers(storage: Storage, fixture: RunProfile | undefined) {
     Layer.succeed(ServiceOrigin, location.origin),
     Layer.succeed(TerminalSocket, openTerminalSocketFromPage),
     Layer.succeed(SettingsChangedElsewhere, filesChangedElsewhere(storage)),
-    localStoreLayer(),
+    localStoreLayer(storage),
   );
 }
 
@@ -367,6 +400,7 @@ const composedWeb = (
   history: RouterHistory,
   linkPlatform: LinkPlatform | undefined,
   fixture: RunProfile | undefined,
+  drawn: Deferred.Deferred<void>,
 ) =>
   Layer.effect(
     ComposedWebTag,
@@ -470,7 +504,7 @@ const composedWeb = (
       const made = yield* createInProcessBridge({
         state,
         windowFacts: () => ({ fullScreen: document.fullscreenElement !== null }),
-        reports: { notifyReady: () => undefined, recordSurfaceEvent: count },
+        reports: { notifyReady: settleAfterFrame(drawn), recordSurfaceEvent: count },
         report,
       });
 
@@ -505,11 +539,12 @@ export function composeWeb(
   const tab = tabLeave();
   const storage = tabStorage();
   const fixture = developmentFixtureProfile(location.search);
+  const drawn = Deferred.makeUnsafe<void>();
 
   const assembly = Layer.provide(
     hostAssemblyLayer([HOST_PLATFORM_CONCERN.TERMINALS]),
     Layer.mergeAll(
-      Layer.provideMerge(hostKernelLayer, seamLayers(storage, fixture)),
+      Layer.provideMerge(hostKernelLayer, seamLayers(storage, fixture, drawn)),
       localStorageFileSystem(storage),
       Path.layer,
       httpClient,
@@ -543,7 +578,7 @@ export function composeWeb(
   );
 
   return Layer.merge(launched, staleBuild).pipe(
-    Layer.provideMerge(composedWeb(fork, tab, history, linkPlatform, fixture)),
+    Layer.provideMerge(composedWeb(fork, tab, history, linkPlatform, fixture, drawn)),
     Layer.provideMerge(assembly),
     Layer.provide(httpClient),
   );

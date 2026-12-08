@@ -2,9 +2,11 @@ import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import type { InboxItemReads } from "@repo/features/inbox-digest";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import type { AppInboxItems, AppInboxTaskHolding } from "@repo/host/app-state";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { useMutation } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
-import { inboxItemsQuery, inboxItemsRetryMutation } from "../live-reads.js";
+import { inboxItemsRetryMutation } from "../live-reads.js";
+import { INBOX_ITEMS_REACH, useInboxItems } from "./use-inbox-items.js";
 
 export interface InboxHolding {
   readonly id: string;
@@ -69,10 +71,10 @@ function currentOf(
 }
 
 export function useHolderInboxItems(holdings: readonly InboxHolding[]): HolderInboxItems {
-  const feed = useQuery(inboxItemsQuery());
+  const feed = useInboxItems(INBOX_ITEMS_REACH.WHOLE);
   const { mutate: retry } = useMutation(inboxItemsRetryMutation());
   const onRetry = useCallback(() => retry(), [retry]);
-  const fed = feed.data?.[INBOX_SCOPE_KIND.TASK];
+  const fed = heldValue(feed)?.[INBOX_SCOPE_KIND.TASK];
 
   const read = useMemo(() => {
     const items = feedStanding(fed, holdings);
@@ -88,7 +90,7 @@ export function useHolderInboxItems(holdings: readonly InboxHolding[]): HolderIn
     };
   }, [fed, holdings]);
 
-  const failed = holdings.length > 0 && feed.isError;
+  const failed = holdings.length > 0 && feed.standing === HELD_STANDING.NEVER_FAILED;
 
   return {
     ...read,

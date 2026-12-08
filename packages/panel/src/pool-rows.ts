@@ -1,38 +1,72 @@
+import type { AgentTranscriptKey } from "@repo/features/agent-view";
 import { HELD_STANDING, type HeldRead } from "@repo/host/held-read";
-import type { PoolKind, PoolKindIndex, PoolKindRows, PoolRow } from "@repo/host/pool-rows";
+import type {
+  POOL_KIND,
+  PoolKind,
+  PoolKindIndex,
+  PoolKindRows,
+  PoolRow,
+} from "@repo/host/pool-rows";
 import { type ReadWindow, readWindow } from "@repo/host/read-window";
 import { useMemo, useState } from "react";
-import { poolRowsQuery, useHeld } from "./live-reads.js";
+import { poolRowsQuery, poolThreadQuery, poolTurnsQuery, useHeld } from "./live-reads.js";
 
-function rowsOf<Kind extends PoolKind>(
+function rowsOf<Row extends PoolRow>(
   held: HeldRead<readonly PoolRow[]>,
-): readonly PoolKindRows[Kind][] | undefined {
+): readonly Row[] | undefined {
   if (held.standing !== HELD_STANDING.LIVE && held.standing !== HELD_STANDING.KEPT) {
     return undefined;
   }
 
-  // SAFETY: the host lays a kind's rows at that kind's place in the pool's slice (`heldPoolRows`), which the query names.
-  return held.value as readonly PoolKindRows[Kind][];
+  // SAFETY: the host lays a kind's rows at that kind's place in the pool's slice (`heldPoolRows`), a thread's message rows at its place in the threads' slice (`heldPoolThreads`), and a transcript's turns at its place in the turns' slice (`heldPoolTurns`), which the query names.
+  return held.value as readonly Row[];
+}
+
+function useRowsWindow<Row extends PoolRow>(
+  enabled: boolean,
+  held: HeldRead<readonly PoolRow[]>,
+): ReadWindow<Row> {
+  const rows = rowsOf<Row>(held);
+
+  const [last, keep] = useState(rows);
+
+  if (rows !== undefined && rows !== last) keep(rows);
+  const failed = held.standing === HELD_STANDING.NEVER_FAILED;
+  const ready = held.standing === HELD_STANDING.LIVE;
+
+  return useMemo(
+    () => readWindow({ enabled, ready, failed, rows }, last),
+    [enabled, ready, rows, failed, last],
+  );
 }
 
 export function usePoolRows<Kind extends PoolKind>(
   kind: Kind,
   index: PoolKindIndex<Kind>,
   value: string | undefined,
+  shows?: number,
 ): ReadWindow<PoolKindRows[Kind]> {
-  const query = poolRowsQuery(kind, index, value);
-  const enabled = query.enabled === true;
-  const held = useHeld(query);
+  const query = poolRowsQuery(kind, index, value, shows);
 
-  const rows = rowsOf<Kind>(held);
+  return useRowsWindow<PoolKindRows[Kind]>(query.enabled === true, useHeld(query));
+}
 
-  const [last, keep] = useState(rows);
+export function usePoolThreadRows(
+  agentId: string,
+  root: string | undefined,
+): ReadWindow<PoolKindRows[typeof POOL_KIND.MESSAGE]> {
+  const query = poolThreadQuery(agentId, root);
 
-  if (rows !== undefined && rows !== last) keep(rows);
-  const failed = held.standing === HELD_STANDING.NEVER_FAILED;
-
-  return useMemo(
-    () => readWindow({ enabled, ready: rows !== undefined, failed, rows }, last),
-    [enabled, rows, failed, last],
+  return useRowsWindow<PoolKindRows[typeof POOL_KIND.MESSAGE]>(
+    query.enabled === true,
+    useHeld(query),
   );
+}
+
+export function usePoolTurnsRows(
+  transcript: AgentTranscriptKey | undefined,
+): ReadWindow<PoolKindRows[typeof POOL_KIND.TURN]> {
+  const query = poolTurnsQuery(transcript);
+
+  return useRowsWindow<PoolKindRows[typeof POOL_KIND.TURN]>(query.enabled === true, useHeld(query));
 }

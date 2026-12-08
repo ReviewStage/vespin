@@ -49,6 +49,7 @@ import {
 import { managerGreeting } from "@repo/features/manager-greeting";
 import { MANAGER_VIEW, type ManagerView } from "@repo/features/manager-overview-model";
 import { agentName, providerOf } from "@repo/features/model-label";
+import type { PagePlace } from "@repo/features/page-wire";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { cardTitle } from "@repo/features/plain-words";
 import {
@@ -260,6 +261,7 @@ const MEDIA_REACH = 5;
 const TRANSCRIPT_OPEN = {
   family: SURFACE_FAMILY.TRANSCRIPTS,
   kind: SURFACE_KIND.TRANSCRIPT,
+  switched: false,
 } as const;
 
 const UNLISTED_AGENT = "Agent";
@@ -597,7 +599,7 @@ function AgentComposerArea({
   readonly trailing: ReactNode;
   readonly openModels: (() => void) | undefined;
   readonly ports: AgentPortsDock | undefined;
-  readonly onOpenInbox: () => void;
+  readonly onOpenInbox: (() => void) | undefined;
   readonly pullRequest: AgentPullRequest | undefined;
   readonly onOpenPullRequest: (url: string) => void;
   readonly apps: AppsDock | undefined;
@@ -643,7 +645,11 @@ function AgentComposerArea({
         pullRequest={pullRequest}
         onOpenPullRequest={onOpenPullRequest}
         apps={apps}
-        threads={threadsLine === undefined ? undefined : { line: threadsLine, onOpenInbox }}
+        threads={
+          threadsLine === undefined || onOpenInbox === undefined
+            ? undefined
+            : { line: threadsLine, onOpenInbox }
+        }
         archived={archived}
         onUnarchive={onUnarchive}
       />
@@ -1396,7 +1402,7 @@ const AgentConversation = memo(function AgentConversation({
     resolveOf,
   });
 
-  const reminders = useChatReminders({ agentId: id, chatMessages, rows: chatPage?.messages });
+  const reminders = useChatReminders({ agentId: id, chatMessages });
 
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
 
@@ -1608,15 +1614,14 @@ const AgentConversation = memo(function AgentConversation({
       undeliveredActs={undeliveredActs}
       approvals={approvals}
       onShowWaiting={showWaiting}
-      onOpenInbox={() => {
-        notePick(PRODUCT_OPENED_FROM.DOCK_INBOX);
-
-        if (views === undefined) {
-          router.push({ pathname: onOwnTab("/agents/[id]/inbox"), params: { id } });
-        } else {
-          views.choose(MANAGER_VIEW.INBOX);
-        }
-      }}
+      onOpenInbox={
+        views === undefined
+          ? () => {
+              notePick(PRODUCT_OPENED_FROM.DOCK_INBOX);
+              router.push({ pathname: onOwnTab("/agents/[id]/inbox"), params: { id } });
+            }
+          : undefined
+      }
       submenus={box.submenus}
       note={note}
       call={talk.call}
@@ -1939,6 +1944,10 @@ export function AgentPageScreen() {
   return <AgentPage agentId={id} pageId={page} version={openedVersion(version)} title={title} />;
 }
 
+function pageHomeOf(agentId: string, taskId: string | undefined): PagePlace {
+  return taskId === undefined ? { agentId } : { taskId };
+}
+
 function AgentPage({
   agentId,
   pageId,
@@ -1952,12 +1961,19 @@ function AgentPage({
 }) {
   const { agent, settled, failed, retry } = useShownAgentRead(agentId);
   const taskId = agent?.taskId ?? undefined;
-  const lost = (settled || failed) && taskId === undefined;
+  const known = agent !== undefined;
+
+  const place = useMemo(
+    () => (known ? pageHomeOf(agentId, taskId) : undefined),
+    [known, agentId, taskId],
+  );
+
+  const lost = (settled || failed) && place === undefined;
 
   return (
     <PageScreen
       workspaceId={agent?.workspaceId}
-      taskId={taskId}
+      place={place}
       pageId={pageId}
       version={version}
       title={title}

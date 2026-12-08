@@ -7,6 +7,14 @@ import {
   type ListedAgent,
   MANAGER_ROLE,
 } from "@repo/features/agent-wire";
+import {
+  INBOX_ASK,
+  INBOX_ASK_STATUS,
+  INBOX_MESSAGE_AUTHOR,
+  INBOX_STATUS,
+  INBOX_WIRE_VERSION,
+  type InboxItem,
+} from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
@@ -18,6 +26,7 @@ import {
   createRoute,
   createRouter,
   RouterProvider,
+  useParams,
 } from "@tanstack/react-router";
 import { Effect } from "effect";
 import { act, createElement } from "react";
@@ -86,6 +95,34 @@ const SAID: ManagerChatLiveMessage = {
   editedAt: null,
 };
 
+const ASKED: InboxItem = {
+  id: "a1b2c3d4-0000-4000-8000-000000000002",
+  agentId: CHIEF.id,
+  key: SAID.id,
+  revision: 1,
+  version: INBOX_WIRE_VERSION,
+  title: "How should I get started?",
+  needsReply: true,
+  status: INBOX_STATUS.OPEN,
+  startedBy: READER,
+  waitsOn: READER,
+  thread: [
+    {
+      id: "a1b2c3d4-0000-4000-8000-000000000003",
+      author: INBOX_MESSAGE_AUTHOR.AGENT,
+      text: SAID.text,
+      ask: {
+        type: INBOX_ASK.DECIDE,
+        options: [{ label: "Set up a team" }, { label: "Triage issues" }],
+        status: INBOX_ASK_STATUS.OPEN,
+      },
+      createdAt: 2_000,
+    },
+  ],
+  postedAt: 2_000,
+  updatedAt: 2_000,
+};
+
 const roots: Root[] = [];
 
 async function settle(): Promise<void> {
@@ -95,7 +132,7 @@ async function settle(): Promise<void> {
   await settleQueries();
 }
 
-async function openChief() {
+async function openChief(asks: readonly InboxItem[] = []) {
   const sent: string[] = [];
 
   fakeActs({
@@ -114,7 +151,7 @@ async function openChief() {
     {},
     {
       tasks: { ...IDLE_TASKS_VIEW, taskAgents: [CHIEF] },
-      [LIVE_READ.MANAGER_CHAT]: { [CHIEF.id]: { rows: { messages: [SAID], before: 1 } } },
+      [LIVE_READ.MANAGER_CHAT]: { [CHIEF.id]: { rows: { messages: [SAID], before: 1, asks } } },
     },
   );
 
@@ -137,7 +174,11 @@ async function openChief() {
   const agent = createRoute({
     getParentRoute: () => workspace,
     path: "agent/$agentId",
-    component: () => createElement(AgentRoutePage, { tasks, held }),
+    component: function AgentRouted() {
+      const { agentId } = useParams({ from: "/places/$workspace/agent/$agentId" });
+
+      return createElement(AgentRoutePage, { agentId, tasks, held });
+    },
   });
 
   const router = createRouter({
@@ -187,4 +228,10 @@ test("the reader's Chief of Staff, where the models' read failed with none liste
   await settle();
 
   assert.deepEqual(sent, []);
+});
+
+test("a Chief of Staff's message asking the reader, with no reply yet, says Asked you under it", async () => {
+  const { container } = await openChief([ASKED]);
+
+  assert.match(container.textContent ?? "", /Asked you/u);
 });

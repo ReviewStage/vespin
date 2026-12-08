@@ -16,9 +16,9 @@ import {
   readAgentHeaderOfConversation,
   readAgentRouting,
   readDelegation,
-  turnUsagesOf,
   untitledDelegationsSince,
 } from "@repo/database/models/agent-store";
+import { conversationUsageOf } from "@repo/database/models/conversation-usage";
 import { latestDeviceAgentLaunch } from "@repo/database/models/device-agent-store";
 import { childConversationId } from "@repo/database/models/ids";
 import {
@@ -94,7 +94,7 @@ import {
   statusClockEdge,
   statusOfStanding,
 } from "./status.js";
-import { usageOfTurns } from "./usage.js";
+import { usageOfTotals } from "./usage.js";
 
 const CURSOR_SEPARATOR = ":";
 
@@ -130,6 +130,7 @@ export interface TranscriptPage {
   readonly hostLost?: { readonly host: string };
   readonly usage?: AgentUsage;
   readonly payer?: AgentPayer;
+  readonly payerSubscriptionId?: string;
   readonly context?: AgentContext;
   readonly delegations?: readonly AgentDelegationStart[];
   readonly subagentTitles?: readonly AgentSubagentTitle[];
@@ -469,7 +470,7 @@ const withUsage = (
     const catalog = yield* ModelCatalog;
 
     const {
-      rows,
+      totals,
       offered,
       routing,
       held,
@@ -481,7 +482,7 @@ const withUsage = (
       switchReach,
     } = yield* Effect.all(
       {
-        rows: gate(turnUsagesOf(target.userId, target.conversationId)),
+        totals: gate(conversationUsageOf(target.userId, target.conversationId)),
         offered: catalog.read.pipe(Effect.orElseSucceed((): readonly OfferedModel[] => [])),
         routing: gate(routingOf(target, own)),
         held: gate(heldContextOf(target, own)),
@@ -518,7 +519,7 @@ const withUsage = (
         ? null
         : routing.value.subscriptionId;
 
-    const priced = usageOfTurns(rows, offered);
+    const priced = usageOfTotals(totals, offered);
     const usage = priced === undefined || payer === null ? priced : { ...priced, payer };
     const context = contextOf(held, routing, withGeminiModels(offered));
 
@@ -558,6 +559,29 @@ export const transcriptMessagesOf = (
     return records.map((record) => transcriptMessageOf(record, journalTurns, linesRead));
   });
 
+type Standing = Effect.Success<ReturnType<typeof statusNow>>;
+
+export interface TranscriptHeadPage {
+  readonly page: TranscriptPage;
+  readonly wakeIn?: number;
+}
+
+function pageOfStanding(
+  messages: readonly TranscriptMessage[],
+  cursor: MessageCursor,
+  { status, runStartedAt, failureReason, hostLost, boot }: Standing,
+): TranscriptPage {
+  return {
+    messages,
+    cursor,
+    status,
+    runStartedAt,
+    ...(failureReason === undefined ? undefined : { failureReason }),
+    ...(hostLost === undefined ? undefined : { hostLost }),
+    ...(boot === undefined ? undefined : { boot }),
+  };
+}
+
 function pagePast(
   target: ConversationTarget,
   tools: ToolSet,
@@ -585,21 +609,34 @@ function pagePast(
     );
 
     const { read, cursor } = past;
-    const { status, runStartedAt, failureReason, hostLost, turn, graceEdge, boot } = standing;
+    const messages = yield* transcriptMessagesOf(target, read.ok ? read.value : []);
 
-    return {
-      page: {
-        messages: yield* transcriptMessagesOf(target, read.ok ? read.value : []),
-        cursor,
-        status,
-        runStartedAt,
-        ...(failureReason === undefined ? undefined : { failureReason }),
-        ...(hostLost === undefined ? undefined : { hostLost }),
-        ...(boot === undefined ? undefined : { boot }),
-      },
-      turn,
-      graceEdge,
-    };
+    return { page: pageOfStanding(messages, cursor, standing), ...standing };
+  });
+}
+
+export function conversationStatusNow(
+  target: ConversationTarget,
+  agent: AgentStart,
+): TranscriptEffect<AgentStatus> {
+  return Effect.map(statusNow(target, agent), ({ status }) => status);
+}
+
+export function transcriptHeadOf(
+  target: ConversationTarget,
+  tools: ToolSet,
+  agent: AgentStart,
+  own?: OwnAgent,
+): TranscriptEffect<TranscriptHeadPage, ModelCatalog> {
+  return Effect.gen(function* () {
+    const standing = yield* statusNow(target, agent, own);
+    const empty = pageOfStanding([], CURSOR_START, standing);
+    const page = yield* withUsage(target, tools, empty, standing.turn, own);
+
+    if (!agentAtWork(page.status) || standing.graceEdge === undefined) return { page };
+    const now = yield* Clock.currentTimeMillis;
+
+    return { page, wakeIn: Math.max(1, standing.graceEdge - now) };
   });
 }
 
@@ -615,7 +652,7 @@ interface DelegationStanding {
 function delegationStanding(
   parent: ConversationTarget,
   childConversationId: string,
-  agent: Pick<AgentStanding, "createdAt">,
+  agent: AgentStart,
 ): TranscriptEffect<DelegationStanding> {
   return Effect.gen(function* () {
     const found = yield* readDelegation(parent, childConversationId);
@@ -630,15 +667,23 @@ function delegationStanding(
 export function delegationNow(
   parent: ConversationTarget,
   childConversationId: string,
-  agent: Pick<AgentStanding, "createdAt">,
+  agent: AgentStart,
 ): TranscriptEffect<DelegationPast> {
   return Effect.map(delegationStanding(parent, childConversationId, agent), ({ read }) => read);
+}
+
+export function delegationWithEdge(
+  parent: ConversationTarget,
+  childConversationId: string,
+  agent: AgentStart,
+): TranscriptEffect<DelegationStanding> {
+  return delegationStanding(parent, childConversationId, agent);
 }
 
 export function delegationPast(
   parent: ConversationTarget,
   childConversationId: string,
-  agent: Pick<AgentStanding, "createdAt">,
+  agent: AgentStart,
 ): TranscriptEffect<DelegationPast> {
   return heldUntil(
     delegationStanding(parent, childConversationId, agent),

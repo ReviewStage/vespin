@@ -1,0 +1,80 @@
+import { inboxKeptSearchWordsOf, inboxSearchWordsOf } from "@repo/features/inbox-list-model";
+import { INBOX_SEARCH_QUERY_MAX_CHARS } from "@repo/features/inbox-live";
+import {
+  type AgentInboxKeptWordsAnswer,
+  INBOX_KEPT_WORDS_MOST_TOKENS,
+} from "@repo/features/inbox-service-search";
+import type { InboxItem } from "@repo/features/inbox-wire";
+import { searchTokens } from "@repo/features/search-tokens";
+import { ACT_KIND } from "@repo/host/acts";
+import type { AppState } from "@repo/host/app-state";
+import { keepPreviousData, queryOptions, skipToken, useQuery } from "@tanstack/react-query";
+import { useMemo } from "react";
+import { askAct } from "../act.js";
+import { QUERY_ROOT } from "../query-keys.js";
+import { useAppStateSlice } from "../use-app-state.js";
+import { selectInboxStored } from "./use-inbox-items.js";
+
+export type KeptSearchWords = ReadonlyMap<string, readonly string[]>;
+
+const NONE_SAID: KeptSearchWords = new Map();
+
+const NO_TOKENS: readonly string[] = [];
+
+function selectWordsMoved(state: AppState) {
+  return state.inboxWordsMoved ?? 0;
+}
+
+function saidOf(answer: AgentInboxKeptWordsAnswer): KeptSearchWords {
+  return "failure" in answer
+    ? NONE_SAID
+    : new Map(answer.threads.map(({ threadId, said }) => [threadId, said]));
+}
+
+function keptWordsQueryOptions(tokens: readonly string[], moved: number) {
+  return queryOptions({
+    queryKey: [QUERY_ROOT.INBOX_KEPT_WORDS, tokens, moved],
+    queryFn:
+      tokens.length === 0
+        ? skipToken
+        : () => askAct(ACT_KIND.AGENTS_INBOX_KEPT_WORDS, { tokens: [...tokens] }),
+    select: saidOf,
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+}
+
+export function searchWordsOf(
+  kept: KeptSearchWords | undefined,
+  itemOf: (itemId: string) => InboxItem | undefined,
+): ReturnType<typeof inboxSearchWordsOf> {
+  if (kept === undefined) return inboxSearchWordsOf(itemOf);
+
+  return inboxKeptSearchWordsOf(kept, (itemId) => {
+    const item = itemOf(itemId);
+
+    return item?.thread === undefined ? undefined : item;
+  });
+}
+
+export function useKeptSearchWords(query: string, asked: boolean): KeptSearchWords | undefined {
+  const stored = useAppStateSlice(selectInboxStored);
+  const lean = stored === true;
+
+  const tokens = useMemo(
+    () =>
+      lean && asked
+        ? searchTokens(query)
+            .slice(0, INBOX_KEPT_WORDS_MOST_TOKENS)
+            .map((token) => token.slice(0, INBOX_SEARCH_QUERY_MAX_CHARS))
+        : NO_TOKENS,
+    [lean, asked, query],
+  );
+
+  const moved = useAppStateSlice(selectWordsMoved) ?? 0;
+  const { data } = useQuery(keptWordsQueryOptions(tokens, moved));
+
+  if (!lean) return undefined;
+
+  return tokens.length === 0 ? NONE_SAID : (data ?? NONE_SAID);
+}

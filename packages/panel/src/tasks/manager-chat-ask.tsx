@@ -1,7 +1,8 @@
 import type { AgentAttachment, AgentSummary } from "@repo/features/agent-wire";
-import { inboxRowOf } from "@repo/features/inbox-digest";
+import { inboxAskingThread, inboxRowOf } from "@repo/features/inbox-digest";
 import { EMPTY_INBOX_DRAFT, type InboxDraft, inboxThreadSend } from "@repo/features/inbox-draft";
 import { managerThreadReason } from "@repo/features/inbox-feed-model";
+import { readersItem } from "@repo/features/inbox-list-model";
 import { INBOX_ASK, type InboxItem } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import {
@@ -40,7 +41,6 @@ import {
   DraftQuestion,
   HeldControls,
   OptionKeysContext,
-  QuestionResolve,
   sendFromPane,
   useOptionNumbers,
   WaitingMarker,
@@ -94,7 +94,7 @@ export function useThreadReplies(
     (id) => {
       const item = asks?.byMessage.get(id);
 
-      return item === undefined ? [] : [chatThreadAsk(item, item.thread ?? [])];
+      return item === undefined ? [] : [chatThreadAsk(item, inboxAskingThread(item))];
     },
   );
 
@@ -206,7 +206,6 @@ export function ItemReplyBox({
   agent,
   keywords,
   replyScope,
-  onResolve,
 }: {
   inbox: TaskInboxControl;
   agents: AgentsControl;
@@ -216,7 +215,6 @@ export function ItemReplyBox({
   agent: AgentSummary | undefined;
   keywords: readonly string[];
   replyScope: RefObject<HTMLElement | null>;
-  onResolve?: InboxResolver | undefined;
 }): React.JSX.Element {
   const pane = useRef<HTMLDivElement>(null);
   const wordsAlone = ask?.type === INBOX_ASK.ANSWER && ask.fields === undefined;
@@ -233,10 +231,7 @@ export function ItemReplyBox({
 
   const question =
     ask === undefined || wordsAlone ? undefined : (
-      <DraftQuestion
-        pane={pane}
-        close={<QuestionResolve key={item.id} item={item} resolver={onResolve} />}
-      >
+      <DraftQuestion pane={pane}>
         <AskControls
           ask={ask}
           title={item.title}
@@ -265,7 +260,7 @@ export function ItemReplyBox({
         control={inbox}
         agent={agent}
         agents={agents}
-        thread={item.thread ?? []}
+        thread={inboxAskingThread(item)}
         controls={question}
         skills={agents.readSkills}
         keywords={keywords}
@@ -304,7 +299,7 @@ function AskBox({
     () => ({
       ...asked,
       onMessage: (on, draft, taken) => {
-        const message = inboxThreadSend(on.thread ?? [], draft);
+        const message = inboxThreadSend(inboxAskingThread(on), draft, readersItem(on, readerId));
 
         if (message === undefined || message.answers !== undefined) {
           asked.onMessage(on, draft, taken);
@@ -324,7 +319,7 @@ function AskBox({
         taken?.();
       },
     }),
-    [asked, writer, inThread],
+    [asked, writer, inThread, readerId],
   );
 
   return (
@@ -339,7 +334,6 @@ function AskBox({
         agent={agent}
         keywords={agents.keywords}
         replyScope={replyScope}
-        onResolve={asks.onResolve}
       />
     </InboxPictures>
   );

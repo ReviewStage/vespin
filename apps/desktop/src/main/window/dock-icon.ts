@@ -2,12 +2,9 @@ import { on } from "node:events";
 import path from "node:path";
 import { escapeHtml } from "@repo/features/text-escape";
 import type { DevBuildBadge } from "@repo/settings/dev-build";
-import { app, BrowserWindow, type NativeImage, nativeImage, nativeTheme } from "electron";
+import { app, BrowserWindow, type NativeImage, nativeImage } from "electron";
 
-const DOCK_ICON_FILES = {
-  LIGHT: "icon-light.png",
-  DARK: "icon-dark.png",
-} as const;
+const DOCK_ICON_FILE = "icon-light.png";
 
 const BAND = {
   CANVAS: 1024,
@@ -92,12 +89,6 @@ async function paintOffscreen(page: string): Promise<NativeImage> {
   }
 }
 
-function plainTileFile(iconDirectory: string): string {
-  const file = nativeTheme.shouldUseDarkColors ? DOCK_ICON_FILES.DARK : DOCK_ICON_FILES.LIGHT;
-
-  return path.join(iconDirectory, file);
-}
-
 async function drawDockIcon(
   iconDirectory: string,
   badge: DevBuildBadge | undefined,
@@ -105,7 +96,7 @@ async function drawDockIcon(
   latest: () => boolean,
 ): Promise<void> {
   if (!app.dock) return;
-  const file = plainTileFile(iconDirectory);
+  const file = path.join(iconDirectory, DOCK_ICON_FILE);
   const tile = nativeImage.createFromPath(file);
 
   if (isBlank(tile)) {
@@ -129,7 +120,7 @@ async function drawDockIcon(
   }
 }
 
-export function followDockIcon(
+export function drawDockIconWithBand(
   iconDirectory: string,
   badge: DevBuildBadge | undefined,
   report: (message: string) => void,
@@ -144,7 +135,6 @@ export function followDockIcon(
   };
 
   draw();
-  nativeTheme.on("updated", draw);
 
   return (next) => {
     band = next;

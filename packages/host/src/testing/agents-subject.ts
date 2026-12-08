@@ -54,6 +54,7 @@ import {
   INBOX_WIRE_VERSION,
   type InboxItem,
 } from "@repo/features/inbox-wire";
+import { LATER_READ } from "@repo/features/later-live";
 import {
   INBOX_THREADS,
   LIVE_FIRST_PAGE,
@@ -74,6 +75,7 @@ import {
   type ProviderKeySummary,
 } from "@repo/features/provider-key-wire";
 import { PULL_REQUEST_CHAPTERS_READ } from "@repo/features/pull-request-chapters-live";
+import { READ_MARK } from "@repo/features/read-mark";
 import type { TaskListLiveRows } from "@repo/features/task-list-live";
 import type { TaskSummary } from "@repo/features/task-wire";
 import {
@@ -113,6 +115,7 @@ import type { HeldKeptStore } from "../held-kept.js";
 import type { InboxKeeping } from "../inbox-collections.js";
 import { KEPT_CONTENT_CHARACTERS, keptContent } from "../kept-content.js";
 import type { KeptWords } from "../kept-words.js";
+import type { TurnsPool } from "../turns-pool.js";
 import { windowFocus } from "../window-focus.js";
 import { type PolledLive, polledLive } from "./polled-live.js";
 import { tellingsOf } from "./told-live.js";
@@ -298,6 +301,7 @@ function fakeService() {
     ]),
     managerThreadsOlder: polledLive(["threads", "messages"]),
     hosts: polledLive(["hosts"]),
+    later: polledLive<"items", { readonly failure: string }>(["items"]),
     preferences: polledLive(["preferences", "sounds", "soundChoices"], () => ({
       preferences: [],
       sounds: [],
@@ -571,6 +575,8 @@ function fakeService() {
             if (poll === undefined) asked.push(`manager-threads-live:${params.userId}`);
 
             return answered(live.managerThreads);
+          case LATER_READ.name:
+            return answered(live.later);
           case WORKSPACE_MEMORIES_READ.name:
             if (poll === undefined) asked.push(`memories-live:${params.workspaceId}`);
 
@@ -890,6 +896,12 @@ function fakeService() {
 
         return { thread, remindAt: until };
       }),
+    doneThread: (agentId, thread, done) =>
+      Effect.sync(() => {
+        asked.push(`doneThread:${agentId}:${thread}:${done}`);
+
+        return { thread, doneThrough: done ? 0 : null };
+      }),
     agent: (agentId) =>
       Effect.andThen(
         Effect.sync(() => void asked.push(`page:${agentId}`)),
@@ -1022,6 +1034,9 @@ function fakeService() {
     removeSound: () => Effect.succeed({ sound: null }),
     chooseSound: ({ slot }) => Effect.succeed({ slot, id: null }),
     writeViewChoice: () => Effect.succeed({}),
+    putLater: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
+    changeLater: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
+    removeLater: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
     markActive: () => Effect.sync(() => void asked.push("active")),
     registerPushDevice: () => Effect.succeed({ done: true as const }),
     unregisterPushDevice: () => Effect.succeed({ done: true as const }),
@@ -1081,6 +1096,12 @@ function fakeService() {
 
         return { id: itemId, unread: true, ...committedIn };
       }),
+    markInboxItemReadMark: (itemId, { readMark, unreadFrom }) =>
+      Effect.sync(() => {
+        asked.push(`inbox-read-mark:${itemId}:${readMark}:${unreadFrom ?? ""}`);
+
+        return { id: itemId, unread: readMark === READ_MARK.UNREAD, ...committedIn };
+      }),
     remindInboxItem: (itemId, { until, messageId }) =>
       Effect.sync(() => {
         asked.push(
@@ -1116,6 +1137,13 @@ function fakeService() {
           asked.push(
             `inbox-message:${itemId}:${request.text}:${files}:${request.clientKey}${answer}`,
           );
+
+          if (writesUnanswered) {
+            return {
+              failure: AGENT_CALL_FAILURE.UNANSWERED,
+              cause: { _tag: FAILURE_FACT.HOSTED_UNANSWERED, fault: CALL_FAULT.NETWORK },
+            };
+          }
 
           return {
             item: {
@@ -1578,7 +1606,10 @@ export function subject(
     tasksListed?: (taskIds: readonly string[]) => readonly TaskSummary[];
     repositoriesMoved?: Effect.Effect<void>;
     pool?: EntityPool;
-    inboxKeeping?: InboxKeeping;
+    inboxKeeping?: () => InboxKeeping;
+    inboxKeepingKnown?: Effect.Effect<void>;
+    messagesOn?: () => boolean;
+    turns?: TurnsPool;
     drawsGaps?: boolean;
     keptWords?: KeptWords;
     keptModels?: KeptModels;
@@ -1623,6 +1654,11 @@ export function subject(
       kernel,
       drawsGaps: options.drawsGaps ?? true,
       ...(options.inboxKeeping === undefined ? undefined : { inboxKeeping: options.inboxKeeping }),
+      ...(options.inboxKeepingKnown === undefined
+        ? undefined
+        : { inboxKeepingKnown: options.inboxKeepingKnown }),
+      ...(options.messagesOn === undefined ? undefined : { messagesOn: options.messagesOn }),
+      ...(options.turns === undefined ? undefined : { turns: options.turns }),
       ...(options.keptWords === undefined ? undefined : { keptWords: options.keptWords }),
       ...(options.keptModels === undefined ? undefined : { keptModels: options.keptModels }),
       held: options.held,
@@ -1715,7 +1751,7 @@ export function subject(
       focus,
       acts,
       client: service.client,
-      queueable: composer.queueable,
+      queueable: composer.queueable(),
       refused: composer.refused,
       transcripts,
       held: (transcript?: { readonly agentId: string; readonly callId?: string }) =>
@@ -1798,6 +1834,7 @@ export function subject(
       githubToken: () => toldLive(LIVE_READ.GITHUB_TOKEN),
       allowedCommands: () => toldLive(LIVE_READ.ALLOWED_COMMANDS),
       memories: () => toldLive(LIVE_READ.MEMORIES),
+      later: () => toldLive(LIVE_READ.LATER),
       beats: () => toldLive(LIVE_READ.DEVICE_PRESENCE),
       told: () => toldLive(LIVE_READ.HOLDER_INBOX),
       replyButtons: () => toldLive(LIVE_READ.REPLY_BUTTONS),

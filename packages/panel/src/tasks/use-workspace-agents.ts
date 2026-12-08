@@ -16,7 +16,7 @@ import {
   isUndefined,
   useLiveQuery,
 } from "@tanstack/react-db";
-import { useQuery } from "@tanstack/react-query";
+
 import { useMemo } from "react";
 import {
   useTaskListCollections,
@@ -26,8 +26,8 @@ import {
 import {
   AGENTS_LISTED,
   type AgentsListed,
-  appStateQuery,
   selectAgentsListed,
+  useAppStateSlice,
 } from "../use-app-state.js";
 
 export type WorkspaceAgents =
@@ -89,7 +89,7 @@ export function workspaceAgentsNow(
 }
 
 export function useAgentsListed(): AgentsListed | undefined {
-  return useQuery({ ...appStateQuery, select: selectAgentsListed }).data;
+  return useAppStateSlice(selectAgentsListed);
 }
 
 export function useUnarchivedAgents(
@@ -114,7 +114,7 @@ export function useWorkspaceAgents(
   workspaceId: string | undefined,
   repository: string | null,
 ): WorkspaceAgents {
-  const listed = useQuery({ ...appStateQuery, select: selectAgentsListed }).data;
+  const listed = useAppStateSlice(selectAgentsListed);
   const unarchived = useUnarchivedAgents(workspaceId);
 
   return useMemo(

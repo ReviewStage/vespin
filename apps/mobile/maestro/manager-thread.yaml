@@ -100,11 +100,8 @@ env:
 - scrollUntilVisible:
     element: "invite-preview.png"
     direction: UP
-- runFlow:
-    file: subflows/hold-line.yaml
-    env:
-      LINE: "invite-preview.png"
-      MENU_ITEM: "Reply in thread"
+    centerElement: true
+- longPressOn: "invite-preview.png"
 - tapOn: "Reply in thread"
 - runFlow:
     file: subflows/thread-stands.yaml
