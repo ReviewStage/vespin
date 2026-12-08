@@ -131,15 +131,6 @@ env:
     direction: DOWN
     timeout: 120000
 - runFlow:
-    when:
-      true: ${SIDE_RAIL == 'true'}
-    file: subflows/scroll-to.yaml
-    env:
-      ELEMENT: "Merge #128 now\\?"
-      BELOW: "Inbox"
-- runFlow:
-    when:
-      true: ${SIDE_RAIL != 'true'}
     file: subflows/scroll-to.yaml
     env:
       ELEMENT: "Merge #128 now\\?"
