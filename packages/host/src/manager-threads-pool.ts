@@ -23,7 +23,7 @@ import {
 import type { LaidMessages } from "./messages-pool.js";
 import { OLDER_PAGE, type OlderPage } from "./pool-rows.js";
 import { SWITCHED_STORED } from "./sync-switches.js";
-import { type DrawnThread, threadsDrawn } from "./threads-drawn.js";
+import { type DrawnThread, type ThreadsAnswered, threadsDrawn } from "./threads-drawn.js";
 
 const THREADS_KEPT = 200;
 
@@ -263,7 +263,7 @@ export interface ManagerThreadsPoolDependencies {
 
 export interface ManagerThreadsPool {
   readonly drawn: (
-    answered: (rows: readonly DrawnManagerThread[]) => void,
+    answered: ThreadsAnswered<DrawnManagerThread>,
     shows?: number,
   ) => Effect.Effect<void>;
   readonly older: Effect.Effect<OlderPage>;

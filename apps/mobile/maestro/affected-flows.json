@@ -247,7 +247,7 @@
         "apps/mobile/src/settings-button.tsx",
         "packages/ui-native/src/settings-form.tsx"
       ],
-      "flows": ["settings", "workspace", "tasks-view", "automations", "automation-editor"]
+      "flows": ["settings", "workspace", "tasks-view", "automations", "automation-editor", "person"]
     },
     {
       "paths": ["packages/ui-native/src/form-rows.tsx"],

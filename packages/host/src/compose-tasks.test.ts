@@ -220,7 +220,7 @@ it.effect.each(PLATFORMS)(
 );
 
 it.effect.each(PLATFORMS)(
-  "at a relaunch the kept tasks draw before their agents, and the list is said drawn only once its agents are, %s",
+  "at a relaunch the kept tasks draw before their agents, the list is said drawn only once its agents are, and a change made elsewhere reaches it by its follow, %s",
   ([, platform, syncs]) =>
     Effect.gen(function* () {
       const directory = yield* temporaryDirectoryScoped("tasks-kept-agents-");
@@ -234,6 +234,14 @@ it.effect.each(PLATFORMS)(
       yield* first.call("TASKS_REFRESH", undefined);
       yield* first.listed([agent]);
       yield* Scope.close(quit, Exit.void);
+      const resumedFrom: (string | undefined)[] = [];
+      const { listLive } = service;
+
+      service.listLive = (userId, sync) => {
+        resumedFrom.push(sync);
+
+        return listLive(userId, sync);
+      };
 
       const { pool } = yield* launched;
       const relaunched = yield* subject(service, { pool, syncs });
@@ -253,6 +261,25 @@ it.effect.each(PLATFORMS)(
           "a list said drawn carries its kept agent",
         );
       }
+
+      yield* relaunched.open;
+      const [invites] = service.tasks;
+      assert.ok(invites);
+      service.tasks = [
+        { ...invites, name: "Invitations, resent", status: TASK_STATUS.IN_PROGRESS },
+      ];
+      yield* relaunched.listed([agent]);
+
+      assert.deepEqual(
+        relaunched.told.at(-1)?.tasks.map(({ name, status }) => ({ name, status })),
+        [{ name: "Invitations, resent", status: TASK_STATUS.IN_PROGRESS }],
+        "a rename and a status made elsewhere reach the kept list",
+      );
+      assert.ok(resumedFrom.length > 0);
+      assert.ok(
+        resumedFrom.every((sync) => sync !== undefined && sync !== ""),
+        "by the list's follow from the kept cursor, with no whole read",
+      );
     }).pipe(Effect.provide(platform)),
 );
 

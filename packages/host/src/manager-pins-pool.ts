@@ -22,7 +22,12 @@ import {
 } from "./live-follow.js";
 import type { LaidMessages, Unpinning } from "./messages-pool.js";
 import { SWITCHED_STORED } from "./sync-switches.js";
-import { type DrawnRowsQuery, type DrawnThread, threadsDrawn } from "./threads-drawn.js";
+import {
+  type DrawnRowsQuery,
+  type DrawnThread,
+  type ThreadsAnswered,
+  threadsDrawn,
+} from "./threads-drawn.js";
 
 const PINS_FIRST_DRAWN = 50;
 
@@ -214,7 +219,7 @@ export interface ManagerPinsPoolDependencies {
 export interface ManagerPinsPool {
   readonly drawn: (
     agentId: string,
-    answered: (rows: readonly DrawnPinnedThread[]) => void,
+    answered: ThreadsAnswered<DrawnPinnedThread>,
     shows?: number,
   ) => Effect.Effect<void>;
   readonly spared: (agentId: string) => Effect.Effect<ReadonlySet<string>>;

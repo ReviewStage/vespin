@@ -94,6 +94,11 @@ const encodeThreads = Schema.encodeSync(Schema.Array(MANAGER_THREAD_ROWS_READ.pa
 
 const encodeMessages = Schema.encodeSync(Schema.Array(MANAGER_THREAD_ROWS_READ.parts.messages.row));
 
+interface ThreadsDrawnAs {
+  readonly rows: readonly DrawnManagerThread[];
+  readonly painted: boolean;
+}
+
 interface Said {
   readonly threads: readonly ThreadRow[];
   readonly messages?: readonly MessageRow[];
@@ -179,10 +184,10 @@ function opened(file: string) {
       }),
     );
 
-    const drawnRows = yield* Queue.unbounded<readonly DrawnManagerThread[]>();
+    const drawnRows = yield* Queue.unbounded<ThreadsDrawnAs>();
 
     yield* Effect.forkIn(
-      threads.drawn((rows) => Queue.offerUnsafe(drawnRows, rows)),
+      threads.drawn((rows, painted) => Queue.offerUnsafe(drawnRows, { rows, painted })),
       scope,
     );
 
@@ -206,9 +211,14 @@ function opened(file: string) {
     const drawnWhere = (
       matches: (rows: readonly DrawnManagerThread[]) => boolean,
     ): Effect.Effect<void> =>
-      Effect.flatMap(Queue.take(drawnRows), (rows) =>
-        matches(rows) ? Effect.void : drawnWhere(matches),
+      Effect.flatMap(Queue.take(drawnRows), (drawn) =>
+        !drawn.painted && matches(drawn.rows) ? Effect.void : drawnWhere(matches),
       );
+
+    const drawnNext: Effect.Effect<ThreadsDrawnAs> = Effect.flatMap(
+      Queue.take(drawnRows),
+      (drawn) => (drawn.rows.length === 0 ? drawnNext : Effect.succeed(drawn)),
+    );
 
     const drawnAs = (roots: readonly string[]) =>
       drawnWhere((rows) => rows.map((row) => row.id).join() === roots.join());
@@ -275,6 +285,7 @@ function opened(file: string) {
       paged,
       drawnAs,
       drawnWhere,
+      drawnNext,
       messageIds,
       close: Scope.close(scope, Exit.void),
     };
@@ -368,6 +379,43 @@ it.effect(
       assert.equal(yield* Fiber.join(older), OLDER_PAGE.DONE);
 
       yield* held.close;
+    }),
+);
+
+it.effect(
+  "a store opened cold first paints only the newest threads a screen holds, with their replies, and then draws every thread whole",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const first = yield* opened(file);
+      const kept = Array.from({ length: 20 }, (_, at) => thread(`t${at}`, 2 * at + 2));
+      const newest = kept.map((row) => row.rootMessageId).toReversed();
+
+      const laidOf = (rows: readonly DrawnManagerThread[]) =>
+        rows.map((row) => [row.root.id, ...row.replies.map((laid) => laid.id)].join());
+
+      yield* first.answered({
+        threads: kept,
+        messages: kept.flatMap((row) => [
+          message(row.rootMessageId, row.latestSeq - 1),
+          reply(`${row.rootMessageId}-reply`, row.latestSeq, row.rootMessageId),
+        ]),
+        next: "10",
+      });
+      yield* first.drawnAs(newest);
+      yield* first.close;
+
+      const next = yield* opened(file);
+      const painted = yield* next.drawnNext;
+      const whole = newest.map((root) => `${root},${root}-reply`);
+
+      assert.deepEqual(
+        { painted: painted.painted, laid: laidOf(painted.rows) },
+        { painted: true, laid: whole.slice(0, 12) },
+      );
+      yield* next.drawnWhere((rows) => laidOf(rows).join() === whole.join());
+
+      yield* next.close;
     }),
 );
 
