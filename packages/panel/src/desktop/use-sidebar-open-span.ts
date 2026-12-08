@@ -45,7 +45,7 @@ export function useSidebarOpenSpan({ subject, shown, standing, kept, rows }: Sid
     const drawn = drawnNow.current;
     settledFor.current = subject;
 
-    if (drawnFrom(drawn.standing) !== undefined) return;
+    if (drawn.standing !== HELD_STANDING.NEVER) return;
 
     opening.current = beginSurfaceOpen(
       {

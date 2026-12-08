@@ -123,46 +123,55 @@ test.each([
   },
 );
 
-test("a sidebar whose list fails before anything draws times no open, though it is opened again", async () => {
+const NEVER = HELD_STANDING.NEVER;
+
+const FAILED = HELD_STANDING.NEVER_FAILED;
+
+const LIVE = HELD_STANDING.LIVE;
+
+test.each([
+  {
+    when: "its list fails in sight and recovers later",
+    steps: [
+      [true, NEVER, 0],
+      [true, FAILED, 0],
+      [true, LIVE, 3],
+    ],
+  },
+  {
+    when: "its list failed while it was hidden",
+    steps: [
+      [false, NEVER, 0],
+      [false, FAILED, 0],
+      [true, FAILED, 0],
+      [true, LIVE, 3],
+    ],
+  },
+  {
+    when: "it is hidden while its list still reads",
+    steps: [
+      [true, NEVER, 0],
+      [false, NEVER, 0],
+      [true, NEVER, 0],
+      [true, LIVE, 3],
+    ],
+  },
+  {
+    when: "its list had drawn before it was first seen",
+    steps: [
+      [false, NEVER, 0],
+      [false, LIVE, 3],
+      [true, LIVE, 3],
+      [true, LIVE, 4],
+    ],
+  },
+] as const)("a sidebar times no open when $when", async ({ steps }) => {
   const recorded = recording();
   writeAppState(signedInAs(ACCOUNT));
-  const failed = HELD_STANDING.NEVER_FAILED;
-  await draw({
-    subject: WORKSPACE,
-    shown: true,
-    standing: HELD_STANDING.NEVER,
-    kept: false,
-    rows: 0,
-  });
-  await draw({ subject: WORKSPACE, shown: true, standing: failed, kept: false, rows: 0 });
-  await draw({ subject: WORKSPACE, shown: false, standing: failed, kept: false, rows: 0 });
-  await draw({ subject: WORKSPACE, shown: true, standing: failed, kept: false, rows: 0 });
-  await draw({
-    subject: WORKSPACE,
-    shown: true,
-    standing: HELD_STANDING.LIVE,
-    kept: false,
-    rows: 3,
-  });
 
-  assert.deepEqual(recorded, []);
-});
-
-test("a list already drawn when the sidebar is first seen times no open, nor one later", async () => {
-  const recorded = recording();
-  writeAppState(signedInAs(ACCOUNT));
-  const live = HELD_STANDING.LIVE;
-  await draw({
-    subject: WORKSPACE,
-    shown: false,
-    standing: HELD_STANDING.NEVER,
-    kept: false,
-    rows: 0,
-  });
-  await draw({ subject: WORKSPACE, shown: false, standing: live, kept: false, rows: 3 });
-  await draw({ subject: WORKSPACE, shown: true, standing: live, kept: false, rows: 3 });
-  await draw({ subject: WORKSPACE, shown: false, standing: live, kept: false, rows: 3 });
-  await draw({ subject: WORKSPACE, shown: true, standing: live, kept: false, rows: 3 });
+  for (const [shown, standing, rows] of steps) {
+    await draw({ subject: WORKSPACE, shown, standing, kept: false, rows });
+  }
 
   assert.deepEqual(recorded, []);
 });
