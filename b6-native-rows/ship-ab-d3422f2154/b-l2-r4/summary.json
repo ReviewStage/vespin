@@ -1,0 +1,21 @@
+{
+ "tap_finger_ms": 1796771427944,
+ "anchor_offset_vs_rec_start_ms": 932.2,
+ "anchor_width_ms": 605.0,
+ "anchor_agree": "52/52",
+ "video_touch_to_first_row_ms": 0,
+ "video_touch_to_list_row_ms": 0,
+ "video_touch_to_settled_ms": 250,
+ "anchored_finger_to_touch_ms": 447,
+ "anchored_finger_to_first_row_ms": 447,
+ "anchored_finger_to_list_row_ms": 447,
+ "anchored_finger_to_settled_ms": 697,
+ "raw_finger_to_touch_ms": null,
+ "raw_finger_to_first_row_ms": null,
+ "raw_finger_to_settled_ms": null,
+ "frames": {
+  "touch": 1031,
+  "list_row": 1031,
+  "settled": 1046
+ }
+}
