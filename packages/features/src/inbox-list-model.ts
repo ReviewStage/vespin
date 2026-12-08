@@ -1890,12 +1890,34 @@ export function inboxWithdrawNotes(events: InboxThreadEventsAfter): ReadonlySet<
   return eventNotes(events, INBOX_THREAD_EVENT.WITHDRAWN);
 }
 
-export function inboxReplacedDid(by: InboxMessage | undefined): string {
-  if (by === undefined) return INBOX_EVENT_WORDS.REPLACED;
+export const SETTLED_SAID = {
+  RESOLVED: "resolved",
+  WITHDREW: "withdrew",
+  REPLACED_BY_QUESTION: "replaced-by-question",
+  REPLACED_BY_MESSAGE: "replaced-by-message",
+  REPLACED: "replaced",
+} as const;
+
+export type SettledSaid = (typeof SETTLED_SAID)[keyof typeof SETTLED_SAID];
+
+export const SETTLED_DID = {
+  [SETTLED_SAID.RESOLVED]: INBOX_EVENT_WORDS.RESOLVED,
+  [SETTLED_SAID.WITHDREW]: INBOX_EVENT_WORDS.WITHDREW,
+  [SETTLED_SAID.REPLACED_BY_QUESTION]: INBOX_EVENT_WORDS.REPLACED_BY_QUESTION,
+  [SETTLED_SAID.REPLACED_BY_MESSAGE]: INBOX_EVENT_WORDS.REPLACED_BY_MESSAGE,
+  [SETTLED_SAID.REPLACED]: INBOX_EVENT_WORDS.REPLACED,
+} as const satisfies Record<SettledSaid, string>;
+
+export function inboxReplacedSaid(by: InboxMessage | undefined): SettledSaid {
+  if (by === undefined) return SETTLED_SAID.REPLACED;
 
   return by.ask === undefined
-    ? INBOX_EVENT_WORDS.REPLACED_BY_MESSAGE
-    : INBOX_EVENT_WORDS.REPLACED_BY_QUESTION;
+    ? SETTLED_SAID.REPLACED_BY_MESSAGE
+    : SETTLED_SAID.REPLACED_BY_QUESTION;
+}
+
+export function inboxReplacedDid(by: InboxMessage | undefined): string {
+  return SETTLED_DID[inboxReplacedSaid(by)];
 }
 
 export function inboxEventStands(line: InboxThreadEventLine): boolean {

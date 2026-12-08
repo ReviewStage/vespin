@@ -2,7 +2,6 @@ import { AGENT_KIND, type AgentKind } from "./agent-wire.js";
 import { type InboxDigest, inboxAskingThread } from "./inbox-digest.js";
 import {
   ANSWER_TONE,
-  INBOX_EVENT_WORDS,
   INBOX_THREAD_EVENT,
   type InboxCloser,
   type InboxEventNames,
@@ -11,11 +10,13 @@ import {
   type InboxThreadEventsAfter,
   inboxCloseNotes,
   inboxEventShown,
-  inboxReplacedDid,
+  inboxReplacedSaid,
   inboxThreadEvents,
   inboxWithdrawNotes,
   knownAsk,
   readersItem,
+  SETTLED_SAID,
+  type SettledSaid,
   sentStamp,
 } from "./inbox-list-model.js";
 import { type InboxAnsweredAsk, threadAnsweredAsk } from "./inbox-settled-asks.js";
@@ -57,24 +58,19 @@ export const CHAT_THREAD_LINE = {
 
 export const CHAT_ASK_QUIET = {
   WITHDRAWN: "withdrawn",
-  CLOSED: "closed",
   REPLACED: "replaced",
 } as const;
 
-export type ChatAskQuietKind = (typeof CHAT_ASK_QUIET)[keyof typeof CHAT_ASK_QUIET];
+type ChatAskQuietKind = (typeof CHAT_ASK_QUIET)[keyof typeof CHAT_ASK_QUIET];
 
-interface ChatAskQuietAt {
+export interface ChatAskQuiet {
   readonly key: string;
+  readonly kind: ChatAskQuietKind;
+  readonly said: SettledSaid;
+  readonly why: string | undefined;
   readonly note: InboxMessage | undefined;
   readonly at: number;
 }
-
-export type ChatAskQuiet =
-  | (ChatAskQuietAt & {
-      readonly kind: typeof CHAT_ASK_QUIET.WITHDRAWN | typeof CHAT_ASK_QUIET.CLOSED;
-      readonly reason: string;
-    })
-  | (ChatAskQuietAt & { readonly kind: typeof CHAT_ASK_QUIET.REPLACED; readonly did: string });
 
 const CLOSED_WORDS = {
   [INBOX_SETTLED_REASON.TASK_DONE]: "Closed when the task was marked Done",
@@ -83,32 +79,6 @@ const CLOSED_WORDS = {
 } as const satisfies Record<InboxSettledReason, string>;
 
 const CLOSED_BY_REASON: ReadonlyMap<string, string> = new Map(Object.entries(CLOSED_WORDS));
-
-export interface ChatAskQuietShown {
-  readonly key: string;
-  readonly kind: ChatAskQuietKind;
-  readonly words: string;
-  readonly reason: string | undefined;
-  readonly at: number;
-}
-
-export function chatAskQuietShown(quiet: ChatAskQuiet, agentName: string): ChatAskQuietShown {
-  if (quiet.kind === CHAT_ASK_QUIET.REPLACED) {
-    const words = `${agentName} ${quiet.did}`;
-
-    return { key: quiet.key, kind: quiet.kind, words, reason: undefined, at: quiet.at };
-  }
-
-  const closed = CLOSED_BY_REASON.get(quiet.reason);
-
-  return {
-    key: quiet.key,
-    kind: quiet.kind,
-    words: closed ?? `${agentName} ${INBOX_EVENT_WORDS.WITHDREW}`,
-    reason: closed === undefined ? quiet.reason : undefined,
-    at: quiet.at,
-  };
-}
 
 export interface ChatAskResolve {
   readonly key: string;
@@ -140,7 +110,7 @@ export type ChatThreadLine<Message, Item> =
 interface ChatThreadQuietLine {
   readonly kind: typeof CHAT_THREAD_LINE.QUIET;
   readonly key: string;
-  readonly quiet: readonly ChatAskQuiet[];
+  readonly quiet: ChatAskQuiet;
 }
 
 export interface ChatThreadAsk<Item> {
@@ -150,8 +120,8 @@ export interface ChatThreadAsk<Item> {
   readonly quiet?: readonly ChatAskQuiet[];
 }
 
-function quietKind(reason: string): typeof CHAT_ASK_QUIET.WITHDRAWN | typeof CHAT_ASK_QUIET.CLOSED {
-  return CLOSED_BY_REASON.has(reason) ? CHAT_ASK_QUIET.CLOSED : CHAT_ASK_QUIET.WITHDRAWN;
+function withdrawnWhy(reason: string): string {
+  return CLOSED_BY_REASON.get(reason) ?? reason;
 }
 
 export function chatThreadAsk<Item extends Omit<InboxItem, "thread">>(
@@ -184,14 +154,22 @@ export function chatThreadAsk<Item extends Omit<InboxItem, "thread">>(
     switch (line.kind) {
       case INBOX_THREAD_EVENT.WITHDRAWN:
         return [
-          { key: line.key, kind: quietKind(line.reason), reason: line.reason, note: line.note, at },
+          {
+            key: line.key,
+            kind: CHAT_ASK_QUIET.WITHDRAWN,
+            said: SETTLED_SAID.WITHDREW,
+            why: withdrawnWhy(line.reason),
+            note: line.note,
+            at,
+          },
         ];
       case INBOX_THREAD_EVENT.REPLACED:
         return [
           {
             key: line.key,
             kind: CHAT_ASK_QUIET.REPLACED,
-            did: inboxReplacedDid(line.by),
+            said: inboxReplacedSaid(line.by),
+            why: undefined,
             note: undefined,
             at,
           },
@@ -393,7 +371,7 @@ function laidThreadLines<Message extends ChatLaidMessage, Item extends Pick<Inbo
                   after: afterAt(event.at),
                   createdAt: event.at,
                   id: event.key,
-                  line: { kind: CHAT_THREAD_LINE.QUIET, key: event.key, quiet: [event] },
+                  line: { kind: CHAT_THREAD_LINE.QUIET, key: event.key, quiet: event },
                 },
               ],
       );
@@ -424,24 +402,6 @@ function isQuietLine(line: { readonly kind: string }): line is ChatThreadQuietLi
   return line.kind === CHAT_THREAD_LINE.QUIET;
 }
 
-function quietRuns<Line extends { readonly kind: string }>(
-  lines: readonly (Line | ChatThreadQuietLine)[],
-): readonly (Line | ChatThreadQuietLine)[] {
-  const runs: (Line | ChatThreadQuietLine)[] = [];
-
-  for (const line of lines) {
-    const last = runs.at(-1);
-
-    if (isQuietLine(line) && last !== undefined && isQuietLine(last)) {
-      runs[runs.length - 1] = { ...last, quiet: [...last.quiet, ...line.quiet] };
-    } else {
-      runs.push(line);
-    }
-  }
-
-  return runs;
-}
-
 export function chatThreadLines<
   Message extends ChatLaidMessage,
   Item extends Pick<InboxItem, "key">,
@@ -463,7 +423,7 @@ export function chatThreadLinesWithQuiet<
   asks: readonly ChatThreadAsk<Item>[],
   held: readonly ChatTwinRow[] = messages,
 ): readonly ChatThreadLineWithQuiet<Message, Item>[] {
-  return quietRuns(laidThreadLines(messages, asks, held, true));
+  return laidThreadLines(messages, asks, held, true);
 }
 
 interface ChatAskedItem {
@@ -492,18 +452,6 @@ export function chatLineAnswer(
     ...(line.withdraw === undefined ? undefined : { withdraw: line.withdraw }),
   };
 }
-
-export const SETTLED_SAID = {
-  RESOLVED: "resolved",
-  WITHDREW: "withdrew",
-} as const;
-
-export type SettledSaid = (typeof SETTLED_SAID)[keyof typeof SETTLED_SAID];
-
-export const SETTLED_DID = {
-  [SETTLED_SAID.RESOLVED]: INBOX_EVENT_WORDS.RESOLVED,
-  [SETTLED_SAID.WITHDREW]: INBOX_EVENT_WORDS.WITHDREW,
-} as const satisfies Record<SettledSaid, string>;
 
 interface ChatStamp {
   readonly words: string;

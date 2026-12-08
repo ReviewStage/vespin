@@ -1,4 +1,4 @@
-import { SETTLED_SAID } from "@repo/features/manager-chat-ask";
+import { SETTLED_SAID } from "@repo/features/inbox-list-model";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import {
   AVATAR_SIZE,
@@ -333,7 +333,7 @@ function Messages(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection
         id="channel-message-settled"
-        title="A resolve and a withdraw as their writer's line: what they did muted after the name, the note under it, and never a run's continuation; a bare resolve and one with a note"
+        title="A resolve, a withdraw, and a replace as their writer's line: what they did muted after the name, the note under it, and never a run's continuation; a bare resolve, one with a note, and a replaced ask"
       >
         <div className="catalog-frame">
           <ChannelMessage
@@ -367,6 +367,14 @@ function Messages(): React.JSX.Element {
             settled={SETTLED_SAID.RESOLVED}
           >
             <Text>Covered in standup; no tag this week.</Text>
+          </ChannelMessage>
+          <ChannelMessage
+            avatar={MANAGER_AVATAR}
+            name="Iris"
+            at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+            settled={SETTLED_SAID.REPLACED_BY_QUESTION}
+          >
+            {null}
           </ChannelMessage>
         </div>
       </CatalogSection>

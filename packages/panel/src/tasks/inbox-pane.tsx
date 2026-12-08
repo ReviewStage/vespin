@@ -14,6 +14,9 @@ import {
   inboxThreadEvents,
   knownAsk,
   readersItem,
+  SETTLED_DID,
+  SETTLED_SAID,
+  type SettledSaid,
 } from "@repo/features/inbox-list-model";
 import {
   filesLost,
@@ -37,12 +40,7 @@ import {
   inboxWaitsOn,
   openAskOf,
 } from "@repo/features/inbox-wire";
-import {
-  inboxEventNoteSaid,
-  SETTLED_DID,
-  SETTLED_SAID,
-  type SettledSaid,
-} from "@repo/features/manager-chat-ask";
+import { inboxEventNoteSaid } from "@repo/features/manager-chat-ask";
 import { cardTitle } from "@repo/features/plain-words";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { SURFACE_KIND } from "@repo/features/surface-open";

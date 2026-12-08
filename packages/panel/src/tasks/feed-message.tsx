@@ -1,3 +1,4 @@
+import { SETTLED_DID, SETTLED_SAID, type SettledSaid } from "@repo/features/inbox-list-model";
 import {
   answerCopyWords,
   INBOX_MESSAGE_AUTHOR,
@@ -10,16 +11,13 @@ import {
   type ChatAskQuiet,
   type ChatAskResolve,
   type ChatLineAnswer,
-  chatAskQuietShown,
   chatLineSettled,
-  SETTLED_SAID,
-  type SettledSaid,
 } from "@repo/features/manager-chat-ask";
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { chatPinnedWords } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { CatalogModel } from "@repo/features/models-wire";
-import { AskEventLines, ChannelMessage, TIME_LOOK, Time } from "@repo/ui";
+import { ChannelMessage, TIME_LOOK, Time } from "@repo/ui";
 import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
 import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import type { ReactNode } from "react";
@@ -308,14 +306,46 @@ export function ChatRowAnswered({
   );
 }
 
-export function AskEvents({
+export function AskQuietMessage({
   quiet,
-  agentName,
+  avatar,
+  name,
 }: {
-  quiet: readonly ChatAskQuiet[];
-  agentName: string;
+  quiet: ChatAskQuiet;
+  avatar: ReactNode;
+  name: ReactNode;
 }): React.JSX.Element {
-  return <AskEventLines lines={quiet.map((each) => chatAskQuietShown(each, agentName))} />;
+  const actions = useMessageActions({ words: quiet.why ?? SETTLED_DID[quiet.said] });
+
+  return (
+    <>
+      <ChannelMessage
+        avatar={avatar}
+        name={name}
+        at={<Time at={quiet.at} look={TIME_LOOK.DAY} />}
+        sentAt={quiet.at}
+        settled={quiet.said}
+        actions={actions.bar}
+        contextMenu={actions.contextMenu}
+        held={actions.held}
+      >
+        {quiet.why === undefined ? null : <span className="wrap-anywhere">{quiet.why}</span>}
+      </ChannelMessage>
+      {actions.menu}
+    </>
+  );
+}
+
+export function FeedQuietMessage({
+  quiet,
+  writer,
+}: {
+  quiet: ChatAskQuiet;
+  writer: FeedWriter;
+}): React.JSX.Element {
+  const { avatar, name } = useWriterParts(writer);
+
+  return <AskQuietMessage quiet={quiet} avatar={avatar} name={name} />;
 }
 
 export interface ItemWriter {
