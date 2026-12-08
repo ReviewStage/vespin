@@ -120,7 +120,14 @@ function askedMessageOf(row: PooledMessage, item: AskedItem, openAsk: string): I
 }
 
 function askedItemOf(agentId: string, rows: readonly PooledMessage[]): InboxItem | undefined {
-  const asking = rows.find((row) => row.item != null);
+  const asking = rows
+    .filter((row) => row.item != null)
+    .reduce<PooledMessage | undefined>(
+      (newest, row) =>
+        newest?.item == null || (row.item?.revision ?? 0) > newest.item.revision ? row : newest,
+      undefined,
+    );
+
   const item = asking?.item;
 
   if (asking === undefined || item == null) return undefined;
@@ -137,6 +144,7 @@ function askedItemOf(agentId: string, rows: readonly PooledMessage[]): InboxItem
     status: item.status,
     postedAt: thread[0]?.createdAt ?? item.updatedAt,
     updatedAt: item.updatedAt,
+    ...(item.waitsOn === undefined ? undefined : { waitsOn: item.waitsOn }),
     ...(item.closedReason === null ? undefined : { closedReason: item.closedReason }),
     ...(item.closedBy === null ? undefined : { closedBy: item.closedBy }),
     ...(item.settledAt === null ? undefined : { settledAt: item.settledAt }),

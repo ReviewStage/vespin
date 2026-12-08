@@ -53,6 +53,7 @@ const askedItemSchema = EffectSchema.Struct({
   id: EffectSchema.String,
   agentId: EffectSchema.optionalKey(EffectSchema.String),
   key: EffectSchema.String,
+  waitsOn: EffectSchema.optionalKey(memberRefSchema),
   title: EffectSchema.String,
   revision: countedNumber,
   status: literalsReadingUnknown(Object.values(INBOX_STATUS), INBOX_STATUS.CLOSED),

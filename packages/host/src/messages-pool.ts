@@ -416,16 +416,26 @@ function homeQuery(collection: RowCollection<PooledMessage, string>, key: Thread
   });
 }
 
-function itemRowsQuery(collection: RowCollection<PooledMessage, string>) {
+function askedRowsQuery(collection: RowCollection<PooledMessage, string>, agentId: string) {
   return createLiveQueryCollection({
-    query: (q) => q.from({ message: collection }).where(({ message }) => isNull(message.agentId)),
+    query: (q) => {
+      const asked = q
+        .from({ ask: collection })
+        .where(({ ask }) => eq(ask.item?.agentId, agentId))
+        .select(({ ask }) => ({ itemId: ask.itemId }))
+        .distinct();
+
+      return q
+        .from({ message: collection })
+        .innerJoin({ asked }, ({ message, asked }) => eq(message.itemId, asked.itemId))
+        .select(({ message }) => message);
+    },
     startSync: true,
     gcTime: 0,
   });
 }
 
 function askedIn(
-  agentId: string,
   thread: readonly PooledMessage[],
   itemRows: readonly PooledMessage[],
 ): readonly PooledMessage[] {
@@ -433,10 +443,7 @@ function askedIn(
 
   const itemIds = new Set(
     itemRows.flatMap((message) =>
-      message.item != null &&
-      message.itemId !== null &&
-      message.item.agentId === agentId &&
-      chatIds.has(message.item.key)
+      message.item != null && message.itemId !== null && chatIds.has(message.item.key)
         ? [message.itemId]
         : [],
     ),
@@ -1402,7 +1409,7 @@ export function messagesPool(
         const asks =
           askedBy !== undefined
             ? yield* Effect.acquireRelease(
-                Effect.sync(() => itemRowsQuery(collection)),
+                Effect.sync(() => askedRowsQuery(collection, askedBy)),
                 (made) => Effect.promise(() => made.cleanup()),
               )
             : undefined;
@@ -1461,7 +1468,6 @@ export function messagesPool(
               : [
                   ...shown,
                   ...askedIn(
-                    askedBy,
                     shown,
                     asks.toArray.map((row) => rowOf<PooledMessage, object>(row)),
                   ),

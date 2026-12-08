@@ -264,32 +264,32 @@ test("a thread opened under sync-messages draws its root and replies from the de
   assert.ok(text.includes("Yes, after the last fix lands."), text);
 });
 
-test("a thread opened under sync-messages draws a resolve of an ask from the device's rows, though the Inbox no longer holds its item", async () => {
+const ASKED_ITEM_ID = "3c9e7a10-2b4d-4f6e-8a1c-5d7f9b0e2a4c";
+
+function askedRow(
+  id: string,
+  seq: number,
+  text: string,
+  option: string,
+  item: NonNullable<Message["item"]>,
+): Message {
+  return kept(id, "", seq, {
+    itemId: ASKED_ITEM_ID,
+    agentId: null,
+    chatId: null,
+    text,
+    ask: { type: INBOX_ASK.DECIDE, status: INBOX_ASK_STATUS.OPEN, options: [{ label: option }] },
+    item,
+  });
+}
+
+async function threadWithAsks(rows: readonly Message[]): Promise<string> {
   installScrollIntoView();
 
   const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.COMPLETED };
 
   const root = kept("0b7c1f52-9e1a-4f43-a7f6-0d4c8e2a9b10", "a1b2c3d4", 1, {
     text: "Cut the release tonight?",
-  });
-
-  const asked = kept("7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "", 3, {
-    itemId: "3c9e7a10-2b4d-4f6e-8a1c-5d7f9b0e2a4c",
-    agentId: null,
-    chatId: null,
-    text: "Cut the release tonight?",
-    ask: { type: INBOX_ASK.DECIDE, status: INBOX_ASK_STATUS.OPEN, options: [{ label: "Cut it" }] },
-    item: {
-      id: "3c9e7a10-2b4d-4f6e-8a1c-5d7f9b0e2a4c",
-      key: "a1b2c3d4",
-      title: "Cut the release tonight?",
-      revision: 2,
-      status: INBOX_STATUS.CLOSED,
-      closedReason: null,
-      closedBy: { userId: "user-dana", name: "Dana" },
-      settledAt: 1_800_000_000_009,
-      updatedAt: 1_800_000_000_009,
-    },
   });
 
   handState(
@@ -299,7 +299,7 @@ test("a thread opened under sync-messages draws a resolve of an ask from the dev
       [LIVE_READ.POOL_ROWS]: {
         [POOL_KIND.MESSAGE]: { [POOL_INDEX.CHAT]: { [MANAGER]: { rows: [] } } },
       },
-      [LIVE_READ.POOL_THREAD]: { [MANAGER]: { a1b2c3d4: { rows: [asked, root] } } },
+      [LIVE_READ.POOL_THREAD]: { [MANAGER]: { a1b2c3d4: { rows: [...rows, root] } } },
     },
   );
   pushedTranscripts(() => [
@@ -353,9 +353,55 @@ test("a thread opened under sync-messages draws a resolve of an ask from the dev
   );
   await settle();
 
-  const text = container.textContent ?? "";
+  return container.textContent ?? "";
+}
+
+test("a thread opened under sync-messages draws a resolve of an ask from the device's rows, though the Inbox no longer holds its item", async () => {
+  const text = await threadWithAsks([
+    askedRow("7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d", 3, "Cut the release tonight?", "Cut it", {
+      id: ASKED_ITEM_ID,
+      key: "a1b2c3d4",
+      title: "Cut the release tonight?",
+      revision: 2,
+      status: INBOX_STATUS.CLOSED,
+      closedReason: null,
+      closedBy: { userId: "user-dana", name: "Dana" },
+      settledAt: 1_800_000_000_009,
+      updatedAt: 1_800_000_000_009,
+    }),
+  ]);
+
   assert.ok(text.includes("Cut the release tonight?"), text);
   assert.ok(text.includes(INBOX_EVENT_WORDS.RESOLVED), text);
+});
+
+test("an ask drawn from the device's rows stands at its newest standing and waits on its teammate rather than the reader", async () => {
+  const standing = {
+    id: ASKED_ITEM_ID,
+    key: "a1b2c3d4",
+    title: "Cut the release tonight?",
+    status: INBOX_STATUS.OPEN,
+    waitsOn: { userId: "user-sam", name: "Sam" },
+    closedReason: null,
+    closedBy: null,
+    settledAt: null,
+  };
+
+  const text = await threadWithAsks([
+    askedRow("7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d", 3, "Cut the release tonight?", "Cut it", {
+      ...standing,
+      revision: 2,
+      updatedAt: 1_800_000_000_003,
+    }),
+    askedRow("9b2e3d4c-5f6a-4b7c-9d8e-0f1a2b3c4d5e", 4, "Or cut it tomorrow?", "Ship tomorrow", {
+      ...standing,
+      revision: 3,
+      updatedAt: 1_800_000_000_004,
+    }),
+  ]);
+
+  assert.ok(text.includes("Ship tomorrow"), text);
+  assert.ok(text.includes("Waiting on"), text);
 });
 
 test("a thread whose device read failed says so with a retry that asks the device to read it again", async () => {
