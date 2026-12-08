@@ -408,7 +408,7 @@ function pullRequestRows(
 }
 
 function pageRows(
-  pages: readonly PlacedPage<MentionablePage>[],
+  pages: readonly PlacedPage<PageLine>[],
   now: number,
   workspace: string,
 ): readonly PanelCandidate[] {
@@ -816,8 +816,6 @@ export function wordBox(word: ComposerTrigger): WordBoxResult {
 
   return { left, top, right: left, bottom };
 }
-
-export type MentionablePage = PageLine;
 
 export interface MentionableAgent {
   readonly id: string;
