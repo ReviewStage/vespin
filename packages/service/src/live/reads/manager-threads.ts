@@ -127,8 +127,8 @@ function threadsStatement(userId: string, before: string) {
   );
 }
 
-const AMONG_LATEST_REPLIES = sql`(${queryBuilder
-  .select({ later: sql`count(*)` })
+const LATER_SHOWN_REPLIES = queryBuilder
+  .select({ one: sql`1` })
   .from(LATER_REPLY_TABLE)
   .where(
     and(
@@ -137,7 +137,10 @@ const AMONG_LATEST_REPLIES = sql`(${queryBuilder
       sql`${LATER_REPLY.seq} > ${chatColumns.seq}`,
       sql`not ${settlesAsk(LATER_REPLY_TABLE)}`,
     ),
-  )}) < ${MANAGER_THREAD_REPLIES_SHOWN}`;
+  )
+  .limit(MANAGER_THREAD_REPLIES_SHOWN);
+
+const AMONG_LATEST_REPLIES = sql`(select count(*) from (${LATER_SHOWN_REPLIES}) as later_shown) < ${MANAGER_THREAD_REPLIES_SHOWN}`;
 
 const ASK_KEYED = exists(
   queryBuilder
@@ -180,6 +183,11 @@ const PINNED = exists(
         eq(managerChatPin.messageId, chatColumns.id),
       ),
     ),
+);
+
+const PINNED_SHOWN = and(
+  sql`not ${settlesAsk(inboxMessage)}`,
+  or(isNull(chatColumns.threadRoot), AMONG_LATEST_REPLIES, ASK_KEYED, PINNED),
 );
 
 function pinnedPageOf(userId: string, agentId: string) {
@@ -286,12 +294,36 @@ export const managerChatPinsRead = bindLiveRead(MANAGER_CHAT_PINS_READ, {
   admit: admitManager,
 });
 
+function shownIdsOf(shown: SQL | undefined) {
+  const replies = queryBuilder
+    .select({ id: inboxMessage.id })
+    .from(inboxMessage)
+    .where(
+      and(
+        eq(chatColumns.agentId, THREAD_ROOT.agentId),
+        eq(chatColumns.threadRoot, THREAD_ROOT.id),
+        shown,
+      ),
+    )
+    .orderBy(chatColumns.seq);
+
+  return sql<readonly string[]>`array(${replies})`;
+}
+
 function threadRowsStatement(userId: string, narrowed: SQL | undefined, limited: boolean) {
   const { columns, instants } = threadColumns(userId);
 
   return liveRowsStatement(
     MANAGER_THREAD_ROWS_READ.parts.threads,
-    { ordered: false, columns: { ...columns, rootMessageId: THREAD_ROOT_MESSAGE_ID }, instants },
+    {
+      ordered: false,
+      columns: {
+        ...columns,
+        rootMessageId: THREAD_ROOT_MESSAGE_ID,
+        shownIds: shownIdsOf(SHOWN_IN_THREAD),
+      },
+      instants,
+    },
     (selection) => {
       const threads = threadsMemberIsIn(userId, selection, { before: narrowed }).orderBy(
         desc(THREAD_LATEST_SEQ),
@@ -456,7 +488,11 @@ function pinnedThreadRowsStatement(userId: string, agentId: string, narrowed: SQ
     MANAGER_CHAT_PIN_ROWS_READ.parts.threads,
     {
       ordered: false,
-      columns: { ...columns, rootMessageId: THREAD_ROOT_MESSAGE_ID },
+      columns: {
+        ...columns,
+        rootMessageId: THREAD_ROOT_MESSAGE_ID,
+        shownIds: shownIdsOf(PINNED_SHOWN),
+      },
       instants: { ...instants, pinnedAt: THREAD_PINNED_AT },
     },
     (selection) =>
@@ -469,14 +505,7 @@ function pinnedThreadRowsStatement(userId: string, agentId: string, narrowed: SQ
 }
 
 function pinnedShownIn(agentId: string, threads: SQL): SQL {
-  return (
-    and(
-      eq(chatColumns.agentId, agentId),
-      inThreads(threads),
-      sql`not ${settlesAsk(inboxMessage)}`,
-      or(isNull(chatColumns.threadRoot), AMONG_LATEST_REPLIES, ASK_KEYED, PINNED),
-    ) ?? sql`false`
-  );
+  return and(eq(chatColumns.agentId, agentId), inThreads(threads), PINNED_SHOWN) ?? sql`false`;
 }
 
 function inPinnedPage(userId: string, agentId: string): SQL {

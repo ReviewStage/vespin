@@ -4056,6 +4056,19 @@ const threadRowsOf = (part: { readonly rows?: readonly unknown[] }) =>
 const messageRowsOf = (part: { readonly rows?: readonly unknown[] }): readonly MessageRow[] =>
   Schema.decodeUnknownSync(MESSAGES_READ.rows.fields.messages)(part.rows ?? []);
 
+const shownChatIds = (
+  rows: readonly { readonly rootId: string; readonly shownIds?: readonly string[] }[],
+  messages: { readonly rows?: readonly unknown[] },
+) => {
+  const chatIds = new Map(messageRowsOf(messages).map((row) => [row.id, row.chatId]));
+
+  return rows.map((row) => {
+    assert.ok(row.shownIds !== undefined, "a thread row names its shown replies");
+
+    return [row.rootId, row.shownIds.map((id) => chatIds.get(id))];
+  });
+};
+
 const chatIdsOf = (part: { readonly rows?: readonly unknown[] }) =>
   messageRowsOf(part)
     .map((row) => row.chatId)
@@ -4358,6 +4371,9 @@ it.layer(getTestDB())("the messages read", (it) => {
         ],
         [[[first, 2]], [first, tonight, reply].toSorted()],
       );
+      assert.deepEqual(shownChatIds(threadRowsOf(replied.threads), replied.messages), [
+        [first, [tonight, reply]],
+      ]);
 
       const next = replied.threads.sync?.next;
       assert.ok(next !== undefined);
@@ -4428,7 +4444,10 @@ it.layer(getTestDB())("the messages read", (it) => {
         const first = yield* sayInChat(dana, agentId, "Cut the release?", null);
         const pinnedReply = yield* sayInChat(dana, agentId, "Tonight", first);
 
-        for (const text of ["One", "Two", "Three"]) yield* sayInChat(dana, agentId, text, first);
+        const latest: string[] = [];
+
+        for (const text of ["One", "Two", "Three"])
+          latest.push(yield* sayInChat(dana, agentId, text, first));
         const second = yield* sayInChat(dana, agentId, "Rename the app?", null);
         yield* sayInChat(dana, agentId, "Unpinned thread", null);
         yield* pinInChat(dana, agentId, pinnedReply, true);
@@ -4452,6 +4471,13 @@ it.layer(getTestDB())("the messages read", (it) => {
           ].toSorted(),
         );
         assert.ok(chatIdsOf(whole.messages).includes(pinnedReply));
+        assert.deepEqual(
+          shownChatIds(pinRowsOf(whole.threads), whole.messages).toSorted(),
+          [
+            [first, [pinnedReply, ...latest]],
+            [second, []],
+          ].toSorted(),
+        );
 
         const past = whole.threads.sync?.next;
         assert.ok(past !== undefined);
@@ -4479,7 +4505,10 @@ it.layer(getTestDB())("the messages read", (it) => {
         const first = yield* sayInChat(dana, agentId, "Cut the release?", null);
         const tonight = yield* sayInChat(dana, agentId, "Tonight", first);
 
-        for (const text of ["One", "Two", "Three"]) yield* sayInChat(dana, agentId, text, first);
+        const latest: string[] = [];
+
+        for (const text of ["One", "Two", "Three"])
+          latest.push(yield* sayInChat(dana, agentId, text, first));
         const second = yield* sayInChat(dana, agentId, "Rename the app?", null);
 
         for (const pinned of [first, tonight, second])
