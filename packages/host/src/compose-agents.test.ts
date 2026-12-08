@@ -3183,6 +3183,36 @@ it.effect(
 );
 
 it.effect(
+  "with transcripts kept, an agent's own transcript the reader loses after it opened is laid unanswered, as one followed on its own read is",
+  () =>
+    Effect.gen(function* () {
+      const pool = yield* entityPool();
+      const read = transcriptRead();
+
+      const turns = yield* turnsPool({
+        pool,
+        on: () => true,
+        seal: read.seal,
+        before: read.before,
+      });
+
+      const harness = yield* subject({ pool, turns });
+      read.serve(AGENT_ID, [windowRow(AGENT_ID, 1)]);
+      harness.pageNewest(newestPage("1:0", "Reading the invites."));
+      harness.pageNow(pageNow("1:0", { holds: false }));
+      yield* harness.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+      yield* settled;
+
+      read.refuse(AGENT_ID);
+
+      yield* TestClock.adjust("1 second");
+      yield* settled;
+
+      assert.equal(harness.held().at(-1)?.failure?.failure, AGENT_CALL_FAILURE.UNANSWERED);
+    }),
+);
+
+it.effect(
   "an agent the reader loses after its transcript opened, or deletes, has its kept turns forgotten",
   () =>
     Effect.gen(function* () {

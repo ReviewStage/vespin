@@ -4,6 +4,7 @@ import {
   type AgentOlderAnswer,
   type AgentTranscriptMessage,
 } from "@repo/features/agent-wire";
+import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
 import { LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   keptWindowMessages,
@@ -47,6 +48,8 @@ import { gapAdded, gapsCovered, type MessageGap, newestGap } from "./message-mar
 import { OLDER_PAGE, type OlderPage } from "./pool-rows.js";
 import { SWITCHED_STORED } from "./sync-switches.js";
 import { TranscriptKey, type TranscriptState, transcriptStood } from "./transcript-follow.js";
+
+const brokenBy = (reason: string): FailureFacts => ({ _tag: FAILURE_FACT.LIVE_BROKEN, reason });
 
 const TURNS_KEPT = 200;
 
@@ -181,6 +184,7 @@ type Page = (typeof PAGE)[keyof typeof PAGE];
 interface Drawn {
   readonly transcript: Transcript;
   readonly paged: () => void;
+  readonly heard: () => void;
 }
 
 interface Asked {
@@ -529,6 +533,8 @@ export function turnsPool(
               cursor: held.marks,
             });
 
+            if (landing.rows.length === 0) heardOf(transcript);
+
             return following.behind ? LANDED.PARTIAL : LANDED.WHOLE;
           }),
         ),
@@ -547,6 +553,28 @@ export function turnsPool(
           }),
         ),
         undefined,
+      );
+
+    const lost = new Set<string>();
+
+    const heardOf = (transcript: Transcript) => {
+      for (const drawn of drawns) {
+        if (sameTranscript(drawn.transcript, transcript)) drawn.heard();
+      }
+    };
+
+    const broke = (
+      key: TurnsKey,
+      stood: SubscriptionRef.SubscriptionRef<TranscriptState>,
+      cause: FailureFacts,
+      gone: boolean,
+    ) =>
+      Effect.andThen(
+        Effect.sync(() => {
+          if (gone) lost.add(key.agentId);
+          heardOf(transcriptOf(key));
+        }),
+        SubscriptionRef.set(stood, { kind: LIVE_STATE.BROKEN, cause }),
       );
 
     const attempt = (
@@ -572,6 +600,8 @@ export function turnsPool(
         );
 
         if ("failure" in first) {
+          yield* broke(key, stood, first.cause ?? brokenBy(first.failure), gone);
+
           if (gone) return yield* Effect.as(forgetAgent(key.agentId), false);
 
           return first.failure !== LIVE_SIGNED_OUT.failure;
@@ -589,18 +619,24 @@ export function turnsPool(
               (as) =>
                 as === LANDED.STALE
                   ? Deferred.succeed(stale, undefined)
-                  : SubscriptionRef.set(stood, transcriptStood(rows)),
+                  : Effect.andThen(
+                      Effect.sync(() => lost.delete(key.agentId)),
+                      SubscriptionRef.set(stood, transcriptStood(rows)),
+                    ),
             ),
         );
 
         const settled = followed.pipe(
           Effect.as(true),
           Effect.catch((broken) =>
-            broken.reason !== LIVE_GONE
-              ? Effect.succeed(true)
-              : gone
-                ? Effect.as(forgetAgent(key.agentId), false)
-                : Effect.succeed(false),
+            Effect.andThen(
+              broke(key, stood, brokenBy(broken.reason), gone),
+              broken.reason !== LIVE_GONE
+                ? Effect.succeed(true)
+                : gone
+                  ? Effect.as(forgetAgent(key.agentId), false)
+                  : Effect.succeed(false),
+            ),
           ),
         );
 
@@ -734,7 +770,7 @@ export function turnsPool(
     });
 
     const borrowed: TurnsPool["borrowed"] = (key) =>
-      key.callId === undefined && dependencies.on()
+      key.callId === undefined && dependencies.on() && !lost.has(key.agentId)
         ? Option.some(RcMap.get(reads, key))
         : Option.none();
 
@@ -780,6 +816,7 @@ export function turnsPool(
           const prefetches = yield* Queue.sliding<void>(1);
           let prefetched: number | undefined;
           let read = false;
+          let heard = false;
 
           const lay = () => {
             if (!read) return;
@@ -791,6 +828,9 @@ export function turnsPool(
             }
 
             const opened = openedOf(held.marks, transcript);
+
+            if (opened === undefined && !heard && dependencies.on()) return;
+            heard = true;
             answered(
               aboveGap(
                 query.toArray.map((row) => rowOf<PooledTurn, object>(row)),
@@ -820,6 +860,10 @@ export function turnsPool(
             transcript,
             paged: () => {
               Queue.offerUnsafe(widens, Number.MAX_SAFE_INTEGER);
+              lay();
+            },
+            heard: () => {
+              heard = true;
               lay();
             },
           };

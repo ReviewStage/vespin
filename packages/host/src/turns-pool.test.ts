@@ -8,7 +8,7 @@ import { type CollectionsStore, entityPool, rowOf } from "@repo/sync";
 import { nodeKeptCollections } from "@repo/sync/testing";
 import { MESSAGE_ROLE } from "@repo/wire";
 import { createLiveQueryCollection } from "@tanstack/db";
-import { Effect, Exit, Fiber, Queue, Scope } from "effect";
+import { Deferred, Effect, Exit, Fiber, Queue, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { OWN_TRANSCRIPT } from "./app-state.js";
 import { OLDER_PAGE, type OlderPage, POOL_INDEX, POOL_KIND } from "./pool-rows.js";
@@ -142,6 +142,31 @@ it.effect(
       assert.deepEqual(yield* again.drawnUntil(AGENT, reaches("agent-a-4")), ids(AGENT, 1, 4));
       assert.deepEqual(read.asked, [AGENT_CURSOR_START, "3:3"]);
       yield* again.close;
+    }),
+);
+
+it.effect(
+  "a transcript the device never read draws nothing until its read answers, then what it answered, an empty one included",
+  () =>
+    Effect.gen(function* () {
+      const read = transcriptRead();
+      const answering = yield* Deferred.make<void>();
+
+      const gated = {
+        ...read,
+        seal: (asked: Parameters<typeof read.seal>[0]) =>
+          Effect.andThen(Deferred.await(answering), read.seal(asked)),
+      };
+
+      read.serve(AGENT, rowsOf(1, 3));
+      const kept = yield* opened(join(yield* folder, "pool.sqlite"), gated);
+      const served = yield* kept.drawing(AGENT);
+      const empty = yield* kept.drawing("agent-empty");
+      yield* TestClock.adjust("1 second");
+      yield* Deferred.succeed(answering, undefined);
+
+      assert.deepEqual(yield* served.until(() => true), ids(AGENT, 1, 3));
+      assert.deepEqual(yield* empty.until(() => true), []);
     }),
 );
 
