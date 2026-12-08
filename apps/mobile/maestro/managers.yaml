@@ -441,3 +441,21 @@ env:
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: managers-search
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Agents
+- extendedWaitUntil:
+    visible: "Triage manager"
+    timeout: 30000
+- tapOn: "Triage manager"
+- extendedWaitUntil:
+    visible: "(Send a follow-up|Reply…)"
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: managers-glyph-face-header

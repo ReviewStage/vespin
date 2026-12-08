@@ -253,6 +253,8 @@ internal struct StackSubtitleModifier: ViewModifier, Record {
   @Field var title: String = ""
   @Field var titleMark: String = ""
   @Field var titleGap: Double = 0
+  @Field var titleMarkInk: String = ""
+  @Field var titleMarkInkDark: String = ""
   @Field var titleEmoji: String = ""
   @Field var titleEmojiFill: String = ""
   @Field var titleEmojiFillDark: String = ""
@@ -268,6 +270,7 @@ internal struct StackSubtitleModifier: ViewModifier, Record {
         title: title,
         titleMark: titleMark,
         titleGap: titleGap,
+        titleInk: titleMarkInk.isEmpty ? nil : TitleMarkInk(light: titleMarkInk, dark: titleMarkInkDark),
         emojiFace: titleEmoji.isEmpty
           ? nil
           : EmojiTitleFace(emoji: titleEmoji, fill: titleEmojiFill, fillDark: titleEmojiFillDark, edge: titleEmojiEdge)
@@ -290,6 +293,22 @@ internal struct StackSubtitleModifier: ViewModifier, Record {
 internal struct SubtitleRun: Record {
   @Field var text: String = ""
   @Field var color: UIColor? = nil
+}
+
+private struct TitleMarkInk: Equatable {
+  let light: String
+  let dark: String
+
+  func color(for traits: UITraitCollection) -> UIColor {
+    UIColor(vespinHex: traits.userInterfaceStyle == .dark ? dark : light)
+  }
+}
+
+private struct MarkedTitle: Equatable {
+  let title: String
+  let mark: String
+  let gap: Double
+  let ink: TitleMarkInk?
 }
 
 private struct EmojiTitleFace: Equatable {
@@ -329,6 +348,7 @@ private struct StackSubtitleProbe: UIViewRepresentable {
   let title: String
   let titleMark: String
   let titleGap: Double
+  let titleInk: TitleMarkInk?
   let emojiFace: EmojiTitleFace?
 
   func makeUIView(context: Context) -> StackSubtitleView {
@@ -338,7 +358,7 @@ private struct StackSubtitleProbe: UIViewRepresentable {
   func updateUIView(_ view: StackSubtitleView, context: Context) {
     view.leading = leading
     view.emojiFace = emojiFace
-    view.marked = titleMark.isEmpty || title.isEmpty ? nil : (title: title, mark: titleMark, gap: titleGap)
+    view.marked = titleMark.isEmpty || title.isEmpty ? nil : MarkedTitle(title: title, mark: titleMark, gap: titleGap, ink: titleInk)
     view.inked = inked
     view.subtitle = subtitle
   }
@@ -369,9 +389,9 @@ private final class StackSubtitleView: UIView {
     didSet { write() }
   }
 
-  var marked: (title: String, mark: String, gap: Double)? {
+  var marked: MarkedTitle? {
     didSet {
-      if marked?.title != oldValue?.title || marked?.mark != oldValue?.mark || marked?.gap != oldValue?.gap { write() }
+      if marked != oldValue { write() }
     }
   }
 
@@ -449,7 +469,7 @@ private final class StackSubtitleView: UIView {
     let font = UIFont.preferredFont(forTextStyle: .headline)
     let side = font.lineHeight
     let drawnFace = emojiFace.map { emojiFaceImage($0, side: side, traits: traitCollection) }
-    guard let marked, let picture = drawnFace ?? UIImage(named: marked.mark, in: nil, compatibleWith: traitCollection) else {
+    guard let marked, let picture = drawnFace ?? inkedMark(marked) else {
       if let writtenTitle, held.attributedTitle == writtenTitle { held.attributedTitle = nil }
       writtenTitle = nil
       return
@@ -466,6 +486,12 @@ private final class StackSubtitleView: UIView {
     held.attributedTitle = title
     item = held
     writtenTitle = title
+  }
+
+  private func inkedMark(_ marked: MarkedTitle) -> UIImage? {
+    guard let found = UIImage(named: marked.mark, in: nil, compatibleWith: traitCollection) else { return nil }
+    guard let ink = marked.ink else { return found }
+    return found.withTintColor(ink.color(for: traitCollection), renderingMode: .alwaysOriginal)
   }
 
   private func stand(_ held: UINavigationItem) {
