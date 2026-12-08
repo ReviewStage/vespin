@@ -14,12 +14,12 @@ import {
   type AgentSource,
   CONTEXT_WINDOW,
   type ContextWindow,
+  type FromMessage,
   MANAGER_ROLE,
   type ManagerRole,
 } from "@repo/features/agent-wire";
 import type { AutomationFiring } from "@repo/features/automation-wire";
 import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-repositories-wire";
-import type { FromMessage } from "@repo/features/manager-chat-live";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { sql } from "drizzle-orm";
 import {

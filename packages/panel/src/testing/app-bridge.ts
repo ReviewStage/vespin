@@ -249,6 +249,7 @@ export function fakeActPort(procedures: Partial<FakeActPort>): void {
     [AGENT_ACT_KIND.AGENTS_MODELS_RETRY]: () => Promise.resolve(),
     [AGENT_ACT_KIND.AGENTS_PREFERENCES_RETRY]: () => Promise.resolve(),
     [AGENT_ACT_KIND.AGENTS_TRANSCRIPT_RETRY]: () => Promise.resolve(),
+    [POOL_ACT_KIND.POOL_ROWS_RETRY]: () => Promise.resolve(),
     [ACCOUNT_ASK_ACT_KIND.VIEW_CHOICE_WRITE]: drawnViewChoice,
     ...procedures,
   };

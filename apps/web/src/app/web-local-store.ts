@@ -822,6 +822,21 @@ function tabQueues(standing: Standing, rows: Standing): LocalQueues {
       );
     });
 
+  const draftWritten = (step: () => Promise<void>) =>
+    Effect.suspend(() => {
+      if (!writes()) return Effect.succeed(true);
+
+      return Effect.tryPromise(step).pipe(
+        Effect.as(true),
+        Effect.catch((failure) =>
+          Effect.as(
+            Effect.logWarning(`the local ${LOCAL_QUEUE.DRAFT} was not written: ${failure._tag}`),
+            false,
+          ),
+        ),
+      );
+    });
+
   const read = <A>(queue: LocalQueue, step: () => Promise<readonly A[]>) =>
     Effect.suspend(() => {
       if (!writes()) return Effect.succeed<readonly A[]>([]);
@@ -844,23 +859,8 @@ function tabQueues(standing: Standing, rows: Standing): LocalQueues {
       kept: read(LOCAL_QUEUE.REFUSED, () => refusedRestored(database)),
     },
     drafts: {
-      kept: (task, draft) =>
-        Effect.suspend(() => {
-          if (!writes()) return Effect.succeed(true);
-
-          return Effect.tryPromise(() => draftKept(database, task, draft)).pipe(
-            Effect.as(true),
-            Effect.catch((failure) =>
-              Effect.as(
-                Effect.logWarning(
-                  `the local ${LOCAL_QUEUE.DRAFT} was not written: ${failure._tag}`,
-                ),
-                false,
-              ),
-            ),
-          );
-        }),
-      settled: (task) => written(LOCAL_QUEUE.DRAFT, () => draftSettled(database, task)),
+      kept: (task, draft) => draftWritten(() => draftKept(database, task, draft)),
+      settled: (task) => draftWritten(() => draftSettled(database, task)),
       restored: read(LOCAL_QUEUE.DRAFT, () => draftsRestored(database)),
     },
   };

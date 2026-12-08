@@ -4,29 +4,13 @@
       "family": "workspace",
       "state": "snapshot"
     },
-    "agentBrowserTabs": {
-      "family": "transcripts",
-      "state": "snapshot"
-    },
-    "agentFollowers": {
-      "family": "transcripts",
-      "state": "snapshot"
-    },
     "agentInbox": {
       "family": "messages",
-      "state": "snapshot"
-    },
-    "agentOrigin": {
-      "family": "transcripts",
       "state": "snapshot"
     },
     "agentOrigins": {
       "family": "transcripts",
       "state": "fetched"
-    },
-    "agentPages": {
-      "family": "transcripts",
-      "state": "snapshot"
     },
     "agentTranscript": {
       "family": "transcripts",
@@ -96,14 +80,6 @@
       "family": "workspace",
       "state": "snapshot"
     },
-    "macCommands": {
-      "family": "transcripts",
-      "state": "snapshot"
-    },
-    "machineAsks": {
-      "family": "transcripts",
-      "state": "snapshot"
-    },
     "machines": {
       "family": "workspace",
       "state": "delta"
@@ -155,10 +131,6 @@
     "shownAgents": {
       "family": "tasks",
       "state": "fetched"
-    },
-    "taskBrowserTabs": {
-      "family": "transcripts",
-      "state": "snapshot"
     },
     "taskComments": {
       "family": "tasks",

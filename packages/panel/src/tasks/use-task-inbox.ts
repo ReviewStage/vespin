@@ -14,7 +14,7 @@ import {
 import type { AgentAttachment } from "@repo/features/agent-wire";
 import { type InboxFields, inboxAskingThread, inboxRowOf } from "@repo/features/inbox-digest";
 import { EMPTY_INBOX_DRAFT, type InboxDraft, inboxThreadSend } from "@repo/features/inbox-draft";
-import { awaitsNod } from "@repo/features/inbox-list-model";
+import { awaitsNod, readersItem } from "@repo/features/inbox-list-model";
 import {
   BEHIND_UNDELIVERED,
   filesLost,
@@ -788,7 +788,7 @@ export function useHeldTaskInbox(input: {
 
   const onMessage = useCallback(
     (item: InboxItem, draft: InboxDraft, taken?: () => void) => {
-      const message = inboxThreadSend(inboxAskingThread(item), draft);
+      const message = inboxThreadSend(inboxAskingThread(item), draft, readersItem(item, readerId));
 
       if (message === undefined || out.current.has(item.id)) return;
 
@@ -802,7 +802,7 @@ export function useHeldTaskInbox(input: {
       writer.update(draftPlace(item, draftsOn), () => EMPTY_DRAFT);
       sendReply(item, queuedReply(item.id, sent, key), taken);
     },
-    [note, writer, draftsOn, sendReply],
+    [note, writer, draftsOn, sendReply, readerId],
   );
 
   const onRetryUndelivered = useCallback(

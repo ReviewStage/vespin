@@ -11,9 +11,13 @@ import {
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
+import { VERB } from "@repo/features/words";
+import { ACT_KIND } from "@repo/host/acts";
+import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test, vi } from "vitest";
+import { fakeActPortCalls } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
@@ -101,6 +105,55 @@ test("a Manager whose first launch failed says it by its boot alone, never as an
   const text = container.textContent ?? "";
   assert.ok(text.includes("Couldn't start the machine: it stopped answering."), text);
   assert.ok(!text.includes("never started"), text);
+});
+
+test("a Manager's chat whose device read failed says so with a retry rather than loading on", async () => {
+  installScrollIntoView();
+  handState(
+    { [SYNC_FAMILY.MESSAGES.switch]: true },
+    {
+      syncApplied: [SYNC_FAMILY.MESSAGES.switch],
+      [LIVE_READ.POOL_ROWS]: {
+        [POOL_KIND.MESSAGE]: { [POOL_INDEX.CHAT]: { [MANAGER]: { failed: true } } },
+      },
+    },
+  );
+
+  pushedTranscripts(() => []);
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  roots.push(root);
+  const manager = { ...FAILED_BOOT, status: AGENT_STATUS.COMPLETED };
+
+  await act(async () =>
+    root.render(
+      withQueryClient(
+        createElement(ManagerChatTab, {
+          agent: manager,
+          control: agentsControl({ agents: [manager] }),
+          shown: true,
+        }),
+      ),
+    ),
+  );
+  await settle();
+
+  const retry = [...container.querySelectorAll("button")].find((button) =>
+    [button.textContent, button.getAttribute("aria-label")].includes(VERB.TRY_AGAIN),
+  );
+
+  assert.ok(retry !== undefined, container.innerHTML);
+
+  const reread = vi.spyOn(fakeActPortCalls(), ACT_KIND.POOL_ROWS_RETRY);
+  await act(async () => retry.click());
+  await settle();
+
+  assert.deepEqual(reread.mock.calls.at(-1)?.[0], {
+    kind: POOL_KIND.MESSAGE,
+    index: POOL_INDEX.CHAT,
+    value: MANAGER,
+  });
 });
 
 test("a Manager's chat switched on after the host opened its storage reads the chat as the host applied it", async () => {

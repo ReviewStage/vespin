@@ -41,7 +41,7 @@ import {
   messagesPool,
   type PooledMessage,
 } from "./messages-pool.js";
-import { POOL_INDEX, POOL_KIND } from "./pool-rows.js";
+import { OLDER_PAGE, POOL_INDEX, POOL_KIND } from "./pool-rows.js";
 import { heldPoolRows } from "./pool-rows-read.js";
 import { AGENT as AGENT_SUMMARY } from "./testing/agents-subject.js";
 
@@ -149,7 +149,7 @@ function scripted(file: string, key?: ThreadKey) {
     >();
 
     const pageAsked = yield* Queue.unbounded<MessagesSeal>();
-    const pages = yield* Queue.unbounded<MessagesAnswer>();
+    const pages = yield* Queue.unbounded<MessagesAnswer | { readonly failure: string }>();
     const scope = yield* Scope.make();
 
     const messages = yield* Scope.provide(scope)(
@@ -186,7 +186,26 @@ function scripted(file: string, key?: ThreadKey) {
         Effect.as(Queue.offer(pages, answerOf(answer)), seal),
       );
 
-    return { pool: opened.pool, messages, answered, said, sealed, refused, paged, close };
+    const pageFailedAfter = <A>(between: Effect.Effect<A>) =>
+      Effect.andThen(
+        Queue.take(pageAsked),
+        Effect.andThen(between, Queue.offer(pages, { failure: "unavailable" })),
+      );
+
+    const pageFailed = pageFailedAfter(Effect.void);
+
+    return {
+      pool: opened.pool,
+      messages,
+      answered,
+      said,
+      sealed,
+      refused,
+      paged,
+      pageFailed,
+      pageFailedAfter,
+      close,
+    };
   });
 }
 
@@ -567,6 +586,45 @@ it.effect(
         [1, ...Array.from({ length: 50 }, (_, at) => at + 101)],
       );
       yield* reopened.close;
+    }),
+);
+
+it.effect(
+  "an earlier page the server fails to answer reads as failed rather than the chat's start, and asking again reads it",
+  () =>
+    Effect.gen(function* () {
+      const follow = yield* scripted(join(yield* folder, "pool.sqlite"), TOP);
+      yield* follow.answered({ rows: [message("m-20", 20), message("m-21", 21)], next: "21" });
+
+      const failing = yield* Effect.forkChild(follow.messages.older(POOL_INDEX.CHAT, AGENT));
+      yield* follow.pageFailed;
+      assert.equal(yield* Fiber.join(failing), OLDER_PAGE.FAILED);
+
+      const retried = yield* Effect.forkChild(follow.messages.older(POOL_INDEX.CHAT, AGENT));
+      const asked = yield* follow.paged({ rows: [message("m-19", 19)], next: "21" });
+      assert.equal(asked.before, "20");
+      assert.equal(yield* Fiber.join(retried), OLDER_PAGE.DONE);
+      yield* follow.close;
+    }),
+);
+
+it.effect(
+  "an earlier page that fails after newer messages landed is asked again from where the chat now stands",
+  () =>
+    Effect.gen(function* () {
+      const follow = yield* scripted(join(yield* folder, "pool.sqlite"), TOP);
+      yield* follow.answered({ rows: [message("m-20", 20), message("m-21", 21)], next: "21" });
+
+      const asking = yield* Effect.forkChild(follow.messages.older(POOL_INDEX.CHAT, AGENT));
+
+      yield* follow.pageFailedAfter(
+        follow.answered({ rows: [message("m-22", 22)], past: "21", next: "22" }),
+      );
+
+      const again = yield* follow.paged({ rows: [message("m-19", 19)], next: "22" });
+      assert.equal(again.before, "20");
+      assert.equal(yield* Fiber.join(asking), OLDER_PAGE.DONE);
+      yield* follow.close;
     }),
 );
 

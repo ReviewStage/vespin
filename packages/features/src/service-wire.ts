@@ -1,4 +1,5 @@
 import { DAY_MS } from "@repo/runtime/vocabulary";
+import { QUEUED_WRITE_REPLAYED_FOR_MS } from "@repo/sync/replay-age";
 import { EXCESS_KEYS, isLowercaseUuid } from "@repo/wire";
 import { readEither, verbatimJsonSchema } from "@repo/wire/effect";
 import { Schema as EffectSchema, SchemaTransformation } from "effect";
@@ -63,13 +64,11 @@ export const HOSTED_API_ERROR = {
 
 export type HostedApiError = (typeof HOSTED_API_ERROR)[keyof typeof HOSTED_API_ERROR];
 
-const KEYED_WRITE_REPLAYED_FOR_MS = 7 * DAY_MS;
-
 export const IDEMPOTENCY_KEY = {
   HEADER: "idempotency-key",
   MAX_LENGTH: 255,
-  REPLAYED_FOR_MS: KEYED_WRITE_REPLAYED_FOR_MS,
-  RECEIPT_KEPT_MS: Math.max(30 * DAY_MS, 4 * KEYED_WRITE_REPLAYED_FOR_MS),
+  REPLAYED_FOR_MS: QUEUED_WRITE_REPLAYED_FOR_MS,
+  RECEIPT_KEPT_MS: Math.max(30 * DAY_MS, 4 * QUEUED_WRITE_REPLAYED_FOR_MS),
 } as const;
 
 const HOSTED_API_ERROR_NAMES = Object.values(HOSTED_API_ERROR);

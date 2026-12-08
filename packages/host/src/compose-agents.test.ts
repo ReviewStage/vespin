@@ -2947,6 +2947,62 @@ it.effect(
 );
 
 it.effect(
+  "a thread kept on disk is read by its id after a relaunch, before any read holds it, with a mark still sending laid over it, and neither another account nor a reader signed out reads it",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped("compose-agents-kept-thread-");
+      const quit = yield* Scope.make();
+      const first = yield* Scope.provide(quit)(keptLaunch(root));
+      first.sealItems(LIVE_ANSWERED);
+      yield* first.open;
+      yield* settled;
+
+      first.live.items.set({
+        stamps: [stampOf(HELD_ITEM, TASK_ID, { unread: true })],
+        items: [{ ...ITEM_ROW, ...HELD_ITEM, unread: true }],
+        messages: [],
+        files: [],
+      });
+
+      yield* toldTimes(first.accountItems, 1);
+      yield* Scope.close(quit, Exit.void);
+
+      const elsewhere = yield* Scope.make();
+      const other = yield* Scope.provide(elsewhere)(keptLaunch(root, "user-other"));
+      const otherRead = yield* other.acts.AGENTS_INBOX_KEPT_THREAD({ itemId: HELD_ITEM.id });
+      yield* Scope.close(elsewhere, Exit.void);
+
+      let signedIn: string | undefined = "user-dana";
+      const next = yield* keptLaunch(root, "user-dana", () => signedIn);
+      next.answerMarks(false);
+      yield* next.acts.AGENTS_INBOX_READ_STATE({ itemId: HELD_ITEM.id, unread: false });
+      yield* settled;
+      const pending = yield* next.acts.AGENTS_INBOX_KEPT_THREAD({ itemId: HELD_ITEM.id });
+      const missing = yield* next.acts.AGENTS_INBOX_KEPT_THREAD({ itemId: OTHER_ITEM.id });
+      signedIn = undefined;
+      const signedOut = yield* next.acts.AGENTS_INBOX_KEPT_THREAD({ itemId: HELD_ITEM.id });
+
+      const unreadOf = (answer: typeof pending) =>
+        "item" in answer ? { id: answer.item?.id, unread: answer.item?.unread } : answer;
+
+      assert.deepEqual(
+        {
+          missing,
+          pending: unreadOf(pending),
+          otherRead,
+          signedOut,
+        },
+        {
+          missing: {},
+          pending: { id: HELD_ITEM.id, unread: false },
+          otherRead: {},
+          signedOut: { failure: AGENT_CALL_FAILURE.UNANSWERED },
+        },
+      );
+    }).pipe(Effect.provide(keptPlatform)),
+);
+
+it.effect(
   "a whole answer of the account's items in pages is asked a page after another and kept on disk as every page named, an item kept before that no page carries let go with its messages and their words",
   () =>
     Effect.gen(function* () {

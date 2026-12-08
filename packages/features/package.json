@@ -482,6 +482,7 @@
   "dependencies": {
     "@repo/agent-runner": "workspace:*",
     "@repo/runtime": "workspace:*",
+    "@repo/sync": "workspace:*",
     "@repo/wire": "workspace:*",
     "@orpc/client": "catalog:",
     "@orpc/contract": "catalog:",

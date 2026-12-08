@@ -1890,6 +1890,14 @@ export function inboxWithdrawNotes(events: InboxThreadEventsAfter): ReadonlySet<
   return eventNotes(events, INBOX_THREAD_EVENT.WITHDRAWN);
 }
 
+export function inboxReplacedDid(by: InboxMessage | undefined): string {
+  if (by === undefined) return INBOX_EVENT_WORDS.REPLACED;
+
+  return by.ask === undefined
+    ? INBOX_EVENT_WORDS.REPLACED_BY_MESSAGE
+    : INBOX_EVENT_WORDS.REPLACED_BY_QUESTION;
+}
+
 export function inboxEventStands(line: InboxThreadEventLine): boolean {
   return line.kind === INBOX_THREAD_EVENT.REPLACED || line.note === undefined;
 }
@@ -1957,12 +1965,7 @@ export function inboxEventShown(
       return {
         key: line.key,
         who: agent,
-        did:
-          line.by === undefined
-            ? INBOX_EVENT_WORDS.REPLACED
-            : line.by.ask === undefined
-              ? INBOX_EVENT_WORDS.REPLACED_BY_MESSAGE
-              : INBOX_EVENT_WORDS.REPLACED_BY_QUESTION,
+        did: inboxReplacedDid(line.by),
         at,
       };
   }

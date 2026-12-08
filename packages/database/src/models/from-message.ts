@@ -1,5 +1,5 @@
+import { FROM_MESSAGE_HOW, type FromMessage } from "@repo/features/agent-wire";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
-import { FROM_MESSAGE_HOW, type FromMessage } from "@repo/features/manager-chat-live";
 import { UI_PART_TYPE } from "@repo/features/turn-run";
 import { and, asc, eq, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";

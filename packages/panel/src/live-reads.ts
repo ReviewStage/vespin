@@ -1143,6 +1143,8 @@ export const historyRetryMutation = () => actMutation(ACT_KIND.TASKS_HISTORY_RET
 
 export const managerChatRetryMutation = () => actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_RETRY);
 
+export const poolRowsRetryMutation = () => actMutation(ACT_KIND.POOL_ROWS_RETRY);
+
 export const managerChatThreadRetryMutation = () =>
   actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_RETRY);
 

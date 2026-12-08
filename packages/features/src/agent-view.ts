@@ -54,6 +54,7 @@ import {
   inboxAcknowledgeRequestSchema,
   inboxAnswerSchema,
   inboxCloseRequestSchema,
+  inboxItemSchema,
   inboxMessageRequestSchema,
   inboxMessageSchema,
   inboxReadAllRequestSchema,
@@ -1220,6 +1221,15 @@ export const agentInboxItemHomeParamsSchema = EffectSchema.Struct({
 export const agentInboxItemHomeViewSchema = answerView(inboxContract.home);
 
 export type AgentInboxItemHomeView = typeof agentInboxItemHomeViewSchema.Type;
+
+export const agentInboxKeptThreadParamsSchema = EffectSchema.Struct({
+  itemId: EffectSchema.NonEmptyString,
+});
+
+export const agentInboxKeptThreadAnswerSchema = EffectSchema.Union([
+  EffectSchema.Struct({ failure: EffectSchema.Literal(AGENT_CALL_FAILURE.UNANSWERED) }),
+  EffectSchema.Struct({ item: EffectSchema.optionalKey(inboxItemSchema) }),
+]);
 
 export const agentInboxReadStateParamsSchema = EffectSchema.Struct({
   itemId: EffectSchema.NonEmptyString,

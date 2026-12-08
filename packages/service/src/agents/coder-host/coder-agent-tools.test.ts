@@ -60,6 +60,7 @@ import {
   AGENT_RUNTIME,
   AGENT_STATUS,
   agentMessageReplyLine,
+  FROM_MESSAGE_HOW,
   MANAGER_ROLE,
   type ManagerRole,
 } from "@repo/features/agent-wire";
@@ -72,7 +73,6 @@ import {
 import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
-import { FROM_MESSAGE_HOW } from "@repo/features/manager-chat-live";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";

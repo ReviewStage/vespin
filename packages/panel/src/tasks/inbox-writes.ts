@@ -8,7 +8,7 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
-import { KEPT, type Kept, notKept } from "../act.js";
+import { askAct, KEPT, type Kept, notKept } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { useMutationCalls } from "../mutation-calls.js";
 import { type PressedRows, pressRows, type RowWrite } from "../undo-stack.js";
@@ -47,17 +47,30 @@ function inboxItemIn(client: InboxRows, itemId: string): InboxItem | undefined {
   return keptInboxItemIn(client, itemId)?.item;
 }
 
+function keptThreadNow(itemId: string): Promise<InboxItem | undefined> {
+  return askAct(ACT_KIND.AGENTS_INBOX_KEPT_THREAD, { itemId }).then((answer) =>
+    "failure" in answer ? undefined : answer.item,
+  );
+}
+
+function markOf(item: InboxItem | undefined): MarkFields | undefined {
+  return item === undefined ? undefined : { unread: isUnread(item) };
+}
+
+function remindOf(item: InboxItem | undefined): RemindFields | undefined {
+  return item === undefined
+    ? undefined
+    : { remindAt: item.remindAt ?? null, remindMessageId: item.remindMessageId ?? null };
+}
+
 function inboxKept(asked: Promise<object>): Promise<Kept> {
   return asked.then((answer) => ("failure" in answer ? notKept(answer) : KEPT), notKept);
 }
 
 const INBOX_WRITE = {
   MARK: {
-    read: (rows, itemId) => {
-      const item = inboxItemIn(rows, itemId);
-
-      return item === undefined ? undefined : { unread: isUnread(item) };
-    },
+    read: (rows, itemId) => markOf(inboxItemIn(rows, itemId)),
+    readNow: (itemId) => keptThreadNow(itemId).then(markOf),
     holds: (now, wanted) => now.unread === wanted.unread,
     kind: ACT_KIND.AGENTS_INBOX_READ_STATE,
     send: (send, itemId, { unread }) => inboxKept(send({ itemId, unread })),
@@ -66,13 +79,8 @@ const INBOX_WRITE = {
     refused: (_itemId, { unread }, kept, refused) => ({ words: markedNote(unread, kept, refused) }),
   } satisfies RowWrite<InboxRows, MarkFields, typeof ACT_KIND.AGENTS_INBOX_READ_STATE>,
   REMIND: {
-    read: (rows, itemId) => {
-      const item = inboxItemIn(rows, itemId);
-
-      return item === undefined
-        ? undefined
-        : { remindAt: item.remindAt ?? null, remindMessageId: item.remindMessageId ?? null };
-    },
+    read: (rows, itemId) => remindOf(inboxItemIn(rows, itemId)),
+    readNow: (itemId) => keptThreadNow(itemId).then(remindOf),
     holds: (now, wanted) =>
       now.remindAt === wanted.remindAt && now.remindMessageId === wanted.remindMessageId,
     kind: ACT_KIND.AGENTS_INBOX_REMIND,

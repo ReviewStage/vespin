@@ -9,6 +9,7 @@ import type { OpenTerminalSocket } from "@repo/features/relay-socket";
 import type { TokenVault } from "@repo/host";
 import {
   DrawsGaps,
+  FirstDrawn,
   GateWatch,
   ReadsThreadsApart,
   runModeFor,
@@ -140,6 +141,7 @@ export interface MobileHostOptions {
   readonly httpClient: Layer.Layer<HttpClient.HttpClient>;
   readonly watchServiceCalls?: WatchServiceCalls | undefined;
   readonly watchGate?: WatchGate | undefined;
+  readonly firstDrawn?: Effect.Effect<void> | undefined;
   readonly fork: (effect: Effect.Effect<void>) => void;
   readonly fixture: RunProfile | undefined;
   readonly fixtureUpdateNeeded?: boolean | undefined;
@@ -617,6 +619,11 @@ export function composeMobile(
     ),
     Layer.provideMerge(
       options.watchGate === undefined ? Layer.empty : Layer.succeed(GateWatch, options.watchGate),
+    ),
+    Layer.provideMerge(
+      options.firstDrawn === undefined
+        ? Layer.empty
+        : Layer.succeed(FirstDrawn, options.firstDrawn),
     ),
   );
 }

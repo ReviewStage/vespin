@@ -1412,7 +1412,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         const held = takeAnswered(task);
 
         return Effect.andThen(
-          drafts.landed(task.id, task.description.body),
+          drafts.settled(task.id, task.description.body),
           Effect.asVoid(
             FiberMap.run(
               editWaits,
@@ -2240,6 +2240,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       ...(origin === undefined
         ? undefined
         : { creatorActor: origin.actor, creatorAgentId: origin.agentId ?? null }),
+      ...(task.fromMessage === undefined ? undefined : { fromMessage: task.fromMessage }),
       parentTaskId: task.parentTaskId ?? null,
       ...(task.mode === undefined ? undefined : { mode: task.mode }),
       ...((task.blockedBy ?? []).some(blocksNow) ? { blocked: true } : undefined),
@@ -3035,6 +3036,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         yield* Effect.flatMap(late.value, (links) => links.workspacesRefreshed);
       }),
     TASKS_OFFLINE_REFUSED_CLEAR: () => Effect.sync(() => dependencies.offlineRefused.clear()),
+    TASKS_DESCRIPTION_DRAFT_SETTLE: ({ taskId, draft }) => drafts.settled(taskId, draft),
     TASKS_SELECT: ({ taskId }) =>
       Effect.gen(function* () {
         if (!gate()) return false;

@@ -43,7 +43,7 @@ export const AGENT_PAGES_READ = liveRead({
   name: "agentPages",
   path: HOSTED_SERVICE_PATH.LIVE_AGENT_PAGES,
   params: { id: LIVE_PARAM.ID, [LIVE_USER_QUERY]: LIVE_PARAM.USER },
-  mode: LIVE_MODE.SNAPSHOT,
+  mode: LIVE_MODE.DELTA,
   parts: { pages: PAGES },
   refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),
 });

@@ -33,6 +33,7 @@ import {
   agentSourceSchema,
   agentSummarySchema,
   CONTEXT_WINDOW,
+  fromMessageSchema,
   type ListedAgent,
   MANAGER_ROLE,
   NATIVE_AGENT_RUNTIMES,
@@ -107,6 +108,7 @@ const taskLiveRowSchema = EffectSchema.Struct({
     ),
   ),
   creatorAgentId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
+  fromMessage: optionalReadingUnknown(EffectSchema.NullOr(fromMessageSchema)),
   parentTaskId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   subTaskCount: EffectSchema.optionalKey(EffectSchema.Int),
   finishedSubTaskCount: EffectSchema.optionalKey(EffectSchema.Int),
@@ -161,6 +163,7 @@ const agentLiveRowSchema = EffectSchema.Struct({
   pullRequests: EffectSchema.optionalKey(EffectSchema.Array(agentPullRequestSchema)),
   startedFrom: EffectSchema.NullOr(agentSummarySchema.fields.from.schema),
   source: optionalReadingUnknown(EffectSchema.NullOr(agentSourceSchema)),
+  fromMessage: optionalReadingUnknown(EffectSchema.NullOr(fromMessageSchema)),
   pinnedAt: EffectSchema.NullOr(countedNumber),
   pinPosition: EffectSchema.NullOr(EffectSchema.String),
   readThrough: EffectSchema.optionalKey(countedNumber),
@@ -604,6 +607,7 @@ export function taskSummaryOf(
       ? undefined
       : { createdBy: { userId: row.ownerId, name: row.ownerName } }),
     ...originOf(row),
+    ...(row.fromMessage == null ? undefined : { fromMessage: row.fromMessage }),
     ...(row.pinnedAt === null ? undefined : { pinnedAt: row.pinnedAt }),
     ...(row.pinnedAt === null || row.pinPosition === null
       ? undefined
@@ -753,6 +757,7 @@ function agentSummaryOf(
     ...(row.automationId === null ? undefined : { automationId: row.automationId }),
     ...(row.automationName === null ? undefined : { automationName: row.automationName }),
     ...(row.source == null ? undefined : { source: row.source }),
+    ...(row.fromMessage == null ? undefined : { fromMessage: row.fromMessage }),
     ...(owner === undefined ? undefined : { owner }),
     ...(row.startedFrom === null ? undefined : { from: row.startedFrom }),
     ...(continuedBy === undefined ? undefined : { continuedBy }),
