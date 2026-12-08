@@ -193,6 +193,35 @@ it.effect.each([
   }),
 );
 
+it.effect.each([
+  { case: "its provider reports it failed", failed: true, resumeAnswer: undefined },
+  { case: "its resume answers gone", failed: false, resumeAnswer: 404 },
+])("a paused sandbox is replaced when $case", ({ failed, resumeAnswer }) =>
+  Effect.gen(function* () {
+    const memory = memorySandbox({
+      keepsNoSnapshots: true,
+      pauses: true,
+      refuse: (call) =>
+        call === MEMORY_CALL.RESUME && resumeAnswer !== undefined
+          ? { status: resumeAnswer, message: "sandbox not found" }
+          : undefined,
+    });
+
+    const opened = yield* memory.service.create(CREATE_ASK);
+    yield* memory.service.pause(opened);
+    const record = memory.state.sandboxes.get(NAME);
+    assert.ok(record);
+    record.failed = failed;
+
+    const again = yield* memory.service.getOrCreate({ ...CREATE_ASK, id: NAME });
+
+    assert.deepEqual(
+      { created: again.created, resumed: memory.state.resumed },
+      { created: true, resumed: [] },
+    );
+  }),
+);
+
 it.effect(
   "a paused sandbox on a provider that keeps no snapshots is resumed in place, never replaced",
   () =>
