@@ -400,6 +400,43 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
+it.effect(
+  "a write laid back past its replay age is let go as refused and told, never drawn or queued",
+  () =>
+    Effect.gen(function* () {
+      const refusedCount = { now: 0 };
+
+      const rename: WriteDeclaration<Row, FieldChange<Row>, string, string> = {
+        kind: ROW,
+        keys: () => ["1"],
+        change: (name) => () => ({ name }),
+        send: () => Effect.succeed({ refused: "not renamed", unanswered: true as const }),
+        queue: { name: "rename", input: Schema.String, queued: () => "waits" },
+      };
+
+      const pool = yield* entityPool({
+        mintKey: () => "key",
+        replayedForMs: 1_000,
+        replayRefused: Effect.sync(() => {
+          refusedCount.now += 1;
+        }),
+      });
+
+      const list = yield* standing(pool);
+      yield* list.rows.answer([{ id: "1", name: "Triage", runs: 0 }]);
+      yield* TestClock.adjust(Duration.millis(1_000));
+      yield* pool.requeue(
+        [{ name: "rename", key: "key-old", input: "Triage issues", laidAt: 0 }],
+        [anyWrite(rename)],
+      );
+      yield* settled;
+
+      assert.equal(refusedCount.now, 1);
+      assert.deepEqual(pool.queued(), []);
+      assert.deepEqual(list.rows.rows(), [{ id: "1", name: "Triage", runs: 0 }]);
+    }).pipe(Effect.scoped),
+);
+
 function keptStanding(
   kept: KeptRead<Row>,
   load?: KeptLoad,

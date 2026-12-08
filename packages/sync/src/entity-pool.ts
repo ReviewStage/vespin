@@ -1250,6 +1250,13 @@ function lapsed(queue: Queue, entry: QueuedEntry): Effect.Effect<boolean> {
   return Effect.map(Clock.currentTimeMillis, (now) => now - entry.laidAt >= replayedForMs);
 }
 
+function lapsedAtRestore(queue: Queue, entry: QueuedEntry): Effect.Effect<void> {
+  const outbox = queue.options?.store?.outbox;
+  const removed = outbox === undefined ? Effect.void : outbox.removed(entry);
+
+  return Effect.andThen(removed, queue.options?.replayRefused ?? Effect.void);
+}
+
 function resent(queue: Queue): Effect.Effect<void> {
   return queue.lock.withPermits(1)(
     Effect.gen(function* () {
@@ -1808,10 +1815,14 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
       queueMoves: Stream.fromPubSub(queue.moves),
       requeue: (entries, writes) =>
         requeued(entries, writes, queue.options?.store?.outbox, (declaration, input, entry) =>
-          Effect.asVoid(
-            Effect.flatMap(rowsOf(declaration.kind), (rows) =>
-              written(rows, queue, declaration, input, entry),
-            ),
+          Effect.flatMap(lapsed(queue, entry), (gone) =>
+            gone
+              ? lapsedAtRestore(queue, entry)
+              : Effect.asVoid(
+                  Effect.flatMap(rowsOf(declaration.kind), (rows) =>
+                    written(rows, queue, declaration, input, entry),
+                  ),
+                ),
           ),
         ),
       resend: Effect.suspend(() => resent(queue)),

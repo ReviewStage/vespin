@@ -914,6 +914,7 @@ const pooledOver = (file: string, timed: Timings, place: Place = PLACE.HERE) =>
 
     return yield* entityPool({
       mintKey: () => "busy-account",
+      replayedForMs: Number.POSITIVE_INFINITY,
       replayRefused: Effect.void,
       store: { collections: () => collections },
     });
@@ -1019,6 +1020,7 @@ const pressed = (file: string) =>
 
       const pool = yield* entityPool({
         mintKey: () => "busy-account",
+        replayedForMs: Number.POSITIVE_INFINITY,
         replayRefused: Effect.void,
         store: { collections: () => collections },
       });
