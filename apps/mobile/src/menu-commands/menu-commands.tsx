@@ -40,7 +40,7 @@ import { VERB } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
 import { CONTACT_MAILTO } from "@repo/host/contract";
-import { HELD_STANDING, taskListStanding } from "@repo/host/held-read";
+import { HELD_STANDING, standingHolds, taskListStanding } from "@repo/host/held-read";
 import { WINDOW_READ } from "@repo/host/read-window";
 import { BUZZ, ConfirmAsk, useWindowSizeClass, WINDOW_SIZE_CLASS } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
@@ -169,7 +169,9 @@ function useSubject(signedIn: boolean): Subject {
   const later = useLater();
 
   const laterSubject =
-    thread === undefined ? undefined : laterThreadSubject(thread.item, later.rows);
+    thread === undefined || !standingHolds(later.standing)
+      ? undefined
+      : laterThreadSubject(thread.item, later.rows);
 
   const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data ?? [];
   const agent = useAgentRow(focus.kind === MENU_SUBJECT.AGENT ? focus.id : undefined);

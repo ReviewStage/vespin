@@ -210,19 +210,22 @@ export function MessageRow({
     </View>
   );
 
+  const due = reminded !== undefined && messageMarkDue(reminded);
+
   return (
     <View style={{ paddingTop: opens ? SPACE.S6 : SPACE.S1 }}>
       {reminded === undefined ? (
         seated
-      ) : !messageMarkDue(reminded) ? (
-        <View style={styles.marked}>
-          <ReminderLine reminded={reminded} />
-          {seated}
-        </View>
       ) : (
-        <View style={[styles.reminded, { backgroundColor: colors.ATTENTION_TINT }]}>
+        <View
+          style={
+            due ? [styles.reminded, { backgroundColor: colors.ATTENTION_TINT }] : styles.marked
+          }
+        >
           <ReminderLine reminded={reminded} />
-          <MessageWashProvider color={colors.ATTENTION_TINT}>{seated}</MessageWashProvider>
+          <MessageWashProvider color={due ? colors.ATTENTION_TINT : undefined}>
+            {seated}
+          </MessageWashProvider>
         </View>
       )}
     </View>

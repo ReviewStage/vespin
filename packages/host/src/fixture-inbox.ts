@@ -3932,20 +3932,33 @@ const LATER_AGENT_NAME = "Build teammate invitations";
 
 const RELEASE_MANAGER_NAME = "Release manager";
 
-function laterChatSubject(chatId: string): LaterLiveRow["subject"] {
-  const message = MANAGER_CHAT.messages.find((each) => each.id === chatId);
+const CHIEF_OF_STAFF_NAME = "Chief of Staff";
+
+const LATER_CHATS: ReadonlyMap<string, { readonly chat: AppManagerChat; readonly name: string }> =
+  new Map([
+    [AGENT.MANAGER, { chat: MANAGER_CHAT, name: RELEASE_MANAGER_NAME }],
+    [AGENT.CHIEF_OF_STAFF, { chat: CHIEF_OF_STAFF_CHAT, name: CHIEF_OF_STAFF_NAME }],
+  ]);
+
+function laterChatSubject(
+  chatId: string,
+  agentId: string = AGENT.MANAGER,
+): LaterLiveRow["subject"] {
+  const held = LATER_CHATS.get(agentId);
+  const message = held?.chat.messages.find((each) => each.id === chatId);
+  const title = held?.name ?? RELEASE_MANAGER_NAME;
 
   return {
     kind: LATER_SUBJECT.MESSAGE,
     messageId: message?.inboxMessageId ?? fixtureId(chatId.length + 9800),
-    agentId: AGENT.MANAGER,
+    agentId,
     chatId,
     threadRoot: message?.threadRoot ?? null,
     itemId: null,
     taskId: null,
-    title: RELEASE_MANAGER_NAME,
+    title,
     authorUserId: message?.authorUserId ?? null,
-    authorName: message?.authorName ?? RELEASE_MANAGER_NAME,
+    authorName: message?.authorName ?? title,
     preview: message?.text ?? "",
     sentAt: message?.createdAt ?? LANDED,
   };
@@ -3977,7 +3990,7 @@ function laterItemSubject(itemId: string, messageId: string): LaterLiveRow["subj
 
 function laterSubjectRow(subject: LaterSubject): LaterLiveRow["subject"] {
   return "chatId" in subject
-    ? laterChatSubject(subject.chatId)
+    ? laterChatSubject(subject.chatId, subject.agentId)
     : laterItemSubject(subject.itemId, subject.messageId);
 }
 

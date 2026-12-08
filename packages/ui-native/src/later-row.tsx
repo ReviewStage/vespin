@@ -66,6 +66,21 @@ function MessageBody({
   const writer = subject.authorName ?? subject.title ?? "";
   const place = subject.title === null || subject.title === writer ? undefined : subject.title;
 
+  const heading = (
+    <Text
+      modifiers={[
+        font({ textStyle: TYPE_ROLE.ROW_TITLE }),
+        foregroundStyle(colors.TEXT),
+        ...(large ? [] : [lineLimit(1)]),
+      ]}
+    >
+      <Text modifiers={[font({ textStyle: TYPE_ROLE.WRITER, weight: "bold" })]}>{writer}</Text>
+      {place === undefined ? null : (
+        <Text modifiers={[foregroundStyle(colors.TEXT_MUTED)]}>{`${PLACE_PART}${place}`}</Text>
+      )}
+    </Text>
+  );
+
   return (
     <HStack alignment="top" spacing={GLYPH_GAP.MESSAGE}>
       <HStack modifiers={[frame({ width: faceSize, height: faceSize }), accessibilityHidden()]}>
@@ -81,26 +96,18 @@ function MessageBody({
         )}
       </HStack>
       <VStack alignment="leading" spacing={ROW_INSET.ACTIVITY_LINE_GAP}>
-        <HStack alignment="firstTextBaseline" spacing={SPACE_OFF_GRID.S2_5}>
-          <Text
-            modifiers={[
-              font({ textStyle: TYPE_ROLE.ROW_TITLE }),
-              foregroundStyle(colors.TEXT),
-              lineLimit(1),
-            ]}
-          >
-            <Text modifiers={[font({ textStyle: TYPE_ROLE.WRITER, weight: "bold" })]}>
-              {writer}
-            </Text>
-            {place === undefined ? null : (
-              <Text
-                modifiers={[foregroundStyle(colors.TEXT_MUTED)]}
-              >{`${PLACE_PART}${place}`}</Text>
-            )}
-          </Text>
-          <Spacer />
-          {end}
-        </HStack>
+        {large ? (
+          <VStack alignment="leading" spacing={ROW_INSET.ACTIVITY_LINE_GAP}>
+            {heading}
+            {end}
+          </VStack>
+        ) : (
+          <HStack alignment="firstTextBaseline" spacing={SPACE_OFF_GRID.S2_5}>
+            {heading}
+            <Spacer />
+            {end}
+          </HStack>
+        )}
         <Text
           modifiers={[
             font({ textStyle: TYPE_ROLE.ROW_LINE }),

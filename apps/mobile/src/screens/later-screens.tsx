@@ -89,6 +89,7 @@ export function LaterScreen() {
           look={LIST_LOOK.PLAIN}
           scopes={scopes}
           empty={empty}
+          onRefresh={later.retry}
           onSelect={(id) => {
             const row = byId.get(id);
 

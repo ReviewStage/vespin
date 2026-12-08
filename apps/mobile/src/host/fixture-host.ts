@@ -1286,6 +1286,22 @@ function laterPutId(state: Pick<AppStateStore, "snapshot" | "taskList" | "update
   return `6a1b2c3d-4e5f-4a6b-8c7d-${n.toString(16).padStart(12, "0")}`;
 }
 
+function letThreadReminderGo(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  held: KeptLater,
+  id: string,
+): void {
+  const subject = held.find((row) => row.id === id)?.subject;
+  const chatId = subject !== undefined && "chatId" in subject ? subject.chatId : null;
+  const reminders = THREAD_REMINDERS.get(state);
+
+  if (chatId === null || reminders === undefined) return;
+  THREAD_REMINDERS.set(
+    state,
+    new Map([...reminders].filter(([, reminder]) => reminder.messageId !== chatId)),
+  );
+}
+
 function keepLater(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
   act: PortActCall,
@@ -1300,9 +1316,13 @@ function keepLater(
     }
 
     case ACT_KIND.LATER_CHANGE:
+      if (act.payload.remindAt === null) letThreadReminderGo(state, held, act.payload.id);
+
       return keptLater(state, laterChangeKept(held, act.payload, Date.now()), act.payload.id);
 
     case ACT_KIND.LATER_REMOVE:
+      letThreadReminderGo(state, held, act.payload.id);
+
       return keptLater(state, laterRemoveKept(held, act.payload.id), act.payload.id);
 
     default:

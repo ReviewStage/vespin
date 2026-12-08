@@ -22,10 +22,18 @@ export function useChatReminders(input: {
   const later = useLater();
 
   const reads = useMemo(() => {
-    const subjectOf = (item: MessageItem): LaterSubject | undefined =>
-      item.kind === TRANSCRIPT_ITEM.SAID && chatMessages?.has(item.place.row) === true
+    const subjectOf = (item: MessageItem): LaterSubject | undefined => {
+      if (item.kind !== TRANSCRIPT_ITEM.SAID) return undefined;
+
+      const { inbox } = item;
+
+      if (inbox !== undefined)
+        return { kind: LATER_SUBJECT.MESSAGE, itemId: inbox.itemId, messageId: inbox.messageId };
+
+      return chatMessages?.has(item.place.row) === true
         ? { kind: LATER_SUBJECT.MESSAGE, agentId, chatId: item.place.row }
         : undefined;
+    };
 
     return {
       groups: (item: MessageItem): readonly LongPressGroup[] => {

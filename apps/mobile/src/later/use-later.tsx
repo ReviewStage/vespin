@@ -32,7 +32,7 @@ import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { useHeld } from "../host/use-held.js";
 import { type RemindMenu, useRemindPick } from "../screens/inbox-remind.js";
-import { useWrite } from "../use-write.js";
+import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 
 const LATER_REFUSED = {
   PUT: "It wasn't saved for later.",
@@ -73,6 +73,13 @@ function accountLater(accountId: string) {
   return (state: AppStateSnapshot) => state[LIVE_READ.LATER][accountId];
 }
 
+function laterWriteOn(subject: LaterSubject | LaterKnownSubject) {
+  const message = "messageId" in subject ? subject.messageId : subject.chatId;
+  const chatId = "chatId" in subject ? subject.chatId : null;
+
+  return { kind: WRITE_SUBJECT.LATER, id: chatId ?? message };
+}
+
 function reminding(row: LaterShownRow | undefined): row is LaterShownRow & { remindAt: number } {
   return row !== undefined && row.remindAt !== null && row.completedAt === null;
 }
@@ -107,7 +114,7 @@ export function laterOpens(subject: LaterKnownSubject): string | undefined {
 export interface Later {
   readonly rows: readonly LaterShownRow[];
   readonly standing: HeldStanding;
-  readonly retry: () => void;
+  readonly retry: () => Promise<void>;
   readonly remind: (subject: LaterSubject, until: number | null) => void;
   readonly reminds: (subject: LaterSubject) => boolean;
   readonly messageGroup: (subject: LaterSubject) => LongPressGroup;
@@ -141,24 +148,27 @@ export function useLater(onOpen?: (row: LaterShownRow) => void): Later {
       void write(() => acts[ACT_KIND.LATER_PUT]({ subject, remindAt }), {
         refused: (answer) => ("failure" in answer ? LATER_REFUSED.PUT : undefined),
         retry: true,
+        subject: laterWriteOn(subject),
       }),
     [acts, write],
   );
 
   const change = useCallback(
-    (params: LaterChangeParams) =>
-      void write(() => acts[ACT_KIND.LATER_CHANGE](params), {
+    (row: LaterShownRow, params: Omit<LaterChangeParams, "id">) =>
+      void write(() => acts[ACT_KIND.LATER_CHANGE]({ ...params, id: row.id }), {
         refused: (answer) => ("failure" in answer ? LATER_REFUSED.CHANGE : undefined),
         retry: true,
+        subject: laterWriteOn(row.subject),
       }),
     [acts, write],
   );
 
   const remove = useCallback(
-    (id: string) =>
-      void write(() => acts[ACT_KIND.LATER_REMOVE]({ id }), {
+    (row: LaterShownRow) =>
+      void write(() => acts[ACT_KIND.LATER_REMOVE]({ id: row.id }), {
         refused: (answer) => ("failure" in answer ? LATER_REFUSED.REMOVE : undefined),
         retry: true,
+        subject: laterWriteOn(row.subject),
       }),
     [acts, write],
   );
@@ -166,10 +176,9 @@ export function useLater(onOpen?: (row: LaterShownRow) => void): Later {
   const remindOn = useCallback(
     (subject: LaterSubject | undefined, row: LaterShownRow | undefined, until: number | null) => {
       if (row !== undefined) {
-        change({
-          id: row.id,
+        change(row, {
           remindAt: until,
-          ...(until !== null && row.completedAt !== null ? { completed: false } : undefined),
+          ...(until === null ? undefined : { completed: false }),
         });
       } else if (subject !== undefined && until !== null) put(subject, until);
     },
@@ -196,7 +205,7 @@ export function useLater(onOpen?: (row: LaterShownRow) => void): Later {
       heard: LATER_WORDS.UNSAVE,
       symbol: GLYPH.UNSAVE,
       tone,
-      onPress: () => remove(row.id),
+      onPress: () => remove(row),
     }),
     [remove],
   );
@@ -223,14 +232,14 @@ export function useLater(onOpen?: (row: LaterShownRow) => void): Later {
             heard: LATER_LIST_WORDS.COMPLETE,
             symbol: GLYPH.COMPLETE,
             tone: ROW_ACTION_TONE.DONE,
-            onPress: () => change({ id: row.id, completed: true }),
+            onPress: () => change(row, { completed: true }),
           }
         : {
             label: LATER_LIST_WORDS.UNCOMPLETE,
             heard: LATER_LIST_WORDS.UNCOMPLETE,
             symbol: GLYPH.UNCOMPLETE,
             tone: ROW_ACTION_TONE.NEUTRAL,
-            onPress: () => change({ id: row.id, completed: false }),
+            onPress: () => change(row, { completed: false }),
           },
     [change],
   );
@@ -241,7 +250,11 @@ export function useLater(onOpen?: (row: LaterShownRow) => void): Later {
     return {
       rows,
       standing: held.standing,
-      retry: () => void acts[ACT_KIND.LATER_RETRY]().catch(() => undefined),
+      retry: () =>
+        acts[ACT_KIND.LATER_RETRY]().then(
+          () => undefined,
+          () => undefined,
+        ),
       remind: (subject, until) => remindOn(subject, on(subject), until),
       reminds: (subject) => reminding(on(subject)),
       messageGroup: (subject) => {
@@ -251,6 +264,8 @@ export function useLater(onOpen?: (row: LaterShownRow) => void): Later {
         return [remindMenu(subject, row), savedAct(subject, row)];
       },
       threadMenu: (item) => {
+        if (!standingHolds(held.standing))
+          return { ...remindMenu(undefined, undefined), disabled: true };
         const subject = laterThreadSubject(item, rows);
 
         return remindMenu(subject, subject === undefined ? undefined : on(subject));
@@ -258,7 +273,7 @@ export function useLater(onOpen?: (row: LaterShownRow) => void): Later {
       clearDue: (matches) => {
         const due = rows.filter((row) => reminding(row) && isDue(row, now) && matches(row.subject));
 
-        for (const row of due) change({ id: row.id, remindAt: null });
+        for (const row of due) change(row, { remindAt: null });
 
         return due.length > 0;
       },
@@ -273,7 +288,7 @@ export function useLater(onOpen?: (row: LaterShownRow) => void): Later {
           ? {
               look: MESSAGE_MARK_LOOK.DUE,
               at: row.remindAt,
-              onRemove: () => change({ id: row.id, remindAt: null }),
+              onRemove: () => change(row, { remindAt: null }),
             }
           : { look: MESSAGE_MARK_LOOK.UPCOMING, at: row.remindAt };
       },
