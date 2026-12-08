@@ -474,6 +474,35 @@ it.effect(
     }),
 );
 
+it.effect(
+  "a device keeps the history of the forty tasks whose history it kept most lately, and lets the oldest go",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const before = yield* poolOn(file);
+      const histories = yield* pooledRevisions(before.pool, NOT_STORED);
+
+      for (const at of Array.from({ length: 41 }, (_, index) => index)) {
+        yield* histories.keep(`task-${at}`, { revisions: newestFirst(2) });
+      }
+
+      yield* before.close;
+
+      const { pool, close } = yield* poolOn(file);
+      yield* Effect.addFinalizer(() => close);
+      const after = yield* pooledRevisions(pool, NOT_STORED);
+
+      assert.deepEqual(
+        [
+          yield* after.loaded("task-0"),
+          yield* after.loaded("task-1"),
+          yield* after.loaded("task-40"),
+        ],
+        [undefined, { revisions: newestFirst(2) }, { revisions: newestFirst(2) }],
+      );
+    }),
+);
+
 it.effect("a task's kept history stops drawing once the task's history read is refused", () =>
   Effect.gen(function* () {
     const { pool, close } = yield* poolOn(join(yield* folder, "pool.sqlite"));

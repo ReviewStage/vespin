@@ -6,12 +6,22 @@ import {
 } from "@repo/features/task-wire";
 import { type EntityPool, type RowCollection, type RowKind, rowOf } from "@repo/sync";
 import { createLiveQueryCollection, eq } from "@tanstack/db";
-import { Effect, Schema, type Scope } from "effect";
+import { Effect, Option, Schema, type Scope, Semaphore } from "effect";
 import { type HeldKeeping, type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import { ownedRows, pooledOrElse, preloadedRows } from "./pooled-kept.js";
 import { SWITCHED_STORED } from "./sync-switches.js";
 
-const KEPT_HISTORY = { TASKS: 20, PAGES: 3 } as const;
+const KEPT_HISTORY = { TASKS: 20, POOLED_TASKS: 40, PAGES: 3 } as const;
+
+const KEPT_MARKS = { name: "revisions", kind: SWITCHED_STORED.REVISION.name } as const;
+
+const revisionMarksSchema = Schema.Struct({ opened: Schema.Array(Schema.String) });
+
+type RevisionMarks = typeof revisionMarksSchema.Type;
+
+const NO_MARKS: RevisionMarks = { opened: [] };
+
+const decodeMarks = Schema.decodeUnknownOption(revisionMarksSchema);
 
 const KEPT_REVISIONS_MOST = DESCRIPTION_HISTORY_BOUNDS.PAGE * KEPT_HISTORY.PAGES;
 
@@ -91,11 +101,64 @@ function revisionsOnDisk(
   );
 }
 
+function keptTaskIds(
+  collection: RowCollection<PooledRevisions, string>,
+): Effect.Effect<readonly string[]> {
+  return Effect.map(
+    preloadedRows(() =>
+      createLiveQueryCollection({
+        query: (q) => q.from({ row: collection }),
+        startSync: true,
+        gcTime: 0,
+      }),
+    ),
+    (found) => found.map((each) => rowOf<PooledRevisions, object>(each).id),
+  );
+}
+
+function openedFirst(marks: RevisionMarks, taskId: string) {
+  const opened = [taskId, ...marks.opened.filter((each) => each !== taskId)];
+
+  return {
+    marks: { opened: opened.slice(0, KEPT_HISTORY.POOLED_TASKS) },
+    out: opened.slice(KEPT_HISTORY.POOLED_TASKS),
+  };
+}
+
+function standRevisions(pool: EntityPool) {
+  return Effect.gen(function* () {
+    const rows = yield* pool.stand(REVISION, {
+      redraw: () => Effect.void,
+      confirmation: () => undefined,
+      kept: KEPT_MARKS,
+      owns: true,
+    });
+
+    const marks = decodeMarks(rows.stored);
+
+    return { rows, marks, collection: yield* pool.collection(REVISION) };
+  });
+}
+
+function markedOf(
+  stood: Effect.Success<ReturnType<typeof standRevisions>>,
+): Effect.Effect<RevisionMarks> {
+  return Effect.gen(function* () {
+    if (Option.isSome(stood.marks)) return stood.marks.value;
+    const gone = yield* keptTaskIds(stood.collection);
+
+    if (gone.length > 0) yield* stood.rows.answer([], { gone, cursor: NO_MARKS });
+
+    return NO_MARKS;
+  });
+}
+
 export function pooledRevisions(
   pool: EntityPool,
   beside: HeldKeeping<string, DescriptionRevisionsAnswer>,
 ): Effect.Effect<HeldKept<string, DescriptionRevisionsAnswer>, never, Scope.Scope> {
-  return Effect.sync(() => {
+  return Effect.gen(function* () {
+    const writes = yield* Semaphore.make(1);
     const kept = "ephemeral" in beside ? undefined : beside;
     const onDisk = () => pool.standing(REVISION)?.onDisk === true;
     const besideLoaded = (taskId: string) => kept?.loaded(taskId) ?? Effect.undefined;
@@ -116,6 +179,37 @@ export function pooledRevisions(
         }),
       );
 
+    const pooledKeep = (taskId: string, history: DescriptionRevisionsAnswer) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const stood = yield* standRevisions(pool);
+
+          if (!onDisk()) return yield* besideKept(taskId, history);
+          const { marks, out } = openedFirst(yield* markedOf(stood), taskId);
+
+          yield* stood.rows.answer([{ id: taskId, ...keptHistoryOf(history) }], {
+            gone: out,
+            cursor: marks,
+          });
+          yield* kept?.forget(taskId) ?? Effect.void;
+        }),
+      );
+
+    const pooledForget = (taskId: string) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const stood = yield* standRevisions(pool);
+
+          if (!onDisk()) return;
+          const marks = yield* markedOf(stood);
+
+          yield* stood.rows.answer([], {
+            gone: [taskId],
+            cursor: { opened: marks.opened.filter((each) => each !== taskId) },
+          });
+        }),
+      );
+
     return {
       loaded: (taskId) =>
         orElse(
@@ -125,31 +219,13 @@ export function pooledRevisions(
           besideLoaded(taskId),
         ),
       keep: (taskId, history) =>
-        orElse(
-          Effect.scoped(
-            Effect.gen(function* () {
-              const { rows } = yield* ownedRows(pool, REVISION);
-
-              if (!onDisk()) return yield* besideKept(taskId, history);
-              yield* rows.answer([{ id: taskId, ...keptHistoryOf(history) }], { gone: [] });
-              yield* kept?.forget(taskId) ?? Effect.void;
-            }),
-          ),
-          besideKept(taskId, history),
-        ),
+        writes.withPermits(1)(orElse(pooledKeep(taskId, history), besideKept(taskId, history))),
       forget: (taskId) =>
-        Effect.andThen(
-          orElse(
-            Effect.scoped(
-              Effect.gen(function* () {
-                const { rows } = yield* ownedRows(pool, REVISION);
-
-                if (onDisk()) yield* rows.answer([], { gone: [taskId] });
-              }),
-            ),
-            Effect.void,
+        writes.withPermits(1)(
+          Effect.andThen(
+            orElse(pooledForget(taskId), Effect.void),
+            kept?.forget(taskId) ?? Effect.void,
           ),
-          kept?.forget(taskId) ?? Effect.void,
         ),
     };
   });
