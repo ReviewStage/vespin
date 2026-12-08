@@ -1,5 +1,6 @@
 import {
   BlobNotFoundError,
+  BlobPreconditionFailedError,
   del,
   get,
   head,
@@ -62,6 +63,11 @@ interface BlobObjectHead {
   readonly etag: string;
 }
 
+interface BlobObjectVersion {
+  readonly bytes: Uint8Array;
+  readonly etag: string;
+}
+
 interface BlobObjectStream {
   readonly stream: ReadableStream<Uint8Array>;
   readonly size: number;
@@ -93,6 +99,15 @@ export interface BlobStoreValues {
     pathname: string,
   ) => Effect.Effect<Option.Option<BlobObjectHead>, BlobStoreFailure>;
   readonly get: (pathname: string) => Effect.Effect<Option.Option<Uint8Array>, BlobStoreFailure>;
+  readonly getLatest: (
+    pathname: string,
+  ) => Effect.Effect<Option.Option<BlobObjectVersion>, BlobStoreFailure>;
+  readonly putIfUnchanged: (
+    pathname: string,
+    bytes: Uint8Array,
+    contentType: string,
+    over: Option.Option<string>,
+  ) => Effect.Effect<Option.Option<string>, BlobStoreFailure>;
   readonly stream: (
     pathname: string,
   ) => Effect.Effect<Option.Option<BlobObjectStream>, BlobStoreFailure>;
@@ -182,6 +197,8 @@ function unconfiguredStore(): BlobStoreValues {
     put: (pathname) => refuse(BLOB_STORE_OPERATION.PUT, [pathname]),
     head: (pathname) => refuse(BLOB_STORE_OPERATION.HEAD, [pathname]),
     get: (pathname) => refuse(BLOB_STORE_OPERATION.GET, [pathname]),
+    getLatest: (pathname) => refuse(BLOB_STORE_OPERATION.GET, [pathname]),
+    putIfUnchanged: (pathname) => refuse(BLOB_STORE_OPERATION.PUT, [pathname]),
     stream: (pathname) => refuse(BLOB_STORE_OPERATION.GET, [pathname]),
     getFirstBytes: (pathname) => refuse(BLOB_STORE_OPERATION.GET, [pathname]),
     presignGet: (pathname) => refuse(BLOB_STORE_OPERATION.PRESIGN_GET, [pathname]),
@@ -244,6 +261,51 @@ function vercelBlobStore(storeId: string): BlobStoreValues {
         if (found === null || found.statusCode !== 200) return Option.none();
 
         return Option.some(new Uint8Array(await new Response(found.stream).arrayBuffer()));
+      }),
+
+    getLatest: (pathname) =>
+      call(BLOB_STORE_OPERATION.GET, [pathname], async (abortSignal) => {
+        const standing = await head(pathname, { storeId, abortSignal }).catch((cause) => {
+          if (cause instanceof BlobNotFoundError) return undefined;
+          throw cause;
+        });
+
+        if (standing === undefined) return Option.none();
+
+        const found = await get(pathname, {
+          access: ACCESS,
+          storeId,
+          abortSignal,
+          useCache: false,
+        });
+
+        if (found === null || found.statusCode !== 200) return Option.none();
+
+        return Option.some({
+          bytes: new Uint8Array(await new Response(found.stream).arrayBuffer()),
+          etag: standing.etag,
+        });
+      }),
+
+    putIfUnchanged: (pathname, bytes, contentType, over) =>
+      call(BLOB_STORE_OPERATION.PUT, [pathname], async (abortSignal) => {
+        const condition = Option.match(over, {
+          onNone: () => ({ allowOverwrite: false }),
+          onSome: (etag) => ({ ifMatch: etag }),
+        });
+
+        try {
+          const written = await put(
+            pathname,
+            Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength),
+            { access: ACCESS, contentType, storeId, abortSignal, ...condition },
+          );
+
+          return Option.some(written.etag);
+        } catch (cause) {
+          if (cause instanceof BlobPreconditionFailedError) return Option.none();
+          throw cause;
+        }
       }),
 
     stream: (pathname) =>
