@@ -28,7 +28,7 @@ import {
   SandboxUnavailable,
 } from "@repo/sandbox";
 import { ACTIVE_SANDBOX_PROVIDER } from "@repo/sandbox/provider";
-import { DateTime, Duration, Effect, Option, Predicate, Schedule } from "effect";
+import { DateTime, Duration, Effect, Option, Predicate, Ref, Schedule } from "effect";
 import { bookSandboxUsageCheck } from "../billing/usage-queues.js";
 import { afterResponse } from "../http/after-response.js";
 import { AgentImage, type AgentSnapshotSource } from "./coder-host/agent-image.js";
@@ -555,20 +555,21 @@ export const savedSandboxRunning = (
 
 const openedOnce = (
   of: AgentSandboxOf,
+  published: Ref.Ref<boolean>,
 ): Effect.Effect<OpenedAgentSandbox, SandboxError, AgentImage | Sandbox | DatabaseServices> => {
   const { snapshot, savedAs } = of;
 
   if (snapshot === undefined) {
     return Effect.flatMap(AgentImage, (image) =>
-      image.fromBase(of.vcpus)((base) => createdFrom(of, base)),
+      image.fromBase(of.vcpus, published)((base) => createdFrom(of, base)),
     );
   }
 
   return savedAs === undefined ? createdFrom(of, snapshot) : openedFromSaved(of, snapshot, savedAs);
 };
 
-export const openAgentSandbox = (of: AgentSandboxOf) =>
-  openedOnce(of).pipe(
+const openedWhenImageReady = (of: AgentSandboxOf, published: Ref.Ref<boolean>) =>
+  openedOnce(of, published).pipe(
     Effect.retry({
       schedule: Schedule.spaced(IMAGE_RETRY.SPACED),
       times: IMAGE_RETRY.TIMES,
@@ -576,12 +577,20 @@ export const openAgentSandbox = (of: AgentSandboxOf) =>
     }),
   );
 
+export const openAgentSandbox = (of: AgentSandboxOf) =>
+  Effect.flatMap(Ref.make(false), (published) => openedWhenImageReady(of, published));
+
 export const openAgentSandboxPromptly = (of: AgentSandboxOf) =>
-  openedOnce(of).pipe(
-    Effect.tapError((failure) =>
-      Predicate.isTagged(failure, "ImageNotReady")
-        ? afterResponse("an agent's sandbox opened on its image", openAgentSandbox(of))
-        : Effect.void,
+  Effect.flatMap(Ref.make(false), (published) =>
+    openedOnce(of, published).pipe(
+      Effect.tapError((failure) =>
+        Predicate.isTagged(failure, "ImageNotReady")
+          ? afterResponse(
+              "an agent's sandbox opened on its image",
+              openedWhenImageReady(of, published),
+            )
+          : Effect.void,
+      ),
     ),
   );
 
