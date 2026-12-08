@@ -35,6 +35,8 @@ const TRANSCRIPTS_KEPT = 40;
 
 const TURNS_FIRST_DRAWN = 50;
 
+const UNREAD_BELOW = 0;
+
 export type PooledTurn = Omit<AgentTranscriptMessage, "seq"> & {
   readonly seq: number;
   readonly agentId: string;
@@ -205,12 +207,6 @@ function pooledOf(
   );
 }
 
-function highestBelow(held: readonly PooledTurn[], floor: number): number | undefined {
-  const below = held.flatMap((turn) => (turn.seq < floor ? [turn.seq] : []));
-
-  return below.length === 0 ? undefined : Math.max(...below);
-}
-
 function landingOf(
   held: readonly PooledTurn[],
   gaps: readonly MessageGap[],
@@ -219,13 +215,13 @@ function landingOf(
   past: boolean,
 ): Landing {
   const carried = new Set(answered.map((turn) => turn.id));
-  const whole = !past && window < TRANSCRIPT_WINDOW;
+  const full = window >= TRANSCRIPT_WINDOW;
 
-  if (whole) {
+  if (!past && !full) {
     return { gone: held.flatMap((turn) => (carried.has(turn.id) ? [] : [turn.id])), gaps: [] };
   }
 
-  if (answered.length === 0) return { gone: [], gaps };
+  if (!full || answered.length === 0) return { gone: [], gaps };
   const floor = Math.min(...answered.map((turn) => turn.seq));
 
   const gone = past
@@ -233,12 +229,11 @@ function landingOf(
     : held.flatMap((turn) => (turn.seq >= floor && !carried.has(turn.id) ? [turn.id] : []));
 
   const covered = gapsCovered(gaps, floor, Number.POSITIVE_INFINITY);
-  const below = highestBelow(held, floor);
-  const joined = held.some((turn) => turn.seq >= floor);
+  const unchecked = held.some((turn) => turn.seq < floor);
 
   return {
     gone,
-    gaps: joined || below === undefined ? covered : gapAdded(covered, { below, above: floor }),
+    gaps: unchecked ? gapAdded(covered, { below: UNREAD_BELOW, above: floor }) : covered,
   };
 }
 

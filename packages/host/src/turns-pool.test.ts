@@ -151,6 +151,28 @@ it.effect(
     }),
 );
 
+it.effect(
+  "turns kept below a full answer past the cursor are not drawn, since an edit to them could have been missed",
+  () =>
+    Effect.gen(function* () {
+      const read = transcriptRead();
+      read.serve(
+        AGENT,
+        seqs(1, 50).map((seq) => windowRow(AGENT, seq)),
+      );
+      const kept = yield* opened(join(yield* folder, "pool.sqlite"), read);
+      yield* kept.drawnUntil(AGENT, reaches("agent-a-50"));
+
+      read.serve(
+        AGENT,
+        seqs(1, 150).map((seq) => windowRow(AGENT, seq)),
+      );
+
+      assert.deepEqual(yield* kept.drawnUntil(AGENT, reaches("agent-a-150")), ids(AGENT, 51, 150));
+      yield* kept.close;
+    }),
+);
+
 it.effect("a transcript keeps its newest 200 turns, and the device the 40 opened last", () =>
   Effect.gen(function* () {
     const read = transcriptRead();
