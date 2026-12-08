@@ -37,6 +37,8 @@ import {
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import {
   rootOfThreadRead,
+  type SendingKept,
+  sendingUntilDrawn,
   threadGapsOf,
   threadMessagesOf,
   threadRootOf,
@@ -1035,6 +1037,24 @@ type ChatOlderAsk = { readonly agentId: string; readonly before: number };
 
 type ThreadOlderAsk = { readonly agentId: string; readonly root: string; readonly before: number };
 
+const NONE_KEPT: SendingKept<ManagerChatSending> = { kept: new Map(), sending: NONE_SENDING };
+
+function useSendingUntilDrawn(
+  agentId: string,
+  sending: readonly ManagerChatSending[],
+  drawn: ReadonlySet<string>,
+): readonly ManagerChatSending[] {
+  const held = useRef({ agentId, ...NONE_KEPT });
+
+  return useMemo(() => {
+    const was = held.current.agentId === agentId ? held.current.kept : NONE_KEPT.kept;
+    const next = sendingUntilDrawn(was, sending, drawn);
+    held.current = { agentId, ...next };
+
+    return next.sending;
+  }, [agentId, sending, drawn]);
+}
+
 function useManagerChatBox({
   agent,
   control,
@@ -1042,6 +1062,7 @@ function useManagerChatBox({
   onOpenTarget,
   cards,
   thread,
+  drawn,
 }: {
   agent: AgentSummary;
   control: AgentsControl;
@@ -1049,6 +1070,7 @@ function useManagerChatBox({
   onOpenTarget: DelegationDoors["onOpenTarget"];
   cards: DelegationDoors["cards"];
   thread: string | undefined;
+  drawn?: ReadonlySet<string>;
 }) {
   const transcript = useAgentTranscript({
     transcript: useMemo(() => ({ kind: TRANSCRIPT_KIND.AGENT, agentId: agent.id }), [agent.id]),
@@ -1099,7 +1121,20 @@ function useManagerChatBox({
     ? pooledThread.older
     : heldThreadOlder;
 
-  const sending = (threadOnDevice ? pooledThread.chat?.sending : chat?.sending) ?? NONE_SENDING;
+  const landing = (threadOnDevice ? pooledThread.chat?.sending : chat?.sending) ?? NONE_SENDING;
+
+  const drawnKeys = useMemo(
+    () =>
+      drawn ??
+      new Set(
+        withThreadReplies(chat?.messages, threadMessagesOf(threadPage)).map(
+          (message) => message.clientKey,
+        ),
+      ),
+    [drawn, chat?.messages, threadPage],
+  );
+
+  const sending = useSendingUntilDrawn(agent.id, landing, drawnKeys);
   const starter = teammateStarter(agent.startedBy, control.me);
   const approvals = useAgentApprovals({ agent, write: control.onAnswerApproval });
 
@@ -2163,6 +2198,7 @@ export function ManagerThreadBox({
     thread: root,
     onOpenTarget: undefined,
     cards: undefined,
+    drawn: landed,
   });
 
   return (

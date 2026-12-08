@@ -103,3 +103,31 @@ export function heldThreadRootOf(
 
   return messages?.find((message) => message.thread?.asked.includes(messageId) === true)?.id;
 }
+
+export interface SendingKept<Sending> {
+  readonly kept: ReadonlyMap<string, Sending>;
+  readonly sending: readonly Sending[];
+}
+
+export function sendingUntilDrawn<
+  Sending extends { readonly clientKey: string; readonly refused?: unknown },
+>(
+  kept: ReadonlyMap<string, Sending>,
+  sending: readonly Sending[],
+  drawn: ReadonlySet<string>,
+): SendingKept<Sending> {
+  const standing = new Set(sending.map((message) => message.clientKey));
+  const next = new Map<string, Sending>();
+
+  for (const [clientKey, message] of kept) {
+    if (!standing.has(clientKey) && !drawn.has(clientKey)) next.set(clientKey, message);
+  }
+
+  const landing = [...next.values()];
+
+  for (const message of sending) {
+    if (message.refused === undefined) next.set(message.clientKey, message);
+  }
+
+  return { kept: next, sending: landing.length === 0 ? sending : [...landing, ...sending] };
+}
