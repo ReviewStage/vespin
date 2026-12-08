@@ -263,6 +263,19 @@ function lineText(message: AgentTranscriptMessage): string {
     .join("\n");
 }
 
+const lineAsks = new WeakMap<AgentTranscriptMessage, GoalAsk | null>();
+
+function lineAsk(message: AgentTranscriptMessage): GoalAsk | undefined {
+  const held = lineAsks.get(message);
+
+  if (held !== undefined) return held ?? undefined;
+  const ask = goalAskOf(lineText(message));
+
+  lineAsks.set(message, ask ?? null);
+
+  return ask;
+}
+
 const EVERY_CONTROL: ReadonlySet<GoalAsk["kind"]> = new Set([
   GOAL_ASK.PAUSE,
   GOAL_ASK.RESUME,
@@ -275,10 +288,12 @@ const CONTROLS: Record<GoalReach, ReadonlySet<GoalAsk["kind"]>> = {
   [GOAL_REACH.PAUSES]: EVERY_CONTROL,
 };
 
-export function goalControlWords(text: string, reach: GoalReach = GOAL_REACH.PAUSES): boolean {
-  const ask = goalAskOf(text);
-
+function controlAsk(ask: GoalAsk | undefined, reach: GoalReach): boolean {
   return ask !== undefined && CONTROLS[reach].has(ask.kind);
+}
+
+export function goalControlWords(text: string, reach: GoalReach = GOAL_REACH.PAUSES): boolean {
+  return controlAsk(goalAskOf(text), reach);
 }
 
 function goalControlLine(
@@ -295,7 +310,7 @@ function goalControlLine(
       sender === undefined ||
       starterId === undefined ||
       sender === starterId) &&
-    goalControlWords(lineText(message), reach)
+    controlAsk(lineAsk(message), reach)
   );
 }
 
@@ -315,7 +330,7 @@ export function goalControlLines(
 
   for (const [at, message] of messages.entries()) {
     if (message.role !== MESSAGE_ROLE.USER) continue;
-    const ask = goalAskOf(lineText(message));
+    const ask = lineAsk(message);
     const move = ask === undefined ? undefined : CONTROL_MOVES[ask.kind];
 
     const bare = message.parts.every((part) => agentPart(part).kind === AGENT_PART.TEXT);
@@ -372,20 +387,24 @@ export interface GoalRead {
   readonly asked: GoalAsked | undefined;
 }
 
-export function readGoal(
+const goalReads = new WeakMap<
+  readonly AgentTranscriptMessage[],
+  Map<boolean, Map<GoalReach, GoalRead>>
+>();
+
+function goalReadOf(
   messages: readonly AgentTranscriptMessage[],
-  older = false,
-  reach: GoalReach = GOAL_REACH.PAUSES,
+  older: boolean,
+  reach: GoalReach,
 ): GoalRead {
   let goal: AgentGoal | undefined;
   let asked: GoalAsked | undefined;
 
   const seen = (line: AgentTranscriptMessage) => {
     if (!developersLine(line)) return;
-    const text = lineText(line);
+    const ask = lineAsk(line);
 
-    if (goal !== undefined && goalSettled(goal) && !goalControlWords(text, reach)) goal = undefined;
-    const ask = goalAskOf(text);
+    if (goal !== undefined && goalSettled(goal) && !controlAsk(ask, reach)) goal = undefined;
 
     if (ask !== undefined && ask.kind !== GOAL_ASK.NONE && askTaken(ask, reach)) {
       asked = { ask, sentAt: line.sentAt };
@@ -429,6 +448,25 @@ export function readGoal(
   }
 
   return { goal, asked };
+}
+
+export function readGoal(
+  messages: readonly AgentTranscriptMessage[],
+  older = false,
+  reach: GoalReach = GOAL_REACH.PAUSES,
+): GoalRead {
+  const ofOlder = goalReads.get(messages) ?? new Map<boolean, Map<GoalReach, GoalRead>>();
+  const ofReach = ofOlder.get(older) ?? new Map<GoalReach, GoalRead>();
+  const held = ofReach.get(reach);
+
+  if (held !== undefined) return held;
+  const read = goalReadOf(messages, older, reach);
+
+  ofReach.set(reach, read);
+  ofOlder.set(older, ofReach);
+  goalReads.set(messages, ofOlder);
+
+  return read;
 }
 
 export function goalRuns(

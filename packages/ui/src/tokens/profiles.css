@@ -205,6 +205,7 @@
   --ui-focus-ring-inset: calc(-1 * var(--ui-focus-ring-width));
   --ui-focus-ring-reach: calc(var(--ui-focus-ring-width) + var(--ui-focus-ring-offset));
   --ui-focus-ring-room: padding-box var(--ui-focus-ring-reach);
+  --ui-card-shadow-room: padding-box 8px;
 
   --ui-z-menu: 20;
   --ui-z-dialog: 30;
@@ -413,6 +414,7 @@
   --ui-focus-ring-inset: calc(-1 * var(--ui-focus-ring-width));
   --ui-focus-ring-reach: calc(var(--ui-focus-ring-width) + var(--ui-focus-ring-offset));
   --ui-focus-ring-room: padding-box var(--ui-focus-ring-reach);
+  --ui-card-shadow-room: padding-box 8px;
 
   --ui-z-menu: 20;
   --ui-z-dialog: 30;
