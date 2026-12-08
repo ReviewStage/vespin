@@ -320,11 +320,17 @@ interface WordsNode {
   readonly children?: readonly WordsNode[];
 }
 
+interface SourceSpan {
+  readonly start: { readonly offset?: number };
+  readonly end: { readonly offset?: number };
+}
+
 interface MarkdownNode extends WordsNode {
   readonly url?: string;
   readonly alt?: string | null;
   readonly title?: string | null;
   readonly identifier?: string;
+  readonly position?: SourceSpan;
   children?: readonly MarkdownNode[];
   data?: { hName?: string; hProperties?: Record<string, string> };
 }
@@ -482,12 +488,15 @@ function markTaskKeys(node: MarkdownNode): void {
   });
 }
 
-const LINK_SCHEME = /^[a-z][a-z\d+.-]*:(?:\/\/)?/iu;
+function spansAlike(first: SourceSpan | undefined, second: SourceSpan | undefined): boolean {
+  return first?.start.offset === second?.start.offset && first?.end.offset === second?.end.offset;
+}
 
 function isAutolink(node: MarkdownNode): boolean {
+  const words = node.children?.length === 1 ? node.children[0] : undefined;
+
   return (
-    node.type === "link" &&
-    node.url?.replace(LINK_SCHEME, "") === wordsOf(node).replace(LINK_SCHEME, "")
+    node.type === "link" && words?.type === "text" && spansAlike(node.position, words.position)
   );
 }
 
@@ -560,8 +569,8 @@ function remarkPluginsFor(typed: boolean, asDocument: boolean, autolinks: boolea
   return [
     ...TRANSCRIPT_REMARK_STEPS,
     ...(typed ? [remarkBreaks] : []),
-    ...(autolinks ? [] : [unlinkAddressesStep]),
     markTaskKeysStep,
+    ...(autolinks ? [] : [unlinkAddressesStep]),
     asDocument ? markDocumentStep : markLinksStep,
   ];
 }
