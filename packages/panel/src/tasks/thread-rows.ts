@@ -60,7 +60,7 @@ export interface ThreadRows<Ask extends OlderAsk> {
 
 type OlderAsk = OlderAskNamed & { readonly before: number };
 
-function sentAttachments(row: PooledMessage): ManagerChatSending["attachments"] {
+export function sentAttachments(row: PooledMessage): ManagerChatSending["attachments"] {
   const files = row.attachments.flatMap((file) => {
     if (!("url" in file)) return [];
     const at = file.url.indexOf(BASE64_MARK);
