@@ -64,3 +64,16 @@ test("a first read its caller cancels ends the boot ask with the caller's reason
 
   await assert.rejects(first, reason);
 });
+
+test("a first read its caller canceled before asking never takes the boot answer", async () => {
+  const { fetchTakingEarlySession } = await earlySessionOver(async () => new Response(EARLY_BODY));
+  const caller = new AbortController();
+  const reason = new Error("left the page");
+
+  caller.abort(reason);
+
+  await assert.rejects(
+    fetchTakingEarlySession(SESSION_URL, { method: "GET", signal: caller.signal }),
+    reason,
+  );
+});

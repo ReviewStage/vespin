@@ -22,23 +22,16 @@ function fixtureAsked(): boolean {
 function takenSession(input: RequestInfo | URL, init: RequestInit | undefined) {
   const taken = held;
   const method = (init?.method ?? "GET").toUpperCase();
+  const asked = method === "GET" && String(input) === SESSION_URL && !init?.signal?.aborted;
 
-  if (taken === undefined || method !== "GET" || String(input) !== SESSION_URL) return undefined;
+  if (taken === undefined || !asked) return undefined;
   held = undefined;
 
   return taken;
 }
 
 function abortWhen(signal: AbortSignal | null | undefined, taken: HeldSession): void {
-  if (!signal) return;
-
-  if (signal.aborted) {
-    taken.controller.abort(signal.reason);
-
-    return;
-  }
-
-  signal.addEventListener("abort", () => taken.controller.abort(signal.reason), { once: true });
+  signal?.addEventListener("abort", () => taken.controller.abort(signal.reason), { once: true });
 }
 
 export function askSessionEarly(): void {
