@@ -1,0 +1,3 @@
+ALTER TABLE "host_sandbox" ADD COLUMN "sealed_credentials" text;--> statement-breakpoint
+ALTER TABLE "host_sandbox" ALTER COLUMN "organization_id" DROP NOT NULL;--> statement-breakpoint
+ALTER TABLE "host_sandbox" DROP CONSTRAINT "host_sandbox_organization_id_organization_id_fkey", ADD CONSTRAINT "host_sandbox_organization_id_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organization"("id") ON DELETE SET NULL;
