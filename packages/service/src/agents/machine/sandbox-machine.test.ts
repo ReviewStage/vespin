@@ -7,8 +7,8 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import { getTestDB } from "@repo/database/testing";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
+import { temporaryDirectory } from "@repo/runtime/testing";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { temporaryDirectory } from "@repo/wire/testing";
 import { Brand, Effect, Redacted, Result } from "effect";
 import { expect } from "vitest";
 import type { MachineName, MachineRunning } from "./agent-machine.js";
@@ -60,7 +60,27 @@ const INSTALL_SHIM = [
   'cat -- "$from" > "$to" && chmod "$mode" -- "$to"',
 ].join("\n");
 
-const SHIMS = { sudo: SUDO_SHIM, rm: RM_SHIM, install: INSTALL_SHIM };
+const REALPATH_SHIM = [
+  "#!/bin/sh",
+  'for path in "$@"; do :; done',
+  'rest=""',
+  'until [ -d "$path" ]; do rest="/$(basename -- "$path")$rest"; path="$(dirname -- "$path")"; done',
+  'printf "%s%s\\n" "$(cd -- "$path" && pwd -P)" "$rest"',
+].join("\n");
+
+const MV_SHIM = [
+  "#!/bin/sh",
+  '[ "$1" = -fT ] && shift && set -- -f "$@"',
+  'PATH="$REAL_PATH" exec mv "$@"',
+].join("\n");
+
+const SHIMS = {
+  sudo: SUDO_SHIM,
+  rm: RM_SHIM,
+  install: INSTALL_SHIM,
+  realpath: REALPATH_SHIM,
+  mv: MV_SHIM,
+};
 
 const nameOf = Brand.nominal<MachineName>();
 
