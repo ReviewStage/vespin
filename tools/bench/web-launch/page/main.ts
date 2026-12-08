@@ -1,11 +1,11 @@
 import { Effect, Exit, Scope } from "effect";
 import { TestClock } from "effect/testing";
-import { OPFS_DISK } from "../../../../apps/web/src/app/web-kept-collections.js";
+import { earlyDisk, opfsDisk } from "../../../../apps/web/src/app/web-kept-collections.js";
 import { webLocalStore } from "../../../../apps/web/src/app/web-local-store.js";
 import { DEVICE_KEPT_KINDS } from "../../../../packages/host/src/sync-switches.js";
 import { HOUSEKEEPING, housekeepingOf } from "./housekeeping.js";
 import { type Counts, filled, type Relaunched, relaunched } from "./launch.js";
-import { sqlCalls, TIMED_DISK } from "./timed-disk.js";
+import { sqlCalls, TIMED_RAW } from "./timed-disk.js";
 
 const asked = new URLSearchParams(location.search);
 
@@ -15,7 +15,7 @@ const backend = () =>
     keyRange: IDBKeyRange,
     locks: navigator.locks,
     kept: DEVICE_KEPT_KINDS,
-    disk: asked.has("untimed") ? OPFS_DISK : TIMED_DISK,
+    disk: asked.has("untimed") ? opfsDisk(localStorage) : earlyDisk(TIMED_RAW, localStorage),
   });
 
 const fill = Effect.gen(function* () {
@@ -30,17 +30,18 @@ const fill = Effect.gen(function* () {
   return counts;
 });
 
-const relaunch = Scope.make().pipe(
-  Effect.flatMap((scope) =>
-    Scope.provide(scope)(
-      relaunched(
-        backend(),
-        { mark: (name) => performance.mark(name), now: () => performance.now() },
-        housekeepingOf(asked.get("housekeeping")) ?? HOUSEKEEPING.AFTER_LIST,
+const relaunch = (store: ReturnType<typeof backend>) =>
+  Scope.make().pipe(
+    Effect.flatMap((scope) =>
+      Scope.provide(scope)(
+        relaunched(
+          store,
+          { mark: (name) => performance.mark(name), now: () => performance.now() },
+          housekeepingOf(asked.get("housekeeping")) ?? HOUSEKEEPING.AFTER_LIST,
+        ),
       ),
     ),
-  ),
-);
+  );
 
 const launched = (result: Counts | Relaunched) => {
   Object.assign(window, { launched: { result, sql: sqlCalls } });
@@ -51,7 +52,20 @@ const failed = (cause: Error) => {
 };
 
 const go = () => {
-  Effect.runPromise(asked.get("phase") === "fill" ? fill : relaunch).then(launched, failed);
+  if (asked.get("phase") === "fill") {
+    Effect.runPromise(fill).then(launched, failed);
+
+    return;
+  }
+
+  const store = backend();
+
+  setTimeout(
+    () => {
+      Effect.runPromise(relaunch(store)).then(launched, failed);
+    },
+    Number(asked.get("boot") ?? 0),
+  );
 };
 
 Object.assign(window, { launch: go });
