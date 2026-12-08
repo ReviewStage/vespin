@@ -56,18 +56,19 @@ import { type LateCatches, lateAmong } from "../../maintenance/late-catch.js";
 import type { FoundPlace, MachineLifecycle, RecordedRunner } from "../machine/agent-machine.js";
 import { RUNNER_RECORD } from "../machine/agent-machine.js";
 import { deploymentLifecycle } from "../machine/agent-machines.js";
+import { runsOnHostVm } from "../machine/in-sandbox.js";
 import { heldProjection } from "../native-events/native-projection.js";
 import { FAILURE_CHARS } from "../native-events/runner-moments.js";
 import { keptUpIfEnding } from "../sandbox-use.js";
 import { agentLogIds } from "./agent-log.js";
 import { CODER } from "./bounds.js";
 import { holdingRunnerIfFree } from "./runner-lease.js";
-import { hostAwayDetail } from "./status.js";
+import { HOST_VM_AWAY_DETAIL, hostAwayDetail } from "./status.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
 export type ReconciledAgent = Pick<
   Agent,
-  "id" | "userId" | "conversationId" | "machine" | "deviceId"
+  "id" | "userId" | "conversationId" | "machine" | "deviceId" | "sandboxProvider"
 >;
 
 const KEEP_UP_SWEEP = {
@@ -367,7 +368,7 @@ const deviceRunTaken = (
       writer,
       agent.conversationId,
       now,
-      hostAwayDetail(lapse.deviceName),
+      runsOnHostVm(agent) ? HOST_VM_AWAY_DETAIL : hostAwayDetail(lapse.deviceName),
       new Set(turnIds),
     );
 
