@@ -810,14 +810,20 @@ export function useHeldTaskInbox(input: {
       const keptOn = draftsOn;
       requeue(item.id, (was) => [...was, reply]);
 
+      let unheard = false;
+
       void latest.current
         .messageInbox(reply.params)
-        .catch((): AgentInboxMessagedView => UNANSWERED)
+        .catch((): AgentInboxMessagedView => {
+          unheard = true;
+
+          return UNANSWERED;
+        })
         .then((answer) => {
           requeue(item.id, (was) => was.filter((each) => !ours(each)));
 
           if ("failure" in answer) {
-            const kept = unsentNow.current.some((row) => keyOf(row) === reply.params.clientKey);
+            const kept = !unheard;
 
             if (!kept) {
               const went = undeliveredOf(reply, keptOn, {
@@ -956,7 +962,9 @@ export function useHeldTaskInbox(input: {
 
   const onRetryUndelivered = useCallback(
     (item: InboxItem, reply: UndeliveredReply) => {
-      if (filesLost(reply) || reply.startsThread === true || out.current.has(item.id)) return;
+      if (filesLost(reply) || out.current.has(item.id)) return;
+
+      if (fromDevice && reply.startsThread === true) return;
       note(item.id, undefined);
 
       if (!fromDevice) {

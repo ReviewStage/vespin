@@ -755,3 +755,70 @@ test("on a session that draws messages from the device, a refused start the pane
     [],
   );
 });
+
+test("on a session that draws messages from the device, a reply the service refused before the host's row reached the window stays only in the outbox, not again in the draft", async () => {
+  const sent: AgentInboxMessageParams[] = [];
+
+  const inbox = await ownKeptInbox(
+    agentsControl({
+      agentIds: [AGENT],
+      messageInbox: (params) => {
+        sent.push(params);
+
+        return Promise.resolve({ failure: AGENT_CALL_FAILURE.NOT_PERMITTED });
+      },
+    }),
+    [ITEM],
+    [],
+  );
+
+  const drawn = inbox().board.open[0] ?? assert.fail("the kept thread");
+  act(() => inbox().onMessage(drawn, { ...EMPTY_INBOX_DRAFT, note: WORDS }));
+  await settle();
+
+  assert.equal(draftedText, "");
+});
+
+test("with messages drawn from the service, Retry on a thread start the panel saved sends it as it always has", async () => {
+  const sent: AgentInboxMessageParams[] = [];
+
+  undeliveredReplies.set(() => [
+    {
+      key: "f7a8b9c0-0000-4000-8000-000000000046",
+      taskId: null,
+      itemId: ITEM.id,
+      text: "Split this out",
+      attachments: [],
+      files: 0,
+      at: 1_500,
+      why: UNHEARD_UNDELIVERED,
+      failed: { failure: AGENT_CALL_FAILURE.UNANSWERED },
+      startsThread: true,
+    },
+  ]);
+
+  const inbox = await ownKeptInbox(
+    agentsControl({
+      agentIds: [AGENT],
+      messageInbox: (params) => {
+        sent.push(params);
+
+        return new Promise(() => undefined);
+      },
+    }),
+    [ITEM],
+  );
+
+  const drawn = inbox().board.open[0] ?? assert.fail("the kept thread");
+
+  for (const reply of undeliveredRepliesOn(inbox(), drawn)) {
+    act(() => inbox().onRetryUndelivered(drawn, reply));
+  }
+
+  await settle();
+
+  assert.deepEqual(
+    sent.map(({ text }) => text),
+    ["Split this out"],
+  );
+});
