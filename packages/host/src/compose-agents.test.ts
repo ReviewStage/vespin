@@ -59,9 +59,10 @@ import {
   type AppTranscript,
   OWN_TRANSCRIPT,
 } from "./app-state.js";
+import type { AgentsComposer } from "./compose-agents.js";
 import { INBOX_KEEPING, INBOX_THREAD } from "./inbox-collections.js";
 import { INBOX_MESSAGE } from "./inbox-messages.js";
-import { type LocalCopy, localCopy } from "./local-copy.js";
+import { localCopy } from "./local-copy.js";
 import { KEPT_KINDS, LocalDatabaseDriver, openLocalDatabase } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
@@ -1094,9 +1095,12 @@ function keptLaunch(root: string, account = "user-dana") {
   });
 }
 
-function searchedThreads(launch: { readonly local: LocalCopy }, tokens: readonly string[]) {
-  return Effect.promise(async () =>
-    [...(await launch.local.words.threadsSaying(tokens)).keys()].sort(),
+function searchedThreads(
+  launch: { readonly acts: Pick<AgentsComposer["acts"], "AGENTS_INBOX_KEPT_WORDS"> },
+  tokens: readonly string[],
+) {
+  return Effect.map(launch.acts.AGENTS_INBOX_KEPT_WORDS({ tokens }), (answer) =>
+    "failure" in answer ? [] : answer.threads.map(({ threadId }) => threadId).sort(),
   );
 }
 

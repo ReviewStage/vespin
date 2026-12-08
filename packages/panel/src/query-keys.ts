@@ -36,6 +36,7 @@ export const QUERY_ROOT = {
   CODE_COLORING: "code-coloring",
   AGENT_PAGE: "agent-page",
   INBOX_ITEM_HOME: "inbox-item-home",
+  INBOX_KEPT_WORDS: "inbox-kept-words",
   TASK_BY_NUMBER: "task-by-number",
   AGENT_MESSAGES: "agent-messages",
   REPOSITORY_SKILLS: "repository-skills",
