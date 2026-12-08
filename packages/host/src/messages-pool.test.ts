@@ -248,7 +248,7 @@ it.effect(
 );
 
 it.effect(
-  "a hold that names the rows its surface shows draws that many of the newest first, then widens to the whole window",
+  "the hold that opens a draw names the rows it shows first, then the draw widens to the whole window, and a later hold's size neither replaces it nor outlives it",
   () =>
     Effect.gen(function* () {
       const file = join(yield* folder, "pool.sqlite");
@@ -259,11 +259,12 @@ it.effect(
 
       const reopened = yield* scripted(file);
       const told = yield* Queue.unbounded<readonly string[]>();
+      let open = false;
 
       const reads = yield* heldPoolRows({
         pool: reopened.pool,
         messages: reopened.messages,
-        gate: () => true,
+        gate: () => open,
         tell: (held) => {
           // SAFETY: what a message index draws is that kind's rows.
           const rows = held[POOL_KIND.MESSAGE]?.[POOL_INDEX.CHAT]?.[AGENT]?.rows as
@@ -279,14 +280,30 @@ it.effect(
         },
       });
 
-      yield* reads.hold({
-        kind: POOL_KIND.MESSAGE,
-        index: POOL_INDEX.CHAT,
-        value: AGENT,
-        shows: 2,
-      });
+      const chat = { kind: POOL_KIND.MESSAGE, index: POOL_INDEX.CHAT, value: AGENT } as const;
+
+      const [first, later, unsized] = [
+        yield* Scope.make(),
+        yield* Scope.make(),
+        yield* Scope.make(),
+      ];
+
+      yield* Scope.provide(first)(reads.hold({ ...chat, shows: 2 }));
+      yield* Scope.provide(later)(reads.hold({ ...chat, shows: 1 }));
+      yield* Scope.provide(unsized)(reads.hold(chat));
+
+      open = true;
+      yield* reads.open;
 
       assert.deepEqual(yield* Queue.take(told), ["three", "two"]);
+      assert.deepEqual(yield* Queue.take(told), ["three", "two", "one"]);
+
+      yield* Scope.close(first, Exit.void);
+      yield* Scope.close(later, Exit.void);
+      yield* Scope.close(unsized, Exit.void);
+      yield* Queue.clear(told);
+      yield* reads.hold(chat);
+
       assert.deepEqual(yield* Queue.take(told), ["three", "two", "one"]);
       yield* reopened.close;
     }),

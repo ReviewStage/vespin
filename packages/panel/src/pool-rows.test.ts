@@ -112,3 +112,43 @@ test("a thread's messages draw from the pool's rows at the thread's index, readi
     settled: true,
   });
 });
+
+test("a viewport's rows outside what a draw opens with still open the read, rounded up and held to the most, or left to the host's own", async () => {
+  const asked: PoolRowsKey[] = [];
+
+  fakeActPort({
+    [ACT_KIND.POOL_ROWS_FOLLOW]: (key) => {
+      asked.push(key);
+
+      return heldUntilClosed(() => undefined);
+    },
+  });
+  writeAppState(document);
+
+  function Drawing(): null {
+    usePoolRows(POOL_KIND.MESSAGE, POOL_INDEX.CHAT, "manager-none", 0);
+    usePoolRows(POOL_KIND.MESSAGE, POOL_INDEX.CHAT, "manager-fraction", 12.5);
+    usePoolRows(POOL_KIND.MESSAGE, POOL_INDEX.CHAT, "manager-tall", 900);
+
+    return null;
+  }
+
+  root = createRoot(globalThis.document.createElement("div"));
+  await act(async () => {
+    root?.render(
+      withQueryClient(
+        createElement(Fragment, null, createElement(LiveReadSubscription), createElement(Drawing)),
+      ),
+    );
+  });
+  await settleQueries();
+
+  assert.deepEqual(
+    [...new Map(asked.map((key) => [key.value, "shows" in key ? key.shows : undefined]))].sort(),
+    [
+      ["manager-fraction", 13],
+      ["manager-none", undefined],
+      ["manager-tall", 500],
+    ],
+  );
+});

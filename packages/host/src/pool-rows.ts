@@ -28,7 +28,7 @@ export interface PoolKindRows {
 
 export type PoolRow = PoolKindRows[PoolKind];
 
-const POOL_ROWS_SHOWN = { FEWEST: 1, MOST: 500 } as const;
+export const POOL_ROWS_SHOWN = { FEWEST: 1, MOST: 500 } as const;
 
 const inboxThreadKey = Schema.Struct({
   kind: Schema.Literal(POOL_KIND.INBOX_THREAD),
