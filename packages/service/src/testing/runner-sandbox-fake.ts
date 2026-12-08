@@ -87,6 +87,12 @@ export interface FakeCommand {
   recorded?: boolean;
 }
 
+interface FailedStdin {
+  remaining: number;
+  status: number;
+  retryAfter?: number;
+}
+
 interface ReadCommand {
   readonly id: string;
   readonly exitCode: number | null;
@@ -199,7 +205,8 @@ export function runnerSandboxApi() {
     sandboxes.some((each) => !each.deleted && each.status === "running" && mountsIt(each.mounted)),
   );
 
-  const failStdin = { remaining: 0, status: 502 };
+  const failStdin: FailedStdin = { remaining: 0, status: 502 };
+
   const commands: FakeCommand[] = [];
   const uploads: Map<string, string>[] = [];
   const policies: { readonly session: string; readonly policy: unknown }[] = [];
@@ -587,7 +594,12 @@ export function runnerSandboxApi() {
 
         return Response.json(
           { error: { code: "stdin_refused", message: "the command's stdin was refused" } },
-          { status: failStdin.status },
+          {
+            status: failStdin.status,
+            ...(failStdin.retryAfter === undefined
+              ? undefined
+              : { headers: { "Retry-After": String(failStdin.retryAfter) } }),
+          },
         );
       }
 
