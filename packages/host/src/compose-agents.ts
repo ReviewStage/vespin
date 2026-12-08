@@ -145,9 +145,11 @@ import {
   type Refused,
   ROW_GONE,
   type RowKind,
+  rowOf,
   type WriteDeclaration,
   type Written,
 } from "@repo/sync";
+import { createLiveQueryCollection, eq } from "@tanstack/db";
 import {
   Clock,
   Data,
@@ -256,6 +258,7 @@ import {
   inboxSent,
   itemOf,
   type PlacedInboxFields,
+  type PlacedInboxRow,
   placedItem,
   threadItemOf,
 } from "./inbox-collections.js";
@@ -1542,6 +1545,44 @@ function composed(
     );
   };
 
+  const keptThreadRow = (itemId: string) =>
+    Effect.flatMap(dependencies.pool.collection(INBOX_THREAD), (collection) =>
+      Effect.acquireUseRelease(
+        Effect.sync(() =>
+          createLiveQueryCollection({
+            query: (q) =>
+              q.from({ thread: collection }).where(({ thread }) => eq(thread.id, itemId)),
+            startSync: true,
+            gcTime: 0,
+          }),
+        ),
+        (query) =>
+          Effect.promise(async () => {
+            await query.preload();
+            const [found] = query.toArray;
+
+            return found === undefined
+              ? undefined
+              : (dependencies.pool.row(INBOX_THREAD, itemId) ??
+                  rowOf<PlacedInboxRow, object>(found));
+          }),
+        (query) => Effect.promise(() => query.cleanup()),
+      ),
+    );
+
+  const keptThreadNow = (itemId: string) => {
+    const userId = dependencies.accountId();
+
+    if (userId === undefined) return Effect.succeed(olderUnanswered);
+    const held = dependencies.pool.row(INBOX_THREAD, itemId);
+
+    return Effect.map(held === undefined ? keptThreadRow(itemId) : Effect.succeed(held), (row) => {
+      if (dependencies.accountId() !== userId) return olderUnanswered;
+
+      return row === undefined ? {} : { item: threadItemOf(row) };
+    });
+  };
+
   let placeSearches = new Map<InboxSearchPlace, PlaceSearches>();
 
   const stillAsked = (at: InboxSearchPlace, searches: PlaceSearches, query: string) =>
@@ -2424,6 +2465,7 @@ function composed(
       }),
     AGENTS_INBOX_SEARCH: ({ place, query }) => inboxSearch(place, query),
     AGENTS_INBOX_KEPT_WORDS: ({ tokens }) => keptThreadsSaying(tokens),
+    AGENTS_INBOX_KEPT_THREAD: ({ itemId }) => keptThreadNow(itemId),
     AGENTS_INBOX_READ_ALL: declaredEither(keptLean, leanWrites.readAll, wholeWrites.readAll),
     AGENTS_INBOX_ATTACHMENT: ({ itemId, attachmentId, playable = PLAYABLE_VIDEO_TYPE.WEBM }) =>
       keptAsked(
