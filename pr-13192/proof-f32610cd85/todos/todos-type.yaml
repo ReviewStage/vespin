@@ -1,0 +1,24 @@
+appId: dev.vespin.ios
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: "inbox"
+      agent: "${AGENT}"
+- extendedWaitUntil:
+    visible: "Here's what's left on invites."
+    timeout: 60000
+- assertVisible: "Working…"
+- tapOn: "Send a follow-up"
+- inputText: "The breathing mark sits beside this line while I type."
+- assertVisible:
+    text: "The breathing mark sits beside this line while I type\\."
+    childOf:
+      id: "composer-field"
+- copyTextFrom:
+    text: "The breathing mark sits beside this line while I type\\."
+    childOf:
+      id: "composer-field"
+- assertTrue: ${maestro.copiedText == "The breathing mark sits beside this line while I type."}
+- assertVisible: "Working…"
+- takeScreenshot: todos-typed
