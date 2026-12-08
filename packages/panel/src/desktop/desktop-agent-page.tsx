@@ -637,30 +637,20 @@ function OwnAgentPage({
     openPanelTab(pageTab(page), at),
   );
 
-  const openHere = useMemo(
-    () =>
-      openPullRequestsHere(
-        {
-          kind: HERE.TASK,
-          taskId: undefined,
-          agentId: agent.id,
-          workspaceId,
-          repository,
-          agentIds: agents.agentIds,
-          heldIds: agents.heldIds,
-        },
-        openPullRequest,
-        openPageBeside,
-      ),
-    [
-      agent.id,
-      workspaceId,
-      repository,
-      agents.agentIds,
-      agents.heldIds,
+  const openHere = useSteadyDoor(
+    openPullRequestsHere(
+      {
+        kind: HERE.TASK,
+        taskId: undefined,
+        agentId: agent.id,
+        workspaceId,
+        repository,
+        agentIds: agents.agentIds,
+        heldIds: agents.heldIds,
+      },
       openPullRequest,
       openPageBeside,
-    ],
+    ),
   );
 
   const ids = useId();

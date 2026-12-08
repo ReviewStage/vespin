@@ -12,7 +12,8 @@ import {
 } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { act, createElement } from "react";
+import type { AppStateSnapshot } from "@repo/host/app-state";
+import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, test, vi } from "vitest";
 import { fakeActPort } from "../testing/app-bridge.js";
@@ -120,5 +121,61 @@ test("a search over the Inbox kept on the device scores a thread by the words it
       whole: wordsOf(inboxRowOf(WHOLE)).includes("A pager retry waits."),
     },
     { asked: [{ tokens: ["pager"] }], kept: ["Alerts wired", "pager"], whole: true },
+  );
+});
+
+test("every open search over the Inbox kept on the device asks once again when the device's kept words move, though no kept thread did", async () => {
+  const asked: AgentInboxKeptWordsParams[] = [];
+  let saying: readonly { readonly threadId: string; readonly said: readonly string[] }[] = [];
+
+  fakeActPort({
+    [ACT_KIND.AGENTS_INBOX_KEPT_WORDS]: (params) => {
+      asked.push(params);
+
+      return Promise.resolve({
+        threads: saying.map((each) => ({ ...each, said: [...each.said] })),
+      });
+    },
+  });
+
+  const keptMoved = (moved: number): AppStateSnapshot => ({
+    ...signedInAs(ACCOUNT),
+    [LIVE_READ.INBOX_ITEMS]: { rows: { [INBOX_SCOPE_KIND.TASK]: {} }, stored: true },
+    inboxWordsMoved: moved,
+  });
+
+  writeAppState(keptMoved(0));
+  const drawn: (KeptSearchWords | undefined)[][] = [[], []];
+
+  function Searching({ at }: { readonly at: number }): null {
+    drawn[at]?.push(useKeptSearchWords("pager", true));
+
+    return null;
+  }
+
+  root = createRoot(globalThis.document.createElement("div"));
+  await act(async () => {
+    root?.render(
+      withQueryClient(
+        createElement(
+          Fragment,
+          null,
+          createElement(Searching, { at: 0 }),
+          createElement(Searching, { at: 1 }),
+        ),
+      ),
+    );
+  });
+  await settleQueries();
+
+  saying = [{ threadId: KEPT.id, said: ["pager"] }];
+  await act(async () => {
+    writeAppState(keptMoved(1));
+  });
+  await settleQueries();
+
+  assert.deepEqual(
+    { asked: asked.length, kept: drawn.map((each) => each.at(-1)?.get(KEPT.id)) },
+    { asked: 2, kept: [["pager"], ["pager"]] },
   );
 });

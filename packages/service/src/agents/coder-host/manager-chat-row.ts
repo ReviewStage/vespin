@@ -40,7 +40,7 @@ export type ManagerSaid =
 
 const TURN_MESSAGES = 100;
 
-const runningTurnOf = (manager: Agent) =>
+export const runningTurnOf = (manager: Agent) =>
   Effect.map(latestTurnsOf(manager.userId, [manager.conversationId]), (turns) => {
     const turn = turns.get(manager.conversationId);
 

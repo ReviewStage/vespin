@@ -1,3 +1,4 @@
+import { type PagePlace, pagePlaceId } from "@repo/features/page-wire";
 import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
@@ -84,6 +85,7 @@ type FindPage = (typeof FIND_PAGE)[keyof typeof FIND_PAGE];
 
 export type FindSubject =
   | { readonly task: string; readonly tab: StripTab }
+  | { readonly place: PagePlace; readonly tab: StripTab }
   | { readonly agent: string }
   | { readonly page: FindPage; readonly at?: string | undefined };
 
@@ -139,6 +141,10 @@ const NO_TALLY: FindTally = { count: 0, at: -1 };
 
 function sameSubject(a: FindSubject, b: FindSubject): boolean {
   if ("task" in a) return "task" in b && a.task === b.task && sameTab(a.tab, b.tab);
+
+  if ("place" in a) {
+    return "place" in b && pagePlaceId(a.place) === pagePlaceId(b.place) && sameTab(a.tab, b.tab);
+  }
 
   if ("agent" in a) return "agent" in b && a.agent === b.agent;
 

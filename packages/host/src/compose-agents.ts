@@ -341,6 +341,7 @@ import {
   transcriptFollows,
   windowsPage,
 } from "./transcript-follow.js";
+import type { TurnsPool } from "./turns-pool.js";
 import { sentUntilAnswered } from "./unanswered-resend.js";
 import type { WindowFocus } from "./window-focus.js";
 
@@ -461,6 +462,8 @@ export interface AgentsDependencies extends AccountGateDependencies {
   pullRequestListings?: Effect.Effect<Stream.Stream<PullRequestListing>, never, Scope.Scope>;
   pool: EntityPool;
   messagesOn?: () => boolean;
+  turns?: TurnsPool;
+  turnsOn?: () => boolean;
   agentListed?: (
     agentId: string,
   ) => (AgentSummary & { readonly workspaceId?: string | undefined }) | undefined;
@@ -610,6 +613,12 @@ export function composeAgents(
         onSome: (stalls) => Effect.provideService(follow, PlatformLoopStalls, stalls),
       });
 
+    const turnsOn = () =>
+      dependencies.turnsOn?.() === true && dependencies.accountId() !== undefined;
+
+    const turnsForgotten = (agentId: string) =>
+      dependencies.turns?.forgetAgent(agentId) ?? Effect.void;
+
     const transcripts = yield* transcriptFollows({
       seal: (key, poll, userId, after, cursor) =>
         asked(
@@ -625,6 +634,9 @@ export function composeAgents(
           ),
         ),
       accountId: dependencies.accountId,
+      landed: (key, window) =>
+        turnsOn() ? (dependencies.turns?.landed(key, window) ?? Effect.void) : Effect.void,
+      refused: (key) => turnsForgotten(key.agentId),
     });
 
     const gate = gateOf(dependencies);
@@ -1792,6 +1804,7 @@ function composed(
 
         if (!("deleted" in answer)) return { refused: answer };
         yield* kept.forget(keptOfAgent(agentId));
+        yield* dependencies.turns?.forgetAgent(agentId) ?? Effect.void;
         yield* transcriptSlice.forget(new TranscriptKey({ agentId, callId: undefined }));
         yield* managerChats.forget(agentId);
         yield* shownAgents.forget(agentId, agentGoneFacts(undefined));
