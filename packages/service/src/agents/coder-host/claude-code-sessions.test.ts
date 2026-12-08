@@ -60,7 +60,7 @@ import {
   Schema,
 } from "effect";
 import type { HttpClient } from "effect/http";
-import { MESSAGE_AUTHOR, TURN_STATUS } from "../../core.js";
+import { MESSAGE_AUTHOR, TURN_FAILURE, TURN_STATUS } from "../../core.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { FIXTURE_BASE_SNAPSHOT, fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import {
@@ -814,6 +814,10 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.equal(
           yield* newestFailureDetail(agent),
           `${REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE} the sandbox's cmd was unavailable: Error: Status code 400 is not ok: the command's start was refused`,
+        );
+        assert.equal(
+          (yield* latestTurnsOfReached([agent.conversationId])).get(agent.conversationId)?.failure,
+          TURN_FAILURE.SANDBOX,
         );
       }),
   );
