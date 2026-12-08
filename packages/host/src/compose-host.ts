@@ -1216,10 +1216,10 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         stand,
       );
 
-      const running = yield* FiberSet.run(openings, opens);
-
-      const exit = yield* Fiber.await(running).pipe(
-        Effect.onInterrupt(() => Fiber.interrupt(running)),
+      const exit = yield* Effect.uninterruptibleMask((restore) =>
+        Effect.flatMap(FiberSet.run(openings, opens), (running) =>
+          restore(Fiber.await(running)).pipe(Effect.onInterrupt(() => Fiber.interrupt(running))),
+        ),
       );
 
       if (Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause)) yield* exit;
