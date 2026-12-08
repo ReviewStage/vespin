@@ -4,11 +4,16 @@ import {
   linkOf,
   pullRequestAddressOf,
 } from "@repo/features/link-grammar";
+import { GLYPH_INK, GlyphSlot, TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "@repo/ui";
+import { CornerDownRightIcon, ICON_SIZE } from "@repo/ui/icons";
+import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { Fragment, type ReactNode } from "react";
-import { linkChip } from "./mention-chip.js";
+import { linkChip, type MentionDoors } from "./mention-chip.js";
 import { MADE_KIND, type MadeThing } from "./message-made-model.js";
 import { useMentionDoors } from "./task-mentions.js";
 import { useWorkspaceStepOf, type WorkspaceStepOf } from "./workspace-step.js";
+
+const MADE_LEAD_WORDS = "Started";
 
 interface MadeLink {
   readonly href: string;
@@ -53,20 +58,37 @@ function thingKey(thing: MadeThing): string {
   }
 }
 
+function madeChips(
+  made: readonly MadeThing[],
+  stepOf: WorkspaceStepOf,
+  doors: MentionDoors,
+): readonly ReactNode[] {
+  return made.flatMap((thing) => {
+    const link = madeLink(thing, stepOf);
+    const chip = link === undefined ? undefined : linkChip(link.href, link.words, doors);
+
+    return chip === undefined ? [] : [<Fragment key={thingKey(thing)}>{chip}</Fragment>];
+  });
+}
+
 export function MessageMadeChips({ made }: { made: readonly MadeThing[] | undefined }): ReactNode {
   const doors = useMentionDoors();
   const stepOf = useWorkspaceStepOf();
+  const chips = made === undefined ? [] : madeChips(made, stepOf, doors);
 
-  if (made === undefined || made.length === 0) return null;
+  if (chips.length === 0) return null;
 
   return (
-    <div className="flex flex-wrap items-center gap-tight-gap" data-message-made="">
-      {made.map((thing) => {
-        const link = madeLink(thing, stepOf);
-        const chip = link === undefined ? undefined : linkChip(link.href, link.words, doors);
-
-        return <Fragment key={thingKey(thing)}>{chip}</Fragment>;
-      })}
+    <div className="flex min-w-0 items-start gap-ui-4" data-message-made="">
+      <GlyphSlot ink={GLYPH_INK.MUTED} size={ICON_SIZE.SMALL} line>
+        <CornerDownRightIcon />
+      </GlyphSlot>
+      <div className="flex min-w-0 flex-wrap items-center gap-tight-gap">
+        <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+          <ReplayUnmask>{MADE_LEAD_WORDS}</ReplayUnmask>
+        </Text>
+        {chips}
+      </div>
     </div>
   );
 }
