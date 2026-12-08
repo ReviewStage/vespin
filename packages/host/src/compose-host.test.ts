@@ -778,7 +778,11 @@ describe("the account's local database", () => {
     Effect.scoped(
       Effect.gen(function* () {
         const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
-        const service = recordingHttpClient(answered(SERVICE.WRITTEN));
+
+        const service = recordingHttpClient(
+          answered({ renamed: SERVICE.WRITTEN, experiments: {} }),
+        );
+
         const workspacesLaid = yield* heldOpen;
 
         const launched = yield* tab(

@@ -1298,7 +1298,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         keptOpenedAt = undefined;
         yield* outboxBegun;
         yield* keeping.departed;
-        yield* FiberSet.clear(keptOpenings);
+        yield* openingsStopped;
 
         if (local !== undefined) yield* local.closed;
         yield* pool.letGoQueued;
