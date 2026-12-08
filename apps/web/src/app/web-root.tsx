@@ -8,6 +8,13 @@ import { installAppPlatform } from "@repo/panel/app-platform";
 import { installShownFailureReporter } from "@repo/panel/failure-report";
 import { PanelRoot } from "@repo/panel/panel-root";
 import { createPanelRouter, PanelRouterProvider } from "@repo/panel/panel-router";
+import {
+  endWindowSpanOnFirstDraw,
+  installPanelSpanRecorder,
+  leaveWindowSpan,
+  markWindowStart,
+  PANEL_SPAN,
+} from "@repo/panel/panel-spans";
 import { queryClient } from "@repo/panel/query-client";
 import { installSendTracer } from "@repo/panel/send-traces";
 import { installSurfaceOpenRecorder } from "@repo/panel/surface-open-span";
@@ -44,9 +51,43 @@ function reloadTab(): void {
   location.reload();
 }
 
+function leaveWindowSpans(): void {
+  leaveWindowSpan(PANEL_SPAN.WINDOW_FIRST_PAINT);
+  leaveWindowSpan(PANEL_SPAN.WINDOW_FIRST_USABLE);
+}
+
 function reportCaught(cause: unknown): void {
+  leaveWindowSpans();
   console.error("The tab's panel failed to render.", cause);
   reportError(cause);
+}
+
+function hiddenSinceNavigation(): boolean {
+  return (
+    document.visibilityState !== "visible" ||
+    performance.getEntriesByType("visibility-state").some((entry) => entry.name === "hidden")
+  );
+}
+
+function timeTabFromNavigation(): () => void {
+  if (hiddenSinceNavigation()) {
+    leaveWindowSpans();
+
+    return () => undefined;
+  }
+
+  markWindowStart(Date.now() - performance.now());
+
+  const leftWhenHidden = () => {
+    if (document.visibilityState === "hidden") leaveWindowSpans();
+  };
+
+  document.addEventListener("visibilitychange", leftWhenHidden);
+
+  return () => {
+    document.removeEventListener("visibilitychange", leftWhenHidden);
+    leaveWindowSpans();
+  };
 }
 
 export interface WebApp {
@@ -79,7 +120,12 @@ export async function mountWebApp(
       sentry.errorReporting,
     ),
   );
-  const installed: (() => void)[] = [() => tabHistory.destroy()];
+
+  const installed: (() => void)[] = [
+    () => tabHistory.destroy(),
+    timeTabFromNavigation(),
+    installPanelSpanRecorder(sentry.recordSpan),
+  ];
 
   const uninstall = () => {
     for (const undo of installed.splice(0).reverse()) undo();
@@ -116,6 +162,7 @@ export async function mountWebApp(
   }
 
   liftBootFrame(rootElement);
+  endWindowSpanOnFirstDraw(rootElement, PANEL_SPAN.WINDOW_FIRST_PAINT);
   const router = createPanelRouter(tabHistory, queryClient);
   const root = createRoot(rootElement, { onCaughtError: reportCaught });
   root.render(
