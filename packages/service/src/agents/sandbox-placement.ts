@@ -6,6 +6,7 @@ import {
   sessionSandboxProviderOf,
 } from "@repo/database/models/agent-sandbox-placement";
 import { sessionAgentOf } from "@repo/database/models/agent-session-sandboxes";
+import { hostMachineOf } from "@repo/database/models/host-sandboxes";
 import { readWorkspaceSandboxProvider } from "@repo/database/models/workspace-sandbox-provider-store";
 import {
   SANDBOX_PLACEMENT,
@@ -16,13 +17,14 @@ import {
   type SandboxService,
   SandboxUnavailable,
 } from "@repo/sandbox";
-import type { SandboxProviderKey } from "@repo/wire";
+import { SANDBOX_PROVIDER, type SandboxProviderKey } from "@repo/wire";
 import { Effect, Option } from "effect";
 
 const PLACEMENT = {
   UNREAD: "the agent's sandbox placement could not be read",
   UNKNOWN: "the agent is placed on a sandbox provider this deployment does not know",
   ON_DEVICE: "the agent runs on a device, which places no cloud sandbox",
+  MACHINE_GONE: "the agent's machine is gone",
 } as const;
 
 function unavailable(detail: string, retryable: boolean): SandboxUnavailable {
@@ -68,6 +70,25 @@ const cloudPlacement = (agentId: string, site: AgentSandboxSite) =>
     } satisfies SandboxPlacement;
   });
 
+const devicePlacement = (site: AgentSandboxSite) =>
+  Effect.gen(function* () {
+    if (site.provider !== SANDBOX_PROVIDER.HOST || site.deviceId === null) {
+      return yield* unavailable(PLACEMENT.ON_DEVICE, false);
+    }
+
+    const machine = yield* storeRead(hostMachineOf(site.userId, site.deviceId));
+
+    if (Option.isNone(machine)) return yield* unavailable(PLACEMENT.MACHINE_GONE, false);
+
+    return {
+      kind: SANDBOX_PLACEMENT.DEVICE,
+      provider: site.provider,
+      userId: site.userId,
+      deviceId: site.deviceId,
+      arch: machine.value.arch,
+    } satisfies SandboxPlacement;
+  });
+
 export const agentSandboxPlacement = (
   agentId: string,
 ): Effect.Effect<SandboxPlacement, SandboxUnavailable, DatabaseServices | SandboxRegistry> =>
@@ -76,7 +97,7 @@ export const agentSandboxPlacement = (
 
     if (Option.isNone(site)) return yield* unavailable(PLACEMENT.UNREAD, false);
 
-    if (site.value.onDevice) return yield* unavailable(PLACEMENT.ON_DEVICE, false);
+    if (site.value.onDevice) return yield* devicePlacement(site.value);
 
     return yield* cloudPlacement(agentId, site.value);
   });

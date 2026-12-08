@@ -11,7 +11,7 @@ import {
   type SandboxRequest,
 } from "@repo/features/sandbox-request-wire";
 import { eq } from "drizzle-orm";
-import { Effect, Option, Redacted, Result } from "effect";
+import { Duration, Effect, Option, Redacted, Result } from "effect";
 import { Database } from "../../core/query.js";
 import { sandboxRequest } from "../../schemas/device-agent.js";
 import { DEVICE_LAYOUT, getTestDB, openAccounts } from "../../testing/index.js";
@@ -20,6 +20,7 @@ import { parseKeyRing } from "../provider-key-seal.js";
 import {
   answerSandboxRequest,
   claimSandboxRequest,
+  pruneSandboxRequests,
   queueSandboxRequest,
   sandboxRequestsWaiting,
   takeSandboxRequestOutcome,
@@ -225,6 +226,18 @@ const openDevice = (userId: string) =>
     return deviceId;
   });
 
+const storedArgs = (id: string) =>
+  Effect.gen(function* () {
+    const db = yield* Database;
+
+    const [row] = yield* db
+      .select({ args: sandboxRequest.sealedArgs })
+      .from(sandboxRequest)
+      .where(eq(sandboxRequest.id, id));
+
+    return row?.args;
+  });
+
 const storedColumns = (id: string) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -260,6 +273,7 @@ it.layer(getTestDB())("the sandbox request store", (it) => {
         const outcome = { outcome: SANDBOX_OUTCOME.DONE, answer } as const;
         assert.ok(Option.isSome(yield* answerSandboxRequest(ring, owner, deviceId, id, outcome)));
         const stored = yield* storedColumns(id);
+        assert.equal(yield* storedArgs(id), "", "the answer blanks the request's sealed args");
 
         for (const plain of [JSON.stringify(wireArgs), JSON.stringify(answer)]) {
           assert.ok(!stored.includes(plain), `the row holds ${plain} in the clear`);
@@ -315,5 +329,34 @@ it.layer(getTestDB())("the sandbox request store", (it) => {
         yield* withdrawExpiredSandboxRequests(owner, LATER);
         assert.deepEqual(yield* sandboxRequestsWaiting(owner, deviceId), [], "its own expiry");
       }),
+  );
+
+  it.effect("the sweep reaps every account's request once it has stood past its hour", () =>
+    Effect.gen(function* () {
+      const { owner, other } = yield* openAccounts;
+      const ownDevice = yield* openDevice(owner);
+      const theirDevice = yield* openDevice(other);
+      const request = { kind: SANDBOX_REQUEST_KIND.START, args: {} } as const;
+
+      for (const [userId, deviceId] of [
+        [owner, ownDevice],
+        [other, theirDevice],
+      ] as const) {
+        yield* queueSandboxRequest(ring, userId, {
+          id: randomUUID(),
+          deviceId,
+          sandboxName: "agent-1",
+          request,
+        });
+      }
+
+      yield* pruneSandboxRequests(Duration.toMillis(Duration.minutes(59)));
+      assert.equal((yield* sandboxRequestsWaiting(owner, ownDevice)).length, 1);
+      assert.equal((yield* sandboxRequestsWaiting(other, theirDevice)).length, 1);
+
+      assert.ok((yield* pruneSandboxRequests(Duration.toMillis(Duration.minutes(61)))) >= 2);
+      assert.deepEqual(yield* sandboxRequestsWaiting(owner, ownDevice), []);
+      assert.deepEqual(yield* sandboxRequestsWaiting(other, theirDevice), []);
+    }),
   );
 });

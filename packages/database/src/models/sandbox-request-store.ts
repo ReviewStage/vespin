@@ -10,7 +10,7 @@ import {
   sandboxRequestSchema,
 } from "@repo/features/sandbox-request-wire";
 import { and, asc, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
-import { DateTime, Effect, Option, Redacted, Result, Schema } from "effect";
+import { DateTime, Duration, Effect, Option, Redacted, Result, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { device } from "../schemas/device.js";
@@ -25,6 +25,8 @@ import {
 } from "./provider-key-seal.js";
 
 type SandboxRequestEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
+
+const SANDBOX_REQUEST_STANDS = Duration.hours(1);
 
 const KindSchema = Schema.Literals(SANDBOX_REQUEST_KINDS);
 
@@ -159,7 +161,7 @@ const writeOutcome = SqlSchema.findAll({
     Database.use((db) =>
       db
         .update(sandboxRequest)
-        .set({ answeredAt: now, sealedOutcome })
+        .set({ answeredAt: now, sealedOutcome, sealedArgs: "" })
         .where(
           and(
             eq(sandboxRequest.id, id),
@@ -219,6 +221,18 @@ const deleteExpired = SqlSchema.void({
       db
         .delete(sandboxRequest)
         .where(and(eq(sandboxRequest.userId, userId), lt(sandboxRequest.createdAt, before))),
+    ),
+});
+
+const deleteStale = SqlSchema.findAll({
+  Request: Schema.Struct({ before: Schema.Date }),
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ before }) =>
+    Database.use((db) =>
+      db
+        .delete(sandboxRequest)
+        .where(lt(sandboxRequest.createdAt, before))
+        .returning({ id: sandboxRequest.id }),
     ),
 });
 
@@ -345,4 +359,10 @@ export function withdrawExpiredSandboxRequests(
   before: Date,
 ): SandboxRequestEffect<void> {
   return deleteExpired({ userId, before });
+}
+
+export function pruneSandboxRequests(now: number): SandboxRequestEffect<number> {
+  const before = new Date(now - Duration.toMillis(SANDBOX_REQUEST_STANDS));
+
+  return Effect.map(deleteStale({ before }), (rows) => rows.length);
 }

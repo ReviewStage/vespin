@@ -11,6 +11,8 @@ type PlacementEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
 const SiteRowSchema = Schema.Struct({
   organizationId: Schema.String,
+  userId: Schema.String,
+  deviceId: Schema.NullOr(Schema.String),
   machine: Schema.String,
   provider: StoredSandboxProviderSchema,
 });
@@ -23,6 +25,8 @@ const findSite = SqlSchema.findOneOption({
       db
         .select({
           organizationId: agentTable.organizationId,
+          userId: agentTable.userId,
+          deviceId: agentTable.deviceId,
           machine: agentTable.machine,
           provider: agentTable.sandboxProvider,
         })
@@ -60,6 +64,8 @@ const findSessionProvider = SqlSchema.findOneOption({
 
 export interface AgentSandboxSite {
   readonly organizationId: string;
+  readonly userId: string;
+  readonly deviceId: string | null;
   readonly onDevice: boolean;
   readonly provider: SandboxProviderKey | null;
 }
@@ -71,6 +77,8 @@ export function agentSandboxSiteOf(
     findSite(agentId),
     Option.map((row) => ({
       organizationId: row.organizationId,
+      userId: row.userId,
+      deviceId: row.deviceId,
       onDevice: row.machine === AGENT_MACHINE.DEVICE,
       provider: row.provider,
     })),

@@ -1,4 +1,5 @@
 import { pruneMachineAsks } from "@repo/database/models/machine-command-ask-store";
+import { pruneSandboxRequests } from "@repo/database/models/sandbox-request-store";
 import { pruneSyncLog } from "@repo/database/models/sync-log";
 import { causeKind } from "@repo/runtime/effect";
 import type { SandboxRegistry } from "@repo/sandbox";
@@ -73,6 +74,7 @@ const RECONCILE_STEPS: readonly ReconcileStep[] = [
     caught: (now) => Effect.map(releaseUnusedSandboxes(now), (swept) => swept.published),
   },
   { name: "pruneMachineAsks", caught: pruneMachineAsks },
+  { name: "pruneSandboxRequests", caught: pruneSandboxRequests },
 ];
 
 const STEP_BUDGET = Duration.seconds(

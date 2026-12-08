@@ -74,6 +74,8 @@ import type { SandboxRegistry } from "@repo/sandbox";
 import { EXPERIMENT, experimentOn, newAgentServersOffFrom } from "@repo/settings";
 import {
   MESSAGE_CHANNEL,
+  SANDBOX_PROVIDER,
+  type SandboxProviderKey,
   type SlackLineMetadata,
   START_LINE_BRIEF,
   type SuggestedBy,
@@ -112,6 +114,7 @@ import {
   providerModelOf,
   validateModelChoice,
 } from "../../providers/model-catalog.js";
+import { runsInSandbox, type SandboxedAgent } from "../machine/in-sandbox.js";
 import { mentionedServers } from "../mentioned-context.js";
 import { readMentioned } from "../mentioned-reads.js";
 import {
@@ -120,6 +123,7 @@ import {
   SESSION_SEND_OUTCOME,
   type TypedTurn,
 } from "../sessions/agent-sessions.js";
+import { experimentOnIn } from "../workspace-experiment-on.js";
 import { agentFailureSaid, agentLogIds } from "./agent-log.js";
 import {
   type AccountKeyRows,
@@ -127,6 +131,7 @@ import {
   accountFastOffer,
   agentMachineChoice,
   agentRuntimeChoice,
+  deviceRunsVms,
   LocalAgentRefused,
   localAgentRuntimeChoice,
   markedUnconnected,
@@ -571,9 +576,9 @@ function startRuntimeOf(
   userId: string,
   model: string,
   keys: AccountKeyRows,
-  machine: AgentMachineKind,
+  asked: SandboxedAgent,
 ) {
-  if (machine === AGENT_MACHINE.DEVICE) return localAgentRuntimeChoice(model);
+  if (!runsInSandbox(asked)) return localAgentRuntimeChoice(model);
 
   return Effect.catch(agentRuntimeChoice(userId, model, keys), (failure) =>
     failure instanceof AgentCredentialMissing
@@ -587,6 +592,7 @@ function startMachineOf(
   asked: {
     readonly machine?: AgentMachineKind | undefined;
     readonly deviceId?: string | undefined;
+    readonly sandboxProvider?: SandboxProviderKey | null | undefined;
   },
   runtime: NativeRuntime,
   inRepository: boolean,
@@ -653,7 +659,11 @@ function openingOf(
 }
 
 interface StartMachine {
-  readonly asked: { readonly machine: AgentMachineKind; readonly deviceId?: string | undefined };
+  readonly asked: {
+    readonly machine: AgentMachineKind;
+    readonly deviceId?: string | undefined;
+    readonly sandboxProvider: SandboxProviderKey | null;
+  };
 }
 
 interface PlaceRead {
@@ -661,7 +671,20 @@ interface PlaceRead {
   readonly deviceId?: string | null | undefined;
 }
 
-const IN_THE_CLOUD: StartMachine = { asked: { machine: AGENT_MACHINE.VERCEL } };
+const IN_THE_CLOUD: StartMachine = {
+  asked: { machine: AGENT_MACHINE.VERCEL, sandboxProvider: null },
+};
+
+const deviceSandboxOf = Effect.fnUntraced(function* (
+  userId: string,
+  workspaceId: string,
+  deviceId: string,
+): Effect.fn.Return<SandboxProviderKey | null, HostedRefusal, DatabaseServices> {
+  if (!(yield* experimentOnIn(workspaceId, EXPERIMENT.HOST_VMS))) return null;
+  const runsVms = yield* hostedStoreOrUnavailable(deviceRunsVms(userId, deviceId));
+
+  return runsVms ? SANDBOX_PROVIDER.HOST : null;
+});
 
 const defaultPlaceOf = Effect.fnUntraced(function* (
   userId: string,
@@ -686,6 +709,7 @@ const machineOfStart = Effect.fnUntraced(function* (
   ask: Pick<StartAsk, "runsOn" | "automationOrigin">,
   source: Agent | undefined,
   task: Task | undefined,
+  workspaceId: string,
 ): Effect.fn.Return<StartMachine, HostedRefusal, DatabaseServices> {
   const place: PlaceRead =
     ask.runsOn ??
@@ -699,7 +723,13 @@ const machineOfStart = Effect.fnUntraced(function* (
 
   if (paused && ask.runsOn === undefined && source === undefined) return IN_THE_CLOUD;
 
-  return { asked: { machine: AGENT_MACHINE.DEVICE, deviceId } };
+  return {
+    asked: {
+      machine: AGENT_MACHINE.DEVICE,
+      deviceId,
+      sandboxProvider: yield* deviceSandboxOf(userId, workspaceId, deviceId),
+    },
+  };
 });
 
 const ownDeviceOf = Effect.fnUntraced(function* (
@@ -908,8 +938,8 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
     mentions,
   );
 
-  const where = yield* machineOfStart(userId, ask, rules.source, landing.task);
-  const runtime = yield* startRuntimeOf(userId, choice.model, keys, where.asked.machine);
+  const where = yield* machineOfStart(userId, ask, rules.source, landing.task, landing.workspaceId);
+  const runtime = yield* startRuntimeOf(userId, choice.model, keys, where.asked);
 
   const startingMode = startingPermissionMode(
     runtime.runtime,
@@ -951,6 +981,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
     payer: runtime.payer,
     machine: placed.machine,
     deviceId: placed.deviceId,
+    sandboxProvider: placed.sandboxProvider ?? undefined,
     permissionMode: startingMode,
     githubAccess: reached?.access,
     startBranch: branch,
