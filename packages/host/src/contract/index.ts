@@ -30,7 +30,7 @@ import {
   MACHINE_COMMAND_FOLLOWS,
   machineCommandActsContract,
 } from "./machine-commands.js";
-import { POOL_FOLLOWS, poolActsContract } from "./pool-rows.js";
+import { POOL_ACTS, POOL_FOLLOWS, poolActsContract } from "./pool-rows.js";
 import { PORT_FORWARD_ACTS, portForwardActsContract } from "./port-forwards.js";
 import {
   PULL_REQUEST_ACTS,
@@ -135,7 +135,7 @@ export {
   type MacApp,
 } from "./machine-commands.js";
 
-export { POOL_FOLLOWS } from "./pool-rows.js";
+export { POOL_ACTS, POOL_FOLLOWS } from "./pool-rows.js";
 
 export { PORT_FORWARD_ACTS } from "./port-forwards.js";
 
@@ -177,6 +177,7 @@ type HostActs = typeof ACCOUNT_ACTS &
   typeof INTEGRATION_FOLLOWS &
   typeof MACHINE_COMMAND_ACTS &
   typeof MACHINE_COMMAND_FOLLOWS &
+  typeof POOL_ACTS &
   typeof POOL_FOLLOWS &
   typeof PORT_FORWARD_ACTS &
   typeof PULL_REQUEST_ACTS &
@@ -205,6 +206,7 @@ export const HOST_ACTS: HostActs = {
   ...INTEGRATION_FOLLOWS,
   ...MACHINE_COMMAND_ACTS,
   ...MACHINE_COMMAND_FOLLOWS,
+  ...POOL_ACTS,
   ...POOL_FOLLOWS,
   ...PORT_FORWARD_ACTS,
   ...PULL_REQUEST_ACTS,

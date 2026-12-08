@@ -12,7 +12,7 @@ import {
   INBOX_SCOPE_KIND,
 } from "@repo/features/agent-view";
 import type { AgentAttachment } from "@repo/features/agent-wire";
-import { type InboxFields, inboxRowOf } from "@repo/features/inbox-digest";
+import { type InboxFields, inboxAskingThread, inboxRowOf } from "@repo/features/inbox-digest";
 import { EMPTY_INBOX_DRAFT, type InboxDraft, inboxThreadSend } from "@repo/features/inbox-draft";
 import { awaitsNod, readersItem } from "@repo/features/inbox-list-model";
 import {
@@ -148,7 +148,7 @@ function startsByItem(
 }
 
 function holdsSent(item: InboxItem, key: string): boolean {
-  return (item.thread ?? []).some((message) => message.clientKey === key);
+  return (item.thread ?? inboxRowOf(item).digest.tail).some((message) => message.clientKey === key);
 }
 
 const OVERLAY_OWNER = {
@@ -165,13 +165,15 @@ const REPLY_OVERLAY: OverlayKind<InboxItem, ReplyLaid> = {
   settledBy: (item, laid) =>
     item === undefined ? laid.message !== undefined : holdsSent(item, laid.reply.key),
   lay: (item, laid) => {
+    if (item.thread === undefined) return item;
+
     const lacking = laid.flatMap(({ reply, message }) =>
       message === undefined || holdsSent(item, reply.key) ? [] : [message],
     );
 
     if (lacking.length === 0) return item;
 
-    return { ...item, thread: [...(item.thread ?? []), ...lacking].toSorted(inboxThreadOrder) };
+    return { ...item, thread: [...item.thread, ...lacking].toSorted(inboxThreadOrder) };
   },
 };
 
@@ -371,6 +373,8 @@ function fresh(
 
 const UNANSWERED = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
 
+const NO_FED: readonly InboxItem[] = [];
+
 function fedItemsOf(
   fed: AppInboxItems | undefined,
   taskId: string | undefined,
@@ -380,7 +384,7 @@ function fedItemsOf(
 
   if (taskId !== undefined) return fed[INBOX_SCOPE_KIND.TASK][taskId];
 
-  return agentId === undefined ? undefined : fed.agents?.[agentId];
+  return agentId === undefined ? undefined : (fed.agents?.[agentId] ?? NO_FED);
 }
 
 export interface InboxImageReads {
@@ -784,7 +788,7 @@ export function useHeldTaskInbox(input: {
 
   const onMessage = useCallback(
     (item: InboxItem, draft: InboxDraft, taken?: () => void) => {
-      const message = inboxThreadSend(item.thread ?? [], draft, readersItem(item, readerId));
+      const message = inboxThreadSend(inboxAskingThread(item), draft, readersItem(item, readerId));
 
       if (message === undefined || out.current.has(item.id)) return;
 
@@ -875,7 +879,7 @@ export function useHeldTaskInbox(input: {
 
   return {
     board,
-    reading: active && !held.drawn && !failed,
+    reading: (active || byFeed) && !held.drawn && !failed,
     read,
     drawn: held.drawn,
     failed,

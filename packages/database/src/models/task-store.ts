@@ -86,6 +86,7 @@ import {
   readAccountNames,
   taskReachableBy,
 } from "./workspace-store.js";
+import { writeReceiptKept } from "./write-receipts.js";
 
 export type TaskStoreFailure = StoreFailure;
 
@@ -1297,6 +1298,7 @@ export function createTaskCommitted(
         );
 
         yield* followStartedTask({ taskId: row.id, starterId: userId, assigneeId: row.assigneeId });
+        yield* writeReceiptKept;
 
         return { task: yield* storedTaskOf(userId, row), txid };
       }),
@@ -1342,6 +1344,7 @@ export function createTaskCommittedOnce(
             starterId: userId,
             assigneeId: row.assigneeId,
           });
+          yield* writeReceiptKept;
 
           return { task: yield* storedTaskOf(userId, row), txid, made: true };
         }
@@ -1971,6 +1974,7 @@ export function updateTaskCommitted<E = never, R = never, RA = never>(
 
         const changed = yield* taskOf(userId, row);
         const statusMoved = columns.status !== undefined;
+        yield* writeReceiptKept;
 
         return Option.some(
           txid === undefined

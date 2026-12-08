@@ -9,7 +9,6 @@ import {
   inboxCounts,
   inboxGroup,
   inboxItemAtNow,
-  inboxSearchWordsOf,
   listedItems,
   NOTHING_HERE,
   postedBy,
@@ -35,6 +34,7 @@ import { INBOX_PANE_ACTIONS, InboxPane, type InboxPaneDoors } from "../tasks/inb
 import { type AgentsSource, useTaskAgents } from "../tasks/use-agents.js";
 import { useHeldInboxList } from "../tasks/use-held-inbox-list.js";
 import { useInboxReadMarks, useNodOnOpen, useReadOnOpen } from "../tasks/use-inbox-read-marks.js";
+import { searchWordsOf, useKeptSearchWords } from "../tasks/use-kept-search-words.js";
 import type { TaskInboxControl } from "../tasks/use-task-inbox.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { paneDoors, startedThreads } from "./desktop-inbox.js";
@@ -110,9 +110,11 @@ export function AgentThreads({
   const [query, setQuery] = useState("");
   const tokens = useMemo(() => searchTokens(query), [query]);
 
+  const kept = useKeptSearchWords(query, true);
+
   const search = useMemo(
-    () => ({ tokens, wordsOf: inboxSearchWordsOf((itemId) => whole.get(itemId)) }),
-    [tokens, whole],
+    () => ({ tokens, wordsOf: searchWordsOf(kept, (itemId) => whole.get(itemId)) }),
+    [tokens, kept, whole],
   );
 
   const filter = useMemo(() => ({ show, whose, search, readerId: me }), [show, whose, search, me]);

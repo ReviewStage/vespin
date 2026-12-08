@@ -25,6 +25,7 @@ import { commitShaSchema } from "./link-grammar.js";
 import { fenceOpened } from "./markdown-fence.js";
 import { linkLabels } from "./mention-link.js";
 import { pageVersionNumberSchema, taskPagePlaceSchema } from "./page-wire.js";
+import { readMarkSchema } from "./read-mark.js";
 import { chosenIdSchema, countedNumber, memberRefSchema, wireUuidSchema } from "./service-wire.js";
 import { CODE_PATH_MAX_CHARS, codeLineSchema, workspaceIdSchema } from "./task-wire.js";
 import { boundedText, filledText } from "./text-schema.js";
@@ -979,6 +980,7 @@ export const inboxItemSchema = EffectSchema.Struct({
   updatedAt: countedNumber,
   unread: EffectSchema.optionalKey(EffectSchema.Boolean),
   markedUnread: EffectSchema.optionalKey(EffectSchema.Boolean),
+  readThrough: EffectSchema.optionalKey(countedNumber),
   remindAt: EffectSchema.optionalKey(countedNumber),
   remindMessageId: EffectSchema.optionalKey(EffectSchema.String),
   snoozedUntil: EffectSchema.optionalKey(countedNumber),
@@ -1175,6 +1177,13 @@ export const inboxReadStateSchema = EffectSchema.Struct({
   unread: EffectSchema.Boolean,
   ...writtenIn,
 });
+
+export const inboxReadMarkRequestSchema = EffectSchema.Struct({
+  readMark: readMarkSchema,
+  unreadFrom: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
+});
+
+export type InboxReadMarkRequest = typeof inboxReadMarkRequestSchema.Type;
 
 const LATEST_INSTANT = 8_640_000_000_000_000;
 

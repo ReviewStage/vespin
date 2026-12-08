@@ -1,5 +1,5 @@
 import { AGENT_KIND, type AgentKind } from "./agent-wire.js";
-import type { InboxDigest } from "./inbox-digest.js";
+import { type InboxDigest, inboxAskingThread } from "./inbox-digest.js";
 import {
   ANSWER_TONE,
   INBOX_EVENT_WORDS,
@@ -219,6 +219,7 @@ export function chatAsksByMessage(
 interface ChatLaidMessage {
   readonly id: string;
   readonly createdAt: number;
+  readonly clientKey?: string | null;
   readonly inboxMessageId?: string | null;
   readonly answers?: InboxAnswers | null;
 }
@@ -282,6 +283,18 @@ export function chatLineOpens(line: OpeningLine, before: OpeningLine | undefined
   return before.kind !== line.kind || settlesThread(line) || settlesThread(before);
 }
 
+type ChatTwinRow = Pick<ChatLaidMessage, "clientKey" | "inboxMessageId">;
+
+function twinnedInboxIds(held: readonly ChatTwinRow[]): ReadonlySet<string> {
+  return new Set(
+    held.flatMap(({ inboxMessageId, clientKey }) =>
+      inboxMessageId === undefined || inboxMessageId === null
+        ? []
+        : [inboxMessageId, ...(clientKey === undefined || clientKey === null ? [] : [clientKey])],
+    ),
+  );
+}
+
 interface LaidLine<Line> {
   readonly after: number;
   readonly createdAt: number;
@@ -296,11 +309,11 @@ export type ChatThreadLineWithQuiet<Message, Item> =
 function laidThreadLines<Message extends ChatLaidMessage, Item extends Pick<InboxItem, "key">>(
   messages: readonly Message[],
   asks: readonly ChatThreadAsk<Item>[],
-  held: readonly Pick<Message, "inboxMessageId">[],
+  held: readonly ChatTwinRow[],
   withQuiet: boolean,
 ): readonly ChatThreadLineWithQuiet<Message, Item>[] {
   const at = new Map(messages.map((message, index) => [message.id, index] as const));
-  const mirrored = new Set(held.flatMap((row) => row.inboxMessageId ?? []));
+  const mirrored = twinnedInboxIds(held);
   const drawnNotes = new Set(messages.flatMap((row) => row.inboxMessageId ?? []));
 
   const laid = asks.flatMap(
@@ -412,7 +425,7 @@ export function chatThreadLines<
 >(
   messages: readonly Message[],
   asks: readonly ChatThreadAsk<Item>[],
-  held: readonly Pick<Message, "inboxMessageId">[] = messages,
+  held: readonly ChatTwinRow[] = messages,
 ): readonly ChatThreadLine<Message, Item>[] {
   return laidThreadLines(messages, asks, held, false).filter(
     (line): line is ChatThreadLine<Message, Item> => !isQuietLine(line),
@@ -425,7 +438,7 @@ export function chatThreadLinesWithQuiet<
 >(
   messages: readonly Message[],
   asks: readonly ChatThreadAsk<Item>[],
-  held: readonly Pick<Message, "inboxMessageId">[] = messages,
+  held: readonly ChatTwinRow[] = messages,
 ): readonly ChatThreadLineWithQuiet<Message, Item>[] {
   return quietRuns(laidThreadLines(messages, asks, held, true));
 }
@@ -680,7 +693,8 @@ export function chatThreadSummaryReplies<Item extends Pick<InboxItem, "key">>(
 }
 
 export function chatAskOf(item: InboxItem, readerId: string | undefined): ChatAsk | undefined {
-  const asking = item.status === INBOX_STATUS.OPEN ? openAskOf(item.thread ?? []) : undefined;
+  const asking = item.status === INBOX_STATUS.OPEN ? openAskOf(inboxAskingThread(item)) : undefined;
+
   const ask = asking !== undefined && knownAsk(asking.ask) ? asking.ask : undefined;
 
   if (ask === undefined) return undefined;

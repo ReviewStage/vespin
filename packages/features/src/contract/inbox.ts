@@ -16,6 +16,7 @@ import {
   inboxMessageRequestSchema,
   inboxReadAllRequestSchema,
   inboxReadAllSchema,
+  inboxReadMarkRequestSchema,
   inboxReadStateSchema,
   inboxStartRequestSchema,
   inboxTakeBackRequestSchema,
@@ -51,6 +52,8 @@ const TAKE_BACK_BODY_BYTES = 1_024;
 
 const REMIND_BODY_BYTES = 1_024;
 
+const READ_MARK_BODY_BYTES = 1_024;
+
 const THREAD_REFUSALS = MESSAGE_REFUSALS;
 
 const threadMessageProcedure = declaredProcedure.errors(
@@ -81,6 +84,7 @@ const INBOX_PROCEDURE_PATH = {
   ITEM_TAKE_BACK: "/api/inbox/{id}/take-back",
   ITEM_MESSAGES: "/api/inbox/{id}/messages",
   ITEM_READ: "/api/inbox/{id}/read",
+  ITEM_READ_MARK: "/api/inbox/{id}/read-mark",
   ITEM_REMIND: "/api/inbox/{id}/remind",
   ITEM_SNOOZE: "/api/inbox/{id}/snooze",
 } as const;
@@ -175,6 +179,17 @@ export const inboxContract = {
   markItemUnread: readStateProcedure
     .meta(openapi({ method: HTTP_METHOD.DELETE, path: INBOX_PROCEDURE_PATH.ITEM_READ }))
     .input(pathIdSchema)
+    .output(EffectSchema.flip(inboxReadStateSchema)),
+  markItemReadMark: readStateProcedure
+    .meta(bodyCap(READ_MARK_BODY_BYTES))
+    .meta(
+      openapi({
+        method: HTTP_METHOD.PUT,
+        path: INBOX_PROCEDURE_PATH.ITEM_READ_MARK,
+        inputStructure: "detailed",
+      }),
+    )
+    .input(exactBodyInput(pathIdSchema, inboxReadMarkRequestSchema))
     .output(EffectSchema.flip(inboxReadStateSchema)),
   remindItem: readStateProcedure
     .meta(bodyCap(REMIND_BODY_BYTES))

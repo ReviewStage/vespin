@@ -4,7 +4,7 @@ import { ACCOUNT_PROVIDER, ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { AppState } from "./app-state.js";
-import { answerKeeper, selectInboxAttention } from "./app-state-reads.js";
+import { answerKeeper, inboxAttentionSelect } from "./app-state-reads.js";
 import { initialAppState } from "./client/app-state-store.js";
 import { placedRow } from "./inbox-collections.js";
 import { POOL_INDEX, POOL_KIND } from "./pool-rows.js";
@@ -83,19 +83,44 @@ function signedInWithAttention(stored: boolean): AppState {
   };
 }
 
-const attentionIds = (state: AppState) =>
-  [...(selectInboxAttention(state) ?? [])].map(([holder, rows]) => [
-    holder,
-    rows.map((row) => row.id),
-  ]);
+const attentionIds = (select: ReturnType<typeof inboxAttentionSelect>, state: AppState) =>
+  [...(select(state) ?? [])].map(([holder, rows]) => [holder, rows.map((row) => row.id)]);
+
+const FAILED_READ = { failed: true } as const;
+
+function withAttention(
+  state: AppState,
+  readerId: string,
+  read: typeof FAILED_READ | undefined,
+): AppState {
+  const pool = state[LIVE_READ.POOL_ROWS];
+
+  return {
+    ...state,
+    account: {
+      status: ACCOUNT_STATUS.SIGNED_IN,
+      id: readerId,
+      email: `${readerId}@app.test`,
+      provider: ACCOUNT_PROVIDER.GITHUB,
+    },
+    [LIVE_READ.POOL_ROWS]: {
+      ...pool,
+      [POOL_KIND.INBOX_THREAD]: {
+        ...pool[POOL_KIND.INBOX_THREAD],
+        [POOL_INDEX.ATTENTION]: read === undefined ? {} : { [readerId]: read },
+      },
+    },
+  };
+}
 
 it("the account's attention, kept on the device, counts each thread under its task or, with none, its agent, and is not read while the Inbox is kept whole", () => {
-  const ids = attentionIds;
+  const select = inboxAttentionSelect();
+  const ids = (state: AppState) => attentionIds(select, state);
 
   assert.deepEqual(
     {
       lean: ids(signedInWithAttention(true)),
-      whole: selectInboxAttention(signedInWithAttention(false)),
+      whole: select(signedInWithAttention(false)),
     },
     {
       lean: [
@@ -107,21 +132,18 @@ it("the account's attention, kept on the device, counts each thread under its ta
   );
 });
 
-it("the account's attention goes on counting the threads it last answered while its read has failed", () => {
+it("the account's attention goes on counting the threads it last answered while its read has failed, and counts none once the reader changed or its read is gone", () => {
   const answered = signedInWithAttention(true);
-  const counted = attentionIds(answered);
-  const pool = answered[LIVE_READ.POOL_ROWS];
+  const select = inboxAttentionSelect();
+  const counted = attentionIds(select, answered);
+  const whileFailed = attentionIds(select, withAttention(answered, "user-a", FAILED_READ));
+  attentionIds(select, withAttention(answered, "user-b", FAILED_READ));
+  const afterAnother = attentionIds(select, withAttention(answered, "user-a", FAILED_READ));
+  attentionIds(select, answered);
+  const afterGone = attentionIds(select, withAttention(answered, "user-a", undefined));
 
-  const failed: AppState = {
-    ...answered,
-    [LIVE_READ.POOL_ROWS]: {
-      ...pool,
-      [POOL_KIND.INBOX_THREAD]: {
-        ...pool[POOL_KIND.INBOX_THREAD],
-        [POOL_INDEX.ATTENTION]: { "user-a": { failed: true } },
-      },
-    },
-  };
-
-  assert.deepEqual(attentionIds(failed), counted);
+  assert.deepEqual(
+    { whileFailed, afterAnother, afterGone },
+    { whileFailed: counted, afterAnother: [], afterGone: [] },
+  );
 });

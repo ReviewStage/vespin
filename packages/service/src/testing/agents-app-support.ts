@@ -940,6 +940,7 @@ export const ACCOUNT_INBOX = "/api/inbox";
 export const INBOX_ATTACHMENT = "/api/inbox/attachment";
 export const INBOX_MESSAGES = "/api/inbox/{id}/messages";
 export const INBOX_ITEM_READ = "/api/inbox/{id}/read";
+export const INBOX_ITEM_READ_MARK = "/api/inbox/{id}/read-mark";
 export const INBOX_CLOSE = "/api/inbox/{id}/close";
 export const INBOX_ITEM_TAKE_BACK = "/api/inbox/{id}/take-back";
 export const INBOX_READ = "/api/inbox/read";

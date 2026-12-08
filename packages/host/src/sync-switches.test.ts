@@ -13,7 +13,13 @@ it.effect("a family's kinds are kept on disk only once its switch is on at an op
   Effect.scoped(
     Effect.gen(function* () {
       const switches = syncSwitches();
-      const opened: CollectionsStore = { keep: () => KEPT, scope: yield* Effect.scope };
+
+      const opened: CollectionsStore = {
+        keep: () => KEPT,
+        scope: yield* Effect.scope,
+        heldRows: undefined,
+      };
+
       const collections = switches.kept({ collections: () => opened }).collections;
       assert.ok(collections !== undefined);
 

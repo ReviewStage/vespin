@@ -187,6 +187,8 @@ import {
   descriptionCommentReads,
 } from "./description-comment-reads.js";
 import { descriptionCommentWrites } from "./description-comment-writes.js";
+import type { DraftStore } from "./description-drafts.js";
+import { descriptionDrafts } from "./description-drafts.js";
 import { descriptionWrites } from "./description-writes.js";
 import { droppedRowsCount } from "./dropped-rows.js";
 import { lateService } from "./effect/kernel.js";
@@ -475,6 +477,7 @@ export interface TasksDependencies {
   held?: HeldKeptStore | undefined;
   keptPageVersions?: HeldKeptStore | undefined;
   syncs?: (family: SyncSwitch) => boolean;
+  drafts?: DraftStore | undefined;
 }
 
 const TASK_LIST_ROW_KIND = {
@@ -498,6 +501,8 @@ export interface TasksComposer extends Composer {
   open: Effect.Effect<void>;
   listed: (txid: string | undefined) => Effect.Effect<void>;
   queueable: readonly AnyWrite[];
+  draftsOpened: Effect.Effect<void>;
+  draftsForgotten: Effect.Effect<void>;
   pullRequestListings: Effect.Effect<Stream.Stream<PullRequestListing>, never, Scope.Scope>;
   agentsListed: () => readonly ListedAgent[] | undefined;
   reaches: Reaches;
@@ -1325,7 +1330,10 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     );
   }
 
+  const drafts = yield* descriptionDrafts(dependencies.pool, dependencies.drafts);
+
   const descriptionWritten = descriptionWrites({
+    conflicted: drafts.kept,
     edit: (taskId, edit, key) =>
       gate()
         ? serial(served(client.edit(taskId, edit, key)))
@@ -1358,13 +1366,16 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       Effect.suspend(() => {
         const held = takeAnswered(task);
 
-        return Effect.asVoid(
-          FiberMap.run(
-            editWaits,
-            task.id,
-            Effect.all(
-              [documents.confirmed(task.id, txid), heldOverList(held.taskId, held.fields, txid)],
-              { concurrency: "unbounded" },
+        return Effect.andThen(
+          drafts.landed(task.id, task.description.body),
+          Effect.asVoid(
+            FiberMap.run(
+              editWaits,
+              task.id,
+              Effect.all(
+                [documents.confirmed(task.id, txid), heldOverList(held.taskId, held.fields, txid)],
+                { concurrency: "unbounded" },
+              ),
             ),
           ),
         );
@@ -1903,7 +1914,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
             ),
       take: (rows, standing, { taskWorkspaces, liveSince } = {}) =>
         Effect.gen(function* () {
-          if (view.listKept === true) yield* taskList.collections.keptDrawn;
+          yield* taskList.collections.keptRestored;
           const stoodBefore = view.listStatus === TASKS_READ.READY;
           const { listFailure: _answered, listKept: _drawn, ...held } = view;
           view = {
@@ -3312,6 +3323,8 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       yield* followAccount;
     }),
     listed,
+    draftsOpened: drafts.opened,
+    draftsForgotten: drafts.forgotten,
     queueable: [
       anyWrite(started),
       anyWrite(renamed),

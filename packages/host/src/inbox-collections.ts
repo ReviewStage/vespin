@@ -34,6 +34,7 @@ export type InboxChange =
       readonly kind: typeof INBOX_CHANGE.MARKED;
       readonly itemIds: ReadonlySet<string>;
       readonly unread: boolean;
+      readonly readThrough?: number | undefined;
     }
   | {
       readonly kind: typeof INBOX_CHANGE.REMINDED;
@@ -75,6 +76,27 @@ function remindedItem(
     : { ...rest, remindAt: until, remindMessageId: messageId };
 }
 
+function markedItem(
+  item: InboxItem,
+  change: Extract<InboxChange, { readonly kind: typeof INBOX_CHANGE.MARKED }>,
+): InboxItem | undefined {
+  const readThrough = change.unread
+    ? (change.readThrough ?? item.readThrough)
+    : Math.max(item.readThrough ?? item.updatedAt, item.updatedAt);
+
+  if (
+    (item.unread === true) === change.unread &&
+    (item.markedUnread === true) === change.unread &&
+    item.readThrough === readThrough
+  ) {
+    return undefined;
+  }
+
+  const marked = { ...item, unread: change.unread, markedUnread: change.unread };
+
+  return readThrough === undefined ? marked : { ...marked, readThrough };
+}
+
 function changedItem(change: InboxChange, item: InboxItem): InboxItem | undefined {
   switch (change.kind) {
     case INBOX_CHANGE.SETTLED:
@@ -88,10 +110,7 @@ function changedItem(change: InboxChange, item: InboxItem): InboxItem | undefine
     case INBOX_CHANGE.REPLIED:
       return item.id === change.itemId ? change.item(item) : undefined;
     case INBOX_CHANGE.MARKED:
-      return change.itemIds.has(item.id) &&
-        ((item.unread === true) !== change.unread || (item.markedUnread === true) !== change.unread)
-        ? { ...item, unread: change.unread, markedUnread: change.unread }
-        : undefined;
+      return change.itemIds.has(item.id) ? markedItem(item, change) : undefined;
     case INBOX_CHANGE.REMINDED:
       return item.id === change.itemId ? remindedItem(item, change) : undefined;
     case INBOX_CHANGE.ANSWERED:

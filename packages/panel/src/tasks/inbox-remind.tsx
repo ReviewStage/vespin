@@ -153,19 +153,6 @@ export function messageRemindEntries(remind: MessageRemind, onPick?: () => void)
   ];
 }
 
-export function messageRemindGroups(remind: MessageRemind, onPick?: () => void): MenuEntry[][] {
-  const { holds, onRemind } = remind;
-  const times = [...timeActions((at) => onRemind(at)), ...pickAction(onPick)];
-  const removeDue = removeDueActions(remind);
-
-  if (!holds) return removeDue.length === 0 ? [times] : [times, removeDue];
-
-  return [
-    times,
-    [{ label: REMIND_WORDS.REMOVE, icon: <InboxIcon />, onSelect: () => onRemind(null) }],
-  ];
-}
-
 export interface MessageReminding {
   readonly remind: MessageRemind | undefined;
   readonly reminded: boolean;
@@ -329,7 +316,11 @@ export function useInboxReminding({
       const row = rowOf(item.id) ?? (onAt === undefined ? undefined : (room.current ?? undefined));
 
       if (row === undefined || onRemind === undefined) return;
-      pick(row, onAt ?? ((at) => onRemind(item, at)), item.remindAt);
+      pick(
+        row,
+        onAt ?? ((at) => onRemind(item, at)),
+        onAt === undefined ? item.remindAt : undefined,
+      );
     },
     [rowOf, room, onRemind, pick],
   );

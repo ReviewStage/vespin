@@ -17,6 +17,7 @@ import { latestCompactSummary } from "@repo/database/models/claude-session-entri
 import { DispatchClaimHeld, underDispatchClaim } from "@repo/database/models/dispatch-claim";
 import { latestTurnsOf, listMessagesBefore } from "@repo/database/models/message-reads";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
+import { withWriteReceipt } from "@repo/database/models/write-receipts";
 import type { ConversationRuntime } from "@repo/database/storage-vocabulary";
 import { AGENT_GOAL_STATE, readGoal } from "@repo/features/agent-goal-model";
 import {
@@ -322,7 +323,11 @@ export const switchedAgent = /* @__PURE__ */ Effect.fn("web/switchedAgent")(func
 
   if (Result.isFailure(kept)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 
-  if (!(yield* hostedStoreOrUnavailable(recordPendingSwitch(targetOf(agent), kept.success)))) {
+  if (
+    !(yield* hostedStoreOrUnavailable(
+      withWriteReceipt(recordPendingSwitch(targetOf(agent), kept.success), (recorded) => recorded),
+    ))
+  ) {
     return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   }
 

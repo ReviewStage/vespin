@@ -15,6 +15,7 @@ import {
   HostedTaskClient,
   HostedTerminalClient,
   HostedWorkspaceClient,
+  IDEMPOTENCY_KEY,
 } from "@repo/features";
 import { agentAtWork } from "@repo/features/agent-status";
 import {
@@ -71,7 +72,7 @@ import { composeThisMacHost } from "./compose-this-mac-host.js";
 import { composeWorkspaces } from "./compose-workspaces.js";
 import type { Composer, DuplicateGatewayMethod, DuplicateHostAct } from "./composer.js";
 import type { ComputerUseHelperSeam } from "./computer-use-helper.js";
-import { POOL_FOLLOWS } from "./contract/index.js";
+import { type POOL_ACTS, POOL_FOLLOWS } from "./contract/index.js";
 import { DrawsGaps, ReadsThreadsApart } from "./draws-gaps.js";
 import { mergedActs, mergedMethods } from "./effect/composer.js";
 import { type HostAssembly, HostAssemblyTag, hostDrain } from "./effect/host.js";
@@ -83,6 +84,7 @@ import {
   type Environment,
   LoopbackListener,
   MirrorPlatform,
+  PlatformMemoryWarnings,
   Reporter,
   ShutdownSignal,
   TerminalSocket,
@@ -124,6 +126,7 @@ import { offlineRefusedCount } from "./queued-writes.js";
 import { createGatewayService } from "./service.js";
 import { ServiceCallWatch } from "./service-call-watch.js";
 import { syncSwitches } from "./sync-switches.js";
+import { AGENT, PLAN } from "./task-list-collections.js";
 import {
   enrolledHostDeviceId,
   openThisMachineDevice,
@@ -264,6 +267,8 @@ interface PlatformConcernRequirements {
 
 const FIRST_OPENED: readonly ((pool: EntityPool) => Effect.Effect<void>)[] = [
   (pool) => pool.warm(MESSAGE),
+  (pool) => pool.warm(PLAN),
+  (pool) => pool.warm(AGENT),
 ];
 
 const RETIRED_ENTITY_FILE = "entities.sealed";
@@ -297,6 +302,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const { report } = yield* Reporter;
     const localDriver = yield* Effect.serviceOption(LocalDatabaseDriver);
     const localBackend = yield* Effect.serviceOption(LocalStoreBackend);
+    const memoryWarnings = yield* Effect.serviceOption(PlatformMemoryWarnings);
     const fileSystemContext = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
     yield* Effect.provideContext(forgetRetiredEntityFile(kernel.stateRoot), fileSystemContext);
 
@@ -397,12 +403,17 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       kernel.runMode.requiresAccount
         ? {
             mintKey: kernel.createId,
+            replayedForMs: IDEMPOTENCY_KEY.REPLAYED_FOR_MS,
             replayRefused: Effect.sync(() => offlineRefused.raise()),
             holder: accountId,
             store: local === undefined ? undefined : switches.kept(local.store),
           }
         : undefined,
     );
+
+    if (Option.isSome(memoryWarnings)) {
+      yield* Effect.forkScoped(Stream.runForEach(memoryWarnings.value, () => pool.relieve));
+    }
 
     const held = local?.held;
 
@@ -488,6 +499,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         held,
         keptPageVersions: held,
         syncs: switches.on,
+        drafts: local?.drafts,
         client: new HostedTaskClient({
           serviceBaseUrl: kernel.hostedServiceBaseUrl,
           credential: account.credential,
@@ -839,6 +851,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         keeps: switches.keeps,
       });
 
+      yield* tasks.draftsOpened;
       yield* pool.requeue(waiting, [...tasks.queueable, ...agents.queueable()]);
     });
 
@@ -846,6 +859,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       yield* pool.letGoQueued;
       yield* agents.refused.forgotten;
       offlineRefused.clear();
+      yield* tasks.draftsForgotten;
       yield* Effect.provideContext(forgetRetiredEntityFile(kernel.stateRoot), fileSystemContext);
 
       if (local !== undefined) yield* local.forget;
@@ -985,8 +999,10 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       bootstrapMethods,
     ]);
 
-    const poolActs: HostActTable<typeof POOL_FOLLOWS> = {
+    const poolActs: HostActTable<typeof POOL_ACTS & typeof POOL_FOLLOWS> = {
       POOL_ROWS_FOLLOW: { hold: poolRows.hold },
+      POOL_ROWS_OLDER: ({ index, value }) =>
+        Effect.map(messages.older(index, value), (more) => ({ more })),
     };
 
     const acts: HostActTable = yield* mergedActs([

@@ -64,11 +64,12 @@ function poolOn(file: string) {
       Effect.promise(() => database.close()),
     );
 
-    const collections: CollectionsStore = { keep: database.keep, scope };
+    const collections: CollectionsStore = { keep: database.keep, scope, heldRows: undefined };
 
     const pool = yield* Scope.provide(scope)(
       entityPool({
         mintKey: () => "key",
+        replayedForMs: Number.POSITIVE_INFINITY,
         replayRefused: Effect.void,
         store: { collections: () => collections },
       }),
@@ -162,6 +163,7 @@ it.effect(
         kind: INBOX_CHANGE.MARKED,
         itemIds: new Set([changed]),
         unread: true,
+        readThrough: 1_234,
       };
 
       const writing = yield* Effect.forkChild(
@@ -179,8 +181,8 @@ it.effect(
       const rows = yield* drawn((each) => each.some((row) => row.unread === true));
 
       assert.deepEqual(
-        rows.map(({ id, unread }) => [id, unread === true]),
-        before.map((id) => [id, id === changed]),
+        rows.map(({ id, unread, readThrough }) => [id, unread === true, readThrough]),
+        before.map((id) => [id, id === changed, id === changed ? 1_234 : undefined]),
       );
       yield* Fiber.interrupt(writing);
     }),

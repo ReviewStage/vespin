@@ -6,11 +6,19 @@ import {
   type AgentInboxMessagedView,
   type AgentInboxMessageParams,
   agentChatSendParamsSchema,
+  agentInboxMessageParamsSchema,
+  type ManagerChatEditAnswerView,
   type ManagerChatEditParams,
+  type ManagerChatPinAnswerView,
   type ManagerChatPinParams,
+  type ManagerChatReactAnswerView,
   type ManagerChatReactParams,
   type ManagerChatUnsendParams,
+  managerChatEditParamsSchema,
+  managerChatPinParamsSchema,
+  managerChatReactParamsSchema,
 } from "@repo/features/agent-view";
+import type { FailureFacts } from "@repo/features/failure-facts";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { WRITE_UNTAKEN, writeUntakenOf } from "@repo/features/keyed-write";
 import {
@@ -19,6 +27,7 @@ import {
   withReaction,
 } from "@repo/features/manager-chat-live";
 import {
+  type AnyBeside,
   type AnyWrite,
   anyWrite,
   type DeclaredHandler,
@@ -38,8 +47,8 @@ import {
   type MessageRefusal,
   type PooledMessage,
   pooled,
-  UNSEQUENCED,
 } from "./messages-pool.js";
+import { UNSEQUENCED } from "./pool-rows.js";
 
 interface MessageSender {
   readonly userId: string;
@@ -51,6 +60,13 @@ export interface MessageWritesDependencies {
   readonly on: () => boolean;
   readonly send: (params: AgentChatSendParams) => Effect.Effect<AgentChatSendAnswerView>;
   readonly sendOnce: (params: AgentChatSendParams) => Effect.Effect<AgentChatSendAnswerView>;
+  readonly edit: Pressed<ManagerChatEditParams, ManagerChatEditAnswerView>;
+  readonly react: Pressed<ManagerChatReactParams, ManagerChatReactAnswerView>;
+  readonly pin: Pressed<ManagerChatPinParams, ManagerChatPinAnswerView>;
+  readonly messageOnce: (params: AgentInboxMessageParams) => Effect.Effect<AgentInboxMessagedView>;
+  readonly messageBeside: (
+    params: AgentInboxMessageParams,
+  ) => readonly AnyBeside<AgentInboxMessageParams, AgentInboxMessagedView>[];
   readonly sender: () => MessageSender | undefined;
   readonly now: () => number;
 }
@@ -95,7 +111,9 @@ interface DeleteInput {
 
 type Pressed<Params, Answer> = (params: Params) => Effect.Effect<Answer>;
 
-type Unchanged = { readonly failure: unknown } | { readonly changed: boolean };
+type Unchanged =
+  | { readonly failure: unknown; readonly cause?: FailureFacts | undefined }
+  | { readonly changed: boolean };
 
 export interface MessageWrites {
   readonly sends: (params: AgentChatSendParams) => boolean;
@@ -104,20 +122,18 @@ export interface MessageWrites {
     send: DeclaredHandler<Pressed<AgentInboxMessageParams, AgentInboxMessagedView>>,
   ) => DeclaredHandler<Pressed<AgentInboxMessageParams, AgentInboxMessagedView>>;
   readonly unsent: (params: ManagerChatUnsendParams) => Effect.Effect<boolean>;
-  readonly edited: <Answer extends Unchanged>(
-    send: Pressed<ManagerChatEditParams, Answer>,
-  ) => Pressed<ManagerChatEditParams, Answer>;
-  readonly reacted: <Answer extends Unchanged>(
-    send: Pressed<ManagerChatReactParams, Answer>,
-  ) => Pressed<ManagerChatReactParams, Answer>;
-  readonly pinned: <Answer extends Unchanged>(
-    send: Pressed<ManagerChatPinParams, Answer>,
-  ) => Pressed<ManagerChatPinParams, Answer>;
+  readonly edited: Pressed<ManagerChatEditParams, ManagerChatEditAnswerView>;
+  readonly reacted: Pressed<ManagerChatReactParams, ManagerChatReactAnswerView>;
+  readonly pinned: Pressed<ManagerChatPinParams, ManagerChatPinAnswerView>;
   readonly queueable: readonly AnyWrite[];
 }
 
 const MESSAGE_QUEUED_WRITE = {
   CHAT_SEND: "messages.chatSend",
+  INBOX_MESSAGE: "messages.inboxMessage",
+  CHAT_EDIT: "messages.chatEdit",
+  CHAT_REACT: "messages.chatReact",
+  CHAT_PIN: "messages.chatPin",
 } as const;
 
 const UNANSWERED = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
@@ -213,22 +229,51 @@ function reactionPressed(
   };
 }
 
+interface PressPlan<Params, Answer> {
+  readonly name: string;
+  readonly params: Schema.Codec<Params, unknown>;
+  readonly send: Pressed<Params, Answer>;
+  readonly queued: Answer;
+  readonly coalesced: (queued: Params, next: Params) => Params | undefined;
+}
+
+const latest = <Params>(_queued: Params, next: Params): Params => next;
+
+function unansweredPress(answer: { readonly cause?: FailureFacts | undefined }): boolean {
+  return writeUntakenOf(answer.cause) === WRITE_UNTAKEN.UNANSWERED;
+}
+
 function pressDeclaration<Params extends { readonly messageId: string }, Answer extends Unchanged>(
   change: (params: Params) => FieldChange<PooledMessage>,
-  send: Pressed<Params, Answer>,
+  plan: PressPlan<Params, Answer>,
 ): WriteDeclaration<PooledMessage, MessageChange, Pressing<Params>, Answer> {
   return {
     kind: MESSAGE,
     keys: ({ id }) => [id],
     change: ({ params }) => change(params),
-    send: ({ params }) =>
-      Effect.map(send(params), (answer) => {
-        if ("failure" in answer) return { refused: answer };
+    send: ({ params }, { waited }) =>
+      Effect.map(plan.send(params), (answer) => {
+        if ("failure" in answer) {
+          return unansweredPress(answer)
+            ? { refused: answer, unanswered: true as const }
+            : { refused: answer };
+        }
 
-        return answer.changed
+        return answer.changed || waited
           ? { answer, txid: undefined }
           : { answer, txid: undefined, settled: true };
       }),
+    queue: {
+      name: plan.name,
+      input: Schema.Struct({ params: plan.params, id: Schema.String }),
+      queued: () => plan.queued,
+      holds: () => true,
+      coalesced: (queued, next) => {
+        const params = plan.coalesced(queued.params, next.params);
+
+        return params === undefined ? undefined : { params, id: queued.id };
+      },
+    },
   };
 }
 
@@ -242,6 +287,19 @@ function standsAs<Params, Answer>(
   return { sent: refused === undefined ? drawn : { ...drawn, refused } };
 }
 
+function besideOf<Params, Answer>(
+  beside: AnyBeside<Params, Answer>,
+): AnyBeside<SendInput<Params>, Answer> {
+  return (use) =>
+    beside((change) =>
+      use({
+        ...change,
+        keys: (input: SendInput<Params>) => change.keys(input.params),
+        change: (input: SendInput<Params>) => change.change(input.params),
+      }),
+    );
+}
+
 function unanswered(refused: MessageRefusal): boolean {
   return writeUntakenOf(refused.cause) === WRITE_UNTAKEN.UNANSWERED;
 }
@@ -250,9 +308,13 @@ function sendDeclaration<Params extends { readonly clientKey: string }, Answer e
   plan: SendPlan<Params, Answer>,
   refusalOf: (answer: Answer) => MessageRefusal | undefined,
   queue?: SendQueue<Params, Answer>,
+  beside?: (params: Params) => readonly AnyBeside<Params, Answer>[],
 ): WriteDeclaration<PooledMessage, MessageChange, SendInput<Params>, Answer> {
   return {
     kind: MESSAGE,
+    ...(beside === undefined
+      ? undefined
+      : { beside: (input: SendInput<Params>) => beside(input.params).map(besideOf) }),
     keys: ({ params }) => [params.clientKey],
     change: (input) => standsAs(plan, input),
     send: (input) =>
@@ -318,6 +380,26 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
     refusalOf<AgentChatSendAnswerView>,
   );
 
+  const inboxSent = (params: AgentInboxMessageParams): SentMessage => ({
+    ...params,
+    agentId: null,
+    chatId: null,
+  });
+
+  const inboxWithId = (params: AgentInboxMessageParams) =>
+    params.answers === undefined ? withId(params) : params;
+
+  const queuedMessaging = sendDeclaration(
+    { sent: inboxSent, send: (params) => dependencies.messageOnce(inboxWithId(params)) },
+    refusalOf<AgentInboxMessagedView>,
+    {
+      name: MESSAGE_QUEUED_WRITE.INBOX_MESSAGE,
+      params: agentInboxMessageParamsSchema,
+      queued: UNANSWERED,
+    },
+    dependencies.messageBeside,
+  );
+
   const clientMinted = (params: ClientMinted) =>
     on() &&
     isChosenId(params.clientKey) &&
@@ -326,41 +408,70 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
   const sentInput = <Params extends ClientMinted>(params: Params) =>
     Effect.sync((): SendInput<Params> => ({ params, at: now(), sender: sender() ?? null }));
 
-  const pressing =
-    <Params extends { readonly agentId: string; readonly messageId: string }>(
-      change: (params: Params) => FieldChange<PooledMessage>,
-    ) =>
-    <Answer extends Unchanged>(send: Pressed<Params, Answer>): Pressed<Params, Answer> => {
-      const declaration = pressDeclaration(change, send);
+  const pressing = <
+    Params extends { readonly agentId: string; readonly messageId: string },
+    Answer extends Unchanged,
+  >(
+    declaration: WriteDeclaration<PooledMessage, MessageChange, Pressing<Params>, Answer>,
+    send: Pressed<Params, Answer>,
+  ): Pressed<Params, Answer> => {
+    return (params) =>
+      on()
+        ? Effect.flatMap(chatMessage(pool, params.agentId, params.messageId), (held) =>
+            pool.write(declaration, { params, id: held?.id ?? params.messageId }),
+          )
+        : send(params);
+  };
 
-      return (params) =>
-        on()
-          ? Effect.flatMap(chatMessage(pool, params.agentId, params.messageId), (held) =>
-              held === undefined ? send(params) : pool.write(declaration, { params, id: held.id }),
-            )
-          : send(params);
-    };
+  const editing = pressDeclaration<ManagerChatEditParams, ManagerChatEditAnswerView>(
+    ({ text }) => {
+      const editedAt = now();
 
-  const edited = pressing<ManagerChatEditParams>(({ text }) => {
-    const editedAt = now();
-
-    return (row) => (row.text === text ? {} : { text, editedAt });
-  });
-
-  const reacted = pressing<ManagerChatReactParams>(
-    (params) => (row) => reactionPressed(row, params),
+      return (row) => (row.text === text ? {} : { text, editedAt });
+    },
+    {
+      name: MESSAGE_QUEUED_WRITE.CHAT_EDIT,
+      params: managerChatEditParamsSchema,
+      send: dependencies.edit,
+      queued: UNANSWERED,
+      coalesced: latest,
+    },
   );
 
-  const pinned = pressing<ManagerChatPinParams>(({ pinned, pinnedByName }) => {
-    const pinnedAt = now();
+  const reacting = pressDeclaration<ManagerChatReactParams, ManagerChatReactAnswerView>(
+    (params) => (row) => reactionPressed(row, params),
+    {
+      name: MESSAGE_QUEUED_WRITE.CHAT_REACT,
+      params: managerChatReactParamsSchema,
+      send: dependencies.react,
+      queued: UNANSWERED,
+      coalesced: (queued, next) => (queued.kind === next.kind ? next : undefined),
+    },
+  );
 
-    return (row) =>
-      (row.pinnedAt !== null) === pinned
-        ? {}
-        : pinned
-          ? { pinnedAt, pinnedByName: pinnedByName ?? null }
-          : { pinnedAt: null, pinnedByName: null };
-  });
+  const pinning = pressDeclaration<ManagerChatPinParams, ManagerChatPinAnswerView>(
+    ({ pinned, pinnedByName }) => {
+      const pinnedAt = now();
+
+      return (row) =>
+        (row.pinnedAt !== null) === pinned
+          ? {}
+          : pinned
+            ? { pinnedAt, pinnedByName: pinnedByName ?? null }
+            : { pinnedAt: null, pinnedByName: null };
+    },
+    {
+      name: MESSAGE_QUEUED_WRITE.CHAT_PIN,
+      params: managerChatPinParamsSchema,
+      send: dependencies.pin,
+      queued: UNANSWERED,
+      coalesced: latest,
+    },
+  );
+
+  const edited = pressing(editing, dependencies.edit);
+  const reacted = pressing(reacting, dependencies.react);
+  const pinned = pressing(pinning, dependencies.pin);
 
   const sends = (params: AgentChatSendParams) => {
     const held = pool.row(MESSAGE, params.clientKey);
@@ -386,21 +497,26 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
   const sent = (params: AgentChatSendParams) =>
     (params.attachments ?? []).length === 0 ? queuedSent(params) : sentNow(params);
 
+  const queuedMessaged = declaredWrite(pool, queuedMessaging, {
+    read: sentInput<AgentInboxMessageParams>,
+  });
+
   const messaged: MessageWrites["messaged"] = (send) =>
     declaredEither(
-      messages,
-      declaredWrite(
-        pool,
-        sendDeclaration(
-          {
-            sent: (params: AgentInboxMessageParams) => ({ ...params, agentId: null, chatId: null }),
-            send: (params) => send(params.answers === undefined ? withId(params) : params),
-          },
-          refusalOf<AgentInboxMessagedView>,
+      (params) => messages(params) && (params.attachments ?? []).length === 0,
+      queuedMessaged,
+      declaredEither(
+        messages,
+        declaredWrite(
+          pool,
+          sendDeclaration(
+            { sent: inboxSent, send: (params) => send(inboxWithId(params)) },
+            refusalOf<AgentInboxMessagedView>,
+          ),
+          { read: sentInput<AgentInboxMessageParams> },
         ),
-        { read: sentInput<AgentInboxMessageParams> },
+        send,
       ),
-      send,
     );
 
   const unsent = ({ agentId, clientKey }: ManagerChatUnsendParams) =>
@@ -420,6 +536,12 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
     edited,
     reacted,
     pinned,
-    queueable: [anyWrite(queuedSending)],
+    queueable: [
+      anyWrite(queuedSending),
+      anyWrite(queuedMessaging),
+      anyWrite(editing),
+      anyWrite(reacting),
+      anyWrite(pinning),
+    ],
   };
 }

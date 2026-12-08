@@ -1,5 +1,5 @@
 import type { AgentAttachment, AgentSummary } from "@repo/features/agent-wire";
-import { inboxRowOf } from "@repo/features/inbox-digest";
+import { inboxAskingThread, inboxRowOf } from "@repo/features/inbox-digest";
 import { EMPTY_INBOX_DRAFT, type InboxDraft, inboxThreadSend } from "@repo/features/inbox-draft";
 import { managerThreadReason } from "@repo/features/inbox-feed-model";
 import { readersItem } from "@repo/features/inbox-list-model";
@@ -95,7 +95,7 @@ export function useThreadReplies(
     (id) => {
       const item = asks?.byMessage.get(id);
 
-      return item === undefined ? [] : [chatThreadAsk(item, item.thread ?? [])];
+      return item === undefined ? [] : [chatThreadAsk(item, inboxAskingThread(item))];
     },
   );
 
@@ -266,7 +266,7 @@ export function ItemReplyBox({
         control={inbox}
         agent={agent}
         agents={agents}
-        thread={item.thread ?? []}
+        thread={inboxAskingThread(item)}
         controls={question}
         skills={agents.readSkills}
         keywords={keywords}
@@ -305,7 +305,7 @@ function AskBox({
     () => ({
       ...asked,
       onMessage: (on, draft, taken) => {
-        const message = inboxThreadSend(on.thread ?? [], draft, readersItem(on, readerId));
+        const message = inboxThreadSend(inboxAskingThread(on), draft, readersItem(on, readerId));
 
         if (message === undefined || message.answers !== undefined) {
           asked.onMessage(on, draft, taken);
