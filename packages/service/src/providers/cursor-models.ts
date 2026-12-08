@@ -3,7 +3,7 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import { PROVIDER_KEY_UNREADABLE } from "@repo/database/models/provider-key-seal";
 import { CONTEXT_WINDOW, type ContextWindow } from "@repo/features/agent-wire";
 import { modelIdAtSpeed } from "@repo/features/model-effort";
-import { type MacOffer, MODEL_PROVIDER, MODEL_SPEED, NO_EFFORT } from "@repo/features/models-wire";
+import { MODEL_PROVIDER, MODEL_SPEED, NO_EFFORT } from "@repo/features/models-wire";
 import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import {
   Cache,
@@ -472,19 +472,9 @@ function catalogEntriesOf(model: CursorModel): readonly OfferedModel[] {
 
 export function withCursorModels(
   models: readonly OfferedModel[],
-  cursorOn: boolean,
   cursorModels: readonly CursorModel[],
 ): readonly OfferedModel[] {
-  return cursorOn ? [...models, ...cursorModels.flatMap(catalogEntriesOf)] : models;
-}
-
-export function macsWithCursor(macs: readonly MacOffer[], cursorOn: boolean): readonly MacOffer[] {
-  if (cursorOn) return macs;
-
-  return macs.map((mac) => ({
-    ...mac,
-    providers: mac.providers.filter((provider) => provider !== MODEL_PROVIDER.CURSOR),
-  }));
+  return [...models, ...cursorModels.flatMap(catalogEntriesOf)];
 }
 
 function cursorModelAt(

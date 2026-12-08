@@ -4,8 +4,8 @@ import {
   type CredentialProvider,
   HARNESS_INFO,
   HARNESS_PLAN,
+  HARNESSES_DRAWN,
   type HarnessInfo,
-  harnessesDrawn,
   harnessReady,
   keepsPlan,
   keyLineWords,
@@ -41,7 +41,6 @@ import { readingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppProviderKeyList, AppSending } from "@repo/host/app-state";
 import type { PortActPayload } from "@repo/host/contract";
-import { EXPERIMENT } from "@repo/settings";
 import { SETTINGS_SECTION } from "@repo/settings/settings-views";
 import {
   ANNOUNCE,
@@ -100,7 +99,7 @@ import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { type InlineRename, type RenameWrite, useInlineRename } from "@repo/ui/use-inline-rename";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ActResult } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { useConfirmAct } from "../confirm-act.js";
@@ -115,7 +114,7 @@ import { ResetCreditCard, useResetCreditOffer } from "../reset-credit.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 import { useWorkingToast } from "../toast.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
-import { selectAccount, selectExperiment, useAppStateSlice } from "../use-app-state.js";
+import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { ChatGptDeviceLogin } from "./chatgpt-device-login.js";
 import { GeminiPlanLogin } from "./gemini-plan-login.js";
 import { rejectedWith, useRefusalToast } from "./instant-writes.js";
@@ -1317,13 +1316,9 @@ function CredentialLists({
   onKeys?: ((keys: readonly ProviderKeySummary[]) => void) | undefined;
   onConnected?: ((connected: boolean) => void) | undefined;
 }): React.JSX.Element {
-  const cursorOn = useAppStateSlice(selectExperiment(EXPERIMENT.CURSOR));
-
-  const harnesses = useMemo(() => harnessesDrawn(cursorOn === true), [cursorOn]);
-
   const { answer, readFailed, readError, retry } = useCredentials({
     signedIn,
-    harnesses,
+    harnesses: HARNESSES_DRAWN,
     onKeys,
     onConnected,
   });
@@ -1351,7 +1346,7 @@ function CredentialLists({
     ) : (
       <SettingsSectionsSkeleton
         label={readingWords("your keys")}
-        sections={harnesses.map(() => ({
+        sections={HARNESSES_DRAWN.map(() => ({
           headed: false,
           rows: Array.from({ length: SECTION_ROWS }, () => CREDENTIAL_ROW_SKELETON),
         }))}
@@ -1359,12 +1354,12 @@ function CredentialLists({
     );
   }
 
-  const aligned = pageAlignment(answer, harnesses, Date.now());
+  const aligned = pageAlignment(answer, HARNESSES_DRAWN, Date.now());
 
   return (
     <ReplayMask>
       <Stack gap={gap}>
-        {harnesses.map((provider) => (
+        {HARNESSES_DRAWN.map((provider) => (
           <HarnessCredentials
             key={provider}
             provider={provider}
