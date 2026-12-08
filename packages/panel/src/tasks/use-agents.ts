@@ -74,7 +74,7 @@ import { modelsRetryMutation } from "../live-reads.js";
 import { useMutationCalls } from "../mutation-calls.js";
 import type { RenameTerms } from "../rename-write.js";
 import { rendererFork } from "../renderer-runtime.js";
-import { useSteadyDoor, useSteadyDoors } from "../steady-door.js";
+import { useMadePer, useSteadyDoor, useSteadyDoors } from "../steady-door.js";
 import {
   useTaskListCollections,
   useTaskListRow,
@@ -1046,14 +1046,16 @@ export function useAgents(input: {
     [collections],
   );
 
-  const rowOf = useCallback(
-    (agentId: string): AgentSummary | undefined => {
-      const listed = collections.agents.get(agentId);
+  const rowOf = useMadePer(
+    taskId,
+    () =>
+      (agentId: string): AgentSummary | undefined => {
+        const listed = collections.agents.get(agentId);
 
-      return listed !== undefined && listed.taskId === taskId
-        ? listed
-        : held?.find((agent) => agent.id === agentId);
-    },
+        return listed !== undefined && listed.taskId === taskId
+          ? listed
+          : held?.find((agent) => agent.id === agentId);
+      },
     [collections, taskId, held],
   );
 
@@ -1947,13 +1949,16 @@ export function useAgents(input: {
     [sendInboxStart],
   );
 
-  const readSkills = useMemo(() => {
-    if (taskId === undefined) return undefined;
-
-    return keptSkills(() =>
-      queryClient.fetchQuery(repositorySkillsQueryOptions({ taskId: taskId })),
-    );
-  }, [queryClient, taskId, repository]);
+  const readSkills = useMadePer(
+    taskId,
+    () =>
+      taskId === undefined
+        ? undefined
+        : keptSkills(() =>
+            queryClient.fetchQuery(repositorySkillsQueryOptions({ taskId: taskId })),
+          ),
+    [queryClient, taskId, repository],
+  );
 
   const steadyStartPrompt = useSteadyDoor(startPrompt);
   const steadyStartFork = useSteadyDoor(startFork);
