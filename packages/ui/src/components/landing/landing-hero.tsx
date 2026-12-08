@@ -316,8 +316,6 @@ const TASKS: readonly Task[] = [
   },
 ];
 
-const OTHER_NEEDS = 1;
-
 const HERO_ASK: LandingAsk = {
   agent: STORY_TASK.NAME,
   title: "Who can withdraw an invite?",
@@ -1122,7 +1120,7 @@ export function LandingHeroApp(): React.JSX.Element {
   };
 
   const asked = beat >= BEAT.ASK && beat < BEAT.ANSWER;
-  const needYou = OTHER_NEEDS + (asked ? 1 : 0);
+  const needYou = asked ? 1 : 0;
 
   const page = (): ReactNode => {
     if (view.place === DESKTOP_PLACE.INBOX) return <InboxPage answer={answer} />;
