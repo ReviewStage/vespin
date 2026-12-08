@@ -151,6 +151,7 @@ import {
   Fiber,
   FiberHandle,
   FiberMap,
+  FiberSet,
   MutableHashMap,
   Option,
   Predicate,
@@ -823,6 +824,13 @@ function personHeld(holds: ColdHolds, key: PersonPageKey, collections: TaskListC
   return hold;
 }
 
+const DESCRIPTION_QUEUED: ReadonlySet<string> = new Set([
+  TASK_QUEUED_WRITE.EDIT_DESCRIPTION,
+  TASK_QUEUED_WRITE.RESTORE_DESCRIPTION,
+]);
+
+const isTaskInput = Schema.is(Schema.Struct({ taskId: Schema.String }));
+
 export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(function* (
   dependencies: TasksDependencies,
 ): Effect.fn.Return<TasksComposer, never, Scope.Scope | HttpClient.HttpClient> {
@@ -1378,7 +1386,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   }
 
   const drafts = yield* descriptionDrafts(dependencies.pool, dependencies.drafts);
-  const draftsScope = yield* Effect.scope;
+  const resends = yield* FiberSet.make();
 
   const descriptionWritten = descriptionWrites({
     conflicted: drafts.kept,
@@ -3301,7 +3309,26 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     }),
   };
 
-  function resentDraft(draft: DescriptionDraft): Effect.Effect<void> {
+  const descriptionQueued = (taskId: string) =>
+    dependencies.pool
+      .queued()
+      .some(
+        (entry) =>
+          DESCRIPTION_QUEUED.has(entry.name) &&
+          isTaskInput(entry.input) &&
+          entry.input.taskId === taskId,
+      );
+
+  const queueLetGo = (taskId: string) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const moved = yield* Stream.toPull(dependencies.pool.queueMoves);
+
+        while (descriptionQueued(taskId)) yield* Effect.ignore(moved);
+      }),
+    );
+
+  function draftSent(draft: DescriptionDraft): Effect.Effect<void, unknown> {
     const { id: taskId, draft: value, base, anchors } = draft;
     const description = { base, value };
 
@@ -3310,12 +3337,26 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         ? { description, exactBase: true }
         : { description, comments: anchors, exactBase: true };
 
+    return Effect.flatMap(taskActs.TASKS_EDIT({ taskId, edit }), (answer) => {
+      if (!("conflict" in answer)) return Effect.void;
+
+      return answer.conflict.current === value
+        ? drafts.settled(taskId, value)
+        : Effect.asVoid(drafts.kept(draftOf(taskId, edit, answer.conflict)));
+    });
+  }
+
+  function resentDraft(draft: DescriptionDraft): Effect.Effect<void> {
     return Effect.ignore(
-      Effect.flatMap(taskActs.TASKS_EDIT({ taskId, edit }), (answer) =>
-        "conflict" in answer
-          ? Effect.asVoid(drafts.kept(draftOf(taskId, edit, answer.conflict)))
-          : Effect.void,
-      ),
+      Effect.gen(function* () {
+        yield* queueLetGo(draft.id);
+
+        const still = (yield* drafts.waited).find(
+          (each) => each.id === draft.id && each.draft === draft.draft,
+        );
+
+        if (still !== undefined) yield* draftSent(still);
+      }),
     );
   }
 
@@ -3426,11 +3467,11 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     listed,
     draftsOpened: drafts.opened,
     draftsResent: Effect.flatMap(drafts.waited, (waiting) =>
-      Effect.forEach(waiting, (draft) => Effect.forkIn(resentDraft(draft), draftsScope), {
+      Effect.forEach(waiting, (draft) => FiberSet.run(resends, resentDraft(draft)), {
         discard: true,
       }),
     ),
-    draftsForgotten: drafts.forgotten,
+    draftsForgotten: Effect.andThen(FiberSet.clear(resends), drafts.forgotten),
     queueable: [
       anyWrite(started),
       anyWrite(renamed),

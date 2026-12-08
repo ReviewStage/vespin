@@ -18,12 +18,13 @@ import { act, createElement, Fragment, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import type { SideBundles } from "../bundle-loader.js";
-import type {
-  DescriptionEditorModule,
-  DescriptionEditorPlacement,
-  DescriptionEditorProps,
-  EditorHistory,
-  PlacedWords,
+import {
+  type DescriptionEditorModule,
+  type DescriptionEditorPlacement,
+  type DescriptionEditorProps,
+  type EditorHistory,
+  FINISH,
+  type PlacedWords,
 } from "../description-editor/contract.js";
 import { fakeActPort } from "../testing/app-bridge.js";
 import { stateWith, writeExperiments } from "../testing/app-state.js";
@@ -390,14 +391,14 @@ test("a save the service has not answered says it waits once it has waited, and 
   }
 });
 
-function keptAndSettled() {
+function keptAndSettled(keeps = true) {
   const kept: DescriptionEditRequest[] = [];
   const settled: string[] = [];
   fakeActPort({
     [ACT_KIND.TASKS_DESCRIPTION_DRAFT_KEEP]: ({ edit }) => {
       kept.push(edit);
 
-      return Promise.resolve(true);
+      return Promise.resolve(keeps);
     },
     [ACT_KIND.TASKS_DESCRIPTION_DRAFT_SETTLE]: ({ draft }) => {
       settled.push(draft);
@@ -488,6 +489,85 @@ test("words typed while a save waits are kept on the device when the developer l
     assert.deepEqual(kept, [
       { description: { base: `${BODY}Mine.\n`, value: `${BODY}Mine.\nMore.\n` } },
     ]);
+    await allAnswered();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("words typed while a save waits and typed away again are set aside before the save lands", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+
+  try {
+    const { settled } = keptAndSettled();
+    const { door, allAnswered } = heldDoor();
+    const { container, render } = mount();
+    render(DOCUMENT_TASK, door);
+    act(() => block(container, "Goal").click());
+    act(() => open().onDraft(`${BODY}Mine.\n`));
+    await paused();
+    act(() => open().onDraft(`${BODY}Mine.\nMore.\n`));
+    await paused();
+    act(() => open().onDraft(`${BODY}Mine.\n`));
+    await paused();
+
+    assert.deepEqual(settled, [`${BODY}Mine.\nMore.\n`]);
+    await allAnswered();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("taking theirs over a save that waited sets aside the words kept while it waited", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+
+  try {
+    const { settled } = keptAndSettled();
+    const answers: ((answer: TasksEditAnswer) => void)[] = [];
+    const door = () => new Promise<TasksEditAnswer>((answer) => answers.push(answer));
+    const { container, render } = mount();
+    render(DOCUMENT_TASK, door);
+    act(() => block(container, "Goal").click());
+    act(() => open().onDraft(`${BODY}Mine.\n`));
+    await paused();
+    act(() => open().onDraft(`${BODY}Mine.\nMore.\n`));
+    await paused();
+
+    for (const answer of answers.splice(0)) answer({ conflict: { current: `${BODY}Theirs.\n` } });
+    await settle();
+    act(() => open().onDraft(`${BODY}Mine.\nMore.\nAnd more.\n`));
+    await settle();
+
+    const take = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Use theirs",
+    );
+
+    act(() => take?.click());
+    await settle();
+
+    assert.deepEqual(settled, [`${BODY}Mine.\nMore.\n`]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("words the device could not keep while a save waits are kept again on the next pass", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+
+  try {
+    const { kept } = keptAndSettled(false);
+    const { door, allAnswered } = heldDoor();
+    const { container, render } = mount();
+    render(DOCUMENT_TASK, door);
+    act(() => block(container, "Goal").click());
+    act(() => open().onDraft(`${BODY}Mine.\n`));
+    await paused();
+    act(() => open().onDraft(`${BODY}Mine.\nMore.\n`));
+    await paused();
+    act(() => open().onFinish(0, FINISH.ESCAPE));
+    await settle();
+
+    assert.equal(kept.length, 2);
     await allAnswered();
   } finally {
     vi.useRealTimers();

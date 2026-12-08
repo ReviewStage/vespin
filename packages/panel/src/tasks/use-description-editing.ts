@@ -1,6 +1,7 @@
 import type { DescriptionCommentAnchors } from "@repo/features/description-comment-wire";
 import type { DescriptionEditRequest } from "@repo/features/description-edit";
 import {
+  backToSent,
   DOCUMENT_EDITOR_STATE,
   type DocumentEditor,
   editorAnswered,
@@ -290,6 +291,39 @@ export function useDescriptionEditing(
   const keptWaiting = useRef<string | undefined>(undefined);
 
   const { mutate: keepWords } = useMutation(pressMutation(ACT_KIND.TASKS_DESCRIPTION_DRAFT_KEEP));
+
+  const letGoKept = () => {
+    const kept = keptWaiting.current;
+
+    if (kept === undefined) return;
+    keptWaiting.current = undefined;
+    settleDraft({ taskId, draft: kept });
+  };
+
+  const keptWhileWaiting = (held: DocumentEditor) => {
+    const waiting = waitingWords(held);
+
+    if (waiting === undefined) {
+      if (backToSent(held)) letGoKept();
+
+      return;
+    }
+
+    const words = waiting.description.value;
+
+    if (keptWaiting.current === words) return;
+    keptWaiting.current = words;
+
+    keepWords(
+      { taskId, edit: waiting },
+      {
+        onSettled: (kept) => {
+          if (kept !== true && keptWaiting.current === words) keptWaiting.current = undefined;
+        },
+      },
+    );
+  };
+
   const stamp = useRef(0);
   const opening = useRef(0);
   const flight = useRef<Promise<TasksEditAnswer> | undefined>(undefined);
@@ -304,19 +338,14 @@ export function useDescriptionEditing(
     const held = latest.current;
 
     if (held === undefined || !sameAccount(signedInNow(), wroteAs.current)) return;
-    const waiting = waitingWords(held);
-
-    if (waiting !== undefined && keptWaiting.current !== waiting.description.value) {
-      keptWaiting.current = waiting.description.value;
-      settlesOnSave.current = waiting.description.value;
-      keepWords({ taskId, edit: waiting });
-    }
-
+    keptWhileWaiting(held);
     const request = pendingSave(held);
 
     if (request === undefined) return;
     const sentFrom = opening.current;
     const settles = settlesOnSave.current;
+    const superseded = keptWaiting.current;
+    keptWaiting.current = undefined;
 
     const landed = (next: (now: DocumentEditor) => DocumentEditor) =>
       setEditor((now) => (now !== undefined && opening.current === sentFrom ? next(now) : now));
@@ -328,15 +357,28 @@ export function useDescriptionEditing(
       (answered) => {
         landed((now) => editorAnswered(now, answered));
 
-        if (!("saved" in answered) || opening.current !== sentFrom) return;
+        if (opening.current !== sentFrom) return;
+
+        if (!("saved" in answered)) {
+          keptWaiting.current ??= superseded;
+
+          return;
+        }
+
         setSaves((count) => count + 1);
+
+        if (superseded !== undefined) settleDraft({ taskId, draft: superseded });
 
         if (settles === undefined) return;
 
         if (settlesOnSave.current === settles) settlesOnSave.current = undefined;
         settleDraft({ taskId, draft: settles });
       },
-      (refused: Error) => landed((now) => editorRefused(now, refused.message)),
+      (refused: Error) => {
+        landed((now) => editorRefused(now, refused.message));
+
+        if (opening.current === sentFrom) keptWaiting.current ??= superseded;
+      },
     );
   };
 
@@ -450,12 +492,18 @@ export function useDescriptionEditing(
       }
 
       const waiting = waitingWords(held);
+      const kept = keptWaiting.current;
 
       if (waiting !== undefined && sameAccount(signedInNow(), wroteAs.current)) {
         new MutationObserver(
           queryClient,
           actMutation(ACT_KIND.TASKS_DESCRIPTION_DRAFT_KEEP),
         ).mutate({ taskId, edit: waiting });
+      } else if (kept !== undefined && backToSent(held)) {
+        new MutationObserver(
+          queryClient,
+          actMutation(ACT_KIND.TASKS_DESCRIPTION_DRAFT_SETTLE),
+        ).mutate({ taskId, draft: kept });
       }
 
       const saving = Symbol(taskId);
@@ -541,6 +589,7 @@ export function useDescriptionEditing(
       const shown = shownDraft();
 
       if (shown !== undefined) settleDraft({ taskId, draft: shown });
+      letGoKept();
       setEditor((now) => (now === undefined ? now : editorTookTheirs(now)));
     },
     conflict:

@@ -202,6 +202,14 @@ export function pendingSave(editor: DocumentEditor): DescriptionEditRequest | un
   return editor.sending === undefined ? saveFrom(editor, editor.base) : undefined;
 }
 
+export function backToSent(editor: DocumentEditor): boolean {
+  return (
+    editor.sending !== undefined &&
+    editor.state.kind === DOCUMENT_EDITOR_STATE.EDITING &&
+    editor.draft === editor.sending.description.value
+  );
+}
+
 export function waitingWords(editor: DocumentEditor): DescriptionEditRequest | undefined {
   return editor.sending === undefined
     ? undefined

@@ -21,7 +21,7 @@ import {
   DESCRIPTION_COMMENT_STATUS,
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
-import type { DescriptionEditAnswer } from "@repo/features/description-edit";
+import { applyDocumentEdit, type DescriptionEditAnswer } from "@repo/features/description-edit";
 import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
 import type { GitHubConnection } from "@repo/features/github-connection-wire";
 import { WRITE_UNTAKEN, type WriteUntaken } from "@repo/features/keyed-write";
@@ -232,6 +232,7 @@ export interface FakeService extends TasksClient, WorkspacesClient {
   editUntaken: Exclude<EditFailure, typeof TASK_CALL_FAILURE.NOT_FOUND> | undefined;
   editKeys: (string | undefined)[];
   editCause: FailureFacts;
+  editAnswered: Effect.Effect<void>;
   pins: RepositoryPin[];
   pinsFail: boolean;
   pinTxid: string | undefined;
@@ -743,6 +744,7 @@ export function fakeService(tasks: Task[]): FakeService {
     writeGate: undefined,
     renameKeys: [],
     sectionAnswered: Effect.void,
+    editAnswered: Effect.void,
     get memberships() {
       return memberships;
     },
@@ -1230,13 +1232,16 @@ export function fakeService(tasks: Task[]): FakeService {
         const found = service.tasks.find((candidate) => candidate.id === taskId);
 
         if (found === undefined) return { ok: false, failure: TASK_CALL_FAILURE.NOT_FOUND };
+        const outcome = applyDocumentEdit(found.description.body, edit);
+
+        if ("conflict" in outcome) return { ok: true, answer: outcome };
 
         const edited = {
           ...found,
           updatedAt: EDITED_AT,
           description: {
             ...found.description,
-            body: edit.description.value,
+            body: outcome.applied,
           },
           lastEdit: { actor: DESCRIPTION_ACTOR.DEVELOPER, at: EDITED_AT, duringCall: false },
         };
@@ -1250,7 +1255,7 @@ export function fakeService(tasks: Task[]): FakeService {
           ok: true,
           answer: { task: edited, ...(txid === undefined ? undefined : { txid }) },
         };
-      }),
+      }).pipe(Effect.tap(() => service.editAnswered)),
     readFile: (_taskId, window) =>
       Effect.sync(() => answeredTo(service.files[window.path], window)),
     readTree: (_taskId, folder) => Effect.sync(() => service.folders[folder.path]),
