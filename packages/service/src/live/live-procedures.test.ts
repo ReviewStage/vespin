@@ -67,6 +67,7 @@ import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { repositoryPin } from "@repo/database/schemas/repository-pin";
 import { turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
+import { taskBlock } from "@repo/database/schemas/task-block";
 import { taskSection } from "@repo/database/schemas/task-section";
 import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import { inboxItemSync } from "@repo/database/sync/tables";
@@ -157,10 +158,16 @@ import {
 import { SIDEBAR_READ } from "@repo/features/sidebar-live";
 import { SOUND_CLIP_SLOT, SOUND_CLIP_TYPE } from "@repo/features/sound-clip-wire";
 import { TASK_HISTORY_READ } from "@repo/features/task-history-live";
-import { TASK_LIST_READ } from "@repo/features/task-list-live";
+import {
+  PERSON_PAGE_READ,
+  TASK_LIST_READ,
+  TASK_PAGE_READ,
+  TASK_RELATIONS_READ,
+  TASK_ROWS_READ,
+} from "@repo/features/task-list-live";
 import { AGENT_PAGES_READ, TASK_PAGES_READ } from "@repo/features/task-pages-live";
 import { TASK_RECORD_READ } from "@repo/features/task-record-live";
-import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
+import { DESCRIPTION_ACTOR, TASK_STATUS } from "@repo/features/task-wire";
 import { TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
 import { VIEW_CHOICES_READ } from "@repo/features/view-choice-live";
 import { VIEW_CHOICE_KEY, type ViewChoiceKey } from "@repo/features/view-choice-wire";
@@ -3462,6 +3469,208 @@ it.layer(getTestDB())("the task family's reads in delta mode", (it) => {
           [answered.pages?.sync?.past, keysOf(answered.pages, "id")],
           [undefined, []],
         );
+      }),
+  );
+
+  const pastOf = (part: SealedLiveQueryWire | undefined) =>
+    part?.sync?.next ?? assert.fail("no sync id");
+
+  const movedOf = (part: SealedLiveQueryWire | undefined) => ({
+    rows: keysOf(part, "id"),
+    gone: [...(part?.gone ?? [])].toSorted(),
+  });
+
+  it.effect(
+    "an agent's set read past its sync id answers the task the agent moved to and the task it left as gone",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const left = yield* startTask(dana, { name: "Teammate invitations" });
+        const joined = yield* startTask(dana, { name: "Billing" });
+        const agentId = yield* openTaskAgent(dana, left.workspaceId, left.id);
+        const path = `/api/live/task-rows?id=${agentId}`;
+        const before = yield* askParts(TASK_ROWS_READ, dana, path, "");
+        assert.deepEqual(keysOf(before.tasks, "id"), [left.id]);
+
+        const db = yield* Database;
+        yield* db.update(agentTable).set({ taskId: joined.id }).where(eq(agentTable.id, agentId));
+        const moved = yield* askParts(TASK_ROWS_READ, dana, path, pastOf(before.tasks));
+
+        assert.deepEqual(
+          [movedOf(moved.tasks).rows, movedOf(moved.tasks).gone.includes(left.id)],
+          [[joined.id], true],
+        );
+        assert.deepEqual(keysOf(moved.agents, "id"), [agentId]);
+      }),
+  );
+
+  it.effect(
+    "a task's relations past its sync id answer a blocker and a child that joined without their rows naming the task, and a blocker unlinked as gone",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const subject = yield* startTask(dana, { name: "Teammate invitations" });
+        const blocker = yield* startTask(dana, { name: "Billing" });
+        const child = yield* startTask(dana, { name: "Invite email" });
+        const path = `/api/live/task-relations?id=${subject.id}`;
+        const before = yield* askParts(TASK_RELATIONS_READ, dana, path, "");
+        assert.deepEqual(keysOf(before.tasks, "id"), []);
+
+        const db = yield* Database;
+        yield* db
+          .insert(taskBlock)
+          .values({ blockerTaskId: blocker.id, blockedTaskId: subject.id });
+        yield* db.update(task).set({ parentTaskId: subject.id }).where(eq(task.id, child.id));
+        const joined = yield* askParts(TASK_RELATIONS_READ, dana, path, pastOf(before.tasks));
+        assert.deepEqual(movedOf(joined.tasks).rows, [blocker.id, child.id].toSorted());
+
+        yield* db.delete(taskBlock).where(eq(taskBlock.blockerTaskId, blocker.id));
+        const unlinked = yield* askParts(TASK_RELATIONS_READ, dana, path, pastOf(joined.tasks));
+
+        assert.deepEqual(
+          [movedOf(unlinked.tasks).rows, movedOf(unlinked.tasks).gone.includes(blocker.id)],
+          [[], true],
+        );
+      }),
+  );
+
+  it.effect(
+    "a workspace's settled page past its sync id answers a task that settled, and the task as gone once it opens again",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const started = yield* startTask(dana, { name: "Teammate invitations" });
+        const path = `/api/live/task-page?workspaceId=${started.workspaceId}`;
+        const before = yield* askParts(TASK_PAGE_READ, dana, path, "");
+        assert.deepEqual(keysOf(before.tasks, "id"), []);
+
+        const db = yield* Database;
+        const now = new Date(yield* Clock.currentTimeMillis);
+
+        yield* db
+          .update(task)
+          .set({ status: TASK_STATUS.DONE, completedAt: now })
+          .where(eq(task.id, started.id));
+
+        const settled = yield* askParts(TASK_PAGE_READ, dana, path, pastOf(before.tasks));
+        assert.deepEqual(movedOf(settled.tasks).rows, [started.id]);
+
+        yield* db
+          .update(task)
+          .set({ status: TASK_STATUS.IN_PROGRESS, completedAt: null })
+          .where(eq(task.id, started.id));
+
+        const opened = yield* askParts(TASK_PAGE_READ, dana, path, pastOf(settled.tasks));
+
+        assert.deepEqual(
+          [movedOf(opened.tasks).rows, movedOf(opened.tasks).gone.includes(started.id)],
+          [[], true],
+        );
+      }),
+  );
+
+  it.effect(
+    "a person's page past its sync id answers a task of theirs that moved past its window, a task assigned to them, and the task as gone once assigned away",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const db = yield* Database;
+        const now = yield* Clock.currentTimeMillis;
+        const oldest = yield* startTask(dana, { name: "Oldest" });
+        yield* joinWorkspace(oldest.workspaceId, eli);
+
+        yield* db
+          .update(task)
+          .set({ updatedAt: new Date(now - 60_000) })
+          .where(eq(task.id, oldest.id));
+
+        for (const name of ["One", "Two", "Three", "Four", "Five"])
+          yield* startTask(dana, { name });
+
+        const page = (personId: string) =>
+          `/api/live/person-page?workspaceId=${oldest.workspaceId}&personId=${personId}`;
+
+        const danas = yield* askParts(PERSON_PAGE_READ, dana, page(dana), "");
+        const elis = yield* askParts(PERSON_PAGE_READ, dana, page(eli), "");
+        assert.equal(keysOf(danas.tasks, "id").includes(oldest.id), false, "past the window");
+
+        yield* db
+          .update(task)
+          .set({ name: "Oldest, renamed", assigneeId: eli, updatedAt: new Date(now - 60_000) })
+          .where(eq(task.id, oldest.id));
+
+        const movedDanas = yield* askParts(PERSON_PAGE_READ, dana, page(dana), pastOf(danas.tasks));
+        const movedElis = yield* askParts(PERSON_PAGE_READ, dana, page(eli), pastOf(elis.tasks));
+
+        assert.deepEqual(
+          [movedOf(movedDanas.tasks).rows, movedOf(movedElis.tasks).rows],
+          [[oldest.id], [oldest.id]],
+        );
+
+        yield* db.update(task).set({ assigneeId: dana }).where(eq(task.id, oldest.id));
+        const away = yield* askParts(PERSON_PAGE_READ, dana, page(eli), pastOf(movedElis.tasks));
+        assert.equal(movedOf(away.tasks).gone.includes(oldest.id), true);
+      }),
+  );
+
+  it.effect(
+    "a person's page past its sync id names no task or agent of a teammate's the reader cannot see as gone when it moves",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const shared = yield* startTask(dana, { name: "Teammate invitations" });
+        yield* joinWorkspace(shared.workspaceId, eli);
+
+        const hidden = yield* createTask(eli, {
+          name: "Payroll",
+          organizationId: shared.workspaceId,
+        });
+
+        const agentId = yield* openTaskAgent(eli, shared.workspaceId, hidden.id);
+        const db = yield* Database;
+
+        yield* db
+          .update(task)
+          .set({ githubAccess: GITHUB_ACCESS.TOKEN })
+          .where(eq(task.id, hidden.id));
+
+        const path = `/api/live/person-page?workspaceId=${shared.workspaceId}&personId=${eli}`;
+        const before = yield* askParts(PERSON_PAGE_READ, dana, path, "");
+        yield* db.update(task).set({ name: "Payroll run" }).where(eq(task.id, hidden.id));
+        yield* db.update(agentTable).set({ title: "Payroll" }).where(eq(agentTable.id, agentId));
+        const moved = yield* askParts(PERSON_PAGE_READ, dana, path, pastOf(before.tasks));
+
+        assert.deepEqual(
+          [movedOf(moved.tasks), movedOf(moved.agents)],
+          [
+            { rows: [], gone: [] },
+            { rows: [], gone: [] },
+          ],
+        );
+      }),
+  );
+
+  it.effect(
+    "a person's page past its sync id answers their counts lowered once a task of theirs is deleted",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const kept = yield* startTask(dana, { name: "Teammate invitations" });
+        const deleted = yield* startTask(dana, { name: "Billing" });
+        const path = `/api/live/person-page?workspaceId=${kept.workspaceId}&personId=${dana}`;
+
+        const createdOf = (part: SealedLiveQueryWire | undefined) =>
+          Schema.decodeUnknownSync(PERSON_PAGE_READ.rows.fields.counts)(part?.rows ?? []).map(
+            (row) => row.created,
+          );
+
+        const before = yield* askParts(PERSON_PAGE_READ, dana, path, "");
+        const db = yield* Database;
+        yield* db.delete(task).where(eq(task.id, deleted.id));
+        const moved = yield* askParts(PERSON_PAGE_READ, dana, path, pastOf(before.counts));
+        assert.deepEqual([createdOf(before.counts), createdOf(moved.counts)], [[2], [1]]);
       }),
   );
 });

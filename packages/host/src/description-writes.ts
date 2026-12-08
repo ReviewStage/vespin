@@ -74,6 +74,23 @@ function editedBody(edit: DescriptionEditRequest): FieldChange<Task> {
   };
 }
 
+function editsCoalesced(
+  queued: EditParams,
+  next: EditParams,
+  { sent }: { readonly sent: boolean },
+): EditParams | undefined {
+  if (sent || queued.edit.comments !== undefined || next.edit.comments !== undefined) {
+    return undefined;
+  }
+
+  const outcome = applyDocumentEdit(queued.edit.description.value, next.edit);
+
+  if ("conflict" in outcome) return undefined;
+  const { base } = queued.edit.description;
+
+  return { ...queued, edit: { description: { base, value: outcome.applied }, exactBase: true } };
+}
+
 function untakenEdit(
   failed: Exclude<TaskCallResult<DescriptionEditAnswer, EditFailure>, { readonly ok: true }>,
 ): EditWritten {
@@ -135,6 +152,7 @@ export function descriptionWrites(dependencies: DescriptionWritesDependencies) {
       input: tasksEditParamsSchema,
       queued: () => UNANSWERED,
       holds: () => true,
+      coalesced: editsCoalesced,
     },
   };
 

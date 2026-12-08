@@ -896,10 +896,9 @@ const openedCollections = (file: string, timed: Timings, place: Place) =>
     Effect.promise(async () =>
       keptCollectionsOver(
         place === PLACE.HERE
-          ? await keptSqliteStore(
-              nodeSqlitePrimitives(file, timedInto(timed)),
-              DESKTOP_COLLECTIONS_BUDGET_BYTES,
-            )
+          ? await keptSqliteStore(nodeSqlitePrimitives(file, timedInto(timed)), {
+              budgetBytes: DESKTOP_COLLECTIONS_BUDGET_BYTES,
+            })
           : await portedKeptStore(threadSpawn, file, DESKTOP_COLLECTIONS_BUDGET_BYTES),
       ),
     ),
@@ -910,7 +909,7 @@ const pooledOver = (file: string, timed: Timings, place: Place = PLACE.HERE) =>
   Effect.gen(function* () {
     yield* stallsInto(timed);
     const database = yield* openedCollections(file, timed, place);
-    const collections = { keep: database.keep, scope: yield* Effect.scope };
+    const collections = { keep: database.keep, scope: yield* Effect.scope, heldRows: undefined };
 
     return yield* entityPool({
       mintKey: () => "busy-account",
@@ -1015,7 +1014,7 @@ const pressed = (file: string) =>
       const started = performance.now();
       const database = yield* openedCollections(file, timings(), PLACE.APART);
       const open = performance.now() - started;
-      const collections = { keep: database.keep, scope: yield* Effect.scope };
+      const collections = { keep: database.keep, scope: yield* Effect.scope, heldRows: undefined };
 
       const pool = yield* entityPool({
         mintKey: () => "busy-account",

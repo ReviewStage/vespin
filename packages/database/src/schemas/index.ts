@@ -92,6 +92,8 @@ export * from "./integration.js";
 
 export * from "./integration-installation.js";
 
+export * from "./later-item.js";
+
 export * from "./live-activity.js";
 
 export * from "./mac-app-icon.js";

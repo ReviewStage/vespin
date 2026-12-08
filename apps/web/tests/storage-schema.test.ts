@@ -86,6 +86,7 @@ const DECLARED_TABLES = [
   "integration_installation",
   "invitation",
   "jwks",
+  "later_item",
   "live_activity",
   "mac_app_icon",
   "machine_command",

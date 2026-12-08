@@ -1,12 +1,4 @@
 {
-  "due": {
-    "messages": "2027-01-22",
-    "transcripts": "2027-01-22",
-    "tasks": "2027-01-22",
-    "automations": "2027-01-22",
-    "workspace": "2027-01-22",
-    "pullRequests": "2027-01-22"
-  },
   "reads": {
     "accountPreferences": {
       "family": "workspace",
@@ -144,10 +136,6 @@
       "family": "tasks",
       "state": "fetched"
     },
-    "personPage": {
-      "family": "tasks",
-      "state": "snapshot"
-    },
     "pullRequestChapters": {
       "family": "pullRequests",
       "state": "snapshot"
@@ -179,18 +167,6 @@
     "taskInbox": {
       "family": "messages",
       "state": "delta"
-    },
-    "taskPage": {
-      "family": "tasks",
-      "state": "snapshot"
-    },
-    "taskRelations": {
-      "family": "tasks",
-      "state": "snapshot"
-    },
-    "taskRows": {
-      "family": "tasks",
-      "state": "snapshot"
     },
     "tasks": {
       "family": "tasks",
