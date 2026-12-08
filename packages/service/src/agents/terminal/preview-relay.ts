@@ -1,6 +1,7 @@
 import type { CommandAsk, DetachedCommandAsk } from "@repo/sandbox";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import { SANDBOX_STATE_FOLDER } from "../sandbox-state-folder.js";
+import { RUN_ACTION_PROCESS_NAME } from "./tmux.js";
 
 const RELAY_MARKER = "vespin-preview-relay";
 
@@ -51,6 +52,12 @@ const listenerOf = (port) => {
   }
   return undefined;
 };
+const startedByRunAction = (pid) => {
+  for (let at = pid; at > 1; at = parentOf(at)) {
+    if (read("/proc/" + at + "/cmdline").split("\\0").includes("${RUN_ACTION_PROCESS_NAME}")) return true;
+  }
+  return false;
+};
 const record = (port) => {
   const listener = listenerOf(port);
   if (listener === undefined) return;
@@ -61,6 +68,7 @@ const record = (port) => {
   const environ = Object.fromEntries(read("/proc/" + pid + "/environ").split("\\0").filter(Boolean).map((pair) => [pair.slice(0, pair.indexOf("=")), pair.slice(pair.indexOf("=") + 1)]));
   const kept = {
     port,
+    runAction: startedByRunAction(listener),
     argv: read("/proc/" + pid + "/cmdline").split("\\0").filter(Boolean),
     cwd: fs.readlinkSync("/proc/" + pid + "/cwd"),
     uid: idOf(pid, "Uid"),
@@ -76,7 +84,7 @@ const restore = (kept) => {
   const probe = net.connect(kept.port, "127.0.0.1");
   probe.on("connect", () => probe.destroy());
   probe.on("error", () => {
-    if (!kept.argv || kept.argv.length === 0) return;
+    if (kept.runAction || !kept.argv || kept.argv.length === 0) return;
     const child = spawn(kept.argv[0], kept.argv.slice(1), { cwd: kept.cwd, uid: kept.uid, gid: kept.gid, env: kept.env, detached: true, stdio: "ignore" });
     child.on("error", () => {});
     child.unref();
