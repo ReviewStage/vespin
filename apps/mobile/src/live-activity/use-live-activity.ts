@@ -159,8 +159,12 @@ export function useLiveActivity(signedIn: boolean): void {
       );
   }, [acts, phone, start]);
   useEffect(() => {
-    if (phone === undefined || fixture || launchStubsAuthServer()) return undefined;
+    if (phone === undefined || fixture) return undefined;
     const module = liveActivityModule;
+    if (launchStubsAuthServer()) {
+      module.keepPhone(null);
+      return undefined;
+    }
 
     const kept: KeptPhone = {
       origin: SERVICE_ORIGIN,
