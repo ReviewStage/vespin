@@ -14,6 +14,7 @@ import { createStore, useSelector } from "@tanstack/react-store";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { actMutation, pressMutation } from "../act-mutations.js";
 import { useMutationCalls } from "../mutation-calls.js";
+import { useSteadyDoor } from "../steady-door.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { showToast } from "../toast.js";
 
@@ -161,13 +162,13 @@ export function useTaskLooks(
     if (taskId !== undefined) stay.moved(taskId, activityAt);
   }, [taskId, activityAt, stay]);
 
-  const dismiss = useCallback(() => {
+  const dismiss = useSteadyDoor(() => {
     setVisit((held) =>
       held.taskId === taskId ? { ...held, mark: held.opened, changed: NOTHING_CHANGED } : held,
     );
 
     if (taskId !== undefined) stay.seen(taskId);
-  }, [taskId, stay]);
+  });
 
   const { changed } = current;
 

@@ -1058,7 +1058,15 @@ function DescriptionDocument({
         openPullRequestDoor,
         openPageBeside,
       ),
-    [agents, openPullRequestDoor, openPageBeside, openedRepository, openedId, openedWorkspace],
+    [
+      agents.agentIds,
+      agents.heldIds,
+      openPullRequestDoor,
+      openPageBeside,
+      openedRepository,
+      openedId,
+      openedWorkspace,
+    ],
   );
 
   const mentions = useHeldTaskMentions(
