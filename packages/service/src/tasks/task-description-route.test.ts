@@ -151,8 +151,8 @@ it.layer(getTestDB())("a description's restore over the route", (it) => {
       Effect.gen(function* () {
         const userId = yield* openTokenMember();
         const { id: taskId } = yield* startTask(userId, { name: "Teammate invitations" });
-
         const send = yield* sending(userId);
+
         const opened = yield* send(`${taskId}/description`, "opened", {
           description: { base: "", value: "Only admins can invite." },
         });
