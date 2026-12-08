@@ -34,6 +34,7 @@ import {
   useDrawerSwipe,
   withinReach,
 } from "@repo/ui";
+import { afterPaint } from "@repo/ui/after-paint";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { STRIP_TAB_KIND } from "@repo/ui/tab-strip-model";
 
@@ -666,19 +667,20 @@ function samePlace(one: KeptPlace | undefined, other: KeptPlace): boolean {
   return one?.kind === other.kind && one.id === other.id;
 }
 
+interface KeptPage {
+  readonly handed: TasksControl;
+  readonly page: React.JSX.Element;
+}
+
 class PagesKept {
-  readonly #pages = new Map<KeptPageKind, Map<string, React.JSX.Element>>();
-  readonly #handed = new Map<KeptPageKind, Map<string, TasksControl>>();
+  readonly #pages = new Map<KeptPageKind, Map<string, KeptPage>>();
   #recent: readonly KeptPlace[] = [];
   #reader: string | undefined;
 
   handed(place: KeptPlace, tasks: TasksControl): TasksControl {
-    const ofKind = this.#handed.get(place.kind) ?? new Map<string, TasksControl>();
-    const shared = shareAppState(ofKind.get(place.id) ?? tasks, tasks);
-    ofKind.set(place.id, shared);
-    this.#handed.set(place.kind, ofKind);
+    const last = this.#pages.get(place.kind)?.get(place.id)?.handed;
 
-    return shared;
+    return shareAppState(last ?? tasks, tasks);
   }
 
   kept(place: KeptPlace): boolean {
@@ -688,27 +690,39 @@ class PagesKept {
   readBy(reader: string | undefined): void {
     if (reader === this.#reader) return;
     this.#pages.clear();
-    this.#handed.clear();
     this.#recent = [];
     this.#reader = reader;
   }
 
-  draw(place: KeptPlace, page: React.JSX.Element): void {
-    const ofKind = this.#pages.get(place.kind) ?? new Map<string, React.JSX.Element>();
-    ofKind.set(place.id, page);
-    this.#pages.set(place.kind, ofKind);
+  draw(place: KeptPlace, kept: KeptPage): void {
+    this.#hold(place, kept);
     const recent = [place, ...this.#recent.filter((each) => !samePlace(each, place))];
 
-    for (const gone of recent.slice(KEPT_PAGES)) {
-      this.#pages.get(gone.kind)?.delete(gone.id);
-      this.#handed.get(gone.kind)?.delete(gone.id);
-    }
+    for (const gone of recent.slice(KEPT_PAGES)) this.#pages.get(gone.kind)?.delete(gone.id);
 
     this.#recent = recent.slice(0, KEPT_PAGES);
   }
 
-  pages(): ReadonlyMap<KeptPageKind, ReadonlyMap<string, React.JSX.Element>> {
+  hide(place: KeptPlace, drawn: (handed: TasksControl) => React.JSX.Element): void {
+    const standing = this.#pages.get(place.kind)?.get(place.id);
+
+    if (standing === undefined || !standing.handed.shown) return;
+    const handed = { ...standing.handed, shown: false };
+    this.#hold(place, { handed, page: drawn(handed) });
+  }
+
+  places(): readonly KeptPlace[] {
+    return this.#recent;
+  }
+
+  pages(): ReadonlyMap<KeptPageKind, ReadonlyMap<string, KeptPage>> {
     return this.#pages;
+  }
+
+  #hold(place: KeptPlace, kept: KeptPage): void {
+    const ofKind = this.#pages.get(place.kind) ?? new Map<string, KeptPage>();
+    ofKind.set(place.id, kept);
+    this.#pages.set(place.kind, ofKind);
   }
 }
 
@@ -744,6 +758,19 @@ function useKeptPlaces(tasks: TasksControl, kept: PagesKept): KeptPlaces {
   };
 }
 
+function usePaintedPlace(shown: KeptPlace | undefined): KeptPlace | undefined {
+  const [painted, setPainted] = useState(shown);
+  const standing = shown === undefined ? painted === undefined : samePlace(painted, shown);
+
+  useLayoutEffect(() => {
+    if (standing) return;
+
+    return afterPaint(() => setPainted(shown));
+  }, [standing, shown]);
+
+  return painted;
+}
+
 function KeptPages(): React.JSX.Element {
   const { tasks, room, looks, away, sidebar, phoneAccount, mentionedAgents, chipCards } =
     useShellPlaces();
@@ -751,36 +778,47 @@ function KeptPages(): React.JSX.Element {
   const [kept] = useState(() => new PagesKept());
   kept.readBy(tasks.me);
   const { active, shown, settled } = useKeptPlaces(tasks, kept);
+  const painted = usePaintedPlace(shown);
 
-  if (active !== undefined && samePlace(shown, active) && (settled || !kept.kept(active))) {
+  const drawn = (place: KeptPlace, handed: TasksControl) => (
+    <MentionedAgents value={mentionedAgents}>
+      <ChipCards value={chipCards}>
+        {place.kind === KEPT_PAGE.AGENT ? (
+          <AgentRoutePage
+            agentId={place.id}
+            tasks={handed}
+            held={handed.managerPages}
+            away={phoneAway(room, away)}
+            staged={sidebar.staged}
+            phoneStart={phoneAccount}
+          />
+        ) : (
+          <DesktopTasks tasks={handed} looks={looks} room={room} away={phoneAway(room, away)} />
+        )}
+      </ChipCards>
+    </MentionedAgents>
+  );
+
+  if (
+    active !== undefined &&
+    samePlace(shown, active) &&
+    (!kept.kept(active) || (settled && samePlace(painted, active)))
+  ) {
     const handed = kept.handed(active, tasks);
+    kept.draw(active, { handed, page: drawn(active, handed) });
+  }
 
-    kept.draw(
-      active,
-      <MentionedAgents value={mentionedAgents}>
-        <ChipCards value={chipCards}>
-          {active.kind === KEPT_PAGE.AGENT ? (
-            <AgentRoutePage
-              agentId={active.id}
-              tasks={handed}
-              held={handed.managerPages}
-              away={phoneAway(room, away)}
-              staged={sidebar.staged}
-              phoneStart={phoneAccount}
-            />
-          ) : (
-            <DesktopTasks tasks={handed} looks={looks} room={room} away={phoneAway(room, away)} />
-          )}
-        </ChipCards>
-      </MentionedAgents>,
-    );
+  for (const place of kept.places()) {
+    if (!samePlace(painted, place) && !samePlace(shown, place)) {
+      kept.hide(place, (handed) => drawn(place, handed));
+    }
   }
 
   return (
     <>
       {[...kept.pages()].map(([kind, ofKind]) => (
         <Fragment key={kind}>
-          {[...ofKind].map(([id, page]) => (
+          {[...ofKind].map(([id, { page }]) => (
             <KeptPane
               key={id}
               shown={samePlace(shown, { kind, id })}
