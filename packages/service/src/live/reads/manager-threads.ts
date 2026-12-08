@@ -1,13 +1,17 @@
+import { liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
-import { memberWorkspaceIds } from "@repo/database/models/workspace-store";
+import { memberWorkspaceIds, visibleManagerIds } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
+import { attachment } from "@repo/database/schemas/attachment";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { chatColumns, chatColumnsOf, inboxMessage } from "@repo/database/schemas/inbox-message";
+import { laterItem } from "@repo/database/schemas/later-item";
 import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
 import { threadRead } from "@repo/database/schemas/thread-read";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import {
   agentSync,
+  attachmentSync,
   githubPersonalTokenSync,
   githubRepositoryReadSync,
   inboxItemSync,
@@ -16,6 +20,7 @@ import {
   managerChatPinSync,
   managerChatReactionSync,
   memberSync,
+  slackAgentThreadSync,
   taskSync,
   threadReadSync,
   userSync,
@@ -27,7 +32,8 @@ import {
   MANAGER_THREADS_PAGE,
   MANAGER_THREADS_READ,
 } from "@repo/features/manager-threads-live";
-import { and, desc, eq, exists, isNull, or, type SQL, sql } from "drizzle-orm";
+import { MANAGER_THREAD_ROWS_READ } from "@repo/features/messages-live";
+import { and, desc, eq, exists, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect } from "effect";
 import {
@@ -36,15 +42,24 @@ import {
   THREAD_LATEST_SEQ,
   THREAD_PINNED_AT,
   THREAD_ROOT,
+  THREAD_ROOT_MESSAGE_ID,
   threadMentionsUnreadFor,
   threadReminderFor,
   threadsMemberIsIn,
   threadsPinnedOn,
   threadUnreadFor,
 } from "../../inbox/manager-threads.js";
+import type { SyncMoved } from "../../sync/live-query.js";
 import { bindLiveRead, liveRowsStatement, outerJoined, ownOrder } from "../live-read-binding.js";
 import { managerChatMessageColumns, SLACK_MIRRORED, settlesAsk } from "../manager-chat-rows.js";
 import { admitManager } from "./manager-chat.js";
+import {
+  movedMessages,
+  standing,
+  filesStatement as threadFilesStatement,
+  messagesStatement as threadMessagesStatement,
+} from "./messages.js";
+import { lostReach, TASK_ADMISSION_TABLES } from "./task-reach.js";
 
 const SEQ = /^\d{1,15}$/u;
 
@@ -127,9 +142,18 @@ const ASK_KEYED = exists(
     .where(and(eq(inboxItem.agentId, chatColumns.agentId), eq(inboxItem.key, chatColumns.id))),
 );
 
+const SHOWN_IN_THREAD = and(
+  sql`not ${settlesAsk(inboxMessage)}`,
+  or(isNull(chatColumns.threadRoot), AMONG_LATEST_REPLIES, ASK_KEYED),
+);
+
+function inThreads(threads: SQL): SQL {
+  return sql`(${chatColumns.agentId}, coalesce(${chatColumns.threadRoot}, ${chatColumns.id})) in (${threads})`;
+}
+
 function messagesStatement(userId: string, before: string) {
   const { columns, instants } = managerChatMessageColumns(userId);
-  const inPage = sql`(${chatColumns.agentId}, coalesce(${chatColumns.threadRoot}, ${chatColumns.id})) in (${pageOf(userId, before)})`;
+  const inPage = inThreads(sql`${pageOf(userId, before)}`);
 
   return liveRowsStatement(
     MANAGER_THREADS_READ.parts.messages,
@@ -138,16 +162,7 @@ function messagesStatement(userId: string, before: string) {
       instants,
     },
     (selection) =>
-      queryBuilder
-        .select(selection)
-        .from(inboxMessage)
-        .where(
-          and(
-            inPage,
-            sql`not ${settlesAsk(inboxMessage)}`,
-            or(isNull(chatColumns.threadRoot), AMONG_LATEST_REPLIES, ASK_KEYED),
-          ),
-        ),
+      queryBuilder.select(selection).from(inboxMessage).where(and(inPage, SHOWN_IN_THREAD)),
   );
 }
 
@@ -265,4 +280,167 @@ export const managerChatPinsRead = bindLiveRead(MANAGER_CHAT_PINS_READ, {
     messages: pinnedMessagesStatement(userId, id),
   }),
   admit: admitManager,
+});
+
+function threadRowsStatement(userId: string, narrowed: SQL | undefined, limited: boolean) {
+  const { columns, instants } = threadColumns(userId);
+
+  return liveRowsStatement(
+    MANAGER_THREAD_ROWS_READ.parts.threads,
+    { ordered: false, columns: { ...columns, rootMessageId: THREAD_ROOT_MESSAGE_ID }, instants },
+    (selection) => {
+      const threads = threadsMemberIsIn(userId, selection, { before: narrowed }).orderBy(
+        desc(THREAD_LATEST_SEQ),
+        THREAD_ROOT.agentId,
+        THREAD_ROOT.id,
+      );
+
+      return ownOrder(limited ? threads.limit(MANAGER_THREADS_PAGE + 1) : threads);
+    },
+  );
+}
+
+function memberThreadsOf(userId: string, narrowed: SQL | undefined) {
+  return threadsMemberIsIn(
+    userId,
+    { agentId: THREAD_ROOT.agentId, rootId: THREAD_ROOT.id },
+    { before: narrowed },
+  );
+}
+
+function rootsOf(where: SQL) {
+  return queryBuilder
+    .select({
+      agentId: inboxMessage.agentId,
+      rootId: sql`coalesce(${inboxMessage.threadRoot}, ${inboxMessage.chatId})`,
+    })
+    .from(inboxMessage)
+    .where(where);
+}
+
+function rootsAmong(where: SQL): SQL {
+  return sql`(${THREAD_ROOT.agentId}, ${THREAD_ROOT.id}) in (${rootsOf(where)})`;
+}
+
+function repliedThreadsOf(moved: SyncMoved): SQL {
+  const filed = queryBuilder
+    .select({ id: attachment.inboxMessageId })
+    .from(attachment)
+    .where(liveKeysIn(attachment.id, moved.keys(attachmentSync, attachment.id)));
+
+  const asked = queryBuilder
+    .select({ agentId: inboxItem.agentId, key: inboxItem.key })
+    .from(inboxItem)
+    .where(liveKeysIn(inboxItem.id, moved.keys(inboxItemSync, inboxItem.id)));
+
+  return rootsAmong(
+    or(
+      movedMessages(moved),
+      inArray(inboxMessage.id, filed),
+      sql`(${inboxMessage.agentId}, ${inboxMessage.chatId}) in (${asked})`,
+    ) ?? sql`false`,
+  );
+}
+
+function markedThreadsOf(moved: SyncMoved): SQL {
+  return (
+    or(
+      rootsAmong(liveKeysIn(inboxMessage.id, moved.keys(laterItemSync, laterItem.messageId))),
+      liveKeysIn(THREAD_ROOT.id, moved.keys(threadReadSync, threadRead.threadId)),
+      liveKeysIn(THREAD_ROOT.agentId, moved.keys(agentSync, agentTable.id)),
+    ) ?? sql`false`
+  );
+}
+
+function shownIn(threads: SQL): SQL {
+  return and(inThreads(threads), SHOWN_IN_THREAD) ?? sql`false`;
+}
+
+function threadRowsParts(userId: string, before: string) {
+  const shown = shownIn(sql`${pageOf(userId, before)}`);
+
+  return {
+    threads: threadRowsStatement(userId, beforeOf(before), true),
+    messages: threadMessagesStatement(userId, shown),
+    files: threadFilesStatement(shown),
+  };
+}
+
+function threadRowsDelta(userId: string, before: string, moved: SyncMoved) {
+  const replied = and(beforeOf(before), repliedThreadsOf(moved));
+  const touched = and(beforeOf(before), or(repliedThreadsOf(moved), markedThreadsOf(moved)));
+  const shown = shownIn(sql`${memberThreadsOf(userId, replied)}`);
+
+  return {
+    threads: threadRowsStatement(userId, touched, false),
+    messages: threadMessagesStatement(userId, shown),
+    files: threadFilesStatement(shown),
+  };
+}
+
+function rootsStanding(userId: string, keys: readonly string[]) {
+  const stillThreads = memberThreadsOf(userId, liveKeysIn(THREAD_ROOT_MESSAGE_ID, keys));
+
+  return liveStatementOf(
+    queryBuilder
+      .select({ id: sql<string>`${inboxMessage.id}::text`.as("id") })
+      .from(inboxMessage)
+      .where(
+        and(
+          liveKeysIn(inboxMessage.id, keys),
+          sql`not (${inboxMessage.threadRoot} is null and ${inboxMessage.agentId} is not null and (${inboxMessage.agentId}, ${inboxMessage.chatId}) not in (${stillThreads}))`,
+        ),
+      ),
+  );
+}
+
+function threadRowsTopics(userId: string) {
+  return Effect.map(
+    Effect.all([memberWorkspaceIds(userId), visibleManagerIds(userId)]),
+    ([workspaceIds, managerIds]): readonly SyncTopic[] => [
+      [TOPIC.ACCOUNT, userId],
+      ...workspaceIds.flatMap((workspaceId): readonly SyncTopic[] => [
+        [TOPIC.WORKSPACE, workspaceId],
+        [TOPIC.WORKSPACE_PEOPLE, workspaceId],
+      ]),
+      ...managerIds.map((agentId): SyncTopic => [TOPIC.AGENT, agentId]),
+    ],
+  );
+}
+
+export const managerThreadRowsRead = bindLiveRead(MANAGER_THREAD_ROWS_READ, {
+  reads: [
+    inboxMessageSync,
+    managerChatReactionSync,
+    managerChatPinSync,
+    slackAgentThreadSync,
+    attachmentSync,
+    agentSync,
+    memberSync,
+    userSync,
+    threadReadSync,
+    laterItemSync,
+    inboxItemSync,
+    taskSync,
+    githubPersonalTokenSync,
+    githubRepositoryReadSync,
+  ],
+  topics: ({ userId }) => threadRowsTopics(userId),
+  statements: ({ userId, before }) => threadRowsParts(userId, before),
+  delta: {
+    whole: TASK_ADMISSION_TABLES,
+    anyTopic: [],
+    own: {
+      threads: { table: inboxMessageSync, column: inboxMessage.id },
+      messages: inboxMessageSync,
+      files: { table: attachmentSync, column: attachment.id },
+    },
+    withheld: ({ userId }, moved) => ({
+      threads: rootsStanding(userId, moved.keys(inboxMessageSync, inboxMessage.id)),
+      messages: standing(inboxMessage, moved.keys(inboxMessageSync, inboxMessage.id)),
+      files: standing(attachment, moved.keys(attachmentSync, attachment.id)),
+    }),
+    lost: ({ userId }, moved) => lostReach(userId, moved),
+    statements: ({ userId, before }, moved) => threadRowsDelta(userId, before, moved),
+  },
 });
