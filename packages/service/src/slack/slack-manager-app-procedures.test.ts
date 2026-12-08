@@ -6,13 +6,11 @@ import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { saveSlackConfigToken } from "@repo/database/models/slack-config-token-store";
 import { linkSlackInstallation } from "@repo/database/models/slack-installation-store";
 import { slackManagerAppOfAgent } from "@repo/database/models/slack-manager-app-store";
-import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
 import { getTestDB, openAccount, openManagerAgent, openWorkspace } from "@repo/database/testing";
 import {
   SLACK_MANAGER_APP_ROW_STATE,
   type SlackManagerAppRow,
 } from "@repo/features/slack-manager-app-wire";
-import { EXPERIMENT } from "@repo/settings";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { Clock, Effect, Layer, Option, Redacted, Result } from "effect";
 import type { HttpClient } from "effect/http";
@@ -123,13 +121,6 @@ const openManagerWithToken = (slack: Layer.Layer<HttpClient.HttpClient>) =>
       teamId: TEAM_ID,
       teamName: "Team",
       userId,
-    });
-
-    yield* setWorkspaceExperiment({
-      organizationId: workspaceId,
-      experiment: EXPERIMENT.MANAGER_SLACK_APPS,
-      on: true,
-      by: userId,
     });
 
     yield* saveSlackConfigToken(ring, {

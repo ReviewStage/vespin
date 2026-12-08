@@ -17,6 +17,7 @@ import {
 } from "@repo/features/slack-manager-app-wire";
 import { Data, Duration, Effect, Option, Redacted, Result, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { answeredWorkspace } from "../accounts/workspace-access.js";
 import { listMembers } from "../accounts/workspace-members.js";
 import {
   HOSTED_REFUSAL,
@@ -35,7 +36,6 @@ import {
   type ReachedManagerApp,
   readManagerApp,
   workspaceManager,
-  workspaceWithManagerApps,
 } from "./slack-manager-app-reach.js";
 
 const SLACK_MANIFEST_CREATE_URL = "https://slack.com/api/apps.manifest.create";
@@ -284,7 +284,7 @@ export function slackManagerAppProcedures(seams: SlackManagerAppProcedureSeams) 
 
   return {
     list: held.list.effect(function* ({ context, input }) {
-      const organizationId = yield* workspaceWithManagerApps(context.userId, input.workspaceId);
+      const { id: organizationId } = yield* answeredWorkspace(context.userId, input.workspaceId);
 
       const standings = yield* hostedStoreOrUnavailable(
         slackManagerAppStandings(context.userId, organizationId),

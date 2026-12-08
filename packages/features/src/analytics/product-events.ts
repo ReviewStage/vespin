@@ -374,7 +374,6 @@ export const PRODUCT_EXPERIMENT = {
   CUSTOM_MCP_SERVERS: "custom-mcp-servers",
   MANAGER_ACTS_FOR_ASKER: "manager-acts-for-asker",
   STARTER_TASKS: "starter-tasks",
-  MANAGER_SLACK_APPS: "manager-slack-apps",
 } as const;
 
 export type ProductExperiment =

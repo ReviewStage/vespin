@@ -129,13 +129,6 @@ const ACCOUNT: AccountSnapshot = {
 
 const ADMIN_ACCESS = { admin: true } as const;
 
-const MANAGER_SLACK_APPS_ON = {
-  experiment: EXPERIMENT.MANAGER_SLACK_APPS,
-  on: true,
-  changedBy: { id: ACCOUNT_ID, name: "Ada Lovelace" },
-  changedAt: Date.parse("2026-12-01T09:00:00Z"),
-};
-
 const STAGED_SLACK_MANAGERS = [
   {
     agentId: "5a1c0e00-0000-4000-8000-000000000001",
@@ -267,9 +260,6 @@ export function settingsTasksView(
     workspaces: list.workspaces.map((workspace) => ({
       ...workspace,
       memberCount: MEMBERS.get(workspace.id)?.length ?? 1,
-      ...(profile === RUN_PROFILE.SETTINGS_INTEGRATIONS && workspace.id === WORKSPACE.ACME
-        ? { experiments: [...(workspace.experiments ?? []), MANAGER_SLACK_APPS_ON] }
-        : undefined),
     })),
   };
 }
