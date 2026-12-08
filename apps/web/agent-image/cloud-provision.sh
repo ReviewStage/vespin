@@ -81,12 +81,12 @@ provision_hostname() {
 
 apt_locatable() {
   local policy
-  policy="$(apt-cache policy "$1" 2> /dev/null)"
+  policy="$(LC_ALL=C apt-cache policy "$1" 2> /dev/null)"
   grep -Eq '^[[:space:]]+Candidate: [^(]' <<< "$policy"
 }
 
 apt_candidate_major() {
-  apt-cache policy "$1" 2> /dev/null | sed -nE 's/^[[:space:]]+Candidate: ([0-9]+:)?([0-9]+).*/\2/p'
+  LC_ALL=C apt-cache policy "$1" 2> /dev/null | sed -nE 's/^[[:space:]]+Candidate: ([0-9]+:)?([0-9]+).*/\2/p'
 }
 
 apt_first_locatable() {
@@ -113,7 +113,7 @@ node_meets_pin() {
   have="$(node --version)"
   have="${have#v}"
   want="${NODE_VERSION#v}"
-  [ "${have%%.*}" -ge "${want%%.*}" ]
+  [ "$(printf '%s\n' "$want" "$have" | sort -V | head -n 1)" = "$want" ]
 }
 
 npm_runs_under_node() {
@@ -197,7 +197,7 @@ provision_packages() {
 }
 
 package_installed() {
-  dpkg-query -W -f='${Status}' "$1" 2> /dev/null | grep -qx 'install ok installed'
+  [ "$(dpkg-query -W -f='${db:Status-Status}' "$1" 2> /dev/null)" = installed ]
 }
 
 docker_plugin_present() {
