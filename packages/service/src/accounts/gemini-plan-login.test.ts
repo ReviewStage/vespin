@@ -12,16 +12,20 @@ import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
 } from "@repo/features/provider-key-wire";
+import type { Sandbox } from "@repo/sandbox";
 import { type MemoryCommand, memorySandbox } from "@repo/sandbox/testing";
 import type { WireBoundaryInput } from "@repo/wire";
 import { Cause, Clock, Effect, Layer, Logger, Option, Redacted, Result } from "effect";
 import { SqlClient } from "effect/sql";
+import { deploymentSandboxLayer } from "../agents/deployment-sandboxes.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { recordingProductAnalytics } from "../events/server-events.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import { providerKeysProcedures } from "./provider-keys-procedures.js";
 
 const ORIGIN = "https://app.test";
+
+const PREVIEW = { VERCEL_ENV: "preview", DATABASE_URL: "postgres://preview.test/vespin" };
 const RING = `1:${Buffer.alloc(32, 3).toString("base64")}`;
 const BASE = { snapshotId: "snap_base" } as const;
 
@@ -141,7 +145,13 @@ const openAccounts = (writesLogin = true) =>
       agentBase: (create) => create(BASE),
     });
 
-    const ask = (userId: string, path: string, body?: WireBoundaryInput, method = "POST") =>
+    const ask = (
+      userId: string,
+      path: string,
+      body?: WireBoundaryInput,
+      method = "POST",
+      sandboxes: Layer.Layer<Sandbox> = sandbox.layer,
+    ) =>
       Effect.gen(function* () {
         const recorder = Logger.make(({ message, cause }) => {
           logged.push(`${JSON.stringify(message)} ${Cause.pretty(cause)}`);
@@ -152,7 +162,7 @@ const openAccounts = (writesLogin = true) =>
           Layer.succeed(Database, db),
           Layer.succeed(Clock.Clock, yield* Clock.Clock),
           Layer.succeed(HostedEnvironment, ENVIRONMENT),
-          sandbox.layer,
+          sandboxes,
           recordingProductAnalytics().layer,
           Logger.layer([recorder]),
         );
@@ -270,5 +280,25 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
         assert.equal(removed.status, 200);
         assert.deepEqual(yield* listProviderKeyRows(owner, PROVIDER_KEY_KIND.GEMINI_PLAN), []);
       }),
+  );
+
+  it.effect("a login its database copied from production is never reached from a Preview", () =>
+    Effect.gen(function* () {
+      const { owner, sandbox, ask } = yield* openAccounts(true);
+      const started = yield* ask(owner, PATH.START);
+      const loginId = String(started.body.loginId);
+      const commands = sandbox.state.commands.length;
+      const touched = sandbox.state.touched.length;
+      const preview = deploymentSandboxLayer(sandbox.layer, PREVIEW);
+
+      yield* ask(owner, PATH.POLL, { loginId }, "POST", preview);
+      yield* ask(owner, PATH.CODE, { loginId, code: CODE }, "POST", preview);
+      yield* ask(owner, PATH.CANCEL, { loginId }, "POST", preview);
+
+      assert.equal(sandbox.state.commands.length, commands);
+      assert.equal(sandbox.state.touched.length, touched);
+      assert.deepEqual(sandbox.state.deleted, []);
+      assert.equal(sandbox.state.sandboxes.size, 1);
+    }),
   );
 });

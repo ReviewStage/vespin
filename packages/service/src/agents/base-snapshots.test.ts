@@ -48,7 +48,13 @@ const imageOf = (directory: string, sandbox: ReturnType<typeof memorySandbox>) =
 const builtFor = (image: AgentImageService) =>
   Effect.gen(function* () {
     const { hash } = yield* image.provision;
-    const key = { provider: MEMORY_PROVIDER, provisionHash: hash, vcpus: SANDBOX_SIZE.VCPUS };
+
+    const key = {
+      provider: MEMORY_PROVIDER,
+      namespace: "",
+      provisionHash: hash,
+      vcpus: SANDBOX_SIZE.VCPUS,
+    };
 
     for (let poll = 0; poll < BUILD_POLLS; poll += 1) {
       const ready = yield* readyBaseSnapshotFor(key);

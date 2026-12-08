@@ -317,9 +317,10 @@ export const rerunKeptActions = /* @__PURE__ */ Effect.fnUntraced(function* (
   );
 });
 
-const sessionAgentOf = (sessionId: string) =>
+const sessionAgentOf = (api: SandboxService, sessionId: string) =>
   Effect.gen(function* () {
-    const agentId = (yield* recordedSandbox(sessionId))?.agentId;
+    const recorded = yield* Effect.provideService(recordedSandbox(sessionId), Sandbox, api);
+    const agentId = recorded?.agentId;
 
     if (agentId === undefined) return Option.none<Agent>();
     const starter = yield* readAgentStarter(agentId);
@@ -330,7 +331,7 @@ const sessionAgentOf = (sessionId: string) =>
 const rerunOnWake = (api: SandboxService, sessionId: string, woken: ListedSandbox) =>
   Effect.gen(function* () {
     if (woken.running === undefined) return;
-    const agent = yield* sessionAgentOf(sessionId);
+    const agent = yield* sessionAgentOf(api, sessionId);
 
     const hosted = yield* Effect.serviceOption(HostedEnvironment);
 
@@ -596,7 +597,10 @@ function agentSandboxOver(
       ),
     attach: (sessionId, terminalId, environment) =>
       Effect.gen(function* () {
-        const recorded = Effect.provideContext(recordedSandboxName(sessionId), context);
+        const recorded = recordedSandboxName(sessionId).pipe(
+          Effect.provideService(Sandbox, api),
+          Effect.provideContext(context),
+        );
 
         const heldIn = (sandboxName: string | undefined) =>
           sandboxName === undefined

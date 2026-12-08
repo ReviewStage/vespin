@@ -186,7 +186,7 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
         sandbox.stand({ name: SANDBOX, status: SANDBOX_STATUS.STOPPED });
         yield* adoptedSessionSandbox(
           { sessionId: session, agentId, recordedAt: yield* DateTime.nowAsDate },
-          { provider: ACTIVE_SANDBOX_PROVIDER, instanceId: SANDBOX },
+          { provider: ACTIVE_SANDBOX_PROVIDER, namespace: "", instanceId: SANDBOX },
         );
 
         yield* Effect.flatMap(AgentSandbox, (agent) => agent.resume(session)).pipe(

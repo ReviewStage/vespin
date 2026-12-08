@@ -11,6 +11,7 @@ type SessionSandboxEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 const SessionSandboxSchema = Schema.Struct({
   agentId: Schema.String,
   provider: Schema.String,
+  namespace: Schema.String,
   instanceId: Schema.String,
   snapshotId: Schema.NullOr(Schema.String),
   snapshotAt: Schema.NullOr(Schema.Date),
@@ -18,8 +19,12 @@ const SessionSandboxSchema = Schema.Struct({
 
 export type SessionSandbox = typeof SessionSandboxSchema.Type;
 
-export interface SessionSandboxInstance {
+export interface SandboxHome {
   readonly provider: string;
+  readonly namespace: string;
+}
+
+export interface SessionSandboxInstance extends SandboxHome {
   readonly instanceId: string;
 }
 
@@ -36,6 +41,7 @@ export interface SessionSandboxAsk {
 const SESSION_SANDBOX_COLUMNS = {
   agentId: agentSessionSandboxTable.agentId,
   provider: agentSessionSandboxTable.provider,
+  namespace: agentSessionSandboxTable.namespace,
   instanceId: agentSessionSandboxTable.instanceId,
   snapshotId: agentSessionSandboxTable.snapshotId,
   snapshotAt: agentSessionSandboxTable.snapshotAt,
@@ -45,6 +51,7 @@ const RecordSchema = Schema.Struct({
   sessionId: Schema.String,
   agentId: Schema.String,
   provider: Schema.NonEmptyString,
+  namespace: Schema.String,
   instanceId: Schema.String,
   recordedAt: Schema.Date,
 });
@@ -100,6 +107,7 @@ const upsertSessionSandbox = SqlSchema.void({
           set: {
             agentId: record.agentId,
             provider: record.provider,
+            namespace: record.namespace,
             instanceId: record.instanceId,
             snapshotId: null,
             snapshotAt: null,
@@ -192,9 +200,14 @@ const clearSessionSnapshot = SqlSchema.void({
 });
 
 const findInstanceSnapshot = SqlSchema.findOneOption({
-  Request: Schema.Struct({ agentId: Schema.String, instanceId: Schema.String }),
+  Request: Schema.Struct({
+    provider: Schema.String,
+    namespace: Schema.String,
+    agentId: Schema.String,
+    instanceId: Schema.String,
+  }),
   Result: Schema.Struct({ sessionId: Schema.String, snapshotId: Schema.String }),
-  execute: ({ agentId, instanceId }) =>
+  execute: ({ provider, namespace, agentId, instanceId }) =>
     Database.use((db) =>
       db
         .select({
@@ -204,6 +217,8 @@ const findInstanceSnapshot = SqlSchema.findOneOption({
         .from(agentSessionSandboxTable)
         .where(
           and(
+            eq(agentSessionSandboxTable.provider, provider),
+            eq(agentSessionSandboxTable.namespace, namespace),
             eq(agentSessionSandboxTable.agentId, agentId),
             eq(agentSessionSandboxTable.instanceId, instanceId),
             isNotNull(agentSessionSandboxTable.snapshotId),
@@ -256,15 +271,19 @@ const findForkWaiting = SqlSchema.findAll({
     ),
 });
 
+const startNamespace = sql<string>`coalesce(${agentTable.startedFrom}->>'snapshotNamespace', '')`;
+
 const findStartSnapshot = SqlSchema.findOneOption({
-  Request: Schema.String,
+  Request: Schema.Struct({ agentId: Schema.String, namespace: Schema.String }),
   Result: Schema.Struct({ snapshotId: Schema.String }),
-  execute: (agentId) =>
+  execute: ({ agentId, namespace }) =>
     Database.use((db) =>
       db
         .select({ snapshotId: sql<string>`${startSnapshot}` })
         .from(agentTable)
-        .where(and(eq(agentTable.id, agentId), isNotNull(startSnapshot)))
+        .where(
+          and(eq(agentTable.id, agentId), isNotNull(startSnapshot), eq(startNamespace, namespace)),
+        )
         .limit(1),
     ),
 });
@@ -275,7 +294,7 @@ const clearStartSnapshot = SqlSchema.void({
     Database.use((db) =>
       db
         .update(agentTable)
-        .set({ startedFrom: sql`${agentTable.startedFrom} - 'snapshot'` })
+        .set({ startedFrom: sql`${agentTable.startedFrom} - 'snapshot' - 'snapshotNamespace'` })
         .where(and(eq(agentTable.id, agentId), eq(startSnapshot, snapshotId))),
     ),
 });
@@ -299,9 +318,12 @@ export function sessionSandboxesOf(
   return sessionIds.length === 0 ? Effect.succeed([]) : findSessionSandboxes(sessionIds);
 }
 
+const isHome = (stored: SandboxHome, home: SandboxHome) =>
+  stored.provider === home.provider && stored.namespace === home.namespace;
+
 export function settledSessionSandbox<E, R>(
   ask: SessionSandboxAsk,
-  provider: string,
+  home: SandboxHome,
   settle: Effect.Effect<SessionSandboxInstance, E, R>,
 ): Effect.Effect<SessionSandboxInstance, E | StoreFailure, R | DatabaseServices> {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
@@ -310,8 +332,8 @@ export function settledSessionSandbox<E, R>(
         yield* client`select pg_advisory_xact_lock(hashtextextended(${ask.sessionId}, 43))`;
         const standing = yield* findSessionSandbox(ask.sessionId);
 
-        if (Option.isSome(standing) && standing.value.provider === provider) {
-          return { provider, instanceId: standing.value.instanceId };
+        if (Option.isSome(standing) && isHome(standing.value, home)) {
+          return { ...home, instanceId: standing.value.instanceId };
         }
 
         const settled = yield* settle;
@@ -325,7 +347,7 @@ export function settledSessionSandbox<E, R>(
 
 export function openedSessionSandbox<A extends { readonly instanceId: string }, E, R>(
   ask: SessionSandboxAsk,
-  provider: string,
+  home: SandboxHome,
   open: (recorded: string | undefined) => Effect.Effect<A, E, R>,
 ): Effect.Effect<
   { readonly opened: A; readonly replaced: string | undefined },
@@ -339,7 +361,7 @@ export function openedSessionSandbox<A extends { readonly instanceId: string }, 
         const standing = yield* findSessionSandbox(ask.sessionId);
 
         const recorded =
-          Option.isSome(standing) && standing.value.provider === provider
+          Option.isSome(standing) && isHome(standing.value, home)
             ? standing.value.instanceId
             : undefined;
 
@@ -348,7 +370,7 @@ export function openedSessionSandbox<A extends { readonly instanceId: string }, 
         if (opened.instanceId === recorded) return { opened, replaced: undefined };
 
         if (recorded === undefined) {
-          yield* upsertSessionSandbox({ ...ask, provider, instanceId: opened.instanceId });
+          yield* upsertSessionSandbox({ ...ask, ...home, instanceId: opened.instanceId });
         } else {
           yield* moveSessionSandbox({
             sessionId: ask.sessionId,
@@ -419,12 +441,13 @@ export function forgetSessionSnapshot(
 }
 
 export function instanceSnapshotOf(
+  home: SandboxHome,
   agentId: string,
   instanceId: string,
 ): SessionSandboxEffect<
   Option.Option<{ readonly sessionId: string; readonly snapshotId: string }>
 > {
-  return findInstanceSnapshot({ agentId, instanceId });
+  return findInstanceSnapshot({ ...home, agentId, instanceId });
 }
 
 export function snapshotStillNeeded(snapshotId: string): SessionSandboxEffect<boolean> {
@@ -437,9 +460,12 @@ export function snapshotStillNeeded(snapshotId: string): SessionSandboxEffect<bo
   });
 }
 
-export function agentStartSnapshotOf(agentId: string): SessionSandboxEffect<Option.Option<string>> {
+export function agentStartSnapshotOf(
+  agentId: string,
+  namespace: string,
+): SessionSandboxEffect<Option.Option<string>> {
   return Effect.map(
-    findStartSnapshot(agentId),
+    findStartSnapshot({ agentId, namespace }),
     Option.map((row) => row.snapshotId),
   );
 }

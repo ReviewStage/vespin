@@ -67,6 +67,7 @@ export interface StoredStartedFrom {
   readonly totalSteps: number;
   readonly branch?: string;
   readonly snapshot?: string;
+  readonly snapshotNamespace?: string;
   readonly session?: string;
   readonly cutBefore?: string;
 }

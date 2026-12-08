@@ -6,10 +6,14 @@ import { memorySandbox } from "./testing/memory-sandbox.js";
 
 const LABEL = "agent-workspace-seed-fixture";
 
+const NAMESPACE = "pv000000-";
+
+const previewScope = { namespace: NAMESPACE, holds: (id: string) => id.startsWith(NAMESPACE) };
+
 it.effect("a namespace labels what it creates, and later calls take the provider's id as is", () =>
   Effect.gen(function* () {
     const memory = memorySandbox();
-    const namespaced = namespacedSandbox(memory.service, "pv000000-");
+    const namespaced = namespacedSandbox(memory.service, previewScope);
 
     const created = yield* namespaced.create({
       label: LABEL,
@@ -18,11 +22,46 @@ it.effect("a namespace labels what it creates, and later calls take the provider
       env: {},
     });
 
-    assert.equal(created.name, `pv000000-${LABEL}`);
+    assert.equal(created.name, `${NAMESPACE}${LABEL}`);
     assert.equal((yield* namespaced.get(created.name))?.name, created.name);
 
     yield* namespaced.delete(created.name);
 
     assert.deepEqual(memory.state.deleted, [created.name]);
+  }),
+);
+
+it.effect("a namespace refuses another deployment's sandbox before the provider is asked", () =>
+  Effect.gen(function* () {
+    const asked: string[] = [];
+
+    const memory = memorySandbox({
+      refuse: (_call, name) => {
+        asked.push(name);
+
+        return undefined;
+      },
+    });
+
+    const production = memory.stand({ name: "agent-sandbox-production" });
+    const namespaced = namespacedSandbox(memory.service, previewScope);
+
+    const refusals = yield* Effect.all(
+      [
+        namespaced.get(production.name),
+        namespaced.snapshot(production.name),
+        namespaced.delete(production.name),
+        namespaced.run(production.name, { command: "true", args: [] }),
+        namespaced.touch(production.name),
+      ].map(Effect.flip),
+    );
+
+    assert.deepEqual(
+      refusals.map((refusal) => [refusal._tag, "retryable" in refusal && refusal.retryable]),
+      Array.from({ length: 5 }, () => ["SandboxUnavailable", false]),
+    );
+    assert.deepEqual(asked, []);
+    assert.deepEqual(memory.state.deleted, []);
+    assert.deepEqual(memory.state.snapshots, []);
   }),
 );

@@ -12,6 +12,7 @@ import {
   type SandboxFile,
   type SandboxGetOrCreate,
   type SandboxGotOrCreated,
+  type SandboxIds,
   type SandboxRoute,
   type SandboxRunning,
   type SandboxTarget,
@@ -19,6 +20,8 @@ import {
 
 export interface SandboxService {
   readonly provider: string;
+  readonly namespace: string;
+  readonly ids: SandboxIds;
   readonly untouchedLifetime: Duration.Duration | undefined;
   readonly get: (name: string) => Effect.Effect<ListedSandbox | undefined, SandboxError>;
   readonly resume: (name: string) => Effect.Effect<OpenedSandbox, SandboxError>;
