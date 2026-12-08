@@ -31,6 +31,7 @@ import { automationFiringSchema } from "@repo/features/automation-wire";
 import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-repositories-wire";
 import { INBOX_STATUS } from "@repo/features/inbox-wire";
 import { agentServerNamed, agentServerNameSchema } from "@repo/features/integration-wire";
+import type { FromMessage } from "@repo/features/manager-chat-live";
 import {
   drawableManagerFace,
   type ManagerFace,
@@ -98,7 +99,7 @@ import {
 } from "../storage-vocabulary.js";
 import { agentAutomationNameSql, agentAutomationRunSql } from "./agent-name.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
-import { ArchivedByColumnSchema, InstantColumnSchema } from "./columns.js";
+import { ArchivedByColumnSchema, FromMessageColumnSchema, InstantColumnSchema } from "./columns.js";
 import { deleteConversations } from "./conversation-delete.js";
 import { transactionArmingDueChecks } from "./due-checks.js";
 import {
@@ -238,6 +239,7 @@ export type NewAgent = AgentPlace & {
   readonly startedFrom?: StoredStartedFrom | undefined;
   readonly source?: AgentSource | undefined;
   readonly startedByAgentId?: string | undefined;
+  readonly fromMessage?: FromMessage | undefined;
   readonly title?: string | undefined;
   readonly idempotencyKey: string;
   readonly model: string;
@@ -614,6 +616,7 @@ const insertAgent = SqlSchema.findOne({
     startedFrom: StartedFromColumnSchema,
     source: Schema.NullOr(agentSourceSchema),
     startedByAgentId: Schema.NullOr(Schema.String),
+    fromMessage: FromMessageColumnSchema,
     title: Schema.NullOr(Schema.String),
     idempotencyKey: Schema.String,
     model: Schema.String,
@@ -651,6 +654,7 @@ const insertAgent = SqlSchema.findOne({
           startedFrom: write.startedFrom,
           source: write.source,
           startedByAgentId: write.startedByAgentId,
+          fromMessage: write.fromMessage,
           title: write.title,
           conversationId: write.conversationId,
           model: write.model,
@@ -2351,6 +2355,7 @@ export function createAgent(
           startedFrom: started.startedFrom ?? null,
           source: started.source ?? null,
           startedByAgentId: yield* starterOf(userId, organizationId, started.startedByAgentId),
+          fromMessage: started.fromMessage ?? null,
           title: started.title ?? null,
           idempotencyKey: started.idempotencyKey,
           model: started.model,

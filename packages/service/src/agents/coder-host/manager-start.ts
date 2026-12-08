@@ -1,6 +1,7 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { isWorkspaceMember } from "@repo/database/models/workspace-store";
 import { AGENT_KIND } from "@repo/features/agent-wire";
+import type { FromMessage } from "@repo/features/manager-chat-live";
 import type { ManagerCreateRequest } from "@repo/features/manager-wire";
 import { Effect } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
@@ -23,6 +24,7 @@ export const startManager = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   request: ManagerCreateRequest,
   maker: ManagerMaker,
+  fromMessage?: FromMessage,
 ): Effect.fn.Return<RequestedStart, HostedRefusal, StartServices> {
   const { workspaceId } = request;
 
@@ -45,6 +47,7 @@ export const startManager = /* @__PURE__ */ Effect.fnUntraced(function* (
     kind: AGENT_KIND.MANAGER,
     face: request.face,
     instructions: request.instructions === "" ? undefined : request.instructions,
+    fromMessage,
   }).pipe(Effect.catchTag("ModelChoiceRefused", () => Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST)));
 
   if (created) yield* introduceMadeManager(agentSessions, agent.id, agent.userId, maker);

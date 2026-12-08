@@ -10,6 +10,7 @@ import {
   type GitHubAccess,
   sameTreeRepository,
 } from "@repo/features/github-repositories-wire";
+import type { FromMessage } from "@repo/features/manager-chat-live";
 import { managerFaceSchema } from "@repo/features/manager-face";
 import { agentName } from "@repo/features/model-label";
 import { READ_MARK, type ReadMark } from "@repo/features/read-mark";
@@ -62,7 +63,7 @@ import { taskRead } from "../schemas/task-read.js";
 import { taskSectionEntry } from "../schemas/task-section.js";
 import { agentAutomationNameSql } from "./agent-name.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
-import { ArchivedByColumnSchema, InstantColumnSchema } from "./columns.js";
+import { ArchivedByColumnSchema, FromMessageColumnSchema, InstantColumnSchema } from "./columns.js";
 import { deleteConversations } from "./conversation-delete.js";
 import { readDescriptionFileTypes } from "./description-attachments.js";
 import { readLastEdit, readSectionWriters } from "./description-revisions.js";
@@ -165,6 +166,7 @@ export interface NewTask {
   readonly managerAgentId?: string;
   readonly inheritedManagerAgentId?: string;
   readonly origin?: TaskOrigin;
+  readonly fromMessage?: FromMessage;
   readonly parentTaskId?: string;
   readonly text?: string;
 }
@@ -803,6 +805,7 @@ const TaskInsertSchema = Schema.Struct({
   managerAgentId: Schema.NullOr(Schema.String),
   creatorActor: TaskCreatorActorSchema,
   creatorAgentId: Schema.NullOr(Schema.String),
+  fromMessage: FromMessageColumnSchema,
   repository: Schema.NullOr(Schema.String),
   githubAccess: GitHubAccessSchema,
   parentTaskId: Schema.NullOr(Schema.String),
@@ -832,6 +835,7 @@ function taskValues(write: typeof TaskInsertSchema.Type) {
     managerAgentId: write.managerAgentId,
     creatorActor: write.creatorActor,
     creatorAgentId: write.creatorAgentId,
+    fromMessage: write.fromMessage,
     repository: write.repository,
     githubAccess: write.githubAccess,
     parentTaskId: write.parentTaskId,
@@ -1170,6 +1174,7 @@ const insertOf = (userId: string, started: NewTask & { readonly id?: string }) =
       managerAgentId: defaults.managerAgentId,
       creatorActor: started.origin?.actor ?? DESCRIPTION_ACTOR.DEVELOPER,
       creatorAgentId: started.origin?.agentId ?? null,
+      fromMessage: started.fromMessage ?? null,
       number: yield* nextTaskNumber(started.organizationId),
       now,
     };
