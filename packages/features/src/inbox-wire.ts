@@ -978,6 +978,7 @@ export const inboxItemSchema = EffectSchema.Struct({
   postedAt: countedNumber,
   settledAt: EffectSchema.optionalKey(countedNumber),
   updatedAt: countedNumber,
+  touched: EffectSchema.optionalKey(countedNumber),
   unread: EffectSchema.optionalKey(EffectSchema.Boolean),
   markedUnread: EffectSchema.optionalKey(EffectSchema.Boolean),
   readThrough: EffectSchema.optionalKey(countedNumber),

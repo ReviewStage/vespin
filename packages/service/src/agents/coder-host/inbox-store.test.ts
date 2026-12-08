@@ -60,6 +60,7 @@ import { eq, inArray } from "drizzle-orm";
 import { Clock, Duration, Effect, Layer, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
+import { cursorOf } from "../../http/held-read.js";
 import {
   accountInboxTasks,
   accountWaitingItems,
@@ -76,6 +77,7 @@ import {
   inboxWaitingCount,
   markInboxItemRead,
   memberAgentInboxItems,
+  memberAgentInboxStamps,
   postInboxMessage,
   postInboxThread,
   readInboxAttachment,
@@ -84,13 +86,14 @@ import {
   remindInboxItem,
   taskInboxItems,
   withdrawInboxAnswer,
+  withdrawInboxMessage,
 } from "../../inbox/inbox-store.js";
 import { accountInboxRead } from "../../live/reads/account-inbox.js";
 import { inboxItemsRead } from "../../live/reads/inbox-items.js";
 import { agentInboxRead, taskInboxRead } from "../../live/reads/scope-inbox.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { changesSent, wakes } from "../../testing/sync-wakes.js";
-import { accountInboxPast } from "./inbox-page.js";
+import { accountInboxPast, agentInboxPast } from "./inbox-page.js";
 
 const openUser = Effect.gen(function* () {
   const db = yield* Database;
@@ -1050,6 +1053,58 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a thread's addressee", (it) => 
           status: INBOX_STATUS.OPEN,
           asks: [INBOX_ASK_STATUS.OPEN],
         });
+      }),
+  );
+
+  it.effect("a read held on an agent's Inbox wakes on a reply written in the same instant", () =>
+    Effect.gen(function* () {
+      const agent = yield* openAgent;
+      const posted = yield* post(agent);
+
+      const reply = (text: string) =>
+        postInboxMessage(agent.userId, posted.id, { text, clientKey: randomUUID() });
+
+      yield* reply("Done.");
+      const first = yield* agentInboxPast(agent.userId, agent.agentId, INBOX_CURSOR_START);
+      const standing = cursorOf(yield* memberAgentInboxStamps(agent.userId, agent.agentId));
+      yield* reply("Turned it on for release branches too.");
+      const held = yield* agentInboxPast(agent.userId, agent.agentId, first.cursor);
+
+      assert.deepEqual(
+        { standing, moved: held.cursor !== first.cursor },
+        { standing: first.cursor, moved: true },
+      );
+    }),
+  );
+
+  it.effect(
+    "each reply to an item, and a reply's withdrawal, leaves it touched later than before",
+    () =>
+      Effect.gen(function* () {
+        const agent = yield* openAgent;
+        const posted = yield* post(agent);
+        const lastKey = randomUUID();
+
+        const reply = (text: string, clientKey: string) =>
+          Effect.map(
+            postInboxMessage(agent.userId, posted.id, { text, clientKey }),
+            (written) => Option.getOrThrow(written).item.touched ?? -1,
+          );
+
+        const first = yield* reply("Done.", randomUUID());
+        const second = yield* reply("Turned it on for release branches too.", lastKey);
+        yield* withdrawInboxMessage(agent.userId, posted.id, lastKey);
+
+        const stored = (yield* memberAgentInboxItems(agent.userId, agent.agentId)).find(
+          (item) => item.id === posted.id,
+        );
+
+        const withdrawn = stored?.touched ?? -1;
+
+        assert.ok(
+          first < second && second < withdrawn,
+          `touched ${first}, ${second}, then ${withdrawn}`,
+        );
       }),
   );
 });

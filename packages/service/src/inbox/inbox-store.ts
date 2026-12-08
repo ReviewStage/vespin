@@ -176,6 +176,7 @@ export interface InboxStamp {
   readonly revision: number;
   readonly status: InboxItem["status"];
   readonly updatedAt: number;
+  readonly touched: number;
   readonly unread: boolean;
   readonly waitsOn: string;
 }
@@ -309,6 +310,8 @@ function messagesOf(source: SQL, readerId: string): SQL<unknown> {
 
 const SETTLED = sql`${inboxItem.status} <> ${INBOX_STATUS.OPEN}`;
 
+const TOUCHED = sql<number>`${inboxItem.touched} + 1`;
+
 const NOTICE = sql`${inboxItem.openAskMessageId} is null`;
 
 const ASKING = sql<boolean>`(${inboxItem.status} = ${INBOX_STATUS.OPEN} and not (${NOTICE}))`;
@@ -424,6 +427,7 @@ const INBOX_ITEM_COLUMNS = {
   postedAt: inboxItem.postedAt,
   settledAt: SETTLED_AT,
   updatedAt: inboxItem.updatedAt,
+  touched: inboxItem.touched,
 };
 
 const FileRowSchema = Schema.Struct({
@@ -499,6 +503,7 @@ const InboxRowSchema = Schema.Struct({
   postedAt: InstantColumnSchema,
   settledAt: Schema.NullOr(Schema.Number),
   updatedAt: InstantColumnSchema,
+  touched: Schema.Number,
   unread: Schema.Boolean,
   markedUnread: Schema.Boolean,
   readThrough: Schema.NullOr(Schema.Number),
@@ -539,6 +544,7 @@ function storedItem(row: InboxRow, keysFor?: string): StoredInboxItem {
       postedAt: row.postedAt.getTime(),
       ...(row.settledAt === null ? undefined : { settledAt: row.settledAt }),
       updatedAt: row.updatedAt.getTime(),
+      touched: row.touched,
       unread: row.unread,
       ...(row.markedUnread ? { markedUnread: true } : undefined),
       ...(row.readThrough === null ? undefined : { readThrough: row.readThrough }),
@@ -662,6 +668,7 @@ const rereadLastWriter = SqlSchema.void({
         .update(inboxItem)
         .set({
           memberWroteLast: sql`coalesce((select ${inboxMessage.author} = ${INBOX_MESSAGE_AUTHOR.MEMBER} from ${inboxMessage} where ${inboxMessage.itemId} = ${itemId} order by ${inboxMessage.createdAt} desc, ${inboxMessage.id} desc limit 1), false)`,
+          touched: TOUCHED,
         })
         .where(eq(inboxItem.id, itemId)),
     ),
@@ -887,6 +894,7 @@ const touchItem = SqlSchema.findOneOption({
         .set({
           settledAt: sql`case when ${SETTLED} then coalesce(${inboxItem.settledAt}, ${inboxItem.updatedAt}) end`,
           updatedAt: now,
+          touched: TOUCHED,
         })
         .where(eq(inboxItem.id, itemId))
         .returning({ txid: CURRENT_TXID }),
@@ -987,7 +995,7 @@ const upsertItem = SqlSchema.findOne({
         })
         .onConflictDoUpdate({
           target: [inboxItem.agentId, inboxItem.key],
-          set: { ...posted, revision: sql`${inboxItem.revision} + 1` },
+          set: { ...posted, revision: sql`${inboxItem.revision} + 1`, touched: TOUCHED },
           setWhere: itemMovesTo(write.status),
         })
         .returning({ id: inboxItem.id }),
@@ -1014,6 +1022,7 @@ const closeItem = SqlSchema.findOneOption({
           revision: sql`${inboxItem.revision} + 1`,
           settledAt: now,
           openAskMessageId: null,
+          touched: TOUCHED,
         })
         .where(
           and(
@@ -1073,6 +1082,7 @@ const closeThreadAsks = SqlSchema.findAll({
           revision: sql`${inboxItem.revision} + 1`,
           settledAt: now,
           openAskMessageId: null,
+          touched: TOUCHED,
         })
         .where(
           and(
@@ -1232,6 +1242,7 @@ const StampRowSchema = Schema.Struct({
   revision: Schema.Number,
   status: Schema.Literals(Object.values(INBOX_STATUS)),
   updatedAt: InstantColumnSchema,
+  touched: Schema.Number,
   unread: Schema.Boolean,
   waitsOn: Schema.String,
 });
@@ -1242,6 +1253,7 @@ function stampColumns(readerId: string) {
     revision: inboxItem.revision,
     status: inboxItem.status,
     updatedAt: inboxItem.updatedAt,
+    touched: inboxItem.touched,
     unread: unreadFor(readerId),
     waitsOn: WAITS_ON,
   };
@@ -1335,6 +1347,7 @@ const WaitingRowSchema = Schema.Struct({
   status: Schema.Literals(Object.values(INBOX_STATUS)),
   postedAt: InstantColumnSchema,
   updatedAt: InstantColumnSchema,
+  touched: Schema.Number,
   unread: Schema.Boolean,
   asking: Schema.Boolean,
   remindAt: Schema.NullOr(Schema.Number),
@@ -1359,6 +1372,7 @@ const findWaitingItems = SqlSchema.findAll({
           status: inboxItem.status,
           postedAt: inboxItem.postedAt,
           updatedAt: inboxItem.updatedAt,
+          touched: inboxItem.touched,
           unread: unreadFor(userId),
           asking: ASKING,
           remindAt: remindAtMillisFor(userId),
@@ -1442,6 +1456,7 @@ export function accountInboxLiveStatements(userId: string) {
         waitsOn: WAITS_ON,
         title: inboxItem.title,
         revision: inboxItem.revision,
+        touched: inboxItem.touched,
         unread: unreadFor(userId),
         asking: ASKING,
       },
@@ -1476,6 +1491,7 @@ export function accountInboxLiveStatements(userId: string) {
         workspaceId: sql<string | null>`${agentTable.organizationId}`,
         title: inboxItem.title,
         revision: inboxItem.revision,
+        touched: inboxItem.touched,
         unread: unreadFor(userId),
         asking: ASKING,
       },
@@ -1619,6 +1635,7 @@ function itemsLiveStatements(readerId: string, read: SQL | undefined, chosen?: S
         closedBy: inboxItem.closedBy,
         closedByName: INBOX_ITEM_COLUMNS.closedByName,
         openAskMessageId: inboxItem.openAskMessageId,
+        touched: inboxItem.touched,
         unread: unreadFor(readerId),
         markedUnread: markedUnreadFor(readerId),
         remindMessageId: remindMessageIdFor(readerId),
@@ -1803,6 +1820,7 @@ function stampsAndItemsOf(
         revision: inboxItem.revision,
         version: inboxItem.version,
         status: inboxItem.status,
+        touched: inboxItem.touched,
         unread: unreadFor(userId),
         waitsOn: WAITS_ON,
         channelId: inboxItem.organizationId,
@@ -2534,6 +2552,7 @@ const answerItem = SqlSchema.findOneOption({
           settledAt: now,
           updatedAt: now,
           openAskMessageId: null,
+          touched: TOUCHED,
         })
         .where(
           and(
@@ -2567,6 +2586,7 @@ const acknowledgeNotice = SqlSchema.findOneOption({
           answeredBy: userId,
           settledAt: now,
           openAskMessageId: null,
+          touched: TOUCHED,
         })
         .where(
           and(
@@ -2644,6 +2664,7 @@ const memberCloseItem = SqlSchema.findOneOption({
           settledAt: now,
           updatedAt: now,
           openAskMessageId: null,
+          touched: TOUCHED,
         })
         .where(
           and(
@@ -3374,6 +3395,7 @@ const withdrawAnswer = SqlSchema.findOneOption({
           settledAt: null,
           updatedAt: now,
           openAskMessageId: openAsk,
+          touched: TOUCHED,
         })
         .where(
           and(
@@ -3520,6 +3542,7 @@ const withdrawClose = SqlSchema.findOneOption({
           settledAt: null,
           updatedAt: now,
           openAskMessageId: openAsk,
+          touched: TOUCHED,
         })
         .where(
           and(
@@ -4329,7 +4352,7 @@ const retitleItem = SqlSchema.void({
     Database.use((db) =>
       db
         .update(inboxItem)
-        .set({ title, revision: sql`${inboxItem.revision} + 1` })
+        .set({ title, revision: sql`${inboxItem.revision} + 1`, touched: TOUCHED })
         .where(and(eq(inboxItem.id, itemId), eq(inboxItem.title, standing))),
     ),
 });
