@@ -262,7 +262,6 @@
     "@repo/github": "workspace:*",
     "@repo/runtime": "workspace:*",
     "@repo/sandbox": "workspace:*",
-    "computesdk": "catalog:",
     "@repo/settings": "workspace:*",
     "@repo/wire": "workspace:*",
     "@sentry/effect": "11.9.0",

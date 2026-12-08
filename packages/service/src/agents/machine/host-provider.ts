@@ -43,14 +43,13 @@ import {
   type SandboxPlacement,
   type SandboxProviderEntry,
 } from "@repo/sandbox";
-import { SANDBOX_PROVIDER } from "@repo/wire";
 import {
-  type CommandResult,
-  type CreateInstanceOptions,
-  defineProvider,
-  type InstanceInfo,
-  type Provider,
-} from "computesdk";
+  type HostVmCreate,
+  type HostVmInfo,
+  type HostVmRunAsk,
+  hostVmProvider,
+} from "@repo/sandbox/provider";
+import { SANDBOX_PROVIDER } from "@repo/wire";
 import {
   Clock,
   type Context,
@@ -88,25 +87,14 @@ const SAID = {
   NO_PORTS: "a machine's VM routes no ports",
   TOO_BIG: "a file is over a request's size limit",
   DEVICE_ONLY: "a host sandbox runs only on a device placement",
+  UNNAMED: "a host sandbox is named",
 } as const;
-
-const SizedSchema = Schema.Struct({ vcpus: Schema.Number });
-
-const sizedOf = Schema.decodeUnknownOption(SizedSchema);
-
-const tagsOf = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.String));
-
-const NO_TAGS: { readonly [tag: string]: string } = {};
 
 const isImageDigest = Schema.is(sandboxImageDigestSchema);
 
 type AnswerOf<K extends SandboxRequestKind> = Extract<SandboxAnswer, { readonly kind: K }>;
 
 type RequestOf<K extends SandboxRequestKind> = Extract<SandboxRequest, { readonly kind: K }>;
-
-interface HostHandle {
-  readonly name: string;
-}
 
 export interface HostProviderNeeds {
   readonly context: Context.Context<DatabaseServices>;
@@ -241,7 +229,7 @@ function hostChannel({ context, keys }: HostProviderNeeds) {
   return { stored, standing, asked, rowOf };
 }
 
-function hostProviderFor(placement: DevicePlacement, needs: HostProviderNeeds): Provider {
+function hostProviderFor(placement: DevicePlacement, needs: HostProviderNeeds) {
   const { stored, standing, asked, rowOf } = hostChannel(needs);
   const run = Effect.runPromiseWith(needs.context);
 
@@ -250,32 +238,22 @@ function hostProviderFor(placement: DevicePlacement, needs: HostProviderNeeds): 
       Result.isSuccess(read) ? read.success : Promise.reject(read.failure),
     );
 
-  const handled = (row: Pick<HostSandboxRow, "name">) => ({
-    instance: { name: row.name } satisfies HostHandle,
-    instanceId: row.name,
-  });
-
-  const created = (options: CreateInstanceOptions | undefined) =>
+  const created = (name: string, ask: HostVmCreate) =>
     Effect.gen(function* () {
-      const name = options?.name;
-
-      if (name === undefined || name === "")
-        return yield* Effect.fail(unavailable("a host sandbox is named"));
       const image = yield* Effect.mapError(needs.image, () => unavailable(SAID.NO_IMAGE));
 
       if (!isImageDigest(image)) return yield* Effect.fail(unavailable(SAID.NO_IMAGE));
       const machine = yield* standing(placement.userId, placement.deviceId);
-      const tags = Option.getOrElse(tagsOf(options?.metadata ?? {}), () => NO_TAGS);
-      const vcpus = Option.getOrUndefined(sizedOf(options))?.vcpus ?? HOST_PROVIDER.DEFAULT_VCPUS;
+      const vcpus = ask.vcpus ?? HOST_PROVIDER.DEFAULT_VCPUS;
       const now = new Date(yield* Clock.currentTimeMillis);
 
       const row: HostSandboxRow = {
         name,
         userId: placement.userId,
         deviceId: placement.deviceId,
-        organizationId: tags[ORGANIZATION_TAG] ?? null,
+        organizationId: ask.tags[ORGANIZATION_TAG] ?? null,
         kind: HOST_SANDBOX_KIND.AGENT,
-        tags,
+        tags: ask.tags,
         imageDigest: image,
         arch: machine.arch,
         desiredState: HOST_SANDBOX_STATE.RUNNING,
@@ -297,7 +275,7 @@ function hostProviderFor(placement: DevicePlacement, needs: HostProviderNeeds): 
             memoryMib: vcpus * HOST_PROVIDER.MIB_PER_VCPU,
             user: HOST_PROVIDER.ROOT,
             homeFolders: [],
-            tags,
+            tags: ask.tags,
             branchable: false,
           },
         },
@@ -309,37 +287,30 @@ function hostProviderFor(placement: DevicePlacement, needs: HostProviderNeeds): 
       );
 
       yield* stored(recordHostSandboxArch(name, made.arch));
-
-      return handled(row);
     });
 
-  const infoOf = (handle: HostHandle) =>
+  const infoOf = (name: string) =>
     Effect.gen(function* () {
-      const row = yield* rowOf(handle.name);
+      const row = yield* rowOf(name);
       const read = yield* asked(row, { kind: SANDBOX_REQUEST_KIND.GET, args: {} });
 
-      if (read.state === SANDBOX_VM_STATE.MISSING) return yield* Effect.fail(gone(handle.name));
+      if (read.state === SANDBOX_VM_STATE.MISSING) return yield* Effect.fail(gone(name));
 
       return {
-        id: row.name,
-        provider: SANDBOX_PROVIDER.HOST,
-        status: read.state === SANDBOX_VM_STATE.RUNNING ? "running" : "stopped",
-        createdAt: row.startedAt,
-        timeout: 0,
-        metadata: { ...row.tags },
-      } satisfies InstanceInfo;
+        running: read.state === SANDBOX_VM_STATE.RUNNING,
+        startedAt: row.startedAt,
+        tags: row.tags,
+      } satisfies HostVmInfo;
     });
 
-  const ran = (handle: HostHandle, command: string, options: { cwd?: string; timeout?: number }) =>
+  const ran = (name: string, command: string, ask: HostVmRunAsk) =>
     Effect.gen(function* () {
-      const row = yield* rowOf(handle.name);
+      const row = yield* rowOf(name);
 
       const limit =
-        options.timeout === undefined
+        ask.timeoutMs === undefined
           ? HOST_PROVIDER.RUN_LIMIT
-          : Duration.min(Duration.millis(options.timeout), HOST_PROVIDER.RUN_LIMIT);
-
-      const startedAt = yield* Clock.currentTimeMillis;
+          : Duration.min(Duration.millis(ask.timeoutMs), HOST_PROVIDER.RUN_LIMIT);
 
       const read = yield* asked(
         row,
@@ -349,25 +320,19 @@ function hostProviderFor(placement: DevicePlacement, needs: HostProviderNeeds): 
             command: ["sh", "-c", command],
             user: HOST_PROVIDER.ROOT,
             env: {},
-            ...(options.cwd === undefined ? undefined : { cwd: options.cwd }),
+            ...(ask.cwd === undefined ? undefined : { cwd: ask.cwd }),
             timeoutMs: Math.max(1, Duration.toMillis(limit)),
           },
         },
         Duration.sum(limit, HOST_PROVIDER.ANSWER_WAIT),
       );
 
-      return {
-        exitCode: read.exitCode,
-        stdout: read.stdout,
-        stderr: read.stderr,
-        durationMs: (yield* Clock.currentTimeMillis) - startedAt,
-      } satisfies CommandResult;
+      return { exitCode: read.exitCode, stdout: read.stdout, stderr: read.stderr };
     });
 
-  const written = (handle: HostHandle, path: string, content: string) =>
+  const written = (name: string, path: string, contents: Uint8Array) =>
     Effect.gen(function* () {
-      const row = yield* rowOf(handle.name);
-      const contents = new TextEncoder().encode(content);
+      const row = yield* rowOf(name);
 
       if (contents.byteLength > SANDBOX_REQUEST_BOUNDS.MAX_FILE_DECODED_BYTES) {
         return yield* Effect.fail(unavailable(SAID.TOO_BIG));
@@ -402,68 +367,48 @@ function hostProviderFor(placement: DevicePlacement, needs: HostProviderNeeds): 
       );
     });
 
-  const paused = (handle: HostHandle) =>
+  const paused = (name: string) =>
     Effect.gen(function* () {
-      const row = yield* rowOf(handle.name);
+      const row = yield* rowOf(name);
       yield* stored(markHostSandboxWanted(row.name, HOST_SANDBOX_STATE.STOPPED));
       yield* asked(row, { kind: SANDBOX_REQUEST_KIND.STOP, args: {} });
     });
 
-  const resumed = (handle: HostHandle) =>
+  const resumed = (name: string) =>
     Effect.gen(function* () {
-      const row = yield* rowOf(handle.name);
+      const row = yield* rowOf(name);
       yield* asked(row, { kind: SANDBOX_REQUEST_KIND.START, args: {} });
       yield* stored(markHostSandboxStarted(row.name, new Date(yield* Clock.currentTimeMillis)));
     });
 
-  return defineProvider<HostHandle>({
-    name: SANDBOX_PROVIDER.HOST,
-    sizes: (_config, profile) => ({ status: "supported", nativeOptions: { vcpus: profile.vcpus } }),
-    methods: {
-      instances: {
-        create: (_config, options) => promised(created(options)),
-        getById: (_config, name) =>
-          promised(
-            Effect.map(stored(hostSandboxNamed(name)), (row) =>
-              Option.isSome(row) &&
-              row.value.desiredState !== HOST_SANDBOX_STATE.DELETED &&
-              row.value.deviceId === placement.deviceId
-                ? handled(row.value)
-                : null,
-            ),
-          ),
-        list: () =>
-          promised(
-            Effect.map(
-              stored(hostSandboxesOnDevice(placement.userId, placement.deviceId)),
-              (rows) =>
-                rows.filter((row) => row.desiredState !== HOST_SANDBOX_STATE.DELETED).map(handled),
-            ),
-          ),
-        destroy: (_config, name) => promised(destroyed(name)),
-        runCommand: (handle, command, options) => promised(ran(handle, command, options ?? {})),
-        getInfo: (handle) => promised(infoOf(handle)),
-        getUrl: () => Promise.reject(unavailable(SAID.NO_PORTS)),
-        pause: (handle) => promised(paused(handle)),
-        resume: (handle) => promised(resumed(handle)),
-        pauseCapabilities: { memory: false },
-        filesystem: {
-          readFile: async (handle, path, runCommand) =>
-            (await runCommand(handle, `cat -- '${path.replaceAll("'", `'\\''`)}'`)).stdout,
-          writeFile: (handle, path, content) => promised(written(handle, path, content)),
-          mkdir: async (handle, path, runCommand) => {
-            await runCommand(handle, `mkdir -p -- '${path.replaceAll("'", `'\\''`)}'`);
-          },
-          readdir: async () => [],
-          exists: async (handle, path, runCommand) =>
-            (await runCommand(handle, `test -e '${path.replaceAll("'", `'\\''`)}'`)).exitCode === 0,
-          remove: async (handle, path, runCommand) => {
-            await runCommand(handle, `rm -rf -- '${path.replaceAll("'", `'\\''`)}'`);
-          },
-        },
-      },
-    },
-  })({});
+  const holds = (name: string) =>
+    Effect.map(
+      stored(hostSandboxNamed(name)),
+      (row) =>
+        Option.isSome(row) &&
+        row.value.desiredState !== HOST_SANDBOX_STATE.DELETED &&
+        row.value.deviceId === placement.deviceId,
+    );
+
+  const names = Effect.map(
+    stored(hostSandboxesOnDevice(placement.userId, placement.deviceId)),
+    (rows) =>
+      rows.filter((row) => row.desiredState !== HOST_SANDBOX_STATE.DELETED).map((row) => row.name),
+  );
+
+  return hostVmProvider({
+    create: (name, ask) => promised(created(name, ask)),
+    holds: (name) => promised(holds(name)),
+    names: () => promised(names),
+    destroy: (name) => promised(destroyed(name)),
+    run: (name, command, ask) => promised(ran(name, command, ask)),
+    info: (name) => promised(infoOf(name)),
+    pause: (name) => promised(paused(name)),
+    resume: (name) => promised(resumed(name)),
+    writeFile: (name, path, contents) => promised(written(name, path, contents)),
+    unnamed: () => unavailable(SAID.UNNAMED),
+    noPorts: () => unavailable(SAID.NO_PORTS),
+  });
 }
 
 export function hostSandboxEntry(needs: HostProviderNeeds): SandboxProviderEntry {

@@ -23,9 +23,8 @@ import {
   type SandboxOutcome,
 } from "@repo/features/sandbox-request-wire";
 import { SANDBOX_PLACEMENT, sandboxRegistry } from "@repo/sandbox";
-import { memorySandbox } from "@repo/sandbox/testing";
+import { type MemorySandbox, memorySandbox } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER } from "@repo/wire";
-import type { Provider } from "computesdk";
 import { eq } from "drizzle-orm";
 import { Duration, Effect, Fiber, Option, Redacted, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -75,7 +74,7 @@ const storedRow = (id: string) =>
   );
 
 async function leftBehind(
-  provider: Provider,
+  provider: MemorySandbox["provider"],
   name: string,
   paths: readonly string[],
 ): Promise<readonly string[]> {
@@ -90,7 +89,7 @@ async function leftBehind(
 }
 
 async function answerFrom(
-  provider: Provider,
+  provider: MemorySandbox["provider"],
   name: string,
   kind: string,
   args: DeviceAgentObject,
@@ -140,7 +139,12 @@ async function answerFrom(
   return { outcome: SANDBOX_OUTCOME.UNSUPPORTED };
 }
 
-const deviceAnswered = (userId: string, deviceId: string, provider: Provider, seen: Seen[]) =>
+const deviceAnswered = (
+  userId: string,
+  deviceId: string,
+  provider: MemorySandbox["provider"],
+  seen: Seen[],
+) =>
   Effect.gen(function* () {
     for (const waiting of yield* sandboxRequestsWaiting(userId, deviceId)) {
       const row = yield* storedRow(waiting.id);
