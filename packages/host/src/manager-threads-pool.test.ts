@@ -330,7 +330,7 @@ function reply(id: string, seq: number, root: string): MessageRow {
 }
 
 it.effect(
-  "a thread draws the replies its row names, and one whose row names a reply the device does not hold draws every reply it holds",
+  "a thread draws the replies its row names, a reply landing later joins it once its row names it, and one whose row names a reply the device does not hold draws every reply it holds",
   () =>
     Effect.gen(function* () {
       const file = join(yield* folder, "pool.sqlite");
@@ -355,6 +355,14 @@ it.effect(
         next: "10",
       });
       yield* held.drawnWhere((rows) => threadsSaid(rows) === "two,s1,s2|one,r2");
+
+      yield* held.answered({
+        threads: [{ ...thread("one", 7), shownIds: ["r2", "r3"] }],
+        messages: [reply("r3", 7, "one")],
+        next: "11",
+        past: "10",
+      });
+      yield* held.drawnWhere((rows) => threadsSaid(rows) === "one,r2,r3|two,s1,s2");
 
       yield* held.close;
     }),

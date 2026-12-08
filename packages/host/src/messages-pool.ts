@@ -65,7 +65,7 @@ const MESSAGES_FIRST_DRAWN = 50;
 
 const PART_IDS = 200;
 
-const PART_WHOLE = 20;
+const PART_WHOLE = 10;
 
 const WARMED_CHAT: ThreadKey = { kind: THREAD_KEY.CHAT, agentId: "" };
 
@@ -1370,8 +1370,10 @@ export function threadsWanted(
 function partsOf<Item>(items: ReadonlySet<Item>, size: number): readonly (readonly Item[])[] {
   const listed = [...items];
 
-  return Array.from({ length: Math.ceil(listed.length / size) }, (_, at) =>
-    listed.slice(at * size, (at + 1) * size),
+  const sized = Math.max(1, size);
+
+  return Array.from({ length: Math.ceil(listed.length / sized) }, (_, at) =>
+    listed.slice(at * sized, (at + 1) * sized),
   );
 }
 
@@ -1393,11 +1395,29 @@ function partQuery(
   });
 }
 
+function partWarmed(
+  collection: RowCollection<PooledMessage, string>,
+  part: ThreadsPart,
+  query: ThreadMessagesQuery,
+): void {
+  if (part.field === THREADS_PART.WHOLE) {
+    for (const row of query.toArray) rowOf<PooledMessage, object>(row);
+
+    return;
+  }
+
+  for (const id of part.values) {
+    const row = collection.get(id);
+
+    if (row !== undefined) rowOf<PooledMessage, object>(row);
+  }
+}
+
 function inputYielded(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-export const QUERY_START = { AT_ONCE: "at-once", AFTER_INPUT: "after-input" } as const;
+export const QUERY_START = { PAINT: "paint", AFTER_INPUT: "after-input" } as const;
 
 export type QueryStart = (typeof QUERY_START)[keyof typeof QUERY_START];
 
@@ -1406,9 +1426,17 @@ export function threadMessagesQuery(
   wanted: ThreadsWanted,
   start: QueryStart,
 ): ThreadMessagesQuery {
+  const painting = start === QUERY_START.PAINT;
+
   const parts: readonly ThreadsPart[] = [
-    ...partsOf(wanted.ids, PART_IDS).map((values) => ({ field: THREADS_PART.IDS, values })),
-    ...partsOf(wanted.whole, PART_WHOLE).map((values) => ({ field: THREADS_PART.WHOLE, values })),
+    ...partsOf(wanted.ids, painting ? wanted.ids.size : PART_IDS).map((values) => ({
+      field: THREADS_PART.IDS,
+      values,
+    })),
+    ...partsOf(wanted.whole, painting ? wanted.whole.size : PART_WHOLE).map((values) => ({
+      field: THREADS_PART.WHOLE,
+      values,
+    })),
   ];
 
   const made: ThreadMessagesQuery[] = [];
@@ -1416,11 +1444,12 @@ export function threadMessagesQuery(
   const heard = new Set<() => void>();
   let loading: Promise<void> | undefined;
   let stopped = false;
-  const isReady = () => made.length === parts.length && made.every((query) => query.isReady());
+  let loaded = false;
+  const isReady = () => loaded && made.every((query) => query.isReady());
 
   const load = async () => {
     for (const part of parts) {
-      if (made.length > 0 || start === QUERY_START.AFTER_INPUT) await inputYielded();
+      if (!painting) await inputYielded();
 
       if (stopped) return;
       const query = partQuery(collection, part);
@@ -1435,7 +1464,11 @@ export function threadMessagesQuery(
         ),
       );
       await query.preload();
+      partWarmed(collection, part, query);
     }
+
+    if (!painting) await inputYielded();
+    loaded = !stopped;
   };
 
   return {
