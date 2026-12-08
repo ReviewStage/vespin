@@ -32,6 +32,8 @@ export { HOST_SERVICE, type HostService, hostServiceOf } from "./host-service.js
 
 export type { HostReleases } from "./host-update.js";
 
+export { hostVms } from "./host-vms.js";
+
 export { launchdJobOf } from "./launchd-job.js";
 
 export { machineUsageSampler } from "./machine-usage.js";

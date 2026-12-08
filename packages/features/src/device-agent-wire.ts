@@ -74,9 +74,20 @@ export const DEVICE_CAPABILITY = {
   ACCOUNT_CREDENTIALS: "account-credentials-full-access",
   UPLOAD_FILE: "upload-file",
   FETCH_FILE: "fetch-file",
+  RUNS_VMS: "runs-vms",
 } as const;
 
 export type DeviceCapability = (typeof DEVICE_CAPABILITY)[keyof typeof DEVICE_CAPABILITY];
+
+export const DEVICE_VMS_UNAVAILABLE = {
+  NO_KVM: "no-kvm",
+  KVM_NOT_OPENABLE: "kvm-not-openable",
+  INTEL_MAC: "intel-mac",
+  SMOLVM_FAILED: "smolvm-failed",
+} as const;
+
+export type DeviceVmsUnavailable =
+  (typeof DEVICE_VMS_UNAVAILABLE)[keyof typeof DEVICE_VMS_UNAVAILABLE];
 
 export const DEVICE_AGENT_LINE_CAPABILITY: Partial<Record<DeviceAgentLineKind, DeviceCapability>> =
   {
@@ -366,6 +377,9 @@ export const deviceAgentRegisterRequestSchema = EffectSchema.Struct({
       EffectSchema.isMinLength(1),
       EffectSchema.isMaxLength(DEVICE_SETUP_FAILURE_MAX_CHARS),
     ),
+  ),
+  vmsUnavailable: EffectSchema.optionalKey(
+    EffectSchema.Literals(Object.values(DEVICE_VMS_UNAVAILABLE)),
   ),
 });
 

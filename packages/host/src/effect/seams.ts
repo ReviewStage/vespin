@@ -6,6 +6,7 @@ import type {
   DeviceCapability,
   DeviceMachine,
   DevicePlatform,
+  DeviceVmsUnavailable,
 } from "@repo/features/device-agent-wire";
 import type { MachineUsage } from "@repo/features/machine-command-wire";
 import type { ListenOnLoopback, OpenTerminalSocket } from "@repo/features/relay-socket";
@@ -193,6 +194,7 @@ export interface LocalAgentPlatformSeam {
   readonly devicePlatform: DevicePlatform;
   readonly deviceArch: DeviceArch;
   readonly deviceCapabilities: readonly DeviceCapability[];
+  readonly deviceVmsUnavailable?: DeviceVmsUnavailable | undefined;
   readonly worktreeScript: (input: {
     readonly home: string;
     readonly repository: string;

@@ -1195,6 +1195,9 @@ export function composeLocalAgents(
             ...(tools.cursorSdk === undefined ? undefined : { cursorSdk: tools.cursorSdk }),
             ...(agyExecutable === undefined ? undefined : { agyExecutable }),
             capabilities: platform.deviceCapabilities,
+            ...(platform.deviceVmsUnavailable === undefined
+              ? undefined
+              : { vmsUnavailable: platform.deviceVmsUnavailable }),
             ...setup,
           });
 

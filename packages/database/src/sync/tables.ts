@@ -344,6 +344,7 @@ export const deviceSync = defineSyncTable(device, {
     device.agyExecutable,
     device.capabilities,
     device.setupFailure,
+    device.vmsUnavailable,
     device.updateFailure,
     device.secretHash,
     device.lastSeenAt,
