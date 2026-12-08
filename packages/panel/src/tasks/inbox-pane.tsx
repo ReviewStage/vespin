@@ -45,6 +45,7 @@ import {
 } from "@repo/features/manager-chat-ask";
 import { cardTitle } from "@repo/features/plain-words";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { SURFACE_KIND } from "@repo/features/surface-open";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { VERB } from "@repo/features/words";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
@@ -150,8 +151,10 @@ import {
 import { type InboxPager, InboxPagerControls } from "./inbox-pager.js";
 import type { InboxReminder } from "./inbox-remind.js";
 import { ResolvedComment } from "./inbox-resolved.js";
+import { itemThreadDrawn, useItemThreadRows } from "./item-thread-rows.js";
 import { REPLY_SCOPE, ReplyDoorProvider } from "./reply-to-selection.js";
 import { TAB_KIND, tabLook } from "./tab-look.js";
+import { useMessagesFromDevice, useMessagesOpenSpan } from "./thread-rows.js";
 import type { AgentsControl } from "./use-agents.js";
 import { usePlainLinkNames } from "./use-link-standing.js";
 import {
@@ -1025,19 +1028,47 @@ export function InboxPane({
   const draft = control.draftOf(item);
   const carried = item.thread ?? NO_MESSAGES;
   const workspaceId = holderWorkspaceId(holder);
-  const older = useThreadOlder(item.id, workspaceId, carried);
+  const fromDevice = useMessagesFromDevice();
+  const pooled = useItemThreadRows(fromDevice ? item.id : undefined);
+  const heldOlder = useThreadOlder(item.id, fromDevice ? undefined : workspaceId, carried);
+  const older = fromDevice ? pooled.older : heldOlder;
 
-  const thread = useMemo(
-    () => inboxThreadWithOlder(carried, older.messages),
-    [carried, older.messages],
+  const overlayPending = useMemo(
+    () => pendingRepliesOn(control.pendingReplies, item),
+    [control.pendingReplies, item],
   );
 
-  const pending = pendingRepliesOn(control.pendingReplies, item);
-
-  const undelivered = useMemo(
+  const overlayUndelivered = useMemo(
     () => undeliveredRepliesOn(control, item),
     [control.undelivered, control.pendingReplies, item],
   );
+
+  const drawn = useMemo(
+    () =>
+      pooled.rows === undefined
+        ? {
+            thread: inboxThreadWithOlder(carried, older.messages),
+            pending: overlayPending,
+            undelivered: overlayUndelivered,
+          }
+        : itemThreadDrawn(pooled.rows, item, {
+            pending: overlayPending,
+            undelivered: overlayUndelivered,
+          }),
+    [pooled.rows, item, carried, older.messages, overlayPending, overlayUndelivered],
+  );
+
+  const { thread, pending, undelivered } = drawn;
+
+  useMessagesOpenSpan({
+    shown: !hidden,
+    subject: item.id,
+    kind: SURFACE_KIND.ASK,
+    switched: fromDevice,
+    heldSome: fromDevice ? pooled.rows !== undefined : item.thread !== undefined,
+    heldNewest: fromDevice ? pooled.rows !== undefined : item.thread !== undefined,
+    rows: thread.length,
+  });
 
   const events = useMemo(() => inboxThreadEvents(item, thread), [item, thread]);
 

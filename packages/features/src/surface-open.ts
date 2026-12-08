@@ -16,6 +16,7 @@ export const SURFACE_KIND = {
   THREADS: "threads",
   PINS: "pins",
   INBOX: "inbox",
+  ASK: "ask",
   TASK: "task",
   COMMENTS: "comments",
   PAGE: "page",
