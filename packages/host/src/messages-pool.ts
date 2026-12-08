@@ -486,6 +486,7 @@ function askedIn(
   itemRows: readonly PooledMessage[],
 ): readonly PooledMessage[] {
   const chatIds = new Set(thread.flatMap((message) => message.chatId ?? []));
+  const shown = new Set(thread.map((message) => message.id));
 
   const itemIds = new Set(
     itemRows.flatMap((message) =>
@@ -497,7 +498,10 @@ function askedIn(
 
   return itemIds.size === 0
     ? []
-    : itemRows.filter((message) => message.itemId !== null && itemIds.has(message.itemId));
+    : itemRows.filter(
+        (message) =>
+          message.itemId !== null && itemIds.has(message.itemId) && !shown.has(message.id),
+      );
 }
 
 function threadsQuery(

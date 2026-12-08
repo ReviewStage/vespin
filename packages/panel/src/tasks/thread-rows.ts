@@ -156,7 +156,7 @@ function askedItemsOf(rows: readonly PooledMessage[]): readonly InboxItem[] | un
   const byItem = new Map<string, PooledMessage[]>();
 
   for (const row of rows) {
-    if (row.agentId !== null || row.itemId === null) continue;
+    if (row.itemId === null) continue;
     byItem.set(row.itemId, [...(byItem.get(row.itemId) ?? []), row]);
   }
 
