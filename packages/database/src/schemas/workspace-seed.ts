@@ -7,6 +7,7 @@ export const workspaceSeedTable = pgTable("workspace_seed", {
     .primaryKey()
     .references(() => organization.id, { onDelete: "cascade" }),
   provider: text("provider").notNull(),
+  namespace: text("namespace").notNull().default(""),
   baseSnapshotId: text("base_snapshot_id").notNull(),
   snapshotId: text("snapshot_id").notNull(),
   builtAt: timestamptz("built_at").notNull(),

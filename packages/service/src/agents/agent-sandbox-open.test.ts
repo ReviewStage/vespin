@@ -26,11 +26,16 @@ import {
 } from "./agent-sandbox-open.js";
 import { AgentImage } from "./coder-host/agent-image.js";
 
+const PRODUCTION = memorySandbox().service;
+
+const inProduction = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.provideService(effect, Sandbox, PRODUCTION);
+
 const openRecordedSandbox = Effect.gen(function* () {
   const userId = yield* openAccount;
   const agentId = yield* openAgentOnOwnTask(userId, yield* openWorkspace(userId));
   const sessionId = `wrun_${randomUUID()}`;
-  const name = yield* settledSandboxName(sessionId, agentId);
+  const name = yield* inProduction(settledSandboxName(sessionId, agentId));
 
   return { sessionId, agentId, name };
 });
@@ -142,7 +147,7 @@ it.layer(getTestDB())("an agent's sandbox looked up by its session", (it) => {
         const found = yield* agentSandboxOf(sandboxes.service, sessionId);
 
         assert.equal(found?.name, name);
-        assert.equal(yield* recordedSandboxName(sessionId), name);
+        assert.equal(yield* inProduction(recordedSandboxName(sessionId)), name);
       }),
   );
 });
@@ -160,7 +165,7 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
 
         assert.equal(sandboxes.state.sandboxes.has(name), false);
         assert.deepEqual(sandboxes.state.resumed, []);
-        const first = (yield* recordedSandbox(sessionId))?.savedAs;
+        const first = (yield* inProduction(recordedSandbox(sessionId)))?.savedAs;
         assert.ok(first !== undefined);
         assert.equal(
           (yield* agentSandboxOf(sandboxes.service, sessionId))?.status,
@@ -170,12 +175,12 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
         const resumed = yield* reopened(sandboxes, sessionId);
 
         assert.notEqual(resumed.name, name);
-        assert.equal(yield* recordedSandboxName(sessionId), resumed.name);
+        assert.equal(yield* inProduction(recordedSandboxName(sessionId)), resumed.name);
         assert.deepEqual(sandboxes.state.sandboxes.get(resumed.name)?.from, { snapshotId: first });
 
         yield* putAway(sandboxes, sessionId, resumed.name);
 
-        const second = (yield* recordedSandbox(sessionId))?.savedAs;
+        const second = (yield* inProduction(recordedSandbox(sessionId)))?.savedAs;
         assert.ok(second !== undefined && second !== first);
         assert.deepEqual([...sandboxes.state.goneSnapshots], [first]);
       }),
@@ -189,7 +194,7 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
         const sandboxes = memorySandbox();
         sandboxes.stand({ name });
         yield* putAway(sandboxes, sessionId, name);
-        const first = (yield* recordedSandbox(sessionId))?.savedAs;
+        const first = (yield* inProduction(recordedSandbox(sessionId)))?.savedAs;
         const resumed = yield* reopened(sandboxes, sessionId);
         const context = yield* Effect.context<DatabaseServices>();
         const heldWhenDeleted: (string | undefined)[] = [];
@@ -198,7 +203,7 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
           ...sandboxes.service,
           deleteSnapshot: (snapshotId) =>
             Effect.andThen(
-              recordedSandbox(sessionId).pipe(
+              inProduction(recordedSandbox(sessionId)).pipe(
                 Effect.map((held) => heldWhenDeleted.push(held?.savedAs)),
                 Effect.provideContext(context),
               ),
@@ -208,7 +213,7 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
 
         yield* putAwaySandbox(watched, { ...resumed, session: sessionId });
 
-        const second = (yield* recordedSandbox(sessionId))?.savedAs;
+        const second = (yield* inProduction(recordedSandbox(sessionId)))?.savedAs;
         assert.ok(first !== undefined && second !== undefined && second !== first);
         assert.deepEqual([...sandboxes.state.goneSnapshots], [first]);
         assert.deepEqual(heldWhenDeleted, [second]);
@@ -223,7 +228,7 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
         const sandboxes = memorySandbox();
         sandboxes.stand({ name });
         yield* putAway(sandboxes, sessionId, name);
-        const saved = (yield* recordedSandbox(sessionId))?.savedAs;
+        const saved = (yield* inProduction(recordedSandbox(sessionId)))?.savedAs;
         assert.ok(saved !== undefined);
         sandboxes.state.goneSnapshots.add(saved);
 
@@ -232,7 +237,7 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
         assert.equal(failure._tag, "SandboxUnavailable");
         assert.equal("retryable" in failure && failure.retryable, false);
         assert.equal(sandboxes.state.sandboxes.has(name), false);
-        assert.equal((yield* recordedSandbox(sessionId))?.savedAs, undefined);
+        assert.equal((yield* inProduction(recordedSandbox(sessionId)))?.savedAs, undefined);
       }),
   );
 
@@ -266,7 +271,7 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
         const sandboxes = memorySandbox();
         sandboxes.stand({ name });
         yield* putAway(sandboxes, sessionId, name);
-        const started = (yield* recordedSandbox(sessionId))?.savedAs;
+        const started = (yield* inProduction(recordedSandbox(sessionId)))?.savedAs;
         assert.ok(started !== undefined);
         const fork = yield* forkedFrom(agentId, started);
 
@@ -320,7 +325,7 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
         assert.equal(failure._tag, "SandboxUnavailable");
         assert.equal(sandboxes.state.snapshots.length, 0);
         assert.equal(sandboxes.state.sandboxes.has(name), true);
-        assert.equal((yield* recordedSandbox(sessionId))?.savedAs, undefined);
+        assert.equal((yield* inProduction(recordedSandbox(sessionId)))?.savedAs, undefined);
       }),
   );
 });

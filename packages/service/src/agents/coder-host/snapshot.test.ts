@@ -57,6 +57,7 @@ function copy(sandbox: SourceSandbox, credential: RepositoryCredential = CREDENT
     );
     yield* recordedSessionSandbox(SOURCE_OWNER, SESSION, {
       provider: ACTIVE_SANDBOX_PROVIDER,
+      namespace: "",
       instanceId: SOURCE_SANDBOX.NAME,
     });
 

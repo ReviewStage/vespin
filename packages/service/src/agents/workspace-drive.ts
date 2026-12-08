@@ -16,12 +16,12 @@ import {
 import { listWorkspaceTokenRepositories } from "@repo/database/models/workspace-token-repository-store";
 import { SANDBOX_SIZE } from "@repo/features/sandbox-size";
 import { failureKind } from "@repo/runtime/effect";
-import { ACTIVE_SANDBOX_PROVIDER } from "@repo/sandbox/provider";
 import { Cause, Clock, Context, Data, Duration, Effect, ErrorReporter, Option } from "effect";
 import { GitHubApp } from "../github/github-app.js";
 import { afterResponse } from "../http/after-response.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { AgentImage } from "./coder-host/agent-image.js";
+import { sandboxHome } from "./sandbox-home.js";
 
 const WORKSPACE_DRIVE = {
   BUILDER_PREFIX: "agent-workspace-seed-",
@@ -90,7 +90,7 @@ function ageOf(seed: WorkspaceSeed, now: number): Duration.Duration {
 
 export const seedStanding = (workspaceId: string) =>
   Effect.gen(function* () {
-    const stored = yield* workspaceSeedOf(workspaceId, ACTIVE_SANDBOX_PROVIDER);
+    const stored = yield* workspaceSeedOf(workspaceId, yield* sandboxHome);
 
     if (Option.isNone(stored)) return NO_SEED;
     const base = yield* (yield* AgentImage).base(SANDBOX_SIZE.VCPUS);

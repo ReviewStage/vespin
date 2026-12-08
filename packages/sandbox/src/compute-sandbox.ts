@@ -35,6 +35,7 @@ import {
   type ListedSandbox,
   type OpenedSandbox,
   SANDBOX_CALL,
+  SANDBOX_IDS,
   SANDBOX_STATUS,
   type SandboxCall,
   type SandboxCreate,
@@ -43,6 +44,7 @@ import {
   type SandboxFile,
   type SandboxGetOrCreate,
   SandboxGone,
+  type SandboxIds,
   SandboxNameTaken,
   type SandboxStatus,
   type SandboxTarget,
@@ -267,6 +269,7 @@ function uploadScript(staged: readonly { readonly file: SandboxFile; readonly fr
 
 export interface ComputeSandboxConfig {
   readonly name?: string;
+  readonly ids?: SandboxIds;
   readonly lifetime?: Duration.Duration | undefined;
 }
 
@@ -588,6 +591,8 @@ export function computeSandbox(
 
   return {
     provider: config.name ?? provider.name,
+    namespace: "",
+    ids: config.ids ?? SANDBOX_IDS.LABELED,
     untouchedLifetime: lifetime?.extendable === true ? SANDBOX_STOP_AFTER : config.lifetime,
     get: (name) =>
       neutral(
