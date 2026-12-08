@@ -27,7 +27,12 @@ export function fixedAccountSource(
     signOut: () => Effect.succeed(signedOut),
     deleteEverywhere: () => Effect.succeed(signedOut),
     refreshOnce: () => Effect.void,
-    token: { readAccessToken: () => Effect.succeed(undefined), refreshAccount: () => Effect.void },
+    token: {
+      readAccessToken: () => Effect.succeed(undefined),
+      refreshAccount: () => Effect.void,
+      readAccountKey: () =>
+        Effect.succeed(account.status === ACCOUNT_STATUS.SIGNED_IN ? account.email : undefined),
+    },
     credential,
     sessionCredential: credential,
   };
