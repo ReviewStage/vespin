@@ -172,7 +172,7 @@ export function deviceMessagesAppState(
 
   return {
     ...state,
-    syncApplied: [SYNC_FAMILY.MESSAGES.switch],
+    syncApplied: [...(state.syncApplied ?? []), SYNC_FAMILY.MESSAGES.switch],
     [LIVE_READ.POOL_ROWS]: {
       ...pooled,
       [POOL_KIND.MESSAGE]: { ...messages, [POOL_INDEX.ITEM]: threads },

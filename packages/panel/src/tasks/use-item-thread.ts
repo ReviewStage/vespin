@@ -5,12 +5,7 @@ import { chatMessageOfRow } from "@repo/features/messages-live";
 import { UNSEQUENCED } from "@repo/host/pool-rows";
 import { useCallback, useMemo } from "react";
 import type { ChatMarks } from "./chat-message-actions.js";
-import {
-  type ItemThreadDrawn,
-  type ItemThreadRows,
-  itemThreadDrawn,
-  useItemThreadRows,
-} from "./item-thread-rows.js";
+import { type ItemThreadDrawn, itemThreadDrawn, useItemThreadRows } from "./item-thread-rows.js";
 import { useChatPin } from "./manager-chat-pins.js";
 import { useChatReact } from "./manager-chat-reactions.js";
 import { useMessagesFromDevice } from "./thread-rows.js";
@@ -31,8 +26,6 @@ export interface ItemThread {
   readonly undelivered: readonly UndeliveredReply[];
   readonly answering: InboxItem | undefined;
   readonly older: ThreadOlder;
-  readonly fromDevice: boolean;
-  readonly pooled: ItemThreadRows;
   readonly marksOf: (messageId: string) => ChatMarks | undefined;
 }
 
@@ -145,5 +138,5 @@ export function useItemThread(
     [marked, react, pin],
   );
 
-  return { ...drawn, older, fromDevice, pooled, marksOf };
+  return { ...drawn, older, marksOf };
 }
