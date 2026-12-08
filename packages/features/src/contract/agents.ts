@@ -17,6 +17,7 @@ import {
   agentChatHoldSchema,
   agentDeleteAnswerSchema,
   agentFaceRequestSchema,
+  agentGreetAnswerSchema,
   agentInstructionsRequestSchema,
   agentListAnswerSchema,
   agentPageAnswerSchema,
@@ -381,6 +382,11 @@ export const agentsContract = {
       }),
     )
     .output(EffectSchema.flip(agentWarmAnswerSchema)),
+  greet: declaredProcedure
+    .errors(refuses(HOSTED_API_ERROR.NOT_FOUND))
+    .meta(openapi({ method: HTTP_METHOD.POST, path: `${AGENT_PATH}/greet` }))
+    .input(idParams)
+    .output(EffectSchema.flip(agentGreetAnswerSchema)),
   rewind: declaredProcedure
     .errors(
       refuses(

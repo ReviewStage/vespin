@@ -90,3 +90,22 @@ export function introduceMadeManager(
     (cause) => Effect.logWarning(`a new Manager's introduction was not sent: ${causeKind(cause)}`),
   );
 }
+
+export function introduceOpenedManager(
+  agentSessions: Effect.Effect<
+    AgentSessions<TypedTurn>,
+    HostedRefusal,
+    HttpClient.HttpClient | DatabaseServices
+  >,
+  agentId: string,
+  userId: string,
+) {
+  return catchAllButInterrupt(
+    introducedManager(agentSessions, agentId, userId),
+    (cause) =>
+      Effect.as(
+        Effect.logWarning(`an opened Manager's greeting was not sent: ${causeKind(cause)}`),
+        false,
+      ),
+  );
+}
