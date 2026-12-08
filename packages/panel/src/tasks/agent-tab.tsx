@@ -360,7 +360,7 @@ import {
   ReplyToSelection,
   useBoxReplyDoor,
 } from "./reply-to-selection.js";
-import { RewindProvider, useMessageEdit } from "./rewind-action.js";
+import { RewindProvider, useEditingMessageId, useMessageEdit } from "./rewind-action.js";
 import { type SentLine as RailSentLine, sentLineOf } from "./sent-lines.js";
 import { MentionedServers, SentToAgent } from "./server-card.js";
 import { ShownPage } from "./shown-page.js";
@@ -2516,6 +2516,16 @@ function AgentTranscriptView({
     [entries],
   );
 
+  const editingId = useEditingMessageId();
+
+  const rowContainOf = useCallback(
+    (index: number) =>
+      editingId !== undefined && entries[index]?.row.message.id === editingId
+        ? VIRTUAL_ROW_CONTAIN.NONE
+        : VIRTUAL_ROW_CONTAIN.PAINT,
+    [editingId, entries],
+  );
+
   useVirtualFind({
     root: log,
     rows: findRows,
@@ -2677,7 +2687,7 @@ function AgentTranscriptView({
                   keys={rowKeys}
                   estimate={ROW_ESTIMATE_PX}
                   gap={0}
-                  contain={VIRTUAL_ROW_CONTAIN.PAINT}
+                  contain={rowContainOf}
                   rowClassName={rowClassOf}
                   handle={rowsHandle}
                   ownLast={ownLast}
