@@ -19,6 +19,7 @@ import {
   type RowCollection,
   type RowKind,
   rowOf,
+  type StandingRows,
 } from "@repo/sync";
 import { and, createLiveQueryCollection, eq, inArray, isNull, not, type Ref } from "@tanstack/db";
 import { Deferred, Effect, Option, Predicate, Queue, Schema, Scope, Semaphore } from "effect";
@@ -1268,6 +1269,77 @@ function olderPage(
 
     return yield* pageLanded(stood, key, answer, before, generation);
   });
+}
+
+function oldestFirst(one: PooledMessage, other: PooledMessage): number {
+  return one.seq - other.seq || one.createdAt - other.createdAt;
+}
+
+function rowsByRoot(
+  collection: RowCollection<PooledMessage, string>,
+  roots: ReadonlySet<string>,
+): ReadonlyMap<string, readonly PooledMessage[]> {
+  const byRoot = new Map<string, PooledMessage[]>();
+
+  for (const held of collection.values()) {
+    const message = rowOf<PooledMessage, object>(held);
+    const root = message.threadRoot ?? message.chatId;
+
+    if (root === null || !roots.has(root)) continue;
+    const rows = byRoot.get(root) ?? [];
+
+    rows.push(message);
+    byRoot.set(root, rows);
+  }
+
+  return byRoot;
+}
+
+function threadLaid(
+  standing: StandingRows<PooledMessage>,
+  thread: ThreadRootRef,
+  held: readonly PooledMessage[],
+): ThreadMessages | undefined {
+  const key: ThreadKey = { kind: THREAD_KEY.CHAT, agentId: thread.agentId, root: thread.rootId };
+  const own = held.filter((row) => row.agentId === thread.agentId);
+  const rows = unreplaced(pendingLaid(key, own, standing.pending));
+  const root = rows.find((row) => row.id === thread.rootMessageId);
+
+  if (root === undefined) return undefined;
+
+  return {
+    root,
+    replies: rows
+      .filter((row) => row !== root && row.threadRoot === thread.rootId)
+      .toSorted(oldestFirst),
+  };
+}
+
+export interface ThreadRootRef {
+  readonly agentId: string;
+  readonly rootId: string;
+  readonly rootMessageId: string;
+}
+
+export interface ThreadMessages {
+  readonly root: PooledMessage;
+  readonly replies: readonly PooledMessage[];
+}
+
+export function threadMessagesOf(
+  standing: StandingRows<PooledMessage> | undefined,
+  threads: readonly ThreadRootRef[],
+): ReadonlyMap<string, ThreadMessages> {
+  if (standing === undefined) return new Map();
+  const byRoot = rowsByRoot(standing.collection, new Set(threads.map((thread) => thread.rootId)));
+
+  return new Map(
+    threads.flatMap((thread) => {
+      const laid = threadLaid(standing, thread, byRoot.get(thread.rootId) ?? []);
+
+      return laid === undefined ? [] : [[thread.rootMessageId, laid] as const];
+    }),
+  );
 }
 
 export function messagesPool(

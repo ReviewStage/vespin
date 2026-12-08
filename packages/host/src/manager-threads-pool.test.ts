@@ -12,6 +12,7 @@ import { createLiveQueryCollection } from "@tanstack/db";
 import { Duration, Effect, Exit, Fiber, Option, Queue, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import {
+  type DrawnManagerThread,
   MANAGER_THREAD,
   type ManagerThreadsAnswer,
   type ManagerThreadsSeal,
@@ -118,7 +119,12 @@ function answerOf(said: Said): ManagerThreadsAnswer {
     url: LIVE_POLL_URL,
     queries: {
       threads: query(encodeThreads(said.threads), said.threadsGone),
-      messages: query(encodeMessages(said.messages ?? []), said.messagesGone),
+      messages: query(
+        encodeMessages(
+          said.messages ?? said.threads.map((row) => message(row.rootMessageId, row.rootSeq)),
+        ),
+        said.messagesGone,
+      ),
       files: query([], undefined),
     },
   };
@@ -170,7 +176,7 @@ function opened(file: string) {
       }),
     );
 
-    const drawnRows = yield* Queue.unbounded<readonly PooledManagerThread[]>();
+    const drawnRows = yield* Queue.unbounded<readonly DrawnManagerThread[]>();
 
     yield* Effect.forkIn(
       threads.drawn((rows) => Queue.offerUnsafe(drawnRows, rows)),
@@ -193,7 +199,7 @@ function opened(file: string) {
       );
 
     const drawnWhere = (
-      matches: (rows: readonly PooledManagerThread[]) => boolean,
+      matches: (rows: readonly DrawnManagerThread[]) => boolean,
     ): Effect.Effect<void> =>
       Effect.flatMap(Queue.take(drawnRows), (rows) =>
         matches(rows) ? Effect.void : drawnWhere(matches),
@@ -297,6 +303,39 @@ it.effect(
       );
       yield* held.drawnAs(["two"]);
       assert.deepEqual(yield* held.messageIds, ["one", "two"]);
+
+      yield* held.close;
+    }),
+);
+
+function reply(id: string, seq: number, root: string): MessageRow {
+  return { ...message(id, seq), chatId: `chat-${id}`, threadRoot: `chat-${root}` };
+}
+
+it.effect(
+  "a drawn thread carries its root and replies oldest first, a reply landing later joins it, and a thread whose root is not kept draws nothing",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const held = yield* opened(file);
+
+      const threadsSaid = (rows: readonly DrawnManagerThread[]) =>
+        rows.map((row) => [row.root.id, ...row.replies.map((laid) => laid.id)].join()).join("|");
+
+      yield* held.answered({
+        threads: [thread("one", 3), thread("lost", 2)],
+        messages: [reply("r2", 3, "one"), message("one", 1), reply("r1", 2, "one")],
+        next: "10",
+      });
+      yield* held.drawnWhere((rows) => threadsSaid(rows) === "one,r1,r2");
+
+      yield* held.answered({
+        threads: [],
+        messages: [reply("r3", 4, "one")],
+        next: "11",
+        past: "10",
+      });
+      yield* held.drawnWhere((rows) => threadsSaid(rows) === "one,r1,r2,r3");
 
       yield* held.close;
     }),

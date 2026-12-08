@@ -20,7 +20,12 @@ import {
   type SyncStanding,
   syncIdOf,
 } from "./live-follow.js";
-import type { LaidMessages } from "./messages-pool.js";
+import {
+  type LaidMessages,
+  MESSAGE,
+  type PooledMessage,
+  threadMessagesOf,
+} from "./messages-pool.js";
 import { OLDER_PAGE, type OlderPage } from "./pool-rows.js";
 import { SWITCHED_STORED } from "./sync-switches.js";
 
@@ -231,14 +236,68 @@ function guarded<A>(kept: Effect.Effect<A>, failed: A): Effect.Effect<A> {
   );
 }
 
+function joined(
+  pool: EntityPool,
+  threads: readonly PooledManagerThread[],
+): readonly DrawnManagerThread[] {
+  const messages = threadMessagesOf(pool.standing(MESSAGE), threads);
+
+  return threads.flatMap((thread) => {
+    const laid = messages.get(thread.rootMessageId);
+
+    return laid === undefined ? [] : [{ ...thread, ...laid }];
+  });
+}
+
+function messagesWatched(
+  pool: EntityPool,
+  heard: (message: PooledMessage) => boolean,
+  moved: () => void,
+): Effect.Effect<() => void, never, Scope.Scope> {
+  return Effect.gen(function* () {
+    let watched: { readonly collection: unknown; readonly stop: () => void } | undefined;
+
+    yield* Effect.addFinalizer(() => Effect.sync(() => watched?.stop()));
+
+    return () => {
+      const collection = pool.standing(MESSAGE)?.collection;
+
+      if (collection === watched?.collection) return;
+      watched?.stop();
+
+      if (collection === undefined) {
+        watched = undefined;
+
+        return;
+      }
+
+      const subscription = collection.subscribeChanges(
+        (changes) => {
+          if (changes.some((change) => heard(rowOf<PooledMessage, object>(change.value)))) moved();
+        },
+        { includeInitialState: false },
+      );
+
+      watched = { collection, stop: () => subscription.unsubscribe() };
+    };
+  });
+}
+
 function drawnOf(
   pool: EntityPool,
   held: Stood,
-  answer: (rows: readonly PooledManagerThread[]) => void,
+  answer: (rows: readonly DrawnManagerThread[]) => void,
   shows: number | undefined,
 ): Effect.Effect<void, never, Scope.Scope> {
   return Effect.gen(function* () {
     const { collection } = held;
+    let roots: ReadonlySet<string> = new Set();
+
+    const watch = yield* messagesWatched(
+      pool,
+      (message) => roots.has(message.threadRoot ?? message.chatId ?? message.id),
+      () => lay(),
+    );
 
     const query = yield* Effect.acquireRelease(
       Effect.sync(() =>
@@ -259,12 +318,14 @@ function drawnOf(
         return;
       }
 
-      answer(
-        confirmed(
-          query.toArray.map((row) => rowOf<PooledManagerThread, object>(row)),
-          held.marks,
-        ),
+      const threads = confirmed(
+        query.toArray.map((row) => rowOf<PooledManagerThread, object>(row)),
+        held.marks,
       );
+
+      roots = new Set(threads.map((thread) => thread.rootId));
+      watch();
+      answer(joined(pool, threads));
     };
 
     yield* Effect.acquireRelease(
@@ -292,6 +353,11 @@ function drawnOf(
 
 export type PooledManagerThread = ThreadRow & { readonly id: string };
 
+export type DrawnManagerThread = PooledManagerThread & {
+  readonly root: PooledMessage;
+  readonly replies: readonly PooledMessage[];
+};
+
 export const MANAGER_THREAD: RowKind<PooledManagerThread, never> = {
   key: (thread) => thread.id,
   stored: SWITCHED_STORED.MANAGER_THREAD,
@@ -318,7 +384,7 @@ export interface ManagerThreadsPoolDependencies {
 
 export interface ManagerThreadsPool {
   readonly drawn: (
-    answered: (rows: readonly PooledManagerThread[]) => void,
+    answered: (rows: readonly DrawnManagerThread[]) => void,
     shows?: number,
   ) => Effect.Effect<void>;
   readonly older: Effect.Effect<OlderPage>;

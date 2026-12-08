@@ -3,7 +3,7 @@ import { Schema } from "effect";
 import type { DescriptionDraft } from "./description-drafts.js";
 import type { PlacedInboxRow } from "./inbox-collections.js";
 import type { ThreadMessage } from "./inbox-messages.js";
-import type { PooledManagerThread } from "./manager-threads-pool.js";
+import type { DrawnManagerThread } from "./manager-threads-pool.js";
 import type { PooledMessage } from "./messages-pool.js";
 import type { PooledTurn, TranscriptHeadRow } from "./turns-pool.js";
 
@@ -37,7 +37,7 @@ export interface PoolKindRows {
   readonly [POOL_KIND.MESSAGE]: PooledMessage;
   readonly [POOL_KIND.DESCRIPTION_DRAFT]: DescriptionDraft;
   readonly [POOL_KIND.TURN]: PooledTurn;
-  readonly [POOL_KIND.MANAGER_THREAD]: PooledManagerThread;
+  readonly [POOL_KIND.MANAGER_THREAD]: DrawnManagerThread;
   readonly [POOL_KIND.TRANSCRIPT_HEAD]: TranscriptHeadRow;
   readonly [POOL_KIND.TASK_RECORD]: Task;
 }
