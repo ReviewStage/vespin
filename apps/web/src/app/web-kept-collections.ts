@@ -7,7 +7,6 @@ import {
   keepsNoKind,
   keptCollectionsAt,
   type LocalDatabaseFailed,
-  unkeptCollectionsDropped,
   warmStringCollation,
 } from "@repo/host/local-database";
 import { Duration, Effect, Option, type Scope } from "effect";
@@ -71,20 +70,6 @@ export const OPFS_DISK: CollectionsDisk = {
   },
 };
 
-async function accountKept(disk: CollectionsDisk, accountId: string): Promise<boolean> {
-  const root = await disk.root().catch(() => undefined);
-
-  const folder = await root
-    ?.getDirectoryHandle(ACCOUNTS_FOLDER, { create: false })
-    .catch(unlessGone);
-
-  if (folder === undefined) return false;
-
-  for await (const name of folder.keys()) if (name === accountId) return true;
-
-  return false;
-}
-
 export async function forgetAccountFolders(
   disk: CollectionsDisk | undefined,
   forgotten: (accountId: string) => boolean,
@@ -139,9 +124,19 @@ export const webKeptCollections = (
     const path = databasePath(accountId);
 
     if (keepsNoKind(kept, keeps)) {
-      if (yield* Effect.promise(() => accountKept(disk, accountId).catch(() => false))) {
-        yield* unkeptCollectionsDropped(disk.open, path, accountId, keeps);
-      }
+      const forgotten = yield* Effect.promise(() =>
+        forgetAccountFolders(
+          disk,
+          (other) => other === accountId,
+          (_, remove) => remove(),
+        ).then(
+          () => true,
+          () => false,
+        ),
+      ).pipe(Effect.timeoutOption(OPEN_TIMEOUT));
+
+      if (!Option.getOrElse(forgotten, () => false))
+        yield* Effect.logWarning("the kept collections of switched-off families were not removed");
 
       return undefined;
     }

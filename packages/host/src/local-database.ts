@@ -32,6 +32,10 @@ const COLLECTIONS_FILE = "collections.sqlite";
 
 const WORDS_FILE = "words.sqlite";
 
+const KEPT_FILES = [COLLECTIONS_FILE, WORDS_FILE];
+
+const SQLITE_SIDECARS = ["", "-wal", "-shm", "-journal"];
+
 const NOT_PARKED = Promise.resolve(undefined);
 
 const FOLDER_MODE = 0o700;
@@ -541,27 +545,6 @@ export interface KeptWordsPlace {
   readonly open?: ((file: string) => Promise<KeptWordsDatabase>) | undefined;
 }
 
-export const unkeptCollectionsDropped = Effect.fn("host/unkeptCollectionsDropped")(function* (
-  open: KeptCollectionsDriver["open"],
-  place: string,
-  accountId: string,
-  keeps: KeepsKind,
-): Effect.fn.Return<void, LocalDatabaseFailed> {
-  yield* Effect.scoped(
-    Effect.flatMap(
-      Effect.acquireRelease(
-        Effect.tryPromise({
-          try: () => open(place),
-          catch: (cause) => new LocalDatabaseFailed({ accountId, cause }),
-        }),
-        (database) => Effect.promise(() => database.close()),
-      ),
-      (database) =>
-        retiredCollectionsDropped(database.generations, accountId, unkeptSwitched(keeps)),
-    ),
-  );
-});
-
 export const keptCollectionsAt = Effect.fn("host/keptCollectionsAt")(function* (
   collections: KeptCollectionsDriver,
   place: string,
@@ -649,10 +632,10 @@ export const openKeptCollections = Effect.fn("host/openKeptCollections")(functio
   const failed = (cause: unknown) => new LocalDatabaseFailed({ accountId, cause });
 
   if (keepsNoKind(collections.kept, keeps)) {
-    const file = path.join(folder, COLLECTIONS_FILE);
-    const there = yield* fileSystem.exists(file).pipe(Effect.mapError(failed));
-
-    if (there) yield* unkeptCollectionsDropped(collections.open, file, accountId, keeps);
+    yield* Effect.forEach(
+      KEPT_FILES.flatMap((name) => SQLITE_SIDECARS.map((sidecar) => `${name}${sidecar}`)),
+      (name) => fileSystem.remove(path.join(folder, name), { force: true }),
+    ).pipe(Effect.mapError(failed));
 
     return undefined;
   }
