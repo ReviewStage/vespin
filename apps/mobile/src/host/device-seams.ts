@@ -8,12 +8,15 @@ import { openURL } from "expo-linking";
 import { openDatabaseAsync, openDatabaseSync } from "expo-sqlite";
 import { AppState } from "react-native";
 import { keepHostLine } from "../crash-reports.js";
+import { protectUntilFirstUnlock } from "../file-protection-module.js";
+import { keptOpenBegun } from "../kept-open.js";
 import { foregroundClock, launchActiveAt, launchBeganAway } from "../launch-state.js";
 import { liveActivityModule } from "../live-activity/live-activity-module.js";
 import { openSheetUntilClosed, openSignInSheet, webAuthSession } from "./auth-session.js";
 import type { DeviceSeams } from "./compose-mobile.js";
 import { expoFileSystem, hostStateRootIn } from "./expo-file-system.js";
 import { expoSqliteDriver } from "./expo-sqlite-driver.js";
+import { keptFilesProtected } from "./file-protection.js";
 import { keychainTokens } from "./keychain-tokens.js";
 import { openRelaySocket } from "./relay-socket.js";
 import { keepShareToken } from "./share-token-module.js";
@@ -112,7 +115,11 @@ export function deviceSeams(): DeviceSeams {
     tokenVault: keychainTokens,
     authSession: webAuthSession,
     keepShareToken,
-    localDatabaseDriver: expoSqliteDriver(openDatabaseSync, openDatabaseAsync, onAwayChanged),
+    localDatabaseDriver: keptFilesProtected(
+      expoSqliteDriver(openDatabaseSync, openDatabaseAsync, onAwayChanged),
+      protectUntilFirstUnlock,
+      keptOpenBegun,
+    ),
     keepLine: keepHostLine,
     renewalWindow,
   };
