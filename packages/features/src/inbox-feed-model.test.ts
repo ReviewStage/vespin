@@ -15,6 +15,7 @@ import {
   feedEntryTitle,
   feedFresh,
   feedLay,
+  inboxFeedEntries,
 } from "./inbox-feed-model.js";
 import {
   INBOX_ASK,
@@ -215,6 +216,23 @@ test.each([
     assert.deepEqual(feedEntryHandling(taskThread(thread, settled), READER, 100), handling);
   },
 );
+
+test("an open ask the reader set aside stands out of Needs you until they take it back", () => {
+  const { item: asked } = taskThread([ASK_MESSAGE, message("1", 10, false)]);
+  const item = { ...asked, waitsOn: { userId: READER, name: "Reader" } };
+
+  const needOf = (row: InboxRow) =>
+    inboxFeedEntries({
+      groups: [{ holder: undefined, items: [row] }],
+      threads: [],
+      agents: [],
+      readerId: READER,
+      now: 100,
+    })[0]?.need;
+
+  assert.equal(needOf(item), FEED_NEED.ASK);
+  assert.equal(needOf({ ...item, setAside: true }), undefined);
+});
 
 function managerThread(
   asks: readonly FeedTaskThread<undefined, InboxRow>[],

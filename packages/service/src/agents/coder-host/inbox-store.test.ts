@@ -3,10 +3,11 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
+import { LATER_SUBJECT } from "@repo/database/later-vocabulary";
 import { createAgent } from "@repo/database/models/agent-store";
 import type { AttachmentBody } from "@repo/database/models/attachment-body";
 import { createAutomation } from "@repo/database/models/automation-store";
-import { listLaterItems } from "@repo/database/models/later-items";
+import { listLaterItems, putLaterItem } from "@repo/database/models/later-items";
 import { createTask, updateTask } from "@repo/database/models/task-store";
 import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
@@ -595,35 +596,57 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
       }),
   );
 
-  it.effect("count what waits on the reader alike in SQL and as the reader counts it", () =>
-    Effect.gen(function* () {
-      const { agent, workspaceId } = yield* openAgentIn;
-      const reader = agent.userId;
-      const teammate = yield* openUser;
-      yield* joinWorkspace(workspaceId, teammate);
-      const hour = Duration.toMillis(Duration.hours(1));
-      yield* post(agent, { ...SETTINGS, key: "waits" });
-      yield* post(agent, { ...SETTINGS, key: "teammate", addresseeId: teammate });
-      const later = yield* post(agent, { ...SETTINGS, key: "later" });
-      const due = yield* post(agent, { ...SETTINGS, key: "due" });
-      yield* post(agent, { ...SETTINGS, key: "closed" });
-      yield* closeInboxItem(agent, "closed", "Did it myself.");
-      yield* TestClock.adjust(Duration.hours(2));
-      const now = yield* Clock.currentTimeMillis;
-      assert.ok(yield* remindInboxItem(reader, later.id, new Date(now + hour)));
-      assert.ok(yield* remindInboxItem(reader, due.id, new Date(now - hour)));
+  it.effect(
+    "count what waits on the reader alike in SQL and as the reader counts it, leaving out what the reader set aside and only for that reader",
+    () =>
+      Effect.gen(function* () {
+        const { agent, workspaceId } = yield* openAgentIn;
+        const reader = agent.userId;
+        const teammate = yield* openUser;
+        yield* joinWorkspace(workspaceId, teammate);
+        const hour = Duration.toMillis(Duration.hours(1));
+        yield* post(agent, { ...SETTINGS, key: "waits" });
+        const theirs = yield* post(agent, { ...SETTINGS, key: "teammate", addresseeId: teammate });
+        const later = yield* post(agent, { ...SETTINGS, key: "later" });
+        const due = yield* post(agent, { ...SETTINGS, key: "due" });
+        const aside = yield* post(agent, { ...SETTINGS, key: "aside" });
+        yield* post(agent, { ...SETTINGS, key: "closed" });
+        yield* closeInboxItem(agent, "closed", "Did it myself.");
+        yield* TestClock.adjust(Duration.hours(2));
+        const now = yield* Clock.currentTimeMillis;
+        assert.ok(yield* remindInboxItem(reader, later.id, new Date(now + hour)));
+        assert.ok(yield* remindInboxItem(reader, due.id, new Date(now - hour)));
 
-      const counted = inboxRowsOf(yield* taskInboxItems(reader, agent.taskId)).filter((item) =>
-        waitsOnReaderNow(item, reader, now),
-      ).length;
+        const setAside = (itemId: string) =>
+          Effect.gen(function* () {
+            const read = Option.getOrThrow(yield* readInboxItem(reader, itemId));
+            const subject = { kind: LATER_SUBJECT.MESSAGE, messageId: openAskOf(read.item) };
+            yield* putLaterItem(reader, subject, null);
+          });
 
-      assert.equal(yield* inboxWaitingCount(reader, now), 2, "the service's count");
-      assert.equal(counted, 2, "the reader's count");
-    }),
+        yield* setAside(aside.id);
+        yield* setAside(theirs.id);
+
+        const setAsideFor = (userId: string) =>
+          Effect.map(
+            readInboxItem(userId, aside.id),
+            (read) => Option.getOrThrow(read).item.setAside,
+          );
+
+        const counted = inboxRowsOf(yield* taskInboxItems(reader, agent.taskId)).filter((item) =>
+          waitsOnReaderNow(item, reader, now),
+        ).length;
+
+        assert.equal(yield* setAsideFor(reader), true, "the reader's own set-aside");
+        assert.equal(yield* setAsideFor(teammate), undefined, "never another's");
+        assert.equal(yield* inboxWaitingCount(reader, now), 2, "the service's count");
+        assert.equal(counted, 2, "the reader's count");
+        assert.equal(yield* inboxWaitingCount(teammate, now), 1, "the teammate's own ask");
+      }),
   );
 
   it.effect(
-    "a reminder set the old way lands on the message it names, else the open ask, else the first message, reads back as the thread's earliest, and ending one keeps its message saved, completed where it was let go when due",
+    "a reminder set the old way lands on the message it names, else the open ask, else the first message, reads back as the thread's earliest, and ending one completes it rather than setting its thread aside",
     () =>
       Effect.gen(function* () {
         const agent = yield* openAgent;
@@ -647,7 +670,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
           Effect.map(readInboxItem(reader, itemId), (read) => {
             const { item } = Option.getOrThrow(read);
 
-            return [item.remindAt, item.remindMessageId];
+            return [item.remindAt, item.remindMessageId, item.setAside];
           });
 
         const landed = Effect.map(listLaterItems(reader), (items) =>
@@ -679,26 +702,70 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
           wakes(remindedHeard, taskInboxRead.topics({ userId: reader, id: agent.taskId ?? "" })),
           "the task's open Inbox hears it",
         );
-        assert.deepEqual(onAsk, [later, ask], "the open ask");
-        assert.deepEqual(onNamed, [soon, first], "the message named, in the ask's place");
+        assert.deepEqual(onAsk, [later, ask, undefined], "the open ask");
+        assert.deepEqual(
+          onNamed,
+          [soon, first, undefined],
+          "the message named, in the ask's place",
+        );
         assert.deepEqual(
           standing,
           [
             [first, soon, false],
-            [ask, null, false],
+            [ask, null, true],
             [plainFirst, later, false],
           ].toSorted(),
         );
-        assert.deepEqual(yield* remindedOn(asked.id), [undefined, undefined]);
-        assert.deepEqual(yield* remindedOn(plain.id), [undefined, undefined]);
+        assert.deepEqual(yield* remindedOn(asked.id), [undefined, undefined, undefined]);
+        assert.deepEqual(yield* remindedOn(plain.id), [undefined, undefined, undefined]);
         assert.deepEqual(
           yield* landed,
           [
-            [first, null, false],
-            [ask, null, false],
+            [first, null, true],
+            [ask, null, true],
             [plainFirst, null, true],
           ].toSorted(),
         );
+      }),
+  );
+
+  it.effect(
+    "answering an ask finishes every reader's Later item on the ask's message, timed or set aside, and leaves one on a plain message of the thread",
+    () =>
+      Effect.gen(function* () {
+        const { agent, workspaceId } = yield* openAgentIn;
+        const reader = agent.userId;
+        const teammate = yield* openUser;
+        yield* joinWorkspace(workspaceId, teammate);
+        const notice = { title: "Deploy finished", body: "The deploy to staging finished." };
+        yield* post(agent, { ...notice, key: "asked" });
+        const posted = yield* post(agent, { ...SETTINGS, key: "asked" });
+        const item = Option.getOrThrow(yield* readInboxItem(reader, posted.id)).item;
+        const ask = openAskOf(item);
+        const plain = item.thread?.find((message) => message.id !== ask)?.id ?? "";
+        const now = yield* Clock.currentTimeMillis;
+        const inAnHour = new Date(now + Duration.toMillis(Duration.hours(1)));
+        yield* putLaterItem(reader, { kind: LATER_SUBJECT.MESSAGE, messageId: ask }, inAnHour);
+        yield* putLaterItem(teammate, { kind: LATER_SUBJECT.MESSAGE, messageId: ask }, null);
+        yield* putLaterItem(reader, { kind: LATER_SUBJECT.MESSAGE, messageId: plain }, null);
+
+        assert.ok(Option.isSome(yield* answerDone(teammate, item)));
+
+        const standing = (userId: string) =>
+          Effect.map(listLaterItems(userId), (items) =>
+            items
+              .map((each) => [each.messageId, each.remindAt, each.completedAt !== null])
+              .toSorted(),
+          );
+
+        assert.deepEqual(
+          yield* standing(reader),
+          [
+            [ask, null, true],
+            [plain, null, false],
+          ].toSorted(),
+        );
+        assert.deepEqual(yield* standing(teammate), [[ask, null, true]]);
       }),
   );
 

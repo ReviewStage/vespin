@@ -97,11 +97,7 @@ const endOpenReminders = SqlSchema.findAll({
     Database.use((db) =>
       db
         .update(laterItem)
-        .set({
-          remindAt: null,
-          notifiedAt: null,
-          ...(dueAt === null ? undefined : { completedAt: now }),
-        })
+        .set({ remindAt: null, notifiedAt: null, completedAt: now })
         .where(
           and(
             eq(laterItem.userId, userId),
@@ -133,6 +129,29 @@ function clearedAmong(
 
     return txidOf(yield* endOpenReminders({ userId, messageIds, kept, dueAt, now }));
   });
+}
+
+const completeOnMessages = SqlSchema.findAll({
+  Request: Schema.Struct({ messageIds: Schema.Array(Schema.String), now: Schema.Date }),
+  Result: TxidRowSchema,
+  execute: ({ messageIds, now }) =>
+    Database.use((db) =>
+      db
+        .update(laterItem)
+        .set({ remindAt: null, notifiedAt: null, completedAt: now })
+        .where(and(inArray(laterItem.messageId, [...messageIds]), isNull(laterItem.completedAt)))
+        .returning(TXID_RETURNING),
+    ),
+});
+
+export function finishSettledAsksLater(
+  asks: ReadonlyArray<{ readonly id: string }>,
+): LaterRemindersEffect<void> {
+  if (asks.length === 0) return Effect.void;
+
+  return Effect.flatMap(DateTime.nowAsDate, (now) =>
+    Effect.asVoid(completeOnMessages({ messageIds: asks.map((ask) => ask.id), now })),
+  );
 }
 
 export function clearThreadReminders(

@@ -133,6 +133,7 @@ import { SqlClient, SqlSchema } from "effect/sql";
 import { type AnswerReach, answersWhere, REACHED_ROW } from "../agents/answer-reach.js";
 import {
   clearThreadReminders,
+  finishSettledAsksLater,
   laterReminderOf,
   messageInThread,
   remindThreadMessage,
@@ -798,12 +799,13 @@ function itemMovesTo(to: InboxStatus, from?: readonly InboxStatus[]): SQL {
   return inArray(inboxItem.status, statusesMovingTo(INBOX_STATUS_MOVES, to, from));
 }
 
-const settleOpenAsks = SqlSchema.void({
+const settleOpenAsks = SqlSchema.findAll({
   Request: Schema.Struct({
     ...AskStandingSchema.fields,
     itemId: Schema.String,
     except: Schema.NullOr(Schema.String),
   }),
+  Result: Schema.Struct({ id: Schema.String }),
   execute: ({ itemId, except, ...standing }) =>
     Database.use((db) =>
       db
@@ -815,7 +817,8 @@ const settleOpenAsks = SqlSchema.void({
             askMovesTo(standing.status, [INBOX_ASK_STATUS.OPEN]),
             except === null ? undefined : ne(inboxMessage.id, except),
           ),
-        ),
+        )
+        .returning({ id: inboxMessage.id }),
     ),
 });
 
@@ -2757,13 +2760,16 @@ function replaceThreadAsksIn(
     yield* Effect.forEach(
       replaced,
       ({ id }) =>
-        settleOpenAsks({
-          itemId: id,
-          except: null,
-          status: INBOX_ASK_STATUS.REPLACED,
-          withdrawnReason: null,
-          withdrawnAt: null,
-        }),
+        Effect.flatMap(
+          settleOpenAsks({
+            itemId: id,
+            except: null,
+            status: INBOX_ASK_STATUS.REPLACED,
+            withdrawnReason: null,
+            withdrawnAt: null,
+          }),
+          finishSettledAsksLater,
+        ),
       { discard: true },
     );
 
@@ -3024,13 +3030,16 @@ export function closeInboxItem(
 
         if (Option.isNone(closed)) return Option.none();
         const itemId = closed.value.id;
-        yield* settleOpenAsks({
+
+        const withdrawn = yield* settleOpenAsks({
           itemId,
           except: null,
           status: INBOX_ASK_STATUS.WITHDRAWN,
           withdrawnReason: reason,
           withdrawnAt: now.getTime(),
         });
+
+        yield* finishSettledAsksLater(withdrawn);
 
         return Option.some(yield* itemAsWritten(agent.userId, itemId));
       }),
@@ -3487,7 +3496,7 @@ function closeAsMember(
 
           if (!kept) return yield* new CloseNoteTaken();
 
-          yield* settleOpenAsks({
+          const withdrawn = yield* settleOpenAsks({
             itemId,
             except: null,
             status: INBOX_ASK_STATUS.WITHDRAWN,
@@ -3495,6 +3504,8 @@ function closeAsMember(
             withdrawnAt: now.getTime(),
             withdrawnBy: userId,
           });
+
+          yield* finishSettledAsksLater(withdrawn);
           yield* upsertRead({ userId, itemId });
           yield* writeReceiptKept;
           const { txid } = closed.value;
@@ -3661,12 +3672,15 @@ function keptMemberMessage(write: MemberMessageWrite): InboxStoreEffect<boolean>
 
 function keepAnswer(write: AnswerWrite): InboxStoreEffect<void> {
   return Effect.andThen(
-    standAsk({
-      messageId: write.askId,
-      status: INBOX_ASK_STATUS.ANSWERED,
-      withdrawnReason: null,
-      withdrawnAt: null,
-    }),
+    Effect.flatMap(
+      standAsk({
+        messageId: write.askId,
+        status: INBOX_ASK_STATUS.ANSWERED,
+        withdrawnReason: null,
+        withdrawnAt: null,
+      }),
+      finishSettledAsksLater,
+    ),
     keepMemberMessage({ ...write, clientKey: write.answerKey }),
   );
 }
