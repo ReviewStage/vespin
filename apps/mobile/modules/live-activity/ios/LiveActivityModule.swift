@@ -169,11 +169,17 @@ public final class LiveActivityModule: Module {
       WidgetCenter.shared.reloadTimelines(ofKind: "InboxWidget")
     }
 
+    AsyncFunction("keepAgentsWidget") { (contentState: String) throws -> Void in
+      AgentsWidgetSnapshot.keep(
+        try JSONDecoder().decode(
+          AgentsActivityAttributes.ContentState.self, from: Data(contentState.utf8)))
+    }.runOnQueue(.main)
+
     AsyncFunction("endAll") { () async -> Void in
       for activity in Activity<AgentsActivityAttributes>.activities {
         await activity.end(nil, dismissalPolicy: .immediate)
       }
-      await MainActor.run { self.keepAgentsWidget() }
+      await MainActor.run { AgentsWidgetSnapshot.keep(nil) }
     }
 
     AsyncFunction("startCall") { (attributes: String, contentState: String) async throws -> Void in
@@ -263,7 +269,8 @@ public final class LiveActivityModule: Module {
       !superseded.contains(activity.id) && activity.activityState != .ended
         && activity.activityState != .dismissed
     }
-    AgentsWidgetSnapshot.keep(shown?.content.state)
+    guard let shown else { return }
+    AgentsWidgetSnapshot.keep(shown.content.state)
   }
 
   private static func standing(_ id: String) -> Activity<AgentsActivityAttributes>? {

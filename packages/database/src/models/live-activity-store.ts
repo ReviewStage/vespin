@@ -37,6 +37,8 @@ const LiveActivityPhoneSchema = Schema.Struct({
   sentAt: Schema.NullOr(InstantColumnSchema),
   sentState: Schema.NullOr(Schema.String),
   refreshDueAt: Schema.NullOr(InstantColumnSchema),
+  widgetSentAt: Schema.NullOr(InstantColumnSchema),
+  widgetSentState: Schema.NullOr(Schema.String),
 });
 
 export type LiveActivityPhone = typeof LiveActivityPhoneSchema.Type;
@@ -273,6 +275,21 @@ const updateOwnPushed = SqlSchema.void({
     ),
 });
 
+const updateOwnWidgetPushed = SqlSchema.void({
+  Request: Schema.Struct({
+    ...OwnRowSchema.fields,
+    sentAt: Schema.Date,
+    sentState: Schema.String,
+  }),
+  execute: ({ userId, pushDeviceId, sentAt, sentState }) =>
+    Database.use((db) =>
+      db
+        .update(liveActivity)
+        .set({ widgetSentAt: sentAt, widgetSentState: sentState })
+        .where(ownRow(userId, pushDeviceId)),
+    ),
+});
+
 const findOwnActivities = SqlSchema.findAll({
   Request: Schema.String,
   Result: LiveActivityPhoneSchema,
@@ -291,6 +308,8 @@ const findOwnActivities = SqlSchema.findAll({
           sentAt: liveActivity.sentAt,
           sentState: liveActivity.sentState,
           refreshDueAt: liveActivity.refreshDueAt,
+          widgetSentAt: liveActivity.widgetSentAt,
+          widgetSentState: liveActivity.widgetSentState,
         })
         .from(liveActivity)
         .innerJoin(pushDevice, eq(pushDevice.id, liveActivity.pushDeviceId))
@@ -513,6 +532,14 @@ export function recordLiveActivityPushed(
   push: LiveActivityPush,
 ): LiveActivityEffect<void> {
   return updateOwnPushed({ userId, pushDeviceId, ...push });
+}
+
+export function recordAgentsWidgetPushed(
+  userId: string,
+  pushDeviceId: string,
+  push: { readonly sentAt: Date; readonly sentState: string },
+): LiveActivityEffect<void> {
+  return updateOwnWidgetPushed({ userId, pushDeviceId, ...push });
 }
 
 export function recordLiveActivityEnded(

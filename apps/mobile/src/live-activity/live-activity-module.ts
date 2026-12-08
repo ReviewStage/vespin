@@ -22,6 +22,7 @@ declare class LiveActivityModule extends NativeModule<LiveActivityEvents> {
   updateCall(contentState: string): Promise<void>;
   endCall(): Promise<void>;
   reloadInboxWidget(): void;
+  keepAgentsWidget(contentState: string): Promise<void>;
   beginBackgroundTask(name: string): number;
   endBackgroundTask(identifier: number): void;
   backgroundTimeRemaining(): Promise<number>;
