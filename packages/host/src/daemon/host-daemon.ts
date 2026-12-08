@@ -1,22 +1,19 @@
 import { randomUUID } from "node:crypto";
 import os from "node:os";
 import { HostedDeviceAgentClient } from "@repo/features";
-import {
-  DEVICE_CAPABILITY,
-  DEVICE_PLATFORM,
-  type DeviceVmsUnavailable,
-} from "@repo/features/device-agent-wire";
+import { DEVICE_CAPABILITY, DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { Clock, Effect, Layer, Option, type Scope, SubscriptionRef } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import { composeLocalAgents } from "../compose-local-agents.js";
+import { composeSandboxRequests } from "../compose-sandbox-requests.js";
 import { LocalAgentPlatform, type LocalAgentPlatformSeam, Reporter } from "../effect/seams.js";
 import { type HostDevice, hostDeviceWhen, markHostDeviceRefused } from "../host-device-record.js";
 import { hostKeepAwake } from "./host-keep-awake.js";
 import { hostRunnersLeftStopped } from "./host-runners-left.js";
 import { hostServiceStanding } from "./host-standing.js";
 import { type HostReleases, hostTargetOf, hostUpdate } from "./host-update.js";
-import type { HostVmsServices } from "./host-vms.js";
+import type { HostVmsProbe, HostVmsServices } from "./host-vms.js";
 
 export const HOST_DAEMON_END = { REMOVED: "removed", UPDATED: "updated" } as const;
 
@@ -27,23 +24,16 @@ export interface HostDaemonOptions {
   readonly platform: LocalAgentPlatformSeam;
   readonly releases?: HostReleases | undefined;
   readonly pid: number;
-  readonly vms: Effect.Effect<
-    DeviceVmsUnavailable | undefined,
-    never,
-    Scope.Scope | HostVmsServices
-  >;
+  readonly vms: Effect.Effect<HostVmsProbe, never, Scope.Scope | HostVmsServices>;
 }
 
-function vmsReported(
-  platform: LocalAgentPlatformSeam,
-  unavailable: DeviceVmsUnavailable | undefined,
-): LocalAgentPlatformSeam {
-  return unavailable === undefined
+function vmsReported(platform: LocalAgentPlatformSeam, vms: HostVmsProbe): LocalAgentPlatformSeam {
+  return "socket" in vms
     ? {
         ...platform,
         deviceCapabilities: [...platform.deviceCapabilities, DEVICE_CAPABILITY.RUNS_VMS],
       }
-    : { ...platform, deviceVmsUnavailable: unavailable };
+    : { ...platform, deviceVmsUnavailable: vms.unavailable };
 }
 
 export const hostDaemon = Effect.fnUntraced(function* (options: HostDaemonOptions) {
@@ -70,7 +60,24 @@ export const hostDaemon = Effect.fnUntraced(function* (options: HostDaemonOption
           : yield* hostUpdate({ releases, version: options.version, target });
 
       const working = yield* SubscriptionRef.make(false);
-      const probed = vmsReported(platform, yield* options.vms);
+      const vms = yield* options.vms;
+      const probed = vmsReported(platform, vms);
+
+      const client = new HostedDeviceAgentClient({
+        serviceBaseUrl: options.device.serviceOrigin,
+        credential: { authorization: () => Effect.succeed(secret) },
+      });
+
+      if ("socket" in vms) {
+        const sandboxes = yield* composeSandboxRequests({
+          deviceId,
+          client,
+          socket: vms.socket,
+          arch: platform.deviceArch,
+        }).pipe(Effect.updateService(HttpClient.HttpClient, standing.client));
+
+        yield* Effect.forkScoped(sandboxes.lifetime);
+      }
 
       if (platform.devicePlatform === DEVICE_PLATFORM.DARWIN) {
         yield* Effect.forkScoped(
@@ -86,10 +93,7 @@ export const hostDaemon = Effect.fnUntraced(function* (options: HostDaemonOption
         kernel: { stateRoot: options.stateRoot, createId: randomUUID },
         deviceId,
         switchedOn: standing.asking,
-        client: new HostedDeviceAgentClient({
-          serviceBaseUrl: options.device.serviceOrigin,
-          credential: { authorization: () => Effect.succeed(secret) },
-        }),
+        client,
         update: update?.follower,
         working,
       }).pipe(

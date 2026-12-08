@@ -38,7 +38,9 @@ describe("hostVms", () => {
       while (spawner.spawned.length === 0) yield* Effect.yieldNow;
       yield* TestClock.adjust(Duration.minutes(2));
 
-      expect(yield* Fiber.join(probe)).toBe(DEVICE_VMS_UNAVAILABLE.SMOLVM_FAILED);
+      expect(yield* Fiber.join(probe)).toEqual({
+        unavailable: DEVICE_VMS_UNAVAILABLE.SMOLVM_FAILED,
+      });
       expect(spawner.spawned.map((child) => child.ended === "running")).toEqual([false]);
     }).pipe(
       Effect.scoped,

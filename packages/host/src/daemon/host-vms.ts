@@ -41,6 +41,10 @@ export interface HostVmsOptions {
   readonly stateRoot: string;
 }
 
+export type HostVmsProbe =
+  | { readonly unavailable: DeviceVmsUnavailable }
+  | { readonly socket: string };
+
 export type HostVmsServices =
   | FileSystem.FileSystem
   | ChildProcessSpawner.ChildProcessSpawner
@@ -149,14 +153,16 @@ const served = Effect.fnUntraced(function* (smolvm: string, stateRoot: string) {
   );
 
   yield* Effect.raceFirst(healthy, exited);
+
+  return socket;
 });
 
 export const hostVms = Effect.fnUntraced(function* (
   options: HostVmsOptions,
-): Effect.fn.Return<DeviceVmsUnavailable | undefined, never, Scope.Scope | HostVmsServices> {
+): Effect.fn.Return<HostVmsProbe, never, Scope.Scope | HostVmsServices> {
   const unavailable = yield* machineUnavailable(options);
 
-  if (unavailable !== undefined) return unavailable;
+  if (unavailable !== undefined) return { unavailable };
   const { report } = yield* Reporter;
   const server = yield* Scope.fork(yield* Scope.Scope);
 
@@ -167,7 +173,7 @@ export const hostVms = Effect.fnUntraced(function* (
         Effect.fail(`smolvm serve did not answer in ${Duration.format(SERVE_UP_WITHIN)}`),
     }),
     Scope.provide(server),
-    Effect.as(undefined),
+    Effect.map((socket): HostVmsProbe => ({ socket })),
     Effect.catchCause((cause) =>
       Scope.close(server, Exit.failCause(cause)).pipe(
         Effect.andThen(
@@ -177,7 +183,7 @@ export const hostVms = Effect.fnUntraced(function* (
             }),
           ),
         ),
-        Effect.as(DEVICE_VMS_UNAVAILABLE.SMOLVM_FAILED),
+        Effect.as({ unavailable: DEVICE_VMS_UNAVAILABLE.SMOLVM_FAILED }),
       ),
     ),
   );
