@@ -7,7 +7,7 @@ import {
 import { CHAT_PIN_WORDS } from "@repo/features/manager-chat-view";
 import { FAILURE_SURFACE, failureAboutOf } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
-import { STATUS_TONE } from "@repo/ui";
+import { OneLine, STATUS_TONE } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useCallback } from "react";
@@ -120,7 +120,7 @@ export function chatPinnedBy(
   if (name === null || name === undefined || name === "") return undefined;
 
   return userId === null || userId === undefined ? (
-    name
+    <OneLine>{name}</OneLine>
   ) : (
     <PinnedByChip userId={userId} name={name} />
   );
