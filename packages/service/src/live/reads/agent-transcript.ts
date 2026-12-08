@@ -46,6 +46,7 @@ import { reachedAgentById } from "../../agents/agent-reach.js";
 import { CUT_END_CHARS, CUT_TOOLS, REASONING_PART_TYPE } from "../../agents/coder-host/part-cut.js";
 import { CODER_TOOL_SET } from "../../agents/coder-host/tool-set.js";
 import { cursorOfWire, cursorToWire } from "../../agents/coder-host/transcript.js";
+import { agentTranscriptHead } from "../../agents/transcript-head.js";
 import { unparsedWire } from "../../core.js";
 import { HOSTED_REFUSAL } from "../../http/http-effect.js";
 import {
@@ -560,6 +561,14 @@ export const agentTranscriptRead = bindLiveRead(AGENT_TRANSCRIPT_READ, {
         agentId: agent.id,
       };
     }),
+  beside: ({ params: { userId, id, call } }) =>
+    call !== ""
+      ? Effect.succeed({})
+      : Effect.gen(function* () {
+          const { agent, target } = yield* reachedAgentById(userId, id);
+
+          return { head: yield* agentTranscriptHead(userId, agent, target) };
+        }),
   look: WATCHED_LOOK,
   woken: countAnswerWait,
   answered: countAnswerBytes,

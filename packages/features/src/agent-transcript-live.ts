@@ -1,4 +1,5 @@
-import { Schema as EffectSchema } from "effect";
+import { Schema as EffectSchema, Struct } from "effect";
+import { agentMessagesAnswerSchema } from "./agent-wire.js";
 import { refuses } from "./contract/base.js";
 import {
   LIVE_MODE,
@@ -12,6 +13,12 @@ import { LIVE_USER_QUERY } from "./live-wire.js";
 import { HOSTED_SERVICE_PATH } from "./service-paths.js";
 import { countedNumber, HOSTED_API_ERROR } from "./service-wire.js";
 import { transcriptWindowPartRowSchema, transcriptWindowRowSchema } from "./transcript-window.js";
+
+export const transcriptHeadSchema = agentMessagesAnswerSchema.mapFields(
+  Struct.omit(["messages", "cursor", "earlier"]),
+);
+
+export type TranscriptHead = typeof transcriptHeadSchema.Type;
 
 export const AGENT_TRANSCRIPT_READ = liveRead({
   name: "agentTranscript",
@@ -126,6 +133,7 @@ export const AGENT_TRANSCRIPT_READ = liveRead({
     "boot",
     "calls",
   ],
+  beside: { head: EffectSchema.optionalKey(transcriptHeadSchema) },
   refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),
 });
 

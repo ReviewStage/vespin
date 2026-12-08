@@ -558,6 +558,24 @@ export const transcriptMessagesOf = (
     return records.map((record) => transcriptMessageOf(record, journalTurns, linesRead));
   });
 
+type Standing = Effect.Success<ReturnType<typeof statusNow>>;
+
+function pageOfStanding(
+  messages: readonly TranscriptMessage[],
+  cursor: MessageCursor,
+  { status, runStartedAt, failureReason, hostLost, boot }: Standing,
+): TranscriptPage {
+  return {
+    messages,
+    cursor,
+    status,
+    runStartedAt,
+    ...(failureReason === undefined ? undefined : { failureReason }),
+    ...(hostLost === undefined ? undefined : { hostLost }),
+    ...(boot === undefined ? undefined : { boot }),
+  };
+}
+
 function pagePast(
   target: ConversationTarget,
   tools: ToolSet,
@@ -585,21 +603,28 @@ function pagePast(
     );
 
     const { read, cursor } = past;
-    const { status, runStartedAt, failureReason, hostLost, turn, graceEdge, boot } = standing;
+    const messages = yield* transcriptMessagesOf(target, read.ok ? read.value : []);
 
-    return {
-      page: {
-        messages: yield* transcriptMessagesOf(target, read.ok ? read.value : []),
-        cursor,
-        status,
-        runStartedAt,
-        ...(failureReason === undefined ? undefined : { failureReason }),
-        ...(hostLost === undefined ? undefined : { hostLost }),
-        ...(boot === undefined ? undefined : { boot }),
-      },
-      turn,
-      graceEdge,
-    };
+    return { page: pageOfStanding(messages, cursor, standing), ...standing };
+  });
+}
+
+export function transcriptHeadOf(
+  target: ConversationTarget,
+  tools: ToolSet,
+  agent: AgentStart,
+  own: OwnAgent,
+): TranscriptEffect<TranscriptPage, ModelCatalog> {
+  return Effect.gen(function* () {
+    const standing = yield* statusNow(target, agent, own);
+
+    return yield* withUsage(
+      target,
+      tools,
+      pageOfStanding([], CURSOR_START, standing),
+      standing.turn,
+      own,
+    );
   });
 }
 

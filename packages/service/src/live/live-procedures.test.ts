@@ -235,6 +235,7 @@ import {
   beginIntegrationSignIn,
   completeIntegrationSignIn,
 } from "../integrations/integration-store.js";
+import { modelCatalogOf } from "../providers/model-catalog.js";
 import { SlackBot, slackBotOver } from "../slack/slack-bot.js";
 import type { SyncMoved } from "../sync/live-query.js";
 import { Sync, type SyncService } from "../sync/watch.js";
@@ -1054,6 +1055,7 @@ const askTranscript = (options: {
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
+      modelCatalogOf([]),
     );
 
     const procedures = liveProcedures({
@@ -1161,6 +1163,41 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
           }),
           { status: HOSTED_HTTP_STATUS.NOT_FOUND, body: { error: HOSTED_API_ERROR.NOT_FOUND } },
         );
+      }),
+  );
+
+  it.effect(
+    "an agent's own transcript is answered with the agent's head beside its rows, and a worker's with none",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openUser;
+        const task = yield* startTask(owner, { name: "Teammate invitations" });
+
+        const started = yield* createAgent(owner, {
+          taskId: task.id,
+          idempotencyKey: randomUUID(),
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          repository: "acme/relay",
+          descriptionSnapshot: "# Teammate invitations\n",
+          prompt: null,
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+        });
+
+        const { agent } = Option.getOrThrow(started);
+        yield* renameAgent(owner, agent.id, "Invite flow");
+
+        const headOf = (asked: ReturnType<typeof askTranscript>) =>
+          Effect.map(
+            asked,
+            ({ body }) => Schema.decodeUnknownSync(AGENT_TRANSCRIPT_READ.answer)(body).head,
+          );
+
+        const own = yield* headOf(askTranscript({ bearer: owner, agentId: agent.id }));
+        const worker = askTranscript({ bearer: owner, agentId: agent.id, call: "call-7" });
+
+        assert.equal(own?.title, "Invite flow");
+        assert.equal(yield* headOf(worker), undefined);
       }),
   );
 
