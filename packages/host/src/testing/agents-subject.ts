@@ -1607,6 +1607,7 @@ export function subject(
     repositoriesMoved?: Effect.Effect<void>;
     pool?: EntityPool;
     inboxKeeping?: () => InboxKeeping;
+    inboxKeepingKnown?: Effect.Effect<void>;
     messagesOn?: () => boolean;
     turns?: TurnsPool;
     drawsGaps?: boolean;
@@ -1653,6 +1654,9 @@ export function subject(
       kernel,
       drawsGaps: options.drawsGaps ?? true,
       ...(options.inboxKeeping === undefined ? undefined : { inboxKeeping: options.inboxKeeping }),
+      ...(options.inboxKeepingKnown === undefined
+        ? undefined
+        : { inboxKeepingKnown: options.inboxKeepingKnown }),
       ...(options.messagesOn === undefined ? undefined : { messagesOn: options.messagesOn }),
       ...(options.turns === undefined ? undefined : { turns: options.turns, turnsOn: () => true }),
       ...(options.keptWords === undefined ? undefined : { keptWords: options.keptWords }),

@@ -105,6 +105,7 @@ import {
 } from "./host-concerns.js";
 import { INBOX_KEEPING, type InboxKeeping } from "./inbox-collections.js";
 import { inboxRowsSource } from "./inbox-rows.js";
+import { type KeepingSession, keepingSessions } from "./keeping-sessions.js";
 import { KEPT_CONTENT_CHARACTERS, keptContent } from "./kept-content.js";
 import { heardWords, keptWordsInMemory } from "./kept-words.js";
 import { shutdownStepsFlushingEvents } from "./lifecycle.js";
@@ -409,6 +410,8 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const switches = syncSwitches();
     const composedKeeping = inboxKeepingOf(local?.keepsInbox ?? KEEPS_INBOX.NEVER, false);
     let inboxKeeping: InboxKeeping = composedKeeping;
+    const keepingSwitched = local?.keepsInbox === KEEPS_INBOX.ON_SWITCH;
+    const keeping = yield* keepingSessions(keepingSwitched, () => account.signedIn());
 
     const pool = yield* entityPool(
       kernel.runMode.requiresAccount
@@ -565,6 +568,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         drawsGaps: yield* DrawsGaps,
         threadsApart: yield* ReadsThreadsApart,
         inboxKeeping: () => inboxKeeping,
+        inboxKeepingKnown: keeping.known,
         retryInboxRows: Effect.suspend(() => {
           const value = accountId();
 
@@ -853,23 +857,31 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       Effect.forEach(FIRST_OPENED, (warmed) => warmed(pool), { discard: true }),
     );
 
-    const openLocal = Effect.gen(function* () {
-      const signedInId = account.signedIn() ? accountId() : undefined;
-      inboxKeeping = composedKeeping;
+    const openKept = (session: KeepingSession) =>
+      Effect.gen(function* () {
+        const signedInId = account.signedIn() ? accountId() : undefined;
 
-      if (signedInId === undefined || local === undefined) return;
-      const chosen = yield* Effect.orElseSucceed(settings.store.snapshot(), () => undefined);
-      switches.opened(chosen?.experiments ?? NO_EXPERIMENTS);
-      inboxKeeping = inboxKeepingOf(local.keepsInbox, switches.on(SYNC_FAMILY.MESSAGES.switch));
+        if (!keeping.current(session)) return;
+        inboxKeeping = composedKeeping;
 
-      const waiting = yield* local.open(signedInId, agents.refused, {
-        warm: warmFirstOpened,
-        keeps: switches.keeps,
+        if (signedInId === undefined || local === undefined) return;
+        const chosen = yield* Effect.orElseSucceed(settings.store.snapshot(), () => undefined);
+
+        if (!keeping.current(session)) return;
+        switches.opened(chosen?.experiments ?? NO_EXPERIMENTS);
+        inboxKeeping = inboxKeepingOf(local.keepsInbox, switches.on(SYNC_FAMILY.MESSAGES.switch));
+
+        const waiting = yield* local.open(signedInId, agents.refused, {
+          warm: warmFirstOpened,
+          keeps: switches.keeps,
+        });
+
+        yield* tasks.draftsOpened;
+        yield* pool.requeue(waiting, [...tasks.queueable, ...agents.queueable()]);
       });
 
-      yield* tasks.draftsOpened;
-      yield* pool.requeue(waiting, [...tasks.queueable, ...agents.queueable()]);
-    });
+    const openLocal = (session: KeepingSession) =>
+      Effect.ensuring(openKept(session), keeping.opened(session));
 
     const forgetEntities = Effect.gen(function* () {
       yield* pool.letGoQueued;
@@ -907,11 +919,13 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     });
 
     const openCapabilities = Effect.gen(function* () {
+      const session = keeping.begun();
+
       if (account.signedIn()) {
         yield* settings.reconcileAccountPreferences();
         yield* account.refreshAccess;
         yield* passed(GATE_STEP.ACCESS);
-        yield* openLocal;
+        yield* openLocal(session);
         yield* poolRows.open;
         yield* passed(GATE_STEP.LOCAL);
 
@@ -941,6 +955,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     });
 
     const closeCapabilities = Effect.gen(function* () {
+      yield* keeping.departed;
       yield* account.forgetAccess;
       yield* forgetEntities;
       yield* FiberHandle.clear(attentionHeld);
