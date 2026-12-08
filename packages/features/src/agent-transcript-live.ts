@@ -16,7 +16,7 @@ import { transcriptWindowPartRowSchema, transcriptWindowRowSchema } from "./tran
 
 export const TRANSCRIPT_HEAD = { QUERY: "head", ASKED: "asked" } as const;
 
-const transcriptHeadSchema = agentMessagesAnswerSchema
+export const transcriptHeadSchema = agentMessagesAnswerSchema
   .mapFields(Struct.omit(["messages", "cursor", "earlier"]))
   .mapFields(Struct.assign({ wakeIn: EffectSchema.optionalKey(countedNumber) }));
 

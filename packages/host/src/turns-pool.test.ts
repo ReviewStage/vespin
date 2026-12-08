@@ -12,7 +12,7 @@ import { Deferred, Effect, Exit, Fiber, Queue, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { OWN_TRANSCRIPT } from "./app-state.js";
 import { OLDER_PAGE, type OlderPage, POOL_INDEX, POOL_KIND } from "./pool-rows.js";
-import { heldPoolRows } from "./pool-rows-read.js";
+import { heldPoolRows, heldPoolTurns } from "./pool-rows-read.js";
 import { SWITCHED_STORED } from "./sync-switches.js";
 import { transcriptRead, windowRow } from "./testing/transcript-read.js";
 import {
@@ -24,6 +24,10 @@ import {
 } from "./turns-pool.js";
 
 const AGENT = "agent-a";
+
+const OWN = { agentId: AGENT, callId: undefined };
+
+type TurnsKey = typeof OWN | { readonly agentId: string; readonly callId: string };
 
 const folder = Effect.provide(temporaryDirectoryScoped("turns-pool-"), NodeFileSystem.layer);
 
@@ -80,13 +84,13 @@ function opened(file: string, read: ReturnType<typeof transcriptRead>) {
       return rows.map(({ id }) => id).toSorted();
     });
 
-    const drawing = (agentId: string) =>
+    const drawing = (agentId: string, callId?: string) =>
       Effect.gen(function* () {
         const told = yield* Queue.unbounded<readonly string[]>();
 
         const fiber = yield* Effect.forkChild(
           kept.drawn(
-            agentId,
+            { agentId, callId },
             (rows) =>
               Queue.offerUnsafe(
                 told,
@@ -108,9 +112,13 @@ function opened(file: string, read: ReturnType<typeof transcriptRead>) {
         return { until, stop: Fiber.interrupt(fiber) };
       });
 
-    const drawnUntil = (agentId: string, done: (rows: readonly string[]) => boolean) =>
+    const drawnUntil = (
+      agentId: string,
+      done: (rows: readonly string[]) => boolean,
+      callId?: string,
+    ) =>
       Effect.gen(function* () {
-        const open = yield* drawing(agentId);
+        const open = yield* drawing(agentId, callId);
         const rows = yield* open.until(done);
         yield* open.stop;
 
@@ -230,9 +238,9 @@ it.effect(
 
       const drawn = yield* kept.drawing(AGENT);
       assert.deepEqual(yield* drawn.until(reaches("agent-a-151")), ids(AGENT, 151, 300));
-      let page = yield* kept.turns.older(AGENT);
+      let page = yield* kept.turns.older(OWN);
 
-      while (page === OLDER_PAGE.MORE) page = yield* kept.turns.older(AGENT);
+      while (page === OLDER_PAGE.MORE) page = yield* kept.turns.older(OWN);
 
       assert.equal(page, OLDER_PAGE.DONE);
       const whole = ids(AGENT, 1, 300).filter((id) => id !== "agent-a-5");
@@ -242,14 +250,14 @@ it.effect(
     }),
 );
 
-function olderUntilSettled(older: (agentId: string) => Effect.Effect<OlderPage>) {
+function olderUntilSettled(older: (key: TurnsKey) => Effect.Effect<OlderPage>) {
   return Effect.gen(function* () {
     let asks = 0;
-    let page = yield* older(AGENT);
+    let page = yield* older(OWN);
 
     while (page === OLDER_PAGE.MORE && asks < 20) {
       asks += 1;
-      page = yield* older(AGENT);
+      page = yield* older(OWN);
     }
 
     return page;
@@ -285,7 +293,7 @@ it.effect("a page whose rows the service could not read changes nothing kept", (
     read.serve(AGENT, rowsOf(1, 200));
     yield* kept.drawnUntil(AGENT, reaches("agent-a-200"));
 
-    assert.equal(yield* kept.turns.older(AGENT), OLDER_PAGE.FAILED);
+    assert.equal(yield* kept.turns.older(OWN), OLDER_PAGE.FAILED);
     assert.deepEqual(yield* kept.held, ids(AGENT, 1, 200));
     yield* kept.close;
   }),
@@ -370,9 +378,9 @@ it.effect(
       const kept = yield* opened(join(yield* folder, "pool.sqlite"), read);
       const drawn = yield* kept.drawing(AGENT);
       yield* drawn.until(reaches("agent-a-300"));
-      let page = yield* kept.turns.older(AGENT);
+      let page = yield* kept.turns.older(OWN);
 
-      while (page === OLDER_PAGE.MORE) page = yield* kept.turns.older(AGENT);
+      while (page === OLDER_PAGE.MORE) page = yield* kept.turns.older(OWN);
 
       assert.deepEqual(yield* drawn.until((rows) => rows.length === 300), ids(AGENT, 1, 300));
       yield* drawn.stop;
@@ -674,16 +682,12 @@ it.effect(
       const reopened = yield* opened(file, read);
       const told = yield* Queue.unbounded<readonly string[]>();
 
-      const reads = yield* heldPoolRows({
-        accountId: () => undefined,
-        pool: reopened.pool,
+      const reads = yield* heldPoolTurns({
         turns: reopened.turns,
         gate: () => true,
         tell: (held) => {
-          // SAFETY: what a turn index draws is that kind's rows.
-          const rows = held[POOL_KIND.TURN]?.[POOL_INDEX.AGENT]?.[AGENT]?.rows as
-            | readonly PooledTurn[]
-            | undefined;
+          // SAFETY: what a transcript's place in the turns' slice draws is its turns.
+          const rows = held[AGENT]?.[OWN_TRANSCRIPT]?.rows as readonly PooledTurn[] | undefined;
 
           if (rows !== undefined && rows.length > 0) {
             Queue.offerUnsafe(
@@ -695,9 +699,7 @@ it.effect(
       });
 
       const holding = yield* Scope.make();
-      yield* Scope.provide(holding)(
-        reads.hold({ kind: POOL_KIND.TURN, index: POOL_INDEX.AGENT, value: AGENT, shows: 2 }),
-      );
+      yield* Scope.provide(holding)(reads.hold({ agentId: AGENT, shows: 2 }));
       yield* reads.open;
 
       assert.deepEqual(yield* Queue.take(told), ["agent-a-3", "agent-a-2"]);
@@ -750,6 +752,44 @@ it.effect(
       assert.deepEqual(yield* Queue.take(told), []);
       yield* Scope.close(holding, Exit.void);
       yield* reopened.close;
+    }),
+);
+
+it.effect(
+  "a worker's transcript is kept beside its agent's own with its head, which stays on disk and clears when a read answers none",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const read = transcriptRead();
+      const head = { status: AGENT_STATUS.RUNNING, title: "Run the tests" };
+      const worker: TurnsKey = { agentId: AGENT, callId: "call-8" };
+      read.serve(AGENT, rowsOf(1, 3));
+      read.head(AGENT, head);
+      const seeded = yield* opened(file, read);
+      yield* seeded.drawnUntil(AGENT, reaches("agent-a-3"), worker.callId);
+      const kept = yield* seeded.turns.kept(worker);
+
+      assert.deepEqual(
+        { landed: kept.landed, messages: kept.messages.length, head: kept.head },
+        { landed: true, messages: 3, head },
+      );
+      assert.equal((yield* seeded.turns.kept(OWN)).landed, false);
+      yield* seeded.close;
+
+      const cold = yield* opened(file, { ...read, seal: () => Effect.never });
+      assert.deepEqual((yield* cold.turns.kept(worker)).head, head);
+      yield* cold.close;
+
+      read.head(AGENT, undefined);
+      const live = yield* opened(file, read);
+      const drawn = yield* live.drawing(AGENT, worker.callId);
+
+      while ((yield* live.turns.kept(worker)).head !== undefined) {
+        yield* TestClock.adjust("1 second");
+      }
+
+      yield* drawn.stop;
+      yield* live.close;
     }),
 );
 

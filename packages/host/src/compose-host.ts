@@ -143,7 +143,7 @@ import {
   POOL_KIND,
   type PoolRowsOlder,
 } from "./pool-rows.js";
-import { heldPoolRows, heldPoolThreads, type TasksHeld } from "./pool-rows-read.js";
+import { heldPoolRows, heldPoolThreads, heldPoolTurns, type TasksHeld } from "./pool-rows-read.js";
 import { offlineRefusedCount } from "./queued-writes.js";
 import { createGatewayService } from "./service.js";
 import { ServiceCallWatch } from "./service-call-watch.js";
@@ -573,6 +573,12 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       messages,
       gate: () => !kernel.runMode.requiresAccount || account.signedIn(),
       tell: liveTold(kernel.emit, POOL_FOLLOWS.POOL_THREAD_FOLLOW),
+    });
+
+    const poolTurns = yield* heldPoolTurns({
+      turns,
+      gate: () => !kernel.runMode.requiresAccount || account.signedIn(),
+      tell: liveTold(kernel.emit, POOL_FOLLOWS.POOL_TURNS_FOLLOW),
     });
 
     const integrations = yield* served(
@@ -1052,6 +1058,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         const opened = yield* openLocal(session);
         yield* poolRows.open;
         yield* poolThreads.open;
+        yield* poolTurns.open;
 
         if (opened && opening === capabilitiesOpened) publishSyncApplied(switches.applied());
         yield* passed(GATE_STEP.LOCAL);
@@ -1090,6 +1097,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       yield* FiberHandle.clear(attentionHeld);
       yield* poolRows.end;
       yield* poolThreads.end;
+      yield* poolTurns.end;
       yield* messages.forget;
       yield* threadsPool.forget;
       yield* workspaces.reset;
@@ -1176,8 +1184,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     const olderOf = (key: PoolRowsOlder): Effect.Effect<OlderPage> => {
       switch (key.kind) {
-        case POOL_KIND.TURN:
-          return turns.older(key.value);
         case POOL_KIND.MANAGER_THREAD:
           return threadsPool.older;
         case POOL_KIND.MESSAGE:
@@ -1190,6 +1196,9 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       POOL_ROWS_OLDER: (key) => olderAnswered(olderOf(key)),
       POOL_THREAD_FOLLOW: { hold: poolThreads.hold, retry: poolThreads.retry },
       POOL_THREAD_OLDER: (thread) => olderAnswered(messages.olderThread(thread)),
+      POOL_TURNS_FOLLOW: { hold: poolTurns.hold, retry: poolTurns.retry },
+      POOL_TURNS_OLDER: ({ agentId, call }) =>
+        olderAnswered(turns.older({ agentId, callId: call })),
     };
 
     const acts: HostActTable = yield* mergedActs([

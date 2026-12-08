@@ -1,3 +1,4 @@
+import type { AgentTranscriptKey } from "@repo/features/agent-view";
 import { HELD_STANDING, type HeldRead } from "@repo/host/held-read";
 import type {
   POOL_KIND,
@@ -8,7 +9,7 @@ import type {
 } from "@repo/host/pool-rows";
 import { type ReadWindow, readWindow } from "@repo/host/read-window";
 import { useMemo, useState } from "react";
-import { poolRowsQuery, poolThreadQuery, useHeld } from "./live-reads.js";
+import { poolRowsQuery, poolThreadQuery, poolTurnsQuery, useHeld } from "./live-reads.js";
 
 function rowsOf<Row extends PoolRow>(
   held: HeldRead<readonly PoolRow[]>,
@@ -17,7 +18,7 @@ function rowsOf<Row extends PoolRow>(
     return undefined;
   }
 
-  // SAFETY: the host lays a kind's rows at that kind's place in the pool's slice (`heldPoolRows`), and a thread's message rows at its place in the threads' slice (`heldPoolThreads`), which the query names.
+  // SAFETY: the host lays a kind's rows at that kind's place in the pool's slice (`heldPoolRows`), a thread's message rows at its place in the threads' slice (`heldPoolThreads`), and a transcript's turns at its place in the turns' slice (`heldPoolTurns`), which the query names.
   return held.value as readonly Row[];
 }
 
@@ -59,4 +60,12 @@ export function usePoolThreadRows(
     query.enabled === true,
     useHeld(query),
   );
+}
+
+export function usePoolTurnsRows(
+  transcript: AgentTranscriptKey | undefined,
+): ReadWindow<PoolKindRows[typeof POOL_KIND.TURN]> {
+  const query = poolTurnsQuery(transcript);
+
+  return useRowsWindow<PoolKindRows[typeof POOL_KIND.TURN]>(query.enabled === true, useHeld(query));
 }

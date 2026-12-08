@@ -84,12 +84,6 @@ const descriptionDraftKey = Schema.Struct({
   value: Schema.NonEmptyString,
 });
 
-const turnKey = Schema.Struct({
-  kind: Schema.Literal(POOL_KIND.TURN),
-  index: Schema.Literal(POOL_INDEX.AGENT),
-  value: Schema.NonEmptyString,
-});
-
 const managerThreadKey = Schema.Struct({
   kind: Schema.Literal(POOL_KIND.MANAGER_THREAD),
   index: Schema.Literal(POOL_INDEX.WHOLE),
@@ -119,7 +113,6 @@ const poolRowsKeySchema = Schema.Union([
   inboxMessageKey,
   messageKey,
   descriptionDraftKey,
-  turnKey,
   managerThreadKey,
   transcriptHeadKey,
   taskRecordKey,
@@ -137,7 +130,6 @@ export const poolRowsFollowSchema = Schema.Union([
   inboxMessageKey,
   Schema.Struct({ ...messageKey.fields, shows: Schema.optional(shownSchema) }),
   descriptionDraftKey,
-  Schema.Struct({ ...turnKey.fields, shows: Schema.optional(shownSchema) }),
   Schema.Struct({ ...managerThreadKey.fields, shows: Schema.optional(shownSchema) }),
   transcriptHeadKey,
   taskRecordKey,
@@ -146,7 +138,7 @@ export const poolRowsFollowSchema = Schema.Union([
 
 export type PoolRowsFollow = typeof poolRowsFollowSchema.Type;
 
-export const poolRowsOlderSchema = Schema.Union([messageKey, turnKey, managerThreadKey]);
+export const poolRowsOlderSchema = Schema.Union([messageKey, managerThreadKey]);
 
 export const poolThreadKeySchema = Schema.Struct({
   agentId: Schema.NonEmptyString,
@@ -154,6 +146,20 @@ export const poolThreadKeySchema = Schema.Struct({
 });
 
 export type PoolThreadKey = typeof poolThreadKeySchema.Type;
+
+export const poolTurnsKeySchema = Schema.Struct({
+  agentId: Schema.NonEmptyString,
+  call: Schema.optionalKey(Schema.NonEmptyString),
+});
+
+export type PoolTurnsKey = typeof poolTurnsKeySchema.Type;
+
+export const poolTurnsFollowSchema = Schema.Struct({
+  ...poolTurnsKeySchema.fields,
+  shows: Schema.optional(shownSchema),
+});
+
+export type PoolTurnsFollow = typeof poolTurnsFollowSchema.Type;
 
 export type PoolRowsOlder = typeof poolRowsOlderSchema.Type;
 

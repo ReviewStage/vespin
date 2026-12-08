@@ -1,4 +1,8 @@
-import { AGENT_TRANSCRIPT_READ, type TranscriptHead } from "@repo/features/agent-transcript-live";
+import {
+  AGENT_TRANSCRIPT_READ,
+  type TranscriptHead,
+  transcriptHeadSchema,
+} from "@repo/features/agent-transcript-live";
 import {
   AGENT_CURSOR_START,
   type AgentOlderAnswer,
@@ -149,6 +153,7 @@ const openedSchema = Schema.Struct({
   ...transcriptSchema.fields,
   cursor: Schema.optionalKey(Schema.String),
   gaps: Schema.optionalKey(Schema.Array(gapSchema)),
+  head: Schema.optionalKey(transcriptHeadSchema),
 });
 
 type Opened = typeof openedSchema.Type;
@@ -192,11 +197,11 @@ export interface TurnsPoolDependencies {
 export interface TurnsPool {
   readonly forgetAgent: (agentId: string) => Effect.Effect<void>;
   readonly drawn: (
-    agentId: string,
+    key: TurnsKey,
     answered: (rows: readonly PooledTurn[]) => void,
     shows?: number,
   ) => Effect.Effect<void>;
-  readonly older: (agentId: string) => Effect.Effect<OlderPage>;
+  readonly older: (key: TurnsKey) => Effect.Effect<OlderPage>;
   readonly borrowed: (
     key: TranscriptKey,
   ) => Option.Option<
@@ -204,7 +209,7 @@ export interface TurnsPool {
   >;
   readonly forget: Effect.Effect<void>;
   readonly headsStood: Effect.Effect<void>;
-  readonly kept: (agentId: string) => Effect.Effect<KeptTranscript>;
+  readonly kept: (key: TurnsKey) => Effect.Effect<KeptTranscript>;
 }
 
 export interface KeptTranscript {
@@ -497,6 +502,13 @@ function openedFirst(marks: TurnMarks, opened: Opened): Reopened {
   };
 }
 
+function workerHeadOf(
+  transcript: Transcript,
+  head: TranscriptHead | undefined,
+): { readonly head: TranscriptHead } | undefined {
+  return head === undefined || transcript.call === OWN_TRANSCRIPT ? undefined : { head };
+}
+
 function aboveGap(rows: readonly PooledTurn[], opened: Opened | undefined): readonly PooledTurn[] {
   const gap = newestGap(opened?.gaps ?? []);
 
@@ -656,6 +668,7 @@ export function turnsPool(
               ...transcript,
               ...(cursor === undefined ? undefined : { cursor }),
               ...(landing.gaps.length === 0 ? undefined : { gaps: landing.gaps }),
+              ...workerHeadOf(transcript, head),
             });
 
             const outGone = yield* Effect.forEach(out, (each) =>
@@ -902,8 +915,6 @@ export function turnsPool(
             return next === asked.before ? PAGE.DONE : PAGE.MORE;
           });
 
-    const older: TurnsPool["older"] = (agentId) => olderOf({ agentId, callId: undefined });
-
     const reads = yield* RcMap.make({
       lookup: (key: TranscriptKey) =>
         Effect.gen(function* () {
@@ -915,7 +926,7 @@ export function turnsPool(
     });
 
     const borrowed: TurnsPool["borrowed"] = (key) =>
-      key.callId === undefined && dependencies.on() && !lost.has(key.agentId)
+      dependencies.on() && !lost.has(key.agentId)
         ? Option.some(RcMap.get(reads, key))
         : Option.none();
 
@@ -935,13 +946,12 @@ export function turnsPool(
       undefined,
     );
 
-    const drawn: TurnsPool["drawn"] = (agentId, answered, shows) =>
+    const drawn: TurnsPool["drawn"] = (key, answered, shows) =>
       Effect.scoped(
         Effect.gen(function* () {
           const held = yield* standing;
           const { collection } = held;
-          const transcript = { agentId, call: OWN_TRANSCRIPT };
-          const key = { agentId, callId: undefined };
+          const transcript = transcriptOf(key);
 
           yield* Effect.acquireRelease(
             Effect.sync(() => counted(transcript, 1)),
@@ -1040,16 +1050,20 @@ export function turnsPool(
         }),
       );
 
-    const kept: TurnsPool["kept"] = (agentId) =>
+    const kept: TurnsPool["kept"] = (key) =>
       guarded(
         Effect.gen(function* () {
           const held = yield* standing;
-          const transcript = { agentId, call: OWN_TRANSCRIPT };
+          const transcript = transcriptOf(key);
           const opened = openedOf(held.marks, transcript);
 
           if (opened === undefined) return NOTHING_KEPT;
           const turns = yield* newestOf(held.collection, transcript, TURNS_FIRST_DRAWN);
-          const head = yield* keptHeadOf(yield* pool.collection(TRANSCRIPT_HEAD), agentId);
+
+          const head =
+            transcript.call === OWN_TRANSCRIPT
+              ? yield* keptHeadOf(yield* pool.collection(TRANSCRIPT_HEAD), key.agentId)
+              : opened.head;
 
           const messages = aboveGap(turns, opened)
             .toSorted((one, other) => one.seq - other.seq)
@@ -1063,7 +1077,7 @@ export function turnsPool(
     return {
       forgetAgent,
       drawn,
-      older,
+      older: olderOf,
       borrowed,
       forget,
       headsStood: Effect.asVoid(standing),

@@ -249,8 +249,9 @@ export function transcriptRead() {
         Deferred.doneUnsafe(release, Effect.void);
       });
     },
-    head: (agentId: string, head: TranscriptHead) => {
-      heads.set(agentId, head);
+    head: (agentId: string, head: TranscriptHead | undefined) => {
+      if (head === undefined) heads.delete(agentId);
+      else heads.set(agentId, head);
       wake(agentId);
     },
     turn: (agentId: string, status: string) => {
