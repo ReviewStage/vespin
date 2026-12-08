@@ -10,7 +10,7 @@ import { nodeSqlitePrimitives } from "@repo/host/node";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { type KeptAnswer, type KeptLoad, type QueuedEntry, syncedCollection } from "@repo/sync";
 import { createLiveQueryCollection } from "@tanstack/db";
-import { Effect, Exit, Scope } from "effect";
+import { Effect, Exit, Fiber, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { afterEach, vi } from "vitest";
@@ -288,6 +288,43 @@ it.effect(
           signedBackIn: { rows: [], words: [] },
           next: { rows: [], words: [] },
         },
+      );
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
+it.effect(
+  "keeps a tab's words in memory when their store never opens, and still forgets the account at a sign-out",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("web-kept-");
+      const onDisk = diskIn(directory);
+      let opened = false;
+
+      const disk: CollectionsDisk = {
+        ...onDisk,
+        open: (path) =>
+          onDisk.open(path).then((database) => {
+            opened = true;
+
+            return database;
+          }),
+        words: () => new Promise(() => undefined),
+      };
+
+      const store = webLocalStore({ ...browser(), kept: new Set([KEPT_TURN.name]), disk });
+      const saying = yield* Effect.forkChild(keptSaying(store, ACCOUNT, true));
+
+      yield* Effect.promise(() => new Promise((resolve) => setImmediate(resolve))).pipe(
+        Effect.repeat({ until: () => opened, times: 100 }),
+      );
+      yield* TestClock.adjust("10 seconds");
+
+      assert.deepEqual(yield* Fiber.join(saying), [SAID.threadId]);
+      yield* store.forget(ACCOUNT);
+
+      assert.deepEqual(
+        yield* Effect.promise(() => readdir(join(directory, "vespin-collections"))),
+        [],
       );
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
