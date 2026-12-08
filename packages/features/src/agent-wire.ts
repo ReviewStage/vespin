@@ -40,7 +40,7 @@ import {
 } from "./pull-request-write-wire.js";
 import { readMarkSchema } from "./read-mark.js";
 import { MAX_REQUEST_FILES_BYTES } from "./request-body-limit.js";
-import { countedNumber, memberRefSchema, wireUuidSchema } from "./service-wire.js";
+import { chosenIdSchema, countedNumber, memberRefSchema, wireUuidSchema } from "./service-wire.js";
 import { trimmedText } from "./text-schema.js";
 import { TRIGGER_PROVIDER } from "./trigger-catalog.js";
 import { TurnFilesSummarySchema } from "./turn-files-wire.js";
@@ -157,6 +157,20 @@ export const agentSourceSchema = EffectSchema.Struct({
 });
 
 export type AgentSource = typeof agentSourceSchema.Type;
+
+export const FROM_MESSAGE_HOW = {
+  NAMED: "named",
+  ONLY: "only",
+  INFERRED: "inferred",
+} as const;
+
+export const fromMessageSchema = EffectSchema.Struct({
+  agentId: EffectSchema.String,
+  chatId: EffectSchema.String,
+  how: literalsReadingUnknown(Object.values(FROM_MESSAGE_HOW), FROM_MESSAGE_HOW.INFERRED),
+});
+
+export type FromMessage = typeof fromMessageSchema.Type;
 
 export const AGENT_MACHINE = {
   VERCEL: "vercel",
@@ -499,6 +513,7 @@ export const startBranchSchema = EffectSchema.String.check(
 );
 
 export const agentStartRequestFields = {
+  id: EffectSchema.optionalKey(chosenIdSchema),
   idempotencyKey: trimmedText(AGENT_BOUNDS.MAX_KEY_CHARS),
   model: EffectSchema.optionalKey(trimmedText(AGENT_BOUNDS.MAX_CHOICE_CHARS)),
   effort: EffectSchema.optionalKey(trimmedText(AGENT_BOUNDS.MAX_CHOICE_CHARS)),
@@ -639,13 +654,19 @@ export const agentMessageRequestSchema = EffectSchema.Struct({
 export type AgentMessageRequest = typeof agentMessageRequestSchema.Type;
 
 export const agentChatSendRequestSchema = EffectSchema.Struct({
+  id: EffectSchema.optionalKey(chosenIdSchema),
   text: messageWordsSchema,
   clientKey: trimmedText(AGENT_BOUNDS.MAX_KEY_CHARS),
   attachments: EffectSchema.optionalKey(agentAttachmentsSchema),
   retry: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   threadRoot: EffectSchema.optionalKey(trimmedText(AGENT_BOUNDS.MAX_KEY_CHARS)),
   broadcast: EffectSchema.optionalKey(EffectSchema.Boolean),
-}).check(EffectSchema.makeFilter(({ text, attachments }) => hasWordsOrFiles(text, attachments)));
+}).check(
+  EffectSchema.makeFilter(
+    ({ id, text, clientKey, attachments }) =>
+      hasWordsOrFiles(text, attachments) && (id === undefined || id === clientKey),
+  ),
+);
 
 export type AgentChatSendRequest = typeof agentChatSendRequestSchema.Type;
 
@@ -886,6 +907,7 @@ export const agentSummarySchema = EffectSchema.Struct({
   automationId: EffectSchema.optionalKey(wireUuidSchema),
   automationName: EffectSchema.optionalKey(EffectSchema.String),
   source: optionalReadingUnknown(agentSourceSchema),
+  fromMessage: optionalReadingUnknown(fromMessageSchema),
   owner: optionalReadingUnknown(agentOwnerSchema),
   from: EffectSchema.optionalKey(
     EffectSchema.Struct({
@@ -1746,6 +1768,7 @@ export type AgentPartAnswer = typeof agentPartAnswerSchema.Type;
 
 const agentTranscriptMessageSchema = EffectSchema.Struct({
   id: EffectSchema.String,
+  seq: EffectSchema.optionalKey(countedNumber),
   origin: optionalReadingUnknown(EffectSchema.Literals(Object.values(TURN_ORIGIN))),
   earlierOmitted: EffectSchema.optionalKey(EffectSchema.Boolean),
   role: itemKind(EffectSchema.Literals(Object.values(MESSAGE_ROLE))),
@@ -1893,6 +1916,10 @@ export const agentOlderAnswerSchema = EffectSchema.Struct({
 
 export type AgentOlderAnswer = typeof agentOlderAnswerSchema.Type;
 
+function movedLater(held: AgentTranscriptMessage, again: AgentTranscriptMessage): boolean {
+  return held.seq !== undefined && again.seq !== undefined && again.seq > held.seq;
+}
+
 export function applyMessagesPage(
   held: readonly AgentTranscriptMessage[],
   page: readonly AgentTranscriptMessage[],
@@ -1900,13 +1927,19 @@ export function applyMessagesPage(
   if (page.length === 0) return held;
   const heard = new Map(page.map((message) => [message.id, message]));
 
-  const joined = held.map((message) => {
+  const stayed = held.filter((message) => {
+    const again = heard.get(message.id);
+
+    return again === undefined || !movedLater(message, again);
+  });
+
+  const joined = stayed.map((message) => {
     const again = heard.get(message.id);
 
     return again === undefined ? message : keepIdentity(message, again);
   });
 
-  const known = new Set(held.map((message) => message.id));
+  const known = new Set(stayed.map((message) => message.id));
   const appended = page.filter((message) => !known.has(message.id));
 
   const unchanged =

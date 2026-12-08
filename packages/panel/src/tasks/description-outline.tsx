@@ -3,14 +3,13 @@ import {
   DocumentOutline,
   DocumentOutlineButton,
   motionHeld,
-  OUTLINE_LEVEL,
   type OutlineHeading,
-  type OutlineLevel,
 } from "@repo/ui";
 import { land } from "@repo/ui/landed";
 import { MARKDOWN_CLASS } from "@repo/ui/markdown-class";
 import { NO_OUTLINE_HEADING, outlineCurrentAt } from "@repo/ui/outline-current";
 import { type RefObject, useEffect, useState, useSyncExternalStore } from "react";
+import { keptFlag, keptKey, useKept } from "../use-kept.js";
 
 const OUTLINE_ROOM = {
   NONE: "none",
@@ -46,11 +45,7 @@ const NO_OUTLINE: OutlineState = {
 
 const HEADING_SELECTOR = `:is(.description-unit, .description-document-text) > .${MARKDOWN_CLASS.HEADING}`;
 
-const LEVELS: ReadonlyMap<string, OutlineLevel> = new Map([
-  ["1", OUTLINE_LEVEL.SECTION],
-  ["2", OUTLINE_LEVEL.SECTION],
-  ["3", OUTLINE_LEVEL.SUB],
-]);
+const OUTLINE_FOLDED = keptKey("app.descriptionOutlineFolded", keptFlag);
 
 const OUTLINE_SPACE = {
   INSET: 16,
@@ -116,10 +111,7 @@ function sameState(left: OutlineState, right: OutlineState): boolean {
 
 function headingElements(column: HTMLElement): readonly HTMLElement[] {
   return [...column.querySelectorAll<HTMLElement>(HEADING_SELECTOR)].filter(
-    (element) =>
-      LEVELS.has(element.dataset.level ?? "") &&
-      element.textContent?.trim() !== "" &&
-      element.getClientRects().length > 0,
+    (element) => element.textContent?.trim() !== "" && element.getClientRects().length > 0,
   );
 }
 
@@ -127,7 +119,7 @@ function headingsOf(elements: readonly HTMLElement[]): readonly OutlineHeading[]
   return elements.map((element, at) => ({
     key: String(at),
     words: element.textContent?.trim() ?? "",
-    level: LEVELS.get(element.dataset.level ?? "") ?? OUTLINE_LEVEL.SUB,
+    level: Number(element.dataset.level),
   }));
 }
 
@@ -301,6 +293,7 @@ export function DescriptionOutlineMargin({
   door: DescriptionOutlineDoor;
 }): React.JSX.Element | null {
   const { headings, current, room, width } = useOutlineState(door);
+  const [folded, fold] = useKept(OUTLINE_FOLDED, false);
 
   if (room !== OUTLINE_ROOM.MARGIN || headings.length === 0) return null;
 
@@ -313,6 +306,7 @@ export function DescriptionOutlineMargin({
         headings={headings}
         current={current}
         label={OUTLINE_LABEL}
+        fold={{ open: !folded, onOpenChange: (open) => fold(!open) }}
         onJump={door.jump}
       />
     </div>

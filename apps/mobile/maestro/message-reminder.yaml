@@ -1,6 +1,7 @@
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
+  SIDE_RAIL: ${SIDE_RAIL || 'false'}
 ---
 - launchApp:
     clearState: true
@@ -16,6 +17,7 @@ env:
       ELEMENT: "On it. The invitations agent has its pull request open.*"
       DIRECTION: UP
       PARTIAL: "true"
+      CLEAR: "true"
 - waitForAnimationToEnd:
     timeout: 5000
 - longPressOn: "On it. The invitations agent has its pull request open.*"
@@ -27,12 +29,30 @@ env:
 - assertNotVisible: "The reminder wasn't set."
 - waitForAnimationToEnd:
     timeout: 5000
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "On it. The invitations agent has its pull request open.*"
+      DIRECTION: UP
+      PARTIAL: "true"
+      CLEAR: "true"
+- waitForAnimationToEnd:
+    timeout: 5000
 - longPressOn: "On it. The invitations agent has its pull request open.*"
 - assertVisible: "Change reminder"
 - tapOn: "Change reminder"
 - assertVisible: "Remove reminder"
 - takeScreenshot: message-reminder-change
 - tapOn: "Remove reminder"
+- waitForAnimationToEnd:
+    timeout: 5000
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "On it. The invitations agent has its pull request open.*"
+      DIRECTION: UP
+      PARTIAL: "true"
+      CLEAR: "true"
 - waitForAnimationToEnd:
     timeout: 5000
 - longPressOn: "On it. The invitations agent has its pull request open.*"
@@ -69,12 +89,26 @@ env:
       fixture: inbox
       agent: 81e2a425-6d3f-4a07-92df-9eafb0c1d2e8
       dueReminder: "true"
+- runFlow:
+    when:
+      true: ${SIDE_RAIL != 'true'}
+    commands:
+      - extendedWaitUntil:
+          visible: "Inbox, \\d+ waiting"
+          timeout: 30000
+      - tapOn: "Inbox, \\d+ waiting"
+- runFlow:
+    when:
+      true: ${SIDE_RAIL == 'true'}
+    commands:
+      - extendedWaitUntil:
+          visible: "Messages"
+          timeout: 30000
+      - tapOn:
+          text: "Inbox.*"
+          rightOf: "Messages"
 - extendedWaitUntil:
-    visible: "Inbox, \\d+ waiting"
-    timeout: 30000
-- tapOn: "Inbox, \\d+ waiting"
-- extendedWaitUntil:
-    visible: "Inbox [1-9][0-9]*"
+    visible: "Needs you.*[1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/slow-search.yaml
@@ -94,7 +128,7 @@ env:
     env:
       TAB: Inbox
 - extendedWaitUntil:
-    visible: "Inbox [1-9][0-9]*"
+    visible: "Needs you.*[1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/slow-search.yaml

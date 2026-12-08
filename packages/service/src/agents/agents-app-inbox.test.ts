@@ -14,8 +14,9 @@ import {
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { saveDescriptionText, updateTask } from "@repo/database/models/task-store";
 import { agentTable } from "@repo/database/schemas/agent";
-import { getTestDB, startTask } from "@repo/database/testing";
-import { HOSTED_API_ERROR } from "@repo/features";
+import { inboxItem } from "@repo/database/schemas/inbox";
+import { getTestDB, joinWorkspace, startTask } from "@repo/database/testing";
+import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH } from "@repo/features";
 import { accountInboxAnswerSchema } from "@repo/features/account-inbox-wire";
 import { AGENT_KIND, agentMessagesAnswerSchema } from "@repo/features/agent-wire";
 import {
@@ -33,15 +34,18 @@ import {
   INBOX_REPLY,
   inboxAnswerSchema,
   inboxItemHomeSchema,
+  inboxMessagedSchema,
   inboxReadAllSchema,
   inboxReadStateSchema,
   inboxTakenBackSchema,
 } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import { READ_MARK } from "@repo/features/read-mark";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import type { WireBoundaryInput } from "@repo/wire";
 import { eq } from "drizzle-orm";
-import { Clock, DateTime, Effect, Option, Result } from "effect";
+import { Clock, DateTime, Duration, Effect, Option, Result } from "effect";
+import { TestClock } from "effect/testing";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { InboxTitleModelOf } from "../inbox/inbox-procedures.js";
 import { answerInboxAsk, postInboxThread } from "../inbox/inbox-store.js";
@@ -53,6 +57,7 @@ import {
   INBOX_CLOSE,
   INBOX_ITEM,
   INBOX_ITEM_READ,
+  INBOX_ITEM_READ_MARK,
   INBOX_ITEM_TAKE_BACK,
   INBOX_MESSAGES,
   INBOX_READ,
@@ -329,6 +334,100 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
   );
 
   it.effect(
+    "a member marks a thread unread from one of its messages, so it reads unread from that message on and read before it, and a message outside the thread or an outsider is refused",
+    () =>
+      Effect.gen(function* () {
+        const { owner, other, ask, post, read, message } = yield* openInbox();
+        const asked = yield* post(QUESTION);
+        assert.ok(Result.isSuccess(asked));
+        const elsewhere = yield* post({ ...QUESTION, key: "elsewhere", title: "Elsewhere" });
+        assert.ok(Result.isSuccess(elsewhere));
+        const { id } = asked.success;
+
+        for (const text of ["First thought.", "Second thought."]) {
+          yield* TestClock.adjust(Duration.minutes(1));
+          yield* message(id, { text, clientKey: randomUUID(), attachments: [] });
+        }
+
+        const item = () =>
+          Effect.map(
+            read(),
+            (page) => page.items.find((each) => each.id === id) ?? assert.fail("no item"),
+          );
+
+        const thread = (yield* item()).thread ?? [];
+        const [question, first, second] = thread;
+        assert.ok(question !== undefined && first !== undefined && second !== undefined);
+        assert.equal((yield* item()).unread, false, "a member's own messages leave it read");
+
+        const mark = (body: WireBoundaryInput, bearer = owner) =>
+          ask(request(INBOX_ITEM_READ_MARK, bearer, { method: "PUT", id, body }));
+
+        const { txid, ...marked } = readAnswer(
+          inboxReadStateSchema,
+          HOSTED_HTTP_STATUS.OK,
+          yield* mark({ readMark: READ_MARK.UNREAD, unreadFrom: first.id }),
+        );
+
+        assert.deepEqual(marked, { id, unread: true });
+        assert.match(txid ?? "", /^\d+$/u);
+        assert.deepEqual(
+          readAnswer(
+            inboxReadStateSchema,
+            HOSTED_HTTP_STATUS.OK,
+            yield* mark({ readMark: READ_MARK.UNREAD, unreadFrom: first.id }),
+          ),
+          { id, unread: true },
+          "the same mark again writes nothing, so it names no transaction to wait on",
+        );
+
+        const unreadFrom = yield* item();
+        const through = unreadFrom.readThrough ?? assert.fail("no read mark");
+        assert.equal(unreadFrom.unread, true);
+        assert.deepEqual(
+          thread.filter((each) => each.createdAt > through).map((each) => each.id),
+          [first.id, second.id],
+        );
+
+        assert.deepEqual(
+          yield* mark({ readMark: READ_MARK.UNREAD, unreadFrom: elsewhere.success.id }),
+          refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND),
+          "a message of another thread is not this thread's",
+        );
+        assert.deepEqual(
+          yield* mark({ readMark: READ_MARK.UNREAD, unreadFrom: first.id }, other),
+          refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND),
+          "an account outside the workspace reaches no item",
+        );
+        assert.equal((yield* item()).readThrough, through, "a refusal moves no mark");
+
+        const db = yield* Database;
+        yield* db
+          .update(inboxItem)
+          .set({ readThrough: new Date(elsewhere.success.updatedAt) })
+          .where(eq(inboxItem.id, elsewhere.success.id));
+        yield* ask(request(INBOX_ITEM_READ, owner, { method: "DELETE", id: elsewhere.success.id }));
+        const wholeUnread = (yield* read()).items.find((each) => each.id === elsewhere.success.id);
+        assert.deepEqual(
+          [wholeUnread?.unread, wholeUnread?.readThrough],
+          [true, undefined],
+          "a thread marked unread whole carries no mark of the item's shared one",
+        );
+
+        yield* mark({ readMark: READ_MARK.SEEN });
+        const seen = yield* item();
+        assert.deepEqual(
+          [seen.unread, seen.readThrough],
+          [true, seen.updatedAt],
+          "seen moves the mark past every message but keeps it marked unread",
+        );
+
+        yield* mark({ readMark: READ_MARK.READ });
+        assert.equal((yield* item()).unread, false);
+      }),
+  );
+
+  it.effect(
     "the inbox's refusals answer the old groups' bytes through the hosted oRPC route: the caller first, then the body's bound and shape, then the item",
     () =>
       Effect.gen(function* () {
@@ -598,6 +697,130 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           ),
           refusal(HOSTED_HTTP_STATUS.METHOD_NOT_ALLOWED, HOSTED_API_ERROR.METHOD_NOT_ALLOWED),
         );
+      }),
+  );
+
+  it.effect(
+    "a member's thread message naming its own id lands under it once however often it is sent, and the id must be its key",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+        const { post, message, transcript } = yield* openInbox(agentSessions);
+        const thread = yield* post(QUESTION);
+
+        assert.ok(Result.isSuccess(thread));
+        const id = randomUUID();
+
+        const send = (asked: { readonly text: string; readonly clientKey: string }) =>
+          message(thread.success.id, { id, ...asked, attachments: [] });
+
+        const sent = [
+          yield* send({ text: "Keep it short.", clientKey: id }),
+          yield* send({ text: "Keep it short.", clientKey: id }),
+          yield* send({ text: "Keep it short.", clientKey: randomUUID() }),
+        ];
+
+        assert.deepEqual(
+          sent.map((answered) => answered.status),
+          [HOSTED_HTTP_STATUS.OK, HOSTED_HTTP_STATUS.OK, HOSTED_HTTP_STATUS.BAD_REQUEST],
+        );
+
+        const heard = (yield* transcript()).lines.filter(
+          (line) => line !== undefined && line.includes("Keep it short."),
+        );
+
+        assert.equal(heard.length, 1, JSON.stringify(heard));
+      }),
+  );
+
+  it.effect(
+    "a thread message's id held on another thread or by a teammate is refused as taken, and an account outside the workspace finds nothing",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+        const { owner, other, task, post, message } = yield* openInbox(agentSessions);
+        const first = yield* post(QUESTION);
+        const second = yield* post({ ...QUESTION, key: "invite-subject" });
+
+        assert.ok(Result.isSuccess(first) && Result.isSuccess(second));
+        const id = randomUUID();
+
+        const send = (itemId: string, bearer: string) =>
+          message(itemId, { id, text: "Keep it short.", clientKey: id, attachments: [] }, bearer);
+
+        assert.equal((yield* send(first.success.id, owner)).status, HOSTED_HTTP_STATUS.OK);
+
+        const taken = refusal(HOSTED_HTTP_STATUS.CONFLICT, HOSTED_API_ERROR.ID_TAKEN);
+
+        assert.deepEqual(yield* send(second.success.id, owner), taken);
+        assert.deepEqual(
+          yield* send(first.success.id, other),
+          refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND),
+        );
+        yield* joinWorkspace(task.workspaceId, other);
+        assert.deepEqual(yield* send(first.success.id, other), taken);
+      }),
+  );
+  it.effect(
+    "a thread started under an id its starter chose answers the starter's retry with that thread, and refuses a teammate as taken",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+        const { owner, other, task, agent, ask } = yield* openInbox(agentSessions);
+        const id = randomUUID();
+
+        const start = (bearer: string) =>
+          ask(
+            request(HOSTED_SERVICE_PATH.INBOX, bearer, {
+              method: "POST",
+              body: { agentId: agent.id, text: "Check the invite copy.", clientKey: id, id },
+            }),
+          );
+
+        const started = readAnswer(inboxMessagedSchema, HOSTED_HTTP_STATUS.OK, yield* start(owner));
+        const again = readAnswer(inboxMessagedSchema, HOSTED_HTTP_STATUS.OK, yield* start(owner));
+
+        assert.deepEqual([started.item.id, again.item.id], [id, id]);
+        yield* joinWorkspace(task.workspaceId, other);
+        assert.deepEqual(
+          yield* start(other),
+          refusal(HOSTED_HTTP_STATUS.CONFLICT, HOSTED_API_ERROR.ID_TAKEN),
+        );
+      }),
+  );
+
+  it.effect(
+    "a close's words under an id its closer chose answer the closer's retry, and the id held on another thread or by a teammate's close is refused as taken",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+        const { owner, other, task, post, close } = yield* openInbox(agentSessions);
+        const first = yield* post(QUESTION);
+        const second = yield* post({ ...QUESTION, key: "invite-subject" });
+
+        assert.ok(Result.isSuccess(first) && Result.isSuccess(second));
+        const id = randomUUID();
+
+        const closing = (thread: typeof first.success, bearer: string) =>
+          close(
+            thread.id,
+            { id, clientKey: id, revision: thread.revision, text: "Not needed now." },
+            bearer,
+          );
+
+        const closed = yield* closing(first.success, owner);
+        const again = yield* closing(first.success, owner);
+
+        assert.deepEqual(
+          [closed.status, again.status],
+          [HOSTED_HTTP_STATUS.OK, HOSTED_HTTP_STATUS.OK],
+        );
+
+        const taken = refusal(HOSTED_HTTP_STATUS.CONFLICT, HOSTED_API_ERROR.ID_TAKEN);
+
+        assert.deepEqual(yield* closing(second.success, owner), taken);
+        yield* joinWorkspace(task.workspaceId, other);
+        assert.deepEqual(yield* closing(first.success, other), taken);
       }),
   );
 });

@@ -549,6 +549,36 @@ Hides a thread until a time, or ends its reminder.
 | `threadId` | string, required | The thread's id, as read_inbox answered it. (1–36 characters) |
 | `at` | string or null, required | When the thread comes back, as a time with its offset, such as 2026-10-20T09:00-07:00, in the member's own zone where you know it; null to end a reminder set before. |
 
+### remind_message
+
+Sets a reminder on one message, or ends it.
+
+| Input | Type | Description |
+| --- | --- | --- |
+| `messageId` | string, required | The message's id, as read_inbox answers it on each message of a thread. (1–200 characters) |
+| `threadId` | string | The inbox thread the message is in, as read_inbox answered it; leave it out for a message of a Manager's chat. (1–36 characters) |
+| `agentId` | string | The Manager whose chat holds the message; leave it out for a message of an inbox thread. (1–36 characters) |
+| `at` | string or null, required | When the reminder comes due, as a time with its offset, such as 2026-10-20T09:00-07:00, in the member's own zone where you know it; null to end a reminder set before, leaving the message saved. |
+
+### save_message
+
+Saves one message for later, or takes it out of Later.
+
+| Input | Type | Description |
+| --- | --- | --- |
+| `messageId` | string, required | The message's id, as read_inbox answers it on each message of a thread. (1–200 characters) |
+| `threadId` | string | The inbox thread the message is in, as read_inbox answered it; leave it out for a message of a Manager's chat. (1–36 characters) |
+| `agentId` | string | The Manager whose chat holds the message; leave it out for a message of an inbox thread. (1–36 characters) |
+| `saved` | boolean, required | true to save it for later; false to take it out of Later, its reminder with it. |
+
+### list_later
+
+Your Later list: the messages you saved or set a reminder on.
+
+| Input | Type | Description |
+| --- | --- | --- |
+| `filter` | string | Only the items that stand so: overdue, upcoming, no-reminder (saved with none), or completed. Leave it out for every item not completed. |
+
 ### start_thread
 
 Starts a new thread with an agent.
@@ -875,7 +905,7 @@ Keeps a fact or convention in the workspace's memory as your own words. A memory
 | --- | --- | --- |
 | `workspace` | string, required | The workspace whose shared memory to act on, by the slug list_workspaces answered. (1–48 characters) |
 | `text` | string, required | The fact or convention, as one self-contained statement a later task can read without this call. (1–400 characters) |
-| `replaces` | string | The id of the memory this one corrects, as search_memory answered it; leave it out for a new memory. |
+| `replaces` | string, required | The id of the memory this one says again or changes, as search_memory answered it, or `"new"` where none holds the fact. |
 
 ### list_memories
 

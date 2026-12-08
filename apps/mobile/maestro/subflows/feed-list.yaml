@@ -1,5 +1,0 @@
-appId: dev.vespin.ios
----
-- tapOn: ${LIST}
-- waitForAnimationToEnd:
-    timeout: 5000

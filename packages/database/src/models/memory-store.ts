@@ -20,6 +20,7 @@ export const MEMORY_OUTCOME = {
   ALREADY_KEPT: "already_kept",
   CORRECTED: "corrected",
   NOT_FOUND: "not_found",
+  ID_TAKEN: "id_taken",
 } as const;
 
 export const MEMORY_FORGET = {
@@ -83,7 +84,8 @@ export type MemoryOutcome =
       readonly memory: StoredMemory;
       readonly evicted: readonly StoredMemory[];
     }
-  | { readonly kind: typeof MEMORY_OUTCOME.NOT_FOUND };
+  | { readonly kind: typeof MEMORY_OUTCOME.NOT_FOUND }
+  | { readonly kind: typeof MEMORY_OUTCOME.ID_TAKEN };
 
 export type MemorySourceRead = MemorySource &
   (
@@ -191,6 +193,18 @@ const deleteMemories = SqlSchema.findAll({
     ),
 });
 
+const findMemoryHoldingId = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: Schema.Struct({ ...MemoryRowSchema.fields, organizationId: Schema.String }),
+  execute: (id) =>
+    Database.use((db) =>
+      db
+        .select({ ...ROW_COLUMNS, organizationId: memory.organizationId })
+        .from(memory)
+        .where(eq(memory.id, id)),
+    ),
+});
+
 const findMemory = SqlSchema.findOneOption({
   Request: MemoryKeySchema,
   Result: MemoryRowSchema,
@@ -229,6 +243,7 @@ const findManager = SqlSchema.findOneOption({
 
 const insertMemory = SqlSchema.findOneOption({
   Request: Schema.Struct({
+    id: Schema.optionalKey(Schema.String),
     organizationId: Schema.String,
     ...MemoryWriterFields,
     managerId: Schema.NullOr(Schema.String),
@@ -241,6 +256,7 @@ const insertMemory = SqlSchema.findOneOption({
       db
         .insert(memory)
         .values({
+          ...(write.id === undefined ? undefined : { id: write.id }),
           organizationId: write.organizationId,
           userId: write.userId,
           agentId: write.agentId,
@@ -427,6 +443,7 @@ export function rememberMemory(
   replaces: string | undefined,
   source?: MemorySource,
   scope: MemoryKeepScope = WORKSPACE_MEMORIES,
+  id?: string,
 ): MemoryStoreEffect<MemoryOutcome> {
   const writer = {
     userId,
@@ -447,6 +464,19 @@ export function rememberMemory(
           const manager = yield* findManager({ organizationId, managerId: key.managerId });
 
           if (Option.isNone(manager)) return { kind: MEMORY_OUTCOME.NOT_FOUND } as const;
+        }
+
+        const held = id === undefined ? Option.none() : yield* findMemoryHoldingId(id);
+
+        if (Option.isSome(held)) {
+          const own =
+            held.value.organizationId === organizationId &&
+            held.value.userId === userId &&
+            held.value.managerId === key.managerId;
+
+          return own
+            ? outcomeOf(MEMORY_OUTCOME.ALREADY_KEPT, held)
+            : ({ kind: MEMORY_OUTCOME.ID_TAKEN } as const);
         }
 
         const every = (yield* findMemories({ organizationId, scope: key })).map(storedOf);
@@ -494,6 +524,7 @@ export function rememberMemory(
         const evicted = yield* makeRoom(organizationId);
 
         const kept = yield* insertMemory({
+          ...(id === undefined ? undefined : { id }),
           organizationId,
           ...writer,
           managerId: key.managerId,

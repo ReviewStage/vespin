@@ -12,8 +12,6 @@ export * from "./components/anchored-popover/press-away.js";
 
 export * from "./components/announcer/announcer.js";
 
-export * from "./components/answer-summary/answer-summary.js";
-
 export * from "./components/answer-summary/ask-event-lines.js";
 
 export * from "./components/app-ask/app-ask.js";
@@ -221,6 +219,8 @@ export * from "./components/inline-ref/inline-ref-fit.js";
 export * from "./components/intro-card/intro-card.js";
 
 export * from "./components/keep-focus/keep-focus.js";
+
+export * from "./components/kept-pane/kept-pane.js";
 
 export * from "./components/labeled-rule/labeled-rule.js";
 

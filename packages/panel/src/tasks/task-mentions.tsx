@@ -1,4 +1,9 @@
-import type { AgentSummary } from "@repo/features/agent-wire";
+import {
+  AGENT_KIND,
+  type AgentKind,
+  type AgentSummary,
+  type ListedAgent,
+} from "@repo/features/agent-wire";
 import { descriptionSections } from "@repo/features/description-sections";
 import {
   holderRepository,
@@ -37,14 +42,13 @@ import type { MentionNode } from "../description-editor/contract.js";
 import { heldTaskQuery } from "../live-reads.js";
 import type { LinkDrawer } from "../markdown-message.js";
 import { QUERY_ROOT } from "../query-keys.js";
-import { useTaskListCollections } from "../task-list-collections.js";
+import { useTaskListCollections, useTaskListRowAs } from "../task-list-collections.js";
 import { AGENTS_LISTED } from "../use-app-state.js";
 import { agentActor, agentName } from "./agent-model.js";
 import { type MentionDoors, mentionLinkDrawer } from "./mention-chip.js";
 import type {
   MentionAgentsReader,
   MentionableAgent,
-  MentionablePage,
   MentionablePullRequest,
 } from "./mention-picker.js";
 import { type AgentsControl, agentsNow, type HeldAgents } from "./use-agents.js";
@@ -57,10 +61,10 @@ export interface TaskMentionsValue {
   readonly taskName: string;
   readonly workspace: string;
   readonly repository: string | null;
+  readonly everyRepository?: boolean | undefined;
   readonly workspaceId?: string | undefined;
   readonly text: () => string;
   readonly askText?: (() => void) | undefined;
-  readonly pages?: readonly MentionablePage[] | undefined;
   readonly agents?: readonly MentionableAgent[] | undefined;
   readonly readAgents?: MentionAgentsReader | undefined;
   readonly pullRequests?: readonly MentionablePullRequest[] | undefined;
@@ -108,6 +112,7 @@ export interface TasklessPlace {
   readonly workspace: string;
   readonly workspaceId: string;
   readonly repository: string | null;
+  readonly everyRepository: boolean;
 }
 
 function tasklessMentions(
@@ -116,7 +121,7 @@ function tasklessMentions(
   readAgents?: MentionAgentsReader,
   onOpenFile?: MentionDoors["onOpenFile"],
 ): TaskMentionsValue {
-  const { workspace, workspaceId, repository } = place;
+  const { workspace, workspaceId, repository, everyRepository } = place;
 
   return {
     holder: undefined,
@@ -124,8 +129,8 @@ function tasklessMentions(
     workspace,
     workspaceId,
     repository,
+    everyRepository,
     text: () => "",
-    pages: undefined,
     readAgents,
     pullRequests: undefined,
     doors: {
@@ -165,18 +170,19 @@ export function useTasklessMentions(
   const workspace = place?.workspace;
   const workspaceId = place?.workspaceId;
   const repository = place?.repository ?? null;
+  const everyRepository = place?.everyRepository === true;
 
   return useMemo(
     () =>
       workspace === undefined || workspaceId === undefined
         ? undefined
         : tasklessMentions(
-            { workspace, workspaceId, repository },
+            { workspace, workspaceId, repository, everyRepository },
             onOpenTask,
             readAgents,
             onOpenFile,
           ),
-    [workspace, workspaceId, repository, onOpenTask, readAgents, onOpenFile],
+    [workspace, workspaceId, repository, everyRepository, onOpenTask, readAgents, onOpenFile],
   );
 }
 
@@ -238,22 +244,27 @@ export function AgentPlaceMentions({
   agent,
   children,
 }: {
-  agent: { readonly workspaceId: string; readonly repository: string | null };
+  agent: {
+    readonly workspaceId: string;
+    readonly repository: string | null;
+    readonly kind?: AgentKind | undefined;
+  };
   children: ReactNode;
 }): React.JSX.Element {
   const shared = useContext(SharedMentionsContext);
   const { workspaceId, repository } = agent;
+  const everyRepository = agent.kind === AGENT_KIND.MANAGER;
 
   const value = useMemo(
     () =>
       shared === undefined
         ? undefined
         : tasklessMentions(
-            { workspace: shared.slugOf(workspaceId), workspaceId, repository },
+            { workspace: shared.slugOf(workspaceId), workspaceId, repository, everyRepository },
             shared.onOpenTask,
             shared.workspaceId === workspaceId ? shared.readAgents : undefined,
           ),
-    [shared, workspaceId, repository],
+    [shared, workspaceId, repository, everyRepository],
   );
 
   if (value === undefined) return <>{children}</>;
@@ -310,7 +321,6 @@ function TaskPlaceMentions({
             shared.slugOf(task.workspaceId),
             text,
             {
-              pages: undefined,
               agents: listedTaskAgents(collections, task.id, shared.models, shared.me),
               readAgents: shared.workspaceId === task.workspaceId ? shared.readAgents : undefined,
             },
@@ -325,6 +335,10 @@ function TaskPlaceMentions({
   return <TaskMentions value={value}>{children}</TaskMentions>;
 }
 
+function kindOf(agent: Pick<ListedAgent, "kind"> | undefined): AgentKind | undefined {
+  return agent?.kind;
+}
+
 export function HolderPlaceMentions({
   holder,
   children,
@@ -333,12 +347,18 @@ export function HolderPlaceMentions({
   children: ReactNode;
 }): React.JSX.Element {
   const task = holderTask(holder);
+  const { agents } = useTaskListCollections();
+  const kind = useTaskListRowAs(agents, "agent" in holder ? holder.agent.id : undefined, kindOf);
 
   if (task !== undefined) return <TaskPlaceMentions task={task}>{children}</TaskPlaceMentions>;
 
   return (
     <AgentPlaceMentions
-      agent={{ workspaceId: holderWorkspaceId(holder), repository: holderRepository(holder) }}
+      agent={{
+        workspaceId: holderWorkspaceId(holder),
+        repository: holderRepository(holder),
+        kind,
+      }}
     >
       {children}
     </AgentPlaceMentions>
@@ -350,7 +370,6 @@ const NO_AGENTS: readonly MentionableAgent[] = [];
 const NO_AGENTS_HELD: readonly AgentSummary[] = [];
 
 interface TaskHolding {
-  readonly pages: readonly MentionablePage[] | undefined;
   readonly agents: HeldAgents;
   readonly readAgents: MentionAgentsReader | undefined;
 }
@@ -359,7 +378,7 @@ function heldTaskMentions(
   task: Pick<TaskSummary, "id" | "name" | "repository">,
   workspace: string,
   text: string | undefined,
-  { pages, agents, readAgents }: TaskHolding,
+  { agents, readAgents }: TaskHolding,
   doors: Pick<
     MentionDoors,
     "onOpenTask" | "onOpenFile" | "onOpenTurnChanges" | "agentOf" | "pullRequestOf"
@@ -376,7 +395,6 @@ function heldTaskMentions(
     repository,
     text: () => text ?? "",
     askText,
-    pages,
     get agents() {
       const held = agentsNow(agents);
 
@@ -458,7 +476,7 @@ export function useHeldTaskMentions(
   doors: HeldTaskDoors,
 ): TaskMentionsValue | undefined {
   const readAgents = useMentionAgentsReader(task?.workspaceId, naming.typedNames, naming.models);
-  const { pages, agents } = held;
+  const { agents } = held;
   const { onOpenTask, onOpenFile, onOpenTurnChanges, agentOf, pullRequestOf } = doors;
 
   return useMemo(
@@ -469,14 +487,13 @@ export function useHeldTaskMentions(
             task,
             workspace,
             text,
-            { pages, agents, readAgents },
+            { agents, readAgents },
             { onOpenTask, onOpenFile, onOpenTurnChanges, agentOf, pullRequestOf },
           ),
     [
       task,
       workspace,
       text,
-      pages,
       agents,
       readAgents,
       onOpenTask,

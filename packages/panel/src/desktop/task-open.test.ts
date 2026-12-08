@@ -232,8 +232,6 @@ function mountTab(listed: TasksView = LISTED) {
       linkReads: useLinkReads(),
       visitTask: () => false,
       openTask: () => false,
-      startStands: () => undefined,
-      leaveStart: () => false,
       landIn: () => false,
     }).control;
     inbox = useInboxRoute();
@@ -249,6 +247,7 @@ function mountTab(listed: TasksView = LISTED) {
   act(draw);
 
   return {
+    router,
     control: () => control ?? assert.fail("the tab stands"),
     inbox: () => inbox ?? assert.fail("the Inbox's route stands"),
     list: (next: TasksView) => {
@@ -308,6 +307,25 @@ test("a link to a kept Inbox item whose task the list no longer carries opens in
   assert.equal(tab.control().workspace?.id, ACME.id);
 });
 
+test("switching workspace from a list page keeps the list page it left as a step back", async () => {
+  handState({}, { tasks: LISTED });
+  fakeActPort(fakeActPortCalls());
+
+  const tab = mountTab();
+  await settle();
+  act(() => tab.control().onChooseWorkspace(PERSONAL.id));
+  await settle();
+  act(() => tab.router.history.push(`/${PERSONAL.slug}/automations`));
+  await settle();
+  act(() => tab.control().onChooseWorkspace(ACME.id));
+  await settle();
+
+  assert.deepEqual(tab.router.addresses().slice(-2), [
+    `/${PERSONAL.slug}/automations`,
+    `/${ACME.slug}/automations`,
+  ]);
+});
+
 test("a task opened from a list in a wide room lands on its details, not on an agent's tab", async () => {
   const open = { ...LISTED, activeTaskId: "alerts" };
   handState({}, { tasks: open });
@@ -352,6 +370,56 @@ test("a link to a Manager's page opened from elsewhere opens the page beside the
 
   assert.equal(tab.control().sidePanel.open, true);
   assert.deepEqual(tab.control().sidePanel.tab, pageTab(pageId));
+});
+
+test("a page chosen in a Manager's side panel stands on the Manager", async () => {
+  const manager = { ...AGENT, id: "9d2b7b50-4e3f-4e9c-9c77-7a5d8b3f4c32", taskId: null };
+  const pageId = "2b8d4f6a-0c1e-4d3b-9a5f-7e9c1b3d5f7a";
+
+  const page = {
+    id: pageId,
+    title: "Release plan",
+    version: 1,
+    at: 1,
+    shownBy: { kind: PAGE_SHOWER.AGENT, agentId: manager.id },
+  };
+
+  handState(
+    {},
+    {
+      tasks: LISTED,
+      [LIVE_READ.PAGES]: {
+        [PAGE_OWNER.TASK]: {},
+        [PAGE_OWNER.AGENT]: { [manager.id]: { rows: [page] } },
+      },
+    },
+  );
+
+  fakeActPort({
+    ...fakeActPortCalls(),
+    [ACT_KIND.AGENTS_PAGE]: () =>
+      Promise.resolve({
+        agent: {
+          ...manager,
+          automationId: null,
+          workspaceId: PERSONAL.id,
+          repository: null,
+          kind: AGENT_KIND.MANAGER,
+        },
+      }),
+  });
+
+  const tab = mountTab();
+  await settle();
+  act(() => tab.control().agentView.onOpen(manager.id));
+  await settle();
+  act(() => tab.control().sidePanel.onChoose(pageTab(pageId)));
+  await settle();
+
+  assert.deepEqual(
+    tab.control().sidePanel.pages.map((each) => each.place),
+    [{ agentId: manager.id }],
+  );
 });
 
 test("a link to a task's page opened from elsewhere opens the page beside the task, off the details it was left on", async () => {

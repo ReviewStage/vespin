@@ -25,7 +25,8 @@ import { commitShaSchema } from "./link-grammar.js";
 import { fenceOpened } from "./markdown-fence.js";
 import { linkLabels } from "./mention-link.js";
 import { pageVersionNumberSchema, taskPagePlaceSchema } from "./page-wire.js";
-import { countedNumber, memberRefSchema, wireUuidSchema } from "./service-wire.js";
+import { readMarkSchema } from "./read-mark.js";
+import { chosenIdSchema, countedNumber, memberRefSchema, wireUuidSchema } from "./service-wire.js";
 import { CODE_PATH_MAX_CHARS, codeLineSchema, workspaceIdSchema } from "./task-wire.js";
 import { boundedText, filledText } from "./text-schema.js";
 import { MAX_VIDEO_BYTES, MP4_TYPE, WEBM_TYPE } from "./video-signature.js";
@@ -979,6 +980,7 @@ export const inboxItemSchema = EffectSchema.Struct({
   updatedAt: countedNumber,
   unread: EffectSchema.optionalKey(EffectSchema.Boolean),
   markedUnread: EffectSchema.optionalKey(EffectSchema.Boolean),
+  readThrough: EffectSchema.optionalKey(countedNumber),
   remindAt: EffectSchema.optionalKey(countedNumber),
   remindMessageId: EffectSchema.optionalKey(EffectSchema.String),
   snoozedUntil: EffectSchema.optionalKey(countedNumber),
@@ -1041,13 +1043,19 @@ export const inboxAnsweredSchema = EffectSchema.Struct({
 const INBOX_ANSWER_LEAD = "Thread answer";
 
 export const inboxCloseRequestSchema = EffectSchema.Struct({
+  id: EffectSchema.optionalKey(chosenIdSchema),
   revision: countedNumber,
   clientKey: filledText(INBOX_BOUNDS.MAX_CLIENT_KEY_CHARS),
   text: EffectSchema.optionalKey(
     EffectSchema.Trim.check(EffectSchema.isMaxLength(INBOX_BOUNDS.MAX_MESSAGE_CHARS)),
   ),
   attachments: agentMessageRequestSchema.fields.attachments,
-});
+}).check(
+  EffectSchema.makeFilter(
+    ({ id, clientKey, text, attachments }) =>
+      id === undefined || (id === clientKey && hasWordsOrFiles(text ?? "", attachments)),
+  ),
+);
 
 export type InboxCloseRequest = typeof inboxCloseRequestSchema.Type;
 
@@ -1078,6 +1086,7 @@ export function inboxClosedMessage(item: Pick<InboxItem, "key" | "title">, note 
 }
 
 export const inboxMessageRequestSchema = EffectSchema.Struct({
+  id: EffectSchema.optionalKey(chosenIdSchema),
   text: EffectSchema.Trim.check(EffectSchema.isMaxLength(INBOX_BOUNDS.MAX_MESSAGE_CHARS)),
   attachments: agentMessageRequestSchema.fields.attachments,
   clientKey: filledText(INBOX_BOUNDS.MAX_CLIENT_KEY_CHARS),
@@ -1086,7 +1095,9 @@ export const inboxMessageRequestSchema = EffectSchema.Struct({
   broadcast: EffectSchema.optionalKey(EffectSchema.Boolean),
 }).check(
   EffectSchema.makeFilter(
-    ({ text, attachments, answers }) => answers !== undefined || hasWordsOrFiles(text, attachments),
+    ({ id, text, clientKey, attachments, answers }) =>
+      (answers !== undefined || hasWordsOrFiles(text, attachments)) &&
+      (id === undefined || id === clientKey),
   ),
 );
 
@@ -1105,7 +1116,13 @@ export const inboxStartRequestSchema = EffectSchema.Struct({
   text: inboxMessageRequestSchema.fields.text,
   attachments: inboxMessageRequestSchema.fields.attachments,
   clientKey: inboxMessageRequestSchema.fields.clientKey,
-}).check(EffectSchema.makeFilter(({ text, attachments }) => hasWordsOrFiles(text, attachments)));
+  id: EffectSchema.optionalKey(chosenIdSchema),
+}).check(
+  EffectSchema.makeFilter(
+    ({ id, clientKey, text, attachments }) =>
+      hasWordsOrFiles(text, attachments) && (id === undefined || id === clientKey),
+  ),
+);
 
 export type InboxStartRequest = typeof inboxStartRequestSchema.Type;
 
@@ -1161,7 +1178,14 @@ export const inboxReadStateSchema = EffectSchema.Struct({
   ...writtenIn,
 });
 
-const LATEST_INSTANT = 8_640_000_000_000_000;
+export const inboxReadMarkRequestSchema = EffectSchema.Struct({
+  readMark: readMarkSchema,
+  unreadFrom: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
+});
+
+export type InboxReadMarkRequest = typeof inboxReadMarkRequestSchema.Type;
+
+export const LATEST_INSTANT = 8_640_000_000_000_000;
 
 export const inboxRemindRequestSchema = EffectSchema.Struct({
   until: EffectSchema.NullOr(countedNumber.check(EffectSchema.isLessThanOrEqualTo(LATEST_INSTANT))),
@@ -1551,19 +1575,17 @@ export function inboxAnswersRefusal(
         return stepsRefusal(ask, answers);
       }
 
-      if (answers.reply === INBOX_REPLY.ANSWERED && (answers.steps ?? []).length > 0) {
-        return stepsRefusal(ask, answers);
-      }
+      if (answers.reply !== INBOX_REPLY.ANSWERED) return NOT_TAKEN;
 
-      return NOT_TAKEN;
+      return (answers.steps ?? []).length > 0
+        ? stepsRefusal(ask, answers)
+        : ownWordsRefusal(words, files);
     case INBOX_ASK.ANSWER:
-      if (ask.fields !== undefined) {
-        return answers.reply === INBOX_REPLY.SUBMITTED
-          ? formRefusal({ fields: ask.fields }, answers.values, saysAny(words, files))
-          : NOT_TAKEN;
-      }
+      if (answers.reply === INBOX_REPLY.ANSWERED) return ownWordsRefusal(words, files);
 
-      return answers.reply === INBOX_REPLY.ANSWERED ? ownWordsRefusal(words, files) : NOT_TAKEN;
+      return ask.fields !== undefined && answers.reply === INBOX_REPLY.SUBMITTED
+        ? formRefusal({ fields: ask.fields }, answers.values, saysAny(words, files))
+        : NOT_TAKEN;
   }
 }
 

@@ -1,6 +1,7 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
 import { readTaskHeaders } from "@repo/database/models/task-store";
+import { MANAGER_ROLE } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-repositories-wire";
 import { eq, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { Effect } from "effect";
@@ -21,6 +22,7 @@ export interface AnswerReach {
   readonly ownAgentId: string;
   readonly ownTaskId: string | null;
   readonly scope: TokenScope | undefined;
+  readonly soleReader: string | undefined;
 }
 
 export interface GitHubReached {
@@ -68,6 +70,7 @@ export function agentAnswerReach(agent: Agent): AnswerReach {
     ownAgentId: agent.id,
     ownTaskId: agent.taskId,
     scope: tokenScopeOf(agentReached(agent)),
+    soleReader: agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF ? agent.userId : undefined,
   };
 }
 
@@ -81,8 +84,11 @@ export function answers(reach: AnswerReach | undefined, row: GitHubReached): boo
   if (row.id === ownIdOf(reach, row.kind)) return true;
   const scope = tokenScopeOf(row);
 
+  if (scope === undefined) return false;
+
+  if (scope.ownerId === reach.soleReader) return true;
+
   return (
-    scope !== undefined &&
     reach.scope !== undefined &&
     scope.ownerId === reach.scope.ownerId &&
     scope.repository === reach.scope.repository
@@ -90,16 +96,21 @@ export function answers(reach: AnswerReach | undefined, row: GitHubReached): boo
 }
 
 export function answersWhere(reach: AnswerReach, row: GitHubReachedColumns): SQL {
-  const { scope } = reach;
+  const { scope, soleReader } = reach;
   const ownId = ownIdOf(reach, row.kind);
   const own = ownId === null ? sql`false` : eq(row.id, ownId);
+
+  const readersOwn =
+    soleReader === undefined
+      ? sql`false`
+      : sql`(${eq(row.githubAccess, GITHUB_ACCESS.TOKEN)} and ${eq(row.ownerId, soleReader)} and ${row.repository} is not null)`;
 
   const sameScope =
     scope === undefined
       ? sql`false`
       : sql`(${eq(row.githubAccess, GITHUB_ACCESS.TOKEN)} and ${eq(row.ownerId, scope.ownerId)} and ${eq(sql`lower(${row.repository})`, scope.repository)})`;
 
-  return sql`(${eq(row.githubAccess, GITHUB_ACCESS.APP)} or ${own} or ${sameScope})`;
+  return sql`(${eq(row.githubAccess, GITHUB_ACCESS.APP)} or ${own} or ${readersOwn} or ${sameScope})`;
 }
 
 export const answerableTaskIds = (

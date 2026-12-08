@@ -1,14 +1,14 @@
 import { Context, Effect, Path } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { localHeldKept } from "./held-kept.js";
-import type { LocalStoreBackendSeam } from "./local-copy.js";
+import { keepsInboxOf, type LocalStoreBackendSeam } from "./local-copy.js";
 import {
   forgetLocalDatabase,
   LocalDatabaseDriver,
   openKeptCollections,
   openLocalDatabase,
 } from "./local-database.js";
-import { localOutbox, localRefused } from "./local-queues.js";
+import { localDrafts, localOutbox, localRefused } from "./local-queues.js";
 import { localRows } from "./local-rows.js";
 
 export const sqliteBackend = Effect.fn("host/sqliteBackend")(function* (stateRoot: string) {
@@ -18,16 +18,24 @@ export const sqliteBackend = Effect.fn("host/sqliteBackend")(function* (stateRoo
     Path.Path,
   )(yield* Effect.context<LocalDatabaseDriver | FileSystem.FileSystem | Path.Path>());
 
-  const keepsCollections = (yield* LocalDatabaseDriver).collections !== undefined;
+  const { collections } = yield* LocalDatabaseDriver;
+
+  const keepsInbox = keepsInboxOf(collections?.kept);
 
   return {
-    keepsCollections,
-    open: (accountId) =>
+    keepsInbox,
+    open: (accountId, keeps) =>
       Effect.map(openLocalDatabase(stateRoot, accountId), (connection) => ({
         rows: localRows(connection),
-        queues: { outbox: localOutbox(connection), refused: localRefused(connection) },
+        queues: {
+          outbox: localOutbox(connection),
+          refused: localRefused(connection),
+          drafts: localDrafts(connection),
+        },
         held: localHeldKept(connection),
-        collections: openKeptCollections(stateRoot, accountId).pipe(Effect.provideContext(context)),
+        collections: openKeptCollections(stateRoot, accountId, keeps).pipe(
+          Effect.provideContext(context),
+        ),
       })).pipe(Effect.provideContext(context)),
     forget: (accountId) =>
       forgetLocalDatabase(stateRoot, accountId).pipe(Effect.provideContext(context)),

@@ -48,6 +48,12 @@ import {
 import { shareAppState } from "@repo/host/app-state-reads";
 import { type HeldRead, heldRead } from "@repo/host/held-read";
 import {
+  POOL_ROWS_SHOWN,
+  type PoolKind,
+  type PoolKindIndex,
+  poolRowsFollowSchema,
+} from "@repo/host/pool-rows";
+import {
   hashKey,
   type Query,
   type QueryClient,
@@ -59,7 +65,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { Effect, Predicate, Schema } from "effect";
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { askAct } from "./act.js";
 import { actMutation } from "./act-mutations.js";
 import { streamFrom } from "./act-stream.js";
@@ -88,6 +94,21 @@ type InboxHolderKey = AgentInboxScope;
 type LinkStandingKey = TasksLinkStandingParams;
 
 const readHolder = Schema.decodeUnknownSync(agentInboxScopeSchema);
+
+const readPoolRowsFollow = Schema.decodeUnknownSync(poolRowsFollowSchema);
+
+function shownIn(meta: QueryMeta | undefined): number | undefined {
+  const follow = meta?.follow;
+
+  const shows =
+    Predicate.hasProperty(follow, "shows") && Predicate.isNumber(follow.shows)
+      ? follow.shows
+      : Number.NaN;
+
+  return shows >= POOL_ROWS_SHOWN.FEWEST
+    ? Math.min(Math.ceil(shows), POOL_ROWS_SHOWN.MOST)
+    : undefined;
+}
 
 type LiveFollow = (
   ids: readonly LiveReadId[],
@@ -173,6 +194,7 @@ const LIVE_FOLLOWS: Readonly<Partial<Record<LiveReadName, LiveFollow>>> = {
   [LIVE_READ.MACHINES]: () => askAct(ACT_KIND.MACHINES_FOLLOW),
   [LIVE_READ.MACHINE_ASKS]: () => askAct(ACT_KIND.MACHINE_ASKS_FOLLOW),
   [LIVE_READ.VIEW_CHOICES]: () => askAct(ACT_KIND.VIEW_CHOICES_FOLLOW),
+  [LIVE_READ.LATER]: () => askAct(ACT_KIND.LATER_FOLLOW),
   [LIVE_READ.AGENT_ORIGINS]: ([agentId = ""]) =>
     askAct(ACT_KIND.AGENTS_ORIGIN_FOLLOW, { agentId: String(agentId) }),
   [LIVE_READ.AGENT_TURN_CHANGES]: ([agentId = "", messageId = ""]) =>
@@ -190,6 +212,8 @@ const LIVE_FOLLOWS: Readonly<Partial<Record<LiveReadName, LiveFollow>>> = {
       workspaceId: String(workspaceId),
       personId: String(personId),
     }),
+  [LIVE_READ.TASK_PAGE]: ([workspaceId = ""]) =>
+    askAct(ACT_KIND.TASKS_SETTLED_FOLLOW, { workspaceId: String(workspaceId) }),
   [LIVE_READ.WORKSPACE_BILLING]: ([workspaceId = ""]) =>
     askAct(ACT_KIND.WORKSPACE_BILLING_FOLLOW, { workspaceId: String(workspaceId) }),
   [LIVE_READ.WORKSPACE_BILLING_USAGE]: ([workspaceId = ""]) =>
@@ -213,6 +237,13 @@ const LIVE_FOLLOWS: Readonly<Partial<Record<LiveReadName, LiveFollow>>> = {
     }),
   [LIVE_READ.HOLDER_INBOX]: ([kind, id]) =>
     askAct(ACT_KIND.AGENTS_INBOX_FOLLOW, readHolder({ kind, id })),
+  [LIVE_READ.POOL_ROWS]: ([kind, index, value], meta) =>
+    askAct(
+      ACT_KIND.POOL_ROWS_FOLLOW,
+      readPoolRowsFollow({ kind, index, value, shows: shownIn(meta) }),
+    ),
+  [LIVE_READ.POOL_THREAD]: ([agentId = "", root = ""]) =>
+    askAct(ACT_KIND.POOL_THREAD_FOLLOW, { agentId: String(agentId), root: String(root) }),
   [LIVE_READ.LINK_STANDINGS]: ([workspaceId = "", address = ""]) =>
     askAct(ACT_KIND.TASKS_LINK_STANDING_FOLLOW, {
       workspaceId: String(workspaceId),
@@ -271,6 +302,8 @@ const LIVE_FOLLOWS: Readonly<Partial<Record<LiveReadName, LiveFollow>>> = {
       agentId: String(agentId),
       root: String(root),
     }),
+  [LIVE_READ.MANAGER_CHAT_PINS]: ([agentId = ""]) =>
+    askAct(ACT_KIND.AGENTS_MANAGER_CHAT_PINS_FOLLOW, { agentId: String(agentId) }),
   [LIVE_READ.MANAGER_THREADS]: () => askAct(ACT_KIND.AGENTS_MANAGER_THREADS_FOLLOW),
   [LIVE_READ.INSTALLED_SKILLS]: ([workspaceId = ""]) =>
     askAct(ACT_KIND.INSTALLED_SKILLS_FOLLOW, { workspaceId: String(workspaceId) }),
@@ -368,12 +401,14 @@ const LIVE_QUERY_READS = [
   LIVE_READ.MACHINES,
   LIVE_READ.MACHINE_ASKS,
   LIVE_READ.VIEW_CHOICES,
+  LIVE_READ.LATER,
   LIVE_READ.THIS_MAC_HOST,
   LIVE_READ.AGENT_ORIGINS,
   LIVE_READ.AGENT_TURN_CHANGES,
   LIVE_READ.AGENT_FOLLOWERS,
   LIVE_READ.PERSON_MACHINES,
   LIVE_READ.PERSON_PAGE,
+  LIVE_READ.TASK_PAGE,
   LIVE_READ.WORKSPACE_BILLING,
   LIVE_READ.WORKSPACE_BILLING_USAGE,
   LIVE_READ.COMPUTER_USE_STATUS,
@@ -383,6 +418,8 @@ const LIVE_QUERY_READS = [
   LIVE_READ.INBOX_FOUND,
   LIVE_READ.INBOX_THREAD_OLDER,
   LIVE_READ.HOLDER_INBOX,
+  LIVE_READ.POOL_ROWS,
+  LIVE_READ.POOL_THREAD,
   LIVE_READ.LINK_STANDINGS,
   LIVE_READ.PAGES,
   LIVE_READ.BROWSER_TABS,
@@ -401,6 +438,7 @@ const LIVE_QUERY_READS = [
   LIVE_READ.HISTORY,
   LIVE_READ.MANAGER_CHAT,
   LIVE_READ.MANAGER_CHAT_THREAD,
+  LIVE_READ.MANAGER_CHAT_PINS,
   LIVE_READ.MANAGER_THREADS,
   LIVE_READ.INSTALLED_SKILLS,
   LIVE_READ.INTEGRATIONS,
@@ -428,6 +466,10 @@ const LIVE_QUERY_READS = [
 ] as const satisfies readonly LiveReadName[];
 
 const MOVED: ReadonlySet<string> = new Set<LiveReadName>(LIVE_QUERY_READS);
+
+const DRAWN_ROWS = new WeakMap<Query, unknown>();
+
+const KEPT_ACROSS_RESET: ReadonlySet<LiveReadName> = new Set([LIVE_READ.HELD_TASK]);
 
 function depthOf(read: LiveReadName): number {
   const slice = HOST_READ_SLICE[read];
@@ -528,6 +570,18 @@ function firstAnswer<Read extends LiveReadName>(
   });
 }
 
+interface SharedRows<Rows> {
+  readonly source: Rows;
+  readonly rows: Rows;
+}
+
+function rowsKeptFrom<Rows>(query: Query | undefined, rows: Rows): Rows {
+  const drawn = query === undefined ? undefined : DRAWN_ROWS.get(query);
+
+  // SAFETY: the rows drawn for a live read's query are that read's rows.
+  return drawn === undefined ? rows : shareAppState(drawn as Rows, rows);
+}
+
 function liveReadQuery<Read extends LiveReadName>(
   read: Read,
   ids: readonly LiveReadId[] | undefined,
@@ -556,21 +610,43 @@ type LiveReadQuery<Read extends LiveReadName> = ReturnType<typeof liveReadQuery<
 export function useHeld<Read extends LiveReadName>(
   query: LiveReadQuery<Read>,
 ): HeldRead<AppHostReads[Read]> {
+  const client = useQueryClient();
   useQuery({ ...query, notifyOnChangeProps: [] });
 
   const key = hashKey(query.queryKey);
+  const live = liveReadOf(query.queryKey);
+  const keeps = live !== undefined && KEPT_ACROSS_RESET.has(live.read);
+  const shared = useRef<SharedRows<AppHostReads[Read]> | undefined>(undefined);
 
   const select = useCallback(
     (document: AppStateSnapshot) => {
-      const live = liveReadOf(query.queryKey);
-
+      if (live === undefined) return undefined;
       // SAFETY: a key this module's factory built for `Read` names that read.
-      return live === undefined ? undefined : heldAt(document, live.read as Read, live.ids);
+      const held = heldAt(document, live.read as Read, live.ids);
+
+      if (held?.rows === undefined || !keeps) return held;
+      const last = shared.current;
+
+      const rows =
+        last !== undefined && last.source === held.rows
+          ? last.rows
+          : rowsKeptFrom(client.getQueryCache().get(key), held.rows);
+
+      shared.current = { source: held.rows, rows };
+
+      return rows === held.rows ? held : { ...held, rows };
     },
-    [key],
+    [key, client],
   );
 
   const { data } = useQuery({ ...appStateQuery, select });
+  const rows = data?.rows;
+
+  useEffect(() => {
+    const kept = client.getQueryCache().get(key);
+
+    if (keeps && kept !== undefined && rows !== undefined) DRAWN_ROWS.set(kept, rows);
+  }, [client, key, keeps, rows]);
 
   return useMemo(() => heldRead(data), [data]);
 }
@@ -769,6 +845,9 @@ export const personPageQuery = (workspaceId: string | undefined, personId: strin
     workspaceId === undefined || personId === undefined ? undefined : [workspaceId, personId],
   );
 
+export const settledRunQuery = (workspaceId: string | undefined) =>
+  liveReadQuery(LIVE_READ.TASK_PAGE, workspaceId === undefined ? undefined : [workspaceId]);
+
 export const workspaceBillingQuery = (workspaceId: string | undefined) =>
   liveReadQuery(LIVE_READ.WORKSPACE_BILLING, workspaceId === undefined ? undefined : [workspaceId]);
 
@@ -801,6 +880,21 @@ export const holderInboxQuery = (holder: InboxHolderKey | undefined) =>
     holder === undefined ? undefined : [holder.kind, holder.id],
   );
 
+export const poolRowsQuery = <Kind extends PoolKind>(
+  kind: Kind,
+  index: PoolKindIndex<Kind>,
+  value: string | undefined,
+  shows?: number,
+) =>
+  liveReadQuery(
+    LIVE_READ.POOL_ROWS,
+    value === undefined || value.length === 0 ? undefined : [kind, index, value],
+    shows === undefined ? undefined : { follow: { shows } },
+  );
+
+export const poolThreadQuery = (agentId: string, root: string | undefined) =>
+  liveReadQuery(LIVE_READ.POOL_THREAD, root === undefined ? undefined : [agentId, root]);
+
 export const linkStandingQuery = (link: LinkStandingKey | undefined) =>
   liveReadQuery(
     LIVE_READ.LINK_STANDINGS,
@@ -823,6 +917,12 @@ export const managerChatQuery = (agentId: string | undefined) =>
 
 export const managerChatThreadQuery = (agentId: string, root: string | undefined) =>
   liveReadQuery(LIVE_READ.MANAGER_CHAT_THREAD, root === undefined ? undefined : [agentId, root]);
+
+export const managerChatPinsQuery = (agentId: string) =>
+  liveReadQuery(LIVE_READ.MANAGER_CHAT_PINS, [agentId]);
+
+export const managerChatPinsRetryMutation = () =>
+  actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_PINS_RETRY);
 
 export const pagesQuery = (place: PagePlace | undefined) =>
   liveReadQuery(
@@ -1017,8 +1117,6 @@ export const agentFollowersRetryMutation = () => actMutation(ACT_KIND.AGENTS_FOL
 
 export const agentTurnChangesRetryMutation = () => actMutation(ACT_KIND.AGENTS_TURN_CHANGES_RETRY);
 
-export const personPageRetryMutation = () => actMutation(ACT_KIND.TASKS_PERSON_PAGE_RETRY);
-
 export const shownAgentRetryMutation = () => actMutation(ACT_KIND.AGENTS_SHOWN_RETRY);
 
 export const slackChannelsRetryMutation = () =>
@@ -1056,6 +1154,10 @@ export const transcriptRetryMutation = () => actMutation(ACT_KIND.AGENTS_TRANSCR
 export const historyRetryMutation = () => actMutation(ACT_KIND.TASKS_HISTORY_RETRY);
 
 export const managerChatRetryMutation = () => actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_RETRY);
+
+export const poolRowsRetryMutation = () => actMutation(ACT_KIND.POOL_ROWS_RETRY);
+
+export const poolThreadRetryMutation = () => actMutation(ACT_KIND.POOL_THREAD_RETRY);
 
 export const managerChatThreadRetryMutation = () =>
   actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_RETRY);

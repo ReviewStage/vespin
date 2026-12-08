@@ -1,7 +1,9 @@
+import type { FromMessage } from "@repo/features/agent-wire";
 import type { DescriptionAgentEdit } from "@repo/features/description-notes";
 import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-repositories-wire";
 import {
   DESCRIPTION_ACTOR,
+  type DescriptionEdits,
   TASK_MODE,
   TASK_PRIORITY,
   TASK_STATUS,
@@ -60,6 +62,7 @@ export const task = pgTable(
       .notNull()
       .default(sql`'[]'::jsonb`),
     description: text("description").notNull(),
+    descriptionEdits: jsonb("description_edits").$type<DescriptionEdits>(),
     repository: text("repository"),
     githubAccess: text("github_access").$type<GitHubAccess>().notNull().default(GITHUB_ACCESS.APP),
     brief: text("brief"),
@@ -68,6 +71,7 @@ export const task = pgTable(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
     readThrough: timestamptz("read_through"),
+    fromMessage: jsonb("from_message").$type<FromMessage>(),
   },
   (table) => [
     index("task_user_created").on(table.userId, table.createdAt),
@@ -76,6 +80,9 @@ export const task = pgTable(
     index("task_organization_assignee").on(table.organizationId, table.assigneeId),
     index("task_organization_manager").on(table.organizationId, table.managerAgentId),
     index("task_parent").on(table.parentTaskId).where(sql`${table.parentTaskId} is not null`),
+    index("task_from_message")
+      .on(sql`(${table.fromMessage}->>'agentId')`, sql`(${table.fromMessage}->>'chatId')`)
+      .where(sql`${table.fromMessage} is not null`),
     check("task_parent_not_self", sql`${table.parentTaskId} <> ${table.id}`),
   ],
 );

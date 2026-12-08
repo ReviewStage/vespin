@@ -11,14 +11,13 @@ const WEB = fileURLToPath(new URL("..", import.meta.url));
 
 const vercel = await readVercelConfig(WEB);
 
-interface HostCondition {
-  readonly type: "host";
-  readonly value: { readonly re: string };
-}
+type RouteCondition =
+  | { readonly type: "host"; readonly value: { readonly re: string } }
+  | { readonly type: "header"; readonly key: string };
 
 interface WebRoute {
   readonly src: string;
-  readonly has?: readonly HostCondition[];
+  readonly has?: readonly RouteCondition[];
   readonly dest?: string;
   readonly status?: number;
   readonly headers?: Readonly<Record<string, string>>;
@@ -32,8 +31,10 @@ interface WebRoute {
 
 const APP_HOST = "tryluke.dev";
 
-function heldTo(entry: { readonly has?: readonly HostCondition[] }, host: string): boolean {
-  return (entry.has ?? []).every((condition) => new RegExp(condition.value.re, "u").test(host));
+function heldTo(entry: { readonly has?: readonly RouteCondition[] }, host: string): boolean {
+  return (entry.has ?? []).every(
+    (condition) => condition.type === "host" && new RegExp(condition.value.re, "u").test(host),
+  );
 }
 
 interface AnswerHeaders {

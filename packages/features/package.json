@@ -6,6 +6,7 @@
   "description": "The client side of the hosted service: its paths and wire, its clients, the plan domain, the planner's run vocabulary, product events, and feedback delivery",
   "exports": {
     ".": "./src/index.js",
+    "./sync-families": "./src/sync-families.js",
     "./account-inbox-wire": "./src/account-inbox-wire.js",
     "./account-picture": "./src/account-picture.js",
     "./account-preferences-live": "./src/account-preferences-live.js",
@@ -80,6 +81,7 @@
     "./sentry-tracing": "./src/sentry-tracing.js",
     "./sentry-tunnel": "./src/sentry-tunnel.js",
     "./sentry-usage-data": "./src/sentry-usage-data.js",
+    "./surface-open": "./src/surface-open.js",
     "./shown-failure": "./src/shown-failure.js",
     "./held-reminder-model": "./src/held-reminder-model.js",
     "./shown-replies-model": "./src/shown-replies-model.js",
@@ -277,6 +279,10 @@
     "./function-duration-limit": "./src/function-duration-limit.js",
     "./request-body-limit": "./src/request-body-limit.js",
     "./sound-clip-wire": "./src/sound-clip-wire.js",
+    "./later-live": "./src/later-live.js",
+    "./later-model": "./src/later-model.js",
+    "./later-view": "./src/later-view.js",
+    "./later-wire": "./src/later-wire.js",
     "./view-choice-live": "./src/view-choice-live.js",
     "./view-choice-folds": "./src/view-choice-folds.js",
     "./view-choice-wire": "./src/view-choice-wire.js",
@@ -305,6 +311,7 @@
     "./manager-chat-thread-read": "./src/manager-chat-thread-read.js",
     "./manager-chat-thread-summary": "./src/manager-chat-thread-summary.js",
     "./manager-threads-live": "./src/manager-threads-live.js",
+    "./messages-live": "./src/messages-live.js",
     "./agent-followers-live": "./src/agent-followers-live.js",
     "./agent-followers-view": "./src/agent-followers-view.js",
     "./agent-followers-wire": "./src/agent-followers-wire.js",
@@ -471,6 +478,7 @@
   "types": "./src/index.ts",
   "scripts": {
     "emoji:data": "tsx scripts/emoji-data.ts",
+    "fetched-reads": "tsx scripts/fetched-reads.ts",
     "strict-read-sets": "tsx scripts/strict-read-sets.ts --write",
     "test:vitest": "tu-select-js vitest",
     "typecheck": "tsc --project tsconfig.json"
@@ -478,6 +486,7 @@
   "dependencies": {
     "@repo/agent-runner": "workspace:*",
     "@repo/runtime": "workspace:*",
+    "@repo/sync": "workspace:*",
     "@repo/wire": "workspace:*",
     "@orpc/client": "catalog:",
     "@orpc/contract": "catalog:",

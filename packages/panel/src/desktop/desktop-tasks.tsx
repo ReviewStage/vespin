@@ -81,6 +81,7 @@ import {
   DescriptionOutlineButton,
   useDescriptionOutlineDoor,
 } from "../tasks/description-outline.js";
+import { useEditAgents } from "../tasks/edit-ref.js";
 import { keyedItem } from "../tasks/inbox-model.js";
 import type { OpenFileLines } from "../tasks/mention-chip.js";
 import { peopleOf } from "../tasks/pull-request-card.js";
@@ -132,7 +133,6 @@ import {
 } from "./main-tabs.js";
 import { OverviewAgents } from "./overview-agents.js";
 import { OverviewHead } from "./overview-head.js";
-import { OverviewPages } from "./overview-pages.js";
 import {
   PhoneBack,
   PhoneHead,
@@ -741,6 +741,12 @@ function DescriptionDocument({
   );
 
   const openedId = opened?.id;
+
+  const openedPagePlace = useMemo(
+    () => (openedId === undefined ? undefined : { taskId: openedId }),
+    [openedId],
+  );
+
   const openedRepository = opened?.repository ?? null;
   const waitingOf = useMemo(() => waitingByAgent(inbox.board.waiting), [inbox.board.waiting]);
 
@@ -783,7 +789,7 @@ function DescriptionDocument({
   }, [tabAgent, boardOpen, boardSettled, waitingOf, openWaitingThread]);
 
   const reader = useMemo(() => ({ readerId: tasks.me }), [tasks.me]);
-  const editAgents = useMemo(() => ({ control: agents, onOpen: openAgent }), [agents, openAgent]);
+  const editAgents = useEditAgents(agents, openAgent);
   const taskMenuHand = useRef<TaskMenuItems | undefined>(undefined);
 
   const descriptionMenu = useMemo<DocumentMenu>(
@@ -979,33 +985,10 @@ function DescriptionDocument({
     ],
   );
 
-  const openPageTab = useSteadyDoor((pageId: string) => {
-    if (detailsOver) showAgents();
-    openPanelTab(pageTab(pageId));
-  });
-
-  const { pages } = tasks;
-
-  const planPages = useMemo(
-    () =>
-      openedId === undefined ? null : (
-        <OverviewPages
-          pages={pages}
-          place={{ taskId: openedId }}
-          shown={tasks.shown}
-          onOpenPage={openPageTab}
-        />
-      ),
-    [openedId, pages, tasks.shown, openPageTab],
-  );
-
   const descriptionHead = useCallback(
     (room: DescriptionRoom) =>
       read === undefined ? (
-        <Fragment key={openedId}>
-          {planAgents}
-          {planPages}
-        </Fragment>
+        <Fragment key={openedId}>{planAgents}</Fragment>
       ) : (
         <OverviewHead
           key={openedId}
@@ -1014,15 +997,16 @@ function DescriptionDocument({
           door={relations}
           room={room}
           agents={planAgents}
-          pages={planPages}
           onOpenTask={openTask}
         />
       ),
-    [openedId, read, tasks, relations, openTask, planAgents, planPages],
+    [openedId, read, tasks, relations, openTask, planAgents],
   );
 
   const listedCard = listedOpen ?? opened;
   const sideTab = sidePanel.tab;
+  const { onShowAgent, onSelect, me, workspaces, typedNames } = tasks;
+  const cardModels = tasks.agents.models;
 
   const cards = useMemo(
     () =>
@@ -1037,34 +1021,56 @@ function DescriptionDocument({
             task: {
               name: listedCard.name,
               status: listedCard.status,
-              card: taskCardOf(tasks, listedCard, now),
+              card: taskCardOf(
+                {
+                  onShowAgent,
+                  onSelect,
+                  me,
+                  workspaces,
+                  typedNames,
+                  agents: { models: cardModels },
+                },
+                listedCard,
+                now,
+              ),
             },
           }),
-    [agents, views.held, tab, sideTab, listedCard, tasks, now],
+    [
+      agents,
+      views.held,
+      tab,
+      sideTab,
+      listedCard,
+      onShowAgent,
+      onSelect,
+      me,
+      workspaces,
+      typedNames,
+      cardModels,
+      now,
+    ],
   );
 
-  const openHere = useMemo(
-    () =>
-      openPullRequestsHere(
-        {
-          kind: HERE.TASK,
-          taskId: openedId ?? "",
-          workspaceId: openedWorkspace,
-          repository: openedRepository,
-          agentIds: agents.agentIds,
-          heldIds: agents.heldIds,
-        },
-        openPullRequestDoor,
-        openPageBeside,
-      ),
-    [agents, openPullRequestDoor, openPageBeside, openedRepository, openedId, openedWorkspace],
+  const openHere = useSteadyDoor(
+    openPullRequestsHere(
+      {
+        kind: HERE.TASK,
+        taskId: openedId ?? "",
+        workspaceId: openedWorkspace,
+        repository: openedRepository,
+        agentIds: agents.agentIds,
+        heldIds: agents.heldIds,
+      },
+      openPullRequestDoor,
+      openPageBeside,
+    ),
   );
 
   const mentions = useHeldTaskMentions(
     opened,
     workspace,
     read?.description.body,
-    { pages, agents },
+    { agents },
     { typedNames: tasks.typedNames, models: tasks.agents.models },
     {
       onOpenTask: openMention,
@@ -1485,7 +1491,7 @@ function DescriptionDocument({
                           taskId={task.id}
                           workspaceId={openedWorkspace}
                           repository={task.repository}
-                          pages={tasks.pages}
+                          pages={openedPagePlace}
                           agents={agents}
                           openAgents={mainTabs.openAgents}
                           shownAgent={followedAgent(mainTabs.tab, {

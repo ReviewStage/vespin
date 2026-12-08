@@ -17,7 +17,7 @@ export const taskSectionsContract = {
     .meta(openapi({ method: HTTP_METHOD.GET, path: HOSTED_SERVICE_PATH.TASK_SECTIONS }))
     .output(EffectSchema.flip(taskSectionsAnswerSchema)),
   write: declaredProcedure
-    .errors(refuses(HOSTED_API_ERROR.ALREADY_WRITTEN))
+    .errors(refuses(HOSTED_API_ERROR.ALREADY_WRITTEN, HOSTED_API_ERROR.ID_TAKEN))
     .meta(bodyCap(WRITE_BODY_BYTES))
     .meta(openapi({ method: HTTP_METHOD.PUT, path: HOSTED_SERVICE_PATH.TASK_SECTIONS }))
     .input(exactInput(taskSectionWriteSchema))

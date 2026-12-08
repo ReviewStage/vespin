@@ -44,7 +44,6 @@ const PANES_JOIN = ", ";
 type StepNameTasks = Pick<TasksControl, "typedNames" | "activeTaskId" | "agents" | "pages"> & {
   readonly rows: HistoryRows;
   readonly itemTitle?: ((itemId: string) => string | undefined) | undefined;
-  readonly threadTitle?: ((agentId: string, root: string) => string | undefined) | undefined;
 };
 
 function agentNameNow(tasks: StepNameTasks, taskId: string, agentId: string): string | undefined {
@@ -212,13 +211,8 @@ function liveTaskTitle(
   return { label, detail: shown.length === 0 ? undefined : shown.join(PANES_JOIN) };
 }
 
-function managerStepDetail(agentId: string, step: ManagerStep, tasks: StepNameTasks): string {
-  const root = step.threads?.itemId;
-
-  if (root === undefined) return MANAGER_VIEW_WORDS[step.view];
-  const said = tasks.threadTitle?.(agentId, root);
-
-  return said === undefined || said.length === 0 ? THREAD_WORDS : said;
+function managerStepDetail(step: ManagerStep): string {
+  return step.threads?.itemId === undefined ? MANAGER_VIEW_WORDS[step.view] : THREAD_WORDS;
 }
 
 function liveManagerTitle(
@@ -229,9 +223,7 @@ function liveManagerTitle(
   const listed = tasks.rows.agent(step.agentId);
   const label = listed === undefined ? kept?.label : agentName(listed, tasks.agents.models);
 
-  return label === undefined
-    ? undefined
-    : { label, detail: managerStepDetail(step.agentId, step.step, tasks) };
+  return label === undefined ? undefined : { label, detail: managerStepDetail(step.step) };
 }
 
 export function liveStepTitle(

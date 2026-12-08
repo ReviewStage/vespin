@@ -1,3 +1,4 @@
+import { liveKeysIn } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
 import {
   entryReadableBy,
@@ -16,32 +17,26 @@ import { TOPIC } from "@repo/database/sync/notification";
 import {
   agentSectionEntrySync,
   agentSync,
-  githubPersonalTokenSync,
-  githubRepositoryReadSync,
-  memberSync,
   repositoryPinSync,
   taskSectionEntrySync,
   taskSectionSync,
   taskSync,
 } from "@repo/database/sync/tables";
 import { SIDEBAR_READ } from "@repo/features/sidebar-live";
-import { eq } from "drizzle-orm";
+import { and, eq, or, type SQL, sql } from "drizzle-orm";
+import type { SyncMoved } from "../../sync/live-query.js";
 import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
+import { TASK_ADMISSION_TABLES } from "./task-reach.js";
 
-export const sidebarRead = bindLiveRead(SIDEBAR_READ, {
-  reads: [
-    taskSectionSync,
-    taskSectionEntrySync,
-    agentSectionEntrySync,
-    repositoryPinSync,
-    taskSync,
-    agentSync,
-    memberSync,
-    githubPersonalTokenSync,
-    githubRepositoryReadSync,
-  ],
-  topics: ({ userId }) => [[TOPIC.ACCOUNT, userId]],
-  statements: ({ userId }) => ({
+interface SidebarNarrowed {
+  readonly sections?: SQL;
+  readonly entries?: SQL;
+  readonly agentEntries?: SQL;
+  readonly pins?: SQL;
+}
+
+function sidebarStatements(userId: string, narrowed: SidebarNarrowed = {}) {
+  return {
     sections: liveRowsStatement(
       SIDEBAR_READ.parts.sections,
       {
@@ -56,7 +51,10 @@ export const sidebarRead = bindLiveRead(SIDEBAR_READ, {
         instants: { createdAt: taskSection.createdAt },
       },
       (selection) =>
-        queryBuilder.select(selection).from(taskSection).where(sectionReadableBy(userId)),
+        queryBuilder
+          .select(selection)
+          .from(taskSection)
+          .where(and(sectionReadableBy(userId), narrowed.sections)),
     ),
     entries: liveRowsStatement(
       SIDEBAR_READ.parts.entries,
@@ -75,7 +73,7 @@ export const sidebarRead = bindLiveRead(SIDEBAR_READ, {
           .from(taskSectionEntry)
           .innerJoin(taskSection, eq(taskSection.id, taskSectionEntry.sectionId))
           .innerJoin(task, eq(task.id, taskSectionEntry.taskId))
-          .where(entryReadableBy(SECTION_ENTRY_KIND.TASK, userId)),
+          .where(and(entryReadableBy(SECTION_ENTRY_KIND.TASK, userId), narrowed.entries)),
     ),
     agentEntries: liveRowsStatement(
       SIDEBAR_READ.parts.agentEntries,
@@ -94,7 +92,7 @@ export const sidebarRead = bindLiveRead(SIDEBAR_READ, {
           .from(agentSectionEntry)
           .innerJoin(taskSection, eq(taskSection.id, agentSectionEntry.sectionId))
           .innerJoin(agentTable, eq(agentTable.id, agentSectionEntry.agentId))
-          .where(entryReadableBy(SECTION_ENTRY_KIND.AGENT, userId)),
+          .where(and(entryReadableBy(SECTION_ENTRY_KIND.AGENT, userId), narrowed.agentEntries)),
     ),
     pins: liveRowsStatement(
       SIDEBAR_READ.parts.pins,
@@ -104,7 +102,63 @@ export const sidebarRead = bindLiveRead(SIDEBAR_READ, {
         instants: { pinnedAt: repositoryPin.pinnedAt },
       },
       (selection) =>
-        queryBuilder.select(selection).from(repositoryPin).where(eq(repositoryPin.userId, userId)),
+        queryBuilder
+          .select(selection)
+          .from(repositoryPin)
+          .where(and(eq(repositoryPin.userId, userId), narrowed.pins)),
     ),
-  }),
+  };
+}
+
+function movedSidebar(moved: SyncMoved): SidebarNarrowed {
+  const sections = moved.keys(taskSectionSync, taskSection.id);
+
+  return {
+    sections: liveKeysIn(taskSection.id, sections),
+    entries:
+      or(
+        liveKeysIn(
+          taskSectionEntry.taskId,
+          moved.keys(taskSectionEntrySync, taskSectionEntry.taskId),
+        ),
+        liveKeysIn(taskSectionEntry.sectionId, sections),
+      ) ?? sql`false`,
+    agentEntries:
+      or(
+        liveKeysIn(
+          agentSectionEntry.agentId,
+          moved.keys(agentSectionEntrySync, agentSectionEntry.agentId),
+        ),
+        liveKeysIn(agentSectionEntry.sectionId, sections),
+      ) ?? sql`false`,
+    pins: liveKeysIn(
+      repositoryPin.repository,
+      moved.keys(repositoryPinSync, repositoryPin.repository),
+    ),
+  };
+}
+
+export const sidebarRead = bindLiveRead(SIDEBAR_READ, {
+  reads: [
+    taskSectionSync,
+    taskSectionEntrySync,
+    agentSectionEntrySync,
+    repositoryPinSync,
+    taskSync,
+    agentSync,
+    ...TASK_ADMISSION_TABLES,
+  ],
+  topics: ({ userId }) => [[TOPIC.ACCOUNT, userId]],
+  statements: ({ userId }) => sidebarStatements(userId),
+  delta: {
+    whole: TASK_ADMISSION_TABLES,
+    anyTopic: [],
+    own: {
+      sections: taskSectionSync,
+      entries: { table: taskSectionEntrySync, column: taskSectionEntry.taskId },
+      agentEntries: { table: agentSectionEntrySync, column: agentSectionEntry.agentId },
+      pins: { table: repositoryPinSync, column: repositoryPin.repository },
+    },
+    statements: ({ userId }, moved) => sidebarStatements(userId, movedSidebar(moved)),
+  },
 });

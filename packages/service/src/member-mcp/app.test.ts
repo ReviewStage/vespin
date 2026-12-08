@@ -14,6 +14,7 @@ import {
   startDescriptionCommentThread,
 } from "@repo/database/models/description-comments";
 import { listRevisions } from "@repo/database/models/description-revisions";
+import { completeLaterItem } from "@repo/database/models/later-items";
 import { listMemories, rememberMemory } from "@repo/database/models/memory-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { listTaskSections, writeTaskSections } from "@repo/database/models/task-section-store";
@@ -37,6 +38,7 @@ import {
 } from "@repo/features/description-comment-wire";
 import { NOTE_KIND } from "@repo/features/description-notes";
 import { INBOX_REPLY } from "@repo/features/inbox-wire";
+import { LATER_FILTER } from "@repo/features/later-model";
 import { PULL_REQUEST_ACTION } from "@repo/features/pull-request-write-wire";
 import { TASK_SECTION_WRITE } from "@repo/features/task-section-wire";
 import { TASK_STATUS } from "@repo/features/task-wire";
@@ -44,6 +46,7 @@ import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { DateTime, Effect, Option, Predicate, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { recordMemberDescriptionNotes } from "../agents/coder-host/description-edit.js";
+import { NEW_MEMORY } from "../agents/memory-tools.js";
 import { DESKTOP_OAUTH_CLIENT } from "../auth/oauth-clients.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { readInboxItem } from "../inbox/inbox-store.js";
@@ -295,6 +298,18 @@ it.effect(
             MEMBER_MCP_TOOL.REMIND_THREAD,
             { threadId: rows.strangerItem, at: "2030-01-07T09:00-08:00" },
           ],
+          [
+            MEMBER_MCP_TOOL.REMIND_MESSAGE,
+            {
+              threadId: rows.strangerItem,
+              messageId: openAskOf(strangerAsk),
+              at: "2030-01-07T09:00-08:00",
+            },
+          ],
+          [
+            MEMBER_MCP_TOOL.SAVE_MESSAGE,
+            { threadId: rows.strangerItem, messageId: openAskOf(strangerAsk), saved: true },
+          ],
           [MEMBER_MCP_TOOL.START_THREAD, { agentId: rows.strangerAgent, text: "Approve it." }],
           [
             MEMBER_MCP_TOOL.AGENT_PULL_REQUEST_ACTION,
@@ -317,7 +332,51 @@ it.effect(
         ([name, args]) => call(name, args),
       );
 
+      const ownAsk = yield* readInboxItem(member.userId, rows.ownItem).pipe(
+        Effect.map((stored) => openAskOf(Option.getOrThrow(stored).item)),
+        Effect.provide(services),
+      );
+
+      const ownMessage = { threadId: rows.ownItem, messageId: ownAsk };
+      const at = "2030-01-07T09:00-08:00";
+
+      const later = (asked: ToolArguments = {}) =>
+        Effect.map(call(MEMBER_MCP_TOOL.LIST_LATER, asked), ({ text }) => JSON.parse(text));
+
+      yield* call(MEMBER_MCP_TOOL.REMIND_MESSAGE, { ...ownMessage, at });
+      yield* call(MEMBER_MCP_TOOL.SAVE_MESSAGE, { ...ownMessage, saved: true });
+      const reminded = yield* later();
+      yield* completeLaterItem(member.userId, reminded.items[0].id).pipe(Effect.provide(services));
+      yield* call(MEMBER_MCP_TOOL.REMIND_MESSAGE, { ...ownMessage, at: null });
+      const ended = yield* later({ filter: LATER_FILTER.COMPLETED });
+      yield* call(MEMBER_MCP_TOOL.SAVE_MESSAGE, { ...ownMessage, saved: false });
+      const unsaved = yield* later();
+
       yield* Effect.promise(() => client.close());
+
+      assert.deepEqual(
+        reminded.items.map((item: { remindAt: string; subject: { messageId: string } }) => [
+          item.remindAt,
+          item.subject.messageId,
+        ]),
+        [[new Date(at).toISOString(), ownAsk]],
+        "saving a reminded message keeps its reminder",
+      );
+      assert.deepEqual(reminded.items[0].subject.threadId, rows.ownItem);
+      assert.equal(
+        reminded.items[0].subject.agentId,
+        undefined,
+        "a thread message names its thread alone",
+      );
+      assert.deepEqual(
+        ended.items.map((item: { remindAt: string | null; standing: string }) => [
+          item.remindAt,
+          item.standing,
+        ]),
+        [[null, LATER_FILTER.COMPLETED]],
+        "ending a completed item's reminder keeps it completed",
+      );
+      assert.deepEqual(unsaved.items, []);
 
       assert.equal(unnamed.refused, true);
       assert.ok(
@@ -506,7 +565,7 @@ it.effect(
           [MEMBER_MCP_TOOL.REPLY_TO_COMMENT, { taskId, thread: threadId, words: "Planted." }],
           [MEMBER_MCP_TOOL.UPDATE_COMMENT, { taskId, thread: threadId, resolved: true }],
           [MEMBER_MCP_TOOL.SEARCH_MEMORY, { workspace, query: "planted" }],
-          [MEMBER_MCP_TOOL.SAVE_MEMORY, { workspace, text: "Planted." }],
+          [MEMBER_MCP_TOOL.SAVE_MEMORY, { workspace, text: "Planted.", replaces: NEW_MEMORY.NEW }],
           [
             MEMBER_MCP_TOOL.SAVE_MEMORY,
             { workspace: `workspace-${rows.own}`, text: "Planted.", replaces: memoryId },

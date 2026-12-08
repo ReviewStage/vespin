@@ -289,15 +289,30 @@ const findTaskPageVersion = SqlSchema.findOneOption({
     ),
 });
 
-const findThreadTask = SqlSchema.findOneOption({
+const findThreadOpener = SqlSchema.findOneOption({
   Request: Schema.Struct({ threadId: Schema.String }),
-  Result: Schema.Struct({ taskId: Schema.String }),
+  Result: Schema.Struct({
+    taskId: Schema.String,
+    clientKey: Schema.NullOr(Schema.String),
+    actor: descriptionCommentActorSchema,
+    userId: Schema.NullOr(Schema.String),
+    agentId: Schema.NullOr(Schema.String),
+  }),
   execute: ({ threadId }) =>
     Database.use((db) =>
       db
-        .select({ taskId: descriptionCommentThread.taskId })
+        .select({
+          taskId: descriptionCommentThread.taskId,
+          clientKey: descriptionComment.clientKey,
+          actor: descriptionComment.actor,
+          userId: descriptionComment.userId,
+          agentId: descriptionComment.agentId,
+        })
         .from(descriptionCommentThread)
-        .where(eq(descriptionCommentThread.id, threadId)),
+        .innerJoin(descriptionComment, eq(descriptionComment.threadId, descriptionCommentThread.id))
+        .where(eq(descriptionCommentThread.id, threadId))
+        .orderBy(asc(descriptionComment.seq))
+        .limit(1),
     ),
 });
 
@@ -692,7 +707,10 @@ function refused(refusal: DescriptionCommentRefusal): DescriptionCommentOutcome 
   return { status: DESCRIPTION_COMMENT_OUTCOME.DONE, answer: { refused: refusal } };
 }
 
-function writtenBy(row: EntryRow, writer: DescriptionCommentWriterRef): boolean {
+function writtenBy(
+  row: Pick<EntryRow, "actor" | "userId" | "agentId">,
+  writer: DescriptionCommentWriterRef,
+): boolean {
   if (row.actor !== writer.actor) return false;
 
   if (writer.actor === DESCRIPTION_COMMENT_ACTOR.AGENT) return row.agentId === writer.agentId;
@@ -820,16 +838,21 @@ export function startDescriptionCommentThread(
       const locked = yield* lockOpenDescriptionText({ userId: writer.userId, taskId });
 
       if (Option.isNone(locked)) return { status: DESCRIPTION_COMMENT_OUTCOME.NO_TASK } as const;
-      const taken = yield* findKeyedThread({ taskId, clientKey: request.clientKey });
+      const keyed = yield* findKeyedThread({ taskId, clientKey: request.clientKey });
+      const threadId = Option.isSome(keyed) ? keyed.value.threadId : request.id;
 
-      if (Option.isSome(taken)) return yield* answeredAgain(taskId, taken.value.threadId);
-
-      if (request.id !== undefined) {
-        const held = yield* findThreadTask({ threadId: request.id });
+      if (threadId !== undefined) {
+        const held = yield* findThreadOpener({ threadId });
 
         if (Option.isSome(held)) {
-          return held.value.taskId === taskId
-            ? yield* answeredAgain(taskId, request.id)
+          const own =
+            held.value.taskId === taskId &&
+            writtenBy(held.value, writer) &&
+            (Option.isNone(keyed) || held.value.clientKey === request.clientKey) &&
+            (request.id === undefined || request.id === threadId);
+
+          return own
+            ? yield* answeredAgain(taskId, threadId)
             : ({ status: DESCRIPTION_COMMENT_OUTCOME.ID_TAKEN } as const);
         }
       }

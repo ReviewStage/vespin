@@ -1,3 +1,4 @@
+import { repositoryParts } from "@repo/wire";
 import { type ComputerApps, computerAppNamed } from "./agent-parts.js";
 import { fileName } from "./code-ref-words.js";
 import {
@@ -10,10 +11,11 @@ import {
 import { descriptionSections } from "./description-sections.js";
 import type { MachineAllowedAppsAnswer } from "./host-wire.js";
 import { INTEGRATION_PROVIDER, type IntegrationProvider } from "./integration-wire.js";
-import { LINK_DESTINATION, linkOf, linkTarget } from "./link-grammar.js";
+import { GITHUB_ORIGIN, LINK_DESTINATION, linkOf, linkTarget } from "./link-grammar.js";
 import { machineName, THIS_MAC, type ThisMac } from "./machine-name.js";
 import { MENTION_BROWSE, MENTION_FROM, narrowingQuery, typedMentionKind } from "./mention-kind.js";
 import {
+  decodeMention,
   encodeMention,
   isMentionableTool,
   MENTION_KIND,
@@ -21,6 +23,7 @@ import {
   type MentionPlace,
   sectionAnchors,
 } from "./mention-link.js";
+import { PAGE_OWNER, type PagePlace } from "./page-wire.js";
 import { LOOSE_FROM, type SearchSubject, searchHit } from "./search-score.js";
 import { searchTokens } from "./search-tokens.js";
 import { skillWord } from "./skill-word.js";
@@ -419,27 +422,100 @@ export interface RepositoryPath {
 export function pathCandidates(
   paths: readonly RepositoryPath[],
   place: MentionPlace,
+  within?: string,
 ): readonly MentionCandidate[] {
   if (place.repository === null) return [];
 
   return paths.map(({ path, folder }): MentionCandidate => {
     const name = fileName(path);
+    const shown = within === undefined ? path : `${within}/${path}`;
 
     const mention: Mention = folder
       ? { kind: MENTION_KIND.FOLDER, path }
       : { kind: MENTION_KIND.FILE, path };
 
     return {
-      id: path,
+      id: shown,
       kind: folder ? MENTION_OFFER_KIND.FOLDER : MENTION_OFFER_KIND.FILE,
       name: folder ? `${name}/` : name,
-      detail: path.slice(0, -name.length - 1) || undefined,
-      terms: [path],
-      walk: folder ? narrowingQuery(MENTION_FROM.FILES, `${path}/`) : undefined,
+      detail: shown.slice(0, -name.length - 1) || undefined,
+      terms: [shown],
+      walk: folder ? narrowingQuery(MENTION_FROM.FILES, `${shown}/`) : undefined,
       target: encodeMention(mention, place),
       mention,
     };
   });
+}
+
+export interface RepositoryPaths {
+  readonly repository: string;
+  readonly paths: readonly RepositoryPath[];
+}
+
+function repositoryFolder(
+  id: string,
+  address: string,
+  name: string,
+  detail?: string,
+): MentionCandidate {
+  const target = `${GITHUB_ORIGIN}/${address}`;
+
+  return {
+    id,
+    kind: MENTION_OFFER_KIND.FOLDER,
+    name: `${name}/`,
+    detail,
+    terms: [id],
+    walk: narrowingQuery(MENTION_FROM.FILES, `${id}/`),
+    target,
+    mention: decodeMention(target, null),
+  };
+}
+
+function ownerFolder(owner: string): MentionCandidate {
+  return { ...repositoryFolder(owner, owner, owner), target: "", mention: undefined };
+}
+
+function rootFolders(
+  repositories: readonly RepositoryPaths[],
+  qualified: boolean,
+): readonly MentionCandidate[] {
+  const folders = repositories.map(({ repository }) => {
+    const { owner, repo } = repositoryParts(repository);
+
+    return qualified
+      ? repositoryFolder(repository, repository, repo, owner)
+      : repositoryFolder(repo, repository, repo);
+  });
+
+  if (!qualified) return folders;
+  const owners = new Set(repositories.map(({ repository }) => repositoryParts(repository).owner));
+
+  return [...[...owners].map(ownerFolder), ...folders];
+}
+
+export function repositoriesPathCandidates(
+  repositories: readonly RepositoryPaths[],
+  workspace: string,
+): readonly MentionCandidate[] {
+  const [only] = repositories;
+
+  if (repositories.length === 1 && only !== undefined) {
+    return pathCandidates(only.paths, { workspace, repository: only.repository });
+  }
+
+  const names = repositories.map(({ repository }) => repositoryParts(repository).repo);
+  const qualified = new Set(names).size < names.length;
+
+  const files = repositories.flatMap(({ repository, paths }) =>
+    pathCandidates(
+      paths,
+      { workspace, repository },
+      qualified ? repository : repositoryParts(repository).repo,
+    ),
+  );
+
+  return [...rootFolders(repositories, qualified), ...files];
 }
 
 interface PathsFound<Row> {
@@ -581,6 +657,61 @@ export function personCandidate(
   };
 }
 
+export interface PlacedPage<Page> {
+  readonly page: Page;
+  readonly place: PagePlace;
+  readonly where: string | undefined;
+}
+
+type HeldPages<Page> = Readonly<Record<string, { readonly rows?: readonly Page[] | undefined }>>;
+
+export interface HeldPagePool<Page> {
+  readonly [PAGE_OWNER.TASK]: HeldPages<Page>;
+  readonly [PAGE_OWNER.AGENT]: HeldPages<Page>;
+}
+
+function placedIn<Page>(
+  held: HeldPages<Page>,
+  placeOf: (id: string) => PagePlace,
+  own: string | undefined,
+  whereOf: (place: PagePlace) => string | undefined,
+): readonly PlacedPage<Page>[] {
+  return Object.entries(held).flatMap(([id, read]) => {
+    const place = placeOf(id);
+    const where = id === own ? undefined : whereOf(place);
+
+    if (id !== own && where === undefined) return [];
+
+    return (read.rows ?? []).map((page) => ({ page, place, where }));
+  });
+}
+
+export interface PlacedPages<Page> {
+  readonly here: readonly PlacedPage<Page>[];
+  readonly elsewhere: readonly PlacedPage<Page>[];
+}
+
+export function placedPages<Page extends { readonly at: number }>(
+  pool: HeldPagePool<Page>,
+  own: PagePlace | undefined,
+  whereOf: (place: PagePlace) => string | undefined,
+): PlacedPages<Page> {
+  const ownTask = own !== undefined && "taskId" in own ? own.taskId : undefined;
+  const ownAgent = own !== undefined && "agentId" in own ? own.agentId : undefined;
+
+  const placed = [
+    ...placedIn(pool[PAGE_OWNER.TASK], (taskId) => ({ taskId }), ownTask, whereOf),
+    ...placedIn(pool[PAGE_OWNER.AGENT], (agentId) => ({ agentId }), ownAgent, whereOf),
+  ];
+
+  return {
+    here: placed.filter((each) => each.where === undefined),
+    elsewhere: placed
+      .filter((each) => each.where !== undefined)
+      .sort((a, b) => b.page.at - a.page.at),
+  };
+}
+
 export function pageCandidate(
   page: {
     readonly id: string;
@@ -588,17 +719,19 @@ export function pageCandidate(
     readonly version: number;
     readonly at: number;
   },
-  taskId: string,
+  { place, where }: Omit<PlacedPage<unknown>, "page">,
   now: number,
   workspace: string,
 ): MentionCandidate {
-  const mention: Mention = { kind: MENTION_KIND.PAGE, taskId, pageId: page.id };
+  const mention: Mention = { ...place, kind: MENTION_KIND.PAGE, pageId: page.id };
 
   return {
     id: page.id,
     kind: MENTION_OFFER_KIND.PAGE,
     name: page.title,
-    detail: page.version > 1 ? MENTION_DETAIL.VERSION(page.version) : sinceText(page.at, now),
+    detail:
+      where ?? (page.version > 1 ? MENTION_DETAIL.VERSION(page.version) : sinceText(page.at, now)),
+    terms: where === undefined ? undefined : [where],
     target: encodeMention(mention, { workspace, repository: null }),
     mention,
   };
@@ -1067,7 +1200,12 @@ function fileRows<Row extends MentionCandidate>(
     folder === undefined
       ? []
       : paths.rows
-          .filter((row) => row.kind === MENTION_OFFER_KIND.FOLDER && row.id === folder)
+          .filter(
+            (row) =>
+              row.kind === MENTION_OFFER_KIND.FOLDER &&
+              row.id === folder &&
+              row.mention !== undefined,
+          )
           .map((row) => ({ ...row, walk: undefined }));
 
   return [...itself, ...entries].slice(0, PER_KIND);

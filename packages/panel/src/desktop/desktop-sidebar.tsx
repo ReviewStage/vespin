@@ -664,7 +664,6 @@ function SidebarColumn({
   const lists = useSidebarAgents({
     tasks,
     folds,
-    staged: sidebar.staged,
     sectionsShown,
     chief,
     onOpen: openAgent,

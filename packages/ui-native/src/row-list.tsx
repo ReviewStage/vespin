@@ -109,6 +109,7 @@ import { Text } from "./text.js";
 import { type BrandColors, toneColor, useColors } from "./tokens/colors.js";
 import {
   GLYPH_GAP,
+  LAYOUT_SIZE,
   LEAD_COLUMN,
   type LeadColumn,
   MARK_SIZE,
@@ -147,19 +148,19 @@ export type SectionLook = (typeof SECTION_LOOK)[keyof typeof SECTION_LOOK];
 const HEADER_VERTICAL = {
   [SECTION_LOOK.CAPTION]: SPACE_OFF_GRID.S2_5,
   [SECTION_LOOK.GROUP]: ROW_INSET.VERTICAL,
-  [SECTION_LOOK.HOME]: SPACE.S3,
+  [SECTION_LOOK.HOME]: 0,
 } as const satisfies Record<SectionLook, number>;
 
 const HEADER_GAP = {
   [SECTION_LOOK.CAPTION]: { lead: SPACE_OFF_GRID.S2_5, parts: GLYPH_GAP.REGULAR },
   [SECTION_LOOK.GROUP]: { lead: SPACE_OFF_GRID.S2_5, parts: GLYPH_GAP.REGULAR },
-  [SECTION_LOOK.HOME]: { lead: ROW_HEAD_LOOK.AGENTS.gap, parts: SPACE.S2 },
+  [SECTION_LOOK.HOME]: { lead: ROW_HEAD_LOOK.AGENTS.gap, parts: GLYPH_GAP.REGULAR },
 } as const satisfies Record<SectionLook, { readonly lead: number; readonly parts: number }>;
 
 const HEADER_TYPE = {
   [SECTION_LOOK.CAPTION]: { style: TYPE_ROLE.GROUP_HEADER, weight: "medium" },
   [SECTION_LOOK.GROUP]: { style: TYPE_ROLE.SECTION_HEAD, weight: "bold" },
-  [SECTION_LOOK.HOME]: { style: TYPE_ROLE.HOME_HEAD, weight: "semibold" },
+  [SECTION_LOOK.HOME]: { style: TYPE_ROLE.SECTION_HEAD, weight: "bold" },
 } as const satisfies Record<
   SectionLook,
   { readonly style: TypeRole; readonly weight: "medium" | "semibold" | "bold" }
@@ -920,17 +921,43 @@ function SectionWordsButton({ more }: { readonly more: SectionWordsAct }) {
   );
 }
 
+export interface SectionFold {
+  readonly folded: boolean;
+  readonly onFold: (folded: boolean) => void;
+}
+
 export function SectionHeadRow({
   title,
   count,
+  fold,
   children,
 }: {
   readonly title: string;
   readonly count?: number | undefined;
+  readonly fold?: SectionFold | undefined;
   readonly children?: ReactNode;
 }) {
   const inset = useRowInset();
   const shown = count === 0 ? undefined : count;
+
+  const head = (
+    <GroupHeader
+      title={title}
+      count={shown}
+      progress={undefined}
+      mark={undefined}
+      glyph={undefined}
+      glyphColor={undefined}
+      emoji={undefined}
+      repository={undefined}
+      owner={undefined}
+      leadColumn={undefined}
+      look={SECTION_LOOK.CAPTION}
+      sidebar={false}
+      folded={fold?.folded}
+      endRoom={false}
+    />
+  );
 
   return (
     <VStack
@@ -953,22 +980,22 @@ export function SectionHeadRow({
           frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
         ]}
       >
-        <GroupHeader
-          title={title}
-          count={shown}
-          progress={undefined}
-          mark={undefined}
-          glyph={undefined}
-          glyphColor={undefined}
-          emoji={undefined}
-          repository={undefined}
-          owner={undefined}
-          leadColumn={undefined}
-          look={SECTION_LOOK.CAPTION}
-          sidebar={false}
-          folded={undefined}
-          endRoom={false}
-        />
+        {fold === undefined ? (
+          head
+        ) : (
+          <Button
+            onPress={() => fold.onFold(!fold.folded)}
+            modifiers={[
+              buttonStyle("plain"),
+              accessibilityAddTraits(["isHeader"]),
+              accessibilityLabel(`${title}${shown === undefined ? "" : `, ${shown}`}`),
+              accessibilityValue(fold.folded ? FOLD_HEARD.SHUT : FOLD_HEARD.OPEN),
+              accessibilityHint(FOLD_HINT),
+            ]}
+          >
+            {head}
+          </Button>
+        )}
       </HStack>
       {children}
     </VStack>
@@ -1159,10 +1186,17 @@ export function ListSection({
     header === undefined || !plainList || sectionLook !== SECTION_LOOK.HOME ? undefined : (
       <VStack
         spacing={0}
-        modifiers={[edges, listRowBackground("clear"), listRowSeparator("hidden")]}
+        modifiers={[
+          edges,
+          padding({ top: parted ? LAYOUT_SIZE.SECTION_PART.UNDER_ROW : 0 }),
+          listRowBackground("clear"),
+          listRowSeparator("hidden"),
+        ]}
       >
         {parted ? <Divider modifiers={[overlay({ color: colors.CHIP_EDGE })]} /> : null}
-        <HStack modifiers={padded}>{header}</HStack>
+        <HStack modifiers={[frame({ minHeight: LAYOUT_SIZE.SECTION_PART.HEAD_HEIGHT }), ...padded]}>
+          {header}
+        </HStack>
       </VStack>
     );
 

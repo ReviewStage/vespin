@@ -1,5 +1,4 @@
-import { agentAtWork } from "./agent-status.js";
-import { type AgentSummary, type ListedAgent, PULL_REQUEST_STATE } from "./agent-wire.js";
+import type { AgentSummary, ListedAgent } from "./agent-wire.js";
 import { type ManagedAgent, managerOfAgent } from "./manager-of-agent.js";
 import { inPinOrder, type PinPlace } from "./pin-order.js";
 import { agentLastMovedAt } from "./task-agents-model.js";
@@ -23,11 +22,6 @@ export const SIDEBAR_AGENT_HEAD = {
 } as const;
 
 export const OTHER_AGENTS_FOLD = "other-agents";
-
-export const OPEN_PULL_REQUEST_STATES: ReadonlySet<string> = new Set([
-  PULL_REQUEST_STATE.OPEN,
-  PULL_REQUEST_STATE.DRAFT,
-]);
 
 export type GroupedAgent = ManagedAgent &
   Pick<
@@ -97,13 +91,6 @@ export function groupedTasksOf(
   );
 }
 
-export interface AgentHolds {
-  readonly unread: (agent: GroupedAgent) => boolean;
-  readonly waiting: ReadonlySet<string>;
-  readonly pullRequestOpen: ReadonlySet<string>;
-  readonly shown: string | undefined;
-}
-
 export interface SidebarAgentGroups<Agent> {
   readonly byManager: ReadonlyMap<string, readonly Agent[]>;
   readonly other: readonly Agent[];
@@ -126,35 +113,21 @@ function agentIsReaders(
   return (assignee ?? agent.startedBy)?.userId === readerId;
 }
 
-function agentStandsOpen(agent: GroupedAgent, holds: AgentHolds): boolean {
-  if (agent.archivedAt !== undefined) return false;
-
-  return (
-    agentAtWork(agent.status) ||
-    (agent.pendingApprovals?.length ?? 0) > 0 ||
-    holds.waiting.has(agent.id) ||
-    holds.pullRequestOpen.has(agent.id) ||
-    holds.shown === agent.id ||
-    holds.unread(agent)
-  );
-}
-
 export function sidebarAgentGroups<Agent extends GroupedAgent>(input: {
   readonly agents: readonly Agent[];
   readonly managerIds: ReadonlySet<string>;
   readonly taskById: ReadonlyMap<string, GroupedTask>;
   readonly readerId: string | undefined;
-  readonly holds: AgentHolds;
   readonly apart: ReadonlySet<string>;
 }): SidebarAgentGroups<Agent> {
-  const { managerIds, taskById, readerId, holds, apart } = input;
+  const { managerIds, taskById, readerId, apart } = input;
   const byManager = new Map<string, Agent[]>();
   const other: Agent[] = [];
 
   for (const agent of input.agents) {
     if (isManager(agent) || apart.has(agent.id)) continue;
 
-    if (!agentIsReaders(agent, taskById, readerId) || !agentStandsOpen(agent, holds)) continue;
+    if (agent.archivedAt !== undefined || !agentIsReaders(agent, taskById, readerId)) continue;
     const managerId = managerOfAgent(agent, taskById, managerIds);
 
     if (managerId === undefined || !managerIds.has(managerId)) {
@@ -215,7 +188,6 @@ export function sidebarAgentList(input: {
   readonly sort: ManagerSort;
   readonly taskById: ReadonlyMap<string, GroupedTask>;
   readonly readerId: string | undefined;
-  readonly holds: AgentHolds;
 }): SidebarAgentList {
   const { agents, chief } = input;
   const byId = new Map(agents.map((agent) => [agent.id, agent]));
@@ -247,7 +219,6 @@ export function sidebarAgentList(input: {
     managerIds,
     taskById: input.taskById,
     readerId: input.readerId,
-    holds: input.holds,
     apart,
   });
 

@@ -287,7 +287,7 @@
 }
 
 @container side-panel (width < 480px) {
-  .page-view-versions[data-beside="true"] {
+  .page-view-versions {
     display: none;
   }
 }
@@ -1224,7 +1224,15 @@ summary button[data-tool-agent-ref]:focus-visible {
   justify-content: flex-start;
 }
 
+.manager-thread-log {
+  display: flex;
+  min-height: 100%;
+  flex-direction: column;
+}
+
 .manager-thread-ask:not(:empty) {
+  margin-block-start: auto;
+  margin-inline: calc(-1 * var(--content-inset));
   padding-block-start: var(--ui-block-gap);
 }
 

@@ -6,7 +6,12 @@ import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-gram
 import type { NewLineMark } from "@repo/features/new-line-model";
 import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
 import { FILL_ELEMENT, Fill, TOOLBAR_CORNERS, TOOLBAR_INSET, Toolbar } from "@repo/ui";
-import { STRIP_TAB_KIND, type StripTab, type ThreadStripTab } from "@repo/ui/tab-strip-model";
+import {
+  STRIP_TAB_KIND,
+  type StripTab,
+  type ThreadStripTab,
+  threadTab,
+} from "@repo/ui/tab-strip-model";
 import { Predicate } from "effect";
 import { memo, useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
@@ -24,6 +29,7 @@ import {
 import type { InboxNewThread, InboxPaneDoors } from "../tasks/inbox-pane.js";
 import { sameEntries, sameFields, sameSet, useKept } from "../tasks/kept-draws.js";
 import type { ThreadOpening } from "../tasks/manager-chat-tab.js";
+import { type OpenedThread, ThreadDoorsProvider } from "../tasks/manager-chat-threads.js";
 import { COLUMN, pressTab, TAB_PRESS } from "../tasks/tab-press.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
 import { useInboxListing } from "../tasks/use-inbox-listing.js";
@@ -133,17 +139,33 @@ const DrawnInbox = memo(function DrawnInbox({
     pressing.current = { sidePanel, mainTabs: tasks.mainTabs, onKeys: setFocus };
   });
 
-  const viewThread = useCallback(({ tab, unread, mark }: ViewedThread) => {
-    if (tab.kind === STRIP_TAB_KIND.INBOX_THREAD) openedUnread.current.set(tab.inboxThread, unread);
-
-    if (tab.kind === STRIP_TAB_KIND.THREAD && mark !== undefined) {
-      const byRoot = openedMarks.current.get(tab.manager) ?? new Map<string, NewLineMark>();
-      byRoot.set(tab.thread, mark);
-      openedMarks.current.set(tab.manager, byRoot);
-    }
-
+  const viewThread = useCallback(({ tab, unread }: ViewedThread) => {
+    openedUnread.current.set(tab.inboxThread, unread);
     pressTab(pressing.current, { kind: TAB_PRESS.PANEL, tab });
   }, []);
+
+  const openManagerThread = useCallback(({ agentId, root, mark }: OpenedThread) => {
+    if (mark !== undefined) {
+      const byRoot = openedMarks.current.get(agentId) ?? new Map<string, NewLineMark>();
+      byRoot.set(root, mark);
+      openedMarks.current.set(agentId, byRoot);
+    }
+
+    pressTab(pressing.current, { kind: TAB_PRESS.PANEL, tab: threadTab(root, agentId) });
+  }, []);
+
+  const shownThread =
+    sidePanel.open &&
+    sidePanel.tab !== undefined &&
+    !Predicate.isString(sidePanel.tab) &&
+    sidePanel.tab.kind === STRIP_TAB_KIND.THREAD
+      ? sidePanel.tab.thread
+      : undefined;
+
+  const threadDoors = useMemo(
+    () => ({ open: shownThread, onOpen: openManagerThread }),
+    [shownThread, openManagerThread],
+  );
 
   const openingOf = (tab: ThreadStripTab): ThreadOpening | undefined => {
     const byRoot = openedMarks.current.get(tab.manager);
@@ -159,24 +181,18 @@ const DrawnInbox = memo(function DrawnInbox({
     else tasks.onShowAgent(target.task, target.agent);
   };
 
-  const head = (actions: React.ReactNode) =>
-    phone ? (
-      <PhoneHead
-        place="inbox"
-        start={phoneStart}
-        title={INBOX_TITLE}
-        titleReplayUnmasked
-        end={actions}
-        corners={TOOLBAR_CORNERS.FIT}
-      />
-    ) : (
-      <Toolbar
-        title={INBOX_TITLE}
-        titleReplayUnmasked
-        actions={actions}
-        end={TOOLBAR_INSET.COLUMN}
-      />
-    );
+  const head = phone ? (
+    <PhoneHead
+      place="inbox"
+      start={phoneStart}
+      title={INBOX_TITLE}
+      titleReplayUnmasked
+      end={null}
+      corners={TOOLBAR_CORNERS.FIT}
+    />
+  ) : (
+    <Toolbar title={INBOX_TITLE} titleReplayUnmasked end={TOOLBAR_INSET.COLUMN} />
+  );
 
   return (
     <LinkWorkspaceProvider value={tasks.workspace?.slug ?? tasks.workspace?.id}>
@@ -194,24 +210,25 @@ const DrawnInbox = memo(function DrawnInbox({
               hidden={sidePanel.fullScreen}
             >
               <Fill as={FILL_ELEMENT.SECTION} aria-label={INBOX_TITLE}>
-                <InboxFeed
-                  tasks={tasks}
-                  agents={named}
-                  groups={shownGroups}
-                  whole={shownWhole}
-                  marks={marks}
-                  reading={reading}
-                  failed={failed}
-                  onRetry={onRetry}
-                  shown={tasks.shown}
-                  workspaceId={tasks.workspace?.id}
-                  focus={chosen?.item.id}
-                  head={head}
-                  phone={phone}
-                  onViewThread={viewThread}
-                  keysAside={sideFocused}
-                  onFeedKeys={feedKeys}
-                />
+                <ThreadDoorsProvider value={threadDoors}>
+                  <InboxFeed
+                    tasks={tasks}
+                    agents={named}
+                    groups={shownGroups}
+                    whole={shownWhole}
+                    marks={marks}
+                    reading={reading}
+                    failed={failed}
+                    onRetry={onRetry}
+                    shown={tasks.shown}
+                    workspaceId={tasks.workspace?.id}
+                    focus={chosen?.item.id}
+                    head={head}
+                    onViewThread={viewThread}
+                    keysAside={sideFocused}
+                    onFeedKeys={feedKeys}
+                  />
+                </ThreadDoorsProvider>
               </Fill>
             </PageFind>
             {drawing.panel !== undefined || sidePanel.toggleAsked ? (

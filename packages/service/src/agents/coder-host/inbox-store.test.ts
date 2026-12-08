@@ -6,12 +6,14 @@ import { Database } from "@repo/database/core/query";
 import { createAgent } from "@repo/database/models/agent-store";
 import type { AttachmentBody } from "@repo/database/models/attachment-body";
 import { createAutomation } from "@repo/database/models/automation-store";
+import { listLaterItems } from "@repo/database/models/later-items";
 import { createTask, updateTask } from "@repo/database/models/task-store";
 import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { task as taskTable } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
+import { SyncListener } from "@repo/database/sync/listener";
 import {
   getTestDB,
   joinWorkspace,
@@ -87,6 +89,7 @@ import { accountInboxRead } from "../../live/reads/account-inbox.js";
 import { inboxItemsRead } from "../../live/reads/inbox-items.js";
 import { agentInboxRead, taskInboxRead } from "../../live/reads/scope-inbox.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
+import { changesSent, wakes } from "../../testing/sync-wakes.js";
 import { accountInboxPast } from "./inbox-page.js";
 
 const openUser = Effect.gen(function* () {
@@ -617,6 +620,86 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
       assert.equal(yield* inboxWaitingCount(reader, now), 2, "the service's count");
       assert.equal(counted, 2, "the reader's count");
     }),
+  );
+
+  it.effect(
+    "a reminder set the old way lands on the message it names, else the open ask, else the first message, reads back as the thread's earliest, and ending one keeps its message saved, completed where it was let go when due",
+    () =>
+      Effect.gen(function* () {
+        const agent = yield* openAgent;
+        const reader = agent.userId;
+        const notice = { title: "Deploy finished", body: "The deploy to staging finished." };
+        yield* post(agent, { ...notice, key: "asked" });
+        const asked = yield* post(agent, { ...SETTINGS, key: "asked" });
+        const plain = yield* post(agent, { ...notice, key: "plain" });
+        const now = yield* Clock.currentTimeMillis;
+        const [soon, later] = [now + 60 * 60_000, now + 2 * 60 * 60_000];
+
+        const threadOf = (itemId: string) =>
+          Effect.map(readInboxItem(reader, itemId), (read) => Option.getOrThrow(read).item);
+
+        const askedItem = yield* threadOf(asked.id);
+        const ask = openAskOf(askedItem);
+        const first = askedItem.thread?.find((message) => message.id !== ask)?.id ?? "";
+        const plainFirst = (yield* threadOf(plain.id)).thread?.[0]?.id ?? "";
+
+        const remindedOn = (itemId: string) =>
+          Effect.map(readInboxItem(reader, itemId), (read) => {
+            const { item } = Option.getOrThrow(read);
+
+            return [item.remindAt, item.remindMessageId];
+          });
+
+        const landed = Effect.map(listLaterItems(reader), (items) =>
+          items
+            .map((each) => [
+              each.messageId,
+              each.remindAt?.getTime() ?? null,
+              each.completedAt !== null,
+            ])
+            .toSorted(),
+        );
+
+        const listening = yield* (yield* SyncListener).listen;
+        yield* remindInboxItem(reader, asked.id, new Date(later));
+        const remindedHeard = yield* changesSent(listening);
+        const onAsk = yield* remindedOn(asked.id);
+        yield* remindInboxItem(reader, asked.id, new Date(soon), first);
+        const onNamed = yield* remindedOn(asked.id);
+        yield* remindInboxItem(reader, plain.id, new Date(later));
+        const standing = yield* landed;
+        yield* remindInboxItem(reader, asked.id, null);
+        yield* remindInboxItem(reader, plain.id, null, null, new Date(later));
+
+        assert.ok(
+          wakes(remindedHeard, agentInboxRead.topics({ userId: reader, id: agent.agentId })),
+          "the agent's open Inbox hears it",
+        );
+        assert.ok(
+          wakes(remindedHeard, taskInboxRead.topics({ userId: reader, id: agent.taskId ?? "" })),
+          "the task's open Inbox hears it",
+        );
+        assert.deepEqual(onAsk, [later, ask], "the open ask");
+        assert.deepEqual(onNamed, [soon, first], "the message named, in the ask's place");
+        assert.deepEqual(
+          standing,
+          [
+            [first, soon, false],
+            [ask, null, false],
+            [plainFirst, later, false],
+          ].toSorted(),
+        );
+        assert.deepEqual(yield* remindedOn(asked.id), [undefined, undefined]);
+        assert.deepEqual(yield* remindedOn(plain.id), [undefined, undefined]);
+        assert.deepEqual(
+          yield* landed,
+          [
+            [first, null, false],
+            [ask, null, false],
+            [plainFirst, null, true],
+          ].toSorted(),
+        );
+      }),
   );
 
   it.effect(

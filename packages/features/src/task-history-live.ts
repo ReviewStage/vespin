@@ -26,7 +26,7 @@ export const TASK_HISTORY_READ = liveRead({
   name: "taskHistory",
   path: HOSTED_SERVICE_PATH.LIVE_TASK_HISTORY,
   params: { id: LIVE_PARAM.ID, [LIVE_USER_QUERY]: LIVE_PARAM.USER },
-  mode: LIVE_MODE.SNAPSHOT,
+  mode: LIVE_MODE.DELTA,
   parts: {
     revisions: liveRows({
       row: EffectSchema.Struct({

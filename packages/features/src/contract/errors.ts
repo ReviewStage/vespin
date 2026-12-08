@@ -140,4 +140,5 @@ export const HOSTED_ERRORS = {
   ),
   [HOSTED_API_ERROR.PERMISSION_MODE_REFUSED]: {},
   [HOSTED_API_ERROR.ALLOWED_COMMANDS_FULL]: {},
+  [HOSTED_API_ERROR.ID_TAKEN]: {},
 } as const satisfies Record<HostedApiError, ErrorMapItem>;

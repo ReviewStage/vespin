@@ -20,6 +20,25 @@ const WORDS = {
   READ_FAILED: "Activity could not be read.",
 } as const;
 
+function AgentsCalendar({
+  answer,
+  whose,
+}: {
+  answer: BillingActivityAnswer;
+  whose: string;
+}): React.JSX.Element {
+  return (
+    <ReplayMask>
+      <ActivityCalendar
+        daily={answer.calendar.map((each) => ({ day: each.day, count: each.agentsStarted }))}
+        whose={whose}
+        measure={CALENDAR_MEASURE.AGENTS_STARTED}
+        generatedAt={answer.generatedAt}
+      />
+    </ReplayMask>
+  );
+}
+
 function CalendarSection({
   answer,
   manages,
@@ -33,14 +52,7 @@ function CalendarSection({
       caption={WORDS.CALENDAR_CAPTION}
       frame={SETTINGS_SECTION_FRAME.NONE}
     >
-      <ReplayMask>
-        <ActivityCalendar
-          daily={answer.calendar.map((each) => ({ day: each.day, count: each.agentsStarted }))}
-          whose={manages ? WORDS.WORKSPACE_WHOSE : WORDS.OWN_WHOSE}
-          measure={CALENDAR_MEASURE.AGENTS_STARTED}
-          generatedAt={answer.generatedAt}
-        />
-      </ReplayMask>
+      <AgentsCalendar answer={answer} whose={manages ? WORDS.WORKSPACE_WHOSE : WORDS.OWN_WHOSE} />
     </SettingsSection>
   );
 }
@@ -55,6 +67,37 @@ function ActivitySkeleton(): React.JSX.Element {
       <ActivityCalendarSkeleton measure={CALENDAR_MEASURE.AGENTS_STARTED} />
     </SettingsSection>
   );
+}
+
+export function MemberActivity({
+  workspaceId,
+  manages,
+  userId,
+  whose,
+}: {
+  workspaceId: string;
+  manages: boolean;
+  userId: string;
+  whose: string;
+}): React.JSX.Element {
+  const activity = useQuery(billingActivityQuery(workspaceId, undefined, manages, userId));
+
+  if (activity.data === undefined && activity.isError) {
+    return (
+      <ReadFailed
+        line={WORDS.READ_FAILED}
+        surface={FAILURE_SURFACE.WORKSPACE_BILLING_READ}
+        error={activity.error}
+        onRetry={() => void activity.refetch()}
+      />
+    );
+  }
+
+  if (activity.data === undefined) {
+    return <ActivityCalendarSkeleton measure={CALENDAR_MEASURE.AGENTS_STARTED} />;
+  }
+
+  return <AgentsCalendar answer={activity.data} whose={whose} />;
 }
 
 export function UsageActivitySection({

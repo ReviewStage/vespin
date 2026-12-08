@@ -2,6 +2,7 @@ import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { workspaceSeams } from "@repo/database/models/workspace-seams";
 import { agentImageFromDirectory } from "@repo/service/agents/coder-host/agent-image";
+import { agentSandboxLayer } from "@repo/service/agents/terminal/agent-sandbox";
 import { auth } from "@repo/service/auth/auth";
 import { authDeployment } from "@repo/service/auth/auth-deployment";
 import { resolveHostedUserId, resolveRelayUserId } from "@repo/service/auth/bearer";
@@ -12,11 +13,14 @@ import { liveProcedures } from "@repo/service/live/live-procedures";
 import { liveSocketServer, standLiveSocket } from "@repo/service/live/live-socket";
 import { standReported } from "@repo/service/observability/sentry";
 import { hostedFetch } from "@repo/service/orpc/handler";
+import { PageLinks } from "@repo/service/pages/page-links";
+import { previewUpstreams } from "@repo/service/previews/preview-app";
+import { previewSocketServer, standPreviewSocket } from "@repo/service/previews/preview-socket";
 import { relayDependencies } from "@repo/service/terminal/production";
 import { standTerminalRelay, terminalRelayServer } from "@repo/service/terminal/service";
 import { tunnelDependencies } from "@repo/service/tunnel/production";
 import { standTunnel, tunnelServer } from "@repo/service/tunnel/service";
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
 import { runWeb } from "../runtime.js";
 
 const agentImage = agentImageFromDirectory(dirname(fileURLToPath(import.meta.url)));
@@ -28,6 +32,8 @@ let standingTunnel: RelayServer | undefined;
 let standingBrowser: RelayServer | undefined;
 
 let standingLive: RelayServer | undefined;
+
+let standingPreview: RelayServer | undefined;
 
 function standTerminal(relay: RelayServer): void {
   void standReported(
@@ -111,6 +117,25 @@ function standLive(live: RelayServer): void {
   );
 }
 
+function standPreview(preview: RelayServer): void {
+  void standReported(
+    runWeb,
+    Effect.scoped(
+      Effect.gen(function* () {
+        yield* standPreviewSocket({
+          server: preview,
+          sandbox: (yield* PageLinks).sandbox,
+          upstream: yield* previewUpstreams({
+            sandbox: agentSandboxLayer.pipe(Layer.provide(agentImage)),
+          }),
+        });
+
+        return yield* Effect.never;
+      }),
+    ),
+  );
+}
+
 export function terminalFunctionServer() {
   if (standingTerminal === undefined) {
     standingTerminal = terminalRelayServer();
@@ -145,4 +170,13 @@ export function liveSocketFunctionServer() {
   }
 
   return standingLive.server;
+}
+
+export function previewSocketFunctionServer() {
+  if (standingPreview === undefined) {
+    standingPreview = previewSocketServer();
+    standPreview(standingPreview);
+  }
+
+  return standingPreview.server;
 }

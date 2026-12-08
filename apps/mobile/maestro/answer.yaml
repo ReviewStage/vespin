@@ -12,7 +12,7 @@ env:
     env:
       TAB: Inbox
 - extendedWaitUntil:
-    visible: "Inbox [1-9][0-9]*"
+    visible: "Needs you.*[1-9][0-9]*"
     timeout: 30000
 - waitForAnimationToEnd
 - runFlow:
@@ -45,7 +45,7 @@ env:
     env:
       TAB: Inbox
 - extendedWaitUntil:
-    visible: "Inbox [1-9][0-9]*"
+    visible: "Needs you.*[1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/open-item.yaml
@@ -98,7 +98,7 @@ env:
     env:
       TAB: Inbox
 - extendedWaitUntil:
-    visible: "Inbox [1-9][0-9]*"
+    visible: "Needs you.*[1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/open-item.yaml
@@ -183,7 +183,7 @@ env:
     env:
       TAB: Inbox
 - extendedWaitUntil:
-    visible: "Inbox [1-9][0-9]*"
+    visible: "Needs you.*[1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/open-item.yaml
@@ -224,9 +224,16 @@ env:
 - takeScreenshot: answer-do-pressed
 - tapOn: "Send"
 - extendedWaitUntil:
-    notVisible: "Mark done"
+    visible:
+      text: "Mark done"
+      enabled: false
     timeout: 5000
-- assertVisible: "Done"
+- assertVisible:
+    text: "Mark done"
+    selected: true
+- assertVisible:
+    text: "Couldn't do it"
+    enabled: false
 - assertVisible: ".*the provider's login.*, ticked"
 - assertVisible: ".*your registrar\\., ticked"
 - assertVisible: "Press .*Verify.* once they've spread.*, ticked"
@@ -242,7 +249,7 @@ env:
     env:
       TAB: Inbox
 - extendedWaitUntil:
-    visible: "Inbox [1-9][0-9]*"
+    visible: "Needs you.*[1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/open-item.yaml
@@ -276,7 +283,7 @@ env:
     env:
       TAB: Inbox
 - extendedWaitUntil:
-    visible: "Inbox [1-9][0-9]*"
+    visible: "Needs you.*[1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/open-item.yaml
@@ -307,7 +314,7 @@ env:
     env:
       TAB: Inbox
 - extendedWaitUntil:
-    visible: "Inbox [1-9][0-9]*"
+    visible: "Needs you.*[1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/open-item.yaml
@@ -342,7 +349,7 @@ env:
     env:
       TAB: Inbox
 - extendedWaitUntil:
-    visible: "Inbox [1-9][0-9]*"
+    visible: "Needs you.*[1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/open-item.yaml

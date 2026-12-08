@@ -1,3 +1,5 @@
+import { DAY_MS } from "@repo/runtime/vocabulary";
+import { QUEUED_WRITE_REPLAYED_FOR_MS } from "@repo/sync/replay-age";
 import { EXCESS_KEYS, isLowercaseUuid } from "@repo/wire";
 import { readEither, verbatimJsonSchema } from "@repo/wire/effect";
 import { Schema as EffectSchema, SchemaTransformation } from "effect";
@@ -57,6 +59,7 @@ export const HOSTED_API_ERROR = {
   APPROVAL_SETTLED: "approval-settled",
   PERMISSION_MODE_REFUSED: "permission-mode-refused",
   ALLOWED_COMMANDS_FULL: "allowed-commands-full",
+  ID_TAKEN: "id-taken",
 } as const;
 
 export type HostedApiError = (typeof HOSTED_API_ERROR)[keyof typeof HOSTED_API_ERROR];
@@ -64,6 +67,8 @@ export type HostedApiError = (typeof HOSTED_API_ERROR)[keyof typeof HOSTED_API_E
 export const IDEMPOTENCY_KEY = {
   HEADER: "idempotency-key",
   MAX_LENGTH: 255,
+  REPLAYED_FOR_MS: QUEUED_WRITE_REPLAYED_FOR_MS,
+  RECEIPT_KEPT_MS: Math.max(30 * DAY_MS, 4 * QUEUED_WRITE_REPLAYED_FOR_MS),
 } as const;
 
 const HOSTED_API_ERROR_NAMES = Object.values(HOSTED_API_ERROR);

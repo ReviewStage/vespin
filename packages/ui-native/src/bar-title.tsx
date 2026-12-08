@@ -8,6 +8,7 @@ import {
   managerFaceEdge,
   managerFaceFill,
   managerFaceGlyph,
+  managerGlyphInk,
 } from "./manager-face-look.js";
 import { HARNESS_MARK_ASSET } from "./mark-look.js";
 
@@ -26,6 +27,15 @@ function faceAsset({ face, harness, working }: BarFace): string | undefined {
   if (face !== undefined) return managerFaceGlyph(face) ?? managerFaceAsset(face, working);
 
   return harness === undefined ? undefined : HARNESS_MARK_ASSET[harness];
+}
+
+function glyphInk(face: ManagerFace | undefined): BarTitleMark["ink"] {
+  if (face === undefined || managerFaceGlyph(face) === undefined) return undefined;
+
+  const light = managerGlyphInk(face, false);
+  const dark = managerGlyphInk(face, true);
+
+  return light === undefined || dark === undefined ? undefined : { light, dark };
 }
 
 function emojiMark(face: ManagerFace | undefined): BarTitleMark["emoji"] {
@@ -55,7 +65,7 @@ export function StackSubtitle({
   const mark =
     face === undefined || asset === undefined
       ? undefined
-      : { title: face.title, asset, emoji: emojiMark(face.face) };
+      : { title: face.title, asset, ink: glyphInk(face.face), emoji: emojiMark(face.face) };
 
   return (
     <Host

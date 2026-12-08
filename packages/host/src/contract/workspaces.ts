@@ -1,5 +1,6 @@
 import {
   billingActivityAnswerSchema,
+  billingActivityRequestSchema,
   billingBreakdownAnswerSchema,
   billingDailyUsageAnswerSchema,
   billingMemberUsageAnswerSchema,
@@ -353,7 +354,7 @@ export const WORKSPACE_ACTS = declaredActs({
     door: ACT.READ,
   }),
   WORKSPACE_BILLING_ACTIVITY: hostAct({
-    input: billingRangeRequestSchema,
+    input: billingActivityRequestSchema,
     output: billingActivityAnswerSchema,
     refusal: "Could not read that workspace's work this month on this system.",
     panelOnly: true,

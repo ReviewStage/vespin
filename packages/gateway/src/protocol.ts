@@ -117,11 +117,13 @@ export const GATEWAY_EVENT = {
   INBOX_OLDER_CHANGED: "inboxOlder.changed",
   INBOX_FOUND_CHANGED: "inboxFound.changed",
   INBOX_STARTS_CHANGED: "inboxStarts.changed",
+  INBOX_WORDS_MOVED: "inboxWords.moved",
   ACCOUNT_PREFERENCES_CHANGED: "accountPreferences.changed",
   THIS_MAC_HOST_CHANGED: "thisMacHost.changed",
   PORT_FORWARDS_CHANGED: "portForwards.changed",
   MIRRORS_CHANGED: "mirrors.changed",
   OFFLINE_REFUSED_CHANGED: "offlineRefused.changed",
+  SYNC_APPLIED_CHANGED: "syncApplied.changed",
   MACHINE_COMMAND_ASKS_CHANGED: "macCommandAsks.changed",
   MACHINE_COMMAND_DEVICE_CHANGED: "macCommandDevice.changed",
 } as const;

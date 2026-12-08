@@ -275,6 +275,17 @@ await Promise.all([
     logLevel: "info",
   }),
   build({
+    entryPoints: [path.join(appRoot, "src/utility/kept-collections.ts")],
+    outfile: path.join(outputRoot, "kept-collections.js"),
+    bundle: true,
+    platform: "node",
+    format: "cjs",
+    target: "node22",
+    external: ["electron"],
+    sourcemap: "external",
+    logLevel: "info",
+  }),
+  build({
     entryPoints: [path.join(appRoot, "src/utility/task-code.ts")],
     outfile: path.join(outputRoot, "task-code.js"),
     bundle: true,

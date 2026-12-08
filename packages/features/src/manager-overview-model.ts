@@ -53,6 +53,7 @@ export const MANAGER_VIEW = {
   OVERVIEW: "overview",
   MESSAGES: "messages",
   INBOX: "inbox",
+  CHAT_PINS: "chat-pins",
 } as const;
 
 export type ManagerView = (typeof MANAGER_VIEW)[keyof typeof MANAGER_VIEW];
@@ -61,6 +62,7 @@ export const MANAGER_VIEW_WORDS = {
   LABEL: "Manager views",
   [MANAGER_VIEW.MESSAGES]: "Messages",
   [MANAGER_VIEW.INBOX]: "Inbox",
+  [MANAGER_VIEW.CHAT_PINS]: "Pinned",
   [MANAGER_VIEW.OVERVIEW]: "Overview",
 } as const;
 

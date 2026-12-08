@@ -59,7 +59,6 @@ import { keptKey, useKept } from "../use-kept.js";
 import { GitHubSetup } from "./setup-github.js";
 import { SurveyQuestions, useSurvey } from "./setup-survey.js";
 import { TeamForm, useTeamForm } from "./setup-team.js";
-import { TOOLS_PURPOSE, ToolRows } from "./setup-tools.js";
 
 const SETUP_FINISHED = keptKey(
   "app.setupFinished",
@@ -228,7 +227,7 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
 
   const steps = setupStepsOn(audience, surface);
   const at = setupAtOf(place, surface);
-  const step = steps[at] ?? SETUP_STEP.TOOLS;
+  const step = steps[at] ?? SETUP_STEP.GITHUB;
   const last = at === steps.length - 1;
   const leftTeam = audience === SETUP_AUDIENCE.ME ? team : undefined;
 
@@ -283,6 +282,7 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
   }
 
   const forward = () => (last ? finish() : setAt(at + 1));
+
   const back = at === 0 ? undefined : () => setAt(at - 1);
 
   const workspaceId =
@@ -455,10 +455,13 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
     );
   }
 
-  if (step === SETUP_STEP.GITHUB) {
-    const connected = workspaces.find((one) => one.id === workspaceId);
+  const connected = workspaces.find((one) => one.id === workspaceId);
+  const leftName = workspaces.find((one) => one.id === leftTeam)?.name;
+  const teamName = leftName ?? TEAM_DELETE_WORDS.UNNAMED;
+  const finishLabel = last ? "Finish" : "Continue";
 
-    return (
+  const page =
+    step === SETUP_STEP.GITHUB ? (
       <AuthPage
         mark={<ProductMark />}
         exit={exit}
@@ -474,21 +477,13 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
             </>
           )
         }
-        foot={foot(reached, "Continue", true)}
+        foot={last ? foot(!leftUnread, finishLabel) : foot(reached, finishLabel, true)}
       >
         {workspaceId === undefined ? null : (
           <GitHubSetup key={workspaceId} workspaceId={workspaceId} onReached={onReached} />
         )}
       </AuthPage>
-    );
-  }
-
-  const leftName = workspaces.find((one) => one.id === leftTeam)?.name;
-  const teamName = leftName ?? TEAM_DELETE_WORDS.UNNAMED;
-  const finishLabel = last ? "Finish" : "Continue";
-
-  const page =
-    step === SETUP_STEP.MAC ? (
+    ) : (
       <AuthPage
         mark={<ProductMark />}
         title={MAC_APP_WORDS.TITLE}
@@ -502,16 +497,6 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
             {MAC_APP_WORDS.REQUIRES}
           </Text>
         </Stack>
-      </AuthPage>
-    ) : (
-      <AuthPage
-        mark={<ProductMark />}
-        title="Connect your tools"
-        description={TOOLS_PURPOSE}
-        foot={foot(!last || !leftUnread, finishLabel)}
-        exit={exit}
-      >
-        <ToolRows />
       </AuthPage>
     );
 

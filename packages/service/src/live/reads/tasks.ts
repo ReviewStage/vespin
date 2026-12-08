@@ -65,7 +65,12 @@ import {
 } from "@repo/database/sync/tables";
 import { BOOT_PHASE, type WireBootPhase } from "@repo/features/agent-boot";
 import { SANDBOX_STATE, type SandboxState } from "@repo/features/agent-sandbox-wire";
-import { type AgentFailure, CONTEXT_WINDOW } from "@repo/features/agent-wire";
+import {
+  AGENT_KIND,
+  type AgentFailure,
+  CONTEXT_WINDOW,
+  type FromMessage,
+} from "@repo/features/agent-wire";
 import { ORDER } from "@repo/features/live-read";
 import { SANDBOX_SIZE } from "@repo/features/sandbox-size";
 import {
@@ -110,6 +115,7 @@ import type { SyncMoved } from "../../sync/live-query.js";
 import { readerAndWorkspaceTopics } from "../../sync/reader-topics.js";
 import { lastSettledAtIn, latestTurnOf, sessionEndedOf } from "../agent-standing.js";
 import { bindLiveRead, liveRowsStatement, outerJoined } from "../live-read-binding.js";
+import { lostReach, TASK_ADMISSION_TABLES } from "./task-reach.js";
 
 type AgentRow = (typeof TASK_LIST_READ.parts.agents.row)["Encoded"];
 
@@ -117,6 +123,7 @@ const starter = alias(user, "starter");
 const archiver = alias(user, "archiver");
 const assignee = alias(user, "assignee");
 const manager = alias(agentTable, "manager");
+const fromManager = alias(agentTable, "from_manager");
 const subTask = alias(task, "sub_task");
 
 function subTaskCountOf(userId: string, finished: boolean): SQL<number> {
@@ -163,6 +170,26 @@ function followersColumnOf<Value>(
   return sql<Value[] | null>`array(${followers})`;
 }
 
+function fromMessageReachedBy(
+  userId: string,
+  fromMessage: typeof task.fromMessage | typeof agentTable.fromMessage,
+): SQL<FromMessage | null> {
+  const reached = exists(
+    queryBuilder
+      .select({ one: sql`1` })
+      .from(fromManager)
+      .where(
+        and(
+          sql`${fromManager.id}::text = ${fromMessage} ->> 'agentId'`,
+          eq(fromManager.kind, AGENT_KIND.MANAGER),
+          agentReachableBy(userId, fromManager),
+        ),
+      ),
+  );
+
+  return sql<FromMessage | null>`case when ${reached} then ${fromMessage} else null end`;
+}
+
 function tasksStatement(userId: string, narrowed: SQL = sql`true`) {
   return liveRowsStatement(
     TASK_LIST_READ.parts.tasks,
@@ -187,6 +214,7 @@ function tasksStatement(userId: string, narrowed: SQL = sql`true`) {
         number: task.number,
         creatorActor: task.creatorActor,
         creatorAgentId: task.creatorAgentId,
+        fromMessage: fromMessageReachedBy(userId, task.fromMessage),
         parentTaskId: task.parentTaskId,
         subTaskCount: subTaskCountOf(userId, false),
         finishedSubTaskCount: subTaskCountOf(userId, true),
@@ -318,6 +346,7 @@ function agentsStatement(userId: string, narrowed: SQL = sql`true`) {
         pullRequests: PULL_REQUEST_ARRAY_OF_AGENT,
         startedFrom: agentTable.startedFrom,
         source: agentTable.source,
+        fromMessage: fromMessageReachedBy(userId, agentTable.fromMessage),
         runtime: sql<
           typeof conversations.runtime._.data | null
         >`coalesce(${conversations.nativeHanded} -> ${HANDED_SWITCH_KEY.PENDING}::text ->> 'to', ${conversations.runtime})`,
@@ -549,6 +578,88 @@ function withheldAgents(userId: string, moved: SyncMoved) {
   );
 }
 
+interface TaskSubject {
+  readonly tasks: SQL;
+  readonly agents: SQL;
+}
+
+function subjectStatements(userId: string, subject: TaskSubject) {
+  return {
+    tasks: tasksStatement(userId, subject.tasks),
+    agents: agentsStatement(userId, subject.agents),
+  };
+}
+
+function touchedTasks(moved: SyncMoved): readonly string[] {
+  return [
+    ...moved.topics(agentSync, TOPIC.TASK),
+    ...moved.topics(taskBlockSync, TOPIC.TASK),
+    ...moved.topics(taskSync, TOPIC.TASK_PARENT),
+  ];
+}
+
+function unseenSubject(userId: string, moved: SyncMoved) {
+  const tasks = [
+    ...moved.keys(taskSync, task.id),
+    ...moved.keys(taskPinSync, taskPin.taskId),
+    ...touchedTasks(moved),
+  ];
+
+  const agents = [
+    ...moved.keys(agentSync, agentTable.id),
+    ...moved.keys(agentPinSync, agentPin.agentId),
+  ];
+
+  return {
+    tasks: liveStatementOf(
+      queryBuilder
+        .select({ id: task.id })
+        .from(task)
+        .where(and(liveKeysIn(task.id, tasks), sql`${taskReachableBy(userId)} is not true`)),
+    ),
+    agents: liveStatementOf(
+      queryBuilder
+        .select({ id: agentTable.id })
+        .from(agentTable)
+        .where(and(liveKeysIn(agentTable.id, agents), sql`${agentVisibleTo(userId)} is not true`)),
+    ),
+  };
+}
+
+function movedSubject(subject: TaskSubject, moved: SyncMoved): TaskSubject {
+  const touched = touchedTasks(moved);
+
+  return {
+    tasks: and(subject.tasks, or(movedPlans(moved), liveKeysIn(task.id, touched))) ?? sql`false`,
+    agents:
+      and(subject.agents, or(movedAgents(moved), liveKeysIn(agentTable.taskId, touched))) ??
+      sql`false`,
+  };
+}
+
+function subjectDelta<Params extends { readonly userId: string }>(
+  movingOf: (params: Params) => TaskSubject,
+) {
+  return {
+    whole: TASK_ADMISSION_TABLES,
+    anyTopic: [messagesSync, conversationsSync],
+    own: {
+      tasks: [
+        taskSync,
+        { table: taskPinSync, column: taskPin.taskId },
+        { table: agentSync, topic: TOPIC.TASK },
+        { table: taskBlockSync, topic: TOPIC.TASK },
+        { table: taskSync, topic: TOPIC.TASK_PARENT },
+      ],
+      agents: [agentSync, { table: agentPinSync, column: agentPin.agentId }],
+    },
+    withheld: ({ userId }: Params, moved: SyncMoved) => unseenSubject(userId, moved),
+    lost: ({ userId }: Params, moved: SyncMoved) => lostReach(userId, moved),
+    statements: (params: Params, moved: SyncMoved) =>
+      subjectStatements(params.userId, movedSubject(movingOf(params), moved)),
+  };
+}
+
 export const tasksRead = bindLiveRead(TASK_LIST_READ, {
   reads: TASK_LIST_TABLES,
   topics: ({ userId }) => readerAndWorkspaceTopics(userId),
@@ -566,13 +677,14 @@ export const tasksRead = bindLiveRead(TASK_LIST_READ, {
     };
   },
   delta: {
-    whole: [memberSync, githubPersonalTokenSync, githubRepositoryReadSync],
+    whole: TASK_ADMISSION_TABLES,
     anyTopic: [messagesSync, conversationsSync],
     own: {
       tasks: [taskSync, { table: taskPinSync, column: taskPin.taskId }],
       agents: [agentSync, { table: agentPinSync, column: agentPin.agentId }],
     },
     withheld: ({ userId }, moved) => ({ agents: withheldAgents(userId, moved) }),
+    lost: ({ userId }, moved) => lostReach(userId, moved),
     statements: ({ userId, liveSince }, moved) => {
       const since = instantParam(liveSince);
 
@@ -635,20 +747,20 @@ function taskNamedBy(id: string): SQL {
   return or(eq(task.id, id), sql`${task.id} in (${ofAgent})`) ?? sql`false`;
 }
 
+function namedSubject({ id }: { readonly userId: string; readonly id: string }): TaskSubject {
+  const ofTask = queryBuilder.select({ id: task.id }).from(task).where(taskNamedBy(id));
+
+  return {
+    tasks: taskNamedBy(id),
+    agents: or(eq(agentTable.id, id), sql`${agentTable.taskId} in (${ofTask})`) ?? sql`false`,
+  };
+}
+
 export const taskRowsRead = bindLiveRead(TASK_ROWS_READ, {
   reads: TASK_LIST_TABLES,
   topics: ({ userId }) => readerAndWorkspaceTopics(userId),
-  statements: ({ userId, id }) => {
-    const ofTask = queryBuilder.select({ id: task.id }).from(task).where(taskNamedBy(id));
-
-    return {
-      tasks: tasksStatement(userId, taskNamedBy(id)),
-      agents: agentsStatement(
-        userId,
-        or(eq(agentTable.id, id), sql`${agentTable.taskId} in (${ofTask})`) ?? sql`false`,
-      ),
-    };
-  },
+  statements: (params) => subjectStatements(params.userId, namedSubject(params)),
+  delta: subjectDelta(namedSubject),
 });
 
 const relatedFrom = alias(task, "related_from");
@@ -679,17 +791,17 @@ function taskRelatedTo(id: string): SQL {
   );
 }
 
+function relatedSubject({ id }: { readonly userId: string; readonly id: string }): TaskSubject {
+  const related = queryBuilder.select({ id: task.id }).from(task).where(taskRelatedTo(id));
+
+  return { tasks: taskRelatedTo(id), agents: sql`${agentTable.taskId} in (${related})` };
+}
+
 export const taskRelationsRead = bindLiveRead(TASK_RELATIONS_READ, {
   reads: TASK_LIST_TABLES,
   topics: ({ userId }) => readerAndWorkspaceTopics(userId),
-  statements: ({ userId, id }) => {
-    const related = queryBuilder.select({ id: task.id }).from(task).where(taskRelatedTo(id));
-
-    return {
-      tasks: tasksStatement(userId, taskRelatedTo(id)),
-      agents: agentsStatement(userId, sql`${agentTable.taskId} in (${related})`),
-    };
-  },
+  statements: (params) => subjectStatements(params.userId, relatedSubject(params)),
+  delta: subjectDelta(relatedSubject),
 });
 
 function containing(word: string): string {
@@ -743,7 +855,14 @@ export const taskSearchRead = bindLiveRead(TASK_SEARCH_READ, {
 
 const FINISHED_AT = sql<number>`floor(extract(epoch from (coalesce(${task.completedAt}, ${task.updatedAt}) at time zone 'UTC')) * 1000)::float8`;
 
-function settledPage(userId: string, workspaceId: string, beforeAt: string, beforeId: string) {
+interface SettledPageParams {
+  readonly userId: string;
+  readonly workspaceId: string;
+  readonly beforeAt: string;
+  readonly beforeId: string;
+}
+
+function settledOf({ userId, workspaceId, beforeAt, beforeId }: SettledPageParams): SQL {
   const at = Number(beforeAt);
 
   const past =
@@ -751,32 +870,38 @@ function settledPage(userId: string, workspaceId: string, beforeAt: string, befo
       ? sql`true`
       : sql`(${FINISHED_AT}, ${task.id}) < (${at}::float8, ${beforeId}::uuid)`;
 
-  return queryBuilder
+  return (
+    and(
+      taskReachableBy(userId),
+      eq(task.organizationId, workspaceId),
+      inArray(task.status, [...TASK_SETTLED]),
+      past,
+    ) ?? sql`false`
+  );
+}
+
+function settledSubject(params: SettledPageParams): TaskSubject {
+  const page = queryBuilder
     .select({ id: task.id })
     .from(task)
-    .where(
-      and(
-        taskReachableBy(userId),
-        eq(task.organizationId, workspaceId),
-        inArray(task.status, [...TASK_SETTLED]),
-        past,
-      ),
-    )
+    .where(settledOf(params))
     .orderBy(sql`${FINISHED_AT} desc`, sql`${task.id} desc`)
     .limit(SETTLED_PAGE_SIZE);
+
+  return { tasks: sql`${task.id} in (${page})`, agents: sql`${agentTable.taskId} in (${page})` };
+}
+
+function settledPast(params: SettledPageParams): TaskSubject {
+  const settled = queryBuilder.select({ id: task.id }).from(task).where(settledOf(params));
+
+  return { tasks: settledOf(params), agents: sql`${agentTable.taskId} in (${settled})` };
 }
 
 export const taskPageRead = bindLiveRead(TASK_PAGE_READ, {
   reads: TASK_LIST_TABLES,
   topics: ({ userId }) => readerAndWorkspaceTopics(userId),
-  statements: ({ userId, workspaceId, beforeAt, beforeId }) => {
-    const page = settledPage(userId, workspaceId, beforeAt, beforeId);
-
-    return {
-      tasks: tasksStatement(userId, sql`${task.id} in (${page})`),
-      agents: agentsStatement(userId, sql`${agentTable.taskId} in (${page})`),
-    };
-  },
+  statements: (params) => subjectStatements(params.userId, settledSubject(params)),
+  delta: subjectDelta(settledPast),
 });
 
 function assignedTo(personId: string): SQL {
@@ -814,30 +939,80 @@ function personAgentTasks(userId: string, workspaceId: string, personId: string)
     .limit(PERSON_PAGE_AGENTS);
 }
 
+interface PersonPageParams {
+  readonly userId: string;
+  readonly workspaceId: string;
+  readonly personId: string;
+}
+
+function personSubject({ userId, workspaceId, personId }: PersonPageParams): TaskSubject {
+  const page = sql`(${personTasks(userId, workspaceId, assignedTo(personId))}) union (${personTasks(userId, workspaceId, createdOnlyBy(personId))}) union (${personAgentTasks(userId, workspaceId, personId)})`;
+
+  return { tasks: sql`${task.id} in (${page})`, agents: sql`${agentTable.taskId} in (${page})` };
+}
+
+function personPast({ userId, workspaceId, personId }: PersonPageParams): TaskSubject {
+  const ofAgents = queryBuilder
+    .select({ id: agentTable.taskId })
+    .from(agentTable)
+    .where(agentOfPerson(userId, workspaceId, personId));
+
+  const theirs =
+    and(
+      taskReachableBy(userId),
+      eq(task.organizationId, workspaceId),
+      or(assignedTo(personId), createdOnlyBy(personId), sql`${task.id} in (${ofAgents})`),
+    ) ?? sql`false`;
+
+  const ofTheirs = queryBuilder.select({ id: task.id }).from(task).where(theirs);
+
+  return { tasks: theirs, agents: sql`${agentTable.taskId} in (${ofTheirs})` };
+}
+
+function personCounts({ userId, workspaceId, personId }: PersonPageParams, narrowed?: SQL) {
+  const theirs = (which: SQL) =>
+    sql<number>`(select count(*)::int from ${task} where ${taskReachableBy(userId)} and ${task.organizationId} = ${workspaceId} and ${which})`;
+
+  return liveRowsStatement(
+    PERSON_PAGE_READ.parts.counts,
+    {
+      columns: {
+        personId: sql<string>`${personId}::text`,
+        assigned: theirs(assignedTo(personId)),
+        created: theirs(createdOnlyBy(personId)),
+        agents: sql<number>`(select count(*)::int from ${agentTable} where ${agentOfPerson(userId, workspaceId, personId)})`,
+      },
+    },
+    (selection) =>
+      queryBuilder
+        .select(selection)
+        .from(sql`(select 1) as "one"`)
+        .where(narrowed ?? sql`true`),
+  );
+}
+
+function movedInWorkspace(workspaceId: string, moved: SyncMoved): SQL {
+  const moving = [taskSync, agentSync].some((table) =>
+    moved.topics(table, TOPIC.WORKSPACE).includes(workspaceId),
+  );
+
+  return moving ? sql`true` : sql`false`;
+}
+
+const personDelta = subjectDelta(personPast);
+
 export const personPageRead = bindLiveRead(PERSON_PAGE_READ, {
   reads: TASK_LIST_TABLES,
   topics: ({ userId }) => readerAndWorkspaceTopics(userId),
-  statements: ({ userId, workspaceId, personId }) => {
-    const theirs = (which: SQL) =>
-      sql<number>`(select count(*)::int from ${task} where ${taskReachableBy(userId)} and ${task.organizationId} = ${workspaceId} and ${which})`;
-
-    const page = sql`(${personTasks(userId, workspaceId, assignedTo(personId))}) union (${personTasks(userId, workspaceId, createdOnlyBy(personId))}) union (${personAgentTasks(userId, workspaceId, personId)})`;
-
-    return {
-      counts: liveRowsStatement(
-        PERSON_PAGE_READ.parts.counts,
-        {
-          columns: {
-            personId: sql<string>`${personId}::text`,
-            assigned: theirs(assignedTo(personId)),
-            created: theirs(createdOnlyBy(personId)),
-            agents: sql<number>`(select count(*)::int from ${agentTable} where ${agentOfPerson(userId, workspaceId, personId)})`,
-          },
-        },
-        (selection) => queryBuilder.select(selection).from(sql`(select 1) as "one"`),
-      ),
-      tasks: tasksStatement(userId, sql`${task.id} in (${page})`),
-      agents: agentsStatement(userId, sql`${agentTable.taskId} in (${page})`),
-    };
+  statements: (params) => ({
+    counts: personCounts(params),
+    ...subjectStatements(params.userId, personSubject(params)),
+  }),
+  delta: {
+    ...personDelta,
+    statements: (params, moved) => ({
+      counts: personCounts(params, movedInWorkspace(params.workspaceId, moved)),
+      ...personDelta.statements(params, moved),
+    }),
   },
 });

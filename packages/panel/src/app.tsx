@@ -312,6 +312,8 @@ function AppWindow(): React.JSX.Element {
   const [feedbackKind, setFeedbackKind] = useState<FeedbackKind>();
   const [feedbackAbout, setFeedbackAbout] = useState<Experiment>();
 
+  const closeFeedback = useCallback(() => setFeedbackKind(undefined), []);
+
   const openFeedbackAbout = useCallback((about: Experiment) => {
     setFeedbackAbout(about);
     setFeedbackKind(FEEDBACK_KIND.FEEDBACK);
@@ -363,32 +365,20 @@ function AppWindow(): React.JSX.Element {
   const { history: routerHistory } = useRouter();
   const { stayed } = placeLeave;
 
-  const changeTab = useCallback(
-    (next: PanelTab) => {
-      if (next === PANEL_TAB.SETTINGS) {
-        goSettings({ page: SETTINGS_VIEW.ACCOUNT, listed: true });
+  const changeTab = useSteadyDoor((next: PanelTab) => {
+    if (next === PANEL_TAB.SETTINGS) {
+      goSettings({ page: SETTINGS_VIEW.ACCOUNT, listed: true });
 
-        return;
-      }
+      return;
+    }
 
-      if (!routedStanding) return;
-      const from = routedHere.address;
-      const kept = stayed();
-      arrive(() => {
-        if (!kept && routerHistory.location.href === from) routedExits.leave();
-      }, countTasksTab);
-    },
-    [
-      arrive,
-      stayed,
-      goSettings,
-      routedStanding,
-      routedHere,
-      routerHistory,
-      routedExits,
-      countTasksTab,
-    ],
-  );
+    if (!routedStanding) return;
+    const from = routedHere.address;
+    const kept = stayed();
+    arrive(() => {
+      if (!kept && routerHistory.location.href === from) routedExits.leave();
+    }, countTasksTab);
+  });
 
   const openSettings = useCallback((link: SettingsLink) => goSettings(link), [goSettings]);
   const openHostConnect = useOpenHostConnect();
@@ -446,8 +436,6 @@ function AppWindow(): React.JSX.Element {
   const linkReads = useLinkReads();
   const visitTask = useRef<TaskVisits["onVisitTask"]>(() => false);
   const openTaskStep = useRef<TaskVisits["onOpenTask"]>(() => false);
-  const startStands = useRef<TaskVisits["onStartStands"]>(() => undefined);
-  const leaveStart = useRef<TaskVisits["onLeaveStart"]>(() => false);
   const landIn = useRef<TaskVisits["onLandIn"]>(() => false);
 
   const { control: tasks, newTaskShown } = useTasksTab({
@@ -472,9 +460,7 @@ function AppWindow(): React.JSX.Element {
     linkReads,
     visitTask: (at, step) => visitTask.current(at, step),
     openTask: (at, taskId) => openTaskStep.current(at, taskId),
-    startStands: () => startStands.current(),
-    leaveStart: () => leaveStart.current(),
-    landIn: (workspaceId, landed) => landIn.current(workspaceId, landed),
+    landIn: (workspaceId) => landIn.current(workspaceId),
   });
 
   listedSlug.current =
@@ -651,8 +637,6 @@ function AppWindow(): React.JSX.Element {
   routedExits.stay = placeLeave.stays;
   visitTask.current = history.onVisitTask;
   openTaskStep.current = history.onOpenTask;
-  startStands.current = history.onStartStands;
-  leaveStart.current = history.onLeaveStart;
   landIn.current = history.onLandIn;
   usePlaceBinding({
     known,
@@ -863,7 +847,7 @@ function AppWindow(): React.JSX.Element {
                                 about={feedbackAbout}
                                 account={account}
                                 onKind={setFeedbackKind}
-                                onClose={() => setFeedbackKind(undefined)}
+                                onClose={closeFeedback}
                               />
                               <WindowNotices />
                               <ShellRoomContext value={room}>

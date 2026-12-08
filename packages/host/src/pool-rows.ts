@@ -1,0 +1,130 @@
+import { Schema } from "effect";
+import type { DescriptionDraft } from "./description-drafts.js";
+import type { PlacedInboxRow } from "./inbox-collections.js";
+import type { ThreadMessage } from "./inbox-messages.js";
+import type { PooledMessage } from "./messages-pool.js";
+import type { PooledTurn, TranscriptHeadRow } from "./turns-pool.js";
+
+export const POOL_KIND = {
+  INBOX_THREAD: "inboxThread",
+  INBOX_MESSAGE: "inboxMessage",
+  MESSAGE: "message",
+  DESCRIPTION_DRAFT: "descriptionDraft",
+  TURN: "turn",
+  TRANSCRIPT_HEAD: "transcriptHead",
+} as const;
+
+export type PoolKind = (typeof POOL_KIND)[keyof typeof POOL_KIND];
+
+export const POOL_INDEX = {
+  AGENT: "agent",
+  TASK: "task",
+  THREAD: "thread",
+  ITEM: "item",
+  CHAT: "chat",
+  PINNED: "pinned",
+  ATTENTION: "attention",
+  WHOLE: "whole",
+} as const;
+
+export interface PoolKindRows {
+  readonly [POOL_KIND.INBOX_THREAD]: PlacedInboxRow;
+  readonly [POOL_KIND.INBOX_MESSAGE]: ThreadMessage;
+  readonly [POOL_KIND.MESSAGE]: PooledMessage;
+  readonly [POOL_KIND.DESCRIPTION_DRAFT]: DescriptionDraft;
+  readonly [POOL_KIND.TURN]: PooledTurn;
+  readonly [POOL_KIND.TRANSCRIPT_HEAD]: TranscriptHeadRow;
+}
+
+export type PoolRow = PoolKindRows[PoolKind];
+
+export const POOL_ROWS_SHOWN = { FEWEST: 1, MOST: 500 } as const;
+
+export const UNSEQUENCED = Number.MAX_SAFE_INTEGER;
+
+export const OLDER_PAGE = { DONE: "done", MORE: "more", FAILED: "failed" } as const;
+
+export type OlderPage = (typeof OLDER_PAGE)[keyof typeof OLDER_PAGE];
+
+const inboxThreadKey = Schema.Struct({
+  kind: Schema.Literal(POOL_KIND.INBOX_THREAD),
+  index: Schema.Literals([
+    POOL_INDEX.AGENT,
+    POOL_INDEX.TASK,
+    POOL_INDEX.ATTENTION,
+    POOL_INDEX.WHOLE,
+  ]),
+  value: Schema.NonEmptyString,
+});
+
+const inboxMessageKey = Schema.Struct({
+  kind: Schema.Literal(POOL_KIND.INBOX_MESSAGE),
+  index: Schema.Literal(POOL_INDEX.THREAD),
+  value: Schema.NonEmptyString,
+});
+
+const messageKey = Schema.Struct({
+  kind: Schema.Literal(POOL_KIND.MESSAGE),
+  index: Schema.Literals([POOL_INDEX.ITEM, POOL_INDEX.CHAT, POOL_INDEX.THREAD, POOL_INDEX.PINNED]),
+  value: Schema.NonEmptyString,
+});
+
+const descriptionDraftKey = Schema.Struct({
+  kind: Schema.Literal(POOL_KIND.DESCRIPTION_DRAFT),
+  index: Schema.Literals([POOL_INDEX.TASK, POOL_INDEX.WHOLE]),
+  value: Schema.NonEmptyString,
+});
+
+const turnKey = Schema.Struct({
+  kind: Schema.Literal(POOL_KIND.TURN),
+  index: Schema.Literal(POOL_INDEX.AGENT),
+  value: Schema.NonEmptyString,
+});
+
+const transcriptHeadKey = Schema.Struct({
+  kind: Schema.Literal(POOL_KIND.TRANSCRIPT_HEAD),
+  index: Schema.Literal(POOL_INDEX.AGENT),
+  value: Schema.NonEmptyString,
+});
+
+const poolRowsKeySchema = Schema.Union([
+  inboxThreadKey,
+  inboxMessageKey,
+  messageKey,
+  descriptionDraftKey,
+  turnKey,
+  transcriptHeadKey,
+]);
+
+export type PoolRowsKey = typeof poolRowsKeySchema.Type;
+
+const shownSchema = Schema.Int.check(
+  Schema.isBetween({ minimum: POOL_ROWS_SHOWN.FEWEST, maximum: POOL_ROWS_SHOWN.MOST }),
+);
+
+export const poolRowsFollowSchema = Schema.Union([
+  inboxThreadKey,
+  inboxMessageKey,
+  Schema.Struct({ ...messageKey.fields, shows: Schema.optional(shownSchema) }),
+  descriptionDraftKey,
+  Schema.Struct({ ...turnKey.fields, shows: Schema.optional(shownSchema) }),
+  transcriptHeadKey,
+]);
+
+export type PoolRowsFollow = typeof poolRowsFollowSchema.Type;
+
+export const poolRowsOlderSchema = Schema.Union([messageKey, turnKey]);
+
+export const poolThreadKeySchema = Schema.Struct({
+  agentId: Schema.NonEmptyString,
+  root: Schema.NonEmptyString,
+});
+
+export type PoolThreadKey = typeof poolThreadKeySchema.Type;
+
+export type PoolRowsOlder = typeof poolRowsOlderSchema.Type;
+
+export type PoolKindIndex<Kind extends PoolKind> = Extract<
+  PoolRowsKey,
+  { readonly kind: Kind }
+>["index"];

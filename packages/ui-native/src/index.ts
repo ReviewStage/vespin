@@ -193,6 +193,7 @@ export { NOTICE_KIND, type NoticeAsk, type NoticeKind } from "./failure-notice-m
 export {
   FeedAskFoot,
   FeedCard,
+  type FeedCardStanding,
   type FeedCardThread,
   FeedList,
   type FeedListSection,
@@ -589,6 +590,17 @@ export {
 } from "./settings-form.js";
 
 export {
+  cardChoice,
+  cardFields,
+  chatAnswerParts,
+  decideActs,
+  doActs,
+  type OptionMediaDoors,
+  SettledAskCard,
+  stepOf,
+} from "./settled-ask.js";
+
+export {
   type BarAction,
   type BarFootItem,
   type BarMenu,
@@ -783,6 +795,7 @@ export {
 
 export {
   adminAction,
+  BarLeadTitle,
   newWorkspaceAction,
   SWITCHER_LOOK,
   SWITCHER_SETTINGS,

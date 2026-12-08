@@ -119,6 +119,7 @@ import { ReactionSheet, type ReactionSheetLook } from "./reaction-sheet.js";
 import { RecycledRow, useRecycledRow, useRecycledRowState } from "./recycled-row.js";
 import type { MessageReminded } from "./reminder-mark.js";
 import { CHOICE_MARK, type LongPressGroup, SUBMENU_LOOK } from "./row-menu-model.js";
+import { chatAnswerParts } from "./settled-ask.js";
 import type { SuggestionLook } from "./suggestion-look.js";
 import { MessageAnswer, MessageBody, type MessageParts } from "./thread-page.js";
 import { useTickingNow } from "./ticking-now.js";
@@ -626,6 +627,7 @@ function ChannelSaid({
     <MessageRow
       name={sender.name}
       face={<SenderFace sender={sender} faces={faces} size={MARK_SIZE.MESSAGE_FACE} />}
+      settled={item.settled}
       address={sender.address}
       opens={!item.joinsAbove}
       stamp={item.stamp}
@@ -663,7 +665,12 @@ function ChannelSaid({
       </HeldLeadProvider>
       {item.answer === undefined ? null : (
         <InlineHost matchContents={{ vertical: true }}>
-          <MessageAnswer message={item.answer} />
+          <MessageAnswer
+            message={chatAnswerParts(item.answer, {
+              repository: drawing.repository,
+              openLink: drawing.onOpenLink,
+            })}
+          />
         </InlineHost>
       )}
       {inboxReply === undefined ? null : (

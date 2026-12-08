@@ -120,7 +120,7 @@ interface Drawn {
   readonly queueRevision: number | undefined;
 }
 
-type TranscriptState = LiveState<
+export type TranscriptState = LiveState<
   { readonly digest: string; readonly drawn: Drawn },
   { readonly cause: FailureFacts }
 >;
@@ -146,6 +146,12 @@ export interface TranscriptFollowDependencies<Key = TranscriptKey> {
     cursor?: string,
   ) => Effect.Effect<AgentTranscriptLiveAnswer | Failed>;
   readonly accountId: () => string | undefined;
+  readonly refused?: (key: Key) => Effect.Effect<void>;
+  readonly borrowed?: (
+    key: Key,
+  ) => Option.Option<
+    Effect.Effect<SubscriptionRef.SubscriptionRef<TranscriptState>, never, Scope.Scope>
+  >;
 }
 
 export type TranscriptFollows<Key = TranscriptKey> = RcMap.RcMap<Key, Standing, SealUnanswered>;
@@ -198,6 +204,16 @@ function drawnOf(rows: AgentTranscriptLiveRows, windowMessagesOf: WindowMessages
         .map((row) => row.id),
     ),
     queueRevision: queue.length === 0 ? undefined : Math.max(...queue),
+  };
+}
+
+const NO_WINDOW_MESSAGES: WindowMessages = () => [];
+
+export function transcriptStood(rows: AgentTranscriptLiveRows): TranscriptState {
+  return {
+    kind: LIVE_STATE.STANDING,
+    digest: digestOf(rows),
+    drawn: drawnOf(rows, NO_WINDOW_MESSAGES),
   };
 }
 
@@ -264,6 +280,12 @@ export function transcriptFollows<Key = TranscriptKey>(
     idleTimeToLive: IDLE,
     lookup: (key: Key) =>
       Effect.gen(function* () {
+        const borrowed = dependencies.borrowed?.(key) ?? Option.none();
+
+        if (Option.isSome(borrowed)) {
+          return { kind: LIVE_STATE.LIVE, state: yield* borrowed.value } as const;
+        }
+
         const userId = dependencies.accountId();
 
         const seal = (
@@ -273,11 +295,16 @@ export function transcriptFollows<Key = TranscriptKey>(
         ): Effect.Effect<AgentTranscriptLiveAnswer | Failed> =>
           userId === undefined
             ? Effect.succeed(LIVE_SIGNED_OUT)
-            : dependencies.seal(key, poll, userId, after, cursor);
+            : Effect.tap(dependencies.seal(key, poll, userId, after, cursor), (answer) =>
+                "failure" in answer && answer.failure === AGENT_CALL_FAILURE.NOT_FOUND
+                  ? (dependencies.refused?.(key) ?? Effect.void)
+                  : Effect.void,
+              );
 
         const first = yield* sealedOf(seal);
 
         if (Option.isNone(first)) return { kind: LIVE_STATE.REFUSED } as const;
+
         const state = yield* SubscriptionRef.make<TranscriptState>({ kind: LIVE_STATE.WAITING });
         const windowMessagesOf = keptWindowMessages();
         yield* Effect.forkScoped(
@@ -341,6 +368,10 @@ function movedFrom(was: TranscriptState): (state: TranscriptState) => boolean {
 
 function unanswered<Answer extends object>(answer: Answer): boolean {
   return "failure" in answer && answer.failure !== AGENT_CALL_FAILURE.NOT_FOUND;
+}
+
+function pageBehind(answer: TranscriptNowAnswer | AgentMessagesAnswerView): boolean {
+  return !("failure" in answer) && answer.messages.length >= AGENT_BOUNDS.MESSAGES_PAGE;
 }
 
 function unansweredPage(cause: FailureFacts): AgentTranscriptPage {
@@ -486,6 +517,7 @@ const {
 const keptLogSchema = Schema.Struct({
   messages: agentOlderAnswerSchema.fields.messages,
   before: agentOlderAnswerSchema.fields.before,
+  cursor: Schema.optionalKey(agentMessagesAnswerSchema.fields.cursor),
   word: Schema.optionalKey(Schema.Struct(wordFields)),
   starts: Schema.optionalKey(
     Schema.Array(
@@ -502,6 +534,7 @@ function keptLog({ word, ...transcript }: AppTranscript): KeptLog {
   return {
     messages: run.rows,
     ...(run.before === undefined ? undefined : { before: run.before }),
+    ...(transcript.cursor === undefined ? undefined : { cursor: transcript.cursor }),
     ...(run.starts === undefined ? undefined : { starts: run.starts }),
     ...(word === undefined ? undefined : { word: keptWord(word) }),
   };
@@ -516,11 +549,12 @@ function keptWord({
   return said;
 }
 
-function loggedTranscript({ messages, before, starts, word }: KeptLog): AppTranscript {
+function loggedTranscript({ messages, before, cursor, starts, word }: KeptLog): AppTranscript {
   return {
     messages,
     pages: 0,
     ...(before === undefined ? undefined : { before }),
+    ...(cursor === undefined ? undefined : { cursor }),
     ...(starts === undefined ? undefined : { starts }),
     ...(word === undefined ? undefined : { word: { ...word, caughtUp: false } }),
   };
@@ -932,7 +966,7 @@ export function followTranscript<Key>(
             Effect.andThen(Effect.forkScoped(besideRead), timed(reads.after(window.cursor))),
           );
 
-          if (fromHeld && unanswered(answer)) {
+          if (fromHeld && (unanswered(answer) || pageBehind(answer))) {
             yield* forgetCursor(held);
             const newest = yield* readNewest;
 

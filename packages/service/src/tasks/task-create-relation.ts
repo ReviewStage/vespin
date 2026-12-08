@@ -11,6 +11,7 @@ import {
 import {
   createTaskCommitted,
   createTaskCommittedOnce,
+  forgetDescriptionEdits,
   type NewTask,
   readTask,
   readTaskHeader,
@@ -341,15 +342,18 @@ export const createTaskAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
           client.withTransaction(
             Effect.tap(write, (made) =>
               made.made
-                ? recordRevision({
-                    taskId: made.task.task.id,
-                    writer,
-                    userId,
-                    before: "",
-                    after: text,
-                    changes: 1,
-                    savedBefore: Option.none(),
-                  })
+                ? Effect.andThen(
+                    recordRevision({
+                      taskId: made.task.task.id,
+                      writer,
+                      userId,
+                      before: "",
+                      after: text,
+                      changes: 1,
+                      savedBefore: Option.none(),
+                    }),
+                    forgetDescriptionEdits(made.task.task.id),
+                  )
                 : Effect.void,
             ),
           ),

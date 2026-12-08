@@ -62,6 +62,7 @@ import { REPLY_BUTTON_ACTION } from "@repo/features/reply-button-wire";
 import { RUN_ACTION_WORDS, runActionMenuLabel } from "@repo/features/run-actions-model";
 import { SEARCH_FOUND_KIND } from "@repo/features/search-found-model";
 import { MESSAGE_SUGGESTION_REFUSAL, sentOf } from "@repo/features/suggestion-model";
+import { SURFACE_FAMILY, SURFACE_KIND, SURFACE_PLACEHOLDER } from "@repo/features/surface-open";
 import { TRANSCRIPT_COPY, type TranscriptCopy } from "@repo/features/transcript-copy";
 import { blankAgentLine } from "@repo/features/voice-call-words";
 import { PATH_OPENS, VERB } from "@repo/features/words";
@@ -239,6 +240,7 @@ import { useSheetAtHalf } from "../sheet-stack.js";
 import { useSplashKept } from "../splash.js";
 import { barMenuItem } from "../stack-bar-menu.js";
 import { useSurfaceOpen } from "../surface-open.js";
+import { useSurfaceOpenSpan } from "../surface-open-span.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useOnOwnTab, useOnTab } from "../tab-route.js";
 import { useAgentRow, useHeldAgentOf, useTaskRow } from "../tasks/task-windows.js";
@@ -253,6 +255,12 @@ import { ManagerOverviewPage } from "./manager-screens.js";
 import { openedVersion, PageScreen } from "./page-screens.js";
 
 const MEDIA_REACH = 5;
+
+const TRANSCRIPT_OPEN = {
+  family: SURFACE_FAMILY.TRANSCRIPTS,
+  kind: SURFACE_KIND.TRANSCRIPT,
+  switched: false,
+} as const;
 
 const UNLISTED_AGENT = "Agent";
 
@@ -589,7 +597,7 @@ function AgentComposerArea({
   readonly trailing: ReactNode;
   readonly openModels: (() => void) | undefined;
   readonly ports: AgentPortsDock | undefined;
-  readonly onOpenInbox: () => void;
+  readonly onOpenInbox: (() => void) | undefined;
   readonly pullRequest: AgentPullRequest | undefined;
   readonly onOpenPullRequest: (url: string) => void;
   readonly apps: AppsDock | undefined;
@@ -635,7 +643,11 @@ function AgentComposerArea({
         pullRequest={pullRequest}
         onOpenPullRequest={onOpenPullRequest}
         apps={apps}
-        threads={threadsLine === undefined ? undefined : { line: threadsLine, onOpenInbox }}
+        threads={
+          threadsLine === undefined || onOpenInbox === undefined
+            ? undefined
+            : { line: threadsLine, onOpenInbox }
+        }
         archived={archived}
         onUnarchive={onUnarchive}
       />
@@ -859,6 +871,28 @@ const AgentConversation = memo(function AgentConversation({
   const messageLink = useMessageLink(id, shown?.workspaceId);
   const [toggles, setToggles] = useState<TranscriptToggles>(NO_TOGGLES);
   const transcript = held?.rows;
+
+  const timesTranscript = shown !== undefined && shown.kind !== AGENT_KIND.MANAGER;
+
+  const surfaceOpenDrawn = useSurfaceOpenSpan(
+    id,
+    {
+      heldSome: (transcript?.messages.length ?? 0) > 0 || (transcript?.pages ?? 0) > 0,
+      heldNewest: transcript?.word?.caughtUp === true,
+      placeholder:
+        transcript?.messages === undefined ? SURFACE_PLACEHOLDER.SPINNER : SURFACE_PLACEHOLDER.NONE,
+    },
+    timesTranscript ? TRANSCRIPT_OPEN : undefined,
+    timesTranscript
+      ? { newest: transcript?.word?.caughtUp === true, rows: transcript?.messages.length ?? 0 }
+      : undefined,
+  );
+
+  const transcriptDrawn = useCallback(() => {
+    splashGo();
+    surfaceOpenDrawn();
+  }, [splashGo, surfaceOpenDrawn]);
+
   const status = agent?.status ?? transcript?.word?.status ?? shown?.status;
   const messages = transcript?.messages;
   const sending = transcript?.sending;
@@ -1577,15 +1611,14 @@ const AgentConversation = memo(function AgentConversation({
       undeliveredActs={undeliveredActs}
       approvals={approvals}
       onShowWaiting={showWaiting}
-      onOpenInbox={() => {
-        notePick(PRODUCT_OPENED_FROM.DOCK_INBOX);
-
-        if (views === undefined) {
-          router.push({ pathname: onOwnTab("/agents/[id]/inbox"), params: { id } });
-        } else {
-          views.choose(MANAGER_VIEW.INBOX);
-        }
-      }}
+      onOpenInbox={
+        views === undefined
+          ? () => {
+              notePick(PRODUCT_OPENED_FROM.DOCK_INBOX);
+              router.push({ pathname: onOwnTab("/agents/[id]/inbox"), params: { id } });
+            }
+          : undefined
+      }
       submenus={box.submenus}
       note={note}
       call={talk.call}
@@ -1605,7 +1638,7 @@ const AgentConversation = memo(function AgentConversation({
           <AgentTranscript
             items={endRows}
             onRowsShown={showRows}
-            onDrawn={splashGo}
+            onDrawn={transcriptDrawn}
             reveal={reveal}
             head={null}
             empty={{

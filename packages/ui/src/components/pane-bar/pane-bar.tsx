@@ -49,9 +49,13 @@ export interface PaneBarMenu {
   readonly replayUnmasked?: boolean | undefined;
 }
 
-function BarMenu({ menu }: { menu: PaneBarMenu }): React.JSX.Element {
-  const drop = useMenu(true);
-
+function BarMenu({
+  menu,
+  drop,
+}: {
+  menu: PaneBarMenu;
+  drop: ReturnType<typeof useMenu>;
+}): React.JSX.Element {
   return (
     <>
       <MoreButton thing={menu.thing} {...drop.trigger()} />
@@ -96,6 +100,7 @@ export function PaneBar({
   end?: ReactNode;
 }): React.JSX.Element {
   const frame = useRef<HTMLElement>(null);
+  const drop = useMenu(true);
   const titled = title !== undefined && title !== "";
   const wrapped = useWrapWhenCut(frame, TITLE_SEAT, titled);
   const leads = said(mark) || said(path) || (titled && !wrapped) || said(detail);
@@ -116,6 +121,7 @@ export function PaneBar({
       ref={frame}
       className={cn(BAR, wrapped && WRAPPED)}
       data-wrapped={wrapped ? "true" : undefined}
+      {...(menu === undefined ? undefined : drop.contextMenu())}
     >
       {said(start) ? <div className={START}>{start}</div> : null}
       {leads ? (
@@ -131,7 +137,7 @@ export function PaneBar({
       {acts ? (
         <div className={ACTIONS}>
           {actions}
-          {menu === undefined ? null : <BarMenu menu={menu} />}
+          {menu === undefined ? null : <BarMenu menu={menu} drop={drop} />}
           {said(end) ? <div className={END}>{end}</div> : null}
         </div>
       ) : null}

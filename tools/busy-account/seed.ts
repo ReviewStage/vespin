@@ -1,6 +1,8 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { parseArgs } from "node:util";
+import { Worker } from "node:worker_threads";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { AGENT_ARCHIVER, AGENT_BRIEF } from "@repo/features/agent-wire";
 import {
@@ -23,14 +25,32 @@ import { LIVE_POLL_URL } from "@repo/features/live-wire";
 import { TASK_LIST_READ, TASK_ROWS_READ, taskSummaryOf } from "@repo/features/task-list-live";
 import { TASK_PRIORITY, TASK_STATUS } from "@repo/features/task-wire";
 import { workspaceSchema } from "@repo/features/workspace-wire";
+import {
+  DESKTOP_COLLECTIONS_BUDGET_BYTES,
+  keptCollectionsOver,
+  keptSqliteStore,
+} from "@repo/host/kept-sqlite";
+import { portedKeptStore, type SpawnKeptStoreProcess } from "@repo/host/kept-sqlite-remote";
 import { openLocalDatabase } from "@repo/host/local-database";
 import { localRows } from "@repo/host/local-rows";
-import { nodeSqliteDriverLayer } from "@repo/host/node";
-import { entityPool, ephemeral, NOT_KEPT } from "@repo/sync";
-import { nodeKeptCollections } from "@repo/sync/testing";
+import { nodeSqliteDriverLayer, nodeSqlitePrimitives } from "@repo/host/node";
+import {
+  type EntityPool,
+  entityPool,
+  ephemeral,
+  NOT_KEPT,
+  type RowCollection,
+  type RowKind,
+} from "@repo/sync";
 import type { WireRecord } from "@repo/wire";
-import { Effect, Exit, Layer, Schema, Scope } from "effect";
-import { INBOX_THREAD, placedRow } from "../../packages/host/src/inbox-collections.js";
+import { BasicIndex, createLiveQueryCollection } from "@tanstack/db";
+import { Effect, Layer, Schema } from "effect";
+import {
+  INBOX_THREAD,
+  type InboxChange,
+  type PlacedInboxRow,
+  placedRow,
+} from "../../packages/host/src/inbox-collections.js";
 import { INBOX_MESSAGE, threadMessagesOf } from "../../packages/host/src/inbox-messages.js";
 import { KEPT_LIST } from "../../packages/host/src/kept-lists.js";
 import {
@@ -797,18 +817,271 @@ const keepWords = (file: string, inbox: readonly SeededThread[]) =>
     await database.close();
   });
 
-const keepInboxWhole = (file: string, inbox: readonly SeededThread[]) =>
-  Effect.gen(function* () {
-    const database = nodeKeptCollections(file);
-    const scope = yield* Scope.make();
+const NEWEST_THREADS = 50;
 
+interface Timings {
+  longest: number;
+  calls: number;
+  overFrame: number;
+  stalled: number;
+}
+
+const FRAME_MILLISECONDS = 4;
+
+const PLACE = { HERE: "here", APART: "apart" } as const;
+
+type Place = (typeof PLACE)[keyof typeof PLACE];
+
+function timings(): Timings {
+  return { longest: 0, calls: 0, overFrame: 0, stalled: 0 };
+}
+
+const stallsInto = (into: Timings) =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      let last = performance.now();
+
+      const gap = () => {
+        const now = performance.now();
+        into.stalled = Math.max(into.stalled, now - last);
+        last = now;
+      };
+
+      return { gap, ticking: setInterval(gap, 1) };
+    }),
+    ({ gap, ticking }) =>
+      Effect.sync(() => {
+        gap();
+        clearInterval(ticking);
+      }),
+  );
+
+const threadSpawn: SpawnKeptStoreProcess = (listeners) => {
+  const thread = new Worker(new URL("./kept-sqlite-thread.ts", import.meta.url), {
+    execArgv: ["--import", "tsx"],
+  });
+
+  thread.on("message", listeners.onMessage);
+  thread.on("exit", listeners.onExit);
+
+  return {
+    send: (message) => thread.postMessage(message),
+    kill: () => {
+      void thread.terminate();
+    },
+  };
+};
+
+const timedInto = (into: Timings) => (milliseconds: number) => {
+  into.calls += 1;
+  into.longest = Math.max(into.longest, milliseconds);
+
+  if (milliseconds > FRAME_MILLISECONDS) into.overFrame += 1;
+};
+
+const STORED_PLAN: RowKind<PlanRow, never> = {
+  key: (row) => row.id,
+  stored: { name: "plan", version: 1 },
+  drawn: () => undefined,
+};
+
+const STORED_AGENT: RowKind<AgentRow, never> = {
+  key: (row) => row.id,
+  stored: { name: "agent", version: 1 },
+  drawn: () => undefined,
+};
+
+const openedCollections = (file: string, timed: Timings, place: Place) =>
+  Effect.acquireRelease(
+    Effect.promise(async () =>
+      keptCollectionsOver(
+        place === PLACE.HERE
+          ? await keptSqliteStore(nodeSqlitePrimitives(file, timedInto(timed)), {
+              budgetBytes: DESKTOP_COLLECTIONS_BUDGET_BYTES,
+            })
+          : await portedKeptStore(threadSpawn, file, DESKTOP_COLLECTIONS_BUDGET_BYTES),
+      ),
+    ),
+    (database) => Effect.promise(() => database.close()),
+  );
+
+const pooledOver = (file: string, timed: Timings, place: Place = PLACE.HERE) =>
+  Effect.gen(function* () {
+    yield* stallsInto(timed);
+    const database = yield* openedCollections(file, timed, place);
+    const collections = { keep: database.keep, scope: yield* Effect.scope, heldRows: undefined };
+
+    return yield* entityPool({
+      mintKey: () => "busy-account",
+      replayedForMs: Number.POSITIVE_INFINITY,
+      replayRefused: Effect.void,
+      store: { collections: () => collections },
+    });
+  });
+
+function usedBytes(file: string): number {
+  const database = new DatabaseSync(file, { readOnly: true });
+  const pragma = (name: string) => Number(database.prepare(`PRAGMA ${name}`).get()?.[name] ?? 0);
+  const used = (pragma("page_count") - pragma("freelist_count")) * pragma("page_size");
+  database.close();
+
+  return used;
+}
+
+const readBack = (pool: EntityPool, took?: Timings) =>
+  Effect.gen(function* () {
+    const started = performance.now();
+    const threads = yield* pool.collection(INBOX_THREAD);
+    const messages = yield* pool.collection(INBOX_MESSAGE);
+    threads.createIndex((row) => row.updatedAt, { indexType: BasicIndex });
+
+    return yield* Effect.promise(async () => {
+      const newest = createLiveQueryCollection({
+        query: (q) =>
+          q
+            .from({ row: threads })
+            .orderBy(({ row }) => row.updatedAt, "desc")
+            .limit(NEWEST_THREADS),
+        startSync: true,
+        gcTime: 0,
+      });
+
+      await newest.preload();
+
+      if (took !== undefined) took.calls = performance.now() - started;
+
+      const all = createLiveQueryCollection({
+        query: (q) => q.from({ row: messages }),
+        startSync: true,
+        gcTime: 0,
+      });
+
+      await all.preload();
+      const read = { threads: newest.size, messages: all.size };
+      await Promise.all([newest.cleanup(), all.cleanup()]);
+
+      if (took !== undefined) took.longest = performance.now() - started;
+
+      return read;
+    });
+  });
+
+const NEWEST_FIRST: RowKind<PlacedInboxRow, InboxChange> = {
+  ...INBOX_THREAD,
+  indexed: [{ field: (row) => row.updatedAt }],
+  first: (rows) =>
+    createLiveQueryCollection({
+      query: (q) =>
+        q
+          .from({ row: rows })
+          .orderBy(({ row }) => row.updatedAt, "desc")
+          .limit(NEWEST_THREADS),
+      startSync: true,
+    }),
+};
+
+interface Pressed {
+  readonly open: number;
+  readonly cold: number;
+  readonly warm: number;
+  readonly held: number;
+}
+
+const pressedOnce = (
+  collection: RowCollection<PlacedInboxRow, string>,
+  started = performance.now(),
+) =>
+  Effect.promise(async () => {
+    const newest = createLiveQueryCollection({
+      query: (q) =>
+        q
+          .from({ row: collection })
+          .orderBy(({ row }) => row.updatedAt, "desc")
+          .limit(NEWEST_THREADS),
+      startSync: true,
+      gcTime: 0,
+    });
+
+    await newest.preload();
+    const took = performance.now() - started;
+    await newest.cleanup();
+
+    return took;
+  });
+
+const pressed = (file: string) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const started = performance.now();
+      const database = yield* openedCollections(file, timings(), PLACE.APART);
+      const open = performance.now() - started;
+      const collections = { keep: database.keep, scope: yield* Effect.scope, heldRows: undefined };
+
+      const pool = yield* entityPool({
+        mintKey: () => "busy-account",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+        store: { collections: () => collections },
+      });
+
+      const collection = yield* pool.collection(NEWEST_FIRST);
+      const cold = (yield* pressedOnce(collection, started)) - open;
+      const warm = yield* pressedOnce(collection);
+      yield* pool.warm(NEWEST_FIRST);
+      const held = yield* pressedOnce(collection);
+
+      return { open, cold, warm, held } satisfies Pressed;
+    }),
+  );
+
+const spanOf = (values: readonly number[]) =>
+  `${Math.min(...values).toFixed(1)}–${Math.max(...values).toFixed(1)} ms`;
+
+const measuredTasks = (
+  file: string,
+  plans: readonly PlanRow[],
+  agents: readonly AgentRow[],
+  timed: Timings,
+) =>
+  Effect.gen(function* () {
     yield* Effect.scoped(
       Effect.gen(function* () {
-        const pool = yield* entityPool({
-          mintKey: () => "busy-account",
-          replayRefused: Effect.void,
-          store: { collections: () => ({ keep: database.keep, scope }) },
+        const pool = yield* pooledOver(file, timed);
+
+        const read = {
+          redraw: () => Effect.void,
+          confirmation: () => undefined,
+          owns: true as const,
+        };
+
+        const planRows = yield* pool.stand(STORED_PLAN, {
+          ...read,
+          kept: ephemeral(NOT_KEPT.KIND),
         });
+
+        const agentRows = yield* pool.stand(STORED_AGENT, {
+          ...read,
+          kept: ephemeral(NOT_KEPT.KIND),
+        });
+
+        yield* planRows.answer(plans);
+        yield* agentRows.answer(agents);
+      }),
+    );
+
+    return usedBytes(file);
+  });
+
+const keepInboxWhole = (
+  file: string,
+  inbox: readonly SeededThread[],
+  timed: Timings,
+  place: Place = PLACE.HERE,
+) =>
+  Effect.gen(function* () {
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const pool = yield* pooledOver(file, timed, place);
 
         const threads = yield* pool.stand(INBOX_THREAD, {
           owns: true,
@@ -832,9 +1105,6 @@ const keepInboxWhole = (file: string, inbox: readonly SeededThread[]) =>
         );
       }),
     );
-
-    yield* Scope.close(scope, Exit.void);
-    yield* Effect.promise(() => database.close());
   });
 
 const platform = Layer.mergeAll(NodeFileSystem.layer, NodePath.layer, nodeSqliteDriverLayer);
@@ -947,7 +1217,42 @@ const seed = Effect.gen(function* () {
     }),
   );
 
-  yield* keepInboxWhole(`${root}/accounts/${ARGS.account}/collections.sqlite`, inbox);
+  const collectionsFile = `${root}/accounts/${ARGS.account}/collections.sqlite`;
+  const written = timings();
+  yield* keepInboxWhole(collectionsFile, inbox, written);
+  const inboxBytes = usedBytes(collectionsFile);
+  const reading = timings();
+
+  const readRows = yield* Effect.scoped(
+    Effect.flatMap(pooledOver(collectionsFile, reading), readBack),
+  );
+
+  const scratch = mkdtempSync(`${tmpdir()}/busy-account-`);
+  const apartFile = `${scratch}/collections-apart.sqlite`;
+  const apartWritten = timings();
+  yield* keepInboxWhole(apartFile, inbox, apartWritten, PLACE.APART);
+  const apartReading = timings();
+  const apartRead = timings();
+  yield* Effect.scoped(
+    Effect.flatMap(pooledOver(apartFile, apartReading, PLACE.APART), (pool) =>
+      readBack(pool, apartRead),
+    ),
+  );
+  const presses: Pressed[] = [];
+
+  for (let round = 0; round < 3; round += 1) presses.push(yield* pressed(apartFile));
+
+  const hereRead = timings();
+  yield* Effect.scoped(
+    Effect.flatMap(pooledOver(collectionsFile, timings()), (pool) => readBack(pool, hereRead)),
+  );
+
+  const tasksFile = `${scratch}/tasks-measured.sqlite`;
+  const tasksWritten = timings();
+  const tasksBytes = yield* measuredTasks(tasksFile, plans, agents, tasksWritten);
+
+  rmSync(scratch, { recursive: true, force: true });
+  const messageCount = inbox.reduce((sum, { item }) => sum + (item.thread?.length ?? 0), 0);
   yield* keepWords(`${root}/accounts/${ARGS.account}/words.sqlite`, inbox);
 
   const answers = `${root}/busy-account`;
@@ -977,6 +1282,19 @@ const seed = Effect.gen(function* () {
   for (let k = 0; k < olds; k += 1) {
     writeFileSync(`${answers}/task-rows/${uuid(1, SCALE.PLANS + k)}.json`, taskRowsBody(k));
   }
+
+  process.stdout.write(
+    [
+      `collections.sqlite: ${inboxBytes} bytes in use for ${inbox.length} threads and ${messageCount} messages, ${Math.round(inboxBytes / (inbox.length + messageCount))} a row`,
+      `  writing on the main thread: ${written.calls} node:sqlite calls, longest ${written.longest.toFixed(2)} ms, ${written.overFrame} over ${FRAME_MILLISECONDS} ms; the loop stalled at most ${written.stalled.toFixed(1)} ms`,
+      `  reading the newest ${readRows.threads} threads and all ${readRows.messages} messages on demand on the main thread: ${reading.calls} calls, longest ${reading.longest.toFixed(2)} ms, ${reading.overFrame} over ${FRAME_MILLISECONDS} ms; the loop stalled at most ${reading.stalled.toFixed(1)} ms`,
+      `  apart, through the kept-collections port: no node:sqlite call on the main thread; writing stalled its loop at most ${apartWritten.stalled.toFixed(1)} ms, reading ${apartReading.stalled.toFixed(1)} ms; the newest ${NEWEST_THREADS} threads read in ${apartRead.calls.toFixed(0)} ms against ${hereRead.calls.toFixed(0)} ms here, and with every message in ${apartRead.longest.toFixed(0)} ms against ${hereRead.longest.toFixed(0)} ms`,
+      `  a press of the newest ${NEWEST_THREADS} threads through the port, three launches: cold, from opening the store, ${spanOf(presses.map((each) => each.cold))} after its open of ${spanOf(presses.map((each) => each.open))} here; warm, the store open and the collection made, ${spanOf(presses.map((each) => each.warm))}; warm and held, its first window warmed, ${spanOf(presses.map((each) => each.held))}`,
+      `tasks as stored kinds: ${tasksBytes} bytes in use for ${plans.length} plans and ${agents.length} agents, ${Math.round(tasksBytes / (plans.length + agents.length))} a row`,
+      `  writing on the main thread: ${tasksWritten.calls} calls, longest ${tasksWritten.longest.toFixed(2)} ms, ${tasksWritten.overFrame} over ${FRAME_MILLISECONDS} ms; the loop stalled at most ${tasksWritten.stalled.toFixed(1)} ms`,
+      "",
+    ].join("\n"),
+  );
 
   process.stdout.write(
     `busy account at ${MULTIPLE}x: ${plans.length} plans, ${agents.length} agents, ${inbox.length} Inbox threads (${olds} on old tasks read alone), ${keptInbox.length} kept; local copy at ${root}/accounts/${ARGS.account}/local.sqlite, answers at ${answers} (Inbox whole ${Math.round(inboxBody.length / 1e5) / 10} MB, what waits with its old tasks' rows ${Math.round(outsideBody.length / 1e5) / 10} MB)\n`,

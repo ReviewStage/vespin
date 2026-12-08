@@ -123,7 +123,6 @@ export function useChipNames(entity: Entity | undefined, workspace: string | und
         agents: oneName(ids.agentId, agentNamed),
         agentModels: NONE,
         pages: NONE,
-        pagesTaskId: undefined,
         inboxItems: NONE,
         people: oneName(ids.userId, person),
         automations: NONE,

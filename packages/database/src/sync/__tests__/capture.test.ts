@@ -1,12 +1,24 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { pgTable, text, uuid } from "drizzle-orm/pg-core";
 import { Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import { timestamptz } from "../../schemas/_helpers.js";
-import { getTestDB, installSyncTables, syncDrift } from "../../testing/index.js";
+import {
+  expectTopicsFire,
+  getTestDB,
+  installSyncTables,
+  openAccount,
+  openAgentConversation,
+  openManagerAgent,
+  openWorkspace,
+  startTask,
+  syncDrift,
+} from "../../testing/index.js";
 import { TOPIC } from "../notification.js";
-import { defineSyncTable } from "../sync-table.js";
+import { defineSyncTable, TOPIC_ON } from "../sync-table.js";
 import { SYNC_TABLES } from "../tables.js";
 
 const PROBE_PARENT = pgTable("sync_probe_parent", {
@@ -114,6 +126,239 @@ it.layer(getTestDB())("the drift check on the migrated database", (it) => {
         [],
         "regenerate the drifted tables' capture: pnpm --filter @repo/database sync:render <migration> <table>…",
       );
+    }),
+  );
+});
+
+const CHANGE_PROBE = pgTable("sync_change_probe", {
+  id: uuid("id").primaryKey(),
+  workspaceId: text("workspace_id").notNull(),
+  title: text("title").notNull(),
+  body: text("body").notNull(),
+});
+
+const changeProbeDB = Layer.provideMerge(
+  Layer.effectDiscard(
+    Effect.gen(function* () {
+      const client = yield* SqlClient.SqlClient;
+
+      yield* client.unsafe(
+        "create table sync_change_probe (id uuid primary key, workspace_id text not null, title text not null, body text not null)",
+      );
+
+      yield* installSyncTables([
+        defineSyncTable(CHANGE_PROBE, {
+          topics: [
+            {
+              kind: TOPIC.WORKSPACE,
+              column: CHANGE_PROBE.workspaceId,
+              on: TOPIC_ON.CHANGE,
+              changes: [CHANGE_PROBE.title],
+            },
+          ],
+        }),
+      ]);
+    }),
+  ),
+  getTestDB(),
+);
+
+it.layer(changeProbeDB)("a topic that fires on a change", (it) => {
+  it.effect("fires on an insert, a listed column's update, a move, and a delete", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const id = randomUUID();
+
+      yield* expectTopicsFire(
+        sql`insert into sync_change_probe values (${id}, 'workspace-a', 'Draft', '')`,
+        [[TOPIC.WORKSPACE, "workspace-a"]],
+      );
+
+      yield* expectTopicsFire(sql`update sync_change_probe set title = 'Plan' where id = ${id}`, [
+        [TOPIC.WORKSPACE, "workspace-a"],
+      ]);
+
+      yield* expectTopicsFire(
+        sql`update sync_change_probe set workspace_id = 'workspace-b' where id = ${id}`,
+        [
+          [TOPIC.WORKSPACE, "workspace-a"],
+          [TOPIC.WORKSPACE, "workspace-b"],
+        ],
+      );
+
+      yield* expectTopicsFire(sql`delete from sync_change_probe where id = ${id}`, [
+        [TOPIC.WORKSPACE, "workspace-b"],
+      ]);
+    }),
+  );
+
+  it.effect("stays silent on an update to an unlisted column", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const id = randomUUID();
+      yield* sql`insert into sync_change_probe values (${id}, 'workspace-a', 'Draft', '')`;
+
+      yield* expectTopicsFire(
+        sql`update sync_change_probe set body = 'streamed text' where id = ${id}`,
+        [],
+      );
+    }),
+  );
+});
+
+const loggedRows = (table: string, txids: readonly string[]) =>
+  Effect.flatMap(
+    SqlClient.SqlClient,
+    (sql) =>
+      sql<{
+        key: unknown;
+      }>`select key from sync_log where table_name = ${table} and txid::text in ${sql.in(txids)}`,
+  );
+
+it.layer(getTestDB())("a Manager chat's capture", (it) => {
+  it.effect(
+    "wakes the workspace's Manager chats on a message, its settle, a reaction, a pin, and a root's summary, logs each reaction, pin, and summary, and stays silent on a voice line's growth",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const owner = yield* openAccount;
+        const workspaceId = yield* openWorkspace(owner);
+        const { id: agentId } = yield* openManagerAgent(owner, workspaceId);
+        const agent = [TOPIC.AGENT, agentId] as const;
+        const chats = [TOPIC.WORKSPACE_MANAGER_CHATS, workspaceId] as const;
+        const messageKey = { agent_id: agentId, message_id: "a1a1a1a1" };
+
+        yield* expectTopicsFire(
+          sql`insert into inbox_message (author, text, agent_id, chat_id, author_name, client_key, created_at, growing) values ('agent', 'Cutting', ${agentId}, 'a1a1a1a1', 'Release manager', ${randomUUID()}, now(), true)`,
+          [agent, chats],
+        );
+
+        yield* expectTopicsFire(
+          sql`update inbox_message set line_id = gen_random_uuid() where agent_id = ${agentId} and chat_id = 'a1a1a1a1'`,
+          [agent],
+        );
+
+        yield* expectTopicsFire(
+          sql`update inbox_message set text = 'Cutting the release' where agent_id = ${agentId} and chat_id = 'a1a1a1a1'`,
+          [agent],
+        );
+
+        yield* expectTopicsFire(
+          sql`update inbox_message set growing = false where agent_id = ${agentId} and chat_id = 'a1a1a1a1'`,
+          [agent, chats],
+        );
+
+        const reacted = yield* expectTopicsFire(
+          sql`insert into manager_chat_reaction (agent_id, message_id, reactor_kind, kind, emoji, created_at) values (${agentId}, 'a1a1a1a1', ${MANAGER_CHAT_AUTHOR.AGENT}, 'eyes', '👀', now())`,
+          [agent, chats],
+        );
+
+        const unreacted = yield* expectTopicsFire(
+          sql`delete from manager_chat_reaction where agent_id = ${agentId}`,
+          [agent, chats],
+        );
+
+        const pinned = yield* expectTopicsFire(
+          sql`insert into manager_chat_pin (agent_id, message_id, pinned_by_kind, pinned_at) values (${agentId}, 'a1a1a1a1', ${MANAGER_CHAT_AUTHOR.AGENT}, now())`,
+          [agent, chats],
+        );
+
+        const unpinned = yield* expectTopicsFire(
+          sql`delete from manager_chat_pin where agent_id = ${agentId}`,
+          [agent, chats],
+        );
+
+        const [root] = yield* sql<{
+          id: string;
+        }>`select id from inbox_message where agent_id = ${agentId} and chat_id = 'a1a1a1a1'`;
+
+        const replied = yield* expectTopicsFire(
+          sql`insert into inbox_message (author, text, agent_id, chat_id, thread_root, author_name, client_key, created_at) values ('agent', 'Cut', ${agentId}, 'b1b1b1b1', 'a1a1a1a1', 'Release manager', ${randomUUID()}, now())`,
+          [agent, chats],
+        );
+
+        assert.ok(
+          (yield* loggedRows("inbox_message", replied.txids)).some(
+            (row) => JSON.stringify(row.key) === JSON.stringify([{ id: root?.id }]),
+          ),
+          "a reply logs its root's summary, in the reply's own transaction",
+        );
+
+        for (const [table, write] of [
+          ["manager_chat_reaction", reacted],
+          ["manager_chat_reaction", unreacted],
+          ["manager_chat_pin", pinned],
+          ["manager_chat_pin", unpinned],
+        ] as const) {
+          assert.deepEqual(yield* loggedRows(table, write.txids), [{ key: [messageKey] }]);
+        }
+      }),
+  );
+});
+
+it.layer(getTestDB())("a task's reach", (it) => {
+  it.effect(
+    "logs the task's reach when its GitHub access changes, without notifying it to a listener",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const owner = yield* openAccount;
+        const { id, workspaceId } = yield* startTask(owner, { name: "Payroll" });
+
+        const { txids } = yield* expectTopicsFire(
+          sql`update task set github_access = 'token' where id = ${id}`,
+          [
+            [TOPIC.TASK, id],
+            [TOPIC.WORKSPACE, workspaceId],
+          ],
+        );
+
+        const logged = yield* sql<{
+          readonly topics: readonly (readonly [string, string])[];
+        }>`select topics from sync_log where table_name = 'task' and txid::text in ${sql.in(txids)}`;
+
+        assert.deepEqual(
+          logged.flatMap((row) => row.topics.filter(([kind]) => kind === TOPIC.REACH)),
+          [[TOPIC.REACH, id]],
+        );
+      }),
+  );
+});
+
+it.layer(getTestDB())("a browser tab's capture", (it) => {
+  it.effect("wakes and logs a cursor move under its agent's topic as well as its task's", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const owner = yield* openAccount;
+      const workspaceId = yield* openWorkspace(owner);
+      const conversationId = yield* openAgentConversation(owner, workspaceId);
+
+      const [agent] = yield* sql<{
+        agentId: string;
+        taskId: string;
+      }>`select id as "agentId", task_id as "taskId" from agent where conversation_id = ${conversationId}`;
+
+      const { agentId, taskId } = agent ?? assert.fail("no agent");
+      const tabId = randomUUID();
+
+      yield* sql`insert into agent_browser_tab (id, conversation_id, task_id, target_id, address, opened_by, created_at) values (${tabId}, ${conversationId}, ${taskId}, 'target-1', 'http://localhost:3000/', 'agent', now())`;
+
+      const pointed = yield* expectTopicsFire(
+        sql`update agent_browser_tab set cursor_x = 12, cursor_y = 34, cursor_at = now() where id = ${tabId}`,
+        [
+          [TOPIC.TASK, taskId],
+          [TOPIC.AGENT, agentId],
+        ],
+      );
+
+      const [logged] = yield* sql<{
+        topics: unknown;
+      }>`select topics from sync_log where table_name = 'agent_browser_tab' and txid::text in ${sql.in(pointed.txids)}`;
+
+      assert.deepEqual(logged?.topics, [
+        [TOPIC.AGENT, agentId],
+        [TOPIC.TASK, taskId],
+      ]);
     }),
   );
 });

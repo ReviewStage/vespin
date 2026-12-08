@@ -5,16 +5,13 @@ import {
   holderTask,
   holderWorkspaceId,
   INBOX_EARLIER_WORDS,
-  INBOX_EVENT_WORDS,
   INBOX_THREAD_EVENT,
   type InboxAnyHolder,
   type InboxThreadEventLine,
   type InboxThreadEventsAfter,
-  inboxCloseNotes,
   inboxEventStands,
-  inboxNoteSays,
+  inboxReplacedDid,
   inboxThreadEvents,
-  inboxWithdrawNotes,
   knownAsk,
   readersItem,
 } from "@repo/features/inbox-list-model";
@@ -40,6 +37,12 @@ import {
   inboxWaitsOn,
   openAskOf,
 } from "@repo/features/inbox-wire";
+import {
+  inboxEventNoteSaid,
+  SETTLED_DID,
+  SETTLED_SAID,
+  type SettledSaid,
+} from "@repo/features/manager-chat-ask";
 import { cardTitle } from "@repo/features/plain-words";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { TaskSummary } from "@repo/features/task-wire";
@@ -73,7 +76,6 @@ import {
   Toolbar,
   useMenu,
   useMinute,
-  WithdrawSummary,
 } from "@repo/ui";
 import {
   Conversation,
@@ -381,7 +383,7 @@ type ThreadRow =
       readonly kind: typeof THREAD_ROW.MESSAGE;
       readonly key: string;
       readonly message: InboxMessage;
-      readonly withdrew: boolean;
+      readonly settled: SettledSaid | undefined;
     }
   | { readonly kind: typeof THREAD_ROW.OLDER; readonly key: string }
   | {
@@ -408,8 +410,7 @@ function threadRows(
   undelivered: readonly UndeliveredReply[],
   earlier: ThreadEarlier | undefined,
 ): readonly ThreadRow[] {
-  const notes = inboxCloseNotes(events);
-  const withdrawNotes = inboxWithdrawNotes(events);
+  const noteSaid = inboxEventNoteSaid(events);
 
   const eventsAt = (after: number): ThreadRow[] =>
     (events.get(after) ?? []).filter(inboxEventStands).map((line) => ({
@@ -421,11 +422,12 @@ function threadRows(
   const rows: ThreadRow[] = eventsAt(-1);
 
   for (const [at, message] of thread.entries()) {
-    if (!notes.has(message.id)) {
-      const withdrew = withdrawNotes.has(message.id);
-
-      rows.push({ kind: THREAD_ROW.MESSAGE, key: message.id, message, withdrew });
-    }
+    rows.push({
+      kind: THREAD_ROW.MESSAGE,
+      key: message.id,
+      message,
+      settled: noteSaid.get(message.id),
+    });
 
     if (at === 0 && earlier !== undefined) rows.push({ kind: earlier, key: earlier });
 
@@ -446,34 +448,18 @@ function threadRows(
 }
 
 function ThreadEvent({
-  itemId,
   line,
   by,
   now,
-  images,
   place,
 }: {
-  itemId: string;
   line: InboxThreadEventLine;
   by: ItemAgent;
   now: number;
-  images: InboxImageReads;
   place: VirtualRowPlace;
 }): React.JSX.Element {
   if (line.kind === INBOX_THREAD_EVENT.RESOLVED) {
-    return (
-      <ResolvedComment
-        closer={line.closer}
-        noteId={line.note?.id}
-        at={line.at}
-        now={now}
-        place={place}
-      >
-        {line.note === undefined || !inboxNoteSays(line.note) ? undefined : (
-          <MessageWords itemId={itemId} message={line.note} images={images} />
-        )}
-      </ResolvedComment>
-    );
+    return <ResolvedComment closer={line.closer} at={line.at} now={now} place={place} />;
   }
 
   const agent = { author: commentAuthor(by.subject.tile), nameRef: <AgentName by={by} /> };
@@ -483,8 +469,9 @@ function ThreadEvent({
       <InboxComment
         place={place}
         kind={COMMENT.WITHDRAWN}
-        {...agent}
-        said={INBOX_EVENT_WORDS.WITHDREW}
+        author={agent.author}
+        nameRef={agent.nameRef}
+        said={SETTLED_DID[SETTLED_SAID.WITHDREW]}
         at={line.at}
         now={now}
       >
@@ -493,19 +480,12 @@ function ThreadEvent({
     );
   }
 
-  const said =
-    line.by === undefined
-      ? INBOX_EVENT_WORDS.REPLACED
-      : line.by.ask === undefined
-        ? INBOX_EVENT_WORDS.REPLACED_BY_MESSAGE
-        : INBOX_EVENT_WORDS.REPLACED_BY_QUESTION;
-
   return (
     <InboxComment
       place={place}
       kind={COMMENT.REPLACED}
       {...agent}
-      said={said}
+      said={inboxReplacedDid(line.by)}
       at={line.at}
       now={now}
     />
@@ -576,7 +556,7 @@ const ThreadMessage = memo(function ThreadMessage({
   title,
   threadAddressedTo,
   message,
-  withdrew,
+  settled,
   thread,
   by,
   now,
@@ -588,7 +568,7 @@ const ThreadMessage = memo(function ThreadMessage({
   title: string;
   threadAddressedTo: InboxItem["waitsOn"];
   message: InboxMessage;
-  withdrew: boolean;
+  settled: SettledSaid | undefined;
   thread: readonly InboxMessage[];
   by: ItemAgent;
   now: number;
@@ -610,15 +590,12 @@ const ThreadMessage = memo(function ThreadMessage({
       messageId={message.id}
       author={writer.author}
       nameRef={writer.nameRef}
+      said={settled === undefined ? undefined : SETTLED_DID[settled]}
       at={message.createdAt}
       now={now}
       trailing={addressedTo === undefined ? undefined : <AddressedTo to={addressedTo} />}
     >
-      {withdrew ? (
-        <WithdrawSummary />
-      ) : (
-        <ThreadAnswer thread={thread} answers={answers} title={title} />
-      )}
+      <ThreadAnswer thread={thread} answers={answers} title={title} />
       <MessageWords itemId={itemId} message={message} images={images} />
       {message.ask === undefined ? null : (
         <AskBox
@@ -1302,16 +1279,7 @@ export function InboxPane({
 
                     switch (row?.kind) {
                       case THREAD_ROW.EVENT:
-                        return (
-                          <ThreadEvent
-                            itemId={item.id}
-                            line={row.line}
-                            by={by}
-                            now={now}
-                            images={images}
-                            place={place}
-                          />
-                        );
+                        return <ThreadEvent line={row.line} by={by} now={now} place={place} />;
                       case THREAD_ROW.MESSAGE:
                         return (
                           <ThreadMessage
@@ -1319,7 +1287,7 @@ export function InboxPane({
                             title={askTitle}
                             threadAddressedTo={inboxAddressedTo(item)}
                             message={row.message}
-                            withdrew={row.withdrew}
+                            settled={row.settled}
                             thread={thread}
                             by={by}
                             now={now}
