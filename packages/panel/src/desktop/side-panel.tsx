@@ -111,6 +111,7 @@ import { createStore, useSelector } from "@tanstack/react-store";
 import { absurd, Predicate } from "effect";
 import {
   Activity,
+  type ComponentProps,
   Fragment,
   memo,
   type ReactNode,
@@ -259,6 +260,8 @@ import { TabStrip } from "./tab-strip.js";
 import { type TranscriptCopier, useTranscriptCopier } from "./transcript-copier.js";
 
 const UNLISTED_PAGE_SURFACES = [SURFACE_KIND.PAGE] as const;
+
+const NO_SURFACES = [] as const;
 
 interface StripActivity {
   readonly slot: HTMLElement | null;
@@ -2357,7 +2360,15 @@ export function useSidePanelDrawing(panel: SidePanelControl): SidePanelDrawing {
   return { panel: panel.open ? panel : undefined, edge };
 }
 
-export function SidePanel({
+export function SidePanel(props: ComponentProps<typeof SidePanelBody>): React.JSX.Element {
+  return (
+    <PlaceholderScope surfaces={NO_SURFACES}>
+      <SidePanelBody {...props} />
+    </PlaceholderScope>
+  );
+}
+
+function SidePanelBody({
   panel,
   edge,
   unread,

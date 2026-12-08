@@ -171,7 +171,7 @@ import {
 } from "./task-pane-switcher.js";
 import { useStandingDoor } from "./task-row-parts.js";
 
-const TASK_PAGE_SURFACES = [SURFACE_KIND.TASK, SURFACE_KIND.COMMENTS] as const;
+const TASK_PAGE_SURFACES = [SURFACE_KIND.TASK] as const;
 
 const NO_WAITING: readonly InboxItem[] = [];
 

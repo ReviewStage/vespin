@@ -55,7 +55,7 @@ export function SkeletonRegion({
 }): React.JSX.Element {
   const settled = useSettled(delay);
   const drawn = !delay || settled;
-  usePlaceholderDrawn(SURFACE_PLACEHOLDER.SKELETON, drawn);
+  usePlaceholderDrawn(SURFACE_PLACEHOLDER.SKELETON, drawn && children != null);
 
   return (
     <div className="ui-skeleton-region" role="status" aria-busy="true">

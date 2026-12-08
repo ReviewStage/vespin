@@ -1,6 +1,6 @@
 import {
   coldOpens,
-  placeholderDrawnSince,
+  placeholderDrawnWithin,
   type SurfaceOpenStart,
   type SurfacePlatform,
   surfaceOpenAttributes,
@@ -162,7 +162,7 @@ export function endSurfaceOpen(opening: SurfaceOpening, rows: number, first?: Fi
   if (standing === undefined) return;
   requestAnimationFrame(() => {
     const endedAt = performance.now();
-    const placeholder = placeholderDrawnSince(opening.start.kind, opening.startedAt);
+    const placeholder = placeholderDrawnWithin(opening.start.kind, opening.startedAt, endedAt);
     standing.record({
       name: PANEL_SPAN.SURFACE_OPEN,
       startedAt: epochOf(opening.startedAt),

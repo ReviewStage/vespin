@@ -4,7 +4,15 @@ import {
   type SurfaceKind,
   surfacePlaceholderMarks,
 } from "@repo/features/surface-open";
-import { createContext, type ReactNode, useContext, useLayoutEffect, useRef } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useSyncExternalStore,
+} from "react";
+import { useKeptOnScreen } from "../kept-pane/kept-pane.js";
 
 const NO_SURFACES: readonly SurfaceKind[] = [];
 
@@ -26,15 +34,18 @@ export function PlaceholderScope({
 
 export function usePlaceholderDrawn(placeholder: DrawnPlaceholder, drawn: boolean): void {
   const surfaces = useContext(PlaceholderSurfacesContext);
+  const onScreen = useKeptOnScreen();
+  const seen = useSyncExternalStore(onScreen.listen, onScreen.now, onScreen.now);
+  const shown = drawn && seen;
   const standing = useRef(surfaces);
   useLayoutEffect(() => {
     standing.current = surfaces;
   }, [surfaces]);
   useLayoutEffect(() => {
-    if (!drawn) return;
+    if (!shown) return;
 
     for (const surface of standing.current) {
       markPlaceholderDrawn(surfacePlaceholderMarks(surface), placeholder);
     }
-  }, [drawn, placeholder]);
+  }, [shown, placeholder]);
 }

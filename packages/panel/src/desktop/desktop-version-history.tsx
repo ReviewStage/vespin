@@ -1007,17 +1007,7 @@ function DesktopVersionHistoryBody({
   );
 }
 
-export function TaskVersionHistory(
-  props: ComponentProps<typeof TaskVersionHistoryBody>,
-): React.JSX.Element {
-  return (
-    <PlaceholderScope surfaces={HISTORY_SURFACES}>
-      <TaskVersionHistoryBody {...props} />
-    </PlaceholderScope>
-  );
-}
-
-function TaskVersionHistoryBody({
+export function TaskVersionHistory({
   tasks,
   ...view
 }: Omit<Parameters<typeof DesktopVersionHistory>[0], "subject"> & {

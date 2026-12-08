@@ -167,12 +167,17 @@ export function markPlaceholderDrawn(marks: PlaceholderMarks, drawn: DrawnPlaceh
   marks.drawnAt[drawn] = performance.now();
 }
 
-export function placeholderDrawnSince(kind: SurfaceKind, startedAt: number): SurfacePlaceholder {
+export function placeholderDrawnWithin(
+  kind: SurfaceKind,
+  startedAt: number,
+  endedAt: number,
+): SurfacePlaceholder {
   const { drawnAt } = surfacePlaceholderMarks(kind);
+  const within = (at: number) => at >= startedAt && at <= endedAt;
 
-  if (drawnAt[SURFACE_PLACEHOLDER.SKELETON] >= startedAt) return SURFACE_PLACEHOLDER.SKELETON;
+  if (within(drawnAt[SURFACE_PLACEHOLDER.SKELETON])) return SURFACE_PLACEHOLDER.SKELETON;
 
-  return drawnAt[SURFACE_PLACEHOLDER.SPINNER] >= startedAt
+  return within(drawnAt[SURFACE_PLACEHOLDER.SPINNER])
     ? SURFACE_PLACEHOLDER.SPINNER
     : SURFACE_PLACEHOLDER.NONE;
 }

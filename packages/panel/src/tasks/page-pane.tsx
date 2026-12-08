@@ -131,7 +131,7 @@ import { opensAsLink, useOpenLink } from "./use-open-link.js";
 import { useViewSettingsSheet, VIEW_SETTINGS_SCOPE, ViewSettingsButton } from "./view-settings.js";
 import { WholeFile, type WholeFileNote, WholeFileSkeleton } from "./whole-file.js";
 
-const PAGE_SURFACES = [SURFACE_KIND.PAGE, SURFACE_KIND.COMMENTS] as const;
+const PAGE_SURFACES = [SURFACE_KIND.PAGE] as const;
 
 export const PAGE_SANDBOX = "allow-scripts";
 

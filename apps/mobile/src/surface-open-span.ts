@@ -1,6 +1,6 @@
 import {
   coldOpens,
-  placeholderDrawnSince,
+  placeholderDrawnWithin,
   SURFACE_PLATFORM,
   type SurfaceOpenStart,
   surfaceOpenAttributes,
@@ -109,7 +109,7 @@ export function useSurfaceOpenSpan(
           rows: draw.rows,
           cold: opening.cold,
           platform: SURFACE_PLATFORM.IOS,
-          placeholder: placeholderDrawnSince(opening.start.kind, opening.startedAt),
+          placeholder: placeholderDrawnWithin(opening.start.kind, opening.startedAt, endedAt),
         }),
       );
 
