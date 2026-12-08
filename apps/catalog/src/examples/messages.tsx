@@ -16,6 +16,7 @@ import {
   INLINE_REF_LOOK,
   InlineRef,
   LATER_MARK,
+  LaterMarkShown,
   MESSAGE_LINE_ALIGN,
   MESSAGE_LINE_INSET,
   MessageActions,
@@ -390,7 +391,7 @@ function Messages(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection
         id="reminder-mark"
-        title="A reminder as every surface says it: the clock or bookmark alone in a run's gutter; the mark after a message's time, muted, upcoming and due; at a card's head, in the attention ink; without a known time; saved for later; and the Inbox row's time it comes back at, in the accent's ink"
+        title="A reminder as every surface says it: the clock or bookmark alone in a run's gutter; the mark after a message's time, muted, upcoming and due; at a card's head, in the attention ink; without a known time; saved for later; a due mark with its remove; and the Inbox row's time it comes back at, in the accent's ink"
       >
         <div className="catalog-frame catalog-stack">
           <ReminderGlyph />
@@ -400,6 +401,9 @@ function Messages(): React.JSX.Element {
           <ReminderMark at={SENT_AT} tone={REMINDER_MARK_TONE.ATTENTION} />
           <ReminderMark />
           <SavedMark />
+          <LaterMarkShown
+            mark={{ standing: LATER_MARK.DUE, at: SENT_AT, onRemove: () => undefined }}
+          />
           <ReminderDue at={SENT_AT} />
         </div>
       </CatalogSection>
