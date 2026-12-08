@@ -362,6 +362,7 @@ function runningOf(info: InstanceInfo): string {
 function uploadScript(staged: readonly { readonly file: SandboxFile; readonly from: string }[]) {
   return [
     "set -e",
+    `trap 'rm -f "$0"' EXIT`,
     ...staged.flatMap(({ file, from }) => {
       const to = shellWord(file.path);
 
@@ -618,8 +619,14 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
         { discard: true },
       );
 
+      const script = `${UPLOAD_FOLDER}/${randomUUID()}.sh`;
+
+      yield* called(SANDBOX_CALL.FS_WRITE, () =>
+        instance.filesystem.writeFile(script, uploadScript(staged)),
+      );
+
       const written = yield* called(SANDBOX_CALL.FS_WRITE, () =>
-        instance.runCommand(uploadScript(staged)),
+        instance.runCommand(`sh ${shellWord(script)}`),
       );
 
       if (written.exitCode !== 0) {
