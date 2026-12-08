@@ -193,3 +193,107 @@ vespin inbox start [flags] <agent>
 # Start a thread from stdin
 echo "Can you check the flaky test?" | vespin inbox start <agent> -t "Flaky test" -F -
 ```
+
+## vespin later list
+
+List the messages you saved or set a reminder on, overdue first
+
+```sh
+vespin later list [flags]
+```
+
+| Argument or flag | What it does |
+| --- | --- |
+| `--filter choice` | Only the items that stand so: overdue, upcoming, no-reminder, or completed; every item not completed where none |
+
+```sh
+# Everything not completed
+vespin later list
+
+# The ids of the due ones
+vespin later list --filter overdue -q
+```
+
+## vespin later remind
+
+Set a reminder on a message, which stays overdue until you complete it. `vespin inbox view` prints each message's id.
+
+```sh
+vespin later remind [flags] <message> [<when...>]
+```
+
+| Argument or flag | What it does |
+| --- | --- |
+| `message string` | The message's id, as inbox view prints it |
+| `when... string` | When it comes due, such as tomorrow, fri 3pm, or nov 12 9:30am; a day alone at 9 AM (optional) |
+| `--thread string` | The inbox thread the message is in |
+| `--agent string` | The Manager whose chat holds the message |
+| `--clear` | End the reminder instead, keeping the message saved |
+
+```sh
+# Due tomorrow at 9 AM
+vespin later remind <message> --thread <thread> tomorrow
+
+# A Manager's chat message, due Friday at 3 PM
+vespin later remind <message> --agent <manager> fri 3pm
+
+# End its reminder
+vespin later remind <message> --thread <thread> --clear
+```
+
+## vespin later save
+
+Save a message for later, with no reminder
+
+```sh
+vespin later save [flags] <message>
+```
+
+| Argument or flag | What it does |
+| --- | --- |
+| `message string` | The message's id, as inbox view prints it |
+| `--thread string` | The inbox thread the message is in |
+| `--agent string` | The Manager whose chat holds the message |
+
+```sh
+# Save it
+vespin later save <message> --thread <thread>
+```
+
+## vespin later done
+
+Mark a Later item complete
+
+```sh
+vespin later done [flags] <item>
+```
+
+| Argument or flag | What it does |
+| --- | --- |
+| `item string` | The Later item's id, as later list prints it |
+| `--undo` | Move it back from completed instead |
+
+```sh
+# Complete it
+vespin later done <item>
+
+# Move it back
+vespin later done <item> --undo
+```
+
+## vespin later remove
+
+Take an item out of Later, its reminder with it
+
+```sh
+vespin later remove [flags] <item>
+```
+
+| Argument or flag | What it does |
+| --- | --- |
+| `item string` | The Later item's id, as later list prints it |
+
+```sh
+# Remove it
+vespin later remove <item>
+```
