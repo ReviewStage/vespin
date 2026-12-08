@@ -6,6 +6,7 @@ import {
 import { ACT_KIND } from "@repo/host/acts";
 import { useEffect, useState } from "react";
 import { askAct } from "../act.js";
+import { settledRunQuery, useHeld } from "../live-reads.js";
 
 export interface UseSettledPages {
   readonly pages: SettledPages;
@@ -27,6 +28,7 @@ export function useSettledPages(workspaceId: string | undefined, shown: boolean)
   });
 
   useEffect(() => () => paging.show(undefined), [paging]);
+  useHeld(settledRunQuery(shown ? workspaceId : undefined));
 
   return { pages: paging, onRetry: failed ? paging.retry : undefined };
 }

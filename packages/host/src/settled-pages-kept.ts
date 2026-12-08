@@ -46,7 +46,15 @@ type KeptSettledPages = typeof keptSettledSchema.Type;
 
 type SettledWindow = LogWindow<SettledTask, SettledPageCursor>;
 
-type SettledPageAnswer = { readonly next?: SettledPageCursor } | { readonly failed: true };
+type SettledRunEnd = { readonly next?: SettledPageCursor };
+
+type SettledPageAnswer = SettledRunEnd | { readonly failed: true };
+
+interface SettledMoved {
+  readonly taken: SettledPageRows;
+  readonly left: readonly string[];
+  readonly short: boolean;
+}
 
 interface Holding {
   window: SettledWindow | undefined;
@@ -67,6 +75,12 @@ interface SettledPagesKeep {
       readonly gone: (taskIds: readonly string[]) => Effect.Effect<void>;
     },
   ) => Effect.Effect<SettledPageAnswer>;
+  readonly moved: (
+    workspaceId: string,
+    rows: SettledPageRows,
+    gone: readonly string[],
+  ) => Effect.Effect<SettledMoved>;
+  readonly end: (workspaceId: string) => SettledRunEnd | undefined;
   readonly clear: () => void;
 }
 
@@ -93,8 +107,29 @@ function sameCursor(one: SettledPageCursor | undefined, other: SettledPageCursor
   return one?.finishedAt === other.finishedAt && one.taskId === other.taskId;
 }
 
-function answerOf(next: SettledPageCursor | undefined): SettledPageAnswer {
+function answerOf(next: SettledPageCursor | undefined): SettledRunEnd {
   return next === undefined ? {} : { next };
+}
+
+function ranked(one: SettledTask, other: SettledTask): number {
+  const moved = taskFinishedAt(one) - taskFinishedAt(other);
+
+  if (moved !== 0) return moved;
+
+  return one.id < other.id ? -1 : one.id > other.id ? 1 : 0;
+}
+
+function oldestOf(rows: readonly SettledTask[]): SettledTask | undefined {
+  return rows.reduce<SettledTask | undefined>(
+    (oldest, row) => (oldest === undefined || ranked(row, oldest) < 0 ? row : oldest),
+    undefined,
+  );
+}
+
+function olderThan(one: SettledPageCursor, other: SettledPageCursor): boolean {
+  if (one.finishedAt !== other.finishedAt) return one.finishedAt < other.finishedAt;
+
+  return one.taskId < other.taskId;
 }
 
 export function settledPagesKeep(
@@ -175,13 +210,15 @@ export function settledPagesKeep(
         });
 
       if (before !== undefined) {
-        const landed = yield* read(before);
+        const below = held.window;
+        const end = below?.before;
+        const from = end !== undefined && !olderThan(before, end) ? end : before;
+        const landed = yield* read(from);
 
         if (landed === undefined) return { failed: true } as const;
 
-        const below = held.window;
         const page = pageOf(landed);
-        const at = below?.before !== undefined && sameCursor(below.before, before);
+        const at = below?.before !== undefined && sameCursor(below.before, from);
 
         const laid =
           at && below?.before !== undefined ? withPageRead(below, below.before, page) : undefined;
@@ -252,8 +289,58 @@ export function settledPagesKeep(
       return answerOf(span.window.before);
     });
 
+  const moved: SettledPagesKeep["moved"] = (workspaceId, rows, gone) =>
+    Effect.suspend((): Effect.Effect<SettledMoved> => {
+      const held = holdings.get(workspaceId);
+      const window = held?.window;
+
+      if (held === undefined || window === undefined) {
+        return Effect.succeed({ taken: { tasks: [], agents: [] }, left: gone, short: false });
+      }
+
+      const floor = window.before === undefined ? undefined : oldestOf(window.rows);
+      const within = (task: SettledTask) => floor === undefined || ranked(task, floor) >= 0;
+      const entered = rows.tasks.filter(within);
+      const enteredIds = new Set(entered.map((task) => task.id));
+      const outside = rows.tasks.flatMap((task) => (within(task) ? [] : [task.id]));
+      const leaving = new Set([...gone, ...outside]);
+      const stays = (task: SettledTask) => !leaving.has(task.id) && !enteredIds.has(task.id);
+      const laid = [...window.rows.filter(stays), ...entered].toSorted(ranked);
+      const standing = new Set(laid.map((task) => task.id));
+
+      const agents = rows.agents.filter(
+        (agent) => agent.taskId !== null && standing.has(agent.taskId),
+      );
+
+      for (const [id, agent] of held.agents) {
+        if (leaving.has(id) || (agent.taskId !== null && leaving.has(agent.taskId))) {
+          held.agents.delete(id);
+        }
+      }
+
+      for (const agent of agents) held.agents.set(agent.id, agent);
+      const { starts: _starts, ...stood } = window;
+      const starts = (window.starts ?? []).filter((start) => standing.has(start.from));
+      held.window = { ...stood, rows: laid, ...(starts.length === 0 ? undefined : { starts }) };
+      held.unverified = held.unverified.filter(stays);
+      held.apart = held.apart.filter(stays);
+      const short = window.before !== undefined && laid.length < window.rows.length;
+
+      return Effect.as(keepNow(workspaceId, held), {
+        taken: { tasks: entered, agents },
+        left: [...leaving],
+        short,
+      });
+    });
+
   return {
     page,
+    moved,
+    end: (workspaceId) => {
+      const window = holdings.get(workspaceId)?.window;
+
+      return window === undefined ? undefined : answerOf(window.before);
+    },
     clear: () => {
       holdings = new Map();
     },

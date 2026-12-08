@@ -19,6 +19,8 @@ import { READ_MARK } from "@repo/features/read-mark";
 import { revisionsOfLiveRows } from "@repo/features/task-history-live";
 import {
   PERSON_PAGE_TASKS,
+  SETTLED_PAGE_SIZE,
+  TASK_PAGE_READ,
   TASK_RELATIONS_READ,
   TASK_ROWS_READ,
 } from "@repo/features/task-list-live";
@@ -2243,6 +2245,145 @@ it.effect.each(PLATFORMS)(
       assert.deepEqual(launch.names(), ["Audit log", "Teammate invitations"]);
       yield* launch.quit;
     }).pipe(Effect.scoped, Effect.provide(platform)),
+);
+
+const settledAsks = (service: FakeService) =>
+  setAsks(service, TASK_PAGE_READ.name, SETTLED_PAGE.workspaceId);
+
+const settledReads = (service: FakeService) =>
+  service.reads.filter((read) => read === `task-page:${SETTLED_PAGE.workspaceId}`).length;
+
+function finishedRun(count: number) {
+  return Array.from({ length: count }, (_, at) => ({
+    ...task(
+      `00000000-0000-4000-8000-${String(at).padStart(12, "0")}`,
+      `Finished ${at}`,
+      "# Finished",
+      100 + at,
+    ),
+    status: TASK_STATUS.DONE,
+  }));
+}
+
+const followedPoll = (launch: { readonly settled: Effect.Effect<void> }) =>
+  Effect.gen(function* () {
+    yield* launch.settled;
+    yield* TestClock.adjust(Duration.seconds(1));
+    yield* launch.settled;
+  });
+
+it.effect(
+  "a settled task deleted elsewhere leaves the section from a delta, the run refills from the next page, and a press from before the refill goes on from the run's end",
+  () =>
+    Effect.gen(function* () {
+      const finished = finishedRun(SETTLED_PAGE_SIZE + 2);
+      const service = fakeService([OPEN_TASK, ...finished]);
+      const launch = yield* followedLaunch(service, []);
+      yield* launch.tasks.acts.TASKS_SETTLED_FOLLOW.hold(SETTLED_PAGE);
+      const first = yield* launch.call("TASKS_SETTLED_PAGE", SETTLED_PAGE);
+      yield* launch.settled;
+      assert.ok(launch.names()?.includes("Finished 51"));
+      assert.ok(!launch.names()?.includes("Finished 1"));
+
+      service.tasks = [OPEN_TASK, ...finished.slice(0, -1)];
+      service.setsMoved();
+      yield* followedPoll(launch);
+      assert.ok(!launch.names()?.includes("Finished 51"));
+      assert.ok(launch.names()?.includes("Finished 1"));
+      assert.ok(!launch.names()?.includes("Finished 0"));
+      assert.deepEqual(settledAsks(service), ["", "0", "", "1"]);
+
+      assert.ok("next" in first && first.next !== undefined);
+      yield* launch.call("TASKS_SETTLED_PAGE", { ...SETTLED_PAGE, before: first.next });
+      yield* launch.settled;
+      const [oldest, ...rest] = finished.slice(0, -1);
+      assert.ok(oldest !== undefined);
+      service.tasks = [OPEN_TASK, { ...oldest, name: "Finished 0, renamed" }, ...rest];
+      service.setsMoved();
+      yield* followedPoll(launch);
+      assert.ok(launch.names()?.includes("Finished 0, renamed"));
+      yield* launch.quit;
+    }).pipe(Effect.scoped, Effect.provide(SYNCED_PLATFORM)),
+);
+
+it.effect.each([
+  [
+    "fails",
+    (service: FakeService) => {
+      service.taskRowsFail = true;
+    },
+  ],
+  [
+    "refuses its cursor",
+    (service: FakeService) => {
+      service.cursorRefused = true;
+    },
+  ],
+] as const)(
+  "a settled run whose cursor read %s reads the run whole and lets go of a task deleted since",
+  ([, breaks]) =>
+    Effect.gen(function* () {
+      const service = fakeService([OPEN_TASK, BILLING_DONE, AUDIT_DONE]);
+      const launch = yield* followedLaunch(service, []);
+      yield* launch.tasks.acts.TASKS_SETTLED_FOLLOW.hold(SETTLED_PAGE);
+      yield* launch.call("TASKS_SETTLED_PAGE", SETTLED_PAGE);
+      yield* launch.settled;
+      assert.deepEqual(launch.names(), ["Audit log", "Billing export", "Teammate invitations"]);
+
+      breaks(service);
+      service.tasks = [OPEN_TASK, BILLING_DONE];
+      service.setsMoved();
+      yield* launch.settled;
+      service.taskRowsFail = false;
+      yield* TestClock.adjust(Duration.minutes(1));
+      yield* launch.settled;
+
+      assert.deepEqual(launch.names(), ["Billing export", "Teammate invitations"]);
+      assert.deepEqual(settledAsks(service).slice(0, 3), ["", "0", ""]);
+      yield* launch.quit;
+    }).pipe(Effect.scoped, Effect.provide(SYNCED_PLATFORM)),
+);
+
+it.effect(
+  "a settled section opened again draws its kept run at once with no page read, and catches up from its cursor by a delta",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([OPEN_TASK, BILLING_DONE]);
+      const launch = yield* followedLaunch(service, []);
+      const shown = yield* Scope.make();
+      yield* Scope.provide(shown)(launch.tasks.acts.TASKS_SETTLED_FOLLOW.hold(SETTLED_PAGE));
+      yield* launch.call("TASKS_SETTLED_PAGE", SETTLED_PAGE);
+      yield* launch.settled;
+      yield* Scope.close(shown, Exit.void);
+      yield* launch.settled;
+
+      service.tasks = [OPEN_TASK, { ...BILLING_DONE, name: "Billing export, monthly" }, AUDIT_DONE];
+      service.setsMoved();
+      const late = yield* Deferred.make<void>();
+
+      service.setsDelayed = {
+        read: TASK_PAGE_READ.name,
+        id: SETTLED_PAGE.workspaceId,
+        until: Deferred.await(late),
+      };
+
+      const readsBefore = settledReads(service);
+      yield* launch.tasks.acts.TASKS_SETTLED_FOLLOW.hold(SETTLED_PAGE);
+      assert.deepEqual(yield* launch.call("TASKS_SETTLED_PAGE", SETTLED_PAGE), {});
+      yield* launch.settled;
+      assert.equal(settledReads(service), readsBefore + 1, "only the follow asks");
+      assert.deepEqual(launch.names(), ["Billing export", "Teammate invitations"]);
+
+      yield* Deferred.succeed(late, undefined);
+      yield* launch.settled;
+      assert.deepEqual(launch.names(), [
+        "Audit log",
+        "Billing export, monthly",
+        "Teammate invitations",
+      ]);
+      assert.deepEqual(settledAsks(service), ["", "0", "0", "1"]);
+      yield* launch.quit;
+    }).pipe(Effect.scoped, Effect.provide(SYNCED_PLATFORM)),
 );
 
 const GRACE_PERSON = { userId: "grace-user", name: "Grace" };

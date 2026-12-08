@@ -70,6 +70,7 @@ import {
   tasksSetRepositoryAnswerSchema,
   tasksSetRepositoryParamsSchema,
   tasksSetStandingParamsSchema,
+  tasksSettledFollowParamsSchema,
   tasksSettledPageAnswerSchema,
   tasksSettledPageParamsSchema,
   tasksSkillsAnswerSchema,
@@ -533,6 +534,13 @@ export const TASKS_FOLLOWS = liveFollows({
       name: "TASKS_PERSON_PAGE_RETRY",
       refusal: "Could not read that person's tasks again on this system.",
     },
+  }),
+  TASKS_SETTLED_FOLLOW: liveFollow({
+    slice: LIVE_READ.SETTLED_RUN,
+    hold: HOLD.WINDOW,
+    key: tasksSettledFollowParamsSchema,
+    refusal: "Could not follow that workspace's finished tasks on this system.",
+    panelOnly: true,
   }),
   TASKS_LINK_STANDING_FOLLOW: liveFollow({
     slice: LIVE_READ.LINK_STANDINGS,

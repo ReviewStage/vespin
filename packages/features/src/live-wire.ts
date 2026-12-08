@@ -126,6 +126,7 @@ export const LIVE_READ = {
   AGENT_FOLLOWERS: "agentFollowers",
   PERSON_MACHINES: "personMachines",
   PERSON_PAGE: "personPage",
+  SETTLED_RUN: "settledRun",
   WORKSPACE_BILLING: "workspaceBilling",
   WORKSPACE_BILLING_USAGE: "workspaceBillingUsage",
   COMPUTER_USE_STATUS: "computerUseStatus",
