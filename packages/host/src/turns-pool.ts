@@ -709,7 +709,45 @@ export function turnsPool(
         undefined,
       );
 
-    const lost = new Set<string>();
+    const forgotten = (key: TurnsKey) =>
+      key.callId === undefined
+        ? forgetAgent(key.agentId)
+        : guarded(
+            turns.withPermits(1)(
+              Effect.gen(function* () {
+                const transcript = transcriptOf(key);
+                const held = yield* standing;
+                const gone = (yield* heldOf(held.collection, transcript)).map((turn) => turn.id);
+
+                held.marks = {
+                  opened: held.marks.opened.filter((each) => !sameTranscript(each, transcript)),
+                };
+
+                yield* held.rows.answer([], { gone, cursor: held.marks });
+              }),
+            ),
+            undefined,
+          );
+
+    const lost = new Map<string, Set<string>>();
+
+    const lostOf = (transcript: Transcript) =>
+      lost.get(transcript.agentId)?.has(transcript.call) === true;
+
+    const markedLost = (transcript: Transcript) => {
+      const calls = lost.get(transcript.agentId) ?? new Set<string>();
+      calls.add(transcript.call);
+      lost.set(transcript.agentId, calls);
+    };
+
+    const found = (transcript: Transcript) => {
+      const calls = lost.get(transcript.agentId);
+
+      if (calls === undefined) return;
+      calls.delete(transcript.call);
+
+      if (calls.size === 0) lost.delete(transcript.agentId);
+    };
 
     const heardOf = (transcript: Transcript) => {
       for (const drawn of drawns) {
@@ -725,7 +763,7 @@ export function turnsPool(
     ) =>
       Effect.andThen(
         Effect.sync(() => {
-          if (gone) lost.add(key.agentId);
+          if (gone) markedLost(transcriptOf(key));
           heardOf(transcriptOf(key));
         }),
         SubscriptionRef.set(stood, { kind: LIVE_STATE.BROKEN, cause }),
@@ -756,7 +794,7 @@ export function turnsPool(
         if ("failure" in first) {
           yield* broke(key, stood, first.cause ?? brokenBy(first.failure), gone);
 
-          if (gone) return yield* Effect.as(forgetAgent(key.agentId), false);
+          if (gone) return yield* Effect.as(forgotten(key), false);
 
           return first.failure !== LIVE_SIGNED_OUT.failure;
         }
@@ -778,7 +816,7 @@ export function turnsPool(
                 as === LANDED.STALE
                   ? Deferred.succeed(stale, undefined)
                   : Effect.andThen(
-                      Effect.sync(() => lost.delete(key.agentId)),
+                      Effect.sync(() => found(transcript)),
                       SubscriptionRef.set(stood, transcriptStood(rows)),
                     ),
             ),
@@ -792,7 +830,7 @@ export function turnsPool(
               broken.reason !== LIVE_GONE
                 ? Effect.succeed(true)
                 : gone
-                  ? Effect.as(forgetAgent(key.agentId), false)
+                  ? Effect.as(forgotten(key), false)
                   : Effect.succeed(false),
             ),
           ),
@@ -892,7 +930,7 @@ export function turnsPool(
         if ("failure" in answer) {
           if (answer.gone !== true) return { page: PAGE.FAILED, before };
 
-          return yield* Effect.as(forgetAgent(key.agentId), { page: PAGE.DONE, before });
+          return yield* Effect.as(forgotten(key), { page: PAGE.DONE, before });
         }
 
         return { page: yield* pageLanded(transcript, before, stamp, answer), before };
@@ -926,7 +964,9 @@ export function turnsPool(
     });
 
     const borrowed: TurnsPool["borrowed"] = (key) =>
-      dependencies.on() && !lost.has(key.agentId)
+      dependencies.on() &&
+      !lostOf({ agentId: key.agentId, call: OWN_TRANSCRIPT }) &&
+      !lostOf(transcriptOf(key))
         ? Option.some(RcMap.get(reads, key))
         : Option.none();
 

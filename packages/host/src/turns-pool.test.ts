@@ -8,13 +8,14 @@ import { type CollectionsStore, entityPool, rowOf } from "@repo/sync";
 import { nodeKeptCollections } from "@repo/sync/testing";
 import { MESSAGE_ROLE } from "@repo/wire";
 import { createLiveQueryCollection } from "@tanstack/db";
-import { Deferred, Effect, Exit, Fiber, Queue, Scope } from "effect";
+import { Deferred, Effect, Exit, Fiber, Option, Queue, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { OWN_TRANSCRIPT } from "./app-state.js";
 import { OLDER_PAGE, type OlderPage, POOL_INDEX, POOL_KIND } from "./pool-rows.js";
 import { heldPoolRows, heldPoolTurns } from "./pool-rows-read.js";
 import { SWITCHED_STORED } from "./sync-switches.js";
 import { transcriptRead, windowRow } from "./testing/transcript-read.js";
+import { TranscriptKey } from "./transcript-follow.js";
 import {
   type PooledTurn,
   TRANSCRIPT_HEAD,
@@ -790,6 +791,29 @@ it.effect(
 
       yield* drawn.stop;
       yield* live.close;
+    }),
+);
+
+it.effect(
+  "a worker's transcript the service no longer finds is forgotten alone, its agent's own kept",
+  () =>
+    Effect.gen(function* () {
+      const read = transcriptRead();
+      read.serve(AGENT, rowsOf(1, 3));
+      const kept = yield* opened(join(yield* folder, "pool.sqlite"), read);
+      yield* kept.drawnUntil(AGENT, reaches("agent-a-3"));
+      read.refuseCall("call-9");
+      const refused = yield* kept.drawing(AGENT, "call-9");
+
+      const worker = new TranscriptKey({ agentId: AGENT, callId: "call-9" });
+
+      while (Option.isSome(kept.turns.borrowed(worker))) yield* TestClock.adjust("1 second");
+      yield* kept.turns.forgetAgent("agent-z");
+      yield* refused.stop;
+      assert.deepEqual(yield* kept.held, ids(AGENT, 1, 3));
+      assert.equal((yield* kept.turns.kept(OWN)).landed, true);
+      assert.ok(Option.isSome(kept.turns.borrowed(new TranscriptKey(OWN))));
+      yield* kept.close;
     }),
 );
 
