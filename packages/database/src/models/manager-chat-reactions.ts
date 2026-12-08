@@ -17,7 +17,7 @@ export const MANAGER_CHAT_REACTION_OUTCOME = {
   NO_MESSAGE: "no-message",
 } as const;
 
-export const HeldMessageSchema = Schema.Struct({
+const HeldMessageSchema = Schema.Struct({
   id: Schema.String,
   agentId: Schema.String,
   chatId: Schema.NullOr(Schema.String),

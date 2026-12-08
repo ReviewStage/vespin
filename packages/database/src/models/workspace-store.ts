@@ -757,7 +757,7 @@ export function chiefOfStaffOfAnother(userId: string): SQL {
   return sql`(${agentTable.managerRole} = ${MANAGER_ROLE.CHIEF_OF_STAFF} and ${agentTable.servesUserId} is distinct from ${userId})`;
 }
 
-export function agentSeenBy(userId: string, agent: AgentReachColumns = agentTable): SQL {
+function agentSeenBy(userId: string, agent: AgentReachColumns = agentTable): SQL {
   return sql`(${agentSeenThroughGitHubBy(userId, agent)} and ${chiefOfStaffReadableBy(userId, agent)})`;
 }
 
