@@ -3,13 +3,13 @@ import { mkdir, readdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
-import type { LocalQueues, LocalStoreBackendSeam } from "@repo/host/effect";
+import { KEEPS_INBOX, type LocalQueues, type LocalStoreBackendSeam } from "@repo/host/effect";
 import {
   keptCollectionsOver,
   keptSqliteStore,
   type SqlitePrimitives,
 } from "@repo/host/kept-sqlite";
-import { KEEPS_EVERY_KIND } from "@repo/host/local-database";
+import { KEEPS_EVERY_KIND, KEPT_KINDS } from "@repo/host/local-database";
 import { nodeSqlitePrimitives } from "@repo/host/node";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { type KeptAnswer, type KeptLoad, type QueuedEntry, syncedCollection } from "@repo/sync";
@@ -24,6 +24,7 @@ import {
   type EarlyTerms,
   earlyDisk,
   type RawDisk,
+  usableOpfsDisk,
 } from "../src/app/web-kept-collections";
 import { type TabLocks, webLocalStore } from "../src/app/web-local-store";
 
@@ -657,6 +658,27 @@ it.effect(
         },
       );
     }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
+it.effect("keeps the inbox whole in memory at once where the browser refuses OPFS", () =>
+  Effect.gen(function* () {
+    const { memory } = memoryOf();
+
+    const disk = yield* Effect.promise(() =>
+      usableOpfsDisk(
+        { getDirectory: () => Promise.reject(new DOMException("private window", "SecurityError")) },
+        memory,
+        FREE.free,
+      ),
+    );
+
+    const store = webLocalStore({ ...browser(), kept: KEPT_KINDS.EVERY, disk });
+
+    assert.deepEqual(
+      { disk, keepsInbox: store.keepsInbox },
+      { disk: undefined, keepsInbox: KEEPS_INBOX.NEVER },
+    );
+  }),
 );
 
 it.effect(
