@@ -1,35 +1,19 @@
-import type { AgentTranscriptMessage } from "@repo/features/agent-wire";
+import { applyMessagesPage } from "@repo/features/agent-wire";
 import { Effect, type Scope, Stream, SubscriptionRef } from "effect";
 import type { AppTranscript } from "./app-state.js";
+import { withNewestPage } from "./kept-log.js";
 import { LIVE_STATE } from "./live-follow.js";
 import {
   type HeldTranscript,
   heldUnanswered,
   letGo,
+  logOf,
   type TranscriptState,
 } from "./transcript-follow.js";
 import type { KeptTranscript } from "./turns-pool.js";
 
-function olderThan(
-  laid: AppTranscript | undefined,
-  oldest: number,
-): readonly AgentTranscriptMessage[] {
-  return (
-    laid?.messages.filter((message) => message.seq !== undefined && message.seq < oldest) ?? []
-  );
-}
-
-function beforeOf(
-  laid: AppTranscript | undefined,
-  older: readonly AgentTranscriptMessage[],
-  oldest: number,
-): string | undefined {
-  if (older.length > 0) return laid?.before;
-
-  const reachedStart =
-    laid !== undefined && laid.before === undefined && laid.messages[0]?.seq === oldest;
-
-  return reachedStart ? undefined : String(oldest);
+function reachedStart(laid: AppTranscript | undefined, oldest: number): boolean {
+  return laid !== undefined && laid.before === undefined && laid.messages[0]?.seq === oldest;
 }
 
 function keptLaid(held: HeldTranscript, kept: KeptTranscript): Effect.Effect<void> {
@@ -39,13 +23,23 @@ function keptLaid(held: HeldTranscript, kept: KeptTranscript): Effect.Effect<voi
 
   if (oldest === undefined) return held.answered({ messages: [], pages: 1, ...word });
   const laid = held.rows();
-  const older = olderThan(laid, oldest);
-  const before = beforeOf(laid, older, oldest);
+  const stood = laid === undefined ? undefined : logOf(laid);
+
+  const page = reachedStart(laid, oldest)
+    ? { rows: kept.messages }
+    : { rows: kept.messages, before: String(oldest) };
+
+  const log = withNewestPage(stood, page, {
+    apply: applyMessagesPage,
+    dropsNewer: true,
+    drawsGaps: false,
+  });
 
   return held.answered({
-    messages: [...older, ...kept.messages],
+    messages: log.rows,
     pages: 1,
-    ...(before === undefined ? undefined : { before }),
+    ...(log.before === undefined ? undefined : { before: log.before }),
+    ...(log.starts === undefined ? undefined : { starts: log.starts }),
     ...word,
   });
 }

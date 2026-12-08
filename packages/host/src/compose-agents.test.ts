@@ -3217,9 +3217,17 @@ it.effect.each([
     }),
 );
 
-it.effect(
-  "with transcripts kept, an older page a reader scrolled to stays laid when newer kept turns move",
-  () =>
+it.effect.each([
+  { moved: "newer kept turns move", served: 61, first: "older-9", before: "9" },
+  {
+    moved: "kept turns run a whole window past it",
+    served: 200,
+    first: `${AGENT_ID}-151`,
+    before: "151",
+  },
+])(
+  "with transcripts kept, an older page a reader scrolled to is laid below the kept turns only while they still meet it, when $moved",
+  ({ served, first, before }) =>
     Effect.gen(function* () {
       const pool = yield* entityPool();
       const read = transcriptRead();
@@ -3253,15 +3261,15 @@ it.effect(
 
       read.serve(
         AGENT_ID,
-        Array.from({ length: 61 }, (_, at) => windowRow(AGENT_ID, at + 1)),
+        Array.from({ length: served }, (_, at) => windowRow(AGENT_ID, at + 1)),
       );
       yield* TestClock.adjust("1 second");
       yield* settled;
 
       const laid = harness.held().at(-1);
-      assert.equal(laid?.messages.at(-1)?.seq, 61);
-      assert.equal(laid?.messages[0]?.id, "older-9");
-      assert.equal(laid?.before, "9");
+      assert.equal(laid?.messages.at(-1)?.seq, served);
+      assert.equal(laid?.messages[0]?.id, first);
+      assert.equal(laid?.before, before);
     }),
 );
 
