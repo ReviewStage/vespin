@@ -79,6 +79,7 @@ export function memorySandbox(
         from: { blank: true },
         vcpus: undefined,
         env: {},
+        lifetimeMs: undefined,
         ...sandbox,
         createdAt,
         running: String(createdAt),

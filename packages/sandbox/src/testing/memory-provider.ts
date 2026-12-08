@@ -57,6 +57,7 @@ export interface MemorySandboxRecord {
   readonly from: SandboxSource;
   readonly vcpus: number | undefined;
   readonly env: Readonly<Record<string, string>>;
+  readonly lifetimeMs: number | undefined;
 }
 
 export interface MemoryCommand {
@@ -685,7 +686,7 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
       provider: MEMORY_PROVIDER,
       status: record.status === SANDBOX_STATUS.STOPPED ? "stopped" : "running",
       createdAt: new Date(record.createdAt),
-      timeout: 0,
+      timeout: record.lifetimeMs ?? 0,
       metadata: { ...record.tags, state: nativeStateOf(record) },
     };
   };
@@ -724,6 +725,7 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
             from: snapshotId === undefined ? { blank: true } : { snapshotId },
             vcpus,
             env: { ...options?.envs },
+            lifetimeMs: options?.timeout,
           };
 
           state.sandboxes.set(name, made);
