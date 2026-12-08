@@ -26,6 +26,13 @@ export const SANDBOX_CAPABILITY = {
 
 export type SandboxCapability = (typeof SANDBOX_CAPABILITY)[keyof typeof SANDBOX_CAPABILITY];
 
+export const PUT_AWAY = {
+  SNAPSHOT: "snapshot",
+  PAUSE: "pause",
+} as const;
+
+export type PutAway = (typeof PUT_AWAY)[keyof typeof PUT_AWAY];
+
 export interface SandboxCapabilities {
   readonly extendTimeout: boolean;
   readonly snapshot: boolean;
