@@ -1,3 +1,0 @@
-ALTER TABLE "machine_command_device_listener" ADD COLUMN "cpu_percent" integer;--> statement-breakpoint
-ALTER TABLE "machine_command_device_listener" ADD COLUMN "memory_percent" integer;--> statement-breakpoint
-ALTER TABLE "machine_command_device_listener" ADD CONSTRAINT "machine_command_device_listener_usage_bound" CHECK (("cpu_percent" is null and "memory_percent" is null) or ("cpu_percent" between 0 and 100 and "memory_percent" between 0 and 100));

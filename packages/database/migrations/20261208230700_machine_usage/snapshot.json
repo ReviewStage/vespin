@@ -1,7 +1,7 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "8a0bfd3b-ae8d-4acd-b750-b486b5cbd1f3",
+  "id": "afde8ff5-dae3-47bc-b832-d00a04bd0b3c",
   "prevIds": ["85a00395-e5f2-4fc3-ace7-7c14cd458a3e"],
   "ddl": [
     {
@@ -27718,7 +27718,7 @@
       "table": "machine_command"
     },
     {
-      "value": "(\"cpu_percent\" is null and \"memory_percent\" is null) or (\"cpu_percent\" between 0 and 100 and \"memory_percent\" between 0 and 100)",
+      "value": "(\"cpu_percent\" is null and \"memory_percent\" is null) or (\"cpu_percent\" is not null and \"memory_percent\" is not null and \"cpu_percent\" between 0 and 100 and \"memory_percent\" between 0 and 100)",
       "name": "machine_command_device_listener_usage_bound",
       "entityType": "checks",
       "schema": "public",

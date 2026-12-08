@@ -58,7 +58,7 @@ export const machineCommandDeviceListener = pgTable(
   (table) => [
     check(
       "machine_command_device_listener_usage_bound",
-      sql`(${table.cpuPercent} is null and ${table.memoryPercent} is null) or (${table.cpuPercent} between ${bound(MACHINE_USAGE_BOUNDS.MIN_PERCENT)} and ${bound(MACHINE_USAGE_BOUNDS.MAX_PERCENT)} and ${table.memoryPercent} between ${bound(MACHINE_USAGE_BOUNDS.MIN_PERCENT)} and ${bound(MACHINE_USAGE_BOUNDS.MAX_PERCENT)})`,
+      sql`(${table.cpuPercent} is null and ${table.memoryPercent} is null) or (${table.cpuPercent} is not null and ${table.memoryPercent} is not null and ${table.cpuPercent} between ${bound(MACHINE_USAGE_BOUNDS.MIN_PERCENT)} and ${bound(MACHINE_USAGE_BOUNDS.MAX_PERCENT)} and ${table.memoryPercent} between ${bound(MACHINE_USAGE_BOUNDS.MIN_PERCENT)} and ${bound(MACHINE_USAGE_BOUNDS.MAX_PERCENT)})`,
     ),
   ],
 );

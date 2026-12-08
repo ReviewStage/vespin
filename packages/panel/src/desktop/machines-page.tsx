@@ -249,11 +249,13 @@ function RunningAgents({
 function MachineEntry({
   machine,
   thisMac,
+  current,
   tasks,
   agents,
 }: {
   machine: WorkspaceMachine;
   thisMac: ThisMac;
+  current: boolean;
   tasks: TasksControl;
   agents: AgentsControl;
 }): React.JSX.Element {
@@ -265,7 +267,7 @@ function MachineEntry({
       mark={<DeviceStandingGlyph device={machine} standing={standing} />}
       name={machine.name}
       detail={machineDetail(machine, thisMac)}
-      usage={machine.online ? usageRows(machine.usage) : undefined}
+      usage={machine.online && current ? usageRows(machine.usage) : undefined}
       section={{
         title: MACHINES_PAGE_WORDS.RUNNING,
         count: count === 0 ? MACHINES_PAGE_WORDS.NONE_RUNNING : countWords(count, TERM.AGENT),
@@ -383,6 +385,7 @@ export function MachinesPage({
                 key={machine.id}
                 machine={machine}
                 thisMac={thisMac}
+                current={!read.failed}
                 tasks={tasks}
                 agents={agents}
               />

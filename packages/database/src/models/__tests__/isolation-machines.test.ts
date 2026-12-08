@@ -29,12 +29,13 @@ import {
   type SlackLineMetadata,
 } from "@repo/wire";
 import { eq } from "drizzle-orm";
-import { Clock, Effect, Option } from "effect";
+import { Clock, Effect, Exit, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
 import { user } from "../../schemas/auth.js";
 import { device } from "../../schemas/device.js";
+import { machineCommandDeviceListener } from "../../schemas/machine-command.js";
 import { conversations, messages } from "../../schemas/storage.js";
 import {
   CONVERSATION_KIND,
@@ -178,6 +179,17 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
           yield* markMachineListening(other, studio);
 
           assert.equal(yield* usageOf(heard), undefined, "a beat without a reading");
+
+          const db = yield* Database;
+
+          const halfRead = yield* Effect.exit(
+            db
+              .update(machineCommandDeviceListener)
+              .set({ cpuPercent: 42 })
+              .where(eq(machineCommandDeviceListener.deviceId, studio)),
+          );
+
+          assert.equal(Exit.isFailure(halfRead), true, "a reading is both halves or neither");
         }),
     );
 
