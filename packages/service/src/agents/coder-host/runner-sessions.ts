@@ -2113,6 +2113,17 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
           Effect.annotateLogs(agentLogIds(agent, sessionId)),
         );
 
+    const launchRetriesLeft = (agent: Agent, failure: { readonly _tag: string }) =>
+      Effect.gen(function* () {
+        if (!mayTakeAgain(failure)) return false;
+        const waiting = yield* runnerLineWaitingSince(userId, agent.id);
+
+        if (Option.isNone(waiting)) return true;
+        const waited = (yield* Clock.currentTimeMillis) - waiting.value.getTime();
+
+        return waited < Duration.toMillis(TURN_DELIVERY.LAUNCH_RETRIES_FOR);
+      }).pipe(Effect.orElseSucceed(() => true));
+
     const heldForReset = (agent: Agent, failure: { readonly _tag: string }) =>
       Effect.gen(function* () {
         if (
@@ -2463,17 +2474,19 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
             deliveredHolding(sessionId, agent.value),
           ).pipe(
             Effect.map(Option.getOrElse((): TurnHandover => TURN_HANDOVER.BUSY)),
-            Effect.catchIf(
-              (failure) => !mayTakeAgain(failure),
-              (failure) =>
-                Effect.flatMap(heldForReset(agent.value, failure), (held) =>
-                  held
-                    ? Effect.succeed(TURN_HANDOVER.WAITING)
-                    : Effect.as(
-                        launchFailed(agent.value, sessionId)(failure),
-                        TURN_HANDOVER.FAILED,
-                      ),
-                ),
+            Effect.catch((failure) =>
+              Effect.flatMap(launchRetriesLeft(agent.value, failure), (left) =>
+                left
+                  ? Effect.fail(failure)
+                  : Effect.flatMap(heldForReset(agent.value, failure), (held) =>
+                      held
+                        ? Effect.succeed(TURN_HANDOVER.WAITING)
+                        : Effect.as(
+                            launchFailed(agent.value, sessionId)(failure),
+                            TURN_HANDOVER.FAILED,
+                          ),
+                    ),
+              ),
             ),
             Effect.annotateLogs(agentLogIds(agent.value, sessionId)),
           );

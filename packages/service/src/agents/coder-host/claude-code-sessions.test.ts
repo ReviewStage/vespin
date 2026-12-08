@@ -60,6 +60,7 @@ import {
   Schema,
 } from "effect";
 import type { HttpClient } from "effect/http";
+import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
 import { MESSAGE_AUTHOR, TURN_STATUS } from "../../core.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
@@ -828,6 +829,41 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.equal(
           yield* newestFailureDetail(agent),
           `${REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE} the sandbox's stdin was unavailable: Vercel answered 400: stdin_refused: the command's stdin was refused`,
+        );
+      }),
+  );
+
+  it.effect(
+    "a launch that keeps failing in a way worth another try fails its turn with that cause once its line has waited past the retry window",
+    () =>
+      Effect.gen(function* () {
+        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+        const api = runnerSandboxApi();
+        const { userId, agent } = yield* openAgent;
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(services(api)),
+        );
+
+        api.failStdin.remaining = Number.MAX_SAFE_INTEGER;
+        api.failStdin.status = 429;
+        api.failStdin.retryAfter = 60;
+        const opened = yield* sessions.open(yield* writtenLine(agent, "Fix the invitations."));
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+
+        const early = yield* Effect.result(
+          sessions.deliverTurn(opened.sessionId, agent.conversationId),
+        );
+
+        assert.ok(Result.isFailure(early));
+        assert.equal((yield* newestTurn(agent)).status, TURN_STATUS.QUEUED);
+        yield* TestClock.adjust(Duration.minutes(3));
+        const handed = yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+
+        assert.equal(handed, TURN_HANDOVER.FAILED);
+        assert.equal(
+          yield* newestFailureDetail(agent),
+          `${REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE} the sandbox's stdin was unavailable: Vercel answered 429: stdin_refused: the command's stdin was refused`,
         );
       }),
   );
