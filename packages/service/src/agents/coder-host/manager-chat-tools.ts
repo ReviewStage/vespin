@@ -21,9 +21,10 @@ import { describeWire } from "@repo/wire/effect";
 import { DateTime, Effect, Option, Result, Schema } from "effect";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue } from "../../core.js";
 import { logStoreFailure } from "../../http/store-failure.js";
-import { readChatAnswerWords } from "../../inbox/inbox-store.js";
+import { type ChatAnswer, readChatAnswers } from "../../inbox/inbox-store.js";
 import { type AgentCall, agentToolRejected, callerAgent } from "../agent-tools.js";
 import { reactionNamed } from "../reaction-emoji.js";
+import { chatAnswerWords } from "./manager-chat-line.js";
 
 const CHAT_LIMIT = {
   DEFAULT: 20,
@@ -301,6 +302,15 @@ function readChatWith<Input>(
   );
 }
 
+function answerOf(
+  message: ManagerChatMessage,
+  answers: ReadonlyMap<string, ChatAnswer>,
+): string | undefined {
+  const answer = message.inboxMessageId === null ? undefined : answers.get(message.inboxMessageId);
+
+  return answer === undefined ? undefined : chatAnswerWords(answer.ask, answer.answers);
+}
+
 const answered = (
   owner: ChatOwner,
   messages: readonly ManagerChatMessage[],
@@ -320,7 +330,7 @@ const answered = (
           owner.agentId,
           messages.map((message) => message.id),
         ),
-        answers: readChatAnswerWords(
+        answers: readChatAnswers(
           owner.userId,
           owner.agentId,
           messages.flatMap((message) =>
@@ -338,7 +348,7 @@ const answered = (
           format,
           replies.get(message.id),
           reactions.get(message.id),
-          message.inboxMessageId === null ? undefined : answers.get(message.inboxMessageId),
+          answerOf(message, answers),
         ),
       ),
       ...(next === undefined ? undefined : { next_cursor: next }),

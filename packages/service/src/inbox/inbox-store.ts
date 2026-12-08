@@ -67,8 +67,6 @@ import {
 } from "@repo/features/inbox-live";
 import {
   addressedToOf,
-  answerCopyWords,
-  answeredAsk,
   fieldValueWords,
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -4048,22 +4046,26 @@ const findChatAnswers = SqlSchema.findAll({
     ),
 });
 
-export function readChatAnswerWords(
+export interface ChatAnswer {
+  readonly ask: InboxAsk | undefined;
+  readonly answers: InboxAnswers;
+}
+
+export function readChatAnswers(
   userId: string,
   agentId: string,
   messageIds: readonly string[],
-): InboxStoreEffect<ReadonlyMap<string, string>> {
+): InboxStoreEffect<ReadonlyMap<string, ChatAnswer>> {
   if (messageIds.length === 0) return Effect.succeed(new Map());
 
   return Effect.map(
     findChatAnswers({ userId, agentId, messageIds }),
     (rows) =>
       new Map(
-        rows.map((row) => {
-          const ask = row.ask === null ? undefined : knownAsk(row.ask);
-
-          return [row.id, answerCopyWords(answeredAsk(ask, row.answers), "")] as const;
-        }),
+        rows.map((row) => [
+          row.id,
+          { ask: row.ask === null ? undefined : knownAsk(row.ask), answers: row.answers },
+        ]),
       ),
   );
 }
