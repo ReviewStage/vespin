@@ -94,6 +94,7 @@ import { ManagerChatPinsTab } from "../tasks/manager-chat-pins-tab.js";
 import { ManagerThreadTab } from "../tasks/manager-chat-tab.js";
 import {
   ChatPlaceProvider,
+  type OpenedThread,
   ThreadDoorsProvider,
   ThreadSlackMark,
 } from "../tasks/manager-chat-threads.js";
@@ -690,7 +691,9 @@ function OwnAgentPage({
       ? sidePanel.tab.thread
       : undefined;
 
-  const openThread = useSteadyDoor((root: string) => openPanelTab(threadTab(root, agent.id)));
+  const openThread = useSteadyDoor(({ root }: OpenedThread) =>
+    openPanelTab(threadTab(root, agent.id)),
+  );
 
   const besideThread = useSelector(held.besideThread);
   const reopened = useRef(held.besideThread.state);
@@ -709,9 +712,9 @@ function OwnAgentPage({
   const threadDoors = useMemo(
     () =>
       tabbed
-        ? { agentId: agent.id, open: besideThread, onOpen: setBesideThread }
-        : { agentId: agent.id, open: shownThread, onOpen: openThread },
-    [agent.id, tabbed, besideThread, setBesideThread, shownThread, openThread],
+        ? { open: besideThread, onOpen: ({ root }: OpenedThread) => setBesideThread(root) }
+        : { open: shownThread, onOpen: openThread },
+    [tabbed, besideThread, setBesideThread, shownThread, openThread],
   );
 
   const summary =
