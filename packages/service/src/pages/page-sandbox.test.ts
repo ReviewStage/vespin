@@ -12,7 +12,8 @@ import {
   openTaskAgent,
   startTask,
 } from "@repo/database/testing";
-import { hostedPageFramePath, PAGE_SANDBOX_ORIGIN } from "@repo/features/page-frame";
+import { hostedPageFramePath } from "@repo/features/hosted-page-frame";
+import { PAGE_SANDBOX_ORIGIN } from "@repo/features/page-frame";
 import { PAGE_FRAME_STATUS } from "@repo/features/page-frame-answer";
 import { agentPageOwner, PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
 import { Clock, type Context, Duration, Effect, Layer, Option, Redacted } from "effect";

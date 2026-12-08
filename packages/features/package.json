@@ -427,6 +427,7 @@
     "./description-edit-model": "./src/description-edit-model.js",
     "./description-edit-words": "./src/description-edit-words.js",
     "./terminal-acts": "./src/terminal-acts.js",
+    "./hosted-page-frame": "./src/hosted-page-frame.js",
     "./page-frame": "./src/page-frame.js",
     "./page-frame-answer": "./src/page-frame-answer.js",
     "./preview-sign-in": "./src/preview-sign-in.js",
