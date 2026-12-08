@@ -18,10 +18,10 @@ import {
   ScrollArea,
   UpdateIcon,
 } from "@repo/ui";
-import { useQuery } from "@tanstack/react-query";
+
 import { appPlatform } from "../app-platform.js";
 import { reloadAsAsked, useReloadAskedWhole } from "../update-toast.js";
-import { appStateQuery, selectCapability } from "../use-app-state.js";
+import { selectCapability, selectUpdateNeeded, useAppStateSlice } from "../use-app-state.js";
 
 const UPDATE_NEEDED_WORDS = {
   TITLE: "Update required",
@@ -81,20 +81,16 @@ const RELOAD: EmptyStateAction = {
 const selectOnline = (state: AppStateSnapshot): boolean => state.network.online;
 
 function useUpdatesOffered(): boolean {
-  return (
-    useQuery({ ...appStateQuery, select: selectCapability(HOST_CAPABILITY.UPDATES) }).data === true
-  );
+  return useAppStateSlice(selectCapability(HOST_CAPABILITY.UPDATES)) === true;
 }
 
 export function useUpdateNeeded(): boolean {
-  return (
-    useQuery({ ...appStateQuery, select: (state) => state.network.updateNeeded }).data === true
-  );
+  return useAppStateSlice(selectUpdateNeeded) === true;
 }
 
 export function UpdateNeeded({ updates }: { updates: UpdateControl }): React.JSX.Element {
   const offered = useUpdatesOffered();
-  const online = useQuery({ ...appStateQuery, select: selectOnline }).data !== false;
+  const online = useAppStateSlice(selectOnline) !== false;
   const row = updateRow(updates.update, updates.build);
 
   const line = offered

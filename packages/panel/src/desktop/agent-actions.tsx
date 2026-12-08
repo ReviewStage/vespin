@@ -23,7 +23,7 @@ import { HOST_CAPABILITY } from "@repo/settings";
 import { POPOVER_WIDTH, STATUS_TONE } from "@repo/ui";
 import { GLYPH, SmileIcon } from "@repo/ui/icons";
 import { type InlineRename, useInlineRename } from "@repo/ui/use-inline-rename";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { pressMutation } from "../act-mutations.js";
 import { appPlatform } from "../app-platform.js";
@@ -47,7 +47,7 @@ import type { AgentsControl } from "../tasks/use-agents.js";
 import type { SidePanelControl } from "../tasks/use-side-panel.js";
 import { useOpenTerminalTab, useShowShellTab } from "../tasks/use-terminal-session.js";
 import { useToast } from "../toast.js";
-import { appStateQuery, selectCapability } from "../use-app-state.js";
+import { selectCapability, useAppStateSlice } from "../use-app-state.js";
 import { type MenuAction, type MenuEntry, type MenuSubmenu, rowMenuGroups } from "./action-menu.js";
 import { useAgentArchive, useAgentUnarchive } from "./agent-archive.js";
 import { useAgentDelete } from "./agent-delete.js";
@@ -272,13 +272,9 @@ export function useAgentTerminalDoors(
   sidePanel: Pick<SidePanelControl, "onChoose" | "terminals" | "locals" | "viewedAt">,
   onShown: () => void,
 ): AgentTerminalDoors {
-  const terminals =
-    useQuery({ ...appStateQuery, select: selectCapability(HOST_CAPABILITY.TERMINALS) }).data ===
-    true;
+  const terminals = useAppStateSlice(selectCapability(HOST_CAPABILITY.TERMINALS)) === true;
 
-  const locals =
-    useQuery({ ...appStateQuery, select: selectCapability(HOST_CAPABILITY.LOCAL_TERMINALS) })
-      .data === true;
+  const locals = useAppStateSlice(selectCapability(HOST_CAPABILITY.LOCAL_TERMINALS)) === true;
 
   const openTerminal = useOpenTerminal(sidePanel, onShown);
   const openLocal = useOpenTerminalTab(TERMINAL_KIND.LOCAL, sidePanel, onShown);
@@ -373,9 +369,7 @@ export function useAgentActions(
   const toast = useToast();
   const { onOpenTerminal, onOpenLocal } = terminals;
 
-  const macTerminal =
-    useQuery({ ...appStateQuery, select: selectCapability(HOST_CAPABILITY.MAC_TERMINAL) }).data ===
-    true;
+  const macTerminal = useAppStateSlice(selectCapability(HOST_CAPABILITY.MAC_TERMINAL)) === true;
 
   const { mutate: openMacTerminal } = useMutation(pressMutation(ACT_KIND.MAC_TERMINAL_LOCAL_AGENT));
   const thisMac = useThisMac();

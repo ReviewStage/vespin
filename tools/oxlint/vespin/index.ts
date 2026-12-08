@@ -1,6 +1,7 @@
 import { eslintCompatPlugin } from "@oxlint/plugins";
 
 import { agentBoxReadsAgentRule } from "./rules/agent-box-reads-agent.ts";
+import { appStateThroughSliceRule } from "./rules/app-state-through-slice.ts";
 import { archiveThroughAgentChangeRule } from "./rules/archive-through-agent-change.ts";
 import { askBesideScreenRule } from "./rules/ask-beside-screen.ts";
 import { asyncPressNeedsBusyRule } from "./rules/async-press-needs-busy.ts";
@@ -61,6 +62,7 @@ const antiSlopPlugin = eslintCompatPlugin({
     "entity-choice-through-helper": entityChoiceThroughHelperRule,
     "enforce-update-with-where": enforceUpdateWithWhereRule,
     "github-through-module": githubThroughModuleRule,
+    "app-state-through-slice": appStateThroughSliceRule,
     "live-query-through-window": liveQueryThroughWindowRule,
     "native-size-on-scale": nativeSizeOnScaleRule,
     "no-browser-form-validation": noBrowserFormValidationRule,

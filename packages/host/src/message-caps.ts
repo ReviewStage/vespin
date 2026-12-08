@@ -67,12 +67,18 @@ function repliesByRoot(rows: readonly Capped[]): ReadonlyMap<string, readonly Ca
   return replies;
 }
 
-function agentCapped(rows: readonly Capped[]): CappedOut {
+function sparedRoot(spared: ReadonlySet<string>, row: Capped): boolean {
+  return row.threadRoot === null && row.chatId !== null && spared.has(row.chatId);
+}
+
+function agentCapped(rows: readonly Capped[], spared: ReadonlySet<string>): CappedOut {
   const own = rows.filter((row) => row.itemId === null);
   const top = newestFirst(own.filter(isTopLevel));
   const keptTop = top.slice(0, MESSAGE_CAP.TOP);
   const inTop = new Set(keptTop.map((row) => row.id));
-  const stays = (row: Capped) => row.pinnedAt !== null || inTop.has(row.id);
+
+  const stays = (row: Capped) =>
+    row.pinnedAt !== null || inTop.has(row.id) || sparedRoot(spared, row);
 
   const roots = new Set(
     top.filter((row) => row.threadRoot === null && stays(row)).map((row) => row.chatId),
@@ -104,6 +110,10 @@ function agentCapped(rows: readonly Capped[]): CappedOut {
   };
 }
 
-export function cappedOut(home: MessageHome, rows: readonly Capped[]): CappedOut {
-  return home.kind === MESSAGE_HOME.ITEM ? itemCapped(rows) : agentCapped(rows);
+export function cappedOut(
+  home: MessageHome,
+  rows: readonly Capped[],
+  spared: ReadonlySet<string>,
+): CappedOut {
+  return home.kind === MESSAGE_HOME.ITEM ? itemCapped(rows) : agentCapped(rows, spared);
 }

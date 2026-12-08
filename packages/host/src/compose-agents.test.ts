@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import type { ConversationPaging } from "@repo/features";
@@ -48,9 +47,9 @@ import { READ_MARK } from "@repo/features/read-mark";
 import { taskSummaryOf } from "@repo/features/task-list-live";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { type EntityPool, entityPool, ephemeral, NOT_KEPT } from "@repo/sync";
-import { isRecord, MESSAGE_ROLE, type WireRecord, type WireValue } from "@repo/wire";
+import { isRecord, type WireRecord, type WireValue } from "@repo/wire";
 import { createLiveQueryCollection } from "@tanstack/db";
-import { Deferred, Effect, Exit, Fiber, Layer, Scope, Stream } from "effect";
+import { Deferred, Effect, Exit, Fiber, Latch, Layer, Queue, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
 import {
@@ -60,7 +59,7 @@ import {
   OWN_TRANSCRIPT,
 } from "./app-state.js";
 import type { AgentsComposer } from "./compose-agents.js";
-import { INBOX_KEEPING, INBOX_THREAD } from "./inbox-collections.js";
+import { INBOX_KEEPING, INBOX_THREAD, type InboxKeeping } from "./inbox-collections.js";
 import { INBOX_MESSAGE } from "./inbox-messages.js";
 import { localCopy } from "./local-copy.js";
 import { KEPT_KINDS, LocalDatabaseDriver, openLocalDatabase } from "./local-database.js";
@@ -87,6 +86,7 @@ import {
 import { localPlatform, localStore } from "./testing/local-store.js";
 import { memoryKept } from "./testing/memory-kept.js";
 import { agentListRow, planListRow } from "./testing/task-list-rows.js";
+import { transcriptRead, windowRow } from "./testing/transcript-read.js";
 import { TURN, turnsPool } from "./turns-pool.js";
 
 function transcriptRows(live: { readonly transcript: TranscriptLive }, seq: number, turns = 1) {
@@ -978,24 +978,6 @@ function deliverItems(
   });
 }
 
-function nodeWordsDatabase(file: string) {
-  const database = new DatabaseSync(file);
-  // SAFETY: the words bind text and numbers alone, each of which `node:sqlite` takes.
-  const bound = (params: readonly unknown[]) => params as SQLInputValue[];
-
-  return {
-    exec: async (sql: string) => {
-      database.exec(sql);
-    },
-    run: async (sql: string, params: readonly unknown[]) => {
-      database.prepare(sql).run(...bound(params));
-    },
-    all: async (sql: string, params: readonly unknown[]) =>
-      database.prepare(sql).all(...bound(params)),
-    close: async () => database.close(),
-  };
-}
-
 const keptPlatform = Layer.mergeAll(
   NodeFileSystem.layer,
   NodePath.layer,
@@ -1009,7 +991,6 @@ const keptPlatform = Layer.mergeAll(
       return {
         ...driver,
         collections: { ...collections, kept: KEPT_KINDS.EVERY },
-        words: async (file: string) => nodeWordsDatabase(file),
       };
     }),
   ).pipe(Layer.provide(nodeSqliteDriverLayer)),
@@ -1069,11 +1050,16 @@ function keptUnread(pool: EntityPool) {
   );
 }
 
-function keptLaunch(
-  root: string,
-  account = "user-dana",
-  signedIn: () => string | undefined = () => account,
-) {
+interface KeptLaunchOptions {
+  readonly account?: string;
+  readonly signedIn?: () => string | undefined;
+  readonly keeping?: () => InboxKeeping;
+  readonly known?: Effect.Effect<void>;
+}
+
+function keptLaunch(root: string, options: KeptLaunchOptions = {}) {
+  const account = options.account ?? "user-dana";
+
   return Effect.gen(function* () {
     const local = yield* localCopy(yield* sqliteBackend(root));
 
@@ -1086,9 +1072,10 @@ function keptLaunch(
 
     const launch = yield* subject({
       pool,
-      inboxKeeping: () => INBOX_KEEPING.LEAN,
+      inboxKeeping: options.keeping ?? (() => INBOX_KEEPING.LEAN),
+      inboxKeepingKnown: options.known ?? Effect.void,
       keptWords: local.words,
-      accountId: signedIn,
+      accountId: options.signedIn ?? (() => account),
     });
 
     yield* local.open(account, {
@@ -1126,12 +1113,39 @@ function messageRowOf(item: InboxItem, id: string, createdAt: number) {
 }
 
 it.effect(
+  "a kept message's words are found again after a relaunch, before any read lands, as the thread they were kept for",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped("compose-agents-kept-words-");
+      const quit = yield* Scope.make();
+      const first = yield* Scope.provide(quit)(keptLaunch(root));
+      first.sealItems(LIVE_ANSWERED);
+      yield* first.open;
+      yield* settled;
+
+      first.live.items.set({
+        stamps: [stampOf(HELD_ITEM, TASK_ID)],
+        items: [{ ...ITEM_ROW, ...HELD_ITEM }],
+        messages: [messageRowOf(HELD_ITEM, "1e2f3a4b-5c6d-4e7f-8a9b-0c1d2e3f4a5b", 1)],
+        files: [],
+      });
+
+      yield* toldTimes(first.accountItems, 1);
+      yield* Scope.close(quit, Exit.void);
+
+      const next = yield* keptLaunch(root);
+
+      assert.deepEqual(yield* searchedThreads(next, ["said"]), [HELD_ITEM.id]);
+    }).pipe(Effect.provide(keptPlatform)),
+);
+
+it.effect(
   "a sign-out deletes the account's kept Inbox with its folder, and the next account signed in on the same host reads none of the first's items",
   () =>
     Effect.gen(function* () {
       const root = yield* temporaryDirectoryScoped("compose-agents-stored-isolated-");
       let signedIn: string | undefined = "user-dana";
-      const first = yield* keptLaunch(root, "user-dana", () => signedIn);
+      const first = yield* keptLaunch(root, { signedIn: () => signedIn });
       first.sealItems(LIVE_ANSWERED);
       yield* first.open;
       yield* settled;
@@ -1158,10 +1172,20 @@ it.effect(
 
       assert.equal(existsSync(join(root, "accounts", "user-dana")), false);
       assert.deepEqual(yield* keptItemIds(first.pool), []);
+      const after = yield* searchedThreads(first, ["said"]);
+      yield* first.local.forget;
+      signedIn = "user-dana";
+
+      yield* first.local.open("user-dana", {
+        kept: () => [],
+        moves: Stream.empty,
+        restored: () => Effect.void,
+      });
+
       assert.deepEqual(
-        { before: said, signingOut, after: yield* searchedThreads(first, ["said"]) },
-        { before: [HELD_ITEM.id], signingOut: [], after: [] },
-        "the next account's search finds none of the first's messages' words",
+        { before: said, signingOut, after, back: yield* searchedThreads(first, ["said"]) },
+        { before: [HELD_ITEM.id], signingOut: [], after: [], back: [] },
+        "neither the next account nor the first signed in again finds the first's messages' words",
       );
     }).pipe(Effect.provide(keptPlatform)),
 );
@@ -2968,12 +2992,12 @@ it.effect(
       yield* Scope.close(quit, Exit.void);
 
       const elsewhere = yield* Scope.make();
-      const other = yield* Scope.provide(elsewhere)(keptLaunch(root, "user-other"));
+      const other = yield* Scope.provide(elsewhere)(keptLaunch(root, { account: "user-other" }));
       const otherRead = yield* other.acts.AGENTS_INBOX_KEPT_THREAD({ itemId: HELD_ITEM.id });
       yield* Scope.close(elsewhere, Exit.void);
 
       let signedIn: string | undefined = "user-dana";
-      const next = yield* keptLaunch(root, "user-dana", () => signedIn);
+      const next = yield* keptLaunch(root, { signedIn: () => signedIn });
       next.answerMarks(false);
       yield* next.acts.AGENTS_INBOX_READ_STATE({ itemId: HELD_ITEM.id, unread: false });
       yield* settled;
@@ -3065,6 +3089,39 @@ it.effect(
 );
 
 it.effect(
+  "an Inbox mark asked before the device knows whether it keeps the Inbox waits, and lands on the kept thread once it does",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped("compose-agents-keeping-known-");
+      const unread = { ...OTHER_ITEM, unread: true };
+      let keeping: InboxKeeping = INBOX_KEEPING.WHOLE;
+      const known = yield* Latch.make(false);
+      const next = yield* keptLaunch(root, { keeping: () => keeping, known: known.await });
+
+      const marked = yield* Effect.forkChild(
+        next.acts.AGENTS_INBOX_READ_STATE({ itemId: unread.id, unread: false }),
+      );
+
+      yield* settled;
+      keeping = INBOX_KEEPING.LEAN;
+      next.sealItems(LIVE_ANSWERED);
+      next.pageItems([
+        {
+          stamps: [stampOf(unread, OTHER_TASK_ID, { unread: true })],
+          items: [{ ...ITEM_ROW, ...unread }],
+        },
+      ]);
+      yield* next.open;
+      yield* settled;
+      yield* known.open;
+      yield* Fiber.join(marked);
+      yield* settled;
+
+      assert.deepEqual(yield* keptUnread(next.pool), { [unread.id]: false });
+    }).pipe(Effect.provide(keptPlatform)),
+);
+
+it.effect(
   "an item of a whole answer's first page marked read while its later pages are read stays read on disk once the last lands",
   () =>
     Effect.gen(function* () {
@@ -3096,11 +3153,170 @@ it.effect(
 );
 
 it.effect(
+  "with transcripts kept, an agent's own transcript draws its kept turns and head, and moves with them, with no read of its own",
+  () =>
+    Effect.gen(function* () {
+      const pool = yield* entityPool();
+      const read = transcriptRead();
+
+      const turns = yield* turnsPool({
+        pool,
+        on: () => true,
+        seal: read.seal,
+        before: read.before,
+      });
+
+      const harness = yield* subject({ pool, turns });
+      read.serve(AGENT_ID, [windowRow(AGENT_ID, 1)]);
+      read.head(AGENT_ID, { status: AGENT_STATUS.RUNNING, title: "Teammate invitations" });
+      yield* harness.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+      yield* settled;
+
+      const opened = harness.held().at(-1);
+      assert.equal(opened?.word?.title, "Teammate invitations");
+      assert.equal(opened?.messages.length, 1);
+
+      read.head(AGENT_ID, { status: AGENT_STATUS.COMPLETED, title: "Teammate invitations" });
+      read.turn(AGENT_ID, AGENT_STATUS.COMPLETED);
+      yield* TestClock.adjust("1 second");
+      yield* settled;
+
+      assert.equal(harness.held().at(-1)?.word?.status, AGENT_STATUS.COMPLETED);
+    }),
+);
+
+it.effect.each([
+  { served: 1, laid: 1, head: "no head kept yet" },
+  { served: 60, laid: 50, head: "more turns kept than its first page" },
+])(
+  "with transcripts kept, an agent's own transcript with $head lays its newest kept turns, $laid of $served",
+  ({ served, laid }) =>
+    Effect.gen(function* () {
+      const pool = yield* entityPool();
+      const read = transcriptRead();
+
+      const turns = yield* turnsPool({
+        pool,
+        on: () => true,
+        seal: read.seal,
+        before: read.before,
+      });
+
+      const harness = yield* subject({ pool, turns });
+      read.serve(
+        AGENT_ID,
+        Array.from({ length: served }, (_, at) => windowRow(AGENT_ID, at + 1)),
+      );
+      yield* harness.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+      yield* settled;
+
+      const opened = harness.held().at(-1);
+      assert.equal(opened?.messages.length, laid);
+      assert.equal(opened?.messages.at(-1)?.seq, served);
+      assert.equal(opened?.before, String(served - laid + 1));
+    }),
+);
+
+it.effect.each([
+  { moved: "newer kept turns move", served: 61, first: "older-9", before: "9" },
+  {
+    moved: "kept turns run a whole window past it",
+    served: 200,
+    first: `${AGENT_ID}-151`,
+    before: "151",
+  },
+])(
+  "with transcripts kept, an older page a reader scrolled to is laid below the kept turns only while they still meet it, when $moved",
+  ({ served, first, before }) =>
+    Effect.gen(function* () {
+      const pool = yield* entityPool();
+      const read = transcriptRead();
+
+      const turns = yield* turnsPool({
+        pool,
+        on: () => true,
+        seal: read.seal,
+        before: read.before,
+      });
+
+      const older = {
+        messages: [{ id: "older-9", seq: 9, role: "assistant" as const, parts: [] }],
+        before: "9",
+      };
+
+      const harness = yield* subject({
+        pool,
+        turns,
+        agentClient: { messagesBefore: () => Effect.succeed(older) },
+      });
+
+      read.serve(
+        AGENT_ID,
+        Array.from({ length: 60 }, (_, at) => windowRow(AGENT_ID, at + 1)),
+      );
+      yield* harness.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+      yield* settled;
+      yield* harness.acts.AGENTS_TRANSCRIPT_OLDER({ ...FOLLOWED, before: "11" });
+      yield* settled;
+
+      read.serve(
+        AGENT_ID,
+        Array.from({ length: served }, (_, at) => windowRow(AGENT_ID, at + 1)),
+      );
+      yield* TestClock.adjust("1 second");
+      yield* settled;
+
+      const laid = harness.held().at(-1);
+      assert.equal(laid?.messages.at(-1)?.seq, served);
+      assert.equal(laid?.messages[0]?.id, first);
+      assert.equal(laid?.before, before);
+    }),
+);
+
+it.effect(
+  "with transcripts kept, an agent's own transcript the reader loses after it opened is laid unanswered, as one followed on its own read is",
+  () =>
+    Effect.gen(function* () {
+      const pool = yield* entityPool();
+      const read = transcriptRead();
+
+      const turns = yield* turnsPool({
+        pool,
+        on: () => true,
+        seal: read.seal,
+        before: read.before,
+      });
+
+      const harness = yield* subject({ pool, turns });
+      read.serve(AGENT_ID, [windowRow(AGENT_ID, 1)]);
+      harness.pageNewest(newestPage("1:0", "Reading the invites."));
+      harness.pageNow(pageNow("1:0", { holds: false }));
+      yield* harness.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+      yield* settled;
+
+      read.refuse(AGENT_ID);
+
+      yield* TestClock.adjust("1 second");
+      yield* settled;
+
+      assert.equal(harness.held().at(-1)?.failure?.failure, AGENT_CALL_FAILURE.UNANSWERED);
+    }),
+);
+
+it.effect(
   "an agent the reader loses after its transcript opened, or deletes, has its kept turns forgotten",
   () =>
     Effect.gen(function* () {
       const pool = yield* entityPool();
-      const turns = yield* turnsPool(pool);
+      const read = transcriptRead();
+      let on = true;
+
+      const turns = yield* turnsPool({
+        pool,
+        on: () => on,
+        seal: read.seal,
+        before: read.before,
+      });
 
       const keptTurns = Effect.gen(function* () {
         const collection = yield* pool.collection(TURN);
@@ -3119,16 +3335,23 @@ it.effect(
       });
 
       const kept = (agentId: string) =>
-        turns.landed(
-          { agentId, callId: undefined },
-          {
-            messages: [{ id: `${agentId}-1`, seq: 1, role: MESSAGE_ROLE.ASSISTANT, parts: [] }],
-            answered: 1,
-          },
-        );
+        Effect.gen(function* () {
+          read.serve(agentId, [windowRow(agentId, 1)]);
+          const told = yield* Queue.unbounded<number>();
+
+          const drawing = yield* Effect.forkChild(
+            turns.drawn({ agentId, callId: undefined }, (rows) =>
+              Queue.offerUnsafe(told, rows.length),
+            ),
+          );
+
+          while ((yield* Queue.take(told)) === 0) yield* Effect.void;
+          yield* Fiber.interrupt(drawing);
+        });
 
       const lost = yield* subject({ pool, turns });
       yield* kept(AGENT_ID);
+      on = false;
       lost.sealTranscript(LIVE_ANSWERED);
       lost.pageNow(pageNow("1:0", { holds: true }));
       yield* lost.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
@@ -3139,41 +3362,10 @@ it.effect(
       yield* nextPoll;
       assert.deepEqual(yield* keptTurns, []);
 
+      on = true;
       yield* kept("agent-deleted");
       yield* lost.acts.AGENTS_DELETE({ agentId: "agent-deleted" });
       yield* settled;
       assert.deepEqual(yield* keptTurns, []);
     }),
-);
-
-it.effect("a kept turn the store cannot write leaves the transcript drawing as it moves", () =>
-  Effect.gen(function* () {
-    const pool = yield* entityPool();
-    const stand = pool.stand;
-    vi.spyOn(pool, "stand").mockImplementation((kind, read) =>
-      Effect.map(stand(kind, read), (rows) =>
-        kind === TURN ? { ...rows, answer: () => Effect.die(new Error("disk full")) } : rows,
-      ),
-    );
-    const turns = yield* turnsPool(pool);
-    const followed = yield* subject({ pool, turns });
-    followed.sealTranscript(LIVE_ANSWERED);
-    followed.pageNow(pageNow("1:0", { holds: true, text: "One." }));
-    yield* followed.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
-    yield* settled;
-    transcriptRows(followed.live, 1);
-    yield* settled;
-    followed.pageNow(pageNow("2:0", { holds: true, text: "Two." }));
-    transcriptRows(followed.live, 2, 2);
-    yield* settled;
-    yield* TestClock.adjust("3 seconds");
-    yield* settled;
-    assert.deepEqual(
-      followed
-        .held()
-        .at(-1)
-        ?.messages.map((message) => message.id),
-      ["m-1", "m-1:0", "m-2:0"],
-    );
-  }),
 );

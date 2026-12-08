@@ -16,6 +16,7 @@ import {
   type PoolStore,
   QUEUE_BOUND,
   type QueuedEntry,
+  type RowKind,
   type WriteDeclaration,
 } from "./entity-pool.js";
 import { ephemeral, NOT_KEPT } from "./read-keeping.js";
@@ -1355,5 +1356,58 @@ it.effect("a coalesced write redraws its change beside it from the input it now 
     yield* settled;
 
     assert.equal(tags.rows()[0]?.name, "first + second");
+  }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "an index a kind builds later waits for the first draw, then builds once the delay after it runs",
+  () =>
+    Effect.gen(function* () {
+      const drawn = yield* Deferred.make<void>();
+
+      const pool = yield* entityPool({
+        mintKey: () => "key",
+        replayRefused: Effect.void,
+        drawn: Deferred.await(drawn),
+      });
+
+      const NAMED: RowKind<Row, FieldChange<Row>> = {
+        ...ROW,
+        indexed: [{ field: (row) => row.name, later: true }],
+      };
+
+      const collection = yield* pool.collection(NAMED);
+
+      yield* TestClock.adjust(Duration.seconds(30));
+      assert.equal(collection.indexes.size, 0, "nothing is built before the first draw");
+
+      yield* Deferred.succeed(drawn, undefined);
+      yield* TestClock.adjust(Duration.seconds(4));
+      assert.equal(collection.indexes.size, 0, "nothing is built before the delay runs");
+
+      yield* TestClock.adjust(Duration.seconds(1));
+      yield* settled;
+      assert.equal(collection.indexes.size, 1);
+    }).pipe(Effect.scoped),
+);
+
+it.effect("an index a kind builds later still builds when the first draw dies", () =>
+  Effect.gen(function* () {
+    const pool = yield* entityPool({
+      mintKey: () => "key",
+      replayRefused: Effect.void,
+      drawn: Effect.die("the window went away"),
+    });
+
+    const NAMED: RowKind<Row, FieldChange<Row>> = {
+      ...ROW,
+      indexed: [{ field: (row) => row.name, later: true }],
+    };
+
+    const collection = yield* pool.collection(NAMED);
+
+    yield* TestClock.adjust(Duration.seconds(5));
+    yield* settled;
+    assert.equal(collection.indexes.size, 1);
   }).pipe(Effect.scoped),
 );

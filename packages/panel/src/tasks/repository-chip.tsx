@@ -49,7 +49,7 @@ import {
 } from "../live-reads.js";
 import { useOpenSettings } from "../open-settings.js";
 import { useTaskMovesWhile } from "../task-list-collections.js";
-import { appStateQuery, selectRepositoryList } from "../use-app-state.js";
+import { selectRepositoryList, useAppStateSlice } from "../use-app-state.js";
 
 const NO_RECENT: readonly string[] = [];
 
@@ -309,7 +309,7 @@ function useRepositoryListing(
     return (state: Parameters<typeof read>[0]) => read(state)?.kept === true;
   }, [scope]);
 
-  const { data: kept = false } = useQuery({ ...appStateQuery, select: keptSelect });
+  const kept = useAppStateSlice(keptSelect) ?? false;
 
   const listed = list.data;
   const live = kept ? undefined : listed;

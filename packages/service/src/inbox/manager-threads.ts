@@ -27,6 +27,8 @@ const THREAD_ROOT_TABLE = alias(inboxMessage, "thread_root_message");
 
 export const THREAD_ROOT = chatColumnsOf(THREAD_ROOT_TABLE);
 
+export const THREAD_ROOT_MESSAGE_ID = THREAD_ROOT_TABLE.id;
+
 const THREAD_REPLY_TABLE = alias(inboxMessage, "thread_reply");
 
 const THREAD_REPLY = chatColumnsOf(THREAD_REPLY_TABLE);
@@ -189,11 +191,16 @@ function pinsOfThread(selection: SelectedFields) {
 
 export const THREAD_PINNED_AT = sql<Date>`(${pinsOfThread({ pinnedAt: sql`max(${managerChatPin.pinnedAt})` })})`;
 
-export function threadsPinnedOn(userId: string, agentId: string, selection: SelectedFields) {
+export function threadsPinnedOn(
+  userId: string,
+  agentId: string,
+  selection: SelectedFields,
+  narrowed?: SQL,
+) {
   return threadsReadBy(
     userId,
     selection,
-    and(eq(THREAD_ROOT.agentId, agentId), exists(pinsOfThread({ one: sql`1` }))),
+    and(eq(THREAD_ROOT.agentId, agentId), exists(pinsOfThread({ one: sql`1` })), narrowed),
   );
 }
 

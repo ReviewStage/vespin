@@ -8,15 +8,15 @@ import {
   settingsSubNamed,
   settingsViewNamed,
 } from "@repo/settings/settings-views";
-import { useQuery } from "@tanstack/react-query";
+
 import { useMemo } from "react";
 import { useKeptChoice } from "./desktop/chosen-workspace.js";
 import {
-  appStateQuery,
   selectInboxOn,
   selectListedTasks,
   selectSettingsHeld,
   selectStoredExperimentChoices,
+  useAppStateSlice,
 } from "./use-app-state.js";
 
 type GateWorkspace = Pick<Workspace, "id" | "slug" | "formerSlugs" | "experiments">;
@@ -64,8 +64,7 @@ function selectRouteAccess(state: AppStateSnapshot): Omit<RouteAccess, "listed">
 }
 
 export function useRouteAccess(): RouteAccess {
-  const read =
-    useQuery({ ...appStateQuery, select: selectRouteAccess }).data ?? UNREAD_ROUTE_ACCESS;
+  const read = useAppStateSlice(selectRouteAccess) ?? UNREAD_ROUTE_ACCESS;
 
   const listed = stepOf(useKeptChoice(read.workspaces));
 

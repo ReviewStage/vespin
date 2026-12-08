@@ -94,10 +94,12 @@ import {
   newLineAt,
   newLineHolds,
   newLineOf,
+  splittingReadThrough,
 } from "@repo/features/new-line-model";
 import { READ_MARK, type ReadMark } from "@repo/features/read-mark";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { type ShownHolds, type ShownReply, shownHolds } from "@repo/features/shown-replies-model";
+import { SURFACE_KIND } from "@repo/features/surface-open";
 import { readFailedWords, readingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
@@ -249,9 +251,11 @@ import {
   HolderPlaceMentions,
   SharedMentionsProvider,
 } from "./task-mentions.js";
+import { useMessagesOpenSpan } from "./thread-rows.js";
 import type { AgentsControl } from "./use-agents.js";
 import { useFeedThreads } from "./use-feed-threads.js";
 import { useKeptThread } from "./use-inbox-items.js";
+import { type InboxOpenSlot, inboxOpenSlot, useInboxOpenSpan } from "./use-inbox-open-span.js";
 import { type InboxReadMarks, useInboxReadMarks, useReadOnOpen } from "./use-inbox-read-marks.js";
 import { useKnownNames } from "./use-known-names.js";
 import {
@@ -575,11 +579,12 @@ function useShownReplies<Reply extends ShownReply>(
     : feed.shown(key, ready, replies, { count: LATEST_REPLIES, partial });
 }
 
-function useNewLine(key: string, ready: boolean, fresh: NewLine): NewLine {
+function useNewLine(key: string, ready: boolean, fresh: NewLine) {
   const feed = useContext(NewLinesContext);
   const [own] = useState(newLineHolds);
+  const holds = feed ?? own;
 
-  return (feed ?? own).line(key, ready, fresh);
+  return { line: holds.line(key, ready, fresh), move: (line: NewLine) => holds.move(key, line) };
 }
 
 function useItemPlace(holder: InboxAnyHolder, tasks: TasksControl): string {
@@ -658,7 +663,7 @@ function ItemMessage({
   images: InboxImageReads;
   under?: ReactNode;
   onView: (() => void) | undefined;
-  onMarkUnread: () => void;
+  onMarkUnread: (message: InboxMessage) => void;
   later: (messageId: string) => MessageLater | undefined;
   continues: boolean;
   settled: SettledSaid | undefined;
@@ -688,7 +693,7 @@ function ItemMessage({
       images={images}
       under={under}
       onView={onView}
-      onMarkUnread={onMarkUnread}
+      onMarkUnread={() => onMarkUnread(line.message)}
       continues={continues}
       settled={settled}
       later={later(line.message.id)}
@@ -1059,7 +1064,6 @@ function TaskThreadBody({
 
   const [earlierOpen, openEarlier] = useEarlierOpen(row.id, allReplies);
   const scope = useRef<HTMLDivElement>(null);
-  const markUnread = () => void marks.onMark(row, true);
   const carried = item?.thread ?? NO_MESSAGES;
   const older = useThreadOlder(item?.id, holderWorkspaceId(holder), carried);
 
@@ -1146,22 +1150,59 @@ function TaskThreadBody({
     ]);
   }, [drawnThread, skipped, resolvedAfter]);
 
-  const line = useNewLine(
+  const lineRoot = root === undefined ? undefined : itemLineMessage(root, readerId);
+  const lineReplies = replies.map((each) => itemLineMessage(each, readerId));
+
+  const { line, move: moveLine } = useNewLine(
     row.id,
     item !== undefined && boxed,
     newLineOf({
-      root: root === undefined ? undefined : itemLineMessage(root, readerId),
-      replies: replies.map((each) => itemLineMessage(each, readerId)),
+      root: lineRoot,
+      replies: lineReplies,
       unread,
+      readThrough: splittingReadThrough(
+        lineRoot === undefined ? lineReplies : [lineRoot, ...lineReplies],
+        item?.readThrough,
+      ),
     }),
   );
 
   const fresh = useFreshReplies(row.id);
+  const [markedLine, setMarkedLine] = useState<{ readonly line: NewLine } | undefined>(undefined);
+
+  const marking = useRef<
+    { unmarked: NewLine; accepted: { readonly line: NewLine } | undefined } | undefined
+  >(undefined);
+
+  const picks = useRef(0);
 
   const newAt = newLineAt(
     shown.map((each) => itemLineMessage(each, readerId)),
-    fresh?.first ?? line,
+    markedLine === undefined ? (fresh?.first ?? line) : markedLine.line,
   );
+
+  const markUnreadFrom = (message: InboxMessage) => {
+    const moved = message.id === root?.id ? null : { id: message.id, at: message.createdAt };
+    marking.current ??= { unmarked: line, accepted: undefined };
+    const standing = marking.current;
+    picks.current += 1;
+    const pick = picks.current;
+    moveLine(moved);
+    setMarkedLine({ line: moved });
+    void marks
+      .onMarkUnreadFrom(row, { messageId: message.id, sentAt: message.createdAt })
+      .then((kept) => {
+        if (kept.kept) {
+          standing.accepted = { line: moved };
+
+          return;
+        }
+
+        if (pick !== picks.current) return;
+        moveLine(standing.accepted === undefined ? standing.unmarked : standing.accepted.line);
+        setMarkedLine(standing.accepted);
+      });
+  };
 
   const newId = newAt === undefined ? undefined : shown[newAt]?.id;
   const ask = item === undefined ? undefined : chatAskOf(item, readerId);
@@ -1218,7 +1259,7 @@ function TaskThreadBody({
         images={images}
         under={line.kind === ITEM_LINE.HELD && line.message.id === askedAt ? askUnder : undefined}
         onView={onView}
-        onMarkUnread={markUnread}
+        onMarkUnread={markUnreadFrom}
         continues={continuing.has(key)}
         settled={
           line.kind === ITEM_LINE.HELD && withdrawNotes.has(line.message.id)
@@ -1732,7 +1773,7 @@ function ManagerThreadCard({
 
   const replied = thread.replies.map((each) => threadLineMessage(each, readerId));
 
-  const newLine = useNewLine(
+  const { line: newLine } = useNewLine(
     entry.key,
     near,
     newLineOf({
@@ -2650,11 +2691,25 @@ export function InboxFeed(props: InboxFeedProps): React.JSX.Element {
     <Fragment key={props.tasks.me}>
       <Fragment key={holderId}>
         <Fragment key={openings}>
-          <OpenedFeed key={layings} {...props} session={session} onLayAfresh={layAfresh} />
+          <InboxOpening {...props} layings={layings} session={session} onLayAfresh={layAfresh} />
         </Fragment>
       </Fragment>
     </Fragment>
   );
+}
+
+type OpenedFeedProps = InboxFeedProps & {
+  session: FeedSession;
+  onLayAfresh: (laid: FeedLaid, kept?: KeptPlace) => void;
+};
+
+function InboxOpening({
+  layings,
+  ...props
+}: OpenedFeedProps & { layings: number }): React.JSX.Element {
+  const [slot] = useState(inboxOpenSlot);
+
+  return <OpenedFeed key={layings} {...props} openSlot={slot} />;
 }
 
 function OpenedFeed({
@@ -2676,10 +2731,8 @@ function OpenedFeed({
   onFeedKeys,
   session,
   onLayAfresh,
-}: InboxFeedProps & {
-  session: FeedSession;
-  onLayAfresh: (laid: FeedLaid, kept?: KeptPlace) => void;
-}): React.JSX.Element {
+  openSlot,
+}: OpenedFeedProps & { openSlot: InboxOpenSlot }): React.JSX.Element {
   const now = useMinute();
   const readerId = tasks.me;
 
@@ -2688,7 +2741,20 @@ function OpenedFeed({
     pending: threadsPending,
     older: olderThreads,
     olderFailed,
+    fromDevice: threadsFromDevice,
+    heldSome: threadsHeldSome,
+    heldNewest: threadsHeldNewest,
   } = useFeedThreads(readerId, workspaceId);
+
+  useMessagesOpenSpan({
+    shown,
+    subject: readerId ?? "",
+    kind: SURFACE_KIND.THREADS,
+    switched: threadsFromDevice,
+    heldSome: threadsHeldSome,
+    heldNewest: threadsHeldNewest,
+    rows: threads.length,
+  });
 
   const allFailed = useFailedAgents();
   const acts = useFeedActs(marks);
@@ -2720,9 +2786,9 @@ function OpenedFeed({
   );
 
   useLayoutEffect(() => {
+    if (!landed) return;
     session.order = ordered.order;
-
-    if (landed) session.laid = laidOut.laid;
+    session.laid = laidOut.laid;
   });
 
   const [sectionsOpen, setSectionsOpen] = useState(FEED_SECTIONS_OPEN_AT_FIRST);
@@ -2778,6 +2844,16 @@ function OpenedFeed({
   if (reach > paged) setPaged(reach);
   const drawn = cards.slice(0, Math.max(paged, reach));
   const nextPage = useCallback(() => setPaged((count) => count + FEED_PAGE), []);
+  const waiting = !landed && ordered.entries.length === 0;
+
+  useInboxOpenSpan({
+    slot: openSlot,
+    shown,
+    landed,
+    waiting,
+    rows: drawn.length,
+    subject: managerId ?? workspaceId ?? readerId ?? "",
+  });
 
   const resolve = useInboxResolver();
   const [folds] = useState(cardFolds);
@@ -2981,8 +3057,6 @@ function OpenedFeed({
 
     return letGo;
   }, [landed, focusKey]);
-
-  const waiting = !landed && ordered.entries.length === 0;
 
   const olderReach =
     landed && olderThreads !== undefined && !olderFailed ? (

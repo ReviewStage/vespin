@@ -3,6 +3,13 @@ import { ACCOUNT_INBOX_OUTSIDE } from "@repo/features/account-inbox-wire";
 import { INBOX_ITEMS_READ, inboxOfLiveRows } from "@repo/features/inbox-live";
 import { INBOX_STATUS, inboxItemSchema } from "@repo/features/inbox-wire";
 import { LIVE_FIRST_PAGE, LIVE_POLL, LIVE_POLL_URL } from "@repo/features/live-wire";
+import { markedAs } from "@repo/features/read-mark";
+import { TASK_LIST_READ, taskListOfLiveRows } from "@repo/features/task-list-live";
+import {
+  type TaskSummary,
+  taskAnswerSchema,
+  taskUpdateRequestSchema,
+} from "@repo/features/task-wire";
 import { HTTP_METHOD, isLowercaseUuid, type WireRecord, type WireValue } from "@repo/wire";
 import { Schema } from "effect";
 
@@ -268,6 +275,55 @@ function inboxWrite(request: Request, url: URL): Promise<Response> | undefined {
   });
 }
 
+const TASK_WRITE_PATH = /^\/api\/tasks\/([0-9a-f-]{36})$/;
+
+const UNWRITTEN_DESCRIPTION = { body: "", assumptions: [] } as const;
+
+let taskSummaries: Promise<Map<string, TaskSummary>> | undefined;
+
+function taskSummariesNow(): Promise<Map<string, TaskSummary>> {
+  taskSummaries ??= answerOnce("tasks-whole.json").then((body) => {
+    const rows = Schema.decodeUnknownSync(TASK_LIST_READ.rows)(
+      Object.fromEntries(
+        // SAFETY: the file is the seed's, written as this shape by `tools/busy-account/seed.ts` from the same commit as this build, each part's rows a JSON array of rows as the wire writes them.
+        Object.entries((body as WholeBody).queries).map(([part, query]) => [
+          part,
+          JSON.parse(query.rows),
+        ]),
+      ),
+    );
+
+    return new Map(taskListOfLiveRows(rows, Date.now()).tasks.map((task) => [task.id, task]));
+  });
+
+  return taskSummaries;
+}
+
+async function taskReadMarked(request: Request, id: string): Promise<Response> {
+  const { readMark } = Schema.decodeUnknownSync(taskUpdateRequestSchema)(await request.json());
+  const summaries = await taskSummariesNow();
+  const summary = summaries.get(id);
+
+  if (readMark === undefined || summary === undefined) return new Response(null, { status: 404 });
+  const marked = { ...summary, ...markedAs(readMark, summary, Date.now()) };
+  summaries.set(id, marked);
+  await wait(BUSY_RATE.ROUND_TRIP);
+
+  return json(
+    Schema.encodeSync(taskAnswerSchema)({
+      task: { ...marked, description: UNWRITTEN_DESCRIPTION },
+    }),
+  );
+}
+
+function taskWrite(request: Request, url: URL): Promise<Response> | undefined {
+  const id = TASK_WRITE_PATH.exec(url.pathname)?.[1];
+
+  if (request.method !== HTTP_METHOD.PATCH || id === undefined) return undefined;
+
+  return taskReadMarked(request, id);
+}
+
 function movedPart(name: string, rows: readonly unknown[], past: number) {
   const sync = { past: String(past), next: String(past + 1) };
 
@@ -430,7 +486,7 @@ function busyAccountAnswer(request: Request): Promise<Response> | undefined {
     case HOSTED_SERVICE_PATH.LIVE_TASK_ROWS:
       return taskRowsAnswer(url.searchParams.get("id"), askedAt);
     default:
-      return inboxWrite(request, url);
+      return inboxWrite(request, url) ?? taskWrite(request, url);
   }
 }
 

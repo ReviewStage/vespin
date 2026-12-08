@@ -17,7 +17,6 @@ import {
   reactManagerChat,
 } from "@repo/database/models/manager-chat-reactions";
 import { listProviderKeyRows } from "@repo/database/models/provider-key-store";
-import { listStandingVoiceCalls } from "@repo/database/models/voice-calls";
 import { readAccountNames } from "@repo/database/models/workspace-store";
 import {
   type ConversationTarget,
@@ -64,7 +63,7 @@ import { chatEditLine, chatOfLine } from "./coder-host/manager-chat-line.js";
 import { cutMessage, wholePartOf } from "./coder-host/part-cut.js";
 import { changeAgentQueue } from "./coder-host/queue-change.js";
 import { spokenLineMetadata } from "./coder-host/spoken-line.js";
-import { startedBlank } from "./coder-host/status.js";
+import { agentStartOf, startedBlank } from "./coder-host/status.js";
 import { STEER_OUTCOME, type SteerWritten, steerMemberWords } from "./coder-host/steer.js";
 import { summaryOf } from "./coder-host/stop.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
@@ -89,6 +88,7 @@ import {
   transcriptPast,
 } from "./coder-host/transcript.js";
 import { reactionNamed } from "./reaction-emoji.js";
+import { standingCallsOf, transcriptHeadOfPage } from "./transcript-head.js";
 
 const ORPC_BAD_REQUEST = "BAD_REQUEST";
 
@@ -217,36 +217,9 @@ function transcriptAnswer(
     ...(wakeIn === undefined ? undefined : { wakeIn }),
     messages: wireMessages(page.messages, cut),
     cursor: cursorToWire(page.cursor),
-    status: page.status,
-    ...(page.runStartedAt === undefined ? undefined : { runStartedAt: page.runStartedAt }),
-    ...(page.delegations === undefined ? undefined : { delegations: page.delegations }),
-    ...(page.subagentTitles === undefined ? undefined : { subagentTitles: page.subagentTitles }),
-    ...(page.subagents === undefined ? undefined : { subagents: page.subagents }),
-    title,
-    ...(page.failureReason === undefined ? undefined : { failureReason: page.failureReason }),
-    ...(page.hostLost === undefined ? undefined : { hostLost: page.hostLost }),
-    ...(page.usage === undefined ? undefined : { usage: page.usage }),
-    ...(page.context === undefined ? undefined : { context: page.context }),
-    ...(page.queue === undefined ? undefined : { queue: page.queue }),
-    ...(page.launch === undefined ? undefined : { launch: page.launch }),
-    ...(page.launchUnstarted === undefined ? undefined : { launchUnstarted: page.launchUnstarted }),
-    ...(page.boot === undefined ? undefined : { boot: page.boot }),
-    ...(page.switchReach === undefined ? undefined : { switchReach: page.switchReach }),
+    ...transcriptHeadOfPage(page, title),
   };
 }
-
-const standingCallsOf = (userId: string, agentId: string) =>
-  Effect.map(listStandingVoiceCalls(userId, agentId), (rows) =>
-    rows.length === 0
-      ? undefined
-      : {
-          calls: rows.map((row) => ({
-            callId: row.id,
-            callerId: row.callerId,
-            startedAt: row.startedAt.getTime(),
-          })),
-        },
-  );
 
 function newestAnswer(
   newest: TranscriptNewest,
@@ -631,7 +604,7 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
       const conversationId = childConversationId(agent.conversationId, callId);
 
       const read = yield* hostedStoreOrUnavailable(
-        (now ? delegationNow : delegationPast)(target, conversationId, agent),
+        (now ? delegationNow : delegationPast)(target, conversationId, agentStartOf(agent)),
       );
 
       if (read.delegation === undefined) {
@@ -752,7 +725,10 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
       const callId = yield* callNamed(input.call);
       const { agent, target } = yield* reachedAgent(context.userId, input.id);
       const conversationId = childConversationId(agent.conversationId, callId);
-      const read = yield* hostedStoreOrUnavailable(delegationNow(target, conversationId, agent));
+
+      const read = yield* hostedStoreOrUnavailable(
+        delegationNow(target, conversationId, agentStartOf(agent)),
+      );
 
       if (read.delegation === undefined) {
         if (!read.agentRuns) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);

@@ -33,7 +33,7 @@ import {
 } from "@repo/ui";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { STRIP_TAB_KIND } from "@repo/ui/tab-strip-model";
-import { useQuery } from "@tanstack/react-query";
+
 import { Outlet, useMatch } from "@tanstack/react-router";
 import {
   Activity,
@@ -84,7 +84,7 @@ import { isOverviewTab } from "../tasks/use-main-tabs.js";
 import { useTaskLooks } from "../tasks/use-task-looks.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useChiefOfStaff } from "../tasks/workspace-managers.js";
-import { appStateQuery, selectAdminAccess, selectAdminAccessPending } from "../use-app-state.js";
+import { selectAdminAccess, selectAdminAccessPending, useAppStateSlice } from "../use-app-state.js";
 import { usePersonRoute } from "../workspace-routes.js";
 import { ADMIN_TITLE, adminFrame } from "./admin-frame.js";
 import {
@@ -498,7 +498,7 @@ function usePlaceCommands(
     APP_COMMAND.TASKS,
     pastGate && tasks.signedIn ? () => overTasks(board.open) : undefined,
   );
-  const adminOn = useQuery({ ...appStateQuery, select: selectAdminAccess }).data === true;
+  const adminOn = useAppStateSlice(selectAdminAccess) === true;
   useAppCommand(
     APP_COMMAND.ADMIN,
     pastGate && tasks.signedIn && adminOn ? () => admin.open() : undefined,
@@ -739,10 +739,9 @@ export function DesktopShell({
     settings,
     history,
   );
-  const adminAccess = useQuery({ ...appStateQuery, select: selectAdminAccess }).data === true;
+  const adminAccess = useAppStateSlice(selectAdminAccess) === true;
 
-  const adminPending =
-    useQuery({ ...appStateQuery, select: selectAdminAccessPending }).data ?? true;
+  const adminPending = useAppStateSlice(selectAdminAccessPending) ?? true;
 
   const { region } = tasks;
 
@@ -805,16 +804,27 @@ export function DesktopShell({
 
   const taskRows = useTaskListRows(tasks.typedNames);
 
-  const chipCards = useMemo(
-    () => ({
+  const { onShowAgent, onSelect, me, workspaces, typedNames } = tasks;
+  const cardModels = tasks.agents.models;
+
+  const chipCards = useMemo(() => {
+    const carded = {
+      onShowAgent,
+      onSelect,
+      me,
+      workspaces,
+      typedNames,
+      agents: { models: cardModels },
+    };
+
+    return {
       taskCard: (taskId: string, now: number, focus: TaskFocus | undefined) => {
         const task = taskRows.task(taskId);
 
-        return task === undefined ? undefined : homeTaskCardOf(tasks, task, now, focus);
+        return task === undefined ? undefined : homeTaskCardOf(carded, task, now, focus);
       },
-    }),
-    [tasks, taskRows],
-  );
+    };
+  }, [onShowAgent, onSelect, me, workspaces, typedNames, cardModels, taskRows]);
 
   const { onSignOut } = settings;
 

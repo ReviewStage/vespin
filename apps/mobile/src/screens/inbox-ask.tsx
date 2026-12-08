@@ -59,6 +59,7 @@ import {
   type BarAction,
   type BarFootItem,
   type BarMenu,
+  Card,
   ChoiceList,
   Composer,
   ComposerFoot,
@@ -79,6 +80,7 @@ import {
   StepList,
   SteppedBack,
   stepOf,
+  type ThreadAsking,
   type ThreadMessage,
   UndeliveredReply as UndeliveredAnswer,
   type UndeliveredLine,
@@ -198,6 +200,65 @@ function OpenAskControls({
         inPlace={false}
       />
     </ResolvableAsk>
+  );
+}
+
+function ThreadAskCard({
+  item,
+  answer,
+  doors,
+}: {
+  readonly item: InboxItem;
+  readonly answer: ThreadAnswer;
+  readonly doors: OptionMediaDoors;
+}): ReactNode {
+  const { draft } = useThreadDraft(answer);
+
+  return <OpenAskControls item={item} answer={answer} draft={draft} doors={doors} />;
+}
+
+export function threadAskHead(item: InboxItem): ThreadAsking["head"] | undefined {
+  const ask = openAsk(item);
+
+  if (ask === undefined || !controlsStand(item)) return undefined;
+
+  return { glyph: ASK_GLYPH[ask.type], words: askHeadWords(ask, undefined) };
+}
+
+export function threadAsking(
+  item: InboxItem,
+  answer: ThreadAnswer,
+  doors: OptionMediaDoors,
+): ThreadAsking | undefined {
+  const asking = openAskOf(item.thread ?? []);
+  const head = threadAskHead(item);
+
+  if (asking === undefined || head === undefined || answer.asNew) return undefined;
+
+  return {
+    messageId: asking.message.id,
+    head,
+    card: <ThreadAskCard item={item} answer={answer} doors={doors} />,
+  };
+}
+
+export function ThreadAskInChat({
+  listed,
+  readerId,
+  doors,
+}: {
+  readonly listed: InboxThreadHeld;
+  readonly readerId: string | undefined;
+  readonly doors: OptionMediaDoors;
+}): ReactNode {
+  const answer = useThreadAnswer({ ...listed, glance: true }, readerId);
+
+  if (!controlsStand(listed.item) || answer.asNew) return null;
+
+  return (
+    <Card>
+      <ThreadAskCard item={listed.item} answer={answer} doors={doors} />
+    </Card>
   );
 }
 
@@ -532,6 +593,7 @@ export function ThreadComposer({
   agentName,
   inColumn,
   inCard,
+  askInThread,
   place,
   doors,
   replies,
@@ -547,6 +609,7 @@ export function ThreadComposer({
   readonly agentName: string;
   readonly inColumn?: boolean | undefined;
   readonly inCard?: boolean | undefined;
+  readonly askInThread?: boolean | undefined;
   readonly replies?: ReactNode | undefined;
 }) {
   const { onDraft, note: sendNote, sendTyped, asNew, setAsNew } = answer;
@@ -619,7 +682,7 @@ export function ThreadComposer({
     PRODUCT_KEY_SURFACE.INBOX_ASK,
   );
 
-  const asks = controlsStand(item) && !asNew;
+  const asks = askInThread !== true && controlsStand(item) && !asNew;
 
   const head = composerHead({
     lead: replies,

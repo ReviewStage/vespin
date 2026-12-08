@@ -123,6 +123,7 @@ export const GATEWAY_EVENT = {
   PORT_FORWARDS_CHANGED: "portForwards.changed",
   MIRRORS_CHANGED: "mirrors.changed",
   OFFLINE_REFUSED_CHANGED: "offlineRefused.changed",
+  SYNC_APPLIED_CHANGED: "syncApplied.changed",
   MACHINE_COMMAND_ASKS_CHANGED: "macCommandAsks.changed",
   MACHINE_COMMAND_DEVICE_CHANGED: "macCommandDevice.changed",
 } as const;

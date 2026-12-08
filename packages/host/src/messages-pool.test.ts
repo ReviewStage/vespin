@@ -15,13 +15,19 @@ import type {
 } from "@repo/features/agent-view";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { FAILURE_FACT } from "@repo/features/failure-facts";
-import { INBOX_MESSAGE_AUTHOR, INBOX_REPLY } from "@repo/features/inbox-wire";
+import {
+  INBOX_MESSAGE_AUTHOR,
+  INBOX_REPLY,
+  INBOX_STATUS,
+  type InboxStatus,
+} from "@repo/features/inbox-wire";
 import { LIVE_POLL_URL, type SealedLiveQueryWire } from "@repo/features/live-wire";
 import { MESSAGES_READ, type MessageRow, THREAD_KEY } from "@repo/features/messages-live";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import {
   type CollectionsStore,
   declaredWrite,
+  type EntityPool,
   entityPool,
   type RowCollection,
   rowOf,
@@ -30,9 +36,8 @@ import { nodeKeptCollections } from "@repo/sync/testing";
 import { createLiveQueryCollection, eq, isNull } from "@tanstack/db";
 import { Duration, Effect, Exit, Fiber, Option, Queue, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
-import type { AppPoolRows } from "./app-state.js";
+import type { AppPoolRows, AppPoolThreads } from "./app-state.js";
 import type { ThreadKey } from "./message-marks.js";
-import { PIN } from "./message-pins.js";
 import { messageWrites } from "./message-writes.js";
 import {
   MESSAGE,
@@ -42,7 +47,7 @@ import {
   type PooledMessage,
 } from "./messages-pool.js";
 import { OLDER_PAGE, POOL_INDEX, POOL_KIND } from "./pool-rows.js";
-import { heldPoolRows } from "./pool-rows-read.js";
+import { heldPoolRows, heldPoolThreads } from "./pool-rows-read.js";
 import { AGENT as AGENT_SUMMARY } from "./testing/agents-subject.js";
 
 const AGENT = "manager-a";
@@ -97,6 +102,9 @@ interface Said {
   readonly next: string;
   readonly past?: string;
   readonly gone?: readonly string[];
+  readonly asksUnanswered?: true;
+  readonly asks?: readonly MessageRow[];
+  readonly files?: readonly unknown[];
 }
 
 function answerOf(said: Said): MessagesAnswer {
@@ -110,9 +118,15 @@ function answerOf(said: Said): MessagesAnswer {
     ...(said.past === undefined ? undefined : { gone: said.gone ?? [] }),
   });
 
+  const messages = query(encodeMessages(said.rows));
+  const files = query(said.files ?? []);
+
   return {
     url: LIVE_POLL_URL,
-    queries: { messages: query(encodeMessages(said.rows)), files: query([]) },
+    queries:
+      said.asksUnanswered === true
+        ? { messages, files }
+        : { messages, asks: query(encodeMessages(said.asks ?? [])), files },
   };
 }
 
@@ -390,58 +404,6 @@ it.effect(
 );
 
 it.effect(
-  "pins keep the 200 a Manager pinned last, and leave as their message is unpinned, which keeps the message",
-  () =>
-    Effect.gen(function* () {
-      const file = join(yield* folder, "pool.sqlite");
-      const PINNED: ThreadKey = { kind: THREAD_KEY.PINNED, agentId: AGENT };
-
-      const pins = Array.from({ length: 200 }, (_, at) =>
-        message(`pinned-${at}`, at + 1, { pinnedAt: 1000 + at, pinnedByName: "A member" }),
-      );
-
-      const newest = message("newest", 500, { pinnedAt: 5000, pinnedByName: "A member" });
-      const newer = message("newer", 400, { pinnedAt: 4000, pinnedByName: "A member" });
-      const unpinned = { ...(pins[199] ?? newest), pinnedAt: null, pinnedByName: null };
-      const follow = yield* scripted(file, PINNED);
-      yield* follow.answered({ rows: pins, next: "10" });
-      yield* follow.answered({ rows: [newest, newer, unpinned], past: "10", next: "11" });
-      yield* follow.sealed;
-      const pinned = yield* follow.pool.collection(PIN);
-
-      const pinIds = Effect.gen(function* () {
-        const query = createLiveQueryCollection({
-          query: (q) => q.from({ pin: pinned }).where(({ pin }) => eq(pin.agentId, AGENT)),
-          startSync: true,
-          gcTime: 0,
-        });
-
-        yield* Effect.promise(() => query.preload());
-        const ids = query.toArray.map(({ id }) => id);
-        yield* Effect.promise(() => query.cleanup());
-
-        return ids;
-      });
-
-      const kept = yield* pinIds;
-
-      assert.equal(kept.length, 200);
-      assert.ok(kept.includes("newest") && kept.includes("newer"));
-      assert.ok(!kept.includes("pinned-0"));
-      assert.ok(!kept.includes("pinned-199"));
-
-      yield* follow.said({ rows: [newest], next: "12" });
-      yield* follow.sealed;
-      const messages = yield* rowsOf(yield* follow.pool.collection(MESSAGE), PINNED);
-      const left = messages.find(({ id }) => id === "newer");
-
-      assert.equal(left?.pinnedAt, null);
-      assert.ok(!(yield* pinIds).includes("newer"));
-      yield* follow.close;
-    }),
-);
-
-it.effect(
   "a thread's rows draw by its root's id from what the device kept, newest first and apart from another Manager's chat of the same id, its read follows the root's chat, an unheard root draws empty, and forgetting the account empties it",
   () =>
     Effect.gen(function* () {
@@ -590,6 +552,215 @@ it.effect(
 );
 
 it.effect(
+  "earlier pages keep landing in a Manager's chat drawn past its first 500 rows, stay drawn as newer rows land, and a second draw reveals them before asking the server again",
+  () =>
+    Effect.gen(function* () {
+      const follow = yield* scripted(join(yield* folder, "pool.sqlite"), TOP);
+      const chat = yield* chatDrawn(follow);
+
+      const span = (from: number, to: number) =>
+        Array.from({ length: to - from + 1 }, (_, at) => message(`m-${from + at}`, from + at));
+
+      yield* follow.answered({ rows: span(460, 510), next: "510" });
+      yield* chat.until((rows) => rows.length === 51);
+
+      for (let top = 459; top > 10; top -= 50) {
+        const paging = yield* Effect.forkChild(follow.messages.older(POOL_INDEX.CHAT, AGENT));
+        const asked = yield* follow.paged({ rows: span(top - 49, top), next: "510" });
+        assert.equal(asked.before, String(top + 1));
+        yield* Fiber.join(paging);
+      }
+
+      yield* chat.until((rows) => rows.at(-1)?.id === "m-10");
+      yield* follow.answered({ rows: [message("m-511", 511)], past: "510", next: "511" });
+
+      const drawn = yield* chat.until((rows) => rows[0]?.id === "m-511");
+      assert.deepEqual([drawn.length, drawn.at(-1)?.id], [502, "m-10"]);
+
+      const reopened = yield* chatDrawn(follow);
+      yield* reopened.until((rows) => rows.length === 500);
+      assert.equal(yield* follow.messages.older(POOL_INDEX.CHAT, AGENT), OLDER_PAGE.MORE);
+      const revealed = yield* reopened.until((rows) => rows.at(-1)?.id === "m-10");
+      assert.equal(revealed.length, 502);
+      yield* follow.close;
+    }),
+);
+
+it.effect(
+  "a service that answers no asks still lands a chat's first rows and its earlier pages",
+  () =>
+    Effect.gen(function* () {
+      const follow = yield* scripted(join(yield* folder, "pool.sqlite"), TOP);
+      const chat = yield* chatDrawn(follow);
+      yield* follow.answered({ rows: [message("m-20", 20)], next: "20", asksUnanswered: true });
+      yield* chat.until((rows) => rows.length === 1);
+
+      const paging = yield* Effect.forkChild(follow.messages.older(POOL_INDEX.CHAT, AGENT));
+      yield* follow.paged({ rows: [message("m-19", 19)], next: "20", asksUnanswered: true });
+      assert.equal(yield* Fiber.join(paging), OLDER_PAGE.DONE);
+
+      const drawn = yield* chat.until((rows) => rows.length === 2);
+      assert.deepEqual(
+        drawn.map(({ id }) => id),
+        ["m-20", "m-19"],
+      );
+      yield* follow.close;
+    }),
+);
+
+const ICON = "00000000-0000-4000-8000-000000000001";
+
+const ITEM_ONE: ThreadKey = { kind: THREAD_KEY.ITEM, itemId: "item-1" };
+
+function askOf(
+  id: string,
+  seq: number,
+  status: InboxStatus = INBOX_STATUS.OPEN,
+  itemId = "item-1",
+  key = "chat-m-20",
+  agentId = AGENT,
+): MessageRow {
+  return message(id, seq, {
+    itemId,
+    agentId: null,
+    chatId: null,
+    item: {
+      id: itemId,
+      agentId,
+      key,
+      title: "App icon: sign off?",
+      revision: 1,
+      status,
+      closedReason: null,
+      closedBy: null,
+      settledAt: null,
+      updatedAt: seq,
+    },
+  });
+}
+
+const standingsOf = (follow: { readonly pool: EntityPool }) =>
+  Effect.flatMap(follow.pool.collection(MESSAGE), (collection) =>
+    Effect.map(rowsOf(collection, ITEM_ONE), (rows) =>
+      rows
+        .map((row) => [
+          row.id,
+          row.item?.status ?? null,
+          row.files.map((file) => file.attachmentId),
+        ])
+        .toSorted(),
+    ),
+  );
+
+it.effect(
+  "a chat's asks land as their item's rows with their files and standing, which the item's own thread keeps, and a whole answer drops an ask it no longer carries",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const chat = yield* scripted(file, TOP);
+
+      const icon = {
+        attachmentId: ICON,
+        name: "icon.png",
+        mediaType: "image/png",
+        messageId: "ask-1",
+        position: 0,
+      };
+
+      yield* chat.answered({
+        rows: [message("m-20", 20)],
+        asks: [askOf("ask-1", 30), askOf("ask-2", 31)],
+        files: [icon],
+        next: "20",
+      });
+      yield* chat.sealed;
+      assert.deepEqual(yield* standingsOf(chat), [
+        ["ask-1", INBOX_STATUS.OPEN, [ICON]],
+        ["ask-2", INBOX_STATUS.OPEN, []],
+      ]);
+      yield* chat.close;
+
+      const thread = yield* scripted(file, ITEM_ONE);
+      yield* thread.answered({
+        rows: [{ ...askOf("ask-1", 30), item: null }],
+        next: "21",
+        files: [icon],
+      });
+      yield* thread.sealed;
+      assert.deepEqual((yield* standingsOf(thread))[0], ["ask-1", INBOX_STATUS.OPEN, [ICON]]);
+      yield* thread.close;
+
+      const reopened = yield* scripted(file, TOP);
+      yield* reopened.answered({
+        rows: [message("m-20", 20)],
+        asks: [askOf("ask-2", 31)],
+        next: "40",
+      });
+      yield* reopened.sealed;
+      assert.deepEqual(yield* standingsOf(reopened), [["ask-2", INBOX_STATUS.OPEN, []]]);
+      yield* reopened.close;
+    }),
+);
+
+it.effect(
+  "a thread drawn from the device carries the rows of the asks raised from its messages, and none of another chat's or another Manager's chat of the same id",
+  () =>
+    Effect.gen(function* () {
+      const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
+      const told = yield* Queue.unbounded<readonly PooledMessage[]>();
+
+      yield* Effect.forkChild(
+        follow.messages.drawnThread({ agentId: AGENT, root: "chat-m-20" }, (rows) =>
+          Queue.offerUnsafe(told, rows),
+        ),
+      );
+
+      const answer = message("answer-1", 32, { itemId: "item-1", agentId: null, chatId: null });
+
+      yield* follow.answered({
+        rows: [message("m-20", 20), message("m-21", 21, { threadRoot: "chat-m-20" })],
+        asks: [
+          askOf("ask-1", 30),
+          answer,
+          askOf("ask-2", 33, INBOX_STATUS.OPEN, "item-2", "chat-m-99"),
+          askOf("ask-3", 34, INBOX_STATUS.OPEN, "item-3", "chat-m-20", "manager-b"),
+        ],
+        next: "21",
+      });
+
+      const drawn = (): Effect.Effect<readonly string[]> =>
+        Effect.flatMap(Queue.take(told), (rows) =>
+          rows.some((row) => row.agentId === null)
+            ? Effect.succeed(rows.map((row) => row.id).toSorted())
+            : drawn(),
+        );
+
+      assert.deepEqual(yield* drawn(), ["answer-1", "ask-1", "m-20", "m-21"]);
+      yield* follow.close;
+    }),
+);
+
+it.effect("an earlier page never lays an older copy of an ask over a newer one", () =>
+  Effect.gen(function* () {
+    const follow = yield* scripted(join(yield* folder, "pool.sqlite"), TOP);
+    yield* follow.answered({ rows: [message("m-20", 20)], asks: [askOf("ask-1", 30)], next: "20" });
+    yield* follow.answered({
+      rows: [],
+      asks: [askOf("ask-1", 30, INBOX_STATUS.CLOSED)],
+      past: "20",
+      next: "21",
+    });
+    yield* follow.sealed;
+
+    const paging = yield* Effect.forkChild(follow.messages.older(POOL_INDEX.CHAT, AGENT));
+    yield* follow.paged({ rows: [message("m-19", 19)], asks: [askOf("ask-1", 30)], next: "20" });
+    yield* Fiber.join(paging);
+    assert.deepEqual(yield* standingsOf(follow), [["ask-1", INBOX_STATUS.CLOSED, []]]);
+    yield* follow.close;
+  }),
+);
+
+it.effect(
   "an earlier page the server fails to answer reads as failed rather than the chat's start, and asking again reads it",
   () =>
     Effect.gen(function* () {
@@ -624,6 +795,38 @@ it.effect(
       const again = yield* follow.paged({ rows: [message("m-19", 19)], next: "22" });
       assert.equal(again.before, "20");
       assert.equal(yield* Fiber.join(asking), OLDER_PAGE.DONE);
+      yield* follow.close;
+    }),
+);
+
+it.effect(
+  "a thread the device keeps none of is read from the server by its Manager and root, and draws its root and replies once they land",
+  () =>
+    Effect.gen(function* () {
+      const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
+      const told = yield* Queue.unbounded<AppPoolThreads>();
+
+      const threads = yield* heldPoolThreads({
+        messages: follow.messages,
+        gate: () => true,
+        tell: (held) => void Queue.offerUnsafe(told, held),
+      });
+
+      yield* threads.hold({ agentId: AGENT, root: "chat-root" });
+
+      const drawn: Effect.Effect<readonly string[]> = Effect.flatMap(Queue.take(told), (held) => {
+        const ids = held[AGENT]?.["chat-root"]?.rows?.map(({ id }) => id);
+
+        return ids !== undefined && ids.length > 1 ? Effect.succeed(ids) : drawn;
+      });
+
+      const asked = yield* follow.answered({
+        rows: [message("root", 1), message("reply", 2, { threadRoot: "chat-root" })],
+        next: "10",
+      });
+
+      assert.deepEqual(asked.key, { kind: THREAD_KEY.CHAT, agentId: AGENT, root: "chat-root" });
+      assert.deepEqual(yield* drawn, ["reply", "root"]);
       yield* follow.close;
     }),
 );

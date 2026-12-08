@@ -18,6 +18,7 @@ import {
   personPage,
   personPageEmpty,
   personRef,
+  personRows,
 } from "@repo/features/person-page-model";
 import {
   PERSON_PAGE_WORDS,
@@ -95,7 +96,6 @@ import {
   personMachinesQuery,
   personMachinesRetryMutation,
   personPageQuery,
-  personPageRetryMutation,
   useHeld,
 } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
@@ -131,7 +131,6 @@ import { AGENT_ROW_CELLS, AGENT_ROW_LOOK, AgentListRow } from "./agent-list-row.
 import { useAgentsSelection } from "./agents-selection.js";
 import { AutomationListRow } from "./automation-list-row.js";
 import { ManagerRow } from "./manager-row.js";
-
 import {
   PERSON_SECTION_FOLD,
   PersonBody,
@@ -150,6 +149,7 @@ import { PhoneBack, PhoneHead, phoneBar, phoneFindGroups } from "./phone-head.js
 import { RecentTasks, RecentTasksSkeleton } from "./recent-tasks.js";
 import type { ChosenRows } from "./tasks-selection.js";
 import { useAutomations } from "./use-automations.js";
+import { usePersonOpenSpan } from "./use-person-open-span.js";
 
 function headLine(person: Actor): ReactNode {
   if (person.kind === ACTOR_KIND.PERSON) {
@@ -881,43 +881,6 @@ function PersonTaskRows({
   );
 }
 
-function sameCounts(one: PersonCounts, other: PersonCounts): boolean {
-  return (
-    one.assigned === other.assigned && one.created === other.created && one.agents === other.agents
-  );
-}
-
-function usePersonPageAskedAgain(
-  workspaceId: string | undefined,
-  personId: string,
-  held: PersonCounts,
-): void {
-  const { mutate: askAgain } = useMutation(personPageRetryMutation());
-
-  const seen = useRef<{ workspaceId: string; personId: string; held: PersonCounts } | undefined>(
-    undefined,
-  );
-
-  useEffect(() => {
-    if (workspaceId === undefined) {
-      seen.current = undefined;
-
-      return;
-    }
-
-    const before = seen.current;
-    seen.current = { workspaceId, personId, held };
-
-    const moved =
-      before !== undefined &&
-      before.workspaceId === workspaceId &&
-      before.personId === personId &&
-      !sameCounts(before.held, held);
-
-    if (moved) askAgain({ workspaceId, personId });
-  }, [workspaceId, personId, held, askAgain]);
-}
-
 function heldCounted(
   page: AppPersonPage | undefined,
   held: PersonCounts,
@@ -975,8 +938,23 @@ function PersonColumn({
   const created = useSteadyList(page.created);
   const held = personHeld(page);
 
+  const unnamed = person.kind === ACTOR_KIND.SOMEONE && person.reason === SOMEONE_REASON.UNNAMED;
+  const notFound = unnamed && members !== undefined && former !== undefined;
+  const tasksShown = tasks.listRead || !personPageEmpty(page);
+
+  usePersonOpenSpan({
+    userId,
+    shown: tasks.shown,
+    named: !unnamed,
+    listed: tasksShown,
+    missing: notFound || (refused && unnamed),
+    listFailed: tasks.listFailed,
+    standing: tasks.listStanding,
+    kept: tasks.listKept,
+    rows: personRows(page),
+  });
+
   const counts = personCounts(page, heldCounted(heldValue(heldPage), held));
-  usePersonPageAskedAgain(workspaceId, userId, held);
 
   const pullRequests = useMemo(
     () => new Map((listedPullRequests ?? []).map((each) => [each.agentId, each.pullRequest])),
@@ -1002,9 +980,7 @@ function PersonColumn({
     ),
   );
 
-  const unnamed = person.kind === ACTOR_KIND.SOMEONE && person.reason === SOMEONE_REASON.UNNAMED;
-
-  if (unnamed && members !== undefined && former !== undefined) {
+  if (notFound) {
     return (
       <NotFound
         replayUnmasked
@@ -1072,7 +1048,7 @@ function PersonColumn({
                 {`${you ? "Your" : "Their"} tasks could not be read.`}
               </ErrorState>
             </div>
-          ) : !tasks.listRead && personPageEmpty(page) ? (
+          ) : !tasksShown ? (
             <RecentTasksSkeleton
               label={readingWords(`${theirs} tasks`)}
               face={false}

@@ -4,6 +4,7 @@ import { refuses } from "./contract/base.js";
 import { SCOPE_INBOX_PARTS } from "./inbox-live.js";
 import {
   INBOX_MESSAGE_AUTHOR,
+  INBOX_STATUS,
   inboxAnswersSchema,
   inboxMessageSchema,
   inboxReadAskSchema,
@@ -18,9 +19,13 @@ import {
   managerChatMessageOf,
   managerChatReactionKindSchema,
 } from "./manager-chat-live.js";
-import { MANAGER_CHAT_PINS_SHOWN } from "./manager-threads-live.js";
+import {
+  MANAGER_CHAT_PIN_ROWS,
+  MANAGER_CHAT_PINS_SHOWN,
+  MANAGER_THREAD_ROWS,
+} from "./manager-threads-live.js";
 import { HOSTED_SERVICE_PATH } from "./service-paths.js";
-import { countedNumber, HOSTED_API_ERROR } from "./service-wire.js";
+import { countedNumber, HOSTED_API_ERROR, memberRefSchema } from "./service-wire.js";
 
 export const THREAD_KEY = {
   ITEM: "item",
@@ -46,6 +51,20 @@ const threadSummarySchema = EffectSchema.Struct({
     }),
   ),
   asked: EffectSchema.Array(EffectSchema.String),
+});
+
+const askedItemSchema = EffectSchema.Struct({
+  id: EffectSchema.String,
+  agentId: EffectSchema.optionalKey(EffectSchema.String),
+  key: EffectSchema.String,
+  waitsOn: EffectSchema.optionalKey(memberRefSchema),
+  title: EffectSchema.String,
+  revision: countedNumber,
+  status: literalsReadingUnknown(Object.values(INBOX_STATUS), INBOX_STATUS.CLOSED),
+  closedReason: EffectSchema.NullOr(EffectSchema.String),
+  closedBy: EffectSchema.NullOr(memberRefSchema),
+  settledAt: EffectSchema.NullOr(countedNumber),
+  updatedAt: countedNumber,
 });
 
 const messageRowSchema = EffectSchema.Struct({
@@ -83,6 +102,8 @@ const messageRowSchema = EffectSchema.Struct({
   pinnedById: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   thread: EffectSchema.NullOr(threadSummarySchema),
   slackMirrored: EffectSchema.Boolean,
+  item: EffectSchema.optionalKey(EffectSchema.NullOr(askedItemSchema)),
+  settlesAsk: EffectSchema.optionalKey(EffectSchema.Boolean),
 });
 
 export type MessageRow = typeof messageRowSchema.Type;
@@ -101,7 +122,44 @@ export const MESSAGES_READ = liveRead({
   mode: LIVE_MODE.DELTA,
   parts: {
     messages: liveRows({ row: messageRowSchema, key: "id", order: [["seq", ORDER.DESC]] }),
+    asks: liveRows({
+      row: messageRowSchema,
+      key: "id",
+      order: [["seq", ORDER.DESC]],
+      optional: true,
+    }),
     files: SCOPE_INBOX_PARTS.files,
+  },
+  refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),
+});
+
+export const MANAGER_THREAD_ROWS_READ = liveRead({
+  name: "managerThreadRows",
+  path: HOSTED_SERVICE_PATH.LIVE_MANAGER_THREAD_ROWS,
+  params: {
+    before: LIVE_PARAM.OPTIONAL_TEXT,
+    [LIVE_USER_QUERY]: LIVE_PARAM.USER,
+  },
+  mode: LIVE_MODE.DELTA,
+  parts: {
+    threads: MANAGER_THREAD_ROWS,
+    messages: MESSAGES_READ.parts.messages,
+    files: MESSAGES_READ.parts.files,
+  },
+});
+
+export const MANAGER_CHAT_PIN_ROWS_READ = liveRead({
+  name: "managerChatPinRows",
+  path: HOSTED_SERVICE_PATH.LIVE_MANAGER_CHAT_PIN_ROWS,
+  params: {
+    id: LIVE_PARAM.ID,
+    [LIVE_USER_QUERY]: LIVE_PARAM.USER,
+  },
+  mode: LIVE_MODE.DELTA,
+  parts: {
+    threads: MANAGER_CHAT_PIN_ROWS,
+    messages: MESSAGES_READ.parts.messages,
+    files: MESSAGES_READ.parts.files,
   },
   refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),
 });

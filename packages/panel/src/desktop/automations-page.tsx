@@ -107,7 +107,7 @@ import { AUTOMATIONS_PAGE } from "../tasks/automations-place.js";
 import { askChiefComposer } from "../tasks/chief-composer.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useChiefOfStaff, useManagerChoices } from "../tasks/workspace-managers.js";
-import { appStateQuery, selectFixtureStaged, useAppStateSlice } from "../use-app-state.js";
+import { selectFixtureStaged, useAppStateSlice } from "../use-app-state.js";
 import { keptKey, useKeptLeaving } from "../use-kept.js";
 import { useAccountChoice, useDeviceFold } from "../view-choices.js";
 import { useExperimentsIn } from "../workspace-experiments.js";
@@ -241,7 +241,7 @@ function AutomationList({
   finished: readonly AutomationSummary[];
 }): React.JSX.Element {
   const coarse = useCoarsePointer();
-  const staged = useQuery({ ...appStateQuery, select: selectFixtureStaged }).data === true;
+  const staged = useAppStateSlice(selectFixtureStaged) === true;
 
   const folds = useDeviceFold(
     VIEW_CHOICE_KEY.AUTOMATIONS_FOLDED,

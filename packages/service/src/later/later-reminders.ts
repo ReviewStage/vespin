@@ -13,7 +13,7 @@ import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { laterItem } from "@repo/database/schemas/later-item";
 import { and, eq, inArray, isNotNull, isNull, ne, type SQL, sql } from "drizzle-orm";
 import { type AnyPgColumn, alias } from "drizzle-orm/pg-core";
-import { Effect, Option, Schema } from "effect";
+import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 
 type LaterRemindersEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
@@ -75,15 +75,21 @@ const ThreadRequestSchema = Schema.Struct({
   messageIds: Schema.Array(Schema.String),
   kept: Schema.NullOr(Schema.String),
   dueAt: Schema.NullOr(Schema.Date),
+  now: Schema.Date,
 });
 
-const deleteOpenReminders = SqlSchema.findAll({
+const endOpenReminders = SqlSchema.findAll({
   Request: ThreadRequestSchema,
   Result: TxidRowSchema,
-  execute: ({ userId, messageIds, kept, dueAt }) =>
+  execute: ({ userId, messageIds, kept, dueAt, now }) =>
     Database.use((db) =>
       db
-        .delete(laterItem)
+        .update(laterItem)
+        .set({
+          remindAt: null,
+          notifiedAt: null,
+          ...(dueAt === null ? undefined : { completedAt: now }),
+        })
         .where(
           and(
             eq(laterItem.userId, userId),
@@ -106,19 +112,15 @@ function clearedAmong(
   kept: string | null,
   dueAt: Date | null,
 ): LaterRemindersEffect<string | undefined> {
-  return Effect.flatMap(threadMessageIds(thread), (messages) =>
-    messages.length === 0
-      ? Effect.succeed(undefined)
-      : Effect.map(
-          deleteOpenReminders({
-            userId,
-            messageIds: messages.map((message) => message.id),
-            kept,
-            dueAt,
-          }),
-          txidOf,
-        ),
-  );
+  return Effect.gen(function* () {
+    const messages = yield* threadMessageIds(thread);
+
+    if (messages.length === 0) return undefined;
+    const now = yield* DateTime.nowAsDate;
+    const messageIds = messages.map((message) => message.id);
+
+    return txidOf(yield* endOpenReminders({ userId, messageIds, kept, dueAt, now }));
+  });
 }
 
 export function clearThreadReminders(

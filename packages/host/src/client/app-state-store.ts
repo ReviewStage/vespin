@@ -144,6 +144,7 @@ export function bootstrapPatch(held: AppState, boot: HostBootstrap): AppStatePat
     account: boot.account,
     access: boot.access,
     sessionReplay: { ...boot.sessionReplay, halted: held.sessionReplay.halted },
+    syncApplied: boot.syncApplied,
   };
 }
 
@@ -188,6 +189,7 @@ export function initialAppState(
     tasks: IDLE_TASKS_VIEW,
     agents: { unseen: [] },
     inbox: { waiting: [], tasks: [], failedRuns: [] },
+    syncApplied: [],
     [LIVE_READ.ACCOUNT_PREFERENCES]: NO_KEYS_HELD,
     [LIVE_READ.AGENT_ORIGINS]: NO_AGENT_ORIGINS,
     [LIVE_READ.AGENT_TURN_CHANGES]: NO_KEYS_HELD,
@@ -195,10 +197,13 @@ export function initialAppState(
     [LIVE_READ.INBOX_THREAD_OLDER]: NO_KEYS_HELD,
     [LIVE_READ.PERSON_MACHINES]: NO_KEYS_HELD,
     [LIVE_READ.PERSON_PAGE]: NO_KEYS_HELD,
+    [LIVE_READ.TASK_PAGE]: NO_KEYS_HELD,
     [LIVE_READ.WORKSPACE_BILLING]: NO_KEYS_HELD,
     [LIVE_READ.WORKSPACE_BILLING_USAGE]: NO_KEYS_HELD,
     [LIVE_READ.COMPUTER_USE_STATUS]: NO_KEYS_HELD,
     [LIVE_READ.POOL_ROWS]: NO_KEYS_HELD,
+    [LIVE_READ.POOL_THREAD]: NO_KEYS_HELD,
+    [LIVE_READ.POOL_TURNS]: NO_KEYS_HELD,
     [LIVE_READ.INSTALLED_SKILL_CONTENT]: NO_KEYS_HELD,
     [LIVE_READ.INBOX_ITEMS]: UNREAD,
     [LIVE_READ.INBOX_OLDER]: UNREAD,

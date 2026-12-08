@@ -1,5 +1,6 @@
 import { LIVE_COUNT } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
+import { readAgent, readAgentRouting } from "@repo/database/models/agent-store";
 import { childConversationId } from "@repo/database/models/ids";
 import { type MessageCursor, messageStandingNow } from "@repo/database/models/message-reads";
 import { agentVisibleTo } from "@repo/database/models/workspace-store";
@@ -28,7 +29,8 @@ import {
   userSync,
   voiceCallSync,
 } from "@repo/database/sync/tables";
-import { AGENT_TRANSCRIPT_READ } from "@repo/features/agent-transcript-live";
+import { STARTING_GRACE_MILLIS } from "@repo/features/agent-status";
+import { AGENT_TRANSCRIPT_READ, TRANSCRIPT_HEAD } from "@repo/features/agent-transcript-live";
 import {
   AGENT_BOUNDS,
   agentCallIdSchema,
@@ -41,11 +43,16 @@ import { TRANSCRIPT_WINDOW } from "@repo/features/transcript-window";
 import { readEither } from "@repo/wire/effect";
 import { and, desc, eq, exists, gt, inArray, isNotNull, or, type SQL, sql } from "drizzle-orm";
 import { type AnyPgColumn, alias } from "drizzle-orm/pg-core";
-import { Effect, Option, Result } from "effect";
+import { Clock, Effect, Option, Result } from "effect";
 import { reachedAgentById } from "../../agents/agent-reach.js";
 import { CUT_END_CHARS, CUT_TOOLS, REASONING_PART_TYPE } from "../../agents/coder-host/part-cut.js";
 import { CODER_TOOL_SET } from "../../agents/coder-host/tool-set.js";
 import { cursorOfWire, cursorToWire } from "../../agents/coder-host/transcript.js";
+import {
+  agentTranscriptHead,
+  workerStatusNow,
+  workerTranscriptHead,
+} from "../../agents/transcript-head.js";
 import { unparsedWire } from "../../core.js";
 import { HOSTED_REFUSAL } from "../../http/http-effect.js";
 import {
@@ -493,6 +500,32 @@ const callIdOf = /* @__PURE__ */ Effect.fnUntraced(function* (call: string) {
   return read.success;
 });
 
+function workerMoving(
+  ownerId: string,
+  agentId: string,
+  parentConversationId: string,
+  call: string,
+) {
+  const callId = readEither(agentCallIdSchema)(unparsedWire(call));
+
+  if (Result.isFailure(callId)) return Effect.succeed("");
+
+  return Effect.flatMap(readAgent(ownerId, agentId), (agent) =>
+    Option.match(agent, {
+      onNone: () => Effect.succeed(""),
+      onSome: (found) =>
+        Effect.map(
+          workerStatusNow(
+            found,
+            { userId: ownerId, conversationId: parentConversationId },
+            callId.success,
+          ),
+          (status) => status ?? "",
+        ),
+    }),
+  );
+}
+
 export const agentTranscriptRead = bindLiveRead(AGENT_TRANSCRIPT_READ, {
   reads: [
     messagesSync,
@@ -525,6 +558,28 @@ export const agentTranscriptRead = bindLiveRead(AGENT_TRANSCRIPT_READ, {
     transcriptStatements(params, past === undefined ? undefined : cursorOfWire(past)),
   cursor: {
     parts: ["window", "windowParts"],
+    moving: {
+      on: "agent",
+      read: (params) =>
+        params[TRANSCRIPT_HEAD.QUERY] !== TRANSCRIPT_HEAD.ASKED
+          ? Effect.succeed("")
+          : params.call !== ""
+            ? workerMoving(params.ownerId, params.agentId, params.parentConversationId, params.call)
+            : Effect.zipWith(
+                readAgentRouting(params.ownerId, params.agentId),
+                Clock.currentTimeMillis,
+                (routing, now) =>
+                  Option.match(routing, {
+                    onNone: () => "",
+                    onSome: ({ payer, subscriptionId, createdAt }) =>
+                      JSON.stringify([
+                        payer,
+                        subscriptionId,
+                        now > createdAt.getTime() + STARTING_GRACE_MILLIS,
+                      ]),
+                  }),
+              ),
+    },
     standing: ({ ownerId, conversationId }) =>
       Effect.map(messageStandingNow(ownerId, conversationId), ({ cursor, rewound }) => ({
         next: cursorToWire(cursor),
@@ -560,6 +615,29 @@ export const agentTranscriptRead = bindLiveRead(AGENT_TRANSCRIPT_READ, {
         agentId: agent.id,
       };
     }),
+  beside: ({ params }) =>
+    params[TRANSCRIPT_HEAD.QUERY] !== TRANSCRIPT_HEAD.ASKED
+      ? Effect.succeed({})
+      : Effect.gen(function* () {
+          const { agent, target } = yield* reachedAgentById(params.userId, params.id);
+
+          const head =
+            params.call === ""
+              ? agentTranscriptHead(params.userId, agent, target)
+              : Effect.flatMap(callIdOf(params.call), (callId) =>
+                  workerTranscriptHead(agent, target, callId),
+                );
+
+          return yield* head.pipe(
+            Effect.map((answered) => (answered === undefined ? {} : { head: answered })),
+            Effect.catch((failure) =>
+              Effect.as(
+                Effect.logWarning(`an agent's transcript head could not be read: ${failure.error}`),
+                {},
+              ),
+            ),
+          );
+        }),
   look: WATCHED_LOOK,
   woken: countAnswerWait,
   answered: countAnswerBytes,

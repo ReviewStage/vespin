@@ -1,10 +1,14 @@
 import type { FirstWindow, RowCollection } from "@repo/sync";
-import { createLiveQueryCollection, inArray, or } from "@tanstack/db";
+import { createLiveQueryCollection, IR, type LoadSubsetOptions } from "@tanstack/db";
 import type { AgentRow, PlanRow } from "./task-list-rows.js";
 
 const FIRST_TASKS = 50;
 
 const FIRST_AGENTS = 100;
+
+function within(field: string, values: readonly string[]): IR.BasicExpression<boolean> {
+  return new IR.Func("in", [new IR.PropRef([field]), new IR.Value([...values])]);
+}
 
 export function newestPlans(rows: RowCollection<PlanRow, string>): FirstWindow {
   return createLiveQueryCollection({
@@ -28,29 +32,18 @@ export function newestAgents(rows: RowCollection<AgentRow, string>): FirstWindow
   });
 }
 
-export function firstPlans(
-  rows: RowCollection<PlanRow, string>,
-  held: readonly string[],
-): FirstWindow {
-  return createLiveQueryCollection({
-    query: (q) =>
-      q.from({ plan: rows }).where(({ plan }) => inArray(plan.id, held.slice(0, FIRST_TASKS))),
-    startSync: true,
-  });
+export function firstPlans(held: readonly string[]): LoadSubsetOptions {
+  return { where: within("id", held.slice(0, FIRST_TASKS)) };
 }
 
 export function firstAgents(
-  rows: RowCollection<AgentRow, string>,
   taskIds: readonly string[],
   held: readonly string[],
-): FirstWindow {
-  return createLiveQueryCollection({
-    query: (q) =>
-      q
-        .from({ agent: rows })
-        .where(({ agent }) =>
-          or(inArray(agent.taskId, [...taskIds]), inArray(agent.id, held.slice(0, FIRST_AGENTS))),
-        ),
-    startSync: true,
-  });
+): LoadSubsetOptions {
+  return {
+    where: new IR.Func("or", [
+      within("taskId", taskIds),
+      within("id", held.slice(0, FIRST_AGENTS)),
+    ]),
+  };
 }

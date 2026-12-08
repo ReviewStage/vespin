@@ -65,7 +65,13 @@ import { useCardStyle } from "./card.js";
 import { DayRule, NewRule, SlackThreadMark, ThreadReplies, ThreadRule } from "./channel-row.js";
 import { ChipMarkView } from "./chip-mark.js";
 import { CHIP_MARK } from "./chip-mark-model.js";
-import { LATEST_REACH, useLandedBelow, useOfferLatest } from "./dock-latest.js";
+import {
+  ASK_SEEN_REACH,
+  LATEST_REACH,
+  useLandedBelow,
+  useOfferAsk,
+  useOfferLatest,
+} from "./dock-latest.js";
 import { EmptyState, type EmptyStateProps, TRY_AGAIN_WORDS } from "./empty-state.js";
 import { FileChip } from "./file-chip.js";
 import { GitHubLineCard } from "./github-line-card.js";
@@ -2598,7 +2604,17 @@ type AgentTranscriptProps = Omit<RowDrawing, "column" | "onPickReaction" | "onHo
   readonly reveal?: TranscriptReveal | undefined;
   readonly onRowsShown?: ((items: readonly TranscriptItem[]) => void) | undefined;
   readonly onDrawn?: (() => void) | undefined;
+  readonly asking?: TranscriptAsking | undefined;
 };
+
+export type TranscriptAsking = {
+  readonly messageId: string;
+  readonly head: { readonly glyph: Glyph; readonly words: string };
+};
+
+function asksAt(item: TranscriptItem, messageId: string | undefined): boolean {
+  return item.kind === TRANSCRIPT_ITEM.SAID && item.place.row === messageId;
+}
 
 type HandedDrawing = Omit<
   RowDrawing,
@@ -2758,8 +2774,15 @@ export function AgentTranscript({
   reveal,
   onRowsShown,
   onDrawn,
+  asking,
   ...drawing
 }: AgentTranscriptProps) {
+  const askingId = asking?.messageId;
+  const askingNow = useRef(askingId);
+  useEffect(() => {
+    askingNow.current = askingId;
+  }, [askingId]);
+  const [askShown, setAskShown] = useState(true);
   const colors = useColors();
   const shownTold = useRef(onRowsShown);
   useEffect(() => {
@@ -2910,6 +2933,32 @@ export function AgentTranscript({
     footNow.current = foot;
   }, [foot]);
 
+  const askBounds = useCallback(() => {
+    if (askingNow.current === undefined) return undefined;
+
+    const at = itemsNow.current.findIndex((item) => asksAt(item, askingNow.current));
+    const layout = at < 0 ? undefined : list.current?.getLayout(at);
+    const first = list.current?.getFirstItemOffset();
+    const window = list.current?.getWindowSize().height;
+
+    return layout === undefined || first === undefined || window === undefined
+      ? undefined
+      : { at, bottom: layout.y + first + layout.height, height: layout.height, window };
+  }, []);
+
+  const lookForAsk = useCallback(() => {
+    const bounds = askBounds();
+    const below = bounds === undefined ? undefined : bounds.bottom - scrolledTo.current;
+
+    setAskShown(
+      askingNow.current === undefined ||
+        (bounds !== undefined &&
+          below !== undefined &&
+          below > ASK_SEEN_REACH &&
+          below < bounds.window - footNow.current + ASK_SEEN_REACH),
+    );
+  }, [askBounds]);
+
   useOwnSend(items, sending, () => {
     opened.current = undefined;
     anchored.current = true;
@@ -2935,6 +2984,43 @@ export function AgentTranscript({
 
     return () => offerLatest(undefined);
   }, [offerLatest, away, jumpToLatest, landedBelowReader]);
+
+  const offerAsk = useOfferAsk();
+  const askGlyph = asking?.head.glyph;
+  const askWords = asking?.head.words;
+
+  useEffect(() => {
+    const unseen = askingId !== undefined && !askShown;
+
+    if (offerAsk === undefined || !unseen || askGlyph === undefined || askWords === undefined)
+      return;
+
+    offerAsk({
+      glyph: askGlyph,
+      words: askWords,
+      onPress: () => {
+        const bounds = askBounds();
+
+        if (bounds === undefined) return;
+        const fits = bounds.height < bounds.window - footNow.current - ASK_SEEN_REACH;
+        opened.current = undefined;
+        anchored.current = false;
+        setFollowsEnd(false);
+        void list.current?.scrollToIndex({
+          index: bounds.at,
+          viewPosition: fits ? 0 : 1,
+          viewOffset: fits ? 0 : footNow.current,
+          animated: !reduceMotion,
+        });
+      },
+    });
+
+    return () => offerAsk(undefined);
+  }, [offerAsk, askingId, askGlyph, askWords, askShown, reduceMotion, setFollowsEnd, askBounds]);
+
+  useEffect(() => {
+    lookForAsk();
+  }, [askingId, items, lookForAsk]);
 
   const releaseGone = useCallback(() => {
     const held = opened.current;
@@ -2977,7 +3063,8 @@ export function AgentTranscript({
     else holdOpened();
 
     setPlaced(hasRows);
-  }, [holdOpened, hasRows]);
+    lookForAsk();
+  }, [holdOpened, hasRows, lookForAsk]);
 
   const onScrollBegin = useCallback(() => {
     opened.current = undefined;
@@ -2991,16 +3078,20 @@ export function AgentTranscript({
     olderNow.current = older;
   }, [older]);
 
-  const onScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    scrolledTo.current = event.nativeEvent.contentOffset.y;
-    endsAt.current = fromEnd(event.nativeEvent);
-    setAway(endsAt.current > LATEST_REACH);
-    const pages = olderNow.current;
+  const onScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      scrolledTo.current = event.nativeEvent.contentOffset.y;
+      endsAt.current = fromEnd(event.nativeEvent);
+      setAway(endsAt.current > LATEST_REACH);
+      lookForAsk();
+      const pages = olderNow.current;
 
-    if (anchored.current || pages === undefined || pages.reading || pages.failed) return;
+      if (anchored.current || pages === undefined || pages.reading || pages.failed) return;
 
-    if (event.nativeEvent.contentOffset.y < OLDER_REACH) pages.onRead();
-  }, []);
+      if (event.nativeEvent.contentOffset.y < OLDER_REACH) pages.onRead();
+    },
+    [lookForAsk],
+  );
 
   const onScrollSettled = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     if (!followsNow.current) return;

@@ -19,11 +19,15 @@ import { ErrorState } from "@repo/ui";
 import { ACTOR_KIND, type Actor, actorName } from "@repo/ui/actor-model";
 import { UNREPORTED } from "@repo/ui/reported-failure";
 import type { UnparsedWireValue } from "@repo/wire";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { actFailureWords, askAct } from "../act.js";
 import { useHeld, workspaceToolsQuery } from "../live-reads.js";
-import { appStateQuery, selectCapability, selectMachineCommandDevice } from "../use-app-state.js";
+import {
+  selectCapability,
+  selectMachineCommandDevice,
+  useAppStateSlice,
+} from "../use-app-state.js";
 import { OnMachine, useMacOwner } from "./transcript-blocks.js";
 
 const OPEN_SYSTEM_SETTINGS = "Open System Settings";
@@ -60,16 +64,13 @@ function noteWords(
 }
 
 function useRunsCommands(): boolean {
-  return (
-    useQuery({ ...appStateQuery, select: selectCapability(HOST_CAPABILITY.MACHINE_COMMANDS) })
-      .data === true
-  );
+  return useAppStateSlice(selectCapability(HOST_CAPABILITY.MACHINE_COMMANDS)) === true;
 }
 
 function useOnMachine(machineId: string | undefined): boolean {
   const owner = useMacOwner();
   const runsCommands = useRunsCommands();
-  const thisDevice = useQuery({ ...appStateQuery, select: selectMachineCommandDevice }).data;
+  const thisDevice = useAppStateSlice(selectMachineCommandDevice);
 
   if (!runsCommands) return false;
 

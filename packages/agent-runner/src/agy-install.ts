@@ -15,7 +15,7 @@ const ARCHITECTURES = [
   { arch: "arm64", machine: "aarch64" },
 ] as const;
 
-function quoted(value: string): string {
+export function quoted(value: string): string {
   return `'${value.replaceAll("'", `'"'"'`)}'`;
 }
 

@@ -9,13 +9,26 @@ import {
   useRef,
   useState,
 } from "react";
+import type { Glyph } from "./glyph.js";
 
 export const LATEST_REACH = 240;
+
+export const ASK_SEEN_REACH = 120;
 
 interface Latest {
   readonly onPress: () => void;
   readonly count: number;
 }
+
+export interface DockAsk {
+  readonly glyph: Glyph;
+  readonly words: string;
+  readonly onPress: () => void;
+}
+
+const OfferAsk = createContext<((ask: DockAsk | undefined) => void) | undefined>(undefined);
+
+const DockAskShown = createContext<DockAsk | undefined>(undefined);
 
 const OfferLatest = createContext<((jump: Latest | undefined) => void) | undefined>(undefined);
 
@@ -28,14 +41,20 @@ const DockSent = createContext(0);
 export function DockLatestProvider({ children }: { readonly children: ReactNode }) {
   const [latest, setLatest] = useState<Latest | undefined>(undefined);
   const [sent, setSent] = useState(0);
+  const [ask, setAsk] = useState<DockAsk | undefined>(undefined);
   const offer = useCallback((next: Latest | undefined) => setLatest(next), []);
+  const offerAsk = useCallback((next: DockAsk | undefined) => setAsk(next), []);
   const saySent = useCallback(() => setSent((was) => was + 1), []);
 
   return (
     <OfferLatest value={offer}>
       <SaySent value={saySent}>
         <DockSent value={sent}>
-          <DockLatest value={latest}>{children}</DockLatest>
+          <DockLatest value={latest}>
+            <OfferAsk value={offerAsk}>
+              <DockAskShown value={ask}>{children}</DockAskShown>
+            </OfferAsk>
+          </DockLatest>
         </DockSent>
       </SaySent>
     </OfferLatest>
@@ -48,6 +67,14 @@ export function useOfferLatest(): ((jump: Latest | undefined) => void) | undefin
 
 export function useDockLatest(): Latest | undefined {
   return useContext(DockLatest);
+}
+
+export function useOfferAsk(): ((ask: DockAsk | undefined) => void) | undefined {
+  return useContext(OfferAsk);
+}
+
+export function useDockAsk(): DockAsk | undefined {
+  return useContext(DockAskShown);
 }
 
 export function useLandedBelow(keys: readonly string[], away: boolean): number {

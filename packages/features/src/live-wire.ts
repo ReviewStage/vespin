@@ -126,6 +126,7 @@ export const LIVE_READ = {
   AGENT_FOLLOWERS: "agentFollowers",
   PERSON_MACHINES: "personMachines",
   PERSON_PAGE: "personPage",
+  TASK_PAGE: "taskPage",
   WORKSPACE_BILLING: "workspaceBilling",
   WORKSPACE_BILLING_USAGE: "workspaceBillingUsage",
   COMPUTER_USE_STATUS: "computerUseStatus",
@@ -192,6 +193,8 @@ export const LIVE_READ = {
   AUTOMATION_RUNS: "automationRuns",
   HELD_TASK: "heldTask",
   POOL_ROWS: "poolRows",
+  POOL_THREAD: "poolThread",
+  POOL_TURNS: "poolTurns",
 } as const;
 
 export type LiveRead = (typeof LIVE_READ)[keyof typeof LIVE_READ];

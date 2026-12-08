@@ -21,12 +21,13 @@ import {
   DESCRIPTION_COMMENT_STATUS,
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
-import type { DescriptionEditAnswer } from "@repo/features/description-edit";
+import { applyDocumentEdit, type DescriptionEditAnswer } from "@repo/features/description-edit";
 import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
 import type { GitHubConnection } from "@repo/features/github-connection-wire";
 import { WRITE_UNTAKEN, type WriteUntaken } from "@repo/features/keyed-write";
 import { LINK_PREVIEW_UNANSWERED } from "@repo/features/link-preview-view";
 import {
+  LIVE_POLL_URL,
   LIVE_READ,
   LIVE_SIGNED_OUT,
   type LiveRead,
@@ -40,7 +41,10 @@ import { SIDEBAR_READ } from "@repo/features/sidebar-live";
 import type { WorkspaceSlackBot } from "@repo/features/slack-bot-wire";
 import { TASK_HISTORY_READ } from "@repo/features/task-history-live";
 import {
+  PERSON_PAGE_AGENTS,
   PERSON_PAGE_READ,
+  PERSON_PAGE_TASKS,
+  SETTLED_PAGE_SIZE,
   TASK_LIST_READ,
   TASK_PAGE_READ,
   TASK_RELATIONS_READ,
@@ -181,9 +185,15 @@ export interface FakeService extends TasksClient, WorkspacesClient {
   liveSince: number | undefined;
   deleteFails: boolean;
   taskRowsFail: boolean;
+  syncAsks: FollowedAsk[];
+  cursorRefused: boolean;
+  strayGone: FollowedStray | undefined;
+  setsDelayed: FollowedDelay | undefined;
+  setsMoved: () => void;
   settledPageFails: boolean;
   taskRowsAnswered: Map<string, Effect.Effect<void>>;
   taskRowAgents: AgentRow[];
+  personHiddenAgents: number;
   deleteAnswered: Effect.Effect<void>;
   relationFails: boolean;
   relationAnswered: Effect.Effect<void>;
@@ -232,6 +242,7 @@ export interface FakeService extends TasksClient, WorkspacesClient {
   editUntaken: Exclude<EditFailure, typeof TASK_CALL_FAILURE.NOT_FOUND> | undefined;
   editKeys: (string | undefined)[];
   editCause: FailureFacts;
+  editAnswered: Effect.Effect<void>;
   pins: RepositoryPin[];
   pinsFail: boolean;
   pinTxid: string | undefined;
@@ -403,12 +414,50 @@ const NOT_PERMITTED_WORKSPACE = {
 
 export const EDITED_AT = 7_000;
 
-type ListAnswer = Exclude<
-  ReturnType<PolledLive<"tasks" | "agents" | "issues">["first"]>,
-  { readonly failure: string }
->;
-
 type ListAt = Map<string, ReadonlyMap<"tasks" | "agents", ReadonlyMap<string, string>>>;
+
+interface FollowedAsk {
+  readonly read: string;
+  readonly id: string;
+  readonly sync: string;
+}
+
+interface FollowedStray {
+  readonly read: string;
+  readonly id: string;
+  readonly gone: readonly string[];
+}
+
+interface FollowedDelay {
+  readonly read: string;
+  readonly id: string;
+  readonly until: Effect.Effect<void>;
+}
+
+interface SetRows {
+  readonly tasks: readonly unknown[];
+  readonly agents: readonly unknown[];
+  readonly counts?: readonly unknown[];
+}
+
+function setAnswer(rows: SetRows, next: string) {
+  const part = (carried: readonly unknown[]): SealedLiveQueryWire => ({
+    capability: LIVE_POLL_URL,
+    queryFingerprint: LIVE_POLL_URL,
+    expiresAt: 0,
+    digest: next,
+    rows: carried,
+  });
+
+  return {
+    url: LIVE_POLL_URL,
+    queries: {
+      tasks: part(rows.tasks),
+      agents: part(rows.agents),
+      ...(rows.counts === undefined ? undefined : { counts: part(rows.counts) }),
+    },
+  };
+}
 
 function answeredTo(
   answer: TaskFileAnswer | undefined,
@@ -436,7 +485,11 @@ function rowsById(rows: readonly unknown[] | undefined): ReadonlyMap<string, str
   );
 }
 
-function listBySyncId(answer: ListAnswer, past: string | undefined, listAt: ListAt): ListAnswer {
+function listBySyncId<
+  Answer extends {
+    readonly queries: { readonly tasks: SealedLiveQueryWire; readonly agents: SealedLiveQueryWire };
+  },
+>(answer: Answer, past: string | undefined, listAt: ListAt): Answer {
   const next = answer.queries.tasks.digest ?? "0";
   const before = past === undefined ? undefined : listAt.get(past);
 
@@ -477,7 +530,82 @@ const READER_ID = "user-dana";
 export function fakeService(tasks: Task[]): FakeService {
   let memberships: Workspace[] = [PERSONAL];
   const listAt: ListAt = new Map();
+  const setsAt = new Map<string, Map<string, ListAt>>();
+  let setsVersion = 0;
+  let setsMoved = Deferred.makeUnsafe<void>();
   let followMisses = false;
+
+  const setAt = (read: string, id: string): ListAt => {
+    const ofRead = setsAt.get(read) ?? new Map<string, ListAt>();
+    setsAt.set(read, ofRead);
+    const at = ofRead.get(id) ?? new Map();
+    ofRead.set(id, at);
+
+    return at;
+  };
+
+  const countsAt = new WeakMap<ListAt, Map<string, string>>();
+
+  const followedSet = (
+    read: string,
+    id: string,
+    sync: string,
+    now: () => SetRows,
+    answered: Effect.Effect<void> = Effect.void,
+    bound: (rows: SetRows) => SetRows = (rows) => rows,
+  ) =>
+    Effect.gen(function* () {
+      service.syncAsks.push({ read, id, sync });
+      yield* answered;
+
+      if (sync !== "" && sync === String(setsVersion) && !service.cursorRefused) {
+        yield* Deferred.await(setsMoved);
+      }
+
+      if (service.taskRowsFail) return UNANSWERED_LIVE;
+      const at = setAt(read, id);
+      const past = service.cursorRefused || !at.has(sync) ? undefined : sync;
+      const next = String(setsVersion);
+      const rows = now();
+      const moved = listBySyncId(setAnswer(rows, next), past, at);
+      const counts = countsAt.get(at) ?? new Map<string, string>();
+      countsAt.set(at, counts);
+      const counted = JSON.stringify(rows.counts ?? []);
+      const countsMoved = past === undefined || counts.get(past) !== counted;
+      counts.set(next, counted);
+
+      const answer =
+        past === undefined
+          ? listBySyncId(setAnswer(bound(rows), next), undefined, new Map())
+          : countsMoved || moved.queries.counts === undefined
+            ? moved
+            : {
+                ...moved,
+                queries: { ...moved.queries, counts: { ...moved.queries.counts, rows: [] } },
+              };
+
+      const stray = service.strayGone;
+      const delay = service.setsDelayed;
+
+      if (delay !== undefined && delay.read === read && delay.id === id) {
+        service.setsDelayed = undefined;
+        yield* delay.until;
+      }
+
+      if (past === undefined || stray === undefined || stray.read !== read || stray.id !== id) {
+        return answer;
+      }
+
+      const { agents } = answer.queries;
+
+      return {
+        ...answer,
+        queries: {
+          ...answer.queries,
+          agents: { ...agents, gone: [...(agents.gone ?? []), ...stray.gone] },
+        },
+      };
+    });
 
   const followersWrite = (
     taskId: string,
@@ -616,9 +744,19 @@ export function fakeService(tasks: Task[]): FakeService {
     liveSince: undefined,
     deleteFails: false,
     taskRowsFail: false,
+    syncAsks: [],
+    cursorRefused: false,
+    strayGone: undefined,
+    setsDelayed: undefined,
+    setsMoved: () => {
+      setsVersion += 1;
+      Deferred.doneUnsafe(setsMoved, Effect.void);
+      setsMoved = Deferred.makeUnsafe<void>();
+    },
     settledPageFails: false,
     taskRowsAnswered: new Map(),
     taskRowAgents: [],
+    personHiddenAgents: 0,
     deleteAnswered: Effect.void,
     relationFails: false,
     relationAnswered: Effect.void,
@@ -743,6 +881,7 @@ export function fakeService(tasks: Task[]): FakeService {
     writeGate: undefined,
     renameKeys: [],
     sectionAnswered: Effect.void,
+    editAnswered: Effect.void,
     get memberships() {
       return memberships;
     },
@@ -1230,13 +1369,16 @@ export function fakeService(tasks: Task[]): FakeService {
         const found = service.tasks.find((candidate) => candidate.id === taskId);
 
         if (found === undefined) return { ok: false, failure: TASK_CALL_FAILURE.NOT_FOUND };
+        const outcome = applyDocumentEdit(found.description.body, edit);
+
+        if ("conflict" in outcome) return { ok: true, answer: outcome };
 
         const edited = {
           ...found,
           updatedAt: EDITED_AT,
           description: {
             ...found.description,
-            body: edit.description.value,
+            body: outcome.applied,
           },
           lastEdit: { actor: DESCRIPTION_ACTOR.DEVELOPER, at: EDITED_AT, duringCall: false },
         };
@@ -1250,7 +1392,7 @@ export function fakeService(tasks: Task[]): FakeService {
           ok: true,
           answer: { task: edited, ...(txid === undefined ? undefined : { txid }) },
         };
-      }),
+      }).pipe(Effect.tap(() => service.editAnswered)),
     readFile: (_taskId, window) =>
       Effect.sync(() => answeredTo(service.files[window.path], window)),
     readTree: (_taskId, folder) => Effect.sync(() => service.folders[folder.path]),
@@ -1299,6 +1441,8 @@ export function fakeService(tasks: Task[]): FakeService {
         readonly id: string;
         readonly workspaceId?: string;
         readonly personId?: string;
+        readonly beforeAt?: string;
+        readonly beforeId?: string;
         readonly page?: string;
         readonly query?: string;
         readonly userId?: string;
@@ -1313,47 +1457,69 @@ export function fakeService(tasks: Task[]): FakeService {
           service.reads.push(`task-rows:${params.id}`);
 
           if (service.taskRowsFail) return Effect.succeed(UNANSWERED_LIVE);
+          const answered = service.taskRowsAnswered.get(params.id ?? "") ?? Effect.void;
+
+          const now = (): SetRows => {
+            const ofAgent = service.taskRowAgents.find((each) => each.id === params.id)?.taskId;
+
+            const tasks = service.tasks.filter(
+              (each) => each.id === params.id || each.id === ofAgent,
+            );
+
+            const taskIds = new Set(tasks.map((each) => each.id));
+
+            return {
+              tasks: tasks.map(rowOfTask),
+              agents: service.taskRowAgents.filter(
+                (each) =>
+                  each.id === params.id || (each.taskId !== null && taskIds.has(each.taskId)),
+              ),
+            };
+          };
+
+          if (params.sync !== undefined) {
+            const { sync } = params;
+
+            return followedSet(
+              read.name,
+              params.id,
+              sync,
+              now,
+              sync === "" ? answered : Effect.void,
+            );
+          }
+
           const rows = polledLive<"tasks" | "agents">(["tasks", "agents"]);
-          const ofAgent = service.taskRowAgents.find((each) => each.id === params.id)?.taskId;
+          rows.set(now());
 
-          const tasks = service.tasks.filter(
-            (each) => each.id === params.id || each.id === ofAgent,
-          );
-
-          const taskIds = new Set(tasks.map((each) => each.id));
-
-          rows.set({
-            tasks: tasks.map(rowOfTask),
-            agents: service.taskRowAgents.filter(
-              (each) => each.id === params.id || (each.taskId !== null && taskIds.has(each.taskId)),
-            ),
-          });
-
-          return Effect.as(
-            service.taskRowsAnswered.get(params.id ?? "") ?? Effect.void,
-            rows.first(),
-          );
+          return Effect.as(answered, rows.first());
         }
 
         if (read.name === TASK_RELATIONS_READ.name) {
           service.reads.push(`task-relations:${params.id}`);
 
           if (service.taskRowsFail) return Effect.succeed(UNANSWERED_LIVE);
-          const of = service.tasks.find((each) => each.id === params.id);
+
+          const now = (): SetRows => {
+            const of = service.tasks.find((each) => each.id === params.id);
+
+            const related = new Set([
+              ...(of?.parentTaskId === undefined ? [] : [of.parentTaskId]),
+              ...(of?.blockedBy ?? []),
+              ...(of?.blocks ?? []),
+            ]);
+
+            return {
+              tasks: service.tasks
+                .filter((each) => related.has(each.id) || each.parentTaskId === params.id)
+                .map(rowOfTask),
+              agents: [],
+            };
+          };
+
+          if (params.sync !== undefined) return followedSet(read.name, params.id, params.sync, now);
           const rows = polledLive<"tasks" | "agents">(["tasks", "agents"]);
-
-          const related = new Set([
-            ...(of?.parentTaskId === undefined ? [] : [of.parentTaskId]),
-            ...(of?.blockedBy ?? []),
-            ...(of?.blocks ?? []),
-          ]);
-
-          rows.set({
-            tasks: service.tasks
-              .filter((each) => related.has(each.id) || each.parentTaskId === params.id)
-              .map(rowOfTask),
-            agents: [],
-          });
+          rows.set(now());
 
           return Effect.succeed(rows.first());
         }
@@ -1374,40 +1540,125 @@ export function fakeService(tasks: Task[]): FakeService {
         if (read.name === TASK_PAGE_READ.name) {
           service.reads.push(`task-page:${params.workspaceId}`);
 
-          if (service.settledPageFails) return Effect.succeed(UNANSWERED_LIVE);
+          if (service.settledPageFails && (params.sync ?? "") === "") {
+            return Effect.succeed(UNANSWERED_LIVE);
+          }
+
+          const beforeAt = params.beforeAt === undefined ? undefined : Number(params.beforeAt);
+          const beforeId = params.beforeId ?? "";
+
+          const below = (each: Task) =>
+            beforeAt === undefined ||
+            each.updatedAt < beforeAt ||
+            (each.updatedAt === beforeAt && each.id < beforeId);
+
+          const now = (): SetRows => ({
+            tasks: service.tasks
+              .filter(
+                (each) =>
+                  each.workspaceId === params.workspaceId &&
+                  (each.status === TASK_STATUS.DONE || each.status === TASK_STATUS.CANCELED) &&
+                  below(each),
+              )
+              .toSorted((a, b) => b.updatedAt - a.updatedAt || (a.id < b.id ? 1 : -1))
+              .map(rowOfTask),
+            agents: [],
+          });
+
+          const bound = (rows: SetRows): SetRows => ({
+            ...rows,
+            tasks: rows.tasks.slice(0, SETTLED_PAGE_SIZE),
+          });
+
+          if (params.sync !== undefined) {
+            return followedSet(
+              read.name,
+              params.workspaceId ?? "",
+              params.sync,
+              now,
+              Effect.void,
+              bound,
+            );
+          }
+
           const rows = polledLive<"tasks" | "agents">(["tasks", "agents"]);
+          const delay = service.setsDelayed;
+          const delayed = delay?.read === read.name && delay.id === params.workspaceId;
 
-          const settled = service.tasks.filter(
-            (each) =>
-              each.workspaceId === params.workspaceId &&
-              (each.status === TASK_STATUS.DONE || each.status === TASK_STATUS.CANCELED),
-          );
+          if (delayed) service.setsDelayed = undefined;
 
-          rows.set({ tasks: settled.map(rowOfTask), agents: [] });
+          return Effect.map(delayed ? delay.until : Effect.void, () => {
+            rows.set(bound(now()));
 
-          return Effect.succeed(rows.first());
+            return rows.first();
+          });
         }
 
         if (read.name === PERSON_PAGE_READ.name) {
           service.reads.push(`person-page:${params.personId}`);
+
+          const personRows = (bounded: boolean): SetRows => {
+            const newest = (a: Task, b: Task) => b.updatedAt - a.updatedAt;
+
+            const assigned = service.tasks
+              .filter(
+                (each) =>
+                  each.workspaceId === params.workspaceId &&
+                  each.assignee?.userId === params.personId,
+              )
+              .toSorted(newest);
+
+            const started = service.taskRowAgents
+              .filter((each) => each.starterId === params.personId && each.archivedAt === null)
+              .toSorted((a, b) => b.createdAt - a.createdAt);
+
+            const onPage = new Set([
+              ...(bounded ? assigned.slice(0, PERSON_PAGE_TASKS) : assigned).map((each) => each.id),
+              ...(bounded ? started.slice(0, PERSON_PAGE_AGENTS) : started).flatMap(
+                (each) => each.taskId ?? [],
+              ),
+            ]);
+
+            return {
+              counts: [
+                {
+                  personId: params.personId,
+                  assigned: assigned.length,
+                  created: 0,
+                  agents: started.length + service.personHiddenAgents,
+                },
+              ],
+              tasks: service.tasks
+                .filter((each) => onPage.has(each.id))
+                .toSorted(newest)
+                .map((each) => ({
+                  ...rowOfTask(each),
+                  assigneeId: each.assignee?.userId ?? null,
+                  assigneeName: each.assignee?.name ?? null,
+                })),
+              agents: service.taskRowAgents.filter(
+                (each) => each.taskId !== null && onPage.has(each.taskId),
+              ),
+            };
+          };
+
+          const now = () => personRows(false);
+          const bound = () => personRows(true);
+
+          if (params.sync !== undefined) {
+            return followedSet(
+              read.name,
+              params.personId ?? "",
+              params.sync,
+              now,
+              Effect.void,
+              bound,
+            );
+          }
+
           const rows = polledLive<"counts" | "tasks" | "agents">(["counts", "tasks", "agents"]);
-
-          const assigned = service.tasks.filter(
-            (each) =>
-              each.workspaceId === params.workspaceId && each.assignee?.userId === params.personId,
-          );
-
-          rows.set({
-            counts: [
-              { personId: params.personId, assigned: assigned.length, created: 0, agents: 0 },
-            ],
-            tasks: assigned.map((each) => ({
-              ...rowOfTask(each),
-              assigneeId: each.assignee?.userId ?? null,
-              assigneeName: each.assignee?.name ?? null,
-            })),
-            agents: [],
-          });
+          const whole = bound();
+          rows.set({ counts: whole.counts ?? [], tasks: whole.tasks, agents: whole.agents });
 
           return Effect.succeed(rows.first());
         }

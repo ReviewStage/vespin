@@ -66,6 +66,8 @@ export const HOSTED_SERVICE_PATH = {
   LIVE_MANAGER_CHAT_PINS: "/api/live/manager-chat-pins",
   LIVE_MANAGER_THREADS: "/api/live/manager-threads",
   LIVE_MESSAGES: "/api/live/messages",
+  LIVE_MANAGER_THREAD_ROWS: "/api/live/manager-thread-rows",
+  LIVE_MANAGER_CHAT_PIN_ROWS: "/api/live/manager-chat-pin-rows",
   LIVE_AGENT_TRANSCRIPT: "/api/live/agent-transcript",
   LIVE_TASK_INBOX: "/api/live/task-inbox",
   LIVE_AGENT_INBOX: "/api/live/agent-inbox",

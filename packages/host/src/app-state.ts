@@ -77,6 +77,8 @@ import type {
 } from "@repo/features/pull-request-view";
 import type { ReplyButtonView } from "@repo/features/reply-button-wire";
 import type { SlackListedChannel } from "@repo/features/slack-bot-wire";
+import type { SyncSwitch } from "@repo/features/sync-families";
+import type { SettledPageCursor } from "@repo/features/task-list-live";
 import type {
   DescriptionRevisionsAnswer,
   TaskSummary,
@@ -570,6 +572,12 @@ export interface AppPersonPage {
 
 export type AppPersonPages = Readonly<Record<string, AppHeldById<AppPersonPage>>>;
 
+export interface AppSettledRun {
+  readonly next?: SettledPageCursor;
+}
+
+type AppSettledRuns = AppHeldById<AppSettledRun>;
+
 export type AppWorkspaceBilling = AppHeldById<BillingStatusAnswer>;
 
 export type AppWorkspaceBillingUsage = AppHeldById<BillingDailyUsageAnswer>;
@@ -589,6 +597,10 @@ export type AppInstalledSkills = AppHeldById<readonly InstalledSkillSummary[]>;
 export type AppPoolRows = Readonly<
   Record<string, Readonly<Record<string, AppHeldById<readonly PoolRow[]>>>>
 >;
+
+export type AppPoolThreads = Readonly<Record<string, AppHeldById<readonly PoolRow[]>>>;
+
+export type AppPoolTurns = Readonly<Record<string, AppHeldById<readonly PoolRow[]>>>;
 
 export type AppHeldTasks = AppHeldById<HeldTask>;
 
@@ -657,6 +669,8 @@ export const NO_DESCRIPTION_COMMENTS: AppDescriptionComments = {
 
 export interface AppHostReads {
   [LIVE_READ.POOL_ROWS]: readonly PoolRow[];
+  [LIVE_READ.POOL_THREAD]: readonly PoolRow[];
+  [LIVE_READ.POOL_TURNS]: readonly PoolRow[];
   [LIVE_READ.ACCOUNT_PREFERENCES]: AccountPreferencesLive;
   [LIVE_READ.AGENT_ORIGINS]: AgentOrigin | null;
   [LIVE_READ.AGENT_TURN_CHANGES]: AgentTurnChangesAnswerView;
@@ -664,6 +678,7 @@ export interface AppHostReads {
   [LIVE_READ.INBOX_THREAD_OLDER]: InboxThreadOlder;
   [LIVE_READ.PERSON_MACHINES]: readonly WorkspaceMachine[];
   [LIVE_READ.PERSON_PAGE]: AppPersonPage;
+  [LIVE_READ.TASK_PAGE]: AppSettledRun;
   [LIVE_READ.WORKSPACE_BILLING]: BillingStatusAnswer;
   [LIVE_READ.WORKSPACE_BILLING_USAGE]: BillingDailyUsageAnswer;
   [LIVE_READ.COMPUTER_USE_STATUS]: ComputerUseStatus;
@@ -767,6 +782,7 @@ export interface AppState {
   agents: AppAgentsSlice;
   inbox: AppInboxSlice;
   inboxStarts?: AppInboxStarts;
+  syncApplied: readonly SyncSwitch[];
   inboxWordsMoved?: number;
   [LIVE_READ.AGENT_ORIGINS]: AppAgentOrigins;
   [LIVE_READ.AGENT_TURN_CHANGES]: AppAgentTurnChanges;
@@ -774,10 +790,13 @@ export interface AppState {
   [LIVE_READ.INBOX_THREAD_OLDER]: AppInboxThreadsOlder;
   [LIVE_READ.PERSON_MACHINES]: AppPersonMachines;
   [LIVE_READ.PERSON_PAGE]: AppPersonPages;
+  [LIVE_READ.TASK_PAGE]: AppSettledRuns;
   [LIVE_READ.WORKSPACE_BILLING]: AppWorkspaceBilling;
   [LIVE_READ.WORKSPACE_BILLING_USAGE]: AppWorkspaceBillingUsage;
   [LIVE_READ.COMPUTER_USE_STATUS]: AppHeldById<ComputerUseStatus>;
   [LIVE_READ.POOL_ROWS]: AppPoolRows;
+  [LIVE_READ.POOL_THREAD]: AppPoolThreads;
+  [LIVE_READ.POOL_TURNS]: AppPoolTurns;
   [LIVE_READ.INSTALLED_SKILL_CONTENT]: AppInstalledSkillContents;
   [LIVE_READ.ACCOUNT_PREFERENCES]: AppAccountPreferences;
   [LIVE_READ.INBOX_ITEMS]: AppInboxRead;
@@ -910,11 +929,22 @@ export const HOST_READ_SLICE = {
   [LIVE_READ.INBOX_THREAD_OLDER]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.PERSON_MACHINES]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.PERSON_PAGE]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
+  [LIVE_READ.TASK_PAGE]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.WORKSPACE_BILLING]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.WORKSPACE_BILLING_USAGE]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.COMPUTER_USE_STATUS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.POOL_ROWS]: {
     keys: READ_KEYS.THREE,
+    on: KEYS_ON.SLICE,
+    rowId: "id" satisfies keyof PoolRow,
+  },
+  [LIVE_READ.POOL_THREAD]: {
+    keys: READ_KEYS.TWO,
+    on: KEYS_ON.SLICE,
+    rowId: "id" satisfies keyof PoolRow,
+  },
+  [LIVE_READ.POOL_TURNS]: {
+    keys: READ_KEYS.TWO,
     on: KEYS_ON.SLICE,
     rowId: "id" satisfies keyof PoolRow,
   },
@@ -1539,6 +1569,8 @@ export function withoutPanelReads(state: AppStateSnapshot): AppStateSnapshot {
     [LIVE_READ.MANAGER_CHAT_THREAD]: NO_KEYS_HELD,
     [LIVE_READ.MANAGER_CHAT_PINS]: NO_KEYS_HELD,
     [LIVE_READ.POOL_ROWS]: NO_KEYS_HELD,
+    [LIVE_READ.POOL_THREAD]: NO_KEYS_HELD,
+    [LIVE_READ.POOL_TURNS]: NO_KEYS_HELD,
   };
 }
 

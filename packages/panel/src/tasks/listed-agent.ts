@@ -1,12 +1,12 @@
 import type { AgentSummary } from "@repo/features/agent-wire";
-import { useQuery } from "@tanstack/react-query";
+
 import { Predicate } from "effect";
 import {
   useAgentPending,
   useTaskListCollections,
   useTaskListRow,
 } from "../task-list-collections.js";
-import { AGENTS_LISTED, appStateQuery, selectAgentsListed } from "../use-app-state.js";
+import { AGENTS_LISTED, selectAgentsListed, useAppStateSlice } from "../use-app-state.js";
 
 export const UNLISTED = {
   READING: "reading",
@@ -21,7 +21,7 @@ export function agentOf(listed: Listed): AgentSummary | undefined {
 
 export function useListedAgent(agentId: string): Listed {
   const agent = useTaskListRow(useTaskListCollections().agents, agentId);
-  const listed = useQuery({ ...appStateQuery, select: selectAgentsListed }).data;
+  const listed = useAppStateSlice(selectAgentsListed);
   const pending = useAgentPending(agentId);
 
   if (agent !== undefined) return agent;

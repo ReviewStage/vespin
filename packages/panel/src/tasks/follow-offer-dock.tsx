@@ -19,7 +19,7 @@ import {
 } from "@repo/ui";
 import { personActor } from "@repo/ui/actor-model";
 import { Schema } from "effect";
-import { type ReactNode, useState } from "react";
+import { memo, type ReactNode, useState } from "react";
 import { askAct, toastActFailure } from "../act.js";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { useMemberDirectory } from "../member-directory.js";
@@ -95,12 +95,11 @@ function useListedTask(taskId: string) {
   return useTaskListRow(useTaskListCollections().tasks, taskId);
 }
 
-export function FollowOfferDock({
+export const FollowOfferDock = memo(function FollowOfferDock({
   taskId,
-  messages,
-  pending,
+  words,
   readerId,
-}: Pick<FollowOfferInput, "messages" | "pending" | "readerId"> & { taskId: string }): ReactNode {
+}: Pick<FollowOfferInput, "words" | "readerId"> & { taskId: string }): ReactNode {
   const task = useListedTask(taskId);
   const { members, former } = useMemberDirectory();
   const [left, forgetLeft] = useKeptLeaving(KEPT_DECLINED);
@@ -116,8 +115,7 @@ export function FollowOfferDock({
   const [adding, setAdding] = useState<string | undefined>(undefined);
 
   const offered = followOffer({
-    messages,
-    pending,
+    words,
     readerId,
     followers: task?.followers,
     members,
@@ -180,4 +178,4 @@ export function FollowOfferDock({
       </List>
     </div>
   );
-}
+});

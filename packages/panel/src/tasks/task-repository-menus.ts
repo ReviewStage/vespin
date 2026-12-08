@@ -4,12 +4,12 @@ import { TASKS_READ } from "@repo/features/tasks-view";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { useQuery } from "@tanstack/react-query";
+
 import { useCallback, useMemo, useState } from "react";
 import { appPlatform } from "../app-platform.js";
 import { useRepositoryPictures } from "../repository-pictures.js";
 import { useTaskListCollections } from "../task-list-collections.js";
-import { appStateQuery, selectListedTasks } from "../use-app-state.js";
+import { selectListedTasks, useAppStateSlice } from "../use-app-state.js";
 import type { RepositoryChooser } from "./repository-chip.js";
 
 const selectListedWorkspaces = (state: AppStateSnapshot) => selectListedTasks(state).workspaces;
@@ -48,8 +48,8 @@ export function openRepositoryOnGitHub(url: string): void {
 }
 
 export function useRepositoriesIn(): (workspaceId: string | undefined) => RepositoryChooser {
-  const workspaces = useQuery({ ...appStateQuery, select: selectListedWorkspaces }).data;
-  const listStatus = useQuery({ ...appStateQuery, select: selectListStatus }).data;
+  const workspaces = useAppStateSlice(selectListedWorkspaces);
+  const listStatus = useAppStateSlice(selectListStatus);
   const pictures = useRepositoryPictures();
   const { tasks } = useTaskListCollections();
 

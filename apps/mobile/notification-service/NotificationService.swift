@@ -1,7 +1,8 @@
 import UserNotifications
 
 final class NotificationService: UNNotificationServiceExtension {
-  private static let threadPushKinds: Set<String> = ["ask", "post"]
+  private static let askKind = "ask"
+  private static let threadPushKinds: Set<String> = [askKind, "post"]
 
   private var contentHandler: ((UNNotificationContent) -> Void)?
   private var content: UNMutableNotificationContent?
@@ -28,9 +29,10 @@ final class NotificationService: UNNotificationServiceExtension {
     else { return }
     snapshot.taking(
       news: itemId,
+      workspaceId: info["workspaceId"] as? String,
       title: content.title.isEmpty ? nil : content.title,
       ask: info["ask"] as? String,
-      badge: content.badge?.intValue
+      asks: kind == askKind
     ).save()
   }
 

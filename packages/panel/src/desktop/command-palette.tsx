@@ -216,7 +216,7 @@ import { useOpenTerminalTab, useShowShellTab } from "../tasks/use-terminal-sessi
 import { useUnarchivedAgents } from "../tasks/use-workspace-agents.js";
 import { useWindowAccount } from "../tasks/window-account.js";
 import { useManagerChoices, useWorkspaceManagers } from "../tasks/workspace-managers.js";
-import { appStateQuery, selectCapability } from "../use-app-state.js";
+import { selectCapability, useAppStateSlice } from "../use-app-state.js";
 import { useExperimentsIn } from "../workspace-experiments.js";
 import { actingCommand } from "./action-menu.js";
 import { agentEntries } from "./agent-entries.js";
@@ -1952,9 +1952,7 @@ export function CommandPalette({
 
   const showShell = useShowShellTab(tasks.sidePanel, noFocusMove);
 
-  const terminalsRun =
-    useQuery({ ...appStateQuery, select: selectCapability(HOST_CAPABILITY.TERMINALS) }).data ===
-    true;
+  const terminalsRun = useAppStateSlice(selectCapability(HOST_CAPABILITY.TERMINALS)) === true;
 
   const runAgentId = tasks.sidePanel.agent;
 
@@ -1973,13 +1971,11 @@ export function CommandPalette({
   const offerDoors: PanelOfferDoors = {
     account: useWindowAccount(),
     onNewTerminal:
-      useQuery({ ...appStateQuery, select: selectCapability(HOST_CAPABILITY.TERMINALS) }).data ===
-      true
+      useAppStateSlice(selectCapability(HOST_CAPABILITY.TERMINALS)) === true
         ? (agentId) => openTerminal(agentId, TERMINAL_ASK.NEW)
         : undefined,
     onNewLocal:
-      useQuery({ ...appStateQuery, select: selectCapability(HOST_CAPABILITY.LOCAL_TERMINALS) })
-        .data === true
+      useAppStateSlice(selectCapability(HOST_CAPABILITY.LOCAL_TERMINALS)) === true
         ? (agentId) => openLocal(agentId, true)
         : undefined,
   };

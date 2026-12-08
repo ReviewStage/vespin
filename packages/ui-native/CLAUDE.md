@@ -70,8 +70,9 @@ builds a control of its own.
   `FullWindowOverlay`, whose window never drew on iOS 27.2), and said once
   for a stretch offline, `failure-notice-model.ts`),
   and the marks (`UnreadDot`, `NeedsYouDot`,
-  `WorkingMark`, the panel's own two pixels standing mid-chase round a 3×3
-  grid, still, as the panel's stands, wherever an agent is at work, the system's
+  `WorkingMark`, the panel's breath across its 3×3 grid, drawn natively at
+  10 frames a second (`WorkingBreath.swift`) and still under Reduce Motion,
+  off screen, or in the background, wherever an agent is at work, the system's
   spinner kept for a read in flight, `FailedMark`, `TaskStatusMark`, `Avatar`, a person's photo
   or their letters, `AgentTile`, and `BrandMark`, the Keel mark the app's
   asset catalog holds). `GlassBar` is a bar of the
@@ -116,10 +117,10 @@ builds a control of its own.
   page), a cloud agent's ports ("Ports", or "Sharing 3000" in copper while
   one is shared, opening the sheet of its ports), and its queue ("2 queued", opening its `QueuedLines`, with Steer
   and Delete, under the row, held open while one is edited), the row
-  scrolling sideways where it outruns the column; and its head, inside the same glass,
-  holds a thread's open ask (its `ChoiceList`, `StepList`, or
-  `AnswerFields`), as the panel's box holds an ask's controls as its body
-  over the field, an agent's
+  scrolling sideways where it outruns the column, led while a thread's open
+  ask has scrolled out of sight by an Ask capsule, the ask's glyph and head
+  words in copper, whose press scrolls the thread to it (`useOfferAsk`); and
+  its head, inside the same glass, holds an agent's
   `HeldCallBanner` of a call no row draws, standing while it waits until its
   capsule folds it, and a `HeadNote` ("Sending a message denies the waiting
   approval.", as the panel's box says it over its field while a call waits),
@@ -558,10 +559,14 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   red row never shares a group with the page's other rows: it stands alone
   at the page's foot, centered, as Leave does, or behind a menu, as a
   photo's Delete stands under Change photo.
-- **An ask's rows** stand in the composer's head over its field, on its
-  glass with no card of their own, as the panel's box holds them, each
-  pick or press attaching its answer to the reply and taking it off pressed
-  again, the box's Send sending it, as the panel's controls clear, under
+- **An ask's rows** stand in the conversation under the message that asked,
+  in a `Card`, and scroll away with it (Dean, Dec 7, 2026: docked over the
+  field they took half an iPhone's height): `ThreadPage`'s `asking` and
+  `AgentTranscript`'s `asking` draw it there and offer the composer's Ask
+  capsule while it is out of sight; a feed card's box alone still holds
+  them in its head. Wherever they stand, each
+  pick or press attaches its answer to the reply and takes it off pressed
+  again, the composer's Send sending it, as the panel's controls clear, under
   one head line, the ask's glyph in copper and what it asks ("Pick one",
   "Steps · 1 of 3"), with a muted × at that line's end, which resolves the
   thread without an answer (`ResolvableAsk`), as a Manager chat's open ask

@@ -10,7 +10,7 @@ import { nodeSqlitePrimitives } from "@repo/host/node";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { type KeptAnswer, type KeptLoad, type QueuedEntry, syncedCollection } from "@repo/sync";
 import { createLiveQueryCollection } from "@tanstack/db";
-import { Effect, Exit, Scope } from "effect";
+import { Deferred, Effect, ErrorReporter, Exit, Fiber, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { afterEach, vi } from "vitest";
@@ -146,12 +146,6 @@ const metaWritten = (on: Browser, name: string, record: { key: string; value: st
       }),
   );
 
-const settled = (on: Browser, until: (names: readonly string[]) => boolean) =>
-  Effect.promise(() => new Promise((resolve) => setImmediate(resolve))).pipe(
-    Effect.andThen(databaseNames(on)),
-    Effect.repeat({ until, times: 100 }),
-  );
-
 it.effect("deletes the account's store, its waiting writes and its drafts at a sign-out", () =>
   Effect.gen(function* () {
     const on = browser();
@@ -202,7 +196,31 @@ const diskIn = (directory: string): CollectionsDisk => ({
       await keptSqliteStore(nodeSqlitePrimitives(file), { budgetBytes: Number.MAX_SAFE_INTEGER }),
     );
   },
+  words: async (path) => {
+    const file = join(directory, path);
+    await mkdir(dirname(file), { recursive: true });
+
+    return nodeSqlitePrimitives(file);
+  },
 });
+
+const SAID = { messageId: "message-1", threadId: "thread-1", words: "ship it" };
+
+const keptSaying = (store: LocalStoreBackendSeam, account: string, said: boolean) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const opened = yield* store.open(account, KEEPS_EVERY_KIND);
+      const collections = yield* opened.collections;
+
+      if (collections === undefined) return yield* Effect.die("the tab keeps no kind on disk");
+
+      return yield* Effect.promise(async () => {
+        if (said) await collections.words.replaced([SAID]);
+
+        return [...(await collections.words.threadsSaying(["ship"])).keys()];
+      });
+    }),
+  );
 
 const keptTurns = (store: LocalStoreBackendSeam, account: string, taken: readonly Turn[] = []) =>
   Effect.scoped(
@@ -232,23 +250,80 @@ const keptTurns = (store: LocalStoreBackendSeam, account: string, taken: readonl
   );
 
 it.effect(
-  "deletes the account's kept rows from disk at a sign-out, so neither it nor the next account reads them",
+  "deletes the account's kept rows and their words from disk at a sign-out, so neither it nor the next account reads them",
   () =>
     Effect.gen(function* () {
       const disk = diskIn(yield* temporaryDirectoryScoped("web-kept-"));
       const store = webLocalStore({ ...browser(), kept: new Set([KEPT_TURN.name]), disk });
       yield* keptTurns(store, ACCOUNT, [{ id: "turn-1", text: "Ship it" }]);
-      const reopened = yield* keptTurns(store, ACCOUNT);
+      yield* keptSaying(store, ACCOUNT, true);
+
+      const reopened = {
+        rows: yield* keptTurns(store, ACCOUNT),
+        words: yield* keptSaying(store, ACCOUNT, false),
+      };
 
       yield* store.forget(ACCOUNT);
 
       assert.deepEqual(
         {
           reopened,
-          signedBackIn: yield* keptTurns(store, ACCOUNT),
-          next: yield* keptTurns(store, "user-lee"),
+          signedBackIn: {
+            rows: yield* keptTurns(store, ACCOUNT),
+            words: yield* keptSaying(store, ACCOUNT, false),
+          },
+          next: {
+            rows: yield* keptTurns(store, "user-lee"),
+            words: yield* keptSaying(store, "user-lee", false),
+          },
         },
-        { reopened: ["turn-1"], signedBackIn: [], next: [] },
+        {
+          reopened: { rows: ["turn-1"], words: [SAID.threadId] },
+          signedBackIn: { rows: [], words: [] },
+          next: { rows: [], words: [] },
+        },
+      );
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
+it.effect(
+  "keeps a tab's words in memory when their store never opens, and still forgets the account at a sign-out",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("web-kept-");
+      const onDisk = diskIn(directory);
+      const opened = yield* Deferred.make<void>();
+
+      const disk: CollectionsDisk = {
+        ...onDisk,
+        open: (path) =>
+          onDisk.open(path).then(
+            (database) => {
+              setImmediate(() => Deferred.doneUnsafe(opened, Effect.void));
+
+              return database;
+            },
+            (failure: Error) => {
+              Deferred.doneUnsafe(opened, Effect.die(failure));
+
+              throw failure;
+            },
+          ),
+        words: () => new Promise(() => undefined),
+      };
+
+      const store = webLocalStore({ ...browser(), kept: new Set([KEPT_TURN.name]), disk });
+      const saying = yield* Effect.forkChild(keptSaying(store, ACCOUNT, true));
+
+      yield* Deferred.await(opened);
+      yield* TestClock.adjust("10 seconds");
+
+      assert.deepEqual(yield* Fiber.join(saying), [SAID.threadId]);
+      yield* store.forget(ACCOUNT);
+
+      assert.deepEqual(
+        yield* Effect.promise(() => readdir(join(directory, "vespin-collections"))),
+        [],
       );
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
@@ -320,8 +395,31 @@ it.effect(
       const open = yield* tabOpened(on);
       yield* open.held.kept(chat, '{"messages":[]}', bound);
       yield* (yield* queuesOf(open)).outbox.added(RENAME);
-      yield* deleted(on, "vespin.local:user-dana");
-      yield* settled(on, (names) => names.length === 0);
+      const rowsStore = "vespin.local:user-dana";
+      const otherStores = (yield* databaseNames(on)).filter((name) => name !== rowsStore);
+      const otherDeletes = new Map<string, Deferred.Deferred<void, string>>();
+      const deleting = on.databases.deleteDatabase.bind(on.databases);
+
+      const deleteSpy = vi.spyOn(on.databases, "deleteDatabase").mockImplementation((name) => {
+        const request = deleting(name);
+
+        if (otherStores.includes(name)) {
+          const settled = Deferred.makeUnsafe<void, string>();
+          otherDeletes.set(name, settled);
+          request.addEventListener("success", () => Deferred.doneUnsafe(settled, Effect.void));
+          request.addEventListener("error", () =>
+            Deferred.doneUnsafe(settled, Effect.fail(`${name} could not be deleted`)),
+          );
+        }
+
+        return request;
+      });
+
+      yield* Effect.gen(function* () {
+        yield* deleted(on, rowsStore);
+        assert.deepEqual([...otherDeletes.keys()].toSorted(), otherStores.toSorted());
+        yield* Effect.forEach(otherDeletes.values(), Deferred.await);
+      }).pipe(Effect.ensuring(Effect.sync(() => deleteSpy.mockRestore())));
       assert.deepEqual(yield* databaseNames(on), []);
       yield* open.close;
 
@@ -445,4 +543,50 @@ it.effect(
       const later = yield* tabOpened(on);
       assert.deepEqual(yield* later.loadedOf(pins), { rows: [pin], cursor: undefined });
     }),
+);
+
+it.effect(
+  "reports a kept store that fails to open by its store and failure, never its path or account",
+  () =>
+    Effect.gen(function* () {
+      const reported: object[] = [];
+
+      const workerFailed = Object.assign(new Error("A requested file could not be found"), {
+        name: "OPFSWorkerRequestError",
+        code: "INTERNAL",
+        workerErrorName: "NotFoundError",
+      });
+
+      const disk: CollectionsDisk = {
+        ...diskIn(yield* temporaryDirectoryScoped("web-kept-")),
+        open: () => Promise.reject(workerFailed),
+      };
+
+      const store = webLocalStore({ ...browser(), kept: new Set([KEPT_TURN.name]), disk });
+
+      const collections = yield* Effect.scoped(
+        Effect.flatMap(store.open(ACCOUNT, KEEPS_EVERY_KIND), (opened) => opened.collections),
+      ).pipe(
+        Effect.provide(
+          ErrorReporter.layer([
+            ErrorReporter.make(({ attributes }) => void reported.push(attributes)),
+          ]),
+        ),
+      );
+
+      assert.deepEqual(
+        { collections, reported },
+        {
+          collections: undefined,
+          reported: [
+            {
+              store: "collections",
+              cause: "OPFSWorkerRequestError",
+              inWorker: "NotFoundError",
+              reason: "the kept store did not open",
+            },
+          ],
+        },
+      );
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
 );

@@ -44,12 +44,7 @@ import { useMemberDirectory } from "../member-directory.js";
 import { memberRows } from "../member-rows.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { useToast } from "../toast.js";
-import {
-  appStateQuery,
-  selectAccount,
-  selectFixtureStaged,
-  useAppStateSlice,
-} from "../use-app-state.js";
+import { selectAccount, selectFixtureStaged, useAppStateSlice } from "../use-app-state.js";
 import { DeviceStandingGlyph, STANDING_WORDS } from "./runs-on.js";
 
 type FollowerAnswer = TasksFollowersAnswer | Unreached<typeof TASK_CALL_FAILURE.UNANSWERED>;
@@ -61,7 +56,7 @@ const MACHINES_ON_HEARD = "Agents here may use their machines";
 const UNNAMED = "Someone";
 
 export function useFollowerWrites(taskId: string) {
-  const staged = useQuery({ ...appStateQuery, select: selectFixtureStaged }).data === true;
+  const staged = useAppStateSlice(selectFixtureStaged) === true;
   const toast = useToast();
   const { mutateAsync: sendFollow } = useMutation(actMutation(ACT_KIND.TASKS_FOLLOW));
   const { mutateAsync: sendUnfollow } = useMutation(actMutation(ACT_KIND.TASKS_UNFOLLOW));

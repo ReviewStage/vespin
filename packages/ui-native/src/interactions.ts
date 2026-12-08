@@ -16,6 +16,7 @@ const MODIFIER = {
   SIDE_MARGINS: "vespinSideMargins",
   ROW_MIN_HEIGHT: "vespinRowMinHeight",
   HOLDS_PLACE: "vespinHoldsPlace",
+  KEEPS_PLACE: "vespinKeepsPlace",
   FLOATING_FIELD_ROOM: "vespinFloatingFieldRoom",
   KEEPS_FIELD_IN_VIEW: "vespinKeepsFieldInView",
   DRAG_LINK: "vespinDragLink",
@@ -26,6 +27,7 @@ const MODIFIER = {
   ROW_HEARD: "vespinRowHeard",
   HEADER_MENU: "vespinHeaderMenu",
   ROW_TIME: "vespinRowTime",
+  WORKING_BREATH: "vespinWorkingBreath",
 } as const;
 
 export const BAR_KIND = { COLUMN: "column", STACK: "stack" } as const;
@@ -34,6 +36,10 @@ export type BarKind = (typeof BAR_KIND)[keyof typeof BAR_KIND];
 
 export function rowTime(at: number): ModifierConfig {
   return createModifier(MODIFIER.ROW_TIME, { at });
+}
+
+export function workingBreath(): ModifierConfig {
+  return createModifier(MODIFIER.WORKING_BREATH, {});
 }
 
 export function cellFocusRingOff(): ModifierConfig {
@@ -69,6 +75,8 @@ export function barSubtitle(
     title: titleMark?.title ?? "",
     titleMark: titleMark?.asset ?? "",
     titleGap: ROW_INSET.GUTTER,
+    titleMarkInk: titleMark?.ink?.light ?? "",
+    titleMarkInkDark: titleMark?.ink?.dark ?? "",
     titleEmoji: titleMark?.emoji?.emoji ?? "",
     titleEmojiFill: titleMark?.emoji?.fill ?? "",
     titleEmojiFillDark: titleMark?.emoji?.fillDark ?? "",
@@ -84,6 +92,7 @@ export type InkedWords = { readonly words: string; readonly ink?: string | undef
 export type BarTitleMark = {
   readonly title: string;
   readonly asset: string;
+  readonly ink?: { readonly light: string; readonly dark: string } | undefined;
   readonly emoji?:
     | {
         readonly emoji: string;
@@ -120,6 +129,10 @@ export function holdsPlace(rows?: KeyedRows): ModifierConfig {
     MODIFIER.HOLDS_PLACE,
     rows === undefined ? {} : { keys: [...rows.keys], lead: rows.lead, keyed: true },
   );
+}
+
+export function keepsPlace(): ModifierConfig {
+  return createModifier(MODIFIER.KEEPS_PLACE, {});
 }
 
 export function floatingFieldRoom(): ModifierConfig {

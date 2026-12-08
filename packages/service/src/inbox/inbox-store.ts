@@ -285,6 +285,10 @@ function windowMessages(itemOf: SQL): SQL {
   );
 }
 
+export function itemWindowMessages(): SQL {
+  return windowMessages(qualified(inboxMessage, inboxMessage.itemId));
+}
+
 const THREAD_MESSAGES = messagesAs(
   sql`select * from ${inboxMessage} where ${inboxMessage.itemId} = ${ITEM_ID} and ${windowMessages(ITEM_ID)}`,
 );
@@ -366,11 +370,11 @@ const ADDRESSEE = sql<
   string | null
 >`(select ${qualified(member, member.userId)} from ${member} where ${qualified(member, member.organizationId)} = ${qualified(inboxItem, inboxItem.organizationId)} and ${qualified(member, member.userId)} = ${qualified(inboxItem, inboxItem.addresseeId)})`;
 
-const WAITS_ON = sql<string>`coalesce(${ADDRESSEE}, (select ${qualified(task, task.assigneeId)} from ${task} inner join ${member} on ${qualified(member, member.organizationId)} = ${qualified(task, task.organizationId)} and ${qualified(member, member.userId)} = ${qualified(task, task.assigneeId)} where ${qualified(task, task.id)} = ${qualified(inboxItem, inboxItem.taskId)}), ${qualified(inboxItem, inboxItem.userId)})`;
+export const WAITS_ON = sql<string>`coalesce(${ADDRESSEE}, (select ${qualified(task, task.assigneeId)} from ${task} inner join ${member} on ${qualified(member, member.organizationId)} = ${qualified(task, task.organizationId)} and ${qualified(member, member.userId)} = ${qualified(task, task.assigneeId)} where ${qualified(task, task.id)} = ${qualified(inboxItem, inboxItem.taskId)}), ${qualified(inboxItem, inboxItem.userId)})`;
 
 const ADDRESSED = sql<boolean>`(${ADDRESSEE} is not null)`;
 
-const WAITS_ON_NAME = sql<
+export const WAITS_ON_NAME = sql<
   string | null
 >`(select "name" from ${user} where ${user.id} = ${WAITS_ON})`;
 

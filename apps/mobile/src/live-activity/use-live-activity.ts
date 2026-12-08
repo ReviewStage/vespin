@@ -14,6 +14,7 @@ import {
   LAUNCH_LIVE_ACTIVITY,
   type LaunchLiveActivity,
   launchLiveActivity,
+  launchStubsAuthServer,
 } from "../host/launch-arguments.js";
 import { registeredPushDevice, useFixtureRun, usePushDeviceKey } from "../push-device.js";
 import { type KeptPhone, liveActivityModule } from "./live-activity-module.js";
@@ -58,6 +59,8 @@ function fixtureContentState(now: number): LiveActivityContentState {
         name: "Release manager",
         face: { character: MANAGER_FACE_CHARACTER.PLANET, color: MANAGER_FACE_COLOR.BLUE },
         working: 2,
+        agents: agents.slice(1, 3),
+        unlisted: 0,
       },
       {
         id: "fixture-live-activity-triage-manager",
@@ -158,6 +161,12 @@ export function useLiveActivity(signedIn: boolean): void {
   useEffect(() => {
     if (phone === undefined || fixture) return undefined;
     const module = liveActivityModule;
+
+    if (launchStubsAuthServer()) {
+      module.keepPhone(null);
+
+      return undefined;
+    }
 
     const kept: KeptPhone = {
       origin: SERVICE_ORIGIN,

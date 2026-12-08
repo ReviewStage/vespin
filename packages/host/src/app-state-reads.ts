@@ -22,6 +22,7 @@ import { chatAsksByMessage } from "@repo/features/manager-chat-ask";
 import { agentName } from "@repo/features/model-label";
 import type { ModelChoice, ModelsAnswer } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import type { SyncSwitch } from "@repo/features/sync-families";
 import type { TaskSummary } from "@repo/features/task-wire";
 import type { TaskListParts } from "@repo/features/tasks-view";
 import { HOST_LIVE, TASKS_READ } from "@repo/features/tasks-view";
@@ -293,7 +294,10 @@ export interface SupportAccessStanding {
   readonly words: string;
 }
 
-export function supportAccessStanding(state: AppStateSnapshot, now: number): SupportAccessStanding {
+export function supportAccessStanding(
+  state: Pick<AppStateSnapshot, "access" | "account">,
+  now: number,
+): SupportAccessStanding {
   const until = state.access.supportAccessUntil;
   const granted = until !== undefined && until > now;
 
@@ -310,6 +314,20 @@ export function supportAccessStanding(state: AppStateSnapshot, now: number): Sup
 }
 
 const experimentSelects = new Map<AccountExperiment, (state: AppState) => boolean>();
+
+const syncAppliedSelects = new Map<SyncSwitch, (state: AppState) => boolean>();
+
+export function selectSyncApplied(family: SyncSwitch): (state: AppState) => boolean {
+  const held = syncAppliedSelects.get(family);
+
+  if (held !== undefined) return held;
+
+  const select = (state: AppState): boolean => state.syncApplied.includes(family);
+
+  syncAppliedSelects.set(family, select);
+
+  return select;
+}
 
 export function selectAccountId(state: AppStateSnapshot): string | undefined {
   return signedInAccountId(state.account);

@@ -1,9 +1,9 @@
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { useQuery } from "@tanstack/react-query";
+
 import { createContext, useContext, useState } from "react";
 import type { PlaceLeave } from "../places/place-leave.js";
 import { useSteadyDoor } from "../steady-door.js";
-import { appStateQuery, selectFixtureStaged, selectSignedIn } from "../use-app-state.js";
+import { selectFixtureStaged, selectSignedIn, useAppStateSlice } from "../use-app-state.js";
 
 interface FoundingAccount {
   readonly signedIn: boolean;
@@ -36,10 +36,10 @@ export interface NewWorkspace {
 }
 
 export function useNewWorkspace(placeLeave: PlaceLeave): NewWorkspace {
-  const { signedIn, accountId } = useQuery({
-    ...appStateQuery,
-    select: selectFoundingAccount,
-  }).data ?? { signedIn: false, accountId: undefined };
+  const { signedIn, accountId } = useAppStateSlice(selectFoundingAccount) ?? {
+    signedIn: false,
+    accountId: undefined,
+  };
 
   const [founding, setFounding] = useState<{ accountId: string | undefined } | undefined>(
     undefined,

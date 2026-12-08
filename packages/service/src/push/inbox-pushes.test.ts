@@ -34,6 +34,13 @@ import {
   startTask,
 } from "@repo/database/testing";
 import { PUSH_KIND } from "@repo/features/inbox-push-wire";
+import {
+  INBOX_ASK,
+  INBOX_ASK_STATUS,
+  INBOX_MESSAGE_AUTHOR,
+  INBOX_STATUS,
+  INBOX_WIRE_VERSION,
+} from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { PRESENCE } from "@repo/features/presence-wire";
 import { PUSH_ENVIRONMENT, PUSH_NOTIFY } from "@repo/features/push-device-wire";
@@ -51,7 +58,7 @@ import {
 } from "../due-checks/due-check-handler.js";
 import { dueCheckListener } from "../due-checks/due-checks.js";
 import { recordingApnsSender } from "../testing/apns-fake.js";
-import { laterReminderDueCheck, pushSettledTurn } from "./inbox-pushes.js";
+import { laterReminderDueCheck, pushSettledTurn, pushThreadPost } from "./inbox-pushes.js";
 
 const memberAwayPhone = Effect.gen(function* () {
   const userId = `user-${randomUUID()}`;
@@ -240,6 +247,57 @@ it.layer(getTestDB())("a held phone alert", (it) => {
 
       yield* TestClock.adjust(Duration.minutes(1));
       assert.equal(sender.sent.length, 1);
+    }).pipe(
+      Effect.provide(dueCheckListener),
+      Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
+    );
+  });
+});
+
+it.layer(getTestDB())("a thread's phone alert", (it) => {
+  it.effect("names the workspace the thread stands in", () => {
+    const sender = recordingApnsSender();
+
+    return Effect.gen(function* () {
+      const userId = yield* memberAwayPhone;
+      const workspaceId = randomUUID();
+
+      yield* pushThreadPost({
+        item: {
+          id: randomUUID(),
+          agentId: randomUUID(),
+          key: "deploy",
+          revision: 1,
+          version: INBOX_WIRE_VERSION,
+          title: "Which account?",
+          needsReply: false,
+          status: INBOX_STATUS.OPEN,
+          waitsOn: { userId, name: "Test User" },
+          thread: [
+            {
+              id: randomUUID(),
+              author: INBOX_MESSAGE_AUTHOR.AGENT,
+              text: "Which account?",
+              createdAt: 1,
+              ask: {
+                type: INBOX_ASK.DECIDE,
+                options: [{ label: "Operating" }, { label: "Payroll" }],
+                status: INBOX_ASK_STATUS.OPEN,
+              },
+            },
+          ],
+          postedAt: 1,
+          updatedAt: 1,
+        },
+        asked: true,
+        taskId: randomUUID(),
+        workspaceId,
+      });
+
+      assert.deepEqual(
+        sender.sent.map((sent) => sent.payload["workspaceId"]),
+        [workspaceId],
+      );
     }).pipe(
       Effect.provide(dueCheckListener),
       Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),

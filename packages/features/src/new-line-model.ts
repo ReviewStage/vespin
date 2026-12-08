@@ -21,6 +21,7 @@ export interface NewLineMark {
 
 export interface NewLineHolds {
   readonly line: (key: string, ready: boolean, fresh: NewLine) => NewLine;
+  readonly move: (key: string, line: NewLine) => void;
 }
 
 function lineAt(message: NewLineMessage | undefined): NewLine {
@@ -44,6 +45,15 @@ export function newLineOf(thread: NewLineThread): NewLine {
   if (first !== undefined) return lineAt(first);
 
   return unheld ? lineAt(replies[0]) : null;
+}
+
+export function splittingReadThrough(
+  messages: readonly Pick<NewLineMessage, "at">[],
+  readThrough: number | undefined,
+): number | undefined {
+  return readThrough !== undefined && messages.some((message) => message.at > readThrough)
+    ? readThrough
+    : undefined;
 }
 
 export function newLineAt(
@@ -71,6 +81,9 @@ export function newLineHolds(): NewLineHolds {
       if (ready) held.set(key, fresh);
 
       return fresh;
+    },
+    move: (key, line) => {
+      held.set(key, line);
     },
   };
 }

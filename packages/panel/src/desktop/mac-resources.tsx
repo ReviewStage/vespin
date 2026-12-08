@@ -8,7 +8,7 @@ import { useMemo, useState } from "react";
 import { askAct } from "../act.js";
 import { copyThroughShell } from "../copy-feedback.js";
 import { QUERY_ROOT } from "../query-keys.js";
-import { appStateQuery, selectCapability } from "../use-app-state.js";
+import { selectCapability, useAppStateSlice } from "../use-app-state.js";
 import { macResourcesView } from "./mac-resources-view.js";
 
 const WORDS = {
@@ -65,9 +65,7 @@ function MacResources(): React.JSX.Element {
 }
 
 export function MacResourcesButton(): React.JSX.Element | null {
-  const desktop =
-    useQuery({ ...appStateQuery, select: selectCapability(HOST_CAPABILITY.DESKTOP_APP) }).data ===
-    true;
+  const desktop = useAppStateSlice(selectCapability(HOST_CAPABILITY.DESKTOP_APP)) === true;
 
   return desktop ? <MacResources /> : null;
 }

@@ -133,7 +133,6 @@ import {
 } from "./main-tabs.js";
 import { OverviewAgents } from "./overview-agents.js";
 import { OverviewHead } from "./overview-head.js";
-import { OverviewPages } from "./overview-pages.js";
 import {
   PhoneBack,
   PhoneHead,
@@ -439,6 +438,8 @@ function DescriptionDocument({
 
   const listedActive = useNamedTask(tasks.activeTaskId, tasks.typedNames);
 
+  const descriptionShown = isOverviewTab(tasks.mainTabs.tab) && !tasks.sidePanel.fullScreen;
+
   const commentsTaskId = tasks.shown ? tasks.activeTaskId : undefined;
 
   const comments = useDescriptionComments(
@@ -446,6 +447,7 @@ function DescriptionDocument({
       () => (commentsTaskId === undefined ? undefined : { taskId: commentsTaskId }),
       [commentsTaskId],
     ),
+    tasks.taskOnScreen && descriptionShown,
   );
 
   const commentAsk = tasks.commentReveal?.taskId === inboxTaskId ? tasks.commentReveal : undefined;
@@ -471,7 +473,6 @@ function DescriptionDocument({
     [onOpenAutomations],
   );
 
-  const descriptionShown = isOverviewTab(tasks.mainTabs.tab) && !tasks.sidePanel.fullScreen;
   const { onChoose: chooseColumnTab } = tasks.mainTabs;
 
   const showOverview = useSteadyDoor(() => {
@@ -742,6 +743,12 @@ function DescriptionDocument({
   );
 
   const openedId = opened?.id;
+
+  const openedPagePlace = useMemo(
+    () => (openedId === undefined ? undefined : { taskId: openedId }),
+    [openedId],
+  );
+
   const openedRepository = opened?.repository ?? null;
   const waitingOf = useMemo(() => waitingByAgent(inbox.board.waiting), [inbox.board.waiting]);
 
@@ -980,33 +987,10 @@ function DescriptionDocument({
     ],
   );
 
-  const openPageTab = useSteadyDoor((pageId: string) => {
-    if (detailsOver) showAgents();
-    openPanelTab(pageTab(pageId));
-  });
-
-  const { pages } = tasks;
-
-  const planPages = useMemo(
-    () =>
-      openedId === undefined ? null : (
-        <OverviewPages
-          pages={pages}
-          place={{ taskId: openedId }}
-          shown={tasks.shown}
-          onOpenPage={openPageTab}
-        />
-      ),
-    [openedId, pages, tasks.shown, openPageTab],
-  );
-
   const descriptionHead = useCallback(
     (room: DescriptionRoom) =>
       read === undefined ? (
-        <Fragment key={openedId}>
-          {planAgents}
-          {planPages}
-        </Fragment>
+        <Fragment key={openedId}>{planAgents}</Fragment>
       ) : (
         <OverviewHead
           key={openedId}
@@ -1015,11 +999,10 @@ function DescriptionDocument({
           door={relations}
           room={room}
           agents={planAgents}
-          pages={planPages}
           onOpenTask={openTask}
         />
       ),
-    [openedId, read, tasks, relations, openTask, planAgents, planPages],
+    [openedId, read, tasks, relations, openTask, planAgents],
   );
 
   const listedCard = listedOpen ?? opened;
@@ -1484,7 +1467,7 @@ function DescriptionDocument({
                           taskId={task.id}
                           workspaceId={openedWorkspace}
                           repository={task.repository}
-                          pages={tasks.pages}
+                          pages={openedPagePlace}
                           agents={agents}
                           openAgents={mainTabs.openAgents}
                           shownAgent={followedAgent(mainTabs.tab, {

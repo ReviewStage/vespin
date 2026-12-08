@@ -72,6 +72,7 @@
     "anti-slop-effect/prefer-effect-match": "error",
     "anti-slop-effect/no-manual-tag-comparison": "error",
     "vespin/agent-box-reads-agent": "error",
+    "vespin/app-state-through-slice": "error",
     "vespin/archive-through-agent-change": "error",
     "vespin/ask-beside-screen": "error",
     "vespin/async-press-needs-busy": "error",

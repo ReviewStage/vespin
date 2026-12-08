@@ -56,6 +56,8 @@ const DECLARED_TABLES = [
   "automation_run",
   "claude_broken_sessions",
   "claude_session_entries",
+  "conversation_usage",
+  "conversation_usage_models",
   "conversations",
   "custom_mcp_server",
   "device",

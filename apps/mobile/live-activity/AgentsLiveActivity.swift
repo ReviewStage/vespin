@@ -9,6 +9,7 @@ struct AgentsWidgets: WidgetBundle {
     AgentsLiveActivity()
     CallLiveActivity()
     InboxWidget()
+    AgentsWidget()
     MessageChiefControl()
   }
 }
@@ -60,20 +61,7 @@ struct ActivityContentView: View {
   var body: some View {
     switch family {
     case .small:
-      VStack(alignment: .leading, spacing: 2) {
-        CountLabel(state: state)
-        if let manager = state.managers?.first {
-          Text(manager.name).font(.caption).lineLimit(1)
-          Text(manager.workingText).font(.caption2).monospacedDigit().foregroundStyle(.secondary)
-        } else if let agent = state.agents.first {
-          Text(agent.title).font(.caption).lineLimit(1)
-          ElapsedTime(start: agent.turnStart, fields: ElapsedTime.Fields.row, alignment: .leading)
-            .font(.caption2)
-            .foregroundStyle(.secondary)
-        }
-      }
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .padding(8)
+      SmallActivity(state: state)
     default:
       VStack(alignment: .leading, spacing: state.managers == nil ? 10 : 8) {
         HeaderRow(state: state)
@@ -82,6 +70,71 @@ struct ActivityContentView: View {
         }
       }
       .padding(16)
+    }
+  }
+}
+
+struct SmallActivity: View {
+  static let markSide: CGFloat = 14
+  static let spacing: CGFloat = 3
+  static let managedRoom = 2
+  static let looseRoom = 3
+
+  let state: AgentsActivityAttributes.ContentState
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: Self.spacing) {
+      CountLabel(state: state)
+      if let manager = state.managers?.first {
+        SmallManagerLine(manager: manager, total: state.running)
+        let agents = Array((manager.agents ?? []).prefix(Self.managedRoom))
+        SmallAgentLines(agents: agents, more: manager.unlisted ?? max(0, manager.working - agents.count))
+      } else {
+        let agents = Array(state.agents.prefix(Self.looseRoom))
+        SmallAgentLines(agents: agents, more: max(0, state.running - agents.count))
+      }
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(8)
+  }
+}
+
+struct SmallManagerLine: View {
+  let manager: AgentsActivityAttributes.Manager
+  let total: Int
+  var side = SmallActivity.markSide
+
+  var body: some View {
+    HStack(spacing: 5) {
+      ManagerFaceMark(face: manager.face, size: side).accessibilityHidden(true)
+      Text(manager.name).font(.caption.weight(.medium)).lineLimit(1)
+      if manager.working != total {
+        Spacer(minLength: 2)
+        Text("\(manager.working)")
+          .contentTransition(.numericText(value: Double(manager.working)))
+          .font(.caption2)
+          .monospacedDigit()
+          .foregroundStyle(.secondary)
+      }
+    }
+  }
+}
+
+struct SmallAgentLines: View {
+  let agents: [AgentsActivityAttributes.Agent]
+  let more: Int
+  var side = SmallActivity.markSide
+
+  var body: some View {
+    ForEach(agents) { agent in
+      HStack(spacing: 5) {
+        AgentTileMark(harness: agent.harness, size: side)
+        Text(agent.title).font(.caption).lineLimit(1)
+        if agent.id == agents.last?.id && more > 0 {
+          Spacer(minLength: 2)
+          Text("+\(more)").font(.caption2).monospacedDigit().foregroundStyle(.secondary)
+        }
+      }
     }
   }
 }
@@ -174,20 +227,24 @@ struct ManagedList: View {
 
 struct ManagerRow: View {
   static let faceSide: CGFloat = 20
+  static let gap: CGFloat = 8
 
   let manager: AgentsActivityAttributes.Manager
+  var counted = true
 
   var body: some View {
-    HStack(spacing: 8) {
+    HStack(spacing: Self.gap) {
       ManagerFaceMark(face: manager.face, size: Self.faceSide).accessibilityHidden(true)
       Text(manager.name).font(.subheadline.weight(.medium)).lineLimit(1)
       Spacer(minLength: 4)
-      Text(manager.workingText)
-        .contentTransition(.numericText(value: Double(manager.working)))
-        .font(.caption)
-        .monospacedDigit()
-        .foregroundStyle(.secondary)
-        .lineLimit(1)
+      if counted {
+        Text(manager.workingText)
+          .contentTransition(.numericText(value: Double(manager.working)))
+          .font(.caption)
+          .monospacedDigit()
+          .foregroundStyle(.secondary)
+          .lineLimit(1)
+      }
     }
   }
 }
@@ -253,17 +310,24 @@ struct AgentList: View {
 
 struct AgentRow: View {
   let agent: AgentsActivityAttributes.Agent
+  var more = 0
 
   var body: some View {
-    HStack(spacing: 8) {
+    HStack(spacing: ManagerRow.gap) {
       AgentTileMark(harness: agent.harness, size: ManagerRow.faceSide)
       HStack(spacing: 4) {
         Text(agent.title).font(.subheadline.weight(.medium)).lineLimit(1)
         Spacer(minLength: 4)
-        ElapsedTime(start: agent.turnStart, fields: ElapsedTime.Fields.row, alignment: .trailing)
-          .contentTransition(.numericText(countsDown: false))
-          .font(.caption)
-          .foregroundStyle(.secondary)
+        Group {
+          if more > 0 {
+            Text("+\(more)").monospacedDigit()
+          } else {
+            ElapsedTime(start: agent.turnStart, fields: ElapsedTime.Fields.row, alignment: .trailing)
+              .contentTransition(.numericText(countsDown: false))
+          }
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
       }
     }
   }
@@ -439,10 +503,28 @@ extension AgentsActivityAttributes.ContentState {
         id: "a3", title: "Resend expired invites",
         startedAt: Date.now.addingTimeInterval(-8).timeIntervalSince1970 * 1000),
     ])
+  fileprivate static let oneManaged = Self(
+    running: 1, waiting: 0, agents: Array(working.agents.prefix(1)),
+    managers: [
+      .init(
+        id: "m5", name: "iOS engineer", face: .init(character: "ghost", color: "teal", glyph: "smartphone"),
+        working: 1, agents: Array(working.agents.prefix(1)), unlisted: 0),
+    ],
+    unmanaged: [])
+  fileprivate static let oneManagerBusy = Self(
+    running: 4, waiting: 0, agents: working.agents,
+    managers: [
+      .init(
+        id: "m1", name: "Release manager", face: .init(character: "planet", color: "blue"), working: 4,
+        agents: Array(working.agents.prefix(2)), unlisted: 2),
+    ],
+    unmanaged: [])
   fileprivate static let managed = Self(
     running: 5, waiting: 1, agents: working.agents,
     managers: [
-      .init(id: "m1", name: "Release manager", face: .init(character: "planet", color: "blue"), working: 2),
+      .init(
+        id: "m1", name: "Release manager", face: .init(character: "planet", color: "blue"), working: 2,
+        agents: Array(working.agents.prefix(2)), unlisted: 0),
       .init(id: "m3", name: "Triage manager", face: .init(character: "ghost", color: "purple", emoji: "🧭"), working: 1),
       .init(id: "m5", name: "iOS engineer", face: .init(character: "ghost", color: "teal", glyph: "smartphone"), working: 1),
     ],
@@ -450,7 +532,9 @@ extension AgentsActivityAttributes.ContentState {
   fileprivate static let managersOnly = Self(
     running: 5, waiting: 0, agents: working.agents,
     managers: [
-      .init(id: "m1", name: "Release manager", face: .init(character: "planet", color: "blue"), working: 2),
+      .init(
+        id: "m1", name: "Release manager", face: .init(character: "planet", color: "blue"), working: 2,
+        agents: Array(working.agents.prefix(2)), unlisted: 0),
       .init(id: "m2", name: "Docs manager", face: .init(character: "mug", color: "green"), working: 1),
       .init(id: "m3", name: "Triage manager", face: .init(character: "ghost", color: "purple", emoji: "🧭"), working: 1),
       .init(id: "m4", name: "Alerts manager", face: .init(character: "planet", color: "orange", glyph: "siren"), working: 1),
@@ -473,6 +557,8 @@ extension AgentsActivityAttributes.ContentState {
 #Preview("Lock Screen", as: .content, using: AgentsActivityAttributes()) {
   AgentsLiveActivity()
 } contentStates: {
+  AgentsActivityAttributes.ContentState.oneManaged
+  AgentsActivityAttributes.ContentState.oneManagerBusy
   AgentsActivityAttributes.ContentState.managed
   AgentsActivityAttributes.ContentState.managersOnly
   AgentsActivityAttributes.ContentState.working

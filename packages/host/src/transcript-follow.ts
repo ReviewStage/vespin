@@ -20,6 +20,7 @@ import {
   agentMessagesAnswerSchema,
   agentOlderAnswerSchema,
   applyMessagesPage,
+  movedLater,
 } from "@repo/features/agent-wire";
 import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
 import { LIVE_SIGNED_OUT, type TranscriptNowAnswer } from "@repo/features/live-wire";
@@ -120,7 +121,7 @@ interface Drawn {
   readonly queueRevision: number | undefined;
 }
 
-type TranscriptState = LiveState<
+export type TranscriptState = LiveState<
   { readonly digest: string; readonly drawn: Drawn },
   { readonly cause: FailureFacts }
 >;
@@ -146,14 +147,12 @@ export interface TranscriptFollowDependencies<Key = TranscriptKey> {
     cursor?: string,
   ) => Effect.Effect<AgentTranscriptLiveAnswer | Failed>;
   readonly accountId: () => string | undefined;
-  readonly landed?: (
-    key: Key,
-    window: {
-      readonly messages: readonly AgentTranscriptMessage[];
-      readonly answered: number;
-    },
-  ) => Effect.Effect<void>;
   readonly refused?: (key: Key) => Effect.Effect<void>;
+  readonly borrowed?: (
+    key: Key,
+  ) => Option.Option<
+    Effect.Effect<SubscriptionRef.SubscriptionRef<TranscriptState>, never, Scope.Scope>
+  >;
 }
 
 export type TranscriptFollows<Key = TranscriptKey> = RcMap.RcMap<Key, Standing, SealUnanswered>;
@@ -206,6 +205,16 @@ function drawnOf(rows: AgentTranscriptLiveRows, windowMessagesOf: WindowMessages
         .map((row) => row.id),
     ),
     queueRevision: queue.length === 0 ? undefined : Math.max(...queue),
+  };
+}
+
+const NO_WINDOW_MESSAGES: WindowMessages = () => [];
+
+export function transcriptStood(rows: AgentTranscriptLiveRows): TranscriptState {
+  return {
+    kind: LIVE_STATE.STANDING,
+    digest: digestOf(rows),
+    drawn: drawnOf(rows, NO_WINDOW_MESSAGES),
   };
 }
 
@@ -272,6 +281,12 @@ export function transcriptFollows<Key = TranscriptKey>(
     idleTimeToLive: IDLE,
     lookup: (key: Key) =>
       Effect.gen(function* () {
+        const borrowed = dependencies.borrowed?.(key) ?? Option.none();
+
+        if (Option.isSome(borrowed)) {
+          return { kind: LIVE_STATE.LIVE, state: yield* borrowed.value } as const;
+        }
+
         const userId = dependencies.accountId();
 
         const seal = (
@@ -306,21 +321,12 @@ export function transcriptFollows<Key = TranscriptKey>(
               AGENT_TRANSCRIPT_READ.rows,
               joinedWindowRows,
             ),
-            (decoded) => {
-              const drawn = drawnOf(decoded, windowMessagesOf);
-
-              return Effect.andThen(
-                SubscriptionRef.set(state, {
-                  kind: LIVE_STATE.STANDING,
-                  digest: digestOf(decoded),
-                  drawn,
-                }),
-                dependencies.landed?.(key, {
-                  messages: drawn.messages,
-                  answered: decoded.window.length,
-                }) ?? Effect.void,
-              );
-            },
+            (decoded) =>
+              SubscriptionRef.set(state, {
+                kind: LIVE_STATE.STANDING,
+                digest: digestOf(decoded),
+                drawn: drawnOf(decoded, windowMessagesOf),
+              }),
           ).pipe(
             Effect.catch((broken) =>
               SubscriptionRef.set(state, {
@@ -404,7 +410,7 @@ export function heldTranscript(answers: HeldAnswers<AppTranscript>): HeldTranscr
 
 type TranscriptLog = LogWindow<AgentTranscriptMessage, string>;
 
-function logOf({ messages, before, gaps, starts }: AppTranscript): TranscriptLog {
+export function logOf({ messages, before, gaps, starts }: AppTranscript): TranscriptLog {
   return {
     rows: messages,
     ...(before === undefined ? undefined : { before }),
@@ -458,6 +464,7 @@ function toldTranscript(
             dropsNewer:
               stood?.word === undefined || stood.pages === 0 || said.rewound !== stood.word.rewound,
             drawsGaps,
+            moved: movedLater,
           },
         )
       : withRowsPage(held, messages, applyMessagesPage);
@@ -684,7 +691,13 @@ function forgetCursor(held: HeldTranscript): Effect.Effect<void> {
   });
 }
 
-function letGo(held: HeldTranscript): Effect.Effect<void> {
+export function heldUnanswered(held: HeldTranscript, cause: FailureFacts): Effect.Effect<void> {
+  return Effect.suspend(() =>
+    held.redrawn(toldTranscript(held.rows(), unansweredPage(cause), undefined, undefined, false)),
+  );
+}
+
+export function letGo(held: HeldTranscript): Effect.Effect<void> {
   return Effect.suspend(() => {
     const rows = held.rows();
 

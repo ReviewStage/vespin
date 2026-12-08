@@ -1,7 +1,13 @@
-import { BasicIndex, createLiveQueryCollection, type VirtualRowProps } from "@tanstack/db";
+import {
+  BasicIndex,
+  createLiveQueryCollection,
+  type LoadSubsetOptions,
+  type VirtualRowProps,
+} from "@tanstack/db";
 import {
   Clock,
   Deferred,
+  Duration,
   Effect,
   Equal,
   Exit,
@@ -31,6 +37,10 @@ export const ROW_GONE: unique symbol = Symbol("the row is gone");
 
 export const QUEUE_BOUND = 200;
 
+const INDEXED_LATER = Duration.seconds(5);
+
+const INDEXED_UNDRAWN = Duration.minutes(1);
+
 export interface StoredKind {
   readonly name: string;
   readonly version: number;
@@ -41,6 +51,7 @@ type IndexedField<Row extends object> = Parameters<RowCollection<Row, string>["c
 interface Indexed<Row extends object> {
   readonly field: IndexedField<Row>;
   readonly after?: readonly (keyof Row & string)[];
+  readonly later?: true;
 }
 
 export interface HeldWindow {
@@ -53,7 +64,7 @@ export interface FirstWindow extends HeldWindow {
 }
 
 export interface RestoredBehind {
-  readonly first?: (held: readonly string[]) => FirstWindow;
+  readonly first?: (held: readonly string[]) => LoadSubsetOptions;
 }
 
 export interface RowKind<Row extends object, Change, Window extends HeldWindow = HeldWindow> {
@@ -298,6 +309,7 @@ export interface PoolOptions {
   readonly replayRefused: Effect.Effect<void>;
   readonly holder?: (() => string | undefined) | undefined;
   readonly store?: PoolStore | undefined;
+  readonly drawn?: Effect.Effect<void> | undefined;
 }
 
 export interface StandingRows<Row extends object> {
@@ -910,8 +922,18 @@ const decodeHeldKeys = Schema.decodeUnknownOption(heldKeysSchema);
 
 type HeldReads = typeof heldKeysSchema.Type;
 
+const heldReadsDecoded = new WeakMap<object, HeldReads>();
+
 function heldReads<Row extends object>(synced: SyncedCollection<Row, string>): HeldReads {
-  return Option.getOrElse(decodeHeldKeys(synced.mark(HELD_MARK)?.value), (): HeldReads => ({}));
+  const value = synced.mark(HELD_MARK)?.value;
+  const decoded = Predicate.isObject(value) ? heldReadsDecoded.get(value) : undefined;
+
+  if (decoded !== undefined) return decoded;
+  const reads = Option.getOrElse(decodeHeldKeys(value), (): HeldReads => ({}));
+
+  if (Predicate.isObject(value)) heldReadsDecoded.set(value, reads);
+
+  return reads;
 }
 
 function keptCursors<Row extends object>(
@@ -1127,33 +1149,37 @@ function placedWhole<Row extends object, Change>(
   rows: KindRows<Row, Change>,
   keys: readonly string[],
 ): Effect.Effect<ReadonlyMap<string, Row>> {
-  return Effect.suspend(() => {
-    const loading = rows.whole;
+  return Effect.uninterruptibleMask((restore) =>
+    Effect.suspend(() => {
+      const loading = rows.whole;
 
-    if (loading !== undefined) {
-      return Effect.flatMap(Deferred.await(loading), (placed) =>
-        placed ? Effect.sync(() => placedRows(rows, keys)) : placedWhole(rows, keys),
-      );
-    }
+      if (loading !== undefined) {
+        return restore(
+          Effect.flatMap(Deferred.await(loading), (placed) =>
+            placed ? Effect.sync(() => placedRows(rows, keys)) : placedWhole(rows, keys),
+          ),
+        );
+      }
 
-    const made = Deferred.makeUnsafe<boolean>();
-    const collection = rows.synced.collection;
+      const made = Deferred.makeUnsafe<boolean>();
+      const collection = rows.synced.collection;
 
-    rows.whole = made;
+      rows.whole = made;
 
-    const whole = () =>
-      createLiveQueryCollection({
-        query: (q) => q.from({ row: collection }),
-        startSync: true,
-        gcTime: 0,
+      const whole = () =>
+        createLiveQueryCollection({
+          query: (q) => q.from({ row: collection }),
+          startSync: true,
+          gcTime: 0,
+        });
+
+      return Effect.onExit(restore(keptRowsIn(rows, whole)), (exit) => {
+        if (Exit.isFailure(exit)) rows.whole = undefined;
+
+        return Deferred.succeed(made, Exit.isSuccess(exit));
       });
-
-    return Effect.onExit(keptRowsIn(rows, whole), (exit) => {
-      if (Exit.isFailure(exit)) rows.whole = undefined;
-
-      return Deferred.succeed(made, Exit.isSuccess(exit));
-    });
-  });
+    }),
+  );
 }
 
 function adoptedIn<Row extends object, Change>(
@@ -1191,7 +1217,9 @@ function keptRestored<Row extends object, Change>(
     const { first } = behind;
 
     if (first !== undefined) {
-      const loaded = yield* keptRowsIn(rows, () => first(keys));
+      const loaded = yield* rows.synced.read(first(keys));
+
+      if (loaded === undefined) return yield* Effect.as(restoredWhole, Effect.void);
       adoptedIn(rows, holding, keys, loaded);
     }
 
@@ -2090,6 +2118,33 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
 
     const memoryKinds = new Map<object, unknown>();
     const storedKinds = new WeakMap<CollectionsStore, Map<object, unknown>>();
+    const indexedLater = new WeakMap<Map<object, unknown>, Deferred.Deferred<void>>();
+
+    const laterOf = (place: KindPlace) =>
+      Effect.uninterruptible(
+        Effect.suspend(() => {
+          const standing = indexedLater.get(place.kinds);
+
+          if (standing !== undefined) return Effect.succeed(standing);
+          const later = Deferred.makeUnsafe<void>();
+          indexedLater.set(place.kinds, later);
+
+          const drawn = Effect.exit(
+            Effect.raceFirst(options?.drawn ?? Effect.void, Effect.sleep(INDEXED_UNDRAWN)),
+          );
+
+          return Effect.as(
+            Effect.forkIn(
+              Effect.andThen(
+                drawn,
+                Effect.delay(Deferred.succeed(later, undefined), INDEXED_LATER),
+              ),
+              place.scope,
+            ),
+            later,
+          );
+        }),
+      );
 
     const placeOf = (stored: StoredKind | undefined): KindPlace => {
       const collections = stored === undefined ? undefined : options?.store?.collections?.();
@@ -2190,13 +2245,21 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
               Effect.gen(function* () {
                 const synced = yield* syncedCollection(kind.key, place.keep);
 
-                for (const { field, after } of kind.indexed ?? []) {
+                for (const { field, after, later } of kind.indexed ?? []) {
                   const persisted =
                     after === undefined
                       ? {}
                       : { options: { persistedWith: after.map((name) => [name]) } };
 
-                  synced.collection.createIndex(field, { indexType: BasicIndex, ...persisted });
+                  const built = Effect.sync(() => {
+                    synced.collection.createIndex(field, { indexType: BasicIndex, ...persisted });
+                  });
+
+                  yield* later === undefined
+                    ? built
+                    : Effect.flatMap(laterOf(place), (indexed) =>
+                        Effect.forkScoped(Effect.andThen(Deferred.await(indexed), built)),
+                      );
                 }
 
                 const drawn = yield* syncedCollection(kind.key);

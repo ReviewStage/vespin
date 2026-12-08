@@ -1,0 +1,41 @@
+appId: dev.vespin.ios
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
+- extendedWaitUntil:
+    visible: "Needs you.*[1-9][0-9]*"
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: inbox-background-before
+- pressKey: Home
+- waitForAnimationToEnd:
+    timeout: 5000
+- launchApp:
+    stopApp: false
+    arguments:
+      fixture: inbox
+- extendedWaitUntil:
+    visible: "Needs you.*[1-9][0-9]*"
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: inbox-background-front
+- runFlow:
+    file: subflows/open-link.yaml
+    env:
+      LINK: "vespin://inbox/81e2a425-6d9f-4ab7-92df-000000000001"
+- extendedWaitUntil:
+    visible:
+      id: "BackButton"
+    timeout: 60000
+- assertVisible: ".*withdrawing one deletes it.*"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: inbox-background-thread

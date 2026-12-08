@@ -47,7 +47,7 @@ import {
 } from "@repo/ui";
 import type { ShownError } from "@repo/ui/reported-failure";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
-import { useQuery } from "@tanstack/react-query";
+
 import { Predicate } from "effect";
 import {
   createContext,
@@ -61,7 +61,7 @@ import {
 import type { AgentActAnswer, Unreached } from "../act.js";
 import { failureShown } from "../failure-report.js";
 import { showToast } from "../toast.js";
-import { appStateQuery, selectAppSettingsView } from "../use-app-state.js";
+import { selectAppSettingsView, useAppStateSlice } from "../use-app-state.js";
 import { useHandedWords } from "./box-words.js";
 import { MessageBox, useMessageBox } from "./message-box.js";
 import type { HeldCall } from "./transcript-blocks.js";
@@ -162,9 +162,7 @@ export function useNewAgentPermissionMode(input: {
   picked: AgentPermissionMode | undefined;
   choose: (mode: AgentPermissionMode) => void;
 }): AgentModeControl | undefined {
-  const fallback =
-    useQuery({ ...appStateQuery, select: selectDefaultMode }).data ??
-    AGENT_PERMISSION_MODE.FULL_ACCESS;
+  const fallback = useAppStateSlice(selectDefaultMode) ?? AGENT_PERMISSION_MODE.FULL_ACCESS;
 
   const provider = input.model === undefined ? undefined : providerOf(input.model);
   const runtime = provider === undefined ? undefined : harnessOfProvider(provider);
