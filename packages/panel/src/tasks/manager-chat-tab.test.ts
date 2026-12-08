@@ -8,22 +8,31 @@ import {
   AGENT_STATUS,
   type AgentSummary,
 } from "@repo/features/agent-wire";
-import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
+import { INBOX_EVENT_WORDS } from "@repo/features/inbox-list-model";
+import {
+  INBOX_ASK,
+  INBOX_ASK_STATUS,
+  INBOX_MESSAGE_AUTHOR,
+  INBOX_STATUS,
+} from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { VERB } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { POOL_INDEX, POOL_KIND, type PoolKindRows } from "@repo/host/pool-rows";
-import { act, createElement } from "react";
+import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test, vi } from "vitest";
+import { useDraftsOwner } from "../composer-drafts.js";
 import { fakeActPortCalls } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { agentsControl, pushedTranscripts } from "../testing/tasks-control.js";
+import { type ManagerAsks, ManagerAsksProvider } from "./manager-chat-ask.js";
 import { ManagerChatTab, ManagerThreadTab } from "./manager-chat-tab.js";
+import { useTaskInbox } from "./use-task-inbox.js";
 
 const MANAGER = "2185d442-8e33-44f1-8765-51e918ffa629";
 
@@ -253,6 +262,100 @@ test("a thread opened under sync-messages draws its root and replies from the de
   const text = container.textContent ?? "";
   assert.ok(text.includes("Cut the release tonight?"), text);
   assert.ok(text.includes("Yes, after the last fix lands."), text);
+});
+
+test("a thread opened under sync-messages draws a resolve of an ask from the device's rows, though the Inbox no longer holds its item", async () => {
+  installScrollIntoView();
+
+  const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.COMPLETED };
+
+  const root = kept("0b7c1f52-9e1a-4f43-a7f6-0d4c8e2a9b10", "a1b2c3d4", 1, {
+    text: "Cut the release tonight?",
+  });
+
+  const asked = kept("7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "", 3, {
+    itemId: "3c9e7a10-2b4d-4f6e-8a1c-5d7f9b0e2a4c",
+    agentId: null,
+    chatId: null,
+    text: "Cut the release tonight?",
+    ask: { type: INBOX_ASK.DECIDE, status: INBOX_ASK_STATUS.OPEN, options: [{ label: "Cut it" }] },
+    item: {
+      id: "3c9e7a10-2b4d-4f6e-8a1c-5d7f9b0e2a4c",
+      key: "a1b2c3d4",
+      title: "Cut the release tonight?",
+      revision: 2,
+      status: INBOX_STATUS.CLOSED,
+      closedReason: null,
+      closedBy: { userId: "user-dana", name: "Dana" },
+      settledAt: 1_800_000_000_009,
+      updatedAt: 1_800_000_000_009,
+    },
+  });
+
+  handState(
+    { [SYNC_FAMILY.MESSAGES.switch]: true },
+    {
+      syncApplied: [SYNC_FAMILY.MESSAGES.switch],
+      [LIVE_READ.POOL_ROWS]: {
+        [POOL_KIND.MESSAGE]: { [POOL_INDEX.CHAT]: { [MANAGER]: { rows: [] } } },
+      },
+      [LIVE_READ.POOL_THREAD]: { [MANAGER]: { a1b2c3d4: { rows: [asked, root] } } },
+    },
+  );
+  pushedTranscripts(() => [
+    { messages: [], cursor: "0:0", status: AGENT_STATUS.COMPLETED, title: null },
+  ]);
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const rendered = createRoot(container);
+  roots.push(rendered);
+  const control = agentsControl({ agents: [manager] });
+
+  function WithAsks({ children }: { children: ReactNode }): ReactNode {
+    useDraftsOwner(undefined);
+
+    const inbox = useTaskInbox({
+      taskId: undefined,
+      agentId: MANAGER,
+      shown: false,
+      waiting: false,
+      readerId: "user-dana",
+      agents: control,
+    });
+
+    const asks: ManagerAsks = {
+      byMessage: new Map(),
+      inbox,
+      agents: control,
+      readerId: "user-dana",
+      workspaceId: "workspace-1",
+      onResolve: () => undefined,
+    };
+
+    return createElement(ManagerAsksProvider, { value: asks }, children);
+  }
+
+  await act(async () =>
+    rendered.render(
+      withQueryClient(
+        createElement(
+          WithAsks,
+          null,
+          createElement(ManagerThreadTab, {
+            agent: manager,
+            control,
+            shown: true,
+            root: "a1b2c3d4",
+          }),
+        ),
+      ),
+    ),
+  );
+  await settle();
+
+  const text = container.textContent ?? "";
+  assert.ok(text.includes("Cut the release tonight?"), text);
+  assert.ok(text.includes(INBOX_EVENT_WORDS.RESOLVED), text);
 });
 
 test("a thread whose device read failed says so with a retry that asks the device to read it again", async () => {
