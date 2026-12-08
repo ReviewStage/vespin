@@ -90,6 +90,7 @@ export interface MemorySandboxHooks {
   readonly written?: (file: SandboxFile) => void;
   readonly snapshotLeaves?: SandboxStatus;
   readonly idOf?: (label: string) => string;
+  readonly wakesOnUse?: boolean;
 }
 
 export interface MemorySandboxState {
@@ -575,6 +576,12 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
     command: string,
     options?: RunCommandOptions,
   ): Promise<CommandResult> => {
+    const asleep = recordOf(handle);
+
+    if (hooks.wakesOnUse === true && asleep.status === SANDBOX_STATUS.STOPPED) {
+      asleep.status = SANDBOX_STATUS.RUNNING;
+    }
+
     const record = upOf(handle);
     const script = scriptOf(command);
     state.sent.push(command, ...(script === undefined ? [] : [script]));
