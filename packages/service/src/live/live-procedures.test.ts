@@ -108,7 +108,13 @@ import { AGENT_BROWSER_TAB_OPENER } from "@repo/features/agent-browser-tab-wire"
 import { AGENT_FOLLOWERS_READ } from "@repo/features/agent-followers-live";
 import { AGENT_ORIGIN_READ, agentOriginOfLive } from "@repo/features/agent-origin-live";
 import { AGENT_TRANSCRIPT_READ, TRANSCRIPT_HEAD } from "@repo/features/agent-transcript-live";
-import { AGENT_KIND, AGENT_MACHINE, AGENT_PAYER, AGENT_STATUS } from "@repo/features/agent-wire";
+import {
+  AGENT_CURSOR_START,
+  AGENT_KIND,
+  AGENT_MACHINE,
+  AGENT_PAYER,
+  AGENT_STATUS,
+} from "@repo/features/agent-wire";
 import { AUTOMATION_FIRING } from "@repo/features/automation-wire";
 import { BROWSER_CURSOR_KIND } from "@repo/features/browser-agent-actions";
 import { AGENT_BROWSER_TABS_READ, TASK_BROWSER_TABS_READ } from "@repo/features/browser-tabs-live";
@@ -1208,6 +1214,52 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
         assert.ok((own?.wakeIn ?? 0) > 0);
         assert.equal(yield* headOf(worker), undefined);
         assert.equal(yield* headOf(unasked), undefined);
+      }),
+  );
+
+  it.effect(
+    "a held poll of an agent's transcript answers once the agent's head moves, though none of its rows did",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openUser;
+        const task = yield* startTask(owner, { name: "Teammate invitations" });
+
+        const started = yield* createAgent(owner, {
+          taskId: task.id,
+          idempotencyKey: randomUUID(),
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          repository: "acme/relay",
+          descriptionSnapshot: "# Teammate invitations\n",
+          prompt: null,
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          payer: AGENT_PAYER.API_KEY,
+        });
+
+        const { agent } = Option.getOrThrow(started);
+        const asked = { bearer: owner, agentId: agent.id, head: TRANSCRIPT_HEAD.ASKED, poll: true };
+
+        const read = (polled: ReturnType<typeof askTranscript>) =>
+          Effect.map(polled, ({ body }) =>
+            Schema.decodeUnknownSync(AGENT_TRANSCRIPT_READ.answer)(body),
+          );
+
+        const first = yield* read(askTranscript({ ...asked, cursor: AGENT_CURSOR_START }));
+        const after = liveDigestOf(first.queries);
+        const cursor = first.queries.window.cursor?.next;
+        assert.ok(after !== undefined && cursor !== undefined);
+
+        const held = yield* Effect.forkChild(read(askTranscript({ ...asked, after, cursor })));
+        const db = yield* Database;
+        yield* db
+          .update(agentTable)
+          .set({ payer: AGENT_PAYER.APP })
+          .where(eq(agentTable.id, agent.id));
+        yield* TestClock.adjust(Duration.seconds(25));
+        const answered = yield* Fiber.join(held);
+
+        assert.notEqual(liveDigestOf(answered.queries), after, "answered as moved");
+        assert.equal(answered.head?.payer, AGENT_PAYER.APP);
       }),
   );
 
