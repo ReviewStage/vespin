@@ -325,7 +325,7 @@ export const switchedAgent = /* @__PURE__ */ Effect.fn("web/switchedAgent")(func
 
   if (
     !(yield* hostedStoreOrUnavailable(
-      withWriteReceipt(recordPendingSwitch(targetOf(agent), kept.success)),
+      withWriteReceipt(recordPendingSwitch(targetOf(agent), kept.success), (recorded) => recorded),
     ))
   ) {
     return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
