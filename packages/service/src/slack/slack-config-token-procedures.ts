@@ -6,7 +6,7 @@ import {
 } from "@repo/database/models/slack-config-token-store";
 import type { SlackConfigTokenAnswer } from "@repo/features/slack-config-token-wire";
 import { EXPERIMENT } from "@repo/settings";
-import { DateTime, Duration, Effect, Option, Redacted } from "effect";
+import { DateTime, Effect, Option, Redacted } from "effect";
 import { answeredWorkspace } from "../accounts/workspace-access.js";
 import { experimentOnIn } from "../agents/workspace-experiment-on.js";
 import {
@@ -16,8 +16,6 @@ import {
   type UserIdResolver,
 } from "../http/http-effect.js";
 import { accountMiddleware, hosted, keyRingMiddleware } from "../orpc/base.js";
-
-const CONFIG_TOKEN_LIFETIME = Duration.hours(12);
 
 export interface SlackConfigTokenProcedureSeams {
   resolveUserId: UserIdResolver;
@@ -62,9 +60,7 @@ export function slackConfigTokenProcedures(seams: SlackConfigTokenProcedureSeams
           userId: context.userId,
           accessToken: Redacted.make(input.accessToken),
           refreshToken: Redacted.make(input.refreshToken),
-          accessTokenExpiresAt: DateTime.toDateUtc(
-            DateTime.addDuration(now, CONFIG_TOKEN_LIFETIME),
-          ),
+          accessTokenExpiresAt: DateTime.toDateUtc(now),
         }),
       );
 
