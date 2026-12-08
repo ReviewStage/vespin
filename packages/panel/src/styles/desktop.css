@@ -1994,6 +1994,14 @@ body,
   .places-shell
   > .desktop-main
   .manager-thread-pane
+  .manager-thread-ask {
+  margin-inline: calc(-1 * var(--row-inset));
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  > .desktop-main
+  .manager-thread-pane
   .agent-tab-foot
   > * {
   padding-bottom: var(--ui-block-gap);
