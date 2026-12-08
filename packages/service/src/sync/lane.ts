@@ -1,4 +1,4 @@
-import { Clock, Context, Duration, Effect, Layer, Semaphore } from "effect";
+import { Clock, Context, Duration, Effect, Layer, Option } from "effect";
 
 const LANE = {
   PERMITS: 3,
@@ -10,9 +10,14 @@ export interface LookLaneService {
   readonly woken: <A, E, R>(
     look: Effect.Effect<A, E, R>,
     txids: readonly string[],
+    viewer: Option.Option<string>,
   ) => Effect.Effect<A, E, R>;
-  readonly wrote: (txid: string) => Effect.Effect<void>;
+  readonly wrote: (txid: string, writer: string) => Effect.Effect<void>;
 }
+
+export class LaneCaller extends Context.Service<LaneCaller, { userId: Option.Option<string> }>()(
+  "@repo/service/LaneCaller",
+) {}
 
 const NO_LANE: LookLaneService = {
   woken: (look) => look,
@@ -23,43 +28,38 @@ export const LookLane = Context.Reference<LookLaneService>("@repo/service/LookLa
   defaultValue: () => NO_LANE,
 });
 
-interface Waiter {
-  readonly txids: ReadonlySet<string>;
-  readonly wake: () => void;
+interface OwnWrite {
+  readonly at: number;
+  readonly writer: string;
 }
 
-function ownWrites() {
-  const writes = new Map<string, number>();
-  const waiters = new Set<Waiter>();
+function laneOf(permits: number): LookLaneService {
+  const writes = new Map<string, OwnWrite>();
+  const waiters = new Set<() => void>();
+  let taken = 0;
 
   const pruned = (now: number) => {
     const oldest = now - Duration.toMillis(LANE.OWN_KEEP);
 
-    for (const [txid, at] of writes) {
+    for (const [txid, { at }] of writes) {
       if (at >= oldest && writes.size <= LANE.OWN_MOST) break;
       writes.delete(txid);
     }
   };
 
-  const add = (txid: string) =>
-    Effect.map(Clock.currentTimeMillis, (now) => {
-      writes.delete(txid);
-      writes.set(txid, now);
-      pruned(now);
+  const ownOf = (txids: readonly string[], viewer: Option.Option<string>) =>
+    Option.isSome(viewer) && txids.some((txid) => writes.get(txid)?.writer === viewer.value);
 
-      for (const waiter of waiters) if (waiter.txids.has(txid)) waiter.wake();
-    });
+  const stirred = () => {
+    for (const waiter of waiters) waiter();
+  };
 
-  const awaited = (txids: readonly string[]) =>
+  const turn = (txids: readonly string[], viewer: Option.Option<string>) =>
     Effect.callback<void>((resume) => {
-      if (txids.some((txid) => writes.has(txid))) return resume(Effect.void);
-
-      const waiter: Waiter = {
-        txids: new Set(txids),
-        wake: () => {
-          waiters.delete(waiter);
-          resume(Effect.void);
-        },
+      const waiter = () => {
+        if (taken >= permits && !ownOf(txids, viewer)) return;
+        waiters.delete(waiter);
+        resume(Effect.void);
       };
 
       waiters.add(waiter);
@@ -69,23 +69,54 @@ function ownWrites() {
       });
     });
 
-  return { add, awaited };
-}
+  const woken = <A, E, R>(
+    look: Effect.Effect<A, E, R>,
+    txids: readonly string[],
+    viewer: Option.Option<string>,
+  ) =>
+    Effect.flatMap(Clock.currentTimeMillis, (now) => {
+      pruned(now);
 
-function lookLaneOf(permits: number): LookLaneService {
-  const lane = Semaphore.makeUnsafe(permits);
-  const own = ownWrites();
+      return admittedLook(look, txids, viewer);
+    });
 
-  return {
-    woken: (look, txids) =>
-      txids.length === 0
-        ? lane.withPermits(1)(look)
-        : Effect.race(lane.withPermits(1)(look), Effect.andThen(own.awaited(txids), look)),
-    wrote: own.add,
-  };
+  const admittedLook = <A, E, R>(
+    look: Effect.Effect<A, E, R>,
+    txids: readonly string[],
+    viewer: Option.Option<string>,
+  ) =>
+    Effect.uninterruptibleMask((restore) => {
+      const admitted: Effect.Effect<A, E, R> = Effect.suspend(() => {
+        if (ownOf(txids, viewer)) return restore(look);
+
+        if (taken >= permits) return Effect.flatMap(restore(turn(txids, viewer)), () => admitted);
+
+        taken += 1;
+
+        return Effect.ensuring(
+          restore(look),
+          Effect.sync(() => {
+            taken -= 1;
+            stirred();
+          }),
+        );
+      });
+
+      return admitted;
+    });
+
+  const wrote = (txid: string, writer: string) =>
+    Effect.map(Clock.currentTimeMillis, (now) => {
+      writes.delete(txid);
+      writes.set(txid, { at: now, writer });
+      pruned(now);
+      stirred();
+    });
+
+  return { woken, wrote };
 }
 
 export const lookLane = Layer.effect(
   LookLane,
-  Effect.sync(() => lookLaneOf(LANE.PERMITS)),
+  Effect.sync(() => laneOf(LANE.PERMITS)),
 );
