@@ -14,6 +14,7 @@ import { TRANSCRIPT_KIND } from "@repo/features/agent-view";
 import { AGENT_MACHINE, type AgentSummary } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { INBOX_EVENT_WORDS } from "@repo/features/inbox-list-model";
+import { answerEditOf } from "@repo/features/inbox-settled-asks";
 import {
   answerCopyWords,
   type InboxItem,
@@ -179,7 +180,7 @@ import {
   useChatAsks,
   useMessageResolve,
 } from "./manager-chat-ask.js";
-import { type ChatEdit, ChatEditField, useChatEdit } from "./manager-chat-edit.js";
+import { AnswerEditField, type ChatEdit, ChatEditField, useChatEdit } from "./manager-chat-edit.js";
 import { useManagerChatLooks, useManagerThreadLooks } from "./manager-chat-looks.js";
 import { type ChatPin, chatPinnedBy, useChatPin } from "./manager-chat-pins.js";
 import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reactions.js";
@@ -430,6 +431,8 @@ function PersonMessage({ line, doors }: { line: ManagerChatLine; doors: ChatDoor
   const name = <ActorRef actor={sender} nameOnly byName />;
 
   if (own && edit.editing === message.id) {
+    const answerEdit = answerEditOf(line.askThread ?? [], message.answers ?? undefined);
+
     return (
       <ChatMessageBody message={message}>
         {(body) => (
@@ -445,13 +448,26 @@ function PersonMessage({ line, doors }: { line: ManagerChatLine; doors: ChatDoor
             continues={!place.opens}
           >
             {body.files}
-            <ChatEditField
-              messageId={message.id}
-              words={message.text}
-              box={edit.box}
-              onSave={(text) => edit.onSave(message.id, text, message.text)}
-              onCancel={edit.onClose}
-            />
+            {answerEdit === undefined ? (
+              <ChatEditField
+                messageId={message.id}
+                words={message.text}
+                box={edit.box}
+                onSave={(text) => edit.onSave(message.id, text, message.text)}
+                onCancel={edit.onClose}
+              />
+            ) : (
+              <AnswerEditField
+                messageId={message.id}
+                itemId={line.askItem?.id}
+                words={message.text}
+                box={edit.box}
+                edit={answerEdit}
+                title={line.askItem?.title}
+                onSave={(text, answers) => edit.onSave(message.id, text, message.text, answers)}
+                onCancel={edit.onClose}
+              />
+            )}
           </ChannelMessage>
         )}
       </ChatMessageBody>

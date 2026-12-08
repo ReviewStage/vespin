@@ -78,6 +78,7 @@ const messageRowSchema = EffectSchema.Struct({
   userId: EffectSchema.NullOr(EffectSchema.String),
   name: EffectSchema.NullOr(EffectSchema.String),
   text: EffectSchema.String,
+  itemText: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   ask: readingUnknownAs(EffectSchema.NullOr(inboxReadAskSchema), null),
   answers: EffectSchema.NullOr(inboxAnswersSchema),
   addresseeId: EffectSchema.NullOr(EffectSchema.String),

@@ -85,8 +85,7 @@
       "baseline": {
         "packages/panel/src/command-items.tsx": 1,
         "packages/panel/src/tasks/agent-published.tsx": 1,
-        "packages/panel/src/tasks/agent-pull-request-tab.tsx": 1,
-        "packages/ui/src/components/landing/landing-scenes.tsx": 1
+        "packages/panel/src/tasks/agent-pull-request-tab.tsx": 1
       }
     },
     {

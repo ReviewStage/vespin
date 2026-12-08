@@ -128,6 +128,7 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import type { MachineAskLine } from "@repo/features/machine-ask-live";
 import type { MachineLine } from "@repo/features/machine-live";
 import {
+  chatEditPressed,
   isChatPinned,
   MANAGER_CHAT_AUTHOR,
   MANAGER_CHAT_REACTION,
@@ -5398,7 +5399,7 @@ const ANSWERS: StagedAnswers = {
 
     return { changed: message !== undefined && was !== pinned };
   },
-  [ACT_KIND.AGENTS_CHAT_EDIT]: ({ agentId, messageId, text }) => {
+  [ACT_KIND.AGENTS_CHAT_EDIT]: ({ agentId, messageId, text, answers }) => {
     if (agentId !== AGENT.MANAGER) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
     const message = reactedManagerChat().messages.find((each) => each.id === messageId);
 
@@ -5406,8 +5407,13 @@ const ANSWERS: StagedAnswers = {
       return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
     }
 
-    if (message.text === text) return { changed: false };
-    managerChatEdits = [...managerChatEdits, { messageId, text, editedAt: MANAGER_STARTED + HOUR }];
+    const press = { messageId, text, answers, editedAt: MANAGER_STARTED + HOUR };
+
+    if (Object.keys(chatEditPressed(message, press, press.editedAt)).length === 0) {
+      return { changed: false };
+    }
+
+    managerChatEdits = [...managerChatEdits, press];
 
     return { changed: true };
   },

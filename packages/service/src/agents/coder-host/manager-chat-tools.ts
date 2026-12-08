@@ -21,8 +21,10 @@ import { describeWire } from "@repo/wire/effect";
 import { DateTime, Effect, Option, Result, Schema } from "effect";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue } from "../../core.js";
 import { logStoreFailure } from "../../http/store-failure.js";
+import { type ChatAnswer, readChatAnswers } from "../../inbox/inbox-store.js";
 import { type AgentCall, agentToolRejected, callerAgent } from "../agent-tools.js";
 import { reactionNamed } from "../reaction-emoji.js";
+import { chatAnswerWords } from "./manager-chat-line.js";
 
 const CHAT_LIMIT = {
   DEFAULT: 20,
@@ -217,6 +219,7 @@ function shown(
   format: string | undefined,
   replies: ManagerChatReplies | undefined,
   reactions: readonly ManagerChatReactionGiven[] | undefined,
+  answer: string | undefined,
 ): WireRecord {
   const from = message.authorKind === MANAGER_CHAT_AUTHOR.AGENT ? YOU : message.authorName;
   const thread = message.threadRoot === null ? undefined : { thread_ts: message.threadRoot };
@@ -224,6 +227,7 @@ function shown(
   const concise = {
     message_id: message.id,
     from,
+    ...(answer === undefined ? undefined : { answer }),
     text: message.text,
     ...thread,
     ...(message.editedAt === null ? undefined : { edited: true }),
@@ -298,6 +302,15 @@ function readChatWith<Input>(
   );
 }
 
+function answerOf(
+  message: ManagerChatMessage,
+  answers: ReadonlyMap<string, ChatAnswer>,
+): string | undefined {
+  const answer = message.inboxMessageId === null ? undefined : answers.get(message.inboxMessageId);
+
+  return answer === undefined ? undefined : chatAnswerWords(answer.ask, answer.answers);
+}
+
 const answered = (
   owner: ChatOwner,
   messages: readonly ManagerChatMessage[],
@@ -317,13 +330,26 @@ const answered = (
           owner.agentId,
           messages.map((message) => message.id),
         ),
+        answers: readChatAnswers(
+          owner.userId,
+          owner.agentId,
+          messages.flatMap((message) =>
+            message.inboxMessageId === null ? [] : [message.inboxMessageId],
+          ),
+        ),
       },
       { concurrency: "unbounded" },
     ),
-    ({ replies, reactions }): WireRecord => ({
+    ({ replies, reactions, answers }): WireRecord => ({
       status: ACTION_RESULT_STATUS.ACCEPTED,
       messages: messages.map((message) =>
-        shown(message, format, replies.get(message.id), reactions.get(message.id)),
+        shown(
+          message,
+          format,
+          replies.get(message.id),
+          reactions.get(message.id),
+          answerOf(message, answers),
+        ),
       ),
       ...(next === undefined ? undefined : { next_cursor: next }),
     }),

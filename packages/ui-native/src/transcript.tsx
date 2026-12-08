@@ -732,7 +732,7 @@ function ChannelSaid({
     <View style={styles.message}>
       {bare ? (
         <HeldMenu
-          acts={threadAct}
+          acts={[...threadAct, ...(drawing.messageMore?.(item) ?? [])]}
           groups={reacting}
           width={rowWidth(drawing.column)}
           ground={ground}

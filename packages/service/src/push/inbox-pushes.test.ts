@@ -169,6 +169,7 @@ const failedTurnOf = (userId: string) =>
       turnId: turn.id,
       status: TURN_STATUS.FAILED,
       failure: null,
+      failureDetail: null,
       ranMs: 0,
     };
   });

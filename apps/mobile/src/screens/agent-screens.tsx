@@ -253,6 +253,7 @@ import { useChatThreadPanel, useInspectorThread, useOpenChatThread } from "../th
 import { useDictation } from "../use-dictation.js";
 import { PicturesProvider, useAgentPictureFiles, usePictures } from "../use-pictures.js";
 import { useAgentTalk, useStandingCallCard } from "../voice-call.js";
+import { answerEditHead } from "./inbox-ask.js";
 import { AgentInboxList } from "./inbox-screens.js";
 import { ManagerOverviewPage } from "./manager-screens.js";
 import { openedVersion, PageScreen } from "./page-screens.js";
@@ -528,6 +529,7 @@ function AgentComposerBar({
 
   const head = composerHead({
     lead,
+    controls: answerEditHead(composer.answering),
     onCancelEdit: composer.cancelMessageEdit,
     note,
   });
@@ -537,6 +539,7 @@ function AgentComposerBar({
     words: composer.words,
     onWords: composer.onWords,
     sendable: composer.sendable,
+    sendHeld: composer.sendHeld,
     onSend:
       onUnarchive === undefined
         ? composer.send

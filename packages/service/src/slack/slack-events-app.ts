@@ -34,7 +34,7 @@ import {
   readBodyBytesEffect,
 } from "../http/http-effect.js";
 import { answerAsMember } from "../inbox/inbox-procedures.js";
-import { INBOX_ASK_ANSWER, readInboxItem } from "../inbox/inbox-store.js";
+import { askOfAlias, INBOX_ASK_ANSWER, readInboxItem } from "../inbox/inbox-store.js";
 import { QUEUE_ACKNOWLEDGED, queueConsumer } from "../queues/queue-consumer.js";
 import { ANY_METHOD } from "../route.js";
 import { hmacVerifier, readDelivery } from "../triggers/trigger-source.js";
@@ -261,7 +261,9 @@ const answerPress = /* @__PURE__ */ Effect.fnUntraced(function* (press: BlockAct
   const pressed = pressedChoice(press);
 
   if (pressed === undefined) return;
-  const { choice, actionId } = pressed;
+  const { actionId } = pressed;
+  const ask = yield* hostedStoreOrUnavailable(askOfAlias(pressed.choice.ask));
+  const choice = { ...pressed.choice, ask };
   const organizationId = yield* hostedStoreOrUnavailable(itemWorkspace(choice.item));
 
   if (Option.isNone(organizationId)) return;

@@ -164,6 +164,7 @@
     "./schemas/attachment-blob-tombstone": "./src/schemas/attachment-blob-tombstone.js",
     "./schemas/inbox-item-read": "./src/schemas/inbox-item-read.js",
     "./schemas/inbox-message": "./src/schemas/inbox-message.js",
+    "./schemas/inbox-message-alias": "./src/schemas/inbox-message-alias.js",
     "./schemas/later-item": "./src/schemas/later-item.js",
     "./schemas/origin": "./src/schemas/origin.js",
     "./schemas/installed-skill": "./src/schemas/installed-skill.js",

@@ -3435,7 +3435,7 @@ it.layer(getTestDB())("a task's inbox live read in delta mode", (it) => {
 
         const withheld = (reader: string) =>
           taskInboxRead.delta?.withheld?.(
-            { userId: reader, id: invites.id },
+            { userId: reader, id: invites.id, wordless: "" },
             itemsMoved([addressed, deleted]),
           ).items;
 
@@ -3445,7 +3445,7 @@ it.layer(getTestDB())("a task's inbox live read in delta mode", (it) => {
         assert.deepEqual(
           yield* selectedIds(
             taskInboxRead.delta?.lost?.(
-              { userId: dana, id: invites.id },
+              { userId: dana, id: invites.id, wordless: "" },
               itemsMoved([addressed, deleted]),
             ),
           ),
@@ -4156,6 +4156,7 @@ const askInChat = (userId: string, agentId: string) =>
           type: INBOX_ASK.DECIDE,
           options: [{ label: "Approve the icon" }, { label: "Request changes" }],
         },
+        onChatRow: true,
       },
     );
 

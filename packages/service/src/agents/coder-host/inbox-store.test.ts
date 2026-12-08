@@ -12,6 +12,7 @@ import { createTask, updateTask } from "@repo/database/models/task-store";
 import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
+import { inboxMessageAlias } from "@repo/database/schemas/inbox-message-alias";
 import { task as taskTable } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { SyncListener } from "@repo/database/sync/listener";
@@ -31,6 +32,7 @@ import {
   AUTOMATION_TRIGGER,
 } from "@repo/features/automation-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
+import { inboxAttachmentOf } from "@repo/features/inbox-attachment-link";
 import { inboxRowsOf } from "@repo/features/inbox-digest";
 import { waitsOnReaderNow } from "@repo/features/inbox-list-model";
 import {
@@ -271,6 +273,7 @@ const accountItemIdsOf = (userId: string, since: number, settledSince: number) =
         since: String(since),
         threads: "",
         settledSince: String(settledSince),
+        wordless: "",
         threadsPaged: "",
       }),
     );
@@ -477,11 +480,11 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
 
         for (const reader of [agent.userId, teammate, outsider]) {
           const plan = Option.getOrThrow(
-            taskInboxRead.statements({ userId: reader, id: agent.taskId ?? "" }),
+            taskInboxRead.statements({ userId: reader, id: agent.taskId ?? "", wordless: "" }),
           );
 
           const ofAgent = Option.getOrThrow(
-            agentInboxRead.statements({ userId: reader, id: agent.agentId }),
+            agentInboxRead.statements({ userId: reader, id: agent.agentId, wordless: "" }),
           );
 
           const liveOf = (statements: typeof plan) =>
@@ -711,11 +714,17 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         yield* remindInboxItem(reader, plain.id, null, null, new Date(later));
 
         assert.ok(
-          wakes(remindedHeard, agentInboxRead.topics({ userId: reader, id: agent.agentId })),
+          wakes(
+            remindedHeard,
+            agentInboxRead.topics({ userId: reader, id: agent.agentId, wordless: "" }),
+          ),
           "the agent's open Inbox hears it",
         );
         assert.ok(
-          wakes(remindedHeard, taskInboxRead.topics({ userId: reader, id: agent.taskId ?? "" })),
+          wakes(
+            remindedHeard,
+            taskInboxRead.topics({ userId: reader, id: agent.taskId ?? "", wordless: "" }),
+          ),
           "the task's open Inbox hears it",
         );
         assert.deepEqual(onAsk, [later, ask, undefined], "the open ask");
@@ -1162,6 +1171,147 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a thread's addressee", (it) => 
           status: INBOX_STATUS.OPEN,
           asks: [INBOX_ASK_STATUS.OPEN],
         });
+      }),
+  );
+
+  it.effect(
+    "a chat ask is kept on the chat message that asks it, with no second row, and answering that message settles its thread",
+    () =>
+      Effect.gen(function* () {
+        const agent = yield* openAgent;
+        const [root, reply] = ["2b3c4d5e", "6f7a8b9c"];
+        yield* openChatThread(agent.agentId, root, reply);
+
+        const asked = yield* post(agent, { ...SETTINGS, key: reply, onChatRow: true });
+        const db = yield* Database;
+
+        const rows = yield* db
+          .select({ id: inboxMessage.id, chatId: inboxMessage.chatId, text: inboxMessage.text })
+          .from(inboxMessage)
+          .where(eq(inboxMessage.itemId, asked.id));
+
+        assert.deepEqual(
+          rows.map(({ chatId, text }) => ({ chatId, text })),
+          [{ chatId: reply, text: "Which name should the invite email use?" }],
+        );
+        assert.equal(openAskOf(asked), rows[0]?.id);
+
+        const answered = yield* answerDone(agent.userId, asked);
+        assert.equal(Option.getOrThrow(answered).status, INBOX_STATUS.ANSWERED);
+      }),
+  );
+
+  it.effect(
+    "a chat ask's body picture stands inline in its item thread, between the words it was written between, while its chat message keeps the chat's words",
+    () =>
+      Effect.gen(function* () {
+        const agent = yield* openAgent;
+        const [root, reply] = ["8b9c0d1e", "2f3a4b5c"];
+        yield* openChatThread(agent.agentId, root, reply);
+
+        const body = "The release notes are drafted.\n\n![Notes](/workspace/notes.png)\n\nShip it?";
+        const asking = { ...SETTINGS, key: reply, body, onChatRow: true };
+
+        const picture = {
+          path: "/workspace/notes.png",
+          name: "notes.png",
+          contentType: AGENT_ATTACHMENT_TYPE.PNG,
+          bytes: SHOT,
+        };
+
+        const asked = Result.getOrThrow(yield* postInboxThread(agent, asking, [picture]));
+
+        const read = Option.getOrThrow(yield* readInboxItem(agent.userId, asked.id)).item;
+        const [message] = read.thread ?? [];
+        const inline = /^The release notes are drafted\.\n\n!\[Notes\]\((\S+)\)\n\nShip it\?$/u;
+        const address = inline.exec(message?.text ?? "")?.[1] ?? "";
+
+        const named = inboxAttachmentOf(address);
+        const [kept] = message?.files ?? [];
+        assert.ok(kept, message?.text);
+        assert.deepEqual([named?.itemId, named?.attachmentId], [asked.id, kept.attachmentId]);
+
+        const db = yield* Database;
+
+        const chat = yield* db
+          .select({ text: inboxMessage.text })
+          .from(inboxMessage)
+          .where(eq(inboxMessage.chatId, reply));
+
+        assert.deepEqual(chat, [{ text: "Which name should the invite email use?" }]);
+      }),
+  );
+
+  it.effect(
+    "a chat ask whose chat message is gone by the time it is posted still stands, on a row of its own",
+    () =>
+      Effect.gen(function* () {
+        const agent = yield* openAgent;
+        const asked = yield* post(agent, { ...SETTINGS, key: "4d5e6f7a", onChatRow: true });
+        const db = yield* Database;
+
+        const rows = yield* db
+          .select({ id: inboxMessage.id, chatId: inboxMessage.chatId })
+          .from(inboxMessage)
+          .where(eq(inboxMessage.itemId, asked.id));
+
+        assert.deepEqual(
+          rows.map(({ chatId }) => chatId),
+          [null],
+        );
+        assert.equal(openAskOf(asked), rows[0]?.id);
+      }),
+  );
+
+  it.effect(
+    "an answer that names a chat ask by the id of the second row it was once kept on still answers it",
+    () =>
+      Effect.gen(function* () {
+        const agent = yield* openAgent;
+        const [root, reply] = ["3c4d5e6f", "7a8b9c0d"];
+        yield* openChatThread(agent.agentId, root, reply);
+
+        const asked = yield* post(agent, { ...SETTINGS, key: reply, onChatRow: true });
+        const twinId = randomUUID();
+        const db = yield* Database;
+        yield* db.insert(inboxMessageAlias).values({ twinId, messageId: openAskOf(asked) });
+
+        const answered = yield* answerInboxAsk(agent.userId, asked.id, {
+          answers: { ask: twinId, reply: INBOX_REPLY.DONE },
+          text: "",
+          clientKey: randomUUID(),
+        });
+
+        assert.equal(Option.getOrThrow(answered).outcome, INBOX_ASK_ANSWER.TAKEN);
+      }),
+  );
+
+  it.effect(
+    "a chat ask posted before its chat row could keep it, still on a second row with no alias, is answered by that row's id",
+    () =>
+      Effect.gen(function* () {
+        const agent = yield* openAgent;
+        const [root, reply] = ["5e6f7a8b", "9c0d1e2f"];
+        yield* openChatThread(agent.agentId, root, reply);
+
+        const asked = yield* post(agent, { ...SETTINGS, key: reply });
+        const twinId = openAskOf(asked);
+        const db = yield* Database;
+
+        const kept = yield* db
+          .select({ id: inboxMessage.id, chatId: inboxMessage.chatId })
+          .from(inboxMessage)
+          .where(eq(inboxMessage.itemId, asked.id));
+
+        assert.deepEqual(kept, [{ id: twinId, chatId: null }]);
+
+        const answered = yield* answerInboxAsk(agent.userId, asked.id, {
+          answers: { ask: twinId, reply: INBOX_REPLY.DONE },
+          text: "",
+          clientKey: randomUUID(),
+        });
+
+        assert.equal(Option.getOrThrow(answered).outcome, INBOX_ASK_ANSWER.TAKEN);
       }),
   );
 

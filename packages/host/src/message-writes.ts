@@ -23,6 +23,7 @@ import type { FailureFacts } from "@repo/features/failure-facts";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { WRITE_UNTAKEN, writeUntakenOf } from "@repo/features/keyed-write";
 import {
+  chatEditPressed,
   type ManagerChatAttachment,
   type ManagerChatReactionCount,
   withReaction,
@@ -457,17 +458,20 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
   };
 
   const editing = pressDeclaration<ManagerChatEditParams, ManagerChatEditAnswerView>(
-    ({ text }) => {
+    (press) => {
       const editedAt = now();
 
-      return (row) => (row.text === text ? {} : { text, editedAt });
+      return (row) => chatEditPressed(row, press, editedAt);
     },
     {
       name: MESSAGE_QUEUED_WRITE.CHAT_EDIT,
       params: managerChatEditParamsSchema,
       send: dependencies.edit,
       queued: UNANSWERED,
-      coalesced: latest,
+      coalesced: (queued, next) =>
+        next.answers === undefined && queued.answers !== undefined
+          ? { ...next, answers: queued.answers }
+          : next,
     },
   );
 

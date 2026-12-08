@@ -276,6 +276,7 @@ export function messagesStatement(userId: string, where: SQL, item = NO_ITEM) {
           string | null
         >`coalesce(${inboxMessage.authorName}, ${nameOf(inboxMessage.userId)})`,
         text: inboxMessage.text,
+        itemText: inboxMessage.itemText,
         ask: inboxMessage.ask,
         answers: inboxMessage.answers,
         addresseeId: inboxMessage.addresseeId,

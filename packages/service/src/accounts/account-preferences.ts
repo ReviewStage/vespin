@@ -10,14 +10,12 @@ import type { accountPreferencesWriteSchema } from "@repo/features/account-wire"
 import { contextWindowSchema } from "@repo/features/agent-wire";
 import { CHAPTERS_MODEL_DEFAULT, isChaptersModel } from "@repo/features/chapters-model-choice";
 import type { ModelChoice } from "@repo/features/models-wire";
-import { AGENT_DEFAULT_CHOICE } from "@repo/features/models-wire";
+import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
   accountPreferencesFromWire,
   accountPreferencesParts,
   DIFF_DISPLAY_FIELDS,
-  EXPERIMENT,
   experimentChoicesFrom,
-  experimentOn,
   GRADUATED_ACCOUNT_EXPERIMENTS_ON,
   introsSeenAnswered,
   introsSeenUnion,
@@ -115,11 +113,11 @@ const acceptedAgentChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const row = yield* hostedStoreOrUnavailable(seams.readPreferences(userId));
 
-  const cursor = row !== undefined && experimentOn(row.experiments, EXPERIMENT.CURSOR);
+  const cursorPicked = providerModelOf(read.success.model)?.provider === MODEL_PROVIDER.CURSOR;
 
-  const cursorModels = cursor ? yield* (yield* CursorModelCatalog).forAccount(userId) : [];
+  const cursorModels = cursorPicked ? yield* (yield* CursorModelCatalog).forAccount(userId) : [];
 
-  const listed = withCursorModels(offeredToAccount(catalog, fastOffer), cursor, cursorModels);
+  const listed = withCursorModels(offeredToAccount(catalog, fastOffer), cursorModels);
   const offered = yield* hostedStoreOrUnavailable(markedRunnable(userId, listed));
   const validated = validateModelChoice(offered, currentChoiceOf(listed, read.success));
 

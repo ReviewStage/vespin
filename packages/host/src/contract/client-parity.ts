@@ -681,11 +681,6 @@ export const CLIENT_PARITY = {
 } as const satisfies Record<PortActKind, ClientParityRow>;
 
 const EXPERIMENT_CLIENT_PARITY = {
-  [EXPERIMENT.CURSOR]: panel(
-    notYet(
-      "iOS's Agents page adds Claude's and Codex's plans and keys; Cursor's stay the desktop's and the web's",
-    ),
-  ),
   [EXPERIMENT.TURN_CHANGES]: panel(IOS.DIFF),
   [EXPERIMENT.REPLY_BUTTONS]: EVERYWHERE,
   ...bySyncSwitch(() => EVERYWHERE),

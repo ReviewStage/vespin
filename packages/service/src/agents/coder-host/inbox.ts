@@ -96,6 +96,7 @@ import {
   readKeptPicture,
   readOwnPicture,
 } from "./inbox-kept-picture.js";
+import { withdrawChatOf } from "./manager-chat-line.js";
 
 const MAX_PICTURE_MB = (INBOX_BOUNDS.MAX_IMAGE_BYTES / 1_000_000).toFixed(1);
 
@@ -1112,9 +1113,13 @@ function postReady(
   agent: ThreadPoster,
   key: string,
   ready: ReadyPost,
+  onChatRow = false,
 ): Effect.Effect<InboxWriteResult, StoreFailure | BlobStoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
-    const thread = threadPost({ ...ready.post, key }, ready.place, ready.options);
+    const thread = {
+      ...threadPost({ ...ready.post, key }, ready.place, ready.options),
+      onChatRow,
+    };
 
     const posted = yield* postInboxThreadWithReplaced(
       agent,
@@ -1182,7 +1187,9 @@ export function readyChatAsk(
 
 export function postChatAsk(agent: ThreadPoster, messageId: string, ready: ReadyPost) {
   return Effect.flatMap(agentInboxItemOfKey(agent, messageId), (standing) =>
-    Option.isSome(standing) ? written(agent, standing.value) : postReady(agent, messageId, ready),
+    Option.isSome(standing)
+      ? written(agent, standing.value)
+      : postReady(agent, messageId, ready, true),
   );
 }
 
@@ -1224,7 +1231,8 @@ export function withdrawAsk(
   const { key, reason } = read.success;
 
   return Effect.gen(function* () {
-    const withdrawn = yield* closeInboxItem(agent, key, reason);
+    const chat = yield* withdrawChatOf(agent, key);
+    const withdrawn = yield* closeInboxItem(agent, key, reason, chat);
 
     if (Option.isNone(withdrawn)) return yield* notWithdrawn(agent, key);
     yield* afterResponse("a withdrawn thread's push", pushThreadSettled(withdrawn.value.id));

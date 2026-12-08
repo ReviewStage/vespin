@@ -696,11 +696,12 @@ function keepChatSend(
   stageFixture(state);
 }
 
-function keepChatReaction(
+function keepChatPress(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
   act: PortActCall,
 ): void {
-  if (act.kind === ACT_KIND.AGENTS_CHAT_REACT) stageFixture(state);
+  if (act.kind === ACT_KIND.AGENTS_CHAT_REACT || act.kind === ACT_KIND.AGENTS_CHAT_EDIT)
+    stageFixture(state);
 }
 
 function chatSentAppState(
@@ -1738,7 +1739,7 @@ export function fixtureActs(
         keepInboxPastFeed(state, act.kind);
         keepSend(state, act, false);
         keepChatSend(state, act);
-        keepChatReaction(state, act);
+        keepChatPress(state, act);
 
         return Promise.resolve(staged.answer);
       };

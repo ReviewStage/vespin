@@ -181,6 +181,23 @@ test("a first pool window with nothing sequenced keeps the carried thread, and a
   );
 });
 
+test("a chat ask kept on its chat row draws the Inbox's words, its pictures inline, and a row with none draws its own words", () => {
+  const inline = "Drafted.\n\n![Notes](https://vespin.dev/acme/files/notes)\n\nShip it?";
+
+  const asking = message("asking", 1, {
+    chatId: "6f7a8b9c",
+    text: "Drafted.\n\nShip it?",
+    itemText: inline,
+  });
+
+  const drawn = itemThreadDrawn([asking, message("follow", 2)], ITEM, OVERLAY);
+
+  assert.deepEqual(
+    drawn.thread.map((each) => each.text),
+    [inline, "message follow"],
+  );
+});
+
 test("the answer box answers against the item as carried until the pool holds a sequenced row", () => {
   const sending = itemThreadDrawn([reply(UNSEQUENCED)], ITEM, OVERLAY);
   const landed = itemThreadDrawn([message("opener", 1)], ITEM, OVERLAY);

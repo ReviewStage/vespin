@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { type Agent, readAgent } from "@repo/database/models/agent-store";
 import {
   createAutomation,
   recordAutomationRun,
@@ -13,6 +14,7 @@ import {
 } from "@repo/database/models/manager-chat-messages";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { saveDescriptionText, updateTask } from "@repo/database/models/task-store";
+import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
@@ -28,6 +30,8 @@ import {
   AUTOMATION_RUN_STATUS,
   AUTOMATION_TRIGGER,
 } from "@repo/features/automation-wire";
+import { CLIENT_HEADER, CLIENT_PLATFORM } from "@repo/features/client-identity";
+import { WORDLESS_NOTES } from "@repo/features/inbox-live";
 import {
   INBOX_APPROVAL_OPTION,
   INBOX_ASK,
@@ -45,8 +49,9 @@ import { READ_MARK } from "@repo/features/read-mark";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import type { WireBoundaryInput } from "@repo/wire";
 import { eq } from "drizzle-orm";
-import { Clock, DateTime, Duration, Effect, Option, Result } from "effect";
+import { Clock, DateTime, Duration, Effect, Option, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
+import { ACTION_RESULT_STATUS, unparsedWire } from "../core.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { InboxTitleModelOf } from "../inbox/inbox-procedures.js";
 import { answerInboxAsk, postInboxThread } from "../inbox/inbox-store.js";
@@ -77,6 +82,30 @@ import {
   userTexts,
 } from "../testing/agents-app-support.js";
 import { openedPagePolicy, SANDBOXED_PAGE } from "../testing/content-policy.js";
+import { AGENT_CALLER, type AgentCall } from "./agent-tools.js";
+import { withdrawAsk } from "./coder-host/inbox.js";
+import { runReadChatThread } from "./coder-host/manager-chat-tools.js";
+import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
+
+const readThreadSchema = Schema.decodeUnknownSync(
+  Schema.Struct({
+    messages: Schema.Array(
+      Schema.Struct({ message_id: Schema.String, answer: Schema.optionalKey(Schema.String) }),
+    ),
+  }),
+);
+
+function managerCall(manager: Agent): AgentCall {
+  const agentSessions = fakeAgentSessions().agentSessions("deployment");
+
+  return {
+    caller: { kind: AGENT_CALLER.AGENT, agent: manager },
+    agentSessions,
+    agentSessionsAs: () => agentSessions,
+    writer: storeWriter({ tools: CODER_TOOL_SET }),
+    clientKey: randomUUID(),
+  };
+}
 
 it.layer(getTestDB())("the developer's inbox", (it) => {
   const openInbox = (agentSessions = fakeAgentSessions(), titleModel?: InboxTitleModelOf) =>
@@ -566,10 +595,20 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
       }),
   );
 
-  const managerChatAnswered = (agentSessions = fakeAgentSessions()) =>
+  const APP_ICON_ASK = {
+    key: "a1b2c3d4",
+    title: "App icon: sign off?",
+    body: "Here's the icon for sign-off.",
+    ask: {
+      type: INBOX_ASK.DECIDE,
+      options: [{ label: "Approve the icon" }, { label: "Request changes" }],
+    },
+  } as const;
+
+  const askedOnManagerChat = (agentSessions: ReturnType<typeof fakeAgentSessions>) =>
     Effect.gen(function* () {
-      const opened = yield* openInbox(agentSessions);
-      const { owner, agent, post, message } = opened;
+      const inbox = yield* openInbox(agentSessions);
+      const { owner, agent, post } = inbox;
       const db = yield* Database;
 
       yield* db
@@ -593,20 +632,20 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         now: new Date(yield* Clock.currentTimeMillis),
       });
 
-      const posted = yield* post({
-        key: "a1b2c3d4",
-        title: "App icon: sign off?",
-        body: "Here's the icon for sign-off.",
-        ask: {
-          type: INBOX_ASK.DECIDE,
-          options: [{ label: "Approve the icon" }, { label: "Request changes" }],
-        },
-      });
+      const posted = yield* post(APP_ICON_ASK);
 
       assert.ok(Result.isSuccess(posted));
       const askId = posted.success.thread?.[0]?.id ?? assert.fail("the ask was not written");
 
-      const answered = yield* message(posted.success.id, {
+      return { ...inbox, db, item: posted.success, askId };
+    });
+
+  const managerChatAnswered = (agentSessions = fakeAgentSessions()) =>
+    Effect.gen(function* () {
+      const asked = yield* askedOnManagerChat(agentSessions);
+      const { owner, agent, message, item, askId } = asked;
+
+      const answered = yield* message(item.id, {
         text: "Ship it.",
         clientKey: randomUUID(),
         attachments: [],
@@ -618,7 +657,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
       const said = thread.find((message) => message.authorKind === MANAGER_CHAT_AUTHOR.PERSON);
       assert.ok(said !== undefined, JSON.stringify(thread));
 
-      return { ...opened, db, askId, said };
+      return { ...asked, said };
     });
 
   it.effect(
@@ -686,6 +725,95 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         assert.deepEqual(
           yield* edit(["Ship it anyway"]),
           refusal(HOSTED_HTTP_STATUS.BAD_REQUEST, HOSTED_API_ERROR.INVALID_REQUEST),
+        );
+
+        const manager = Option.getOrThrow(yield* readAgent(owner, agent.id));
+
+        const history = yield* runReadChatThread(
+          managerCall(manager),
+          unparsedWire({ message_id: "a1b2c3d4" }),
+        );
+
+        assert.deepEqual(
+          readThreadSchema(history).messages.find((shown) => shown.message_id === said.id)?.answer,
+          'Chose "Request changes".',
+        );
+      }),
+  );
+
+  it.effect(
+    "a member's words-only edit of their chat answer names the ask and restates the pick that still stands",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+        const { owner, agent, ask, said } = yield* managerChatAnswered(agentSessions);
+
+        const edited = yield* ask(
+          request(chatMessagePath(said.id), owner, {
+            method: "PATCH",
+            id: agent.id,
+            body: { text: "Hold off, I'll look again tomorrow.", clientKey: randomUUID() },
+          }),
+        );
+
+        assert.equal(
+          readAnswer(managerChatEditAnswerSchema, HOSTED_HTTP_STATUS.OK, edited).changed,
+          true,
+        );
+        const heard = JSON.stringify(agentSessions.sent.at(-1)?.message);
+
+        assert.ok(heard.includes('edited their answer to \\"App icon: sign off?\\"'), heard);
+        assert.ok(
+          heard.includes(
+            'Before:\\nChose \\"Approve the icon\\".\\n\\nShip it.\\n\\nAfter:\\nChose \\"Approve the icon\\".\\n\\nHold off',
+          ),
+          heard,
+        );
+      }),
+  );
+
+  it.effect(
+    "a member's resolve without a word on a Manager's chat ask, from a client that draws one, is their message in the ask's thread the Manager hears by its id, gone once the ask is asked again",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+        const { owner, agent, ask, item, post } = yield* askedOnManagerChat(agentSessions);
+
+        const closing = request(INBOX_CLOSE, owner, {
+          method: "POST",
+          id: item.id,
+          body: { revision: item.revision, clientKey: randomUUID() },
+        });
+
+        const headers = new Headers(closing.headers);
+        headers.set(CLIENT_HEADER.CLIENT, `${CLIENT_PLATFORM.IOS}/0.1.9`);
+        headers.set(CLIENT_HEADER.API_VERSION, String(WORDLESS_NOTES.API_VERSION));
+
+        const closed = yield* ask(new Request(closing, { headers }));
+
+        assert.equal(closed.status, HOSTED_HTTP_STATUS.OK, JSON.stringify(closed.body));
+        const thread = yield* readManagerChatThread(owner, agent.id, "a1b2c3d4");
+        const said = thread.find((message) => message.authorKind === MANAGER_CHAT_AUTHOR.PERSON);
+        assert.ok(said !== undefined, JSON.stringify(thread));
+
+        const heard = JSON.stringify(agentSessions.sent.at(-1)?.message);
+
+        assert.deepEqual(
+          { text: said.text, inThread: said.threadRoot, fromInbox: said.inboxMessageId !== null },
+          { text: "", inThread: "a1b2c3d4", fromInbox: true },
+        );
+        assert.ok(heard.includes(`message ${said.id} in thread a1b2c3d4:`), heard);
+        assert.ok(
+          heard.includes('Resolved your ask \\"App icon: sign off?\\" without an answer.'),
+          heard,
+        );
+
+        yield* post(APP_ICON_ASK);
+        const asked = yield* readManagerChatThread(owner, agent.id, "a1b2c3d4");
+        assert.deepEqual(
+          asked.filter((message) => message.id === said.id),
+          [],
+          "a resolve the ask was asked again after leaves no empty row behind",
         );
       }),
   );
@@ -801,6 +929,46 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           .where(eq(inboxMessage.id, answerId));
 
         assert.deepEqual(answer?.answers?.steps, [1]);
+      }),
+  );
+
+  it.effect(
+    "a Manager's withdraw of its chat ask is its own message, its reason, in the ask's thread",
+    () =>
+      Effect.gen(function* () {
+        const { owner, task, agent } = yield* askedOnManagerChat(fakeAgentSessions());
+        const reason = "Went with the current icon.";
+
+        const withdrawn = yield* withdrawAsk(
+          { userId: owner, taskId: task.id, agentId: agent.id },
+          { key: APP_ICON_ASK.key, reason },
+        );
+
+        assert.equal(withdrawn.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(withdrawn));
+        const thread = yield* readManagerChatThread(owner, agent.id, APP_ICON_ASK.key);
+
+        assert.deepEqual(
+          thread.map((message) => ({
+            author: message.authorKind,
+            name: message.authorName,
+            text: message.text,
+            inThread: message.threadRoot,
+          })),
+          [
+            {
+              author: MANAGER_CHAT_AUTHOR.AGENT,
+              name: "Chief of Staff",
+              text: APP_ICON_ASK.body,
+              inThread: null,
+            },
+            {
+              author: MANAGER_CHAT_AUTHOR.AGENT,
+              name: "Chief of Staff",
+              text: reason,
+              inThread: APP_ICON_ASK.key,
+            },
+          ],
+        );
       }),
   );
 
