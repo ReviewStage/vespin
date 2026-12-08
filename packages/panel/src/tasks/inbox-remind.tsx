@@ -17,7 +17,6 @@ import { useAppCommand } from "../app-commands.js";
 import { ActionMenu, type MenuAction, type MenuEntry } from "../desktop/action-menu.js";
 import type { ShortcutSubject } from "../shortcut-target.js";
 import { useToast } from "../toast.js";
-import { inboxItemChip } from "../toast-chip.js";
 import {
   DATE_PICKER_CLOSE,
   type DatePicked,
@@ -25,9 +24,6 @@ import {
   type DatePickerOpening,
   useDatePicker,
 } from "./date-picker.js";
-import { useInboxPresses } from "./inbox-writes.js";
-
-export const REMIND_ME = REMIND_WORDS.REMIND_ME;
 
 const REMIND_MOMENT: DatePickerMoment = {
   title: REMIND_WORDS.REMIND_ME,
@@ -55,8 +51,6 @@ function pickedInstant(picked: DatePicked, now: number): Picked {
 export interface RemindSaying {
   readonly quiet: boolean;
 }
-
-const QUIET: RemindSaying = { quiet: true };
 
 export type InboxReminder = (
   item: InboxFields,
@@ -182,66 +176,6 @@ export function messageReminding(
     remindedAt: reminded ? standing?.at : undefined,
     onRemoveReminder: reminded ? () => onRemind(null, messageId) : undefined,
   };
-}
-
-export type InboxRemindMany = (items: readonly InboxFields[], until: number | null) => void;
-
-export function remindManyGroups(
-  items: readonly InboxFields[],
-  onRemindMany: InboxRemindMany,
-  onPick: (() => void) | undefined,
-): MenuAction[][] {
-  return [
-    timeActions((at) => onRemindMany(items, at)),
-    onPick === undefined
-      ? []
-      : [{ label: REMIND_WORDS.PICK, icon: <GLYPH.TIME />, onSelect: onPick }],
-    items.some(hasReminder)
-      ? [
-          {
-            label: REMIND_WORDS.CLEAR_ALL,
-            icon: <InboxIcon />,
-            onSelect: () => onRemindMany(items, null),
-          },
-        ]
-      : [],
-  ].filter((group) => group.length > 0);
-}
-
-export function useRemindMany(onRemind: InboxReminder | undefined): InboxRemindMany {
-  const toast = useToast();
-  const { remind } = useInboxPresses();
-
-  return useCallback(
-    (items, until) => {
-      const touched = until === null ? items.filter(hasReminder) : items;
-
-      if (onRemind === undefined || touched.length === 0) return;
-      const pressed = remind(touched, until);
-
-      const when = until === null ? undefined : remindWords(until, Date.now());
-      const words = when === undefined ? REMIND_WORDS.CLEARED : `${REMIND_WORDS.SET} ${when}`;
-
-      void Promise.all(touched.map((item) => onRemind(item, until, QUIET))).then((taken) => {
-        const kept = new Set(
-          touched.filter((_, at) => taken[at]?.kept === true).map(({ id }) => id),
-        );
-
-        if (kept.size === 0) return;
-        const said = pressed.keep(words, (id) => kept.has(id));
-        const chip = inboxItemChip(touched.filter(({ id }) => kept.has(id)));
-
-        if (said === undefined) return;
-
-        toast(
-          chip === undefined || when === undefined
-            ? { ...said, glyph: GLYPH.TIME }
-            : { ...said, glyph: GLYPH.TIME, words: REMIND_WORDS.SET, chip, afterChip: when },
-        );
-      });
-    },
-    [onRemind, remind, toast],
-  );
 }
 
 interface RemindPicker {

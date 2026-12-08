@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import type { ContextMenuProps } from "../menu/context-menu.js";
 import type { OneLineEnd } from "../one-line/clipped-line.js";
 
 export const BREADCRUMB_SHOWN = {
@@ -18,11 +17,6 @@ export const BREADCRUMB_POPUP = {
 } as const;
 
 export type BreadcrumbPopup = (typeof BREADCRUMB_POPUP)[keyof typeof BREADCRUMB_POPUP];
-
-export interface CrumbMenu {
-  readonly contextMenu: ContextMenuProps;
-  readonly keyMenu: (event: React.KeyboardEvent<HTMLElement>) => void;
-}
 
 interface CrumbBase {
   readonly label: string;
@@ -43,7 +37,6 @@ interface PathCrumb extends CrumbBase {
   readonly end?: OneLineEnd | undefined;
   readonly kept?: boolean | undefined;
   readonly fixed?: boolean | undefined;
-  readonly menu?: CrumbMenu | undefined;
   readonly editing?: ReactNode;
 }
 

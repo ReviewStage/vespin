@@ -10,9 +10,8 @@ import {
 } from "@repo/features/inbox-list-model";
 import { INBOX_MESSAGE_AUTHOR, type InboxMessage, optionFileIds } from "@repo/features/inbox-wire";
 import { MEDIA_READ_WORDS } from "@repo/features/media-read-words";
-import type { CatalogModel } from "@repo/features/models-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { type CommentAuthor, ErrorState, PictureSet } from "@repo/ui";
+import { ErrorState, PictureSet } from "@repo/ui";
 import {
   ACTOR_KIND,
   type Actor,
@@ -23,82 +22,24 @@ import {
 import { PICTURE_STATE, type PictureRead } from "@repo/ui/picture-read";
 import { type UseQueryResult, useQueries } from "@tanstack/react-query";
 import { Predicate } from "effect";
-import { type ReactNode, useMemo } from "react";
-import { ActorRef, commentAuthor } from "../actor-ref.js";
+import { useMemo } from "react";
 import { unreadShown } from "../failure-report.js";
-import { useMemberDirectory, usePerson } from "../member-directory.js";
+import { useMemberDirectory } from "../member-directory.js";
 import { knownPictureSize } from "../picture-block.js";
 import { pictureQuery } from "../picture-query.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
-import { AgentActorRef, type AgentSubject } from "./agent-ref.js";
 import { AttachedFileChips, attachmentChips } from "./attached-file-chips.js";
 import { markedPictureFiles, useWordFiles, WordFilesContext } from "./file-chips.js";
-import type { InboxCodeDoors } from "./inbox-code-card.js";
 import { inboxFileChips } from "./inbox-model.js";
-import {
-  InboxPicture,
-  InboxPictureFiles,
-  InboxPictures,
-  InboxPictureTile,
-} from "./inbox-pictures.js";
-import { LoneLinkCards } from "./lone-link-card.js";
+import { InboxPicture, InboxPictureFiles, InboxPictureTile } from "./inbox-pictures.js";
 import { SentWords } from "./skill-chip.js";
 import { TranscriptWords } from "./transcript-blocks.js";
-import { usePlainLinkNames, WordsWorkspace } from "./use-link-standing.js";
+import { usePlainLinkNames } from "./use-link-standing.js";
 import type { InboxImageReads } from "./use-task-inbox.js";
 
 const NO_FILES: NonNullable<InboxMessage["files"]> = [];
 
 const MESSAGE_PICTURES_LABEL = "Pictures attached";
-
-export interface ItemAgent {
-  readonly subject: AgentSubject;
-  readonly models: readonly CatalogModel[] | undefined;
-  readonly onOpen: () => void;
-}
-
-export function AgentName({ by }: { by: ItemAgent }): React.JSX.Element {
-  return <AgentActorRef subject={by.subject} models={by.models} onOpen={by.onOpen} nameOnly />;
-}
-
-type UseMessageWriterResult = { readonly author: CommentAuthor; readonly nameRef: ReactNode };
-
-export function useMessageWriter(
-  message: InboxMessage | undefined,
-  by: ItemAgent,
-): UseMessageWriterResult {
-  const member = usePerson(message?.member);
-
-  if (message?.author === INBOX_MESSAGE_AUTHOR.AGENT) {
-    return { author: commentAuthor(by.subject.tile), nameRef: <AgentName by={by} /> };
-  }
-
-  return { author: commentAuthor(member), nameRef: <ActorRef actor={member} nameOnly /> };
-}
-
-export function ItemWords({
-  itemId,
-  workspaceId,
-  images,
-  code,
-  children,
-}: {
-  itemId: string;
-  workspaceId: string | undefined;
-  images: InboxImageReads;
-  code: InboxCodeDoors | undefined;
-  children: ReactNode;
-}): React.JSX.Element {
-  const cards = useMemo(() => (code === undefined ? undefined : { code }), [code]);
-
-  const pictured = (
-    <InboxPictures itemId={itemId} control={images}>
-      {cards === undefined ? children : <LoneLinkCards doors={cards}>{children}</LoneLinkCards>}
-    </InboxPictures>
-  );
-
-  return <WordsWorkspace value={workspaceId}>{pictured}</WordsWorkspace>;
-}
 
 function CommentFiles({
   itemId,

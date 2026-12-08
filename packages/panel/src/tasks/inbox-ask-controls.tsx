@@ -8,7 +8,6 @@ import {
 import {
   askNumberedPick,
   doDecision,
-  EMPTY_INBOX_DRAFT,
   fieldValueOf,
   type InboxDraft,
   picksNone,
@@ -24,10 +23,9 @@ import {
   ANSWER_TONE,
   type AnswerTone,
   decideButtons,
-  type InboxKnownAsk,
   RECOMMENDED,
 } from "@repo/features/inbox-list-model";
-import { askHasControls, threadAnsweredAsk } from "@repo/features/inbox-settled-asks";
+import { threadAnsweredAsk } from "@repo/features/inbox-settled-asks";
 import {
   answerWords,
   INBOX_ASK,
@@ -39,7 +37,6 @@ import {
   type InboxChoice,
   type InboxField,
   type InboxForm,
-  type InboxItem,
   type InboxMessage,
   type InboxPerson,
   type InboxReadAsk,
@@ -64,31 +61,27 @@ import {
   type FieldControl,
   FormField,
   GAP,
-  IconButton,
   LAYOUT_ELEMENT,
   QuietWords,
   ReadableControls,
   Stack,
-  SteppedBack,
   TEXT_ELEMENT,
   TEXT_FIELD_TYPE,
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
   TextField,
-  Tooltip,
   useKeptShown,
   type WordsDrawer,
   whileKeptShown,
 } from "@repo/ui";
 import { isComposingKey } from "@repo/ui/composing-key";
-import { CheckIcon, GLYPH, Undo2Icon } from "@repo/ui/icons";
+import { CheckIcon, Undo2Icon } from "@repo/ui/icons";
 import { createContext, Fragment, useCallback, useEffect, useRef } from "react";
 import { ActorRef } from "../actor-ref.js";
 import { copyThroughShell } from "../copy-feedback.js";
 import { MarkdownMessage } from "../markdown-message.js";
 import { usePerson } from "../member-directory.js";
-import { type InboxResolver, resolveAction } from "./inbox-close.js";
 import { type FormTextDoors, type FormTextProps, InboxFormText } from "./inbox-form-text.js";
 import { OptionCardMedia } from "./inbox-option-media.js";
 import { ANSWER_STATUS_TONE } from "./inbox-stamp.js";
@@ -97,13 +90,6 @@ import { SentWords } from "./skill-chip.js";
 import { useMentionLink } from "./task-mentions.js";
 import { DraftFence } from "./transcript-markdown.js";
 import { useOpenLink } from "./use-open-link.js";
-
-export const INBOX_ASK_BOX = "inbox-ask min-w-0";
-
-export const INBOX_ASK_KIND = "inbox-ask-kind font-ui-medium text-foreground";
-
-export const INBOX_ASK_STANDING =
-  "inbox-ask-standing inline-flex min-w-0 items-center gap-tight-gap [&>svg]:size-ui-12 [&>svg]:flex-none";
 
 const INBOX_ASK_PRESSES = "inbox-ask-presses flex flex-wrap gap-control-gap";
 
@@ -917,27 +903,6 @@ export function DraftQuestion({
   );
 }
 
-export function QuestionResolve({
-  item,
-  resolver,
-}: {
-  item: InboxItem;
-  resolver: InboxResolver | undefined;
-}): React.JSX.Element | null {
-  const resolve = resolveAction([item], resolver);
-
-  return resolve === undefined ? null : (
-    <Tooltip label={resolve.label}>
-      <IconButton
-        icon={<GLYPH.CLOSE />}
-        label={resolve.label}
-        size={BUTTON_SIZE.COMPACT}
-        onClick={resolve.onSelect}
-      />
-    </Tooltip>
-  );
-}
-
 function stepsOf(ask: Extract<InboxAsk, { type: typeof INBOX_ASK.DO }>, title: string | undefined) {
   if (ask.steps.length > 0) return ask.steps;
 
@@ -979,47 +944,6 @@ export function ThreadAnswer({
     >
       <HeldControls ask={answered.ask} title={title} draft={answered.draft} />
     </div>
-  );
-}
-
-export function HeldAsk({
-  ask,
-  title,
-}: {
-  ask: InboxKnownAsk;
-  title: string;
-}): React.JSX.Element | null {
-  if (!askHasControls(ask) || (ask.type === INBOX_ASK.DO && ask.steps.length === 0)) return null;
-
-  return (
-    <div
-      className="inbox-ask-replaced flex min-w-0 flex-col gap-control-gap"
-      data-inbox-replaced=""
-    >
-      <div
-        className="inbox-ask-replaced-controls flex min-w-0 flex-col gap-block-gap"
-        aria-disabled="true"
-      >
-        <SteppedBack>
-          <HeldControls ask={ask} title={title} draft={EMPTY_INBOX_DRAFT} />
-        </SteppedBack>
-      </div>
-    </div>
-  );
-}
-
-export const ANSWERED = "Answered";
-
-export function WithdrawnWhy({ reason }: { reason: string | undefined }): React.JSX.Element | null {
-  if (reason === undefined) return null;
-
-  return (
-    <p
-      className="inbox-ask-why m-0 text-muted-foreground wrap-anywhere"
-      data-inbox-withdrawn-why=""
-    >
-      {reason}
-    </p>
   );
 }
 

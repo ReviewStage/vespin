@@ -224,26 +224,6 @@ const WORD_BLOCKS = [
 
 const imageWords = { alt: filledText(INBOX_BOUNDS.MAX_ALT_CHARS) };
 
-const inboxBlockSchema = EffectSchema.Union([
-  ...WORD_BLOCKS,
-  EffectSchema.Struct({
-    type: EffectSchema.Literal(INBOX_BLOCK.IMAGE),
-    attachmentId: wireUuidSchema,
-    ...imageWords,
-  }),
-]);
-
-type InboxBlock = typeof inboxBlockSchema.Type;
-
-export type InboxCodeBlock = Extract<InboxBlock, { type: typeof INBOX_BLOCK.CODE }>;
-
-export function codeLinesReadable(block: Pick<InboxCodeBlock, "startLine" | "endLine">): boolean {
-  return (
-    block.endLine >= block.startLine &&
-    block.endLine - block.startLine < INBOX_BOUNDS.MAX_CODE_LINES
-  );
-}
-
 const inboxPostBlockSchema = EffectSchema.Union([
   ...WORD_BLOCKS,
   EffectSchema.Struct({
