@@ -487,18 +487,16 @@ const createdFrom = (
       ),
     );
 
-    yield* Effect.all(
-      [
-        hostNameResolved(api, opened.sandbox).pipe(
-          launchStepTimed(LAUNCH_STEP.HOST_NAME),
-          Effect.annotateLogs(stepAnnotations),
-        ),
-        opened.created ? createdRecorded(of.agentId, opened.instanceId) : Effect.void,
-      ],
-      { concurrency: "unbounded", discard: true },
+    yield* hostNameResolved(api, opened.sandbox).pipe(
+      launchStepTimed(LAUNCH_STEP.HOST_NAME),
+      Effect.annotateLogs(stepAnnotations),
     );
 
-    if (opened.created && replaced !== undefined) yield* replacedForgotten(api, replaced);
+    if (opened.created) {
+      yield* createdRecorded(of.agentId, opened.instanceId);
+
+      if (replaced !== undefined) yield* replacedForgotten(api, replaced);
+    }
 
     return { sandbox: opened.sandbox, created: opened.created, replaced };
   });
