@@ -37,8 +37,18 @@ import {
 import { WRITE_UNTAKEN } from "@repo/features/keyed-write";
 import { issueAddressOf, pullRequestAddressOf } from "@repo/features/link-grammar";
 import { LINK_PREVIEW_UNANSWERED } from "@repo/features/link-preview-view";
-import type { AnyLiveRead, LiveReadAnswer, LiveReadAsked } from "@repo/features/live-read";
-import { type LIVE_READ, LIVE_SIGNED_OUT, pagedSyncParams } from "@repo/features/live-wire";
+import {
+  type AnyLiveRead,
+  type LiveReadAnswer,
+  type LiveReadAsked,
+  liveRowsInSlices,
+} from "@repo/features/live-read";
+import {
+  type LIVE_READ,
+  LIVE_SIGNED_OUT,
+  pagedSyncParams,
+  type SealedLiveQueryWire,
+} from "@repo/features/live-wire";
 import {
   PAGE_OWNER,
   type PageLine,
@@ -223,8 +233,11 @@ import {
   FOLLOW_BACKOFF,
   firstRead,
   followTakingRows,
+  LIVE_GONE,
   LIVE_RESTART,
   restarting,
+  type SyncStanding,
+  syncIdOf,
   type TxWait,
 } from "./live-follow.js";
 import { pushLive } from "./live-push.js";
@@ -798,6 +811,16 @@ function coldHolds(): ColdHolds {
     settled: new Map(),
     people: MutableHashMap.empty(),
   };
+}
+
+const TASK_SET_ROWS = liveRowsInSlices(TASK_ROWS_READ.parts);
+
+function wholeCursorOf(sealed: {
+  readonly queries: { readonly tasks: SealedLiveQueryWire };
+}): string | undefined {
+  const { sync } = sealed.queries.tasks;
+
+  return sync?.page === undefined ? sync?.next : undefined;
 }
 
 function heldIn(
@@ -1717,7 +1740,9 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       const mark = collections.mark();
 
       const read = Effect.gen(function* () {
-        const sealed = yield* served(client.liveRead(TASK_ROWS_READ, { id, userId }, {}));
+        const sealed = yield* served(
+          client.liveRead(TASK_ROWS_READ, { id, userId, ...pagedSyncParams("", undefined) }, {}),
+        );
 
         if ("failure" in sealed) {
           if (taskList.collections === collections && !inboxAsked.has(id)) coldWaiting.add(id);
@@ -1729,6 +1754,9 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         const rows = decodeTaskRows({ tasks: tasks.rows, agents: agents.rows });
 
         if (Option.isNone(rows) || taskList.collections !== collections) return;
+        const cursor = wholeCursorOf(sealed);
+
+        if (cursor !== undefined) rowsCursors.set(id, cursor);
 
         if (rows.value.tasks.length + rows.value.agents.length === 0) {
           coldNone.add(id);
@@ -1764,6 +1792,8 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       return Effect.asVoid(FiberMap.run(coldReads, id, pending, { onlyIfMissing: true }));
     });
 
+  const rowsCursors = new Map<string, string>();
+  const relationsCursors = new Map<string, string>();
   const decodeRelationRows = Schema.decodeUnknownOption(TASK_RELATIONS_READ.rows);
   const relationReads = yield* FiberMap.make<string>();
   const relationsRead = new Set<string>();
@@ -1787,7 +1817,11 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
       const read = Effect.gen(function* () {
         const sealed = yield* served(
-          client.liveRead(TASK_RELATIONS_READ, { id: taskId, userId }, {}),
+          client.liveRead(
+            TASK_RELATIONS_READ,
+            { id: taskId, userId, ...pagedSyncParams("", undefined) },
+            {},
+          ),
         );
 
         if ("failure" in sealed) {
@@ -1800,6 +1834,9 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         const rows = decodeRelationRows({ tasks: tasks.rows, agents: agents.rows });
 
         if (Option.isNone(rows) || taskList.collections !== collections) return;
+        const cursor = wholeCursorOf(sealed);
+
+        if (cursor !== undefined) relationsCursors.set(taskId, cursor);
         relationsRead.add(taskId);
         yield* heldIn(taskList.holds.relations, taskId, collections).answered(
           rows.value,
@@ -1836,6 +1873,178 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       const pending = yield* FiberMap.get(coldReads, id);
 
       if (Option.isSome(pending)) yield* Fiber.await(pending.value);
+    });
+
+  const relationsDone = (taskId: string): Effect.Effect<void> =>
+    Effect.gen(function* () {
+      const pending = yield* FiberMap.get(relationReads, taskId);
+
+      if (Option.isSome(pending)) yield* Fiber.await(pending.value);
+    });
+
+  const followedTasks = new Map<string, number>();
+  const followsWaiting = new Set<string>();
+  const rowFollows = yield* FiberMap.make<string>();
+  const relationFollows = yield* FiberMap.make<string>();
+  const followedAt = new Map<string, bigint>();
+
+  const newestOf = (rows: TaskListLiveRows, at: bigint | undefined): TaskListLiveRows => {
+    if (at === undefined) return rows;
+    const newer = (row: { readonly id: string }) => (followedAt.get(row.id) ?? -1n) <= at;
+    const fresh = { tasks: rows.tasks.filter(newer), agents: rows.agents.filter(newer) };
+
+    for (const row of [...fresh.tasks, ...fresh.agents]) followedAt.set(row.id, at);
+
+    return fresh;
+  };
+
+  const followedSet = (
+    read: typeof TASK_ROWS_READ | typeof TASK_RELATIONS_READ,
+    taskId: string,
+    cursors: Map<string, string>,
+    holdOf: (holds: ColdHolds, collections: TaskListCollections) => ColdHold,
+    collections: TaskListCollections,
+    userId: string,
+  ): Effect.Effect<void> => {
+    let failed = false;
+
+    const asked = (sync: string, page: string | undefined) =>
+      Effect.map(
+        served(
+          client.liveRead(
+            read,
+            {
+              id: taskId,
+              userId,
+              ...(failed ? pagedSyncParams("", undefined) : pagedSyncParams(sync, page)),
+            },
+            {},
+          ),
+        ),
+        (sealed) => {
+          failed = "failure" in sealed;
+
+          return "failure" in sealed
+            ? { failure: sealed.failure, gone: sealed.failure === LIVE_SIGNED_OUT.failure }
+            : sealed;
+        },
+      );
+
+    const take = (carried: TaskListLiveRows, standing: SyncStanding | undefined) =>
+      Effect.gen(function* () {
+        if (taskList.collections !== collections) return;
+        const hold = holdOf(taskList.holds, collections);
+        const delta = standing?.past !== undefined && standing.carried === undefined;
+        const rows = newestOf(carried, syncIdOf(standing));
+        const gone = delta ? standing.gone.filter(hold.holds) : [];
+
+        for (const row of rows.tasks) coldNone.delete(row.id);
+
+        yield* drawCold(hold.answered(rows, collections.mark(), !delta));
+
+        if (gone.length > 0) yield* hold.gone(gone);
+
+        if (standing !== undefined && standing.next !== "") cursors.set(taskId, standing.next);
+      });
+
+    const attempt = Effect.gen(function* () {
+      const first = yield* firstRead(asked(cursors.get(taskId) ?? "", undefined));
+
+      if ("failure" in first) return first.gone !== true;
+
+      return yield* followTakingRows(
+        { poll: (_after, _cursor, sync, page) => asked(sync ?? "", page) },
+        first,
+        TASK_SET_ROWS,
+        take,
+      ).pipe(
+        Effect.as(false),
+        Effect.catch((broken) =>
+          Effect.sync(() => {
+            failed = true;
+
+            return broken.reason !== LIVE_GONE;
+          }),
+        ),
+      );
+    });
+
+    return restarting(attempt);
+  };
+
+  const rowsFollowed = (taskId: string): Effect.Effect<void> =>
+    Effect.suspend(() => {
+      const userId = dependencies.accountId();
+      const { collections } = taskList;
+
+      if (!followedTasks.has(taskId) || collections.listed(taskId) || userId === undefined) {
+        return Effect.void;
+      }
+
+      const follow = Effect.andThen(
+        coldReadDone(taskId),
+        followedSet(
+          TASK_ROWS_READ,
+          taskId,
+          rowsCursors,
+          (holds, now) => heldIn(holds.rows, taskId, now),
+          collections,
+          userId,
+        ),
+      );
+
+      return Effect.asVoid(FiberMap.run(rowFollows, taskId, follow, { onlyIfMissing: true }));
+    });
+
+  const followTask = (taskId: string): Effect.Effect<void> =>
+    Effect.suspend(() => {
+      const userId = dependencies.accountId();
+      const { collections } = taskList;
+
+      if (!readableOutside() || userId === undefined) {
+        followsWaiting.add(taskId);
+
+        return Effect.void;
+      }
+
+      const relations = Effect.andThen(
+        relationsDone(taskId),
+        followedSet(
+          TASK_RELATIONS_READ,
+          taskId,
+          relationsCursors,
+          (holds, now) => heldIn(holds.relations, taskId, now),
+          collections,
+          userId,
+        ),
+      );
+
+      return Effect.andThen(
+        FiberMap.run(relationFollows, taskId, relations, { onlyIfMissing: true }),
+        rowsFollowed(taskId),
+      );
+    });
+
+  const taskFollowed = (taskId: string): Effect.Effect<void, never, Scope.Scope> =>
+    Effect.gen(function* () {
+      followedTasks.set(taskId, (followedTasks.get(taskId) ?? 0) + 1);
+      yield* Effect.addFinalizer(() =>
+        Effect.gen(function* () {
+          const left = (followedTasks.get(taskId) ?? 1) - 1;
+
+          if (left > 0) {
+            followedTasks.set(taskId, left);
+
+            return;
+          }
+
+          followedTasks.delete(taskId);
+          followsWaiting.delete(taskId);
+          yield* FiberMap.remove(rowFollows, taskId);
+          yield* FiberMap.remove(relationFollows, taskId);
+        }),
+      );
+      yield* followTask(taskId);
     });
 
   const readForInbox = (id: string, pass: ColdPass): Effect.Effect<void> =>
@@ -2025,6 +2234,10 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
           yield* Effect.forEach(relationsAsked, (taskId) => relationsOpened(taskId, true), {
             discard: true,
           });
+          const followsAsked = [...followsWaiting];
+          followsWaiting.clear();
+          yield* Effect.forEach(followsAsked, followTask, { discard: true });
+          yield* Effect.forEach([...followedTasks.keys()], rowsFollowed, { discard: true });
 
           if (inboxWaiting) yield* FiberHandle.run(inboxReads, readInboxTasks);
 
@@ -3419,8 +3632,8 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     TASKS_HELD_FOLLOW: {
       hold: ({ taskId }) =>
         Effect.andThen(
-          Effect.andThen(openedOutside(taskId), relationsOpened(taskId, true)),
-          documents.hold(taskId),
+          Effect.andThen(openedOutside(taskId), relationsOpened(taskId, false)),
+          Effect.andThen(taskFollowed(taskId), documents.hold(taskId)),
         ),
       retry: ({ taskId }) => (gate() ? documents.retry(taskId) : Effect.void),
     },
@@ -3530,6 +3743,14 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
       yield* FiberMap.clear(relationReads);
       relationsRead.clear();
+
+      for (const taskId of followedTasks.keys()) followsWaiting.add(taskId);
+
+      yield* FiberMap.clear(rowFollows);
+      yield* FiberMap.clear(relationFollows);
+      followedAt.clear();
+      rowsCursors.clear();
+      relationsCursors.clear();
 
       coldRead.clear();
       coldNone.clear();

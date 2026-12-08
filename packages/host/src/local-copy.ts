@@ -35,6 +35,7 @@ const LOCAL_DATABASE_REPORT = {
   OPEN_FAILED: "host.localDatabase.openFailed",
   COLLECTIONS_FAILED: "host.localDatabase.collectionsFailed",
   RETIRE_FAILED: "host.localDatabase.retireFailed",
+  SETTLE_FAILED: "host.localDatabase.settleFailed",
   OUTBOX_UNREAD: "host.localDatabase.outboxUnread",
   DRAFTS_UNREAD: "host.localDatabase.draftsUnread",
   REFUSED_UNREAD: "host.localDatabase.refusedUnread",
@@ -92,6 +93,7 @@ export class LocalStoreBackend extends Context.Service<LocalStoreBackend, LocalS
 ) {}
 
 export interface LocalOpening {
+  readonly drawn?: Effect.Effect<void>;
   readonly warm?: Effect.Effect<void>;
   readonly keeps?: KeepsKind;
 }
@@ -131,6 +133,7 @@ function reported(
 const keptOpened = (
   collections: LocalStoreOpened["collections"],
   scope: Scope.Scope,
+  drawn: Effect.Effect<void>,
   settle: (keep: Pick<Opened, "collections">, words: KeptWords) => void,
 ) =>
   Effect.gen(function* () {
@@ -145,8 +148,16 @@ const keptOpened = (
     if (keep === undefined) return;
 
     yield* Effect.forkIn(
-      keep.retired.pipe(
-        Effect.catch((failure) => reported(LOCAL_DATABASE_REPORT.RETIRE_FAILED, failure)),
+      Effect.andThen(
+        drawn,
+        Effect.andThen(
+          keep.retired.pipe(
+            Effect.catch((failure) => reported(LOCAL_DATABASE_REPORT.RETIRE_FAILED, failure)),
+          ),
+          keep.settled.pipe(
+            Effect.catch((failure) => reported(LOCAL_DATABASE_REPORT.SETTLE_FAILED, failure)),
+          ),
+        ),
       ),
       scope,
     );
@@ -213,7 +224,7 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
   const open = (
     accountId: string,
     refused: RefusedMessages,
-    { warm = Effect.void, keeps = KEEPS_EVERY_KIND }: LocalOpening = {},
+    { drawn = Effect.void, warm = Effect.void, keeps = KEEPS_EVERY_KIND }: LocalOpening = {},
   ) =>
     Effect.gen(function* () {
       const refusedOpened = (kept: LocalRefused, scope: Scope.Scope) =>
@@ -274,7 +285,7 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
       opened = standing;
 
       yield* Effect.forkIn(
-        keptOpened(store.success.collections, scope, (keep, words) => {
+        keptOpened(store.success.collections, scope, drawn, (keep, words) => {
           wordsOpened(words);
 
           if (opened === standing) opened = { ...standing, ...keep };

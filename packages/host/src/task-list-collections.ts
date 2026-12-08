@@ -96,6 +96,7 @@ export interface TaskListCollections {
   readonly keptDrawn: Effect.Effect<void>;
   readonly keptRestored: Effect.Effect<void>;
   readonly holds: (id: string) => boolean;
+  readonly listed: (id: string) => boolean;
   readonly mark: () => ColdMark;
   readonly cold: (rows: TaskListLiveRows, mark: ColdMark) => Effect.Effect<void>;
   readonly coldHold: () => ColdHold;
@@ -132,6 +133,7 @@ export interface ColdHold {
     whole: boolean,
   ) => Effect.Effect<void>;
   readonly gone: (ids: readonly string[]) => Effect.Effect<void>;
+  readonly holds: (id: string) => boolean;
 }
 
 interface ColdHolding {
@@ -627,7 +629,12 @@ export function taskListCollections(
         if (rows !== undefined && open) yield* drawnCold(rows, at, tries);
       });
 
-    const drawnCold = (rows: TaskListLiveRows, at: ColdMark, tries: number): Effect.Effect<void> =>
+    const drawnCold = (
+      rows: TaskListLiveRows,
+      at: ColdMark,
+      tries: number,
+      whole = true,
+    ): Effect.Effect<void> =>
       Effect.gen(function* () {
         yield* Deferred.await(coldReady);
         const letGoSince = (id: string) => (letGoAt.get(id) ?? 0) > at.answers;
@@ -670,9 +677,11 @@ export function taskListCollections(
         const answered = new Set(agentRows.map((row) => row.id));
         const inSnapshot = new Set(rows.agents.map((row) => row.id));
 
-        const omitted = coldAgentKeys.filter(
-          (id) => !inSnapshot.has(id) && tasksDrawn.has(coldAgents.row(id)?.taskId ?? ""),
-        );
+        const omitted = whole
+          ? coldAgentKeys.filter(
+              (id) => !inSnapshot.has(id) && tasksDrawn.has(coldAgents.row(id)?.taskId ?? ""),
+            )
+          : [];
 
         for (const id of [...tasksDrawn, ...answered, ...omitted]) {
           coldDrawnBy.set(id, at.asked);
@@ -797,7 +806,7 @@ export function taskListCollections(
         answered: (rows, at, whole) =>
           Effect.gen(function* () {
             const dropped = membersAnswered(holdingOf(hold), answeredTasks(rows), at, whole);
-            yield* drawnCold(rows, at, 0);
+            yield* drawnCold(rows, at, 0, whole);
 
             if (dropped.length > 0) yield* released(dropped);
           }),
@@ -813,6 +822,11 @@ export function taskListCollections(
 
             return released(ids);
           }),
+        holds: (id) => {
+          const { members } = holdingOf(hold);
+
+          return members.has(id) || members.has(coldAgents.row(id)?.taskId ?? "");
+        },
       };
 
       return hold;
@@ -970,6 +984,7 @@ export function taskListCollections(
 
         return { kept: plansAt !== undefined && plansAt.at === agentsAt?.at ? plansAt : undefined };
       },
+      listed: (id) => plans.holds(id),
       holds: (id) =>
         plans.holds(id) ||
         agents.holds(id) ||

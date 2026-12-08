@@ -23,6 +23,7 @@ export const KEPT_STORE_CALL = {
   ROTATE_CACHE_GENERATION: "rotateCacheGeneration",
   RELEASE_CACHE_GENERATION_CLAIM: "releaseCacheGenerationClaim",
   RENEW_CACHE_GENERATION_CLAIM: "renewCacheGenerationClaim",
+  SETTLE_CACHE_CLAIMS: "settleCacheClaims",
 } as const;
 
 type KeptStoreCall = (typeof KEPT_STORE_CALL)[keyof typeof KEPT_STORE_CALL];
@@ -188,6 +189,7 @@ export function portedKeptStore(
       asked(KEPT_STORE_CALL.RELEASE_CACHE_GENERATION_CLAIM, [claimId]),
     renewCacheGenerationClaim: (storageCollectionId, claimId) =>
       asked(KEPT_STORE_CALL.RENEW_CACHE_GENERATION_CLAIM, [storageCollectionId, claimId]),
+    settleCacheClaims: () => asked(KEPT_STORE_CALL.SETTLE_CACHE_CLAIMS, []),
   };
 
   const store: KeptSqliteStore = {

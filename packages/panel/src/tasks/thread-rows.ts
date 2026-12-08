@@ -1,22 +1,24 @@
 import type { ManagerChatSending } from "@repo/features/agent-view";
 import { agentAttachmentTypeOf } from "@repo/features/agent-wire";
 import { chatMessageOfRow } from "@repo/features/messages-live";
+import type { OlderAskNamed } from "@repo/features/older-reads";
 import { SURFACE_FAMILY, SURFACE_PLACEHOLDER, type SurfaceKind } from "@repo/features/surface-open";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppManagerChat } from "@repo/host/app-state";
+import type { AppManagerChat, AppManagerChatThread } from "@repo/host/app-state";
 import {
   POOL_KIND,
   type PoolKindIndex,
   type PoolKindRows,
   UNSEQUENCED,
 } from "@repo/host/pool-rows";
-import { WINDOW_READ } from "@repo/host/read-window";
+import { type ReadWindow, WINDOW_READ } from "@repo/host/read-window";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ActResult } from "../act.js";
 import { actMutation } from "../act-mutations.js";
-import { poolRowsRetryMutation } from "../live-reads.js";
-import { usePoolRows } from "../pool-rows.js";
+import { poolRowsRetryMutation, poolThreadRetryMutation } from "../live-reads.js";
+import { usePoolRows, usePoolThreadRows } from "../pool-rows.js";
 import { beginSurfaceOpen, endSurfaceOpen, type SurfaceOpening } from "../surface-open-span.js";
 import { appStateQuery, selectSyncApplied } from "../use-app-state.js";
 
@@ -28,20 +30,22 @@ const BASE64_MARK = ";base64,";
 
 const SELECT_MESSAGES_APPLIED = selectSyncApplied(SYNC_FAMILY.MESSAGES.switch);
 
-export interface ThreadOlder {
-  readonly mutate: (asked: { readonly agentId: string; readonly before: number }) => void;
+export interface ThreadOlder<Ask extends OlderAsk> {
+  readonly mutate: (asked: Ask) => void;
   readonly isPending: boolean;
   readonly isError: boolean;
-  readonly variables: { readonly agentId: string; readonly before: number } | undefined;
+  readonly variables: Ask | undefined;
   readonly data: { readonly landed: boolean } | { readonly failure: unknown } | undefined;
 }
 
-export interface ThreadRows {
+export interface ThreadRows<Ask extends OlderAsk> {
   readonly chat: AppManagerChat | undefined;
   readonly failed: boolean;
   readonly retry: () => void;
-  readonly older: ThreadOlder;
+  readonly older: ThreadOlder<Ask>;
 }
+
+type OlderAsk = OlderAskNamed & { readonly before: number };
 
 function sentAttachments(row: PooledMessage): ManagerChatSending["attachments"] {
   const files = row.attachments.flatMap((file) => {
@@ -101,49 +105,70 @@ export function useMessagesFromDevice(): boolean {
   return useQuery({ ...appStateQuery, select: SELECT_MESSAGES_APPLIED }).data === true;
 }
 
-export function useThreadRows(index: MessagesIndex, value: string | undefined): ThreadRows {
-  const window = usePoolRows(POOL_KIND.MESSAGE, index, value);
-  const [whole, setWhole] = useState<string | undefined>(undefined);
-  const more = value !== undefined && whole !== value;
-  const rows = window.status === WINDOW_READ.ROWS ? window.rows : undefined;
-  const { mutate: reread } = useMutation(poolRowsRetryMutation());
+export function threadReadOf(
+  chat: AppManagerChat | undefined,
+  root: string,
+): AppManagerChatThread | undefined {
+  if (chat === undefined) return undefined;
+  const { messages, before } = chat;
+  const held = messages.find((message) => message.id === root);
+  const replies = messages.filter((message) => message.id !== root);
+  const oldest = replies.at(-1)?.seq ?? held?.seq;
 
-  const retry = useCallback(() => {
-    if (value !== undefined) reread({ kind: POOL_KIND.MESSAGE, index, value });
-  }, [reread, index, value]);
+  return {
+    messages: replies,
+    ...(before === undefined || oldest === undefined ? undefined : { before: oldest }),
+    ...(held === undefined ? undefined : { root: held }),
+  };
+}
+
+interface RowsOlderRead {
+  readonly isPending: boolean;
+  readonly isError: boolean;
+  readonly variables: unknown;
+  readonly data: OlderAnswer | undefined;
+}
+
+interface RowsRead {
+  readonly window: ReadWindow<PooledMessage>;
+  readonly held: string | undefined;
+  readonly retry: () => void;
+  readonly readOlder: (answered: (more: boolean) => void) => void;
+  readonly olderRead: RowsOlderRead;
+}
+
+type OlderAnswer =
+  | ActResult<typeof ACT_KIND.POOL_ROWS_OLDER>
+  | ActResult<typeof ACT_KIND.POOL_THREAD_OLDER>;
+
+function moreOf(answer: OlderAnswer | undefined): boolean | undefined {
+  return answer !== undefined && "more" in answer ? answer.more : undefined;
+}
+
+function useRowsChat<Ask extends OlderAsk>(read: RowsRead): ThreadRows<Ask> {
+  const { window, held, retry, readOlder, olderRead } = read;
+  const [whole, setWhole] = useState<string | undefined>(undefined);
+  const [asked, setAsked] = useState<Ask | undefined>(undefined);
+  const more = held !== undefined && whole !== held;
+  const rows = window.status === WINDOW_READ.ROWS ? window.rows : undefined;
 
   const chat = useMemo(
     () => (rows === undefined ? undefined : chatOfRows(rows, more)),
     [rows, more],
   );
 
-  const {
-    mutate: readOlder,
-    isPending,
-    isError,
-    variables,
-    data,
-  } = useMutation(actMutation(ACT_KIND.POOL_ROWS_OLDER));
-
-  const [asked, setAsked] = useState<ThreadOlder["variables"]>(undefined);
-
   const mutate = useCallback(
-    (older: { readonly agentId: string; readonly before: number }) => {
-      if (value === undefined) return;
+    (older: Ask) => {
+      if (held === undefined) return;
       setAsked(older);
-      readOlder(
-        { kind: POOL_KIND.MESSAGE, index, value },
-        {
-          onSuccess: (answer) => {
-            if ("more" in answer && !answer.more) setWhole(value);
-          },
-        },
-      );
+      readOlder((landed) => {
+        if (!landed) setWhole(held);
+      });
     },
-    [index, value, readOlder],
+    [held, readOlder],
   );
 
-  const answered = data === undefined || !("more" in data) ? undefined : { landed: data.more };
+  const landed = moreOf(olderRead.data);
 
   return {
     chat,
@@ -151,12 +176,63 @@ export function useThreadRows(index: MessagesIndex, value: string | undefined): 
     retry,
     older: {
       mutate,
-      isPending,
-      isError,
-      variables: variables === undefined ? undefined : asked,
-      data: answered,
+      isPending: olderRead.isPending,
+      isError: olderRead.isError,
+      variables: olderRead.variables === undefined ? undefined : asked,
+      data: landed === undefined ? undefined : { landed },
     },
   };
+}
+
+export function useThreadRows<Ask extends OlderAsk>(
+  index: MessagesIndex,
+  value: string | undefined,
+): ThreadRows<Ask> {
+  const window = usePoolRows(POOL_KIND.MESSAGE, index, value);
+  const { mutate: reread } = useMutation(poolRowsRetryMutation());
+  const olderRead = useMutation(actMutation(ACT_KIND.POOL_ROWS_OLDER));
+  const { mutate: readEarlier } = olderRead;
+
+  const retry = useCallback(() => {
+    if (value !== undefined) reread({ kind: POOL_KIND.MESSAGE, index, value });
+  }, [reread, index, value]);
+
+  const readOlder = useCallback(
+    (answered: (more: boolean) => void) => {
+      if (value === undefined) return;
+      readEarlier(
+        { kind: POOL_KIND.MESSAGE, index, value },
+        { onSuccess: (answer) => answered(moreOf(answer) ?? true) },
+      );
+    },
+    [readEarlier, index, value],
+  );
+
+  return useRowsChat<Ask>({ window, held: value, retry, readOlder, olderRead });
+}
+
+export function usePoolThread<Ask extends OlderAsk>(
+  agentId: string,
+  root: string | undefined,
+): ThreadRows<Ask> {
+  const window = usePoolThreadRows(agentId, root);
+  const { mutate: reread } = useMutation(poolThreadRetryMutation());
+  const olderRead = useMutation(actMutation(ACT_KIND.POOL_THREAD_OLDER));
+  const { mutate: readEarlier } = olderRead;
+
+  const retry = useCallback(() => {
+    if (root !== undefined) reread({ agentId, root });
+  }, [reread, agentId, root]);
+
+  const readOlder = useCallback(
+    (answered: (more: boolean) => void) => {
+      if (root === undefined) return;
+      readEarlier({ agentId, root }, { onSuccess: (answer) => answered(moreOf(answer) ?? true) });
+    },
+    [readEarlier, agentId, root],
+  );
+
+  return useRowsChat<Ask>({ window, held: root, retry, readOlder, olderRead });
 }
 
 export interface MessagesOpen {

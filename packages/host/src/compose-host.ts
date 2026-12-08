@@ -121,8 +121,8 @@ import { LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { MESSAGE, messagesParams, messagesPool } from "./messages-pool.js";
 import { HOST_NODE_CAPABILITY } from "./node-capabilities.js";
-import { OLDER_PAGE, POOL_INDEX, POOL_KIND } from "./pool-rows.js";
-import { heldPoolRows } from "./pool-rows-read.js";
+import { OLDER_PAGE, type OlderPage, POOL_INDEX, POOL_KIND } from "./pool-rows.js";
+import { heldPoolRows, heldPoolThreads } from "./pool-rows-read.js";
 import { offlineRefusedCount } from "./queued-writes.js";
 import { createGatewayService } from "./service.js";
 import { ServiceCallWatch } from "./service-call-watch.js";
@@ -469,6 +469,12 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       accountId,
       gate: () => !kernel.runMode.requiresAccount || account.signedIn(),
       tell: liveTold(kernel.emit, POOL_FOLLOWS.POOL_ROWS_FOLLOW),
+    });
+
+    const poolThreads = yield* heldPoolThreads({
+      messages,
+      gate: () => !kernel.runMode.requiresAccount || account.signedIn(),
+      tell: liveTold(kernel.emit, POOL_FOLLOWS.POOL_THREAD_FOLLOW),
     });
 
     const integrations = yield* served(
@@ -858,6 +864,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     );
 
     let syncApplied: readonly SyncSwitch[] = [];
+    let capabilitiesOpened = 0;
 
     const publishSyncApplied = (families: readonly SyncSwitch[]) => {
       syncApplied = families;
@@ -879,6 +886,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         inboxKeeping = inboxKeepingOf(local.keepsInbox, switches.on(SYNC_FAMILY.MESSAGES.switch));
 
         const waiting = yield* local.open(signedInId, agents.refused, {
+          drawn: firstDrawn,
           warm: warmFirstOpened,
           keeps: switches.keeps,
         });
@@ -930,6 +938,8 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     const openCapabilities = Effect.gen(function* () {
       const session = keeping.begun();
+      capabilitiesOpened += 1;
+      const opening = capabilitiesOpened;
 
       if (account.signedIn()) {
         yield* settings.reconcileAccountPreferences();
@@ -937,8 +947,9 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         yield* passed(GATE_STEP.ACCESS);
         const opened = yield* openLocal(session);
         yield* poolRows.open;
+        yield* poolThreads.open;
 
-        if (opened && keeping.current(session)) publishSyncApplied(switches.applied());
+        if (opened && opening === capabilitiesOpened) publishSyncApplied(switches.applied());
         yield* passed(GATE_STEP.LOCAL);
 
         if (inboxKeeping === INBOX_KEEPING.LEAN) {
@@ -967,12 +978,14 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     });
 
     const closeCapabilities = Effect.gen(function* () {
+      capabilitiesOpened += 1;
       publishSyncApplied([]);
       yield* keeping.departed;
       yield* account.forgetAccess;
       yield* forgetEntities;
       yield* FiberHandle.clear(attentionHeld);
       yield* poolRows.end;
+      yield* poolThreads.end;
       yield* messages.forget;
       yield* workspaces.reset;
       yield* tasks.reset;
@@ -1045,14 +1058,18 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       bootstrapMethods,
     ]);
 
+    const olderAnswered = (page: Effect.Effect<OlderPage>) =>
+      Effect.flatMap(page, (answered) =>
+        answered === OLDER_PAGE.FAILED
+          ? Effect.fail(new ActRefused({}))
+          : Effect.succeed({ more: answered === OLDER_PAGE.MORE }),
+      );
+
     const poolActs: HostActTable<typeof POOL_ACTS & typeof POOL_FOLLOWS> = {
       POOL_ROWS_FOLLOW: { hold: poolRows.hold, retry: poolRows.retry },
-      POOL_ROWS_OLDER: ({ index, value }) =>
-        Effect.flatMap(messages.older(index, value), (page) =>
-          page === OLDER_PAGE.FAILED
-            ? Effect.fail(new ActRefused({}))
-            : Effect.succeed({ more: page === OLDER_PAGE.MORE }),
-        ),
+      POOL_ROWS_OLDER: ({ index, value }) => olderAnswered(messages.older(index, value)),
+      POOL_THREAD_FOLLOW: { hold: poolThreads.hold, retry: poolThreads.retry },
+      POOL_THREAD_OLDER: (thread) => olderAnswered(messages.olderThread(thread)),
     };
 
     const acts: HostActTable = yield* mergedActs([

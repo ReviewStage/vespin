@@ -51,7 +51,7 @@ import {
   type WireRecord,
 } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
-import { Clock, Effect, type Schema as EffectSchema, Option, Predicate, Result } from "effect";
+import { Clock, Effect, Schema as EffectSchema, Option, Predicate, Result } from "effect";
 import { Base64 } from "effect/encoding";
 import type {
   AppAccessSlice,
@@ -195,15 +195,9 @@ export interface LiveReadChanged {
 
 const TASK_UNANSWERED = { failure: TASK_CALL_FAILURE.UNANSWERED } as const;
 
-const SYNC_SWITCH_NAMES: ReadonlySet<string> = new Set(SYNC_SWITCHES);
-
-function isSyncSwitch(value: UnparsedWireValue): value is SyncSwitch {
-  return isWireString(value) && SYNC_SWITCH_NAMES.has(value);
-}
-
-function syncSwitchesOf(value: UnparsedWireValue): readonly SyncSwitch[] | undefined {
-  return Array.isArray(value) ? value.filter(isSyncSwitch) : undefined;
-}
+const syncAppliedSchema = EffectSchema.Struct({
+  families: EffectSchema.Array(EffectSchema.Literals(SYNC_SWITCHES)),
+});
 
 export function createHostOperator(options: HostOperatorOptions): HostOperator {
   const { client } = options;
@@ -560,8 +554,12 @@ export function createHostOperator(options: HostOperatorOptions): HostOperator {
     onSyncAppliedChanged: (listener) =>
       on(
         GATEWAY_EVENT.SYNC_APPLIED_CHANGED,
-        (payload) => (isRecord(payload) ? syncSwitchesOf(payload.families) : undefined),
-        listener,
+        (payload) => {
+          const read = readEither(syncAppliedSchema, { excess: EXCESS_KEYS.DROP })(payload);
+
+          return Result.isSuccess(read) ? read.success : undefined;
+        },
+        ({ families }) => listener(families),
       ),
   };
 }
