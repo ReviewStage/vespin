@@ -96,7 +96,6 @@ export interface SurfaceOpenDrawn {
 interface PlaceholderRun {
   standing: number;
   since: number;
-  goneAt: number;
 }
 
 type PlaceholderRuns = Record<DrawnPlaceholder, PlaceholderRun>;
@@ -158,7 +157,6 @@ function placeholderRuns(kind: SurfaceKind): PlaceholderRuns {
   const unseen = (): PlaceholderRun => ({
     standing: 0,
     since: Number.POSITIVE_INFINITY,
-    goneAt: Number.NEGATIVE_INFINITY,
   });
 
   const runs: PlaceholderRuns = {
@@ -171,10 +169,10 @@ function placeholderRuns(kind: SurfaceKind): PlaceholderRuns {
   return runs;
 }
 
-function shownWithin(run: PlaceholderRun, startedAt: number, endedAt: number): boolean {
-  if (run.goneAt >= startedAt) return true;
+function shownWithin(run: PlaceholderRun, from: number, endedAt: number): boolean {
+  if (run.since > endedAt) return false;
 
-  return run.standing > 0 && run.since <= endedAt;
+  return run.since >= from || run.standing > 0;
 }
 
 export function placeholderShown(
@@ -191,28 +189,22 @@ export function placeholderShown(
   }
 
   return () => {
-    const goneAt = performance.now();
-
-    for (const run of runs) {
-      run.standing -= 1;
-
-      if (run.standing === 0) run.goneAt = goneAt;
-    }
+    for (const run of runs) run.standing -= 1;
   };
 }
 
 export function placeholderDrawnWithin(
   kind: SurfaceKind,
-  startedAt: number,
+  from: number,
   endedAt: number,
 ): SurfacePlaceholder {
   const runs = placeholderRuns(kind);
 
-  if (shownWithin(runs[SURFACE_PLACEHOLDER.SKELETON], startedAt, endedAt)) {
+  if (shownWithin(runs[SURFACE_PLACEHOLDER.SKELETON], from, endedAt)) {
     return SURFACE_PLACEHOLDER.SKELETON;
   }
 
-  return shownWithin(runs[SURFACE_PLACEHOLDER.SPINNER], startedAt, endedAt)
+  return shownWithin(runs[SURFACE_PLACEHOLDER.SPINNER], from, endedAt)
     ? SURFACE_PLACEHOLDER.SPINNER
     : SURFACE_PLACEHOLDER.NONE;
 }

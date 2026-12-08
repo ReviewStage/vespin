@@ -3,7 +3,7 @@ import {
   placeholderShown,
   type SurfaceKind,
 } from "@repo/features/surface-open";
-import { createContext, type ReactNode, useContext, useLayoutEffect, useRef } from "react";
+import { createContext, type ReactNode, useContext, useLayoutEffect } from "react";
 
 const NO_SURFACES: readonly SurfaceKind[] = [];
 
@@ -25,13 +25,9 @@ export function PlaceholderScope({
 
 export function usePlaceholderDrawn(placeholder: DrawnPlaceholder, drawn: boolean): void {
   const surfaces = useContext(PlaceholderSurfacesContext);
-  const standing = useRef(surfaces);
-  useLayoutEffect(() => {
-    standing.current = surfaces;
-  }, [surfaces]);
   useLayoutEffect(() => {
     if (!drawn) return;
 
-    return placeholderShown(standing.current, placeholder);
-  }, [drawn, placeholder]);
+    return placeholderShown(surfaces, placeholder);
+  }, [drawn, placeholder, surfaces]);
 }

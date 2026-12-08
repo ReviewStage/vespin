@@ -143,6 +143,7 @@ import {
   type NativeStackHeaderItem,
   type NativeStackNavigationOptions,
   Stack,
+  useIsFocused,
   useLocalSearchParams,
   useNavigation,
   useRouter,
@@ -257,6 +258,8 @@ import { ManagerOverviewPage } from "./manager-screens.js";
 import { openedVersion, PageScreen } from "./page-screens.js";
 
 const TRANSCRIPT_SURFACES = [SURFACE_KIND.TRANSCRIPT] as const;
+
+const NO_SURFACES = [] as const;
 
 const MEDIA_REACH = 5;
 
@@ -753,6 +756,7 @@ type AgentConversationPageProps = {
 };
 
 export function AgentConversationPage({ id, message, ...opening }: AgentConversationPageProps) {
+  const focused = useIsFocused();
   const listed = useAgentRow(id || undefined);
   const manager = listed?.kind === AGENT_KIND.MANAGER;
   const body = useAgentBodyHeldAtFirst(id, listed && manager);
@@ -782,7 +786,7 @@ export function AgentConversationPage({ id, message, ...opening }: AgentConversa
   if (views?.view === MANAGER_VIEW.OVERVIEW) return <ManagerOverviewPage id={id} views={views} />;
 
   return (
-    <PlaceholderScope surfaces={TRANSCRIPT_SURFACES}>
+    <PlaceholderScope surfaces={focused ? TRANSCRIPT_SURFACES : NO_SURFACES}>
       <AgentConversation
         id={id}
         {...opening}

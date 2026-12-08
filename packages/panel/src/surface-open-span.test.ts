@@ -161,6 +161,23 @@ test.each([
     placeholder: SURFACE_PLACEHOLDER.SKELETON,
   },
   {
+    name: "a skeleton the page left behind takes down during the open reads as none",
+    surface: SURFACE_KIND.TASK,
+    drawn: DRAWS.SKELETON,
+    before: [STANDS.SHOWN],
+    during: STANDS.ABSENT,
+    placeholder: SURFACE_PLACEHOLDER.NONE,
+  },
+  {
+    name: "a skeleton the open's own first commit drew, gone by its end, reads as a skeleton",
+    surface: SURFACE_KIND.TASK,
+    drawn: DRAWS.SKELETON,
+    before: [STANDS.SHOWN],
+    lead: 10,
+    during: STANDS.ABSENT,
+    placeholder: SURFACE_PLACEHOLDER.SKELETON,
+  },
+  {
     name: "a skeleton in a kept pane the open brings on screen reads as a skeleton",
     surface: SURFACE_KIND.TASK,
     drawn: DRAWS.SKELETON,
@@ -173,9 +190,11 @@ test.each([
   surface: ScopedSurface;
   drawn: Draws;
   before: readonly Stands[];
+  lead?: number;
   during: Stands;
   placeholder: SurfacePlaceholder;
-}[])("$name", ({ surface, drawn, before, during, placeholder }) => {
+}[])("$name", (row) => {
+  const { surface, drawn, before, during, placeholder } = row;
   const spans: PanelSpan[] = [];
   uninstall = installSurfaceOpenRecorder((span) => spans.push(span), SURFACE_PLATFORM.WEB);
   vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((frame) => {
@@ -185,8 +204,8 @@ test.each([
   });
   const now = vi.spyOn(performance, "now");
 
-  const tick = () => {
-    clock += 1_000;
+  const tick = (by = 1_000) => {
+    clock += by;
     now.mockReturnValue(clock);
   };
 
@@ -195,10 +214,10 @@ test.each([
     standScoped(surface, drawn, stands);
   }
 
-  tick();
+  tick("lead" in row ? row.lead : undefined);
   const page = opened(SURFACE_KIND.TASK);
   assert.ok(page !== undefined);
-  tick();
+  tick("lead" in row ? row.lead : undefined);
   standScoped(surface, drawn, during);
   tick();
   endSurfaceOpen(page, 1);

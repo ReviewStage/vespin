@@ -8,7 +8,6 @@ import {
   type ReactNode,
   useContext,
   useLayoutEffect,
-  useRef,
   useSyncExternalStore,
 } from "react";
 import { useKeptOnScreen } from "../kept-pane/kept-pane.js";
@@ -36,13 +35,9 @@ export function usePlaceholderDrawn(placeholder: DrawnPlaceholder, drawn: boolea
   const onScreen = useKeptOnScreen();
   const seen = useSyncExternalStore(onScreen.listen, onScreen.now, onScreen.now);
   const shown = drawn && seen;
-  const standing = useRef(surfaces);
-  useLayoutEffect(() => {
-    standing.current = surfaces;
-  }, [surfaces]);
   useLayoutEffect(() => {
     if (!shown) return;
 
-    return placeholderShown(standing.current, placeholder);
-  }, [shown, placeholder]);
+    return placeholderShown(surfaces, placeholder);
+  }, [shown, placeholder, surfaces]);
 }
