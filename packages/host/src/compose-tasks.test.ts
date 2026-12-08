@@ -2199,6 +2199,42 @@ function followedLaunch(service: FakeService, held: readonly string[]) {
 const BLOCKED_BILLING = { ...BILLING_DONE, blockedBy: [AUDIT_DONE.id] };
 
 it.effect(
+  "an account without the tasks sync reads a held task, a person's page, and the settled run whole, and follows none of them by cursor",
+  () =>
+    Effect.gen(function* () {
+      const grace = { userId: "grace-user", name: "Grace" };
+      const service = fakeService([OPEN_TASK, { ...BLOCKED_BILLING, assignee: grace }, AUDIT_DONE]);
+      const directory = yield* temporaryDirectoryScoped("tasks-unsynced-");
+      const launch = yield* coldLaunch(directory, service, false);
+
+      yield* launch.holdDescription(BILLING);
+      yield* launch.tasks.acts.TASKS_PERSON_PAGE_FOLLOW.hold({
+        workspaceId: OPEN_TASK.workspaceId,
+        personId: grace.userId,
+      });
+      yield* launch.tasks.acts.TASKS_SETTLED_FOLLOW.hold(SETTLED_PAGE);
+      yield* launch.call("TASKS_SETTLED_PAGE", SETTLED_PAGE);
+      yield* launch.settled;
+      yield* TestClock.adjust(Duration.seconds(5));
+      yield* launch.settled;
+
+      assert.deepEqual(launch.names(), ["Audit log", "Billing export", "Teammate invitations"]);
+      assert.deepEqual(service.syncAsks, []);
+
+      for (const read of [
+        `task-rows:${BILLING}`,
+        `task-relations:${BILLING}`,
+        `person-page:${grace.userId}`,
+        `task-page:${OPEN_TASK.workspaceId}`,
+      ]) {
+        assert.ok(service.reads.includes(read), read);
+      }
+
+      yield* launch.quit;
+    }).pipe(Effect.scoped, Effect.provide(SYNCED_PLATFORM)),
+);
+
+it.effect(
   "a settled task held open outside the list redraws a rename and lets go a relation from deltas past the cursor of the read that drew it",
   () =>
     Effect.gen(function* () {
@@ -2354,15 +2390,15 @@ it.effect("a task held open that leaves the list goes on following its own rows"
   }).pipe(Effect.provide(SYNCED_PLATFORM)),
 );
 
-it.effect.each(PLATFORMS)(
-  "a task held open outside the list draws its kept rows at once after a relaunch while its whole read runs, then follows from that read's cursor, %s",
-  ([, platform, syncs]) =>
+it.effect(
+  "a task held open outside the list draws its kept rows at once after a relaunch while its whole read runs, then follows from that read's cursor",
+  () =>
     Effect.gen(function* () {
       const directory = yield* temporaryDirectoryScoped("tasks-followed-relaunch-");
       const service = fakeService([OPEN_TASK, BILLING_DONE]);
       const rows = () => setAsks(service, TASK_ROWS_READ.name, BILLING);
 
-      const before = yield* coldLaunch(directory, service, syncs);
+      const before = yield* coldLaunch(directory, service, true);
       yield* before.holdDescription(BILLING);
       yield* before.settled;
       yield* before.quit;
@@ -2370,7 +2406,7 @@ it.effect.each(PLATFORMS)(
       const answers = yield* Deferred.make<void>();
       service.taskRowsAnswered.set(BILLING, Deferred.await(answers));
       const asked = rows().length;
-      const after = yield* coldLaunch(directory, service, syncs);
+      const after = yield* coldLaunch(directory, service, true);
       yield* after.holdDescription(BILLING);
       yield* after.settled;
       assert.deepEqual(after.names(), ["Billing export", "Teammate invitations"]);
@@ -2380,7 +2416,7 @@ it.effect.each(PLATFORMS)(
       yield* after.settled;
       assert.deepEqual(rows().slice(asked), ["", "0"]);
       yield* after.quit;
-    }).pipe(Effect.provide(platform)),
+    }).pipe(Effect.provide(SYNCED_PLATFORM)),
 );
 
 it.effect.each(PLATFORMS)(
