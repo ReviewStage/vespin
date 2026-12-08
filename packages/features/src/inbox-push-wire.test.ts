@@ -84,6 +84,30 @@ describe("inboxPushResponseOf", () => {
       response: { route: "/agents/agent-3" },
     },
     {
+      name: "a reminder on a thread's message opens its thread",
+      request: pushed({
+        aps: APS,
+        kind: "reminder",
+        laterItemId: "later-1",
+        itemId: "item-4",
+        messageId: "message-4",
+      }),
+      action: TAP,
+      response: { route: "/inbox/item-4" },
+    },
+    {
+      name: "a reminder on a Manager chat message opens that message in its chat",
+      request: pushed({
+        aps: APS,
+        kind: "reminder",
+        laterItemId: "later-2",
+        agentId: "agent-5",
+        chatId: "chat-5",
+      }),
+      action: TAP,
+      response: { route: "/agents/agent-5?message=chat-5" },
+    },
+    {
       name: "a settled thread's background push opens nothing",
       request: pushed({
         aps: { "content-available": 1, badge: 0 },

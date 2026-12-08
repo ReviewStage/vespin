@@ -1,6 +1,12 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { LATER_SUBJECT, type LaterSubjectKind } from "@repo/database/later-vocabulary";
 import { readAccountPreferences } from "@repo/database/models/account-store";
-import { type Agent, readAgent, readAgentOfConversation } from "@repo/database/models/agent-store";
+import {
+  type Agent,
+  readAgent,
+  readAgentOfConversation,
+  readVisibleAgent,
+} from "@repo/database/models/agent-store";
 import {
   armDueCheck,
   DUE_CHECK_KIND,
@@ -14,6 +20,13 @@ import {
   takeAbsentHolds,
   takeAbsentHoldsOf,
 } from "@repo/database/models/held-push-store";
+import {
+  type LaterItem,
+  nextLaterReminder,
+  readLaterMessage,
+  readOverdueLaterReminders,
+  takeDueLaterItems,
+} from "@repo/database/models/later-items";
 import { latestTurnsOf, readMessageByClientId } from "@repo/database/models/message-reads";
 import { readLastActive } from "@repo/database/models/presence-store";
 import { listPushDevices, type PushDevice } from "@repo/database/models/push-device-store";
@@ -38,6 +51,7 @@ import { clippedWords, markdownPlainText } from "@repo/features/markdown-plain-t
 import { agentName } from "@repo/features/model-label";
 import { PRESENCE } from "@repo/features/presence-wire";
 import { PUSH_NOTIFY } from "@repo/features/push-device-wire";
+import { failureKind } from "@repo/runtime/effect";
 import { TURN_STATUS } from "@repo/wire";
 import { Clock, Effect, Option } from "effect";
 import { lastSaid } from "../agents/coder-host/starter-report.js";
@@ -72,6 +86,10 @@ const HELD_PUSH_SWEEP = { BATCH: 100, CONCURRENCY: 8 } as const;
 
 const TASKLESS_THREAD_PUSH_API_VERSION = 9;
 
+const REMINDER_TITLE = "Reminder";
+
+const LATER_REMINDER_SENDS = { CONCURRENCY: 8 } as const;
+
 interface MemberNotification {
   readonly pushType: typeof APNS_PUSH_TYPE.ALERT | typeof APNS_PUSH_TYPE.BACKGROUND;
   readonly payload: ApnsPayload;
@@ -90,6 +108,19 @@ interface InboxPushIds {
   readonly taskId?: string;
   readonly revision: number;
 }
+
+type ReminderPlace =
+  | { readonly itemId: string; readonly messageId: string }
+  | { readonly agentId: string; readonly chatId: string };
+
+type ReminderOf = (
+  userId: string,
+  item: LaterItem,
+) => Effect.Effect<
+  Option.Option<(badge: number) => MemberNotification>,
+  StoreFailure,
+  DatabaseServices
+>;
 
 export interface ThreadPushPost {
   readonly item: InboxItem;
@@ -520,6 +551,99 @@ export const heldPushDueCheck: DueCheckHandler = {
   overdue: (now, graceMs, limit) =>
     Effect.map(readOverdueHolders(new Date(now - graceMs), PRESENCE.WINDOW_MS, limit), (holders) =>
       holders.map(({ userId, dueAt }) => ({ id: userId, dueAt: dueAt.getTime() })),
+    ),
+};
+
+function reminderNotification(
+  laterItemId: string,
+  body: string,
+  thread: string,
+  place: ReminderPlace,
+) {
+  return (badge: number): MemberNotification => ({
+    pushType: APNS_PUSH_TYPE.ALERT,
+    collapseId: laterItemId,
+    payload: {
+      aps: { alert: alertOf(REMINDER_TITLE, body), "thread-id": thread, sound: "default", badge },
+      kind: PUSH_KIND.REMINDER,
+      laterItemId,
+      ...place,
+    },
+  });
+}
+
+const messageReminder: ReminderOf = (userId, item) =>
+  Effect.gen(function* () {
+    const { id, messageId } = item;
+
+    if (messageId === null) return Option.none();
+    const found = yield* readLaterMessage(messageId);
+
+    if (Option.isNone(found)) return Option.none();
+    const { text, itemId, agentId, chatId } = found.value;
+    const body = bodyWords(text);
+
+    if (itemId !== null) {
+      return Option.map(yield* readInboxItemHome(userId, itemId), (home) =>
+        reminderNotification(id, body, home.taskId ?? home.agentId, { itemId, messageId }),
+      );
+    }
+
+    if (agentId === null || chatId === null) return Option.none();
+
+    return Option.map(yield* readVisibleAgent(userId, agentId), (agent) =>
+      reminderNotification(id, body, agent.taskId ?? agent.id, { agentId, chatId }),
+    );
+  });
+
+const REMINDER_OF: Record<LaterSubjectKind, ReminderOf> = {
+  [LATER_SUBJECT.MESSAGE]: messageReminder,
+};
+
+function sendReminder(userId: string, devices: readonly PushDevice[], item: LaterItem) {
+  return Effect.gen(function* () {
+    const compose = yield* REMINDER_OF[item.subjectKind](userId, item);
+
+    if (Option.isNone(compose)) return;
+    yield* sendToDevices(userId, devices, compose.value);
+  }).pipe(
+    Effect.catch((failure) =>
+      Effect.logWarning(`a reminder push was not sent: ${failureKind(failure)}`),
+    ),
+  );
+}
+
+export const laterReminderDueCheck: DueCheckHandler = {
+  handle: (userId) =>
+    Effect.gen(function* () {
+      const devices = (yield* listPushDevices(userId)).filter(
+        (device) => device.notify !== PUSH_NOTIFY.NEVER,
+      );
+
+      const always = devices.filter((device) => device.notify === PUSH_NOTIFY.ALWAYS);
+
+      const present = devices.some((device) => device.notify === PUSH_NOTIFY.AWAY)
+        ? yield* presentUntil(userId, yield* Clock.currentTimeMillis)
+        : Option.none<number>();
+
+      if (Option.isSome(present) && always.length === 0) return dueCheckMoved(present.value);
+      const taken = yield* takeDueLaterItems(userId);
+
+      yield* Effect.forEach(
+        taken.items,
+        (item) => sendReminder(userId, Option.isSome(present) ? always : devices, item),
+        { concurrency: LATER_REMINDER_SENDS.CONCURRENCY, discard: true },
+      );
+
+      const next = yield* nextLaterReminder(userId);
+
+      if (next !== null) return dueCheckMoved(next.getTime());
+
+      return taken.items.length === 0 ? DUE_CHECK_SETTLED : DUE_CHECK_ACTED;
+    }),
+  overdue: (now, graceMs, limit) =>
+    Effect.map(readOverdueLaterReminders(new Date(now - graceMs), limit), (reminders) =>
+      reminders.map(({ userId, dueAt }) => ({ id: userId, dueAt: dueAt.getTime() })),
     ),
 };
 

@@ -4,8 +4,10 @@ import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { CURRENT_TXID, TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { LATER_SUBJECT } from "../later-vocabulary.js";
+import { inboxMessage } from "../schemas/inbox-message.js";
 import { laterItem } from "../schemas/later-item.js";
 import { InstantColumnSchema } from "./columns.js";
+import { armDueCheck, DUE_CHECK_KIND, transactionArmingDueChecks } from "./due-checks.js";
 
 type LaterItemsEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -30,6 +32,20 @@ export interface LaterItemPut {
   readonly id: string;
   readonly txid: string;
 }
+
+export interface OverdueLaterReminder {
+  readonly userId: string;
+  readonly dueAt: Date;
+}
+
+const LaterMessageSchema = Schema.Struct({
+  text: Schema.String,
+  itemId: Schema.NullOr(Schema.String),
+  agentId: Schema.NullOr(Schema.String),
+  chatId: Schema.NullOr(Schema.String),
+});
+
+export type LaterMessage = typeof LaterMessageSchema.Type;
 
 export interface LaterItemsTaken {
   readonly items: readonly LaterItem[];
@@ -162,16 +178,68 @@ const findNextReminder = SqlSchema.findOneOption({
     ),
 });
 
+const findOverdueReminders = SqlSchema.findAll({
+  Request: Schema.Struct({ before: Schema.Date, limit: Schema.Number }),
+  Result: Schema.Struct({ userId: Schema.String, dueAt: InstantColumnSchema }),
+  execute: ({ before, limit }) =>
+    Database.use((db) =>
+      db
+        .select({ userId: laterItem.userId, dueAt: min(laterItem.remindAt) })
+        .from(laterItem)
+        .where(and(PENDING, lte(laterItem.remindAt, before)))
+        .groupBy(laterItem.userId)
+        .orderBy(asc(min(laterItem.remindAt)))
+        .limit(limit),
+    ),
+});
+
+const findMessage = SqlSchema.findOneOption({
+  Request: Schema.Struct({ messageId: Schema.String }),
+  Result: LaterMessageSchema,
+  execute: ({ messageId }) =>
+    Database.use((db) =>
+      db
+        .select({
+          text: inboxMessage.text,
+          itemId: inboxMessage.itemId,
+          agentId: inboxMessage.agentId,
+          chatId: inboxMessage.chatId,
+        })
+        .from(inboxMessage)
+        .where(eq(inboxMessage.id, messageId)),
+    ),
+});
+
 const txidOf = (rows: ReadonlyArray<{ readonly txid: string }>) => rows[0]?.txid;
+
+const nextReminderOf = (userId: string): LaterItemsEffect<Date | null> =>
+  Effect.map(findNextReminder({ userId }), (row) =>
+    Option.match(row, { onNone: () => null, onSome: ({ remindAt }) => remindAt }),
+  );
+
+function armingNextReminder<A>(userId: string, write: LaterItemsEffect<A>): LaterItemsEffect<A> {
+  return transactionArmingDueChecks(
+    Effect.tap(write, () =>
+      Effect.flatMap(nextReminderOf(userId), (next) =>
+        next === null
+          ? Effect.void
+          : armDueCheck({ kind: DUE_CHECK_KIND.LATER_REMINDER, id: userId, dueAt: next.getTime() }),
+      ),
+    ),
+  );
+}
 
 export function putLaterItem(
   userId: string,
   subject: LaterSubject,
   remindAt: Date | null,
 ): LaterItemsEffect<LaterItemPut> {
-  return Effect.flatMap(DateTime.nowAsDate, (now) =>
-    upsertMessageItem({ userId, messageId: subject.messageId, remindAt, now }).pipe(
-      Effect.catchTag("NoSuchElementError", Effect.die),
+  return armingNextReminder(
+    userId,
+    Effect.flatMap(DateTime.nowAsDate, (now) =>
+      upsertMessageItem({ userId, messageId: subject.messageId, remindAt, now }).pipe(
+        Effect.catchTag("NoSuchElementError", Effect.die),
+      ),
     ),
   );
 }
@@ -181,7 +249,7 @@ export function remindLaterItem(
   id: string,
   remindAt: Date | null,
 ): LaterItemsEffect<string | undefined> {
-  return Effect.map(updateRemindAt({ userId, id, remindAt }), txidOf);
+  return armingNextReminder(userId, Effect.map(updateRemindAt({ userId, id, remindAt }), txidOf));
 }
 
 export function completeLaterItem(
@@ -197,7 +265,10 @@ export function uncompleteLaterItem(
   userId: string,
   id: string,
 ): LaterItemsEffect<string | undefined> {
-  return Effect.map(updateCompletedAt({ userId, id, completedAt: null }), txidOf);
+  return armingNextReminder(
+    userId,
+    Effect.map(updateCompletedAt({ userId, id, completedAt: null }), txidOf),
+  );
 }
 
 export function removeLaterItem(userId: string, id: string): LaterItemsEffect<string | undefined> {
@@ -218,7 +289,16 @@ export function takeDueLaterItems(userId: string): LaterItemsEffect<LaterItemsTa
 }
 
 export function nextLaterReminder(userId: string): LaterItemsEffect<Date | null> {
-  return Effect.map(findNextReminder({ userId }), (row) =>
-    Option.match(row, { onNone: () => null, onSome: ({ remindAt }) => remindAt }),
-  );
+  return nextReminderOf(userId);
+}
+
+export function readOverdueLaterReminders(
+  before: Date,
+  limit: number,
+): LaterItemsEffect<readonly OverdueLaterReminder[]> {
+  return findOverdueReminders({ before, limit });
+}
+
+export function readLaterMessage(messageId: string): LaterItemsEffect<Option.Option<LaterMessage>> {
+  return findMessage({ messageId });
 }
