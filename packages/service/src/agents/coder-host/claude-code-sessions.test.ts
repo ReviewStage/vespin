@@ -58,6 +58,7 @@ import { SANDBOX_REQUEST_KIND } from "@repo/features/sandbox-request-wire";
 import { RUN_STATUS } from "@repo/features/turn-run";
 import {
   SANDBOX_LEASE_TTL,
+  SANDBOX_STATUS,
   Sandbox,
   type SandboxCreate,
   type SandboxGetOrCreate,
@@ -534,19 +535,26 @@ const snapshotsSlowly = (reached: Deferred.Deferred<void>) =>
     })),
   );
 
-const openedIdle = Effect.gen(function* () {
-  const api = runnerSandboxApi();
-  const { userId, agent } = yield* openAgent;
-  const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(Effect.provide(services(api)));
-  const opened = yield* deliveredOpen(sessions, yield* writtenLine(agent, "Fix the invitations."));
+const openedIdleOn = (plan?: Parameters<typeof runnerSandboxApi>[0]) =>
+  Effect.gen(function* () {
+    const api = runnerSandboxApi(plan);
+    const { userId, agent } = yield* openAgent;
+    const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(Effect.provide(services(api)));
 
-  assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
-  yield* runnerTook(agent.id);
-  const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
-  yield* settleRunnerLostTurns(writer, agent.conversationId, yield* Clock.currentTimeMillis);
+    const opened = yield* deliveredOpen(
+      sessions,
+      yield* writtenLine(agent, "Fix the invitations."),
+    );
 
-  return { api, agent, sessionId: opened.sessionId };
-});
+    assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+    yield* runnerTook(agent.id);
+    const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+    yield* settleRunnerLostTurns(writer, agent.conversationId, yield* Clock.currentTimeMillis);
+
+    return { api, agent, sessionId: opened.sessionId };
+  });
+
+const openedIdle = openedIdleOn();
 
 const REFUSED_LEASE = "refused_runner_lease";
 
@@ -2277,6 +2285,49 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       assert.equal(api.memory.state.snapshots.length, 0);
       assert.ok(api.sandboxes.some((each) => !each.deleted));
     }),
+  );
+
+  it.effect(
+    "a chat beat that lands while the end-of-turn snapshot runs leaves the recorded sandbox up and releases the snapshot it took",
+    () =>
+      Effect.gen(function* () {
+        const { api, agent, sessionId } = yield* openedIdleOn({
+          snapshotLeaves: SANDBOX_STATUS.RUNNING,
+        });
+
+        const reached = yield* Deferred.make<void>();
+        const after = keptAfterResponse();
+        const provided = Layer.merge(api.layer, after.layer);
+        const beat = { kind: AGENT_SANDBOX_BEAT_KIND.CHAT, holder: "panel" };
+
+        const putAway = yield* sandboxStoppedIfUnheld({
+          userId: agent.userId,
+          agentId: agent.id,
+          sessionId,
+        }).pipe(
+          Effect.provide(snapshotsSlowly(reached)),
+          Effect.provide(provided),
+          Effect.forkChild,
+        );
+
+        yield* Deferred.await(reached);
+        yield* withRecordedSandbox(sessionId, (name) => recordedSandboxBeat(name, beat)).pipe(
+          Effect.andThen(after.run),
+          Effect.provide(provided),
+        );
+        yield* TestClock.adjust(Duration.sum(SLOW_SNAPSHOT, Duration.seconds(1)));
+
+        const stopped = yield* Fiber.join(putAway);
+
+        const recorded = yield* withRecordedSandbox(sessionId, (name) => Effect.succeed(name)).pipe(
+          Effect.provide(provided),
+        );
+
+        assert.equal(stopped, false);
+        assert.equal(api.memory.state.snapshots.length, 1);
+        assert.deepEqual([...api.memory.state.goneSnapshots], [api.memory.state.snapshots[0]?.id]);
+        assert.ok(api.sandboxes.some((each) => each.name === recorded && !each.deleted));
+      }),
   );
 
   it.effect(
