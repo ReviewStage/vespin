@@ -1,7 +1,7 @@
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
-import { inboxItemOfRow } from "@repo/features/inbox-digest";
+import { inboxItemOfRow, inboxRowOf } from "@repo/features/inbox-digest";
 import { inboxInOrder } from "@repo/features/inbox-live";
-import type { InboxItem } from "@repo/features/inbox-wire";
+import { type InboxItem, type InboxMessage, inboxThreadOrder } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { AppInboxItems, AppState } from "@repo/host/app-state";
 import { selectInboxReader } from "@repo/host/app-state-reads";
@@ -97,6 +97,16 @@ export function useInboxItems(reach: InboxItemsReach): HeldRead<AppInboxItems> {
   return lean ? kept : fed;
 }
 
+function withDigestTail(
+  thread: readonly InboxMessage[],
+  tail: readonly InboxMessage[],
+): readonly InboxMessage[] {
+  const kept = new Set(thread.map((message) => message.id));
+  const lacking = tail.filter((message) => !kept.has(message.id));
+
+  return lacking.length === 0 ? thread : [...thread, ...lacking].toSorted(inboxThreadOrder);
+}
+
 export function useKeptThread(item: InboxItem | undefined): InboxItem | undefined {
   const { data: stored } = useQuery({ ...appStateQuery, select: selectInboxStored });
   const lacking = stored === true && item?.thread === undefined ? item?.id : undefined;
@@ -107,7 +117,7 @@ export function useKeptThread(item: InboxItem | undefined): InboxItem | undefine
     () =>
       item === undefined || lacking === undefined || rows === undefined
         ? item
-        : { ...item, thread: threadOfRows(rows) },
+        : { ...item, thread: withDigestTail(threadOfRows(rows), inboxRowOf(item).digest.tail) },
     [item, lacking, rows],
   );
 }

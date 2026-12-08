@@ -148,18 +148,29 @@ test("a session that keeps the Inbox on the device lists the account's kept thre
   );
 });
 
-test("a kept thread's card draws its messages from the thread's kept message rows, in thread order", async () => {
+const ASKED = TASK_ITEM.thread?.[0] ?? assert.fail("the asking message");
+
+const REPLY = {
+  id: "f1b2c3d4-0000-4000-8000-000000000009",
+  author: INBOX_MESSAGE_AUTHOR.MEMBER,
+  member: { userId: ACCOUNT.id, name: ACCOUNT.name },
+  text: "Retry once.",
+  createdAt: 3_000,
+};
+
+test.each([
+  {
+    on: "its kept message rows, in thread order",
+    rows: [REPLY, ASKED],
+    digested: [ASKED],
+  },
+  {
+    on: "its digest's newest messages while its kept rows have yet to hold them, once",
+    rows: [ASKED],
+    digested: [ASKED, REPLY],
+  },
+])("a kept thread's card draws its messages from $on", async ({ rows, digested }) => {
   fakeActPort({ [ACT_KIND.POOL_ROWS_FOLLOW]: () => heldUntilClosed(() => undefined) });
-
-  const reply = {
-    id: "f1b2c3d4-0000-4000-8000-000000000009",
-    author: INBOX_MESSAGE_AUTHOR.MEMBER,
-    member: { userId: ACCOUNT.id, name: ACCOUNT.name },
-    text: "Retry once.",
-    createdAt: 3_000,
-  };
-
-  const asked = TASK_ITEM.thread?.[0] ?? assert.fail("the asking message");
 
   writeAppState({
     ...signedInAs(ACCOUNT),
@@ -167,18 +178,13 @@ test("a kept thread's card draws its messages from the thread's kept message row
     [LIVE_READ.POOL_ROWS]: {
       [POOL_KIND.INBOX_MESSAGE]: {
         [POOL_INDEX.THREAD]: {
-          [TASK_ITEM.id]: {
-            rows: [
-              { ...reply, threadId: TASK_ITEM.id },
-              { ...asked, threadId: TASK_ITEM.id },
-            ],
-          },
+          [TASK_ITEM.id]: { rows: rows.map((message) => ({ ...message, threadId: TASK_ITEM.id })) },
         },
       },
     },
   });
 
-  const kept = inboxItemOfRow(inboxRowOf(TASK_ITEM));
+  const kept = inboxItemOfRow(inboxRowOf({ ...TASK_ITEM, thread: digested }));
   const drawn: (InboxItem | undefined)[] = [];
 
   function Card(): null {
