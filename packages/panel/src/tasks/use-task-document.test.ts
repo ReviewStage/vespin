@@ -102,7 +102,7 @@ test.each([
   },
 );
 
-const READING_DOCUMENT: TaskDocument = { read: {}, local: false, applied: true };
+const READING_DOCUMENT: TaskDocument = { read: {}, local: false, from: undefined, applied: true };
 
 const KEPT_DOCUMENT: TaskDocument = {
   read: { rows: { task: described(KEPT, 2) } },
@@ -113,12 +113,17 @@ const KEPT_DOCUMENT: TaskDocument = {
 
 const ANSWERED_DOCUMENT: TaskDocument = {
   read: { rows: { task: described(ANSWERED, 3) } },
-  local: false,
+  local: true,
   from: FIRST_DRAW.LIVE,
   applied: true,
 };
 
-const FAILED_DOCUMENT: TaskDocument = { read: { failed: true }, local: false, applied: true };
+const FAILED_DOCUMENT: TaskDocument = {
+  read: { failed: true },
+  local: false,
+  from: undefined,
+  applied: true,
+};
 
 function Opening({ onScreen, document }: { onScreen: boolean; document: TaskDocument }): null {
   useTaskOpenSpan(DOCUMENT_TASK.id, onScreen, document);

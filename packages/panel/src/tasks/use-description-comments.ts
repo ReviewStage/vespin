@@ -17,7 +17,7 @@ import {
   type TasksCommentAnswer,
 } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
-import { HELD_STANDING } from "@repo/host/held-read";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { POOL_INDEX, POOL_KIND, type PoolKindRows } from "@repo/host/pool-rows";
 import { windowRows } from "@repo/host/read-window";
 import { STATUS_TONE } from "@repo/ui";
@@ -86,14 +86,16 @@ function useDrawnComments(subject: CommentSubject | undefined): DrawnComments {
   const kept = usePoolRows(POOL_KIND.COMMENT_THREAD, POOL_INDEX.TASK, described);
   const keptRows = windowRows(kept);
   const stored = useMemo(() => storedThreads(keptRows, described), [keptRows, described]);
-  const rows = read.data;
   const { isSuccess, isError } = read;
   const { standing } = held;
+  const heldRows = heldValue(held);
+  const rows = read.data ?? (described === undefined ? undefined : heldRows);
   const heldLive = standing === HELD_STANDING.LIVE;
-  const pending = rows === undefined && !isError && standing === HELD_STANDING.NEVER;
+  const heldKept = standing === HELD_STANDING.KEPT;
+  const refused = isError || standing === HELD_STANDING.NEVER_FAILED;
 
   return useMemo(() => {
-    if (pending && stored !== undefined) {
+    if (rows === undefined && !refused && stored !== undefined) {
       return {
         threads: stored,
         read: true,
@@ -104,10 +106,11 @@ function useDrawnComments(subject: CommentSubject | undefined): DrawnComments {
       };
     }
 
-    const from = !isSuccess ? undefined : heldLive ? FIRST_DRAW.LIVE : FIRST_DRAW.KEPT;
+    const drawn = isSuccess || rows !== undefined;
+    const from = !drawn ? undefined : heldKept ? FIRST_DRAW.KEPT : FIRST_DRAW.LIVE;
 
-    return { threads: rows, read: isSuccess, failed: isError, local: heldLive, from, applied };
-  }, [pending, rows, stored, isSuccess, isError, heldLive, applied]);
+    return { threads: rows, read: drawn, failed: isError, local: heldLive, from, applied };
+  }, [rows, refused, stored, isSuccess, isError, heldLive, heldKept, applied]);
 }
 
 function useCommentsOpenSpan(

@@ -32,7 +32,7 @@ type DocumentDraw = (typeof DOCUMENT_DRAW)[keyof typeof DOCUMENT_DRAW];
 export interface TaskDocument {
   readonly read: HeldDocumentRead;
   readonly local: boolean;
-  readonly from?: FirstDraw | undefined;
+  readonly from: FirstDraw | undefined;
   readonly applied: boolean;
 }
 
@@ -43,7 +43,9 @@ function drawnDocument(
   stored: Task | undefined,
   applied: boolean,
 ): TaskDocument {
-  if (held !== undefined && "gone" in held) return { read: { rows: held }, local: false, applied };
+  if (held !== undefined && "gone" in held) {
+    return { read: { rows: held }, local: false, from: undefined, applied };
+  }
 
   const fromDevice =
     stored !== undefined && (held === undefined || stored.updatedAt > held.task.updatedAt);
