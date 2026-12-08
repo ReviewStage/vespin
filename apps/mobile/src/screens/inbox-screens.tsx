@@ -61,6 +61,7 @@ import {
 import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
 import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
 import { threadActivity } from "@repo/features/ios-system-activity";
+import type { LaterThread } from "@repo/features/later-model";
 import { LATER_SUBJECT } from "@repo/features/later-wire";
 import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
 import { inboxNoteSaid, managerAskMessage } from "@repo/features/manager-chat-ask";
@@ -268,7 +269,7 @@ type InboxRowActs = {
   readonly readerId: string | undefined;
   readonly pictureOf: PictureOf;
   readonly onMark: (item: ListedRow, unread: boolean) => void;
-  readonly remindMenu: (item: InboxFields) => RowSubmenu;
+  readonly laterMenu: (item: LaterThread) => RowSubmenu;
   readonly onResolve: (item: InboxFields) => void;
 };
 
@@ -320,7 +321,7 @@ function InboxRowView({
   readerId,
   pictureOf,
   onMark,
-  remindMenu,
+  laterMenu,
   onResolve,
 }: InboxRowActs & InboxRowThread) {
   const unread = isUnread(item);
@@ -398,7 +399,7 @@ function InboxRowView({
         : { name: waitsOn.name, id: waitsOn.userId, picture: pictureOf(waitsOn.userId) },
     at: item.updatedAt,
     due: item.remindAt,
-    trailingActions: [...resolve, remindMenu(item)],
+    trailingActions: [...resolve, laterMenu(item)],
     leadingActions: [mark],
     link,
     menu: [
@@ -410,7 +411,7 @@ function InboxRowView({
           onPress: () => keeping.copyWords(link),
         },
       ],
-      [mark, remindMenu(item), ...resolve],
+      [mark, laterMenu(item), ...resolve],
     ],
     preview: threadPreview({
       title,
@@ -769,7 +770,7 @@ function ThreadDetail({
 
   const doors = {
     onMark: (unread: boolean) => inboxActs.mark(inboxRowOf(item), unread),
-    remind: later.threadMenu(item),
+    later: later.threadMenu(item),
     onCopyLink: () =>
       keeping.copyWords(
         linkOf(
@@ -1400,7 +1401,6 @@ function InboxOwnRoot() {
   return (
     <>
       <InboxLayouts held={held} />
-      {held.remind.sheet}
       {held.later.sheet}
     </>
   );
@@ -1491,7 +1491,6 @@ export function AgentInboxList({
   return (
     <>
       <AgentFeedStack held={held} agentId={id} views={views} />
-      {held.remind.sheet}
       {held.later.sheet}
     </>
   );
@@ -1511,7 +1510,6 @@ export function InboxHeldProvider({ children }: { readonly children: ReactNode }
   return (
     <InboxHeldContext value={held}>
       {children}
-      {held.remind.sheet}
       {held.later.sheet}
     </InboxHeldContext>
   );

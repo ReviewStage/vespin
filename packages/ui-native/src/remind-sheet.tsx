@@ -21,7 +21,7 @@ import {
   scrollContentBackground,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
-import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
+import { LATER_WORDS } from "@repo/features/later-words";
 import { useEffect, useState } from "react";
 import { useColors } from "./tokens/colors.js";
 
@@ -63,7 +63,7 @@ export function RemindPickSheet({ presented, pick, onPick, onDismiss }: RemindPi
                 modifiers={[
                   scrollContentBackground("hidden"),
                   background(colors.GROUPED),
-                  navigationTitle(REMIND_WORDS.REMIND_ME),
+                  navigationTitle(LATER_WORDS.LATER),
                   navigationBarTitleDisplayMode("inline"),
                 ]}
               >
