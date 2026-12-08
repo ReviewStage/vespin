@@ -4114,6 +4114,7 @@ it.layer(getTestDB())("the messages read", (it) => {
         const privateRoot = yield* sayInChat(eli, elis.id, "My review notes", null);
         const privateReply = yield* sayInChat(eli, elis.id, "Draft one", privateRoot);
         const db = yield* Database;
+
         const privateIds = yield* db
           .select({ id: inboxMessage.id })
           .from(inboxMessage)
