@@ -121,10 +121,9 @@ const WHOLE_HELD_PLATFORM = Layer.mergeAll(
     collections: {
       open: async (file) =>
         keptCollectionsOver(
-          await keptSqliteStore(
-            heldWhole(nodeSqlitePrimitives(file)),
-            DESKTOP_COLLECTIONS_BUDGET_BYTES,
-          ),
+          await keptSqliteStore(heldWhole(nodeSqlitePrimitives(file)), {
+            budgetBytes: DESKTOP_COLLECTIONS_BUDGET_BYTES,
+          }),
         ),
       kept: SWITCHED_KINDS,
     },

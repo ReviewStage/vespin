@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { inboxItemOfRow, inboxRowOf } from "./inbox-digest.js";
+import { inboxAskingThread, inboxItemOfRow, inboxRowOf } from "./inbox-digest.js";
+import { EMPTY_INBOX_DRAFT, inboxThreadSend } from "./inbox-draft.js";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -72,6 +73,14 @@ const ANSWERED: ChatThreadAsk<{ readonly key: string }> = {
   resolves: [],
 };
 
+const REPLY = "f2b8d415";
+
+const LAID_UNDER_KEY: ChatThreadAsk<{ readonly key: string }> = {
+  item: { key: ASK_ROW },
+  thread: [ASK, { ...SAID, id: REPLY, answers: ANSWERS }],
+  resolves: [],
+};
+
 const RESOLVED: ChatThreadAsk<{ readonly key: string }> = {
   item: { key: ASK_ROW },
   thread: [ASK, SAID],
@@ -87,6 +96,16 @@ describe("a member's chat row on a Manager's ask", () => {
       drawn: { kind: CHAT_THREAD_LINE.CHAT, askThread: ANSWERED.thread, resolve: undefined },
     },
     {
+      said: "an answer the Inbox still lays under its client key",
+      asks: LAID_UNDER_KEY,
+      row: { inboxMessageId: SAID.id, answers: ANSWERS },
+      drawn: {
+        kind: CHAT_THREAD_LINE.CHAT,
+        askThread: LAID_UNDER_KEY.thread,
+        resolve: undefined,
+      },
+    },
+    {
       said: "a resolve's note",
       asks: RESOLVED,
       row: { inboxMessageId: SAID.id },
@@ -95,7 +114,7 @@ describe("a member's chat row on a Manager's ask", () => {
   ])(
     "draws $said once, as the member's chat row, with no Inbox line beside it",
     ({ asks, row, drawn }) => {
-      const reply = chatRow("f2b8d415", {
+      const reply = chatRow(REPLY, {
         ...row,
         authorKind: MANAGER_CHAT_AUTHOR.PERSON,
         authorUserId: ADA.userId,
@@ -226,7 +245,7 @@ describe("an agent's withdraw of its ask in a Manager's chat", () => {
   });
 });
 
-it("a Manager's open question kept on the device as its digest alone still offers its answer controls", () => {
+it("a Manager's open question kept on the device as its digest alone still offers its answer controls, and sends a choice as its answer", () => {
   const asked: InboxMessage = {
     ...ASK,
     ask: {
@@ -254,5 +273,14 @@ it("a Manager's open question kept on the device as its digest alone still offer
 
   const ask = chatAskOf(kept, ADA.userId);
 
-  expect({ kind: ask?.kind, ask: ask?.ask }).toEqual({ kind: CHAT_ASK.READER, ask: asked.ask });
+  const sent = inboxThreadSend(inboxAskingThread(kept), {
+    ...EMPTY_INBOX_DRAFT,
+    choices: ["Merge now"],
+  });
+
+  expect({ kind: ask?.kind, ask: ask?.ask, answers: sent?.answers }).toEqual({
+    kind: CHAT_ASK.READER,
+    ask: asked.ask,
+    answers: { ask: asked.id, reply: INBOX_REPLY.CHOSE, choices: ["Merge now"] },
+  });
 });

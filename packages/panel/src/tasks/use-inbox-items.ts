@@ -1,5 +1,5 @@
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
-import { inboxItemOfRow } from "@repo/features/inbox-digest";
+import { inboxItemOfRow, inboxRowOf, inboxThreadOfRow } from "@repo/features/inbox-digest";
 import { inboxInOrder } from "@repo/features/inbox-live";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
@@ -105,9 +105,15 @@ export function useKeptThread(item: InboxItem | undefined): InboxItem | undefine
 
   return useMemo(
     () =>
-      item === undefined || lacking === undefined || rows === undefined
+      item === undefined || lacking === undefined
         ? item
-        : { ...item, thread: threadOfRows(rows) },
+        : {
+            ...item,
+            thread: inboxThreadOfRow(
+              inboxRowOf(item).digest,
+              rows === undefined ? undefined : threadOfRows(rows),
+            ),
+          },
     [item, lacking, rows],
   );
 }

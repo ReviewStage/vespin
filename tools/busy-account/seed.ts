@@ -896,10 +896,9 @@ const openedCollections = (file: string, timed: Timings, place: Place) =>
     Effect.promise(async () =>
       keptCollectionsOver(
         place === PLACE.HERE
-          ? await keptSqliteStore(
-              nodeSqlitePrimitives(file, timedInto(timed)),
-              DESKTOP_COLLECTIONS_BUDGET_BYTES,
-            )
+          ? await keptSqliteStore(nodeSqlitePrimitives(file, timedInto(timed)), {
+              budgetBytes: DESKTOP_COLLECTIONS_BUDGET_BYTES,
+            })
           : await portedKeptStore(threadSpawn, file, DESKTOP_COLLECTIONS_BUDGET_BYTES),
       ),
     ),

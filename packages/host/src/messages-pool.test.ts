@@ -592,17 +592,21 @@ function chatDrawn(
       );
 
     const answers = yield* Queue.unbounded<AgentChatSendAnswerView>();
+    const messaged = yield* Queue.unbounded<AgentInboxMessagedView>();
+    const asks = yield* Queue.unbounded<AgentInboxMessageParams>();
 
     const writes = messageWrites({
       pool: follow.pool,
       on: () => true,
       send: () => Queue.take(answers),
       sendOnce: () => Queue.take(answers),
+      messageOnce: (params) => Effect.andThen(Queue.offer(asks, params), Queue.take(messaged)),
+      messageBeside: () => [],
       sender: () => ({ userId: "member-a", name: "A member" }),
       now: () => 100,
     });
 
-    return { frames, until, answers, writes };
+    return { frames, until, answers, messaged, asks, writes };
   });
 }
 
@@ -871,19 +875,12 @@ it.effect(
       yield* follow.answered({ rows: [asked], next: "10" });
       yield* thread.until((rows) => rows.length === 1);
 
-      const answered = yield* Queue.unbounded<AgentInboxMessagedView>();
-      const asks = yield* Queue.unbounded<AgentInboxMessageParams>();
-
       const answer = thread.writes.messaged(
         declaredWrite(follow.pool, {
           kind: MESSAGE,
           keys: () => [],
           change: () => () => ({}),
-          send: (params: AgentInboxMessageParams) =>
-            Effect.andThen(
-              Queue.offer(asks, params),
-              Effect.map(Queue.take(answered), (taken) => ({ answer: taken, txid: undefined })),
-            ),
+          send: () => Effect.die("an Inbox message without files is sent on the queued path"),
         }),
       );
 
@@ -902,7 +899,7 @@ it.effect(
           ["ask", "item-a", undefined],
         ],
       );
-      assert.equal("id" in (yield* Queue.take(asks)), false);
+      assert.equal("id" in (yield* Queue.take(thread.asks)), false);
       yield* follow.close;
     }),
 );
