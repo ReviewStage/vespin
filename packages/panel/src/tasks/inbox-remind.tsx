@@ -329,7 +329,11 @@ export function useInboxReminding({
       const row = rowOf(item.id) ?? (onAt === undefined ? undefined : (room.current ?? undefined));
 
       if (row === undefined || onRemind === undefined) return;
-      pick(row, onAt ?? ((at) => onRemind(item, at)), item.remindAt);
+      pick(
+        row,
+        onAt ?? ((at) => onRemind(item, at)),
+        onAt === undefined ? item.remindAt : undefined,
+      );
     },
     [rowOf, room, onRemind, pick],
   );
