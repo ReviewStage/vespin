@@ -34,11 +34,12 @@ function drawnFrom(standing: HeldStanding, kept: boolean) {
 export function usePersonOpenSpan(person: PersonDrawn): void {
   const { userId, shown, named, listed, missing, listFailed, standing, kept, rows } = person;
   const drawn = named && listed;
+  const neverStood = standing === HELD_STANDING.NEVER_FAILED && !kept;
   const applied = useQuery({ ...appStateQuery, select: SELECT_TASKS_APPLIED }).data === true;
   const opening = useRef<SurfaceOpening | undefined>(undefined);
   const settledFor = useRef<string | undefined>(undefined);
-  const drawnNow = useRef({ drawn, applied });
-  drawnNow.current = { drawn, applied };
+  const drawnNow = useRef({ drawn, applied, first: drawnFrom(standing, kept) });
+  drawnNow.current = { drawn, applied, first: drawnFrom(standing, kept) };
 
   useEffect(() => {
     if (!shown || settledFor.current === userId) return;
@@ -51,7 +52,7 @@ export function usePersonOpenSpan(person: PersonDrawn): void {
         kind: SURFACE_KIND.PERSON,
         switched: now.applied,
         heldSome: now.drawn,
-        heldNewest: now.drawn,
+        heldNewest: now.drawn && now.first !== FIRST_DRAW.KEPT,
         placeholder: now.drawn ? SURFACE_PLACEHOLDER.NONE : SURFACE_PLACEHOLDER.SKELETON,
       },
       userId,
@@ -67,7 +68,7 @@ export function usePersonOpenSpan(person: PersonDrawn): void {
 
     if (begun === undefined) return;
 
-    if (missing || (!listed && listFailed)) {
+    if (missing || neverStood || (!listed && listFailed)) {
       opening.current = undefined;
 
       return;
@@ -80,5 +81,17 @@ export function usePersonOpenSpan(person: PersonDrawn): void {
       rows,
       drawnFrom(standing, kept),
     );
-  }, [userId, shown, drawn, listed, missing, listFailed, standing, kept, rows, applied]);
+  }, [
+    userId,
+    shown,
+    drawn,
+    listed,
+    missing,
+    neverStood,
+    listFailed,
+    standing,
+    kept,
+    rows,
+    applied,
+  ]);
 }

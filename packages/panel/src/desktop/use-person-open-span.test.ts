@@ -125,6 +125,19 @@ test.each([
     attributes: { source: SURFACE_SOURCE.LOCAL, placeholder: SURFACE_PLACEHOLDER.SKELETON },
   },
   {
+    first: "the kept list it was laying when its read failed",
+    steps: [
+      page(DANA),
+      { ...page(DANA, HELD_STANDING.NEVER_FAILED, 4), kept: true, listFailed: true },
+    ],
+    attributes: { source: SURFACE_SOURCE.LOCAL, placeholder: SURFACE_PLACEHOLDER.SKELETON },
+  },
+  {
+    first: "rows held for other reads when it opens",
+    steps: [page(DANA, NEVER, 4)],
+    attributes: { source: SURFACE_SOURCE.MIXED, placeholder: SURFACE_PLACEHOLDER.NONE },
+  },
+  {
     first: "rows held for other reads while its list still reads",
     steps: [page(DANA), page(DANA, NEVER, 4)],
     attributes: { source: SURFACE_SOURCE.MIXED, placeholder: SURFACE_PLACEHOLDER.SKELETON },
@@ -170,6 +183,10 @@ test.each([
       { ...page(DANA, HELD_STANDING.NEVER_FAILED), listFailed: true },
       page(DANA, LIVE, 3),
     ],
+  },
+  {
+    when: "its list fails as rows held for other reads draw",
+    steps: [page(DANA), { ...page(DANA, HELD_STANDING.NEVER_FAILED, 3), listFailed: true }],
   },
   {
     when: "its person cannot be read",
