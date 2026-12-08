@@ -108,16 +108,24 @@ function ownLine(
   return `${yours} You work for the members of this workspace: each line a member sends you opens on \`${senderLabel("<their mention>")}\`, naming who sent it, so act for whoever asked. Your starter set you up, and your tools act as them: userId \`${developer.userId}\`${mention}, as \`startedBy\`, \`to\`, and \`assignee\` take a member.`;
 }
 
+function trailerLines(coAuthors: readonly string[]): string {
+  const quoted = coAuthors.map((each) => `\`${each}\``);
+
+  return quoted.length === 1 ? quoted.join("") : `these lines, one each: ${quoted.join(", ")}`;
+}
+
 function authorshipLine(authorship: CommitAuthorship | undefined): string {
   const whose =
     authorship?.by === COMMIT_BY.DEVELOPER
-      ? "the developer's GitHub account"
+      ? "the GitHub account of the member who asked for this work"
       : `the ${PRODUCT_NAME} GitHub App's bot`;
 
+  const coAuthors = authorship?.coAuthors ?? [];
+
   const trailer =
-    authorship?.coAuthor === undefined
+    coAuthors.length === 0
       ? "Add no `Co-authored-by` trailer."
-      : `End every commit message with a blank line and \`${authorship.coAuthor}\`.`;
+      : `End every commit message with a blank line and ${trailerLines(coAuthors)}.`;
 
   return `Your git identity is set to ${whose}; leave it alone. ${trailer}`;
 }
