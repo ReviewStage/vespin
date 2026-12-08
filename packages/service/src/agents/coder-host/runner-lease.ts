@@ -59,17 +59,34 @@ export const holdingRunner = <A, E, R>(
     }),
   );
 
+export const runnerLeaseIfFree = (agentId: string) =>
+  Effect.gen(function* () {
+    const holder = randomUUID();
+    const now = yield* Clock.currentTimeMillis;
+    const until = now + Duration.toMillis(CODER.RUNNER_LEASE.HOLD);
+    const claimed = yield* claimAgentRunnerLease(agentId, holder, new Date(now), new Date(until));
+
+    return claimed ? Option.some(holder) : Option.none<string>();
+  });
+
+export const holdingClaimedRunner = <A, E, R>(
+  agentId: string,
+  holder: string,
+  body: Effect.Effect<A, E, R>,
+) =>
+  Effect.uninterruptibleMask((restore) =>
+    restore(body).pipe(Effect.ensuring(released(agentId, holder))),
+  );
+
 export const holdingRunnerIfFree = <A, E, R>(agentId: string, body: Effect.Effect<A, E, R>) =>
   Effect.uninterruptibleMask((restore) =>
     Effect.gen(function* () {
-      const holder = randomUUID();
-      const now = yield* Clock.currentTimeMillis;
-      const until = now + Duration.toMillis(CODER.RUNNER_LEASE.HOLD);
+      const claimed = yield* runnerLeaseIfFree(agentId);
 
-      if (!(yield* claimAgentRunnerLease(agentId, holder, new Date(now), new Date(until)))) {
-        return Option.none<A>();
-      }
+      if (Option.isNone(claimed)) return Option.none<A>();
 
-      return Option.some(yield* restore(body).pipe(Effect.ensuring(released(agentId, holder))));
+      return Option.some(
+        yield* restore(body).pipe(Effect.ensuring(released(agentId, claimed.value))),
+      );
     }),
   );
