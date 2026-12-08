@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import assert from "node:assert/strict";
+import type { AgentInboxReadStateParams } from "@repo/features/agent-view";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { TaskSummary } from "@repo/features/task-wire";
 import type { TasksPinParams } from "@repo/features/tasks-view";
@@ -14,6 +15,7 @@ import {
   pressWrite,
   ROW_WRITE,
   type RowDoors,
+  type RowWrite,
   type TakeBackWrite,
   type TaskRows,
   UNDO_RAN,
@@ -165,4 +167,52 @@ test("once the account changes, an undo queued behind another sends nothing, and
   assert.equal(said, undefined);
   assert.equal(after, undefined);
   assert.deepEqual(window.sent, [{ taskId: TASK_ID, pinned: true }]);
+});
+
+test("⌘Z on a row no longer drawn reads it where it is kept and sends the undo while the row still holds what was pressed", async () => {
+  const ITEM_ID = "8c1d2e3f-4a5b-4c6d-9e7f-0a1b2c3d4e5f";
+  let drawn = new Map([[ITEM_ID, true]]);
+  const kept = new Map([[ITEM_ID, false]]);
+  const sent: AgentInboxReadStateParams[] = [];
+
+  const MARK = {
+    read: (rows, itemId) => {
+      const unread = rows.get(itemId);
+
+      return unread === undefined ? undefined : { unread };
+    },
+    readNow: (itemId) => {
+      const unread = kept.get(itemId);
+
+      return Promise.resolve(unread === undefined ? undefined : { unread });
+    },
+    holds: (now, wanted) => now.unread === wanted.unread,
+    kind: ACT_KIND.AGENTS_INBOX_READ_STATE,
+    send: (send, itemId, { unread }) => send({ itemId, unread }).then(() => ({ kept: true })),
+    unmasked: true,
+    surface: FAILURE_SURFACE.INBOX_MARK,
+  } satisfies RowWrite<
+    ReadonlyMap<string, boolean>,
+    { readonly unread: boolean },
+    typeof ACT_KIND.AGENTS_INBOX_READ_STATE
+  >;
+
+  const doors: RowDoors<ReadonlyMap<string, boolean>, typeof ACT_KIND.AGENTS_INBOX_READ_STATE> = {
+    rows: () => drawn,
+    send: (payload) => {
+      sent.push(payload);
+
+      return Promise.resolve({ id: payload.itemId, unread: payload.unread });
+    },
+  };
+
+  pressRows(MARK, doors, [{ id: ITEM_ID, after: { unread: false } }]).keep("Marked read");
+  drawn = new Map();
+
+  const undone = await undoLast();
+
+  assert.deepEqual(
+    { undone, sent },
+    { undone: UNDO_RAN.APPLIED, sent: [{ itemId: ITEM_ID, unread: true }] },
+  );
 });
