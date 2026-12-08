@@ -288,15 +288,19 @@ function followedOnce<Row extends object>(
 }
 
 function followedOf<Row extends PoolRow>(
-  read: (answered: (rows: readonly Row[]) => void) => Effect.Effect<void>,
+  read: (answered: (rows: readonly Row[], painted?: boolean) => void) => Effect.Effect<void>,
   answers: HeldAnswers<readonly PoolRow[]>,
 ): Effect.Effect<void> {
   let last: readonly Row[] | undefined;
+  let lastPainted = false;
 
-  const answered = (rows: readonly Row[]) => {
-    if (sameRows(last, rows)) return;
+  const answered = (rows: readonly Row[], painted = false) => {
+    if (painted === lastPainted && sameRows(last, rows)) return;
     last = rows;
-    answers.answered(rows);
+    lastPainted = painted;
+
+    if (painted) answers.painted(rows);
+    else answers.answered(rows);
   };
 
   const failed = (cause: Cause.Cause<unknown>) =>

@@ -32,10 +32,11 @@ function useRowsWindow<Row extends PoolRow>(
 
   if (rows !== undefined && rows !== last) keep(rows);
   const failed = held.standing === HELD_STANDING.NEVER_FAILED;
+  const ready = held.standing === HELD_STANDING.LIVE;
 
   return useMemo(
-    () => readWindow({ enabled, ready: rows !== undefined, failed, rows }, last),
-    [enabled, rows, failed, last],
+    () => readWindow({ enabled, ready, failed, rows }, last),
+    [enabled, ready, rows, failed, last],
   );
 }
 
