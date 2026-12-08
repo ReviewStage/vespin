@@ -726,7 +726,7 @@ const insertMessageFiles = SqlSchema.void({
     ),
 });
 
-function storedOf(file: {
+export function storedOf(file: {
   readonly contentType: string;
   readonly bytes: Uint8Array;
   readonly mp4Bytes?: Uint8Array | undefined;
