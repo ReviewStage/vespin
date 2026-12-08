@@ -194,7 +194,6 @@ export type SourceCopyServices =
   | HttpClient.HttpClient
   | GitHubApp
   | Sandbox
-  | SandboxRegistry
   | SandboxRegistry;
 
 export const copySourceWork = /* @__PURE__ */ Effect.fn("web/copySourceWork")(function* (

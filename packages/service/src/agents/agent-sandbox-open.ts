@@ -419,10 +419,13 @@ const hostNameResolved = (api: SandboxService, place: SandboxRunning) =>
     ),
   );
 
-const openedOnPlacement = (of: AgentSandboxOf, from: AgentSnapshotSource, recordedAt: Date) =>
+const openedOnPlacement = (
+  api: SandboxService,
+  of: AgentSandboxOf,
+  from: AgentSnapshotSource,
+  recordedAt: Date,
+) =>
   Effect.gen(function* () {
-    const registry = yield* SandboxRegistry;
-    const api = yield* registry.open(yield* agentSandboxPlacement(of.agentId));
     const stepAnnotations = { agentId: of.agentId, provider: api.provider };
 
     const open = (recorded: string | undefined) => {
@@ -459,10 +462,12 @@ const createdFrom = (
 ): Effect.Effect<OpenedAgentSandbox, SandboxError, SandboxRegistry | DatabaseServices> =>
   Effect.gen(function* () {
     const recordedAt = yield* DateTime.nowAsDate;
+    const registry = yield* SandboxRegistry;
+    const placed = yield* registry.open(yield* agentSandboxPlacement(of.agentId));
 
     const { api, opened, replaced, stepAnnotations } = yield* sessionSandboxLocked(
       of.sessionId,
-      openedOnPlacement(of, from, recordedAt),
+      openedOnPlacement(placed, of, from, recordedAt),
     ).pipe(
       Effect.mapError((failure) =>
         isSandboxError(failure)

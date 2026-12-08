@@ -10,6 +10,7 @@ ALTER TABLE "workspace_sandbox_provider" ADD CONSTRAINT "workspace_sandbox_provi
 UPDATE "agent" SET "sandbox_provider" = coalesce((
 	SELECT "agent_session_sandbox"."provider" FROM "agent_session_sandbox"
 	WHERE "agent_session_sandbox"."agent_id" = "agent"."id"
+	AND "agent_session_sandbox"."provider" IN ('vercel')
 	ORDER BY "agent_session_sandbox"."recorded_at" DESC
 	LIMIT 1
 ), 'vercel') WHERE "machine" = 'vercel' AND "sandbox_provider" IS NULL;
