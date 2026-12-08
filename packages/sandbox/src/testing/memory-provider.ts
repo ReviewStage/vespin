@@ -144,6 +144,12 @@ const UPLOAD_WRITE = /^\(umask 077 && base64 -d (.+) > (.+)\)$/u;
 
 const UPLOAD_MODE = /^chmod ([0-7]+) (.+)$/u;
 
+const UPLOAD_RUN = /^sh ('[^']+')$/u;
+
+const UPLOAD_SCRIPT_START = "set -e\n";
+
+const EXEC_ARGUMENT_BYTES = 131_072;
+
 const SCRIPT_KIND = {
   LAUNCH: RUN_FILE_TARGET,
   CONFIRM: ': > "$D/go"',
@@ -531,6 +537,13 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
     return Promise.reject(new Error("a job script the memory provider does not know"));
   };
 
+  const uploadOf = (record: MemorySandboxRecord, command: string) => {
+    const path = UPLOAD_RUN.exec(command)?.[1];
+    const script = path === undefined ? undefined : filesOf(record).get(wordOf(path));
+
+    return script?.startsWith(UPLOAD_SCRIPT_START) === true ? script : undefined;
+  };
+
   const uploaded = (record: MemorySandboxRecord, script: string) => {
     const kept = filesOf(record);
 
@@ -586,12 +599,17 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
     const script = scriptOf(command);
     state.sent.push(command, ...(script === undefined ? [] : [script]));
 
-    if (script !== undefined) return jobScript(record, script);
+    if (Buffer.byteLength(command) > EXEC_ARGUMENT_BYTES) {
+      throw refusal(undefined, "start command: fork/exec /bin/sh: argument list too long");
+    }
 
-    if (command.startsWith("set -e\n")) {
+    if (script !== undefined) return jobScript(record, script);
+    const upload = uploadOf(record, command);
+
+    if (upload !== undefined) {
       refused(MEMORY_CALL.WRITE, record.name);
 
-      return uploaded(record, command);
+      return uploaded(record, upload);
     }
 
     return ran(record, command, options);
