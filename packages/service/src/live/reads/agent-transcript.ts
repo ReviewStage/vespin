@@ -577,6 +577,11 @@ export const agentTranscriptRead = bindLiveRead(AGENT_TRANSCRIPT_READ, {
             ),
           );
         }),
+  besideMoves: {
+    on: "agent",
+    moving: ({ head }) =>
+      JSON.stringify(head === undefined ? null : { ...head, wakeIn: undefined }),
+  },
   look: WATCHED_LOOK,
   woken: countAnswerWait,
   answered: countAnswerBytes,

@@ -145,7 +145,7 @@ export function liveRowsStatement<
   );
 }
 
-type BesideOf<Read extends AnyLiveRead> = Schema.Struct<Read["beside"]>["Type"];
+export type BesideOf<Read extends AnyLiveRead> = Schema.Struct<Read["beside"]>["Type"];
 
 export type PartOf<Read extends AnyLiveRead> = keyof Read["parts"] & string;
 
@@ -167,6 +167,11 @@ type ServedParams<Read extends AnyLiveRead> = Readonly<{
 interface LiveCursorStanding {
   readonly next: string;
   stands(asked: string): boolean;
+}
+
+interface LiveBesideMoves<Read extends AnyLiveRead> {
+  readonly on: PartOf<Read>;
+  moving(beside: BesideOf<Read>): string;
 }
 
 interface LiveCursorBinding<Read extends AnyLiveRead> {
@@ -225,6 +230,7 @@ interface LiveReadAnswering<Read extends AnyLiveRead> {
   ): Effect.Effect<ServedParams<Read>, HostedRefusal, WebServices>;
   readonly look?: Duration.Duration;
   beside?(asked: LiveReadRequest<Read>): Effect.Effect<BesideOf<Read>, HostedRefusal, WebServices>;
+  readonly besideMoves?: LiveBesideMoves<Read>;
   woken?(heardAt: number): Effect.Effect<void>;
   answered?(queries: Readonly<Record<string, SealedLiveQueryWire>>): Effect.Effect<void>;
 }
@@ -361,6 +367,13 @@ export function bindLiveRead<
     (asks(LIVE_POLL.SYNC) || (narrowed?.page !== undefined && asks(LIVE_POLL.PAGE)))
   ) {
     throw new Error(`the live read ${read.name} names a param its delta answers are asked by`);
+  }
+
+  if (
+    binding.besideMoves !== undefined &&
+    (binding.beside === undefined || binding.cursor === undefined)
+  ) {
+    throw new Error(`the live read ${read.name} moves on a beside only a cursor read answers`);
   }
 
   if (binding.admit !== undefined && binding.admitBeside !== undefined)
