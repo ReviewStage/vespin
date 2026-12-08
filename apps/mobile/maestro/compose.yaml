@@ -100,7 +100,7 @@ env:
       true: ${FLOATING_TABS == 'true'}
     file: subflows/dismiss.yaml
     env:
-      POINT: "25%, 30%"
+      POINT: "5%, 30%"
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
