@@ -280,11 +280,7 @@ export function accountWideReads(): AccountWideReads {
       Effect.asVoid(
         Effect.acquireRelease(
           Effect.sync(() => standing.add(read)),
-          () =>
-            Effect.sync(() => {
-              standing.delete(read);
-              moved();
-            }),
+          () => Effect.sync(() => standing.delete(read)),
         ),
       ),
     moved,

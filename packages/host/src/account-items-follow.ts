@@ -360,7 +360,7 @@ export function followAccountItems(
 
         yield* dependencies.accountWide.stand({
           wait: () => wait,
-          lists: (itemId) => listsItem(published, itemId),
+          lists: (itemId) => threads.row(itemId) !== undefined,
         });
 
         const messages = dependencies.pool.stand(INBOX_MESSAGE, {
