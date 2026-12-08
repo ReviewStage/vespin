@@ -3,13 +3,19 @@ import {
   endLineOffersContinue,
   failedLineWords,
 } from "./agent-continue-model.js";
-import { hostLostWords, launchStoppedWords, mendedByNewAgent } from "./agent-failure-words.js";
+import {
+  hostAsleepWords,
+  hostLostWords,
+  launchStoppedWords,
+  mendedByNewAgent,
+} from "./agent-failure-words.js";
 import { AGENT_CALL_FAILURE, type AgentCallFailure } from "./agent-view.js";
 import {
   AGENT_FAILURE,
   AGENT_STATUS,
   type AgentFailure,
   type AgentStatus,
+  type HostAsleep,
   type NativeAgentRuntime,
 } from "./agent-wire.js";
 import type { DeviceLaunchStep, DeviceLaunchUnstarted } from "./device-agent-wire.js";
@@ -37,6 +43,7 @@ export function endLineParts(
   continuable = false,
   hostLost?: { readonly host: string },
   launchStopped?: LaunchStopped,
+  hostAsleep?: HostAsleep,
 ): EndLineParts | undefined {
   switch (status) {
     case AGENT_STATUS.CANCELED:
@@ -44,6 +51,9 @@ export function endLineParts(
     case AGENT_STATUS.FAILED: {
       if (hostLost !== undefined)
         return { words: hostLostWords(hostLost.host), failed: true, failure };
+
+      if (hostAsleep !== undefined)
+        return { words: hostAsleepWords(hostAsleep.host), failed: true, failure };
 
       if (launchStopped !== undefined) {
         const words = launchStoppedWords(

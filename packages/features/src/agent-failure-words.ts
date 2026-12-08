@@ -63,6 +63,12 @@ export function hostLostWords(host: string): string {
   return `${host} went offline. Unpushed changes stay on it.`;
 }
 
+const UNNAMED_HOST = "the agent's machine";
+
+export function hostAsleepWords(host: string | undefined): string {
+  return `Failed: ${host ?? UNNAMED_HOST} is asleep or offline`;
+}
+
 const LAUNCH_STOPPED_WORDS = {
   [DEVICE_LAUNCH_STEP.PREPARING]: "preparing the agent's folder",
   [DEVICE_LAUNCH_STEP.FETCHING]: "fetching the repository",
