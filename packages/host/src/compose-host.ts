@@ -932,10 +932,10 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       yield* FiberHandle.clear(attentionHeld);
       yield* poolRows.end;
       yield* messages.forget;
-      yield* turns.forget;
       yield* workspaces.reset;
       yield* tasks.reset;
       yield* agents.reset;
+      yield* turns.forget;
       yield* accountAsks.reset;
       yield* integrations.reset;
       yield* automations.reset;

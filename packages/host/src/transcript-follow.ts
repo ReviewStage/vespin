@@ -146,7 +146,13 @@ export interface TranscriptFollowDependencies<Key = TranscriptKey> {
     cursor?: string,
   ) => Effect.Effect<AgentTranscriptLiveAnswer | Failed>;
   readonly accountId: () => string | undefined;
-  readonly landed?: (key: Key, messages: readonly AgentTranscriptMessage[]) => Effect.Effect<void>;
+  readonly landed?: (
+    key: Key,
+    window: {
+      readonly messages: readonly AgentTranscriptMessage[];
+      readonly answered: number;
+    },
+  ) => Effect.Effect<void>;
   readonly refused?: (key: Key) => Effect.Effect<void>;
 }
 
@@ -275,15 +281,15 @@ export function transcriptFollows<Key = TranscriptKey>(
         ): Effect.Effect<AgentTranscriptLiveAnswer | Failed> =>
           userId === undefined
             ? Effect.succeed(LIVE_SIGNED_OUT)
-            : dependencies.seal(key, poll, userId, after, cursor);
+            : Effect.tap(dependencies.seal(key, poll, userId, after, cursor), (answer) =>
+                "failure" in answer && answer.failure === AGENT_CALL_FAILURE.NOT_FOUND
+                  ? (dependencies.refused?.(key) ?? Effect.void)
+                  : Effect.void,
+              );
 
         const first = yield* sealedOf(seal);
 
-        if (Option.isNone(first)) {
-          if (userId !== undefined) yield* dependencies.refused?.(key) ?? Effect.void;
-
-          return { kind: LIVE_STATE.REFUSED } as const;
-        }
+        if (Option.isNone(first)) return { kind: LIVE_STATE.REFUSED } as const;
 
         const state = yield* SubscriptionRef.make<TranscriptState>({ kind: LIVE_STATE.WAITING });
         const windowMessagesOf = keptWindowMessages();
@@ -309,7 +315,10 @@ export function transcriptFollows<Key = TranscriptKey>(
                   digest: digestOf(decoded),
                   drawn,
                 }),
-                dependencies.landed?.(key, drawn.messages) ?? Effect.void,
+                dependencies.landed?.(key, {
+                  messages: drawn.messages,
+                  answered: decoded.window.length,
+                }) ?? Effect.void,
               );
             },
           ).pipe(

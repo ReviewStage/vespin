@@ -65,6 +65,10 @@ function opened(file: string) {
   });
 }
 
+function whole(messages: readonly AgentTranscriptMessage[]) {
+  return { messages, answered: messages.length };
+}
+
 function ids(messages: readonly AgentTranscriptMessage[]): readonly string[] {
   return messages.map(({ id }) => id).toSorted();
 }
@@ -73,7 +77,7 @@ it.effect("a transcript's turns are kept on the device for its next open", () =>
   Effect.gen(function* () {
     const file = join(yield* folder, "pool.sqlite");
     const first = yield* opened(file);
-    yield* first.turns.landed(OWN, turns(1, 3));
+    yield* first.turns.landed(OWN, whole(turns(1, 3)));
     yield* first.close;
 
     const again = yield* opened(file);
@@ -87,11 +91,11 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const kept = yield* opened(join(yield* folder, "pool.sqlite"));
-      yield* kept.turns.landed(OWN, turns(1, 10));
-      yield* kept.turns.landed(OWN, turns(201, 300));
+      yield* kept.turns.landed(OWN, whole(turns(1, 10)));
+      yield* kept.turns.landed(OWN, whole(turns(201, 300)));
       assert.deepEqual(yield* kept.held, ids(turns(201, 300)));
 
-      yield* kept.turns.landed(OWN, turns(251, 350));
+      yield* kept.turns.landed(OWN, whole(turns(251, 350)));
       assert.deepEqual(yield* kept.held, ids(turns(201, 350)));
       yield* kept.close;
     }),
@@ -100,16 +104,17 @@ it.effect(
 it.effect("a transcript keeps its newest 200 turns, and the device the 40 opened last", () =>
   Effect.gen(function* () {
     const kept = yield* opened(join(yield* folder, "pool.sqlite"));
-    yield* kept.turns.landed(OWN, turns(1, 100));
-    yield* kept.turns.landed(OWN, turns(51, 150));
-    yield* kept.turns.landed(OWN, turns(101, 200));
-    yield* kept.turns.landed(OWN, turns(151, 250));
+    yield* kept.turns.landed(OWN, whole(turns(1, 100)));
+    yield* kept.turns.landed(OWN, whole(turns(51, 150)));
+    yield* kept.turns.landed(OWN, whole(turns(101, 200)));
+    yield* kept.turns.landed(OWN, whole(turns(151, 250)));
     assert.deepEqual(yield* kept.held, ids(turns(51, 250)));
 
     for (const at of Array.from({ length: 40 }, (_, each) => each)) {
-      yield* kept.turns.landed({ agentId: `other-${at}`, callId: undefined }, [
-        turn(1, `other-${at}`),
-      ]);
+      yield* kept.turns.landed(
+        { agentId: `other-${at}`, callId: undefined },
+        whole([turn(1, `other-${at}`)]),
+      );
     }
 
     const others = Array.from({ length: 40 }, (_, at) => `other-${at}-1`).toSorted();
@@ -118,13 +123,27 @@ it.effect("a transcript keeps its newest 200 turns, and the device the 40 opened
   }),
 );
 
-it.effect("an agent the reader can no longer open has its kept turns forgotten", () =>
+it.effect("an agent forgotten on the device takes its workers' turns with it", () =>
   Effect.gen(function* () {
     const kept = yield* opened(join(yield* folder, "pool.sqlite"));
-    yield* kept.turns.landed(OWN, turns(1, 3));
-    yield* kept.turns.landed({ agentId: "agent-a", callId: "call-1" }, [turn(9, "worker")]);
-    yield* kept.turns.refused(OWN);
-    assert.deepEqual(yield* kept.held, ["worker-9"]);
+    yield* kept.turns.landed(OWN, whole(turns(1, 3)));
+    yield* kept.turns.landed({ agentId: "agent-a", callId: "call-1" }, whole([turn(9, "worker")]));
+    yield* kept.turns.landed(
+      { agentId: "agent-b", callId: undefined },
+      whole([turn(1, "agent-b")]),
+    );
+    yield* kept.turns.forgetAgent(OWN.agentId);
+    assert.deepEqual(yield* kept.held, ["agent-b-1"]);
+    yield* kept.close;
+  }),
+);
+
+it.effect("a window the device could not draw whole leaves the kept turns as they stand", () =>
+  Effect.gen(function* () {
+    const kept = yield* opened(join(yield* folder, "pool.sqlite"));
+    yield* kept.turns.landed(OWN, whole(turns(1, 150).slice(0, 100)));
+    yield* kept.turns.landed(OWN, { messages: turns(1, 150).slice(0, 99), answered: 100 });
+    assert.deepEqual(yield* kept.held, ids(turns(51, 150)));
     yield* kept.close;
   }),
 );
@@ -149,7 +168,7 @@ it.effect(
       yield* first.close;
 
       const again = yield* opened(file);
-      yield* again.turns.landed(OWN, [turn(1)]);
+      yield* again.turns.landed(OWN, whole([turn(1)]));
       assert.deepEqual(yield* again.held, ["agent-a-1"]);
       yield* again.close;
     }),

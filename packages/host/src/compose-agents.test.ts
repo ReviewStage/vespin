@@ -48,7 +48,7 @@ import { READ_MARK } from "@repo/features/read-mark";
 import { taskSummaryOf } from "@repo/features/task-list-live";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { type EntityPool, entityPool, ephemeral, NOT_KEPT } from "@repo/sync";
-import { isRecord, type WireRecord, type WireValue } from "@repo/wire";
+import { isRecord, MESSAGE_ROLE, type WireRecord, type WireValue } from "@repo/wire";
 import { createLiveQueryCollection } from "@tanstack/db";
 import { Deferred, Effect, Exit, Fiber, Layer, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
@@ -86,6 +86,7 @@ import {
 import { localPlatform, localStore } from "./testing/local-store.js";
 import { memoryKept } from "./testing/memory-kept.js";
 import { agentListRow, planListRow } from "./testing/task-list-rows.js";
+import { TURN, turnsPool } from "./turns-pool.js";
 
 function transcriptRows(live: { readonly transcript: TranscriptLive }, seq: number, turns = 1) {
   live.transcript.set({
@@ -3023,4 +3024,55 @@ it.effect(
 
       assert.deepEqual(yield* keptUnread(next.pool), { [unread.id]: false });
     }).pipe(Effect.provide(keptPlatform)),
+);
+
+it.effect(
+  "an agent the reader loses after its transcript opened, or deletes, has its kept turns forgotten",
+  () =>
+    Effect.gen(function* () {
+      const pool = yield* entityPool();
+      const turns = yield* turnsPool(pool);
+
+      const keptTurns = Effect.gen(function* () {
+        const collection = yield* pool.collection(TURN);
+
+        const query = createLiveQueryCollection({
+          query: (q) => q.from({ turn: collection }),
+          startSync: true,
+          gcTime: 0,
+        });
+
+        yield* Effect.promise(() => query.preload());
+        const rows = query.toArray.map(({ id }) => id);
+        yield* Effect.promise(() => query.cleanup());
+
+        return rows;
+      });
+
+      const kept = (agentId: string) =>
+        turns.landed(
+          { agentId, callId: undefined },
+          {
+            messages: [{ id: `${agentId}-1`, seq: 1, role: MESSAGE_ROLE.ASSISTANT, parts: [] }],
+            answered: 1,
+          },
+        );
+
+      const lost = yield* subject({ pool, turns });
+      yield* kept(AGENT_ID);
+      lost.sealTranscript(LIVE_ANSWERED);
+      lost.pageNow(pageNow("1:0", { holds: true }));
+      yield* lost.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+      yield* settled;
+      lost.sealTranscript({ failure: AGENT_CALL_FAILURE.NOT_FOUND });
+      lost.live.transcript.move();
+      yield* nextPoll;
+      yield* nextPoll;
+      assert.deepEqual(yield* keptTurns, []);
+
+      yield* kept("agent-deleted");
+      yield* lost.acts.AGENTS_DELETE({ agentId: "agent-deleted" });
+      yield* settled;
+      assert.deepEqual(yield* keptTurns, []);
+    }),
 );

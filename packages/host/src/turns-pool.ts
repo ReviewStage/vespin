@@ -7,8 +7,8 @@ import {
   type RowKind,
   rowOf,
 } from "@repo/sync";
-import { and, createLiveQueryCollection, eq } from "@tanstack/db";
-import { Effect, Option, Schema, Scope, Semaphore } from "effect";
+import { and, createLiveQueryCollection, eq, type Ref } from "@tanstack/db";
+import { Cause, Effect, Exit, Option, Schema, Scope, Semaphore } from "effect";
 import { OWN_TRANSCRIPT } from "./app-state.js";
 import { SWITCHED_STORED } from "./sync-switches.js";
 
@@ -48,18 +48,21 @@ const decodeMarks = Schema.decodeUnknownOption(turnMarksSchema);
 
 const KEPT_TURNS = { name: "turns", kind: SWITCHED_STORED.TURN.name } as const;
 
+export interface TurnsWindow {
+  readonly messages: readonly AgentTranscriptMessage[];
+  readonly answered: number;
+}
+
 export interface TurnsPool {
-  readonly landed: (
-    key: TurnsKey,
-    messages: readonly AgentTranscriptMessage[],
-  ) => Effect.Effect<void>;
-  readonly refused: (key: TurnsKey) => Effect.Effect<void>;
+  readonly landed: (key: TurnsKey, window: TurnsWindow) => Effect.Effect<void>;
+  readonly forgetAgent: (agentId: string) => Effect.Effect<void>;
   readonly forget: Effect.Effect<void>;
 }
 
 interface Stood {
   readonly collection: RowCollection<PooledTurn, string>;
   readonly rows: HeldRows<PooledTurn>;
+  readonly holding: Scope.Closeable;
   marks: TurnMarks;
 }
 
@@ -71,9 +74,17 @@ function sameTranscript(one: Transcript, other: Transcript): boolean {
   return one.agentId === other.agentId && one.call === other.call;
 }
 
+type TurnsOf = Transcript | { readonly agentId: string; readonly call?: undefined };
+
+function chosen(turn: Ref<PooledTurn>, of: TurnsOf) {
+  return of.call === undefined
+    ? eq(turn.agentId, of.agentId)
+    : and(eq(turn.agentId, of.agentId), eq(turn.call, of.call));
+}
+
 function heldOf(
   collection: RowCollection<PooledTurn, string>,
-  transcript: Transcript | undefined,
+  of: TurnsOf | undefined,
 ): Effect.Effect<readonly PooledTurn[]> {
   return Effect.scoped(
     Effect.gen(function* () {
@@ -81,13 +92,9 @@ function heldOf(
         Effect.sync(() =>
           createLiveQueryCollection({
             query: (q) =>
-              transcript === undefined
+              of === undefined
                 ? q.from({ turn: collection })
-                : q
-                    .from({ turn: collection })
-                    .where(({ turn }) =>
-                      and(eq(turn.agentId, transcript.agentId), eq(turn.call, transcript.call)),
-                    ),
+                : q.from({ turn: collection }).where(({ turn }) => chosen(turn, of)),
             startSync: true,
             gcTime: 0,
           }),
@@ -141,18 +148,35 @@ function openedFirst(marks: TurnMarks, transcript: Transcript): Opened {
   };
 }
 
+function guarded(kept: Effect.Effect<void>): Effect.Effect<void> {
+  return Effect.catchCause(kept, (cause) =>
+    Cause.hasInterruptsOnly(cause)
+      ? Effect.failCause(cause)
+      : Effect.logWarning("Kept turns could not be written", Cause.squash(cause)),
+  );
+}
+
 export function turnsPool(pool: EntityPool): Effect.Effect<TurnsPool, never, Scope.Scope> {
   return Effect.gen(function* () {
     const scope = yield* Effect.scope;
     const turns = yield* Semaphore.make(1);
     let stood: Stood | undefined;
 
+    const letGo = Effect.suspend(() => {
+      const was = stood;
+      stood = undefined;
+
+      return was === undefined ? Effect.void : Scope.close(was.holding, Exit.void);
+    });
+
     const standing = Effect.gen(function* () {
       const collection = yield* pool.collection(TURN);
 
       if (stood?.collection === collection) return stood;
+      yield* letGo;
+      const holding = yield* Scope.fork(scope);
 
-      const rows = yield* Scope.provide(scope)(
+      const rows = yield* Scope.provide(holding)(
         pool.stand(TURN, {
           redraw: () => Effect.void,
           confirmation: () => undefined,
@@ -162,7 +186,7 @@ export function turnsPool(pool: EntityPool): Effect.Effect<TurnsPool, never, Sco
       );
 
       const marks = decodeMarks(rows.stored);
-      stood = { collection, rows, marks: Option.getOrElse(marks, () => NO_MARKS) };
+      stood = { collection, rows, holding, marks: Option.getOrElse(marks, () => NO_MARKS) };
 
       if (Option.isNone(marks)) {
         const gone = (yield* heldOf(collection, undefined)).map((turn) => turn.id);
@@ -173,51 +197,56 @@ export function turnsPool(pool: EntityPool): Effect.Effect<TurnsPool, never, Sco
       return stood;
     });
 
-    const landed: TurnsPool["landed"] = (key, messages) =>
-      turns.withPermits(1)(
-        Effect.gen(function* () {
-          const held = yield* standing;
-          const transcript = transcriptOf(key);
-          const window = pooledOf(transcript, messages);
-          const kept = yield* heldOf(held.collection, transcript);
-          const { marks, out } = openedFirst(held.marks, transcript);
+    const landed: TurnsPool["landed"] = (key, window) =>
+      guarded(
+        turns.withPermits(1)(
+          Effect.gen(function* () {
+            if (window.messages.length !== window.answered) return;
+            const held = yield* standing;
+            const transcript = transcriptOf(key);
+            const answered = pooledOf(transcript, window.messages);
+            const kept = yield* heldOf(held.collection, transcript);
+            const { marks, out } = openedFirst(held.marks, transcript);
 
-          const outGone = yield* Effect.forEach(out, (each) =>
-            Effect.map(heldOf(held.collection, each), (rows) => rows.map((turn) => turn.id)),
-          );
+            const outGone = yield* Effect.forEach(out, (each) =>
+              Effect.map(heldOf(held.collection, each), (rows) => rows.map((turn) => turn.id)),
+            );
 
-          held.marks = marks;
-          yield* held.rows.answer(window, {
-            gone: [...goneOf(kept, window), ...outGone.flat()],
-            cursor: held.marks,
-          });
-        }),
+            held.marks = marks;
+            yield* held.rows.answer(answered, {
+              gone: [...goneOf(kept, answered), ...outGone.flat()],
+              cursor: held.marks,
+            });
+          }),
+        ),
       );
 
-    const refused: TurnsPool["refused"] = (key) =>
+    const forgetAgent: TurnsPool["forgetAgent"] = (agentId) =>
+      guarded(
+        turns.withPermits(1)(
+          Effect.gen(function* () {
+            const held = yield* standing;
+            const gone = (yield* heldOf(held.collection, { agentId })).map((turn) => turn.id);
+            held.marks = { opened: held.marks.opened.filter((each) => each.agentId !== agentId) };
+
+            yield* held.rows.answer([], { gone, cursor: held.marks });
+          }),
+        ),
+      );
+
+    const forget = guarded(
       turns.withPermits(1)(
         Effect.gen(function* () {
           const held = yield* standing;
-          const transcript = transcriptOf(key);
-          const gone = (yield* heldOf(held.collection, transcript)).map((turn) => turn.id);
-          held.marks = {
-            opened: held.marks.opened.filter((each) => !sameTranscript(each, transcript)),
-          };
+          const gone = (yield* heldOf(held.collection, undefined)).map((turn) => turn.id);
+          held.marks = NO_MARKS;
 
           yield* held.rows.answer([], { gone, cursor: held.marks });
+          yield* letGo;
         }),
-      );
-
-    const forget = turns.withPermits(1)(
-      Effect.gen(function* () {
-        const held = yield* standing;
-        const gone = (yield* heldOf(held.collection, undefined)).map((turn) => turn.id);
-        held.marks = NO_MARKS;
-
-        yield* held.rows.answer([], { gone, cursor: held.marks });
-      }),
+      ),
     );
 
-    return { landed, refused, forget };
+    return { landed, forgetAgent, forget };
   });
 }

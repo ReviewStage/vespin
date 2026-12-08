@@ -613,6 +613,12 @@ export function composeAgents(
         onSome: (stalls) => Effect.provideService(follow, PlatformLoopStalls, stalls),
       });
 
+    const turnsOn = () =>
+      dependencies.turnsOn?.() === true && dependencies.accountId() !== undefined;
+
+    const turnsForgotten = (agentId: string) =>
+      dependencies.turns?.forgetAgent(agentId) ?? Effect.void;
+
     const transcripts = yield* transcriptFollows({
       seal: (key, poll, userId, after, cursor) =>
         asked(
@@ -628,14 +634,9 @@ export function composeAgents(
           ),
         ),
       accountId: dependencies.accountId,
-      landed: (key, messages) =>
-        dependencies.turnsOn?.() === true
-          ? (dependencies.turns?.landed(key, messages) ?? Effect.void)
-          : Effect.void,
-      refused: (key) =>
-        dependencies.turnsOn?.() === true
-          ? (dependencies.turns?.refused(key) ?? Effect.void)
-          : Effect.void,
+      landed: (key, window) =>
+        turnsOn() ? (dependencies.turns?.landed(key, window) ?? Effect.void) : Effect.void,
+      refused: (key) => turnsForgotten(key.agentId),
     });
 
     const gate = gateOf(dependencies);
@@ -1783,6 +1784,7 @@ function composed(
 
         if (!("deleted" in answer)) return { refused: answer };
         yield* kept.forget(keptOfAgent(agentId));
+        yield* dependencies.turns?.forgetAgent(agentId) ?? Effect.void;
         yield* transcriptSlice.forget(new TranscriptKey({ agentId, callId: undefined }));
         yield* managerChats.forget(agentId);
         yield* shownAgents.forget(agentId, agentGoneFacts(undefined));
