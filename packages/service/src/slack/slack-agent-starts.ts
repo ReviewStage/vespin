@@ -25,6 +25,7 @@ import {
 } from "@repo/database/models/slack-installation-store";
 import { createTaskOnce, readTask } from "@repo/database/models/task-store";
 import { type SettledAgentTurn, storeWriter, turnOpeningLine } from "@repo/database/models/writer";
+import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { MESSAGE_SENDER, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import { LIMIT_REACHED_WORDS } from "@repo/features/agent-failure-words";
 import { shownPicturesOf } from "@repo/features/agent-pictures-model";
@@ -62,6 +63,7 @@ import {
 } from "@repo/wire/ui-messages";
 import { Effect, Exit, Option, Predicate, Result, Schema } from "effect";
 import { calledId } from "../agents/called-id.js";
+import { linkCause, recordedOrigins, type WorkCause } from "../agents/coder-host/from-message.js";
 import { slackThreadChat } from "../agents/coder-host/manager-chat-line.js";
 import {
   productionSummaryModel,
@@ -592,6 +594,7 @@ const continueFromSlack = Effect.fnUntraced(function* (
       attachments,
       from: { agentId: source.id },
       summaryModel,
+      cause: yield* slackCause(addressed, organizationId, userId),
       carried: slackLine(addressed, permalink, outside),
       serverWords: addressed.text,
     }),
@@ -698,6 +701,21 @@ const sendToAgent = Effect.fnUntraced(function* (
   if (!manager) yield* touchSlackAgentThread(kept);
 });
 
+const slackCause = (addressed: SlackAddressed, organizationId: string, userId: string) =>
+  Effect.map(
+    recordedOrigins(
+      {
+        kind: ORIGIN_KIND.SLACK_MESSAGE,
+        workspaceId: organizationId,
+        channel: addressed.channel,
+        ts: addressed.ts,
+      },
+      userId,
+      ORIGIN_LINK_HOW.ONLY,
+    ),
+    (origins): WorkCause => ({ origins }),
+  );
+
 const slackTaskOf = Effect.fnUntraced(function* (
   addressed: SlackAddressed,
   organizationId: string,
@@ -706,17 +724,21 @@ const slackTaskOf = Effect.fnUntraced(function* (
 ) {
   const id = calledId(userId, addressed.eventId);
 
-  if (Option.isSome(yield* readTask(userId, id))) return id;
-  yield* createTaskOnce(userId, {
-    id,
-    organizationId,
-    repository,
-    status: TASK_STATUS.IN_PROGRESS,
-    assigneeId: userId,
-    text: "",
-  });
+  if (Option.isNone(yield* readTask(userId, id))) {
+    yield* createTaskOnce(userId, {
+      id,
+      organizationId,
+      repository,
+      status: TASK_STATUS.IN_PROGRESS,
+      assigneeId: userId,
+      text: "",
+    });
+  }
 
-  return id;
+  const cause = yield* slackCause(addressed, organizationId, userId);
+  yield* linkCause({ kind: ORIGIN_SUBJECT.TASK, taskId: id }, cause);
+
+  return { taskId: id, cause };
 });
 
 const startFromSlack = Effect.fnUntraced(function* (
@@ -751,7 +773,8 @@ const startFromSlack = Effect.fnUntraced(function* (
 
   const started = yield* Effect.result(
     startAgent(routedSessions(userId), userId, {
-      taskId: made.success,
+      taskId: made.success.taskId,
+      cause: made.success.cause,
       idempotencyKey: addressed.eventId,
       choice: undefined,
       prompt: startPrompt(addressed, earlier, permalink),

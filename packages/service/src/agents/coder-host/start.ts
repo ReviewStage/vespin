@@ -33,6 +33,7 @@ import {
   automationLineMetadata,
   type LineSender,
 } from "@repo/database/models/writer";
+import { ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import type { StoredAutomationOrigin, StoredStartedFrom } from "@repo/database/schemas/agent";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import type { AgentPermissionMode } from "@repo/features/agent-approval-wire";
@@ -55,7 +56,6 @@ import {
   type AgentStartFrom,
   type AgentStartRequest,
   type AgentSummary,
-  type FromMessage,
   LOCAL_AGENT_REFUSAL,
 } from "@repo/features/agent-wire";
 import { descriptionMarkdown } from "@repo/features/description-markdown";
@@ -135,6 +135,7 @@ import {
   providerPayerKinds,
 } from "./agent-runtime-choice.js";
 import { startBoot } from "./boot.js";
+import { fromMessageOfCause, linkCause, type WorkCause } from "./from-message.js";
 import type { NativeRuntime } from "./native-runtime.js";
 import { startingPermissionMode } from "./permission-mode.js";
 import type { SummaryModelOf } from "./replay-summary.js";
@@ -178,7 +179,7 @@ export type StartAsk = StartPlace & {
   readonly automationOrigin?: StoredAutomationOrigin | undefined;
   readonly automationRunId?: string | undefined;
   readonly startedBy?: Agent | undefined;
-  readonly fromMessage?: FromMessage | undefined;
+  readonly cause?: WorkCause | undefined;
   readonly title?: string | undefined;
   readonly kind?: AgentKind | undefined;
   readonly face?: ManagerFace | undefined;
@@ -933,7 +934,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
     startedFrom: landing.startedFrom,
     source: sourceOf(ask.carried),
     startedByAgentId: ask.startedBy?.id,
-    fromMessage: ask.fromMessage,
+    fromMessage: ask.cause === undefined ? undefined : fromMessageOfCause(ask.cause),
     title: rules.title,
     kind: ask.kind,
     face: ask.face,
@@ -968,6 +969,13 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
   });
 
   if (!created) return { agent, created };
+
+  if (ask.cause !== undefined) {
+    yield* hostedStoreOrUnavailable(
+      linkCause({ kind: ORIGIN_SUBJECT.AGENT, agentId: agent.id }, ask.cause),
+    );
+  }
+
   const handed = brief.prompt ?? brief.descriptionSnapshot;
 
   const opening = Effect.gen(function* () {

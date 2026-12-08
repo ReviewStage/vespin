@@ -157,7 +157,7 @@ import {
   forwardedImages,
   type ImageForwarder,
 } from "./coder-host/forwarded-images.js";
-import { fromMessageOf } from "./coder-host/from-message.js";
+import { causeOfCall } from "./coder-host/from-message.js";
 import { agentPublishedUnwritten } from "./coder-host/published.js";
 import { callEntry, lineWords, senderName } from "./coder-host/replay.js";
 import type { SummaryModelOf } from "./coder-host/replay-summary.js";
@@ -2441,7 +2441,9 @@ export function runStartAgent(
       const note =
         calling === undefined ? asked.success.note : startedByNote(calling, asked.success.note);
 
-      const fromMessage = yield* fromMessageOf(calling, asked.success.fromMessage);
+      const cause = yield* causeOfCall(calling, asked.success.fromMessage);
+
+      if (Result.isFailure(cause)) return agentToolRejected(cause.failure);
 
       const started = yield* startAgent(Effect.succeed(agentSessions), userId, {
         ...place,
@@ -2457,7 +2459,7 @@ export function runStartAgent(
         permissionMode,
         summaryModel: call.summaryModel,
         byTool: true,
-        fromMessage,
+        cause: cause.success,
         ...(calling === undefined
           ? undefined
           : { noteHeading: START_NOTE_HEADING.AGENT, startedBy: calling }),
