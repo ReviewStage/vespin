@@ -1666,7 +1666,8 @@ it.effect.each(PLATFORMS)(
       yield* launch.settled;
       assert.deepEqual(launch.names(), ["Audit log", "Billing export", "Teammate invitations"]);
 
-      service.tasks = [blocked, { ...audit, assignee: undefined }];
+      const { assignee: _reassigned, ...unassigned } = audit;
+      service.tasks = [blocked, unassigned];
       yield* launch.tasks.acts.TASKS_PERSON_PAGE_FOLLOW.retry(page);
       yield* launch.settled;
       assert.deepEqual(launch.names(), ["Audit log", "Teammate invitations"]);
