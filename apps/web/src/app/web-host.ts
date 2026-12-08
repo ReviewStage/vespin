@@ -497,6 +497,7 @@ const composedWeb = (
         },
         onPanelFocusChanged: onTabShownChanged,
         report,
+        remindsLater: false,
       }).pipe(Effect.provideService(AgentNoticeDoors, doors));
 
       const count: AppPlatform["recordSurfaceEvent"] = (name, properties) => {

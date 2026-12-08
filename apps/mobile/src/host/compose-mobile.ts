@@ -478,6 +478,7 @@ const composedMobile = (options: MobileHostOptions) =>
         presenter: { openMachineCommandAsk: () => undefined, openPlace: () => undefined },
         onPanelFocusChanged: device.onAppActiveChanged,
         report,
+        remindsLater: false,
       }).pipe(
         Effect.provideService(AgentNoticeDoors, {
           post: () => undefined,
