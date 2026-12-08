@@ -3,7 +3,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { CommandAsk, CommandRun } from "@repo/sandbox";
-import { type MemorySandbox, memorySandbox } from "@repo/sandbox/testing";
+import { type MemorySandbox, type MemorySandboxHooks, memorySandbox } from "@repo/sandbox/testing";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../agents/repository-sandbox-contract.js";
 
 export const SOURCE_SANDBOX = {
@@ -67,10 +67,12 @@ export interface SourceSandbox {
 export function sourceSandbox(
   source: SourceCheckout,
   answered: (ask: CommandAsk) => CommandRun = (ask) => ranInCheckout(source, ask),
+  hooks: Pick<MemorySandboxHooks, "pauses" | "keepsNoSnapshots"> = {},
 ): SourceSandbox {
   const envs: SourceSandbox["envs"] = [];
 
   const memory = memorySandbox({
+    ...hooks,
     run: ({ ask, running }) => {
       assert.equal(ask.cwd, REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT);
       assert.equal(running, memory.state.sandboxes.get(SOURCE_SANDBOX.NAME)?.running);
