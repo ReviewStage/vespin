@@ -2,11 +2,14 @@ import { randomUUID } from "node:crypto";
 import {
   AGENT_USER,
   AGY_FOLDER,
+  CLAUDE_EXECUTABLE,
   CODEX_PIN,
   CURSOR_SDK_ENTRY,
+  LINUX_ARCH,
   PLAYWRIGHT_PIN,
   RUNNER_DIRECTORY,
   RUNNER_UNIT,
+  runnerUnitFiles,
   SANDBOX_TOOLS_DIRECTORY,
   SANDBOX_TOOLS_DIRECTORY_BEFORE_RENAME,
   SHARED_FILES_DIRECTORY,
@@ -196,13 +199,15 @@ const LINK_PLAYWRIGHT_CACHE = [
   `runuser -u ${AGENT_USER} -- sh -c 'for browser in ${PLAYWRIGHT_PIN.BROWSERS}/*; do link=${DRIVE_PLAYWRIGHT_CACHE}/$(basename "$browser"); [ -e "$link" ] || [ -L "$link" ] || ln -s "$browser" "$link"; done && printf %s ${PLAYWRIGHT_PIN.CORE} > ${DRIVE_PLAYWRIGHT_CACHE}/.links/vespin-image'`,
 ];
 
+const VERCEL_SANDBOX_ARCH = LINUX_ARCH.X64;
+
 const SANDBOX_LAYOUT: MachineLayout = {
   checkoutPath: CODER.CHECKOUT_PATH,
   installedSkills: NATIVE_SKILLS_PATH.INSTALLED,
   skillsUpload: NATIVE_SKILLS_PATH.UPLOAD,
   attachments: ATTACHMENT_DIRECTORY,
   sharedFiles: SHARED_FILES_DIRECTORY,
-  claudeExecutable: undefined,
+  claudeExecutable: CLAUDE_EXECUTABLE[VERCEL_SANDBOX_ARCH],
   codexExecutable: CODEX_PIN.LINK,
   cursorSdk: CURSOR_SDK_ENTRY,
   codexHome: CODEX_PIN.HOME,
@@ -217,7 +222,9 @@ const RUNNER_UPLOAD = "/tmp/agent-runner";
 
 const RUNNER_UPLOAD_MODE = 0o644;
 
-const RUNNER_UPLOADS = Object.values(RUNNER_UNIT).map((name) => `${RUNNER_UPLOAD}/${name}`);
+const RUNNER_UPLOADS = runnerUnitFiles(VERCEL_SANDBOX_ARCH).map(
+  (name) => `${RUNNER_UPLOAD}/${name}`,
+);
 
 const LINK_TOOLS_DIRECTORY = `if [ -d ${SANDBOX_TOOLS_DIRECTORY_BEFORE_RENAME} ] && [ ! -e ${SANDBOX_TOOLS_DIRECTORY} ] && [ ! -L ${SANDBOX_TOOLS_DIRECTORY} ]; then ln -s ${SANDBOX_TOOLS_DIRECTORY_BEFORE_RENAME} ${SANDBOX_TOOLS_DIRECTORY}; fi`;
 
@@ -1199,7 +1206,10 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
     launchRunner: (place, launch) =>
       Effect.gen(function* () {
         const uploaded = Effect.gen(function* () {
-          const runner = yield* Effect.flatMap(AgentImage, (agentImage) => agentImage.runner);
+          const runner = yield* Effect.flatMap(AgentImage, (agentImage) =>
+            agentImage.runner(VERCEL_SANDBOX_ARCH),
+          );
+
           yield* api.writeFiles(
             place,
             runner.map((file) => ({

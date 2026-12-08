@@ -28,7 +28,7 @@ const SUITE = Layer.mergeAll(
   NO_GITHUB,
   Layer.succeed(AgentImage, {
     reference: Effect.succeed("agent-image:fixture"),
-    runner: Effect.succeed([]),
+    runner: () => Effect.succeed([]),
   }),
   Layer.succeed(HostedEnvironment, {
     posthogPersonalApiKey: undefined,

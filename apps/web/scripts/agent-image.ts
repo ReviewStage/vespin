@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, posix, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { agyInstallScript } from "@repo/agent-runner/agy-install";
-import { RUNNER_UNIT } from "@repo/agent-runner/pins";
+import { LINUX_ARCH, type LinuxArch, runnerUnitFiles } from "@repo/agent-runner/pins";
 import { RECORDING_CURSOR_SOURCE } from "@repo/service/agents/browser/recording-cursor";
 import {
   AGENT_IMAGE_FILE,
@@ -19,10 +19,19 @@ const SOURCE = {
   RUNNER_DIST: join(WEB, "..", "..", "packages", "agent-runner", "dist"),
 } as const;
 
-const RUNNER_FILES = Object.values(RUNNER_UNIT).map((name) => ({
-  name,
-  inContext: posix.join(AGENT_RUNNER_FOLDER, name),
-}));
+const DOCKER_ARCH: Readonly<Record<LinuxArch, string>> = {
+  [LINUX_ARCH.X64]: "amd64",
+  [LINUX_ARCH.ARM64]: "arm64",
+};
+
+const RUNNER_FILES = Object.values(LINUX_ARCH).flatMap((arch) =>
+  runnerUnitFiles(arch).map((name) => ({
+    name,
+    inContext: posix.join(AGENT_RUNNER_FOLDER, DOCKER_ARCH[arch], name),
+  })),
+);
+
+const SHIPPED_RUNNER_FILES = [...new Set(RUNNER_FILES.map(({ name }) => name))];
 
 const TAG_DIGITS = 24;
 
@@ -71,12 +80,13 @@ function agentImageTag(context: readonly ContextFile[]): string {
 }
 
 export function shippedBesideFunctions(context: readonly ContextFile[]): readonly ContextFile[] {
-  const runner = RUNNER_FILES.map(({ inContext }) => {
+  const runner = SHIPPED_RUNNER_FILES.map((name) => {
+    const inContext = RUNNER_FILES.find((each) => each.name === name)?.inContext;
     const file = context.find((each) => each.name === inContext);
 
-    if (file === undefined) throw new Error(`the image's context holds no ${inContext}`);
+    if (file === undefined) throw new Error(`the image's context holds no ${name}`);
 
-    return file;
+    return { name: posix.join(AGENT_RUNNER_FOLDER, name), contents: file.contents };
   });
 
   return [

@@ -295,7 +295,7 @@ const FAKE_SANDBOX = {
 
 export const FAKE_IMAGE: AgentImageService = {
   reference: Effect.succeed("agent-image:fixture"),
-  runner: Effect.succeed([]),
+  runner: () => Effect.succeed([]),
 };
 
 const FAKE_RECORDING_PATH = `/home/vercel-sandbox/${SANDBOX_RECORDING.VIDEO}`;

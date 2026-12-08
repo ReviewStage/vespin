@@ -1,4 +1,3 @@
-import { CLAUDE_EXECUTABLE } from "@repo/agent-runner/pins";
 import {
   type ClaudeCodeConfig,
   EFFORT,
@@ -142,7 +141,7 @@ export function claudeCodeAdapter(options: RunnerSessionsOptions): LaunchAdapter
         harness: RUNNER_HARNESS.CLAUDE_CODE,
         cwd: layout.checkoutPath,
         agentId: agent.id,
-        executable: layout.claudeExecutable ?? CLAUDE_EXECUTABLE,
+        executable: layout.claudeExecutable,
         model: model.modelId,
         ...(effort === undefined ? undefined : { effort }),
         ...(model.speed === MODEL_SPEED.FAST ? { fast: true } : undefined),

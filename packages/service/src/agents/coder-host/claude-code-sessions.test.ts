@@ -109,7 +109,7 @@ const IMAGE = "agent-image:fixture";
 
 const RUNNER_FILES = [
   { name: RUNNER_UNIT.BUNDLE, contents: new TextEncoder().encode("// the deploy's runner") },
-  { name: RUNNER_UNIT.PROFILER, contents: new TextEncoder().encode("the deploy's profiler") },
+  { name: RUNNER_UNIT.PROFILER.x64, contents: new TextEncoder().encode("the deploy's profiler") },
 ];
 
 const EVENTS_URL = "https://app.test/api/agents/runner/events";
@@ -165,7 +165,7 @@ function readyingScript(api: ReturnType<typeof runnerSandboxApi>): string {
 
 const FIXTURE_IMAGE = Layer.succeed(AgentImage, {
   reference: Effect.succeed(IMAGE),
-  runner: Effect.succeed(RUNNER_FILES),
+  runner: () => Effect.succeed(RUNNER_FILES),
 });
 
 function services(

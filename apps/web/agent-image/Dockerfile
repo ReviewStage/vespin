@@ -6,21 +6,86 @@
 # CI's `agent-image` job stages this folder with the runner's unit, the recording pointer, and the
 # runner's agy install script beside it (`apps/web/scripts/agent-image.ts`), tags the image with a
 # digest of what it staged, and pushes it to the project's registry, waiting until Vercel has it
-# ready, before any deploy names that tag. It builds on Vercel's own Node image: Ubuntu with Node,
-# pnpm, git, and sudo, and the `ubuntu` user the sandbox's API runs commands as. The `agent` user each harness runs as is the SDK's, made as a
-# sandbox opens (`packages/service/src/agents/machine/sandbox-machine.ts`).
+# ready, before any deploy names that tag. The cloud's base, the default `AGENT_IMAGE_BASE`, is
+# Vercel's own Node image: Ubuntu with Node, pnpm, git, and sudo, and the `ubuntu` user the sandbox's
+# API runs commands as. The `host` base makes the same from plain Ubuntu, at the release and in the
+# way Vercel's own image does (https://github.com/vercel/sandbox/tree/main/images), so a micro VM on
+# a member's machine boots what a cloud sandbox boots, on arm64 as on amd64; every line below the
+# bases is the same for both, and each that differs by architecture is chosen by `TARGETARCH`. The
+# `agent` user each harness runs as is the SDK's, made as a sandbox opens
+# (`packages/service/src/agents/machine/sandbox-machine.ts`).
 #
 # The versions and paths are `@repo/agent-runner/pins`'s, whose versions
 # `tools/oxlint/vespin/guards/agent-pins.ts` holds these `ARG`s to.
 
-FROM vcr.vercel.com/vercel/sandbox/node:24
+ARG AGENT_IMAGE_BASE=cloud
+ARG GH_STACK_VERSION=v0.2.1
 
+FROM vcr.vercel.com/vercel/sandbox/node:24 AS base-cloud
+
+FROM scratch AS node-amd64
+ADD --checksum=sha256:eb6728e77c576a35162c122c45ccadf224d89ff00abc8dae46cc2897c6002d7c \
+    https://nodejs.org/dist/v24.22.1/node-v24.22.1-linux-x64.tar.gz /node.tar.gz
+
+FROM scratch AS node-arm64
+ADD --checksum=sha256:33c37be234ba8bee041961047b19160f4d7d0f164e8e246f78bdd10feff148b3 \
+    https://nodejs.org/dist/v24.22.1/node-v24.22.1-linux-arm64.tar.gz /node.tar.gz
+
+FROM node-${TARGETARCH} AS node
+
+FROM ubuntu:resolute-20261123@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd AS base-host
+ENV LANG=C.UTF-8
+ARG DEBIAN_FRONTEND=noninteractive
+ARG PNPM_VERSION=11.29.0
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates sudo curl git libatomic1 \
+ && rm -rf /var/lib/apt/lists/*
+RUN printf '%s\n' \
+      'Defaults always_set_home' \
+      'Defaults !env_reset' \
+      'Defaults !fqdn' \
+      'ubuntu ALL=(ALL) NOPASSWD:ALL' \
+      > /etc/sudoers.d/sandbox \
+ && chmod 0440 /etc/sudoers.d/sandbox \
+ && visudo -cf /etc/sudoers.d/sandbox \
+ && install -d -o ubuntu -g ubuntu /vercel \
+ && usermod --home /vercel ubuntu
+RUN --mount=type=bind,from=node,source=/node.tar.gz,target=/tmp/node.tar.gz \
+    tar -xzf /tmp/node.tar.gz --strip-components=1 -C /usr/local \
+ && rm -f /usr/local/CHANGELOG.md /usr/local/LICENSE /usr/local/README.md \
+ && npm install --global "pnpm@${PNPM_VERSION}" \
+ && npm cache clean --force
+ENV HOME=/vercel
+ENV SHELL=/bin/bash
+USER ubuntu
+WORKDIR /vercel
+RUN mkdir -p ~/.global/npm ~/.global/pnpm \
+ && npm config set prefix ~/.global/npm \
+ && pnpm config set global-dir ~/.global/pnpm \
+ && pnpm config set global-bin-dir ~/.global/pnpm/bin
+ENV PATH="/vercel/.global/pnpm/bin:/vercel/.global/npm/bin:${PATH}"
+RUN node --version && pnpm --version && git --version && sudo -n true
+
+FROM scratch AS gh-stack-amd64
+ARG GH_STACK_VERSION
+ADD --chmod=0755 --checksum=sha256:ffe9d48b6342faffc3b0cb420202ff1df32e24faf32693debd7423274bbdf859 \
+    https://github.com/github/gh-stack/releases/download/${GH_STACK_VERSION}/linux-amd64 /gh-stack
+
+FROM scratch AS gh-stack-arm64
+ARG GH_STACK_VERSION
+ADD --chmod=0755 --checksum=sha256:25ec261a391261a1462d38f85c230b0e0b14ae3547926130996541f62f25f78b \
+    https://github.com/github/gh-stack/releases/download/${GH_STACK_VERSION}/linux-arm64 /gh-stack
+
+FROM gh-stack-${TARGETARCH} AS gh-stack
+
+FROM base-${AGENT_IMAGE_BASE}
+
+ARG TARGETARCH
 ARG PLAYWRIGHT_VERSION=1.64.1
 ARG CLAUDE_AGENT_SDK_VERSION=0.3.337
 ARG CLAUDE_CODE_VERSION=2.1.337
 ARG CODEX_VERSION=0.174.0
 ARG CURSOR_SDK_VERSION=1.5.5
-ARG GH_STACK_VERSION=v0.2.1
 
 USER root
 ENV HOME=/root
@@ -73,24 +138,27 @@ RUN npm install --global --prefix /usr/local --no-audit --no-fund playwright@${P
  && rm -rf /var/lib/apt/lists/* \
  && npm cache clean --force
 
-# The Claude Agent SDK and the `claude` binary it carries, linked as `claude`, and Codex, linked as
-# `codex`, each under a prefix only root writes.
-RUN npm install --prefix /opt/agent/claude-agent-sdk --no-audit --no-fund --save-exact \
+# The Claude Agent SDK and the `claude` binary it carries for this architecture, linked as `claude`,
+# and Codex, linked as `codex`, each under a prefix only root writes.
+RUN case "${TARGETARCH}" in amd64) arch=x64 ;; arm64) arch=arm64 ;; *) exit 1 ;; esac \
+ && npm install --prefix /opt/agent/claude-agent-sdk --no-audit --no-fund --save-exact \
       @anthropic-ai/claude-agent-sdk@${CLAUDE_AGENT_SDK_VERSION} \
- && ln -sfn /opt/agent/claude-agent-sdk/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude /usr/local/bin/claude \
+ && ln -sfn "/opt/agent/claude-agent-sdk/node_modules/@anthropic-ai/claude-agent-sdk-linux-${arch}/claude" /usr/local/bin/claude \
  && claude --version | grep -q "^${CLAUDE_CODE_VERSION} " \
  && npm install --global --prefix /opt/agent/codex --no-audit --no-fund @openai/codex@${CODEX_VERSION} \
  && ln -sfn /opt/agent/codex/bin/codex /usr/local/bin/codex \
  && codex --version | grep -Fxq "codex-cli ${CODEX_VERSION}" \
  && npm cache clean --force
 
-# Cursor's TypeScript SDK and the Linux x86-64 platform package npm installs beside it, its
-# tree-sitter bindings and the `rg` its search tools run, under a prefix only root writes. The runner
-# imports the SDK from here rather than bundling it, so the SDK finds that package beside itself; the
-# last check fails the image where npm left the platform package out or at another release.
-RUN npm install --prefix /opt/agent/cursor-sdk --no-audit --no-fund --save-exact \
+# Cursor's TypeScript SDK and the Linux platform package npm installs beside it for this
+# architecture, its tree-sitter bindings and the `rg` its search tools run, under a prefix only root
+# writes. The runner imports the SDK from here rather than bundling it, so the SDK finds that package
+# beside itself; the last check fails the image where npm left the platform package out or at
+# another release.
+RUN case "${TARGETARCH}" in amd64) arch=x64 ;; arm64) arch=arm64 ;; *) exit 1 ;; esac \
+ && npm install --prefix /opt/agent/cursor-sdk --no-audit --no-fund --save-exact \
       @cursor/sdk@${CURSOR_SDK_VERSION} \
- && node -p "require('/opt/agent/cursor-sdk/node_modules/@cursor/sdk-linux-x64/package.json').version" \
+ && node -p "require('/opt/agent/cursor-sdk/node_modules/@cursor/sdk-linux-${arch}/package.json').version" \
       | grep -Fxq "${CURSOR_SDK_VERSION}" \
  && npm cache clean --force
 
@@ -155,22 +223,21 @@ agent ALL=(ALL:ALL) NOPASSWD: ALL
 EOF
 RUN visudo -cf /etc/sudoers.d/agent
 
-# GitHub's own `gh stack` extension, its release's Linux binary checked against the digest GitHub
-# publishes, which the wrapper above runs; the last line fails the image where an unprivileged user
-# cannot run it.
-ADD --chmod=0755 --checksum=sha256:ffe9d48b6342faffc3b0cb420202ff1df32e24faf32693debd7423274bbdf859 \
-    https://github.com/github/gh-stack/releases/download/${GH_STACK_VERSION}/linux-amd64 \
-    /usr/local/lib/gh-stack/gh-stack
+# GitHub's own `gh stack` extension, its release's Linux binary for this architecture checked
+# against the digest GitHub publishes (the `gh-stack` stage above), which the wrapper above runs; the
+# last line fails the image where an unprivileged user cannot run it.
+COPY --from=gh-stack /gh-stack /usr/local/lib/gh-stack/gh-stack
 RUN runuser -u nobody -- env HOME=/tmp GH_STACK_NO_UPDATE_NOTIFIER=1 gh stack --help > /dev/null
 
 # The runner's unit each launch starts, its bundle and every file it loads from beside itself, as
-# the context's `agent-runner/` folder holds it (`@repo/agent-runner/pins`'s `RUNNER_UNIT`), which
+# the context's `agent-runner/` folder holds it for this architecture
+# (`@repo/agent-runner/pins`'s `RUNNER_UNIT`), which
 # each launch installs the deploy's over; and the agent's pointer as a recorded video draws it,
 # which an agent's own Playwright script adds to the pages it records. Note that their folders are
 # made first, because a `COPY --chmod` gives the folders it makes the file's own mode, which no
 # user could pass through; the last line fails the image where one still cannot read them.
 RUN install -d -m 0755 /opt/agent/agent-runner /usr/local/share/agent-recording
-COPY --chmod=0444 agent-runner/ /opt/agent/agent-runner/
+COPY --chmod=0444 agent-runner/${TARGETARCH}/ /opt/agent/agent-runner/
 COPY --chmod=0644 cursor.js /usr/local/share/agent-recording/cursor.js
 RUN runuser -u nobody -- cat /opt/agent/agent-runner/* /usr/local/share/agent-recording/cursor.js > /dev/null
 

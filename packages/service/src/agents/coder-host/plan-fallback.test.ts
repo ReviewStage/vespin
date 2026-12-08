@@ -445,7 +445,7 @@ const accountWith = (harness: Harness, onMac: boolean, fallback: Fallback) =>
           NO_GITHUB,
           Layer.succeed(AgentImage, {
             reference: Effect.succeed("agent-image:fixture"),
-            runner: Effect.succeed([]),
+            runner: () => Effect.succeed([]),
           }),
         ),
       ),

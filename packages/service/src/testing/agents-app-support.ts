@@ -515,7 +515,7 @@ export const standing = (
           Layer.provide(
             Layer.succeed(AgentImage, {
               reference: Effect.succeed("agent-image:fixture"),
-              runner: Effect.succeed([]),
+              runner: () => Effect.succeed([]),
             }),
           ),
         ),
