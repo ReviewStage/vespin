@@ -198,6 +198,54 @@ jobs:
           RUN_IMAGE: ${{ steps.stage.outputs.run-image }}
           DIGEST: ${{ steps.optimized.outputs.digest }}
 
+  agent-image-host:
+    name: Agent image (host, ${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      pull-requests: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - name: Look for a change to the image
+        id: changed
+        run: |
+          if [ "$EVENT" != pull_request ] || gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename' \
+            | grep -Eq '^(apps/web/agent-image/|apps/web/scripts/agent-image\.ts$|packages/agent-runner/src/(pins|agy-install)\.ts$|\.github/workflows/ci\.yml$)'; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR: ${{ github.event.pull_request.number }}
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        if: steps.changed.outputs.build == 'true'
+      - uses: ./.github/actions/setup
+        if: steps.changed.outputs.build == 'true'
+      - name: Stage the build context
+        if: steps.changed.outputs.build == 'true'
+        run: |
+          pnpm --filter @repo/agent-runner build
+          pnpm --silent --filter @repo/web agent-image "$RUNNER_TEMP/agent-image"
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+        if: steps.changed.outputs.build == 'true'
+      - name: Build
+        if: steps.changed.outputs.build == 'true'
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: ${{ runner.temp }}/agent-image
+          platforms: linux/${{ matrix.arch }}
+          build-args: AGENT_IMAGE_BASE=host
+          provenance: false
+          outputs: type=cacheonly
+
   merge-group-head:
     name: Merge group holds the PR's head
     if: ${{ github.event_name == 'merge_group' }}
@@ -229,7 +277,7 @@ jobs:
   ci:
     name: CI
     if: ${{ always() }}
-    needs: [portable, tests, postgres, agent-image, merge-group-head]
+    needs: [portable, tests, postgres, agent-image, agent-image-host, merge-group-head]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
