@@ -10,7 +10,8 @@ import {
   unkeptCollectionsDropped,
   warmStringCollation,
 } from "@repo/host/local-database";
-import { Duration, Effect, Option, type Scope } from "effect";
+import { failureKind, reportUnexpected } from "@repo/runtime/effect";
+import { Duration, Effect, Option, Schema, type Scope } from "effect";
 
 const WEB_HELD_ROWS = 20_000;
 
@@ -21,6 +22,20 @@ const DATABASE_FILE = "collections.sqlite";
 const WORDS_FILE = "words.sqlite";
 
 const OPEN_TIMEOUT = Duration.seconds(10);
+
+const KEPT_STORE = {
+  COLLECTIONS: "collections",
+  WORDS: "words",
+  SWITCHED_OFF: "switched-off collections",
+} as const;
+
+type KeptStore = (typeof KEPT_STORE)[keyof typeof KEPT_STORE];
+
+const decodeWorkerFailure = Schema.decodeUnknownOption(
+  Schema.Struct({
+    workerErrorName: Schema.String.check(Schema.isPattern(/^[A-Za-z][A-Za-z0-9]{0,63}$/u)),
+  }),
+);
 
 interface AccountsFolder {
   readonly keys: () => AsyncIterable<string>;
@@ -99,10 +114,11 @@ export async function forgetAccountFolders(
 }
 
 const openedWithin = <Database extends { readonly close: () => Promise<void> }>(
+  store: KeptStore,
   open: () => Promise<Database>,
 ): Effect.Effect<Option.Option<Database>> =>
-  Effect.option(
-    Effect.tryPromise(async (signal) => {
+  Effect.tryPromise({
+    try: async (signal) => {
       const database = await open();
 
       if (signal.aborted) {
@@ -111,7 +127,21 @@ const openedWithin = <Database extends { readonly close: () => Promise<void> }>(
       }
 
       return database;
-    }).pipe(Effect.timeout(OPEN_TIMEOUT)),
+    },
+    catch: (cause) => cause,
+  }).pipe(
+    Effect.timeout(OPEN_TIMEOUT),
+    Effect.map(Option.some),
+    Effect.catch((failure) =>
+      Effect.as(
+        reportUnexpected("the kept store did not open", {
+          store,
+          cause: failureKind(failure),
+          inWorker: Option.getOrUndefined(decodeWorkerFailure(failure))?.workerErrorName,
+        }),
+        Option.none(),
+      ),
+    ),
   );
 
 export const webKeptCollections = (
@@ -137,7 +167,7 @@ export const webKeptCollections = (
       ).pipe(Effect.timeoutOption(OPEN_TIMEOUT));
 
       if (Option.getOrElse(forgotten, () => false)) return undefined;
-      const opening = yield* openedWithin(() => disk.open(path));
+      const opening = yield* openedWithin(KEPT_STORE.SWITCHED_OFF, () => disk.open(path));
 
       if (Option.isNone(opening)) {
         yield* Effect.logWarning("the kept collections of switched-off families were not cleared");
@@ -156,10 +186,10 @@ export const webKeptCollections = (
 
     const [opening, words] = yield* Effect.all(
       [
-        openedWithin(() => disk.open(path)),
+        openedWithin(KEPT_STORE.COLLECTIONS, () => disk.open(path)),
         openWords === undefined
           ? Effect.succeedNone
-          : openedWithin(() => openWords(databasePath(accountId, WORDS_FILE))),
+          : openedWithin(KEPT_STORE.WORDS, () => openWords(databasePath(accountId, WORDS_FILE))),
       ],
       { concurrency: "unbounded" },
     );
