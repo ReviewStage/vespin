@@ -181,7 +181,13 @@ function useAgentListRead(shown: string | undefined): DmsShown {
   }, [workspaceId, agents, managers, chief.agent, pins, sections, sort, tasks, readerId]);
 
   const windowsRead = listed.read && chief.read && agentsRead.status !== WINDOW_READ.READING;
-  const read = windowsRead ? listRead : LIST_READ.READING;
+
+  const read =
+    agentsRead.status === WINDOW_READ.FAILED
+      ? LIST_READ.FAILED
+      : windowsRead
+        ? listRead
+        : LIST_READ.READING;
 
   return useMemo(() => {
     const drawn = sidebarAgentsDrawn(list);
