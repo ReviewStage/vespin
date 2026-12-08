@@ -19,7 +19,7 @@ export interface NewLineMark {
   readonly readThrough: number | null;
 }
 
-export interface NewLineReadMark {
+interface NewLineReadMark {
   readonly readThrough: number | undefined;
   readonly markedUnread: boolean;
 }
