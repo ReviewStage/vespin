@@ -98,7 +98,7 @@ export interface TaskListCollections {
   readonly holds: (id: string) => boolean;
   readonly mark: () => ColdMark;
   readonly cold: (rows: TaskListLiveRows, mark: ColdMark) => Effect.Effect<void>;
-  readonly coldGone: (ids: readonly string[]) => Effect.Effect<void>;
+  readonly coldHold: () => ColdHold;
   readonly restore: (id: string) => Effect.Effect<string | undefined>;
 }
 
@@ -118,6 +118,22 @@ interface StoredTaskList {
 interface ColdMark {
   readonly answers: number;
   readonly asked: number;
+}
+
+export interface ColdHold {
+  readonly answered: (
+    rows: TaskListLiveRows,
+    mark: ColdMark,
+    whole: boolean,
+  ) => Effect.Effect<void>;
+  readonly gone: (ids: readonly string[]) => Effect.Effect<void>;
+}
+
+function answeredTasks(rows: TaskListLiveRows): Set<string> {
+  return new Set([
+    ...rows.tasks.map((row) => row.id),
+    ...rows.agents.flatMap((row) => (row.taskId === null ? [] : [row.taskId])),
+  ]);
 }
 
 const DRAWN_CHUNK = 100;
@@ -694,6 +710,37 @@ export function taskListCollections(
         }),
       );
 
+    const coldHolds = new Map<ColdHold, Set<string>>();
+
+    const heldElsewhere = (id: string, by: ColdHold) =>
+      [...coldHolds].some(([hold, ids]) => hold !== by && ids.has(id));
+
+    const coldHold = (): ColdHold => {
+      const released = (hold: ColdHold, ids: Iterable<string>) =>
+        coldGone([...ids].filter((id) => !heldElsewhere(id, hold)));
+
+      const hold: ColdHold = {
+        answered: (rows, at, whole) =>
+          Effect.gen(function* () {
+            yield* drawnCold(rows, at, 0);
+            const answered = answeredTasks(rows);
+            const held = coldHolds.get(hold) ?? new Set<string>();
+            const dropped = whole ? [...held].filter((id) => !answered.has(id)) : [];
+            coldHolds.set(hold, whole ? answered : new Set([...held, ...answered]));
+
+            if (dropped.length > 0) yield* released(hold, dropped);
+          }),
+        gone: (ids) =>
+          Effect.suspend(() => {
+            for (const id of ids) coldHolds.get(hold)?.delete(id);
+
+            return released(hold, ids);
+          }),
+      };
+
+      return hold;
+    };
+
     return {
       answer: (answeredRows, standing, liveSince, kept) =>
         Effect.suspend(() => {
@@ -838,7 +885,7 @@ export function taskListCollections(
         (coldAgents.holds(id) && !unverified.has(coldAgents.row(id)?.taskId ?? "")),
       mark,
       cold: (rows, at) => drawnCold(rows, at, 0),
-      coldGone,
+      coldHold,
       restore: (id) =>
         Effect.andThen(
           Deferred.await(coldReady),

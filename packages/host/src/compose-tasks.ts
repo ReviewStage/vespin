@@ -243,7 +243,12 @@ import {
 import type { RunMode } from "./run-mode.js";
 import { keptSettledPages, type SettledPageRead, settledPagesKeep } from "./settled-pages-kept.js";
 import { sidebarCollections, sidebarWrites } from "./sidebar-collections.js";
-import { PLAN, type TaskListCollections, taskListCollections } from "./task-list-collections.js";
+import {
+  type ColdHold,
+  PLAN,
+  type TaskListCollections,
+  taskListCollections,
+} from "./task-list-collections.js";
 import { followTaskList } from "./task-list-follow.js";
 import { type TaskListDrawn, type TaskListMoved, taskListMoved } from "./task-list-moved.js";
 import type { PlanRow } from "./task-list-rows.js";
@@ -770,6 +775,46 @@ type TakeAnsweredResult = {
   readonly taskId: string;
   readonly fields: Partial<PlanRow>;
 };
+
+interface ColdHolds {
+  readonly rows: Map<string, ColdHold>;
+  readonly relations: Map<string, ColdHold>;
+  readonly settled: Map<string, ColdHold>;
+  readonly people: MutableHashMap.MutableHashMap<PersonPageKey, ColdHold>;
+}
+
+function coldHolds(): ColdHolds {
+  return {
+    rows: new Map(),
+    relations: new Map(),
+    settled: new Map(),
+    people: MutableHashMap.empty(),
+  };
+}
+
+function heldIn(
+  holds: Map<string, ColdHold>,
+  key: string,
+  collections: TaskListCollections,
+): ColdHold {
+  const held = holds.get(key);
+
+  if (held !== undefined) return held;
+  const hold = collections.coldHold();
+  holds.set(key, hold);
+
+  return hold;
+}
+
+function personHeld(holds: ColdHolds, key: PersonPageKey, collections: TaskListCollections) {
+  const held = MutableHashMap.get(holds.people, key);
+
+  if (Option.isSome(held)) return held.value;
+  const hold = collections.coldHold();
+  MutableHashMap.set(holds.people, key, hold);
+
+  return hold;
+}
 
 export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(function* (
   dependencies: TasksDependencies,
@@ -1449,7 +1494,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       }),
     );
 
-    return { scope, collections };
+    return { scope, collections, holds: coldHolds() };
   });
 
   let taskList = yield* openTaskList;
@@ -1484,7 +1529,13 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
       if (Option.isNone(rows)) return undefined;
 
-      if (taskList.collections === collections) yield* collections.cold(rows.value, mark);
+      if (taskList.collections === collections) {
+        yield* heldIn(taskList.holds.settled, workspaceId, collections).answered(
+          rows.value,
+          mark,
+          false,
+        );
+      }
 
       return { rows: rows.value, next: settledPageCursorOf(rows.value.tasks) };
     });
@@ -1533,7 +1584,11 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       if (Option.isNone(rows) || counted === undefined) return undefined;
       const page = { tasks: rows.value.tasks, agents: rows.value.agents };
 
-      if (taskList.collections === collections) yield* collections.cold(page, mark);
+      if (taskList.collections === collections) {
+        const key = new PersonPageKey({ workspaceId, personId });
+        yield* personHeld(taskList.holds, key, collections).answered(page, mark, true);
+      }
+
       const { assigned, created, agents: started } = counted;
 
       return { counts: { assigned, created, agents: started } };
@@ -1581,10 +1636,11 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     collections: TaskListCollections,
     rows: TaskListLiveRows,
     mark: ReturnType<TaskListCollections["mark"]>,
+    hold?: ColdHold,
   ): Effect.Effect<void> =>
     Effect.gen(function* () {
       const drawingFrom = yield* Clock.currentTimeMillis;
-      yield* collections.cold(rows, mark);
+      yield* hold === undefined ? collections.cold(rows, mark) : hold.answered(rows, mark, true);
       const drawing = (yield* Clock.currentTimeMillis) - drawingFrom;
       const after = view.coldReads ?? NO_COLD_READS;
       view = { ...view, coldReads: { count: after.count, drawMs: after.drawMs + drawing } };
@@ -1611,7 +1667,12 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         holding.rows.delete(id);
 
         return taskList.collections === holding.collections
-          ? drawCold(holding.collections, held, holding.mark)
+          ? drawCold(
+              holding.collections,
+              held,
+              holding.mark,
+              heldIn(taskList.holds.rows, id, holding.collections),
+            )
           : Effect.void;
       }
 
@@ -1653,7 +1714,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
         if (rows.value.tasks.length + rows.value.agents.length === 0) {
           coldNone.add(id);
-          yield* collections.coldGone([id]);
+          yield* heldIn(taskList.holds.rows, id, collections).gone([id]);
 
           return;
         }
@@ -1667,7 +1728,12 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
           return;
         }
 
-        yield* drawCold(collections, rows.value, mark);
+        yield* drawCold(
+          collections,
+          rows.value,
+          mark,
+          heldIn(taskList.holds.rows, id, collections),
+        );
       });
 
       coldPending.add(id);
@@ -1720,7 +1786,11 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
         if (Option.isNone(rows) || taskList.collections !== collections) return;
         relationsRead.add(taskId);
-        yield* collections.cold(rows.value, mark);
+        yield* heldIn(taskList.holds.relations, taskId, collections).answered(
+          rows.value,
+          mark,
+          true,
+        );
       });
 
       relationsPending.add(taskId);
@@ -3063,8 +3133,12 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
         const answer = yield* settledKeep.page(workspaceId, before, {
           read,
-          drawKept: (rows) => drawn((now) => now.cold(rows, now.mark())),
-          gone: (taskIds) => drawn((now) => now.coldGone(taskIds)),
+          drawKept: (rows) =>
+            drawn((now) =>
+              heldIn(taskList.holds.settled, workspaceId, now).answered(rows, now.mark(), false),
+            ),
+          gone: (taskIds) =>
+            drawn((now) => heldIn(taskList.holds.settled, workspaceId, now).gone(taskIds)),
         });
 
         if ("failed" in answer) return { failure: TASK_CALL_FAILURE.UNANSWERED };

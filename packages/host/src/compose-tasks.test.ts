@@ -1649,6 +1649,31 @@ it.effect.each(
     }).pipe(Effect.provide(platform)),
 );
 
+it.effect.each(PLATFORMS)(
+  "a person's page read again without a settled task of theirs lets it go from the device, but keeps one another read still holds, %s",
+  ([, platform, syncs]) =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-cold-");
+      const grace = { userId: "grace-user", name: "Grace" };
+      const billing = { ...BILLING_DONE, assignee: grace };
+      const audit = { ...AUDIT_DONE, assignee: grace };
+      const blocked = { ...OPEN_TASK, blockedBy: [audit.id] };
+      const service = fakeService([blocked, billing, audit]);
+      const launch = yield* coldLaunch(directory, service, syncs);
+      const page = { workspaceId: blocked.workspaceId, personId: grace.userId };
+      yield* launch.tasks.acts.TASKS_PERSON_PAGE_FOLLOW.hold(page);
+      yield* launch.call("TASKS_RELATIONS_READ", { taskId: blocked.id });
+      yield* launch.settled;
+      assert.deepEqual(launch.names(), ["Audit log", "Billing export", "Teammate invitations"]);
+
+      service.tasks = [blocked, { ...audit, assignee: undefined }];
+      yield* launch.tasks.acts.TASKS_PERSON_PAGE_FOLLOW.retry(page);
+      yield* launch.settled;
+      assert.deepEqual(launch.names(), ["Audit log", "Teammate invitations"]);
+      yield* launch.quit;
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+);
+
 const heldRestore = (directory: string, service: FakeService) =>
   Effect.gen(function* () {
     const held = Promise.withResolvers<void>();
