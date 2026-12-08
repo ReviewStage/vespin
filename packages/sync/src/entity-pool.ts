@@ -16,6 +16,7 @@ import {
   Stream,
 } from "effect";
 import { type Ephemeral, keptOf } from "./read-keeping.js";
+import { QUEUED_WRITE_REPLAYED_FOR_MS } from "./replay-age.js";
 import {
   type CollectionMark,
   type KeepCollection,
@@ -1403,9 +1404,7 @@ function confirmedOn<Row extends object, Change, Answer>(
 }
 
 function lapsed(queue: Queue, entry: QueuedEntry): Effect.Effect<boolean> {
-  const replayedForMs = queue.options?.replayedForMs;
-
-  if (replayedForMs === undefined) return Effect.succeed(false);
+  const replayedForMs = queue.options?.replayedForMs ?? QUEUED_WRITE_REPLAYED_FOR_MS;
 
   return Effect.map(Clock.currentTimeMillis, (now) => now - entry.laidAt >= replayedForMs);
 }

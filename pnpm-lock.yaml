@@ -1177,6 +1177,9 @@ importers:
       '@repo/runtime':
         specifier: workspace:*
         version: link:../runtime
+      '@repo/sync':
+        specifier: workspace:*
+        version: link:../sync
       '@repo/wire':
         specifier: workspace:*
         version: link:../wire
