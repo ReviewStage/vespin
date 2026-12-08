@@ -611,15 +611,23 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
       return keeping.toReversed();
     };
 
-    const loadingKept = MutableHashMap.empty<Key, Deferred.Deferred<boolean>>();
+    const loadingKept = MutableHashMap.empty<
+      Key,
+      { readonly generation: number; readonly loaded: Deferred.Deferred<boolean> }
+    >();
 
-    const loadKept = (key: Key, loaded: Deferred.Deferred<boolean>) =>
-      Effect.gen(function* () {
+    let generation = 0;
+
+    const loadKept = (key: Key, loaded: Deferred.Deferred<boolean>) => {
+      const from = generation;
+
+      return Effect.gen(function* () {
         if (keptAnswers === undefined) return;
         const rows = yield* keptAnswers.loaded(key);
 
         if (
           rows !== undefined &&
+          generation === from &&
           readOf(key)?.rows === undefined &&
           !MutableHashMap.has(forgotten, key)
         ) {
@@ -628,25 +636,31 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
       }).pipe(
         Effect.onExit((exit) =>
           Effect.sync(() => {
-            MutableHashMap.remove(loadingKept, key);
-            Deferred.doneUnsafe(loaded, Effect.succeed(Exit.isSuccess(exit)));
+            const standing = Option.getOrUndefined(MutableHashMap.get(loadingKept, key));
+
+            if (standing?.loaded === loaded) MutableHashMap.remove(loadingKept, key);
+            Deferred.doneUnsafe(
+              loaded,
+              Effect.succeed(Exit.isSuccess(exit) && generation === from),
+            );
           }),
         ),
       );
+    };
 
     const layKept = (key: Key): Effect.Effect<void> =>
       Effect.suspend(() => {
         if (keptAnswers === undefined || readOf(key)?.rows !== undefined) return Effect.void;
         const loading = Option.getOrUndefined(MutableHashMap.get(loadingKept, key));
 
-        if (loading !== undefined) {
-          return Effect.flatMap(Deferred.await(loading), (finished) =>
+        if (loading !== undefined && loading.generation === generation) {
+          return Effect.flatMap(Deferred.await(loading.loaded), (finished) =>
             finished ? Effect.void : layKept(key),
           );
         }
 
         const loaded = Deferred.makeUnsafe<boolean>();
-        MutableHashMap.set(loadingKept, key, loaded);
+        MutableHashMap.set(loadingKept, key, { generation, loaded });
 
         return loadKept(key, loaded);
       });
@@ -661,6 +675,7 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
           lay(key, undefined);
         }),
       Effect.sync(() => {
+        generation += 1;
         MutableHashMap.clear(sizes);
         MutableHashMap.clear(served);
         held = options.empty;

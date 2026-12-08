@@ -521,9 +521,16 @@ it.effect("two holders opening one workspace's variables cold read its kept copy
   Effect.gen(function* () {
     const service = fakeService([]);
     service.memberships = [PERSONAL, { ...ACME, role: WORKSPACE_ROLE.OWNER }];
-    const disk = new Map([[`workspaceEnvironment/${ACME.id}`, JSON.stringify([])]]);
+    const disk = new Map([["workspaceEnvironment", new Map([[ACME.id, JSON.stringify([])]])]]);
     const reading = yield* Deferred.make<void>();
     let loads = 0;
+
+    const keysOf = (read: string) => {
+      const keys = disk.get(read) ?? new Map<string, string>();
+      disk.set(read, keys);
+
+      return keys;
+    };
 
     const held: HeldKeptStore = {
       loaded: ({ read, key }) =>
@@ -531,11 +538,11 @@ it.effect("two holders opening one workspace's variables cold read its kept copy
           Effect.sync(() => loads++),
           Effect.andThen(
             Deferred.await(reading),
-            Effect.sync(() => disk.get(`${read}/${key}`)),
+            Effect.sync(() => disk.get(read)?.get(key)),
           ),
         ),
-      kept: ({ read, key }, json) => Effect.sync(() => void disk.set(`${read}/${key}`, json)),
-      forgotten: ({ read, key }) => Effect.sync(() => void disk.delete(`${read}/${key}`)),
+      kept: ({ read, key }, json) => Effect.sync(() => void keysOf(read).set(key, json)),
+      forgotten: ({ read, key }) => Effect.sync(() => void disk.get(read)?.delete(key)),
     };
 
     yield* Effect.scoped(
