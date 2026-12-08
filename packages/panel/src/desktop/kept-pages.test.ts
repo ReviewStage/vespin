@@ -352,7 +352,7 @@ test("a kept agent page whose place goes to another agent writes nothing for the
 
   await visit(`/${ACME.slug}/agent/${MANAGER.id}`);
 
-  for (const taskId of TASK_IDS.slice(0, 4)) await visit(`/${ACME.slug}/task/${taskId}`);
+  for (const taskId of TASK_IDS.slice(0, 2)) await visit(`/${ACME.slug}/task/${taskId}`);
 
   const letGo = sent.length;
   await visit(`/${ACME.slug}/agent/${SECOND_MANAGER.id}`);

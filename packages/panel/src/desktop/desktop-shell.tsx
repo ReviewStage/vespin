@@ -801,6 +801,38 @@ function usePaintedPlace(shown: KeptPlace | undefined): KeptPlace | undefined {
   return painted;
 }
 
+function usePressedWhileBehind(
+  active: KeptPlace | undefined,
+  behind: boolean,
+  area: RefObject<HTMLDivElement | null>,
+): boolean {
+  const [pressed, setPressed] = useState<KeptPlace | undefined>(undefined);
+
+  if (pressed !== undefined && (active === undefined || !samePlace(pressed, active))) {
+    setPressed(undefined);
+  }
+
+  const kind = active?.kind;
+  const id = active?.id;
+
+  useLayoutEffect(() => {
+    const within = area.current;
+
+    if (!behind || within === null || kind === undefined || id === undefined) return undefined;
+    const catchUp = () => flushSync(() => setPressed({ kind, id }));
+
+    within.addEventListener("pointerdown", catchUp, true);
+    window.addEventListener("keydown", catchUp, true);
+
+    return () => {
+      within.removeEventListener("pointerdown", catchUp, true);
+      window.removeEventListener("keydown", catchUp, true);
+    };
+  }, [behind, kind, id, area]);
+
+  return active !== undefined && samePlace(pressed, active);
+}
+
 function KeptPages(): React.JSX.Element {
   const { tasks, room, looks, away, sidebar, phoneAccount, mentionedAgents, chipCards } =
     useShellPlaces();
@@ -809,6 +841,11 @@ function KeptPages(): React.JSX.Element {
   kept.readBy(tasks.me);
   const { active, shown, settled } = useKeptPlaces(tasks, kept);
   const painted = usePaintedPlace(shown);
+  const revealed = active !== undefined && samePlace(shown, active);
+  const caughtUp = active !== undefined && settled && samePlace(painted, active);
+  const behind = revealed && active !== undefined && kept.kept(active) && !caughtUp;
+  const area = useRef<HTMLDivElement | null>(null);
+  const pressed = usePressedWhileBehind(active, behind, area);
 
   const drawn = (place: KeptPlace, handed: TasksControl) => (
     <MentionedAgents value={mentionedAgents}>
@@ -829,11 +866,7 @@ function KeptPages(): React.JSX.Element {
     </MentionedAgents>
   );
 
-  if (
-    active !== undefined &&
-    samePlace(shown, active) &&
-    (!kept.kept(active) || (settled && samePlace(painted, active)))
-  ) {
+  if (active !== undefined && revealed && (!kept.kept(active) || caughtUp || pressed)) {
     const handed = kept.handed(active, tasks);
     kept.draw(active, { handed, page: drawn(active, handed) });
   }
@@ -846,22 +879,24 @@ function KeptPages(): React.JSX.Element {
 
   return (
     <KeptPoolProvider value={tasks.shown}>
-      {[...kept.pages()].map(([kind, ofKind]) => (
-        <Fragment key={kind}>
-          {[...ofKind]
-            .sort(([, one], [, other]) => one.slot - other.slot)
-            .map(([id, { page, slot }]) => (
-              <KeptPane
-                key={slot}
-                holding={id}
-                shown={samePlace(shown, { kind, id })}
-                answering={samePlace(active, { kind, id })}
-              >
-                {page}
-              </KeptPane>
-            ))}
-        </Fragment>
-      ))}
+      <div ref={area} className="contents">
+        {[...kept.pages()].map(([kind, ofKind]) => (
+          <Fragment key={kind}>
+            {[...ofKind]
+              .sort(([, one], [, other]) => one.slot - other.slot)
+              .map(([id, { page, slot }]) => (
+                <KeptPane
+                  key={slot}
+                  holding={id}
+                  shown={samePlace(shown, { kind, id })}
+                  answering={samePlace(active, { kind, id })}
+                >
+                  {page}
+                </KeptPane>
+              ))}
+          </Fragment>
+        ))}
+      </div>
     </KeptPoolProvider>
   );
 }
