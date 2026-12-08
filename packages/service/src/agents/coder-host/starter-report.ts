@@ -7,7 +7,7 @@ import { AGENT_FAILURE, AGENT_MESSAGE_LEAD } from "@repo/features/agent-wire";
 import { MENTION_KIND } from "@repo/features/mention-link";
 import { agentName } from "@repo/features/model-label";
 import { causeKind } from "@repo/runtime/effect";
-import type { Sandbox, SandboxRegistry } from "@repo/sandbox";
+import type { SandboxRegistry } from "@repo/sandbox";
 import { TURN_STATUS } from "@repo/wire";
 import type { StoredUIMessage } from "@repo/wire/ui-messages";
 import { isTextUIPart } from "ai";
@@ -78,7 +78,7 @@ export function reportToStarter(
 ): Effect.Effect<
   void,
   never,
-  DatabaseServices | HttpClient.HttpClient | GitHubApp | Sandbox | SandboxRegistry
+  DatabaseServices | HttpClient.HttpClient | GitHubApp | SandboxRegistry
 > {
   return Effect.gen(function* () {
     if (turn.status !== TURN_STATUS.FAILED) return;

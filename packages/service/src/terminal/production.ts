@@ -6,7 +6,7 @@ import {
 } from "@repo/database/models/sandbox-terminal-lease";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
-import { type Sandbox, type SandboxRegistry, SandboxUnavailable } from "@repo/sandbox";
+import { type SandboxRegistry, SandboxUnavailable } from "@repo/sandbox";
 import { Effect, Option } from "effect";
 import type { HttpClient } from "effect/http";
 import { recordedSandboxName } from "../agents/agent-sandbox-open.js";
@@ -29,7 +29,6 @@ export type RelayServices =
   | HttpClient.HttpClient
   | GitHubApp
   | AgentImage
-  | Sandbox
   | SandboxRegistry;
 
 export const relayDependencies: Effect.Effect<RelayDependencies, never, RelayServices> = Effect.gen(

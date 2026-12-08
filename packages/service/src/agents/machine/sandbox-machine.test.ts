@@ -175,7 +175,6 @@ const homeWriting = (t: Parameters<typeof temporaryDirectory>[0]) =>
     const context = yield* Effect.context<DatabaseServices>();
 
     const lifecycle = sandboxLifecycle(
-      api,
       Context.add(context, SandboxRegistry, sandboxRegistryOver(api)),
     );
 

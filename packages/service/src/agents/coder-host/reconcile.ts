@@ -43,7 +43,7 @@ import { storeWriter } from "@repo/database/models/writer";
 import { AGENT_MACHINE, DEVICE_LEASE } from "@repo/features/agent-wire";
 import { redactCredentials } from "@repo/features/credential-redaction";
 import { causeKind } from "@repo/runtime/effect";
-import { COMMAND_GONE, type CommandExit, Sandbox, scrubbedOutput } from "@repo/sandbox";
+import { COMMAND_GONE, type CommandExit, scrubbedOutput } from "@repo/sandbox";
 import { Cause, Clock, Data, Duration, Effect, ErrorReporter, Exit, Option } from "effect";
 import { RUN_STATUS, TURN_FAILURE, TURN_STATUS } from "../../core.js";
 import {
@@ -57,6 +57,7 @@ import { type LateCatches, lateAmong } from "../../maintenance/late-catch.js";
 import type { FoundPlace, MachineLifecycle, RecordedRunner } from "../machine/agent-machine.js";
 import { RUNNER_RECORD } from "../machine/agent-machine.js";
 import { deploymentLifecycle } from "../machine/agent-machines.js";
+import { sessionPlacedSandbox } from "../sandbox-placement.js";
 import { heldProjection } from "../native-events/native-projection.js";
 import { FAILURE_CHARS } from "../native-events/runner-moments.js";
 import { agentLogIds } from "./agent-log.js";
@@ -141,7 +142,7 @@ const placeOf = (machine: MachineLifecycle, agent: ReconciledAgent) =>
 const stderrOf = (runner: RecordedRunner) =>
   runner.handle.machine !== AGENT_MACHINE.VERCEL
     ? Effect.succeed(undefined)
-    : Effect.flatMap(Sandbox, (sandbox) =>
+    : Effect.flatMap(sessionPlacedSandbox(runner.handle.session), (sandbox) =>
         sandbox.commandStderrTail(
           { name: runner.handle.name, running: runner.handle.running },
           runner.handle.command,

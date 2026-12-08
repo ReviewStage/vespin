@@ -41,6 +41,7 @@ export interface TunnelDependencies {
   ) => Effect.Effect<Option.Option<TunnelAgent>, unknown>;
   readonly open: (sessionId: string) => Effect.Effect<SandboxOpen, SandboxError>;
   readonly connect: (
+    sessionId: string,
     running: SandboxRunning,
     bridge: TunnelBridge,
   ) => Effect.Effect<RelaySocket, SandboxError | PortProxyRefused, Scope.Scope>;
@@ -206,7 +207,9 @@ export function relayTunnel(
     }
 
     const connected = yield* Effect.result(
-      deps.connect(sandbox.running, ask.bridge).pipe(Effect.withSpan(TUNNEL_SPAN.CONNECT)),
+      deps
+        .connect(sessionId, sandbox.running, ask.bridge)
+        .pipe(Effect.withSpan(TUNNEL_SPAN.CONNECT)),
     );
 
     if (Result.isFailure(connected)) {

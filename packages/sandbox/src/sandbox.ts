@@ -60,10 +60,14 @@ export interface SandboxService {
 
 export class Sandbox extends Context.Service<Sandbox, SandboxService>()("@repo/sandbox/Sandbox") {}
 
-export const BeforeSandboxDelete = Context.Reference<(name: string) => Effect.Effect<void>>(
-  "@repo/sandbox/BeforeSandboxDelete",
-  { defaultValue: () => () => Effect.void },
-);
+export interface SandboxDeleting {
+  readonly name: string;
+  readonly provider: string;
+}
+
+export const BeforeSandboxDelete = Context.Reference<
+  (deleting: SandboxDeleting) => Effect.Effect<void>
+>("@repo/sandbox/BeforeSandboxDelete", { defaultValue: () => () => Effect.void });
 
 export const SANDBOX_IDLE = Duration.minutes(5);
 

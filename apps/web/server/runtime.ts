@@ -1,4 +1,4 @@
-import { deploymentDefaultSandboxLayer, sandboxRegistryLayer } from "@repo/sandbox";
+import { sandboxRegistryLayer } from "@repo/sandbox";
 import { cloudSandboxEntries, deploymentSandboxProvider } from "@repo/sandbox/provider";
 import { vercelSandboxSessionsLayer } from "@repo/sandbox/vercel-usage";
 import type { NativeAgentSessions } from "@repo/service/agents/coder-host/runtime-sessions";
@@ -26,10 +26,7 @@ const registryLayer = sandboxRegistryLayer(cloudSandboxEntries, {
 });
 
 const sandboxLayer = Layer.merge(
-  deploymentSandboxLayer(
-    Layer.provideMerge(deploymentDefaultSandboxLayer, registryLayer),
-    process.env,
-  ),
+  deploymentSandboxLayer(registryLayer, process.env),
   vercelSandboxSessionsLayer,
 );
 

@@ -7,7 +7,7 @@ import {
   type SandboxStateReader,
 } from "./compute-sandbox.js";
 import type { RefusalClassifier } from "./refusal.js";
-import { Sandbox, type SandboxService } from "./sandbox.js";
+import type { SandboxService } from "./sandbox.js";
 import { type SandboxIds, SandboxUnavailable } from "./vocabulary.js";
 
 export const SANDBOX_PLACEMENT = {
@@ -53,6 +53,7 @@ export interface SandboxProviderEntry {
 
 export interface SandboxRegistryService {
   readonly deploymentDefault: SandboxProviderKey;
+  readonly namespace: string;
   readonly cloudProviders: readonly SandboxProviderKey[];
   readonly entry: (provider: SandboxProviderKey) => SandboxProviderEntry | undefined;
   readonly cloud: (
@@ -147,6 +148,7 @@ export function sandboxRegistry(
   return {
     deploymentDefault:
       asked !== undefined && cloudProviders.includes(asked) ? asked : DEFAULT_SANDBOX_PROVIDER,
+    namespace: "",
     cloudProviders,
     entry: (provider) => byKey.get(provider),
     cloud: (provider) => open({ kind: SANDBOX_PLACEMENT.CLOUD, provider, organizationId: "" }),
@@ -156,10 +158,12 @@ export function sandboxRegistry(
 
 export function guardedSandboxRegistry(
   registry: SandboxRegistryService,
+  namespace: string,
   guarded: (sandbox: SandboxService) => SandboxService,
 ): SandboxRegistryService {
   return {
     ...registry,
+    namespace,
     cloud: (provider) => Effect.map(registry.cloud(provider), guarded),
     open: (placement) => Effect.map(registry.open(placement), guarded),
   };
@@ -174,11 +178,3 @@ export function sandboxRegistryLayer<E, R>(
     Effect.map(entries, (built) => sandboxRegistry(built, options)),
   );
 }
-
-export const deploymentDefaultSandboxLayer: Layer.Layer<Sandbox, never, SandboxRegistry> =
-  Layer.effect(
-    Sandbox,
-    Effect.flatMap(SandboxRegistry, (registry) =>
-      Effect.orDie(registry.cloud(registry.deploymentDefault)),
-    ),
-  );

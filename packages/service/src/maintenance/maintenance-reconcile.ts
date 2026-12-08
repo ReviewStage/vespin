@@ -1,7 +1,7 @@
 import { pruneMachineAsks } from "@repo/database/models/machine-command-ask-store";
 import { pruneSyncLog } from "@repo/database/models/sync-log";
 import { causeKind } from "@repo/runtime/effect";
-import type { Sandbox, SandboxRegistry } from "@repo/sandbox";
+import type { SandboxRegistry } from "@repo/sandbox";
 import { Cause, Clock, Data, Duration, Effect } from "effect";
 import { republishQueuedTurns } from "../agents/coder-host/turn-delivery.js";
 import { releaseUnusedSandboxes } from "../agents/session-sandboxes.js";
@@ -13,7 +13,7 @@ import type { WebRoutes } from "../route.js";
 import { MAINTENANCE_RECONCILE, MAINTENANCE_RECONCILE_PATH } from "./maintenance-bounds.js";
 import { scheduledCallApp } from "./scheduled-call-app.js";
 
-type ReconcileServices = DueCheckServices | Sandbox | SandboxRegistry;
+type ReconcileServices = DueCheckServices | SandboxRegistry;
 
 interface ReconcileStep {
   readonly name: string;

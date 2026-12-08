@@ -35,7 +35,7 @@ import {
   type automationChangeRequestSchema,
   type automationCreateRequestSchema,
 } from "@repo/features/automation-wire";
-import type { Sandbox, SandboxRegistry } from "@repo/sandbox";
+import type { SandboxRegistry } from "@repo/sandbox";
 import { Clock, DateTime, Effect, Option, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { acceptedAgentChoice } from "../agents/coder-host/start.js";
@@ -305,7 +305,7 @@ const changesOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<
   { readonly changes: AutomationChanges; readonly webhookSecret: string | undefined },
   HostedRefusal,
-  DatabaseServices | ModelCatalog | GitHubApp | HttpClient.HttpClient | Sandbox | SandboxRegistry
+  DatabaseServices | ModelCatalog | GitHubApp | HttpClient.HttpClient | SandboxRegistry
 > {
   const now = yield* Clock.currentTimeMillis;
 
@@ -394,7 +394,7 @@ export const createAutomationAs = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<
   AutomationWritten,
   HostedRefusal,
-  DatabaseServices | ModelCatalog | GitHubApp | HttpClient.HttpClient | Sandbox | SandboxRegistry
+  DatabaseServices | ModelCatalog | GitHubApp | HttpClient.HttpClient | SandboxRegistry
 > {
   const now = yield* Clock.currentTimeMillis;
   const nextRunAt = yield* firstDue(made.trigger, now, true);
@@ -512,7 +512,7 @@ export const changeAutomationAs = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<
   AutomationWritten,
   HostedRefusal,
-  DatabaseServices | ModelCatalog | GitHubApp | HttpClient.HttpClient | Sandbox | SandboxRegistry
+  DatabaseServices | ModelCatalog | GitHubApp | HttpClient.HttpClient | SandboxRegistry
 > {
   if (asked.takeOver === true) return yield* takenOverAs(userId, standing, asked, source);
   const { changes, webhookSecret } = yield* changesOf(userId, standing, asked);
@@ -586,7 +586,7 @@ export const runAutomationNowAs = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<
   AutomationRanNow,
   HostedRefusal,
-  DatabaseServices | ModelCatalog | GitHubApp | HttpClient.HttpClient | Sandbox | SandboxRegistry
+  DatabaseServices | ModelCatalog | GitHubApp | HttpClient.HttpClient | SandboxRegistry
 > {
   const firedAt = yield* DateTime.nowAsDate;
 

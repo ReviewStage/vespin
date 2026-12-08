@@ -6,7 +6,7 @@ import { agentAtWork } from "@repo/features/agent-status";
 import { AGENT_CHAT, type AgentChatHold, type AgentSummary } from "@repo/features/agent-wire";
 import { SANDBOX_STATE, type SandboxState } from "@repo/features/terminal-wire";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
-import type { Sandbox, SandboxRegistry } from "@repo/sandbox";
+import type { SandboxRegistry } from "@repo/sandbox";
 import { Effect, Option } from "effect";
 import type { HttpClient } from "effect/http";
 import {
@@ -56,7 +56,7 @@ export const deletedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<
   { readonly deleted: true; readonly txid: string },
   HostedRefusal,
-  DatabaseServices | HttpClient.HttpClient | Sandbox | SandboxRegistry
+  DatabaseServices | HttpClient.HttpClient | SandboxRegistry
 > {
   const { userId, agent } = yield* deletableAgentById(account, id);
   const retiring = yield* retiringReach(userId);
@@ -121,7 +121,7 @@ export const rewoundAgentById = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<
   AgentSummary,
   HostedRefusal,
-  DatabaseServices | HttpClient.HttpClient | Sandbox | SandboxRegistry | AgentSandbox
+  DatabaseServices | HttpClient.HttpClient | SandboxRegistry | AgentSandbox
 > {
   const { userId, agent } = yield* reachedAgentById(account, id);
   yield* rewoundAgent(userId, agent, messageId, restoreFiles);
@@ -136,7 +136,7 @@ export const rewoundStoppedAgentById = /* @__PURE__ */ Effect.fnUntraced(functio
 ): Effect.fn.Return<
   AgentSummary,
   HostedRefusal,
-  DatabaseServices | HttpClient.HttpClient | Sandbox | SandboxRegistry | AgentSandbox
+  DatabaseServices | HttpClient.HttpClient | SandboxRegistry | AgentSandbox
 > {
   const { userId, agent } = yield* reachedAgentById(account, id);
   const status = yield* statusOf(agent);
@@ -157,7 +157,7 @@ export const warmedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<
   void,
   HostedRefusal,
-  DatabaseServices | Sandbox | SandboxRegistry | HttpClient.HttpClient
+  DatabaseServices | SandboxRegistry | HttpClient.HttpClient
 > {
   const { agent } = yield* reachedAgentById(account, id);
 

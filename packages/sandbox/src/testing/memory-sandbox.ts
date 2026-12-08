@@ -66,6 +66,7 @@ function memoryRegistry(provider: Provider, service: SandboxService): SandboxReg
 
   return {
     deploymentDefault: SANDBOX_PROVIDER.VERCEL,
+    namespace: service.namespace,
     cloudProviders: [SANDBOX_PROVIDER.VERCEL],
     entry: (key) => entries.get(key),
     cloud: opened,

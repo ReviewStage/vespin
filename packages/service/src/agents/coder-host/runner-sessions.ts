@@ -93,7 +93,6 @@ import {
   isSandboxError,
   SANDBOX_CALL,
   SANDBOX_STATUS,
-  Sandbox,
   type SandboxError,
   type SandboxFile,
   SandboxGone,
@@ -152,6 +151,7 @@ import {
 import { deploymentLifecycle } from "../machine/agent-machines.js";
 import { LAUNCH_STEP, launchStepTimed } from "../machine/launch-steps.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
+import { agentPlacedSandbox, sessionPlacedSandbox } from "../sandbox-placement.js";
 import { recordedSandboxStopped, recordedSandboxUse } from "../sandbox-use.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 import {
@@ -222,7 +222,6 @@ export type RunnerServices =
   | AgentMachine
   | AgentImage
   | HostedEnvironment
-  | Sandbox
   | SandboxRegistry;
 
 export interface RunnerSessionsOptions {
@@ -1588,7 +1587,9 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         if (kind === AGENT_MACHINE.VERCEL && !wasUp && !place.created) {
           yield* afterResponse(
             "An agent's kept run actions on wake",
-            Effect.flatMap(Sandbox, (api) => rerunKeptActions(api, running, agent)),
+            Effect.flatMap(agentPlacedSandbox(agent.id), (api) =>
+              rerunKeptActions(api, running, agent),
+            ),
           );
         }
 
@@ -2764,7 +2765,7 @@ export const sandboxPutAwayClaimed = Effect.fn("web/sandboxPutAwayClaimed")(func
 
 const settledStopped = (sessionId: string) =>
   Effect.gen(function* () {
-    const standing = yield* agentSandboxOf(yield* Sandbox, sessionId);
+    const standing = yield* agentSandboxOf(yield* sessionPlacedSandbox(sessionId), sessionId);
 
     return standing?.status === SANDBOX_STATUS.STOPPED;
   }).pipe(

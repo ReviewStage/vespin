@@ -94,7 +94,11 @@ function woken(kept: string, runs: string) {
   return { layer, sandbox };
 }
 
-const SESSION_RUNNING = { name: SANDBOX, sandboxSessionId: RUNNING_SESSION };
+const SESSION_RUNNING = {
+  sessionId: "session-terminal",
+  name: SANDBOX,
+  sandboxSessionId: RUNNING_SESSION,
+};
 
 const GIT_CONFIG = "/vercel/.config/vespin/github.gitconfig";
 const GH_TOKEN = "/vercel/.config/vespin/github-token";

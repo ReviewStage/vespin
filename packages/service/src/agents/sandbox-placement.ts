@@ -3,13 +3,17 @@ import {
   type AgentSandboxSite,
   agentSandboxSiteOf,
   placedCloudAgentSandboxProvider,
+  sessionSandboxProviderOf,
 } from "@repo/database/models/agent-sandbox-placement";
+import { sessionAgentOf } from "@repo/database/models/agent-session-sandboxes";
 import { readWorkspaceSandboxProvider } from "@repo/database/models/workspace-sandbox-provider-store";
 import {
   SANDBOX_PLACEMENT,
+  Sandbox,
   type SandboxPlacement,
   SandboxRegistry,
   type SandboxRegistryService,
+  type SandboxService,
   SandboxUnavailable,
 } from "@repo/sandbox";
 import type { SandboxProviderKey } from "@repo/wire";
@@ -76,3 +80,65 @@ export const agentSandboxPlacement = (
 
     return yield* cloudPlacement(agentId, site.value);
   });
+
+export const agentPlacedSandbox = (
+  agentId: string,
+): Effect.Effect<SandboxService, SandboxUnavailable, DatabaseServices | SandboxRegistry> =>
+  Effect.gen(function* () {
+    const placement = yield* agentSandboxPlacement(agentId);
+
+    return yield* (yield* SandboxRegistry).open(placement);
+  });
+
+export const sessionPlacedSandbox = (
+  sessionId: string,
+): Effect.Effect<SandboxService, SandboxUnavailable, DatabaseServices | SandboxRegistry> =>
+  Effect.gen(function* () {
+    const registry = yield* SandboxRegistry;
+    const recorded = yield* storeRead(sessionSandboxProviderOf(sessionId));
+
+    if (Option.isNone(recorded)) {
+      const agent = yield* storeRead(sessionAgentOf(sessionId));
+
+      return yield* Option.isSome(agent)
+        ? agentPlacedSandbox(agent.value)
+        : registry.cloud(registry.deploymentDefault);
+    }
+
+    if (recorded.value === null) return yield* unavailable(PLACEMENT.UNKNOWN, false);
+
+    return yield* registry.cloud(recorded.value);
+  });
+
+export const onAgentSandbox = <A, E, R>(
+  agentId: string,
+  use: Effect.Effect<A, E, R>,
+): Effect.Effect<
+  A,
+  E | SandboxUnavailable,
+  Exclude<R, Sandbox> | DatabaseServices | SandboxRegistry
+> => Effect.flatMap(agentPlacedSandbox(agentId), (api) => Effect.provideService(use, Sandbox, api));
+
+export const onProviderSandbox = <A, E, R>(
+  provider: SandboxProviderKey | undefined,
+  use: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E | SandboxUnavailable, Exclude<R, Sandbox> | SandboxRegistry> =>
+  Effect.flatMap(SandboxRegistry, (registry) =>
+    Effect.flatMap(registry.cloud(provider ?? registry.deploymentDefault), (api) =>
+      Effect.provideService(use, Sandbox, api),
+    ),
+  );
+
+export const workspaceSandboxProvider = (
+  organizationId: string,
+): Effect.Effect<SandboxProviderKey, SandboxUnavailable, DatabaseServices | SandboxRegistry> =>
+  Effect.flatMap(SandboxRegistry, (registry) => cloudDefault(registry, organizationId));
+
+export const onDeploymentSandbox = <A, E, R>(
+  use: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E, Exclude<R, Sandbox> | SandboxRegistry> =>
+  Effect.flatMap(SandboxRegistry, (registry) =>
+    Effect.flatMap(Effect.orDie(registry.cloud(registry.deploymentDefault)), (api) =>
+      Effect.provideService(use, Sandbox, api),
+    ),
+  );

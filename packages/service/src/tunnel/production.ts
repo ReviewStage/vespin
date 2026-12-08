@@ -1,9 +1,10 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { SANDBOX_CALL, Sandbox, type SandboxRegistry, SandboxUnavailable } from "@repo/sandbox";
+import { SANDBOX_CALL, type SandboxRegistry, SandboxUnavailable } from "@repo/sandbox";
 import { Effect, Option } from "effect";
 import type { HttpClient } from "effect/http";
 import type { AgentImage } from "../agents/coder-host/agent-image.js";
 import { throughPortProxy } from "../agents/held-port-proxy.js";
+import { sessionPlacedSandbox } from "../agents/sandbox-placement.js";
 import { proxySocket } from "../agents/sandbox-port-proxy.js";
 import { AgentSandbox, agentSandboxLayer } from "../agents/terminal/agent-sandbox.js";
 import { relayReachedAgent } from "../agents/terminal/sandbox-reach.js";
@@ -20,13 +21,11 @@ export type TunnelServices =
   | DatabaseServices
   | HttpClient.HttpClient
   | AgentImage
-  | Sandbox
   | SandboxRegistry;
 
 export const tunnelDependencies: Effect.Effect<TunnelDependencies, never, TunnelServices> =
   Effect.gen(function* () {
     const context = yield* Effect.context<TunnelServices>();
-    const sandboxes = yield* Sandbox;
 
     const run = <A, E>(effect: Effect.Effect<A, E, TunnelServices>) =>
       Effect.provideContext(effect, context);
@@ -47,8 +46,10 @@ export const tunnelDependencies: Effect.Effect<TunnelDependencies, never, Tunnel
           ),
         ),
       open: (sessionId) => sandbox.open(sessionId),
-      connect: (running, bridge) =>
+      connect: (sessionId, running, bridge) =>
         Effect.gen(function* () {
+          const sandboxes = yield* run(sessionPlacedSandbox(sessionId));
+
           if (!tunnelBridgeStarted(yield* sandboxes.run(running, startTunnelBridge()))) {
             return yield* new SandboxUnavailable({
               call: SANDBOX_CALL.CMD,

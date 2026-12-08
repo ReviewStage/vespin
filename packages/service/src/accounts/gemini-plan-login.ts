@@ -26,6 +26,7 @@ import {
 import { Sandbox } from "@repo/sandbox";
 import { Data, DateTime, Duration, Effect, Option, Redacted } from "effect";
 import type { AgentBaseSeam } from "../agents/coder-host/agent-image.js";
+import { onDeploymentSandbox } from "../agents/sandbox-placement.js";
 import { afterResponse } from "../http/after-response.js";
 import { sealGeminiPlan } from "./gemini-plan-credential.js";
 
@@ -242,7 +243,7 @@ export const startGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function* 
   };
 
   return start;
-});
+}, onDeploymentSandbox);
 
 const signInKept = (
   owner: GeminiPlanLoginOwner,
@@ -348,7 +349,7 @@ export const pollGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function* (
       return answer(GEMINI_PLAN_LOGIN.SIGNING_IN);
     }),
   );
-});
+}, onDeploymentSandbox);
 
 export const sendGeminiPlanLoginCode = /* @__PURE__ */ Effect.fnUntraced(function* (
   owner: GeminiPlanLoginOwner,
@@ -393,7 +394,7 @@ export const sendGeminiPlanLoginCode = /* @__PURE__ */ Effect.fnUntraced(functio
       return GEMINI_PLAN_LOGIN.SIGNING_IN;
     }),
   );
-});
+}, onDeploymentSandbox);
 
 export const cancelGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function* (
   owner: GeminiPlanLoginOwner,
@@ -401,7 +402,7 @@ export const cancelGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function*
   const dropped = yield* dropGeminiPlanLogin(owner);
 
   if (Option.isSome(dropped)) yield* sandboxDeletedLater(dropped.value);
-});
+}, onDeploymentSandbox);
 
 export const geminiPlanLoginsDropped = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
@@ -409,4 +410,4 @@ export const geminiPlanLoginsDropped = /* @__PURE__ */ Effect.fnUntraced(functio
 ) {
   const dropped = yield* dropGeminiPlanLogins(userId, subscriptionId);
   yield* Effect.forEach(dropped, sandboxDeletedLater, { discard: true });
-});
+}, onDeploymentSandbox);

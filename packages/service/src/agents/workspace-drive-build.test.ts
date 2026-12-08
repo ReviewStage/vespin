@@ -163,7 +163,7 @@ const builderOpened = (
   services: ReturnType<typeof copyingSandbox>["services"],
 ) =>
   Effect.gen(function* () {
-    const opened = yield* driveBuildOpened(workspaceId, DRIVE_BASE_MISSING.WAIT).pipe(
+    const opened = yield* driveBuildOpened(workspaceId, undefined, DRIVE_BASE_MISSING.WAIT).pipe(
       Effect.provide(services),
     );
 
@@ -187,7 +187,7 @@ const fourVcpuSeedSealed = Effect.gen(function* () {
   const round = yield* driveRoundStarted(builder, 1, []).pipe(Effect.provide(services));
   assert.ok(round !== null);
   const polled = yield* driveRoundPolled(builder, round).pipe(Effect.provide(services));
-  yield* driveBuildClosed(workspaceId, { builder, landed: polled.landed }).pipe(
+  yield* driveBuildClosed(workspaceId, undefined, { builder, landed: polled.landed }).pipe(
     Effect.provide(services),
   );
 
@@ -238,7 +238,9 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
 
         const opened = yield* sizeStoreUnreadable(
           Effect.exit(
-            driveBuildOpened(workspaceId, DRIVE_BASE_MISSING.WAIT).pipe(Effect.provide(services)),
+            driveBuildOpened(workspaceId, undefined, DRIVE_BASE_MISSING.WAIT).pipe(
+              Effect.provide(services),
+            ),
           ),
         );
 
@@ -277,7 +279,7 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
           { repository: MONOLITH, failure: "fatal: early EOF" },
         ]);
 
-        yield* driveBuildClosed(workspaceId, { builder, landed: second.landed }).pipe(
+        yield* driveBuildClosed(workspaceId, undefined, { builder, landed: second.landed }).pipe(
           Effect.provide(services),
         );
 
@@ -316,9 +318,10 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
           Effect.provide(services),
         );
 
-        yield* driveBuildClosed(workspaceId, { builder: first, landed: firstPolled.landed }).pipe(
-          Effect.provide(services),
-        );
+        yield* driveBuildClosed(workspaceId, undefined, {
+          builder: first,
+          landed: firstPolled.landed,
+        }).pipe(Effect.provide(services));
 
         const earlier = Option.getOrThrow(
           yield* workspaceSeedOf(workspaceId, PRODUCTION_HOME),
@@ -335,9 +338,10 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
         );
 
         const nextPolled = yield* driveRoundPolled(next, nextRound).pipe(Effect.provide(services));
-        yield* driveBuildClosed(workspaceId, { builder: next, landed: nextPolled.landed }).pipe(
-          Effect.provide(services),
-        );
+        yield* driveBuildClosed(workspaceId, undefined, {
+          builder: next,
+          landed: nextPolled.landed,
+        }).pipe(Effect.provide(services));
 
         assert.deepEqual(yield* workspaceDriveRepositories(workspaceId), [MONOLITH, RELAY]);
         assert.notEqual(
@@ -361,9 +365,10 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
       const firstRound = yield* driveRoundStarted(first, 1, []).pipe(Effect.provide(services));
       assert.ok(firstRound !== null);
       const firstPolled = yield* driveRoundPolled(first, firstRound).pipe(Effect.provide(services));
-      yield* driveBuildClosed(workspaceId, { builder: first, landed: firstPolled.landed }).pipe(
-        Effect.provide(services),
-      );
+      yield* driveBuildClosed(workspaceId, undefined, {
+        builder: first,
+        landed: firstPolled.landed,
+      }).pipe(Effect.provide(services));
 
       const vanished = Option.getOrThrow(
         yield* workspaceSeedOf(workspaceId, PRODUCTION_HOME),
@@ -485,7 +490,7 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
         const builder = yield* builderOpened(workspaceId, services);
         closing.now = true;
 
-        yield* driveBuildClosed(workspaceId, { builder, landed: [] }).pipe(
+        yield* driveBuildClosed(workspaceId, undefined, { builder, landed: [] }).pipe(
           Effect.provide(services),
         );
 
@@ -512,10 +517,10 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
         const builder = yield* builderOpened(workspaceId, services);
         closing.now = true;
 
-        const closed = yield* driveBuildClosed(workspaceId, { builder, landed: [RELAY] }).pipe(
-          Effect.provide(services),
-          Effect.exit,
-        );
+        const closed = yield* driveBuildClosed(workspaceId, undefined, {
+          builder,
+          landed: [RELAY],
+        }).pipe(Effect.provide(services), Effect.exit);
 
         assert.deepEqual(
           Option.map(Exit.findErrorOption(closed), (failure) => failure._tag),
@@ -544,15 +549,19 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
           }),
         );
 
-        const waiting = yield* driveBuildOpened(workspaceId, DRIVE_BASE_MISSING.WAIT).pipe(
-          Effect.provide(services),
-        );
+        const waiting = yield* driveBuildOpened(
+          workspaceId,
+          undefined,
+          DRIVE_BASE_MISSING.WAIT,
+        ).pipe(Effect.provide(services));
 
         assert.deepEqual(waiting, { waitingForBase: true });
         assert.equal(sandbox.state.sandboxes.size, 0);
 
         const failed = yield* Effect.flip(
-          driveBuildOpened(workspaceId, DRIVE_BASE_MISSING.FAIL).pipe(Effect.provide(services)),
+          driveBuildOpened(workspaceId, undefined, DRIVE_BASE_MISSING.FAIL).pipe(
+            Effect.provide(services),
+          ),
         );
 
         assert.equal(failed._tag, "ImageNotReady");
@@ -570,7 +579,7 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
       yield* builderOpened(workspaceId, services);
       yield* turnQueued(member, workspaceId, LIVE_PICKUP);
 
-      const opened = yield* driveBuildOpened(workspaceId, DRIVE_BASE_MISSING.WAIT).pipe(
+      const opened = yield* driveBuildOpened(workspaceId, undefined, DRIVE_BASE_MISSING.WAIT).pipe(
         Effect.provide(services),
       );
 
@@ -622,7 +631,7 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
         logger,
       );
 
-      const opened = yield* driveBuildOpened(workspaceId, DRIVE_BASE_MISSING.WAIT).pipe(
+      const opened = yield* driveBuildOpened(workspaceId, undefined, DRIVE_BASE_MISSING.WAIT).pipe(
         Effect.provide(services),
       );
 

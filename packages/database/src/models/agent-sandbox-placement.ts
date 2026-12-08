@@ -5,6 +5,7 @@ import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
+import { agentSessionSandboxTable } from "../schemas/agent-session-sandbox.js";
 
 type PlacementEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -44,6 +45,19 @@ const placeProvider = SqlSchema.findOneOption({
     ),
 });
 
+const findSessionProvider = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: Schema.Struct({ provider: StoredSandboxProviderSchema }),
+  execute: (sessionId) =>
+    Database.use((db) =>
+      db
+        .select({ provider: agentSessionSandboxTable.provider })
+        .from(agentSessionSandboxTable)
+        .where(eq(agentSessionSandboxTable.sessionId, sessionId))
+        .limit(1),
+    ),
+});
+
 export interface AgentSandboxSite {
   readonly organizationId: string;
   readonly onDevice: boolean;
@@ -69,6 +83,15 @@ export function placedCloudAgentSandboxProvider(
 ): PlacementEffect<Option.Option<SandboxProviderKey | null>> {
   return Effect.map(
     placeProvider({ agentId, provider: unplaced }),
+    Option.map((row) => row.provider),
+  );
+}
+
+export function sessionSandboxProviderOf(
+  sessionId: string,
+): PlacementEffect<Option.Option<SandboxProviderKey | null>> {
+  return Effect.map(
+    findSessionProvider(sessionId),
     Option.map((row) => row.provider),
   );
 }

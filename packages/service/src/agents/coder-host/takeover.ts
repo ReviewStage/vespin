@@ -36,7 +36,7 @@ import {
 } from "@repo/features/agent-wire";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { bothInOrder } from "@repo/runtime/effect";
-import { Sandbox, type SandboxRegistry } from "@repo/sandbox";
+import { SandboxRegistry } from "@repo/sandbox";
 import { START_LINE_BRIEF } from "@repo/wire";
 import { Effect, Option, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
@@ -377,7 +377,7 @@ const sourceWorkOf = (
       return {
         on: TAKEN_ON.SNAPSHOT,
         snapshotId: saved,
-        namespace: (yield* Sandbox).namespace,
+        namespace: (yield* SandboxRegistry).namespace,
       } satisfies SourceWork;
     }
 
@@ -770,7 +770,7 @@ export const openedTakingOver = <E, R>(
 ): Effect.Effect<
   void,
   E | HostedRefusal,
-  R | DatabaseServices | HttpClient.HttpClient | Sandbox | SandboxRegistry
+  R | DatabaseServices | HttpClient.HttpClient | SandboxRegistry
 > =>
   Effect.gen(function* () {
     const { from, rules } = inherited;

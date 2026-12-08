@@ -6,7 +6,6 @@ import { redactCredentials } from "@repo/features/credential-redaction";
 import {
   type ListedSandbox,
   SANDBOX_STATUS,
-  Sandbox,
   type SandboxRegistry,
   type SandboxRunning,
   scrubbedOutput,
@@ -23,6 +22,7 @@ import {
 } from "../agent-sandbox-open.js";
 import { githubCommandEnv, type RepositoryCredential } from "../github-credential.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
+import { sessionPlacedSandbox } from "../sandbox-placement.js";
 import { CODER } from "./bounds.js";
 import { agentRepositoryToken, repositoryCredentialOf } from "./checkout.js";
 
@@ -113,7 +113,7 @@ function stderrTail(stderr: string): string {
 
 const copyIn = <R>(ask: SnapshotAsk<R>) =>
   Effect.gen(function* () {
-    const sandboxes = yield* Sandbox;
+    const sandboxes = yield* sessionPlacedSandbox(ask.sessionId);
     const sandbox = yield* agentSandboxOf(sandboxes, ask.sessionId);
 
     if (sandbox === undefined) {
@@ -163,7 +163,7 @@ const copyIn = <R>(ask: SnapshotAsk<R>) =>
 
 export const snapshotSource = /* @__PURE__ */ Effect.fn("web/snapshotSource")(function* <R>(
   ask: SnapshotAsk<R>,
-): Effect.fn.Return<SnapshotOutcome, never, R | DatabaseServices | Sandbox | SandboxRegistry> {
+): Effect.fn.Return<SnapshotOutcome, never, R | DatabaseServices | SandboxRegistry> {
   const outcome = yield* copyIn(ask).pipe(
     Effect.timeoutOption(SNAPSHOT.TIMEOUT),
     Effect.catch((failure) =>
@@ -193,7 +193,6 @@ export type SourceCopyServices =
   | DatabaseServices
   | HttpClient.HttpClient
   | GitHubApp
-  | Sandbox
   | SandboxRegistry;
 
 export const copySourceWork = /* @__PURE__ */ Effect.fn("web/copySourceWork")(function* (

@@ -1,5 +1,6 @@
 import { failureKind } from "@repo/runtime/effect";
 import { WorkspaceDriveBuilds } from "@repo/service/agents/workspace-drive";
+import type { SandboxProviderKey } from "@repo/wire";
 import { Effect, Layer } from "effect";
 import { start } from "workflow/api";
 import { HookConflictError } from "workflow/errors";
@@ -9,9 +10,9 @@ function buildToken(workspaceId: string): string {
   return `workspace-drive:${workspaceId}`;
 }
 
-const buildStarted = (workspaceId: string) =>
+const buildStarted = (workspaceId: string, provider: SandboxProviderKey) =>
   Effect.tryPromise(() =>
-    start({ workflowId: WORKFLOW_ID.WORKSPACE_DRIVE_BUILD }, [workspaceId], {
+    start({ workflowId: WORKFLOW_ID.WORKSPACE_DRIVE_BUILD }, [workspaceId, provider], {
       hook: { token: buildToken(workspaceId) },
     }),
   ).pipe(
@@ -23,7 +24,7 @@ const buildStarted = (workspaceId: string) =>
             `a workspace's drive build was not started: ${failureKind(failure.cause)}`,
           ),
     ),
-    Effect.annotateLogs({ workspaceId }),
+    Effect.annotateLogs({ workspaceId, provider }),
   );
 
 export const workspaceDriveBuildsLayer = Layer.succeed(WorkspaceDriveBuilds, {
