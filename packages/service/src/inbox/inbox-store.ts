@@ -67,6 +67,8 @@ import {
 } from "@repo/features/inbox-live";
 import {
   addressedToOf,
+  answerCopyWords,
+  answeredAsk,
   fieldValueWords,
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -4010,6 +4012,61 @@ const findOwnMessage = SqlSchema.findOneOption({
         .for("update", { of: inboxMessage }),
     ),
 });
+
+const findChatAnswers = SqlSchema.findAll({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    agentId: Schema.String,
+    messageIds: Schema.Array(Schema.String),
+  }),
+  Result: Schema.Struct({
+    id: Schema.String,
+    answers: inboxAnswersSchema,
+    ask: Schema.NullOr(inboxReadAskSchema),
+  }),
+  execute: ({ userId, agentId, messageIds }) =>
+    Database.use((db) =>
+      db
+        .select({ id: inboxMessage.id, answers: inboxMessage.answers, ask: ASK_MESSAGE.ask })
+        .from(inboxMessage)
+        .innerJoin(inboxItem, eq(inboxItem.id, inboxMessage.itemId))
+        .leftJoin(
+          ASK_MESSAGE,
+          and(
+            eq(ASK_MESSAGE.itemId, inboxMessage.itemId),
+            eq(sql`${ASK_MESSAGE.id}::text`, sql`${inboxMessage.answers} ->> 'ask'`),
+          ),
+        )
+        .where(
+          and(
+            inArray(inboxMessage.id, messageIds),
+            isNotNull(inboxMessage.answers),
+            eq(inboxItem.agentId, agentId),
+            itemVisibleTo(userId),
+          ),
+        ),
+    ),
+});
+
+export function readChatAnswerWords(
+  userId: string,
+  agentId: string,
+  messageIds: readonly string[],
+): InboxStoreEffect<ReadonlyMap<string, string>> {
+  if (messageIds.length === 0) return Effect.succeed(new Map());
+
+  return Effect.map(
+    findChatAnswers({ userId, agentId, messageIds }),
+    (rows) =>
+      new Map(
+        rows.map((row) => {
+          const ask = row.ask === null ? undefined : knownAsk(row.ask);
+
+          return [row.id, answerCopyWords(answeredAsk(ask, row.answers), "")] as const;
+        }),
+      ),
+  );
+}
 
 const MessageEditSchema = Schema.Struct({
   text: Schema.String,

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { type Agent, readAgent } from "@repo/database/models/agent-store";
 import {
   createAutomation,
   recordAutomationRun,
@@ -13,6 +14,7 @@ import {
 } from "@repo/database/models/manager-chat-messages";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { saveDescriptionText, updateTask } from "@repo/database/models/task-store";
+import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
@@ -45,8 +47,9 @@ import { READ_MARK } from "@repo/features/read-mark";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import type { WireBoundaryInput } from "@repo/wire";
 import { eq } from "drizzle-orm";
-import { Clock, DateTime, Duration, Effect, Option, Result } from "effect";
+import { Clock, DateTime, Duration, Effect, Option, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
+import { unparsedWire } from "../core.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { InboxTitleModelOf } from "../inbox/inbox-procedures.js";
 import { answerInboxAsk, postInboxThread } from "../inbox/inbox-store.js";
@@ -77,6 +80,29 @@ import {
   userTexts,
 } from "../testing/agents-app-support.js";
 import { openedPagePolicy, SANDBOXED_PAGE } from "../testing/content-policy.js";
+import { AGENT_CALLER, type AgentCall } from "./agent-tools.js";
+import { runReadChatThread } from "./coder-host/manager-chat-tools.js";
+import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
+
+const readThreadSchema = Schema.decodeUnknownSync(
+  Schema.Struct({
+    messages: Schema.Array(
+      Schema.Struct({ message_id: Schema.String, answer: Schema.optionalKey(Schema.String) }),
+    ),
+  }),
+);
+
+function managerCall(manager: Agent): AgentCall {
+  const agentSessions = fakeAgentSessions().agentSessions("deployment");
+
+  return {
+    caller: { kind: AGENT_CALLER.AGENT, agent: manager },
+    agentSessions,
+    agentSessionsAs: () => agentSessions,
+    writer: storeWriter({ tools: CODER_TOOL_SET }),
+    clientKey: randomUUID(),
+  };
+}
 
 it.layer(getTestDB())("the developer's inbox", (it) => {
   const openInbox = (agentSessions = fakeAgentSessions(), titleModel?: InboxTitleModelOf) =>
@@ -686,6 +712,49 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         assert.deepEqual(
           yield* edit(["Ship it anyway"]),
           refusal(HOSTED_HTTP_STATUS.BAD_REQUEST, HOSTED_API_ERROR.INVALID_REQUEST),
+        );
+
+        const manager = Option.getOrThrow(yield* readAgent(owner, agent.id));
+
+        const history = yield* runReadChatThread(
+          managerCall(manager),
+          unparsedWire({ message_id: "a1b2c3d4" }),
+        );
+
+        assert.deepEqual(
+          readThreadSchema(history).messages.find((shown) => shown.message_id === said.id)?.answer,
+          'Chose "Request changes".',
+        );
+      }),
+  );
+
+  it.effect(
+    "a member's words-only edit of their chat answer names the ask and restates the pick that still stands",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+        const { owner, agent, ask, said } = yield* managerChatAnswered(agentSessions);
+
+        const edited = yield* ask(
+          request(chatMessagePath(said.id), owner, {
+            method: "PATCH",
+            id: agent.id,
+            body: { text: "Hold off, I'll look again tomorrow.", clientKey: randomUUID() },
+          }),
+        );
+
+        assert.equal(
+          readAnswer(managerChatEditAnswerSchema, HOSTED_HTTP_STATUS.OK, edited).changed,
+          true,
+        );
+        const heard = JSON.stringify(agentSessions.sent.at(-1)?.message);
+
+        assert.ok(heard.includes('edited their answer to \\"App icon: sign off?\\"'), heard);
+        assert.ok(
+          heard.includes(
+            'Before:\\nChose \\"Approve the icon\\".\\n\\nShip it.\\n\\nAfter:\\nChose \\"Approve the icon\\".\\n\\nHold off',
+          ),
+          heard,
         );
       }),
   );
