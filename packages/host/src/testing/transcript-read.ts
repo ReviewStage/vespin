@@ -1,11 +1,11 @@
-import { AGENT_CURSOR_START } from "@repo/features/agent-wire";
+import { HOSTED_API_ERROR } from "@repo/features";
 import { LIVE_POLL_URL, type SealedLiveQueryWire } from "@repo/features/live-wire";
 import type {
   TranscriptWindowPartRow,
   TranscriptWindowRow,
 } from "@repo/features/transcript-window";
 import { MESSAGE_ROLE } from "@repo/wire";
-import { Effect } from "effect";
+import { Deferred, Effect } from "effect";
 import type { LiveFailure } from "../live-follow.js";
 import type { TurnsAnswer, TurnsSeal } from "../turns-pool.js";
 
@@ -52,57 +52,129 @@ function partRow(messageId: string): TranscriptWindowPartRow {
   };
 }
 
-function query(rows: readonly unknown[], cursor?: SealedLiveQueryWire["cursor"]) {
+function query(
+  rows: readonly unknown[],
+  digest: string,
+  cursor: NonNullable<SealedLiveQueryWire["cursor"]>,
+) {
   return {
     capability: LIVE_POLL_URL,
     queryFingerprint: LIVE_POLL_URL,
     expiresAt: 0,
-    digest: "0",
+    digest,
     rows,
-    ...(cursor === undefined ? undefined : { cursor }),
+    cursor,
   };
 }
 
+interface Served {
+  readonly row: TranscriptWindowRow;
+  readonly revision: number;
+}
+
 export function transcriptRead() {
-  const served = new Map<string, readonly TranscriptWindowRow[]>();
-  const asked: string[] = [];
+  const served = new Map<string, readonly Served[]>();
+  const rewound = new Set<string>();
   const refused = new Set<string>();
+  const asked: string[] = [];
+  const versions = new Map<string, number>();
+  let moved = Deferred.makeUnsafe<void>();
+  const versionOf = (agentId: string) => String(versions.get(agentId) ?? 0);
 
-  const answer = ({ key, poll, cursor }: TurnsSeal): Effect.Effect<TurnsAnswer | LiveFailure> => {
-    if (poll) return Effect.never;
-    asked.push(cursor);
+  const wake = (agentId: string) => {
+    versions.set(agentId, (versions.get(agentId) ?? 0) + 1);
+    Deferred.doneUnsafe(moved, Effect.void);
+    moved = Deferred.makeUnsafe<void>();
+  };
 
-    if (refused.has(key.agentId)) return Effect.succeed({ failure: "not found", gone: true });
-    const [seq = 0] = cursor.split(":").map(Number);
-    const rows = served.get(key.agentId) ?? [];
-    const top = Math.max(0, ...rows.map((row) => row.seq));
+  const answer = (agentId: string, cursor: string): TurnsAnswer | LiveFailure => {
+    if (refused.has(agentId)) return { failure: HOSTED_API_ERROR.NOT_FOUND, gone: true };
+    const [seq = 0, revision = 0] = cursor.split(":").map(Number);
+    const rows = served.get(agentId) ?? [];
+    const whole = rewound.delete(agentId);
+    const top = Math.max(0, ...rows.map(({ row }) => row.seq));
+    const newest = Math.max(0, ...rows.map((each) => each.revision));
 
     const window = rows
-      .filter((row) => row.seq > seq)
+      .filter((each) => whole || each.row.seq > seq || each.revision > revision)
+      .map(({ row }) => row)
       .toSorted((one, other) => other.seq - one.seq)
       .slice(0, WINDOW);
 
     const parts = window.map((row) => partRow(row.id));
+    const at = { next: `${top}:${newest}`, ...(whole ? undefined : { past: cursor }) };
+    const digest = versionOf(agentId);
 
-    const moved = {
-      next: `${top}:${top}`,
-      ...(cursor === AGENT_CURSOR_START ? undefined : { past: cursor }),
-    };
-
-    return Effect.succeed({
+    return {
       url: LIVE_POLL_URL,
       queries: {
         messages: { capability: LIVE_POLL_URL, queryFingerprint: LIVE_POLL_URL, expiresAt: 0 },
-        window: query(window, moved),
-        windowParts: query(parts, moved),
+        window: query(window, digest, at),
+        windowParts: query(parts, digest, at),
       },
-    });
+    };
   };
+
+  const seal = ({
+    key,
+    poll,
+    after,
+    cursor,
+  }: TurnsSeal): Effect.Effect<TurnsAnswer | LiveFailure> =>
+    Effect.suspend(() => {
+      if (!poll) asked.push(cursor);
+
+      if (
+        poll &&
+        after !== undefined &&
+        after.split(",").every((each) => each === versionOf(key.agentId))
+      ) {
+        return Effect.andThen(Deferred.await(moved), seal({ key, poll, after, cursor }));
+      }
+
+      return Effect.succeed(answer(key.agentId, cursor));
+    });
+
+  const revised = (agentId: string) =>
+    Math.max(0, ...(served.get(agentId) ?? []).map((each) => each.revision));
 
   return {
     asked,
-    serve: (agentId: string, rows: readonly TranscriptWindowRow[]) => served.set(agentId, rows),
-    refuse: (agentId: string) => refused.add(agentId),
-    seal: answer,
+    serve: (agentId: string, rows: readonly TranscriptWindowRow[]) => {
+      const held = new Map((served.get(agentId) ?? []).map((each) => [each.row.id, each]));
+      let revision = revised(agentId);
+
+      served.set(
+        agentId,
+        rows.map((row) => {
+          const was = held.get(row.id);
+
+          if (was !== undefined) return { ...was, row };
+          revision += 1;
+
+          return { row, revision: Math.max(revision, row.seq) };
+        }),
+      );
+      wake(agentId);
+    },
+    edit: (agentId: string, seq: number) => {
+      const revision = revised(agentId) + 1;
+
+      served.set(
+        agentId,
+        (served.get(agentId) ?? []).map((each) =>
+          each.row.seq === seq ? { ...each, revision } : each,
+        ),
+      );
+      wake(agentId);
+    },
+    rewind: (agentId: string) => {
+      rewound.add(agentId);
+    },
+    refuse: (agentId: string) => {
+      refused.add(agentId);
+      wake(agentId);
+    },
+    seal,
   };
 }

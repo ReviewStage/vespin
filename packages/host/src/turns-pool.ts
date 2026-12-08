@@ -22,7 +22,6 @@ import {
   followTakingRows,
   LIVE_GONE,
   type LiveFailure,
-  pastOf,
   restarting,
   type SealedRead,
 } from "./live-follow.js";
@@ -146,9 +145,26 @@ interface Landed {
   readonly next: string | undefined;
 }
 
+interface Following {
+  behind: boolean;
+}
+
+const LANDED = { WHOLE: "whole", PARTIAL: "partial", STALE: "stale" } as const;
+
+type LandedAs = (typeof LANDED)[keyof typeof LANDED];
+
 interface Landing {
   readonly gone: readonly string[];
   readonly gaps: readonly MessageGap[];
+}
+
+interface Capped extends Landing {
+  readonly rows: readonly PooledTurn[];
+}
+
+interface Listed {
+  readonly id: string;
+  readonly seq: number;
 }
 
 function transcriptOf(key: TurnsKey): Transcript {
@@ -210,25 +226,24 @@ function pooledOf(
 function landingOf(
   held: readonly PooledTurn[],
   gaps: readonly MessageGap[],
-  answered: readonly PooledTurn[],
-  window: number,
+  listed: readonly Listed[],
   past: boolean,
 ): Landing {
-  const carried = new Set(answered.map((turn) => turn.id));
-  const full = window >= TRANSCRIPT_WINDOW;
+  const carried = new Set(listed.map((row) => row.id));
+  const full = listed.length >= TRANSCRIPT_WINDOW;
 
   if (!past && !full) {
     return { gone: held.flatMap((turn) => (carried.has(turn.id) ? [] : [turn.id])), gaps: [] };
   }
 
-  if (!full || answered.length === 0) return { gone: [], gaps };
-  const floor = Math.min(...answered.map((turn) => turn.seq));
+  if (!full) return { gone: [], gaps };
+  const floor = Math.min(...listed.map((row) => row.seq));
 
   const gone = past
     ? []
     : held.flatMap((turn) => (turn.seq >= floor && !carried.has(turn.id) ? [turn.id] : []));
 
-  const covered = gapsCovered(gaps, floor, Number.POSITIVE_INFINITY);
+  const covered = past ? gaps : gapsCovered(gaps, floor, Number.POSITIVE_INFINITY);
   const unchecked = held.some((turn) => turn.seq < floor);
 
   return {
@@ -241,7 +256,7 @@ function cappedOf(
   held: readonly PooledTurn[],
   answered: readonly PooledTurn[],
   landing: Landing,
-): Landing {
+): Capped {
   const carried = new Set(answered.map((turn) => turn.id));
   const gone = new Set(landing.gone);
   const left = held.filter((turn) => !carried.has(turn.id) && !gone.has(turn.id));
@@ -254,9 +269,24 @@ function cappedOf(
   const lowest = Math.min(...kept.map((turn) => turn.seq));
 
   return {
-    gone: [...gone, ...left.flatMap((turn) => (stays.has(turn.id) ? [] : [turn.id]))],
+    rows: answered.filter((turn) => stays.has(turn.id)),
+    gone: [
+      ...gone,
+      ...held.flatMap((turn) => (stays.has(turn.id) || gone.has(turn.id) ? [] : [turn.id])),
+    ],
     gaps: landing.gaps.filter((gap) => gap.above > lowest),
   };
+}
+
+function pastCursorOf(read: TurnsAnswer): string | undefined {
+  return Object.values(read.queries).find((query) => query.cursor?.past !== undefined)?.cursor
+    ?.past;
+}
+
+function deltaOf(read: TurnsAnswer): boolean {
+  const past = pastCursorOf(read);
+
+  return past !== undefined && past !== AGENT_CURSOR_START;
 }
 
 interface Reopened {
@@ -285,11 +315,14 @@ function withoutCounts({ url, queries }: TurnsAnswer): TurnsAnswer {
   return { url, queries: parts };
 }
 
-function guarded(kept: Effect.Effect<void>): Effect.Effect<void> {
+function guarded<A>(kept: Effect.Effect<A>, failed: A): Effect.Effect<A> {
   return Effect.catchCause(kept, (cause) =>
     Cause.hasInterruptsOnly(cause)
       ? Effect.failCause(cause)
-      : Effect.logWarning("Kept turns could not be written", Cause.squash(cause)),
+      : Effect.as(
+          Effect.logWarning("Kept turns could not be written", Cause.squash(cause)),
+          failed,
+        ),
   );
 }
 
@@ -342,24 +375,30 @@ export function turnsPool(
       ),
     );
 
-    const landed = (transcript: Transcript, { rows, past, next }: Landed) =>
+    const landed = (
+      transcript: Transcript,
+      { rows, past, next }: Landed,
+      following: Following,
+    ): Effect.Effect<LandedAs> =>
       guarded(
         turns.withPermits(1)(
           Effect.gen(function* () {
             const held = yield* standing;
+            const was = openedOf(held.marks, transcript);
+
+            if (past && was === undefined) return LANDED.STALE;
             const messages = keptWindowMessages()(rows.window, rows.windowParts);
             const answered = pooledOf(transcript, messages);
             const kept = yield* heldOf(held.collection, transcript);
-            const was = openedOf(held.marks, transcript);
 
             const landing = cappedOf(
               kept,
               answered,
-              landingOf(kept, was?.gaps ?? [], answered, rows.window.length, past),
+              landingOf(kept, was?.gaps ?? [], rows.window, past),
             );
 
-            const whole = messages.length === rows.window.length;
-            const cursor = whole ? next : was?.cursor;
+            if (messages.length !== rows.window.length) following.behind = true;
+            const cursor = following.behind ? was?.cursor : next;
 
             const { marks, out } = openedFirst(held.marks, {
               ...transcript,
@@ -372,12 +411,15 @@ export function turnsPool(
             );
 
             held.marks = marks;
-            yield* held.rows.answer(answered, {
+            yield* held.rows.answer(landing.rows, {
               gone: [...landing.gone, ...outGone.flat()],
               cursor: held.marks,
             });
+
+            return following.behind ? LANDED.PARTIAL : LANDED.WHOLE;
           }),
         ),
+        LANDED.PARTIAL,
       );
 
     const forgetAgent: TurnsPool["forgetAgent"] = (agentId) =>
@@ -391,12 +433,15 @@ export function turnsPool(
             yield* held.rows.answer([], { gone, cursor: held.marks });
           }),
         ),
+        undefined,
       );
 
-    const attempt = (key: TurnsKey) =>
+    const attempt = (key: TurnsKey): Effect.Effect<boolean> =>
       Effect.gen(function* () {
         const transcript = transcriptOf(key);
         const held = yield* standing;
+        const following: Following = { behind: false };
+        const stale = yield* Deferred.make<void>();
         let gone = false;
 
         const sealed = (poll: boolean, after: string | undefined, cursor: string) =>
@@ -416,15 +461,20 @@ export function turnsPool(
           return first.failure !== LIVE_SIGNED_OUT.failure;
         }
 
-        return yield* followTakingRows(
+        const followed = followTakingRows(
           {
             poll: (after, cursor) => sealed(true, after, cursor ?? AGENT_CURSOR_START),
           },
           first,
           windowRowsSchema,
           (rows, _standing, read) =>
-            landed(transcript, { rows, past: pastOf(read), next: cursorOf(read) }),
-        ).pipe(
+            Effect.flatMap(
+              landed(transcript, { rows, past: deltaOf(read), next: cursorOf(read) }, following),
+              (as) => (as === LANDED.STALE ? Deferred.succeed(stale, undefined) : Effect.void),
+            ),
+        );
+
+        const settled = followed.pipe(
           Effect.as(true),
           Effect.catch((broken) =>
             broken.reason !== LIVE_GONE
@@ -434,6 +484,13 @@ export function turnsPool(
                 : Effect.succeed(false),
           ),
         );
+
+        const restarts = yield* Effect.raceFirst(
+          Effect.map(settled, Option.some),
+          Effect.as(Deferred.await(stale), Option.none<boolean>()),
+        );
+
+        return Option.isNone(restarts) ? yield* attempt(key) : restarts.value;
       });
 
     const forget = guarded(
@@ -447,6 +504,7 @@ export function turnsPool(
           yield* letGo;
         }),
       ),
+      undefined,
     );
 
     const drawn: TurnsPool["drawn"] = (agentId, answered, shows) =>

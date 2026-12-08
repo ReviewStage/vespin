@@ -289,7 +289,7 @@ export function cursorOf<Part extends string>(read: SealedRead<Part>): string | 
     ?.next;
 }
 
-export function pastOf<Part extends string>(read: SealedRead<Part>): boolean {
+function pastOf<Part extends string>(read: SealedRead<Part>): boolean {
   return Object.values<SealedLiveQueryWire>(read.queries).some(
     (query) => query.cursor?.past !== undefined,
   );
