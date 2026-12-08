@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inboxPushOfRequest, inboxPushResponseOf } from "./inbox-push-wire.js";
+import { inboxPushOfRequest, inboxPushResponseOf, PUSH_KIND } from "./inbox-push-wire.js";
 
 const APS = { alert: { title: "Which queue?" }, "mutable-content": 1, badge: 2 };
 
@@ -87,7 +87,7 @@ describe("inboxPushResponseOf", () => {
       name: "a reminder on a thread's message opens its thread",
       request: pushed({
         aps: APS,
-        kind: "reminder",
+        kind: PUSH_KIND.REMINDER,
         laterItemId: "later-1",
         itemId: "item-4",
         messageId: "message-4",
@@ -99,7 +99,7 @@ describe("inboxPushResponseOf", () => {
       name: "a reminder on a Manager chat message opens that message in its chat",
       request: pushed({
         aps: APS,
-        kind: "reminder",
+        kind: PUSH_KIND.REMINDER,
         laterItemId: "later-2",
         agentId: "agent-5",
         chatId: "chat-5",

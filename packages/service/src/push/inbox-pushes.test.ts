@@ -9,6 +9,7 @@ import {
   completeLaterItem,
   putLaterItem,
   removeLaterItem,
+  uncompleteLaterItem,
 } from "@repo/database/models/later-items";
 import {
   MANAGER_CHAT_OUTCOME,
@@ -32,6 +33,7 @@ import {
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
+import { PUSH_KIND } from "@repo/features/inbox-push-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { PRESENCE } from "@repo/features/presence-wire";
 import { PUSH_ENVIRONMENT, PUSH_NOTIFY } from "@repo/features/push-device-wire";
@@ -42,7 +44,11 @@ import { noNetwork } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
 import { DateTime, Duration, Effect, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
-import { DUE_CHECK_ACTED, dueCheckMoved } from "../due-checks/due-check-handler.js";
+import {
+  DUE_CHECK_ACTED,
+  DUE_CHECK_SETTLED,
+  dueCheckMoved,
+} from "../due-checks/due-check-handler.js";
 import { dueCheckListener } from "../due-checks/due-checks.js";
 import { recordingApnsSender } from "../testing/apns-fake.js";
 import { laterReminderDueCheck, pushSettledTurn } from "./inbox-pushes.js";
@@ -300,7 +306,7 @@ it.layer(getTestDB())("a Later reminder's phone alert", (it) => {
             [
               { laterItemId: sentFirst.id, ...first },
               { laterItemId: sentSecond.id, ...second },
-            ].map((place) => JSON.stringify({ alert: ask, kind: "reminder", place })),
+            ].map((place) => JSON.stringify({ alert: ask, kind: PUSH_KIND.REMINDER, place })),
           ),
         );
 
@@ -314,7 +320,7 @@ it.layer(getTestDB())("a Later reminder's phone alert", (it) => {
         assert.deepEqual(alerts().slice(2), [
           {
             alert: { title: "Reminder", body: "Cut the release at noon." },
-            kind: "reminder",
+            kind: PUSH_KIND.REMINDER,
             place: { laterItemId: later.id, agentId: manager.id, chatId: chat.chatId },
           },
         ]);
@@ -356,4 +362,97 @@ it.layer(getTestDB())("a Later reminder's phone alert", (it) => {
       Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
     );
   });
+
+  it.effect("is armed again when a reminder is brought back after its check settled", () => {
+    const sender = recordingApnsSender();
+    const armed: DueCheck[] = [];
+
+    return Effect.gen(function* () {
+      yield* TestClock.setTime(REMINDED_AT.getTime());
+      const userId = yield* memberAwayPhone;
+      const workspaceId = yield* openWorkspace(userId);
+      const manager = yield* openManagerAgent(userId, workspaceId);
+      const { messageId } = yield* askOfNewItem(userId, workspaceId, manager.id);
+      const saved = yield* putLaterItem(userId, messageSubject(messageId), IN_AN_HOUR);
+      yield* completeLaterItem(userId, saved.id);
+      yield* TestClock.setTime(IN_AN_HOUR.getTime());
+      const settled = yield* laterReminderDueCheck.handle(userId, IN_AN_HOUR.getTime());
+
+      yield* TestClock.setTime(IN_TWO_HOURS.getTime());
+      yield* uncompleteLaterItem(userId, saved.id);
+
+      assert.deepEqual([settled, armed.at(-1)?.dueAt], [DUE_CHECK_SETTLED, IN_TWO_HOURS.getTime()]);
+    }).pipe(
+      Effect.provideService(DueCheckListener, {
+        heard: (check) => Effect.sync(() => armed.push(check)),
+      }),
+      Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
+    );
+  });
+
+  it.effect(
+    "settles, rather than waiting on a present member, once its reminder is removed",
+    () => {
+      const sender = recordingApnsSender();
+
+      return Effect.gen(function* () {
+        yield* TestClock.setTime(REMINDED_AT.getTime());
+        const userId = yield* memberAwayPhone;
+        const workspaceId = yield* openWorkspace(userId);
+        const manager = yield* openManagerAgent(userId, workspaceId);
+        const { messageId } = yield* askOfNewItem(userId, workspaceId, manager.id);
+        const saved = yield* putLaterItem(userId, messageSubject(messageId), IN_AN_HOUR);
+        yield* removeLaterItem(userId, saved.id);
+        yield* TestClock.setTime(IN_AN_HOUR.getTime());
+        yield* stampPresence(userId);
+
+        assert.deepEqual(
+          yield* laterReminderDueCheck.handle(userId, IN_AN_HOUR.getTime()),
+          DUE_CHECK_SETTLED,
+        );
+      }).pipe(
+        Effect.provideService(DueCheckListener, { heard: () => Effect.void }),
+        Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
+      );
+    },
+  );
+
+  it.effect(
+    "opens a chat reply that also stands in an Inbox thread at its place in the chat",
+    () => {
+      const sender = recordingApnsSender();
+
+      return Effect.gen(function* () {
+        yield* TestClock.setTime(REMINDED_AT.getTime());
+        const userId = yield* memberAwayPhone;
+        const workspaceId = yield* openWorkspace(userId);
+        const manager = yield* openManagerAgent(userId, workspaceId);
+        const { itemId } = yield* askOfNewItem(userId, workspaceId, manager.id);
+        const chat = yield* chatMessageOf(userId, manager.id);
+
+        yield* Database.use((db) =>
+          db.update(inboxMessage).set({ itemId }).where(eq(inboxMessage.id, chat.messageId)),
+        );
+
+        const saved = yield* putLaterItem(userId, messageSubject(chat.messageId), IN_AN_HOUR);
+        yield* TestClock.setTime(IN_AN_HOUR.getTime());
+        yield* laterReminderDueCheck.handle(userId, IN_AN_HOUR.getTime());
+
+        assert.deepEqual(
+          sender.sent.map(({ payload: { aps: _aps, ...rest } }) => rest),
+          [
+            {
+              kind: PUSH_KIND.REMINDER,
+              laterItemId: saved.id,
+              agentId: manager.id,
+              chatId: chat.chatId,
+            },
+          ],
+        );
+      }).pipe(
+        Effect.provideService(DueCheckListener, { heard: () => Effect.void }),
+        Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
+      );
+    },
+  );
 });

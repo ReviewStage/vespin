@@ -583,16 +583,21 @@ const messageReminder: ReminderOf = (userId, item) =>
     const { text, itemId, agentId, chatId } = found.value;
     const body = bodyWords(text);
 
-    if (itemId !== null) {
-      return Option.map(yield* readInboxItemHome(userId, itemId), (home) =>
-        reminderNotification(id, body, home.taskId ?? home.agentId, { itemId, messageId }),
-      );
+    const agent =
+      agentId === null || chatId === null
+        ? Option.none<Agent>()
+        : yield* readVisibleAgent(userId, agentId);
+
+    if (Option.isSome(agent) && agentId !== null && chatId !== null) {
+      const thread = agent.value.taskId ?? agent.value.id;
+
+      return Option.some(reminderNotification(id, body, thread, { agentId, chatId }));
     }
 
-    if (agentId === null || chatId === null) return Option.none();
+    if (itemId === null) return Option.none();
 
-    return Option.map(yield* readVisibleAgent(userId, agentId), (agent) =>
-      reminderNotification(id, body, agent.taskId ?? agent.id, { agentId, chatId }),
+    return Option.map(yield* readInboxItemHome(userId, itemId), (home) =>
+      reminderNotification(id, body, home.taskId ?? home.agentId, { itemId, messageId }),
     );
   });
 
@@ -616,6 +621,13 @@ function sendReminder(userId: string, devices: readonly PushDevice[], item: Late
 export const laterReminderDueCheck: DueCheckHandler = {
   handle: (userId) =>
     Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis;
+      const due = yield* nextLaterReminder(userId);
+
+      if (due === null) return DUE_CHECK_SETTLED;
+
+      if (due.getTime() > now) return dueCheckMoved(due.getTime());
+
       const devices = (yield* listPushDevices(userId)).filter(
         (device) => device.notify !== PUSH_NOTIFY.NEVER,
       );
@@ -623,7 +635,7 @@ export const laterReminderDueCheck: DueCheckHandler = {
       const always = devices.filter((device) => device.notify === PUSH_NOTIFY.ALWAYS);
 
       const present = devices.some((device) => device.notify === PUSH_NOTIFY.AWAY)
-        ? yield* presentUntil(userId, yield* Clock.currentTimeMillis)
+        ? yield* presentUntil(userId, now)
         : Option.none<number>();
 
       if (Option.isSome(present) && always.length === 0) return dueCheckMoved(present.value);
@@ -637,9 +649,7 @@ export const laterReminderDueCheck: DueCheckHandler = {
 
       const next = yield* nextLaterReminder(userId);
 
-      if (next !== null) return dueCheckMoved(next.getTime());
-
-      return taken.items.length === 0 ? DUE_CHECK_SETTLED : DUE_CHECK_ACTED;
+      return next === null ? DUE_CHECK_ACTED : dueCheckMoved(next.getTime());
     }),
   overdue: (now, graceMs, limit) =>
     Effect.map(readOverdueLaterReminders(new Date(now - graceMs), limit), (reminders) =>

@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, isNotNull, isNull, lte, min, sql } from "drizzle-orm";
-import { DateTime, Effect, Option, Schema } from "effect";
+import { Clock, DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { CURRENT_TXID, TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
@@ -220,11 +220,13 @@ const nextReminderOf = (userId: string): LaterItemsEffect<Date | null> =>
 function armingNextReminder<A>(userId: string, write: LaterItemsEffect<A>): LaterItemsEffect<A> {
   return transactionArmingDueChecks(
     Effect.tap(write, () =>
-      Effect.flatMap(nextReminderOf(userId), (next) =>
-        next === null
-          ? Effect.void
-          : armDueCheck({ kind: DUE_CHECK_KIND.LATER_REMINDER, id: userId, dueAt: next.getTime() }),
-      ),
+      Effect.gen(function* () {
+        const next = yield* nextReminderOf(userId);
+
+        if (next === null) return;
+        const dueAt = Math.max(next.getTime(), yield* Clock.currentTimeMillis);
+        yield* armDueCheck({ kind: DUE_CHECK_KIND.LATER_REMINDER, id: userId, dueAt });
+      }),
     ),
   );
 }
