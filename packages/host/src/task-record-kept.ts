@@ -24,16 +24,16 @@ const isTask = Schema.is(taskSchema);
 
 const orElse = pooledOrElse("host.taskRecord.pooledUnread");
 
-function loadedFromDisk(
-  collection: RowCollection<Task, string>,
-  taskId: string,
-): Effect.Effect<Task | undefined> {
+export function loadedFromDisk<Row extends { readonly id: string }>(
+  collection: RowCollection<Row, string>,
+  id: string,
+): Effect.Effect<Row | undefined> {
   return Effect.scoped(
     Effect.gen(function* () {
       const query = yield* Effect.acquireRelease(
         Effect.sync(() =>
           createLiveQueryCollection({
-            query: (q) => q.from({ task: collection }).where(({ task }) => eq(task.id, taskId)),
+            query: (q) => q.from({ row: collection }).where(({ row }) => eq(row.id, id)),
             startSync: true,
             gcTime: 0,
           }),
@@ -44,7 +44,7 @@ function loadedFromDisk(
       yield* Effect.promise(() => query.preload());
       const [found] = query.toArray;
 
-      return found === undefined ? undefined : rowOf<Task, object>(found);
+      return found === undefined ? undefined : rowOf<Row, object>(found);
     }),
   );
 }
