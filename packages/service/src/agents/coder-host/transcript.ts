@@ -615,6 +615,13 @@ function pagePast(
   });
 }
 
+export function conversationStatusNow(
+  target: ConversationTarget,
+  agent: AgentStart,
+): TranscriptEffect<AgentStatus> {
+  return Effect.map(statusNow(target, agent), ({ status }) => status);
+}
+
 export function transcriptHeadOf(
   target: ConversationTarget,
   tools: ToolSet,
@@ -645,7 +652,7 @@ interface DelegationStanding {
 function delegationStanding(
   parent: ConversationTarget,
   childConversationId: string,
-  agent: Pick<AgentStanding, "createdAt">,
+  agent: AgentStart,
 ): TranscriptEffect<DelegationStanding> {
   return Effect.gen(function* () {
     const found = yield* readDelegation(parent, childConversationId);
@@ -660,7 +667,7 @@ function delegationStanding(
 export function delegationNow(
   parent: ConversationTarget,
   childConversationId: string,
-  agent: Pick<AgentStanding, "createdAt">,
+  agent: AgentStart,
 ): TranscriptEffect<DelegationPast> {
   return Effect.map(delegationStanding(parent, childConversationId, agent), ({ read }) => read);
 }
@@ -668,7 +675,7 @@ export function delegationNow(
 export function delegationPast(
   parent: ConversationTarget,
   childConversationId: string,
-  agent: Pick<AgentStanding, "createdAt">,
+  agent: AgentStart,
 ): TranscriptEffect<DelegationPast> {
   return heldUntil(
     delegationStanding(parent, childConversationId, agent),

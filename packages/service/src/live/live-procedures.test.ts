@@ -1242,8 +1242,43 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
         assert.equal(worker?.title, "Run the tests");
         assert.equal(worker?.payer, undefined);
         assert.equal(yield* headOf(unasked), undefined);
+
+        const blank = yield* createAgent(owner, {
+          taskId: task.id,
+          idempotencyKey: randomUUID(),
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          repository: "acme/relay",
+          descriptionSnapshot: null,
+          prompt: null,
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+        });
+
+        const idle = Option.getOrThrow(blank).agent;
+        const idleWorker = askTranscript({ ...asked, agentId: idle.id, call: "call-7" });
+        assert.equal(yield* headOf(idleWorker), undefined);
       }),
   );
+
+  const delegatedAt = (agent: { readonly conversationId: string; readonly userId: string }) =>
+    Effect.gen(function* () {
+      const db = yield* Database;
+      const now = yield* Clock.currentTimeMillis;
+      const id = childConversationId(agent.conversationId, "call-8");
+
+      return yield* Effect.andThen(
+        db.insert(conversations).values({
+          id,
+          userId: agent.userId,
+          kind: CONVERSATION_KIND.CHILD,
+          parentConversationId: agent.conversationId,
+          createdAt: new Date(now),
+        }),
+        db
+          .insert(agentDelegationTable)
+          .values({ childConversationId: id, callId: "call-8", model: "m", effort: "high" }),
+      );
+    });
 
   const HEAD_MOVES = [
     {
@@ -1263,11 +1298,23 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
       seen: (head?: TranscriptHead) => head?.status,
       expected: AGENT_STATUS.FAILED,
     },
+    {
+      moves: "a delegated worker's starting grace runs out with no turn begun",
+      call: "call-8",
+      before: (agent: { readonly conversationId: string; readonly userId: string }) =>
+        Effect.andThen(
+          delegatedAt(agent),
+          TestClock.adjust(Duration.millis(STARTING_GRACE_MILLIS - 10_000)),
+        ),
+      after: () => Effect.void,
+      seen: (head?: TranscriptHead) => head?.status,
+      expected: AGENT_STATUS.FAILED,
+    },
   ] as const;
 
   it.effect.each(HEAD_MOVES)(
     "a held poll of an agent's transcript answers once $moves, though none of its rows moved",
-    ({ before, after: moved, seen, expected }) =>
+    (row) =>
       Effect.gen(function* () {
         const owner = yield* openUser;
         const task = yield* startTask(owner, { name: "Teammate invitations" });
@@ -1285,8 +1332,16 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
         });
 
         const { agent } = Option.getOrThrow(started);
-        yield* before();
-        const asked = { bearer: owner, agentId: agent.id, head: TRANSCRIPT_HEAD.ASKED, poll: true };
+        const { after: moved, seen, expected } = row;
+        yield* row.before(agent);
+
+        const asked = {
+          bearer: owner,
+          agentId: agent.id,
+          head: TRANSCRIPT_HEAD.ASKED,
+          poll: true,
+          ...("call" in row ? { call: row.call } : undefined),
+        };
 
         const read = (polled: ReturnType<typeof askTranscript>) =>
           Effect.map(polled, ({ body }) =>

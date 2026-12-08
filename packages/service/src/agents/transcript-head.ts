@@ -8,9 +8,14 @@ import type { TranscriptHead } from "@repo/features/agent-transcript-live";
 import { AGENT_STATUS } from "@repo/features/agent-wire";
 import { Effect } from "effect";
 import { hostedStoreOrUnavailable } from "../http/http-effect.js";
-import { startedBlank } from "./coder-host/status.js";
+import { agentStartOf, startedBlank } from "./coder-host/status.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
-import { delegationNow, type TranscriptPage, transcriptHeadOf } from "./coder-host/transcript.js";
+import {
+  conversationStatusNow,
+  delegationNow,
+  type TranscriptPage,
+  transcriptHeadOf,
+} from "./coder-host/transcript.js";
 
 export function transcriptHeadOfPage(page: TranscriptPage, title: string | null): TranscriptHead {
   return {
@@ -81,7 +86,9 @@ export const workerTranscriptHead = /* @__PURE__ */ Effect.fnUntraced(function* 
   callId: string,
 ) {
   const conversationId = childConversationId(target.conversationId, callId);
-  const read = yield* hostedStoreOrUnavailable(delegationNow(target, conversationId, agent));
+  const read = yield* hostedStoreOrUnavailable(
+    delegationNow(target, conversationId, agentStartOf(agent)),
+  );
 
   if (read.delegation === undefined) {
     return read.agentRuns ? { status: AGENT_STATUS.STARTING, title: null } : undefined;
@@ -106,4 +113,20 @@ export const workerTranscriptHead = /* @__PURE__ */ Effect.fnUntraced(function* 
     ...(head.wakeIn === undefined ? undefined : { wakeIn: head.wakeIn }),
     ...(rewound === undefined ? undefined : { rewound }),
   };
+});
+
+export const workerStatusNow = /* @__PURE__ */ Effect.fnUntraced(function* (
+  agent: Agent,
+  target: ConversationTarget,
+  callId: string,
+) {
+  const conversationId = childConversationId(target.conversationId, callId);
+  const read = yield* delegationNow(target, conversationId, agentStartOf(agent));
+
+  if (read.delegation === undefined) return read.agentRuns ? AGENT_STATUS.STARTING : undefined;
+
+  return yield* conversationStatusNow(
+    { userId: agent.userId, conversationId },
+    { createdAt: read.delegation.createdAt },
+  );
 });
