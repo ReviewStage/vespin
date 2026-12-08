@@ -1752,6 +1752,16 @@ interface PaletteDrawn {
 
 const NOT_OPENED: PaletteOpening = { count: 0, fromPanel: false };
 
+interface PaletteTyped {
+  readonly opening: PaletteOpening;
+  readonly filter: PaletteFilter;
+  readonly query: string;
+}
+
+function typedAfresh(opening: PaletteOpening): PaletteTyped {
+  return { opening, filter: PALETTE_FILTER.ALL, query: "" };
+}
+
 const PaletteBody = memo(function PaletteBody({
   open,
   onOpenChange: setOpen,
@@ -1776,15 +1786,26 @@ const PaletteBody = memo(function PaletteBody({
   const billing = useBillingShown(tasks.workspace);
   const inboxWaiting = useInboxWaitingTasks();
   const directory = useWorkspaceDirectory(tasks.workspace);
-  const [filter, setFilter] = useState<PaletteFilter>(PALETTE_FILTER.ALL);
-  const [query, setQuery] = useState("");
-  const [openedFor, setOpenedFor] = useState(opening);
+  const [kept, setTyped] = useState(() => typedAfresh(opening));
+  const { filter, query } = kept.opening === opening ? kept : typedAfresh(opening);
 
-  if (openedFor !== opening) {
-    setOpenedFor(opening);
-    setFilter(PALETTE_FILTER.ALL);
-    setQuery("");
-  }
+  const setFilter = useCallback(
+    (chosen: PaletteFilter) =>
+      setTyped((was) => ({
+        ...(was.opening === opening ? was : typedAfresh(opening)),
+        filter: chosen,
+      })),
+    [opening],
+  );
+
+  const setQuery = useCallback(
+    (typed: string) =>
+      setTyped((was) => ({
+        ...(was.opening === opening ? was : typedAfresh(opening)),
+        query: typed,
+      })),
+    [opening],
+  );
 
   const offered = tasks.activeTaskId === undefined ? TASKLESS_FILTERS : PALETTE_FILTERS;
   const inboxOn = useInboxOn();
@@ -1889,7 +1910,7 @@ const PaletteBody = memo(function PaletteBody({
       if (pressed === APP_COMMAND.COMMAND_PALETTE) setOpen(false);
       else setFilter(steppedFilter(filters, filter, pressed === APP_COMMAND.BACK ? -1 : 1));
     },
-    [sought, query, filter, filters, setOpen],
+    [sought, query, filter, filters, setOpen, setFilter],
   );
 
   const tokens = searchTokens(sought);
@@ -2393,10 +2414,8 @@ export function CommandPalette({
     APP_COMMAND.COMMAND_PALETTE,
     available
       ? () => {
-          setOpening((was) => ({
-            count: was.count + 1,
-            fromPanel: inSidePanel(document.activeElement),
-          }));
+          const fromPanel = inSidePanel(document.activeElement);
+          setOpening((was) => ({ count: was.count + 1, fromPanel }));
 
           setOpen(true);
         }
@@ -2438,7 +2457,7 @@ export function CommandPalette({
 
   const held = useRef(drawn);
 
-  if (open) held.current = drawn;
+  if (open || held.current.tasks.workspace !== tasks.workspace) held.current = drawn;
 
   return <PaletteBody {...held.current} open={open} onOpenChange={setOpen} opening={opening} />;
 }
