@@ -83,12 +83,14 @@ function signedInWithAttention(stored: boolean): AppState {
   };
 }
 
+const attentionIds = (state: AppState) =>
+  [...(selectInboxAttention(state) ?? [])].map(([holder, rows]) => [
+    holder,
+    rows.map((row) => row.id),
+  ]);
+
 it("the account's attention, kept on the device, counts each thread under its task or, with none, its agent, and is not read while the Inbox is kept whole", () => {
-  const ids = (state: AppState) =>
-    [...(selectInboxAttention(state) ?? [])].map(([holder, rows]) => [
-      holder,
-      rows.map((row) => row.id),
-    ]);
+  const ids = attentionIds;
 
   assert.deepEqual(
     {
@@ -103,4 +105,23 @@ it("the account's attention, kept on the device, counts each thread under its ta
       whole: undefined,
     },
   );
+});
+
+it("the account's attention goes on counting the threads it last answered while its read has failed", () => {
+  const answered = signedInWithAttention(true);
+  const counted = attentionIds(answered);
+  const pool = answered[LIVE_READ.POOL_ROWS];
+
+  const failed: AppState = {
+    ...answered,
+    [LIVE_READ.POOL_ROWS]: {
+      ...pool,
+      [POOL_KIND.INBOX_THREAD]: {
+        ...pool[POOL_KIND.INBOX_THREAD],
+        [POOL_INDEX.ATTENTION]: { "user-a": { failed: true } },
+      },
+    },
+  };
+
+  assert.deepEqual(attentionIds(failed), counted);
 });

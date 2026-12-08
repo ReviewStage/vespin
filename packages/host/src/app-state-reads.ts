@@ -530,8 +530,6 @@ export const selectInboxHoldings = memoizedSelect(
   },
 );
 
-const NO_POOLED: readonly PoolRow[] = [];
-
 function attentionByHolder(pooled: readonly PoolRow[]): ReadonlyMap<string, readonly InboxRow[]> {
   const byHolder = new Map<string, InboxRow[]>();
 
@@ -547,19 +545,45 @@ function attentionByHolder(pooled: readonly PoolRow[]): ReadonlyMap<string, read
   return byHolder;
 }
 
-export const selectInboxAttention = memoizedSelect(
-  (state: AppState) => [
-    selectInboxReader(state),
-    state[LIVE_READ.INBOX_ITEMS].stored === true,
-    state[LIVE_READ.POOL_ROWS],
-  ],
-  (readerId, stored, pool): ReadonlyMap<string, readonly InboxRow[]> | undefined =>
-    readerId === undefined || !stored
-      ? undefined
-      : attentionByHolder(
-          pool[POOL_KIND.INBOX_THREAD]?.[POOL_INDEX.ATTENTION]?.[readerId]?.rows ?? NO_POOLED,
-        ),
-);
+type AttentionGroups = ReadonlyMap<string, readonly InboxRow[]>;
+
+const NO_ATTENTION: AttentionGroups = new Map();
+
+function attentionRowsOf(state: AppState, readerId: string | undefined) {
+  return readerId === undefined
+    ? undefined
+    : state[LIVE_READ.POOL_ROWS][POOL_KIND.INBOX_THREAD]?.[POOL_INDEX.ATTENTION]?.[readerId]?.rows;
+}
+
+function attentionKeptThroughFailure(): (state: AppState) => AttentionGroups | undefined {
+  let counted: { readonly readerId: string; readonly groups: AttentionGroups } | undefined;
+
+  return memoizedSelect(
+    (state: AppState) => {
+      const readerId = selectInboxReader(state);
+
+      return [
+        readerId,
+        state[LIVE_READ.INBOX_ITEMS].stored === true,
+        attentionRowsOf(state, readerId),
+      ];
+    },
+    (readerId, stored, rows): AttentionGroups | undefined => {
+      if (readerId === undefined || !stored) {
+        counted = undefined;
+
+        return undefined;
+      }
+
+      if (rows === undefined) return counted?.readerId === readerId ? counted.groups : NO_ATTENTION;
+      counted = { readerId, groups: attentionByHolder(rows) };
+
+      return counted.groups;
+    },
+  );
+}
+
+export const selectInboxAttention = attentionKeptThroughFailure();
 
 const NO_OLDER: AppInboxItems = { [INBOX_SCOPE_KIND.TASK]: {} };
 
