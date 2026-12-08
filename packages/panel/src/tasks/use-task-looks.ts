@@ -14,7 +14,6 @@ import { createStore, useSelector } from "@tanstack/react-store";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { actMutation, pressMutation } from "../act-mutations.js";
 import { useMutationCalls } from "../mutation-calls.js";
-import { useSteadyDoor } from "../steady-door.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { showToast } from "../toast.js";
 
@@ -32,7 +31,7 @@ interface Visit {
 
 export interface TaskLooks {
   readonly changed: ReadonlySet<string>;
-  readonly dismiss: () => void;
+  readonly dismiss: (taskId: string) => void;
 }
 
 const NOTHING_CHANGED: ReadonlySet<string> = new Set();
@@ -162,13 +161,16 @@ export function useTaskLooks(
     if (taskId !== undefined) stay.moved(taskId, activityAt);
   }, [taskId, activityAt, stay]);
 
-  const dismiss = useSteadyDoor(() => {
-    setVisit((held) =>
-      held.taskId === taskId ? { ...held, mark: held.opened, changed: NOTHING_CHANGED } : held,
-    );
+  const dismiss = useCallback(
+    (shownId: string) => {
+      setVisit((held) =>
+        held.taskId === shownId ? { ...held, mark: held.opened, changed: NOTHING_CHANGED } : held,
+      );
 
-    if (taskId !== undefined) stay.seen(taskId);
-  });
+      stay.seen(shownId);
+    },
+    [stay],
+  );
 
   const { changed } = current;
 
