@@ -104,30 +104,6 @@ const setArch = SqlSchema.void({
     ),
 });
 
-const setLastUsed = SqlSchema.findAll({
-  Request: Schema.Struct({ name: Schema.String, at: Schema.Date }),
-  Result: NamedSchema,
-  execute: ({ name, at }) =>
-    Database.use((db) =>
-      db
-        .update(hostSandboxTable)
-        .set({ lastUsedAt: at })
-        .where(and(eq(hostSandboxTable.name, name), notDeleted))
-        .returning({ name: hostSandboxTable.name }),
-    ),
-});
-
-const setTags = SqlSchema.void({
-  Request: Schema.Struct({
-    name: Schema.String,
-    tags: Schema.Record(Schema.String, Schema.String),
-  }),
-  execute: ({ name, tags }) =>
-    Database.use((db) =>
-      db.update(hostSandboxTable).set({ tags }).where(eq(hostSandboxTable.name, name)),
-    ),
-});
-
 const findOfWorkspace = SqlSchema.findAll({
   Request: Schema.String,
   Result: NamedSchema,
@@ -220,17 +196,6 @@ export function markHostSandboxStarted(name: string, at: Date): HostSandboxEffec
 
 export function recordHostSandboxArch(name: string, arch: DeviceArch): HostSandboxEffect<void> {
   return setArch({ name, arch });
-}
-
-export function touchHostSandbox(name: string, at: Date): HostSandboxEffect<boolean> {
-  return Effect.map(setLastUsed({ name, at }), (rows) => rows.length > 0);
-}
-
-export function retagHostSandbox(
-  name: string,
-  tags: Readonly<Record<string, string>>,
-): HostSandboxEffect<void> {
-  return setTags({ name, tags });
 }
 
 export function hostSandboxesOfWorkspace(

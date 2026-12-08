@@ -1745,9 +1745,6 @@ importers:
       better-auth:
         specifier: 'catalog:'
         version: 1.7.30(@opentelemetry/api@1.9.1)(drizzle-kit@1.0.0-rc.4)(drizzle-orm@1.0.0-rc.4)(pg@8.23.1)(react-dom@19.2.8)(react@19.2.8)(vitest@5.1.2)
-      computesdk:
-        specifier: 'catalog:'
-        version: 4.1.29(patch_hash=60eb49d846b6a3ddb1359b5caff960140adda1d4fbef56943ba8f2bf999250ff)
       drizzle-orm:
         specifier: 'catalog:'
         version: 1.0.0-rc.4(patch_hash=7eca027493ea68b0777e0306d382bf89cdd6217b8c3377c6d44e7911303f9f5b)(@effect/sql-pg@4.0.4)(@effect/sql-pglite@4.0.4)(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.9.1)(@types/pg@8.23.1)(effect@4.0.4)(pg@8.23.1)(zod@4.6.7)
