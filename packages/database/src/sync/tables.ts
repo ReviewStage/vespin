@@ -118,6 +118,7 @@ export const taskFollowerSync = defineSyncTable(taskFollower, {
 
 export const agentFollowerSync = defineSyncTable(agentFollower, {
   topics: [{ kind: TOPIC.AGENT, column: agentFollower.agentId }],
+  log: LOG.EVERY,
 });
 
 export const agentSync = defineSyncTable(agentTable, {
@@ -449,10 +450,12 @@ export const laterItemSync = defineSyncTable(laterItem, {
 export const machineCommandSync = defineSyncTable(machineCommand, {
   topics: [{ kind: TOPIC.ACCOUNT, column: machineCommand.userId }],
   ignore: [machineCommand.recording, machineCommand.agentId],
+  log: LOG.EVERY,
 });
 
 export const machineCommandAskSync = defineSyncTable(machineCommandAsk, {
   topics: [{ kind: TOPIC.ACCOUNT, column: machineCommandAsk.userId }],
+  log: LOG.EVERY,
 });
 
 export const accountPreferenceSync = defineSyncTable(accountPreference, {
@@ -667,7 +670,16 @@ export const taskPageVersionSync = defineSyncTable(taskPageVersion, {
 });
 
 export const agentBrowserTabSync = defineSyncTable(agentBrowserTab, {
-  topics: [{ kind: TOPIC.TASK, column: agentBrowserTab.taskId }],
+  topics: [
+    { kind: TOPIC.TASK, column: agentBrowserTab.taskId },
+    {
+      through: agentTable,
+      key: agentTable.conversationId,
+      by: agentBrowserTab.conversationId,
+      topics: [{ kind: TOPIC.AGENT, column: agentTable.id }],
+    },
+  ],
+  log: LOG.EVERY,
 });
 
 export const pullRequestChaptersSync = defineSyncTable(pullRequestChapters, {

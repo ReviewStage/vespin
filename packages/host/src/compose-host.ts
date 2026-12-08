@@ -133,6 +133,7 @@ import {
   type ThisMachineDevice,
 } from "./this-machine-device.js";
 import { keepTimeZone } from "./time-zone-keeper.js";
+import { turnsPool } from "./turns-pool.js";
 import { windowFocus } from "./window-focus.js";
 
 const HOST_START_ORDER: readonly HostConcern[] = [
@@ -395,6 +396,15 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const memoryWords = keptWordsInMemory();
     const keptWords = local?.words ?? heardWords(() => memoryWords);
 
+    let wordsMoved = 0;
+
+    const wordsUnheard = keptWords.heard(() => {
+      wordsMoved += 1;
+      kernel.emit(GATEWAY_EVENT.INBOX_WORDS_MOVED, carried({ moved: wordsMoved }));
+    });
+
+    yield* Effect.addFinalizer(() => Effect.sync(wordsUnheard));
+
     const switches = syncSwitches();
     const composedKeeping = inboxKeepingOf(local?.keepsInbox ?? KEEPS_INBOX.NEVER, false);
     let inboxKeeping: InboxKeeping = composedKeeping;
@@ -416,6 +426,8 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     }
 
     const held = local?.held;
+
+    const turns = yield* turnsPool(pool);
 
     const messages = yield* messagesPool({
       pool,
@@ -595,6 +607,8 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         reaches: tasks.reaches,
         pool,
         messagesOn: () => switches.on(SYNC_FAMILY.MESSAGES.switch),
+        turns,
+        turnsOn: () => switches.on(SYNC_FAMILY.TRANSCRIPTS.switch),
         agentListed,
       }),
     );
@@ -933,6 +947,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       yield* workspaces.reset;
       yield* tasks.reset;
       yield* agents.reset;
+      yield* turns.forget;
       yield* accountAsks.reset;
       yield* integrations.reset;
       yield* automations.reset;

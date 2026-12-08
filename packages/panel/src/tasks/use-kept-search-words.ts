@@ -7,6 +7,7 @@ import {
 import type { InboxItem } from "@repo/features/inbox-wire";
 import { searchTokens } from "@repo/features/search-tokens";
 import { ACT_KIND } from "@repo/host/acts";
+import type { AppState } from "@repo/host/app-state";
 import { keepPreviousData, queryOptions, skipToken, useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { askAct } from "../act.js";
@@ -20,15 +21,19 @@ const NONE_SAID: KeptSearchWords = new Map();
 
 const NO_TOKENS: readonly string[] = [];
 
+function selectWordsMoved(state: AppState) {
+  return state.inboxWordsMoved ?? 0;
+}
+
 function saidOf(answer: AgentInboxKeptWordsAnswer): KeptSearchWords {
   return "failure" in answer
     ? NONE_SAID
     : new Map(answer.threads.map(({ threadId, said }) => [threadId, said]));
 }
 
-function keptWordsQueryOptions(tokens: readonly string[]) {
+function keptWordsQueryOptions(tokens: readonly string[], moved: number) {
   return queryOptions({
-    queryKey: [QUERY_ROOT.INBOX_KEPT_WORDS, tokens],
+    queryKey: [QUERY_ROOT.INBOX_KEPT_WORDS, tokens, moved],
     queryFn:
       tokens.length === 0
         ? skipToken
@@ -66,7 +71,8 @@ export function useKeptSearchWords(query: string, asked: boolean): KeptSearchWor
     [lean, asked, query],
   );
 
-  const { data } = useQuery(keptWordsQueryOptions(tokens));
+  const { data: moved = 0 } = useQuery({ ...appStateQuery, select: selectWordsMoved });
+  const { data } = useQuery(keptWordsQueryOptions(tokens, moved));
 
   if (!lean) return undefined;
 

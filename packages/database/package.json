@@ -18,6 +18,7 @@
     "./models/abandoned-turns": "./src/models/abandoned-turns.js",
     "./models/turn-state": "./src/models/turn-state.js",
     "./models/turn-asker": "./src/models/turn-asker.js",
+    "./models/from-message": "./src/models/from-message.js",
     "./models/account-store": "./src/models/account-store.js",
     "./models/chief-of-staff": "./src/models/chief-of-staff.js",
     "./models/account-allowed-commands": "./src/models/account-allowed-commands.js",

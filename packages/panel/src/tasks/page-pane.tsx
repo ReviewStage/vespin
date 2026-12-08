@@ -20,7 +20,7 @@ import {
   type PagePicked,
   pagePickAnswerSchema,
 } from "@repo/features/page-pick";
-import { type PageLine, type PagePlace, pagePlaceId } from "@repo/features/page-wire";
+import type { PageLine, PagePlace } from "@repo/features/page-wire";
 import {
   PAGE_ZOOM_ACTUAL,
   PAGE_ZOOM_KEY,
@@ -864,11 +864,7 @@ export function PagePane({
   const settings = useViewSettingsSheet({ kind: VIEW_SETTINGS_SCOPE.LINES });
   const workspace = useLinkWorkspace();
 
-  const linkedPlace = {
-    kind: LINK_DESTINATION.PAGE,
-    pageId: page.id,
-    ...("taskId" in place ? { taskId: place.taskId } : { agentId: place.agentId }),
-  } as const;
+  const linkedPlace = { ...place, kind: LINK_DESTINATION.PAGE, pageId: page.id } as const;
 
   const copyLink = useLinkItems()(linkedPlace).slice(0, 1);
 
@@ -921,7 +917,7 @@ export function PagePane({
     <FindScope
       className="page-view-find"
       active={findActive}
-      subject={{ task: pagePlaceId(place), tab: pageTab(page.id) }}
+      subject={{ place, tab: pageTab(page.id) }}
     >
       <Fill className="page-view file-view">
         {phone ? (

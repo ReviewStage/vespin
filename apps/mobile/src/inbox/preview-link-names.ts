@@ -71,7 +71,6 @@ function usePlainLinkNames(places: readonly ReadLink[]): PlainLinkNames | undefi
         agents: new Map(agentRows.map((agent) => [agent.id, agentName(agent)])),
         agentModels: NONE,
         pages: NONE,
-        pagesTaskId: undefined,
         inboxItems: NONE,
         people,
         automations: NONE,

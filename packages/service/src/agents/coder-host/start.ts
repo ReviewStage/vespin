@@ -59,6 +59,7 @@ import {
 } from "@repo/features/agent-wire";
 import { descriptionMarkdown } from "@repo/features/description-markdown";
 import type { GitHubAccess } from "@repo/features/github-repositories-wire";
+import type { FromMessage } from "@repo/features/manager-chat-live";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { automationRun } from "@repo/features/model-label";
 import {
@@ -177,6 +178,7 @@ export type StartAsk = StartPlace & {
   readonly automationOrigin?: StoredAutomationOrigin | undefined;
   readonly automationRunId?: string | undefined;
   readonly startedBy?: Agent | undefined;
+  readonly fromMessage?: FromMessage | undefined;
   readonly title?: string | undefined;
   readonly kind?: AgentKind | undefined;
   readonly face?: ManagerFace | undefined;
@@ -896,6 +898,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
             readMentioned(userId, words, {
               task: landing.task,
               workspaceId: landing.workspaceId,
+              reach: undefined,
             }),
           ),
         );
@@ -933,6 +936,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
     startedFrom: landing.startedFrom,
     source: sourceOf(ask.carried),
     startedByAgentId: ask.startedBy?.id,
+    fromMessage: ask.fromMessage,
     title: rules.title,
     kind: ask.kind,
     face: ask.face,

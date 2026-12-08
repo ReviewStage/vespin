@@ -6,6 +6,7 @@ import {
   readVisibleAgentWorkspace,
 } from "@repo/database/models/agent-store";
 import { readTaskWorkspace } from "@repo/database/models/task-store";
+import { withWriteReceipt, writeReceiptUndone } from "@repo/database/models/write-receipts";
 import { type StoreWriter, storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import type { AgentAttachment } from "@repo/features/agent-wire";
@@ -204,7 +205,7 @@ const handedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   yield* handedOver.pipe(
     Effect.catchIf(retiredRefusal, () => Effect.void),
     Effect.onError(() =>
-      withdrawInboxAnswer(userId, itemId, clientKey).pipe(
+      withdrawInboxAnswer(userId, itemId, clientKey, writeReceiptUndone).pipe(
         Effect.tapError(logStoreFailure),
         Effect.ignore,
       ),
@@ -496,7 +497,7 @@ export const closeAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   yield* handedOver.pipe(
     Effect.catchIf(retiredRefusal, () => Effect.void),
     Effect.onError(() =>
-      withdrawInboxClose(userId, itemId, clientKey).pipe(
+      withdrawInboxClose(userId, itemId, clientKey, writeReceiptUndone).pipe(
         Effect.tapError(logStoreFailure),
         Effect.ignore,
       ),
@@ -782,7 +783,10 @@ export const markReadAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   unread: boolean,
 ) {
   const marked = yield* hostedStoreOrUnavailable(
-    unread ? markInboxItemUnread(userId, itemId) : markInboxItemRead(userId, itemId),
+    withWriteReceipt(
+      unread ? markInboxItemUnread(userId, itemId) : markInboxItemRead(userId, itemId),
+      (marked) => marked !== false,
+    ),
   );
 
   if (marked === false) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -791,7 +795,9 @@ export const markReadAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 const seenAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (userId: string, itemId: string) {
-  const seen = yield* hostedStoreOrUnavailable(markInboxItemSeen(userId, itemId));
+  const seen = yield* hostedStoreOrUnavailable(
+    withWriteReceipt(markInboxItemSeen(userId, itemId), (marked) => marked !== false),
+  );
 
   if (seen === false) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
@@ -804,7 +810,10 @@ const unreadFromAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   messageId: string,
 ) {
   const marked = yield* hostedStoreOrUnavailable(
-    markInboxItemUnreadFrom(userId, itemId, messageId),
+    withWriteReceipt(
+      markInboxItemUnreadFrom(userId, itemId, messageId),
+      (moved) => moved !== false,
+    ),
   );
 
   if (marked === false) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -991,7 +1000,7 @@ export function inboxProcedures(seams: InboxProcedureSeams) {
       context,
     }) {
       return yield* hostedStoreOrUnavailable(
-        markInboxAndThreadsRead(context.userId, input.workspaceId),
+        withWriteReceipt(markInboxAndThreadsRead(context.userId, input.workspaceId)),
       );
     }),
   };

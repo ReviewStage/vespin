@@ -34,6 +34,20 @@ export const MANAGER_CHAT_REACTION = {
 export type ManagerChatReaction =
   (typeof MANAGER_CHAT_REACTION)[keyof typeof MANAGER_CHAT_REACTION];
 
+export const FROM_MESSAGE_HOW = {
+  NAMED: "named",
+  ONLY: "only",
+  INFERRED: "inferred",
+} as const;
+
+type FromMessageHow = (typeof FROM_MESSAGE_HOW)[keyof typeof FROM_MESSAGE_HOW];
+
+export interface FromMessage {
+  readonly agentId: string;
+  readonly chatId: string;
+  readonly how: FromMessageHow;
+}
+
 const MAX_REACTION_KIND_LENGTH = 100;
 
 export const managerChatReactionKindSchema = EffectSchema.NonEmptyString.check(

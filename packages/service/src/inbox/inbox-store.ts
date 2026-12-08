@@ -26,6 +26,7 @@ import {
   taskReachableBy,
   workspaceReachableBy,
 } from "@repo/database/models/workspace-store";
+import { writeReceiptKept } from "@repo/database/models/write-receipts";
 import { agentTable } from "@repo/database/schemas/agent";
 import { attachment, servedColumns } from "@repo/database/schemas/attachment";
 import { member, organization, user } from "@repo/database/schemas/auth";
@@ -3386,6 +3387,7 @@ export function withdrawInboxAnswer(
   userId: string,
   itemId: string,
   answerKey: string,
+  receipt: InboxStoreEffect<void> = writeReceiptKept,
 ): InboxStoreEffect<Option.Option<InboxItem>> {
   return transactionArmingDueChecks(
     Effect.gen(function* () {
@@ -3402,6 +3404,7 @@ export function withdrawInboxAnswer(
       }
 
       yield* upsertRead({ userId, itemId });
+      yield* receipt;
 
       return Option.map(yield* findItem({ userId, itemId }), (row) => storedItem(row, userId).item);
     }),
@@ -3480,6 +3483,7 @@ function closeAsMember(
             withdrawnBy: userId,
           });
           yield* upsertRead({ userId, itemId });
+          yield* writeReceiptKept;
           const { txid } = closed.value;
 
           return Option.map(yield* findItem({ userId, itemId }), (row) => ({
@@ -3554,6 +3558,7 @@ export function withdrawInboxClose(
   userId: string,
   itemId: string,
   closeKey: string,
+  receipt: InboxStoreEffect<void> = writeReceiptKept,
 ): InboxStoreEffect<Option.Option<InboxItem>> {
   return transactionArmingDueChecks(
     Effect.gen(function* () {
@@ -3566,6 +3571,7 @@ export function withdrawInboxClose(
 
       if (openAsk !== null) yield* reopenAskOrNone(itemId, openAsk);
       yield* upsertRead({ userId, itemId });
+      yield* receipt;
 
       return Option.map(yield* findItem({ userId, itemId }), (row) => storedItem(row, userId).item);
     }),
@@ -3672,6 +3678,7 @@ export function acknowledgeInboxItem(
 
         if (Option.isNone(nodded)) return Option.none();
         yield* upsertRead({ userId, itemId });
+        yield* writeReceiptKept;
         const { txid } = nodded.value;
 
         return Option.map(yield* findItem({ userId, itemId }), (row) => ({

@@ -767,6 +767,7 @@ export interface AppState {
   agents: AppAgentsSlice;
   inbox: AppInboxSlice;
   inboxStarts?: AppInboxStarts;
+  inboxWordsMoved?: number;
   [LIVE_READ.AGENT_ORIGINS]: AppAgentOrigins;
   [LIVE_READ.AGENT_TURN_CHANGES]: AppAgentTurnChanges;
   [LIVE_READ.AGENT_FOLLOWERS]: AppAgentFollowers;

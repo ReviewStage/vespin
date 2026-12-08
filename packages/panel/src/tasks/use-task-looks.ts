@@ -31,7 +31,7 @@ interface Visit {
 
 export interface TaskLooks {
   readonly changed: ReadonlySet<string>;
-  readonly dismiss: () => void;
+  readonly dismiss: (taskId: string) => void;
 }
 
 const NOTHING_CHANGED: ReadonlySet<string> = new Set();
@@ -161,13 +161,16 @@ export function useTaskLooks(
     if (taskId !== undefined) stay.moved(taskId, activityAt);
   }, [taskId, activityAt, stay]);
 
-  const dismiss = useCallback(() => {
-    setVisit((held) =>
-      held.taskId === taskId ? { ...held, mark: held.opened, changed: NOTHING_CHANGED } : held,
-    );
+  const dismiss = useCallback(
+    (shownId: string) => {
+      setVisit((held) =>
+        held.taskId === shownId ? { ...held, mark: held.opened, changed: NOTHING_CHANGED } : held,
+      );
 
-    if (taskId !== undefined) stay.seen(taskId);
-  }, [taskId, stay]);
+      stay.seen(shownId);
+    },
+    [stay],
+  );
 
   const { changed } = current;
 

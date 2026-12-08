@@ -115,6 +115,7 @@ import type { HeldKeptStore } from "../held-kept.js";
 import type { InboxKeeping } from "../inbox-collections.js";
 import { KEPT_CONTENT_CHARACTERS, keptContent } from "../kept-content.js";
 import type { KeptWords } from "../kept-words.js";
+import type { TurnsPool } from "../turns-pool.js";
 import { windowFocus } from "../window-focus.js";
 import { type PolledLive, polledLive } from "./polled-live.js";
 import { tellingsOf } from "./told-live.js";
@@ -1607,6 +1608,7 @@ export function subject(
     pool?: EntityPool;
     inboxKeeping?: () => InboxKeeping;
     messagesOn?: () => boolean;
+    turns?: TurnsPool;
     drawsGaps?: boolean;
     keptWords?: KeptWords;
     keptModels?: KeptModels;
@@ -1652,6 +1654,7 @@ export function subject(
       drawsGaps: options.drawsGaps ?? true,
       ...(options.inboxKeeping === undefined ? undefined : { inboxKeeping: options.inboxKeeping }),
       ...(options.messagesOn === undefined ? undefined : { messagesOn: options.messagesOn }),
+      ...(options.turns === undefined ? undefined : { turns: options.turns, turnsOn: () => true }),
       ...(options.keptWords === undefined ? undefined : { keptWords: options.keptWords }),
       ...(options.keptModels === undefined ? undefined : { keptModels: options.keptModels }),
       held: options.held,

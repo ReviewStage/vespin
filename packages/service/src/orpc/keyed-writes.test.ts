@@ -16,15 +16,19 @@ import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import {
   fakeWorkspaceSeams,
   getTestDB,
+  openAgentOnOwnTask,
+  openInboxItem,
   openManagerAgent,
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
 import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
-import { HOSTED_API_ERROR, IDEMPOTENCY_KEY } from "@repo/features";
+import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH, IDEMPOTENCY_KEY } from "@repo/features";
 import { hostedContract } from "@repo/features/contract";
+import { INBOX_REPLY, INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
 import { LATER_SUBJECT } from "@repo/features/later-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import { READ_MARK } from "@repo/features/read-mark";
 import { TASK_SECTION_WRITE } from "@repo/features/task-section-wire";
 import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
 import type { WireBoundaryInput } from "@repo/wire";
@@ -38,6 +42,13 @@ import { AgentSandbox } from "../agents/terminal/agent-sandbox.js";
 import { HostedEnvironment } from "../environment.js";
 import { recordingProductAnalytics } from "../events/server-events.js";
 import { repositoryPinsProcedures } from "../github/repository-pins-procedures.js";
+import { inboxProcedures } from "../inbox/inbox-procedures.js";
+import {
+  acknowledgeInboxItem,
+  markInboxItemRead,
+  markInboxItemUnread,
+  readInboxItem,
+} from "../inbox/inbox-store.js";
 import { laterProcedures } from "../later/later-procedures.js";
 import type { WebServices } from "../runtime.js";
 import { saveNotes } from "../tasks/description-notes.js";
@@ -150,6 +161,31 @@ const savedLater = (userId: string) =>
     return (yield* putLaterItem(userId, subject, null)).id;
   });
 
+const posted = (userId: string) =>
+  Effect.gen(function* () {
+    const workspaceId = yield* openWorkspace(userId);
+    const agentId = yield* openAgentOnOwnTask(userId, workspaceId);
+    const id = yield* openInboxItem(userId, workspaceId, null, agentId, false);
+
+    const stands = (holds: (item: InboxItem) => boolean) =>
+      Effect.map(readInboxItem(userId, id), (read) =>
+        Option.exists(read, (stored) => holds(stored.item)),
+      );
+
+    return { id, agentId, path: `/api/inbox/${id}`, stands };
+  });
+
+const reminded = (userId: string, step: string) =>
+  Effect.gen(function* () {
+    const { path, stands } = yield* posted(userId);
+    const until = (yield* Clock.currentTimeMillis) + Duration.toMillis(Duration.hours(1));
+
+    return {
+      asked: { method: "PUT", path: `${path}/${step}`, body: { until } },
+      landed: stands((item) => item.remindAt === until),
+    };
+  });
+
 const COVERED = {
   agents: {
     change: (userId) =>
@@ -240,6 +276,87 @@ const COVERED = {
         };
       }),
   },
+  inbox: {
+    answer: (userId) =>
+      Effect.gen(function* () {
+        const { path, stands } = yield* posted(userId);
+
+        return {
+          asked: {
+            method: "POST",
+            path,
+            body: { revision: 1, reply: INBOX_REPLY.ACKNOWLEDGED, clientKey: randomUUID() },
+          },
+          landed: stands((item) => item.status === INBOX_STATUS.ANSWERED),
+        };
+      }),
+    close: (userId) =>
+      Effect.gen(function* () {
+        const { path, stands } = yield* posted(userId);
+
+        return {
+          asked: {
+            method: "POST",
+            path: `${path}/close`,
+            body: { revision: 1, clientKey: randomUUID() },
+          },
+          landed: stands((item) => item.status === INBOX_STATUS.CLOSED),
+        };
+      }),
+    takeBack: (userId) =>
+      Effect.gen(function* () {
+        const { id, path, stands } = yield* posted(userId);
+        const clientKey = randomUUID();
+        yield* acknowledgeInboxItem(userId, id, 1, clientKey);
+
+        return {
+          asked: { method: "POST", path: `${path}/take-back`, body: { clientKey } },
+          landed: stands((item) => item.status === INBOX_STATUS.OPEN),
+        };
+      }),
+    markItemRead: (userId) =>
+      Effect.gen(function* () {
+        const { id, path, stands } = yield* posted(userId);
+        yield* markInboxItemUnread(userId, id);
+
+        return {
+          asked: { method: "PUT", path: `${path}/read`, body: undefined },
+          landed: stands((item) => item.unread !== true),
+        };
+      }),
+    markItemUnread: (userId) =>
+      Effect.gen(function* () {
+        const { id, path, stands } = yield* posted(userId);
+        yield* markInboxItemRead(userId, id);
+
+        return {
+          asked: { method: "DELETE", path: `${path}/read`, body: undefined },
+          landed: stands((item) => item.unread === true),
+        };
+      }),
+    markItemReadMark: (userId) =>
+      Effect.gen(function* () {
+        const { id, path, stands } = yield* posted(userId);
+        yield* markInboxItemUnread(userId, id);
+
+        return {
+          asked: { method: "PUT", path: `${path}/read-mark`, body: { readMark: READ_MARK.READ } },
+          landed: stands((item) => item.unread !== true),
+        };
+      }),
+    remindItem: (userId) => reminded(userId, "remind"),
+    snoozeItem: (userId) => reminded(userId, "snooze"),
+    markAllRead: (userId) =>
+      Effect.gen(function* () {
+        const { id, stands } = yield* posted(userId);
+        yield* markInboxItemUnread(userId, id);
+
+        return {
+          asked: { method: "PUT", path: HOSTED_SERVICE_PATH.INBOX_READ, body: {} },
+          landed: stands((item) => item.unread !== true),
+        };
+      }),
+  },
   taskSections: {
     write: (userId) =>
       Effect.gen(function* () {
@@ -289,20 +406,6 @@ const COVERED = {
       }),
   },
 } satisfies Record<string, Record<string, KeyedRow>>;
-
-const NOT_YET_COVERED = {
-  inbox: [
-    "answer",
-    "close",
-    "takeBack",
-    "markItemRead",
-    "markItemUnread",
-    "markItemReadMark",
-    "remindItem",
-    "snoozeItem",
-    "markAllRead",
-  ],
-} satisfies Record<string, readonly string[]>;
 
 function keyedIn(
   node: AnyContractRouter,
@@ -370,6 +473,7 @@ const sending = (userId: string) =>
         sessionSandboxes: sessionSandboxesLayer,
         keepAwake: keepAwakeDetached,
       }),
+      inbox: inboxProcedures({ resolveUserId }),
       tasks: tasksProcedures({
         resolveUserId,
         sessionSandboxes: sessionSandboxesLayer,
@@ -410,14 +514,9 @@ const succeeded = (answer: Answer) => answer.status >= 200 && answer.status < 30
 it("every procedure that refuses a write already taken keeps its receipt with its write", () => {
   const declared = [...keyedIn(hostedContract, undefined)].sort(byName);
 
-  const listed = [
-    ...Object.entries(COVERED).flatMap(([group, rows]) =>
-      Object.keys(rows).map((name) => [group, name]),
-    ),
-    ...Object.entries(NOT_YET_COVERED).flatMap(([group, names]) =>
-      names.map((name) => [group, name]),
-    ),
-  ].sort(byName);
+  const listed = Object.entries(COVERED)
+    .flatMap(([group, rows]) => Object.keys(rows).map((name) => [group, name]))
+    .sort(byName);
 
   assert.deepEqual(listed, declared);
 });
@@ -449,5 +548,59 @@ it.layer(getTestDB())("a keyed write whose receipt is lost", (it) => {
       assert.equal(landedReplayed, true);
       assert.deepEqual(again, { status: 409, body: { error: HOSTED_API_ERROR.ALREADY_WRITTEN } });
     }),
+  );
+});
+
+it.layer(getTestDB())("a keyed write that leaves nothing written", (it) => {
+  it.effect("keeps no receipt when it finds nothing to write, so its replay is refused alike", () =>
+    Effect.gen(function* () {
+      const userId = yield* openTokenMember();
+      const send = yield* sending(userId);
+      const key = randomUUID();
+      const asked = { method: "PUT", path: `/api/inbox/${randomUUID()}/read`, body: undefined };
+
+      const first = yield* send(asked, key);
+      const replayed = yield* send(asked, key);
+
+      assert.deepEqual([first.status, replayed.status], [404, 404]);
+    }),
+  );
+
+  it.effect(
+    "gives back its receipt when its delivery undoes it, so its replay is taken again",
+    () =>
+      Effect.gen(function* () {
+        const userId = yield* openTokenMember();
+        const { agentId, path, stands } = yield* posted(userId);
+        const send = yield* sending(userId);
+        const key = randomUUID();
+
+        const asked = {
+          method: "POST",
+          path: `${path}/close`,
+          body: { revision: 1, clientKey: randomUUID(), text: "Not needed." },
+        };
+
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`update "agent" set "archived_at" = now() where "id" = ${agentId}`;
+        yield* sql.unsafe(`
+        CREATE OR REPLACE FUNCTION delivery_lost() RETURNS trigger AS $$
+        BEGIN RAISE EXCEPTION 'the delivery was lost'; END;
+        $$ LANGUAGE plpgsql`);
+        yield* sql.unsafe(
+          "CREATE TRIGGER delivery_lost BEFORE UPDATE ON agent FOR EACH ROW EXECUTE FUNCTION delivery_lost()",
+        );
+        const first = yield* send(asked, key);
+        yield* sql.unsafe("DROP TRIGGER delivery_lost ON agent");
+        const reopened = yield* stands((item) => item.status === INBOX_STATUS.OPEN);
+        const replayed = yield* send(asked, key);
+
+        assert.ok(!succeeded(first), `answered ${first.status} with its delivery failed`);
+        assert.equal(reopened, true);
+        assert.notDeepEqual(replayed, {
+          status: 409,
+          body: { error: HOSTED_API_ERROR.ALREADY_WRITTEN },
+        });
+      }),
   );
 });
