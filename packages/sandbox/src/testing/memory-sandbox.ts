@@ -40,7 +40,6 @@ export function memorySandbox(
     stopped: [],
     deleted: [],
     resumed: [],
-    touched: [],
     sent: [],
     started: { last: 0 },
   };
@@ -80,7 +79,6 @@ export function memorySandbox(
         from: { blank: true },
         vcpus: undefined,
         env: {},
-        expiresAt: undefined,
         ...sandbox,
         createdAt,
         running: String(createdAt),

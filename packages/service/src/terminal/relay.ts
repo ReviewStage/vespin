@@ -4,7 +4,7 @@ import {
   TERMINAL_RELAY_FRAME,
   terminalRelayResizeSchema,
 } from "@repo/features/terminal-wire";
-import { type SandboxError, touchedWhileOpen } from "@repo/sandbox";
+import type { SandboxError } from "@repo/sandbox";
 import { readEither } from "@repo/wire/effect";
 import {
   type Cause,
@@ -101,6 +101,20 @@ const PtyExitSchema = Schema.Struct({ type: Schema.Literal("exit"), code: Schema
 
 const readResize = readEither(terminalRelayResizeSchema);
 const readPtyExit = readEither(PtyExitSchema);
+
+const SANDBOX_USE_EVERY = Duration.minutes(1);
+
+function usedWhileOpen(
+  use: Effect.Effect<void, SandboxError>,
+): Effect.Effect<void, never, Scope.Scope> {
+  const logged = Effect.catch(use, (failure) =>
+    Effect.logWarning(`a sandbox was not touched: ${failure.message}`),
+  );
+
+  return Effect.asVoid(
+    Effect.forkScoped(Effect.repeat(logged, { schedule: Schedule.spaced(SANDBOX_USE_EVERY) })),
+  );
+}
 
 function setCredential(
   deps: RelayDependencies,
@@ -299,7 +313,7 @@ export function relayTerminal(
       );
     }
 
-    yield* touchedWhileOpen(deps.touch(agent.sessionId));
+    yield* usedWhileOpen(deps.touch(agent.sessionId));
     const fromDevice = yield* Queue.make<RelayFrame, Cause.Done>();
     const held = yield* Ref.make<number | undefined>(0);
     const overheld = yield* Deferred.make<void>();

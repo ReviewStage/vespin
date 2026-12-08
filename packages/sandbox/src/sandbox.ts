@@ -1,4 +1,4 @@
-import { Context, Duration, Effect, Schedule, type Scope } from "effect";
+import { Context, Duration, Effect } from "effect";
 import type {
   CommandAsk,
   CommandExit,
@@ -21,7 +21,7 @@ export interface SandboxService {
   readonly namespace: string;
   readonly ids: SandboxIds;
   readonly defaultVcpus: number;
-  readonly untouchedLifetime: Duration.Duration | undefined;
+  readonly lifetime: Duration.Duration | undefined;
   readonly get: (name: string) => Effect.Effect<ListedSandbox | undefined, SandboxError>;
   readonly create: (ask: SandboxCreate) => Effect.Effect<OpenedSandbox, SandboxError>;
   readonly getOrCreate: (
@@ -54,12 +54,6 @@ export interface SandboxService {
   ) => Effect.Effect<void, SandboxError>;
   readonly snapshot: (target: SandboxTarget) => Effect.Effect<string, SandboxError>;
   readonly deleteSnapshot: (snapshotId: string) => Effect.Effect<void, SandboxError>;
-  readonly touch: (name: string, bound?: TouchBound) => Effect.Effect<boolean, SandboxError>;
-}
-
-export interface TouchBound {
-  readonly until?: number;
-  readonly endingWithin?: number;
 }
 
 export class Sandbox extends Context.Service<Sandbox, SandboxService>()("@repo/sandbox/Sandbox") {}
@@ -75,17 +69,7 @@ export const SANDBOX_PUT_AWAY_GRACE = Duration.minutes(5);
 
 export const SANDBOX_STOP_AFTER = Duration.sum(SANDBOX_IDLE, SANDBOX_PUT_AWAY_GRACE);
 
-export const SANDBOX_TOUCH_EVERY = Duration.minutes(1);
-
 export const SANDBOX_UNEXTENDED_LIFETIME = Duration.hours(5);
-
-function loggedIfUnconfirmed<R>(
-  touch: Effect.Effect<void, SandboxError, R>,
-): Effect.Effect<void, never, R> {
-  return Effect.catch(touch, (failure) =>
-    Effect.logWarning(`a sandbox was not touched: ${failure.message}`),
-  );
-}
 
 function sameSandbox(one: ListedSandbox, other: ListedSandbox): boolean {
   return one.createdAt === other.createdAt && one.running === other.running;
@@ -103,19 +87,3 @@ export const deletedIfStill = (read: ListedSandbox) =>
 
     return true;
   });
-
-export const touchSandbox = (name: string, until?: number): Effect.Effect<void, never, Sandbox> =>
-  loggedIfUnconfirmed(
-    Effect.flatMap(Sandbox, (sandbox) =>
-      Effect.asVoid(sandbox.touch(name, until === undefined ? undefined : { until })),
-    ),
-  );
-
-export const touchedWhileOpen = (
-  touch: Effect.Effect<void, SandboxError>,
-): Effect.Effect<void, never, Scope.Scope> =>
-  Effect.asVoid(
-    Effect.forkScoped(
-      Effect.repeat(loggedIfUnconfirmed(touch), { schedule: Schedule.spaced(SANDBOX_TOUCH_EVERY) }),
-    ),
-  );

@@ -17,7 +17,6 @@ import {
   Sandbox,
   type SandboxRunning,
   SandboxUnavailable,
-  touchedWhileOpen,
 } from "@repo/sandbox";
 import { send } from "@vercel/queue";
 import {
@@ -208,7 +207,6 @@ const filesUnder = (folder: string, files: readonly ImageFile[]) =>
 const provisioned = (running: SandboxRunning, provision: Provision, runner: readonly ImageFile[]) =>
   Effect.gen(function* () {
     const api = yield* Sandbox;
-    yield* touchedWhileOpen(api.touch(running.name));
     yield* api.writeFiles(running, [
       ...filesUnder(PROVISION_DIRECTORY, provision.files),
       ...filesUnder(`${PROVISION_DIRECTORY}/${AGENT_RUNNER_FOLDER}`, runner),

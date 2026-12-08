@@ -145,7 +145,7 @@ import {
 } from "../machine/agent-machine.js";
 import { deploymentLifecycle } from "../machine/agent-machines.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
-import { recordedSandboxStopped, touchAgentSandbox } from "../sandbox-use.js";
+import { recordedSandboxStopped, recordedSandboxUse } from "../sandbox-use.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 import {
   MACHINE_UP,
@@ -2033,7 +2033,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         if (Option.isNone(found) || found.value.agentId !== agent.id) return;
 
         if (found.value.machine === AGENT_MACHINE.VERCEL && found.value.running !== undefined) {
-          yield* touchAgentSandbox(found.value.name);
+          yield* recordedSandboxUse(found.value.name);
         }
 
         const live = found.value.runner;

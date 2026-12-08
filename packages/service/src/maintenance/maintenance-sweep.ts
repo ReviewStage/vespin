@@ -18,7 +18,6 @@ interface MaintenanceSweeps {
   pruneSyncLog: (now: number) => SweepRead<number>;
   reconcileAgents: (now: number, late: LateCatches) => SweepRead<number>;
   republishTurns: (now: number, late: LateCatches) => SweepRead<number>;
-  keepSandboxesUp: (now: number, late: LateCatches) => SweepRead<number>;
   putAwaySandboxes: (now: number) => SweepRead<number>;
   resumeWaitedTurns: (now: number, late: LateCatches) => SweepRead<number>;
   releaseHeldPushes: (now: number, late: LateCatches) => SweepRead<number>;
@@ -44,7 +43,6 @@ interface MaintenanceSweepAnswer {
   syncLog: Swept<number>;
   turns: Swept<number>;
   republished: Swept<number>;
-  keptUp: Swept<number>;
   putAway: Swept<number>;
   resumed: Swept<number>;
   heldPushes: Swept<number>;
@@ -120,9 +118,6 @@ const sweepAll = /* @__PURE__ */ Effect.fn("web/sweepAll")(function* (
     ),
     republished: yield* counted("republishTurns", DUE_BASIS.ROW, (late) =>
       sweeps.republishTurns(now, late),
-    ),
-    keptUp: yield* counted("keepSandboxesUp", DUE_BASIS.ROW, (late) =>
-      sweeps.keepSandboxesUp(now, late),
     ),
     putAway: yield* counted("putAwaySandboxes", DUE_BASIS.NONE, () => sweeps.putAwaySandboxes(now)),
     resumed: yield* counted("resumeWaitedTurns", DUE_BASIS.ROW, (late) =>
