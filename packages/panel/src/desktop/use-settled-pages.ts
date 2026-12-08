@@ -28,7 +28,12 @@ export function useSettledPages(workspaceId: string | undefined, shown: boolean)
   });
 
   useEffect(() => () => paging.show(undefined), [paging]);
-  useHeld(settledRunQuery(shown ? workspaceId : undefined));
+  const run = useHeld(settledRunQuery(shown ? workspaceId : undefined));
+  const more = "value" in run ? run.value.next : undefined;
+
+  useEffect(() => {
+    if (shown && workspaceId !== undefined && more !== undefined) paging.more(workspaceId, more);
+  }, [paging, shown, workspaceId, more]);
 
   return { pages: paging, onRetry: failed ? paging.retry : undefined };
 }
