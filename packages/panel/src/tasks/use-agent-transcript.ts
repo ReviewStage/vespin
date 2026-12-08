@@ -1,6 +1,7 @@
 import { type AgentBoot, bootHolds } from "@repo/features/agent-boot";
 import type { AgentQueue } from "@repo/features/agent-queue-wire";
 import { agentAtWork } from "@repo/features/agent-status";
+import type { TranscriptHead } from "@repo/features/agent-transcript-live";
 import type { SendingMessage } from "@repo/features/agent-view";
 import {
   type AgentTranscriptKey,
@@ -117,6 +118,27 @@ const NO_MESSAGES: readonly AgentTranscriptMessage[] = [];
 const SELECT_TRANSCRIPTS_APPLIED = selectSyncApplied(SYNC_FAMILY.TRANSCRIPTS.switch);
 
 type PooledTurn = PoolKindRows[typeof POOL_KIND.TURN];
+
+type TranscriptWord = TranscriptHead & { readonly caughtUp: boolean };
+
+function useKeptHead(
+  agentId: string,
+  drawn: boolean,
+  settled: boolean,
+): TranscriptWord | undefined {
+  const window = usePoolRows(
+    POOL_KIND.TRANSCRIPT_HEAD,
+    POOL_INDEX.AGENT,
+    drawn ? agentId : undefined,
+  );
+
+  const head = window.status === WINDOW_READ.ROWS ? window.rows[0]?.head : undefined;
+
+  return useMemo(
+    () => (head === undefined ? undefined : { ...head, caughtUp: settled }),
+    [head, settled],
+  );
+}
 
 interface Drawing {
   readonly some: boolean;
@@ -301,7 +323,8 @@ export function useAgentTranscript(input: {
   const drawingNow = useRef(drawing);
   drawingNow.current = drawing;
   const { mutate: retry } = useMutation(transcriptRetryMutation());
-  const word = held?.word;
+  const keptHead = useKeptHead(transcript.agentId, shown && fromDevice, turns.drawing.newest);
+  const word: TranscriptWord | undefined = fromDevice ? (keptHead ?? held?.word) : held?.word;
   const older = input.older ?? windowTranscriptOlder;
   const latest = useRef({ onStatus, older });
   latest.current = { onStatus, older };
@@ -451,6 +474,7 @@ export function useAgentTranscript(input: {
 
   const subagents = useKeyed(word?.subagents, (standing) => [standing.callId, standing] as const);
   const messages = (fromDevice ? turns.messages : held?.messages) ?? NO_MESSAGES;
+  const pages = fromDevice ? Number(turns.messages !== undefined) : (held?.pages ?? 0);
   const neverRead = read.standing === HELD_STANDING.NEVER_FAILED;
   const failed = held?.failure !== undefined || neverRead || turnsFailed;
 
@@ -467,7 +491,7 @@ export function useAgentTranscript(input: {
     context: word?.context,
     runStartedAt: word?.runStartedAt,
     pageStatus: word?.status,
-    statusKept: word !== undefined && held?.pages === 0,
+    statusKept: word !== undefined && pages === 0,
     caughtUp: word?.caughtUp ?? false,
     hasOlder: fromDevice ? turns.hasOlder : before !== undefined,
     loadingOlder: fromDevice ? turns.loadingOlder : loadingOlder,
@@ -475,7 +499,7 @@ export function useAgentTranscript(input: {
     loadOlder: fromDevice ? turns.loadOlder : loadOlder,
     gaps: fromDevice ? NO_GAPS : (held?.gaps ?? NO_GAPS),
     readGap,
-    pages: fromDevice ? Number(turns.messages !== undefined) : (held?.pages ?? 0),
+    pages,
     pageTitle: word?.title ?? undefined,
     subagentTitles,
     delegations,
