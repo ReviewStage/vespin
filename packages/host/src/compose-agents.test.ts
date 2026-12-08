@@ -1662,6 +1662,7 @@ it.effect.each([INBOX_KEEPING.LEAN, INBOX_KEEPING.WHOLE])(
         clientKey: STARTED.id,
         from: { itemId: ITEM.id, workspaceId: WORKSPACE_ID },
       });
+
       yield* settled;
       const answered = outbox.at(-1);
 
