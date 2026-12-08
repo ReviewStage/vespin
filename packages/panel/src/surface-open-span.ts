@@ -10,6 +10,10 @@ import { PANEL_SPAN, type PanelSpanRecorder } from "./panel-spans.js";
 
 const PRESS_LEADS_WITHIN_MS = 1_000;
 
+const INPUTS_THAT_NAVIGATE = ["click", "keydown"] as const;
+
+const INPUT_NAVIGATES_WITHIN_MS = 100;
+
 interface SurfaceOpenRecorder {
   readonly record: PanelSpanRecorder;
   readonly platform: SurfacePlatform;
@@ -43,6 +47,8 @@ let installed: SurfaceOpenRecorder | undefined;
 
 let lastPressAt: number | undefined;
 
+let lastInputAt: number | undefined;
+
 let lastOpenAt = Number.NEGATIVE_INFINITY;
 
 let ledThisTurn: number | undefined;
@@ -71,6 +77,35 @@ function pressLeading(now: number): number | undefined {
   return pressed;
 }
 
+function listenInputs(): () => void {
+  if (typeof document === "undefined") return () => undefined;
+
+  const heard = (event: Event) => {
+    lastInputAt = event.timeStamp;
+  };
+
+  for (const kind of INPUTS_THAT_NAVIGATE) {
+    document.addEventListener(kind, heard, { capture: true, passive: true });
+  }
+
+  return () => {
+    for (const kind of INPUTS_THAT_NAVIGATE) {
+      document.removeEventListener(kind, heard, { capture: true });
+    }
+  };
+}
+
+export function noteSurfaceNavigation(moved: { readonly hrefChanged: boolean }): void {
+  const input = lastInputAt;
+  lastInputAt = undefined;
+
+  if (!moved.hrefChanged || input === undefined) return;
+
+  if (performance.now() - input > INPUT_NAVIGATES_WITHIN_MS) return;
+
+  if (lastPressAt === undefined || input > lastPressAt) lastPressAt = input;
+}
+
 export function installSurfaceOpenRecorder(
   record: PanelSpanRecorder,
   platform: SurfacePlatform,
@@ -85,9 +120,13 @@ export function installSurfaceOpenRecorder(
           lastPressAt = timeStamp;
         });
 
+  const stopInputs = listenInputs();
+
   return () => {
     stopListening();
+    stopInputs();
     lastPressAt = undefined;
+    lastInputAt = undefined;
 
     if (installed === standing) installed = undefined;
   };
