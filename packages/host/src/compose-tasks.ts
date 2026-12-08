@@ -153,6 +153,7 @@ import {
   Cache,
   Clock,
   Data,
+  Deferred,
   Duration,
   Effect,
   Equal,
@@ -522,6 +523,7 @@ export interface TasksComposer extends Composer {
   reset: Effect.Effect<void>;
   open: Effect.Effect<void>;
   listed: (txid: string | undefined) => Effect.Effect<void>;
+  listLaid: Effect.Effect<void>;
   queueable: readonly AnyWrite[];
   draftsOpened: Effect.Effect<void>;
   draftsResent: Effect.Effect<void>;
@@ -1012,6 +1014,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   const late = yield* lateService<TasksLinks>();
 
   let view: ListedTasksView = idleView();
+  let listLaid = Deferred.makeUnsafe<void>();
 
   const taskListed = (taskId: string): boolean => view.tasks.some((task) => task.id === taskId);
 
@@ -1041,6 +1044,12 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     view = { ...kept, ...lists };
     published = view;
     kernel.emit(GATEWAY_EVENT.TASKS_CHANGED, carried(view));
+
+    if (view.listStatus === TASKS_READ.READY) laid();
+  }
+
+  function laid(): void {
+    Deferred.doneUnsafe(listLaid, Effect.void);
   }
 
   function write(next: Partial<ListedTasksView>): void {
@@ -2681,6 +2690,8 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       const stored = taskList.collections.stored();
       listAt = stored?.kept?.at;
 
+      if (stored === undefined) laid();
+
       if (stored !== undefined) {
         const { kept } = stored;
         const { collections, scope } = taskList;
@@ -3975,11 +3986,12 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       yield* repositoryFiles.paths.open;
       yield* documents.open;
 
-      if (!gate()) return;
+      if (!gate()) return laid();
       yield* standOnLocal;
       yield* followAccount;
     }),
     listed,
+    listLaid: Effect.suspend(() => Deferred.await(listLaid)),
     draftsOpened: drafts.opened,
     draftsResent: Effect.flatMap(drafts.waited, (waiting) =>
       Effect.forEach(waiting, (draft) => FiberSet.run(resends, resentDraft(draft)), {
@@ -4076,6 +4088,8 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         Effect.sync(() => {
           view = idleView();
           publish();
+          laid();
+          listLaid = Deferred.makeUnsafe<void>();
         }),
       );
     }),

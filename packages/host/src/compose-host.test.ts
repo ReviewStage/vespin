@@ -7,6 +7,7 @@ import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH, IDEMPOTENCY_KEY } from "@repo/fe
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { LIVE_POLL_URL, LIVE_READ } from "@repo/features/live-wire";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
+import { TASKS_READ } from "@repo/features/tasks-view";
 import type { WorkspacesLiveAnswer } from "@repo/features/workspace-live";
 import { GATEWAY_EVENT, GATEWAY_METHOD } from "@repo/gateway";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
@@ -23,9 +24,10 @@ import {
   hostStandingBesideOpeningLayer,
   hostStandingLayer,
 } from "./effect/host.js";
+import { FirstDrawn } from "./first-drawn.js";
 import { KEPT_LIST } from "./kept-lists.js";
 import { LocalStoreBackend } from "./local-copy.js";
-import type { KeepsKind, LocalDatabaseDriver } from "./local-database.js";
+import { KEPT_KINDS, type KeepsKind, LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
 import { POOL_INDEX, POOL_KIND } from "./pool-rows.js";
@@ -536,6 +538,93 @@ describe("the account's local database", () => {
       );
 
       assert.deepEqual(drawn, MACHINES);
+    }).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
+  );
+
+  const keepingEvery = Layer.effect(
+    LocalDatabaseDriver,
+    Effect.gen(function* () {
+      const driver = yield* LocalDatabaseDriver;
+      assert.ok(driver.collections);
+
+      return { ...driver, collections: { ...driver.collections, kept: KEPT_KINDS.EVERY } };
+    }),
+  ).pipe(Layer.provide(nodeSqliteDriverLayer));
+
+  const retiringBackend = (stateRoot: string, retiring: () => void) =>
+    Layer.effect(
+      LocalStoreBackend,
+      Effect.map(sqliteBackend(stateRoot), (backend) => ({
+        ...backend,
+        open: (accountId: string, keeps: KeepsKind) =>
+          Effect.map(backend.open(accountId, keeps), (opened) => ({
+            ...opened,
+            collections: Effect.map(opened.collections, (kept) =>
+              kept === undefined
+                ? kept
+                : { ...kept, retired: Effect.andThen(Effect.sync(retiring), kept.retired) },
+            ),
+          })),
+      })),
+    ).pipe(Layer.provide(Layer.mergeAll(keepingEvery, NodeFileSystem.layer, NodePath.layer)));
+
+  const keptLaunch = (
+    stateRoot: string,
+    service: ReturnType<typeof recordingHttpClient>,
+    retiring: () => void,
+  ) =>
+    Layer.build(
+      hostStandingLayer.pipe(
+        Layer.provideMerge(hostAssemblyLayer([])),
+        Layer.provide(
+          Layer.mergeAll(
+            machineOver(stateRoot, { service: service.layer }),
+            fixedAccountSource({ account: SIGNED_IN }),
+            retiringBackend(stateRoot, retiring),
+            Layer.succeed(FirstDrawn, Effect.void),
+          ),
+        ),
+      ),
+    );
+
+  it.effect("tidies the kept store at a relaunch only once the kept task list stood", () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
+      let retired = 0;
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          let listed = false;
+
+          const built = yield* keptLaunch(stateRoot, listedService(true), () => {
+            retired += 1;
+          });
+
+          Context.get(built, HostAssemblyTag).gateway.on(GATEWAY_EVENT.TASKS_CHANGED, (payload) => {
+            listed ||= JSON.stringify(payload).includes(ACME_TASK.id);
+          });
+          yield* settled(() => listed && retired > 0);
+        }),
+      );
+
+      const stood: boolean[] = [];
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          let listStatus: unknown;
+
+          const built = yield* keptLaunch(stateRoot, listedService(false), () =>
+            stood.push(listStatus === TASKS_READ.READY),
+          );
+
+          Context.get(built, HostAssemblyTag).gateway.on(GATEWAY_EVENT.TASKS_CHANGED, (payload) => {
+            if (isRecord(payload)) listStatus = payload.listStatus;
+          });
+          yield* settled(() => stood.length > 0);
+        }),
+      );
+
+      assert.deepEqual(stood, [true]);
     }).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
   );
 

@@ -1,0 +1,83 @@
+# The web launch bench
+
+`run.ts` times the web app's relaunch over a store an earlier launch filled:
+from the kept store opening to the task list first said drawn
+(`listed: true` on the tasks view, the moment `keptDrawn` lets the list
+stand). It is a tool, not a test: nothing is asserted and no CI job runs it.
+
+It does not sign in or draw the panel. It builds a page (`page/`) that runs
+the host's own pieces the way `apps/web/src/app/web-host.ts` composes them,
+in headless Chromium, as a production build:
+
+- the web's local store (`webLocalStore`) over OPFS, with the stored kinds in
+  SQLite in the OPFS worker (`@tanstack/browser-db-sqlite-persistence`);
+- the entity pool and the sync switches with only `sync-tasks` on, so the
+  other families' kinds are retired at open as a real account's are, and the
+  first-opened kinds are warmed;
+- the tasks and workspaces composers over a fake service that never answers
+  during the launch, so the list draws from what was kept.
+
+The fill (`phase=fill`) lists `--tasks` tasks and `--agents` agents through
+the same composers and quits, on a profile kept as the template. Each launch
+copies the template to a fresh profile and starts a new browser on it, so
+every launch is a relaunch onto the same disk.
+
+```sh
+pnpm --filter @repo/bench web-launch -- --runs 20
+pnpm --filter @repo/bench web-launch -- --tasks 3240 --agents 4831 --runs 20
+```
+
+- **`--build label=<worktree>`:** a checkout to build the page from (a path
+  relative to this repository's root, or absolute), after
+  `./scripts/bootstrap.sh` there, named as often as needed; with none, it
+  times this checkout as `here`. The checkout must hold this bench itself, so
+  a commit from before it can only be compared by bringing the bench to it.
+  A label is letters, digits, `_` and `-`. Launches interleave across builds, so a
+  sandbox that slows down weighs on each alike.
+- **`--housekeeping label=early`:** starts what the store does at a relaunch
+  (retiring switched-off kinds, settling claims, sizing, warming the
+  first-opened kinds) as soon as the store opens, as the host did before it
+  held them until the kept task list stood (`tasks.listLaid`), which is what a
+  build does with none named. `pool-after-list` holds the entity pool's own
+  first-draw work until then too. Name one checkout under two labels to
+  compare them:
+  `--build early=. --build after=. --housekeeping early=early`.
+- **`--work <dir>`:** where builds, filled profiles, and runs go (a
+  `web-launch` folder in the temporary directory by default), cleared and
+  rewritten each run, so two runs at once each need their own.
+- **`--page label=<query>`:** adds to that build's page address;
+  `unset-pragmas` skips setting `page_size` and `auto_vacuum` on open.
+- **`--runs`** (20) and **`--warm`** (2, not counted) set the launches.
+- **`--statements`:** prints every SQL statement of the last launch up to
+  the draw, with its start, its round trip, and its rows.
+- **`--profile <dir>`:** takes a CPU profile of the page and of each OPFS
+  worker through each counted launch, and reports where the time between the
+  database opening and the list drawn went: by kind of code, by function
+  (mapped through the page's source maps), and by the nearest frame of
+  Vespin's own. `--report <dir>` reports a profile folder again without
+  launching. Profiling slows a launch by about half, so time without it.
+- **`--out <file>`:** writes every launch as JSON.
+
+What it reports, each as the p50 and p90 of the counted launches:
+
+- **store opened → list drawn:** from the local copy's `open` returning to
+  the list said drawn;
+- **store opening → database opened:** the OPFS worker starting and the
+  database file opening;
+- **database opened → list drawn**, and of it the time spent awaiting SQL
+  round trips and the time from the last statement before the draw to the
+  draw, which is the main thread applying the rows;
+- **statements before the draw.**
+
+`node-run.ts` times the same relaunch on Node, as the desktop's host runs
+it: the store in `node:sqlite` keeping the device's kinds, a copy of one
+filled folder per launch, reporting store opened → list drawn. It takes
+`--housekeeping` (the modes alone, named as often as needed), `--runs`,
+`--warm`, `--tasks`, and `--agents`.
+
+```sh
+pnpm --filter @repo/bench web-launch:node -- --housekeeping early --housekeeping after-list
+```
+
+A sandbox's numbers compare only with each other, so quote both sides from
+one run.
