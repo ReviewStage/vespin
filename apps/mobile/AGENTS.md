@@ -80,7 +80,9 @@ Revyl or any other cloud device service, and never dispatch
   image) runs on every pull request into `main` that touches `apps/mobile`,
   `packages/ui-native`, `packages/brand` (the icon and marks
   `app.config.ts` builds from), `patches` (pnpm's patches to the native
-  libraries among others), or the workflow, and by hand, never from an
+  libraries among others), the workflow, or a package the app bundles
+  (`packages/` `agent-runner`, `credentials`, `features`, `gateway`, `host`,
+  `runtime`, `settings`, `sync`, `wire`), and by hand, never from an
   agent. A pull request stacked on another's branch runs none until it
   targets `main`, as it does once the one beneath it merges, and is checked
   then. A draft runs none until it is marked ready for review, unless it
