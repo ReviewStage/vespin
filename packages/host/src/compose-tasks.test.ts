@@ -1462,11 +1462,11 @@ it.effect(
     }).pipe(Effect.provide(localPlatform)),
 );
 
-function coldLaunch(directory: string, service: FakeService) {
+function coldLaunch(directory: string, service: FakeService, syncs = false) {
   return Effect.gen(function* () {
     const quit = yield* Scope.make();
     const { pool } = yield* Scope.provide(quit)(launchedOver(directory, "cold-key"));
-    const launch = yield* Scope.provide(quit)(subject(service, { pool }));
+    const launch = yield* Scope.provide(quit)(subject(service, { pool, syncs }));
     const every = service.tasks;
     service.tasks = every.filter((each) => each.status !== TASK_STATUS.DONE);
     yield* launch.call("TASKS_REFRESH", undefined);
@@ -1526,6 +1526,31 @@ it.effect.each([
       assert.deepEqual(again.names(), ["Teammate invitations"], "nothing of it is kept");
       yield* again.quit;
     }).pipe(Effect.provide(LOCAL_PLATFORM)),
+);
+
+it.effect(
+  "with the tasks family synced, a settled task opened outside the list stays kept through a relaunch and the list's answer, and draws at once before its read answers",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-synced-cold-");
+      const service = fakeService([OPEN_TASK, BILLING_DONE]);
+
+      const before = yield* coldLaunch(directory, service, true);
+      yield* before.call("TASKS_LOAD", { taskId: BILLING });
+      yield* before.settled;
+      yield* before.quit;
+
+      const answers = yield* Deferred.make<void>();
+      service.taskRowsAnswered.set(BILLING, Deferred.await(answers));
+      const after = yield* coldLaunch(directory, service, true);
+      yield* after.call("TASKS_LOAD", { taskId: BILLING });
+      const drawn = after.names();
+      yield* Deferred.succeed(answers, undefined);
+      yield* after.settled;
+      yield* after.quit;
+
+      assert.deepEqual(drawn, ["Billing export", "Teammate invitations"]);
+    }).pipe(Effect.provide(SYNCED_PLATFORM)),
 );
 
 it.effect(
