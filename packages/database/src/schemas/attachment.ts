@@ -162,18 +162,11 @@ export function phoneCopyContentType() {
 
 export function servedColumns(playable: PlayableVideoType) {
   if (playable === PLAYABLE_VIDEO_TYPE.WEBM) {
-    return {
-      contentType: attachment.contentType,
-      bytes: attachment.bytes,
-      blobKey: attachment.blobKey,
-    };
+    return { contentType: attachment.contentType, blobKey: attachment.blobKey };
   }
 
   return {
-    contentType: sql<string>`case when ${attachment.mp4Bytes} is null and ${attachment.phoneBlobKey} is null then ${attachment.contentType} else ${phoneCopyContentType()} end`,
-    bytes: sql<Uint8Array | null>`coalesce(${attachment.mp4Bytes}, ${attachment.bytes})`.mapWith(
-      attachment.bytes,
-    ),
+    contentType: sql<string>`case when ${attachment.phoneBlobKey} is null then ${attachment.contentType} else ${phoneCopyContentType()} end`,
     blobKey: sql<string | null>`coalesce(${attachment.phoneBlobKey}, ${attachment.blobKey})`,
   };
 }
