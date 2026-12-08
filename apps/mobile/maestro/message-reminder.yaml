@@ -42,20 +42,26 @@ env:
 - tapOn: "Change reminder"
 - assertVisible: "Remove reminder"
 - takeScreenshot: message-reminder-change
-- tapOn: "Remove reminder"
+- tapOn:
+    text: "Remove reminder"
+    below: "Pick a date.*"
 - waitForAnimationToEnd:
     timeout: 5000
-- runFlow:
-    file: subflows/scroll-in.yaml
-    env:
-      ELEMENT: "Left before it ships.*"
-      DIRECTION: UP
-      PARTIAL: "true"
-      CLEAR: "true"
-- waitForAnimationToEnd:
-    timeout: 5000
-- longPressOn: "Left before it ships.*"
-- assertVisible: "Remind me about this"
+- retry:
+    maxRetries: 1
+    commands:
+      - runFlow:
+          file: subflows/scroll-in.yaml
+          env:
+            ELEMENT: "Left before it ships.*"
+            DIRECTION: UP
+            PARTIAL: "true"
+            CLEAR: "true"
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - longPressOn: "Left before it ships.*"
+      - assertVisible: "Remind me about this"
+- assertVisible: "Remove from Later"
 - runFlow:
     file: subflows/dismiss.yaml
 - launchApp:

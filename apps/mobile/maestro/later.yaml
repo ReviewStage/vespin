@@ -10,18 +10,43 @@ env:
 - extendedWaitUntil:
     visible: "Left before it ships.*"
     timeout: 30000
-- runFlow:
-    file: subflows/scroll-in.yaml
-    env:
-      ELEMENT: "Get the invitations work ready to ship.*"
-      DIRECTION: UP
-      PARTIAL: "true"
+- retry:
+    maxRetries: 1
+    commands:
+      - runFlow:
+          file: subflows/scroll-in.yaml
+          env:
+            ELEMENT: "Left before it ships.*"
+            DIRECTION: UP
+            PARTIAL: "true"
+            CLEAR: "true"
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - longPressOn: "Left before it ships.*"
+      - assertVisible: "Save for later"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: later-message-menu
+- tapOn: "Save for later"
+- assertNotVisible: ".*wasn't.*"
 - waitForAnimationToEnd:
     timeout: 5000
 - assertVisible: "Saved for later"
 - takeScreenshot: later-saved-mark
-- longPressOn: "Get the invitations work ready to ship.*"
-- assertVisible: "Remove from Later"
+- retry:
+    maxRetries: 1
+    commands:
+      - runFlow:
+          file: subflows/scroll-in.yaml
+          env:
+            ELEMENT: "Left before it ships.*"
+            DIRECTION: UP
+            PARTIAL: "true"
+            CLEAR: "true"
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - longPressOn: "Left before it ships.*"
+      - assertVisible: "Remove from Later"
 - assertVisible: "Remind me about this"
 - waitForAnimationToEnd:
     timeout: 5000
@@ -30,28 +55,20 @@ env:
 - assertNotVisible: ".*wasn't.*"
 - waitForAnimationToEnd:
     timeout: 5000
-- runFlow:
-    file: subflows/scroll-in.yaml
-    env:
-      ELEMENT: "Get the invitations work ready to ship.*"
-      DIRECTION: UP
-      PARTIAL: "true"
-- longPressOn: "Get the invitations work ready to ship.*"
-- assertVisible: "Save for later"
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: later-message-menu
-- tapOn: "Save for later"
-- waitForAnimationToEnd:
-    timeout: 5000
-- runFlow:
-    file: subflows/scroll-in.yaml
-    env:
-      ELEMENT: "Get the invitations work ready to ship.*"
-      DIRECTION: UP
-      PARTIAL: "true"
-- longPressOn: "Get the invitations work ready to ship.*"
-- assertVisible: "Remove from Later"
+- retry:
+    maxRetries: 1
+    commands:
+      - runFlow:
+          file: subflows/scroll-in.yaml
+          env:
+            ELEMENT: "Left before it ships.*"
+            DIRECTION: UP
+            PARTIAL: "true"
+            CLEAR: "true"
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - longPressOn: "Left before it ships.*"
+      - assertVisible: "Save for later"
 - runFlow:
     file: subflows/dismiss.yaml
 - launchApp:

@@ -84,8 +84,8 @@ env:
 - runFlow:
     file: subflows/bar-act.yaml
     env:
-      ACT: Remind me
-- tapOn: "Remind me"
+      ACT: Remind me about this
+- tapOn: "Remind me about this"
 - assertVisible: "Pick a date and time…"
 - waitForAnimationToEnd
 - takeScreenshot: inbox-thread-remind
