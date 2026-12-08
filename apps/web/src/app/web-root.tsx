@@ -106,7 +106,10 @@ export async function mountWebApp(
     panel?.uninstall();
     tabHistory.destroy();
     await runtime.dispose();
-    panel?.failed(rootElement);
+    await import("./web-tab-failed").then(
+      ({ drawTabFailed }) => drawTabFailed(rootElement),
+      (cause: Error) => console.error("The tab's reload state could not load either.", cause),
+    );
 
     return undefined;
   }

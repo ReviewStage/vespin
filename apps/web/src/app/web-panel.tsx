@@ -21,19 +21,13 @@ import { installSendTracer } from "@repo/panel/send-traces";
 import { installSurfaceOpenRecorder } from "@repo/panel/surface-open-span";
 import { followAppState } from "@repo/panel/use-app-state";
 import { liftBootFrame } from "@repo/ui/boot-frame";
-import { RELOAD_ROOM, ReloadState } from "@repo/ui/error-boundary";
 import type { RouterHistory } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
 import { withLoadLink } from "./load-link";
 import { WebAppearance } from "./web-appearance";
 import type { WebHost } from "./web-host";
 import type { WebSentryReports } from "./web-sentry";
-
-const TAB_FAILED = "This page could not be shown.";
-
-function reloadTab(): void {
-  location.reload();
-}
+import { reloadTab, TAB_FAILED } from "./web-tab-failed";
 
 function leaveWindowSpans(): void {
   leaveWindowSpan(PANEL_SPAN.WINDOW_FIRST_PAINT);
@@ -77,7 +71,6 @@ function timeTabFromNavigation(hiddenBeforePanel: boolean): () => void {
 export interface WebPanel {
   readonly followed: (web: WebHost) => Promise<TaskListCollections>;
   readonly drawn: (rootElement: HTMLElement, taskList: TaskListCollections) => () => void;
-  readonly failed: (rootElement: HTMLElement) => void;
   readonly uninstall: () => void;
 }
 
@@ -122,16 +115,9 @@ export function startWebPanel(
     return () => root.unmount();
   };
 
-  const failed = (rootElement: HTMLElement): void => {
-    rootElement.replaceChildren();
-    createRoot(rootElement).render(
-      <ReloadState failure={TAB_FAILED} room={RELOAD_ROOM.WINDOW} onReload={reloadTab} />,
-    );
-  };
-
   const uninstall = (): void => {
     for (const undo of installed.splice(0).reverse()) undo();
   };
 
-  return { followed, drawn, failed, uninstall };
+  return { followed, drawn, uninstall };
 }
