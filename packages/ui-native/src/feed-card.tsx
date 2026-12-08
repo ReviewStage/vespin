@@ -5,6 +5,7 @@ import {
   accessibilityElement,
   accessibilityHidden,
   accessibilityHint,
+  accessibilityIdentifier,
   accessibilityLabel,
   accessibilityValue,
   background,
@@ -273,6 +274,7 @@ export function FeedList<Entry>({
   failure,
   onAtEnd,
   scope,
+  testId,
 }: {
   readonly sections: readonly FeedListSection<Entry>[];
   readonly lead?: ReactNode | undefined;
@@ -285,6 +287,7 @@ export function FeedList<Entry>({
   readonly empty?: ReactNode | undefined;
   readonly onAtEnd?: ((atEnd: boolean) => void) | undefined;
   readonly scope?: string | undefined;
+  readonly testId?: string | undefined;
 }) {
   const colors = useColors();
   const listed = useMemo(() => feedRows(sections, keyOf), [sections, keyOf]);
@@ -378,6 +381,7 @@ export function FeedList<Entry>({
             keepsFieldInView(),
             landed.scroll,
             ...(onRefresh === undefined ? [] : [refreshable(onRefresh)]),
+            ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
           ]}
         >
           {lead === undefined ? null : lead}

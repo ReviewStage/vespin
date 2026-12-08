@@ -92,6 +92,8 @@ const MARK_REFUSED = "The thread wasn't marked.";
 
 const DONE_REFUSED = "The thread wasn't marked done.";
 
+const INBOX_FEED_ID = "inbox-feed";
+
 type FeedAsking = FeedManagerThread<InboxAnyHolder, InboxRow>["asks"][number];
 
 function FeedDecideFoot({
@@ -823,6 +825,7 @@ export function InboxFeedList({
       failure={failure}
       onAtEnd={onAtEnd}
       scope={workspaceId}
+      testId={INBOX_FEED_ID}
     />
   );
 }
