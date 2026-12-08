@@ -1594,22 +1594,25 @@ only where granted). The token is set at the firewall for the session's own
 `gh` and `git`, never in the sandbox's filesystem or environment, and is
 minted again at each launch and each message to a running runner. Who the
 agent writes as is settled once, as its first session starts, and kept on its
-row (`coder-host/checkout.ts`, `AGENT_AUTHOR`): an agent a developer started
-writes as them where their GitHub sign-in may push to the repository and
-their Commit author choice (`@repo/settings`'s `COMMIT_AUTHOR`) has them
-author, its commits authored as their GitHub account and ending on a
-`Co-authored-by` trailer naming the App's bot where the choice credits it;
-an automation's agent, and one whose developer chose the bot, has no GitHub
-sign-in, or may not push, writes as the App's bot, its commits ending on a
-trailer naming the developer's GitHub account where they chose the bot with
-themselves credited. Whether a trailer is written is read as each session
-starts. The agent
-opens its pull request with `open_pull_request` (`coder-host/pull-request.ts`),
-which the service runs with the developer's own GitHub App token where the
-agent writes as them, in one `POST /repos/{owner}/{name}/pulls` on the
-agent's repository, and with the App's token otherwise; where GitHub refuses
-the developer's token the App opens it in their place and the row records
-why. No developer's token stands at the firewall, because the sandbox is the
+row (`coder-host/checkout.ts`, `AGENT_AUTHOR`). It writes as its requester:
+the member its first origin with one names (`@repo/database/models/origins`),
+the member who wrote the line a Manager started it from, inherited by its
+workers, else the agent's owner. An agent writes as its requester where their
+GitHub sign-in may push to the repository and their Commit author choice
+(`@repo/settings`'s `COMMIT_AUTHOR`) has them author, its commits authored as
+their GitHub account and ending on a `Co-authored-by` trailer naming the App's
+bot where the choice credits it; an automation's agent, and one whose
+requester chose the bot, has no GitHub sign-in, or may not push, writes as the
+App's bot, its commits ending on a trailer naming the requester's GitHub
+account where they chose the bot with themselves credited. Every other member
+among its origins' requesters is credited in a `Co-authored-by` trailer of
+their own, unless their choice is the bot alone. Whether a trailer is written is read as each session starts. The
+agent opens its pull request with `open_pull_request`
+(`coder-host/pull-request.ts`), which the service runs with the requester's
+own GitHub App token where the agent writes as them, in one
+`POST /repos/{owner}/{name}/pulls` on the agent's repository, and with the
+App's token otherwise; where GitHub refuses the requester's token the App
+opens it in their place and the row records why. No developer's token stands at the firewall, because the sandbox is the
 workspace's: any member may steer the agent or open a terminal in it. The
 session's instructions say whether the CI read was granted
 (`repositoryCiReadable`): where it was, the agent watches its pull request's
