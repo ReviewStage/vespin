@@ -30,6 +30,12 @@ interface HostCliPin {
   readonly archive: string;
 }
 
+interface NodeDownload {
+  readonly name: string;
+  readonly archive: string;
+  readonly sha256: string;
+}
+
 interface AgentPins {
   readonly runnerSdkDependency: string | undefined;
   readonly pinnedSdk: string;
@@ -46,6 +52,8 @@ interface AgentPins {
   readonly pinnedPlaywright: string;
   readonly agyBuilds: readonly HostCliPin[];
   readonly imageArgs: Readonly<Record<string, string>>;
+  readonly imageNodeDownloads: readonly NodeDownload[];
+  readonly dockerfile: string;
 }
 
 function pinProblems(pins: AgentPins): readonly string[] {
@@ -106,18 +114,35 @@ function pinProblems(pins: AgentPins): readonly string[] {
   for (const [arg, pin] of Object.entries(IMAGE_ARGS) as [keyof typeof IMAGE_ARGS, string][]) {
     differ(`${DOCKERFILE}'s ${arg} against ${pin}`, pins.imageArgs[arg], pinned[arg]);
   }
+  for (const node of pins.imageNodeDownloads) {
+    if (
+      !pins.dockerfile.includes(`ADD --checksum=sha256:${node.sha256} \\\n    ${node.archive} `)
+    ) {
+      problems.push(`${DOCKERFILE} downloads no ${node.name}: ${node.archive} at ${node.sha256}`);
+    }
+  }
   return problems;
 }
 
-function dockerfileArgs(root: string): Record<string, string> {
+function dockerfileArgs(dockerfile: string): Record<string, string> {
   const args: Record<string, string> = {};
-  for (const [, name = "", value = ""] of readFileSync(
-    path.join(root, DOCKERFILE),
-    "utf8",
-  ).matchAll(/^ARG ([A-Z_]+)=(\S+)$/gmu)) {
+  for (const [, name = "", value = ""] of dockerfile.matchAll(/^ARG ([A-Z_]+)=(\S+)$/gmu)) {
     args[name] = value;
   }
   return args;
+}
+
+function nodeDownloads(pins: Record<string, unknown>): NodeDownload[] {
+  return Object.entries(record(pins.NODE_LINUX_PINS, "NODE_LINUX_PINS")).map(([arch, value]) => {
+    const name = `NODE_LINUX_PINS.${arch}`;
+    const pin = record(value, name);
+
+    return {
+      name,
+      archive: text(pin.ARCHIVE, `${name}.ARCHIVE`),
+      sha256: text(pin.SHA256, `${name}.SHA256`),
+    };
+  });
 }
 
 function installedManifest(root: string, workspace: string, name: string): Record<string, unknown> {
@@ -187,6 +212,7 @@ async function readPins(root: string): Promise<AgentPins> {
   const cursorDependency = runnerDev[CURSOR_SDK];
   const sdk = installedManifest(root, RUNNER, SDK);
   const dependency = runner[SDK];
+  const dockerfile = readFileSync(path.join(root, DOCKERFILE), "utf8");
   return {
     runnerSdkDependency: typeof dependency === "string" ? dependency : undefined,
     pinnedSdk: text(claude.SDK_VERSION, "CLAUDE_CODE_PIN.SDK_VERSION"),
@@ -202,7 +228,9 @@ async function readPins(root: string): Promise<AgentPins> {
     pinnedCursorSdk: text(cursor.VERSION, "CURSOR_SDK_PIN.VERSION"),
     pinnedPlaywright: text(playwright.VERSION, "PLAYWRIGHT_PIN.VERSION"),
     agyBuilds: agyBuilds(pins),
-    imageArgs: dockerfileArgs(root),
+    imageArgs: dockerfileArgs(dockerfile),
+    imageNodeDownloads: nodeDownloads(pins),
+    dockerfile,
   };
 }
 
