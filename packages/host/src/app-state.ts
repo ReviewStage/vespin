@@ -783,6 +783,7 @@ export interface AppState {
   inbox: AppInboxSlice;
   inboxStarts?: AppInboxStarts;
   syncApplied: readonly SyncSwitch[];
+  syncWaiting?: boolean;
   inboxWordsMoved?: number;
   [LIVE_READ.AGENT_ORIGINS]: AppAgentOrigins;
   [LIVE_READ.AGENT_TURN_CHANGES]: AppAgentTurnChanges;

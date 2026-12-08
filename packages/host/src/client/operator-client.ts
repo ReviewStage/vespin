@@ -117,8 +117,8 @@ export const createOperatorClient = /* @__PURE__ */ Effect.fn("client/createOper
       gateway.host.onSessionReplayChanged((replay) => {
         state.update({ sessionReplay: { ...replay, halted: false } });
       }),
-      gateway.host.onSyncAppliedChanged((syncApplied) => {
-        state.update({ syncApplied });
+      gateway.host.onSyncAppliedChanged((syncApplied, syncWaiting) => {
+        state.update({ syncApplied, syncWaiting });
       }),
     );
 

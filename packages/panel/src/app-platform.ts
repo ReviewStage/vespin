@@ -30,6 +30,7 @@ export interface AppPlatform {
   assetBase(): string;
   commandKey?: CommandKey;
   browserTab?: true;
+  restarts?: true;
   onMenuCommand(listener: (command: AppCommand) => void): () => void;
   recordSurfaceEvent<Name extends ProductSurfaceEventName>(
     name: Name,

@@ -57,6 +57,7 @@ import {
   computerUseAppsStored,
   computerUseAppsWith,
   NO_EXPERIMENTS,
+  syncFamiliesOn,
 } from "@repo/settings";
 import type { SettingsUpdateResult } from "@repo/settings/wire";
 import { entityPool } from "@repo/sync";
@@ -1070,13 +1071,40 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const warmFirstOpened = Effect.andThen(listDrawn, firstOpenedWarmed(pool));
 
     let syncApplied: readonly SyncSwitch[] = [];
+    let syncWaiting = false;
+    let keptOpenedAt: number | undefined;
     let capabilitiesOpened = 0;
     let capabilitiesStopped = 0;
 
+    const syncTold = () =>
+      kernel.emit(
+        GATEWAY_EVENT.SYNC_APPLIED_CHANGED,
+        carried({ families: syncApplied, waiting: syncWaiting }),
+      );
+
     const publishSyncApplied = (families: readonly SyncSwitch[]) => {
       syncApplied = families;
-      kernel.emit(GATEWAY_EVENT.SYNC_APPLIED_CHANGED, carried({ families }));
+      syncWaiting = false;
+      syncTold();
     };
+
+    const syncWaitingChecked = Effect.gen(function* () {
+      const opened = keptOpenedAt;
+
+      if (opened === undefined || !account.signedIn()) return;
+      const chosen = yield* Effect.option(settings.store.snapshot());
+
+      if (Option.isNone(chosen) || opened !== keptOpenedAt) return;
+      const wanted = syncFamiliesOn(chosen.value.experiments ?? NO_EXPERIMENTS);
+      const applied = switches.applied();
+
+      const waiting =
+        wanted.size !== applied.length || applied.some((family) => !wanted.has(family));
+
+      if (waiting === syncWaiting) return;
+      syncWaiting = waiting;
+      syncTold();
+    });
 
     const openKept = (session: KeepingSession, stand: Effect.Effect<void>, stopped: number) =>
       Effect.gen(function* () {
@@ -1186,7 +1214,12 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
             yield* poolThreads.open;
             yield* poolTurns.open;
 
-            if (opened && opening === capabilitiesOpened) publishSyncApplied(switches.applied());
+            if (opened && opening === capabilitiesOpened) {
+              publishSyncApplied(switches.applied());
+              keptOpenedAt = opening;
+              yield* syncWaitingChecked;
+            }
+
             yield* passed(GATE_STEP.LOCAL);
 
             if (inboxKeeping === INBOX_KEEPING.LEAN) {
@@ -1228,6 +1261,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const closeCapabilities = Effect.gen(function* () {
       capabilitiesOpened += 1;
       capabilitiesStopped += 1;
+      keptOpenedAt = undefined;
       publishSyncApplied([]);
       yield* keeping.departed;
       yield* account.forgetAccess;
@@ -1268,6 +1302,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       startCapabilities: openCapabilities,
       stopCapabilities: closeCapabilities,
     });
+    yield* Effect.forkScoped(Stream.runForEach(yield* settings.told, () => syncWaitingChecked));
 
     const concerns = {
       [HOST_CONCERN.SETTINGS]: settings,
@@ -1307,6 +1342,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
             sessionReplay: carried(replay),
             access: carried(access),
             syncApplied: carried(syncApplied),
+            syncWaiting,
           };
         }),
     };

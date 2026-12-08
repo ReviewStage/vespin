@@ -101,6 +101,7 @@ import { SHELL_ROOM } from "./shell-room.js";
 import { useSoundClipLoaded } from "./sound-clip.js";
 import { ShellRoomContext, useStageRoom } from "./stage-room.js";
 import { useSteadyDoor } from "./steady-door.js";
+import { useSyncWaitingToast } from "./sync-waiting-toast.js";
 import { useTaskListCollections } from "./task-list-collections.js";
 import { useTaskRoute } from "./task-route.js";
 import { MessageRevealProvider } from "./tasks/message-links.js";
@@ -216,6 +217,12 @@ function ReadyToast(): null {
   return null;
 }
 
+function SyncWaitingToast(): null {
+  useSyncWaitingToast();
+
+  return null;
+}
+
 function OfflineRefusedToast(): null {
   useOfflineRefusedToast();
 
@@ -238,6 +245,7 @@ const WindowNotices = memo(function WindowNotices(): React.JSX.Element {
       <LinkMenu />
       <UpdatedToast />
       <ReadyToast />
+      <SyncWaitingToast />
       <OfflineRefusedToast />
       <ExpiredServerToasts />
     </>

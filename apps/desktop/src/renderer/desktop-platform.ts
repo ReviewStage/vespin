@@ -20,6 +20,7 @@ export const DESKTOP_PLATFORM: AppPlatform = {
       : png.then((drawn) => askAct(ACT_KIND.WINDOW_COPY_RICH, { html, text, png: drawn })),
   saveFile: ({ name, text }) => askAct(ACT_KIND.WINDOW_SAVE_FILE, { name, text }),
   focusPanel: () => tellAct(ACT_KIND.WINDOW_FOCUS_PANEL),
+  restarts: true,
   menuOffers: (commands) => tellAct(ACT_KIND.WINDOW_MENU_OFFERS, { commands }),
   handoff: (activity) => tellAct(ACT_KIND.WINDOW_HANDOFF, { activity }),
   voiceCall: (call) => tellAct(ACT_KIND.WINDOW_VOICE_CALL, { call }),

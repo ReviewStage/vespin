@@ -10,12 +10,14 @@ export interface UpdateActsDependencies {
     UpdateServiceHost,
     "check" | "install" | "moveToApplications" | "openLatestRelease" | "openChangelog"
   >;
+  relaunch: () => void;
 }
 
 const updatePort = actPortFor<WebContents>();
 
 export function updateProcedures({
   updates,
+  relaunch,
 }: UpdateActsDependencies): Pick<PlatformActProcedures<WebContents>, UpdateActKind> {
   return {
     [UPDATE_ACT_KIND.UPDATE_CHECK]: updatePort[UPDATE_ACT_KIND.UPDATE_CHECK].handler(() =>
@@ -33,5 +35,8 @@ export function updateProcedures({
     [UPDATE_ACT_KIND.UPDATE_OPEN_CHANGELOG]: updatePort[
       UPDATE_ACT_KIND.UPDATE_OPEN_CHANGELOG
     ].handler(() => updates.openChangelog()),
+    [UPDATE_ACT_KIND.UPDATE_RELAUNCH]: updatePort[UPDATE_ACT_KIND.UPDATE_RELAUNCH].handler(() =>
+      relaunch(),
+    ),
   };
 }

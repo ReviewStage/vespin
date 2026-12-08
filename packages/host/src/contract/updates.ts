@@ -64,4 +64,7 @@ export const updateActsContract = {
   [UPDATE_ACT_KIND.UPDATE_OPEN_CHANGELOG]: actProcedure("Could not open the changelog.")
     .input(exactInput(EffectSchema.Undefined))
     .output(EffectSchema.Void),
+  [UPDATE_ACT_KIND.UPDATE_RELAUNCH]: actProcedure("Could not restart the app on this system.")
+    .input(exactInput(EffectSchema.Undefined))
+    .output(EffectSchema.Void),
 };

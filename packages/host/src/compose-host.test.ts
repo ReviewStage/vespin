@@ -122,19 +122,27 @@ describe("the account's local database", () => {
 
   type RenameAnswer = (typeof SERVICE)[keyof typeof SERVICE];
 
-  const answered = (renamed: RenameAnswer) => (request: RecordedRequest) => {
-    if (request.pathname === HOSTED_SERVICE_PATH.LIVE_WORKSPACES) return polled(WORKSPACES.queries);
+  const answered =
+    (renamed: RenameAnswer, experiments: Readonly<Record<string, boolean>> = {}) =>
+    (request: RecordedRequest) => {
+      if (request.pathname === HOSTED_SERVICE_PATH.LIVE_WORKSPACES) {
+        return polled(WORKSPACES.queries);
+      }
 
-    if (request.pathname === HOSTED_SERVICE_PATH.LIVE_TASKS) {
-      return polled({ tasks: { rows: [INVITES] }, agents: {} });
-    }
+      if (request.pathname === HOSTED_SERVICE_PATH.ACCOUNT_PREFERENCES) {
+        return Response.json({ preferences: {}, experiments });
+      }
 
-    if (request.pathname === `/api/tasks/${INVITES.id}` && renamed === SERVICE.WRITTEN) {
-      return Response.json({ error: HOSTED_API_ERROR.ALREADY_WRITTEN }, { status: 409 });
-    }
+      if (request.pathname === HOSTED_SERVICE_PATH.LIVE_TASKS) {
+        return polled({ tasks: { rows: [INVITES] }, agents: {} });
+      }
 
-    return new Response(null, { status: 503 });
-  };
+      if (request.pathname === `/api/tasks/${INVITES.id}` && renamed === SERVICE.WRITTEN) {
+        return Response.json({ error: HOSTED_API_ERROR.ALREADY_WRITTEN }, { status: 409 });
+      }
+
+      return new Response(null, { status: 503 });
+    };
 
   const renameKeys = (requests: readonly RecordedRequest[]) =>
     requests.flatMap((request) =>
@@ -149,6 +157,7 @@ describe("the account's local database", () => {
       readonly stateRoot?: string;
       readonly cipher?: SecretCipherType;
       readonly renamed?: RenameAnswer;
+      readonly experiments?: Readonly<Record<string, boolean>>;
     } = {},
   ) =>
     Effect.gen(function* () {
@@ -158,7 +167,9 @@ describe("the account's local database", () => {
       const reported: unknown[] = [];
       let gate: AccountSourceHost | undefined;
 
-      const service = recordingHttpClient(answered(launch.renamed ?? SERVICE.UNANSWERED));
+      const service = recordingHttpClient(
+        answered(launch.renamed ?? SERVICE.UNANSWERED, launch.experiments),
+      );
 
       const host = hostStandingLayer.pipe(
         Layer.provideMerge(hostAssemblyLayer([])),
@@ -210,6 +221,11 @@ describe("the account's local database", () => {
           (answer) =>
             answer.ok && isRecord(answer.result) ? answer.result.syncApplied : undefined,
         ),
+        syncWaiting: Effect.map(
+          Context.get(built, HostAssemblyTag).gateway.call(GATEWAY_METHOD.CLIENT_BOOTSTRAP),
+          (answer) =>
+            answer.ok && isRecord(answer.result) ? answer.result.syncWaiting : undefined,
+        ),
         signOut: Effect.suspend(() => gate?.stopCapabilities ?? Effect.die("never opened")),
       };
     });
@@ -260,6 +276,63 @@ describe("the account's local database", () => {
           assert.deepEqual(yield* host.syncApplied, []);
         }),
       ).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
+  );
+
+  const preferencesRead = (requests: readonly RecordedRequest[]) =>
+    requests.some((request) => request.pathname === HOSTED_SERVICE_PATH.ACCOUNT_PREFERENCES);
+
+  const turned = Effect.promise(() => new Promise<void>((resolve) => setImmediate(resolve)));
+
+  it.effect(
+    "asks for a restart once the account's sync switches arrive after the store opened",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const host = yield* signedIn(nodeSqliteDriverLayer, {
+            experiments: { [SYNC_FAMILY.MESSAGES.switch]: true },
+          });
+
+          const waiting = yield* host.syncWaiting.pipe(
+            Effect.tap(() => turned),
+            Effect.repeat({ until: (asked) => asked === true, times: 1_000 }),
+          );
+
+          assert.equal(waiting, true);
+          assert.deepEqual(yield* host.syncApplied, []);
+        }),
+      ).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
+  );
+
+  it.effect("asks for no restart when the store opened with the switches the account answers", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
+        const fileSystem = yield* FileSystem.FileSystem;
+        yield* fileSystem.writeFileString(
+          `${stateRoot}/settings.json`,
+          JSON.stringify({
+            version: 2,
+            experiments: {
+              accountEmail: SIGNED_IN.email,
+              choices: { [SYNC_FAMILY.MESSAGES.switch]: true },
+            },
+          }),
+        );
+
+        const host = yield* signedIn(nodeSqliteDriverLayer, {
+          stateRoot,
+          experiments: { [SYNC_FAMILY.MESSAGES.switch]: true },
+        });
+
+        yield* turned.pipe(
+          Effect.repeat({ until: () => preferencesRead(host.requests), times: 1_000 }),
+        );
+        yield* Effect.repeat(turned, { times: 50 });
+
+        assert.deepEqual(yield* host.syncApplied, [SYNC_FAMILY.MESSAGES.switch]);
+        assert.equal(yield* host.syncWaiting, false);
+      }),
+    ).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
   );
 
   const renameSent = (requests: readonly RecordedRequest[]) =>

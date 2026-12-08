@@ -7,7 +7,7 @@ import { ACCOUNT_PROVIDER, ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { PRODUCT_PLATFORM } from "@repo/features/analytics";
 import { PICTURE_OWNER, PICTURE_SOURCE_FAILURE } from "@repo/features/picture-source-wire";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
-import { jsonResponse } from "@repo/wire/testing";
+import { jsonResponse, noNetwork } from "@repo/wire/testing";
 import { ConfigProvider, Effect, Layer } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { vi } from "vitest";
@@ -80,6 +80,7 @@ const desktopAccount = (input: {
   Effect.gen(function* () {
     const machine = Layer.mergeAll(
       input.machine,
+      noNetwork,
       Layer.succeed(HostKernelTag, input.kernel),
       Layer.succeed(Environment, ConfigProvider.fromEnvRecord({})),
       Layer.provide(

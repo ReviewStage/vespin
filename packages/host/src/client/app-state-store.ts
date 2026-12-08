@@ -145,6 +145,7 @@ export function bootstrapPatch(held: AppState, boot: HostBootstrap): AppStatePat
     access: boot.access,
     sessionReplay: { ...boot.sessionReplay, halted: held.sessionReplay.halted },
     syncApplied: boot.syncApplied,
+    syncWaiting: boot.syncWaiting === true,
   };
 }
 

@@ -77,6 +77,7 @@ export interface HostBootstrap {
   sessionReplay: SessionReplayState;
   access: AppAccessSlice;
   syncApplied: readonly SyncSwitch[];
+  syncWaiting?: boolean;
 }
 
 interface HostSettingsChange {
@@ -116,7 +117,9 @@ export interface HostOperator {
   onAccountChanged(listener: (account: AccountSnapshot) => void): () => void;
   onAccountAccessChanged(listener: (access: AppAccessSlice) => void): () => void;
   onSessionReplayChanged(listener: (replay: SessionReplayState) => void): () => void;
-  onSyncAppliedChanged(listener: (families: readonly SyncSwitch[]) => void): () => void;
+  onSyncAppliedChanged(
+    listener: (families: readonly SyncSwitch[], waiting: boolean) => void,
+  ): () => void;
   onTasksChanged(listener: (view: ListedTasksView) => void): () => void;
   onMachineCommandAsksChanged(listener: (asks: readonly MachineCommandAsk[]) => void): () => void;
   onMachineCommandDeviceChanged(listener: (deviceId: string | undefined) => void): () => void;
@@ -199,6 +202,7 @@ const TASK_UNANSWERED = { failure: TASK_CALL_FAILURE.UNANSWERED } as const;
 
 const syncAppliedSchema = EffectSchema.Struct({
   families: EffectSchema.Array(EffectSchema.Literals(SYNC_SWITCHES)),
+  waiting: EffectSchema.optionalKey(EffectSchema.Boolean),
 });
 
 export function createHostOperator(options: HostOperatorOptions): HostOperator {
@@ -563,7 +567,7 @@ export function createHostOperator(options: HostOperatorOptions): HostOperator {
 
           return Result.isSuccess(read) ? read.success : undefined;
         },
-        ({ families }) => listener(families),
+        ({ families, waiting }) => listener(families, waiting === true),
       ),
   };
 }

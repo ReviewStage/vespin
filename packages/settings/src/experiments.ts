@@ -69,7 +69,7 @@ export const EXPERIMENTS = [
     listed: true,
     name: "Instant sync",
     detail:
-      "Keep tasks, messages, and transcripts on this device so they open instantly. Applies the next time the app starts.",
+      "Keep tasks, messages, and transcripts on this device so they open instantly. Applies after a restart or a reload, which the app offers when it changes.",
     owner: "Charles",
     since: "2026-12-08",
   },

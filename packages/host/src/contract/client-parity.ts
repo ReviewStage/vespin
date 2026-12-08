@@ -581,6 +581,10 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.UPDATE_MOVE_TO_APPLICATIONS]: desktopOnly(WEB.UPDATER, IOS.UPDATER),
   [PORT_ACT_KIND.UPDATE_OPEN_RELEASE]: desktopOnly(WEB.UPDATER, IOS.UPDATER),
   [PORT_ACT_KIND.UPDATE_OPEN_CHANGELOG]: desktopOnly(WEB.UPDATER, IOS.CHANGELOG),
+  [PORT_ACT_KIND.UPDATE_RELAUNCH]: desktopOnly(
+    byDesign("Restarts the app on the Mac; a tab reloads itself instead"),
+    byDesign("Restarts the app on the Mac; a phone's app is relaunched by its owner"),
+  ),
 
   [PORT_ACT_KIND.MICROPHONE_REQUEST]: desktopOnly(WEB.MICROPHONE, IOS.DICTATION),
   [PORT_ACT_KIND.MICROPHONE_ROUTE]: desktopOnly(WEB.MICROPHONE, IOS.DICTATION),

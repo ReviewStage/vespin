@@ -26,8 +26,9 @@ import {
 } from "@repo/settings";
 import type { SettingsUpdateResult } from "@repo/settings/wire";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue } from "@repo/wire";
-import { Cause, Effect, Option, PubSub, Queue, type Scope, Stream } from "effect";
+import { Cause, Effect, Layer, Option, PubSub, Queue, type Scope, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
+import * as HttpClient from "effect/http/HttpClient";
 import * as Path from "effect/Path";
 import type { PlatformError } from "effect/PlatformError";
 import { AccountPreferencesClient } from "./account-preferences-client.js";
@@ -77,7 +78,13 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
   function* (): Effect.fn.Return<
     SettingsComposer,
     never,
-    HostKernelTag | AccountSource | AppIdentity | FileSystem.FileSystem | Path.Path | Scope.Scope
+    | HostKernelTag
+    | AccountSource
+    | AppIdentity
+    | HttpClient.HttpClient
+    | FileSystem.FileSystem
+    | Path.Path
+    | Scope.Scope
   > {
     const kernel = yield* HostKernelTag;
     const { tokenCipher, tokenVault } = yield* AccountSource;
@@ -115,6 +122,7 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
     const named = layerNamedOnService(
       { platform: identity.platform, version: identity.appVersion },
       kernel.hostedServiceBaseUrl,
+      Layer.succeed(HttpClient.HttpClient, yield* HttpClient.HttpClient),
     );
 
     const productEvents = yield* ProductEventSender.make({
