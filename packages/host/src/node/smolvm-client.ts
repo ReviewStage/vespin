@@ -1,9 +1,11 @@
 import { request } from "node:http";
 import { Data, Effect, Option, Schema } from "effect";
 
+const SMOLVM_API = "/api";
+
 const SMOLVM_PATH = {
   HEALTH: "/health",
-  MACHINES: "/api/v1/machines",
+  MACHINES: `${SMOLVM_API}/v1/machines`,
 } as const;
 
 const HTTP_METHOD = {
