@@ -134,6 +134,13 @@ export interface MessagesPoolDependencies {
   readonly pool: EntityPool;
   readonly seal: (asked: MessagesSeal) => Effect.Effect<MessagesAnswer | LiveFailure>;
   readonly on: () => boolean;
+  readonly spared?: (agentId: string) => Effect.Effect<ReadonlySet<string>>;
+}
+
+export interface LaidMessages {
+  readonly messages: readonly MessageRow[];
+  readonly files: readonly MessageFile[];
+  readonly gone: readonly string[];
 }
 
 type MessagesIndex = PoolKindIndex<typeof POOL_KIND.MESSAGE>;
@@ -152,6 +159,7 @@ export interface MessagesPool {
   ) => Effect.Effect<void>;
   readonly older: (index: MessagesIndex, value: string) => Effect.Effect<OlderPage>;
   readonly olderThread: (thread: PoolThreadKey) => Effect.Effect<OlderPage>;
+  readonly lay: (laid: LaidMessages) => Effect.Effect<void>;
   readonly forget: Effect.Effect<void>;
 }
 
@@ -939,7 +947,14 @@ function gapsCut(
   return gapsMoved(marks, key, below === undefined ? kept : gapAdded(kept, { below, above: cut }));
 }
 
-function capped(stood: Stood, key: ThreadKey, held: () => boolean): Effect.Effect<void> {
+const NONE_SPARED: ReadonlySet<string> = new Set();
+
+function capped(
+  stood: Stood,
+  key: ThreadKey,
+  held: () => boolean,
+  spared: (agentId: string) => Effect.Effect<ReadonlySet<string>>,
+): Effect.Effect<void> {
   return committed(
     stood,
     Effect.gen(function* () {
@@ -951,6 +966,7 @@ function capped(stood: Stood, key: ThreadKey, held: () => boolean): Effect.Effec
       const out = cappedOut(
         home,
         rows.filter((message) => !local(message)),
+        home.kind === MESSAGE_HOME.AGENT ? yield* spared(home.agentId) : NONE_SPARED,
       );
 
       if (out.gone.length === 0) {
@@ -1243,7 +1259,10 @@ export function messagesPool(
 
     const holds = byHome();
     const heldHome = (key: ThreadKey) => () => countOf(holds, key) > 0;
-    const cappedUnheld = (stood: Stood, key: ThreadKey) => capped(stood, key, heldHome(key));
+    const spared = dependencies.spared ?? (() => Effect.succeed(NONE_SPARED));
+
+    const cappedUnheld = (stood: Stood, key: ThreadKey) =>
+      capped(stood, key, heldHome(key), spared);
 
     const holding = (key: ThreadKey) =>
       Effect.acquireRelease(
@@ -1473,6 +1492,23 @@ export function messagesPool(
     const olderThread: MessagesPool["olderThread"] = ({ agentId, root }) =>
       olderShown({ kind: THREAD_KEY.CHAT, agentId, root });
 
+    const lay: MessagesPool["lay"] = ({ messages, files, gone }) =>
+      Effect.flatMap(standing, (held) =>
+        committed(
+          held,
+          Effect.suspend(() => {
+            const filesOf = filesByMessage(files);
+            const rows = messages.map((message) => pooled(message, filesOf.get(message.id) ?? []));
+
+            return whileLanding(
+              held,
+              held.rows.answer(rows, { gone, cursor: held.marks }),
+              rows.length > 0 || gone.length > 0,
+            );
+          }),
+        ),
+      );
+
     const forget = Effect.flatMap(standing, (held) =>
       committed(
         held,
@@ -1486,6 +1522,6 @@ export function messagesPool(
       ),
     );
 
-    return { follow, drawn, drawnThread, older, olderThread, forget };
+    return { follow, drawn, drawnThread, older, olderThread, lay, forget };
   });
 }

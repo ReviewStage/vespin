@@ -28,7 +28,7 @@ import { HostedInstalledSkillClient } from "@repo/features/installed-skill-clien
 import { INTEGRATION_LANDING } from "@repo/features/integration-wire";
 import { LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
-import { MESSAGES_READ } from "@repo/features/messages-live";
+import { MANAGER_THREAD_ROWS_READ, MESSAGES_READ } from "@repo/features/messages-live";
 import { agentName } from "@repo/features/model-label";
 import { SYNC_FAMILY, type SyncSwitch } from "@repo/features/sync-families";
 import {
@@ -120,9 +120,20 @@ import {
 } from "./local-copy.js";
 import { LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
+import {
+  MANAGER_THREAD,
+  type ManagerThreadsPool,
+  managerThreadsPool,
+} from "./manager-threads-pool.js";
 import { MESSAGE, messagesParams, messagesPool } from "./messages-pool.js";
 import { HOST_NODE_CAPABILITY } from "./node-capabilities.js";
-import { OLDER_PAGE, type OlderPage, POOL_INDEX, POOL_KIND } from "./pool-rows.js";
+import {
+  OLDER_PAGE,
+  type OlderPage,
+  POOL_INDEX,
+  POOL_KIND,
+  type PoolRowsOlder,
+} from "./pool-rows.js";
 import { heldPoolRows, heldPoolThreads } from "./pool-rows-read.js";
 import { offlineRefusedCount } from "./queued-writes.js";
 import { createGatewayService } from "./service.js";
@@ -271,6 +282,7 @@ interface PlatformConcernRequirements {
 const FIRST_OPENED: readonly ((pool: EntityPool) => Effect.Effect<void>)[] = [
   (pool) => pool.warm(MESSAGE),
   (pool) => pool.warm(TURN),
+  (pool) => pool.warm(MANAGER_THREAD),
   (pool) => pool.warm(PLAN),
   (pool) => pool.warm(AGENT),
 ];
@@ -469,9 +481,13 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         ),
     });
 
+    let threads: ManagerThreadsPool | undefined;
+
     const messages = yield* messagesPool({
       pool,
       on: () => switches.on(SYNC_FAMILY.MESSAGES.switch),
+      spared: (agentId) =>
+        threads === undefined ? Effect.succeed(new Set<string>()) : threads.spared(agentId),
       seal: ({ key, poll, after, sync, before }) => {
         const userId = accountId();
 
@@ -498,10 +514,36 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       },
     });
 
+    const threadsPool = yield* managerThreadsPool({
+      pool,
+      on: () => switches.on(SYNC_FAMILY.MESSAGES.switch),
+      lay: messages.lay,
+      seal: ({ poll, after, sync, before }) => {
+        const userId = accountId();
+
+        if (userId === undefined) return Effect.succeed(LIVE_SIGNED_OUT);
+
+        return served(
+          agentClient.liveRead(
+            MANAGER_THREAD_ROWS_READ,
+            {
+              userId,
+              ...(sync === undefined ? undefined : { sync }),
+              ...(before === undefined ? undefined : { before }),
+            },
+            poll ? { after } : undefined,
+          ),
+        );
+      },
+    });
+
+    threads = threadsPool;
+
     const poolRows = yield* heldPoolRows({
       pool,
       messages,
       turns,
+      threads: threadsPool,
       accountId,
       gate: () => !kernel.runMode.requiresAccount || account.signedIn(),
       tell: liveTold(kernel.emit, POOL_FOLLOWS.POOL_ROWS_FOLLOW),
@@ -1022,6 +1064,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       yield* poolRows.end;
       yield* poolThreads.end;
       yield* messages.forget;
+      yield* threadsPool.forget;
       yield* workspaces.reset;
       yield* tasks.reset;
       yield* agents.reset;
@@ -1100,14 +1143,20 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
           : Effect.succeed({ more: answered === OLDER_PAGE.MORE }),
       );
 
+    const olderOf = (key: PoolRowsOlder): Effect.Effect<OlderPage> => {
+      switch (key.kind) {
+        case POOL_KIND.TURN:
+          return turns.older(key.value);
+        case POOL_KIND.MANAGER_THREAD:
+          return threadsPool.older;
+        case POOL_KIND.MESSAGE:
+          return messages.older(key.index, key.value);
+      }
+    };
+
     const poolActs: HostActTable<typeof POOL_ACTS & typeof POOL_FOLLOWS> = {
       POOL_ROWS_FOLLOW: { hold: poolRows.hold, retry: poolRows.retry },
-      POOL_ROWS_OLDER: (key) =>
-        olderAnswered(
-          key.kind === POOL_KIND.TURN
-            ? turns.older(key.value)
-            : messages.older(key.index, key.value),
-        ),
+      POOL_ROWS_OLDER: (key) => olderAnswered(olderOf(key)),
       POOL_THREAD_FOLLOW: { hold: poolThreads.hold, retry: poolThreads.retry },
       POOL_THREAD_OLDER: (thread) => olderAnswered(messages.olderThread(thread)),
     };

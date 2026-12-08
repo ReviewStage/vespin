@@ -2,6 +2,7 @@ import { Schema } from "effect";
 import type { DescriptionDraft } from "./description-drafts.js";
 import type { PlacedInboxRow } from "./inbox-collections.js";
 import type { ThreadMessage } from "./inbox-messages.js";
+import type { PooledManagerThread } from "./manager-threads-pool.js";
 import type { PooledMessage } from "./messages-pool.js";
 import type { PooledTurn } from "./turns-pool.js";
 
@@ -11,6 +12,7 @@ export const POOL_KIND = {
   MESSAGE: "message",
   DESCRIPTION_DRAFT: "descriptionDraft",
   TURN: "turn",
+  MANAGER_THREAD: "managerThread",
 } as const;
 
 export type PoolKind = (typeof POOL_KIND)[keyof typeof POOL_KIND];
@@ -32,6 +34,7 @@ export interface PoolKindRows {
   readonly [POOL_KIND.MESSAGE]: PooledMessage;
   readonly [POOL_KIND.DESCRIPTION_DRAFT]: DescriptionDraft;
   readonly [POOL_KIND.TURN]: PooledTurn;
+  readonly [POOL_KIND.MANAGER_THREAD]: PooledManagerThread;
 }
 
 export type PoolRow = PoolKindRows[PoolKind];
@@ -79,12 +82,19 @@ const turnKey = Schema.Struct({
   value: Schema.NonEmptyString,
 });
 
+const managerThreadKey = Schema.Struct({
+  kind: Schema.Literal(POOL_KIND.MANAGER_THREAD),
+  index: Schema.Literal(POOL_INDEX.WHOLE),
+  value: Schema.NonEmptyString,
+});
+
 const poolRowsKeySchema = Schema.Union([
   inboxThreadKey,
   inboxMessageKey,
   messageKey,
   descriptionDraftKey,
   turnKey,
+  managerThreadKey,
 ]);
 
 export type PoolRowsKey = typeof poolRowsKeySchema.Type;
@@ -99,11 +109,12 @@ export const poolRowsFollowSchema = Schema.Union([
   Schema.Struct({ ...messageKey.fields, shows: Schema.optional(shownSchema) }),
   descriptionDraftKey,
   Schema.Struct({ ...turnKey.fields, shows: Schema.optional(shownSchema) }),
+  Schema.Struct({ ...managerThreadKey.fields, shows: Schema.optional(shownSchema) }),
 ]);
 
 export type PoolRowsFollow = typeof poolRowsFollowSchema.Type;
 
-export const poolRowsOlderSchema = Schema.Union([messageKey, turnKey]);
+export const poolRowsOlderSchema = Schema.Union([messageKey, turnKey, managerThreadKey]);
 
 export const poolThreadKeySchema = Schema.Struct({
   agentId: Schema.NonEmptyString,
