@@ -30,6 +30,7 @@ import {
 import { failureKind } from "@repo/runtime/effect";
 import { Cache, Clock, Data, Duration, Effect, Exit, Option, Predicate } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
+import { SqlClient } from "effect/sql";
 import { reconsiderRunArchive } from "../../automations/run-archive.js";
 import { recordServerEvent, SERVER_EVENT } from "../../events/server-events.js";
 import {
@@ -303,12 +304,16 @@ const recordRepository = (
         : [{ repository, headBranch: answer.branch, pullRequest: stored }];
 
     const recorded = [...newest, ...linked.map((each) => each.read)];
-    const firstMerged = yield* recordAgentPullRequests(userId, agent.id, recorded);
 
-    yield* linkNewPullRequests(
-      agent,
-      recorded.filter(
-        (read) => !known.some((row) => row.pullRequest.number === read.pullRequest.number),
+    const fresh = recorded.filter(
+      (read) => !known.some((row) => row.pullRequest.number === read.pullRequest.number),
+    );
+
+    const firstMerged = yield* Effect.flatMap(SqlClient.SqlClient, (client) =>
+      client.withTransaction(
+        Effect.tap(recordAgentPullRequests(userId, agent.id, recorded), () =>
+          linkNewPullRequests(agent, fresh),
+        ),
       ),
     );
 

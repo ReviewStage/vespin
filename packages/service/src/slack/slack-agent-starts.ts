@@ -62,6 +62,7 @@ import {
   TOOL_PART_STATE,
 } from "@repo/wire/ui-messages";
 import { Effect, Exit, Option, Predicate, Result, Schema } from "effect";
+import { SqlClient } from "effect/sql";
 import { calledId } from "../agents/called-id.js";
 import { linkCause, recordedOrigins, type WorkCause } from "../agents/coder-host/from-message.js";
 import { slackThreadChat } from "../agents/coder-host/manager-chat-line.js";
@@ -724,21 +725,25 @@ const slackTaskOf = Effect.fnUntraced(function* (
 ) {
   const id = calledId(userId, addressed.eventId);
 
-  if (Option.isNone(yield* readTask(userId, id))) {
-    yield* createTaskOnce(userId, {
-      id,
-      organizationId,
-      repository,
-      status: TASK_STATUS.IN_PROGRESS,
-      assigneeId: userId,
-      text: "",
-    });
-  }
+  const made = Effect.gen(function* () {
+    if (Option.isNone(yield* readTask(userId, id))) {
+      yield* createTaskOnce(userId, {
+        id,
+        organizationId,
+        repository,
+        status: TASK_STATUS.IN_PROGRESS,
+        assigneeId: userId,
+        text: "",
+      });
+    }
 
-  const cause = yield* slackCause(addressed, organizationId, userId);
-  yield* linkCause({ kind: ORIGIN_SUBJECT.TASK, taskId: id }, cause);
+    const cause = yield* slackCause(addressed, organizationId, userId);
+    yield* linkCause({ kind: ORIGIN_SUBJECT.TASK, taskId: id }, cause);
 
-  return { taskId: id, cause };
+    return { taskId: id, cause };
+  });
+
+  return yield* Effect.flatMap(SqlClient.SqlClient, (client) => client.withTransaction(made));
 });
 
 const startFromSlack = Effect.fnUntraced(function* (

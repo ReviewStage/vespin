@@ -32,11 +32,12 @@ import {
   saveDescriptionText,
 } from "@repo/database/models/task-store";
 import { type ConversationTarget, storeWriter } from "@repo/database/models/writer";
-import { ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
+import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { agentPin } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
 import { device } from "@repo/database/schemas/device";
 import { memory } from "@repo/database/schemas/memory";
+import { origin } from "@repo/database/schemas/origin";
 import { messages, turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
@@ -1134,6 +1135,53 @@ test("a Manager's create_task, start_agent, and create_manager each record the m
       manager: from("c3c3c3c3", FROM_MESSAGE_HOW.INFERRED),
     },
   );
+});
+
+test("a Manager acting on its own records its initiative only for the task it makes, never for a create it is refused", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const owner = agents.caller.userId;
+  const manager = await managerOn(owner, workspaceId);
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), manager, agentSessions.services);
+
+  const managerId = Option.getOrThrow(
+    await database.run(readAgentOfConversation(owner, manager.conversationId)),
+  ).id;
+
+  await database.run(openRunningTurn(manager, []));
+
+  const refused = await call(
+    AGENT_TOOL.CREATE_TASK,
+    { name: "Seat limits", repository: "elsewhere/unreached", status: TASK_STATUS.TODO },
+    "refused",
+  );
+
+  const made = await call(
+    AGENT_TOOL.CREATE_TASK,
+    { name: "Seat limits", repository: RELAY_FULL_NAME, status: TASK_STATUS.TODO },
+    "made",
+  );
+
+  assert.ok(isRecord(made.task) && isWireString(made.task.id), JSON.stringify(made));
+
+  const initiatives = await database.run(
+    Database.use((db) =>
+      db
+        .select({ id: origin.id })
+        .from(origin)
+        .where(and(eq(origin.kind, ORIGIN_KIND.INITIATIVE), eq(origin.agentId, managerId))),
+    ),
+  );
+
+  const linked = await database.run(
+    readSubjectOrigins(owner, { kind: ORIGIN_SUBJECT.TASK, taskId: made.task.id }),
+  );
+
+  assert.deepEqual(
+    [refused.status, linked.map((each) => each.id)],
+    [ACTION_RESULT_STATUS.REJECTED, initiatives.map((each) => each.id)],
+  );
+  assert.equal(initiatives.length, 1);
 });
 
 test("a Manager's message_agent carries the member's message it acts on, so the Manager it reaches links the task it makes to that message, and a coding agent's task inherits its own origins", async () => {

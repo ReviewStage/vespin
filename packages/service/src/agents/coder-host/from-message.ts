@@ -29,6 +29,7 @@ export interface CauseOrigin {
 
 export interface WorkCause {
   readonly origins: readonly CauseOrigin[];
+  readonly initiativeOf?: string;
 }
 
 const NO_CAUSE: WorkCause = { origins: [] };
@@ -69,12 +70,8 @@ const inheritedOf = (agent: { readonly id: string }): CauseEffect<readonly Cause
     })),
   );
 
-const initiativeOf = (manager: Agent) =>
-  recordedOrigins(
-    { kind: ORIGIN_KIND.INITIATIVE, agentId: manager.id },
-    null,
-    ORIGIN_LINK_HOW.ONLY,
-  );
+const initiativeOf = (managerId: string) =>
+  recordedOrigins({ kind: ORIGIN_KIND.INITIATIVE, agentId: managerId }, null, ORIGIN_LINK_HOW.ONLY);
 
 const turnCauseOf = (manager: Agent, named: string | undefined) =>
   Effect.flatMap(runningTurnOf(manager), (turnId) =>
@@ -84,24 +81,26 @@ const turnCauseOf = (manager: Agent, named: string | undefined) =>
     ),
   );
 
-const ownOrInitiative = (manager: Agent) =>
-  Effect.flatMap(inheritedOf(manager), (own) =>
-    own.length > 0 ? Effect.succeed(own) : initiativeOf(manager),
+const ownOrInitiative = (manager: Agent): CauseEffect<WorkCause> =>
+  Effect.map(inheritedOf(manager), (own) =>
+    own.length > 0 ? { origins: own } : { origins: [], initiativeOf: manager.id },
   );
 
-const managerOrigins = (
+const saidOrigins = (
+  manager: Agent,
+  cause: Extract<TurnCause, { readonly kind: typeof TURN_CAUSE.LINE | typeof TURN_CAUSE.CARRIED }>,
+): CauseEffect<readonly CauseOrigin[]> =>
+  cause.kind === TURN_CAUSE.LINE
+    ? lineOrigin(manager, cause, cause.how)
+    : Effect.succeed(cause.origins.map(carriedAs(cause.how)));
+
+const managerCause = (
   manager: Agent,
   cause: Exclude<TurnCause, { readonly kind: typeof TURN_CAUSE.SEVERAL }>,
-): CauseEffect<readonly CauseOrigin[]> => {
-  switch (cause.kind) {
-    case TURN_CAUSE.LINE:
-      return lineOrigin(manager, cause, cause.how);
-    case TURN_CAUSE.CARRIED:
-      return Effect.succeed(cause.origins.map(carriedAs(cause.how)));
-    case TURN_CAUSE.NONE:
-      return ownOrInitiative(manager);
-  }
-};
+): CauseEffect<WorkCause> =>
+  cause.kind === TURN_CAUSE.NONE
+    ? ownOrInitiative(manager)
+    : Effect.map(saidOrigins(manager, cause), (origins) => ({ origins }));
 
 const severalOrigins = (
   manager: Agent,
@@ -123,7 +122,7 @@ const relayedOrigins = (manager: Agent, cause: TurnCause): CauseEffect<readonly 
       return inheritedOf(manager);
     case TURN_CAUSE.LINE:
     case TURN_CAUSE.CARRIED:
-      return managerOrigins(manager, cause);
+      return saidOrigins(manager, cause);
   }
 };
 
@@ -148,7 +147,7 @@ export function causeOfCall(
       return Result.fail(severalRequestersRefusal(cause.requesterNames));
     }
 
-    return Result.succeed({ origins: yield* managerOrigins(caller, cause) });
+    return Result.succeed(yield* managerCause(caller, cause));
   });
 }
 
@@ -174,10 +173,17 @@ export function fromMessageOfCause(cause: WorkCause): FromMessage | undefined {
   return { agentId: primary.said.managerId, chatId: primary.said.chatId, how };
 }
 
+const originsOfCause = (cause: WorkCause): CauseEffect<readonly CauseOrigin[]> =>
+  cause.initiativeOf === undefined
+    ? Effect.succeed(cause.origins)
+    : initiativeOf(cause.initiativeOf);
+
 export function linkCause(subject: OriginSubject, cause: WorkCause): CauseEffect<void> {
-  return linkOrigins(
-    subject,
-    cause.origins.map((each) => ({ originId: each.originId, how: each.how })),
+  return Effect.flatMap(originsOfCause(cause), (origins) =>
+    linkOrigins(
+      subject,
+      origins.map((each) => ({ originId: each.originId, how: each.how })),
+    ),
   );
 }
 

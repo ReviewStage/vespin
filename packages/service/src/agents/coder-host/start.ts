@@ -82,6 +82,7 @@ import {
 } from "@repo/wire";
 import { Cause, Effect, Option, Predicate, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
+import { SqlClient } from "effect/sql";
 import { cloudStartGate } from "../../billing/billing-gate.js";
 import {
   recordServerEvent,
@@ -940,7 +941,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
 
   if (placed.machine === AGENT_MACHINE.VERCEL) yield* cloudStartGate(userId, landing.workspaceId);
 
-  const started = yield* createAgent(userId, {
+  const creating = createAgent(userId, {
     ...brief,
     automationId: ask.automationId,
     automationOrigin: ask.automationOrigin,
@@ -970,7 +971,19 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
     disabledServers: rules.disabledServers ?? newAgentServersOff,
     mentionedServers:
       serverWords === undefined ? [] : mentionedServers(serverWords, landing.repository),
-  }).pipe(Effect.catch(agentCreateRefused));
+  });
+
+  const { cause } = ask;
+
+  const started = yield* Effect.flatMap(SqlClient.SqlClient, (client) =>
+    client.withTransaction(
+      Effect.tap(creating, (made) =>
+        Option.isSome(made) && made.value.created && cause !== undefined
+          ? linkCause({ kind: ORIGIN_SUBJECT.AGENT, agentId: made.value.agent.id }, cause)
+          : Effect.void,
+      ),
+    ),
+  ).pipe(Effect.catch(agentCreateRefused));
 
   if (Option.isNone(started)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   const { agent, created, txid } = started.value;
@@ -981,12 +994,6 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
     repository: agent.repository,
     harness: runtime.runtime,
   });
-
-  if (ask.cause !== undefined) {
-    yield* hostedStoreOrUnavailable(
-      linkCause({ kind: ORIGIN_SUBJECT.AGENT, agentId: agent.id }, ask.cause),
-    );
-  }
 
   if (!created) return { agent, created };
 

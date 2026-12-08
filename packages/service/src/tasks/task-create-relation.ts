@@ -24,6 +24,7 @@ import {
   type TaskParentUnreached,
   type TaskStartCommitted,
 } from "@repo/database/models/task-store";
+import { ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import {
   GITHUB_ACCESS,
   type GitHubAccess,
@@ -39,6 +40,7 @@ import { Data, Effect, Option } from "effect";
 import type { HttpClient } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { taskActivityReported } from "../accounts/onboarding-events.js";
+import { linkCause, type WorkCause } from "../agents/coder-host/from-message.js";
 import {
   recordServerEvent,
   SERVER_EVENT,
@@ -252,6 +254,7 @@ export type TaskCreateAsked = Omit<
   readonly managerAgentId?: string | null;
   readonly relations: readonly TaskCreateRelation[];
   readonly writer?: RevisionWriter;
+  readonly cause?: WorkCause;
 };
 
 export interface TaskCreated extends TaskStartCommitted {
@@ -276,6 +279,7 @@ export const createTaskAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
   const {
     relations,
     writer,
+    cause,
     organizationId,
     repository,
     assigneeId: assigneeAsked,
@@ -335,25 +339,33 @@ export const createTaskAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
   const text = started.text ?? "";
   const write = createTaskRelated(userId, started, beside);
 
-  const created =
+  const revised = (taskId: string) =>
     text === "" || writer === undefined
+      ? Effect.void
+      : Effect.andThen(
+          recordRevision({
+            taskId,
+            writer,
+            userId,
+            before: "",
+            after: text,
+            changes: 1,
+            savedBefore: Option.none(),
+          }),
+          forgetDescriptionEdits(taskId),
+        );
+
+  const linked = (taskId: string) =>
+    cause === undefined ? Effect.void : linkCause({ kind: ORIGIN_SUBJECT.TASK, taskId }, cause);
+
+  const created =
+    (text === "" || writer === undefined) && cause === undefined
       ? yield* write
       : yield* Effect.flatMap(SqlClient.SqlClient, (client) =>
           client.withTransaction(
             Effect.tap(write, (made) =>
               made.made
-                ? Effect.andThen(
-                    recordRevision({
-                      taskId: made.task.task.id,
-                      writer,
-                      userId,
-                      before: "",
-                      after: text,
-                      changes: 1,
-                      savedBefore: Option.none(),
-                    }),
-                    forgetDescriptionEdits(made.task.task.id),
-                  )
+                ? Effect.andThen(revised(made.task.task.id), linked(made.task.task.id))
                 : Effect.void,
             ),
           ),
