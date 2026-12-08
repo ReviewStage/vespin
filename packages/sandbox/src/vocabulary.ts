@@ -16,6 +16,21 @@ export const UP_STATUSES: ReadonlySet<SandboxStatus | undefined> = new Set([
 
 export const SANDBOX_ROUTED_PORT = 9400;
 
+export const SANDBOX_CAPABILITY = {
+  EXTEND_TIMEOUT: "extendTimeout",
+  SNAPSHOT: "snapshot",
+  SIZES: "sizes",
+  REATTACH: "reattach",
+} as const;
+
+export type SandboxCapability = (typeof SANDBOX_CAPABILITY)[keyof typeof SANDBOX_CAPABILITY];
+
+export interface SandboxCapabilities {
+  readonly extendTimeout: boolean;
+  readonly snapshot: boolean;
+  readonly sizes: boolean;
+}
+
 export const COMMAND_GONE = "gone";
 
 export type CommandExit = number | null | typeof COMMAND_GONE;
@@ -111,6 +126,16 @@ export class SandboxCredentialRefused extends Data.TaggedError("SandboxCredentia
   }
 }
 
+export class SandboxUnsupported extends Data.TaggedError("SandboxUnsupported")<{
+  readonly call?: SandboxCall;
+  readonly capability: SandboxCapability;
+  readonly provider: string;
+}> {
+  override get message(): string {
+    return `the sandbox provider \`${this.provider}\` does not support ${this.capability}`;
+  }
+}
+
 export class SandboxNameTaken extends Data.TaggedError("SandboxNameTaken")<{
   readonly call?: SandboxCall;
 }> {
@@ -127,7 +152,8 @@ export type SandboxError =
   | ImageNotReady
   | SandboxNameTaken
   | SandboxPlanLimit
-  | SandboxCredentialRefused;
+  | SandboxCredentialRefused
+  | SandboxUnsupported;
 
 const SANDBOX_ERROR_TAGS: ReadonlySet<string> = new Set([
   "SandboxUnavailable",
@@ -138,12 +164,17 @@ const SANDBOX_ERROR_TAGS: ReadonlySet<string> = new Set([
   "SandboxPlanLimit",
   "SandboxCredentialRefused",
   "SandboxNameTaken",
+  "SandboxUnsupported",
 ]);
 
 export function isRefusedForGood(
   failure: unknown,
-): failure is SandboxPlanLimit | SandboxCredentialRefused {
-  return failure instanceof SandboxPlanLimit || failure instanceof SandboxCredentialRefused;
+): failure is SandboxPlanLimit | SandboxCredentialRefused | SandboxUnsupported {
+  return (
+    failure instanceof SandboxPlanLimit ||
+    failure instanceof SandboxCredentialRefused ||
+    failure instanceof SandboxUnsupported
+  );
 }
 
 export function isSandboxError(failure: { readonly _tag: string }): failure is SandboxError {
