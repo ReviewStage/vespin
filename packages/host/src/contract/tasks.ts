@@ -140,6 +140,14 @@ export const TASKS_ACTS = declaredActs({
     door: ACT.READ,
     unanswered: undefined,
   }),
+  TASKS_DESCRIPTION_DRAFT_SETTLE: hostAct({
+    input: taskIdParamsSchema,
+    output: EffectSchema.Void,
+    refusal: "Could not set aside that description draft on this system.",
+    panelOnly: true,
+    door: ACT.LOCAL_WRITE,
+    unanswered: undefined,
+  }),
   TASKS_OFFLINE_REFUSED_CLEAR: hostAct({
     input: EffectSchema.Undefined,
     output: EffectSchema.Void,

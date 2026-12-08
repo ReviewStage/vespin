@@ -34,6 +34,7 @@ const isDraft = Schema.is(descriptionDraftSchema);
 export interface DescriptionDrafts {
   readonly kept: (draft: DescriptionDraft) => Effect.Effect<boolean>;
   readonly landed: (taskId: string, body: string) => Effect.Effect<void>;
+  readonly settled: (taskId: string) => Effect.Effect<void>;
   readonly opened: Effect.Effect<void>;
   readonly forgotten: Effect.Effect<void>;
 }
@@ -91,6 +92,14 @@ export function descriptionDrafts(
         laid = [...ids];
       });
 
+    const settledNow = (taskId: string) =>
+      Effect.gen(function* () {
+        yield* store.settled(taskId);
+        const rows = yield* standing;
+        yield* rows.answer([], { gone: [taskId] });
+        laid = laid.filter((id) => id !== taskId);
+      });
+
     return {
       kept: (draft) =>
         turns.withPermits(1)(
@@ -108,16 +117,13 @@ export function descriptionDrafts(
         ),
       landed: (taskId, body) =>
         turns.withPermits(1)(
-          Effect.gen(function* () {
+          Effect.suspend(() => {
             const draft = pool.row(DESCRIPTION_DRAFT, taskId);
 
-            if (!isDraft(draft) || draft.draft !== body) return;
-            yield* store.settled(taskId);
-            const rows = yield* standing;
-            yield* rows.answer([], { gone: [taskId] });
-            laid = laid.filter((id) => id !== taskId);
+            return isDraft(draft) && draft.draft === body ? settledNow(taskId) : Effect.void;
           }),
         ),
+      settled: (taskId) => turns.withPermits(1)(settledNow(taskId)),
       opened: turns.withPermits(1)(
         Effect.flatMap(store.restored, (stored) =>
           laidAs(

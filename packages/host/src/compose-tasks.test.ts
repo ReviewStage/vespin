@@ -986,6 +986,34 @@ it.effect(
     }),
 );
 
+it.effect("a description draft the member set aside is gone from the device", () =>
+  Effect.gen(function* () {
+    const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
+    const pool = yield* entityPool({ mintKey: () => "edit-key", replayRefused: Effect.void });
+    const { call, openTask, description } = yield* subject(service, { pool });
+
+    yield* openTask(INVITES);
+    yield* followSettled;
+    const base = description(INVITES)?.description.body ?? "";
+    service.editUntaken = TASK_CALL_FAILURE.UNANSWERED;
+    yield* Effect.forkChild(
+      call("TASKS_EDIT", {
+        taskId: INVITES,
+        edit: { description: { base, value: `${base}\n\nInvites expire.` } },
+      }),
+    );
+    yield* followSettled;
+    service.editUntaken = undefined;
+    service.editAnswer = { conflict: { current: `${base}\n\nOnly owners invite.` } };
+    yield* pool.resend;
+    yield* followSettled;
+
+    yield* call("TASKS_DESCRIPTION_DRAFT_SETTLE", { taskId: INVITES });
+
+    assert.equal(pool.row(DESCRIPTION_DRAFT, INVITES), undefined);
+  }),
+);
+
 it.effect(
   "an edit answered as already written keeps its body on the open description when its read back gets no answer",
   () =>
