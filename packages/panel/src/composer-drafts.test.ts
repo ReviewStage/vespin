@@ -73,7 +73,7 @@ const roots: Root[] = [];
 
 beforeAll(() => Effect.runPromise(editorBundleLanded));
 
-beforeAll(prefetchAgentPlaces);
+beforeAll(() => prefetchAgentPlaces());
 
 beforeEach(() => {
   fakeAppPlatform(QUIET_PANEL);

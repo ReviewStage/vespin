@@ -1,6 +1,12 @@
 import { useKeptShown, whileKeptShown } from "@repo/ui";
 import { type RefObject, useEffect, useRef, useSyncExternalStore } from "react";
 import { EDITOR_ROOT_SELECTOR } from "../description-editor/contract.js";
+import {
+  agentPageLoaded,
+  managerChatLoaded,
+  PLACE_ON_DEMAND,
+  prefetchAgentPlaces,
+} from "../desktop/pages-on-demand.js";
 
 let asked = 0;
 
@@ -67,12 +73,17 @@ function takeAsk(box: RefObject<HTMLElement | null>): () => void {
   return () => cancelAnimationFrame(frame);
 }
 
-export function askChiefComposer(): void {
+function askNow(): void {
   asked += 1;
   askedAt = performance.now();
   pendingUntil = askedAt + ASK_WAITS_MS;
 
   for (const hear of hearers) hear();
+}
+
+export function askChiefComposer(): void {
+  if (agentPageLoaded() && managerChatLoaded()) askNow();
+  else void prefetchAgentPlaces(PLACE_ON_DEMAND.PAGE).then(askNow);
 }
 
 export function useChiefAsks(heard: () => void, hears: boolean): void {

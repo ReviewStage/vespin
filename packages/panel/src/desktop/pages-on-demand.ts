@@ -1,23 +1,35 @@
 import { type ComponentType, createElement, lazy, useState } from "react";
 
+export const PLACE_ON_DEMAND = {
+  PAGE: "page",
+  TAB: "tab",
+  CHAT: "chat",
+} as const;
+
+export type PlaceOnDemand = (typeof PLACE_ON_DEMAND)[keyof typeof PLACE_ON_DEMAND];
+
 interface OnDemand<Loaded> {
   readonly load: () => Promise<Loaded>;
   readonly landed: () => Loaded | undefined;
   readonly loaded: () => boolean;
+  readonly prefetch: () => Promise<void>;
 }
 
 function onDemand<Loaded>(load: () => Promise<Loaded>): OnDemand<Loaded> {
   let landed: Loaded | undefined;
 
-  return {
-    load: () =>
-      load().then((loaded) => {
-        landed = loaded;
+  const landing = (): Promise<Loaded> =>
+    load().then((loaded) => {
+      landed = loaded;
 
-        return loaded;
-      }),
+      return loaded;
+    });
+
+  return {
+    load: landing,
     landed: () => landed,
     loaded: () => landed !== undefined,
+    prefetch: () => landing().then(() => undefined),
   };
 }
 
@@ -41,6 +53,18 @@ const agentPage = onDemand(() => import("./desktop-agent-page.js"));
 const agentTab = onDemand(() => import("../tasks/agent-tab.js"));
 
 const managerChat = onDemand(() => import("../tasks/manager-chat-tab.js"));
+
+const PLACES_ON_DEMAND: Readonly<Record<PlaceOnDemand, () => Promise<void>>> = {
+  [PLACE_ON_DEMAND.PAGE]: agentPage.prefetch,
+  [PLACE_ON_DEMAND.TAB]: agentTab.prefetch,
+  [PLACE_ON_DEMAND.CHAT]: managerChat.prefetch,
+};
+
+const PREFETCH_ORDER: readonly PlaceOnDemand[] = [
+  PLACE_ON_DEMAND.TAB,
+  PLACE_ON_DEMAND.CHAT,
+  PLACE_ON_DEMAND.PAGE,
+];
 
 export const PULL_REQUEST_TAB = drawnOnDemand(pullRequestTab, (loaded) => loaded.PullRequestTab);
 
@@ -70,13 +94,14 @@ export function prefetchPullRequestTab(): void {
   pullRequestTab.load().catch(() => undefined);
 }
 
-export function prefetchAgentPlaces(): Promise<void> {
-  return agentTab
-    .load()
-    .then(() => managerChat.load())
-    .then(() => agentPage.load())
-    .then(
-      () => undefined,
-      () => undefined,
-    );
+export function prefetchAgentPlaces(landing?: PlaceOnDemand): Promise<void> {
+  const first = landing === undefined ? Promise.resolve() : PLACES_ON_DEMAND[landing]();
+
+  return PREFETCH_ORDER.reduce<Promise<void>>(
+    (after, place) => after.then(() => PLACES_ON_DEMAND[place]()),
+    first,
+  ).then(
+    () => undefined,
+    () => undefined,
+  );
 }
