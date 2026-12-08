@@ -130,10 +130,14 @@ function cloneUrl(repository: string): string {
   return `https://${GITHUB_HOST}/${repository}.git`;
 }
 
-function gitRefusal(failed: CommandRun): RepositoryRefusal {
-  const detail = scrubbedOutput(failed.stderr)
+export function stderrSaid(failed: CommandRun): string {
+  return scrubbedOutput(failed.stderr)
     .trim()
     .slice(0, REPOSITORY_SHELL_BOUNDS.CHECKOUT_ERROR_MAX_CHARS);
+}
+
+function gitRefusal(failed: CommandRun): RepositoryRefusal {
+  const detail = stderrSaid(failed);
 
   return new RepositoryRefusal({
     reason:
