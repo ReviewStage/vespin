@@ -587,13 +587,13 @@ function unseenSubject(userId: string, moved: SyncMoved) {
       queryBuilder
         .select({ id: task.id })
         .from(task)
-        .where(and(liveKeysIn(task.id, tasks), sql`not ${taskReachableBy(userId)}`)),
+        .where(and(liveKeysIn(task.id, tasks), sql`${taskReachableBy(userId)} is not true`)),
     ),
     agents: liveStatementOf(
       queryBuilder
         .select({ id: agentTable.id })
         .from(agentTable)
-        .where(and(liveKeysIn(agentTable.id, agents), sql`not ${agentVisibleTo(userId)}`)),
+        .where(and(liveKeysIn(agentTable.id, agents), sql`${agentVisibleTo(userId)} is not true`)),
     ),
   };
 }

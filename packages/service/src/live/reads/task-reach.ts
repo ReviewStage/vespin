@@ -50,12 +50,12 @@ export function lostReach(userId: string, moved: SyncMoved) {
   const lostTasks = queryBuilder
     .select({ one: sql`1` })
     .from(task)
-    .where(and(liveKeysIn(task.id, tasks), not(taskReachableBy(userId))));
+    .where(and(liveKeysIn(task.id, tasks), sql`${taskReachableBy(userId)} is not true`));
 
   const lostAgents = queryBuilder
     .select({ one: sql`1` })
     .from(agentTable)
-    .where(and(liveKeysIn(agentTable.id, agents), not(agentVisibleTo(userId))));
+    .where(and(liveKeysIn(agentTable.id, agents), sql`${agentVisibleTo(userId)} is not true`));
 
   return liveStatementOf(
     queryBuilder

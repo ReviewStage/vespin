@@ -13,6 +13,7 @@ import {
   openAccount,
   openManagerAgent,
   openWorkspace,
+  startTask,
   syncDrift,
 } from "../../testing/index.js";
 import { TOPIC } from "../notification.js";
@@ -290,6 +291,35 @@ it.layer(getTestDB())("a Manager chat's capture", (it) => {
         ] as const) {
           assert.deepEqual(yield* loggedRows(table, write.txids), [{ key: [messageKey] }]);
         }
+      }),
+  );
+});
+
+it.layer(getTestDB())("a task's reach", (it) => {
+  it.effect(
+    "logs the task's reach when its GitHub access changes, without notifying it to a listener",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const owner = yield* openAccount;
+        const { id, workspaceId } = yield* startTask(owner, { name: "Payroll" });
+
+        const { txids } = yield* expectTopicsFire(
+          sql`update task set github_access = 'token' where id = ${id}`,
+          [
+            [TOPIC.TASK, id],
+            [TOPIC.WORKSPACE, workspaceId],
+          ],
+        );
+
+        const logged = yield* sql<{
+          readonly topics: readonly (readonly [string, string])[];
+        }>`select topics from sync_log where table_name = 'task' and txid::text in ${sql.in(txids)}`;
+
+        assert.deepEqual(
+          logged.flatMap((row) => row.topics.filter(([kind]) => kind === TOPIC.REACH)),
+          [[TOPIC.REACH, id]],
+        );
       }),
   );
 });

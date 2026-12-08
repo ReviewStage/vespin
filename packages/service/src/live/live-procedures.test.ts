@@ -3653,6 +3653,41 @@ it.layer(getTestDB())("the task family's reads in delta mode", (it) => {
   );
 
   it.effect(
+    "a workspace's settled page past its sync id names no ownerless task the reader cannot see as gone when it moves",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const shared = yield* startTask(dana, { name: "Teammate invitations" });
+        yield* joinWorkspace(shared.workspaceId, eli);
+
+        const ownerless = yield* createTask(eli, {
+          name: "Payroll",
+          organizationId: shared.workspaceId,
+        });
+
+        const db = yield* Database;
+
+        yield* db
+          .update(task)
+          .set({ githubAccess: GITHUB_ACCESS.TOKEN, userId: null })
+          .where(eq(task.id, ownerless.id));
+
+        const path = `/api/live/task-page?workspaceId=${shared.workspaceId}`;
+        const before = yield* askParts(TASK_PAGE_READ, dana, path, "");
+        yield* db.update(task).set({ name: "Payroll run" }).where(eq(task.id, ownerless.id));
+
+        const asked = yield* Effect.forkChild(
+          askParts(TASK_PAGE_READ, dana, path, pastOf(before.tasks)),
+        );
+
+        yield* TestClock.adjust(Duration.seconds(25));
+        const moved = yield* Fiber.join(asked);
+        assert.deepEqual(movedOf(moved.tasks), { rows: [], gone: [] });
+      }),
+  );
+
+  it.effect(
     "a reader past its sync id is answered whole, without a teammate's task or its agent, once the teammate restricts the task",
     () =>
       Effect.gen(function* () {
