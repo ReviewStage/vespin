@@ -43,7 +43,6 @@ import {
 } from "@repo/sandbox";
 import {
   Brand,
-  Clock,
   type Context,
   DateTime,
   Duration,
@@ -1109,54 +1108,54 @@ export function sandboxMachine(
     layout: () => Effect.succeed(SANDBOX_LAYOUT),
 
     open: (ask, use) =>
-      Effect.gen(function* () {
-        const startedAt = yield* Clock.currentTimeMillis;
-        const sandboxName = yield* settledSandboxName(ask.session, ask.agent.id);
-        yield* recordedSandboxBooting(ask.agent.id, sandboxName);
-        const agent = ask.agent;
+      launchStepsSummed((launching) =>
+        Effect.gen(function* () {
+          const sandboxName = yield* settledSandboxName(ask.session, ask.agent.id);
+          yield* recordedSandboxBooting(ask.agent.id, sandboxName);
+          const agent = ask.agent;
 
-        const identifying = yield* Effect.forkChild(
-          Effect.exit(
-            hasRepository(agent)
-              ? Effect.flatMap(ask.repositoryToken, (read) =>
-                  read === undefined
-                    ? Effect.die(new Error("an agent with a repository read none"))
-                    : agentCheckoutPlan(ask.target, agent, read),
-                )
-              : Effect.succeed(undefined),
-          ),
-        );
-
-        const [{ name, running, created, from }, [plan, beside]] = yield* Effect.all(
-          [
-            openedCheckout(
-              agent,
-              ask.session,
-              ask.repositoryToken,
-              ask.setup ?? Effect.succeed(undefined),
+          const identifying = yield* Effect.forkChild(
+            Effect.exit(
+              hasRepository(agent)
+                ? Effect.flatMap(ask.repositoryToken, (read) =>
+                    read === undefined
+                      ? Effect.die(new Error("an agent with a repository read none"))
+                      : agentCheckoutPlan(ask.target, agent, read),
+                  )
+                : Effect.succeed(undefined),
             ),
-            Effect.all([Fiber.join(identifying), ask.beside], { concurrency: "unbounded" }),
-          ],
-          { concurrency: "unbounded" },
-        );
-
-        if (created) {
-          yield* agentRepositoryCopyStarted(agent.id, agent.userId, ask.session).pipe(
-            launchStepTimed(LAUNCH_STEP.REPOSITORY_COPY_START),
           );
-        }
 
-        const repositorySandbox = checkoutIn({ name, running });
+          const [{ name, running, created, from }, [plan, beside]] = yield* Effect.all(
+            [
+              openedCheckout(
+                agent,
+                ask.session,
+                ask.repositoryToken,
+                ask.setup ?? Effect.succeed(undefined),
+              ),
+              Effect.all([Fiber.join(identifying), ask.beside], { concurrency: "unbounded" }),
+            ],
+            { concurrency: "unbounded" },
+          );
 
-        const finishCheckout = Effect.flatMap(plan, (read) =>
-          read === undefined
-            ? openWorkingFolder(repositorySandbox)
-            : finishCheckoutWith(repositorySandbox, read),
-        );
+          if (created) {
+            yield* agentRepositoryCopyStarted(agent.id, agent.userId, ask.session).pipe(
+              launchStepTimed(LAUNCH_STEP.REPOSITORY_COPY_START),
+            );
+          }
 
-        return yield* launchStepsSummed(
-          startedAt,
-          use(
+          const repositorySandbox = checkoutIn({ name, running });
+
+          const finishCheckout = Effect.flatMap(plan, (read) =>
+            read === undefined
+              ? openWorkingFolder(repositorySandbox)
+              : finishCheckoutWith(repositorySandbox, read),
+          );
+
+          yield* launching;
+
+          return yield* use(
             {
               place: sandboxPlace(ask.session, name, running),
               name: nameOfSandbox(name),
@@ -1165,9 +1164,9 @@ export function sandboxMachine(
               path: created ? LAUNCH_PATH_OF[from] : LAUNCH_PATH.RESUMED,
             },
             beside,
-          ),
-        );
-      }).pipe(
+          );
+        }),
+      ).pipe(
         Effect.annotateLogs({ agentId: ask.agent.id, provider: api.provider }),
         Effect.tapError(() =>
           withRecordedSandbox(ask.session, (sandboxName) => recordedSandboxBootFailed(sandboxName)),
@@ -1255,17 +1254,20 @@ export function sandboxMachine(
             discard: true,
           });
 
-          const readied = yield* api
+          yield* api
             .run(place, {
               command: "sudo",
               args: ["-n", "bash", "-c", readyScript()],
             })
             .pipe(
+              Effect.flatMap((readied) =>
+                readied.exitCode === 0
+                  ? Effect.void
+                  : Effect.fail(new SandboxUnavailable({ detail: NOT_READIED })),
+              ),
               launchStepTimed(LAUNCH_STEP.READY_SCRIPT),
               Effect.withSpan("web/readyRunnerSandbox"),
             );
-
-          if (readied.exitCode !== 0) return yield* new SandboxUnavailable({ detail: NOT_READIED });
 
           return yield* api
             .start(launch.name, {
