@@ -8,7 +8,7 @@ import { type StoredKind, syncedCollection } from "@repo/sync";
 import { BasicIndex, createLiveQueryCollection, IR } from "@tanstack/db";
 import { managedStorageTarget } from "@tanstack/db-sqlite-persistence-core";
 import { Effect } from "effect";
-import { keptCollectionsOver, keptSqliteStore } from "./kept-sqlite.js";
+import { type KeptSqliteStore, keptCollectionsOver, keptSqliteStore } from "./kept-sqlite.js";
 import { nodeSqlitePrimitives } from "./node/index.js";
 
 interface Row {
@@ -201,10 +201,16 @@ function requestsFor({ pushed, equals }: RankedKind) {
   return [...windows, ...equalities, nothingAsked];
 }
 
+interface FailingOpen {
+  store: KeptSqliteStore | undefined;
+  closing: Promise<void> | undefined;
+  armed: boolean;
+}
+
 const opened = (file: string, budgetBytes: number) =>
   Effect.acquireRelease(
     Effect.promise(async () =>
-      keptCollectionsOver(await keptSqliteStore(nodeSqlitePrimitives(file), budgetBytes)),
+      keptCollectionsOver(await keptSqliteStore(nodeSqlitePrimitives(file), { budgetBytes })),
     ),
     (database) => Effect.promise(() => database.close()),
   );
@@ -230,6 +236,63 @@ const keptCount = (file: string, budgetBytes: number, kind: StoredKind) =>
       });
     }),
   );
+
+it.effect(
+  "a transaction that fails while recording opens, closed before it settles, still records every open in the order it was made",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* temporaryDirectoryScoped("kept-sqlite-"), "collections.sqlite");
+      const primitives = nodeSqlitePrimitives(file);
+
+      const failing: FailingOpen = { store: undefined, closing: undefined, armed: false };
+
+      const store = yield* Effect.promise(() =>
+        keptSqliteStore(
+          {
+            ...primitives,
+            run: async (sql, params) => {
+              if (!failing.armed || !sql.includes("kind_opened") || params[0] !== "a") {
+                return primitives.run(sql, params);
+              }
+
+              failing.armed = false;
+              failing.closing = failing.store?.close();
+              await failing.store?.opened("b");
+              throw new Error("disk I/O error");
+            },
+            exec: async (sql) => {
+              await primitives.exec(sql);
+
+              if (sql === "ROLLBACK") throw new Error("cannot rollback - no transaction is active");
+            },
+          },
+          { budgetBytes: UNBOUNDED },
+        ),
+      );
+
+      failing.store = store;
+      yield* Effect.promise(() => store.opened("a"));
+      failing.armed = true;
+
+      yield* Effect.promise(async () => {
+        await store.adapter.claimCacheGeneration?.("a").catch(() => undefined);
+        await failing.closing;
+      });
+
+      const reopened = nodeSqlitePrimitives(file);
+
+      const recorded = yield* Effect.promise(() =>
+        reopened.all("SELECT name FROM kind_opened ORDER BY at", []),
+      );
+
+      yield* Effect.promise(() => reopened.close());
+
+      assert.deepEqual(
+        recorded.map((row) => row.name),
+        ["a", "b"],
+      );
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
 
 it.effect(
   "a store opened over its budget drops whole kinds, the one opened longest ago first, until it fits on disk, and keeps the rest",
@@ -284,7 +347,7 @@ it.effect(
                 return rows;
               },
             },
-            UNBOUNDED,
+            { budgetBytes: UNBOUNDED },
           ),
         ),
         (opened) => Effect.promise(() => opened.close()),
@@ -340,7 +403,9 @@ it.effect(
       const file = join(yield* temporaryDirectoryScoped("kept-sqlite-"), "collections.sqlite");
 
       const store = yield* Effect.acquireRelease(
-        Effect.promise(() => keptSqliteStore(nodeSqlitePrimitives(file), UNBOUNDED)),
+        Effect.promise(() =>
+          keptSqliteStore(nodeSqlitePrimitives(file), { budgetBytes: UNBOUNDED }),
+        ),
         (opened) => Effect.promise(() => opened.close()),
       );
 
@@ -451,7 +516,7 @@ it.effect(
                 return rows;
               },
             },
-            UNBOUNDED,
+            { budgetBytes: UNBOUNDED },
           ),
         ),
         (opened) => Effect.promise(() => opened.close()),

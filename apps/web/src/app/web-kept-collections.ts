@@ -9,7 +9,7 @@ import {
 } from "@repo/host/local-database";
 import { Duration, Effect, Option, type Scope } from "effect";
 
-const WEB_COLLECTIONS_BUDGET_BYTES = 256 * 1024 * 1024;
+const WEB_COLLECTIONS_SIZES = { budgetBytes: 256 * 1024 * 1024, pageBytes: 16 * 1024 } as const;
 
 const ACCOUNTS_FOLDER = "vespin-collections";
 
@@ -54,7 +54,7 @@ export const OPFS_DISK: CollectionsDisk = {
   open: async (path) => {
     const opfs = await import("./web-kept-sqlite");
 
-    return opfs.keptCollectionsIn(await opfs.opfsDatabase(path), WEB_COLLECTIONS_BUDGET_BYTES);
+    return opfs.keptCollectionsIn(await opfs.opfsDatabase(path), WEB_COLLECTIONS_SIZES);
   },
 };
 

@@ -15,7 +15,7 @@ index 0609cf1484880f1dfb24d2904197904862b1220d..391f11dc3b283faa0f527b4f09806225
  				name: index.name ?? null,
  				resolver: toStableSerializable(index.resolver),
 diff --git a/dist/cjs/sqlite-core-adapter.cjs b/dist/cjs/sqlite-core-adapter.cjs
-index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..2ef65460f833cea771f68b1a52d1de6d3f2fe02e 100644
+index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..b817dcdfee76fc0054a99cdde3589d9656eae330 100644
 --- a/dist/cjs/sqlite-core-adapter.cjs
 +++ b/dist/cjs/sqlite-core-adapter.cjs
 @@ -1218,7 +1218,15 @@ var SQLiteCorePersistenceAdapter = class {
@@ -35,7 +35,24 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..2ef65460f833cea771f68b1a52d1de6d
  		const access = require_persisted.resolvePersistedStorageTarget(target, tx.cacheGenerationClaimId);
  		const collectionId = access.collectionId;
  		tx = {
-@@ -1771,7 +1779,155 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1542,12 +1550,13 @@ var SQLiteCorePersistenceAdapter = class {
+ 		await this.runInTransaction(async (transactionDriver) => {
+ 			await this.assertCacheGenerationReadClaim(transactionDriver, collectionId, ctx?.cacheGenerationClaimId);
+ 			await this.assertCurrentSchemaVersion(collectionId, transactionDriver, `create a persisted index`);
+-			const existing = (await transactionDriver.query(`SELECT index_name, expression_sql, where_sql
++			const existing = (await transactionDriver.query(`SELECT index_name, expression_sql, where_sql, removed
+          FROM persisted_index_registry
+          WHERE collection_id = ? AND signature = ?
+          LIMIT 1`, [collectionId, signature]))[0];
+-			if (existing && (existing.index_name !== indexName || existing.expression_sql !== persistedExpressionSql || existing.where_sql !== persistedWhereSql)) await transactionDriver.exec(`DROP INDEX IF EXISTS ${quoteIdentifier(existing.index_name)}`);
+-			await transactionDriver.run(`INSERT INTO persisted_index_registry (
++			const same = existing && existing.index_name === indexName && existing.expression_sql === persistedExpressionSql && existing.where_sql === persistedWhereSql;
++			if (existing && !same) await transactionDriver.exec(`DROP INDEX IF EXISTS ${quoteIdentifier(existing.index_name)}`);
++			if (!same || existing.removed !== 0) await transactionDriver.run(`INSERT INTO persisted_index_registry (
+            collection_id,
+            signature,
+            index_name,
+@@ -1771,7 +1780,156 @@ var SQLiteCorePersistenceAdapter = class {
  			};
  		});
  	}
@@ -73,6 +90,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..2ef65460f833cea771f68b1a52d1de6d
 +         MAX(kind = 'text' AND (instr(bytes, x'EE') > 0 OR instr(bytes, x'EF') > 0 OR hex(bytes) GLOB '*ED[AB]*')) AS upper,
 +         MAX(kind = 'text' AND (instr(bytes, x'F0') > 0 OR instr(bytes, x'F1') > 0 OR instr(bytes, x'F2') > 0 OR instr(bytes, x'F3') > 0 OR instr(bytes, x'F4') > 0)) AS astral
 +       FROM (SELECT typeof(${field.sql}) AS kind, ${field.sql} AS field, CAST(${field.sql} AS BLOB) AS bytes FROM ${table})`);
++		if (found.others || found.numbers && found.texts) return found;
 +		const [container] = found.bracketed ? await driver.query(`SELECT 1 AS container FROM ${table} WHERE ((${field.sql} >= '[' AND ${field.sql} < char(92)) OR (${field.sql} >= '{' AND ${field.sql} < '|')) AND json_type(value, ?) IN ('object', 'array') LIMIT 1`, [field.jsonPath]) : [];
 +		const [tagged] = found.nulls ? await driver.query(`SELECT 1 AS tagged FROM ${table} WHERE ${field.sql} IS NULL AND json_type(value, ?) NOT IN ('null') LIMIT 1`, [field.jsonPath]) : [];
 +		return container || tagged ? { ...found, others: 1 } : found;
@@ -191,7 +209,22 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..2ef65460f833cea771f68b1a52d1de6d
  		const collectionTableSql = quoteIdentifier(tableMapping.tableName);
  		const whereCompiled = options.where ? compileSqlExpression(options.where) : {
  			supported: false,
-@@ -1889,7 +2045,15 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1829,13 +1987,7 @@ var SQLiteCorePersistenceAdapter = class {
+ 		if (limit === void 0) return rows.slice(start);
+ 		return rows.slice(start, start + limit);
+ 	}
+-	async touchRequiredIndexes(collectionId, requiredIndexSignatures, driver = this.driver) {
+-		if (!requiredIndexSignatures || requiredIndexSignatures.length === 0) return;
+-		for (const signature of requiredIndexSignatures) await driver.run(`UPDATE persisted_index_registry
+-         SET last_used_at = CAST(strftime('%s', 'now') AS INTEGER),
+-             updated_at = CAST(strftime('%s', 'now') AS INTEGER)
+-         WHERE collection_id = ? AND signature = ? AND removed = 0`, [collectionId, signature]);
+-	}
++	async touchRequiredIndexes(collectionId, requiredIndexSignatures, driver = this.driver) {}
+ 	async pruneAppliedTxRows(collectionId, driver = this.driver) {
+ 		if (this.appliedTxPruneMaxAgeSeconds !== void 0 && this.appliedTxPruneMaxAgeSeconds > 0) await driver.run(`DELETE FROM applied_tx
+          WHERE collection_id = ?
+@@ -1889,7 +2041,15 @@ var SQLiteCorePersistenceAdapter = class {
         WHERE collection_id = ?
         LIMIT 1`, [collectionId]))[0];
  	}
@@ -208,7 +241,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..2ef65460f833cea771f68b1a52d1de6d
  		const managedAtAdmission = cacheGenerationClaimId !== void 0 || hasCacheGenerationIdPrefix(collectionId) && (await this.driver.query(`SELECT physical_id FROM cache_generation WHERE physical_id = ?`, [collectionId]))[0] !== void 0;
  		let registration = await this.loadCollectionRegistration(collectionId);
  		if (!registration) {
-@@ -2024,7 +2188,15 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -2024,7 +2184,15 @@ var SQLiteCorePersistenceAdapter = class {
           WHERE collection_id = ${collectionIdLiteral};
         END`);
  	}
@@ -242,7 +275,7 @@ index fa04f8e7230198d74bc6bdf2754fea7b3a0945dd..aeeb2880cfc85d9324f90e2f1be9d04e
  				name: index.name ?? null,
  				resolver: toStableSerializable(index.resolver),
 diff --git a/dist/esm/sqlite-core-adapter.js b/dist/esm/sqlite-core-adapter.js
-index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..4b8a6500e7a3aa8cf83de353405778e2636a0703 100644
+index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..ddb82478991df14ba49afcf758f8042df7deb11f 100644
 --- a/dist/esm/sqlite-core-adapter.js
 +++ b/dist/esm/sqlite-core-adapter.js
 @@ -1218,7 +1218,15 @@ var SQLiteCorePersistenceAdapter = class {
@@ -262,7 +295,24 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..4b8a6500e7a3aa8cf83de353405778e2
  		const access = resolvePersistedStorageTarget(target, tx.cacheGenerationClaimId);
  		const collectionId = access.collectionId;
  		tx = {
-@@ -1771,7 +1779,155 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1542,12 +1550,13 @@ var SQLiteCorePersistenceAdapter = class {
+ 		await this.runInTransaction(async (transactionDriver) => {
+ 			await this.assertCacheGenerationReadClaim(transactionDriver, collectionId, ctx?.cacheGenerationClaimId);
+ 			await this.assertCurrentSchemaVersion(collectionId, transactionDriver, `create a persisted index`);
+-			const existing = (await transactionDriver.query(`SELECT index_name, expression_sql, where_sql
++			const existing = (await transactionDriver.query(`SELECT index_name, expression_sql, where_sql, removed
+          FROM persisted_index_registry
+          WHERE collection_id = ? AND signature = ?
+          LIMIT 1`, [collectionId, signature]))[0];
+-			if (existing && (existing.index_name !== indexName || existing.expression_sql !== persistedExpressionSql || existing.where_sql !== persistedWhereSql)) await transactionDriver.exec(`DROP INDEX IF EXISTS ${quoteIdentifier(existing.index_name)}`);
+-			await transactionDriver.run(`INSERT INTO persisted_index_registry (
++			const same = existing && existing.index_name === indexName && existing.expression_sql === persistedExpressionSql && existing.where_sql === persistedWhereSql;
++			if (existing && !same) await transactionDriver.exec(`DROP INDEX IF EXISTS ${quoteIdentifier(existing.index_name)}`);
++			if (!same || existing.removed !== 0) await transactionDriver.run(`INSERT INTO persisted_index_registry (
+            collection_id,
+            signature,
+            index_name,
+@@ -1771,7 +1780,156 @@ var SQLiteCorePersistenceAdapter = class {
  			};
  		});
  	}
@@ -300,6 +350,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..4b8a6500e7a3aa8cf83de353405778e2
 +         MAX(kind = 'text' AND (instr(bytes, x'EE') > 0 OR instr(bytes, x'EF') > 0 OR hex(bytes) GLOB '*ED[AB]*')) AS upper,
 +         MAX(kind = 'text' AND (instr(bytes, x'F0') > 0 OR instr(bytes, x'F1') > 0 OR instr(bytes, x'F2') > 0 OR instr(bytes, x'F3') > 0 OR instr(bytes, x'F4') > 0)) AS astral
 +       FROM (SELECT typeof(${field.sql}) AS kind, ${field.sql} AS field, CAST(${field.sql} AS BLOB) AS bytes FROM ${table})`);
++		if (found.others || found.numbers && found.texts) return found;
 +		const [container] = found.bracketed ? await driver.query(`SELECT 1 AS container FROM ${table} WHERE ((${field.sql} >= '[' AND ${field.sql} < char(92)) OR (${field.sql} >= '{' AND ${field.sql} < '|')) AND json_type(value, ?) IN ('object', 'array') LIMIT 1`, [field.jsonPath]) : [];
 +		const [tagged] = found.nulls ? await driver.query(`SELECT 1 AS tagged FROM ${table} WHERE ${field.sql} IS NULL AND json_type(value, ?) NOT IN ('null') LIMIT 1`, [field.jsonPath]) : [];
 +		return container || tagged ? { ...found, others: 1 } : found;
@@ -418,7 +469,22 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..4b8a6500e7a3aa8cf83de353405778e2
  		const collectionTableSql = quoteIdentifier(tableMapping.tableName);
  		const whereCompiled = options.where ? compileSqlExpression(options.where) : {
  			supported: false,
-@@ -1889,7 +2045,15 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1829,13 +1987,7 @@ var SQLiteCorePersistenceAdapter = class {
+ 		if (limit === void 0) return rows.slice(start);
+ 		return rows.slice(start, start + limit);
+ 	}
+-	async touchRequiredIndexes(collectionId, requiredIndexSignatures, driver = this.driver) {
+-		if (!requiredIndexSignatures || requiredIndexSignatures.length === 0) return;
+-		for (const signature of requiredIndexSignatures) await driver.run(`UPDATE persisted_index_registry
+-         SET last_used_at = CAST(strftime('%s', 'now') AS INTEGER),
+-             updated_at = CAST(strftime('%s', 'now') AS INTEGER)
+-         WHERE collection_id = ? AND signature = ? AND removed = 0`, [collectionId, signature]);
+-	}
++	async touchRequiredIndexes(collectionId, requiredIndexSignatures, driver = this.driver) {}
+ 	async pruneAppliedTxRows(collectionId, driver = this.driver) {
+ 		if (this.appliedTxPruneMaxAgeSeconds !== void 0 && this.appliedTxPruneMaxAgeSeconds > 0) await driver.run(`DELETE FROM applied_tx
+          WHERE collection_id = ?
+@@ -1889,7 +2041,15 @@ var SQLiteCorePersistenceAdapter = class {
         WHERE collection_id = ?
         LIMIT 1`, [collectionId]))[0];
  	}
@@ -435,7 +501,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..4b8a6500e7a3aa8cf83de353405778e2
  		const managedAtAdmission = cacheGenerationClaimId !== void 0 || hasCacheGenerationIdPrefix(collectionId) && (await this.driver.query(`SELECT physical_id FROM cache_generation WHERE physical_id = ?`, [collectionId]))[0] !== void 0;
  		let registration = await this.loadCollectionRegistration(collectionId);
  		if (!registration) {
-@@ -2024,7 +2188,15 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -2024,7 +2184,15 @@ var SQLiteCorePersistenceAdapter = class {
           WHERE collection_id = ${collectionIdLiteral};
         END`);
  	}

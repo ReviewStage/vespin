@@ -52,7 +52,17 @@ function bound(params: readonly unknown[]): readonly SqliteValue[] {
   return params as readonly SqliteValue[];
 }
 
-function queuedSqliteDriver(primitives: SqlitePrimitives): SQLiteDriver {
+function requeued(opening: Set<string>, recorded: readonly string[]): void {
+  const newer = [...opening];
+  opening.clear();
+
+  for (const name of [...recorded, ...newer]) {
+    opening.delete(name);
+    opening.add(name);
+  }
+}
+
+function queuedSqliteDriver(primitives: SqlitePrimitives, opening: Set<string>): SQLiteDriver {
   let queue: Promise<unknown> = Promise.resolve();
   let savepoints = 0;
 
@@ -94,13 +104,17 @@ function queuedSqliteDriver(primitives: SqlitePrimitives): SQLiteDriver {
     transaction: (fn) =>
       inTurn(async () => {
         await primitives.exec("BEGIN IMMEDIATE");
+        const recorded = [...opening];
+        opening.clear();
 
         try {
+          for (const name of recorded) await primitives.run(KIND_OPENED, [name]);
           const result = await fn(direct);
           await primitives.exec("COMMIT");
 
           return result;
         } catch (cause) {
+          requeued(opening, recorded);
           await primitives.exec("ROLLBACK");
           throw cause;
         }
@@ -145,12 +159,22 @@ async function evictedOverBudget(
   await driver.exec("PRAGMA wal_checkpoint(TRUNCATE)");
 }
 
-async function prepared(driver: SQLiteDriver, generations: Generations, budgetBytes: number) {
+async function prepared(
+  driver: SQLiteDriver,
+  generations: Generations,
+  sizes: KeptSqliteSizes,
+): Promise<void> {
+  if (sizes.pageBytes !== undefined) await driver.exec(`PRAGMA page_size = ${sizes.pageBytes}`);
   await driver.exec("PRAGMA auto_vacuum = INCREMENTAL");
   await driver.exec("PRAGMA journal_mode = WAL");
   await driver.exec("PRAGMA synchronous = NORMAL");
   await driver.exec(OPENED_TABLE);
-  await evictedOverBudget(driver, generations, budgetBytes);
+  await evictedOverBudget(driver, generations, sizes.budgetBytes);
+}
+
+export interface KeptSqliteSizes {
+  readonly budgetBytes: number;
+  readonly pageBytes?: number;
 }
 
 export interface KeptSqliteStore {
@@ -161,20 +185,32 @@ export interface KeptSqliteStore {
 
 export async function keptSqliteStore(
   primitives: SqlitePrimitives,
-  budgetBytes: number,
+  sizes: KeptSqliteSizes,
 ): Promise<KeptSqliteStore> {
-  const driver = queuedSqliteDriver(primitives);
+  const opening = new Set<string>();
+  const driver = queuedSqliteDriver(primitives, opening);
   const adapter = createSQLiteCorePersistenceAdapter({ driver });
 
-  await prepared(driver, adapter, budgetBytes).catch(async (cause: unknown) => {
+  await prepared(driver, adapter, sizes).catch(async (cause: unknown) => {
     await primitives.close();
     throw cause;
   });
 
   return {
     adapter,
-    opened: (name) => driver.run(KIND_OPENED, [name]),
-    close: () => driver.exec("PRAGMA optimize").then(primitives.close, primitives.close),
+    opened: (name) => {
+      opening.delete(name);
+      opening.add(name);
+
+      return Promise.resolve();
+    },
+    close: () =>
+      driver
+        .exec("PRAGMA optimize")
+        .finally(() =>
+          opening.size === 0 ? undefined : driver.transaction(() => Promise.resolve()),
+        )
+        .then(primitives.close, primitives.close),
   };
 }
 
