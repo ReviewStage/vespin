@@ -36,7 +36,18 @@ import { COMMENT_SUBJECT, TASK_CALL_FAILURE, TASKS_READ } from "@repo/features/t
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import type { ExperimentChoices } from "@repo/settings";
 import { entityPool } from "@repo/sync";
-import { Deferred, Duration, Effect, Exit, Fiber, FileSystem, Layer, Scope, Stream } from "effect";
+import {
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  FileSystem,
+  Layer,
+  PlatformError,
+  Scope,
+  Stream,
+} from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
 import {
@@ -2079,6 +2090,19 @@ const BILLING_OPEN = task(BILLING, "Billing export", "# Billing", 20);
 
 const KEPT_STORES = ["collections.sqlite", "words.sqlite"];
 
+const REMOVE_REFUSED = Layer.effect(
+  FileSystem.FileSystem,
+  Effect.map(FileSystem.FileSystem, (fileSystem) => ({
+    ...fileSystem,
+    remove: (path: string) =>
+      Effect.fail(
+        PlatformError.badArgument({ module: "FileSystem", method: "remove", description: path }),
+      ),
+  })),
+).pipe(Layer.provide(NodeFileSystem.layer));
+
+const REMOVE_REFUSED_PLATFORM = Layer.mergeAll(SYNCED_PLATFORM, REMOVE_REFUSED);
+
 function keptStoresUnder(directory: string) {
   return Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
@@ -2089,11 +2113,17 @@ function keptStoresUnder(directory: string) {
 }
 
 it.effect.each([
-  ["with every family off", {}, false],
-  ["with only the messages family on", { [SYNC_FAMILY.MESSAGES.switch]: true }, true],
+  ["with every family off", {}, false, SYNCED_PLATFORM],
+  ["with every family off and its store not removable", {}, true, REMOVE_REFUSED_PLATFORM],
+  [
+    "with only the messages family on",
+    { [SYNC_FAMILY.MESSAGES.switch]: true },
+    true,
+    SYNCED_PLATFORM,
+  ],
 ] as const)(
   "a task the device kept under sync-tasks and deleted while the switch was off does not draw once it is on again, %s",
-  ([, offChoices, keepsAStore]) =>
+  ([, offChoices, keepsAStore, platform]) =>
     Effect.gen(function* () {
       const directory = yield* temporaryDirectoryScoped("tasks-switched-");
       const service = fakeService([OPEN_TASK, BILLING_OPEN]);
@@ -2113,7 +2143,7 @@ it.effect.each([
       const again = yield* switchedLaunch(directory, service, TASKS_ON);
       assert.deepEqual(again.drawnFirst, undefined, "nothing kept from before the switch draws");
       yield* again.quit;
-    }).pipe(Effect.provide(SYNCED_PLATFORM)),
+    }).pipe(Effect.provide(platform)),
 );
 
 function setAsks(service: FakeService, read: string, id: string) {

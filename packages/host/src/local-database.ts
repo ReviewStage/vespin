@@ -34,7 +34,7 @@ const WORDS_FILE = "words.sqlite";
 
 const KEPT_FILES = [COLLECTIONS_FILE, WORDS_FILE];
 
-const SQLITE_SIDECARS = ["", "-wal", "-shm", "-journal"];
+const SQLITE_SIDECARS = ["-wal", "-shm", "-journal", ""];
 
 const NOT_PARKED = Promise.resolve(undefined);
 
@@ -545,6 +545,13 @@ export interface KeptWordsPlace {
   readonly open?: ((file: string) => Promise<KeptWordsDatabase>) | undefined;
 }
 
+export function unkeptCollectionsDropped(
+  database: KeptCollectionsDatabase,
+  accountId: string,
+): Effect.Effect<void, LocalDatabaseFailed> {
+  return retiredCollectionsDropped(database.generations, accountId, [...DEVICE_KEPT_KINDS]);
+}
+
 export const keptCollectionsAt = Effect.fn("host/keptCollectionsAt")(function* (
   collections: KeptCollectionsDriver,
   place: string,
@@ -632,10 +639,29 @@ export const openKeptCollections = Effect.fn("host/openKeptCollections")(functio
   const failed = (cause: unknown) => new LocalDatabaseFailed({ accountId, cause });
 
   if (keepsNoKind(collections.kept, keeps)) {
+    const file = path.join(folder, COLLECTIONS_FILE);
+
     yield* Effect.forEach(
       KEPT_FILES.flatMap((name) => SQLITE_SIDECARS.map((sidecar) => `${name}${sidecar}`)),
       (name) => fileSystem.remove(path.join(folder, name), { force: true }),
-    ).pipe(Effect.mapError(failed));
+    ).pipe(
+      Effect.catch(() =>
+        Effect.flatMap(fileSystem.exists(file), (there) =>
+          there
+            ? Effect.scoped(
+                Effect.flatMap(
+                  Effect.acquireRelease(
+                    Effect.tryPromise(() => collections.open(file)),
+                    (database) => Effect.promise(() => database.close()),
+                  ),
+                  (database) => unkeptCollectionsDropped(database, accountId),
+                ),
+              )
+            : Effect.void,
+        ),
+      ),
+      Effect.mapError(failed),
+    );
 
     return undefined;
   }

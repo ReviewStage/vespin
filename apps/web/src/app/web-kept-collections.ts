@@ -7,6 +7,7 @@ import {
   keepsNoKind,
   keptCollectionsAt,
   type LocalDatabaseFailed,
+  unkeptCollectionsDropped,
   warmStringCollation,
 } from "@repo/host/local-database";
 import { Duration, Effect, Option, type Scope } from "effect";
@@ -135,8 +136,18 @@ export const webKeptCollections = (
         ),
       ).pipe(Effect.timeoutOption(OPEN_TIMEOUT));
 
-      if (!Option.getOrElse(forgotten, () => false))
-        yield* Effect.logWarning("the kept collections of switched-off families were not removed");
+      if (Option.getOrElse(forgotten, () => false)) return undefined;
+      const opening = yield* openedWithin(() => disk.open(path));
+
+      if (Option.isNone(opening)) {
+        yield* Effect.logWarning("the kept collections of switched-off families were not cleared");
+
+        return undefined;
+      }
+
+      yield* unkeptCollectionsDropped(opening.value, accountId).pipe(
+        Effect.ensuring(Effect.promise(() => opening.value.close())),
+      );
 
       return undefined;
     }
