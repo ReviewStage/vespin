@@ -1,6 +1,7 @@
 import { PgClient } from "@effect/sql-pg";
 import { databaseOverPgClient } from "@repo/database/core/query";
 import { Duration, Effect, Layer } from "effect";
+import { Statement } from "effect/sql";
 import { databaseUrl, POOL_LIMITS } from "./index.js";
 
 const POOL_CONFIG = {
@@ -11,6 +12,9 @@ const POOL_CONFIG = {
 
 export const webSqlClient = Layer.unwrap(
   Effect.map(databaseUrl, (url) =>
-    Layer.provideMerge(databaseOverPgClient, PgClient.layer({ url, ...POOL_CONFIG })),
+    Layer.merge(
+      Layer.provideMerge(databaseOverPgClient, PgClient.layer({ url, ...POOL_CONFIG })),
+      Layer.succeed(Statement.SpanPropagationEnabled, true),
+    ),
   ),
 );
