@@ -3,6 +3,8 @@ import { readingUnknownAs } from "./lenient-read.js";
 
 export const SANDBOX_PROVIDER = {
   VERCEL: "vercel",
+  SAIL: "sail",
+  INSTABOX: "instabox",
   HOST: "host",
 } as const;
 

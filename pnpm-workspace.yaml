@@ -33,6 +33,10 @@ catalog:
   "@modelcontextprotocol/client": 2.4.0
   "@vercel/sandbox": 4.1.0
   "@computesdk/vercel": 1.7.67
+  "@computesdk/instabox": 1.0.2
+  "@computesdk/sail": 1.0.35
+  "@insforge/instabox-sdk": 0.11.0
+  "@sailresearch/sdk": 0.18.3
   computesdk: 4.1.29
   "@vercel/oidc": 4.0.9
   "@tanstack/react-router": 1.171.0
