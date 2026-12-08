@@ -234,7 +234,10 @@ interface PressPlan<Params, Answer> {
   readonly params: Schema.Codec<Params, unknown>;
   readonly send: Pressed<Params, Answer>;
   readonly queued: Answer;
+  readonly coalesced: (queued: Params, next: Params) => Params | undefined;
 }
+
+const latest = <Params>(_queued: Params, next: Params): Params => next;
 
 function unansweredPress(answer: { readonly cause?: FailureFacts | undefined }): boolean {
   return writeUntakenOf(answer.cause) === WRITE_UNTAKEN.UNANSWERED;
@@ -265,6 +268,11 @@ function pressDeclaration<Params extends { readonly messageId: string }, Answer 
       input: Schema.Struct({ params: plan.params, id: Schema.String }),
       queued: () => plan.queued,
       holds: () => true,
+      coalesced: (queued, next) => {
+        const params = plan.coalesced(queued.params, next.params);
+
+        return params === undefined ? undefined : { params, id: queued.id };
+      },
     },
   };
 }
@@ -426,6 +434,7 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
       params: managerChatEditParamsSchema,
       send: dependencies.edit,
       queued: UNANSWERED,
+      coalesced: latest,
     },
   );
 
@@ -436,6 +445,7 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
       params: managerChatReactParamsSchema,
       send: dependencies.react,
       queued: UNANSWERED,
+      coalesced: (queued, next) => (queued.kind === next.kind ? next : undefined),
     },
   );
 
@@ -455,6 +465,7 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
       params: managerChatPinParamsSchema,
       send: dependencies.pin,
       queued: UNANSWERED,
+      coalesced: latest,
     },
   );
 
