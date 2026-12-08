@@ -213,6 +213,18 @@ interface DrawnAt {
   lowest: number | undefined;
 }
 
+type Pending = ReadonlyMap<string, PooledMessage | typeof ROW_GONE>;
+
+interface LaidWindow {
+  readonly byId: ReadonlyMap<string, PooledMessage>;
+  readonly pending: Pending;
+  readonly above: number;
+  readonly landed: ReadonlyMap<string, MessageRow>;
+  readonly lowest: number | undefined;
+  readonly shown: readonly PooledMessage[];
+  readonly shownLowest: number | undefined;
+}
+
 interface DrawnWindow {
   readonly key: ThreadKey;
   readonly paged: (rows: readonly PooledMessage[]) => void;
@@ -644,25 +656,29 @@ function local(message: MessageRow): boolean {
   return message.seq === UNSEQUENCED;
 }
 
-function landedLocals(rows: readonly MessageRow[]): ReadonlySet<string> {
-  const landed = new Map(
+function landedOf(rows: readonly MessageRow[]): ReadonlyMap<string, MessageRow> {
+  return new Map(
     rows.flatMap((message) =>
       local(message) || message.clientKey === null ? [] : [[message.clientKey, message] as const],
     ),
   );
+}
 
-  return new Set(
-    rows.flatMap((message) => {
-      const over = message.clientKey === null ? undefined : landed.get(message.clientKey);
+function replacedIn(landed: ReadonlyMap<string, MessageRow>, message: MessageRow): boolean {
+  const over = message.clientKey === null ? undefined : landed.get(message.clientKey);
 
-      return local(message) &&
-        over !== undefined &&
-        over.agentId === message.agentId &&
-        over.itemId === message.itemId
-        ? [message.id]
-        : [];
-    }),
+  return (
+    local(message) &&
+    over !== undefined &&
+    over.agentId === message.agentId &&
+    over.itemId === message.itemId
   );
+}
+
+function landedLocals(rows: readonly MessageRow[]): ReadonlySet<string> {
+  const landed = landedOf(rows);
+
+  return new Set(rows.flatMap((message) => (replacedIn(landed, message) ? [message.id] : [])));
 }
 
 function wholeLanding(
@@ -937,6 +953,165 @@ function unreplaced(rows: readonly PooledMessage[]): readonly PooledMessage[] {
   const replaced = landedLocals(rows);
 
   return replaced.size === 0 ? rows : rows.filter((row) => !replaced.has(row.id));
+}
+
+function queriedRows(queries: readonly { readonly toArray: readonly object[] }[]) {
+  return new Map(
+    queries
+      .flatMap((query) => query.toArray)
+      .map((row) => rowOf<PooledMessage, object>(row))
+      .map((row) => [row.id, row]),
+  );
+}
+
+function windowLaid(
+  key: ThreadKey,
+  byId: ReadonlyMap<string, PooledMessage>,
+  pending: Pending,
+  above: number,
+): LaidWindow {
+  const rows = unreplaced(pendingLaid(key, [...byId.values()], pending).toSorted(newestFirst));
+  const shown = above === Number.NEGATIVE_INFINITY ? rows : aboveGap(key, rows, above);
+
+  return {
+    byId,
+    pending,
+    above,
+    landed: landedOf(rows),
+    lowest: lowestSeq(rows),
+    shown,
+    shownLowest: lowestSeq(shown),
+  };
+}
+
+function drawnIn(
+  key: ThreadKey,
+  byId: ReadonlyMap<string, PooledMessage>,
+  pending: Pending,
+  id: string,
+): PooledMessage | undefined {
+  if (!pending.has(id)) return byId.get(id);
+  const drawn = pending.get(id);
+
+  return drawn === undefined || drawn === ROW_GONE || !inThread(key, drawn) ? undefined : drawn;
+}
+
+function sameLanding(one: MessageRow | undefined, other: MessageRow | undefined): boolean {
+  const lands = (row: MessageRow | undefined) =>
+    row !== undefined && !local(row) && row.clientKey !== null;
+
+  if (!lands(one) && !lands(other)) return true;
+
+  return (
+    one !== undefined &&
+    other !== undefined &&
+    local(one) === local(other) &&
+    one.clientKey === other.clientKey &&
+    one.agentId === other.agentId &&
+    one.itemId === other.itemId
+  );
+}
+
+function aboveLowest(laid: LaidWindow, row: MessageRow | undefined): boolean {
+  if (row === undefined) return true;
+  const { lowest, shownLowest } = laid;
+
+  return (
+    lowest !== undefined && shownLowest !== undefined && row.seq > lowest && row.seq > shownLowest
+  );
+}
+
+function shownIn(key: ThreadKey, laid: LaidWindow, row: PooledMessage | undefined): boolean {
+  if (row === undefined || replacedIn(laid.landed, row)) return false;
+
+  return (
+    row.seq >= laid.above ||
+    (key.kind === THREAD_KEY.CHAT && key.root !== undefined && row.chatId === key.root)
+  );
+}
+
+function placeOf(shown: readonly PooledMessage[], row: PooledMessage): number {
+  let low = 0;
+  let high = shown.length;
+
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    const at = shown[middle];
+
+    if (at !== undefined && newestFirst(at, row) < 0) low = middle + 1;
+    else high = middle;
+  }
+
+  return low;
+}
+
+function tiedAt(shown: readonly PooledMessage[], at: number, row: PooledMessage): boolean {
+  const there = shown[at];
+
+  return there !== undefined && newestFirst(there, row) === 0;
+}
+
+function withoutRow(
+  shown: readonly PooledMessage[],
+  row: PooledMessage,
+): readonly PooledMessage[] | undefined {
+  for (let at = placeOf(shown, row); tiedAt(shown, at, row); at += 1) {
+    if (shown[at]?.id === row.id) return shown.toSpliced(at, 1);
+  }
+
+  return undefined;
+}
+
+function withRow(
+  shown: readonly PooledMessage[],
+  row: PooledMessage,
+): readonly PooledMessage[] | undefined {
+  const at = placeOf(shown, row);
+
+  return tiedAt(shown, at, row) ? undefined : shown.toSpliced(at, 0, row);
+}
+
+function rowMoved(
+  key: ThreadKey,
+  laid: LaidWindow,
+  shown: readonly PooledMessage[],
+  was: PooledMessage | undefined,
+  now: PooledMessage | undefined,
+): readonly PooledMessage[] | undefined {
+  if (!sameLanding(was, now) || !aboveLowest(laid, was) || !aboveLowest(laid, now)) {
+    return undefined;
+  }
+
+  const left = was !== undefined && shownIn(key, laid, was) ? withoutRow(shown, was) : shown;
+
+  if (left === undefined || now === undefined || !shownIn(key, laid, now)) return left;
+
+  return withRow(left, now);
+}
+
+function windowMoved(
+  key: ThreadKey,
+  laid: LaidWindow,
+  pending: Pending,
+  above: number,
+): LaidWindow | undefined {
+  if (above !== laid.above) return undefined;
+  let shown: readonly PooledMessage[] | undefined = laid.shown;
+
+  for (const id of new Set([...laid.pending.keys(), ...pending.keys()])) {
+    const was = drawnIn(key, laid.byId, laid.pending, id);
+    const now = drawnIn(key, laid.byId, pending, id);
+
+    if (was === now || (was !== undefined && now !== undefined && Equal.equals(was, now))) {
+      continue;
+    }
+
+    shown = rowMoved(key, laid, shown, was, now);
+
+    if (shown === undefined) return undefined;
+  }
+
+  return { ...laid, pending, shown };
 }
 
 function told(stood: Stood, moved: boolean): void {
@@ -1798,6 +1973,8 @@ export function messagesPool(
         let prefetched: number | undefined;
         let read = false;
         let missed = false;
+        let laid: LaidWindow | undefined;
+        let queried = true;
 
         const lay = () => {
           if (!read) return;
@@ -1809,8 +1986,9 @@ export function messagesPool(
           }
 
           missed = false;
+          const standing = pool.standing(MESSAGE);
 
-          if (pool.standing(MESSAGE)?.collection !== collection) {
+          if (standing?.collection !== collection) {
             Deferred.doneUnsafe(moved, Effect.void);
 
             return;
@@ -1818,27 +1996,32 @@ export function messagesPool(
 
           const gap = newestGap(gapsOf(held.marks, key));
 
-          const byId = new Map(
-            drawnRows
-              .flatMap((query) => query.toArray)
-              .map((row) => rowOf<PooledMessage, object>(row))
-              .map((row) => [row.id, row]),
-          );
-
-          const rows = unreplaced(
-            pendingLaid(key, [...byId.values()], pool.standing(MESSAGE)?.pending),
-          );
-
           const above = Math.max(
             gap?.above ?? Number.NEGATIVE_INFINITY,
             at.floor ?? Number.NEGATIVE_INFINITY,
           );
 
-          const shown = above === Number.NEGATIVE_INFINITY ? rows : aboveGap(key, rows, above);
-          at.lowest = lowestSeq(shown);
+          const was = laid;
+
+          const stepped =
+            queried || asks !== undefined || was === undefined
+              ? undefined
+              : windowMoved(key, was, standing.pending, above);
+
+          laid = stepped ?? windowLaid(key, queriedRows(drawnRows), standing.pending, above);
+          queried = false;
+          at.lowest = laid.shownLowest;
+
+          if (gap !== undefined && gap.above !== prefetched) {
+            prefetched = gap.above;
+            Queue.offerUnsafe(prefetches, undefined);
+          }
+
+          if (laid.shown === was?.shown && asks === undefined) return;
+          const { shown } = laid;
 
           answered(
-            asks === undefined || askedBy === undefined
+            asks === undefined
               ? shown
               : [
                   ...shown,
@@ -1848,12 +2031,8 @@ export function messagesPool(
                   ),
                 ],
           );
-          Queue.offerUnsafe(grows, undefined);
 
-          if (gap !== undefined && gap.above !== prefetched) {
-            prefetched = gap.above;
-            Queue.offerUnsafe(prefetches, undefined);
-          }
+          if (stepped === undefined) Queue.offerUnsafe(grows, undefined);
         };
 
         yield* Effect.forkScoped(
@@ -1861,7 +2040,15 @@ export function messagesPool(
         );
         yield* Effect.acquireRelease(
           Effect.sync(() =>
-            queries.map((query) => query.subscribeChanges(lay, { includeInitialState: false })),
+            queries.map((query) =>
+              query.subscribeChanges(
+                () => {
+                  queried = true;
+                  lay();
+                },
+                { includeInitialState: false },
+              ),
+            ),
           ),
           (subscriptions) =>
             Effect.sync(() => {
