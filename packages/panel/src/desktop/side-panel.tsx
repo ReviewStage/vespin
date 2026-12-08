@@ -2565,7 +2565,11 @@ export function SidePanel({
   const shownPage = tab === undefined ? undefined : panel.pages.find((each) => sameTab(each, tab));
 
   const pageShown =
-    shown && panel.open && shownPage !== undefined && pageStandsOn(shownPage, pagePlace);
+    shown &&
+    panel.open &&
+    !listing &&
+    shownPage !== undefined &&
+    pageStandsOn(shownPage, pagePlace);
 
   usePageOpenSpan(shownPage?.page, pageShown, drawnPages);
 

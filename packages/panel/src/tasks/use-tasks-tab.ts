@@ -71,7 +71,7 @@ import { useChosenWorkspace } from "../desktop/chosen-workspace.js";
 import { showAgentsColumn } from "../desktop/main-tabs.js";
 import { ManagerPagesHeld } from "../desktop/manager-page-held.js";
 import { keptItemHome, listedInboxChoice, useInboxRoute } from "../inbox-route.js";
-import { heldTaskQuery, historyQuery, historyRetryMutation, pagesQuery } from "../live-reads.js";
+import { heldTaskQuery, historyQuery, historyRetryMutation } from "../live-reads.js";
 import { useMutationCalls } from "../mutation-calls.js";
 import { PANEL_SPAN, PANEL_SPAN_ATTRIBUTE, recordPanelSpan } from "../panel-spans.js";
 import {
@@ -161,6 +161,7 @@ import { useInboxWaitingTasks } from "./use-inbox-slices.js";
 import { useInboxTaskAgents } from "./use-inbox-task-agents.js";
 import { isOverviewTab, type MainTab, type MainTabsControl, useMainTabs } from "./use-main-tabs.js";
 import { type NewTask, type NewTaskShown, useNewTask } from "./use-new-task.js";
+import { usePageLines } from "./use-page-lines.js";
 import { usePinWrites } from "./use-pin-writes.js";
 import { usePinnedTabTasks } from "./use-pinned-tab-tasks.js";
 import {
@@ -768,9 +769,9 @@ export function useTasksTab(input: {
     else mainTabs.onChoose(MAIN_TAB.OVERVIEW);
   });
 
-  const taskPages = useQuery(
-    pagesQuery(viewed.activeTaskId === undefined ? undefined : { taskId: viewed.activeTaskId }),
-  ).data;
+  const taskPages = usePageLines(
+    viewed.activeTaskId === undefined ? undefined : { taskId: viewed.activeTaskId },
+  ).lines;
 
   const pages = useMemo(() => (taskPages ?? NO_PAGES).map((page) => page.id), [taskPages]);
 
@@ -831,7 +832,7 @@ export function useTasksTab(input: {
     [ownAgentId, panelTaskId],
   );
 
-  const panelPageLines = useQuery(pagesQuery(panelPages)).data;
+  const panelPageLines = usePageLines(panelPages).lines;
 
   const panelPageIds = useMemo(
     () => (panelPageLines ?? NO_PAGES).map((page) => page.id),
