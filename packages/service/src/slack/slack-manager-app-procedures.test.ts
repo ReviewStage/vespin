@@ -56,10 +56,11 @@ interface Heard {
 
 interface SlackAnswers {
   readonly refusal?: string;
+  readonly refusalMessages?: readonly string[];
   readonly iconRefusal?: string;
 }
 
-function slackApi({ refusal, iconRefusal }: SlackAnswers = {}) {
+function slackApi({ refusal, refusalMessages, iconRefusal }: SlackAnswers = {}) {
   const appId = `A${randomUUID().slice(0, 8).toUpperCase()}`;
   const heard: Heard[] = [];
   const icons: (readonly [string | null, string | null])[] = [];
@@ -82,7 +83,13 @@ function slackApi({ refusal, iconRefusal }: SlackAnswers = {}) {
       manifest: JSON.parse(form.get("manifest") ?? "null"),
     });
 
-    if (refusal !== undefined) return Response.json({ ok: false, error: refusal });
+    if (refusal !== undefined) {
+      return Response.json({
+        ok: false,
+        error: refusal,
+        response_metadata: { messages: refusalMessages ?? [] },
+      });
+    }
 
     return Response.json({
       ok: true,
@@ -204,19 +211,37 @@ it.layer(getTestDB())("creating a Manager's Slack app", (it) => {
       }),
   );
 
-  it.effect("answers Slack's refusal as a failure the panel can show, storing nothing", () =>
-    Effect.gen(function* () {
-      const manager = yield* openManagerWithToken(slackApi({ refusal: "invalid_manifest" }).layer);
-      const refused = yield* manager.create();
+  it.effect(
+    "answers Slack's refusal with its reason as a failure the panel can show, storing nothing",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManagerWithToken(
+          slackApi({
+            refusal: "invalid_manifest",
+            refusalMessages: [
+              "[ERROR] must be a valid URL [json-pointer:/settings/event_subscriptions/request_url]",
+            ],
+          }).layer,
+        );
 
-      assert.deepEqual(
-        [refused.status, JSON.parse(refused.text)],
-        [HOSTED_HTTP_STATUS.OK, { app: null, failure: "slack_refused" }],
-      );
-      assert.ok(
-        Option.isNone(yield* slackManagerAppOfAgent(ring, manager.workspaceId, manager.agentId)),
-      );
-    }),
+        const refused = yield* manager.create();
+
+        assert.deepEqual(
+          [refused.status, JSON.parse(refused.text)],
+          [
+            HOSTED_HTTP_STATUS.OK,
+            {
+              app: null,
+              failure: "slack_refused",
+              detail:
+                "invalid_manifest: [ERROR] must be a valid URL [json-pointer:/settings/event_subscriptions/request_url]",
+            },
+          ],
+        );
+        assert.ok(
+          Option.isNone(yield* slackManagerAppOfAgent(ring, manager.workspaceId, manager.agentId)),
+        );
+      }),
   );
 
   it.effect("still answers the created app when Slack refuses its icon", () =>

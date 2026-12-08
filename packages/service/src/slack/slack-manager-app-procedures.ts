@@ -42,6 +42,23 @@ const UNTITLED_MANAGER = "Manager";
 
 const AnswerSchema = Schema.Struct({ ok: Schema.Boolean });
 
+const REFUSAL_DETAIL_CHARS = 500;
+
+const RefusalSchema = Schema.Struct({
+  error: Schema.optionalKey(Schema.String),
+  errors: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        message: Schema.optionalKey(Schema.String),
+        pointer: Schema.optionalKey(Schema.String),
+      }),
+    ),
+  ),
+  response_metadata: Schema.optionalKey(
+    Schema.Struct({ messages: Schema.optionalKey(Schema.Array(Schema.String)) }),
+  ),
+});
+
 const IconAnswerSchema = Schema.Struct({
   ok: Schema.Boolean,
   error: Schema.optionalKey(Schema.String),
@@ -64,6 +81,7 @@ const TOKEN_FAILURE = {
 
 class SlackManagerAppNotCreated extends Data.TaggedError("SlackManagerAppNotCreated")<{
   readonly failure: SlackManagerAppFailure;
+  readonly detail: string | undefined;
 }> {}
 
 interface CreatedApp {
@@ -77,8 +95,30 @@ export interface SlackManagerAppProcedureSeams {
   resolveUserId: UserIdResolver;
 }
 
+function refusalDetail(refusal: typeof RefusalSchema.Type): string | undefined {
+  const { error, errors = [], response_metadata } = refusal;
+
+  const reasons = [
+    ...(response_metadata?.messages ?? []),
+    ...errors.map(({ message, pointer }) => [pointer, message].filter(Boolean).join(" ")),
+  ].filter((reason) => reason.length > 0);
+
+  const detail = [error, reasons.join("; ")].filter(Boolean).join(": ");
+
+  return detail.length > 0 ? detail.slice(0, REFUSAL_DETAIL_CHARS) : undefined;
+}
+
 function notCreated(failure: SlackManagerAppFailure) {
-  return () => new SlackManagerAppNotCreated({ failure });
+  return () => new SlackManagerAppNotCreated({ failure, detail: undefined });
+}
+
+function failedAnswer(
+  failure: SlackManagerAppFailure,
+  detail: string | undefined,
+): SlackManagerAppCreateAnswer {
+  if (detail === undefined) return { app: null, failure };
+
+  return { app: null, failure, detail };
 }
 
 function answerOf(app: Pick<SlackManagerApp, "appId" | "state">): SlackManagerAppCreateAnswer {
@@ -111,7 +151,18 @@ function createFromManifest(
       Effect.mapError(notCreated(SLACK_MANAGER_APP_FAILURE.SLACK_UNANSWERED)),
     );
 
-    if (!said.ok) return yield* Effect.fail(notCreated(SLACK_MANAGER_APP_FAILURE.SLACK_REFUSED)());
+    if (!said.ok) {
+      const detail = Option.match(Schema.decodeUnknownOption(RefusalSchema)(body), {
+        onNone: () => undefined,
+        onSome: refusalDetail,
+      });
+
+      yield* Effect.logWarning("Slack refused to create a Manager's app", { detail });
+
+      return yield* Effect.fail(
+        new SlackManagerAppNotCreated({ failure: SLACK_MANAGER_APP_FAILURE.SLACK_REFUSED, detail }),
+      );
+    }
 
     const created = yield* Schema.decodeUnknownEffect(CreatedSchema)(body).pipe(
       Effect.mapError(notCreated(SLACK_MANAGER_APP_FAILURE.SLACK_UNANSWERED)),
@@ -259,8 +310,8 @@ export function slackManagerAppProcedures(seams: SlackManagerAppProcedureSeams) 
       const { origin } = new URL(context.request.url);
 
       return yield* createManagerSlackApp(context.ring, context.userId, agent, origin).pipe(
-        Effect.catchTag("SlackManagerAppNotCreated", ({ failure }) =>
-          Effect.succeed({ app: null, failure } satisfies SlackManagerAppCreateAnswer),
+        Effect.catchTag("SlackManagerAppNotCreated", ({ failure, detail }) =>
+          Effect.succeed(failedAnswer(failure, detail)),
         ),
       );
     }),

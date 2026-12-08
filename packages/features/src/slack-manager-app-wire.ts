@@ -39,6 +39,7 @@ export const slackManagerAppCreateAnswerSchema = EffectSchema.Struct({
       SLACK_MANAGER_APP_FAILURE.SLACK_REFUSED,
     ),
   ),
+  detail: EffectSchema.optionalKey(EffectSchema.String),
 });
 
 export type SlackManagerAppCreateAnswer = typeof slackManagerAppCreateAnswerSchema.Type;
