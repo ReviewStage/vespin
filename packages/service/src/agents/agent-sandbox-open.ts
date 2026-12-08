@@ -363,7 +363,26 @@ export interface OpenedAgentSandbox {
   readonly replaced: string | undefined;
 }
 
-const createdRecorded = (agentId: string, sandboxName: string, replaced: string | undefined) =>
+const replacedDeleted = (api: SandboxService, replaced: string) => {
+  const id = providerIdOf(api, replaced);
+
+  return id === undefined
+    ? Effect.void
+    : api
+        .delete(id)
+        .pipe(
+          Effect.catch((failure) =>
+            Effect.logWarning(`a replaced sandbox was not deleted: ${failure.message}`),
+          ),
+        );
+};
+
+const createdRecorded = (
+  api: SandboxService,
+  agentId: string,
+  sandboxName: string,
+  replaced: string | undefined,
+) =>
   Effect.gen(function* () {
     yield* recordAgentSandboxOwner(sandboxName, agentId, yield* DateTime.nowAsDate).pipe(
       Effect.andThen(bookSandboxUsageCheck(sandboxName)),
@@ -373,7 +392,9 @@ const createdRecorded = (agentId: string, sandboxName: string, replaced: string 
     );
     yield* recordedSandboxOpen(agentId, sandboxName);
 
-    if (replaced !== undefined) yield* recordedSandboxReplaced(replaced);
+    if (replaced === undefined) return;
+    yield* replacedDeleted(api, replaced);
+    yield* recordedSandboxReplaced(replaced);
   });
 
 const settledOpened = <A, E, R>(
@@ -447,7 +468,7 @@ const createdFrom = (
       ),
     );
 
-    if (opened.created) yield* createdRecorded(of.agentId, opened.instanceId, replaced);
+    if (opened.created) yield* createdRecorded(api, of.agentId, opened.instanceId, replaced);
 
     return { sandbox: opened.sandbox, created: opened.created, replaced };
   });

@@ -155,9 +155,9 @@ it.effect("a target from before the sandbox stopped finds it gone once it runs a
     });
 
     yield* memory.service.snapshot(before);
-    const after = yield* memory.service.resume(NAME);
+    const after = yield* memory.service.getOrCreate({ ...CREATE_ASK, id: NAME });
 
-    assert.notEqual(after.running, before.running);
+    assert.notEqual(after.sandbox.running, before.running);
     assert.equal(yield* memory.service.commandExit(before, commandId), COMMAND_GONE);
 
     const stale = yield* Effect.flip(memory.service.run(before, { command: "true", args: [] }));
@@ -216,41 +216,49 @@ it.effect.each([SANDBOX_IDS.OPAQUE, SANDBOX_IDS.LABELED])(
 
 it.effect.each([
   {
-    said: "one that wakes on use is read as running and reached as it stands",
+    said: "one its provider reports asleep and waking on use is running, reached and kept as it stands",
     wakesOnUse: true,
-    answered: { status: SANDBOX_STATUS.RUNNING, ran: "0", sameRun: true, resumed: 0 },
+    answered: { status: SANDBOX_STATUS.RUNNING, ran: "0", created: false, deleted: [] },
   },
   {
-    said: "one that stays stopped is read as stopped, found gone, and resumed on open",
+    said: "one its provider reports stopped is found gone, and the open deletes it and creates another",
     wakesOnUse: false,
-    answered: { status: SANDBOX_STATUS.STOPPED, ran: "SandboxGone", sameRun: false, resumed: 1 },
+    answered: {
+      status: SANDBOX_STATUS.STOPPED,
+      ran: "SandboxGone",
+      created: true,
+      deleted: [NAME],
+    },
   },
-])("a stopped sandbox is tried, never trusted: $said", ({ wakesOnUse, answered }) =>
-  Effect.gen(function* () {
-    const memory = memorySandbox({ wakesOnUse });
-    const stood = memory.stand({ name: NAME, status: SANDBOX_STATUS.STOPPED });
-    const asleep = stood.running;
+])(
+  "a sandbox's state is what its provider reports, never probed or resumed: $said",
+  ({ wakesOnUse, answered }) =>
+    Effect.gen(function* () {
+      const memory = memorySandbox({ wakesOnUse });
+      memory.stand({ name: NAME, status: SANDBOX_STATUS.STOPPED });
 
-    const read = yield* memory.service.get(NAME);
+      const read = yield* memory.service.get(NAME);
+      const probed = memory.state.sent.length;
 
-    const ran = yield* memory.service.run(NAME, { command: "true", args: [] }).pipe(
-      Effect.map((each) => String(each.exitCode)),
-      Effect.catch((failure) => Effect.succeed(failure._tag)),
-    );
+      const ran = yield* memory.service.run(NAME, { command: "true", args: [] }).pipe(
+        Effect.map((each) => String(each.exitCode)),
+        Effect.catch((failure) => Effect.succeed(failure._tag)),
+      );
 
-    const opened = yield* memory.service.getOrCreate({ ...CREATE_ASK, id: NAME });
+      const opened = yield* memory.service.getOrCreate({ ...CREATE_ASK, id: NAME });
 
-    assert.equal(opened.created, false);
-    assert.deepEqual(
-      {
-        status: read?.status,
-        ran,
-        sameRun: opened.sandbox.running === asleep,
-        resumed: memory.state.resumed.length,
-      },
-      answered,
-    );
-  }),
+      assert.equal(probed, 0);
+      assert.deepEqual(memory.state.resumed, []);
+      assert.deepEqual(
+        {
+          status: read?.status,
+          ran,
+          created: opened.created,
+          deleted: memory.state.deleted,
+        },
+        answered,
+      );
+    }),
 );
 
 it.effect("written files land with their bytes and mode", () =>
@@ -270,13 +278,7 @@ it.effect("written files land with their bytes and mode", () =>
   }),
 );
 
-it.effect.each([
-  {
-    by: "get-or-create",
-    handedBack: (service: SandboxService) => service.getOrCreate({ ...CREATE_ASK, id: NAME }),
-  },
-  { by: "resume", handedBack: (service: SandboxService) => service.resume(NAME) },
-])("a running sandbox a $by hands back seconds before its timeout is extended", ({ handedBack }) =>
+it.effect("a running sandbox a get-or-create hands back seconds before its timeout is extended", () =>
   Effect.gen(function* () {
     const memory = memorySandbox();
     const ranFor = Duration.toMillis(Duration.minutes(28));
@@ -284,7 +286,7 @@ it.effect.each([
     const standing = memory.stand({ name: NAME, createdAt: 0, expiresAt: ranFor });
     yield* TestClock.setTime(ranFor - left);
 
-    yield* handedBack(memory.service);
+    yield* memory.service.getOrCreate({ ...CREATE_ASK, id: NAME });
 
     assert.deepEqual(memory.state.touched, [{ name: NAME, running: standing.running }]);
   }),

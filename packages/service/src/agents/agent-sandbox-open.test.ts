@@ -310,24 +310,25 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
   );
 
   it.effect(
-    "whose snapshot was taken but never recorded resumes as itself, not rebuilt from the older snapshot",
+    "one its provider reads as gone while it still stands is deleted when the open replaces it",
     () =>
       Effect.gen(function* () {
-        const { sessionId, name } = yield* openRecordedSandbox;
-        const sandboxes = memorySandbox();
+        const { sessionId, agentId, name } = yield* openRecordedSandbox;
+        const sandboxes = memorySandbox({ unseen: (id) => id === name });
         sandboxes.stand({ name });
-        yield* putAway(sandboxes, sessionId, name);
-        const resumed = yield* reopened(sandboxes, sessionId);
-        const unrecorded = yield* sandboxes.service.snapshot(resumed);
 
-        const again = yield* reopened(sandboxes, sessionId);
+        const { sandbox, created } = yield* openAgentSandbox({
+          sessionId,
+          agentId,
+          tags: {},
+          vcpus: undefined,
+        }).pipe(
+          Effect.provideService(Sandbox, sandboxes.service),
+          Effect.provideService(AgentImage, fixtureAgentImage()),
+        );
 
-        assert.equal(again.name, resumed.name);
-        assert.deepEqual(sandboxes.state.resumed.at(-1), {
-          name: resumed.name,
-          running: again.running,
-        });
-        assert.equal(sandboxes.state.sandboxes.get(resumed.name)?.snapshotId, unrecorded);
+        assert.deepEqual([created, sandbox.name === name], [true, false]);
+        assert.equal(sandboxes.state.sandboxes.has(name), false);
       }),
   );
 

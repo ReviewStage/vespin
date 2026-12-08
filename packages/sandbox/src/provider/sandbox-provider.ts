@@ -18,6 +18,7 @@ const SANDBOX_PROVIDERS = {
     ids: SANDBOX_IDS.LABELED,
     vcpus: 2,
     classify: vercelRefusal,
+    stateOf: undefined,
   },
 } as const;
 
@@ -37,6 +38,7 @@ export function activeSandboxLayer(): Layer.Layer<Sandbox> {
       ids: entry.ids,
       vcpus: entry.vcpus,
       classify: entry.classify,
+      stateOf: entry.stateOf,
     }),
   );
 }

@@ -9,6 +9,7 @@ import {
 } from "computesdk";
 import { Option, Schema } from "effect";
 import { ENV_HANDOFF, ENV_READ, IN_FOLDER } from "../command-line.js";
+import type { SandboxStateReader } from "../compute-sandbox.js";
 import { answeredRefusal, type ProviderRefusal, REFUSAL } from "../refusal.js";
 import {
   type CommandAsk,
@@ -92,6 +93,7 @@ export interface MemorySandboxHooks {
   readonly snapshotLeaves?: SandboxStatus;
   readonly idOf?: (label: string) => string;
   readonly wakesOnUse?: boolean;
+  readonly unseen?: (name: string) => boolean;
 }
 
 export interface MemorySandboxState {
@@ -165,6 +167,18 @@ const SaidSchema = Schema.Struct({
 
 const saidOf = Schema.decodeUnknownOption(SaidSchema);
 
+const MEMORY_STATE = { RUNNING: "running", SUSPENDED: "suspended", STOPPED: "stopped" } as const;
+
+const STATUS_OF_MEMORY_STATE = {
+  [MEMORY_STATE.RUNNING]: SANDBOX_STATUS.RUNNING,
+  [MEMORY_STATE.SUSPENDED]: SANDBOX_STATUS.RUNNING,
+  [MEMORY_STATE.STOPPED]: SANDBOX_STATUS.STOPPED,
+} as const satisfies Record<(typeof MEMORY_STATE)[keyof typeof MEMORY_STATE], SandboxStatus>;
+
+const memoryStateOfInfo = Schema.decodeUnknownOption(
+  Schema.Struct({ state: Schema.Literals(Object.values(MEMORY_STATE)) }),
+);
+
 function refusal(
   status: number | undefined,
   message: string,
@@ -174,6 +188,11 @@ function refusal(
 
   return Object.assign(new Error(answered), status === undefined ? {} : { status }, said);
 }
+
+export const memoryStateOf: SandboxStateReader = (_instance, info) =>
+  Option.getOrUndefined(
+    Option.map(memoryStateOfInfo(info.metadata), ({ state }) => STATUS_OF_MEMORY_STATE[state]),
+  );
 
 export function memoryRefusal(cause: unknown): ProviderRefusal {
   const said = Option.getOrUndefined(saidOf(cause));
@@ -601,18 +620,22 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
     return answered(done.stdout, done.exitCode, done.stderr);
   };
 
-  const runCommand = async (
-    handle: MemoryHandle,
-    command: string,
-    options?: RunCommandOptions,
-  ): Promise<CommandResult> => {
+  const wokenOf = (handle: MemoryHandle) => {
     const asleep = recordOf(handle);
 
     if (hooks.wakesOnUse === true && asleep.status === SANDBOX_STATUS.STOPPED) {
       asleep.status = SANDBOX_STATUS.RUNNING;
     }
 
-    const record = upOf(handle);
+    return upOf(handle);
+  };
+
+  const runCommand = async (
+    handle: MemoryHandle,
+    command: string,
+    options?: RunCommandOptions,
+  ): Promise<CommandResult> => {
+    const record = wokenOf(handle);
     const script = scriptOf(command);
     state.sent.push(command, ...(script === undefined ? [] : [script]));
 
@@ -649,6 +672,12 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
     return record;
   };
 
+  const nativeStateOf = (record: MemorySandboxRecord) => {
+    if (record.status === SANDBOX_STATUS.RUNNING) return MEMORY_STATE.RUNNING;
+
+    return hooks.wakesOnUse === true ? MEMORY_STATE.SUSPENDED : MEMORY_STATE.STOPPED;
+  };
+
   const infoOf = (handle: MemoryHandle): InstanceInfo => {
     const record = recordOf(handle);
 
@@ -658,7 +687,7 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
       status: record.status === SANDBOX_STATUS.STOPPED ? "stopped" : "running",
       createdAt: new Date(record.createdAt),
       timeout: record.expiresAt === undefined ? 0 : record.expiresAt - record.createdAt,
-      metadata: { ...record.tags },
+      metadata: { ...record.tags, state: nativeStateOf(record) },
     };
   };
 
@@ -707,7 +736,9 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
         getById: async (_config, name) => {
           refused(MEMORY_CALL.GET, name);
 
-          return state.sandboxes.has(name) ? { instance: { name }, instanceId: name } : null;
+          return state.sandboxes.has(name) && hooks.unseen?.(name) !== true
+            ? { instance: { name }, instanceId: name }
+            : null;
         },
         list: async () =>
           [...state.sandboxes.keys()].map((name) => ({ instance: { name }, instanceId: name })),
@@ -719,10 +750,6 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
         runCommand,
         getInfo: async (handle) => infoOf(handle),
         getUrl: async (handle, { port }) => `https://${upOf(handle).name}-${port}.memory`,
-        pause: async (handle) => stop(upOf(handle)),
-        resume: async (handle) => {
-          resumed(recordOf(handle));
-        },
         extendLifetime: async (handle, ms) => {
           const record = upOf(handle);
           record.expiresAt = now() + ms;
@@ -745,7 +772,7 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
       snapshot: {
         create: async (_config, name) => {
           refused(MEMORY_CALL.SNAPSHOT, name);
-          const record = upOf({ name });
+          const record = wokenOf({ name });
           const id = `snap_${randomUUID()}`;
           state.snapshots.push({ id, name: record.name, running: record.running });
           stop(record);
