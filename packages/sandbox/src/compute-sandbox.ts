@@ -711,7 +711,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       putAway === undefined
         ? Effect.fail(
             new SandboxUnsupported({
-              capability: SANDBOX_CAPABILITY.SNAPSHOT,
+              capability: SANDBOX_CAPABILITY.PUT_AWAY,
               provider: providerName,
             }),
           )
