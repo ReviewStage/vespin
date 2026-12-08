@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { LINUX_ARCH } from "@repo/agent-runner/pins";
+import { DEBIAN_ARCH, LINUX_ARCH } from "@repo/agent-runner/pins";
 import { BASE_SNAPSHOT_STATE } from "@repo/database/base-snapshot-vocabulary";
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
@@ -259,12 +259,17 @@ const filesUnder = (folder: string, files: readonly ImageFile[]) =>
     mode: PROVISION_FILE_MODE,
   }));
 
+const BASE_SNAPSHOT_ARCH = LINUX_ARCH.X64;
+
 const provisioned = (running: SandboxRunning, provision: Provision, runner: readonly ImageFile[]) =>
   Effect.gen(function* () {
     const api = yield* Sandbox;
     yield* api.writeFiles(running, [
       ...filesUnder(PROVISION_DIRECTORY, provision.files),
-      ...filesUnder(`${PROVISION_DIRECTORY}/${AGENT_RUNNER_FOLDER}`, runner),
+      ...filesUnder(
+        `${PROVISION_DIRECTORY}/${AGENT_RUNNER_FOLDER}/${DEBIAN_ARCH[BASE_SNAPSHOT_ARCH]}`,
+        runner,
+      ),
     ]);
 
     const ran = yield* api.run(running, {
@@ -287,7 +292,7 @@ const builtSnapshot = (
 ) =>
   Effect.gen(function* () {
     const api = yield* Sandbox;
-    const runner = yield* files.runner(LINUX_ARCH.X64);
+    const runner = yield* files.runner(BASE_SNAPSHOT_ARCH);
 
     const created = yield* api.create({
       label: buildSandboxName(key, claimedAt),

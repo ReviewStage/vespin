@@ -370,7 +370,7 @@ provision_agent_sudo() {
 
 provision_runner() {
   install -d -m 0755 /opt/agent/agent-runner /usr/local/share/agent-recording
-  install -m 0444 "$SOURCE"/agent-runner/* /opt/agent/agent-runner/
+  install -m 0444 "$SOURCE/agent-runner/$DEBIAN_ARCH"/* /opt/agent/agent-runner/
   install -m 0644 "$SOURCE/cursor.js" /usr/local/share/agent-recording/cursor.js
   runuser -u nobody -- cat /opt/agent/agent-runner/* /usr/local/share/agent-recording/cursor.js > /dev/null
 }

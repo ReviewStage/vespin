@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, posix, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { agyInstallScript } from "@repo/agent-runner/agy-install";
-import { LINUX_ARCH, type LinuxArch, runnerUnitFiles } from "@repo/agent-runner/pins";
+import { DEBIAN_ARCH, LINUX_ARCH, runnerUnitFiles } from "@repo/agent-runner/pins";
 import { RECORDING_CURSOR_SOURCE } from "@repo/service/agents/browser/recording-cursor";
 import {
   AGENT_RUNNER_FOLDER,
@@ -19,15 +19,10 @@ const SOURCE = {
   RUNNER_DIST: join(WEB, "..", "..", "packages", "agent-runner", "dist"),
 } as const;
 
-const DOCKER_ARCH: Readonly<Record<LinuxArch, string>> = {
-  [LINUX_ARCH.X64]: "amd64",
-  [LINUX_ARCH.ARM64]: "arm64",
-};
-
 const RUNNER_FILES = Object.values(LINUX_ARCH).flatMap((arch) =>
   runnerUnitFiles(arch).map((name) => ({
     name,
-    inContext: posix.join(AGENT_RUNNER_FOLDER, DOCKER_ARCH[arch], name),
+    inContext: posix.join(AGENT_RUNNER_FOLDER, DEBIAN_ARCH[arch], name),
   })),
 );
 
