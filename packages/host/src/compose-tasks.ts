@@ -1366,13 +1366,16 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       Effect.suspend(() => {
         const held = takeAnswered(task);
 
-        return Effect.asVoid(
-          FiberMap.run(
-            editWaits,
-            task.id,
-            Effect.all(
-              [documents.confirmed(task.id, txid), heldOverList(held.taskId, held.fields, txid)],
-              { concurrency: "unbounded" },
+        return Effect.andThen(
+          drafts.landed(task.id, task.description.body),
+          Effect.asVoid(
+            FiberMap.run(
+              editWaits,
+              task.id,
+              Effect.all(
+                [documents.confirmed(task.id, txid), heldOverList(held.taskId, held.fields, txid)],
+                { concurrency: "unbounded" },
+              ),
             ),
           ),
         );
