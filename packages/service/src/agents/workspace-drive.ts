@@ -15,6 +15,7 @@ import {
   workspaceSeedOf,
 } from "@repo/database/models/workspace-seeds";
 import { listWorkspaceTokenRepositories } from "@repo/database/models/workspace-token-repository-store";
+import type { SandboxVcpus } from "@repo/features/sandbox-size";
 import { failureKind } from "@repo/runtime/effect";
 import { Sandbox } from "@repo/sandbox";
 import { Cause, Clock, Context, Data, Duration, Effect, ErrorReporter, Option } from "effect";
@@ -90,25 +91,16 @@ function ageOf(seed: WorkspaceSeed, now: number): Duration.Duration {
 }
 
 export const workspaceSeedVcpus = (workspaceId: string) =>
-  Effect.gen(function* () {
-    const unchosen = offeredVcpus((yield* Sandbox).defaultVcpus);
+  Effect.flatMap(Sandbox, (api) =>
+    readWorkspaceSandboxVcpus(workspaceId, offeredVcpus(api.defaultVcpus)),
+  );
 
-    return yield* readWorkspaceSandboxVcpus(workspaceId, unchosen).pipe(
-      Effect.catch((failure) =>
-        Effect.as(
-          Effect.logWarning(`a workspace's sandbox size was not read: ${failure._tag}`),
-          unchosen,
-        ),
-      ),
-    );
-  });
-
-export const seedStanding = (workspaceId: string) =>
+const seedStandingAt = (workspaceId: string, vcpus: SandboxVcpus) =>
   Effect.gen(function* () {
     const stored = yield* workspaceSeedOf(workspaceId, yield* sandboxHome);
 
     if (Option.isNone(stored)) return NO_SEED;
-    const base = yield* (yield* AgentImage).base(yield* workspaceSeedVcpus(workspaceId));
+    const base = yield* (yield* AgentImage).base(vcpus);
     const age = ageOf(stored.value, yield* Clock.currentTimeMillis);
 
     if (
@@ -130,6 +122,9 @@ export const seedStanding = (workspaceId: string) =>
       ),
     ),
   );
+
+export const seedStanding = (workspaceId: string) =>
+  Effect.flatMap(workspaceSeedVcpus(workspaceId), (vcpus) => seedStandingAt(workspaceId, vcpus));
 
 export const seedGoneForgotten = (workspaceId: string, snapshotId: string) =>
   forgetWorkspaceSeed(workspaceId, snapshotId).pipe(
