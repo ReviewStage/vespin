@@ -30,6 +30,7 @@ export interface SandboxService {
     ask: SandboxGetOrCreate,
   ) => Effect.Effect<SandboxGotOrCreated, SandboxError>;
   readonly delete: (name: string) => Effect.Effect<void, SandboxError>;
+  readonly pause: (target: SandboxTarget) => Effect.Effect<void, SandboxError>;
   readonly route: (
     target: SandboxTarget,
     port: number,
