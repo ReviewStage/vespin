@@ -27,6 +27,18 @@ function committed(queue: LocalQueue, write: () => void): Effect.Effect<void> {
   );
 }
 
+function draftWritten(write: () => void): Effect.Effect<boolean> {
+  return Effect.try(write).pipe(
+    Effect.as(true),
+    Effect.catch((failure) =>
+      Effect.as(
+        Effect.logWarning(`the local ${LOCAL_QUEUE.DRAFT} was not written: ${failure._tag}`),
+        false,
+      ),
+    ),
+  );
+}
+
 function inTransaction(connection: LocalDatabaseConnection, step: () => void): void {
   connection.exec("BEGIN IMMEDIATE;");
 
@@ -69,7 +81,7 @@ export interface LocalRefused {
 
 export interface LocalDrafts {
   readonly kept: (taskId: string, json: string) => Effect.Effect<boolean>;
-  readonly settled: (taskId: string) => Effect.Effect<void>;
+  readonly settled: (taskId: string) => Effect.Effect<boolean>;
   readonly restored: Effect.Effect<readonly unknown[], LocalQueueReadFailed>;
 }
 
@@ -149,23 +161,13 @@ export function localRefused(connection: LocalDatabaseConnection): LocalRefused 
 export function localDrafts(connection: LocalDatabaseConnection): LocalDrafts {
   return {
     kept: (taskId, json) =>
-      Effect.try(() =>
+      draftWritten(() =>
         connection
           .prepare("INSERT OR REPLACE INTO draft (task, draft) VALUES (?, ?)")
           .run(taskId, json),
-      ).pipe(
-        Effect.as(true),
-        Effect.catch((failure) =>
-          Effect.as(
-            Effect.logWarning(`the local ${LOCAL_QUEUE.DRAFT} was not written: ${failure._tag}`),
-            false,
-          ),
-        ),
       ),
     settled: (taskId) =>
-      committed(LOCAL_QUEUE.DRAFT, () =>
-        connection.prepare("DELETE FROM draft WHERE task = ?").run(taskId),
-      ),
+      draftWritten(() => connection.prepare("DELETE FROM draft WHERE task = ?").run(taskId)),
     restored: Effect.try({
       try: () =>
         decodeDraftRows(connection.prepare("SELECT draft FROM draft").all()).map(

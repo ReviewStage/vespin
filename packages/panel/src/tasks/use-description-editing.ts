@@ -6,6 +6,7 @@ import {
   editorAnswered,
   editorCloseAsked,
   editorCloses,
+  editorKeptAside,
   editorKeptMine,
   editorLeft,
   editorOpened,
@@ -22,11 +23,13 @@ import { type ConflictWords, KEEP_MINE } from "@repo/features/description-edit-w
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { TasksEditAnswer } from "@repo/features/tasks-view";
 import { VERB } from "@repo/features/words";
+import { ACT_KIND } from "@repo/host/acts";
 import { STATUS_TONE, useWait } from "@repo/ui";
-import { MutationObserver, useQuery, useQueryClient } from "@tanstack/react-query";
+import { MutationObserver, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createStore, type Store, useCreateStore, useSelector } from "@tanstack/react-store";
 import { Duration, Effect } from "effect";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { pressMutation } from "../act-mutations.js";
 import type {
   DescriptionEditorPlacement,
   EditorHistory,
@@ -42,6 +45,7 @@ import {
 } from "../use-app-state.js";
 import type { DescriptionEditMutation } from "./description-edit-mutation.js";
 import { conflictWords, type EditPlace } from "./edit-ref.js";
+import { useDescriptionDraft } from "./use-description-draft.js";
 
 const SAVE_PAUSE = Duration.seconds(1);
 
@@ -274,6 +278,14 @@ export function useDescriptionEditing(
   const pausedAt = useSelector(pausedOn);
   const latest = useRef(editor);
   latest.current = editor;
+  const deviceDraft = useDescriptionDraft(taskId);
+
+  const { mutate: settleDraft } = useMutation(
+    pressMutation(ACT_KIND.TASKS_DESCRIPTION_DRAFT_SETTLE),
+  );
+
+  const takesUp = useRef(true);
+  const settlesOnSave = useRef<string | undefined>(undefined);
   const stamp = useRef(0);
   const opening = useRef(0);
   const flight = useRef<Promise<TasksEditAnswer> | undefined>(undefined);
@@ -303,7 +315,12 @@ export function useDescriptionEditing(
       (answered) => {
         landed((now) => editorAnswered(now, answered));
 
-        if ("saved" in answered && opening.current === sentFrom) setSaves((count) => count + 1);
+        if (!("saved" in answered) || opening.current !== sentFrom) return;
+        setSaves((count) => count + 1);
+        const kept = settlesOnSave.current;
+        settlesOnSave.current = undefined;
+
+        if (kept !== undefined) settleDraft({ taskId, draft: kept });
       },
       (refused: Error) => landed((now) => editorRefused(now, refused.message)),
     );
@@ -366,6 +383,13 @@ export function useDescriptionEditing(
     if (pausedAt === stamp.current) send();
   });
 
+  const shownDraft = () =>
+    deviceDraft !== undefined &&
+    latest.current?.state.kind === DOCUMENT_EDITOR_STATE.CONFLICT &&
+    latest.current.draft === deviceDraft.draft
+      ? deviceDraft.draft
+      : undefined;
+
   useEffect(() => {
     if (editor === undefined || !editor.closing) return;
 
@@ -385,6 +409,8 @@ export function useDescriptionEditing(
     setCursor(undefined);
     setClosedWith(undefined);
     setStep(undefined);
+    takesUp.current = kept === undefined;
+    settlesOnSave.current = undefined;
 
     return () => {
       heldWords.current?.();
@@ -417,10 +443,28 @@ export function useDescriptionEditing(
     };
   }, [taskId]);
 
+  useEffect(() => {
+    if (deviceDraft === undefined || !takesUp.current) return;
+
+    if (text === undefined || latest.current !== undefined) return;
+    takesUp.current = false;
+    opening.current += 1;
+    wroteAs.current = signedInNow();
+    latest.current = editorKeptAside({
+      draft: deviceDraft.draft,
+      base: deviceDraft.base,
+      ...(deviceDraft.anchors !== undefined && { anchors: deviceDraft.anchors }),
+      current: text,
+      ...(deviceDraft.by !== undefined && text === deviceDraft.current && { by: deviceDraft.by }),
+    });
+    setEditor(latest.current);
+  });
+
   const open = (place?: DescriptionEditorPlacement) => {
     if (text === undefined) return;
 
     if (editor !== undefined && !editorCloses(editorCloseAsked(editor))) return;
+    takesUp.current = false;
     opening.current += 1;
     wroteAs.current = signedInNow();
     setEditor(editorOpened(text));
@@ -465,8 +509,16 @@ export function useDescriptionEditing(
       latest.current = editorRebased(latest.current, base, words);
       setEditor(latest.current);
     },
-    keepMine: () => changed(editorKeptMine),
-    takeTheirs: () => setEditor((now) => (now === undefined ? now : editorTookTheirs(now))),
+    keepMine: () => {
+      settlesOnSave.current = shownDraft();
+      changed(editorKeptMine);
+    },
+    takeTheirs: () => {
+      const shown = shownDraft();
+
+      if (shown !== undefined) settleDraft({ taskId, draft: shown });
+      setEditor((now) => (now === undefined ? now : editorTookTheirs(now)));
+    },
     conflict:
       editor?.state.kind === DOCUMENT_EDITOR_STATE.CONFLICT
         ? conflictWords(editor.state.by, place)

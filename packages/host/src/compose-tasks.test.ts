@@ -876,7 +876,7 @@ it.effect(
 
       const unkept = {
         kept: () => Effect.succeed(false),
-        settled: () => Effect.void,
+        settled: () => Effect.succeed(true),
         restored: Effect.succeed([]),
       };
 
@@ -982,6 +982,49 @@ it.effect(
         });
         yield* followSettled;
         assert.equal(pool.row(DESCRIPTION_DRAFT, INVITES) === undefined, value === mine);
+      }
+    }),
+);
+
+it.effect(
+  "a description draft is set aside only by the member choosing over its own words, once the device let it go",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
+      const pool = yield* entityPool({ mintKey: () => "edit-key", replayRefused: Effect.void });
+      let deletes = false;
+
+      const drafts = {
+        kept: () => Effect.succeed(true),
+        settled: () => Effect.succeed(deletes),
+        restored: Effect.succeed([]),
+      };
+
+      const { call, openTask, description } = yield* subject(service, { pool, drafts });
+
+      yield* openTask(INVITES);
+      yield* followSettled;
+      const base = description(INVITES)?.description.body ?? "";
+      const mine = `${base}\n\nInvites expire.`;
+      service.editUntaken = TASK_CALL_FAILURE.UNANSWERED;
+      yield* Effect.forkChild(
+        call("TASKS_EDIT", { taskId: INVITES, edit: { description: { base, value: mine } } }),
+      );
+      yield* followSettled;
+      service.editUntaken = undefined;
+      service.editAnswer = { conflict: { current: `${base}\n\nOnly owners invite.` } };
+      yield* pool.resend;
+      yield* followSettled;
+
+      for (const [draft, deleted] of [
+        [base, true],
+        [mine, false],
+        [mine, true],
+      ] as const) {
+        deletes = deleted;
+        yield* call("TASKS_DESCRIPTION_DRAFT_SETTLE", { taskId: INVITES, draft });
+
+        assert.equal(pool.row(DESCRIPTION_DRAFT, INVITES) === undefined, draft === mine && deleted);
       }
     }),
 );

@@ -149,6 +149,23 @@ export function editorOpened(text: string): DocumentEditor {
   };
 }
 
+export interface KeptAsideDraft {
+  readonly draft: string;
+  readonly base: string;
+  readonly anchors?: DescriptionCommentAnchors;
+  readonly current: string;
+  readonly by?: DescriptionLastEdit;
+}
+
+export function editorKeptAside(kept: KeptAsideDraft): DocumentEditor {
+  const { draft, base, anchors, current, by } = kept;
+  const kind = DOCUMENT_EDITOR_STATE.CONFLICT;
+  const state = by === undefined ? { kind, current } : { kind, current, by };
+  const editor = { draft, base, state, closing: false };
+
+  return anchors === undefined ? editor : { ...editor, anchors };
+}
+
 export function editorTyped(
   editor: DocumentEditor,
   draft: string,

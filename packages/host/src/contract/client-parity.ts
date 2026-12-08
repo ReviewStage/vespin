@@ -66,6 +66,9 @@ const IOS = {
   CHAT_PIN: notYet(
     "Pinning a Manager's chat message is offered on the desktop and the web first; iOS follows as its own task",
   ),
+  DESCRIPTION_DRAFT: notYet(
+    "iOS's description editor opens on the task's body; a draft kept on the device opens in Keep mine and Take theirs on the desktop and the web first",
+  ),
   CUSTOM_MCP_SERVERS: notYet(
     "Members add their own MCP servers from the desktop's and the web's Settings for now",
   ),
@@ -480,6 +483,7 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.TASKS_SELECT]: panel(IOS.ACTIVE_TASK),
   [PORT_ACT_KIND.TASKS_CLOSE]: panel(IOS.ACTIVE_TASK),
   [PORT_ACT_KIND.TASKS_OFFLINE_REFUSED_CLEAR]: EVERYWHERE,
+  [PORT_ACT_KIND.TASKS_DESCRIPTION_DRAFT_SETTLE]: panel(IOS.DESCRIPTION_DRAFT),
   [PORT_ACT_KIND.TASKS_START]: EVERYWHERE,
   [PORT_ACT_KIND.TASKS_DELETE]: EVERYWHERE,
   [PORT_ACT_KIND.TASKS_RENAME]: EVERYWHERE,
