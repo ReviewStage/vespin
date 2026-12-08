@@ -571,6 +571,20 @@
       ]
     },
     {
+      "paths": ["packages/ui-native/src/transcript.tsx", "patches/@shopify__flash-list"],
+      "flows": [
+        "agent",
+        "agent-description",
+        "transcript-open",
+        "transcript-switch",
+        "manager-chat-gap",
+        "manager-thread-apart",
+        "link-same-route",
+        "managers",
+        "message-reminder"
+      ]
+    },
+    {
       "paths": [
         "apps/mobile/src/agents/use-agent-composer.ts",
         "apps/mobile/src/agents/composer-drafts.ts",
