@@ -547,6 +547,8 @@ const HOME_STAGING_MODE = 0o640;
 
 const HOME_FILE_ACTION = { WRITE: "write", REMOVE: "remove" } as const;
 
+const HOME_FRESH_PREFIX = ".vespin-home.";
+
 const HOME_NOT_STAGED_EXIT = 3;
 
 const HOME_OUTSIDE_EXIT = 4;
@@ -555,6 +557,9 @@ const HOME_COPY_SCRIPT = [
   "set -eu",
   "umask 077",
   'home="$1"; staging="$2"; shift 2',
+  'fresh=""',
+  'unstaged() { [ -z "$fresh" ] || rm -f -- "$fresh"; }',
+  "trap unstaged EXIT",
   "index=0",
   'while [ "$#" -gt 0 ]; do',
   '  action="$1"; target="$home/$2"; shift 2',
@@ -564,8 +569,11 @@ const HOME_COPY_SCRIPT = [
   `    ${HOME_FILE_ACTION.WRITE})`,
   `      [ -f "$staging/$index" ] && [ -r "$staging/$index" ] || exit ${HOME_NOT_STAGED_EXIT}`,
   '      mkdir -p -- "$folder"',
-  '      rm -f -- "$target"',
-  `      install -m ${HOME_FILE_MODE.toString(8)} -- "$staging/$index" "$target"`,
+  `      fresh="$(mktemp -- "$folder/${HOME_FRESH_PREFIX}XXXXXX")"`,
+  '      cat -- "$staging/$index" > "$fresh"',
+  `      chmod ${HOME_FILE_MODE.toString(8)} -- "$fresh"`,
+  '      mv -fT -- "$fresh" "$target"',
+  '      fresh=""',
   "      ;;",
   `    ${HOME_FILE_ACTION.REMOVE}) rm -f -- "$target" ;;`,
   `    *) exit ${HOME_NOT_STAGED_EXIT} ;;`,
