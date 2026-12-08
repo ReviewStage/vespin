@@ -4,7 +4,8 @@ import { readMessageByClientId } from "@repo/database/models/message-reads";
 import { type SettledAgentTurn, storeWriter } from "@repo/database/models/writer";
 import { agentFailureWords } from "@repo/features/agent-failure-words";
 import { AGENT_FAILURE, AGENT_MESSAGE_LEAD } from "@repo/features/agent-wire";
-import { MENTION_KIND } from "@repo/features/mention-link";
+import { redactCredentials } from "@repo/features/credential-redaction";
+import { MENTION_KIND, withoutMemberLinks } from "@repo/features/mention-link";
 import { agentName } from "@repo/features/model-label";
 import { causeKind } from "@repo/runtime/effect";
 import type { Sandbox } from "@repo/sandbox";
@@ -25,9 +26,13 @@ const REPORT_HEAD_ROOM_CHARS = 500;
 
 const REPORT_WORDS_CHARS = MAX_MESSAGE_WORDS_CHARS - REPORT_HEAD_ROOM_CHARS;
 
+const REASON_CHARS = 600;
+
 const CUT_MARK = "… (cut to fit; read_agent reads the rest)";
 
 const NO_WORDS = "(it said nothing)";
+
+const REASON_CUT_MARK = "…";
 
 export function lastSaid(journal: StoredUIMessage): string | undefined {
   return journal.parts
@@ -37,14 +42,12 @@ export function lastSaid(journal: StoredUIMessage): string | undefined {
     .at(-1);
 }
 
-function finalWords(journal: StoredUIMessage): string | undefined {
+function finalWords(journal: StoredUIMessage, room: number): string | undefined {
   const last = lastSaid(journal);
 
   if (last === undefined) return undefined;
 
-  return last.length > REPORT_WORDS_CHARS
-    ? `${last.slice(0, REPORT_WORDS_CHARS - CUT_MARK.length)}${CUT_MARK}`
-    : last;
+  return last.length > room ? `${last.slice(0, room - CUT_MARK.length)}${CUT_MARK}` : last;
 }
 
 function ended(turn: SettledAgentTurn): string {
@@ -55,10 +58,34 @@ function ended(turn: SettledAgentTurn): string {
   return `failed its turn${turn.failure === null ? "" : ` (${turn.failure})`}`;
 }
 
-function reportLine(mention: string, turn: SettledAgentTurn, words: string | undefined): string {
-  const head = `${AGENT_MESSAGE_LEAD} · ${mention}, an agent you started, ${ended(turn)}. Its final message:`;
+function reasonOf(turn: SettledAgentTurn): string | undefined {
+  if (turn.failure !== TURN_FAILURE.MODEL) return undefined;
+  const reason = redactCredentials(turn.failureDetail ?? "").trim();
 
-  return [head, words ?? NO_WORDS].join("\n\n");
+  if (reason.length === 0) return undefined;
+
+  return reason.length > REASON_CHARS
+    ? `${reason.slice(0, REASON_CHARS - REASON_CUT_MARK.length)}${REASON_CUT_MARK}`
+    : reason;
+}
+
+function whyOf(turn: SettledAgentTurn): string | undefined {
+  const reason = reasonOf(turn);
+
+  return reason === undefined ? undefined : `Why it failed: ${reason}`;
+}
+
+function reportLine(
+  mention: string,
+  turn: SettledAgentTurn,
+  why: string | undefined,
+  words: string | undefined,
+): string {
+  const head = `${AGENT_MESSAGE_LEAD} · ${mention}, an agent you started, ${ended(turn)}.`;
+
+  return [head, ...(why === undefined ? [] : [why]), "Its final message:", words ?? NO_WORDS].join(
+    "\n\n",
+  );
 }
 
 const starterOf = (agent: Agent) =>
@@ -93,7 +120,9 @@ export function reportToStarter(
     );
 
     const [newest] = journal.ok ? journal.value : [];
-    const words = newest === undefined ? undefined : finalWords(newest.message);
+    const why = whyOf(turn);
+    const room = REPORT_WORDS_CHARS - (why?.length ?? 0);
+    const words = newest === undefined ? undefined : finalWords(newest.message, room);
     const step = yield* workspaceStepOf(turn.userId, agent.value.organizationId);
 
     const mention = writtenMention(
@@ -109,7 +138,8 @@ export function reportToStarter(
       turn.userId,
       starter.value,
       {
-        text: reportLine(mention, turn, words),
+        text: reportLine(mention, turn, why, words),
+        mentionWords: withoutMemberLinks(reportLine(mention, turn, undefined, words)),
         clientKey: turn.turnId,
         sender: agentLineSender(agent.value),
         metadata: { channel: MESSAGE_CHANNEL.AGENT_MESSAGE },

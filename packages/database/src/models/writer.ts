@@ -178,6 +178,7 @@ export interface SettledAgentTurn {
   readonly turnId: string;
   readonly status: TurnStatus;
   readonly failure: string | null;
+  readonly failureDetail: string | null;
   readonly ranMs: number;
   readonly switchPending?: boolean;
   readonly handOverRefused?: true;
@@ -1210,6 +1211,7 @@ const turnEnded = /* @__PURE__ */ Effect.fnUntraced(function* (
   const settledAt = new Date(event.at);
   const status = turnStatusOf(event.status);
   const failure = event.failure ?? (status === TURN_STATUS.FAILED ? event.status : undefined);
+  const failureDetail = event.failureDetail?.slice(0, TURN_FAILURE_DETAIL.CHARS);
 
   const ended = yield* endTurn(context.target, {
     turnId: event.turnId,
@@ -1218,7 +1220,7 @@ const turnEnded = /* @__PURE__ */ Effect.fnUntraced(function* (
     status,
     settledAt,
     failure: nullable(failure),
-    failureDetail: nullable(event.failureDetail?.slice(0, TURN_FAILURE_DETAIL.CHARS)),
+    failureDetail: nullable(failureDetail),
     usage: nullable(
       event.usage === undefined
         ? undefined
@@ -1255,6 +1257,7 @@ const turnEnded = /* @__PURE__ */ Effect.fnUntraced(function* (
       turnId: event.turnId,
       status,
       failure: failure ?? null,
+      failureDetail: failureDetail ?? null,
       ranMs: Math.max(0, settledAt.getTime() - (startedAt ?? queuedAt).getTime()),
       switchPending: context.switchPending,
     });
