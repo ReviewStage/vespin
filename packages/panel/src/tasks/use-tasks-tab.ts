@@ -34,12 +34,7 @@ import {
 import { TASK_CALL_FAILURE, TASKS_READ, type TasksView } from "@repo/features/tasks-view";
 import { type Workspace, workspaceOfSlug } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import {
-  HELD_STANDING,
-  type HeldStanding,
-  heldValue,
-  taskListStanding,
-} from "@repo/host/held-read";
+import { type HeldStanding, taskListStanding } from "@repo/host/held-read";
 import type { SettingsLink } from "@repo/settings/settings-views";
 import { STATUS_TONE, useRest } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
@@ -76,13 +71,7 @@ import { useChosenWorkspace } from "../desktop/chosen-workspace.js";
 import { showAgentsColumn } from "../desktop/main-tabs.js";
 import { ManagerPagesHeld } from "../desktop/manager-page-held.js";
 import { keptItemHome, listedInboxChoice, useInboxRoute } from "../inbox-route.js";
-import {
-  heldTaskQuery,
-  historyQuery,
-  historyRetryMutation,
-  pagesQuery,
-  useHeld,
-} from "../live-reads.js";
+import { heldTaskQuery, historyQuery, historyRetryMutation, pagesQuery } from "../live-reads.js";
 import { useMutationCalls } from "../mutation-calls.js";
 import { PANEL_SPAN, PANEL_SPAN_ATTRIBUTE, recordPanelSpan } from "../panel-spans.js";
 import {
@@ -182,6 +171,7 @@ import {
   type TaskHolds,
   useSidePanel,
 } from "./use-side-panel.js";
+import { useTaskDocument, useTaskOpenSpan } from "./use-task-document.js";
 import { useTaskPullRequests } from "./use-task-work.js";
 import { useEndTerminalTab, useHeldTerminalTabs } from "./use-terminal-session.js";
 import { useWarmAgent, warmableAgent } from "./use-warm-agent.js";
@@ -715,21 +705,14 @@ export function useTasksTab(input: {
   const inboxWaiting = useInboxWaitingTasks();
   const signedIn = fixture !== undefined || input.signedIn;
   const page = tasksPage(viewed);
-  const heldDescription = useHeld(heldTaskQuery(viewed.activeTaskId));
-  const heldDescriptionRows = heldValue(heldDescription);
-  const heldDescriptionFailed = heldDescription.standing === HELD_STANDING.NEVER_FAILED;
   const openedTaskId = viewed.activeTaskId;
+  const openListed = useTaskListRow(listCollections.tasks, openedTaskId);
+  const openTaskDocument = useTaskDocument(openedTaskId, openListed);
+  const openDocumentRead = openTaskDocument.read;
 
   const region = useMemo(
-    () =>
-      renamedRegion(
-        documentRegion(
-          { activeTaskId: openedTaskId },
-          { rows: heldDescriptionRows, failed: heldDescriptionFailed },
-        ),
-        drafts,
-      ),
-    [openedTaskId, heldDescriptionRows, heldDescriptionFailed, drafts],
+    () => renamedRegion(documentRegion({ activeTaskId: openedTaskId }, openDocumentRead), drafts),
+    [openedTaskId, openDocumentRead, drafts],
   );
 
   const mainRef = useRef<MainTabsControl | undefined>(undefined);
@@ -747,7 +730,6 @@ export function useTasksTab(input: {
     [openDocument, viewed.activeTaskId],
   );
 
-  const openListed = useTaskListRow(listCollections.tasks, viewed.activeTaskId);
   const openAgentsPending = useTaskAgentsPending(viewed.activeTaskId);
 
   const { control: agents, modelsRead } = useAgents({
@@ -2566,6 +2548,7 @@ export function useTasksTab(input: {
   );
 
   const taskOnScreen = stateShown && page === TASKS_PAGE.TASK && !overPlan && !historyRoute.open;
+  useTaskOpenSpan(openedTaskId, taskOnScreen, openTaskDocument);
 
   const pinnedHere = (tab: StripTab) => {
     const pin = stripTabPin(tab);

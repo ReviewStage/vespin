@@ -14,10 +14,21 @@ import type { HeldKeeping, HeldKept } from "./held-kept.js";
 import { ownedRows, pooledOrElse } from "./pooled-kept.js";
 import { SWITCHED_STORED } from "./sync-switches.js";
 
+const WARMED_TASK = "";
+
+function recordWindow(collection: RowCollection<Task, string>, taskId: string) {
+  return createLiveQueryCollection({
+    query: (q) => q.from({ row: collection }).where(({ row }) => eq(row.id, taskId)),
+    startSync: true,
+    gcTime: 0,
+  });
+}
+
 export const TASK_RECORD: RowKind<Task, FieldChange<Task>> = {
   ...fieldKind<Task>((task) => task.id),
   stored: SWITCHED_STORED.TASK_RECORD,
   indexed: [{ field: (task) => task.id }],
+  first: (rows) => recordWindow(rows, WARMED_TASK),
 };
 
 const isTask = Schema.is(taskSchema);
