@@ -38,10 +38,15 @@ import { POOL_INDEX, POOL_KIND, type PoolKindRows } from "@repo/host/pool-rows";
 import { WINDOW_READ } from "@repo/host/read-window";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { askAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
-import { transcriptQuery, transcriptRetryMutation, useHeld } from "../live-reads.js";
+import {
+  poolRowsRetryMutation,
+  transcriptQuery,
+  transcriptRetryMutation,
+  useHeld,
+} from "../live-reads.js";
 import {
   jsonBytes,
   PANEL_SPAN,
@@ -134,13 +139,28 @@ function useTurnsTranscript(agentId: string, drawn: boolean) {
   );
 
   const olderRead = useMutation(actMutation(ACT_KIND.POOL_ROWS_OLDER));
-  const { mutate: readOlder, isPending, isError, data } = olderRead;
-  const more = data === undefined || !("more" in data) || data.more;
+  const { mutate: readOlder, isPending, isError } = olderRead;
+  const { mutate: retryRows } = useMutation(poolRowsRetryMutation());
+  const [doneOn, setDoneOn] = useState<readonly PooledTurn[] | undefined>(undefined);
+  const more = turns === undefined || doneOn !== turns;
+
+  const retry = useCallback(
+    () => retryRows({ kind: POOL_KIND.TURN, index: POOL_INDEX.AGENT, value: agentId }),
+    [retryRows, agentId],
+  );
 
   const loadOlder = useCallback(() => {
     if (isPending || !more) return;
-    readOlder({ kind: POOL_KIND.TURN, index: POOL_INDEX.AGENT, value: agentId });
-  }, [readOlder, isPending, more, agentId]);
+    const askedOn = turns;
+    readOlder(
+      { kind: POOL_KIND.TURN, index: POOL_INDEX.AGENT, value: agentId },
+      {
+        onSuccess: (answer) => {
+          if ("more" in answer && !answer.more) setDoneOn(askedOn);
+        },
+      },
+    );
+  }, [readOlder, isPending, more, agentId, turns]);
 
   return {
     messages,
@@ -149,6 +169,7 @@ function useTurnsTranscript(agentId: string, drawn: boolean) {
       newest: window.status === WINDOW_READ.ROWS && window.settled,
     },
     failed: window.status === WINDOW_READ.FAILED,
+    retry,
     hasOlder: messages !== undefined && messages.length > 0 && more,
     loadingOlder: isPending,
     olderFailed: isError,
@@ -340,7 +361,7 @@ export function useAgentTranscript(input: {
   useEffect(() => {
     const timed = timing.current;
 
-    if (timed === undefined || !drawsSome(held)) return;
+    if (timed === undefined || fromDevice || !drawsSome(held)) return;
 
     if (!timed.painted) {
       timed.painted = true;
@@ -351,7 +372,7 @@ export function useAgentTranscript(input: {
       timed.caughtUp = true;
       endHoldSpan(PANEL_SPAN.TRANSCRIPT_CAUGHT_UP, timed, held);
     }
-  }, [held, shown]);
+  }, [held, shown, fromDevice]);
 
   useEffect(() => {
     const timed = timing.current;
@@ -404,14 +425,19 @@ export function useAgentTranscript(input: {
 
   const { agentId: retriedAgent, callId: retriedCall } = transcript;
 
+  const turnsFailed = fromDevice && turns.failed;
+  const retryTurns = turns.retry;
+
   const onRetry = useCallback(() => {
     const kind = TRANSCRIPT_KIND.AGENT;
+
+    if (turnsFailed) retryTurns();
     retry(
       retriedCall === undefined
         ? { kind, agentId: retriedAgent }
         : { kind, agentId: retriedAgent, callId: retriedCall },
     );
-  }, [retry, retriedAgent, retriedCall]);
+  }, [retry, retriedAgent, retriedCall, turnsFailed, retryTurns]);
 
   const subagentTitles = useKeyed(
     word?.subagentTitles,
@@ -426,7 +452,7 @@ export function useAgentTranscript(input: {
   const subagents = useKeyed(word?.subagents, (standing) => [standing.callId, standing] as const);
   const messages = (fromDevice ? turns.messages : held?.messages) ?? NO_MESSAGES;
   const neverRead = read.standing === HELD_STANDING.NEVER_FAILED;
-  const failed = held?.failure !== undefined || neverRead || (fromDevice && turns.failed);
+  const failed = held?.failure !== undefined || neverRead || turnsFailed;
 
   const writing = word === undefined || (agentAtWork(word.status) && !bootHolds(word.boot?.phase));
 
@@ -449,7 +475,7 @@ export function useAgentTranscript(input: {
     loadOlder: fromDevice ? turns.loadOlder : loadOlder,
     gaps: fromDevice ? NO_GAPS : (held?.gaps ?? NO_GAPS),
     readGap,
-    pages: held?.pages ?? 0,
+    pages: fromDevice ? Number(turns.messages !== undefined) : (held?.pages ?? 0),
     pageTitle: word?.title ?? undefined,
     subagentTitles,
     delegations,
