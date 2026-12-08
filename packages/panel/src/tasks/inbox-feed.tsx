@@ -1,7 +1,6 @@
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { ENTITY_KIND, type Entity } from "@repo/features/entity-kind";
-import { type HeldReminders, heldReminders } from "@repo/features/held-reminder-model";
 import type { InboxRow } from "@repo/features/inbox-digest";
 import { EMPTY_INBOX_DRAFT, type InboxDraft } from "@repo/features/inbox-draft";
 import {
@@ -35,9 +34,6 @@ import {
   feedUnreadCount,
   INBOX_FEED_WORDS,
   inboxFeedEntries,
-  itemMessageReminder,
-  type MessageReminder,
-  threadMessageReminder,
   threadReminderDue,
 } from "@repo/features/inbox-feed-model";
 import {
@@ -225,7 +221,6 @@ import { type InboxResolver, useInboxResolver } from "./inbox-close.js";
 import { useInboxFeedAsked } from "./inbox-feed-asked.js";
 import { InboxEmpty } from "./inbox-list.js";
 import { InboxPictures } from "./inbox-pictures.js";
-import { type MessageRemind, type MessageReminding, messageReminding } from "./inbox-remind.js";
 import { type ItemInboxes, itemInboxes } from "./item-inboxes.js";
 import { sameFields, useKept as useKeptWhile } from "./kept-draws.js";
 import { KeysSheet, type SheetGroup } from "./keys-sheet.js";
@@ -241,6 +236,12 @@ import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reac
 import { ManagerThreadBox, ManagerThreadTab, type ThreadOpening } from "./manager-chat-tab.js";
 import { THREAD_WORDS, useThreadDoors } from "./manager-chat-threads.js";
 import { useManagerFeedGroups } from "./manager-inbox-count.js";
+import {
+  chatLaterSubject,
+  itemLaterSubject,
+  type MessageLater,
+  useMessageLaters,
+} from "./message-later.js";
 import {
   AgentPlaceMentions,
   HolderPlaceMentions,
@@ -306,7 +307,6 @@ interface FeedActs {
     readonly unreadFrom?: { readonly messageId: string; readonly sentAt: number };
     readonly thread?: string;
   }) => void;
-  readonly letGo: (itemId: string, dueAt: number) => void;
   readonly remindThread: (input: {
     readonly agentId: string;
     readonly thread: string;
@@ -402,18 +402,16 @@ function useFeedActs(marks: InboxReadMarks): FeedActs {
     onSuccess: threadWriteRefused(FEED_WORDS.REMIND_REFUSED),
   });
 
-  const { mutate: remind } = useMutation(actMutation(ACT_KIND.AGENTS_INBOX_REMIND));
   const { mutateAsync: done } = useMutationCalls(actMutation(ACT_KIND.AGENTS_DONE_THREAD));
 
   return useMemo(
     () => ({
       marks,
       markAgent: (input) => markAgent(input),
-      letGo: (itemId, dueAt) => remind({ itemId, until: null, dueAt }),
       remindThread: (input) => remindThread(input),
       doneThread: (press) => void pressTakeBack(DONE_WRITE, { done }, press),
     }),
-    [marks, markAgent, remind, remindThread, done],
+    [marks, markAgent, remindThread, done],
   );
 }
 
@@ -458,7 +456,7 @@ function readSeen(
   acts: FeedActs,
   drafted: ItemDrafted,
 ): void {
-  const { mark, items, dueItems } = feedEntryRead(entry);
+  const { mark, items } = feedEntryRead(entry);
 
   if (mark !== undefined) {
     acts.markAgent(
@@ -469,8 +467,6 @@ function readSeen(
   }
 
   readItems(items, by, acts, drafted);
-
-  for (const { item, dueAt } of dueItems) acts.letGo(item.id, dueAt);
 }
 
 function removeDue(
@@ -576,44 +572,6 @@ function threadLineMessage(
 
 const NewLinesContext = createContext<NewLineHolds | undefined>(undefined);
 
-const HeldRemindersContext = createContext<HeldReminders | undefined>(undefined);
-
-function useHeldReminder(
-  key: string,
-  ready: boolean,
-  fresh: MessageReminder | undefined,
-  standing: boolean,
-): MessageReminder | undefined {
-  const feed = useContext(HeldRemindersContext);
-
-  return feed?.held(key, ready, fresh, standing);
-}
-
-function withHeld(
-  reminding: MessageReminding,
-  messageId: string,
-  held: MessageReminder | undefined,
-): MessageReminding {
-  return held?.messageId === messageId
-    ? { ...reminding, reminded: true, remindedAt: held.at }
-    : reminding;
-}
-
-function useReminderLetGo(key: string): () => void {
-  const feed = useContext(HeldRemindersContext);
-
-  return () => feed?.letGo(key);
-}
-
-function lettingGo(letGo: () => void, act: (() => void) | undefined): (() => void) | undefined {
-  return act === undefined
-    ? undefined
-    : () => {
-        letGo();
-        act();
-      };
-}
-
 const ShownRepliesContext = createContext<ShownHolds | undefined>(undefined);
 
 const EarlierOpenContext = createContext<Set<string> | undefined>(undefined);
@@ -714,7 +672,7 @@ function ItemMessage({
   under,
   onView,
   onMarkUnread,
-  reminding,
+  later,
   continues,
   settled,
 }: {
@@ -727,7 +685,7 @@ function ItemMessage({
   under?: ReactNode;
   onView: (() => void) | undefined;
   onMarkUnread: () => void;
-  reminding: (messageId: string) => MessageReminding;
+  later: (messageId: string) => MessageLater;
   continues: boolean;
   settled: SettledSaid | undefined;
 }): ReactNode {
@@ -759,7 +717,7 @@ function ItemMessage({
       onMarkUnread={onMarkUnread}
       continues={continues}
       settled={settled}
-      {...reminding(line.message.id)}
+      later={later(line.message.id)}
     />
   );
 }
@@ -1016,8 +974,6 @@ interface TaskThreadProps {
   onView: (() => void) | undefined;
   boxed: boolean;
   frame: (messages: ReactNode, box: ReactNode, keys: readonly string[]) => ReactNode;
-  dueAt?: number | undefined;
-  onRemoveDue?: (() => void) | undefined;
 }
 
 function HeldTaskThread({
@@ -1083,15 +1039,12 @@ function TaskThreadBody({
   onView,
   boxed,
   frame,
-  onRemoveDue,
   inbox,
-  dueAt,
 }: TaskThreadProps & {
   inbox: TaskInboxControl | undefined;
 }): React.JSX.Element {
   const readerId = tasks.me;
   const reader = useReaderAuthor(readerId);
-  const now = useMinute();
   const { agents: listed } = useTaskListCollections();
   const agentRow = useTaskListRow(listed, row.agentId);
 
@@ -1251,21 +1204,7 @@ function TaskThreadBody({
       />
     ) : null;
 
-  const standing = item === undefined ? undefined : itemMessageReminder(item, now, dueAt);
-
-  const heldMark = useHeldReminder(
-    row.id,
-    item !== undefined && boxed,
-    standing,
-    item?.remindAt !== undefined || dueAt !== undefined,
-  );
-
-  const letGo = useReminderLetGo(row.id);
-
-  const remindOn = (until: number | null, messageId: string) => {
-    letGo();
-    void marks.onRemind(row, until, undefined, messageId);
-  };
+  const laters = useMessageLaters();
 
   const afterwards = (each: InboxMessage) =>
     resolvedAfter.has(each.id) || quietAfter.has(each.id) || withdrawNotes.has(each.id)
@@ -1312,13 +1251,7 @@ function TaskThreadBody({
             ? SETTLED_SAID.WITHDREW
             : undefined
         }
-        reminding={(messageId) =>
-          withHeld(
-            messageReminding(messageId, standing, remindOn, onRemoveDue),
-            messageId,
-            heldMark,
-          )
-        }
+        later={(messageId) => laters(itemLaterSubject(item.id, messageId))}
       />
     );
 
@@ -1388,7 +1321,7 @@ function TaskThreadCard({
   const { holder } = entry;
   const { standing, fold } = useCardStanding(entry, doors);
   const current = useCurrentCard(entry.key);
-  const removeDue = lettingGo(useReminderLetGo(entry.item.id), removeDueOf(entry, acts, now));
+  const removeDue = removeDueOf(entry, acts, now);
   const task = holderTask(holder);
   const place = useItemPlace(holder, tasks);
   const inboxes = useContext(ItemInboxesContext);
@@ -1439,14 +1372,12 @@ function TaskThreadCard({
           holder={holder}
           row={entry.item}
           unread={isUnread(entry.item)}
-          dueAt={entry.dueAt}
           whole={whole}
           tasks={tasks}
           agents={agents}
           marks={acts.marks}
           allReplies={false}
           onView={viewThread}
-          onRemoveDue={removeDue}
           boxed={near}
           frame={(messages, box) => (
             <>
@@ -1537,10 +1468,7 @@ function ThreadMessageLine({
   onOpenManager,
   onView,
   onMarkUnread,
-  remind,
-  reminded,
-  remindedAt,
-  onRemoveReminder,
+  later,
   continues,
 }: {
   thread: ManagerThreadView;
@@ -1554,10 +1482,7 @@ function ThreadMessageLine({
   onOpenManager: () => void;
   onView: () => void;
   onMarkUnread: () => void;
-  remind: MessageRemind | undefined;
-  reminded: boolean;
-  remindedAt?: number | undefined;
-  onRemoveReminder?: (() => void) | undefined;
+  later: MessageLater;
   continues: boolean;
 }): React.JSX.Element {
   const byManager = message.authorKind === MANAGER_CHAT_AUTHOR.AGENT;
@@ -1572,7 +1497,7 @@ function ThreadMessageLine({
     link: { kind: LINK_DESTINATION.MESSAGE, agentId: thread.agentId, messageId: message.id },
     onMarkUnread,
     resolve,
-    remind,
+    later,
   });
 
   const writer: FeedWriter = byManager
@@ -1598,9 +1523,7 @@ function ThreadMessageLine({
       answer={answer}
       writer={writer}
       continues={continues}
-      reminded={reminded}
-      remindedAt={remindedAt}
-      onRemoveReminder={onRemoveReminder}
+      later={later.mark}
       actions={actions}
       under={
         <>
@@ -1857,27 +1780,8 @@ function ManagerThreadCard({
     (message) => message.id,
   );
 
-  const standing = threadMessageReminder(thread, now);
-
-  const held = useHeldReminder(
-    entry.key,
-    near,
-    standing,
-    thread.remindAt !== null && thread.remindAt > now,
-  );
-
-  const letGo = useReminderLetGo(entry.key);
-  const onRemoveDue = lettingGo(letGo, removeDueOf(entry, acts, now));
-
-  const remindOn = (until: number | null, messageId: string) => {
-    letGo();
-    acts.remindThread({
-      agentId: thread.agentId,
-      thread: thread.rootId,
-      until,
-      ...(until === null ? undefined : { messageId }),
-    });
-  };
+  const laters = useMessageLaters();
+  const onRemoveDue = removeDueOf(entry, acts, now);
 
   const line = (message: ManagerThreadMessage, answer: ChatLineAnswer, continues: boolean) => (
     <ThreadMessageLine
@@ -1894,7 +1798,7 @@ function ManagerThreadCard({
       onOpenManager={openManager}
       onView={viewThread}
       onMarkUnread={() => markUnreadFrom(message)}
-      {...withHeld(messageReminding(message.id, standing, remindOn, onRemoveDue), message.id, held)}
+      later={laters(chatLaterSubject(thread.agentId, message.id))}
     />
   );
 
@@ -2919,7 +2823,6 @@ function OpenedFeed({
   );
 
   const [newLines] = useState(newLineHolds);
-  const [reminders] = useState(heldReminders);
   const [shownReplies] = useState(shownHolds);
   const [earlierOpened] = useState(() => new Set<string>());
   const finding = useFindOpen();
@@ -3182,30 +3085,28 @@ function OpenedFeed({
             ) : (
               <FeedViewReadsProvider value={viewReads}>
                 <NewLinesContext.Provider value={newLines}>
-                  <HeldRemindersContext.Provider value={reminders}>
-                    <ShownRepliesContext.Provider value={shownReplies}>
-                      <EarlierOpenContext.Provider value={earlierOpened}>
-                        <FeedFindAllContext.Provider value={findAll}>
-                          <CurrentCardContext.Provider value={triage.current}>
-                            <KeysAsideContext.Provider value={keysAside}>
-                              <FreshRepliesContext.Provider value={fresh}>
-                                <PlaceNamesContext.Provider value={placeNamed}>
-                                  <InboxSections
-                                    drawn={drawn}
-                                    laidOut={laidOut}
-                                    folds={folds}
-                                    sections={{ open: sectionsOpen, onOpenChange: openSection }}
-                                    slot={slot}
-                                  />
-                                  {drawn.length === 0 ? olderReach : null}
-                                </PlaceNamesContext.Provider>
-                              </FreshRepliesContext.Provider>
-                            </KeysAsideContext.Provider>
-                          </CurrentCardContext.Provider>
-                        </FeedFindAllContext.Provider>
-                      </EarlierOpenContext.Provider>
-                    </ShownRepliesContext.Provider>
-                  </HeldRemindersContext.Provider>
+                  <ShownRepliesContext.Provider value={shownReplies}>
+                    <EarlierOpenContext.Provider value={earlierOpened}>
+                      <FeedFindAllContext.Provider value={findAll}>
+                        <CurrentCardContext.Provider value={triage.current}>
+                          <KeysAsideContext.Provider value={keysAside}>
+                            <FreshRepliesContext.Provider value={fresh}>
+                              <PlaceNamesContext.Provider value={placeNamed}>
+                                <InboxSections
+                                  drawn={drawn}
+                                  laidOut={laidOut}
+                                  folds={folds}
+                                  sections={{ open: sectionsOpen, onOpenChange: openSection }}
+                                  slot={slot}
+                                />
+                                {drawn.length === 0 ? olderReach : null}
+                              </PlaceNamesContext.Provider>
+                            </FreshRepliesContext.Provider>
+                          </KeysAsideContext.Provider>
+                        </CurrentCardContext.Provider>
+                      </FeedFindAllContext.Provider>
+                    </EarlierOpenContext.Provider>
+                  </ShownRepliesContext.Provider>
                 </NewLinesContext.Provider>
               </FeedViewReadsProvider>
             )}

@@ -13,7 +13,6 @@ import type {
 import { TRANSCRIPT_KIND } from "@repo/features/agent-view";
 import { AGENT_MACHINE, type AgentSummary } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
-import { type MessageReminder, threadMessageReminder } from "@repo/features/inbox-feed-model";
 import { INBOX_EVENT_WORDS } from "@repo/features/inbox-list-model";
 import {
   answerCopyWords,
@@ -79,7 +78,6 @@ import {
   ThreadRule,
   TIME_LOOK,
   Time,
-  useMinute,
 } from "@repo/ui";
 import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
 import {
@@ -170,7 +168,6 @@ import {
   AskResolvedMessage,
   ChatRowAnswered,
 } from "./feed-message.js";
-import { type MessageReminding, messageReminding, NOT_REMINDING } from "./inbox-remind.js";
 import { sameFields, useKept } from "./kept-draws.js";
 import { LogGap } from "./log-gap.js";
 import {
@@ -192,6 +189,7 @@ import {
   useChatPlace,
   useThreadDoors,
 } from "./manager-chat-threads.js";
+import { chatLaterSubject, type MessageLaters, useMessageLaters } from "./message-later.js";
 import { CHAT_MESSAGE_GONE, useMessageAsked, useMessageReveal } from "./message-links.js";
 import { REPLY_SCOPE, ReplyToSelection, useBoxReplyDoor } from "./reply-to-selection.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";
@@ -232,10 +230,8 @@ interface ChatDoors {
   readonly pin: ChatPin;
   readonly edit: ChatEdit;
   readonly markUnread?: ((message: ManagerChatLiveMessage) => void) | undefined;
-  readonly reminders: ChatReminders;
+  readonly later: MessageLaters;
 }
-
-type ChatReminders = (message: ManagerChatLiveMessage) => MessageReminding;
 
 interface ChatThreadDoors {
   readonly replies: ReadonlyMap<string, readonly ManagerChatLine[]>;
@@ -248,35 +244,6 @@ interface RowThread {
   readonly summary: ReactNode;
   readonly onOpen: (() => void) | undefined;
   readonly open: boolean;
-}
-
-function useChatReminders(agentId: string, readerId: string | undefined): ChatReminders {
-  const threads = heldValue(useHeld(managerThreadsQuery(readerId)))?.threads;
-  const now = useMinute();
-  const { mutate: remindThread } = useMutation(actMutation(ACT_KIND.AGENTS_REMIND_THREAD));
-
-  return useMemo(() => {
-    const standing = new Map<string, MessageReminder | undefined>(
-      (threads ?? [])
-        .filter((thread) => thread.agentId === agentId)
-        .map((thread) => [thread.rootId, threadMessageReminder(thread, now)]),
-    );
-
-    return (message) => {
-      const root = message.threadRoot ?? message.id;
-
-      if (!standing.has(root)) return NOT_REMINDING;
-
-      return messageReminding(message.id, standing.get(root), (until, messageId) =>
-        remindThread({
-          agentId,
-          thread: root,
-          until,
-          ...(until === null ? undefined : { messageId }),
-        }),
-      );
-    };
-  }, [threads, agentId, now, remindThread]);
 }
 
 function slackMarkOf(message: ManagerChatLiveMessage): ReactNode {
@@ -362,7 +329,7 @@ function ManagerMessage({
   const { markUnread } = doors;
   const onMarkUnread = markUnread === undefined ? undefined : () => markUnread(message);
   const resolve = useMessageResolve(message.id);
-  const { remind, reminded, remindedAt, onRemoveReminder } = doors.reminders(message);
+  const later = doors.later(chatLaterSubject(doors.agentId, message.id));
 
   const actions = useChatMessageActions({
     message,
@@ -373,7 +340,7 @@ function ManagerMessage({
     onMarkUnread,
     work: workToggle,
     resolve,
-    remind,
+    later,
   });
 
   const finding = useFindOpen();
@@ -397,9 +364,7 @@ function ManagerMessage({
             pinned={chatPinnedWords(message)}
             pinnedBy={chatPinnedBy(message)}
             open={thread.open}
-            reminded={reminded}
-            remindedAt={remindedAt}
-            onRemoveReminder={onRemoveReminder}
+            later={later.mark}
             contextMenu={actions.contextMenu}
             held={actions.held}
             actions={actions.bar}
@@ -513,7 +478,7 @@ function PersonMessageRow({
   const { message, place } = line;
   const thread = threadOf(message, doors);
   const { markUnread, edit } = doors;
-  const { remind, reminded, remindedAt, onRemoveReminder } = doors.reminders(message);
+  const later = doors.later(chatLaterSubject(doors.agentId, message.id));
 
   const actions = useChatMessageActions({
     message,
@@ -523,7 +488,7 @@ function PersonMessageRow({
     link: chatMessagePlace(doors, message.id),
     onEdit: own ? () => edit.onOpen(message.id) : undefined,
     onMarkUnread: markUnread === undefined ? undefined : () => markUnread(message),
-    remind,
+    later,
   });
 
   return (
@@ -540,9 +505,7 @@ function PersonMessageRow({
         pinned={chatPinnedWords(message)}
         pinnedBy={chatPinnedBy(message)}
         open={thread.open}
-        reminded={reminded}
-        remindedAt={remindedAt}
-        onRemoveReminder={onRemoveReminder}
+        later={later.mark}
         contextMenu={actions.contextMenu}
         held={actions.held}
         edited={message.editedAt !== null}
@@ -1208,7 +1171,7 @@ function useManagerChatBox({
   );
 
   const edit = useChatEdit(editBox);
-  const reminders = useChatReminders(agent.id, control.me);
+  const later = useMessageLaters();
 
   const doors: ChatDoors = useMemo(
     () => ({
@@ -1219,9 +1182,9 @@ function useManagerChatBox({
       react,
       pin,
       edit,
-      reminders,
+      later,
     }),
-    [agent.id, manager, control.me, delegation, react, pin, edit, reminders],
+    [agent.id, manager, control.me, delegation, react, pin, edit, later],
   );
 
   const workOf = (line: ManagerChatLine): ReactNode | null =>

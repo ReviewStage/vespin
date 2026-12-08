@@ -8,6 +8,7 @@ import {
   FeedCard,
   FeedCardSkeleton,
   IconButton,
+  LATER_MARK,
   NewMessagesRule,
   SKELETON_KIND,
   Skeleton,
@@ -192,8 +193,7 @@ function FeedCards(): React.JSX.Element {
               avatar={ADA_AVATAR}
               name="Ada Lovelace"
               at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
-              reminded
-              remindedAt={SENT_AT}
+              later={{ standing: LATER_MARK.DUE, at: SENT_AT }}
             >
               <Text>Should an invitation expire after a week, or a month?</Text>
             </ChannelMessage>

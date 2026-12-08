@@ -1,5 +1,4 @@
 import type { InboxFields } from "@repo/features/inbox-digest";
-import type { MessageReminder } from "@repo/features/inbox-feed-model";
 import { hasReminder } from "@repo/features/inbox-list-model";
 import {
   REMIND_TIMES,
@@ -117,17 +116,12 @@ export interface MessageRemind {
   readonly holds: boolean;
   readonly at?: number | undefined;
   readonly onRemind: (until: number | null) => void;
-  readonly onRemoveDue?: (() => void) | undefined;
 }
 
 export function removeDueEntries(onRemoveDue: (() => void) | undefined): MenuAction[] {
   return onRemoveDue === undefined
     ? []
     : [{ label: REMIND_WORDS.REMOVE, icon: <InboxIcon />, onSelect: onRemoveDue }];
-}
-
-function removeDueActions({ holds, onRemoveDue }: MessageRemind): MenuAction[] {
-  return holds ? [] : removeDueEntries(onRemoveDue);
 }
 
 function pickAction(onPick: (() => void) | undefined): MenuAction[] {
@@ -145,7 +139,7 @@ export function messageRemindEntries(remind: MessageRemind, onPick?: () => void)
     items: [...timeActions((at) => onRemind(at)), ...pickAction(onPick)],
   };
 
-  if (!holds) return [times, ...removeDueActions(remind)];
+  if (!holds) return [times];
 
   return [
     times,
@@ -153,35 +147,15 @@ export function messageRemindEntries(remind: MessageRemind, onPick?: () => void)
   ];
 }
 
-export interface MessageReminding {
-  readonly remind: MessageRemind | undefined;
-  readonly reminded: boolean;
-  readonly remindedAt?: number | undefined;
-  readonly onRemoveReminder?: (() => void) | undefined;
-}
+export function messageRemindGroups(remind: MessageRemind, onPick?: () => void): MenuAction[][] {
+  const { holds, onRemind } = remind;
 
-export const NOT_REMINDING: MessageReminding = { remind: undefined, reminded: false };
-
-export function messageReminding(
-  messageId: string,
-  standing: MessageReminder | undefined,
-  onRemind: (until: number | null, messageId: string) => void,
-  onRemoveDue?: (() => void) | undefined,
-): MessageReminding {
-  const holds = standing?.messageId === messageId;
-  const reminded = holds && standing?.due === true;
-
-  return {
-    remind: {
-      holds,
-      at: holds ? standing?.at : undefined,
-      onRemind: (until) => onRemind(until, messageId),
-      onRemoveDue,
-    },
-    reminded,
-    remindedAt: reminded ? standing?.at : undefined,
-    onRemoveReminder: reminded ? () => onRemind(null, messageId) : undefined,
-  };
+  return [
+    [...timeActions((at) => onRemind(at)), ...pickAction(onPick)],
+    holds
+      ? [{ label: REMIND_WORDS.REMOVE, icon: <InboxIcon />, onSelect: () => onRemind(null) }]
+      : [],
+  ].filter((group) => group.length > 0);
 }
 
 export type InboxRemindMany = (items: readonly InboxFields[], until: number | null) => void;

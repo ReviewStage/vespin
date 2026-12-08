@@ -19,7 +19,7 @@ import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { chatPinnedWords } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { CatalogModel } from "@repo/features/models-wire";
-import { AskEventLines, ChannelMessage, TIME_LOOK, Time } from "@repo/ui";
+import { AskEventLines, ChannelMessage, type LaterMark, TIME_LOOK, Time } from "@repo/ui";
 import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
 import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import type { ReactNode } from "react";
@@ -32,9 +32,9 @@ import { filesByName } from "./file-chips.js";
 import { ThreadAnswer } from "./inbox-ask-controls.js";
 import { MessageWords, useMessageFiles } from "./inbox-message.js";
 import { InboxPictures } from "./inbox-pictures.js";
-import type { MessageRemind } from "./inbox-remind.js";
 import { useChatAsks } from "./manager-chat-ask.js";
 import { chatPinnedBy } from "./manager-chat-pins.js";
+import type { MessageLater } from "./message-later.js";
 import { REPLY_SCOPE } from "./reply-to-selection.js";
 import type { SentMessageBody } from "./skill-chip.js";
 import type { InboxImageReads } from "./use-task-inbox.js";
@@ -120,9 +120,7 @@ export function FeedMessage({
   at,
   continues = false,
   edited = false,
-  reminded = false,
-  remindedAt,
-  onRemoveReminder,
+  later,
   pinned,
   pinnedBy,
   actions,
@@ -136,9 +134,7 @@ export function FeedMessage({
   settled?: SettledSaid | undefined;
   continues?: boolean | undefined;
   edited?: boolean | undefined;
-  reminded?: boolean | undefined;
-  remindedAt?: number | undefined;
-  onRemoveReminder?: (() => void) | undefined;
+  later?: LaterMark | undefined;
   pinned?: string | undefined;
   pinnedBy?: ReactNode;
   actions: ChatMessageActions;
@@ -162,9 +158,7 @@ export function FeedMessage({
         held={actions.held}
         under={under}
         edited={edited}
-        reminded={reminded}
-        remindedAt={remindedAt}
-        onRemoveReminder={onRemoveReminder}
+        later={later}
         pinned={pinned}
         pinnedBy={pinnedBy}
       >
@@ -334,10 +328,7 @@ export function HeldItemMessage({
   under,
   onView,
   onMarkUnread,
-  remind,
-  reminded = false,
-  remindedAt,
-  onRemoveReminder,
+  later,
   continues = false,
   settled,
 }: {
@@ -348,10 +339,7 @@ export function HeldItemMessage({
   under?: ReactNode;
   onView: (() => void) | undefined;
   onMarkUnread: () => void;
-  remind?: MessageRemind | undefined;
-  reminded?: boolean | undefined;
-  remindedAt?: number | undefined;
-  onRemoveReminder?: (() => void) | undefined;
+  later?: MessageLater | undefined;
   continues?: boolean | undefined;
   settled?: SettledSaid | undefined;
 }): React.JSX.Element {
@@ -365,7 +353,7 @@ export function HeldItemMessage({
     onThread: onView,
     link: { kind: LINK_DESTINATION.INBOX_ITEM, itemId: item.id },
     onMarkUnread,
-    remind,
+    later,
   });
 
   const writer: FeedWriter = byAgent
@@ -379,9 +367,7 @@ export function HeldItemMessage({
       at={message.createdAt}
       continues={continues}
       settled={settled}
-      reminded={reminded}
-      remindedAt={remindedAt}
-      onRemoveReminder={onRemoveReminder}
+      later={later?.mark}
       actions={actions}
       under={under}
     >
@@ -396,9 +382,7 @@ export function ChatThreadMessage({
   answer = NO_ANSWER,
   writer,
   continues = false,
-  reminded = false,
-  remindedAt,
-  onRemoveReminder,
+  later,
   actions,
   under,
 }: {
@@ -406,9 +390,7 @@ export function ChatThreadMessage({
   answer?: ChatLineAnswer | undefined;
   writer: FeedWriter;
   continues?: boolean | undefined;
-  reminded?: boolean | undefined;
-  remindedAt?: number | undefined;
-  onRemoveReminder?: (() => void) | undefined;
+  later?: LaterMark | undefined;
   actions: ChatMessageActions;
   under: ReactNode;
 }): React.JSX.Element {
@@ -422,9 +404,7 @@ export function ChatThreadMessage({
           continues={continues}
           settled={chatLineSettled(answer)}
           edited={message.editedAt !== null}
-          reminded={reminded}
-          remindedAt={remindedAt}
-          onRemoveReminder={onRemoveReminder}
+          later={later}
           pinned={chatPinnedWords(message)}
           pinnedBy={chatPinnedBy(message)}
           actions={actions}
