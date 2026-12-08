@@ -177,7 +177,8 @@ function createFromManifest(
   });
 }
 
-function setIcon(
+/** @public */
+export function setIcon(
   token: Redacted.Redacted<string>,
   appId: string,
   pictureUrl: string,
