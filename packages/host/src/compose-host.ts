@@ -133,6 +133,7 @@ import {
   type ThisMachineDevice,
 } from "./this-machine-device.js";
 import { keepTimeZone } from "./time-zone-keeper.js";
+import { turnsPool } from "./turns-pool.js";
 import { windowFocus } from "./window-focus.js";
 
 const HOST_START_ORDER: readonly HostConcern[] = [
@@ -426,6 +427,8 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     const held = local?.held;
 
+    const turns = yield* turnsPool(pool);
+
     const messages = yield* messagesPool({
       pool,
       on: () => switches.on(SYNC_FAMILY.MESSAGES.switch),
@@ -604,6 +607,8 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         reaches: tasks.reaches,
         pool,
         messagesOn: () => switches.on(SYNC_FAMILY.MESSAGES.switch),
+        turns,
+        turnsOn: () => switches.on(SYNC_FAMILY.TRANSCRIPTS.switch),
         agentListed,
       }),
     );
@@ -942,6 +947,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       yield* workspaces.reset;
       yield* tasks.reset;
       yield* agents.reset;
+      yield* turns.forget;
       yield* accountAsks.reset;
       yield* integrations.reset;
       yield* automations.reset;
