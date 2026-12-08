@@ -189,7 +189,9 @@ function messagesFollowed(
         return painted;
       }
 
-      wanted = drewWhole ? asked : wantedOf(collection, threads.slice(0, THREADS_PAINTED));
+      const painting = !drewWhole && (current?.rootMessages.size ?? 0) <= THREADS_PAINTED;
+
+      wanted = painting ? wantedOf(collection, threads.slice(0, THREADS_PAINTED)) : asked;
       requeried();
 
       return undefined;
@@ -198,7 +200,7 @@ function messagesFollowed(
     return (threads) => {
       const laid = messagesOf(threads);
 
-      if (laid !== undefined && laid.painted === undefined && threads.length > 0) drewWhole = true;
+      if (laid !== undefined && laid.painted === undefined) drewWhole = threads.length > 0;
 
       return laid;
     };
