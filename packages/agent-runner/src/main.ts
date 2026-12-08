@@ -1,4 +1,5 @@
 import { createInterface } from "node:readline";
+import { text } from "node:stream/consumers";
 import {
   NodeChildProcessSpawner,
   NodeFileSystem,
@@ -7,6 +8,7 @@ import {
   NodeRuntime,
 } from "@effect/platform-node";
 import { Effect, Exit, Layer, Stream } from "effect";
+import { AGY_CONTEXT_HOOK_ARG, answerAgyContextHook } from "./agy-context.js";
 import { AGY_MCP_RELAY_ARG, relayBearerOf, relayListedMarkOf, runAgyMcpRelay } from "./agy-mcp.js";
 import { checkoutSnapshotsLive } from "./checkout-snapshot.js";
 import { claudeCodeLive } from "./claude-code.js";
@@ -80,6 +82,19 @@ const relay = Effect.gen(function* () {
   return RUNNER_EXIT.ENDED;
 });
 
-NodeRuntime.runMain(relayUrl === undefined ? main : relay, {
+const contextHook = Effect.promise(() => text(process.stdin)).pipe(
+  Effect.map((input) => {
+    process.stdout.write(
+      answerAgyContextHook(process.env.HOME ?? "", process.argv[3] ?? "", input),
+    );
+
+    return RUNNER_EXIT.ENDED;
+  }),
+);
+
+const entry =
+  process.argv[2] === AGY_CONTEXT_HOOK_ARG ? contextHook : relayUrl === undefined ? main : relay;
+
+NodeRuntime.runMain(entry, {
   teardown: (exit) => process.exit(Exit.isSuccess(exit) ? Number(exit.value) : RUNNER_EXIT.FAILED),
 });
