@@ -110,7 +110,7 @@ function messagesFollowed(
   return Effect.gen(function* () {
     let current: Queried | undefined;
     let wanted: Wanted | undefined;
-    let answered = false;
+    let drewWhole = false;
     const asks = yield* Queue.sliding<void>(1);
 
     yield* Effect.addFinalizer(() =>
@@ -155,6 +155,7 @@ function messagesFollowed(
 
     const paintedAmong = (asked: Wanted): boolean =>
       current?.collection === asked.collection &&
+      current.rootMessages.size > 0 &&
       [...current.rootMessages].every((root) => asked.rootMessages.has(root));
 
     const messagesOf = (threads: readonly DrawnRow[]): ThreadsMessages | undefined => {
@@ -178,7 +179,7 @@ function messagesFollowed(
         return { messages: loaded };
       }
 
-      if (!answered && current !== undefined && paintedAmong(asked)) {
+      if (!drewWhole && current !== undefined && paintedAmong(asked)) {
         if (!current.query.isReady()) return undefined;
         const painted = { messages: heldMessages(current), painted: current.rootMessages };
 
@@ -188,7 +189,7 @@ function messagesFollowed(
         return painted;
       }
 
-      wanted = answered ? asked : wantedOf(collection, threads.slice(0, THREADS_PAINTED));
+      wanted = drewWhole ? asked : wantedOf(collection, threads.slice(0, THREADS_PAINTED));
       requeried();
 
       return undefined;
@@ -197,7 +198,7 @@ function messagesFollowed(
     return (threads) => {
       const laid = messagesOf(threads);
 
-      if (laid !== undefined) answered = true;
+      if (laid !== undefined && laid.painted === undefined && threads.length > 0) drewWhole = true;
 
       return laid;
     };
