@@ -13,7 +13,7 @@ import {
 } from "@repo/features/sandbox-request-wire";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { jsonResponse, recordingHttpClient } from "@repo/wire/testing";
-import { Deferred, Effect, Layer, Schema } from "effect";
+import { Deferred, Effect, Layer, Schema, Stream } from "effect";
 import { composeSandboxRequests } from "./compose-sandbox-requests.js";
 import { reporterLayer } from "./effect/seams.js";
 
@@ -157,6 +157,7 @@ const answering = (
       client,
       socket,
       arch: DEVICE_ARCH.ARM64,
+      switchedOn: Stream.make(true),
     });
 
     yield* composer.lifetime;
@@ -217,7 +218,6 @@ describe("composeSandboxRequests", () => {
         cpus: 4,
         memoryMb: 8192,
         network: true,
-        diskVolumes: ["/var/lib/docker", "/var/lib/containerd"],
       });
 
       const [, made] = calls.filter((call) => call.path.endsWith("/exec"));
