@@ -1,4 +1,4 @@
-import { type NativeStackNavigationProp, useNavigation, useRoute } from "expo-router";
+import { type NativeStackNavigationProp, useNavigation } from "expo-router";
 import { useEffect, useLayoutEffect, useState } from "react";
 
 export function usePushStood(): boolean {
@@ -35,22 +35,4 @@ export function usePushStarted(): boolean {
   }, [navigation]);
 
   return started;
-}
-
-export function usePushLanded(): boolean {
-  const navigation = useNavigation<NativeStackNavigationProp<Record<string, undefined>>>();
-  const { key } = useRoute();
-  const [landed, setLanded] = useState(() => navigation.getState()?.routes[0]?.key === key);
-
-  useLayoutEffect(
-    () =>
-      landed
-        ? undefined
-        : navigation.addListener("transitionEnd", (event) => {
-            if (!event.data.closing) setLanded(true);
-          }),
-    [navigation, landed],
-  );
-
-  return landed;
 }
