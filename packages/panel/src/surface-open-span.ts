@@ -107,10 +107,7 @@ function listenInputs(): () => void {
 }
 
 export function noteSurfaceNavigation(moved: { readonly hrefChanged: boolean }): void {
-  const input = lastInputAt;
-  lastInputAt = undefined;
-
-  if (moved.hrefChanged) navigatedAt = input;
+  if (moved.hrefChanged) navigatedAt = lastInputAt;
 }
 
 export function installSurfaceOpenRecorder(
@@ -135,6 +132,8 @@ export function installSurfaceOpenRecorder(
     lastPressAt = undefined;
     lastInputAt = undefined;
     navigatedAt = undefined;
+    lastOpenAt = Number.NEGATIVE_INFINITY;
+    ledThisTurn = undefined;
 
     if (installed === standing) installed = undefined;
   };

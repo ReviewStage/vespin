@@ -21,6 +21,7 @@ const PRESSED_AT = 1_000_000;
 let uninstall: (() => void) | undefined;
 
 afterEach(() => {
+  vi.useRealTimers();
   uninstall?.();
   uninstall = undefined;
   window.document.body.replaceChildren();
@@ -66,47 +67,44 @@ test("one press that opens a task's page and its comments together times both fr
   assert.equal(spans[1]?.startedAt, spans[0]?.startedAt);
 });
 
-function input(kind: "key" | "pointer" | "dispatched", at: number): Event {
-  const event =
-    kind === "key"
-      ? new KeyboardEvent("keydown", { key: "k", bubbles: true })
-      : new MouseEvent("click", { bubbles: true, detail: kind === "pointer" ? 1 : 0 });
+const INPUT = {
+  KEY: "key",
+  KEY_THEN_DISPATCHED_CLICK: "key-then-dispatched-click",
+} as const;
 
-  vi.spyOn(event, "timeStamp", "get").mockReturnValue(at);
+type Input = (typeof INPUT)[keyof typeof INPUT];
 
-  return event;
+function pressed(input: Input, at: number): void {
+  const key = new KeyboardEvent("keydown", { key: "Enter", bubbles: true });
+  vi.spyOn(key, "timeStamp", "get").mockReturnValue(at);
+  window.document.body.dispatchEvent(key);
+
+  if (input === INPUT.KEY) return;
+  const click = new MouseEvent("click", { bubbles: true, detail: 0 });
+
+  vi.spyOn(click, "timeStamp", "get").mockReturnValue(at + 200);
+  window.document.body.dispatchEvent(click);
 }
 
-let pressedRun = 2;
-
 test.each([
-  ["a key whose handling moves the panel times the open from the key", "key", true, true, true],
+  ["a key whose handling moves the panel times the open from the key", INPUT.KEY, true, true, true],
   [
-    "a click whose handling moves the panel times the open from the click",
-    "pointer",
+    "a key the page answers with its own click times the open from the key",
+    INPUT.KEY_THEN_DISPATCHED_CLICK,
     true,
     true,
     true,
   ],
   [
     "a move after the key's handling ended leaves the open timed from its start",
-    "key",
+    INPUT.KEY,
     true,
     false,
     false,
   ],
-  ["a key that moves nothing leaves the open timed from its start", "key", false, true, false],
-  [
-    "a click the panel dispatched itself leaves the open timed from its start",
-    "dispatched",
-    true,
-    true,
-    false,
-  ],
-] as const)("%s", (_, kind, hrefChanged, withinHandling, led) => {
+  ["a key that moves nothing leaves the open timed from its start", INPUT.KEY, false, true, false],
+] as const)("%s", (_, input, hrefChanged, withinHandling, led) => {
   const spans: PanelSpan[] = [];
-  pressedRun += 1;
-  const pressedAt = PRESSED_AT * pressedRun;
   vi.useFakeTimers({ toFake: ["setTimeout"] });
   uninstall = installSurfaceOpenRecorder((span) => spans.push(span), SURFACE_PLATFORM.WEB);
   vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((frame) => {
@@ -114,38 +112,37 @@ test.each([
 
     return 0;
   });
-  vi.spyOn(Date, "now").mockReturnValue(pressedAt);
-  vi.spyOn(performance, "now").mockReturnValue(pressedAt + 500);
-  window.document.body.dispatchEvent(input(kind, pressedAt));
+  vi.spyOn(Date, "now").mockReturnValue(PRESSED_AT);
+  vi.spyOn(performance, "now").mockReturnValue(PRESSED_AT + 500);
+  pressed(input, PRESSED_AT);
 
   if (!withinHandling) vi.runAllTimers();
   noteSurfaceNavigation({ hrefChanged });
   const page = opened(SURFACE_KIND.TASK);
   assert.ok(page !== undefined);
   endSurfaceOpen(page, 1);
-  vi.useRealTimers();
 
-  assert.equal(spans[0]?.startedAt, led ? pressedAt - 500 : pressedAt);
+  assert.equal(spans[0]?.startedAt, led ? PRESSED_AT - 500 : PRESSED_AT);
 });
 
 test("a move with no input of its own retires the lead an earlier move took", () => {
   const spans: PanelSpan[] = [];
-  pressedRun += 1;
-  const pressedAt = PRESSED_AT * pressedRun;
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
   uninstall = installSurfaceOpenRecorder((span) => spans.push(span), SURFACE_PLATFORM.WEB);
   vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((frame) => {
     frame(performance.now());
 
     return 0;
   });
-  vi.spyOn(Date, "now").mockReturnValue(pressedAt);
-  vi.spyOn(performance, "now").mockReturnValue(pressedAt + 500);
-  window.document.body.dispatchEvent(input("pointer", pressedAt));
+  vi.spyOn(Date, "now").mockReturnValue(PRESSED_AT);
+  vi.spyOn(performance, "now").mockReturnValue(PRESSED_AT + 500);
+  pressed(INPUT.KEY, PRESSED_AT);
   noteSurfaceNavigation({ hrefChanged: true });
+  vi.runAllTimers();
   noteSurfaceNavigation({ hrefChanged: true });
   const page = opened(SURFACE_KIND.TASK);
   assert.ok(page !== undefined);
   endSurfaceOpen(page, 1);
 
-  assert.equal(spans[0]?.startedAt, pressedAt);
+  assert.equal(spans[0]?.startedAt, PRESSED_AT);
 });
