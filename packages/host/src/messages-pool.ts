@@ -1,4 +1,5 @@
 import type { AgentInboxMessagedView, ManagerChatRefusal } from "@repo/features/agent-view";
+import { INBOX_BOUNDS } from "@repo/features/inbox-wire";
 import { LIVE_SIGNED_OUT, type SealedLiveQueryWire } from "@repo/features/live-wire";
 import {
   MESSAGES_PAGE,
@@ -19,7 +20,7 @@ import {
   type RowKind,
   rowOf,
 } from "@repo/sync";
-import { and, createLiveQueryCollection, eq, isNull, not, type Ref } from "@tanstack/db";
+import { and, createLiveQueryCollection, eq, inArray, isNull, not, type Ref } from "@tanstack/db";
 import { Deferred, Effect, Option, Predicate, Queue, Schema, Scope, Semaphore } from "effect";
 import {
   type FirstRead,
@@ -462,6 +463,10 @@ function filesMoved(
   });
 }
 
+const ASKED_HOW = { WHOLE: "whole", DELTA: "delta", PAGE: "page" } as const;
+
+type AskedHow = (typeof ASKED_HOW)[keyof typeof ASKED_HOW];
+
 interface Landing {
   readonly rows: readonly PooledMessage[];
   readonly gone: readonly string[];
@@ -621,18 +626,7 @@ function deltaLanding(
 
   return Effect.map(
     readOnce(() => homeQuery(stood.collection, key)),
-    (homed) => {
-      const homedIds = new Set(homed.map((message) => message.id));
-
-      const held = [
-        ...homed,
-        ...[...loose.keys()].flatMap((id) => {
-          const row = homedIds.has(id) ? undefined : stood.collection.get(id);
-
-          return row === undefined ? [] : [rowOf<PooledMessage, object>(row)];
-        }),
-      ];
-
+    (held) => {
       const goneSet = new Set([...gone, ...landedLocals([...answered, ...held])]);
 
       return {
@@ -699,8 +693,82 @@ function askedOf(rows: MessagesRows): readonly PooledMessage[] {
   return (rows.asks ?? []).map((message) => pooled(message, filesOf.get(message.id) ?? []));
 }
 
-function withAsked(landing: Landing, asked: readonly PooledMessage[]): Landing {
-  return asked.length === 0 ? landing : { ...landing, rows: [...landing.rows, ...asked] };
+function itemsQuery(collection: RowCollection<PooledMessage, string>, itemIds: readonly string[]) {
+  return createLiveQueryCollection({
+    query: (q) =>
+      q.from({ message: collection }).where(({ message }) => inArray(message.itemId, [...itemIds])),
+    startSync: true,
+    gcTime: 0,
+  });
+}
+
+function itemIdsOf(rows: readonly PooledMessage[]): readonly string[] {
+  return [...new Set(rows.flatMap((message) => (message.itemId === null ? [] : [message.itemId])))];
+}
+
+function askedFloors(asked: readonly PooledMessage[]): ReadonlyMap<string, number> {
+  const byItem = new Map<string, number[]>();
+
+  for (const message of asked) {
+    if (message.itemId === null) continue;
+    byItem.set(message.itemId, [...(byItem.get(message.itemId) ?? []), message.seq]);
+  }
+
+  return new Map(
+    [...byItem].flatMap(([itemId, seqs]) => {
+      const newest = seqs.toSorted((one, other) => other - one);
+
+      const floor =
+        newest.length < INBOX_BOUNDS.MAX_MESSAGES_READ
+          ? Number.NEGATIVE_INFINITY
+          : newest[INBOX_BOUNDS.MAX_MESSAGES_READ - 1];
+
+      return floor === undefined ? [] : [[itemId, floor] as const];
+    }),
+  );
+}
+
+function askedLanding(
+  stood: Stood,
+  landing: Landing,
+  asked: readonly PooledMessage[],
+  how: AskedHow,
+): Effect.Effect<Landing> {
+  const itemIds = itemIdsOf([...landing.rows, ...asked]);
+
+  if (itemIds.length === 0) return Effect.succeed(landing);
+
+  return Effect.map(
+    readOnce(() => itemsQuery(stood.collection, itemIds)),
+    (held) => {
+      const heldById = new Map(held.map((message) => [message.id, message]));
+      const carried = new Set(asked.map((message) => message.id));
+      const floors = how === ASKED_HOW.WHOLE ? askedFloors(asked) : new Map<string, number>();
+
+      const stale = held.filter((message) => {
+        const floor = message.itemId === null ? undefined : floors.get(message.itemId);
+
+        return (
+          floor !== undefined && message.seq >= floor && !carried.has(message.id) && !local(message)
+        );
+      });
+
+      const standingKept = landing.rows.map((message) => {
+        const standing = heldById.get(message.id)?.item;
+
+        return message.item == null && standing != null ? { ...message, item: standing } : message;
+      });
+
+      const landed =
+        how === ASKED_HOW.PAGE ? asked.filter((message) => !heldById.has(message.id)) : asked;
+
+      return {
+        ...landing,
+        rows: [...standingKept, ...landed],
+        gone: [...landing.gone, ...stale.map((message) => message.id)],
+      };
+    },
+  );
 }
 
 const decodePage = (answer: MessagesAnswer) =>
@@ -837,9 +905,14 @@ function landed(
       const asked = askedOf(rows);
       const whole = standing?.past === undefined;
 
-      const landing = whole
-        ? withAsked(yield* wholeLanding(stood, key, answered), asked)
-        : yield* deltaLanding(stood, key, [...answered, ...asked], rows.files, standing.gone);
+      const landing = yield* askedLanding(
+        stood,
+        whole
+          ? yield* wholeLanding(stood, key, answered)
+          : yield* deltaLanding(stood, key, answered, rows.files, standing.gone),
+        asked,
+        whole ? ASKED_HOW.WHOLE : ASKED_HOW.DELTA,
+      );
 
       yield* laid(stood, key, landing, standing, whole);
     }),
@@ -986,8 +1059,11 @@ function pageLanded(
       owe(stood, key);
 
       return Effect.map(
-        Effect.flatMap(pageLanding(stood, key, answered, before), (landing) =>
-          laid(stood, key, withAsked(landing, askedOf(rows.value)), undefined, false),
+        Effect.flatMap(
+          Effect.flatMap(pageLanding(stood, key, answered, before), (landing) =>
+            askedLanding(stood, landing, askedOf(rows.value), ASKED_HOW.PAGE),
+          ),
+          (landing) => laid(stood, key, landing, undefined, false),
         ),
         () => {
           for (const drawn of stood.drawns) drawn.paged(answered);
