@@ -1919,7 +1919,11 @@ function written<Row extends object, Change, Input, Answer>(
       ),
     );
 
-    if (stood !== undefined) interrupted.undo = Effect.andThen(drop, unkeep);
+    if (restored === undefined) {
+      interrupted.undo = Effect.andThen(drop, unkeep).pipe(
+        Effect.ensuring(Deferred.succeed(turn.answered, undefined)),
+      );
+    }
 
     const joinable = { now: false, letGo: false, sent: restored !== undefined };
 
