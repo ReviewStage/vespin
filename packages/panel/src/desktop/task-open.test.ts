@@ -45,6 +45,7 @@ import {
 import { windowRouter } from "../testing/window-router.js";
 import { useHomeRoute, useUnknownWorkspaceRoute } from "../workspace-routes.js";
 import { DesktopTasks } from "./desktop-tasks.js";
+import { prefetchAgentPlaces } from "./pages-on-demand.js";
 
 const TASK: Task = {
   id: "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10",
@@ -150,6 +151,8 @@ async function settle(): Promise<void> {
 
 test("a task opened on an agent whose list is still read follows the agent's transcript at once", async () => {
   const held = heldTranscript();
+
+  await prefetchAgentPlaces();
   mount(opened({ read: true, listed: false }));
   await settle();
 

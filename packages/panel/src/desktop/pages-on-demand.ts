@@ -70,10 +70,13 @@ export function prefetchPullRequestTab(): void {
   pullRequestTab.load().catch(() => undefined);
 }
 
-export function prefetchAgentPlaces(): void {
-  agentTab
+export function prefetchAgentPlaces(): Promise<void> {
+  return agentTab
     .load()
     .then(() => managerChat.load())
     .then(() => agentPage.load())
-    .catch(() => undefined);
+    .then(
+      () => undefined,
+      () => undefined,
+    );
 }

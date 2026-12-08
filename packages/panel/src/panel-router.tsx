@@ -608,7 +608,8 @@ const PLACES_DRAWN_ON_DEMAND: ReadonlySet<string> = new Set([
 export function loadRouteChunksAt(router: PanelRouter, pathname: string): Promise<void> {
   const [matchedRoutes] = router.getMatchedRoutes(pathname);
 
-  if (matchedRoutes.some((route) => PLACES_DRAWN_ON_DEMAND.has(route.id))) prefetchAgentPlaces();
+  if (matchedRoutes.some((route) => PLACES_DRAWN_ON_DEMAND.has(route.id)))
+    void prefetchAgentPlaces();
 
   return Promise.all(matchedRoutes.map((route) => router.loadRouteChunk(route))).then(
     () => undefined,
