@@ -28,6 +28,7 @@ import { inboxMessage } from "../schemas/inbox-message.js";
 import { installedSkill } from "../schemas/installed-skill.js";
 import { integrationConnection } from "../schemas/integration.js";
 import { integrationInstallation } from "../schemas/integration-installation.js";
+import { laterItem } from "../schemas/later-item.js";
 import { machineCommand } from "../schemas/machine-command.js";
 import { machineCommandAsk } from "../schemas/machine-command-ask.js";
 import { managerChatMessage } from "../schemas/manager-chat-message.js";
@@ -412,6 +413,14 @@ export const threadReadSync = defineSyncTable(threadRead, {
   topics: [
     { kind: TOPIC.ACCOUNT, column: threadRead.userId },
     { kind: TOPIC.ACCOUNT_INBOX, column: threadRead.userId },
+  ],
+  log: LOG.EVERY,
+});
+
+const laterItemSync = defineSyncTable(laterItem, {
+  topics: [
+    { kind: TOPIC.ACCOUNT, column: laterItem.userId },
+    { kind: TOPIC.ACCOUNT_INBOX, column: laterItem.userId },
   ],
   log: LOG.EVERY,
 });
@@ -812,6 +821,7 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   taskReadSync,
   agentReadSync,
   threadReadSync,
+  laterItemSync,
   machineCommandSync,
   machineCommandAskSync,
   accountPreferenceSync,

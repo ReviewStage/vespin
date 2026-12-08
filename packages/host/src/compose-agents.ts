@@ -122,7 +122,7 @@ import {
   PULL_REQUEST_ACTION,
   PULL_REQUEST_WRITE_OUTCOME,
 } from "@repo/features/pull-request-write-wire";
-import { markedAs, unreadThroughOf } from "@repo/features/read-mark";
+import { markedAs, READ_MARK, unreadThroughOf } from "@repo/features/read-mark";
 import { type ReplyButtonView, replyButtonViewSchema } from "@repo/features/reply-button-wire";
 import { agentGoneFacts, isAgentGone } from "@repo/features/shown-agent-read";
 
@@ -136,6 +136,7 @@ import {
 import { carried, GATEWAY_EVENT, GATEWAY_METHOD } from "@repo/gateway";
 import {
   type AnyWrite,
+  anyBeside,
   anyWrite,
   declaredEither,
   declaredWrite,
@@ -416,6 +417,7 @@ export type AgentClient = Pick<
   | "remindInboxItem"
   | "inboxItemHome"
   | "markInboxItemUnread"
+  | "markInboxItemReadMark"
   | "markInboxRead"
   | "inboxAttachment"
   | "agentPicture"
@@ -453,6 +455,7 @@ export interface AgentsDependencies extends AccountGateDependencies {
   drawsGaps?: boolean;
   threadsApart?: boolean;
   inboxKeeping?: () => InboxKeeping;
+  retryInboxRows?: Effect.Effect<void>;
   keptWords?: KeptWords;
   listed?: (txid: string | undefined) => Effect.Effect<void>;
   pullRequestListings?: Effect.Effect<Stream.Stream<PullRequestListing>, never, Scope.Scope>;
@@ -1733,6 +1736,10 @@ function composed(
     });
   });
 
+  const chatSentOnce = queues.inTurn(({ agentId, ...request }: AgentChatSendParams) =>
+    asked(client.chatSend(agentId, request)),
+  );
+
   const chatReacted = queues.inTurn(
     ({ agentId, messageId, kind, reacted }: ManagerChatReactParams) =>
       asked(client.chatReact(agentId, messageId, { kind, reacted })),
@@ -1745,13 +1752,6 @@ function composed(
   const chatEdited = queues.inTurn(({ agentId, messageId, ...request }: ManagerChatEditParams) =>
     asked(client.chatEdit(agentId, messageId, request)),
   );
-
-  const messageWritten = messageWrites({
-    pool: dependencies.pool,
-    send: declaredWrite(dependencies.pool, chatSent),
-    sender: () => dependencies.reader?.(),
-    now: kernel.now,
-  });
 
   const pressed = queues.inTurn((params: ReplyButtonPressParams) =>
     asked(client.pressReplyButton(params)),
@@ -1888,7 +1888,7 @@ function composed(
     ),
     pinned: threadWrite<ManagerChatPinParams, ManagerChatPinAnswerView>(
       ({ messageId }) => messageId,
-      ({ agentId, messageId, pinned, pinnedByName }) =>
+      ({ agentId, messageId, pinned, pinnedByName, pinnedById }) =>
         (page) =>
           threadsWithMessages(page, agentId, (messages) =>
             withPinPress(messages, {
@@ -1896,6 +1896,7 @@ function composed(
               pinned,
               pinnedAt: kernel.now(),
               pinnedByName: pinnedByName ?? null,
+              pinnedById: pinnedById ?? null,
             }),
           ),
       declaredWrite(dependencies.pool, chatPinned),
@@ -1942,6 +1943,23 @@ function composed(
     "failure" in answer
       ? { txid: undefined, item: undefined, kept: false }
       : { txid: answer.txid, item: answer.item, kept: answer.taken !== false };
+
+  const readStateSent = (
+    itemId: string,
+    unread: boolean,
+    unreadFrom: AgentInboxReadStateParams["unreadFrom"],
+    key: string | undefined,
+  ) => {
+    if (!unread) return client.markInboxItemRead(itemId, key);
+
+    return unreadFrom === undefined
+      ? client.markInboxItemUnread(itemId, key)
+      : client.markInboxItemReadMark(
+          itemId,
+          { readMark: READ_MARK.UNREAD, unreadFrom: unreadFrom.messageId },
+          key,
+        );
+  };
 
   const inboxWritesOn = <Row extends PlacedInboxFields>(
     kind: RowKind<Row, InboxChange>,
@@ -2028,38 +2046,63 @@ function composed(
       ({ itemId, ...request }, key) => asked(client.takeBackInbox(itemId, request, key)),
     );
 
+    const messageChange = ({
+      itemId,
+      answers,
+      revision,
+      clientKey: key,
+      text,
+    }: AgentInboxMessageParams): InboxChange => {
+      const [by, at] = [reader(), kernel.now()];
+
+      if (answers === undefined) {
+        return {
+          kind: INBOX_CHANGE.REPLIED,
+          itemId,
+          item: (item) => repliedNow(item, revision, by, at),
+        };
+      }
+
+      return {
+        kind: INBOX_CHANGE.SETTLED,
+        itemId,
+        item: (item) =>
+          asksOpen(item, answers.ask)
+            ? answeredNow(item, { key, text, answers }, by, at)
+            : undefined,
+      };
+    };
+
+    const messageOnce = ({ itemId, ...request }: AgentInboxMessageParams) =>
+      asked(client.messageInbox(itemId, request));
+
     const messaged = inboxWrite<AgentInboxMessageParams, AgentInboxMessagedView>(
       ({ itemId }) => [itemId],
-      ({ itemId, answers, revision, clientKey: key, text }) => {
-        const [by, at] = [reader(), kernel.now()];
-
-        if (answers === undefined) {
-          return {
-            kind: INBOX_CHANGE.REPLIED,
-            itemId,
-            item: (item) => repliedNow(item, revision, by, at),
-          };
-        }
-
-        return {
-          kind: INBOX_CHANGE.SETTLED,
-          itemId,
-          item: (item) =>
-            asksOpen(item, answers.ask)
-              ? answeredNow(item, { key, text, answers }, by, at)
-              : undefined,
-        };
-      },
-      ({ itemId, ...request }) => asked(client.messageInbox(itemId, request)),
+      messageChange,
+      messageOnce,
     );
+
+    const messageBeside = (_params: AgentInboxMessageParams) => [
+      anyBeside({
+        kind,
+        keys: ({ itemId }: AgentInboxMessageParams) => [itemId],
+        change: messageChange,
+        confirmedBy: (answer: AgentInboxMessagedView) =>
+          "failure" in answer ? undefined : answer.txid,
+      }),
+    ];
 
     const marked = inboxWrite<AgentInboxReadStateParams, AgentInboxReadStateView>(
       ({ itemId }) => [itemId],
-      ({ itemId, unread }) => ({ kind: INBOX_CHANGE.MARKED, itemIds: new Set([itemId]), unread }),
-      ({ itemId, unread }, key) =>
-        asked(
-          unread ? client.markInboxItemUnread(itemId, key) : client.markInboxItemRead(itemId, key),
-        ),
+      ({ itemId, unread, unreadFrom }) => ({
+        kind: INBOX_CHANGE.MARKED,
+        itemIds: new Set([itemId]),
+        unread,
+        readThrough:
+          unread && unreadFrom !== undefined ? unreadThroughOf(unreadFrom.sentAt) : undefined,
+      }),
+      ({ itemId, unread, unreadFrom }, key) =>
+        asked(readStateSent(itemId, unread, unreadFrom, key)),
       {
         name: INBOX_QUEUED_WRITE.READ_STATE,
         input: agentInboxReadStateParamsSchema,
@@ -2106,6 +2149,8 @@ function composed(
       close: declaredWrite(dependencies.pool, closed),
       takeBack: declaredWrite(dependencies.pool, tookBack),
       message: declaredWrite(dependencies.pool, messaged),
+      messageOnce,
+      messageBeside,
       readState: declaredWrite(dependencies.pool, marked),
       remind: declaredWrite(dependencies.pool, reminded),
       readAll: declaredWrite(dependencies.pool, markedAll),
@@ -2130,6 +2175,20 @@ function composed(
   const leanWrites = inboxWritesOn(INBOX_THREAD, threadItemOf);
   const wholeWrites = inboxWritesOn(INBOX_ITEM, itemOf);
   const keptLean = () => dependencies.inboxKeeping?.() === INBOX_KEEPING.LEAN;
+
+  const messageWritten = messageWrites({
+    pool: dependencies.pool,
+    on: () => dependencies.messagesOn?.() === true,
+    send: declaredWrite(dependencies.pool, chatSent),
+    sendOnce: declaredWrite(dependencies.pool, chatSentOnce),
+    edit: declaredWrite(dependencies.pool, chatEdited),
+    react: threadWritten.reacted,
+    pin: threadWritten.pinned,
+    messageOnce: (params) => (keptLean() ? leanWrites : wholeWrites).messageOnce(params),
+    messageBeside: (params) => (keptLean() ? leanWrites : wholeWrites).messageBeside(params),
+    sender: () => dependencies.reader?.(),
+    now: kernel.now,
+  });
 
   const acts: AgentsActs = {
     CHAPTERS_REPOSITORY_GENERATE: (key) => asked(pullRequests.generateChapters(key)),
@@ -2209,15 +2268,15 @@ function composed(
         ),
     }),
     AGENTS_CHAT_SEND: managerChats.sending((params) =>
-      dependencies.messagesOn?.() === true && messageWritten.sends(params)
+      messageWritten.sends(params)
         ? messageWritten.sent(params)
         : declaredWrite(dependencies.pool, chatSent)(params),
     ),
     AGENTS_CHAT_UNSEND: (params) =>
       Effect.andThen(messageWritten.unsent(params), managerChats.unsend(params)),
-    AGENTS_CHAT_REACT: managerChats.reacting(threadWritten.reacted),
-    AGENTS_CHAT_PIN: managerChats.pinning(threadWritten.pinned),
-    AGENTS_CHAT_EDIT: managerChats.editing(declaredWrite(dependencies.pool, chatEdited)),
+    AGENTS_CHAT_REACT: managerChats.reacting(messageWritten.reacted),
+    AGENTS_CHAT_PIN: managerChats.pinning(messageWritten.pinned),
+    AGENTS_CHAT_EDIT: managerChats.editing(messageWritten.edited),
     AGENTS_CHOOSE: declaredWrite(dependencies.pool, chosen),
     AGENTS_RENAME: declaredWrite(dependencies.pool, renamed),
     AGENTS_SERVERS: declaredWrite(dependencies.pool, switched),
@@ -2309,7 +2368,9 @@ function composed(
     AGENTS_INBOX_ANSWER: declaredEither(keptLean, leanWrites.answer, wholeWrites.answer),
     AGENTS_INBOX_CLOSE: declaredEither(keptLean, leanWrites.close, wholeWrites.close),
     AGENTS_INBOX_TAKE_BACK: declaredEither(keptLean, leanWrites.takeBack, wholeWrites.takeBack),
-    AGENTS_INBOX_MESSAGE: declaredEither(keptLean, leanWrites.message, wholeWrites.message),
+    AGENTS_INBOX_MESSAGE: messageWritten.messaged(
+      declaredEither(keptLean, leanWrites.message, wholeWrites.message),
+    ),
     AGENTS_INBOX_START: ({ from, ...start }) =>
       from !== undefined
         ? threadStarts.start({ ...start, from })
@@ -2418,7 +2479,11 @@ function composed(
       hold: (scope) => holders.hold(new InboxScopeKey({ kind: scope.kind, id: scope.id })),
       retry: (scope) => holders.retry(new InboxScopeKey({ kind: scope.kind, id: scope.id })),
     },
-    AGENTS_INBOX_ITEMS_RETRY: () => sessionReads.reopen(LIVE_READ.INBOX_ITEMS, followItems),
+    AGENTS_INBOX_ITEMS_RETRY: () =>
+      Effect.andThen(
+        sessionReads.reopen(LIVE_READ.INBOX_ITEMS, followItems),
+        dependencies.retryInboxRows ?? Effect.void,
+      ),
     AGENTS_PREFERENCES_RETRY: () =>
       Effect.suspend(() => {
         const userId = dependencies.accountId();
@@ -2593,6 +2658,7 @@ function composed(
       anyWrite(renamed),
       anyWrite(pinned),
       ...(keptLean() ? leanWrites : wholeWrites).queueable,
+      ...messageWritten.queueable,
       threadStarts.queueable,
     ],
   };

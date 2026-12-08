@@ -1212,7 +1212,6 @@ export function DescriptionDocumentEditor({
                 taskName: task.name,
                 workspace: mentions.place.workspace,
                 repository: task.repository,
-                pages: page?.pages,
                 agents: page?.agents,
                 readAgents: page?.readAgents,
                 pullRequests: page?.pullRequests,

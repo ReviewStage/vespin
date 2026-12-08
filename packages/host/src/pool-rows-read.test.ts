@@ -64,11 +64,12 @@ function poolOn(file: string) {
       Effect.promise(() => database.close()),
     );
 
-    const collections: CollectionsStore = { keep: database.keep, scope };
+    const collections: CollectionsStore = { keep: database.keep, scope, heldRows: undefined };
 
     const pool = yield* Scope.provide(scope)(
       entityPool({
         mintKey: () => "key",
+        replayedForMs: Number.POSITIVE_INFINITY,
         replayRefused: Effect.void,
         store: { collections: () => collections },
       }),
@@ -162,6 +163,7 @@ it.effect(
         kind: INBOX_CHANGE.MARKED,
         itemIds: new Set([changed]),
         unread: true,
+        readThrough: 1_234,
       };
 
       const writing = yield* Effect.forkChild(
@@ -179,15 +181,15 @@ it.effect(
       const rows = yield* drawn((each) => each.some((row) => row.unread === true));
 
       assert.deepEqual(
-        rows.map(({ id, unread }) => [id, unread === true]),
-        before.map((id) => [id, id === changed]),
+        rows.map(({ id, unread, readThrough }) => [id, unread === true, readThrough]),
+        before.map((id) => [id, id === changed, id === changed ? 1_234 : undefined]),
       );
       yield* Fiber.interrupt(writing);
     }),
 );
 
 it.effect(
-  "the account's attention draws the threads that are open, unread or reminded, a settled thread joins once a write marks it unread, and another account's attention draws none",
+  "the account's attention draws the threads that are open, unread or reminded, a settled thread joins once a write marks it unread, its whole draws every thread, and another account's draws none",
   () =>
     Effect.gen(function* () {
       const { pool } = yield* poolOn(join(yield* folder, "pool.sqlite"));
@@ -208,6 +210,18 @@ it.effect(
       });
 
       assert.deepEqual(ids(yield* attention((rows) => rows.length > 0)), [ELSEWHERE.id, FIRST.id]);
+
+      const whole = yield* heldOver(pool, {
+        kind: POOL_KIND.INBOX_THREAD,
+        index: POOL_INDEX.WHOLE,
+        value: ACCOUNT,
+      });
+
+      assert.deepEqual(ids(yield* whole((rows) => rows.length > 0)), [
+        ELSEWHERE.id,
+        FIRST.id,
+        SETTLED.id,
+      ]);
 
       const writing = yield* Effect.forkChild(
         pool.write(
@@ -232,13 +246,15 @@ it.effect(
       ]);
       yield* Fiber.interrupt(writing);
 
-      const elsewhere = yield* heldOver(pool, {
-        kind: POOL_KIND.INBOX_THREAD,
-        index: POOL_INDEX.ATTENTION,
-        value: "user-b",
-      });
+      for (const index of [POOL_INDEX.ATTENTION, POOL_INDEX.WHOLE]) {
+        const elsewhere = yield* heldOver(pool, {
+          kind: POOL_KIND.INBOX_THREAD,
+          index,
+          value: "user-b",
+        });
 
-      assert.deepEqual(yield* elsewhere(() => true), []);
+        assert.deepEqual(yield* elsewhere(() => true), []);
+      }
     }),
 );
 

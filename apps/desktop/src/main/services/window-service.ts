@@ -48,7 +48,7 @@ import { appBundlePath, appNotificationSettings } from "../native/app-bundle";
 import { permissionGuideHelper } from "../native/permission-guide-helper";
 import { CallWindow } from "../window/call-window";
 import { CallWindowPresence } from "../window/call-window-presence";
-import { followDockIcon } from "../window/dock-icon";
+import { drawDockIconWithBand } from "../window/dock-icon";
 import { askForNotifications } from "../window/notice-doors";
 import { NotificationPrompt } from "../window/notification-prompt";
 import { pageResponse } from "../window/page-protocol";
@@ -422,7 +422,7 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
       const bandDockIcon =
         config.packaged && material === WINDOW_MATERIAL.LIQUID_GLASS
           ? undefined
-          : followDockIcon(path.join(config.resourceDirectory, "icon"), badge, config.report);
+          : drawDockIconWithBand(path.join(config.resourceDirectory, "icon"), badge, config.report);
 
       const buildLabelMenu = (shown: boolean): BuildLabelMenu => ({
         shown,

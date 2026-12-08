@@ -1,24 +1,13 @@
 import type { AgentSummary } from "@repo/features/agent-wire";
 import { LINK_DESTINATION, linkOf, pullRequestAddressOf } from "@repo/features/link-grammar";
 import { listedPullRequestOf } from "@repo/ui/pull-request-link";
-import { useQuery } from "@tanstack/react-query";
-import { Predicate } from "effect";
 import { type ReactNode, useCallback, useMemo, useRef, useSyncExternalStore } from "react";
 import { tabCard } from "../desktop/tab-card.js";
-import {
-  useAgentPending,
-  useTaskListCollections,
-  useTaskListRow,
-} from "../task-list-collections.js";
-import {
-  AGENTS_LISTED,
-  appStateQuery,
-  selectAgentsListed,
-  selectWorkspaces,
-  useAppStateSlice,
-} from "../use-app-state.js";
+import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
+import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import { type AgentSubject, agentSubject, NOTHING_HELD } from "./agent-ref.js";
 import { type CardFoot, taskFoot } from "./agent-tab-card.js";
+import { agentOf, UNLISTED, useListedAgent } from "./listed-agent.js";
 import { linkChip } from "./mention-chip.js";
 import { type MentionedAgentsPlace, useMentionedPlace } from "./mentioned-place.js";
 import { TAB_KIND } from "./tab-look.js";
@@ -33,29 +22,6 @@ const TASK_WORDS = {
 } as const;
 
 const NO_PULL_REQUESTS: AgentsControl["pullRequests"] = new Map();
-
-const UNLISTED = {
-  READING: "reading",
-  ABSENT: "absent",
-} as const;
-
-type Listed = AgentSummary | (typeof UNLISTED)[keyof typeof UNLISTED];
-
-function agentOf(listed: Listed): AgentSummary | undefined {
-  return Predicate.isString(listed) ? undefined : listed;
-}
-
-function useListedAgent(agentId: string): Listed {
-  const agent = useTaskListRow(useTaskListCollections().agents, agentId);
-  const listed = useQuery({ ...appStateQuery, select: selectAgentsListed }).data;
-  const pending = useAgentPending(agentId);
-
-  if (agent !== undefined) return agent;
-
-  return listed === undefined || listed === AGENTS_LISTED.READING || pending
-    ? UNLISTED.READING
-    : UNLISTED.ABSENT;
-}
 
 function useListedModel(agentId: string): string | undefined {
   return useTaskListRow(useTaskListCollections().agents, agentId)?.model;

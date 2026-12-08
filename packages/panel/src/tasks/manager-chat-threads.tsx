@@ -158,6 +158,7 @@ export function ThreadAskRule({
 }
 
 export interface ThreadDoors {
+  readonly agentId: string;
   readonly open: string | undefined;
   readonly onOpen: (root: string) => void;
 }

@@ -15,9 +15,14 @@ import {
   HostedTaskClient,
   HostedTerminalClient,
   HostedWorkspaceClient,
+  IDEMPOTENCY_KEY,
 } from "@repo/features";
 import { agentAtWork } from "@repo/features/agent-status";
-import { type ClientIdentity, clientNamedOnService } from "@repo/features/client-identity";
+import {
+  CLIENT_PLATFORM,
+  type ClientIdentity,
+  clientNamedOnService,
+} from "@repo/features/client-identity";
 import { HostedInstalledSkillClient } from "@repo/features/installed-skill-client";
 import { INTEGRATION_LANDING } from "@repo/features/integration-wire";
 import { LIVE_SIGNED_OUT } from "@repo/features/live-wire";
@@ -42,7 +47,7 @@ import {
 } from "@repo/settings";
 import type { SettingsUpdateResult } from "@repo/settings/wire";
 import { type EntityPool, entityPool } from "@repo/sync";
-import { Effect, Layer, Option, Stream } from "effect";
+import { Effect, FiberHandle, Layer, Option, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Path from "effect/Path";
@@ -79,6 +84,7 @@ import {
   type Environment,
   LoopbackListener,
   MirrorPlatform,
+  PlatformMemoryWarnings,
   Reporter,
   ShutdownSignal,
   TerminalSocket,
@@ -105,6 +111,7 @@ import { shutdownStepsFlushingEvents } from "./lifecycle.js";
 import { liveSocketClient } from "./live-socket.js";
 import {
   inboxKeepingOf,
+  KEEPS_INBOX,
   LocalStoreBackend,
   type LocalStoreBackendSeam,
   localCopy,
@@ -113,11 +120,13 @@ import { LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { MESSAGE, messagesParams, messagesPool } from "./messages-pool.js";
 import { HOST_NODE_CAPABILITY } from "./node-capabilities.js";
+import { POOL_INDEX, POOL_KIND } from "./pool-rows.js";
 import { heldPoolRows } from "./pool-rows-read.js";
 import { offlineRefusedCount } from "./queued-writes.js";
 import { createGatewayService } from "./service.js";
 import { ServiceCallWatch } from "./service-call-watch.js";
 import { syncSwitches } from "./sync-switches.js";
+import { AGENT, PLAN } from "./task-list-collections.js";
 import {
   enrolledHostDeviceId,
   openThisMachineDevice,
@@ -258,6 +267,8 @@ interface PlatformConcernRequirements {
 
 const FIRST_OPENED: readonly ((pool: EntityPool) => Effect.Effect<void>)[] = [
   (pool) => pool.warm(MESSAGE),
+  (pool) => pool.warm(PLAN),
+  (pool) => pool.warm(AGENT),
 ];
 
 const RETIRED_ENTITY_FILE = "entities.sealed";
@@ -271,6 +282,8 @@ const forgetRetiredEntityFile = Effect.fn("host/forgetRetiredEntityFile")(functi
   yield* Effect.ignore(fileSystem.remove(file, { force: true }));
   yield* Effect.ignore(fileSystem.remove(`${file}.tmp`, { force: true }));
 });
+
+const BADGE_DRAWN_ON: ReadonlySet<string> = new Set([CLIENT_PLATFORM.DESKTOP, CLIENT_PLATFORM.WEB]);
 
 export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
   chosen: readonly Chosen[],
@@ -289,6 +302,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const { report } = yield* Reporter;
     const localDriver = yield* Effect.serviceOption(LocalDatabaseDriver);
     const localBackend = yield* Effect.serviceOption(LocalStoreBackend);
+    const memoryWarnings = yield* Effect.serviceOption(PlatformMemoryWarnings);
     const fileSystemContext = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
     yield* Effect.provideContext(forgetRetiredEntityFile(kernel.stateRoot), fileSystemContext);
 
@@ -382,18 +396,24 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const keptWords = local?.words ?? heardWords(() => memoryWords);
 
     const switches = syncSwitches();
-    let inboxKeeping: InboxKeeping = INBOX_KEEPING.WHOLE;
+    const composedKeeping = inboxKeepingOf(local?.keepsInbox ?? KEEPS_INBOX.NEVER, false);
+    let inboxKeeping: InboxKeeping = composedKeeping;
 
     const pool = yield* entityPool(
       kernel.runMode.requiresAccount
         ? {
             mintKey: kernel.createId,
+            replayedForMs: IDEMPOTENCY_KEY.REPLAYED_FOR_MS,
             replayRefused: Effect.sync(() => offlineRefused.raise()),
             holder: accountId,
             store: local === undefined ? undefined : switches.kept(local.store),
           }
         : undefined,
     );
+
+    if (Option.isSome(memoryWarnings)) {
+      yield* Effect.forkScoped(Stream.runForEach(memoryWarnings.value, () => pool.relieve));
+    }
 
     const held = local?.held;
 
@@ -530,6 +550,21 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         drawsGaps: yield* DrawsGaps,
         threadsApart: yield* ReadsThreadsApart,
         inboxKeeping: () => inboxKeeping,
+        retryInboxRows: Effect.suspend(() => {
+          const value = accountId();
+
+          return value === undefined
+            ? Effect.void
+            : Effect.forEach(
+                [POOL_INDEX.ATTENTION, POOL_INDEX.WHOLE],
+                (index) => {
+                  const key = { kind: POOL_KIND.INBOX_THREAD, index, value };
+
+                  return poolRows.held(key) ? poolRows.retry(key) : Effect.void;
+                },
+                { discard: true },
+              );
+        }),
         keptWords,
         account,
         accountId,
@@ -803,7 +838,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     const openLocal = Effect.gen(function* () {
       const signedInId = account.signedIn() ? accountId() : undefined;
-      inboxKeeping = INBOX_KEEPING.WHOLE;
+      inboxKeeping = composedKeeping;
 
       if (signedInId === undefined || local === undefined) return;
       const chosen = yield* Effect.orElseSucceed(settings.store.snapshot(), () => undefined);
@@ -830,6 +865,28 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const watchGate = yield* GateWatch;
     const passed = (step: GateStep) => Effect.sync(() => watchGate(step));
 
+    const attentionHeld = yield* FiberHandle.make<never>();
+
+    const holdAttention = Effect.suspend(() => {
+      const value = accountId();
+
+      return value === undefined
+        ? Effect.void
+        : FiberHandle.run(
+            attentionHeld,
+            Effect.scoped(
+              Effect.andThen(
+                poolRows.hold({
+                  kind: POOL_KIND.INBOX_THREAD,
+                  index: POOL_INDEX.ATTENTION,
+                  value,
+                }),
+                Effect.never,
+              ),
+            ),
+          );
+    });
+
     const openCapabilities = Effect.gen(function* () {
       if (account.signedIn()) {
         yield* settings.reconcileAccountPreferences();
@@ -839,7 +896,11 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         yield* poolRows.open;
         yield* passed(GATE_STEP.LOCAL);
 
-        if (inboxKeeping === INBOX_KEEPING.LEAN) yield* agents.openInbox;
+        if (inboxKeeping === INBOX_KEEPING.LEAN) {
+          yield* agents.openInbox;
+
+          if (BADGE_DRAWN_ON.has(identity.platform)) yield* holdAttention;
+        }
 
         yield* workspaces.laid;
         yield* accountAsks.laid;
@@ -863,6 +924,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const closeCapabilities = Effect.gen(function* () {
       yield* account.forgetAccess;
       yield* forgetEntities;
+      yield* FiberHandle.clear(attentionHeld);
       yield* poolRows.end;
       yield* messages.forget;
       yield* workspaces.reset;

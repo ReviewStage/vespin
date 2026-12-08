@@ -1,4 +1,4 @@
-import type { ManagerChatRefusal } from "@repo/features/agent-view";
+import type { AgentInboxMessagedView, ManagerChatRefusal } from "@repo/features/agent-view";
 import { LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   MESSAGES_PAGE,
@@ -20,7 +20,7 @@ import {
   rowOf,
 } from "@repo/sync";
 import { and, createLiveQueryCollection, eq, isNull, not, type Ref } from "@tanstack/db";
-import { Deferred, Effect, Option, Queue, Schema, Scope, Semaphore } from "effect";
+import { Deferred, Effect, Option, Predicate, Queue, Schema, Scope, Semaphore } from "effect";
 import {
   type FirstRead,
   firstRead,
@@ -65,16 +65,40 @@ type MessagesPart = keyof typeof MESSAGES_READ.parts & string;
 
 type MessageFile = MessagesRows["files"][number];
 
+export type MessageRefusal =
+  | ManagerChatRefusal
+  | Extract<AgentInboxMessagedView, { readonly failure: unknown }>;
+
 export type PooledMessage = MessageRow & {
   readonly files: readonly MessageFile[];
   readonly topLevel: boolean;
-  readonly refused?: ManagerChatRefusal | undefined;
+  readonly refused?: MessageRefusal | undefined;
 };
 
 export const UNSEQUENCED = Number.MAX_SAFE_INTEGER;
 
-export const MESSAGE: RowKind<PooledMessage, FieldChange<PooledMessage>> = {
-  ...fieldKind<PooledMessage>((message) => message.id),
+interface SentChange {
+  readonly sent: PooledMessage;
+}
+
+export type MessageChange = FieldChange<PooledMessage> | SentChange;
+
+const MESSAGE_FIELDS = fieldKind<PooledMessage>((message) => message.id);
+
+function sentOver(sent: PooledMessage, row: PooledMessage | undefined) {
+  if (row === undefined) return sent;
+
+  return row.refused === undefined && sent.refused === undefined
+    ? undefined
+    : { ...row, refused: sent.refused };
+}
+
+export const MESSAGE: RowKind<PooledMessage, MessageChange> = {
+  key: MESSAGE_FIELDS.key,
+  drawn: (change, row) =>
+    Predicate.isFunction(change) || "made" in change
+      ? MESSAGE_FIELDS.drawn(change, row)
+      : sentOver(change.sent, row),
   stored: SWITCHED_STORED.MESSAGE,
   indexed: [
     { field: (message) => message.agentId, after: ["topLevel", "seq"] },
@@ -374,9 +398,13 @@ function everyQuery(collection: RowCollection<PooledMessage, string>) {
   });
 }
 
-function readOnce(
-  make: () => ReturnType<typeof homeQuery> | ReturnType<typeof everyQuery>,
-): Effect.Effect<readonly PooledMessage[]> {
+interface ReadQuery {
+  readonly toArray: readonly object[];
+  readonly preload: () => Promise<void>;
+  readonly cleanup: () => Promise<void>;
+}
+
+function readOnce(make: () => ReadQuery): Effect.Effect<readonly PooledMessage[]> {
   return Effect.scoped(
     Effect.gen(function* () {
       const query = yield* Effect.acquireRelease(Effect.sync(make), (made) =>
@@ -503,6 +531,7 @@ function wholeLanding(
           ...message,
           pinnedAt: null,
           pinnedByName: null,
+          pinnedById: null,
         }));
 
         return { rows: [...answered, ...unpinned], gone: [] };
@@ -582,6 +611,35 @@ function deltaLanding(
         gone: [...goneSet],
       };
     },
+  );
+}
+
+export function chatMessage(
+  pool: EntityPool,
+  agentId: string,
+  chatId: string,
+): Effect.Effect<PooledMessage | undefined> {
+  const laid = pool.row(MESSAGE, chatId);
+
+  if (laid?.agentId === agentId && laid.chatId === chatId) return Effect.succeed(laid);
+  const collection = pool.standing(MESSAGE)?.collection;
+
+  if (collection === undefined) return Effect.succeed(undefined);
+
+  return Effect.map(
+    readOnce(() =>
+      createLiveQueryCollection({
+        query: (q) =>
+          q
+            .from({ message: collection })
+            .where(({ message }) => and(eq(message.agentId, agentId), eq(message.chatId, chatId)))
+            .orderBy(({ message }) => message.seq, "asc")
+            .limit(1),
+        startSync: true,
+        gcTime: 0,
+      }),
+    ),
+    ([found]) => (found === undefined ? undefined : pool.row(MESSAGE, found.id)),
   );
 }
 

@@ -11,6 +11,7 @@ const DESCRIPTION_TEXT = EffectSchema.String.check(
 export const descriptionEditRequestSchema = EffectSchema.Struct({
   description: EffectSchema.Struct({ base: DESCRIPTION_TEXT, value: DESCRIPTION_TEXT }),
   comments: EffectSchema.optionalKey(descriptionCommentAnchorsSchema),
+  exactBase: EffectSchema.optionalKey(EffectSchema.Literal(true)),
 });
 
 export type DescriptionEditRequest = typeof descriptionEditRequestSchema.Type;
@@ -65,6 +66,8 @@ export function applyDocumentEdit(
   const { base, value } = edit.description;
 
   if (current === base) return { applied: value };
+
+  if (edit.exactBase === true) return { conflict: { current } };
   const next = value === "" ? undefined : rebased(base, value, current);
 
   return next === undefined ? { conflict: { current } } : { applied: next };

@@ -180,7 +180,6 @@ import {
 import { PendingWords } from "./pending-comments.js";
 import { pressPlace, ReplyPress, roomAround } from "./reply-to-selection.js";
 import { useMentionLink } from "./task-mentions.js";
-import { agentsNow } from "./use-agents.js";
 import { useOpenLink } from "./use-open-link.js";
 import {
   useWordsDatePicker,
@@ -408,7 +407,7 @@ function useWriterSubject(
   const line = useTaskListRow(useTaskListCollections().agents, agentId);
 
   if (agents === undefined || agentId === undefined) return undefined;
-  const subject = agentSubject(agentsNow(agents.control), agentId, NOTHING_HELD, false, line);
+  const subject = agentSubject(agents.listedNow(), agentId, NOTHING_HELD, false, line);
 
   return { agentId, subject, elsewhere: subject.agent === undefined && line !== undefined };
 }
@@ -430,7 +429,7 @@ function useWriter(
       nameRef: (
         <AgentActorRef
           subject={subject}
-          models={agents.control.models}
+          models={agents.models}
           onOpen={elsewhere ? undefined : () => agents.onOpen?.(agentId)}
           nameOnly
         />

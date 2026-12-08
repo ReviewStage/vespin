@@ -688,12 +688,20 @@ export function fakeService(tasks: Task[]): FakeService {
             undefined,
           ),
       ),
-    restore: (taskId, seq) =>
+    restore: (taskId, seq, key) =>
       Effect.sync(() => {
+        service.editKeys.push(key);
+
+        if (service.editUntaken !== undefined) {
+          return { ok: false, failure: service.editUntaken, cause: service.editCause } as const;
+        }
+
         const found = service.tasks.find((candidate) => candidate.id === taskId);
         const revision = service.revisions[seq];
 
-        if (found === undefined || revision === undefined) return undefined;
+        if (found === undefined || revision === undefined) {
+          return { ok: false, failure: TASK_CALL_FAILURE.NOT_FOUND } as const;
+        }
 
         const restored: Task = {
           ...found,
@@ -710,7 +718,7 @@ export function fakeService(tasks: Task[]): FakeService {
           candidate.id === taskId ? restored : candidate,
         );
 
-        return { task: restored, txid: `txid-${seq}` };
+        return { ok: true, answer: { task: restored, txid: `txid-${seq}` } } as const;
       }),
     editAnswer: undefined,
     editTxid: undefined,

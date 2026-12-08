@@ -274,6 +274,76 @@ it.effect(
     }),
 );
 
+it.effect(
+  "an Inbox reply the service never answered waits in the outbox with its item drawn answered, and a read state marked after it is sent behind it as the outbox drains",
+  () =>
+    Effect.gen(function* () {
+      let minted = 0;
+
+      const pool = yield* entityPool({
+        mintKey: () => {
+          minted += 1;
+
+          return `write-${minted}`;
+        },
+        replayRefused: Effect.void,
+      });
+
+      const harness = yield* subject({ pool, messagesOn: () => true });
+      harness.sealItems(LIVE_ANSWERED);
+      yield* harness.open;
+      yield* settled;
+      const notice: InboxItem = { ...ITEM, needsReply: false, unread: true };
+      deliverItems(harness.live, [stampOf(notice, TASK_ID)], [notice]);
+      yield* toldTimes(harness.accountItems, 1);
+
+      harness.leaveWritesUnanswered(true);
+
+      const reply = yield* Effect.forkChild(
+        harness.acts.AGENTS_INBOX_MESSAGE({
+          itemId: notice.id,
+          text: "Thanks.",
+          revision: notice.revision,
+          clientKey: SENT_KEY,
+        }),
+      );
+
+      yield* settled;
+      assert.equal(pool.queued().length, 1);
+      assert.equal(heldItemTold(harness.accountItems)?.status, INBOX_STATUS.ANSWERED);
+
+      const marked = yield* Effect.forkChild(
+        harness.acts.AGENTS_INBOX_READ_STATE({ itemId: notice.id, unread: true }),
+      );
+
+      yield* settled;
+      assert.equal(pool.queued().length, 2);
+
+      const itemWrites = (from: number) =>
+        harness.asked
+          .slice(from)
+          .filter((each) => each.startsWith("inbox-message:") || each.startsWith("inbox-unread:"));
+
+      assert.deepEqual(
+        itemWrites(0).filter((each) => each.startsWith("inbox-unread:")),
+        [],
+        "nothing goes out ahead of the reply",
+      );
+      const drained = harness.asked.length;
+
+      harness.leaveWritesUnanswered(false);
+      yield* pool.resend;
+      yield* Fiber.join(reply);
+      yield* Fiber.join(marked);
+
+      assert.deepEqual(itemWrites(drained), [
+        `inbox-message:${notice.id}:Thanks.::${SENT_KEY}`,
+        `inbox-unread:${notice.id}`,
+      ]);
+      assert.deepEqual(pool.queued(), []);
+    }),
+);
+
 function followersTold(told: readonly WireValue[]): AppAgentFollowers[string][string] | undefined {
   return followersIn(told.at(-1));
 }
@@ -1003,6 +1073,7 @@ function keptLaunch(root: string, account = "user-dana") {
 
     const pool = yield* entityPool({
       mintKey: () => "key",
+      replayedForMs: Number.POSITIVE_INFINITY,
       replayRefused: Effect.void,
       store: local.store,
     });
@@ -1231,6 +1302,7 @@ function inboxLaunch(stateRoot: string) {
 
     const pool = yield* entityPool({
       mintKey: () => "key",
+      replayedForMs: Number.POSITIVE_INFINITY,
       replayRefused: Effect.void,
       store: store.local.store,
     });
@@ -1310,7 +1382,12 @@ it.effect(
   "an inbox write queued on disk by an older build under its Gateway method's name is laid back and sent on relaunch, a reminder under Snooze's",
   () =>
     Effect.gen(function* () {
-      const pool = yield* entityPool({ mintKey: () => "write-key", replayRefused: Effect.void });
+      const pool = yield* entityPool({
+        mintKey: () => "write-key",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
+
       const { asked, queueable } = yield* subject({ pool });
 
       const waiting = [
@@ -1323,18 +1400,31 @@ it.effect(
             reply: INBOX_REPLY.ACKNOWLEDGED,
             clientKey: "a-1",
           },
+          laidAt: 0,
         },
         {
           name: "agents.inboxClose",
           key: "k-2",
           input: { itemId: ITEM.id, revision: 2, clientKey: "c-1" },
+          laidAt: 0,
         },
-        { name: "agents.inboxReadState", key: "k-3", input: { itemId: ITEM.id, unread: true } },
-        { name: "agents.inboxSnooze", key: "k-4", input: { itemId: ITEM.id, until: 5_000 } },
+        {
+          name: "agents.inboxReadState",
+          key: "k-3",
+          input: { itemId: ITEM.id, unread: true },
+          laidAt: 0,
+        },
+        {
+          name: "agents.inboxSnooze",
+          key: "k-4",
+          input: { itemId: ITEM.id, until: 5_000 },
+          laidAt: 0,
+        },
         {
           name: "agents.inboxReadAll",
           key: "k-5",
           input: { workspaceId: WORKSPACE_ID, itemIds: [ITEM.id] },
+          laidAt: 0,
         },
       ];
 
@@ -1369,7 +1459,12 @@ it.effect(
         from: { itemId: ITEM.id, workspaceId: WORKSPACE_ID },
       };
 
-      const before = yield* entityPool({ mintKey: () => "write-key", replayRefused: Effect.void });
+      const before = yield* entityPool({
+        mintKey: () => "write-key",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
+
       const first = yield* subject({ pool: before });
       first.leaveWritesUnanswered(true);
 
@@ -1383,7 +1478,13 @@ it.effect(
       );
 
       const kept = before.queued();
-      const after = yield* entityPool({ mintKey: () => "write-key", replayRefused: Effect.void });
+
+      const after = yield* entityPool({
+        mintKey: () => "write-key",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
+
       const relaunched = yield* subject({ pool: after });
       yield* Effect.forkChild(Effect.scoped(Effect.andThen(relaunched.lifetime, Effect.never)));
       yield* settled;
@@ -1421,13 +1522,23 @@ it.effect(
         from: { itemId: ITEM.id, workspaceId: WORKSPACE_ID },
       };
 
-      const before = yield* entityPool({ mintKey: () => "write-key", replayRefused: Effect.void });
+      const before = yield* entityPool({
+        mintKey: () => "write-key",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
+
       const first = yield* subject({ pool: before });
       first.leaveWritesUnanswered(true);
       yield* Effect.forkChild(first.acts.AGENTS_INBOX_START(start));
       yield* settled;
 
-      const after = yield* entityPool({ mintKey: () => "write-key", replayRefused: Effect.void });
+      const after = yield* entityPool({
+        mintKey: () => "write-key",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
+
       const relaunched = yield* subject({ pool: after });
 
       vi.spyOn(relaunched.client, "startInboxThread").mockReturnValue(
@@ -2776,7 +2887,12 @@ it.effect(
   "a model choice whose call went unanswered stands where the agent read again carries it, since the service may have taken it",
   () =>
     Effect.gen(function* () {
-      const pool = yield* entityPool({ mintKey: () => "write-key", replayRefused: Effect.void });
+      const pool = yield* entityPool({
+        mintKey: () => "write-key",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
+
       const harness = yield* subject({ pool });
 
       const rows = yield* pool.stand(AGENT_KIND, {
