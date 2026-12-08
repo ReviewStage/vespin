@@ -16,6 +16,7 @@ import { Duration, Effect, Exit, Fiber, Queue, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { vi } from "vitest";
 import type { AppPoolRows } from "./app-state.js";
+import { descriptionDrafts } from "./description-drafts.js";
 import {
   INBOX_CHANGE,
   INBOX_THREAD,
@@ -294,5 +295,42 @@ it.effect("a read that fails replaces the rows it drew with a failure, then read
     yield* TestClock.adjust(Duration.seconds(1));
     yield* until((read) => read?.rows?.length === 1 && read.failed !== true);
     vi.restoreAllMocks();
+  }),
+);
+
+it.effect("the description drafts kept on the device draw whole, each under its task", () =>
+  Effect.gen(function* () {
+    const file = join(yield* folder, "pool.sqlite");
+    const draft = { id: "task-a", draft: "Mine.", base: "", current: "Theirs." };
+    const first = yield* poolOn(file);
+    yield* Effect.scoped(
+      Effect.flatMap(descriptionDrafts(first.pool), (drafts) => drafts.kept(draft)),
+    );
+    yield* first.close;
+
+    const { pool } = yield* poolOn(file);
+    const told = yield* Queue.unbounded<AppPoolRows>();
+
+    const reads = yield* heldPoolRows({
+      accountId: () => ACCOUNT,
+      pool,
+      gate: () => true,
+      tell: (held) => void Queue.offerUnsafe(told, held),
+    });
+
+    yield* reads.hold({
+      kind: POOL_KIND.DESCRIPTION_DRAFT,
+      index: POOL_INDEX.WHOLE,
+      value: ACCOUNT,
+    });
+
+    const drawn = (): Effect.Effect<unknown> =>
+      Effect.flatMap(Queue.take(told), (held) => {
+        const rows = held[POOL_KIND.DESCRIPTION_DRAFT]?.[POOL_INDEX.WHOLE]?.[ACCOUNT]?.rows;
+
+        return rows !== undefined && rows.length > 0 ? Effect.succeed(rows) : drawn();
+      });
+
+    assert.deepEqual(yield* drawn(), [draft]);
   }),
 );
