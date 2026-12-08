@@ -7,6 +7,7 @@ import {
 import type { Provider } from "computesdk";
 import { Context, type Duration, Effect, Layer } from "effect";
 import {
+  capabilitiesOf,
   computeSandbox,
   type SandboxCreateOptions,
   type SandboxStateReader,
@@ -17,6 +18,7 @@ import {
   PUT_AWAY,
   type PutAway,
   SANDBOX_CAPABILITY,
+  type SandboxCapability,
   type SandboxIds,
   SandboxUnavailable,
   SandboxUnsupported,
@@ -194,20 +196,30 @@ function probedPlacement(entry: SandboxProviderEntry): SandboxPlacement {
       };
 }
 
+const PREFERENCE_NEEDS = {
+  [PUT_AWAY.SNAPSHOT]: SANDBOX_CAPABILITY.SNAPSHOT,
+  [PUT_AWAY.PAUSE]: SANDBOX_CAPABILITY.PAUSE,
+} as const satisfies Record<PutAway, SandboxCapability>;
+
+function preferenceRefused(entry: SandboxProviderEntry): SandboxCapability | undefined {
+  if (entry.putAway === undefined) return undefined;
+  const needs = PREFERENCE_NEEDS[entry.putAway];
+
+  return capabilitiesOf(entry.open(probedPlacement(entry)))[needs] ? undefined : needs;
+}
+
 export function putAwayChecked(
   entries: readonly SandboxProviderEntry[],
 ): Effect.Effect<readonly SandboxProviderEntry[], SandboxUnsupported> {
-  const refused = entries.find(
-    (entry) =>
-      entry.putAway === PUT_AWAY.PAUSE &&
-      entry.open(probedPlacement(entry)).instances.pause === undefined,
-  );
+  for (const entry of entries) {
+    const capability = preferenceRefused(entry);
 
-  return refused === undefined
-    ? Effect.succeed(entries)
-    : Effect.fail(
-        new SandboxUnsupported({ capability: SANDBOX_CAPABILITY.PAUSE, provider: refused.key }),
-      );
+    if (capability !== undefined) {
+      return Effect.fail(new SandboxUnsupported({ capability, provider: entry.key }));
+    }
+  }
+
+  return Effect.succeed(entries);
 }
 
 export function sandboxRegistryLayer<E, R>(
