@@ -1142,33 +1142,37 @@ function placedWhole<Row extends object, Change>(
   rows: KindRows<Row, Change>,
   keys: readonly string[],
 ): Effect.Effect<ReadonlyMap<string, Row>> {
-  return Effect.suspend(() => {
-    const loading = rows.whole;
+  return Effect.uninterruptibleMask((restore) =>
+    Effect.suspend(() => {
+      const loading = rows.whole;
 
-    if (loading !== undefined) {
-      return Effect.flatMap(Deferred.await(loading), (placed) =>
-        placed ? Effect.sync(() => placedRows(rows, keys)) : placedWhole(rows, keys),
-      );
-    }
+      if (loading !== undefined) {
+        return restore(
+          Effect.flatMap(Deferred.await(loading), (placed) =>
+            placed ? Effect.sync(() => placedRows(rows, keys)) : placedWhole(rows, keys),
+          ),
+        );
+      }
 
-    const made = Deferred.makeUnsafe<boolean>();
-    const collection = rows.synced.collection;
+      const made = Deferred.makeUnsafe<boolean>();
+      const collection = rows.synced.collection;
 
-    rows.whole = made;
+      rows.whole = made;
 
-    const whole = () =>
-      createLiveQueryCollection({
-        query: (q) => q.from({ row: collection }),
-        startSync: true,
-        gcTime: 0,
+      const whole = () =>
+        createLiveQueryCollection({
+          query: (q) => q.from({ row: collection }),
+          startSync: true,
+          gcTime: 0,
+        });
+
+      return Effect.onExit(restore(keptRowsIn(rows, whole)), (exit) => {
+        if (Exit.isFailure(exit)) rows.whole = undefined;
+
+        return Deferred.succeed(made, Exit.isSuccess(exit));
       });
-
-    return Effect.onExit(keptRowsIn(rows, whole), (exit) => {
-      if (Exit.isFailure(exit)) rows.whole = undefined;
-
-      return Deferred.succeed(made, Exit.isSuccess(exit));
-    });
-  });
+    }),
+  );
 }
 
 function adoptedIn<Row extends object, Change>(
