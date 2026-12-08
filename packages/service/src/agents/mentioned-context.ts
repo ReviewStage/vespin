@@ -185,9 +185,9 @@ type Handed =
 function pageNoteOf(pageId: string, name: string, reads: MentionedReads): string {
   const page = reads.pages.get(pageId);
 
-  if (page === undefined) return `The page "${name}": no longer on this task.`;
+  if (page === undefined) return `The page "${name}": no longer in this workspace.`;
 
-  return `The developer pointed you at the page "${page.title}" (id \`${page.id}\`, version ${page.version}) shown on this task. Read it as the developer saw it with \`${AGENT_TOOL.READ_PAGE}\`, \`pageId: "${page.id}"\`, and \`version: ${page.version}\`, or \`version: "${READ_PAGE_VERSION.NEWEST}"\` for its newest. To change it, show it again with \`${AGENT_TOOL.SHOW_PAGE}\` and \`page: "${page.id}"\`, which writes its next version in its place.`;
+  return `The developer pointed you at the page "${page.title}" (id \`${page.id}\`, version ${page.version}). Read it as the developer saw it with \`${AGENT_TOOL.READ_PAGE}\`, \`pageId: "${page.id}"\`, and \`version: ${page.version}\`, or \`version: "${READ_PAGE_VERSION.NEWEST}"\` for its newest. To change it, show it again with \`${AGENT_TOOL.SHOW_PAGE}\` and \`page: "${page.id}"\`, which writes its next version in its place.`;
 }
 
 function readingOf(agent: MentionedAgent, repository: string | null): string {
@@ -314,19 +314,13 @@ function noteOf(mention: ServerMention): string {
   return `The developer pointed you at the tool \`${mention.tool}\` of ${server} for this message: run it in preference to other tools. ${joins}`;
 }
 
-function standsOn(
-  mention: Extract<Mention, { kind: typeof MENTION_KIND.PAGE }>,
-  task: Task | undefined,
-): boolean {
-  return task !== undefined && "taskId" in mention && mention.taskId === task.id;
-}
-
 function numberedTaskOf(
   mention: Mention,
   target: string,
   task: Task | undefined,
 ): NumberedTask | undefined {
-  if (!("taskId" in mention) || mention.taskId === task?.id) return undefined;
+  if (mention.kind === MENTION_KIND.PAGE || !("taskId" in mention) || mention.taskId === task?.id)
+    return undefined;
   const read = readLink(target);
   const number = read === undefined ? undefined : taskNumberOf(read.place);
 
@@ -350,7 +344,6 @@ function handedMention(
     case MENTION_KIND.SECTION:
       return mention.taskId === task?.id ? mention : undefined;
     case MENTION_KIND.PAGE:
-      return standsOn(mention, task) ? mention : undefined;
     case MENTION_KIND.AGENT:
     case MENTION_KIND.PERSON:
     case MENTION_KIND.SERVER:
@@ -478,7 +471,7 @@ export function mentionedIds(
   const handed = handedMentionsIn(words, task?.repository ?? null, { taskIdOf: foundTask(tasks) });
 
   for (const { mention } of handed) {
-    if (mention.kind === MENTION_KIND.PAGE && standsOn(mention, task)) pages.add(mention.pageId);
+    if (mention.kind === MENTION_KIND.PAGE) pages.add(mention.pageId);
 
     if (mention.kind === MENTION_KIND.AGENT) agents.add(mention.agentId.toLowerCase());
 

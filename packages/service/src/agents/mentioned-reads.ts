@@ -1,10 +1,10 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { listPublishedAgentsById, taskNamesOf } from "@repo/database/models/agent-store";
 import { taskIdOfNumber } from "@repo/database/models/task-number-store";
-import { listPages } from "@repo/database/models/task-pages";
+import { readPageById } from "@repo/database/models/task-pages";
 import { numberedTasksIn } from "@repo/features/mention-link";
 import { agentName } from "@repo/features/model-label";
-import { PAGE_OWNER, type PageLine } from "@repo/features/page-wire";
+import type { PageLine } from "@repo/features/page-wire";
 import type { Task } from "@repo/features/task-wire";
 import { Effect, Option, Schema } from "effect";
 import { listMembers } from "../accounts/workspace-members.js";
@@ -24,14 +24,20 @@ export interface MentionPlace {
 
 const agentIdOf = Schema.decodeUnknownOption(wireUuidSchema);
 
-const readPages = (userId: string, taskId: string, named: readonly string[]) =>
-  Effect.map(
-    listPages(userId, { kind: PAGE_OWNER.TASK, taskId }),
-    (lines) =>
-      new Map<string, PageLine>(
-        lines.filter((line) => named.includes(line.id)).map((line) => [line.id, line]),
-      ),
-  );
+const readPages = (userId: string, workspaceId: string, named: readonly string[]) =>
+  Effect.gen(function* () {
+    const found = new Map<string, PageLine>();
+
+    for (const pageId of named) {
+      const read = yield* readPageById(userId, pageId, undefined);
+
+      if (Option.isSome(read) && read.value.workspaceId === workspaceId) {
+        found.set(pageId, read.value.page);
+      }
+    }
+
+    return found;
+  });
 
 const readAgents = (userId: string, workspaceId: string, named: readonly string[]) =>
   Effect.gen(function* () {
@@ -105,10 +111,7 @@ export function readMentioned(
     }
 
     return yield* Effect.all({
-      pages:
-        task === undefined || named.pages.length === 0
-          ? Effect.succeed(new Map<string, PageLine>())
-          : readPages(userId, task.id, named.pages),
+      pages: readPages(userId, place.workspaceId, named.pages),
       agents: readAgents(userId, place.workspaceId, named.agents),
       people:
         named.people.length === 0

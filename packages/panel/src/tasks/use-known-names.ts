@@ -6,11 +6,10 @@ import type { ManagerFace } from "@repo/features/manager-face";
 import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
 import { agentName, modelLabel } from "@repo/features/model-label";
 import type { CatalogModel } from "@repo/features/models-wire";
-import { PAGE_OWNER, type PageLine } from "@repo/features/page-wire";
 import type { TaskStatus, TaskSummary } from "@repo/features/task-wire";
 import type { TasksView } from "@repo/features/tasks-view";
 import { taskKey } from "@repo/features/workspace-key";
-import type { AppStateSnapshot } from "@repo/host/app-state";
+import type { AppPages } from "@repo/host/app-state";
 import {
   and,
   type ChangeMessage,
@@ -63,25 +62,23 @@ function agentsNamedBy(
   return named;
 }
 
-function activePagesOf(state: AppStateSnapshot | undefined): readonly PageLine[] | undefined {
-  const taskId = state?.tasks.activeTaskId;
+function pageNamesOf(pages: AppPages): ReadonlyMap<string, string> {
+  const held = Object.values(pages).flatMap((owner) => Object.values(owner));
 
-  return taskId === undefined ? undefined : state?.[LIVE_READ.PAGES][PAGE_OWNER.TASK][taskId]?.rows;
+  return new Map(held.flatMap((read) => read.rows ?? []).map((page) => [page.id, page.title]));
 }
 
 interface PlaceNames {
   readonly pages: ReadonlyMap<string, string>;
-  readonly pagesTaskId: string | undefined;
   readonly inboxItems: ReadonlyMap<string, string>;
 }
 
 const NO_NAMES: ReadonlyMap<string, string> = new Map();
 
 const selectPlaceNames = memoizedSelect(
-  (state) => [state.tasks.activeTaskId, state.inbox, activePagesOf(state)],
-  (pagesTaskId, inbox, activePages): PlaceNames => ({
-    pages: new Map(activePages?.map((page) => [page.id, page.title])),
-    pagesTaskId,
+  (state) => [state[LIVE_READ.PAGES], state.inbox],
+  (pages, inbox): PlaceNames => ({
+    pages: pageNamesOf(pages),
     inboxItems: new Map(
       inbox.waiting.flatMap((task) => task.items).map((item) => [item.id, item.title]),
     ),
@@ -90,7 +87,6 @@ const selectPlaceNames = memoizedSelect(
 
 const NO_PLACE_NAMES: PlaceNames = {
   pages: NO_NAMES,
-  pagesTaskId: undefined,
   inboxItems: NO_NAMES,
 };
 
