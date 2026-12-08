@@ -838,6 +838,7 @@
   --spacing-description-changed-note: 22px;
   --color-description-changed: color-mix(in srgb, var(--accent) 9%, transparent);
   --color-message-open: color-mix(in srgb, var(--ui-color-accent) 14%, transparent);
+  --color-message-pinned: var(--ui-color-attention-wash);
   --spacing-content-inset: var(--content-inset);
   --spacing-bubble: 85%;
   --spacing-chat-bubble: 75%;

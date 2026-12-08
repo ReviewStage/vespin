@@ -275,6 +275,14 @@ function Messages(): React.JSX.Element {
           >
             <Text>Standup moves to 10:30 on Fridays.</Text>
           </ChannelMessage>
+          <ChannelMessage
+            avatar={MANAGER_AVATAR}
+            name="Iris"
+            at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+            open
+          >
+            <Text>The thread on this one is open in the side panel.</Text>
+          </ChannelMessage>
           <NewMessagesRule />
           {RUN.map((words, index) => (
             <ChannelMessage

@@ -45,7 +45,7 @@ function ContinuedGutter({
 
 function PinnedLine({ words, by }: { words: string; by: ReactNode }): React.JSX.Element {
   return (
-    <span className="ui-channel-message-pinned flex min-w-0 items-center gap-icon-gap-compact text-caption text-muted-foreground [&_svg]:size-ui-12 [&_svg]:flex-none">
+    <span className="ui-channel-message-pinned flex min-w-0 basis-full items-center gap-icon-gap-compact ps-channel-text text-caption text-muted-foreground [&_svg]:size-ui-12 [&_svg]:flex-none [&_svg]:text-attention">
       <GLYPH.PIN aria-hidden="true" />
       <OneLine>{words}</OneLine>
       {by}
@@ -103,7 +103,7 @@ export function ChannelMessage({
   return (
     <MessageFrame
       revealActionsOnTap
-      className="ui-channel-message relative -mx-ui-8 flex min-w-0 gap-ui-8 rounded-ui-6 px-ui-8 py-ui-4 hover:bg-muted data-[held]:bg-muted data-[open]:bg-message-open data-[open]:hover:bg-message-open data-[reminded]:bg-attention-tint"
+      className="ui-channel-message relative -mx-ui-8 flex min-w-0 gap-ui-8 rounded-ui-6 px-ui-8 py-ui-4 hover:bg-muted data-[held]:bg-muted data-[open]:bg-message-open data-[open]:hover:bg-message-open data-[reminded]:bg-attention-tint data-[pinned]:not-data-[open]:bg-message-pinned data-[pinned]:flex-wrap data-[pinned]:gap-y-0"
       data-continues={joined ? "" : undefined}
       data-settled={settled}
       data-reminded={reminded ? "" : undefined}
@@ -112,6 +112,7 @@ export function ChannelMessage({
       data-pinned={pinned === undefined ? undefined : ""}
       data-message-id={messageId}
     >
+      {pinned === undefined ? null : <PinnedLine words={pinned} by={pinnedBy} />}
       <span className="ui-channel-message-avatar inline-flex w-channel-avatar flex-none items-start justify-center">
         {joined ? <ContinuedGutter reminded={reminded} sentAt={sentAt} /> : avatar}
       </span>
@@ -119,7 +120,6 @@ export function ChannelMessage({
         className="ui-channel-message-body flex min-w-0 flex-1 flex-col gap-ui-4"
         {...withContextMenu<HTMLDivElement>(contextMenu, {})}
       >
-        {pinned === undefined ? null : <PinnedLine words={pinned} by={pinnedBy} />}
         {joined ? null : (
           <div
             className={`ui-channel-message-head flex min-w-0 items-baseline gap-ui-6 ${settled === undefined ? "" : "flex-wrap gap-y-0"}`}
