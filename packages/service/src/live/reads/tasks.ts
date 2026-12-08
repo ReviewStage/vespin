@@ -65,7 +65,12 @@ import {
 } from "@repo/database/sync/tables";
 import { BOOT_PHASE, type WireBootPhase } from "@repo/features/agent-boot";
 import { SANDBOX_STATE, type SandboxState } from "@repo/features/agent-sandbox-wire";
-import { type AgentFailure, CONTEXT_WINDOW } from "@repo/features/agent-wire";
+import {
+  AGENT_KIND,
+  type AgentFailure,
+  CONTEXT_WINDOW,
+  type FromMessage,
+} from "@repo/features/agent-wire";
 import { ORDER } from "@repo/features/live-read";
 import { SANDBOX_SIZE } from "@repo/features/sandbox-size";
 import {
@@ -118,6 +123,7 @@ const starter = alias(user, "starter");
 const archiver = alias(user, "archiver");
 const assignee = alias(user, "assignee");
 const manager = alias(agentTable, "manager");
+const fromManager = alias(agentTable, "from_manager");
 const subTask = alias(task, "sub_task");
 
 function subTaskCountOf(userId: string, finished: boolean): SQL<number> {
@@ -164,6 +170,26 @@ function followersColumnOf<Value>(
   return sql<Value[] | null>`array(${followers})`;
 }
 
+function fromMessageReachedBy(
+  userId: string,
+  fromMessage: typeof task.fromMessage | typeof agentTable.fromMessage,
+): SQL<FromMessage | null> {
+  const reached = exists(
+    queryBuilder
+      .select({ one: sql`1` })
+      .from(fromManager)
+      .where(
+        and(
+          sql`${fromManager.id}::text = ${fromMessage} ->> 'agentId'`,
+          eq(fromManager.kind, AGENT_KIND.MANAGER),
+          agentReachableBy(userId, fromManager),
+        ),
+      ),
+  );
+
+  return sql<FromMessage | null>`case when ${reached} then ${fromMessage} else null end`;
+}
+
 function tasksStatement(userId: string, narrowed: SQL = sql`true`) {
   return liveRowsStatement(
     TASK_LIST_READ.parts.tasks,
@@ -188,6 +214,7 @@ function tasksStatement(userId: string, narrowed: SQL = sql`true`) {
         number: task.number,
         creatorActor: task.creatorActor,
         creatorAgentId: task.creatorAgentId,
+        fromMessage: fromMessageReachedBy(userId, task.fromMessage),
         parentTaskId: task.parentTaskId,
         subTaskCount: subTaskCountOf(userId, false),
         finishedSubTaskCount: subTaskCountOf(userId, true),
@@ -319,6 +346,7 @@ function agentsStatement(userId: string, narrowed: SQL = sql`true`) {
         pullRequests: PULL_REQUEST_ARRAY_OF_AGENT,
         startedFrom: agentTable.startedFrom,
         source: agentTable.source,
+        fromMessage: fromMessageReachedBy(userId, agentTable.fromMessage),
         runtime: sql<
           typeof conversations.runtime._.data | null
         >`coalesce(${conversations.nativeHanded} -> ${HANDED_SWITCH_KEY.PENDING}::text ->> 'to', ${conversations.runtime})`,

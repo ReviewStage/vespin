@@ -23,6 +23,7 @@ import {
   CONTEXT_WINDOW,
   type ContextWindow,
   contextWindowSchema,
+  type FromMessage,
   MANAGER_ROLE,
   type ManagerRole,
   PULL_REQUEST_STATE,
@@ -31,7 +32,6 @@ import { automationFiringSchema } from "@repo/features/automation-wire";
 import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-repositories-wire";
 import { INBOX_STATUS } from "@repo/features/inbox-wire";
 import { agentServerNamed, agentServerNameSchema } from "@repo/features/integration-wire";
-import type { FromMessage } from "@repo/features/manager-chat-live";
 import {
   drawableManagerFace,
   type ManagerFace,

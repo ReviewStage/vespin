@@ -1,7 +1,6 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { isWorkspaceMember } from "@repo/database/models/workspace-store";
-import { AGENT_KIND } from "@repo/features/agent-wire";
-import type { FromMessage } from "@repo/features/manager-chat-live";
+import { AGENT_KIND, type FromMessage } from "@repo/features/agent-wire";
 import type { ManagerCreateRequest } from "@repo/features/manager-wire";
 import { Effect } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";

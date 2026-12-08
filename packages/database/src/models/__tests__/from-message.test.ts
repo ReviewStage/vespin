@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { FROM_MESSAGE_HOW, MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import { FROM_MESSAGE_HOW } from "@repo/features/agent-wire";
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { Effect, Option } from "effect";
 import {
   beginTurnSteps,

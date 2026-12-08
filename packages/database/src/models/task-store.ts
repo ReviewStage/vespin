@@ -1,4 +1,9 @@
-import { AGENT_KIND, AGENT_MACHINE, type AgentMachineKind } from "@repo/features/agent-wire";
+import {
+  AGENT_KIND,
+  AGENT_MACHINE,
+  type AgentMachineKind,
+  type FromMessage,
+} from "@repo/features/agent-wire";
 import {
   type DescriptionAgentEdit,
   descriptionAgentEditSchema,
@@ -10,7 +15,6 @@ import {
   type GitHubAccess,
   sameTreeRepository,
 } from "@repo/features/github-repositories-wire";
-import type { FromMessage } from "@repo/features/manager-chat-live";
 import { managerFaceSchema } from "@repo/features/manager-face";
 import { agentName } from "@repo/features/model-label";
 import { READ_MARK, type ReadMark } from "@repo/features/read-mark";

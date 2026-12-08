@@ -1,6 +1,6 @@
+import type { FromMessage } from "@repo/features/agent-wire";
 import type { DescriptionAgentEdit } from "@repo/features/description-notes";
 import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-repositories-wire";
-import type { FromMessage } from "@repo/features/manager-chat-live";
 import {
   DESCRIPTION_ACTOR,
   type DescriptionEdits,
