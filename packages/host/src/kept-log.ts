@@ -77,10 +77,12 @@ function joinedNewest<Row extends LogRow, Cursor>(
   const whole = page.before === undefined;
 
   if (first < 0) return whole ? laid : [...held, ...laid];
+  const oldest = held.findIndex((row) => row.id === page.rows[0]?.id);
+  const below = held.slice(0, oldest < 0 ? first : oldest).filter((row) => !ids.has(row.id));
   const last = held.findLastIndex((row) => ids.has(row.id));
   const newer = dropsNewer ? [] : held.slice(last + 1).filter((row) => !ids.has(row.id));
 
-  return [...(whole ? [] : held.slice(0, first)), ...laid, ...newer];
+  return [...(whole ? [] : below), ...laid, ...newer];
 }
 
 function logMeets<Row extends LogRow>(held: readonly Row[], page: LogPage<Row, unknown>): boolean {
@@ -103,7 +105,7 @@ export function withNewestPage<Row extends LogRow, Cursor>(
   const laidApart = was !== undefined && apart;
 
   const olderHeld =
-    page.before !== undefined && !laidApart && held.length > 0 && !ids.has(held[0]?.id ?? "");
+    page.before !== undefined && !laidApart && rows.length > 0 && !ids.has(rows[0]?.id ?? "");
 
   const standing = new Set(rows.map((row) => row.id));
   const gaps = (was?.gaps ?? []).filter((gap) => standing.has(gap.below) && !ids.has(gap.below));
