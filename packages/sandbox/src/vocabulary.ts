@@ -28,7 +28,6 @@ export const SANDBOX_CALL = {
   LOGS: "logs",
   KILL: "kill",
   GET: "get",
-  RESUME: "resume",
   DELETE: "delete",
   RUN: "run",
   TOUCH: "touch",

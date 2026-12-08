@@ -10,6 +10,7 @@ import {
   memoryProvider,
   memoryRefusal,
   memorySessionStart,
+  memoryStateOf,
 } from "./memory-provider.js";
 
 const MEMORY_VCPUS = 2;
@@ -50,6 +51,7 @@ export function memorySandbox(
   const service = computeSandbox(provider, {
     vcpus: MEMORY_VCPUS,
     classify: memoryRefusal,
+    stateOf: memoryStateOf,
     ...config,
   });
 
