@@ -1925,6 +1925,12 @@ export const AGENT_LAUNCH = {
 
 export type AgentLaunch = (typeof AGENT_LAUNCH)[keyof typeof AGENT_LAUNCH];
 
+const hostAsleepSchema = EffectSchema.Struct({
+  host: EffectSchema.optionalKey(EffectSchema.String),
+});
+
+export type HostAsleep = typeof hostAsleepSchema.Type;
+
 export const agentMessagesAnswerSchema = EffectSchema.Struct({
   messages: arrayReadingKnown(agentTranscriptMessageSchema),
   cursor: agentCursorSchema,
@@ -1945,6 +1951,7 @@ export const agentMessagesAnswerSchema = EffectSchema.Struct({
   title: EffectSchema.NullOr(EffectSchema.String),
   failureReason: EffectSchema.optionalKey(agentFailureSchema),
   hostLost: EffectSchema.optionalKey(EffectSchema.Struct({ host: EffectSchema.String })),
+  hostAsleep: EffectSchema.optionalKey(hostAsleepSchema),
   usage: EffectSchema.optionalKey(agentUsageSchema),
   payer: optionalReadingUnknown(agentPayerSchema),
   payerSubscriptionId: EffectSchema.optionalKey(EffectSchema.String),

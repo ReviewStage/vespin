@@ -1486,7 +1486,15 @@ function ManagerChatTabBody({
   const ended =
     transcript.pages === 0 || standing.working || bootHolds(transcript.boot?.phase)
       ? undefined
-      : endLineParts(standing.status, standing.failure, starter, continuable, transcript.hostLost);
+      : endLineParts(
+          standing.status,
+          standing.failure,
+          starter,
+          continuable,
+          transcript.hostLost,
+          undefined,
+          transcript.hostAsleep,
+        );
 
   const before = chat?.before;
 
