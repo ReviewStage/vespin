@@ -13,7 +13,7 @@ import { workspaceReachableBy } from "./workspace-store.js";
 
 type OriginsEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
-export type OriginSource =
+type OriginSource =
   | {
       readonly kind: typeof ORIGIN_KIND.MEMBER_MESSAGE;
       readonly managerId: string;
