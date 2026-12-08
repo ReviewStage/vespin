@@ -314,6 +314,7 @@ async function openKept(
   const held = new ManagerPagesHeld();
 
   if (beside !== undefined) held.of(MANAGER.id).besideThread.setState(() => beside.root);
+
   if (opened !== undefined) held.of(MANAGER.id).view.setState(() => opened.view);
   const history = createMemoryHistory({ initialEntries: [`/acme/agent/${MANAGER.id}`] });
   const root = createRootRoute();

@@ -117,7 +117,11 @@ import { agentMenuGroups, FACE_IN, useAgentActions } from "./agent-actions.js";
 import { AgentPane } from "./main-tabs.js";
 import { RecentManagerFaceWell } from "./manager-face-recent.js";
 import { ManagerOverview } from "./manager-overview.js";
-import type { ManagerPageHeld, ManagerPagesHeld } from "./manager-page-held.js";
+import {
+  type ManagerPageHeld,
+  type ManagerPagesHeld,
+  showsThreadBeside,
+} from "./manager-page-held.js";
 import { type OwnAgentPlace, OwnAgentPlaceProvider, useOwnAgentPlace } from "./own-agent-place.js";
 import type { TaskHeadBack } from "./phone-head.js";
 import { PhoneBack, PhoneHead, PlaceMore, phoneBar, phoneFindGroups } from "./phone-head.js";
@@ -715,11 +719,7 @@ function OwnAgentPage({
     agents.archived?.find((each) => each.id === agent.id);
 
   const split = useSideSplit({
-    open:
-      tabbed &&
-      view !== MANAGER_VIEW.OVERVIEW &&
-      summary !== undefined &&
-      besideThread !== undefined,
+    open: tabbed && showsThreadBeside(view) && summary !== undefined && besideThread !== undefined,
     width: threadWidth,
     bounds: SIDE_PANEL_WIDTH,
     mainMin: THREAD_PANE_CHAT_MIN,
