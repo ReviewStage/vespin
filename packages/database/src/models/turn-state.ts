@@ -432,6 +432,27 @@ const findQueued = SqlSchema.findOneOption({
     ),
 });
 
+const findQueuedInWorkspace = SqlSchema.findOneOption({
+  Request: Schema.Struct({ organizationId: Schema.String }),
+  Result: IdSchema,
+  execute: ({ organizationId }) =>
+    Database.use((db) =>
+      db
+        .select({ id: turns.id })
+        .from(turns)
+        .innerJoin(agentTable, eq(agentTable.conversationId, turns.conversationId))
+        .where(
+          and(
+            eq(agentTable.organizationId, organizationId),
+            eq(turns.status, TURN_STATUS.QUEUED),
+            isNull(turns.cancelRequestedAt),
+            isNull(turns.waitsUntil),
+          ),
+        )
+        .limit(1),
+    ),
+});
+
 const findStatus = SqlSchema.findOneOption({
   Request: Schema.Struct({ conversationId: Schema.String, turnId: Schema.String }),
   Result: Schema.Struct({ status: TurnStatusSchema }),
@@ -1187,6 +1208,10 @@ export function progressTurns(
 
 export function hasOpenTurn(conversationId: string): TurnStateEffect<boolean> {
   return Effect.map(findOpen({ conversationId }), Option.isSome);
+}
+
+export function workspaceTurnQueued(organizationId: string): TurnStateEffect<boolean> {
+  return Effect.map(findQueuedInWorkspace({ organizationId }), Option.isSome);
 }
 
 export function queuedTurnOf(conversationId: string): TurnStateEffect<Option.Option<string>> {

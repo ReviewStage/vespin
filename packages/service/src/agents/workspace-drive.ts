@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { type Agent, hasRepository } from "@repo/database/models/agent-store";
 import {
   type BaseDriveWorkspace,
   baseDriveWorkspaceOfInstallation,
@@ -15,6 +16,7 @@ import {
   workspaceSeedOf,
 } from "@repo/database/models/workspace-seeds";
 import { listWorkspaceTokenRepositories } from "@repo/database/models/workspace-token-repository-store";
+import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
 import type { SandboxVcpus } from "@repo/features/sandbox-size";
 import { failureKind } from "@repo/runtime/effect";
 import { Sandbox } from "@repo/sandbox";
@@ -258,7 +260,7 @@ const driveMissesAny = (workspaceId: string) =>
     ),
   );
 
-export const launchDriveBuilt = Effect.fn("web/launchDriveBuilt")(function* (workspaceId: string) {
+const launchDriveBuilt = Effect.fn("web/launchDriveBuilt")(function* (workspaceId: string) {
   const app = yield* Effect.serviceOption(GitHubApp);
 
   if (Option.isNone(app)) return;
@@ -269,4 +271,16 @@ export const launchDriveBuilt = Effect.fn("web/launchDriveBuilt")(function* (wor
       yield* (yield* WorkspaceDriveBuilds).started(workspaceId);
     }).pipe(Effect.provideService(GitHubApp, app.value)),
   );
+});
+
+export const startedTurnDriveBuilt = Effect.fn("web/startedTurnDriveBuilt")(function* (
+  agent: Agent,
+) {
+  const { namespace } = yield* Sandbox;
+  const from = agent.startedFrom;
+  const forked = from?.snapshot !== undefined && (from.snapshotNamespace ?? "") === namespace;
+  const seeding = hasRepository(agent) || agent.kind === AGENT_KIND.MANAGER;
+
+  if (agent.machine === AGENT_MACHINE.DEVICE || forked || !seeding) return;
+  yield* launchDriveBuilt(agent.organizationId);
 });
