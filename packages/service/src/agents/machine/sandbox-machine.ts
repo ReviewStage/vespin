@@ -246,6 +246,8 @@ const RESTORE_PLAN_UNREAD = "the restored checkout's commit identity could not b
 
 const READIED_MARK = "/var/lib/vespin/readied";
 
+const RESOLVE_HOST_NAME = `getent hosts "$(uname -n)" > /dev/null || printf '127.0.1.1 %s\\n' "$(uname -n)" >> /etc/hosts`;
+
 function readyScript(): string {
   return [
     "set -euo pipefail",
@@ -944,6 +946,20 @@ export function sandboxMachine(
       return { ...opened, created, from: attempt.from };
     });
 
+  const hostNameResolved = (place: SandboxRunning) =>
+    api.run(place, { command: "sudo", args: ["-n", "sh", "-c", RESOLVE_HOST_NAME] }).pipe(
+      Effect.flatMap((ran) =>
+        ran.exitCode === 0
+          ? Effect.void
+          : Effect.logWarning(
+              `A sandbox's host name was not added to its hosts: exit ${ran.exitCode}`,
+            ),
+      ),
+      Effect.catch((failure) =>
+        Effect.logWarning(`A sandbox's host name was not added to its hosts: ${failure._tag}`),
+      ),
+    );
+
   const openedFromFirst = (
     agent: Agent,
     sessionId: string,
@@ -966,7 +982,12 @@ export function sandboxMachine(
             Effect.orElseSucceed(() => false),
           ));
 
-        if (!gone) return opened;
+        if (!gone) {
+          if (Result.isSuccess(opened)) yield* hostNameResolved(opened.success);
+
+          return opened;
+        }
+
         yield* attempt.whenGone ?? Effect.void;
         yield* Effect.logWarning(
           `An agent's sandbox was not created from its ${attempt.from}, which was gone`,
