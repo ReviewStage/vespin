@@ -109,6 +109,7 @@ import {
   isValidElement,
   memo,
   type ReactNode,
+  type RefObject,
   useCallback,
   useDeferredValue,
   useEffect,
@@ -223,7 +224,7 @@ import { agentEntries } from "./agent-entries.js";
 import { inboxEntries } from "./main-tabs.js";
 import { MobileBar } from "./mobile-bar.js";
 import { PhoneHead } from "./phone-head.js";
-import { useSearchRecent } from "./search-recent.js";
+import { type SearchRecent, useSearchRecent } from "./search-recent.js";
 import {
   ADD_SECTION,
   changesOffers,
@@ -1725,60 +1726,77 @@ const PaletteDialog = memo(function PaletteDialog({
   );
 });
 
-export function CommandPalette({
-  available,
-  tab,
+interface PaletteSettings {
+  readonly rows: SettingsSearchInput | undefined;
+  readonly capabilities: readonly HostCapability[];
+  readonly onViewChange: (view: SettingsView, sub?: SettingsSubPage) => void;
+}
+
+interface PaletteOpening {
+  readonly count: number;
+  readonly fromPanel: boolean;
+}
+
+interface PaletteDrawn {
+  readonly onTabChange: (tab: PanelTab) => void;
+  readonly tasks: TasksControl;
+  readonly links: CopyLink;
+  readonly settings: PaletteSettings;
+  readonly rows: TaskListRows;
+  readonly inboxStanding: InboxStanding;
+  readonly reads: ReadMarks;
+  readonly recent: SearchRecent;
+  readonly renameOffer: OpenTaskRename | undefined;
+  readonly landing: RefObject<(() => void) | undefined>;
+}
+
+const NOT_OPENED: PaletteOpening = { count: 0, fromPanel: false };
+
+const PaletteBody = memo(function PaletteBody({
+  open,
+  onOpenChange: setOpen,
+  opening,
   onTabChange,
   tasks,
   links,
   settings,
-}: {
-  available: boolean;
-  tab: PanelTab;
-  onTabChange: (tab: PanelTab) => void;
-  tasks: TasksControl;
-  links: CopyLink;
-  settings: {
-    rows: SettingsSearchInput | undefined;
-    capabilities: readonly HostCapability[];
-    onViewChange: (view: SettingsView, sub?: SettingsSubPage) => void;
-  };
+  rows,
+  inboxStanding,
+  reads,
+  recent,
+  renameOffer,
+  landing,
+}: PaletteDrawn & {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly opening: PaletteOpening;
 }): React.JSX.Element {
-  const [open, setOpen] = useState(false);
   const phone = usePhoneRoom();
   const experiments = useExperimentsIn(tasks.workspace?.id);
   const billing = useBillingShown(tasks.workspace);
   const inboxWaiting = useInboxWaitingTasks();
   const directory = useWorkspaceDirectory(tasks.workspace);
-
-  if (open && !available) setOpen(false);
   const [filter, setFilter] = useState<PaletteFilter>(PALETTE_FILTER.ALL);
+  const [query, setQuery] = useState("");
+  const [openedFor, setOpenedFor] = useState(opening);
+
+  if (openedFor !== opening) {
+    setOpenedFor(opening);
+    setFilter(PALETTE_FILTER.ALL);
+    setQuery("");
+  }
+
   const offered = tasks.activeTaskId === undefined ? TASKLESS_FILTERS : PALETTE_FILTERS;
   const inboxOn = useInboxOn();
   const filters = inboxOn ? offered : offered.filter((each) => each !== PALETTE_FILTER.INBOX);
 
   if (!filters.includes(filter)) setFilter(PALETTE_FILTER.ALL);
-  const [openings, setOpenings] = useState(0);
-  const [query, setQuery] = useState("");
+  const openings = opening.count;
+  const fromPanel = opening.fromPanel;
   const keystrokes = useKeystrokeSpans(PANEL_SPAN.KEYSTROKE_COMMAND_PALETTE);
-  const [fromPanel, setFromPanel] = useState(false);
   const chosen = useRef<(() => void) | undefined>(undefined);
   const shown = useRef(false);
   const stood = useRef<readonly CommandGroup[]>([]);
-  useOverlayHold(open);
-
-  useAppCommand(
-    APP_COMMAND.COMMAND_PALETTE,
-    available
-      ? () => {
-          setFromPanel(inSidePanel(document.activeElement));
-          setFilter(PALETTE_FILTER.ALL);
-          setOpenings((count) => count + 1);
-          setQuery("");
-          setOpen(true);
-        }
-      : undefined,
-  );
 
   useEffect(() => {
     if (open) {
@@ -1794,25 +1812,16 @@ export function CommandPalette({
     run?.();
   }, [open]);
 
-  const choose = useCallback((run: () => void) => {
-    chosen.current = run;
-    setOpen(false);
-  }, []);
+  const choose = useCallback(
+    (run: () => void) => {
+      chosen.current = run;
+      setOpen(false);
+    },
+    [setOpen],
+  );
 
   const automationsDoor = useAutomationsDoor(tasks);
   const inboxDoor = useInboxDoor(tasks);
-  const inboxStanding = useInboxView(tasks);
-  const rows = useTaskListRows(tasks.typedNames);
-
-  const recent = useSearchRecent({
-    accountId: tasks.me,
-    workspaceId: tasks.workspace?.id,
-    taskId: tasks.activeTaskId,
-    itemId: inboxStanding.chosen?.itemId,
-    agentPageId: tasks.agentView.agentId,
-    agentTabId: tabAgentOf(tasks.mainTabs.tab),
-  });
-
   const collections = useTaskListCollections();
 
   const { placeLeave } = tasks;
@@ -1821,12 +1830,6 @@ export function CommandPalette({
     (run: () => void) => choose(() => placeLeave.arrive(run, () => onTabChange(PANEL_TAB.TASKS))),
     [choose, onTabChange, placeLeave],
   );
-
-  const landing = useRef<(() => void) | undefined>(undefined);
-  useEffect(() => {
-    if (tab !== PANEL_TAB.SETTINGS) landing.current?.();
-  }, [tab]);
-  useEffect(() => () => landing.current?.(), []);
 
   const land = (page: SettingsView, id: string) =>
     choose(() => {
@@ -1886,7 +1889,7 @@ export function CommandPalette({
       if (pressed === APP_COMMAND.COMMAND_PALETTE) setOpen(false);
       else setFilter(steppedFilter(filters, filter, pressed === APP_COMMAND.BACK ? -1 : 1));
     },
-    [sought, query, filter, filters],
+    [sought, query, filter, filters, setOpen],
   );
 
   const tokens = searchTokens(sought);
@@ -1924,13 +1927,9 @@ export function CommandPalette({
     [tasksShown, tasks, everyTask, members, onTasks, originOf],
   );
 
-  const reads = useReadMarks();
-
-  const renameOffer = useTaskRenameOffer();
   const relationWrites = useTaskRelationWrites();
   const standing = useStandingWrites(tasks.typedNamesNow);
   const standingDoor = useStandingDoor(tasks);
-  useOpenThingKeys(tasks, rows, inboxStanding, reads);
   const limit = filter === PALETTE_FILTER.ALL && !phone ? KIND_ROWS.ALL : KIND_ROWS.FILTERED;
   const openTerminal = useOpenTerminal(tasks.sidePanel, noFocusMove);
   const openLocal = useOpenTerminalTab(TERMINAL_KIND.LOCAL, tasks.sidePanel, noFocusMove);
@@ -2367,4 +2366,79 @@ export function CommandPalette({
       {standingDoor.dialog}
     </>
   );
+});
+
+export function CommandPalette({
+  available,
+  tab,
+  onTabChange,
+  tasks,
+  links,
+  settings,
+}: {
+  readonly available: boolean;
+  readonly tab: PanelTab;
+  readonly onTabChange: (tab: PanelTab) => void;
+  readonly tasks: TasksControl;
+  readonly links: CopyLink;
+  readonly settings: PaletteSettings;
+}): React.JSX.Element {
+  const [open, setOpen] = useState(false);
+  const [opening, setOpening] = useState(NOT_OPENED);
+
+  if (open && !available) setOpen(false);
+  useOverlayHold(open);
+
+  useAppCommand(
+    APP_COMMAND.COMMAND_PALETTE,
+    available
+      ? () => {
+          setOpening((was) => ({
+            count: was.count + 1,
+            fromPanel: inSidePanel(document.activeElement),
+          }));
+
+          setOpen(true);
+        }
+      : undefined,
+  );
+
+  const inboxStanding = useInboxView(tasks);
+  const rows = useTaskListRows(tasks.typedNames);
+  const reads = useReadMarks();
+  useOpenThingKeys(tasks, rows, inboxStanding, reads);
+
+  const recent = useSearchRecent({
+    accountId: tasks.me,
+    workspaceId: tasks.workspace?.id,
+    taskId: tasks.activeTaskId,
+    itemId: inboxStanding.chosen?.itemId,
+    agentPageId: tasks.agentView.agentId,
+    agentTabId: tabAgentOf(tasks.mainTabs.tab),
+  });
+
+  const landing = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => {
+    if (tab !== PANEL_TAB.SETTINGS) landing.current?.();
+  }, [tab]);
+  useEffect(() => () => landing.current?.(), []);
+
+  const drawn: PaletteDrawn = {
+    onTabChange,
+    tasks,
+    links,
+    settings,
+    rows,
+    inboxStanding,
+    reads,
+    recent,
+    renameOffer: useTaskRenameOffer(),
+    landing,
+  };
+
+  const held = useRef(drawn);
+
+  if (open) held.current = drawn;
+
+  return <PaletteBody {...held.current} open={open} onOpenChange={setOpen} opening={opening} />;
 }
