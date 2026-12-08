@@ -596,7 +596,7 @@ function AgentComposerArea({
   readonly trailing: ReactNode;
   readonly openModels: (() => void) | undefined;
   readonly ports: AgentPortsDock | undefined;
-  readonly onOpenInbox: () => void;
+  readonly onOpenInbox: (() => void) | undefined;
   readonly pullRequest: AgentPullRequest | undefined;
   readonly onOpenPullRequest: (url: string) => void;
   readonly apps: AppsDock | undefined;
@@ -642,7 +642,11 @@ function AgentComposerArea({
         pullRequest={pullRequest}
         onOpenPullRequest={onOpenPullRequest}
         apps={apps}
-        threads={threadsLine === undefined ? undefined : { line: threadsLine, onOpenInbox }}
+        threads={
+          threadsLine === undefined || onOpenInbox === undefined
+            ? undefined
+            : { line: threadsLine, onOpenInbox }
+        }
         archived={archived}
         onUnarchive={onUnarchive}
       />
@@ -1606,15 +1610,14 @@ const AgentConversation = memo(function AgentConversation({
       undeliveredActs={undeliveredActs}
       approvals={approvals}
       onShowWaiting={showWaiting}
-      onOpenInbox={() => {
-        notePick(PRODUCT_OPENED_FROM.DOCK_INBOX);
-
-        if (views === undefined) {
-          router.push({ pathname: onOwnTab("/agents/[id]/inbox"), params: { id } });
-        } else {
-          views.choose(MANAGER_VIEW.INBOX);
-        }
-      }}
+      onOpenInbox={
+        views === undefined
+          ? () => {
+              notePick(PRODUCT_OPENED_FROM.DOCK_INBOX);
+              router.push({ pathname: onOwnTab("/agents/[id]/inbox"), params: { id } });
+            }
+          : undefined
+      }
       submenus={box.submenus}
       note={note}
       call={talk.call}
