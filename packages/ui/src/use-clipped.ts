@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { afterPaint } from "./after-paint.js";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 
 const ONE_LINE_WHITE_SPACE = new Set(["nowrap", "pre"]);
 
@@ -45,14 +44,13 @@ export function useClipped(
   );
 
   const drawn = useRef(words);
-  useEffect(() => {
-    if (words === drawn.current) return undefined;
+  useLayoutEffect(() => {
+    if (words === drawn.current) return;
     drawn.current = words;
     const element = box.current;
 
-    if (element === null || words === undefined) return undefined;
-
-    return afterPaint(() => setClipped(cutShort(element)));
+    if (element === null || words === undefined) return;
+    setClipped(cutShort(element));
   }, [words]);
 
   return [measured, clipped];
