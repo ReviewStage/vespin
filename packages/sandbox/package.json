@@ -16,8 +16,12 @@
     "typecheck": "tsc --project tsconfig.json"
   },
   "dependencies": {
+    "@computesdk/instabox": "catalog:",
+    "@computesdk/sail": "catalog:",
     "@computesdk/vercel": "catalog:",
+    "@insforge/instabox-sdk": "catalog:",
     "@repo/wire": "workspace:*",
+    "@sailresearch/sdk": "catalog:",
     "@vercel/oidc": "catalog:",
     "@vercel/sandbox": "catalog:",
     "computesdk": "catalog:",
