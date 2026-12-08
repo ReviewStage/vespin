@@ -146,6 +146,7 @@ function ChatThreadComposer({
     words: composer.words,
     onWords: composer.onWords,
     sendable: composer.sendable,
+    sendHeld: composer.sendHeld,
     onSend:
       onUnarchive === undefined
         ? composer.send

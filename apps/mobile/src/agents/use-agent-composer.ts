@@ -31,7 +31,7 @@ import {
 } from "@repo/features/agent-wire";
 import { PRODUCT_KEY_SURFACE } from "@repo/features/analytics";
 import type { DraftEnd, InboxDraft } from "@repo/features/inbox-draft";
-import { type AnswerEdit, answerEdited } from "@repo/features/inbox-settled-asks";
+import { type AnswerEdit, answerEdited, answerEditSaves } from "@repo/features/inbox-settled-asks";
 import { chiefWordsLaid } from "@repo/features/ios-chief-ask-link";
 import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
 import {
@@ -125,6 +125,7 @@ export interface AgentComposer {
   readonly words: string;
   readonly onWords: (words: string) => void;
   readonly sendable: boolean;
+  readonly sendHeld: boolean;
   readonly send: ComposerSend;
   readonly sendQueues: boolean;
   readonly attach: (() => void) | undefined;
@@ -596,6 +597,15 @@ export function useAgentComposer(
 
     if (text === "" && stash.line.answer === undefined) return false;
 
+    const { answer } = stash.line;
+
+    if (
+      answer !== undefined &&
+      stash.draft !== undefined &&
+      !answerEditSaves(answer.edit, stash.draft, text)
+    )
+      return false;
+
     if (chat) return saveChatEdit(stash, text);
 
     const held = pictures.take();
@@ -948,6 +958,10 @@ export function useAgentComposer(
       setNote(undefined);
     },
     sendable: (pictures.files !== undefined || rewriting?.line.answer !== undefined) && !clearing,
+    sendHeld:
+      rewriting?.line.answer !== undefined &&
+      rewriting.draft !== undefined &&
+      !answerEditSaves(rewriting.line.answer.edit, rewriting.draft, words.trim()),
     send,
     attach: takesFiles ? pictures.attach : undefined,
     dropPictures: takesFiles ? pictures.drop : undefined,
