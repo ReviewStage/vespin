@@ -42,6 +42,7 @@ import {
 } from "../../tasks/picture-look.js";
 import type { SentryApp } from "../../triggers/sentry/sentry-app-config.js";
 import { READ_AGENT_CHANGES_TOOL, runReadAgentChanges } from "../agent-changes-tool.js";
+import { runSendFeedback, SEND_FEEDBACK_TOOL } from "../agent-feedback-tool.js";
 import {
   AGENT_CALLER,
   type AgentCall,
@@ -596,6 +597,7 @@ const CATALOG = [
   agentTool(READ_SLACK_TOOL, runReadSlack, SLACK_BOT),
   agentTool(REACT_SLACK_TOOL, runReactSlack, SLACK_BOT),
   agentTool(DRAFT_MCP_SERVER_TOOL, runDraftMcpServer),
+  agentTool(SEND_FEEDBACK_TOOL, runSendFeedback),
   agentTool(SCHEDULE_WAKEUP_TOOL, runScheduleWakeup, LOADED),
   agentTool(SEND_TO_USER_TOOL, runSendToUser, {
     ...LOADED,

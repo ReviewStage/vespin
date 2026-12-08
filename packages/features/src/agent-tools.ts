@@ -76,6 +76,7 @@ export const AGENT_TOOL = {
   READ_SLACK: "read_slack",
   REACT_SLACK: "react_slack",
   DRAFT_MCP_SERVER: "draft_mcp_server",
+  SEND_FEEDBACK: "send_feedback",
   SCHEDULE_WAKEUP: "schedule_wakeup",
   SEND_TO_USER: "chat_send",
   READ_CHAT_MESSAGES: "chat_read_messages",

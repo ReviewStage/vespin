@@ -1557,6 +1557,8 @@ const AGENT_TOOL_VIEWS = {
     namedCall(CALL_KIND.SLACK_REACT, input, output, "emoji"),
   [AGENT_TOOL.DRAFT_MCP_SERVER]: ({ input, output }) =>
     namedCall(CALL_KIND.MCP_SERVER_DRAFT, input, output, "name"),
+  [AGENT_TOOL.SEND_FEEDBACK]: ({ input, output }) =>
+    namedCall(CALL_KIND.SEND_FEEDBACK, input, output, undefined),
   [AGENT_TOOL.SEND_TO_USER]: ({ input, output }) =>
     namedCall(CALL_KIND.SEND_TO_USER, input, output, "text"),
   [AGENT_TOOL.READ_CHAT_MESSAGES]: ({ input, output }) =>
