@@ -80,7 +80,7 @@ import { FILES_KEY, localStorageFileSystem, tabStorage } from "./local-storage-f
 import { type PageLeave, tabLeave } from "./page-leave";
 import { failedChunkAnswer, PART_DID_NOT_LOAD, PRELOAD_ERROR, staleBuildTab } from "./stale-build";
 import { developmentFixtureProfile } from "./web-fixture";
-import { OPFS_DISK } from "./web-kept-collections";
+import { opfsDisk } from "./web-kept-collections";
 import { webLocalStore } from "./web-local-store";
 import {
   askTabNotifications,
@@ -208,7 +208,7 @@ function tabOnline(): Stream.Stream<boolean> {
 
 const appVersion = webDeploymentCommit();
 
-function localStoreLayer(): Layer.Layer<LocalStoreBackend> | Layer.Layer<never> {
+function localStoreLayer(storage: Storage): Layer.Layer<LocalStoreBackend> | Layer.Layer<never> {
   if (typeof indexedDB === "undefined") return Layer.empty;
 
   return Layer.succeed(
@@ -218,7 +218,7 @@ function localStoreLayer(): Layer.Layer<LocalStoreBackend> | Layer.Layer<never> 
       keyRange: IDBKeyRange,
       locks: "locks" in navigator ? navigator.locks : undefined,
       kept: DEVICE_KEPT_KINDS,
-      disk: "storage" in navigator ? OPFS_DISK : undefined,
+      disk: "storage" in navigator ? opfsDisk(storage) : undefined,
     }),
   );
 }
@@ -255,7 +255,7 @@ function seamLayers(
     Layer.succeed(ServiceOrigin, location.origin),
     Layer.succeed(TerminalSocket, openTerminalSocketFromPage),
     Layer.succeed(SettingsChangedElsewhere, filesChangedElsewhere(storage)),
-    localStoreLayer(),
+    localStoreLayer(storage),
   );
 }
 

@@ -4,7 +4,11 @@ import { dirname, join } from "node:path";
 import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import type { LocalQueues, LocalStoreBackendSeam } from "@repo/host/effect";
-import { keptCollectionsOver, keptSqliteStore } from "@repo/host/kept-sqlite";
+import {
+  keptCollectionsOver,
+  keptSqliteStore,
+  type SqlitePrimitives,
+} from "@repo/host/kept-sqlite";
 import { KEEPS_EVERY_KIND } from "@repo/host/local-database";
 import { nodeSqlitePrimitives } from "@repo/host/node";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
@@ -14,7 +18,12 @@ import { Deferred, Effect, ErrorReporter, Exit, Fiber, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { afterEach, vi } from "vitest";
-import type { CollectionsDisk } from "../src/app/web-kept-collections";
+import {
+  type AccountMemory,
+  type CollectionsDisk,
+  earlyDisk,
+  type RawDisk,
+} from "../src/app/web-kept-collections";
 import { type TabLocks, webLocalStore } from "../src/app/web-local-store";
 
 const ACCOUNT = "user-dana";
@@ -204,6 +213,50 @@ const diskIn = (directory: string): CollectionsDisk => ({
   },
 });
 
+interface RawFile {
+  readonly primitives: SqlitePrimitives;
+  readonly close: () => Promise<void>;
+}
+
+const rawDiskIn = (
+  directory: string,
+  held: (path: string) => Promise<void> = () => Promise.resolve(),
+  closed: (path: string) => void = () => undefined,
+): RawDisk<RawFile> => ({
+  root: diskIn(directory).root,
+  raw: async (path) => {
+    await held(path);
+    const file = join(directory, path);
+    await mkdir(dirname(file), { recursive: true });
+    const primitives = nodeSqlitePrimitives(file);
+
+    return {
+      primitives,
+      close: async () => {
+        closed(path);
+        await primitives.close();
+      },
+    };
+  },
+  collections: async ({ primitives }) =>
+    keptCollectionsOver(
+      await keptSqliteStore(primitives, { budgetBytes: Number.MAX_SAFE_INTEGER }),
+    ),
+  words: async ({ primitives }) => primitives,
+});
+
+const memoryOf = () => {
+  const items = new Map<string, string>();
+
+  const memory: AccountMemory = {
+    getItem: (key) => items.get(key) ?? null,
+    setItem: (key, value) => void items.set(key, value),
+    removeItem: (key) => void items.delete(key),
+  };
+
+  return { items, memory };
+};
+
 const SAID = { messageId: "message-1", threadId: "thread-1", words: "ship it" };
 
 const keptSaying = (store: LocalStoreBackendSeam, account: string, said: boolean) =>
@@ -253,7 +306,8 @@ it.effect(
   "deletes the account's kept rows and their words from disk at a sign-out, so neither it nor the next account reads them",
   () =>
     Effect.gen(function* () {
-      const disk = diskIn(yield* temporaryDirectoryScoped("web-kept-"));
+      const { items, memory } = memoryOf();
+      const disk = earlyDisk(rawDiskIn(yield* temporaryDirectoryScoped("web-kept-")), memory);
       const store = webLocalStore({ ...browser(), kept: new Set([KEPT_TURN.name]), disk });
       yield* keptTurns(store, ACCOUNT, [{ id: "turn-1", text: "Ship it" }]);
       yield* keptSaying(store, ACCOUNT, true);
@@ -264,10 +318,12 @@ it.effect(
       };
 
       yield* store.forget(ACCOUNT);
+      const rememberedAfterSignOut = [...items.values()];
 
       assert.deepEqual(
         {
           reopened,
+          rememberedAfterSignOut,
           signedBackIn: {
             rows: yield* keptTurns(store, ACCOUNT),
             words: yield* keptSaying(store, ACCOUNT, false),
@@ -279,6 +335,7 @@ it.effect(
         },
         {
           reopened: { rows: ["turn-1"], words: [SAID.threadId] },
+          rememberedAfterSignOut: [],
           signedBackIn: { rows: [], words: [] },
           next: { rows: [], words: [] },
         },
@@ -586,6 +643,59 @@ it.effect(
               reason: "the kept store did not open",
             },
           ],
+        },
+      );
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
+it.effect(
+  "closes the early open of the account kept last when another signs in, without waiting on it",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("web-kept-");
+      const { items, memory } = memoryOf();
+      const kept = new Set([KEPT_TURN.name]);
+
+      const lee = webLocalStore({
+        ...browser(),
+        kept,
+        disk: earlyDisk(rawDiskIn(directory), memory),
+      });
+
+      yield* keptTurns(lee, "user-lee", [{ id: "turn-lee", text: "Lee's" }]);
+      const releasing = Promise.withResolvers<void>();
+      const closed: string[] = [];
+      const bothClosed = yield* Deferred.make<void>();
+
+      const disk = earlyDisk(
+        rawDiskIn(
+          directory,
+          (path) => (path.includes("user-lee") ? releasing.promise : Promise.resolve()),
+          (path) => {
+            closed.push(path);
+
+            if (closed.length === 2) Deferred.doneUnsafe(bothClosed, Effect.void);
+          },
+        ),
+        memory,
+      );
+
+      const dana = webLocalStore({ ...browser(), kept, disk });
+      const rows = yield* keptTurns(dana, ACCOUNT, [{ id: "turn-1", text: "Ship it" }]);
+      const closedBeforeRelease = [...closed];
+      releasing.resolve();
+      yield* Deferred.await(bothClosed);
+
+      assert.deepEqual(
+        { rows, closedBeforeRelease, closed: closed.toSorted(), remembered: [...items.values()] },
+        {
+          rows: ["turn-1"],
+          closedBeforeRelease: [],
+          closed: [
+            "vespin-collections/user-lee/collections.sqlite",
+            "vespin-collections/user-lee/words.sqlite",
+          ],
+          remembered: [ACCOUNT],
         },
       );
     }).pipe(Effect.provide(NodeFileSystem.layer)),
