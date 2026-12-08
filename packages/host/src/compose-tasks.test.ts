@@ -17,6 +17,7 @@ import { LIVE_POLL_URL, LIVE_READ, type SealedLiveQueryWire } from "@repo/featur
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { READ_MARK } from "@repo/features/read-mark";
 import { revisionsOfLiveRows } from "@repo/features/task-history-live";
+import { TASK_RELATIONS_READ, TASK_ROWS_READ } from "@repo/features/task-list-live";
 import {
   DESCRIPTION_ACTOR,
   DESCRIPTION_HISTORY_BOUNDS,
@@ -2001,6 +2002,210 @@ it.effect.each(
       yield* Deferred.succeed(unanswered, undefined);
       yield* again.settled;
       yield* again.quit;
+    }).pipe(Effect.provide(platform)),
+);
+
+function setAsks(service: FakeService, read: string, id: string) {
+  return service.syncAsks
+    .filter((ask) => ask.read === read && ask.id === id)
+    .map((ask) => ask.sync);
+}
+
+function followedLaunch(service: FakeService, held: readonly string[]) {
+  return Effect.gen(function* () {
+    const directory = yield* temporaryDirectoryScoped("tasks-followed-");
+    const launch = yield* coldLaunch(directory, service, true);
+    yield* Effect.forEach(held, launch.holdDescription, { discard: true });
+    yield* launch.settled;
+
+    return launch;
+  });
+}
+
+const BLOCKED_BILLING = { ...BILLING_DONE, blockedBy: [AUDIT_DONE.id] };
+
+it.effect(
+  "a settled task held open outside the list redraws a rename and lets go a relation from deltas past the cursor of the read that drew it",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([OPEN_TASK, BLOCKED_BILLING, AUDIT_DONE]);
+      service.taskRowAgents = [BILLING_AGENT];
+      const launch = yield* followedLaunch(service, [BILLING]);
+      assert.deepEqual(launch.names(), ["Audit log", "Billing export", "Teammate invitations"]);
+
+      service.tasks = [OPEN_TASK, { ...BILLING_DONE, name: "Billing export, monthly" }, AUDIT_DONE];
+      service.setsMoved();
+      yield* launch.settled;
+      assert.deepEqual(launch.names(), ["Billing export, monthly", "Teammate invitations"]);
+      assert.deepEqual(
+        launch.last()?.taskAgents?.map((each) => each.id),
+        [BILLING_AGENT.id],
+        "a delta keeps the agents it does not name",
+      );
+      assert.deepEqual(
+        setAsks(service, TASK_ROWS_READ.name, BILLING),
+        ["", "0", "1"],
+        "the opening read is the only whole one",
+      );
+      yield* launch.quit;
+    }).pipe(Effect.provide(SYNCED_PLATFORM)),
+);
+
+it.effect("a followed task's read asks whole again after a failed ask", () =>
+  Effect.gen(function* () {
+    const service = fakeService([OPEN_TASK, BILLING_DONE]);
+    const launch = yield* followedLaunch(service, [BILLING]);
+
+    service.taskRowsFail = true;
+    service.setsMoved();
+    yield* launch.settled;
+    service.taskRowsFail = false;
+    yield* TestClock.adjust(Duration.minutes(1));
+    yield* launch.settled;
+
+    assert.deepEqual(setAsks(service, TASK_ROWS_READ.name, BILLING), ["", "0", "", "1"]);
+    yield* launch.quit;
+  }).pipe(Effect.provide(SYNCED_PLATFORM)),
+);
+
+it.effect("a followed task the service no longer answers past a refused cursor leaves", () =>
+  Effect.gen(function* () {
+    const service = fakeService([OPEN_TASK, BILLING_DONE]);
+    const launch = yield* followedLaunch(service, [BILLING]);
+
+    service.cursorRefused = true;
+    service.tasks = [OPEN_TASK];
+    service.setsMoved();
+    yield* launch.settled;
+
+    assert.deepEqual(launch.names(), ["Teammate invitations"]);
+    yield* launch.quit;
+  }).pipe(Effect.provide(SYNCED_PLATFORM)),
+);
+
+it.effect(
+  "an agent one followed read answers gone without ever holding it stays with the task another read holds",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([OPEN_TASK, BILLING_DONE, AUDIT_DONE]);
+      service.taskRowAgents = [BILLING_AGENT];
+      const launch = yield* followedLaunch(service, [BILLING, AUDIT_DONE.id]);
+
+      service.strayGone = {
+        read: TASK_ROWS_READ.name,
+        id: AUDIT_DONE.id,
+        gone: [BILLING_AGENT.id],
+      };
+      service.tasks = [OPEN_TASK, BILLING_DONE, { ...AUDIT_DONE, name: "Audit trail" }];
+      service.setsMoved();
+      yield* launch.settled;
+
+      assert.deepEqual(launch.names(), ["Audit trail", "Billing export", "Teammate invitations"]);
+      assert.deepEqual(
+        launch.last()?.taskAgents?.map((each) => each.id),
+        [BILLING_AGENT.id],
+      );
+      yield* launch.quit;
+    }).pipe(Effect.provide(SYNCED_PLATFORM)),
+);
+
+it.effect(
+  "a followed read's older answer that lands late does not undo a task another follow already drew newer",
+  () =>
+    Effect.gen(function* () {
+      const blocks = { ...AUDIT_DONE, blocks: [BILLING] };
+      const service = fakeService([OPEN_TASK, BILLING_DONE, blocks]);
+      const launch = yield* followedLaunch(service, [BILLING, AUDIT_DONE.id]);
+      const late = yield* Deferred.make<void>();
+      service.setsDelayed = {
+        read: TASK_RELATIONS_READ.name,
+        id: AUDIT_DONE.id,
+        until: Deferred.await(late),
+      };
+
+      service.tasks = [OPEN_TASK, { ...BILLING_DONE, name: "Billing export, weekly" }, blocks];
+      service.setsMoved();
+      yield* launch.settled;
+      service.tasks = [OPEN_TASK, { ...BILLING_DONE, name: "Billing export, monthly" }, blocks];
+      service.setsMoved();
+      yield* launch.settled;
+      service.setsDelayed = {
+        read: TASK_RELATIONS_READ.name,
+        id: AUDIT_DONE.id,
+        until: Effect.never,
+      };
+      yield* Deferred.succeed(late, undefined);
+      yield* launch.settled;
+
+      assert.deepEqual(launch.names(), [
+        "Audit log",
+        "Billing export, monthly",
+        "Teammate invitations",
+      ]);
+      yield* launch.quit;
+    }).pipe(Effect.provide(SYNCED_PLATFORM)),
+);
+
+it.effect("a task held open that the service could not show at first is drawn once it can", () =>
+  Effect.gen(function* () {
+    const service = fakeService([OPEN_TASK]);
+    const launch = yield* followedLaunch(service, [BILLING]);
+    assert.deepEqual(launch.names(), ["Teammate invitations"]);
+
+    service.tasks = [OPEN_TASK, BILLING_DONE];
+    service.setsMoved();
+    yield* launch.settled;
+
+    assert.deepEqual(launch.names(), ["Billing export", "Teammate invitations"]);
+    yield* launch.quit;
+  }).pipe(Effect.provide(SYNCED_PLATFORM)),
+);
+
+it.effect("a task held open that leaves the list goes on following its own rows", () =>
+  Effect.gen(function* () {
+    const service = fakeService([OPEN_TASK]);
+    const launch = yield* followedLaunch(service, [INVITES]);
+    const settled = { ...OPEN_TASK, status: TASK_STATUS.DONE };
+
+    service.tasks = [];
+    yield* launch.listed();
+    service.tasks = [settled];
+    yield* launch.settled;
+    service.tasks = [{ ...settled, name: "Teammate invitations, resent" }];
+    service.setsMoved();
+    yield* launch.settled;
+
+    assert.deepEqual(launch.names(), ["Teammate invitations, resent"]);
+    yield* launch.quit;
+  }).pipe(Effect.provide(SYNCED_PLATFORM)),
+);
+
+it.effect.each(PLATFORMS)(
+  "a task held open outside the list draws its kept rows at once after a relaunch while its whole read runs, then follows from that read's cursor, %s",
+  ([, platform, syncs]) =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-followed-relaunch-");
+      const service = fakeService([OPEN_TASK, BILLING_DONE]);
+      const rows = () => setAsks(service, TASK_ROWS_READ.name, BILLING);
+
+      const before = yield* coldLaunch(directory, service, syncs);
+      yield* before.holdDescription(BILLING);
+      yield* before.settled;
+      yield* before.quit;
+
+      const answers = yield* Deferred.make<void>();
+      service.taskRowsAnswered.set(BILLING, Deferred.await(answers));
+      const asked = rows().length;
+      const after = yield* coldLaunch(directory, service, syncs);
+      yield* after.holdDescription(BILLING);
+      yield* after.settled;
+      assert.deepEqual(after.names(), ["Billing export", "Teammate invitations"]);
+      assert.deepEqual(rows().slice(asked), [""], "the relaunch asks once, whole");
+
+      yield* Deferred.succeed(answers, undefined);
+      yield* after.settled;
+      assert.deepEqual(rows().slice(asked), ["", "0"]);
+      yield* after.quit;
     }).pipe(Effect.provide(platform)),
 );
 
