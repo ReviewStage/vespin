@@ -360,6 +360,10 @@ function remindAtMillisFor(readerId: string): SQL<number | null> {
   return laterReminderOf(readerId, OF_ITEM).remindAtMillis;
 }
 
+function setAsideFor(readerId: string): SQL<boolean> {
+  return laterReminderOf(readerId, OF_ITEM).setAside;
+}
+
 type LiveReminderForResult = { remindAt: SQL; snoozedUntil: SQL };
 
 function liveReminderFor(readerId: string): LiveReminderForResult {
@@ -391,6 +395,7 @@ function inboxColumns(readerId: string) {
     readThrough: readThroughMillisFor(readerId),
     remindAt: remindAtMillisFor(readerId),
     remindMessageId: remindMessageIdFor(readerId),
+    setAside: setAsideFor(readerId),
   };
 }
 
@@ -504,6 +509,7 @@ const InboxRowSchema = Schema.Struct({
   readThrough: Schema.NullOr(Schema.Number),
   remindAt: Schema.NullOr(Schema.Number),
   remindMessageId: Schema.NullOr(Schema.String),
+  setAside: Schema.Boolean,
 });
 
 type InboxRow = typeof InboxRowSchema.Type;
@@ -546,6 +552,7 @@ function storedItem(row: InboxRow, keysFor?: string): StoredInboxItem {
         ? undefined
         : { remindAt: row.remindAt, snoozedUntil: row.remindAt }),
       ...(row.remindMessageId === null ? undefined : { remindMessageId: row.remindMessageId }),
+      ...(row.setAside ? { setAside: true } : undefined),
     },
     answerKey: row.answerKey,
   };
@@ -1622,6 +1629,7 @@ function itemsLiveStatements(readerId: string, read: SQL | undefined, chosen?: S
         unread: unreadFor(readerId),
         markedUnread: markedUnreadFor(readerId),
         remindMessageId: remindMessageIdFor(readerId),
+        setAside: setAsideFor(readerId),
       },
       instants: {
         postedAt: inboxItem.postedAt,
@@ -1808,6 +1816,7 @@ function stampsAndItemsOf(
         channelId: inboxItem.organizationId,
         messages: sql<number>`(select count(*)::int from ${inboxMessage} where ${qualified(inboxMessage, inboxMessage.itemId)} = ${ITEM_ID})`,
         remindMessageId: remindMessageIdFor(userId),
+        setAside: setAsideFor(userId),
       },
       instants: { updatedAt: inboxItem.updatedAt, ...liveReminderFor(userId) },
     },
@@ -4490,6 +4499,7 @@ const countWaitingDue = SqlSchema.findOne({
             itemVisibleTo(userId),
             waitingOnReader(userId),
             sql`coalesce(${remindAtMillisFor(userId)} <= ${now}, true)`,
+            not(setAsideFor(userId)),
           ),
         ),
     ),

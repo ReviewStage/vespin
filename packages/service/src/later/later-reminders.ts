@@ -37,9 +37,20 @@ export interface ReminderColumns {
   readonly remindAtMillis: SQL<number | null>;
   readonly messageId: SQL<string | null>;
   readonly chatId: SQL<string | null>;
+  readonly setAside: SQL<boolean>;
 }
 
 const OPEN = and(isNotNull(REMINDED.remindAt), isNull(REMINDED.completedAt));
+
+const SET_ASIDE = and(isNull(REMINDED.remindAt), isNull(REMINDED.completedAt));
+
+function setAsideOf(readerId: string, thread: ThreadMessages): SQL<boolean> {
+  return sql<boolean>`exists (${queryBuilder
+    .select({ one: sql`1` })
+    .from(REMINDED)
+    .innerJoin(REMINDED_MESSAGE, eq(REMINDED_MESSAGE.id, REMINDED.messageId))
+    .where(and(eq(REMINDED.userId, readerId), SET_ASIDE, thread(REMINDED_MESSAGE)))})`;
+}
 
 function earliestOf(readerId: string, thread: ThreadMessages, column: SQL): SQL {
   return sql`(${queryBuilder
@@ -61,6 +72,7 @@ export function laterReminderOf(readerId: string, thread: ThreadMessages): Remin
       string | null
     >`${earliestOf(readerId, thread, sql`${REMINDED_MESSAGE.id}::text`)}`,
     chatId: sql<string | null>`${earliestOf(readerId, thread, sql`${REMINDED_MESSAGE.chatId}`)}`,
+    setAside: setAsideOf(readerId, thread),
   };
 }
 

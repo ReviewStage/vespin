@@ -868,7 +868,7 @@ export function waitsOnReaderNow(
   readerId: string | undefined,
   now: number,
 ): boolean {
-  return needsReader(item, readerId) && !remindsLater(item, now);
+  return needsReader(item, readerId) && !inboxItemPutOff(item, now);
 }
 
 export interface InboxWaiting {
@@ -1061,7 +1061,7 @@ export function nodOnOpen(
 }
 
 export function settledOnRead(item: InboxRow, readerId: string | undefined, now: number): boolean {
-  return acknowledgedOnOpen(item, readerId) && !remindsLater(item, now);
+  return acknowledgedOnOpen(item, readerId) && !inboxItemPutOff(item, now);
 }
 
 export function needsYou(
@@ -1235,8 +1235,11 @@ export function hasReminder(item: InboxFields): boolean {
   return item.remindAt !== undefined;
 }
 
-function remindsLater(item: Pick<InboxItem, "remindAt">, now: number): boolean {
-  return item.remindAt !== undefined && item.remindAt > now;
+export function inboxItemPutOff(
+  item: Pick<InboxItem, "remindAt" | "setAside">,
+  now: number,
+): boolean {
+  return item.setAside === true || (item.remindAt !== undefined && item.remindAt > now);
 }
 
 export function inboxItemAtNow<Item extends InboxFields>(item: Item, now: number): Item {
