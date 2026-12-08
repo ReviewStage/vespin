@@ -27,6 +27,7 @@ import {
   taskReachableBy,
   workspaceReachableBy,
 } from "./workspace-store.js";
+import { writeReceiptKept } from "./write-receipts.js";
 
 const SectionRowSchema = Schema.Struct({
   id: Schema.String,
@@ -607,6 +608,7 @@ export function writeTaskSections(
         if (Option.isNone(applied)) return Option.none();
         const sections = yield* listTaskSections(userId);
         const txid = applied.value;
+        yield* writeReceiptKept;
 
         return Option.some(txid === undefined ? sections : { ...sections, txid });
       }),

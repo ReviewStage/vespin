@@ -50,7 +50,7 @@ import {
   type ThreadKey,
 } from "./message-marks.js";
 import { type HeldPins, PIN, pinsLanded } from "./message-pins.js";
-import { POOL_INDEX, type POOL_KIND, type PoolKindIndex } from "./pool-rows.js";
+import { POOL_INDEX, type POOL_KIND, type PoolKindIndex, UNSEQUENCED } from "./pool-rows.js";
 import { SWITCHED_STORED } from "./sync-switches.js";
 
 const MESSAGES_DRAWN = 500;
@@ -74,8 +74,6 @@ export type PooledMessage = MessageRow & {
   readonly topLevel: boolean;
   readonly refused?: MessageRefusal | undefined;
 };
-
-export const UNSEQUENCED = Number.MAX_SAFE_INTEGER;
 
 interface SentChange {
   readonly sent: PooledMessage;

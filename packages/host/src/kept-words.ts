@@ -1,4 +1,5 @@
 import { inboxMessageWords } from "@repo/features/inbox-list-model";
+import { INBOX_KEPT_WORDS_MOST_TOKENS } from "@repo/features/inbox-service-search";
 import type { InboxItem } from "@repo/features/inbox-wire";
 
 const WORDS_SCHEMA = `CREATE TABLE IF NOT EXISTS message_words (
@@ -9,8 +10,6 @@ const WORDS_SCHEMA = `CREATE TABLE IF NOT EXISTS message_words (
 CREATE INDEX IF NOT EXISTS message_words_thread ON message_words (thread_id)`;
 
 const BATCH = 500;
-
-const MOST_TOKENS = 30;
 
 type WordsValue = null | number | string;
 
@@ -123,7 +122,7 @@ export async function keptWordsIn(database: KeptWordsDatabase): Promise<KeptWord
         await written(rows);
       }),
     threadsSaying: (typed) => {
-      const tokens = typed.slice(0, MOST_TOKENS);
+      const tokens = typed.slice(0, INBOX_KEPT_WORDS_MOST_TOKENS);
 
       if (tokens.length === 0) return Promise.resolve(NONE_SAYING);
 
@@ -205,7 +204,7 @@ export function keptWordsInMemory(): KeptWords {
       put(rows);
     },
     threadsSaying: async (typed) => {
-      const tokens = typed.slice(0, MOST_TOKENS);
+      const tokens = typed.slice(0, INBOX_KEPT_WORDS_MOST_TOKENS);
 
       if (tokens.length === 0) return NONE_SAYING;
       const saying = new Map<string, Set<string>>();
