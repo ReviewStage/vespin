@@ -145,7 +145,7 @@ function planAt(index: number): PlanRow {
     ownerName: owner.name,
     assigneeId: assignee.userId,
     assigneeName: assignee.name,
-    pinnedAt: null,
+    pinnedAt: index % 40 === 7 ? created : null,
     pinPosition: null,
     readThrough: created + HOUR,
     completedAt: open ? null : created + 2 * HOUR,
@@ -1110,7 +1110,9 @@ const platform = Layer.mergeAll(NodeFileSystem.layer, NodePath.layer, nodeSqlite
 
 import { spawnSync } from "node:child_process";
 import { AGENT as LIST_AGENT, PLAN as LIST_PLAN } from "../../packages/host/src/task-list-collections.js";
-import { agentsOfTasks, newestPlans } from "../../packages/host/src/task-list-first.js";
+import { firstAgents, firstPlans } from "../../packages/host/src/task-list-first.js";
+const planRank = (row: any) => (row.pinnedAt !== null ? Number.NEGATIVE_INFINITY : -row.updatedAt);
+const agentRank = (row: any) => (row.taskId === null ? Number.NEGATIVE_INFINITY : -row.createdAt);
 
 type HeldRowsAny = { rows: () => readonly unknown[] };
 const MODE = process.env.LIST_MODE ?? "drive";
@@ -1146,8 +1148,8 @@ const seeded = (file: string) =>
       const openIds = new Set(open.map((plan) => plan.id));
       const listAgents = agents.filter((agent) => agent.taskId !== null && openIds.has(agent.taskId));
       const coldAgentRows = agents.filter((agent) => agent.taskId !== null && cold.has(agent.taskId));
-      const planRows = yield* pool.stand(LIST_PLAN, { ...(listRead(KEPT_LIST.TASK_LIST_PLANS) as object), adopts: () => true } as never);
-      const agentRows = yield* pool.stand(LIST_AGENT, listRead(KEPT_LIST.TASK_LIST_AGENTS));
+      const planRows = yield* pool.stand(LIST_PLAN, { ...(listRead(KEPT_LIST.TASK_LIST_PLANS) as object), adopts: () => true, ranks: planRank } as never);
+      const agentRows = yield* pool.stand(LIST_AGENT, { ...(listRead(KEPT_LIST.TASK_LIST_AGENTS) as object), ranks: agentRank } as never);
       const coldPlans = yield* pool.stand(LIST_PLAN, coldRead(KEPT_LIST.COLD_PLANS, (row: PlanRow) => cold.has(row.id)));
       const coldAgents = yield* pool.stand(LIST_AGENT, coldRead(KEPT_LIST.COLD_AGENTS, (row: AgentRow) => row.taskId !== null && cold.has(row.taskId)));
       yield* planRows.answer(open);
@@ -1172,9 +1174,9 @@ const launched = (file: string) =>
       });
       const planCollection = yield* pool.collection(LIST_PLAN);
       const agentCollection = yield* pool.collection(LIST_AGENT);
-      const plans = (yield* pool.stand(LIST_PLAN, { ...(listRead(KEPT_LIST.TASK_LIST_PLANS) as object), adopts: () => true, restores: { first: () => newestPlans(planCollection) } } as never)) as HeldRowsAny & { restored: Effect.Effect<void> };
+      const plans = (yield* pool.stand(LIST_PLAN, { ...(listRead(KEPT_LIST.TASK_LIST_PLANS) as object), adopts: () => true, ranks: planRank, restores: { first: (held: readonly string[]) => firstPlans(planCollection, held) } } as never)) as HeldRowsAny & { restored: Effect.Effect<void> };
       const plansAt = performance.now() - started;
-      const agents = (yield* pool.stand(LIST_AGENT, { ...(listRead(KEPT_LIST.TASK_LIST_AGENTS) as object), restores: { first: () => agentsOfTasks(agentCollection, plans.rows().map((row: any) => row.id)) } } as never)) as HeldRowsAny & { restored: Effect.Effect<void> };
+      const agents = (yield* pool.stand(LIST_AGENT, { ...(listRead(KEPT_LIST.TASK_LIST_AGENTS) as object), ranks: agentRank, restores: { first: (held: readonly string[]) => firstAgents(agentCollection, plans.rows().map((row: any) => row.id), held) } } as never)) as HeldRowsAny & { restored: Effect.Effect<void> };
       const listAt = performance.now() - started;
       const firstRows = [plans.rows().length, agents.rows().length];
       const coldPlans = (yield* pool.stand(LIST_PLAN, { ...(coldRead(KEPT_LIST.COLD_PLANS, () => true) as object), restores: {} } as never)) as HeldRowsAny & { restored: Effect.Effect<void> };
