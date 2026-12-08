@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
+import type { AgentChatSendAnswerView } from "@repo/features/agent-view";
+import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { LIVE_POLL_URL, type SealedLiveQueryWire } from "@repo/features/live-wire";
 import { MESSAGES_READ, type MessageRow, THREAD_KEY } from "@repo/features/messages-live";
@@ -9,11 +11,12 @@ import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { type CollectionsStore, entityPool, type RowCollection, rowOf } from "@repo/sync";
 import { nodeKeptCollections } from "@repo/sync/testing";
 import { createLiveQueryCollection, eq, isNull } from "@tanstack/db";
-import { Duration, Effect, Exit, Option, Queue, Schema, Scope } from "effect";
+import { Duration, Effect, Exit, Fiber, Option, Queue, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import type { AppPoolRows } from "./app-state.js";
 import type { ThreadKey } from "./message-marks.js";
 import { PIN } from "./message-pins.js";
+import { messageWrites } from "./message-writes.js";
 import {
   MESSAGE,
   type MessagesAnswer,
@@ -23,6 +26,7 @@ import {
 } from "./messages-pool.js";
 import { POOL_INDEX, POOL_KIND } from "./pool-rows.js";
 import { heldPoolRows } from "./pool-rows-read.js";
+import { AGENT as AGENT_SUMMARY } from "./testing/agents-subject.js";
 
 const AGENT = "manager-a";
 
@@ -525,5 +529,139 @@ it.effect(
         [1, ...Array.from({ length: 50 }, (_, at) => at + 101)],
       );
       yield* reopened.close;
+    }),
+);
+
+const SENT_KEY = "4f1c2b3a-5d6e-4f70-8a91-b2c3d4e5f607";
+
+const SENT = { agentId: AGENT, clientKey: SENT_KEY, text: "Ship it" };
+
+function chatDrawn(follow: Effect.Success<ReturnType<typeof scripted>>) {
+  return Effect.gen(function* () {
+    const frames: (readonly PooledMessage[])[] = [];
+    const told = yield* Queue.unbounded<readonly PooledMessage[]>();
+
+    yield* Effect.forkChild(
+      follow.messages.drawn(POOL_INDEX.CHAT, AGENT, (rows) => {
+        frames.push(rows);
+        Queue.offerUnsafe(told, rows);
+      }),
+    );
+
+    const until = (
+      drawn: (rows: readonly PooledMessage[]) => boolean,
+    ): Effect.Effect<readonly PooledMessage[]> =>
+      Effect.flatMap(Queue.take(told), (rows) =>
+        drawn(rows) ? Effect.succeed(rows) : until(drawn),
+      );
+
+    const answers = yield* Queue.unbounded<AgentChatSendAnswerView>();
+
+    const writes = messageWrites({
+      pool: follow.pool,
+      send: () => Queue.take(answers),
+      sender: () => ({ userId: "member-a", name: "A member" }),
+      now: () => 100,
+    });
+
+    return { frames, until, answers, writes };
+  });
+}
+
+const holdsSent = (rows: readonly PooledMessage[]) => rows.some(({ id }) => id === SENT_KEY);
+
+it.effect(
+  "a send draws first in the chat before its answer, and stays drawn through the answer and the read that lands it",
+  () =>
+    Effect.gen(function* () {
+      const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
+      const chat = yield* chatDrawn(follow);
+      yield* follow.answered({ rows: OLD, next: "10" });
+      yield* chat.until((rows) => rows.length === 3);
+
+      const sending = yield* Effect.forkChild(chat.writes.sent(SENT));
+      const laid = yield* chat.until(holdsSent);
+      const from = chat.frames.indexOf(laid);
+      assert.deepEqual(
+        laid.map(({ id }) => id),
+        [SENT_KEY, "three", "two", "one"],
+      );
+
+      yield* Queue.offer(chat.answers, { agent: AGENT_SUMMARY, messageId: SENT_KEY });
+      yield* Fiber.join(sending);
+      yield* follow.answered({ rows: OLD, next: "11" });
+
+      const landedRow = message("landed", 4, {
+        chatId: SENT_KEY,
+        clientKey: SENT_KEY,
+        author: INBOX_MESSAGE_AUTHOR.MEMBER,
+        text: SENT.text,
+      });
+
+      yield* follow.answered({ rows: [landedRow], past: "11", next: "12" });
+      const landed = yield* chat.until((rows) => rows[0]?.seq === 4);
+
+      assert.deepEqual(
+        landed.map(({ id }) => id),
+        ["landed", "three", "two", "one"],
+      );
+
+      assert.ok(
+        chat.frames
+          .slice(from)
+          .every((rows) => rows.filter(({ clientKey }) => clientKey === SENT_KEY).length === 1),
+      );
+      yield* follow.close;
+    }),
+);
+
+it.effect(
+  "a refused send stays drawn as refused through a whole answer, a retry draws it sending as the same row, and deleting it drops it",
+  () =>
+    Effect.gen(function* () {
+      const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
+      const chat = yield* chatDrawn(follow);
+      yield* follow.answered({ rows: OLD, next: "10" });
+      yield* chat.until((rows) => rows.length === 3);
+
+      const refusal = { failure: AGENT_CALL_FAILURE.UNANSWERED };
+      yield* Queue.offer(chat.answers, refusal);
+      assert.deepEqual(yield* chat.writes.sent(SENT), refusal);
+
+      yield* follow.answered({ rows: [...OLD, message("four", 4)], next: "11" });
+      const kept = yield* chat.until((rows) => rows.some(({ id }) => id === "four"));
+      assert.deepEqual(
+        kept.map(({ id, refused }) => [id, refused?.failure]),
+        [
+          [SENT_KEY, AGENT_CALL_FAILURE.UNANSWERED],
+          ["four", undefined],
+          ["three", undefined],
+          ["two", undefined],
+          ["one", undefined],
+        ],
+      );
+
+      const retrying = yield* Effect.forkChild(chat.writes.sent(SENT));
+
+      const retried = yield* chat.until(
+        (rows) => rows[0]?.id === SENT_KEY && rows[0].refused === undefined,
+      );
+
+      assert.deepEqual(
+        retried.map(({ id }) => id),
+        [SENT_KEY, "four", "three", "two", "one"],
+      );
+
+      yield* Queue.offer(chat.answers, refusal);
+      yield* Fiber.join(retrying);
+      yield* chat.until((rows) => rows[0]?.refused !== undefined);
+
+      assert.equal(yield* chat.writes.unsent({ agentId: AGENT, clientKey: SENT_KEY }), true);
+      const deleted = yield* chat.until((rows) => !holdsSent(rows));
+      assert.deepEqual(
+        deleted.map(({ id }) => id),
+        ["four", "three", "two", "one"],
+      );
+      yield* follow.close;
     }),
 );
