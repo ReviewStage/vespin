@@ -225,6 +225,13 @@ function messagesFollowed(
     };
 
     const loadedOf = (asked: Wanted): readonly PooledMessage[] | undefined => {
+      const wholeLoaded =
+        current?.collection === asked.collection &&
+        current.query.isReady() &&
+        [...asked.wanted.whole].every((root) => current?.wanted.whole.has(root) === true);
+
+      if (asked.wanted.whole.size > 0 && !wholeLoaded) return undefined;
+
       const held = threadMessagesHeld(asked.collection, asked.wanted, undefined);
 
       return held.unheld.size === 0 ? held.messages : undefined;

@@ -1452,7 +1452,10 @@ export function threadMessagesQuery(
   let loading: Promise<void> | undefined;
   let stopped = false;
   let loaded = false;
-  const isReady = () => loaded && made.every((query) => query.isReady());
+
+  const isReady = () =>
+    (loaded || (painting && made.length === parts.length)) &&
+    made.every((query) => query.isReady());
 
   const partMade = async (part: ThreadsPart) => {
     const query = partQuery(collection, part);
@@ -1467,7 +1470,8 @@ export function threadMessagesQuery(
       ),
     );
     await query.preload();
-    partWarmed(collection, part, query);
+
+    if (!painting) partWarmed(collection, part, query);
   };
 
   const load = async () => {
