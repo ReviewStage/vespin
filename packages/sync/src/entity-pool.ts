@@ -15,7 +15,7 @@ import {
   Semaphore,
   Stream,
 } from "effect";
-import { type Ephemeral, keptOf } from "./read-keeping.js";
+import { type Ephemeral, ephemeral, keptOf, NOT_KEPT } from "./read-keeping.js";
 import {
   type CollectionMark,
   type KeepCollection,
@@ -529,6 +529,38 @@ function holdersOf<Row, Change>(
   return [...reads].filter(
     (holding) => holding !== except && keys.some((key) => shows(holding, key)),
   );
+}
+
+function confirmersOf<Row extends object, Change>(
+  rows: KindRows<Row, Change>,
+  keys: readonly string[],
+): Effect.Effect<readonly Holding<Row, Change>[]> {
+  return Effect.suspend(() => {
+    const holders = holdersOf(rows.reads, keys);
+
+    if (holders.length > 0 || !rows.synced.kept) return Effect.succeed(holders);
+    const unloaded = keys.filter((key) => rows.synced.row(key) === undefined);
+
+    const standIn: Holding<Row, Change> = {
+      held: new Set(),
+      adopted: new Set(),
+      reported: new Map(),
+      reportsWhole: true,
+      unreported: new Set(),
+      showsAll: true,
+      read: {
+        redraw: () => Effect.void,
+        confirmation: () => undefined,
+        kept: ephemeral(NOT_KEPT.POOL),
+        owns: true,
+      },
+    };
+
+    return Effect.as(
+      unloaded.length === 0 ? Effect.void : patchedAndDrawn(rows, new Map(), unloaded),
+      [standIn],
+    );
+  });
 }
 
 function redrawn<Row, Change>(
@@ -1696,7 +1728,7 @@ function written<Row extends object, Change, Input, Answer>(
           if (kept.settled === true) return Effect.void;
 
           yield* Effect.forEach(
-            holdersOf(rows.reads, keys),
+            yield* confirmersOf(rows, keys),
             (holding) =>
               confirmedOn(
                 rows,
