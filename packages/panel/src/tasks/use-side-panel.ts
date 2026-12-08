@@ -349,7 +349,7 @@ export interface SidePanelControl {
   onNewTab: () => void;
   onToggleAskedAnswered: () => void;
   onNewTabAnswered: () => void;
-  onChoose: (tab: SidePanelTab) => void;
+  onChoose: (tab: SidePanelTab, place?: PagePlace) => void;
   onOpen: (tab: SidePanelTab, place?: PagePlace) => void;
   agent: string | undefined;
   ownerOf: (taskId: string, tab: SidePanelTab) => string | undefined;
@@ -1804,7 +1804,7 @@ export function useSidePanel(
   const onToggleAskedAnswered = useCallback(() => setToggleAskedOn(undefined), []);
 
   const onChoose = useCallback(
-    (tab: SidePanelTab) => {
+    (tab: SidePanelTab, at?: PagePlace) => {
       if (retiredKind(tab)) return;
       setAsked(undefined);
       update((held) => ({
@@ -1820,7 +1820,7 @@ export function useSidePanel(
             drawn.task.bare === true,
           ),
           tab,
-          pagePlace,
+          at ?? pagePlace,
         ),
         open: true,
       }));

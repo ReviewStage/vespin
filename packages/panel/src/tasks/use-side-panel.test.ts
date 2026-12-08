@@ -68,3 +68,29 @@ test("A file opened on a Manager's page is the panel's file there, and not a tas
   assert.deepEqual(panel?.files, []);
   act(() => root.unmount());
 });
+
+test("A page chosen on a Manager's page keeps the Manager as its place", () => {
+  let panel: SidePanelControl | undefined;
+
+  function Probe({ task }: { task: OpenTask }): null {
+    panel = useSidePanel(undefined, task, undefined, [], [PAGE]);
+
+    return null;
+  }
+
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+
+  act(() =>
+    root.render(
+      createElement(Probe, { task: { id: undefined, holds: {}, bare: true, stop: MANAGER } }),
+    ),
+  );
+  act(() => panel?.onChoose(pageTab(PAGE), { agentId: MANAGER }));
+
+  assert.deepEqual(panel?.tab, pageTab(PAGE));
+  assert.deepEqual(
+    panel?.pages.map((page) => page.place),
+    [{ agentId: MANAGER }],
+  );
+  act(() => root.unmount());
+});

@@ -827,7 +827,7 @@ function panelEntries(input: {
             name: page.title,
             page,
           }),
-    onPick: () => panel.onChoose(pageTab(page.id)),
+    onPick: () => panel.onChoose(pageTab(page.id), cards?.pagePlace),
   }));
 
   const terminalRows = (input.terminals?.offers ?? []).map(({ agent, label, showsOnChord }) => ({
