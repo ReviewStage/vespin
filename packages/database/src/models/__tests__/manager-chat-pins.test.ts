@@ -12,6 +12,7 @@ import {
   getTestDB,
   joinWorkspace,
   openAccount,
+  openAgentOnOwnTask,
   openInboxItem,
   openManagerAgent,
   openWorkspace,
@@ -25,7 +26,9 @@ import {
   MANAGER_CHAT_PIN_OUTCOME,
   type ManagerChatPinWrite,
   pinManagerChat,
+  pinMessage,
   readManagerChatPins,
+  readMessagePins,
 } from "../manager-chat-pins.js";
 
 const SAID_AT = new Date("2026-12-07T12:00:00Z");
@@ -203,6 +206,42 @@ it.layer(getTestDB())("a Manager chat's pins", (it) => {
 
         assert.deepEqual(yield* readManagerChatPins(owner, manager.id), []);
         assert.deepEqual(kept, [{ text: "Ship it" }]);
+      }),
+  );
+
+  it.effect(
+    "are set and read on a coding agent's Inbox message by its own id, never an outsider's",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const owner = yield* openAccount;
+        const outsider = yield* openAccount;
+        yield* named(owner, "Ada");
+        const workspaceId = yield* openWorkspace(owner);
+        const agentId = yield* openAgentOnOwnTask(owner, workspaceId);
+        const itemId = yield* openInboxItem(owner, workspaceId, null, agentId, true);
+
+        const [message] = yield* db
+          .select({ id: inboxMessage.id })
+          .from(inboxMessage)
+          .where(eq(inboxMessage.itemId, itemId));
+
+        const messageId = message?.id ?? assert.fail("the item has no message");
+        const write = { messageId, by: MANAGER_CHAT_AUTHOR.PERSON, pinned: true, now: FIRST_PIN };
+
+        const pinned = yield* pinMessage(owner, write);
+        const refused = yield* pinMessage(outsider, { ...write, pinned: false });
+
+        assert.deepEqual(pinned, { status: MANAGER_CHAT_PIN_OUTCOME.DONE, changed: true });
+        assert.deepEqual(refused, { status: MANAGER_CHAT_PIN_OUTCOME.NO_MESSAGE });
+        assert.deepEqual(
+          (yield* readMessagePins(owner, [messageId])).map((given) => [
+            given.messageId,
+            given.pinnedByName,
+          ]),
+          [[messageId, "Ada"]],
+        );
+        assert.deepEqual(yield* readMessagePins(outsider, [messageId]), []);
       }),
   );
 });
