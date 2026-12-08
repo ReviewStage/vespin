@@ -2220,6 +2220,16 @@ it.effect(
 
       assert.deepEqual(launch.names(), ["Audit log", "Billing export", "Teammate invitations"]);
       assert.deepEqual(service.syncAsks, []);
+
+      for (const read of [
+        `task-rows:${BILLING}`,
+        `task-relations:${BILLING}`,
+        `person-page:${grace.userId}`,
+        `task-page:${OPEN_TASK.workspaceId}`,
+      ]) {
+        assert.ok(service.reads.includes(read), read);
+      }
+
       yield* launch.quit;
     }).pipe(Effect.scoped, Effect.provide(SYNCED_PLATFORM)),
 );

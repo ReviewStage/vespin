@@ -2149,27 +2149,30 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       return restarting(attempt);
     });
 
+  const personRead = (key: PersonPageKey, answers: HeldAnswers<AppPersonPage>) =>
+    Effect.suspend(() => {
+      if (!readableOutside()) {
+        MutableHashSet.add(peopleWaiting, key);
+
+        return Effect.void;
+      }
+
+      return Effect.map(readPersonPage(key.workspaceId, key.personId), (read) =>
+        read === undefined ? answers.unanswered() : answers.answered(read),
+      );
+    });
+
   const personFetched = (
     key: PersonPageKey,
     answers: HeldAnswers<AppPersonPage>,
   ): Effect.Effect<void> =>
     Effect.scoped(
       Effect.gen(function* () {
-        if (!readableOutside()) {
-          MutableHashSet.add(peopleWaiting, key);
-
-          return;
-        }
-
         const focused = yield* dependencies.focus.heard;
 
         yield* Stream.make(undefined).pipe(
           Stream.concat(focused),
-          Stream.runForEach(() =>
-            Effect.map(readPersonPage(key.workspaceId, key.personId), (read) =>
-              read === undefined ? answers.unanswered() : answers.answered(read),
-            ),
-          ),
+          Stream.runForEach(() => personRead(key, answers)),
         );
       }),
     );
