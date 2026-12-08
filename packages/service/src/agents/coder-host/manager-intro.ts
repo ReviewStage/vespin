@@ -1,10 +1,11 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { type Agent, readAgent } from "@repo/database/models/agent-store";
-import { latestTurnsOf } from "@repo/database/models/message-reads";
+import { unstartedLineFreed } from "@repo/database/models/unstarted-line";
 import { APP_LINE_METADATA, storeWriter } from "@repo/database/models/writer";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND, MANAGER_ROLE } from "@repo/features/agent-wire";
 import { catchAllButInterrupt, causeKind } from "@repo/runtime/effect";
+import { sentLineId } from "@repo/wire/host-ids";
 import { Effect, Option } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { type HostedRefusal, hostedStoreOrUnavailable } from "../../http/http-effect.js";
@@ -94,9 +95,14 @@ const introducedManager = /* @__PURE__ */ Effect.fnUntraced(function* (
     return false;
   }
 
-  const turns = yield* hostedStoreOrUnavailable(latestTurnsOf(userId, [agent.conversationId]));
+  const due = yield* hostedStoreOrUnavailable(
+    unstartedLineFreed(
+      { userId: agent.userId, conversationId: agent.conversationId },
+      sentLineId(MANAGER_INTRO_KEY),
+    ),
+  );
 
-  if (turns.size > 0) return false;
+  if (!due) return false;
 
   const outcome = yield* Effect.flatMap(agentSessions, (sessions) =>
     steerAgent(sessions, storeWriter({ tools: CODER_TOOL_SET }), userId, agent, {
