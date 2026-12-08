@@ -1,3 +1,5 @@
+import { getTableColumns } from "drizzle-orm";
+import type { PgColumn } from "drizzle-orm/pg-core";
 import { accountSound, accountSoundChoice } from "../schemas/account-sound.js";
 import { accountViewChoice } from "../schemas/account-view-choice.js";
 import { agentDelegationTable, agentTable } from "../schemas/agent.js";
@@ -67,6 +69,24 @@ import { workspaceSandboxSize } from "../schemas/workspace-sandbox-size.js";
 import { TOPIC } from "./notification.js";
 import { defineSyncTable, LOG, type SyncTable, TOPIC_ON } from "./sync-table.js";
 
+const TASK_UNWATCHED_COLUMNS = [
+  task.description,
+  task.agentEdits,
+  task.descriptionEdits,
+  task.doneBy,
+];
+
+const TASK_UNLISTED_COLUMNS: readonly PgColumn[] = [
+  ...TASK_UNWATCHED_COLUMNS,
+  task.id,
+  task.organizationId,
+  task.updatedAt,
+];
+
+const TASK_LISTED_COLUMNS = Object.values(getTableColumns(task)).filter(
+  (column) => !TASK_UNLISTED_COLUMNS.includes(column),
+);
+
 export const taskSync = defineSyncTable(task, {
   topics: [
     { kind: TOPIC.TASK, column: task.id },
@@ -74,26 +94,7 @@ export const taskSync = defineSyncTable(task, {
       kind: TOPIC.WORKSPACE,
       column: task.organizationId,
       on: TOPIC_ON.CHANGE,
-      changes: [
-        task.userId,
-        task.name,
-        task.number,
-        task.parentTaskId,
-        task.mode,
-        task.status,
-        task.priority,
-        task.assigneeId,
-        task.managerAgentId,
-        task.creatorActor,
-        task.creatorAgentId,
-        task.repository,
-        task.githubAccess,
-        task.brief,
-        task.completedAt,
-        task.createdAt,
-        task.readThrough,
-        task.fromMessage,
-      ],
+      changes: TASK_LISTED_COLUMNS,
     },
     { kind: TOPIC.TASK_PARENT, column: task.parentTaskId },
     {
@@ -103,7 +104,7 @@ export const taskSync = defineSyncTable(task, {
       changes: [task.githubAccess, task.repository, task.userId, task.organizationId],
     },
   ],
-  ignore: [task.description, task.agentEdits, task.descriptionEdits, task.doneBy],
+  ignore: TASK_UNWATCHED_COLUMNS,
   log: LOG.EVERY,
 });
 

@@ -1,7 +1,7 @@
 import { READ_MARK, type ReadMark, readsUnread } from "@repo/features/read-mark";
 import { readMarkStay } from "@repo/features/read-mark-stay";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { taskActivityAt } from "@repo/features/task-list-model";
+import { taskUnreadAt } from "@repo/features/task-list-model";
 import {
   DESCRIPTION_ACTOR,
   type DescriptionSectionEdit,
@@ -199,7 +199,7 @@ function unreadWatching(task: TaskSummary, staged: boolean, watched: string | un
 
   if (task.markedUnread === true) return true;
 
-  return task.id !== watched && readsUnread(task, taskActivityAt(task));
+  return task.id !== watched && readsUnread(task, taskUnreadAt(task));
 }
 
 export interface ReadMarks {

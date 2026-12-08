@@ -16,7 +16,7 @@ function task(name: string, createdAt: number): TaskSummary {
 }
 
 describe("task activity", () => {
-  it("counts agent activity, completion and creation, and never a description save", () => {
+  it("orders by agent activity, completion and creation, reads unread on agent activity and creation, and never counts a description save", () => {
     const edited = { ...task("Edited", 100), updatedAt: 5_000 };
 
     const worked = {
@@ -37,7 +37,7 @@ describe("task activity", () => {
     expect([edited, worked, finished, created].map(taskReadsUnread)).toEqual([
       false,
       true,
-      true,
+      false,
       true,
     ]);
   });

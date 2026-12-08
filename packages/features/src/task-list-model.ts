@@ -94,10 +94,12 @@ function creatorIdOf(task: TaskSummary): string | undefined {
   return task.createdBy?.userId ?? task.ownerId;
 }
 
-export function taskActivityAt(
-  task: Pick<TaskSummary, "createdAt" | "completedAt" | "agents">,
-): number {
-  return Math.max(task.createdAt, task.completedAt ?? 0, task.agents?.activityAt ?? 0);
+export function taskUnreadAt(task: Pick<TaskSummary, "createdAt" | "agents">): number {
+  return Math.max(task.createdAt, task.agents?.activityAt ?? 0);
+}
+
+function taskActivityAt(task: Pick<TaskSummary, "createdAt" | "completedAt" | "agents">): number {
+  return Math.max(taskUnreadAt(task), task.completedAt ?? 0);
 }
 
 export function taskTime(task: TaskSummary, order: TaskOrder): number {

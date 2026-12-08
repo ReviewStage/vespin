@@ -25,6 +25,7 @@ import {
   tasksAssignedTo,
   tasksById,
   taskTime,
+  taskUnreadAt,
   withSubTasks,
 } from "./task-list-model.js";
 import type { TaskSection } from "./task-section-wire.js";
@@ -256,7 +257,7 @@ export interface TaskRowLook {
 }
 
 export function taskReadsUnread(task: TaskSummary): boolean {
-  return readsUnread(task, taskTime(task, TASK_ORDER.UPDATED));
+  return readsUnread(task, taskUnreadAt(task));
 }
 
 export function taskRowLook(
