@@ -1,9 +1,20 @@
-import { DEFAULT_SANDBOX_PROVIDER, type DeviceArch, type SandboxProviderKey } from "@repo/wire";
+import {
+  DEFAULT_SANDBOX_PROVIDER,
+  type DeviceArch,
+  type SandboxProviderKey,
+} from "@repo/wire";
 import type { Provider } from "computesdk";
 import { Context, type Duration, Effect, Layer } from "effect";
 import { computeSandbox } from "./compute-sandbox.js";
 import type { SandboxService } from "./sandbox.js";
-import { type SandboxIds, SandboxUnavailable } from "./vocabulary.js";
+import {
+  PUT_AWAY,
+  type PutAway,
+  SANDBOX_CAPABILITY,
+  type SandboxIds,
+  SandboxUnavailable,
+  SandboxUnsupported,
+} from "./vocabulary.js";
 
 export const SANDBOX_PLACEMENT = {
   CLOUD: "cloud",
@@ -35,6 +46,7 @@ interface SandboxEntryTerms {
   readonly declared: SandboxProviderDeclared;
   readonly arch: (placement: SandboxPlacement) => DeviceArch;
   readonly cloudPlaceable: boolean;
+  readonly putAway?: PutAway;
 }
 
 export interface SandboxProviderEntry extends SandboxEntryTerms {
@@ -95,6 +107,7 @@ function openedOver(
     lifetime: options.unextendedCap,
     ids: entry.ids,
     vcpus: entry.vcpus,
+    putAway: entry.putAway,
   });
 }
 
@@ -172,12 +185,43 @@ export function guardedSandboxRegistry(
   };
 }
 
+function probedPlacement(entry: SandboxProviderEntry): SandboxPlacement {
+  return entry.cloudPlaceable
+    ? { kind: SANDBOX_PLACEMENT.CLOUD, provider: entry.key, organizationId: "" }
+    : {
+        kind: SANDBOX_PLACEMENT.DEVICE,
+        provider: entry.key,
+        userId: "",
+        deviceId: "",
+      };
+}
+
+export function putAwayChecked(
+  entries: readonly SandboxRegistryEntry[],
+): Effect.Effect<readonly SandboxRegistryEntry[], SandboxUnsupported> {
+  const refused = entries.find(
+    (entry) =>
+      !("service" in entry) &&
+      entry.putAway === PUT_AWAY.PAUSE &&
+      entry.open(probedPlacement(entry)).instances.pause === undefined,
+  );
+
+  return refused === undefined
+    ? Effect.succeed(entries)
+    : Effect.fail(
+        new SandboxUnsupported({ capability: SANDBOX_CAPABILITY.PAUSE, provider: refused.key }),
+      );
+}
+
 export function sandboxRegistryLayer<E, R>(
   entries: Effect.Effect<readonly SandboxRegistryEntry[], E, R>,
   options: SandboxRegistryOptions,
 ): Layer.Layer<SandboxRegistry, E, R> {
   return Layer.effect(
     SandboxRegistry,
-    Effect.map(entries, (built) => sandboxRegistry(built, options)),
+    entries.pipe(
+      Effect.flatMap((built) => Effect.orDie(putAwayChecked(built))),
+      Effect.map((built) => sandboxRegistry(built, options)),
+    ),
   );
 }

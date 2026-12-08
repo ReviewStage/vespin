@@ -1,9 +1,9 @@
 import { assert, it } from "@effect/vitest";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { Duration, Effect } from "effect";
-import { SANDBOX_PLACEMENT, sandboxRegistry } from "./registry.js";
+import { putAwayChecked, SANDBOX_PLACEMENT, sandboxRegistry } from "./registry.js";
 import { memorySandbox, memorySandboxEntry } from "./testing/index.js";
-import { SandboxUnavailable } from "./vocabulary.js";
+import { PUT_AWAY, SANDBOX_CAPABILITY, SandboxUnavailable } from "./vocabulary.js";
 
 it.effect("refuses to open a device-only provider for a cloud agent", () =>
   Effect.gen(function* () {
@@ -21,5 +21,18 @@ it.effect("refuses to open a device-only provider for a cloud agent", () =>
     );
 
     assert.instanceOf(refused, SandboxUnavailable);
+  }),
+);
+
+it.effect("refuses an entry that prefers to pause where its provider cannot", () =>
+  Effect.gen(function* () {
+    const entry = memorySandboxEntry(SANDBOX_PROVIDER.VERCEL, memorySandbox().provider, true);
+
+    const refused = yield* Effect.flip(putAwayChecked([{ ...entry, putAway: PUT_AWAY.PAUSE }]));
+
+    assert.deepEqual(
+      [refused._tag, refused.capability, refused.provider],
+      ["SandboxUnsupported", SANDBOX_CAPABILITY.PAUSE, SANDBOX_PROVIDER.VERCEL],
+    );
   }),
 );

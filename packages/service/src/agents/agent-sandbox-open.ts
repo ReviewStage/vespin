@@ -23,6 +23,7 @@ import {
   type ListedSandbox,
   type OpenedSandbox,
   SANDBOX_CAPABILITY,
+  PUT_AWAY,
   SANDBOX_IDS,
   SANDBOX_STATUS,
   type Sandbox,
@@ -802,9 +803,7 @@ export const putAwaySandbox = (
       return yield* Effect.logWarning("an unrecorded sandbox is left to its own lifetime");
     }
 
-    if (!api.capabilities.snapshot && api.capabilities.pause) {
-      return yield* pausedForLater(api, place);
-    }
+    if ((yield* api.putAway) === PUT_AWAY.PAUSE) return yield* pausedForLater(api, place);
 
     yield* Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
