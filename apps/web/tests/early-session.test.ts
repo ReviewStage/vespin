@@ -48,12 +48,15 @@ test("a boot ask that failed leaves the first read to ask the network", async ()
 });
 
 test("a first read its caller cancels ends the boot ask with the caller's reason", async () => {
-  const { fetchTakingEarlySession } = await earlySessionOver(
-    (_input, init) =>
-      new Promise<Response>((_resolve, reject) => {
-        init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
-      }),
-  );
+  let bootAsk: Promise<Response> | undefined;
+
+  const { fetchTakingEarlySession } = await earlySessionOver((_input, init) => {
+    bootAsk = new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
+    });
+
+    return bootAsk;
+  });
 
   const caller = new AbortController();
   const reason = new Error("left the page");
@@ -63,9 +66,11 @@ test("a first read its caller cancels ends the boot ask with the caller's reason
   caller.abort(reason);
 
   await assert.rejects(first, reason);
+  assert.ok(bootAsk);
+  await assert.rejects(bootAsk, reason);
 });
 
-test("a first read its caller canceled before asking never takes the boot answer", async () => {
+test("a first read its caller canceled before asking leaves the boot answer to the next read", async () => {
   const { fetchTakingEarlySession } = await earlySessionOver(async () => new Response(EARLY_BODY));
   const caller = new AbortController();
   const reason = new Error("left the page");
@@ -76,4 +81,8 @@ test("a first read its caller canceled before asking never takes the boot answer
     fetchTakingEarlySession(SESSION_URL, { method: "GET", signal: caller.signal }),
     reason,
   );
+
+  const next = await fetchTakingEarlySession(SESSION_URL, { method: "GET" });
+
+  assert.equal(await next.text(), EARLY_BODY);
 });
