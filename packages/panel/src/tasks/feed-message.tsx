@@ -20,7 +20,7 @@ import type { CatalogModel } from "@repo/features/models-wire";
 import { ChannelMessage, type LaterMark, TIME_LOOK, Time } from "@repo/ui";
 import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
 import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { ACTOR_SIZE, ActorMark, ActorRef } from "../actor-ref.js";
 import { namedCloser, useMemberDirectory, usePerson } from "../member-directory.js";
 import { AgentActorRef, type AgentSubject } from "./agent-ref.js";
@@ -37,10 +37,11 @@ import { MessageWords, useMessageFiles } from "./inbox-message.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import { useChatAsks } from "./manager-chat-ask.js";
 import { chatPinnedBy } from "./manager-chat-pins.js";
-import { itemLaterSubject, type MessageLater, useMessageLaters } from "./message-later.js";
 import { type ChatReactingAgent, ChatReactions } from "./manager-chat-reactions.js";
+import { itemLaterSubject, type MessageLater, useMessageLaters } from "./message-later.js";
 import { REPLY_SCOPE } from "./reply-to-selection.js";
 import type { SentMessageBody } from "./skill-chip.js";
+import { useItemMarks } from "./use-item-thread.js";
 import type { InboxImageReads } from "./use-task-inbox.js";
 
 const NO_ANSWER: ChatLineAnswer = {};
@@ -293,6 +294,28 @@ export function AskResolvedMessage({
       marked={noteMarked(resolve.note, marking)}
     />
   );
+}
+
+export function PooledAskAnswer({
+  agent,
+  ...shown
+}: Omit<ComponentProps<typeof AskAnswerMessage>, "marked"> & {
+  agent: ChatReactingAgent;
+}): React.JSX.Element {
+  const marksOf = useItemMarks(shown.item.id, shown.item.agentId);
+
+  return <AskAnswerMessage {...shown} marked={noteMarked(shown.message, { marksOf, agent })} />;
+}
+
+export function PooledAskResolved({
+  agent,
+  ...shown
+}: Omit<ComponentProps<typeof AskResolvedMessage>, "marking"> & {
+  agent: ChatReactingAgent;
+}): React.JSX.Element {
+  const marksOf = useItemMarks(shown.item.id, shown.item.agentId);
+
+  return <AskResolvedMessage {...shown} marking={{ marksOf, agent }} />;
 }
 
 function AskedPictures({

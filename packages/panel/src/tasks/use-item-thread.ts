@@ -54,6 +54,44 @@ function answeredOnPool(
   };
 }
 
+function useRowMarks(
+  rows: ReturnType<typeof useItemThreadRows>["rows"],
+  agentId: string,
+): (messageId: string) => ChatMarks | undefined {
+  const react = useChatReact(agentId);
+  const pin = useChatPin(agentId);
+
+  const marked = useMemo(
+    () =>
+      rows === undefined
+        ? NO_MARKED
+        : new Map(
+            rows.flatMap((row) =>
+              row.seq === UNSEQUENCED ? [] : [[row.id, chatMessageOfRow(row)] as const],
+            ),
+          ),
+    [rows],
+  );
+
+  return useCallback(
+    (messageId: string): ChatMarks | undefined => {
+      const message = marked.get(messageId);
+
+      return message === undefined ? undefined : { message, react, pin };
+    },
+    [marked, react, pin],
+  );
+}
+
+export function useItemMarks(
+  itemId: string,
+  agentId: string,
+): (messageId: string) => ChatMarks | undefined {
+  const fromDevice = useMessagesFromDevice();
+
+  return useRowMarks(useItemThreadRows(fromDevice ? itemId : undefined).rows, agentId);
+}
+
 export function useItemThread(
   item: InboxItem | undefined,
   agentId: string,
@@ -66,9 +104,6 @@ export function useItemThread(
   const pooled = useItemThreadRows(fromDevice ? item?.id : undefined);
   const heldOlder = useThreadOlder(item?.id, fromDevice ? undefined : workspaceId, carried);
   const older = fromDevice ? pooled.older : heldOlder;
-  const react = useChatReact(agentId);
-  const pin = useChatPin(agentId);
-
   const pendingReplies = replies?.pendingReplies;
   const undeliveredHeld = replies?.undelivered;
 
@@ -117,26 +152,7 @@ export function useItemThread(
     ],
   );
 
-  const marked = useMemo(
-    () =>
-      pooled.rows === undefined
-        ? NO_MARKED
-        : new Map(
-            pooled.rows.flatMap((row) =>
-              row.seq === UNSEQUENCED ? [] : [[row.id, chatMessageOfRow(row)] as const],
-            ),
-          ),
-    [pooled.rows],
-  );
-
-  const marksOf = useCallback(
-    (messageId: string): ChatMarks | undefined => {
-      const message = marked.get(messageId);
-
-      return message === undefined ? undefined : { message, react, pin };
-    },
-    [marked, react, pin],
-  );
+  const marksOf = useRowMarks(pooled.rows, agentId);
 
   return { ...drawn, older, marksOf };
 }
