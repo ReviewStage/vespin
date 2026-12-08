@@ -76,3 +76,14 @@ export const writeReceiptKept: Effect.Effect<void, StoreFailure, DatabaseService
     yield* Ref.set(kept, true);
   },
 );
+
+export function withWriteReceipt<A, E>(
+  write: Effect.Effect<A, E, DatabaseServices>,
+  landed: (written: A) => boolean = () => true,
+): Effect.Effect<A, E | StoreFailure, DatabaseServices> {
+  return Effect.flatMap(SqlClient.SqlClient, (client) =>
+    client.withTransaction(
+      Effect.tap(write, (written) => (landed(written) ? writeReceiptKept : Effect.void)),
+    ),
+  );
+}

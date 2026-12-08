@@ -3,20 +3,34 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { type AnyContractRouter, ProcedureContract } from "@orpc/contract";
 import { Database } from "@repo/database/core/query";
+import { readAgent } from "@repo/database/models/agent-store";
 import { DESCRIPTION_REVISION, listRevisions } from "@repo/database/models/description-revisions";
+import { writeManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import { listRepositoryPins } from "@repo/database/models/repository-pin-store";
 import { listTaskSections } from "@repo/database/models/task-section-store";
 import { readTask } from "@repo/database/models/task-store";
-import { fakeWorkspaceSeams, getTestDB, openWorkspace, startTask } from "@repo/database/testing";
+import { readThreadMarks, type ThreadReadMark } from "@repo/database/models/thread-reads";
+import {
+  fakeWorkspaceSeams,
+  getTestDB,
+  openManagerAgent,
+  openWorkspace,
+  startTask,
+} from "@repo/database/testing";
+import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { HOSTED_API_ERROR, IDEMPOTENCY_KEY } from "@repo/features";
 import { hostedContract } from "@repo/features/contract";
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { TASK_SECTION_WRITE } from "@repo/features/task-section-wire";
 import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
 import type { WireBoundaryInput } from "@repo/wire";
 import { Clock, type Context, Duration, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
+import { agentsProcedures } from "../agents/agents-procedures.js";
 import { sessionSandboxesLayer } from "../agents/session-sandboxes.js";
+import { AgentSandbox } from "../agents/terminal/agent-sandbox.js";
+import { HostedEnvironment } from "../environment.js";
 import { recordingProductAnalytics } from "../events/server-events.js";
 import { repositoryPinsProcedures } from "../github/repository-pins-procedures.js";
 import type { WebServices } from "../runtime.js";
@@ -25,6 +39,7 @@ import { taskSectionsProcedures } from "../tasks/task-sections-procedures.js";
 import { tasksProcedures } from "../tasks/tasks-procedures.js";
 import { fakeGitHub, GITHUB_APP_WITH_TOKENS, openTokenMember } from "../testing/github-app-fake.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
+import { RIG_ENVIRONMENT } from "../testing/runner-rig.js";
 import { keepAwakeDetached } from "../testing/session-sandboxes-fake.js";
 import { added } from "../testing/task-contents.js";
 
@@ -77,7 +92,71 @@ const describedTwice = (userId: string) =>
 const revisionsOf = (userId: string, taskId: string) =>
   Effect.map(listRevisions(userId, taskId), ({ revisions }) => revisions.length);
 
+const chatted = (userId: string) =>
+  Effect.gen(function* () {
+    const manager = yield* openManagerAgent(userId);
+    const root = randomUUID();
+
+    yield* writeManagerChatMessage(userId, {
+      agentId: manager.id,
+      id: root,
+      clientKey: randomUUID(),
+      authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+      authorUserId: userId,
+      authorName: "Ada",
+      text: "Cut the release?",
+      attachments: [],
+      inReplyTo: null,
+      broadcast: false,
+      turnId: null,
+      lineId: null,
+      now: new Date(yield* Clock.currentTimeMillis),
+    });
+
+    const marked = (stands: (mark: ThreadReadMark) => boolean) =>
+      Effect.map(
+        readThreadMarks(userId, THREAD_KIND.MANAGER_CHAT, [
+          { agentId: manager.id, threadId: root },
+        ]),
+        (marks) => marks.some(stands),
+      );
+
+    return { path: `/api/agents/${manager.id}/chat-threads/${root}`, marked };
+  });
+
 const COVERED = {
+  agents: {
+    change: (userId) =>
+      Effect.gen(function* () {
+        const { id } = yield* openManagerAgent(userId);
+
+        return {
+          asked: { method: "PATCH", path: `/api/agents/${id}`, body: { title: "Release" } },
+          landed: Effect.map(readAgent(userId, id), (read) =>
+            Option.exists(read, (stored) => stored.title === "Release"),
+          ),
+        };
+      }),
+    remindThread: (userId) =>
+      Effect.gen(function* () {
+        const { path, marked } = yield* chatted(userId);
+        const until = (yield* Clock.currentTimeMillis) + Duration.toMillis(Duration.hours(1));
+
+        return {
+          asked: { method: "PUT", path: `${path}/remind`, body: { until } },
+          landed: marked((mark) => mark.remindAt?.getTime() === until),
+        };
+      }),
+    doneThread: (userId) =>
+      Effect.gen(function* () {
+        const { path, marked } = yield* chatted(userId);
+
+        return {
+          asked: { method: "PUT", path: `${path}/done`, body: { done: true } },
+          landed: marked((mark) => mark.doneThrough !== null),
+        };
+      }),
+  },
   tasks: {
     create: (userId) =>
       Effect.gen(function* () {
@@ -165,7 +244,6 @@ const COVERED = {
 } satisfies Record<string, Record<string, KeyedRow>>;
 
 const NOT_YET_COVERED = {
-  agents: ["change", "remindThread", "doneThread"],
   inbox: [
     "answer",
     "close",
@@ -228,6 +306,7 @@ const sending = (userId: string) =>
           Layer.succeed(Clock.Clock, yield* Clock.Clock),
           github.layer,
           ANALYTICS.layer,
+          Layer.succeed(HostedEnvironment, RIG_ENVIRONMENT),
         ),
       ),
     );
@@ -238,6 +317,12 @@ const sending = (userId: string) =>
       );
 
     const handle = hostedFetchAsClient({
+      agents: agentsProcedures({
+        resolveUserId,
+        sandbox: Layer.effect(AgentSandbox, Effect.die("a keyed write reaches no sandbox")),
+        sessionSandboxes: sessionSandboxesLayer,
+        keepAwake: keepAwakeDetached,
+      }),
       tasks: tasksProcedures({
         resolveUserId,
         sessionSandboxes: sessionSandboxesLayer,
@@ -248,7 +333,7 @@ const sending = (userId: string) =>
       repositoryPins: repositoryPinsProcedures({ resolveUserId }),
     });
 
-    // SAFETY: the keyed procedures yield the store, the clock, GitHub and analytics alone, which this context holds.
+    // SAFETY: the keyed procedures yield the store, the clock, the environment, GitHub and analytics alone, which this context holds.
     const webServices = services as Context.Context<WebServices>;
 
     return (asked: Asked, key: string) =>
