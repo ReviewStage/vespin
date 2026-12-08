@@ -1,7 +1,6 @@
 import { SURFACE_FAMILY, SURFACE_KIND, SURFACE_PLACEHOLDER } from "@repo/features/surface-open";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { HELD_STANDING, type HeldStanding } from "@repo/host/held-read";
-import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import {
   beginSurfaceOpen,
@@ -9,7 +8,7 @@ import {
   FIRST_DRAW,
   type SurfaceOpening,
 } from "../surface-open-span.js";
-import { appStateQuery, selectSyncApplied } from "../use-app-state.js";
+import { selectSyncApplied, useAppStateSlice } from "../use-app-state.js";
 
 const SELECT_TASKS_APPLIED = selectSyncApplied(SYNC_FAMILY.TASKS.switch);
 
@@ -36,7 +35,7 @@ export function usePersonOpenSpan(person: PersonDrawn): void {
 
   const drawn = named && listed;
   const neverStood = standing === HELD_STANDING.NEVER_FAILED && !kept;
-  const applied = useQuery({ ...appStateQuery, select: SELECT_TASKS_APPLIED }).data === true;
+  const applied = useAppStateSlice(SELECT_TASKS_APPLIED) === true;
   const opening = useRef<SurfaceOpening | undefined>(undefined);
 
   const settledFor = useRef<string | undefined>(undefined);
