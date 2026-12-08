@@ -5,7 +5,7 @@ import {
   pullRequestAddressOf,
 } from "@repo/features/link-grammar";
 import { Fragment, type ReactNode } from "react";
-import { useAgentWorkspaceStep } from "./agent-workspace-step.js";
+import { useWorkspaceStepOf, type WorkspaceStepOf } from "./agent-workspace-step.js";
 import { linkChip } from "./mention-chip.js";
 import { MADE_KIND, type MadeThing } from "./message-made-model.js";
 import { useMentionDoors } from "./task-mentions.js";
@@ -15,18 +15,25 @@ interface MadeLink {
   readonly words: string;
 }
 
-function placeLink(place: LinkDestination, workspace: string): MadeLink {
+function placeLink(place: LinkDestination, workspace: string | undefined): MadeLink | undefined {
+  if (workspace === undefined) return undefined;
   const href = linkOf(place, workspace);
 
   return { href, words: href };
 }
 
-function madeLink(thing: MadeThing, workspace: string): MadeLink | undefined {
+function madeLink(thing: MadeThing, stepOf: WorkspaceStepOf): MadeLink | undefined {
   switch (thing.kind) {
     case MADE_KIND.TASK:
-      return placeLink({ kind: LINK_DESTINATION.TASK, taskId: thing.taskId }, workspace);
+      return placeLink(
+        { kind: LINK_DESTINATION.TASK, taskId: thing.taskId },
+        stepOf(thing.workspaceId),
+      );
     case MADE_KIND.AGENT:
-      return placeLink({ kind: LINK_DESTINATION.AGENT, agentId: thing.agentId }, workspace);
+      return placeLink(
+        { kind: LINK_DESTINATION.AGENT, agentId: thing.agentId },
+        stepOf(thing.workspaceId),
+      );
     case MADE_KIND.PULL_REQUEST: {
       const number = pullRequestAddressOf(thing.url)?.number;
 
@@ -46,22 +53,16 @@ function thingKey(thing: MadeThing): string {
   }
 }
 
-export function MessageMadeChips({
-  managerId,
-  made,
-}: {
-  managerId: string;
-  made: readonly MadeThing[] | undefined;
-}): ReactNode {
+export function MessageMadeChips({ made }: { made: readonly MadeThing[] | undefined }): ReactNode {
   const doors = useMentionDoors();
-  const workspace = useAgentWorkspaceStep(managerId);
+  const stepOf = useWorkspaceStepOf();
 
-  if (made === undefined || made.length === 0 || workspace === undefined) return null;
+  if (made === undefined || made.length === 0) return null;
 
   return (
     <div className="flex flex-wrap items-center gap-tight-gap" data-message-made="">
       {made.map((thing) => {
-        const link = madeLink(thing, workspace);
+        const link = madeLink(thing, stepOf);
         const chip = link === undefined ? undefined : linkChip(link.href, link.words, doors);
 
         return <Fragment key={thingKey(thing)}>{chip}</Fragment>;

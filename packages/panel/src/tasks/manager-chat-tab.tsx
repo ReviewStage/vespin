@@ -554,7 +554,7 @@ function PersonMessageRow({
         under={
           <>
             <ChatReactions message={message} react={doors.react} agent={doors.manager} />
-            <MessageMadeChips managerId={doors.agentId} made={doors.made.get(message.id)} />
+            <MessageMadeChips made={doors.made.get(message.id)} />
             {thread.summary}
           </>
         }

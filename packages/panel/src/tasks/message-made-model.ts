@@ -7,14 +7,19 @@ export const MADE_KIND = {
 } as const;
 
 export type MadeThing =
-  | { readonly kind: typeof MADE_KIND.TASK; readonly taskId: string }
-  | { readonly kind: typeof MADE_KIND.AGENT; readonly agentId: string }
+  | { readonly kind: typeof MADE_KIND.TASK; readonly taskId: string; readonly workspaceId: string }
+  | {
+      readonly kind: typeof MADE_KIND.AGENT;
+      readonly agentId: string;
+      readonly workspaceId: string;
+    }
   | { readonly kind: typeof MADE_KIND.PULL_REQUEST; readonly url: string };
 
 export type MessagesMade = ReadonlyMap<string, readonly MadeThing[]>;
 
 export interface MadeRow {
   readonly id: string;
+  readonly workspaceId: string;
   readonly createdAt: number;
   readonly fromMessage?: FromMessage | undefined;
 }
@@ -26,7 +31,7 @@ interface MadeAgentRow extends MadeRow {
 export interface MadePullRequest {
   readonly url: string;
   readonly agentId: string | undefined;
-  readonly taskId: string;
+  readonly taskId: string | null;
 }
 
 interface MessageMadeRows {
@@ -55,6 +60,19 @@ function adding(made: Map<string, MadeThing[]>, chatId: string, thing: MadeThing
   else held.push(thing);
 }
 
+function chatsOfPullRequest(
+  pullRequest: MadePullRequest,
+  agentChats: ReadonlyMap<string, string>,
+  taskChats: ReadonlyMap<string, string>,
+): ReadonlySet<string> {
+  const chats = [
+    pullRequest.agentId === undefined ? undefined : agentChats.get(pullRequest.agentId),
+    pullRequest.taskId === null ? undefined : taskChats.get(pullRequest.taskId),
+  ];
+
+  return new Set(chats.filter((chatId) => chatId !== undefined));
+}
+
 export function messagesMade(rows: MessageMadeRows): MessagesMade {
   const { managerId } = rows;
   const made = new Map<string, MadeThing[]>();
@@ -66,7 +84,7 @@ export function messagesMade(rows: MessageMadeRows): MessagesMade {
 
     if (chatId === undefined) continue;
     taskChats.set(task.id, chatId);
-    adding(made, chatId, { kind: MADE_KIND.TASK, taskId: task.id });
+    adding(made, chatId, { kind: MADE_KIND.TASK, taskId: task.id, workspaceId: task.workspaceId });
   }
 
   for (const agent of rows.agents.toSorted(oldestFirst)) {
@@ -76,20 +94,24 @@ export function messagesMade(rows: MessageMadeRows): MessagesMade {
     agentChats.set(agent.id, chatId);
 
     if (agent.taskId !== null && taskChats.get(agent.taskId) === chatId) continue;
-    adding(made, chatId, { kind: MADE_KIND.AGENT, agentId: agent.id });
+    adding(made, chatId, {
+      kind: MADE_KIND.AGENT,
+      agentId: agent.id,
+      workspaceId: agent.workspaceId,
+    });
   }
 
-  const drawn = new Set<string>();
+  const drawn = new Map<string, Set<string>>();
 
   for (const pullRequest of rows.pullRequests) {
-    const byAgent =
-      pullRequest.agentId === undefined ? undefined : agentChats.get(pullRequest.agentId);
+    for (const chatId of chatsOfPullRequest(pullRequest, agentChats, taskChats)) {
+      const urls = drawn.get(chatId) ?? new Set<string>();
 
-    const chatId = byAgent ?? taskChats.get(pullRequest.taskId);
-
-    if (chatId === undefined || drawn.has(pullRequest.url)) continue;
-    drawn.add(pullRequest.url);
-    adding(made, chatId, { kind: MADE_KIND.PULL_REQUEST, url: pullRequest.url });
+      if (urls.has(pullRequest.url)) continue;
+      urls.add(pullRequest.url);
+      drawn.set(chatId, urls);
+      adding(made, chatId, { kind: MADE_KIND.PULL_REQUEST, url: pullRequest.url });
+    }
   }
 
   return made.size === 0 ? NOTHING_MADE : made;

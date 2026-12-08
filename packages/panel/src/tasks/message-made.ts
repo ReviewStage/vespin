@@ -1,4 +1,4 @@
-import { eq, inArray, or, useLiveQuery } from "@tanstack/react-db";
+import { eq, inArray, useLiveQuery } from "@tanstack/react-db";
 import { useMemo } from "react";
 import { useTaskListCollections } from "../task-list-collections.js";
 import {
@@ -11,20 +11,21 @@ import {
 
 const NO_IDS: readonly string[] = [];
 
+interface MadeAgent extends MadeRow {
+  readonly taskId: string | null;
+}
+
 function useMadePullRequests(
   taskIds: readonly string[],
   agentIds: readonly string[],
 ): readonly MadePullRequest[] {
   const { agentPullRequests, taskPullRequests } = useTaskListCollections();
-  const asks = taskIds.length > 0 || agentIds.length > 0;
 
   const { data: byAgent } = useLiveQuery((q) =>
-    asks
+    agentIds.length > 0
       ? q
           .from({ listed: agentPullRequests })
-          .where(({ listed }) =>
-            or(inArray(listed.agentId, [...agentIds]), inArray(listed.taskId, [...taskIds])),
-          )
+          .where(({ listed }) => inArray(listed.agentId, [...agentIds]))
       : undefined,
   );
 
@@ -53,6 +54,18 @@ function useMadePullRequests(
   );
 }
 
+function tasksOf(
+  tasks: readonly MadeRow[] | undefined,
+  agents: readonly MadeAgent[] | undefined,
+): readonly string[] {
+  const ids = new Set([
+    ...(tasks ?? []).map((task) => task.id),
+    ...(agents ?? []).flatMap((agent) => (agent.taskId === null ? [] : [agent.taskId])),
+  ]);
+
+  return ids.size === 0 ? NO_IDS : [...ids];
+}
+
 function idsOf(rows: readonly MadeRow[] | undefined): readonly string[] {
   return rows === undefined || rows.length === 0 ? NO_IDS : rows.map((row) => row.id);
 }
@@ -68,6 +81,7 @@ export function useMessagesMade(managerId: string | undefined): MessagesMade {
           .where(({ task }) => eq(task.fromMessage?.agentId, managerId))
           .select(({ task }) => ({
             id: task.id,
+            workspaceId: task.workspaceId,
             createdAt: task.createdAt,
             fromMessage: task.fromMessage,
           })),
@@ -81,13 +95,14 @@ export function useMessagesMade(managerId: string | undefined): MessagesMade {
           .where(({ agent }) => eq(agent.fromMessage?.agentId, managerId))
           .select(({ agent }) => ({
             id: agent.id,
+            workspaceId: agent.workspaceId,
             taskId: agent.taskId,
             createdAt: agent.createdAt,
             fromMessage: agent.fromMessage,
           })),
   );
 
-  const taskIds = useMemo(() => idsOf(madeTasks), [madeTasks]);
+  const taskIds = useMemo(() => tasksOf(madeTasks, madeAgents), [madeTasks, madeAgents]);
   const agentIds = useMemo(() => idsOf(madeAgents), [madeAgents]);
   const pullRequests = useMadePullRequests(taskIds, agentIds);
 

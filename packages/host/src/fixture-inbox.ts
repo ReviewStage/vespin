@@ -4376,6 +4376,7 @@ function stagedAgents(): readonly AgentSummary[] {
     ...ENDED_AGENTS,
     FALLBACKS_AGENT,
     FAILED_ALERTS_AGENT,
+    FLAKE_CHECK_AGENT,
   ];
 }
 
