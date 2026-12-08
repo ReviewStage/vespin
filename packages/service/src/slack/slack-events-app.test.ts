@@ -456,7 +456,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           [{ call: "send", account: owner }],
         );
         assert.deepEqual(
-          calls.filter((call) => call.method === "chat.update").map((call) => call.args.ts),
+          calls.flatMap((call) => (call.method === "chat.update" ? [call.args.ts] : [])),
           [PRESSED_DM_TS],
         );
       });
@@ -471,6 +471,7 @@ it.layer(SUITE)("our Slack route", (it) => {
 
       return Effect.gen(function* () {
         const dmThread = "1700000000.000070";
+
         const { owner, item, slackUserId, poster } = yield* openAskedMember(
           bot,
           PICK_ONE,
@@ -506,7 +507,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           [INBOX_ASK_STATUS.OPEN, INBOX_ASK_STATUS.REPLACED],
         );
         assert.deepEqual(
-          thread.filter((m) => m.text === "A month, I think.").map((m) => m.answers),
+          thread.flatMap((m) => (m.text === "A month, I think." ? [m.answers] : [])),
           [undefined],
         );
       });
