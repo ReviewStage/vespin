@@ -167,7 +167,7 @@ const NO_MARKS: TurnMarks = { opened: [] };
 
 const decodeMarks = Schema.decodeUnknownOption(turnMarksSchema);
 
-const sameMarks = Schema.toEquivalence(turnMarksSchema);
+const sameOpened = Schema.toEquivalence(openedSchema);
 
 const sameHead = Schema.toEquivalence(transcriptHeadSchema);
 
@@ -590,6 +590,14 @@ interface Overlaid {
   readonly stored: readonly PooledTurn[];
   readonly overlay: Overlay;
   readonly writing: Overlay;
+  readonly unwritten: Overlay;
+}
+
+function joined(overlay: Overlay, turns: readonly PooledTurn[], under: Overlay["turns"]): Overlay {
+  return {
+    rows: new Map([...overlay.rows, ...turns.map((turn) => [turn.id, turn] as const)]),
+    turns: under,
+  };
 }
 
 function overlaidOf(
@@ -609,19 +617,33 @@ function overlaidOf(
   const settled = answered.filter((turn) => !grows.has(turn.id));
   const moved = was.rows.size > 0 && !sameTurns(was.turns, rows.turns);
 
-  if (!turnAtWork(rows.turns) || moved) {
-    const stored = [...settled, ...overlaid.values()];
+  const flushed = !turnAtWork(rows.turns) || moved;
+  const stored = flushed ? [...settled, ...overlaid.values()] : settled;
 
-    const writing = new Map(
-      stored.flatMap((turn) => (was.rows.has(turn.id) ? [[turn.id, turn] as const] : [])),
-    );
+  const overlay =
+    flushed || overlaid.size === 0 ? NO_OVERLAY : { rows: overlaid, turns: rows.turns };
 
-    return { stored, overlay: NO_OVERLAY, writing: { rows: writing, turns: rows.turns } };
-  }
+  return {
+    stored,
+    overlay,
+    writing: joined(
+      overlay,
+      stored.filter((turn) => was.rows.has(turn.id)),
+      rows.turns,
+    ),
+    unwritten: joined(overlay, stored, was.rows.size > 0 ? was.turns : rows.turns),
+  };
+}
 
-  const overlay = overlaid.size === 0 ? NO_OVERLAY : { rows: overlaid, turns: rows.turns };
+function marksMoved(was: TurnMarks, now: TurnMarks): boolean {
+  return (
+    was.opened.length !== now.opened.length ||
+    now.opened.some((each) => {
+      const then = openedOf(was, each);
 
-  return { stored: settled, overlay, writing: overlay };
+      return then === undefined || !sameOpened(then, each);
+    })
+  );
 }
 
 function withOverlay(rows: readonly PooledTurn[], overlay: Overlay): readonly PooledTurn[] {
@@ -798,6 +820,7 @@ export function turnsPool(
               stored: answered,
               overlay,
               writing,
+              unwritten,
             } = overlaidOf(wasOverlay, rows, pooledOf(transcript, messages), past);
 
             const kept = yield* heldOf(held.collection, transcript);
@@ -833,13 +856,13 @@ export function turnsPool(
             stamped(transcript);
             overlaySet(transcript, writing);
 
-            if (landing.rows.length > 0 || gone.length > 0 || !sameMarks(wasMarks, marks)) {
+            if (landing.rows.length > 0 || gone.length > 0 || marksMoved(wasMarks, marks)) {
               yield* Effect.onError(
                 held.rows.answer(landing.rows, { gone, cursor: held.marks }),
                 () =>
                   Effect.sync(() => {
                     held.marks = wasMarks;
-                    overlaySet(transcript, wasOverlay);
+                    overlaySet(transcript, unwritten);
                   }),
               );
             }
