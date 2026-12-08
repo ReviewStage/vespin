@@ -199,7 +199,7 @@ import { permissionModeOf } from "./permission-mode.js";
 import { reconciledBeforeWrite } from "./reconcile.js";
 import { restartReplayOf, switchReplayOf } from "./replay.js";
 import { fileBlocksBytes, REPLAY_FIT } from "./replay-summary.js";
-import { holdingRunner, holdingRunnerIfFree } from "./runner-lease.js";
+import { holdingClaimedRunner, holdingRunner, holdingRunnerIfFree } from "./runner-lease.js";
 import {
   type ApprovalLine,
   HALT_BEARER,
@@ -2872,13 +2872,13 @@ export const sandboxStoppedIfUnheld = Effect.fn("web/sandboxStoppedIfUnheld")(fu
   return yield* holdingRunner(unheld.agentId, stoppedHolding(machine, unheld));
 });
 
-export const sandboxPutAwayIfIdle = Effect.fn("web/sandboxPutAwayIfIdle")(function* (
+export const sandboxPutAwayClaimed = Effect.fn("web/sandboxPutAwayClaimed")(function* (
   unheld: UnheldSandbox,
+  holder: string,
 ) {
   const machine = yield* deploymentLifecycle;
-  const put = yield* holdingRunnerIfFree(unheld.agentId, stoppedHolding(machine, unheld));
 
-  return Option.getOrElse(put, () => false);
+  return yield* holdingClaimedRunner(unheld.agentId, holder, stoppedHolding(machine, unheld));
 });
 
 const settledStopped = (sessionId: string) =>

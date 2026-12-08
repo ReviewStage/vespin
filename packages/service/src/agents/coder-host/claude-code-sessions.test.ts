@@ -52,7 +52,7 @@ import {
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { SANDBOX_REQUEST_KIND } from "@repo/features/sandbox-request-wire";
 import { RUN_STATUS } from "@repo/features/turn-run";
-import { Sandbox, type SandboxCreate, type SandboxGetOrCreate } from "@repo/sandbox";
+import { SANDBOX_LEASE_TTL, Sandbox, type SandboxCreate, type SandboxGetOrCreate } from "@repo/sandbox";
 import { ACTIVE_SANDBOX_PROVIDER } from "@repo/sandbox/provider";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { MESSAGE_CHANNEL, SANDBOX_PROVIDER } from "@repo/wire";
@@ -61,6 +61,7 @@ import { eq } from "drizzle-orm";
 import {
   Clock,
   type Context,
+  Deferred,
   Duration,
   Effect,
   Fiber,
@@ -76,6 +77,7 @@ import type { HttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import { MESSAGE_AUTHOR, TURN_FAILURE, TURN_STATUS } from "../../core.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
+import { keptAfterResponse } from "../../http/after-response.js";
 import { BLOB_STORE_OPERATION, BlobStore } from "../../storage/blob-store.js";
 import { FIXTURE_BASE_SNAPSHOT, fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { endedAt } from "../../testing/agent-turns.js";
@@ -129,6 +131,7 @@ import { CODER } from "./bounds.js";
 import { claudeCodeSessions } from "./claude-code-sessions.js";
 import { type RunnerSessionsOptions, runnerIdled } from "./runner-sessions.js";
 import { TURN_HANDOVER } from "./runtime-sessions.js";
+import { putAwayIdleSandboxes } from "./sandbox-put-away.js";
 import { agentFailureOf, HOST_VM_AWAY_DETAIL } from "./status.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 import { TURN_SENT, TurnQueue, type TurnQueueService } from "./turn-delivery.js";
@@ -490,6 +493,21 @@ const repositoryAgent = (
 
 const settingUp = (command: { readonly command: string; readonly args: readonly string[] }) =>
   command.command === "bash" && (command.args.at(-1) ?? "").includes("vespin-setup");
+
+const SLOW_SNAPSHOT = Duration.seconds(45);
+
+const snapshotsSlowly = (reached: Deferred.Deferred<void>) =>
+  Layer.effect(
+    Sandbox,
+    Effect.map(Sandbox, (api) => ({
+      ...api,
+      snapshot: (target: Parameters<typeof api.snapshot>[0]) =>
+        Deferred.succeed(reached, undefined).pipe(
+          Effect.andThen(Effect.sleep(SLOW_SNAPSHOT)),
+          Effect.andThen(api.snapshot(target)),
+        ),
+    })),
+  );
 
 const isClone = (run: { readonly env: Readonly<Record<string, string>> }) =>
   Object.hasOwn(run.env, REPOSITORY_SANDBOX_CONTRACT.VARIABLE.URL);
@@ -1986,5 +2004,42 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         );
         assert.deepEqual((yield* sandboxLaunch(userId, asking)).texts, ["Fix the invitations."]);
       }),
+  );
+
+  it.effect("the sweep puts an idle sandbox away whose snapshot outlasts half a minute", () =>
+    Effect.gen(function* () {
+      const api = runnerSandboxApi();
+      const { userId, agent } = yield* openAgent;
+
+      const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(Effect.provide(services(api)));
+
+      const opened = yield* deliveredOpen(
+        sessions,
+        yield* writtenLine(agent, "Fix the invitations."),
+      );
+
+      assert.equal(opened.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+      yield* runnerTook(agent.id);
+      const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+      yield* settleRunnerLostTurns(writer, agent.conversationId, yield* Clock.currentTimeMillis);
+      yield* TestClock.adjust(Duration.sum(SANDBOX_LEASE_TTL, Duration.minutes(1)));
+
+      const reached = yield* Deferred.make<void>();
+      const after = keptAfterResponse();
+      const now = yield* Clock.currentTimeMillis;
+
+      const swept = yield* Effect.andThen(putAwayIdleSandboxes(now), after.run).pipe(
+        Effect.provide(snapshotsSlowly(reached)),
+        Effect.provide(Layer.merge(api.layer, after.layer)),
+        Effect.forkChild,
+      );
+
+      yield* Deferred.await(reached);
+      yield* TestClock.adjust(Duration.sum(SLOW_SNAPSHOT, Duration.seconds(1)));
+      yield* Fiber.join(swept);
+
+      assert.equal(api.memory.state.snapshots.length, 1);
+      assert.ok(api.sandboxes.every((each) => each.deleted));
+    }),
   );
 });
