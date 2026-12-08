@@ -1232,6 +1232,23 @@ it.effect("a press on a message the pool does not hold yet still waits in the ou
   }),
 );
 
+it("a send told again with a refusal equal to the one drawn changes no row", () => {
+  const drawn: PooledMessage = {
+    ...message("sent", 0),
+    files: [],
+    topLevel: true,
+    refused: { failure: AGENT_CALL_FAILURE.UNANSWERED },
+  };
+
+  assert.equal(
+    MESSAGE.drawn(
+      { sent: { ...drawn, refused: { failure: AGENT_CALL_FAILURE.UNANSWERED } } },
+      drawn,
+    ),
+    undefined,
+  );
+});
+
 it.effect(
   "a refused send stays drawn as refused through a whole answer, a retry draws it sending as the same row, and deleting it drops it",
   () =>

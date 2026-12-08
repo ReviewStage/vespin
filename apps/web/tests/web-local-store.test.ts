@@ -419,15 +419,32 @@ it.effect("deletes every other account's store as an account signs in, and keeps
     const dana = yield* tabOpened(on);
     yield* dana.answered(wholeAnswer([FIRST], "1"));
     yield* dana.close;
+    const danas = yield* databaseNames(on);
+    const danasDeleted = new Map(danas.map((name) => [name, Deferred.makeUnsafe<void, string>()]));
+    const deleting = on.databases.deleteDatabase.bind(on.databases);
+
+    vi.spyOn(on.databases, "deleteDatabase").mockImplementation((name) => {
+      const request = deleting(name);
+      const settled = danasDeleted.get(name);
+
+      if (settled !== undefined) {
+        request.addEventListener("success", () => Deferred.doneUnsafe(settled, Effect.void));
+        request.addEventListener("error", () =>
+          Deferred.doneUnsafe(settled, Effect.fail(`${name} could not be deleted`)),
+        );
+      }
+
+      return request;
+    });
 
     const lee = yield* tabOpened(on, "user-lee");
     yield* lee.answered(wholeAnswer([SECOND], "2"));
+    yield* Effect.forEach(danasDeleted.values(), Deferred.await);
 
-    yield* Effect.promise(() => new Promise((resolve) => setImmediate(resolve))).pipe(
-      Effect.andThen(databaseNames(on)),
-      Effect.repeat({ until: (names) => names.length === 3, times: 100 }),
+    assert.deepEqual(
+      (yield* databaseNames(on)).filter((name) => danas.includes(name)),
+      [],
     );
-
     assert.deepEqual(yield* lee.loaded, keptLoad([SECOND], "2"));
     assert.equal(yield* (yield* tabOpened(on)).loaded, undefined);
   }),
