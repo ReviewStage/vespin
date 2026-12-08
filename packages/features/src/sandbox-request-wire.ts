@@ -13,6 +13,11 @@ export const SANDBOX_REQUEST_BOUNDS = {
   MAX_LISTED: 1_000,
   PATH_CHARS: 4_096,
   CREATE_DEADLINE_MS: 30 * 60_000,
+  MAX_FILE_DECODED_BYTES: 64 * 1024 * 1024,
+} as const;
+
+export const SANDBOX_FILE_ENCODING = {
+  ZSTD: "zstd",
 } as const;
 
 export const SANDBOX_IMAGE_REPOSITORY = "ghcr.io/reviewstage/agent-image";
@@ -32,7 +37,6 @@ export const SANDBOX_REQUEST_KIND = {
   WRITE_FILES: "write_files",
   SET_BRANCH_POINT: "set_branch_point",
   REPORT: "report",
-  BATCH: "batch",
 } as const;
 
 export type SandboxRequestKind = (typeof SANDBOX_REQUEST_KIND)[keyof typeof SANDBOX_REQUEST_KIND];
@@ -113,6 +117,7 @@ function answer<const Kind extends SandboxRequestKind, Fields extends EffectSche
 const sandboxFileSchema = EffectSchema.Struct({
   path: vmPath,
   contents: EffectSchema.Uint8ArrayFromBase64,
+  encoding: EffectSchema.optionalKey(EffectSchema.Literals(Object.values(SANDBOX_FILE_ENCODING))),
   mode: EffectSchema.Int,
   owner: userNameSchema,
 });
@@ -131,6 +136,13 @@ function listedAtMost<S extends EffectSchema.Top>(item: S) {
   );
 }
 
+export type SandboxFile = typeof sandboxFileSchema.Type;
+
+const filesBytes = (files: ReadonlyArray<{ readonly contents: Uint8Array }>) =>
+  files.reduce((total, file) => total + file.contents.length, 0);
+
+const FILES_OVER_LIMIT = "files over the claim's size limit";
+
 const heldVmSchema = EffectSchema.Struct({
   name: sandboxNameSchema,
   state: EffectSchema.Literals([SANDBOX_VM_STATE.RUNNING, SANDBOX_VM_STATE.STOPPED]),
@@ -142,7 +154,7 @@ const wantedVmSchema = EffectSchema.Struct({
   state: EffectSchema.Literals(Object.values(SANDBOX_VM_WANTED)),
 });
 
-const sandboxStepSchema = EffectSchema.Union([
+export const sandboxRequestSchema = EffectSchema.Union([
   request(SANDBOX_REQUEST_KIND.CREATE, {
     image: imageDigestSchema,
     vcpus: positiveInt,
@@ -174,7 +186,7 @@ const sandboxStepSchema = EffectSchema.Union([
   }),
   request(SANDBOX_REQUEST_KIND.WRITE_STDIN, {
     ...commandIdField,
-    seq: positiveInt,
+    writeId: wireUuidSchema,
     data: EffectSchema.Uint8ArrayFromBase64,
   }),
   request(SANDBOX_REQUEST_KIND.COMMAND_EXIT, {
@@ -189,8 +201,7 @@ const sandboxStepSchema = EffectSchema.Union([
       EffectSchema.isMaxLength(SANDBOX_REQUEST_BOUNDS.MAX_LISTED),
       EffectSchema.makeFilter(
         (files: ReadonlyArray<{ readonly contents: Uint8Array }>) =>
-          files.reduce((total, file) => total + file.contents.length, 0) <=
-            SANDBOX_REQUEST_BOUNDS.MAX_FILES_BYTES || "files over the claim's size limit",
+          filesBytes(files) <= SANDBOX_REQUEST_BOUNDS.MAX_FILES_BYTES || FILES_OVER_LIMIT,
       ),
       EffectSchema.makeFilter(
         (files: ReadonlyArray<typeof sandboxFileSchema.Type>) =>
@@ -203,18 +214,9 @@ const sandboxStepSchema = EffectSchema.Union([
   request(SANDBOX_REQUEST_KIND.REPORT, { vms: listedAtMost(heldVmSchema) }),
 ]);
 
-export type SandboxStep = typeof sandboxStepSchema.Type;
-
-export const sandboxRequestSchema = EffectSchema.Union([
-  ...sandboxStepSchema.members,
-  request(SANDBOX_REQUEST_KIND.BATCH, {
-    steps: EffectSchema.Array(sandboxStepSchema).check(EffectSchema.isMinLength(1)),
-  }),
-]);
-
 export type SandboxRequest = typeof sandboxRequestSchema.Type;
 
-const stepAnswerSchema = EffectSchema.Union([
+const sandboxAnswerSchema = EffectSchema.Union([
   answer(SANDBOX_REQUEST_KIND.CREATE, { arch: EffectSchema.Literals(Object.values(DEVICE_ARCH)) }),
   answer(SANDBOX_REQUEST_KIND.START, nothing),
   answer(SANDBOX_REQUEST_KIND.STOP, nothing),
@@ -246,22 +248,6 @@ const failedSchema = EffectSchema.Struct({
   outcome: EffectSchema.Literal(SANDBOX_OUTCOME.FAILED),
   reason: EffectSchema.String.check(EffectSchema.isMaxLength(SANDBOX_REQUEST_BOUNDS.REASON_CHARS)),
 });
-
-const stepOutcomeSchema = EffectSchema.Union([
-  EffectSchema.Struct({
-    outcome: EffectSchema.Literal(SANDBOX_OUTCOME.DONE),
-    answer: stepAnswerSchema,
-  }),
-  unsupportedSchema,
-  failedSchema,
-]);
-
-export type SandboxStepOutcome = typeof stepOutcomeSchema.Type;
-
-const sandboxAnswerSchema = EffectSchema.Union([
-  ...stepAnswerSchema.members,
-  answer(SANDBOX_REQUEST_KIND.BATCH, { outcomes: EffectSchema.Array(stepOutcomeSchema) }),
-]);
 
 export type SandboxAnswer = typeof sandboxAnswerSchema.Type;
 
