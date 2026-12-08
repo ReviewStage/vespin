@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomInt, randomUUID } from "node:crypto";
+import { createHash, randomInt, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { AGENT_USER, RUNNER_UNIT } from "@repo/agent-runner/pins";
 import {
@@ -631,6 +631,51 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
       assert.equal(from, FIXTURE_BASE_SNAPSHOT);
       assert.ok(Option.isNone(kept));
+    }),
+  );
+
+  it.effect.each([
+    { name: "holds this deploy's runner", stale: false, garbled: false, exit: 0, uploads: false },
+    { name: "holds an older runner", stale: true, garbled: false, exit: 0, uploads: true },
+    { name: "answers garbled digests", stale: false, garbled: true, exit: 0, uploads: true },
+    { name: "fails its digest read", stale: false, garbled: false, exit: 1, uploads: true },
+  ])("a launch on a machine that $name uploads the runner only where it differs", (row) =>
+    Effect.gen(function* () {
+      const api = runnerSandboxApi();
+      const { userId, agent } = yield* openAgent;
+
+      const listed = RUNNER_FILES.map((file) => {
+        const digest = createHash("sha256")
+          .update(
+            row.stale && file.name === RUNNER_UNIT.BUNDLE ? "// last week's runner" : file.contents,
+          )
+          .digest("hex");
+
+        return row.garbled ? `${digest.slice(0, 12)}  ${file.name}` : `${digest}  ${file.name}`;
+      }).join("\n");
+
+      api.hooks.runStdout = (args) => (args[0] === "--" ? listed : undefined);
+      api.hooks.runExit = (args) => (args[0] === "--" ? row.exit : 0);
+
+      const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(Effect.provide(services(api)));
+
+      const opened = yield* deliveredOpen(
+        sessions,
+        yield* writtenLine(agent, "Fix the invitations."),
+      );
+
+      assert.equal(opened.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+      const uploaded = api.uploads.flatMap((upload) => [...upload.keys()]);
+
+      const installs = readyingScript(api).includes(
+        "install -o root -g root -m 0444 -t /opt/agent/agent-runner ",
+      );
+
+      assert.deepEqual(
+        [uploaded.includes(`/tmp/agent-runner/${RUNNER_UNIT.BUNDLE}`), installs],
+        [row.uploads, row.uploads],
+      );
+      assert.deepEqual(api.commands[0]?.args, ["/opt/agent/agent-runner/agent-runner.mjs"]);
     }),
   );
 
