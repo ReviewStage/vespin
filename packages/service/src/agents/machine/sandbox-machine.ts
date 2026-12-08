@@ -1164,15 +1164,18 @@ export function sandboxMachine(
             { concurrency: "unbounded" },
           );
 
-          if (created) {
-            yield* agentRepositoryCopyStarted(agent.id, agent.userId, ask.session).pipe(
-              launchStepTimed(LAUNCH_STEP.REPOSITORY_COPY_START),
-            );
-          }
+          const copyStarted = created
+            ? agentRepositoryCopyStarted(agent.id, agent.userId, ask.session).pipe(
+                Effect.provideService(Sandbox, api),
+                Effect.provide(context),
+                launchStepTimed(LAUNCH_STEP.REPOSITORY_COPY_START),
+              )
+            : Effect.void;
 
           const repositorySandbox = checkoutIn({ name, running });
 
           const finishCheckout = checkedOut.pipe(
+            Effect.andThen(copyStarted),
             Effect.andThen(plan),
             Effect.flatMap((read) =>
               read === undefined
