@@ -72,7 +72,7 @@ async function drawn(
   return draws;
 }
 
-test("under device messages the Pinned tab draws the device's pinned threads, keeping a pinned reply older than the latest replies and one that settles an ask, and leaving out a thread whose last pin the device already removed", async () => {
+test("under device messages the Pinned tab draws the device's pinned threads, keeping a pinned reply older than the latest replies and one that settles an ask", async () => {
   fakeActPort({ [ACT_KIND.POOL_ROWS_FOLLOW]: () => heldUntilClosed(() => undefined) });
 
   const pinnedEarly = { ...messageRow("r2", 2, "chat-one"), pinnedAt: 40, pinnedByName: "Dana" };
@@ -90,11 +90,7 @@ test("under device messages the Pinned tab draws the device's pinned threads, ke
   const draws = await drawn({
     rows: [
       { ...threadRow("one", [unpinnedEarly, pinnedEarly, ...later, pinnedAnswer]), pinnedAt: 40 },
-      { ...threadRow("two", [{ ...messageRow("r9", 9, "chat-two"), pinnedAt: 30 }]), pinnedAt: 30 },
-      {
-        ...threadRow("unpinned-here", [messageRow("r10", 10, "chat-unpinned-here")]),
-        pinnedAt: 20,
-      },
+      { ...threadRow("two", []), pinnedAt: 30 },
     ],
   });
 
@@ -113,7 +109,7 @@ test("under device messages the Pinned tab draws the device's pinned threads, ke
         replies: ["chat-r2", "chat-r3", "chat-r4", "chat-r5", "chat-answer"],
         earlier: ["chat-r1"],
       },
-      { root: "chat-two", replies: ["chat-r9"], earlier: [] },
+      { root: "chat-two", replies: [], earlier: [] },
     ],
   );
 });

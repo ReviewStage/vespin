@@ -2,7 +2,7 @@ import type { FailureFacts } from "@repo/features/failure-facts";
 import { isChatPinned } from "@repo/features/manager-chat-live";
 import type { ManagerThreadView } from "@repo/features/manager-threads-live";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { POOL_INDEX, POOL_KIND, type PoolKindRows } from "@repo/host/pool-rows";
+import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
 import { WINDOW_READ } from "@repo/host/read-window";
 import { useMutation } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
@@ -16,8 +16,6 @@ import { usePoolRows } from "../pool-rows.js";
 import { useMessagesFromDevice } from "./thread-rows.js";
 import { threadViewOf } from "./use-feed-threads.js";
 
-type Pinned = PoolKindRows[typeof POOL_KIND.MANAGER_PIN];
-
 export interface PinnedThreads {
   readonly threads: readonly ManagerThreadView[] | undefined;
   readonly failed: boolean;
@@ -28,20 +26,13 @@ export interface PinnedThreads {
   readonly heldNewest: boolean;
 }
 
-function stillPinned(row: Omit<Pinned, "pinnedAt">): boolean {
-  return isChatPinned(row.root) || row.replies.some(isChatPinned);
-}
-
 function useDevicePins(managerId: string | undefined): Omit<PinnedThreads, "fromDevice"> {
   const window = usePoolRows(POOL_KIND.MANAGER_PIN, POOL_INDEX.AGENT, managerId);
   const rows = window.status === WINDOW_READ.ROWS ? window.rows : undefined;
   const { mutate: reread } = useMutation(poolRowsRetryMutation());
 
   const threads = useMemo(
-    () =>
-      rows?.flatMap(({ pinnedAt: _pinnedAt, ...row }) =>
-        stillPinned(row) ? [threadViewOf(row, isChatPinned)] : [],
-      ),
+    () => rows?.map(({ pinnedAt: _pinnedAt, ...row }) => threadViewOf(row, isChatPinned)),
     [rows],
   );
 
