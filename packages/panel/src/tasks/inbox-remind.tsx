@@ -115,6 +115,7 @@ export function remindEntries(
 
 export interface MessageRemind {
   readonly holds: boolean;
+  readonly at?: number | undefined;
   readonly onRemind: (until: number | null) => void;
   readonly onRemoveDue?: (() => void) | undefined;
 }
@@ -184,7 +185,12 @@ export function messageReminding(
   const reminded = holds && standing?.due === true;
 
   return {
-    remind: { holds, onRemind: (until) => onRemind(until, messageId), onRemoveDue },
+    remind: {
+      holds,
+      at: holds ? standing?.at : undefined,
+      onRemind: (until) => onRemind(until, messageId),
+      onRemoveDue,
+    },
     reminded,
     remindedAt: reminded ? standing?.at : undefined,
     onRemoveReminder: reminded ? () => onRemind(null, messageId) : undefined,
@@ -253,7 +259,11 @@ export function useRemindMany(onRemind: InboxReminder | undefined): InboxRemindM
 
 interface RemindPicker {
   readonly popover: React.ReactNode;
-  readonly pick: (at: DatePickerOpening["at"], onAt: (at: number) => void) => void;
+  readonly pick: (
+    at: DatePickerOpening["at"],
+    onAt: (at: number) => void,
+    standing?: number,
+  ) => void;
 }
 
 export function useRemindPicker(room: RefObject<HTMLElement | null>): RemindPicker {
@@ -262,10 +272,16 @@ export function useRemindPicker(room: RefObject<HTMLElement | null>): RemindPick
   const { open } = picker;
 
   const pick = useCallback(
-    (anchor: DatePickerOpening["at"], onAt: (at: number) => void) =>
+    (anchor: DatePickerOpening["at"], onAt: (at: number) => void, standing?: number) => {
+      const now = Date.now();
+
       open({
         at: anchor,
-        date: { start: remindMoment(remindPickOpensAt(Date.now())) },
+        date: {
+          start: remindMoment(
+            standing !== undefined && standing > now ? standing : remindPickOpensAt(now),
+          ),
+        },
         moment: REMIND_MOMENT,
         onClose: (picked) => {
           const named = pickedInstant(picked, Date.now());
@@ -279,7 +295,8 @@ export function useRemindPicker(room: RefObject<HTMLElement | null>): RemindPick
               tone: STATUS_TONE.ATTENTION,
             });
         },
-      }),
+      });
+    },
     [open, toast],
   );
 
@@ -312,7 +329,7 @@ export function useInboxReminding({
       const row = rowOf(item.id) ?? (onAt === undefined ? undefined : (room.current ?? undefined));
 
       if (row === undefined || onRemind === undefined) return;
-      pick(row, onAt ?? ((at) => onRemind(item, at)));
+      pick(row, onAt ?? ((at) => onRemind(item, at)), item.remindAt);
     },
     [rowOf, room, onRemind, pick],
   );
