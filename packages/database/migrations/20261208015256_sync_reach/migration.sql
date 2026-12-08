@@ -86,3 +86,7 @@ BEGIN
 	RETURN NULL;
 END
 $app_sync$;
+--> statement-breakpoint
+INSERT INTO "sync_log" ("txid", "table_name", "key", "topics")
+SELECT pg_current_xact_id()::text::bigint, 'member', '[]'::jsonb, jsonb_build_array(jsonb_build_array('account', "id"))
+FROM "user";
