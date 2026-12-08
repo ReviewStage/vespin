@@ -93,11 +93,15 @@ export interface SurfaceOpenDrawn {
   readonly placeholder: SurfacePlaceholder;
 }
 
-export interface PlaceholderMarks {
-  readonly drawnAt: Record<DrawnPlaceholder, number>;
+interface PlaceholderRun {
+  standing: number;
+  since: number;
+  goneAt: number;
 }
 
-const marksByKind = new Map<SurfaceKind, PlaceholderMarks>();
+type PlaceholderRuns = Record<DrawnPlaceholder, PlaceholderRun>;
+
+const runsByKind = new Map<SurfaceKind, PlaceholderRuns>();
 
 function surfaceSource(start: Pick<SurfaceOpenStart, "heldSome" | "heldNewest">) {
   if (start.heldNewest) return SURFACE_SOURCE.LOCAL;
@@ -146,25 +150,55 @@ export function visitedOpens(): (kind: SurfaceKind, subject: string) => boolean 
   };
 }
 
-export function surfacePlaceholderMarks(kind: SurfaceKind): PlaceholderMarks {
-  const standing = marksByKind.get(kind);
+function placeholderRuns(kind: SurfaceKind): PlaceholderRuns {
+  const standing = runsByKind.get(kind);
 
   if (standing !== undefined) return standing;
 
-  const marks: PlaceholderMarks = {
-    drawnAt: {
-      [SURFACE_PLACEHOLDER.SKELETON]: Number.NEGATIVE_INFINITY,
-      [SURFACE_PLACEHOLDER.SPINNER]: Number.NEGATIVE_INFINITY,
-    },
+  const unseen = (): PlaceholderRun => ({
+    standing: 0,
+    since: Number.POSITIVE_INFINITY,
+    goneAt: Number.NEGATIVE_INFINITY,
+  });
+
+  const runs: PlaceholderRuns = {
+    [SURFACE_PLACEHOLDER.SKELETON]: unseen(),
+    [SURFACE_PLACEHOLDER.SPINNER]: unseen(),
   };
 
-  marksByKind.set(kind, marks);
+  runsByKind.set(kind, runs);
 
-  return marks;
+  return runs;
 }
 
-export function markPlaceholderDrawn(marks: PlaceholderMarks, drawn: DrawnPlaceholder): void {
-  marks.drawnAt[drawn] = performance.now();
+function shownWithin(run: PlaceholderRun, startedAt: number, endedAt: number): boolean {
+  if (run.goneAt >= startedAt) return true;
+
+  return run.standing > 0 && run.since <= endedAt;
+}
+
+export function placeholderShown(
+  surfaces: readonly SurfaceKind[],
+  shown: DrawnPlaceholder,
+): () => void {
+  const now = performance.now();
+  const runs = surfaces.map((surface) => placeholderRuns(surface)[shown]);
+
+  for (const run of runs) {
+    if (run.standing === 0) run.since = now;
+
+    run.standing += 1;
+  }
+
+  return () => {
+    const goneAt = performance.now();
+
+    for (const run of runs) {
+      run.standing -= 1;
+
+      if (run.standing === 0) run.goneAt = goneAt;
+    }
+  };
 }
 
 export function placeholderDrawnWithin(
@@ -172,12 +206,13 @@ export function placeholderDrawnWithin(
   startedAt: number,
   endedAt: number,
 ): SurfacePlaceholder {
-  const { drawnAt } = surfacePlaceholderMarks(kind);
-  const within = (at: number) => at >= startedAt && at <= endedAt;
+  const runs = placeholderRuns(kind);
 
-  if (within(drawnAt[SURFACE_PLACEHOLDER.SKELETON])) return SURFACE_PLACEHOLDER.SKELETON;
+  if (shownWithin(runs[SURFACE_PLACEHOLDER.SKELETON], startedAt, endedAt)) {
+    return SURFACE_PLACEHOLDER.SKELETON;
+  }
 
-  return within(drawnAt[SURFACE_PLACEHOLDER.SPINNER])
+  return shownWithin(runs[SURFACE_PLACEHOLDER.SPINNER], startedAt, endedAt)
     ? SURFACE_PLACEHOLDER.SPINNER
     : SURFACE_PLACEHOLDER.NONE;
 }

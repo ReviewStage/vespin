@@ -20,6 +20,13 @@ export const SPINNER_INK = {
 
 export type SpinnerInk = (typeof SPINNER_INK)[keyof typeof SPINNER_INK];
 
+export const SPINNER_MEANS = {
+  LOADING: "loading",
+  PROGRESS: "progress",
+} as const;
+
+export type SpinnerMeans = (typeof SPINNER_MEANS)[keyof typeof SPINNER_MEANS];
+
 const SPINNER_BOX =
   "ui-spinner inline-flex flex-none size-spinner text-muted-foreground data-[size=small]:size-spinner-small data-[size=region]:size-spinner-region data-[ink=on-veil]:text-on-veil";
 
@@ -42,15 +49,17 @@ export function Spinner({
   size = SPINNER_SIZE.INLINE,
   ink = SPINNER_INK.MUTED,
   delay = true,
+  means = SPINNER_MEANS.LOADING,
 }: {
   label: string;
   size?: SpinnerSize;
   ink?: SpinnerInk;
   delay?: boolean;
+  means?: SpinnerMeans;
 }): React.JSX.Element {
   const settled = useSettled(delay);
   const drawn = !delay || settled;
-  usePlaceholderDrawn(SURFACE_PLACEHOLDER.SPINNER, drawn);
+  usePlaceholderDrawn(SURFACE_PLACEHOLDER.SPINNER, drawn && means === SPINNER_MEANS.LOADING);
 
   return (
     <span className={SPINNER_BOX} data-size={size} data-ink={ink} role="status">

@@ -1,8 +1,7 @@
 import {
   type DrawnPlaceholder,
-  markPlaceholderDrawn,
+  placeholderShown,
   type SurfaceKind,
-  surfacePlaceholderMarks,
 } from "@repo/features/surface-open";
 import { createContext, type ReactNode, useContext, useLayoutEffect, useRef } from "react";
 
@@ -33,8 +32,6 @@ export function usePlaceholderDrawn(placeholder: DrawnPlaceholder, drawn: boolea
   useLayoutEffect(() => {
     if (!drawn) return;
 
-    for (const surface of standing.current) {
-      markPlaceholderDrawn(surfacePlaceholderMarks(surface), placeholder);
-    }
+    return placeholderShown(standing.current, placeholder);
   }, [drawn, placeholder]);
 }

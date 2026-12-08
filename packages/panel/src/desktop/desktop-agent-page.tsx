@@ -141,7 +141,11 @@ import {
 } from "./side-panel.js";
 import { useTabViews } from "./strip-tabs.js";
 
-const CHAT_SURFACES = [SURFACE_KIND.CHAT] as const;
+const AGENT_ROUTE_SURFACES = [
+  SURFACE_KIND.CHAT,
+  SURFACE_KIND.TRANSCRIPT,
+  SURFACE_KIND.TASK,
+] as const;
 
 const NOT_READ = "This agent could not be read.";
 
@@ -1033,7 +1037,7 @@ function ManagerPageSkeleton({ back }: { back: React.ReactNode | undefined }): R
   const more = <MoreButton thing={AGENT_THING} disabled />;
 
   return (
-    <PlaceholderScope surfaces={CHAT_SURFACES}>
+    <PlaceholderScope surfaces={AGENT_ROUTE_SURFACES}>
       {back === undefined ? (
         <>
           <Toolbar

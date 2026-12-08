@@ -336,7 +336,7 @@ export * from "./components/picture-set/picture-set.js";
 
 export * from "./components/picture-tile/picture-tile.js";
 
-export * from "./components/placeholder-scope/placeholder-scope.js";
+export { PlaceholderScope } from "./components/placeholder-scope/placeholder-scope.js";
 
 export * from "./components/popover-icon-button/popover-icon-button.js";
 

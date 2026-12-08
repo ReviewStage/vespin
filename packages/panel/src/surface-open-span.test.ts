@@ -9,7 +9,7 @@ import {
   SURFACE_PLATFORM,
   type SurfacePlaceholder,
 } from "@repo/features/surface-open";
-import { KeptPane, PlaceholderScope, Skeleton, Spinner } from "@repo/ui";
+import { KeptPane, PlaceholderScope, Skeleton, SPINNER_MEANS, Spinner } from "@repo/ui";
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, test, vi } from "vitest";
@@ -27,19 +27,23 @@ declare global {
 
 const PRESSED_AT = 1_000_000;
 
-const DRAWN = {
-  SKELETON: SURFACE_PLACEHOLDER.SKELETON,
-  SPINNER: SURFACE_PLACEHOLDER.SPINNER,
+const DRAWS = {
+  SKELETON: "skeleton",
+  SPINNER: "spinner",
+  PROGRESS: "progress",
 } as const;
 
-type Drawn = (typeof DRAWN)[keyof typeof DRAWN];
+type Draws = (typeof DRAWS)[keyof typeof DRAWS];
 
-const WHEN = {
-  BEFORE_THE_OPEN: "before",
-  DURING_THE_OPEN: "during",
+const STANDS = {
+  ABSENT: "absent",
+  SHOWN: "shown",
+  HIDDEN: "hidden",
 } as const;
 
-type When = (typeof WHEN)[keyof typeof WHEN];
+type Stands = (typeof STANDS)[keyof typeof STANDS];
+
+type ScopedSurface = typeof SURFACE_KIND.TASK | typeof SURFACE_KIND.SIDEBAR;
 
 let uninstall: (() => void) | undefined;
 
@@ -74,78 +78,104 @@ function opened(kind: typeof SURFACE_KIND.TASK | typeof SURFACE_KIND.COMMENTS) {
   );
 }
 
-function placeholderOf(drawn: Drawn): ReactNode {
-  return drawn === DRAWN.SKELETON
-    ? createElement(Skeleton)
-    : createElement(Spinner, { label: "Reading", delay: false });
+function placeholderOf(drawn: Draws): ReactNode {
+  if (drawn === DRAWS.SKELETON) return createElement(Skeleton);
+
+  const means = drawn === DRAWS.SPINNER ? SPINNER_MEANS.LOADING : SPINNER_MEANS.PROGRESS;
+
+  return createElement(Spinner, { label: "Reading", delay: false, means });
 }
 
-function drawScoped(
-  surface: typeof SURFACE_KIND.TASK | typeof SURFACE_KIND.SIDEBAR,
-  drawn: Drawn,
-  hidden: boolean,
-) {
-  const host = window.document.createElement("div");
-  window.document.body.append(host);
-  root = createRoot(host);
+function standScoped(surface: ScopedSurface, drawn: Draws, stands: Stands) {
+  if (root === undefined) {
+    const host = window.document.createElement("div");
+    window.document.body.append(host);
+    root = createRoot(host);
+  }
 
   const scoped = createElement(PlaceholderScope, {
     surfaces: [surface],
-    children: placeholderOf(drawn),
+    children: stands === STANDS.ABSENT ? null : placeholderOf(drawn),
   });
 
-  act(() => root?.render(createElement(KeptPane, { shown: !hidden, children: scoped })));
+  act(() =>
+    root?.render(createElement(KeptPane, { shown: stands !== STANDS.HIDDEN, children: scoped })),
+  );
 }
 
 test.each([
   {
-    name: "a skeleton the task's own scope draws after the press reads as a skeleton",
+    name: "a skeleton the task's own scope draws during the open reads as a skeleton",
     surface: SURFACE_KIND.TASK,
-    drawn: DRAWN.SKELETON,
-    when: WHEN.DURING_THE_OPEN,
-    hidden: false,
+    drawn: DRAWS.SKELETON,
+    before: [],
+    during: STANDS.SHOWN,
     placeholder: SURFACE_PLACEHOLDER.SKELETON,
   },
   {
-    name: "a spinner the task's own scope draws after the press reads as a spinner",
+    name: "a spinner the task's own scope draws during the open reads as a spinner",
     surface: SURFACE_KIND.TASK,
-    drawn: DRAWN.SPINNER,
-    when: WHEN.DURING_THE_OPEN,
-    hidden: false,
+    drawn: DRAWS.SPINNER,
+    before: [],
+    during: STANDS.SHOWN,
     placeholder: SURFACE_PLACEHOLDER.SPINNER,
+  },
+  {
+    name: "a spinner showing progress the task's scope draws during the open reads as none",
+    surface: SURFACE_KIND.TASK,
+    drawn: DRAWS.PROGRESS,
+    before: [],
+    during: STANDS.SHOWN,
+    placeholder: SURFACE_PLACEHOLDER.NONE,
   },
   {
     name: "a skeleton another surface draws during the open reads as none",
     surface: SURFACE_KIND.SIDEBAR,
-    drawn: DRAWN.SKELETON,
-    when: WHEN.DURING_THE_OPEN,
-    hidden: false,
+    drawn: DRAWS.SKELETON,
+    before: [],
+    during: STANDS.SHOWN,
     placeholder: SURFACE_PLACEHOLDER.NONE,
   },
   {
     name: "a skeleton the task's scope draws in a hidden kept pane reads as none",
     surface: SURFACE_KIND.TASK,
-    drawn: DRAWN.SKELETON,
-    when: WHEN.DURING_THE_OPEN,
-    hidden: true,
+    drawn: DRAWS.SKELETON,
+    before: [],
+    during: STANDS.HIDDEN,
     placeholder: SURFACE_PLACEHOLDER.NONE,
   },
   {
-    name: "a skeleton the task's scope drew before the press reads as none",
+    name: "a skeleton the task's scope drew and took down before the open reads as none",
     surface: SURFACE_KIND.TASK,
-    drawn: DRAWN.SKELETON,
-    when: WHEN.BEFORE_THE_OPEN,
-    hidden: false,
+    drawn: DRAWS.SKELETON,
+    before: [STANDS.SHOWN, STANDS.ABSENT],
+    during: STANDS.ABSENT,
     placeholder: SURFACE_PLACEHOLDER.NONE,
+  },
+  {
+    name: "a skeleton drawn before the open and still standing in it reads as a skeleton",
+    surface: SURFACE_KIND.TASK,
+    drawn: DRAWS.SKELETON,
+    before: [STANDS.SHOWN],
+    during: STANDS.SHOWN,
+    placeholder: SURFACE_PLACEHOLDER.SKELETON,
+  },
+  {
+    name: "a skeleton in a kept pane the open brings on screen reads as a skeleton",
+    surface: SURFACE_KIND.TASK,
+    drawn: DRAWS.SKELETON,
+    before: [STANDS.HIDDEN],
+    during: STANDS.SHOWN,
+    placeholder: SURFACE_PLACEHOLDER.SKELETON,
   },
 ] as const satisfies readonly {
   name: string;
-  surface: typeof SURFACE_KIND.TASK | typeof SURFACE_KIND.SIDEBAR;
-  drawn: Drawn;
-  when: When;
-  hidden: boolean;
+  surface: ScopedSurface;
+  drawn: Draws;
+  before: readonly Stands[];
+  during: Stands;
   placeholder: SurfacePlaceholder;
-}[])("$name", ({ surface, drawn, when, hidden, placeholder }) => {
+}[])("$name", ({ surface, drawn, before, during, placeholder }) => {
   const spans: PanelSpan[] = [];
   uninstall = installSurfaceOpenRecorder((span) => spans.push(span), SURFACE_PLATFORM.WEB);
   vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((frame) => {
@@ -154,18 +184,23 @@ test.each([
     return 0;
   });
   const now = vi.spyOn(performance, "now");
-  clock += 1_000;
-  now.mockReturnValue(clock);
 
-  if (when === WHEN.BEFORE_THE_OPEN) drawScoped(surface, drawn, hidden);
-  clock += 1_000;
-  now.mockReturnValue(clock);
+  const tick = () => {
+    clock += 1_000;
+    now.mockReturnValue(clock);
+  };
+
+  for (const stands of before) {
+    tick();
+    standScoped(surface, drawn, stands);
+  }
+
+  tick();
   const page = opened(SURFACE_KIND.TASK);
   assert.ok(page !== undefined);
-  clock += 1_000;
-  now.mockReturnValue(clock);
-
-  if (when === WHEN.DURING_THE_OPEN) drawScoped(surface, drawn, hidden);
+  tick();
+  standScoped(surface, drawn, during);
+  tick();
   endSurfaceOpen(page, 1);
 
   assert.equal(spans[0]?.attributes()?.[SURFACE_OPEN_ATTRIBUTE.PLACEHOLDER], placeholder);
