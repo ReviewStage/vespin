@@ -663,17 +663,18 @@ function StartsScene(): React.JSX.Element {
 
 function KeysScene(): React.JSX.Element {
   const marks = new Map<number, ReactNode>([
-    [KEY_HUB - 1, <HarnessMark key="claude" provider={MODEL_PROVIDER.ANTHROPIC} />],
+    [KEY_HUB - 2, <HarnessMark key="claude" provider={MODEL_PROVIDER.ANTHROPIC} />],
+    [KEY_HUB - 1, <HarnessMark key="codex" provider={MODEL_PROVIDER.OPENAI} />],
     [KEY_HUB, <ProductMark key="vespin" inherit />],
-    [KEY_HUB + 1, <HarnessMark key="codex" provider={MODEL_PROVIDER.OPENAI} />],
-    [KEY_HUB + KEY_GRID.COLUMNS, <HarnessMark key="gemini" provider={MODEL_PROVIDER.GOOGLE} />],
+    [KEY_HUB + 1, <HarnessMark key="gemini" provider={MODEL_PROVIDER.GOOGLE} />],
+    [KEY_HUB + 2, <HarnessMark key="cursor" provider={MODEL_PROVIDER.CURSOR} />],
   ]);
 
   return (
     <div
       className="ui-landing-scene ui-landing-keys"
       role="img"
-      aria-label={`Claude's and OpenAI's marks lit either side of ${PRODUCT_NAME}'s, and Gemini's under it`}
+      aria-label={`Claude's and OpenAI's marks lit left of ${PRODUCT_NAME}'s, and Gemini's and Cursor's right of it`}
       {...DESKTOP_SURFACE}
     >
       <div className="ui-landing-key-grid" inert>

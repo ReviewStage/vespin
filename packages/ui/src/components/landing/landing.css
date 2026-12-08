@@ -1118,6 +1118,7 @@
   .ui-landing-keys {
     --ui-landing-key-tile: 84px;
     --ui-landing-key-mark: 36px;
+    --ui-landing-key-gap: 14px;
     display: flex;
     justify-content: center;
     overflow: clip;
@@ -1140,8 +1141,8 @@
     display: grid;
     grid-template-columns: repeat(7, var(--ui-landing-key-tile));
     flex: none;
-    gap: 14px;
-    mask-image: radial-gradient(closest-side, black 55%, transparent);
+    gap: var(--ui-landing-key-gap);
+    mask-image: radial-gradient(closest-side, black 70%, transparent);
   }
 
   .ui-landing-key-tile {
@@ -1443,9 +1444,10 @@
     }
 
     .ui-landing-keys {
-      --ui-landing-key-tile: 60px;
-      --ui-landing-key-mark: 26px;
-      mask-image: linear-gradient(to right, transparent, black 25%, black 75%, transparent);
+      --ui-landing-key-tile: 46px;
+      --ui-landing-key-mark: 22px;
+      --ui-landing-key-gap: 10px;
+      mask-image: linear-gradient(to right, transparent, black 10%, black 90%, transparent);
     }
 
     .ui-landing-card[data-aside="true"] {
