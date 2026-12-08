@@ -36,7 +36,7 @@ export interface WorkCause {
   readonly origins: readonly CauseOrigin[];
 }
 
-export const NO_CAUSE: WorkCause = { origins: [] };
+const NO_CAUSE: WorkCause = { origins: [] };
 
 function saidOf(source: NewOrigin["source"]): CauseOrigin["said"] {
   return source.kind === ORIGIN_KIND.MEMBER_MESSAGE
@@ -125,7 +125,7 @@ const severalOrigins = (
     ],
   );
 
-export function severalRequestersRefusal(names: readonly string[]): string {
+function severalRequestersRefusal(names: readonly string[]): string {
   return `Name fromMessage: this turn has messages from ${names.join(" and ")}.`;
 }
 

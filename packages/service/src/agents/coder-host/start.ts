@@ -968,13 +968,13 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
     harness: runtime.runtime,
   });
 
-  if (!created) return { agent, created };
-
   if (ask.cause !== undefined) {
     yield* hostedStoreOrUnavailable(
       linkCause({ kind: ORIGIN_SUBJECT.AGENT, agentId: agent.id }, ask.cause),
     );
   }
+
+  if (!created) return { agent, created };
 
   const handed = brief.prompt ?? brief.descriptionSnapshot;
 
