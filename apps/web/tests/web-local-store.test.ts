@@ -297,11 +297,18 @@ it.effect(
       const disk: CollectionsDisk = {
         ...onDisk,
         open: (path) =>
-          onDisk.open(path).then((database) => {
-            setImmediate(() => Deferred.doneUnsafe(opened, Effect.void));
+          onDisk.open(path).then(
+            (database) => {
+              setImmediate(() => Deferred.doneUnsafe(opened, Effect.void));
 
-            return database;
-          }),
+              return database;
+            },
+            (failure: Error) => {
+              Deferred.doneUnsafe(opened, Effect.die(failure));
+
+              throw failure;
+            },
+          ),
         words: () => new Promise(() => undefined),
       };
 
@@ -388,27 +395,31 @@ it.effect(
       const open = yield* tabOpened(on);
       yield* open.held.kept(chat, '{"messages":[]}', bound);
       yield* (yield* queuesOf(open)).outbox.added(RENAME);
-      const rows = "vespin.local:user-dana";
-      const beside = (yield* databaseNames(on)).filter((name) => name !== rows);
-      const gone = yield* Effect.forEach(beside, () => Deferred.make<void>());
+      const rowsStore = "vespin.local:user-dana";
+      const otherStores = (yield* databaseNames(on)).filter((name) => name !== rowsStore);
+      const otherDeletes = new Map<string, Deferred.Deferred<void, string>>();
       const deleting = on.databases.deleteDatabase.bind(on.databases);
 
-      const watched = vi.spyOn(on.databases, "deleteDatabase").mockImplementation((name) => {
+      const deleteSpy = vi.spyOn(on.databases, "deleteDatabase").mockImplementation((name) => {
         const request = deleting(name);
-        const at = beside.indexOf(name);
-        const done = gone[at];
 
-        if (done !== undefined) {
-          request.addEventListener("success", () => Deferred.doneUnsafe(done, Effect.void));
+        if (otherStores.includes(name)) {
+          const settled = Deferred.makeUnsafe<void, string>();
+          otherDeletes.set(name, settled);
+          request.addEventListener("success", () => Deferred.doneUnsafe(settled, Effect.void));
+          request.addEventListener("error", () =>
+            Deferred.doneUnsafe(settled, Effect.fail(`${name} could not be deleted`)),
+          );
         }
 
         return request;
       });
 
-      yield* deleted(on, rows);
-      yield* Effect.forEach(gone, Deferred.await).pipe(
-        Effect.ensuring(Effect.sync(() => watched.mockRestore())),
-      );
+      yield* Effect.gen(function* () {
+        yield* deleted(on, rowsStore);
+        assert.deepEqual([...otherDeletes.keys()].toSorted(), otherStores.toSorted());
+        yield* Effect.forEach(otherDeletes.values(), Deferred.await);
+      }).pipe(Effect.ensuring(Effect.sync(() => deleteSpy.mockRestore())));
       assert.deepEqual(yield* databaseNames(on), []);
       yield* open.close;
 
