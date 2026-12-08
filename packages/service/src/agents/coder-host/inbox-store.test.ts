@@ -1194,6 +1194,27 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a thread's addressee", (it) => 
   );
 
   it.effect(
+    "a chat ask whose chat message is gone by the time it is posted still stands, on a row of its own",
+    () =>
+      Effect.gen(function* () {
+        const agent = yield* openAgent;
+        const asked = yield* post(agent, { ...SETTINGS, key: "4d5e6f7a", onChatRow: true });
+        const db = yield* Database;
+
+        const rows = yield* db
+          .select({ id: inboxMessage.id, chatId: inboxMessage.chatId })
+          .from(inboxMessage)
+          .where(eq(inboxMessage.itemId, asked.id));
+
+        assert.deepEqual(
+          rows.map(({ chatId }) => chatId),
+          [null],
+        );
+        assert.equal(openAskOf(asked), rows[0]?.id);
+      }),
+  );
+
+  it.effect(
     "an answer that names a chat ask by the id of the second row it was once kept on still answers it",
     () =>
       Effect.gen(function* () {
