@@ -114,6 +114,7 @@ export const MESSAGE: RowKind<PooledMessage, MessageChange> = {
     { field: (message) => message.threadRoot, after: ["agentId", "seq"] },
     { field: (message) => message.chatId, after: ["agentId", "seq"] },
     { field: (message) => message.id, later: true },
+    { field: (message) => message.item?.agentId, later: true },
   ],
   first: (rows) => drawnQueries(rows, WARMED_CHAT, MESSAGES_FIRST_DRAWN).window,
 };
