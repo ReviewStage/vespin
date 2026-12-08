@@ -298,13 +298,13 @@ it.effect(
     Effect.gen(function* () {
       const directory = yield* temporaryDirectoryScoped("web-kept-");
       const onDisk = diskIn(directory);
-      let opened = false;
+      const opened = Promise.withResolvers<void>();
 
       const disk: CollectionsDisk = {
         ...onDisk,
         open: (path) =>
           onDisk.open(path).then((database) => {
-            opened = true;
+            opened.resolve();
 
             return database;
           }),
@@ -314,10 +314,11 @@ it.effect(
       const store = webLocalStore({ ...browser(), kept: new Set([KEPT_TURN.name]), disk });
       const saying = yield* Effect.forkChild(keptSaying(store, ACCOUNT, true));
 
-      yield* Effect.promise(() => new Promise((resolve) => setImmediate(resolve))).pipe(
-        Effect.repeat({ until: () => opened, times: 100 }),
-      );
-      yield* TestClock.adjust("10 seconds");
+      yield* Effect.promise(() => opened.promise);
+
+      for (let second = 0; second < 30 && saying.pollUnsafe() === undefined; second += 1) {
+        yield* TestClock.adjust("1 second");
+      }
 
       assert.deepEqual(yield* Fiber.join(saying), [SAID.threadId]);
       yield* store.forget(ACCOUNT);
