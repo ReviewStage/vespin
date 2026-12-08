@@ -24,7 +24,7 @@ import { atForeground } from "@repo/runtime/effect";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Constants from "expo-constants";
 import { useIsFocused } from "expo-router";
-import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AppState, Settings } from "react-native";
 import { finishLaunchTrace } from "./crash-reports.js";
 import { crashReportsModule } from "./crash-reports-module.js";
@@ -409,11 +409,18 @@ function useReadyCount(
 
   const keptRows = rowsKept ?? inboxKept;
 
+  const drawnKept = useRef(false);
+
+  useLayoutEffect(() => {
+    drawnKept.current = rowsKept === true;
+  });
+
   useEffect(() => {
     if (!shown) return undefined;
+    const kept = drawnKept.current;
 
     const frame = requestAnimationFrame(() => {
-      if (keptRows && !launchPhaseNoted(LAUNCH_PHASE.ROWS_DRAWN)) {
+      if (kept && !launchPhaseNoted(LAUNCH_PHASE.ROWS_DRAWN)) {
         noteLaunchPhase(LAUNCH_PHASE.KEPT_ROWS);
       }
 
@@ -421,7 +428,7 @@ function useReadyCount(
     });
 
     return () => cancelAnimationFrame(frame);
-  }, [shown, keptRows]);
+  }, [shown]);
 
   const [active, setActive] = useState(AppState.currentState === "active");
   useEffect(() => {

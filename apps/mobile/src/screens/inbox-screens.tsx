@@ -1093,7 +1093,7 @@ function useInboxFeedScreen(held: InboxHeld) {
   useAppReadyCount(
     shown.held > 0 || standingHolds(shown.inbox),
     PRODUCT_LANDING.INBOX,
-    undefined,
+    shown.standing === HELD_STANDING.KEPT,
     shown.inbox === HELD_STANDING.NEVER_FAILED,
   );
 
