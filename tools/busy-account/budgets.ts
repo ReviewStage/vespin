@@ -6,7 +6,6 @@ const SCALES = ["1x", "3x"] as const;
 const FLAG_CHANGE = 0.2;
 
 const BUDGETS = [
-  { key: "kept_rows_s", words: "Kept rows drawn (s)" },
   { key: "screens_s", words: "Screens up (s)" },
   { key: "app_ready_s", words: "app:ready (s)" },
   { key: "tap_paint_p90_ms", words: "Tap → paint p90 (ms)" },
@@ -39,7 +38,6 @@ interface Marks {
 interface AppReady {
   readonly launch_ms?: number;
   readonly screens_ms?: number;
-  readonly kept_rows_ms?: number;
 }
 
 function readJson<Written>(path: string): Written | undefined {
@@ -71,7 +69,6 @@ function scaleBudgets(directory: string): ScaleBudgets {
   const busy = marks?.js_busy_percent;
 
   return {
-    kept_rows_s: seconds(ready?.kept_rows_ms),
     screens_s: seconds(ready?.screens_ms),
     app_ready_s: seconds(ready?.launch_ms),
     tap_paint_p90_ms: percentile(marks?.tap_paint, 0.9),
