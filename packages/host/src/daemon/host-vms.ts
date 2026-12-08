@@ -1,0 +1,181 @@
+import path from "node:path";
+import { SMOLVM_VERSION } from "@repo/agent-runner/pins";
+import {
+  DEVICE_ARCH,
+  DEVICE_PLATFORM,
+  DEVICE_VMS_UNAVAILABLE,
+  type DeviceArch,
+  type DevicePlatform,
+  type DeviceVmsUnavailable,
+} from "@repo/features/device-agent-wire";
+import { HOST_SMOLVM } from "@repo/features/host-release";
+import { PRODUCT_NAME } from "@repo/features/product-name";
+import { Cause, Duration, Effect, Schedule, type Scope } from "effect";
+import * as FileSystem from "effect/FileSystem";
+import { ChildProcess, type ChildProcessSpawner } from "effect/process";
+import { Reporter } from "../effect/seams.js";
+import { smolvmHealth } from "../node/smolvm-client.js";
+
+const KVM = "/dev/kvm";
+
+const SMOLVM_STATE = {
+  FOLDER: "smolvm",
+  SOCKET_FOLDER: "run",
+  SOCKET: "serve.sock",
+  MACHINES: "machines",
+  ROOTFS: "agent-rootfs",
+  ROOTFS_PARTIAL: "agent-rootfs.partial",
+  ROOTFS_STAMP: "agent-rootfs.version",
+} as const;
+
+const OWNER_ONLY = 0o700;
+
+const SERVE_UP_WITHIN = Duration.seconds(30);
+
+const HEALTH_EVERY = Duration.millis(250);
+
+export interface HostVmsOptions {
+  readonly platform: DevicePlatform;
+  readonly arch: DeviceArch;
+  readonly smolvm: string;
+  readonly stateRoot: string;
+}
+
+export type HostVmsServices =
+  | FileSystem.FileSystem
+  | ChildProcessSpawner.ChildProcessSpawner
+  | Reporter;
+
+const kvmUnavailable = Effect.gen(function* () {
+  const fileSystem = yield* FileSystem.FileSystem;
+
+  if (!(yield* Effect.orElseSucceed(fileSystem.exists(KVM), () => false))) {
+    return DEVICE_VMS_UNAVAILABLE.NO_KVM;
+  }
+
+  const openable = yield* fileSystem.access(KVM, { readable: true, writable: true }).pipe(
+    Effect.as(true),
+    Effect.orElseSucceed(() => false),
+  );
+
+  return openable ? undefined : DEVICE_VMS_UNAVAILABLE.KVM_NOT_OPENABLE;
+});
+
+const machineUnavailable = (options: HostVmsOptions) => {
+  if (options.platform === DEVICE_PLATFORM.DARWIN) {
+    return Effect.succeed(
+      options.arch === DEVICE_ARCH.ARM64 ? undefined : DEVICE_VMS_UNAVAILABLE.INTEL_MAC,
+    );
+  }
+
+  return kvmUnavailable;
+};
+
+const ran = (command: string, args: readonly string[]) =>
+  Effect.scoped(
+    Effect.flatMap(
+      ChildProcess.make(command, [...args], {
+        stdin: "ignore",
+        stdout: "ignore",
+        stderr: "ignore",
+      }),
+      (handle) => handle.exitCode,
+    ),
+  ).pipe(
+    Effect.flatMap((code) =>
+      Number(code) === 0
+        ? Effect.void
+        : Effect.fail(`${command} ${args.join(" ")} exited ${Number(code)}`),
+    ),
+  );
+
+const rootfsReady = Effect.fnUntraced(function* (smolvm: string, state: string) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const rootfs = path.join(state, SMOLVM_STATE.ROOTFS);
+  const stamp = path.join(state, SMOLVM_STATE.ROOTFS_STAMP);
+  const kept = yield* Effect.orElseSucceed(fileSystem.readFileString(stamp), () => "");
+
+  if (kept === SMOLVM_VERSION && (yield* fileSystem.exists(rootfs))) return rootfs;
+  const partial = path.join(state, SMOLVM_STATE.ROOTFS_PARTIAL);
+  yield* fileSystem.remove(rootfs, { recursive: true, force: true });
+  yield* fileSystem.remove(partial, { recursive: true, force: true });
+  yield* fileSystem.makeDirectory(partial, { recursive: true });
+  yield* ran("tar", ["-xf", path.join(smolvm, HOST_SMOLVM.AGENT_ROOTFS), "-C", partial]);
+  yield* fileSystem.rename(path.join(partial, SMOLVM_STATE.ROOTFS), rootfs);
+  yield* fileSystem.remove(partial, { recursive: true, force: true });
+  yield* fileSystem.writeFileString(stamp, SMOLVM_VERSION);
+
+  return rootfs;
+});
+
+const served = Effect.fnUntraced(function* (smolvm: string, stateRoot: string) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const state = path.join(stateRoot, SMOLVM_STATE.FOLDER);
+  const socketFolder = path.join(state, SMOLVM_STATE.SOCKET_FOLDER);
+  const socket = path.join(socketFolder, SMOLVM_STATE.SOCKET);
+  yield* fileSystem.makeDirectory(socketFolder, { recursive: true, mode: OWNER_ONLY });
+  yield* fileSystem.chmod(socketFolder, OWNER_ONLY);
+  yield* fileSystem.remove(socket, { force: true });
+  const rootfs = yield* rootfsReady(smolvm, state);
+
+  const server = yield* ChildProcess.make(
+    path.join(smolvm, HOST_SMOLVM.BINARY),
+    [
+      "serve",
+      "start",
+      "--listen",
+      `unix://${socket}`,
+      "--state-dir",
+      path.join(state, SMOLVM_STATE.MACHINES),
+    ],
+    {
+      env: {
+        SMOLVM_AGENT_ROOTFS: rootfs,
+        SMOLVM_LIB_DIR: path.join(smolvm, HOST_SMOLVM.LIB),
+      },
+      extendEnv: true,
+      stdin: "ignore",
+      stdout: "inherit",
+      stderr: "inherit",
+    },
+  );
+
+  const healthy = Effect.retry(smolvmHealth(socket), {
+    schedule: Schedule.spaced(HEALTH_EVERY),
+  });
+
+  const exited = Effect.flatMap(server.exitCode, (code) =>
+    Effect.fail(`smolvm serve exited ${Number(code)}`),
+  );
+
+  yield* Effect.raceFirst(healthy, exited).pipe(
+    Effect.timeoutOrElse({
+      duration: SERVE_UP_WITHIN,
+      orElse: () =>
+        Effect.fail(`smolvm serve did not answer in ${Duration.format(SERVE_UP_WITHIN)}`),
+    }),
+  );
+});
+
+export const hostVms = Effect.fnUntraced(function* (
+  options: HostVmsOptions,
+): Effect.fn.Return<DeviceVmsUnavailable | undefined, never, Scope.Scope | HostVmsServices> {
+  const unavailable = yield* machineUnavailable(options);
+
+  if (unavailable !== undefined) return unavailable;
+  const { report } = yield* Reporter;
+
+  return yield* served(options.smolvm, options.stateRoot).pipe(
+    Effect.as(undefined),
+    Effect.catchCause((cause) =>
+      Effect.as(
+        Effect.sync(() =>
+          report(`${PRODUCT_NAME} host: smolvm did not start, so this machine runs no VMs.`, {
+            reason: Cause.pretty(cause),
+          }),
+        ),
+        DEVICE_VMS_UNAVAILABLE.SMOLVM_FAILED,
+      ),
+    ),
+  );
+});

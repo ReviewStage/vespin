@@ -10,7 +10,7 @@ import {
   NodePath,
   NodeRuntime,
 } from "@effect/platform-node";
-import { HOST_INSTALL_PATH } from "@repo/features/host-release";
+import { HOST_INSTALL_PATH, HOST_SMOLVM } from "@repo/features/host-release";
 import { HOST_COMMAND, HOST_WIRE, hostInstallCommand } from "@repo/features/host-wire";
 import { LINK_ORIGIN } from "@repo/features/link-home";
 import { PRODUCT_NAME } from "@repo/features/product-name";
@@ -36,6 +36,7 @@ import {
   hostRefusedRest,
   hostRuntime,
   hostServiceOf,
+  hostVms,
   LINUX_HOST,
   leaveHostDevice,
   readHostDevice,
@@ -251,6 +252,12 @@ const follow = (runtime: HostRuntime, releases: HostReleases | undefined) =>
       platform,
       releases,
       pid: process.pid,
+      vms: hostVms({
+        platform: runtime.os.platform,
+        arch: boxArch,
+        smolvm: path.join(installFolder, HOST_SMOLVM.FOLDER),
+        stateRoot,
+      }),
     });
 
     if (ended === HOST_DAEMON_END.REMOVED) {

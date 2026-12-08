@@ -100,6 +100,7 @@ export function createElectronBuilderConfig(env = process.env) {
         to: path.basename(packageAssets.noticePath),
       },
       { from: packageAssets.host.lib, to: BUNDLED_HOST.libPath },
+      { from: packageAssets.host.smolvm, to: BUNDLED_HOST.smolvm.path },
     ],
     extraFiles: [
       { from: packageAssets.host.launcher, to: BUNDLED_HOST.launcherPath },

@@ -20,6 +20,7 @@ export function packageAssetPaths({ appRoot }) {
     release: hostRelease,
     node: path.join(hostRelease, "node", "bin", "node"),
     lib: path.join(hostRelease, "lib"),
+    smolvm: path.join(hostRelease, path.basename(BUNDLED_HOST.smolvm.path)),
     plist: path.join(hostRoot, path.basename(BUNDLED_HOST.plistPath)),
   };
 
@@ -48,9 +49,9 @@ export function packageAssetPaths({ appRoot }) {
 }
 
 export function preparePackageAssets({ repoRoot, paths }) {
-  const { launcher, node, lib, plist } = paths.host;
+  const { launcher, node, lib, smolvm, plist } = paths.host;
 
-  for (const helperPath of [...paths.helperPaths, launcher, node, lib, plist]) {
+  for (const helperPath of [...paths.helperPaths, launcher, node, lib, smolvm, plist]) {
     if (!fs.existsSync(helperPath)) {
       throw new Error(`macOS helper is missing: ${helperPath}`);
     }

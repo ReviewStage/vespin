@@ -103,16 +103,24 @@ export function electronBuilderSignOptions(configuration, teamIds) {
   const appPath = path.resolve(configuration.app);
   const contents = path.join(appPath, "Contents");
 
+  const smolvm = path.resolve(contents, "Resources", BUNDLED_HOST.smolvm.path);
+
   const ownEntitlements = new Map([
     [path.resolve(contents, BUNDLED_HOST.launcherPath), BUNDLED_HOST_ENTITLEMENTS.launcher],
     [path.resolve(contents, BUNDLED_HOST.nodePath), BUNDLED_HOST_ENTITLEMENTS.node],
+    [path.join(smolvm, BUNDLED_HOST.smolvm.binary), BUNDLED_HOST_ENTITLEMENTS.smolvm],
   ]);
+
+  const smolvmData = (filePath) =>
+    path.dirname(path.resolve(filePath)) === smolvm &&
+    BUNDLED_HOST.smolvm.data.includes(path.extname(filePath));
 
   const appRequirements =
     teamIds === undefined ? {} : { requirements: `=${macAppDesignatedRequirement(teamIds)}` };
 
   return {
     ...configuration,
+    ignore: [...[configuration.ignore ?? []].flat(), smolvmData],
     optionsForFile: (filePath) => {
       const fileOptions = configuration.optionsForFile(filePath);
       const resolvedPath = path.resolve(filePath);
