@@ -1,24 +1,64 @@
+import { messageWords } from "@repo/features/agent-parts";
+import { TRANSCRIPT_KIND } from "@repo/features/agent-view";
+import {
+  AGENT_KIND,
+  type AgentSummary,
+  type AgentTranscriptMessage,
+} from "@repo/features/agent-wire";
 import { descriptionSections } from "@repo/features/description-sections";
+import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { sectionAnchors } from "@repo/features/mention-link";
 import type { PagePlace } from "@repo/features/page-wire";
+import { namedPlainLinks } from "@repo/features/place-chip-model";
+import { plainWords } from "@repo/features/plain-words";
+import { sentMessageWords } from "@repo/features/transcript-copy";
+import { countWords, TERM } from "@repo/features/words";
 import { type Workspace, workspaceOfSlug } from "@repo/features/workspace-wire";
-import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { DocumentIcon, HoverCard, HoverCardHead, HoverCardNote, useMinute } from "@repo/ui";
+import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
+import {
+  DocumentIcon,
+  HOVER_CARD_ROW_LOOK,
+  HoverCard,
+  HoverCardHead,
+  HoverCardNote,
+  HoverCardRow,
+  HoverCardRule,
+  Time,
+  useMinute,
+} from "@repo/ui";
+import { ACTOR_KIND, type Actor, personActor, SOMEONE_REASON } from "@repo/ui/actor-model";
+import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { MESSAGE_ROLE } from "@repo/wire";
 import { useQuery } from "@tanstack/react-query";
 import { HashIcon } from "lucide-react";
 import { createContext, type ReactNode, useContext } from "react";
-import { AutomationCard, actorCard } from "../actor-ref.js";
+import { ActorGlyph, ActorHead, AutomationCard, actorCard } from "../actor-ref.js";
 import {
   AutomationDirectory,
   useAutomation,
   useAutomationsLanded,
 } from "../automation-directory.js";
-import { heldTaskQuery, pagesQuery, useHeld } from "../live-reads.js";
-import { MemberDirectory, useMemberDirectory, usePerson } from "../member-directory.js";
+import {
+  heldTaskQuery,
+  managerChatQuery,
+  pagesQuery,
+  transcriptQuery,
+  useHeld,
+} from "../live-reads.js";
+import {
+  type Directory,
+  MemberDirectory,
+  useMemberDirectory,
+  usePerson,
+} from "../member-directory.js";
 import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
+import { agentActor, messageSender } from "./agent-model.js";
+import { agentOf, UNLISTED, useListedAgent } from "./listed-agent.js";
 import { useMentionedReader } from "./mentioned-place.js";
 import { PageCard } from "./page-card.js";
 import { useTaskMentions } from "./task-mentions.js";
+import { useKnownNames } from "./use-known-names.js";
+import { usePlainLinkNames } from "./use-link-standing.js";
 
 interface ChipCardsPlace {
   readonly taskCard: (
@@ -288,4 +328,198 @@ export function AutomationChipCard({
       </AutomationDirectory>
     </WorkspaceDirectory>
   );
+}
+
+const MESSAGE_PLACE_WORDS = {
+  IN: "In",
+  IN_THREAD: "In a thread in",
+} as const;
+
+interface FoundMessage {
+  readonly sender: Actor;
+  readonly at: number | undefined;
+  readonly text: string;
+  readonly inThread: boolean;
+  readonly replies: number;
+}
+
+interface MessageSeat {
+  readonly agent: AgentSummary;
+  readonly agentName: string;
+  readonly directory: Directory;
+  readonly readerId: string | undefined;
+}
+
+const FOUND = {
+  READING: "reading",
+  ABSENT: "absent",
+} as const;
+
+type Found = FoundMessage | (typeof FOUND)[keyof typeof FOUND];
+
+function personSender(
+  seat: MessageSeat,
+  who: { readonly userId: string; readonly name: string },
+): Actor {
+  const { members, former } = seat.directory;
+
+  return personActor(who, members, seat.readerId, former);
+}
+
+function unnamedSender(name: string | undefined): Actor {
+  return {
+    kind: ACTOR_KIND.SOMEONE,
+    reason: SOMEONE_REASON.UNNAMED,
+    ...(name === undefined ? undefined : { name }),
+  };
+}
+
+function chatFound(message: ManagerChatLiveMessage, seat: MessageSeat): FoundMessage {
+  const sender =
+    message.authorKind === MANAGER_CHAT_AUTHOR.AGENT
+      ? agentActor(seat.agent, message.authorName)
+      : message.authorUserId === null
+        ? unnamedSender(message.authorName)
+        : personSender(seat, { userId: message.authorUserId, name: message.authorName });
+
+  return {
+    sender,
+    at: message.createdAt,
+    text: message.text,
+    inThread: message.threadRoot !== null && !message.broadcast,
+    replies: message.thread?.count ?? 0,
+  };
+}
+
+function transcriptSender(message: AgentTranscriptMessage, seat: MessageSeat): Actor {
+  if (message.role !== MESSAGE_ROLE.USER) return agentActor(seat.agent, seat.agentName);
+  const { members, former } = seat.directory;
+  const said = messageSender(message, seat.readerId, members, former);
+  const { sentBy } = message;
+
+  if (said !== undefined) return said;
+
+  return sentBy?.userId === undefined
+    ? unnamedSender(sentBy?.name)
+    : personSender(seat, { userId: sentBy.userId, name: sentBy.name });
+}
+
+function transcriptFound(message: AgentTranscriptMessage, seat: MessageSeat): FoundMessage {
+  return {
+    sender: transcriptSender(message, seat),
+    at: message.sentAt ?? message.finishedAt ?? message.startedAt,
+    text: message.role === MESSAGE_ROLE.USER ? sentMessageWords(message) : messageWords(message),
+    inThread: false,
+    replies: 0,
+  };
+}
+
+function foundIn<Value>(
+  read: HeldRead<Value>,
+  find: (value: Value) => FoundMessage | undefined,
+): Found {
+  if (read.standing === HELD_STANDING.NEVER) return FOUND.READING;
+  const value = heldValue(read);
+
+  return (value === undefined ? undefined : find(value)) ?? FOUND.ABSENT;
+}
+
+function useFoundMessage(agentId: string, messageId: string, seat: MessageSeat | undefined): Found {
+  const manager = seat?.agent.kind === AGENT_KIND.MANAGER;
+  const chat = useHeld(managerChatQuery(seat !== undefined && manager ? agentId : undefined));
+
+  const transcript = useHeld(
+    transcriptQuery(
+      seat !== undefined && !manager ? { kind: TRANSCRIPT_KIND.AGENT, agentId } : undefined,
+    ),
+  );
+
+  if (seat === undefined) return FOUND.ABSENT;
+
+  if (manager) {
+    return foundIn(chat, (held) => {
+      const message = held.messages.find(
+        (each) => each.id === messageId || each.inboxMessageId === messageId,
+      );
+
+      return message === undefined ? undefined : chatFound(message, seat);
+    });
+  }
+
+  return foundIn(transcript, (held) => {
+    const message = held.messages.find((each) => each.id === messageId);
+
+    return message === undefined ? undefined : transcriptFound(message, seat);
+  });
+}
+
+function MessageCard({
+  found,
+  agent,
+  agentName,
+}: {
+  found: FoundMessage;
+  agent: AgentSummary;
+  agentName: string;
+}): React.JSX.Element {
+  const now = useMinute();
+  const links = usePlainLinkNames();
+  const excerpt = namedPlainLinks(plainWords(found.text), links);
+  const lead = found.inThread ? MESSAGE_PLACE_WORDS.IN_THREAD : MESSAGE_PLACE_WORDS.IN;
+
+  return (
+    <HoverCard data-message-card="">
+      <ActorHead
+        actor={found.sender}
+        corner={found.at === undefined ? undefined : <Time at={found.at} now={now} hint={false} />}
+      />
+      {excerpt === "" ? null : (
+        <HoverCardNote>
+          <ReplayMask>{excerpt}</ReplayMask>
+        </HoverCardNote>
+      )}
+      <HoverCardRule />
+      <HoverCardRow
+        look={HOVER_CARD_ROW_LOOK.DETAIL}
+        glyph={<ActorGlyph actor={agentActor(agent, agentName)} />}
+        label={
+          <>
+            {lead} <ReplayMask>{agentName}</ReplayMask>
+          </>
+        }
+        end={found.replies === 0 ? undefined : countWords(found.replies, TERM.REPLY)}
+      />
+    </HoverCard>
+  );
+}
+
+export function MessageChipCard({
+  agentId,
+  messageId,
+  reading,
+  fallback,
+}: {
+  agentId: string;
+  messageId: string;
+  reading: ReactNode;
+  fallback: ReactNode;
+}): ReactNode {
+  const listed = useListedAgent(agentId);
+  const agent = agentOf(listed);
+  const directory = useMemberDirectory();
+  const me = useMentionedReader();
+  const agentName = useKnownNames().agents.get(agentId) ?? agent?.title ?? "";
+
+  const seat =
+    agent === undefined
+      ? undefined
+      : { agent, agentName, directory, readerId: directory.readerId ?? me };
+
+  const found = useFoundMessage(agentId, messageId, seat);
+
+  if (listed === UNLISTED.READING || found === FOUND.READING) return reading;
+
+  if (agent === undefined || found === FOUND.ABSENT) return fallback;
+
+  return <MessageCard found={found} agent={agent} agentName={agentName} />;
 }

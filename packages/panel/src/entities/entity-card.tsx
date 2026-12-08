@@ -12,6 +12,7 @@ import { AppCard } from "../actor-ref.js";
 import { tabCard } from "../desktop/tab-card.js";
 import {
   AutomationChipCard,
+  MessageChipCard,
   PageChipCard,
   PersonChipCard,
   SectionChipCard,
@@ -131,7 +132,14 @@ const ENTITY_CARD: EntityCards = {
   [ENTITY_KIND.PULL_REQUEST_THREAD]: OWN_CARD,
   [ENTITY_KIND.ISSUE]: OWN_CARD,
   [ENTITY_KIND.LINK]: OWN_CARD,
-  [ENTITY_KIND.MESSAGE]: OWN_CARD,
+  [ENTITY_KIND.MESSAGE]: (message, at) => (
+    <MessageChipCard
+      agentId={message.agentId}
+      messageId={message.messageId}
+      reading={reading(at)}
+      fallback={at.own}
+    />
+  ),
   [ENTITY_KIND.HOME]: OWN_CARD,
   [ENTITY_KIND.BOARD]: OWN_CARD,
   [ENTITY_KIND.INBOX]: OWN_CARD,
