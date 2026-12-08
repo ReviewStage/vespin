@@ -2050,11 +2050,12 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
       (agent: Agent, sessionId: string) => (failure: { readonly _tag: string }) =>
         Effect.gen(function* () {
           const words = keptFailureWords(failureWords(failure));
+          const turnFailure = isSandboxError(failure) ? TURN_FAILURE.SANDBOX : TURN_FAILURE.MODEL;
           yield* agentFailureSaid(
             `A ${HARNESS_SPEC[harness.harness].name} launch failed on a turn's delivery: ${words}`,
             failureKind(failure),
             !namedOutcome(failure),
-            TURN_FAILURE.MODEL,
+            turnFailure,
           );
           const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
 
@@ -2072,6 +2073,8 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
             agent.conversationId,
             yield* Clock.currentTimeMillis,
             detail,
+            undefined,
+            turnFailure,
           );
         }).pipe(
           Effect.catchCause((cause) =>
