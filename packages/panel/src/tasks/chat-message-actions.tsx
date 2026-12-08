@@ -148,11 +148,12 @@ export function useMessageActions({
       present(workItem),
     ].filter((group) => group.length > 0);
 
-  const moreGroups = [
-    present(copyItem, pin),
-    remind === undefined ? [] : messageRemindEntries(remind),
-    [...linkItems, ...present(readItem)],
-  ].filter((group) => group.length > 0);
+  const moreGroups = () =>
+    [
+      present(copyItem, pin),
+      remind === undefined ? [] : messageRemindEntries(remind),
+      [...linkItems, ...present(readItem)],
+    ].filter((group) => group.length > 0);
 
   const offered =
     leading.some((group) => group.length > 0) ||
@@ -160,7 +161,12 @@ export function useMessageActions({
     removeDue !== undefined ||
     workItem !== undefined;
 
-  const moreOffered = moreGroups.length > 0;
+  const moreOffered =
+    copyItem !== undefined ||
+    pin !== undefined ||
+    remind !== undefined ||
+    linkItems.length > 0 ||
+    readItem !== undefined;
 
   const barItems = (
     [
@@ -196,7 +202,7 @@ export function useMessageActions({
           <ActionMenu
             label={moreLabel(ACTION_WORDS.THING)}
             menu={more.drawn}
-            groups={moreGroups}
+            groups={moreGroups()}
             replayUnmasked
             onClose={more.close}
           />
