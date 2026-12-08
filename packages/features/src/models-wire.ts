@@ -173,3 +173,73 @@ export function agentFallbackChoice(
     ? openai
     : AGENT_DEFAULT_CHOICE;
 }
+
+const FAMILY_SEPARATOR = "-";
+const VERSION_WORD = /\d/;
+const PROVIDER_SEPARATOR = "/";
+
+type SuccessorModel = Pick<CatalogModel, "id" | "provider" | "efforts">;
+
+function familyOf(catalogId: string): string {
+  const id = standardModelIdOf(catalogId);
+  const name = id.slice(id.indexOf(PROVIDER_SEPARATOR) + 1);
+
+  return name
+    .split(FAMILY_SEPARATOR)
+    .slice(1)
+    .filter((word) => !VERSION_WORD.test(word))
+    .join(FAMILY_SEPARATOR);
+}
+
+function successorOf<Model extends SuccessorModel>(
+  models: readonly Model[],
+  provider: ModelProvider,
+  family: string,
+): Model | undefined {
+  const standard = models.filter(
+    (model) => model.provider === provider && modelSpeedOf(model.id) === MODEL_SPEED.STANDARD,
+  );
+
+  const fallback = AGENT_FALLBACK_CHOICE[provider].model;
+  const kin = family === "" ? undefined : standard.find((model) => familyOf(model.id) === family);
+
+  return kin ?? standard.find((model) => model.id === fallback);
+}
+
+export function successorChoiceOf(
+  models: readonly SuccessorModel[],
+  provider: ModelProvider,
+  choice: ModelChoice,
+): ModelChoice | undefined {
+  const successor = successorOf(models, provider, familyOf(choice.model));
+
+  if (successor === undefined) return undefined;
+  const speed = modelSpeedOf(choice.model);
+
+  const model =
+    models.find(
+      (listed) =>
+        standardModelIdOf(listed.id) === successor.id && modelSpeedOf(listed.id) === speed,
+    ) ?? successor;
+
+  const fallbackEffort = AGENT_FALLBACK_CHOICE[provider].effort;
+
+  const effort = model.efforts.includes(choice.effort)
+    ? choice.effort
+    : model.efforts.includes(fallbackEffort)
+      ? fallbackEffort
+      : (model.efforts.at(-1) ?? choice.effort);
+
+  return { ...choice, model: model.id, effort };
+}
+
+export function defaultChoiceIn(
+  models: readonly SuccessorModel[],
+  stored: ModelChoice,
+): ModelChoice {
+  if (models.some((model) => model.id === stored.model)) return stored;
+  const prefix = stored.model.slice(0, Math.max(0, stored.model.indexOf(PROVIDER_SEPARATOR)));
+  const provider = Object.values(MODEL_PROVIDER).find((each) => each === prefix);
+
+  return provider === undefined ? stored : (successorChoiceOf(models, provider, stored) ?? stored);
+}

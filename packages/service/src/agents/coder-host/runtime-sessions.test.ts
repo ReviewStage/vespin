@@ -27,6 +27,7 @@ import {
   AGENT_MACHINE,
   AGENT_PAYER,
   type AgentPayer,
+  type AgentRunsOnRequest,
   LOCAL_AGENT_REFUSAL,
 } from "@repo/features/agent-wire";
 import { AUTOMATION_FIRING } from "@repo/features/automation-wire";
@@ -1055,7 +1056,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
     );
 
     it.effect(
-      "a Start of a model its payer cannot run, an Ultrafast version on a ChatGPT plan, is refused naming the model before any agent is made, and one naming a retired model runs on its family's current one",
+      "a Start of a model its payer cannot run, an Ultrafast version on a ChatGPT plan or a Mac's own Codex sign-in, is refused naming the model before any agent is made, and one naming a retired model runs on its family's current one",
       () =>
         Effect.gen(function* () {
           const { owner, workspaceId } = yield* openStarter(false, "signed_in");
@@ -1068,12 +1069,26 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
             native,
           );
 
-          const start = (model: string) =>
+          const unpaid = yield* openStarter(false);
+          const studio = randomUUID();
+
+          yield* registerDevice(unpaid.owner, {
+            id: studio,
+            name: "Studio",
+            ...HOST_LAYOUT,
+            codexExecutable: "/Users/fixture/codex",
+          });
+
+          const start = (model: string, runsOn?: AgentRunsOnRequest) =>
             Effect.gen(function* () {
-              const ask = yield* startIn(owner, workspaceId, model);
+              const starter = runsOn === undefined ? { owner, workspaceId } : unpaid;
+              const made = yield* startIn(starter.owner, starter.workspaceId, model);
+              const ask = { ...made, runsOn };
 
               const started = yield* Effect.result(
-                startAgent(routedSessions(owner), owner, ask).pipe(Effect.provide(layers)),
+                startAgent(routedSessions(starter.owner), starter.owner, ask).pipe(
+                  Effect.provide(layers),
+                ),
               );
 
               return { ask, started };
@@ -1085,6 +1100,15 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
           assert.ok(refused instanceof ModelChoiceRefused);
           assert.equal(refused.unrunnable?.id, "openai/gpt-6.2-sol-ultrafast");
           assert.ok(Option.isNone(yield* readAgentByKey(owner, ultrafast.ask.idempotencyKey)));
+
+          const onMac = yield* start("openai/gpt-6.2-sol-ultrafast", {
+            machine: AGENT_MACHINE.DEVICE,
+            deviceId: studio,
+          });
+
+          assert.ok(Result.isFailure(onMac.started));
+          assert.ok(onMac.started.failure instanceof ModelChoiceRefused);
+          assert.ok(Option.isNone(yield* readAgentByKey(unpaid.owner, onMac.ask.idempotencyKey)));
 
           const retired = yield* start("openai/gpt-6.1-sol-fast");
           assert.ok(Result.isSuccess(retired.started), JSON.stringify(retired.started));

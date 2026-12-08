@@ -1,6 +1,5 @@
 import { CONTEXT_WINDOW } from "@repo/features/agent-wire";
 import {
-  AGENT_FALLBACK_CHOICE,
   type CatalogModel,
   MODEL_PROVIDER,
   MODEL_SPEED,
@@ -9,6 +8,7 @@ import {
   type ModelSpeed,
   modelSpeedOf,
   standardModelIdOf,
+  successorChoiceOf,
 } from "@repo/features/models-wire";
 import {
   FAST_ACCESS,
@@ -22,9 +22,6 @@ const CATALOG_ID_SEPARATOR = "/";
 
 const CATALOG_VERSION_POINT = ".";
 const ANTHROPIC_VERSION_POINT = "-";
-
-const FAMILY_SEPARATOR = "-";
-const VERSION_WORD = /\d/;
 
 const isModelProvider = Schema.is(Schema.Literals(Object.values(MODEL_PROVIDER)));
 
@@ -89,31 +86,6 @@ function splitCatalogId(
 
 function providerOf(name: string): ModelProvider | undefined {
   return isModelProvider(name) ? name : undefined;
-}
-
-function familyOf(catalogId: string): string {
-  const name = splitCatalogId(standardModelIdOf(catalogId))?.name ?? "";
-
-  return name
-    .split(FAMILY_SEPARATOR)
-    .slice(1)
-    .filter((word) => !VERSION_WORD.test(word))
-    .join(FAMILY_SEPARATOR);
-}
-
-function successorOf(
-  catalog: readonly OfferedModel[],
-  provider: ModelProvider,
-  family: string,
-): OfferedModel | undefined {
-  const standard = catalog.filter(
-    (model) => model.provider === provider && modelSpeedOf(model.id) === MODEL_SPEED.STANDARD,
-  );
-
-  const fallback = AGENT_FALLBACK_CHOICE[provider].model;
-  const kin = family === "" ? undefined : standard.find((model) => familyOf(model.id) === family);
-
-  return kin ?? standard.find((model) => model.id === fallback);
 }
 
 export function tokensCostUsd(pricing: ModelPricing, tokens: PricedTokens): number {
@@ -181,25 +153,7 @@ export function currentChoiceOf(
     return choice;
   }
 
-  const successor = successorOf(catalog, named.provider, familyOf(choice.model));
-
-  if (successor === undefined) return choice;
-
-  const model =
-    catalog.find(
-      (offered) =>
-        standardModelIdOf(offered.id) === successor.id && modelSpeedOf(offered.id) === named.speed,
-    ) ?? successor;
-
-  const fallbackEffort = AGENT_FALLBACK_CHOICE[named.provider].effort;
-
-  const effort = model.efforts.includes(choice.effort)
-    ? choice.effort
-    : model.efforts.includes(fallbackEffort)
-      ? fallbackEffort
-      : (model.efforts.at(-1) ?? choice.effort);
-
-  return { ...choice, model: model.id, effort };
+  return successorChoiceOf(catalog, named.provider, choice) ?? choice;
 }
 
 export function validateModelChoice(
@@ -237,6 +191,25 @@ export function choiceRefusedFor(
   return unrunnable === undefined
     ? new ModelChoiceRefused({ reason, offered })
     : new ModelChoiceRefused({ reason: MODEL_CHOICE_REFUSAL.UNRUNNABLE, offered, unrunnable });
+}
+
+export function signInRefusalOf(
+  listed: readonly OfferedModel[],
+  model: string,
+  plan: ProviderKeyKind | undefined,
+): ModelChoiceRefused | undefined {
+  const runsOnSignIn = (each: OfferedModel) =>
+    plan === undefined || each.credentials === undefined || each.credentials.includes(plan);
+
+  const asked = listed.find((each) => each.id === model);
+
+  if (asked === undefined || runsOnSignIn(asked)) return undefined;
+
+  return new ModelChoiceRefused({
+    reason: MODEL_CHOICE_REFUSAL.UNRUNNABLE,
+    offered: listed.filter(runsOnSignIn),
+    unrunnable: asked,
+  });
 }
 
 export function providerModelOf(catalogId: string): ProviderModel | undefined {

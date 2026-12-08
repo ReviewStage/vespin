@@ -67,8 +67,8 @@ import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
 import { MESSAGE_AUTHOR, TURN_STATUS } from "../../core.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
-import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { BlobStore } from "../../storage/blob-store.js";
+import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import {
   connectWorkspaceGitHub,
   GITHUB_APP_WITH_TOKENS,

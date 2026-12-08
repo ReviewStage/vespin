@@ -1641,6 +1641,16 @@ export function choiceRefusal(
   return `${lead}: ${refused}. ${offeredChoicesWords(offered)}`;
 }
 
+export function modelChoiceRefusalWords(
+  choice: ModelChoice | undefined,
+  refused: Pick<ModelChoiceRefused, "offered" | "unrunnable">,
+  lead?: string,
+): string {
+  return refused.unrunnable === undefined
+    ? choiceRefusal(choice, refused.offered, lead)
+    : unrunnableRefusal(refused.unrunnable, refused.offered, lead);
+}
+
 function ownChoiceRefusal(choice: ModelChoice, offered: readonly OfferedModel[]): string {
   return (
     `Not started: your own model, ${choice.model} at effort ${choice.effort}, which a start ` +
@@ -1664,13 +1674,17 @@ function credentialWords(provider: ModelProvider, kind: ProviderKeyKind): string
   return `${VOWEL_LEAD.test(keyName) ? "an" : "a"} ${keyName}`;
 }
 
-function unrunnableRefusal(model: OfferedModel, offered: readonly OfferedModel[]): string {
+function unrunnableRefusal(
+  model: OfferedModel,
+  offered: readonly OfferedModel[],
+  lead = "Not started",
+): string {
   const runs = (model.credentials ?? [])
     .map((kind) => credentialWords(model.provider, kind))
     .join(" or ");
 
   return (
-    `Not started: ${model.name} runs only on ${runs}, which is not what pays for your ` +
+    `${lead}: ${model.name} runs only on ${runs}, which is not what pays for your ` +
     `${harnessNameOf(model.provider)} agents. ${offeredChoicesWords(offered)}`
   );
 }
@@ -3350,7 +3364,11 @@ const modelsListed = (userId: string, route: NativeRoute | undefined) =>
     if (Result.isFailure(read)) return agentToolRejected(LIST_MODELS_REFUSAL.UNAVAILABLE);
     const { choices, payers } = read.success;
     const { offered, defaultChoice } = choices;
-    const macs = pickableMacs(yield* macOffers(userId));
+    const now = yield* Clock.currentTimeMillis;
+
+    const macs = pickableMacs(yield* macOffers(userId)).filter(
+      (mac) => mac.setup === undefined && (mac.seenAt ?? 0) >= now - MAC_PRESENCE.FRESH_MS,
+    );
 
     const runnable = offered.filter(
       (model) =>

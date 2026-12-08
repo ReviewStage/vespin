@@ -60,10 +60,12 @@ import {
 } from "@repo/features/agent-wire";
 import { descriptionMarkdown } from "@repo/features/description-markdown";
 import type { GitHubAccess } from "@repo/features/github-repositories-wire";
+import { HARNESS_SPEC } from "@repo/features/harness-spec";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { automationRun } from "@repo/features/model-label";
 import {
   agentFallbackChoice,
+  defaultChoiceIn,
   MODEL_PROVIDER,
   type ModelChoice,
   type ModelProvider,
@@ -112,6 +114,7 @@ import {
   type OfferedModel,
   offeredToAccount,
   providerModelOf,
+  signInRefusalOf,
   validateModelChoice,
 } from "../../providers/model-catalog.js";
 import { mentionedServers } from "../mentioned-context.js";
@@ -279,7 +282,9 @@ const modelChoicesRead = /* @__PURE__ */ Effect.fnUntraced(function* (
     choices: {
       offered,
       defaultChoice:
-        stored === undefined ? agentFallbackChoice(offered) : currentChoiceOf(listed, stored),
+        stored === undefined
+          ? agentFallbackChoice(offered)
+          : defaultChoiceIn(offered, currentChoiceOf(listed, stored)),
     },
     listed,
     complete: cursorRead || !cursor,
@@ -927,6 +932,13 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
     runtime.runtime,
     landing.repository !== null,
   );
+
+  if (placed.machine === AGENT_MACHINE.DEVICE) {
+    const listed = yield* (yield* ModelCatalog).read;
+    const refused = signInRefusalOf(listed, choice.model, HARNESS_SPEC[runtime.runtime].plan);
+
+    if (refused !== undefined) return yield* Effect.fail(refused);
+  }
 
   if (placed.machine === AGENT_MACHINE.VERCEL) yield* cloudStartGate(userId, landing.workspaceId);
 

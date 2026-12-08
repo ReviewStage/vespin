@@ -73,7 +73,7 @@ import {
   callerAgent,
   callerUserId,
   callerWorkspace,
-  choiceRefusal,
+  modelChoiceRefusalWords,
   orStoreRefusal,
 } from "./agent-tools.js";
 import { calledId } from "./called-id.js";
@@ -755,7 +755,7 @@ const choiceRefused = (
     : acceptedAgentChoice(userId, choice).pipe(
         Effect.as(undefined),
         Effect.catchTag("ModelChoiceRefused", (refused) =>
-          Effect.succeed(choiceRefusal(choice, refused.offered, lead)),
+          Effect.succeed(modelChoiceRefusalWords(choice, refused, lead)),
         ),
         Effect.catch((refusal) => Effect.succeed(refusalWords(refusal))),
       );

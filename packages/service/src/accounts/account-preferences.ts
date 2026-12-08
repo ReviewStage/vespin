@@ -75,20 +75,11 @@ const readModelChoice = readEither(ModelChoiceSchema);
 const snapshotAgent = (
   userId: string,
   row: AccountPreferencesRow | undefined,
-): Effect.Effect<ModelChoice, never, DatabaseServices | ModelCatalog> => {
-  const stored = row?.agent;
-
-  return stored === undefined
-    ? accountModelChoices(userId).pipe(
-        Effect.map((choices) => choices.defaultChoice),
-        Effect.catch(() => Effect.succeed(AGENT_DEFAULT_CHOICE)),
-      )
-    : Effect.gen(function* () {
-        const read = yield* (yield* ModelCatalog).read;
-
-        return currentChoiceOf(read, stored);
-      });
-};
+): Effect.Effect<ModelChoice, never, DatabaseServices | ModelCatalog> =>
+  accountModelChoices(userId).pipe(
+    Effect.map((choices) => choices.defaultChoice),
+    Effect.catch(() => Effect.succeed(row?.agent ?? AGENT_DEFAULT_CHOICE)),
+  );
 
 function snapshotAnswer(
   row: AccountPreferencesRow | undefined,
@@ -128,14 +119,9 @@ const acceptedAgentChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const cursorModels = cursor ? yield* (yield* CursorModelCatalog).forAccount(userId) : [];
 
-  const offered = yield* hostedStoreOrUnavailable(
-    markedRunnable(
-      userId,
-      withCursorModels(offeredToAccount(catalog, fastOffer), cursor, cursorModels),
-    ),
-  );
-
-  const validated = validateModelChoice(offered, read.success);
+  const listed = withCursorModels(offeredToAccount(catalog, fastOffer), cursor, cursorModels);
+  const offered = yield* hostedStoreOrUnavailable(markedRunnable(userId, listed));
+  const validated = validateModelChoice(offered, currentChoiceOf(listed, read.success));
 
   if (Result.isFailure(validated)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   const accepted = validated.success;
