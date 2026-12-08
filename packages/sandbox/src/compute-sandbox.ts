@@ -326,6 +326,12 @@ function uploadBatches(files: readonly SandboxFile[]): readonly (readonly Sandbo
   return batches;
 }
 
+interface Standing {
+  readonly instance: ProviderInstance;
+  readonly info: InstanceInfo;
+  readonly status: SandboxStatus;
+}
+
 export interface ComputeSandboxConfig {
   readonly name?: string;
   readonly vcpus: number;
@@ -370,7 +376,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
         found === null ? Effect.fail(gone(call, "no such sandbox")) : Effect.succeed(found),
     );
 
-  const standing = (call: SandboxCall, name: string) =>
+  const standing = (call: SandboxCall, name: string): Effect.Effect<Standing, Refused> =>
     Effect.flatMap(instanceOf(call, name), (instance) =>
       Effect.map(
         called(call, () => instance.getInfo()),
@@ -495,41 +501,52 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
         : called(SANDBOX_CALL.PAUSE, () => instance.pause?.() ?? Promise.reject()),
     );
 
-  const gotOrCreated = (ask: SandboxGetOrCreate) =>
+  const found = (call: SandboxCall, name: string) =>
+    standing(call, name).pipe(
+      Effect.map(Option.some),
+      Effect.catchIf(isGone, () => Effect.succeed(Option.none())),
+    );
+
+  const upOf = ({ instance, info, status }: Standing) =>
     Effect.gen(function* () {
-      const found =
-        ask.id === undefined
-          ? Option.none()
-          : yield* standing(SANDBOX_CALL.GET_OR_CREATE, ask.id).pipe(
+      if (status === SANDBOX_STATUS.RUNNING) {
+        yield* extended(SANDBOX_CALL.GET_OR_CREATE, instance, info, {});
+        yield* staleSecretsSwept(instance);
+
+        return Option.some(openedOf(instance, info));
+      }
+
+      const resumed =
+        putAway === PUT_AWAY.PAUSE && instance.resume !== undefined && info.status !== "error"
+          ? yield* resumedOf(instance).pipe(
               Effect.map(Option.some),
               Effect.catchIf(isGone, () => Effect.succeed(Option.none())),
-            );
+            )
+          : Option.none();
 
-      if (Option.isSome(found)) {
-        const { instance, info, status } = found.value;
+      if (Option.isSome(resumed)) yield* staleSecretsSwept(instance);
 
-        if (status === SANDBOX_STATUS.RUNNING) {
-          yield* extended(SANDBOX_CALL.GET_OR_CREATE, instance, info, {});
-          yield* staleSecretsSwept(instance);
+      return resumed;
+    });
 
-          return { sandbox: openedOf(instance, info), created: false };
-        }
+  const resumedById = (name: string) =>
+    Effect.gen(function* () {
+      const stands = yield* found(SANDBOX_CALL.RESUME, name);
 
-        const resumed =
-          putAway === PUT_AWAY.PAUSE && instance.resume !== undefined && info.status !== "error"
-            ? yield* resumedOf(instance).pipe(
-                Effect.map(Option.some),
-                Effect.catchIf(isGone, () => Effect.succeed(Option.none())),
-              )
-            : Option.none();
+      return Option.isSome(stands) ? Option.getOrUndefined(yield* upOf(stands.value)) : undefined;
+    });
 
-        if (Option.isSome(resumed)) {
-          yield* staleSecretsSwept(instance);
+  const gotOrCreated = (ask: SandboxGetOrCreate) =>
+    Effect.gen(function* () {
+      const stands =
+        ask.id === undefined ? Option.none() : yield* found(SANDBOX_CALL.GET_OR_CREATE, ask.id);
 
-          return { sandbox: resumed.value, created: false };
-        }
+      if (Option.isSome(stands)) {
+        const up = yield* upOf(stands.value);
 
-        yield* deleted(instance.instanceId);
+        if (Option.isSome(up)) return { sandbox: up.value, created: false };
+
+        yield* deleted(stands.value.instance.instanceId);
       }
 
       return { sandbox: yield* created(SANDBOX_CALL.GET_OR_CREATE, ask), created: true };
@@ -725,6 +742,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       ),
     create: (ask) => neutral(created(SANDBOX_CALL.CREATE, ask)),
     getOrCreate: (ask) => neutral(gotOrCreated(ask)),
+    resume: (name) => neutral(resumedById(name)),
     delete: (name) => neutral(deleted(name)),
     pause: (target) => neutral(paused(target)),
     route: (target, port) =>

@@ -19,6 +19,7 @@ import {
   SANDBOX_STATUS,
   SandboxRegistry,
   type SandboxService,
+  SandboxUnavailable,
 } from "@repo/sandbox";
 import {
   MEMORY_CALL,
@@ -40,7 +41,7 @@ import {
   reopenedOf,
   settledSandboxName,
 } from "./agent-sandbox-open.js";
-import { AgentImage } from "./coder-host/agent-image.js";
+import { AgentImage, type AgentImageService } from "./coder-host/agent-image.js";
 
 const PRODUCTION = memorySandbox().service;
 
@@ -74,7 +75,17 @@ const forkedFrom = (sourceId: string, snapshot: string) =>
     return fork;
   });
 
-const reopened = (sandboxes: MemorySandbox, sessionId: string) =>
+const NO_BASE_IMAGE: AgentImageService = {
+  ...fixtureAgentImage(),
+  fromBase: () => () =>
+    Effect.fail(new SandboxUnavailable({ retryable: false, detail: "no base image" })),
+};
+
+const reopened = (
+  sandboxes: MemorySandbox,
+  sessionId: string,
+  image: AgentImageService = fixtureAgentImage(),
+) =>
   Effect.gen(function* () {
     const standing = yield* agentSandboxOf(sandboxes.service, sessionId);
     assert.ok(standing !== undefined);
@@ -84,7 +95,7 @@ const reopened = (sandboxes: MemorySandbox, sessionId: string) =>
     return sandbox;
   }).pipe(
     Effect.provideService(SandboxRegistry, sandboxes.registry),
-    Effect.provideService(AgentImage, fixtureAgentImage()),
+    Effect.provideService(AgentImage, image),
   );
 
 const run = promisify(execFile);
@@ -296,7 +307,7 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
       putAway: PUT_AWAY.PAUSE,
     },
   ])(
-    "on $name is paused with its record kept, and opens again as the same sandbox resumed",
+    "on $name is paused with its record kept, and opens again as the same sandbox resumed before any base image is asked for",
     (row) =>
       Effect.gen(function* () {
         const { sessionId, name } = yield* openRecordedSandbox;
@@ -316,7 +327,7 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
           { status: SANDBOX_STATUS.STOPPED, name, savedAs: undefined },
         );
 
-        const resumed = yield* reopened(sandboxes, sessionId);
+        const resumed = yield* reopened(sandboxes, sessionId, NO_BASE_IMAGE);
 
         assert.equal(resumed.name, name);
         assert.deepEqual(sandboxes.state.deleted, []);

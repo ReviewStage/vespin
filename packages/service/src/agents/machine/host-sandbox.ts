@@ -862,6 +862,15 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
       return { sandbox: openedOf(row), created: true } satisfies SandboxGotOrCreated;
     });
 
+  const resumed = (name: string) =>
+    Effect.gen(function* () {
+      const standingRow = yield* found(SANDBOX_CALL.RESUME, name);
+
+      if (Option.isNone(standingRow)) return undefined;
+
+      return Option.getOrUndefined(yield* standingOpened(SANDBOX_CALL.RESUME, standingRow.value));
+    });
+
   const ran = (
     target: SandboxTarget,
     ask: {
@@ -982,6 +991,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
     ownDriveStands: (name) => Effect.map(found(SANDBOX_CALL.GET, name), Option.isSome),
     create: (ask) => Effect.map(created(SANDBOX_CALL.CREATE, ask), openedOf),
     getOrCreate: (ask) => openedOrCreated(ask),
+    resume: (name) => resumed(name),
     delete: (name) => deleted(SANDBOX_CALL.DELETE, name),
     deleteDrive: (name) => deleted(SANDBOX_CALL.DELETE, name),
     pause: (target) => stopped(SANDBOX_CALL.PAUSE, target),
