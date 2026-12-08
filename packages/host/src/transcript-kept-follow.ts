@@ -1,4 +1,4 @@
-import { applyMessagesPage } from "@repo/features/agent-wire";
+import { applyMessagesPage, movedLater } from "@repo/features/agent-wire";
 import { Effect, type Scope, Stream, SubscriptionRef } from "effect";
 import type { AppTranscript } from "./app-state.js";
 import { withNewestPage } from "./kept-log.js";
@@ -33,6 +33,7 @@ function keptLaid(held: HeldTranscript, kept: KeptTranscript): Effect.Effect<voi
     apply: applyMessagesPage,
     dropsNewer: true,
     drawsGaps: false,
+    moved: movedLater,
   });
 
   return held.answered({
