@@ -3653,6 +3653,62 @@ it.layer(getTestDB())("the task family's reads in delta mode", (it) => {
   );
 
   it.effect(
+    "a reader past its sync id is answered whole, without a teammate's task or its agent, once the teammate restricts the task",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const shared = yield* startTask(dana, { name: "Teammate invitations" });
+        yield* joinWorkspace(shared.workspaceId, eli);
+
+        const restricted = yield* createTask(eli, {
+          name: "Payroll",
+          organizationId: shared.workspaceId,
+        });
+
+        const agentId = yield* openTaskAgent(eli, shared.workspaceId, restricted.id);
+        const path = `/api/live/person-page?workspaceId=${shared.workspaceId}&personId=${eli}`;
+        const list = yield* askTasks(dana, "");
+        const page = yield* askParts(PERSON_PAGE_READ, dana, path, "");
+
+        const seen = (
+          tasks: SealedLiveQueryWire | undefined,
+          agents: SealedLiveQueryWire | undefined,
+        ) => [
+          tasks?.sync?.past,
+          keysOf(tasks, "id").includes(restricted.id),
+          keysOf(agents, "id").includes(agentId),
+        ];
+
+        assert.deepEqual(
+          [seen(list.tasks, list.agents), seen(page.tasks, page.agents)],
+          [
+            [undefined, true, true],
+            [undefined, true, true],
+          ],
+        );
+
+        const db = yield* Database;
+
+        yield* db
+          .update(task)
+          .set({ githubAccess: GITHUB_ACCESS.TOKEN })
+          .where(eq(task.id, restricted.id));
+
+        const movedList = yield* askTasks(dana, pastOf(list.tasks));
+        const movedPage = yield* askParts(PERSON_PAGE_READ, dana, path, pastOf(page.tasks));
+
+        assert.deepEqual(
+          [seen(movedList.tasks, movedList.agents), seen(movedPage.tasks, movedPage.agents)],
+          [
+            [undefined, false, false],
+            [undefined, false, false],
+          ],
+        );
+      }),
+  );
+
+  it.effect(
     "a person's page past its sync id answers their counts lowered once a task of theirs is deleted",
     () =>
       Effect.gen(function* () {
