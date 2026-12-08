@@ -868,7 +868,7 @@ export function waitsOnReaderNow(
   readerId: string | undefined,
   now: number,
 ): boolean {
-  return needsReader(item, readerId) && !remindsLater(item, now);
+  return needsReader(item, readerId) && !inboxItemPutOff(item, now);
 }
 
 export interface InboxWaiting {
@@ -1061,7 +1061,7 @@ export function nodOnOpen(
 }
 
 export function settledOnRead(item: InboxRow, readerId: string | undefined, now: number): boolean {
-  return acknowledgedOnOpen(item, readerId) && !remindsLater(item, now);
+  return acknowledgedOnOpen(item, readerId) && !inboxItemPutOff(item, now);
 }
 
 export function needsYou(
@@ -1235,8 +1235,11 @@ export function hasReminder(item: InboxFields): boolean {
   return item.remindAt !== undefined;
 }
 
-function remindsLater(item: Pick<InboxItem, "remindAt">, now: number): boolean {
-  return item.remindAt !== undefined && item.remindAt > now;
+export function inboxItemPutOff(
+  item: Pick<InboxItem, "remindAt" | "setAside">,
+  now: number,
+): boolean {
+  return item.setAside === true || (item.remindAt !== undefined && item.remindAt > now);
 }
 
 export function inboxItemAtNow<Item extends InboxFields>(item: Item, now: number): Item {
@@ -1269,16 +1272,20 @@ export function isDone(item: InboxFields): boolean {
   return item.status !== INBOX_STATUS.OPEN && (!isUnread(item) || closedQuietly(item));
 }
 
+function heldForLater(item: InboxFields): boolean {
+  return hasReminder(item) || item.setAside === true;
+}
+
 function showsItem(show: InboxShow, item: InboxRow, readerId: string | undefined): boolean {
   switch (show) {
     case INBOX_SHOW.NEEDS_ME:
-      return threadNeedsReader(item, readerId) && !hasReminder(item);
+      return threadNeedsReader(item, readerId) && !heldForLater(item);
     case INBOX_SHOW.OPEN:
-      return !isDone(item) && !inboxAgentsTurn(item) && !hasReminder(item);
+      return !isDone(item) && !inboxAgentsTurn(item) && !heldForLater(item);
     case INBOX_SHOW.ALL:
-      return !hasReminder(item);
+      return !heldForLater(item);
     case INBOX_SHOW.REMINDERS:
-      return hasReminder(item);
+      return heldForLater(item);
   }
 }
 

@@ -15,6 +15,8 @@ import {
   feedEntryTitle,
   feedFresh,
   feedLay,
+  inboxFeedEntries,
+  managerThreadReason,
 } from "./inbox-feed-model.js";
 import {
   INBOX_ASK,
@@ -216,6 +218,24 @@ test.each([
   },
 );
 
+test("an open ask the reader set aside stands out of Needs you until they take it back, a due reminder on the thread included", () => {
+  const { item: asked } = taskThread([ASK_MESSAGE, message("1", 10, false)]);
+  const item = { ...asked, waitsOn: { userId: READER, name: "Reader" } };
+
+  const needOf = (row: InboxRow) =>
+    inboxFeedEntries({
+      groups: [{ holder: undefined, items: [row] }],
+      threads: [],
+      agents: [],
+      readerId: READER,
+      now: 100,
+    })[0]?.need;
+
+  assert.equal(needOf(item), FEED_NEED.ASK);
+  assert.equal(needOf({ ...item, setAside: true }), undefined);
+  assert.equal(needOf({ ...item, setAside: true, remindAt: 50 }), undefined, "a due reminder too");
+});
+
 function managerThread(
   asks: readonly FeedTaskThread<undefined, InboxRow>[],
   doneThrough: number | null = null,
@@ -265,6 +285,16 @@ function managerThread(
     dueAsks: [],
   };
 }
+
+test("a Manager thread set aside on one ask still needs the reader for another open ask", () => {
+  const { item: asked } = taskThread([ASK_MESSAGE, message("1", 10, false)]);
+  const other = { ...asked, id: "other", waitsOn: { userId: READER, name: "Reader" } };
+  const setAside = { ...other, id: asked.id, setAside: true };
+  const thread = { ...managerThread([]).thread, setAside: true };
+
+  assert.equal(managerThreadReason(thread, [setAside, other], READER, 100)?.needsReader, true);
+  assert.notEqual(managerThreadReason(thread, [setAside], READER, 100)?.needsReader, true);
+});
 
 test("a Manager's card whose asks were answered and resolved reads as answered, whichever came first", () => {
   const resolved = taskThread([message("1", 10, false)], { status: INBOX_STATUS.CLOSED });

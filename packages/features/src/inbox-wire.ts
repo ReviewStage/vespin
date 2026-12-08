@@ -984,6 +984,7 @@ export const inboxItemSchema = EffectSchema.Struct({
   readThrough: EffectSchema.optionalKey(countedNumber),
   remindAt: EffectSchema.optionalKey(countedNumber),
   remindMessageId: EffectSchema.optionalKey(EffectSchema.String),
+  setAside: EffectSchema.optionalKey(EffectSchema.Boolean),
   snoozedUntil: EffectSchema.optionalKey(countedNumber),
 });
 
