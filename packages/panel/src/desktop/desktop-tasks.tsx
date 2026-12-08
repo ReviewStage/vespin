@@ -725,10 +725,11 @@ function DescriptionDocument({
   const descriptionEdit = useDescriptionEdit(opened?.id);
   const retryDescription = useDescriptionRetry(tasks.activeTaskId);
 
-  const renameDoor = useSteadyDoor((name: string): Promise<boolean> =>
-    taskId === undefined
-      ? Promise.resolve(true)
-      : renaming.mutateAsync(TASK_RENAME_TERMS.ask(taskId, name)).catch(() => false),
+  const renameDoor = useSteadyDoor(
+    (name: string): Promise<boolean> =>
+      taskId === undefined
+        ? Promise.resolve(true)
+        : renaming.mutateAsync(TASK_RENAME_TERMS.ask(taskId, name)).catch(() => false),
   );
 
   const titleRename = useMemo<TitleRename>(() => ({ asked: rename.asked }), [rename.asked]);

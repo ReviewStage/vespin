@@ -609,6 +609,7 @@ const PLACES_DRAWN_ON_DEMAND: ReadonlyMap<AnyRoute, PlaceOnDemand> = new Map<
   PlaceOnDemand
 >([
   [agentRoute, PLACE_ON_DEMAND.PAGE],
+  [taskIndexRoute, PLACE_ON_DEMAND.TAB],
   [taskAgentRoute, PLACE_ON_DEMAND.TAB],
   [inboxRoute, PLACE_ON_DEMAND.CHAT],
 ]);
