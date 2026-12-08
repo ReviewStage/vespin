@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { DatabaseSync } from "node:sqlite";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
@@ -49,6 +50,7 @@ import { DESCRIPTION_DRAFT } from "./description-drafts.js";
 import type { HeldKeptStore } from "./held-kept.js";
 import {
   DESKTOP_COLLECTIONS_BUDGET_BYTES,
+  type KeptSqliteStore,
   keptCollectionsOver,
   keptSqliteStore,
   type SqlitePrimitives,
@@ -99,18 +101,45 @@ const SYNCED_PLATFORM = Layer.mergeAll(
 
 const WHOLE_KIND_READ = /^SELECT key, value, metadata, row_version FROM "[^"]+"\s*$/;
 
-let wholeKindReads: Promise<void> = Promise.resolve();
+interface RestoreGate {
+  readonly arrive: () => void;
+  readonly released: Promise<void>;
+}
 
-const heldWhole = (primitives: SqlitePrimitives): SqlitePrimitives => ({
+let restoreGate: RestoreGate | undefined;
+
+const filteredLoad = new AsyncLocalStorage<true>();
+
+const heldRestores = (primitives: SqlitePrimitives): SqlitePrimitives => ({
   ...primitives,
   all: async (sql, params) => {
-    if (WHOLE_KIND_READ.test(sql.trim())) await wholeKindReads;
+    const gate = restoreGate;
+
+    if (
+      gate !== undefined &&
+      filteredLoad.getStore() === undefined &&
+      WHOLE_KIND_READ.test(sql.trim())
+    ) {
+      gate.arrive();
+      await gate.released;
+    }
 
     return primitives.all(sql, params);
   },
 });
 
-const WHOLE_HELD_PLATFORM = Layer.mergeAll(
+const filteredLoadsMarked = (store: KeptSqliteStore): KeptSqliteStore => {
+  const { adapter } = store;
+  const load = adapter.loadSubset.bind(adapter);
+
+  vi.spyOn(adapter, "loadSubset").mockImplementation((target, options, ctx) =>
+    filteredLoad.run(true, () => load(target, options, ctx)),
+  );
+
+  return store;
+};
+
+const RESTORES_HELD_PLATFORM = Layer.mergeAll(
   NodeFileSystem.layer,
   NodePath.layer,
   Layer.succeed(LocalDatabaseDriver, {
@@ -135,9 +164,11 @@ const WHOLE_HELD_PLATFORM = Layer.mergeAll(
     collections: {
       open: async (file) =>
         keptCollectionsOver(
-          await keptSqliteStore(heldWhole(nodeSqlitePrimitives(file)), {
-            budgetBytes: DESKTOP_COLLECTIONS_BUDGET_BYTES,
-          }),
+          filteredLoadsMarked(
+            await keptSqliteStore(heldRestores(nodeSqlitePrimitives(file)), {
+              budgetBytes: DESKTOP_COLLECTIONS_BUDGET_BYTES,
+            }),
+          ),
         ),
       kept: DEVICE_KEPT_KINDS,
     },
@@ -2798,8 +2829,15 @@ it.effect.each(PLATFORMS)(
 
 const heldRestore = (directory: string, service: FakeService) =>
   Effect.gen(function* () {
-    const held = Promise.withResolvers<void>();
-    wholeKindReads = held.promise;
+    const arrived = Promise.withResolvers<void>();
+    const released = Promise.withResolvers<void>();
+    restoreGate = { arrive: arrived.resolve, released: released.promise };
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        restoreGate = undefined;
+        released.resolve();
+      }),
+    );
     service.listLive = () => Effect.never;
     const quit = yield* Scope.make();
     const { pool } = yield* Scope.provide(quit)(launchedOver(directory, "cold-key"));
@@ -2808,8 +2846,8 @@ const heldRestore = (directory: string, service: FakeService) =>
     const opened = (taskId: string) =>
       Effect.gen(function* () {
         const opening = yield* Effect.forkChild(launch.call("TASKS_LOAD", { taskId }));
-        yield* Effect.repeat(Effect.yieldNow, { times: 20 });
-        held.resolve();
+        yield* Effect.promise(() => arrived.promise);
+        released.resolve();
         yield* Fiber.join(opening);
         yield* launch.settled;
 
@@ -2817,7 +2855,7 @@ const heldRestore = (directory: string, service: FakeService) =>
       });
 
     return { opened, quit: Scope.close(quit, Exit.void) };
-  }).pipe(Effect.ensuring(Effect.sync(() => (wholeKindReads = Promise.resolve()))));
+  });
 
 it.effect(
   "a settled task kept from before opens from the device while the list and the task's own read are unanswered, once the kept settled tasks restore",
@@ -2835,7 +2873,7 @@ it.effect(
       const after = yield* heldRestore(directory, service);
       assert.ok((yield* after.opened(BILLING))?.includes("Billing export"));
       yield* after.quit;
-    }).pipe(Effect.provide(WHOLE_HELD_PLATFORM)),
+    }).pipe(Effect.provide(RESTORES_HELD_PLATFORM)),
 );
 
 it.effect.each(PLATFORMS)(
