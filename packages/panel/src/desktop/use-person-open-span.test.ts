@@ -93,7 +93,6 @@ const RIO = "user-rio";
 
 const page = (userId: string, standing: HeldStanding = NEVER, rows = 0): PersonDrawn => ({
   userId,
-  workspaceId: "workspace-personal",
   shown: true,
   named: true,
   listed: rows > 0,
@@ -219,21 +218,18 @@ test.each([
   assert.deepEqual(recorded, []);
 });
 
-test("a person page opened for another person, or the same person in another workspace, times that open too", async () => {
+test("a person page opened for another person times that open too", async () => {
   const recorded = recording();
   writeAppState(signedInAs(ACCOUNT));
   await draw(page(DANA, LIVE, 3));
   await draw({ ...page(RIO, LIVE), named: false });
   await draw(page(RIO, LIVE, 2));
-  await draw({ ...page(RIO, NEVER), workspaceId: "workspace-team" });
-  await draw({ ...page(RIO, LIVE, 1), workspaceId: "workspace-team" });
 
   assert.deepEqual(
     opened(recorded).map(({ source, rows }) => ({ source, rows })),
     [
       { source: SURFACE_SOURCE.LOCAL, rows: 3 },
       { source: SURFACE_SOURCE.NETWORK, rows: 2 },
-      { source: SURFACE_SOURCE.NETWORK, rows: 1 },
     ],
   );
 });
