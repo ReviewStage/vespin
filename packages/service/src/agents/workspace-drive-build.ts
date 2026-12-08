@@ -556,11 +556,20 @@ export const driveBuildClosed = Effect.fn("web/driveBuildClosed")(function* (
 
   if (built === null) return;
   const { name } = built.builder;
-  const standing = yield* api.get(name);
 
-  if (standing === undefined) return;
+  const standing = yield* api
+    .get(name)
+    .pipe(
+      Effect.catch((failure) =>
+        Effect.as(
+          Effect.logWarning(`a workspace's seed builder could not be read: ${failure.message}`),
+          undefined,
+        ),
+      ),
+    );
 
   const sealable =
+    standing !== undefined &&
     changed(built.builder, built.landed) &&
     UP_STATUSES.has(standing.status) &&
     standing.running === built.builder.running;
