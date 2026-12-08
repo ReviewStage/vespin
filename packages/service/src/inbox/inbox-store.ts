@@ -105,6 +105,7 @@ import {
   type PlayableVideoType,
   playableVideoTypeSchema,
 } from "@repo/features/video-signature";
+import { isUuid } from "@repo/wire";
 import {
   and,
   count,
@@ -3808,11 +3809,13 @@ const findAskAlias = SqlSchema.findOneOption({
       db
         .select({ messageId: inboxMessageAlias.messageId })
         .from(inboxMessageAlias)
-        .where(sql`${inboxMessageAlias.twinId}::text = ${ask}`),
+        .where(eq(inboxMessageAlias.twinId, ask)),
     ),
 });
 
 export function askOfAlias(ask: string): InboxStoreEffect<string> {
+  if (!isUuid(ask)) return Effect.succeed(ask);
+
   return Effect.map(
     findAskAlias({ ask }),
     Option.match({ onNone: () => ask, onSome: (alias) => alias.messageId }),
