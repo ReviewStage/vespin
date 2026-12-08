@@ -133,7 +133,7 @@ import {
   type ThisMachineDevice,
 } from "./this-machine-device.js";
 import { keepTimeZone } from "./time-zone-keeper.js";
-import { turnsPool } from "./turns-pool.js";
+import { TURN, turnsPool } from "./turns-pool.js";
 import { windowFocus } from "./window-focus.js";
 
 const HOST_START_ORDER: readonly HostConcern[] = [
@@ -268,6 +268,7 @@ interface PlatformConcernRequirements {
 
 const FIRST_OPENED: readonly ((pool: EntityPool) => Effect.Effect<void>)[] = [
   (pool) => pool.warm(MESSAGE),
+  (pool) => pool.warm(TURN),
   (pool) => pool.warm(PLAN),
   (pool) => pool.warm(AGENT),
 ];
@@ -461,6 +462,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const poolRows = yield* heldPoolRows({
       pool,
       messages,
+      turns,
       accountId,
       gate: () => !kernel.runMode.requiresAccount || account.signedIn(),
       tell: liveTold(kernel.emit, POOL_FOLLOWS.POOL_ROWS_FOLLOW),

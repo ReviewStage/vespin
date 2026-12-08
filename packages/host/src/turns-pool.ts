@@ -8,7 +8,7 @@ import {
   rowOf,
 } from "@repo/sync";
 import { and, createLiveQueryCollection, eq, type Ref } from "@tanstack/db";
-import { Cause, Effect, Exit, Option, Schema, Scope, Semaphore } from "effect";
+import { Cause, Deferred, Effect, Exit, Option, Schema, Scope, Semaphore } from "effect";
 import { OWN_TRANSCRIPT } from "./app-state.js";
 import { SWITCHED_STORED } from "./sync-switches.js";
 
@@ -16,16 +16,44 @@ const TURNS_KEPT = 200;
 
 const TRANSCRIPTS_KEPT = 40;
 
+const TURNS_FIRST_DRAWN = 50;
+
 export type PooledTurn = Omit<AgentTranscriptMessage, "seq"> & {
   readonly seq: number;
   readonly agentId: string;
   readonly call: string;
 };
 
+const transcriptSchema = Schema.Struct({ agentId: Schema.String, call: Schema.String });
+
+type Transcript = typeof transcriptSchema.Type;
+
+const WARMED: Transcript = { agentId: "", call: OWN_TRANSCRIPT };
+
+function drawnQuery(
+  collection: RowCollection<PooledTurn, string>,
+  transcript: Transcript,
+  shows: number,
+) {
+  return createLiveQueryCollection({
+    query: (q) =>
+      q
+        .from({ turn: collection })
+        .where(({ turn }) =>
+          and(eq(turn.agentId, transcript.agentId), eq(turn.call, transcript.call)),
+        )
+        .orderBy(({ turn }) => turn.seq, "desc")
+        .limit(shows),
+    startSync: true,
+    gcTime: 0,
+  });
+}
+
 export const TURN: RowKind<PooledTurn, never> = {
   key: (turn) => turn.id,
   stored: SWITCHED_STORED.TURN,
   indexed: [{ field: (turn) => turn.agentId, after: ["call", "seq"] }],
+  first: (rows) => drawnQuery(rows, WARMED, TURNS_FIRST_DRAWN),
   drawn: () => undefined,
 };
 
@@ -33,10 +61,6 @@ export interface TurnsKey {
   readonly agentId: string;
   readonly callId: string | undefined;
 }
-
-const transcriptSchema = Schema.Struct({ agentId: Schema.String, call: Schema.String });
-
-type Transcript = typeof transcriptSchema.Type;
 
 const turnMarksSchema = Schema.Struct({ opened: Schema.Array(transcriptSchema) });
 
@@ -56,6 +80,11 @@ interface TurnsWindow {
 export interface TurnsPool {
   readonly landed: (key: TurnsKey, window: TurnsWindow) => Effect.Effect<void>;
   readonly forgetAgent: (agentId: string) => Effect.Effect<void>;
+  readonly drawn: (
+    agentId: string,
+    answered: (rows: readonly PooledTurn[]) => void,
+    shows?: number,
+  ) => Effect.Effect<void>;
   readonly forget: Effect.Effect<void>;
 }
 
@@ -160,6 +189,7 @@ export function turnsPool(pool: EntityPool): Effect.Effect<TurnsPool, never, Sco
   return Effect.gen(function* () {
     const scope = yield* Effect.scope;
     const turns = yield* Semaphore.make(1);
+    const stands = yield* Semaphore.make(1);
     let stood: Stood | undefined;
 
     const letGo = Effect.suspend(() => {
@@ -169,34 +199,36 @@ export function turnsPool(pool: EntityPool): Effect.Effect<TurnsPool, never, Sco
       return was === undefined ? Effect.void : Scope.close(was.holding, Exit.void);
     });
 
-    const standing = Effect.uninterruptible(
-      Effect.gen(function* () {
-        const collection = yield* pool.collection(TURN);
+    const standing = stands.withPermits(1)(
+      Effect.uninterruptible(
+        Effect.gen(function* () {
+          const collection = yield* pool.collection(TURN);
 
-        if (stood?.collection === collection) return stood;
-        yield* letGo;
-        const holding = yield* Scope.fork(scope);
+          if (stood?.collection === collection) return stood;
+          yield* letGo;
+          const holding = yield* Scope.fork(scope);
 
-        const rows = yield* Scope.provide(holding)(
-          pool.stand(TURN, {
-            redraw: () => Effect.void,
-            confirmation: () => undefined,
-            kept: KEPT_TURNS,
-            owns: true,
-          }),
-        );
+          const rows = yield* Scope.provide(holding)(
+            pool.stand(TURN, {
+              redraw: () => Effect.void,
+              confirmation: () => undefined,
+              kept: KEPT_TURNS,
+              owns: true,
+            }),
+          );
 
-        const marks = decodeMarks(rows.stored);
-        stood = { collection, rows, holding, marks: Option.getOrElse(marks, () => NO_MARKS) };
+          const marks = decodeMarks(rows.stored);
+          stood = { collection, rows, holding, marks: Option.getOrElse(marks, () => NO_MARKS) };
 
-        if (Option.isNone(marks)) {
-          const gone = (yield* heldOf(collection, undefined)).map((turn) => turn.id);
+          if (Option.isNone(marks)) {
+            const gone = (yield* heldOf(collection, undefined)).map((turn) => turn.id);
 
-          if (gone.length > 0) yield* rows.answer([], { gone, cursor: NO_MARKS });
-        }
+            if (gone.length > 0) yield* rows.answer([], { gone, cursor: NO_MARKS });
+          }
 
-        return stood;
-      }),
+          return stood;
+        }),
+      ),
     );
 
     const landed: TurnsPool["landed"] = (key, window) =>
@@ -249,6 +281,57 @@ export function turnsPool(pool: EntityPool): Effect.Effect<TurnsPool, never, Sco
       ),
     );
 
-    return { landed, forgetAgent, forget };
+    const drawn: TurnsPool["drawn"] = (agentId, answered, shows) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { collection } = yield* standing;
+          const transcript = { agentId, call: OWN_TRANSCRIPT };
+
+          const query = yield* Effect.acquireRelease(
+            Effect.sync(() =>
+              drawnQuery(collection, transcript, Math.min(shows ?? TURNS_FIRST_DRAWN, TURNS_KEPT)),
+            ),
+            (made) => Effect.promise(() => made.cleanup()),
+          );
+
+          const moved = yield* Deferred.make<void>();
+          let read = false;
+
+          const lay = () => {
+            if (!read) return;
+
+            if (pool.standing(TURN)?.collection !== collection) {
+              Deferred.doneUnsafe(moved, Effect.void);
+
+              return;
+            }
+
+            answered(query.toArray.map((row) => rowOf<PooledTurn, object>(row)));
+          };
+
+          yield* Effect.acquireRelease(
+            Effect.sync(() => query.subscribeChanges(lay, { includeInitialState: false })),
+            (subscription) => Effect.sync(() => subscription.unsubscribe()),
+          );
+          yield* Effect.acquireRelease(
+            Effect.sync(() => pool.watch(lay)),
+            (stop) => Effect.sync(stop),
+          );
+          yield* Effect.promise(() => query.preload());
+          read = true;
+          lay();
+          yield* Effect.forkScoped(
+            Effect.andThen(
+              Effect.sleep(0),
+              Effect.promise(async () => {
+                await query.utils.setWindow({ offset: 0, limit: TURNS_KEPT });
+              }),
+            ),
+          );
+          yield* Deferred.await(moved);
+        }),
+      );
+
+    return { landed, forgetAgent, drawn, forget };
   });
 }
