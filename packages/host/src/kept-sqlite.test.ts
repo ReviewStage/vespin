@@ -5,7 +5,7 @@ import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { type StoredKind, syncedCollection } from "@repo/sync";
-import { BasicIndex, createLiveQueryCollection, IR } from "@tanstack/db";
+import { BasicIndex, createLiveQueryCollection, IR, type LoadSubsetOptions } from "@tanstack/db";
 import { managedStorageTarget } from "@tanstack/db-sqlite-persistence-core";
 import { Effect } from "effect";
 import { type KeptSqliteStore, keptCollectionsOver, keptSqliteStore } from "./kept-sqlite.js";
@@ -57,6 +57,24 @@ const RANKED_KINDS = [
     rows: ranked([5, 3, null, 3, 9, undefined, 1.5, 3, -2, 7, null, 12, 0, 3, 8]),
     pushed: true,
     equals: [3, 1.5, 42],
+    ranges: true,
+  },
+  {
+    kind: { name: "mostly-null", version: 1 },
+    rows: ranked([
+      ...Array.from({ length: 30 }, (_, n) => (n % 5 === 0 ? undefined : null)),
+      7,
+      6,
+      9,
+      3,
+      1,
+      4,
+      3,
+      5,
+    ]),
+    pushed: true,
+    equals: [9],
+    ranges: true,
   },
   {
     kind: { name: "texts", version: 1 },
@@ -110,12 +128,14 @@ const RANKED_KINDS = [
     rows: ranked([3, Number.NaN, 1, Number.POSITIVE_INFINITY, null, 2, Number.NEGATIVE_INFINITY]),
     pushed: false,
     equals: [2],
+    ranges: false,
   },
   {
     kind: { name: "mixed", version: 1 },
     rows: ranked([3, "3", 10, "10", null, 2, "b", 1]),
     pushed: false,
     equals: [3],
+    ranges: false,
   },
   {
     kind: { name: "unsafe-integers", version: 1 },
@@ -154,12 +174,30 @@ const RANK = new IR.PropRef(["rank"]);
 
 const EVERY_ROW = new IR.Value(true);
 
+const RANGES = [
+  new IR.Func("gt", [RANK, new IR.Value(2)]),
+  new IR.Func("lte", [RANK, new IR.Value(3)]),
+];
+
+const COUNTED = { KIND: "kind", ANSWER: "answer" } as const;
+
+type Counted = (typeof COUNTED)[keyof typeof COUNTED];
+
 interface RankedKind {
   readonly pushed: boolean;
   readonly equals: readonly (number | string)[];
+  readonly ranges?: boolean;
 }
 
-function requestsFor({ pushed, equals }: RankedKind) {
+interface RankedRequest {
+  readonly label: string;
+  readonly pushes: boolean;
+  readonly counted: Counted;
+  readonly asked: LoadSubsetOptions;
+  readonly whole: LoadSubsetOptions;
+}
+
+function requestsFor({ pushed, equals, ranges }: RankedKind): readonly RankedRequest[] {
   const windows = WINDOWS.map((window) => {
     const orderBy = [
       {
@@ -175,6 +213,7 @@ function requestsFor({ pushed, equals }: RankedKind) {
     return {
       label: `${window.direction} ${window.nulls} ${window.offset}+${window.limit}`,
       pushes: pushed,
+      counted: COUNTED.KIND,
       asked: { orderBy, limit: window.limit, offset: window.offset },
       whole: { where: EVERY_ROW, orderBy, limit: window.limit, offset: window.offset },
     };
@@ -186,19 +225,29 @@ function requestsFor({ pushed, equals }: RankedKind) {
     return {
       label: `rank = ${value}`,
       pushes: true,
+      counted: COUNTED.KIND,
       asked: { where },
       whole: { where: new IR.Func("and", [where, EVERY_ROW]) },
     };
   });
 
+  const windowsOfRange = (ranges === undefined ? [] : RANGES).map((where) => ({
+    label: `rank ${where.name}`,
+    pushes: ranges === true,
+    counted: COUNTED.ANSWER,
+    asked: { where },
+    whole: { where: new IR.Func("not", [new IR.Func("not", [where])]) },
+  }));
+
   const nothingAsked = {
     label: "an empty and",
     pushes: false,
+    counted: COUNTED.KIND,
     asked: { where: new IR.Func("and", []) },
     whole: { where: EVERY_ROW },
   };
 
-  return [...windows, ...equalities, nothingAsked];
+  return [...windows, ...equalities, ...windowsOfRange, nothingAsked];
 }
 
 interface FailingOpen {
@@ -370,7 +419,7 @@ it.effect(
         const target = managedStorageTarget(claim.storageCollectionId, claim.claimId);
         const ctx = { cacheGenerationClaimId: claim.claimId };
 
-        for (const { label, pushes, asked, whole } of requestsFor(ranks)) {
+        for (const { label, pushes, counted, asked, whole } of requestsFor(ranks)) {
           read.rows = 0;
 
           const answered = yield* Effect.promise(() =>
@@ -384,7 +433,10 @@ it.effect(
             kind: kind.name,
             label,
             same: answered.map((row) => row.key).join() === full.map((row) => row.key).join(),
-            pushedAsExpected: readForAsk < rows.size === pushes,
+            pushedAsExpected:
+              (counted === COUNTED.KIND
+                ? readForAsk < rows.size
+                : readForAsk === answered.length) === pushes,
           });
         }
       }
