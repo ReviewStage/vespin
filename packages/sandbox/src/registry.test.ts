@@ -24,15 +24,28 @@ it.effect("refuses to open a device-only provider for a cloud agent", () =>
   }),
 );
 
-it.effect("refuses an entry that prefers to pause where its provider cannot", () =>
+it.effect.each([
+  {
+    case: "pause where its provider cannot",
+    putAway: PUT_AWAY.PAUSE,
+    capability: SANDBOX_CAPABILITY.PAUSE,
+    hooks: {},
+  },
+  {
+    case: "snapshot where its provider keeps none",
+    putAway: PUT_AWAY.SNAPSHOT,
+    capability: SANDBOX_CAPABILITY.SNAPSHOT,
+    hooks: { keepsNoSnapshots: true, pauses: true },
+  },
+])("refuses an entry that prefers to $case", ({ putAway, capability, hooks }) =>
   Effect.gen(function* () {
-    const entry = memorySandboxEntry(SANDBOX_PROVIDER.VERCEL, memorySandbox().provider, true);
+    const entry = memorySandboxEntry(SANDBOX_PROVIDER.VERCEL, memorySandbox(hooks).provider, true);
 
-    const refused = yield* Effect.flip(putAwayChecked([{ ...entry, putAway: PUT_AWAY.PAUSE }]));
+    const refused = yield* Effect.flip(putAwayChecked([{ ...entry, putAway }]));
 
     assert.deepEqual(
       [refused._tag, refused.capability, refused.provider],
-      ["SandboxUnsupported", SANDBOX_CAPABILITY.PAUSE, SANDBOX_PROVIDER.VERCEL],
+      ["SandboxUnsupported", capability, SANDBOX_PROVIDER.VERCEL],
     );
   }),
 );

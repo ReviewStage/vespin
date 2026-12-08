@@ -204,7 +204,7 @@ function neutralOf({ call, refusal, detail }: Refused, provider: string): Sandbo
   }
 }
 
-function capabilitiesOf(provider: Provider): SandboxCapabilities {
+export function capabilitiesOf(provider: Provider): SandboxCapabilities {
   const snapshots = provider.snapshot;
 
   return {
