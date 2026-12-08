@@ -1,4 +1,8 @@
-import { SENTRY_LOOP_STALL_ATTRIBUTE, SENTRY_SURFACE_SPAN } from "@repo/features/sentry-tracing";
+import {
+  SENTRY_LOOP_STALL_ATTRIBUTE,
+  SENTRY_SURFACE_SPAN,
+  SENTRY_WINDOW_SPAN,
+} from "@repo/features/sentry-tracing";
 import type { SurfaceOpenAttributes } from "@repo/features/surface-open";
 import { listenRowPresses } from "@repo/ui/list-row-presses";
 import { useCallback, useRef } from "react";
@@ -7,8 +11,8 @@ export const PANEL_SPAN = {
   TASK_OPEN: "task.open",
   TRANSCRIPT_FIRST_PAINT: "transcript.first_paint",
   TRANSCRIPT_CAUGHT_UP: "transcript.caught_up",
-  WINDOW_FIRST_PAINT: "window.first_paint",
-  WINDOW_FIRST_USABLE: "window.first_usable",
+  WINDOW_FIRST_PAINT: SENTRY_WINDOW_SPAN.FIRST_PAINT,
+  WINDOW_FIRST_USABLE: SENTRY_WINDOW_SPAN.FIRST_USABLE,
   KEYSTROKE_COMPOSER: "keystroke.composer",
   KEYSTROKE_COMMAND_PALETTE: "keystroke.command_palette",
   KEYSTROKE_INBOX_ANSWER: "keystroke.inbox_answer",
