@@ -16,6 +16,8 @@ import {
 import type { InboxRow } from "@repo/features/inbox-digest";
 import {
   FEED_BADGE,
+  FEED_NEED,
+  FEED_NEED_WORDS,
   type FeedAgent,
   type FeedBadge,
   type FeedBadgeAt,
@@ -23,7 +25,11 @@ import {
   feedBadge,
   inboxFeedEntries,
 } from "@repo/features/inbox-feed-model";
+import type { LaterLiveRow } from "@repo/features/later-live";
+import { LATER_FILTER, laterFilterOf, nextDueAt } from "@repo/features/later-model";
+import { LATER_SUBJECT } from "@repo/features/later-wire";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
+import { markdownPlainText } from "@repo/features/markdown-plain-text";
 import { countWords, TERM } from "@repo/features/words";
 import { SOUND_WHEN, type SoundWhen } from "@repo/settings";
 import type { CompletionSound } from "@repo/wire/app-settings";
@@ -41,12 +47,14 @@ export const NOTICE_KIND = {
   MACHINE_COMMAND_ASK: "mac-command-ask",
   AGENT_FINISHED: "agent-finished",
   ITEM_ASKED: "item-asked",
+  LATER_DUE: "later-due",
 } as const;
 
 export type NoticeSubject =
   | { readonly kind: typeof NOTICE_KIND.MACHINE_COMMAND_ASK; readonly askId: string }
   | { readonly kind: typeof NOTICE_KIND.AGENT_FINISHED; readonly agentId: string }
-  | { readonly kind: typeof NOTICE_KIND.ITEM_ASKED; readonly itemId: string };
+  | { readonly kind: typeof NOTICE_KIND.ITEM_ASKED; readonly itemId: string }
+  | { readonly kind: typeof NOTICE_KIND.LATER_DUE; readonly laterId: string };
 
 interface SoundChoice {
   readonly when: SoundWhen;
@@ -111,11 +119,17 @@ export interface AgentNoticesDependencies {
   accounts: Stream.Stream<string | undefined>;
   onInboxChanged: (inbox: AppInboxSlice) => void;
   inboxFeed: Stream.Stream<InboxFeedCounted | undefined>;
+  later: Stream.Stream<LaterHeld | undefined>;
   sound: () => SoundChoice;
   notify: () => boolean;
   taskName: (taskId: string) => string | undefined;
   open: (place: LinkDestination) => void;
   report: (line: string) => void;
+}
+
+export interface LaterHeld {
+  readonly rows: readonly LaterLiveRow[];
+  readonly fresh: boolean;
 }
 
 export type InboxFeedCounted = Omit<FeedSources<unknown, InboxRow, FeedAgent>, "now" | "managerId">;
@@ -164,6 +178,30 @@ function reminderOf(item: { readonly remindAt?: number | null }): {
   readonly remindAt?: number;
 } {
   return item.remindAt === undefined || item.remindAt === null ? {} : { remindAt: item.remindAt };
+}
+
+function laterPlace(subject: LaterLiveRow["subject"]): LinkDestination | undefined {
+  if (subject.kind !== LATER_SUBJECT.MESSAGE) return undefined;
+  const task = subject.taskId === null ? undefined : { taskId: subject.taskId };
+
+  if (subject.agentId !== null && subject.chatId !== null) {
+    return {
+      kind: LINK_DESTINATION.MESSAGE,
+      ...task,
+      agentId: subject.agentId,
+      messageId: subject.chatId,
+    };
+  }
+
+  if (subject.itemId === null) return undefined;
+
+  return { kind: LINK_DESTINATION.INBOX_ITEM, ...task, itemId: subject.itemId };
+}
+
+function earliest(one: number | undefined, other: number | undefined): number | undefined {
+  if (one === undefined) return other;
+
+  return other === undefined ? one : Math.min(one, other);
 }
 
 function waitingTasks(items: readonly AccountInboxEntry[]): AppInboxSlice["waiting"] {
@@ -355,6 +393,49 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
 
     let badged: InboxAnswered = NOTHING_WAITING;
     let feed: InboxFeedCounted | undefined;
+    let later: LaterHeld | undefined;
+    let laterUpcoming: ReadonlySet<string> = new Set();
+
+    function postLaterDue(row: LaterLiveRow): void {
+      const place = laterPlace(row.subject);
+
+      if (place === undefined || row.subject.kind !== LATER_SUBJECT.MESSAGE) return;
+      doors.post({
+        subject: { kind: NOTICE_KIND.LATER_DUE, laterId: row.id },
+        title: FEED_NEED_WORDS[FEED_NEED.REMINDER],
+        body: markdownPlainText(row.subject.preview),
+        onClick: () => dependencies.open(place),
+      });
+    }
+
+    function noticeLaterDue(now: number): void {
+      const held = later;
+      const was = laterUpcoming;
+
+      if (held === undefined) {
+        laterUpcoming = new Set();
+
+        return;
+      }
+
+      const upcoming = held.rows.flatMap((row) =>
+        laterFilterOf(row, now) === LATER_FILTER.UPCOMING ? [row.id] : [],
+      );
+
+      if (!held.fresh) {
+        laterUpcoming = new Set([...was, ...upcoming]);
+
+        return;
+      }
+
+      laterUpcoming = new Set(upcoming);
+
+      if (focused || !dependencies.notify()) return;
+
+      for (const row of held.rows) {
+        if (was.has(row.id) && laterFilterOf(row, now) === LATER_FILTER.OVERDUE) postLaterDue(row);
+      }
+    }
 
     function waitingBadgeAt(answer: InboxAnswered, now: number): FeedBadgeAt {
       const count = answer.items.filter(dueBy(now)).length;
@@ -387,8 +468,14 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
     const badgeAsDue: Effect.Effect<void> = Effect.gen(function* () {
       for (;;) {
         const now = yield* Clock.currentTimeMillis;
-        const { badge, changesAt } = badgeAt(now);
+        noticeLaterDue(now);
+        const { badge, changesAt: badgeChangesAt } = badgeAt(now);
         doors.badge(badge);
+
+        const changesAt = earliest(
+          badgeChangesAt,
+          later === undefined ? undefined : nextDueAt(later.rows, now),
+        );
 
         if (changesAt === undefined) return;
         yield* Effect.sleep(Duration.millis(changesAt - now));
@@ -645,6 +732,23 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
             Effect.sync(() =>
               report(
                 `the Inbox feed could not be counted: ${defect instanceof Error ? defect.message : String(defect)}`,
+              ),
+            ),
+        ),
+      ),
+    );
+    yield* Effect.forkScoped(
+      Stream.runForEach(dependencies.later, (next) =>
+        Effect.catchDefect(
+          Effect.suspend(() => {
+            later = next;
+
+            return rebadge;
+          }),
+          (defect) =>
+            Effect.sync(() =>
+              report(
+                `the Later items could not be watched: ${defect instanceof Error ? defect.message : String(defect)}`,
               ),
             ),
         ),
