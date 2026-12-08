@@ -183,7 +183,7 @@ function useAgentListRead(shown: string | undefined): DmsShown {
   const windowsRead = listed.read && chief.read && agentsRead.status !== WINDOW_READ.READING;
 
   const read =
-    agentsRead.status === WINDOW_READ.FAILED
+    agentsRead.status === WINDOW_READ.FAILED && listed.read && chief.read
       ? LIST_READ.FAILED
       : windowsRead
         ? listRead
