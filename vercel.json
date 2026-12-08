@@ -3,6 +3,7 @@
   "git": {
     "deploymentEnabled": {
       "main": true,
+      "chore/preview-main-neon-fork": true,
       "**": false
     }
   },
