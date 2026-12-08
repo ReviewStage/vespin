@@ -97,6 +97,7 @@ interface Said {
   readonly next: string;
   readonly past?: string;
   readonly gone?: readonly string[];
+  readonly asksUnanswered?: true;
 }
 
 function answerOf(said: Said): MessagesAnswer {
@@ -110,9 +111,14 @@ function answerOf(said: Said): MessagesAnswer {
     ...(said.past === undefined ? undefined : { gone: said.gone ?? [] }),
   });
 
+  const messages = query(encodeMessages(said.rows));
+
   return {
     url: LIVE_POLL_URL,
-    queries: { messages: query(encodeMessages(said.rows)), files: query([]) },
+    queries:
+      said.asksUnanswered === true
+        ? { messages, files: query([]) }
+        : { messages, asks: query([]), files: query([]) },
   };
 }
 
@@ -620,6 +626,28 @@ it.effect(
       assert.equal(yield* follow.messages.older(POOL_INDEX.CHAT, AGENT), OLDER_PAGE.MORE);
       const revealed = yield* reopened.until((rows) => rows.at(-1)?.id === "m-10");
       assert.equal(revealed.length, 502);
+      yield* follow.close;
+    }),
+);
+
+it.effect(
+  "a service that answers no asks still lands a chat's first rows and its earlier pages",
+  () =>
+    Effect.gen(function* () {
+      const follow = yield* scripted(join(yield* folder, "pool.sqlite"), TOP);
+      const chat = yield* chatDrawn(follow);
+      yield* follow.answered({ rows: [message("m-20", 20)], next: "20", asksUnanswered: true });
+      yield* chat.until((rows) => rows.length === 1);
+
+      const paging = yield* Effect.forkChild(follow.messages.older(POOL_INDEX.CHAT, AGENT));
+      yield* follow.paged({ rows: [message("m-19", 19)], next: "20", asksUnanswered: true });
+      assert.equal(yield* Fiber.join(paging), OLDER_PAGE.DONE);
+
+      const drawn = yield* chat.until((rows) => rows.length === 2);
+      assert.deepEqual(
+        drawn.map(({ id }) => id),
+        ["m-20", "m-19"],
+      );
       yield* follow.close;
     }),
 );

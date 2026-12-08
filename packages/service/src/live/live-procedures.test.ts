@@ -79,7 +79,11 @@ import { turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
 import { taskBlock } from "@repo/database/schemas/task-block";
 import { taskSection } from "@repo/database/schemas/task-section";
-import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
+import {
+  CONVERSATION_RUNTIME,
+  INBOX_ATTACHMENT_KIND,
+  SLACK_THREAD_ORIGIN,
+} from "@repo/database/storage-vocabulary";
 import { inboxItemSync } from "@repo/database/sync/tables";
 import {
   acceptInvitation,
@@ -120,7 +124,7 @@ import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { HOSTS_READ, hostsOfLiveRows } from "@repo/features/host-live";
 import { HOST_PAIRING_POLL_STATUS } from "@repo/features/host-wire";
 import { INBOX_ITEMS_READ, INBOX_THREAD_READ, TASK_INBOX_READ } from "@repo/features/inbox-live";
-import { INBOX_ASK } from "@repo/features/inbox-wire";
+import { INBOX_ASK, INBOX_STATUS } from "@repo/features/inbox-wire";
 import {
   INSTALLED_SKILLS_READ,
   installedSkillsOfLiveRows,
@@ -221,6 +225,7 @@ import { TestClock } from "effect/testing";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
+  closeInboxItemAsMember,
   markInboxItemRead,
   postInboxMessage,
   postInboxThread,
@@ -3852,7 +3857,180 @@ const sayInChat = (userId: string, agentId: string, text: string, inReplyTo: str
     return id;
   });
 
+const askInChat = (userId: string, agentId: string) =>
+  Effect.gen(function* () {
+    const chatId = randomUUID().slice(0, 8);
+
+    yield* writeManagerChatMessage(userId, {
+      agentId,
+      id: chatId,
+      clientKey: randomUUID(),
+      authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+      authorUserId: null,
+      authorName: "Chief of Staff",
+      text: "Here's the icon for sign-off.",
+      attachments: [],
+      inReplyTo: null,
+      broadcast: false,
+      turnId: null,
+      lineId: null,
+      now: new Date("2026-11-24T12:00:00Z"),
+    });
+
+    const posted = yield* postInboxThread(
+      { userId, taskId: null, agentId },
+      {
+        key: chatId,
+        title: "App icon: sign off?",
+        body: "Here's the icon for sign-off.",
+        ask: {
+          type: INBOX_ASK.DECIDE,
+          options: [{ label: "Approve the icon" }, { label: "Request changes" }],
+        },
+      },
+    );
+
+    return { chatId, item: Result.getOrThrow(posted) };
+  });
+
+const askRowsOf = (part: { readonly rows?: readonly unknown[] } | undefined) =>
+  messageRowsOf(part ?? {}).filter((row) => row.ask !== null);
+
 it.layer(getTestDB())("the messages read", (it) => {
+  it.effect(
+    "a Manager's chat carries the asks it raised, each with its item's standing on the ask's row, and a resolve moves that row to its reader live",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const { agentId } = yield* openChat(dana);
+        const { chatId, item } = yield* askInChat(dana, agentId);
+        const query = `kind=${THREAD_KEY.CHAT}&id=${agentId}&root=${chatId}`;
+
+        const whole = yield* askMessages(dana, query, "");
+        const [asked] = askRowsOf(whole.asks);
+        assert.deepEqual(
+          [asked?.itemId, asked?.item?.title, asked?.item?.status, asked?.item?.closedBy],
+          [item.id, "App icon: sign off?", INBOX_STATUS.OPEN, null],
+        );
+        const past = whole.asks?.sync?.next;
+        assert.ok(past !== undefined);
+
+        const closed = yield* closeInboxItemAsMember(dana, item.id, item.revision, randomUUID());
+        assert.ok(Option.isSome(closed));
+
+        const moved = yield* askMovedMessages(dana, query, past);
+        const [resolved] = askRowsOf(moved.asks);
+        assert.deepEqual(
+          [resolved?.id, resolved?.item?.status, resolved?.item?.closedBy?.userId],
+          [asked?.id, INBOX_STATUS.CLOSED, dana],
+        );
+      }),
+  );
+
+  it.effect(
+    "a replaced ask hands its item's standing to the ask that replaced it, the asks bring their files, and the item's own thread carries no standing",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const { agentId } = yield* openChat(dana);
+        const { chatId, item } = yield* askInChat(dana, agentId);
+
+        const [first] = askRowsOf(
+          (yield* askMessages(dana, `kind=${THREAD_KEY.ITEM}&id=${item.id}`, "")).messages,
+        );
+
+        assert.ok(first !== undefined);
+
+        const replaced = yield* postInboxThread(
+          { userId: dana, taskId: null, agentId },
+          {
+            key: chatId,
+            title: "App icon: the round one?",
+            body: "Here's a rounder icon.",
+            ask: {
+              type: INBOX_ASK.DECIDE,
+              options: [{ label: "Approve the icon" }, { label: "Request changes" }],
+            },
+          },
+        );
+
+        assert.equal(Result.getOrThrow(replaced).id, item.id);
+
+        const db = yield* Database;
+
+        const [file] = yield* db
+          .insert(attachment)
+          .values({
+            inboxItemId: item.id,
+            inboxMessageId: first.id,
+            kind: INBOX_ATTACHMENT_KIND.MESSAGE,
+            name: "icon.png",
+            position: 0,
+            contentType: "image/png",
+            bytes: new Uint8Array([1, 2, 3]),
+            byteCount: 3,
+            createdAt: new Date(),
+          })
+          .returning({ id: attachment.id });
+
+        const chat = yield* askMessages(
+          dana,
+          `kind=${THREAD_KEY.CHAT}&id=${agentId}&root=${chatId}`,
+          "",
+        );
+
+        const standings = askRowsOf(chat.asks).map((row) => [row.id === first.id, row.item?.title]);
+        assert.deepEqual(standings.toSorted(), [
+          [false, "App icon: the round one?"],
+          [true, undefined],
+        ]);
+        assert.deepEqual(
+          Schema.decodeUnknownSync(MESSAGES_READ.rows.fields.files)(chat.files.rows ?? []).map(
+            (row) => row.attachmentId,
+          ),
+          [file?.id],
+        );
+
+        const thread = yield* askMessages(dana, `kind=${THREAD_KEY.ITEM}&id=${item.id}`, "");
+        assert.deepEqual(
+          messageRowsOf(thread.messages).filter((row) => row.item != null),
+          [],
+        );
+      }),
+  );
+
+  it.effect(
+    "a Manager's chat carries none of another Manager's asks under the same message id",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const danas = yield* openChat(dana);
+        const elis = yield* openChat(eli);
+        const { chatId } = yield* askInChat(eli, elis.agentId);
+
+        yield* writeManagerChatMessage(dana, {
+          agentId: danas.agentId,
+          id: chatId,
+          clientKey: randomUUID(),
+          authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+          authorUserId: null,
+          authorName: "Chief of Staff",
+          text: "Morning.",
+          attachments: [],
+          inReplyTo: null,
+          broadcast: false,
+          turnId: null,
+          lineId: null,
+          now: new Date("2026-11-24T12:00:00Z"),
+        });
+
+        const chat = yield* askMessages(dana, `kind=${THREAD_KEY.CHAT}&id=${danas.agentId}`, "");
+        assert.deepEqual(chatIdsOf(chat.messages), [chatId]);
+        assert.deepEqual(chat.asks?.rows ?? [], []);
+      }),
+  );
+
   it.effect(
     "a member of another workspace is refused a Manager's chat, its pins, and an Inbox item, and is answered none of their words",
     () =>

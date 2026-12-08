@@ -1,5 +1,5 @@
 import type { AgentInboxMessagedView, ManagerChatRefusal } from "@repo/features/agent-view";
-import { LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import { LIVE_SIGNED_OUT, type SealedLiveQueryWire } from "@repo/features/live-wire";
 import {
   MESSAGES_PAGE,
   MESSAGES_PINNED,
@@ -69,7 +69,7 @@ const WARMED_CHAT: ThreadKey = { kind: THREAD_KEY.CHAT, agentId: "" };
 
 type MessagesRows = typeof MESSAGES_READ.rows.Type;
 
-type MessagesPart = keyof typeof MESSAGES_READ.parts & string;
+type MessagesPart = Exclude<keyof typeof MESSAGES_READ.parts & string, "asks">;
 
 type MessageFile = MessagesRows["files"][number];
 
@@ -117,7 +117,9 @@ export const MESSAGE: RowKind<PooledMessage, MessageChange> = {
 
 const KEPT_MESSAGES = { name: "messages", kind: SWITCHED_STORED.MESSAGE.name } as const;
 
-export type MessagesAnswer = SealedRead<MessagesPart>;
+export type MessagesAnswer = SealedRead<MessagesPart> & {
+  readonly queries: { readonly asks?: SealedLiveQueryWire };
+};
 
 export interface MessagesSeal {
   readonly key: ThreadKey;
@@ -683,6 +685,7 @@ function pooledOf(rows: MessagesRows): readonly PooledMessage[] {
 const decodePage = (answer: MessagesAnswer) =>
   Schema.decodeUnknownOption(MESSAGES_READ.rows)({
     messages: answer.queries.messages.rows,
+    asks: answer.queries.asks?.rows ?? [],
     files: answer.queries.files.rows,
   });
 
