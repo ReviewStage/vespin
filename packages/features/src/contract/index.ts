@@ -50,7 +50,7 @@ export { AGENT_PORTS_FORWARDING, type AgentPortsForwarding } from "./agent-ports
 
 export { AGENT_START_STATUS } from "./agents.js";
 
-export { bodyCap, getBodyCap } from "./base.js";
+export { bodyCap, getBodyCap, isNavigable, navigable } from "./base.js";
 
 export { HOSTED_ERRORS } from "./errors.js";
 

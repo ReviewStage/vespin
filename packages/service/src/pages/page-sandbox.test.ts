@@ -12,7 +12,8 @@ import {
   openTaskAgent,
   startTask,
 } from "@repo/database/testing";
-import { PAGE_FRAME_STATUS, PAGE_SANDBOX_ORIGIN } from "@repo/features/page-frame";
+import { hostedPageFramePath, PAGE_SANDBOX_ORIGIN } from "@repo/features/page-frame";
+import { PAGE_FRAME_STATUS } from "@repo/features/page-frame-answer";
 import { agentPageOwner, PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
 import { Clock, type Context, Duration, Effect, Layer, Option, Redacted } from "effect";
 import { HttpRouter } from "effect/http";
@@ -120,10 +121,10 @@ const standing = (sandbox: PageSandbox | undefined) =>
   });
 
 const framePath = (taskId: string, pageId: string, version: number) =>
-  `/api/tasks/${taskId}/pages/${pageId}/versions/${version}/frame`;
+  hostedPageFramePath({ taskId, pageId, version });
 
 const agentFramePath = (agentId: string, pageId: string, version: number) =>
-  `/api/agents/${agentId}/pages/${pageId}/versions/${version}/frame`;
+  hostedPageFramePath({ agentId, pageId, version });
 
 function linkOf(answer: Response): string {
   assert.equal(answer.status, PAGE_FRAME_STATUS);

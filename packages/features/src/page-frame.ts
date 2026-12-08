@@ -1,23 +1,11 @@
-import { literalsReadingUnknown } from "@repo/wire";
-import { Schema as EffectSchema } from "effect";
+import { navigationPath } from "./contract/base.js";
+import { hostedContract } from "./contract/index.js";
 
 export const PAGE_SCHEME = "app-page";
 
 export const PAGE_SANDBOX_ORIGIN = "https://vespin.page";
 
 export const PAGE_IN_MAC_APP_PATH = "/page-in-mac-app";
-
-export const PAGE_FRAME_STATUS = 303;
-
-export const pageFrameAnswerSchema = EffectSchema.Struct({
-  status: EffectSchema.Literal(PAGE_FRAME_STATUS),
-  headers: EffectSchema.Struct({
-    location: EffectSchema.String,
-    "referrer-policy": literalsReadingUnknown(["no-referrer"], "no-referrer"),
-  }),
-});
-
-export type PageFrameAnswer = typeof pageFrameAnswerSchema.Type;
 
 const PAGE_HOST = "page";
 
@@ -34,9 +22,11 @@ export function pageFrameUrl(page: FramedPage): string {
 }
 
 export function hostedPageFramePath(page: FramedPage): string {
+  const shown = { page: page.pageId, version: String(page.version) };
+
   return "taskId" in page
-    ? `/api/tasks/${page.taskId}/pages/${page.pageId}/versions/${page.version}/frame`
-    : `/api/agents/${page.agentId}/pages/${page.pageId}/versions/${page.version}/frame`;
+    ? navigationPath(hostedContract.taskFiles.pageFrame, { id: page.taskId, ...shown })
+    : navigationPath(hostedContract.agentPages.frame, { id: page.agentId, ...shown });
 }
 
 function versionOf(spelled: string | undefined): number | undefined {
