@@ -92,8 +92,8 @@ catalogs:
       specifier: 1.0.0-rc.1.5
       version: 1.0.0-rc.1.5
     '@tanstack/react-query':
-      specifier: 5.108.5
-      version: 5.108.5
+      specifier: 5.108.6
+      version: 5.108.6
     '@tanstack/react-router':
       specifier: 1.171.0
       version: 1.171.0
@@ -389,7 +389,7 @@ importers:
         version: link:../../packages/wire
       '@tanstack/react-query':
         specifier: 'catalog:'
-        version: 5.108.5(@types/react@19.2.18)(react@19.2.8)
+        version: 5.108.6(@types/react@19.2.18)(react@19.2.8)
       effect:
         specifier: 'catalog:'
         version: 4.0.4
@@ -530,7 +530,7 @@ importers:
         version: 4.3.5
       '@tanstack/react-query':
         specifier: 'catalog:'
-        version: 5.108.5(@types/react@19.2.18)(react@19.2.8)
+        version: 5.108.6(@types/react@19.2.18)(react@19.2.8)
       '@tanstack/react-router':
         specifier: 'catalog:'
         version: 1.171.0(@types/react@19.2.18)(react-dom@19.2.8)(react@19.2.8)
@@ -691,7 +691,7 @@ importers:
         version: 1.0.0-rc.1.5(react@19.3.0)(typescript@7.0.2)
       '@tanstack/react-query':
         specifier: 'catalog:'
-        version: 5.108.5(@types/react@19.3.0)(react@19.3.0)
+        version: 5.108.6(@types/react@19.3.0)(react@19.3.0)
       effect:
         specifier: 'catalog:'
         version: 4.0.4
@@ -884,7 +884,7 @@ importers:
         version: 1.0.0-rc.1.5(patch_hash=3a550a3324a90aa739f086205b4ee0dc48fefe46c6c3099f0a5460c03b46856a)(@journeyapps/wa-sqlite@1.7.2)(typescript@7.0.2)
       '@tanstack/react-query':
         specifier: 'catalog:'
-        version: 5.108.5(@types/react@19.2.18)(react@19.2.8)
+        version: 5.108.6(@types/react@19.2.18)(react@19.2.8)
       '@tanstack/react-router':
         specifier: 'catalog:'
         version: 1.171.0(@types/react@19.2.18)(react-dom@19.2.8)(react@19.2.8)
@@ -1054,7 +1054,7 @@ importers:
     devDependencies:
       '@pierre/trees':
         specifier: 1.0.0-beta.6
-        version: 1.0.0-beta.6(@shikijs/themes@4.6.0)(react-dom@19.2.8)(react@19.3.0)(shiki@4.6.0)
+        version: 1.0.0-beta.6(@shikijs/themes@4.6.1)(react-dom@19.2.8)(react@19.3.0)(shiki@4.6.1)
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.11
@@ -1337,11 +1337,11 @@ importers:
         specifier: workspace:*
         version: link:../wire
       '@shikijs/langs':
-        specifier: 4.6.0
-        version: 4.6.0
+        specifier: 4.6.1
+        version: 4.6.1
       '@shikijs/themes':
-        specifier: 4.6.0
-        version: 4.6.0
+        specifier: 4.6.1
+        version: 4.6.1
       '@tanstack/db':
         specifier: 'catalog:'
         version: 1.0.0-rc.1.5(patch_hash=9d292c9f2e0b7cefedb905390cb24478078810123ac09216f1a2fa0bd7297e53)(typescript@7.0.2)
@@ -1352,8 +1352,8 @@ importers:
         specifier: 'catalog:'
         version: 4.0.4
       shiki:
-        specifier: 4.6.0
-        version: 4.6.0
+        specifier: 4.6.1
+        version: 4.6.1
     devDependencies:
       '@cursor/sdk':
         specifier: 1.4.0
@@ -1378,10 +1378,10 @@ importers:
         version: 2.0.0-beta.44
       '@pierre/diffs':
         specifier: 1.6.1
-        version: 1.6.1(@shikijs/themes@4.6.0)(react-dom@19.2.8)(react@19.2.8)
+        version: 1.6.1(@shikijs/themes@4.6.1)(react-dom@19.2.8)(react@19.2.8)
       '@pierre/trees':
         specifier: 1.0.0-beta.6
-        version: 1.0.0-beta.6(@pierre/theme@2.0.0)(@shikijs/themes@4.6.0)(react-dom@19.2.8)(react@19.2.8)(shiki@4.6.0)
+        version: 1.0.0-beta.6(@pierre/theme@2.0.0)(@shikijs/themes@4.6.1)(react-dom@19.2.8)(react@19.2.8)(shiki@4.6.1)
       '@repo/agent-runner':
         specifier: workspace:*
         version: link:../agent-runner
@@ -1414,7 +1414,7 @@ importers:
         version: 1.0.0-rc.1.5(react@19.2.8)(typescript@7.0.2)
       '@tanstack/react-query':
         specifier: 'catalog:'
-        version: 5.108.5(@types/react@19.2.18)(react@19.2.8)
+        version: 5.108.6(@types/react@19.2.18)(react@19.2.8)
       '@tanstack/react-router':
         specifier: 'catalog:'
         version: 1.171.0(@types/react@19.2.18)(react-dom@19.2.8)(react@19.2.8)
@@ -1620,8 +1620,8 @@ importers:
         specifier: 'catalog:'
         version: 4.0.4(effect@4.0.4)
       '@google/genai':
-        specifier: 3.7.0
-        version: 3.7.0(@modelcontextprotocol/sdk@1.32.2)
+        specifier: 3.8.0
+        version: 3.8.0(@modelcontextprotocol/sdk@1.32.2)
       '@modelcontextprotocol/client':
         specifier: 'catalog:'
         version: 2.4.0
@@ -1816,7 +1816,7 @@ importers:
         version: link:../wire
       '@tanstack/react-query':
         specifier: 'catalog:'
-        version: 5.108.5(@types/react@19.2.18)(react@19.2.8)
+        version: 5.108.6(@types/react@19.2.18)(react@19.2.8)
       '@tanstack/react-store':
         specifier: 'catalog:'
         version: 0.11.4(@types/react@19.2.18)(react-dom@19.2.8)(react@19.2.8)
@@ -3745,8 +3745,8 @@ packages:
   '@formatjs/intl-supportedvaluesof@3.0.1':
     resolution: {integrity: sha512-+9TU+8tqsUqobFzQJEvfQ8Yukt1PYgL5WxYi/yW+hWVNx422wEo/TlVRLvIfdYqlVS048jfyu8piNagfhOV+2A==}
 
-  '@google/genai@3.7.0':
-    resolution: {integrity: sha512-WiPge/smwzi7Mzg9q1UrUs5R9nNWkpvLf0eBwcBz3FPHomygGFnJ7A9/BxTNgyvr26Jx/kBpURSMa+nB7DBe/g==}
+  '@google/genai@3.8.0':
+    resolution: {integrity: sha512-W5LDN0KLrC4XFePDBPhPh0VbWlL2NmoIWWgV85N9kUFyQ++WjwA3+lFphbk23y0159Auckn4vbPU1EcWcUUYWg==}
     engines: {node: '>=22.0.0'}
     peerDependencies:
       '@modelcontextprotocol/sdk': ^1.25.2
@@ -5769,32 +5769,32 @@ packages:
     resolution: {integrity: sha512-xHETix5jAjs/4tY+b9RCejEU7O49pNBiGgCWX0KFRMSpWbw9moqQ8i8N62bS7L+/BJnBcZ5SZ1nweXh7w787Qg==}
     engines: {node: '>=20.19.0 <22.0.0 || >=22.12.0 <23.0.0 || >=23.2.0'}
 
-  '@shikijs/core@4.6.0':
-    resolution: {integrity: sha512-bfd4OKgvoyXYiYmMRuleA656P4V7M/Du9lcTl38Ngm6KszMj7bq4J1IGZwSYR4c95Tv5UQALtYNWUwaI9UT3xw==}
+  '@shikijs/core@4.6.1':
+    resolution: {integrity: sha512-uYEPnOiM5pR40dS6J1GpG3iL36M3VW884FTArGwI9rDqo9rYcEVyHhNHxiXVh/z0K3kcUC/m3cBVlQtzGCO/Ig==}
     engines: {node: '>=20'}
 
-  '@shikijs/engine-javascript@4.6.0':
-    resolution: {integrity: sha512-K0oqxFoL+kEMdz89mHLFO15Tsbv3kFZ6WR1cXZKMvLSc+oqaM00A6pyga1qSeXB22dP0tTiSApRcGBaKWsEccg==}
+  '@shikijs/engine-javascript@4.6.1':
+    resolution: {integrity: sha512-d7Vncc6tOchNie/VwtPpGZwQkG3JObZssJW0Hx9/0aPYYxmYCHznV5nwr8UkYOIDqBcPgAluLQyVlvPnJCSpaQ==}
     engines: {node: '>=20'}
 
-  '@shikijs/engine-oniguruma@4.6.0':
-    resolution: {integrity: sha512-aggd6Q7SuJOXNnsUbfG2XesxBJKBMAw/PDTUo9PyRjMaaJJ2dNrI+q0C+25ARXAK9yLHAlwxc9oRT2u68YKZ7w==}
+  '@shikijs/engine-oniguruma@4.6.1':
+    resolution: {integrity: sha512-wunjYWBE9BPCWoGzS/kKFBJ9u0sX1a9nnxngZVXqvkF4/VwYwNmeBGxGKh329jNW6Y1U1B5mNyySedWVMPIPbA==}
     engines: {node: '>=20'}
 
-  '@shikijs/langs@4.6.0':
-    resolution: {integrity: sha512-1yMEX3oCVV54LUq/ovfpRkDQoYDkcvjSWFFa/YLUDMiSoRzMi2uxLJYbv41ahT8Lu9lFMaa7hecd3Q39trqUyg==}
+  '@shikijs/langs@4.6.1':
+    resolution: {integrity: sha512-i03/MF+GCF4BlafJuojpJEcq6oDXNSRJ3BECJbts/C+s/EZG7m/T76RVxzOZloiKgxLyEt4pmfOvXgl2fJno7Q==}
     engines: {node: '>=20'}
 
-  '@shikijs/primitive@4.6.0':
-    resolution: {integrity: sha512-c54+TQEo9ToqgfL/AU8FpjnV09+GA9Oa7M5ROkkXteZfp5XzpAJGXjjvZQFQioJOwm/w/6Z3lIzQstAkl8coag==}
+  '@shikijs/primitive@4.6.1':
+    resolution: {integrity: sha512-iOKuil68JfiDNmdbPojpOCv0tuznlJVy2vQJv5RBrREw7mpQIedcvzMLjk+kWoHzIor80Xqq2BEv30QFnhc4fQ==}
     engines: {node: '>=20'}
 
-  '@shikijs/themes@4.6.0':
-    resolution: {integrity: sha512-qHAVAs80RiGD+IRuH9G+JPDOEc9A/kHsng4EzCUCwB9bLzW6Z0y9WETh2YyCcADJBmfrIaJ1Jp7KBNP6FHkgtQ==}
+  '@shikijs/themes@4.6.1':
+    resolution: {integrity: sha512-o2HwYlLvvxmVug8UGrCTrMhgRhNSya393fgH5gZR2KKthhAUCmTHmUdME/qIGtSKlmWCtyoi8CCTjtpFEdTJJA==}
     engines: {node: '>=20'}
 
-  '@shikijs/types@4.6.0':
-    resolution: {integrity: sha512-+ENG1adsKt/X7cRYw1Nl7BEpBmPOjmQ7bR/eGmHuMlT8gtOFf3KEi5l31DJYyAWhW6Y6bjP1plU7FmaxWGENFw==}
+  '@shikijs/types@4.6.1':
+    resolution: {integrity: sha512-0YTw9HSOBrPd+z8JzPr/z5HUWd8MqDDnud3zPtovcjtn+qxdEr03eWNRIN63PFDPZHfWeDEsi1J8r15LuENaPA==}
     engines: {node: '>=20'}
 
   '@shikijs/vscode-textmate@10.1.0':
@@ -6064,16 +6064,16 @@ packages:
     resolution: {integrity: sha512-+YeHKWX5Zd1Irga2smwAolGtzOcf8VVYhM2QI5XEA5TN58iKKufTjhvrbTCEgLLglR1ynHMGVT/l4m5PkwOdaw==}
     engines: {node: '>=20'}
 
-  '@tanstack/query-core@5.108.5':
-    resolution: {integrity: sha512-jdRxvdXnM+BnmwRtKUjeSeML/Tqi/Nwe4tzMe9OtnQAZNGDe3fi2W2OeC3Tj1v77o5BtOEJQgjMKXVz+OOxKFQ==}
+  '@tanstack/query-core@5.108.6':
+    resolution: {integrity: sha512-HvF8gQzWHTd3rSQcY/0wa11qeeCXSd5AOiqzJGiE6tSnA81Y61/aEgt9j94FcBPscMNof+ViDnWPBCOOrxW2fw==}
 
   '@tanstack/react-db@1.0.0-rc.1.5':
     resolution: {integrity: sha512-6IDdNA8iNYtEAfbFkI/32gKC2INlV6b17CweaDpyfLdkQ+LyX/qWxDFBL6rKsS29crkAitepPkG3zXDHZpFBEw==}
     peerDependencies:
       react: '>=18.0.0'
 
-  '@tanstack/react-query@5.108.5':
-    resolution: {integrity: sha512-LdEDnALG7eaWKJ0qkkdU9RsT7DCsy4p4yepOsGbXETfiwI/mXQej3kwuFBQNDN5iJSC8gpmJB+JBI7nhCPooeg==}
+  '@tanstack/react-query@5.108.6':
+    resolution: {integrity: sha512-kPEd8Vx2KoF80G7PhIdTJ3FHGGLtg9lUgIH4E92HlxCCIit8sa3GuKejEo4V2jezU7ebv3rmRuKMinAYXz+jPA==}
     peerDependencies:
       '@types/react': ^18 || ^19
       react: ^18 || ^19
@@ -11054,8 +11054,8 @@ packages:
     resolution: {integrity: sha512-PcByqNyT/38F2kDNi006HAMRJaULuBzq/FOsw3qdZvX/GA9W/jamDaRskgHjubHiftXK5sIFxLNkvrXUwcof6Q==}
     engines: {node: '>= 0.4'}
 
-  shiki@4.6.0:
-    resolution: {integrity: sha512-imjLsVHgPuWhvpU3P+zOekvMYqnel7QmKsFC4Sn0fCuAvaaalBsxwKEsrU8Ko5BdFnZA6Go/8a0RzahS634UgA==}
+  shiki@4.6.1:
+    resolution: {integrity: sha512-5DTMpgkOtBExDcBueXJZ/KcJ9CJtmrlg43cRn/5NMpAHqVfArgwFWatKpG4aJw48t3lv+/8edZ/i/ieYpzaIRA==}
     engines: {node: '>=20'}
 
   side-channel-list@1.0.1:
@@ -13646,7 +13646,7 @@ snapshots:
     dependencies:
       '@formatjs/fast-memoize': 3.1.7
 
-  '@google/genai@3.7.0(@modelcontextprotocol/sdk@1.32.2)':
+  '@google/genai@3.8.0(@modelcontextprotocol/sdk@1.32.2)':
     dependencies:
       google-auth-library: 10.9.1
       p-retry: 4.6.2
@@ -14384,15 +14384,15 @@ snapshots:
       tslib: 2.8.1
       webcrypto-core: 1.9.2
 
-  '@pierre/diffs@1.6.1(@shikijs/themes@4.6.0)(react-dom@19.2.8)(react@19.2.8)':
+  '@pierre/diffs@1.6.1(@shikijs/themes@4.6.1)(react-dom@19.2.8)(react@19.2.8)':
     dependencies:
       '@pierre/highlights': 0.2.0
       '@pierre/theme': 2.0.0
-      '@pierre/theming': 1.0.2(@pierre/theme@2.0.0)(@shikijs/themes@4.6.0)(react-dom@19.2.8)(react@19.2.8)(shiki@4.6.0)
+      '@pierre/theming': 1.0.2(@pierre/theme@2.0.0)(@shikijs/themes@4.6.1)(react-dom@19.2.8)(react@19.2.8)(shiki@4.6.1)
       diff: 9.0.0
       hast-util-to-html: 9.0.5
       lru_map: 0.4.1
-      shiki: 4.6.0
+      shiki: 4.6.1
     optionalDependencies:
       react: 19.2.8
       react-dom: 19.2.8(react@19.2.8)
@@ -14403,32 +14403,32 @@ snapshots:
 
   '@pierre/theme@2.0.0': {}
 
-  '@pierre/theming@1.0.0(@pierre/theme@2.0.0)(@shikijs/themes@4.6.0)(react-dom@19.2.8)(react@19.2.8)(shiki@4.6.0)':
+  '@pierre/theming@1.0.0(@pierre/theme@2.0.0)(@shikijs/themes@4.6.1)(react-dom@19.2.8)(react@19.2.8)(shiki@4.6.1)':
     optionalDependencies:
       '@pierre/theme': 2.0.0
-      '@shikijs/themes': 4.6.0
+      '@shikijs/themes': 4.6.1
       react: 19.2.8
       react-dom: 19.2.8(react@19.2.8)
-      shiki: 4.6.0
+      shiki: 4.6.1
 
-  '@pierre/theming@1.0.0(@shikijs/themes@4.6.0)(react-dom@19.2.8)(react@19.3.0)(shiki@4.6.0)':
+  '@pierre/theming@1.0.0(@shikijs/themes@4.6.1)(react-dom@19.2.8)(react@19.3.0)(shiki@4.6.1)':
     optionalDependencies:
-      '@shikijs/themes': 4.6.0
+      '@shikijs/themes': 4.6.1
       react: 19.3.0
       react-dom: 19.2.8(react@19.3.0)
-      shiki: 4.6.0
+      shiki: 4.6.1
 
-  '@pierre/theming@1.0.2(@pierre/theme@2.0.0)(@shikijs/themes@4.6.0)(react-dom@19.2.8)(react@19.2.8)(shiki@4.6.0)':
+  '@pierre/theming@1.0.2(@pierre/theme@2.0.0)(@shikijs/themes@4.6.1)(react-dom@19.2.8)(react@19.2.8)(shiki@4.6.1)':
     optionalDependencies:
       '@pierre/theme': 2.0.0
-      '@shikijs/themes': 4.6.0
+      '@shikijs/themes': 4.6.1
       react: 19.2.8
       react-dom: 19.2.8(react@19.2.8)
-      shiki: 4.6.0
+      shiki: 4.6.1
 
-  '@pierre/trees@1.0.0-beta.6(@pierre/theme@2.0.0)(@shikijs/themes@4.6.0)(react-dom@19.2.8)(react@19.2.8)(shiki@4.6.0)':
+  '@pierre/trees@1.0.0-beta.6(@pierre/theme@2.0.0)(@shikijs/themes@4.6.1)(react-dom@19.2.8)(react@19.2.8)(shiki@4.6.1)':
     dependencies:
-      '@pierre/theming': 1.0.0(@pierre/theme@2.0.0)(@shikijs/themes@4.6.0)(react-dom@19.2.8)(react@19.2.8)(shiki@4.6.0)
+      '@pierre/theming': 1.0.0(@pierre/theme@2.0.0)(@shikijs/themes@4.6.1)(react-dom@19.2.8)(react@19.2.8)(shiki@4.6.1)
       preact: 11.0.0-beta.0
       preact-render-to-string: 6.6.5(preact@11.0.0-beta.0)
       react: 19.2.8
@@ -14438,9 +14438,9 @@ snapshots:
       - '@shikijs/themes'
       - shiki
 
-  '@pierre/trees@1.0.0-beta.6(@shikijs/themes@4.6.0)(react-dom@19.2.8)(react@19.3.0)(shiki@4.6.0)':
+  '@pierre/trees@1.0.0-beta.6(@shikijs/themes@4.6.1)(react-dom@19.2.8)(react@19.3.0)(shiki@4.6.1)':
     dependencies:
-      '@pierre/theming': 1.0.0(@shikijs/themes@4.6.0)(react-dom@19.2.8)(react@19.3.0)(shiki@4.6.0)
+      '@pierre/theming': 1.0.0(@shikijs/themes@4.6.1)(react-dom@19.2.8)(react@19.3.0)(shiki@4.6.1)
       preact: 11.0.0-beta.0
       preact-render-to-string: 6.6.5(preact@11.0.0-beta.0)
       react: 19.3.0
@@ -15465,40 +15465,40 @@ snapshots:
       '@sentry/conventions': 0.27.0
       '@sentry/core': 11.9.0
 
-  '@shikijs/core@4.6.0':
+  '@shikijs/core@4.6.1':
     dependencies:
-      '@shikijs/primitive': 4.6.0
-      '@shikijs/types': 4.6.0
+      '@shikijs/primitive': 4.6.1
+      '@shikijs/types': 4.6.1
       '@shikijs/vscode-textmate': 10.1.0
       '@types/hast': 3.0.5
       hast-util-to-html: 9.0.7
 
-  '@shikijs/engine-javascript@4.6.0':
+  '@shikijs/engine-javascript@4.6.1':
     dependencies:
-      '@shikijs/types': 4.6.0
+      '@shikijs/types': 4.6.1
       '@shikijs/vscode-textmate': 10.1.0
       oniguruma-to-es: 4.3.6
 
-  '@shikijs/engine-oniguruma@4.6.0':
+  '@shikijs/engine-oniguruma@4.6.1':
     dependencies:
-      '@shikijs/types': 4.6.0
+      '@shikijs/types': 4.6.1
       '@shikijs/vscode-textmate': 10.1.0
 
-  '@shikijs/langs@4.6.0':
+  '@shikijs/langs@4.6.1':
     dependencies:
-      '@shikijs/types': 4.6.0
+      '@shikijs/types': 4.6.1
 
-  '@shikijs/primitive@4.6.0':
+  '@shikijs/primitive@4.6.1':
     dependencies:
-      '@shikijs/types': 4.6.0
+      '@shikijs/types': 4.6.1
       '@shikijs/vscode-textmate': 10.1.0
       '@types/hast': 3.0.5
 
-  '@shikijs/themes@4.6.0':
+  '@shikijs/themes@4.6.1':
     dependencies:
-      '@shikijs/types': 4.6.0
+      '@shikijs/types': 4.6.1
 
-  '@shikijs/types@4.6.0':
+  '@shikijs/types@4.6.1':
     dependencies:
       '@shikijs/vscode-textmate': 10.1.0
       '@types/hast': 3.0.5
@@ -15715,7 +15715,7 @@ snapshots:
 
   '@tanstack/pacer-lite@0.3.0': {}
 
-  '@tanstack/query-core@5.108.5': {}
+  '@tanstack/query-core@5.108.6': {}
 
   '@tanstack/react-db@1.0.0-rc.1.5(react@19.2.8)(typescript@7.0.2)':
     dependencies:
@@ -15731,16 +15731,16 @@ snapshots:
     transitivePeerDependencies:
       - typescript
 
-  '@tanstack/react-query@5.108.5(@types/react@19.2.18)(react@19.2.8)':
+  '@tanstack/react-query@5.108.6(@types/react@19.2.18)(react@19.2.8)':
     dependencies:
-      '@tanstack/query-core': 5.108.5
+      '@tanstack/query-core': 5.108.6
       react: 19.2.8
     optionalDependencies:
       '@types/react': 19.2.18
 
-  '@tanstack/react-query@5.108.5(@types/react@19.3.0)(react@19.3.0)':
+  '@tanstack/react-query@5.108.6(@types/react@19.3.0)(react@19.3.0)':
     dependencies:
-      '@tanstack/query-core': 5.108.5
+      '@tanstack/query-core': 5.108.6
       react: 19.3.0
     optionalDependencies:
       '@types/react': 19.3.0
@@ -21639,14 +21639,14 @@ snapshots:
 
   shell-quote@1.12.0: {}
 
-  shiki@4.6.0:
+  shiki@4.6.1:
     dependencies:
-      '@shikijs/core': 4.6.0
-      '@shikijs/engine-javascript': 4.6.0
-      '@shikijs/engine-oniguruma': 4.6.0
-      '@shikijs/langs': 4.6.0
-      '@shikijs/themes': 4.6.0
-      '@shikijs/types': 4.6.0
+      '@shikijs/core': 4.6.1
+      '@shikijs/engine-javascript': 4.6.1
+      '@shikijs/engine-oniguruma': 4.6.1
+      '@shikijs/langs': 4.6.1
+      '@shikijs/themes': 4.6.1
+      '@shikijs/types': 4.6.1
       '@shikijs/vscode-textmate': 10.1.0
       '@types/hast': 3.0.5
 
