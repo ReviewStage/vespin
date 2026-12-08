@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Deferred, Effect, Exit, Fiber, Schema, Scope } from "effect";
 import {
+  anyBeside,
   anyWrite,
   type EntityPool,
   entityPool,
@@ -966,5 +967,84 @@ it.effect(
 
       assert.deepEqual(sent, ["Triage unread", "Triage unread", "Triage read"]);
       assert.deepEqual(pool.queued(), []);
+    }).pipe(Effect.scoped),
+);
+
+const TAG = fieldKind((row: Row) => row.id);
+
+it.effect(
+  "a write's change beside it draws over its other kind with no turn there, stays until that kind confirms the answer, and goes when the write is refused",
+  () =>
+    Effect.gen(function* () {
+      const pool = yield* entityPool();
+      const list = yield* standing(pool);
+      const confirmed = yield* Deferred.make<void>();
+
+      const tags: HeldRows<Row> = yield* pool.stand(TAG, {
+        redraw: () => Effect.void,
+        confirmation: () => () => Deferred.await(confirmed),
+        kept: ephemeral(NOT_KEPT.HOLDER),
+      });
+
+      yield* list.rows.answer([{ id: "1", name: "Triage", runs: 0 }]);
+      yield* tags.answer([{ id: "t", name: "open", runs: 0 }]);
+      const answered = yield* Deferred.make<boolean>();
+
+      const answers: WriteDeclaration<Row, FieldChange<Row>, string, string> = {
+        kind: ROW,
+        keys: () => ["1"],
+        change: (name) => () => ({ name }),
+        send: () =>
+          Effect.map(Deferred.await(answered), (kept) =>
+            kept ? { answer: "kept", txid: undefined } : { refused: "refused" },
+          ),
+        beside: () => [
+          anyBeside({
+            kind: TAG,
+            keys: () => ["t"],
+            change: () => () => ({ name: "answered" }),
+            confirmedBy: () => "9",
+          }),
+        ],
+      };
+
+      const later: WriteDeclaration<Row, FieldChange<Row>, string, string> = {
+        kind: TAG,
+        keys: () => ["t"],
+        change: () => () => ({ runs: 1 }),
+        send: () => Effect.succeed({ answer: "later", txid: undefined }),
+      };
+
+      const refusedWrite = yield* Effect.forkChild(pool.write(answers, "Refused"));
+      yield* settled;
+      assert.equal(tags.rows()[0]?.name, "answered");
+      assert.equal(yield* pool.write(later, ""), "later", "a later write there never waits on it");
+
+      yield* Deferred.succeed(answered, false);
+      assert.equal(yield* Fiber.join(refusedWrite), "refused");
+      assert.deepEqual(tags.rows(), [{ id: "t", name: "open", runs: 1 }]);
+
+      const again = yield* Deferred.make<boolean>();
+
+      const keptWrite = yield* Effect.forkChild(
+        pool.write(
+          {
+            ...answers,
+            send: () => Effect.as(Deferred.await(again), { answer: "kept", txid: undefined }),
+          },
+          "Kept",
+        ),
+      );
+
+      yield* settled;
+      yield* Deferred.succeed(again, true);
+      assert.equal(yield* Fiber.join(keptWrite), "kept");
+      yield* settled;
+      assert.equal(tags.rows()[0]?.name, "answered", "held until its kind confirms the answer");
+
+      yield* tags.answer([{ id: "t", name: "answered", runs: 1 }]);
+      yield* Deferred.succeed(confirmed, undefined);
+      yield* settled;
+      assert.deepEqual(tags.rows(), [{ id: "t", name: "answered", runs: 1 }]);
     }).pipe(Effect.scoped),
 );
