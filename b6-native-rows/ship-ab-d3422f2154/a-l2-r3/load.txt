@@ -1,0 +1,24 @@
+start_utc 2026-12-08T22:10:05Z
+start_load1 2.06
+start_uptime 17:10  up 5 days,  6:20, 5 users, load averages: 2.06 2.26 2.17
+start_top
+ 48.5 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/diagnosticd
+ 38.6 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/installd
+ 30.7 /usr/libexec/diagnosticd
+ 29.1 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/sharingd
+ 20.0 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/linkd
+ 19.6 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Support/fseventsd
+start_othersims 0 builds 0
+launch_load1 1.92
+tap_load1 1.59
+end_utc 2026-12-08T22:14:33Z
+end_load1 1.43
+end_uptime 17:14  up 5 days,  6:25, 5 users, load averages: 1.43 1.97 2.06
+end_top
+ 10.4 /Users/deanstratakos/Library/Developer/CoreSimulator/Devices/1AF27066-F1D6-4203-B0A9-E4D9334A2332/data/Containers/Bundle/Application/6AE70879-D7A8-4F39-92A3-BC6258D66C52/dev.vespin.ios-1796767813023.app/Vespin
+  3.9 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/diagnosticd
+  3.0 /usr/sbin/coreaudiod
+  2.2 /usr/libexec/diagnosticd
+  1.5 /Applications/Vespin.app/Contents/MacOS/Vespin
+  1.4 /usr/libexec/airportd
+end_othersims 0 builds 0

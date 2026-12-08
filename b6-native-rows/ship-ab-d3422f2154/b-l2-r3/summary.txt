@@ -1,0 +1,2 @@
+summary: tap_finger=None anchor_offset_vs_rec_start=159.7 anchor_width=476.7 anchor_agree=46/48 video_touch_to_first_row=None video_touch_to_list_row=None video_touch_to_settled=None anchored_finger_to_touch=None anchored_finger_to_first_row=None anchored_finger_to_list_row=None anchored_finger_to_settled=None raw_finger_to_touch=None raw_finger_to_first_row=None raw_finger_to_settled=None frames={'touch': None, 'list_row': None, 'settled': None}
+anchor: offset_ms=1796768209043.7 width_ms=476.7 slice=None..None (None ms)

@@ -1,0 +1,24 @@
+start_utc 2026-12-08T22:04:40Z
+start_load1 1.62
+start_uptime 17:04  up 5 days,  6:15, 5 users, load averages: 1.62 1.88 1.99
+start_top
+104.8 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+ 50.1 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/diagnosticd
+ 42.2 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/installd
+ 31.5 /usr/libexec/diagnosticd
+ 26.7 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/sharingd
+ 20.9 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/linkd
+start_othersims 0 builds 0
+launch_load1 4.71
+tap_load1 2.72
+end_utc 2026-12-08T22:09:09Z
+end_load1 1.81
+end_uptime 17:09  up 5 days,  6:19, 5 users, load averages: 1.81 2.19 2.13
+end_top
+ 11.8 /Users/deanstratakos/Library/Developer/CoreSimulator/Devices/1AF27066-F1D6-4203-B0A9-E4D9334A2332/data/Containers/Bundle/Application/6988A997-0196-49C6-882E-03694FCACC0E/dev.vespin.ios-1796767488007.app/Vespin
+  7.1 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Support/fseventsd
+  4.3 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/diagnosticd
+  2.9 /usr/sbin/coreaudiod
+  2.2 /usr/libexec/diagnosticd
+  2.0 /usr/libexec/searchpartyd
+end_othersims 0 builds 0

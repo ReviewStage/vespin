@@ -1,0 +1,14 @@
+WARNING: Final field parent in class maestro.cli.command.TestCommand has been mutated reflectively by class picocli.CommandLine$Model$FieldBinding in unnamed module @37918c79 (file:/opt/homebrew/Cellar/maestro/2.13.0/libexec/lib/picocli-4.6.3.jar)
+WARNING: Use --enable-final-field-mutation=ALL-UNNAMED to avoid a warning
+WARNING: Mutating final fields will be blocked in a future release unless final field mutation is enabled
+Running on B6 iPhone 18 Pro - iOS 27.2 - 1AF27066-F1D6-4203-B0A9-E4D9334A2332
+ > Flow busy-account-sign-in
+Launch app "dev.vespin.ios" with clear state (launch arguments: {authServer=stub})... COMPLETED
+Assert that "Sign in to Vespin|Don.t Allow" is visible... COMPLETED
+Run flow when "Don.t Allow" is visible...
+Run flow when "Don.t Allow" is visible... SKIPPED
+Tap on "Continue with GitHub"... COMPLETED
+Assert that "Know when an agent needs you" is visible... COMPLETED
+Tap on "Not Now"... COMPLETED
+Assert that "Activity" is visible... COMPLETED
+Stop dev.vespin.ios... COMPLETED

@@ -1,0 +1,18 @@
+{
+ "raw_read": "no frames found on the rec_start clock",
+ "raw_rec_start_off_ms": 951.3,
+ "anchored_read": "tasksrec-anchored.json",
+ "frames": {
+  "touch": 1006,
+  "list_row": 1006,
+  "settled": 1025
+ },
+ "anchor_offset_ms": 1796768868464.3,
+ "anchor_width_ms": 678.0,
+ "anchor_half_window_ms": 339.0,
+ "anchor_agree": "46/47",
+ "anchor_rec_start_vs_anchor_ms": 951.3,
+ "slice_finger_ms": 1796768884813,
+ "slice_list_row_ms": 1796768885230,
+ "slice_window_ms": 417
+}

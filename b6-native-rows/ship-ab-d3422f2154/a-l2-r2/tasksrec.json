@@ -1,0 +1,20 @@
+{
+ "touch_ms": 1796767582637,
+ "first_row_ms": 1796767582637,
+ "settled_ms": 1796767582904,
+ "list_row_ms": 1796767582637,
+ "touch_frame": 1072,
+ "list_row_frame": 1072,
+ "settled_frame": 1088,
+ "tap_finger_ms": 1796767582431,
+ "maestro_tap_ms": 1796767583777,
+ "maestro_paint_ms": 1796767583777,
+ "anchor_offset_ms": 1796767564907.3,
+ "anchor_width_ms": 411.3,
+ "anchor_half_window_ms": 205.65,
+ "anchor_agree": "57/57",
+ "anchor_rec_start_vs_anchor_ms": 136.3,
+ "slice_finger_ms": 1796767582431,
+ "slice_list_row_ms": 1796767582773,
+ "slice_window_ms": 342
+}

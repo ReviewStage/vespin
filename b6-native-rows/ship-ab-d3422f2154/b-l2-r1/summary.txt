@@ -1,0 +1,2 @@
+summary: tap_finger=1796766936887 anchor_offset_vs_rec_start=229.5 anchor_width=391.0 anchor_agree=54/54 video_touch_to_first_row=0 video_touch_to_list_row=0 video_touch_to_settled=267 anchored_finger_to_touch=434 anchored_finger_to_first_row=434 anchored_finger_to_list_row=434 anchored_finger_to_settled=701 raw_finger_to_touch=204 raw_finger_to_first_row=204 raw_finger_to_settled=471 frames={'touch': 1046, 'list_row': 1046, 'settled': 1062}
+anchor: offset_ms=1796766919887.5 width_ms=391.0 slice=1796766936887..1796766937321 (434 ms)

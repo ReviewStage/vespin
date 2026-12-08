@@ -1,0 +1,24 @@
+start_utc 2026-12-08T21:48:30Z
+start_load1 2.28
+start_uptime 16:48  up 5 days,  5:59, 4 users, load averages: 2.28 2.29 2.30
+start_top
+ 43.3 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/installd
+ 41.8 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/diagnosticd
+ 28.6 /usr/libexec/diagnosticd
+ 20.4 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/System/Library/PrivateFrameworks/PairedSync.framework/Support/pairedsyncd
+ 19.5 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/sharingd
+ 18.8 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Support/fseventsd
+start_othersims 0 builds 0
+launch_load1 2.16
+tap_load1 1.87
+end_utc 2026-12-08T21:53:00Z
+end_load1 1.78
+end_uptime 16:53  up 5 days,  6:03, 4 users, load averages: 1.78 1.95 2.13
+end_top
+ 46.4 /Users/deanstratakos/Library/Developer/CoreSimulator/Devices/1AF27066-F1D6-4203-B0A9-E4D9334A2332/data/Containers/Bundle/Application/AFF2DA55-F987-414F-B297-22F22B9DF7B8/dev.vespin.ios-1796766519005.app/Vespin
+ 10.7 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Support/fseventsd
+  7.6 /System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow
+  5.3 /Applications/Vespin.app/Contents/MacOS/Vespin
+  2.9 /usr/sbin/coreaudiod
+  2.9 /usr/libexec/diagnosticd
+end_othersims 0 builds 0
