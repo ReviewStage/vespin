@@ -1882,6 +1882,47 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect(
+    "a second message sent while a new repository agent's sandbox is still cloning starts no runner until the clone is done",
+    () =>
+      Effect.gen(function* () {
+        const api = runnerSandboxApi();
+        const { agent, sessions } = yield* repositoryAgent(api);
+        const cloning = Promise.withResolvers<void>();
+        const cloned = Promise.withResolvers<void>();
+        const startsAtClone: number[] = [];
+
+        api.hooks.onRun = async (env) => {
+          if (!Object.hasOwn(env, REPOSITORY_SANDBOX_CONTRACT.VARIABLE.URL)) return;
+          startsAtClone.push(api.commands.length);
+          cloning.resolve();
+          await cloned.promise;
+        };
+
+        const first = yield* Effect.forkChild(
+          deliveredOpen(sessions, yield* writtenLine(agent, "Push a branch.")),
+        );
+
+        yield* Effect.promise(() => cloning.promise);
+
+        const second = yield* Effect.forkChild(
+          deliveredOpen(sessions, yield* writtenLine(agent, "And open a pull request.")),
+        );
+
+        yield* TestClock.adjust(Duration.seconds(5));
+
+        assert.equal(api.commands.length, 0);
+
+        cloned.resolve();
+        yield* Fiber.join(first);
+        yield* Fiber.join(second);
+
+        assert.deepEqual(startsAtClone, [0]);
+        assert.equal(api.runs.filter(isClone).length, 1);
+        assert.ok(api.commands.length > 0);
+      }),
+  );
+
+  it.effect(
     "a message sent under Ask while a warm launch on full access holds the lease is never handed to that launch, and goes to one that asks",
     () =>
       Effect.gen(function* () {

@@ -383,12 +383,7 @@ const replacedDeleted = (api: SandboxService, replaced: string) => {
         );
 };
 
-const createdRecorded = (
-  api: SandboxService,
-  agentId: string,
-  sandboxName: string,
-  replaced: string | undefined,
-) =>
+const createdRecorded = (agentId: string, sandboxName: string) =>
   Effect.gen(function* () {
     yield* recordAgentSandboxOwner(sandboxName, agentId, yield* DateTime.nowAsDate).pipe(
       Effect.andThen(bookSandboxUsageCheck(sandboxName)),
@@ -397,10 +392,6 @@ const createdRecorded = (
       ),
     );
     yield* recordedSandboxOpen(agentId, sandboxName);
-
-    if (replaced === undefined) return;
-    yield* replacedDeleted(api, replaced);
-    yield* recordedSandboxReplaced(replaced);
   });
 
 const settledOpened = <A, E, R>(
@@ -417,6 +408,9 @@ const settledOpened = <A, E, R>(
     ({ instanceId }) =>
       Effect.map(open(instanceId, instanceId), (opened) => ({ opened, replaced: undefined })),
   );
+
+const replacedForgotten = (api: SandboxService, replaced: string) =>
+  Effect.andThen(replacedDeleted(api, replaced), recordedSandboxReplaced(replaced));
 
 const providerAnswered = (api: SandboxService, got: SandboxGotOrCreated) => {
   const name = got.sandbox.name;
@@ -493,12 +487,18 @@ const createdFrom = (
       ),
     );
 
-    yield* hostNameResolved(api, opened.sandbox).pipe(
-      launchStepTimed(LAUNCH_STEP.HOST_NAME),
-      Effect.annotateLogs(stepAnnotations),
+    yield* Effect.all(
+      [
+        hostNameResolved(api, opened.sandbox).pipe(
+          launchStepTimed(LAUNCH_STEP.HOST_NAME),
+          Effect.annotateLogs(stepAnnotations),
+        ),
+        opened.created ? createdRecorded(of.agentId, opened.instanceId) : Effect.void,
+      ],
+      { concurrency: "unbounded", discard: true },
     );
 
-    if (opened.created) yield* createdRecorded(api, of.agentId, opened.instanceId, replaced);
+    if (opened.created && replaced !== undefined) yield* replacedForgotten(api, replaced);
 
     return { sandbox: opened.sandbox, created: opened.created, replaced };
   });

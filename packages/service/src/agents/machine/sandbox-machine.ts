@@ -991,25 +991,34 @@ export function sandboxMachine(
 
       const opened = runningOf(sandbox);
 
-      if (created) {
-        yield* recordedSandboxBooting(agent.id, opened.name);
+      if (created) yield* recordedSandboxBooting(agent.id, opened.name);
 
-        yield* (
-          checkout === undefined
-            ? workspaceHanded(opened)
-            : checkedOutIn(context, later, checkout, attempt.from, opened).pipe(
-                launchStepTimed(LAUNCH_STEP.CHECKOUT),
-              )
-        ).pipe(Effect.tapError(() => setUpFailedDeleted(opened.name)));
-      }
-
-      yield* recordedSandboxOpen(
+      const recordedOpen = recordedSandboxOpen(
         agent.id,
         opened.name,
         created && attempt.from !== CREATED_FROM.SAVED,
       );
 
-      return { ...opened, created, from: attempt.from };
+      if (!created || checkout === undefined) {
+        if (created) {
+          yield* workspaceHanded(opened).pipe(
+            Effect.tapError(() => setUpFailedDeleted(opened.name)),
+          );
+        }
+
+        yield* recordedOpen;
+
+        return { ...opened, created, from: attempt.from, checkedOut: Effect.void };
+      }
+
+      const checkedOut = checkedOutIn(context, later, checkout, attempt.from, opened).pipe(
+        launchStepTimed(LAUNCH_STEP.CHECKOUT),
+        Effect.tapError(() => setUpFailedDeleted(opened.name)),
+        Effect.andThen(recordedOpen),
+        Effect.provideContext(context),
+      );
+
+      return { ...opened, created, from: attempt.from, checkedOut };
     });
 
   const openedFromFirst = (
@@ -1175,7 +1184,7 @@ export function sandboxMachine(
             ),
           );
 
-          const [{ name, running, created, from }, [plan, beside]] = yield* Effect.all(
+          const [{ name, running, created, from, checkedOut }, [plan, beside]] = yield* Effect.all(
             [
               openedCheckout(
                 agent,
@@ -1196,10 +1205,13 @@ export function sandboxMachine(
 
           const repositorySandbox = checkoutIn({ name, running });
 
-          const finishCheckout = Effect.flatMap(plan, (read) =>
-            read === undefined
-              ? openWorkingFolder(repositorySandbox)
-              : finishCheckoutWith(repositorySandbox, read),
+          const finishCheckout = checkedOut.pipe(
+            Effect.andThen(plan),
+            Effect.flatMap((read) =>
+              read === undefined
+                ? openWorkingFolder(repositorySandbox)
+                : finishCheckoutWith(repositorySandbox, read),
+            ),
           );
 
           yield* launching;
