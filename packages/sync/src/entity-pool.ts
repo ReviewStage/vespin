@@ -1306,6 +1306,8 @@ type RowsOf = <Row extends object, Change>(
 ) => Effect.Effect<KindRows<Row, Change>>;
 
 interface LaidBeside<Answer> {
+  readonly keys: readonly string[];
+  readonly lastWrites: Map<string, Turn>;
   readonly lay: Effect.Effect<void>;
   readonly unlay: Effect.Effect<void>;
   readonly confirmed: (answer: Answer) => Effect.Effect<void>;
@@ -1322,6 +1324,8 @@ function laidBeside<Row extends object, Change, Input, Answer>(
   const laid = { now: false };
 
   return {
+    keys,
+    lastWrites: rows.lastWrites,
     lay: Effect.suspend(() => {
       if (laid.now) return Effect.void;
       laid.now = true;
@@ -1440,7 +1444,16 @@ function written<Row extends object, Change, Input, Answer>(
 
     yield* keep;
 
-    const before = [...new Set(keys.flatMap((key) => rows.lastWrites.get(key) ?? []))];
+    const turnsOn = [
+      { keys, lastWrites: rows.lastWrites },
+      ...besides.map((beside) => ({ keys: beside.keys, lastWrites: beside.lastWrites })),
+    ];
+
+    const before = [
+      ...new Set(
+        turnsOn.flatMap(({ keys, lastWrites }) => keys.flatMap((key) => lastWrites.get(key) ?? [])),
+      ),
+    ];
 
     const turn: Turn = {
       answered: yield* Deferred.make<void>(),
@@ -1449,7 +1462,7 @@ function written<Row extends object, Change, Input, Answer>(
       before,
     };
 
-    for (const key of keys) rows.lastWrites.set(key, turn);
+    for (const { keys, lastWrites } of turnsOn) for (const key of keys) lastWrites.set(key, turn);
 
     const drawnOn = Effect.andThen(
       movedBy(rows, keys, () => {
@@ -1460,7 +1473,10 @@ function written<Row extends object, Change, Input, Answer>(
     );
 
     const drop = Effect.suspend(() => {
-      for (const key of keys) if (rows.lastWrites.get(key) === turn) rows.lastWrites.delete(key);
+      for (const { keys, lastWrites } of turnsOn) {
+        for (const key of keys) if (lastWrites.get(key) === turn) lastWrites.delete(key);
+      }
+
       turn.before = [];
 
       return Effect.andThen(

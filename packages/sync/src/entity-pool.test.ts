@@ -973,7 +973,7 @@ it.effect(
 const TAG = fieldKind((row: Row) => row.id);
 
 it.effect(
-  "a write's change beside it draws over its other kind with no turn there, stays until that kind confirms the answer even when the write settles at once, and goes when the write is refused",
+  "a write's change beside it draws over its other kind on its turn there, stays until that kind confirms the answer even when the write settles at once, and goes when the write is refused",
   () =>
     Effect.gen(function* () {
       const pool = yield* entityPool();
@@ -989,6 +989,8 @@ it.effect(
       yield* list.rows.answer([{ id: "1", name: "Triage", runs: 0 }]);
       yield* tags.answer([{ id: "t", name: "open", runs: 0 }]);
       const answered = yield* Deferred.make<boolean>();
+
+      const laterSent: string[] = [];
 
       const answers: WriteDeclaration<Row, FieldChange<Row>, string, string> = {
         kind: ROW,
@@ -1012,16 +1014,24 @@ it.effect(
         kind: TAG,
         keys: () => ["t"],
         change: () => () => ({ runs: 1 }),
-        send: () => Effect.succeed({ answer: "later", txid: undefined }),
+        send: () =>
+          Effect.sync(() => {
+            laterSent.push("later");
+
+            return { answer: "later", txid: undefined };
+          }),
       };
 
       const refusedWrite = yield* Effect.forkChild(pool.write(answers, "Refused"));
       yield* settled;
       assert.equal(tags.rows()[0]?.name, "answered");
-      assert.equal(yield* pool.write(later, ""), "later", "a later write there never waits on it");
+      const laterWrite = yield* Effect.forkChild(pool.write(later, ""));
+      yield* settled;
+      assert.deepEqual(laterSent, [], "a later write there waits its turn");
 
       yield* Deferred.succeed(answered, false);
       assert.equal(yield* Fiber.join(refusedWrite), "refused");
+      assert.equal(yield* Fiber.join(laterWrite), "later");
       assert.deepEqual(tags.rows(), [{ id: "t", name: "open", runs: 1 }]);
 
       const again = yield* Deferred.make<boolean>();
