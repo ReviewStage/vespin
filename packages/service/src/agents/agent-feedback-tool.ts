@@ -31,7 +31,7 @@ const SEND_FEEDBACK_INPUT = Schema.Struct({
 
 const readSendFeedbackInput = Schema.decodeUnknownResult(SEND_FEEDBACK_INPUT);
 
-export const SEND_FEEDBACK_REFUSAL = {
+const SEND_FEEDBACK_REFUSAL = {
   UNREADABLE: `Not sent: give the \`feedback\` in words, at most ${FEEDBACK_LIMITS.MESSAGE_MAX_LENGTH} characters.`,
   NO_ACCOUNT: "Not sent: the developer's account is gone.",
   UNDELIVERED: (reason: string) => `Not sent: ${reason}`.trim(),
