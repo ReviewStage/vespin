@@ -98,20 +98,10 @@ export type LaterMessageSubject = Extract<
   { kind: typeof LATER_SUBJECT.MESSAGE }
 >;
 
-function inboxItemPlace(itemId: string, subject: LaterMessageSubject): LinkDestination {
-  const { taskId, agentId } = subject;
-
-  if (taskId !== null) return { kind: LINK_DESTINATION.INBOX_ITEM, taskId, itemId };
-
-  if (agentId !== null) return { kind: LINK_DESTINATION.INBOX_ITEM, agentId, itemId };
-
-  return { kind: LINK_DESTINATION.INBOX_ITEM, itemId };
-}
-
 export function laterMessagePlace(subject: LaterMessageSubject): LinkDestination | undefined {
   const { itemId, taskId, agentId, chatId } = subject;
 
-  if (itemId !== null) return inboxItemPlace(itemId, subject);
+  if (itemId !== null) return { kind: LINK_DESTINATION.INBOX_ITEM, itemId };
 
   if (agentId === null || chatId === null) return undefined;
 

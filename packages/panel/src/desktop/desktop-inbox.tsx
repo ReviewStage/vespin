@@ -260,6 +260,7 @@ const DrawnInbox = memo(function DrawnInbox({
   );
 
   const openLater = laterOpener({
+    listed: (itemId) => shownGroups.some(({ items }) => items.some(({ id }) => id === itemId)),
     onThread: (tab) =>
       tab.kind === STRIP_TAB_KIND.INBOX_THREAD
         ? viewThread({ tab, unread: false })

@@ -83,7 +83,7 @@ test("with no filter the open items show, due first, then upcoming, then saved, 
   );
 });
 
-test("a saved message on an Inbox item with no task opens that item, through its agent", () => {
+test("a saved message on an Inbox item opens by the item alone, so the link finds its workspace", () => {
   const subject = {
     kind: LATER_SUBJECT.MESSAGE,
     messageId: "m1",
@@ -91,7 +91,7 @@ test("a saved message on an Inbox item with no task opens that item, through its
     chatId: null,
     threadRoot: null,
     itemId: "i1",
-    taskId: null,
+    taskId: "t1",
     title: null,
     authorUserId: null,
     authorName: null,
@@ -101,7 +101,6 @@ test("a saved message on an Inbox item with no task opens that item, through its
 
   assert.deepEqual(laterMessagePlace(subject), {
     kind: LINK_DESTINATION.INBOX_ITEM,
-    agentId: "a1",
     itemId: "i1",
   });
 });

@@ -51,6 +51,7 @@ const NO_ROWS: readonly LaterLiveRow[] = [];
 export type LaterOpen = (row: LaterKnownRow) => void;
 
 export interface LaterOpenDoors {
+  readonly listed: (itemId: string) => boolean;
   readonly onThread: (tab: ThreadStripTab | InboxThreadStripTab) => void;
   readonly onAgent: (agentId: string) => void;
   readonly onPlace: ((place: LinkDestination) => void) | undefined;
@@ -65,11 +66,12 @@ const LATER_OPEN = {
   ) => {
     const { itemId, agentId, threadRoot } = subject;
     const place = laterMessagePlace(subject);
+    const inboxHere = itemId !== null && (doors.listed(itemId) || doors.onPlace === undefined);
 
     if (agentId === null) return;
 
-    if (itemId !== null) doors.onThread(inboxThreadTab(itemId, agentId));
-    else if (threadRoot !== null) doors.onThread(threadTab(threadRoot, agentId));
+    if (inboxHere) doors.onThread(inboxThreadTab(itemId, agentId));
+    else if (itemId === null && threadRoot !== null) doors.onThread(threadTab(threadRoot, agentId));
     else if (place !== undefined && doors.onPlace !== undefined) doors.onPlace(place);
     else doors.onAgent(agentId);
   },
