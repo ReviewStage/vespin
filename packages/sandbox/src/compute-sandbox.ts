@@ -83,10 +83,6 @@ const COMMAND_BOUND = {
 
 const BOUND_PASSED_EXIT = 124;
 
-const WAKE_PROBE = { COMMAND: "true", WITHIN: Duration.seconds(30) } as const;
-
-const WOKEN_STATUS = "running";
-
 const TOUCH = { LEAST: Duration.seconds(30) } as const;
 
 const UPLOAD_FOLDER = "/tmp/.sandbox-uploads";
@@ -113,7 +109,6 @@ const SANDBOX_CALL_SPAN = {
   [SANDBOX_CALL.LOGS]: "web/sandboxCommandLogs",
   [SANDBOX_CALL.KILL]: "web/sandboxKill",
   [SANDBOX_CALL.GET]: "web/sandboxGet",
-  [SANDBOX_CALL.RESUME]: "web/sandboxResume",
   [SANDBOX_CALL.DELETE]: "web/sandboxDelete",
   [SANDBOX_CALL.RUN]: "web/sandboxSession",
   [SANDBOX_CALL.TOUCH]: "web/sandboxTouch",
@@ -236,9 +231,15 @@ function uploadScript(staged: readonly { readonly file: SandboxFile; readonly fr
   ].join("\n");
 }
 
+export type SandboxStateReader = (
+  instance: ProviderInstance,
+  info: InstanceInfo,
+) => SandboxStatus | undefined;
+
 export interface ComputeSandboxConfig {
   readonly name?: string;
   readonly classify: RefusalClassifier;
+  readonly stateOf?: SandboxStateReader | undefined;
   readonly vcpus: number;
   readonly ids?: SandboxIds;
   readonly lifetime?: Duration.Duration | undefined;
@@ -275,46 +276,26 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
         found === null ? Effect.fail(gone(call, "no such sandbox")) : Effect.succeed(found),
     );
 
-  const isRunning = (info: InstanceInfo) =>
-    STATUS_OF_INSTANCE[info.status] === SANDBOX_STATUS.RUNNING;
-
-  const awakeOf = (call: SandboxCall, instance: ProviderInstance, info: InstanceInfo) =>
-    isRunning(info)
-      ? Effect.succeed(info)
-      : called(call, () =>
-          instance.runCommand(WAKE_PROBE.COMMAND, {
-            timeout: Duration.toMillis(WAKE_PROBE.WITHIN),
-          }),
-        ).pipe(
-          Effect.flatMap((probe) =>
-            probe.exitCode === 0
-              ? Effect.map(
-                  called(call, () => instance.getInfo()),
-                  (woken): InstanceInfo =>
-                    isRunning(woken) ? woken : { ...woken, status: WOKEN_STATUS },
-                )
-              : Effect.succeed(info),
-          ),
-          Effect.orElseSucceed(() => info),
-        );
+  const statusOf = (instance: ProviderInstance, info: InstanceInfo): SandboxStatus =>
+    config.stateOf?.(instance, info) ?? STATUS_OF_INSTANCE[info.status];
 
   const standing = (call: SandboxCall, name: string) =>
     Effect.flatMap(instanceOf(call, name), (instance) =>
-      called(call, () => instance.getInfo()).pipe(
-        Effect.flatMap((info) => awakeOf(call, instance, info)),
-        Effect.map((info) => ({ instance, info })),
+      Effect.map(
+        called(call, () => instance.getInfo()),
+        (info) => ({ instance, info, status: statusOf(instance, info) }),
       ),
     );
 
   const describedOf = (instance: ProviderInstance, info: InstanceInfo) => ({
     name: instance.instanceId,
-    status: STATUS_OF_INSTANCE[info.status],
+    status: statusOf(instance, info),
     createdAt: info.createdAt.getTime(),
     vcpus: instance.sizing?.resolved.vcpus,
   });
 
   const listedOf = (instance: ProviderInstance, info: InstanceInfo): ListedSandbox =>
-    isRunning(info)
+    statusOf(instance, info) === SANDBOX_STATUS.RUNNING
       ? { ...describedOf(instance, info), running: runningOf(info) }
       : describedOf(instance, info);
 
@@ -325,9 +306,9 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
 
   const reached = (call: SandboxCall, target: SandboxTarget) =>
     Effect.gen(function* () {
-      const { instance, info } = yield* standing(call, nameOf(target));
+      const { instance, info, status } = yield* standing(call, nameOf(target));
 
-      if (!isRunning(info)) return yield* gone(call, "the sandbox is not running");
+      if (status !== SANDBOX_STATUS.RUNNING) return yield* gone(call, "the sandbox is not running");
 
       if (!Predicate.isString(target) && target.running !== runningOf(info)) {
         return yield* gone(call, "the sandbox started again");
@@ -383,32 +364,9 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
   const paused = (target: SandboxTarget) =>
     Effect.flatMap(reached(SANDBOX_CALL.PAUSE, target), (instance) =>
       instance.pause === undefined
-        ? Effect.fail(
-            new Refused({ call: SANDBOX_CALL.PAUSE, detail: "the sandbox cannot be paused" }),
-          )
+        ? Effect.fail(unavailable(SANDBOX_CALL.PAUSE, "the sandbox cannot be paused"))
         : called(SANDBOX_CALL.PAUSE, () => instance.pause?.() ?? Promise.reject()),
     );
-
-  const pausing = provider.instances.pause;
-
-  const resumable = pausing !== undefined && Object.keys(pausing.createOptions ?? {}).length === 0;
-
-  const resumedOf = (call: SandboxCall, instance: ProviderInstance) =>
-    Effect.gen(function* () {
-      const { resume } = instance;
-
-      if (!resumable || resume === undefined) {
-        return yield* new Refused({
-          call,
-          refusal: refused(REFUSAL.SNAPSHOT_GONE),
-          detail: "the stopped sandbox kept no snapshot to resume",
-        });
-      }
-
-      yield* called(call, () => resume.call(instance));
-
-      return openedOf(instance, yield* called(call, () => instance.getInfo()));
-    });
 
   const gotOrCreated = (ask: SandboxGetOrCreate) =>
     Effect.gen(function* () {
@@ -421,23 +379,14 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
             );
 
       if (Option.isSome(found)) {
-        const { instance, info } = found.value;
+        const { instance, info, status } = found.value;
 
-        if (isRunning(info)) {
+        if (status === SANDBOX_STATUS.RUNNING) {
           yield* extended(SANDBOX_CALL.GET_OR_CREATE, instance, info, {});
 
           return { sandbox: openedOf(instance, info), created: false };
         }
 
-        const woken = yield* resumedOf(SANDBOX_CALL.GET_OR_CREATE, instance).pipe(
-          Effect.map(Option.some),
-          Effect.catchIf(
-            (refusal) => !resumable || instance.resume === undefined || isSnapshotGone(refusal),
-            () => Effect.succeed(Option.none()),
-          ),
-        );
-
-        if (Option.isSome(woken)) return { sandbox: woken.value, created: false };
         yield* deleted(instance.instanceId);
       }
 
@@ -570,7 +519,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     Effect.gen(function* () {
       const extend = instance.extendLifetime;
 
-      if (lifetime?.extendable !== true || !isRunning(info) || extend === undefined) {
+      if (lifetime?.extendable !== true || statusOf(instance, info) !== SANDBOX_STATUS.RUNNING || extend === undefined) {
         return false;
       }
 
@@ -617,14 +566,6 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
         standing(SANDBOX_CALL.GET, name).pipe(
           Effect.map(({ instance, info }) => listedOf(instance, info)),
           Effect.catchIf(isGone, () => Effect.succeed(undefined)),
-        ),
-      ),
-    resume: (name) =>
-      neutral(
-        Effect.flatMap(standing(SANDBOX_CALL.RESUME, name), ({ instance, info }) =>
-          isRunning(info)
-            ? Effect.as(extended(SANDBOX_CALL.RESUME, instance, info, {}), openedOf(instance, info))
-            : resumedOf(SANDBOX_CALL.RESUME, instance),
         ),
       ),
     create: (ask) => neutral(created(SANDBOX_CALL.CREATE, ask)),

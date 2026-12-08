@@ -1794,45 +1794,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect(
-    "a relaunch that sets its resumed sandbox up again uploads the runner while the setup starts, and starts the runner after both",
-    () =>
-      Effect.gen(function* () {
-        const api = runnerSandboxApi();
-        const { agent, sessions } = yield* repositoryAgent(api);
-        yield* setInstallScript(agent.organizationId, "echo installed", new Date(0));
-        const opened = yield* deliveredOpen(sessions, yield* writtenLine(agent, "Push a branch."));
-        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
-        yield* runnerTook(agent.id);
-        api.idleStop();
-        const setUpBefore = api.commands.filter(settingUp).length;
-        const uploaded = Promise.withResolvers<void>();
-        api.hooks.runExit = (args) => (args.join(" ") === "-e /var/lib/vespin/readied" ? 1 : 0);
-
-        api.hooks.onWrite = (files) => {
-          if ([...files.keys()].some((path) => path.startsWith("/tmp/agent-runner/"))) {
-            uploaded.resolve();
-          }
-        };
-
-        api.hooks.onStart = async (command) => {
-          if (settingUp(command)) await uploaded.promise;
-        };
-
-        const sent = yield* sessions.send(
-          opened.sessionId,
-          yield* writtenLine(agent, "Now the tests."),
-        );
-
-        assert.equal(sent.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
-        yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
-        const setUp = api.commands.findLastIndex(settingUp);
-        const runner = api.commands.findLastIndex((command) => command.command === "node");
-        assert.equal(api.commands.filter(settingUp).length, setUpBefore + 1);
-        assert.ok(setUp >= 0 && setUp < runner);
-      }),
-  );
-
-  it.effect(
     "a message sent under Ask while a warm launch on full access holds the lease is never handed to that launch, and goes to one that asks",
     () =>
       Effect.gen(function* () {

@@ -1,21 +1,19 @@
 import { Context, Duration, Effect, Schedule, type Scope } from "effect";
-import {
-  type CommandAsk,
-  type CommandExit,
-  type CommandRun,
-  type DetachedCommandAsk,
-  type ListedSandbox,
-  type OpenedSandbox,
-  SANDBOX_STATUS,
-  type SandboxCreate,
-  type SandboxError,
-  type SandboxFile,
-  type SandboxGetOrCreate,
-  type SandboxGotOrCreated,
-  type SandboxIds,
-  type SandboxRoute,
-  type SandboxRunning,
-  type SandboxTarget,
+import type {
+  CommandAsk,
+  CommandExit,
+  CommandRun,
+  DetachedCommandAsk,
+  ListedSandbox,
+  OpenedSandbox,
+  SandboxCreate,
+  SandboxError,
+  SandboxFile,
+  SandboxGetOrCreate,
+  SandboxGotOrCreated,
+  SandboxIds,
+  SandboxRoute,
+  SandboxTarget,
 } from "./vocabulary.js";
 
 export interface SandboxService {
@@ -25,7 +23,6 @@ export interface SandboxService {
   readonly defaultVcpus: number;
   readonly untouchedLifetime: Duration.Duration | undefined;
   readonly get: (name: string) => Effect.Effect<ListedSandbox | undefined, SandboxError>;
-  readonly resume: (name: string) => Effect.Effect<OpenedSandbox, SandboxError>;
   readonly create: (ask: SandboxCreate) => Effect.Effect<OpenedSandbox, SandboxError>;
   readonly getOrCreate: (
     ask: SandboxGetOrCreate,
@@ -81,8 +78,6 @@ export const SANDBOX_STOP_AFTER = Duration.sum(SANDBOX_LEASE_TTL, SANDBOX_PUT_AW
 
 export const SANDBOX_TOUCH_EVERY = Duration.minutes(1);
 
-const RESUME_WAIT = { POLL: Duration.seconds(1) } as const;
-
 function loggedIfUnconfirmed<R>(
   touch: Effect.Effect<void, SandboxError, R>,
 ): Effect.Effect<void, never, R> {
@@ -123,19 +118,3 @@ export const touchedWhileOpen = (
       Effect.repeat(loggedIfUnconfirmed(touch), { schedule: Schedule.spaced(SANDBOX_TOUCH_EVERY) }),
     ),
   );
-
-export const resumedRunning = (name: string) =>
-  Effect.gen(function* () {
-    const sandbox = yield* Sandbox;
-    const resumed = yield* sandbox.resume(name);
-
-    const running = yield* sandbox.get(name).pipe(
-      Effect.map((found) => (found?.status === SANDBOX_STATUS.RUNNING ? found.running : undefined)),
-      Effect.repeat({
-        schedule: Schedule.spaced(RESUME_WAIT.POLL),
-        until: (found) => found !== undefined,
-      }),
-    );
-
-    return { name: resumed.name, running: running ?? resumed.running } satisfies SandboxRunning;
-  });
