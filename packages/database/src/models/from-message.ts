@@ -214,7 +214,9 @@ function requestersOf(
 ): ReadonlyMap<string, string> {
   const named = [
     ...lines.map((line) => [line.requesterUserId, line.requesterName] as const),
-    ...carried.map((each) => [each.requesterUserId, each.requesterName ?? ""] as const),
+    ...carried.flatMap((each) =>
+      each.managerId === null ? [] : [[each.requesterUserId, each.requesterName ?? ""] as const],
+    ),
   ];
 
   return new Map(named.flatMap(([id, name]) => (id === null ? [] : [[id, name] as const])));

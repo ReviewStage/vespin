@@ -172,10 +172,11 @@ it.layer(getTestDB())("the message a Manager's call came from", (it) => {
   );
 
   it.effect(
-    "a relayed line carries its origins into the turn that took it, and the carried message may be named",
+    "a relayed line carries its origins into the turn that took it, the carried message may be named, and two members' Slack messages, which cannot be named, are not refused",
     () =>
       Effect.gen(function* () {
         const owner = yield* openAccount;
+        const teammate = yield* openAccount;
         const workspaceId = yield* openWorkspace(owner);
         const chief = yield* openManagerAgent(owner, workspaceId);
         const manager = yield* openManagerAgent(owner, workspaceId);
@@ -197,6 +198,26 @@ it.layer(getTestDB())("the message a Manager's call came from", (it) => {
 
         const later = yield* openRunningTurn(targetOf(manager), []);
 
+        const slack = yield* Effect.forEach([owner, teammate], (requesterUserId, index) =>
+          recordOrigin({
+            source: {
+              kind: ORIGIN_KIND.SLACK_MESSAGE,
+              workspaceId,
+              channel: "C0123",
+              ts: `1765230000.00000${index}`,
+            },
+            requesterUserId,
+          }),
+        );
+
+        const fromSlack = yield* openRunningTurn(targetOf(manager), []);
+
+        yield* takeRelayedLine(targetOf(manager), {
+          sender: chief.id,
+          turnId: fromSlack,
+          origins: slack,
+        });
+
         const found = yield* Effect.all([
           Effect.map(
             findTurnCause(callerOf(manager), { turnId: relayed, named: undefined }),
@@ -207,12 +228,17 @@ it.layer(getTestDB())("the message a Manager's call came from", (it) => {
             chosen,
           ),
           Effect.map(findTurnCause(callerOf(manager), { turnId: later, named: undefined }), chosen),
+          Effect.map(
+            findTurnCause(callerOf(manager), { turnId: fromSlack, named: undefined }),
+            chosen,
+          ),
         ]);
 
         assert.deepEqual(found, [
           [["a1a1a1a1"], ORIGIN_LINK_HOW.INHERITED],
           [["a1a1a1a1"], ORIGIN_LINK_HOW.NAMED],
           null,
+          [[null, null], ORIGIN_LINK_HOW.INHERITED],
         ]);
       }),
   );

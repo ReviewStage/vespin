@@ -125,6 +125,18 @@ const severalOrigins = (
     ],
   );
 
+const relayedOrigins = (manager: Agent, cause: TurnCause): CauseEffect<readonly CauseOrigin[]> => {
+  switch (cause.kind) {
+    case TURN_CAUSE.SEVERAL:
+      return severalOrigins(manager, cause);
+    case TURN_CAUSE.NONE:
+      return inheritedOf(manager);
+    case TURN_CAUSE.LINE:
+    case TURN_CAUSE.CARRIED:
+      return managerOrigins(manager, cause);
+  }
+};
+
 function severalRequestersRefusal(names: readonly string[]): string {
   return `Name fromMessage: this turn has messages from ${names.join(" and ")}.`;
 }
@@ -157,13 +169,7 @@ export function causeCarriedBy(sender: Agent): CauseEffect<WorkCause> {
 
   return Effect.gen(function* () {
     const cause = yield* turnCauseOf(sender, undefined);
-
-    const origins =
-      cause.kind === TURN_CAUSE.SEVERAL
-        ? yield* severalOrigins(sender, cause)
-        : cause.kind === TURN_CAUSE.NONE
-          ? yield* inheritedOf(sender)
-          : yield* managerOrigins(sender, cause);
+    const origins = yield* relayedOrigins(sender, cause);
 
     return { origins };
   });
