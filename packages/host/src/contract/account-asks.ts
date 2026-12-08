@@ -69,6 +69,7 @@ import {
   laterWrittenViewSchema,
 } from "@repo/features/later-view";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { slackManagerAppInstallOpenedSchema } from "@repo/features/slack-manager-app-wire";
 import { ACT } from "@repo/sync";
 import { Schema as EffectSchema } from "effect";
 import { contractOf, declaredActs, hostAct } from "./declared-act.js";
@@ -248,7 +249,7 @@ export const ACCOUNT_ASK_ACTS = declaredActs({
   SLACK_MANAGER_APP_INSTALL_URL: hostAct({
     input: slackManagerAppParamsSchema,
     output: slackManagerAppInstallUrlAnswerViewSchema,
-    portOutput: EffectSchema.Void,
+    portOutput: slackManagerAppInstallOpenedSchema,
     refusal: "Could not open Slack to install this Manager's app on this system.",
     panelOnly: true,
     door: ACT.REMOTE_WORK,

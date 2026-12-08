@@ -62,6 +62,8 @@ export const slackManagerAppInstallUrlAnswerSchema = EffectSchema.Struct({
 
 export type SlackManagerAppInstallUrlAnswer = typeof slackManagerAppInstallUrlAnswerSchema.Type;
 
+export const slackManagerAppInstallOpenedSchema = EffectSchema.Struct(failureFields);
+
 export const slackManagerAppListRequestSchema = EffectSchema.Struct({
   workspaceId: workspaceIdSchema,
 });

@@ -20,7 +20,7 @@ const FAILURE_WORDS: Record<SlackManagerAppFailure, string> = {
     "Add your Slack config token in Workspace settings › Slack, then create the app.",
   [SLACK_MANAGER_APP_FAILURE.TOKEN_REFUSED]:
     "Slack refused your config token. Paste new tokens in Workspace settings › Slack.",
-  [SLACK_MANAGER_APP_FAILURE.SLACK_REFUSED]: "Slack refused to create the app.",
+  [SLACK_MANAGER_APP_FAILURE.SLACK_REFUSED]: "Slack refused.",
   [SLACK_MANAGER_APP_FAILURE.SLACK_UNANSWERED]: "Slack didn't answer. Try again.",
 };
 
@@ -30,6 +30,7 @@ const WORDS = {
   CREATE: "Create",
   CREATING: "Creating",
   INSTALL: "Install",
+  REINSTALL: "Reinstall",
   OPENING: "Opening Slack",
   CREATE_FAILED: "The app could not be created. Try again.",
   INSTALL_FAILED: "Slack could not be opened to install the app. Try again.",
@@ -51,6 +52,16 @@ function standingOf(
   return answer.managers.find((manager) => manager.agentId === agentId);
 }
 
+function refusalWords(refused: {
+  readonly failure?: SlackManagerAppFailure;
+  readonly detail?: string;
+}): string | undefined {
+  if (refused.failure === undefined) return undefined;
+  const words = FAILURE_WORDS[refused.failure];
+
+  return refused.detail === undefined ? words : `${words} Slack said: ${refused.detail}`;
+}
+
 function createFailureWords(
   answer: SlackManagerAppCreateAnswerView | undefined,
 ): string | undefined {
@@ -58,9 +69,7 @@ function createFailureWords(
 
   if (answer.app !== null) return undefined;
 
-  const words = answer.failure === undefined ? WORDS.CREATE_FAILED : FAILURE_WORDS[answer.failure];
-
-  return answer.detail === undefined ? words : `${words} Slack said: ${answer.detail}`;
+  return refusalWords(answer) ?? WORDS.CREATE_FAILED;
 }
 
 export function ManagerSlackAppRow({
@@ -93,6 +102,7 @@ export function ManagerSlackAppRow({
   const installing = useMutation({
     mutationKey: [ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL, workspaceId, agentId],
     mutationFn: () => askAct(ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL, asked),
+    onSuccess: (opened) => setProblem(refusalWords(opened)),
     onError: () => setProblem(WORDS.INSTALL_FAILED),
   });
 
@@ -131,20 +141,18 @@ export function ManagerSlackAppRow({
           );
         }
 
-        if (standing?.state === SLACK_MANAGER_APP_ROW_STATE.CREATED) {
-          return (
-            <Button
-              variant={BUTTON_VARIANT.OUTLINE}
-              busy={installing.isPending}
-              busyLabel={WORDS.OPENING}
-              onClick={begin(installing)}
-            >
-              {WORDS.INSTALL}
-            </Button>
-          );
-        }
+        if (standing === undefined) return null;
 
-        return null;
+        return (
+          <Button
+            variant={BUTTON_VARIANT.OUTLINE}
+            busy={installing.isPending}
+            busyLabel={WORDS.OPENING}
+            onClick={begin(installing)}
+          >
+            {installed ? WORDS.REINSTALL : WORDS.INSTALL}
+          </Button>
+        );
       }}
     </SettingsRow>
   );

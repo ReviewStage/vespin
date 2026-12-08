@@ -125,12 +125,15 @@ export function workspaceProcedures(
         input,
       );
 
-      if ("failure" in answer || !isSlackAddress(answer.url)) {
-        return yield* Effect.fail(errors.REFUSED());
-      }
+      if (!("url" in answer)) return yield* Effect.fail(errors.REFUSED());
+      const { url, ...refused } = answer;
 
-      const { url } = answer;
+      if (url === null) return refused;
+
+      if (!isSlackAddress(url)) return yield* Effect.fail(errors.REFUSED());
       yield* Effect.tryPromise({ try: () => openExternal(url), catch: () => errors.REFUSED() });
+
+      return {};
     }),
   };
 }
