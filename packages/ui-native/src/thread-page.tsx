@@ -768,7 +768,13 @@ export function MessageAnswer({
 }) {
   const { stamp, answered, values, changedFrom } = message;
 
-  if (stamp === undefined && answered === undefined && values === undefined) return null;
+  if (
+    stamp === undefined &&
+    answered === undefined &&
+    values === undefined &&
+    changedFrom === undefined
+  )
+    return null;
 
   return (
     <VStack alignment="leading" spacing={SPACE.S1}>

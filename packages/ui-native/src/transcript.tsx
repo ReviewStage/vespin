@@ -542,7 +542,8 @@ function InboxReplyBody({
     <>
       {reply.stamp === undefined &&
       reply.answered === undefined &&
-      reply.values === undefined ? null : (
+      reply.values === undefined &&
+      reply.changedFrom === undefined ? null : (
         <InlineHost matchContents={{ vertical: true }}>
           <MessageAnswer message={reply} />
         </InlineHost>
@@ -732,7 +733,7 @@ function ChannelSaid({
     <View style={styles.message}>
       {bare ? (
         <HeldMenu
-          acts={threadAct}
+          acts={[...threadAct, ...(drawing.messageMore?.(item) ?? [])]}
           groups={reacting}
           width={rowWidth(drawing.column)}
           ground={ground}

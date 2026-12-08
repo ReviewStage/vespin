@@ -645,7 +645,7 @@ export function ManagerThread({
   return (
     <GlassDock
       bar={
-        ask === undefined ? (
+        ask === undefined || composer.answering !== undefined ? (
           <ChatThreadComposer
             composer={composer}
             note={undefined}

@@ -638,7 +638,8 @@
         "manager-chat",
         "manager-thread",
         "manager-chat-dock",
-        "manager-thread-apart"
+        "manager-thread-apart",
+        "answer-edit"
       ]
     },
     {
