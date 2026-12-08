@@ -19,7 +19,7 @@ export interface InboxAnsweredAsk {
   readonly draft: InboxDraft;
 }
 
-export function askHasControls(ask: InboxAsk): boolean {
+function askHasControls(ask: InboxAsk): boolean {
   return ask.type !== INBOX_ASK.ANSWER || ask.fields !== undefined;
 }
 

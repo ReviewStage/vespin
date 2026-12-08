@@ -1,7 +1,6 @@
 import type { InboxFields } from "@repo/features/inbox-digest";
 import { isUnread } from "@repo/features/inbox-list-model";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
-import { APP_COMMAND, type KeyedCommand } from "@repo/settings/shortcuts";
 import { useLinkItems, useOpenInTab } from "../copy-link-item.js";
 import type { MenuAction, MenuEntry } from "../desktop/action-menu.js";
 import {
@@ -15,13 +14,7 @@ import { laterEntry } from "./inbox-remind.js";
 import type { ItemLaters } from "./message-later.js";
 import { markReadItem } from "./task-menu-items.js";
 
-export const INBOX_ITEM_KEYS: readonly KeyedCommand[] = [
-  APP_COMMAND.TOGGLE_READ,
-  APP_COMMAND.REMIND_ME,
-  APP_COMMAND.RESOLVE,
-];
-
-export function inboxItemSubject(itemId: string): ShortcutSubject {
+function inboxItemSubject(itemId: string): ShortcutSubject {
   return shortcutSubject(SHORTCUT_SUBJECT.INBOX_ITEM, itemId);
 }
 

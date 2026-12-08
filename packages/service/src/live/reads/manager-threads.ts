@@ -103,6 +103,7 @@ function threadColumns(userId: string) {
       mentionsUnread: threadMentionsUnreadFor(userId),
       markedUnread: sql<boolean>`coalesce(${threadRead.markedUnread}, false)`,
       remindMessageId: threadReminderFor(userId).chatId,
+      setAside: threadReminderFor(userId).setAside,
     },
     instants: {
       lastActivityAt: THREAD_LAST_ACTIVE,

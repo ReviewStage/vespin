@@ -1,13 +1,6 @@
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import type { InboxFields, InboxRow } from "@repo/features/inbox-digest";
-import {
-  type InboxAnyHolder,
-  type InboxListed,
-  type InboxOpened,
-  isUnread,
-  nodOnOpen,
-  settledOnRead,
-} from "@repo/features/inbox-list-model";
+import { isUnread, settledOnRead } from "@repo/features/inbox-list-model";
 import { markedNote } from "@repo/features/inbox-write-words";
 import { FAILURE_SURFACE, type FailureAbout } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
@@ -21,7 +14,6 @@ import { useAppCommand } from "../app-commands.js";
 import { useMutationCalls } from "../mutation-calls.js";
 import { useToast } from "../toast.js";
 import { useInboxAcknowledger } from "./inbox-acknowledge.js";
-import type { TaskInboxControl } from "./use-task-inbox.js";
 
 export interface MarkSaying {
   readonly quiet?: boolean | undefined;
@@ -192,31 +184,4 @@ export function useReadOnOpen({
     APP_COMMAND.TOGGLE_READ,
     active && chosen !== undefined ? () => onMark(chosen, !isUnread(chosen)) : undefined,
   );
-}
-
-export function useNodOnOpen({
-  shown,
-  readerId,
-  control,
-}: {
-  shown: InboxListed<InboxAnyHolder> | undefined;
-  readerId: string | undefined;
-  control: Pick<TaskInboxControl, "drawn" | "failed" | "draftOf" | "onAcknowledge">;
-}): void {
-  const opened = useRef<InboxOpened | undefined>(undefined);
-  const { drawn, failed, draftOf, onAcknowledge } = control;
-  useEffect(() => {
-    if (shown === undefined) {
-      opened.current = undefined;
-
-      return;
-    }
-
-    if (!drawn || failed || readerId === undefined) return;
-    const { item } = shown;
-    const opening = nodOnOpen(opened.current, item, readerId, draftOf(item));
-    opened.current = opening.opened;
-
-    if (opening.nods) afterPaint(() => onAcknowledge(item));
-  }, [shown, readerId, drawn, failed, draftOf, onAcknowledge]);
 }

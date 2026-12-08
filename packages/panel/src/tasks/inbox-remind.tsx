@@ -101,32 +101,6 @@ export function laterGroups(later: MessageLater, onPick: (() => void) | undefine
   ].filter((group) => group.length > 0);
 }
 
-export function laterManyGroups(
-  items: readonly LaterThread[],
-  laters: ItemLaters,
-  onPick: (() => void) | undefined,
-): MenuAction[][] {
-  const each = items.flatMap((item) => {
-    const later = laters(item);
-
-    return later === undefined ? [] : [later];
-  });
-
-  const held = each.filter((later) => later.held);
-
-  return [
-    [
-      ...timeActions((until) => {
-        for (const later of each) later.onLater(until);
-      }),
-      ...pickAction(onPick),
-    ],
-    removeAction(held.length > 0, () => {
-      for (const later of held) later.onRemove();
-    }),
-  ].filter((group) => group.length > 0);
-}
-
 interface LaterPicker {
   readonly popover: React.ReactNode;
   readonly pick: (

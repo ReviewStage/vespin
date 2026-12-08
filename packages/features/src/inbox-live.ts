@@ -412,6 +412,7 @@ function inboxItemOfLiveRow(
     readThrough,
     remindAt,
     remindMessageId,
+    setAside,
     snoozedUntil: _snoozedUntil,
     ...item
   } = row;
@@ -448,6 +449,7 @@ function inboxItemOfLiveRow(
     ...(remindMessageId === undefined || remindMessageId === null
       ? undefined
       : { remindMessageId }),
+    ...(setAside === true ? { setAside } : undefined),
   };
 }
 
@@ -503,6 +505,7 @@ const inboxItemStampRowSchema = EffectSchema.Struct({
   unread: EffectSchema.Boolean,
   remindAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
   remindMessageId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
+  setAside: EffectSchema.optionalKey(EffectSchema.Boolean),
   waitsOn: EffectSchema.String,
   messages: countedNumber,
   channelId: EffectSchema.optionalKey(EffectSchema.String),

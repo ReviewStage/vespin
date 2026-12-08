@@ -12,6 +12,7 @@ import {
   INBOX_SETTLED_STANDING,
   type InboxAnyHolder,
   inboxItemAtNow,
+  inboxItemPutOff,
   inboxSettledStanding,
   isUnread,
   readersItem,
@@ -227,9 +228,7 @@ function mentionsReader(text: string, readerId: string): boolean {
 }
 
 function askWaitsOnReader(item: InboxRow, readerId: string | undefined, now: number): boolean {
-  const putOff = item.remindAt !== undefined && item.remindAt > now;
-
-  return threadNeedsReader(item, readerId) && !putOff;
+  return threadNeedsReader(item, readerId) && !inboxItemPutOff(item, now);
 }
 
 function threadAskStanding(
@@ -328,11 +327,13 @@ function managerThreadNeeds(
   readerId: string | undefined,
   now: number,
 ): FeedNeeds {
-  if (thread !== undefined && threadReminder(thread, now).remindAt !== undefined) {
-    return { ask: false, mention: false, due: false };
-  }
+  const none = { ask: false, mention: false, due: false };
+
+  if (thread !== undefined && threadReminder(thread, now).remindAt !== undefined) return none;
 
   const ask = threadAskStanding(asks, readerId, now)?.kind === THREAD_ASK.NEEDS_YOU;
+
+  if (!ask && thread?.setAside === true) return none;
 
   const mention =
     thread !== undefined &&
@@ -344,7 +345,7 @@ function managerThreadNeeds(
 
   const due =
     (thread !== undefined && threadReminder(thread, now).due) ||
-    asks.some((item) => itemReminder(item, now).due);
+    asks.some((item) => item.setAside !== true && itemReminder(item, now).due);
 
   return { ask, mention, due };
 }
@@ -645,8 +646,8 @@ function itemEntry<Holder, Item extends InboxRow>(
     ...needFields({
       ask: askWaitsOnReader(item, readerId, now),
       mention:
-        readerId !== undefined && reminder.remindAt === undefined && itemMentions(item, readerId),
-      due: reminder.due,
+        readerId !== undefined && !inboxItemPutOff(item, now) && itemMentions(item, readerId),
+      due: reminder.due && item.setAside !== true,
     }),
     holder,
     item: inboxItemAtNow(item, now),

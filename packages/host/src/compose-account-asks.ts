@@ -34,6 +34,7 @@ import {
   providerKeysAnswerSchema,
 } from "@repo/features/provider-key-wire";
 import { VIEW_CHOICES_READ } from "@repo/features/view-choice-live";
+import { GATEWAY_METHOD } from "@repo/gateway";
 import {
   declaredWrite,
   type EntityPool,
@@ -41,7 +42,17 @@ import {
   NOT_KEPT,
   type WriteDeclaration,
 } from "@repo/sync";
-import { Clock, Duration, Effect, Option, Schedule, Schema, type Scope, Semaphore } from "effect";
+import {
+  Clock,
+  Duration,
+  Effect,
+  FiberHandle,
+  Option,
+  Schedule,
+  Schema,
+  type Scope,
+  Semaphore,
+} from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import {
   type AccountGateDependencies,
@@ -894,8 +905,22 @@ export function composeAccountAsks(
     const { presence, presenceHold, keys, keysHold, token, tokenHold, commands, commandsHold } =
       fetched;
 
+    const laterHeldByClient = yield* FiberHandle.make();
+
     return {
-      methods: {},
+      methods: {
+        [GATEWAY_METHOD.ACCOUNT_LATER_HOLD]: () =>
+          Effect.as(
+            FiberHandle.run(
+              laterHeldByClient,
+              Effect.scoped(Effect.andThen(laterHold.hold, Effect.never)),
+              { onlyIfMissing: true },
+            ),
+            {},
+          ),
+        [GATEWAY_METHOD.ACCOUNT_LATER_UNHOLD]: () =>
+          Effect.as(FiberHandle.clear(laterHeldByClient), {}),
+      },
       acts: actsOf(
         dependencies,
         asked,

@@ -8,7 +8,6 @@ import {
   type AgentInboxAttachmentView,
   type AgentInboxMessagedView,
   type AgentInboxMessageParams,
-  type AgentInboxStartParams,
   INBOX_SCOPE_KIND,
 } from "@repo/features/agent-view";
 import type { AgentAttachment } from "@repo/features/agent-wire";
@@ -92,8 +91,6 @@ const NOT_SENDING: ReadonlySet<string> = new Set();
 export type InboxAnswerer = (params: AgentInboxAnswerParams) => Promise<AgentInboxAnsweredView>;
 
 export type InboxMessenger = (params: AgentInboxMessageParams) => Promise<AgentInboxMessagedView>;
-
-export type InboxThreadStarter = (params: AgentInboxStartParams) => Promise<AgentInboxMessagedView>;
 
 export type InboxImageReader = (
   params: AgentInboxAttachmentParams,

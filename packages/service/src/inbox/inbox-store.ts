@@ -133,6 +133,7 @@ import { SqlClient, SqlSchema } from "effect/sql";
 import { type AnswerReach, answersWhere, REACHED_ROW } from "../agents/answer-reach.js";
 import {
   clearThreadReminders,
+  finishSettledAsksLater,
   laterReminderOf,
   messageInThread,
   remindThreadMessage,
@@ -363,6 +364,10 @@ function remindAtMillisFor(readerId: string): SQL<number | null> {
   return laterReminderOf(readerId, OF_ITEM).remindAtMillis;
 }
 
+function setAsideFor(readerId: string): SQL<boolean> {
+  return laterReminderOf(readerId, OF_ITEM).setAside;
+}
+
 type LiveReminderForResult = { remindAt: SQL; snoozedUntil: SQL };
 
 function liveReminderFor(readerId: string): LiveReminderForResult {
@@ -394,6 +399,7 @@ function inboxColumns(readerId: string) {
     readThrough: readThroughMillisFor(readerId),
     remindAt: remindAtMillisFor(readerId),
     remindMessageId: remindMessageIdFor(readerId),
+    setAside: setAsideFor(readerId),
   };
 }
 
@@ -509,6 +515,7 @@ const InboxRowSchema = Schema.Struct({
   readThrough: Schema.NullOr(Schema.Number),
   remindAt: Schema.NullOr(Schema.Number),
   remindMessageId: Schema.NullOr(Schema.String),
+  setAside: Schema.Boolean,
 });
 
 type InboxRow = typeof InboxRowSchema.Type;
@@ -552,6 +559,7 @@ function storedItem(row: InboxRow, keysFor?: string): StoredInboxItem {
         ? undefined
         : { remindAt: row.remindAt, snoozedUntil: row.remindAt }),
       ...(row.remindMessageId === null ? undefined : { remindMessageId: row.remindMessageId }),
+      ...(row.setAside ? { setAside: true } : undefined),
     },
     answerKey: row.answerKey,
   };
@@ -798,12 +806,13 @@ function itemMovesTo(to: InboxStatus, from?: readonly InboxStatus[]): SQL {
   return inArray(inboxItem.status, statusesMovingTo(INBOX_STATUS_MOVES, to, from));
 }
 
-const settleOpenAsks = SqlSchema.void({
+const settleOpenAsks = SqlSchema.findAll({
   Request: Schema.Struct({
     ...AskStandingSchema.fields,
     itemId: Schema.String,
     except: Schema.NullOr(Schema.String),
   }),
+  Result: Schema.Struct({ id: Schema.String }),
   execute: ({ itemId, except, ...standing }) =>
     Database.use((db) =>
       db
@@ -815,7 +824,8 @@ const settleOpenAsks = SqlSchema.void({
             askMovesTo(standing.status, [INBOX_ASK_STATUS.OPEN]),
             except === null ? undefined : ne(inboxMessage.id, except),
           ),
-        ),
+        )
+        .returning({ id: inboxMessage.id }),
     ),
 });
 
@@ -1287,7 +1297,12 @@ const findSettledStamps = SqlSchema.findAll({
 });
 
 function accountWaiting(userId: string) {
-  return and(itemVisibleTo(userId), eq(inboxItem.status, INBOX_STATUS.OPEN), not(AGENTS_TURN));
+  return and(
+    itemVisibleTo(userId),
+    eq(inboxItem.status, INBOX_STATUS.OPEN),
+    not(AGENTS_TURN),
+    not(setAsideFor(userId)),
+  );
 }
 
 function toDoCount(userId: string): SQL<number> {
@@ -1639,6 +1654,7 @@ function itemsLiveStatements(readerId: string, read: SQL | undefined, chosen?: S
         unread: unreadFor(readerId),
         markedUnread: markedUnreadFor(readerId),
         remindMessageId: remindMessageIdFor(readerId),
+        setAside: setAsideFor(readerId),
       },
       instants: {
         postedAt: inboxItem.postedAt,
@@ -1826,6 +1842,7 @@ function stampsAndItemsOf(
         channelId: inboxItem.organizationId,
         messages: sql<number>`(select count(*)::int from ${inboxMessage} where ${qualified(inboxMessage, inboxMessage.itemId)} = ${ITEM_ID})`,
         remindMessageId: remindMessageIdFor(userId),
+        setAside: setAsideFor(userId),
       },
       instants: { updatedAt: inboxItem.updatedAt, ...liveReminderFor(userId) },
     },
@@ -2769,13 +2786,16 @@ function replaceThreadAsksIn(
     yield* Effect.forEach(
       replaced,
       ({ id }) =>
-        settleOpenAsks({
-          itemId: id,
-          except: null,
-          status: INBOX_ASK_STATUS.REPLACED,
-          withdrawnReason: null,
-          withdrawnAt: null,
-        }),
+        Effect.flatMap(
+          settleOpenAsks({
+            itemId: id,
+            except: null,
+            status: INBOX_ASK_STATUS.REPLACED,
+            withdrawnReason: null,
+            withdrawnAt: null,
+          }),
+          finishSettledAsksLater,
+        ),
       { discard: true },
     );
 
@@ -3036,13 +3056,16 @@ export function closeInboxItem(
 
         if (Option.isNone(closed)) return Option.none();
         const itemId = closed.value.id;
-        yield* settleOpenAsks({
+
+        const withdrawn = yield* settleOpenAsks({
           itemId,
           except: null,
           status: INBOX_ASK_STATUS.WITHDRAWN,
           withdrawnReason: reason,
           withdrawnAt: now.getTime(),
         });
+
+        yield* finishSettledAsksLater(withdrawn);
 
         return Option.some(yield* itemAsWritten(agent.userId, itemId));
       }),
@@ -3500,7 +3523,7 @@ function closeAsMember(
 
           if (!kept) return yield* new CloseNoteTaken();
 
-          yield* settleOpenAsks({
+          const withdrawn = yield* settleOpenAsks({
             itemId,
             except: null,
             status: INBOX_ASK_STATUS.WITHDRAWN,
@@ -3508,6 +3531,8 @@ function closeAsMember(
             withdrawnAt: now.getTime(),
             withdrawnBy: userId,
           });
+
+          yield* finishSettledAsksLater(withdrawn);
           yield* upsertRead({ userId, itemId });
           yield* writeReceiptKept;
           const { txid } = closed.value;
@@ -3675,12 +3700,15 @@ function keptMemberMessage(write: MemberMessageWrite): InboxStoreEffect<boolean>
 
 function keepAnswer(write: AnswerWrite): InboxStoreEffect<void> {
   return Effect.andThen(
-    standAsk({
-      messageId: write.askId,
-      status: INBOX_ASK_STATUS.ANSWERED,
-      withdrawnReason: null,
-      withdrawnAt: null,
-    }),
+    Effect.flatMap(
+      standAsk({
+        messageId: write.askId,
+        status: INBOX_ASK_STATUS.ANSWERED,
+        withdrawnReason: null,
+        withdrawnAt: null,
+      }),
+      finishSettledAsksLater,
+    ),
     keepMemberMessage({ ...write, clientKey: write.answerKey }),
   );
 }
@@ -4513,6 +4541,7 @@ const countWaitingDue = SqlSchema.findOne({
             itemVisibleTo(userId),
             waitingOnReader(userId),
             sql`coalesce(${remindAtMillisFor(userId)} <= ${now}, true)`,
+            not(setAsideFor(userId)),
           ),
         ),
     ),

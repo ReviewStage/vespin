@@ -119,7 +119,6 @@ export function ComposerCard({
 
 interface ComposerAnswer {
   readonly question: ReactNode;
-  readonly under: ReactNode;
   readonly sendable: boolean;
   readonly inWords: boolean;
   readonly refuses: ComposerRefusal | undefined;
@@ -637,7 +636,6 @@ export function AgentComposer({
         }
         notes={[answer?.note, boxNote]}
       />
-      {answer?.under}
     </ComposerCard>
   );
 }

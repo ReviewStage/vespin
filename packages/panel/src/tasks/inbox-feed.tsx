@@ -3209,12 +3209,14 @@ export function ManagerInboxFeed({
   focus,
   keysAside,
   onFeedKeys,
+  head,
 }: {
   tasks: TasksControl;
   agents: AgentsControl;
   focus?: string | undefined;
   keysAside: boolean;
   onFeedKeys: () => void;
+  head?: ReactNode;
   inbox: Pick<HeldTaskInboxControl, "board" | "reading" | "failed" | "onRetry">;
   holder: InboxAnyHolder;
   managerId: string;
@@ -3246,6 +3248,7 @@ export function ManagerInboxFeed({
       focus={focus}
       keysAside={keysAside}
       onFeedKeys={onFeedKeys}
+      head={head}
     />
   );
 }
