@@ -176,10 +176,13 @@ it.layer(getTestDB())("a workspace drive's build", (it) => {
         });
 
         const services = Layer.mergeAll(sandbox.layer, github.layer, IMAGE);
+
         const builder = yield* driveBuildOpened(workspaceId, DRIVE_BASE_MISSING.WAIT).pipe(
           Effect.provide(services),
         );
+
         assert.ok(builder !== null && !("waitingForBase" in builder));
+
         holding = true;
 
         const starting = yield* Effect.forkChild(
