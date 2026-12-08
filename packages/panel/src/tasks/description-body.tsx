@@ -24,6 +24,7 @@ import {
   EDITABLE_BLOCK_CLASS,
   ErrorState,
   IconButton,
+  QuietWords,
   SavedTick,
   STATUS_TONE,
   TEXT_BUTTON_LINES,
@@ -240,6 +241,8 @@ function EmptyDescriptionWords(): React.JSX.Element {
   );
 }
 
+const WAITING_TO_SAVE = "Waiting to save";
+
 const editedLabel = (ago: string): string => `Edited ${ago}. Show version history`;
 
 function Ago({ at }: { at: number }): React.JSX.Element {
@@ -252,6 +255,7 @@ function DescriptionByline({
   datedFrom,
   place,
   saves,
+  waiting,
   onShowHistory,
   onPreloadHistory,
   comments,
@@ -261,6 +265,7 @@ function DescriptionByline({
   edit: DescriptionLastEdit | undefined;
   place: EditPlace;
   saves: number | undefined;
+  waiting: boolean;
   onShowHistory: ShowHistory | undefined;
   onPreloadHistory: (() => void) | undefined;
   comments: boolean;
@@ -306,7 +311,13 @@ function DescriptionByline({
           </>
         )
       }
-      saved={saves === undefined ? undefined : <SavedTick saves={saves} />}
+      saved={
+        waiting ? (
+          <QuietWords>{WAITING_TO_SAVE}</QuietWords>
+        ) : saves === undefined ? undefined : (
+          <SavedTick saves={saves} />
+        )
+      }
       end={comments ? <CommentsToggle /> : undefined}
     />
   );
@@ -1343,6 +1354,7 @@ export const DescriptionBody = memo(function DescriptionBody({
             datedFrom={datedFrom}
             place={place}
             saves={editing.saves}
+            waiting={editing.waiting}
             onShowHistory={onShowHistory}
             onPreloadHistory={onPreloadHistory}
             comments={commentsHere}
