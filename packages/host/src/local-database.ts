@@ -205,6 +205,7 @@ interface CacheGenerations {
     claimId: string,
   ) => Promise<{ readonly claimId: string }>;
   readonly releaseCacheGenerationClaim?: (claimId: string) => Promise<void>;
+  readonly settleCacheClaims?: () => Promise<void>;
 }
 
 const RETIRED_STORED = ["inboxItem"] as const;
@@ -240,7 +241,7 @@ export type { KeptWordsDatabase } from "./kept-words.js";
 export interface KeptCollections {
   readonly keep: (stored: StoredKind) => KeepCollection | undefined;
   readonly words: KeptWords;
-  readonly retired: Effect.Effect<void, LocalDatabaseFailed>;
+  readonly drawn: Effect.Effect<void, LocalDatabaseFailed>;
   readonly heldRows?: number | undefined;
 }
 
@@ -447,6 +448,20 @@ function retiredCollectionsDropped(
   });
 }
 
+function claimsSettled(
+  generations: CacheGenerations | undefined,
+  accountId: string,
+): Effect.Effect<void, LocalDatabaseFailed> {
+  const settle = generations?.settleCacheClaims;
+
+  if (settle === undefined) return Effect.void;
+
+  return Effect.tryPromise({
+    try: () => settle.call(generations),
+    catch: (cause) => new LocalDatabaseFailed({ accountId, cause }),
+  });
+}
+
 export function warmStringCollation(): void {
   void new Intl.Collator().compare("", "");
 }
@@ -475,7 +490,10 @@ export const keptCollectionsAt = Effect.fn("host/keptCollectionsAt")(function* (
   return {
     keep,
     words: keptWordsInMemory(),
-    retired: retiredCollectionsDropped(opened.generations, accountId),
+    drawn: Effect.andThen(
+      retiredCollectionsDropped(opened.generations, accountId),
+      claimsSettled(opened.generations, accountId),
+    ),
     heldRows: collections.heldRows,
   };
 });

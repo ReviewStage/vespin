@@ -872,6 +872,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         inboxKeeping = inboxKeepingOf(local.keepsInbox, switches.on(SYNC_FAMILY.MESSAGES.switch));
 
         const waiting = yield* local.open(signedInId, agents.refused, {
+          drawn: firstDrawn,
           warm: warmFirstOpened,
           keeps: switches.keeps,
         });

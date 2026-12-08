@@ -714,3 +714,119 @@ it.effect("a reopened store creates again a persisted index missing from its fil
     assert.deepEqual(yield* indexesIn(), [index]);
   }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
+
+const DRAWN: StoredKind = { name: "drawn", version: 1 };
+
+const storeAt = (file: string) =>
+  Effect.acquireRelease(
+    Effect.promise(() => keptSqliteStore(nodeSqlitePrimitives(file), { budgetBytes: UNBOUNDED })),
+    (store) => Effect.promise(() => store.close()),
+  );
+
+const drawnFrom = (store: KeptSqliteStore, rows?: ReadonlyMap<string, Row>) =>
+  Effect.gen(function* () {
+    const synced = yield* syncedCollection(
+      (row: Row) => row.id,
+      keptCollectionsOver(store).keep(DRAWN),
+    );
+
+    synced.collection.createIndex((row) => row.text, { indexType: BasicIndex });
+
+    if (rows !== undefined) synced.take(rows);
+
+    return yield* Effect.promise(async () => {
+      const query = createLiveQueryCollection({
+        query: (q) => q.from({ row: synced.collection }),
+        startSync: true,
+        gcTime: 0,
+      });
+
+      await query.preload();
+      const ids = query.toArray.map((row) => row.id).sort();
+      await query.cleanup();
+
+      return ids;
+    });
+  });
+
+it.effect("a launch commits nothing to its file until it settles its claims", () =>
+  Effect.gen(function* () {
+    const file = join(yield* temporaryDirectoryScoped("kept-sqlite-"), "collections.sqlite");
+    const rows = rowsOf(DRAWN, 3, 8);
+
+    yield* Effect.scoped(Effect.flatMap(storeAt(file), (store) => drawnFrom(store, rows)));
+
+    const observer = yield* Effect.acquireRelease(
+      Effect.sync(() => nodeSqlitePrimitives(file)),
+      (primitives) => Effect.promise(() => primitives.close()),
+    );
+
+    const committed = () =>
+      Effect.promise(async () => {
+        const [row] = await observer.all("PRAGMA data_version", []);
+
+        return row?.data_version;
+      });
+
+    const store = yield* storeAt(file);
+    const before = yield* committed();
+    const drawn = yield* drawnFrom(store);
+    const afterDraw = yield* committed();
+
+    yield* Effect.promise(async () => store.adapter.settleCacheClaims?.());
+
+    assert.deepEqual(
+      { drawn, beforeDraw: afterDraw === before, afterSettle: (yield* committed()) === afterDraw },
+      { drawn: [...rows.keys()].sort(), beforeDraw: true, afterSettle: false },
+    );
+  }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+);
+
+it.effect("a window whose unwritten claim another window rotated away refuses its next read", () =>
+  Effect.gen(function* () {
+    const file = join(yield* temporaryDirectoryScoped("kept-sqlite-"), "collections.sqlite");
+    const rows = rowsOf(DRAWN, 3, 8);
+
+    yield* Effect.scoped(Effect.flatMap(storeAt(file), (store) => drawnFrom(store, rows)));
+
+    const first = yield* storeAt(file);
+    const second = yield* storeAt(file);
+
+    const read = yield* Effect.promise(async () => {
+      const claim = await first.adapter.claimCacheGeneration?.(DRAWN.name);
+
+      assert.ok(claim);
+      const target = managedStorageTarget(claim.storageCollectionId, claim.claimId);
+
+      return () =>
+        first.adapter.loadSubset(target, {}, { cacheGenerationClaimId: claim.claimId }).then(
+          (loaded) => loaded.map((row) => String(row.key)).sort(),
+          (cause: unknown) => (cause instanceof Error ? cause.message : String(cause)),
+        );
+    });
+
+    const beforeRotation = yield* Effect.promise(read);
+
+    yield* Effect.promise(async () => {
+      const claim = await second.adapter.claimCacheGeneration?.(DRAWN.name);
+
+      assert.ok(claim);
+      const rotated = await second.adapter.rotateCacheGeneration?.(DRAWN.name, claim.claimId);
+
+      assert.ok(rotated);
+      await second.adapter.releaseCacheGenerationClaim?.(rotated.claimId);
+    });
+
+    const afterRotation = yield* Effect.promise(read);
+
+    assert.deepEqual(
+      {
+        beforeRotation,
+        refused:
+          !Array.isArray(afterRotation) &&
+          afterRotation.startsWith("Persisted cache claim is no longer active"),
+      },
+      { beforeRotation: [...rows.keys()].sort(), refused: true },
+    );
+  }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+);
