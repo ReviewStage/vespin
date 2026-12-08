@@ -133,3 +133,23 @@ test("The side panel stands as each task left it across a switch", () => {
   assert.equal(panel?.open, true);
   act(() => root.unmount());
 });
+
+test("The side panel opens on a view with no task after the window leaves one", () => {
+  let panel: SidePanelControl | undefined;
+
+  function Probe({ task }: { task: OpenTask }): null {
+    panel = useSidePanel(undefined, task, undefined, [], [PAGE]);
+
+    return null;
+  }
+
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  const stand = (task: OpenTask) => act(() => root.render(createElement(Probe, { task })));
+
+  stand({ id: LINKED, holds: {} });
+  stand({ id: undefined, holds: {} });
+  act(() => panel?.onOpen(pageTab(PAGE)));
+
+  assert.equal(panel?.open, true);
+  act(() => root.unmount());
+});

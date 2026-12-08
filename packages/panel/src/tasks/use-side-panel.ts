@@ -1,6 +1,7 @@
 import { type PagePlace, pagePlaceId, pagePlaceSchema } from "@repo/features/page-wire";
 import type { CodeRef } from "@repo/features/task-wire";
 import { CommentsIcon, DocumentIcon } from "@repo/ui";
+import { afterPaint } from "@repo/ui/after-paint";
 import {
   type AgentStripTab,
   type ChangesStripTab,
@@ -32,7 +33,15 @@ import {
 } from "@repo/ui/tab-strip-model";
 import { absurd, Option, Predicate, Schema, SchemaTransformation } from "effect";
 import { InboxIcon } from "lucide-react";
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  startTransition,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import {
   type ByPullRequest,
@@ -379,6 +388,10 @@ export interface StagedSidePanel extends Omit<SidePanelState, "tab"> {
   readonly pullRequestViews?: ByPullRequest<PullRequestView>;
 }
 
+interface StandingStop {
+  readonly stop: string | undefined;
+}
+
 interface HeldState extends Omit<SidePanelState, "tabs" | "tab" | "tasks" | "pins"> {
   readonly tabs: readonly FixedSidePanelTab[];
   readonly tab?: SidePanelTab | undefined;
@@ -395,7 +408,7 @@ interface HeldState extends Omit<SidePanelState, "tabs" | "tab" | "tasks" | "pin
   readonly pullRequestViews: ByPullRequest<PullRequestView>;
   readonly tasks: Readonly<Record<string, TaskTabs>>;
   readonly pins: readonly PinnedTab[];
-  readonly standing?: string | undefined;
+  readonly standing?: StandingStop | undefined;
 }
 
 const NO_CHOICES: TaskTabs = { opened: [], closed: [] };
@@ -1768,7 +1781,7 @@ export function useSidePanel(
   const passing = asked?.carry === true && asked.task !== taskId ? asked : undefined;
   const carriedHere = asked?.carry === true && asked.task === taskId;
   const [mountStop] = useState(stop);
-  const standsOn = (was: HeldState) => was.standing ?? mountStop;
+  const standsOn = (was: HeldState) => (was.standing === undefined ? mountStop : was.standing.stop);
 
   const restores = (was: HeldState) =>
     standsOn(was) !== stop && !carrying && !carriedHere && passing === undefined;
@@ -1800,7 +1813,7 @@ export function useSidePanel(
         if (!restores(was)) return change(was);
         const next = change(withPanelOf(was, keptOn));
 
-        return next === was ? was : { ...next, standing: stop };
+        return next === was ? was : { ...next, standing: { stop } };
       };
 
       if (stage === undefined) setKept(restored);
@@ -1810,11 +1823,27 @@ export function useSidePanel(
   );
 
   const settle = (change: (held: HeldState) => HeldState) => {
-    const stood = (was: HeldState) => ({ ...change(was), standing: stop });
+    const stood = (was: HeldState) => ({ ...change(was), standing: { stop } });
 
     if (stage === undefined) setKept(stood);
     else setMoved((was) => stood(was ?? stage));
   };
+
+  const restoring = restores(holding);
+
+  useEffect(() => {
+    if (!restoring) return undefined;
+
+    const restored = (was: HeldState) =>
+      restores(was) ? { ...withPanelOf(was, keptOn), standing: { stop } } : was;
+
+    return afterPaint(() =>
+      startTransition(() => {
+        if (stage === undefined) setKept(restored);
+        else setMoved((was) => restored(was ?? stage));
+      }),
+    );
+  }, [restoring, stage, keptOn, stop]);
 
   const shells = useOwnedShells(useContext(TerminalsContext).held, useWindowAccount());
 
