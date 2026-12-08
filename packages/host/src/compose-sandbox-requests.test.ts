@@ -65,6 +65,22 @@ const AGENT_UID = 1001;
 const AGENT_GID = 1002;
 const ENDING_COMMAND = ["sh", "-c", "echo out; echo boom >&2; exit 7"];
 
+const decodeBindings = Schema.decodeUnknownSync(
+  Schema.Struct({
+    credentials: Schema.Array(
+      Schema.Struct({
+        name: Schema.String,
+        allowed_hosts: Schema.Array(Schema.String),
+        set_header: Schema.String,
+      }),
+    ),
+  }),
+);
+
+const decodeValues = Schema.decodeUnknownSync(
+  Schema.Struct({ values: Schema.Record(Schema.String, Schema.String) }),
+);
+
 const decodeNamed = Schema.decodeUnknownSync(
   Schema.Struct({
     name: Schema.String,
@@ -475,7 +491,11 @@ describe("composeSandboxRequests", () => {
         memoryMb: 8192,
         network: true,
         credentials: [
-          { name: "vespin-0", allowed_hosts: ["api.anthropic.com"], set_header: "x-api-key" },
+          {
+            name: expect.any(String),
+            allowed_hosts: ["api.anthropic.com"],
+            set_header: "x-api-key",
+          },
         ],
       });
 
@@ -610,13 +630,18 @@ describe("composeSandboxRequests", () => {
           done({ kind: SANDBOX_REQUEST_KIND.SET_CREDENTIALS }),
         ]);
 
-        expect(calls.find((call) => call.path === MACHINES)?.body).toMatchObject({
-          credentials: [
-            { name: "vespin-0", allowed_hosts: ["api.anthropic.com"], set_header: "x-api-key" },
-            { name: "vespin-1", allowed_hosts: ["github.com"], set_header: "authorization" },
-            { name: "vespin-2", allowed_hosts: ["api.github.com"], set_header: "authorization" },
-          ],
-        });
+        const { credentials: bound } = decodeBindings(
+          calls.find((call) => call.path === MACHINES)?.body,
+        );
+
+        expect(bound.map(({ allowed_hosts, set_header }) => [allowed_hosts, set_header])).toEqual([
+          [["api.anthropic.com"], "x-api-key"],
+          [["github.com"], "authorization"],
+          [["api.github.com"], "authorization"],
+        ]);
+
+        const valuesByHost = (values: Readonly<Record<string, string>>) =>
+          bound.map((binding) => [binding.allowed_hosts[0], values[binding.name]]);
 
         const credentialCalls = calls.filter((call) => call.path.includes("/credential-"));
 
@@ -629,21 +654,17 @@ describe("composeSandboxRequests", () => {
 
         expect(calls.filter((call) => call.path.endsWith("/start"))).toHaveLength(1);
 
-        expect(credentialCalls[1]?.body).toEqual({
-          values: {
-            "vespin-0": "fixture-anthropic-1",
-            "vespin-1": "Basic fixture-github-1",
-            "vespin-2": "Basic fixture-github-1",
-          },
-        });
+        expect(valuesByHost(decodeValues(credentialCalls[1]?.body).values)).toEqual([
+          ["api.anthropic.com", "fixture-anthropic-1"],
+          ["github.com", "Basic fixture-github-1"],
+          ["api.github.com", "Basic fixture-github-1"],
+        ]);
 
-        expect(credentialCalls[3]?.body).toEqual({
-          values: {
-            "vespin-0": "fixture-anthropic-2",
-            "vespin-1": "Basic fixture-github-2",
-            "vespin-2": "Basic fixture-github-2",
-          },
-        });
+        expect(valuesByHost(decodeValues(credentialCalls[3]?.body).values)).toEqual([
+          ["api.anthropic.com", "fixture-anthropic-2"],
+          ["github.com", "Basic fixture-github-2"],
+          ["api.github.com", "Basic fixture-github-2"],
+        ]);
       }),
   );
 
@@ -660,9 +681,9 @@ describe("composeSandboxRequests", () => {
 
       expect(touched(calls)).toEqual([
         `PUT ${MACHINES}/${SANDBOX}/credential-bindings`,
-        `PUT ${MACHINES}/${SANDBOX}/credential-values`,
         `POST ${MACHINES}/${SANDBOX}/stop`,
         `POST ${MACHINES}/${SANDBOX}/start`,
+        `PUT ${MACHINES}/${SANDBOX}/credential-values`,
       ]);
     }),
   );

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { zstdDecompressSync } from "node:zlib";
 import type { HostedDeviceAgentClient } from "@repo/features";
 import type { DeviceArch } from "@repo/features/device-agent-wire";
@@ -92,6 +93,8 @@ const MAKE_USER = [
 ].join("\n");
 
 const CREDENTIAL_BINDING_PREFIX = "vespin-";
+
+const CREDENTIAL_BINDING_HASH_CHARS = 32;
 
 const REASON = {
   UNANSWERED: "smolvm did not answer",
@@ -198,13 +201,19 @@ interface CommandFollowing {
 
 type CredentialsRequest = RequestOf<typeof SANDBOX_REQUEST_KIND.SET_CREDENTIALS>;
 
-const smolvmBindingName = (index: number) => `${CREDENTIAL_BINDING_PREFIX}${index}`;
+interface CredentialTarget {
+  readonly host: string;
+  readonly header: string;
+}
 
-const smolvmBinding = (
-  target: { readonly host: string; readonly header: string },
-  index: number,
-): SmolvmCredentialBinding => ({
-  name: smolvmBindingName(index),
+const smolvmBindingName = (target: CredentialTarget) =>
+  `${CREDENTIAL_BINDING_PREFIX}${createHash("sha256")
+    .update(JSON.stringify([target.host.toLowerCase(), target.header.toLowerCase()]))
+    .digest("hex")
+    .slice(0, CREDENTIAL_BINDING_HASH_CHARS)}`;
+
+const smolvmBinding = (target: CredentialTarget): SmolvmCredentialBinding => ({
+  name: smolvmBindingName(target),
   allowed_hosts: [target.host.toLowerCase()],
   set_header: target.header.toLowerCase(),
 });
@@ -546,19 +555,19 @@ const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing
       args.bindings.map(smolvmBinding),
     );
 
-    yield* smolvmSetCredentialValues(
-      socket,
-      name,
-      Object.fromEntries(
-        args.bindings.map((binding, index) => [smolvmBindingName(index), binding.value]),
-      ),
-    );
-
     if (taken.atNextStart || (taken.deferred ?? []).length > 0) {
       yield* smolvmStop(socket, name);
       yield* following.forgotten(name);
       yield* smolvmStart(socket, name);
     }
+
+    yield* smolvmSetCredentialValues(
+      socket,
+      name,
+      Object.fromEntries(
+        args.bindings.map((binding) => [smolvmBindingName(binding), binding.value]),
+      ),
+    );
   });
 
   const answered = (name: string, request: VmRequest) => {
