@@ -9,6 +9,7 @@ import {
 } from "@repo/features/manager-chat-thread-summary";
 import { CHAT_THREAD_WORDS, type ManagerChatLine } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
+import type { NewLineMark } from "@repo/features/new-line-model";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { SlackThreadMark, STATUS_TONE, ThreadReplies, ThreadRule } from "@repo/ui";
@@ -157,10 +158,15 @@ export function ThreadAskRule({
   return <ThreadRule count={count} mark={useThreadMark(agentId, messages)} />;
 }
 
-export interface ThreadDoors {
+export interface OpenedThread {
   readonly agentId: string;
+  readonly root: string;
+  readonly mark?: NewLineMark | undefined;
+}
+
+export interface ThreadDoors {
   readonly open: string | undefined;
-  readonly onOpen: (root: string) => void;
+  readonly onOpen: (opened: OpenedThread) => void;
 }
 
 const ThreadDoorsContext = createContext<ThreadDoors | undefined>(undefined);
