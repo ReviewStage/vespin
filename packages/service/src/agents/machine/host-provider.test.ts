@@ -67,6 +67,10 @@ const RING = Result.getOrThrow(parseKeyRing(KEYS));
 
 const DIGEST = `sha256:${"ab".repeat(32)}`;
 
+const PINNED_IMAGE = `ghcr.io/reviewstage/agent-image@${DIGEST}`;
+
+const IMAGE_ACCOUNTS: readonly unknown[] = ["root", "ubuntu"];
+
 const SECRET = "fixture-secret-7c41e9";
 
 const WORKSPACE_VALUE = "fixture-workspace-value-52b0d3";
@@ -126,6 +130,10 @@ async function answerFrom(
   args: DeviceAgentObject,
 ): Promise<SandboxOutcome> {
   if (kind === SANDBOX_REQUEST_KIND.CREATE) {
+    if (IMAGE_ACCOUNTS.includes(args["user"])) {
+      return { outcome: SANDBOX_OUTCOME.FAILED, reason: "useradd: the user already exists" };
+    }
+
     await provider.sandbox.create({ name });
 
     return {
@@ -243,7 +251,7 @@ it.layer(getTestDB())("a host VM reached through its device's requests", (it) =>
         const answering = Effect.orDie(deviceAnswered(userId, deviceId, memory.provider, seen));
 
         const registry = sandboxRegistry(
-          [hostSandboxEntry({ context, keys: KEYS, image: Effect.succeed(DIGEST) })],
+          [hostSandboxEntry({ context, keys: KEYS, image: Effect.succeed(PINNED_IMAGE) })],
           { deploymentDefault: undefined, unextendedCap: Duration.hours(5) },
         );
 
@@ -326,7 +334,7 @@ it.layer(getTestDB())("a host VM reached through its device's requests", (it) =>
       const context = yield* Effect.context<DatabaseServices>();
 
       const registry = sandboxRegistry(
-        [hostSandboxEntry({ context, keys: KEYS, image: Effect.succeed(DIGEST) })],
+        [hostSandboxEntry({ context, keys: KEYS, image: Effect.succeed(PINNED_IMAGE) })],
         { deploymentDefault: undefined, unextendedCap: Duration.hours(5) },
       );
 
@@ -362,7 +370,7 @@ it.layer(getTestDB())("a host VM reached through its device's requests", (it) =>
         const answering = Effect.orDie(deviceAnswered(userId, deviceId, memory.provider, seen));
 
         const registry = sandboxRegistry(
-          [hostSandboxEntry({ context, keys: KEYS, image: Effect.succeed(DIGEST) })],
+          [hostSandboxEntry({ context, keys: KEYS, image: Effect.succeed(PINNED_IMAGE) })],
           { deploymentDefault: undefined, unextendedCap: Duration.hours(5) },
         );
 
@@ -417,7 +425,7 @@ it.layer(getTestDB())("a host VM reached through its device's requests", (it) =>
       const answering = Effect.orDie(deviceAnswered(userId, deviceId, memory.provider, seen));
 
       const registry = sandboxRegistry(
-        [hostSandboxEntry({ context, keys: KEYS, image: Effect.succeed(DIGEST) })],
+        [hostSandboxEntry({ context, keys: KEYS, image: Effect.succeed(PINNED_IMAGE) })],
         { deploymentDefault: undefined, unextendedCap: Duration.hours(5) },
       );
 

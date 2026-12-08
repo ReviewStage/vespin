@@ -1,5 +1,7 @@
 export const AGENT_USER = "agent";
 
+export const AGENT_HOME_FOLDERS: readonly string[] = [`/home/${AGENT_USER}/.codex`];
+
 export const SHARED_FILES_DIRECTORY = "/tmp/shared";
 
 const PLAYWRIGHT_CORE = "/usr/local/lib/node_modules/playwright/node_modules/playwright-core";

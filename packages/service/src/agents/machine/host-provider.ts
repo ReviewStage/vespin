@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { zstdCompressSync } from "node:zlib";
+import { AGENT_HOME_FOLDERS, AGENT_USER } from "@repo/agent-runner/pins";
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
   type HostSandbox as HostSandboxRow,
@@ -92,6 +93,8 @@ const SAID = {
 } as const;
 
 const isImageDigest = Schema.is(sandboxImageDigestSchema);
+
+const pinnedDigestOf = (pinned: string) => pinned.slice(pinned.lastIndexOf("@") + 1);
 
 type AnswerOf<K extends SandboxRequestKind> = Extract<SandboxAnswer, { readonly kind: K }>;
 
@@ -241,7 +244,9 @@ function hostProviderFor(placement: DevicePlacement, needs: HostProviderNeeds) {
 
   const created = (name: string, ask: HostVmCreate) =>
     Effect.gen(function* () {
-      const image = yield* Effect.mapError(needs.image, () => unavailable(SAID.NO_IMAGE));
+      const image = pinnedDigestOf(
+        yield* Effect.mapError(needs.image, () => unavailable(SAID.NO_IMAGE)),
+      );
 
       if (!isImageDigest(image)) return yield* Effect.fail(unavailable(SAID.NO_IMAGE));
       const machine = yield* standing(placement.userId, placement.deviceId);
@@ -266,7 +271,7 @@ function hostProviderFor(placement: DevicePlacement, needs: HostProviderNeeds) {
         return yield* Effect.fail(refusedWith(refused(REFUSAL.NAME_TAKEN), "the name is taken"));
       }
 
-      const made = yield* asked(
+      yield* asked(
         row,
         {
           kind: SANDBOX_REQUEST_KIND.CREATE,
@@ -274,20 +279,24 @@ function hostProviderFor(placement: DevicePlacement, needs: HostProviderNeeds) {
             image,
             vcpus,
             memoryMib: vcpus * HOST_PROVIDER.MIB_PER_VCPU,
-            user: HOST_PROVIDER.ROOT,
-            homeFolders: [],
+            user: AGENT_USER,
+            homeFolders: AGENT_HOME_FOLDERS,
             tags: ask.tags,
             branchable: false,
           },
         },
         HOST_PROVIDER.CREATE_WAIT,
       ).pipe(
+        Effect.flatMap((made) => stored(recordHostSandboxArch(name, made.arch))),
         Effect.tapError(() =>
-          Effect.ignore(stored(markHostSandboxWanted(name, HOST_SANDBOX_STATE.DELETED))),
+          Effect.ignore(
+            Effect.andThen(
+              stored(markHostSandboxWanted(name, HOST_SANDBOX_STATE.DELETED)),
+              asked(row, { kind: SANDBOX_REQUEST_KIND.DELETE, args: {} }),
+            ),
+          ),
         ),
       );
-
-      yield* stored(recordHostSandboxArch(name, made.arch));
     });
 
   const infoOf = (name: string) =>
