@@ -196,6 +196,7 @@ export interface KeptCollectionsDatabase {
   readonly keep: (stored: StoredKind) => KeepCollection;
   readonly close: () => Promise<void>;
   readonly generations?: CacheGenerations | undefined;
+  readonly words?: ((file: string) => Promise<KeptWordsDatabase>) | undefined;
 }
 
 interface CacheGenerations {
@@ -467,10 +468,34 @@ export function warmStringCollation(): void {
   void new Intl.Collator().compare("", "");
 }
 
+const keptWordsBeside = (
+  opening: Promise<KeptWordsDatabase>,
+): Effect.Effect<KeptWords, never, Scope.Scope> =>
+  Effect.gen(function* () {
+    opening.catch(() => undefined);
+
+    yield* Effect.addFinalizer(() =>
+      Effect.promise(() =>
+        opening.then(
+          (database) => database.close(),
+          () => undefined,
+        ),
+      ),
+    );
+
+    return keptWordsOnceOpen(opening.then(keptWordsIn));
+  });
+
+export interface KeptWordsPlace {
+  readonly place: string;
+  readonly open?: ((file: string) => Promise<KeptWordsDatabase>) | undefined;
+}
+
 export const keptCollectionsAt = Effect.fn("host/keptCollectionsAt")(function* (
   collections: KeptCollectionsDriver,
   place: string,
   accountId: string,
+  wordsAt?: KeptWordsPlace,
 ): Effect.fn.Return<KeptCollections, LocalDatabaseFailed, Scope.Scope> {
   const opened = yield* Effect.acquireRelease(
     Effect.tryPromise({
@@ -488,9 +513,14 @@ export const keptCollectionsAt = Effect.fn("host/keptCollectionsAt")(function* (
   const keep = (stored: StoredKind) =>
     keepsKind(collections.kept, stored) ? opened.keep(stored) : undefined;
 
+  const wordsOpen = opened.words ?? wordsAt?.open;
+
   return {
     keep,
-    words: keptWordsInMemory(),
+    words:
+      wordsAt === undefined || wordsOpen === undefined
+        ? keptWordsInMemory()
+        : yield* keptWordsBeside(wordsOpen(wordsAt.place)),
     retired: retiredCollectionsDropped(opened.generations, accountId),
     settled: claimsSettled(opened.generations, accountId),
     heldRows: collections.heldRows,
@@ -526,28 +556,14 @@ export const openKeptCollections = Effect.fn("host/openKeptCollections")(functio
     }).pipe(Effect.mapError(failed));
 
   const file = yield* placedFile(COLLECTIONS_FILE);
-  const kept = yield* keptCollectionsAt(collections, file, accountId);
-
-  if (words === undefined) return kept;
   const wordsFile = yield* placedFile(WORDS_FILE).pipe(Effect.option);
 
-  if (Option.isNone(wordsFile)) return kept;
-
-  const wordsDatabase = words(wordsFile.value);
-  wordsDatabase.catch(() => undefined);
-
-  yield* Effect.addFinalizer(() =>
-    Effect.promise(() =>
-      wordsDatabase.then(
-        (database) => database.close(),
-        () => undefined,
-      ),
-    ),
+  return yield* keptCollectionsAt(
+    collections,
+    file,
+    accountId,
+    Option.isNone(wordsFile) ? undefined : { place: wordsFile.value, open: words },
   );
-
-  const keptWords = wordsDatabase.then(keptWordsIn);
-
-  return { ...kept, words: keptWordsOnceOpen(keptWords) };
 });
 
 export const forgetLocalDatabase = Effect.fn("host/forgetLocalDatabase")(function* (

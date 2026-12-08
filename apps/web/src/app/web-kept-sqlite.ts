@@ -5,7 +5,7 @@ import {
   type SqlitePrimitives,
   type SqliteRow,
 } from "@repo/host/kept-sqlite";
-import type { KeptCollectionsDatabase } from "@repo/host/local-database";
+import type { KeptCollectionsDatabase, KeptWordsDatabase } from "@repo/host/local-database";
 import {
   type BrowserWASQLiteDatabase,
   openBrowserWASQLiteOPFSDatabase,
@@ -35,4 +35,8 @@ export async function keptCollectionsIn(
   sizes: KeptSqliteSizes,
 ): Promise<KeptCollectionsDatabase> {
   return keptCollectionsOver(await keptSqliteStore(primitivesOver(database), sizes));
+}
+
+export function keptWordsIn(database: BrowserWASQLiteDatabase): KeptWordsDatabase {
+  return primitivesOver(database);
 }

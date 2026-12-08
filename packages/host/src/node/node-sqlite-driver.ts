@@ -34,11 +34,12 @@ const nodeSqliteDriver: LocalDatabaseDriverSeam = {
   open,
   collections: {
     open: async (file) =>
-      keptCollectionsOver(
-        await keptSqliteStore(nodeSqlitePrimitives(file), {
+      keptCollectionsOver({
+        ...(await keptSqliteStore(nodeSqlitePrimitives(file), {
           budgetBytes: DESKTOP_COLLECTIONS_BUDGET_BYTES,
-        }),
-      ),
+        })),
+        words: async (wordsFile) => nodeSqlitePrimitives(wordsFile),
+      }),
     kept: new Set(),
   },
 };
