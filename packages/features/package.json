@@ -229,6 +229,7 @@
     "./search-tokens": "./src/search-tokens.js",
     "./section-icon-model": "./src/section-icon-model.js",
     "./device-agent-wire": "./src/device-agent-wire.js",
+    "./sandbox-request-wire": "./src/sandbox-request-wire.js",
     "./checkout-path": "./src/checkout-path.js",
     "./host-connect-words": "./src/host-connect-words.js",
     "./host-pairing-view": "./src/host-pairing-view.js",

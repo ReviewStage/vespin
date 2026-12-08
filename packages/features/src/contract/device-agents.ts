@@ -25,6 +25,13 @@ import {
   hostPairingStartRequestSchema,
   ownDeviceEnrollRequestSchema,
 } from "../host-wire.js";
+import {
+  SANDBOX_REQUEST_BOUNDS,
+  sandboxRequestAnswerRequestSchema,
+  sandboxRequestClaimAnswerSchema,
+  sandboxRequestClaimRequestSchema,
+  sandboxRequestsAnswerSchema,
+} from "../sandbox-request-wire.js";
 import { HOSTED_SERVICE_PATH } from "../service-paths.js";
 import { HOSTED_API_ERROR } from "../service-wire.js";
 import { bodyCap, declaredProcedure, exactInput, refuses } from "./base.js";
@@ -125,5 +132,31 @@ export const deviceAgentsContract = {
     .meta(bodyCap(ANSWER_BODY_BYTES))
     .meta(openapi({ method: HTTP_METHOD.POST, path: HOSTED_SERVICE_PATH.DEVICE_AGENT_REQUESTS }))
     .input(exactInput(deviceAgentAnswerRequestSchema))
+    .output(EffectSchema.flip(deviceAgentDoneAnswerSchema)),
+  sandboxRequests: deviceProcedure
+    .meta(
+      openapi({ method: HTTP_METHOD.GET, path: HOSTED_SERVICE_PATH.DEVICE_AGENT_SANDBOX_REQUESTS }),
+    )
+    .input(deviceAgentDeviceRequestSchema)
+    .output(EffectSchema.flip(sandboxRequestsAnswerSchema)),
+  claimSandboxRequest: deviceProcedure
+    .meta(bodyCap(SMALL_BODY_BYTES))
+    .meta(
+      openapi({
+        method: HTTP_METHOD.POST,
+        path: HOSTED_SERVICE_PATH.DEVICE_AGENT_SANDBOX_REQUEST_CLAIM,
+      }),
+    )
+    .input(exactInput(sandboxRequestClaimRequestSchema))
+    .output(EffectSchema.flip(sandboxRequestClaimAnswerSchema)),
+  answerSandboxRequest: deviceProcedure
+    .meta(bodyCap(SANDBOX_REQUEST_BOUNDS.ANSWER_BODY_BYTES))
+    .meta(
+      openapi({
+        method: HTTP_METHOD.POST,
+        path: HOSTED_SERVICE_PATH.DEVICE_AGENT_SANDBOX_REQUESTS,
+      }),
+    )
+    .input(exactInput(sandboxRequestAnswerRequestSchema))
     .output(EffectSchema.flip(deviceAgentDoneAnswerSchema)),
 };
