@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
-import { LIVE_POLL_URL, type SealedLiveQueryWire } from "@repo/features/live-wire";
+import { LIVE_POLL_URL, LIVE_SIGNED_OUT, type SealedLiveQueryWire } from "@repo/features/live-wire";
 import { MANAGER_THREAD_ROWS_READ, type MessageRow } from "@repo/features/messages-live";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { type CollectionsStore, entityPool, rowOf } from "@repo/sync";
@@ -23,6 +23,8 @@ import { MESSAGE, messagesPool, type PooledMessage } from "./messages-pool.js";
 import { OLDER_PAGE } from "./pool-rows.js";
 
 const AGENT = "manager-a";
+
+const GONE = { failure: LIVE_SIGNED_OUT.failure, gone: true } as const;
 
 const folder = Effect.provide(
   temporaryDirectoryScoped("manager-threads-pool-"),
@@ -152,7 +154,7 @@ function opened(file: string) {
     );
 
     const asked = yield* Queue.unbounded<ManagerThreadsSeal>();
-    const waiting = yield* Queue.unbounded<ManagerThreadsAnswer>();
+    const waiting = yield* Queue.unbounded<ManagerThreadsAnswer | typeof GONE>();
     const pageAsked = yield* Queue.unbounded<ManagerThreadsSeal>();
     const pages = yield* Queue.unbounded<ManagerThreadsAnswer>();
 
@@ -193,6 +195,8 @@ function opened(file: string) {
 
     const answered = (said: Said) =>
       Effect.flatMap(sealed, (seal) => Effect.as(Queue.offer(waiting, answerOf(said)), seal));
+
+    const gone = Effect.flatMap(sealed, () => Queue.offer(waiting, GONE));
 
     const paged = (said: Said) =>
       Effect.flatMap(Queue.take(pageAsked), (seal) =>
@@ -267,6 +271,7 @@ function opened(file: string) {
       threadIds,
       messageRows,
       answered,
+      gone,
       paged,
       drawnAs,
       drawnWhere,
@@ -445,6 +450,20 @@ it.effect(
 
       yield* held.close;
     }),
+);
+
+it.effect("an older page asked after the follow stopped for a gone account fails", () =>
+  Effect.gen(function* () {
+    const file = join(yield* folder, "pool.sqlite");
+    const held = yield* opened(file);
+
+    yield* held.gone;
+    yield* TestClock.adjust(Duration.seconds(5));
+
+    assert.equal(yield* held.threads.older, OLDER_PAGE.FAILED);
+
+    yield* held.close;
+  }),
 );
 
 it.effect(

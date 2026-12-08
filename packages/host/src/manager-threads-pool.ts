@@ -348,7 +348,9 @@ function messagesFollowed(
       const subscription = query.subscribeChanges(moved, { includeInitialState: false });
 
       current = { ...asked, query, stop: () => subscription.unsubscribe() };
-      void query.preload().then(moved, () => undefined);
+      void query.preload().then(moved, () => {
+        if (current?.query === query) current = released(current);
+      });
     };
 
     yield* Effect.forkScoped(
@@ -742,7 +744,14 @@ export function managerThreadsPool(
               }),
           );
 
-          if (dependencies.on()) yield* Effect.forkScoped(restarting(attempt));
+          if (dependencies.on()) {
+            yield* Effect.forkScoped(
+              Effect.ensuring(
+                restarting(attempt),
+                Effect.sync(() => Deferred.doneUnsafe(firstWhole, Effect.succeed(false))),
+              ),
+            );
+          }
 
           yield* dependencies.messagesStood;
           yield* drawnOf(pool, held, answer, shows);
