@@ -323,13 +323,17 @@ it.layer(getTestDB())("a reader's Later items", (it) => {
   );
 
   it.effect(
-    "follow a Manager thread reminder an older release writes, and keep one this release changed since",
+    "follow a Manager thread reminder an older release sets, sets again, moves, and clears, and keep one this release changed since",
     () =>
       Effect.gen(function* () {
         const { owner, agentId } = yield* openReaderOfMessages;
         const root = yield* say(owner, agentId, "t1", null, SAID_AT);
         const threadReply = yield* say(owner, agentId, "t1a", "t1", REPLIED_AT);
         const thread = managerThread(agentId, "t1");
+
+        yield* remindThread(owner, thread, IN_AN_HOUR, SAID_AT, "t1a");
+        const [mirrored] = yield* listLaterItems(owner);
+        yield* removeLaterItem(owner, mirrored?.id ?? assert.fail("no row"));
 
         yield* remindThread(owner, thread, IN_AN_HOUR, REPLIED_AT, "t1a");
         assert.deepEqual(yield* remindersOf(owner), [[threadReply, IN_AN_HOUR.toISOString()]]);
@@ -344,29 +348,62 @@ it.layer(getTestDB())("a reader's Later items", (it) => {
       }),
   );
 
-  it.effect("follow an Inbox reminder an older release sets, moves, and clears", () =>
-    Effect.gen(function* () {
-      const { owner, workspaceId, agentId } = yield* openReaderOfMessages;
-      const db = yield* Database;
-      const { itemId, ask, reply } = yield* openItem(owner, workspaceId, agentId);
-      const readOf = and(eq(inboxItemRead.itemId, itemId), eq(inboxItemRead.userId, owner));
+  it.effect(
+    "follow an Inbox reminder an older release sets, moves, and clears, leaving another message's row at the same time",
+    () =>
+      Effect.gen(function* () {
+        const { owner, workspaceId, agentId } = yield* openReaderOfMessages;
+        const db = yield* Database;
+        const { itemId, ask, reply } = yield* openItem(owner, workspaceId, agentId);
+        const readOf = and(eq(inboxItemRead.itemId, itemId), eq(inboxItemRead.userId, owner));
 
+        yield* db.insert(inboxItemRead).values({
+          itemId,
+          userId: owner,
+          remindAt: IN_AN_HOUR,
+          remindThrough: SAID_AT,
+          remindMessageId: reply,
+        });
+        assert.deepEqual(yield* remindersOf(owner), [[reply, IN_AN_HOUR.toISOString()]]);
+
+        yield* db.update(inboxItemRead).set({ remindMessageId: null }).where(readOf);
+        assert.deepEqual(yield* remindersOf(owner), [[ask, IN_AN_HOUR.toISOString()]]);
+
+        yield* putLaterItem(owner, messageSubject(reply), IN_AN_HOUR);
+        yield* db
+          .update(inboxItemRead)
+          .set({ remindAt: null, remindThrough: null, remindMessageId: null })
+          .where(readOf);
+        assert.deepEqual(yield* remindersOf(owner), [[reply, IN_AN_HOUR.toISOString()]]);
+      }),
+  );
+
+  it.effect("keep a message's other older-release reminder when one of its two is cleared", () =>
+    Effect.gen(function* () {
+      const { owner, agentId, itemId } = yield* openReaderOfMessages;
+      const db = yield* Database;
+      const shared = yield* say(owner, agentId, "s1", null, SAID_AT);
+      const thread = managerThread(agentId, "s1");
+      const readOf = and(eq(inboxItemRead.itemId, itemId), eq(inboxItemRead.userId, owner));
+      yield* db.update(inboxMessage).set({ itemId }).where(eq(inboxMessage.id, shared));
+
+      yield* remindThread(owner, thread, TOMORROW, SAID_AT, null);
       yield* db.insert(inboxItemRead).values({
         itemId,
         userId: owner,
         remindAt: IN_AN_HOUR,
         remindThrough: SAID_AT,
-        remindMessageId: reply,
+        remindMessageId: shared,
       });
-      assert.deepEqual(yield* remindersOf(owner), [[reply, IN_AN_HOUR.toISOString()]]);
-
-      yield* db.update(inboxItemRead).set({ remindMessageId: null }).where(readOf);
-      assert.deepEqual(yield* remindersOf(owner), [[ask, IN_AN_HOUR.toISOString()]]);
+      assert.deepEqual(yield* remindersOf(owner), [[shared, IN_AN_HOUR.toISOString()]]);
 
       yield* db
         .update(inboxItemRead)
         .set({ remindAt: null, remindThrough: null, remindMessageId: null })
         .where(readOf);
+      assert.deepEqual(yield* remindersOf(owner), [[shared, TOMORROW.toISOString()]]);
+
+      yield* clearThreadReminder(owner, thread);
       assert.deepEqual(yield* remindersOf(owner), []);
     }),
   );
