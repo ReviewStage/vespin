@@ -36,7 +36,11 @@ import { HostedInstalledSkillClient } from "@repo/features/installed-skill-clien
 import { INTEGRATION_LANDING } from "@repo/features/integration-wire";
 import { LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
-import { MANAGER_THREAD_ROWS_READ, MESSAGES_READ } from "@repo/features/messages-live";
+import {
+  MANAGER_CHAT_PIN_ROWS_READ,
+  MANAGER_THREAD_ROWS_READ,
+  MESSAGES_READ,
+} from "@repo/features/messages-live";
 import { agentName } from "@repo/features/model-label";
 import { SYNC_FAMILY, type SyncSwitch } from "@repo/features/sync-families";
 import {
@@ -129,6 +133,7 @@ import {
 } from "./local-copy.js";
 import { LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
+import { MANAGER_PIN, managerPinsPool } from "./manager-pins-pool.js";
 import {
   MANAGER_THREAD,
   type ManagerThreadsPool,
@@ -293,6 +298,7 @@ const FIRST_OPENED: readonly ((pool: EntityPool) => Effect.Effect<void>)[] = [
   (pool) => pool.warm(MESSAGE),
   (pool) => pool.warm(TURN),
   (pool) => pool.warm(MANAGER_THREAD),
+  (pool) => pool.warm(MANAGER_PIN),
   (pool) => pool.warm(PLAN),
   (pool) => pool.warm(AGENT),
   (pool) => pool.warm(TASK_RECORD),
@@ -553,6 +559,26 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     threads = threadsPool;
 
+    const pinsPool = yield* managerPinsPool({
+      pool,
+      on: () => switches.on(SYNC_FAMILY.MESSAGES.switch),
+      lay: messages.lay,
+      messagesStood: messages.stood,
+      seal: ({ agentId, poll, after, sync }) => {
+        const userId = accountId();
+
+        if (userId === undefined) return Effect.succeed(LIVE_SIGNED_OUT);
+
+        return served(
+          agentClient.liveRead(
+            MANAGER_CHAT_PIN_ROWS_READ,
+            { id: agentId, userId, sync },
+            poll ? { after } : undefined,
+          ),
+        );
+      },
+    });
+
     const taskHolds = yield* Deferred.make<TasksHeld>();
 
     const poolRows = yield* heldPoolRows({
@@ -560,6 +586,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       messages,
       turns,
       threads: threadsPool,
+      pins: pinsPool,
       tasksHeld: {
         task: (taskId) => Effect.flatMap(Deferred.await(taskHolds), (held) => held.task(taskId)),
         comments: (taskId) =>
@@ -1093,6 +1120,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       yield* poolThreads.end;
       yield* messages.forget;
       yield* threadsPool.forget;
+      yield* pinsPool.forget;
       yield* workspaces.reset;
       yield* tasks.reset;
       yield* agents.reset;

@@ -1,0 +1,362 @@
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { NodeFileSystem } from "@effect/platform-node";
+import { it } from "@effect/vitest";
+import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
+import { LIVE_POLL_URL, LIVE_SIGNED_OUT, type SealedLiveQueryWire } from "@repo/features/live-wire";
+import { MANAGER_CHAT_PINS_SHOWN } from "@repo/features/manager-threads-live";
+import { MANAGER_CHAT_PIN_ROWS_READ, type MessageRow } from "@repo/features/messages-live";
+import { temporaryDirectoryScoped } from "@repo/runtime/testing";
+import { type CollectionsStore, entityPool, rowOf } from "@repo/sync";
+import { nodeKeptCollections } from "@repo/sync/testing";
+import { createLiveQueryCollection } from "@tanstack/db";
+import { Duration, Effect, Exit, Option, Queue, Schema, Scope } from "effect";
+import { TestClock } from "effect/testing";
+import {
+  type DrawnPinnedThread,
+  MANAGER_PIN,
+  type ManagerPinsAnswer,
+  type ManagerPinsSeal,
+  managerPinsPool,
+  type PooledPinnedThread,
+} from "./manager-pins-pool.js";
+import { messagesPool } from "./messages-pool.js";
+
+const FIRST = "manager-a";
+
+const SECOND = "manager-b";
+
+const GONE = { failure: LIVE_SIGNED_OUT.failure, gone: true } as const;
+
+const folder = Effect.provide(temporaryDirectoryScoped("manager-pins-pool-"), NodeFileSystem.layer);
+
+type PinRow = typeof MANAGER_CHAT_PIN_ROWS_READ.parts.threads.row.Type;
+
+function pinned(agentId: string, root: string, pinnedAt: number): PinRow {
+  return {
+    agentId,
+    rootId: `chat-${root}`,
+    rootMessageId: root,
+    rootSeq: pinnedAt,
+    latestSeq: pinnedAt,
+    replyCount: 0,
+    managerTitle: "Release manager",
+    managerFace: null,
+    lastActivityAt: pinnedAt,
+    unread: false,
+    readThrough: null,
+    markedUnread: false,
+    remindAt: null,
+    remindThrough: null,
+    pinnedAt,
+  };
+}
+
+function rootOf(row: PinRow): MessageRow {
+  return {
+    id: row.rootMessageId,
+    itemId: null,
+    agentId: row.agentId,
+    chatId: row.rootId,
+    seq: row.rootSeq,
+    clientKey: null,
+    author: INBOX_MESSAGE_AUTHOR.AGENT,
+    userId: null,
+    name: "Release manager",
+    text: `message ${row.rootMessageId}`,
+    ask: null,
+    answers: null,
+    addresseeId: null,
+    addresseeName: null,
+    attachments: [],
+    threadRoot: null,
+    broadcast: false,
+    turnId: null,
+    lineId: null,
+    growing: false,
+    createdAt: row.rootSeq,
+    editedAt: null,
+    reactionKinds: [],
+    reactionCounts: [],
+    reactionsReacted: [],
+    reactionEmoji: [],
+    reactorKinds: [],
+    reactorNames: [],
+    reactorUserIds: [],
+    pinnedAt: row.pinnedAt,
+    pinnedByName: "Dana",
+    thread: null,
+    slackMirrored: false,
+  };
+}
+
+const encodeThreads = Schema.encodeSync(Schema.Array(MANAGER_CHAT_PIN_ROWS_READ.parts.threads.row));
+
+const encodeMessages = Schema.encodeSync(
+  Schema.Array(MANAGER_CHAT_PIN_ROWS_READ.parts.messages.row),
+);
+
+interface Said {
+  readonly threads: readonly PinRow[];
+  readonly next: string;
+  readonly past?: string;
+  readonly threadsGone?: readonly string[];
+}
+
+function answerOf(said: Said): ManagerPinsAnswer {
+  const query = (
+    rows: readonly unknown[],
+    gone: readonly string[] | undefined,
+  ): SealedLiveQueryWire => ({
+    capability: LIVE_POLL_URL,
+    queryFingerprint: LIVE_POLL_URL,
+    expiresAt: 0,
+    digest: said.next,
+    rows,
+    sync: { ...(said.past === undefined ? undefined : { past: said.past }), next: said.next },
+    ...(said.past === undefined ? undefined : { gone: gone ?? [] }),
+  });
+
+  return {
+    url: LIVE_POLL_URL,
+    queries: {
+      threads: query(encodeThreads(said.threads), said.threadsGone),
+      messages: query(encodeMessages(said.threads.map(rootOf)), undefined),
+      files: query([], undefined),
+    },
+  };
+}
+
+function opened(file: string) {
+  return Effect.gen(function* () {
+    const database = nodeKeptCollections(file);
+    const scope = yield* Scope.make();
+
+    yield* Scope.addFinalizer(
+      scope,
+      Effect.promise(() => database.close()),
+    );
+
+    const collections: CollectionsStore = { keep: database.keep, scope, heldRows: undefined };
+
+    const pool = yield* Scope.provide(scope)(
+      entityPool({
+        mintKey: () => "key",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+        store: { collections: () => collections },
+      }),
+    );
+
+    const asked = yield* Queue.unbounded<ManagerPinsSeal>();
+    const waiting = new Map<string, Queue.Queue<ManagerPinsAnswer | typeof GONE>>();
+
+    const waitingOf = (agentId: string) =>
+      Effect.gen(function* () {
+        const made =
+          waiting.get(agentId) ?? (yield* Queue.unbounded<ManagerPinsAnswer | typeof GONE>());
+
+        waiting.set(agentId, made);
+
+        return made;
+      });
+
+    const messages = yield* Scope.provide(scope)(
+      messagesPool({ pool, on: () => true, seal: () => Effect.never }),
+    );
+
+    const pins = yield* Scope.provide(scope)(
+      managerPinsPool({
+        pool,
+        on: () => true,
+        lay: messages.lay,
+        messagesStood: messages.stood,
+        seal: (seal) =>
+          Effect.andThen(
+            Queue.offer(asked, seal),
+            Effect.flatMap(waitingOf(seal.agentId), Queue.take),
+          ),
+      }),
+    );
+
+    const drawnRows = new Map<string, Queue.Queue<readonly DrawnPinnedThread[]>>();
+
+    const drawing = (agentId: string) =>
+      Effect.gen(function* () {
+        const rows = yield* Queue.unbounded<readonly DrawnPinnedThread[]>();
+
+        drawnRows.set(agentId, rows);
+        yield* Effect.forkIn(
+          pins.drawn(agentId, (drawn) => Queue.offerUnsafe(rows, drawn)),
+          scope,
+        );
+      });
+
+    const sealed = (agentId: string): Effect.Effect<ManagerPinsSeal> =>
+      Effect.flatMap(Queue.poll(asked), (taken) =>
+        Option.match(taken, {
+          onSome: (seal) =>
+            seal.agentId === agentId
+              ? Effect.succeed(seal)
+              : Effect.andThen(Queue.offer(asked, seal), sealed(agentId)),
+          onNone: () => Effect.andThen(TestClock.adjust(Duration.seconds(1)), sealed(agentId)),
+        }),
+      );
+
+    const answered = (agentId: string, said: Said) =>
+      Effect.flatMap(sealed(agentId), (seal) =>
+        Effect.as(
+          Effect.flatMap(waitingOf(agentId), (queue) => Queue.offer(queue, answerOf(said))),
+          seal,
+        ),
+      );
+
+    const gone = (agentId: string) =>
+      Effect.flatMap(sealed(agentId), () =>
+        Effect.flatMap(waitingOf(agentId), (queue) => Queue.offer(queue, GONE)),
+      );
+
+    const drawnAs = (agentId: string, roots: readonly string[]): Effect.Effect<void> => {
+      const rows = drawnRows.get(agentId);
+
+      assert.ok(rows !== undefined);
+
+      return Effect.flatMap(Queue.take(rows), (drawn) =>
+        drawn.map((row) => row.id).join() === roots.join() ? Effect.void : drawnAs(agentId, roots),
+      );
+    };
+
+    const keptIds = Effect.gen(function* () {
+      const collection = yield* pool.collection(MANAGER_PIN);
+
+      const query = createLiveQueryCollection({
+        query: (q) => q.from({ thread: collection }),
+        startSync: true,
+        gcTime: 0,
+      });
+
+      yield* Effect.promise(() => query.preload());
+
+      const ids = query.toArray.map((row) => rowOf<PooledPinnedThread, object>(row).id).toSorted();
+
+      yield* Effect.promise(() => query.cleanup());
+
+      return ids;
+    });
+
+    return {
+      pins,
+      drawing,
+      answered,
+      gone,
+      drawnAs,
+      keptIds,
+      close: Scope.close(scope, Exit.void),
+    };
+  });
+}
+
+it.effect(
+  "each Manager's pinned threads draw newest pinned first, and a whole answer for one Manager drops only that Manager's threads it no longer carries",
+  () =>
+    Effect.gen(function* () {
+      const held = yield* opened(join(yield* folder, "pool.sqlite"));
+
+      yield* held.drawing(FIRST);
+      yield* held.drawing(SECOND);
+      yield* held.answered(FIRST, {
+        threads: [pinned(FIRST, "older", 1), pinned(FIRST, "newer", 2)],
+        next: "10",
+      });
+      yield* held.answered(SECOND, { threads: [pinned(SECOND, "theirs", 3)], next: "10" });
+      yield* held.drawnAs(FIRST, ["newer", "older"]);
+      yield* held.drawnAs(SECOND, ["theirs"]);
+
+      yield* held.answered(FIRST, { threads: [pinned(FIRST, "newer", 2)], next: "11" });
+      yield* held.drawnAs(FIRST, ["newer"]);
+      assert.deepEqual(yield* held.keptIds, ["newer", "theirs"]);
+
+      yield* held.close;
+    }),
+);
+
+it.effect(
+  "a pin landing past the 200 shown keeps the newest pinned, dropping the oldest, as the delta names nothing gone",
+  () =>
+    Effect.gen(function* () {
+      const held = yield* opened(join(yield* folder, "pool.sqlite"));
+
+      const page = Array.from({ length: MANAGER_CHAT_PINS_SHOWN }, (_, at) =>
+        pinned(FIRST, `pin-${at}`, MANAGER_CHAT_PINS_SHOWN - at + 1),
+      );
+
+      yield* held.drawing(FIRST);
+      yield* held.answered(FIRST, { threads: page, next: "10" });
+      yield* held.answered(FIRST, {
+        threads: [pinned(FIRST, "newest", 1000)],
+        next: "11",
+        past: "10",
+      });
+
+      const kept = ["newest", ...page.slice(0, -1).map((row) => row.rootMessageId)];
+      const asked = yield* held.answered(FIRST, { threads: [], next: "12", past: "11" });
+
+      assert.equal(asked.sync, "11");
+      yield* held.drawnAs(FIRST, kept);
+
+      yield* held.close;
+    }),
+);
+
+it.effect(
+  "each Manager resumes from its own cursor, and a Manager the reader can no longer read leaves with its cursor",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const first = yield* opened(file);
+
+      yield* first.drawing(FIRST);
+      yield* first.drawing(SECOND);
+      yield* first.answered(FIRST, { threads: [pinned(FIRST, "mine", 1)], next: "10" });
+      yield* first.answered(SECOND, { threads: [pinned(SECOND, "theirs", 2)], next: "20" });
+      yield* first.drawnAs(SECOND, ["theirs"]);
+      yield* first.gone(SECOND);
+      yield* first.drawnAs(SECOND, []);
+      yield* first.drawnAs(FIRST, ["mine"]);
+      yield* first.close;
+
+      const next = yield* opened(file);
+
+      yield* next.drawing(FIRST);
+      yield* next.drawing(SECOND);
+      yield* next.drawnAs(FIRST, ["mine"]);
+      assert.equal(
+        (yield* next.answered(FIRST, { threads: [], next: "11", past: "10" })).sync,
+        "10",
+      );
+      assert.equal((yield* next.answered(SECOND, { threads: [], next: "21" })).sync, "");
+
+      yield* next.close;
+    }),
+);
+
+it.effect("a forgotten account's pinned threads and cursors are gone", () =>
+  Effect.gen(function* () {
+    const file = join(yield* folder, "pool.sqlite");
+    const first = yield* opened(file);
+
+    yield* first.drawing(FIRST);
+    yield* first.answered(FIRST, { threads: [pinned(FIRST, "mine", 1)], next: "10" });
+    yield* first.drawnAs(FIRST, ["mine"]);
+    yield* first.pins.forget;
+    yield* first.close;
+
+    const next = yield* opened(file);
+
+    yield* next.drawing(FIRST);
+    yield* next.drawnAs(FIRST, []);
+    assert.equal((yield* next.answered(FIRST, { threads: [], next: "12" })).sync, "");
+
+    yield* next.close;
+  }),
+);
