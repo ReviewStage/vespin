@@ -94,10 +94,18 @@ your words. The agent hears what you changed.
 [#13636](https://github.com/ReviewStage/vespin/pull/13636),
 [#13729](https://github.com/ReviewStage/vespin/pull/13729)
 
+### See what a message started
+
+In a Manager's chat, your message now shows the tasks, agents, and pull
+requests it started right under it, after a ↳ Started label.
+
+[#13488](https://github.com/ReviewStage/vespin/pull/13488),
+[#13462](https://github.com/ReviewStage/vespin/pull/13462),
+[#13465](https://github.com/ReviewStage/vespin/pull/13465),
+[#13730](https://github.com/ReviewStage/vespin/pull/13730)
+
 ### Improvements
 
-- What a message started now reads "↳ Started" ahead of its chips
-  ([#13730](https://github.com/ReviewStage/vespin/pull/13730))
 - Resolving a Manager's question without an answer now shows in its chat
   ([#13155](https://github.com/ReviewStage/vespin/pull/13155))
 - Managers now start agents on their own model unless you name one
