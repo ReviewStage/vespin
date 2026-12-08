@@ -117,7 +117,7 @@ const VERSION_AUTHOR =
 
 const VERSION_PANE = "version-log-pane flex min-h-0 min-w-0 flex-col px-ring-reach";
 
-export interface VersionSubject {
+interface VersionSubject {
   readonly versions: DescriptionHistoryControl;
   readonly title: string | undefined;
   readonly agents: readonly Pick<AgentSummary, "id" | "model">[];

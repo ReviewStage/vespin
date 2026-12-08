@@ -185,7 +185,7 @@ export const INBOX_PANE_ACTIONS = {
   SUBJECT: "subject",
 } as const;
 
-export type InboxPaneActions = (typeof INBOX_PANE_ACTIONS)[keyof typeof INBOX_PANE_ACTIONS];
+type InboxPaneActions = (typeof INBOX_PANE_ACTIONS)[keyof typeof INBOX_PANE_ACTIONS];
 
 function DraftReply({
   readerId,
@@ -626,7 +626,7 @@ const ThreadMessage = memo(function ThreadMessage({
 
 const NO_LEAD: readonly MenuAction[][] = [];
 
-export interface InboxPanePhone {
+interface InboxPanePhone {
   readonly onShowPanel: (() => void) | undefined;
   readonly narrowedTask?: string | undefined;
 }

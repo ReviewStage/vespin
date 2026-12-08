@@ -365,7 +365,7 @@ function isPageTab(tab: SidePanelTab): boolean {
   return !Predicate.isString(tab) && tab.kind === STRIP_TAB_KIND.PAGE;
 }
 
-export interface TaskOfTab {
+interface TaskOfTab {
   readonly typedNames: TaskNames;
   readonly onShowPanelTab: (taskId: string, tab: SidePanelTab) => void;
 }
@@ -1276,7 +1276,7 @@ function stripTabs(input: {
   ];
 }
 
-export interface TranscriptDoors {
+interface TranscriptDoors {
   readonly onOpenInTask: (agentId: string) => void;
   readonly onOpenTerminal: ((agentId: string) => void) | undefined;
 }
