@@ -39,7 +39,6 @@ import {
   type InboxChoice,
   type InboxField,
   type InboxForm,
-  type InboxItem,
   type InboxMessage,
   type InboxPerson,
   type InboxReadAsk,
@@ -64,7 +63,6 @@ import {
   type FieldControl,
   FormField,
   GAP,
-  IconButton,
   LAYOUT_ELEMENT,
   QuietWords,
   ReadableControls,
@@ -76,19 +74,17 @@ import {
   TEXT_VARIANT,
   Text,
   TextField,
-  Tooltip,
   useKeptShown,
   type WordsDrawer,
   whileKeptShown,
 } from "@repo/ui";
 import { isComposingKey } from "@repo/ui/composing-key";
-import { CheckIcon, GLYPH, Undo2Icon } from "@repo/ui/icons";
+import { CheckIcon, Undo2Icon } from "@repo/ui/icons";
 import { createContext, Fragment, useCallback, useEffect, useRef } from "react";
 import { ActorRef } from "../actor-ref.js";
 import { copyThroughShell } from "../copy-feedback.js";
 import { MarkdownMessage } from "../markdown-message.js";
 import { usePerson } from "../member-directory.js";
-import { type InboxResolver, resolveAction } from "./inbox-close.js";
 import { type FormTextDoors, type FormTextProps, InboxFormText } from "./inbox-form-text.js";
 import { OptionCardMedia } from "./inbox-option-media.js";
 import { ANSWER_STATUS_TONE } from "./inbox-stamp.js";
@@ -893,11 +889,9 @@ function LeftControls({
 
 export function DraftQuestion({
   pane,
-  close,
   children,
 }: {
   pane: React.RefObject<HTMLElement | null>;
-  close?: React.ReactNode;
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
@@ -912,29 +906,7 @@ export function DraftQuestion({
       >
         {children}
       </div>
-      {close}
     </div>
-  );
-}
-
-export function QuestionResolve({
-  item,
-  resolver,
-}: {
-  item: InboxItem;
-  resolver: InboxResolver | undefined;
-}): React.JSX.Element | null {
-  const resolve = resolveAction([item], resolver);
-
-  return resolve === undefined ? null : (
-    <Tooltip label={resolve.label}>
-      <IconButton
-        icon={<GLYPH.CLOSE />}
-        label={resolve.label}
-        size={BUTTON_SIZE.COMPACT}
-        onClick={resolve.onSelect}
-      />
-    </Tooltip>
   );
 }
 

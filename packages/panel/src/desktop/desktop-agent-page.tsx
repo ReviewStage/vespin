@@ -814,7 +814,6 @@ function OwnAgentPage({
               ) : undefined}
               <ThreadStanding
                 tasks={tasks}
-                agents={agents}
                 inbox={inbox}
                 holder={holder}
                 managerId={agent.id}

@@ -105,7 +105,6 @@ import { EntityGlyph } from "../entities/entity-glyph.js";
 import { failureShown, unreadShown } from "../failure-report.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";
 import { useShortcutTarget } from "../shortcut-target.js";
-import { usePhoneRoom } from "../stage-room.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { LOG_OVER_COMPOSER_CLASS } from "./agent-composer.js";
 import { AgentCard, agentSubject, NOTHING_HELD } from "./agent-ref.js";
@@ -125,7 +124,6 @@ import {
   INBOX_ASK_BOX,
   INBOX_ASK_KIND,
   INBOX_ASK_STANDING,
-  QuestionResolve,
   sendFromPane,
   ThreadAnswer,
   useOptionNumbers,
@@ -136,6 +134,7 @@ import type { InboxResolver } from "./inbox-close.js";
 import type { InboxCodeDoors } from "./inbox-code-card.js";
 import { INBOX_VIEW_ITEMS } from "./inbox-columns.js";
 import { COMMENT, INBOX_THREAD, InboxComment } from "./inbox-comment.js";
+import { ItemStanding } from "./inbox-feed.js";
 import type { FormTextDoors } from "./inbox-form-text.js";
 import { INBOX_ITEM_KEYS, inboxItemSubject, useInboxItemActions } from "./inbox-item-actions.js";
 import { AddressedTo } from "./inbox-item-parts.js";
@@ -175,29 +174,6 @@ export const INBOX_PANE_ACTIONS = {
 } as const;
 
 export type InboxPaneActions = (typeof INBOX_PANE_ACTIONS)[keyof typeof INBOX_PANE_ACTIONS];
-
-function DraftReply({
-  readerId,
-  place,
-  children,
-}: {
-  readerId: string | undefined;
-  place: VirtualRowPlace;
-  children: React.ReactNode;
-}): React.JSX.Element {
-  const reader = useReader(readerId);
-
-  return (
-    <InboxComment
-      place={place}
-      kind={COMMENT.DRAFT}
-      author={commentAuthor(reader)}
-      nameRef={<ActorRef actor={reader} nameOnly />}
-    >
-      {children}
-    </InboxComment>
-  );
-}
 
 function PendingReply({
   readerId,
@@ -401,8 +377,6 @@ type ThreadRow =
     };
 
 const THREAD_ROW_ESTIMATE_PX = 96;
-
-const DRAFT_ROW_KEY = "draft-reply";
 
 type ThreadEarlier = typeof THREAD_ROW.OLDER;
 
@@ -1004,7 +978,6 @@ export function InboxPane({
   const [heading, setHeading] = useState<HTMLElement | null>(null);
   const headingAway = useHeadingAway(board, heading, item.id);
   const phoneHead = phone !== undefined && onBack !== undefined;
-  const docked = usePhoneRoom();
   const waitingOn = readersItem(item, readerId) ? undefined : inboxWaitsOn(item);
   const onOpenAgent = useSteadyDoor(() => doors.onOpenAgent(item.agentId));
   const { agents: listedAgents, archived, models, me, pullRequests } = agents;
@@ -1081,10 +1054,7 @@ export function InboxPane({
     [thread, events, pending, undelivered, earlier],
   );
 
-  const rowKeys = useMemo(
-    () => [...rows.map((row) => row.key), ...(docked ? [] : [DRAFT_ROW_KEY])],
-    [rows, docked],
-  );
+  const rowKeys = useMemo(() => rows.map((row) => row.key), [rows]);
 
   const lines = useMemo(
     () =>
@@ -1142,10 +1112,7 @@ export function InboxPane({
 
   const question =
     openAsk === undefined || wordsAlone ? undefined : (
-      <DraftQuestion
-        pane={pane}
-        close={<QuestionResolve key={item.id} item={item} resolver={doors.onClose} />}
-      >
+      <DraftQuestion pane={pane}>
         <AskControls
           ask={openAsk}
           title={askTitle}
@@ -1191,12 +1158,6 @@ export function InboxPane({
           : answerNewThread(newThread, control, item, by, instantIn)
       }
     />
-  );
-
-  const draftReply = (place: VirtualRowPlace) => (
-    <DraftReply readerId={readerId} place={place}>
-      {answerBox}
-    </DraftReply>
   );
 
   const itemActions = (
@@ -1260,11 +1221,20 @@ export function InboxPane({
           }
           wrapHeading
           lead={
-            onBack === undefined ? undefined : (
-              <ReplayUnmask>
-                <BackButton label="Inbox" place={INBOX_PLACE} onBack={onBack} />
-              </ReplayUnmask>
-            )
+            <>
+              {onBack === undefined ? undefined : (
+                <ReplayUnmask>
+                  <BackButton label="Inbox" place={INBOX_PLACE} onBack={onBack} />
+                </ReplayUnmask>
+              )}
+              <ItemStanding
+                holder={holder}
+                item={item}
+                readerId={readerId}
+                workspaceId={workspaceId}
+                keys={false}
+              />
+            </>
           }
           title={
             within === true ? undefined : (
@@ -1361,7 +1331,7 @@ export function InboxPane({
                           />
                         );
                       default:
-                        return at === rows.length ? draftReply(place) : null;
+                        return null;
                     }
                   }}
                 </ConversationRows>
@@ -1369,7 +1339,7 @@ export function InboxPane({
             </ConversationContent>
             <ConversationScrollButton />
           </Conversation>
-          {docked ? <div className="inbox-answer-dock flex-none">{answerBox}</div> : null}
+          <div className="inbox-answer-dock flex-none">{answerBox}</div>
         </ItemWords>
       </Fill>
     </section>

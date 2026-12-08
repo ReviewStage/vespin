@@ -2,7 +2,7 @@ import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { ENTITY_KIND, type Entity } from "@repo/features/entity-kind";
 import { type HeldReminders, heldReminders } from "@repo/features/held-reminder-model";
-import type { InboxRow } from "@repo/features/inbox-digest";
+import { type InboxRow, inboxRowOf } from "@repo/features/inbox-digest";
 import { EMPTY_INBOX_DRAFT, type InboxDraft } from "@repo/features/inbox-draft";
 import {
   earlierRepliesWords,
@@ -13,6 +13,7 @@ import {
   FEED_SECTIONS_OPEN_AT_FIRST,
   FEED_SETTLE,
   type FeedAgentFailed,
+  type FeedCardMark,
   type FeedEntry,
   type FeedFresh,
   type FeedLaid,
@@ -851,6 +852,24 @@ interface CardStanding {
   readonly fold?: FeedCardFold | undefined;
 }
 
+function markStanding(
+  entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
+  { status, label, settled, settle }: FeedCardMark<InboxRow>,
+  acts: FeedActs,
+  resolve: InboxResolver,
+): FeedCardStanding {
+  if (settled !== undefined) return { status, label, settled };
+
+  return {
+    status,
+    label,
+    press: {
+      onPress: () => settleEntry(entry, settle, acts, resolve),
+      command: APP_COMMAND.RESOLVE,
+    },
+  };
+}
+
 function useCardStanding(
   entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
   { tasks, acts, resolve }: CardDoors,
@@ -862,28 +881,11 @@ function useCardStanding(
   const mark = feedEntryMark(entry, tasks.me, now);
 
   if (mark === undefined) return {};
-  const { status, label, settled, settle } = mark;
+  const standing = markStanding(entry, mark, acts, resolve);
 
-  if (settled !== undefined) {
-    return {
-      standing: { status, label, settled },
-      fold:
-        place === undefined
-          ? undefined
-          : { open, onToggle: () => place.folds.onChoose(entry.key, !open) },
-    };
-  }
+  if (mark.settled === undefined || place === undefined) return { standing };
 
-  return {
-    standing: {
-      status,
-      label,
-      press: {
-        onPress: () => settleEntry(entry, settle, acts, resolve),
-        command: APP_COMMAND.RESOLVE,
-      },
-    },
-  };
+  return { standing, fold: { open, onToggle: () => place.folds.onChoose(entry.key, !open) } };
 }
 
 export interface ViewedThread {
@@ -3440,19 +3442,38 @@ function paneHoldsFocus(mark: HTMLElement | null): boolean {
   return pane != null && focused !== null && pane.contains(focused);
 }
 
+interface StandingActs {
+  readonly readerId: string | undefined;
+  readonly acts: FeedActs;
+  readonly resolve: InboxResolver;
+}
+
+function useStandingActs(
+  workspaceId: string | undefined,
+  readerId: string | undefined,
+): StandingActs {
+  const marks = useInboxReadMarks({ workspaceId, readerId });
+  const acts = useFeedActs(marks);
+  const resolve = useInboxResolver();
+
+  return { readerId, acts, resolve };
+}
+
 function EntryStanding({
   entry,
-  doors,
+  doors: { readerId, acts, resolve },
   keys,
 }: {
   entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>;
-  doors: CardDoors;
+  doors: StandingActs;
   keys: boolean;
 }): React.JSX.Element | null {
-  const mark = useRef<HTMLSpanElement>(null);
-  const { standing } = useCardStanding(entry, doors);
+  const anchor = useRef<HTMLSpanElement>(null);
+  const now = useMinute();
+  const mark = feedEntryMark(entry, readerId, now);
+  const standing = mark === undefined ? undefined : markStanding(entry, mark, acts, resolve);
   const press = standing?.press?.onPress;
-  const holds = () => paneHoldsFocus(mark.current);
+  const holds = () => paneHoldsFocus(anchor.current);
 
   useAppCommand(
     APP_COMMAND.RESOLVE,
@@ -3461,7 +3482,7 @@ function EntryStanding({
   );
 
   return standing === undefined ? null : (
-    <span ref={mark} className="contents">
+    <span ref={anchor} className="contents">
       <StandingMark standing={standing} />
     </span>
   );
@@ -3469,7 +3490,6 @@ function EntryStanding({
 
 export function ThreadStanding({
   tasks,
-  agents,
   inbox,
   holder,
   managerId,
@@ -3478,7 +3498,6 @@ export function ThreadStanding({
   keys,
 }: {
   tasks: TasksControl;
-  agents: AgentsControl;
   inbox: Pick<HeldTaskInboxControl, "board">;
   holder: InboxAnyHolder;
   managerId: string;
@@ -3488,9 +3507,7 @@ export function ThreadStanding({
 }): React.JSX.Element | null {
   const readerId = tasks.me;
   const now = useMinute();
-  const marks = useInboxReadMarks({ workspaceId, readerId });
-  const acts = useFeedActs(marks);
-  const resolve = useInboxResolver();
+  const doors = useStandingActs(workspaceId, readerId);
   const { threads } = useFeedThreads(readerId, workspaceId);
   const groups = useManagerFeedGroups(holder, inbox.board.open, inbox.board.settled);
 
@@ -3507,12 +3524,42 @@ export function ThreadStanding({
     [threads, groups, readerId, now, managerId, root],
   );
 
-  const doors: CardDoors = useMemo(
-    () => ({ tasks, agents, acts, resolve, onViewThread: undefined }),
-    [tasks, agents, acts, resolve],
+  return entry === undefined ? null : (
+    <EntryStanding key={entry.key} entry={entry} doors={doors} keys={keys} />
+  );
+}
+
+export function ItemStanding({
+  holder,
+  item,
+  readerId,
+  workspaceId,
+  keys,
+}: {
+  holder: InboxAnyHolder;
+  item: InboxItem;
+  readerId: string | undefined;
+  workspaceId: string | undefined;
+  keys: boolean;
+}): React.JSX.Element | null {
+  const now = useMinute();
+  const doors = useStandingActs(workspaceId, readerId);
+
+  const entry = useMemo(
+    () =>
+      inboxFeedEntries({
+        groups: [{ holder, items: [inboxRowOf(item)] }],
+        threads: NO_FEED_THREADS,
+        agents: NO_FAILED_AGENTS,
+        readerId,
+        now,
+      }).at(0),
+    [holder, item, readerId, now],
   );
 
   return entry === undefined ? null : (
     <EntryStanding key={entry.key} entry={entry} doors={doors} keys={keys} />
   );
 }
+
+const NO_FEED_THREADS: readonly ManagerThreadView[] = [];
