@@ -465,3 +465,19 @@ it.effect("a Manager whose kept roots left the device asks whole rather than fro
     yield* next.close;
   }),
 );
+
+it.effect("a draw left open across a forget goes on drawing what lands after it", () =>
+  Effect.gen(function* () {
+    const held = yield* opened(join(yield* folder, "pool.sqlite"));
+
+    yield* held.drawing(FIRST);
+    yield* held.answered(FIRST, { threads: [pinned(FIRST, "mine", 1)], next: "10" });
+    yield* held.drawnAs(FIRST, ["mine"]);
+    yield* held.pins.forget;
+    yield* held.drawnAs(FIRST, []);
+    yield* held.answered(FIRST, { threads: [pinned(FIRST, "again", 2)], next: "11" });
+    yield* held.drawnAs(FIRST, ["again"]);
+
+    yield* held.close;
+  }),
+);

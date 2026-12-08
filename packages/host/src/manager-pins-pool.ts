@@ -46,11 +46,23 @@ type PinRow = PinRows["threads"][number];
 
 type Kept = RowCollection<PooledPinnedThread, string>;
 
+interface SharedQuery {
+  readonly query: DrawnRowsQuery;
+  holders: number;
+  orphaned: boolean;
+}
+
+function released(shared: SharedQuery): Effect.Effect<void> {
+  return shared.holders === 0 && shared.orphaned
+    ? Effect.promise(() => shared.query.cleanup())
+    : Effect.void;
+}
+
 interface Stood {
   readonly collection: Kept;
   readonly rows: HeldRows<PooledPinnedThread>;
   readonly holding: Scope.Closeable;
-  readonly drawnQueries: Map<string, DrawnRowsQuery>;
+  readonly drawnQueries: Map<string, SharedQuery>;
   marks: PinMarks;
 }
 
@@ -234,16 +246,18 @@ export function managerPinsPool(
             }),
           );
 
-          const drawnQueries = new Map<string, DrawnRowsQuery>();
+          const drawnQueries = new Map<string, SharedQuery>();
 
           yield* Scope.addFinalizer(
             holding,
-            Effect.promise(() => {
-              const made = [...drawnQueries.values()];
+            Effect.suspend(() => {
+              const shared = [...drawnQueries.values()];
 
               drawnQueries.clear();
 
-              return Promise.all(made.map((query) => query.cleanup()));
+              for (const each of shared) each.orphaned = true;
+
+              return Effect.forEach(shared, released, { discard: true });
             }),
           );
 
@@ -425,26 +439,41 @@ export function managerPinsPool(
             kind: MANAGER_PIN,
             collection: held.collection,
             query: Effect.suspend(() => {
-              const current = stood === held;
-              const kept = current ? held.drawnQueries.get(agentId) : undefined;
-
-              if (kept !== undefined) return Effect.succeed(kept);
-
-              const made = pinnedQuery(
-                held.collection,
-                agentId,
-                Math.min(shows ?? PINS_FIRST_DRAWN, MANAGER_CHAT_PINS_SHOWN),
-              );
-
-              if (!current)
-                return Effect.as(
-                  Effect.addFinalizer(() => Effect.promise(() => made.cleanup())),
-                  made,
+              const made = () =>
+                pinnedQuery(
+                  held.collection,
+                  agentId,
+                  Math.min(shows ?? PINS_FIRST_DRAWN, MANAGER_CHAT_PINS_SHOWN),
                 );
 
-              held.drawnQueries.set(agentId, made);
+              if (stood !== held)
+                return Effect.acquireRelease(Effect.sync(made), (query) =>
+                  Effect.promise(() => query.cleanup()),
+                );
 
-              return Effect.succeed(made);
+              return Effect.map(
+                Effect.acquireRelease(
+                  Effect.sync(() => {
+                    const shared = held.drawnQueries.get(agentId) ?? {
+                      query: made(),
+                      holders: 0,
+                      orphaned: false,
+                    };
+
+                    held.drawnQueries.set(agentId, shared);
+                    shared.holders += 1;
+
+                    return shared;
+                  }),
+                  (shared) =>
+                    Effect.suspend(() => {
+                      shared.holders -= 1;
+
+                      return released(shared);
+                    }),
+                ),
+                (shared) => shared.query,
+              );
             }),
             confirmed: (threads) => threads,
             answer,
