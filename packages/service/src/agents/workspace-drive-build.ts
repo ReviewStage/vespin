@@ -59,6 +59,7 @@ import {
 import {
   DRIVE_BASE_MISSING,
   DRIVE_BUILD_BOUNDS,
+  DRIVE_BUILD_LIMIT,
   type DriveBaseMissing,
   type DriveWaitingForBase,
 } from "./workspace-drive-build-vocabulary.js";
@@ -311,7 +312,7 @@ export const driveBuildOpened = Effect.fn("web/driveBuildOpened")(function* (
     return { waitingForBase: true } satisfies DriveWaitingForBase;
   }
 
-  if (yield* workspaceTurnQueued(workspaceId)) {
+  if (yield* workspaceTurnQueued(workspaceId, yield* DateTime.nowAsDate)) {
     yield* Effect.logInfo(SEED_SKIPPED.TURN_QUEUED);
 
     return null;
@@ -351,7 +352,7 @@ export const seedBuilderLiveSince = Effect.fn("web/seedBuilderLiveSince")(functi
 ) {
   const api = yield* Sandbox;
   const now = yield* DateTime.nowAsDate;
-  const since = new Date(now.getTime() - Duration.toMillis(DRIVE_BUILD_BOUNDS.ROUND_LIMIT));
+  const since = new Date(now.getTime() - Duration.toMillis(DRIVE_BUILD_LIMIT));
 
   for (const builder of yield* seedBuildersSince(workspaceId, since)) {
     const standing = yield* api.get(builder.sandboxName);
