@@ -104,7 +104,7 @@ type SandboxRequestsClient = Pick<
   "sandboxRequests" | "claimSandboxRequest" | "answerSandboxRequest"
 >;
 
-export interface VmCapacity {
+interface VmCapacity {
   readonly cores: number;
   readonly memoryMb: number;
 }

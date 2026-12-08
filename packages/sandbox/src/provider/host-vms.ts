@@ -18,7 +18,7 @@ export interface HostVmRunAsk {
   readonly timeoutMs?: number | undefined;
 }
 
-export interface HostVmRan {
+interface HostVmRan {
   readonly exitCode: number;
   readonly stdout: string;
   readonly stderr: string;
