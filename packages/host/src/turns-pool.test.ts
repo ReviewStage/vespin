@@ -6,7 +6,7 @@ import { AGENT_CURSOR_START, AGENT_STATUS } from "@repo/features/agent-wire";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { type CollectionsStore, entityPool, rowOf } from "@repo/sync";
 import { nodeKeptCollections } from "@repo/sync/testing";
-import { MESSAGE_ROLE } from "@repo/wire";
+import { MESSAGE_ROLE, TURN_STATUS } from "@repo/wire";
 import { createLiveQueryCollection } from "@tanstack/db";
 import { Deferred, Effect, Exit, Fiber, Option, Queue, Scope } from "effect";
 import { TestClock } from "effect/testing";
@@ -849,4 +849,93 @@ it.effect(
       yield* Effect.promise(() => all.cleanup());
       yield* again.close;
     }),
+);
+
+function grown(seq: number) {
+  return { ...windowRow(AGENT, seq), turnStatus: TURN_STATUS.RUNNING, turnStartedAt: seq };
+}
+
+function settledAt(seq: number) {
+  return { ...grown(seq), turnStatus: TURN_STATUS.SETTLED, finishedAt: seq };
+}
+
+it.effect(
+  "a turn's row the service still rewrites is drawn from memory and kept once it settles",
+  () =>
+    Effect.gen(function* () {
+      const read = transcriptRead();
+      read.turn(AGENT, TURN_STATUS.RUNNING);
+      read.serve(AGENT, [...rowsOf(1, 2), grown(3)]);
+      const kept = yield* opened(join(yield* folder, "pool.sqlite"), read);
+      const open = yield* kept.drawing(AGENT);
+      yield* open.until(reaches("agent-a-3"));
+      assert.deepEqual(yield* kept.held, ids(AGENT, 1, 2));
+
+      read.serve(AGENT, [...rowsOf(1, 2), settledAt(3), windowRow(AGENT, 4)]);
+      read.edit(AGENT, 3);
+      read.turn(AGENT, TURN_STATUS.SETTLED);
+      yield* open.until(reaches("agent-a-4"));
+      assert.deepEqual(yield* kept.held, ids(AGENT, 1, 4));
+      yield* open.stop;
+      yield* kept.close;
+    }),
+);
+
+it.effect(
+  "a transcript closed while its turn writes reads the growing row again on its next open",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const read = transcriptRead();
+      read.serve(AGENT, rowsOf(1, 2));
+      const first = yield* opened(file, read);
+      yield* first.drawnUntil(AGENT, reaches("agent-a-2"));
+      read.turn(AGENT, TURN_STATUS.RUNNING);
+      read.serve(AGENT, [...rowsOf(1, 2), grown(3)]);
+      yield* first.drawnUntil(AGENT, reaches("agent-a-3"));
+      yield* first.close;
+
+      const again = yield* opened(file, read);
+      assert.deepEqual(yield* again.drawnUntil(AGENT, reaches("agent-a-3")), ids(AGENT, 1, 3));
+      assert.deepEqual(read.asked, [AGENT_CURSOR_START, "2:2", "2:2"]);
+      yield* again.close;
+    }),
+);
+
+it.effect("a turn that ends without settling its row keeps the row as it last stood", () =>
+  Effect.gen(function* () {
+    const read = transcriptRead();
+    read.turn(AGENT, TURN_STATUS.RUNNING);
+    read.serve(AGENT, [...rowsOf(1, 2), grown(3)]);
+    const kept = yield* opened(join(yield* folder, "pool.sqlite"), read);
+    const open = yield* kept.drawing(AGENT);
+    yield* open.until(reaches("agent-a-3"));
+
+    read.serve(AGENT, [...rowsOf(1, 2), grown(3), windowRow(AGENT, 4)]);
+    read.turn(AGENT, TURN_STATUS.FAILED);
+    yield* open.until(reaches("agent-a-4"));
+    assert.deepEqual(yield* kept.held, ids(AGENT, 1, 4));
+    yield* open.stop;
+    yield* kept.close;
+  }),
+);
+
+it.effect("a turn rewound away while its row grows leaves the row neither drawn nor kept", () =>
+  Effect.gen(function* () {
+    const read = transcriptRead();
+    read.turn(AGENT, TURN_STATUS.RUNNING);
+    read.serve(AGENT, [...rowsOf(1, 2), grown(3)]);
+    const kept = yield* opened(join(yield* folder, "pool.sqlite"), read);
+    const open = yield* kept.drawing(AGENT);
+    yield* open.until(reaches("agent-a-3"));
+
+    read.rewind(AGENT);
+    read.serve(AGENT, [...rowsOf(1, 2), windowRow(AGENT, 4)]);
+    read.turn(AGENT, TURN_STATUS.CANCELED);
+    const drawn = yield* open.until(reaches("agent-a-4"));
+    assert.deepEqual(drawn, ["agent-a-1", "agent-a-2", "agent-a-4"]);
+    assert.deepEqual(yield* kept.held, drawn);
+    yield* open.stop;
+    yield* kept.close;
+  }),
 );
