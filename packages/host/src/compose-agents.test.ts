@@ -2946,7 +2946,7 @@ it.effect(
 );
 
 it.effect(
-  "a thread kept on disk is read by its id after a relaunch, before any read holds it, and a reader signed out reads none",
+  "a thread kept on disk is read by its id after a relaunch, before any read holds it, with a mark still sending laid over it, and neither another account nor a reader signed out reads it",
   () =>
     Effect.gen(function* () {
       const root = yield* temporaryDirectoryScoped("compose-agents-kept-thread-");
@@ -2966,22 +2966,35 @@ it.effect(
       yield* toldTimes(first.accountItems, 1);
       yield* Scope.close(quit, Exit.void);
 
+      const elsewhere = yield* Scope.make();
+      const other = yield* Scope.provide(elsewhere)(keptLaunch(root, "user-other"));
+      const otherRead = yield* other.acts.AGENTS_INBOX_KEPT_THREAD({ itemId: HELD_ITEM.id });
+      yield* Scope.close(elsewhere, Exit.void);
+
       let signedIn: string | undefined = "user-dana";
       const next = yield* keptLaunch(root, "user-dana", () => signedIn);
-      const read = yield* next.acts.AGENTS_INBOX_KEPT_THREAD({ itemId: HELD_ITEM.id });
+      next.answerMarks(false);
+      yield* next.acts.AGENTS_INBOX_READ_STATE({ itemId: HELD_ITEM.id, unread: false });
+      yield* settled;
+      const pending = yield* next.acts.AGENTS_INBOX_KEPT_THREAD({ itemId: HELD_ITEM.id });
       const missing = yield* next.acts.AGENTS_INBOX_KEPT_THREAD({ itemId: OTHER_ITEM.id });
       signedIn = undefined;
       const signedOut = yield* next.acts.AGENTS_INBOX_KEPT_THREAD({ itemId: HELD_ITEM.id });
 
+      const unreadOf = (answer: typeof pending) =>
+        "item" in answer ? { id: answer.item?.id, unread: answer.item?.unread } : answer;
+
       assert.deepEqual(
         {
-          read: "item" in read ? { id: read.item?.id, unread: read.item?.unread } : read,
           missing,
+          pending: unreadOf(pending),
+          otherRead,
           signedOut,
         },
         {
-          read: { id: HELD_ITEM.id, unread: true },
           missing: {},
+          pending: { id: HELD_ITEM.id, unread: false },
+          otherRead: {},
           signedOut: { failure: AGENT_CALL_FAILURE.UNANSWERED },
         },
       );

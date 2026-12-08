@@ -1549,7 +1549,10 @@ function composed(
             await query.preload();
             const [found] = query.toArray;
 
-            return found === undefined ? undefined : rowOf<PlacedInboxRow, object>(found);
+            return found === undefined
+              ? undefined
+              : (dependencies.pool.row(INBOX_THREAD, itemId) ??
+                  rowOf<PlacedInboxRow, object>(found));
           }),
         (query) => Effect.promise(() => query.cleanup()),
       ),

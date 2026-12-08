@@ -337,19 +337,20 @@ function rowsRun<Rows, Fields extends object, Kind extends PortActKind>(
   from: (change: RowChange<Fields>) => Fields,
   to: (change: RowChange<Fields>) => Fields,
 ): Promise<UndoRun> {
-  const rows = doors.rows();
+  const since = generation;
+  const drawnFirst = doors.rows();
 
-  const nowOf = (id: string): Promise<Fields | undefined> => {
-    const drawn = write.read(rows, id);
-
-    return drawn !== undefined || write.readNow === undefined
-      ? Promise.resolve(drawn)
+  const keptOf = (id: string): Promise<Fields | undefined> =>
+    write.read(drawnFirst, id) !== undefined || write.readNow === undefined
+      ? Promise.resolve(undefined)
       : write.readNow(id).catch(() => undefined);
-  };
 
-  return Promise.all(changes.map((change) => nowOf(change.id))).then((nows) => {
+  return Promise.all(changes.map((change) => keptOf(change.id))).then((kept) => {
+    if (since !== generation) return CHANGED_RUN;
+    const rows = doors.rows();
+
     const sent = changes.filter((change, at) => {
-      const now = nows[at];
+      const now = write.read(rows, change.id) ?? kept[at];
 
       return now !== undefined && write.holds(now, from(change));
     });
