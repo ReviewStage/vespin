@@ -2,9 +2,9 @@ import type { FirstWindow, RowCollection } from "@repo/sync";
 import { createLiveQueryCollection, IR, type LoadSubsetOptions } from "@tanstack/db";
 import type { AgentRow, PlanRow } from "./task-list-rows.js";
 
-const FIRST_TASKS = 50;
+const FIRST_TASKS = 24;
 
-const FIRST_AGENTS = 100;
+const FIRST_AGENTS = 48;
 
 function within(field: string, values: readonly string[]): IR.BasicExpression<boolean> {
   return new IR.Func("in", [new IR.PropRef([field]), new IR.Value([...values])]);
