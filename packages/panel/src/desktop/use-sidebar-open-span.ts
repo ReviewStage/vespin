@@ -35,16 +35,18 @@ export function useSidebarOpenSpan({ subject, standing, kept, rows }: SidebarDra
   useEffect(() => {
     if (subject === undefined) return;
     const drawn = drawnNow.current;
-    const some = drawnFrom(drawn.standing) !== undefined;
 
     opening.current = beginSurfaceOpen(
       {
         family: SURFACE_FAMILY.TASKS,
         kind: SURFACE_KIND.SIDEBAR,
         switched: drawn.applied,
-        heldSome: some,
-        heldNewest: some,
-        placeholder: some || drawn.kept ? SURFACE_PLACEHOLDER.NONE : SURFACE_PLACEHOLDER.SKELETON,
+        heldSome: false,
+        heldNewest: false,
+        placeholder:
+          drawn.kept || drawnFrom(drawn.standing) !== undefined
+            ? SURFACE_PLACEHOLDER.NONE
+            : SURFACE_PLACEHOLDER.SKELETON,
       },
       subject,
     );

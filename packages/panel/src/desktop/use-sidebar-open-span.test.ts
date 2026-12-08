@@ -132,3 +132,19 @@ test("a sidebar whose list fails before anything draws times no open", async () 
 
   assert.deepEqual(recorded, []);
 });
+
+test("a sidebar mounted over a list the service already answered times it as the service's", async () => {
+  const recorded = recording();
+  writeAppState(signedInAs(ACCOUNT));
+  await draw({ subject: WORKSPACE, standing: HELD_STANDING.LIVE, kept: false, rows: 3 });
+
+  assert.deepEqual(opened(recorded), [
+    {
+      kind: SURFACE_KIND.SIDEBAR,
+      source: SURFACE_SOURCE.NETWORK,
+      placeholder: SURFACE_PLACEHOLDER.NONE,
+      switched: false,
+      rows: 3,
+    },
+  ]);
+});

@@ -234,7 +234,14 @@ it.effect.each(PLATFORMS)(
       yield* first.call("TASKS_REFRESH", undefined);
       yield* first.listed([agent]);
       yield* Scope.close(quit, Exit.void);
-      const wholeReads = service.liveListReads;
+      const resumedFrom: (string | undefined)[] = [];
+      const { listLive } = service;
+
+      service.listLive = (userId, sync) => {
+        resumedFrom.push(sync);
+
+        return listLive(userId, sync);
+      };
 
       const { pool } = yield* launched;
       const relaunched = yield* subject(service, { pool, syncs });
@@ -268,7 +275,11 @@ it.effect.each(PLATFORMS)(
         [{ name: "Invitations, resent", status: TASK_STATUS.IN_PROGRESS }],
         "a rename and a status made elsewhere reach the kept list",
       );
-      assert.equal(service.liveListReads, wholeReads, "by the list's follow, with no whole read");
+      assert.ok(resumedFrom.length > 0);
+      assert.ok(
+        resumedFrom.every((sync) => sync !== undefined && sync !== ""),
+        "by the list's follow from the kept cursor, with no whole read",
+      );
     }).pipe(Effect.provide(platform)),
 );
 
