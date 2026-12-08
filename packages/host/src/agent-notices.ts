@@ -120,6 +120,7 @@ export interface AgentNoticesDependencies {
   onInboxChanged: (inbox: AppInboxSlice) => void;
   inboxFeed: Stream.Stream<InboxFeedCounted | undefined>;
   later: Stream.Stream<LaterHeld | undefined>;
+  remindsLater: boolean;
   sound: () => SoundChoice;
   notify: () => boolean;
   taskName: (taskId: string) => string | undefined;
@@ -743,7 +744,7 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
       ),
     );
     yield* Effect.forkScoped(
-      Stream.runForEach(dependencies.later, (next) =>
+      Stream.runForEach(dependencies.remindsLater ? dependencies.later : Stream.never, (next) =>
         Effect.catchDefect(
           Effect.suspend(() => {
             later = next;

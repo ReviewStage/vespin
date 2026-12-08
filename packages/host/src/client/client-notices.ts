@@ -60,6 +60,7 @@ export interface ClientNoticesDependencies {
   presenter: NoticePresenter;
   onPanelFocusChanged: AgentNoticesDependencies["onPanelFocusChanged"];
   report: (message: string) => void;
+  remindsLater: boolean;
 }
 
 function accountKey(account: AccountSnapshot): string | undefined {
@@ -230,7 +231,9 @@ function observeTranscripts(
 export const linkClientNotices = /* @__PURE__ */ Effect.fn("client/linkClientNotices")(function* (
   dependencies: ClientNoticesDependencies,
 ): Effect.fn.Return<AgentNotices, never, Scope.Scope | AgentNoticeDoors> {
-  const { state, host, taskList, presenter, onPanelFocusChanged, report } = dependencies;
+  const { state, host, taskList, presenter, onPanelFocusChanged, report, remindsLater } =
+    dependencies;
+
   const doors = yield* AgentNoticeDoors;
   const fork = yield* FiberSet.makeRuntime();
   let focused = false;
@@ -257,12 +260,14 @@ export const linkClientNotices = /* @__PURE__ */ Effect.fn("client/linkClientNot
     ),
   );
 
-  yield* Effect.acquireRelease(Effect.void, () => host.laterUnhold());
-  yield* Effect.forkScoped(
-    Stream.runForEach(Stream.changes(Stream.map(state.changes, selectNotifies)), (notifies) =>
-      notifies ? host.laterHold() : host.laterUnhold(),
-    ),
-  );
+  if (remindsLater) {
+    yield* Effect.acquireRelease(Effect.void, () => host.laterUnhold());
+    yield* Effect.forkScoped(
+      Stream.runForEach(Stream.changes(Stream.map(state.changes, selectNotifies)), (notifies) =>
+        notifies ? host.laterHold() : host.laterUnhold(),
+      ),
+    );
+  }
 
   const feedCounted = Stream.changesWith(
     Stream.map(state.changes, feedCountedSelect()),
@@ -287,6 +292,7 @@ export const linkClientNotices = /* @__PURE__ */ Effect.fn("client/linkClientNot
       counted === undefined ? undefined : { ...counted, agents },
     ),
     later: Stream.changesWith(Stream.map(state.changes, selectLaterHeld), sameLater),
+    remindsLater,
     sound: () => {
       const stored = state.snapshot().settings?.stored;
 

@@ -265,6 +265,7 @@ export function composeDesktop(
         },
         onPanelFocusChanged: windows.onPanelFocusChanged,
         report: config.report,
+        remindsLater: true,
       }).pipe(Effect.provideService(AgentNoticeDoors, noticeDoors));
 
       const online = yield* SubscriptionRef.make(net.isOnline());

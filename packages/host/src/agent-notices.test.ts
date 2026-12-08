@@ -41,7 +41,7 @@ function laterRow(id: string, remindAt: number): LaterLiveRow {
 
 const settle = Effect.repeat(Effect.yieldNow, { times: 20 });
 
-function launched(posted: AgentNotice[], opened: LinkDestination[]) {
+function launched(posted: AgentNotice[], opened: LinkDestination[], remindsLater = true) {
   return Effect.gen(function* () {
     const later = yield* Queue.unbounded<LaterHeld | undefined>();
     yield* createAgentNotices({
@@ -55,6 +55,7 @@ function launched(posted: AgentNotice[], opened: LinkDestination[]) {
       onInboxChanged: () => undefined,
       inboxFeed: Stream.never,
       later: Stream.fromQueue(later),
+      remindsLater,
       sound: () => ({
         when: SOUND_WHEN.OFF,
         sound: APP_SETTING_DEFAULTS.completionSound,
@@ -77,7 +78,7 @@ function launched(posted: AgentNotice[], opened: LinkDestination[]) {
 }
 
 it.effect(
-  "a Later item is told once as it comes due, never once completed, removed, or moved, nor again after a relaunch",
+  "a Later item is told once on the desktop as it comes due, never once completed, removed, or moved, nor again after a relaunch, nor on a client that leaves reminders to the push",
   () =>
     Effect.gen(function* () {
       const posted: AgentNotice[] = [];
@@ -121,6 +122,16 @@ it.effect(
           const earlier = laterRow("earlier", dueAt * 3);
           yield* tell({ rows: [due, earlier], fresh: false });
           yield* tell({ rows: [due, { ...earlier, remindAt: dueAt }], fresh: true });
+        }),
+      );
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const tell = yield* launched(posted, opened, false);
+          const later = laterRow("off-desktop", dueAt * 4);
+          yield* tell({ rows: [later], fresh: true });
+          yield* TestClock.adjust(Duration.times(DUE_IN, 3));
+          yield* settle;
         }),
       );
 
