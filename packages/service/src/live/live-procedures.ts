@@ -50,7 +50,6 @@ import {
   hosted,
 } from "../orpc/base.js";
 import { type LiveTopics, ownMovedKeys, syncMovedOf } from "../sync/live-query.js";
-import { type LookKey, sharedLook } from "../sync/shared-look.js";
 import {
   countLook,
   LOOK_KIND,
@@ -224,21 +223,19 @@ function standingDigest<Part extends string>(
 }
 
 interface HeldLook {
-  readonly key: LookKey;
+  readonly read: string;
   readonly gated: Effect.Effect<Option.Option<LookGate>>;
 }
 
 function heldLookOf<Read extends AnyLiveRead>(
   query: BoundLiveRead<Read>,
-  params: LiveReadParams<Read>,
-  viewer: string,
   topics: readonly SyncTopic[],
-  asked: LookKey["asked"],
 ): HeldLook {
-  return {
-    key: { read: query.name, viewer, params, asked },
-    gated: lookGate({ name: query.name, tables: query.reads, topics }),
-  };
+  return { read: query.name, gated: lookGate({ name: query.name, tables: query.reads, topics }) };
+}
+
+function ownLook<A, E, R>(held: HeldLook, look: Effect.Effect<A, E, R>) {
+  return Effect.tap(look, () => countLook(held.read, LOOK_KIND.OWN));
 }
 
 const sealedParts = /* @__PURE__ */ Effect.fnUntraced(function* <Part extends string>(
@@ -256,8 +253,8 @@ const sealedParts = /* @__PURE__ */ Effect.fnUntraced(function* <Part extends st
   if (after === undefined) return yield* read;
 
   return yield* heldParts(
-    sharedLook(
-      held.key,
+    ownLook(
+      held,
       readParts(statements, (sealer) => sealer.digest),
     ),
     read,
@@ -284,7 +281,6 @@ function topicsOf<Read extends AnyLiveRead>(
 const queryParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends AnyLiveRead>(
   query: BoundLiveRead<Read>,
   params: LiveReadParams<Read>,
-  viewer: string,
   asked: { readonly [LIVE_POLL.AFTER]?: string },
   look: Duration.Duration = LIVE_POLL_HOLD.LOOK,
   heldOn?: readonly PartOf<Read>[],
@@ -299,7 +295,7 @@ const queryParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
   return yield* sealedParts(
     statements.value,
     asked,
-    heldLookOf(query, params, viewer, topics, {}),
+    heldLookOf(query, topics),
     topics,
     look,
     heldOn,
@@ -327,7 +323,6 @@ function cursorMoved<Part extends string>(
 const cursorParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends AnyLiveRead>(
   query: BoundLiveRead<Read>,
   params: LiveReadParams<Read>,
-  viewer: string,
   asked: { readonly [LIVE_POLL.AFTER]?: string; readonly [LIVE_POLL.CURSOR]?: string },
   look: Duration.Duration = LIVE_POLL_HOLD.LOOK,
   onWoken?: (heardAt: number) => Effect.Effect<void>,
@@ -337,7 +332,7 @@ const cursorParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends An
   const cursor = asked[LIVE_POLL.CURSOR];
 
   if (following === undefined || cursor === undefined) {
-    return yield* queryParts(query, params, viewer, asked, look);
+    return yield* queryParts(query, params, asked, look);
   }
 
   const followed: ReadonlySet<string> = new Set(following.parts);
@@ -386,11 +381,11 @@ const cursorParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends An
 
   if (after === undefined) return yield* read;
   const topics = yield* topicsOf(query, params);
-  const held = heldLookOf(query, params, viewer, topics, { cursor });
+  const held = heldLookOf(query, topics);
 
   return yield* heldParts(
-    sharedLook(
-      held.key,
+    ownLook(
+      held,
       polled((sealer) => sealer.digest),
     ),
     read,
@@ -405,13 +400,12 @@ const cursorParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends An
 function liveQueryParts<Read extends AnyLiveRead>(
   query: BoundLiveRead<Read>,
   params: LiveReadParams<Read>,
-  viewer: string,
   asked: { readonly [LIVE_POLL.AFTER]?: string },
   look?: Duration.Duration,
   heldOn?: readonly PartOf<Read>[],
   olderParts?: readonly PartOf<Read>[],
 ) {
-  return queryParts(query, params, viewer, asked, look, heldOn, olderParts).pipe(
+  return queryParts(query, params, asked, look, heldOn, olderParts).pipe(
     Effect.withSpan(`web/live/${query.name}`),
   );
 }
@@ -419,13 +413,12 @@ function liveQueryParts<Read extends AnyLiveRead>(
 function liveCursorParts<Read extends AnyLiveRead>(
   query: BoundLiveRead<Read>,
   params: LiveReadParams<Read>,
-  viewer: string,
   asked: { readonly [LIVE_POLL.AFTER]?: string; readonly [LIVE_POLL.CURSOR]?: string },
   look?: Duration.Duration,
   onWoken?: (heardAt: number) => Effect.Effect<void>,
   followedParts?: readonly PartOf<Read>[],
 ) {
-  return cursorParts(query, params, viewer, asked, look, onWoken, followedParts).pipe(
+  return cursorParts(query, params, asked, look, onWoken, followedParts).pipe(
     Effect.withSpan(`web/live/${query.name}`),
   );
 }
@@ -816,9 +809,8 @@ function boundParts<Read extends AnyLiveRead>(
   read: BoundLiveRead<Read>,
   bound: LiveReadParams<Read>,
   asked: Readonly<Record<string, string | undefined>>,
-  context: { readonly userId: string; readonly request: Request },
+  request: Request,
 ) {
-  const { request, userId } = context;
   const { heldOn, olderParts } = read.declaration;
   // SAFETY: a declaration names its held and older parts among its own (`LiveReadDeclaration`).
   const held = heldOn as readonly PartOf<Read>[] | undefined;
@@ -834,10 +826,10 @@ function boundParts<Read extends AnyLiveRead>(
   }
 
   if (read.cursor !== undefined) {
-    return liveCursorParts(read, bound, userId, asked, read.look, read.woken, older);
+    return liveCursorParts(read, bound, asked, read.look, read.woken, older);
   }
 
-  const parts = liveQueryParts(read, bound, userId, asked, read.look, held, older);
+  const parts = liveQueryParts(read, bound, asked, read.look, held, older);
 
   if (read.delta === undefined) return parts;
 
@@ -889,7 +881,7 @@ function answerBoundRead<Read extends AnyLiveRead>(read: BoundLiveRead<Read>) {
     const bound = { ...params, ...served } as LiveReadParams<Read>;
 
     if (read.admit !== undefined) yield* read.admit(bound, asked);
-    const parts = Effect.result(boundParts(read, bound, asked, context));
+    const parts = Effect.result(boundParts(read, bound, asked, context.request));
 
     const [, partsRead] = yield* Effect.all(
       [read.admitBeside === undefined ? Effect.void : read.admitBeside(bound, asked), parts],
