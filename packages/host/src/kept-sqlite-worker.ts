@@ -87,9 +87,13 @@ export function serveKeptStore(
         const [file, budgetBytes] = request.args;
 
         store ??= keptSqliteStore(open(file), { budgetBytes });
+        await store;
 
-        return (await store).size;
+        return undefined;
       }
+
+      case KEPT_STORE_CALL.SIZED:
+        return (await held()).sized?.();
 
       case KEPT_WORDS_CALL.OPEN: {
         const [file] = request.args;

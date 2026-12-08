@@ -211,8 +211,6 @@ async function evictedOverBudget(
     evictedKinds += 1;
   }
 
-  if (evictedKinds > 0) await shrunk(driver);
-
   return evictedKinds;
 }
 
@@ -220,15 +218,14 @@ async function prepared(
   driver: SQLiteDriver,
   generations: Generations,
   sizes: KeptSqliteSizes,
-): Promise<KeptStoreSize> {
+): Promise<number> {
   if (sizes.pageBytes !== undefined) await driver.exec(`PRAGMA page_size = ${sizes.pageBytes}`);
   await driver.exec("PRAGMA auto_vacuum = INCREMENTAL");
   await driver.exec("PRAGMA journal_mode = WAL");
   await driver.exec("PRAGMA synchronous = NORMAL");
   await driver.exec(OPENED_TABLE);
-  const evictedKinds = await evictedOverBudget(driver, generations, sizes.budgetBytes);
 
-  return { fileBytes: await fileBytes(driver), evictedKinds };
+  return evictedOverBudget(driver, generations, sizes.budgetBytes);
 }
 
 export interface KeptSqliteSizes {
@@ -238,7 +235,7 @@ export interface KeptSqliteSizes {
 
 export interface KeptSqliteStore {
   readonly adapter: PersistenceAdapter;
-  readonly size?: KeptStoreSize | undefined;
+  readonly sized?: (() => Promise<KeptStoreSize>) | undefined;
   readonly opened: (name: string) => Promise<void>;
   readonly close: () => Promise<void>;
   readonly words?: (file: string) => Promise<SqlitePrimitives>;
@@ -252,14 +249,18 @@ export async function keptSqliteStore(
   const driver = queuedSqliteDriver(primitives, opening);
   const adapter = createSQLiteCorePersistenceAdapter({ driver });
 
-  const size = await prepared(driver, adapter, sizes).catch(async (cause: unknown) => {
+  const evictedKinds = await prepared(driver, adapter, sizes).catch(async (cause: unknown) => {
     await primitives.close();
     throw cause;
   });
 
   return {
     adapter,
-    size,
+    sized: async () => {
+      if (evictedKinds > 0) await shrunk(driver);
+
+      return { fileBytes: await fileBytes(driver), evictedKinds };
+    },
     opened: (name) => {
       opening.delete(name);
       opening.add(name);
@@ -294,6 +295,6 @@ export function keptCollectionsOver(store: KeptSqliteStore): KeptCollectionsData
     close: store.close,
     generations: store.adapter,
     words: store.words,
-    size: store.size,
+    sized: store.sized,
   };
 }

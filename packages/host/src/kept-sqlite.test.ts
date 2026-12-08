@@ -349,7 +349,7 @@ const FILES_MADE = [
 ] as const;
 
 it.effect.each(FILES_MADE)(
-  "a store $made, opened over its budget, drops whole kinds, the one opened longest ago first, until its file fits, keeps the rest, and says how many it dropped and how large its file is",
+  "a store $made, opened over its budget, drops whole kinds, the one opened longest ago first, until its file fits, keeps the rest, and, only once asked for its size after the first draw, shrinks its file and says how many it dropped and how large its file is",
   ({ before }) =>
     Effect.gen(function* () {
       const file = join(yield* temporaryDirectoryScoped("kept-sqlite-"), "collections.sqlite");
@@ -376,14 +376,20 @@ it.effect.each(FILES_MADE)(
         }),
       );
 
-      const size = yield* Effect.scoped(
-        Effect.map(opened(file, MEGABYTE), (database) => database.size),
+      const { fitsBeforeSized, size } = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const database = yield* opened(file, MEGABYTE);
+          const fitsBeforeSized = statSync(file).size <= MEGABYTE;
+
+          return { fitsBeforeSized, size: yield* Effect.promise(async () => database.sized?.()) };
+        }),
       );
 
       const kept = {
         oldest: yield* keptCount(file, MEGABYTE, OLDEST),
         large: yield* keptCount(file, MEGABYTE, LARGE),
         newest: yield* keptCount(file, MEGABYTE, NEWEST),
+        fitsBeforeSized,
         fitsOnDisk: statSync(file).size <= MEGABYTE,
         evictedKinds: size?.evictedKinds,
         reportsItsFile: size !== undefined && size.fileBytes > 0 && size.fileBytes <= MEGABYTE,
@@ -393,6 +399,7 @@ it.effect.each(FILES_MADE)(
         oldest: 0,
         large: 0,
         newest: 10,
+        fitsBeforeSized: false,
         fitsOnDisk: true,
         evictedKinds: 2,
         reportsItsFile: true,
