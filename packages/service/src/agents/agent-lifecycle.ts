@@ -180,8 +180,16 @@ export const warmedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   const { sessionId } = yield* reachedAgentSession(account, id);
   const beat = { kind: AGENT_SANDBOX_BEAT_KIND.CHAT, holder: hold.holder };
 
-  if (sessionId !== undefined) {
-    yield* withRecordedSandbox(sessionId, (sandboxName) => recordedSandboxBeat(sandboxName, beat));
+  if (sessionId === undefined) {
+    yield* Effect.logInfo("a chat beat found no session for its agent");
+  } else {
+    const beaten = yield* withRecordedSandbox(sessionId, (sandboxName) =>
+      Effect.as(recordedSandboxBeat(sandboxName, beat), true),
+    );
+
+    if (beaten === undefined) {
+      yield* Effect.logInfo("a chat beat found no recorded sandbox for its session");
+    }
   }
 
   yield* runnerWarmed(agent);
