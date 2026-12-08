@@ -1,16 +1,20 @@
 import { describe, expect, it } from "vitest";
+import { inboxItemOfRow, inboxRowOf } from "./inbox-digest.js";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
   INBOX_MESSAGE_AUTHOR,
   INBOX_REPLY,
   INBOX_STATUS,
+  INBOX_WIRE_VERSION,
   type InboxItem,
   type InboxMessage,
 } from "./inbox-wire.js";
 import {
+  CHAT_ASK,
   CHAT_THREAD_LINE,
   type ChatThreadAsk,
+  chatAskOf,
   chatLineOpens,
   chatLineSettled,
   chatThreadAsk,
@@ -220,4 +224,35 @@ describe("an agent's withdraw of its ask in a Manager's chat", () => {
       lastAt: 3_000,
     });
   });
+});
+
+it("a Manager's open question kept on the device as its digest alone still offers its answer controls", () => {
+  const asked: InboxMessage = {
+    ...ASK,
+    ask: {
+      type: INBOX_ASK.DECIDE,
+      options: [{ label: "Merge now" }, { label: "Wait" }],
+      status: INBOX_ASK_STATUS.OPEN,
+    },
+  };
+
+  const kept = inboxItemOfRow(
+    inboxRowOf({
+      id: "0b0e0f0a-0000-4000-8000-000000000009",
+      agentId: "agent-manager",
+      key: ASK_ROW,
+      revision: 2,
+      version: INBOX_WIRE_VERSION,
+      title: "Merge #128?",
+      needsReply: true,
+      status: INBOX_STATUS.OPEN,
+      thread: [asked],
+      postedAt: 1_000,
+      updatedAt: 1_000,
+    }),
+  );
+
+  const ask = chatAskOf(kept, ADA.userId);
+
+  expect({ kind: ask?.kind, ask: ask?.ask }).toEqual({ kind: CHAT_ASK.READER, ask: asked.ask });
 });
