@@ -120,6 +120,7 @@
     "./dictation/transcription": "./src/dictation/transcription.js",
     "./due-checks/due-check-bounds": "./src/due-checks/due-check-bounds.js",
     "./due-checks/due-checks": "./src/due-checks/due-checks.js",
+    "./e2e/sandbox-path-app": "./src/e2e/sandbox-path-app.js",
     "./environment": "./src/environment.js",
     "./events/events": "./src/events/events.js",
     "./events/server-events": "./src/events/server-events.js",

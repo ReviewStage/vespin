@@ -120,7 +120,7 @@ function isMintedName(namespace: string, name: string): boolean {
   return name.startsWith(prefix) && MINTED_TAIL.test(name.slice(prefix.length));
 }
 
-function providerIdOf(api: SandboxLookup, name: string): string | undefined {
+export function providerIdOf(api: SandboxLookup, name: string): string | undefined {
   return api.ids === SANDBOX_IDS.OPAQUE && isMintedName(api.namespace, name) ? undefined : name;
 }
 
