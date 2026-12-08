@@ -65,9 +65,7 @@ export function lostReach(userId: string, moved: SyncMoved) {
   );
 }
 
-export function lostAgent(agentId: string, reached: SQL, moved: SyncMoved) {
-  if (!moved.keys(agentSync, agentTable.id).includes(agentId)) return undefined;
-
+export function lostAgent(agentId: string, reached: SQL, also?: SQL) {
   const standing = queryBuilder
     .select({ one: sql`1` })
     .from(agentTable)
@@ -77,6 +75,6 @@ export function lostAgent(agentId: string, reached: SQL, moved: SyncMoved) {
     queryBuilder
       .select({ id: sql<string>`${agentId}::text` })
       .from(sql`(select 1) as "one"`)
-      .where(not(exists(standing))),
+      .where(or(not(exists(standing)), also)),
   );
 }

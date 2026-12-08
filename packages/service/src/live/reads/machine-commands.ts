@@ -1,11 +1,12 @@
-import { liveKeysIn } from "@repo/database/core/live-statement";
+import { liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
 import { machineCommand } from "@repo/database/schemas/machine-command";
 import { TOPIC } from "@repo/database/sync/notification";
 import { machineCommandSync } from "@repo/database/sync/tables";
 import { MACHINE_COMMANDS_READ } from "@repo/features/machine-command-live";
 import { machineCommandKindsRead } from "@repo/features/machine-command-wire";
-import { and, eq, inArray, isNull, or, type SQL } from "drizzle-orm";
+import { and, eq, inArray, isNull, not, or, type SQL, sql } from "drizzle-orm";
+import type { SyncMoved } from "../../sync/live-query.js";
 import { bindLiveRead, columnAs, liveRowsStatement, WATCHED_LOOK } from "../live-read-binding.js";
 
 interface CommandsParams {
@@ -14,7 +15,32 @@ interface CommandsParams {
   readonly device: string;
 }
 
-function commandsStatement({ userId, kinds, device }: CommandsParams, narrowed?: SQL) {
+function commandScope({ kinds, device }: CommandsParams): SQL {
+  return (
+    and(
+      device === ""
+        ? isNull(machineCommand.deviceId)
+        : or(isNull(machineCommand.deviceId), eq(machineCommand.deviceId, device)),
+      inArray(machineCommand.kind, machineCommandKindsRead(kinds)),
+    ) ?? sql`false`
+  );
+}
+
+function outOfScope(params: CommandsParams, moved: SyncMoved) {
+  return liveStatementOf(
+    queryBuilder
+      .select({ id: machineCommand.id })
+      .from(machineCommand)
+      .where(
+        and(
+          liveKeysIn(machineCommand.id, moved.keys(machineCommandSync, machineCommand.id)),
+          not(commandScope(params)),
+        ),
+      ),
+  );
+}
+
+function commandsStatement(params: CommandsParams, narrowed?: SQL) {
   return liveRowsStatement(
     MACHINE_COMMANDS_READ.parts.commands,
     {
@@ -34,11 +60,8 @@ function commandsStatement({ userId, kinds, device }: CommandsParams, narrowed?:
         .from(machineCommand)
         .where(
           and(
-            eq(machineCommand.userId, userId),
-            device === ""
-              ? isNull(machineCommand.deviceId)
-              : or(isNull(machineCommand.deviceId), eq(machineCommand.deviceId, device)),
-            inArray(machineCommand.kind, machineCommandKindsRead(kinds)),
+            eq(machineCommand.userId, params.userId),
+            commandScope(params),
             isNull(machineCommand.claimedAt),
             narrowed,
           ),
@@ -54,6 +77,7 @@ export const machineCommandsRead = bindLiveRead(MACHINE_COMMANDS_READ, {
     whole: [],
     anyTopic: [],
     own: { commands: machineCommandSync },
+    withheld: (params, moved) => ({ commands: outOfScope(params, moved) }),
     statements: (params, moved) => ({
       commands: commandsStatement(
         params,

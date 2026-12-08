@@ -67,6 +67,7 @@ import { setWorkspaceSandboxVcpus } from "@repo/database/models/workspace-sandbo
 import { ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
 import { accountViewChoice } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
+import { agentBrowserTab } from "@repo/database/schemas/agent-browser-tab";
 import { attachment } from "@repo/database/schemas/attachment";
 import { member, user } from "@repo/database/schemas/auth";
 import { descriptionRevision } from "@repo/database/schemas/description-revision";
@@ -106,7 +107,7 @@ import { AGENT_TRANSCRIPT_READ } from "@repo/features/agent-transcript-live";
 import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
 import { AUTOMATION_FIRING } from "@repo/features/automation-wire";
 import { BROWSER_CURSOR_KIND } from "@repo/features/browser-agent-actions";
-import { TASK_BROWSER_TABS_READ } from "@repo/features/browser-tabs-live";
+import { AGENT_BROWSER_TABS_READ, TASK_BROWSER_TABS_READ } from "@repo/features/browser-tabs-live";
 import { CHAPTERS_MODEL } from "@repo/features/chapters-model-choice";
 import { CLIENT_HEADER } from "@repo/features/client-identity";
 import { TASK_COMMENTS_READ } from "@repo/features/description-comment-live";
@@ -4178,11 +4179,16 @@ const openDevice = (userId: string) =>
 
 it.layer(getTestDB())("the agent views' reads in delta mode", (it) => {
   it.effect(
-    "an account's Mac commands and asks past their sync id answer what moved, a claimed command as gone, and nothing of another account's",
+    "an account's Mac commands and asks past their sync id answer what moved, a claimed command as gone, and nothing of another device's or another account's",
     () =>
       Effect.gen(function* () {
         const [dana, eli] = [yield* openUser, yield* openUser];
-        const [danaMac, eliMac] = [yield* openDevice(dana), yield* openDevice(eli)];
+
+        const [danaMac, danaPhone, eliMac] = [
+          yield* openDevice(dana),
+          yield* openDevice(dana),
+          yield* openDevice(eli),
+        ];
 
         const shell = (command: string) => ({
           id: randomUUID(),
@@ -4203,6 +4209,7 @@ it.layer(getTestDB())("the agent views' reads in delta mode", (it) => {
         yield* queueMachineCommand(dana, second, danaMac);
         const theirs = shell("git log");
         yield* queueMachineCommand(eli, theirs, eliMac);
+        yield* queueMachineCommand(dana, shell("ls"), danaPhone);
         const since = new Date(0);
         yield* claimMachineCommand(dana, first.id, since, [MACHINE_COMMAND_KIND.SHELL], danaMac);
         yield* claimMachineCommand(eli, theirs.id, since, [MACHINE_COMMAND_KIND.SHELL], eliMac);
@@ -4278,7 +4285,104 @@ it.layer(getTestDB())("the agent views' reads in delta mode", (it) => {
   );
 
   it.effect(
-    "a Manager's followers past their sync id answer a follower who joined and one who left as gone",
+    "a task's browser tabs past their sync id name nothing of a teammate's restricted agent, neither its tab closing as gone nor its edit as a whole answer",
+    () =>
+      Effect.gen(function* () {
+        const [dana, eli] = [yield* openUser, yield* openUser];
+        const started = yield* startTask(dana, { name: "Teammate invitations" });
+        yield* joinWorkspace(started.workspaceId, eli);
+        const seen = yield* openTaskAgent(dana, started.workspaceId, started.id);
+        const hidden = yield* openTaskAgent(eli, started.workspaceId, started.id);
+        const db = yield* Database;
+
+        yield* db
+          .update(agentTable)
+          .set({ githubAccess: GITHUB_ACCESS.TOKEN, repository: "octo-member/side" })
+          .where(eq(agentTable.id, hidden));
+
+        const open = (agentId: string, address: string) =>
+          Effect.flatMap(conversationOf(agentId), (conversationId) =>
+            upsertBrowserTab({
+              conversationId,
+              targetId: randomUUID(),
+              address,
+              title: address,
+              openedBy: { kind: AGENT_BROWSER_TAB_OPENER.AGENT },
+            }),
+          );
+
+        const shown = yield* open(seen, "http://localhost:3000/");
+        const closing = yield* open(hidden, "https://side.test/");
+        yield* open(hidden, "https://side.test/payroll");
+        const path = `/api/live/task-browser-tabs?id=${started.id}`;
+        const before = yield* askParts(TASK_BROWSER_TABS_READ, dana, path, "");
+        assert.deepEqual(keysOf(before.tabs, "id"), [shown.id]);
+
+        const opened = yield* open(seen, "http://localhost:3000/invites");
+        yield* closeBrowserTab(yield* conversationOf(hidden), closing.id);
+        const closed = yield* askParts(TASK_BROWSER_TABS_READ, dana, path, sinceOf(before.tabs));
+
+        yield* db.update(agentTable).set({ title: "Payroll" }).where(eq(agentTable.id, hidden));
+        const later = yield* open(seen, "http://localhost:3000/billing");
+        const edited = yield* askParts(TASK_BROWSER_TABS_READ, dana, path, sinceOf(closed.tabs));
+
+        assert.deepEqual(
+          [deltaOf(closed.tabs), deltaOf(edited.tabs)],
+          [
+            { whole: false, rows: [opened.id], gone: [] },
+            { whole: false, rows: [later.id], gone: [] },
+          ],
+        );
+      }),
+  );
+
+  it.effect(
+    "an agent's browser tabs past their sync id answer whole and empty once its task is restricted and a tab moves",
+    () =>
+      Effect.gen(function* () {
+        const [dana, eli] = [yield* openUser, yield* openUser];
+        const started = yield* startTask(dana, { name: "Payroll" });
+        yield* joinWorkspace(started.workspaceId, eli);
+        const agentId = yield* openTaskAgent(dana, started.workspaceId, started.id);
+        const conversationId = yield* conversationOf(agentId);
+
+        const tab = yield* upsertBrowserTab({
+          conversationId,
+          targetId: randomUUID(),
+          address: "https://payroll.test/",
+          title: "Payroll",
+          openedBy: { kind: AGENT_BROWSER_TAB_OPENER.AGENT },
+        });
+
+        const path = `/api/live/agent-browser-tabs?id=${agentId}`;
+        const before = yield* askParts(AGENT_BROWSER_TABS_READ, eli, path, "");
+        assert.deepEqual(keysOf(before.tabs, "id"), [tab.id]);
+
+        const held = yield* Effect.forkChild(
+          askParts(AGENT_BROWSER_TABS_READ, eli, path, sinceOf(before.tabs)),
+        );
+
+        yield* TestClock.adjust(Duration.seconds(1));
+        const db = yield* Database;
+
+        yield* db
+          .update(task)
+          .set({ githubAccess: GITHUB_ACCESS.TOKEN })
+          .where(eq(task.id, started.id));
+
+        yield* db
+          .update(agentBrowserTab)
+          .set({ title: "Payroll run" })
+          .where(eq(agentBrowserTab.id, tab.id));
+
+        yield* TestClock.adjust(Duration.seconds(25));
+        const moved = yield* Fiber.join(held);
+        assert.deepEqual(deltaOf(moved.tabs), { whole: true, rows: [], gone: [] });
+      }),
+  );
+
+  it.effect(
+    "a Manager's followers past their sync id answer a follower who joined and one who left as gone, and answer whole once a follower leaves the workspace",
     () =>
       Effect.gen(function* () {
         const [dana, ben, eli] = [yield* openUser, yield* openUser, yield* openUser];
@@ -4300,15 +4404,26 @@ it.layer(getTestDB())("the agent views' reads in delta mode", (it) => {
           rows: [eli],
           gone: [ben],
         });
+
+        const held = yield* Effect.forkChild(
+          askParts(AGENT_FOLLOWERS_READ, dana, path, sinceOf(moved.followers)),
+        );
+
+        yield* TestClock.adjust(Duration.seconds(1));
+        yield* leaveWorkspace(workspaceId, eli);
+        yield* TestClock.adjust(Duration.seconds(25));
+        const left = yield* Fiber.join(held);
+        assert.deepEqual(deltaOf(left.followers, "userId"), { whole: true, rows: [], gone: [] });
       }),
   );
 
   it.effect(
-    "an agent's origin and pages past their sync id answer the origin once its runner renames themselves, and only the page shown since",
+    "an agent's origin and pages past their sync id answer the origin whole once a teammate who ran it renames themselves, only the page shown since, and the pages whole once the agent is deleted",
     () =>
       Effect.gen(function* () {
-        const dana = yield* openUser;
+        const [dana, ben] = [yield* openUser, yield* openUser];
         const workspaceId = yield* openWorkspace(dana);
+        yield* joinWorkspace(workspaceId, ben);
         const chief = yield* openChiefOfStaff(dana, workspaceId);
 
         const { id: taskId } = yield* createTask(dana, {
@@ -4326,7 +4441,7 @@ it.layer(getTestDB())("the agent views' reads in delta mode", (it) => {
           repository: null,
           automationOrigin: {
             name: "Daily triage",
-            firing: { kind: AUTOMATION_FIRING.MANUAL, userId: dana },
+            firing: { kind: AUTOMATION_FIRING.MANUAL, userId: ben },
             prompt: "Triage the inbox.",
           },
           runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
@@ -4350,17 +4465,18 @@ it.layer(getTestDB())("the agent views' reads in delta mode", (it) => {
         const pagesPath = `/api/live/agent-pages?id=${chief.id}`;
         const originBefore = yield* askParts(AGENT_ORIGIN_READ, dana, originPath, "");
         const pagesBefore = yield* askParts(AGENT_PAGES_READ, dana, pagesPath, "");
+        assert.deepEqual(keysOf(originBefore.origin, "runnerName"), ["Test User"]);
 
         const db = yield* Database;
-        yield* db.update(user).set({ name: "Dana Renamed" }).where(eq(user.id, dana));
+        yield* db.update(user).set({ name: "Ben Renamed" }).where(eq(user.id, ben));
         const shown = yield* show("Hiring plan");
 
-        const origin = yield* askParts(
-          AGENT_ORIGIN_READ,
-          dana,
-          originPath,
-          sinceOf(originBefore.origin),
+        const heldOrigin = yield* Effect.forkChild(
+          askParts(AGENT_ORIGIN_READ, dana, originPath, sinceOf(originBefore.origin)),
         );
+
+        yield* TestClock.adjust(Duration.seconds(25));
+        const origin = yield* Fiber.join(heldOrigin);
 
         const pages = yield* askParts(
           AGENT_PAGES_READ,
@@ -4372,10 +4488,20 @@ it.layer(getTestDB())("the agent views' reads in delta mode", (it) => {
         assert.deepEqual(
           [deltaOf(origin.origin, "runnerName"), deltaOf(pages.pages)],
           [
-            { whole: false, rows: ["Dana Renamed"], gone: [] },
+            { whole: true, rows: ["Ben Renamed"], gone: [] },
             { whole: false, rows: [shown], gone: [] },
           ],
         );
+
+        const heldPages = yield* Effect.forkChild(
+          askParts(AGENT_PAGES_READ, dana, pagesPath, sinceOf(pages.pages)),
+        );
+
+        yield* TestClock.adjust(Duration.seconds(1));
+        yield* db.delete(agentTable).where(eq(agentTable.id, chief.id));
+        yield* TestClock.adjust(Duration.seconds(25));
+        const deleted = yield* Fiber.join(heldPages);
+        assert.deepEqual(deltaOf(deleted.pages), { whole: true, rows: [], gone: [] });
       }),
   );
 });

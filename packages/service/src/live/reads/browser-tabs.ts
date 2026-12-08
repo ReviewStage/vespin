@@ -18,6 +18,7 @@ import {
 } from "@repo/database/sync/tables";
 import { AGENT_BROWSER_TABS_READ, TASK_BROWSER_TABS_READ } from "@repo/features/browser-tabs-live";
 import { and, eq, exists, not, or, type SQL, sql } from "drizzle-orm";
+import { unionAll } from "drizzle-orm/pg-core";
 import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import type { SyncMoved } from "../../sync/live-query.js";
@@ -81,13 +82,33 @@ function movedTabs(moved: SyncMoved): SQL {
   );
 }
 
-function standingTabs(moved: SyncMoved) {
-  return liveStatementOf(
-    queryBuilder
-      .select({ id: agentBrowserTab.id })
-      .from(agentBrowserTab)
-      .where(liveKeysIn(agentBrowserTab.id, moved.keys(agentBrowserTabSync, agentBrowserTab.id))),
-  );
+function hiddenTabs(userId: string, agentId: string, keys: readonly string[]) {
+  const visible = queryBuilder
+    .select({ one: sql`1` })
+    .from(agentTable)
+    .where(and(eq(agentTable.id, agentId), agentVisibleTo(userId)));
+
+  return queryBuilder
+    .select({ id: sql<string>`moved.key`.as("id") })
+    .from(sql`jsonb_array_elements_text(${JSON.stringify(keys)}::jsonb) as moved(key)`)
+    .where(not(exists(visible)));
+}
+
+function unseenTabs(userId: string, moved: SyncMoved) {
+  const keysOf = new Map<string, string[]>();
+
+  for (const { key, topics } of moved.named(agentBrowserTabSync, agentBrowserTab.id, TOPIC.AGENT)) {
+    for (const agentId of topics) keysOf.set(agentId, [...(keysOf.get(agentId) ?? []), key]);
+  }
+
+  const standing = queryBuilder
+    .select({ id: sql<string>`${agentBrowserTab.id}::text`.as("id") })
+    .from(agentBrowserTab)
+    .where(liveKeysIn(agentBrowserTab.id, moved.keys(agentBrowserTabSync, agentBrowserTab.id)));
+
+  const [first, ...rest] = [...keysOf].map(([agentId, keys]) => hiddenTabs(userId, agentId, keys));
+
+  return liveStatementOf(first === undefined ? standing : unionAll(standing, first, ...rest));
 }
 
 interface TabsParams {
@@ -100,7 +121,7 @@ function tabsDelta(ofAgent: (params: TabsParams) => SQL) {
     whole: TASK_ADMISSION_TABLES,
     anyTopic: [],
     own: { tabs: agentBrowserTabSync },
-    withheld: (_params: TabsParams, moved: SyncMoved) => ({ tabs: standingTabs(moved) }),
+    withheld: ({ userId }: TabsParams, moved: SyncMoved) => ({ tabs: unseenTabs(userId, moved) }),
     statements: (params: TabsParams, moved: SyncMoved) => ({
       tabs: tabsStatement(params.userId, and(ofAgent(params), movedTabs(moved)) ?? sql`false`),
     }),
@@ -108,23 +129,28 @@ function tabsDelta(ofAgent: (params: TabsParams) => SQL) {
 }
 
 function leftTask(userId: string, taskId: string, moved: SyncMoved) {
-  const agents = moved.keys(agentSync, agentTable.id);
+  const agents = moved.topics(agentSync, TOPIC.REACH);
   const taskMoved = moved.keys(taskSync, task.id).includes(taskId);
 
   if (agents.length === 0 && !taskMoved) return undefined;
-  const stays = and(eq(agentTable.taskId, taskId), agentVisibleTo(userId)) ?? sql`false`;
 
-  const leaving = queryBuilder
-    .select({ one: sql`1` })
-    .from(agentBrowserTab)
-    .innerJoin(agentTable, eq(agentTable.conversationId, agentBrowserTab.conversationId))
-    .where(and(liveKeysIn(agentTable.id, agents), not(stays)));
+  const staying = queryBuilder
+    .select({ count: sql<number>`count(*)` })
+    .from(agentTable)
+    .where(
+      and(liveKeysIn(agentTable.id, agents), eq(agentTable.taskId, taskId), agentVisibleTo(userId)),
+    );
 
   return liveStatementOf(
     queryBuilder
       .select({ id: sql<string>`${taskId}::text` })
       .from(sql`(select 1) as "one"`)
-      .where(or(exists(leaving), taskMoved ? not(taskReached(userId, taskId)) : sql`false`)),
+      .where(
+        or(
+          sql`(${staying}) < ${agents.length}`,
+          taskMoved ? not(taskReached(userId, taskId)) : sql`false`,
+        ),
+      ),
   );
 }
 
@@ -155,7 +181,7 @@ export const agentBrowserTabsRead = bindLiveRead(AGENT_BROWSER_TABS_READ, {
   statements: ({ userId, id }) => ({ tabs: tabsStatement(userId, eq(agentTable.id, id)) }),
   delta: {
     ...tabsDelta(({ id }) => eq(agentTable.id, id)),
-    lost: ({ userId, id }, moved) => lostAgent(id, agentVisibleTo(userId), moved),
+    lost: ({ userId, id }) => lostAgent(id, agentVisibleTo(userId)),
   },
   admit: ({ userId, id }) =>
     Effect.flatMap(hostedStoreOrUnavailable(readVisibleAgent(userId, id)), (agent) =>

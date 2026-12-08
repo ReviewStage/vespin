@@ -14,7 +14,7 @@ import {
   userSync,
 } from "@repo/database/sync/tables";
 import { AGENT_ORIGIN_READ } from "@repo/features/agent-origin-live";
-import { and, eq, isNotNull, or, type SQL, sql } from "drizzle-orm";
+import { and, eq, exists, isNotNull, type SQL, sql } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import type { SyncMoved } from "../../sync/live-query.js";
@@ -49,12 +49,20 @@ function originStatement(userId: string, id: string, narrowed?: SQL) {
   );
 }
 
-function movedOrigin(moved: SyncMoved): SQL {
-  return (
-    or(
-      liveKeysIn(agentTable.id, moved.keys(agentSync, agentTable.id)),
-      liveKeysIn(user.id, moved.keys(userSync, user.id)),
-    ) ?? sql`false`
+function runnerMoved(id: string, moved: SyncMoved): SQL {
+  return exists(
+    queryBuilder
+      .select({ one: sql`1` })
+      .from(agentTable)
+      .where(
+        and(
+          eq(agentTable.id, id),
+          liveKeysIn(
+            sql`${agentTable.automationOrigin} -> 'firing' ->> 'userId'`,
+            moved.keys(userSync, user.id),
+          ),
+        ),
+      ),
   );
 }
 
@@ -74,12 +82,10 @@ export const agentOriginRead = bindLiveRead(AGENT_ORIGIN_READ, {
   statements: ({ userId, id }) => ({ origin: originStatement(userId, id) }),
   delta: {
     whole: TASK_ADMISSION_TABLES,
-    anyTopic: [],
+    anyTopic: [userSync],
     own: {},
-    lost: ({ userId, id }, moved) => lostAgent(id, agentVisibleTo(userId), moved),
-    statements: ({ userId, id }, moved) => ({
-      origin: originStatement(userId, id, movedOrigin(moved)),
-    }),
+    lost: ({ userId, id }, moved) => lostAgent(id, agentVisibleTo(userId), runnerMoved(id, moved)),
+    statements: ({ userId, id }) => ({ origin: originStatement(userId, id, sql`false`) }),
   },
   admit: ({ userId, id }) =>
     Effect.flatMap(hostedStoreOrUnavailable(readVisibleAgent(userId, id)), (agent) =>

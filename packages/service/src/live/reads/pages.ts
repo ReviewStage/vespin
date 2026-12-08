@@ -19,7 +19,7 @@ import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import type { SyncMoved } from "../../sync/live-query.js";
 import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
-import { lostTask, TASK_ADMISSION_TABLES, taskReached } from "./task-reach.js";
+import { lostAgent, lostTask, TASK_ADMISSION_TABLES, taskReached } from "./task-reach.js";
 
 const NEWEST_COLUMNS = {
   pageId: taskPageVersion.pageId,
@@ -128,6 +128,7 @@ export const agentPagesRead = bindLiveRead(AGENT_PAGES_READ, {
     whole: TASK_ADMISSION_TABLES,
     anyTopic: [],
     own: {},
+    lost: ({ id }) => lostAgent(id, sql`true`),
     statements: ({ userId, id }, moved) => ({
       pages: newestPages(agentPagesNewest(userId, id, movedPages(moved))),
     }),

@@ -93,6 +93,23 @@ function movedFollowers(moved: SyncMoved): SQL {
   );
 }
 
+function peopleMoved(agentId: string, moved: SyncMoved): SQL {
+  const people = moved.topics(memberSync, TOPIC.ACCOUNT);
+
+  const followed = queryBuilder
+    .select({ one: sql`1` })
+    .from(agentTable)
+    .leftJoin(agentFollower, eq(agentFollower.agentId, agentTable.id))
+    .where(
+      and(
+        eq(agentTable.id, agentId),
+        or(liveKeysIn(agentTable.userId, people), liveKeysIn(agentFollower.userId, people)),
+      ),
+    );
+
+  return exists(followed);
+}
+
 export const agentFollowersRead = bindLiveRead(AGENT_FOLLOWERS_READ, {
   reads: [
     agentFollowerSync,
@@ -111,9 +128,10 @@ export const agentFollowersRead = bindLiveRead(AGENT_FOLLOWERS_READ, {
   }),
   delta: {
     whole: TASK_ADMISSION_TABLES,
-    anyTopic: [],
+    anyTopic: [memberSync],
     own: { followers: { table: agentFollowerSync, column: agentFollower.userId } },
-    lost: ({ userId, id }, moved) => lostAgent(id, reachedAgent(userId, id) ?? sql`false`, moved),
+    lost: ({ userId, id }, moved) =>
+      lostAgent(id, reachedAgent(userId, id) ?? sql`false`, peopleMoved(id, moved)),
     statements: ({ userId, id }, moved) => ({
       owner: ownerStatement(userId, id, movedAgent(moved)),
       followers: followersStatement(userId, id, movedFollowers(moved)),
