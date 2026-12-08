@@ -33,6 +33,7 @@ export interface ManagerChatPinWrite {
 }
 
 export interface MessagePinWrite {
+  readonly agentId: string;
   readonly messageId: string;
   readonly by: ManagerChatAuthor;
   readonly pinned: boolean;
@@ -162,7 +163,7 @@ function pinsQuery(userId: string, messageId: SQL<string>, where: SQL | undefine
 function pinWritten(
   userId: string,
   held: HeldMessage | undefined,
-  write: Omit<MessagePinWrite, "messageId">,
+  write: Omit<MessagePinWrite, "agentId" | "messageId">,
 ): AgentStoreEffect<ManagerChatPinOutcome> {
   if (held === undefined) {
     return Effect.succeed({ status: MANAGER_CHAT_PIN_OUTCOME.NO_MESSAGE } as const);
@@ -193,11 +194,11 @@ export function pinMessage(
   userId: string,
   write: MessagePinWrite,
 ): AgentStoreEffect<ManagerChatPinOutcome> {
-  const { messageId, ...rest } = write;
+  const { agentId, messageId, ...rest } = write;
 
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
-      Effect.flatMap(holdMessage({ userId, messageId }), ([held]) =>
+      Effect.flatMap(holdMessage({ userId, agentId, messageId }), ([held]) =>
         pinWritten(userId, held, rest),
       ),
     ),

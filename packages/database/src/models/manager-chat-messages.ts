@@ -623,6 +623,41 @@ const insertedLine = Effect.fnUntraced(function* (
   return { status: MANAGER_CHAT_OUTCOME.ID_TAKEN } as const;
 });
 
+const TwinKeySchema = Schema.Struct({
+  agentId: Schema.String,
+  chatId: Schema.String,
+  inboxMessageId: Schema.String,
+});
+
+const reactionsChatKeyed = SqlSchema.void({
+  Request: TwinKeySchema,
+  execute: ({ agentId, chatId, inboxMessageId }) =>
+    Database.use((db) =>
+      db
+        .update(managerChatReaction)
+        .set({ agentId, messageId: chatId })
+        .where(
+          and(
+            eq(managerChatReaction.inboxMessageId, inboxMessageId),
+            isNull(managerChatReaction.messageId),
+          ),
+        ),
+    ),
+});
+
+const pinsChatKeyed = SqlSchema.void({
+  Request: TwinKeySchema,
+  execute: ({ agentId, chatId, inboxMessageId }) =>
+    Database.use((db) =>
+      db
+        .update(managerChatPin)
+        .set({ agentId, messageId: chatId })
+        .where(
+          and(eq(managerChatPin.inboxMessageId, inboxMessageId), isNull(managerChatPin.messageId)),
+        ),
+    ),
+});
+
 export function writeManagerChatMessage(
   userId: string,
   write: ManagerChatWrite,
@@ -662,6 +697,12 @@ export function writeManagerChatMessage(
           inboxMessageId,
           now,
         });
+
+        if (inserted !== undefined && inboxMessageId !== null) {
+          const key = { agentId, chatId: inserted.id, inboxMessageId };
+          yield* reactionsChatKeyed(key);
+          yield* pinsChatKeyed(key);
+        }
 
         return inserted === undefined
           ? ({ status: MANAGER_CHAT_OUTCOME.ID_TAKEN } as const)

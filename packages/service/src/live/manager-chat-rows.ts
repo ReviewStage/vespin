@@ -21,6 +21,10 @@ const REACTION_ORDER = sql`array[${sql.join(
   sql`, `,
 )}]`;
 
+const REACTION_OF_ROW = sql`(${managerChatReaction.inboxMessageId} = ${inboxMessage.id}
+  or (${managerChatReaction.agentId} = ${chatColumns.agentId}
+    and ${managerChatReaction.messageId} = ${chatColumns.id}))`;
+
 const REACTION_LIST = {
   KINDS: "kind",
   COUNTS: "count",
@@ -42,8 +46,7 @@ function reactionListOf<Value>(
         min(${managerChatReaction.emoji}) as emoji,
         min(${managerChatReaction.createdAt}) as given_at
       from ${managerChatReaction}
-      where ${managerChatReaction.agentId} = ${chatColumns.agentId}
-        and ${managerChatReaction.messageId} = ${chatColumns.id}
+      where ${REACTION_OF_ROW}
       group by ${managerChatReaction.kind}
     ) as given
     order by array_position(${REACTION_ORDER}, given.kind), given.given_at, given.kind
@@ -72,8 +75,7 @@ function reactorListOf(userId: string, field: (typeof REACTOR_LIST)[keyof typeof
       left join ${user} on ${user.id} = ${managerChatReaction.reactorUserId}
       left join ${agentTable} on ${agentTable.id} = ${managerChatReaction.agentId}
         and ${managerChatReaction.reactorUserId} is null
-      where ${managerChatReaction.agentId} = ${chatColumns.agentId}
-        and ${managerChatReaction.messageId} = ${chatColumns.id}
+      where ${REACTION_OF_ROW}
         and ${managerChatReaction.reactorUserId} is distinct from ${userId}
     ) as giver
     where giver.place <= ${sql.raw(String(MANAGER_CHAT_REACTION_NAMES))}
@@ -81,8 +83,9 @@ function reactorListOf(userId: string, field: (typeof REACTOR_LIST)[keyof typeof
   )`;
 }
 
-const PIN_OF_ROW = sql`${managerChatPin.agentId} = ${chatColumns.agentId}
-  and ${managerChatPin.messageId} = ${chatColumns.id}`;
+const PIN_OF_ROW = sql`(${managerChatPin.inboxMessageId} = ${inboxMessage.id}
+  or (${managerChatPin.agentId} = ${chatColumns.agentId}
+    and ${managerChatPin.messageId} = ${chatColumns.id}))`;
 
 const PINNED_AT = sql<Date | null>`(
   select ${managerChatPin.pinnedAt} from ${managerChatPin} where ${PIN_OF_ROW}

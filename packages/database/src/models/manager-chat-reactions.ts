@@ -82,12 +82,18 @@ export const holdChatMessage = SqlSchema.findAll({
 });
 
 export const holdMessage = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String, messageId: Schema.String }),
+  Request: Schema.Struct({
+    userId: Schema.String,
+    agentId: Schema.String,
+    messageId: Schema.String,
+  }),
   Result: HeldMessageSchema,
-  execute: ({ userId, messageId }) =>
+  execute: ({ userId, agentId, messageId }) =>
     heldMessageQuery(
       userId,
-      messageIdsOf([messageId]).length === 0 ? sql`false` : eq(inboxMessage.id, messageId),
+      messageIdsOf([messageId]).length === 0
+        ? sql`false`
+        : and(eq(inboxMessage.id, messageId), eq(agentTable.id, agentId)),
     ),
 });
 
@@ -102,6 +108,7 @@ export interface ManagerChatReactionWrite {
 }
 
 export interface MessageReactionWrite {
+  readonly agentId: string;
   readonly messageId: string;
   readonly by: ManagerChatAuthor;
   readonly kind: string;
@@ -233,7 +240,7 @@ function givenQuery(userId: string, messageId: SQL<string>, where: SQL | undefin
 function reactionWritten(
   userId: string,
   held: HeldMessage | undefined,
-  write: Omit<MessageReactionWrite, "messageId">,
+  write: Omit<MessageReactionWrite, "agentId" | "messageId">,
 ) {
   return Effect.gen(function* () {
     if (held === undefined) return { status: MANAGER_CHAT_REACTION_OUTCOME.NO_MESSAGE } as const;
@@ -281,11 +288,11 @@ export function reactMessage(
   userId: string,
   write: MessageReactionWrite,
 ): AgentStoreEffect<ManagerChatReactionOutcome> {
-  const { messageId, ...rest } = write;
+  const { agentId, messageId, ...rest } = write;
 
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
-      Effect.flatMap(holdMessage({ userId, messageId }), ([held]) =>
+      Effect.flatMap(holdMessage({ userId, agentId, messageId }), ([held]) =>
         reactionWritten(userId, held, rest),
       ),
     ),

@@ -227,7 +227,14 @@ it.layer(getTestDB())("a Manager chat's pins", (it) => {
           .where(eq(inboxMessage.itemId, itemId));
 
         const messageId = message?.id ?? assert.fail("the item has no message");
-        const write = { messageId, by: MANAGER_CHAT_AUTHOR.PERSON, pinned: true, now: FIRST_PIN };
+
+        const write = {
+          agentId,
+          messageId,
+          by: MANAGER_CHAT_AUTHOR.PERSON,
+          pinned: true,
+          now: FIRST_PIN,
+        };
 
         const pinned = yield* pinMessage(owner, write);
         const refused = yield* pinMessage(outsider, { ...write, pinned: false });

@@ -48,8 +48,8 @@ import {
   deleteDroppedManagerChat,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
-import { pinManagerChat } from "@repo/database/models/manager-chat-pins";
-import { reactManagerChat } from "@repo/database/models/manager-chat-reactions";
+import { pinManagerChat, pinMessage } from "@repo/database/models/manager-chat-pins";
+import { reactManagerChat, reactMessage } from "@repo/database/models/manager-chat-reactions";
 import { rememberMemory } from "@repo/database/models/memory-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { claimChapterGeneration } from "@repo/database/models/pull-request-chapters-store";
@@ -4926,6 +4926,109 @@ it.layer(getTestDB())("the messages read", (it) => {
         const moved = yield* askMovedMessages(dana, query, past);
         assert.deepEqual(textsOf(moved.messages), ["Looks right"]);
         assert.equal(moved.messages.gone, undefined);
+      }),
+  );
+
+  it.effect(
+    "a coding agent's Inbox thread carries a reaction and a pin given by its message's own id, and its reader is answered them live",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const started = yield* startTask(dana, { name: "Queue split" });
+        const coder = yield* openTaskAgent(dana, started.workspaceId, started.id);
+
+        const item = Result.getOrThrow(
+          yield* postInboxThread(
+            { userId: dana, taskId: started.id, agentId: coder },
+            { key: "queue", title: "Which queue?", body: "Fast or slow?" },
+          ),
+        );
+
+        const query = `kind=${THREAD_KEY.ITEM}&id=${item.id}`;
+        const whole = yield* askMessages(dana, query, "");
+        const [asked] = messageRowsOf(whole.messages);
+        assert.ok(asked !== undefined);
+        assert.deepEqual([asked.chatId, asked.reactionKinds], [null, []]);
+        const past = whole.messages.sync?.next;
+        assert.ok(past !== undefined);
+
+        yield* reactMessage(dana, {
+          agentId: coder,
+          messageId: asked.id,
+          by: MANAGER_CHAT_AUTHOR.PERSON,
+          kind: MANAGER_CHAT_REACTION.THUMBS_UP,
+          emoji: "👍",
+          reacted: true,
+          now: new Date("2026-11-24T12:01:00Z"),
+        });
+        yield* pinMessage(dana, {
+          agentId: coder,
+          messageId: asked.id,
+          by: MANAGER_CHAT_AUTHOR.PERSON,
+          pinned: true,
+          now: new Date("2026-11-24T12:02:00Z"),
+        });
+
+        const moved = yield* askMovedMessages(dana, query, past);
+        const [marked] = messageRowsOf(moved.messages);
+        assert.deepEqual(
+          [marked?.id, marked?.reactionKinds, marked?.reactionsReacted, marked?.pinnedById],
+          [asked.id, [MANAGER_CHAT_REACTION.THUMBS_UP], [true], dana],
+        );
+      }),
+  );
+
+  it.effect(
+    "a pin given to an Inbox reply by its own id stands among its Manager's pins once the reply joins the chat",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const { agentId } = yield* openChat(dana);
+
+        const item = Result.getOrThrow(
+          yield* postInboxThread(
+            { userId: dana, taskId: null, agentId },
+            { key: "rollout", title: "Roll it out?", body: "It is behind the flag." },
+          ),
+        );
+
+        const replyId = randomUUID();
+        yield* postInboxMessage(dana, item.id, {
+          text: "Ship it",
+          clientKey: randomUUID(),
+          id: replyId,
+        });
+        yield* pinMessage(dana, {
+          agentId,
+          messageId: replyId,
+          by: MANAGER_CHAT_AUTHOR.PERSON,
+          pinned: true,
+          now: new Date("2026-11-24T12:01:00Z"),
+        });
+
+        const chatId = randomUUID().slice(0, 8);
+        yield* writeManagerChatMessage(dana, {
+          agentId,
+          id: chatId,
+          clientKey: randomUUID(),
+          authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+          authorUserId: dana,
+          authorName: "Test User",
+          text: "Ship it",
+          attachments: [],
+          inReplyTo: null,
+          inboxMessageId: replyId,
+          broadcast: false,
+          turnId: null,
+          lineId: null,
+          now: new Date("2026-11-24T12:02:00Z"),
+        });
+
+        const pinned = yield* askPinRows(dana, agentId, "");
+        assert.deepEqual(
+          pinRowsOf(pinned.threads).map((row) => row.rootId),
+          [chatId],
+        );
       }),
   );
 

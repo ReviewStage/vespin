@@ -451,30 +451,22 @@ function repliedByOf(renamed: readonly string[]): SQL {
   )`;
 }
 
+const REACTION_ON_MESSAGE = sql`(${eq(managerChatReaction.inboxMessageId, inboxMessage.id)} or (${eq(managerChatReaction.agentId, inboxMessage.agentId)} and ${eq(managerChatReaction.messageId, inboxMessage.chatId)}))`;
+
+const PIN_ON_MESSAGE = sql`(${eq(managerChatPin.inboxMessageId, inboxMessage.id)} or (${eq(managerChatPin.agentId, inboxMessage.agentId)} and ${eq(managerChatPin.messageId, inboxMessage.chatId)}))`;
+
 function namedMemberOf(renamed: readonly string[]): SQL | undefined {
   if (renamed.length === 0) return undefined;
 
   const reacted = queryBuilder
     .select({ one: managerChatReaction.messageId })
     .from(managerChatReaction)
-    .where(
-      and(
-        eq(managerChatReaction.agentId, inboxMessage.agentId),
-        eq(managerChatReaction.messageId, inboxMessage.chatId),
-        liveKeysIn(managerChatReaction.reactorUserId, renamed),
-      ),
-    );
+    .where(and(REACTION_ON_MESSAGE, liveKeysIn(managerChatReaction.reactorUserId, renamed)));
 
   const pinned = queryBuilder
     .select({ one: managerChatPin.messageId })
     .from(managerChatPin)
-    .where(
-      and(
-        eq(managerChatPin.agentId, inboxMessage.agentId),
-        eq(managerChatPin.messageId, inboxMessage.chatId),
-        liveKeysIn(managerChatPin.pinnedByUserId, renamed),
-      ),
-    );
+    .where(and(PIN_ON_MESSAGE, liveKeysIn(managerChatPin.pinnedByUserId, renamed)));
 
   return or(
     and(isNull(inboxMessage.authorName), liveKeysIn(inboxMessage.userId, renamed)),
@@ -494,9 +486,15 @@ export function movedMessages(moved: SyncMoved): SQL {
     ...moved.keys(slackAgentThreadSync, slackAgentThread.chatRoot),
   ];
 
+  const markedById = [
+    ...moved.keys(managerChatReactionSync, managerChatReaction.inboxMessageId),
+    ...moved.keys(managerChatPinSync, managerChatPin.inboxMessageId),
+  ];
+
   return (
     or(
       messages,
+      liveKeysIn(inboxMessage.id, markedById),
       liveKeysIn(inboxMessage.chatId, marked),
       markedByManagerOf(renamedManagersOf(moved)),
       namedMemberOf(moved.keys(userSync, user.id)),
