@@ -63,6 +63,7 @@ function laneOf(permits: number): LookLaneService {
       };
 
       waiters.add(waiter);
+      waiter();
 
       return Effect.sync(() => {
         waiters.delete(waiter);
