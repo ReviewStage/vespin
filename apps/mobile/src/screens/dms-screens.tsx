@@ -346,7 +346,7 @@ function useAgentsListReady(shows: ListShows): void {
   });
 
   useAppReadyCount(
-    !owed && shows === LIST_SHOWS.ROWS,
+    !owed && (shows === LIST_SHOWS.ROWS || shows === LIST_SHOWS.EMPTY),
     owed ? undefined : PRODUCT_LANDING.OTHER,
     kept,
     !owed && shows === LIST_SHOWS.FAILED,
