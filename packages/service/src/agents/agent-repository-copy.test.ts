@@ -5,17 +5,20 @@ import { createAgent } from "@repo/database/models/agent-store";
 import { readFirewallClones } from "@repo/database/models/sandbox-firewall-store";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, openManagerAgent, openWorkspace } from "@repo/database/testing";
+import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { Effect, Layer, Option } from "effect";
 import {
   connectWorkspaceGitHub,
   githubReaching,
+  handedRepositoryMint,
   type InstallationFixture,
   openGithubUser,
 } from "../testing/github-app-fake.js";
 import { LOCAL_AGENT_ENVIRONMENT } from "../testing/local-agent.js";
 import { agentCopyEnded, agentCopyPolled, agentCopyStarted } from "./agent-repository-copy.js";
 import { agentSandboxName } from "./agent-sandbox-open.js";
+import { GITHUB_HOST } from "./sandbox-firewall.js";
 
 const SESSION = "sbs_copy_fixture";
 
@@ -133,5 +136,86 @@ it.layer(getTestDB())("an agent's background repository copy", (it) => {
         ["acme/monolith"],
       );
     }),
+  );
+
+  it.effect(
+    "a VM agent's own repository and its copies ride one GitHub token named for exactly them",
+    () =>
+      Effect.gen(function* () {
+        const id = randomInt(100_000, 1_000_000_000);
+
+        const acme: InstallationFixture = {
+          id,
+          login: "Acme",
+          accountId: id + 1,
+          repositories: [
+            { owner: "Acme", name: "Relay" },
+            { owner: "Acme", name: "Monolith" },
+          ],
+        };
+
+        const other: InstallationFixture = {
+          id: id + 2,
+          login: "Other",
+          accountId: id + 3,
+          repositories: [{ owner: "Other", name: "Thing" }],
+        };
+
+        const owner = yield* openGithubUser();
+        const workspaceId = yield* openWorkspace(owner);
+        yield* connectWorkspaceGitHub(workspaceId, acme);
+        yield* connectWorkspaceGitHub(workspaceId, other);
+
+        const created = yield* createAgent(owner, {
+          taskId: null,
+          workspaceId,
+          idempotencyKey: `copy-vm-${id}`,
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          repository: "Acme/Relay",
+          descriptionSnapshot: null,
+          prompt: null,
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          machine: AGENT_MACHINE.DEVICE,
+          inVm: true,
+        });
+
+        const coder = Option.getOrThrow(created).agent;
+        const sandbox = memorySandbox({ run: () => undefined });
+        const place = sandbox.stand({ name: agentSandboxName(SESSION) });
+        const github = githubReaching([acme, other]);
+
+        const copy = yield* agentCopyStarted(coder.id, owner, SESSION, "run-1").pipe(
+          Effect.provide(Layer.mergeAll(sandbox.layer, github.layer, LOCAL_AGENT_ENVIRONMENT)),
+        );
+
+        assert.deepEqual(
+          copy?.copies.map((each) => each.folder),
+          ["acme/monolith"],
+        );
+
+        const named = github.sent
+          .filter(handedRepositoryMint)
+          .map((sent): { repositories?: readonly string[] } => JSON.parse(sent.body).repositories);
+
+        assert.deepEqual(named, [["Relay", "Monolith"]]);
+        assert.equal(
+          yield* readFirewallClones({ userId: owner, sandboxSessionId: place.running }),
+          undefined,
+        );
+
+        const hosts = sandbox.state.policies.at(-1)?.policy.hosts ?? {};
+
+        const values = [GITHUB_HOST.GIT, GITHUB_HOST.API].flatMap((host) =>
+          (hosts[host] ?? []).map((rule) => {
+            assert.equal(rule.path, undefined);
+
+            return rule.set.authorization;
+          }),
+        );
+
+        assert.equal(values.length, 2);
+        assert.equal(new Set(values).size, 1);
+      }),
   );
 });

@@ -20,6 +20,7 @@ import {
 } from "@repo/settings";
 import { Data, Effect, Option, Predicate, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
+import type { GitHubRepository } from "../../core.js";
 import {
   GitHubApp,
   type GitHubBearer,
@@ -33,6 +34,7 @@ import {
   agentMember,
   agentWorkspace as workspaceOfAgent,
 } from "../../github/workspace-repository.js";
+import { runsInDeviceVm } from "../machine/in-sandbox.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import {
   claimWorkspaceCheckout,
@@ -45,6 +47,7 @@ import {
   setCheckoutIdentity,
 } from "../repository-shell.js";
 import type { FirewallSources, RepositoryCredential } from "../sandbox-firewall.js";
+import { connectedRepositories, workspaceFolderOf } from "../workspace-drive.js";
 import { CODER, CODER_REFUSAL, type CoderRefusal } from "./bounds.js";
 
 export class CheckoutRefused extends Data.TaggedError("CheckoutRefused")<{
@@ -261,6 +264,102 @@ const managerWorkspaceCredential = Effect.fnUntraced(function* (agent: Agent) {
   } satisfies RepositoryCredential;
 });
 
+export interface DeviceVmRepositoryToken {
+  readonly bearer: GitHubBearer;
+  readonly access: GitHubTokenAccess;
+  readonly own: readonly GitHubRepository[];
+  readonly copies: readonly GitHubRepository[];
+}
+
+function ownerOf(fullName: string): string {
+  return (fullName.split("/")[0] ?? "").toLowerCase();
+}
+
+const ownRepositoriesOf = (
+  target: ConversationTarget,
+  agent: Agent,
+): Effect.Effect<readonly string[], StoreFailure, DatabaseServices> =>
+  hasRepository(agent)
+    ? Effect.map(readAgentRepositories(target.userId, agent.id), (rows) =>
+        rows.length > 1 ? rows.map((row) => row.repository) : [agent.repository],
+      )
+    : Effect.succeed([]);
+
+export const deviceVmRepositoryToken = /* @__PURE__ */ Effect.fn("web/deviceVmRepositoryToken")(
+  function* (
+    target: ConversationTarget,
+    agent: Agent,
+  ): Effect.fn.Return<Option.Option<DeviceVmRepositoryToken>, CheckoutRefused, CheckoutServices> {
+    if (agent.githubAccess === GITHUB_ACCESS.TOKEN) return Option.none();
+    const app = yield* GitHubApp;
+    const workspace = yield* agentWorkspace(target, agent).pipe(Effect.mapError(refusedBy));
+
+    if (Option.isNone(workspace)) return Option.none();
+    const own = yield* ownRepositoriesOf(target, agent).pipe(Effect.mapError(refusedBy));
+    const ownFolders = new Set(own.map(workspaceFolderOf));
+
+    const connected = yield* connectedRepositories({
+      workspaceId: workspace.value,
+      userId: target.userId,
+    }).pipe(Effect.mapError(refusedBy));
+
+    const onApp = connected.filter(
+      (each) => each.member === undefined && !ownFolders.has(workspaceFolderOf(each.fullName)),
+    );
+
+    const anchor = own[0] ?? onApp[0]?.fullName;
+
+    if (anchor === undefined) return Option.none();
+    const copied = onApp.filter((each) => ownerOf(each.fullName) === ownerOf(anchor));
+
+    const minted = yield* app
+      .repositoriesWriteToken(
+        workspace.value,
+        [...own, ...copied.map((each) => each.fullName)],
+        undefined,
+      )
+      .pipe(Effect.mapError(refusedBy));
+
+    if (Result.isFailure(minted)) {
+      yield* Effect.logWarning(
+        `a VM agent's one GitHub token was not minted (${minted.failure.why}), so it reaches its own repository alone`,
+      );
+
+      return Option.none();
+    }
+
+    const { repositories, bearer, access } = minted.success;
+
+    return Option.some({
+      bearer,
+      access,
+      own: repositories.slice(0, own.length),
+      copies: repositories.slice(own.length),
+    });
+  },
+);
+
+export function deviceVmCredentialOf(token: DeviceVmRepositoryToken): RepositoryCredential {
+  const [first] = [...token.own, ...token.copies];
+
+  return { token: token.bearer.token, fullName: first?.fullName ?? "", access: token.access };
+}
+
+const deviceVmFirewallSources = Effect.fnUntraced(function* (
+  target: ConversationTarget,
+  agent: Agent,
+): Effect.fn.Return<FirewallSources, CheckoutRefused, CheckoutServices> {
+  const minted = yield* deviceVmRepositoryToken(target, agent);
+
+  if (Option.isSome(minted)) return { github: deviceVmCredentialOf(minted.value) };
+
+  if (hasRepository(agent)) {
+    return { github: repositoryCredentialOf(yield* agentRepositoryToken(target, agent)) };
+  }
+
+  return {};
+});
+
 export const launchFirewallSources = (target: ConversationTarget, agent: Agent) =>
   hasRepository(agent)
     ? agentFirewallSources(target, agent)
@@ -280,8 +379,11 @@ export const agentFirewallSources = /* @__PURE__ */ Effect.fn("web/agentFirewall
     target: ConversationTarget,
     agent: Agent,
   ): Effect.fn.Return<FirewallSources, CheckoutRefused, CheckoutServices> {
+    if (!hasRepository(agent) && agent.kind !== AGENT_KIND.MANAGER) return {};
+
+    if (runsInDeviceVm(agent)) return yield* deviceVmFirewallSources(target, agent);
+
     if (!hasRepository(agent)) {
-      if (agent.kind !== AGENT_KIND.MANAGER) return {};
       const github = yield* managerWorkspaceCredential(agent);
 
       return github === undefined ? {} : { github };
@@ -393,6 +495,25 @@ export const agentRepositoryRead = /* @__PURE__ */ Effect.fn("web/agentRepositor
 
   if (Option.isNone(workspace))
     return yield* new CheckoutRefused({ reason: CODER_REFUSAL.NOT_REACHABLE });
+
+  const inVm = runsInDeviceVm(agent)
+    ? yield* deviceVmRepositoryToken(target, agent)
+    : Option.none<DeviceVmRepositoryToken>();
+
+  const [first] = Option.isSome(inVm) ? inVm.value.own : [];
+
+  if (Option.isSome(inVm) && first !== undefined) {
+    const { bearer, access } = inVm.value;
+
+    return {
+      workspaceId: workspace.value,
+      bearer,
+      access,
+      fullName: first.fullName,
+      defaultBranch: first.defaultBranch,
+    };
+  }
+
   const minted = yield* agentRepositoryToken(target, agent);
 
   return { workspaceId: workspace.value, ...minted };
