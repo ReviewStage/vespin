@@ -1954,7 +1954,7 @@ const GRACE_MACHINE: WorkspaceMachine = {
   platform: DEVICE_PLATFORM.DARWIN,
   userId: GRACE.userId,
   online: true,
-  running: [{ id: AGENT.ROUNDING, name: "Fix ledger rounding", taskId: TASK.ROUNDING }],
+  running: [{ id: AGENT.FLAKE_CHECK, name: "Find why the rounding test flakes", taskId: null }],
 };
 
 const ADA_MACHINES: readonly WorkspaceMachine[] = HOSTS.flatMap((host) =>
@@ -1971,6 +1971,14 @@ const ADA_MACHINES: readonly WorkspaceMachine[] = HOSTS.flatMap((host) =>
         },
       ],
 );
+
+const WORKSPACE_MACHINES: readonly WorkspaceMachine[] = [...ADA_MACHINES, GRACE_MACHINE];
+
+function workspaceMachinesOf(userId: string | undefined): readonly WorkspaceMachine[] {
+  return userId === undefined
+    ? WORKSPACE_MACHINES
+    : WORKSPACE_MACHINES.filter((machine) => machine.userId === userId);
+}
 
 const MACHINES: readonly MachineLine[] = HOSTS.map((host, index) => ({
   id: host.id,
@@ -4086,8 +4094,8 @@ function stagedInboxAppState(
     [LIVE_READ.WORKSPACE_MEMBERS]: { [FIXTURE_IDS.WORKSPACE]: { rows: MEMBERS } },
     [LIVE_READ.PERSON_MACHINES]: {
       [FIXTURE_IDS.WORKSPACE]: {
-        [ADA.userId]: { rows: ADA_MACHINES },
-        [GRACE.userId]: { rows: [] },
+        [ADA.userId]: { rows: workspaceMachinesOf(ADA.userId) },
+        [GRACE.userId]: { rows: workspaceMachinesOf(GRACE.userId) },
       },
     },
     [LIVE_READ.MEMORIES]: {
@@ -5528,8 +5536,8 @@ const ANSWERS: StagedAnswers = {
       : asked.repository === INVITES_TREE.repository)
       ? { folder: INVITES_TREE }
       : { failure: TASK_CALL_FAILURE.UNANSWERED },
-  [ACT_KIND.WORKSPACE_MACHINES_READ]: ({ workspaceId }) => ({
-    machines: workspaceId === FIXTURE_IDS.WORKSPACE ? [...ADA_MACHINES, GRACE_MACHINE] : [],
+  [ACT_KIND.WORKSPACE_MACHINES_READ]: ({ workspaceId, userId }) => ({
+    machines: workspaceId === FIXTURE_IDS.WORKSPACE ? workspaceMachinesOf(userId) : [],
   }),
   [ACT_KIND.HOSTS_ALLOWED_APPS]: () => ({ machines: [] }),
   [ACT_KIND.HOSTS_APP_ICON]: () => ({}),

@@ -2,7 +2,7 @@ import { DEVICE_PLATFORM_NAME } from "@repo/features/device-platform";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { isThisMac, THIS_MAC, type ThisMac } from "@repo/features/machine-name";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { countWords, readingWords, TERM } from "@repo/features/words";
+import { countWords, REFRESH_FAILED_WORDS, readingWords, TERM } from "@repo/features/words";
 import type { WorkspaceMachine } from "@repo/features/workspace-wire";
 import { SETTINGS_VIEW } from "@repo/settings/settings-views";
 import {
@@ -145,7 +145,7 @@ function MachineEntry({
   thisMac: ThisMac;
   tasks: TasksControl;
 }): React.JSX.Element {
-  const count = machine.running?.length ?? 0;
+  const count = machine.runningCount ?? machine.running?.length ?? 0;
 
   return (
     <MachineCard
@@ -237,6 +237,14 @@ export function MachinesPage({
         </EmptyState>
       }
     >
+      {read.failed ? (
+        <ErrorState
+          failure={unreadShown(FAILURE_SURFACE.WORKSPACE_MACHINES_READ)}
+          onRetry={read.retry}
+        >
+          {REFRESH_FAILED_WORDS}
+        </ErrorState>
+      ) : null}
       {groups.map((group) => (
         <PersonSectionFrame
           key={group.userId}
