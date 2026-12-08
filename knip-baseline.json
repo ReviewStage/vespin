@@ -26,7 +26,6 @@
     "packages/features/src/gif-frames.ts": ["isGif"],
     "packages/features/src/github-login.ts": ["BOT_LOGIN_SUFFIX"],
     "packages/features/src/glyph-wire.ts": ["MAX_GLYPH_CHARS"],
-    "packages/features/src/inbox-feed-model.ts": ["feedFailedAgents"],
     "packages/features/src/inbox-list-model.ts": [
       "AGENT_THREADS_WAITING_WORDS",
       "INBOX_SHOW_INSTEAD",
@@ -53,7 +52,6 @@
     "packages/features/src/tasks-view.ts": ["taskListPartsSchema", "tasksViewSchema"],
     "packages/features/src/tool-call-model.ts": ["machineNotRunOf", "patchFiles"],
     "packages/features/src/transcript-lines.ts": [
-      "githubChecksFailed",
       "githubChecksPassed",
       "githubLineChecks",
       "githubLineHead"
