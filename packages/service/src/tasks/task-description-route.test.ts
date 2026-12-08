@@ -144,4 +144,32 @@ it.layer(getTestDB())("a description's restore over the route", (it) => {
         });
       }),
   );
+
+  it.effect(
+    "an edit that asks for its exact base answers a conflict with the body that moved, where it would have merged",
+    () =>
+      Effect.gen(function* () {
+        const userId = yield* openTokenMember();
+        const { id: taskId } = yield* startTask(userId, { name: "Teammate invitations" });
+
+        const send = yield* sending(userId);
+        const opened = yield* send(`${taskId}/description`, "opened", {
+          description: { base: "", value: "Only admins can invite." },
+        });
+
+        assert.ok("task" in opened.body);
+        const base = opened.body.task.description.body;
+        const moved = `${base}\n\nInvites expire.`;
+        yield* send(`${taskId}/description`, "teammate", {
+          description: { base, value: moved },
+        });
+
+        const exact = yield* send(`${taskId}/description`, "exact", {
+          description: { base, value: `Members invite by email.\n\n${base}` },
+          exactBase: true,
+        });
+
+        assert.deepEqual(exact.body.conflict?.current, moved);
+      }),
+  );
 });
