@@ -1,5 +1,5 @@
 import { AGENT_KIND } from "@repo/features/agent-wire";
-import { and, eq, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, type Redacted, Result, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
@@ -15,6 +15,7 @@ import {
   sealSlackManagerSecret,
 } from "./provider-key-seal.js";
 import type { TaskStoreEffect } from "./task-store.js";
+import { agentVisibleTo } from "./workspace-store.js";
 
 export interface SlackManagerAppToCreate extends SlackManagerAppOwner {
   readonly teamId: string;
@@ -36,6 +37,12 @@ interface SlackManagerBot {
   readonly botUserId: string;
   readonly botId: string;
   readonly scopes: readonly string[];
+}
+
+export interface SlackManagerAppStanding {
+  readonly agentId: string;
+  readonly title: string | null;
+  readonly state: SlackManagerAppState | null;
 }
 
 export interface SlackManagerApp extends SlackManagerAppOwner {
@@ -179,6 +186,37 @@ const findOfAgent = SqlSchema.findOneOption({
             eq(slackManagerApp.agentId, agentId),
           ),
         ),
+    ),
+});
+
+const findStandings = SqlSchema.findAll({
+  Request: Schema.Struct({ userId: Schema.String, organizationId: Schema.String }),
+  Result: Schema.Struct({
+    agentId: Schema.String,
+    title: Schema.NullOr(Schema.String),
+    state: Schema.NullOr(Schema.Literals(Object.values(SLACK_MANAGER_APP_STATE))),
+  }),
+  execute: ({ userId, organizationId }) =>
+    Database.use((db) =>
+      db
+        .select({ agentId: agentTable.id, title: agentTable.title, state: slackManagerApp.state })
+        .from(agentTable)
+        .leftJoin(
+          slackManagerApp,
+          and(
+            eq(slackManagerApp.agentId, agentTable.id),
+            eq(slackManagerApp.organizationId, agentTable.organizationId),
+          ),
+        )
+        .where(
+          and(
+            agentVisibleTo(userId),
+            eq(agentTable.organizationId, organizationId),
+            eq(agentTable.kind, AGENT_KIND.MANAGER),
+            isNull(agentTable.archivedAt),
+          ),
+        )
+        .orderBy(asc(agentTable.createdAt), asc(agentTable.id)),
     ),
 });
 
@@ -370,6 +408,13 @@ export function slackManagerAppOfAgent(
   agentId: string,
 ): TaskStoreEffect<Option.Option<SlackManagerApp>> {
   return Effect.flatMap(findOfAgent({ organizationId, agentId }), (found) => openRow(ring, found));
+}
+
+export function slackManagerAppStandings(
+  userId: string,
+  organizationId: string,
+): TaskStoreEffect<readonly SlackManagerAppStanding[]> {
+  return findStandings({ userId, organizationId });
 }
 
 export function slackManagerAppByAppId(

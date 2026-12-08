@@ -4,15 +4,27 @@ import { Schema as EffectSchema } from "effect";
 import { HOSTED_SERVICE_PATH } from "../service-paths.js";
 import { HOSTED_API_ERROR } from "../service-wire.js";
 import {
+  SLACK_MANAGER_APP_QUERY,
   slackManagerAppCreateAnswerSchema,
   slackManagerAppCreateRequestSchema,
   slackManagerAppInstallUrlAnswerSchema,
+  slackManagerAppListAnswerSchema,
 } from "../slack-manager-app-wire.js";
+import { workspaceIdSchema } from "../task-wire.js";
 import { bodyCap, declaredProcedure, exactInput, refuses } from "./base.js";
 
 const BODY_BYTES = 1_024;
 
+const slackManagerAppQuerySchema = EffectSchema.Struct({
+  [SLACK_MANAGER_APP_QUERY.WORKSPACE_ID]: workspaceIdSchema,
+});
+
 export const slackManagerAppContract = {
+  list: declaredProcedure
+    .errors(refuses(HOSTED_API_ERROR.NOT_FOUND))
+    .meta(openapi({ method: HTTP_METHOD.GET, path: HOSTED_SERVICE_PATH.SLACK_MANAGER_APP_LIST }))
+    .input(slackManagerAppQuerySchema)
+    .output(EffectSchema.flip(slackManagerAppListAnswerSchema)),
   create: declaredProcedure
     .errors(refuses(HOSTED_API_ERROR.NOT_FOUND))
     .meta(bodyCap(BODY_BYTES))

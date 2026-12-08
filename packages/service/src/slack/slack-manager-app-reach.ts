@@ -22,20 +22,29 @@ export interface ManagerInstaller {
   readonly agentId: string;
 }
 
-export const workspaceManager = Effect.fn("web/slackManagerAppManager")(function* (
+export const workspaceWithManagerApps = Effect.fn("web/slackManagerAppWorkspace")(function* (
   userId: string,
   workspaceId: string,
-  agentId: string,
-): Effect.fn.Return<Agent, HostedRefusal, DatabaseServices> {
+): Effect.fn.Return<string, HostedRefusal, DatabaseServices> {
   const workspace = yield* answeredWorkspace(userId, workspaceId);
 
   if (!(yield* experimentOnIn(workspace.id, EXPERIMENT.MANAGER_SLACK_APPS))) {
     return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   }
 
+  return workspace.id;
+});
+
+export const workspaceManager = Effect.fn("web/slackManagerAppManager")(function* (
+  userId: string,
+  workspaceId: string,
+  agentId: string,
+): Effect.fn.Return<Agent, HostedRefusal, DatabaseServices> {
+  const organizationId = yield* workspaceWithManagerApps(userId, workspaceId);
+
   const agent = Option.filter(
     yield* hostedStoreOrUnavailable(readVisibleAgent(userId, agentId)),
-    (found) => found.organizationId === workspace.id && found.kind === AGENT_KIND.MANAGER,
+    (found) => found.organizationId === organizationId && found.kind === AGENT_KIND.MANAGER,
   );
 
   if (Option.isNone(agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);

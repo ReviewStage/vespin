@@ -53,6 +53,10 @@ import { FIRST_PARTY_OAUTH_CLIENT_ID } from "@repo/features/oauth-client-ids";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_STATUS } from "@repo/features/provider-key-wire";
 import type { WorkspaceSlackBot } from "@repo/features/slack-bot-wire";
+import {
+  SLACK_MANAGER_APP_FAILURE,
+  SLACK_MANAGER_APP_ROW_STATE,
+} from "@repo/features/slack-manager-app-wire";
 import type { ListedTasksView } from "@repo/features/tasks-view";
 import type { WorkspaceVariable } from "@repo/features/workspace-environment-wire";
 import {
@@ -124,6 +128,31 @@ const ACCOUNT: AccountSnapshot = {
 };
 
 const ADMIN_ACCESS = { admin: true } as const;
+
+const MANAGER_SLACK_APPS_ON = {
+  experiment: EXPERIMENT.MANAGER_SLACK_APPS,
+  on: true,
+  changedBy: { id: ACCOUNT_ID, name: "Ada Lovelace" },
+  changedAt: Date.parse("2026-12-01T09:00:00Z"),
+};
+
+const STAGED_SLACK_MANAGERS = [
+  {
+    agentId: "5a1c0e00-0000-4000-8000-000000000001",
+    title: "Release manager",
+    state: SLACK_MANAGER_APP_ROW_STATE.INSTALLED,
+  },
+  {
+    agentId: "5a1c0e00-0000-4000-8000-000000000002",
+    title: "Support triage",
+    state: SLACK_MANAGER_APP_ROW_STATE.CREATED,
+  },
+  {
+    agentId: "5a1c0e00-0000-4000-8000-000000000003",
+    title: "Docs editor",
+    state: SLACK_MANAGER_APP_ROW_STATE.NONE,
+  },
+];
 
 const STAGED_EXPERIMENTS = {
   [EXPERIMENT.REWIND_FILES]: true,
@@ -238,6 +267,9 @@ export function settingsTasksView(
     workspaces: list.workspaces.map((workspace) => ({
       ...workspace,
       memberCount: MEMBERS.get(workspace.id)?.length ?? 1,
+      ...(profile === RUN_PROFILE.SETTINGS_INTEGRATIONS && workspace.id === WORKSPACE.ACME
+        ? { experiments: [...(workspace.experiments ?? []), MANAGER_SLACK_APPS_ON] }
+        : undefined),
     })),
   };
 }
@@ -1272,6 +1304,12 @@ const ANSWERS: StagedAnswers = {
     arch: DEVICE_ARCH.X64,
     ip: "203.0.113.24",
     expiresAt: NOW + 15 * MINUTE,
+  }),
+  [ACT_KIND.SLACK_CONFIG_TOKEN_READ]: () => ({ saved: true }),
+  [ACT_KIND.SLACK_MANAGER_APP_LIST]: () => ({ managers: STAGED_SLACK_MANAGERS }),
+  [ACT_KIND.SLACK_MANAGER_APP_CREATE]: () => ({
+    app: null,
+    failure: SLACK_MANAGER_APP_FAILURE.TOKEN_REFUSED,
   }),
   [ACT_KIND.WORKSPACE_SLACK_BOT_NOTIFICATIONS]: ({ notifications }) => {
     acmeSlackBot = { ...acmeSlackBot, notifications };

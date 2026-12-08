@@ -159,19 +159,44 @@ const openManagerWithToken = (slack: Layer.Layer<HttpClient.HttpClient>) =>
         return { status: response.status, text: yield* Effect.promise(() => response.text()) };
       });
 
-    return { workspaceId, agentId: agent.id, create };
+    const list = () =>
+      Effect.gen(function* () {
+        const url = new URL("/api/workspaces/slack-manager-app", ORIGIN);
+        url.searchParams.set("workspaceId", workspaceId);
+
+        const response = yield* hostedAnswer(
+          { slackManagerApp: procedures },
+          services,
+          new Request(url, { headers: { authorization: `Bearer ${userId}` } }),
+        );
+
+        return JSON.parse(yield* Effect.promise(() => response.text()));
+      });
+
+    return { workspaceId, agentId: agent.id, create, list };
   });
 
 it.layer(getTestDB())("creating a Manager's Slack app", (it) => {
   it.effect(
-    "creates it from its manifest on the member's config token once, keeping its secrets sealed and out of the answer",
+    "creates it from its manifest on the member's config token once, listing its state, keeping its secrets sealed and out of the answer",
     () =>
       Effect.gen(function* () {
         const slack = slackApi();
         const manager = yield* openManagerWithToken(slack.layer);
-
+        const before = yield* manager.list();
         const first = yield* manager.create();
         const second = yield* manager.create();
+        const after = yield* manager.list();
+
+        assert.deepEqual(
+          [before, after].map(({ managers }) =>
+            managers.map(({ agentId, state }: { agentId: string; state: string }) => [
+              agentId,
+              state,
+            ]),
+          ),
+          [[[manager.agentId, "none"]], [[manager.agentId, "created"]]],
+        );
 
         assert.deepEqual(
           [first, second].map(({ status, text }) => [status, JSON.parse(text)]),

@@ -56,6 +56,7 @@ import { ReadFailed, replayMaskedError } from "./marks.js";
 import { SECTION as SECTION_HEAD, settingsSectionHead } from "./settings-sections.js";
 import { AddSlackChannel, SlackBotChannelRows } from "./slack-bot-channels.js";
 import { SlackConfigTokenSection } from "./slack-config-token.js";
+import { SlackManagerAppsSection } from "./slack-manager-apps.js";
 import {
   GitHubAccountRows,
   listedAccounts,
@@ -486,7 +487,12 @@ function SlackPage({
           )}
         />
       </SettingsSection>
-      {managerApps ? <SlackConfigTokenSection workspaceId={workspace.id} /> : null}
+      {managerApps ? (
+        <>
+          <SlackConfigTokenSection workspaceId={workspace.id} />
+          <SlackManagerAppsSection workspaceId={workspace.id} />
+        </>
+      ) : null}
       {manages ? (
         <>
           <SettingsSection

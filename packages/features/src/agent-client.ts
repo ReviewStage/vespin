@@ -116,6 +116,11 @@ import {
   type SlackConfigTokenAnswerView,
   type SlackConfigTokenParams,
   type SlackConfigTokenSaveParams,
+  type SlackManagerAppCreateAnswerView,
+  type SlackManagerAppInstallUrlAnswerView,
+  type SlackManagerAppListAnswerView,
+  type SlackManagerAppListParams,
+  type SlackManagerAppParams,
   type SoundAddAnswerView,
   type SoundAddParams,
   type SoundChoiceAnswerView,
@@ -275,6 +280,11 @@ import {
   slackConfigTokenRequestSchema,
   slackConfigTokenSaveRequestSchema,
 } from "./slack-config-token-wire.js";
+import {
+  SLACK_MANAGER_APP_QUERY,
+  slackManagerAppCreateRequestSchema,
+  slackManagerAppListRequestSchema,
+} from "./slack-manager-app-wire.js";
 import {
   SOUND_CLIP_QUERY,
   soundAddRequestSchema,
@@ -949,6 +959,38 @@ export class HostedAgentClient {
     if (admitted === undefined) return Effect.succeed(UNANSWERED);
 
     return hostedCall(this.#hosted.slackConfigToken.remove, admitted);
+  }
+
+  listSlackManagerApps(
+    params: SlackManagerAppListParams,
+  ): Effect.Effect<SlackManagerAppListAnswerView, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(readEither(slackManagerAppListRequestSchema)(params));
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(this.#hosted.slackManagerApp.list, {
+      [SLACK_MANAGER_APP_QUERY.WORKSPACE_ID]: admitted.workspaceId,
+    });
+  }
+
+  createSlackManagerApp(
+    params: SlackManagerAppParams,
+  ): Effect.Effect<SlackManagerAppCreateAnswerView, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(readEither(slackManagerAppCreateRequestSchema)(params));
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(this.#hosted.slackManagerApp.create, admitted);
+  }
+
+  slackManagerAppInstallUrl(
+    params: SlackManagerAppParams,
+  ): Effect.Effect<SlackManagerAppInstallUrlAnswerView, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(readEither(slackManagerAppCreateRequestSchema)(params));
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(this.#hosted.slackManagerApp.installUrl, admitted);
   }
 
   list(

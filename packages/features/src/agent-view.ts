@@ -43,6 +43,7 @@ import { messagesContract } from "./contract/messages.js";
 import { modelsContract } from "./contract/models.js";
 import { pushDevicesContract } from "./contract/push-devices.js";
 import { slackConfigTokenContract } from "./contract/slack-config-token.js";
+import { slackManagerAppContract } from "./contract/slack-manager-app.js";
 import { voiceContract } from "./contract/voice.js";
 import { CONVERSATION_MEDIA_TYPE } from "./conversation-picture-wire.js";
 import { dictationRequestSchema } from "./dictation-wire.js";
@@ -111,6 +112,10 @@ import {
   slackConfigTokenSaveRequestSchema,
 } from "./slack-config-token-wire.js";
 import {
+  slackManagerAppCreateRequestSchema,
+  slackManagerAppListRequestSchema,
+} from "./slack-manager-app-wire.js";
+import {
   soundAddRequestSchema,
   soundChoiceRequestSchema,
   soundIdSchema,
@@ -132,6 +137,7 @@ const AGENT_ACCOUNT_CALLS = {
   liveActivities: liveActivitiesContract,
   githubToken: githubTokenContract,
   slackConfigToken: slackConfigTokenContract,
+  slackManagerApp: slackManagerAppContract,
   account: {
     writePreferences: accountContract.writePreferences,
     providerKeys: accountContract.providerKeys,
@@ -518,6 +524,29 @@ export type SlackConfigTokenParams = typeof slackConfigTokenParamsSchema.Type;
 export const slackConfigTokenSaveParamsSchema = slackConfigTokenSaveRequestSchema;
 
 export type SlackConfigTokenSaveParams = typeof slackConfigTokenSaveParamsSchema.Type;
+
+export const slackManagerAppListAnswerViewSchema = answerView(slackManagerAppContract.list);
+
+export type SlackManagerAppListAnswerView = typeof slackManagerAppListAnswerViewSchema.Type;
+
+export const slackManagerAppListParamsSchema = slackManagerAppListRequestSchema;
+
+export type SlackManagerAppListParams = typeof slackManagerAppListParamsSchema.Type;
+
+export const slackManagerAppCreateAnswerViewSchema = answerView(slackManagerAppContract.create);
+
+export type SlackManagerAppCreateAnswerView = typeof slackManagerAppCreateAnswerViewSchema.Type;
+
+export const slackManagerAppInstallUrlAnswerViewSchema = answerView(
+  slackManagerAppContract.installUrl,
+);
+
+export type SlackManagerAppInstallUrlAnswerView =
+  typeof slackManagerAppInstallUrlAnswerViewSchema.Type;
+
+export const slackManagerAppParamsSchema = slackManagerAppCreateRequestSchema;
+
+export type SlackManagerAppParams = typeof slackManagerAppParamsSchema.Type;
 
 export const soundIdParamsSchema = EffectSchema.Struct({ id: soundIdSchema });
 

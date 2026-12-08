@@ -8,6 +8,16 @@ const SLACK_MANAGER_APP_STANDING = {
   INSTALLED: "installed",
 } as const;
 
+export const SLACK_MANAGER_APP_ROW_STATE = {
+  NONE: "none",
+  ...SLACK_MANAGER_APP_STANDING,
+} as const;
+
+export type SlackManagerAppRowState =
+  (typeof SLACK_MANAGER_APP_ROW_STATE)[keyof typeof SLACK_MANAGER_APP_ROW_STATE];
+
+export const SLACK_MANAGER_APP_QUERY = { WORKSPACE_ID: "workspaceId" } as const;
+
 export const SLACK_MANAGER_APP_FAILURE = {
   TOKEN_MISSING: "token_missing",
   TOKEN_REFUSED: "token_refused",
@@ -54,3 +64,24 @@ export const slackManagerAppInstallUrlAnswerSchema = EffectSchema.Struct({
 });
 
 export type SlackManagerAppInstallUrlAnswer = typeof slackManagerAppInstallUrlAnswerSchema.Type;
+
+export const slackManagerAppListRequestSchema = EffectSchema.Struct({
+  workspaceId: workspaceIdSchema,
+});
+
+const slackManagerAppRowSchema = EffectSchema.Struct({
+  agentId: wireUuidSchema,
+  title: EffectSchema.NullOr(EffectSchema.String),
+  state: literalsReadingUnknown(
+    Object.values(SLACK_MANAGER_APP_ROW_STATE),
+    SLACK_MANAGER_APP_ROW_STATE.CREATED,
+  ),
+});
+
+export type SlackManagerAppRow = typeof slackManagerAppRowSchema.Type;
+
+export const slackManagerAppListAnswerSchema = EffectSchema.Struct({
+  managers: EffectSchema.Array(slackManagerAppRowSchema),
+});
+
+export type SlackManagerAppListAnswer = typeof slackManagerAppListAnswerSchema.Type;

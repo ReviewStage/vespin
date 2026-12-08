@@ -21,6 +21,7 @@ import {
   type SlackManagerApp,
   slackManagerAppByAppId,
   slackManagerAppOfAgent,
+  slackManagerAppStandings,
   uninstallSlackManagerApp,
 } from "../slack-manager-app-store.js";
 
@@ -190,6 +191,38 @@ it.layer(getTestDB())("a Manager's own Slack app", (it) => {
         ),
         Option.some(SLACK_MANAGER_APP_STATE.CREATED),
       );
+    }),
+  );
+
+  it.effect("lists a workspace's Managers with their app state to its own members alone", () =>
+    Effect.gen(function* () {
+      const ours = yield* openManager;
+      const theirs = yield* openManager;
+      yield* openAgentOnOwnTask(ours.userId, ours.organizationId);
+      const second = yield* openManagerAgent(ours.userId, ours.organizationId);
+
+      yield* createSlackManagerApp(ring, {
+        organizationId: ours.organizationId,
+        agentId: second.id,
+        appId: "A0006",
+        teamId: "T0001",
+        clientId: "5.6",
+        clientSecret: Redacted.make(CLIENT_SECRET),
+        signingSecret: Redacted.make(SIGNING_SECRET),
+        createdByUserId: ours.userId,
+      });
+
+      const stateOf = (standings: readonly { agentId: string; state: string | null }[]) =>
+        new Map(standings.map(({ agentId, state }) => [agentId, state]));
+
+      assert.deepEqual(
+        stateOf(yield* slackManagerAppStandings(ours.userId, ours.organizationId)),
+        new Map([
+          [ours.agentId, null],
+          [second.id, SLACK_MANAGER_APP_STATE.CREATED],
+        ]),
+      );
+      assert.deepEqual(yield* slackManagerAppStandings(theirs.userId, ours.organizationId), []);
     }),
   );
 });

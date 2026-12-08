@@ -213,6 +213,7 @@ export const FAILURE_SURFACE = {
   WORKSPACE_SLACK_BOT_READ: "workspace_slack_bot.read",
   WORKSPACE_SLACK_BOT_REPOSITORY: "workspace_slack_bot.repository",
   WORKSPACE_SLACK_CONFIG_TOKEN: "workspace_slack_config_token.write",
+  WORKSPACE_SLACK_MANAGER_APP: "workspace_slack_manager_app.write",
   WORKSPACE_TRANSFER: "workspace.transfer",
   WORKSPACE_VARIABLE_DELETE: "workspace_variable.delete",
   WORKSPACE_VARIABLE_SAVE: "workspace_variable.save",
