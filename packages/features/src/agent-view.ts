@@ -1224,6 +1224,7 @@ export type AgentInboxItemHomeView = typeof agentInboxItemHomeViewSchema.Type;
 export const agentInboxReadStateParamsSchema = EffectSchema.Struct({
   itemId: EffectSchema.NonEmptyString,
   unread: EffectSchema.Boolean,
+  unreadFrom: EffectSchema.optionalKey(agentUnreadFromSchema),
 });
 
 export type AgentInboxReadStateParams = typeof agentInboxReadStateParamsSchema.Type;

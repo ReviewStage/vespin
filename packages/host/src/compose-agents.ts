@@ -122,7 +122,7 @@ import {
   PULL_REQUEST_ACTION,
   PULL_REQUEST_WRITE_OUTCOME,
 } from "@repo/features/pull-request-write-wire";
-import { markedAs, unreadThroughOf } from "@repo/features/read-mark";
+import { markedAs, READ_MARK, unreadThroughOf } from "@repo/features/read-mark";
 import { type ReplyButtonView, replyButtonViewSchema } from "@repo/features/reply-button-wire";
 import { agentGoneFacts, isAgentGone } from "@repo/features/shown-agent-read";
 
@@ -416,6 +416,7 @@ export type AgentClient = Pick<
   | "remindInboxItem"
   | "inboxItemHome"
   | "markInboxItemUnread"
+  | "markInboxItemReadMark"
   | "markInboxRead"
   | "inboxAttachment"
   | "agentPicture"
@@ -1951,6 +1952,23 @@ function composed(
       ? { txid: undefined, item: undefined, kept: false }
       : { txid: answer.txid, item: answer.item, kept: answer.taken !== false };
 
+  const readStateSent = (
+    itemId: string,
+    unread: boolean,
+    unreadFrom: AgentInboxReadStateParams["unreadFrom"],
+    key: string | undefined,
+  ) => {
+    if (!unread) return client.markInboxItemRead(itemId, key);
+
+    return unreadFrom === undefined
+      ? client.markInboxItemUnread(itemId, key)
+      : client.markInboxItemReadMark(
+          itemId,
+          { readMark: READ_MARK.UNREAD, unreadFrom: unreadFrom.messageId },
+          key,
+        );
+  };
+
   const inboxWritesOn = <Row extends PlacedInboxFields>(
     kind: RowKind<Row, InboxChange>,
     itemOfRow: (row: Row) => InboxItem,
@@ -2063,11 +2081,15 @@ function composed(
 
     const marked = inboxWrite<AgentInboxReadStateParams, AgentInboxReadStateView>(
       ({ itemId }) => [itemId],
-      ({ itemId, unread }) => ({ kind: INBOX_CHANGE.MARKED, itemIds: new Set([itemId]), unread }),
-      ({ itemId, unread }, key) =>
-        asked(
-          unread ? client.markInboxItemUnread(itemId, key) : client.markInboxItemRead(itemId, key),
-        ),
+      ({ itemId, unread, unreadFrom }) => ({
+        kind: INBOX_CHANGE.MARKED,
+        itemIds: new Set([itemId]),
+        unread,
+        readThrough:
+          unread && unreadFrom !== undefined ? unreadThroughOf(unreadFrom.sentAt) : undefined,
+      }),
+      ({ itemId, unread, unreadFrom }, key) =>
+        asked(readStateSent(itemId, unread, unreadFrom, key)),
       {
         name: INBOX_QUEUED_WRITE.READ_STATE,
         input: agentInboxReadStateParamsSchema,
