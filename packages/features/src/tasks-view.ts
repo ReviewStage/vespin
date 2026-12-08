@@ -715,6 +715,8 @@ export const tasksRestoreAnswerSchema = EffectSchema.Struct({
   replaced: EffectSchema.optionalKey(descriptionRevisionSeqSchema),
 });
 
+export type TasksRestoreAnswer = typeof tasksRestoreAnswerSchema.Type;
+
 export const tasksRevisionAnswerSchema = EffectSchema.Union([
   descriptionRevisionAnswerSchema,
   EffectSchema.Struct({ failure: EffectSchema.Literal(TASK_CALL_FAILURE.UNANSWERED) }),
