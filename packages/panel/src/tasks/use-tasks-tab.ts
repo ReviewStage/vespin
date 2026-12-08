@@ -877,7 +877,7 @@ export function useTasksTab(input: {
   const sidePanel = useSidePanel(
     stagedPanel,
     ownAgentId !== undefined
-      ? { id: undefined, holds: NO_HOLDS, bare: true, stop: ownAgentId }
+      ? { id: undefined, holds: NO_HOLDS, bare: true, pages: panelPages, stop: ownAgentId }
       : inboxView !== undefined
         ? {
             id: inboxTask,

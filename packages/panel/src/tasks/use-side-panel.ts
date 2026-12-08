@@ -349,7 +349,7 @@ export interface SidePanelControl {
   onNewTab: () => void;
   onToggleAskedAnswered: () => void;
   onNewTabAnswered: () => void;
-  onChoose: (tab: SidePanelTab, place?: PagePlace) => void;
+  onChoose: (tab: SidePanelTab) => void;
   onOpen: (tab: SidePanelTab, place?: PagePlace) => void;
   agent: string | undefined;
   ownerOf: (taskId: string, tab: SidePanelTab) => string | undefined;
@@ -1804,7 +1804,7 @@ export function useSidePanel(
   const onToggleAskedAnswered = useCallback(() => setToggleAskedOn(undefined), []);
 
   const onChoose = useCallback(
-    (tab: SidePanelTab, at?: PagePlace) => {
+    (tab: SidePanelTab) => {
       if (retiredKind(tab)) return;
       setAsked(undefined);
       update((held) => ({
@@ -1820,7 +1820,7 @@ export function useSidePanel(
             drawn.task.bare === true,
           ),
           tab,
-          at ?? pagePlace,
+          pagePlace,
         ),
         open: true,
       }));
@@ -1883,10 +1883,15 @@ export function useSidePanel(
       setAsked(undefined);
       setOpened((was) => was + 1);
 
+      const unlisted =
+        !Predicate.isString(tab) &&
+        tab.kind === STRIP_TAB_KIND.PAGE &&
+        !drawn.pages.includes(tab.page);
+
       const beside =
         at === undefined ||
         place === undefined ||
-        (pagePlace !== undefined && pagePlaceId(at) === pagePlaceId(pagePlace))
+        (!unlisted && pagePlace !== undefined && pagePlaceId(at) === pagePlaceId(pagePlace))
           ? undefined
           : { place: at, on: place };
 
