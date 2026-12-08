@@ -743,6 +743,7 @@
         "lists-new-above",
         "inbox-feed",
         "inbox-feed-landing-focus",
+        "inbox-kept-relaunch",
         "manager-chat-new-below"
       ]
     },
@@ -869,11 +870,24 @@
     {
       "paths": [
         "packages/host/src/local-copy.ts",
-        "packages/host/src/compose-host.ts",
         "packages/host/src/fixture-kept-inbox.ts",
         "packages/host/src/fixture-inbox.ts"
       ],
       "flows": [
+        "inbox",
+        "inbox-feed",
+        "inbox-feed-open",
+        "inbox-feed-large",
+        "inbox-feed-landing-focus",
+        "inbox-kept-relaunch"
+      ]
+    },
+    {
+      "paths": ["packages/host/src/compose-host.ts"],
+      "flows": [
+        "skeleton",
+        "navigation",
+        "transcript-open",
         "inbox",
         "inbox-feed",
         "inbox-feed-open",

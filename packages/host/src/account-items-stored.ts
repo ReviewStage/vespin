@@ -277,7 +277,7 @@ function movedMessages(
 
 const KEPT_WORDS_REPORT = "host.keptWords.writeFailed";
 
-function wordsWritten(write: Promise<void>): Effect.Effect<void> {
+export function wordsWritten(write: Promise<void>): Effect.Effect<void> {
   return Effect.tryPromise({ try: () => write, catch: (cause) => cause }).pipe(
     Effect.catch((cause) => reportUnexpected(KEPT_WORDS_REPORT, { cause: failureKind(cause) })),
   );

@@ -2,6 +2,7 @@ import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import { type EntityPool, ephemeral, NOT_KEPT } from "@repo/sync";
 import { Context, Effect, Queue, type Scope, Stream } from "effect";
+import { wordsWritten } from "./account-items-stored.js";
 import type { AppInboxItems } from "./app-state.js";
 import { INBOX_THREAD, placedRow } from "./inbox-collections.js";
 import { INBOX_MESSAGE, threadMessagesOf } from "./inbox-messages.js";
@@ -45,12 +46,6 @@ function placedOf(items: AppInboxItems): readonly PlacedItem[] {
   return [...byId.values()];
 }
 
-function wordsKept(write: () => Promise<void>): Effect.Effect<void> {
-  return Effect.tryPromise({ try: write, catch: (cause) => cause }).pipe(
-    Effect.catch(() => Effect.void),
-  );
-}
-
 export function followFixtureKeptInbox(
   pool: EntityPool,
   words: KeptWords,
@@ -75,7 +70,7 @@ export function followFixtureKeptInbox(
       Effect.gen(function* () {
         const placed = placedOf(items);
         yield* messages.answer(placed.flatMap(({ item }) => threadMessagesOf(item)));
-        yield* wordsKept(() => words.replaced(placed.flatMap(({ item }) => messageWordsOf(item))));
+        yield* wordsWritten(words.replaced(placed.flatMap(({ item }) => messageWordsOf(item))));
         yield* threads.answer(
           placed.map(({ item, taskId }) => placedRow(item, taskId)),
           { cursor: {} },
