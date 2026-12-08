@@ -1,4 +1,4 @@
-import { BasicIndex, createLiveQueryCollection } from "@tanstack/db";
+import { BasicIndex, createLiveQueryCollection, type VirtualRowProps } from "@tanstack/db";
 import {
   Deferred,
   Effect,
@@ -18,9 +18,9 @@ import { type Ephemeral, keptOf } from "./read-keeping.js";
 import {
   type CollectionMark,
   type KeepCollection,
+  placedRow,
   type RowCollection,
   rowChanges,
-  rowOf,
   type SyncedCollection,
   syncedCollection,
 } from "./synced-collection.js";
@@ -47,7 +47,7 @@ export interface HeldWindow {
 }
 
 export interface FirstWindow extends HeldWindow {
-  readonly toArray: readonly object[];
+  readonly toArray: readonly VirtualRowProps[];
 }
 
 export interface RestoredBehind {
@@ -421,6 +421,7 @@ interface KindRows<Row extends object, Change> {
   used: number;
   own: number;
   busy: number;
+  whole: Deferred.Deferred<boolean> | undefined;
 }
 
 function drawnRow<Row extends object, Change>(
@@ -1050,13 +1051,61 @@ function keptRowsIn<Row extends object, Change>(
 
       return new Map(
         query.toArray.map((each) => {
-          const row = rowOf<Row, object>(each);
+          const row = placedRow(rows.synced.collection, each);
 
           return [rows.kind.key(row), row] as const;
         }),
       );
     }),
   );
+}
+
+function placedRows<Row extends object, Change>(
+  rows: KindRows<Row, Change>,
+  keys: readonly string[],
+): ReadonlyMap<string, Row> {
+  const placed = rows.synced.collection.base;
+
+  return new Map(
+    keys.flatMap((key) => {
+      const row = placed.get(key);
+
+      return row === undefined ? [] : [[key, row] as const];
+    }),
+  );
+}
+
+function placedWhole<Row extends object, Change>(
+  rows: KindRows<Row, Change>,
+  keys: readonly string[],
+): Effect.Effect<ReadonlyMap<string, Row>> {
+  return Effect.suspend(() => {
+    const loading = rows.whole;
+
+    if (loading !== undefined) {
+      return Effect.flatMap(Deferred.await(loading), (placed) =>
+        placed ? Effect.sync(() => placedRows(rows, keys)) : placedWhole(rows, keys),
+      );
+    }
+
+    const made = Deferred.makeUnsafe<boolean>();
+    const collection = rows.synced.collection;
+
+    rows.whole = made;
+
+    const whole = () =>
+      createLiveQueryCollection({
+        query: (q) => q.from({ row: collection }),
+        startSync: true,
+        gcTime: 0,
+      });
+
+    return Effect.onExit(keptRowsIn(rows, whole), (exit) => {
+      if (Exit.isFailure(exit)) rows.whole = undefined;
+
+      return Deferred.succeed(made, Exit.isSuccess(exit));
+    });
+  });
 }
 
 function adoptedIn<Row extends object, Change>(
@@ -1083,16 +1132,8 @@ function keptRestored<Row extends object, Change>(
   const keys = heldKeys(rows.synced, kept) ?? [];
 
   if (keys.length === 0) return Effect.succeed(Effect.void);
-  const collection = rows.synced.collection;
 
-  const whole = () =>
-    createLiveQueryCollection({
-      query: (q) => q.from({ row: collection }),
-      startSync: true,
-      gcTime: 0,
-    });
-
-  const restoredWhole = Effect.map(keptRowsIn(rows, whole), (loaded) =>
+  const restoredWhole = Effect.map(placedWhole(rows, keys), (loaded) =>
     adoptedIn(rows, holding, keys, loaded),
   );
 
@@ -2115,6 +2156,7 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
               used: 0,
               own: 0,
               busy: 0,
+              whole: undefined,
             };
 
             kinds.set(kind, fresh);

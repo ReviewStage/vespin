@@ -4,6 +4,7 @@ import {
   createCollection,
   type SyncConfig,
   type UtilsRecord,
+  type VirtualRowProps,
   whenSyncAccepted,
 } from "@tanstack/db";
 import { Deferred, Effect, Equal, type Scope } from "effect";
@@ -83,6 +84,13 @@ export function rowOf<Row extends object, Stored extends object>(stored: Stored)
 
   // SAFETY: only the virtual fields and keys left undefined are dropped, neither of which a row of ours carries.
   return read as Row;
+}
+
+export function placedRow<Row extends object>(
+  collection: RowCollection<Row, string>,
+  read: VirtualRowProps,
+): Row {
+  return collection.base.get(String(read.$key)) ?? rowOf<Row, VirtualRowProps>(read);
 }
 
 export function scopedCollection<Made extends { cleanup(): Promise<void> }>(
@@ -280,9 +288,8 @@ export function syncedCollection<Row extends object, Key extends string>(
         const taken = keep === undefined ? undefined : held.get(key);
 
         if (taken !== undefined || (keep !== undefined && (whole || gone.has(key)))) return taken;
-        const stored = collection.get(key);
 
-        return stored === undefined ? undefined : rowOf<Row, typeof stored>(stored);
+        return collection.base.get(key);
       },
       accepted: () => {
         if (unaccepted === 0) return Effect.void;
