@@ -18,6 +18,7 @@ const LAUNCH_ARGUMENT = {
   LAND_MANAGER_CHAT: "landManagerChat",
   LONG_LISTS: "longLists",
   LAND_ROWS: "landRows",
+  FLIP_MARKS: "flipMarks",
   HOLD_TASKS_READ: "holdTasksRead",
   RESET_CREDITS: "resetCredits",
   DESCRIPTION_DIAGRAM: "descriptionDiagram",
@@ -212,6 +213,10 @@ export function launchLandManagerChat(): boolean {
 
 export function launchLandRows(): boolean {
   return launchSaysTrue(LAUNCH_ARGUMENT.LAND_ROWS);
+}
+
+export function launchFlipMarks(): boolean {
+  return launchSaysTrue(LAUNCH_ARGUMENT.FLIP_MARKS);
 }
 
 export function launchHoldsTasksRead(): boolean {
