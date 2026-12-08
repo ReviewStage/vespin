@@ -1218,6 +1218,7 @@ it.effect("a coalesced write redraws its change beside it from the input it now 
       replayRefused: Effect.void,
       replayedForMs: Number.POSITIVE_INFINITY,
     });
+
     const list = yield* standing(pool);
 
     const tags: HeldRows<Row> = yield* pool.stand(TAG, {
