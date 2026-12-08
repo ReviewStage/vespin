@@ -84,8 +84,10 @@ function launchDrawn(): LaunchDrawn {
 
   const settle = (): void => {
     if (!launchPhaseNoted(LAUNCH_PHASE.FIRST_FRAME)) return;
-    Deferred.doneUnsafe(drawn, Exit.void);
     stop();
+    requestAnimationFrame(() => {
+      setTimeout(() => Deferred.doneUnsafe(drawn, Exit.void), 0);
+    });
   };
 
   stop = hearLaunchPhases(settle);
