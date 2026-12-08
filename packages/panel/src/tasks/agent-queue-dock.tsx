@@ -25,7 +25,7 @@ import { ACTOR_KIND, type Actor, personActor, SOMEONE_REASON } from "@repo/ui/ac
 import { neverBusyAct } from "@repo/ui/confirm-state";
 import { GLYPH } from "@repo/ui/icons";
 import type { ActionResult } from "@repo/wire";
-import { useState } from "react";
+import { memo, useState } from "react";
 import { ActorRef } from "../actor-ref.js";
 import { useRowDrag } from "../desktop/use-row-drag.js";
 import { confirmFailure } from "../failure-report.js";
@@ -72,7 +72,7 @@ const DELETE_QUESTION: DialogQuestion = {
   replayUnmasked: true,
 };
 
-export function AgentQueueDock({
+export const AgentQueueDock = memo(function AgentQueueDock({
   messages,
   paused,
   editing,
@@ -216,4 +216,4 @@ export function AgentQueueDock({
       <ConfirmDialog open confirm={confirm} question={DELETE_QUESTION} />
     </div>
   );
-}
+});

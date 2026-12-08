@@ -1,4 +1,5 @@
 import type { ComputerApp, ComputerApps } from "@repo/features/agent-parts";
+import { shareAppState } from "@repo/host/app-state-reads";
 import { useCallback, useRef } from "react";
 
 const PLAIN_PROTOTYPES: ReadonlySet<object | null> = new Set([Object.prototype, null]);
@@ -17,6 +18,13 @@ export function useKept<T>(value: T, same: (a: T, b: T) => boolean): T {
   const kept = useRef(value);
 
   if (!same(kept.current, value)) kept.current = value;
+
+  return kept.current;
+}
+
+export function useShared<T>(value: T): T {
+  const kept = useRef(value);
+  kept.current = shareAppState(kept.current, value);
 
   return kept.current;
 }

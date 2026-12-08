@@ -7,6 +7,7 @@ import { Duration, Effect } from "effect";
 import { ReplyIcon } from "lucide-react";
 import {
   createContext,
+  memo,
   type ReactNode,
   type RefObject,
   useCallback,
@@ -178,7 +179,7 @@ export function pressPlace(
   };
 }
 
-export function ReplyToSelection({
+export const ReplyToSelection = memo(function ReplyToSelection({
   scope,
   onReply,
 }: {
@@ -244,7 +245,7 @@ export function ReplyToSelection({
   if (picked === undefined || reply === undefined) return null;
 
   return <ReplyPress place={picked} onReply={reply} />;
-}
+});
 
 export function ReplyPress({
   place,

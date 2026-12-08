@@ -6,11 +6,12 @@ import { ACT_KIND } from "@repo/host/acts";
 import { AGENT_POINTER_KIND, AppStackPill, AppWindowStack } from "@repo/ui";
 import { PICTURE_STATE } from "@repo/ui/picture-read";
 import { useMutation } from "@tanstack/react-query";
-import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { pressMutation } from "../act-mutations.js";
 import { useThisMac } from "../machine-name.js";
 import { useKeptPicture, useKeptPictures, useKeptPictureViewer } from "./agent-pictures.js";
 import { useOnThatMac } from "./computer-permission-note.js";
+import { useShared } from "./kept-draws.js";
 import { MacAppChipCard } from "./mac-app-card.js";
 import { MachineOwnerFace } from "./workspace-machines.js";
 
@@ -38,18 +39,24 @@ function appOfId(apps: readonly ComputerApp[], id: string): ComputerApp | undefi
   return apps.find((each) => each.id === id);
 }
 
-export function ComputerDock({
+export function useAppsDocked(
+  lines: readonly AgentTranscriptMessage[],
+  working: boolean,
+): ReturnType<typeof appsInUse> {
+  return useShared(useMemo(() => appsInUse(lines, working), [lines, working]));
+}
+
+export const ComputerDock = memo(function ComputerDock({
   agentId,
-  messages,
+  inUse,
   working,
   onRoom,
 }: {
   agentId: string;
-  messages: readonly AgentTranscriptMessage[];
+  inUse: AppsInUse | undefined;
   working: boolean;
   onRoom: (room: number) => void;
 }): ReactNode {
-  const inUse = useMemo(() => appsInUse(messages, working), [messages, working]);
   const top = inUse?.apps[0];
   const [turn, setTurn] = useState(0);
   const [wasWorking, setWasWorking] = useState(working);
@@ -72,7 +79,7 @@ export function ComputerDock({
       onRoom={onRoom}
     />
   );
-}
+});
 
 function useRoomTaken(onRoom: (room: number) => void) {
   const float = useRef<HTMLDivElement>(null);
