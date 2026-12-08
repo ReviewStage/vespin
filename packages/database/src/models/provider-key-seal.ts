@@ -49,6 +49,10 @@ const SEAL_PURPOSE = {
     DATA_KEY: "luke/sandbox-request/outcome-data-key",
     SECRET: "luke/sandbox-request/outcome",
   },
+  HOST_SANDBOX_CREDENTIALS: {
+    DATA_KEY: "luke/host-sandbox/credentials-data-key",
+    SECRET: "luke/host-sandbox/credentials",
+  },
 } as const;
 
 type SealPurpose = (typeof SEAL_PURPOSE)[keyof typeof SEAL_PURPOSE];
@@ -491,6 +495,37 @@ export function openSandboxRequestOutcome(
     ring,
     SEAL_PURPOSE.SANDBOX_REQUEST_OUTCOME,
     sandboxRequestNames(owner),
+    column,
+  );
+}
+
+export interface HostSandboxOwner {
+  readonly userId: string;
+  readonly deviceId: string;
+  readonly name: string;
+}
+
+export function sealHostSandboxCredentials(
+  ring: KeyRing,
+  owner: HostSandboxOwner,
+  credentials: Redacted.Redacted<string>,
+): string {
+  const names = [owner.userId, owner.deviceId, owner.name];
+
+  return encodeSealedColumn(
+    sealSecret(ring, SEAL_PURPOSE.HOST_SANDBOX_CREDENTIALS, names, credentials),
+  );
+}
+
+export function openHostSandboxCredentials(
+  ring: KeyRing,
+  owner: HostSandboxOwner,
+  column: string,
+): Result.Result<Redacted.Redacted<string>, ProviderKeyUnreadable> {
+  return openSealedColumn(
+    ring,
+    SEAL_PURPOSE.HOST_SANDBOX_CREDENTIALS,
+    [owner.userId, owner.deviceId, owner.name],
     column,
   );
 }

@@ -75,7 +75,7 @@ const vmPath = EffectSchema.String.check(
 
 const userNameSchema = EffectSchema.String.check(EffectSchema.isPattern(/^[a-z_][a-z0-9_-]*$/u));
 
-const imageDigestSchema = EffectSchema.String.check(
+export const sandboxImageDigestSchema = EffectSchema.String.check(
   EffectSchema.isPattern(/^sha256:[0-9a-f]{64}$/u),
 );
 
@@ -119,11 +119,13 @@ const credentialTargetFields = {
 
 const credentialTargetSchema = EffectSchema.Struct(credentialTargetFields);
 
-const sandboxCredentialBindingSchema = EffectSchema.Struct({
+export const sandboxCredentialBindingSchema = EffectSchema.Struct({
   ...credentialTargetFields,
   placeholder: EffectSchema.optionalKey(EffectSchema.String.check(EffectSchema.isMinLength(1))),
   value: EffectSchema.String,
 });
+
+export type SandboxCredentialBinding = typeof sandboxCredentialBindingSchema.Type;
 
 const sandboxFileSchema = EffectSchema.Struct({
   path: vmPath,
@@ -153,7 +155,7 @@ const wantedVmSchema = EffectSchema.Struct({
 
 const sandboxStepSchema = EffectSchema.Union([
   request(SANDBOX_REQUEST_KIND.CREATE, {
-    image: imageDigestSchema,
+    image: sandboxImageDigestSchema,
     vcpus: positiveInt,
     memoryMib: positiveInt,
     user: userNameSchema,

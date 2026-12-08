@@ -6,4 +6,6 @@ export * from "./pty.js";
 
 export * from "./sandbox.js";
 
+export * from "./stderr-tail.js";
+
 export * from "./vocabulary.js";

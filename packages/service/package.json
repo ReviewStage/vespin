@@ -81,6 +81,7 @@
     "./agents/agents-app": "./src/agents/agents-app.js",
     "./agents/command-description": "./src/agents/command-description.js",
     "./agents/machine/agent-machines": "./src/agents/machine/agent-machines.js",
+    "./agents/machine/host-sandbox": "./src/agents/machine/host-sandbox.js",
     "./agents/machine/sandbox-machine": "./src/agents/machine/sandbox-machine.js",
     "./agents/mentioned-context": "./src/agents/mentioned-context.js",
     "./agents/messages-procedures": "./src/agents/messages-procedures.js",

@@ -32,6 +32,7 @@ import {
   type SandboxService,
   type TouchBound,
 } from "../sandbox.js";
+import { REDACTED_DETAIL, redactedStderrTail, TOKEN_LIKE } from "../stderr-tail.js";
 import {
   COMMAND_GONE,
   type CommandAsk,
@@ -283,26 +284,10 @@ const DETAIL_CHARS = 300;
 
 const UNREADABLE_DETAIL = "an answer that could not be read";
 
-const TOKEN_LIKE = /[A-Za-z0-9._~+-]{20,}=*/gu;
-
 const ERROR_CODE = /^[a-z]+(?:_[a-z]+){0,7}$/u;
-
-const REDACTED_DETAIL = "[redacted]";
 
 function capped(text: string): string {
   return clipped(text.replace(TOKEN_LIKE, REDACTED_DETAIL).replace(/\s+/gu, " ").trim());
-}
-
-const STDERR_TAIL_CHARS = 600;
-
-function stderrTail(stderr: string, secrets: readonly string[]): string {
-  const named = secrets
-    .filter((secret) => secret.length > 0)
-    .reduce((said, secret) => said.split(secret).join(REDACTED_DETAIL), stderr);
-
-  const said = named.replace(TOKEN_LIKE, REDACTED_DETAIL).replace(/\s+/gu, " ").trim();
-
-  return said.length > STDERR_TAIL_CHARS ? `…${said.slice(-STDERR_TAIL_CHARS)}` : said;
 }
 
 function clipped(line: string): string {
@@ -1394,7 +1379,9 @@ function vercelSandbox(
           Effect.flatMap((stderr) =>
             Option.isNone(stderr)
               ? Effect.fail(new Refused({ call: SANDBOX_CALL.LOGS, detail: "no answer in time" }))
-              : Effect.succeed(stderr.value === "" ? undefined : stderrTail(stderr.value, secrets)),
+              : Effect.succeed(
+                  stderr.value === "" ? undefined : redactedStderrTail(stderr.value, secrets),
+                ),
           ),
         ),
       ),
