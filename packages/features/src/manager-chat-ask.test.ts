@@ -68,6 +68,14 @@ const ANSWERED: ChatThreadAsk<{ readonly key: string }> = {
   resolves: [],
 };
 
+const REPLY = "f2b8d415";
+
+const LAID_UNDER_KEY: ChatThreadAsk<{ readonly key: string }> = {
+  item: { key: ASK_ROW },
+  thread: [ASK, { ...SAID, id: REPLY, answers: ANSWERS }],
+  resolves: [],
+};
+
 const RESOLVED: ChatThreadAsk<{ readonly key: string }> = {
   item: { key: ASK_ROW },
   thread: [ASK, SAID],
@@ -83,6 +91,16 @@ describe("a member's chat row on a Manager's ask", () => {
       drawn: { kind: CHAT_THREAD_LINE.CHAT, askThread: ANSWERED.thread, resolve: undefined },
     },
     {
+      said: "an answer the Inbox still lays under its client key",
+      asks: LAID_UNDER_KEY,
+      row: { inboxMessageId: SAID.id, answers: ANSWERS },
+      drawn: {
+        kind: CHAT_THREAD_LINE.CHAT,
+        askThread: LAID_UNDER_KEY.thread,
+        resolve: undefined,
+      },
+    },
+    {
       said: "a resolve's note",
       asks: RESOLVED,
       row: { inboxMessageId: SAID.id },
@@ -91,7 +109,7 @@ describe("a member's chat row on a Manager's ask", () => {
   ])(
     "draws $said once, as the member's chat row, with no Inbox line beside it",
     ({ asks, row, drawn }) => {
-      const reply = chatRow("f2b8d415", {
+      const reply = chatRow(REPLY, {
         ...row,
         authorKind: MANAGER_CHAT_AUTHOR.PERSON,
         authorUserId: ADA.userId,
