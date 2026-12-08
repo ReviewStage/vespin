@@ -78,7 +78,7 @@ type PersonAgent = TaskListLiveRows["agents"][number];
 
 type PersonCounts = AppPersonPage["counts"];
 
-export interface PersonTrim {
+interface PersonTrim {
   readonly released: ReadonlySet<string>;
   readonly short: boolean;
 }
