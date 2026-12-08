@@ -1,4 +1,4 @@
-import { SETTLED_DID, type SettledSaid } from "@repo/features/manager-chat-ask";
+import { SETTLED_DID, type SettledSaid } from "@repo/features/inbox-list-model";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";

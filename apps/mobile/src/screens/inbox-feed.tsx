@@ -38,6 +38,7 @@ import {
   isUnread,
   knownAsk,
   readersItem,
+  SETTLED_SAID,
 } from "@repo/features/inbox-list-model";
 import { type InboxAsk, openAskOf, recommendedLabels } from "@repo/features/inbox-wire";
 import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
@@ -54,7 +55,6 @@ import {
   chatThreadAsk,
   chatThreadLines,
   inboxNoteSaid,
-  SETTLED_SAID,
 } from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR, sendingChatAttachments } from "@repo/features/manager-chat-live";
 import {

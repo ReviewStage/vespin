@@ -167,7 +167,7 @@ import {
 import { ComputerDock, useAppsDocked } from "./computer-dock.js";
 import {
   AskAnswerMessage,
-  AskEvents,
+  AskQuietMessage,
   AskResolvedMessage,
   ChatRowAnswered,
 } from "./feed-message.js";
@@ -681,7 +681,7 @@ type ChatRow =
   | {
       readonly kind: typeof CHAT_ROW.QUIET;
       readonly key: string;
-      readonly quiet: readonly ChatAskQuiet[];
+      readonly quiet: ChatAskQuiet;
     }
   | { readonly kind: typeof CHAT_ROW.RULE; readonly key: string; readonly count: number }
   | { readonly kind: typeof CHAT_ROW.GAP; readonly key: string; readonly gap: ManagerChatGap }
@@ -2039,7 +2039,13 @@ export function ManagerThreadTab({
     }
 
     if (row.kind === CHAT_ROW.QUIET) {
-      return <AskEvents quiet={row.quiet} agentName={agentName(agent, control.models)} />;
+      return (
+        <AskQuietMessage
+          quiet={row.quiet}
+          avatar={<ChatFace face={doors.manager.face} />}
+          name={<ManagerName manager={doors.manager} />}
+        />
+      );
     }
 
     return row.key === newKey ? (
