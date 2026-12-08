@@ -298,17 +298,13 @@ it.effect("a read that fails replaces the rows it drew with a failure, then read
   }),
 );
 
-it.effect("the description drafts kept on the device draw whole, each under its task", () =>
+it.effect("the description drafts laid in the pool draw whole, each under its task", () =>
   Effect.gen(function* () {
-    const file = join(yield* folder, "pool.sqlite");
     const draft = { id: "task-a", draft: "Mine.", base: "", current: "Theirs." };
-    const first = yield* poolOn(file);
-    yield* Effect.scoped(
-      Effect.flatMap(descriptionDrafts(first.pool), (drafts) => drafts.kept(draft)),
-    );
-    yield* first.close;
+    const { pool, close } = yield* poolOn(join(yield* folder, "pool.sqlite"));
+    yield* Effect.addFinalizer(() => close);
+    yield* (yield* descriptionDrafts(pool)).kept(draft);
 
-    const { pool } = yield* poolOn(file);
     const told = yield* Queue.unbounded<AppPoolRows>();
 
     const reads = yield* heldPoolRows({
