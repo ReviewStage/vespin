@@ -15,7 +15,6 @@ import {
   type SandboxRunning,
   type SandboxService,
   SandboxUnavailable,
-  touchedWhileOpen,
   UP_STATUSES,
 } from "@repo/sandbox";
 import { Cause, DateTime, Duration, Effect, Option } from "effect";
@@ -115,13 +114,6 @@ const runningOf = (builder: DriveBuilder): SandboxRunning => ({
   name: builder.name,
   running: builder.running,
 });
-
-const keptUp = (builder: DriveBuilder) =>
-  Effect.flatMap(Sandbox, (api) => {
-    const touch = Effect.asVoid(api.touch(builder.name));
-
-    return Effect.andThen(touch, touchedWhileOpen(touch));
-  });
 
 const seedHeld = (workspaceId: string, standing: SeedStanding) =>
   standing.fresh ? workspaceDriveRepositories(workspaceId) : Effect.succeed([]);
@@ -333,8 +325,6 @@ export const driveRoundStarted = Effect.fn("web/driveRoundStarted")(function* (
   round: number,
   landed: readonly string[],
 ) {
-  yield* keptUp(builder);
-
   const wanted = yield* connectedRepositories({
     workspaceId: builder.workspaceId,
     userId: builder.ownerId,
@@ -407,7 +397,6 @@ export const driveRoundPolled = Effect.fn("web/driveRoundPolled")(function* (
     return { ...round, done: true, builderGone: true } satisfies DriveRound;
   }
 
-  yield* keptUp(builder);
   const now = (yield* DateTime.nowAsDate).getTime();
   const renewed = now - round.credentialsAt >= Duration.toMillis(DRIVE_BUILD.RENEW_AFTER);
 

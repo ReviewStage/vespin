@@ -3,7 +3,7 @@ import {
   runnerEventsApp,
   sandboxAtRunnerEnd,
   sandboxAtRunnerIdle,
-  sandboxTouched,
+  sandboxUseRecorded,
 } from "@repo/service/agents/native-events/runner-events-app";
 import type { WebServices } from "@repo/service/runtime";
 import { nativeAgents } from "../../native-agents.js";
@@ -13,7 +13,7 @@ export default routeFromHttpRouter(
   runnerEventsApp<WebServices>({
     ended: sandboxAtRunnerEnd,
     idled: sandboxAtRunnerIdle,
-    alive: sandboxTouched,
+    alive: sandboxUseRecorded,
     title: titleNativeAgent,
   }),
   nativeAgents,

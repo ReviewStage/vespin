@@ -13,7 +13,7 @@ import {
   type RepositoryCopy,
 } from "./repository-copies.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
-import { touchAgentSandbox } from "./sandbox-use.js";
+import { recordedSandboxUse } from "./sandbox-use.js";
 import {
   type ConnectedRepository,
   connectedRepositories,
@@ -165,7 +165,7 @@ export const agentCopyPolled = Effect.fn("web/agentCopyPolled")(function* (copy:
   const place = yield* runningSandbox(copy.sessionId);
 
   if (place === undefined || place.running !== copy.running) return { ...copy, done: true };
-  yield* touchAgentSandbox(place.name);
+  yield* recordedSandboxUse(place.name);
   const now = (yield* DateTime.nowAsDate).getTime();
   const due = now - copy.credentialsAt >= Duration.toMillis(AGENT_COPY.RENEW_AFTER);
   const agent = due ? yield* readAgent(copy.userId, copy.agentId) : Option.none();

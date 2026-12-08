@@ -7,27 +7,10 @@ import {
 } from "@repo/database/models/workspace-drive-repositories";
 import { workspaceSeedOf } from "@repo/database/models/workspace-seeds";
 import { getTestDB, openWorkspace } from "@repo/database/testing";
-import {
-  ImageNotReady,
-  SANDBOX_IDLE,
-  SandboxCredentialRefused,
-  SandboxUnavailable,
-} from "@repo/sandbox";
+import { ImageNotReady, SandboxCredentialRefused, SandboxUnavailable } from "@repo/sandbox";
 import { ACTIVE_SANDBOX_PROVIDER } from "@repo/sandbox/provider";
 import { memorySandbox } from "@repo/sandbox/testing";
-import {
-  Cause,
-  Clock,
-  Duration,
-  Effect,
-  ErrorReporter,
-  Exit,
-  Fiber,
-  Layer,
-  Option,
-  Predicate,
-} from "effect";
-import { TestClock } from "effect/testing";
+import { Cause, Effect, ErrorReporter, Exit, Layer, Option, Predicate } from "effect";
 import { FIXTURE_BASE_SNAPSHOT, fixtureAgentImage } from "../testing/agent-image-fake.js";
 import {
   connectWorkspaceGitHub,
@@ -261,50 +244,6 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
         { repository: MONOLITH, failure: "the copy stopped before it copied the repository" },
       ]);
     }),
-  );
-
-  it.effect(
-    "a round whose GitHub reads outlast the builder's idle window keeps the builder up until it copies",
-    () =>
-      Effect.gen(function* () {
-        const installation = ownInstallation();
-        const workspaceId = yield* openConnectedWorkspace(installation);
-        const read = Promise.withResolvers<void>();
-        const answered = Promise.withResolvers<void>();
-        let holding = false;
-        const sandbox = memorySandbox();
-
-        const github = githubReaching([installation], undefined, undefined, async (sent) => {
-          if (!holding || !sent.url.endsWith("/repos/Acme/Relay")) return undefined;
-          holding = false;
-          read.resolve();
-          await answered.promise;
-
-          return undefined;
-        });
-
-        const services = Layer.mergeAll(sandbox.layer, github.layer, IMAGE);
-
-        const builder = yield* driveBuildOpened(workspaceId, DRIVE_BASE_MISSING.WAIT).pipe(
-          Effect.provide(services),
-        );
-
-        assert.ok(builder !== null && !("waitingForBase" in builder));
-
-        holding = true;
-
-        const starting = yield* Effect.forkChild(
-          driveRoundStarted(builder, 1, []).pipe(Effect.provide(services)),
-        );
-
-        yield* Effect.promise(() => read.promise);
-        yield* TestClock.adjust(Duration.sum(SANDBOX_IDLE, Duration.minutes(1)));
-        answered.resolve();
-        assert.ok((yield* Fiber.join(starting)) !== null);
-
-        const kept = sandbox.state.sandboxes.get(builder.name)?.expiresAt ?? 0;
-        assert.ok(kept > (yield* Clock.currentTimeMillis));
-      }),
   );
 
   it.effect("a builder that stopped mid-round ends the build and blames no repository", () =>

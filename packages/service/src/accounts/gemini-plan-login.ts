@@ -310,7 +310,6 @@ export const pollGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function* (
       if (now.getTime() >= row.expiresAt.getTime()) return yield* settle(GEMINI_PLAN_LOGIN.EXPIRED);
 
       if (row.commandId === null) return answer(GEMINI_PLAN_LOGIN.STARTING);
-      yield* Effect.ignore(api.touch(row.sandboxName));
       const exit = yield* Effect.option(api.commandExit(row.sandboxName, row.commandId, EXIT_READ));
       const ended = Option.isSome(exit) && exit.value !== null;
 

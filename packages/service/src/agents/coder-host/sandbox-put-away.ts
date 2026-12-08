@@ -13,12 +13,12 @@ const PUT_AWAY_SWEEP = {
 
 export const putAwayIdleSandboxes = /* @__PURE__ */ Effect.fn("web/putAwayIdleSandboxes")(
   function* (now: number) {
-    const { untouchedLifetime } = yield* Sandbox;
+    const { lifetime } = yield* Sandbox;
 
     const usedAfter =
-      untouchedLifetime === undefined
+      lifetime === undefined
         ? undefined
-        : new Date(now - Duration.toMillis(Duration.sum(untouchedLifetime, SANDBOX_STOP_AFTER)));
+        : new Date(now - Duration.toMillis(Duration.sum(lifetime, SANDBOX_STOP_AFTER)));
 
     const idle = yield* idleAgentSandboxes(
       yield* sandboxHome,

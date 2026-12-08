@@ -35,7 +35,7 @@ import {
   type RestoreOutcome,
 } from "../machine/agent-machine.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
-import { touchAgentSandbox } from "../sandbox-use.js";
+import { recordedSandboxUse } from "../sandbox-use.js";
 
 const CHECKOUT_RESTORE = {
   TIMEOUT: Duration.seconds(60),
@@ -82,7 +82,7 @@ const ranInCheckout = (
         : undefined);
 
     if (running === undefined) return undefined;
-    yield* touchAgentSandbox(sandbox.name);
+    yield* recordedSandboxUse(sandbox.name);
 
     return yield* sandboxes.run(running, {
       command: "sh",

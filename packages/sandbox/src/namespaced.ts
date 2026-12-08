@@ -65,6 +65,5 @@ export function namespacedSandbox(sandbox: SandboxService, scope: SandboxScope):
     writeFiles: (target, files) =>
       within(SANDBOX_CALL.FS_WRITE, target, () => sandbox.writeFiles(target, files)),
     snapshot: (target) => within(SANDBOX_CALL.SNAPSHOT, target, () => sandbox.snapshot(target)),
-    touch: (name, bound) => within(SANDBOX_CALL.TOUCH, name, () => sandbox.touch(name, bound)),
   };
 }
