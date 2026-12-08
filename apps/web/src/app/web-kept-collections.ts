@@ -31,6 +31,18 @@ const KEPT_STORE = {
 
 type KeptStore = (typeof KEPT_STORE)[keyof typeof KEPT_STORE];
 
+const WORKER_CODES: ReadonlySet<unknown> = new Set([
+  "PERSISTENCE_UNAVAILABLE",
+  "INVALID_CONFIG",
+  "INTERNAL",
+]);
+
+function workerCode(failure: Error): string | undefined {
+  const code = "code" in failure ? failure.code : undefined;
+
+  return WORKER_CODES.has(code) ? String(code) : undefined;
+}
+
 interface AccountsFolder {
   readonly keys: () => AsyncIterable<string>;
   readonly removeEntry: (name: string, options: { readonly recursive: boolean }) => Promise<void>;
@@ -128,7 +140,11 @@ const openedWithin = <Database extends { readonly close: () => Promise<void> }>(
     Effect.map(Option.some),
     Effect.catch((failure) =>
       Effect.as(
-        reportUnexpected("the kept store did not open", { store, cause: failureKind(failure) }),
+        reportUnexpected("the kept store did not open", {
+          store,
+          cause: failureKind(failure),
+          code: failure instanceof Error ? workerCode(failure) : undefined,
+        }),
         Option.none(),
       ),
     ),

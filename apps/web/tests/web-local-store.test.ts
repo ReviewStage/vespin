@@ -551,10 +551,14 @@ it.effect(
     Effect.gen(function* () {
       const reported: object[] = [];
 
+      const workerFailed = Object.assign(new Error("A requested file could not be found"), {
+        name: "OPFSWorkerRequestError",
+        code: "INTERNAL",
+      });
+
       const disk: CollectionsDisk = {
         ...diskIn(yield* temporaryDirectoryScoped("web-kept-")),
-        open: () =>
-          Promise.reject(new DOMException("A requested file could not be found", "NotFoundError")),
+        open: () => Promise.reject(workerFailed),
       };
 
       const store = webLocalStore({ ...browser(), kept: new Set([KEPT_TURN.name]), disk });
@@ -576,7 +580,8 @@ it.effect(
           reported: [
             {
               store: "collections",
-              cause: "NotFoundError",
+              cause: "OPFSWorkerRequestError",
+              code: "INTERNAL",
               reason: "the kept store did not open",
             },
           ],
