@@ -1,23 +1,21 @@
 diff --git a/dist/PgPool.js b/dist/PgPool.js
-index a968257b0aee71729f5e8eb7e6e2b0a61f511d4c..cc2d08136fcb56b62de1340e2399ff65361d61f8 100644
+index a968257b0aee71729f5e8eb7e6e2b0a61f511d4c..6e4f993972c2a8b04e5ead62576d637c7b2dc98b 100644
 --- a/dist/PgPool.js
 +++ b/dist/PgPool.js
-@@ -52,8 +52,12 @@ export const make = /*#__PURE__*/Effect.fnUntraced(function* (options) {
+@@ -52,8 +52,11 @@ export const make = /*#__PURE__*/Effect.fnUntraced(function* (options) {
    // Assigned below, once the pool exists. `acquire` only runs when the pool
    // opens a connection, which is always after that.
    let pool;
 -  const acquire = Effect.tap(PgConnection.make(options), connection => Effect.sync(() => {
--    createdAt.set(connection, clock.currentTimeMillisUnsafe());
 +  const connectMillis = new WeakMap();
 +  const handedOut = new WeakSet();
-+  const acquire = Effect.flatMap(Effect.sync(() => clock.currentTimeMillisUnsafe()), connectFrom => Effect.tap(PgConnection.make(options), connection => Effect.sync(() => {
-+    const connectedAt = clock.currentTimeMillisUnsafe();
-+    createdAt.set(connection, connectedAt);
-+    connectMillis.set(connection, connectedAt - connectFrom);
++  const acquire = Effect.flatMap(Effect.sync(() => clock.monotonicTimeNanosUnsafe()), connectFrom => Effect.tap(PgConnection.make(options), connection => Effect.sync(() => {
+     createdAt.set(connection, clock.currentTimeMillisUnsafe());
++    connectMillis.set(connection, Number(clock.monotonicTimeNanosUnsafe() - connectFrom) / 1e6);
      const internals = connectionInternals(connection);
      internals.retireHooks.add(() => {
        deadConnections.add(connection);
-@@ -65,7 +69,7 @@ export const make = /*#__PURE__*/Effect.fnUntraced(function* (options) {
+@@ -65,7 +68,7 @@ export const make = /*#__PURE__*/Effect.fnUntraced(function* (options) {
      // Pinning a shared session has to take it out of circulation, or a
      // second checkout lands on the connection its own stream is holding.
      if (multiplex) internals.reserve = Pool.reserve(pool, connection);
@@ -26,7 +24,7 @@ index a968257b0aee71729f5e8eb7e6e2b0a61f511d4c..cc2d08136fcb56b62de1340e2399ff65
    const maxConnections = options.maxConnections ?? 10;
    pool = yield* Pool.makeWithTTL({
      acquire,
-@@ -105,13 +109,27 @@ export const make = /*#__PURE__*/Effect.fnUntraced(function* (options) {
+@@ -105,13 +108,27 @@ export const make = /*#__PURE__*/Effect.fnUntraced(function* (options) {
        return connection;
      }
    });
