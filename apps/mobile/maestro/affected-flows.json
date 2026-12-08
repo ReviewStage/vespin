@@ -335,7 +335,14 @@
         "apps/mobile/notification-content/",
         "apps/mobile/notification-service/"
       ],
-      "flows": ["notification-ask", "notification", "answer", "answer-field-focus", "ask-scroll"]
+      "flows": [
+        "notification-ask",
+        "notification",
+        "answer",
+        "answer-field-focus",
+        "ask-scroll",
+        "answer-edit"
+      ]
     },
 
     {
@@ -579,7 +586,8 @@
         "start-work",
         "suggestion",
         "manager-chat-dock",
-        "ask-scroll"
+        "ask-scroll",
+        "answer-edit"
       ]
     },
     {
@@ -630,7 +638,8 @@
         "manager-chat",
         "manager-thread",
         "manager-chat-dock",
-        "manager-thread-apart"
+        "manager-thread-apart",
+        "answer-edit"
       ]
     },
     {
