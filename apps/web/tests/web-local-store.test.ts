@@ -10,7 +10,7 @@ import { nodeSqlitePrimitives } from "@repo/host/node";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { type KeptAnswer, type KeptLoad, type QueuedEntry, syncedCollection } from "@repo/sync";
 import { createLiveQueryCollection } from "@tanstack/db";
-import { Deferred, Effect, Exit, Fiber, Scope } from "effect";
+import { Deferred, Effect, ErrorReporter, Exit, Fiber, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { afterEach, vi } from "vitest";
@@ -543,4 +543,44 @@ it.effect(
       const later = yield* tabOpened(on);
       assert.deepEqual(yield* later.loadedOf(pins), { rows: [pin], cursor: undefined });
     }),
+);
+
+it.effect(
+  "reports a kept store that fails to open by its store and failure, never its path or account",
+  () =>
+    Effect.gen(function* () {
+      const reported: object[] = [];
+
+      const disk: CollectionsDisk = {
+        ...diskIn(yield* temporaryDirectoryScoped("web-kept-")),
+        open: () =>
+          Promise.reject(new DOMException("A requested file could not be found", "NotFoundError")),
+      };
+
+      const store = webLocalStore({ ...browser(), kept: new Set([KEPT_TURN.name]), disk });
+
+      const collections = yield* Effect.scoped(
+        Effect.flatMap(store.open(ACCOUNT, KEEPS_EVERY_KIND), (opened) => opened.collections),
+      ).pipe(
+        Effect.provide(
+          ErrorReporter.layer([
+            ErrorReporter.make(({ attributes }) => void reported.push(attributes)),
+          ]),
+        ),
+      );
+
+      assert.deepEqual(
+        { collections, reported },
+        {
+          collections: undefined,
+          reported: [
+            {
+              store: "collections",
+              cause: "NotFoundError",
+              reason: "the kept store did not open",
+            },
+          ],
+        },
+      );
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
