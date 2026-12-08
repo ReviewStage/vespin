@@ -5,6 +5,7 @@ import {
   INSTANCE_SIZE_PROFILES,
   type InstanceInfo,
   type InstanceSizeClass,
+  InstanceSizeError,
   isInstanceSizeManager,
   type ProcessHandle,
   type Provider,
@@ -30,9 +31,12 @@ import {
   type ListedSandbox,
   type OpenedSandbox,
   SANDBOX_CALL,
+  SANDBOX_CAPABILITY,
   SANDBOX_IDS,
   SANDBOX_STATUS,
   type SandboxCall,
+  type SandboxCapabilities,
+  type SandboxCapability,
   type SandboxCreate,
   SandboxCredentialRefused,
   SandboxEnding,
@@ -46,6 +50,7 @@ import {
   type SandboxStatus,
   type SandboxTarget,
   SandboxUnavailable,
+  SandboxUnsupported,
   SnapshotGone,
 } from "./vocabulary.js";
 
@@ -58,6 +63,8 @@ const STATUS_OF_INSTANCE = {
 const PROCESS_SAID = { MISSING: /not found \(expired or never started\)/u } as const;
 
 const PROCESS_EXITED = "exited";
+
+const SIZE_UNSUPPORTED: ReadonlySet<string> = new Set(["unknown", "unsupported"]);
 
 const UNKNOWN_EXIT = -1;
 
@@ -134,7 +141,14 @@ function unavailable(call: SandboxCall, detail: string): Refused {
   return new Refused({ call, refusal: refused(REFUSAL.UNAVAILABLE), detail });
 }
 
-function neutralOf({ call, refusal, detail }: Refused): SandboxError {
+function unsupported(call: SandboxCall, capability: SandboxCapability): Refused {
+  return new Refused({
+    call,
+    refusal: { code: REFUSAL.UNSUPPORTED, retryable: false, capability },
+  });
+}
+
+function neutralOf({ call, refusal, detail }: Refused, provider: string): SandboxError {
   const said = detail === undefined ? undefined : { detail };
 
   switch (refusal.code) {
@@ -156,7 +170,25 @@ function neutralOf({ call, refusal, detail }: Refused): SandboxError {
         ...(refusal.retryable ? { retryable: true } : undefined),
         ...said,
       });
+    case REFUSAL.UNSUPPORTED:
+      return new SandboxUnsupported({ call, capability: refusal.capability, provider });
   }
+}
+
+function capabilitiesOf(provider: Provider): SandboxCapabilities {
+  const snapshots = provider.snapshot;
+
+  return {
+    extendTimeout: provider.instances.lifetime?.extendable === true,
+    snapshot:
+      snapshots !== undefined &&
+      (snapshots.capabilities?.readiness !== "eventual" || snapshots.waitUntilReady !== undefined),
+    sizes: isInstanceSizeManager(provider.sizes),
+  };
+}
+
+function isSizeUnsupported(cause: unknown): boolean {
+  return cause instanceof InstanceSizeError && SIZE_UNSUPPORTED.has(cause.code);
 }
 
 function stderrTail(stderr: string, secrets: readonly string[]): string {
@@ -244,13 +276,18 @@ function boundedAsk(ask: CommandAsk, within: Duration.Duration): CommandAsk {
 }
 
 export function computeSandbox(provider: Provider, config: ComputeSandboxConfig): SandboxService {
+  const providerName = config.name ?? provider.name;
+  const capabilities = capabilitiesOf(provider);
+
   const called = <A>(call: SandboxCall, run: () => Promise<A>): Effect.Effect<A, Refused> =>
     Effect.tryPromise({
       try: run,
       catch: (cause) =>
         cause instanceof Refused
           ? cause
-          : new Refused({ call, refusal: config.classify(cause), detail: causeDetail(cause) }),
+          : isSizeUnsupported(cause)
+            ? unsupported(call, SANDBOX_CAPABILITY.SIZES)
+            : new Refused({ call, refusal: config.classify(cause), detail: causeDetail(cause) }),
     }).pipe(Effect.withSpan(SANDBOX_CALL_SPAN[call]));
 
   const instanceOf = (call: SandboxCall, name: string) =>
@@ -304,12 +341,12 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
   const processOf = (call: SandboxCall, target: SandboxTarget, commandId: string) =>
     Effect.flatMap(reached(call, target), (instance) =>
       instance.attachProcess === undefined
-        ? Effect.fail(unavailable(call, "the sandbox reattaches no process"))
+        ? Effect.fail(unsupported(call, SANDBOX_CAPABILITY.REATTACH))
         : called(call, () => instance.attachProcess?.(commandId) ?? Promise.reject()),
     );
 
   const neutral = <A>(effect: Effect.Effect<A, Refused>): Effect.Effect<A, SandboxError> =>
-    Effect.mapError(effect, neutralOf);
+    Effect.mapError(effect, (refusal) => neutralOf(refusal, providerName));
 
   const sizeHeld = (sizeClass: InstanceSizeClass, source: CreateInstanceOptions) =>
     !isInstanceSizeManager(provider.sizes) ||
@@ -339,6 +376,14 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
 
       if (ask.vcpus !== undefined && sizeClass === undefined) {
         return yield* unavailable(call, `no size has ${ask.vcpus} vCPUs`);
+      }
+
+      if (sizeClass !== undefined && !capabilities.sizes) {
+        return yield* unsupported(call, SANDBOX_CAPABILITY.SIZES);
+      }
+
+      if ("snapshotId" in ask.from && !capabilities.snapshot) {
+        return yield* unsupported(call, SANDBOX_CAPABILITY.SNAPSHOT);
       }
 
       const instance = yield* called(call, () =>
@@ -493,10 +538,11 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     });
 
   return {
-    provider: config.name ?? provider.name,
+    provider: providerName,
     namespace: "",
     ids: config.ids ?? SANDBOX_IDS.LABELED,
     defaultVcpus: config.vcpus,
+    capabilities,
     lifetime: config.lifetime,
     get: (name) =>
       neutral(
@@ -589,9 +635,11 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
         Effect.gen(function* () {
           const snapshots = provider.snapshot;
 
-          if (snapshots === undefined) {
-            return yield* unavailable(SANDBOX_CALL.SNAPSHOT, "the provider keeps no snapshots");
+          if (snapshots === undefined || !capabilities.snapshot) {
+            return yield* unsupported(SANDBOX_CALL.SNAPSHOT, SANDBOX_CAPABILITY.SNAPSHOT);
           }
+
+          const { waitUntilReady } = snapshots;
 
           yield* reached(SANDBOX_CALL.SNAPSHOT, target);
 
@@ -605,11 +653,8 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
             return yield* unavailable(SANDBOX_CALL.SNAPSHOT, "the snapshot came back with no id");
           }
 
-          if (snapshots.capabilities?.readiness === "eventual") {
-            yield* called(
-              SANDBOX_CALL.SNAPSHOT,
-              () => snapshots.waitUntilReady?.(id) ?? Promise.resolve(),
-            );
+          if (snapshots.capabilities?.readiness === "eventual" && waitUntilReady !== undefined) {
+            yield* called(SANDBOX_CALL.SNAPSHOT, () => waitUntilReady.call(snapshots, id));
           }
 
           return id;
@@ -617,9 +662,11 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       ),
     deleteSnapshot: (snapshotId) =>
       neutral(
-        called(
-          SANDBOX_CALL.SNAPSHOT,
-          () => provider.snapshot?.delete(snapshotId) ?? Promise.resolve(),
+        Effect.flatMap(
+          Effect.fromNullishOr(provider.snapshot).pipe(
+            Effect.mapError(() => unsupported(SANDBOX_CALL.SNAPSHOT, SANDBOX_CAPABILITY.SNAPSHOT)),
+          ),
+          (snapshots) => called(SANDBOX_CALL.SNAPSHOT, () => snapshots.delete(snapshotId)),
         ).pipe(
           Effect.catchIf(
             (refusal) => isGone(refusal) || isSnapshotGone(refusal),
