@@ -395,6 +395,20 @@ export function threadDmAt(
   );
 }
 
+export function askDmIn(
+  askId: string,
+  at: { readonly channel: string; readonly threadTs: string },
+): Effect.Effect<Option.Option<SlackMessage>, StoreFailure, DatabaseServices> {
+  return Effect.map(
+    findMessageDm(askId),
+    Option.flatMap(({ dm }) =>
+      dm.channel === at.channel && (dm.thread ?? dm.ts) === at.threadTs
+        ? Option.some({ channel: dm.channel, ts: dm.ts })
+        : Option.none(),
+    ),
+  );
+}
+
 export function rewriteThreadDm(
   dm: SlackMessage,
   itemId: string,

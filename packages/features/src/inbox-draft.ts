@@ -227,7 +227,7 @@ export function withDoPress(
     : released;
 }
 
-function attachedAnswers(asking: InboxAsking, draft: InboxDraft): InboxAnswers | undefined {
+function pickedAnswers(asking: InboxAsking, draft: InboxDraft): InboxAnswers | undefined {
   const { ask } = asking;
 
   if (!knownAsk(ask)) return undefined;
@@ -260,20 +260,28 @@ function attachedAnswers(asking: InboxAsking, draft: InboxDraft): InboxAnswers |
     }
 
     case INBOX_ASK.ANSWER:
-      if (ask.fields !== undefined) {
-        return formFilledIn({ fields: ask.fields }, draft)
-          ? {
-              ask: id,
-              reply: INBOX_REPLY.SUBMITTED,
-              values: sentValues({ fields: ask.fields }, draft),
-            }
-          : undefined;
-      }
-
-      return draft.note.trim() === "" && draft.attachments.length === 0
-        ? undefined
-        : { ask: id, reply: INBOX_REPLY.ANSWERED };
+      return ask.fields !== undefined && formFilledIn({ fields: ask.fields }, draft)
+        ? {
+            ask: id,
+            reply: INBOX_REPLY.SUBMITTED,
+            values: sentValues({ fields: ask.fields }, draft),
+          }
+        : undefined;
   }
+}
+
+function attachedAnswers(
+  asking: InboxAsking,
+  draft: InboxDraft,
+  wordsAnswer: boolean,
+): InboxAnswers | undefined {
+  const picked = pickedAnswers(asking, draft);
+
+  if (picked !== undefined || !wordsAnswer || !knownAsk(asking.ask)) return picked;
+
+  return draft.note.trim() === "" && draft.attachments.length === 0
+    ? undefined
+    : { ask: asking.message.id, reply: INBOX_REPLY.ANSWERED };
 }
 
 export function answeredDraft(ask: InboxAsk, answers: InboxAnswers): InboxDraft {
@@ -309,13 +317,14 @@ export interface InboxThreadSend {
 export function inboxThreadSend(
   thread: readonly InboxMessage[],
   draft: InboxDraft,
+  wordsAnswer = false,
 ): InboxThreadSend | undefined {
   const text = draft.note.trim();
 
   if (text.length > INBOX_BOUNDS.MAX_MESSAGE_CHARS) return undefined;
   const { attachments } = draft;
   const asking = openAskOf(thread);
-  const answers = asking === undefined ? undefined : attachedAnswers(asking, draft);
+  const answers = asking === undefined ? undefined : attachedAnswers(asking, draft, wordsAnswer);
 
   if (asking === undefined || answers === undefined || !knownAsk(asking.ask)) {
     return text === "" && attachments.length === 0 ? undefined : { text, attachments };

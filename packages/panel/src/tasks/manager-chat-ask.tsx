@@ -2,6 +2,7 @@ import type { AgentAttachment, AgentSummary } from "@repo/features/agent-wire";
 import { inboxAskingThread, inboxRowOf } from "@repo/features/inbox-digest";
 import { EMPTY_INBOX_DRAFT, type InboxDraft, inboxThreadSend } from "@repo/features/inbox-draft";
 import { managerThreadReason } from "@repo/features/inbox-feed-model";
+import { readersItem } from "@repo/features/inbox-list-model";
 import { INBOX_ASK, type InboxItem } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import {
@@ -304,7 +305,7 @@ function AskBox({
     () => ({
       ...asked,
       onMessage: (on, draft, taken) => {
-        const message = inboxThreadSend(inboxAskingThread(on), draft);
+        const message = inboxThreadSend(inboxAskingThread(on), draft, readersItem(on, readerId));
 
         if (message === undefined || message.answers !== undefined) {
           asked.onMessage(on, draft, taken);
@@ -324,7 +325,7 @@ function AskBox({
         taken?.();
       },
     }),
-    [asked, writer, inThread],
+    [asked, writer, inThread, readerId],
   );
 
   return (
