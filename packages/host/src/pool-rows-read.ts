@@ -46,6 +46,7 @@ import {
   type PoolRowsFollow,
   type PoolRowsKey,
 } from "./pool-rows.js";
+import type { TurnsPool } from "./turns-pool.js";
 
 type RowRefs = Readonly<Record<string, Ref<unknown>>>;
 
@@ -106,10 +107,10 @@ const POOL_KINDS = {
     },
   },
 } as const satisfies {
-  readonly [Kind in Exclude<PoolKind, typeof POOL_KIND.MESSAGE>]: PoolKindDeclaration<
-    PoolKindRows[Kind],
-    PoolKindIndex<Kind>
-  >;
+  readonly [Kind in Exclude<
+    PoolKind,
+    typeof POOL_KIND.MESSAGE | typeof POOL_KIND.TURN
+  >]: PoolKindDeclaration<PoolKindRows[Kind], PoolKindIndex<Kind>>;
 };
 
 const REREAD = { FIRST: Duration.seconds(1), MOST: Duration.minutes(1) } as const;
@@ -276,7 +277,7 @@ function followed(
   answers: HeldAnswers<readonly PoolRow[]>,
   shows: number | undefined,
 ): Effect.Effect<void> {
-  const { pool, messages } = dependencies;
+  const { pool, messages, turns } = dependencies;
 
   switch (key.kind) {
     case POOL_KIND.INBOX_THREAD:
@@ -291,25 +292,37 @@ function followed(
       return messages === undefined
         ? Effect.sync(() => answers.answered([]))
         : followedOf((answered) => messages.drawn(key.index, key.value, answered, shows), answers);
+    case POOL_KIND.TURN:
+      return turns === undefined
+        ? Effect.sync(() => answers.answered([]))
+        : followedOf((answered) => turns.drawn(key.value, answered, shows), answers);
   }
 }
 
 export interface PoolRowsDependencies {
   readonly pool: EntityPool;
   readonly messages?: MessagesPool | undefined;
+  readonly turns?: TurnsPool | undefined;
   readonly accountId: () => string | undefined;
   readonly gate: () => boolean;
   readonly tell: (held: AppPoolRows) => void;
 }
 
 function keyOf(follow: PoolRowsFollow): PoolRowsKey {
-  return follow.kind === POOL_KIND.MESSAGE
-    ? { kind: follow.kind, index: follow.index, value: follow.value }
-    : follow;
+  switch (follow.kind) {
+    case POOL_KIND.MESSAGE:
+      return { kind: follow.kind, index: follow.index, value: follow.value };
+    case POOL_KIND.TURN:
+      return { kind: follow.kind, index: follow.index, value: follow.value };
+    default:
+      return follow;
+  }
 }
 
 function shownBy(follow: PoolRowsFollow): number | undefined {
-  return follow.kind === POOL_KIND.MESSAGE ? follow.shows : undefined;
+  return follow.kind === POOL_KIND.MESSAGE || follow.kind === POOL_KIND.TURN
+    ? follow.shows
+    : undefined;
 }
 
 type HeldPoolRows = Omit<HeldSlice<PoolRowsKey>, "hold"> & {
