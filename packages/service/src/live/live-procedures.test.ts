@@ -4040,6 +4040,47 @@ const askRowsOf = (part: { readonly rows?: readonly unknown[] } | undefined) =>
 
 it.layer(getTestDB())("the messages read", (it) => {
   it.effect(
+    "a member's typed answer on a chat ask says it settles the ask, so a thread preview can leave it out, while a plain reply does not",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const { agentId } = yield* openChat(dana);
+        const { chatId, item } = yield* askInChat(dana, agentId);
+        const plain = yield* sayInChat(dana, agentId, "Looks good", chatId);
+        const typed = yield* sayInChat(dana, agentId, "Approve it.", chatId);
+        const db = yield* Database;
+
+        const [answer] = yield* db
+          .select({ clientKey: inboxMessage.clientKey })
+          .from(inboxMessage)
+          .where(and(eq(inboxMessage.agentId, agentId), eq(inboxMessage.chatId, typed)));
+
+        yield* db
+          .update(inboxItem)
+          .set({ answerKey: answer?.clientKey ?? "" })
+          .where(eq(inboxItem.id, item.id));
+        yield* db
+          .update(inboxMessage)
+          .set({ itemId: item.id })
+          .where(and(eq(inboxMessage.agentId, agentId), eq(inboxMessage.chatId, typed)));
+
+        const thread = yield* askMessages(
+          dana,
+          `kind=${THREAD_KEY.CHAT}&id=${agentId}&root=${chatId}`,
+          "",
+        );
+
+        assert.deepEqual(
+          [
+            chatRowOf(thread.messages, plain).settlesAsk,
+            chatRowOf(thread.messages, typed).settlesAsk,
+          ],
+          [false, true],
+        );
+      }),
+  );
+
+  it.effect(
     "a Manager's chat carries the asks it raised, each with its item's standing on the ask's row, and a resolve moves that row to its reader live",
     () =>
       Effect.gen(function* () {

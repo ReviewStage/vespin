@@ -110,6 +110,8 @@ function thread(root: string, replies: readonly Message[]): Thread {
 
 const replies = [2, 3, 4, 5].map((seq) => message(`r${seq}`, seq, "chat-one"));
 
+const TYPED_ANSWER = { ...message("typed-answer", 7, "chat-one"), settlesAsk: true };
+
 const ANSWER = {
   ...message("answer", 6, "chat-one"),
   itemId: "item-cut",
@@ -182,7 +184,7 @@ test("under device messages the threads list draws the device's thread rows with
   });
 
   const draws = await drawn([
-    thread("one", [...replies, ANSWER, QUEUED]),
+    thread("one", [...replies, ANSWER, TYPED_ANSWER, QUEUED]),
     thread("two", [REFUSED]),
   ]);
 

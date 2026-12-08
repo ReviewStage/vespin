@@ -99,6 +99,7 @@ const messageRowSchema = EffectSchema.Struct({
   thread: EffectSchema.NullOr(threadSummarySchema),
   slackMirrored: EffectSchema.Boolean,
   item: EffectSchema.optionalKey(EffectSchema.NullOr(askedItemSchema)),
+  settlesAsk: EffectSchema.optionalKey(EffectSchema.Boolean),
 });
 
 export type MessageRow = typeof messageRowSchema.Type;

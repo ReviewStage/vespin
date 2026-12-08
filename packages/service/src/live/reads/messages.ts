@@ -64,7 +64,12 @@ import {
 import type { SyncMoved } from "../../sync/live-query.js";
 import { answerSpanAnnotated } from "../answer-span.js";
 import { bindLiveRead, columnAs, liveRowsStatement } from "../live-read-binding.js";
-import { managerChatMessageColumns, replierNameOf, SLACK_MIRRORED } from "../manager-chat-rows.js";
+import {
+  managerChatMessageColumns,
+  replierNameOf,
+  SLACK_MIRRORED,
+  settlesAsk,
+} from "../manager-chat-rows.js";
 import { admitManager, managerChatTopics } from "./manager-chat.js";
 import { ITEM_GATES } from "./scope-inbox.js";
 
@@ -294,6 +299,7 @@ export function messagesStatement(userId: string, where: SQL, item = NO_ITEM) {
         thread: THREAD,
         slackMirrored: SLACK_MIRRORED,
         item,
+        settlesAsk: settlesAsk(inboxMessage),
       },
       instants: {
         createdAt: inboxMessage.createdAt,

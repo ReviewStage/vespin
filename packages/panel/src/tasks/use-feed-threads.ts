@@ -54,7 +54,11 @@ function sendingStill(reply: DrawnMessage): boolean {
 }
 
 function shownReply(reply: DrawnMessage): boolean {
-  return reply.seq !== UNSEQUENCED && (reply.itemId === null || reply.answers === null);
+  return (
+    reply.seq !== UNSEQUENCED &&
+    reply.settlesAsk !== true &&
+    (reply.itemId === null || reply.answers === null)
+  );
 }
 
 function threadViewOf(drawn: DrawnThread): ManagerThreadView {
