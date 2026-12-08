@@ -1,4 +1,8 @@
-import { AGENT_CURSOR_START, type AgentTranscriptMessage } from "@repo/features/agent-wire";
+import {
+  AGENT_CURSOR_START,
+  type AgentOlderAnswer,
+  type AgentTranscriptMessage,
+} from "@repo/features/agent-wire";
 import { LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   keptWindowMessages,
@@ -14,7 +18,7 @@ import {
   rowOf,
 } from "@repo/sync";
 import { and, createLiveQueryCollection, eq, type Ref } from "@tanstack/db";
-import { Cause, Deferred, Effect, Exit, Option, Schema, Scope, Semaphore } from "effect";
+import { Cause, Deferred, Effect, Exit, Option, Queue, Schema, Scope, Semaphore } from "effect";
 import { OWN_TRANSCRIPT } from "./app-state.js";
 import {
   cursorOf,
@@ -26,6 +30,7 @@ import {
   type SealedRead,
 } from "./live-follow.js";
 import { gapAdded, gapsCovered, type MessageGap, newestGap } from "./message-marks.js";
+import { OLDER_PAGE, type OlderPage } from "./pool-rows.js";
 import { SWITCHED_STORED } from "./sync-switches.js";
 
 const TURNS_KEPT = 200;
@@ -120,6 +125,7 @@ export interface TurnsPoolDependencies {
   readonly pool: EntityPool;
   readonly on: () => boolean;
   readonly seal: (asked: TurnsSeal) => Effect.Effect<TurnsAnswer | LiveFailure>;
+  readonly before: (key: TurnsKey, before: string) => Effect.Effect<AgentOlderAnswer | LiveFailure>;
 }
 
 export interface TurnsPool {
@@ -129,6 +135,7 @@ export interface TurnsPool {
     answered: (rows: readonly PooledTurn[]) => void,
     shows?: number,
   ) => Effect.Effect<void>;
+  readonly older: (agentId: string) => Effect.Effect<OlderPage>;
   readonly forget: Effect.Effect<void>;
 }
 
@@ -147,6 +154,20 @@ interface Landed {
 
 interface Following {
   behind: boolean;
+}
+
+const PAGE = { ...OLDER_PAGE, STALE: "stale" } as const;
+
+type Page = (typeof PAGE)[keyof typeof PAGE];
+
+interface Drawn {
+  readonly transcript: Transcript;
+  readonly paged: () => void;
+}
+
+interface Asked {
+  readonly page: Page;
+  readonly before: number | undefined;
 }
 
 const LANDED = { WHOLE: "whole", PARTIAL: "partial", STALE: "stale" } as const;
@@ -256,17 +277,18 @@ function cappedOf(
   held: readonly PooledTurn[],
   answered: readonly PooledTurn[],
   landing: Landing,
+  kept: number,
 ): Capped {
   const carried = new Set(answered.map((turn) => turn.id));
   const gone = new Set(landing.gone);
   const left = held.filter((turn) => !carried.has(turn.id) && !gone.has(turn.id));
 
-  const kept = [...answered, ...left]
+  const newest = [...answered, ...left]
     .toSorted((one, other) => other.seq - one.seq)
-    .slice(0, TURNS_KEPT);
+    .slice(0, kept);
 
-  const stays = new Set(kept.map((turn) => turn.id));
-  const lowest = Math.min(...kept.map((turn) => turn.seq));
+  const stays = new Set(newest.map((turn) => turn.id));
+  const lowest = Math.min(...newest.map((turn) => turn.seq));
 
   return {
     rows: answered.filter((turn) => stays.has(turn.id)),
@@ -276,6 +298,43 @@ function cappedOf(
     ],
     gaps: landing.gaps.filter((gap) => gap.above > lowest),
   };
+}
+
+function pageLandingOf(
+  held: readonly PooledTurn[],
+  gaps: readonly MessageGap[],
+  answered: readonly PooledTurn[],
+  before: number,
+  more: boolean,
+): Landing {
+  const carried = new Set(answered.map((turn) => turn.id));
+  const floor = more && answered.length > 0 ? Math.min(...answered.map((turn) => turn.seq)) : 0;
+
+  return {
+    gone: held.flatMap((turn) =>
+      turn.seq >= floor && turn.seq < before && !carried.has(turn.id) ? [turn.id] : [],
+    ),
+    gaps: gapsCovered(gaps, floor, before - 1),
+  };
+}
+
+function withGaps(
+  marks: TurnMarks,
+  transcript: Transcript,
+  gaps: readonly MessageGap[],
+): TurnMarks {
+  return {
+    opened: marks.opened.map((each) => {
+      if (!sameTranscript(each, transcript)) return each;
+      const { gaps: _was, ...rest } = each;
+
+      return gaps.length === 0 ? rest : { ...rest, gaps };
+    }),
+  };
+}
+
+function lowestOf(turns: readonly PooledTurn[]): number | undefined {
+  return turns.length === 0 ? undefined : Math.min(...turns.map((turn) => turn.seq));
 }
 
 function pastCursorOf(read: TurnsAnswer): string | undefined {
@@ -335,6 +394,40 @@ export function turnsPool(
     const turns = yield* Semaphore.make(1);
     const stands = yield* Semaphore.make(1);
     let stood: Stood | undefined;
+    const holds = new Map<string, Map<string, number>>();
+    const drawns = new Set<Drawn>();
+
+    const holdsOf = (transcript: Transcript) =>
+      holds.get(transcript.agentId)?.get(transcript.call) ?? 0;
+
+    const counted = (transcript: Transcript, by: number) => {
+      const calls = holds.get(transcript.agentId) ?? new Map<string, number>();
+      const count = (calls.get(transcript.call) ?? 0) + by;
+
+      if (count > 0) calls.set(transcript.call, count);
+      else calls.delete(transcript.call);
+
+      if (calls.size > 0) holds.set(transcript.agentId, calls);
+      else holds.delete(transcript.agentId);
+
+      return count;
+    };
+
+    let landings = 0;
+    const stamps = new Map<string, Map<string, number>>();
+
+    const stampOf = (transcript: Transcript) =>
+      stamps.get(transcript.agentId)?.get(transcript.call) ?? 0;
+
+    const stamped = (transcript: Transcript) => {
+      landings += 1;
+      const calls = stamps.get(transcript.agentId) ?? new Map<string, number>();
+      calls.set(transcript.call, landings);
+      stamps.set(transcript.agentId, calls);
+    };
+
+    const keptOf = (transcript: Transcript) =>
+      holdsOf(transcript) > 0 ? Number.POSITIVE_INFINITY : TURNS_KEPT;
 
     const letGo = Effect.suspend(() => {
       const was = stood;
@@ -395,6 +488,7 @@ export function turnsPool(
               kept,
               answered,
               landingOf(kept, was?.gaps ?? [], rows.window, past),
+              keptOf(transcript),
             );
 
             if (messages.length !== rows.window.length) following.behind = true;
@@ -411,6 +505,7 @@ export function turnsPool(
             );
 
             held.marks = marks;
+            stamped(transcript);
             yield* held.rows.answer(landing.rows, {
               gone: [...landing.gone, ...outGone.flat()],
               cursor: held.marks,
@@ -493,6 +588,117 @@ export function turnsPool(
         return Option.isNone(restarts) ? yield* attempt(key) : restarts.value;
       });
 
+    const capped = (transcript: Transcript) =>
+      guarded(
+        turns.withPermits(1)(
+          Effect.gen(function* () {
+            if (holdsOf(transcript) > 0) return;
+            const held = yield* standing;
+            const opened = openedOf(held.marks, transcript);
+
+            if (opened === undefined) return;
+            const kept = yield* heldOf(held.collection, transcript);
+
+            if (kept.length <= TURNS_KEPT) return;
+            const landing = cappedOf(kept, [], { gone: [], gaps: opened.gaps ?? [] }, TURNS_KEPT);
+            held.marks = withGaps(held.marks, transcript, landing.gaps);
+
+            yield* held.rows.answer([], { gone: landing.gone, cursor: held.marks });
+          }),
+        ),
+        undefined,
+      );
+
+    const beforeOf = (held: Stood, transcript: Transcript) =>
+      Effect.gen(function* () {
+        const opened = openedOf(held.marks, transcript);
+
+        if (opened === undefined) return undefined;
+        const gap = newestGap(opened.gaps ?? []);
+
+        if (gap !== undefined) return gap.above;
+
+        return lowestOf(yield* heldOf(held.collection, transcript));
+      });
+
+    const pageLanded = (
+      transcript: Transcript,
+      before: number,
+      stamp: number,
+      answer: AgentOlderAnswer,
+    ): Effect.Effect<Page> =>
+      guarded(
+        turns.withPermits(1)(
+          Effect.gen(function* () {
+            const held = yield* standing;
+
+            if (stampOf(transcript) !== stamp) return PAGE.STALE;
+
+            if ((yield* beforeOf(held, transcript)) !== before) return PAGE.STALE;
+            const opened = openedOf(held.marks, transcript);
+            const answered = pooledOf(transcript, answer.messages);
+
+            if (answered.length === 0 && answer.before !== undefined) return PAGE.FAILED;
+            const kept = yield* heldOf(held.collection, transcript);
+
+            const landing = pageLandingOf(
+              kept,
+              opened?.gaps ?? [],
+              answered,
+              before,
+              answer.before !== undefined,
+            );
+
+            held.marks = withGaps(held.marks, transcript, landing.gaps);
+            yield* held.rows.answer(answered, { gone: landing.gone, cursor: held.marks });
+
+            for (const drawn of drawns) {
+              if (sameTranscript(drawn.transcript, transcript)) drawn.paged();
+            }
+
+            return answer.before !== undefined || landing.gaps.length > 0 ? PAGE.MORE : PAGE.DONE;
+          }),
+        ),
+        PAGE.FAILED,
+      );
+
+    const olderPage = (key: TurnsKey): Effect.Effect<Asked> =>
+      Effect.gen(function* () {
+        const transcript = transcriptOf(key);
+        const stamp = stampOf(transcript);
+        const before = yield* beforeOf(yield* standing, transcript);
+
+        if (before === undefined) return { page: PAGE.DONE, before };
+        const answer = yield* dependencies.before(key, String(before));
+
+        if ("failure" in answer) {
+          if (answer.gone !== true) return { page: PAGE.FAILED, before };
+
+          return yield* Effect.as(forgetAgent(key.agentId), { page: PAGE.DONE, before });
+        }
+
+        return { page: yield* pageLanded(transcript, before, stamp, answer), before };
+      });
+
+    const olderOf = (key: TurnsKey): Effect.Effect<OlderPage> =>
+      !dependencies.on()
+        ? Effect.succeed(PAGE.DONE)
+        : Effect.gen(function* () {
+            const transcript = transcriptOf(key);
+            let asked: Asked = { page: PAGE.STALE, before: undefined };
+
+            while (asked.page === PAGE.STALE) asked = yield* olderPage(key);
+
+            yield* capped(transcript);
+
+            if (asked.page !== PAGE.MORE) return asked.page;
+            const next = yield* beforeOf(yield* standing, transcript);
+
+            return next === asked.before ? PAGE.DONE : PAGE.MORE;
+          });
+
+    const older: TurnsPool["older"] = (agentId) => olderOf({ agentId, callId: undefined });
+
     const forget = guarded(
       turns.withPermits(1)(
         Effect.gen(function* () {
@@ -513,9 +719,15 @@ export function turnsPool(
           const held = yield* standing;
           const { collection } = held;
           const transcript = { agentId, call: OWN_TRANSCRIPT };
+          const key = { agentId, callId: undefined };
+
+          yield* Effect.acquireRelease(
+            Effect.sync(() => counted(transcript, 1)),
+            () => (counted(transcript, -1) > 0 ? Effect.void : capped(transcript)),
+          );
 
           if (dependencies.on()) {
-            yield* Effect.forkScoped(restarting(attempt({ agentId, callId: undefined })));
+            yield* Effect.forkScoped(restarting(attempt(key)));
           }
 
           const query = yield* Effect.acquireRelease(
@@ -526,6 +738,8 @@ export function turnsPool(
           );
 
           const moved = yield* Deferred.make<void>();
+          const prefetches = yield* Queue.sliding<void>(1);
+          let prefetched: number | undefined;
           let read = false;
 
           const lay = () => {
@@ -537,13 +751,48 @@ export function turnsPool(
               return;
             }
 
+            const opened = openedOf(held.marks, transcript);
             answered(
               aboveGap(
                 query.toArray.map((row) => rowOf<PooledTurn, object>(row)),
-                openedOf(held.marks, transcript),
+                opened,
               ),
             );
+            const gap = newestGap(opened?.gaps ?? []);
+
+            if (gap !== undefined && gap.above > (prefetched ?? Number.NEGATIVE_INFINITY)) {
+              prefetched = gap.above;
+              Queue.offerUnsafe(prefetches, undefined);
+            }
           };
+
+          let limit = 0;
+
+          const widened = (to: number) =>
+            Effect.promise(async () => {
+              if (to <= limit) return;
+              limit = to;
+              await query.utils.setWindow({ offset: 0, limit });
+            });
+
+          const widens = yield* Queue.sliding<number>(1);
+
+          const drawing: Drawn = {
+            transcript,
+            paged: () => {
+              Queue.offerUnsafe(widens, Number.MAX_SAFE_INTEGER);
+              lay();
+            },
+          };
+
+          yield* Effect.acquireRelease(
+            Effect.sync(() => drawns.add(drawing)),
+            () => Effect.sync(() => drawns.delete(drawing)),
+          );
+          yield* Effect.forkScoped(
+            Effect.forever(Effect.andThen(Queue.take(prefetches), olderOf(key))),
+          );
+          yield* Effect.forkScoped(Effect.forever(Effect.flatMap(Queue.take(widens), widened)));
 
           yield* Effect.acquireRelease(
             Effect.sync(() => query.subscribeChanges(lay, { includeInitialState: false })),
@@ -556,18 +805,11 @@ export function turnsPool(
           yield* Effect.promise(() => query.preload());
           read = true;
           lay();
-          yield* Effect.forkScoped(
-            Effect.andThen(
-              Effect.sleep(0),
-              Effect.promise(async () => {
-                await query.utils.setWindow({ offset: 0, limit: TURNS_KEPT });
-              }),
-            ),
-          );
+          yield* Effect.forkScoped(Effect.andThen(Effect.sleep(0), widened(TURNS_KEPT)));
           yield* Deferred.await(moved);
         }),
       );
 
-    return { forgetAgent, drawn, forget };
+    return { forgetAgent, drawn, older, forget };
   });
 }

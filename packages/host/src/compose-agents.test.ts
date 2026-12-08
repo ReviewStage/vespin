@@ -3158,7 +3158,13 @@ it.effect(
     Effect.gen(function* () {
       const pool = yield* entityPool();
       const read = transcriptRead();
-      const turns = yield* turnsPool({ pool, on: () => true, seal: read.seal });
+
+      const turns = yield* turnsPool({
+        pool,
+        on: () => true,
+        seal: read.seal,
+        before: read.before,
+      });
 
       const keptTurns = Effect.gen(function* () {
         const collection = yield* pool.collection(TURN);

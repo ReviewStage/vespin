@@ -103,7 +103,7 @@ export const poolRowsFollowSchema = Schema.Union([
 
 export type PoolRowsFollow = typeof poolRowsFollowSchema.Type;
 
-export const poolRowsOlderSchema = messageKey;
+export const poolRowsOlderSchema = Schema.Union([messageKey, turnKey]);
 
 export const poolThreadKeySchema = Schema.Struct({
   agentId: Schema.NonEmptyString,
