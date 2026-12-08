@@ -72,47 +72,53 @@ function packageOf(id: string): string | undefined {
   return first.startsWith("@") ? `${first}/${second}` : first;
 }
 
-function bootGroupsOf(meta: Rollup.ManualChunkMeta): (id: string) => ReadonlySet<VendorGroup> {
-  const known = new Map<string, ReadonlySet<VendorGroup>>();
-  const walking = new Set<string>();
+function listedGroups(id: string): Set<VendorGroup> {
+  const listed = BOOT_PACKAGES.get(packageOf(id) ?? "");
 
-  const groupsOf = (id: string): ReadonlySet<VendorGroup> => {
-    const name = packageOf(id);
+  return new Set(listed === undefined ? [] : [listed]);
+}
 
-    if (name === undefined || walking.has(id)) return new Set();
+function spreadGroups(
+  meta: Rollup.ManualChunkMeta,
+  groups: ReadonlyMap<string, Set<VendorGroup>>,
+): boolean {
+  let grew = false;
 
-    const listed = BOOT_PACKAGES.get(name);
+  for (const [id, own] of groups) {
+    if (BOOT_PACKAGES.has(packageOf(id) ?? "")) continue;
 
-    if (listed !== undefined) return new Set([listed]);
+    for (const importer of meta.getModuleInfo(id)?.importers ?? []) {
+      for (const group of groups.get(importer) ?? []) {
+        grew ||= !own.has(group);
+        own.add(group);
+      }
+    }
+  }
 
-    const cached = known.get(id);
+  return grew;
+}
 
-    if (cached !== undefined) return cached;
+function bootGroupsOf(meta: Rollup.ManualChunkMeta): ReadonlyMap<string, ReadonlySet<VendorGroup>> {
+  const groups = new Map(
+    [...meta.getModuleIds()].flatMap((id) =>
+      packageOf(id) === undefined ? [] : [[id, listedGroups(id)] as const],
+    ),
+  );
 
-    walking.add(id);
+  while (spreadGroups(meta, groups));
 
-    const groups = new Set(
-      (meta.getModuleInfo(id)?.importers ?? []).flatMap((importer) => [...groupsOf(importer)]),
-    );
-
-    walking.delete(id);
-    known.set(id, groups);
-
-    return groups;
-  };
-
-  return groupsOf;
+  return groups;
 }
 
 function vendorChunkOf(): Rollup.GetManualChunk {
-  let groupsOf: ((id: string) => ReadonlySet<VendorGroup>) | undefined;
+  let groupsOf: ReadonlyMap<string, ReadonlySet<VendorGroup>> | undefined;
 
   return (id, meta) => {
     if (RUNTIME_MODULES.has(id)) return RUNTIME_CHUNK;
 
     groupsOf ??= bootGroupsOf(meta);
 
-    const groups = [...groupsOf(id)];
+    const groups = [...(groupsOf.get(id) ?? [])];
 
     if (groups.length === 0) return undefined;
 
