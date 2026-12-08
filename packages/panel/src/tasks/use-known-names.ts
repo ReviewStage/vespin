@@ -92,23 +92,42 @@ interface PlaceTitles {
 
 const NO_TITLES: PlaceTitles = { page: undefined, item: undefined };
 
+const PAGE_TITLES = new WeakMap<AppPages, ReadonlyMap<string, string>>();
+
+const ITEM_TITLES = new WeakMap<AppStateSnapshot["inbox"], ReadonlyMap<string, string>>();
+
+function pageTitlesIn(pages: AppPages): ReadonlyMap<string, string> {
+  const kept = PAGE_TITLES.get(pages);
+
+  if (kept !== undefined) return kept;
+  const titles = pageNamesOf(pages);
+  PAGE_TITLES.set(pages, titles);
+
+  return titles;
+}
+
+function itemTitlesIn(inbox: AppStateSnapshot["inbox"]): ReadonlyMap<string, string> {
+  const kept = ITEM_TITLES.get(inbox);
+
+  if (kept !== undefined) return kept;
+
+  const titles = new Map(
+    inbox.waiting.flatMap((task) => task.items).map((item) => [item.id, item.title]),
+  );
+
+  ITEM_TITLES.set(inbox, titles);
+
+  return titles;
+}
+
 function placeTitlesOf(
   state: AppStateSnapshot,
   ids: Pick<NamedIds, "pageId" | "itemId">,
 ): PlaceTitles {
   const page =
-    ids.pageId === undefined
-      ? undefined
-      : Object.values(state[LIVE_READ.PAGES])
-          .flatMap((owner) => Object.values(owner))
-          .flatMap((read) => read.rows ?? [])
-          .findLast((line) => line.id === ids.pageId)?.title;
+    ids.pageId === undefined ? undefined : pageTitlesIn(state[LIVE_READ.PAGES]).get(ids.pageId);
 
-  const item =
-    ids.itemId === undefined
-      ? undefined
-      : state.inbox.waiting.flatMap((task) => task.items).findLast((each) => each.id === ids.itemId)
-          ?.title;
+  const item = ids.itemId === undefined ? undefined : itemTitlesIn(state.inbox).get(ids.itemId);
 
   return page === undefined && item === undefined ? NO_TITLES : { page, item };
 }
