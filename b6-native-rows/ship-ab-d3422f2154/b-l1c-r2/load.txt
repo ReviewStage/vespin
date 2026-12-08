@@ -1,0 +1,22 @@
+start_utc 2026-12-08T23:32:06Z
+start_load1 3.15
+start_uptime 18:32  up 5 days,  7:42, 4 users, load averages: 3.15 3.22 3.35
+start_top
+142.7 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+ 54.9 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/diagnosticd
+ 43.1 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/installd
+ 32.7 /usr/libexec/diagnosticd
+ 24.4 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/sharingd
+ 21.5 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/linkd
+start_othersims 0 builds 0
+end_utc 2026-12-08T23:32:22Z
+end_load1 3.05
+end_uptime 18:32  up 5 days,  7:43, 4 users, load averages: 3.05 3.19 3.33
+end_top
+  7.2 /sbin/launchd
+  5.6 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/diagnosticd
+  5.1 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/Applications/News.app/PlugIns/NewsToday2.appex/NewsToday2
+  4.9 /usr/libexec/diagnosticd
+  4.1 /usr/sbin/coreaudiod
+  3.8 /usr/libexec/lsd
+end_othersims 0 builds 0

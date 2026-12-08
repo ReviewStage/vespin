@@ -1,0 +1,22 @@
+start_utc 2026-12-08T23:31:18Z
+start_load1 2.79
+start_uptime 18:31  up 5 days,  7:42, 4 users, load averages: 2.79 3.13 3.32
+start_top
+107.3 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/corespotlightd
+ 50.2 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/diagnosticd
+ 34.6 /usr/libexec/diagnosticd
+ 31.6 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/installd
+ 23.5 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/sharingd
+ 23.3 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/System/Library/CoreServices/SpringBoard.app/SpringBoard
+start_othersims 0 builds 0
+end_utc 2026-12-08T23:31:34Z
+end_load1 3.48
+end_uptime 18:31  up 5 days,  7:42, 4 users, load averages: 3.48 3.27 3.37
+end_top
+181.0 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+ 10.3 /System/Library/PrivateFrameworks/CoreSymbolication.framework/coresymbolicationd
+  7.6 /usr/libexec/spotlightknowledged.updater
+  4.7 /Applications/Vespin.app/Contents/Frameworks/Vespin Helper (Renderer).app/Contents/MacOS/Vespin Helper (Renderer)
+  3.3 /usr/sbin/coreaudiod
+  2.6 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/System/Library/PrivateFrameworks/AssistantServices.framework/assistantd
+end_othersims 0 builds 0
