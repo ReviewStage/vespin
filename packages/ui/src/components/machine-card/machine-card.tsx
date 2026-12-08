@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 import type { StatusTone } from "../../status-tone.js";
+import { Badge } from "../badge/badge.js";
 import { CARD_ELEMENT, CARD_PADDING, Card } from "../card/card.js";
 import { SKELETON_KIND, Skeleton } from "../skeleton/skeleton.js";
-import { StatusWords } from "../status-dot/status-dot.js";
 import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
 import {
   USAGE_METERS_WIDTH,
@@ -56,7 +56,7 @@ function MachineCardFrame({
         <div className="flex min-w-0 items-center gap-icon-gap">
           <span className="flex flex-none">{mark}</span>
           <span className="flex min-w-0 flex-1 break-words">{name}</span>
-          <span className="flex flex-none text-caption text-muted-foreground">{state}</span>
+          <span className="flex flex-none">{state}</span>
         </div>
         {detail}
       </div>
@@ -147,7 +147,7 @@ export function MachineCard({
           {name}
         </Text>
       }
-      state={<StatusWords tone={state.tone}>{state.words}</StatusWords>}
+      state={<Badge tone={state.tone}>{state.words}</Badge>}
       detail={
         <Text as={TEXT_ELEMENT.P} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
           {detail}

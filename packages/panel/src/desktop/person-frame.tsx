@@ -78,6 +78,7 @@ export function PersonReadingSkeleton(): React.JSX.Element {
 export function PersonSectionFrame({
   label,
   title,
+  mark,
   count,
   noun,
   tone,
@@ -88,6 +89,7 @@ export function PersonSectionFrame({
 }: {
   label?: string | undefined;
   title: ReactNode;
+  mark?: ReactNode;
   count?: number | undefined;
   noun?: Noun | undefined;
   tone?: StatusTone | undefined;
@@ -104,6 +106,7 @@ export function PersonSectionFrame({
       <GroupHeader
         heading={label === undefined ? GROUP_HEADING.NONE : GROUP_HEADING.H2}
         label={title}
+        mark={mark}
         count={
           count === undefined
             ? undefined

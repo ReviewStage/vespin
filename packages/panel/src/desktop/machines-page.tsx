@@ -1,7 +1,11 @@
+import { DEVICE_STANDING } from "@repo/features/agent-wire";
 import { DEVICE_PLATFORM_NAME } from "@repo/features/device-platform";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
+import { pullRequestAddressOf } from "@repo/features/link-grammar";
 import { isThisMac, THIS_MAC, type ThisMac } from "@repo/features/machine-name";
+import { MACHINE_STANDING_WORDS } from "@repo/features/machines-settings-words";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { agentLastMovedAt } from "@repo/features/task-agents-model";
 import { countWords, REFRESH_FAILED_WORDS, readingWords, TERM } from "@repo/features/words";
 import type { WorkspaceMachine } from "@repo/features/workspace-wire";
 import { SETTINGS_VIEW } from "@repo/settings/settings-views";
@@ -12,17 +16,22 @@ import {
   EmptyState,
   ERROR_STATE_PLACEMENT,
   ErrorState,
-  LIST_DENSITY,
-  LIST_INSET,
-  List,
-  ListRow,
   MachineCard,
   MachineCardGrid,
   MachineCardGridSkeleton,
   PAGE_FRAME,
   STATUS_TONE,
+  TaskRowSkeleton,
+  TaskRows,
   Toolbar,
 } from "@repo/ui";
+import { personActor } from "@repo/ui/actor-model";
+import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { changesTab } from "@repo/ui/tab-strip-model";
+import { useQueryClient } from "@tanstack/react-query";
+import { useMemo } from "react";
+import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
+import { useCoarsePointer } from "../coarse-pointer.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { unreadShown } from "../failure-report.js";
 import { MACHINES_WORDS } from "../history-titles.js";
@@ -30,9 +39,18 @@ import { useThisMac } from "../machine-name.js";
 import { useWorkspaceDirectory } from "../member-directory.js";
 import { useOpenSettings } from "../open-settings.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
-import { DeviceGlyph } from "../tasks/runs-on.js";
+import {
+  useAgentsPending,
+  useTaskListCollections,
+  useTaskListRow,
+} from "../task-list-collections.js";
+import { AgentCard, listedRowSubject } from "../tasks/agent-ref.js";
+import { DeviceStandingGlyph } from "../tasks/runs-on.js";
+import { useListedPullRequest } from "../tasks/use-agent-pull-request.js";
+import { type AgentsControl, placeAgents, readAgentById } from "../tasks/use-agents.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useWorkspaceMachines } from "../tasks/workspace-machines.js";
+import { AGENT_ROW_CELLS, AgentListRow } from "./agent-list-row.js";
 import { PersonSectionFrame } from "./person-frame.js";
 import { PhoneHead } from "./phone-head.js";
 
@@ -41,8 +59,6 @@ const MACHINES_PAGE_WORDS = {
   TEAMMATE: "A teammate",
   RUNNING: "Running",
   NONE_RUNNING: "None",
-  ONLINE: "Online",
-  OFFLINE: "Offline",
   RUNNING_LIST: "Running agents",
   UNREAD: "The workspace's machines couldn't be read.",
   EMPTY: "No machines are connected to this workspace yet.",
@@ -53,8 +69,15 @@ const SKELETON_CARDS = 3;
 
 const NOTHING = (): void => undefined;
 
+const AGENT_ROW_SKELETON_WIDTH = "60%";
+
+type RunningAgent = NonNullable<WorkspaceMachine["running"]>[number];
+
+const NO_RUNNING: readonly RunningAgent[] = [];
+
 interface MachineGroup {
   readonly userId: string;
+  readonly name: string;
   readonly title: string;
   readonly machines: readonly WorkspaceMachine[];
 }
@@ -76,6 +99,7 @@ function machineGroups(
 
   const groups = owners.map((userId) => ({
     userId,
+    name: nameOf(userId),
     title: userId === readerId ? MACHINES_PAGE_WORDS.YOURS : nameOf(userId),
     machines: machines.filter((machine) => machine.userId === userId),
   }));
@@ -96,43 +120,107 @@ function machineDetail(machine: WorkspaceMachine, thisMac: ThisMac): string {
   return isThisMac(listed, thisMac) ? `${THIS_MAC} · ${platform}` : platform;
 }
 
+function openPullRequest(tasks: TasksControl, taskId: string, url: string | undefined): void {
+  const address = url === undefined ? undefined : pullRequestAddressOf(url);
+
+  if (address !== undefined) tasks.onShowPanelTab(taskId, changesTab(address));
+}
+
+function showAgent(tasks: TasksControl, agent: RunningAgent): void {
+  const { taskId } = agent;
+
+  if (taskId === null) {
+    tasks.placeLeave.arrive(() => tasks.agentView.onOpen(agent.id), NOTHING);
+
+    return;
+  }
+
+  tasks.onShowAgent(taskId, agent.id);
+}
+
+function MachineAgentRowSkeleton(): React.JSX.Element {
+  return <TaskRowSkeleton cells={AGENT_ROW_CELLS} name={AGENT_ROW_SKELETON_WIDTH} content={{}} />;
+}
+
+function MachineAgentRow({
+  running,
+  tasks,
+  agents,
+  more,
+  pending,
+}: {
+  running: RunningAgent;
+  tasks: TasksControl;
+  agents: AgentsControl;
+  more: boolean;
+  pending: boolean;
+}): React.JSX.Element | null {
+  const agent = useTaskListRow(useTaskListCollections().agents, running.id);
+  const pullRequest = useListedPullRequest(running.id);
+
+  if (agent === undefined) return pending ? <MachineAgentRowSkeleton /> : null;
+
+  const at = agentLastMovedAt(agent);
+  const pullRequests = new Map(pullRequest === undefined ? [] : [[agent.id, pullRequest]]);
+  const { taskId } = running;
+
+  const subject = listedRowSubject(agent, at, {
+    models: agents.models,
+    me: tasks.me,
+    pullRequests,
+  });
+
+  return (
+    <AgentListRow
+      agent={agent}
+      agents={agents}
+      shown={tasks.shown}
+      subject={subject}
+      at={at}
+      card={<AgentCard subject={subject} models={agents.models} />}
+      pullRequest={pullRequest}
+      chosen={undefined}
+      more={more}
+      runsOn={false}
+      onPress={() => showAgent(tasks, running)}
+      onOpenPullRequest={() => {
+        if (taskId !== null) openPullRequest(tasks, taskId, pullRequest?.url);
+      }}
+    />
+  );
+}
+
 function RunningAgents({
   machine,
   tasks,
+  agents,
 }: {
   machine: WorkspaceMachine;
   tasks: TasksControl;
+  agents: AgentsControl;
 }): React.JSX.Element | null {
-  const running = machine.running ?? [];
+  const running = machine.running ?? NO_RUNNING;
+  const ids = useMemo(() => running.map((agent) => agent.id), [running]);
+  const pending = useAgentsPending(ids);
+  const more = !useCoarsePointer();
 
   if (running.length === 0) return null;
 
   return (
-    <List
-      label={MACHINES_PAGE_WORDS.RUNNING_LIST}
-      inset={LIST_INSET.ROW}
-      density={LIST_DENSITY.COMPACT}
-    >
-      {running.map((agent) => (
-        <ListRow
-          key={agent.id}
-          leading={<EntityGlyph kind={ENTITY_KIND.AGENT} />}
-          title={agent.name}
-          titleReplayMasked
-          onPress={() => {
-            const { taskId } = agent;
-
-            if (taskId === null) {
-              tasks.placeLeave.arrive(() => tasks.agentView.onOpen(agent.id), NOTHING);
-
-              return;
-            }
-
-            tasks.onShowAgent(taskId, agent.id);
-          }}
-        />
-      ))}
-    </List>
+    <ReplayMask>
+      <TaskRows label={MACHINES_PAGE_WORDS.RUNNING_LIST} cells={AGENT_ROW_CELLS} more={more}>
+        {running.map((agent) => (
+          <MachineAgentRow
+            key={agent.id}
+            running={agent}
+            tasks={tasks}
+            agents={agents}
+            more={more}
+            pending={pending}
+          />
+        ))}
+      </TaskRows>
+    </ReplayMask>
   );
 }
 
@@ -140,29 +228,31 @@ function MachineEntry({
   machine,
   thisMac,
   tasks,
+  agents,
 }: {
   machine: WorkspaceMachine;
   thisMac: ThisMac;
   tasks: TasksControl;
+  agents: AgentsControl;
 }): React.JSX.Element {
   const count = machine.runningCount ?? machine.running?.length ?? 0;
+  const standing = machine.online ? DEVICE_STANDING.ONLINE : DEVICE_STANDING.OFFLINE;
 
   return (
     <MachineCard
-      mark={<DeviceGlyph device={machine} />}
+      mark={<DeviceStandingGlyph device={machine} standing={standing} hinted={false} />}
       name={machine.name}
-      state={
-        machine.online
-          ? { tone: STATUS_TONE.COMPLETE, words: MACHINES_PAGE_WORDS.ONLINE }
-          : { tone: STATUS_TONE.NEUTRAL, words: MACHINES_PAGE_WORDS.OFFLINE }
-      }
+      state={{
+        tone: machine.online ? STATUS_TONE.COMPLETE : STATUS_TONE.NEUTRAL,
+        words: MACHINE_STANDING_WORDS[standing],
+      }}
       detail={machineDetail(machine, thisMac)}
       section={{
         title: MACHINES_PAGE_WORDS.RUNNING,
         count: count === 0 ? MACHINES_PAGE_WORDS.NONE_RUNNING : countWords(count, TERM.AGENT),
       }}
     >
-      <RunningAgents machine={machine} tasks={tasks} />
+      <RunningAgents machine={machine} tasks={tasks} agents={agents} />
     </MachineCard>
   );
 }
@@ -200,6 +290,13 @@ export function MachinesPage({
   const directory = useWorkspaceDirectory(tasks.workspace);
   const thisMac = useThisMac();
   const openSettings = useOpenSettings();
+  const queryClient = useQueryClient();
+
+  const agents: AgentsControl = {
+    ...placeAgents(tasks.agents),
+    readAgent: (agentId: string) => readAgentById(queryClient, agentId),
+  };
+
   const readerId = directory.readerId ?? tasks.me;
 
   const nameOf = (userId: string) =>
@@ -250,12 +347,26 @@ export function MachinesPage({
           key={group.userId}
           label={group.title}
           title={group.title}
+          mark={
+            <ReplayMask>
+              <ActorMark
+                actor={personActor(group, directory.members, readerId, directory.former)}
+                size={ACTOR_SIZE.MARK}
+              />
+            </ReplayMask>
+          }
           count={group.machines.length}
           noun={TERM.MACHINE}
         >
           <MachineCardGrid label={group.title}>
             {group.machines.map((machine) => (
-              <MachineEntry key={machine.id} machine={machine} thisMac={thisMac} tasks={tasks} />
+              <MachineEntry
+                key={machine.id}
+                machine={machine}
+                thisMac={thisMac}
+                tasks={tasks}
+                agents={agents}
+              />
             ))}
           </MachineCardGrid>
         </PersonSectionFrame>
