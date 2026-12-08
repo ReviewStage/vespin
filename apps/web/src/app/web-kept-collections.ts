@@ -25,6 +25,8 @@ const WORDS_FILE = "words.sqlite";
 
 const OPEN_TIMEOUT = Duration.seconds(10);
 
+const PROBE_TIMEOUT = Duration.seconds(1);
+
 const KEPT_ACCOUNT_KEY = "app.kept.account";
 
 const EARLY_CLOSE_WAIT = Duration.sum(OPEN_TIMEOUT, Duration.seconds(5));
@@ -179,7 +181,7 @@ export function earlyDisk<Raw extends Closable>(
   };
 }
 
-function opfsDisk(
+export function opfsDisk(
   memory: AccountMemory,
   free: (accountId: string) => Promise<boolean>,
 ): CollectionsDisk {
@@ -200,12 +202,21 @@ export async function usableOpfsDisk(
   memory: AccountMemory,
   free: (accountId: string) => Promise<boolean>,
 ): Promise<CollectionsDisk | undefined> {
-  const usable = await Promise.resolve()
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const probed = Promise.resolve()
     .then(() => storage?.getDirectory())
     .then(
       () => storage !== undefined,
       () => false,
     );
+
+  const usable = await Promise.race([
+    probed,
+    new Promise<boolean>((settle) => {
+      timer = setTimeout(() => settle(false), Duration.toMillis(PROBE_TIMEOUT));
+    }),
+  ]).finally(() => clearTimeout(timer));
 
   return usable ? opfsDisk(memory, free) : undefined;
 }
