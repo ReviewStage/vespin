@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { zstdDecompressSync } from "node:zlib";
 import type { HostedDeviceAgentClient } from "@repo/features";
 import type { DeviceArch } from "@repo/features/device-agent-wire";
@@ -38,6 +39,7 @@ import { Reporter } from "./effect/seams.js";
 import {
   SMOLVM_MACHINE_STATE,
   SMOLVM_STREAM,
+  type SmolvmCredentialBinding,
   type SmolvmExec,
   type SmolvmExecAsk,
   type SmolvmExecSession,
@@ -52,6 +54,8 @@ import {
   smolvmFileWrite,
   smolvmMachine,
   smolvmMachines,
+  smolvmSetCredentialBindings,
+  smolvmSetCredentialValues,
   smolvmStart,
   smolvmStop,
 } from "./node/smolvm-client.js";
@@ -87,6 +91,10 @@ const MAKE_USER = [
   'if [ "$#" -gt 0 ]; then runuser -u "$user" -- mkdir -p -- "$@"; fi',
   'chmod 700 "$home"',
 ].join("\n");
+
+const CREDENTIAL_BINDING_PREFIX = "vespin-";
+
+const CREDENTIAL_BINDING_HASH_CHARS = 32;
 
 const REASON = {
   UNANSWERED: "smolvm did not answer",
@@ -125,6 +133,7 @@ type VmRequest = RequestOf<
   | typeof SANDBOX_REQUEST_KIND.STOP
   | typeof SANDBOX_REQUEST_KIND.GET
   | typeof SANDBOX_REQUEST_KIND.DELETE
+  | typeof SANDBOX_REQUEST_KIND.SET_CREDENTIALS
 >;
 
 type CommandRequest = RequestOf<
@@ -145,6 +154,7 @@ const VM_KIND_LIST: readonly VmRequest["kind"][] = [
   SANDBOX_REQUEST_KIND.STOP,
   SANDBOX_REQUEST_KIND.GET,
   SANDBOX_REQUEST_KIND.DELETE,
+  SANDBOX_REQUEST_KIND.SET_CREDENTIALS,
 ];
 
 const COMMAND_KIND_LIST: readonly CommandRequest["kind"][] = [
@@ -188,6 +198,25 @@ interface CommandFollowing {
   readonly followed: (name: string, commandId: string) => Effect.Effect<FollowedCommand>;
   readonly forgotten: (name: string) => Effect.Effect<void>;
 }
+
+type CredentialsRequest = RequestOf<typeof SANDBOX_REQUEST_KIND.SET_CREDENTIALS>;
+
+interface CredentialTarget {
+  readonly host: string;
+  readonly header: string;
+}
+
+const smolvmBindingName = (target: CredentialTarget) =>
+  `${CREDENTIAL_BINDING_PREFIX}${createHash("sha256")
+    .update(JSON.stringify([target.host.toLowerCase(), target.header.toLowerCase()]))
+    .digest("hex")
+    .slice(0, CREDENTIAL_BINDING_HASH_CHARS)}`;
+
+const smolvmBinding = (target: CredentialTarget): SmolvmCredentialBinding => ({
+  name: smolvmBindingName(target),
+  allowed_hosts: [target.host.toLowerCase()],
+  set_header: target.header.toLowerCase(),
+});
 
 const failed = (reason: string): SandboxStepOutcome => ({
   outcome: SANDBOX_OUTCOME.FAILED,
@@ -516,6 +545,31 @@ const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing
         : Effect.succeed(machine),
     );
 
+  const credentialsSet = Effect.fnUntraced(function* (
+    name: string,
+    args: CredentialsRequest["args"],
+  ) {
+    const taken = yield* smolvmSetCredentialBindings(
+      socket,
+      name,
+      args.bindings.map(smolvmBinding),
+    );
+
+    if (taken.atNextStart || (taken.deferred ?? []).length > 0) {
+      yield* smolvmStop(socket, name);
+      yield* following.forgotten(name);
+      yield* smolvmStart(socket, name);
+    }
+
+    yield* smolvmSetCredentialValues(
+      socket,
+      name,
+      Object.fromEntries(
+        args.bindings.map((binding) => [smolvmBindingName(binding), binding.value]),
+      ),
+    );
+  });
+
   const answered = (name: string, request: VmRequest) => {
     switch (request.kind) {
       case SANDBOX_REQUEST_KIND.CREATE: {
@@ -529,6 +583,7 @@ const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing
           cpus: args.vcpus,
           memoryMb: args.memoryMib,
           network: true,
+          credentials: (args.credentialBindings ?? []).map(smolvmBinding),
         }).pipe(
           Effect.andThen(
             smolvmStart(socket, name).pipe(
@@ -588,6 +643,11 @@ const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing
         return Effect.as(Effect.andThen(smolvmDelete(socket, name), following.forgotten(name)), {
           outcome: SANDBOX_OUTCOME.DONE,
           answer: { kind: SANDBOX_REQUEST_KIND.DELETE },
+        } satisfies SandboxStepOutcome);
+      case SANDBOX_REQUEST_KIND.SET_CREDENTIALS:
+        return Effect.as(credentialsSet(name, request.args), {
+          outcome: SANDBOX_OUTCOME.DONE,
+          answer: { kind: SANDBOX_REQUEST_KIND.SET_CREDENTIALS },
         } satisfies SandboxStepOutcome);
     }
   };
