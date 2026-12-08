@@ -1,3 +1,4 @@
+import { PRODUCT_KEPT_OPENED } from "@repo/features/analytics";
 import {
   KEPT_KINDS,
   type KeptCollectionsDatabase,
@@ -8,7 +9,9 @@ import { keptFilesProtected } from "./file-protection.js";
 
 const FILE = "/state/accounts/account-1/kept.sqlite";
 
-it("protects each kept store's files before its open is asked and again once it opened", async () => {
+const PLACE = `protected /state/accounts/account-1 ${FILE} ${FILE}-wal ${FILE}-shm`;
+
+function protectedDriver(collectionsOpen: () => Promise<KeptCollectionsDatabase>) {
   const steps: string[] = [];
 
   const driver = keptFilesProtected(
@@ -19,10 +22,9 @@ it("protects each kept store's files before its open is asked and again once it 
       collections: {
         kept: KEPT_KINDS.EVERY,
         open: async () => {
-          steps.push("collections opened");
+          steps.push("collections opening");
 
-          // SAFETY: the wrapper hands the opened database back untouched, so no method of it is read.
-          return {} as KeptCollectionsDatabase;
+          return collectionsOpen();
         },
       },
       words: async () => {
@@ -37,11 +39,39 @@ it("protects each kept store's files before its open is asked and again once it 
 
       return paths.length;
     },
+    (file, opened) => steps.push(`told ${file} ${opened}`),
   );
+
+  return { driver, steps };
+}
+
+it("protects each kept store's files before its open is asked and again once it opened", async () => {
+  // SAFETY: the wrapper hands the opened database back untouched, so no method of it is read.
+  const { driver, steps } = protectedDriver(async () => ({}) as KeptCollectionsDatabase);
 
   await driver.collections?.open(FILE);
   await driver.words?.(FILE);
 
-  const place = `protected /state/accounts/account-1 ${FILE} ${FILE}-wal ${FILE}-shm`;
-  expect(steps).toEqual([place, "collections opened", place, place, "words opened", place]);
+  expect(steps).toEqual([
+    PLACE,
+    "collections opening",
+    PLACE,
+    `told ${FILE} ${PRODUCT_KEPT_OPENED.OPENED}`,
+    PLACE,
+    "words opened",
+    PLACE,
+  ]);
+});
+
+it("tells a kept collections open that failed as failed, and still fails it", async () => {
+  const refused = new Error("unable to open database file");
+
+  const { driver, steps } = protectedDriver(() => Promise.reject(refused));
+
+  await expect(driver.collections?.open(FILE)).rejects.toBe(refused);
+  expect(steps).toEqual([
+    PLACE,
+    "collections opening",
+    `told ${FILE} ${PRODUCT_KEPT_OPENED.FAILED}`,
+  ]);
 });

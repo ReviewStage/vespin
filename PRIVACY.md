@@ -338,8 +338,12 @@ them (nearly the slowest, and the slowest), and each time a row's menu
 opens, how long it took from your finger landing, each rounded down to a
 step (under 4 thousandths of a second, then steps from 4 thousandths up to
 10 seconds or more), and the app's build number, never what you tapped,
-what you typed, or which row it was. They go through the Service, as the Mac
-app's do, and the app holds no PostHog key of its own.
+what you typed, or which row it was, and, once when the app starts in the
+background (for a notification) and opens the lists it keeps on the phone,
+the protection the phone reports for that file, whether the phone was
+unlocked enough to read protected files, and whether the file opened, never
+where the file is, its name, or your account. They go through the Service,
+as the Mac app's do, and the app holds no PostHog key of its own.
 
 The Mac app and the web app also count each file Vespin refuses to attach
 because it is too large: what kind of file it was (an image, a PDF, a text

@@ -1,8 +1,11 @@
+import { PRODUCT_KEPT_OPENED, type ProductKeptOpened } from "@repo/features/analytics";
 import type { LocalDatabaseDriverSeam } from "@repo/host/local-database";
 
 const SIDECARS = ["", "-wal", "-shm"] as const;
 
 type ProtectUntilFirstUnlock = (paths: readonly string[]) => number;
+
+type KeptOpenTold = (file: string, opened: ProductKeptOpened) => void;
 
 function placeOf(file: string): readonly string[] {
   const folder = file.slice(0, file.lastIndexOf("/"));
@@ -13,6 +16,7 @@ function placeOf(file: string): readonly string[] {
 export function keptFilesProtected(
   driver: LocalDatabaseDriverSeam,
   protect: ProtectUntilFirstUnlock,
+  told: KeptOpenTold,
 ): LocalDatabaseDriverSeam {
   const opened = async <Opened>(file: string, opening: () => Promise<Opened>) => {
     protect(placeOf(file));
@@ -20,6 +24,18 @@ export function keptFilesProtected(
     protect(placeOf(file));
 
     return database;
+  };
+
+  const keptOpened = async <Opened>(file: string, opening: () => Promise<Opened>) => {
+    try {
+      const database = await opened(file, opening);
+      told(file, PRODUCT_KEPT_OPENED.OPENED);
+
+      return database;
+    } catch (cause) {
+      told(file, PRODUCT_KEPT_OPENED.FAILED);
+      throw cause;
+    }
   };
 
   const { collections, words } = driver;
@@ -31,7 +47,7 @@ export function keptFilesProtected(
       : {
           collections: {
             ...collections,
-            open: (file) => opened(file, () => collections.open(file)),
+            open: (file) => keptOpened(file, () => collections.open(file)),
           },
         }),
     ...(words === undefined ? undefined : { words: (file) => opened(file, () => words(file)) }),

@@ -1,6 +1,7 @@
 import ExpoModulesCore
 import Foundation
 import OSLog
+import UIKit
 
 private let untilFirstUnlock: [FileAttributeKey: Any] = [
   .protectionKey: FileProtectionType.completeUntilFirstUserAuthentication,
@@ -47,5 +48,12 @@ public final class FileProtectionModule: Module {
 
       return protected
     }
+
+    AsyncFunction("keptFileState") { (path: String) -> [String: Any] in
+      [
+        "protection": protectionOf(FileManager.default, path),
+        "protectedDataAvailable": UIApplication.shared.isProtectedDataAvailable,
+      ]
+    }.runOnQueue(.main)
   }
 }

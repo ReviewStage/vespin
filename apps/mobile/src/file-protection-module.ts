@@ -1,8 +1,19 @@
 import { type NativeModule, requireNativeModule } from "expo";
 
-declare class FileProtectionModule extends NativeModule {
-  protectUntilFirstUnlock(paths: readonly string[]): number;
+interface KeptFileState {
+  readonly protection: string;
+  readonly protectedDataAvailable: boolean;
 }
 
+declare class FileProtectionModule extends NativeModule {
+  protectUntilFirstUnlock(paths: readonly string[]): number;
+  keptFileState(path: string): Promise<KeptFileState>;
+}
+
+const fileProtection = () => requireNativeModule<FileProtectionModule>("FileProtection");
+
 export const protectUntilFirstUnlock = (paths: readonly string[]): number =>
-  requireNativeModule<FileProtectionModule>("FileProtection").protectUntilFirstUnlock(paths);
+  fileProtection().protectUntilFirstUnlock(paths);
+
+export const keptFileState = (path: string): Promise<KeptFileState> =>
+  fileProtection().keptFileState(path);

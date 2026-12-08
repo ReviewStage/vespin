@@ -49,6 +49,7 @@ export const PRODUCT_EVENT = {
   TAP_LAG: "tap:lag",
   KEY_LAG: "key:lag",
   MENU_SHOWN: "menu:shown",
+  KEPT_OPEN: "kept:open",
 } as const;
 
 export type ProductEventName = (typeof PRODUCT_EVENT)[keyof typeof PRODUCT_EVENT];
@@ -75,6 +76,7 @@ export const PRODUCT_SURFACE_EVENT = {
   TAP_LAG: PRODUCT_EVENT.TAP_LAG,
   KEY_LAG: PRODUCT_EVENT.KEY_LAG,
   MENU_SHOWN: PRODUCT_EVENT.MENU_SHOWN,
+  KEPT_OPEN: PRODUCT_EVENT.KEPT_OPEN,
 } as const;
 
 export type ProductSurfaceEventName =
@@ -190,6 +192,9 @@ export const PRODUCT_EVENT_PROPERTY = {
   KEYS: "keys",
   KEY_SURFACE: "key_surface",
   MENU_MS: "menu_ms",
+  FILE_PROTECTION: "file_protection",
+  PROTECTED_DATA: "protected_data",
+  KEPT_OPENED: "kept_opened",
 } as const;
 
 type ProductEventProperty = (typeof PRODUCT_EVENT_PROPERTY)[keyof typeof PRODUCT_EVENT_PROPERTY];
@@ -467,6 +472,31 @@ export const PRODUCT_KEPT_STORE = {
 } as const;
 
 export type ProductKeptStore = (typeof PRODUCT_KEPT_STORE)[keyof typeof PRODUCT_KEPT_STORE];
+
+export const PRODUCT_FILE_PROTECTION = {
+  UNTIL_FIRST_UNLOCK: "until_first_unlock",
+  COMPLETE: "complete",
+  COMPLETE_UNLESS_OPEN: "complete_unless_open",
+  NONE: "none",
+} as const;
+
+export type ProductFileProtection =
+  (typeof PRODUCT_FILE_PROTECTION)[keyof typeof PRODUCT_FILE_PROTECTION];
+
+export const PRODUCT_PROTECTED_DATA = {
+  AVAILABLE: "available",
+  UNAVAILABLE: "unavailable",
+} as const;
+
+export type ProductProtectedData =
+  (typeof PRODUCT_PROTECTED_DATA)[keyof typeof PRODUCT_PROTECTED_DATA];
+
+export const PRODUCT_KEPT_OPENED = {
+  OPENED: "opened",
+  FAILED: "failed",
+} as const;
+
+export type ProductKeptOpened = (typeof PRODUCT_KEPT_OPENED)[keyof typeof PRODUCT_KEPT_OPENED];
 
 export const PRODUCT_LANDING = {
   CHIEF: "chief",
@@ -984,6 +1014,9 @@ interface ProductEventPropertyValue {
   [PRODUCT_EVENT_PROPERTY.KEYS]: ProductLoadCount;
   [PRODUCT_EVENT_PROPERTY.KEY_SURFACE]: ProductKeySurface;
   [PRODUCT_EVENT_PROPERTY.MENU_MS]: ProductLagMilliseconds;
+  [PRODUCT_EVENT_PROPERTY.FILE_PROTECTION]: ProductFileProtection;
+  [PRODUCT_EVENT_PROPERTY.PROTECTED_DATA]: ProductProtectedData;
+  [PRODUCT_EVENT_PROPERTY.KEPT_OPENED]: ProductKeptOpened;
 }
 
 type EnumeratedProductEventProperty = Exclude<
@@ -1090,6 +1123,9 @@ const PRODUCT_EVENT_PROPERTY_VALUES = {
   [PRODUCT_EVENT_PROPERTY.HEADING_FROM]: Object.values(PRODUCT_HEADING_FROM),
   [PRODUCT_EVENT_PROPERTY.OPENED_FROM]: Object.values(PRODUCT_OPENED_FROM),
   [PRODUCT_EVENT_PROPERTY.KEY_SURFACE]: Object.values(PRODUCT_KEY_SURFACE),
+  [PRODUCT_EVENT_PROPERTY.FILE_PROTECTION]: Object.values(PRODUCT_FILE_PROTECTION),
+  [PRODUCT_EVENT_PROPERTY.PROTECTED_DATA]: Object.values(PRODUCT_PROTECTED_DATA),
+  [PRODUCT_EVENT_PROPERTY.KEPT_OPENED]: Object.values(PRODUCT_KEPT_OPENED),
 } as const satisfies Record<EnumeratedProductEventProperty, readonly string[]>;
 
 const PRODUCT_EVENT_PROPERTIES = {
@@ -1191,6 +1227,11 @@ const PRODUCT_EVENT_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.LONGEST_LAG_MS,
   ],
   [PRODUCT_EVENT.MENU_SHOWN]: [PRODUCT_EVENT_PROPERTY.MENU_MS],
+  [PRODUCT_EVENT.KEPT_OPEN]: [
+    PRODUCT_EVENT_PROPERTY.FILE_PROTECTION,
+    PRODUCT_EVENT_PROPERTY.PROTECTED_DATA,
+    PRODUCT_EVENT_PROPERTY.KEPT_OPENED,
+  ],
 } as const satisfies { [Name in ProductEventName]: readonly ProductEventProperty[] };
 
 const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
