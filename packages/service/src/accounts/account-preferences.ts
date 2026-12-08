@@ -10,7 +10,7 @@ import type { accountPreferencesWriteSchema } from "@repo/features/account-wire"
 import { contextWindowSchema } from "@repo/features/agent-wire";
 import { CHAPTERS_MODEL_DEFAULT, isChaptersModel } from "@repo/features/chapters-model-choice";
 import type { ModelChoice } from "@repo/features/models-wire";
-import { AGENT_DEFAULT_CHOICE } from "@repo/features/models-wire";
+import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { failureKind } from "@repo/runtime/effect";
 import {
   accountPreferencesFromWire,
@@ -122,7 +122,9 @@ const acceptedAgentChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const row = yield* hostedStoreOrUnavailable(seams.readPreferences(userId));
 
-  const cursorModels = yield* (yield* CursorModelCatalog).forAccount(userId);
+  const cursorPicked = providerModelOf(read.success.model)?.provider === MODEL_PROVIDER.CURSOR;
+
+  const cursorModels = cursorPicked ? yield* (yield* CursorModelCatalog).forAccount(userId) : [];
 
   const offered = withGeminiModels(
     withCursorModels(offeredToAccount(catalog, fastOffer), cursorModels),
