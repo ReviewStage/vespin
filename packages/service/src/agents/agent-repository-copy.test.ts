@@ -116,6 +116,12 @@ it.layer(getTestDB())("an agent's background repository copy", (it) => {
         assert.ok(written?.ask.args.every((arg) => !arg.includes("Authorization")));
         const detached = sandbox.state.commands.find((each) => each.detached);
         assert.equal(detached?.ask.env?.GIT_CONFIG_VALUE_0, credentials);
+        assert.ok(detached !== undefined && "user" in detached.ask);
+        assert.equal(detached.ask.user, "agent");
+        assert.equal(
+          sandbox.state.sent.some((line) => line.includes("Authorization")),
+          false,
+        );
 
         const polled = yield* agentCopyPolled(started).pipe(Effect.provide(services));
         yield* agentCopyEnded(polled).pipe(Effect.provide(services));
