@@ -52,16 +52,16 @@ const LATER_ROW: RowKind<LaterLiveRow, FieldChange<LaterLiveRow>> = {
   },
 };
 
-const LATER_LANDED: WriteDeclaration<
-  LaterLiveRow,
-  FieldChange<LaterLiveRow>,
-  LaterLiveRow,
-  void
-> = {
+interface LaterLanded {
+  readonly item: LaterLiveRow;
+  readonly txid?: string | undefined;
+}
+
+const LATER_LANDED: WriteDeclaration<LaterLiveRow, FieldChange<LaterLiveRow>, LaterLanded, void> = {
   kind: LATER_ROW,
-  keys: (row) => [row.id],
-  change: (row) => ({ made: row }),
-  send: () => Effect.succeed({ answer: undefined, txid: undefined }),
+  keys: (landed) => [landed.item.id],
+  change: (landed) => ({ made: landed.item }),
+  send: (landed) => Effect.succeed({ answer: undefined, txid: landed.txid }),
 };
 
 function answered<Answer extends object & { readonly txid?: string | undefined }>(answer: Answer) {
@@ -129,7 +129,7 @@ export function laterPut(
         > =>
           "failure" in answer
             ? Effect.succeed({ refused: answer })
-            : Effect.as(pool.write(LATER_LANDED, answer.item), { answer, txid: undefined }),
+            : Effect.as(pool.write(LATER_LANDED, answer), { answer, txid: undefined }),
       ),
   };
 }

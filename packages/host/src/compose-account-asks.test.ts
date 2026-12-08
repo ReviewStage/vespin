@@ -402,3 +402,62 @@ it.effect(
       assert.deepEqual(removed, [], "gone before the service answers");
     }),
 );
+
+it.effect("a Later item put answered late never draws over a newer row the follow heard", () =>
+  Effect.gen(function* () {
+    const { acts, client, live, later } = yield* subject();
+
+    const item: LaterRow = {
+      id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+      subject: {
+        kind: LATER_SUBJECT.MESSAGE,
+        messageId: "7b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e",
+        agentId: "agent-1",
+        chatId: "chat-1",
+        threadRoot: null,
+        itemId: null,
+        taskId: null,
+        title: "Release",
+        authorUserId: null,
+        authorName: "Release",
+        preview: "Ship it?",
+        sentAt: NOW,
+      },
+      savedAt: NOW,
+      remindAt: null,
+      completedAt: null,
+    };
+
+    live.later.set({ items: [] });
+    yield* acts.LATER_FOLLOW.hold(undefined);
+    yield* settled;
+    const putAnswered = yield* Deferred.make<void>();
+
+    vi.spyOn(client, "putLater").mockImplementation(() =>
+      Effect.as(Deferred.await(putAnswered), { item, txid: "1" }),
+    );
+
+    const putting = yield* Effect.forkChild(
+      acts.LATER_PUT({
+        subject: { kind: LATER_SUBJECT.MESSAGE, agentId: "agent-1", chatId: "chat-1" },
+        remindAt: null,
+      }),
+    );
+
+    yield* settled;
+    live.later.set({ items: [{ ...item, completedAt: NOW }] }, ["1", "2"]);
+    yield* settled;
+    yield* Deferred.succeed(putAnswered, undefined);
+    yield* Fiber.join(putting);
+    yield* settled;
+    const told = later().at(-1);
+    assert.ok(isRecord(told));
+    const held = told["user-dana"];
+    assert.ok(isRecord(held) && Array.isArray(held.rows));
+
+    assert.deepEqual(
+      held.rows.map((row) => (isRecord(row) ? [row.id, row.completedAt] : row)),
+      [[item.id, NOW]],
+    );
+  }),
+);
