@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
+import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
 import { addSound } from "@repo/database/models/account-sounds";
 import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { beginAgentBoot } from "@repo/database/models/agent-boot-store";
@@ -71,6 +72,7 @@ import {
 } from "@repo/database/models/workspace-sandbox-script-store";
 import { setWorkspaceSandboxVcpus } from "@repo/database/models/workspace-sandbox-size-store";
 import { ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
+import { storeWriter } from "@repo/database/models/writer";
 import { accountViewChoice } from "@repo/database/schemas";
 import { agentDelegationTable, agentTable } from "@repo/database/schemas/agent";
 import { agentBrowserTab } from "@repo/database/schemas/agent-browser-tab";
@@ -227,7 +229,7 @@ import {
 import { WORKSPACE_SANDBOX_MOVED_READ } from "@repo/features/workspace-sandbox-moved-live";
 import { REPOSITORY_SCRIPT_KIND } from "@repo/features/workspace-sandbox-setup-wire";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
-import { TURN_ORIGIN, TURN_STATUS, type WireBoundaryInput } from "@repo/wire";
+import { SANDBOX_PROVIDER, TURN_ORIGIN, TURN_STATUS, type WireBoundaryInput } from "@repo/wire";
 import { and, eq, sql } from "drizzle-orm";
 import {
   Clock,
@@ -245,6 +247,8 @@ import {
 import { SqlClient } from "effect/sql";
 import { SqlError, UnknownError } from "effect/sql/SqlError";
 import { TestClock } from "effect/testing";
+import { hostAwayDetail } from "../agents/coder-host/status.js";
+import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
@@ -1265,6 +1269,71 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
         const idle = Option.getOrThrow(blank).agent;
         const idleWorker = askTranscript({ ...asked, agentId: idle.id, call: "call-7" });
         assert.deepEqual(yield* headOf(idleWorker), { status: AGENT_STATUS.CANCELED, title: null });
+      }),
+  );
+
+  it.effect(
+    "a host VM agent whose Mac went to sleep heads its transcript with the Mac's name for its owner, and with no name for a teammate",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openUser;
+        const teammate = yield* openUser;
+        const task = yield* startTask(owner, { name: "Teammate invitations" });
+        yield* joinWorkspace(task.workspaceId, teammate);
+        const deviceId = randomUUID();
+        yield* registerDevice(owner, { id: deviceId, name: "Studio Mac", ...DEVICE_LAYOUT });
+
+        const started = yield* createAgent(owner, {
+          taskId: task.id,
+          idempotencyKey: randomUUID(),
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          repository: "acme/relay",
+          descriptionSnapshot: null,
+          prompt: "Fix the invitations.",
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+        });
+
+        const { agent } = Option.getOrThrow(started);
+
+        yield* Effect.flatMap(Database, (db) =>
+          db
+            .update(agentTable)
+            .set({
+              machine: AGENT_MACHINE.DEVICE,
+              sandboxProvider: SANDBOX_PROVIDER.HOST,
+              deviceId,
+            })
+            .where(eq(agentTable.id, agent.id)),
+        );
+
+        const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+        const turnId = randomUUID();
+        const target = { userId: owner, conversationId: agent.conversationId };
+        yield* writer.enqueueTurn(target, {
+          turnId,
+          origin: TURN_ORIGIN.TYPED,
+          runtimeTurnId: "turn_0",
+        });
+
+        yield* settleRunnerLostTurns(
+          writer,
+          agent.conversationId,
+          yield* Clock.currentTimeMillis,
+          hostAwayDetail("Studio Mac"),
+        );
+
+        const asleepFor = (bearer: string) =>
+          Effect.map(
+            askTranscript({ bearer, agentId: agent.id, head: TRANSCRIPT_HEAD.ASKED }),
+            ({ body }) =>
+              Schema.decodeUnknownSync(AGENT_TRANSCRIPT_READ.answer)(body).head?.hostAsleep,
+          );
+
+        assert.deepEqual(
+          [yield* asleepFor(owner), yield* asleepFor(teammate)],
+          [{ host: "Studio Mac" }, {}],
+        );
       }),
   );
 
