@@ -618,7 +618,8 @@ function OwnAgentPage({
 
   const views = useTabViews();
   const label = agentName(agent, agents.models);
-  const cards = taskCards({ agents, held: views.held, chosen: () => false, pages: undefined });
+  const pagePlace = useMemo(() => ({ agentId: agent.id }), [agent.id]);
+  const cards = taskCards({ agents, held: views.held, chosen: () => false, pages: pagePlace });
   const findSubject = useMemo(() => ({ agent: agent.id }), [agent.id]);
   const drawing = useSidePanelDrawing(sidePanel);
   const sideFocused = sidePanel.open && (focus === COLUMN.SIDE || sidePanel.fullScreen);
@@ -985,7 +986,7 @@ function OwnAgentPage({
                 taskId=""
                 workspaceId={workspaceId}
                 repository={repository}
-                pages={undefined}
+                pages={pagePlace}
                 agents={agents}
                 openAgents={NO_OPEN_AGENTS}
                 shownAgent={undefined}

@@ -84,6 +84,10 @@ const laterRowSchema = EffectSchema.Struct(laterRowFields);
 
 export type LaterRow = typeof laterRowSchema.Type;
 
+export const laterListedSchema = EffectSchema.Struct({
+  items: EffectSchema.Array(laterRowSchema),
+});
+
 export const laterWrittenSchema = EffectSchema.Struct({
   item: laterRowSchema,
   txid: EffectSchema.optionalKey(EffectSchema.String),

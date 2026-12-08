@@ -151,12 +151,24 @@ interface ByHome {
   readonly agents: Map<string, number>;
 }
 
+interface DrawnAt {
+  floor: number | undefined;
+  lowest: number | undefined;
+}
+
+interface DrawnWindow {
+  readonly key: ThreadKey;
+  readonly paged: (rows: readonly PooledMessage[]) => void;
+  readonly revealed: Effect.Effect<boolean>;
+}
+
 interface Stood {
   readonly collection: RowCollection<PooledMessage, string>;
   readonly rows: HeldRows<PooledMessage>;
   readonly pins: HeldPins;
   marks: MessageMarks;
   readonly heard: Set<(moved: boolean) => void>;
+  readonly drawns: Set<DrawnWindow>;
   landing: number;
   readonly commits: Semaphore.Semaphore;
   readonly generations: ByHome;
@@ -671,13 +683,13 @@ const decodePage = (answer: MessagesAnswer) =>
 function aboveGap(
   key: ThreadKey,
   rows: readonly PooledMessage[],
-  gap: MessageGap,
+  above: number,
 ): readonly PooledMessage[] {
   const lowest = lowestSeq(rows);
 
   return rows.filter(
     (message) =>
-      message.seq >= gap.above ||
+      message.seq >= above ||
       (key.kind === THREAD_KEY.ITEM && message.seq === lowest) ||
       (key.kind === THREAD_KEY.CHAT && key.root !== undefined && message.chatId === key.root),
   );
@@ -946,13 +958,106 @@ function pageLanded(
         Effect.flatMap(pageLanding(stood, key, answered, before), (landing) =>
           laid(stood, key, landing, undefined, false),
         ),
-        () =>
-          answered.length >= windowOf(key) || gapsOf(stood.marks, key).length > 0
+        () => {
+          for (const drawn of stood.drawns) drawn.paged(answered);
+
+          return answered.length >= windowOf(key) || gapsOf(stood.marks, key).length > 0
             ? PAGE.MORE
-            : PAGE.DONE,
+            : PAGE.DONE;
+        },
       );
     }),
   );
+}
+
+function sameThread(one: ThreadKey, other: ThreadKey): boolean {
+  switch (one.kind) {
+    case THREAD_KEY.ITEM:
+      return other.kind === THREAD_KEY.ITEM && other.itemId === one.itemId;
+    case THREAD_KEY.PINNED:
+      return other.kind === THREAD_KEY.PINNED && other.agentId === one.agentId;
+    case THREAD_KEY.CHAT:
+      return (
+        other.kind === THREAD_KEY.CHAT && other.agentId === one.agentId && other.root === one.root
+      );
+  }
+}
+
+function drawnWidening(
+  stood: Stood,
+  key: ThreadKey,
+  window: ReturnType<typeof drawnQueries>["window"],
+  first: number,
+  grows: Queue.Queue<void>,
+  at: DrawnAt,
+): Effect.Effect<void, never, Scope.Scope> {
+  return Effect.gen(function* () {
+    let limit = first;
+
+    const widened = (to: number) =>
+      Effect.promise(async () => {
+        if (to <= limit) return;
+        limit = to;
+        await window.utils.setWindow({ offset: 0, limit });
+      });
+
+    const threadRows = Effect.map(
+      readOnce(() => homeQuery(stood.collection, key)),
+      (held) => held.filter((row) => inThread(key, row)),
+    );
+
+    const regrown = Effect.suspend(() => {
+      const from = at.floor;
+
+      if (from === undefined) return Effect.void;
+
+      return Effect.flatMap(threadRows, (rows) =>
+        widened(rows.filter((row) => row.seq >= from).length + MESSAGES_PAGE),
+      );
+    });
+
+    const lowered = (to: number) => {
+      if (key.kind === THREAD_KEY.PINNED || (at.floor !== undefined && at.floor <= to))
+        return false;
+      at.floor = to;
+
+      return true;
+    };
+
+    const revealed = Effect.gen(function* () {
+      const drawnFrom = at.lowest;
+
+      if (drawnFrom === undefined) return false;
+
+      const below = (yield* threadRows)
+        .filter((row) => row.seq < drawnFrom)
+        .toSorted((one, other) => other.seq - one.seq);
+
+      const to = (below[MESSAGES_PAGE - 1] ?? below.at(-1))?.seq;
+
+      if (to === undefined || !lowered(to)) return false;
+      yield* regrown;
+
+      return true;
+    });
+
+    const drawn: DrawnWindow = {
+      key,
+      paged: (rows) => {
+        const lowest = lowestSeq(rows.filter((row) => inThread(key, row)));
+
+        if (lowest !== undefined && lowered(lowest)) Queue.offerUnsafe(grows, undefined);
+      },
+      revealed,
+    };
+
+    yield* Effect.acquireRelease(
+      Effect.sync(() => stood.drawns.add(drawn)),
+      () => Effect.sync(() => stood.drawns.delete(drawn)),
+    );
+    yield* Effect.forkScoped(Effect.forever(Effect.andThen(Queue.take(grows), regrown)));
+    yield* Effect.forkScoped(Effect.andThen(Effect.sleep(0), widened(MESSAGES_DRAWN)));
+  });
 }
 
 function olderPage(
@@ -1018,6 +1123,7 @@ export function messagesPool(
           pins: { collection: pinned, rows: pins, turns: yield* Semaphore.make(1) },
           marks: Option.getOrElse(decodeMarks(rows.stored), () => NO_MARKS),
           heard: new Set(),
+          drawns: new Set(),
           landing: 0,
           commits: yield* Semaphore.make(1),
           generations: byHome(),
@@ -1101,6 +1207,17 @@ export function messagesPool(
             return page;
           });
 
+    const revealedOf = (key: ThreadKey) =>
+      Effect.flatMap(standing, (held) => {
+        if (gapsOf(held.marks, key).length > 0) return Effect.succeed(false);
+        const drawns = [...held.drawns].filter((drawn) => sameThread(drawn.key, key));
+
+        return Effect.map(
+          Effect.forEach(drawns, (drawn) => drawn.revealed),
+          (each) => each.includes(true),
+        );
+      });
+
     const older: MessagesPool["older"] = (index, value) =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -1115,7 +1232,9 @@ export function messagesPool(
             Effect.as(Deferred.await(missed), Option.none<ThreadKey>()),
           );
 
-          return Option.isNone(key) ? PAGE.DONE : yield* olderOf(key.value);
+          if (Option.isNone(key)) return PAGE.DONE;
+
+          return (yield* revealedOf(key.value)) ? PAGE.MORE : yield* olderOf(key.value);
         }),
       );
 
@@ -1129,20 +1248,18 @@ export function messagesPool(
 
           if (dependencies.on()) yield* Effect.forkScoped(follow(key));
 
+          const first = Math.min(shows ?? MESSAGES_FIRST_DRAWN, MESSAGES_DRAWN);
+
           const { window, queries } = yield* Effect.acquireRelease(
-            Effect.sync(() =>
-              drawnQueries(
-                collection,
-                key,
-                Math.min(shows ?? MESSAGES_FIRST_DRAWN, MESSAGES_DRAWN),
-              ),
-            ),
+            Effect.sync(() => drawnQueries(collection, key, first)),
             (made) =>
               Effect.promise(() => Promise.all(made.queries.map((query) => query.cleanup()))),
           );
 
           const moved = yield* Deferred.make<void>();
           const prefetches = yield* Queue.sliding<void>(1);
+          const grows = yield* Queue.sliding<void>(1);
+          const at: DrawnAt = { floor: undefined, lowest: undefined };
           let prefetched: number | undefined;
           let read = false;
           let missed = false;
@@ -1177,7 +1294,15 @@ export function messagesPool(
               pendingLaid(key, [...byId.values()], pool.standing(MESSAGE)?.pending),
             );
 
-            answered(gap === undefined ? rows : aboveGap(key, rows, gap));
+            const above = Math.max(
+              gap?.above ?? Number.NEGATIVE_INFINITY,
+              at.floor ?? Number.NEGATIVE_INFINITY,
+            );
+
+            const shown = above === Number.NEGATIVE_INFINITY ? rows : aboveGap(key, rows, above);
+            at.lowest = lowestSeq(shown);
+            answered(shown);
+            Queue.offerUnsafe(grows, undefined);
 
             if (gap !== undefined && gap.above !== prefetched) {
               prefetched = gap.above;
@@ -1213,14 +1338,7 @@ export function messagesPool(
           yield* Effect.promise(() => Promise.all(queries.map((query) => query.preload())));
           read = true;
           lay();
-          yield* Effect.forkScoped(
-            Effect.andThen(
-              Effect.sleep(0),
-              Effect.promise(async () => {
-                await window.utils.setWindow({ offset: 0, limit: MESSAGES_DRAWN });
-              }),
-            ),
-          );
+          yield* drawnWidening(held, key, window, first, grows, at);
           yield* Deferred.await(moved);
         }),
       );

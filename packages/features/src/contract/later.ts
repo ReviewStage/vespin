@@ -3,6 +3,7 @@ import { HTTP_METHOD } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import {
   laterChangeRequestSchema,
+  laterListedSchema,
   laterPutRequestSchema,
   laterRemovedSchema,
   laterWrittenSchema,
@@ -22,6 +23,9 @@ const laterProcedure = declaredProcedure.errors(
 const pathIdSchema = EffectSchema.Struct({ id: EffectSchema.String });
 
 export const laterContract = {
+  list: declaredProcedure
+    .meta(openapi({ method: HTTP_METHOD.GET, path: HOSTED_SERVICE_PATH.LATER }))
+    .output(EffectSchema.flip(laterListedSchema)),
   put: laterProcedure
     .meta(bodyCap(LATER_BODY_BYTES))
     .meta(openapi({ method: HTTP_METHOD.PUT, path: HOSTED_SERVICE_PATH.LATER }))
