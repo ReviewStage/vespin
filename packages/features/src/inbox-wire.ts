@@ -1185,7 +1185,7 @@ export const inboxReadMarkRequestSchema = EffectSchema.Struct({
 
 export type InboxReadMarkRequest = typeof inboxReadMarkRequestSchema.Type;
 
-const LATEST_INSTANT = 8_640_000_000_000_000;
+export const LATEST_INSTANT = 8_640_000_000_000_000;
 
 export const inboxRemindRequestSchema = EffectSchema.Struct({
   until: EffectSchema.NullOr(countedNumber.check(EffectSchema.isLessThanOrEqualTo(LATEST_INSTANT))),

@@ -54,6 +54,7 @@ import {
   INBOX_WIRE_VERSION,
   type InboxItem,
 } from "@repo/features/inbox-wire";
+import { LATER_READ } from "@repo/features/later-live";
 import {
   INBOX_THREADS,
   LIVE_FIRST_PAGE,
@@ -300,6 +301,7 @@ function fakeService() {
     ]),
     managerThreadsOlder: polledLive(["threads", "messages"]),
     hosts: polledLive(["hosts"]),
+    later: polledLive<"items", { readonly failure: string }>(["items"]),
     preferences: polledLive(["preferences", "sounds", "soundChoices"], () => ({
       preferences: [],
       sounds: [],
@@ -573,6 +575,8 @@ function fakeService() {
             if (poll === undefined) asked.push(`manager-threads-live:${params.userId}`);
 
             return answered(live.managerThreads);
+          case LATER_READ.name:
+            return answered(live.later);
           case WORKSPACE_MEMORIES_READ.name:
             if (poll === undefined) asked.push(`memories-live:${params.workspaceId}`);
 
@@ -1030,6 +1034,9 @@ function fakeService() {
     removeSound: () => Effect.succeed({ sound: null }),
     chooseSound: ({ slot }) => Effect.succeed({ slot, id: null }),
     writeViewChoice: () => Effect.succeed({}),
+    putLater: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
+    changeLater: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
+    removeLater: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
     markActive: () => Effect.sync(() => void asked.push("active")),
     registerPushDevice: () => Effect.succeed({ done: true as const }),
     unregisterPushDevice: () => Effect.succeed({ done: true as const }),
@@ -1600,6 +1607,7 @@ export function subject(
     repositoriesMoved?: Effect.Effect<void>;
     pool?: EntityPool;
     inboxKeeping?: () => InboxKeeping;
+    inboxKeepingKnown?: Effect.Effect<void>;
     messagesOn?: () => boolean;
     turns?: TurnsPool;
     drawsGaps?: boolean;
@@ -1646,6 +1654,9 @@ export function subject(
       kernel,
       drawsGaps: options.drawsGaps ?? true,
       ...(options.inboxKeeping === undefined ? undefined : { inboxKeeping: options.inboxKeeping }),
+      ...(options.inboxKeepingKnown === undefined
+        ? undefined
+        : { inboxKeepingKnown: options.inboxKeepingKnown }),
       ...(options.messagesOn === undefined ? undefined : { messagesOn: options.messagesOn }),
       ...(options.turns === undefined ? undefined : { turns: options.turns, turnsOn: () => true }),
       ...(options.keptWords === undefined ? undefined : { keptWords: options.keptWords }),
@@ -1823,6 +1834,7 @@ export function subject(
       githubToken: () => toldLive(LIVE_READ.GITHUB_TOKEN),
       allowedCommands: () => toldLive(LIVE_READ.ALLOWED_COMMANDS),
       memories: () => toldLive(LIVE_READ.MEMORIES),
+      later: () => toldLive(LIVE_READ.LATER),
       beats: () => toldLive(LIVE_READ.DEVICE_PRESENCE),
       told: () => toldLive(LIVE_READ.HOLDER_INBOX),
       replyButtons: () => toldLive(LIVE_READ.REPLY_BUTTONS),

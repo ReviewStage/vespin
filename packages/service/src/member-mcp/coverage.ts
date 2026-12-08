@@ -365,6 +365,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
     machines: SCREEN_ONLY,
     machineAsks: SCREEN_ONLY,
     viewChoices: SCREEN_ONLY,
+    later: SCREEN_ONLY,
     workspaceMemories: SCREEN_ONLY,
     installedSkills: SCREEN_ONLY,
     workspaceIntegrations: SCREEN_ONLY,
@@ -415,6 +416,11 @@ export const MEMBER_MCP_EXCLUSIONS = {
     keepPicture: SCREEN_ONLY,
     newestPage: SCREEN_ONLY,
     pageFrame: SCREEN_ONLY,
+  },
+  later: {
+    put: NOT_YET_BUILT,
+    change: NOT_YET_BUILT,
+    remove: NOT_YET_BUILT,
   },
   agentFollowers: {
     list: SCREEN_ONLY,

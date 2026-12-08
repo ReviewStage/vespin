@@ -50,7 +50,7 @@ import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { type EntityPool, entityPool, ephemeral, NOT_KEPT } from "@repo/sync";
 import { isRecord, MESSAGE_ROLE, type WireRecord, type WireValue } from "@repo/wire";
 import { createLiveQueryCollection } from "@tanstack/db";
-import { Deferred, Effect, Exit, Fiber, Layer, Scope, Stream } from "effect";
+import { Deferred, Effect, Exit, Fiber, Latch, Layer, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
 import {
@@ -60,7 +60,7 @@ import {
   OWN_TRANSCRIPT,
 } from "./app-state.js";
 import type { AgentsComposer } from "./compose-agents.js";
-import { INBOX_KEEPING, INBOX_THREAD } from "./inbox-collections.js";
+import { INBOX_KEEPING, INBOX_THREAD, type InboxKeeping } from "./inbox-collections.js";
 import { INBOX_MESSAGE } from "./inbox-messages.js";
 import { localCopy } from "./local-copy.js";
 import { KEPT_KINDS, LocalDatabaseDriver, openLocalDatabase } from "./local-database.js";
@@ -1069,11 +1069,16 @@ function keptUnread(pool: EntityPool) {
   );
 }
 
-function keptLaunch(
-  root: string,
-  account = "user-dana",
-  signedIn: () => string | undefined = () => account,
-) {
+interface KeptLaunchOptions {
+  readonly account?: string;
+  readonly signedIn?: () => string | undefined;
+  readonly keeping?: () => InboxKeeping;
+  readonly known?: Effect.Effect<void>;
+}
+
+function keptLaunch(root: string, options: KeptLaunchOptions = {}) {
+  const account = options.account ?? "user-dana";
+
   return Effect.gen(function* () {
     const local = yield* localCopy(yield* sqliteBackend(root));
 
@@ -1086,9 +1091,10 @@ function keptLaunch(
 
     const launch = yield* subject({
       pool,
-      inboxKeeping: () => INBOX_KEEPING.LEAN,
+      inboxKeeping: options.keeping ?? (() => INBOX_KEEPING.LEAN),
+      inboxKeepingKnown: options.known ?? Effect.void,
       keptWords: local.words,
-      accountId: signedIn,
+      accountId: options.signedIn ?? (() => account),
     });
 
     yield* local.open(account, {
@@ -1131,7 +1137,7 @@ it.effect(
     Effect.gen(function* () {
       const root = yield* temporaryDirectoryScoped("compose-agents-stored-isolated-");
       let signedIn: string | undefined = "user-dana";
-      const first = yield* keptLaunch(root, "user-dana", () => signedIn);
+      const first = yield* keptLaunch(root, { signedIn: () => signedIn });
       first.sealItems(LIVE_ANSWERED);
       yield* first.open;
       yield* settled;
@@ -2968,12 +2974,12 @@ it.effect(
       yield* Scope.close(quit, Exit.void);
 
       const elsewhere = yield* Scope.make();
-      const other = yield* Scope.provide(elsewhere)(keptLaunch(root, "user-other"));
+      const other = yield* Scope.provide(elsewhere)(keptLaunch(root, { account: "user-other" }));
       const otherRead = yield* other.acts.AGENTS_INBOX_KEPT_THREAD({ itemId: HELD_ITEM.id });
       yield* Scope.close(elsewhere, Exit.void);
 
       let signedIn: string | undefined = "user-dana";
-      const next = yield* keptLaunch(root, "user-dana", () => signedIn);
+      const next = yield* keptLaunch(root, { signedIn: () => signedIn });
       next.answerMarks(false);
       yield* next.acts.AGENTS_INBOX_READ_STATE({ itemId: HELD_ITEM.id, unread: false });
       yield* settled;
@@ -3061,6 +3067,39 @@ it.effect(
         },
         { held: [], first: [OTHER_ITEM.id], last: [third.id] },
       );
+    }).pipe(Effect.provide(keptPlatform)),
+);
+
+it.effect(
+  "an Inbox mark asked before the device knows whether it keeps the Inbox waits, and lands on the kept thread once it does",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped("compose-agents-keeping-known-");
+      const unread = { ...OTHER_ITEM, unread: true };
+      let keeping: InboxKeeping = INBOX_KEEPING.WHOLE;
+      const known = yield* Latch.make(false);
+      const next = yield* keptLaunch(root, { keeping: () => keeping, known: known.await });
+
+      const marked = yield* Effect.forkChild(
+        next.acts.AGENTS_INBOX_READ_STATE({ itemId: unread.id, unread: false }),
+      );
+
+      yield* settled;
+      keeping = INBOX_KEEPING.LEAN;
+      next.sealItems(LIVE_ANSWERED);
+      next.pageItems([
+        {
+          stamps: [stampOf(unread, OTHER_TASK_ID, { unread: true })],
+          items: [{ ...ITEM_ROW, ...unread }],
+        },
+      ]);
+      yield* next.open;
+      yield* settled;
+      yield* known.open;
+      yield* Fiber.join(marked);
+      yield* settled;
+
+      assert.deepEqual(yield* keptUnread(next.pool), { [unread.id]: false });
     }).pipe(Effect.provide(keptPlatform)),
 );
 

@@ -842,15 +842,12 @@ export const remindAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   dueAt?: number,
 ) {
   const marked = yield* hostedStoreOrUnavailable(
-    withWriteReceipt(
-      remindInboxItem(
-        userId,
-        itemId,
-        until === null ? null : new Date(until),
-        messageId,
-        dueAt === undefined ? undefined : new Date(dueAt),
-      ),
-      (marked) => marked !== false,
+    remindInboxItem(
+      userId,
+      itemId,
+      until === null ? null : new Date(until),
+      messageId,
+      dueAt === undefined ? undefined : new Date(dueAt),
     ),
   );
 

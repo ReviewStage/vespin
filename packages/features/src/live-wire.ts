@@ -119,6 +119,7 @@ export type TranscriptNowAnswer = typeof transcriptNowAnswerSchema.Type;
 export const LIVE_READ = {
   ACCOUNT_PREFERENCES: "accountPreferences",
   VIEW_CHOICES: "viewChoices",
+  LATER: "later",
   ALLOWED_COMMANDS: "allowedCommands",
   AGENT_ORIGINS: "agentOrigins",
   AGENT_TURN_CHANGES: "agentTurnChanges",

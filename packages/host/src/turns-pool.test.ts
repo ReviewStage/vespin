@@ -8,7 +8,9 @@ import { type CollectionsStore, entityPool, rowOf } from "@repo/sync";
 import { nodeKeptCollections } from "@repo/sync/testing";
 import { MESSAGE_ROLE } from "@repo/wire";
 import { createLiveQueryCollection } from "@tanstack/db";
-import { Effect, Exit, Scope } from "effect";
+import { Effect, Exit, Queue, Scope } from "effect";
+import { POOL_INDEX, POOL_KIND } from "./pool-rows.js";
+import { heldPoolRows } from "./pool-rows-read.js";
 import { SWITCHED_STORED } from "./sync-switches.js";
 import { type PooledTurn, TURN, type TurnsKey, turnsPool } from "./turns-pool.js";
 
@@ -171,5 +173,54 @@ it.effect(
       yield* again.turns.landed(OWN, whole([turn(1)]));
       assert.deepEqual(yield* again.held, ["agent-a-1"]);
       yield* again.close;
+    }),
+);
+
+it.effect(
+  "an agent's transcript draws its newest turns from the device, a screenful first and then the kept run, without its workers'",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const seeded = yield* opened(file);
+      yield* seeded.turns.landed(OWN, whole(turns(1, 3)));
+      yield* seeded.turns.landed(
+        { agentId: OWN.agentId, callId: "call-1" },
+        whole([turn(9, "worker")]),
+      );
+      yield* seeded.close;
+
+      const reopened = yield* opened(file);
+      const told = yield* Queue.unbounded<readonly string[]>();
+
+      const reads = yield* heldPoolRows({
+        accountId: () => undefined,
+        pool: reopened.pool,
+        turns: reopened.turns,
+        gate: () => true,
+        tell: (held) => {
+          // SAFETY: what a turn index draws is that kind's rows.
+          const rows = held[POOL_KIND.TURN]?.[POOL_INDEX.AGENT]?.[OWN.agentId]?.rows as
+            | readonly PooledTurn[]
+            | undefined;
+
+          if (rows !== undefined && rows.length > 0) {
+            Queue.offerUnsafe(
+              told,
+              rows.map(({ id }) => id),
+            );
+          }
+        },
+      });
+
+      const holding = yield* Scope.make();
+      yield* Scope.provide(holding)(
+        reads.hold({ kind: POOL_KIND.TURN, index: POOL_INDEX.AGENT, value: OWN.agentId, shows: 2 }),
+      );
+      yield* reads.open;
+
+      assert.deepEqual(yield* Queue.take(told), ["agent-a-3", "agent-a-2"]);
+      assert.deepEqual(yield* Queue.take(told), ["agent-a-3", "agent-a-2", "agent-a-1"]);
+      yield* Scope.close(holding, Exit.void);
+      yield* reopened.close;
     }),
 );
