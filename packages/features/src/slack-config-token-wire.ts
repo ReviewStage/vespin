@@ -26,8 +26,6 @@ export const slackConfigTokenSaveRequestSchema = EffectSchema.Struct({
   refreshToken: pastedConfigTokenSchema,
 });
 
-export type SlackConfigTokenSaveRequest = typeof slackConfigTokenSaveRequestSchema.Type;
-
 export const slackConfigTokenAnswerSchema = EffectSchema.Struct({
   saved: EffectSchema.Boolean,
 });
