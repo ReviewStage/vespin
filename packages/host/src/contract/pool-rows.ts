@@ -23,6 +23,10 @@ export const POOL_FOLLOWS = liveFollows({
     key: poolRowsFollowSchema,
     refusal: "Could not read those rows on this system.",
     panelOnly: true,
+    retry: {
+      name: "POOL_ROWS_RETRY",
+      refusal: "Could not read those rows again on this system.",
+    },
   }),
 });
 

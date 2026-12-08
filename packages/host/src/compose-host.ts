@@ -997,7 +997,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     ]);
 
     const poolActs: HostActTable<typeof POOL_ACTS & typeof POOL_FOLLOWS> = {
-      POOL_ROWS_FOLLOW: { hold: poolRows.hold },
+      POOL_ROWS_FOLLOW: { hold: poolRows.hold, retry: poolRows.retry },
       POOL_ROWS_OLDER: ({ index, value }) =>
         Effect.flatMap(messages.older(index, value), (page) =>
           page === OLDER_PAGE.FAILED

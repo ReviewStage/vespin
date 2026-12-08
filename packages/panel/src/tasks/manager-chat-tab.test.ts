@@ -11,10 +11,12 @@ import {
 import { LIVE_READ } from "@repo/features/live-wire";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { VERB } from "@repo/features/words";
+import { ACT_KIND } from "@repo/host/acts";
 import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test, vi } from "vitest";
+import { fakeActPortCalls } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
@@ -123,4 +125,14 @@ test("a Manager's chat whose device read failed says so with a retry rather than
   );
 
   assert.ok(retry !== undefined, container.innerHTML);
+
+  const reread = vi.spyOn(fakeActPortCalls(), ACT_KIND.POOL_ROWS_RETRY);
+  await act(async () => retry.click());
+  await settle();
+
+  assert.deepEqual(reread.mock.calls.at(-1)?.[0], {
+    kind: POOL_KIND.MESSAGE,
+    index: POOL_INDEX.CHAT,
+    value: MANAGER,
+  });
 });

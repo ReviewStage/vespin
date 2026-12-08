@@ -924,13 +924,16 @@ function pageLanded(
   before: number,
   generation: number,
 ): Effect.Effect<Page> {
+  const failed = committed(
+    stood,
+    Effect.sync(() => (countOf(stood.generations, key) === generation ? PAGE.FAILED : PAGE.STALE)),
+  );
+
   if ("failure" in answer)
-    return answer.gone === true
-      ? Effect.as(refused(stood, key), PAGE.DONE)
-      : Effect.succeed(PAGE.FAILED);
+    return answer.gone === true ? Effect.as(refused(stood, key), PAGE.DONE) : failed;
   const rows = decodePage(answer);
 
-  if (Option.isNone(rows)) return Effect.succeed(PAGE.FAILED);
+  if (Option.isNone(rows)) return failed;
   const answered = pooledOf(rows.value);
 
   return committed(

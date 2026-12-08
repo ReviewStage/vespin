@@ -302,8 +302,9 @@ function shownBy(follow: PoolRowsFollow): number | undefined {
   return follow.kind === POOL_KIND.MESSAGE ? follow.shows : undefined;
 }
 
-type HeldPoolRows = Omit<HeldSlice<PoolRowsKey>, "hold"> & {
+type HeldPoolRows = Omit<HeldSlice<PoolRowsKey>, "hold" | "retry"> & {
   readonly hold: (follow: PoolRowsFollow) => Effect.Effect<void, never, Scope.Scope>;
+  readonly retry: (follow: PoolRowsFollow) => Effect.Effect<void>;
 };
 
 export function heldPoolRows(
@@ -345,6 +346,6 @@ export function heldPoolRows(
       );
     };
 
-    return { ...slice, hold };
+    return { ...slice, hold, retry: (follow) => slice.retry(keyOf(follow)) };
   });
 }
