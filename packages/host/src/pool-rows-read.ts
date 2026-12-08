@@ -280,15 +280,19 @@ export function heldPoolRows(
       kept: ephemeral(NOT_KEPT.POOL),
     });
 
+    const opened = (key: PoolRowsKey, shows: number | undefined) => {
+      if (slice.held(key)) return;
+
+      if (shows === undefined) MutableHashMap.remove(shown, key);
+      else MutableHashMap.set(shown, key, shows);
+    };
+
     const hold = (follow: PoolRowsFollow) => {
       const key = keyOf(follow);
-      const shows = shownBy(follow);
-
-      if (shows === undefined) return slice.hold(key);
 
       return Effect.andThen(
         Effect.acquireRelease(
-          Effect.sync(() => MutableHashMap.set(shown, key, shows)),
+          Effect.sync(() => opened(key, shownBy(follow))),
           () =>
             Effect.sync(() => {
               if (!slice.held(key)) MutableHashMap.remove(shown, key);

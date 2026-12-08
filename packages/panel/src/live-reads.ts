@@ -47,7 +47,12 @@ import {
 } from "@repo/host/app-state";
 import { shareAppState } from "@repo/host/app-state-reads";
 import { type HeldRead, heldRead } from "@repo/host/held-read";
-import { type PoolKind, type PoolKindIndex, poolRowsFollowSchema } from "@repo/host/pool-rows";
+import {
+  POOL_ROWS_SHOWN,
+  type PoolKind,
+  type PoolKindIndex,
+  poolRowsFollowSchema,
+} from "@repo/host/pool-rows";
 import {
   hashKey,
   type Query,
@@ -95,8 +100,13 @@ const readPoolRowsFollow = Schema.decodeUnknownSync(poolRowsFollowSchema);
 function shownIn(meta: QueryMeta | undefined): number | undefined {
   const follow = meta?.follow;
 
-  return Predicate.hasProperty(follow, "shows") && Predicate.isNumber(follow.shows)
-    ? follow.shows
+  const shows =
+    Predicate.hasProperty(follow, "shows") && Predicate.isNumber(follow.shows)
+      ? follow.shows
+      : Number.NaN;
+
+  return shows >= POOL_ROWS_SHOWN.FEWEST
+    ? Math.min(Math.ceil(shows), POOL_ROWS_SHOWN.MOST)
     : undefined;
 }
 
