@@ -284,12 +284,12 @@ function snapshotsOf<Part extends string>(
   return snapshots.every((snapshot) => snapshot !== undefined) ? snapshots : undefined;
 }
 
-function cursorOf<Part extends string>(read: SealedRead<Part>): string | undefined {
+export function cursorOf<Part extends string>(read: SealedRead<Part>): string | undefined {
   return Object.values<SealedLiveQueryWire>(read.queries).find((query) => query.cursor)?.cursor
     ?.next;
 }
 
-function pastOf<Part extends string>(read: SealedRead<Part>): boolean {
+export function pastOf<Part extends string>(read: SealedRead<Part>): boolean {
   return Object.values<SealedLiveQueryWire>(read.queries).some(
     (query) => query.cursor?.past !== undefined,
   );

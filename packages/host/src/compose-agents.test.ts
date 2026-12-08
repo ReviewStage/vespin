@@ -48,9 +48,9 @@ import { READ_MARK } from "@repo/features/read-mark";
 import { taskSummaryOf } from "@repo/features/task-list-live";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { type EntityPool, entityPool, ephemeral, NOT_KEPT } from "@repo/sync";
-import { isRecord, MESSAGE_ROLE, type WireRecord, type WireValue } from "@repo/wire";
+import { isRecord, type WireRecord, type WireValue } from "@repo/wire";
 import { createLiveQueryCollection } from "@tanstack/db";
-import { Deferred, Effect, Exit, Fiber, Latch, Layer, Scope, Stream } from "effect";
+import { Deferred, Effect, Exit, Fiber, Latch, Layer, Queue, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
 import {
@@ -87,6 +87,7 @@ import {
 import { localPlatform, localStore } from "./testing/local-store.js";
 import { memoryKept } from "./testing/memory-kept.js";
 import { agentListRow, planListRow } from "./testing/task-list-rows.js";
+import { transcriptRead, windowRow } from "./testing/transcript-read.js";
 import { TURN, turnsPool } from "./turns-pool.js";
 
 function transcriptRows(live: { readonly transcript: TranscriptLive }, seq: number, turns = 1) {
@@ -3139,7 +3140,8 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const pool = yield* entityPool();
-      const turns = yield* turnsPool(pool);
+      const read = transcriptRead();
+      const turns = yield* turnsPool({ pool, on: () => true, seal: read.seal });
 
       const keptTurns = Effect.gen(function* () {
         const collection = yield* pool.collection(TURN);
@@ -3158,13 +3160,17 @@ it.effect(
       });
 
       const kept = (agentId: string) =>
-        turns.landed(
-          { agentId, callId: undefined },
-          {
-            messages: [{ id: `${agentId}-1`, seq: 1, role: MESSAGE_ROLE.ASSISTANT, parts: [] }],
-            answered: 1,
-          },
-        );
+        Effect.gen(function* () {
+          read.serve(agentId, [windowRow(agentId, 1)]);
+          const told = yield* Queue.unbounded<number>();
+
+          const drawing = yield* Effect.forkChild(
+            turns.drawn(agentId, (rows) => Queue.offerUnsafe(told, rows.length)),
+          );
+
+          while ((yield* Queue.take(told)) === 0) yield* Effect.void;
+          yield* Fiber.interrupt(drawing);
+        });
 
       const lost = yield* subject({ pool, turns });
       yield* kept(AGENT_ID);
@@ -3183,36 +3189,4 @@ it.effect(
       yield* settled;
       assert.deepEqual(yield* keptTurns, []);
     }),
-);
-
-it.effect("a kept turn the store cannot write leaves the transcript drawing as it moves", () =>
-  Effect.gen(function* () {
-    const pool = yield* entityPool();
-    const stand = pool.stand;
-    vi.spyOn(pool, "stand").mockImplementation((kind, read) =>
-      Effect.map(stand(kind, read), (rows) =>
-        kind === TURN ? { ...rows, answer: () => Effect.die(new Error("disk full")) } : rows,
-      ),
-    );
-    const turns = yield* turnsPool(pool);
-    const followed = yield* subject({ pool, turns });
-    followed.sealTranscript(LIVE_ANSWERED);
-    followed.pageNow(pageNow("1:0", { holds: true, text: "One." }));
-    yield* followed.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
-    yield* settled;
-    transcriptRows(followed.live, 1);
-    yield* settled;
-    followed.pageNow(pageNow("2:0", { holds: true, text: "Two." }));
-    transcriptRows(followed.live, 2, 2);
-    yield* settled;
-    yield* TestClock.adjust("3 seconds");
-    yield* settled;
-    assert.deepEqual(
-      followed
-        .held()
-        .at(-1)
-        ?.messages.map((message) => message.id),
-      ["m-1", "m-1:0", "m-2:0"],
-    );
-  }),
 );
