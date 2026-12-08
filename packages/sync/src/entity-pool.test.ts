@@ -395,7 +395,7 @@ it.effect(
 );
 
 it.effect(
-  "a waiting write past its replay age is let go as refused and told, never sent again",
+  "a waiting write a week old is let go as refused and told, never sent again, by a pool that names no replay age",
   () =>
     Effect.gen(function* () {
       const reachable = { now: false };
@@ -419,7 +419,6 @@ it.effect(
 
       const pool = yield* entityPool({
         mintKey: () => "key",
-        replayedForMs: 1_000,
         replayRefused: Effect.sync(() => {
           refusedCount.now += 1;
         }),
@@ -429,7 +428,7 @@ it.effect(
       yield* list.rows.answer([{ id: "1", name: "Triage", runs: 0 }]);
       yield* pool.write(rename, "Triage issues");
       yield* settled;
-      yield* TestClock.adjust(Duration.millis(1_000));
+      yield* TestClock.adjust(Duration.days(7));
       reachable.now = true;
       yield* pool.resend;
       yield* settled;
