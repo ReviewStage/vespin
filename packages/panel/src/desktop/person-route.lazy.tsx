@@ -6,7 +6,13 @@ import { useShellPlaces } from "./desktop-shell.js";
 import { PersonPage } from "./person-page.js";
 
 function PersonRoutePlace(): React.JSX.Element | null {
-  const { tasks, room, sidebar, away } = useShellPlaces();
+  const { tasks, room, sidebar, away } = useShellPlaces(({ tasks, room, sidebar, away }) => ({
+    tasks,
+    room,
+    sidebar,
+    away,
+  }));
+
   const { userId, name } = usePersonRoute();
 
   if (userId === undefined) return null;

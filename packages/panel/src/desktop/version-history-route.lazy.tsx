@@ -7,7 +7,9 @@ import {
 import { TaskVersionHistory } from "./desktop-version-history.js";
 
 function VersionHistoryPlace(): React.JSX.Element {
-  const { tasks, sidebar, room, history, settings } = useShellPlaces();
+  const { tasks, sidebar, room, history, settings } = useShellPlaces(
+    ({ tasks, sidebar, room, history, settings }) => ({ tasks, sidebar, room, history, settings }),
+  );
 
   if (!tasks.history.open) return <VersionHistoryRouteLoading />;
 

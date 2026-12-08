@@ -10,7 +10,12 @@ function automationsPlaceKey(place: AutomationsPlace): string {
 }
 
 function AutomationsRoutePlace(): React.JSX.Element {
-  const { tasks, room, phoneAccount } = useShellPlaces();
+  const { tasks, room, phoneAccount } = useShellPlaces(({ tasks, room, phoneAccount }) => ({
+    tasks,
+    room,
+    phoneAccount,
+  }));
+
   const { place } = useAutomationsPlace();
 
   return (

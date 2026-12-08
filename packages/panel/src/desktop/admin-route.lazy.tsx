@@ -5,7 +5,12 @@ import { DesktopAdmin } from "./desktop-admin.js";
 import { AdminRouteLoading, useShellPlaces } from "./desktop-shell.js";
 
 function AdminRoutePlace(): React.JSX.Element {
-  const { tasks, room, adminAccess } = useShellPlaces();
+  const { tasks, room, adminAccess } = useShellPlaces(({ tasks, room, adminAccess }) => ({
+    tasks,
+    room,
+    adminAccess,
+  }));
+
   const view = useAdminView();
   const admin = useAdminDoor(tasks);
 

@@ -39,6 +39,7 @@ import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { STRIP_TAB_KIND } from "@repo/ui/tab-strip-model";
 
 import { Outlet, useMatch } from "@tanstack/react-router";
+import { shallow, useSelector } from "@tanstack/react-store";
 import {
   Activity,
   createContext,
@@ -63,6 +64,7 @@ import { useAppCommand } from "../app-commands.js";
 import { appPlatform } from "../app-platform.js";
 import { CallAgentShown, CallCardDock } from "../call/standing-call.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
+import { type HeldSource, stillSource, useHeldStore } from "../held-store.js";
 import { useInboxOn } from "../inbox-on.js";
 import { KeptPoolProvider } from "../kept-pool.js";
 import { NewWorkspaceSteps } from "../onboarding/new-workspace-steps.js";
@@ -835,7 +837,19 @@ function usePressedWhileBehind(
 
 function KeptPages(): React.JSX.Element {
   const { tasks, room, looks, away, sidebar, phoneAccount, mentionedAgents, chipCards, shell } =
-    useShellPlaces();
+    useShellPlaces(
+      ({ tasks, room, looks, away, sidebar, phoneAccount, mentionedAgents, chipCards, shell }) => ({
+        tasks,
+        room,
+        looks,
+        away,
+        sidebar,
+        phoneAccount,
+        mentionedAgents,
+        chipCards,
+        shell,
+      }),
+    );
 
   const [kept] = useState(() => new PagesKept());
   kept.readBy(tasks.me);
@@ -926,15 +940,39 @@ interface ShellPlacesInput {
   readonly focusHolder: RefObject<Holder | undefined>;
 }
 
-const ShellPlacesContext = createContext<ShellPlacesInput | undefined>(undefined);
+type ShellPlacesStore = HeldSource<ShellPlacesInput>;
 
-export function useShellPlaces(): ShellPlacesInput {
-  const places = useContext(ShellPlacesContext);
+const ShellPlacesContext = createContext<ShellPlacesStore | undefined>(undefined);
 
-  if (places === undefined)
-    throw new Error("A place of the window is drawn under its shell alone.");
+function useShellPlacesStore(): ShellPlacesStore {
+  const store = useContext(ShellPlacesContext);
 
-  return places;
+  if (store === undefined) throw new Error("A place of the window is drawn under its shell alone.");
+
+  return store;
+}
+
+export function useShellPlaces<Picked>(pick: (places: ShellPlacesInput) => Picked): Picked {
+  return useSelector(useShellPlacesStore(), pick, { compare: shallow });
+}
+
+function ShellPlacesHolder({
+  places,
+  children,
+}: {
+  readonly places: ShellPlacesInput;
+  readonly children: React.ReactNode;
+}): React.JSX.Element {
+  return <ShellPlacesContext value={useHeldStore(places)}>{children}</ShellPlacesContext>;
+}
+
+function useHeldPlaces(outer: ShellPlacesStore, left: boolean): ShellPlacesStore {
+  const last = useRef(outer.get());
+
+  if (!left) last.current = outer.get();
+  const still = left ? last.current : undefined;
+
+  return useMemo(() => (still === undefined ? outer : stillSource(still)), [outer, still]);
 }
 
 export function DesktopShell({
@@ -1207,30 +1245,26 @@ export function DesktopShell({
 
   return (
     <NewWorkspaceOpener value={newWorkspace.onOpen}>
-      <ShellPlacesContext value={places}>
+      <ShellPlacesHolder places={places}>
         <CallAgentShown value={agentShown}>
           <Outlet />
         </CallAgentShown>
-      </ShellPlacesContext>
+      </ShellPlacesHolder>
     </NewWorkspaceOpener>
   );
 }
 
-interface LeftPageHeld {
-  readonly places: ShellPlacesInput;
-  readonly mentionedAgents: React.ComponentProps<typeof MentionedAgents>["value"];
-  readonly chipCards: React.ComponentProps<typeof ChipCards>["value"];
-}
+function LeftPageHold(): React.JSX.Element {
+  const held = useHeldPlaces(useShellPlacesStore(), useRoutesLeft());
 
-function LeftPageHold(drawn: LeftPageHeld): React.JSX.Element {
-  const left = useRoutesLeft();
-  const held = useRef(drawn);
-
-  if (!left) held.current = drawn;
-  const { places, mentionedAgents, chipCards } = held.current;
+  const { mentionedAgents, chipCards } = useSelector(
+    held,
+    (places) => ({ mentionedAgents: places.mentionedAgents, chipCards: places.chipCards }),
+    { compare: shallow },
+  );
 
   return (
-    <ShellPlacesContext value={places}>
+    <ShellPlacesContext value={held}>
       <MentionedAgents value={mentionedAgents}>
         <ChipCards value={chipCards}>
           <Outlet />
@@ -1241,7 +1275,7 @@ function LeftPageHold(drawn: LeftPageHeld): React.JSX.Element {
 }
 
 export function ShellPlaces(): React.JSX.Element {
-  const places = useShellPlaces();
+  const places = useSelector(useShellPlacesStore());
 
   const {
     tab,
@@ -1354,7 +1388,7 @@ export function ShellPlaces(): React.JSX.Element {
             inert={drawerOver || phoneTasks}
             data-inbox-shown={String(inboxOpen)}
           >
-            <LeftPageHold places={places} mentionedAgents={mentionedAgents} chipCards={chipCards} />
+            <LeftPageHold />
             <KeptPages />
             {inboxOpen || inboxKept ? (
               <KeptPage
@@ -1437,7 +1471,7 @@ export function AgentPlace(): React.JSX.Element | null {
 }
 
 export function UnknownWorkspacePlace(): React.JSX.Element {
-  const { room, tasks } = useShellPlaces();
+  const { room, tasks } = useShellPlaces(({ room, tasks }) => ({ room, tasks }));
 
   return (
     <ReplayUnmask>
@@ -1460,7 +1494,13 @@ function phoneAway(room: ShellRoom, away: TaskHeadBack): TaskHeadBack | undefine
 }
 
 export function StatePlace(): React.JSX.Element | null {
-  const { tasks, room, looks, away } = useShellPlaces();
+  const { tasks, room, looks, away } = useShellPlaces(({ tasks, room, looks, away }) => ({
+    tasks,
+    room,
+    looks,
+    away,
+  }));
+
   const routed = useTaskRouted();
 
   if (pooledTask(tasks, routed) !== undefined) return null;
@@ -1469,7 +1509,12 @@ export function StatePlace(): React.JSX.Element | null {
 }
 
 export function HomePlace(): React.JSX.Element {
-  const { tasks, room, looks, away } = useShellPlaces();
+  const { tasks, room, looks, away } = useShellPlaces(({ tasks, room, looks, away }) => ({
+    tasks,
+    room,
+    looks,
+    away,
+  }));
 
   if (tasks.boundFor !== undefined) {
     return <DesktopTasks tasks={tasks} looks={looks} room={room} away={phoneAway(room, away)} />;
@@ -1481,7 +1526,7 @@ export function HomePlace(): React.JSX.Element {
 }
 
 export function BoardRouteLoading(): React.JSX.Element | null {
-  const { tasks, room } = useShellPlaces();
+  const { tasks, room } = useShellPlaces(({ tasks, room }) => ({ tasks, room }));
   const bar = useBarStanding(tasks);
 
   if (mobileBarShown(room, tasks, bar)) return null;
@@ -1490,7 +1535,7 @@ export function BoardRouteLoading(): React.JSX.Element | null {
 }
 
 export function AutomationsRouteLoading(): React.JSX.Element {
-  const { room } = useShellPlaces();
+  const { room } = useShellPlaces(({ room }) => ({ room }));
 
   return <AutomationsLoading room={room} />;
 }
@@ -1502,7 +1547,7 @@ export function PersonRouteLoading(): React.JSX.Element {
 }
 
 export function AdminRouteLoading(): React.JSX.Element {
-  const { tasks, room } = useShellPlaces();
+  const { tasks, room } = useShellPlaces(({ tasks, room }) => ({ tasks, room }));
   const admin = useAdminDoor(tasks);
   const view = useAdminView();
 
@@ -1514,7 +1559,9 @@ export function SettingsFrame({
 }: {
   children: (exit: () => void) => React.ReactNode;
 }): React.JSX.Element {
-  const { tasks, history, room, onTabChange } = useShellPlaces();
+  const { tasks, history, room, onTabChange } = useShellPlaces(
+    ({ tasks, history, room, onTabChange }) => ({ tasks, history, room, onTabChange }),
+  );
 
   const exitSettings =
     history.away === undefined ? () => onTabChange(PANEL_TAB.TASKS) : history.onLeave;
@@ -1534,7 +1581,10 @@ export function VersionHistoryFrame({
 }: {
   children: (exit: () => void) => React.ReactNode;
 }): React.JSX.Element {
-  const { tasks, room, mentionedAgents, chipCards } = useShellPlaces();
+  const { tasks, room, mentionedAgents, chipCards } = useShellPlaces(
+    ({ tasks, room, mentionedAgents, chipCards }) => ({ tasks, room, mentionedAgents, chipCards }),
+  );
+
   const exitHistory = useVersionHistoryDoor(tasks).back;
 
   return (
@@ -1547,7 +1597,11 @@ export function VersionHistoryFrame({
 }
 
 export function VersionHistoryRouteLoading(): React.JSX.Element {
-  const { tasks, history, room } = useShellPlaces();
+  const { tasks, history, room } = useShellPlaces(({ tasks, history, room }) => ({
+    tasks,
+    history,
+    room,
+  }));
 
   return (
     <VersionHistoryFrame>
@@ -1564,7 +1618,11 @@ export function VersionHistoryRouteLoading(): React.JSX.Element {
 }
 
 export function SettingsRouteLoading(): React.JSX.Element {
-  const { history, room, settingsStep } = useShellPlaces();
+  const { history, room, settingsStep } = useShellPlaces(({ history, room, settingsStep }) => ({
+    history,
+    room,
+    settingsStep,
+  }));
 
   return (
     <SettingsFrame>

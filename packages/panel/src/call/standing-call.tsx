@@ -6,6 +6,7 @@ import { type StandingCall, VOICE_BOUNDS, VOICE_CALL_PRESS } from "@repo/feature
 import { CallCard, type CallCardSurface } from "@repo/ui";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { useQuery } from "@tanstack/react-query";
+import { useSelector } from "@tanstack/react-store";
 import {
   createContext,
   type ReactNode,
@@ -17,6 +18,7 @@ import {
 } from "react";
 import { appBridge } from "../app-bridge.js";
 import { appPlatform } from "../app-platform.js";
+import { type HeldSource, stillSource, useHeldStore } from "../held-store.js";
 import { transcriptQuery } from "../live-reads.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { useVoiceCall } from "../voice-call.js";
@@ -33,9 +35,19 @@ interface StandingCard {
 
 const StandingCardContext = createContext<StandingCard | undefined>(undefined);
 
-const CallAgentShownContext = createContext<string | undefined>(undefined);
+const NO_AGENT_SHOWN = stillSource<string | undefined>(undefined);
 
-export const CallAgentShown = CallAgentShownContext.Provider;
+const CallAgentShownContext = createContext<HeldSource<string | undefined>>(NO_AGENT_SHOWN);
+
+export function CallAgentShown({
+  value,
+  children,
+}: {
+  readonly value: string | undefined;
+  readonly children: ReactNode;
+}): React.JSX.Element {
+  return <CallAgentShownContext value={useHeldStore(value)}>{children}</CallAgentShownContext>;
+}
 
 function bounded(words: string): string {
   return words.slice(0, VOICE_BOUNDS.MAX_CARD_CHARS);
@@ -151,7 +163,7 @@ export function CallCardDock({
   surface: CallCardSurface;
 }): React.JSX.Element | null {
   const standing = useContext(StandingCardContext);
-  const agentShown = useContext(CallAgentShownContext);
+  const agentShown = useSelector(useContext(CallAgentShownContext));
 
   const card =
     docked && standing !== undefined && standing.agentId !== agentShown ? standing.card : undefined;

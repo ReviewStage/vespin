@@ -3,7 +3,15 @@ import { DesktopSettings } from "./desktop-settings.js";
 import { SettingsFrame, useShellPlaces } from "./desktop-shell.js";
 
 function SettingsPlace(): React.JSX.Element {
-  const { sidebar, room, settingsStep, history, settings } = useShellPlaces();
+  const { sidebar, room, settingsStep, history, settings } = useShellPlaces(
+    ({ sidebar, room, settingsStep, history, settings }) => ({
+      sidebar,
+      room,
+      settingsStep,
+      history,
+      settings,
+    }),
+  );
 
   return (
     <SettingsFrame>

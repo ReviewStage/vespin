@@ -4,7 +4,10 @@ import { mobileBarShown, useBarStanding } from "./mobile-bar.js";
 import { TasksPage } from "./tasks-page.js";
 
 function BoardRoutePlace(): React.JSX.Element | null {
-  const { tasks, room, tasksPagesHeld, sidebar } = useShellPlaces();
+  const { tasks, room, tasksPagesHeld, sidebar } = useShellPlaces(
+    ({ tasks, room, tasksPagesHeld, sidebar }) => ({ tasks, room, tasksPagesHeld, sidebar }),
+  );
+
   const bar = useBarStanding(tasks);
 
   if (mobileBarShown(room, tasks, bar)) return null;
