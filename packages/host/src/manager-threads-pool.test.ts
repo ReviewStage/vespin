@@ -12,6 +12,7 @@ import { createLiveQueryCollection } from "@tanstack/db";
 import { Duration, Effect, Exit, Fiber, Option, Queue, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import {
+  MANAGER_THREAD,
   type ManagerThreadsAnswer,
   type ManagerThreadsSeal,
   managerThreadsPool,
@@ -191,10 +192,49 @@ function opened(file: string) {
         Effect.as(Queue.offer(pages, answerOf(said)), seal),
       );
 
-    const drawnAs = (roots: readonly string[]): Effect.Effect<void> =>
+    const drawnWhere = (
+      matches: (rows: readonly PooledManagerThread[]) => boolean,
+    ): Effect.Effect<void> =>
       Effect.flatMap(Queue.take(drawnRows), (rows) =>
-        rows.map((row) => row.id).join() === roots.join() ? Effect.void : drawnAs(roots),
+        matches(rows) ? Effect.void : drawnWhere(matches),
       );
+
+    const drawnAs = (roots: readonly string[]) =>
+      drawnWhere((rows) => rows.map((row) => row.id).join() === roots.join());
+
+    const threadIds = Effect.gen(function* () {
+      const collection = yield* pool.collection(MANAGER_THREAD);
+
+      const query = createLiveQueryCollection({
+        query: (q) => q.from({ thread: collection }),
+        startSync: true,
+        gcTime: 0,
+      });
+
+      yield* Effect.promise(() => query.preload());
+
+      const ids = query.toArray.map((row) => rowOf<PooledManagerThread, object>(row).id).toSorted();
+
+      yield* Effect.promise(() => query.cleanup());
+
+      return ids;
+    });
+
+    const messageRows = Effect.gen(function* () {
+      const collection = yield* pool.collection(MESSAGE);
+
+      const query = createLiveQueryCollection({
+        query: (q) => q.from({ message: collection }),
+        startSync: true,
+        gcTime: 0,
+      });
+
+      yield* Effect.promise(() => query.preload());
+      const rows = query.toArray.map((row) => rowOf<PooledMessage, object>(row));
+      yield* Effect.promise(() => query.cleanup());
+
+      return rows;
+    });
 
     const messageIds = Effect.gen(function* () {
       const collection = yield* pool.collection(MESSAGE);
@@ -216,9 +256,13 @@ function opened(file: string) {
 
     return {
       threads,
+      messages,
+      threadIds,
+      messageRows,
       answered,
       paged,
       drawnAs,
+      drawnWhere,
       messageIds,
       close: Scope.close(scope, Exit.void),
     };
@@ -316,4 +360,133 @@ it.effect("a whole answer that no longer carries a kept thread drops it", () =>
 
     yield* held.close;
   }),
+);
+
+const FIRST_PAGE = Array.from({ length: 51 }, (_, at) => thread(`new-${at}`, 1000 - at));
+
+const FIRST_DRAWN = FIRST_PAGE.map((row) => row.rootMessageId);
+
+it.effect(
+  "an older page asked before a whole answer landed is refused, so a thread the whole answer withdrew never comes back",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const held = yield* opened(file);
+
+      yield* held.answered({ threads: FIRST_PAGE, next: "10" });
+      yield* held.drawnAs(FIRST_DRAWN);
+
+      const older = yield* Effect.forkChild(held.threads.older);
+      const refreshed = FIRST_PAGE.map((row) => ({ ...row, replyCount: 9 }));
+
+      yield* held.answered({ threads: refreshed, next: "20" });
+      yield* held.drawnWhere((rows) => rows[0]?.replyCount === 9);
+      yield* held.paged({ threads: [thread("revoked", 5)], next: "11" });
+
+      assert.equal(yield* Fiber.join(older), OLDER_PAGE.MORE);
+      assert.ok(!(yield* held.threadIds).includes("revoked"));
+
+      yield* held.close;
+    }),
+);
+
+it.effect(
+  "a thread a delta lands below the confirmed page waits for the page, and the next page is asked from the page's floor",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const held = yield* opened(file);
+
+      yield* held.answered({ threads: FIRST_PAGE, next: "10" });
+      yield* held.drawnAs(FIRST_DRAWN);
+      yield* held.answered({ threads: [thread("marked", 5)], next: "11", past: "10" });
+
+      const older = yield* Effect.forkChild(held.threads.older);
+      const asked = yield* held.paged({
+        threads: [thread("between", 500), thread("marked", 5)],
+        next: "12",
+      });
+
+      assert.equal(asked.before, "950");
+      yield* held.drawnAs([...FIRST_DRAWN, "between", "marked"]);
+      yield* Fiber.join(older);
+
+      yield* held.close;
+    }),
+);
+
+it.effect(
+  "a full whole answer after the end was reached asks the server for older threads again",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const held = yield* opened(file);
+
+      yield* held.answered({ threads: FIRST_PAGE, next: "10" });
+      yield* held.drawnAs(FIRST_DRAWN);
+
+      const ended = yield* Effect.forkChild(held.threads.older);
+      yield* held.paged({ threads: [], next: "11" });
+      assert.equal(yield* Fiber.join(ended), OLDER_PAGE.DONE);
+
+      const refreshed = FIRST_PAGE.map((row) => ({ ...row, replyCount: 9 }));
+      yield* held.answered({ threads: refreshed, next: "20" });
+      yield* held.drawnWhere((rows) => rows[0]?.replyCount === 9);
+
+      const older = yield* Effect.forkChild(held.threads.older);
+      const asked = yield* held.paged({ threads: [thread("gained", 1)], next: "21" });
+
+      assert.equal(asked.before, "950");
+      assert.equal(yield* Fiber.join(older), OLDER_PAGE.DONE);
+
+      yield* held.close;
+    }),
+);
+
+it.effect(
+  "a message laid from the threads read never rolls back a newer one, and its attachments move as the chat's own do",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const held = yield* opened(file);
+      const attached = (attachmentId: string) => ({
+        attachmentId,
+        name: `${attachmentId}.png`,
+        mediaType: "image/png",
+        messageId: "one",
+        position: 0,
+      });
+
+      yield* held.messages.lay({
+        messages: [{ ...message("one", 1), text: "newer" }],
+        files: [attached("first")],
+        goneMessages: [],
+        goneFiles: [],
+        at: 20n,
+      });
+      yield* held.messages.lay({
+        messages: [{ ...message("one", 1), text: "older" }],
+        files: [attached("first")],
+        goneMessages: [],
+        goneFiles: [],
+        at: 10n,
+      });
+      yield* held.messages.lay({
+        messages: [],
+        files: [attached("second")],
+        goneMessages: [],
+        goneFiles: ["first"],
+        at: 30n,
+      });
+
+      assert.deepEqual(
+        (yield* held.messageRows).map((row) => [
+          row.text,
+          row.files.map((file) => file.attachmentId),
+        ]),
+        [["newer", ["second"]]],
+      );
+
+      yield* held.close;
+    }),
 );

@@ -140,7 +140,9 @@ export interface MessagesPoolDependencies {
 export interface LaidMessages {
   readonly messages: readonly MessageRow[];
   readonly files: readonly MessageFile[];
-  readonly gone: readonly string[];
+  readonly goneMessages: readonly string[];
+  readonly goneFiles: readonly string[];
+  readonly at: bigint | undefined;
 }
 
 type MessagesIndex = PoolKindIndex<typeof POOL_KIND.MESSAGE>;
@@ -469,6 +471,30 @@ function filesMoved(
 
     return [{ ...message, files: filesInOrder([...left, ...carried]) }];
   });
+}
+
+function laidRows(stood: Stood, laid: LaidMessages): Effect.Effect<readonly PooledMessage[]> {
+  const carried = new Set(laid.messages.map((message) => message.id));
+  const filesOf = filesByMessage(laid.files);
+  const answered = laid.messages.map((message) => pooled(message, filesOf.get(message.id) ?? []));
+
+  const loose = filesByMessage(
+    laid.files.filter((file) => file.messageId === null || !carried.has(file.messageId)),
+  );
+
+  if (loose.size === 0 && laid.goneFiles.length === 0) return Effect.succeed(answered);
+
+  return Effect.map(
+    readOnce(() => everyQuery(stood.collection)),
+    (held) => [
+      ...answered,
+      ...filesMoved(
+        held.filter((message) => !carried.has(message.id)),
+        loose,
+        new Set(laid.goneFiles),
+      ),
+    ],
+  );
 }
 
 const ASKED_HOW = { WHOLE: "whole", DELTA: "delta", PAGE: "page" } as const;
@@ -1492,18 +1518,21 @@ export function messagesPool(
     const olderThread: MessagesPool["olderThread"] = ({ agentId, root }) =>
       olderShown({ kind: THREAD_KEY.CHAT, agentId, root });
 
-    const lay: MessagesPool["lay"] = ({ messages, files, gone }) =>
+    const lay: MessagesPool["lay"] = (laid) =>
       Effect.flatMap(standing, (held) =>
         committed(
           held,
-          Effect.suspend(() => {
-            const filesOf = filesByMessage(files);
-            const rows = messages.map((message) => pooled(message, filesOf.get(message.id) ?? []));
+          Effect.gen(function* () {
+            const rows = yield* laidRows(held, laid);
 
-            return whileLanding(
+            yield* whileLanding(
               held,
-              held.rows.answer(rows, { gone, cursor: held.marks }),
-              rows.length > 0 || gone.length > 0,
+              held.rows.answer(rows, {
+                gone: laid.goneMessages,
+                ...(laid.at === undefined ? undefined : { at: laid.at }),
+                cursor: held.marks,
+              }),
+              rows.length > 0 || laid.goneMessages.length > 0,
             );
           }),
         ),
