@@ -20,6 +20,7 @@ export const SURFACE_KIND = {
   COMMENTS: "comments",
   PAGE: "page",
   HISTORY: "history",
+  SIDEBAR: "sidebar",
 } as const;
 
 export type SurfaceKind = (typeof SURFACE_KIND)[keyof typeof SURFACE_KIND];
