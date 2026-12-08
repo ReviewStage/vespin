@@ -193,6 +193,9 @@ import {
   useThreadDoors,
 } from "./manager-chat-threads.js";
 import { CHAT_MESSAGE_GONE, useMessageAsked, useMessageReveal } from "./message-links.js";
+import { useMessagesMade } from "./message-made.js";
+import { MessageMadeChips } from "./message-made-chips.js";
+import type { MessagesMade } from "./message-made-model.js";
 import { REPLY_SCOPE, ReplyToSelection, useBoxReplyDoor } from "./reply-to-selection.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";
 import { type ThreadOlder, useMessagesFromDevice, useThreadRows } from "./thread-rows.js";
@@ -233,6 +236,7 @@ interface ChatDoors {
   readonly edit: ChatEdit;
   readonly markUnread?: ((message: ManagerChatLiveMessage) => void) | undefined;
   readonly reminders: ChatReminders;
+  readonly made: MessagesMade;
 }
 
 type ChatReminders = (message: ManagerChatLiveMessage) => MessageReminding;
@@ -550,6 +554,7 @@ function PersonMessageRow({
         under={
           <>
             <ChatReactions message={message} react={doors.react} agent={doors.manager} />
+            <MessageMadeChips managerId={doors.agentId} made={doors.made.get(message.id)} />
             {thread.summary}
           </>
         }
@@ -1209,6 +1214,7 @@ function useManagerChatBox({
 
   const edit = useChatEdit(editBox);
   const reminders = useChatReminders(agent.id, control.me);
+  const made = useMessagesMade(agent.id);
 
   const doors: ChatDoors = useMemo(
     () => ({
@@ -1220,8 +1226,9 @@ function useManagerChatBox({
       pin,
       edit,
       reminders,
+      made,
     }),
-    [agent.id, manager, control.me, delegation, react, pin, edit, reminders],
+    [agent.id, manager, control.me, delegation, react, pin, edit, reminders, made],
   );
 
   const workOf = (line: ManagerChatLine): ReactNode | null =>

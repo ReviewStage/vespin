@@ -73,6 +73,7 @@ import {
 import { useCreator } from "../member-directory.js";
 import { useMutationCalls } from "../mutation-calls.js";
 import { useSteadyDoor } from "../steady-door.js";
+import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { useToast } from "../toast.js";
 import { useDescriptionsDatedFrom } from "../workspace-experiments.js";
 import {
@@ -118,6 +119,7 @@ import {
   type TaskReader,
   useEditReader,
 } from "./edit-ref.js";
+import { FromMessageLine } from "./from-message-line.js";
 import { type MentionDoors, mentionLinkDrawer, type OpenFileLines } from "./mention-chip.js";
 import { TaskPath, TaskStandingChips, type TaskStandingDoor } from "./task-standing.js";
 import { TaskTitle } from "./task-title.js";
@@ -274,6 +276,7 @@ function DescriptionByline({
   const maker = useTaskMaker(task);
   const now = useMinute();
   const saved = edit?.at ?? task.updatedAt;
+  const from = useTaskListRow(useTaskListCollections().tasks, task.id)?.fromMessage;
 
   return (
     <DocumentByline
@@ -281,6 +284,11 @@ function DescriptionByline({
       maker={maker}
       createdAt={task.createdAt}
       now={now}
+      from={
+        from === undefined ? undefined : (
+          <FromMessageLine from={from} readerId={place.reader.readerId} now={now} />
+        )
+      }
       edited={
         saved < datedFrom ? (
           <>

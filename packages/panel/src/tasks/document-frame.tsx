@@ -37,6 +37,7 @@ export function DocumentByline({
   now,
   edited,
   saved,
+  from,
   end,
 }: {
   creator: Actor | undefined;
@@ -45,6 +46,7 @@ export function DocumentByline({
   now: number;
   edited?: ReactNode;
   saved?: ReactNode;
+  from?: ReactNode;
   end?: ReactNode;
 }): React.JSX.Element {
   return (
@@ -76,6 +78,7 @@ export function DocumentByline({
             </span>
           </>
         )}
+        {from === undefined ? null : <> {from}</>}
         {edited === undefined ? null : (
           <>
             {" "}
