@@ -274,6 +274,70 @@ it.effect(
     }),
 );
 
+it.effect(
+  "an Inbox reply the service never answered waits in the outbox with its item drawn answered, and a read state marked after it is sent behind it as the outbox drains",
+  () =>
+    Effect.gen(function* () {
+      let minted = 0;
+
+      const pool = yield* entityPool({
+        mintKey: () => {
+          minted += 1;
+
+          return `write-${minted}`;
+        },
+        replayRefused: Effect.void,
+      });
+
+      const harness = yield* subject({ pool, messagesOn: () => true });
+      harness.sealItems(LIVE_ANSWERED);
+      yield* harness.open;
+      yield* settled;
+      const notice: InboxItem = { ...ITEM, needsReply: false, unread: true };
+      deliverItems(harness.live, [stampOf(notice, TASK_ID)], [notice]);
+      yield* toldTimes(harness.accountItems, 1);
+
+      harness.leaveWritesUnanswered(true);
+
+      const reply = yield* Effect.forkChild(
+        harness.acts.AGENTS_INBOX_MESSAGE({
+          itemId: notice.id,
+          text: "Thanks.",
+          revision: notice.revision,
+          clientKey: SENT_KEY,
+        }),
+      );
+
+      yield* settled;
+      assert.equal(pool.queued().length, 1);
+      assert.equal(heldItemTold(harness.accountItems)?.status, INBOX_STATUS.ANSWERED);
+
+      const marked = yield* Effect.forkChild(
+        harness.acts.AGENTS_INBOX_READ_STATE({ itemId: notice.id, unread: true }),
+      );
+
+      yield* settled;
+      assert.equal(pool.queued().length, 2);
+
+      harness.leaveWritesUnanswered(false);
+      yield* pool.resend;
+      yield* Fiber.join(reply);
+      yield* Fiber.join(marked);
+
+      assert.deepEqual(
+        [
+          ...new Set(
+            harness.asked.filter(
+              (each) => each.startsWith("inbox-message:") || each.startsWith("inbox-unread:"),
+            ),
+          ),
+        ],
+        [`inbox-message:${notice.id}:Thanks.::${SENT_KEY}`, `inbox-unread:${notice.id}`],
+      );
+      assert.deepEqual(pool.queued(), []);
+    }),
+);
+
 function followersTold(told: readonly WireValue[]): AppAgentFollowers[string][string] | undefined {
   return followersIn(told.at(-1));
 }

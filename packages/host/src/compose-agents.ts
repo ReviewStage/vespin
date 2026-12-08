@@ -136,6 +136,7 @@ import {
 import { carried, GATEWAY_EVENT, GATEWAY_METHOD } from "@repo/gateway";
 import {
   type AnyWrite,
+  anyBeside,
   anyWrite,
   declaredEither,
   declaredWrite,
@@ -1752,15 +1753,6 @@ function composed(
     asked(client.chatEdit(agentId, messageId, request)),
   );
 
-  const messageWritten = messageWrites({
-    pool: dependencies.pool,
-    on: () => dependencies.messagesOn?.() === true,
-    send: declaredWrite(dependencies.pool, chatSent),
-    sendOnce: declaredWrite(dependencies.pool, chatSentOnce),
-    sender: () => dependencies.reader?.(),
-    now: kernel.now,
-  });
-
   const pressed = queues.inTurn((params: ReplyButtonPressParams) =>
     asked(client.pressReplyButton(params)),
   );
@@ -2054,30 +2046,51 @@ function composed(
       ({ itemId, ...request }, key) => asked(client.takeBackInbox(itemId, request, key)),
     );
 
+    const messageChange = ({
+      itemId,
+      answers,
+      revision,
+      clientKey: key,
+      text,
+    }: AgentInboxMessageParams): InboxChange => {
+      const [by, at] = [reader(), kernel.now()];
+
+      if (answers === undefined) {
+        return {
+          kind: INBOX_CHANGE.REPLIED,
+          itemId,
+          item: (item) => repliedNow(item, revision, by, at),
+        };
+      }
+
+      return {
+        kind: INBOX_CHANGE.SETTLED,
+        itemId,
+        item: (item) =>
+          asksOpen(item, answers.ask)
+            ? answeredNow(item, { key, text, answers }, by, at)
+            : undefined,
+      };
+    };
+
+    const messageOnce = ({ itemId, ...request }: AgentInboxMessageParams) =>
+      asked(client.messageInbox(itemId, request));
+
     const messaged = inboxWrite<AgentInboxMessageParams, AgentInboxMessagedView>(
       ({ itemId }) => [itemId],
-      ({ itemId, answers, revision, clientKey: key, text }) => {
-        const [by, at] = [reader(), kernel.now()];
-
-        if (answers === undefined) {
-          return {
-            kind: INBOX_CHANGE.REPLIED,
-            itemId,
-            item: (item) => repliedNow(item, revision, by, at),
-          };
-        }
-
-        return {
-          kind: INBOX_CHANGE.SETTLED,
-          itemId,
-          item: (item) =>
-            asksOpen(item, answers.ask)
-              ? answeredNow(item, { key, text, answers }, by, at)
-              : undefined,
-        };
-      },
-      ({ itemId, ...request }) => asked(client.messageInbox(itemId, request)),
+      messageChange,
+      messageOnce,
     );
+
+    const messageBeside = (_params: AgentInboxMessageParams) => [
+      anyBeside({
+        kind,
+        keys: ({ itemId }: AgentInboxMessageParams) => [itemId],
+        change: messageChange,
+        confirmedBy: (answer: AgentInboxMessagedView) =>
+          "failure" in answer ? undefined : answer.txid,
+      }),
+    ];
 
     const marked = inboxWrite<AgentInboxReadStateParams, AgentInboxReadStateView>(
       ({ itemId }) => [itemId],
@@ -2136,6 +2149,8 @@ function composed(
       close: declaredWrite(dependencies.pool, closed),
       takeBack: declaredWrite(dependencies.pool, tookBack),
       message: declaredWrite(dependencies.pool, messaged),
+      messageOnce,
+      messageBeside,
       readState: declaredWrite(dependencies.pool, marked),
       remind: declaredWrite(dependencies.pool, reminded),
       readAll: declaredWrite(dependencies.pool, markedAll),
@@ -2160,6 +2175,17 @@ function composed(
   const leanWrites = inboxWritesOn(INBOX_THREAD, threadItemOf);
   const wholeWrites = inboxWritesOn(INBOX_ITEM, itemOf);
   const keptLean = () => dependencies.inboxKeeping?.() === INBOX_KEEPING.LEAN;
+
+  const messageWritten = messageWrites({
+    pool: dependencies.pool,
+    on: () => dependencies.messagesOn?.() === true,
+    send: declaredWrite(dependencies.pool, chatSent),
+    sendOnce: declaredWrite(dependencies.pool, chatSentOnce),
+    messageOnce: (params) => (keptLean() ? leanWrites : wholeWrites).messageOnce(params),
+    messageBeside: (params) => (keptLean() ? leanWrites : wholeWrites).messageBeside(params),
+    sender: () => dependencies.reader?.(),
+    now: kernel.now,
+  });
 
   const acts: AgentsActs = {
     CHAPTERS_REPOSITORY_GENERATE: (key) => asked(pullRequests.generateChapters(key)),

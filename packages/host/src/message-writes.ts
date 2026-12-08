@@ -6,6 +6,7 @@ import {
   type AgentInboxMessagedView,
   type AgentInboxMessageParams,
   agentChatSendParamsSchema,
+  agentInboxMessageParamsSchema,
   type ManagerChatEditParams,
   type ManagerChatPinParams,
   type ManagerChatReactParams,
@@ -19,6 +20,7 @@ import {
   withReaction,
 } from "@repo/features/manager-chat-live";
 import {
+  type AnyBeside,
   type AnyWrite,
   anyWrite,
   type DeclaredHandler,
@@ -51,6 +53,10 @@ export interface MessageWritesDependencies {
   readonly on: () => boolean;
   readonly send: (params: AgentChatSendParams) => Effect.Effect<AgentChatSendAnswerView>;
   readonly sendOnce: (params: AgentChatSendParams) => Effect.Effect<AgentChatSendAnswerView>;
+  readonly messageOnce: (params: AgentInboxMessageParams) => Effect.Effect<AgentInboxMessagedView>;
+  readonly messageBeside: (
+    params: AgentInboxMessageParams,
+  ) => readonly AnyBeside<AgentInboxMessageParams, AgentInboxMessagedView>[];
   readonly sender: () => MessageSender | undefined;
   readonly now: () => number;
 }
@@ -118,6 +124,7 @@ export interface MessageWrites {
 
 const MESSAGE_QUEUED_WRITE = {
   CHAT_SEND: "messages.chatSend",
+  INBOX_MESSAGE: "messages.inboxMessage",
 } as const;
 
 const UNANSWERED = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
@@ -242,6 +249,19 @@ function standsAs<Params, Answer>(
   return { sent: refused === undefined ? drawn : { ...drawn, refused } };
 }
 
+function besideOf<Params, Answer>(
+  beside: AnyBeside<Params, Answer>,
+): AnyBeside<SendInput<Params>, Answer> {
+  return (use) =>
+    beside((change) =>
+      use({
+        ...change,
+        keys: (input: SendInput<Params>) => change.keys(input.params),
+        change: (input: SendInput<Params>) => change.change(input.params),
+      }),
+    );
+}
+
 function unanswered(refused: MessageRefusal): boolean {
   return writeUntakenOf(refused.cause) === WRITE_UNTAKEN.UNANSWERED;
 }
@@ -250,9 +270,13 @@ function sendDeclaration<Params extends { readonly clientKey: string }, Answer e
   plan: SendPlan<Params, Answer>,
   refusalOf: (answer: Answer) => MessageRefusal | undefined,
   queue?: SendQueue<Params, Answer>,
+  beside?: (params: Params) => readonly AnyBeside<Params, Answer>[],
 ): WriteDeclaration<PooledMessage, MessageChange, SendInput<Params>, Answer> {
   return {
     kind: MESSAGE,
+    ...(beside === undefined
+      ? undefined
+      : { beside: (input: SendInput<Params>) => beside(input.params).map(besideOf) }),
     keys: ({ params }) => [params.clientKey],
     change: (input) => standsAs(plan, input),
     send: (input) =>
@@ -316,6 +340,26 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
   const sending = sendDeclaration(
     { sent: chatSent, send: (params) => dependencies.send(withId(params)) },
     refusalOf<AgentChatSendAnswerView>,
+  );
+
+  const inboxSent = (params: AgentInboxMessageParams): SentMessage => ({
+    ...params,
+    agentId: null,
+    chatId: null,
+  });
+
+  const inboxWithId = (params: AgentInboxMessageParams) =>
+    params.answers === undefined ? withId(params) : params;
+
+  const queuedMessaging = sendDeclaration(
+    { sent: inboxSent, send: (params) => dependencies.messageOnce(inboxWithId(params)) },
+    refusalOf<AgentInboxMessagedView>,
+    {
+      name: MESSAGE_QUEUED_WRITE.INBOX_MESSAGE,
+      params: agentInboxMessageParamsSchema,
+      queued: UNANSWERED,
+    },
+    dependencies.messageBeside,
   );
 
   const clientMinted = (params: ClientMinted) =>
@@ -386,21 +430,26 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
   const sent = (params: AgentChatSendParams) =>
     (params.attachments ?? []).length === 0 ? queuedSent(params) : sentNow(params);
 
+  const queuedMessaged = declaredWrite(pool, queuedMessaging, {
+    read: sentInput<AgentInboxMessageParams>,
+  });
+
   const messaged: MessageWrites["messaged"] = (send) =>
     declaredEither(
-      messages,
-      declaredWrite(
-        pool,
-        sendDeclaration(
-          {
-            sent: (params: AgentInboxMessageParams) => ({ ...params, agentId: null, chatId: null }),
-            send: (params) => send(params.answers === undefined ? withId(params) : params),
-          },
-          refusalOf<AgentInboxMessagedView>,
+      (params) => messages(params) && (params.attachments ?? []).length === 0,
+      queuedMessaged,
+      declaredEither(
+        messages,
+        declaredWrite(
+          pool,
+          sendDeclaration(
+            { sent: inboxSent, send: (params) => send(inboxWithId(params)) },
+            refusalOf<AgentInboxMessagedView>,
+          ),
+          { read: sentInput<AgentInboxMessageParams> },
         ),
-        { read: sentInput<AgentInboxMessageParams> },
+        send,
       ),
-      send,
     );
 
   const unsent = ({ agentId, clientKey }: ManagerChatUnsendParams) =>
@@ -420,6 +469,6 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
     edited,
     reacted,
     pinned,
-    queueable: [anyWrite(queuedSending)],
+    queueable: [anyWrite(queuedSending), anyWrite(queuedMessaging)],
   };
 }
