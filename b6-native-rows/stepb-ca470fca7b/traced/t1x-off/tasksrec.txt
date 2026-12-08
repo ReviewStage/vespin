@@ -1,0 +1,3 @@
+tasksrec: finger down (maestro.log) 1796765914420, 294 ms into the tap step
+tasksrec: tap step start 1796765914126, COMPLETED stamp 1796765913978 (-148 ms apart)
+tasksrec: touch frame None, first-row frame None, settled frame None (frames 1537); Maestro tap->paint 0 ms
