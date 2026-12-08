@@ -447,6 +447,10 @@ function retiredCollectionsDropped(
   });
 }
 
+export function warmStringCollation(): void {
+  void new Intl.Collator().compare("", "");
+}
+
 export const keptCollectionsAt = Effect.fn("host/keptCollectionsAt")(function* (
   collections: KeptCollectionsDriver,
   place: string,
@@ -454,7 +458,12 @@ export const keptCollectionsAt = Effect.fn("host/keptCollectionsAt")(function* (
 ): Effect.fn.Return<KeptCollections, LocalDatabaseFailed, Scope.Scope> {
   const opened = yield* Effect.acquireRelease(
     Effect.tryPromise({
-      try: () => collections.open(place),
+      try: () => {
+        const opening = collections.open(place);
+        warmStringCollation();
+
+        return opening;
+      },
       catch: (cause) => new LocalDatabaseFailed({ accountId, cause }),
     }),
     (database) => Effect.promise(() => database.close()),

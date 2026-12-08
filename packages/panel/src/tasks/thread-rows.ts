@@ -1,6 +1,7 @@
 import type { ManagerChatSending } from "@repo/features/agent-view";
 import { agentAttachmentTypeOf } from "@repo/features/agent-wire";
 import { chatMessageOfRow } from "@repo/features/messages-live";
+import { SURFACE_FAMILY, SURFACE_PLACEHOLDER, type SurfaceKind } from "@repo/features/surface-open";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppManagerChat } from "@repo/host/app-state";
@@ -12,10 +13,11 @@ import {
 } from "@repo/host/pool-rows";
 import { WINDOW_READ } from "@repo/host/read-window";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { poolRowsRetryMutation } from "../live-reads.js";
 import { usePoolRows } from "../pool-rows.js";
+import { beginSurfaceOpen, endSurfaceOpen, type SurfaceOpening } from "../surface-open-span.js";
 import { appStateQuery, selectSyncApplied } from "../use-app-state.js";
 
 type PooledMessage = PoolKindRows[typeof POOL_KIND.MESSAGE];
@@ -155,4 +157,50 @@ export function useThreadRows(index: MessagesIndex, value: string | undefined): 
       data: answered,
     },
   };
+}
+
+export interface MessagesOpen {
+  readonly shown: boolean;
+  readonly subject: string;
+  readonly kind: SurfaceKind;
+  readonly switched: boolean;
+  readonly heldSome: boolean;
+  readonly heldNewest: boolean;
+  readonly rows: number;
+}
+
+export function useMessagesOpenSpan(open: MessagesOpen): void {
+  const { shown, subject, kind, switched, heldSome, heldNewest, rows } = open;
+  const opening = useRef<SurfaceOpening | undefined>(undefined);
+  const heldNow = useRef({ heldSome, heldNewest });
+  heldNow.current = { heldSome, heldNewest };
+
+  useEffect(() => {
+    if (!shown) return;
+    const held = heldNow.current;
+
+    opening.current = beginSurfaceOpen(
+      {
+        family: SURFACE_FAMILY.MESSAGES,
+        kind,
+        switched,
+        heldSome: held.heldSome,
+        heldNewest: held.heldNewest,
+        placeholder: held.heldSome ? SURFACE_PLACEHOLDER.NONE : SURFACE_PLACEHOLDER.SKELETON,
+      },
+      subject,
+    );
+
+    return () => {
+      opening.current = undefined;
+    };
+  }, [shown, subject, kind, switched]);
+
+  useEffect(() => {
+    const begun = opening.current;
+
+    if (begun === undefined || !heldNewest) return;
+    opening.current = undefined;
+    endSurfaceOpen(begun, rows);
+  }, [heldNewest, rows, shown, subject, kind, switched]);
 }

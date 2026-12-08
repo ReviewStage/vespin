@@ -259,6 +259,7 @@ const MEDIA_REACH = 5;
 const TRANSCRIPT_OPEN = {
   family: SURFACE_FAMILY.TRANSCRIPTS,
   kind: SURFACE_KIND.TRANSCRIPT,
+  switched: false,
 } as const;
 
 const UNLISTED_AGENT = "Agent";

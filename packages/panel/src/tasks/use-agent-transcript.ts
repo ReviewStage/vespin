@@ -250,6 +250,7 @@ export function useAgentTranscript(input: {
                 {
                   family: SURFACE_FAMILY.TRANSCRIPTS,
                   kind: timesOpen,
+                  switched: false,
                   heldSome: drawsSome(standing),
                   heldNewest: drawsNewest(standing),
                   placeholder: drawsSome(standing)

@@ -6,6 +6,7 @@ import {
   keepsNoKind,
   keptCollectionsAt,
   type LocalDatabaseFailed,
+  warmStringCollation,
 } from "@repo/host/local-database";
 import { Duration, Effect, Option, type Scope } from "effect";
 
@@ -99,7 +100,9 @@ export const webKeptCollections = (
 
     const opening = yield* Effect.option(
       Effect.tryPromise(async (signal) => {
-        const database = await disk.open(path);
+        const pending = disk.open(path);
+        warmStringCollation();
+        const database = await pending;
 
         if (signal.aborted) {
           await database.close();
