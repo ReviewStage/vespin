@@ -1232,6 +1232,7 @@ summary button[data-tool-agent-ref]:focus-visible {
 
 .manager-thread-ask:not(:empty) {
   margin-block-start: auto;
+  margin-inline: calc(-1 * var(--content-inset));
   padding-block-start: var(--ui-block-gap);
 }
 
