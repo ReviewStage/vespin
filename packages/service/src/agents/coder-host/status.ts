@@ -71,6 +71,10 @@ export function startedBlank(agent: Agent | Pick<AgentLine, "brief">): boolean {
   return brief === AGENT_BRIEF.BLANK;
 }
 
+export function agentStartOf(agent: Agent) {
+  return { createdAt: agent.createdAt, blank: startedBlank(agent) };
+}
+
 function statusTurnOf(turn: AgentLatestTurn | undefined): StatusTurn | undefined {
   return turn === undefined
     ? undefined
