@@ -108,6 +108,8 @@ const NO_ANCHORS: ReadonlySet<string> = new Set();
 
 const OPEN_NOTHING = (): void => undefined;
 
+const SAVED_TEXT_FRESH_MS = 60_000;
+
 export interface TasklessPlace {
   readonly workspace: string;
   readonly workspaceId: string;
@@ -425,7 +427,7 @@ function newestRevisionQueryOptions(taskId: string | undefined, savedAt: number 
     queryKey: [QUERY_ROOT.TASK_NEWEST_REVISION, taskId, savedAt],
     queryFn:
       taskId === undefined || savedAt === undefined ? skipToken : () => newestRevisionText(taskId),
-    staleTime: Number.POSITIVE_INFINITY,
+    staleTime: SAVED_TEXT_FRESH_MS,
     retry: false,
   });
 }

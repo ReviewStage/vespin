@@ -565,25 +565,27 @@ function holdersOf<Row, Change>(
   );
 }
 
-function loadedFromDisk<Row extends object, Change>(
+function unreadFromDisk<Row extends object, Change>(
   rows: KindRows<Row, Change>,
   keys: readonly string[],
-): Effect.Effect<void> {
+): Effect.Effect<ReadonlySet<string>> {
   return Effect.suspend(() => {
     const unloaded = keys.filter((key) => rows.synced.row(key) === undefined);
     const { byKeys } = rows.kind;
 
-    if (unloaded.length === 0) return Effect.void;
+    if (unloaded.length === 0) return Effect.succeed(new Set<string>());
 
-    const read = byKeys === undefined ? Effect.undefined : rows.synced.read(byKeys(unloaded));
+    if (byKeys === undefined) return Effect.succeed(new Set(unloaded));
 
-    return Effect.flatMap(read, (loaded) =>
-      loaded === undefined
-        ? Effect.asVoid(placedWhole(rows, unloaded))
-        : Effect.sync(() => {
-            rows.synced.adopt(unloaded.flatMap((key) => loaded.get(key) ?? []));
-          }),
-    );
+    return Effect.map(rows.synced.read(byKeys(unloaded)), (loaded) => {
+      if (loaded === undefined) {
+        return new Set(unloaded.filter((key) => rows.synced.row(key) === undefined));
+      }
+
+      rows.synced.adopt(unloaded.flatMap((key) => loaded.get(key) ?? []));
+
+      return new Set<string>();
+    });
   });
 }
 
@@ -630,11 +632,11 @@ function confirmersOf<Row extends object, Change>(
         return Effect.succeed(holders);
       }
 
-      return Effect.map(loadedFromDisk(rows, untaken), () => {
+      return Effect.map(unreadFromDisk(rows, untaken), (unread) => {
         const since = holdersOf(rows.reads, keys);
-        const left = untakenBy(since, keys);
+        const left = untakenBy(since, keys).filter((key) => !unread.has(key));
 
-        return left.length === 0 && since.length > 0
+        return left.length === 0 && (since.length > 0 || unread.size > 0)
           ? since
           : [...since, standInFor<Row, Change>(left)];
       });

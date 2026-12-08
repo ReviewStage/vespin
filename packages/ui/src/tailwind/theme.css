@@ -52,8 +52,8 @@
   --grid-template-columns-version-track: 100% 100%;
   --grid-template-rows-version-track: minmax(0, 1fr);
   --animate-edit-composer-in:
-    ui-menu-arrive var(--ui-duration-quick) var(--ui-motion-exit) both,
-    ui-card-grow var(--ui-duration-fast) var(--ui-spring-fast) both;
+    ui-menu-arrive var(--ui-duration-quick) var(--ui-motion-exit) backwards,
+    ui-card-grow var(--ui-duration-fast) var(--ui-spring-fast) backwards;
   --animate-edit-composer-out:
     ui-menu-leave var(--ui-duration-exit) var(--ui-motion-exit) both,
     ui-card-shrink var(--ui-duration-exit) var(--ui-motion-exit) both;

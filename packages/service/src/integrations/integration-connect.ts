@@ -9,7 +9,6 @@ import {
   ConnectError,
   ConnectorInstallationRequiredError,
   type ConnectTokenResponse,
-  deleteTokenCacheEntry,
   getTokenResponse,
   NoValidTokenError,
   revokeToken,
@@ -79,7 +78,6 @@ export interface ConnectorService {
     options: { readonly fresh: boolean },
   ) => Effect.Effect<IntegrationToken, IntegrationConnectFailure>;
   readonly revoke: (subject: string) => Effect.Effect<void, IntegrationConnectFailure>;
-  readonly evict: (subject: string) => Effect.Effect<void>;
 }
 
 export type IntegrationConnectService = Readonly<Record<IntegrationProvider, ConnectorService>>;
@@ -133,21 +131,18 @@ const UNCONFIGURED_CONNECTOR: ConnectorService = {
   authorize: () => Effect.fail(NOT_CONFIGURED),
   token: () => Effect.fail(NOT_CONFIGURED),
   revoke: () => Effect.fail(NOT_CONFIGURED),
-  evict: () => Effect.void,
 };
 
 export interface ConnectSdk {
   readonly startAuthorization: typeof startAuthorization;
   readonly getTokenResponse: typeof getTokenResponse;
   readonly revokeToken: typeof revokeToken;
-  readonly deleteTokenCacheEntry: typeof deleteTokenCacheEntry;
 }
 
 const VERCEL_CONNECT_SDK: ConnectSdk = {
   startAuthorization,
   getTokenResponse,
   revokeToken,
-  deleteTokenCacheEntry,
 };
 
 const ACCOUNT_NAME_MAX = INTEGRATION_LABEL_MAX;
@@ -257,7 +252,6 @@ export function vercelConnector(
         try: () => sdk.revokeToken(connector, subjectOf(subject)),
         catch: failureOf,
       }),
-    evict: (subject) => Effect.sync(() => sdk.deleteTokenCacheEntry(connector, subjectOf(subject))),
   };
 }
 

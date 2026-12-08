@@ -200,6 +200,26 @@ test("a slice whose select answers an equal value after a write keeps the value 
   assert.equal(drawn.at(-1), drawn[0]);
 });
 
+test("a slice draws nothing once the document is removed", async () => {
+  const onlineOf = (state: AppStateSnapshot) => ({ online: state.network.online });
+  const drawn: ({ readonly online: boolean } | undefined)[] = [];
+
+  function Reader(): null {
+    drawn.push(useAppStateSlice(onlineOf));
+
+    return null;
+  }
+
+  writeAppState(stateWith({}, { version: 1, network: { online: true, reachable: true } }));
+  root = createRoot(document.createElement("div"));
+  act(() => root?.render(withQueryClient(createElement(Reader))));
+  await settle();
+  act(() => testQueryClientNow().removeQueries({ queryKey: appStateQuery.queryKey }));
+  await settle();
+
+  assert.deepEqual([drawn[0], drawn.at(-1)], [{ online: true }, undefined]);
+});
+
 test("a window following the host reads the whole document once, so no second read moves the host's baseline under the follow", async () => {
   let reads = 0;
   const answer = Promise.withResolvers<AppStateSnapshot>();

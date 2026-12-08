@@ -3,13 +3,13 @@ import { mkdir, readdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
-import type { LocalQueues, LocalStoreBackendSeam } from "@repo/host/effect";
+import { KEEPS_INBOX, type LocalQueues, type LocalStoreBackendSeam } from "@repo/host/effect";
 import {
   keptCollectionsOver,
   keptSqliteStore,
   type SqlitePrimitives,
 } from "@repo/host/kept-sqlite";
-import { KEEPS_EVERY_KIND } from "@repo/host/local-database";
+import { KEEPS_EVERY_KIND, KEPT_KINDS } from "@repo/host/local-database";
 import { nodeSqlitePrimitives } from "@repo/host/node";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { type KeptAnswer, type KeptLoad, type QueuedEntry, syncedCollection } from "@repo/sync";
@@ -24,6 +24,7 @@ import {
   type EarlyTerms,
   earlyDisk,
   type RawDisk,
+  usableOpfsDisk,
 } from "../src/app/web-kept-collections";
 import { type TabLocks, webLocalStore } from "../src/app/web-local-store";
 
@@ -418,15 +419,32 @@ it.effect("deletes every other account's store as an account signs in, and keeps
     const dana = yield* tabOpened(on);
     yield* dana.answered(wholeAnswer([FIRST], "1"));
     yield* dana.close;
+    const danas = yield* databaseNames(on);
+    const danasDeleted = new Map(danas.map((name) => [name, Deferred.makeUnsafe<void, string>()]));
+    const deleting = on.databases.deleteDatabase.bind(on.databases);
+
+    vi.spyOn(on.databases, "deleteDatabase").mockImplementation((name) => {
+      const request = deleting(name);
+      const settled = danasDeleted.get(name);
+
+      if (settled !== undefined) {
+        request.addEventListener("success", () => Deferred.doneUnsafe(settled, Effect.void));
+        request.addEventListener("error", () =>
+          Deferred.doneUnsafe(settled, Effect.fail(`${name} could not be deleted`)),
+        );
+      }
+
+      return request;
+    });
 
     const lee = yield* tabOpened(on, "user-lee");
     yield* lee.answered(wholeAnswer([SECOND], "2"));
+    yield* Effect.forEach(danasDeleted.values(), Deferred.await);
 
-    yield* Effect.promise(() => new Promise((resolve) => setImmediate(resolve))).pipe(
-      Effect.andThen(databaseNames(on)),
-      Effect.repeat({ until: (names) => names.length === 3, times: 100 }),
+    assert.deepEqual(
+      (yield* databaseNames(on)).filter((name) => danas.includes(name)),
+      [],
     );
-
     assert.deepEqual(yield* lee.loaded, keptLoad([SECOND], "2"));
     assert.equal(yield* (yield* tabOpened(on)).loaded, undefined);
   }),
@@ -657,6 +675,27 @@ it.effect(
         },
       );
     }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
+it.effect("keeps the inbox whole in memory at once where the browser refuses OPFS", () =>
+  Effect.gen(function* () {
+    const { memory } = memoryOf();
+
+    const disk = yield* Effect.promise(() =>
+      usableOpfsDisk(
+        { getDirectory: () => Promise.reject(new DOMException("private window", "SecurityError")) },
+        memory,
+        FREE.free,
+      ),
+    );
+
+    const store = webLocalStore({ ...browser(), kept: KEPT_KINDS.EVERY, disk });
+
+    assert.deepEqual(
+      { disk, keepsInbox: store.keepsInbox },
+      { disk: undefined, keepsInbox: KEEPS_INBOX.NEVER },
+    );
+  }),
 );
 
 it.effect(

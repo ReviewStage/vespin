@@ -1,4 +1,4 @@
-import { SYNC_FAMILY_LIST, SYNC_SWITCHES, type SyncSwitch } from "@repo/features/sync-families";
+import { SYNC_FAMILY, SYNC_SWITCHES, type SyncSwitch } from "@repo/features/sync-families";
 import type { UnparsedWireValue } from "@repo/wire";
 import { Option, Schema } from "effect";
 
@@ -52,6 +52,7 @@ export type ExperimentScope = (typeof EXPERIMENT_SCOPE)[keyof typeof EXPERIMENT_
 
 export interface ExperimentEntry {
   readonly key: Experiment;
+  readonly flags?: readonly Experiment[];
   readonly scope: ExperimentScope;
   readonly listed: boolean;
   readonly name: string;
@@ -60,14 +61,18 @@ export interface ExperimentEntry {
   readonly since: string;
 }
 
-const SYNC_EXPERIMENTS = SYNC_FAMILY_LIST.map((family) => {
-  const { switch: key, name, detail, owner, since } = family;
-
-  return { key, scope: EXPERIMENT_SCOPE.ACCOUNT, listed: true, name, detail, owner, since };
-});
-
 export const EXPERIMENTS = [
-  ...SYNC_EXPERIMENTS,
+  {
+    key: SYNC_FAMILY.TASKS.switch,
+    flags: SYNC_SWITCHES,
+    scope: EXPERIMENT_SCOPE.ACCOUNT,
+    listed: true,
+    name: "Instant sync",
+    detail:
+      "Keep tasks, messages, and transcripts on this device so they open instantly. Applies the next time the app starts.",
+    owner: "Charles",
+    since: "2026-12-08",
+  },
   {
     key: EXPERIMENT.CURSOR,
     scope: EXPERIMENT_SCOPE.ACCOUNT,
@@ -193,6 +198,16 @@ export function experimentsIn(
   workspace: WorkspaceExperimentChoices,
 ): ExperimentChoices {
   return { ...accountExperimentChoices(account), ...workspace };
+}
+
+export function experimentFlags(experiment: Experiment): readonly Experiment[] {
+  const entry: ExperimentEntry | undefined = EXPERIMENTS.find((each) => each.key === experiment);
+
+  return entry?.flags ?? [experiment];
+}
+
+export function experimentSwitchOn(choices: ExperimentChoices, experiment: Experiment): boolean {
+  return experimentFlags(experiment).every((flag) => choices[flag] === true);
 }
 
 export function experimentOn<Key extends Experiment>(

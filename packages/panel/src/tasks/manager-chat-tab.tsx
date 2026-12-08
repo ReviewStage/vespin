@@ -167,7 +167,7 @@ import {
 import { ComputerDock, useAppsDocked } from "./computer-dock.js";
 import {
   AskAnswerMessage,
-  AskEvents,
+  AskQuietMessage,
   AskResolvedMessage,
   ChatRowAnswered,
 } from "./feed-message.js";
@@ -194,6 +194,9 @@ import {
   useThreadDoors,
 } from "./manager-chat-threads.js";
 import { CHAT_MESSAGE_GONE, useMessageAsked, useMessageReveal } from "./message-links.js";
+import { useMessagesMade } from "./message-made.js";
+import { MessageMadeChips } from "./message-made-chips.js";
+import type { MessagesMade } from "./message-made-model.js";
 import { REPLY_SCOPE, ReplyToSelection, useBoxReplyDoor } from "./reply-to-selection.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";
 import {
@@ -241,6 +244,7 @@ interface ChatDoors {
   readonly edit: ChatEdit;
   readonly markUnread?: ((message: ManagerChatLiveMessage) => void) | undefined;
   readonly reminders: ChatReminders;
+  readonly made: MessagesMade;
 }
 
 type ChatReminders = (message: ManagerChatLiveMessage) => MessageReminding;
@@ -558,6 +562,7 @@ function PersonMessageRow({
         under={
           <>
             <ChatReactions message={message} react={doors.react} agent={doors.manager} />
+            <MessageMadeChips made={doors.made.get(message.id)} />
             {thread.summary}
           </>
         }
@@ -681,7 +686,7 @@ type ChatRow =
   | {
       readonly kind: typeof CHAT_ROW.QUIET;
       readonly key: string;
-      readonly quiet: readonly ChatAskQuiet[];
+      readonly quiet: ChatAskQuiet;
     }
   | { readonly kind: typeof CHAT_ROW.RULE; readonly key: string; readonly count: number }
   | { readonly kind: typeof CHAT_ROW.GAP; readonly key: string; readonly gap: ManagerChatGap }
@@ -1246,6 +1251,7 @@ function useManagerChatBox({
 
   const edit = useChatEdit(editBox);
   const reminders = useChatReminders(agent.id, control.me);
+  const made = useMessagesMade(agent.id);
 
   const doors: ChatDoors = useMemo(
     () => ({
@@ -1257,8 +1263,9 @@ function useManagerChatBox({
       pin,
       edit,
       reminders,
+      made,
     }),
-    [agent.id, manager, control.me, delegation, react, pin, edit, reminders],
+    [agent.id, manager, control.me, delegation, react, pin, edit, reminders, made],
   );
 
   const workOf = (line: ManagerChatLine): ReactNode | null =>
@@ -2039,7 +2046,13 @@ export function ManagerThreadTab({
     }
 
     if (row.kind === CHAT_ROW.QUIET) {
-      return <AskEvents quiet={row.quiet} agentName={agentName(agent, control.models)} />;
+      return (
+        <AskQuietMessage
+          quiet={row.quiet}
+          avatar={<ChatFace face={doors.manager.face} />}
+          name={<ManagerName manager={doors.manager} />}
+        />
+      );
     }
 
     return row.key === newKey ? (

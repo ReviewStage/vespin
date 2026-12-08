@@ -206,7 +206,7 @@ export const CHAT_PIN_WORDS = {
 export const CHAT_PINS_TAB_WORDS = {
   TAB: "Pinned",
   EMPTY_TITLE: "No pinned messages",
-  EMPTY: "Pin a message from its menu to keep it here for everyone who opens this Manager.",
+  EMPTY: "Pin a message to keep it here.",
   UNPIN: "Unpin thread",
 } as const;
 

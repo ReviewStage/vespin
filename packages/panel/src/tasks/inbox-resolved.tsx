@@ -1,5 +1,5 @@
 import type { InboxCloser } from "@repo/features/inbox-list-model";
-import { SETTLED_DID, SETTLED_SAID } from "@repo/features/manager-chat-ask";
+import { SETTLED_DID, SETTLED_SAID } from "@repo/features/inbox-list-model";
 import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
 import { ActorRef, commentAuthor } from "../actor-ref.js";
 import { namedCloser, useMemberDirectory, usePerson } from "../member-directory.js";

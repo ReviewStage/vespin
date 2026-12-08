@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { inboxAskingThread, inboxItemOfRow, inboxRowOf } from "./inbox-digest.js";
 import { EMPTY_INBOX_DRAFT, inboxThreadSend } from "./inbox-draft.js";
+import { SETTLED_SAID } from "./inbox-list-model.js";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -16,14 +17,12 @@ import {
   CHAT_THREAD_LINE,
   type ChatThreadAsk,
   chatAskOf,
-  chatAskQuietShown,
   chatLineOpens,
   chatLineSettled,
   chatThreadAsk,
   chatThreadLines,
   chatThreadLinesWithQuiet,
   chatThreadSummaryReplies,
-  SETTLED_SAID,
 } from "./manager-chat-ask.js";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "./manager-chat-live.js";
 
@@ -247,7 +246,7 @@ describe("an agent's withdraw of its ask in a Manager's chat", () => {
 });
 
 describe("an agent's replace of its ask", () => {
-  it("says the agent replaced it with its newer question, at the newer question's time", () => {
+  it("says the agent replaced it with its newer question as a settled line, at the newer question's time", () => {
     const replaced: InboxMessage = {
       ...ASK,
       ask: {
@@ -271,12 +270,13 @@ describe("an agent's replace of its ask", () => {
 
     const { quiet } = chatThreadAsk(WITHDRAWN_ITEM, [replaced, newer]);
 
-    expect(quiet?.map((each) => chatAskQuietShown(each, "Release manager"))).toEqual([
+    expect(quiet).toEqual([
       {
         key: ASK.id,
         kind: "replaced",
-        words: "Release manager replaced this with a newer question",
-        reason: undefined,
+        said: SETTLED_SAID.REPLACED_BY_QUESTION,
+        why: undefined,
+        note: undefined,
         at: 4_000,
       },
     ]);

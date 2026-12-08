@@ -340,6 +340,13 @@ function notTakenNote(item: InboxItem): string {
   }
 }
 
+interface Restored {
+  readonly itemId: string;
+  readonly said: InboxNote;
+  readonly place: InboxPlace;
+  readonly draft: Draft;
+}
+
 interface Attempt {
   readonly key: string;
   readonly words: string;
@@ -491,6 +498,29 @@ function draftOfUndelivered(item: InboxItem, reply: UndeliveredReply): Draft {
   return keptDraft(undeliveredDraft(item.thread ?? [], reply), item.revision);
 }
 
+function sameFiles(now: Draft["attachments"], back: Draft["attachments"]): boolean {
+  return (
+    now === back ||
+    (now.length === back.length &&
+      now.every(
+        (file, at) =>
+          file.name === back[at]?.name &&
+          file.mediaType === back[at]?.mediaType &&
+          file.data.length === back[at]?.data.length,
+      ))
+  );
+}
+
+function holdsOnly(now: Draft, back: Draft): boolean {
+  return (
+    now.text === back.text &&
+    now.press === back.press &&
+    sameFiles(now.attachments, back.attachments) &&
+    JSON.stringify([now.choices, now.values, now.steps ?? []]) ===
+      JSON.stringify([back.choices, back.values, back.steps ?? []])
+  );
+}
+
 function holdsNothing(draft: Draft): boolean {
   return (
     draft.text === "" &&
@@ -632,6 +662,7 @@ export function useHeldTaskInbox(input: {
   const queued = useRef(new Map<string, readonly QueuedReply[]>());
   const { mutate: unsendInbox } = useMutation(actMutation(ACT_KIND.AGENTS_INBOX_UNSEND));
   const answered = useRef(new Map<string, InboxItem>());
+  const restored = useRef(new Map<string, Restored>());
   const synced = useRef(syncedRows(pushed));
   const latest = useRef({ ...agents, taskId });
   latest.current = { ...agents, taskId };
@@ -674,6 +705,17 @@ export function useHeldTaskInbox(input: {
       return next;
     });
   }, []);
+
+  useEffect(() => {
+    for (const row of unsent) {
+      const back = restored.current.get(keyOf(row));
+
+      if (back === undefined) continue;
+      restored.current.delete(keyOf(row));
+      onDropNote(back.itemId, back.said);
+      writer.update(back.place, (now) => (holdsOnly(now, back.draft) ? EMPTY_DRAFT : now));
+    }
+  }, [unsent, writer, onDropNote]);
 
   const refused = useCallback(
     (itemId: string, failure: AgentCallFailure): InboxNote => {
@@ -819,23 +861,34 @@ export function useHeldTaskInbox(input: {
           if ("failure" in answer) {
             const kept = unsentNow.current.some((row) => keyOf(row) === reply.params.clientKey);
 
-            if (!kept) {
-              const went = undeliveredOf(reply, keptOn, {
-                why: UNHEARD_UNDELIVERED,
-                failed: answer,
-              });
+            if (kept) {
+              if (answer.failure !== AGENT_CALL_FAILURE.UNANSWERED)
+                refused(item.id, answer.failure);
 
-              attempts.current.set(item.id, {
-                key: reply.params.clientKey,
-                words: sentWords(went),
-              });
-              writer.update(draftPlace(item, keptOn), (now) =>
-                withTakenBack(now, draftOfUndelivered(item, went)),
-              );
+              return;
             }
 
-            if (!kept || answer.failure !== AGENT_CALL_FAILURE.UNANSWERED)
-              refused(item.id, answer.failure);
+            const went = undeliveredOf(reply, keptOn, {
+              why: UNHEARD_UNDELIVERED,
+              failed: answer,
+            });
+
+            const back = draftOfUndelivered(item, went);
+            const place = draftPlace(item, keptOn);
+
+            attempts.current.set(item.id, {
+              key: reply.params.clientKey,
+              words: sentWords(went),
+            });
+            writer.update(place, (now) => withTakenBack(now, back));
+
+            const said = refused(item.id, answer.failure);
+            restored.current.set(reply.params.clientKey, {
+              itemId: item.id,
+              said,
+              place,
+              draft: back,
+            });
 
             return;
           }
@@ -956,7 +1009,9 @@ export function useHeldTaskInbox(input: {
 
   const onRetryUndelivered = useCallback(
     (item: InboxItem, reply: UndeliveredReply) => {
-      if (filesLost(reply) || reply.startsThread === true || out.current.has(item.id)) return;
+      if (filesLost(reply) || out.current.has(item.id)) return;
+
+      if (fromDevice && reply.startsThread === true) return;
       note(item.id, undefined);
 
       if (!fromDevice) {

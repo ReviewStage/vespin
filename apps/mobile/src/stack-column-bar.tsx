@@ -14,7 +14,7 @@ import {
 import { Stack } from "expo-router";
 import type { ReactElement } from "react";
 
-function stackAct(act: BarAction, tint: string): ReactElement {
+export function stackAct(act: BarAction, tint: string): ReactElement {
   return (
     <Stack.Toolbar.Button
       key={act.label}

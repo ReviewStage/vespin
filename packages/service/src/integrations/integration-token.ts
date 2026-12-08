@@ -16,7 +16,7 @@ import { GITHUB_GRANT_REFUSAL, githubSignInGrant } from "./github-integration.js
 import {
   accountIntegrationConnect,
   INTEGRATION_CONNECT_FAILURE,
-  IntegrationConnect,
+  type IntegrationConnect,
 } from "./integration-connect.js";
 import { expireIntegrationConnection, readIntegrationConnection } from "./integration-store.js";
 
@@ -150,13 +150,18 @@ const accountGrant = /* @__PURE__ */ Effect.fnUntraced(function* (
   });
 });
 
+interface GrantTokenAsk {
+  readonly fresh: boolean;
+}
+
 const accountToken = /* @__PURE__ */ Effect.fnUntraced(function* (
   grant: Extract<IntegrationGrantRef, { holder: typeof INTEGRATION_GRANT_HOLDER.ACCOUNT }>,
+  { fresh }: GrantTokenAsk,
 ) {
   const { provider, userId, connectionName, connectSubject } = grant;
   const sentences = integrationUnavailable(provider);
   const connector = (yield* accountIntegrationConnect(userId))[provider];
-  const issued = yield* Effect.result(connector.token(connectSubject, { fresh: false }));
+  const issued = yield* Effect.result(connector.token(connectSubject, { fresh }));
 
   if (Result.isFailure(issued)) {
     switch (issued.failure.reason) {
@@ -229,24 +234,12 @@ export function integrationGrant(
 
 export function grantAccessToken(
   grant: IntegrationGrantRef,
+  ask: GrantTokenAsk,
 ): Effect.Effect<IntegrationTokenAnswer, never, IntegrationTokenServices> {
   switch (grant.holder) {
     case INTEGRATION_GRANT_HOLDER.ACCOUNT:
-      return orUnreachable(grant.provider, accountToken(grant));
+      return orUnreachable(grant.provider, accountToken(grant, ask));
     case INTEGRATION_GRANT_HOLDER.SIGN_IN:
       return orUnreachable(grant.provider, signedInToken(grant.provider, grant.userId));
-  }
-}
-
-export function evictGrantToken(
-  grant: IntegrationGrantRef,
-): Effect.Effect<void, never, IntegrationConnect> {
-  switch (grant.holder) {
-    case INTEGRATION_GRANT_HOLDER.ACCOUNT:
-      return Effect.gen(function* () {
-        yield* (yield* IntegrationConnect)[grant.provider].evict(grant.connectSubject);
-      });
-    case INTEGRATION_GRANT_HOLDER.SIGN_IN:
-      return Effect.void;
   }
 }
