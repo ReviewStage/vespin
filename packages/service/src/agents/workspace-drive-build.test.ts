@@ -5,8 +5,10 @@ import {
   workspaceDriveFailures,
   workspaceDriveRepositories,
 } from "@repo/database/models/workspace-drive-repositories";
+import { setWorkspaceSandboxVcpus } from "@repo/database/models/workspace-sandbox-size-store";
 import { workspaceSeedOf } from "@repo/database/models/workspace-seeds";
 import { getTestDB, openWorkspace } from "@repo/database/testing";
+import type { SandboxVcpus } from "@repo/features/sandbox-size";
 import {
   ImageNotReady,
   SANDBOX_LEASE_TTL,
@@ -35,7 +37,8 @@ import {
   type InstallationFixture,
   openGithubUser,
 } from "../testing/github-app-fake.js";
-import { AgentImage } from "./coder-host/agent-image.js";
+import { AgentImage, type AgentSnapshotSource } from "./coder-host/agent-image.js";
+import { seedStanding } from "./workspace-drive.js";
 import {
   driveBuildClosed,
   driveBuildOpened,
@@ -46,6 +49,8 @@ import {
 import { DRIVE_BASE_MISSING } from "./workspace-drive-build-vocabulary.js";
 
 const EPOCH = new Date(0);
+
+const VCPUS = { TWO: 2, FOUR: 4, EIGHT: 8 } as const satisfies Record<string, SandboxVcpus>;
 
 const RELAY = "acme/relay";
 
@@ -81,8 +86,35 @@ function printed(outcomes: readonly string[], state: string): string {
   return `${outcomes.map((outcome) => `${outcome}\0`).join("")}${state}`;
 }
 
-function copyingSandbox(installation: InstallationFixture, reads: string[]) {
+const BASE_OF_VCPUS = new Map<number, string>([
+  [VCPUS.TWO, "snap_base_two"],
+  [VCPUS.FOUR, "snap_base_four"],
+  [VCPUS.EIGHT, "snap_base_eight"],
+]);
+
+function baseOf(vcpus: number | undefined): AgentSnapshotSource {
+  const snapshotId = BASE_OF_VCPUS.get(vcpus ?? VCPUS.TWO);
+  assert.ok(snapshotId !== undefined);
+
+  return { snapshotId };
+}
+
+const SIZED_IMAGE = Layer.succeed(AgentImage, {
+  ...fixtureAgentImage(),
+  base: (vcpus) => Effect.succeed(baseOf(vcpus)),
+  fromBase: (vcpus) => (create) => create(baseOf(vcpus)),
+});
+
+function copyingSandbox(
+  installation: InstallationFixture,
+  reads: string[],
+  sized: { readonly restoreKeepsSize: boolean; readonly image: typeof IMAGE } = {
+    restoreKeepsSize: false,
+    image: IMAGE,
+  },
+) {
   const sandbox = memorySandbox({
+    restoreKeepsSize: sized.restoreKeepsSize,
     run: (command) =>
       command.ask.args[2] === "progress"
         ? { exitCode: 0, stdout: reads.shift() ?? "", stderr: "" }
@@ -91,7 +123,7 @@ function copyingSandbox(installation: InstallationFixture, reads: string[]) {
 
   return {
     sandbox,
-    services: Layer.mergeAll(sandbox.layer, githubReaching([installation]).layer, IMAGE),
+    services: Layer.mergeAll(sandbox.layer, githubReaching([installation]).layer, sized.image),
   };
 }
 
@@ -110,6 +142,43 @@ const builderOpened = (
   });
 
 it.layer(getTestDB())("a workspace seed's build", (it) => {
+  it.effect(
+    "a workspace's stored size builds its seed from that size's base, where a restore keeps its snapshot's size, and a new size stops matching it",
+    () =>
+      Effect.gen(function* () {
+        const installation = ownInstallation();
+        const workspaceId = yield* openConnectedWorkspace(installation);
+        yield* setWorkspaceSandboxVcpus(workspaceId, VCPUS.FOUR, EPOCH);
+
+        const { sandbox, services } = copyingSandbox(
+          installation,
+          [printed([`${RELAY}\nlanded\n`, `${MONOLITH}\nlanded\n`], "done")],
+          { restoreKeepsSize: true, image: SIZED_IMAGE },
+        );
+
+        const builder = yield* builderOpened(workspaceId, services);
+        const round = yield* driveRoundStarted(builder, 1, []).pipe(Effect.provide(services));
+        assert.ok(round !== null);
+        const polled = yield* driveRoundPolled(builder, round).pipe(Effect.provide(services));
+        yield* driveBuildClosed(workspaceId, { builder, landed: polled.landed }).pipe(
+          Effect.provide(services),
+        );
+
+        const seed = Option.getOrThrow(yield* workspaceSeedOf(workspaceId, PRODUCTION_HOME));
+        assert.deepEqual(sandbox.state.made.find((each) => each.name === builder.name)?.from, {
+          snapshotId: "snap_base_four",
+        });
+        assert.equal(seed.baseSnapshotId, "snap_base_four");
+
+        const standing = yield* seedStanding(workspaceId).pipe(Effect.provide(services));
+        assert.equal(standing.seed?.snapshotId, seed.snapshotId);
+
+        yield* setWorkspaceSandboxVcpus(workspaceId, VCPUS.EIGHT, EPOCH);
+        const resized = yield* seedStanding(workspaceId).pipe(Effect.provide(services));
+        assert.equal(resized.seed, undefined);
+      }),
+  );
+
   it.effect(
     "a round copies each repository the seed misses, records each failure a poll reads with git's words, and closing seals what landed as the seed",
     () =>
