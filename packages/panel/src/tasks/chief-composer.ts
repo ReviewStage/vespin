@@ -1,3 +1,4 @@
+import { useKeptShown, whileKeptShown } from "@repo/ui";
 import { type RefObject, useEffect, useRef, useSyncExternalStore } from "react";
 import { EDITOR_ROOT_SELECTOR } from "../description-editor/contract.js";
 
@@ -6,6 +7,8 @@ let asked = 0;
 const ASK_WAITS_MS = 2000;
 
 let pendingUntil: number | undefined;
+
+let askedAt = Number.NEGATIVE_INFINITY;
 
 const hearers = new Set<() => void>();
 
@@ -23,6 +26,10 @@ function askPending(): boolean {
   return pendingUntil !== undefined && performance.now() <= pendingUntil;
 }
 
+function askFresh(): boolean {
+  return performance.now() <= askedAt + ASK_WAITS_MS;
+}
+
 function caretAtEnd(field: HTMLElement): void {
   const selection = field.ownerDocument.getSelection();
 
@@ -34,56 +41,74 @@ function caretAtEnd(field: HTMLElement): void {
   selection.addRange(end);
 }
 
+function takeAsk(box: RefObject<HTMLElement | null>): () => void {
+  let frame = 0;
+
+  const take = () => {
+    if (pendingUntil === undefined || performance.now() > pendingUntil) {
+      pendingUntil = undefined;
+
+      return;
+    }
+
+    const field = box.current?.querySelector<HTMLElement>(EDITOR_ROOT_SELECTOR);
+
+    if (field === null || field === undefined) {
+      frame = requestAnimationFrame(take);
+
+      return;
+    }
+
+    field.focus();
+    caretAtEnd(field);
+    pendingUntil = undefined;
+  };
+
+  take();
+
+  return () => cancelAnimationFrame(frame);
+}
+
 export function askChiefComposer(): void {
   asked += 1;
-  pendingUntil = performance.now() + ASK_WAITS_MS;
+  askedAt = performance.now();
+  pendingUntil = askedAt + ASK_WAITS_MS;
 
   for (const hear of hearers) hear();
 }
 
 export function useChiefAsks(heard: () => void, hears: boolean): void {
+  const page = useKeptShown();
   const asks = useSyncExternalStore(hearAsks, asksNow, asksNow);
   const seen = useRef(askPending() ? asks - 1 : asks);
   const heardNow = useRef(heard);
   heardNow.current = heard;
 
-  useEffect(() => {
-    if (asks === seen.current) return;
-    seen.current = asks;
+  useEffect(
+    () =>
+      whileKeptShown(page, () => {
+        if (asks === seen.current) return undefined;
+        seen.current = asks;
 
-    if (hears) heardNow.current();
-  }, [asks, hears]);
+        if (hears && askFresh()) heardNow.current();
+
+        return undefined;
+      }),
+    [asks, hears, page],
+  );
 }
 
 export function useChiefComposerAsks(box: RefObject<HTMLElement | null>, hears: boolean): void {
+  const page = useKeptShown();
   const asks = useSyncExternalStore(hearAsks, asksNow, asksNow);
 
   useEffect(() => {
-    if (!hears || pendingUntil === undefined) return;
-    let frame = 0;
+    if (!hears) return;
 
-    const take = () => {
-      if (pendingUntil === undefined || performance.now() > pendingUntil) {
-        pendingUntil = undefined;
+    return whileKeptShown(page, () => {
+      if (pendingUntil === undefined) return undefined;
 
-        return;
-      }
-
-      const field = box.current?.querySelector<HTMLElement>(EDITOR_ROOT_SELECTOR);
-
-      if (field === null || field === undefined) {
-        frame = requestAnimationFrame(take);
-
-        return;
-      }
-
-      field.focus();
-      caretAtEnd(field);
-      pendingUntil = undefined;
-    };
-
-    take();
-
-    return () => cancelAnimationFrame(frame);
-  }, [box, asks, hears]);
+      return takeAsk(box);
+    });
+  }, [box, asks, hears, page]);
 }

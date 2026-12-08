@@ -26,6 +26,7 @@ import {
   UNSEQUENCED,
 } from "@repo/host/pool-rows";
 import { type ReadWindow, WINDOW_READ } from "@repo/host/read-window";
+import { useKeptShown, whileKeptShown } from "@repo/ui";
 import { useMutation } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ActResult } from "../act.js";
@@ -343,30 +344,42 @@ export interface MessagesOpen {
 export function useMessagesOpenSpan(open: MessagesOpen): void {
   const { shown, subject, kind, switched, heldSome, heldNewest, rows } = open;
   const whileReading = open.whileReading ?? SURFACE_PLACEHOLDER.SKELETON;
+  const page = useKeptShown();
   const opening = useRef<SurfaceOpening | undefined>(undefined);
-  const heldNow = useRef({ heldSome, heldNewest });
-  heldNow.current = { heldSome, heldNewest };
+  const heldNow = useRef({ heldSome, heldNewest, rows });
+  heldNow.current = { heldSome, heldNewest, rows };
 
   useEffect(() => {
     if (!shown) return;
-    const held = heldNow.current;
 
-    opening.current = beginSurfaceOpen(
-      {
-        family: SURFACE_FAMILY.MESSAGES,
-        kind,
-        switched,
-        heldSome: held.heldSome,
-        heldNewest: held.heldNewest,
-        placeholder: held.heldSome ? SURFACE_PLACEHOLDER.NONE : whileReading,
-      },
-      subject,
-    );
+    return whileKeptShown(page, () => {
+      const held = heldNow.current;
 
-    return () => {
-      opening.current = undefined;
-    };
-  }, [shown, subject, kind, switched, whileReading]);
+      const begun = beginSurfaceOpen(
+        {
+          family: SURFACE_FAMILY.MESSAGES,
+          kind,
+          switched,
+          heldSome: held.heldSome,
+          heldNewest: held.heldNewest,
+          placeholder: held.heldSome ? SURFACE_PLACEHOLDER.NONE : whileReading,
+        },
+        subject,
+      );
+
+      if (begun !== undefined && held.heldNewest) {
+        endSurfaceOpen(begun, held.rows);
+
+        return undefined;
+      }
+
+      opening.current = begun;
+
+      return () => {
+        opening.current = undefined;
+      };
+    });
+  }, [shown, subject, kind, switched, whileReading, page]);
 
   useEffect(() => {
     const begun = opening.current;

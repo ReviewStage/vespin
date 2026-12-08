@@ -7,6 +7,7 @@ import {
   unreadChatStay,
 } from "@repo/features/read-mark-stay";
 import { ACT_KIND } from "@repo/host/acts";
+import { useKeptShown, useKeptShownNow, whileKeptShown } from "@repo/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { createStore, useSelector } from "@tanstack/react-store";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -39,19 +40,29 @@ export function useManagerChatLooks(agentId: string | undefined, mark: ChatMark)
     [markAgentRead],
   );
 
+  const page = useKeptShown();
+  const latest = useRef(mark);
+  latest.current = mark;
+
   useEffect(() => {
     if (agentId === undefined) return;
-    looks.open(agentId);
+    let revealed = false;
 
-    return () => {
-      looks.seen(agentId);
-      markedUnreadStore.setState((marked) => (marked === agentId ? undefined : marked));
-    };
-  }, [agentId, looks]);
+    return whileKeptShown(page, () => {
+      if (revealed) setStay(openedChatStay(agentId, latest.current));
+      revealed = true;
+      looks.open(agentId);
+
+      return () => {
+        looks.seen(agentId);
+        markedUnreadStore.setState((marked) => (marked === agentId ? undefined : marked));
+      };
+    });
+  }, [agentId, looks, page]);
 
   useEffect(() => {
-    if (agentId !== undefined) looks.moved(agentId, saidAt);
-  }, [agentId, saidAt, looks]);
+    if (agentId !== undefined && page.now()) looks.moved(agentId, saidAt);
+  }, [agentId, saidAt, looks, page]);
 
   const markUnread = useCallback(
     (message: ManagerChatLiveMessage) => {
@@ -114,11 +125,13 @@ export function useManagerThreadLooks({
   agentId,
   root,
   readerId,
-  shown,
+  shown: threadShown,
   newestAt,
 }: ThreadLooking): void {
   const { mutateAsync: markThread } = useMutation(actMutation(ACT_KIND.AGENTS_MARK_READ));
   const looked = useWindowLooked();
+  const page = useKeptShown();
+  const pageShown = useKeptShownNow();
 
   const { data: handMark } = useQuery({
     ...managerThreadsQuery(readerId),
@@ -137,7 +150,7 @@ export function useManagerThreadLooks({
   const stay = useRef<ThreadStay>(undefined);
 
   useEffect(() => {
-    if (!shown) {
+    if (!threadShown || !pageShown || !page.now()) {
       stay.current = undefined;
 
       return;
@@ -186,5 +199,5 @@ export function useManagerThreadLooks({
       readMark: opening ? READ_MARK.READ : READ_MARK.SEEN,
       thread: root,
     }).then((answer) => ("failure" in answer ? missed() : undefined), missed);
-  }, [agentId, root, shown, looked, newestAt, markThread]);
+  }, [agentId, root, threadShown, pageShown, page, looked, newestAt, markThread]);
 }
