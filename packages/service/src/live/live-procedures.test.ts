@@ -58,6 +58,7 @@ import {
 } from "@repo/database/models/slack-installation-store";
 import { writePage } from "@repo/database/models/task-pages";
 import { createTask, deleteTask } from "@repo/database/models/task-store";
+import { markThreadUnread } from "@repo/database/models/thread-reads";
 import {
   setInstallScript,
   setRepositorySetup,
@@ -99,6 +100,7 @@ import {
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
+import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import {
   ACCOUNT_PREFERENCES_READ,
   accountPreferencesOfLiveRows,
@@ -155,6 +157,7 @@ import {
 } from "@repo/features/manager-chat-live";
 import { memoriesOfLiveRows, WORKSPACE_MEMORIES_READ } from "@repo/features/memory-live";
 import {
+  MANAGER_THREAD_ROWS_READ,
   MESSAGES_PAGE,
   MESSAGES_READ,
   type MessageRow,
@@ -3803,6 +3806,23 @@ const askMovedMessages = (bearer: string, query: string, sync: string) =>
     return yield* Fiber.join(asked);
   });
 
+const askThreadRows = (bearer: string, sync?: string) =>
+  Effect.map(
+    askHeld(bearer, "/api/live/manager-thread-rows?", sync),
+    (body) => Schema.decodeUnknownSync(MANAGER_THREAD_ROWS_READ.answer)(body).queries,
+  );
+
+const askMovedThreadRows = (bearer: string, sync: string) =>
+  Effect.gen(function* () {
+    const asked = yield* Effect.forkChild(askThreadRows(bearer, sync));
+    yield* TestClock.adjust(Duration.seconds(25));
+
+    return yield* Fiber.join(asked);
+  });
+
+const threadRowsOf = (part: { readonly rows?: readonly unknown[] }) =>
+  Schema.decodeUnknownSync(MANAGER_THREAD_ROWS_READ.rows.fields.threads)(part.rows ?? []);
+
 const messageRowsOf = (part: { readonly rows?: readonly unknown[] }): readonly MessageRow[] =>
   Schema.decodeUnknownSync(MESSAGES_READ.rows.fields.messages)(part.rows ?? []);
 
@@ -3997,6 +4017,83 @@ it.layer(getTestDB())("the messages read", (it) => {
           [],
         );
       }),
+  );
+
+  it.effect(
+    "a member's Manager threads land as rows carrying the reader's own marks, with their messages as message rows, and none to an outsider",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const outsider = yield* openUser;
+        const { workspaceId, agentId } = yield* openChat(dana);
+        yield* joinWorkspace(workspaceId, eli);
+        const root = yield* sayInChat(dana, agentId, "Cut the release?", null);
+        const reply = yield* sayInChat(eli, agentId, "Tonight", root);
+
+        yield* markThreadUnread(
+          eli,
+          { agentId, kind: THREAD_KIND.MANAGER_CHAT, threadId: root },
+          new Date("2026-11-24T11:00:00Z"),
+        );
+
+        const marked = (reader: string) =>
+          Effect.map(askThreadRows(reader), (answer) =>
+            threadRowsOf(answer.threads).map((row) => [row.rootId, row.markedUnread]),
+          );
+
+        assert.deepEqual(yield* marked(dana), [[root, false]]);
+        assert.deepEqual(yield* marked(eli), [[root, true]]);
+        assert.deepEqual(
+          chatIdsOf((yield* askThreadRows(dana)).messages),
+          [root, reply].toSorted(),
+        );
+        assert.deepEqual(yield* marked(outsider), []);
+      }),
+  );
+
+  it.effect("a reply or a mark moves only its own thread's row", () =>
+    Effect.gen(function* () {
+      const dana = yield* openUser;
+      const { agentId } = yield* openChat(dana);
+      const first = yield* sayInChat(dana, agentId, "Cut the release?", null);
+      yield* sayInChat(dana, agentId, "Tonight", first);
+      const second = yield* sayInChat(dana, agentId, "Rename the app?", null);
+      yield* sayInChat(dana, agentId, "Later", second);
+
+      const past = (yield* askThreadRows(dana, "")).threads.sync?.next;
+      assert.ok(past !== undefined);
+
+      const reply = yield* sayInChat(dana, agentId, "After the last fix", first);
+      const replied = yield* askMovedThreadRows(dana, past);
+
+      assert.deepEqual(
+        [
+          threadRowsOf(replied.threads).map((row) => [row.rootId, row.replyCount]),
+          chatIdsOf(replied.messages),
+        ],
+        [[[first, 2]], [first, reply].toSorted()],
+      );
+
+      const next = replied.threads.sync?.next;
+      assert.ok(next !== undefined);
+
+      yield* markThreadUnread(
+        dana,
+        { agentId, kind: THREAD_KIND.MANAGER_CHAT, threadId: second },
+        new Date("2026-11-24T11:00:00Z"),
+      );
+
+      const marked = yield* askMovedThreadRows(dana, next);
+
+      assert.deepEqual(
+        [
+          threadRowsOf(marked.threads).map((row) => [row.rootId, row.markedUnread]),
+          chatIdsOf(marked.messages),
+        ],
+        [[[second, true]], []],
+      );
+    }),
   );
 
   it.effect(

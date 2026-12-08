@@ -37,7 +37,7 @@ const threadRowSchema = EffectSchema.Struct({
   doneThrough: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
 });
 
-const THREADS = liveRows({
+export const MANAGER_THREAD_ROWS = liveRows({
   row: threadRowSchema,
   key: "rootSeq",
   order: [["latestSeq", ORDER.DESC]],
@@ -61,7 +61,7 @@ export const MANAGER_THREADS_READ = liveRead({
     [LIVE_USER_QUERY]: LIVE_PARAM.USER,
   },
   mode: LIVE_MODE.SNAPSHOT,
-  parts: { threads: THREADS, messages: MESSAGES },
+  parts: { threads: MANAGER_THREAD_ROWS, messages: MESSAGES },
 });
 
 export const MANAGER_CHAT_PINS_SHOWN = 200;
@@ -84,7 +84,7 @@ export const MANAGER_CHAT_PINS_READ = liveRead({
   refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),
 });
 
-type ManagerThreadRow = LiveRowOf<typeof THREADS>;
+type ManagerThreadRow = LiveRowOf<typeof MANAGER_THREAD_ROWS>;
 
 export type ManagerThreadMessage = ManagerChatLiveMessage & { readonly agentId: string };
 

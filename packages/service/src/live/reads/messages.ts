@@ -235,7 +235,7 @@ const ASKED_ITEM = sql<AskedItemEncoded | null>`(
 
 const NO_ITEM = sql<AskedItemEncoded | null>`null`;
 
-function messagesStatement(userId: string, where: SQL, item = NO_ITEM) {
+export function messagesStatement(userId: string, where: SQL, item = NO_ITEM) {
   const { columns, instants } = managerChatMessageColumns(userId);
 
   return liveRowsStatement(
@@ -290,7 +290,7 @@ function messagesStatement(userId: string, where: SQL, item = NO_ITEM) {
   );
 }
 
-function filesStatement(where: SQL, moved?: SQL) {
+export function filesStatement(where: SQL, moved?: SQL) {
   return liveRowsStatement(
     SCOPE_INBOX_PARTS.files,
     {
@@ -460,7 +460,7 @@ function namedMemberOf(renamed: readonly string[]): SQL | undefined {
   );
 }
 
-function movedMessages(moved: SyncMoved): SQL {
+export function movedMessages(moved: SyncMoved): SQL {
   const messages = liveKeysIn(inboxMessage.id, moved.keys(inboxMessageSync, inboxMessage.id));
 
   const marked = [
@@ -520,7 +520,7 @@ function deltaOf(key: ThreadKey, moved: SyncMoved) {
   };
 }
 
-function standing(table: typeof inboxMessage | typeof attachment, keys: readonly string[]) {
+export function standing(table: typeof inboxMessage | typeof attachment, keys: readonly string[]) {
   return liveStatementOf(
     queryBuilder
       .select({ id: sql<string>`${table.id}::text`.as("id") })
