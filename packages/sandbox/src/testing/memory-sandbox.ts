@@ -47,7 +47,7 @@ export function memorySandboxEntry(
     classify: memoryRefusal,
     stateOf: memoryStateOf,
     createOptions: { tags: true, restoreEnv: true },
-    declared: { ports: [], stop: true, billed: false },
+    declared: { ports: [], billed: false },
     arch: () => DEVICE_ARCH.X64,
     cloudPlaceable,
   };

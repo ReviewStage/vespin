@@ -118,6 +118,8 @@ const SANDBOX_CALL_SPAN = {
   [SANDBOX_CALL.RUN]: "web/sandboxSession",
   [SANDBOX_CALL.SNAPSHOT]: "web/sandboxSnapshot",
   [SANDBOX_CALL.ROUTE]: "web/sandboxRoute",
+  [SANDBOX_CALL.PAUSE]: "web/sandboxPause",
+  [SANDBOX_CALL.RESUME]: "web/sandboxResume",
 } as const satisfies Record<SandboxCall, string>;
 
 class Refused extends Data.TaggedError("Refused")<{
@@ -192,6 +194,7 @@ function capabilitiesOf(provider: Provider): SandboxCapabilities {
       snapshots !== undefined &&
       (snapshots.capabilities?.readiness !== "eventual" || snapshots.waitUntilReady !== undefined),
     sizes: isInstanceSizeManager(provider.sizes),
+    pause: provider.instances.pause !== undefined,
   };
 }
 
@@ -449,6 +452,20 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       );
     });
 
+  const resumedOf = (instance: ProviderInstance) =>
+    Effect.gen(function* () {
+      yield* called(SANDBOX_CALL.RESUME, () => instance.resume?.() ?? Promise.reject());
+
+      return openedOf(instance, yield* called(SANDBOX_CALL.RESUME, () => instance.getInfo()));
+    });
+
+  const paused = (target: SandboxTarget) =>
+    Effect.flatMap(reached(SANDBOX_CALL.PAUSE, target), (instance) =>
+      instance.pause === undefined
+        ? Effect.fail(unsupported(SANDBOX_CALL.PAUSE, SANDBOX_CAPABILITY.PAUSE))
+        : called(SANDBOX_CALL.PAUSE, () => instance.pause?.() ?? Promise.reject()),
+    );
+
   const gotOrCreated = (ask: SandboxGetOrCreate) =>
     Effect.gen(function* () {
       const found =
@@ -464,6 +481,10 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
 
         if (status === SANDBOX_STATUS.RUNNING) {
           return { sandbox: openedOf(instance, info), created: false };
+        }
+
+        if (!capabilities.snapshot && instance.resume !== undefined) {
+          return { sandbox: yield* resumedOf(instance), created: false };
         }
 
         yield* deleted(instance.instanceId);
@@ -605,6 +626,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     create: (ask) => neutral(created(SANDBOX_CALL.CREATE, ask)),
     getOrCreate: (ask) => neutral(gotOrCreated(ask)),
     delete: (name) => neutral(deleted(name)),
+    pause: (target) => neutral(paused(target)),
     route: (target, port) =>
       neutral(
         Effect.flatMap(reached(SANDBOX_CALL.ROUTE, target), (instance) =>

@@ -33,7 +33,7 @@ const VERCEL_SANDBOX_ENTRY: SandboxProviderEntry = {
   classify: vercelRefusal,
   stateOf: undefined,
   createOptions: { tags: true, restoreEnv: true },
-  declared: { ports: [SANDBOX_ROUTED_PORT], stop: true, billed: true },
+  declared: { ports: [SANDBOX_ROUTED_PORT], billed: true },
   arch: () => DEVICE_ARCH.X64,
   cloudPlaceable: true,
 };
@@ -47,7 +47,7 @@ const SAIL_SANDBOX_ENTRY: SandboxProviderEntry = {
   classify: sailRefusal,
   stateOf: sailStateOf,
   createOptions: { tags: false, restoreEnv: false },
-  declared: { ports: [SANDBOX_ROUTED_PORT], stop: true, billed: true },
+  declared: { ports: [SANDBOX_ROUTED_PORT], billed: true },
   arch: () => DEVICE_ARCH.X64,
   cloudPlaceable: true,
 };
@@ -61,7 +61,7 @@ const INSTABOX_SANDBOX_ENTRY: SandboxProviderEntry = {
   classify: instaboxRefusal,
   stateOf: instaboxStateOf,
   createOptions: { tags: true, restoreEnv: true },
-  declared: { ports: [SANDBOX_ROUTED_PORT], stop: true, billed: true },
+  declared: { ports: [SANDBOX_ROUTED_PORT], billed: true },
   arch: () => DEVICE_ARCH.X64,
   cloudPlaceable: true,
 };
