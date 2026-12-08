@@ -1,6 +1,7 @@
 import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
 import { INBOX_STATUS } from "@repo/features/inbox-wire";
 import type { LIVE_READ } from "@repo/features/live-wire";
+import type { Task } from "@repo/features/task-wire";
 import {
   type EntityPool,
   ephemeral,
@@ -47,6 +48,7 @@ import {
   type PoolRowsKey,
   type PoolThreadKey,
 } from "./pool-rows.js";
+import { TASK_RECORD } from "./task-record-kept.js";
 import type { TurnsPool } from "./turns-pool.js";
 
 type RowRefs = Readonly<Record<string, Ref<unknown>>>;
@@ -106,6 +108,10 @@ const POOL_KINDS = {
       [POOL_INDEX.TASK]: fieldIs<DescriptionDraft>("id"),
       [POOL_INDEX.WHOLE]: () => ({ matches: () => true }),
     },
+  },
+  [POOL_KIND.TASK_RECORD]: {
+    kind: TASK_RECORD,
+    indexes: { [POOL_INDEX.TASK]: fieldIs<Task>("id") },
   },
 } as const satisfies {
   readonly [Kind in Exclude<
@@ -288,6 +294,8 @@ function followed(
     case POOL_KIND.INBOX_MESSAGE:
       return indexedOf(pool, POOL_KINDS[key.kind], key.index, key.value, answers);
     case POOL_KIND.DESCRIPTION_DRAFT:
+      return indexedOf(pool, POOL_KINDS[key.kind], key.index, key.value, answers);
+    case POOL_KIND.TASK_RECORD:
       return indexedOf(pool, POOL_KINDS[key.kind], key.index, key.value, answers);
     case POOL_KIND.MESSAGE:
       return messages === undefined

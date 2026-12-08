@@ -17,6 +17,7 @@ import { TestClock } from "effect/testing";
 import { vi } from "vitest";
 import type { AppPoolRows } from "./app-state.js";
 import { descriptionDrafts } from "./description-drafts.js";
+import { NOT_STORED } from "./held-kept.js";
 import {
   INBOX_CHANGE,
   INBOX_THREAD,
@@ -26,7 +27,9 @@ import {
 } from "./inbox-collections.js";
 import { POOL_INDEX, POOL_KIND, type PoolRowsKey } from "./pool-rows.js";
 import { heldPoolRows } from "./pool-rows-read.js";
+import { pooledDescriptions } from "./task-record-kept.js";
 import { ITEM } from "./testing/agents-subject.js";
+import { task } from "./testing/tasks-subject.js";
 
 const folder = Effect.acquireRelease(
   Effect.sync(() => mkdtempSync(join(tmpdir(), "pool-rows-"))),
@@ -329,5 +332,38 @@ it.effect("the description drafts laid in the pool draw whole, each under its ta
       });
 
     assert.deepEqual(yield* drawn(), [draft]);
+  }),
+);
+
+it.effect("a task's description kept on one launch draws by its task at the next", () =>
+  Effect.gen(function* () {
+    const file = join(yield* folder, "pool.sqlite");
+    const kept = task("task-a", "Invites", "Links are single use.", 2);
+    const before = yield* poolOn(file);
+    const descriptions = yield* pooledDescriptions(before.pool, NOT_STORED);
+    yield* descriptions.keep(kept.id, { task: kept });
+    yield* before.close;
+
+    const { pool, close } = yield* poolOn(file);
+    yield* Effect.addFinalizer(() => close);
+    const told = yield* Queue.unbounded<AppPoolRows>();
+
+    const reads = yield* heldPoolRows({
+      accountId: () => ACCOUNT,
+      pool,
+      gate: () => true,
+      tell: (held) => void Queue.offerUnsafe(told, held),
+    });
+
+    yield* reads.hold({ kind: POOL_KIND.TASK_RECORD, index: POOL_INDEX.TASK, value: kept.id });
+
+    const drawn = (): Effect.Effect<unknown> =>
+      Effect.flatMap(Queue.take(told), (held) => {
+        const rows = held[POOL_KIND.TASK_RECORD]?.[POOL_INDEX.TASK]?.[kept.id]?.rows;
+
+        return rows !== undefined && rows.length > 0 ? Effect.succeed(rows) : drawn();
+      });
+
+    assert.deepEqual(yield* drawn(), [kept]);
   }),
 );

@@ -134,6 +134,7 @@ import { createGatewayService } from "./service.js";
 import { ServiceCallWatch } from "./service-call-watch.js";
 import { INBOX_SWITCHED, syncSwitches } from "./sync-switches.js";
 import { AGENT, PLAN } from "./task-list-collections.js";
+import { TASK_RECORD } from "./task-record-kept.js";
 import {
   enrolledHostDeviceId,
   openThisMachineDevice,
@@ -278,6 +279,7 @@ const FIRST_OPENED: readonly ((pool: EntityPool) => Effect.Effect<void>)[] = [
   (pool) => pool.warm(TURN),
   (pool) => pool.warm(PLAN),
   (pool) => pool.warm(AGENT),
+  (pool) => pool.warm(TASK_RECORD),
 ];
 
 const RETIRED_ENTITY_FILE = "entities.sealed";
