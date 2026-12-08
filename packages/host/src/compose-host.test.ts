@@ -123,14 +123,18 @@ describe("the account's local database", () => {
   type RenameAnswer = (typeof SERVICE)[keyof typeof SERVICE];
 
   const answered =
-    (renamed: RenameAnswer, experiments: Readonly<Record<string, boolean>> = {}) =>
-    (request: RecordedRequest) => {
+    (
+      renamed: RenameAnswer,
+      experiments: Readonly<Record<string, boolean>> = {},
+      preferencesHeld: Promise<void> = Promise.resolve(),
+    ) =>
+    (request: RecordedRequest): Response | Promise<Response> => {
       if (request.pathname === HOSTED_SERVICE_PATH.LIVE_WORKSPACES) {
         return polled(WORKSPACES.queries);
       }
 
       if (request.pathname === HOSTED_SERVICE_PATH.ACCOUNT_PREFERENCES) {
-        return Response.json({ preferences: {}, experiments });
+        return preferencesHeld.then(() => Response.json({ preferences: {}, experiments }));
       }
 
       if (request.pathname === HOSTED_SERVICE_PATH.LIVE_TASKS) {
@@ -158,6 +162,7 @@ describe("the account's local database", () => {
       readonly cipher?: SecretCipherType;
       readonly renamed?: RenameAnswer;
       readonly experiments?: Readonly<Record<string, boolean>>;
+      readonly preferencesHeld?: Promise<void>;
     } = {},
   ) =>
     Effect.gen(function* () {
@@ -168,7 +173,7 @@ describe("the account's local database", () => {
       let gate: AccountSourceHost | undefined;
 
       const service = recordingHttpClient(
-        answered(launch.renamed ?? SERVICE.UNANSWERED, launch.experiments),
+        answered(launch.renamed ?? SERVICE.UNANSWERED, launch.experiments, launch.preferencesHeld),
       );
 
       const host = hostStandingLayer.pipe(
@@ -288,9 +293,15 @@ describe("the account's local database", () => {
     () =>
       Effect.scoped(
         Effect.gen(function* () {
+          const preferences = Promise.withResolvers<void>();
+
           const host = yield* signedIn(nodeSqliteDriverLayer, {
             experiments: { [SYNC_FAMILY.MESSAGES.switch]: true },
+            preferencesHeld: preferences.promise,
           });
+
+          assert.equal(yield* host.syncWaiting, false);
+          preferences.resolve();
 
           const waiting = yield* host.syncWaiting.pipe(
             Effect.tap(() => turned),

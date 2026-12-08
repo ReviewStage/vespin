@@ -2,7 +2,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { RetryIcon, STATUS_TONE } from "@repo/ui";
 import { useMutation } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { pressMutation } from "./act-mutations.js";
 import { appPlatform } from "./app-platform.js";
 import { useToast, useWithdrawToast } from "./toast.js";
@@ -27,6 +27,7 @@ export function useSyncWaitingToast(): void {
   const withdraw = useWithdrawToast();
   const { mutate: relaunch } = useMutation(pressMutation(ACT_KIND.UPDATE_RELAUNCH));
   const waiting = useAppStateSlice(selectSyncWaiting) === true;
+  const [pressed, setPressed] = useState(0);
 
   useEffect(() => {
     if (!waiting) return;
@@ -42,11 +43,16 @@ export function useSyncWaitingToast(): void {
       persists: true,
       action: {
         label: restarts ? SYNC_WAITING_WORDS.RESTART : SYNC_WAITING_WORDS.RELOAD,
-        onPress: restarts ? () => relaunch() : () => location.reload(),
+        onPress: () => {
+          setPressed((count) => count + 1);
+
+          if (restarts) relaunch();
+          else location.reload();
+        },
         replayUnmasked: true,
       },
     });
 
     return () => withdraw(SYNC_WAITING_SUBJECT);
-  }, [toast, withdraw, relaunch, waiting]);
+  }, [toast, withdraw, relaunch, waiting, pressed]);
 }

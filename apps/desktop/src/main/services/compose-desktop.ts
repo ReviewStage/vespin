@@ -235,6 +235,8 @@ export function composeDesktop(
       );
       const atStake = () => ({ unsavedWork: unsavedWork.holding() });
 
+      let relaunching = false;
+
       const askFirst = leaveGate({
         atStake,
         ask: (question) => askBeforeLeaving(windows.panels.primaryPanel(), question),
@@ -332,7 +334,8 @@ export function composeDesktop(
         askBeforeLeaving: askFirst,
         relaunch: () => {
           void askFirst(LEAVE.RELAUNCH).then((leave) => {
-            if (!leave) return;
+            if (!leave || relaunching) return;
+            relaunching = true;
             void quit.teardown().finally(() => {
               app.relaunch();
               app.quit();
