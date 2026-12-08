@@ -63,7 +63,7 @@ phone_video() {
 }
 
 heic_decoder() {
-  heif-dec --list-decoders | grep -A 1 '^HEIC' | grep -q libde265 && heif-dec --version
+  heif-dec --list-decoders | grep -A 1 '^HEIC' | grep libde265 > /dev/null && heif-dec --version
 }
 
 recording_encoder() {
@@ -111,7 +111,7 @@ EOF
 }
 
 headless_pdf() {
-  node <<'EOF' && pdftotext page.pdf - | grep -q "printed by Chromium" && pdftoppm -png -r 30 -singlefile page.pdf page && test -s page.png && pdftotext -v 2>&1 | head -n 1
+  node <<'EOF' && pdftotext page.pdf - | grep "printed by Chromium" > /dev/null && pdftoppm -png -r 30 -singlefile page.pdf page && test -s page.png && pdftotext -v 2>&1
 const { chromium } = require("playwright");
 (async () => {
   const browser = await chromium.launch();
@@ -125,20 +125,24 @@ EOF
 }
 
 gtk() {
-  ldconfig -p | grep -q 'libgtk-3\.so\.0 ' && echo libgtk-3.so.0
+  ldconfig -p | grep 'libgtk-3\.so\.0 ' > /dev/null && echo libgtk-3.so.0
 }
 
 docker_engine() {
-  local rg
-  rg=$(find /opt/agent/codex -path '*-linux-musl/codex-path/rg' -type f | head -n 1)
-  test -n "$rg" && cp "$rg" rg \
-    && printf 'FROM scratch\nCOPY rg /rg\nENTRYPOINT ["/rg"]\n' > Dockerfile \
-    && docker build --quiet --tag agent-image-check . > /dev/null \
-    && docker run --rm agent-image-check --version | head -n 1 \
-    && printf 'services:\n  check:\n    image: agent-image-check\n    command: ["--version"]\n' > compose.yaml \
-    && docker compose run --rm check | grep -q ripgrep \
+  local tag="agent-image-check-$$" held
+  cp /usr/bin/docker-init init \
+    && printf 'FROM scratch\nCOPY init /init\nENTRYPOINT ["/init"]\n' > Dockerfile \
+    && docker build --quiet --tag "$tag" . > /dev/null \
+    && docker run --rm "$tag" --version > run.out \
+    && grep '^tini version' run.out \
+    && printf 'services:\n  check:\n    image: %s\n    command: ["--version"]\n' "$tag" > compose.yaml \
+    && docker compose run --rm check > compose.out \
+    && grep '^tini version' compose.out > /dev/null \
     && docker buildx version \
     && docker info --format 'daemon {{.ServerVersion}} on {{.Architecture}}'
+  held=$?
+  docker image rm --force "$tag" > /dev/null 2>&1
+  return "$held"
 }
 
 cursor_sdk() {
@@ -154,9 +158,10 @@ codex_sandbox() {
 }
 
 runner_unit() {
-  node --check "$runner/agent-runner.mjs" \
-    && node -e "require('$runner/sentry_cpu_profiler-linux-${arch}-glibc-137.node')" \
-    && echo "bundle and the ${arch} profiler load"
+  node -e "require('$runner/sentry_cpu_profiler-linux-${arch}-glibc-137.node')" || return 1
+  env -u APP_RUNNER_TOKEN timeout 60 node "$runner/agent-runner.mjs" < /dev/null > runner.out 2>&1
+  grep 'APP_RUNNER_TOKEN is not set' runner.out > /dev/null || { cat runner.out; return 1; }
+  echo "bundle starts and the ${arch} profiler loads"
 }
 
 check architecture architecture
@@ -164,23 +169,23 @@ check node node --version
 check npm npm --version
 check pnpm pnpm --version
 check git git --version
-check sudo sh -c 'sudo -n true && sudo -V | head -n 1'
+check sudo sh -c 'sudo -n true && sudo -V'
 check curl curl --version
 check python python --version
 check python3 python3 --version
 check pip pip --version
 check tmux tmux_session
 check gh gh --version
-check gh-stack sh -c 'gh stack --help | head -n 1'
+check gh-stack gh stack --help
 check jq sh -c 'echo "{\"tool\":\"jq\"}" | jq -er .tool'
 check ripgrep ripgrep
-check unzip sh -c 'unzip -v | head -n 1'
+check unzip unzip -v
 check zstd zstd_round_trip
 check procps sh -c 'pgrep -x bash > /dev/null && ps --version'
 check dig dig -v
 check flock flock --version
 check ffmpeg-phone-video phone_video
-check poppler sh -c 'pdftoppm -v 2>&1 | head -n 1'
+check poppler pdftoppm -v
 check heif-heic heic_decoder
 check docker docker_engine
 check playwright playwright --version
