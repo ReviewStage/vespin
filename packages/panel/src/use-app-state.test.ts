@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import type { AppStateDelivery, AppStateSnapshot } from "@repo/host/app-state";
-import { useQuery } from "@tanstack/react-query";
+import { QueryClient, useQuery } from "@tanstack/react-query";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
@@ -14,7 +14,7 @@ import {
   withQueryClient,
   writeAppState,
 } from "./testing/copy-feedback.js";
-import { appStateQuery, drawAhead, useAppStateSlice } from "./use-app-state.js";
+import { appStateQuery, drawAhead, followAppState, useAppStateSlice } from "./use-app-state.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -198,4 +198,23 @@ test("a slice whose select answers an equal value after a write keeps the value 
   await settle();
 
   assert.equal(drawn.at(-1), drawn[0]);
+});
+
+test("a window following the host reads the whole document once, so no second read moves the host's baseline under the follow", async () => {
+  let reads = 0;
+  fakeAppBridge({
+    requestAppState: () => {
+      reads += 1;
+
+      return new Promise((resolve) => setTimeout(() => resolve(stateWith({}, { version: 3 })), 5));
+    },
+    onAppState: () => () => undefined,
+  });
+  const following = followAppState(new QueryClient());
+
+  await following.written;
+  await settle();
+  following.stop();
+
+  assert.equal(reads, 1);
 });

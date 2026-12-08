@@ -300,7 +300,10 @@ export function followAppState(client: QueryClient): AppStateFollowing {
     if (held !== undefined) write(held);
   });
 
-  const stopHolding = new QueryObserver(client, appStateQuery).subscribe(() => undefined);
+  const stopHolding = new QueryObserver(client, {
+    ...appStateQuery,
+    enabled: followed === undefined,
+  }).subscribe(() => undefined);
 
   return {
     written: followed?.written ?? Promise.resolve(),
@@ -459,6 +462,8 @@ function sharedSlice<Slice>(
         if (readers.size > 0) return;
         stop?.();
         stop = undefined;
+        read = { state: undefined, slice: undefined };
+        told = undefined;
       };
     },
   };
