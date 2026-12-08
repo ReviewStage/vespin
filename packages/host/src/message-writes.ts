@@ -407,7 +407,10 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
     params.answers === undefined ? withId(params) : params;
 
   const queuedMessaging = sendDeclaration(
-    { sent: inboxSent, send: (params) => dependencies.messageOnce(inboxWithId(params)) },
+    {
+      sent: inboxSent,
+      send: (params) => Effect.andThen(stood, dependencies.messageOnce(inboxWithId(params))),
+    },
     refusalOf<AgentInboxMessagedView>,
     {
       name: MESSAGE_QUEUED_WRITE.INBOX_MESSAGE,

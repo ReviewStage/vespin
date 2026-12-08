@@ -29,6 +29,7 @@ import {
   declaredWrite,
   type EntityPool,
   entityPool,
+  type QueuedEntry,
   type RowCollection,
   rowOf,
 } from "@repo/sync";
@@ -1528,6 +1529,73 @@ it.effect("a thread start under a key a reply already holds leaves the reply as 
     });
     yield* follow.close;
   }),
+);
+
+it.effect(
+  "an Inbox reply replayed from the queue at launch keeps its refusal with no read open",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const before = yield* scripted(file);
+      const chat = yield* chatDrawn(before);
+
+      yield* Queue.offer(chat.messaged, {
+        failure: AGENT_CALL_FAILURE.UNANSWERED,
+        cause: { _tag: FAILURE_FACT.HOSTED_UNANSWERED, status: 504 },
+      });
+
+      yield* Effect.forkChild(
+        chat.writes.messaged(
+          declaredWrite(before.pool, {
+            kind: MESSAGE,
+            keys: () => [],
+            change: () => () => ({}),
+            send: () => Effect.die("an Inbox message without files is sent on the queued path"),
+          }),
+        )({ itemId: "item-a", clientKey: REPLY_KEY, text: "Ship it" }),
+      );
+
+      const waiting: Effect.Effect<readonly QueuedEntry[]> = Effect.suspend(() => {
+        const queued = before.pool.queued();
+
+        return queued.length > 0
+          ? Effect.succeed(queued)
+          : Effect.andThen(Effect.yieldNow, waiting);
+      });
+
+      const queued = yield* waiting;
+      yield* before.close;
+
+      const after = yield* scripted(file);
+      const refusal = { failure: AGENT_CALL_FAILURE.NOT_FOUND };
+      const unused = () => Effect.die("only an Inbox reply is replayed here");
+
+      const writes = messageWrites({
+        pool: after.pool,
+        on: () => true,
+        send: unused,
+        sendOnce: unused,
+        messageOnce: () => Effect.succeed(refusal),
+        messageBeside: () => [],
+        edit: unused,
+        react: unused,
+        pin: unused,
+        sender: () => ({ userId: "member-a", name: "A member" }),
+        now: () => 100,
+        stood: after.messages.stood,
+      });
+
+      yield* after.pool.requeue(queued, writes.queueable);
+      yield* after.pool.resend;
+      const held = after.pool.row(MESSAGE, REPLY_KEY);
+
+      assert.deepEqual(held && { itemId: held.itemId, text: held.text, refused: held.refused }, {
+        itemId: "item-a",
+        text: "Ship it",
+        refused: refusal,
+      });
+      yield* after.close;
+    }),
 );
 
 it.effect(
