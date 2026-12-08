@@ -64,6 +64,7 @@ import {
   Deferred,
   Duration,
   Effect,
+  Exit,
   Fiber,
   Layer,
   Logger,
@@ -74,6 +75,7 @@ import {
   Tracer,
 } from "effect";
 import type { HttpClient } from "effect/http";
+import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { MESSAGE_AUTHOR, TURN_FAILURE, TURN_STATUS } from "../../core.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
@@ -507,6 +509,43 @@ const snapshotsSlowly = (reached: Deferred.Deferred<void>) =>
           Effect.andThen(api.snapshot(target)),
         ),
     })),
+  );
+
+const openedIdle = Effect.gen(function* () {
+  const api = runnerSandboxApi();
+  const { userId, agent } = yield* openAgent;
+  const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(Effect.provide(services(api)));
+  const opened = yield* deliveredOpen(sessions, yield* writtenLine(agent, "Fix the invitations."));
+
+  assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+  yield* runnerTook(agent.id);
+  const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+  yield* settleRunnerLostTurns(writer, agent.conversationId, yield* Clock.currentTimeMillis);
+
+  return { api, agent, sessionId: opened.sessionId };
+});
+
+const REFUSED_LEASE = "refused_runner_lease";
+
+const claimsRefusedFor = (agentId: string) =>
+  Effect.acquireRelease(
+    Effect.flatMap(SqlClient.SqlClient, (sql) =>
+      Effect.andThen(
+        sql.unsafe(
+          `create function ${REFUSED_LEASE}() returns trigger language plpgsql as $$ begin raise exception 'the store refused the claim'; end $$`,
+        ),
+        sql.unsafe(
+          `create trigger ${REFUSED_LEASE} before insert on agent_runner_lease for each row when (new.agent_id = '${agentId}') execute function ${REFUSED_LEASE}()`,
+        ),
+      ),
+    ),
+    () =>
+      Effect.flatMap(SqlClient.SqlClient, (sql) =>
+        Effect.andThen(
+          sql.unsafe(`drop trigger ${REFUSED_LEASE} on agent_runner_lease`),
+          sql.unsafe(`drop function ${REFUSED_LEASE}()`),
+        ),
+      ).pipe(Effect.orDie),
   );
 
 const isClone = (run: { readonly env: Readonly<Record<string, string>> }) =>
@@ -2008,20 +2047,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
   it.effect("the sweep puts an idle sandbox away whose snapshot outlasts half a minute", () =>
     Effect.gen(function* () {
-      const api = runnerSandboxApi();
-      const { userId, agent } = yield* openAgent;
-
-      const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(Effect.provide(services(api)));
-
-      const opened = yield* deliveredOpen(
-        sessions,
-        yield* writtenLine(agent, "Fix the invitations."),
-      );
-
-      assert.equal(opened.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
-      yield* runnerTook(agent.id);
-      const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
-      yield* settleRunnerLostTurns(writer, agent.conversationId, yield* Clock.currentTimeMillis);
+      const { api } = yield* openedIdle;
       yield* TestClock.adjust(Duration.sum(SANDBOX_LEASE_TTL, Duration.minutes(1)));
 
       const reached = yield* Deferred.make<void>();
@@ -2041,5 +2067,35 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       assert.equal(api.memory.state.snapshots.length, 1);
       assert.ok(api.sandboxes.every((each) => each.deleted));
     }),
+  );
+
+  it.effect("the sweep lets every runner it claimed go when another claim fails", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const claimed = yield* openedIdle;
+        yield* TestClock.adjust(Duration.seconds(1));
+        const refused = yield* openedIdle;
+        yield* claimsRefusedFor(refused.agent.id);
+        yield* TestClock.adjust(Duration.sum(SANDBOX_LEASE_TTL, Duration.minutes(1)));
+        const after = keptAfterResponse();
+        const now = yield* Clock.currentTimeMillis;
+
+        const swept = yield* Effect.exit(
+          putAwayIdleSandboxes(now).pipe(
+            Effect.provide(Layer.merge(claimed.api.layer, after.layer)),
+          ),
+        );
+
+        assert.ok(Exit.isFailure(swept));
+        assert.ok(
+          yield* claimAgentRunnerLease(
+            claimed.agent.id,
+            randomUUID(),
+            new Date(now),
+            new Date(now + Duration.toMillis(CODER.RUNNER_LEASE.SEND_WAIT)),
+          ),
+        );
+      }),
+    ),
   );
 });

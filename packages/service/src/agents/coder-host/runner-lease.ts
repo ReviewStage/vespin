@@ -59,7 +59,7 @@ export const holdingRunner = <A, E, R>(
     }),
   );
 
-export const runnerLeaseIfFree = (agentId: string) =>
+const runnerLeaseIfFree = (agentId: string) =>
   Effect.gen(function* () {
     const holder = randomUUID();
     const now = yield* Clock.currentTimeMillis;
@@ -69,13 +69,12 @@ export const runnerLeaseIfFree = (agentId: string) =>
     return claimed ? Option.some(holder) : Option.none<string>();
   });
 
-export const holdingClaimedRunner = <A, E, R>(
-  agentId: string,
-  holder: string,
-  body: Effect.Effect<A, E, R>,
-) =>
-  Effect.uninterruptibleMask((restore) =>
-    restore(body).pipe(Effect.ensuring(released(agentId, holder))),
+export const runnerLeaseIfFreeScoped = (agentId: string) =>
+  Effect.map(
+    Effect.acquireRelease(runnerLeaseIfFree(agentId), (claimed) =>
+      Option.isSome(claimed) ? released(agentId, claimed.value) : Effect.void,
+    ),
+    Option.isSome,
   );
 
 export const holdingRunnerIfFree = <A, E, R>(agentId: string, body: Effect.Effect<A, E, R>) =>
