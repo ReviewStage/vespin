@@ -16,6 +16,7 @@ const MISSING = ".sandbox/agent.env";
 afterEach(() => {
   document.body.innerHTML = "";
   window.localStorage.clear();
+  window.sessionStorage.clear();
 });
 
 test("A page shown on another task stands open once the window lands there, past the task open before it", () => {
@@ -67,4 +68,37 @@ test("A file opened on a Manager's page is the panel's file there, and not a tas
 
   assert.deepEqual(panel?.files, []);
   act(() => root.unmount());
+});
+
+test("A page open in the side panel stands open again after a reload, and not after a relaunch", () => {
+  let panel: SidePanelControl | undefined;
+
+  function Probe(): null {
+    panel = useSidePanel(undefined, { id: LINKED, holds: {} }, undefined, [], [PAGE]);
+
+    return null;
+  }
+
+  const mount = () => {
+    const root = createRoot(document.body.appendChild(document.createElement("div")));
+
+    act(() => root.render(createElement(Probe)));
+
+    return root;
+  };
+
+  const first = mount();
+  act(() => panel?.onOpen(pageTab(PAGE)));
+  act(() => first.unmount());
+
+  const reloaded = mount();
+
+  assert.deepEqual(panel?.tab, pageTab(PAGE));
+  act(() => reloaded.unmount());
+  window.sessionStorage.clear();
+
+  const relaunched = mount();
+
+  assert.notDeepEqual(panel?.tab, pageTab(PAGE));
+  act(() => relaunched.unmount());
 });
