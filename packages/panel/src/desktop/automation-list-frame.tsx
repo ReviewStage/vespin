@@ -108,7 +108,7 @@ export function AutomationGroupList({
           phone,
         )}
         heading={GROUP_HEADING.H2}
-        look={GROUP_LOOK.BAND}
+        look={GROUP_LOOK.ALIGNED}
         head={GROUP_HEAD.STICKS}
         rowLead={phone ? GROUP_ROW_LEAD.GLYPH : GROUP_ROW_LEAD.AVATAR}
         glyph={glyph}
