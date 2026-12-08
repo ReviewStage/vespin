@@ -119,12 +119,7 @@ import type { MessageSender, MessageUnsender } from "./use-agent-composer.js";
 import type { ChoiceWriter } from "./use-agent-model.js";
 import { useListedPullRequests } from "./use-agent-pull-request.js";
 import type { ServersWriter } from "./use-agent-servers.js";
-import type {
-  InboxAnswerer,
-  InboxImageReader,
-  InboxMessenger,
-  InboxThreadStarter,
-} from "./use-task-inbox.js";
+import type { InboxAnswerer, InboxImageReader, InboxMessenger } from "./use-task-inbox.js";
 
 type StartFailure = Failure & { readonly cause?: unknown };
 
@@ -745,7 +740,6 @@ export interface AgentsControl {
   readSkills: SkillSource | undefined;
   answerInbox: InboxAnswerer;
   messageInbox: InboxMessenger;
-  startInboxThread: InboxThreadStarter;
   readInboxImage: InboxImageReader;
 }
 
@@ -1037,10 +1031,6 @@ export function useAgents(input: {
 
   const { mutateAsync: sendInboxMessage } = useMutationCalls(
     actMutation(ACT_KIND.AGENTS_INBOX_MESSAGE),
-  );
-
-  const { mutateAsync: sendInboxStart } = useMutationCalls(
-    actMutation(ACT_KIND.AGENTS_INBOX_START),
   );
 
   const archiving = useIsMutating({ mutationKey: [ROW_WRITE.AGENT_ARCHIVE.kind] }) > 0;
@@ -2006,11 +1996,6 @@ export function useAgents(input: {
     [sendInboxMessage],
   );
 
-  const startInboxThread = useCallback<InboxThreadStarter>(
-    (params) => sendInboxStart(params),
-    [sendInboxStart],
-  );
-
   const readSkills = useMadePer(
     taskId,
     () =>
@@ -2096,7 +2081,6 @@ export function useAgents(input: {
     readSkills,
     answerInbox,
     messageInbox,
-    startInboxThread,
     readInboxImage,
   });
 

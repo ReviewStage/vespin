@@ -637,8 +637,7 @@ body,
 .desktop-agent .agent-queue-dock,
 .desktop-agent .agent-goal-dock,
 .desktop-agent .draft-fork-dock,
-.desktop-agent .agent-composer,
-.desktop-inbox .conversation-log.inbox-board {
+.desktop-agent .agent-composer {
   padding-inline: max(var(--content-inset), var(--reading-room));
 }
 
