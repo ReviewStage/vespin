@@ -1845,7 +1845,7 @@ function written<Row extends object, Change, Input, Answer>(
     const out = { kept: false };
 
     const keep = Effect.suspend(() => {
-      if (outbox === undefined || entry === undefined || out.kept) return Effect.void;
+      if (outbox === undefined || entry === undefined) return Effect.void;
       out.kept = true;
 
       return restored === undefined ? outbox.added(entry) : Effect.void;
@@ -1862,10 +1862,8 @@ function written<Row extends object, Change, Input, Answer>(
       );
     });
 
-    if (stood !== undefined) {
-      interrupted.undo = Effect.andThen(undrawn, unkeep);
-      yield* keep;
-    }
+    if (stood !== undefined) interrupted.undo = Effect.andThen(undrawn, unkeep);
+    yield* keep;
 
     const turnsOn = [
       { keys, lastWrites: rows.lastWrites },
@@ -1939,7 +1937,6 @@ function written<Row extends object, Change, Input, Answer>(
 
     const sent = Effect.gen(function* () {
       yield* drawnOn;
-      yield* keep;
       yield* awaitEach(before, (each) => (entry === undefined ? each.reached : each.answered));
 
       if (plan !== undefined && entry !== undefined && behindWaiting()) {
@@ -2161,7 +2158,6 @@ function written<Row extends object, Change, Input, Answer>(
         ) {
           if (restored !== undefined || queue.waiting.length > 0) {
             yield* drawnOn;
-            yield* keep;
             yield* answeredNow;
             yield* waits(entry, plan.queued(input));
 

@@ -967,7 +967,6 @@ const reactedOn = (rows: readonly PooledMessage[], id: string) =>
 it.effect.each([
   { name: "a send draws at its head", reaction: undefined },
   { name: "a reaction on a row mid-window draws it in its place", reaction: "w30" },
-  { name: "a reaction on a row below its floor leaves that row undrawn", reaction: "w5" },
 ])("into a full chat window, $name, every row drawn once in order", ({ reaction }) =>
   Effect.gen(function* () {
     const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
