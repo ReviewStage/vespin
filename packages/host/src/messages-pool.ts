@@ -1421,18 +1421,25 @@ export const QUERY_START = { PAINT: "paint", AFTER_INPUT: "after-input" } as con
 
 export type QueryStart = (typeof QUERY_START)[keyof typeof QUERY_START];
 
+export interface ThreadMessagesParts extends ThreadMessagesQuery {
+  readonly extended: (ids: ReadonlySet<string>) => Promise<void>;
+}
+
 export function threadMessagesQuery(
   collection: RowCollection<PooledMessage, string>,
   wanted: ThreadsWanted,
   start: QueryStart,
-): ThreadMessagesQuery {
+): ThreadMessagesParts {
   const painting = start === QUERY_START.PAINT;
 
-  const parts: readonly ThreadsPart[] = [
-    ...partsOf(wanted.ids, painting ? wanted.ids.size : PART_IDS).map((values) => ({
+  const idParts = (ids: ReadonlySet<string>): readonly ThreadsPart[] =>
+    partsOf(ids, painting ? ids.size : PART_IDS).map((values) => ({
       field: THREADS_PART.IDS,
       values,
-    })),
+    }));
+
+  const parts: ThreadsPart[] = [
+    ...idParts(wanted.ids),
     ...partsOf(wanted.whole, painting ? wanted.whole.size : PART_WHOLE).map((values) => ({
       field: THREADS_PART.WHOLE,
       values,
@@ -1447,28 +1454,39 @@ export function threadMessagesQuery(
   let loaded = false;
   const isReady = () => loaded && made.every((query) => query.isReady());
 
+  const partMade = async (part: ThreadsPart) => {
+    const query = partQuery(collection, part);
+
+    made.push(query);
+    subscriptions.push(
+      query.subscribeChanges(
+        () => {
+          if (isReady()) for (const listener of heard) listener();
+        },
+        { includeInitialState: false },
+      ),
+    );
+    await query.preload();
+    partWarmed(collection, part, query);
+  };
+
   const load = async () => {
-    for (const part of parts) {
+    while (!stopped && !loaded) {
       if (!painting) await inputYielded();
 
-      if (stopped) return;
-      const query = partQuery(collection, part);
+      const part = parts[made.length];
 
-      made.push(query);
-      subscriptions.push(
-        query.subscribeChanges(
-          () => {
-            if (isReady()) for (const listener of heard) listener();
-          },
-          { includeInitialState: false },
-        ),
-      );
-      await query.preload();
-      partWarmed(collection, part, query);
+      if (part === undefined) loaded = !stopped;
+      else if (!stopped) await partMade(part);
     }
+  };
 
-    if (!painting) await inputYielded();
-    loaded = !stopped;
+  const preload = () => {
+    loading ??= load().finally(() => {
+      loading = undefined;
+    });
+
+    return loading;
   };
 
   return {
@@ -1476,10 +1494,12 @@ export function threadMessagesQuery(
       return made.flatMap((query) => query.toArray);
     },
     isReady,
-    preload: () => {
-      loading ??= load();
+    preload,
+    extended: (ids) => {
+      parts.push(...idParts(ids));
+      loaded = false;
 
-      return loading;
+      return preload();
     },
     cleanup: async () => {
       stopped = true;
@@ -1495,17 +1515,19 @@ export function threadMessagesQuery(
   };
 }
 
-function wholeHeld(
-  rows: Iterable<object>,
-  whole: ReadonlySet<string>,
-  held: PooledMessage[],
-): void {
-  if (whole.size === 0) return;
+function wholeHeld(rows: Iterable<object>, wanted: ThreadsWanted, held: PooledMessage[]): void {
+  if (wanted.whole.size === 0) return;
 
   for (const row of rows) {
     const message = rowOf<PooledMessage, object>(row);
 
-    if (message.threadRoot !== null && whole.has(message.threadRoot)) held.push(message);
+    if (
+      message.threadRoot !== null &&
+      wanted.whole.has(message.threadRoot) &&
+      !wanted.ids.has(message.id)
+    ) {
+      held.push(message);
+    }
   }
 }
 
@@ -1524,7 +1546,7 @@ export function threadMessagesHeld(
     else messages.push(rowOf<PooledMessage, object>(row));
   }
 
-  wholeHeld(query === undefined ? collection.values() : query.toArray, wanted.whole, messages);
+  wholeHeld(query === undefined ? collection.values() : query.toArray, wanted, messages);
 
   return { messages, unheld };
 }
