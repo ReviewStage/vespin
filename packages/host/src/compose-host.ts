@@ -105,6 +105,7 @@ import { shutdownStepsFlushingEvents } from "./lifecycle.js";
 import { liveSocketClient } from "./live-socket.js";
 import {
   inboxKeepingOf,
+  KEEPS_INBOX,
   LocalStoreBackend,
   type LocalStoreBackendSeam,
   localCopy,
@@ -383,7 +384,8 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const keptWords = local?.words ?? heardWords(() => memoryWords);
 
     const switches = syncSwitches();
-    let inboxKeeping: InboxKeeping = INBOX_KEEPING.WHOLE;
+    const composedKeeping = inboxKeepingOf(local?.keepsInbox ?? KEEPS_INBOX.NEVER, false);
+    let inboxKeeping: InboxKeeping = composedKeeping;
 
     const pool = yield* entityPool(
       kernel.runMode.requiresAccount
@@ -819,7 +821,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     const openLocal = Effect.gen(function* () {
       const signedInId = account.signedIn() ? accountId() : undefined;
-      inboxKeeping = INBOX_KEEPING.WHOLE;
+      inboxKeeping = composedKeeping;
 
       if (signedInId === undefined || local === undefined) return;
       const chosen = yield* Effect.orElseSucceed(settings.store.snapshot(), () => undefined);
