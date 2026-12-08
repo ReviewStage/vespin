@@ -410,7 +410,7 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
     return (params) =>
       on()
         ? Effect.flatMap(chatMessage(pool, params.agentId, params.messageId), (held) =>
-            held === undefined ? send(params) : pool.write(declaration, { params, id: held.id }),
+            pool.write(declaration, { params, id: held?.id ?? params.messageId }),
           )
         : send(params);
   };

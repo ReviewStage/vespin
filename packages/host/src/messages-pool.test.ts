@@ -879,6 +879,32 @@ it.effect(
     }),
 );
 
+it.effect("a press on a message the pool does not hold yet still waits in the outbox", () =>
+  Effect.gen(function* () {
+    const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
+    const chat = yield* chatDrawn(follow);
+    yield* follow.answered({ rows: OLD, next: "10" });
+    yield* chat.until((rows) => rows.length === 3);
+
+    yield* Queue.offer(chat.pins, {
+      failure: AGENT_CALL_FAILURE.UNANSWERED,
+      cause: { _tag: FAILURE_FACT.HOSTED_UNANSWERED, status: 504 },
+    });
+
+    yield* Effect.forkChild(
+      chat.writes.pinned({ agentId: AGENT, messageId: "chat-elsewhere", pinned: true }),
+    );
+
+    yield* Effect.repeat(Effect.yieldNow, {
+      until: () => follow.pool.queued().length > 0,
+      times: 50,
+    });
+
+    assert.equal(follow.pool.queued().length, 1);
+    yield* follow.close;
+  }),
+);
+
 it.effect(
   "a refused send stays drawn as refused through a whole answer, a retry draws it sending as the same row, and deleting it drops it",
   () =>
