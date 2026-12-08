@@ -63,7 +63,7 @@ function poolOn(file: string) {
       scope,
       Effect.promise(() => database.close()),
     );
-    const collections: CollectionsStore = { keep: database.keep, scope };
+    const collections: CollectionsStore = { keep: database.keep, scope, heldRows: undefined };
 
     const pool = yield* Scope.provide(scope)(
       entityPool({
