@@ -93,7 +93,7 @@ export const workerTranscriptHead = /* @__PURE__ */ Effect.fnUntraced(function* 
   );
 
   if (read.delegation === undefined) {
-    if (!read.agentRuns) return undefined;
+    if (!read.agentRuns) return { status: AGENT_STATUS.CANCELED, title: null };
     const now = yield* Clock.currentTimeMillis;
 
     return {
@@ -132,7 +132,9 @@ export const workerStatusNow = /* @__PURE__ */ Effect.fnUntraced(function* (
   const conversationId = childConversationId(target.conversationId, callId);
   const read = yield* delegationNow(target, conversationId, agentStartOf(agent));
 
-  if (read.delegation === undefined) return read.agentRuns ? AGENT_STATUS.STARTING : undefined;
+  if (read.delegation === undefined) {
+    return read.agentRuns ? AGENT_STATUS.STARTING : AGENT_STATUS.CANCELED;
+  }
 
   return yield* conversationStatusNow(
     { userId: agent.userId, conversationId },
