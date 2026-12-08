@@ -34,7 +34,6 @@ import {
 import type { WireBoundaryInput } from "@repo/wire";
 import { Effect } from "effect";
 import {
-  app,
   BrowserWindow,
   clipboard,
   dialog,
@@ -159,10 +158,7 @@ export function registerDesktopIpc(services: DesktopServices): void {
     }),
     ...updateProcedures({
       updates,
-      relaunch: () => {
-        app.relaunch();
-        config.quit();
-      },
+      relaunch: services.relaunch,
     }),
     ...windowSurfaceProcedures({
       panels,

@@ -86,6 +86,7 @@ export interface DesktopServices {
   readonly handoff: Handoff;
   readonly tellOnline: (online: boolean) => void;
   readonly askBeforeLeaving: (leave: Leave) => Promise<boolean>;
+  readonly relaunch: () => void;
   readonly computerPermissions: () => Promise<ComputerUseStatus["permissions"] | undefined>;
 }
 
@@ -329,6 +330,15 @@ export function composeDesktop(
           void run(SubscriptionRef.set(online, found));
         },
         askBeforeLeaving: askFirst,
+        relaunch: () => {
+          void askFirst(LEAVE.RELAUNCH).then((leave) => {
+            if (!leave) return;
+            void quit.teardown().finally(() => {
+              app.relaunch();
+              app.quit();
+            });
+          });
+        },
         computerPermissions: () =>
           run(
             host.acts.COMPUTER_USE_STATUS({}).pipe(

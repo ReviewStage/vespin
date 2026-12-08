@@ -109,6 +109,7 @@ export function confirmingHold(options: {
 export const LEAVE = {
   QUIT: "quit",
   RESTART: "restart",
+  RELAUNCH: "relaunch",
   SIGN_OUT: "signOut",
   RELOAD: "reload",
 } as const;
@@ -134,6 +135,7 @@ const STAY_ANSWER = 1;
 const LEAVE_WORDS = {
   [LEAVE.QUIT]: { message: `Quit ${PRODUCT_NAME}?`, act: "Quit" },
   [LEAVE.RESTART]: { message: `Restart ${PRODUCT_NAME} to update?`, act: "Restart" },
+  [LEAVE.RELAUNCH]: { message: `Restart ${PRODUCT_NAME}?`, act: "Restart" },
   [LEAVE.SIGN_OUT]: { message: `Sign out of ${PRODUCT_NAME}?`, act: "Sign out" },
   [LEAVE.RELOAD]: { message: "Reload this window?", act: "Reload" },
 } as const satisfies Record<Leave, { message: string; act: string }>;

@@ -72,6 +72,7 @@ import {
   FiberSet,
   Layer,
   Option,
+  Semaphore,
   Stream,
 } from "effect";
 import * as FileSystem from "effect/FileSystem";
@@ -1088,6 +1089,8 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       syncTold();
     };
 
+    const syncChecking = yield* Semaphore.make(1);
+
     const syncWaitingChecked = Effect.gen(function* () {
       const opened = keptOpenedAt;
 
@@ -1104,7 +1107,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       if (waiting === syncWaiting) return;
       syncWaiting = waiting;
       syncTold();
-    });
+    }).pipe(syncChecking.withPermit);
 
     const openKept = (session: KeepingSession, stand: Effect.Effect<void>, stopped: number) =>
       Effect.gen(function* () {
