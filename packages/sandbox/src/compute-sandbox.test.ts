@@ -109,6 +109,44 @@ it.effect.each([
   }),
 );
 
+it.effect(
+  "a paused sandbox on a provider that keeps no snapshots is resumed in place, never replaced",
+  () =>
+    Effect.gen(function* () {
+      const memory = memorySandbox({ keepsNoSnapshots: true, pauses: true });
+      const opened = yield* memory.service.create(CREATE_ASK);
+      yield* memory.service.pause(opened);
+
+      const again = yield* memory.service.getOrCreate({ ...CREATE_ASK, id: NAME });
+
+      assert.deepEqual(
+        { created: again.created, name: again.sandbox.name, deleted: memory.state.deleted },
+        { created: false, name: NAME, deleted: [] },
+      );
+      assert.deepEqual(
+        memory.state.resumed.map((each) => each.name),
+        [NAME],
+      );
+    }),
+);
+
+it.effect(
+  "a stopped sandbox on a provider that keeps snapshots is replaced even when it could resume",
+  () =>
+    Effect.gen(function* () {
+      const memory = memorySandbox({ pauses: true });
+      const opened = yield* memory.service.create(CREATE_ASK);
+      yield* memory.service.pause(opened);
+
+      const again = yield* memory.service.getOrCreate({ ...CREATE_ASK, id: NAME });
+
+      assert.deepEqual(
+        { created: again.created, deleted: memory.state.deleted, resumed: memory.state.resumed },
+        { created: true, deleted: [NAME], resumed: [] },
+      );
+    }),
+);
+
 it.effect("deleting a sandbox the provider no longer has succeeds", () =>
   Effect.gen(function* () {
     const memory = memorySandbox({

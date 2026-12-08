@@ -25,7 +25,7 @@ const VERCEL_SANDBOX_ENTRY: SandboxProviderEntry = {
     ),
   ids: SANDBOX_IDS.LABELED,
   vcpus: 2,
-  declared: { ports: [SANDBOX_ROUTED_PORT], stop: true, billed: true },
+  declared: { ports: [SANDBOX_ROUTED_PORT], billed: true },
   arch: () => DEVICE_ARCH.X64,
   cloudPlaceable: true,
 };
@@ -35,7 +35,7 @@ const SAIL_SANDBOX_ENTRY: SandboxProviderEntry = {
   open: () => sail({}),
   ids: SANDBOX_IDS.OPAQUE,
   vcpus: 2,
-  declared: { ports: [SANDBOX_ROUTED_PORT], stop: true, billed: true },
+  declared: { ports: [SANDBOX_ROUTED_PORT], billed: true },
   arch: () => DEVICE_ARCH.X64,
   cloudPlaceable: true,
 };
@@ -45,7 +45,7 @@ const INSTABOX_SANDBOX_ENTRY: SandboxProviderEntry = {
   open: () => instabox({}),
   ids: SANDBOX_IDS.OPAQUE,
   vcpus: 4,
-  declared: { ports: [SANDBOX_ROUTED_PORT], stop: true, billed: true },
+  declared: { ports: [SANDBOX_ROUTED_PORT], billed: true },
   arch: () => DEVICE_ARCH.X64,
   cloudPlaceable: true,
 };

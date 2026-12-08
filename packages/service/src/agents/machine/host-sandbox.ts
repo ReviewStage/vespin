@@ -975,7 +975,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
     ids: SANDBOX_IDS.LABELED,
     defaultVcpus: HOST_SANDBOX.DEFAULT_VCPUS,
     untouchedLifetime: undefined,
-    capabilities: { extendTimeout: false, snapshot: false, sizes: false },
+    capabilities: { extendTimeout: false, snapshot: false, sizes: false, pause: true },
     get: (name) => listed(name),
     ownDriveStands: (name) => Effect.map(found(SANDBOX_CALL.GET, name), Option.isSome),
     create: (ask) => Effect.map(created(SANDBOX_CALL.CREATE, ask), openedOf),
@@ -1075,7 +1075,7 @@ export function hostSandboxEntry(service: SandboxService): SandboxServiceEntry {
   return {
     key: SANDBOX_PROVIDER.HOST,
     service,
-    declared: { ports: [], stop: true, billed: false },
+    declared: { ports: [], billed: false },
     arch: () => DEVICE_ARCH.ARM64,
     cloudPlaceable: false,
   };
