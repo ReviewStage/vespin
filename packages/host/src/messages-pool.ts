@@ -19,8 +19,18 @@ import {
   type RowCollection,
   type RowKind,
   rowOf,
+  type StandingRows,
 } from "@repo/sync";
-import { and, createLiveQueryCollection, eq, inArray, isNull, not, type Ref } from "@tanstack/db";
+import {
+  and,
+  createLiveQueryCollection,
+  eq,
+  inArray,
+  isNull,
+  not,
+  or,
+  type Ref,
+} from "@tanstack/db";
 import { Deferred, Effect, Option, Predicate, Queue, Schema, Scope, Semaphore } from "effect";
 import {
   type FirstRead,
@@ -162,6 +172,7 @@ export interface MessagesPool {
   readonly older: (index: MessagesIndex, value: string) => Effect.Effect<OlderPage>;
   readonly olderThread: (thread: PoolThreadKey) => Effect.Effect<OlderPage>;
   readonly lay: (laid: LaidMessages) => Effect.Effect<void>;
+  readonly stood: Effect.Effect<void>;
   readonly forget: Effect.Effect<void>;
 }
 
@@ -1270,6 +1281,126 @@ function olderPage(
   });
 }
 
+function oldestFirst(one: PooledMessage, other: PooledMessage): number {
+  return one.seq - other.seq || one.createdAt - other.createdAt;
+}
+
+function rowsByRoot(
+  held: readonly PooledMessage[],
+  roots: ReadonlySet<string>,
+): ReadonlyMap<string, readonly PooledMessage[]> {
+  const byRoot = new Map<string, PooledMessage[]>();
+
+  for (const message of held) {
+    const root = message.threadRoot ?? message.chatId;
+
+    if (root === null || !roots.has(root)) continue;
+    const rows = byRoot.get(root) ?? [];
+
+    rows.push(message);
+    byRoot.set(root, rows);
+  }
+
+  return byRoot;
+}
+
+function threadLaid(
+  pending: StandingRows<PooledMessage>["pending"] | undefined,
+  thread: ThreadRootRef,
+  held: readonly PooledMessage[],
+): ThreadMessages | undefined {
+  const key: ThreadKey = { kind: THREAD_KEY.CHAT, agentId: thread.agentId, root: thread.rootId };
+  const own = held.filter((row) => row.agentId === thread.agentId);
+  const rows = unreplaced(pendingLaid(key, own, pending));
+  const root = rows.find((row) => row.id === thread.rootMessageId);
+
+  if (root === undefined) return undefined;
+
+  return {
+    root,
+    replies: rows
+      .filter((row) => row !== root && row.threadRoot === thread.rootId)
+      .toSorted(oldestFirst),
+  };
+}
+
+export interface ThreadRootRef {
+  readonly agentId: string;
+  readonly rootId: string;
+  readonly rootMessageId: string;
+}
+
+export interface ThreadMessages {
+  readonly root: PooledMessage;
+  readonly replies: readonly PooledMessage[];
+}
+
+export interface ThreadMessagesQuery extends ReadQuery {
+  readonly isReady: () => boolean;
+  readonly subscribeChanges: (
+    heard: () => void,
+    options: { readonly includeInitialState: boolean },
+  ) => { readonly unsubscribe: () => void };
+}
+
+export function threadMessagesQuery(
+  collection: RowCollection<PooledMessage, string>,
+  threads: readonly ThreadRootRef[],
+): ThreadMessagesQuery {
+  const roots = threads.map((thread) => thread.rootId);
+  const rootMessages = threads.map((thread) => thread.rootMessageId);
+
+  return createLiveQueryCollection({
+    query: (q) =>
+      q
+        .from({ message: collection })
+        .where(({ message }) =>
+          or(inArray(message.threadRoot, roots), inArray(message.id, rootMessages)),
+        ),
+    startSync: true,
+    gcTime: 0,
+  });
+}
+
+export function threadMessagesLoaded(
+  collection: RowCollection<PooledMessage, string>,
+  threads: readonly ThreadRootRef[],
+): readonly PooledMessage[] | undefined {
+  const roots = new Set(threads.map((thread) => thread.rootId));
+  const rootMessages = new Set(threads.map((thread) => thread.rootMessageId));
+  const loaded: PooledMessage[] = [];
+
+  for (const held of collection.values()) {
+    const message = rowOf<PooledMessage, object>(held);
+
+    if (
+      rootMessages.has(message.id) ||
+      (message.threadRoot !== null && roots.has(message.threadRoot))
+    )
+      loaded.push(message);
+  }
+
+  const found = new Set(loaded.map((message) => message.id));
+
+  return [...rootMessages].every((id) => found.has(id)) ? loaded : undefined;
+}
+
+export function threadMessagesOf(
+  held: readonly PooledMessage[],
+  pending: StandingRows<PooledMessage>["pending"] | undefined,
+  threads: readonly ThreadRootRef[],
+): ReadonlyMap<string, ThreadMessages> {
+  const byRoot = rowsByRoot(held, new Set(threads.map((thread) => thread.rootId)));
+
+  return new Map(
+    threads.flatMap((thread) => {
+      const laid = threadLaid(pending, thread, byRoot.get(thread.rootId) ?? []);
+
+      return laid === undefined ? [] : [[thread.rootMessageId, laid] as const];
+    }),
+  );
+}
+
 export function messagesPool(
   dependencies: MessagesPoolDependencies,
 ): Effect.Effect<MessagesPool, never, Scope.Scope> {
@@ -1617,6 +1748,15 @@ export function messagesPool(
       ),
     );
 
-    return { follow, drawn, drawnThread, older, olderThread, lay, forget };
+    return {
+      follow,
+      drawn,
+      drawnThread,
+      older,
+      olderThread,
+      lay,
+      stood: Effect.asVoid(standing),
+      forget,
+    };
   });
 }

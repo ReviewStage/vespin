@@ -103,6 +103,7 @@ import {
 import { READ_MARK, type ReadMark } from "@repo/features/read-mark";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { type ShownHolds, type ShownReply, shownHolds } from "@repo/features/shown-replies-model";
+import { SURFACE_KIND } from "@repo/features/surface-open";
 import { readFailedWords, readingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
@@ -246,6 +247,7 @@ import {
   HolderPlaceMentions,
   SharedMentionsProvider,
 } from "./task-mentions.js";
+import { useMessagesOpenSpan } from "./thread-rows.js";
 import type { AgentsControl } from "./use-agents.js";
 import { useFeedThreads } from "./use-feed-threads.js";
 import { useKeptThread } from "./use-inbox-items.js";
@@ -2825,7 +2827,20 @@ function OpenedFeed({
     pending: threadsPending,
     older: olderThreads,
     olderFailed,
+    fromDevice: threadsFromDevice,
+    heldSome: threadsHeldSome,
+    heldNewest: threadsHeldNewest,
   } = useFeedThreads(readerId, workspaceId);
+
+  useMessagesOpenSpan({
+    shown,
+    subject: readerId ?? "",
+    kind: SURFACE_KIND.THREADS,
+    switched: threadsFromDevice,
+    heldSome: threadsHeldSome,
+    heldNewest: threadsHeldNewest,
+    rows: threads.length,
+  });
 
   const allFailed = useFailedAgents();
   const acts = useFeedActs(marks);

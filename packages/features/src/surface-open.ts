@@ -13,6 +13,7 @@ export const SURFACE_KIND = {
   TRANSCRIPT: "transcript",
   CHAT: "chat",
   THREAD: "thread",
+  THREADS: "threads",
   INBOX: "inbox",
   TASK: "task",
   COMMENTS: "comments",

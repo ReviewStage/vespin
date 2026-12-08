@@ -531,6 +531,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       pool,
       on: () => switches.on(SYNC_FAMILY.MESSAGES.switch),
       lay: messages.lay,
+      messagesStood: messages.stood,
       seal: ({ poll, after, sync, before }) => {
         const userId = accountId();
 

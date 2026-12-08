@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
-import { LIVE_POLL_URL, type SealedLiveQueryWire } from "@repo/features/live-wire";
+import { LIVE_POLL_URL, LIVE_SIGNED_OUT, type SealedLiveQueryWire } from "@repo/features/live-wire";
 import { MANAGER_THREAD_ROWS_READ, type MessageRow } from "@repo/features/messages-live";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { type CollectionsStore, entityPool, rowOf } from "@repo/sync";
@@ -12,6 +12,7 @@ import { createLiveQueryCollection } from "@tanstack/db";
 import { Duration, Effect, Exit, Fiber, Option, Queue, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import {
+  type DrawnManagerThread,
   MANAGER_THREAD,
   type ManagerThreadsAnswer,
   type ManagerThreadsSeal,
@@ -22,6 +23,8 @@ import { MESSAGE, messagesPool, type PooledMessage } from "./messages-pool.js";
 import { OLDER_PAGE } from "./pool-rows.js";
 
 const AGENT = "manager-a";
+
+const GONE = { failure: LIVE_SIGNED_OUT.failure, gone: true } as const;
 
 const folder = Effect.provide(
   temporaryDirectoryScoped("manager-threads-pool-"),
@@ -118,7 +121,12 @@ function answerOf(said: Said): ManagerThreadsAnswer {
     url: LIVE_POLL_URL,
     queries: {
       threads: query(encodeThreads(said.threads), said.threadsGone),
-      messages: query(encodeMessages(said.messages ?? []), said.messagesGone),
+      messages: query(
+        encodeMessages(
+          said.messages ?? said.threads.map((row) => message(row.rootMessageId, row.rootSeq)),
+        ),
+        said.messagesGone,
+      ),
       files: query([], undefined),
     },
   };
@@ -146,7 +154,7 @@ function opened(file: string) {
     );
 
     const asked = yield* Queue.unbounded<ManagerThreadsSeal>();
-    const waiting = yield* Queue.unbounded<ManagerThreadsAnswer>();
+    const waiting = yield* Queue.unbounded<ManagerThreadsAnswer | typeof GONE>();
     const pageAsked = yield* Queue.unbounded<ManagerThreadsSeal>();
     const pages = yield* Queue.unbounded<ManagerThreadsAnswer>();
 
@@ -163,6 +171,7 @@ function opened(file: string) {
         pool,
         on: () => true,
         lay: messages.lay,
+        messagesStood: messages.stood,
         seal: (seal) =>
           seal.before === undefined
             ? Effect.andThen(Queue.offer(asked, seal), Queue.take(waiting))
@@ -170,7 +179,7 @@ function opened(file: string) {
       }),
     );
 
-    const drawnRows = yield* Queue.unbounded<readonly PooledManagerThread[]>();
+    const drawnRows = yield* Queue.unbounded<readonly DrawnManagerThread[]>();
 
     yield* Effect.forkIn(
       threads.drawn((rows) => Queue.offerUnsafe(drawnRows, rows)),
@@ -187,13 +196,15 @@ function opened(file: string) {
     const answered = (said: Said) =>
       Effect.flatMap(sealed, (seal) => Effect.as(Queue.offer(waiting, answerOf(said)), seal));
 
+    const gone = Effect.flatMap(sealed, () => Queue.offer(waiting, GONE));
+
     const paged = (said: Said) =>
       Effect.flatMap(Queue.take(pageAsked), (seal) =>
         Effect.as(Queue.offer(pages, answerOf(said)), seal),
       );
 
     const drawnWhere = (
-      matches: (rows: readonly PooledManagerThread[]) => boolean,
+      matches: (rows: readonly DrawnManagerThread[]) => boolean,
     ): Effect.Effect<void> =>
       Effect.flatMap(Queue.take(drawnRows), (rows) =>
         matches(rows) ? Effect.void : drawnWhere(matches),
@@ -260,6 +271,7 @@ function opened(file: string) {
       threadIds,
       messageRows,
       answered,
+      gone,
       paged,
       drawnAs,
       drawnWhere,
@@ -297,6 +309,39 @@ it.effect(
       );
       yield* held.drawnAs(["two"]);
       assert.deepEqual(yield* held.messageIds, ["one", "two"]);
+
+      yield* held.close;
+    }),
+);
+
+function reply(id: string, seq: number, root: string): MessageRow {
+  return { ...message(id, seq), chatId: `chat-${id}`, threadRoot: `chat-${root}` };
+}
+
+it.effect(
+  "a drawn thread carries its root and replies oldest first, a reply landing later joins it, and a thread whose root is not kept draws nothing",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const held = yield* opened(file);
+
+      const threadsSaid = (rows: readonly DrawnManagerThread[]) =>
+        rows.map((row) => [row.root.id, ...row.replies.map((laid) => laid.id)].join()).join("|");
+
+      yield* held.answered({
+        threads: [thread("one", 3), thread("lost", 2)],
+        messages: [reply("r2", 3, "one"), message("one", 1), reply("r1", 2, "one")],
+        next: "10",
+      });
+      yield* held.drawnWhere((rows) => threadsSaid(rows) === "one,r1,r2");
+
+      yield* held.answered({
+        threads: [],
+        messages: [reply("r3", 4, "one")],
+        next: "11",
+        past: "10",
+      });
+      yield* held.drawnWhere((rows) => threadsSaid(rows) === "one,r1,r2,r3");
 
       yield* held.close;
     }),
@@ -344,6 +389,101 @@ it.effect(
       assert.equal((yield* next.answered({ threads: [], next: "12" })).sync, "");
 
       yield* next.close;
+    }),
+);
+
+it.effect(
+  "an older page asked before the first whole answer waits for it, then pages from that answer's floor",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const held = yield* opened(file);
+      const older = yield* Effect.forkChild(held.threads.older);
+      const firstPage = Array.from({ length: 51 }, (_, at) => thread(`new-${at}`, 1000 - at));
+
+      yield* held.answered({ threads: firstPage, next: "10" });
+      const asked = yield* held.paged({ threads: [thread("old", 5)], next: "11" });
+
+      assert.equal(asked.before, "950");
+      assert.equal(yield* Fiber.join(older), OLDER_PAGE.DONE);
+
+      yield* held.close;
+    }),
+);
+
+it.effect(
+  "an older page waiting on the first whole answer fails when the account is forgotten",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const held = yield* opened(file);
+      const older = yield* Effect.forkChild(held.threads.older);
+
+      yield* Effect.yieldNow;
+      yield* held.threads.forget;
+
+      assert.equal(yield* Fiber.join(older), OLDER_PAGE.FAILED);
+
+      yield* held.close;
+    }),
+);
+
+it.effect(
+  "a thread of another Manager whose root shares a chat id with a drawn one still draws once it lands",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const held = yield* opened(file);
+      const other = { ...thread("b", 5), agentId: "manager-b", rootId: "chat-a" };
+
+      yield* held.answered({ threads: [thread("a", 3)], next: "10" });
+      yield* held.drawnAs(["a"]);
+      yield* held.drawnAs(["a"]);
+
+      yield* held.answered({
+        threads: [other],
+        messages: [{ ...message("b", 5), agentId: "manager-b", chatId: "chat-a" }],
+        next: "11",
+        past: "10",
+      });
+      yield* held.drawnAs(["b", "a"]);
+
+      yield* held.close;
+    }),
+);
+
+it.effect("an older page asked after the follow stopped for a gone account fails", () =>
+  Effect.gen(function* () {
+    const file = join(yield* folder, "pool.sqlite");
+    const held = yield* opened(file);
+
+    yield* held.gone;
+    yield* TestClock.adjust(Duration.seconds(5));
+
+    assert.equal(yield* held.threads.older, OLDER_PAGE.FAILED);
+
+    yield* held.close;
+  }),
+);
+
+it.effect(
+  "threads kept past 200 while the list stayed open are trimmed to the newest 200 when it next opens",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const first = yield* opened(file);
+      const page = Array.from({ length: 250 }, (_, at) => thread(`new-${at}`, 10_000 - at));
+
+      yield* first.answered({ threads: page, next: "10" });
+      yield* first.drawnWhere((rows) => rows.length === 250);
+      yield* first.close;
+
+      const reopened = yield* opened(file);
+
+      yield* reopened.drawnWhere((rows) => rows.length === 200);
+      assert.equal((yield* reopened.threadIds).length, 200);
+
+      yield* reopened.close;
     }),
 );
 
