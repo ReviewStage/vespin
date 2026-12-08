@@ -18,11 +18,12 @@ import {
 } from "@repo/database/models/attachment-body";
 import { InstantColumnSchema } from "@repo/database/models/columns";
 import { transactionArmingDueChecks } from "@repo/database/models/due-checks";
-import { itemReachableBy, itemVisibleTo } from "@repo/database/models/inbox-reach";
 import {
   agentReachableBy,
   agentVisibleTo,
   isWorkspaceMember,
+  itemReachableBy,
+  itemVisibleTo,
 } from "@repo/database/models/workspace-store";
 import { writeReceiptKept } from "@repo/database/models/write-receipts";
 import { agentTable } from "@repo/database/schemas/agent";

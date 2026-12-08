@@ -1,5 +1,5 @@
 import { MANAGER_CHAT_AUTHOR, type ManagerChatAuthor } from "@repo/features/manager-chat-live";
-import { and, desc, eq, inArray, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, or, type SQL, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
@@ -17,7 +17,7 @@ import {
   messageIdsOf,
   messageReachableBy,
   reachedManager,
-} from "./held-message.js";
+} from "./manager-chat-reactions.js";
 
 export const MANAGER_CHAT_PIN_OUTCOME = {
   DONE: "done",
@@ -119,7 +119,12 @@ const findPins = SqlSchema.findAll({
     pinsQuery(
       userId,
       sql<string>`${inboxMessage.chatId}`,
-      and(reachedManager(userId, agentId), eq(inboxMessage.agentId, agentId)),
+      and(
+        reachedManager(userId, agentId),
+        eq(managerChatPin.agentId, agentId),
+        eq(inboxMessage.agentId, agentId),
+        isNotNull(inboxMessage.chatId),
+      ),
     ),
 });
 

@@ -5,9 +5,8 @@ import {
   type StoreFailure,
 } from "@repo/database/core/query";
 import { LATER_SUBJECT, type LaterSubjectKind } from "@repo/database/later-vocabulary";
-import { itemVisibleTo } from "@repo/database/models/inbox-reach";
 import type { LaterSubject as StoredSubject } from "@repo/database/models/later-items";
-import { agentReachableBy } from "@repo/database/models/workspace-store";
+import { agentReachableBy, itemVisibleTo } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";

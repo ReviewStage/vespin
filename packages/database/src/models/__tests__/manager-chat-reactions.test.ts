@@ -35,6 +35,7 @@ const named = (userId: string, name: string) =>
 const messageOf = (itemId: string) =>
   Effect.gen(function* () {
     const db = yield* Database;
+
     const [row] = yield* db
       .select({ id: inboxMessage.id })
       .from(inboxMessage)
@@ -71,6 +72,7 @@ it.layer(getTestDB())("reactions on a message by its own id", (it) => {
         const workspaceId = yield* openWorkspace(owner);
         yield* joinWorkspace(workspaceId, teammate);
         const agentId = yield* openAgentOnOwnTask(owner, workspaceId);
+
         const messageId = yield* messageOf(
           yield* openInboxItem(owner, workspaceId, null, agentId, true),
         );
@@ -94,6 +96,7 @@ it.layer(getTestDB())("reactions on a message by its own id", (it) => {
       const workspaceId = yield* openWorkspace(owner);
       const manager = yield* openManagerAgent(owner, workspaceId);
       const itemId = yield* openInboxItem(owner, workspaceId, null, manager.id, true);
+
       const [reply] = yield* db
         .insert(inboxMessage)
         .values({
@@ -105,7 +108,9 @@ it.layer(getTestDB())("reactions on a message by its own id", (it) => {
           createdAt: SAID_AT,
         })
         .returning({ id: inboxMessage.id });
+
       const messageId = reply?.id ?? assert.fail("the reply was not written");
+
       const written = yield* writeManagerChatMessage(owner, {
         agentId: manager.id,
         id: "c3c3c3c3",
@@ -122,6 +127,7 @@ it.layer(getTestDB())("reactions on a message by its own id", (it) => {
         lineId: null,
         now: SAID_AT,
       });
+
       assert.equal(written.status, MANAGER_CHAT_OUTCOME.DONE);
 
       yield* reactManagerChat(owner, { ...thumbsUp("c3c3c3c3"), agentId: manager.id });

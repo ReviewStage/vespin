@@ -220,10 +220,12 @@ it.layer(getTestDB())("a Manager chat's pins", (it) => {
         const workspaceId = yield* openWorkspace(owner);
         const agentId = yield* openAgentOnOwnTask(owner, workspaceId);
         const itemId = yield* openInboxItem(owner, workspaceId, null, agentId, true);
+
         const [message] = yield* db
           .select({ id: inboxMessage.id })
           .from(inboxMessage)
           .where(eq(inboxMessage.itemId, itemId));
+
         const messageId = message?.id ?? assert.fail("the item has no message");
         const write = { messageId, by: MANAGER_CHAT_AUTHOR.PERSON, pinned: true, now: FIRST_PIN };
 
