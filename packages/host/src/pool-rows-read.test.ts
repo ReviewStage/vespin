@@ -188,7 +188,7 @@ it.effect(
 );
 
 it.effect(
-  "the account's attention draws the threads that are open, unread or reminded, a settled thread joins once a write marks it unread, and another account's attention draws none",
+  "the account's attention draws the threads that are open, unread or reminded, a settled thread joins once a write marks it unread, its whole draws every thread, and another account's draws none",
   () =>
     Effect.gen(function* () {
       const { pool } = yield* poolOn(join(yield* folder, "pool.sqlite"));
@@ -209,6 +209,18 @@ it.effect(
       });
 
       assert.deepEqual(ids(yield* attention((rows) => rows.length > 0)), [ELSEWHERE.id, FIRST.id]);
+
+      const whole = yield* heldOver(pool, {
+        kind: POOL_KIND.INBOX_THREAD,
+        index: POOL_INDEX.WHOLE,
+        value: ACCOUNT,
+      });
+
+      assert.deepEqual(ids(yield* whole((rows) => rows.length > 0)), [
+        ELSEWHERE.id,
+        FIRST.id,
+        SETTLED.id,
+      ]);
 
       const writing = yield* Effect.forkChild(
         pool.write(
@@ -233,13 +245,15 @@ it.effect(
       ]);
       yield* Fiber.interrupt(writing);
 
-      const elsewhere = yield* heldOver(pool, {
-        kind: POOL_KIND.INBOX_THREAD,
-        index: POOL_INDEX.ATTENTION,
-        value: "user-b",
-      });
+      for (const index of [POOL_INDEX.ATTENTION, POOL_INDEX.WHOLE]) {
+        const elsewhere = yield* heldOver(pool, {
+          kind: POOL_KIND.INBOX_THREAD,
+          index,
+          value: "user-b",
+        });
 
-      assert.deepEqual(yield* elsewhere(() => true), []);
+        assert.deepEqual(yield* elsewhere(() => true), []);
+      }
     }),
 );
 

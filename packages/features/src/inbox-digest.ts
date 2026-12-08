@@ -63,6 +63,19 @@ export function inboxRowOf(item: InboxItem): InboxRow {
   return row;
 }
 
+const items = new WeakMap<InboxRow, InboxItem>();
+
+export function inboxItemOfRow(row: InboxRow): InboxItem {
+  const kept = items.get(row);
+
+  if (kept !== undefined) return kept;
+  const { digest: _digest, thread: _none, ...item } = row;
+  items.set(row, item);
+  rows.set(item, row);
+
+  return item;
+}
+
 export function inboxRowsOf(items: readonly InboxItem[]): readonly InboxRow[] {
   const kept = rowLists.get(items);
 

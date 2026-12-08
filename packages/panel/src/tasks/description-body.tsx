@@ -938,7 +938,7 @@ export const DescriptionBody = memo(function DescriptionBody({
   looks?: TaskLooks;
   sectionLinks?: SectionLinks;
   reader?: TaskReader;
-  agents?: EditAgents;
+  agents?: EditAgents | undefined;
   standing?: TaskStandingDoor;
   head?: ((room: DescriptionRoom) => React.ReactNode) | undefined;
   intro?: React.ReactNode;
@@ -953,12 +953,11 @@ export const DescriptionBody = memo(function DescriptionBody({
   const text = editable ? task.description.body : undefined;
   const editReader = useEditReader(reader);
   const sectionEdits = task.sectionEdits ?? NO_SECTION_EDITS;
-  const agentsControl = agents?.control;
   const openAgent = useSteadyDoor(agents?.onOpen);
 
   const steadyAgents = useMemo<EditAgents | undefined>(
-    () => (agentsControl === undefined ? undefined : { control: agentsControl, onOpen: openAgent }),
-    [agentsControl, openAgent],
+    () => (agents === undefined ? undefined : { ...agents, onOpen: openAgent }),
+    [agents, openAgent],
   );
 
   const place = useMemo<EditPlace>(
