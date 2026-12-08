@@ -84,6 +84,7 @@ import {
   remindInboxItem,
   taskInboxItems,
   withdrawInboxAnswer,
+  withdrawInboxMessage,
 } from "../../inbox/inbox-store.js";
 import { accountInboxRead } from "../../live/reads/account-inbox.js";
 import { inboxItemsRead } from "../../live/reads/inbox-items.js";
@@ -1053,21 +1054,37 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a thread's addressee", (it) => 
       }),
   );
 
-  it.effect("each reply to an item answers it touched later than the reply before", () =>
-    Effect.gen(function* () {
-      const agent = yield* openAgent;
-      const posted = yield* post(agent);
+  it.effect(
+    "each reply to an item, and a reply's withdrawal, leaves it touched later than before",
+    () =>
+      Effect.gen(function* () {
+        const agent = yield* openAgent;
+        const posted = yield* post(agent);
+        const lastKey = randomUUID();
 
-      const reply = (text: string) =>
-        Effect.map(
-          postInboxMessage(agent.userId, posted.id, { text, clientKey: randomUUID() }),
-          (written) => Option.getOrThrow(written).item.touched ?? -1,
+        const reply = (text: string, clientKey: string) =>
+          Effect.map(
+            postInboxMessage(agent.userId, posted.id, { text, clientKey }),
+            (written) => Option.getOrThrow(written).item.touched ?? -1,
+          );
+
+        const first = yield* reply("Done.", randomUUID());
+        const second = yield* reply("Turned it on for release branches too.", lastKey);
+        yield* withdrawInboxMessage(agent.userId, posted.id, lastKey);
+
+        const [stored] = yield* Database.use((db) =>
+          db
+            .select({ touched: inboxItem.touched })
+            .from(inboxItem)
+            .where(eq(inboxItem.id, posted.id)),
         );
 
-      const first = yield* reply("Done.");
-      const second = yield* reply("Turned it on for release branches too.");
+        const withdrawn = stored?.touched ?? -1;
 
-      assert.ok(first < second, `touched ${first} then ${second}`);
-    }),
+        assert.ok(
+          first < second && second < withdrawn,
+          `touched ${first}, ${second}, then ${withdrawn}`,
+        );
+      }),
   );
 });

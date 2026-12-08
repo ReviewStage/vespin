@@ -667,6 +667,7 @@ const rereadLastWriter = SqlSchema.void({
         .update(inboxItem)
         .set({
           memberWroteLast: sql`coalesce((select ${inboxMessage.author} = ${INBOX_MESSAGE_AUTHOR.MEMBER} from ${inboxMessage} where ${inboxMessage.itemId} = ${itemId} order by ${inboxMessage.createdAt} desc, ${inboxMessage.id} desc limit 1), false)`,
+          touched: TOUCHED,
         })
         .where(eq(inboxItem.id, itemId)),
     ),
