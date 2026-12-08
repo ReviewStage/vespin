@@ -619,7 +619,7 @@ export function transcriptHeadOf(
   target: ConversationTarget,
   tools: ToolSet,
   agent: AgentStart,
-  own: OwnAgent,
+  own?: OwnAgent,
 ): TranscriptEffect<TranscriptHeadPage, ModelCatalog> {
   return Effect.gen(function* () {
     const standing = yield* statusNow(target, agent, own);

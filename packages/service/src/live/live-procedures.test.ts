@@ -30,6 +30,7 @@ import {
   pollHostPairing,
 } from "@repo/database/models/host-pairing-store";
 import { enrollOwnDevice, removeHost } from "@repo/database/models/host-store";
+import { childConversationId } from "@repo/database/models/ids";
 import {
   type InstalledSkillOwner,
   installSkill,
@@ -67,7 +68,7 @@ import {
 import { setWorkspaceSandboxVcpus } from "@repo/database/models/workspace-sandbox-size-store";
 import { ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
 import { accountViewChoice } from "@repo/database/schemas";
-import { agentTable } from "@repo/database/schemas/agent";
+import { agentDelegationTable, agentTable } from "@repo/database/schemas/agent";
 import { agentBrowserTab } from "@repo/database/schemas/agent-browser-tab";
 import { attachment } from "@repo/database/schemas/attachment";
 import { member, user } from "@repo/database/schemas/auth";
@@ -76,11 +77,12 @@ import { device } from "@repo/database/schemas/device";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { repositoryPin } from "@repo/database/schemas/repository-pin";
-import { turns } from "@repo/database/schemas/storage";
+import { conversations, turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
 import { taskBlock } from "@repo/database/schemas/task-block";
 import { taskSection } from "@repo/database/schemas/task-section";
 import {
+  CONVERSATION_KIND,
   CONVERSATION_RUNTIME,
   INBOX_ATTACHMENT_KIND,
   SLACK_THREAD_ORIGIN,
@@ -1184,7 +1186,7 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
   );
 
   it.effect(
-    "an agent's own transcript is answered with the agent's head beside its rows where the reader asks for it, and a worker's with none",
+    "an agent's own transcript and a worker's are each answered with their own head beside their rows where the reader asks for it, a worker not yet delegated as starting",
     () =>
       Effect.gen(function* () {
         const owner = yield* openUser;
@@ -1213,14 +1215,32 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
 
         const asked = { bearer: owner, agentId: agent.id, head: TRANSCRIPT_HEAD.ASKED };
         const own = yield* headOf(askTranscript(asked));
-        const worker = askTranscript({ ...asked, call: "call-7" });
         const unasked = askTranscript({ bearer: owner, agentId: agent.id });
+        const delegated = childConversationId(agent.conversationId, "call-8");
+        const db = yield* Database;
+
+        yield* db.insert(conversations).values({
+          id: delegated,
+          userId: owner,
+          kind: CONVERSATION_KIND.CHILD,
+          parentConversationId: agent.conversationId,
+          title: "Run the tests",
+        });
+        yield* db
+          .insert(agentDelegationTable)
+          .values({ childConversationId: delegated, callId: "call-8", model: "m", effort: "high" });
+
+        const undelegated = yield* headOf(askTranscript({ ...asked, call: "call-7" }));
+        const worker = yield* headOf(askTranscript({ ...asked, call: "call-8" }));
 
         assert.equal(own?.title, "Invite flow");
         assert.equal(own?.payer, AGENT_PAYER.API_KEY);
         assert.equal(own?.status, AGENT_STATUS.STARTING);
         assert.ok((own?.wakeIn ?? 0) > 0);
-        assert.equal(yield* headOf(worker), undefined);
+        assert.equal(undelegated?.status, AGENT_STATUS.STARTING);
+        assert.equal(undelegated?.title, null);
+        assert.equal(worker?.title, "Run the tests");
+        assert.equal(worker?.payer, undefined);
         assert.equal(yield* headOf(unasked), undefined);
       }),
   );

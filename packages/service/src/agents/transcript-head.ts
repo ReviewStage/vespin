@@ -1,13 +1,16 @@
 import type { Agent } from "@repo/database/models/agent-store";
+import { childTitlesOf } from "@repo/database/models/child-titles";
 import { readRewoundRevision } from "@repo/database/models/conversation-rewind";
+import { childConversationId } from "@repo/database/models/ids";
 import { listStandingVoiceCalls } from "@repo/database/models/voice-calls";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import type { TranscriptHead } from "@repo/features/agent-transcript-live";
+import { AGENT_STATUS } from "@repo/features/agent-wire";
 import { Effect } from "effect";
 import { hostedStoreOrUnavailable } from "../http/http-effect.js";
 import { startedBlank } from "./coder-host/status.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
-import { type TranscriptPage, transcriptHeadOf } from "./coder-host/transcript.js";
+import { delegationNow, type TranscriptPage, transcriptHeadOf } from "./coder-host/transcript.js";
 
 export function transcriptHeadOfPage(page: TranscriptPage, title: string | null): TranscriptHead {
   return {
@@ -68,6 +71,39 @@ export const agentTranscriptHead = /* @__PURE__ */ Effect.fnUntraced(function* (
     ...transcriptHeadOfPage(head.page, agent.title),
     ...(head.wakeIn === undefined ? undefined : { wakeIn: head.wakeIn }),
     ...calls,
+    ...(rewound === undefined ? undefined : { rewound }),
+  };
+});
+
+export const workerTranscriptHead = /* @__PURE__ */ Effect.fnUntraced(function* (
+  agent: Agent,
+  target: ConversationTarget,
+  callId: string,
+) {
+  const conversationId = childConversationId(target.conversationId, callId);
+  const read = yield* hostedStoreOrUnavailable(delegationNow(target, conversationId, agent));
+
+  if (read.delegation === undefined) {
+    return read.agentRuns ? { status: AGENT_STATUS.STARTING, title: null } : undefined;
+  }
+
+  const worker = { userId: agent.userId, conversationId };
+  const started = { createdAt: read.delegation.createdAt };
+
+  const { head, titles, rewound } = yield* hostedStoreOrUnavailable(
+    Effect.all(
+      {
+        head: transcriptHeadOf(worker, CODER_TOOL_SET, started),
+        titles: childTitlesOf(target, [conversationId]),
+        rewound: readRewoundRevision(worker),
+      },
+      { concurrency: "unbounded" },
+    ),
+  );
+
+  return {
+    ...transcriptHeadOfPage(head.page, titles.get(conversationId) ?? null),
+    ...(head.wakeIn === undefined ? undefined : { wakeIn: head.wakeIn }),
     ...(rewound === undefined ? undefined : { rewound }),
   };
 });

@@ -48,7 +48,7 @@ import { reachedAgentById } from "../../agents/agent-reach.js";
 import { CUT_END_CHARS, CUT_TOOLS, REASONING_PART_TYPE } from "../../agents/coder-host/part-cut.js";
 import { CODER_TOOL_SET } from "../../agents/coder-host/tool-set.js";
 import { cursorOfWire, cursorToWire } from "../../agents/coder-host/transcript.js";
-import { agentTranscriptHead } from "../../agents/transcript-head.js";
+import { agentTranscriptHead, workerTranscriptHead } from "../../agents/transcript-head.js";
 import { unparsedWire } from "../../core.js";
 import { HOSTED_REFUSAL } from "../../http/http-effect.js";
 import {
@@ -584,13 +584,20 @@ export const agentTranscriptRead = bindLiveRead(AGENT_TRANSCRIPT_READ, {
       };
     }),
   beside: ({ params }) =>
-    params.call !== "" || params[TRANSCRIPT_HEAD.QUERY] !== TRANSCRIPT_HEAD.ASKED
+    params[TRANSCRIPT_HEAD.QUERY] !== TRANSCRIPT_HEAD.ASKED
       ? Effect.succeed({})
       : Effect.gen(function* () {
           const { agent, target } = yield* reachedAgentById(params.userId, params.id);
 
-          return yield* agentTranscriptHead(params.userId, agent, target).pipe(
-            Effect.map((head) => ({ head })),
+          const head =
+            params.call === ""
+              ? agentTranscriptHead(params.userId, agent, target)
+              : Effect.flatMap(callIdOf(params.call), (callId) =>
+                  workerTranscriptHead(agent, target, callId),
+                );
+
+          return yield* head.pipe(
+            Effect.map((answered) => (answered === undefined ? {} : { head: answered })),
             Effect.catch((failure) =>
               Effect.as(
                 Effect.logWarning(`an agent's transcript head could not be read: ${failure.error}`),
