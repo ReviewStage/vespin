@@ -26,16 +26,26 @@ import {
   type UserIdResolver,
 } from "../http/http-effect.js";
 import { accountMiddleware, hosted, keyRingMiddleware } from "../orpc/base.js";
+import { managerFacePictureUrl } from "./manager-face-picture-app.js";
 import { SLACK_CONFIG_TOKEN_UNUSABLE, usableConfigToken } from "./slack-config-token.js";
 import { slackManagerAppManifest } from "./slack-manager-app-manifest.js";
 
 const SLACK_MANIFEST_CREATE_URL = "https://slack.com/api/apps.manifest.create";
+
+const SLACK_ICON_SET_URL = "https://slack.com/api/apps.icon.set";
+
+const ICON_UNANSWERED = "unanswered";
 
 const MANIFEST_CREATE_DEADLINE = Duration.seconds(10);
 
 const UNTITLED_MANAGER = "Manager";
 
 const AnswerSchema = Schema.Struct({ ok: Schema.Boolean });
+
+const IconAnswerSchema = Schema.Struct({
+  ok: Schema.Boolean,
+  error: Schema.optionalKey(Schema.String),
+});
 
 const CreatedSchema = Schema.Struct({
   app_id: Schema.String,
@@ -116,6 +126,40 @@ function createFromManifest(
   });
 }
 
+function setIcon(
+  token: Redacted.Redacted<string>,
+  appId: string,
+  pictureUrl: string,
+): Effect.Effect<void, never, HttpClient.HttpClient> {
+  const request = HttpClientRequest.post(SLACK_ICON_SET_URL).pipe(
+    HttpClientRequest.acceptJson,
+    HttpClientRequest.bearerToken(Redacted.value(token)),
+    HttpClientRequest.bodyUrlParams({ app_id: appId, url: pictureUrl }),
+  );
+
+  return Effect.gen(function* () {
+    const client = yield* HttpClient.HttpClient;
+
+    const said = yield* client
+      .execute(request)
+      .pipe(
+        Effect.flatMap(HttpClientResponse.schemaBodyJson(IconAnswerSchema)),
+        Effect.scoped,
+        Effect.timeout(MANIFEST_CREATE_DEADLINE),
+        Effect.option,
+      );
+
+    if (Option.isSome(said) && said.value.ok) return;
+
+    const error = Option.match(said, {
+      onNone: () => ICON_UNANSWERED,
+      onSome: (answer) => answer.error ?? ICON_UNANSWERED,
+    });
+
+    yield* Effect.logWarning("A Manager's Slack app icon was not set", { appId, error });
+  });
+}
+
 const workspaceManager = Effect.fn("web/slackManagerAppManager")(function* (
   userId: string,
   workspaceId: string,
@@ -184,6 +228,10 @@ const createManagerSlackApp = Effect.fn("web/createManagerSlackApp")(function* (
       createdByUserId: userId,
     }),
   );
+
+  if (agent.face) {
+    yield* setIcon(token.success, created.appId, managerFacePictureUrl(origin, agent.face));
+  }
 
   const stored = yield* hostedStoreOrUnavailable(
     slackManagerAppOfAgent(ring, organizationId, agent.id),
