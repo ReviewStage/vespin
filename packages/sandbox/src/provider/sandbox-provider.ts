@@ -22,7 +22,7 @@ const SANDBOX_PROVIDERS = {
     lifetime: SANDBOX_UNEXTENDED_LIFETIME,
     ids: SANDBOX_IDS.LABELED,
     vcpus: 2,
-    tags: true,
+    tags: false,
     restoreEnv: true,
     classify: vercelRefusal,
     stateOf: undefined,
