@@ -357,6 +357,7 @@ export const PRODUCT_EXPERIMENT = {
   GOALS: "goals",
   MOVE_AGENTS: "move-agents",
   CURSOR: "cursor",
+  HOST_VMS: "host-vms",
   MANAGERS: "managers",
   INBOX_FEED: "inbox-feed",
   HARNESS_SWITCH: "harness-switch",

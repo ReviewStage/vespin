@@ -18,7 +18,7 @@ import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
 
 const SANDBOX_NAME = "agent-sandbox-";
 
-const AGENT_TAG = "agentId";
+export const AGENT_TAG = "agentId";
 
 export const SESSION_TAG = "sessionId";
 
@@ -128,19 +128,29 @@ export interface AgentSandboxOf {
   readonly vcpus: number | undefined;
   readonly snapshot?: AgentSnapshotSource;
   readonly drive?: SandboxDrive;
+  readonly device?: string;
 }
+
+function digestOf(reference: string): string {
+  const at = reference.lastIndexOf("@");
+
+  return at === -1 ? reference : reference.slice(at + 1);
+}
+
+const imageOf = (device: string | undefined) =>
+  Effect.flatMap(AgentImage, (agentImage) =>
+    device === undefined ? agentImage.reference : Effect.map(agentImage.hostReference, digestOf),
+  ).pipe(
+    Effect.catchTag("AgentImageMissing", () =>
+      Effect.fail(new SandboxUnavailable({ detail: IMAGE_MISSING })),
+    ),
+  );
 
 const openedOnce = (of: AgentSandboxOf, onCreate?: (created: CreatedSandbox) => Promise<void>) =>
   Effect.gen(function* () {
     const from =
       of.snapshot === undefined
-        ? {
-            image: yield* Effect.flatMap(AgentImage, (agentImage) => agentImage.reference).pipe(
-              Effect.catchTag("AgentImageMissing", () =>
-                Effect.fail(new SandboxUnavailable({ detail: IMAGE_MISSING })),
-              ),
-            ),
-          }
+        ? { image: yield* imageOf(of.device) }
         : { snapshotId: of.snapshot.snapshotId };
 
     let created = false;
@@ -154,6 +164,7 @@ const openedOnce = (of: AgentSandboxOf, onCreate?: (created: CreatedSandbox) => 
         tags: of.tags,
         ...(of.vcpus === undefined ? undefined : { vcpus: of.vcpus }),
         env: SANDBOX_ENV,
+        ...(of.device === undefined ? undefined : { device: of.device }),
         ...(of.snapshot?.holdsUser === true
           ? undefined
           : { user: { name: AGENT_USER, homeFolders: AGENT_HOME_FOLDERS } }),

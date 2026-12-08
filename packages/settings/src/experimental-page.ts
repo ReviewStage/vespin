@@ -30,6 +30,12 @@ const FLIP_WORDS = {
     off: (workspace: string) =>
       `Stops agents in ${workspace} from making suggestions, draws the ones already in replies as plain links, and stops any from being sent.`,
   },
+  [EXPERIMENT.HOST_VMS]: {
+    on: (workspace: string) =>
+      `Runs each new agent in ${workspace} that starts on a machine able to run VMs in a VM there.`,
+    off: (workspace: string) =>
+      `Runs new agents in ${workspace} on a machine in a folder there again; agents already in a VM stay in it.`,
+  },
 } as const satisfies Record<
   WorkspaceExperiment,
   { readonly on: (workspace: string) => string; readonly off: (workspace: string) => string }

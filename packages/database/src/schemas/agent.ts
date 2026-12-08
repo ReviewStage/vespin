@@ -24,6 +24,7 @@ import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
   bigint,
+  boolean,
   index,
   jsonb,
   pgTable,
@@ -153,6 +154,7 @@ export const agentTable = pgTable(
     kind: text("kind").$type<AgentKind>().notNull().default(AGENT_KIND.CODER),
     machine: text("machine").$type<AgentMachineKind>().notNull().default(AGENT_MACHINE.VERCEL),
     deviceId: uuid("device_id").references(() => device.id, { onDelete: "set null" }),
+    inVm: boolean("in_vm").notNull().default(false),
     targetDeviceId: uuid("target_device_id").references(() => device.id, { onDelete: "set null" }),
     permissionMode: text("permission_mode")
       .$type<AgentPermissionMode>()

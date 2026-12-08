@@ -220,7 +220,7 @@ export interface HomeFile {
 export interface AgentMachineService {
   readonly layout: (
     agent: Agent,
-  ) => Effect.Effect<MachineLayout, LaunchRefused | { readonly _tag: string }>;
+  ) => Effect.Effect<MachineLayout, LaunchRefused | { readonly _tag: string }, DatabaseServices>;
   readonly deliverCredentials: (
     agent: Agent,
     credentials: readonly RunnerCredential[],

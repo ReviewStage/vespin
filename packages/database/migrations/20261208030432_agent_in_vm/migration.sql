@@ -1,0 +1,1 @@
+ALTER TABLE "agent" ADD COLUMN "in_vm" boolean DEFAULT false NOT NULL;

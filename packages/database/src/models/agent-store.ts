@@ -164,6 +164,7 @@ export interface Agent {
   readonly createdAt: Date;
   readonly machine?: AgentMachineKind;
   readonly deviceId?: string | null;
+  readonly inVm?: boolean;
   readonly permissionMode?: AgentPermissionMode;
 }
 
@@ -253,6 +254,7 @@ export type NewAgent = AgentPlace & {
   readonly payer?: AgentPayer | undefined;
   readonly machine?: AgentMachineKind | undefined;
   readonly deviceId?: string | undefined;
+  readonly inVm?: boolean | undefined;
   readonly permissionMode?: AgentPermissionMode | undefined;
   readonly kind?: AgentKind | undefined;
   readonly face?: ManagerFace | undefined;
@@ -312,6 +314,7 @@ const AGENT_COLUMNS = {
   createdAt: agentTable.createdAt,
   machine: agentTable.machine,
   deviceId: agentTable.deviceId,
+  inVm: agentTable.inVm,
   permissionMode: agentTable.permissionMode,
 };
 
@@ -353,6 +356,7 @@ const AGENT_LINE_COLUMNS = {
   createdAt: agentTable.createdAt,
   machine: agentTable.machine,
   deviceId: agentTable.deviceId,
+  inVm: agentTable.inVm,
   permissionMode: agentTable.permissionMode,
 } as const;
 
@@ -450,6 +454,7 @@ const AgentRowSchema = Schema.Struct({
   createdAt: InstantColumnSchema,
   machine: Schema.Literals(Object.values(AGENT_MACHINE)),
   deviceId: Schema.NullOr(Schema.String),
+  inVm: Schema.Boolean,
   permissionMode: agentPermissionModeSchema,
 });
 
@@ -630,6 +635,7 @@ const insertAgent = SqlSchema.findOne({
     kind: Schema.Literals(Object.values(AGENT_KIND)),
     machine: Schema.Literals(Object.values(AGENT_MACHINE)),
     deviceId: Schema.NullOr(Schema.String),
+    inVm: Schema.Boolean,
     permissionMode: agentPermissionModeSchema,
     managerRole: Schema.NullOr(Schema.Literals(Object.values(MANAGER_ROLE))),
     instructions: Schema.NullOr(Schema.String),
@@ -667,6 +673,7 @@ const insertAgent = SqlSchema.findOne({
           kind: write.kind,
           machine: write.machine,
           deviceId: write.deviceId,
+          inVm: write.inVm,
           permissionMode: write.permissionMode,
           managerRole: write.managerRole,
           servesUserId: write.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF ? write.userId : null,
@@ -2367,6 +2374,7 @@ export function createAgent(
           kind: started.kind ?? AGENT_KIND.CODER,
           machine: started.machine ?? AGENT_MACHINE.VERCEL,
           deviceId: started.deviceId ?? null,
+          inVm: started.inVm ?? false,
           permissionMode: started.permissionMode ?? AGENT_PERMISSION_MODE.FULL_ACCESS,
           managerRole: started.managerRole ?? null,
           instructions:

@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
+import { CLAUDE_EXECUTABLE, LINUX_ARCH } from "@repo/agent-runner/pins";
 import { Database } from "@repo/database/core/query";
+import { agentTable } from "@repo/database/schemas/agent";
 import { deviceAgentLine } from "@repo/database/schemas/device-agent";
-import { getTestDB } from "@repo/database/testing";
+import { DEVICE_LAYOUT, getTestDB } from "@repo/database/testing";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
 import { Effect, Exit, Layer, Option, Redacted } from "effect";
@@ -12,7 +14,11 @@ import { GITHUB_FIXTURE_BOT, githubReaching, NO_GITHUB } from "../../testing/git
 import { openLocalAgent } from "../../testing/local-agent.js";
 import { claimedDeviceAgentLine } from "../device-agent.js";
 import { AgentSandbox, type AgentSandboxService } from "../terminal/agent-sandbox.js";
+import { AgentMachine } from "./agent-machine.js";
+import { agentMachinesLayer } from "./agent-machines.js";
 import { deviceMachine } from "./device-machine.js";
+
+const NO_RUN = () => Promise.reject(new Error("no sandbox command runs here"));
 
 const RING = `1:${Buffer.alloc(32, 7).toString("base64")}`;
 const BEARER = "fixture-runner-bearer-0123456789";
@@ -174,6 +180,38 @@ it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, ENVIRONMEN
           assert.deepEqual(
             queued.map((line) => Object.hasOwn(Object(line.payload), "identity")),
             lines,
+          );
+        }),
+    );
+
+    it.effect(
+      "an agent on a Mac that runs in a VM there is laid out and found as a sandbox, never as the Mac's own folder",
+      () =>
+        Effect.gen(function* () {
+          const opened = yield* openLocalAgent();
+
+          const machine = yield* AgentMachine.pipe(
+            Effect.provide(agentMachinesLayer({ run: NO_RUN })),
+          );
+
+          const onMac = yield* machine.layout(opened.agent);
+          const foundOnMac = yield* machine.findPlace(opened.userId, opened.session);
+
+          yield* Database.use((db) =>
+            db.update(agentTable).set({ inVm: true }).where(eq(agentTable.id, opened.agent.id)),
+          );
+
+          const inVm = yield* machine.layout({ ...opened.agent, inVm: true });
+          const foundInVm = yield* machine.findPlace(opened.userId, opened.session);
+
+          assert.deepEqual(
+            [onMac.claudeExecutable, inVm.claudeExecutable],
+            [DEVICE_LAYOUT.claudeExecutable, CLAUDE_EXECUTABLE[LINUX_ARCH.ARM64]],
+          );
+          assert.deepEqual(
+            [Option.isSome(foundOnMac), Option.isSome(foundInVm)],
+            [true, false],
+            "the Mac's place stands for its folder agent alone; the VM agent's sandbox is not yet made",
           );
         }),
     );

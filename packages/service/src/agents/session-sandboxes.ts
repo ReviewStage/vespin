@@ -7,6 +7,7 @@ import {
   settleAgentSandboxRelease,
 } from "@repo/database/models/agent-sandboxes";
 import type { Agent } from "@repo/database/models/agent-store";
+import { hostSandboxesTagged } from "@repo/database/models/host-sandboxes";
 import { hasOpenTurn } from "@repo/database/models/turn-state";
 import { AGENT_SANDBOX_STATE } from "@repo/database/schemas/agent-sandbox";
 import { causeKind, failureKind } from "@repo/runtime/effect";
@@ -32,7 +33,7 @@ import {
 import { AUTH_DEPLOYMENT_ENVIRONMENT, DEPLOYMENT_ENVIRONMENT } from "../auth/auth-deployment.js";
 import { afterResponse } from "../http/after-response.js";
 import { QUEUE_ACKNOWLEDGED, queueConsumer } from "../queues/queue-consumer.js";
-import { SESSION_TAG } from "./agent-sandbox-open.js";
+import { AGENT_TAG, SESSION_TAG } from "./agent-sandbox-open.js";
 import { holdingRunnerIfFree } from "./coder-host/runner-lease.js";
 import { discardedOrLogged } from "./device-discard.js";
 import { SANDBOX_RELEASE } from "./sandbox-release-bounds.js";
@@ -85,15 +86,48 @@ function describeDeleteFailure(failure: {
   return isSandboxError(failure) ? failure.message : failure._tag;
 }
 
+const hostSandboxesDeleted = (reach: SandboxDeleteReach, agentId: string) =>
+  Effect.gen(function* () {
+    const hosted = yield* hostSandboxesTagged(AGENT_TAG, agentId);
+
+    const sessions = new Set(
+      hosted.flatMap((row) => {
+        const session = row.tags[SESSION_TAG];
+
+        return session === undefined ? [] : [session];
+      }),
+    );
+
+    yield* Effect.forEach(
+      sessions,
+      (sessionId) =>
+        SessionSandboxes.use((sandboxes) => sandboxes.deleteFor(sessionId)).pipe(
+          Effect.provide(reach.sessionSandboxes),
+          Effect.timeout(ARCHIVE_DELETE.TIMEOUT),
+        ),
+      { discard: true },
+    );
+  }).pipe(
+    Effect.catch((failure) =>
+      Effect.logWarning(
+        `an archived agent's VM was not deleted: ${describeDeleteFailure(failure)}`,
+      ),
+    ),
+  );
+
 export const archivedInBackground = /* @__PURE__ */ Effect.fnUntraced(function* (
   reach: SandboxDeleteReach,
   agents: ReadonlyArray<Pick<Agent, "id" | "userId">>,
 ) {
   yield* reach.keepAwake(
-    Effect.forEach(agents, discardedOrLogged, {
-      concurrency: ARCHIVE_DELETE.CONCURRENCY,
-      discard: true,
-    }),
+    Effect.forEach(
+      agents,
+      (agent) => Effect.andThen(discardedOrLogged(agent), hostSandboxesDeleted(reach, agent.id)),
+      {
+        concurrency: ARCHIVE_DELETE.CONCURRENCY,
+        discard: true,
+      },
+    ),
   );
 });
 

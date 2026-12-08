@@ -6,6 +6,7 @@ import {
   CODEX_PIN,
   CURSOR_SDK_ENTRY,
   LINUX_ARCH,
+  type LinuxArch,
   PLAYWRIGHT_PIN,
   RUNNER_DIRECTORY,
   RUNNER_UNIT,
@@ -23,10 +24,12 @@ import {
   writeAgentRunnerRecord,
 } from "@repo/database/models/agent-runner-record";
 import { type Agent, hasRepository, type WithRepository } from "@repo/database/models/agent-store";
+import { hostMachineOf, hostSandboxNamed } from "@repo/database/models/host-sandboxes";
 import { recordSandboxOwner } from "@repo/database/models/sandbox-owners";
 import { readWorkspaceSandboxVcpus } from "@repo/database/models/workspace-sandbox-size-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
+import { DEVICE_ARCH, type DeviceArch } from "@repo/features/device-agent-wire";
 import type { SandboxVcpus } from "@repo/features/sandbox-size";
 import {
   CLOUD_SETUP_SCRIPT,
@@ -129,6 +132,7 @@ import {
   type FoundPlace,
   HOME_FILE_MODE,
   type HomeFile,
+  LaunchRefused,
   type MachineKept,
   type MachineLayout,
   type MachineLifecycle,
@@ -144,6 +148,7 @@ import {
   type RunnerRecord,
   type SandboxSetup,
 } from "./agent-machine.js";
+import { runsInDeviceVm } from "./in-sandbox.js";
 import {
   copyUploaded,
   phoneAudioAsk,
@@ -201,20 +206,31 @@ const LINK_PLAYWRIGHT_CACHE = [
 
 const VERCEL_SANDBOX_ARCH = LINUX_ARCH.X64;
 
-const SANDBOX_LAYOUT: MachineLayout = {
-  checkoutPath: CODER.CHECKOUT_PATH,
-  installedSkills: NATIVE_SKILLS_PATH.INSTALLED,
-  skillsUpload: NATIVE_SKILLS_PATH.UPLOAD,
-  attachments: ATTACHMENT_DIRECTORY,
-  sharedFiles: SHARED_FILES_DIRECTORY,
-  claudeExecutable: CLAUDE_EXECUTABLE[VERCEL_SANDBOX_ARCH],
-  codexExecutable: CODEX_PIN.LINK,
-  cursorSdk: CURSOR_SDK_ENTRY,
-  codexHome: CODEX_PIN.HOME,
-  linesRead: true,
-  diskSessions: false,
-  permissionModes: true,
-};
+function sandboxLayoutOf(arch: LinuxArch): MachineLayout {
+  return {
+    checkoutPath: CODER.CHECKOUT_PATH,
+    installedSkills: NATIVE_SKILLS_PATH.INSTALLED,
+    skillsUpload: NATIVE_SKILLS_PATH.UPLOAD,
+    attachments: ATTACHMENT_DIRECTORY,
+    sharedFiles: SHARED_FILES_DIRECTORY,
+    claudeExecutable: CLAUDE_EXECUTABLE[arch],
+    codexExecutable: CODEX_PIN.LINK,
+    cursorSdk: CURSOR_SDK_ENTRY,
+    codexHome: CODEX_PIN.HOME,
+    linesRead: true,
+    diskSessions: false,
+    permissionModes: true,
+  };
+}
+
+const SANDBOX_LAYOUT = sandboxLayoutOf(VERCEL_SANDBOX_ARCH);
+
+const LINUX_ARCH_OF_DEVICE = {
+  [DEVICE_ARCH.ARM64]: LINUX_ARCH.ARM64,
+  [DEVICE_ARCH.X64]: LINUX_ARCH.X64,
+} as const satisfies Record<DeviceArch, LinuxArch>;
+
+const MACHINE_GONE = "the agent's machine is gone";
 
 const RUNNER_SCRIPT = `${RUNNER_DIRECTORY}/${RUNNER_UNIT.BUNDLE}`;
 
@@ -222,9 +238,9 @@ const RUNNER_UPLOAD = "/tmp/agent-runner";
 
 const RUNNER_UPLOAD_MODE = 0o644;
 
-const RUNNER_UPLOADS = runnerUnitFiles(VERCEL_SANDBOX_ARCH).map(
-  (name) => `${RUNNER_UPLOAD}/${name}`,
-);
+function runnerUploadsOf(arch: LinuxArch): readonly string[] {
+  return runnerUnitFiles(arch).map((name) => `${RUNNER_UPLOAD}/${name}`);
+}
 
 const LINK_TOOLS_DIRECTORY = `if [ -d ${SANDBOX_TOOLS_DIRECTORY_BEFORE_RENAME} ] && [ ! -e ${SANDBOX_TOOLS_DIRECTORY} ] && [ ! -L ${SANDBOX_TOOLS_DIRECTORY} ]; then ln -s ${SANDBOX_TOOLS_DIRECTORY_BEFORE_RENAME} ${SANDBOX_TOOLS_DIRECTORY}; fi`;
 
@@ -247,12 +263,12 @@ const RESTORE_PLAN_UNREAD = "the restored checkout's commit identity could not b
 
 const READIED_MARK = "/var/lib/vespin/readied";
 
-function readyScript(): string {
+function readyScript(arch: LinuxArch): string {
   return [
     "set -euo pipefail",
     LINK_TOOLS_DIRECTORY,
     JOIN_DOCKER_GROUP,
-    `install -o root -g root -m 0444 -t ${RUNNER_DIRECTORY} ${RUNNER_UPLOADS.join(" ")}`,
+    `install -o root -g root -m 0444 -t ${RUNNER_DIRECTORY} ${runnerUploadsOf(arch).join(" ")}`,
     `rm -rf ${RUNNER_UPLOAD}`,
     `if [ -d ${NATIVE_SKILLS_PATH.UPLOAD} ]; then rm -rf ${NATIVE_SKILLS_PATH.INSTALLED} && mkdir -p $(dirname ${NATIVE_SKILLS_PATH.INSTALLED}) && mv ${NATIVE_SKILLS_PATH.UPLOAD} ${NATIVE_SKILLS_PATH.INSTALLED} && chown -R root:root ${NATIVE_SKILLS_PATH.INSTALLED} && chmod -R u=rwX,go=rX ${NATIVE_SKILLS_PATH.INSTALLED}; fi`,
     ...sharedCheckout(CODER.CHECKOUT_PATH),
@@ -363,6 +379,34 @@ const FROM_IMAGE: CreateAttempt = {
   snapshot: undefined,
   drive: AGENT_OWN_DRIVE,
 };
+
+const VM_ATTEMPTS: readonly CreateAttempt[] = [
+  { from: CREATED_FROM.IMAGE, snapshot: undefined, drive: undefined },
+];
+
+function vmDeviceOf(agent: Agent): string | undefined {
+  return runsInDeviceVm(agent) ? (agent.deviceId ?? undefined) : undefined;
+}
+
+const vmLayout = (agent: Agent) =>
+  Effect.gen(function* () {
+    const deviceId = vmDeviceOf(agent);
+
+    if (deviceId === undefined) return SANDBOX_LAYOUT;
+    const machine = yield* hostMachineOf(agent.userId, deviceId);
+
+    if (Option.isNone(machine)) return yield* new LaunchRefused({ reason: MACHINE_GONE });
+
+    return sandboxLayoutOf(LINUX_ARCH_OF_DEVICE[machine.value.arch]);
+  });
+
+const archOfSandbox = (name: string) =>
+  Effect.map(hostSandboxNamed(name), (row) =>
+    Option.match(row, {
+      onNone: () => VERCEL_SANDBOX_ARCH,
+      onSome: (hosted) => LINUX_ARCH_OF_DEVICE[hosted.arch],
+    }),
+  );
 
 function snapshotUnusable(failure: { readonly _tag: string }): boolean {
   return Predicate.isTagged(failure, "SnapshotGone") || Predicate.isTagged(failure, "SandboxGone");
@@ -919,6 +963,7 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
       const later = yield* Effect.serviceOption(AfterResponse);
       let refused: CheckoutRefused | undefined;
       const vcpus = yield* workspaceVcpusOf(agent);
+      const device = vmDeviceOf(agent);
 
       yield* recordSandboxOwner({
         sandboxName: agentSandboxName(sessionId),
@@ -927,7 +972,9 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
         userId: agent.userId,
         createdAt: yield* DateTime.nowAsDate,
       }).pipe(
-        Effect.andThen(bookSandboxUsageCheck(agentSandboxName(sessionId))),
+        Effect.andThen(
+          device === undefined ? bookSandboxUsageCheck(agentSandboxName(sessionId)) : Effect.void,
+        ),
         Effect.mapError(
           () => new SandboxUnavailable({ retryable: true, detail: OWNER_NOT_RECORDED }),
         ),
@@ -938,6 +985,7 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
           sessionId,
           tags: agentSandboxTags(sessionId, agent),
           vcpus,
+          ...(device === undefined ? undefined : { device }),
           ...(attempt.snapshot === undefined ? undefined : { snapshot: attempt.snapshot }),
           ...(attempt.drive === undefined ? undefined : { drive: attempt.drive }),
         },
@@ -1004,6 +1052,7 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
     Effect.gen(function* () {
       const read = yield* repositoryRead;
       const source = agent.startedFrom?.sandbox;
+      const inVm = runsInDeviceVm(agent);
 
       const checkout =
         hasRepository(agent) && read !== undefined ? { agent, read, setup } : undefined;
@@ -1015,7 +1064,7 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
             ? agent.organizationId
             : undefined;
 
-      const drive = workspaceId === undefined ? undefined : workspaceDriveName(workspaceId);
+      const drive = workspaceId === undefined || inVm ? undefined : workspaceDriveName(workspaceId);
 
       const driveState =
         drive === undefined
@@ -1028,27 +1077,29 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
         yield* launchDriveBuilt(workspaceId);
       }
 
-      const attempts: readonly CreateAttempt[] = [
-        ...(source === undefined
-          ? []
-          : [
-              {
-                from: CREATED_FROM.SOURCE,
-                snapshot: undefined,
-                drive: { fork: { ownedBy: source }, at: WORKSPACE_DRIVE.MOUNT },
-              },
-            ]),
-        ...(drive === undefined || !driveReady
-          ? []
-          : [
-              {
-                from: CREATED_FROM.WORKSPACE,
-                snapshot: undefined,
-                drive: { fork: { base: drive }, at: WORKSPACE_DRIVE.MOUNT },
-              },
-            ]),
-        FROM_IMAGE,
-      ];
+      const attempts: readonly CreateAttempt[] = inVm
+        ? VM_ATTEMPTS
+        : [
+            ...(source === undefined
+              ? []
+              : [
+                  {
+                    from: CREATED_FROM.SOURCE,
+                    snapshot: undefined,
+                    drive: { fork: { ownedBy: source }, at: WORKSPACE_DRIVE.MOUNT },
+                  },
+                ]),
+            ...(drive === undefined || !driveReady
+              ? []
+              : [
+                  {
+                    from: CREATED_FROM.WORKSPACE,
+                    snapshot: undefined,
+                    drive: { fork: { base: drive }, at: WORKSPACE_DRIVE.MOUNT },
+                  },
+                ]),
+            FROM_IMAGE,
+          ];
 
       const opened = yield* openedFromFirst(agent, sessionId, attempts, checkout);
 
@@ -1100,7 +1151,7 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
   return {
     ...sandboxLifecycle(api),
 
-    layout: () => Effect.succeed(SANDBOX_LAYOUT),
+    layout: vmLayout,
 
     deliverCredentials: (_agent, credentials) => heldAtFirewall(credentials),
 
@@ -1205,10 +1256,10 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
 
     launchRunner: (place, launch) =>
       Effect.gen(function* () {
+        const arch = yield* archOfSandbox(launch.name);
+
         const uploaded = Effect.gen(function* () {
-          const runner = yield* Effect.flatMap(AgentImage, (agentImage) =>
-            agentImage.runner(VERCEL_SANDBOX_ARCH),
-          );
+          const runner = yield* Effect.flatMap(AgentImage, (agentImage) => agentImage.runner(arch));
 
           yield* api.writeFiles(
             place,
@@ -1229,7 +1280,7 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
           const readied = yield* api
             .run(place, {
               command: "sudo",
-              args: ["-n", "bash", "-c", readyScript()],
+              args: ["-n", "bash", "-c", readyScript(arch)],
             })
             .pipe(Effect.withSpan("web/readyRunnerSandbox"));
 

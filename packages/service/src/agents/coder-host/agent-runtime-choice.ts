@@ -66,6 +66,7 @@ import { refreshStalePlanUsage, usageStale } from "../../accounts/plan-usage-ref
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { type AccountFastOffer, providerModelOf } from "../../providers/model-catalog.js";
 import { LaunchRefused } from "../machine/agent-machine.js";
+import { runsInSandbox } from "../machine/in-sandbox.js";
 import { PLAN_REFUSAL, type PlanRefusal } from "../sessions/agent-sessions.js";
 import type { NativeRuntime } from "./native-runtime.js";
 
@@ -84,11 +85,13 @@ export const THIS_MAC = {
 export interface AgentMachineChoice {
   readonly machine: AgentMachineKind;
   readonly deviceId: string | undefined;
+  readonly inVm: boolean;
 }
 
 const IN_A_SANDBOX: AgentMachineChoice = {
   machine: AGENT_MACHINE.VERCEL,
   deviceId: undefined,
+  inVm: false,
 };
 
 export interface AgentRuntimeChoice {
@@ -347,6 +350,7 @@ export const agentMachineChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
   asked: {
     readonly machine?: AgentMachineKind | undefined;
     readonly deviceId?: string | undefined;
+    readonly inVm?: boolean | undefined;
   },
   runtime: NativeRuntime,
   inRepository: boolean,
@@ -362,6 +366,8 @@ export const agentMachineChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
     return yield* new LocalAgentRefused({ reason: LOCAL_AGENT_REFUSAL.PAUSED });
   }
 
+  if (asked.inVm === true)
+    return { machine: AGENT_MACHINE.DEVICE, deviceId: device.id, inVm: true };
   const offer = offerOf(device);
 
   if (offer.setup !== undefined) {
@@ -376,7 +382,7 @@ export const agentMachineChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
     return yield* new LocalAgentRefused({ reason: LOCAL_AGENT_REFUSAL.GITHUB_SIGN_IN });
   }
 
-  return { machine: AGENT_MACHINE.DEVICE, deviceId: offer.deviceId };
+  return { machine: AGENT_MACHINE.DEVICE, deviceId: offer.deviceId, inVm: false };
 });
 
 export const deviceHarnessRefusal = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -398,6 +404,9 @@ const deviceRegistered = (userId: string, deviceId: string, capability: DeviceCa
 
 const signsInOwnGithub = (userId: string, deviceId: string) =>
   deviceRegistered(userId, deviceId, DEVICE_CAPABILITY.GITHUB_SIGN_IN);
+
+export const deviceRunsVms = (userId: string, deviceId: string) =>
+  deviceRegistered(userId, deviceId, DEVICE_CAPABILITY.RUNS_VMS);
 
 const byPlace = (a: ProviderKeyRow, b: ProviderKeyRow): number =>
   a.position - b.position || a.createdAt.getTime() - b.createdAt.getTime();
@@ -542,10 +551,10 @@ const machineTurnPayerOf = Effect.fnUntraced(function* (
 
 export const launchPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
-  agent: Pick<Agent, "id" | "machine" | "deviceId">,
+  agent: Pick<Agent, "id" | "machine" | "deviceId" | "inVm">,
   provider: ModelProvider,
 ): Effect.fn.Return<TurnPayer, StoreFailure, DatabaseServices | HttpClient.HttpClient> {
-  if (agent.machine !== AGENT_MACHINE.DEVICE) return yield* turnPayerOf(userId, agent.id, provider);
+  if (runsInSandbox(agent)) return yield* turnPayerOf(userId, agent.id, provider);
   const chosen = yield* machineTurnPayerOf(userId, agent.deviceId, provider);
   yield* recordAgentPayer(userId, agent.id, chosen.payer, chosen.subscriptionId ?? null);
 
@@ -740,12 +749,12 @@ export const recordedPayer = (
 
 export const planStandsAhead = <E, R>(
   userId: string,
-  agent: Pick<Agent, "id" | "machine">,
+  agent: Pick<Agent, "id" | "machine" | "inVm">,
   provider: ModelProvider,
   standing: (subscriptionId: string | undefined) => Effect.Effect<unknown, E | LaunchRefused, R>,
 ): Effect.Effect<void, E | StoreFailure | LaunchRefused, R | DatabaseServices> =>
   Effect.gen(function* () {
-    if (agent.machine === AGENT_MACHINE.DEVICE) return;
+    if (!runsInSandbox(agent)) return;
     const recorded = yield* recordedPayer(userId, agent.id);
 
     if (recorded.payer === AGENT_PAYER.API_KEY) return;
@@ -759,10 +768,10 @@ export const planStandsAhead = <E, R>(
   });
 
 export const messageCredentialMissing = /* @__PURE__ */ Effect.fnUntraced(function* (
-  agent: Pick<Agent, "userId" | "model" | "machine">,
+  agent: Pick<Agent, "userId" | "model" | "machine" | "inVm">,
   routing: { readonly payer: AgentPayer | null },
 ): Effect.fn.Return<ModelProvider | undefined, StoreFailure, DatabaseServices> {
-  if (routing.payer !== AGENT_PAYER.API_KEY || agent.machine === AGENT_MACHINE.DEVICE) {
+  if (routing.payer !== AGENT_PAYER.API_KEY || !runsInSandbox(agent)) {
     return undefined;
   }
 
