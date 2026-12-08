@@ -511,6 +511,7 @@ function wholeLanding(
           ...message,
           pinnedAt: null,
           pinnedByName: null,
+          pinnedById: null,
         }));
 
         return { rows: [...answered, ...unpinned], gone: [] };

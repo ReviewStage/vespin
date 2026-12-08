@@ -72,6 +72,7 @@ const messageRowSchema = EffectSchema.Struct({
   reactorUserIds: EffectSchema.Array(EffectSchema.String),
   pinnedAt: EffectSchema.NullOr(countedNumber),
   pinnedByName: EffectSchema.NullOr(EffectSchema.String),
+  pinnedById: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   thread: EffectSchema.NullOr(threadSummarySchema),
   slackMirrored: EffectSchema.Boolean,
 });

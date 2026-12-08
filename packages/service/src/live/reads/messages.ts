@@ -227,6 +227,7 @@ function messagesStatement(userId: string, where: SQL) {
         reactorNames: columns.reactorNames,
         reactorUserIds: columns.reactorUserIds,
         pinnedByName: columns.pinnedByName,
+        pinnedById: columns.pinnedById,
         thread: THREAD,
         slackMirrored: SLACK_MIRRORED,
       },
