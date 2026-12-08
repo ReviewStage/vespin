@@ -60,6 +60,7 @@ import { eq, inArray } from "drizzle-orm";
 import { Clock, Duration, Effect, Layer, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
+import { cursorOf } from "../../http/held-read.js";
 import {
   accountInboxTasks,
   accountWaitingItems,
@@ -76,6 +77,7 @@ import {
   inboxWaitingCount,
   markInboxItemRead,
   memberAgentInboxItems,
+  memberAgentInboxStamps,
   postInboxMessage,
   postInboxThread,
   readInboxAttachment,
@@ -1064,10 +1066,14 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a thread's addressee", (it) => 
 
       yield* reply("Done.");
       const first = yield* agentInboxPast(agent.userId, agent.agentId, INBOX_CURSOR_START);
+      const standing = cursorOf(yield* memberAgentInboxStamps(agent.userId, agent.agentId));
       yield* reply("Turned it on for release branches too.");
       const held = yield* agentInboxPast(agent.userId, agent.agentId, first.cursor);
 
-      assert.notEqual(held.cursor, first.cursor);
+      assert.deepEqual(
+        { standing, moved: held.cursor !== first.cursor },
+        { standing: first.cursor, moved: true },
+      );
     }),
   );
 
@@ -1089,11 +1095,8 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a thread's addressee", (it) => 
         const second = yield* reply("Turned it on for release branches too.", lastKey);
         yield* withdrawInboxMessage(agent.userId, posted.id, lastKey);
 
-        const [stored] = yield* Database.use((db) =>
-          db
-            .select({ touched: inboxItem.touched })
-            .from(inboxItem)
-            .where(eq(inboxItem.id, posted.id)),
+        const stored = (yield* memberAgentInboxItems(agent.userId, agent.agentId)).find(
+          (item) => item.id === posted.id,
         );
 
         const withdrawn = stored?.touched ?? -1;
