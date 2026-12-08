@@ -47,7 +47,7 @@ import {
 } from "@repo/host/app-state";
 import { shareAppState } from "@repo/host/app-state-reads";
 import { type HeldRead, heldRead } from "@repo/host/held-read";
-import { type PoolKind, type PoolKindIndex, poolRowsKeySchema } from "@repo/host/pool-rows";
+import { type PoolKind, type PoolKindIndex, poolRowsFollowSchema } from "@repo/host/pool-rows";
 import {
   hashKey,
   type Query,
@@ -90,7 +90,15 @@ type LinkStandingKey = TasksLinkStandingParams;
 
 const readHolder = Schema.decodeUnknownSync(agentInboxScopeSchema);
 
-const readPoolRowsKey = Schema.decodeUnknownSync(poolRowsKeySchema);
+const readPoolRowsFollow = Schema.decodeUnknownSync(poolRowsFollowSchema);
+
+function shownIn(meta: QueryMeta | undefined): number | undefined {
+  const follow = meta?.follow;
+
+  return Predicate.hasProperty(follow, "shows") && Predicate.isNumber(follow.shows)
+    ? follow.shows
+    : undefined;
+}
 
 type LiveFollow = (
   ids: readonly LiveReadId[],
@@ -216,8 +224,11 @@ const LIVE_FOLLOWS: Readonly<Partial<Record<LiveReadName, LiveFollow>>> = {
     }),
   [LIVE_READ.HOLDER_INBOX]: ([kind, id]) =>
     askAct(ACT_KIND.AGENTS_INBOX_FOLLOW, readHolder({ kind, id })),
-  [LIVE_READ.POOL_ROWS]: ([kind, index, value]) =>
-    askAct(ACT_KIND.POOL_ROWS_FOLLOW, readPoolRowsKey({ kind, index, value })),
+  [LIVE_READ.POOL_ROWS]: ([kind, index, value], meta) =>
+    askAct(
+      ACT_KIND.POOL_ROWS_FOLLOW,
+      readPoolRowsFollow({ kind, index, value, shows: shownIn(meta) }),
+    ),
   [LIVE_READ.LINK_STANDINGS]: ([workspaceId = "", address = ""]) =>
     askAct(ACT_KIND.TASKS_LINK_STANDING_FOLLOW, {
       workspaceId: String(workspaceId),
@@ -814,10 +825,12 @@ export const poolRowsQuery = <Kind extends PoolKind>(
   kind: Kind,
   index: PoolKindIndex<Kind>,
   value: string | undefined,
+  shows?: number,
 ) =>
   liveReadQuery(
     LIVE_READ.POOL_ROWS,
     value === undefined || value.length === 0 ? undefined : [kind, index, value],
+    shows === undefined ? undefined : { follow: { shows } },
   );
 
 export const linkStandingQuery = (link: LinkStandingKey | undefined) =>
