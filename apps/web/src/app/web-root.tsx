@@ -56,8 +56,15 @@ function reportCaught(cause: unknown): void {
   reportError(cause);
 }
 
+function hiddenSinceNavigation(): boolean {
+  return (
+    document.visibilityState !== "visible" ||
+    performance.getEntriesByType("visibility-state").some((entry) => entry.name === "hidden")
+  );
+}
+
 function timeTabFromNavigation(): () => void {
-  if (document.visibilityState !== "visible") return () => undefined;
+  if (hiddenSinceNavigation()) return () => undefined;
   markWindowStart(Date.now() - performance.now());
 
   const leftWhenHidden = () => {
