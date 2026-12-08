@@ -50,11 +50,11 @@ function readStates(): ReadonlyMap<string, ReadState> {
   return states;
 }
 
-function baseBaseline(): FetchedBaseline | undefined {
+function atBase<Read>(name: string, schema: Schema.Codec<Read>): Read | undefined {
   const base = env.FETCHED_READS_BASE;
 
   if (base === undefined || base === "") return undefined;
-  const object = `${base}:./${BASELINE}`;
+  const object = `${base}:./${name}`;
 
   const git = (args: ReadonlyArray<string>) =>
     execFileSync("git", args, { cwd: scriptPath(""), encoding: "utf8", stdio: "pipe" });
@@ -71,7 +71,7 @@ function baseBaseline(): FetchedBaseline | undefined {
     return undefined;
   }
 
-  return Schema.decodeUnknownSync(Schema.fromJsonString(baselineSchema))(git(["show", object]));
+  return Schema.decodeUnknownSync(Schema.fromJsonString(schema))(git(["show", object]));
 }
 
 function standingProblems(
@@ -105,7 +105,7 @@ function standingProblems(
 }
 
 function grownProblems(baseline: FetchedBaseline): readonly string[] {
-  const before = baseBaseline();
+  const before = atBase(BASELINE, baselineSchema);
 
   if (before === undefined) return [];
 
@@ -124,6 +124,18 @@ function grownProblems(baseline: FetchedBaseline): readonly string[] {
   });
 }
 
+function allowedGrownProblems(allowed: Readonly<Record<string, string>>): readonly string[] {
+  const before = atBase(ALLOWED, allowedSchema);
+
+  if (before === undefined) return [];
+
+  return Object.keys(allowed).flatMap((name) =>
+    before[name] === undefined
+      ? [`${name} was added to ${ALLOWED}, which only shrinks; draw it from the pool instead`]
+      : [],
+  );
+}
+
 const baseline = Schema.decodeUnknownSync(Schema.fromJsonString(baselineSchema))(
   await readFile(scriptPath(BASELINE), "utf8"),
 );
@@ -132,7 +144,11 @@ const allowed = Schema.decodeUnknownSync(Schema.fromJsonString(allowedSchema))(
   await readFile(scriptPath(ALLOWED), "utf8"),
 );
 
-const problems = [...standingProblems(readStates(), baseline, allowed), ...grownProblems(baseline)];
+const problems = [
+  ...standingProblems(readStates(), baseline, allowed),
+  ...grownProblems(baseline),
+  ...allowedGrownProblems(allowed),
+];
 
 for (const problem of problems) console.error(`fetched-reads: ${problem}`);
 

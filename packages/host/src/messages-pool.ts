@@ -20,7 +20,17 @@ import {
   type StandingRows,
 } from "@repo/sync";
 import { and, createLiveQueryCollection, eq, inArray, or, type Ref } from "@tanstack/db";
-import { Deferred, Effect, Option, Predicate, Queue, Schema, Scope, Semaphore } from "effect";
+import {
+  Deferred,
+  Effect,
+  Equal,
+  Option,
+  Predicate,
+  Queue,
+  Schema,
+  Scope,
+  Semaphore,
+} from "effect";
 import {
   type FirstRead,
   firstRead,
@@ -104,7 +114,7 @@ function sentOver(sent: PooledMessage, row: PooledMessage | undefined) {
   if (row === undefined) return sent;
   const delivered = row.seq === UNSEQUENCED ? sent.delivered : row.delivered;
 
-  return row.refused === sent.refused && row.delivered === delivered
+  return Equal.equals(row.refused, sent.refused) && row.delivered === delivered
     ? undefined
     : { ...row, refused: sent.refused, delivered };
 }
