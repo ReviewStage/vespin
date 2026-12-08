@@ -1,11 +1,6 @@
 import type { LocalDatabaseDriverSeam } from "@repo/host/local-database";
-import { type NativeModule, requireNativeModule } from "expo";
 
 const SIDECARS = ["", "-wal", "-shm"] as const;
-
-declare class FileProtectionModule extends NativeModule {
-  protectUntilFirstUnlock(paths: readonly string[]): number;
-}
 
 type ProtectUntilFirstUnlock = (paths: readonly string[]) => number;
 
@@ -19,9 +14,9 @@ export function keptFilesProtected(
   driver: LocalDatabaseDriverSeam,
   protect: ProtectUntilFirstUnlock,
 ): LocalDatabaseDriverSeam {
-  const opened = async <Opened>(file: string, opening: Promise<Opened>) => {
+  const opened = async <Opened>(file: string, opening: () => Promise<Opened>) => {
     protect(placeOf(file));
-    const database = await opening;
+    const database = await opening();
     protect(placeOf(file));
 
     return database;
@@ -33,10 +28,12 @@ export function keptFilesProtected(
     ...driver,
     ...(collections === undefined
       ? undefined
-      : { collections: { ...collections, open: (file) => opened(file, collections.open(file)) } }),
-    ...(words === undefined ? undefined : { words: (file) => opened(file, words(file)) }),
+      : {
+          collections: {
+            ...collections,
+            open: (file) => opened(file, () => collections.open(file)),
+          },
+        }),
+    ...(words === undefined ? undefined : { words: (file) => opened(file, () => words(file)) }),
   };
 }
-
-export const protectUntilFirstUnlock: ProtectUntilFirstUnlock = (paths) =>
-  requireNativeModule<FileProtectionModule>("FileProtection").protectUntilFirstUnlock(paths);
