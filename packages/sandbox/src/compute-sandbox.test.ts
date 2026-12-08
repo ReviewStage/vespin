@@ -86,6 +86,8 @@ const ENV = { NO_COLOR: "1" };
 
 const TAGS = { sessionId: "session-fixture" };
 
+const LIFETIME = Duration.hours(25);
+
 it.effect.each([
   {
     said: "a provider that takes them is sent a restore's size, env and tags",
@@ -93,15 +95,17 @@ it.effect.each([
     config: {},
     restored: { vcpus: 2, env: ENV, tags: TAGS },
     blankTags: TAGS,
+    lifetimeMs: undefined,
   },
   {
-    said: "a restore the provider keeps whole is sent no size or env, and tags only where taken",
+    said: "a restore the provider keeps whole is sent no size or env, tags only where taken, and every create its unextendable lifetime",
     hooks: { restoreKeepsSize: true },
-    config: { tags: false, restoreEnv: false },
+    config: { tags: false, restoreEnv: false, lifetime: LIFETIME },
     restored: { vcpus: undefined, env: {}, tags: {} },
     blankTags: {},
+    lifetimeMs: Duration.toMillis(LIFETIME),
   },
-])("$said", ({ hooks, config, restored, blankTags }) =>
+])("$said", ({ hooks, config, restored, blankTags, lifetimeMs }) =>
   Effect.gen(function* () {
     const memory = memorySandbox(hooks, config);
 
@@ -117,10 +121,16 @@ it.effect.each([
     });
 
     assert.deepEqual(
-      memory.state.made.map(({ name, vcpus, env, tags }) => ({ name, vcpus, env, tags })),
+      memory.state.made.map(({ name, vcpus, env, tags, lifetimeMs }) => ({
+        name,
+        vcpus,
+        env,
+        tags,
+        lifetimeMs,
+      })),
       [
-        { name: "blank", vcpus: 2, env: ENV, tags: blankTags },
-        { name: "restored", ...restored },
+        { name: "blank", vcpus: 2, env: ENV, tags: blankTags, lifetimeMs },
+        { name: "restored", ...restored, lifetimeMs },
       ],
     );
   }),

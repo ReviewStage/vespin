@@ -321,6 +321,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     const envTaken = !restoring || config.restoreEnv !== false;
     const env = Object.keys(ask.env).length > 0 && envTaken ? { envs: { ...ask.env } } : {};
     const sized = sizeClass !== undefined && (!restoring || sizeHeld(sizeClass, source));
+    const capped = provider.instances.lifetime?.extendable === true ? undefined : config.lifetime;
 
     return {
       name: ask.label,
@@ -328,6 +329,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       ...env,
       ...(config.tags === false ? undefined : { metadata: { ...ask.tags } }),
       ...(sized ? { sizeClass } : undefined),
+      ...(capped === undefined ? undefined : { timeout: Duration.toMillis(capped) }),
     };
   };
 
