@@ -56,7 +56,7 @@ import {
 } from "@repo/settings";
 import type { SettingsUpdateResult } from "@repo/settings/wire";
 import { type EntityPool, entityPool } from "@repo/sync";
-import { Effect, FiberHandle, Layer, Option, Stream } from "effect";
+import { Deferred, Effect, FiberHandle, Layer, Option, type Scope, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Path from "effect/Path";
@@ -148,6 +148,7 @@ import { createGatewayService } from "./service.js";
 import { ServiceCallWatch } from "./service-call-watch.js";
 import { INBOX_SWITCHED, syncSwitches } from "./sync-switches.js";
 import { AGENT, PLAN } from "./task-list-collections.js";
+import { TASK_RECORD } from "./task-record-kept.js";
 import {
   enrolledHostDeviceId,
   openThisMachineDevice,
@@ -293,6 +294,7 @@ const FIRST_OPENED: readonly ((pool: EntityPool) => Effect.Effect<void>)[] = [
   (pool) => pool.warm(MANAGER_THREAD),
   (pool) => pool.warm(PLAN),
   (pool) => pool.warm(AGENT),
+  (pool) => pool.warm(TASK_RECORD),
 ];
 
 const RETIRED_ENTITY_FILE = "entities.sealed";
@@ -548,11 +550,15 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     threads = threadsPool;
 
+    const taskHolds =
+      yield* Deferred.make<(taskId: string) => Effect.Effect<void, never, Scope.Scope>>();
+
     const poolRows = yield* heldPoolRows({
       pool,
       messages,
       turns,
       threads: threadsPool,
+      taskHeld: (taskId) => Effect.flatMap(Deferred.await(taskHolds), (held) => held(taskId)),
       accountId,
       gate: () => !kernel.runMode.requiresAccount || account.signedIn(),
       tell: liveTold(kernel.emit, POOL_FOLLOWS.POOL_ROWS_FOLLOW),
@@ -1100,6 +1106,9 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       confirmAccount: () => account.session.confirmAccount?.() ?? Effect.void,
     });
     yield* tasks.link({ workspacesRefreshed: workspaces.refreshed });
+    yield* Deferred.succeed(taskHolds, (taskId: string) =>
+      tasks.acts.TASKS_HELD_FOLLOW.hold({ taskId }),
+    );
     yield* account.link({
       startCapabilities: openCapabilities,
       stopCapabilities: closeCapabilities,

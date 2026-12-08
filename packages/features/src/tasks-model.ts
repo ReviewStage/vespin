@@ -66,6 +66,25 @@ export function documentRegion(
   return { kind: TASK_REGION.READING };
 }
 
+export function taskAsListed(task: Task, listed: TaskSummary | undefined): Task {
+  if (listed === undefined) return task;
+  const { agents: _agents, ...row } = listed;
+  const { updatedAt, description, fileTypes, agentEdits, lastEdit, sectionEdits } = task;
+  const { blockedBy, blocks } = task;
+
+  return {
+    ...row,
+    updatedAt,
+    description,
+    ...(fileTypes === undefined ? undefined : { fileTypes }),
+    ...(agentEdits === undefined ? undefined : { agentEdits }),
+    ...(lastEdit === undefined ? undefined : { lastEdit }),
+    ...(sectionEdits === undefined ? undefined : { sectionEdits }),
+    ...(row.blockedBy === undefined && blockedBy !== undefined ? { blockedBy } : undefined),
+    ...(row.blocks === undefined && blocks !== undefined ? { blocks } : undefined),
+  };
+}
+
 export function recentRepositories(tasks: readonly Pick<TaskSummary, "repository">[]): string[] {
   const recent: string[] = [];
 

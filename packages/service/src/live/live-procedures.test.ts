@@ -109,7 +109,12 @@ import {
 import { AGENT_BROWSER_TAB_OPENER } from "@repo/features/agent-browser-tab-wire";
 import { AGENT_FOLLOWERS_READ } from "@repo/features/agent-followers-live";
 import { AGENT_ORIGIN_READ, agentOriginOfLive } from "@repo/features/agent-origin-live";
-import { AGENT_TRANSCRIPT_READ, TRANSCRIPT_HEAD } from "@repo/features/agent-transcript-live";
+import { STARTING_GRACE_MILLIS } from "@repo/features/agent-status";
+import {
+  AGENT_TRANSCRIPT_READ,
+  TRANSCRIPT_HEAD,
+  type TranscriptHead,
+} from "@repo/features/agent-transcript-live";
 import {
   AGENT_CURSOR_START,
   AGENT_KIND,
@@ -1220,9 +1225,29 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
       }),
   );
 
-  it.effect(
-    "a held poll of an agent's transcript answers once the agent's head moves, though none of its rows did",
-    () =>
+  const HEAD_MOVES = [
+    {
+      moves: "its payer changes",
+      before: () => Effect.void,
+      after: (agentId: string) =>
+        Effect.flatMap(Database, (db) =>
+          db.update(agentTable).set({ payer: AGENT_PAYER.APP }).where(eq(agentTable.id, agentId)),
+        ),
+      seen: (head?: TranscriptHead) => head?.payer,
+      expected: AGENT_PAYER.APP,
+    },
+    {
+      moves: "its starting grace runs out with no turn begun",
+      before: () => TestClock.adjust(Duration.millis(STARTING_GRACE_MILLIS - 10_000)),
+      after: () => Effect.void,
+      seen: (head?: TranscriptHead) => head?.status,
+      expected: AGENT_STATUS.FAILED,
+    },
+  ] as const;
+
+  it.effect.each(HEAD_MOVES)(
+    "a held poll of an agent's transcript answers once $moves, though none of its rows moved",
+    ({ before, after: moved, seen, expected }) =>
       Effect.gen(function* () {
         const owner = yield* openUser;
         const task = yield* startTask(owner, { name: "Teammate invitations" });
@@ -1240,6 +1265,7 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
         });
 
         const { agent } = Option.getOrThrow(started);
+        yield* before();
         const asked = { bearer: owner, agentId: agent.id, head: TRANSCRIPT_HEAD.ASKED, poll: true };
 
         const read = (polled: ReturnType<typeof askTranscript>) =>
@@ -1253,16 +1279,12 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
         assert.ok(after !== undefined && cursor !== undefined);
 
         const held = yield* Effect.forkChild(read(askTranscript({ ...asked, after, cursor })));
-        const db = yield* Database;
-        yield* db
-          .update(agentTable)
-          .set({ payer: AGENT_PAYER.APP })
-          .where(eq(agentTable.id, agent.id));
+        yield* moved(agent.id);
         yield* TestClock.adjust(Duration.seconds(25));
         const answered = yield* Fiber.join(held);
 
         assert.notEqual(liveDigestOf(answered.queries), after, "answered as moved");
-        assert.equal(answered.head?.payer, AGENT_PAYER.APP);
+        assert.equal(seen(answered.head), expected);
       }),
   );
 

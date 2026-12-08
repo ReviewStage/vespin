@@ -94,6 +94,7 @@ import {
   taskStartDefaults,
   taskStatusColumns,
 } from "@repo/features/task-wire";
+import { taskAsListed } from "@repo/features/tasks-model";
 import {
   type CodeLines,
   FOLLOWER_CALL_FAILURE,
@@ -2747,24 +2748,10 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   });
 
   function asListed(task: Task): Task {
-    const listed = view.tasks.find((row) => row.id === task.id);
-
-    if (listed === undefined) return task;
-    const { agents: _agents, ...row } = listed;
-    const { updatedAt, description, fileTypes, agentEdits, lastEdit, sectionEdits } = task;
-    const { blockedBy, blocks } = task;
-
-    return {
-      ...row,
-      updatedAt,
-      description,
-      ...(fileTypes === undefined ? undefined : { fileTypes }),
-      ...(agentEdits === undefined ? undefined : { agentEdits }),
-      ...(lastEdit === undefined ? undefined : { lastEdit }),
-      ...(sectionEdits === undefined ? undefined : { sectionEdits }),
-      ...(row.blockedBy === undefined && blockedBy !== undefined ? { blockedBy } : undefined),
-      ...(row.blocks === undefined && blocks !== undefined ? { blocks } : undefined),
-    };
+    return taskAsListed(
+      task,
+      view.tasks.find((row) => row.id === task.id),
+    );
   }
 
   function planFieldsOf(task: Task): Partial<PlanRow> {

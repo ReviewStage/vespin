@@ -1,3 +1,4 @@
+import type { Task } from "@repo/features/task-wire";
 import { Schema } from "effect";
 import type { DescriptionDraft } from "./description-drafts.js";
 import type { PlacedInboxRow } from "./inbox-collections.js";
@@ -14,6 +15,7 @@ export const POOL_KIND = {
   TURN: "turn",
   MANAGER_THREAD: "managerThread",
   TRANSCRIPT_HEAD: "transcriptHead",
+  TASK_RECORD: "taskRecord",
 } as const;
 
 export type PoolKind = (typeof POOL_KIND)[keyof typeof POOL_KIND];
@@ -37,6 +39,7 @@ export interface PoolKindRows {
   readonly [POOL_KIND.TURN]: PooledTurn;
   readonly [POOL_KIND.MANAGER_THREAD]: PooledManagerThread;
   readonly [POOL_KIND.TRANSCRIPT_HEAD]: TranscriptHeadRow;
+  readonly [POOL_KIND.TASK_RECORD]: Task;
 }
 
 export type PoolRow = PoolKindRows[PoolKind];
@@ -96,6 +99,12 @@ const transcriptHeadKey = Schema.Struct({
   value: Schema.NonEmptyString,
 });
 
+const taskRecordKey = Schema.Struct({
+  kind: Schema.Literal(POOL_KIND.TASK_RECORD),
+  index: Schema.Literal(POOL_INDEX.TASK),
+  value: Schema.NonEmptyString,
+});
+
 const poolRowsKeySchema = Schema.Union([
   inboxThreadKey,
   inboxMessageKey,
@@ -104,6 +113,7 @@ const poolRowsKeySchema = Schema.Union([
   turnKey,
   managerThreadKey,
   transcriptHeadKey,
+  taskRecordKey,
 ]);
 
 export type PoolRowsKey = typeof poolRowsKeySchema.Type;
@@ -120,6 +130,7 @@ export const poolRowsFollowSchema = Schema.Union([
   Schema.Struct({ ...turnKey.fields, shows: Schema.optional(shownSchema) }),
   Schema.Struct({ ...managerThreadKey.fields, shows: Schema.optional(shownSchema) }),
   transcriptHeadKey,
+  taskRecordKey,
 ]);
 
 export type PoolRowsFollow = typeof poolRowsFollowSchema.Type;
