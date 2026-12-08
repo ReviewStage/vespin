@@ -1272,16 +1272,20 @@ export function isDone(item: InboxFields): boolean {
   return item.status !== INBOX_STATUS.OPEN && (!isUnread(item) || closedQuietly(item));
 }
 
+function heldForLater(item: InboxFields): boolean {
+  return hasReminder(item) || item.setAside === true;
+}
+
 function showsItem(show: InboxShow, item: InboxRow, readerId: string | undefined): boolean {
   switch (show) {
     case INBOX_SHOW.NEEDS_ME:
-      return threadNeedsReader(item, readerId) && !hasReminder(item);
+      return threadNeedsReader(item, readerId) && !heldForLater(item);
     case INBOX_SHOW.OPEN:
-      return !isDone(item) && !inboxAgentsTurn(item) && !hasReminder(item);
+      return !isDone(item) && !inboxAgentsTurn(item) && !heldForLater(item);
     case INBOX_SHOW.ALL:
-      return !hasReminder(item);
+      return !heldForLater(item);
     case INBOX_SHOW.REMINDERS:
-      return hasReminder(item);
+      return heldForLater(item);
   }
 }
 

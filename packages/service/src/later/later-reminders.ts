@@ -7,11 +7,12 @@ import {
 import { TXID_RETURNING, TxidRowSchema } from "@repo/database/core/txid";
 import { LATER_SUBJECT } from "@repo/database/later-vocabulary";
 import { transactionArmingDueChecks } from "@repo/database/models/due-checks";
-import { putLaterItem } from "@repo/database/models/later-items";
+import { completeLaterItemsOn, putLaterItem } from "@repo/database/models/later-items";
 import { writeReceiptKept } from "@repo/database/models/write-receipts";
+import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { laterItem } from "@repo/database/schemas/later-item";
-import { and, eq, inArray, isNotNull, isNull, ne, type SQL, sql } from "drizzle-orm";
+import { and, eq, exists, inArray, isNotNull, isNull, ne, or, type SQL, sql } from "drizzle-orm";
 import { type AnyPgColumn, alias } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -42,7 +43,22 @@ export interface ReminderColumns {
 
 const OPEN = and(isNotNull(REMINDED.remindAt), isNull(REMINDED.completedAt));
 
-const SET_ASIDE = and(isNull(REMINDED.remindAt), isNull(REMINDED.completedAt));
+const OPEN_ASKED = alias(inboxItem, "open_asked");
+
+function isOpenAsk(messageId: AnyPgColumn): SQL {
+  return exists(
+    queryBuilder
+      .select({ one: sql`1` })
+      .from(OPEN_ASKED)
+      .where(eq(OPEN_ASKED.openAskMessageId, messageId)),
+  );
+}
+
+const SET_ASIDE = and(
+  isNull(REMINDED.remindAt),
+  isNull(REMINDED.completedAt),
+  isOpenAsk(REMINDED.messageId),
+);
 
 function setAsideOf(readerId: string, thread: ThreadMessages): SQL<boolean> {
   return sql<boolean>`exists (${queryBuilder
@@ -102,8 +118,8 @@ const endOpenReminders = SqlSchema.findAll({
           and(
             eq(laterItem.userId, userId),
             inArray(laterItem.messageId, [...messageIds]),
-            isNotNull(laterItem.remindAt),
             isNull(laterItem.completedAt),
+            or(isNotNull(laterItem.remindAt), isOpenAsk(laterItem.messageId)),
             kept === null ? undefined : ne(laterItem.messageId, kept),
             dueAt === null ? undefined : eq(laterItem.remindAt, dueAt),
           ),
@@ -131,27 +147,10 @@ function clearedAmong(
   });
 }
 
-const completeOnMessages = SqlSchema.findAll({
-  Request: Schema.Struct({ messageIds: Schema.Array(Schema.String), now: Schema.Date }),
-  Result: TxidRowSchema,
-  execute: ({ messageIds, now }) =>
-    Database.use((db) =>
-      db
-        .update(laterItem)
-        .set({ remindAt: null, notifiedAt: null, completedAt: now })
-        .where(and(inArray(laterItem.messageId, [...messageIds]), isNull(laterItem.completedAt)))
-        .returning(TXID_RETURNING),
-    ),
-});
-
 export function finishSettledAsksLater(
   asks: ReadonlyArray<{ readonly id: string }>,
 ): LaterRemindersEffect<void> {
-  if (asks.length === 0) return Effect.void;
-
-  return Effect.flatMap(DateTime.nowAsDate, (now) =>
-    Effect.asVoid(completeOnMessages({ messageIds: asks.map((ask) => ask.id), now })),
-  );
+  return Effect.flatMap(DateTime.nowAsDate, (now) => completeLaterItemsOn(asks, now));
 }
 
 export function clearThreadReminders(

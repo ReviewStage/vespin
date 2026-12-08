@@ -346,7 +346,7 @@ function managerThreadNeeds(
 
   const due =
     (thread !== undefined && threadReminder(thread, now).due) ||
-    asks.some((item) => itemReminder(item, now).due);
+    asks.some((item) => item.setAside !== true && itemReminder(item, now).due);
 
   return { ask, mention, due };
 }
@@ -648,7 +648,7 @@ function itemEntry<Holder, Item extends InboxRow>(
       ask: askWaitsOnReader(item, readerId, now),
       mention:
         readerId !== undefined && !inboxItemPutOff(item, now) && itemMentions(item, readerId),
-      due: reminder.due,
+      due: reminder.due && item.setAside !== true,
     }),
     holder,
     item: inboxItemAtNow(item, now),

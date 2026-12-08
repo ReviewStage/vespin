@@ -597,7 +597,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
   );
 
   it.effect(
-    "count what waits on the reader alike in SQL and as the reader counts it, leaving out what the reader set aside and only for that reader",
+    "count what waits on the reader alike in SQL and as the reader counts it, leaving out an ask the reader set aside, only for that reader, and not a thread whose plain message they kept",
     () =>
       Effect.gen(function* () {
         const { agent, workspaceId } = yield* openAgentIn;
@@ -605,7 +605,8 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         const teammate = yield* openUser;
         yield* joinWorkspace(workspaceId, teammate);
         const hour = Duration.toMillis(Duration.hours(1));
-        yield* post(agent, { ...SETTINGS, key: "waits" });
+        yield* post(agent, { title: "Deploy finished", body: "Staging is up.", key: "waits" });
+        const waits = yield* post(agent, { ...SETTINGS, key: "waits" });
         const theirs = yield* post(agent, { ...SETTINGS, key: "teammate", addresseeId: teammate });
         const later = yield* post(agent, { ...SETTINGS, key: "later" });
         const due = yield* post(agent, { ...SETTINGS, key: "due" });
@@ -626,6 +627,10 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
 
         yield* setAside(aside.id);
         yield* setAside(theirs.id);
+
+        const waitsThread = Option.getOrThrow(yield* readInboxItem(reader, waits.id)).item;
+        const plain = waitsThread.thread?.find((each) => each.ask === undefined)?.id ?? "";
+        yield* putLaterItem(reader, { kind: LATER_SUBJECT.MESSAGE, messageId: plain }, null);
 
         const setAsideFor = (userId: string) =>
           Effect.map(
@@ -734,11 +739,22 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
             [plainFirst, null, true],
           ].toSorted(),
         );
+
+        yield* putLaterItem(reader, { kind: LATER_SUBJECT.MESSAGE, messageId: ask }, null);
+        const setAside = yield* remindedOn(asked.id);
+        yield* remindInboxItem(reader, asked.id, new Date(later), first);
+
+        assert.deepEqual(setAside, [undefined, undefined, true]);
+        assert.deepEqual(
+          yield* remindedOn(asked.id),
+          [later, first, undefined],
+          "a reminder set the old way lifts the set-aside",
+        );
       }),
   );
 
   it.effect(
-    "answering an ask finishes every reader's Later item on the ask's message, timed or set aside, and leaves one on a plain message of the thread",
+    "answering an ask, or its task settling, finishes every reader's Later item on the ask's message, timed or set aside, and leaves one on a plain message of the thread",
     () =>
       Effect.gen(function* () {
         const { agent, workspaceId } = yield* openAgentIn;
@@ -774,6 +790,26 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
           ].toSorted(),
         );
         assert.deepEqual(yield* standing(teammate), [[ask, null, true]]);
+
+        const settled = yield* post(agent, { ...SETTINGS, key: "settled" });
+
+        const settledAsk = openAskOf(
+          Option.getOrThrow(yield* readInboxItem(reader, settled.id)).item,
+        );
+
+        yield* putLaterItem(
+          reader,
+          { kind: LATER_SUBJECT.MESSAGE, messageId: settledAsk },
+          inAnHour,
+        );
+        yield* updateTask(reader, agent.taskId ?? "", { status: TASK_STATUS.DONE });
+
+        const finished = Effect.map(
+          listLaterItems(reader),
+          (items) => items.find((each) => each.messageId === settledAsk)?.completedAt !== null,
+        );
+
+        assert.equal(yield* finished, true, "the task's settle withdrew it");
       }),
   );
 

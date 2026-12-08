@@ -217,7 +217,7 @@ test.each([
   },
 );
 
-test("an open ask the reader set aside stands out of Needs you until they take it back", () => {
+test("an open ask the reader set aside stands out of Needs you until they take it back, a due reminder on the thread included", () => {
   const { item: asked } = taskThread([ASK_MESSAGE, message("1", 10, false)]);
   const item = { ...asked, waitsOn: { userId: READER, name: "Reader" } };
 
@@ -232,6 +232,7 @@ test("an open ask the reader set aside stands out of Needs you until they take i
 
   assert.equal(needOf(item), FEED_NEED.ASK);
   assert.equal(needOf({ ...item, setAside: true }), undefined);
+  assert.equal(needOf({ ...item, setAside: true, remindAt: 50 }), undefined, "a due reminder too");
 });
 
 function managerThread(
