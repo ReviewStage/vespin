@@ -64,7 +64,9 @@ function createFailureWords(
 
   if (answer.app !== null) return undefined;
 
-  return answer.failure === undefined ? WORDS.CREATE_FAILED : FAILURE_WORDS[answer.failure];
+  const words = answer.failure === undefined ? WORDS.CREATE_FAILED : FAILURE_WORDS[answer.failure];
+
+  return answer.detail === undefined ? words : `${words} Slack said: ${answer.detail}`;
 }
 
 function ManagerAppRow({
