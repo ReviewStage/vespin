@@ -3,7 +3,7 @@ import { it } from "@effect/vitest";
 import { Duration, Effect, Predicate } from "effect";
 import { TestClock } from "effect/testing";
 import type { SandboxService } from "./sandbox.js";
-import { MEMORY_CALL } from "./testing/memory-provider.js";
+import { MEMORY_CALL, type MemoryCommand } from "./testing/memory-provider.js";
 import { memorySandbox } from "./testing/memory-sandbox.js";
 import {
   COMMAND_GONE,
@@ -20,6 +20,37 @@ const SECRET = "fixture-secret-env-value-0123456789";
 const UPLOAD_WRITES_TAKEN = 4;
 
 const CREATE_ASK = { label: NAME, from: { blank: true }, tags: {}, env: {} } as const;
+
+const BOX_FILES: readonly (readonly [string, number])[] = [
+  ["/tmp/.sandbox-env/stale", 30],
+  ["/tmp/.sandbox-env/in-flight", 2],
+  ["/tmp/.sandbox-uploads/stale.sh", 45],
+  ["/home/agent/.config/kept", 90],
+];
+
+const FILES_LEFT = ["/tmp/.sandbox-env/in-flight", "/home/agent/.config/kept"];
+
+function boxOfAgedFiles() {
+  const left = new Map(BOX_FILES);
+
+  const run = (command: MemoryCommand) => {
+    const { args } = command.ask;
+
+    if (command.ask.command !== "find") return undefined;
+    const folders = args.slice(0, args.indexOf("-mindepth"));
+    const olderThan = Number(args[args.indexOf("-mmin") + 1]?.replace("+", ""));
+
+    for (const [path, minutes] of left) {
+      if (folders.some((folder) => path.startsWith(folder)) && minutes > olderThan) {
+        left.delete(path);
+      }
+    }
+
+    return { exitCode: 0, stdout: "", stderr: "" };
+  };
+
+  return { left, run };
+}
 
 function detailOf(failure: SandboxError): string | undefined {
   return Predicate.isTagged(failure, "SandboxUnavailable") ? failure.detail : undefined;
@@ -145,6 +176,57 @@ it.effect(
         { created: true, deleted: [NAME], resumed: [] },
       );
     }),
+);
+
+it.effect(
+  "a running sandbox found again loses its secret files older than ten minutes, and nothing else",
+  () =>
+    Effect.gen(function* () {
+      const box = boxOfAgedFiles();
+      const memory = memorySandbox({ run: box.run });
+      yield* memory.service.create(CREATE_ASK);
+
+      yield* memory.service.getOrCreate({ ...CREATE_ASK, id: NAME });
+
+      assert.deepEqual([...box.left.keys()], FILES_LEFT);
+    }),
+);
+
+it.effect("a snapshot is taken only once the stale secret files are gone", () =>
+  Effect.gen(function* () {
+    const box = boxOfAgedFiles();
+    const atSnapshot: string[][] = [];
+
+    const memory = memorySandbox({
+      run: box.run,
+      refuse: (call) => {
+        if (call === MEMORY_CALL.SNAPSHOT) atSnapshot.push([...box.left.keys()]);
+
+        return undefined;
+      },
+    });
+
+    const opened = yield* memory.service.create(CREATE_ASK);
+    yield* memory.service.snapshot(opened);
+
+    assert.deepEqual(atSnapshot, [FILES_LEFT]);
+  }),
+);
+
+it.effect("a sweep the provider refuses fails neither the open nor the snapshot", () =>
+  Effect.gen(function* () {
+    const memory = memorySandbox({
+      refuse: (call) =>
+        call === MEMORY_CALL.RUN ? { status: 500, message: "the command was refused" } : undefined,
+    });
+
+    const opened = yield* memory.service.create(CREATE_ASK);
+    const again = yield* memory.service.getOrCreate({ ...CREATE_ASK, id: NAME });
+    const snapshotId = yield* memory.service.snapshot(opened);
+
+    assert.equal(again.created, false);
+    assert.equal(memory.state.snapshots[0]?.id, snapshotId);
+  }),
 );
 
 it.effect("deleting a sandbox the provider no longer has succeeds", () =>

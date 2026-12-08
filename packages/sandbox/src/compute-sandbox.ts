@@ -97,6 +97,11 @@ const TOUCH = { LEAST: Duration.seconds(30) } as const;
 
 const UPLOAD_FOLDER = "/tmp/.sandbox-uploads";
 
+const STALE_SECRETS = {
+  OLDER_THAN_MINUTES: 10,
+  BOUND: Duration.seconds(30),
+} as const;
+
 const UPLOAD = {
   BATCH_BYTES: 4 * 1024 * 1024,
   LINE_CHARS: 76,
@@ -468,6 +473,14 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       );
     });
 
+  const staleSecretsSwept = (instance: ProviderInstance) =>
+    called(SANDBOX_CALL.CMD, () =>
+      instance.runCommand(
+        `find ${ENV_FOLDER}/ ${UPLOAD_FOLDER}/ -mindepth 1 -maxdepth 1 -mmin +${STALE_SECRETS.OLDER_THAN_MINUTES} -exec rm -rf -- {} + || true`,
+        { timeout: Duration.toMillis(STALE_SECRETS.BOUND) },
+      ),
+    ).pipe(Effect.ignore);
+
   const resumedOf = (instance: ProviderInstance) =>
     Effect.gen(function* () {
       yield* called(SANDBOX_CALL.RESUME, () => instance.resume?.() ?? Promise.reject());
@@ -497,12 +510,16 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
 
         if (status === SANDBOX_STATUS.RUNNING) {
           yield* extended(SANDBOX_CALL.GET_OR_CREATE, instance, info, {});
+          yield* staleSecretsSwept(instance);
 
           return { sandbox: openedOf(instance, info), created: false };
         }
 
         if (putAway === PUT_AWAY.PAUSE && instance.resume !== undefined) {
-          return { sandbox: yield* resumedOf(instance), created: false };
+          const sandbox = yield* resumedOf(instance);
+          yield* staleSecretsSwept(instance);
+
+          return { sandbox, created: false };
         }
 
         yield* deleted(instance.instanceId);
@@ -790,7 +807,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
 
           const { waitUntilReady } = snapshots;
 
-          yield* reached(SANDBOX_CALL.SNAPSHOT, target);
+          yield* staleSecretsSwept(yield* reached(SANDBOX_CALL.SNAPSHOT, target));
 
           const taken: unknown = yield* called(SANDBOX_CALL.SNAPSHOT, () =>
             snapshots.create(nameOf(target)),
