@@ -640,7 +640,7 @@ export interface LandingRoute {
 export function landRoute(router: PanelRouter): LandingRoute {
   const access = routeAccessIn(router.options.context.queryClient);
   router.update({ ...router.options, context: { ...router.options.context, access } });
-  const release = router.history.subscribe(router.load);
+  const release = router.history.subscribe(() => router.load());
 
   return { access, loaded: router.load(), release };
 }
