@@ -404,7 +404,7 @@
         "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/inbox/later.tsx",
         "packages/ui-native/src/later-row.tsx"
       ],
-      "flows": ["later"]
+      "flows": ["later", "message-reminder"]
     },
     {
       "paths": [
