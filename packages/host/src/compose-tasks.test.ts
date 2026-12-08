@@ -194,11 +194,12 @@ const launchedOver = (directory: string, ...keys: readonly [string, ...string[]]
       store: copy.store,
     });
 
-    const waiting = yield* copy.open("user-dana", {
-      kept: () => [],
-      moves: Stream.empty,
-      restored: () => Effect.void,
-    });
+    const waiting =
+      (yield* copy.open("user-dana", {
+        kept: () => [],
+        moves: Stream.empty,
+        restored: () => Effect.void,
+      })) ?? [];
 
     return { pool, waiting, held: copy.held, drafts: copy.drafts };
   });
