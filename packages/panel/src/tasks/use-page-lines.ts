@@ -129,5 +129,5 @@ export function usePageOpenSpan(
     opening.current = undefined;
 
     if (listed) endSurfaceOpen(begun, 1, from);
-  }, [listed, failed, from, onScreen]);
+  }, [pageId, listed, failed, from, onScreen]);
 }

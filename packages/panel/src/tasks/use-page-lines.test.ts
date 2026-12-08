@@ -78,9 +78,9 @@ function heldAnswer(held: HeldPages) {
   }
 }
 
-function Pages({ onScreen }: { onScreen: boolean }): React.JSX.Element {
+function Pages({ onScreen, pageId }: { onScreen: boolean; pageId: string }): React.JSX.Element {
   const drawn = usePageLines(PLACE);
-  usePageOpenSpan(NEWER_PAGE, onScreen, drawn);
+  usePageOpenSpan(pageId, onScreen, drawn);
 
   return createElement(
     "p",
@@ -118,9 +118,36 @@ function mountPages(applied: boolean, held: HeldPages) {
 
   const shown = window.document.createElement("div");
   root = createRoot(shown);
-  act(() => root?.render(withQueryClient(createElement(Pages, { onScreen: true }))));
 
-  return shown;
+  const opened = (pageId: string) =>
+    act(() => root?.render(withQueryClient(createElement(Pages, { onScreen: true, pageId }))));
+
+  opened(NEWER_PAGE);
+
+  return { shown, opened };
+}
+
+function recordedOf(spans: readonly PanelSpan[]) {
+  return spans.map((span) => {
+    const each = span.attributes();
+
+    return {
+      source: each?.[SURFACE_OPEN_ATTRIBUTE.SOURCE],
+      placeholder: each?.[SURFACE_OPEN_ATTRIBUTE.PLACEHOLDER],
+    };
+  });
+}
+
+function recordSpans(): PanelSpan[] {
+  const spans: PanelSpan[] = [];
+  uninstall = installSurfaceOpenRecorder((span) => spans.push(span), SURFACE_PLATFORM.WEB);
+  vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((frame) => {
+    frame(performance.now());
+
+    return 0;
+  });
+
+  return spans;
 }
 
 test.each([
@@ -141,26 +168,23 @@ test.each([
 ])(
   "a task's pages draw the pages the device keeps, newest first, while their held read is pending, once the host applied sync-tasks, and the held read's answer or refusal over them (applied: $applied, held: $held)",
   async ({ applied, held, drawn, recorded }) => {
-    const spans: PanelSpan[] = [];
-    uninstall = installSurfaceOpenRecorder((span) => spans.push(span), SURFACE_PLATFORM.WEB);
-    vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((frame) => {
-      frame(performance.now());
-
-      return 0;
-    });
-    const shown = mountPages(applied, held);
+    const spans = recordSpans();
+    const { shown } = mountPages(applied, held);
 
     await vi.waitFor(() => assert.equal(shown.textContent, drawn));
-    assert.deepEqual(
-      spans.map((span) => {
-        const each = span.attributes();
-
-        return {
-          source: each?.[SURFACE_OPEN_ATTRIBUTE.SOURCE],
-          placeholder: each?.[SURFACE_OPEN_ATTRIBUTE.PLACEHOLDER],
-        };
-      }),
-      recorded,
-    );
+    assert.deepEqual(recordedOf(spans), recorded);
   },
 );
+
+test("opening another page of the same list records its own surface.open, timed from the switch", async () => {
+  const spans = recordSpans();
+  const { shown, opened } = mountPages(true, HELD_PAGES.NONE);
+
+  await vi.waitFor(() => assert.equal(shown.textContent, "Kept newer,Kept older"));
+  opened(OLDER_PAGE);
+
+  assert.deepEqual(recordedOf(spans), [
+    { source: SURFACE_SOURCE.LOCAL, placeholder: SURFACE_PLACEHOLDER.SPINNER },
+    { source: SURFACE_SOURCE.LOCAL, placeholder: SURFACE_PLACEHOLDER.NONE },
+  ]);
+});
