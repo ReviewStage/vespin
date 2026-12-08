@@ -648,6 +648,61 @@ it.effect("a coalesced write's callers both hear the one answer its send gets", 
   }).pipe(Effect.scoped),
 );
 
+it.effect(
+  "a write whose declaration declines to join one already sent queues as its own, and the writes after it join it until it is sent",
+  () =>
+    Effect.gen(function* () {
+      const reachable = { now: false };
+      const sent: string[] = [];
+
+      const rename: WriteDeclaration<Row, FieldChange<Row>, string, string> = {
+        kind: ROW,
+        keys: () => ["1"],
+        change: (name) => () => ({ name }),
+        send: (name) =>
+          Effect.sync(() => {
+            sent.push(name);
+
+            return reachable.now
+              ? { answer: `renamed ${name}`, txid: undefined }
+              : { refused: "not renamed", unanswered: true as const };
+          }),
+        queue: {
+          name: "rename",
+          input: Schema.String,
+          queued: () => "waits",
+          holds: () => true,
+          coalesced: (queued, next, { sent: reached }) =>
+            reached ? undefined : `${queued} + ${next}`,
+        },
+      };
+
+      let minted = 0;
+      const mintKey = () => `key-${++minted}`;
+      const pool = yield* entityPool({ mintKey, replayRefused: Effect.void });
+      const list = yield* standing(pool);
+      yield* list.rows.answer([{ id: "1", name: "Triage", runs: 0 }]);
+
+      const asked = yield* Effect.forEach(["first", "second", "third"], (name) =>
+        Effect.tap(Effect.forkChild(pool.write(rename, name)), () => settled),
+      );
+
+      reachable.now = true;
+      yield* pool.resend;
+      yield* settled;
+
+      assert.deepEqual(
+        sent.filter((name) => name !== "first"),
+        ["second + third"],
+      );
+      assert.deepEqual(yield* Effect.forEach(asked, Fiber.join), [
+        "renamed first",
+        "renamed second + third",
+        "renamed second + third",
+      ]);
+    }).pipe(Effect.scoped),
+);
+
 function coalescingRename(reachable: { now: boolean }, sent: string[]) {
   const rename: WriteDeclaration<Row, FieldChange<Row>, string, string> = {
     kind: ROW,
