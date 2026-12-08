@@ -172,9 +172,7 @@ function outboxItemOf(rows: readonly PooledMessage[], key: string): string | und
 const refusedStartsKept = new Set<string>();
 
 export function useRefusedStartsKept(): void {
-  const data = useAppStateSlice(selectInboxStarts);
-  const fromDevice = useMessagesFromDevice();
-  const refused = fromDevice ? undefined : data?.refused;
+  const refused = useAppStateSlice(selectInboxStarts)?.refused;
 
   useEffect(() => {
     const fresh = (refused ?? []).filter((start) => !refusedStartsKept.has(start.key));
@@ -608,13 +606,15 @@ export function useHeldTaskInbox(input: {
   unsentNow.current = unsent;
 
   const pendingShown = useMemo(() => {
-    if (fromDevice) return outboxPending(unsent);
+    const kept = new Set(unsent.map(keyOf));
+    const ahead = fromDevice ? outboxPending(unsent) : pendingReplies;
 
-    if (startsOut.size === 0) return pendingReplies;
-    const shown = new Map(pendingReplies);
+    if (startsOut.size === 0) return ahead;
+    const shown = new Map(ahead);
 
     for (const [itemId, starts] of startsOut) {
-      shown.set(itemId, [...(shown.get(itemId) ?? NO_REPLIES), ...starts]);
+      const left = starts.filter((start) => !kept.has(start.key));
+      shown.set(itemId, [...(shown.get(itemId) ?? NO_REPLIES), ...left]);
     }
 
     return shown;
@@ -701,13 +701,15 @@ export function useHeldTaskInbox(input: {
     [],
   );
 
-  const undelivered = useMemo(
-    () =>
-      fromDevice
-        ? outboxUndelivered(unsent, draftsOn)
-        : undeliveredAll.filter((reply) => reply.taskId === draftsOn),
-    [fromDevice, unsent, undeliveredAll, draftsOn],
-  );
+  const undelivered = useMemo(() => {
+    const kept = new Set(unsent.map(keyOf));
+
+    const legacy = undeliveredAll.filter(
+      (reply) => reply.taskId === draftsOn && !kept.has(reply.key),
+    );
+
+    return fromDevice ? [...outboxUndelivered(unsent, draftsOn), ...legacy] : legacy;
+  }, [fromDevice, unsent, undeliveredAll, draftsOn]);
 
   const whole = holderKept ? undefined : holder.data;
   useEffect(() => {
@@ -823,6 +825,10 @@ export function useHeldTaskInbox(input: {
                 failed: answer,
               });
 
+              attempts.current.set(item.id, {
+                key: reply.params.clientKey,
+                words: sentWords(went),
+              });
               writer.update(draftPlace(item, keptOn), (now) =>
                 withTakenBack(now, draftOfUndelivered(item, went)),
               );
@@ -938,12 +944,9 @@ export function useHeldTaskInbox(input: {
 
   const letGo = useCallback(
     (key: string) => {
-      if (!fromDevice) {
-        undeliveredReplies.set((now) => now.filter((each) => each.key !== key));
+      undeliveredReplies.set((now) => now.filter((each) => each.key !== key));
 
-        return;
-      }
-
+      if (!fromDevice) return;
       const itemId = outboxItemOf(unsentNow.current, key);
 
       if (itemId !== undefined) unsendInbox({ itemId, clientKey: key });
@@ -953,11 +956,20 @@ export function useHeldTaskInbox(input: {
 
   const onRetryUndelivered = useCallback(
     (item: InboxItem, reply: UndeliveredReply) => {
-      if (filesLost(reply) || out.current.has(item.id)) return;
+      if (filesLost(reply) || reply.startsThread === true || out.current.has(item.id)) return;
       note(item.id, undefined);
-      sendReply(item, queuedReply(item.id, reply, reply.key));
+
+      if (!fromDevice) {
+        sendReply(item, queuedReply(item.id, reply, reply.key));
+
+        return;
+      }
+
+      undeliveredReplies.set((now) => now.filter((each) => each.key !== reply.key));
+      const revision = reply.revision ?? (awaitsNod(inboxRowOf(item)) ? item.revision : undefined);
+      sendReply(item, queuedReply(item.id, { ...reply, revision }, reply.key));
     },
-    [note, sendReply],
+    [note, sendReply, fromDevice],
   );
 
   const onEditUndelivered = useCallback(

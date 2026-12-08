@@ -72,7 +72,7 @@ function UndeliveredMark({
         replayUnmasked
         groups={[
           [
-            ...(filesLost(reply)
+            ...(filesLost(reply) || reply.startsThread === true
               ? []
               : [
                   {

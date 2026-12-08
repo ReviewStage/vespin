@@ -11,7 +11,7 @@ import {
 import { FAILURE_FACT } from "@repo/features/failure-facts";
 import { inboxRowOf } from "@repo/features/inbox-digest";
 import { EMPTY_INBOX_DRAFT } from "@repo/features/inbox-draft";
-import { filesLost } from "@repo/features/inbox-undelivered";
+import { filesLost, UNHEARD_UNDELIVERED } from "@repo/features/inbox-undelivered";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -33,12 +33,7 @@ import { afterEach, test, vi } from "vitest";
 import { DRAFT_PLACE, useDraft, useDraftsOwner } from "../composer-drafts.js";
 import { installShownFailureReporter } from "../failure-report.js";
 import { LiveReadSubscription } from "../live-reads.js";
-import {
-  fakeActPort,
-  fakeActPortCalls,
-  fakeAppBridge,
-  heldUntilClosed,
-} from "../testing/app-bridge.js";
+import { fakeActPort, fakeAppBridge, heldUntilClosed } from "../testing/app-bridge.js";
 import { handHostReads, signedInAs } from "../testing/app-state.js";
 import {
   settleQueries,
@@ -49,6 +44,7 @@ import {
 import { type DrawnMessageRow, messageRow } from "../testing/manager-threads.js";
 import { agentsControl } from "../testing/tasks-control.js";
 import { HeldReplies } from "./held-reply.js";
+import { undeliveredReplies } from "./inbox-undelivered.js";
 import {
   pendingRepliesOn,
   type TaskInboxControl,
@@ -385,7 +381,15 @@ async function ownKeptInbox(
   testQueryClientNow().clear();
   fakeActPort({
     [ACT_KIND.POOL_ROWS_FOLLOW]: () => heldUntilClosed(() => undefined),
-    [ACT_KIND.AGENTS_INBOX_UNSEND]: () => Promise.resolve(undefined),
+    [ACT_KIND.AGENTS_INBOX_UNSEND]: ({ itemId, clientKey }) => {
+      const left = (unsent ?? []).filter(
+        (row) => row.itemId !== itemId || (row.clientKey ?? row.id) !== clientKey,
+      );
+
+      keepOnDevice(kept, left);
+
+      return Promise.resolve(undefined);
+    },
   });
   keepOnDevice(kept, unsent);
 
@@ -564,7 +568,6 @@ test("on a session that draws messages from the device, an Inbox reply and a thr
     ],
   );
 
-  const unsend = vi.spyOn(fakeActPortCalls(), ACT_KIND.AGENTS_INBOX_UNSEND);
   const drawn = inbox().board.open[0] ?? assert.fail("the kept thread");
   const undelivered = undeliveredRepliesOn(inbox(), drawn);
   act(() => inbox().onDropUndelivered(startKey));
@@ -578,7 +581,7 @@ test("on a session that draws messages from the device, an Inbox reply and a thr
         filesLost(reply),
       ]),
       pending: pendingRepliesOn(inbox().pendingReplies, drawn).map((reply) => reply.text),
-      unsent: unsend.mock.calls.at(-1)?.[0],
+      left: undeliveredRepliesOn(inbox(), drawn).map((reply) => reply.text),
     },
     {
       undelivered: [
@@ -586,16 +589,25 @@ test("on a session that draws messages from the device, an Inbox reply and a thr
         ["Split this out", true, false],
       ],
       pending: [WORDS],
-      unsent: { itemId: startKey, clientKey: startKey },
+      left: ["Ship it"],
     },
   );
 });
 
-test("on a session that draws messages from the device, a reply the host never took goes back into the item's draft rather than vanishing", async () => {
+test("on a session that draws messages from the device, a reply the host never took goes back into the item's draft and goes again under its own key, while one the host kept stays only in the outbox", async () => {
+  const sent: AgentInboxMessageParams[] = [];
+  const answers: ((answer: AgentInboxMessagedView) => void)[] = [];
+
   const inbox = await ownKeptInbox(
     agentsControl({
       agentIds: [AGENT],
-      messageInbox: () => Promise.reject(new Error("the host is gone")),
+      messageInbox: (params) => {
+        sent.push(params);
+
+        return sent.length === 1
+          ? Promise.reject(new Error("the host is gone"))
+          : new Promise((resolve) => answers.push(resolve));
+      },
     }),
     [ITEM],
     [],
@@ -604,6 +616,96 @@ test("on a session that draws messages from the device, a reply the host never t
   const drawn = inbox().board.open[0] ?? assert.fail("the kept thread");
   act(() => inbox().onMessage(drawn, { ...EMPTY_INBOX_DRAFT, note: WORDS }));
   await settle();
+  const restored = draftedText;
+  const key = sent[0]?.clientKey ?? assert.fail("the reply is sent");
 
-  assert.equal(draftedText, WORDS);
+  keepOnDevice(
+    [ITEM],
+    [
+      {
+        ...messageRow(key, UNSEQUENCED),
+        itemId: ITEM.id,
+        agentId: null,
+        chatId: null,
+        clientKey: key,
+        text: WORDS,
+        refused: { failure: AGENT_CALL_FAILURE.UNANSWERED },
+      },
+    ],
+  );
+  await settle();
+  act(() => inbox().onMessage(drawn, { ...EMPTY_INBOX_DRAFT, note: WORDS }));
+  await act(async () => answers[0]?.({ failure: AGENT_CALL_FAILURE.UNANSWERED }));
+  await settle();
+
+  assert.deepEqual(
+    {
+      restored,
+      again: sent[1]?.clientKey === key,
+      kept: draftedText,
+      why: undeliveredRepliesOn(inbox(), drawn).map((reply) => reply.why),
+    },
+    { restored: WORDS, again: true, kept: "", why: [UNHEARD_UNDELIVERED] },
+  );
+});
+
+test("on a session that draws messages from the device, a failed reply the panel saved before the switch still draws, and Retry sends it once as a reply acknowledging the notice it stands on, while Retry on a refused start sends no reply", async () => {
+  const sent: AgentInboxMessageParams[] = [];
+  const startKey = "c3d4e5f6-0000-4000-8000-000000000042";
+
+  const saved = {
+    key: "d4e5f6a7-0000-4000-8000-000000000043",
+    taskId: null,
+    itemId: ITEM.id,
+    text: "Ship it",
+    attachments: [],
+    files: 0,
+    at: 1_500,
+    why: UNHEARD_UNDELIVERED,
+    failed: { failure: AGENT_CALL_FAILURE.UNANSWERED },
+  };
+
+  undeliveredReplies.set(() => [saved]);
+
+  const inbox = await ownKeptInbox(
+    agentsControl({
+      agentIds: [AGENT],
+      messageInbox: (params) => {
+        sent.push(params);
+
+        return new Promise(() => undefined);
+      },
+    }),
+    [ITEM],
+    [
+      {
+        ...messageRow("start", UNSEQUENCED),
+        itemId: startKey,
+        agentId: null,
+        chatId: null,
+        clientKey: startKey,
+        text: "Split this out",
+        refused: { failure: AGENT_CALL_FAILURE.NOT_PERMITTED },
+        startedFrom: { itemId: ITEM.id, taskId: null },
+      },
+    ],
+  );
+
+  const drawn = inbox().board.open[0] ?? assert.fail("the kept thread");
+  const shown = undeliveredRepliesOn(inbox(), drawn);
+
+  for (const reply of shown) act(() => inbox().onRetryUndelivered(drawn, reply));
+  await settle();
+
+  assert.deepEqual(
+    {
+      shown: shown.map((reply) => reply.text),
+      sent: sent.map(({ clientKey, text, revision }) => ({ clientKey, text, revision })),
+    },
+    {
+      shown: ["Split this out", "Ship it"],
+      sent: [{ clientKey: saved.key, text: "Ship it", revision: ITEM.revision }],
+    },
+  );
+  undeliveredReplies.set(() => []);
 });
