@@ -20,6 +20,7 @@ import {
   agentMessagesAnswerSchema,
   agentOlderAnswerSchema,
   applyMessagesPage,
+  movedLater,
 } from "@repo/features/agent-wire";
 import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
 import { LIVE_SIGNED_OUT, type TranscriptNowAnswer } from "@repo/features/live-wire";
@@ -463,6 +464,7 @@ function toldTranscript(
             dropsNewer:
               stood?.word === undefined || stood.pages === 0 || said.rewound !== stood.word.rewound,
             drawsGaps,
+            moved: movedLater,
           },
         )
       : withRowsPage(held, messages, applyMessagesPage);
