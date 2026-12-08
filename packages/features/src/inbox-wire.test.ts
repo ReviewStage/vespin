@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
+import { EMPTY_INBOX_DRAFT, inboxThreadSend } from "./inbox-draft.js";
 import { sentStamp } from "./inbox-list-model.js";
 import {
   answeredAsk,
@@ -92,6 +93,31 @@ test.each([
   assert.equal(sentStamp(answers, ask).words, words);
   assert.equal(lineWords(ask, answers), words);
 });
+
+test.each([
+  { kind: "decide", ask: { ...DECIDE } },
+  { kind: "do", ask: { ...CHECKLIST, status: INBOX_ASK_STATUS.OPEN } },
+  {
+    kind: "form",
+    ask: {
+      type: INBOX_ASK.ANSWER,
+      fields: [{ type: "text", label: "Account ID", required: true }],
+      status: INBOX_ASK_STATUS.OPEN,
+    } satisfies InboxReadAsk,
+  },
+])(
+  "words alone answer a $kind ask from the member it waits on, and stay a message from anyone else",
+  ({ ask }) => {
+    const thread = [{ ...said(1), id: ASK_ID, ask }];
+    const draft = { ...EMPTY_INBOX_DRAFT, note: "Which one is cheaper?" };
+
+    assert.deepEqual(inboxThreadSend(thread, draft, true)?.answers, {
+      ask: ASK_ID,
+      reply: INBOX_REPLY.ANSWERED,
+    });
+    assert.equal(inboxThreadSend(thread, draft, false)?.answers, undefined);
+  },
+);
 
 test("a pick whose ask is not loaded still draws its chip, from the answer alone", () => {
   const answered = answeredAsk(undefined, {

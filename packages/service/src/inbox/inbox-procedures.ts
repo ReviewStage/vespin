@@ -9,6 +9,8 @@ import { readTaskWorkspace } from "@repo/database/models/task-store";
 import { type StoreWriter, storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import type { AgentAttachment } from "@repo/features/agent-wire";
+import { EMPTY_INBOX_DRAFT, inboxThreadSend } from "@repo/features/inbox-draft";
+import { readersItem } from "@repo/features/inbox-list-model";
 import {
   chatAnswerMessage,
   chatClosedMessage,
@@ -690,6 +692,26 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   }
 
   return txid === undefined ? { item } : { item, txid };
+});
+
+export const replyAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
+  writer: Effect.Effect<StoreWriter>,
+  userId: string,
+  itemId: string,
+  said: {
+    readonly text: string;
+    readonly clientKey: string;
+    readonly attachments: readonly AgentAttachment[];
+  },
+) {
+  const stored = yield* hostedStoreOrUnavailable(readInboxItem(userId, itemId));
+
+  if (Option.isNone(stored)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+  const { item } = stored.value;
+  const draft = { ...EMPTY_INBOX_DRAFT, note: said.text, attachments: said.attachments };
+  const sent = inboxThreadSend(item.thread ?? [], draft, readersItem(item, userId));
+
+  return yield* messageAsMember(writer, userId, itemId, { ...said, answers: sent?.answers });
 });
 
 export const startAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (

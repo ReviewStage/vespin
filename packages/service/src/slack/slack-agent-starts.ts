@@ -78,7 +78,7 @@ import { HostedEnvironment } from "../environment.js";
 import { workspaceRepository } from "../github/workspace-repository.js";
 import { HOSTED_API_ERROR } from "../http/http.js";
 import { logStoreFailure } from "../http/store-failure.js";
-import { messageAsMember } from "../inbox/inbox-procedures.js";
+import { replyAsMember } from "../inbox/inbox-procedures.js";
 import { readConversationPictureBytes } from "../storage/attachment-bytes.js";
 import {
   SlackBot,
@@ -800,7 +800,7 @@ const replyToThreadDm = Effect.fnUntraced(function* (
   }
 
   const posted = yield* Effect.result(
-    messageAsMember(storeWriter({ tools: CODER_TOOL_SET }), member.value, dm.itemId, {
+    replyAsMember(storeWriter({ tools: CODER_TOOL_SET }), member.value, dm.itemId, {
       text: addressed.text,
       clientKey: addressed.eventId,
       attachments: yield* sharedFiles(bot, addressed.files),

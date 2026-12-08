@@ -339,7 +339,16 @@ function mention(slackUserId: string, eventId: string): Request {
   return slackEvent(payload);
 }
 
-function threadReply(slackUserId: string, text: string, ts: string, threadTs: string): Request {
+function threadReply(
+  slackUserId: string,
+  text: string,
+  ts: string,
+  threadTs: string,
+  where: { readonly channel: string; readonly type: string } = {
+    channel: "C0001",
+    type: "channel",
+  },
+): Request {
   const payload = {
     type: "event_callback",
     team_id: "T0001",
@@ -347,12 +356,12 @@ function threadReply(slackUserId: string, text: string, ts: string, threadTs: st
     authorizations: [{ user_id: "UBOT" }],
     event: {
       type: "message",
-      channel_type: "channel",
+      channel_type: where.type,
       user: slackUserId,
       text,
       ts,
       thread_ts: threadTs,
-      channel: "C0001",
+      channel: where.channel,
     },
   };
 
@@ -406,6 +415,46 @@ it.layer(SUITE)("our Slack route", (it) => {
         assert.equal(
           updated[0]?.args.text,
           "How long should an invitation last? · You chose A month",
+        );
+      });
+    },
+  );
+
+  it.effect(
+    "a reply in an ask's DM thread from the member it was written to answers and closes the ask, a to-do included, and tells the agent",
+    () => {
+      const calls: SlackCall[] = [];
+      const bot = Layer.succeed(SlackBot, slackBotOver(fakeSlack(calls)));
+
+      return Effect.gen(function* () {
+        const dmThread = "1700000000.000060";
+
+        const { owner, item, slackUserId } = yield* openAskedMember(
+          bot,
+          { type: INBOX_ASK.DO, steps: ["Turn on branch protection"] },
+          dmThread,
+        );
+
+        const kept = keptAfterResponse();
+        yield* answer(
+          bot,
+          threadReply(
+            slackUserId,
+            "Which branch, main or release?",
+            "1700000004.000100",
+            dmThread,
+            { channel: "D0001", type: "im" },
+          ),
+          kept.layer,
+        );
+        yield* kept.run;
+
+        const stored = Option.getOrThrow(yield* readInboxItem(owner, item.id)).item;
+
+        assert.equal(stored.thread?.find((m) => m.ask)?.ask?.status, INBOX_ASK_STATUS.ANSWERED);
+        assert.deepEqual(
+          HARNESS.heard.filter((heard) => heard.account === owner),
+          [{ call: "send", account: owner }],
         );
       });
     },
