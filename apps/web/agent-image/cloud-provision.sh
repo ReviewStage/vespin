@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
+umask 022
 
 readonly PLAYWRIGHT_VERSION=1.64.1
 readonly CLAUDE_AGENT_SDK_VERSION=0.3.341
@@ -263,6 +264,7 @@ provision_playwright() {
 }
 
 provision_harnesses() {
+  install -d -m 0755 /opt /opt/agent
   npm install --prefix /opt/agent/claude-agent-sdk --no-audit --no-fund --save-exact \
     "@anthropic-ai/claude-agent-sdk@${CLAUDE_AGENT_SDK_VERSION}"
   ln -sfn "$CLAUDE_BINARY" /usr/local/bin/claude
@@ -302,6 +304,7 @@ EOF
 
 provision_git_credential() {
   git config --system include.path '~/.config/vespin/github.gitconfig'
+  chmod 0644 /etc/gitconfig
 }
 
 provision_docker_wrapper() {
@@ -353,7 +356,7 @@ provision_agent_user() {
 }
 
 provision_workspace() {
-  install -d -o "$DEFAULT_USER" -g "$(id -gn "$DEFAULT_USER")" /workspace
+  install -d -o "$DEFAULT_USER" -g "$(id -gn "$DEFAULT_USER")" -m 0755 /workspace
 }
 
 hold_service_starts
