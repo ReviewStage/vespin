@@ -1305,11 +1305,12 @@ type RowsOf = <Row extends object, Change>(
   kind: RowKind<Row, Change>,
 ) => Effect.Effect<KindRows<Row, Change>>;
 
-interface LaidBeside<Answer> {
+interface LaidBeside<Input, Answer> {
   readonly keys: readonly string[];
   readonly lastWrites: Map<string, Turn>;
   readonly lay: Effect.Effect<void>;
   readonly unlay: Effect.Effect<void>;
+  readonly redrawn: (input: Input) => Effect.Effect<void>;
   readonly confirmed: (answer: Answer) => Effect.Effect<void>;
 }
 
@@ -1318,7 +1319,7 @@ function laidBeside<Row extends object, Change, Input, Answer>(
   beside: BesideChange<Row, Change, Input, Answer>,
   input: Input,
   laidBack: boolean,
-): LaidBeside<Answer> {
+): LaidBeside<Input, Answer> {
   const keys = [...new Set(beside.keys(input))];
   const write: Standing<Change> = { keys, change: beside.change(input), laidBack };
   const laid = { now: false };
@@ -1344,6 +1345,10 @@ function laidBeside<Row extends object, Change, Input, Answer>(
         unadopted(rows, keys);
       });
     }),
+    redrawn: (next) =>
+      movedBy(rows, keys, () => {
+        write.change = beside.change(next);
+      }),
     confirmed: (answer) =>
       Effect.gen(function* () {
         yield* Effect.forEach(
@@ -1676,6 +1681,9 @@ function written<Row extends object, Change, Input, Answer>(
               );
               yield* movedBy(rows, keys, () => {
                 write.change = declaration.change(current.input);
+              });
+              yield* Effect.forEach(besides, (beside) => beside.redrawn(current.input), {
+                discard: true,
               });
               yield* movedTo(queue, queue.waiting);
 

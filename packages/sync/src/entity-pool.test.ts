@@ -1063,3 +1063,46 @@ it.effect(
       assert.deepEqual(tags.rows(), [{ id: "t", name: "answered", runs: 1 }]);
     }).pipe(Effect.scoped),
 );
+
+it.effect("a coalesced write redraws its change beside it from the input it now carries", () =>
+  Effect.gen(function* () {
+    const pool = yield* entityPool({ mintKey: () => "key-1", replayRefused: Effect.void });
+    const list = yield* standing(pool);
+
+    const tags: HeldRows<Row> = yield* pool.stand(TAG, {
+      redraw: () => Effect.void,
+      confirmation: () => undefined,
+      kept: ephemeral(NOT_KEPT.HOLDER),
+    });
+
+    yield* list.rows.answer([{ id: "1", name: "Triage", runs: 0 }]);
+    yield* tags.answer([{ id: "t", name: "open", runs: 0 }]);
+
+    const rename: WriteDeclaration<Row, FieldChange<Row>, string, string> = {
+      kind: ROW,
+      keys: () => ["1"],
+      change: (name) => () => ({ name }),
+      send: () => Effect.succeed({ refused: "unanswered", unanswered: true as const }),
+      queue: {
+        name: "rename",
+        input: Schema.String,
+        queued: () => "waits",
+        coalesced: (queued, next) => `${queued} + ${next}`,
+      },
+      beside: () => [
+        anyBeside({
+          kind: TAG,
+          keys: () => ["t"],
+          change: (name: string) => () => ({ name }),
+          confirmedBy: () => undefined,
+        }),
+      ],
+    };
+
+    yield* pool.write(rename, "first");
+    yield* pool.write(rename, "second");
+    yield* settled;
+
+    assert.equal(tags.rows()[0]?.name, "first + second");
+  }).pipe(Effect.scoped),
+);
