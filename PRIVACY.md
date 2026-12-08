@@ -342,7 +342,11 @@ what you typed, or which row it was, and, once when the app starts in the
 background (for a notification) and opens the lists it keeps on the phone,
 the protection the phone reports for that file, whether the phone was
 unlocked enough to read protected files, and whether the file opened, never
-where the file is, its name, or your account. They go through the Service,
+where the file is, its name, or your account, and, once each time it opens
+the lists it keeps on the phone, how much room they take, rounded down to a
+step (under 1 MB, then 1, 10, 25, 50, 100, 200, 400, or 800 MB or more), and
+how many kinds of list it cleared to stay within its limit, on steps (none,
+1, 2, 5, 10, or 25 or more), never what they held. They go through the Service,
 as the Mac app's do, and the app holds no PostHog key of its own.
 
 The Mac app and the web app also count each file Vespin refuses to attach

@@ -196,12 +196,18 @@ export interface LocalDatabaseConnection {
   readonly close: () => void;
 }
 
+export interface KeptStoreSize {
+  readonly fileBytes: number;
+  readonly evictedKinds: number;
+}
+
 export interface KeptCollectionsDatabase {
   readonly keep: (stored: StoredKind) => KeepCollection;
   readonly close: () => Promise<void>;
   readonly generations?: CacheGenerations | undefined;
   readonly words?: ((file: string) => Promise<KeptWordsDatabase>) | undefined;
   readonly parking?: Parking | undefined;
+  readonly size?: KeptStoreSize | undefined;
 }
 
 interface CacheGenerations {
@@ -257,6 +263,7 @@ export interface KeptCollections {
   readonly heldRows?: number | undefined;
   readonly parking?: Parking | undefined;
   readonly unparked?: Effect.Effect<void> | undefined;
+  readonly size?: KeptStoreSize | undefined;
 }
 
 export class LocalDatabaseDriver extends Context.Service<
@@ -555,6 +562,7 @@ export const keptCollectionsAt = Effect.fn("host/keptCollectionsAt")(function* (
     settled: claimsSettled(opened.generations, accountId),
     heldRows: collections.heldRows,
     parking: parkingOver([Promise.resolve(opened.parking), wordsParked ?? NOT_PARKED]),
+    size: opened.size,
   };
 });
 

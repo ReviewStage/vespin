@@ -6,6 +6,7 @@ import {
 } from "@tanstack/db-sqlite-persistence-core";
 import { Option, Schema } from "effect";
 import type { KeptSqliteStore, SqlitePrimitives, SqliteRow } from "./kept-sqlite.js";
+import type { KeptStoreSize } from "./local-database.js";
 import type { SpawnAskedProcess } from "./process-asking.js";
 
 export const KEPT_STORE_CALL = {
@@ -48,6 +49,7 @@ export type KeptStoreArgument = Parameters<AdapterMethods[AdapterCall]>[number];
 export type KeptStoreValue =
   | Awaited<ReturnType<AdapterMethods[AdapterCall]>>
   | readonly SqliteRow[]
+  | KeptStoreSize
   | undefined;
 
 const ADAPTER_CALLS = Object.values(KEPT_STORE_CALL).filter(
@@ -124,6 +126,10 @@ interface Pending {
 }
 
 const decodeAnswer = Schema.decodeUnknownOption(keptStoreAnswerSchema);
+
+const decodeSize = Schema.decodeUnknownOption(
+  Schema.Struct({ fileBytes: Schema.Number, evictedKinds: Schema.Number }),
+);
 
 function transported(options: LoadSubsetOptions): LoadSubsetOptions {
   // SAFETY: a transported subset is the same request with its signal and subscription left behind and its expressions plain, which the store's adapter reads by their `type`, as a coordinator's leader does.
@@ -243,8 +249,9 @@ export function portedKeptStore(
     };
   };
 
-  const store: KeptSqliteStore = {
+  const storeSized = (size: KeptStoreSize | undefined): KeptSqliteStore => ({
     adapter,
+    size,
     words,
     opened: async (name) => {
       await sent({ id: nextId(), call: KEPT_STORE_CALL.OPENED, args: [name] });
@@ -253,10 +260,10 @@ export function portedKeptStore(
       await sent({ id: nextId(), call: KEPT_STORE_CALL.CLOSE, args: [] }).catch(() => undefined);
       child.kill();
     },
-  };
+  });
 
   return sent({ id: nextId(), call: KEPT_STORE_CALL.OPEN, args: [file, budgetBytes] }).then(
-    () => store,
+    (size) => storeSized(Option.getOrUndefined(decodeSize(size))),
     (cause: unknown) => {
       child.kill();
       throw cause;
