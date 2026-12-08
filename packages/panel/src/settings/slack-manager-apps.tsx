@@ -15,11 +15,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { askAct } from "../act.js";
 import { refusedShown } from "../failure-report.js";
-import { useOpenLink } from "../tasks/use-open-link.js";
-import { replayMaskedError } from "./marks.js";
+import { ReadFailed, replayMaskedError } from "./marks.js";
 import { SECTION as SECTION_HEAD, settingsSectionHead } from "./settings-sections.js";
-
-const SLACK_AUTHORIZE_PREFIX = "https://slack.com/";
 
 const UNTITLED_MANAGER = "Manager";
 
@@ -45,6 +42,7 @@ const WORDS = {
   CREATE_FAILED: "The app could not be created. Try again.",
   INSTALL_FAILED: "Slack could not be opened to install the app. Try again.",
   NONE: "No Managers in this workspace yet.",
+  READ_FAILED: "Your Managers' Slack apps couldn't be read.",
 } as const;
 
 type ListAnswer = SlackManagerAppListAnswer | { readonly failure: string };
@@ -78,7 +76,6 @@ function ManagerAppRow({
   manager: SlackManagerAppRow;
   onChanged: () => void;
 }): React.JSX.Element {
-  const openLink = useOpenLink();
   const [problem, setProblem] = useState<string>();
   const asked = { workspaceId, agentId: manager.agentId };
 
@@ -93,22 +90,8 @@ function ManagerAppRow({
 
   const installing = useMutation({
     mutationKey: [ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL, workspaceId, manager.agentId],
-    mutationFn: () => askAct(ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL, asked).catch(() => undefined),
-    onSuccess: (answer) => {
-      if (answer === undefined || "failure" in answer) {
-        setProblem(WORDS.INSTALL_FAILED);
-
-        return;
-      }
-
-      if (!answer.url.startsWith(SLACK_AUTHORIZE_PREFIX)) {
-        setProblem(WORDS.INSTALL_FAILED);
-
-        return;
-      }
-
-      openLink(answer.url);
-    },
+    mutationFn: () => askAct(ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL, asked),
+    onError: () => setProblem(WORDS.INSTALL_FAILED),
   });
 
   const begin = (act: { mutate: () => void }) => () => {
@@ -166,6 +149,7 @@ export function SlackManagerAppsSection({
   const read = useQuery({
     queryKey: key,
     queryFn: (): Promise<ListAnswer> => askAct(ACT_KIND.SLACK_MANAGER_APP_LIST, { workspaceId }),
+    refetchOnWindowFocus: "always",
   });
 
   const managers = managersOf(read.data);
@@ -173,6 +157,15 @@ export function SlackManagerAppsSection({
 
   return (
     <SettingsSection {...settingsSectionHead(SECTION_HEAD.MANAGERS_IN_SLACK)}>
+      {read.isError || (read.data !== undefined && managers === undefined) ? (
+        <ReadFailed
+          line={WORDS.READ_FAILED}
+          surface={FAILURE_SURFACE.WORKSPACE_SLACK_MANAGER_APP}
+          about={{ workspaceId }}
+          error={read.error}
+          onRetry={() => void read.refetch()}
+        />
+      ) : null}
       {managers?.length === 0 ? <SettingsRow label={WORDS.NONE}>{() => null}</SettingsRow> : null}
       {(managers ?? []).map((manager) => (
         <ManagerAppRow

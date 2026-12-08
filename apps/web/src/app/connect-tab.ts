@@ -1,5 +1,6 @@
 import { isWebAddress } from "@repo/host/acts";
 import {
+  ACCOUNT_ASK_ACT_KIND,
   type ActPortClient,
   actContract,
   INTEGRATION_ACT_KIND,
@@ -73,6 +74,7 @@ export function connectTabs(browser: ConnectBrowser): ConnectTabs {
     const integration = client[INTEGRATION_ACT_KIND.INTEGRATIONS_CONNECT];
     const github = client[WORKSPACE_ACT_KIND.WORKSPACE_GITHUB_CONNECT];
     const slack = client[WORKSPACE_ACT_KIND.WORKSPACE_SLACK_BOT_INSTALL];
+    const managerSlack = client[ACCOUNT_ASK_ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL];
     const billingSetup = client[WORKSPACE_ACT_KIND.WORKSPACE_BILLING_SETUP];
     const billingPortal = client[WORKSPACE_ACT_KIND.WORKSPACE_BILLING_PORTAL];
 
@@ -91,6 +93,9 @@ export function connectTabs(browser: ConnectBrowser): ConnectTabs {
         press(() => github(...args)),
       [WORKSPACE_ACT_KIND.WORKSPACE_SLACK_BOT_INSTALL]: (...args: Parameters<typeof slack>) =>
         press(() => slack(...args)),
+      [ACCOUNT_ASK_ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL]: (
+        ...args: Parameters<typeof managerSlack>
+      ) => press(() => managerSlack(...args)),
       [WORKSPACE_ACT_KIND.WORKSPACE_BILLING_SETUP]: (...args: Parameters<typeof billingSetup>) =>
         press(() => billingSetup(...args)),
       [WORKSPACE_ACT_KIND.WORKSPACE_BILLING_PORTAL]: (...args: Parameters<typeof billingPortal>) =>

@@ -8,6 +8,10 @@ import { linkSlackInstallation } from "@repo/database/models/slack-installation-
 import { slackManagerAppOfAgent } from "@repo/database/models/slack-manager-app-store";
 import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
 import { getTestDB, openAccount, openManagerAgent, openWorkspace } from "@repo/database/testing";
+import {
+  SLACK_MANAGER_APP_ROW_STATE,
+  type SlackManagerAppRow,
+} from "@repo/features/slack-manager-app-wire";
 import { EXPERIMENT } from "@repo/settings";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { Clock, Effect, Layer, Option, Redacted, Result } from "effect";
@@ -190,12 +194,12 @@ it.layer(getTestDB())("creating a Manager's Slack app", (it) => {
 
         assert.deepEqual(
           [before, after].map(({ managers }) =>
-            managers.map(({ agentId, state }: { agentId: string; state: string }) => [
-              agentId,
-              state,
-            ]),
+            managers.map(({ agentId, state }: SlackManagerAppRow) => [agentId, state]),
           ),
-          [[[manager.agentId, "none"]], [[manager.agentId, "created"]]],
+          [
+            [[manager.agentId, SLACK_MANAGER_APP_ROW_STATE.NONE]],
+            [[manager.agentId, SLACK_MANAGER_APP_ROW_STATE.CREATED]],
+          ],
         );
 
         assert.deepEqual(

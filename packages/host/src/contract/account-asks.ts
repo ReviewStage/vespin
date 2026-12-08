@@ -248,10 +248,12 @@ export const ACCOUNT_ASK_ACTS = declaredActs({
   SLACK_MANAGER_APP_INSTALL_URL: hostAct({
     input: slackManagerAppParamsSchema,
     output: slackManagerAppInstallUrlAnswerViewSchema,
-    refusal: "Could not start installing this Manager's Slack app on this system.",
+    portOutput: EffectSchema.Void,
+    refusal: "Could not open Slack to install this Manager's app on this system.",
     panelOnly: true,
     door: ACT.REMOTE_WORK,
     unanswered: UNANSWERED,
+    byHand: true,
   }),
   ALLOWED_COMMANDS_WRITE: hostAct({
     input: allowedCommandWriteParamsSchema,
