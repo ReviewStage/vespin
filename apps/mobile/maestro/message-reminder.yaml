@@ -1,6 +1,7 @@
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
+  SIDE_RAIL: ${SIDE_RAIL || 'false'}
 ---
 - launchApp:
     clearState: true
@@ -88,10 +89,24 @@ env:
       fixture: inbox
       agent: 81e2a425-6d3f-4a07-92df-9eafb0c1d2e8
       dueReminder: "true"
-- extendedWaitUntil:
-    visible: "Inbox, \\d+ waiting"
-    timeout: 30000
-- tapOn: "Inbox, \\d+ waiting"
+- runFlow:
+    when:
+      true: ${SIDE_RAIL != 'true'}
+    commands:
+      - extendedWaitUntil:
+          visible: "Inbox, \\d+ waiting"
+          timeout: 30000
+      - tapOn: "Inbox, \\d+ waiting"
+- runFlow:
+    when:
+      true: ${SIDE_RAIL == 'true'}
+    commands:
+      - extendedWaitUntil:
+          visible: "Messages"
+          timeout: 30000
+      - tapOn:
+          text: "Inbox.*"
+          rightOf: "Messages"
 - extendedWaitUntil:
     visible: "Needs you.*[1-9][0-9]*"
     timeout: 30000
