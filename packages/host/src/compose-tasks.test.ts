@@ -1502,8 +1502,12 @@ it.effect.each(
       yield* after.quit;
 
       const again = yield* coldLaunch(directory, service, syncs);
-      yield* again.settled;
+      const unanswered = yield* Deferred.make<void>();
+      service.taskRowsAnswered.set(BILLING, Deferred.await(unanswered));
+      yield* again.call("TASKS_LOAD", { taskId: held });
       assert.deepEqual(again.names(), ["Teammate invitations"], "nothing of it is kept");
+      yield* Deferred.succeed(unanswered, undefined);
+      yield* again.settled;
       yield* again.quit;
     }).pipe(Effect.provide(platform)),
 );

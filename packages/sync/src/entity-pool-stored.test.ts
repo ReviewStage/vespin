@@ -691,3 +691,49 @@ it.effect(
       assert.deepEqual(restored, ["Ada"]);
     }),
 );
+
+it.effect(
+  "a read restoring behind a first window stands with the window's held rows, and holds the rest in saved order once restored",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "account.sqlite");
+
+      yield* launch(file, (pool) =>
+        Effect.gen(function* () {
+          const owner = yield* standing(pool, { owns: true, restores: true, kept: KEPT });
+          yield* owner.rows.answer([ADA, BO, CY], { cursor: { at: "7" } });
+        }),
+      );
+
+      const restoring = (pool: EntityPool) =>
+        Effect.gen(function* () {
+          const collection = yield* pool.collection(STORED);
+
+          const newest = () =>
+            createLiveQueryCollection({
+              query: (q) =>
+                q
+                  .from({ row: collection })
+                  .orderBy(({ row }) => row.name, { direction: "desc", stringSort: "lexical" })
+                  .limit(1),
+              startSync: true,
+            });
+
+          return yield* standing(pool, { owns: true, restores: { first: newest }, kept: KEPT });
+        });
+
+      const names = (rows: HeldRows<Row, FieldChange<Row>>) => rows.rows().map((row) => row.name);
+
+      const seen = yield* launch(file, (pool) =>
+        Effect.gen(function* () {
+          const owner = yield* restoring(pool);
+          const atStand = names(owner.rows);
+          yield* owner.rows.restored;
+
+          return { atStand, restored: names(owner.rows) };
+        }),
+      );
+
+      assert.deepEqual(seen, { atStand: ["Cy"], restored: ["Ada", "Bo", "Cy"] });
+    }),
+);
