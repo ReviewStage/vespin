@@ -547,6 +547,7 @@ export function turnsPool(
 
           const marks = decodeMarks(rows.stored);
           const kept = Option.getOrElse(marks, () => NO_MARKS);
+
           const stray = strayHeads(
             yield* keptHeadIds(yield* pool.collection(TRANSCRIPT_HEAD)),
             kept,
