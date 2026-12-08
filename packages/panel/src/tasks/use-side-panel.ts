@@ -1,7 +1,6 @@
 import { type PagePlace, pagePlaceId, pagePlaceSchema } from "@repo/features/page-wire";
 import type { CodeRef } from "@repo/features/task-wire";
 import { CommentsIcon, DocumentIcon } from "@repo/ui";
-import { afterPaint } from "@repo/ui/after-paint";
 import {
   type AgentStripTab,
   type ChangesStripTab,
@@ -34,7 +33,6 @@ import {
 import { absurd, Option, Predicate, Schema, SchemaTransformation } from "effect";
 import { InboxIcon } from "lucide-react";
 import {
-  startTransition,
   useCallback,
   useContext,
   useEffect,
@@ -397,6 +395,7 @@ interface PanelStand {
   readonly stop: string | undefined;
   readonly keptOn: string | undefined;
   readonly settling: boolean;
+  readonly width: number;
 }
 
 interface HeldState extends Omit<SidePanelState, "tabs" | "tab" | "tasks" | "pins"> {
@@ -598,10 +597,10 @@ function withPanelKept(held: HeldState, taskId: string): HeldState {
   });
 }
 
-function withPanelOf(held: HeldState, taskId: string | undefined): HeldState {
+function withPanelOf(held: HeldState, taskId: string | undefined, drawn: number): HeldState {
   const panel = taskTabs(held, taskId).panel;
   const open = panel?.open ?? false;
-  const width = panel?.width ?? held.width;
+  const width = panel?.width ?? drawn;
 
   return held.open === open && held.width === width ? held : { ...held, open, width };
 }
@@ -1793,21 +1792,24 @@ export function useSidePanel(
   const restoresAt = (was: HeldState, at: PanelStand) => !at.settling && standsOn(was) !== at.stop;
 
   const restoredAt = (was: HeldState, at: PanelStand) => ({
-    ...withPanelOf(was, at.keptOn),
+    ...withPanelOf(was, at.keptOn, at.width),
     standing: { stop: at.stop },
   });
 
-  const restores = (was: HeldState) => restoresAt(was, { stop, keptOn, settling });
-  const here = useRef<PanelStand>({ stop, keptOn, settling });
-
-  useLayoutEffect(() => {
-    here.current = { stop, keptOn, settling };
-  }, [stop, keptOn, settling]);
+  const here = useRef<PanelStand>({ stop, keptOn, settling, width: holding.width });
+  const drawnWidth = here.current.width;
 
   const state = useMemo(
-    () => (restores(holding) ? withPanelOf(holding, keptOn) : holding),
-    [holding, keptOn, stop, carrying, carriedHere, passing, mountStop],
+    () =>
+      restoresAt(holding, { stop, keptOn, settling, width: drawnWidth })
+        ? withPanelOf(holding, keptOn, drawnWidth)
+        : holding,
+    [holding, keptOn, stop, settling, drawnWidth, mountStop],
   );
+
+  useLayoutEffect(() => {
+    here.current = { stop, keptOn, settling, width: state.width };
+  }, [stop, keptOn, settling, state.width]);
 
   const filesHere = useMemo(
     () =>
@@ -1844,31 +1846,6 @@ export function useSidePanel(
     if (stage === undefined) setKept(stood);
     else setMoved((was) => stood(was ?? stage));
   };
-
-  const restoring = restores(holding);
-
-  useEffect(() => {
-    if (!restoring) return undefined;
-
-    const at = { stop, keptOn, settling: false };
-    const from = holding.standing;
-
-    const restored = (was: HeldState) =>
-      was.standing === from && restoresAt(was, at) ? restoredAt(was, at) : was;
-
-    const restore = () => {
-      if (stage === undefined) setKept(restored);
-      else setMoved((was) => restored(was ?? stage));
-    };
-
-    const pending = afterPaint(() => startTransition(restore));
-
-    return () => {
-      pending();
-
-      if (here.current.stop !== at.stop) restore();
-    };
-  }, [restoring, stage, keptOn, stop, holding.standing]);
 
   const shells = useOwnedShells(useContext(TerminalsContext).held, useWindowAccount());
 
@@ -1960,7 +1937,7 @@ export function useSidePanel(
     update((held) => withPanelKept(held, keptOn));
   }, [keptOn, elsewhere, state, update]);
 
-  if (standsOn(holding) !== stop && !restores(holding)) {
+  if (standsOn(holding) !== stop && settling) {
     if (carrying) {
       setCarrying(false);
       settle((held) => (place === undefined ? held : withShownCarried(held, place)));
@@ -1969,7 +1946,7 @@ export function useSidePanel(
       settle((held) => held);
     } else if (passing?.from === stop) {
       setAsked(undefined);
-      settle((held) => withPanelOf(held, keptOn));
+      settle((held) => withPanelOf(held, keptOn, drawnWidth));
     } else settle((held) => held);
   }
 
