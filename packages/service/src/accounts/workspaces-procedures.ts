@@ -1,8 +1,9 @@
+import { runningAgentsOnDevices } from "@repo/database/models/agent-store";
 import { workspaceMachinesOf } from "@repo/database/models/device-store";
 import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
 import type { WorkspaceSeams } from "@repo/database/models/workspace-seams";
 import { ensurePersonalWorkspace, listWorkspaces } from "@repo/database/models/workspace-store";
-import { WORKSPACE_MEMBERS_QUERY } from "@repo/features/workspace-wire";
+import { WORKSPACE_MACHINES_BOUNDS, WORKSPACE_MEMBERS_QUERY } from "@repo/features/workspace-wire";
 import { isExperiment, isWorkspaceExperiment } from "@repo/settings";
 import { Clock, Duration, Effect } from "effect";
 import { ONLINE_WITHIN } from "../agents/machine-routing.js";
@@ -62,7 +63,21 @@ export function workspacesProcedures(seams: WorkspacesProcedureSeams) {
         workspaceMachinesOf(context.userId, workspace.id, listenedSince, input.userId),
       );
 
-      return { machines };
+      const running = yield* hostedStoreOrUnavailable(
+        runningAgentsOnDevices(
+          context.userId,
+          workspace.id,
+          machines.map((machine) => machine.id),
+          WORKSPACE_MACHINES_BOUNDS.MAX_RUNNING_AGENTS,
+        ),
+      );
+
+      return {
+        machines: machines.map((machine) => ({
+          ...machine,
+          running: running.get(machine.id) ?? [],
+        })),
+      };
     }),
     removeMember: account.removeMember.effect(function* ({ context, input }) {
       return yield* workspaceMemberRemove(context.userId, input.workspaceId, input.userId);

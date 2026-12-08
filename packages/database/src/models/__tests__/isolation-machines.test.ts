@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { describe, it } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import {
   DEVICE_AGENT_LINE_KIND,
@@ -48,10 +48,11 @@ import {
   joinWorkspace,
   openAccounts,
   openAgentOnOwnTask,
+  openRunningTurn,
   openWorkspace,
   startTask,
 } from "../../testing/index.js";
-import { createAgent } from "../agent-store.js";
+import { createAgent, runningAgentsOnDevices } from "../agent-store.js";
 import {
   answerDeviceAgentRequest,
   claimDeviceAgentLine,
@@ -147,6 +148,54 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
             [],
             "a workspace the member is not in",
           );
+        }),
+    );
+
+    it.effect(
+      "a machine's running agents are the reader's workspace's alone, with a turn open",
+      () =>
+        Effect.gen(function* () {
+          const { owner, other } = yield* openAccounts;
+          const shared = yield* openWorkspace(owner);
+          yield* joinWorkspace(shared, other);
+          const theirsAlone = yield* openWorkspace(other);
+          const studio = randomUUID();
+          yield* registerDevice(other, { id: studio, name: "Studio", ...DEVICE_LAYOUT });
+          const db = yield* Database;
+
+          const onStudio = (organizationId: string, turnOpen: boolean) =>
+            Effect.gen(function* () {
+              const id = yield* openAgentOnOwnTask(other, organizationId);
+
+              const [row] = yield* db
+                .update(agentTable)
+                .set({ machine: AGENT_MACHINE.DEVICE, deviceId: studio, title: "Fix the login" })
+                .where(eq(agentTable.id, id))
+                .returning({ conversationId: agentTable.conversationId });
+
+              if (row === undefined) return yield* Effect.die("the agent was not moved");
+
+              if (turnOpen) yield* openRunningTurn({ userId: other, ...row }, []);
+
+              return id;
+            });
+
+          const working = yield* onStudio(shared, true);
+          yield* onStudio(shared, false);
+          yield* onStudio(theirsAlone, true);
+          const running = { id: working, name: "Fix the login", taskId: expect.any(String) };
+          const limit = 10;
+
+          expect(
+            Object.fromEntries(yield* runningAgentsOnDevices(owner, shared, [studio], limit)),
+          ).toEqual({ [studio]: [running] });
+          expect(
+            Object.fromEntries(yield* runningAgentsOnDevices(other, shared, [studio], limit)),
+          ).toEqual({ [studio]: [running] });
+          expect(
+            (yield* runningAgentsOnDevices(owner, theirsAlone, [studio], limit)).size,
+            "a workspace the reader is not in",
+          ).toBe(0);
         }),
     );
 

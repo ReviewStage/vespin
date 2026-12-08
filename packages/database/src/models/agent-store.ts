@@ -2124,6 +2124,81 @@ const findVisibleAgent = SqlSchema.findOneOption({
     ),
 });
 
+const findRunningOnDevices = SqlSchema.findAll({
+  Request: Schema.Struct({
+    readerId: Schema.String,
+    organizationId: Schema.String,
+    deviceIds: Schema.Array(Schema.String),
+    limit: Schema.Number,
+  }),
+  Result: Schema.Struct({
+    deviceId: Schema.String,
+    id: Schema.String,
+    name: Schema.String,
+    taskId: Schema.NullOr(Schema.String),
+  }),
+  execute: ({ readerId, organizationId, deviceIds, limit }) =>
+    Database.use((db) =>
+      db
+        .select({
+          deviceId: sql<string>`${agentTable.deviceId}`,
+          id: agentTable.id,
+          name: AGENT_SHOWN_NAME,
+          taskId: agentTable.taskId,
+        })
+        .from(agentTable)
+        .where(
+          and(
+            inArray(agentTable.deviceId, [...deviceIds]),
+            eq(agentTable.organizationId, organizationId),
+            isNull(agentTable.archivedAt),
+            agentVisibleTo(readerId),
+            exists(
+              db
+                .select({ one: sql`1` })
+                .from(turns)
+                .where(
+                  and(
+                    eq(turns.conversationId, agentTable.conversationId),
+                    inArray(turns.status, [...TURN_OPEN]),
+                  ),
+                ),
+            ),
+          ),
+        )
+        .orderBy(asc(agentTable.createdAt), asc(agentTable.id))
+        .limit(limit),
+    ),
+});
+
+export interface RunningAgent {
+  readonly id: string;
+  readonly name: string;
+  readonly taskId: string | null;
+}
+
+export function runningAgentsOnDevices(
+  readerId: string,
+  organizationId: string,
+  deviceIds: readonly string[],
+  limit: number,
+): AgentStoreEffect<ReadonlyMap<string, readonly RunningAgent[]>> {
+  if (deviceIds.length === 0) return Effect.succeed(new Map());
+
+  return Effect.map(
+    findRunningOnDevices({ readerId, organizationId, deviceIds, limit }),
+    (rows) => {
+      const byDevice = new Map<string, RunningAgent[]>();
+
+      for (const { deviceId, ...agent } of rows) {
+        byDevice.set(deviceId, [...(byDevice.get(deviceId) ?? []), agent]);
+      }
+
+      return byDevice;
+    },
+  );
+}
+
 const findAgentStarter = SqlSchema.findOneOption({
   Request: Schema.String,
   Result: Schema.Struct({ userId: Schema.String }),

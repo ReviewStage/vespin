@@ -1,4 +1,5 @@
 import { listAgentFollowers } from "@repo/database/models/agent-follower-store";
+import { MACHINE_LISTENER_FRESH_MS } from "@repo/database/models/device-store";
 import {
   type CommandMachine,
   commandMachinesOf,
@@ -23,7 +24,7 @@ import { MACHINE_REFUSAL_NEXT } from "@repo/features/machine-refusal-words";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { Clock, Duration, Effect, Option } from "effect";
 
-export const ONLINE_WITHIN = Duration.seconds(45);
+export const ONLINE_WITHIN = Duration.millis(MACHINE_LISTENER_FRESH_MS);
 
 export const MACHINE_ROUTE = {
   MACHINE: "machine",
