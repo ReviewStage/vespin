@@ -47,8 +47,6 @@ export interface IdleTabsInput<Column extends StripTab, Panel extends StripTab> 
   readonly taskId: string | undefined;
   readonly column: IdleStrip<Column> | undefined;
   readonly panel: IdleStrip<Panel> | undefined;
-  readonly awake: readonly string[];
-  readonly onWake: (agents: readonly string[]) => void;
 }
 
 function useWokenAt(due: number): number | undefined {
@@ -138,7 +136,7 @@ export function useIdleTabs<Column extends StripTab, Panel extends StripTab>(
   const woken = useWokenAt(Math.min(nextDueOf(input.column), nextDueOf(input.panel)));
   const latest = useRef(input);
   latest.current = input;
-  const { taskId, column, panel, awake, onWake } = input;
+  const { taskId, column, panel } = input;
   const columnShown = column?.shown;
   const panelShown = panel?.shown;
   const columnTabs = column?.tabs;
@@ -169,7 +167,4 @@ export function useIdleTabs<Column extends StripTab, Panel extends StripTab>(
     tidy(columnRead ? latest.current.column : undefined, now);
     tidy(panelRead ? latest.current.panel : undefined, now);
   }, [woken, taskId, columnRead, panelRead]);
-  useEffect(() => {
-    if (awake.length > 0) onWake(awake);
-  }, [awake, onWake]);
 }

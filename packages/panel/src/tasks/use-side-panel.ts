@@ -300,10 +300,6 @@ interface AgentPin {
 
 export type SidebarPin = PinnedTab | AgentPin;
 
-interface PinNames {
-  readonly pullRequests: ByPullRequest<string>;
-}
-
 const taskTabsSchema = Schema.Struct({
   opened: Schema.Array(sidePanelTabSchema),
   closed: Schema.Array(sidePanelTabSchema),
@@ -458,7 +454,6 @@ export interface SidePanelControl {
   onReopen: (tab: SidePanelTab, at: number, file: OpenFile | undefined) => void;
   onPin: (holder: PinHolder, tab: PinnableTab, label: string) => void;
   onUnpin: (holder: PinHolder, tab: PinnableTab) => void;
-  onRenamePins: (taskId: string, names: PinNames) => void;
   onPlacePins: (places: ReadonlyMap<number, string | undefined>) => void;
   onOpenFile: (ref: CodeRef, commit?: string, reads?: FileReads) => void;
   onBrowseFile: (from: string | undefined, path: string, newTab: boolean) => void;
@@ -647,25 +642,6 @@ function withPinsPlaced(
 
     return position === undefined ? unplaced : { ...pin, position };
   });
-
-  return pins.every((pin, at) => pin === held.pins[at]) ? held : { ...held, pins };
-}
-
-function pullRequestPinLabel(tab: PinnableTab, names: PinNames): string | undefined {
-  if (Predicate.isString(tab) || tab.kind !== STRIP_TAB_KIND.CHANGES) return undefined;
-
-  return ofPullRequest(names.pullRequests, tab.changes);
-}
-
-function withPinsRenamed(held: HeldState, taskId: string, names: PinNames): HeldState {
-  const renamed = (pin: PinnedTab) => {
-    const label =
-      "task" in pin && pin.task === taskId ? pullRequestPinLabel(pin.tab, names) : undefined;
-
-    return label === undefined || label === pin.label ? pin : { ...pin, label };
-  };
-
-  const pins = held.pins.map(renamed);
 
   return pins.every((pin, at) => pin === held.pins[at]) ? held : { ...held, pins };
 }
@@ -2225,11 +2201,6 @@ export function useSidePanel(
     [update],
   );
 
-  const onRenamePins = useCallback(
-    (on: string, names: PinNames) => update((held) => withPinsRenamed(held, on, names)),
-    [update],
-  );
-
   const onPlacePins = useCallback(
     (places: ReadonlyMap<number, string | undefined>) =>
       update((held) => withPinsPlaced(held, places)),
@@ -2292,7 +2263,6 @@ export function useSidePanel(
     onReopen,
     onPin,
     onUnpin,
-    onRenamePins,
     onPlacePins,
     onOpenFile,
     onOpen,

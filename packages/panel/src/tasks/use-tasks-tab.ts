@@ -8,7 +8,6 @@ import {
   LINK_DESTINATION,
   type LinkDestination,
   type NumberedAddress,
-  pullRequestAddressOf,
   type ReadLink,
   taskLinkStep,
   taskNumberOf,
@@ -43,7 +42,6 @@ import {
   changesTab,
   draftTab,
   pageTab,
-  pullRequestLabelOf,
   STRIP_TAB_KIND,
   type StripTab,
   sameTab,
@@ -111,7 +109,6 @@ import {
 import { inboxItemHomeQueryOptions, taskByNumberQueryOptions } from "./agent-reads.js";
 import { type AgentThreadViews, useAgentThreadViews } from "./agent-thread-views.js";
 import { AUTOMATIONS_PAGE, type AutomationsPlace } from "./automations-place.js";
-import { type ByPullRequest, NO_PULL_REQUESTS_KEPT, withPullRequest } from "./by-pull-request.js";
 import {
   CLOSED_TAB_STRIP,
   type ClosedTab,
@@ -174,7 +171,6 @@ import {
   useSidePanel,
 } from "./use-side-panel.js";
 import { useTaskDocument, useTaskOpenSpan } from "./use-task-document.js";
-import { useTaskPullRequests } from "./use-task-work.js";
 import { useEndTerminalTab, useHeldTerminalTabs } from "./use-terminal-session.js";
 import { useWarmAgent, warmableAgent } from "./use-warm-agent.js";
 import { listedAgentIn } from "./use-workspace-agents.js";
@@ -761,12 +757,25 @@ export function useTasksTab(input: {
     keywords: dictationWords,
   });
 
+  const workingAgents = agents.workingIds ?? NO_IDS;
+
+  const waitingAgents = useMemo(
+    () => inboxWaiting.flatMap((task) => task.items.map((item) => item.agentId)),
+    [inboxWaiting],
+  );
+
+  const awakeAgents = useMemo(
+    () => [...new Set([...workingAgents, ...waitingAgents])],
+    [workingAgents, waitingAgents],
+  );
+
   const mainTabs = useMainTabs(
     fixture === undefined ? undefined : { tab: tasksFixture?.fixtureColumnTab(input.run) },
     viewed.activeTaskId,
     agents.agentIds,
     agents.archivedIds,
     agents.draft?.id,
+    awakeAgents,
   );
 
   mainRef.current = mainTabs;
@@ -955,26 +964,6 @@ export function useTasksTab(input: {
       showAgentsColumn(mainTabs, agents, mainTabs.onChoose);
     }
   }, [besideAsked, drawnTaskId, input.room, mainTabs, agents]);
-
-  const activePullRequests = useTaskPullRequests(viewed.activeTaskId ?? "");
-
-  const pinLabels = useMemo(
-    () => ({
-      pullRequests: activePullRequests.reduce<ByPullRequest<string>>((named, line) => {
-        const address = line.url === undefined ? undefined : pullRequestAddressOf(line.url);
-
-        return address === undefined
-          ? named
-          : withPullRequest(named, address, pullRequestLabelOf(line));
-      }, NO_PULL_REQUESTS_KEPT),
-    }),
-    [activePullRequests],
-  );
-
-  const { onRenamePins } = sidePanel;
-  useEffect(() => {
-    if (viewed.activeTaskId !== undefined) onRenamePins(viewed.activeTaskId, pinLabels);
-  }, [viewed.activeTaskId, pinLabels, onRenamePins]);
 
   const markTaskNow = useRef<(taskId: string, mark: TaskMark) => Promise<boolean>>(() =>
     Promise.resolve(false),
@@ -2569,18 +2558,6 @@ export function useTasksTab(input: {
 
   const reopenable = withUndrawnPassed(closedTabs, viewed.activeTaskId, drawsAgain, drawsOnAnyTask);
 
-  const workingAgents = agents.workingIds ?? NO_IDS;
-
-  const waitingAgents = useMemo(
-    () => inboxWaiting.flatMap((task) => task.items.map((item) => item.agentId)),
-    [inboxWaiting],
-  );
-
-  const awakeAgents = useMemo(
-    () => [...new Set([...workingAgents, ...waitingAgents])],
-    [workingAgents, waitingAgents],
-  );
-
   const taskOnScreen = stateShown && page === TASKS_PAGE.TASK && !overPlan && !historyRoute.open;
   useTaskOpenSpan(openedTaskId, taskOnScreen, openTaskDocument);
 
@@ -2628,8 +2605,6 @@ export function useTasksTab(input: {
             onIdle: closeSidePanelTab,
             keeps: (tab) => !stripTabClosesIdle(tab) || pinnedHere(tab),
           },
-    awake: awakeAgents,
-    onWake: mainTabs.onWake,
   });
 
   const reopenHere = (closed: ClosedTab) => {

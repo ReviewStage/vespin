@@ -425,7 +425,6 @@ export function tasksControl(overrides: TasksControlOverrides = {}): ListingTask
       viewedAt: [],
       onViewedAt: ignore,
       onDoze: ignore,
-      onWake: ignore,
     },
     sidePanel: {
       open: false,
@@ -469,7 +468,6 @@ export function tasksControl(overrides: TasksControlOverrides = {}): ListingTask
       onReopen: ignore,
       onPin: ignore,
       onUnpin: ignore,
-      onRenamePins: ignore,
       onPlacePins: ignore,
       onOpen: ignore,
       agent: undefined,
