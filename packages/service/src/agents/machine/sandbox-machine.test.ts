@@ -1,5 +1,14 @@
 import { execFile } from "node:child_process";
-import { chmod, mkdir, readdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  readdir,
+  readFile,
+  realpath,
+  stat,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { it } from "@effect/vitest";
@@ -23,6 +32,8 @@ const CREDENTIAL_FOLDER = ".config/vespin";
 const TOKEN_NAME = "github-token";
 
 const TOKENS = ["token-first", "token-second"];
+
+const HOME_FOLDER_FILES = [TOKEN_NAME, "github.gitconfig"];
 
 const WAIT_TICKS = 300;
 
@@ -74,8 +85,16 @@ const MV_SHIM = [
   'PATH="$REAL_PATH" exec mv "$@"',
 ].join("\n");
 
+const CHMOD_SHIM = [
+  "#!/bin/sh",
+  'for last in "$@"; do :; done',
+  'case "$last" in */.vespin-home.*) [ -e "$SYNC/kill" ] && mkdir "$SYNC/killed" 2>/dev/null && kill -9 "$PPID" && exit 0 ;; esac',
+  'PATH="$REAL_PATH" exec chmod "$@"',
+].join("\n");
+
 const SHIMS = {
   sudo: SUDO_SHIM,
+  chmod: CHMOD_SHIM,
   rm: RM_SHIM,
   install: INSTALL_SHIM,
   realpath: REALPATH_SHIM,
@@ -144,34 +163,38 @@ const credentialOf = (token: string) =>
     access: { kind: GITHUB_ACCESS.APP },
   });
 
+const homeWriting = (t: Parameters<typeof temporaryDirectory>[0]) =>
+  Effect.gen(function* () {
+    const root = yield* Effect.promise(async () => realpath(await temporaryDirectory(t, "home-")));
+
+    const home = join(root, "home", "agent");
+    yield* Effect.promise(() => mkdir(home, { recursive: true }));
+    const bin = yield* Effect.promise(() => shimmed(root));
+    const { api, standing } = homeSandbox(root, bin, home);
+    const lifecycle = sandboxLifecycle(api, yield* Effect.context<DatabaseServices>());
+
+    const place = {
+      machine: AGENT_MACHINE.VERCEL,
+      session: "session-home",
+      name: nameOf(standing.name),
+      running: runningOf(standing.running),
+    };
+
+    return {
+      root,
+      folder: join(home, CREDENTIAL_FOLDER),
+      write: (token: string) =>
+        Effect.result(lifecycle.writeGitHubCredential(place, credentialOf(token))),
+    };
+  });
+
 it.effect(
   "a home file renewed while another renewal removes it still lands whole and private",
   (t) =>
     Effect.gen(function* () {
-      const root = yield* Effect.promise(async () =>
-        realpath(await temporaryDirectory(t, "home-")),
-      );
+      const { folder, write } = yield* homeWriting(t);
 
-      const home = join(root, "home", "agent");
-      const folder = join(home, CREDENTIAL_FOLDER);
-      yield* Effect.promise(() => mkdir(home, { recursive: true }));
-      const bin = yield* Effect.promise(() => shimmed(root));
-      const { api, standing } = homeSandbox(root, bin, home);
-      const lifecycle = sandboxLifecycle(api, yield* Effect.context<DatabaseServices>());
-
-      const place = {
-        machine: AGENT_MACHINE.VERCEL,
-        session: "session-home",
-        name: nameOf(standing.name),
-        running: runningOf(standing.running),
-      };
-
-      const written = yield* Effect.all(
-        TOKENS.map((token) =>
-          Effect.result(lifecycle.writeGitHubCredential(place, credentialOf(token))),
-        ),
-        { concurrency: "unbounded" },
-      );
+      const written = yield* Effect.all(TOKENS.map(write), { concurrency: "unbounded" });
 
       const landed = yield* Effect.promise(() => readFile(join(folder, TOKEN_NAME), "utf8"));
       const mode = yield* Effect.promise(() => stat(join(folder, TOKEN_NAME)));
@@ -180,6 +203,44 @@ it.effect(
       expect(written.filter(Result.isFailure)).toEqual([]);
       expect(TOKENS).toContain(landed);
       expect(mode.mode & 0o777).toBe(0o600);
-      expect(left.toSorted()).toEqual([TOKEN_NAME, "github.gitconfig"]);
+      expect(left.toSorted()).toEqual(HOME_FOLDER_FILES);
     }).pipe(Effect.provide(getTestDB())),
+);
+
+it.effect("a home file write killed midway leaves no copy of it once the next write lands", (t) =>
+  Effect.gen(function* () {
+    const { root, folder, write } = yield* homeWriting(t);
+    yield* Effect.promise(() => writeFile(join(root, "sync", "kill"), ""));
+
+    const [token = "", next = ""] = TOKENS;
+    const killed = yield* write(token);
+    const written = yield* write(next);
+
+    const landed = yield* Effect.promise(() => readFile(join(folder, TOKEN_NAME), "utf8"));
+    const left = yield* Effect.promise(() => readdir(folder));
+
+    expect(Result.isFailure(killed)).toBe(true);
+    expect(Result.isSuccess(written)).toBe(true);
+    expect(landed).toBe(next);
+    expect(left.toSorted()).toEqual(HOME_FOLDER_FILES);
+  }).pipe(Effect.provide(getTestDB())),
+);
+
+it.effect("a home file write clears the staging an earlier killed write left behind", (t) =>
+  Effect.gen(function* () {
+    const { root, write } = yield* homeWriting(t);
+    const [token = "", next = ""] = TOKENS;
+    const stale = join(root, "tmp", "vespin-home-stale");
+    yield* Effect.promise(async () => {
+      await mkdir(stale, { recursive: true });
+      await writeFile(join(stale, "0"), token);
+      await utimes(stale, 0, 0);
+    });
+
+    const written = yield* write(next);
+    const left = yield* Effect.promise(() => readdir(join(root, "tmp")));
+
+    expect(Result.isSuccess(written)).toBe(true);
+    expect(left).toEqual([]);
+  }).pipe(Effect.provide(getTestDB())),
 );
