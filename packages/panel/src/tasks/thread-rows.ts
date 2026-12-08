@@ -1,10 +1,11 @@
 import type { ManagerChatSending } from "@repo/features/agent-view";
 import { agentAttachmentTypeOf } from "@repo/features/agent-wire";
 import { chatMessageOfRow } from "@repo/features/messages-live";
+import type { OlderAskNamed } from "@repo/features/older-reads";
 import { SURFACE_FAMILY, SURFACE_PLACEHOLDER, type SurfaceKind } from "@repo/features/surface-open";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppManagerChat } from "@repo/host/app-state";
+import type { AppManagerChat, AppManagerChatThread } from "@repo/host/app-state";
 import {
   POOL_KIND,
   type PoolKindIndex,
@@ -28,20 +29,25 @@ const BASE64_MARK = ";base64,";
 
 const SELECT_MESSAGES_ON = selectExperiment(SYNC_FAMILY.MESSAGES.switch);
 
-export interface ThreadOlder {
-  readonly mutate: (asked: { readonly agentId: string; readonly before: number }) => void;
+export interface ThreadOlder<Ask extends OlderAsk> {
+  readonly mutate: (asked: Ask) => void;
   readonly isPending: boolean;
   readonly isError: boolean;
-  readonly variables: { readonly agentId: string; readonly before: number } | undefined;
+  readonly variables: Ask | undefined;
   readonly data: { readonly landed: boolean } | { readonly failure: unknown } | undefined;
 }
 
-export interface ThreadRows {
+export interface ThreadRows<Ask extends OlderAsk> {
   readonly chat: AppManagerChat | undefined;
   readonly failed: boolean;
   readonly retry: () => void;
-  readonly older: ThreadOlder;
+  readonly ids: ReadonlyMap<string, string>;
+  readonly older: ThreadOlder<Ask>;
 }
+
+type OlderAsk = OlderAskNamed & { readonly before: number };
+
+const NO_IDS: ReadonlyMap<string, string> = new Map();
 
 function sentAttachments(row: PooledMessage): ManagerChatSending["attachments"] {
   const files = row.attachments.flatMap((file) => {
@@ -101,7 +107,31 @@ export function useMessagesFromDevice(): boolean {
   return useQuery({ ...appStateQuery, select: SELECT_MESSAGES_ON }).data === true;
 }
 
-export function useThreadRows(index: MessagesIndex, value: string | undefined): ThreadRows {
+function idsByChat(rows: readonly PooledMessage[]): ReadonlyMap<string, string> {
+  return new Map(
+    rows.flatMap((row) => (row.chatId === null ? [] : [[row.chatId, row.id] as const])),
+  );
+}
+
+export function threadReadOf(
+  chat: AppManagerChat | undefined,
+  root: string,
+): AppManagerChatThread | undefined {
+  if (chat === undefined) return undefined;
+  const { messages, before } = chat;
+  const held = messages.find((message) => message.id === root);
+
+  return {
+    messages: messages.filter((message) => message.id !== root),
+    ...(before === undefined ? undefined : { before }),
+    ...(held === undefined ? undefined : { root: held }),
+  };
+}
+
+export function useThreadRows<Ask extends OlderAsk>(
+  index: MessagesIndex,
+  value: string | undefined,
+): ThreadRows<Ask> {
   const window = usePoolRows(POOL_KIND.MESSAGE, index, value);
   const [whole, setWhole] = useState<string | undefined>(undefined);
   const more = value !== undefined && whole !== value;
@@ -117,6 +147,8 @@ export function useThreadRows(index: MessagesIndex, value: string | undefined): 
     [rows, more],
   );
 
+  const ids = useMemo(() => (rows === undefined ? NO_IDS : idsByChat(rows)), [rows]);
+
   const {
     mutate: readOlder,
     isPending,
@@ -125,10 +157,10 @@ export function useThreadRows(index: MessagesIndex, value: string | undefined): 
     data,
   } = useMutation(actMutation(ACT_KIND.POOL_ROWS_OLDER));
 
-  const [asked, setAsked] = useState<ThreadOlder["variables"]>(undefined);
+  const [asked, setAsked] = useState<Ask | undefined>(undefined);
 
   const mutate = useCallback(
-    (older: { readonly agentId: string; readonly before: number }) => {
+    (older: Ask) => {
       if (value === undefined) return;
       setAsked(older);
       readOlder(
@@ -149,6 +181,7 @@ export function useThreadRows(index: MessagesIndex, value: string | undefined): 
     chat,
     failed: window.status === WINDOW_READ.FAILED,
     retry,
+    ids,
     older: {
       mutate,
       isPending,

@@ -8,11 +8,12 @@ import {
   AGENT_STATUS,
   type AgentSummary,
 } from "@repo/features/agent-wire";
+import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { VERB } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
-import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
+import { POOL_INDEX, POOL_KIND, type PoolKindRows } from "@repo/host/pool-rows";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test, vi } from "vitest";
@@ -21,7 +22,7 @@ import { handState } from "../testing/app-state.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { agentsControl, pushedTranscripts } from "../testing/tasks-control.js";
-import { ManagerChatTab } from "./manager-chat-tab.js";
+import { ManagerChatTab, ManagerThreadTab } from "./manager-chat-tab.js";
 
 const MANAGER = "2185d442-8e33-44f1-8765-51e918ffa629";
 
@@ -135,4 +136,103 @@ test("a Manager's chat whose device read failed says so with a retry rather than
     index: POOL_INDEX.CHAT,
     value: MANAGER,
   });
+});
+
+type Message = PoolKindRows[typeof POOL_KIND.MESSAGE];
+
+function kept(id: string, chatId: string, seq: number, fields: Partial<Message>): Message {
+  return {
+    id,
+    itemId: null,
+    agentId: MANAGER,
+    chatId,
+    seq,
+    clientKey: `key-${id}`,
+    author: INBOX_MESSAGE_AUTHOR.AGENT,
+    userId: null,
+    name: "Chief of Staff",
+    text: "",
+    ask: null,
+    answers: null,
+    addresseeId: null,
+    addresseeName: null,
+    attachments: [],
+    threadRoot: null,
+    broadcast: false,
+    turnId: null,
+    lineId: null,
+    growing: false,
+    createdAt: 1_800_000_000_000 + seq,
+    editedAt: null,
+    reactionKinds: [],
+    reactionCounts: [],
+    reactionsReacted: [],
+    reactionEmoji: [],
+    reactorKinds: [],
+    reactorNames: [],
+    reactorUserIds: [],
+    pinnedAt: null,
+    pinnedByName: null,
+    thread: null,
+    slackMirrored: false,
+    files: [],
+    topLevel: true,
+    ...fields,
+  };
+}
+
+test("a thread opened under sync-messages draws its root and replies from the rows the device keeps", async () => {
+  installScrollIntoView();
+
+  const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.COMPLETED };
+
+  const root = kept("0b7c1f52-9e1a-4f43-a7f6-0d4c8e2a9b10", "a1b2c3d4", 1, {
+    text: "Cut the release tonight?",
+  });
+
+  const reply = kept("5d2e8a41-3c6b-4f0e-9a17-2b8c4d6e0f31", "e5f6a7b8", 2, {
+    author: INBOX_MESSAGE_AUTHOR.MEMBER,
+    userId: "user-dana",
+    name: "Dana",
+    text: "Yes, after the last fix lands.",
+    threadRoot: "a1b2c3d4",
+    topLevel: false,
+  });
+
+  handState(
+    { [SYNC_FAMILY.MESSAGES.switch]: true },
+    {
+      [LIVE_READ.POOL_ROWS]: {
+        [POOL_KIND.MESSAGE]: {
+          [POOL_INDEX.CHAT]: { [MANAGER]: { rows: [root] } },
+          [POOL_INDEX.THREAD]: { [root.id]: { rows: [reply, root] } },
+        },
+      },
+    },
+  );
+  pushedTranscripts(() => [
+    { messages: [], cursor: "0:0", status: AGENT_STATUS.COMPLETED, title: null },
+  ]);
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const rendered = createRoot(container);
+  roots.push(rendered);
+
+  await act(async () =>
+    rendered.render(
+      withQueryClient(
+        createElement(ManagerThreadTab, {
+          agent: manager,
+          control: agentsControl({ agents: [manager] }),
+          shown: true,
+          root: "a1b2c3d4",
+        }),
+      ),
+    ),
+  );
+  await settle();
+
+  const text = container.textContent ?? "";
+  assert.ok(text.includes("Cut the release tonight?"), text);
+  assert.ok(text.includes("Yes, after the last fix lands."), text);
 });

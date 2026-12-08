@@ -198,6 +198,7 @@ import { REPLY_SCOPE, ReplyToSelection, useBoxReplyDoor } from "./reply-to-selec
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";
 import {
   type ThreadOlder,
+  threadReadOf,
   useMessagesFromDevice,
   useMessagesOpenSpan,
   useThreadRows,
@@ -1029,6 +1030,10 @@ function withThreadAsks(
   return moved ? { ...asks, byMessage } : asks;
 }
 
+type ChatOlderAsk = { readonly agentId: string; readonly before: number };
+
+type ThreadOlderAsk = { readonly agentId: string; readonly root: string; readonly before: number };
+
 function useManagerChatBox({
   agent,
   control,
@@ -1049,16 +1054,35 @@ function useManagerChatBox({
     shown,
   });
 
-  const fromDevice = useMessagesFromDevice() && thread === undefined;
-  const pooled = useThreadRows(POOL_INDEX.CHAT, fromDevice ? agent.id : undefined);
+  const deviceOn = useMessagesFromDevice();
+  const pooled = useThreadRows<ChatOlderAsk>(POOL_INDEX.CHAT, deviceOn ? agent.id : undefined);
+  const rootId = thread === undefined ? undefined : pooled.ids.get(thread);
+
+  const fromDevice =
+    deviceOn && (thread === undefined || pooled.chat === undefined || rootId !== undefined);
+
+  const threadOnDevice = fromDevice && thread !== undefined;
+
+  const pooledThread = useThreadRows<ThreadOlderAsk>(
+    POOL_INDEX.THREAD,
+    threadOnDevice ? rootId : undefined,
+  );
+
   const read = useHeld(managerChatQuery(fromDevice ? undefined : agent.id));
-  const threadRead = useHeld(managerChatThreadQuery(agent.id, thread));
-  const threadPage = heldValue(threadRead);
+  const threadRead = useHeld(managerChatThreadQuery(agent.id, fromDevice ? undefined : thread));
   const { mutateAsync: sendChat } = useMutation(actMutation(ACT_KIND.AGENTS_CHAT_SEND));
   const { mutateAsync: unsendChat } = useMutation(actMutation(ACT_KIND.AGENTS_CHAT_UNSEND));
   const heldOlder = useMutation(actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_OLDER));
+  const heldThreadOlder = useMutation(actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER));
   const chat = fromDevice ? pooled.chat : heldValue(read);
-  const older: ThreadOlder = fromDevice ? pooled.older : heldOlder;
+
+  const threadPage =
+    threadOnDevice && thread !== undefined
+      ? threadReadOf(pooledThread.chat, thread)
+      : heldValue(threadRead);
+
+  const threadFailed = !fromDevice && threadRead.standing === HELD_STANDING.NEVER_FAILED;
+  const older: ThreadOlder<ChatOlderAsk> = fromDevice ? pooled.older : heldOlder;
   const { mutate: retryChat } = useMutation(managerChatRetryMutation());
 
   const failure: ChatReadFailure | undefined = (() => {
@@ -1069,6 +1093,11 @@ function useManagerChatBox({
       : undefined;
   })();
 
+  const threadOlder: ThreadOlder<ThreadOlderAsk> = threadOnDevice
+    ? pooledThread.older
+    : heldThreadOlder;
+
+  const sending = (threadOnDevice ? pooledThread.chat?.sending : chat?.sending) ?? NONE_SENDING;
   const starter = teammateStarter(agent.startedBy, control.me);
   const approvals = useAgentApprovals({ agent, write: control.onAnswerApproval });
 
@@ -1126,10 +1155,10 @@ function useManagerChatBox({
     sending: useMemo(
       () =>
         sendingLinesOf(
-          (chat?.sending ?? NONE_SENDING).filter((message) => message.threadRoot === thread),
+          sending.filter((message) => message.threadRoot === thread),
           (message) => filesOf(queryClient, agent.id, sentFiles.current, message),
         ),
-      [chat?.sending, queryClient, agent.id, thread],
+      [sending, queryClient, agent.id, thread],
     ),
     running: turnUnderWay(agent),
     send,
@@ -1194,10 +1223,10 @@ function useManagerChatBox({
         transcript.messages,
         {
           running,
-          sending: chat?.sending ?? NONE_SENDING,
+          sending,
         },
       ),
-    [chat?.messages, threadPage, chat?.sending, transcript.messages, running],
+    [chat?.messages, threadPage, sending, transcript.messages, running],
   );
 
   const delegation = useMemo(
@@ -1286,6 +1315,9 @@ function useManagerChatBox({
     read,
     threadRead,
     failure,
+    threadPage,
+    threadFailed,
+    threadOlder,
     chat,
     older,
     fromDevice,
@@ -1838,7 +1870,8 @@ export function ManagerThreadTab({
   takesFocus?: boolean | undefined;
 }): ReactNode {
   const chatBox = useManagerChatBox({ agent, control, shown, onOpenTarget, cards, thread: root });
-  const { read, threadRead, chat, composer, box, pictures, marks, view, drawLine, doors } = chatBox;
+  const { read, threadRead, threadPage, threadFailed, threadOlder, chat } = chatBox;
+  const { composer, box, pictures, marks, view, drawLine, doors } = chatBox;
   const { mutate: retryChat } = useMutation(managerChatRetryMutation());
   const { mutate: retryThread } = useMutation(managerChatThreadRetryMutation());
 
@@ -1848,7 +1881,7 @@ export function ManagerThreadTab({
     isPending: olderOut,
     variables: olderAsked,
     data: olderAnswer,
-  } = useMutation(actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER));
+  } = threadOlder;
 
   const list = useRef<HTMLDivElement>(null);
   const rowsHandle = useRef<VirtualRowsHandle>(null);
@@ -1865,7 +1898,7 @@ export function ManagerThreadTab({
     (line) => line.message.id === root && line.message.threadRoot === null,
   );
 
-  const thread = heldValue(threadRead);
+  const thread = threadPage;
   const before = thread?.before;
   const next = thread?.gaps?.[0]?.above ?? before;
 
@@ -1876,7 +1909,6 @@ export function ManagerThreadTab({
     ) === OLDER_READ.FAILED;
 
   const reached = thread !== undefined;
-  const threadFailed = threadRead.standing === HELD_STANDING.NEVER_FAILED;
 
   const chatHoldsThread =
     (view.threads.get(root)?.length ?? 0) > 0 || rootLine?.message.thread?.count === 0;
@@ -2018,7 +2050,7 @@ export function ManagerThreadTab({
         onRetry={() => retryChat({ agentId: agent.id })}
         centered
       />
-    ) : threadFailed && !ready ? (
+    ) : threadRead.standing === HELD_STANDING.NEVER_FAILED && !ready ? (
       <TranscriptReadFailed
         failedWith={threadRead.cause}
         agentId={agent.id}
