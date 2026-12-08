@@ -170,7 +170,9 @@ export function putLaterItem(
   remindAt: Date | null,
 ): LaterItemsEffect<LaterItemPut> {
   return Effect.flatMap(DateTime.nowAsDate, (now) =>
-    upsertMessageItem({ userId, messageId: subject.messageId, remindAt, now }),
+    upsertMessageItem({ userId, messageId: subject.messageId, remindAt, now }).pipe(
+      Effect.catchTag("NoSuchElementError", Effect.die),
+    ),
   );
 }
 
