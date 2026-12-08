@@ -15,6 +15,7 @@ import {
   ROW_GONE,
   type RowCollection,
   type RowKind,
+  readByField,
   rowOf,
   type StandingRows,
 } from "@repo/sync";
@@ -115,6 +116,7 @@ export const MESSAGE: RowKind<PooledMessage, MessageChange> = {
       ? MESSAGE_FIELDS.drawn(change, row)
       : sentOver(change.sent, row),
   stored: SWITCHED_STORED.MESSAGE,
+  byKeys: readByField<PooledMessage>("id"),
   indexed: [
     { field: (message) => message.agentId, after: ["topLevel", "seq"] },
     { field: (message) => message.itemId, after: ["seq"] },
