@@ -474,7 +474,7 @@ it.effect(
 );
 
 it.effect(
-  "a transcript the 40-transcript cap lets go while it is drawn is read whole again, not from its cursor",
+  "a transcript drawn while 40 others land keeps its turns, and the cap lets it go once it is no longer drawn",
   () =>
     Effect.gen(function* () {
       const read = transcriptRead();
@@ -488,11 +488,11 @@ it.effect(
         yield* kept.drawnUntil(`other-${at}`, reaches(`other-${at}-1`));
       }
 
-      yield* open.until((rows) => rows.length === 0);
-      read.serve(AGENT, rowsOf(1, 4));
-      yield* TestClock.adjust("1 second");
-      assert.deepEqual(yield* open.until(reaches("agent-a-4")), ids(AGENT, 1, 4));
+      assert.equal((yield* kept.turns.kept(OWN)).messages.length, 3);
       yield* open.stop;
+      read.serve("other-41", [windowRow("other-41", 1)]);
+      yield* kept.drawnUntil("other-41", reaches("other-41-1"));
+      assert.equal((yield* kept.turns.kept(OWN)).landed, false);
       yield* kept.close;
     }),
 );

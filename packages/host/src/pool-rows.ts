@@ -1,5 +1,6 @@
 import type { Task } from "@repo/features/task-wire";
 import { Schema } from "effect";
+import { OWN_TRANSCRIPT } from "./app-state.js";
 import type { CommentThreadRow } from "./description-comment-reads.js";
 import type { DescriptionDraft } from "./description-drafts.js";
 import type { PlacedInboxRow } from "./inbox-collections.js";
@@ -149,7 +150,9 @@ export type PoolThreadKey = typeof poolThreadKeySchema.Type;
 
 export const poolTurnsKeySchema = Schema.Struct({
   agentId: Schema.NonEmptyString,
-  call: Schema.optionalKey(Schema.NonEmptyString),
+  call: Schema.optionalKey(
+    Schema.NonEmptyString.check(Schema.makeFilter((call) => call !== OWN_TRANSCRIPT)),
+  ),
 });
 
 export type PoolTurnsKey = typeof poolTurnsKeySchema.Type;

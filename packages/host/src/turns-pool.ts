@@ -493,13 +493,26 @@ interface Reopened {
   readonly out: readonly Transcript[];
 }
 
-function openedFirst(marks: TurnMarks, opened: Opened): Reopened {
+function openedFirst(
+  marks: TurnMarks,
+  opened: Opened,
+  drawnNow: (transcript: Transcript) => boolean,
+): Reopened {
   const all = [opened, ...marks.opened.filter((each) => !sameTranscript(each, opened))];
 
-  return {
-    marks: { opened: all.slice(0, TRANSCRIPTS_KEPT) },
-    out: all.slice(TRANSCRIPTS_KEPT),
-  };
+  const over = all.length - TRANSCRIPTS_KEPT;
+
+  const out =
+    over <= 0
+      ? []
+      : all
+          .slice(1)
+          .filter((each) => !drawnNow(each))
+          .slice(-over);
+
+  const leaving = new Set(out);
+
+  return { marks: { opened: all.filter((each) => !leaving.has(each)) }, out };
 }
 
 function workerHeadOf(
@@ -664,12 +677,16 @@ export function turnsPool(
             if (messages.length !== rows.window.length) following.behind = true;
             const cursor = following.behind ? was?.cursor : next;
 
-            const { marks, out } = openedFirst(held.marks, {
-              ...transcript,
-              ...(cursor === undefined ? undefined : { cursor }),
-              ...(landing.gaps.length === 0 ? undefined : { gaps: landing.gaps }),
-              ...workerHeadOf(transcript, head),
-            });
+            const { marks, out } = openedFirst(
+              held.marks,
+              {
+                ...transcript,
+                ...(cursor === undefined ? undefined : { cursor }),
+                ...(landing.gaps.length === 0 ? undefined : { gaps: landing.gaps }),
+                ...workerHeadOf(transcript, head),
+              },
+              (each) => holdsOf(each) > 0,
+            );
 
             const outGone = yield* Effect.forEach(out, (each) =>
               Effect.map(heldOf(held.collection, each), (gone) => gone.map((turn) => turn.id)),
