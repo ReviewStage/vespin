@@ -29,6 +29,7 @@ import {
   userSync,
   voiceCallSync,
 } from "@repo/database/sync/tables";
+import { STARTING_GRACE_MILLIS } from "@repo/features/agent-status";
 import { AGENT_TRANSCRIPT_READ, TRANSCRIPT_HEAD } from "@repo/features/agent-transcript-live";
 import {
   AGENT_BOUNDS,
@@ -42,7 +43,7 @@ import { TRANSCRIPT_WINDOW } from "@repo/features/transcript-window";
 import { readEither } from "@repo/wire/effect";
 import { and, desc, eq, exists, gt, inArray, isNotNull, or, type SQL, sql } from "drizzle-orm";
 import { type AnyPgColumn, alias } from "drizzle-orm/pg-core";
-import { Effect, Option, Result } from "effect";
+import { Clock, Effect, Option, Result } from "effect";
 import { reachedAgentById } from "../../agents/agent-reach.js";
 import { CUT_END_CHARS, CUT_TOOLS, REASONING_PART_TYPE } from "../../agents/coder-host/part-cut.js";
 import { CODER_TOOL_SET } from "../../agents/coder-host/tool-set.js";
@@ -532,11 +533,19 @@ export const agentTranscriptRead = bindLiveRead(AGENT_TRANSCRIPT_READ, {
       read: (params) =>
         params.call !== "" || params[TRANSCRIPT_HEAD.QUERY] !== TRANSCRIPT_HEAD.ASKED
           ? Effect.succeed("")
-          : Effect.map(readAgentRouting(params.ownerId, params.agentId), (routing) =>
-              Option.match(routing, {
-                onNone: () => "",
-                onSome: ({ payer, subscriptionId }) => JSON.stringify([payer, subscriptionId]),
-              }),
+          : Effect.zipWith(
+              readAgentRouting(params.ownerId, params.agentId),
+              Clock.currentTimeMillis,
+              (routing, now) =>
+                Option.match(routing, {
+                  onNone: () => "",
+                  onSome: ({ payer, subscriptionId, createdAt }) =>
+                    JSON.stringify([
+                      payer,
+                      subscriptionId,
+                      now > createdAt.getTime() + STARTING_GRACE_MILLIS,
+                    ]),
+                }),
             ),
     },
     standing: ({ ownerId, conversationId }) =>
