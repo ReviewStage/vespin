@@ -12,7 +12,8 @@ export const SYNC_FAMILY = {
     switch: "sync-tasks",
     anchor: "experiment-sync-tasks",
     name: "Tasks from this device",
-    detail: "Open a task's description from what this device keeps, refreshed as it changes.",
+    detail:
+      "Open a task's description from what this device keeps, refreshed as it changes. Applies the next time the app starts.",
     owner: "Charles",
     since: "2026-12-07",
   },
@@ -21,7 +22,7 @@ export const SYNC_FAMILY = {
     anchor: "experiment-sync-messages",
     name: "Messages from this device",
     detail:
-      "Open a Manager's chat, its threads and pins, and the Inbox from what this device keeps, refreshed as they change.",
+      "Open a Manager's chat, its threads and pins, and the Inbox from what this device keeps, refreshed as they change. Applies the next time the app starts.",
     owner: "Charles",
     since: "2026-12-07",
   },
@@ -29,7 +30,8 @@ export const SYNC_FAMILY = {
     switch: "sync-transcripts",
     anchor: "experiment-sync-transcripts",
     name: "Transcripts from this device",
-    detail: "Open an agent's transcript from what this device keeps, refreshed as it changes.",
+    detail:
+      "Open an agent's transcript from what this device keeps, refreshed as it changes. Applies the next time the app starts.",
     owner: "Charles",
     since: "2026-12-08",
   },

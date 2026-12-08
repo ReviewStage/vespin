@@ -50,8 +50,10 @@ import {
   Toolbar,
   type ToolbarTitleEdit,
   Tooltip,
+  useKeptShown,
   useMenu,
   useSideSplit,
+  whileKeptShown,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import {
@@ -64,10 +66,10 @@ import {
   threadTab,
 } from "@repo/ui/tab-strip-model";
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate, useParams } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { useSelector } from "@tanstack/react-store";
 import { Predicate } from "effect";
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef } from "react";
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef } from "react";
 import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
 import { readFailedShown } from "../failure-report.js";
 import { FIND_PAGE, FindScope } from "../find-in-tab.js";
@@ -88,7 +90,7 @@ import { useChiefAsks } from "../tasks/chief-composer.js";
 import { isOwnChiefOfStaff } from "../tasks/chief-setup.js";
 import { OptionKeysContext, useOptionKeysIn } from "../tasks/inbox-ask-controls.js";
 import { useInboxResolver } from "../tasks/inbox-close.js";
-import { ManagerInboxFeed } from "../tasks/inbox-feed.js";
+import { ManagerInboxFeed, ThreadStanding } from "../tasks/inbox-feed.js";
 import { type ManagerAsks, ManagerAsksProvider } from "../tasks/manager-chat-ask.js";
 import { ManagerChatPinsTab } from "../tasks/manager-chat-pins-tab.js";
 import { ManagerThreadTab } from "../tasks/manager-chat-tab.js";
@@ -112,7 +114,7 @@ import type { SidePanelTab } from "../tasks/use-side-panel.js";
 import { type TaskInboxControl, useTaskInbox } from "../tasks/use-task-inbox.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useChiefOfStaff } from "../tasks/workspace-managers.js";
-import { appStateQuery, selectManagerChatAsks } from "../use-app-state.js";
+import { selectManagerChatAsks, useAppStateSlice } from "../use-app-state.js";
 import { ActionMenu } from "./action-menu.js";
 import { agentMenuGroups, FACE_IN, useAgentActions } from "./agent-actions.js";
 import { AgentPane } from "./main-tabs.js";
@@ -589,7 +591,7 @@ function OwnAgentPage({
   const resolveAsk = useInboxResolver();
 
   const selectAsks = useMemo(() => selectManagerChatAsks(agent.id), [agent.id]);
-  const documentAsks = useQuery({ ...appStateQuery, select: selectAsks }).data;
+  const documentAsks = useAppStateSlice(selectAsks);
 
   const asks: ManagerAsks = useMemo(
     () => ({
@@ -793,21 +795,34 @@ function OwnAgentPage({
     summary === undefined || besideThread === undefined ? null : (
       <FindScope
         className="manager-thread-pane flex min-h-0 min-w-0 flex-1 flex-col"
+        data-thread-pane=""
         active={tasks.shown && !sideFocused && split.sideHeld}
         subject={{ task: "", tab: threadTab(besideThread, agent.id) }}
       >
         <PaneBar
           size={PANE_BAR_SIZE.HEAD}
           start={
-            split.alone ? (
-              <BackButton
-                look={BACK_BUTTON_LOOK.GLYPH}
-                label={THREAD_PANE_WORDS.BACK}
-                place={THREAD_PANE_WORDS.BACK_PLACE}
-                command={NO_BACK_KEY}
-                onBack={closeThread}
+            <>
+              {split.alone ? (
+                <BackButton
+                  look={BACK_BUTTON_LOOK.GLYPH}
+                  label={THREAD_PANE_WORDS.BACK}
+                  place={THREAD_PANE_WORDS.BACK_PLACE}
+                  command={NO_BACK_KEY}
+                  onBack={closeThread}
+                />
+              ) : undefined}
+              <ThreadStanding
+                tasks={tasks}
+                agents={agents}
+                inbox={inbox}
+                holder={holder}
+                managerId={agent.id}
+                workspaceId={agent.workspaceId}
+                root={besideThread}
+                keys={tasks.shown && !sideFocused && split.sideHeld}
               />
-            ) : undefined
+            </>
           }
           title={TAB_WORDS.THREAD}
           titleReplayUnmasked
@@ -929,6 +944,7 @@ function OwnAgentPage({
                             holder={holder}
                             managerId={agent.id}
                             workspaceId={agent.workspaceId}
+                            shown={tasks.shown && !sidePanel.fullScreen && !split.alone}
                           />
                         ) : manager && view === MANAGER_VIEW.INBOX ? (
                           <FindScope {...viewFind(FIND_PAGE.MANAGER_INBOX)}>
@@ -1082,26 +1098,34 @@ export function ChiefOfStaffHome({
   );
 }
 
-export function AgentRoutePage({
+export const AgentRoutePage = memo(function AgentRoutePage({
+  agentId,
   tasks,
   held,
   away,
   staged = false,
   phoneStart = null,
 }: {
+  agentId: string;
   tasks: TasksControl;
   held: ManagerPagesHeld;
   away?: TaskHeadBack | undefined;
   staged?: boolean | undefined;
   phoneStart?: React.ReactNode;
 }): React.JSX.Element {
-  const { agentId } = useParams({ from: "/places/$workspace/agent/$agentId" });
   const found = useAgentFound(tasks, agentId);
   const taskId = "taskId" in found ? found.taskId : undefined;
   const { onShowAgent } = tasks;
-  useEffect(() => {
-    if (taskId !== undefined) onShowAgent(taskId, agentId);
-  }, [onShowAgent, taskId, agentId]);
+  const shown = useKeptShown();
+  useEffect(
+    () =>
+      whileKeptShown(shown, () => {
+        if (taskId !== undefined) onShowAgent(taskId, agentId);
+
+        return undefined;
+      }),
+    [onShowAgent, taskId, agentId, shown],
+  );
   const back = away === undefined ? undefined : <PhoneBack back={away} />;
   useShellMark("missing" in found || "agent" in found ? undefined : SHELL_MARK.TASK_PAGE);
 
@@ -1156,4 +1180,4 @@ export function AgentRoutePage({
       </Fill>
     </div>
   );
-}
+});

@@ -10,29 +10,33 @@ import {
 } from "@repo/features/inbox-wire";
 import { chatMessageOfRow } from "@repo/features/messages-live";
 import type { OlderAskNamed } from "@repo/features/older-reads";
-import { SURFACE_FAMILY, SURFACE_PLACEHOLDER, type SurfaceKind } from "@repo/features/surface-open";
+import {
+  SURFACE_FAMILY,
+  SURFACE_PLACEHOLDER,
+  type SurfaceKind,
+  type SurfacePlaceholder,
+} from "@repo/features/surface-open";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppManagerChat, AppManagerChatThread } from "@repo/host/app-state";
 import {
+  type MessagesIndex,
   POOL_KIND,
-  type PoolKindIndex,
   type PoolKindRows,
   UNSEQUENCED,
 } from "@repo/host/pool-rows";
 import { type ReadWindow, WINDOW_READ } from "@repo/host/read-window";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useKeptShown, whileKeptShown } from "@repo/ui";
+import { useMutation } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ActResult } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { poolRowsRetryMutation, poolThreadRetryMutation } from "../live-reads.js";
 import { usePoolRows, usePoolThreadRows } from "../pool-rows.js";
 import { beginSurfaceOpen, endSurfaceOpen, type SurfaceOpening } from "../surface-open-span.js";
-import { appStateQuery, selectSyncApplied } from "../use-app-state.js";
+import { selectSyncApplied, useAppStateSlice } from "../use-app-state.js";
 
 type PooledMessage = PoolKindRows[typeof POOL_KIND.MESSAGE];
-
-type MessagesIndex = PoolKindIndex<typeof POOL_KIND.MESSAGE>;
 
 const BASE64_MARK = ";base64,";
 
@@ -55,7 +59,7 @@ export interface ThreadRows<Ask extends OlderAsk> {
 
 type OlderAsk = OlderAskNamed & { readonly before: number };
 
-function sentAttachments(row: PooledMessage): ManagerChatSending["attachments"] {
+export function sentAttachments(row: PooledMessage): ManagerChatSending["attachments"] {
   const files = row.attachments.flatMap((file) => {
     if (!("url" in file)) return [];
     const at = file.url.indexOf(BASE64_MARK);
@@ -190,7 +194,7 @@ function chatOfRows(rows: readonly PooledMessage[], more: boolean): AppManagerCh
 }
 
 export function useMessagesFromDevice(): boolean {
-  return useQuery({ ...appStateQuery, select: SELECT_MESSAGES_APPLIED }).data === true;
+  return useAppStateSlice(SELECT_MESSAGES_APPLIED) === true;
 }
 
 export function threadReadOf(
@@ -332,34 +336,48 @@ export interface MessagesOpen {
   readonly heldSome: boolean;
   readonly heldNewest: boolean;
   readonly rows: number;
+  readonly whileReading?: SurfacePlaceholder;
 }
 
 export function useMessagesOpenSpan(open: MessagesOpen): void {
   const { shown, subject, kind, switched, heldSome, heldNewest, rows } = open;
+  const whileReading = open.whileReading ?? SURFACE_PLACEHOLDER.SKELETON;
+  const page = useKeptShown();
   const opening = useRef<SurfaceOpening | undefined>(undefined);
-  const heldNow = useRef({ heldSome, heldNewest });
-  heldNow.current = { heldSome, heldNewest };
+  const heldNow = useRef({ heldSome, heldNewest, rows });
+  heldNow.current = { heldSome, heldNewest, rows };
 
   useEffect(() => {
     if (!shown) return;
-    const held = heldNow.current;
 
-    opening.current = beginSurfaceOpen(
-      {
-        family: SURFACE_FAMILY.MESSAGES,
-        kind,
-        switched,
-        heldSome: held.heldSome,
-        heldNewest: held.heldNewest,
-        placeholder: held.heldSome ? SURFACE_PLACEHOLDER.NONE : SURFACE_PLACEHOLDER.SKELETON,
-      },
-      subject,
-    );
+    return whileKeptShown(page, () => {
+      const held = heldNow.current;
 
-    return () => {
-      opening.current = undefined;
-    };
-  }, [shown, subject, kind, switched]);
+      const begun = beginSurfaceOpen(
+        {
+          family: SURFACE_FAMILY.MESSAGES,
+          kind,
+          switched,
+          heldSome: held.heldSome,
+          heldNewest: held.heldNewest,
+          placeholder: held.heldSome ? SURFACE_PLACEHOLDER.NONE : whileReading,
+        },
+        subject,
+      );
+
+      if (begun !== undefined && held.heldNewest) {
+        endSurfaceOpen(begun, held.rows);
+
+        return undefined;
+      }
+
+      opening.current = begun;
+
+      return () => {
+        opening.current = undefined;
+      };
+    });
+  }, [shown, subject, kind, switched, whileReading, page]);
 
   useEffect(() => {
     const begun = opening.current;

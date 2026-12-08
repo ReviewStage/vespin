@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { FUNCTION_DURATION_LIMIT_SECONDS } from "@repo/features/function-duration-limit";
@@ -131,6 +132,12 @@ if (localOnly.length > 0) {
     `bundled routes reach modules only the local server may carry: ${localOnly.join(", ")}`,
   );
 }
+
+execFileSync(
+  join(WEB, "..", "..", "scripts", "assert-production-bundles.sh"),
+  Object.keys(metafile.outputs).map((output) => join(WEB, output)),
+  { stdio: "inherit" },
+);
 
 await writeFile(join(WEB, FUNCTION_METAFILE), JSON.stringify(metafile));
 

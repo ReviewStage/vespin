@@ -138,6 +138,16 @@ export function personCounts(page: PersonPage, counted: PersonCounted | undefine
   };
 }
 
+export function personRows(page: PersonPage): number {
+  return (
+    page.working.length +
+    Math.min(page.assigned.length, PERSON_TASKS_SHOWN) +
+    Math.min(page.created.length, PERSON_TASKS_SHOWN) +
+    page.agents.length +
+    page.managers.length
+  );
+}
+
 export function personPageEmpty(page: PersonPage): boolean {
   return (
     page.working.length === 0 &&

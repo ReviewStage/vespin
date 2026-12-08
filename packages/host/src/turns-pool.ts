@@ -1,4 +1,8 @@
-import { AGENT_TRANSCRIPT_READ, type TranscriptHead } from "@repo/features/agent-transcript-live";
+import {
+  AGENT_TRANSCRIPT_READ,
+  type TranscriptHead,
+  transcriptHeadSchema,
+} from "@repo/features/agent-transcript-live";
 import {
   AGENT_CURSOR_START,
   type AgentOlderAnswer,
@@ -17,8 +21,10 @@ import {
   type HeldRows,
   type RowCollection,
   type RowKind,
+  readByField,
   rowOf,
 } from "@repo/sync";
+import { MESSAGE_ROLE, TURN_OPEN } from "@repo/wire";
 import { and, createLiveQueryCollection, eq, type Ref } from "@tanstack/db";
 import {
   Cause,
@@ -117,6 +123,7 @@ export interface TranscriptHeadRow {
 export const TRANSCRIPT_HEAD: RowKind<TranscriptHeadRow, never> = {
   key: (row) => row.id,
   stored: SWITCHED_STORED.TRANSCRIPT_HEAD,
+  byKeys: readByField<TranscriptHeadRow>("id"),
   indexed: [{ field: (row) => row.id }],
   drawn: () => undefined,
 };
@@ -133,6 +140,7 @@ function headsOf(
 export const TURN: RowKind<PooledTurn, never> = {
   key: (turn) => turn.id,
   stored: SWITCHED_STORED.TURN,
+  byKeys: readByField<PooledTurn>("id"),
   indexed: [{ field: (turn) => turn.agentId, after: ["call", "seq"] }],
   first: (rows) => drawnQuery(rows, WARMED, TURNS_FIRST_DRAWN),
   drawn: () => undefined,
@@ -149,6 +157,7 @@ const openedSchema = Schema.Struct({
   ...transcriptSchema.fields,
   cursor: Schema.optionalKey(Schema.String),
   gaps: Schema.optionalKey(Schema.Array(gapSchema)),
+  head: Schema.optionalKey(transcriptHeadSchema),
 });
 
 type Opened = typeof openedSchema.Type;
@@ -161,6 +170,10 @@ const NO_MARKS: TurnMarks = { opened: [] };
 
 const decodeMarks = Schema.decodeUnknownOption(turnMarksSchema);
 
+const sameOpened = Schema.toEquivalence(openedSchema);
+
+const sameHead = Schema.toEquivalence(transcriptHeadSchema);
+
 const KEPT_TURNS = { name: "turns", kind: SWITCHED_STORED.TURN.name } as const;
 
 const KEPT_HEADS = {
@@ -171,7 +184,24 @@ const KEPT_HEADS = {
 interface WindowRows {
   readonly window: readonly (typeof transcriptWindowRowSchema.Type)[];
   readonly windowParts: readonly (typeof transcriptWindowPartRowSchema.Type)[];
+  readonly turns: readonly TurnsOfStatus[];
 }
+
+interface TurnsOfStatus {
+  readonly status: string;
+  readonly rows: number;
+  readonly stopped: number;
+  readonly changedAt: number;
+}
+
+interface Overlay {
+  readonly rows: ReadonlyMap<string, PooledTurn>;
+  readonly turns: readonly TurnsOfStatus[];
+}
+
+const NO_OVERLAY: Overlay = { rows: new Map(), turns: [] };
+
+const OPEN_STATUSES: ReadonlySet<string> = new Set(TURN_OPEN);
 
 export type TurnsAnswer = SealedRead<string> & { readonly head?: TranscriptHead };
 
@@ -192,11 +222,11 @@ export interface TurnsPoolDependencies {
 export interface TurnsPool {
   readonly forgetAgent: (agentId: string) => Effect.Effect<void>;
   readonly drawn: (
-    agentId: string,
+    key: TurnsKey,
     answered: (rows: readonly PooledTurn[]) => void,
     shows?: number,
   ) => Effect.Effect<void>;
-  readonly older: (agentId: string) => Effect.Effect<OlderPage>;
+  readonly older: (key: TurnsKey) => Effect.Effect<OlderPage>;
   readonly borrowed: (
     key: TranscriptKey,
   ) => Option.Option<
@@ -204,13 +234,16 @@ export interface TurnsPool {
   >;
   readonly forget: Effect.Effect<void>;
   readonly headsStood: Effect.Effect<void>;
-  readonly kept: (agentId: string) => Effect.Effect<KeptTranscript>;
+  readonly kept: (key: TurnsKey) => Effect.Effect<KeptTranscript>;
 }
 
 export interface KeptTranscript {
+  readonly landed: boolean;
   readonly messages: readonly AgentTranscriptMessage[];
   readonly head: TranscriptHead | undefined;
 }
+
+const NOTHING_KEPT: KeptTranscript = { landed: false, messages: [], head: undefined };
 
 interface Stood {
   readonly collection: RowCollection<PooledTurn, string>;
@@ -485,13 +518,33 @@ interface Reopened {
   readonly out: readonly Transcript[];
 }
 
-function openedFirst(marks: TurnMarks, opened: Opened): Reopened {
+function openedFirst(
+  marks: TurnMarks,
+  opened: Opened,
+  drawnNow: (transcript: Transcript) => boolean,
+): Reopened {
   const all = [opened, ...marks.opened.filter((each) => !sameTranscript(each, opened))];
 
-  return {
-    marks: { opened: all.slice(0, TRANSCRIPTS_KEPT) },
-    out: all.slice(TRANSCRIPTS_KEPT),
-  };
+  const over = all.length - TRANSCRIPTS_KEPT;
+
+  const out =
+    over <= 0
+      ? []
+      : all
+          .slice(1)
+          .filter((each) => !drawnNow(each))
+          .slice(-over);
+
+  const leaving = new Set(out);
+
+  return { marks: { opened: all.filter((each) => !leaving.has(each)) }, out };
+}
+
+function workerHeadOf(
+  transcript: Transcript,
+  head: TranscriptHead | undefined,
+): { readonly head: TranscriptHead } | undefined {
+  return head === undefined || transcript.call === OWN_TRANSCRIPT ? undefined : { head };
 }
 
 function aboveGap(rows: readonly PooledTurn[], opened: Opened | undefined): readonly PooledTurn[] {
@@ -504,6 +557,103 @@ function withoutCounts({ url, queries, head }: TurnsAnswer): TurnsAnswer {
   const { messages: _counts, ...parts } = queries;
 
   return head === undefined ? { url, queries: parts } : { url, queries: parts, head };
+}
+
+function growing(row: typeof transcriptWindowRowSchema.Type): boolean {
+  return (
+    row.role !== MESSAGE_ROLE.USER &&
+    row.finishedAt === null &&
+    row.turnStatus !== null &&
+    OPEN_STATUSES.has(row.turnStatus)
+  );
+}
+
+function turnAtWork(turns: WindowRows["turns"]): boolean {
+  return turns.some((turn) => turn.rows > 0 && OPEN_STATUSES.has(turn.status));
+}
+
+function sameTurns(one: readonly TurnsOfStatus[], other: readonly TurnsOfStatus[]): boolean {
+  return (
+    one.length === other.length &&
+    one.every((turn) => {
+      const then = other.find((each) => each.status === turn.status);
+
+      return (
+        then !== undefined &&
+        turn.rows === then.rows &&
+        turn.stopped === then.stopped &&
+        turn.changedAt === then.changedAt
+      );
+    })
+  );
+}
+
+interface Overlaid {
+  readonly stored: readonly PooledTurn[];
+  readonly overlay: Overlay;
+  readonly writing: Overlay;
+  readonly unwritten: Overlay;
+}
+
+function joined(overlay: Overlay, turns: readonly PooledTurn[], under: Overlay["turns"]): Overlay {
+  return {
+    rows: new Map([...overlay.rows, ...turns.map((turn) => [turn.id, turn] as const)]),
+    turns: under,
+  };
+}
+
+function overlaidOf(
+  was: Overlay,
+  rows: WindowRows,
+  answered: readonly PooledTurn[],
+  past: boolean,
+): Overlaid {
+  const grows = new Set(rows.window.filter(growing).map((row) => row.id));
+  const overlaid = new Map(past ? was.rows : NO_OVERLAY.rows);
+
+  for (const turn of answered) {
+    if (grows.has(turn.id)) overlaid.set(turn.id, turn);
+    else overlaid.delete(turn.id);
+  }
+
+  const settled = answered.filter((turn) => !grows.has(turn.id));
+  const moved = was.rows.size > 0 && !sameTurns(was.turns, rows.turns);
+
+  const flushed = !turnAtWork(rows.turns) || moved;
+  const stored = flushed ? [...settled, ...overlaid.values()] : settled;
+
+  const overlay =
+    flushed || overlaid.size === 0 ? NO_OVERLAY : { rows: overlaid, turns: rows.turns };
+
+  return {
+    stored,
+    overlay,
+    writing: joined(
+      overlay,
+      stored.filter((turn) => was.rows.has(turn.id)),
+      rows.turns,
+    ),
+    unwritten: joined(overlay, stored, was.rows.size > 0 ? was.turns : rows.turns),
+  };
+}
+
+function marksMoved(was: TurnMarks, now: TurnMarks): boolean {
+  return (
+    was.opened.length !== now.opened.length ||
+    now.opened.some((each) => {
+      const then = openedOf(was, each);
+
+      return then === undefined || !sameOpened(then, each);
+    })
+  );
+}
+
+function withOverlay(rows: readonly PooledTurn[], overlay: Overlay): readonly PooledTurn[] {
+  if (overlay.rows.size === 0) return rows;
+
+  return [...rows.filter((turn) => !overlay.rows.has(turn.id)), ...overlay.rows.values()].toSorted(
+    (one, other) => other.seq - one.seq,
+  );
 }
 
 function guarded<A>(kept: Effect.Effect<A>, failed: A): Effect.Effect<A> {
@@ -528,6 +678,35 @@ export function turnsPool(
     let stood: Stood | undefined;
     const holds = new Map<string, Map<string, number>>();
     const drawns = new Set<Drawn>();
+
+    const overlays = new Map<string, Map<string, Overlay>>();
+
+    const overlayOf = (transcript: Transcript) =>
+      overlays.get(transcript.agentId)?.get(transcript.call) ?? NO_OVERLAY;
+
+    const overlaySet = (transcript: Transcript, overlay: Overlay) => {
+      const calls = overlays.get(transcript.agentId) ?? new Map<string, Overlay>();
+
+      if (overlay.rows.size > 0) calls.set(transcript.call, overlay);
+      else calls.delete(transcript.call);
+
+      if (calls.size > 0) overlays.set(transcript.agentId, calls);
+      else overlays.delete(transcript.agentId);
+    };
+
+    const writtenHeads = new Map<string, TranscriptHead>();
+
+    const headMoved = (agentId: string, head: TranscriptHead) => {
+      const was = writtenHeads.get(agentId);
+
+      return was === undefined || !sameHead(was, head);
+    };
+
+    const headsWritten = (heads: readonly TranscriptHeadRow[], gone: readonly string[]) => {
+      for (const row of heads) writtenHeads.set(row.id, row.head);
+
+      for (const agentId of gone) writtenHeads.delete(agentId);
+    };
 
     const holdsOf = (transcript: Transcript) =>
       holds.get(transcript.agentId)?.get(transcript.call) ?? 0;
@@ -604,6 +783,7 @@ export function turnsPool(
           );
 
           if (stray.length > 0) yield* heads.answer([], { gone: stray });
+          writtenHeads.clear();
           stood = {
             collection,
             rows,
@@ -636,7 +816,15 @@ export function turnsPool(
 
             if (past && was === undefined) return LANDED.STALE;
             const messages = keptWindowMessages()(rows.window, rows.windowParts);
-            const answered = pooledOf(transcript, messages);
+            const wasOverlay = overlayOf(transcript);
+
+            const {
+              stored: answered,
+              overlay,
+              writing,
+              unwritten,
+            } = overlaidOf(wasOverlay, rows, pooledOf(transcript, messages), past);
+
             const kept = yield* heldOf(held.collection, transcript);
 
             const landing = cappedOf(
@@ -647,30 +835,55 @@ export function turnsPool(
             );
 
             if (messages.length !== rows.window.length) following.behind = true;
-            const cursor = following.behind ? was?.cursor : next;
+            const cursor = following.behind || overlay.rows.size > 0 ? was?.cursor : next;
 
-            const { marks, out } = openedFirst(held.marks, {
-              ...transcript,
-              ...(cursor === undefined ? undefined : { cursor }),
-              ...(landing.gaps.length === 0 ? undefined : { gaps: landing.gaps }),
-            });
+            const { marks, out } = openedFirst(
+              held.marks,
+              {
+                ...transcript,
+                ...(cursor === undefined ? undefined : { cursor }),
+                ...(landing.gaps.length === 0 ? undefined : { gaps: landing.gaps }),
+                ...workerHeadOf(transcript, head),
+              },
+              (each) => holdsOf(each) > 0,
+            );
 
             const outGone = yield* Effect.forEach(out, (each) =>
               Effect.map(heldOf(held.collection, each), (gone) => gone.map((turn) => turn.id)),
             );
 
+            const gone = [...landing.gone, ...outGone.flat()];
+            const wasMarks = held.marks;
             held.marks = marks;
             stamped(transcript);
-            yield* held.rows.answer(landing.rows, {
-              gone: [...landing.gone, ...outGone.flat()],
-              cursor: held.marks,
-            });
+            overlaySet(transcript, writing);
 
-            yield* held.heads.answer(headsOf(transcript, head), {
-              gone: out.filter((each) => each.call === OWN_TRANSCRIPT).map((each) => each.agentId),
-            });
+            if (landing.rows.length > 0 || gone.length > 0 || marksMoved(wasMarks, marks)) {
+              yield* Effect.onError(
+                held.rows.answer(landing.rows, { gone, cursor: held.marks }),
+                () =>
+                  Effect.sync(() => {
+                    held.marks = wasMarks;
+                    overlaySet(transcript, unwritten);
+                  }),
+              );
+            }
 
-            if (landing.rows.length === 0) heardOf(transcript);
+            overlaySet(transcript, overlay);
+
+            const headsGone = out
+              .filter((each) => each.call === OWN_TRANSCRIPT)
+              .map((each) => each.agentId);
+
+            const heads = headsOf(transcript, head).filter((row) => headMoved(row.id, row.head));
+
+            if (heads.length > 0 || headsGone.length > 0) {
+              yield* held.heads.answer(heads, { gone: headsGone });
+            }
+
+            headsWritten(heads, headsGone);
+
+            if (landing.rows.length === 0 || overlay !== wasOverlay) heardOf(transcript);
 
             return following.behind ? LANDED.PARTIAL : LANDED.WHOLE;
           }),
@@ -685,15 +898,69 @@ export function turnsPool(
             const held = yield* standing;
             const gone = (yield* heldOf(held.collection, { agentId })).map((turn) => turn.id);
             held.marks = { opened: held.marks.opened.filter((each) => each.agentId !== agentId) };
+            overlays.delete(agentId);
+            writtenHeads.delete(agentId);
 
             yield* held.rows.answer([], { gone, cursor: held.marks });
             yield* held.heads.answer([], { gone: [agentId] });
+            redrawn({ agentId });
           }),
         ),
         undefined,
       );
 
-    const lost = new Set<string>();
+    const forgotten = (key: TurnsKey) =>
+      key.callId === undefined
+        ? forgetAgent(key.agentId)
+        : guarded(
+            turns.withPermits(1)(
+              Effect.gen(function* () {
+                const transcript = transcriptOf(key);
+                const held = yield* standing;
+                const gone = (yield* heldOf(held.collection, transcript)).map((turn) => turn.id);
+
+                held.marks = {
+                  opened: held.marks.opened.filter((each) => !sameTranscript(each, transcript)),
+                };
+                overlaySet(transcript, NO_OVERLAY);
+
+                yield* held.rows.answer([], { gone, cursor: held.marks });
+                redrawn(transcript);
+              }),
+            ),
+            undefined,
+          );
+
+    const lost = new Map<string, Set<string>>();
+
+    const lostOf = (transcript: Transcript) =>
+      lost.get(transcript.agentId)?.has(transcript.call) === true;
+
+    const markedLost = (transcript: Transcript) => {
+      const calls = lost.get(transcript.agentId) ?? new Set<string>();
+      calls.add(transcript.call);
+      lost.set(transcript.agentId, calls);
+    };
+
+    const found = (transcript: Transcript) => {
+      const calls = lost.get(transcript.agentId);
+
+      if (calls === undefined) return;
+      calls.delete(transcript.call);
+
+      if (calls.size === 0) lost.delete(transcript.agentId);
+    };
+
+    const redrawn = (of: TurnsOf) => {
+      for (const drawn of drawns) {
+        if (
+          drawn.transcript.agentId === of.agentId &&
+          (of.call === undefined || drawn.transcript.call === of.call)
+        ) {
+          drawn.heard();
+        }
+      }
+    };
 
     const heardOf = (transcript: Transcript) => {
       for (const drawn of drawns) {
@@ -709,7 +976,7 @@ export function turnsPool(
     ) =>
       Effect.andThen(
         Effect.sync(() => {
-          if (gone) lost.add(key.agentId);
+          if (gone) markedLost(transcriptOf(key));
           heardOf(transcriptOf(key));
         }),
         SubscriptionRef.set(stood, { kind: LIVE_STATE.BROKEN, cause }),
@@ -740,7 +1007,7 @@ export function turnsPool(
         if ("failure" in first) {
           yield* broke(key, stood, first.cause ?? brokenBy(first.failure), gone);
 
-          if (gone) return yield* Effect.as(forgetAgent(key.agentId), false);
+          if (gone) return yield* Effect.as(forgotten(key), false);
 
           return first.failure !== LIVE_SIGNED_OUT.failure;
         }
@@ -762,7 +1029,7 @@ export function turnsPool(
                 as === LANDED.STALE
                   ? Deferred.succeed(stale, undefined)
                   : Effect.andThen(
-                      Effect.sync(() => lost.delete(key.agentId)),
+                      Effect.sync(() => found(transcript)),
                       SubscriptionRef.set(stood, transcriptStood(rows)),
                     ),
             ),
@@ -776,7 +1043,7 @@ export function turnsPool(
               broken.reason !== LIVE_GONE
                 ? Effect.succeed(true)
                 : gone
-                  ? Effect.as(forgetAgent(key.agentId), false)
+                  ? Effect.as(forgotten(key), false)
                   : Effect.succeed(false),
             ),
           ),
@@ -876,7 +1143,7 @@ export function turnsPool(
         if ("failure" in answer) {
           if (answer.gone !== true) return { page: PAGE.FAILED, before };
 
-          return yield* Effect.as(forgetAgent(key.agentId), { page: PAGE.DONE, before });
+          return yield* Effect.as(forgotten(key), { page: PAGE.DONE, before });
         }
 
         return { page: yield* pageLanded(transcript, before, stamp, answer), before };
@@ -899,12 +1166,13 @@ export function turnsPool(
             return next === asked.before ? PAGE.DONE : PAGE.MORE;
           });
 
-    const older: TurnsPool["older"] = (agentId) => olderOf({ agentId, callId: undefined });
-
     const reads = yield* RcMap.make({
       lookup: (key: TranscriptKey) =>
         Effect.gen(function* () {
           const stood = yield* SubscriptionRef.make<TranscriptState>({ kind: LIVE_STATE.WAITING });
+          yield* Effect.addFinalizer(() =>
+            Effect.sync(() => overlaySet(transcriptOf(key), NO_OVERLAY)),
+          );
           yield* Effect.forkScoped(restarting(attempt(key, stood)));
 
           return stood;
@@ -912,7 +1180,9 @@ export function turnsPool(
     });
 
     const borrowed: TurnsPool["borrowed"] = (key) =>
-      key.callId === undefined && dependencies.on() && !lost.has(key.agentId)
+      dependencies.on() &&
+      !lostOf({ agentId: key.agentId, call: OWN_TRANSCRIPT }) &&
+      !lostOf(transcriptOf(key))
         ? Option.some(RcMap.get(reads, key))
         : Option.none();
 
@@ -922,6 +1192,8 @@ export function turnsPool(
           const held = yield* standing;
           const gone = (yield* heldOf(held.collection, undefined)).map((turn) => turn.id);
           held.marks = NO_MARKS;
+          overlays.clear();
+          writtenHeads.clear();
 
           yield* held.rows.answer([], { gone, cursor: held.marks });
           const heads = yield* keptHeadIds(yield* pool.collection(TRANSCRIPT_HEAD));
@@ -932,13 +1204,12 @@ export function turnsPool(
       undefined,
     );
 
-    const drawn: TurnsPool["drawn"] = (agentId, answered, shows) =>
+    const drawn: TurnsPool["drawn"] = (key, answered, shows) =>
       Effect.scoped(
         Effect.gen(function* () {
           const held = yield* standing;
           const { collection } = held;
-          const transcript = { agentId, call: OWN_TRANSCRIPT };
-          const key = { agentId, callId: undefined };
+          const transcript = transcriptOf(key);
 
           yield* Effect.acquireRelease(
             Effect.sync(() => counted(transcript, 1)),
@@ -977,7 +1248,10 @@ export function turnsPool(
             heard = true;
             answered(
               aboveGap(
-                query.toArray.map((row) => rowOf<PooledTurn, object>(row)),
+                withOverlay(
+                  query.toArray.map((row) => rowOf<PooledTurn, object>(row)),
+                  overlayOf(transcript),
+                ),
                 opened,
               ),
             );
@@ -1037,29 +1311,34 @@ export function turnsPool(
         }),
       );
 
-    const kept: TurnsPool["kept"] = (agentId) =>
-      Effect.gen(function* () {
-        const held = yield* standing;
+    const kept: TurnsPool["kept"] = (key) =>
+      guarded(
+        Effect.gen(function* () {
+          const held = yield* standing;
+          const transcript = transcriptOf(key);
+          const opened = openedOf(held.marks, transcript);
 
-        const turns = yield* newestOf(
-          held.collection,
-          { agentId, call: OWN_TRANSCRIPT },
-          TURNS_FIRST_DRAWN,
-        );
+          if (opened === undefined) return NOTHING_KEPT;
+          const turns = yield* newestOf(held.collection, transcript, TURNS_FIRST_DRAWN);
 
-        const head = yield* keptHeadOf(yield* pool.collection(TRANSCRIPT_HEAD), agentId);
+          const head =
+            transcript.call === OWN_TRANSCRIPT
+              ? yield* keptHeadOf(yield* pool.collection(TRANSCRIPT_HEAD), key.agentId)
+              : opened.head;
 
-        const messages = turns
-          .toSorted((one, other) => one.seq - other.seq)
-          .map(({ agentId: _agentId, call: _call, ...message }) => message);
+          const messages = aboveGap(turns, opened)
+            .toSorted((one, other) => one.seq - other.seq)
+            .map(({ agentId: _agentId, call: _call, ...message }) => message);
 
-        return { messages, head };
-      });
+          return { landed: true, messages, head };
+        }),
+        NOTHING_KEPT,
+      );
 
     return {
       forgetAgent,
       drawn,
-      older,
+      older: olderOf,
       borrowed,
       forget,
       headsStood: Effect.asVoid(standing),

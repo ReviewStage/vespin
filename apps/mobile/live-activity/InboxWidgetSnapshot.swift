@@ -10,6 +10,7 @@ struct InboxWidgetSnapshot: Codable, Equatable {
   }
 
   var workspace: String
+  var workspaceId: String?
   var waiting: Int
   var wholeAccount: Bool
   var ids: [String]
@@ -41,14 +42,21 @@ struct InboxWidgetSnapshot: Codable, Equatable {
     WidgetCenter.shared.reloadTimelines(ofKind: Self.kind)
   }
 
-  func taking(news id: String, title: String?, ask: String?, badge: Int?) -> InboxWidgetSnapshot {
+  func taking(
+    news id: String, workspaceId: String?, title: String?, ask: String?, asks: Bool
+  ) -> InboxWidgetSnapshot {
     var next = self
-    if wholeAccount, let badge { next.waiting = max(0, badge) }
-    let known = rows.first { $0.id == id }
-    guard wholeAccount || ids.contains(id) else { return next }
+    let held = rows.first { $0.id == id }
+    let counted = ids.contains(id) || held != nil
+    let ours = wholeAccount || (workspaceId != nil && workspaceId == self.workspaceId)
+    let whole = ids.count < Self.maxIds
+    guard counted || (asks && ours && whole) else { return next }
+    if !counted {
+      next.waiting += 1
+      next.ids = Array(([id] + ids).prefix(Self.maxIds))
+    }
     let row = Row(
-      id: id, title: Self.clipped(title ?? known?.title ?? ""), task: known?.task ?? "", ask: ask)
-    next.ids = Array(([id] + ids.filter { $0 != id }).prefix(Self.maxIds))
+      id: id, title: Self.clipped(title ?? held?.title ?? ""), task: held?.task ?? "", ask: ask)
     next.rows = Array(
       ([row] + rows.filter { $0.id != id }).prefix(min(Self.maxRows, next.waiting)))
     return next

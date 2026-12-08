@@ -3213,6 +3213,63 @@ it.effect.each([
       const opened = harness.held().at(-1);
       assert.equal(opened?.messages.length, laid);
       assert.equal(opened?.messages.at(-1)?.seq, served);
+      assert.equal(opened?.before, String(served - laid + 1));
+    }),
+);
+
+it.effect.each([
+  { moved: "newer kept turns move", served: 61, first: "older-9", before: "9" },
+  {
+    moved: "kept turns run a whole window past it",
+    served: 200,
+    first: `${AGENT_ID}-151`,
+    before: "151",
+  },
+])(
+  "with transcripts kept, an older page a reader scrolled to is laid below the kept turns only while they still meet it, when $moved",
+  ({ served, first, before }) =>
+    Effect.gen(function* () {
+      const pool = yield* entityPool();
+      const read = transcriptRead();
+
+      const turns = yield* turnsPool({
+        pool,
+        on: () => true,
+        seal: read.seal,
+        before: read.before,
+      });
+
+      const older = {
+        messages: [{ id: "older-9", seq: 9, role: "assistant" as const, parts: [] }],
+        before: "9",
+      };
+
+      const harness = yield* subject({
+        pool,
+        turns,
+        agentClient: { messagesBefore: () => Effect.succeed(older) },
+      });
+
+      read.serve(
+        AGENT_ID,
+        Array.from({ length: 60 }, (_, at) => windowRow(AGENT_ID, at + 1)),
+      );
+      yield* harness.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+      yield* settled;
+      yield* harness.acts.AGENTS_TRANSCRIPT_OLDER({ ...FOLLOWED, before: "11" });
+      yield* settled;
+
+      read.serve(
+        AGENT_ID,
+        Array.from({ length: served }, (_, at) => windowRow(AGENT_ID, at + 1)),
+      );
+      yield* TestClock.adjust("1 second");
+      yield* settled;
+
+      const laid = harness.held().at(-1);
+      assert.equal(laid?.messages.at(-1)?.seq, served);
+      assert.equal(laid?.messages[0]?.id, first);
+      assert.equal(laid?.before, before);
     }),
 );
 
@@ -3283,7 +3340,9 @@ it.effect(
           const told = yield* Queue.unbounded<number>();
 
           const drawing = yield* Effect.forkChild(
-            turns.drawn(agentId, (rows) => Queue.offerUnsafe(told, rows.length)),
+            turns.drawn({ agentId, callId: undefined }, (rows) =>
+              Queue.offerUnsafe(told, rows.length),
+            ),
           );
 
           while ((yield* Queue.take(told)) === 0) yield* Effect.void;

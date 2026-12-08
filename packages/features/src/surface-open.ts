@@ -13,8 +13,16 @@ export const SURFACE_KIND = {
   TRANSCRIPT: "transcript",
   CHAT: "chat",
   THREAD: "thread",
+  THREADS: "threads",
+  PINS: "pins",
   INBOX: "inbox",
+  ASK: "ask",
   TASK: "task",
+  COMMENTS: "comments",
+  PAGE: "page",
+  HISTORY: "history",
+  SIDEBAR: "sidebar",
+  PERSON: "person",
 } as const;
 
 export type SurfaceKind = (typeof SURFACE_KIND)[keyof typeof SURFACE_KIND];
@@ -34,7 +42,7 @@ export const SURFACE_PLACEHOLDER = {
   SPINNER: "spinner",
 } as const;
 
-type SurfacePlaceholder = (typeof SURFACE_PLACEHOLDER)[keyof typeof SURFACE_PLACEHOLDER];
+export type SurfacePlaceholder = (typeof SURFACE_PLACEHOLDER)[keyof typeof SURFACE_PLACEHOLDER];
 
 export const SURFACE_PLATFORM = {
   DESKTOP: "desktop",

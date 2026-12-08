@@ -1,6 +1,7 @@
 import {
   createContext,
   type ReactNode,
+  useCallback,
   useContext,
   useLayoutEffect,
   useState,
@@ -68,6 +69,19 @@ export function useKeptShownNow(): boolean {
   return useSyncExternalStore(shown.listen, shown.now, shown.now);
 }
 
+export function useKeptShownWhile(open: boolean): boolean {
+  const shown = useKeptShown();
+
+  const listen = useCallback(
+    (heard: () => void) => (open ? shown.listen(heard) : NOTHING),
+    [open, shown],
+  );
+
+  const now = useCallback(() => !open || shown.now(), [open, shown]);
+
+  return useSyncExternalStore(listen, now, now);
+}
+
 export function whileKeptShown(
   shown: KeptShown,
   start: () => (() => void) | undefined,
@@ -95,17 +109,46 @@ export function whileKeptShown(
   };
 }
 
+interface KeptSignals {
+  readonly holding: string | undefined;
+  readonly onScreen: KeptShownSignal;
+  readonly signal: KeptShownSignal;
+}
+
+function keptSignals(holding: string | undefined, shown: boolean, answering: boolean): KeptSignals {
+  return {
+    holding,
+    onScreen: keptShownSignal(shown),
+    signal: keptShownSignal(shown && answering),
+  };
+}
+
+function useKeptSignals(
+  holding: string | undefined,
+  shown: boolean,
+  answering: boolean,
+): KeptSignals {
+  const [standing, setStanding] = useState(() => keptSignals(holding, shown, answering));
+
+  if (standing.holding === holding) return standing;
+  const fresh = keptSignals(holding, shown, answering);
+  setStanding(fresh);
+
+  return fresh;
+}
+
 export function KeptPane({
   shown,
   answering = true,
+  holding,
   children,
 }: {
   shown: boolean;
   answering?: boolean | undefined;
+  holding?: string | undefined;
   children: ReactNode;
 }): React.JSX.Element {
-  const [onScreen] = useState(() => keptShownSignal(shown));
-  const [signal] = useState(() => keptShownSignal(shown && answering));
+  const { onScreen, signal } = useKeptSignals(holding, shown, answering);
   useLayoutEffect(() => {
     onScreen.set(shown);
     signal.set(shown && answering);

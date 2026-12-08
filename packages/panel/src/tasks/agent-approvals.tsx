@@ -47,7 +47,7 @@ import {
 } from "@repo/ui";
 import type { ShownError } from "@repo/ui/reported-failure";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
-import { useQuery } from "@tanstack/react-query";
+
 import { Predicate } from "effect";
 import {
   createContext,
@@ -61,7 +61,7 @@ import {
 import type { AgentActAnswer, Unreached } from "../act.js";
 import { failureShown } from "../failure-report.js";
 import { showToast } from "../toast.js";
-import { appStateQuery, selectAppSettingsView } from "../use-app-state.js";
+import { selectAppSettingsView, useAppStateSlice } from "../use-app-state.js";
 import { useHandedWords } from "./box-words.js";
 import { MessageBox, useMessageBox } from "./message-box.js";
 import type { HeldCall } from "./transcript-blocks.js";
@@ -125,33 +125,36 @@ export function useAgentPermissionMode(input: {
   const latest = useRef(input);
   latest.current = input;
   const writes = useRef(0);
+  const runtime = agent?.runtime;
+  const mode = agent === undefined || !choosesMode(runtime) ? undefined : modeOf(agent);
+  const noted = note !== undefined && note.agentId === agent?.id ? note.words : undefined;
 
-  if (agent === undefined || !choosesMode(agent.runtime)) return undefined;
+  const choose = useCallback((next: AgentPermissionMode) => {
+    const now = latest.current.agent;
 
-  const choose = (mode: AgentPermissionMode) => {
-    if (mode === modeOf(agent)) return;
+    if (now === undefined || next === modeOf(now)) return;
     writes.current += 1;
     const write = writes.current;
     setNote(undefined);
     showToast({
       replayUnmasked: true,
-      words: `${PERMISSION_MODE_LABEL[mode]}. ${MODE_APPLIES}`,
+      words: `${PERMISSION_MODE_LABEL[next]}. ${MODE_APPLIES}`,
       tone: STATUS_TONE.COMPLETE,
-      glyph: MODE_GLYPH[mode],
+      glyph: MODE_GLYPH[next],
     });
-    latest.current.write(agent.id, mode).then((answer) => {
+    latest.current.write(now.id, next).then((answer) => {
       if (write !== writes.current || !("failure" in answer)) return;
-      setNote({ agentId: agent.id, words: MODE_CHANGE_FAILED });
+      setNote({ agentId: now.id, words: MODE_CHANGE_FAILED });
     });
-  };
+  }, []);
 
-  return {
-    mode: modeOf(agent),
-    modes: modesOf(agent.runtime),
-    choose,
-    applies: MODE_APPLIES,
-    note: note?.agentId === agent.id ? note.words : undefined,
-  };
+  return useMemo(
+    () =>
+      mode === undefined
+        ? undefined
+        : { mode, modes: modesOf(runtime), choose, applies: MODE_APPLIES, note: noted },
+    [mode, runtime, choose, noted],
+  );
 }
 
 const selectDefaultMode = (state: AppStateSnapshot): AgentPermissionMode =>
@@ -162,9 +165,7 @@ export function useNewAgentPermissionMode(input: {
   picked: AgentPermissionMode | undefined;
   choose: (mode: AgentPermissionMode) => void;
 }): AgentModeControl | undefined {
-  const fallback =
-    useQuery({ ...appStateQuery, select: selectDefaultMode }).data ??
-    AGENT_PERMISSION_MODE.FULL_ACCESS;
+  const fallback = useAppStateSlice(selectDefaultMode) ?? AGENT_PERMISSION_MODE.FULL_ACCESS;
 
   const provider = input.model === undefined ? undefined : providerOf(input.model);
   const runtime = provider === undefined ? undefined : harnessOfProvider(provider);

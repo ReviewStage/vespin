@@ -7,11 +7,13 @@ import { INBOX_STATUS, INBOX_WIRE_VERSION } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { PAGE_OWNER, PAGE_SHOWER } from "@repo/features/page-wire";
+import { SYNC_FAMILY } from "@repo/features/sync-families";
 import type { Task } from "@repo/features/task-wire";
 import { TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
 import { IDLE_TASKS_VIEW, TASKS_READ, type TasksView } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
 import { agentTab, pageTab } from "@repo/ui/tab-strip-model";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -420,6 +422,39 @@ test("a page chosen in a Manager's side panel stands on the Manager", async () =
     tab.control().sidePanel.pages.map((each) => each.place),
     [{ agentId: manager.id }],
   );
+});
+
+test("a page the device kept for the task can be chosen before the task's pages are read", async () => {
+  const pageId = "5d7f9b1c-3e5a-4b7c-9d1e-2f4a6b8c0d3e";
+  const listed = { ...LISTED, listed: true, activeTaskId: "alerts" };
+
+  handState(
+    { [SYNC_FAMILY.TASKS.switch]: true },
+    {
+      tasks: listed,
+      syncApplied: [SYNC_FAMILY.TASKS.switch],
+      [LIVE_READ.PAGES]: { [PAGE_OWNER.TASK]: {}, [PAGE_OWNER.AGENT]: {} },
+      [LIVE_READ.POOL_ROWS]: {
+        [POOL_KIND.PAGE]: {
+          [POOL_INDEX.TASK]: {
+            alerts: {
+              rows: [{ id: pageId, title: "Alert funnel", version: 1, at: 1, taskId: "alerts" }],
+            },
+          },
+        },
+      },
+    },
+  );
+  fakeActPort({ ...fakeActPortCalls(), [ACT_KIND.TASKS_SELECT]: () => Promise.resolve(true) });
+
+  const tab = mountTab(listed);
+  await settle();
+  act(() => tab.control().onSelect("alerts"));
+  await settle();
+  act(() => tab.control().sidePanel.onChoose(pageTab(pageId)));
+  await settle();
+
+  assert.deepEqual(tab.control().sidePanel.tab, pageTab(pageId));
 });
 
 test("a link to a task's page opened from elsewhere opens the page beside the task, off the details it was left on", async () => {

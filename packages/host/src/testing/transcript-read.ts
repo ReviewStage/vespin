@@ -85,6 +85,7 @@ export function transcriptRead() {
   const served = new Map<string, readonly Served[]>();
   const rewound = new Set<string>();
   const refused = new Set<string>();
+  const refusedCalls = new Set<string>();
   const asked: string[] = [];
   const versions = new Map<string, number>();
   let moved = Deferred.makeUnsafe<void>();
@@ -96,17 +97,27 @@ export function transcriptRead() {
     moved = Deferred.makeUnsafe<void>();
   };
 
-  const turned = new Map<string, string>();
+  const turned = new Map<string, readonly string[]>();
   const heads = new Map<string, TranscriptHead>();
 
   const turnsOf = (agentId: string) => {
-    const status = turned.get(agentId);
-
-    return status === undefined ? [] : [{ status, rows: 1, stopped: 0, changedAt: 0 }];
+    return (turned.get(agentId) ?? []).map((status) => ({
+      status,
+      rows: 1,
+      stopped: 0,
+      changedAt: 0,
+    }));
   };
 
-  const answer = (agentId: string, cursor: string): TurnsAnswer | LiveFailure => {
-    if (refused.has(agentId)) return { failure: HOSTED_API_ERROR.NOT_FOUND, gone: true };
+  const answer = (
+    agentId: string,
+    cursor: string,
+    callId: string | undefined,
+  ): TurnsAnswer | LiveFailure => {
+    if (refused.has(agentId) || (callId !== undefined && refusedCalls.has(callId))) {
+      return { failure: HOSTED_API_ERROR.NOT_FOUND, gone: true };
+    }
+
     const [seq = 0, revision = 0] = cursor.split(":").map(Number);
     const rows = served.get(agentId) ?? [];
     const whole = rewound.delete(agentId);
@@ -156,7 +167,7 @@ export function transcriptRead() {
         return Effect.andThen(Deferred.await(moved), seal({ key, poll, after, cursor }));
       }
 
-      return Effect.succeed(answer(key.agentId, cursor));
+      return Effect.succeed(answer(key.agentId, cursor, key.callId));
     });
 
   const pages: string[] = [];
@@ -249,13 +260,17 @@ export function transcriptRead() {
         Deferred.doneUnsafe(release, Effect.void);
       });
     },
-    head: (agentId: string, head: TranscriptHead) => {
-      heads.set(agentId, head);
+    head: (agentId: string, head: TranscriptHead | undefined) => {
+      if (head === undefined) heads.delete(agentId);
+      else heads.set(agentId, head);
       wake(agentId);
     },
-    turn: (agentId: string, status: string) => {
-      turned.set(agentId, status);
+    turn: (agentId: string, ...statuses: readonly string[]) => {
+      turned.set(agentId, statuses);
       wake(agentId);
+    },
+    refuseCall: (callId: string) => {
+      refusedCalls.add(callId);
     },
     refuse: (agentId: string) => {
       refused.add(agentId);

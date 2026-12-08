@@ -6,6 +6,7 @@ import {
   type HeldRows,
   type RowCollection,
   type RowKind,
+  readByField,
   rowOf,
 } from "@repo/sync";
 import { createLiveQueryCollection, eq } from "@tanstack/db";
@@ -23,6 +24,7 @@ import {
 import type { LaidMessages } from "./messages-pool.js";
 import { OLDER_PAGE, type OlderPage } from "./pool-rows.js";
 import { SWITCHED_STORED } from "./sync-switches.js";
+import { type DrawnThread, type ThreadsAnswered, threadsDrawn } from "./threads-drawn.js";
 
 const THREADS_KEPT = 200;
 
@@ -231,70 +233,14 @@ function guarded<A>(kept: Effect.Effect<A>, failed: A): Effect.Effect<A> {
   );
 }
 
-function drawnOf(
-  pool: EntityPool,
-  held: Stood,
-  answer: (rows: readonly PooledManagerThread[]) => void,
-  shows: number | undefined,
-): Effect.Effect<void, never, Scope.Scope> {
-  return Effect.gen(function* () {
-    const { collection } = held;
-
-    const query = yield* Effect.acquireRelease(
-      Effect.sync(() =>
-        drawnQuery(collection, Math.min(shows ?? THREADS_FIRST_DRAWN, THREADS_KEPT)),
-      ),
-      (made) => Effect.promise(() => made.cleanup()),
-    );
-
-    const moved = yield* Deferred.make<void>();
-    let read = false;
-
-    const lay = () => {
-      if (!read) return;
-
-      if (pool.standing(MANAGER_THREAD)?.collection !== collection) {
-        Deferred.doneUnsafe(moved, Effect.void);
-
-        return;
-      }
-
-      answer(
-        confirmed(
-          query.toArray.map((row) => rowOf<PooledManagerThread, object>(row)),
-          held.marks,
-        ),
-      );
-    };
-
-    yield* Effect.acquireRelease(
-      Effect.sync(() => query.subscribeChanges(lay, { includeInitialState: false })),
-      (subscription) => Effect.sync(() => subscription.unsubscribe()),
-    );
-    yield* Effect.acquireRelease(
-      Effect.sync(() => pool.watch(lay)),
-      (stop) => Effect.sync(stop),
-    );
-    yield* Effect.promise(() => query.preload());
-    read = true;
-    lay();
-    yield* Effect.forkScoped(
-      Effect.andThen(
-        Effect.sleep(0),
-        Effect.promise(async () => {
-          await query.utils.setWindow({ offset: 0, limit: Number.MAX_SAFE_INTEGER });
-        }),
-      ),
-    );
-    yield* Deferred.await(moved);
-  });
-}
-
 export type PooledManagerThread = ThreadRow & { readonly id: string };
+
+export type DrawnManagerThread = DrawnThread<PooledManagerThread>;
 
 export const MANAGER_THREAD: RowKind<PooledManagerThread, never> = {
   key: (thread) => thread.id,
   stored: SWITCHED_STORED.MANAGER_THREAD,
+  byKeys: readByField<PooledManagerThread>("id"),
   indexed: [{ field: (thread) => thread.agentId, after: ["latestSeq"] }],
   first: (rows) => drawnQuery(rows, THREADS_FIRST_DRAWN),
   drawn: () => undefined,
@@ -314,11 +260,12 @@ export interface ManagerThreadsPoolDependencies {
   readonly on: () => boolean;
   readonly seal: (asked: ManagerThreadsSeal) => Effect.Effect<ManagerThreadsAnswer | LiveFailure>;
   readonly lay: (laid: LaidMessages) => Effect.Effect<void>;
+  readonly messagesStood: Effect.Effect<void>;
 }
 
 export interface ManagerThreadsPool {
   readonly drawn: (
-    answered: (rows: readonly PooledManagerThread[]) => void,
+    answered: ThreadsAnswered<DrawnManagerThread>,
     shows?: number,
   ) => Effect.Effect<void>;
   readonly older: Effect.Effect<OlderPage>;
@@ -337,6 +284,7 @@ export function managerThreadsPool(
     let stood: Stood | undefined;
     let holds = 0;
     let generation = 0;
+    let firstWhole = yield* Deferred.make<boolean>();
 
     const letGo = Effect.suspend(() => {
       const was = stood;
@@ -402,15 +350,15 @@ export function managerThreadsPool(
             generation += 1;
             const kept = yield* heldOf(held.collection, undefined);
             yield* answered(held, pooledOf(rows.threads), wholeLanding(kept, rows.threads, next));
+            Deferred.doneUnsafe(firstWhole, Effect.succeed(true));
           }),
         ),
         undefined,
       );
 
-    const capped = guarded(
+    const trimmed = guarded(
       turns.withPermits(1)(
         Effect.gen(function* () {
-          if (holds > 0) return;
           const held = yield* standing;
           const landing = cappedLanding(yield* heldOf(held.collection, undefined), held.marks);
 
@@ -420,12 +368,16 @@ export function managerThreadsPool(
       undefined,
     );
 
+    const capped = Effect.suspend(() => (holds > 0 ? Effect.void : trimmed));
+
     const forget: ManagerThreadsPool["forget"] = guarded(
       turns.withPermits(1)(
         Effect.gen(function* () {
           const held = yield* standing;
           const gone = (yield* heldOf(held.collection, undefined)).map((thread) => thread.id);
           generation += 1;
+          Deferred.doneUnsafe(firstWhole, Effect.succeed(false));
+          firstWhole = yield* Deferred.make<boolean>();
 
           yield* answered(held, [], { gone, marks: NO_MARKS });
           yield* letGo;
@@ -499,6 +451,14 @@ export function managerThreadsPool(
 
     const older: ManagerThreadsPool["older"] = Effect.gen(function* () {
       if (!dependencies.on()) return OLDER_PAGE.DONE;
+      const unread = yield* standing;
+
+      if (unread.marks.cursor === undefined && unread.marks.done !== true) {
+        const whole = yield* Deferred.await(firstWhole);
+
+        if (!whole) return OLDER_PAGE.FAILED;
+      }
+
       const held = yield* standing;
       const before = held.marks.done === true ? undefined : held.marks.floor;
 
@@ -536,6 +496,8 @@ export function managerThreadsPool(
         Effect.gen(function* () {
           const held = yield* standing;
 
+          if (holds === 0) yield* Effect.forkScoped(trimmed);
+
           yield* Effect.acquireRelease(
             Effect.sync(() => {
               holds += 1;
@@ -548,9 +510,29 @@ export function managerThreadsPool(
               }),
           );
 
-          if (dependencies.on()) yield* Effect.forkScoped(restarting(attempt));
+          if (dependencies.on()) {
+            yield* Effect.forkScoped(
+              Effect.ensuring(
+                restarting(attempt),
+                Effect.sync(() => Deferred.doneUnsafe(firstWhole, Effect.succeed(false))),
+              ),
+            );
+          }
 
-          yield* drawnOf(pool, held, answer, shows);
+          yield* dependencies.messagesStood;
+          yield* threadsDrawn({
+            pool,
+            kind: MANAGER_THREAD,
+            collection: held.collection,
+            query: Effect.acquireRelease(
+              Effect.sync(() =>
+                drawnQuery(held.collection, Math.min(shows ?? THREADS_FIRST_DRAWN, THREADS_KEPT)),
+              ),
+              (made) => Effect.promise(() => made.cleanup()),
+            ),
+            confirmed: (threads) => confirmed(threads, held.marks),
+            answer,
+          });
         }),
       );
 

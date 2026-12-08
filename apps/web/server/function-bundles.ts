@@ -183,6 +183,7 @@ export async function functionBundlePlan(web: string): Promise<FunctionBundlePla
       loader: { ".sh": "text", ".wasm": "binary" },
       external: exceptions,
       banner: { js: REQUIRE_BANNER },
+      define: { "process.env.NODE_ENV": JSON.stringify("production") },
     },
   };
 }

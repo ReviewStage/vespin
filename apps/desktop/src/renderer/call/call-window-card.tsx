@@ -2,9 +2,8 @@ import { VOICE_CALL_PRESS, type VoiceCallPress } from "@repo/features/voice-wire
 import { ACT_KIND } from "@repo/host/acts";
 import { tellAct } from "@repo/panel/act";
 import { type CallCardPresses, callCardOf } from "@repo/panel/call/call-card-of";
-import { appStateQuery, selectVoiceCall } from "@repo/panel/use-app-state";
+import { selectVoiceCall, useAppStateSlice } from "@repo/panel/use-app-state";
 import { CALL_CARD_SURFACE, CallCard } from "@repo/ui";
-import { useQuery } from "@tanstack/react-query";
 
 function press(sent: VoiceCallPress): void {
   tellAct(ACT_KIND.VOICE_CALL_PRESS, { press: sent });
@@ -18,7 +17,7 @@ const PRESSES: CallCardPresses = {
 };
 
 export function CallWindowCard(): React.JSX.Element | null {
-  const call = useQuery({ ...appStateQuery, select: selectVoiceCall }).data;
+  const call = useAppStateSlice(selectVoiceCall);
 
   if (call === undefined || call === null) return null;
 

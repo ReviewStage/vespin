@@ -46,12 +46,7 @@ import { actMutation } from "../act-mutations.js";
 import { copyThroughShell } from "../copy-feedback.js";
 import { refusedShown } from "../failure-report.js";
 import { mcpClientsQuery, mcpClientsRetryMutation } from "../live-reads.js";
-import {
-  appStateQuery,
-  selectAccount,
-  selectCapability,
-  useAppStateSlice,
-} from "../use-app-state.js";
+import { selectAccount, selectCapability, useAppStateSlice } from "../use-app-state.js";
 import { ReadFailed } from "./marks.js";
 import { useMcpClientRevoke } from "./mcp-clients-section.js";
 import { MenuRow } from "./menu-row.js";
@@ -310,9 +305,7 @@ function cliGrant(clients: readonly McpClient[]): McpClient | undefined {
 }
 
 export function CliSection(): React.JSX.Element {
-  const installs =
-    useQuery({ ...appStateQuery, select: selectCapability(HOST_CAPABILITY.CLI_INSTALL) }).data ===
-    true;
+  const installs = useAppStateSlice(selectCapability(HOST_CAPABILITY.CLI_INSTALL)) === true;
 
   const account = useAppStateSlice(selectAccount);
   const accountId = signedInAccountId(account);

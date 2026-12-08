@@ -79,6 +79,7 @@ import { machineCommandsRead } from "./reads/machine-commands.js";
 import { machinesRead } from "./reads/machines.js";
 import { managerChatRead, managerChatThreadRead } from "./reads/manager-chat.js";
 import {
+  managerChatPinRowsRead,
   managerChatPinsRead,
   managerThreadRowsRead,
   managerThreadsRead,
@@ -879,6 +880,7 @@ export function liveProcedures(
     managerThreads: signedIn.managerThreads.effect(answerBoundRead(managerThreadsRead)),
     messages: signedIn.messages.effect(answerBoundRead(messagesRead)),
     managerThreadRows: signedIn.managerThreadRows.effect(answerBoundRead(managerThreadRowsRead)),
+    managerChatPinRows: signedIn.managerChatPinRows.effect(answerBoundRead(managerChatPinRowsRead)),
     agentFollowers: signedIn.agentFollowers.effect(answerBoundRead(agentFollowersRead)),
     taskBrowserTabs: signedIn.taskBrowserTabs.effect(answerBoundRead(taskBrowserTabsRead)),
     agentBrowserTabs: signedIn.agentBrowserTabs.effect(answerBoundRead(agentBrowserTabsRead)),

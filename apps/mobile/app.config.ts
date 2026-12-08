@@ -270,6 +270,8 @@ const LIVE_ACTIVITY: AppExtension = {
     { FROM: "modules/live-activity/ios", NAME: "CallActivityAttributes.swift" },
     { FROM: "live-activity", NAME: "InboxWidget.swift" },
     INBOX_WIDGET_SNAPSHOT,
+    { FROM: "live-activity", NAME: "AgentsWidget.swift" },
+    { FROM: "modules/live-activity/ios", NAME: "AgentsWidgetSnapshot.swift" },
     { FROM: "live-activity", NAME: "MessageChiefControl.swift" },
     MESSAGE_CHIEF_INTENT,
   ],

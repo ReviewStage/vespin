@@ -85,7 +85,11 @@ export function useAskingRows(
 
 export interface ChatThreadAskRead {
   readonly ask:
-    | { readonly listed: InboxThreadHeld; readonly readerId: string | undefined }
+    | {
+        readonly listed: InboxThreadHeld;
+        readonly readerId: string | undefined;
+        readonly messageId: string;
+      }
     | undefined;
   readonly reading: boolean;
 }
@@ -94,24 +98,31 @@ export function useChatThreadAsk(agentId: string, messages: readonly string[]): 
   const { rows, read } = useManagerAskRowsRead(agentId);
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
 
-  const row = useMemo(
+  const messageId = useMemo(
     () =>
-      messages
-        .map((id) => rows.get(id))
-        .find((each) => each !== undefined && asksReader(each, readerId)),
+      messages.find((id) => {
+        const each = rows.get(id);
+
+        return each !== undefined && asksReader(each, readerId);
+      }),
     [rows, messages, readerId],
   );
+
+  const row = messageId === undefined ? undefined : rows.get(messageId);
 
   const { listed } = useInboxThread(row?.id);
 
   if (!read || (row !== undefined && listed === undefined))
     return { ask: undefined, reading: true };
 
-  if (row === undefined || listed === undefined) return { ask: undefined, reading: false };
+  if (row === undefined || messageId === undefined || listed === undefined)
+    return { ask: undefined, reading: false };
 
   return {
     ask:
-      chatAskOf(listed.item, readerId)?.kind === CHAT_ASK.READER ? { listed, readerId } : undefined,
+      chatAskOf(listed.item, readerId)?.kind === CHAT_ASK.READER
+        ? { listed, readerId, messageId }
+        : undefined,
     reading: false,
   };
 }

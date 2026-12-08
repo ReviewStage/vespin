@@ -3,6 +3,7 @@ import { type Actor, actorName } from "@repo/ui/actor-model";
 import { land } from "@repo/ui/landed";
 import type { VirtualRowsHandle } from "@repo/ui/virtual-rows";
 import {
+  memo,
   type RefObject,
   useCallback,
   useEffect,
@@ -126,7 +127,7 @@ function SheetTag({
   );
 }
 
-export function AgentRail({
+export const AgentRail = memo(function AgentRail({
   lines,
   list,
   rows,
@@ -173,4 +174,4 @@ export function AgentRail({
   const rail = <TranscriptRail marks={marks} narrow={narrow} onJump={onJump} />;
 
   return tab === null ? rail : createPortal(rail, tab);
-}
+});

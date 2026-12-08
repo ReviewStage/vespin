@@ -116,7 +116,6 @@ import {
   latestTurnsOf,
   latestTurnsOfReached,
   type TurnUsageRow,
-  turnUsagesOf,
 } from "./message-reads.js";
 import { TaskAgentUnstopped } from "./task-store.js";
 import {
@@ -189,13 +188,7 @@ export interface AgentStarted {
 
 export type AgentLatestTurn = LatestTurn;
 
-export {
-  lastSettledTurnsOfReached,
-  latestTurnsOf,
-  latestTurnsOfReached,
-  type TurnUsageRow,
-  turnUsagesOf,
-};
+export { lastSettledTurnsOfReached, latestTurnsOf, latestTurnsOfReached, type TurnUsageRow };
 
 export type WithRepository<A extends { readonly repository: string | null }> = A & {
   readonly repository: string;

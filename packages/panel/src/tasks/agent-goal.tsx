@@ -3,12 +3,11 @@ import {
   type AgentGoal,
   GOAL_ASK_WAIT_MS,
   GOAL_NOTICE_LOOK,
+  type GoalRead,
   goalAsShown,
   goalNoticeShown,
   goalSettled,
-  readGoal,
 } from "@repo/features/agent-goal-model";
-import type { AgentTranscriptMessage } from "@repo/features/agent-wire";
 import { GOAL_REACH, type GoalReach } from "@repo/features/harness-spec";
 import { countWords, TERM } from "@repo/features/words";
 import {
@@ -39,7 +38,7 @@ import {
 } from "@repo/ui";
 import { CircleCheckIcon, CircleSlashIcon, GLYPH } from "@repo/ui/icons";
 import { GOAL_EVENT, type GoalNotice } from "@repo/wire/ui-messages";
-import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, memo, type ReactNode, useContext, useEffect, useState } from "react";
 import { PLAN_BODY_LAYOUT, Plan, PlanContent, PlanHeader, PlanIcon } from "../ai-elements/plan.js";
 import { COMPOSER_DOCK_CLASS } from "./agent-composer.js";
 import { TranscriptWords } from "./transcript-blocks.js";
@@ -166,26 +165,23 @@ function GoalCard({
   );
 }
 
-export function GoalDock({
-  messages,
+export const GoalDock = memo(function GoalDock({
+  read,
   going,
-  older,
   working,
   reach,
   onPause,
   onResume,
   onClear,
 }: {
-  messages: readonly AgentTranscriptMessage[];
+  read: GoalRead;
   going: readonly string[];
-  older: boolean;
   working: boolean;
   reach: GoalReach;
   onPause: (() => void) | undefined;
   onResume: (() => void) | undefined;
   onClear: (() => void) | undefined;
 }): ReactNode {
-  const read = useMemo(() => readGoal(messages, older, reach), [messages, older, reach]);
   const [now, setNow] = useState(() => Date.now());
   const sentAt = read.asked?.sentAt;
 
@@ -262,7 +258,7 @@ export function GoalDock({
       </List>
     </div>
   );
-}
+});
 
 function trailGlyph(event: GoalNotice["event"]): ReactNode {
   switch (event) {

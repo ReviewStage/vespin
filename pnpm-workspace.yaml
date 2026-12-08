@@ -48,7 +48,7 @@ catalog:
   "@tanstack/db": 1.0.0-rc.1.5
   "@tanstack/db-sqlite-persistence-core": 1.0.0-rc.1.5
   "@tanstack/react-db": 1.0.0-rc.1.5
-  "@tanstack/react-query": 5.108.5
+  "@tanstack/react-query": 5.108.6
   "@types/hast": 3.0.5
   "@types/mdast": 4.0.4
   "@types/pg": 8.23.1
@@ -73,7 +73,7 @@ catalog:
   posthog-js: 1.418.17
   react-native: 0.88.1
   react-native-safe-area-context: 5.11.1
-  react-native-screens: 4.30.1
+  react-native-screens: 4.31.0
   react-native-webview: 14.0.1
   recharts: 3.11.1
   tailwindcss: 4.3.5
@@ -116,7 +116,7 @@ patchedDependencies:
   expo-notifications@58.1.8: patches/expo-notifications@58.1.8.patch
   expo-quick-actions@6.0.2: patches/expo-quick-actions@6.0.2.patch
   expo-symbols@58.0.4: patches/expo-symbols@58.0.4.patch
-  react-native-screens@4.30.1: patches/react-native-screens@4.30.1.patch
+  react-native-screens@4.31.0: patches/react-native-screens@4.31.0.patch
   "@expo/ui@58.0.27": patches/@expo__ui@58.0.27.patch
   "@shopify/flash-list@2.3.2": patches/@shopify__flash-list@2.3.2.patch
   "@tiptap/extension-list@3.33.1": patches/@tiptap__extension-list@3.33.1.patch

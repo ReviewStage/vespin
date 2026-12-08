@@ -1,8 +1,8 @@
 import { SURFACE_FAMILY, SURFACE_KIND, SURFACE_PLACEHOLDER } from "@repo/features/surface-open";
-import { useQuery } from "@tanstack/react-query";
+
 import { useEffect, useRef } from "react";
 import { beginSurfaceOpen, endSurfaceOpen, type SurfaceOpening } from "../surface-open-span.js";
-import { appStateQuery } from "../use-app-state.js";
+import { useAppStateSlice } from "../use-app-state.js";
 import { selectInboxStored } from "./use-inbox-items.js";
 
 export interface InboxOpenSlot {
@@ -31,7 +31,7 @@ export function useInboxOpenSpan({
   rows,
   subject,
 }: InboxOpenDrawn): void {
-  const { data: stored } = useQuery({ ...appStateQuery, select: selectInboxStored });
+  const stored = useAppStateSlice(selectInboxStored);
   const lean = stored === true;
   const drawnNow = useRef({ lean, waiting, subject });
   drawnNow.current = { lean, waiting, subject };

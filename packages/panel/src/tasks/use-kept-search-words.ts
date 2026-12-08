@@ -12,7 +12,7 @@ import { keepPreviousData, queryOptions, skipToken, useQuery } from "@tanstack/r
 import { useMemo } from "react";
 import { askAct } from "../act.js";
 import { QUERY_ROOT } from "../query-keys.js";
-import { appStateQuery } from "../use-app-state.js";
+import { useAppStateSlice } from "../use-app-state.js";
 import { selectInboxStored } from "./use-inbox-items.js";
 
 export type KeptSearchWords = ReadonlyMap<string, readonly string[]>;
@@ -58,7 +58,7 @@ export function searchWordsOf(
 }
 
 export function useKeptSearchWords(query: string, asked: boolean): KeptSearchWords | undefined {
-  const { data: stored } = useQuery({ ...appStateQuery, select: selectInboxStored });
+  const stored = useAppStateSlice(selectInboxStored);
   const lean = stored === true;
 
   const tokens = useMemo(
@@ -71,7 +71,7 @@ export function useKeptSearchWords(query: string, asked: boolean): KeptSearchWor
     [lean, asked, query],
   );
 
-  const { data: moved = 0 } = useQuery({ ...appStateQuery, select: selectWordsMoved });
+  const moved = useAppStateSlice(selectWordsMoved) ?? 0;
   const { data } = useQuery(keptWordsQueryOptions(tokens, moved));
 
   if (!lean) return undefined;

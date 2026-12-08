@@ -1,6 +1,7 @@
 import { type InboxRow, inboxRowDrawn, inboxRowOf } from "@repo/features/inbox-digest";
 import { INBOX_STATUS, type InboxItem, inboxItemSchema } from "@repo/features/inbox-wire";
 import type { Refused, RowKind, Written } from "@repo/sync";
+import { readByField } from "@repo/sync";
 import { Effect, Schema, type Scope } from "effect";
 import { INBOX_KEPT_VERSION } from "./inbox-messages.js";
 import { confirmWrite, type TxWait } from "./live-follow.js";
@@ -223,6 +224,11 @@ export type PlacedInboxFields = Omit<InboxItem, "thread"> & { readonly taskId: s
 export const INBOX_THREAD: RowKind<PlacedInboxRow, InboxChange> = {
   key: (row) => row.id,
   stored: { name: "inboxThread", version: INBOX_KEPT_VERSION },
+  byKeys: readByField<PlacedInboxRow>("id"),
+  indexed: [
+    { field: (row) => row.id, later: true },
+    { field: (row) => row.agentId, later: true },
+  ],
   drawn: (change, row) => (row === undefined ? undefined : drawnRow(change, row)),
 };
 

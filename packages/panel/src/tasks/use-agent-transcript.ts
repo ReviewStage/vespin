@@ -37,13 +37,14 @@ import {
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { POOL_INDEX, POOL_KIND, type PoolKindRows } from "@repo/host/pool-rows";
 import { WINDOW_READ } from "@repo/host/read-window";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { askAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
+import { useShownWhileKept } from "../kept-pool.js";
 import {
-  poolRowsRetryMutation,
+  poolTurnsRetryMutation,
   transcriptQuery,
   transcriptRetryMutation,
   useHeld,
@@ -55,9 +56,9 @@ import {
   type PanelSpanAttribute,
   recordPanelSpan,
 } from "../panel-spans.js";
-import { usePoolRows } from "../pool-rows.js";
+import { usePoolRows, usePoolTurnsRows } from "../pool-rows.js";
 import { beginSurfaceOpen, endSurfaceOpen, type SurfaceOpening } from "../surface-open-span.js";
-import { appStateQuery, selectSyncApplied } from "../use-app-state.js";
+import { selectSyncApplied, useAppStateSlice } from "../use-app-state.js";
 import type { AgentRun } from "./agent-model.js";
 
 export type TranscriptOlderReader = (
@@ -145,14 +146,25 @@ interface Drawing {
   readonly newest: boolean;
 }
 
-function messagesOfTurns(turns: readonly PooledTurn[]): readonly AgentTranscriptMessage[] {
-  return turns
-    .toSorted((one, other) => one.seq - other.seq)
-    .map(({ agentId: _agentId, call: _call, ...message }) => message);
+const turnMessages = new WeakMap<PooledTurn, AgentTranscriptMessage>();
+
+function messageOfTurn(turn: PooledTurn): AgentTranscriptMessage {
+  const held = turnMessages.get(turn);
+
+  if (held !== undefined) return held;
+  const { agentId: _agentId, call: _call, ...message } = turn;
+
+  turnMessages.set(turn, message);
+
+  return message;
 }
 
-function useTurnsTranscript(agentId: string, drawn: boolean) {
-  const window = usePoolRows(POOL_KIND.TURN, POOL_INDEX.AGENT, drawn ? agentId : undefined);
+function messagesOfTurns(turns: readonly PooledTurn[]): readonly AgentTranscriptMessage[] {
+  return turns.toSorted((one, other) => one.seq - other.seq).map(messageOfTurn);
+}
+
+function useTurnsTranscript(transcript: AgentTranscriptKey, drawn: boolean) {
+  const window = usePoolTurnsRows(drawn ? transcript : undefined);
   const turns = window.status === WINDOW_READ.ROWS ? window.rows : undefined;
 
   const messages = useMemo(
@@ -160,29 +172,27 @@ function useTurnsTranscript(agentId: string, drawn: boolean) {
     [turns],
   );
 
-  const olderRead = useMutation(actMutation(ACT_KIND.POOL_ROWS_OLDER));
+  const olderRead = useMutation(actMutation(ACT_KIND.POOL_TURNS_OLDER));
   const { mutate: readOlder, isPending, isError } = olderRead;
-  const { mutate: retryRows } = useMutation(poolRowsRetryMutation());
+  const { mutate: retryRows } = useMutation(poolTurnsRetryMutation());
+  const { agentId, callId } = transcript;
   const [doneOn, setDoneOn] = useState<readonly PooledTurn[] | undefined>(undefined);
   const more = turns === undefined || doneOn !== turns;
 
   const retry = useCallback(
-    () => retryRows({ kind: POOL_KIND.TURN, index: POOL_INDEX.AGENT, value: agentId }),
-    [retryRows, agentId],
+    () => retryRows(callId === undefined ? { agentId } : { agentId, call: callId }),
+    [retryRows, agentId, callId],
   );
 
   const loadOlder = useCallback(() => {
     if (isPending || !more) return;
     const askedOn = turns;
-    readOlder(
-      { kind: POOL_KIND.TURN, index: POOL_INDEX.AGENT, value: agentId },
-      {
-        onSuccess: (answer) => {
-          if ("more" in answer && !answer.more) setDoneOn(askedOn);
-        },
+    readOlder(callId === undefined ? { agentId } : { agentId, call: callId }, {
+      onSuccess: (answer) => {
+        if ("more" in answer && !answer.more) setDoneOn(askedOn);
       },
-    );
-  }, [readOlder, isPending, more, agentId, turns]);
+    });
+  }, [readOlder, isPending, more, agentId, callId, turns]);
 
   return {
     messages,
@@ -305,16 +315,19 @@ function useKeyed<Entry, Value>(
 export function useAgentTranscript(input: {
   transcript: AgentTranscriptKey;
   shown: boolean;
+  reads?: boolean | undefined;
   timesOpen?: SurfaceKind | undefined;
   older?: TranscriptOlderReader | undefined;
   onStatus?: ((agentId: string, run: AgentRun) => void) | undefined;
 }): AgentTranscriptControl {
   const { transcript, shown, timesOpen, onStatus } = input;
-  const read = useHeld({ ...transcriptQuery(transcript), enabled: shown });
+  const keptReads = useShownWhileKept(shown);
+  const reads = input.reads ?? keptReads;
+  const read = useHeld({ ...transcriptQuery(transcript), enabled: reads });
   const held = heldValue(read);
-  const applied = useQuery({ ...appStateQuery, select: SELECT_TRANSCRIPTS_APPLIED }).data === true;
-  const fromDevice = applied && transcript.callId === undefined;
-  const turns = useTurnsTranscript(transcript.agentId, shown && fromDevice);
+  const applied = useAppStateSlice(SELECT_TRANSCRIPTS_APPLIED) === true;
+  const fromDevice = applied;
+  const turns = useTurnsTranscript(transcript, reads && fromDevice);
 
   const drawing: Drawing = fromDevice
     ? turns.drawing
@@ -323,8 +336,9 @@ export function useAgentTranscript(input: {
   const drawingNow = useRef(drawing);
   drawingNow.current = drawing;
   const { mutate: retry } = useMutation(transcriptRetryMutation());
-  const keptHead = useKeptHead(transcript.agentId, shown && fromDevice, turns.drawing.newest);
-  const word: TranscriptWord | undefined = fromDevice ? (keptHead ?? held?.word) : held?.word;
+  const ownKept = shown && fromDevice && transcript.callId === undefined;
+  const keptHead = useKeptHead(transcript.agentId, ownKept, turns.drawing.newest);
+  const word: TranscriptWord | undefined = ownKept ? (keptHead ?? held?.word) : held?.word;
   const older = input.older ?? windowTranscriptOlder;
   const latest = useRef({ onStatus, older });
   latest.current = { onStatus, older };

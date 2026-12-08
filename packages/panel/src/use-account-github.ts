@@ -3,20 +3,20 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { STATUS_TONE } from "@repo/ui";
-import { useQuery } from "@tanstack/react-query";
+
 import { useMemo } from "react";
 import { actMutation } from "./act-mutations.js";
 import type { GitHubConnectControl } from "./github-connect.js";
 import { useMutationCalls } from "./mutation-calls.js";
 import { useToast } from "./toast.js";
-import { appStateQuery, selectFixtureStaged, selectListedTasks } from "./use-app-state.js";
+import { selectFixtureStaged, selectListedTasks, useAppStateSlice } from "./use-app-state.js";
 
 const selectListedGitHub = (state: AppStateSnapshot): GitHubConnection | undefined =>
   selectListedTasks(state).github;
 
 export function useAccountGitHub(): GitHubConnectControl {
-  const connection = useQuery({ ...appStateQuery, select: selectListedGitHub }).data;
-  const staged = useQuery({ ...appStateQuery, select: selectFixtureStaged }).data === true;
+  const connection = useAppStateSlice(selectListedGitHub);
+  const staged = useAppStateSlice(selectFixtureStaged) === true;
   const { mutateAsync: sendConnect } = useMutationCalls(actMutation(ACT_KIND.GITHUB_CONNECT));
   const { mutateAsync: sendDisconnect } = useMutationCalls(actMutation(ACT_KIND.GITHUB_DISCONNECT));
   const toast = useToast();

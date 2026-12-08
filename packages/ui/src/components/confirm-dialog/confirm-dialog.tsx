@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { isComposingKey } from "../../composing-key.js";
 import {
@@ -48,9 +48,7 @@ export interface DialogQuestion {
   bodyReplayMasked?: boolean | undefined;
 }
 
-export interface DialogConfirm extends HeldConfirm {
-  standing: boolean;
-}
+export type DialogConfirm = HeldConfirm;
 
 export function useConfirmDialog(
   surroundings: ConfirmSurroundings,
@@ -58,13 +56,12 @@ export function useConfirmDialog(
   failure: ConfirmFailure,
 ): DialogConfirm {
   const held = useConfirm(surroundings, act, failure);
-  const standing = surroundings.subject && surroundings.surfaceOpen;
 
-  if (!standing && held.rejection !== undefined && held.stage !== CONFIRM_STAGE.ACTING) {
+  if (!held.standing && held.rejection !== undefined && held.stage !== CONFIRM_STAGE.ACTING) {
     held.forget();
   }
 
-  return useMemo(() => ({ ...held, standing }), [held, standing]);
+  return held;
 }
 
 const BODY = "m-0 text-body text-muted-foreground wrap-anywhere";

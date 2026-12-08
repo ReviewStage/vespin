@@ -55,6 +55,7 @@ import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { EntityGlyph, TaskStatusGlyph } from "../entities/entity-glyph.js";
 import { failureShown, unreadShown } from "../failure-report.js";
 import { FindScope } from "../find-in-tab.js";
+import { useShownWhileKept } from "../kept-pool.js";
 import { MemberDirectory } from "../member-directory.js";
 import { PageIntro } from "../page-intro.js";
 import { useBackToOr } from "../places/narrow-backs.js";
@@ -438,22 +439,26 @@ function DescriptionDocument({
 
   const listedActive = useNamedTask(tasks.activeTaskId, tasks.typedNames);
 
-  const commentsTaskId = tasks.shown ? tasks.activeTaskId : undefined;
+  const descriptionShown = isOverviewTab(tasks.mainTabs.tab) && !tasks.sidePanel.fullScreen;
+
+  const commentsTaskId = useShownWhileKept(tasks.shown) ? tasks.activeTaskId : undefined;
 
   const comments = useDescriptionComments(
     useMemo(
       () => (commentsTaskId === undefined ? undefined : { taskId: commentsTaskId }),
       [commentsTaskId],
     ),
+    tasks.taskOnScreen && descriptionShown,
   );
 
   const commentAsk = tasks.commentReveal?.taskId === inboxTaskId ? tasks.commentReveal : undefined;
   const commentsRead = comments?.read === true;
   const { onCommentRevealed } = tasks;
   useEffect(() => {
-    if (commentAsk === undefined || inboxTaskId === undefined || !commentsRead) return;
+    if (commentAsk === undefined || inboxTaskId === undefined || !commentsRead || !tasks.shown)
+      return;
     onCommentRevealed(commentAsk.ask);
-  }, [commentAsk, inboxTaskId, commentsRead, onCommentRevealed]);
+  }, [commentAsk, inboxTaskId, commentsRead, tasks.shown, onCommentRevealed]);
   const { onArea: setArea, focus, setFocus } = useColumnFocus(tasks.tabKeys, tasks.takeTabKeys);
   const [column, setColumn] = useState<HTMLElement | null>(null);
   const [documentBox, setDocumentBox] = useState<HTMLElement | null>(null);
@@ -470,7 +475,6 @@ function DescriptionDocument({
     [onOpenAutomations],
   );
 
-  const descriptionShown = isOverviewTab(tasks.mainTabs.tab) && !tasks.sidePanel.fullScreen;
   const { onChoose: chooseColumnTab } = tasks.mainTabs;
 
   const showOverview = useSteadyDoor(() => {
@@ -768,12 +772,13 @@ function DescriptionDocument({
       ? undefined
       : tabAgent;
 
-  const { onThreadsShown } = tasks;
+  const { onThreadsShown, onThreadsLeft, shown: pageShown } = tasks;
   useEffect(() => {
+    if (!pageShown || threadsAgent === undefined) return;
     onThreadsShown(threadsAgent);
 
-    return () => onThreadsShown(undefined);
-  }, [threadsAgent, onThreadsShown]);
+    return () => onThreadsLeft(threadsAgent);
+  }, [pageShown, threadsAgent, onThreadsShown, onThreadsLeft]);
   const { open: boardOpen, settled: boardSettled } = inbox.board;
 
   const threads = useMemo(() => {
@@ -1427,7 +1432,7 @@ function DescriptionDocument({
                               pins.taskAgentPins.some((pin) => pin.agentId === agentId),
                             onPin: pins.onPinAgent,
                           }}
-                          keys={!phone && tasks.shown && !sideFocused}
+                          keys={!phone && !sideFocused}
                           shown={tasks.shown}
                           onOpenTerminal={terminalDoors.onOpenTerminal}
                           onOpenLocal={terminalDoors.onOpenLocal}

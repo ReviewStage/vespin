@@ -37,6 +37,8 @@ const threadRowSchema = EffectSchema.Struct({
   doneThrough: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
 });
 
+const SHOWN_IDS = EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String));
+
 const THREADS = liveRows({
   row: threadRowSchema,
   key: "rootSeq",
@@ -65,12 +67,27 @@ export const MANAGER_THREADS_READ = liveRead({
 });
 
 export const MANAGER_THREAD_ROWS = liveRows({
-  row: threadRowSchema.mapFields((fields) => ({ ...fields, rootMessageId: EffectSchema.String })),
+  row: threadRowSchema.mapFields((fields) => ({
+    ...fields,
+    rootMessageId: EffectSchema.String,
+    shownIds: SHOWN_IDS,
+  })),
   key: "rootMessageId",
   order: [["latestSeq", ORDER.DESC]],
 });
 
 export const MANAGER_CHAT_PINS_SHOWN = 200;
+
+export const MANAGER_CHAT_PIN_ROWS = liveRows({
+  row: threadRowSchema.mapFields((fields) => ({
+    ...fields,
+    rootMessageId: EffectSchema.String,
+    pinnedAt: countedNumber,
+    shownIds: SHOWN_IDS,
+  })),
+  key: "rootMessageId",
+  order: [["pinnedAt", ORDER.DESC]],
+});
 
 const PINNED_THREADS = liveRows({
   row: threadRowSchema.mapFields((fields) => ({ ...fields, pinnedAt: countedNumber })),

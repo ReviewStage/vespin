@@ -1,5 +1,9 @@
 import type { TurnUsageRow } from "@repo/database/models/agent-store";
-import { type UsageShare, usageSharesOf } from "@repo/database/models/conversation-usage";
+import {
+  type UsageShare,
+  type UsageTotals,
+  usageSharesOf,
+} from "@repo/database/models/conversation-usage";
 import type { AgentUsage } from "@repo/features/agent-wire";
 import { type OfferedModel, tokensCostUsd } from "../../providers/model-catalog.js";
 
@@ -28,27 +32,17 @@ export function costOfTurns(
   return costOfShares(rows.flatMap(usageSharesOf), offered);
 }
 
-export function usageOfTurns(
-  rows: readonly TurnUsageRow[],
+export function usageOfTotals(
+  totals: UsageTotals,
   offered: readonly OfferedModel[],
 ): AgentUsage | undefined {
-  if (rows.length === 0) return undefined;
-  let inputTokens = 0;
-  let outputTokens = 0;
-  let cachedInputTokens = 0;
-
-  for (const row of rows) {
-    inputTokens += row.usage.inputTokens;
-    outputTokens += row.usage.outputTokens;
-    cachedInputTokens += row.usage.cachedInputTokens;
-  }
-
-  const costUsd = costOfTurns(rows, offered);
+  if (totals.whole.turns === 0) return undefined;
+  const costUsd = costOfShares(totals.shares, offered);
 
   return {
-    inputTokens,
-    outputTokens,
-    cachedInputTokens,
+    inputTokens: totals.whole.inputTokens,
+    outputTokens: totals.whole.outputTokens,
+    cachedInputTokens: totals.whole.cachedInputTokens,
     ...(costUsd === undefined ? undefined : { costUsd: Number(costUsd.toFixed(USD_DECIMALS)) }),
   };
 }

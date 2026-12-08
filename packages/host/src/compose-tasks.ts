@@ -77,10 +77,7 @@ import { TASK_RECORD_READ } from "@repo/features/task-record-live";
 import {
   assigneeAfterChange,
   blocksWork,
-  DESCRIPTION_HISTORY_BOUNDS,
   type DescriptionRevisionsAnswer,
-  descriptionRevisionLineSchema,
-  descriptionRevisionSeqSchema,
   isTaskSettled,
   startRelationsOf,
   TASK_BLOCK_CHANGE,
@@ -156,6 +153,7 @@ import {
   Cache,
   Clock,
   Data,
+  Deferred,
   Duration,
   Effect,
   Equal,
@@ -261,6 +259,7 @@ import {
   repositoryFolderKey,
   repositoryPathsKey,
 } from "./repository-file-reads.js";
+import { keptHistories, pooledRevisions } from "./revisions-kept.js";
 import type { RunMode } from "./run-mode.js";
 import { keptSettledPages, type SettledPageRead, settledPagesKeep } from "./settled-pages-kept.js";
 import { sidebarCollections, sidebarWrites } from "./sidebar-collections.js";
@@ -524,6 +523,7 @@ export interface TasksComposer extends Composer {
   reset: Effect.Effect<void>;
   open: Effect.Effect<void>;
   listed: (txid: string | undefined) => Effect.Effect<void>;
+  listLaid: Effect.Effect<void>;
   queueable: readonly AnyWrite[];
   draftsOpened: Effect.Effect<void>;
   draftsResent: Effect.Effect<void>;
@@ -671,38 +671,7 @@ function editOutcome(answer: TasksEditAnswer): WriteOutcome {
   return "conflict" in answer ? { theirs: answer.conflict.current } : WRITE_OUTCOME.REFUSED;
 }
 
-const KEPT_TASK_READS = { HISTORIES: 20, PAGES: 40, HISTORY_PAGES: 3 } as const;
-
-const keptHistoryPagesSchema = Schema.Struct({
-  revisions: Schema.Array(descriptionRevisionLineSchema).check(
-    Schema.isMaxLength(DESCRIPTION_HISTORY_BOUNDS.PAGE * KEPT_TASK_READS.HISTORY_PAGES),
-  ),
-  earlier: Schema.optionalKey(descriptionRevisionSeqSchema),
-});
-
-function keptHistoryPage({ revisions, earlier }: DescriptionRevisionsAnswer, pages: number) {
-  const page = revisions.slice(0, DESCRIPTION_HISTORY_BOUNDS.PAGE * pages);
-  const oldest = page.at(-1);
-
-  if (page.length < revisions.length && oldest !== undefined) {
-    return { revisions: page, earlier: oldest.seq };
-  }
-
-  return earlier === undefined ? { revisions } : { revisions, earlier };
-}
-
-function keptHistories(store: HeldKeptStore): HeldKept<string, DescriptionRevisionsAnswer> {
-  return keptHeld(store, {
-    read: "taskHistoryPages",
-    version: 1,
-    entries: KEPT_TASK_READS.HISTORIES,
-    keyOf: (taskId: string) => taskId,
-    schema: keptHistoryPagesSchema,
-    keptOf: (answer: DescriptionRevisionsAnswer) =>
-      keptHistoryPage(answer, KEPT_TASK_READS.HISTORY_PAGES),
-    rowsOf: (kept): DescriptionRevisionsAnswer => kept,
-  });
-}
+const KEPT_TASK_READS = { PAGES: 40 } as const;
 
 function keptPages(store: HeldKeptStore): HeldKept<PageOwnerKey, readonly PageLine[]> {
   return keptHeld(store, {
@@ -1045,6 +1014,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   const late = yield* lateService<TasksLinks>();
 
   let view: ListedTasksView = idleView();
+  let listLaid = Deferred.makeUnsafe<void>();
 
   const taskListed = (taskId: string): boolean => view.tasks.some((task) => task.id === taskId);
 
@@ -1074,6 +1044,12 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     view = { ...kept, ...lists };
     published = view;
     kernel.emit(GATEWAY_EVENT.TASKS_CHANGED, carried(view));
+
+    if (view.listStatus === TASKS_READ.READY) laid();
+  }
+
+  function laid(): void {
+    Deferred.doneUnsafe(listLaid, Effect.void);
   }
 
   function write(next: Partial<ListedTasksView>): void {
@@ -1164,13 +1140,22 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     );
   }
 
+  const syncsTasks = () => dependencies.syncs?.(SYNC_FAMILY.TASKS.switch) === true;
+
+  const legacyHistories: HeldKeeping<string, DescriptionRevisionsAnswer> =
+    dependencies.held === undefined ? NOT_STORED : keptHistories(dependencies.held);
+
   const heldHistories = yield* heldSlice<typeof LIVE_READ.HISTORY, string>({
     empty: NO_KEYS_HELD,
     path: (taskId) => [taskId],
     gate,
     follow: followHistory,
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_HISTORY_FOLLOW),
-    kept: dependencies.held === undefined ? NOT_STORED : keptHistories(dependencies.held),
+    kept: switchedKept(
+      syncsTasks,
+      yield* pooledRevisions(dependencies.pool, legacyHistories),
+      legacyHistories,
+    ),
   });
 
   const decodeBrowserTabs = Schema.decodeUnknownOption(TASK_BROWSER_TABS_READ.rows);
@@ -1265,8 +1250,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         }),
     });
   }
-
-  const syncsTasks = () => dependencies.syncs?.(SYNC_FAMILY.TASKS.switch) === true;
 
   const legacyPages: HeldKeeping<PageOwnerKey, readonly PageLine[]> =
     dependencies.held === undefined ? NOT_STORED : keptPages(dependencies.held);
@@ -2707,6 +2690,8 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       const stored = taskList.collections.stored();
       listAt = stored?.kept?.at;
 
+      if (stored === undefined) laid();
+
       if (stored !== undefined) {
         const { kept } = stored;
         const { collections, scope } = taskList;
@@ -3561,17 +3546,15 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       );
     });
 
-  const newestPageRead = (read: {
-    readonly taskId: string;
-    readonly pageId: string;
-  }): Effect.Effect<TasksPageAnswer> =>
+  const newestPageRead = (place: PagePlace, pageId: string): Effect.Effect<TasksPageAnswer> =>
     Effect.gen(function* () {
-      if (!kernel.runMode.sendsNetwork) return fixtureNewestPage(read.pageId);
+      if (!kernel.runMode.sendsNetwork) return fixtureNewestPage(pageId);
 
-      if (!gate()) return { failure: TASK_CALL_FAILURE.UNANSWERED };
+      if (!gate() || !("taskId" in place)) return { failure: TASK_CALL_FAILURE.UNANSWERED };
+      const read = { taskId: place.taskId, pageId };
 
       const asked = Effect.map(
-        served(client.readNewestPage({ taskId: read.taskId }, read.pageId)),
+        served(client.readNewestPage(place, pageId)),
         (page): TasksPageAnswer =>
           page === undefined ? { failure: TASK_CALL_FAILURE.UNANSWERED } : { page },
       );
@@ -3579,16 +3562,20 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       return yield* pagesKept === undefined ? asked : pagesKept.read(read, undefined, asked);
     });
 
-  const keptPageRead = (read: {
-    readonly taskId: string;
-    readonly pageId: string;
-  }): Effect.Effect<TasksPageAnswer> =>
+  const keptPageRead = (place: PagePlace, pageId: string): Effect.Effect<TasksPageAnswer> =>
     Effect.gen(function* () {
-      if (!kernel.runMode.sendsNetwork || pagesKept === undefined || !gate()) {
+      if (
+        !kernel.runMode.sendsNetwork ||
+        pagesKept === undefined ||
+        !gate() ||
+        !("taskId" in place)
+      ) {
         return { failure: TASK_CALL_FAILURE.UNANSWERED };
       }
 
-      return (yield* pagesKept.standing(read)) ?? { failure: TASK_CALL_FAILURE.UNANSWERED };
+      const standing = yield* pagesKept.standing({ taskId: place.taskId, pageId });
+
+      return standing ?? { failure: TASK_CALL_FAILURE.UNANSWERED };
     });
 
   const taskActs: Omit<HostActTable<typeof TASKS_ACTS>, WorkspacesTasksAct> = {
@@ -3743,12 +3730,12 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         (answer): TasksPageSourceAnswer =>
           "page" in answer ? { lines: pageSourceLines(answer.page.html) } : answer,
       ),
-    TASKS_PAGE_HTML: ({ version, kept: keptOnly, ...read }) =>
+    TASKS_PAGE_HTML: ({ place, pageId, version, kept: keptOnly }) =>
       keptOnly === true
-        ? keptPageRead(read)
+        ? keptPageRead(place, pageId)
         : version === undefined
-          ? newestPageRead(read)
-          : pageRead({ ...read, version }),
+          ? newestPageRead(place, pageId)
+          : pageRead({ ...place, pageId, version }),
     TASKS_PICTURE_READ: (read) =>
       gate()
         ? kept.answer(
@@ -4001,11 +3988,12 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       yield* repositoryFiles.paths.open;
       yield* documents.open;
 
-      if (!gate()) return;
+      if (!gate()) return laid();
       yield* standOnLocal;
       yield* followAccount;
     }),
     listed,
+    listLaid: Effect.suspend(() => Deferred.await(listLaid)),
     draftsOpened: drafts.opened,
     draftsResent: Effect.flatMap(drafts.waited, (waiting) =>
       Effect.forEach(waiting, (draft) => FiberSet.run(resends, resentDraft(draft)), {
@@ -4102,6 +4090,8 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         Effect.sync(() => {
           view = idleView();
           publish();
+          laid();
+          listLaid = Deferred.makeUnsafe<void>();
         }),
       );
     }),

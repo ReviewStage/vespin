@@ -1,3 +1,4 @@
+import { type Closable, earlyOpenings } from "@repo/host/early-openings";
 import {
   type KeepsKind,
   type KeptCollections,
@@ -7,9 +8,12 @@ import {
   keepsNoKind,
   keptCollectionsAt,
   type LocalDatabaseFailed,
+  unkeptCollectionsDropped,
   warmStringCollation,
 } from "@repo/host/local-database";
-import { Duration, Effect, Option, type Scope } from "effect";
+import { failureKind, reportUnexpected } from "@repo/runtime/effect";
+import type { BrowserWASQLiteDatabase } from "@tanstack/browser-db-sqlite-persistence";
+import { Duration, Effect, Option, Schema, type Scope } from "effect";
 
 const WEB_HELD_ROWS = 20_000;
 
@@ -20,6 +24,24 @@ const DATABASE_FILE = "collections.sqlite";
 const WORDS_FILE = "words.sqlite";
 
 const OPEN_TIMEOUT = Duration.seconds(10);
+
+const KEPT_ACCOUNT_KEY = "app.kept.account";
+
+const EARLY_CLOSE_WAIT = Duration.sum(OPEN_TIMEOUT, Duration.seconds(5));
+
+const KEPT_STORE = {
+  COLLECTIONS: "collections",
+  WORDS: "words",
+  SWITCHED_OFF: "switched-off collections",
+} as const;
+
+type KeptStore = (typeof KEPT_STORE)[keyof typeof KEPT_STORE];
+
+const decodeWorkerFailure = Schema.decodeUnknownOption(
+  Schema.Struct({
+    workerErrorName: Schema.String.check(Schema.isPattern(/^[A-Za-z][A-Za-z0-9]{0,63}$/u)),
+  }),
+);
 
 interface AccountsFolder {
   readonly keys: () => AsyncIterable<string>;
@@ -33,16 +55,36 @@ interface CollectionsRoot {
   ) => Promise<AccountsFolder>;
 }
 
+interface KeptEarly {
+  readonly forgone: (keptAccountId?: string) => Promise<void>;
+  readonly remembered: (accountId: string) => void;
+  readonly forgotten: () => void;
+}
+
 export interface CollectionsDisk {
   readonly root: () => Promise<CollectionsRoot>;
   readonly open: (path: string) => Promise<KeptCollectionsDatabase>;
   readonly words?: (path: string) => Promise<KeptWordsDatabase>;
+  readonly early?: KeptEarly;
 }
+
+export interface RawDisk<Raw extends Closable> {
+  readonly root: () => Promise<CollectionsRoot>;
+  readonly raw: (path: string) => Promise<Raw>;
+  readonly collections: (raw: Raw) => Promise<KeptCollectionsDatabase>;
+  readonly words: (raw: Raw) => Promise<KeptWordsDatabase>;
+}
+
+export type AccountMemory = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
 export type WhileUnheld = (accountId: string, remove: () => Promise<void>) => Promise<void>;
 
 function databasePath(accountId: string, file = DATABASE_FILE): string {
   return `${ACCOUNTS_FOLDER}/${accountId}/${file}`;
+}
+
+function accountPaths(accountId: string): readonly string[] {
+  return [databasePath(accountId), databasePath(accountId, WORDS_FILE)];
 }
 
 function isGone(cause: unknown): boolean {
@@ -54,21 +96,100 @@ function unlessGone(cause: unknown): undefined {
   throw cause;
 }
 
-export const OPFS_DISK: CollectionsDisk = {
+function stored<A>(use: () => A): A | undefined {
+  try {
+    return use();
+  } catch {
+    return undefined;
+  }
+}
+
+const HELD_ELSEWHERE = "another tab holds the account's kept store";
+
+interface OpfsRaw {
+  readonly database: BrowserWASQLiteDatabase;
+  readonly close: () => Promise<void>;
+}
+
+const OPFS_RAW: RawDisk<OpfsRaw> = {
   root: () => navigator.storage.getDirectory(),
-  open: async (path) => {
+  raw: async (path) => {
     const opfs = await import("./web-kept-sqlite");
-    const opening = opfs.opfsDatabase(path);
-    warmStringCollation();
+    const database = await opfs.opfsDatabase(path, Duration.toMillis(OPEN_TIMEOUT));
 
-    return opfs.keptCollectionsIn(await opening);
+    return {
+      database,
+      close: async () => {
+        await database.close?.();
+      },
+    };
   },
-  words: async (path) => {
+  collections: async ({ database }) => {
     const opfs = await import("./web-kept-sqlite");
 
-    return opfs.keptWordsIn(await opfs.opfsDatabase(path));
+    return opfs.keptCollectionsIn(database);
+  },
+  words: async ({ database }) => {
+    const opfs = await import("./web-kept-sqlite");
+
+    return opfs.keptWordsIn(database);
   },
 };
+
+export interface EarlyTerms {
+  readonly free: (accountId: string) => Promise<boolean>;
+  readonly expire: (unclaimed: () => void) => void;
+}
+
+export function earlyDisk<Raw extends Closable>(
+  disk: RawDisk<Raw>,
+  memory: AccountMemory,
+  terms: EarlyTerms,
+): CollectionsDisk {
+  const remembered = stored(() => memory.getItem(KEPT_ACCOUNT_KEY)) ?? null;
+  const free = remembered === null ? Promise.resolve(false) : terms.free(remembered);
+
+  const early = earlyOpenings(remembered === null ? [] : accountPaths(remembered), (place) =>
+    free.then((isFree) => (isFree ? disk.raw(place) : Promise.reject(new Error(HELD_ELSEWHERE)))),
+  );
+
+  terms.expire(() => void early.forgone());
+
+  const raw = (path: string) => {
+    const opening = early.taken(path);
+
+    return opening === undefined ? disk.raw(path) : opening.catch(() => disk.raw(path));
+  };
+
+  return {
+    root: disk.root,
+    open: async (path) => {
+      const opening = raw(path);
+      warmStringCollation();
+
+      return disk.collections(await opening);
+    },
+    words: async (path) => disk.words(await raw(path)),
+    early: {
+      forgone: (keptAccountId) =>
+        early.forgone(new Set(keptAccountId === undefined ? [] : accountPaths(keptAccountId))),
+      remembered: (accountId) => stored(() => memory.setItem(KEPT_ACCOUNT_KEY, accountId)),
+      forgotten: () => stored(() => memory.removeItem(KEPT_ACCOUNT_KEY)),
+    },
+  };
+}
+
+export function opfsDisk(
+  memory: AccountMemory,
+  free: (accountId: string) => Promise<boolean>,
+): CollectionsDisk {
+  return earlyDisk(OPFS_RAW, memory, {
+    free,
+    expire: (unclaimed) => {
+      setTimeout(unclaimed, Duration.toMillis(OPEN_TIMEOUT));
+    },
+  });
+}
 
 export async function forgetAccountFolders(
   disk: CollectionsDisk | undefined,
@@ -98,10 +219,11 @@ export async function forgetAccountFolders(
 }
 
 const openedWithin = <Database extends { readonly close: () => Promise<void> }>(
+  store: KeptStore,
   open: () => Promise<Database>,
 ): Effect.Effect<Option.Option<Database>> =>
-  Effect.option(
-    Effect.tryPromise(async (signal) => {
+  Effect.tryPromise({
+    try: async (signal) => {
       const database = await open();
 
       if (signal.aborted) {
@@ -110,8 +232,30 @@ const openedWithin = <Database extends { readonly close: () => Promise<void> }>(
       }
 
       return database;
-    }).pipe(Effect.timeout(OPEN_TIMEOUT)),
+    },
+    catch: (cause) => cause,
+  }).pipe(
+    Effect.timeout(OPEN_TIMEOUT),
+    Effect.map(Option.some),
+    Effect.catch((failure) =>
+      Effect.as(
+        reportUnexpected("the kept store did not open", {
+          store,
+          cause: failureKind(failure),
+          inWorker: Option.getOrUndefined(decodeWorkerFailure(failure))?.workerErrorName,
+        }),
+        Option.none(),
+      ),
+    ),
   );
+
+export const earlyForgone = (
+  disk: CollectionsDisk | undefined,
+  keptAccountId?: string,
+): Effect.Effect<void> =>
+  Effect.promise(async () => {
+    await disk?.early?.forgone(keptAccountId);
+  }).pipe(Effect.timeoutOption(EARLY_CLOSE_WAIT), Effect.asVoid);
 
 export const webKeptCollections = (
   disk: CollectionsDisk | undefined,
@@ -120,16 +264,48 @@ export const webKeptCollections = (
   accountId: string,
 ): Effect.Effect<KeptCollections | undefined, LocalDatabaseFailed, Scope.Scope> =>
   Effect.gen(function* () {
-    if (disk === undefined || keepsNoKind(kept, keeps)) return undefined;
+    if (disk === undefined) return undefined;
     const path = databasePath(accountId);
+
+    if (keepsNoKind(kept, keeps)) {
+      disk.early?.forgotten();
+      yield* earlyForgone(disk);
+
+      const forgotten = yield* Effect.promise(() =>
+        forgetAccountFolders(
+          disk,
+          (other) => other === accountId,
+          (_, remove) => remove(),
+        ).then(
+          () => true,
+          () => false,
+        ),
+      ).pipe(Effect.timeoutOption(OPEN_TIMEOUT));
+
+      if (Option.getOrElse(forgotten, () => false)) return undefined;
+      const opening = yield* openedWithin(KEPT_STORE.SWITCHED_OFF, () => disk.open(path));
+
+      if (Option.isNone(opening)) {
+        yield* Effect.logWarning("the kept collections of switched-off families were not cleared");
+
+        return undefined;
+      }
+
+      yield* unkeptCollectionsDropped(opening.value, accountId).pipe(
+        Effect.ensuring(Effect.promise(() => opening.value.close())),
+      );
+
+      return undefined;
+    }
+
     const openWords = disk.words;
 
     const [opening, words] = yield* Effect.all(
       [
-        openedWithin(() => disk.open(path)),
+        openedWithin(KEPT_STORE.COLLECTIONS, () => disk.open(path)),
         openWords === undefined
           ? Effect.succeedNone
-          : openedWithin(() => openWords(databasePath(accountId, WORDS_FILE))),
+          : openedWithin(KEPT_STORE.WORDS, () => openWords(databasePath(accountId, WORDS_FILE))),
       ],
       { concurrency: "unbounded" },
     );
@@ -148,11 +324,13 @@ export const webKeptCollections = (
     }
 
     const database = opening.value;
+    disk.early?.remembered(accountId);
 
     return yield* keptCollectionsAt(
       { open: () => Promise.resolve(database), kept, heldRows: WEB_HELD_ROWS },
       path,
       accountId,
+      keeps,
       {
         place: databasePath(accountId, WORDS_FILE),
         open: Option.isSome(words) ? () => Promise.resolve(words.value) : undefined,

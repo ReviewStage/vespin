@@ -104,7 +104,7 @@ import {
 } from "@repo/ui/tab-strip-model";
 import { useDisclosure } from "@repo/ui/use-disclosure";
 import { runHolding } from "@repo/ui/virtual-rows";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQueries } from "@tanstack/react-query";
 import { createStore, useSelector } from "@tanstack/react-store";
 import { absurd, Predicate } from "effect";
 import {
@@ -204,6 +204,7 @@ import {
 import { useDescriptionComments } from "../tasks/use-description-comments.js";
 import { usePlainLinkNames } from "../tasks/use-link-standing.js";
 import { OnLeavingHere, PullRequestsOnGitHub } from "../tasks/use-open-link.js";
+import { usePageLines, usePageOpenSpan } from "../tasks/use-page-lines.js";
 import {
   type ChangesKindTab,
   DRAWN_KINDS,
@@ -226,7 +227,7 @@ import {
 import { useTaskPullRequests } from "../tasks/use-task-work.js";
 import { type ShellTab, useOpenTerminalTab } from "../tasks/use-terminal-session.js";
 import { useWindowAccount } from "../tasks/window-account.js";
-import { appStateQuery, selectCapability } from "../use-app-state.js";
+import { selectCapability, useAppStateSlice } from "../use-app-state.js";
 import { useFileTreeWidth } from "./folded-groups.js";
 import { type KeptPage, keptPagesAfter } from "./kept-pages.js";
 import { AgentMenuTab } from "./main-tabs.js";
@@ -1495,7 +1496,7 @@ function PanelTabs({
               agents={agents}
               look={look}
               doors={doorsOf(entry, at)}
-              shown={shown}
+              surfaceOpen={shown}
               keys={keys}
               terminals={{ onOpenTerminal: transcriptDoors.onOpenTerminal }}
               onShown={onShown}
@@ -1919,6 +1920,7 @@ function TaskPagePane({
 
   const control = useDescriptionComments(
     useMemo(() => (taskId === undefined ? undefined : { taskId, pageId }), [taskId, pageId]),
+    true,
   );
 
   return <PagePane {...pane} comments={control === undefined ? undefined : { control, doors }} />;
@@ -2478,9 +2480,7 @@ export function SidePanel({
     drawsChanges(each, { taskAgents: agents.heldIds }),
   );
 
-  const terminalsOffered =
-    useQuery({ ...appStateQuery, select: selectCapability(HOST_CAPABILITY.TERMINALS) }).data ===
-    true;
+  const terminalsOffered = useAppStateSlice(selectCapability(HOST_CAPABILITY.TERMINALS)) === true;
 
   const terminalsHere = terminalsOffered && holder !== SIDE_PANEL_HOLDER.INBOX;
 
@@ -2489,8 +2489,7 @@ export function SidePanel({
     : panel.terminals.filter((each) => drawsTerminal(each, { taskAgents: agents.agentIds }));
 
   const localsOffered =
-    useQuery({ ...appStateQuery, select: selectCapability(HOST_CAPABILITY.LOCAL_TERMINALS) })
-      .data === true;
+    useAppStateSlice(selectCapability(HOST_CAPABILITY.LOCAL_TERMINALS)) === true;
 
   const localsHere = localsOffered && holder !== SIDE_PANEL_HOLDER.INBOX;
 
@@ -2566,7 +2565,19 @@ export function SidePanel({
     onDiscard: (draftId: string) => discardCloudDraft(account, cloudPlace, draftId),
   };
 
-  const pageLines = useQuery(pagesQuery(pagePlace)).data ?? NO_PAGES;
+  const drawnPages = usePageLines(pagePlace);
+  const pageLines = drawnPages.lines ?? NO_PAGES;
+
+  const shownPage = tab === undefined ? undefined : panel.pages.find((each) => sameTab(each, tab));
+
+  const pageShown =
+    shown &&
+    panel.open &&
+    !listing &&
+    shownPage !== undefined &&
+    pageStandsOn(shownPage, pagePlace);
+
+  usePageOpenSpan(shownPage?.page, pageShown, drawnPages);
 
   const pagesElsewhere = useMemo(
     () =>

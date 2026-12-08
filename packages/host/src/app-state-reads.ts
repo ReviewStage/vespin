@@ -294,7 +294,10 @@ export interface SupportAccessStanding {
   readonly words: string;
 }
 
-export function supportAccessStanding(state: AppStateSnapshot, now: number): SupportAccessStanding {
+export function supportAccessStanding(
+  state: Pick<AppStateSnapshot, "access" | "account">,
+  now: number,
+): SupportAccessStanding {
   const until = state.access.supportAccessUntil;
   const granted = until !== undefined && until > now;
 

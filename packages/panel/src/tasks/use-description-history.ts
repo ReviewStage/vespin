@@ -22,6 +22,7 @@ type HistoryList =
       readonly kind: typeof HISTORY_READ.READY;
       readonly revisions: readonly DescriptionRevisionLine[];
       readonly earlier: number | undefined;
+      readonly pageable: boolean;
     };
 
 type VersionRead =
@@ -42,6 +43,7 @@ export interface ViewedVersion {
 export interface HeldHistory {
   readonly rows: DescriptionRevisionsAnswer | undefined;
   readonly failed: boolean;
+  readonly pageable: boolean;
   readonly onRetry: () => void;
 }
 
@@ -86,9 +88,10 @@ const RESTORE_REFUSED: ActionResult = {
 function listOf(
   rows: DescriptionRevisionsAnswer | undefined,
   failed: boolean,
+  pageable: boolean,
 ): HistoryList | undefined {
   if (rows !== undefined) {
-    return { kind: HISTORY_READ.READY, revisions: rows.revisions, earlier: rows.earlier };
+    return { kind: HISTORY_READ.READY, revisions: rows.revisions, earlier: rows.earlier, pageable };
   }
 
   return failed ? { kind: HISTORY_READ.FAILED } : undefined;
@@ -147,7 +150,13 @@ export function useDescriptionHistory(input: {
 
   const heldRows = reading ? history.rows : undefined;
   const heldFailed = reading && history.failed;
-  const held = useMemo(() => listOf(heldRows, heldFailed), [heldRows, heldFailed]);
+  const heldPageable = history.pageable;
+
+  const held = useMemo(
+    () => listOf(heldRows, heldFailed, heldPageable),
+    [heldRows, heldFailed, heldPageable],
+  );
+
   const revisions = held?.kind === HISTORY_READ.READY ? held.revisions : [];
   const newest = revisions[0]?.seq;
 
@@ -168,7 +177,7 @@ export function useDescriptionHistory(input: {
 
   const readBefore =
     (seeking !== undefined && sought === undefined) || unread
-      ? current
+      ? current && held.pageable
         ? held.earlier
         : undefined
       : undefined;
@@ -239,7 +248,12 @@ export function useDescriptionHistory(input: {
   };
 
   const onLoadEarlier = async (): Promise<boolean> => {
-    if (taskId === undefined || held?.kind !== HISTORY_READ.READY || held.earlier === undefined) {
+    if (
+      taskId === undefined ||
+      held?.kind !== HISTORY_READ.READY ||
+      held.earlier === undefined ||
+      !held.pageable
+    ) {
       return false;
     }
 

@@ -21,7 +21,7 @@ export function useInboxWidget(signedIn: boolean): void {
   useEffect(() => {
     if (!signedIn || chosen === undefined || !holds) return;
 
-    keepInboxWidgetSoon({ workspace: chosen.name, workspaces, entries });
+    keepInboxWidgetSoon({ workspace: chosen.name, workspaceId: chosen.id, workspaces, entries });
   }, [signedIn, chosen, workspaces, entries, holds]);
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (state) => {
