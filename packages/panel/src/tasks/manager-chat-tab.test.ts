@@ -17,7 +17,6 @@ import {
 } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
-import { drawnOf } from "@repo/features/manager-chat-thread-read";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { VERB } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
@@ -27,12 +26,12 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test, vi } from "vitest";
 import { useDraftsOwner } from "../composer-drafts.js";
 import { fakeActPortCalls } from "../testing/app-bridge.js";
-import { handState, writeExperiments } from "../testing/app-state.js";
+import { handState } from "../testing/app-state.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { agentsControl, pushedTranscripts } from "../testing/tasks-control.js";
 import { type ManagerAsks, ManagerAsksProvider } from "./manager-chat-ask.js";
-import { ManagerChatTab, ManagerThreadBox, ManagerThreadTab } from "./manager-chat-tab.js";
+import { ManagerChatTab, ManagerThreadTab } from "./manager-chat-tab.js";
 import { useTaskInbox } from "./use-task-inbox.js";
 
 const MANAGER = "2185d442-8e33-44f1-8765-51e918ffa629";
@@ -485,77 +484,4 @@ test("a Manager's chat switched on after the host opened its storage reads the c
 
   const text = container.textContent ?? "";
   assert.ok(text.includes(SAID.text), text);
-});
-
-test("a reply sent on a thread card stays drawn once the chat holds it, until the card's own read holds it too", async () => {
-  installScrollIntoView();
-  const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.COMPLETED };
-  const words = "Ship it tonight.";
-
-  const sending = {
-    clientKey: "key-reply",
-    text: words,
-    sentAt: 3_000,
-    threadRoot: SAID.id,
-    sentBy: "user-dana",
-  };
-
-  const stored: ManagerChatLiveMessage = {
-    ...SAID,
-    id: "00000003",
-    seq: 3,
-    clientKey: sending.clientKey,
-    authorKind: MANAGER_CHAT_AUTHOR.PERSON,
-    authorUserId: "user-dana",
-    authorName: "Dana",
-    text: words,
-    threadRoot: SAID.id,
-    createdAt: 3_000,
-  };
-
-  handState(
-    {},
-    { [LIVE_READ.MANAGER_CHAT]: { [MANAGER]: { rows: { messages: [SAID], sending: [sending] } } } },
-  );
-  pushedTranscripts(() => []);
-
-  const container = document.body.appendChild(document.createElement("div"));
-  const rendered = createRoot(container);
-  roots.push(rendered);
-  const control = agentsControl({ agents: [manager] });
-
-  const card = (landed: readonly ManagerChatLiveMessage[]) =>
-    withQueryClient(
-      createElement(ManagerThreadBox, {
-        agent: manager,
-        control,
-        shown: false,
-        root: SAID.id,
-        messages: [SAID.id],
-        replyScope: { current: null },
-        landed: drawnOf(landed),
-        slack: false,
-      }),
-    );
-
-  await act(async () => rendered.render(card([SAID])));
-  await settle();
-  assert.ok((container.textContent ?? "").includes(words), "the reply is drawn as it is sent");
-
-  writeExperiments(
-    {},
-    { [LIVE_READ.MANAGER_CHAT]: { [MANAGER]: { rows: { messages: [SAID, stored] } } } },
-  );
-  await settle();
-  assert.ok(
-    (container.textContent ?? "").includes(words),
-    "the reply stands while the card's read has yet to hold it",
-  );
-
-  await act(async () => rendered.render(card([SAID, stored])));
-  await settle();
-  assert.ok(
-    !(container.textContent ?? "").includes(words),
-    "the card lets the reply go once its read holds it",
-  );
 });

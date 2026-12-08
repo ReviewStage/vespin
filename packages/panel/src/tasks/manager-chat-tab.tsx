@@ -36,11 +36,7 @@ import {
 } from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import {
-  type DrawnRead,
-  drawnOf,
-  type KeptSends,
   rootOfThreadRead,
-  sendingUntilDrawn,
   threadGapsOf,
   threadMessagesOf,
   threadRootOf,
@@ -1039,29 +1035,22 @@ type ChatOlderAsk = { readonly agentId: string; readonly before: number };
 
 type ThreadOlderAsk = { readonly agentId: string; readonly root: string; readonly before: number };
 
-const NONE_KEPT: KeptSends<ManagerChatSending> = new Map();
+export function useManagerChatReads(agentId: string, held: boolean, thread: string | undefined) {
+  const fromDevice = useMessagesFromDevice();
+  const onDevice = fromDevice && held;
+  const pooled = useThreadRows<ChatOlderAsk>(POOL_INDEX.CHAT, onDevice ? agentId : undefined);
+  const threadOnDevice = onDevice && thread !== undefined;
+  const pooledThread = usePoolThread<ThreadOlderAsk>(agentId, threadOnDevice ? thread : undefined);
+  const read = useHeld(managerChatQuery(held && !fromDevice ? agentId : undefined));
+  const threadRead = useHeld(managerChatThreadQuery(agentId, fromDevice ? undefined : thread));
+  const chat = fromDevice ? pooled.chat : heldValue(read);
 
-function useSendingUntilDrawn(
-  scope: { readonly agentId: string; readonly thread: string | undefined },
-  sending: readonly ManagerChatSending[],
-  read: readonly ManagerChatLiveMessage[],
-  drawn: DrawnRead | undefined,
-): readonly ManagerChatSending[] {
-  const { agentId, thread } = scope;
-  const held = useRef({ agentId, thread, kept: NONE_KEPT });
+  const threadPage =
+    threadOnDevice && thread !== undefined
+      ? threadReadOf(pooledThread.chat, thread)
+      : heldValue(threadRead);
 
-  return useMemo(() => {
-    const was = held.current;
-    const kept = was.agentId === agentId && was.thread === thread ? was.kept : NONE_KEPT;
-    const ours = sending.filter((message) => message.threadRoot === thread);
-    const stored = new Map(read.map((message) => [message.clientKey, message.seq] as const));
-    const next = sendingUntilDrawn(kept, ours, drawn ?? drawnOf(read), stored);
-    held.current = { agentId, thread, kept: next.kept };
-
-    if (next.sending === ours) return sending;
-
-    return [...sending.filter((message) => message.threadRoot !== thread), ...next.sending];
-  }, [agentId, thread, sending, read, drawn]);
+  return { fromDevice, pooled, threadOnDevice, pooledThread, read, threadRead, chat, threadPage };
 }
 
 function useManagerChatBox({
@@ -1071,7 +1060,6 @@ function useManagerChatBox({
   onOpenTarget,
   cards,
   thread,
-  drawn,
 }: {
   agent: AgentSummary;
   control: AgentsControl;
@@ -1079,29 +1067,19 @@ function useManagerChatBox({
   onOpenTarget: DelegationDoors["onOpenTarget"];
   cards: DelegationDoors["cards"];
   thread: string | undefined;
-  drawn?: DrawnRead;
 }) {
   const transcript = useAgentTranscript({
     transcript: useMemo(() => ({ kind: TRANSCRIPT_KIND.AGENT, agentId: agent.id }), [agent.id]),
     shown,
   });
 
-  const fromDevice = useMessagesFromDevice();
-  const pooled = useThreadRows<ChatOlderAsk>(POOL_INDEX.CHAT, fromDevice ? agent.id : undefined);
-  const threadOnDevice = fromDevice && thread !== undefined;
-  const pooledThread = usePoolThread<ThreadOlderAsk>(agent.id, threadOnDevice ? thread : undefined);
-  const read = useHeld(managerChatQuery(fromDevice ? undefined : agent.id));
-  const threadRead = useHeld(managerChatThreadQuery(agent.id, fromDevice ? undefined : thread));
+  const { fromDevice, pooled, threadOnDevice, pooledThread, read, threadRead, chat, threadPage } =
+    useManagerChatReads(agent.id, true, thread);
+
   const { mutateAsync: sendChat } = useMutation(actMutation(ACT_KIND.AGENTS_CHAT_SEND));
   const { mutateAsync: unsendChat } = useMutation(actMutation(ACT_KIND.AGENTS_CHAT_UNSEND));
   const heldOlder = useMutation(actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_OLDER));
   const heldThreadOlder = useMutation(actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER));
-  const chat = fromDevice ? pooled.chat : heldValue(read);
-
-  const threadPage =
-    threadOnDevice && thread !== undefined
-      ? threadReadOf(pooledThread.chat, thread)
-      : heldValue(threadRead);
 
   const { mutate: retryThread } = useMutation(managerChatThreadRetryMutation());
 
@@ -1130,14 +1108,7 @@ function useManagerChatBox({
     ? pooledThread.older
     : heldThreadOlder;
 
-  const landing = (threadOnDevice ? pooledThread.chat?.sending : chat?.sending) ?? NONE_SENDING;
-
-  const stored = useMemo(
-    () => withThreadReplies(chat?.messages, threadMessagesOf(threadPage)),
-    [chat?.messages, threadPage],
-  );
-
-  const sending = useSendingUntilDrawn({ agentId: agent.id, thread }, landing, stored, drawn);
+  const sending = (threadOnDevice ? pooledThread.chat?.sending : chat?.sending) ?? NONE_SENDING;
   const starter = teammateStarter(agent.startedBy, control.me);
   const approvals = useAgentApprovals({ agent, write: control.onAnswerApproval });
 
@@ -2191,7 +2162,7 @@ export function ManagerThreadBox({
   root: string;
   messages: readonly string[];
   replyScope: RefObject<HTMLElement | null>;
-  landed: DrawnRead;
+  landed: ReadonlySet<string>;
   slack: boolean;
 }): ReactNode {
   const chatBox = useManagerChatBox({
@@ -2201,14 +2172,13 @@ export function ManagerThreadBox({
     thread: root,
     onOpenTarget: undefined,
     cards: undefined,
-    drawn: landed,
   });
 
   return (
     <AgentPicturesProvider value={chatBox.pictures}>
       <UndeliveredLines value={chatBox.marks}>
         {chatBox.composer.sent.flatMap((line) =>
-          landed.keys.has(line.clientKey)
+          landed.has(line.clientKey)
             ? []
             : [
                 <SendingLine
