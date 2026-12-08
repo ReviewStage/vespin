@@ -9,6 +9,7 @@ struct AgentsWidgets: WidgetBundle {
     AgentsLiveActivity()
     CallLiveActivity()
     InboxWidget()
+    AgentsWidget()
     MessageChiefControl()
   }
 }
@@ -101,10 +102,11 @@ struct SmallActivity: View {
 struct SmallManagerLine: View {
   let manager: AgentsActivityAttributes.Manager
   let total: Int
+  var side = SmallActivity.markSide
 
   var body: some View {
     HStack(spacing: 5) {
-      ManagerFaceMark(face: manager.face, size: SmallActivity.markSide).accessibilityHidden(true)
+      ManagerFaceMark(face: manager.face, size: side).accessibilityHidden(true)
       Text(manager.name).font(.caption.weight(.medium)).lineLimit(1)
       if manager.working != total {
         Spacer(minLength: 2)
@@ -121,11 +123,12 @@ struct SmallManagerLine: View {
 struct SmallAgentLines: View {
   let agents: [AgentsActivityAttributes.Agent]
   let more: Int
+  var side = SmallActivity.markSide
 
   var body: some View {
     ForEach(agents) { agent in
       HStack(spacing: 5) {
-        AgentTileMark(harness: agent.harness, size: SmallActivity.markSide)
+        AgentTileMark(harness: agent.harness, size: side)
         Text(agent.title).font(.caption).lineLimit(1)
         if agent.id == agents.last?.id && more > 0 {
           Spacer(minLength: 2)
@@ -224,20 +227,24 @@ struct ManagedList: View {
 
 struct ManagerRow: View {
   static let faceSide: CGFloat = 20
+  static let gap: CGFloat = 8
 
   let manager: AgentsActivityAttributes.Manager
+  var counted = true
 
   var body: some View {
-    HStack(spacing: 8) {
+    HStack(spacing: Self.gap) {
       ManagerFaceMark(face: manager.face, size: Self.faceSide).accessibilityHidden(true)
       Text(manager.name).font(.subheadline.weight(.medium)).lineLimit(1)
       Spacer(minLength: 4)
-      Text(manager.workingText)
-        .contentTransition(.numericText(value: Double(manager.working)))
-        .font(.caption)
-        .monospacedDigit()
-        .foregroundStyle(.secondary)
-        .lineLimit(1)
+      if counted {
+        Text(manager.workingText)
+          .contentTransition(.numericText(value: Double(manager.working)))
+          .font(.caption)
+          .monospacedDigit()
+          .foregroundStyle(.secondary)
+          .lineLimit(1)
+      }
     }
   }
 }
@@ -303,17 +310,24 @@ struct AgentList: View {
 
 struct AgentRow: View {
   let agent: AgentsActivityAttributes.Agent
+  var more = 0
 
   var body: some View {
-    HStack(spacing: 8) {
+    HStack(spacing: ManagerRow.gap) {
       AgentTileMark(harness: agent.harness, size: ManagerRow.faceSide)
       HStack(spacing: 4) {
         Text(agent.title).font(.subheadline.weight(.medium)).lineLimit(1)
         Spacer(minLength: 4)
-        ElapsedTime(start: agent.turnStart, fields: ElapsedTime.Fields.row, alignment: .trailing)
-          .contentTransition(.numericText(countsDown: false))
-          .font(.caption)
-          .foregroundStyle(.secondary)
+        Group {
+          if more > 0 {
+            Text("+\(more)").monospacedDigit()
+          } else {
+            ElapsedTime(start: agent.turnStart, fields: ElapsedTime.Fields.row, alignment: .trailing)
+              .contentTransition(.numericText(countsDown: false))
+          }
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
       }
     }
   }

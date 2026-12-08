@@ -280,6 +280,23 @@ whole account, so it is taken as the count only where the account has one
 workspace. Xcode's canvas draws each size's preview; on a simulator, add the
 widget by hand from the Home Screen's edit mode.
 
+## The agents widget
+
+The same widget extension draws the agents widget (`live-activity/AgentsWidget.swift`)
+on the Home Screen (small, medium): what the agents Live Activity shows, through
+its own rows. Small draws the count, the top Manager and its agents, and what
+needs you. Medium draws the Lock Screen's header and rows, with leftover rows
+nesting the top Manager's agents under it. A row opens that agent, "N need you"
+opens the Inbox, and anywhere else opens the Agents tab. It draws a snapshot in
+the App Group (`agents-widget.json`, `modules/live-activity/ios/AgentsWidgetSnapshot.swift`):
+the content state of the standing agents activity, which the app's Live Activity
+module writes whenever the app runs (at launch, coming to the front, on each of the
+activity's updates and state changes) and removes when no activity stands, which
+draws "No agents working". A Live Activity's push never wakes the app, so while the
+app stays closed the widget keeps the last state it was handed. Xcode's canvas draws
+each size's preview; on a simulator, add the widget by hand from the Home Screen's
+edit mode.
+
 ## Handoff and Spotlight
 
 Each thread, task, agent, and pull request screen advertises an
