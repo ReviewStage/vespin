@@ -41,7 +41,6 @@ import {
   DraftQuestion,
   HeldControls,
   OptionKeysContext,
-  QuestionResolve,
   sendFromPane,
   useOptionNumbers,
   WaitingMarker,
@@ -207,7 +206,6 @@ export function ItemReplyBox({
   agent,
   keywords,
   replyScope,
-  onResolve,
 }: {
   inbox: TaskInboxControl;
   agents: AgentsControl;
@@ -217,7 +215,6 @@ export function ItemReplyBox({
   agent: AgentSummary | undefined;
   keywords: readonly string[];
   replyScope: RefObject<HTMLElement | null>;
-  onResolve?: InboxResolver | undefined;
 }): React.JSX.Element {
   const pane = useRef<HTMLDivElement>(null);
   const wordsAlone = ask?.type === INBOX_ASK.ANSWER && ask.fields === undefined;
@@ -234,10 +231,7 @@ export function ItemReplyBox({
 
   const question =
     ask === undefined || wordsAlone ? undefined : (
-      <DraftQuestion
-        pane={pane}
-        close={<QuestionResolve key={item.id} item={item} resolver={onResolve} />}
-      >
+      <DraftQuestion pane={pane}>
         <AskControls
           ask={ask}
           title={item.title}
@@ -340,7 +334,6 @@ function AskBox({
         agent={agent}
         keywords={agents.keywords}
         replyScope={replyScope}
-        onResolve={asks.onResolve}
       />
     </InboxPictures>
   );

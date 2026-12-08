@@ -44,7 +44,7 @@ export const FEED_CARD_FOLD_WORDS = {
   HIDE: "Hide thread",
 } as const;
 
-function StandingMark({ standing }: { standing: FeedCardStanding }): React.JSX.Element {
+export function StandingMark({ standing }: { standing: FeedCardStanding }): React.JSX.Element {
   const { press } = standing;
   const mark = <TaskStatusMark status={standing.status} />;
 
