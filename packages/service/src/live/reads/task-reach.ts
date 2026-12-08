@@ -41,7 +41,7 @@ export function lostTask(userId: string, taskId: string, moved: SyncMoved) {
   );
 }
 
-export function lostReach(userId: string, moved: SyncMoved) {
+export function lostReachWhere(userId: string, moved: SyncMoved): SQL | undefined {
   const tasks = moved.topics(taskSync, TOPIC.REACH);
   const agents = moved.topics(agentSync, TOPIC.REACH);
 
@@ -57,11 +57,19 @@ export function lostReach(userId: string, moved: SyncMoved) {
     .from(agentTable)
     .where(and(liveKeysIn(agentTable.id, agents), sql`${agentVisibleTo(userId)} is not true`));
 
+  return or(exists(lostTasks), exists(lostAgents));
+}
+
+export function lostReach(userId: string, moved: SyncMoved) {
+  const lost = lostReachWhere(userId, moved);
+
+  if (lost === undefined) return undefined;
+
   return liveStatementOf(
     queryBuilder
       .select({ id: sql<string>`${userId}::text` })
       .from(sql`(select 1) as "one"`)
-      .where(or(exists(lostTasks), exists(lostAgents))),
+      .where(lost),
   );
 }
 

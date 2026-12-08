@@ -43,7 +43,11 @@ import {
   claimMachineCommand,
   queueMachineCommand,
 } from "@repo/database/models/machine-command-store";
-import { writeManagerChatMessage } from "@repo/database/models/manager-chat-messages";
+import {
+  deleteDroppedManagerChat,
+  writeManagerChatMessage,
+} from "@repo/database/models/manager-chat-messages";
+import { pinManagerChat } from "@repo/database/models/manager-chat-pins";
 import { reactManagerChat } from "@repo/database/models/manager-chat-reactions";
 import { rememberMemory } from "@repo/database/models/memory-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
@@ -75,6 +79,7 @@ import { descriptionRevision } from "@repo/database/schemas/description-revision
 import { device } from "@repo/database/schemas/device";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
+import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
 import { repositoryPin } from "@repo/database/schemas/repository-pin";
 import { turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
@@ -166,8 +171,10 @@ import {
   MANAGER_CHAT_REACTION,
   MANAGER_CHAT_READ,
 } from "@repo/features/manager-chat-live";
+import { MANAGER_CHAT_PINS_SHOWN } from "@repo/features/manager-threads-live";
 import { memoriesOfLiveRows, WORKSPACE_MEMORIES_READ } from "@repo/features/memory-live";
 import {
+  MANAGER_CHAT_PIN_ROWS_READ,
   MANAGER_THREAD_ROWS_READ,
   MESSAGES_PAGE,
   MESSAGES_READ,
@@ -3942,6 +3949,31 @@ const askMovedThreadRows = (bearer: string, sync: string) =>
     return yield* Fiber.join(asked);
   });
 
+const askPinRows = (bearer: string, agentId: string, sync?: string) =>
+  Effect.map(
+    askHeld(bearer, `/api/live/manager-chat-pin-rows?id=${agentId}`, sync),
+    (body) => Schema.decodeUnknownSync(MANAGER_CHAT_PIN_ROWS_READ.answer)(body).queries,
+  );
+
+const askMovedPinRows = (bearer: string, agentId: string, sync: string) =>
+  Effect.gen(function* () {
+    const asked = yield* Effect.forkChild(askPinRows(bearer, agentId, sync));
+    yield* TestClock.adjust(Duration.seconds(25));
+
+    return yield* Fiber.join(asked);
+  });
+
+const pinRowsOf = (part: { readonly rows?: readonly unknown[] }) =>
+  Schema.decodeUnknownSync(MANAGER_CHAT_PIN_ROWS_READ.rows.fields.threads)(part.rows ?? []);
+
+const pinInChat = (
+  userId: string,
+  agentId: string,
+  messageId: string,
+  pinned: boolean,
+  now = new Date("2026-11-24T12:30:00Z"),
+) => pinManagerChat(userId, { agentId, messageId, by: MANAGER_CHAT_AUTHOR.PERSON, pinned, now });
+
 const threadRowsOf = (part: { readonly rows?: readonly unknown[] }) =>
   Schema.decodeUnknownSync(MANAGER_THREAD_ROWS_READ.rows.fields.threads)(part.rows ?? []);
 
@@ -3976,14 +4008,20 @@ const openChat = (userId: string) =>
     return { workspaceId, agentId: Option.getOrThrow(started).agent.id };
   });
 
-const sayInChat = (userId: string, agentId: string, text: string, inReplyTo: string | null) =>
+const sayInChat = (
+  userId: string,
+  agentId: string,
+  text: string,
+  inReplyTo: string | null,
+  clientKey: string = randomUUID(),
+) =>
   Effect.gen(function* () {
     const id = randomUUID().slice(0, 8);
 
     yield* writeManagerChatMessage(userId, {
       agentId,
       id,
-      clientKey: randomUUID(),
+      clientKey,
       authorKind: MANAGER_CHAT_AUTHOR.PERSON,
       authorUserId: userId,
       authorName: "Test User",
@@ -4261,6 +4299,252 @@ it.layer(getTestDB())("the messages read", (it) => {
           ],
           [[], Object.values(moved).map(() => [0, undefined, undefined])],
         );
+      }),
+  );
+
+  it.effect(
+    "a Manager's pinned threads land as rows with the reader's marks and their pinned replies, and a reply moves only its thread",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const { agentId } = yield* openChat(dana);
+        const first = yield* sayInChat(dana, agentId, "Cut the release?", null);
+        const pinnedReply = yield* sayInChat(dana, agentId, "Tonight", first);
+
+        for (const text of ["One", "Two", "Three"]) yield* sayInChat(dana, agentId, text, first);
+        const second = yield* sayInChat(dana, agentId, "Rename the app?", null);
+        yield* sayInChat(dana, agentId, "Unpinned thread", null);
+        yield* pinInChat(dana, agentId, pinnedReply, true);
+        yield* pinInChat(dana, agentId, second, true);
+
+        yield* markThreadUnread(
+          dana,
+          { agentId, kind: THREAD_KIND.MANAGER_CHAT, threadId: first },
+          new Date("2026-11-24T11:00:00Z"),
+        );
+
+        const whole = yield* askPinRows(dana, agentId, "");
+
+        assert.deepEqual(
+          pinRowsOf(whole.threads)
+            .map((row) => [row.rootId, row.markedUnread])
+            .toSorted(),
+          [
+            [first, true],
+            [second, false],
+          ].toSorted(),
+        );
+        assert.ok(chatIdsOf(whole.messages).includes(pinnedReply));
+
+        const past = whole.threads.sync?.next;
+        assert.ok(past !== undefined);
+        const reply = yield* sayInChat(dana, agentId, "After the last fix", second);
+        const replied = yield* askMovedPinRows(dana, agentId, past);
+
+        assert.deepEqual(
+          [
+            pinRowsOf(replied.threads).map((row) => [row.rootId, row.replyCount]),
+            chatIdsOf(replied.messages),
+          ],
+          [[[second, 1]], [second, reply].toSorted()],
+        );
+      }),
+  );
+
+  it.effect(
+    "a teammate following a Manager's pinned threads keeps a thread without the old reply whose pin is removed, and loses it live when its last pin is",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const { workspaceId, agentId } = yield* openChat(dana);
+        yield* joinWorkspace(workspaceId, eli);
+        const first = yield* sayInChat(dana, agentId, "Cut the release?", null);
+        const tonight = yield* sayInChat(dana, agentId, "Tonight", first);
+
+        for (const text of ["One", "Two", "Three"]) yield* sayInChat(dana, agentId, text, first);
+        const second = yield* sayInChat(dana, agentId, "Rename the app?", null);
+
+        for (const pinned of [first, tonight, second])
+          yield* pinInChat(dana, agentId, pinned, true);
+        const past = (yield* askPinRows(eli, agentId, "")).threads.sync?.next;
+        assert.ok(past !== undefined);
+
+        yield* pinInChat(dana, agentId, tonight, false);
+        const onePinLeft = yield* askMovedPinRows(eli, agentId, past);
+
+        assert.deepEqual(
+          [
+            pinRowsOf(onePinLeft.threads)
+              .map((row) => row.rootId)
+              .toSorted(),
+            chatIdsOf(onePinLeft.messages).includes(tonight),
+          ],
+          [[first, second].toSorted(), false],
+        );
+
+        const next = onePinLeft.threads.sync?.next;
+        assert.ok(next !== undefined);
+        yield* pinInChat(dana, agentId, second, false);
+        const lastPinGone = yield* askMovedPinRows(eli, agentId, next);
+
+        assert.deepEqual(
+          [lastPinGone.threads.sync?.past, pinRowsOf(lastPinGone.threads).map((row) => row.rootId)],
+          [undefined, [first]],
+        );
+      }),
+  );
+
+  it.effect(
+    "a thread whose only pinned reply is rewound leaves a teammate's pinned threads live",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const { workspaceId, agentId } = yield* openChat(dana);
+        yield* joinWorkspace(workspaceId, eli);
+        const first = yield* sayInChat(dana, agentId, "Cut the release?", null);
+        const second = yield* sayInChat(dana, agentId, "Rename the app?", null);
+        const rewoundKey = randomUUID();
+        const pinned = yield* sayInChat(dana, agentId, "Tonight", first, rewoundKey);
+        yield* pinInChat(dana, agentId, pinned, true);
+        yield* pinInChat(dana, agentId, second, true);
+
+        const past = (yield* askPinRows(eli, agentId, "")).threads.sync?.next;
+        assert.ok(past !== undefined);
+
+        yield* deleteDroppedManagerChat(dana, agentId, {
+          turnIds: [],
+          lineIds: [],
+          lineKeys: [rewoundKey],
+        });
+
+        const rewound = yield* askMovedPinRows(eli, agentId, past);
+
+        assert.deepEqual(
+          [rewound.threads.sync?.past, pinRowsOf(rewound.threads).map((row) => row.rootId)],
+          [undefined, [second]],
+        );
+      }),
+  );
+
+  it.effect(
+    "at the 200 shown, a new pin reaches a teammate as its thread alone, while a removed pin answers the page whole",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const { workspaceId, agentId } = yield* openChat(dana);
+        yield* joinWorkspace(workspaceId, eli);
+        const pinnedAt = (minute: number) => new Date(Date.UTC(2026, 10, 24, 0, minute));
+        const oldest = yield* sayInChat(dana, agentId, "Thread 0", null);
+        const db = yield* Database;
+
+        const [written] = yield* db
+          .select()
+          .from(inboxMessage)
+          .where(and(eq(inboxMessage.agentId, agentId), eq(inboxMessage.chatId, oldest)));
+
+        assert.ok(written !== undefined);
+        const { seq: _seq, ...template } = written;
+
+        const roots = [
+          oldest,
+          ...Array.from({ length: MANAGER_CHAT_PINS_SHOWN - 1 }, () => randomUUID().slice(0, 8)),
+        ];
+
+        const twicePinned = "twice-pinned";
+
+        yield* db.insert(inboxMessage).values([
+          ...roots.slice(1).map((chatId) => ({
+            ...template,
+            id: randomUUID(),
+            chatId,
+            clientKey: randomUUID(),
+          })),
+          {
+            ...template,
+            id: randomUUID(),
+            chatId: twicePinned,
+            threadRoot: roots.at(-1) ?? null,
+            clientKey: randomUUID(),
+          },
+        ]);
+
+        yield* db.insert(managerChatPin).values(
+          [...roots, twicePinned].map((messageId, at) => ({
+            agentId,
+            messageId,
+            pinnedByKind: MANAGER_CHAT_AUTHOR.PERSON,
+            pinnedByUserId: dana,
+            pinnedAt: pinnedAt(at),
+          })),
+        );
+
+        yield* (yield* SqlClient.SqlClient).unsafe("analyze");
+        const past = (yield* askPinRows(eli, agentId, "")).threads.sync?.next;
+        assert.ok(past !== undefined);
+        const newest = yield* sayInChat(dana, agentId, "One more", null);
+        yield* pinInChat(dana, agentId, newest, true, pinnedAt(MANAGER_CHAT_PINS_SHOWN + 1));
+        const pinned = yield* askMovedPinRows(eli, agentId, past);
+
+        assert.deepEqual(
+          [pinned.threads.sync?.past, pinRowsOf(pinned.threads).map((row) => row.rootId)],
+          [past, [newest]],
+        );
+
+        const next = pinned.threads.sync?.next;
+        assert.ok(next !== undefined);
+        yield* pinInChat(dana, agentId, twicePinned, false);
+        const removed = yield* askMovedPinRows(eli, agentId, next);
+        const held = new Set(pinRowsOf(removed.threads).map((row) => row.rootId));
+
+        assert.deepEqual(
+          [removed.threads.sync?.past, held.size, held.has(newest), held.has(oldest)],
+          [undefined, MANAGER_CHAT_PINS_SHOWN, true, false],
+        );
+      }),
+  );
+
+  it.effect("a pinner's rename reaches a teammate following the Manager's pinned threads", () =>
+    Effect.gen(function* () {
+      const dana = yield* openUser;
+      const eli = yield* openUser;
+      const { workspaceId, agentId } = yield* openChat(dana);
+      yield* joinWorkspace(workspaceId, eli);
+      const root = yield* sayInChat(dana, agentId, "Cut the release?", null);
+      yield* pinInChat(eli, agentId, root, true);
+      const past = (yield* askPinRows(dana, agentId, "")).threads.sync?.next;
+      assert.ok(past !== undefined);
+
+      const db = yield* Database;
+      yield* db.update(user).set({ name: "Eli Renamed" }).where(eq(user.id, eli));
+      const renamed = yield* askMovedPinRows(dana, agentId, past);
+
+      assert.equal(chatRowOf(renamed.messages, root).pinnedByName, "Eli Renamed");
+    }),
+  );
+
+  it.effect(
+    "a teammate's private Chief of Staff's pinned threads are not found for another member",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const { workspaceId } = yield* openChat(dana);
+        yield* joinWorkspace(workspaceId, eli);
+        const elis = yield* openChiefOfStaff(eli, workspaceId);
+        const root = yield* sayInChat(eli, elis.id, "My review notes", null);
+        yield* pinInChat(eli, elis.id, root, true);
+
+        const ask = (bearer: string) =>
+          askTask({ bearer, taskId: elis.id, path: "/api/live/manager-chat-pin-rows" });
+
+        assert.equal((yield* ask(eli)).status, HOSTED_HTTP_STATUS.OK);
+        assert.deepEqual(yield* ask(dana), {
+          status: HOSTED_HTTP_STATUS.NOT_FOUND,
+          body: { error: HOSTED_API_ERROR.NOT_FOUND },
+        });
       }),
   );
 
