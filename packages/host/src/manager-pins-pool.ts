@@ -9,7 +9,7 @@ import {
   rowOf,
 } from "@repo/sync";
 import { createLiveQueryCollection, eq } from "@tanstack/db";
-import { Cause, Effect, Exit, Option, Schema, Scope, Semaphore } from "effect";
+import { Cause, Data, Deferred, Effect, Exit, Option, Schema, Scope, Semaphore } from "effect";
 import {
   firstRead,
   followTakingRows,
@@ -196,6 +196,10 @@ export interface ManagerPinsSeal {
   readonly after: string | undefined;
   readonly sync: string;
 }
+
+class PinsUnanswered extends Data.TaggedError("PinsUnanswered")<{
+  readonly agentId: string;
+}> {}
 
 export interface ManagerPinsPoolDependencies {
   readonly pool: EntityPool;
@@ -398,7 +402,7 @@ export function managerPinsPool(
         "",
       );
 
-    const attempt = (agentId: string) =>
+    const attempt = (agentId: string, answeredFirst: Deferred.Deferred<void, PinsUnanswered>) =>
       Effect.gen(function* () {
         let gone = false;
 
@@ -412,7 +416,14 @@ export function managerPinsPool(
         const first = yield* firstRead(sealed(false, undefined, yield* resumedFrom(agentId)));
 
         if ("failure" in first) {
-          if (gone) return yield* Effect.as(dropped(agentId), false);
+          if (gone) {
+            yield* dropped(agentId);
+            yield* Deferred.succeed(answeredFirst, undefined);
+
+            return false;
+          }
+
+          yield* Deferred.fail(answeredFirst, new PinsUnanswered({ agentId }));
 
           return first.failure !== LIVE_SIGNED_OUT.failure;
         }
@@ -421,7 +432,11 @@ export function managerPinsPool(
           { poll: (after, _cursor, sync) => sealed(true, after, sync ?? "") },
           first,
           MANAGER_CHAT_PIN_ROWS_READ.rows,
-          (rows, said, read) => landed(agentId, rows, said, read),
+          (rows, said, read) =>
+            Effect.andThen(
+              landed(agentId, rows, said, read),
+              Deferred.succeed(answeredFirst, undefined),
+            ),
         ).pipe(
           Effect.as(true),
           Effect.catch((broken) =>
@@ -438,8 +453,14 @@ export function managerPinsPool(
       Effect.scoped(
         Effect.gen(function* () {
           const held = yield* standing;
+          const answeredFirst = yield* Deferred.make<void, PinsUnanswered>();
 
-          if (dependencies.on()) yield* Effect.forkScoped(restarting(attempt(agentId)));
+          if (dependencies.on()) {
+            yield* Effect.forkScoped(restarting(attempt(agentId, answeredFirst)));
+
+            if (held.marks.cursors[agentId] === undefined)
+              yield* Effect.orDie(Deferred.await(answeredFirst));
+          }
 
           yield* dependencies.messagesStood;
           yield* threadsDrawn({

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
+import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { LIVE_POLL_URL, LIVE_SIGNED_OUT, type SealedLiveQueryWire } from "@repo/features/live-wire";
 import { MANAGER_CHAT_PINS_SHOWN } from "@repo/features/manager-threads-live";
@@ -10,7 +11,7 @@ import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { type CollectionsStore, entityPool, rowOf } from "@repo/sync";
 import { nodeKeptCollections } from "@repo/sync/testing";
 import { createLiveQueryCollection } from "@tanstack/db";
-import { Duration, Effect, Exit, Option, Queue, Schema, Scope } from "effect";
+import { Duration, Effect, Exit, Fiber, Option, Queue, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import {
   type DrawnPinnedThread,
@@ -27,6 +28,8 @@ const FIRST = "manager-a";
 const SECOND = "manager-b";
 
 const GONE = { failure: LIVE_SIGNED_OUT.failure, gone: true } as const;
+
+const UNANSWERED = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
 
 const folder = Effect.provide(temporaryDirectoryScoped("manager-pins-pool-"), NodeFileSystem.layer);
 
@@ -150,12 +153,16 @@ function opened(file: string) {
     );
 
     const asked = yield* Queue.unbounded<ManagerPinsSeal>();
-    const waiting = new Map<string, Queue.Queue<ManagerPinsAnswer | typeof GONE>>();
+    const waiting = new Map<
+      string,
+      Queue.Queue<ManagerPinsAnswer | typeof GONE | typeof UNANSWERED>
+    >();
 
     const waitingOf = (agentId: string) =>
       Effect.gen(function* () {
         const made =
-          waiting.get(agentId) ?? (yield* Queue.unbounded<ManagerPinsAnswer | typeof GONE>());
+          waiting.get(agentId) ??
+          (yield* Queue.unbounded<ManagerPinsAnswer | typeof GONE | typeof UNANSWERED>());
 
         waiting.set(agentId, made);
 
@@ -189,11 +196,20 @@ function opened(file: string) {
         const rows = yield* Queue.unbounded<readonly DrawnPinnedThread[]>();
 
         drawnRows.set(agentId, rows);
-        yield* Effect.forkIn(
+
+        return yield* Effect.forkIn(
           pins.drawn(agentId, (drawn) => Queue.offerUnsafe(rows, drawn)),
           scope,
         );
       });
+
+    const drawnYet = (agentId: string) => {
+      const rows = drawnRows.get(agentId);
+
+      assert.ok(rows !== undefined);
+
+      return Effect.map(Queue.size(rows), (size) => size > 0);
+    };
 
     const sealed = (agentId: string): Effect.Effect<ManagerPinsSeal> =>
       Effect.flatMap(Queue.poll(asked), (taken) =>
@@ -214,10 +230,14 @@ function opened(file: string) {
         ),
       );
 
-    const gone = (agentId: string) =>
+    const refused = (agentId: string, failure: typeof GONE | typeof UNANSWERED) =>
       Effect.flatMap(sealed(agentId), () =>
-        Effect.flatMap(waitingOf(agentId), (queue) => Queue.offer(queue, GONE)),
+        Effect.flatMap(waitingOf(agentId), (queue) => Queue.offer(queue, failure)),
       );
+
+    const gone = (agentId: string) => refused(agentId, GONE);
+
+    const unanswered = (agentId: string) => refused(agentId, UNANSWERED);
 
     const drawnAs = (agentId: string, roots: readonly string[]): Effect.Effect<void> => {
       const rows = drawnRows.get(agentId);
@@ -270,7 +290,9 @@ function opened(file: string) {
       drawing,
       answered,
       gone,
+      unanswered,
       drawnAs,
+      drawnYet,
       keptIds,
       close: Scope.close(scope, Exit.void),
     };
@@ -378,8 +400,8 @@ it.effect("a forgotten account's pinned threads and cursors are gone", () =>
     const next = yield* opened(file);
 
     yield* next.drawing(FIRST);
-    yield* next.drawnAs(FIRST, []);
     assert.equal((yield* next.answered(FIRST, { threads: [], next: "12" })).sync, "");
+    yield* next.drawnAs(FIRST, []);
 
     yield* next.close;
   }),
@@ -480,4 +502,26 @@ it.effect("a draw left open across a forget goes on drawing what lands after it"
 
     yield* held.close;
   }),
+);
+
+it.effect(
+  "a Manager this device never synced draws nothing until its first answer lands, and a failed first answer fails its draw rather than drawing it empty",
+  () =>
+    Effect.gen(function* () {
+      const held = yield* opened(join(yield* folder, "pool.sqlite"));
+
+      yield* held.drawing(FIRST);
+      const failing = yield* held.drawing(SECOND);
+
+      yield* held.unanswered(SECOND);
+      assert.ok(Exit.isFailure(yield* Fiber.await(failing)));
+
+      yield* TestClock.adjust(Duration.seconds(1));
+      assert.equal(yield* held.drawnYet(FIRST), false);
+
+      yield* held.answered(FIRST, { threads: [], next: "10" });
+      yield* held.drawnAs(FIRST, []);
+
+      yield* held.close;
+    }),
 );
