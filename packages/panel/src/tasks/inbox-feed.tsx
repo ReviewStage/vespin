@@ -99,6 +99,7 @@ import {
   newLineAt,
   newLineHolds,
   newLineOf,
+  splittingReadThrough,
 } from "@repo/features/new-line-model";
 import { READ_MARK, type ReadMark } from "@repo/features/read-mark";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
@@ -646,11 +647,12 @@ function useShownReplies<Reply extends ShownReply>(
     : feed.shown(key, ready, replies, { count: LATEST_REPLIES, partial });
 }
 
-function useNewLine(key: string, ready: boolean, fresh: NewLine): NewLine {
+function useNewLine(key: string, ready: boolean, fresh: NewLine) {
   const feed = useContext(NewLinesContext);
   const [own] = useState(newLineHolds);
+  const holds = feed ?? own;
 
-  return (feed ?? own).line(key, ready, fresh);
+  return { line: holds.line(key, ready, fresh), move: (line: NewLine) => holds.move(key, line) };
 }
 
 function useItemPlace(holder: InboxAnyHolder, tasks: TasksControl): string {
@@ -729,7 +731,7 @@ function ItemMessage({
   images: InboxImageReads;
   under?: ReactNode;
   onView: (() => void) | undefined;
-  onMarkUnread: () => void;
+  onMarkUnread: (message: InboxMessage) => void;
   reminding: (messageId: string) => MessageReminding;
   continues: boolean;
   settled: SettledSaid | undefined;
@@ -759,7 +761,7 @@ function ItemMessage({
       images={images}
       under={under}
       onView={onView}
-      onMarkUnread={onMarkUnread}
+      onMarkUnread={() => onMarkUnread(line.message)}
       continues={continues}
       settled={settled}
       {...reminding(line.message.id)}
@@ -1135,7 +1137,6 @@ function TaskThreadBody({
 
   const [earlierOpen, openEarlier] = useEarlierOpen(row.id, allReplies);
   const scope = useRef<HTMLDivElement>(null);
-  const markUnread = () => void marks.onMark(row, true);
   const carried = item?.thread ?? NO_MESSAGES;
   const older = useThreadOlder(item?.id, holderWorkspaceId(holder), carried);
 
@@ -1222,22 +1223,59 @@ function TaskThreadBody({
     ]);
   }, [drawnThread, skipped, resolvedAfter]);
 
-  const line = useNewLine(
+  const lineRoot = root === undefined ? undefined : itemLineMessage(root, readerId);
+  const lineReplies = replies.map((each) => itemLineMessage(each, readerId));
+
+  const { line, move: moveLine } = useNewLine(
     row.id,
     item !== undefined && boxed,
     newLineOf({
-      root: root === undefined ? undefined : itemLineMessage(root, readerId),
-      replies: replies.map((each) => itemLineMessage(each, readerId)),
+      root: lineRoot,
+      replies: lineReplies,
       unread,
+      readThrough: splittingReadThrough(
+        lineRoot === undefined ? lineReplies : [lineRoot, ...lineReplies],
+        item?.readThrough,
+      ),
     }),
   );
 
   const fresh = useFreshReplies(row.id);
+  const [markedLine, setMarkedLine] = useState<{ readonly line: NewLine } | undefined>(undefined);
+
+  const marking = useRef<
+    { unmarked: NewLine; accepted: { readonly line: NewLine } | undefined } | undefined
+  >(undefined);
+
+  const picks = useRef(0);
 
   const newAt = newLineAt(
     shown.map((each) => itemLineMessage(each, readerId)),
-    fresh?.first ?? line,
+    markedLine === undefined ? (fresh?.first ?? line) : markedLine.line,
   );
+
+  const markUnreadFrom = (message: InboxMessage) => {
+    const moved = message.id === root?.id ? null : { id: message.id, at: message.createdAt };
+    marking.current ??= { unmarked: line, accepted: undefined };
+    const standing = marking.current;
+    picks.current += 1;
+    const pick = picks.current;
+    moveLine(moved);
+    setMarkedLine({ line: moved });
+    void marks
+      .onMarkUnreadFrom(row, { messageId: message.id, sentAt: message.createdAt })
+      .then((kept) => {
+        if (kept.kept) {
+          standing.accepted = { line: moved };
+
+          return;
+        }
+
+        if (pick !== picks.current) return;
+        moveLine(standing.accepted === undefined ? standing.unmarked : standing.accepted.line);
+        setMarkedLine(standing.accepted);
+      });
+  };
 
   const newId = newAt === undefined ? undefined : shown[newAt]?.id;
   const ask = item === undefined ? undefined : chatAskOf(item, readerId);
@@ -1308,7 +1346,7 @@ function TaskThreadBody({
         images={images}
         under={line.kind === ITEM_LINE.HELD && line.message.id === askedAt ? askUnder : undefined}
         onView={onView}
-        onMarkUnread={markUnread}
+        onMarkUnread={markUnreadFrom}
         continues={continuing.has(key)}
         settled={
           line.kind === ITEM_LINE.HELD && withdrawNotes.has(line.message.id)
@@ -1840,7 +1878,7 @@ function ManagerThreadCard({
 
   const replied = thread.replies.map((each) => threadLineMessage(each, readerId));
 
-  const newLine = useNewLine(
+  const { line: newLine } = useNewLine(
     entry.key,
     near,
     newLineOf({

@@ -32,8 +32,14 @@ export interface MarkSaying {
   readonly quiet?: boolean | undefined;
 }
 
+interface UnreadFrom {
+  readonly messageId: string;
+  readonly sentAt: number;
+}
+
 export interface InboxReadMarks {
   readonly onMark: (item: InboxRow, unread: boolean, saying?: MarkSaying) => Promise<Kept>;
+  readonly onMarkUnreadFrom: (item: InboxFields, from: UnreadFrom) => Promise<Kept>;
   readonly onOpenRead: (item: InboxFields, unread: boolean) => Promise<Kept>;
   readonly onMarkAll: (items: readonly InboxRow[], onRefused?: () => void) => void;
   readonly onMarkEach: (items: readonly InboxRow[], onRefused?: () => void) => void;
@@ -85,8 +91,12 @@ export function useInboxReadMarks({
   );
 
   const sendMark = useCallback(
-    (item: InboxFields, unread: boolean, saying?: MarkSaying): Promise<Kept> =>
-      sendReadState({ itemId: item.id, unread })
+    (item: InboxFields, unread: boolean, saying?: MarkSaying, from?: UnreadFrom): Promise<Kept> =>
+      sendReadState(
+        from === undefined
+          ? { itemId: item.id, unread }
+          : { itemId: item.id, unread, unreadFrom: from },
+      )
         .catch(unreached)
         .then((answer) => {
           if (!("failure" in answer)) return KEPT;
@@ -107,6 +117,11 @@ export function useInboxReadMarks({
       return sendMark(item, unread, saying);
     },
     [sendMark, nodAll],
+  );
+
+  const onMarkUnreadFrom = useCallback(
+    (item: InboxFields, from: UnreadFrom): Promise<Kept> => sendMark(item, true, undefined, from),
+    [sendMark],
   );
 
   const onMarkAll = useCallback(
@@ -195,8 +210,8 @@ export function useInboxReadMarks({
   );
 
   return useMemo(
-    () => ({ onMark, onMarkAll, onMarkEach, onOpenRead: sendMark, onRemind }),
-    [onMark, onMarkAll, onMarkEach, sendMark, onRemind],
+    () => ({ onMark, onMarkUnreadFrom, onMarkAll, onMarkEach, onOpenRead: sendMark, onRemind }),
+    [onMark, onMarkUnreadFrom, onMarkAll, onMarkEach, sendMark, onRemind],
   );
 }
 
