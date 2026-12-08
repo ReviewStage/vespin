@@ -3,7 +3,7 @@ import type { InboxItem } from "@repo/features/inbox-wire";
 import { LIST_VARIANT, List, ListRow } from "@repo/ui";
 import { InboxIcon } from "@repo/ui/icons";
 import { TAB_WORDS } from "@repo/ui/tab-strip-model";
-import type { ReactNode } from "react";
+import { memo, type ReactNode } from "react";
 import { WaitingCount } from "../desktop/task-row-parts.js";
 import { COMPOSER_DOCK_CLASS } from "./agent-composer.js";
 
@@ -13,7 +13,11 @@ export interface AgentThreads {
   readonly onOpen: (item: InboxItem) => void;
 }
 
-export function ThreadsDock({ threads }: { threads: AgentThreads | undefined }): ReactNode {
+export const ThreadsDock = memo(function ThreadsDock({
+  threads,
+}: {
+  threads: AgentThreads | undefined;
+}): ReactNode {
   const next = threads?.waiting[0];
   const latest = threads?.posted[0];
 
@@ -43,4 +47,4 @@ export function ThreadsDock({ threads }: { threads: AgentThreads | undefined }):
       </List>
     </div>
   );
-}
+});

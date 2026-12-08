@@ -5,8 +5,7 @@ import type { WorkspaceMember } from "@repo/features/workspace-wire";
 import { MESSAGE_ROLE, type TaskFollowerWire } from "@repo/wire";
 
 export interface FollowOfferInput {
-  readonly messages: readonly AgentTranscriptMessage[];
-  readonly pending: readonly string[];
+  readonly words: string | undefined;
   readonly readerId: string | undefined;
   readonly followers: readonly TaskFollowerWire[] | undefined;
   readonly members: readonly WorkspaceMember[] | undefined;
@@ -25,22 +24,30 @@ function sentByReader(message: AgentTranscriptMessage, readerId: string): boolea
   );
 }
 
-function newestOwnWords(input: FollowOfferInput, readerId: string): string | undefined {
-  const pending = input.pending.at(-1);
+export function newestOwnWords(
+  messages: readonly AgentTranscriptMessage[],
+  pending: readonly string[],
+  readerId: string | undefined,
+): string | undefined {
+  const typed = pending.at(-1);
 
-  if (pending !== undefined) return pending;
-  const own = input.messages.findLast((message) => sentByReader(message, readerId));
+  if (typed !== undefined || readerId === undefined) return typed;
+  const own = messages.findLast((message) => sentByReader(message, readerId));
 
   return own === undefined ? undefined : messageWords(own);
 }
 
 export function followOffer(input: FollowOfferInput): string | undefined {
-  const { readerId, followers, members, declined } = input;
+  const { words, readerId, followers, members, declined } = input;
 
-  if (readerId === undefined || followers === undefined || members === undefined) return undefined;
-  const words = newestOwnWords(input, readerId);
-
-  if (words === undefined) return undefined;
+  if (
+    words === undefined ||
+    readerId === undefined ||
+    followers === undefined ||
+    members === undefined
+  ) {
+    return undefined;
+  }
 
   for (const { mention } of mentionsIn(words, null)) {
     if (mention.kind !== MENTION_KIND.PERSON) continue;

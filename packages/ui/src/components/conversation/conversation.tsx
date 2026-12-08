@@ -2,6 +2,7 @@ import { landedBelow } from "@repo/features/new-below-model";
 import {
   type ComponentProps,
   createContext,
+  memo,
   type ReactNode,
   type RefObject,
   type UIEvent,
@@ -677,10 +678,10 @@ export function ConversationLanding({ children }: { children: ReactNode }): Reac
 export const FLOATING_OVER_LOG_CLASS =
   "absolute left-1/2 -translate-x-1/2 rounded-control shadow-floating-edge";
 
-export function ConversationScrollButton(): ReactNode {
+export const ConversationScrollButton = memo(function ConversationScrollButton(): ReactNode {
   const { stuck, landed, stick } = useConversation();
 
   if (stuck) return null;
 
   return <NewItemsPill toward={NEW_ITEMS_TOWARD.DOWN} count={landed} onShow={stick} />;
-}
+});
