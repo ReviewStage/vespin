@@ -6,11 +6,13 @@ import {
 } from "@tanstack/db-sqlite-persistence-core";
 import { Option, Schema } from "effect";
 import type { KeptSqliteStore, SqlitePrimitives, SqliteRow } from "./kept-sqlite.js";
+import type { KeptStoreSize } from "./local-database.js";
 import type { SpawnAskedProcess } from "./process-asking.js";
 
 export const KEPT_STORE_CALL = {
   OPEN: "open",
   OPENED: "opened",
+  SIZED: "sized",
   CLOSE: "close",
   LOAD_SUBSET: "loadSubset",
   LOAD_RESUME_SNAPSHOT: "loadResumeSnapshot",
@@ -38,7 +40,10 @@ type KeptStoreCall = (typeof KEPT_STORE_CALL)[keyof typeof KEPT_STORE_CALL];
 
 export type AdapterCall = Exclude<
   KeptStoreCall,
-  typeof KEPT_STORE_CALL.OPEN | typeof KEPT_STORE_CALL.OPENED | typeof KEPT_STORE_CALL.CLOSE
+  | typeof KEPT_STORE_CALL.OPEN
+  | typeof KEPT_STORE_CALL.OPENED
+  | typeof KEPT_STORE_CALL.SIZED
+  | typeof KEPT_STORE_CALL.CLOSE
 >;
 
 type AdapterMethods = { readonly [Call in AdapterCall]-?: NonNullable<PersistenceAdapter[Call]> };
@@ -48,12 +53,14 @@ export type KeptStoreArgument = Parameters<AdapterMethods[AdapterCall]>[number];
 export type KeptStoreValue =
   | Awaited<ReturnType<AdapterMethods[AdapterCall]>>
   | readonly SqliteRow[]
+  | KeptStoreSize
   | undefined;
 
 const ADAPTER_CALLS = Object.values(KEPT_STORE_CALL).filter(
   (call): call is AdapterCall =>
     call !== KEPT_STORE_CALL.OPEN &&
     call !== KEPT_STORE_CALL.OPENED &&
+    call !== KEPT_STORE_CALL.SIZED &&
     call !== KEPT_STORE_CALL.CLOSE,
 );
 
@@ -84,6 +91,11 @@ export const keptStoreRequestSchema = Schema.Union([
     id: Schema.Number,
     call: Schema.Literal(KEPT_STORE_CALL.OPENED),
     args: Schema.Tuple([Schema.String]),
+  }),
+  Schema.Struct({
+    id: Schema.Number,
+    call: Schema.Literal(KEPT_STORE_CALL.SIZED),
+    args: Schema.Tuple([]),
   }),
   Schema.Struct({
     id: Schema.Number,
@@ -124,6 +136,12 @@ interface Pending {
 }
 
 const decodeAnswer = Schema.decodeUnknownOption(keptStoreAnswerSchema);
+
+const UNSIZED = "the kept collections' store answered no size";
+
+const decodeSize = Schema.decodeUnknownOption(
+  Schema.Struct({ fileBytes: Schema.Number, evictedKinds: Schema.Number }),
+);
 
 function transported(options: LoadSubsetOptions): LoadSubsetOptions {
   // SAFETY: a transported subset is the same request with its signal and subscription left behind and its expressions plain, which the store's adapter reads by their `type`, as a coordinator's leader does.
@@ -243,8 +261,17 @@ export function portedKeptStore(
     };
   };
 
+  const sized = async (): Promise<KeptStoreSize> => {
+    const size = decodeSize(await sent({ id: nextId(), call: KEPT_STORE_CALL.SIZED, args: [] }));
+
+    if (Option.isNone(size)) throw new Error(UNSIZED);
+
+    return size.value;
+  };
+
   const store: KeptSqliteStore = {
     adapter,
+    sized,
     words,
     opened: async (name) => {
       await sent({ id: nextId(), call: KEPT_STORE_CALL.OPENED, args: [name] });

@@ -1,5 +1,5 @@
 import { fileMarker } from "@repo/features/file-marker";
-import { TEXT_ELEMENT, TEXT_VARIANT, Text } from "@repo/ui";
+import { TEXT_ELEMENT, TEXT_VARIANT, Text, useKeptShown } from "@repo/ui";
 import {
   createContext,
   type ReactNode,
@@ -543,6 +543,19 @@ export function ComposerField({
       pool.lend({ field, owner, host: room });
     };
   }, [module, editor, maxLength, label, enterWrites, owner, pool, draw]);
+
+  const shown = useKeptShown();
+  useLayoutEffect(
+    () =>
+      shown.listen(() => {
+        const now = latest.current;
+
+        if (!shown.now()) return;
+
+        if (now.focus ?? (now.takesFocus && !typingElsewhere())) editor.current?.focus();
+      }),
+    [shown, editor],
+  );
 
   const fileNames = files?.names;
   useLayoutEffect(() => {

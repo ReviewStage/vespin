@@ -169,11 +169,17 @@ interface LiveCursorStanding {
   stands(asked: string): boolean;
 }
 
+interface LiveCursorMoving<Read extends AnyLiveRead> {
+  readonly on: PartOf<Read>;
+  read(params: LiveReadParams<Read>): Effect.Effect<string, StoreFailure, DatabaseServices>;
+}
+
 interface LiveCursorBinding<Read extends AnyLiveRead> {
   readonly parts: readonly PartOf<Read>[];
   standing(
     params: LiveReadParams<Read>,
   ): Effect.Effect<LiveCursorStanding, StoreFailure, DatabaseServices>;
+  readonly moving?: LiveCursorMoving<Read>;
 }
 
 type OwnSource =
@@ -361,6 +367,14 @@ export function bindLiveRead<
     (asks(LIVE_POLL.SYNC) || (narrowed?.page !== undefined && asks(LIVE_POLL.PAGE)))
   ) {
     throw new Error(`the live read ${read.name} names a param its delta answers are asked by`);
+  }
+
+  const moving = binding.cursor?.moving;
+
+  if (moving !== undefined && binding.cursor?.parts.includes(moving.on) === true) {
+    throw new Error(
+      `the live read ${read.name} moves on a cursor part, whose digest is not compared`,
+    );
   }
 
   if (binding.admit !== undefined && binding.admitBeside !== undefined)

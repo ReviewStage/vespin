@@ -1,5 +1,6 @@
 import { LIVE_COUNT } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
+import { readAgentRouting } from "@repo/database/models/agent-store";
 import { childConversationId } from "@repo/database/models/ids";
 import { type MessageCursor, messageStandingNow } from "@repo/database/models/message-reads";
 import { agentVisibleTo } from "@repo/database/models/workspace-store";
@@ -28,7 +29,7 @@ import {
   userSync,
   voiceCallSync,
 } from "@repo/database/sync/tables";
-import { AGENT_TRANSCRIPT_READ } from "@repo/features/agent-transcript-live";
+import { AGENT_TRANSCRIPT_READ, TRANSCRIPT_HEAD } from "@repo/features/agent-transcript-live";
 import {
   AGENT_BOUNDS,
   agentCallIdSchema,
@@ -46,6 +47,7 @@ import { reachedAgentById } from "../../agents/agent-reach.js";
 import { CUT_END_CHARS, CUT_TOOLS, REASONING_PART_TYPE } from "../../agents/coder-host/part-cut.js";
 import { CODER_TOOL_SET } from "../../agents/coder-host/tool-set.js";
 import { cursorOfWire, cursorToWire } from "../../agents/coder-host/transcript.js";
+import { agentTranscriptHead } from "../../agents/transcript-head.js";
 import { unparsedWire } from "../../core.js";
 import { HOSTED_REFUSAL } from "../../http/http-effect.js";
 import {
@@ -525,6 +527,18 @@ export const agentTranscriptRead = bindLiveRead(AGENT_TRANSCRIPT_READ, {
     transcriptStatements(params, past === undefined ? undefined : cursorOfWire(past)),
   cursor: {
     parts: ["window", "windowParts"],
+    moving: {
+      on: "agent",
+      read: (params) =>
+        params.call !== "" || params[TRANSCRIPT_HEAD.QUERY] !== TRANSCRIPT_HEAD.ASKED
+          ? Effect.succeed("")
+          : Effect.map(readAgentRouting(params.ownerId, params.agentId), (routing) =>
+              Option.match(routing, {
+                onNone: () => "",
+                onSome: ({ payer, subscriptionId }) => JSON.stringify([payer, subscriptionId]),
+              }),
+            ),
+    },
     standing: ({ ownerId, conversationId }) =>
       Effect.map(messageStandingNow(ownerId, conversationId), ({ cursor, rewound }) => ({
         next: cursorToWire(cursor),
@@ -560,6 +574,22 @@ export const agentTranscriptRead = bindLiveRead(AGENT_TRANSCRIPT_READ, {
         agentId: agent.id,
       };
     }),
+  beside: ({ params }) =>
+    params.call !== "" || params[TRANSCRIPT_HEAD.QUERY] !== TRANSCRIPT_HEAD.ASKED
+      ? Effect.succeed({})
+      : Effect.gen(function* () {
+          const { agent, target } = yield* reachedAgentById(params.userId, params.id);
+
+          return yield* agentTranscriptHead(params.userId, agent, target).pipe(
+            Effect.map((head) => ({ head })),
+            Effect.catch((failure) =>
+              Effect.as(
+                Effect.logWarning(`an agent's transcript head could not be read: ${failure.error}`),
+                {},
+              ),
+            ),
+          );
+        }),
   look: WATCHED_LOOK,
   woken: countAnswerWait,
   answered: countAnswerBytes,

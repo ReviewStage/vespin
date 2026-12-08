@@ -24,7 +24,7 @@ import {
   liveDigestOn,
   type SealedLiveQueryWire,
 } from "@repo/features/live-wire";
-import { Clock, Duration, Effect, Record as EffectRecord, Option, Predicate } from "effect";
+import { Clock, Duration, Effect, Record as EffectRecord, Hash, Option, Predicate } from "effect";
 import { SqlClient } from "effect/sql";
 import { pluginWriteOrUnavailable } from "../accounts/workspace-create.js";
 import { chiefsOfStaffEnsured } from "../agents/chief-of-staff.js";
@@ -146,6 +146,17 @@ interface ReadParts<Part extends string> {
 }
 
 type PartRead = (sealer: LiveSealer) => LiveSealer["seal"];
+
+function movingFolded<Part extends string>(
+  read: ReadParts<Part>,
+  on: Part,
+  moving: string,
+): ReadParts<Part> {
+  const part = read.queries[on];
+  const digest = `${part.digest ?? ""}~${Hash.string(moving)}`;
+
+  return { ...read, queries: { ...read.queries, [on]: { ...part, digest } } };
+}
 
 function readParts<Part extends string>(
   statements: Readonly<Record<Part, LiveStatement>>,
@@ -291,7 +302,21 @@ const cursorParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends An
       const statements = query.statements(params, past);
 
       if (Option.isNone(statements)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
-      const read = yield* readParts(statements.value, how);
+      const { moving } = following;
+
+      const [parts, moved] = yield* Effect.all(
+        [
+          readParts(statements.value, how),
+          moving === undefined
+            ? Effect.succeed(undefined)
+            : moving.read(params).pipe(Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE)),
+        ],
+        { concurrency: 2 },
+      );
+
+      const read =
+        moving === undefined || moved === undefined ? parts : movingFolded(parts, moving.on, moved);
+
       const at = { ...(past === undefined ? undefined : { past }), next: standing.next };
 
       return {

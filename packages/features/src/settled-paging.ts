@@ -23,15 +23,16 @@ export interface SettledPages {
   readonly onDrawn: (drawsSettled: boolean) => void;
 }
 
-export interface SettledPaging extends SettledPages {
+export interface SettledPaging<Cursor> extends SettledPages {
   readonly show: (scope: string | undefined) => void;
+  readonly more: (scope: string, next: Cursor) => void;
   readonly retry: () => void;
 }
 
 export function settledPaging<Cursor>(
   ask: SettledPageAsk<Cursor>,
   onFailed?: (failed: boolean) => void,
-): SettledPaging {
+): SettledPaging<Cursor> {
   let paging: ScopePaging<Cursor> | undefined;
   let drawsNone = false;
   let atEnd = false;
@@ -123,7 +124,17 @@ export function settledPaging<Cursor>(
     if (paging?.failed) read(paging);
   };
 
-  return { show, onRunEnd, onDrawn, retry };
+  const more = (scope: string, next: Cursor): void => {
+    const held = paging;
+
+    if (held?.scope !== scope || !held.last || held.reading) return;
+    held.next = next;
+    held.last = false;
+
+    if (atEnd || drawsNone) read(held);
+  };
+
+  return { show, more, onRunEnd, onDrawn, retry };
 }
 
 type TasksSettledPage = typeof tasksSettledPageParamsSchema.Type;

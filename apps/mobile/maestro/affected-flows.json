@@ -880,7 +880,11 @@
         "packages/host/src/kept-parking.ts",
         "packages/host/src/kept-words.ts",
         "apps/mobile/src/host/expo-sqlite-driver.ts",
-        "apps/mobile/src/host/device-seams.ts"
+        "apps/mobile/src/host/device-seams.ts",
+        "apps/mobile/src/host/file-protection.ts",
+        "apps/mobile/src/file-protection-module.ts",
+        "apps/mobile/src/kept-open",
+        "apps/mobile/modules/file-protection/"
       ],
       "flows": ["inbox", "inbox-feed", "inbox-feed-open", "inbox-feed-large", "inbox-background"]
     },
