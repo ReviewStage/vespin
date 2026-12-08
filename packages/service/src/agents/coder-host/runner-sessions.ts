@@ -17,7 +17,11 @@ import {
 } from "@repo/agent-runner/protocol";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { settleRunnerLostTurns, turnRunningIn } from "@repo/database/models/abandoned-turns";
-import { agentSandboxHeld, WORK_BEATS } from "@repo/database/models/agent-sandbox-holds";
+import {
+  agentSandboxBeatsOf,
+  agentSandboxHeld,
+  WORK_BEATS,
+} from "@repo/database/models/agent-sandbox-holds";
 import { agentSandboxRelease } from "@repo/database/models/agent-sandboxes";
 import {
   type Agent,
@@ -2631,6 +2635,29 @@ const runnerRetiredIfIdle = (userId: string, agentId: string) =>
     }),
   );
 
+const putAwayHoldLogged = (sandboxName: string, now: Date, held: boolean) =>
+  agentSandboxBeatsOf(sandboxName).pipe(
+    Effect.flatMap((stored) => {
+      const beatAgesMs: Partial<Record<AgentSandboxBeatKind, number>> = {};
+
+      for (const each of stored) {
+        const age = now.getTime() - each.beatAt.getTime();
+        beatAgesMs[each.kind] = Math.min(beatAgesMs[each.kind] ?? age, age);
+      }
+
+      const ages = Object.entries(beatAgesMs)
+        .map(([kind, age]) => `${kind} ${age} ms`)
+        .join(", ");
+
+      return Effect.logInfo(
+        `a put-away ${held ? "left its sandbox up" : "goes ahead"}: newest beats ${ages || "none"}`,
+      ).pipe(Effect.annotateLogs({ sandboxName, held, beatAgesMs }));
+    }),
+    Effect.catch((failure) =>
+      Effect.logWarning(`a put-away's beats were not read: ${failure._tag}`),
+    ),
+  );
+
 const stoppedHolding = (
   machine: MachineLifecycle,
   unheld: UnheldSandbox,
@@ -2649,7 +2676,10 @@ const stoppedHolding = (
     const now = new Date(yield* Clock.currentTimeMillis);
 
     for (const held of new Set([sandboxName, recorded ?? sandboxName])) {
-      if (yield* agentSandboxHeld(held, now, beats)) return false;
+      const holds = yield* agentSandboxHeld(held, now, beats);
+      yield* putAwayHoldLogged(held, now, holds);
+
+      if (holds) return false;
     }
 
     const place = recordOf(found.value, userId, agentId);

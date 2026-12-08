@@ -172,8 +172,16 @@ export const warmedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
     return yield* sandboxLetGo(sessionId);
   }
 
-  if (sessionId !== undefined) {
-    yield* withRecordedSandbox(sessionId, (sandboxName) => recordedSandboxBeat(sandboxName, beat));
+  if (sessionId === undefined) {
+    yield* Effect.logInfo("a chat beat found no session for its agent");
+  } else {
+    const beaten = yield* withRecordedSandbox(sessionId, (sandboxName) =>
+      Effect.as(recordedSandboxBeat(sandboxName, beat), true),
+    );
+
+    if (beaten === undefined) {
+      yield* Effect.logInfo("a chat beat found no recorded sandbox for its session");
+    }
   }
 
   yield* runnerWarmed(agent);
