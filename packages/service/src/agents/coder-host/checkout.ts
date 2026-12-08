@@ -7,15 +7,15 @@ import {
   settleAgentAuthor,
   type WithRepository,
 } from "@repo/database/models/agent-store";
-import { readSubjectOrigins, type SubjectOrigin } from "@repo/database/models/origins";
+import { readAgentOriginsUngated, type SubjectOrigin } from "@repo/database/models/origins";
 import type { ConversationTarget } from "@repo/database/models/writer";
-import { ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { AGENT_AUTHOR, AGENT_KIND, type AgentAuthor } from "@repo/features/agent-wire";
 import type { CheckoutIdentity } from "@repo/features/checkout-identity";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { automationRun } from "@repo/features/model-label";
 import {
   appAuthors,
+  COMMIT_AUTHOR,
   COMMIT_AUTHOR_DEFAULT,
   type CommitAuthor,
   coAuthorCredited,
@@ -90,10 +90,7 @@ function requestersOf(owner: string, origins: readonly SubjectOrigin[]): AgentRe
 }
 
 export const agentRequesters = (agent: Agent) =>
-  Effect.map(
-    readSubjectOrigins(agent.userId, { kind: ORIGIN_SUBJECT.AGENT, agentId: agent.id }),
-    (origins) => requestersOf(agent.userId, origins),
-  );
+  Effect.map(readAgentOriginsUngated(agent.id), (origins) => requestersOf(agent.userId, origins));
 
 const readAuthor = /* @__PURE__ */ Effect.fn("web/agentReadAuthor")(function* (
   agent: WithRepository<Agent>,
@@ -134,19 +131,29 @@ const agentAuthor = /* @__PURE__ */ Effect.fn("web/agentAuthor")(function* (
 });
 
 export const COMMIT_BY = {
-  DEVELOPER: "developer",
+  REQUESTER: "requester",
+  TOKEN: "token",
   APP: "app",
 } as const;
 
 type CommitBy = (typeof COMMIT_BY)[keyof typeof COMMIT_BY];
+
+const COMMIT_BY_OF: Partial<Record<AgentAuthor, CommitBy>> = {
+  [AGENT_AUTHOR.DEVELOPER]: COMMIT_BY.REQUESTER,
+  [AGENT_AUTHOR.TOKEN]: COMMIT_BY.TOKEN,
+};
 
 export interface CommitAuthorship {
   readonly by: CommitBy;
   readonly coAuthors: readonly string[];
 }
 
+const TRAILER_UNSAFE = /[`<>\p{Cc}]/gu;
+
 function coAuthorTrailer(identity: CheckoutIdentity): string {
-  return `Co-authored-by: ${identity.name} <${identity.email}>`;
+  const name = identity.name.replace(TRAILER_UNSAFE, "").trim();
+
+  return `Co-authored-by: ${name} <${identity.email}>`;
 }
 
 const memberTrailer = Effect.fnUntraced(function* (userId: string) {
@@ -180,10 +187,15 @@ const coAuthorOf = /* @__PURE__ */ Effect.fn("web/agentCoAuthorOf")(function* (
   return coAuthorTrailer({ name: bot.login, email: noreplyAddress(bot) });
 });
 
+const coRequesterTrailer = (userId: string) =>
+  Effect.flatMap(commitAuthorOf(userId), (choice) =>
+    choice === COMMIT_AUTHOR.APP ? Effect.succeed(undefined) : memberTrailer(userId),
+  );
+
 const coRequesterTrailers = (target: ConversationTarget, coRequesters: readonly string[]) =>
   Effect.map(
     Effect.forEach(coRequesters, (userId) =>
-      memberTrailer(userId).pipe(
+      coRequesterTrailer(userId).pipe(
         Effect.tapError((failure) =>
           Effect.logWarning(
             `A co-requester of conversation ${target.conversationId}'s commits was not read: ${failure._tag}`,
@@ -192,7 +204,8 @@ const coRequesterTrailers = (target: ConversationTarget, coRequesters: readonly 
         Effect.option,
       ),
     ),
-    (read) => read.flatMap((each) => (Option.isSome(each) ? [each.value] : [])),
+    (read) =>
+      read.flatMap((each) => (Option.isSome(each) && each.value !== undefined ? [each.value] : [])),
   );
 
 export const agentAuthorship = /* @__PURE__ */ Effect.fn("web/agentAuthorship")(function* (
@@ -218,14 +231,11 @@ export const agentAuthorship = /* @__PURE__ */ Effect.fn("web/agentAuthorship")(
     return { by: COMMIT_BY.APP, coAuthors: [] };
   }
 
-  const by =
-    author.value === AGENT_AUTHOR.DEVELOPER || author.value === AGENT_AUTHOR.TOKEN
-      ? COMMIT_BY.DEVELOPER
-      : COMMIT_BY.APP;
-
+  const by = COMMIT_BY_OF[author.value] ?? COMMIT_BY.APP;
   const requester = requesters.value.author;
+  const chooser = author.value === AGENT_AUTHOR.TOKEN ? agent.userId : requester;
 
-  const coAuthor = yield* Effect.flatMap(commitAuthorOf(requester), (choice) =>
+  const coAuthor = yield* Effect.flatMap(commitAuthorOf(chooser), (choice) =>
     coAuthorOf(target, agent, author.value, requester, choice),
   ).pipe(
     Effect.tapError(unread("co-author")),

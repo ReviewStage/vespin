@@ -1606,7 +1606,7 @@ requester chose the bot, has no GitHub sign-in, or may not push, writes as the
 App's bot, its commits ending on a trailer naming the requester's GitHub
 account where they chose the bot with themselves credited. Every other member
 among its origins' requesters is credited in a `Co-authored-by` trailer of
-their own. Whether a trailer is written is read as each session starts. The
+their own, unless their choice is the bot alone. Whether a trailer is written is read as each session starts. The
 agent opens its pull request with `open_pull_request`
 (`coder-host/pull-request.ts`), which the service runs with the requester's
 own GitHub App token where the agent writes as them, in one

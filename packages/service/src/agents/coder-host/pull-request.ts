@@ -25,7 +25,7 @@ import {
   type UnparsedWireValue,
 } from "@repo/wire";
 import { describeWire, readEither } from "@repo/wire/effect";
-import { Effect, Result, Schema } from "effect";
+import { Effect, Option, Result, Schema } from "effect";
 import {
   recordServerEvent,
   SERVER_EVENT,
@@ -226,10 +226,11 @@ const attemptAsDeveloper = /* @__PURE__ */ Effect.fn("web/openPullRequestAsDevel
 ): Effect.fn.Return<Attempt | undefined, never, CheckoutServices> {
   if (agent.author !== AGENT_AUTHOR.DEVELOPER) return undefined;
   const app = yield* GitHubApp;
+  const requesters = yield* Effect.option(Effect.tapError(agentRequesters(agent), logStoreFailure));
 
-  return yield* Effect.flatMap(agentRequesters(agent), (requesters) =>
-    app.userToken(requesters.author),
-  ).pipe(
+  if (Option.isNone(requesters)) return undefined;
+
+  return yield* app.userToken(requesters.value.author).pipe(
     Effect.flatMap((bearer) => attempt(bearer, fullName, pullRequest)),
     Effect.catchTag("GitHubSignInRequired", () =>
       Effect.succeed<Attempt>({
