@@ -39,7 +39,7 @@ import {
   syncIdOf,
   type TxWait,
 } from "./live-follow.js";
-import type { InboxRowsCollection } from "./outbox-landed.js";
+import type { InboxAnswers, InboxRowsCollection } from "./outbox-landed.js";
 
 const KEPT_HOLDERS = 250;
 
@@ -64,7 +64,7 @@ export interface AccountItemsDependencies {
   readonly inboxKeeping?: () => InboxKeeping;
   readonly keptWords?: KeptWords;
   readonly carried?: (ids: readonly string[]) => void;
-  readonly answeredInto?: (collection: InboxRowsCollection | undefined) => void;
+  readonly answers?: Pick<InboxAnswers, "told" | "cleared">;
 }
 
 export type AccountItemsPart = keyof typeof INBOX_ITEMS_READ.parts;
@@ -315,13 +315,21 @@ export function followAccountItems(
     (
       into: () => InboxRowsCollection | undefined,
       told: (read: AppInboxRead) => Effect.Effect<void>,
+      recorded: (collection: InboxRowsCollection) => void,
     ) =>
     (read: AppInboxRead) =>
       Effect.andThen(
         told(read),
         Effect.sync(() => {
-          if (read.rows !== undefined && read.kept !== true && read.failed !== true) {
-            dependencies.answeredInto?.(into());
+          const collection = into();
+
+          if (
+            collection !== undefined &&
+            read.rows !== undefined &&
+            read.kept !== true &&
+            read.failed !== true
+          ) {
+            recorded(collection);
           }
         }),
       );
@@ -347,7 +355,18 @@ export function followAccountItems(
           }),
         );
 
-      yield* Effect.addFinalizer(() => Effect.sync(() => dependencies.answeredInto?.(undefined)));
+      let answeredInto: InboxRowsCollection | undefined;
+
+      const recorded = (collection: InboxRowsCollection) => {
+        answeredInto = collection;
+        dependencies.answers?.told(userId, collection);
+      };
+
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          if (answeredInto !== undefined) dependencies.answers?.cleared(userId, answeredInto);
+        }),
+      );
 
       const toldNow = Effect.suspend(() => {
         if (held === undefined) return Effect.void;
@@ -356,6 +375,7 @@ export function followAccountItems(
         return toldInto(
           itemsInto,
           toldAndMoved,
+          recorded,
         )({
           rows: told,
           ...(drawnFromStore ? { kept: true } : undefined),
@@ -419,7 +439,7 @@ export function followAccountItems(
             Effect.suspend(() => {
               answered = true;
 
-              return toldInto(threadsInto, toldAndMoved)(told);
+              return toldInto(threadsInto, toldAndMoved, recorded)(told);
             }),
         });
 

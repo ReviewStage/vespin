@@ -40,7 +40,7 @@ import { createLiveQueryCollection, eq, isNull } from "@tanstack/db";
 import { Duration, Effect, Exit, Fiber, Option, Queue, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import type { AppPoolRows, AppPoolThreads } from "./app-state.js";
-import { INBOX_ITEM, INBOX_THREAD, placedRow } from "./inbox-collections.js";
+import { INBOX_ITEM, INBOX_THREAD, type PlacedInboxRow, placedRow } from "./inbox-collections.js";
 import { inboxStarts } from "./inbox-starts.js";
 import type { ThreadKey } from "./message-marks.js";
 import { messageWrites } from "./message-writes.js";
@@ -1459,6 +1459,8 @@ const LANDED_ITEM = "9f4a5b6c-8d9e-4fa0-b1c2-e3f4a5b6c7d8";
 
 const ITEM_HOME: ThreadKey = { kind: THREAD_KEY.ITEM, itemId: LANDED_ITEM };
 
+const OTHER_ITEM = "0b5c6d7e-9fa0-4b1c-8d2e-f3a4b5c6d7e8";
+
 const TAKEN_ANSWER: AgentInboxMessagedView = {
   item: { ...ITEM, id: LANDED_ITEM, touched: TAKEN_AT },
 };
@@ -1468,6 +1470,25 @@ const itemRead = {
   confirmation: () => undefined,
   kept: ephemeral(NOT_KEPT.HOLDER),
 };
+
+function answeredWith(
+  follow: Effect.Success<ReturnType<typeof scripted>>,
+  answers: InboxAnswers,
+  rows: readonly PlacedInboxRow[],
+) {
+  return Effect.gen(function* () {
+    const held = yield* follow.pool.stand(INBOX_THREAD, itemRead);
+    yield* held.answer(rows);
+    const collection = yield* follow.pool.collection(INBOX_THREAD);
+    answers.told("member-a", collection);
+
+    return collection;
+  });
+}
+
+function otherRow(touched: number): PlacedInboxRow {
+  return placedRow({ ...ITEM, id: OTHER_ITEM, touched }, null);
+}
 
 interface ItemStanding {
   readonly keys: readonly string[];
@@ -1558,15 +1579,7 @@ it.effect.each([
   {
     name: "the Inbox read answers without its item",
     stands: false,
-    landed: ({ follow, answers }: Landing) =>
-      Effect.flatMap(follow.pool.stand(INBOX_THREAD, itemRead), (held) =>
-        Effect.andThen(
-          held.answer([]),
-          Effect.sync(() =>
-            answers.told("member-a", follow.pool.standing(INBOX_THREAD)?.collection),
-          ),
-        ),
-      ),
+    landed: ({ follow, answers }: Landing) => answeredWith(follow, answers, []),
   },
   {
     name: "a sequenced row with its key lands in its item's home",
@@ -1648,8 +1661,6 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
-const OTHER_ITEM = "0b5c6d7e-9fa0-4b1c-8d2e-f3a4b5c6d7e8";
-
 const relievedRows = Effect.flatMap(
   Effect.acquireRelease(
     Effect.flatMap(folder, (directory) => poolOn(join(directory, "relieved.sqlite"))),
@@ -1665,10 +1676,53 @@ it.effect("an Inbox read's answer for one account leaves another account's answe
 
     answers.told("member-b", items);
     answers.told("member-a", threads);
-    answers.told("member-a", undefined);
+    answers.cleared("member-a", threads);
 
     assert.equal(answers.answeredInto("member-b"), items);
   }).pipe(Effect.scoped),
+);
+
+it.effect("an Inbox read's ended attempt leaves the answer a newer attempt recorded", () =>
+  Effect.gen(function* () {
+    const answers = inboxAnswers();
+    const [ended, newer] = yield* relievedRows;
+
+    answers.told("member-a", ended);
+    answers.told("member-a", newer);
+    answers.cleared("member-a", ended);
+
+    assert.equal(answers.answeredInto("member-a"), newer);
+  }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "a reply that left because the Inbox read answered without its item stays left once that read's attempt ends",
+  () =>
+    Effect.gen(function* () {
+      const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
+      const answers = inboxAnswers();
+      const outbox = yield* outboxOf(follow, answers);
+      const pane = yield* chatDrawn(follow, POOL_INDEX.ITEM, LANDED_ITEM);
+      yield* follow.answered({ rows: [], next: "10" });
+
+      yield* Queue.offer(pane.messaged, TAKEN_ANSWER);
+      yield* inboxReply(follow, pane)({ itemId: LANDED_ITEM, clientKey: TAKEN_KEY, text: "Taken" });
+      yield* Queue.offer(pane.messaged, { item: { ...ITEM, id: OTHER_ITEM, touched: TAKEN_AT } });
+      yield* inboxReply(follow, pane)({ itemId: OTHER_ITEM, clientKey: REPLY_KEY, text: "Kept" });
+      yield* outbox((rows) => rows.length === 2);
+
+      const answeredInto = yield* answeredWith(follow, answers, [otherRow(1)]);
+      yield* outbox((rows) => rows.length === 1);
+      answers.cleared("member-a", answeredInto);
+      yield* answeredWith(follow, inboxAnswers(), [otherRow(TAKEN_AT)]);
+      const drawn = yield* outbox((rows) => !rows.some(({ id }) => id === REPLY_KEY));
+
+      assert.deepEqual(
+        drawn.map(({ id }) => id),
+        [],
+      );
+      yield* follow.close;
+    }).pipe(Effect.scoped),
 );
 
 it.effect(

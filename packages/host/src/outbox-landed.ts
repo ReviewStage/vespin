@@ -37,7 +37,8 @@ export interface OutboxLanded {
 }
 
 export interface InboxAnswers {
-  readonly told: (userId: string, into: InboxRowsCollection | undefined) => void;
+  readonly told: (userId: string, into: InboxRowsCollection) => void;
+  readonly cleared: (userId: string, into: InboxRowsCollection) => void;
   readonly answeredInto: (userId: string | undefined) => InboxRowsCollection | undefined;
   readonly heard: Heard;
 }
@@ -111,10 +112,15 @@ function sameIds(was: ReadonlySet<string>, now: ReadonlySet<string>): boolean {
   return was.size === now.size && [...now].every((id) => was.has(id));
 }
 
-function landed(delivered: Delivered, rows: readonly ItemTouched[], answered: boolean): boolean {
+function landed(
+  delivered: Delivered,
+  rows: readonly ItemTouched[],
+  answered: boolean,
+  wasLeft: boolean,
+): boolean {
   const { takenAt } = delivered;
 
-  if (rows.length === 0) return answered;
+  if (rows.length === 0) return answered || wasLeft;
 
   return (
     takenAt !== undefined && rows.some(({ touched }) => touched !== undefined && touched >= takenAt)
@@ -299,7 +305,9 @@ function landingOnce(
 
         const leaving = new Set(
           delivered.flatMap((each) =>
-            landed(each, byItem.get(each.itemId) ?? [], answered) ? [each.id] : [],
+            landed(each, byItem.get(each.itemId) ?? [], answered, left.current.has(each.id))
+              ? [each.id]
+              : [],
           ),
         );
 
@@ -337,9 +345,12 @@ export function inboxAnswers(): InboxAnswers {
   return {
     told: (userId, into) => {
       if (answered.get(userId) === into) return;
-
-      if (into === undefined) answered.delete(userId);
-      else answered.set(userId, into);
+      answered.set(userId, into);
+      told();
+    },
+    cleared: (userId, into) => {
+      if (answered.get(userId) !== into) return;
+      answered.delete(userId);
       told();
     },
     answeredInto: (userId) => (userId === undefined ? undefined : answered.get(userId)),
