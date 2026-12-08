@@ -1477,16 +1477,18 @@ export function threadMessagesQuery(
   const load = async () => {
     await Promise.resolve();
 
-    while (!stopped && !loaded) {
-      if (!painting) await inputYielded();
+    try {
+      while (!stopped && !loaded) {
+        if (!painting) await inputYielded();
 
-      const part = parts[made.length];
+        const part = parts[made.length];
 
-      if (part === undefined) loaded = !stopped;
-      else if (!stopped) await partMade(part);
+        if (part === undefined) loaded = !stopped;
+        else if (!stopped) await partMade(part);
+      }
+    } finally {
+      loading = undefined;
     }
-
-    loading = undefined;
   };
 
   const preload = () => {
