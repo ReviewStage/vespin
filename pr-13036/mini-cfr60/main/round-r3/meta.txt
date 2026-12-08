@@ -1,0 +1,1 @@
+rec_start=1796716126946 tap_start=1796716128462 tap_end=1796716128679 x=32 y=79 load_start=3.28 load_end=3.18
