@@ -1,0 +1,91 @@
+diff --git a/dist/authorize-Bke2Pai_.mjs b/dist/authorize-Bke2Pai_.mjs
+index 8bfe09d76a0176b2fe0b2d48b016c769f69858bd..66392e10d387b7569fe84c296d17d45dc826b3d2 100644
+--- a/dist/authorize-Bke2Pai_.mjs
++++ b/dist/authorize-Bke2Pai_.mjs
+@@ -1792,37 +1792,35 @@ function grantRevokedDuringIssuance() {
+ *
+ * @internal
+ */
+-async function invalidateRefreshFamily(ctx, clientId, userId) {
++async function invalidateRefreshFamily(ctx, clientId, refreshToken) {
++	const userId = refreshToken.userId;
++	const familyWhere = [{
++		field: "clientId",
++		value: clientId
++	}, {
++		field: "userId",
++		value: userId
++	}];
++	if (refreshToken.authorizationCodeId) familyWhere.push({
++		field: "authorizationCodeId",
++		value: refreshToken.authorizationCodeId
++	});
+ 	const deleteLinkedAccessTokens = () => ctx.context.adapter.deleteMany({
+ 		model: "oauthAccessToken",
+-		where: [
+-			{
+-				field: "clientId",
+-				value: clientId
+-			},
+-			{
+-				field: "userId",
+-				value: userId
+-			},
+-			{
+-				field: "refreshId",
+-				operator: "ne",
+-				value: null
+-			}
+-		]
++		where: [...familyWhere, {
++			field: "refreshId",
++			operator: "ne",
++			value: null
++		}]
+ 	});
+ 	await deleteLinkedAccessTokens();
+-	await ctx.context.adapter.deleteMany({
++	const deletedRefreshTokens = await ctx.context.adapter.deleteMany({
+ 		model: "oauthRefreshToken",
+-		where: [{
+-			field: "clientId",
+-			value: clientId
+-		}, {
+-			field: "userId",
+-			value: userId
+-		}]
++		where: familyWhere
+ 	});
+ 	await deleteLinkedAccessTokens();
++	const signedInAt = normalizeTimestampValue(refreshToken.authTime)?.toISOString() ?? "an unknown time";
++	ctx.context.logger.warn(`oauth-provider: invalidated the refresh-token chain of client ${clientId} for user ${userId} signed in at ${signedInAt}, deleting ${deletedRefreshTokens} refresh tokens and their stored access tokens.`);
+ }
+ async function revokeTokensIssuedForAuthorizationCode(ctx, authorizationCodeId) {
+ 	const deleteIssuedTokens = async (model) => {
+@@ -2540,7 +2538,7 @@ async function handleRefreshTokenGrant(ctx, opts) {
+ 			grantIssuance: { dpopBoundAccessTokensRequired: false },
+ 			refreshToken
+ 		});
+-		await invalidateRefreshFamily(ctx, client_id, refreshToken.userId);
++		await invalidateRefreshFamily(ctx, client_id, refreshToken);
+ 		throw new APIError("BAD_REQUEST", {
+ 			error_description: "invalid refresh token",
+ 			error: "invalid_grant"
+@@ -7201,7 +7199,7 @@ async function revokeRefreshToken(ctx, opts, token, clientId) {
+ 		error: "invalid_request"
+ 	});
+ 	if (refreshToken.revoked) {
+-		if (refreshToken.clientId === clientId) await invalidateRefreshFamily(ctx, clientId, refreshToken.userId);
++		if (refreshToken.clientId === clientId) await invalidateRefreshFamily(ctx, clientId, refreshToken);
+ 		throw new APIError$1("BAD_REQUEST", {
+ 			error_description: "refresh token revoked",
+ 			error: "invalid_request"
+@@ -7222,7 +7220,7 @@ async function revokeRefreshToken(ctx, opts, token, clientId) {
+ 		increment: {},
+ 		set: { revoked: /* @__PURE__ */ new Date(iat * 1e3) }
+ 	})) {
+-		await invalidateRefreshFamily(ctx, clientId, refreshToken.userId);
++		await invalidateRefreshFamily(ctx, clientId, refreshToken);
+ 		throw new APIError$1("BAD_REQUEST", {
+ 			error_description: "refresh token revoked",
+ 			error: "invalid_request"
