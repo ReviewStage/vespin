@@ -190,7 +190,7 @@ import {
 import { AlarmClockCheckIcon, GLYPH, ICON_SIZE } from "@repo/ui/icons";
 import { pullRequestLabelOf } from "@repo/ui/tab-strip-model";
 import { useDisclosure } from "@repo/ui/use-disclosure";
-import type { VirtualRowsHandle } from "@repo/ui/virtual-rows";
+import { VIRTUAL_ROW_CONTAIN, type VirtualRowsHandle } from "@repo/ui/virtual-rows";
 import {
   type CarryOnReason,
   type GitHubLineMetadata,
@@ -1529,6 +1529,8 @@ const NO_ARRIVED: readonly ArrivedLine[] = [];
 
 const NO_STANDING_CALLS: readonly AgentStandingCall[] = [];
 
+const NO_CALL_IDS: ReadonlySet<string> = new Set();
+
 function TurnFoot({
   workedFor,
   copy,
@@ -2039,6 +2041,22 @@ function railLinesOf(
   });
 }
 
+const callsServerRead = new WeakMap<AgentTranscriptMessage, boolean>();
+
+function messageCallsServer(message: AgentTranscriptMessage): boolean {
+  const held = callsServerRead.get(message);
+
+  if (held !== undefined) return held;
+
+  const calls = agentParts(message).some(
+    (part) => part.kind === AGENT_PART.TOOL && isServerCallTool(part.tool),
+  );
+
+  callsServerRead.set(message, calls);
+
+  return calls;
+}
+
 function cachedByMessage(
   readOf: (message: AgentTranscriptMessage) => readonly RailSentLine[],
 ): (message: AgentTranscriptMessage) => readonly RailSentLine[] {
@@ -2452,15 +2470,7 @@ function AgentTranscriptView({
   const cards = delegation?.cards;
   const live = useMemo(() => ({ cards }), [cards]);
 
-  const callsServer = useMemo(
-    () =>
-      messages.some((message) =>
-        agentParts(message).some(
-          (part) => part.kind === AGENT_PART.TOOL && isServerCallTool(part.tool),
-        ),
-      ),
-    [messages],
-  );
+  const callsServer = useMemo(() => messages.some(messageCallsServer), [messages]);
 
   const entries = useLogEntries(placing, delegation?.standings, arrivals);
 
@@ -2471,7 +2481,13 @@ function AgentTranscriptView({
 
   const log = useRef<HTMLDivElement>(null);
   const rowsHandle = useRef<VirtualRowsHandle>(null);
-  const callIds = useMemo(() => transcriptCallIds(messages), [messages]);
+  const asksHeld = approvals !== undefined && approvals.asks.length > 0;
+
+  const callIds = useMemo(
+    () => (asksHeld ? transcriptCallIds(messages) : NO_CALL_IDS),
+    [asksHeld, messages],
+  );
+
   const finding = useFindOpen();
   const findsDetails = useFindDetails();
 
@@ -2651,6 +2667,7 @@ function AgentTranscriptView({
                   keys={rowKeys}
                   estimate={ROW_ESTIMATE_PX}
                   gap={0}
+                  contain={VIRTUAL_ROW_CONTAIN.PAINT}
                   rowClassName={rowClassOf}
                   handle={rowsHandle}
                   ownLast={ownLast}

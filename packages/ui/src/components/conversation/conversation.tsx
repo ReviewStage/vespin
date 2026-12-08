@@ -23,6 +23,7 @@ import { ScrollArea } from "../scroll-area/scroll-area.js";
 import {
   VIRTUAL_ROWS_ANCHOR,
   type VirtualRowAt,
+  type VirtualRowContain,
   type VirtualRowMeasurements,
   type VirtualRowPlace,
   VirtualRows,
@@ -444,6 +445,7 @@ export function ConversationRows({
   estimate,
   gap,
   overscan,
+  contain,
   listItems = false,
   className,
   rowClassName,
@@ -457,6 +459,7 @@ export function ConversationRows({
   estimate: number;
   gap: number;
   overscan?: number | undefined;
+  contain?: VirtualRowContain | undefined;
   listItems?: boolean;
   className?: string | undefined;
   rowClassName?: string | ((index: number) => string) | undefined;
@@ -535,6 +538,7 @@ export function ConversationRows({
       estimate={estimate}
       gap={gap}
       overscan={overscan}
+      contain={contain}
       listItems={listItems}
       className={className}
       rowClassName={rowClassName}

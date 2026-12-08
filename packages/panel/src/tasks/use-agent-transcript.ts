@@ -145,10 +145,21 @@ interface Drawing {
   readonly newest: boolean;
 }
 
+const turnMessages = new WeakMap<PooledTurn, AgentTranscriptMessage>();
+
+function messageOfTurn(turn: PooledTurn): AgentTranscriptMessage {
+  const held = turnMessages.get(turn);
+
+  if (held !== undefined) return held;
+  const { agentId: _agentId, call: _call, ...message } = turn;
+
+  turnMessages.set(turn, message);
+
+  return message;
+}
+
 function messagesOfTurns(turns: readonly PooledTurn[]): readonly AgentTranscriptMessage[] {
-  return turns
-    .toSorted((one, other) => one.seq - other.seq)
-    .map(({ agentId: _agentId, call: _call, ...message }) => message);
+  return turns.toSorted((one, other) => one.seq - other.seq).map(messageOfTurn);
 }
 
 function useTurnsTranscript(transcript: AgentTranscriptKey, drawn: boolean) {

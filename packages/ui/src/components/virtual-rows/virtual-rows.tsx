@@ -93,6 +93,13 @@ export const VIRTUAL_ROWS_ANCHOR = {
 
 export type VirtualRowsAnchor = (typeof VIRTUAL_ROWS_ANCHOR)[keyof typeof VIRTUAL_ROWS_ANCHOR];
 
+export const VIRTUAL_ROW_CONTAIN = {
+  NONE: "none",
+  PAINT: "paint",
+} as const;
+
+export type VirtualRowContain = (typeof VIRTUAL_ROW_CONTAIN)[keyof typeof VIRTUAL_ROW_CONTAIN];
+
 export interface VirtualRowAt {
   readonly key: string;
   readonly into: number;
@@ -276,6 +283,7 @@ export function VirtualRows({
   gap = 0,
   overscan,
   anchor = VIRTUAL_ROWS_ANCHOR.START,
+  contain = VIRTUAL_ROW_CONTAIN.NONE,
   listItems = false,
   options = false,
   holdsFocus = false,
@@ -300,6 +308,7 @@ export function VirtualRows({
   gap?: number;
   overscan?: number | undefined;
   anchor?: VirtualRowsAnchor;
+  contain?: VirtualRowContain | undefined;
   listItems?: boolean;
   options?: boolean;
   holdsFocus?: boolean;
@@ -644,6 +653,7 @@ export function VirtualRows({
     onPointerDown,
     "data-row-drop-rows": dropRows,
     "data-run-anchor": anchor,
+    "data-row-contain": contain,
     ...(holdsFocus && {
       onFocus: (event: FocusEvent<HTMLElement>) => {
         focused.current =
