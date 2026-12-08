@@ -5,10 +5,19 @@ import {
   INBOX_KEPT_WORDS_MOST_TOKENS,
 } from "@repo/features/inbox-service-search";
 import type { InboxItem } from "@repo/features/inbox-wire";
+import { LIVE_READ } from "@repo/features/live-wire";
 import { searchTokens } from "@repo/features/search-tokens";
 import { ACT_KIND } from "@repo/host/acts";
-import { keepPreviousData, queryOptions, skipToken, useQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
+import type { AppState } from "@repo/host/app-state";
+import { POOL_KIND } from "@repo/host/pool-rows";
+import {
+  keepPreviousData,
+  queryOptions,
+  skipToken,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { useEffect, useMemo, useRef } from "react";
 import { askAct } from "../act.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { appStateQuery } from "../use-app-state.js";
@@ -19,6 +28,10 @@ export type KeptSearchWords = ReadonlyMap<string, readonly string[]>;
 const NONE_SAID: KeptSearchWords = new Map();
 
 const NO_TOKENS: readonly string[] = [];
+
+function selectKeptThreads(state: AppState) {
+  return state[LIVE_READ.POOL_ROWS][POOL_KIND.INBOX_THREAD];
+}
 
 function saidOf(answer: AgentInboxKeptWordsAnswer): KeptSearchWords {
   return "failure" in answer
@@ -67,6 +80,16 @@ export function useKeptSearchWords(query: string, asked: boolean): KeptSearchWor
   );
 
   const { data } = useQuery(keptWordsQueryOptions(tokens));
+  const { data: keptThreads } = useQuery({ ...appStateQuery, select: selectKeptThreads });
+  const client = useQueryClient();
+  const heard = useRef(keptThreads);
+
+  useEffect(() => {
+    if (heard.current === keptThreads) return;
+    heard.current = keptThreads;
+
+    if (lean) void client.invalidateQueries({ queryKey: [QUERY_ROOT.INBOX_KEPT_WORDS] });
+  }, [client, keptThreads, lean]);
 
   if (!lean) return undefined;
 
