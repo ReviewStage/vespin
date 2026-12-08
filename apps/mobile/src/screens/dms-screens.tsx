@@ -9,6 +9,7 @@ import type { TaskSection } from "@repo/features/task-section-wire";
 import { NEW_SECTION, SECTION_ICON_ACT } from "@repo/features/task-sections-model";
 import { readingWords } from "@repo/features/words";
 import { MANAGER_SORT, MANAGER_SORT_WORDS } from "@repo/features/workspace-managers-model";
+import { HELD_STANDING, taskListStanding } from "@repo/host/held-read";
 import {
   AgentTree,
   type AgentTreeGroup,
@@ -338,15 +339,15 @@ function agentsEmpty(shows: ListShows): ReactElement | undefined {
 function useAgentsListReady(shows: ListShows): void {
   const owed = useChiefOpeningOwed(useSegments());
 
-  const { data: answered = false } = useQuery({
+  const { data: kept = false } = useQuery({
     ...appStateQuery,
-    select: (state) => state.tasks.listAnswered === true,
+    select: (state) => taskListStanding(state.tasks) === HELD_STANDING.KEPT,
   });
 
   useAppReadyCount(
     !owed && shows === LIST_SHOWS.ROWS,
     owed ? undefined : PRODUCT_LANDING.OTHER,
-    !answered,
+    kept,
     !owed && shows === LIST_SHOWS.FAILED,
   );
 }
