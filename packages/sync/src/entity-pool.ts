@@ -206,6 +206,23 @@ export interface QueuedEntry {
   readonly laidAt: number;
 }
 
+export interface BesideChange<Row extends object, Change, Input, Answer> {
+  readonly kind: RowKind<Row, Change>;
+  readonly keys: (input: Input) => readonly string[];
+  readonly change: (input: Input) => Change;
+  readonly confirmedBy: (answer: Answer) => string | undefined;
+}
+
+export type AnyBeside<Input, Answer> = <Result>(
+  use: <Row extends object, Change>(beside: BesideChange<Row, Change, Input, Answer>) => Result,
+) => Result;
+
+export function anyBeside<Row extends object, Change, Input, Answer>(
+  beside: BesideChange<Row, Change, Input, Answer>,
+): AnyBeside<Input, Answer> {
+  return (use) => use(beside);
+}
+
 export interface WriteDeclaration<Row extends object, Change, Input, Answer> {
   readonly kind: RowKind<Row, Change>;
   readonly keys: (input: Input) => readonly string[];
@@ -215,6 +232,7 @@ export interface WriteDeclaration<Row extends object, Change, Input, Answer> {
     sent: Sent,
   ) => Effect.Effect<Written<Change, Answer> | Refused<Answer, Change>>;
   readonly queue?: QueuedWrite<Input, Answer>;
+  readonly beside?: (input: Input) => readonly AnyBeside<Input, Answer>[];
 }
 
 export type AnyWrite = <Result>(
@@ -1304,11 +1322,79 @@ function resent(queue: Queue): Effect.Effect<void> {
   );
 }
 
+type RowsOf = <Row extends object, Change>(
+  kind: RowKind<Row, Change>,
+) => Effect.Effect<KindRows<Row, Change>>;
+
+interface LaidBeside<Input, Answer> {
+  readonly keys: readonly string[];
+  readonly lastWrites: Map<string, Turn>;
+  readonly lay: Effect.Effect<void>;
+  readonly unlay: Effect.Effect<void>;
+  readonly redrawn: (input: Input) => Effect.Effect<void>;
+  readonly confirmed: (answer: Answer) => Effect.Effect<void>;
+}
+
+function laidBeside<Row extends object, Change, Input, Answer>(
+  rows: KindRows<Row, Change>,
+  beside: BesideChange<Row, Change, Input, Answer>,
+  input: Input,
+  laidBack: boolean,
+): LaidBeside<Input, Answer> {
+  const keys = [...new Set(beside.keys(input))];
+  const write: Standing<Change> = { keys, change: beside.change(input), laidBack };
+  const laid = { now: false };
+
+  return {
+    keys,
+    lastWrites: rows.lastWrites,
+    lay: Effect.suspend(() => {
+      if (laid.now) return Effect.void;
+      laid.now = true;
+
+      return movedBy(rows, keys, () => {
+        rows.standing = [...rows.standing, write];
+        adopted(rows, keys);
+      });
+    }),
+    unlay: Effect.suspend(() => {
+      if (!laid.now) return Effect.void;
+      laid.now = false;
+
+      return movedBy(rows, keys, () => {
+        rows.standing = rows.standing.filter((each) => each !== write);
+        unadopted(rows, keys);
+      });
+    }),
+    redrawn: (next) =>
+      movedBy(rows, keys, () => {
+        write.change = beside.change(next);
+      }),
+    confirmed: (answer) =>
+      Effect.gen(function* () {
+        yield* Effect.forEach(
+          holdersOf(rows.reads, keys),
+          (holding) =>
+            confirmedOn(
+              rows,
+              holding,
+              write,
+              { answer, txid: beside.confirmedBy(answer) },
+              Effect.void,
+            ),
+          { concurrency: "unbounded", discard: true },
+        );
+        yield* rows.synced.accepted();
+      }),
+  };
+}
+
 function written<Row extends object, Change, Input, Answer>(
   rows: KindRows<Row, Change>,
   queue: Queue,
   declaration: WriteDeclaration<Row, Change, Input, Answer>,
   input: Input,
+  rowsOf: RowsOf,
   restored?: QueuedEntry,
 ): Effect.Effect<Answer> {
   return Effect.gen(function* () {
@@ -1331,6 +1417,14 @@ function written<Row extends object, Change, Input, Answer>(
     }
 
     const current = { input };
+
+    const besides = yield* Effect.forEach(declaration.beside?.(input) ?? [], (each) =>
+      each((beside) =>
+        Effect.map(rowsOf(beside.kind), (besideRows) =>
+          laidBeside(besideRows, beside, input, restored !== undefined),
+        ),
+      ),
+    );
 
     const write: Standing<Change> = {
       keys,
@@ -1381,7 +1475,16 @@ function written<Row extends object, Change, Input, Answer>(
 
     yield* keep;
 
-    const before = [...new Set(keys.flatMap((key) => rows.lastWrites.get(key) ?? []))];
+    const turnsOn = [
+      { keys, lastWrites: rows.lastWrites },
+      ...besides.map((beside) => ({ keys: beside.keys, lastWrites: beside.lastWrites })),
+    ];
+
+    const before = [
+      ...new Set(
+        turnsOn.flatMap(({ keys, lastWrites }) => keys.flatMap((key) => lastWrites.get(key) ?? [])),
+      ),
+    ];
 
     const turn: Turn = {
       answered: yield* Deferred.make<void>(),
@@ -1390,21 +1493,30 @@ function written<Row extends object, Change, Input, Answer>(
       before,
     };
 
-    for (const key of keys) rows.lastWrites.set(key, turn);
+    for (const { keys, lastWrites } of turnsOn) for (const key of keys) lastWrites.set(key, turn);
 
-    const drawnOn = movedBy(rows, keys, () => {
-      rows.standing = [...rows.standing, write];
-      adopted(rows, keys);
-    });
+    const drawnOn = Effect.andThen(
+      movedBy(rows, keys, () => {
+        rows.standing = [...rows.standing, write];
+        adopted(rows, keys);
+      }),
+      Effect.forEach(besides, (beside) => beside.lay, { discard: true }),
+    );
 
     const drop = Effect.suspend(() => {
-      for (const key of keys) if (rows.lastWrites.get(key) === turn) rows.lastWrites.delete(key);
+      for (const { keys, lastWrites } of turnsOn) {
+        for (const key of keys) if (lastWrites.get(key) === turn) lastWrites.delete(key);
+      }
+
       turn.before = [];
 
-      return movedBy(rows, keys, () => {
-        rows.standing = rows.standing.filter((each) => each !== write);
-        unadopted(rows, keys);
-      });
+      return Effect.andThen(
+        movedBy(rows, keys, () => {
+          rows.standing = rows.standing.filter((each) => each !== write);
+          unadopted(rows, keys);
+        }),
+        Effect.forEach(besides, (beside) => beside.unlay, { discard: true }),
+      );
     }).pipe(
       Effect.ensuring(
         Effect.andThen(
@@ -1447,9 +1559,15 @@ function written<Row extends object, Change, Input, Answer>(
           });
         }
 
-        let accepted: Effect.Effect<void> = Effect.void;
+        const besideSettled = Effect.forEach(
+          besides,
+          (beside) => Effect.andThen(beside.confirmed(kept.answer), beside.unlay),
+          { concurrency: "unbounded", discard: true },
+        );
 
-        if (kept.settled !== true) {
+        const ownSettled = Effect.gen(function* () {
+          if (kept.settled === true) return Effect.void;
+
           yield* Effect.forEach(
             holdersOf(rows.reads, keys),
             (holding) =>
@@ -1462,8 +1580,13 @@ function written<Row extends object, Change, Input, Answer>(
               ),
             { concurrency: "unbounded", discard: true },
           );
-          accepted = rows.synced.accepted();
-        }
+
+          return rows.synced.accepted();
+        });
+
+        const [accepted] = yield* Effect.all([ownSettled, besideSettled], {
+          concurrency: "unbounded",
+        });
 
         yield* awaitEach(before, (each) => each.dropped);
         yield* accepted;
@@ -1590,6 +1713,9 @@ function written<Row extends object, Change, Input, Answer>(
               );
               yield* movedBy(rows, keys, () => {
                 write.change = declaration.change(current.input);
+              });
+              yield* Effect.forEach(besides, (beside) => beside.redrawn(current.input), {
+                discard: true,
               });
               yield* movedTo(queue, queue.waiting);
 
@@ -1875,7 +2001,7 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
         Effect.flatMap(rowsOf(kind), (rows) => stood(rows, read, options?.store?.rows)),
       write: (declaration, input) =>
         Effect.flatMap(rowsOf(declaration.kind), (rows) =>
-          written(rows, queue, declaration, input),
+          written(rows, queue, declaration, input, rowsOf),
         ),
       collection: (kind) => Effect.map(rowsOf(kind), (rows) => rows.synced.collection),
       warm,
@@ -1914,7 +2040,7 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
               ? lapsedAtRestore(queue, entry)
               : Effect.asVoid(
                   Effect.flatMap(rowsOf(declaration.kind), (rows) =>
-                    written(rows, queue, declaration, input, entry),
+                    written(rows, queue, declaration, input, rowsOf, entry),
                   ),
                 ),
           ),

@@ -9,6 +9,7 @@ import {
   INBOX_SCOPE_KIND,
 } from "@repo/features/agent-view";
 import { FAILURE_FACT } from "@repo/features/failure-facts";
+import { inboxRowOf } from "@repo/features/inbox-digest";
 import { EMPTY_INBOX_DRAFT } from "@repo/features/inbox-draft";
 import {
   INBOX_MESSAGE_AUTHOR,
@@ -16,14 +17,24 @@ import {
   INBOX_WIRE_VERSION,
   type InboxItem,
 } from "@repo/features/inbox-wire";
+import { LIVE_READ } from "@repo/features/live-wire";
 import { type ShownFailureSentry, sendShownFailure } from "@repo/features/shown-failure";
-import { act, createElement } from "react";
+import { ACT_KIND } from "@repo/host/acts";
+import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
+import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test, vi } from "vitest";
 import { useDraftsOwner } from "../composer-drafts.js";
 import { installShownFailureReporter } from "../failure-report.js";
-import { handHostReads } from "../testing/app-state.js";
-import { settleQueries, testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
+import { LiveReadSubscription } from "../live-reads.js";
+import { fakeActPort, fakeAppBridge, heldUntilClosed } from "../testing/app-bridge.js";
+import { handHostReads, signedInAs } from "../testing/app-state.js";
+import {
+  settleQueries,
+  testQueryClientNow,
+  withQueryClient,
+  writeAppState,
+} from "../testing/copy-feedback.js";
 import { agentsControl } from "../testing/tasks-control.js";
 import { HeldReplies } from "./held-reply.js";
 import { pendingRepliesOn, type TaskInboxControl, useTaskInbox } from "./use-task-inbox.js";
@@ -307,3 +318,52 @@ test.each([
     assert.deepEqual(told.issues, []);
   },
 );
+
+test("an agent's own Inbox, on a session that keeps the Inbox on the device, draws the agent's kept threads", async () => {
+  fakeAppBridge({});
+  testQueryClientNow().clear();
+  fakeActPort({ [ACT_KIND.POOL_ROWS_FOLLOW]: () => heldUntilClosed(() => undefined) });
+  const account = { id: READER.userId, email: "dana@example.com", name: READER.name };
+
+  writeAppState({
+    ...signedInAs(account),
+    [LIVE_READ.INBOX_ITEMS]: { rows: { [INBOX_SCOPE_KIND.TASK]: {} }, stored: true },
+    [LIVE_READ.POOL_ROWS]: {
+      [POOL_KIND.INBOX_THREAD]: {
+        [POOL_INDEX.WHOLE]: { [account.id]: { rows: [{ ...inboxRowOf(ITEM), taskId: null }] } },
+      },
+    },
+  });
+
+  let control: TaskInboxControl | undefined;
+
+  function Card() {
+    useDraftsOwner(undefined);
+    control = useTaskInbox({
+      taskId: undefined,
+      agentId: AGENT,
+      shown: true,
+      waiting: false,
+      readerId: READER.userId,
+      agents: agentsControl({ agentIds: [AGENT] }),
+    });
+
+    return null;
+  }
+
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  roots.push(root);
+  await act(async () => {
+    root.render(
+      withQueryClient(
+        createElement(Fragment, null, createElement(LiveReadSubscription), createElement(Card)),
+      ),
+    );
+  });
+  await settle();
+
+  assert.deepEqual(
+    control?.board.open.map((item) => item.id),
+    [ITEM.id],
+  );
+});
