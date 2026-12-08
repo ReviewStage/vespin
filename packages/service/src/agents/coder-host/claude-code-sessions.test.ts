@@ -121,6 +121,7 @@ import {
   runnerTook,
 } from "../../testing/runner-sandbox-fake.js";
 import { changedAgent } from "../agent-change.js";
+import { AgentRepositoryCopies } from "../agent-repository-copy.js";
 import { openAgentSandbox, withRecordedSandbox } from "../agent-sandbox-open.js";
 import { STORED_FILE_OPTION } from "../attached-files.js";
 import { claimedDeviceAgentLine } from "../device-agent.js";
@@ -1964,6 +1965,43 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.deepEqual(startsAtClone, [0]);
         assert.equal(api.runs.filter(isClone).length, 1);
         assert.ok(api.commands.length > 0);
+      }),
+  );
+
+  it.effect.each([
+    { name: "fails", fails: true },
+    { name: "succeeds", fails: false },
+  ])(
+    "a new repository agent whose clone $name asks for its other repositories' copy only after it",
+    (row) =>
+      Effect.gen(function* () {
+        const api = runnerSandboxApi();
+        const asked: string[] = [];
+
+        const copies = Layer.succeed(AgentRepositoryCopies, {
+          started: (agentId) => Effect.sync(() => void asked.push(agentId)),
+        });
+
+        const { agent, sessions } = yield* repositoryAgent(api, copies);
+        const failing = new WeakSet<readonly string[]>();
+
+        api.hooks.onRun = async (env, _command, args) => {
+          if (row.fails && Object.hasOwn(env, REPOSITORY_SANDBOX_CONTRACT.VARIABLE.URL)) {
+            failing.add(args);
+          }
+        };
+
+        api.hooks.runExit = (args) => (failing.has(args) ? 1 : 0);
+
+        const opened = yield* Effect.forkChild(
+          Effect.exit(deliveredOpen(sessions, yield* writtenLine(agent, "Push a branch."))),
+        );
+
+        yield* TestClock.adjust(Duration.minutes(10));
+        yield* Fiber.await(opened);
+
+        assert.ok(api.runs.some(isClone));
+        assert.deepEqual(asked, row.fails ? [] : [agent.id]);
       }),
   );
 
