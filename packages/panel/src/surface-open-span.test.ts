@@ -69,12 +69,22 @@ test("one press that opens a task's page and its comments together times both fr
 
 const INPUT = {
   KEY: "key",
+  CLICK: "click",
   KEY_THEN_DISPATCHED_CLICK: "key-then-dispatched-click",
 } as const;
 
 type Input = (typeof INPUT)[keyof typeof INPUT];
 
 function pressed(input: Input, at: number): void {
+  if (input === INPUT.CLICK) {
+    const click = new MouseEvent("click", { bubbles: true, detail: 1 });
+
+    vi.spyOn(click, "timeStamp", "get").mockReturnValue(at);
+    window.document.body.dispatchEvent(click);
+
+    return;
+  }
+
   const key = new KeyboardEvent("keydown", { key: "Enter", bubbles: true });
   vi.spyOn(key, "timeStamp", "get").mockReturnValue(at);
   window.document.body.dispatchEvent(key);
@@ -88,6 +98,13 @@ function pressed(input: Input, at: number): void {
 
 test.each([
   ["a key whose handling moves the panel times the open from the key", INPUT.KEY, true, true, true],
+  [
+    "a click whose handling moves the panel times the open from the click",
+    INPUT.CLICK,
+    true,
+    true,
+    true,
+  ],
   [
     "a key the page answers with its own click times the open from the key",
     INPUT.KEY_THEN_DISPATCHED_CLICK,
@@ -145,4 +162,25 @@ test("a move with no input of its own retires the lead an earlier move took", ()
   endSurfaceOpen(page, 1);
 
   assert.equal(spans[0]?.startedAt, PRESSED_AT);
+});
+
+test("a key whose handling moves the panel and is redirected times the open from the key", () => {
+  const spans: PanelSpan[] = [];
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
+  uninstall = installSurfaceOpenRecorder((span) => spans.push(span), SURFACE_PLATFORM.WEB);
+  vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((frame) => {
+    frame(performance.now());
+
+    return 0;
+  });
+  vi.spyOn(Date, "now").mockReturnValue(PRESSED_AT);
+  vi.spyOn(performance, "now").mockReturnValue(PRESSED_AT + 500);
+  pressed(INPUT.KEY, PRESSED_AT);
+  noteSurfaceNavigation({ hrefChanged: true });
+  noteSurfaceNavigation({ hrefChanged: true });
+  const page = opened(SURFACE_KIND.TASK);
+  assert.ok(page !== undefined);
+  endSurfaceOpen(page, 1);
+
+  assert.equal(spans[0]?.startedAt, PRESSED_AT - 500);
 });
