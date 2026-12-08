@@ -1,0 +1,2 @@
+anchor: rec_start_ms=1796765549342 frames=1538 shots=56 anchors=31 offset_ms=1796765550685.8 width_ms=461.0 agree=31 violations_ms=[] rec_start_vs_anchor_ms=1343.8
+poller: shots=56 interval_median_ms=384 max_ms=1383
