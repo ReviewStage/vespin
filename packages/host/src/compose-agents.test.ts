@@ -3340,7 +3340,9 @@ it.effect(
           const told = yield* Queue.unbounded<number>();
 
           const drawing = yield* Effect.forkChild(
-            turns.drawn(agentId, (rows) => Queue.offerUnsafe(told, rows.length)),
+            turns.drawn({ agentId, callId: undefined }, (rows) =>
+              Queue.offerUnsafe(told, rows.length),
+            ),
           );
 
           while ((yield* Queue.take(told)) === 0) yield* Effect.void;
