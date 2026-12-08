@@ -1,4 +1,6 @@
+import type { AgentTranscriptMessage } from "@repo/features/agent-wire";
 import { Effect, type Scope, Stream, SubscriptionRef } from "effect";
+import type { AppTranscript } from "./app-state.js";
 import { LIVE_STATE } from "./live-follow.js";
 import {
   type HeldTranscript,
@@ -8,11 +10,43 @@ import {
 } from "./transcript-follow.js";
 import type { KeptTranscript } from "./turns-pool.js";
 
+function olderThan(
+  laid: AppTranscript | undefined,
+  oldest: number,
+): readonly AgentTranscriptMessage[] {
+  return (
+    laid?.messages.filter((message) => message.seq !== undefined && message.seq < oldest) ?? []
+  );
+}
+
+function beforeOf(
+  laid: AppTranscript | undefined,
+  older: readonly AgentTranscriptMessage[],
+  oldest: number,
+): string | undefined {
+  if (older.length > 0) return laid?.before;
+
+  const reachedStart =
+    laid !== undefined && laid.before === undefined && laid.messages[0]?.seq === oldest;
+
+  return reachedStart ? undefined : String(oldest);
+}
+
 function keptLaid(held: HeldTranscript, kept: KeptTranscript): Effect.Effect<void> {
+  if (!kept.landed) return Effect.void;
+  const word = kept.head === undefined ? undefined : { word: { ...kept.head, caughtUp: true } };
+  const oldest = kept.messages[0]?.seq;
+
+  if (oldest === undefined) return held.answered({ messages: [], pages: 1, ...word });
+  const laid = held.rows();
+  const older = olderThan(laid, oldest);
+  const before = beforeOf(laid, older, oldest);
+
   return held.answered({
-    messages: kept.messages,
+    messages: [...older, ...kept.messages],
     pages: 1,
-    ...(kept.head === undefined ? undefined : { word: { ...kept.head, caughtUp: true } }),
+    ...(before === undefined ? undefined : { before }),
+    ...word,
   });
 }
 
