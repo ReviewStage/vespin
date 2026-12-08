@@ -31,6 +31,8 @@ import {
   type CommandExit,
   type ListedSandbox,
   type OpenedSandbox,
+  PUT_AWAY,
+  type PutAway,
   SANDBOX_CALL,
   SANDBOX_CAPABILITY,
   SANDBOX_IDS,
@@ -198,6 +200,17 @@ function capabilitiesOf(provider: Provider): SandboxCapabilities {
   };
 }
 
+function putAwayOf(
+  capabilities: SandboxCapabilities,
+  preferred: PutAway | undefined,
+): PutAway | undefined {
+  if (preferred !== undefined) return preferred;
+
+  if (capabilities.snapshot) return PUT_AWAY.SNAPSHOT;
+
+  return capabilities.pause ? PUT_AWAY.PAUSE : undefined;
+}
+
 function isSizeUnsupported(cause: unknown): boolean {
   return cause instanceof InstanceSizeError && SIZE_UNSUPPORTED.has(cause.code);
 }
@@ -312,6 +325,7 @@ export interface ComputeSandboxConfig {
   readonly vcpus: number;
   readonly ids?: SandboxIds;
   readonly lifetime?: Duration.Duration | undefined;
+  readonly putAway?: PutAway | undefined;
 }
 
 function secondsOf(duration: Duration.Duration): string {
@@ -329,6 +343,7 @@ function boundedAsk(ask: CommandAsk, within: Duration.Duration): CommandAsk {
 export function computeSandbox(provider: Provider, config: ComputeSandboxConfig): SandboxService {
   const providerName = config.name ?? provider.name;
   const capabilities = capabilitiesOf(provider);
+  const putAway = putAwayOf(capabilities, config.putAway);
 
   const called = <A>(call: SandboxCall, run: () => Promise<A>): Effect.Effect<A, Refused> =>
     Effect.tryPromise({
@@ -483,7 +498,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
           return { sandbox: openedOf(instance, info), created: false };
         }
 
-        if (!capabilities.snapshot && instance.resume !== undefined) {
+        if (putAway === PUT_AWAY.PAUSE && instance.resume !== undefined) {
           return { sandbox: yield* resumedOf(instance), created: false };
         }
 
@@ -615,6 +630,15 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     ids: config.ids ?? SANDBOX_IDS.LABELED,
     defaultVcpus: config.vcpus,
     capabilities,
+    putAway:
+      putAway === undefined
+        ? Effect.fail(
+            new SandboxUnsupported({
+              capability: SANDBOX_CAPABILITY.SNAPSHOT,
+              provider: providerName,
+            }),
+          )
+        : Effect.succeed(putAway),
     lifetime: config.lifetime,
     get: (name) =>
       neutral(
