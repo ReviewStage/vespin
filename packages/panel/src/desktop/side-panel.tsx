@@ -1496,7 +1496,7 @@ function PanelTabs({
               agents={agents}
               look={look}
               doors={doorsOf(entry, at)}
-              shown={shown}
+              surfaceOpen={shown}
               keys={keys}
               terminals={{ onOpenTerminal: transcriptDoors.onOpenTerminal }}
               onShown={onShown}

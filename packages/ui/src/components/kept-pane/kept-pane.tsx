@@ -1,6 +1,7 @@
 import {
   createContext,
   type ReactNode,
+  useCallback,
   useContext,
   useLayoutEffect,
   useState,
@@ -66,6 +67,19 @@ export function useKeptShownNow(): boolean {
   const shown = useKeptShown();
 
   return useSyncExternalStore(shown.listen, shown.now, shown.now);
+}
+
+export function useKeptShownWhile(open: boolean): boolean {
+  const shown = useKeptShown();
+
+  const listen = useCallback(
+    (heard: () => void) => (open ? shown.listen(heard) : NOTHING),
+    [open, shown],
+  );
+
+  const now = useCallback(() => !open || shown.now(), [open, shown]);
+
+  return useSyncExternalStore(listen, now, now);
 }
 
 export function whileKeptShown(

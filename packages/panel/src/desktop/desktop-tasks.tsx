@@ -1432,7 +1432,7 @@ function DescriptionDocument({
                               pins.taskAgentPins.some((pin) => pin.agentId === agentId),
                             onPin: pins.onPinAgent,
                           }}
-                          keys={!phone && tasks.shown && !sideFocused}
+                          keys={!phone && !sideFocused}
                           shown={tasks.shown}
                           onOpenTerminal={terminalDoors.onOpenTerminal}
                           onOpenLocal={terminalDoors.onOpenLocal}
