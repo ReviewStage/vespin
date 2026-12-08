@@ -40,6 +40,7 @@ import { SANDBOX_RELEASE } from "./sandbox-release-bounds.js";
 
 const ARCHIVE_DELETE = {
   TIMEOUT: Duration.seconds(15),
+  HOST_TIMEOUT: Duration.seconds(40),
   CONCURRENCY: 5,
 } as const;
 
@@ -86,32 +87,22 @@ function describeDeleteFailure(failure: {
   return isSandboxError(failure) ? failure.message : failure._tag;
 }
 
-const hostSandboxesDeleted = (reach: SandboxDeleteReach, agentId: string) =>
-  Effect.gen(function* () {
-    const hosted = yield* hostSandboxesTagged(AGENT_TAG, agentId);
-
-    const sessions = new Set(
-      hosted.flatMap((row) => {
-        const session = row.tags[SESSION_TAG];
-
-        return session === undefined ? [] : [session];
-      }),
-    );
-
-    yield* Effect.forEach(
-      sessions,
-      (sessionId) =>
-        SessionSandboxes.use((sandboxes) => sandboxes.deleteFor(sessionId)).pipe(
-          Effect.provide(reach.sessionSandboxes),
-          Effect.timeout(ARCHIVE_DELETE.TIMEOUT),
-        ),
-      { discard: true },
-    );
-  }).pipe(
+const hostSandboxDeleted = (name: string) =>
+  Effect.flatMap(Sandbox, (sandbox) => sandbox.delete(name)).pipe(
+    Effect.timeout(ARCHIVE_DELETE.HOST_TIMEOUT),
     Effect.catch((failure) =>
       Effect.logWarning(
-        `an archived agent's VM was not deleted: ${describeDeleteFailure(failure)}`,
+        `an archived agent's VM ${name} was not deleted: ${describeDeleteFailure(failure)}`,
       ),
+    ),
+  );
+
+const hostSandboxesDeleted = (agentId: string) =>
+  Effect.flatMap(hostSandboxesTagged(AGENT_TAG, agentId), (hosted) =>
+    Effect.forEach(hosted, (row) => hostSandboxDeleted(row.name), { discard: true }),
+  ).pipe(
+    Effect.catch((failure) =>
+      Effect.logWarning(`an archived agent's VMs were not found: ${failure._tag}`),
     ),
   );
 
@@ -122,7 +113,7 @@ export const archivedInBackground = /* @__PURE__ */ Effect.fnUntraced(function* 
   yield* reach.keepAwake(
     Effect.forEach(
       agents,
-      (agent) => Effect.andThen(discardedOrLogged(agent), hostSandboxesDeleted(reach, agent.id)),
+      (agent) => Effect.andThen(discardedOrLogged(agent), hostSandboxesDeleted(agent.id)),
       {
         concurrency: ARCHIVE_DELETE.CONCURRENCY,
         discard: true,
