@@ -61,6 +61,10 @@ function agentIn(control: HeldAgents, agentId: string): AgentSummary | undefined
   );
 }
 
+function subjectOf(control: HeldAgents): string | undefined {
+  return "rows" in control ? control.rows.taskId : undefined;
+}
+
 export function editAgentsOf(control: HeldAgents, onOpen: AgentOpen): EditAgents {
   return {
     listedNow: () => agentsNow(control),
@@ -87,9 +91,15 @@ export function useEditAgents(
         ? undefined
         : control.rows.held;
 
+  const subject = control === undefined ? undefined : subjectOf(control);
+
   return useMemo(() => {
     if (control === undefined) return undefined;
-    const now = () => latest.current ?? control;
+
+    const now = () =>
+      latest.current !== undefined && subjectOf(latest.current) === subject
+        ? latest.current
+        : control;
 
     return {
       listedNow: () => agentsNow(now()),
@@ -98,7 +108,7 @@ export function useEditAgents(
       followsRows,
       onOpen,
     };
-  }, [control === undefined, models, followsRows, unfollowed, onOpen]);
+  }, [control === undefined, subject, models, followsRows, unfollowed, onOpen]);
 }
 
 export interface EditPlace {
