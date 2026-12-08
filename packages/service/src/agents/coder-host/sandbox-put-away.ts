@@ -7,11 +7,11 @@ import {
   sandboxProviderCan,
 } from "@repo/sandbox";
 import { SANDBOX_PROVIDER_KEYS } from "@repo/wire";
-import { Array as Arr, Clock, Duration, Effect, Option } from "effect";
+import { Array as Arr, Clock, Duration, Effect, Exit, Option, Scope } from "effect";
 import { afterResponse } from "../../http/after-response.js";
 import { MAINTENANCE_SWEEP } from "../../maintenance/maintenance-bounds.js";
 import { sandboxHome } from "../sandbox-home.js";
-import { runnerLeaseIfFree } from "./runner-lease.js";
+import { runnerLeaseIfFreeScoped } from "./runner-lease.js";
 import { sandboxPutAwayClaimed } from "./runner-sessions.js";
 
 const PUT_AWAY_SWEEP = {
@@ -26,20 +26,24 @@ const SNAPSHOTTING_PROVIDERS = SANDBOX_PROVIDER_KEYS.filter((provider) =>
 
 interface ClaimedSandbox {
   readonly sandbox: IdleAgentSandbox;
-  readonly holder: string;
+  readonly lease: Scope.Closeable;
 }
 
-const claimedOf = (sandbox: IdleAgentSandbox) =>
-  Effect.map(
-    runnerLeaseIfFree(sandbox.agentId),
-    Option.map((holder) => ({ sandbox, holder })),
-  );
+const claimedIn = (leases: Scope.Scope) => (sandbox: IdleAgentSandbox) =>
+  Effect.gen(function* () {
+    const lease = yield* Scope.fork(leases);
+    const claimed = yield* Scope.provide(runnerLeaseIfFreeScoped(sandbox.agentId), lease);
+
+    return claimed
+      ? Option.some<ClaimedSandbox>({ sandbox, lease })
+      : Option.none<ClaimedSandbox>();
+  });
 
 const putAwayBefore = (claimed: ClaimedSandbox, until: number) =>
   Effect.gen(function* () {
     const left = Math.max(0, until - (yield* Clock.currentTimeMillis));
 
-    const done = yield* sandboxPutAwayClaimed(claimed.sandbox, claimed.holder).pipe(
+    const done = yield* sandboxPutAwayClaimed(claimed.sandbox).pipe(
       Effect.timeoutOption(Duration.millis(left)),
     );
 
@@ -54,6 +58,7 @@ const putAwayBefore = (claimed: ClaimedSandbox, until: number) =>
     Effect.catch((failure) =>
       Effect.as(Effect.logWarning(`an idle sandbox was not put away: ${failure._tag}`), false),
     ),
+    Effect.ensuring(Scope.close(claimed.lease, Exit.void)),
     Effect.annotateLogs({ sandboxName: claimed.sandbox.sandboxName }),
   );
 
@@ -85,20 +90,30 @@ export const putAwayIdleSandboxes = /* @__PURE__ */ Effect.fn("web/putAwayIdleSa
       SNAPSHOTTING_PROVIDERS,
     );
 
-    const claimed = Arr.getSomes(
-      yield* Effect.forEach(idle, claimedOf, { concurrency: PUT_AWAY_SWEEP.CONCURRENCY }),
-    );
-
     const sweepEnds = Duration.subtract(
       Duration.seconds(MAINTENANCE_SWEEP.MAX_DURATION_SECONDS),
       PUT_AWAY_SWEEP.CLEANUP_MARGIN,
     );
 
-    yield* afterResponse(
-      "the sweep's put-aways",
-      claimedPutAway(claimed, now + Duration.toMillis(sweepEnds)),
-    );
+    const leases = yield* Scope.make();
 
-    return claimed.length;
+    return yield* Effect.uninterruptibleMask((restore) =>
+      Effect.gen(function* () {
+        const claimed = Arr.getSomes(
+          yield* restore(
+            Effect.forEach(idle, claimedIn(leases), { concurrency: PUT_AWAY_SWEEP.CONCURRENCY }),
+          ).pipe(Effect.onError((cause) => Scope.close(leases, Exit.failCause(cause)))),
+        );
+
+        yield* afterResponse(
+          "the sweep's put-aways",
+          restore(claimedPutAway(claimed, now + Duration.toMillis(sweepEnds))).pipe(
+            Effect.onExit((exit) => Scope.close(leases, exit)),
+          ),
+        );
+
+        return claimed.length;
+      }),
+    );
   },
 );
