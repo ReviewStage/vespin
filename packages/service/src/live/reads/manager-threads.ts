@@ -539,6 +539,13 @@ function pinnedRootsStanding(userId: string, agentId: string, keys: readonly str
   );
 }
 
+function movedPinWhere(pins: readonly string[], where: SQL): SQL {
+  return sql`exists (select 1 from unnest(array[${sql.join(
+    pins.map((pin) => sql`${pin}`),
+    sql`, `,
+  )}]::text[]) as moved_pin(chat_id) where ${where})`;
+}
+
 function unpinnedWhere(agentId: string, moved: SyncMoved): SQL | undefined {
   const pins = moved.keys(managerChatPinSync, managerChatPin.messageId);
 
@@ -574,15 +581,20 @@ function unpinnedWhere(agentId: string, moved: SyncMoved): SQL | undefined {
       ),
   );
 
-  const rewound = sql`exists (select 1 from unnest(array[${sql.join(
-    pins.map((pin) => sql`${pin}`),
-    sql`, `,
-  )}]::text[]) as moved_pin(chat_id) where not exists (${queryBuilder
+  const pinMessage = queryBuilder
     .select({ one: sql`1` })
     .from(inboxMessage)
+    .where(and(eq(inboxMessage.agentId, agentId), sql`${inboxMessage.chatId} = moved_pin.chat_id`));
+
+  const pinStanding = queryBuilder
+    .select({ one: sql`1` })
+    .from(managerChatPin)
     .where(
-      and(eq(inboxMessage.agentId, agentId), sql`${inboxMessage.chatId} = moved_pin.chat_id`),
-    )}))`;
+      and(
+        eq(managerChatPin.agentId, agentId),
+        sql`${managerChatPin.messageId} = moved_pin.chat_id`,
+      ),
+    );
 
   const atCap = sql`(${queryBuilder
     .select({
@@ -598,7 +610,11 @@ function unpinnedWhere(agentId: string, moved: SyncMoved): SQL | undefined {
     )
     .where(eq(managerChatPin.agentId, agentId))}) >= ${MANAGER_CHAT_PINS_SHOWN}`;
 
-  return or(unpinned, rewound, atCap);
+  return or(
+    unpinned,
+    movedPinWhere(pins, sql`not exists (${pinMessage})`),
+    and(movedPinWhere(pins, sql`not exists (${pinStanding})`), atCap),
+  );
 }
 
 function pinsLost(userId: string, agentId: string, moved: SyncMoved) {

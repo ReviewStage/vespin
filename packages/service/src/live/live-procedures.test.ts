@@ -4429,7 +4429,7 @@ it.layer(getTestDB())("the messages read", (it) => {
   );
 
   it.effect(
-    "pinning past the 200 shown pushes the oldest pinned thread out of a teammate's pinned threads live",
+    "at the 200 shown, a new pin reaches a teammate as its thread alone, while a removed pin answers the page whole",
     () =>
       Effect.gen(function* () {
         const dana = yield* openUser;
@@ -4453,17 +4453,26 @@ it.layer(getTestDB())("the messages read", (it) => {
           ...Array.from({ length: MANAGER_CHAT_PINS_SHOWN - 1 }, () => randomUUID().slice(0, 8)),
         ];
 
-        yield* db.insert(inboxMessage).values(
-          roots.slice(1).map((chatId) => ({
+        const twicePinned = "twice-pinned";
+
+        yield* db.insert(inboxMessage).values([
+          ...roots.slice(1).map((chatId) => ({
             ...template,
             id: randomUUID(),
             chatId,
             clientKey: randomUUID(),
           })),
-        );
+          {
+            ...template,
+            id: randomUUID(),
+            chatId: twicePinned,
+            threadRoot: roots.at(-1) ?? null,
+            clientKey: randomUUID(),
+          },
+        ]);
 
         yield* db.insert(managerChatPin).values(
-          roots.map((messageId, at) => ({
+          [...roots, twicePinned].map((messageId, at) => ({
             agentId,
             messageId,
             pinnedByKind: MANAGER_CHAT_AUTHOR.PERSON,
@@ -4472,15 +4481,26 @@ it.layer(getTestDB())("the messages read", (it) => {
           })),
         );
 
+        yield* (yield* SqlClient.SqlClient).unsafe("analyze");
         const past = (yield* askPinRows(eli, agentId, "")).threads.sync?.next;
         assert.ok(past !== undefined);
         const newest = yield* sayInChat(dana, agentId, "One more", null);
-        yield* pinInChat(dana, agentId, newest, true, pinnedAt(MANAGER_CHAT_PINS_SHOWN));
-        const moved = yield* askMovedPinRows(eli, agentId, past);
-        const held = new Set(pinRowsOf(moved.threads).map((row) => row.rootId));
+        yield* pinInChat(dana, agentId, newest, true, pinnedAt(MANAGER_CHAT_PINS_SHOWN + 1));
+        const pinned = yield* askMovedPinRows(eli, agentId, past);
 
         assert.deepEqual(
-          [moved.threads.sync?.past, held.size, held.has(newest), held.has(oldest)],
+          [pinned.threads.sync?.past, pinRowsOf(pinned.threads).map((row) => row.rootId)],
+          [past, [newest]],
+        );
+
+        const next = pinned.threads.sync?.next;
+        assert.ok(next !== undefined);
+        yield* pinInChat(dana, agentId, twicePinned, false);
+        const removed = yield* askMovedPinRows(eli, agentId, next);
+        const held = new Set(pinRowsOf(removed.threads).map((row) => row.rootId));
+
+        assert.deepEqual(
+          [removed.threads.sync?.past, held.size, held.has(newest), held.has(oldest)],
           [undefined, MANAGER_CHAT_PINS_SHOWN, true, false],
         );
       }),
