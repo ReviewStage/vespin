@@ -12,6 +12,7 @@ type SurfaceFamily = (typeof SURFACE_FAMILY)[keyof typeof SURFACE_FAMILY];
 export const SURFACE_KIND = {
   TRANSCRIPT: "transcript",
   CHAT: "chat",
+  THREAD: "thread",
 } as const;
 
 export type SurfaceKind = (typeof SURFACE_KIND)[keyof typeof SURFACE_KIND];

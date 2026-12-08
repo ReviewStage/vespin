@@ -1873,7 +1873,17 @@ export function ManagerThreadTab({
 }): ReactNode {
   const chatBox = useManagerChatBox({ agent, control, shown, onOpenTarget, cards, thread: root });
   const { failure, threadRead, threadPage, threadFailure, threadOlder, chat } = chatBox;
-  const { composer, box, pictures, marks, view, drawLine, doors } = chatBox;
+  const { composer, box, pictures, marks, view, drawLine, doors, fromDevice } = chatBox;
+
+  useMessagesOpenSpan({
+    shown,
+    subject: root,
+    kind: SURFACE_KIND.THREAD,
+    switched: fromDevice,
+    heldSome: threadPage !== undefined,
+    heldNewest: fromDevice ? threadPage !== undefined : threadRead.standing === HELD_STANDING.LIVE,
+    rows: threadPage?.messages.length ?? 0,
+  });
 
   const {
     mutate: readOlder,
