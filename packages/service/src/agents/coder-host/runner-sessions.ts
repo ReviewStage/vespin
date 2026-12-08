@@ -67,7 +67,10 @@ import {
   readRepositorySetup,
 } from "@repo/database/models/workspace-sandbox-script-store";
 import { type ConversationTarget, storeWriter } from "@repo/database/models/writer";
-import type { AgentSandboxBeatKind } from "@repo/database/schemas/agent-sandbox";
+import {
+  AGENT_SANDBOX_BEAT_KIND,
+  type AgentSandboxBeatKind,
+} from "@repo/database/schemas/agent-sandbox";
 import type { RunnerLineFile } from "@repo/database/schemas/runner-line";
 import {
   AGENT_PERMISSION_MODE,
@@ -125,7 +128,7 @@ import { AfterResponse, afterResponse } from "../../http/after-response.js";
 import { logStoreFailure, logStoreFailureAmong } from "../../http/store-failure.js";
 import { agentSpanAttributes, sentryRunnerTrace } from "../../observability/sentry.js";
 import { BLOB_STORE_FAILURE, BlobStore, BlobStoreFailure } from "../../storage/blob-store.js";
-import { agentSandboxOf, recordedSandboxName } from "../agent-sandbox-open.js";
+import { agentSandboxOf, recordedSandbox, recordedSandboxName } from "../agent-sandbox-open.js";
 import { writtenFileLine, writtenTextLine } from "../attached-files.js";
 import {
   AgentMachine,
@@ -2658,6 +2661,16 @@ const putAwayHoldLogged = (sandboxName: string, now: Date, held: boolean) =>
     ),
   );
 
+const keptForChat = (sessionId: string, sandboxName: string, savedBefore: string | undefined) =>
+  Effect.gen(function* () {
+    const savedAfter = (yield* recordedSandbox(sessionId))?.savedAs;
+
+    if (savedAfter !== savedBefore) return false;
+    const now = new Date(yield* Clock.currentTimeMillis);
+
+    return yield* agentSandboxHeld(sandboxName, now, [AGENT_SANDBOX_BEAT_KIND.CHAT]);
+  }).pipe(Effect.orElseSucceed(() => false));
+
 const stoppedHolding = (
   machine: MachineLifecycle,
   unheld: UnheldSandbox,
@@ -2683,6 +2696,7 @@ const stoppedHolding = (
     }
 
     const place = recordOf(found.value, userId, agentId);
+    const savedBefore = (yield* recordedSandbox(sessionId))?.savedAs;
 
     const stopped = yield* Effect.uninterruptibleMask((interruptible) =>
       Effect.gen(function* () {
@@ -2690,6 +2704,20 @@ const stoppedHolding = (
 
         if (Option.isNone(retired)) return false;
         const bearer = retired.value;
+
+        const runnerRestored = Effect.andThen(
+          runner === undefined
+            ? Effect.void
+            : machine
+                .recordRunner(place, { kind: RUNNER_RECORD.RUNNING, runner })
+                .pipe(Effect.tapError(logStoreFailureAmong), Effect.ignore),
+          bearer === null
+            ? Effect.void
+            : restoreAgentRunnerToken(userId, agentId, bearer).pipe(
+                Effect.tapError(logStoreFailure),
+                Effect.ignore,
+              ),
+        );
 
         yield* interruptible(
           Effect.andThen(
@@ -2701,25 +2729,12 @@ const stoppedHolding = (
             ),
             machine.stop(running),
           ),
-        ).pipe(
-          Effect.onError(() =>
-            Effect.andThen(
-              runner === undefined
-                ? Effect.void
-                : machine
-                    .recordRunner(place, { kind: RUNNER_RECORD.RUNNING, runner })
-                    .pipe(Effect.tapError(logStoreFailureAmong), Effect.ignore),
-              bearer === null
-                ? Effect.void
-                : restoreAgentRunnerToken(userId, agentId, bearer).pipe(
-                    Effect.tapError(logStoreFailure),
-                    Effect.ignore,
-                  ),
-            ),
-          ),
-        );
+        ).pipe(Effect.onError(() => runnerRestored));
 
-        return true;
+        if (!(yield* keptForChat(sessionId, sandboxName, savedBefore))) return true;
+        yield* runnerRestored;
+
+        return false;
       }),
     );
 
