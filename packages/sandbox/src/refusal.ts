@@ -55,7 +55,7 @@ export function refused(code: AnsweredCode, retryable = false): ProviderRefusal 
   return { code, retryable };
 }
 
-function goneRefusal(said: string): ProviderRefusal {
+export function goneRefusal(said: string): ProviderRefusal {
   return refused(SNAPSHOT_SAID.test(said) ? REFUSAL.SNAPSHOT_GONE : REFUSAL.GONE);
 }
 
