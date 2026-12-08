@@ -541,7 +541,11 @@ function readFileCommand(path: string, maxBytes: number) {
 
 const AGENT_HOME = `/home/${AGENT_USER}`;
 
-const HOME_STAGING = "/tmp/vespin-home-";
+const HOME_STAGING_FOLDER = "/tmp";
+
+const HOME_STAGING_PREFIX = "vespin-home-";
+
+const HOME_STAGING_STALE_MINUTES = 10;
 
 const HOME_STAGING_MODE = 0o640;
 
@@ -560,6 +564,15 @@ const HOME_COPY_SCRIPT = [
   'fresh=""',
   'unstaged() { [ -z "$fresh" ] || rm -f -- "$fresh"; }',
   "trap unstaged EXIT",
+  'trap "exit 1" HUP INT TERM',
+  "swept() {",
+  `  for stale in "$1/${HOME_FRESH_PREFIX}"*; do`,
+  '    [ -e "$stale" ] || continue',
+  `    owner="\${stale#"$1/${HOME_FRESH_PREFIX}"}"; owner="\${owner%%.*}"`,
+  '    case "$owner" in "" | *[!0-9]*) ;; *) if kill -0 "$owner" 2>/dev/null; then continue; fi ;; esac',
+  '    rm -f -- "$stale"',
+  "  done",
+  "}",
   "index=0",
   'while [ "$#" -gt 0 ]; do',
   '  action="$1"; target="$home/$2"; shift 2',
@@ -569,7 +582,8 @@ const HOME_COPY_SCRIPT = [
   `    ${HOME_FILE_ACTION.WRITE})`,
   `      [ -f "$staging/$index" ] && [ -r "$staging/$index" ] || exit ${HOME_NOT_STAGED_EXIT}`,
   '      mkdir -p -- "$folder"',
-  `      fresh="$(mktemp -- "$folder/${HOME_FRESH_PREFIX}XXXXXX")"`,
+  '      swept "$folder"',
+  `      fresh="$(mktemp -- "$folder/${HOME_FRESH_PREFIX}$$.XXXXXX")"`,
   '      cat -- "$staging/$index" > "$fresh"',
   `      chmod ${HOME_FILE_MODE.toString(8)} -- "$fresh"`,
   '      mv -fT -- "$fresh" "$target"',
@@ -585,6 +599,7 @@ const HOME_COPY_SCRIPT = [
 const HOME_WRITE_SCRIPT = [
   'staging="$1"; shift',
   'mkdir -p -- "$staging"',
+  `sudo -n find "$(dirname -- "$staging")" -mindepth 1 -maxdepth 1 -name "${HOME_STAGING_PREFIX}*" -mmin +${HOME_STAGING_STALE_MINUTES} ! -path "$staging" -exec rm -rf -- {} + || true`,
   `sudo -n chown -R ${AGENT_USER}:${AGENT_USER} -- "$staging"`,
   'sudo -n chmod 0700 -- "$staging"',
   `sudo -n -u ${AGENT_USER} sh -c '${HOME_COPY_SCRIPT}' home-copy ${AGENT_HOME} "$staging" "$@"`,
@@ -598,7 +613,7 @@ const HOME_COPY_STDERR_CHARS = 500;
 const homeFilesWritten = (api: SandboxService, place: MachinePlace, files: readonly HomeFile[]) =>
   Effect.gen(function* () {
     if (files.length === 0) return;
-    const staging = `${HOME_STAGING}${randomUUID()}`;
+    const staging = `${HOME_STAGING_FOLDER}/${HOME_STAGING_PREFIX}${randomUUID()}`;
 
     const staged = files.flatMap((file, index) =>
       file.contents === undefined
