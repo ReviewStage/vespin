@@ -32,6 +32,10 @@ export function newestAgents(rows: RowCollection<AgentRow, string>): FirstWindow
   });
 }
 
+export function keyedRows(keys: readonly string[]): LoadSubsetOptions {
+  return { where: within("id", keys) };
+}
+
 export function firstPlans(held: readonly string[]): LoadSubsetOptions {
   return { where: within("id", held.slice(0, FIRST_TASKS)) };
 }

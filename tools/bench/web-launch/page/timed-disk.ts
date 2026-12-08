@@ -26,10 +26,6 @@ export interface SqlCall {
 
 export const sqlCalls: SqlCall[] = [];
 
-const UNSET_PRAGMAS = /^PRAGMA (page_size|auto_vacuum) =/;
-
-const setsPragmas = !new URLSearchParams(location.search).has("unset-pragmas");
-
 function primitivesOver(file: string, database: BrowserWASQLiteDatabase): SqlitePrimitives {
   const execute = async (sql: string, params: readonly SqliteValue[] = []) => {
     const start = performance.now();
@@ -41,7 +37,6 @@ function primitivesOver(file: string, database: BrowserWASQLiteDatabase): Sqlite
 
   return {
     exec: async (sql) => {
-      if (!setsPragmas && UNSET_PRAGMAS.test(sql)) return;
       await execute(sql);
     },
     all: (sql, params) => execute(sql, params),

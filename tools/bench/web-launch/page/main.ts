@@ -42,6 +42,7 @@ const relaunch = (store: ReturnType<typeof backend>) =>
           store,
           { mark: (name) => performance.mark(name), now: () => performance.now() },
           housekeepingOf(asked.get("housekeeping")) ?? HOUSEKEEPING.AFTER_LIST,
+          asked.has("blocks"),
         ),
       ),
     ),
