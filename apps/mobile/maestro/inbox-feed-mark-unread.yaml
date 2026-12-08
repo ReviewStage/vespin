@@ -1,0 +1,33 @@
+appId: dev.vespin.ios
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
+- extendedWaitUntil:
+    visible: "Needs you.*[1-9][0-9]*"
+    timeout: 30000
+- runFlow:
+    file: subflows/slow-search.yaml
+    env:
+      ELEMENT: "Makes sense. A removed sender reads as.*"
+- swipe:
+    start: "50%, 60%"
+    end: "50%, 45%"
+    duration: 1500
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible: "Makes sense. A removed sender reads as.*"
+- takeScreenshot: inbox-feed-mark-unread-before
+- longPressOn: "Makes sense. A removed sender reads as.*"
+- assertVisible: "Mark as unread"
+- tapOn: "Mark as unread"
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible: "New"
+- assertVisible: "Makes sense. A removed sender reads as.*"
+- takeScreenshot: inbox-feed-mark-unread-after

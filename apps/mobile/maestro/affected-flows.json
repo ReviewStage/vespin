@@ -381,7 +381,13 @@
         "apps/mobile/src/screens/inbox-feed.tsx",
         "packages/ui-native/src/feed-card"
       ],
-      "flows": ["inbox-feed", "inbox-feed-large", "inbox-feed-landing-focus", "sign-in"]
+      "flows": [
+        "inbox-feed",
+        "inbox-feed-large",
+        "inbox-feed-landing-focus",
+        "inbox-feed-mark-unread",
+        "sign-in"
+      ]
     },
     {
       "paths": ["packages/ui-native/src/glass-bar.tsx"],
