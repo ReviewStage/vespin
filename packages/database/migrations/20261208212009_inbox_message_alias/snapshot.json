@@ -10106,6 +10106,19 @@
       "table": "inbox_message"
     },
     {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "item_text",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "inbox_message"
+    },
+    {
       "type": "jsonb",
       "typeSchema": null,
       "notNull": false,

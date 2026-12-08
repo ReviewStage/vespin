@@ -32,6 +32,7 @@ import {
   AUTOMATION_TRIGGER,
 } from "@repo/features/automation-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
+import { inboxAttachmentOf } from "@repo/features/inbox-attachment-link";
 import { inboxRowsOf } from "@repo/features/inbox-digest";
 import { waitsOnReaderNow } from "@repo/features/inbox-list-model";
 import {
@@ -1190,6 +1191,47 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a thread's addressee", (it) => 
 
         const answered = yield* answerDone(agent.userId, asked);
         assert.equal(Option.getOrThrow(answered).status, INBOX_STATUS.ANSWERED);
+      }),
+  );
+
+  it.effect(
+    "a chat ask's body picture stands inline in its item thread, between the words it was written between, while its chat message keeps the chat's words",
+    () =>
+      Effect.gen(function* () {
+        const agent = yield* openAgent;
+        const [root, reply] = ["8b9c0d1e", "2f3a4b5c"];
+        yield* openChatThread(agent.agentId, root, reply);
+
+        const body = "The release notes are drafted.\n\n![Notes](/workspace/notes.png)\n\nShip it?";
+        const asking = { ...SETTINGS, key: reply, body, onChatRow: true };
+
+        const picture = {
+          path: "/workspace/notes.png",
+          name: "notes.png",
+          contentType: AGENT_ATTACHMENT_TYPE.PNG,
+          bytes: SHOT,
+        };
+
+        const asked = Result.getOrThrow(yield* postInboxThread(agent, asking, [picture]));
+
+        const read = Option.getOrThrow(yield* readInboxItem(agent.userId, asked.id)).item;
+        const [message] = read.thread ?? [];
+        const inline = /^The release notes are drafted\.\n\n!\[Notes\]\((\S+)\)\n\nShip it\?$/u;
+        const address = inline.exec(message?.text ?? "")?.[1] ?? "";
+
+        const named = inboxAttachmentOf(address);
+        const [kept] = message?.files ?? [];
+        assert.ok(kept, message?.text);
+        assert.deepEqual([named?.itemId, named?.attachmentId], [asked.id, kept.attachmentId]);
+
+        const db = yield* Database;
+
+        const chat = yield* db
+          .select({ text: inboxMessage.text })
+          .from(inboxMessage)
+          .where(eq(inboxMessage.chatId, reply));
+
+        assert.deepEqual(chat, [{ text: "Which name should the invite email use?" }]);
       }),
   );
 

@@ -100,7 +100,7 @@ function askedMessageOf(row: PooledMessage, item: AskedItem, openAsk: string): I
     ...(row.userId === null || row.name === null
       ? undefined
       : { member: { userId: row.userId, name: row.name } }),
-    text: row.text,
+    text: row.itemText ?? row.text,
     ...(files.length === 0 ? undefined : { files }),
     ...(row.ask === null
       ? undefined

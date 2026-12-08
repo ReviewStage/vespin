@@ -242,7 +242,7 @@ const MESSAGE = {
   id: qualified(inboxMessage, inboxMessage.id),
   author: qualified(inboxMessage, inboxMessage.author),
   userId: qualified(inboxMessage, inboxMessage.userId),
-  text: qualified(inboxMessage, inboxMessage.text),
+  text: sql`coalesce(${qualified(inboxMessage, inboxMessage.itemText)}, ${qualified(inboxMessage, inboxMessage.text)})`,
   ask: qualified(inboxMessage, inboxMessage.ask),
   answers: qualified(inboxMessage, inboxMessage.answers),
   addresseeId: qualified(inboxMessage, inboxMessage.addresseeId),
@@ -826,15 +826,16 @@ const askOnChatRow = SqlSchema.findOneOption({
     agentId: Schema.String,
     chatId: Schema.String,
     itemId: Schema.String,
+    text: Schema.String,
     ask: Schema.NullOr(Schema.toType(inboxReadAskSchema)),
     addresseeId: Schema.NullOr(Schema.String),
   }),
   Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ agentId, chatId, itemId, ask, addresseeId }) =>
+  execute: ({ agentId, chatId, itemId, text, ask, addresseeId }) =>
     Database.use((db) =>
       db
         .update(inboxMessage)
-        .set({ itemId, ask, addresseeId })
+        .set({ itemId, itemText: text, ask, addresseeId })
         .where(
           and(
             eq(inboxMessage.agentId, agentId),
@@ -2813,9 +2814,9 @@ function askedOnChatRow(
   chatId: string,
   written: typeof MessageWriteSchema.Type,
 ): InboxStoreEffect<{ readonly id: string }> {
-  const { itemId, ask, addresseeId } = written;
+  const { itemId, text, ask, addresseeId } = written;
 
-  return Effect.flatMap(askOnChatRow({ agentId, chatId, itemId, ask, addresseeId }), (row) =>
+  return Effect.flatMap(askOnChatRow({ agentId, chatId, itemId, text, ask, addresseeId }), (row) =>
     Option.match(row, {
       onNone: () => writtenMessage(written),
       onSome: (asking) => Effect.as(keepLastWriter({ itemId, memberWroteLast: false }), asking),
