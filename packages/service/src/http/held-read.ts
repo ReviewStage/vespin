@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { SyncTopic } from "@repo/database/sync/notification";
 import { Clock, Duration, Effect, Option } from "effect";
+import { LaneCaller, LookLane } from "../sync/lane.js";
 import type { LookGate } from "../sync/tail.js";
 import { Sync } from "../sync/watch.js";
 
@@ -68,6 +69,9 @@ function heldWhile<A, E, R>(
     Effect.gen(function* () {
       const watch = yield* (yield* Sync).watch(topics, poll);
       const gate = yield* gated;
+      const lane = yield* LookLane;
+      const caller = yield* Effect.serviceOption(LaneCaller);
+      const viewer = Option.flatMap(caller, ({ userId }) => userId);
       const woken = new Set<string>();
       let heardAt = Option.none<number>();
       let standing = yield* read;
@@ -90,7 +94,11 @@ function heldWhile<A, E, R>(
 
         if (Option.isSome(heard) && Option.isSome(gate) && (yield* gate.value.unmoved(heard.value)))
           continue;
-        standing = yield* again;
+        standing = yield* lane.woken(
+          again,
+          Option.getOrElse(heard, () => NO_TXIDS),
+          viewer,
+        );
         stood(standing);
       }
 
