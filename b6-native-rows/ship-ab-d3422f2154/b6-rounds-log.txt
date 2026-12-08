@@ -46,3 +46,7 @@ anchor: offset_ms=1796771411208.2 width_ms=605.0 slice=1796771427944..1796771428
 2026-12-08T23:27:35Z b-l1-r3 (b inbox-manager-long traced=0) flow rc 0 open_tab=dms-tab  first_open=agent order=None entries=1 | open-drawn: agent None start=402 stand=839 busy=94 | load 2.17 2.41 
 2026-12-08T23:28:32Z a-l1-t1 (a inbox-manager-long traced=1) flow rc 0 open_tab=dms-tab  first_open=agent order=None entries=1 | open-drawn: agent None start=466 stand=885 busy=113 | load 1.88 2.01 
 2026-12-08T23:29:29Z b-l1-t1 (b inbox-manager-long traced=1) flow rc 0 open_tab=dms-tab  first_open=agent order=None entries=1 | open-drawn: agent None start=429 stand=851 busy=116 | load 3.14 2.89 
+2026-12-08T23:30:47Z a-l1c-r1 (a inbox traced=0) flow rc 0 open_tab=dms-tab  first_open=agent order=first from=row entries=1 | open-drawn: agent first start=372 stand=819 busy=74 | load 1.96 3.60 
+2026-12-08T23:31:35Z b-l1c-r1 (b inbox traced=0) flow rc 0 open_tab=dms-tab  first_open=agent order=first from=row entries=1 | open-drawn: agent first start=373 stand=799 busy=73 | load 2.79 3.48 
+2026-12-08T23:32:23Z b-l1c-r2 (b inbox traced=0) flow rc 0 open_tab=dms-tab  first_open=agent order=first from=row entries=1 | open-drawn: agent first start=372 stand=799 busy=75 | load 3.15 3.05 
+2026-12-08T23:33:11Z a-l1c-r2 (a inbox traced=0) flow rc 0 open_tab=dms-tab  first_open=agent order=first from=row entries=1 | open-drawn: agent first start=379 stand=816 busy=74 | load 2.40 3.36 
