@@ -30,7 +30,6 @@ export const POOL_INDEX = {
   THREAD: "thread",
   ITEM: "item",
   CHAT: "chat",
-  PINNED: "pinned",
   ATTENTION: "attention",
   WHOLE: "whole",
 } as const;
@@ -77,7 +76,7 @@ const inboxMessageKey = Schema.Struct({
 
 const messageKey = Schema.Struct({
   kind: Schema.Literal(POOL_KIND.MESSAGE),
-  index: Schema.Literals([POOL_INDEX.ITEM, POOL_INDEX.CHAT, POOL_INDEX.THREAD, POOL_INDEX.PINNED]),
+  index: Schema.Literals([POOL_INDEX.ITEM, POOL_INDEX.CHAT, POOL_INDEX.THREAD]),
   value: Schema.NonEmptyString,
 });
 

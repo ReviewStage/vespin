@@ -165,7 +165,7 @@ export interface DrawnRow extends ThreadRootRef {
 
 export type DrawnThread<Row extends DrawnRow> = Row & ThreadMessages;
 
-export interface DrawnRowsQuery {
+interface DrawnRowsQuery {
   readonly toArray: readonly object[];
   readonly preload: () => Promise<void>;
   readonly cleanup: () => Promise<void>;

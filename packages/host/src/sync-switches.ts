@@ -7,7 +7,6 @@ import { INBOX_MESSAGE } from "./inbox-messages.js";
 export const SWITCHED_STORED = {
   TASK_RECORD: { name: "taskRecord", version: 1 },
   MESSAGE: { name: "message", version: 3 },
-  PIN: { name: "pin", version: 1 },
   PAGE: { name: "page", version: 1 },
   COMMENT_THREAD: { name: "commentThread", version: 1 },
   PLAN: { name: "plan", version: 1 },
@@ -28,7 +27,6 @@ const FAMILY_STORED = {
   ],
   [SYNC_FAMILY.MESSAGES.switch]: [
     SWITCHED_STORED.MESSAGE,
-    SWITCHED_STORED.PIN,
     SWITCHED_STORED.MANAGER_THREAD,
     SWITCHED_STORED.MANAGER_PIN,
   ],
