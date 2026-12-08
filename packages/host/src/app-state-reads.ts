@@ -3,7 +3,7 @@ import { agentDefaultOf } from "@repo/features/account-preferences-live";
 import { type AgentTranscriptKey, INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import type { GitHubRepositoriesAnswer } from "@repo/features/github-repositories-wire";
-import type { InboxFields, InboxItemReads } from "@repo/features/inbox-digest";
+import type { InboxFields, InboxItemReads, InboxRow } from "@repo/features/inbox-digest";
 import {
   agentHolder,
   type InboxAgentHolder,
@@ -64,6 +64,8 @@ import {
   withAppStateDelivery,
 } from "./app-state.js";
 import { HELD_STANDING, type HeldStanding, heldRead } from "./held-read.js";
+import type { PlacedInboxRow } from "./inbox-collections.js";
+import { POOL_INDEX, POOL_KIND, type PoolRow } from "./pool-rows.js";
 
 function adoptAppStateDelivery(
   held: AppStateSnapshot,
@@ -526,6 +528,37 @@ export const selectInboxHoldings = memoizedSelect(
       ...(feed.stored === true ? { stored: true } : undefined),
     };
   },
+);
+
+const NO_POOLED: readonly PoolRow[] = [];
+
+function attentionByHolder(pooled: readonly PoolRow[]): ReadonlyMap<string, readonly InboxRow[]> {
+  const byHolder = new Map<string, InboxRow[]>();
+
+  for (const each of pooled) {
+    // SAFETY: the pool lays an inboxThread key's rows from that kind alone (`heldPoolRows`).
+    const { taskId, ...row } = each as PlacedInboxRow;
+    const holder = taskId ?? row.agentId;
+    const rows = byHolder.get(holder) ?? [];
+    rows.push(row);
+    byHolder.set(holder, rows);
+  }
+
+  return byHolder;
+}
+
+export const selectInboxAttention = memoizedSelect(
+  (state: AppState) => [
+    selectInboxReader(state),
+    state[LIVE_READ.INBOX_ITEMS].stored === true,
+    state[LIVE_READ.POOL_ROWS],
+  ],
+  (readerId, stored, pool): ReadonlyMap<string, readonly InboxRow[]> | undefined =>
+    readerId === undefined || !stored
+      ? undefined
+      : attentionByHolder(
+          pool[POOL_KIND.INBOX_THREAD]?.[POOL_INDEX.ATTENTION]?.[readerId]?.rows ?? NO_POOLED,
+        ),
 );
 
 const NO_OLDER: AppInboxItems = { [INBOX_SCOPE_KIND.TASK]: {} };
