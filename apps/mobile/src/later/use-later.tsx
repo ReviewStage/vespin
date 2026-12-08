@@ -1,0 +1,300 @@
+import { signedInAccountId } from "@repo/credentials/snapshot";
+import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
+import { INBOX_ASK_STATUS, type InboxItem } from "@repo/features/inbox-wire";
+import { iosAppRouteOf } from "@repo/features/ios-app-links";
+import { LATER_LIST_WORDS } from "@repo/features/later-list-words";
+import type { LaterLiveRow } from "@repo/features/later-live";
+import { isDue } from "@repo/features/later-model";
+import type { LaterChangeParams } from "@repo/features/later-view";
+import { LATER_SUBJECT, type LaterSubject, type LaterSubjectKind } from "@repo/features/later-wire";
+import { LATER_WORDS, laterRowOn } from "@repo/features/later-words";
+import { LINK_DESTINATION } from "@repo/features/link-grammar";
+import { LIVE_READ } from "@repo/features/live-wire";
+import { VERB } from "@repo/features/words";
+import { ACT_KIND } from "@repo/host/acts";
+import type { AppStateSnapshot } from "@repo/host/app-state";
+import { selectAccount } from "@repo/host/app-state-reads";
+import { type HeldStanding, heldValue } from "@repo/host/held-read";
+import {
+  GLYPH,
+  type LaterKnownSubject,
+  type LongPressGroup,
+  MESSAGE_MARK_LOOK,
+  type MessageReminded,
+  ROW_ACTION_TONE,
+  type RowAction,
+  useMinute,
+} from "@repo/ui-native";
+import { useQuery } from "@tanstack/react-query";
+import { type ReactNode, useCallback, useMemo } from "react";
+import { appStateQuery } from "../host/app-state-query.js";
+import { useHostActs } from "../host/host-provider.js";
+import { useLiveFollow } from "../host/live-follow.js";
+import { useHeld } from "../host/use-held.js";
+import { type RemindMenu, useRemindPick } from "../screens/inbox-remind.js";
+import { useWrite } from "../use-write.js";
+
+const LATER_REFUSED = {
+  PUT: "It wasn't saved for later.",
+  CHANGE: "Later wasn't changed.",
+  REMOVE: "It wasn't removed from Later.",
+} as const;
+
+const KNOWN_KINDS: ReadonlySet<string> = new Set(Object.values(LATER_SUBJECT));
+
+const NO_ROWS: readonly LaterShownRow[] = [];
+
+export type LaterShownRow = LaterLiveRow & { readonly subject: LaterKnownSubject };
+
+type SubjectOf<Kind extends LaterSubjectKind> = Extract<LaterKnownSubject, { kind: Kind }>;
+
+const LATER_OPENS = {
+  [LATER_SUBJECT.MESSAGE]: (subject) => {
+    if (subject.itemId !== null)
+      return iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: subject.itemId });
+
+    if (subject.agentId === null || subject.chatId === null) return undefined;
+
+    return iosAppRouteOf({
+      kind: LINK_DESTINATION.MESSAGE,
+      agentId: subject.agentId,
+      messageId: subject.chatId,
+    });
+  },
+} as const satisfies {
+  readonly [Kind in LaterSubjectKind]: (subject: SubjectOf<Kind>) => string | undefined;
+};
+
+function knownRow(row: LaterLiveRow): row is LaterShownRow {
+  return KNOWN_KINDS.has(row.subject.kind);
+}
+
+function accountLater(accountId: string) {
+  return (state: AppStateSnapshot) => state[LIVE_READ.LATER][accountId];
+}
+
+function reminding(row: LaterShownRow | undefined): row is LaterShownRow & { remindAt: number } {
+  return row !== undefined && row.remindAt !== null && row.completedAt === null;
+}
+
+export function laterThreadSubject(
+  item: InboxItem,
+  rows: readonly LaterShownRow[],
+): LaterSubject | undefined {
+  const held = rows.find(
+    (row) =>
+      row.subject.kind === LATER_SUBJECT.MESSAGE &&
+      row.subject.itemId === item.id &&
+      reminding(row),
+  );
+
+  const thread = item.thread ?? [];
+
+  const message =
+    held?.subject.messageId ??
+    thread.find((each) => each.ask?.status === INBOX_ASK_STATUS.OPEN)?.id ??
+    thread[0]?.id;
+
+  return message === undefined
+    ? undefined
+    : { kind: LATER_SUBJECT.MESSAGE, itemId: item.id, messageId: message };
+}
+
+export function laterOpens(subject: LaterKnownSubject): string | undefined {
+  return LATER_OPENS[subject.kind](subject);
+}
+
+export interface Later {
+  readonly rows: readonly LaterShownRow[];
+  readonly standing: HeldStanding;
+  readonly retry: () => void;
+  readonly remind: (subject: LaterSubject, until: number | null) => void;
+  readonly reminds: (subject: LaterSubject) => boolean;
+  readonly messageGroup: (subject: LaterSubject) => LongPressGroup;
+  readonly marked: (subject: LaterSubject) => MessageReminded | undefined;
+  readonly rowMenu: (row: LaterShownRow) => readonly LongPressGroup[];
+  readonly rowSwipes: (row: LaterShownRow) => {
+    readonly leading: readonly RemindMenu[];
+    readonly trailing: readonly RowAction[];
+  };
+  readonly sheet: ReactNode;
+}
+
+export function useLater(onOpen?: (row: LaterShownRow) => void): Later {
+  const acts = useHostActs();
+  const write = useWrite();
+  const now = useMinute();
+  const account = useQuery({ ...appStateQuery, select: selectAccount }).data;
+  const accountId = account === undefined ? undefined : signedInAccountId(account);
+  const { menuOf, sheet } = useRemindPick();
+
+  useLiveFollow(accountId, () => acts[ACT_KIND.LATER_FOLLOW]());
+
+  const held = useHeld(useCallback(accountLater(accountId ?? ""), [accountId]));
+  const all = heldValue(held);
+  const rows = useMemo(() => all?.filter(knownRow) ?? NO_ROWS, [all]);
+
+  const put = useCallback(
+    (subject: LaterSubject, remindAt: number | null) =>
+      void write(() => acts[ACT_KIND.LATER_PUT]({ subject, remindAt }), {
+        refused: (answer) => ("failure" in answer ? LATER_REFUSED.PUT : undefined),
+        retry: true,
+      }),
+    [acts, write],
+  );
+
+  const change = useCallback(
+    (params: LaterChangeParams) =>
+      void write(() => acts[ACT_KIND.LATER_CHANGE](params), {
+        refused: (answer) => ("failure" in answer ? LATER_REFUSED.CHANGE : undefined),
+        retry: true,
+      }),
+    [acts, write],
+  );
+
+  const remove = useCallback(
+    (id: string) =>
+      void write(() => acts[ACT_KIND.LATER_REMOVE]({ id }), {
+        refused: (answer) => ("failure" in answer ? LATER_REFUSED.REMOVE : undefined),
+        retry: true,
+      }),
+    [acts, write],
+  );
+
+  const remindOn = useCallback(
+    (subject: LaterSubject | undefined, row: LaterShownRow | undefined, until: number | null) => {
+      if (row !== undefined) {
+        change({
+          id: row.id,
+          remindAt: until,
+          ...(until !== null && row.completedAt !== null ? { completed: false } : undefined),
+        });
+      } else if (subject !== undefined && until !== null) put(subject, until);
+    },
+    [change, put],
+  );
+
+  const remindMenu = useCallback(
+    (subject: LaterSubject | undefined, row: LaterShownRow | undefined): RemindMenu => {
+      const sendAt = (until: number | null) => remindOn(subject, row, until);
+
+      const standing = reminding(row) ? row.remindAt : undefined;
+
+      return {
+        ...menuOf(sendAt, { has: standing !== undefined, words: REMIND_WORDS.REMOVE }, standing),
+        label: standing === undefined ? REMIND_WORDS.ABOUT_THIS : REMIND_WORDS.CHANGE,
+      };
+    },
+    [menuOf, remindOn],
+  );
+
+  const removeAct = useCallback(
+    (row: LaterShownRow, tone: RowAction["tone"]): RowAction => ({
+      label: LATER_WORDS.UNSAVE,
+      heard: LATER_WORDS.UNSAVE,
+      symbol: GLYPH.UNSAVE,
+      tone,
+      onPress: () => remove(row.id),
+    }),
+    [remove],
+  );
+
+  const savedAct = useCallback(
+    (subject: LaterSubject, row: LaterShownRow | undefined): RowAction =>
+      row === undefined
+        ? {
+            label: LATER_WORDS.SAVE,
+            heard: LATER_WORDS.SAVE,
+            symbol: GLYPH.SAVED,
+            tone: ROW_ACTION_TONE.NEUTRAL,
+            onPress: () => put(subject, null),
+          }
+        : removeAct(row, ROW_ACTION_TONE.NEUTRAL),
+    [put, removeAct],
+  );
+
+  const completeAct = useCallback(
+    (row: LaterShownRow): RowAction =>
+      row.completedAt === null
+        ? {
+            label: LATER_LIST_WORDS.COMPLETE,
+            heard: LATER_LIST_WORDS.COMPLETE,
+            symbol: GLYPH.COMPLETE,
+            tone: ROW_ACTION_TONE.DONE,
+            onPress: () => change({ id: row.id, completed: true }),
+          }
+        : {
+            label: LATER_LIST_WORDS.UNCOMPLETE,
+            heard: LATER_LIST_WORDS.UNCOMPLETE,
+            symbol: GLYPH.UNCOMPLETE,
+            tone: ROW_ACTION_TONE.NEUTRAL,
+            onPress: () => change({ id: row.id, completed: false }),
+          },
+    [change],
+  );
+
+  return useMemo((): Later => {
+    const on = (subject: LaterSubject) => laterRowOn(rows, subject);
+
+    return {
+      rows,
+      standing: held.standing,
+      retry: () => void acts[ACT_KIND.LATER_RETRY]().catch(() => undefined),
+      remind: (subject, until) => remindOn(subject, on(subject), until),
+      reminds: (subject) => reminding(on(subject)),
+      messageGroup: (subject) => {
+        const row = on(subject);
+
+        return [remindMenu(subject, row), savedAct(subject, row)];
+      },
+      marked: (subject) => {
+        const row = on(subject);
+
+        if (row === undefined || row.completedAt !== null) return undefined;
+
+        if (row.remindAt === null) return { look: MESSAGE_MARK_LOOK.SAVED };
+
+        return isDue(row, now)
+          ? {
+              look: MESSAGE_MARK_LOOK.DUE,
+              at: row.remindAt,
+              onRemove: () => change({ id: row.id, remindAt: null }),
+            }
+          : { look: MESSAGE_MARK_LOOK.UPCOMING, at: row.remindAt };
+      },
+      rowMenu: (row) => [
+        onOpen === undefined
+          ? []
+          : [
+              {
+                label: VERB.OPEN,
+                heard: VERB.OPEN,
+                symbol: GLYPH.OPEN,
+                tone: ROW_ACTION_TONE.NEUTRAL,
+                onPress: () => onOpen(row),
+              },
+            ],
+        [remindMenu(undefined, row), completeAct(row)],
+        [removeAct(row, ROW_ACTION_TONE.DESTRUCTIVE)],
+      ],
+      rowSwipes: (row) => ({
+        leading: [remindMenu(undefined, row)],
+        trailing: [completeAct(row)],
+      }),
+      sheet,
+    };
+  }, [
+    rows,
+    held.standing,
+    acts,
+    remindOn,
+    remindMenu,
+    savedAct,
+    removeAct,
+    completeAct,
+    change,
+    now,
+    onOpen,
+    sheet,
+  ]);
+}

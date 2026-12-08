@@ -1399,7 +1399,7 @@ const AgentConversation = memo(function AgentConversation({
     resolveOf,
   });
 
-  const reminders = useChatReminders({ agentId: id, chatMessages, rows: chatPage?.messages });
+  const reminders = useChatReminders({ agentId: id, chatMessages });
 
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
 

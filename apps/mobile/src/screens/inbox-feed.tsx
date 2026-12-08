@@ -17,9 +17,6 @@ import {
   feedReminderMark,
   feedThreadPlace,
   INBOX_FEED_WORDS,
-  itemMessageReminder,
-  type MessageReminder,
-  threadMessageReminder,
   threadReminderDue,
 } from "@repo/features/inbox-feed-model";
 import {
@@ -41,6 +38,7 @@ import {
 } from "@repo/features/inbox-list-model";
 import { type InboxAsk, openAskOf, recommendedLabels } from "@repo/features/inbox-wire";
 import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
+import { LATER_SUBJECT, type LaterSubject } from "@repo/features/later-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import {
   CHAT_THREAD_LINE,
@@ -91,8 +89,8 @@ import {
   feedCardBody,
   feedFootOf,
   GLYPH,
+  type LongPressGroup,
   type MarkdownWordPicture,
-  type MessageReminded,
   ROW_ACTION_TONE,
   type RowAction,
   THREAD_MEDIA,
@@ -119,6 +117,7 @@ import {
 import type { PhoneFeedEntry } from "../inbox/use-inbox-feed.js";
 import { pendingThreadFile, useThreadAnswer, useThreadDraft } from "../inbox/use-thread-answer.js";
 import { useWriterOpen } from "../inbox/writer-open.js";
+import type { Later } from "../later/use-later.js";
 import { type PictureOf, useMemberFaces, useMemberPictures } from "../member-pictures.js";
 import { NotificationAskCard, useNotificationAsked } from "../notification-ask.js";
 import { useOpenLink } from "../open-link.js";
@@ -137,7 +136,7 @@ import {
   rowMessageParts,
 } from "./inbox-ask.js";
 import { InboxItemBox } from "./inbox-item-box.js";
-import type { RemindMenu, useRemind } from "./inbox-remind.js";
+import type { useRemind } from "./inbox-remind.js";
 import { ChatThreadBox } from "./manager-thread-screens.js";
 
 const MANAGER_THREAD_ROUTE = "/agents/[id]/thread/[root]";
@@ -311,7 +310,8 @@ interface FeedDoors {
   readonly writerOpen: ReturnType<typeof useWriterOpen>;
   readonly inView: (key: string) => (inView: boolean) => void;
   readonly opened: (key: string) => void;
-  readonly remind: Pick<ReturnType<typeof useRemind>, "messageMenu" | "removeDue">;
+  readonly remind: Pick<ReturnType<typeof useRemind>, "removeDue">;
+  readonly later: Pick<Later, "messageGroup" | "marked">;
   readonly newLines: NewLineHolds;
   readonly shownReplies: ShownHolds;
   readonly shownLines: ShownHolds;
@@ -346,11 +346,7 @@ function lettingGo<Action extends { readonly onPress: () => void }>(
       };
 }
 
-function messageMenu(
-  onPress: () => void,
-  remind: RemindMenu | undefined,
-  removeDue: RowAction | undefined,
-): ThreadMessage["menu"] {
+function messageMenu(onPress: () => void, later: LongPressGroup): ThreadMessage["menu"] {
   const markUnread = {
     label: INBOX_READ_MARK.UNREAD,
     symbol: GLYPH.MARK_UNREAD,
@@ -358,36 +354,11 @@ function messageMenu(
     onPress,
   };
 
-  return [
-    [
-      markUnread,
-      ...(removeDue === undefined ? [] : [removeDue]),
-      ...(remind === undefined ? [] : [remind]),
-    ],
-  ];
+  return [[markUnread], later];
 }
 
-interface MessageReminderOn {
-  readonly holds: boolean;
-  readonly reminded: MessageReminded | undefined;
-}
-
-function reminderOn(
-  standing: MessageReminder | undefined,
-  messageId: string,
-  onRemove?: (() => void) | undefined,
-  held?: MessageReminder | undefined,
-): MessageReminderOn {
-  const holds = standing?.messageId === messageId;
-
-  const reminded =
-    holds && standing?.due === true
-      ? { at: standing.at, onRemove }
-      : held?.messageId === messageId
-        ? { at: held.at, onRemove: undefined }
-        : undefined;
-
-  return { holds, reminded };
+function chatSubject(agentId: string, chatId: string): LaterSubject {
+  return { kind: LATER_SUBJECT.MESSAGE, agentId, chatId };
 }
 
 function itemCardMessages(
@@ -397,33 +368,19 @@ function itemCardMessages(
   doors: FeedDoors,
   actions: {
     readonly markUnread: () => void;
-    readonly reminds: boolean;
-    readonly removeDue?: RowAction | undefined;
     readonly links: RowMessageLinks;
     readonly files: RowFiles;
-    readonly dueAt?: number | undefined;
   },
 ): readonly ThreadMessage[] {
-  const { pictureOf, writerOpen, remind } = doors;
-
-  const standing = itemMessageReminder(item, Date.now(), actions.dueAt);
-
-  const held = doors.reminders.held(
-    item.id,
-    true,
-    standing,
-    item.remindAt !== undefined || actions.dueAt !== undefined,
-  );
-
-  const removeOwn = lettingGo(
-    doors.reminders,
-    item.id,
-    remind.removeDue({ itemIds: [item.id] }),
-  )?.onPress;
+  const { pictureOf, writerOpen, later } = doors;
 
   return rowMessageParts(item, thread, actions.links, actions.files).map(
     ({ message, parts }): ThreadMessage => {
-      const on = reminderOn(standing, message.id, removeOwn, held);
+      const subject: LaterSubject = {
+        kind: LATER_SUBJECT.MESSAGE,
+        itemId: item.id,
+        messageId: message.id,
+      };
 
       return {
         id: message.id,
@@ -436,19 +393,8 @@ function itemCardMessages(
           harness: message.writer.agent ? agent.harness : undefined,
           onOpen: writerOpen(item.agentId, message.writer),
         },
-        menu: messageMenu(
-          actions.markUnread,
-          actions.reminds
-            ? remind.messageMenu({
-                item,
-                messageId: message.id,
-                holds: on.holds,
-                removedElsewhere: actions.removeDue !== undefined,
-              })
-            : undefined,
-          actions.removeDue,
-        ),
-        reminded: on.reminded,
+        menu: messageMenu(actions.markUnread, later.messageGroup(subject)),
+        reminded: later.marked(subject),
       };
     },
   );
@@ -584,9 +530,6 @@ function TaskThreadCard({
       withResolveLines(
         itemCardMessages(item, drawnMessages, { name: agentName, harness }, doors, {
           markUnread: () => inboxActs.mark(item, true),
-          reminds: true,
-          dueAt: entry.dueAt,
-          removeDue,
           links: { repository, openLink: onOpenLink },
           files: {
             files,
@@ -604,7 +547,6 @@ function TaskThreadCard({
       noteSaid,
       readerId,
       item,
-      entry.dueAt,
       drawnMessages,
       agentName,
       harness,
@@ -615,7 +557,6 @@ function TaskThreadCard({
       files,
       openThreadOnWeb,
       task?.id,
-      removeDue,
     ],
   );
 
@@ -987,32 +928,14 @@ function ManagerThreadCard({
       )
     : undefined;
 
-  const removeThread = lettingGo(
-    doors.reminders,
-    entry.key,
-    doors.remind.removeDue({ itemIds: [], thread: reminder }),
-  )?.onPress;
-
   const inboxMessages = new Map(
     askThreads.flatMap(({ item, thread: read }) =>
       itemCardMessages(item, read, { name, harness: undefined }, doors, {
         markUnread: () => inboxActs.mark(item, true),
-        reminds: false,
-        removeDue,
         links: askLinks,
         files: askFiles(item.id),
       }).map((message) => [message.id, message] as const),
     ),
-  );
-
-  const now = Date.now();
-  const standing = threadMessageReminder(thread, now);
-
-  const heldMark = doors.reminders.held(
-    entry.key,
-    true,
-    standing,
-    thread.remindAt !== null && thread.remindAt > now,
   );
 
   const askOn = new Map(
@@ -1034,13 +957,7 @@ function ManagerThreadCard({
             chatPictures(pictured.get(line.message.id), refOf, retry),
             messageMenu(
               () => mark(READ_MARK.UNREAD, line.message),
-              doors.remind.messageMenu({
-                thread: reminder,
-                messageId: line.message.id,
-                holds: reminderOn(standing, line.message.id).holds,
-                removedElsewhere: removeDue !== undefined && threadDue,
-              }),
-              removeDue,
+              doors.later.messageGroup(chatSubject(agentId, line.message.id)),
             ),
           )
         : line.kind === CHAT_THREAD_LINE.RESOLVED
@@ -1059,7 +976,7 @@ function ManagerThreadCard({
 
     const reminded =
       line.kind === CHAT_THREAD_LINE.CHAT
-        ? reminderOn(standing, line.message.id, removeThread, heldMark).reminded
+        ? doors.later.marked(chatSubject(agentId, line.message.id))
         : drawn?.reminded;
 
     const answer =
@@ -1397,7 +1314,7 @@ export function InboxFeedList({
   onOpenItem,
   onRefresh,
   empty,
-  messageMenu,
+  later,
   removeDue,
   failure,
   onAtEnd,
@@ -1408,7 +1325,7 @@ export function InboxFeedList({
   readonly onOpenItem: (id: string) => void;
   readonly onRefresh: () => Promise<void>;
   readonly empty: ReactNode | undefined;
-  readonly messageMenu: ReturnType<typeof useRemind>["messageMenu"];
+  readonly later: Pick<Later, "messageGroup" | "marked">;
   readonly removeDue: ReturnType<typeof useRemind>["removeDue"];
   readonly failure: FeedReadFailure | undefined;
   readonly onAtEnd?: ((atEnd: boolean) => void) | undefined;
@@ -1421,7 +1338,7 @@ export function InboxFeedList({
   const drawing = useMemo(() => ({ onOpenLink: openLink }), [openLink]);
   const entries = useMemo(() => sections.flatMap((section) => section.entries), [sections]);
   const { inView, opened } = useFeedViewReads(entries);
-  const remind = useMemo(() => ({ messageMenu, removeDue }), [messageMenu, removeDue]);
+  const remind = useMemo(() => ({ removeDue }), [removeDue]);
   const [newLines, setNewLines] = useState(newLineHolds);
   const [reminders, setReminders] = useState(heldReminders);
   const [shownReplies, setShownReplies] = useState(shownHolds);
@@ -1449,6 +1366,7 @@ export function InboxFeedList({
           inView,
           opened,
           remind,
+          later,
           newLines,
           reminders,
           shownReplies,
@@ -1466,6 +1384,7 @@ export function InboxFeedList({
       inView,
       opened,
       remind,
+      later,
       newLines,
       reminders,
       shownReplies,

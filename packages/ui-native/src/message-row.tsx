@@ -8,7 +8,7 @@ import { InlineHost } from "./inline-host.js";
 import { Avatar, ManagerFace } from "./marks.js";
 import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
-import { type MessageReminded, NativeReminderMark } from "./reminder-mark.js";
+import { type MessageReminded, messageMarkDue, NativeReminderMark } from "./reminder-mark.js";
 import { useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, RADIUS_OFF_GRID, SPACE } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
@@ -33,6 +33,7 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS_OFF_GRID.BLOCK,
   },
   reminder: { paddingStart: MESSAGE_SEAT },
+  marked: { gap: SPACE.S1 },
   seat: { width: MESSAGE_SEAT, alignSelf: "stretch" },
   face: { position: "absolute", top: 0, start: 0 },
   body: { flex: 1, minWidth: 0, gap: SPACE.S1 },
@@ -137,7 +138,7 @@ export function SenderPress({
 function ReminderLine({ reminded }: { readonly reminded: MessageReminded }) {
   return (
     <View style={styles.reminder}>
-      <NativeReminderMark at={reminded.at} onRemove={reminded.onRemove} />
+      <NativeReminderMark at={reminded.at} look={reminded.look} onRemove={reminded.onRemove} />
     </View>
   );
 }
@@ -213,6 +214,11 @@ export function MessageRow({
     <View style={{ paddingTop: opens ? SPACE.S6 : SPACE.S1 }}>
       {reminded === undefined ? (
         seated
+      ) : !messageMarkDue(reminded) ? (
+        <View style={styles.marked}>
+          <ReminderLine reminded={reminded} />
+          {seated}
+        </View>
       ) : (
         <View style={[styles.reminded, { backgroundColor: colors.ATTENTION_TINT }]}>
           <ReminderLine reminded={reminded} />

@@ -13,13 +13,13 @@ env:
 - runFlow:
     file: subflows/scroll-in.yaml
     env:
-      ELEMENT: "On it. The invitations agent has its pull request open.*"
+      ELEMENT: "Left before it ships.*"
       DIRECTION: UP
       PARTIAL: "true"
       CLEAR: "true"
 - waitForAnimationToEnd:
     timeout: 5000
-- longPressOn: "On it. The invitations agent has its pull request open.*"
+- longPressOn: "Left before it ships.*"
 - assertVisible: "Remind me about this"
 - tapOn: "Remind me about this"
 - assertVisible: "Tomorrow, .*"
@@ -31,13 +31,13 @@ env:
 - runFlow:
     file: subflows/scroll-in.yaml
     env:
-      ELEMENT: "On it. The invitations agent has its pull request open.*"
+      ELEMENT: "Left before it ships.*"
       DIRECTION: UP
       PARTIAL: "true"
       CLEAR: "true"
 - waitForAnimationToEnd:
     timeout: 5000
-- longPressOn: "On it. The invitations agent has its pull request open.*"
+- longPressOn: "Left before it ships.*"
 - assertVisible: "Change reminder"
 - tapOn: "Change reminder"
 - assertVisible: "Remove reminder"
@@ -48,13 +48,13 @@ env:
 - runFlow:
     file: subflows/scroll-in.yaml
     env:
-      ELEMENT: "On it. The invitations agent has its pull request open.*"
+      ELEMENT: "Left before it ships.*"
       DIRECTION: UP
       PARTIAL: "true"
       CLEAR: "true"
 - waitForAnimationToEnd:
     timeout: 5000
-- longPressOn: "On it. The invitations agent has its pull request open.*"
+- longPressOn: "Left before it ships.*"
 - assertVisible: "Remind me about this"
 - runFlow:
     file: subflows/dismiss.yaml

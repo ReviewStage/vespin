@@ -15,6 +15,7 @@ import {
   DESCRIPTION_COMMENT_STATUS,
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
+import { laterRowOn } from "@repo/features/later-words";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
@@ -59,6 +60,7 @@ import {
   automationSwitchOf,
   chosenTasksView,
   dueThreadReminders,
+  FIXTURE_LATER,
   FIXTURE_RECORDING_ID,
   fixtureResetPlan,
   type InboxReadMarks,
@@ -73,9 +75,14 @@ import {
   inboxSentRepliesAppState,
   inboxSentReply,
   inboxTasksView,
+  type KeptLater,
   type KeptQueues,
   type KeptViewChoices,
   landedThreadsAppState,
+  laterAppState,
+  laterChangeKept,
+  laterPutKept,
+  laterRemoveKept,
   MEMORY_SAVE_REFUSED,
   machineAskAppState,
   managerChatThreadsAppState,
@@ -113,6 +120,7 @@ import { EXPERIMENT, SETUP_AUDIENCE, setupPlaceStored } from "@repo/settings";
 import { MESSAGE_ROLE } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { Predicate, Struct } from "effect";
+import { randomUUID } from "expo-crypto";
 
 const FIXTURE_WORKSPACE_IDS: readonly string[] = [FIXTURE_IDS.WORKSPACE];
 
@@ -298,6 +306,8 @@ const NO_QUEUES: KeptQueues = new Map();
 const VIEW_CHOICES = new WeakMap<object, KeptViewChoices>();
 
 const NO_VIEW_CHOICES: KeptViewChoices = [];
+
+const LATER = new WeakMap<object, KeptLater>();
 
 const READ_MARKS = new WeakMap<object, KeptReadMarks>();
 
@@ -898,7 +908,10 @@ export function stageFixture(
     READ_MARKS.get(state) ?? NO_READ_MARKS,
   );
 
-  const chosen = viewChoicesAppState(reminded, VIEW_CHOICES.get(state) ?? NO_VIEW_CHOICES);
+  const chosen = laterAppState(
+    viewChoicesAppState(reminded, VIEW_CHOICES.get(state) ?? NO_VIEW_CHOICES),
+    LATER.get(state) ?? FIXTURE_LATER,
+  );
 
   const laid = {
     ...withDescriptionDiagram(
@@ -1250,6 +1263,42 @@ function keepViewChoice(
   return true;
 }
 
+function keptLater(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  kept: KeptLater,
+  id: string,
+): { readonly item: KeptLater[number] } | { readonly id: string } {
+  LATER.set(state, kept);
+  stageFixture(state);
+  const item = kept.find((row) => row.id === id);
+
+  return item === undefined ? { id } : { item };
+}
+
+function keepLater(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  act: PortActCall,
+): ReturnType<typeof keptLater> | undefined {
+  const held = LATER.get(state) ?? FIXTURE_LATER;
+
+  switch (act.kind) {
+    case ACT_KIND.LATER_PUT: {
+      const kept = laterPutKept(held, act.payload, randomUUID(), Date.now());
+
+      return keptLater(state, kept, laterRowOn(kept, act.payload.subject)?.id ?? "");
+    }
+
+    case ACT_KIND.LATER_CHANGE:
+      return keptLater(state, laterChangeKept(held, act.payload, Date.now()), act.payload.id);
+
+    case ACT_KIND.LATER_REMOVE:
+      return keptLater(state, laterRemoveKept(held, act.payload.id), act.payload.id);
+
+    default:
+      return undefined;
+  }
+}
+
 function keepInboxReadMark(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
   act: PortActCall,
@@ -1570,6 +1619,10 @@ export function fixtureActs(
         if (keepReadMark(state, act)) return Promise.resolve(true);
 
         if (keepViewChoice(state, act)) return Promise.resolve({});
+
+        const later = keepLater(state, act);
+
+        if (later !== undefined) return Promise.resolve(later);
 
         const suggested = suggestionSent(state, act);
 

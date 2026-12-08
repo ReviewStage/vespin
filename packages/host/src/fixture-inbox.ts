@@ -118,6 +118,10 @@ import {
   INTEGRATION_PROVIDER_LIST,
   INTEGRATION_STATUS,
 } from "@repo/features/integration-wire";
+import type { LaterLiveRow } from "@repo/features/later-live";
+import type { LaterChangeParams, LaterPutParams } from "@repo/features/later-view";
+import { LATER_SUBJECT, type LaterSubject } from "@repo/features/later-wire";
+import { laterRowOn } from "@repo/features/later-words";
 import { LINK_DESTINATION, linkOf, mentionMarkdownLink } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { MachineAskLine } from "@repo/features/machine-ask-live";
@@ -3918,6 +3922,138 @@ export function viewChoicesAppState(
   if (accountId === undefined || held[accountId]?.rows === kept) return state;
 
   return { ...state, [LIVE_READ.VIEW_CHOICES]: { ...held, [accountId]: { rows: kept } } };
+}
+
+export type KeptLater = readonly LaterLiveRow[];
+
+const LATER_AGENT_NAME = "Build teammate invitations";
+
+const RELEASE_MANAGER_NAME = "Release manager";
+
+function laterChatSubject(chatId: string): LaterLiveRow["subject"] {
+  const message = MANAGER_CHAT.messages.find((each) => each.id === chatId);
+
+  return {
+    kind: LATER_SUBJECT.MESSAGE,
+    messageId: message?.inboxMessageId ?? fixtureId(chatId.length + 9800),
+    agentId: AGENT.MANAGER,
+    chatId,
+    threadRoot: message?.threadRoot ?? null,
+    itemId: null,
+    taskId: null,
+    title: RELEASE_MANAGER_NAME,
+    authorUserId: message?.authorUserId ?? null,
+    authorName: message?.authorName ?? RELEASE_MANAGER_NAME,
+    preview: message?.text ?? "",
+    sentAt: message?.createdAt ?? LANDED,
+  };
+}
+
+function laterItemSubject(itemId: string, messageId: string): LaterLiveRow["subject"] {
+  const held = [...INVITES_ITEMS, ...DIGEST_ITEMS, ...ROUNDING_ITEMS, ...ASKS_MANAGER_ITEMS].find(
+    (each) => each.id === itemId,
+  );
+
+  const message = held?.thread?.find((each) => each.id === messageId);
+  const member = message?.author === INBOX_MESSAGE_AUTHOR.MEMBER ? message.member : undefined;
+
+  return {
+    kind: LATER_SUBJECT.MESSAGE,
+    messageId,
+    agentId: held?.agentId ?? null,
+    chatId: null,
+    threadRoot: null,
+    itemId,
+    taskId: null,
+    title: held?.title ?? null,
+    authorUserId: member?.userId ?? null,
+    authorName: member?.name ?? LATER_AGENT_NAME,
+    preview: message?.text ?? "",
+    sentAt: message?.createdAt ?? LANDED,
+  };
+}
+
+function laterSubjectRow(subject: LaterSubject): LaterLiveRow["subject"] {
+  return "chatId" in subject
+    ? laterChatSubject(subject.chatId)
+    : laterItemSubject(subject.itemId, subject.messageId);
+}
+
+export const FIXTURE_LATER: KeptLater = [
+  {
+    id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c01",
+    subject: laterChatSubject(MANAGER_THREAD_ROOT),
+    savedAt: LANDED - 3 * HOUR,
+    remindAt: LANDED - 20 * MINUTE,
+    completedAt: null,
+  },
+  {
+    id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c02",
+    subject: laterItemSubject(fixtureId(2), fixtureId(102)),
+    savedAt: LANDED - 2 * HOUR,
+    remindAt: LANDED + DAY,
+    completedAt: null,
+  },
+  {
+    id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c03",
+    subject: laterChatSubject("e0f5a612"),
+    savedAt: LANDED - HOUR,
+    remindAt: null,
+    completedAt: null,
+  },
+  {
+    id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c04",
+    subject: laterItemSubject(fixtureId(1), fixtureId(101)),
+    savedAt: LANDED - DAY,
+    remindAt: LANDED - 4 * HOUR,
+    completedAt: LANDED - 3 * HOUR,
+  },
+];
+
+export function laterPutKept(
+  kept: KeptLater,
+  { subject, remindAt }: LaterPutParams,
+  id: string,
+  now: number,
+): KeptLater {
+  const standing = laterRowOn(kept, subject);
+
+  if (standing !== undefined)
+    return kept.map((row) => (row === standing ? { ...row, remindAt, completedAt: null } : row));
+
+  return [
+    { id, subject: laterSubjectRow(subject), savedAt: now, remindAt, completedAt: null },
+    ...kept,
+  ];
+}
+
+export function laterChangeKept(
+  kept: KeptLater,
+  { id, remindAt, completed }: LaterChangeParams,
+  now: number,
+): KeptLater {
+  return kept.map((row) =>
+    row.id !== id
+      ? row
+      : {
+          ...row,
+          ...(remindAt === undefined ? undefined : { remindAt }),
+          ...(completed === undefined ? undefined : { completedAt: completed ? now : null }),
+        },
+  );
+}
+
+export function laterRemoveKept(kept: KeptLater, id: string): KeptLater {
+  return kept.filter((row) => row.id !== id);
+}
+
+export function laterAppState(state: AppStateSnapshot, kept: KeptLater): AppStateSnapshot {
+  const accountId = signedInAccountId(state.account);
+  const held = state[LIVE_READ.LATER];
+
+  if (accountId === undefined || held[accountId]?.rows === kept) return state;
+
+  return { ...state, [LIVE_READ.LATER]: { ...held, [accountId]: { rows: kept } } };
 }
 
 const LANDED_WORDS =

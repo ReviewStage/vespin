@@ -95,6 +95,7 @@ import {
   ActivityRow,
   agentLead,
   BAR_TITLE,
+  type BarAction,
   type BarMenu,
   BUTTON_LOOK,
   CHIP_MARK,
@@ -178,6 +179,8 @@ import {
 import { type ThreadOlder, useThreadOlder } from "../inbox/use-thread-older.js";
 import { useWriterOpen } from "../inbox/writer-open.js";
 import { useKeeping } from "../keeping.js";
+import { useLaterBarAct } from "../later/later-route.js";
+import { type Later, useLater } from "../later/use-later.js";
 import { type PictureOf, useMemberFaces, useMemberPictures } from "../member-pictures.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
 import { useOpenLink } from "../open-link.js";
@@ -188,7 +191,7 @@ import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { TabColumns, useShowSidebarAct } from "../split-columns.js";
 import { SPLIT_TAB, STAYS_PAGE, useHandToSplit, useSplitSelection } from "../split-route.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
-import { StackColumnBar } from "../stack-column-bar.js";
+import { StackColumnBar, stackAct } from "../stack-column-bar.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useOnOwnTab } from "../tab-route.js";
@@ -1081,6 +1084,7 @@ function ThreadColumn({
 type InboxHeld = {
   readonly agent?: string | undefined;
   readonly remind: ReturnType<typeof useRemind>;
+  readonly later: Later;
 };
 
 const THREADS_NOT_READ = readFailedWords("your Manager threads");
@@ -1229,7 +1233,7 @@ function feedView(
       workspaceId={shown.workspaceId}
       onOpenItem={onOpenItem}
       onRefresh={screen.refresh}
-      messageMenu={held.remind.messageMenu}
+      later={held.later}
       removeDue={held.remind.removeDue}
       failure={
         listing && shown.retryThreads !== undefined
@@ -1246,11 +1250,12 @@ function inboxFeedColumn(
   screen: ReturnType<typeof useInboxFeedScreen>,
   held: InboxHeld,
   select: (id: string) => void,
+  later: BarAction,
 ) {
   return {
     chosen: false,
     view: feedView(screen, held, select),
-    bar: { title: INBOX_TITLE },
+    bar: { title: INBOX_TITLE, action: later },
   };
 }
 
@@ -1281,6 +1286,7 @@ const InboxFeedBar = memo(function InboxFeedBar() {
   const colors = useColors();
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
+  const later = useLaterBarAct();
 
   const options = useMemo(
     () => ({
@@ -1295,7 +1301,10 @@ const InboxFeedBar = memo(function InboxFeedBar() {
     <>
       <Stack.Screen options={options} />
       <SettingsBarButton switcher={switcher} />
-      <Stack.Toolbar placement="right">{railSwitcher}</Stack.Toolbar>
+      <Stack.Toolbar placement="right">
+        {stackAct(later, colors.TEXT)}
+        {railSwitcher}
+      </Stack.Toolbar>
     </>
   );
 });
@@ -1317,10 +1326,11 @@ function InboxFeedPage({ held }: { readonly held: InboxHeld }) {
   const open = useFeedPush(screen);
   const showSidebar = useShowSidebarAct();
   const lead = showSidebar === undefined ? [] : [showSidebar];
+  const later = useLaterBarAct();
 
   return (
     <>
-      <StackColumnBar bar={{ title: INBOX_TITLE, lead }} />
+      <StackColumnBar bar={{ title: INBOX_TITLE, lead, action: later }} />
       <Screen>{feedView(screen, held, open)}</Screen>
     </>
   );
@@ -1340,7 +1350,8 @@ function InboxFeedSplitScreen({
 
   useSurfaceOpen(selected === undefined ? undefined : PRODUCT_SURFACE.THREAD, selected);
 
-  const list = inboxFeedColumn(screen, held, select);
+  const later = useLaterBarAct();
+  const list = inboxFeedColumn(screen, held, select, later);
 
   const detail =
     selected === undefined ? (
@@ -1400,6 +1411,7 @@ function InboxOwnRoot() {
     <>
       <InboxLayouts held={held} />
       {held.remind.sheet}
+      {held.later.sheet}
     </>
   );
 }
@@ -1420,8 +1432,9 @@ function InboxLayouts({ held }: { readonly held: InboxHeld }) {
 
 function useInboxHeld(agent?: string): InboxHeld {
   const remind = useRemind();
+  const later = useLater();
 
-  return { agent, remind };
+  return { agent, remind, later };
 }
 
 function AgentFeedStack({
@@ -1489,6 +1502,7 @@ export function AgentInboxList({
     <>
       <AgentFeedStack held={held} agentId={id} views={views} />
       {held.remind.sheet}
+      {held.later.sheet}
     </>
   );
 }
@@ -1508,6 +1522,7 @@ export function InboxHeldProvider({ children }: { readonly children: ReactNode }
     <InboxHeldContext value={held}>
       {children}
       {held.remind.sheet}
+      {held.later.sheet}
     </InboxHeldContext>
   );
 }
