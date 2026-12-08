@@ -29,6 +29,7 @@ import {
   agentRepositoryRead,
   cloneAgentRepository,
   finishCheckoutWith,
+  openWorkingFolder,
 } from "./checkout.js";
 
 const RELAY = { owner: "Acme", name: "Relay", defaultBranch: "trunk" } as const;
@@ -208,3 +209,15 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
       }),
   );
 });
+
+it.effect("a refused working folder says what the machine answered", () =>
+  Effect.gen(function* () {
+    const denied = "mkdir: cannot create directory '/workspace/repository': Permission denied";
+
+    const machine = { run: () => Promise.resolve({ exitCode: 1, stdout: "", stderr: denied }) };
+
+    const refused = yield* Effect.flip(openWorkingFolder(machine));
+
+    assert.ok(refused.reason.includes(denied));
+  }),
+);
