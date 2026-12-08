@@ -104,30 +104,78 @@ export function heldThreadRootOf(
   return messages?.find((message) => message.thread?.asked.includes(messageId) === true)?.id;
 }
 
+export interface DrawnRead {
+  readonly keys: ReadonlySet<string>;
+  readonly newest: number | undefined;
+}
+
+interface KeptSend<Sending> {
+  readonly message: Sending;
+  readonly seq: number | undefined;
+}
+
+export type KeptSends<Sending> = ReadonlyMap<string, KeptSend<Sending>>;
+
 export interface SendingKept<Sending> {
-  readonly kept: ReadonlyMap<string, Sending>;
+  readonly kept: KeptSends<Sending>;
   readonly sending: readonly Sending[];
 }
 
+export function drawnOf(
+  messages: readonly { readonly clientKey: string; readonly seq: number }[],
+): DrawnRead {
+  return {
+    keys: new Set(messages.map((message) => message.clientKey)),
+    newest: messages.reduce<number | undefined>(
+      (newest, message) => (newest === undefined ? message.seq : Math.max(newest, message.seq)),
+      undefined,
+    ),
+  };
+}
+
+export function threadDrawn(thread: ManagerThreadView): DrawnRead {
+  return drawnOf([thread.root, ...thread.askedEarlier, ...thread.replies]);
+}
+
+function drawnPast(drawn: DrawnRead, seq: number | undefined): boolean {
+  return seq !== undefined && drawn.newest !== undefined && drawn.newest > seq;
+}
+
 export function sendingUntilDrawn<
-  Sending extends { readonly clientKey: string; readonly refused?: unknown },
+  Sending extends {
+    readonly clientKey: string;
+    readonly sentAt: number;
+    readonly refused?: unknown;
+  },
 >(
-  kept: ReadonlyMap<string, Sending>,
+  kept: KeptSends<Sending>,
   sending: readonly Sending[],
-  drawn: ReadonlySet<string>,
+  drawn: DrawnRead,
+  stored: ReadonlyMap<string, number>,
 ): SendingKept<Sending> {
   const standing = new Set(sending.map((message) => message.clientKey));
-  const next = new Map<string, Sending>();
+  const next = new Map<string, KeptSend<Sending>>();
+  const landing: Sending[] = [];
 
-  for (const [clientKey, message] of kept) {
-    if (!standing.has(clientKey) && !drawn.has(clientKey)) next.set(clientKey, message);
+  for (const [clientKey, each] of kept) {
+    if (standing.has(clientKey) || drawn.keys.has(clientKey)) continue;
+    const seq = each.seq ?? stored.get(clientKey);
+
+    if (drawnPast(drawn, seq)) continue;
+    next.set(clientKey, { message: each.message, seq });
+    landing.push(each.message);
   }
-
-  const landing = [...next.values()];
 
   for (const message of sending) {
-    if (message.refused === undefined) next.set(message.clientKey, message);
+    if (message.refused !== undefined) continue;
+    next.set(message.clientKey, { message, seq: stored.get(message.clientKey) });
   }
 
-  return { kept: next, sending: landing.length === 0 ? sending : [...landing, ...sending] };
+  return {
+    kept: next,
+    sending:
+      landing.length === 0
+        ? sending
+        : [...landing, ...sending].toSorted((a, b) => a.sentAt - b.sentAt),
+  };
 }

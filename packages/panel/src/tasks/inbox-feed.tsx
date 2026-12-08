@@ -79,6 +79,7 @@ import {
   type SettledSaid,
 } from "@repo/features/manager-chat-ask";
 import { isChatPinned, MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import { threadDrawn } from "@repo/features/manager-chat-thread-read";
 import {
   CHAT_PINS_TAB_WORDS,
   type ChatRunMark,
@@ -89,7 +90,6 @@ import {
   MANAGER_THREAD_REPLIES_SHOWN,
   type ManagerThreadMessage,
   type ManagerThreadView,
-  threadClientKeys,
   withChatReplies,
 } from "@repo/features/manager-threads-live";
 import {
@@ -1941,7 +1941,7 @@ function ManagerThreadCard({
   );
 
   const replyAt = new Map(thread.replies.map((reply, at) => [reply.id, at] as const));
-  const landed = useMemo(() => threadClientKeys(read), [read]);
+  const landed = useMemo(() => threadDrawn(read), [read]);
   const cardLines = managerCardLines(thread, asks);
 
   const continuing = continuingKeys(
