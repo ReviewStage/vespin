@@ -198,7 +198,7 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
 
   const drafts: DraftStore = {
     kept: (draft) => opened?.drafts?.kept(draft.id, JSON.stringify(draft)) ?? Effect.succeed(true),
-    settled: (taskId) => opened?.drafts?.settled(taskId) ?? Effect.void,
+    settled: (taskId) => opened?.drafts?.settled(taskId) ?? Effect.succeed(true),
     restored: Effect.suspend(() => {
       const stored = opened?.drafts;
 

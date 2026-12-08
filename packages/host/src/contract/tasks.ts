@@ -141,7 +141,7 @@ export const TASKS_ACTS = declaredActs({
     unanswered: undefined,
   }),
   TASKS_DESCRIPTION_DRAFT_SETTLE: hostAct({
-    input: taskIdParamsSchema,
+    input: EffectSchema.Struct({ taskId: exactId, draft: EffectSchema.String }),
     output: EffectSchema.Void,
     refusal: "Could not set aside that description draft on this system.",
     panelOnly: true,

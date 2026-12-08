@@ -284,7 +284,8 @@ export function useDescriptionEditing(
     pressMutation(ACT_KIND.TASKS_DESCRIPTION_DRAFT_SETTLE),
   );
 
-  const takenUp = useRef<typeof deviceDraft>(undefined);
+  const takesUp = useRef(true);
+  const settlesOnSave = useRef<string | undefined>(undefined);
   const stamp = useRef(0);
   const opening = useRef(0);
   const flight = useRef<Promise<TasksEditAnswer> | undefined>(undefined);
@@ -314,7 +315,12 @@ export function useDescriptionEditing(
       (answered) => {
         landed((now) => editorAnswered(now, answered));
 
-        if ("saved" in answered && opening.current === sentFrom) setSaves((count) => count + 1);
+        if (!("saved" in answered) || opening.current !== sentFrom) return;
+        setSaves((count) => count + 1);
+        const kept = settlesOnSave.current;
+        settlesOnSave.current = undefined;
+
+        if (kept !== undefined) settleDraft({ taskId, draft: kept });
       },
       (refused: Error) => landed((now) => editorRefused(now, refused.message)),
     );
@@ -377,10 +383,12 @@ export function useDescriptionEditing(
     if (pausedAt === stamp.current) send();
   });
 
-  const settleTakenUp = () => {
-    if (takenUp.current === undefined || takenUp.current !== deviceDraft) return;
-    settleDraft({ taskId });
-  };
+  const shownDraft = () =>
+    deviceDraft !== undefined &&
+    latest.current?.state.kind === DOCUMENT_EDITOR_STATE.CONFLICT &&
+    latest.current.draft === deviceDraft.draft
+      ? deviceDraft.draft
+      : undefined;
 
   useEffect(() => {
     if (editor === undefined || !editor.closing) return;
@@ -401,7 +409,8 @@ export function useDescriptionEditing(
     setCursor(undefined);
     setClosedWith(undefined);
     setStep(undefined);
-    takenUp.current = undefined;
+    takesUp.current = kept === undefined;
+    settlesOnSave.current = undefined;
 
     return () => {
       heldWords.current?.();
@@ -435,13 +444,19 @@ export function useDescriptionEditing(
   }, [taskId]);
 
   useEffect(() => {
-    if (deviceDraft === undefined || takenUp.current === deviceDraft) return;
+    if (deviceDraft === undefined || !takesUp.current) return;
 
     if (text === undefined || latest.current !== undefined) return;
-    takenUp.current = deviceDraft;
+    takesUp.current = false;
     opening.current += 1;
     wroteAs.current = signedInNow();
-    latest.current = editorKeptAside(deviceDraft);
+    latest.current = editorKeptAside({
+      draft: deviceDraft.draft,
+      base: deviceDraft.base,
+      ...(deviceDraft.anchors !== undefined && { anchors: deviceDraft.anchors }),
+      current: text,
+      ...(deviceDraft.by !== undefined && text === deviceDraft.current && { by: deviceDraft.by }),
+    });
     setEditor(latest.current);
   });
 
@@ -449,6 +464,7 @@ export function useDescriptionEditing(
     if (text === undefined) return;
 
     if (editor !== undefined && !editorCloses(editorCloseAsked(editor))) return;
+    takesUp.current = false;
     opening.current += 1;
     wroteAs.current = signedInNow();
     setEditor(editorOpened(text));
@@ -494,11 +510,13 @@ export function useDescriptionEditing(
       setEditor(latest.current);
     },
     keepMine: () => {
-      settleTakenUp();
+      settlesOnSave.current = shownDraft();
       changed(editorKeptMine);
     },
     takeTheirs: () => {
-      settleTakenUp();
+      const shown = shownDraft();
+
+      if (shown !== undefined) settleDraft({ taskId, draft: shown });
       setEditor((now) => (now === undefined ? now : editorTookTheirs(now)));
     },
     conflict:

@@ -33,21 +33,20 @@ const isDraft = Schema.is(descriptionDraftSchema);
 
 export interface DescriptionDrafts {
   readonly kept: (draft: DescriptionDraft) => Effect.Effect<boolean>;
-  readonly landed: (taskId: string, body: string) => Effect.Effect<void>;
-  readonly settled: (taskId: string) => Effect.Effect<void>;
+  readonly settled: (taskId: string, words: string) => Effect.Effect<void>;
   readonly opened: Effect.Effect<void>;
   readonly forgotten: Effect.Effect<void>;
 }
 
 export interface DraftStore {
   readonly kept: (draft: DescriptionDraft) => Effect.Effect<boolean>;
-  readonly settled: (taskId: string) => Effect.Effect<void>;
+  readonly settled: (taskId: string) => Effect.Effect<boolean>;
   readonly restored: Effect.Effect<readonly unknown[]>;
 }
 
 const HELD_IN_MEMORY: DraftStore = {
   kept: () => Effect.succeed(true),
-  settled: () => Effect.void,
+  settled: () => Effect.succeed(true),
   restored: Effect.succeed([]),
 };
 
@@ -92,14 +91,6 @@ export function descriptionDrafts(
         laid = [...ids];
       });
 
-    const settledNow = (taskId: string) =>
-      Effect.gen(function* () {
-        yield* store.settled(taskId);
-        const rows = yield* standing;
-        yield* rows.answer([], { gone: [taskId] });
-        laid = laid.filter((id) => id !== taskId);
-      });
-
     return {
       kept: (draft) =>
         turns.withPermits(1)(
@@ -115,15 +106,19 @@ export function descriptionDrafts(
             return true;
           }),
         ),
-      landed: (taskId, body) =>
+      settled: (taskId, words) =>
         turns.withPermits(1)(
-          Effect.suspend(() => {
+          Effect.gen(function* () {
             const draft = pool.row(DESCRIPTION_DRAFT, taskId);
 
-            return isDraft(draft) && draft.draft === body ? settledNow(taskId) : Effect.void;
+            if (!isDraft(draft) || draft.draft !== words) return;
+
+            if (!(yield* store.settled(taskId))) return;
+            const rows = yield* standing;
+            yield* rows.answer([], { gone: [taskId] });
+            laid = laid.filter((id) => id !== taskId);
           }),
         ),
-      settled: (taskId) => turns.withPermits(1)(settledNow(taskId)),
       opened: turns.withPermits(1)(
         Effect.flatMap(store.restored, (stored) =>
           laidAs(
