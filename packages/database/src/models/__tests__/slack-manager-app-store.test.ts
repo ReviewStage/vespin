@@ -21,6 +21,7 @@ import {
   type SlackManagerApp,
   slackManagerAppByAppId,
   slackManagerAppOfAgent,
+  uninstallSlackManagerApp,
 } from "../slack-manager-app-store.js";
 
 const CLIENT_SECRET = "client-secret-fixture";
@@ -121,6 +122,13 @@ it.layer(getTestDB())("a Manager's own Slack app", (it) => {
         for (const secret of [CLIENT_SECRET, SIGNING_SECRET, BOT_TOKEN]) {
           assert.equal(atRest.includes(secret), false);
         }
+
+        assert.equal(yield* uninstallSlackManagerApp(agentId, "A0002"), false);
+        assert.equal(yield* uninstallSlackManagerApp(agentId, "A0001"), true);
+        assert.deepEqual(
+          plainOf(yield* slackManagerAppOfAgent(ring, organizationId, agentId)),
+          Option.some(created),
+        );
 
         yield* db.delete(agentTable).where(eq(agentTable.id, agentId));
         assert.equal(Option.isNone(yield* slackManagerAppByAppId(ring, "A0001")), true);

@@ -191,6 +191,47 @@ const findByAppId = SqlSchema.findOneOption({
     ),
 });
 
+const findByAgentId = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: SlackManagerAppRowSchema,
+  execute: (agentId) =>
+    Database.use((db) =>
+      db.select(ROW_COLUMNS).from(slackManagerApp).where(eq(slackManagerApp.agentId, agentId)),
+    ),
+});
+
+const findAppId = SqlSchema.findAll({
+  Request: Schema.String,
+  Result: Schema.Struct({ appId: Schema.String }),
+  execute: (appId) =>
+    Database.use((db) =>
+      db
+        .select({ appId: slackManagerApp.appId })
+        .from(slackManagerApp)
+        .where(eq(slackManagerApp.appId, appId)),
+    ),
+});
+
+const writeUninstall = SqlSchema.findAll({
+  Request: Schema.Struct({ agentId: Schema.String, appId: Schema.String, now: Schema.Date }),
+  Result: Schema.Struct({ agentId: Schema.String }),
+  execute: (row) =>
+    Database.use((db) =>
+      db
+        .update(slackManagerApp)
+        .set({
+          sealedBotToken: null,
+          botUserId: null,
+          botId: null,
+          botScopes: null,
+          state: SLACK_MANAGER_APP_STATE.CREATED,
+          updatedAt: row.now,
+        })
+        .where(and(eq(slackManagerApp.agentId, row.agentId), eq(slackManagerApp.appId, row.appId)))
+        .returning({ agentId: slackManagerApp.agentId }),
+    ),
+});
+
 function botOf(
   ring: KeyRing,
   owner: SlackManagerAppOwner,
@@ -336,4 +377,24 @@ export function slackManagerAppByAppId(
   appId: string,
 ): TaskStoreEffect<Option.Option<SlackManagerApp>> {
   return Effect.flatMap(findByAppId(appId), (found) => openRow(ring, found));
+}
+
+export function slackManagerAppByAgentId(
+  ring: KeyRing,
+  agentId: string,
+): TaskStoreEffect<Option.Option<SlackManagerApp>> {
+  return Effect.flatMap(findByAgentId(agentId), (found) => openRow(ring, found));
+}
+
+export function isSlackManagerAppId(appId: string): TaskStoreEffect<boolean> {
+  return Effect.map(findAppId(appId), (found) => found.length > 0);
+}
+
+export function uninstallSlackManagerApp(agentId: string, appId: string): TaskStoreEffect<boolean> {
+  return Effect.gen(function* () {
+    const now = yield* DateTime.nowAsDate;
+    const written = yield* writeUninstall({ agentId, appId, now });
+
+    return written.length > 0;
+  });
 }

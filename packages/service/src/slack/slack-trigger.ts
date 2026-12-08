@@ -3,6 +3,7 @@ import {
   slackTeamWorkspaces,
   workspaceSlackInstallation,
 } from "@repo/database/models/slack-installation-store";
+import { isSlackManagerAppId } from "@repo/database/models/slack-manager-app-store";
 import {
   INTEGRATION_TRIGGER_FILTER,
   SLACK_TRIGGER_EVENT,
@@ -54,6 +55,7 @@ interface SlackPost {
   readonly ts: string;
   readonly user: string | undefined;
   readonly appName: string | undefined;
+  readonly appId: string | undefined;
   readonly text: string;
 }
 
@@ -86,6 +88,7 @@ function postOf(callback: SlackPostCallback): SlackPost | undefined {
     ts: event.ts,
     user: app ? undefined : event.user,
     appName: app ? event.username : undefined,
+    appId: app ? event.app_id : undefined,
     text: event.text ?? "",
   };
 }
@@ -180,6 +183,8 @@ const firePost = Effect.fnUntraced(function* (post: SlackPost) {
   const slack = yield* SlackBot;
 
   if (!slack.configured) return;
+
+  if (post.appId !== undefined && (yield* isSlackManagerAppId(post.appId))) return;
   const firedAt = yield* Clock.currentTimeMillis;
 
   const fired = yield* Effect.forEach(yield* slackTeamWorkspaces(post.teamId), (organizationId) =>
