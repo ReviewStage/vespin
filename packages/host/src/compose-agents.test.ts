@@ -3076,3 +3076,35 @@ it.effect(
       assert.deepEqual(yield* keptTurns, []);
     }),
 );
+
+it.effect("a kept turn the store cannot write leaves the transcript drawing as it moves", () =>
+  Effect.gen(function* () {
+    const pool = yield* entityPool();
+    const stand = pool.stand;
+    vi.spyOn(pool, "stand").mockImplementation((kind, read) =>
+      Effect.map(stand(kind, read), (rows) =>
+        kind === TURN ? { ...rows, answer: () => Effect.die(new Error("disk full")) } : rows,
+      ),
+    );
+    const turns = yield* turnsPool(pool);
+    const followed = yield* subject({ pool, turns });
+    followed.sealTranscript(LIVE_ANSWERED);
+    followed.pageNow(pageNow("1:0", { holds: true, text: "One." }));
+    yield* followed.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+    yield* settled;
+    transcriptRows(followed.live, 1);
+    yield* settled;
+    followed.pageNow(pageNow("2:0", { holds: true, text: "Two." }));
+    transcriptRows(followed.live, 2, 2);
+    yield* settled;
+    yield* TestClock.adjust("3 seconds");
+    yield* settled;
+    assert.deepEqual(
+      followed
+        .held()
+        .at(-1)
+        ?.messages.map((message) => message.id),
+      ["m-1", "m-1:0", "m-2:0"],
+    );
+  }),
+);

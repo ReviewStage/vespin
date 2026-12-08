@@ -48,7 +48,7 @@ const decodeMarks = Schema.decodeUnknownOption(turnMarksSchema);
 
 const KEPT_TURNS = { name: "turns", kind: SWITCHED_STORED.TURN.name } as const;
 
-export interface TurnsWindow {
+interface TurnsWindow {
   readonly messages: readonly AgentTranscriptMessage[];
   readonly answered: number;
 }
@@ -169,33 +169,35 @@ export function turnsPool(pool: EntityPool): Effect.Effect<TurnsPool, never, Sco
       return was === undefined ? Effect.void : Scope.close(was.holding, Exit.void);
     });
 
-    const standing = Effect.gen(function* () {
-      const collection = yield* pool.collection(TURN);
+    const standing = Effect.uninterruptible(
+      Effect.gen(function* () {
+        const collection = yield* pool.collection(TURN);
 
-      if (stood?.collection === collection) return stood;
-      yield* letGo;
-      const holding = yield* Scope.fork(scope);
+        if (stood?.collection === collection) return stood;
+        yield* letGo;
+        const holding = yield* Scope.fork(scope);
 
-      const rows = yield* Scope.provide(holding)(
-        pool.stand(TURN, {
-          redraw: () => Effect.void,
-          confirmation: () => undefined,
-          kept: KEPT_TURNS,
-          owns: true,
-        }),
-      );
+        const rows = yield* Scope.provide(holding)(
+          pool.stand(TURN, {
+            redraw: () => Effect.void,
+            confirmation: () => undefined,
+            kept: KEPT_TURNS,
+            owns: true,
+          }),
+        );
 
-      const marks = decodeMarks(rows.stored);
-      stood = { collection, rows, holding, marks: Option.getOrElse(marks, () => NO_MARKS) };
+        const marks = decodeMarks(rows.stored);
+        stood = { collection, rows, holding, marks: Option.getOrElse(marks, () => NO_MARKS) };
 
-      if (Option.isNone(marks)) {
-        const gone = (yield* heldOf(collection, undefined)).map((turn) => turn.id);
+        if (Option.isNone(marks)) {
+          const gone = (yield* heldOf(collection, undefined)).map((turn) => turn.id);
 
-        if (gone.length > 0) yield* rows.answer([], { gone, cursor: NO_MARKS });
-      }
+          if (gone.length > 0) yield* rows.answer([], { gone, cursor: NO_MARKS });
+        }
 
-      return stood;
-    });
+        return stood;
+      }),
+    );
 
     const landed: TurnsPool["landed"] = (key, window) =>
       guarded(
