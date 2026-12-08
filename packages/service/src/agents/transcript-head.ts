@@ -86,6 +86,7 @@ export const workerTranscriptHead = /* @__PURE__ */ Effect.fnUntraced(function* 
   callId: string,
 ) {
   const conversationId = childConversationId(target.conversationId, callId);
+
   const read = yield* hostedStoreOrUnavailable(
     delegationNow(target, conversationId, agentStartOf(agent)),
   );

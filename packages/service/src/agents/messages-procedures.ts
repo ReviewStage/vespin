@@ -725,6 +725,7 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
       const callId = yield* callNamed(input.call);
       const { agent, target } = yield* reachedAgent(context.userId, input.id);
       const conversationId = childConversationId(agent.conversationId, callId);
+
       const read = yield* hostedStoreOrUnavailable(
         delegationNow(target, conversationId, agentStartOf(agent)),
       );

@@ -71,7 +71,7 @@ export function startedBlank(agent: Agent | Pick<AgentLine, "brief">): boolean {
   return brief === AGENT_BRIEF.BLANK;
 }
 
-export function agentStartOf(agent: Agent): { readonly createdAt: Date; readonly blank: boolean } {
+export function agentStartOf(agent: Agent) {
   return { createdAt: agent.createdAt, blank: startedBlank(agent) };
 }
 
