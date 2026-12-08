@@ -4,12 +4,14 @@ import { MANAGER_THREAD_ROWS_READ } from "@repo/features/messages-live";
 import {
   type EntityPool,
   type HeldRows,
+  ROW_GONE,
   type RowCollection,
   type RowKind,
   rowOf,
+  type StandingRows,
 } from "@repo/sync";
 import { createLiveQueryCollection, eq } from "@tanstack/db";
-import { Cause, Deferred, Effect, Exit, Option, Schema, Scope, Semaphore } from "effect";
+import { Cause, Deferred, Effect, Exit, Option, Queue, Schema, Scope, Semaphore } from "effect";
 import {
   firstRead,
   followTakingRows,
@@ -24,7 +26,10 @@ import {
   type LaidMessages,
   MESSAGE,
   type PooledMessage,
+  type ThreadMessagesQuery,
+  threadMessagesLoaded,
   threadMessagesOf,
+  threadMessagesQuery,
 } from "./messages-pool.js";
 import { OLDER_PAGE, type OlderPage } from "./pool-rows.js";
 import { SWITCHED_STORED } from "./sync-switches.js";
@@ -236,11 +241,66 @@ function guarded<A>(kept: Effect.Effect<A>, failed: A): Effect.Effect<A> {
   );
 }
 
-function joined(
+interface LastDrawn {
+  readonly threads: readonly unknown[];
+  readonly pending: readonly unknown[];
+}
+
+function sameItems(one: readonly unknown[], other: readonly unknown[]): boolean {
+  return one.length === other.length && one.every((item, at) => item === other[at]);
+}
+
+function pendingAmong(
   pool: EntityPool,
+  roots: ReadonlySet<string>,
+  drawnIds: ReadonlySet<string>,
+): readonly unknown[] {
+  const pending = pool.standing(MESSAGE)?.pending;
+
+  if (pending === undefined) return [];
+
+  return [...pending].flatMap(([id, row]) => {
+    const among =
+      row === ROW_GONE ? drawnIds.has(id) : roots.has(row.threadRoot ?? row.chatId ?? row.id);
+
+    return among ? [id, row] : [];
+  });
+}
+
+function drawnIdsOf(threads: readonly DrawnManagerThread[]): ReadonlySet<string> {
+  return new Set(
+    threads.flatMap((thread) => [thread.root.id, ...thread.replies.map((reply) => reply.id)]),
+  );
+}
+
+interface Queried {
+  readonly collection: RowCollection<PooledMessage, string>;
+  readonly roots: ReadonlySet<string>;
+  readonly query: ThreadMessagesQuery;
+  readonly stop: () => void;
+}
+
+function sameRoots(one: ReadonlySet<string>, other: ReadonlySet<string>): boolean {
+  return one.size === other.size && [...one].every((root) => other.has(root));
+}
+
+function released(queried: Queried | undefined): undefined {
+  queried?.stop();
+  void queried?.query.cleanup();
+
+  return undefined;
+}
+
+function heldMessages(queried: Queried): readonly PooledMessage[] {
+  return queried.query.toArray.map((row) => rowOf<PooledMessage, object>(row));
+}
+
+function joined(
   threads: readonly PooledManagerThread[],
+  held: readonly PooledMessage[],
+  pending: StandingRows<PooledMessage>["pending"] | undefined,
 ): readonly DrawnManagerThread[] {
-  const messages = threadMessagesOf(pool.standing(MESSAGE), threads);
+  const messages = threadMessagesOf(held, pending, threads);
 
   return threads.flatMap((thread) => {
     const laid = messages.get(thread.rootMessageId);
@@ -249,36 +309,70 @@ function joined(
   });
 }
 
-function messagesWatched(
+interface Wanted {
+  readonly collection: RowCollection<PooledMessage, string>;
+  readonly threads: readonly PooledManagerThread[];
+  readonly roots: ReadonlySet<string>;
+}
+
+function messagesFollowed(
   pool: EntityPool,
-  heard: (message: PooledMessage) => boolean,
   moved: () => void,
-): Effect.Effect<() => void, never, Scope.Scope> {
+): Effect.Effect<
+  (threads: readonly PooledManagerThread[]) => readonly PooledMessage[] | undefined,
+  never,
+  Scope.Scope
+> {
   return Effect.gen(function* () {
-    let watched: { readonly collection: unknown; readonly stop: () => void } | undefined;
+    let current: Queried | undefined;
+    let wanted: Wanted | undefined;
+    const asks = yield* Queue.sliding<void>(1);
 
-    yield* Effect.addFinalizer(() => Effect.sync(() => watched?.stop()));
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        current = released(current);
+      }),
+    );
 
-    return () => {
+    const answers = (asked: Wanted): boolean =>
+      current?.collection === asked.collection && sameRoots(current.roots, asked.roots);
+
+    const requeried = () => {
+      const asked = wanted;
+      wanted = undefined;
+
+      if (asked === undefined || answers(asked)) return;
+      released(current);
+      const query = threadMessagesQuery(asked.collection, asked.threads);
+      const subscription = query.subscribeChanges(moved, { includeInitialState: false });
+
+      current = { ...asked, query, stop: () => subscription.unsubscribe() };
+      void query.preload().then(moved);
+    };
+
+    yield* Effect.forkScoped(
+      Effect.forever(
+        Effect.andThen(Queue.take(asks), Effect.andThen(Effect.yieldNow, Effect.sync(requeried))),
+      ),
+    );
+
+    return (threads) => {
       const collection = pool.standing(MESSAGE)?.collection;
 
-      if (collection === watched?.collection) return;
-      watched?.stop();
+      if (collection === undefined) return undefined;
+      const asked = { collection, threads, roots: new Set(threads.map((thread) => thread.rootId)) };
 
-      if (collection === undefined) {
-        watched = undefined;
+      if (answers(asked) && current?.query.isReady() === true) return heldMessages(current);
+      const loaded = threadMessagesLoaded(collection, threads);
 
-        return;
+      if (!answers(asked)) {
+        wanted = asked;
+
+        if (loaded === undefined) requeried();
+        else Queue.offerUnsafe(asks, undefined);
       }
 
-      const subscription = collection.subscribeChanges(
-        (changes) => {
-          if (changes.some((change) => heard(rowOf<PooledMessage, object>(change.value)))) moved();
-        },
-        { includeInitialState: false },
-      );
-
-      watched = { collection, stop: () => subscription.unsubscribe() };
+      return loaded;
     };
   });
 }
@@ -291,13 +385,16 @@ function drawnOf(
 ): Effect.Effect<void, never, Scope.Scope> {
   return Effect.gen(function* () {
     const { collection } = held;
-    let roots: ReadonlySet<string> = new Set();
 
-    const watch = yield* messagesWatched(
-      pool,
-      (message) => roots.has(message.threadRoot ?? message.chatId ?? message.id),
-      () => lay(),
-    );
+    let roots: ReadonlySet<string> = new Set();
+    let drawnIds: ReadonlySet<string> = new Set();
+    let last: LastDrawn = { threads: [], pending: [] };
+    let messagesMoved = true;
+
+    const messagesOf = yield* messagesFollowed(pool, () => {
+      messagesMoved = true;
+      lay();
+    });
 
     const query = yield* Effect.acquireRelease(
       Effect.sync(() =>
@@ -324,8 +421,19 @@ function drawnOf(
       );
 
       roots = new Set(threads.map((thread) => thread.rootId));
-      watch();
-      answer(joined(pool, threads));
+      const pending = pendingAmong(pool, roots, drawnIds);
+
+      if (!messagesMoved && sameItems(threads, last.threads) && sameItems(pending, last.pending))
+        return;
+      const kept = messagesOf(threads);
+
+      if (kept === undefined) return;
+      const drawn = joined(threads, kept, pool.standing(MESSAGE)?.pending);
+
+      messagesMoved = false;
+      last = { threads, pending };
+      drawnIds = drawnIdsOf(drawn);
+      answer(drawn);
     };
 
     yield* Effect.acquireRelease(
@@ -339,6 +447,7 @@ function drawnOf(
     yield* Effect.promise(() => query.preload());
     read = true;
     lay();
+
     yield* Effect.forkScoped(
       Effect.andThen(
         Effect.sleep(0),
@@ -347,6 +456,7 @@ function drawnOf(
         }),
       ),
     );
+
     yield* Deferred.await(moved);
   });
 }
@@ -380,6 +490,7 @@ export interface ManagerThreadsPoolDependencies {
   readonly on: () => boolean;
   readonly seal: (asked: ManagerThreadsSeal) => Effect.Effect<ManagerThreadsAnswer | LiveFailure>;
   readonly lay: (laid: LaidMessages) => Effect.Effect<void>;
+  readonly messagesStood: Effect.Effect<void>;
 }
 
 export interface ManagerThreadsPool {
@@ -403,6 +514,7 @@ export function managerThreadsPool(
     let stood: Stood | undefined;
     let holds = 0;
     let generation = 0;
+    let firstWhole = yield* Deferred.make<void>();
 
     const letGo = Effect.suspend(() => {
       const was = stood;
@@ -468,15 +580,15 @@ export function managerThreadsPool(
             generation += 1;
             const kept = yield* heldOf(held.collection, undefined);
             yield* answered(held, pooledOf(rows.threads), wholeLanding(kept, rows.threads, next));
+            Deferred.doneUnsafe(firstWhole, Effect.void);
           }),
         ),
         undefined,
       );
 
-    const capped = guarded(
+    const trimmed = guarded(
       turns.withPermits(1)(
         Effect.gen(function* () {
-          if (holds > 0) return;
           const held = yield* standing;
           const landing = cappedLanding(yield* heldOf(held.collection, undefined), held.marks);
 
@@ -486,12 +598,15 @@ export function managerThreadsPool(
       undefined,
     );
 
+    const capped = Effect.suspend(() => (holds > 0 ? Effect.void : trimmed));
+
     const forget: ManagerThreadsPool["forget"] = guarded(
       turns.withPermits(1)(
         Effect.gen(function* () {
           const held = yield* standing;
           const gone = (yield* heldOf(held.collection, undefined)).map((thread) => thread.id);
           generation += 1;
+          firstWhole = yield* Deferred.make<void>();
 
           yield* answered(held, [], { gone, marks: NO_MARKS });
           yield* letGo;
@@ -565,6 +680,12 @@ export function managerThreadsPool(
 
     const older: ManagerThreadsPool["older"] = Effect.gen(function* () {
       if (!dependencies.on()) return OLDER_PAGE.DONE;
+      const unread = yield* standing;
+
+      if (unread.marks.cursor === undefined && unread.marks.done !== true) {
+        yield* Deferred.await(firstWhole);
+      }
+
       const held = yield* standing;
       const before = held.marks.done === true ? undefined : held.marks.floor;
 
@@ -602,6 +723,8 @@ export function managerThreadsPool(
         Effect.gen(function* () {
           const held = yield* standing;
 
+          if (holds === 0) yield* Effect.forkScoped(trimmed);
+
           yield* Effect.acquireRelease(
             Effect.sync(() => {
               holds += 1;
@@ -616,6 +739,7 @@ export function managerThreadsPool(
 
           if (dependencies.on()) yield* Effect.forkScoped(restarting(attempt));
 
+          yield* dependencies.messagesStood;
           yield* drawnOf(pool, held, answer, shows);
         }),
       );

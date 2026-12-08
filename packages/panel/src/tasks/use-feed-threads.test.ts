@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
-import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
+import { INBOX_MESSAGE_AUTHOR, INBOX_REPLY } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { ACT_KIND } from "@repo/host/acts";
@@ -110,6 +110,12 @@ function thread(root: string, replies: readonly Message[]): Thread {
 
 const replies = [2, 3, 4, 5].map((seq) => message(`r${seq}`, seq, "chat-one"));
 
+const ANSWER = {
+  ...message("answer", 6, "chat-one"),
+  itemId: "item-cut",
+  answers: { ask: "00000000-0000-4000-8000-000000000001", reply: INBOX_REPLY.APPROVED },
+};
+
 const QUEUED = {
   ...message("local-queued", UNSEQUENCED, "chat-one"),
   createdAt: 1_900_000_000_000,
@@ -175,7 +181,11 @@ test("under device messages the threads list draws the device's thread rows with
     },
   });
 
-  const draws = await drawn([thread("one", [...replies, QUEUED]), thread("two", [REFUSED])]);
+  const draws = await drawn([
+    thread("one", [...replies, ANSWER, QUEUED]),
+    thread("two", [REFUSED]),
+  ]);
+
   const held = draws.at(-1);
 
   assert.equal(held?.pending, false);

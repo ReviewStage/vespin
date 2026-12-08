@@ -30,6 +30,8 @@ export interface FeedThreads {
   readonly older: (() => void) | undefined;
   readonly olderFailed: boolean;
   readonly fromDevice: boolean;
+  readonly heldSome: boolean;
+  readonly heldNewest: boolean;
 }
 
 interface ThreadsRead {
@@ -37,6 +39,8 @@ interface ThreadsRead {
   readonly pending: boolean;
   readonly older: (() => void) | undefined;
   readonly olderFailed: boolean;
+  readonly heldSome: boolean;
+  readonly heldNewest: boolean;
 }
 
 function threadMessageOf(row: DrawnMessage, agentId: string): ManagerThreadMessage {
@@ -49,12 +53,16 @@ function sendingStill(reply: DrawnMessage): boolean {
   );
 }
 
+function shownReply(reply: DrawnMessage): boolean {
+  return reply.seq !== UNSEQUENCED && (reply.itemId === null || reply.answers === null);
+}
+
 function threadViewOf(drawn: DrawnThread): ManagerThreadView {
   const { id: _id, rootMessageId: _rootMessageId, root, replies, ...row } = drawn;
 
-  const landed = replies
-    .filter((reply) => reply.seq !== UNSEQUENCED)
-    .map((reply) => threadMessageOf(reply, row.agentId));
+  const landed = replies.flatMap((reply) =>
+    shownReply(reply) ? [threadMessageOf(reply, row.agentId)] : [],
+  );
 
   const latest = Math.max(0, landed.length - MANAGER_THREAD_REPLIES_SHOWN);
   const sentAt = replies.flatMap((reply) => (sendingStill(reply) ? [reply.createdAt] : []));
@@ -72,27 +80,33 @@ function useDeviceThreads(readerId: string | undefined): ThreadsRead {
   const window = usePoolRows(POOL_KIND.MANAGER_THREAD, POOL_INDEX.WHOLE, readerId);
   const rows = window.status === WINDOW_READ.ROWS ? window.rows : undefined;
   const every = useMemo(() => rows?.map(threadViewOf) ?? NO_THREADS, [rows]);
-  const [ended, setEnded] = useState(false);
-
-  const {
-    mutate: readEarlier,
-    isError,
-    isPending,
-  } = useMutation(actMutation(ACT_KIND.POOL_ROWS_OLDER));
+  const [endedAt, setEndedAt] = useState<readonly DrawnThread[] | undefined>(undefined);
+  const asking = useRef(false);
+  const { mutate: readEarlier, isError } = useMutation(actMutation(ACT_KIND.POOL_ROWS_OLDER));
 
   const older = useCallback(() => {
-    if (readerId === undefined || isPending) return;
+    if (readerId === undefined || asking.current) return;
+    asking.current = true;
     readEarlier(
       { kind: POOL_KIND.MANAGER_THREAD, index: POOL_INDEX.WHOLE, value: readerId },
-      { onSuccess: (answer) => setEnded("more" in answer && !answer.more) },
+      {
+        onSuccess: (answer) => {
+          if ("more" in answer && !answer.more) setEndedAt(rows);
+        },
+        onSettled: () => {
+          asking.current = false;
+        },
+      },
     );
-  }, [readEarlier, readerId, isPending]);
+  }, [readEarlier, readerId, rows]);
 
   return {
     every,
     pending: window.status === WINDOW_READ.READING,
-    older: ended || rows === undefined ? undefined : older,
+    older: rows === undefined || endedAt === rows ? undefined : older,
     olderFailed: isError,
+    heldSome: rows !== undefined,
+    heldNewest: rows !== undefined,
   };
 }
 
@@ -127,6 +141,8 @@ function useServiceThreads(readerId: string | undefined): ThreadsRead {
     pending: held.standing === HELD_STANDING.NEVER,
     older: before === undefined ? undefined : readBefore,
     olderFailed: before !== undefined && failedAt === before,
+    heldSome: page !== undefined,
+    heldNewest: held.standing === HELD_STANDING.LIVE,
   };
 }
 
@@ -137,7 +153,8 @@ export function useFeedThreads(
   const fromDevice = useMessagesFromDevice();
   const device = useDeviceThreads(fromDevice ? readerId : undefined);
   const service = useServiceThreads(fromDevice ? undefined : readerId);
-  const { every, pending: reading, older, olderFailed } = fromDevice ? device : service;
+  const read = fromDevice ? device : service;
+  const { every, pending: reading, older, olderFailed, heldSome, heldNewest } = read;
   const managerWorkspaces = useManagerWorkspaces();
 
   const unplaced = useMemo(
@@ -160,5 +177,13 @@ export function useFeedThreads(
     [every, managerWorkspaces, workspaceId],
   );
 
-  return { threads, pending: reading || placing, older, olderFailed, fromDevice };
+  return {
+    threads,
+    pending: reading || placing,
+    older,
+    olderFailed,
+    fromDevice,
+    heldSome,
+    heldNewest,
+  };
 }

@@ -2828,6 +2828,8 @@ function OpenedFeed({
     older: olderThreads,
     olderFailed,
     fromDevice: threadsFromDevice,
+    heldSome: threadsHeldSome,
+    heldNewest: threadsHeldNewest,
   } = useFeedThreads(readerId, workspaceId);
 
   useMessagesOpenSpan({
@@ -2835,8 +2837,8 @@ function OpenedFeed({
     subject: readerId ?? "",
     kind: SURFACE_KIND.THREADS,
     switched: threadsFromDevice,
-    heldSome: !threadsPending,
-    heldNewest: !threadsPending,
+    heldSome: threadsHeldSome,
+    heldNewest: threadsHeldNewest,
     rows: threads.length,
   });
 

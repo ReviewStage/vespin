@@ -169,6 +169,7 @@ function opened(file: string) {
         pool,
         on: () => true,
         lay: messages.lay,
+        messagesStood: messages.stood,
         seal: (seal) =>
           seal.before === undefined
             ? Effect.andThen(Queue.offer(asked, seal), Queue.take(waiting))
@@ -383,6 +384,46 @@ it.effect(
       assert.equal((yield* next.answered({ threads: [], next: "12" })).sync, "");
 
       yield* next.close;
+    }),
+);
+
+it.effect(
+  "an older page asked before the first whole answer waits for it, then pages from that answer's floor",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const held = yield* opened(file);
+      const older = yield* Effect.forkChild(held.threads.older);
+      const firstPage = Array.from({ length: 51 }, (_, at) => thread(`new-${at}`, 1000 - at));
+
+      yield* held.answered({ threads: firstPage, next: "10" });
+      const asked = yield* held.paged({ threads: [thread("old", 5)], next: "11" });
+
+      assert.equal(asked.before, "950");
+      assert.equal(yield* Fiber.join(older), OLDER_PAGE.DONE);
+
+      yield* held.close;
+    }),
+);
+
+it.effect(
+  "threads kept past 200 while the list stayed open are trimmed to the newest 200 when it next opens",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const first = yield* opened(file);
+      const page = Array.from({ length: 250 }, (_, at) => thread(`new-${at}`, 10_000 - at));
+
+      yield* first.answered({ threads: page, next: "10" });
+      yield* first.drawnWhere((rows) => rows.length === 250);
+      yield* first.close;
+
+      const reopened = yield* opened(file);
+
+      yield* reopened.drawnWhere((rows) => rows.length === 200);
+      assert.equal((yield* reopened.threadIds).length, 200);
+
+      yield* reopened.close;
     }),
 );
 
