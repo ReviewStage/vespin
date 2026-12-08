@@ -273,6 +273,34 @@ const RENAMED: FieldChange<Row> = () => ({ name: "Renamed" });
 const REMOVED: FieldChange<Row> = () => ROW_GONE;
 
 it.effect(
+  "a write a stored kind confirms while no read holds its row lands on disk, a removal included",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "account.sqlite");
+
+      yield* launch(file, (pool) =>
+        Effect.gen(function* () {
+          const owner = yield* standing(pool, { owns: true, kept: KEPT });
+          yield* owner.rows.answer([ADA, BO, CY], { cursor: { at: "1" } });
+        }),
+      );
+
+      yield* launch(file, (pool) =>
+        Effect.gen(function* () {
+          yield* pool.write(writing(RENAMED, undefined), "b");
+          yield* pool.write(writing(REMOVED, undefined), "c");
+          yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+        }),
+      );
+
+      assert.deepEqual(yield* launch(file, keptRows), [
+        ["a", "Ada"],
+        ["b", "Renamed"],
+      ]);
+    }),
+);
+
+it.effect(
   "a write over a row a launch only loaded from disk stands until the read that answers every row carries it, and lands there, a removal included, where the service names no transaction",
   () =>
     Effect.gen(function* () {
