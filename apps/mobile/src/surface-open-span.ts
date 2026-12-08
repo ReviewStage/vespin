@@ -1,5 +1,6 @@
 import {
   coldOpens,
+  placeholderDrawnWithin,
   SURFACE_PLATFORM,
   type SurfaceOpenStart,
   surfaceOpenAttributes,
@@ -18,7 +19,7 @@ interface SurfaceOpening {
   readonly cold: boolean;
 }
 
-type SurfaceHeld = Pick<SurfaceOpenStart, "heldSome" | "heldNewest" | "placeholder">;
+type SurfaceHeld = Pick<SurfaceOpenStart, "heldSome" | "heldNewest">;
 
 type SurfaceTimed = Pick<SurfaceOpenStart, "family" | "kind" | "switched">;
 
@@ -108,6 +109,7 @@ export function useSurfaceOpenSpan(
           rows: draw.rows,
           cold: opening.cold,
           platform: SURFACE_PLATFORM.IOS,
+          placeholder: placeholderDrawnWithin(opening.start.kind, opening.startedAt, endedAt),
         }),
       );
 

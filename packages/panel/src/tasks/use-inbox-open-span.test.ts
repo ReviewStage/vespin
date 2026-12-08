@@ -5,7 +5,6 @@ import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import { LIVE_READ } from "@repo/features/live-wire";
 import {
   SURFACE_OPEN_ATTRIBUTE,
-  SURFACE_PLACEHOLDER,
   SURFACE_PLATFORM,
   SURFACE_SOURCE,
 } from "@repo/features/surface-open";
@@ -85,7 +84,6 @@ test.each([
     storedAtLanding: true,
     attributes: {
       source: SURFACE_SOURCE.LOCAL,
-      placeholder: SURFACE_PLACEHOLDER.SKELETON,
       switched: true,
     },
   },
@@ -95,7 +93,6 @@ test.each([
     storedAtLanding: true,
     attributes: {
       source: SURFACE_SOURCE.NETWORK,
-      placeholder: SURFACE_PLACEHOLDER.SKELETON,
       switched: true,
     },
   },
@@ -105,12 +102,11 @@ test.each([
     storedAtLanding: false,
     attributes: {
       source: SURFACE_SOURCE.NETWORK,
-      placeholder: SURFACE_PLACEHOLDER.SKELETON,
       switched: false,
     },
   },
 ])(
-  "an Inbox opened empty and $keeping times its open once its rows land, saying where they came from and that a skeleton stood first",
+  "an Inbox opened empty and $keeping times its open once its rows land, saying where they came from",
   async ({ storedAtOpen, storedAtLanding, attributes }) => {
     const recorded = recording();
     const slot = inboxOpenSlot();
@@ -125,7 +121,6 @@ test.each([
 
         return {
           source: each?.[SURFACE_OPEN_ATTRIBUTE.SOURCE],
-          placeholder: each?.[SURFACE_OPEN_ATTRIBUTE.PLACEHOLDER],
           switched: each?.[SURFACE_OPEN_ATTRIBUTE.SWITCH],
           rows: each?.[SURFACE_OPEN_ATTRIBUTE.ROWS],
         };

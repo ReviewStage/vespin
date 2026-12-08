@@ -1,5 +1,6 @@
 import { ACCOUNT_STATUS, type AccountProvider } from "@repo/credentials/snapshot";
 import { READING_AUTOMATIONS } from "@repo/features/automation-words";
+import { SURFACE_KIND } from "@repo/features/surface-open";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
 import { readingWords, type SignInFailure } from "@repo/features/words";
@@ -22,6 +23,7 @@ import {
   PAGE_FRAME,
   PANE_PIN_ELEMENT,
   PanePin,
+  PlaceholderScope,
   ScrollArea,
   SETTINGS_ROW_MARK_WIDTH,
   SETTINGS_SKELETON_CONTROL,
@@ -122,6 +124,8 @@ import { TasksPagesHeld } from "./tasks-page-held.js";
 import { UpdateNeeded, useUpdateNeeded } from "./update-needed.js";
 import { WindowTitleBar, WorkspaceColumn } from "./window-frame.js";
 import { useWindowTitle } from "./window-title.js";
+
+const PERSON_SURFACES = [SURFACE_KIND.PERSON] as const;
 
 function TasksLoading(): React.JSX.Element {
   return (
@@ -1498,7 +1502,11 @@ export function AutomationsRouteLoading(): React.JSX.Element {
 export function PersonRouteLoading(): React.JSX.Element {
   const { name } = usePersonRoute();
 
-  return <PersonPageSkeleton name={name} />;
+  return (
+    <PlaceholderScope surfaces={PERSON_SURFACES}>
+      <PersonPageSkeleton name={name} />
+    </PlaceholderScope>
+  );
 }
 
 export function AdminRouteLoading(): React.JSX.Element {

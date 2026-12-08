@@ -21,6 +21,7 @@ import type { ModelChoice } from "@repo/features/models-wire";
 import { type PageLine, type PagePlace, pagePlaceId } from "@repo/features/page-wire";
 import type { PlainLinkNames } from "@repo/features/place-chip-model";
 import { cardTitle } from "@repo/features/plain-words";
+import { SURFACE_KIND } from "@repo/features/surface-open";
 import type { TaskPullRequestLine, TaskSummary } from "@repo/features/task-wire";
 import type { TaskNames } from "@repo/features/tasks-model";
 import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
@@ -50,6 +51,7 @@ import {
   type MenuRow,
   MenuRowList,
   ONE_LINE_END,
+  PlaceholderScope,
   POPOVER_ALIGN,
   POPOVER_BOUNDS,
   RESIZE_EDGE_SIDE,
@@ -109,6 +111,7 @@ import { createStore, useSelector } from "@tanstack/react-store";
 import { absurd, Predicate } from "effect";
 import {
   Activity,
+  type ComponentProps,
   Fragment,
   memo,
   type ReactNode,
@@ -256,6 +259,10 @@ import { type CardSubject, tabCard } from "./tab-card.js";
 import { TabStrip } from "./tab-strip.js";
 import { type TranscriptCopier, useTranscriptCopier } from "./transcript-copier.js";
 
+const UNLISTED_PAGE_SURFACES = [SURFACE_KIND.PAGE] as const;
+
+const NO_SURFACES = [] as const;
+
 interface StripActivity {
   readonly slot: HTMLElement | null;
   readonly onListed: ((listed: boolean) => void) | undefined;
@@ -358,7 +365,7 @@ function isPageTab(tab: SidePanelTab): boolean {
   return !Predicate.isString(tab) && tab.kind === STRIP_TAB_KIND.PAGE;
 }
 
-export interface TaskOfTab {
+interface TaskOfTab {
   readonly typedNames: TaskNames;
   readonly onShowPanelTab: (taskId: string, tab: SidePanelTab) => void;
 }
@@ -1269,7 +1276,7 @@ function stripTabs(input: {
   ];
 }
 
-export interface TranscriptDoors {
+interface TranscriptDoors {
   readonly onOpenInTask: (agentId: string) => void;
   readonly onOpenTerminal: ((agentId: string) => void) | undefined;
 }
@@ -2009,7 +2016,11 @@ function UnlistedPageTab({
     if (gone) goneNow();
   }, [gone, goneNow]);
 
-  return <SpinnerRegion delay label={readingWords("the page")} />;
+  return (
+    <PlaceholderScope surfaces={UNLISTED_PAGE_SURFACES}>
+      <SpinnerRegion delay label={readingWords("the page")} />
+    </PlaceholderScope>
+  );
 }
 
 function TabContent({
@@ -2349,7 +2360,15 @@ export function useSidePanelDrawing(panel: SidePanelControl): SidePanelDrawing {
   return { panel: panel.open ? panel : undefined, edge };
 }
 
-export function SidePanel({
+export function SidePanel(props: ComponentProps<typeof SidePanelBody>): React.JSX.Element {
+  return (
+    <PlaceholderScope surfaces={NO_SURFACES}>
+      <SidePanelBody {...props} />
+    </PlaceholderScope>
+  );
+}
+
+function SidePanelBody({
   panel,
   edge,
   unread,

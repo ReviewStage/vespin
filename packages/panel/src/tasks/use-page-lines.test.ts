@@ -5,7 +5,6 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import { PAGE_OWNER, type PageLine } from "@repo/features/page-wire";
 import {
   SURFACE_OPEN_ATTRIBUTE,
-  SURFACE_PLACEHOLDER,
   SURFACE_PLATFORM,
   SURFACE_SOURCE,
 } from "@repo/features/surface-open";
@@ -133,7 +132,6 @@ function recordedOf(spans: readonly PanelSpan[]) {
 
     return {
       source: each?.[SURFACE_OPEN_ATTRIBUTE.SOURCE],
-      placeholder: each?.[SURFACE_OPEN_ATTRIBUTE.PLACEHOLDER],
     };
   });
 }
@@ -155,14 +153,14 @@ test.each([
     applied: true,
     held: HELD_PAGES.NONE,
     drawn: "Kept newer,Kept older",
-    recorded: [{ source: SURFACE_SOURCE.LOCAL, placeholder: SURFACE_PLACEHOLDER.SPINNER }],
+    recorded: [{ source: SURFACE_SOURCE.LOCAL }],
   },
   { applied: false, held: HELD_PAGES.NONE, drawn: READING, recorded: [] },
   {
     applied: true,
     held: HELD_PAGES.ANSWERED,
     drawn: "Answered",
-    recorded: [{ source: SURFACE_SOURCE.NETWORK, placeholder: SURFACE_PLACEHOLDER.SPINNER }],
+    recorded: [{ source: SURFACE_SOURCE.NETWORK }],
   },
   { applied: true, held: HELD_PAGES.REFUSED, drawn: FAILED, recorded: [] },
 ])(
@@ -184,7 +182,7 @@ test("opening another page of the same list records its own surface.open", async
   opened(OLDER_PAGE);
 
   assert.deepEqual(recordedOf(spans), [
-    { source: SURFACE_SOURCE.LOCAL, placeholder: SURFACE_PLACEHOLDER.SPINNER },
-    { source: SURFACE_SOURCE.LOCAL, placeholder: SURFACE_PLACEHOLDER.NONE },
+    { source: SURFACE_SOURCE.LOCAL },
+    { source: SURFACE_SOURCE.LOCAL },
   ]);
 });

@@ -64,6 +64,7 @@ import {
   MessageFailedMark,
   MoreButton,
   moreLabel,
+  PlaceholderScope,
   SidePanelIcon,
   STATUS_TONE,
   TEXT_ELEMENT,
@@ -87,7 +88,15 @@ import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import type { VirtualRowPlace, VirtualRowsHandle } from "@repo/ui/virtual-rows";
 
 import { CheckIcon } from "lucide-react";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ComponentProps,
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { ActorGlyph, ActorRef, commentAuthor } from "../actor-ref.js";
 import { ActionMenu, type MenuAction } from "../desktop/action-menu.js";
 import {
@@ -165,6 +174,8 @@ import {
 import type { TasksControl } from "./use-tasks-tab.js";
 import { type ThreadOlder, useThreadOlder } from "./use-thread-older.js";
 
+const ASK_SURFACES = [SURFACE_KIND.ASK] as const;
+
 const INBOX_PLACE = "inbox";
 
 export const INBOX_PANE_ACTIONS = {
@@ -172,7 +183,7 @@ export const INBOX_PANE_ACTIONS = {
   SUBJECT: "subject",
 } as const;
 
-export type InboxPaneActions = (typeof INBOX_PANE_ACTIONS)[keyof typeof INBOX_PANE_ACTIONS];
+type InboxPaneActions = (typeof INBOX_PANE_ACTIONS)[keyof typeof INBOX_PANE_ACTIONS];
 
 function DraftReply({
   readerId,
@@ -613,7 +624,7 @@ const ThreadMessage = memo(function ThreadMessage({
 
 const NO_LEAD: readonly MenuAction[][] = [];
 
-export interface InboxPanePhone {
+interface InboxPanePhone {
   readonly onShowPanel: (() => void) | undefined;
   readonly narrowedTask?: string | undefined;
 }
@@ -952,7 +963,15 @@ function agentCrumb(by: ItemAgent, fixed = false, held?: CrumbHeld | undefined):
   };
 }
 
-export function InboxPane({
+export function InboxPane(props: ComponentProps<typeof InboxPaneBody>): React.JSX.Element {
+  return (
+    <PlaceholderScope surfaces={ASK_SURFACES}>
+      <InboxPaneBody {...props} />
+    </PlaceholderScope>
+  );
+}
+
+function InboxPaneBody({
   holder,
   item,
   control,
