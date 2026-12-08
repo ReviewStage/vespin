@@ -47,7 +47,6 @@ import {
 import type { SandboxVcpus } from "@repo/features/sandbox-size";
 import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { TURN_FAILURE, TURN_STATUS, type TurnFailure } from "../../core.js";
-import { saysHostUnreached } from "../machine/host-unreached.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
 import { UNCHOSEN_SANDBOX_VCPUS } from "../sandbox-home.js";
 import { KEY_REFUSAL, PLAN_REFUSAL, RUNTIME_REFUSAL } from "../sessions/agent-sessions.js";
@@ -204,16 +203,6 @@ export function hostLostOf(
   const host = detail.slice(0, -HOST_AWAY_DETAIL.length);
 
   return host.length > 0 ? { host } : undefined;
-}
-
-export function hostUnreachedOf(
-  turn: Pick<AgentLatestTurn, "status" | "failure" | "failureDetail"> | undefined,
-): boolean {
-  if (hostLostOf(turn) !== undefined) return true;
-
-  return (
-    agentFailureOf(turn) === AGENT_FAILURE.SANDBOX && saysHostUnreached(turn?.failureDetail ?? "")
-  );
 }
 
 export function launchStoppedDetail(

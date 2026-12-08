@@ -44,6 +44,7 @@ import {
   AGENT_BOUNDS,
   AGENT_CURSOR_START,
   AGENT_DELEGATE_TOOL,
+  AGENT_FAILURE,
   AGENT_LAUNCH,
   AGENT_MACHINE,
   AGENT_PAYER,
@@ -92,7 +93,6 @@ import {
   agentRunStartedAt,
   agentStatusOf,
   hostLostOf,
-  hostUnreachedOf,
   launchStoppedOf,
   launchUnstartedOf,
   statusClockEdge,
@@ -207,12 +207,15 @@ const statusNow = (target: ConversationTarget, { createdAt, blank }: AgentStart,
       status === AGENT_STATUS.FAILED &&
       (turn !== undefined || bootRow?.phase !== BOOT_PHASE.FAILED);
 
-    const failureReason = failed ? agentFailureOf(turn) : undefined;
+    const lost = failed ? hostLostOf(turn) : undefined;
     const onHostVm = own !== undefined && runsOnHostVm(own);
-    const hostLost = failed && !onHostVm ? hostLostOf(turn) : undefined;
+    const hostLost = onHostVm ? undefined : lost;
 
     const hostAsleep =
-      failed && onHostVm && hostUnreachedOf(turn) ? yield* hostAsleepOn(own.deviceId) : undefined;
+      onHostVm && lost !== undefined ? yield* hostAsleepOn(own.deviceId) : undefined;
+
+    const failureReason =
+      hostAsleep !== undefined ? AGENT_FAILURE.SANDBOX : failed ? agentFailureOf(turn) : undefined;
 
     const graceEdge = statusClockEdge(turn, standing);
     const boot = bootRow === undefined ? undefined : bootOnPage(bootRow);

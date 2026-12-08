@@ -72,7 +72,6 @@ import { sentLineId } from "@repo/wire/host-ids";
 import { eq } from "drizzle-orm";
 import { Clock, Effect, Layer, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
-import { TURN_FAILURE } from "../core.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { postInboxThread } from "../inbox/inbox-store.js";
 import { managerThreadsRead } from "../live/reads/manager-threads.js";
@@ -106,9 +105,8 @@ import {
   userTexts,
 } from "../testing/agents-app-support.js";
 import { harnessFor } from "../testing/native-harness-fake.js";
+import { hostAwayDetail } from "./coder-host/status.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
-import { HOST_UNREACHED } from "./machine/host-unreached.js";
-import { REPOSITORY_REFUSAL } from "./repository-shell.js";
 import { PLAN_REFUSAL, type PlanRefusal } from "./sessions/agent-sessions.js";
 
 const TRANSCRIPT_ANSWER = Schema.Struct({
@@ -120,7 +118,7 @@ const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
 it.layer(SUITE)("messaging a coding agent", (it) => {
   it.effect(
-    "a host VM agent whose Mac could not be reached ends on the Mac's name for its owner, and on no name for a teammate",
+    "a host VM agent whose Mac went to sleep mid-turn ends on the Mac's name for its owner, and on no name for a teammate",
     () =>
       Effect.gen(function* () {
         const { owner, other, task, agent, ask } = yield* messagedAgent(fakeAgentSessions(), {
@@ -146,23 +144,21 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           yield* storeWriter({ tools: CODER_TOOL_SET }),
           stored.conversationId,
           yield* Clock.currentTimeMillis,
-          `${REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE} the sandbox's create was unavailable: ProviderRefused: ${HOST_UNREACHED.OFFLINE}`,
-          undefined,
-          TURN_FAILURE.SANDBOX,
+          hostAwayDetail("Studio Mac"),
         );
 
         const readAs = (userId: string) =>
           Effect.map(ask(request(AGENT_MESSAGES, userId, { id: agent.id })), (answered) => {
             const read = readAnswer(agentMessagesAnswerSchema, HOSTED_HTTP_STATUS.OK, answered);
 
-            return [read.failureReason, read.hostAsleep];
+            return [read.failureReason, read.hostAsleep, read.hostLost];
           });
 
         assert.deepEqual(
           [yield* readAs(owner), yield* readAs(other)],
           [
-            [AGENT_FAILURE.SANDBOX, { host: "Studio Mac" }],
-            [AGENT_FAILURE.SANDBOX, {}],
+            [AGENT_FAILURE.SANDBOX, { host: "Studio Mac" }, undefined],
+            [AGENT_FAILURE.SANDBOX, {}, undefined],
           ],
         );
       }),

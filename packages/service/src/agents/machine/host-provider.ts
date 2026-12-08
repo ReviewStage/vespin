@@ -65,7 +65,6 @@ import {
 import { HostedEnvironment } from "../../environment.js";
 import { heldUntil } from "../../http/held-read.js";
 import { ORGANIZATION_TAG } from "../agent-sandbox-open.js";
-import { HOST_UNREACHED } from "./host-unreached.js";
 
 const HOST_PROVIDER = {
   POLL: Duration.millis(250),
@@ -79,8 +78,8 @@ const HOST_PROVIDER = {
 } as const;
 
 const SAID = {
-  OFFLINE: HOST_UNREACHED.OFFLINE,
-  NO_ANSWER: HOST_UNREACHED.NO_ANSWER,
+  OFFLINE: "the machine is offline",
+  NO_ANSWER: "the machine did not answer in time",
   NOT_YET: "the machine cannot do this yet",
   FAILED: "the machine could not do it",
   AMISS: "the machine answered amiss",
