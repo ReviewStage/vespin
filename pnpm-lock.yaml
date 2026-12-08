@@ -10,6 +10,12 @@ catalogs:
     '@better-auth/oauth-provider':
       specifier: 1.7.30
       version: 1.7.30
+    '@computesdk/instabox':
+      specifier: 1.0.2
+      version: 1.0.2
+    '@computesdk/sail':
+      specifier: 1.0.35
+      version: 1.0.35
     '@computesdk/vercel':
       specifier: 1.7.67
       version: 1.7.67
@@ -250,33 +256,33 @@ catalogs:
       version: 19.3.0
 
 overrides:
-  '@effect/platform-node-shared>ws': 8.23.2
-  '@expo/plist>@xmldom/xmldom@<0.8.15': 0.8.15
-  '@expo/xcpretty>js-yaml': 4.3.2
-  '@hono/node-server@>=2.0.0 <2.1.6': 2.1.8
-  '@sentry/cli>undici': 6.29.2
-  '@xmldom/xmldom@>=0.9.0 <0.9.12': 0.9.12
-  app-builder-lib>js-yaml: 4.3.2
-  body-parser@>=2.0.0 <2.4.0: 2.4.0
-  brace-expansion@>=1.0.0 <1.1.22: 1.1.22
-  brace-expansion@>=2.0.0 <2.1.8: 2.1.8
-  brace-expansion@>=5.0.0 <5.0.12: 5.0.13
-  builder-util>js-yaml: 4.3.2
-  cross-spawn@>=7.0.0 <7.1.0: 7.1.2
-  dmg-builder>js-yaml: 4.3.2
   dompurify@>=3.0.0 <3.5.1: 3.5.1
-  electron-updater>js-yaml: 4.3.2
-  glob@>=13.0.0 <13.0.7: 13.0.7
-  hono@<4.13.16: 4.13.18
-  node-gyp>undici: 6.29.2
-  plist>@xmldom/xmldom@<0.8.15: 0.8.15
-  smol-toml@<1.9.0: 1.9.1
-  source-map-js@>=1.0.0 <1.2.2: 1.2.2
   undici@>=6.0.0 <6.29.2: 6.29.2
   undici@>=7.0.0 <7.30.4: 7.30.4
   undici@>=8.0.0 <8.14.1: 8.14.1
-  ws@>=8.0.0 <8.23.2: 8.23.2
+  body-parser@>=2.0.0 <2.4.0: 2.4.0
   zod@>=4.0.0 <4.6.6: 4.6.7
+  source-map-js@>=1.0.0 <1.2.2: 1.2.2
+  smol-toml@<1.9.0: 1.9.1
+  hono@<4.13.16: 4.13.18
+  '@hono/node-server@>=2.0.0 <2.1.6': 2.1.8
+  brace-expansion@>=5.0.0 <5.0.12: 5.0.13
+  brace-expansion@>=1.0.0 <1.1.22: 1.1.22
+  brace-expansion@>=2.0.0 <2.1.8: 2.1.8
+  plist>@xmldom/xmldom@<0.8.15: 0.8.15
+  '@expo/plist>@xmldom/xmldom@<0.8.15': 0.8.15
+  '@xmldom/xmldom@>=0.9.0 <0.9.12': 0.9.12
+  app-builder-lib>js-yaml: 4.3.2
+  builder-util>js-yaml: 4.3.2
+  dmg-builder>js-yaml: 4.3.2
+  electron-updater>js-yaml: 4.3.2
+  '@expo/xcpretty>js-yaml': 4.3.2
+  node-gyp>undici: 6.29.2
+  '@sentry/cli>undici': 6.29.2
+  cross-spawn@>=7.0.0 <7.1.0: 7.1.2
+  glob@>=13.0.0 <13.0.7: 13.0.7
+  '@effect/platform-node-shared>ws': 8.23.2
+  ws@>=8.0.0 <8.23.2: 8.23.2
 
 pnpmfileChecksum: sha256-cclYvQoos9eDijYvR8MkPSld71hyPPTGKHZRvBBdMlw=
 
@@ -284,6 +290,9 @@ patchedDependencies:
   '@better-auth/oauth-provider@1.7.30':
     hash: 04a037032ec46cbcb8cb8ddeeea8895d262282c55bf85c7a56103e0e7aafa7f8
     path: patches/@better-auth__oauth-provider@1.7.30.patch
+  '@computesdk/sail@1.0.35':
+    hash: 7ca13d4eae253043e26c18439fea7b4e4f2dabf7d900fa1bd2bd293f5ca493de
+    path: patches/@computesdk__sail@1.0.35.patch
   '@computesdk/vercel@1.7.67':
     hash: afba84e60ba48bceb6a1fd7b9e61536f5d983304bf96c2cbb8c329fa0f7036bc
     path: patches/@computesdk__vercel@1.7.67.patch
@@ -293,6 +302,9 @@ patchedDependencies:
   '@formatjs/intl-datetimeformat@8.0.3':
     hash: 03c611dff8a1c2edea6cb22898ef1964b12e66e81daa933eafef074085f425f3
     path: patches/@formatjs__intl-datetimeformat@8.0.3.patch
+  '@sailresearch/sdk@0.18.3':
+    hash: d1aee429260283463c47b0ddbbead11c1c25a84c87c3990acf581213b12aea44
+    path: patches/@sailresearch__sdk@0.18.3.patch
   '@sentry/browser@11.8.0':
     hash: af32b6645b074a081cae42956870b6c779240a52fac319191531b3724c5be619
     path: patches/@sentry__browser@11.8.0.patch
@@ -1583,6 +1595,12 @@ importers:
 
   packages/sandbox:
     dependencies:
+      '@computesdk/instabox':
+        specifier: 'catalog:'
+        version: 1.0.2
+      '@computesdk/sail':
+        specifier: 'catalog:'
+        version: 1.0.35(patch_hash=7ca13d4eae253043e26c18439fea7b4e4f2dabf7d900fa1bd2bd293f5ca493de)
       '@computesdk/vercel':
         specifier: 'catalog:'
         version: 1.7.67(patch_hash=afba84e60ba48bceb6a1fd7b9e61536f5d983304bf96c2cbb8c329fa0f7036bc)
@@ -2934,8 +2952,15 @@ packages:
   '@computesdk/cmd@0.4.2':
     resolution: {integrity: sha512-T2gT9D8OXQWU4kRQ7G8W4UEbJuMaAVV4Vg6IZZtW1u8SjdjP/O6o5gyk50uYpQo1eeDGEnvlB7p50i5bBp+nDA==}
 
+  '@computesdk/instabox@1.0.2':
+    resolution: {integrity: sha512-fwWLvmAgK1L0Ys3Y1YGfdf18h18YWN2Xs9L4AMZ7zEx8M0LpvU+vCY4PUBYnZ935iS88K4iMOsVwVwDqRbqloA==}
+
   '@computesdk/provider@2.1.35':
     resolution: {integrity: sha512-XUVX3Y2xrh4eVnfcls/+PD4iSs5saeYv4KEEDA+peIUnbmVLbwruSJ5KlWMITaNMnrMCO0dkqBRc61OX50c6FQ==}
+
+  '@computesdk/sail@1.0.35':
+    resolution: {integrity: sha512-EyjXOW/TX9QjHDxtq2HflpOngzHlZ+KUIPGVrEqd7JkyObpuE0K3nicUpNNlB91/2yqO6nAFxitJwXJ9zmyXlQ==}
+    engines: {node: '>=22'}
 
   '@computesdk/vercel@1.7.67':
     resolution: {integrity: sha512-fbgnjDHWCKLCjKP/qI8z8LzknmURKNtqIF9T90LEgIx4dsLufRUWvpDvDmOEXNcxn/XDJ0SaeUSENw5HK1O4Ig==}
@@ -3849,6 +3874,10 @@ packages:
     peerDependenciesMeta:
       '@types/node':
         optional: true
+
+  '@insforge/instabox-sdk@0.11.0':
+    resolution: {integrity: sha512-1Ncjn9Z/EcCn/3xcTdj6RjDlQVSTOvclEQWX5jfxi7j0Z+wbL9BC00lhFoFpkgz2Lo4W11ya7tRQ+fgEsiLt3w==}
+    engines: {node: '>=18'}
 
   '@isaacs/fs-minipass@4.0.1':
     resolution: {integrity: sha512-wgm9Ehl2jpeqP3zw/7mo3kRHFp5MEDhqAdwy1fTGkHAwnkGOVsgpvQhL8B5n1qlb01jV3n/bI0ZfZp5lWA1k4w==}
@@ -5448,6 +5477,56 @@ packages:
     cpu: [x64]
     os: [win32]
 
+  '@sailresearch/sdk-darwin-arm64@0.18.3':
+    resolution: {integrity: sha512-60ASWAizrsM4FUfUaylsdQBNYPOOR9nHXIyB2mgcnohpLN6aYHqSu3ogR0Hxp9GqcNigD1H8cWLW6/H19rpjsg==}
+    engines: {node: '>=22'}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@sailresearch/sdk-darwin-x64@0.18.3':
+    resolution: {integrity: sha512-S9TKcaaQoM2LI00UM1Supf+5HvuJdraL4PaMQtAd7vZxlg6wQ8GALRQludltlW2hG3DWMx+CI5zPmhwphnQ/vg==}
+    engines: {node: '>=22'}
+    cpu: [x64]
+    os: [darwin]
+
+  '@sailresearch/sdk-linux-arm64-gnu@0.18.3':
+    resolution: {integrity: sha512-U90ke7YBe60QajE/5i3DJxwF42coPsf4VjjHOr3Ol6QaTAq1c3B+LXUMrpUVxSe1m5aUFyYm8RH0FJbMGrVIhA==}
+    engines: {node: '>=22'}
+    cpu: [arm64]
+    os: [linux]
+    libc: [glibc]
+
+  '@sailresearch/sdk-linux-arm64-musl@0.18.3':
+    resolution: {integrity: sha512-gcblluYuRjnHPLhjVjuyotuPAbivQIEszFJpwIGuhYHAIQevxNP3Oq8mTfidBKxNO/p0xaKzaKd9rpk1pb86vw==}
+    engines: {node: '>=22'}
+    cpu: [arm64]
+    os: [linux]
+    libc: [musl]
+
+  '@sailresearch/sdk-linux-x64-gnu@0.18.3':
+    resolution: {integrity: sha512-a4u4DU8DdlQEXfMUwJ+Hv9J3g+uTStwo8yXdnH7+qabby4RvmoNzMzBtdNTXfXnS8rM4+E49Vt+RsZH+yc5I5A==}
+    engines: {node: '>=22'}
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
+
+  '@sailresearch/sdk-linux-x64-musl@0.18.3':
+    resolution: {integrity: sha512-vp5RV0mexystRQO9ezhAfytp+iMH92kYaSLQl1QT6xu8nED7hj5v0iNPAuNWY4XUdbBFD4cW/XJLod33OyRRLA==}
+    engines: {node: '>=22'}
+    cpu: [x64]
+    os: [linux]
+    libc: [musl]
+
+  '@sailresearch/sdk-win32-x64-msvc@0.18.3':
+    resolution: {integrity: sha512-Qx8CG12jNNxRmZEODef+ThxFbjsvFSo3uLLqY5/Hm2rHAMkzQawHlYfQiigD3fx8wa074gYd1Ek1uzlRLtkBgQ==}
+    engines: {node: '>=22'}
+    cpu: [x64]
+    os: [win32]
+
+  '@sailresearch/sdk@0.18.3':
+    resolution: {integrity: sha512-d3+yMR8+Ut+81KUBGUxOZEBi8wEN9gy7e9MtxprUyWYDalOezEz9XhnRBoUTjW/WyA2iN/sr0QbKRHfzvxr/hg==}
+    engines: {node: '>=22'}
+
   '@sentry/browser-utils@10.75.2':
     resolution: {integrity: sha512-U9RIJE0vZHWEnfEpJAa/SQ60MsNSUaxww4MVymNLwJ26BrLFz9jLhVIW9bXcx0i1iwK+KQbIv6ebPDOnCfYUPQ==}
     engines: {node: '>=18'}
@@ -6480,11 +6559,11 @@ packages:
   '@types/ms@2.1.0':
     resolution: {integrity: sha512-GsCCIZDE/p3i96vtEqx+7dBUGXrc7zeSK3wwPHIaRThS+9OhWIXRqzs4d6k1SVU8g91DrNRWxWUGhp5KXQb2VA==}
 
+  '@types/node@22.20.8':
+    resolution: {integrity: sha512-HIbu2jGjtyPQptTmB/D/rtGXwdz5ZRxQ9AkMJCT/t7jNNg/+91X+pOBGV9/PC1Qt78QXrnptUfkssoDQyWgsAA==}
+
   '@types/node@24.13.3':
     resolution: {integrity: sha512-Dh8vAsV36ig5wa9OX4pXvMc9D3Veibfw2wix0CUwYODLD8nkj9UsLjASr49nPg+2eKzxhBV+v7L8pXvT4e639Q==}
-
-  '@types/node@26.6.11':
-    resolution: {integrity: sha512-uUyQ2XLEz+EXh34lmS3GhKrkqn/8FU7KUiKRpk347At2bmnMVWss45yz8b4FG/tUtmV1tV/+TVkITItPROyeeQ==}
 
   '@types/node@26.6.12':
     resolution: {integrity: sha512-h66s0eBOU3ft10iH445vz5xkINr7pxStqYUwrKDsTPlSFX8cpr95NvPL7//EXRZSWHAS5lhQMp+sRWO5a3teXg==}
@@ -11594,6 +11673,9 @@ packages:
       unplugin:
         optional: true
 
+  undici-types@6.21.0:
+    resolution: {integrity: sha512-iwDZqg0QAGrg9Rav5H4n0M64c3mkR59cJ6wQp+7C4nI0gsmExaedaYLNO44eT4AtBBwjbTiGPMlt2Md0T9H9JQ==}
+
   undici-types@7.18.2:
     resolution: {integrity: sha512-AsuCzffGHJybSaRrmr5eHr81mwJU3kjw6M+uprWvCXiNeN9SOGwQ3Jn8jb8m3Z6izVgknn1R0FTCEAP2QrLY/w==}
 
@@ -12864,11 +12946,23 @@ snapshots:
 
   '@computesdk/cmd@0.4.2': {}
 
+  '@computesdk/instabox@1.0.2':
+    dependencies:
+      '@computesdk/provider': 2.1.35
+      '@insforge/instabox-sdk': 0.11.0
+      computesdk: 4.1.29(patch_hash=60eb49d846b6a3ddb1359b5caff960140adda1d4fbef56943ba8f2bf999250ff)
+
   '@computesdk/provider@2.1.35':
     dependencies:
       '@computesdk/cmd': 0.4.2
       computesdk: 4.1.29(patch_hash=60eb49d846b6a3ddb1359b5caff960140adda1d4fbef56943ba8f2bf999250ff)
       daemond: 0.1.11
+
+  '@computesdk/sail@1.0.35(patch_hash=7ca13d4eae253043e26c18439fea7b4e4f2dabf7d900fa1bd2bd293f5ca493de)':
+    dependencies:
+      '@computesdk/provider': 2.1.35
+      '@sailresearch/sdk': 0.18.3(patch_hash=d1aee429260283463c47b0ddbbead11c1c25a84c87c3990acf581213b12aea44)
+      computesdk: 4.1.29(patch_hash=60eb49d846b6a3ddb1359b5caff960140adda1d4fbef56943ba8f2bf999250ff)
 
   '@computesdk/vercel@1.7.67(patch_hash=afba84e60ba48bceb6a1fd7b9e61536f5d983304bf96c2cbb8c329fa0f7036bc)':
     dependencies:
@@ -13844,6 +13938,8 @@ snapshots:
       '@types/node': 26.6.12
     optional: true
 
+  '@insforge/instabox-sdk@0.11.0': {}
+
   '@isaacs/fs-minipass@4.0.1':
     dependencies:
       minipass: 7.1.3
@@ -13859,7 +13955,7 @@ snapshots:
       '@jest/schemas': 29.6.3
       '@types/istanbul-lib-coverage': 2.0.6
       '@types/istanbul-reports': 3.0.4
-      '@types/node': 26.6.11
+      '@types/node': 26.6.12
       '@types/yargs': 17.0.35
       chalk: 4.1.2
 
@@ -15213,6 +15309,39 @@ snapshots:
   '@rollup/rollup-win32-x64-msvc@4.62.4':
     optional: true
 
+  '@sailresearch/sdk-darwin-arm64@0.18.3':
+    optional: true
+
+  '@sailresearch/sdk-darwin-x64@0.18.3':
+    optional: true
+
+  '@sailresearch/sdk-linux-arm64-gnu@0.18.3':
+    optional: true
+
+  '@sailresearch/sdk-linux-arm64-musl@0.18.3':
+    optional: true
+
+  '@sailresearch/sdk-linux-x64-gnu@0.18.3':
+    optional: true
+
+  '@sailresearch/sdk-linux-x64-musl@0.18.3':
+    optional: true
+
+  '@sailresearch/sdk-win32-x64-msvc@0.18.3':
+    optional: true
+
+  '@sailresearch/sdk@0.18.3(patch_hash=d1aee429260283463c47b0ddbbead11c1c25a84c87c3990acf581213b12aea44)':
+    dependencies:
+      '@types/node': 22.20.8
+    optionalDependencies:
+      '@sailresearch/sdk-darwin-arm64': 0.18.3
+      '@sailresearch/sdk-darwin-x64': 0.18.3
+      '@sailresearch/sdk-linux-arm64-gnu': 0.18.3
+      '@sailresearch/sdk-linux-arm64-musl': 0.18.3
+      '@sailresearch/sdk-linux-x64-gnu': 0.18.3
+      '@sailresearch/sdk-linux-x64-musl': 0.18.3
+      '@sailresearch/sdk-win32-x64-msvc': 0.18.3
+
   '@sentry/browser-utils@10.75.2':
     dependencies:
       '@sentry/conventions': 0.16.0
@@ -16274,13 +16403,13 @@ snapshots:
 
   '@types/ms@2.1.0': {}
 
+  '@types/node@22.20.8':
+    dependencies:
+      undici-types: 6.21.0
+
   '@types/node@24.13.3':
     dependencies:
       undici-types: 7.18.2
-
-  '@types/node@26.6.11':
-    dependencies:
-      undici-types: 8.9.0
 
   '@types/node@26.6.12':
     dependencies:
@@ -19348,7 +19477,7 @@ snapshots:
   jest-util@29.7.0:
     dependencies:
       '@jest/types': 29.6.3
-      '@types/node': 26.6.11
+      '@types/node': 26.6.12
       chalk: 4.1.2
       ci-info: 3.9.0
       graceful-fs: 4.2.11
@@ -19365,7 +19494,7 @@ snapshots:
 
   jest-worker@29.7.0:
     dependencies:
-      '@types/node': 26.6.11
+      '@types/node': 26.6.12
       jest-util: 29.7.0
       merge-stream: 2.0.0
       supports-color: 8.1.1
@@ -22270,6 +22399,8 @@ snapshots:
       magic-string: 1.4.5
       oxc-parser: 0.156.0
       rolldown: 1.4.0
+
+  undici-types@6.21.0: {}
 
   undici-types@7.18.2: {}
 

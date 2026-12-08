@@ -17,7 +17,7 @@ import {
   FUNCTION_METAFILE,
   functionBundlePlan,
   localOnlyReach,
-  profilerBinaryFiles,
+  nativeBinaryFiles,
   undeclaredImports,
 } from "../server/function-bundles.js";
 import {
@@ -169,12 +169,12 @@ const shipsImage = new Set(
   ),
 );
 
-const profilerBinary = await profilerBinaryFiles(metafile, WEB);
+const nativeBinaries = await nativeBinaryFiles(metafile, WEB);
 
 function besideOutput(output: string): readonly BundledFile[] {
   return [
     ...(shipsImage.has(output) ? agentImage : []),
-    ...[profilerBinary.get(output)].filter((file) => file !== undefined),
+    ...(nativeBinaries.get(output) ?? []),
   ];
 }
 
