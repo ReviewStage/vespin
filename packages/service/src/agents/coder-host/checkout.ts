@@ -28,6 +28,7 @@ import {
   type GitHubUser,
   noreplyAddress,
   REPOSITORY_SET_UNREACHED,
+  TOKEN_REPOSITORIES_MAX,
 } from "../../github/github-app.js";
 import { GITHUB_API_FAILURE_TAGS } from "../../github/github-refusal.js";
 import {
@@ -285,59 +286,71 @@ const ownRepositoriesOf = (
       )
     : Effect.succeed([]);
 
-export const deviceVmRepositoryToken = /* @__PURE__ */ Effect.fn("web/deviceVmRepositoryToken")(
-  function* (
-    target: ConversationTarget,
-    agent: Agent,
-  ): Effect.fn.Return<Option.Option<DeviceVmRepositoryToken>, CheckoutRefused, CheckoutServices> {
-    if (agent.githubAccess === GITHUB_ACCESS.TOKEN) return Option.none();
-    const app = yield* GitHubApp;
-    const workspace = yield* agentWorkspace(target, agent).pipe(Effect.mapError(refusedBy));
+const deviceVmMint = Effect.fnUntraced(function* (target: ConversationTarget, agent: Agent) {
+  if (agent.githubAccess === GITHUB_ACCESS.TOKEN) return Option.none<DeviceVmRepositoryToken>();
+  const app = yield* GitHubApp;
+  const workspace = yield* agentWorkspace(target, agent);
 
-    if (Option.isNone(workspace)) return Option.none();
-    const own = yield* ownRepositoriesOf(target, agent).pipe(Effect.mapError(refusedBy));
-    const ownFolders = new Set(own.map(workspaceFolderOf));
+  if (Option.isNone(workspace)) return Option.none<DeviceVmRepositoryToken>();
+  const own = yield* ownRepositoriesOf(target, agent);
+  const ownFolders = new Set(own.map(workspaceFolderOf));
 
-    const connected = yield* connectedRepositories({
-      workspaceId: workspace.value,
-      userId: target.userId,
-    }).pipe(Effect.mapError(refusedBy));
+  const connected = yield* connectedRepositories({
+    workspaceId: workspace.value,
+    userId: target.userId,
+  });
 
-    const onApp = connected.filter(
-      (each) => each.member === undefined && !ownFolders.has(workspaceFolderOf(each.fullName)),
+  const onApp = connected.filter(
+    (each) => each.member === undefined && !ownFolders.has(workspaceFolderOf(each.fullName)),
+  );
+
+  const anchor = own[0] ?? onApp[0]?.fullName;
+
+  if (anchor === undefined) return Option.none<DeviceVmRepositoryToken>();
+
+  const copied = onApp
+    .filter((each) => ownerOf(each.fullName) === ownerOf(anchor))
+    .slice(0, Math.max(0, TOKEN_REPOSITORIES_MAX - own.length));
+
+  const minted = yield* app.repositoriesWriteToken(
+    workspace.value,
+    [...own, ...copied.map((each) => each.fullName)],
+    undefined,
+  );
+
+  if (Result.isFailure(minted)) {
+    yield* Effect.logWarning(
+      `a VM agent's one GitHub token was not minted (${minted.failure.why}), so it reaches its own repository alone`,
     );
 
-    const anchor = own[0] ?? onApp[0]?.fullName;
+    return Option.none<DeviceVmRepositoryToken>();
+  }
 
-    if (anchor === undefined) return Option.none();
-    const copied = onApp.filter((each) => ownerOf(each.fullName) === ownerOf(anchor));
+  const { repositories, bearer, access } = minted.success;
 
-    const minted = yield* app
-      .repositoriesWriteToken(
-        workspace.value,
-        [...own, ...copied.map((each) => each.fullName)],
-        undefined,
-      )
-      .pipe(Effect.mapError(refusedBy));
+  return Option.some<DeviceVmRepositoryToken>({
+    bearer,
+    access,
+    own: repositories.slice(0, own.length),
+    copies: repositories.slice(own.length),
+  });
+});
 
-    if (Result.isFailure(minted)) {
-      yield* Effect.logWarning(
-        `a VM agent's one GitHub token was not minted (${minted.failure.why}), so it reaches its own repository alone`,
-      );
-
-      return Option.none();
-    }
-
-    const { repositories, bearer, access } = minted.success;
-
-    return Option.some({
-      bearer,
-      access,
-      own: repositories.slice(0, own.length),
-      copies: repositories.slice(own.length),
-    });
-  },
-);
+export const deviceVmRepositoryToken = (
+  target: ConversationTarget,
+  agent: Agent,
+): Effect.Effect<Option.Option<DeviceVmRepositoryToken>, never, CheckoutServices> =>
+  deviceVmMint(target, agent).pipe(
+    Effect.catch((failure) =>
+      Effect.as(
+        Effect.logWarning(
+          `a VM agent's one GitHub token was not minted (${failure._tag}), so it reaches its own repository alone`,
+        ),
+        Option.none<DeviceVmRepositoryToken>(),
+      ),
+    ),
+    Effect.withSpan("web/deviceVmRepositoryToken"),
+  );
 
 export function deviceVmCredentialOf(token: DeviceVmRepositoryToken): RepositoryCredential {
   const [first] = [...token.own, ...token.copies];

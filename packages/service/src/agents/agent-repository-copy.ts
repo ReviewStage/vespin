@@ -161,19 +161,13 @@ const deviceVmCopy = (
     const minted = yield* deviceVmRepositoryToken(
       { userId, conversationId: agent.conversationId },
       agent,
-    ).pipe(
-      Effect.catch((failure) =>
-        Effect.as(
-          Effect.logWarning(`a VM agent's one GitHub token was not minted: ${failure.reason}`),
-          Option.none(),
-        ),
-      ),
     );
 
     const covered = new Map(
-      Option.match(minted, { onNone: () => [], onSome: (token) => token.copies }).map(
-        (repository) => [workspaceFolderOf(repository.fullName), repository] as const,
-      ),
+      Option.match(minted, {
+        onNone: () => [],
+        onSome: (token) => [...token.own, ...token.copies],
+      }).map((repository) => [workspaceFolderOf(repository.fullName), repository] as const),
     );
 
     const copies = missing.flatMap((each) => {
