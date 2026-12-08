@@ -9,6 +9,11 @@ import {
 } from "@repo/features/description-comment-wire";
 import { INBOX_STATUS } from "@repo/features/inbox-wire";
 import {
+  DESCRIPTION_ACTOR,
+  DESCRIPTION_HISTORY_BOUNDS,
+  type DescriptionRevisionLine,
+} from "@repo/features/task-wire";
+import {
   type CollectionsStore,
   type EntityPool,
   entityPool,
@@ -34,6 +39,7 @@ import { PAGE, type PooledPage } from "./pages-kept.js";
 import { POOL_INDEX, POOL_KIND, type PoolRowsKey } from "./pool-rows.js";
 import { heldPoolRows } from "./pool-rows-read.js";
 import { ownedRows } from "./pooled-kept.js";
+import { pooledRevisions } from "./revisions-kept.js";
 import { pooledDescriptions } from "./task-record-kept.js";
 import { ITEM } from "./testing/agents-subject.js";
 import { task } from "./testing/tasks-subject.js";
@@ -391,6 +397,7 @@ it.effect("a task's kept description stops drawing once the task's own read find
         task: (taskId) => descriptions.forget(taskId),
         comments: () => Effect.void,
         pages: () => Effect.void,
+        history: () => Effect.void,
       },
       gate: () => true,
       tell: (held) => void Queue.offerUnsafe(told, held),
@@ -401,6 +408,127 @@ it.effect("a task's kept description stops drawing once the task's own read find
     const emptied = (): Effect.Effect<void> =>
       Effect.flatMap(Queue.take(told), (held) =>
         held[POOL_KIND.TASK_RECORD]?.[POOL_INDEX.TASK]?.[kept.id]?.rows?.length === 0
+          ? Effect.void
+          : emptied(),
+      );
+
+    yield* emptied();
+  }),
+);
+
+const KEPT_PAGES = 3;
+
+const KEPT_MOST = DESCRIPTION_HISTORY_BOUNDS.PAGE * KEPT_PAGES;
+
+function revision(seq: number): DescriptionRevisionLine {
+  return {
+    seq,
+    lastEdit: { actor: DESCRIPTION_ACTOR.DEVELOPER, at: seq * 10, duringCall: false },
+    startedAt: seq * 10 - 5,
+    changes: 1,
+  };
+}
+
+function newestFirst(count: number): readonly DescriptionRevisionLine[] {
+  return Array.from({ length: count }, (_, at) => revision(count - at));
+}
+
+it.effect(
+  "a task's history kept on one launch draws its newest pages by its task at the next",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const answered = newestFirst(KEPT_MOST + 10);
+      const before = yield* poolOn(file);
+      const histories = yield* pooledRevisions(before.pool, NOT_STORED);
+      yield* histories.keep("task-a", { revisions: answered });
+      yield* before.close;
+
+      const { pool, close } = yield* poolOn(file);
+      yield* Effect.addFinalizer(() => close);
+      const told = yield* Queue.unbounded<AppPoolRows>();
+
+      const reads = yield* heldPoolRows({
+        accountId: () => ACCOUNT,
+        pool,
+        gate: () => true,
+        tell: (held) => void Queue.offerUnsafe(told, held),
+      });
+
+      yield* reads.hold({ kind: POOL_KIND.REVISION, index: POOL_INDEX.TASK, value: "task-a" });
+
+      const drawn = (): Effect.Effect<unknown> =>
+        Effect.flatMap(Queue.take(told), (held) => {
+          const rows = held[POOL_KIND.REVISION]?.[POOL_INDEX.TASK]?.["task-a"]?.rows;
+
+          return rows !== undefined && rows.length > 0 ? Effect.succeed(rows) : drawn();
+        });
+
+      assert.deepEqual(yield* drawn(), [
+        {
+          id: "task-a",
+          revisions: newestFirst(KEPT_MOST + 10).slice(0, KEPT_MOST),
+          earlier: 11,
+        },
+      ]);
+    }),
+);
+
+it.effect(
+  "a device keeps the history of the forty tasks whose history it kept most lately, and lets the oldest go",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const before = yield* poolOn(file);
+      const histories = yield* pooledRevisions(before.pool, NOT_STORED);
+
+      for (const at of Array.from({ length: 41 }, (_, index) => index)) {
+        yield* histories.keep(`task-${at}`, { revisions: newestFirst(2) });
+      }
+
+      yield* before.close;
+
+      const { pool, close } = yield* poolOn(file);
+      yield* Effect.addFinalizer(() => close);
+      const after = yield* pooledRevisions(pool, NOT_STORED);
+
+      assert.deepEqual(
+        [
+          yield* after.loaded("task-0"),
+          yield* after.loaded("task-1"),
+          yield* after.loaded("task-40"),
+        ],
+        [undefined, { revisions: newestFirst(2) }, { revisions: newestFirst(2) }],
+      );
+    }),
+);
+
+it.effect("a task's kept history stops drawing once the task's history read is refused", () =>
+  Effect.gen(function* () {
+    const { pool, close } = yield* poolOn(join(yield* folder, "pool.sqlite"));
+    yield* Effect.addFinalizer(() => close);
+    const histories = yield* pooledRevisions(pool, NOT_STORED);
+    yield* histories.keep("task-a", { revisions: newestFirst(3) });
+    const told = yield* Queue.unbounded<AppPoolRows>();
+
+    const reads = yield* heldPoolRows({
+      accountId: () => ACCOUNT,
+      pool,
+      tasksHeld: {
+        task: () => Effect.void,
+        comments: () => Effect.void,
+        pages: () => Effect.void,
+        history: (taskId) => histories.forget(taskId),
+      },
+      gate: () => true,
+      tell: (held) => void Queue.offerUnsafe(told, held),
+    });
+
+    yield* reads.hold({ kind: POOL_KIND.REVISION, index: POOL_INDEX.TASK, value: "task-a" });
+
+    const emptied = (): Effect.Effect<void> =>
+      Effect.flatMap(Queue.take(told), (held) =>
+        held[POOL_KIND.REVISION]?.[POOL_INDEX.TASK]?.["task-a"]?.rows?.length === 0
           ? Effect.void
           : emptied(),
       );

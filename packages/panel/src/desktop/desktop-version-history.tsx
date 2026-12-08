@@ -369,9 +369,11 @@ class OlderVersionsUnread extends Error {
 
 function EarlierRow({
   before,
+  ready,
   onRead,
 }: {
   before: number;
+  ready: boolean;
   onRead: () => Promise<boolean>;
 }): React.JSX.Element {
   const older = useMutation({
@@ -386,12 +388,12 @@ function EarlierRow({
   const asked = older.isIdle;
 
   const read = () => {
-    if (!reading) older.mutate();
+    if (!reading && ready) older.mutate();
   };
 
   useEffect(() => {
-    if (near && asked) older.mutate();
-  }, [near, asked, older.mutate]);
+    if (near && asked && ready) older.mutate();
+  }, [near, asked, ready, older.mutate]);
 
   return (
     <div
@@ -410,7 +412,7 @@ function EarlierRow({
           more={before - 1}
           shown={false}
           onToggle={read}
-          busy={reading}
+          busy={reading || !ready}
           busyLabel={readingWords("older versions")}
         />
       )}
@@ -904,6 +906,7 @@ export function DesktopVersionHistory({
                     <EarlierRow
                       key={list.earlier}
                       before={list.earlier}
+                      ready={list.pageable}
                       onRead={versions.onLoadEarlier}
                     />
                   ) : null}
