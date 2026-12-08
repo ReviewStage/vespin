@@ -169,7 +169,6 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
-  useReducer,
   useRef,
   useState,
   useSyncExternalStore,
@@ -649,15 +648,9 @@ function useShownReplies<Reply extends ShownReply>(
 function useNewLine(key: string, ready: boolean, fresh: NewLine) {
   const feed = useContext(NewLinesContext);
   const [own] = useState(newLineHolds);
-  const [, redraw] = useReducer((moves: number) => moves + 1, 0);
   const holds = feed ?? own;
 
-  const move = (line: NewLine) => {
-    holds.move(key, line);
-    redraw();
-  };
-
-  return { line: holds.line(key, ready, fresh), move };
+  return { line: holds.line(key, ready, fresh), move: (line: NewLine) => holds.move(key, line) };
 }
 
 function useItemPlace(holder: InboxAnyHolder, tasks: TasksControl): string {
@@ -1241,15 +1234,28 @@ function TaskThreadBody({
   );
 
   const fresh = useFreshReplies(row.id);
+  const [picked, setPicked] = useState<{ readonly line: NewLine } | undefined>(undefined);
+  const picks = useRef(0);
 
   const newAt = newLineAt(
     shown.map((each) => itemLineMessage(each, readerId)),
-    fresh?.first ?? line,
+    picked === undefined ? (fresh?.first ?? line) : picked.line,
   );
 
   const markUnreadFrom = (message: InboxMessage) => {
-    moveLine(message.id === root?.id ? null : { id: message.id, at: message.createdAt });
-    void marks.onMarkUnreadFrom(row, { messageId: message.id, sentAt: message.createdAt });
+    const held = line;
+    const moved = message.id === root?.id ? null : { id: message.id, at: message.createdAt };
+    picks.current += 1;
+    const pick = picks.current;
+    moveLine(moved);
+    setPicked({ line: moved });
+    void marks
+      .onMarkUnreadFrom(row, { messageId: message.id, sentAt: message.createdAt })
+      .then((kept) => {
+        if (kept.kept || pick !== picks.current) return;
+        moveLine(held);
+        setPicked(undefined);
+      });
   };
 
   const newId = newAt === undefined ? undefined : shown[newAt]?.id;
