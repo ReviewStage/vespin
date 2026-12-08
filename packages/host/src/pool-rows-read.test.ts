@@ -30,6 +30,7 @@ import {
   type PlacedInboxRow,
   placedRow,
 } from "./inbox-collections.js";
+import { PAGE, type PooledPage } from "./pages-kept.js";
 import { POOL_INDEX, POOL_KIND, type PoolRowsKey } from "./pool-rows.js";
 import { heldPoolRows } from "./pool-rows-read.js";
 import { ownedRows } from "./pooled-kept.js";
@@ -386,7 +387,11 @@ it.effect("a task's kept description stops drawing once the task's own read find
     const reads = yield* heldPoolRows({
       accountId: () => ACCOUNT,
       pool,
-      tasksHeld: { task: (taskId) => descriptions.forget(taskId), comments: () => Effect.void },
+      tasksHeld: {
+        task: (taskId) => descriptions.forget(taskId),
+        comments: () => Effect.void,
+        pages: () => Effect.void,
+      },
       gate: () => true,
       tell: (held) => void Queue.offerUnsafe(told, held),
     });
@@ -404,6 +409,8 @@ it.effect("a task's kept description stops drawing once the task's own read find
   }),
 );
 
+const PAGE_ID = "5b1e0c2a-8d4f-4e6b-9a3c-1f7d2e8b6a40";
+
 function commentThread(id: string, pageId?: string): CommentThreadRow {
   return {
     id,
@@ -420,21 +427,82 @@ function commentThread(id: string, pageId?: string): CommentThreadRow {
   };
 }
 
-it.effect("a task's description threads kept on one launch draw by its task at the next", () =>
+it.effect(
+  "a task's threads kept on one launch draw at the next by its description and by its page",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const described = commentThread("0f9b5f6e-6a8e-4c51-9a0e-2c1f2f0b7a11");
+
+      const onPage = commentThread("7c2d9e41-3b5a-4f8e-a1c6-0d4b8f2e9a37", PAGE_ID);
+
+      const before = yield* poolOn(file);
+
+      yield* Effect.scoped(
+        Effect.flatMap(ownedRows(before.pool, COMMENT_THREAD), ({ rows }) =>
+          rows.answer([described, onPage], { gone: [] }),
+        ),
+      );
+      yield* before.close;
+
+      const { pool, close } = yield* poolOn(file);
+      yield* Effect.addFinalizer(() => close);
+      const told = yield* Queue.unbounded<AppPoolRows>();
+
+      const reads = yield* heldPoolRows({
+        accountId: () => ACCOUNT,
+        pool,
+        gate: () => true,
+        tell: (held) => void Queue.offerUnsafe(told, held),
+      });
+
+      yield* reads.hold({
+        kind: POOL_KIND.COMMENT_THREAD,
+        index: POOL_INDEX.TASK,
+        value: "task-a",
+      });
+      yield* reads.hold({ kind: POOL_KIND.COMMENT_THREAD, index: POOL_INDEX.PAGE, value: PAGE_ID });
+
+      const drawn = (): Effect.Effect<readonly unknown[]> =>
+        Effect.flatMap(Queue.take(told), (held) => {
+          const threads = held[POOL_KIND.COMMENT_THREAD];
+          const ofTask = threads?.[POOL_INDEX.TASK]?.["task-a"]?.rows ?? [];
+          const ofPage = threads?.[POOL_INDEX.PAGE]?.[PAGE_ID]?.rows ?? [];
+
+          return ofTask.length > 0 && ofPage.length > 0
+            ? Effect.succeed([ofTask, ofPage])
+            : drawn();
+        });
+
+      assert.deepEqual(yield* drawn(), [[described], [onPage]]);
+    }),
+);
+
+it.effect("a task's pages kept on one launch draw by its task at the next", () =>
   Effect.gen(function* () {
     const file = join(yield* folder, "pool.sqlite");
-    const described = commentThread("0f9b5f6e-6a8e-4c51-9a0e-2c1f2f0b7a11");
 
-    const onPage = commentThread(
-      "7c2d9e41-3b5a-4f8e-a1c6-0d4b8f2e9a37",
-      "5b1e0c2a-8d4f-4e6b-9a3c-1f7d2e8b6a40",
-    );
+    const page: PooledPage = {
+      id: PAGE_ID,
+      title: "Invite flow",
+      version: 2,
+      at: 1,
+      taskId: "task-a",
+    };
+
+    const onAgent: PooledPage = {
+      id: "9d3c1b7a-2e4f-4a6b-8c0d-5e7f9a1b3c2d",
+      title: "Agent notes",
+      version: 1,
+      at: 1,
+      agentId: "agent-a",
+    };
 
     const before = yield* poolOn(file);
 
     yield* Effect.scoped(
-      Effect.flatMap(ownedRows(before.pool, COMMENT_THREAD), ({ rows }) =>
-        rows.answer([described, onPage], { gone: [] }),
+      Effect.flatMap(ownedRows(before.pool, PAGE), ({ rows }) =>
+        rows.answer([page, onAgent], { gone: [] }),
       ),
     );
     yield* before.close;
@@ -450,15 +518,15 @@ it.effect("a task's description threads kept on one launch draw by its task at t
       tell: (held) => void Queue.offerUnsafe(told, held),
     });
 
-    yield* reads.hold({ kind: POOL_KIND.COMMENT_THREAD, index: POOL_INDEX.TASK, value: "task-a" });
+    yield* reads.hold({ kind: POOL_KIND.PAGE, index: POOL_INDEX.TASK, value: "task-a" });
 
     const drawn = (): Effect.Effect<unknown> =>
       Effect.flatMap(Queue.take(told), (held) => {
-        const rows = held[POOL_KIND.COMMENT_THREAD]?.[POOL_INDEX.TASK]?.["task-a"]?.rows;
+        const rows = held[POOL_KIND.PAGE]?.[POOL_INDEX.TASK]?.["task-a"]?.rows;
 
         return rows !== undefined && rows.length > 0 ? Effect.succeed(rows) : drawn();
       });
 
-    assert.deepEqual(yield* drawn(), [described]);
+    assert.deepEqual(yield* drawn(), [page]);
   }),
 );

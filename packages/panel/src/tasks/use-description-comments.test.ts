@@ -37,6 +37,8 @@ const READING = "reading";
 
 const KEPT = "Kept on this device";
 
+const KEPT_PAGE = "Kept on this device beside the page";
+
 const ANSWERED = "Answered by the service";
 
 const FAILED = "failed";
@@ -58,7 +60,11 @@ function heldAnswer(held: HeldComments) {
   }
 }
 
+const PAGE_ID = "7c2e9a41-3b5d-4f6e-8a1c-9d0b2e4f6a85";
+
 const SUBJECT = { taskId: TASK_ID } as const;
+
+const PAGE_SUBJECT = { taskId: TASK_ID, pageId: PAGE_ID } as const;
 
 let root: Root | undefined;
 
@@ -90,8 +96,8 @@ function thread(quote: string): DescriptionCommentThread {
   };
 }
 
-function Comments({ onScreen }: { onScreen: boolean }): React.JSX.Element {
-  const control = useDescriptionComments(SUBJECT, onScreen);
+function Comments({ onScreen, onPage }: { onScreen: boolean; onPage: boolean }): React.JSX.Element {
+  const control = useDescriptionComments(onPage ? PAGE_SUBJECT : SUBJECT, onScreen);
 
   return createElement(
     "p",
@@ -104,7 +110,7 @@ function Comments({ onScreen }: { onScreen: boolean }): React.JSX.Element {
   );
 }
 
-function mountComments(applied: boolean, held: HeldComments, shownFirst: boolean) {
+function mountComments(applied: boolean, held: HeldComments, shownFirst: boolean, onPage: boolean) {
   const document = stateWith(
     { [SYNC_FAMILY.TASKS.switch]: true },
     {
@@ -116,6 +122,11 @@ function mountComments(applied: boolean, held: HeldComments, shownFirst: boolean
       [LIVE_READ.POOL_ROWS]: {
         [POOL_KIND.COMMENT_THREAD]: {
           [POOL_INDEX.TASK]: { [TASK_ID]: { rows: [{ ...thread(KEPT), taskId: TASK_ID }] } },
+          [POOL_INDEX.PAGE]: {
+            [PAGE_ID]: {
+              rows: [{ ...thread(KEPT_PAGE), taskId: TASK_ID, page: { id: PAGE_ID, version: 1 } }],
+            },
+          },
         },
       },
     },
@@ -131,7 +142,7 @@ function mountComments(applied: boolean, held: HeldComments, shownFirst: boolean
   root = createRoot(shown);
 
   const drawn = (onScreen: boolean) =>
-    act(() => root?.render(withQueryClient(createElement(Comments, { onScreen }))));
+    act(() => root?.render(withQueryClient(createElement(Comments, { onScreen, onPage }))));
 
   drawn(shownFirst);
 
@@ -143,6 +154,7 @@ test.each([
     applied: true,
     held: HELD_COMMENTS.NONE,
     shownFirst: false,
+    onPage: false,
     drawn: KEPT,
     recorded: [{ source: SURFACE_SOURCE.LOCAL, placeholder: SURFACE_PLACEHOLDER.NONE }],
   },
@@ -150,21 +162,45 @@ test.each([
     applied: true,
     held: HELD_COMMENTS.NONE,
     shownFirst: true,
+    onPage: false,
     drawn: KEPT,
     recorded: [{ source: SURFACE_SOURCE.LOCAL, placeholder: SURFACE_PLACEHOLDER.BLANK }],
   },
-  { applied: false, held: HELD_COMMENTS.NONE, shownFirst: false, drawn: READING, recorded: [] },
+  {
+    applied: true,
+    held: HELD_COMMENTS.NONE,
+    shownFirst: false,
+    onPage: true,
+    drawn: KEPT_PAGE,
+    recorded: [],
+  },
+  {
+    applied: false,
+    held: HELD_COMMENTS.NONE,
+    shownFirst: false,
+    onPage: false,
+    drawn: READING,
+    recorded: [],
+  },
   {
     applied: true,
     held: HELD_COMMENTS.ANSWERED,
     shownFirst: false,
+    onPage: false,
     drawn: ANSWERED,
     recorded: [{ source: SURFACE_SOURCE.LOCAL, placeholder: SURFACE_PLACEHOLDER.NONE }],
   },
-  { applied: true, held: HELD_COMMENTS.REFUSED, shownFirst: false, drawn: FAILED, recorded: [] },
+  {
+    applied: true,
+    held: HELD_COMMENTS.REFUSED,
+    shownFirst: false,
+    onPage: false,
+    drawn: FAILED,
+    recorded: [],
+  },
 ])(
-  "a task's comments draw the threads the device keeps while their held read is pending, once the host applied sync-tasks, and the held read's answer or refusal over them (applied: $applied, shown first: $shownFirst, drawn: $drawn)",
-  async ({ applied, held, shownFirst, drawn, recorded }) => {
+  "a task's comments, and a page's, draw the threads the device keeps while their held read is pending, once the host applied sync-tasks, and the held read's answer or refusal over them (applied: $applied, shown first: $shownFirst, on a page: $onPage, drawn: $drawn)",
+  async ({ applied, held, shownFirst, onPage, drawn, recorded }) => {
     const spans: PanelSpan[] = [];
     uninstall = installSurfaceOpenRecorder((span) => spans.push(span), SURFACE_PLATFORM.WEB);
     vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((frame) => {
@@ -172,7 +208,7 @@ test.each([
 
       return 0;
     });
-    const { shown, drawn: shownNow } = mountComments(applied, held, shownFirst);
+    const { shown, drawn: shownNow } = mountComments(applied, held, shownFirst, onPage);
 
     await vi.waitFor(() => assert.equal(shown.textContent, drawn));
     shownNow(true);

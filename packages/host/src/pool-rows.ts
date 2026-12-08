@@ -6,6 +6,7 @@ import type { PlacedInboxRow } from "./inbox-collections.js";
 import type { ThreadMessage } from "./inbox-messages.js";
 import type { DrawnManagerThread } from "./manager-threads-pool.js";
 import type { PooledMessage } from "./messages-pool.js";
+import type { PooledPage } from "./pages-kept.js";
 import type { PooledTurn, TranscriptHeadRow } from "./turns-pool.js";
 
 export const POOL_KIND = {
@@ -18,6 +19,7 @@ export const POOL_KIND = {
   TRANSCRIPT_HEAD: "transcriptHead",
   TASK_RECORD: "taskRecord",
   COMMENT_THREAD: "commentThread",
+  PAGE: "page",
 } as const;
 
 export type PoolKind = (typeof POOL_KIND)[keyof typeof POOL_KIND];
@@ -31,6 +33,7 @@ export const POOL_INDEX = {
   PINNED: "pinned",
   ATTENTION: "attention",
   WHOLE: "whole",
+  PAGE: "page",
 } as const;
 
 export interface PoolKindRows {
@@ -43,6 +46,7 @@ export interface PoolKindRows {
   readonly [POOL_KIND.TRANSCRIPT_HEAD]: TranscriptHeadRow;
   readonly [POOL_KIND.TASK_RECORD]: Task;
   readonly [POOL_KIND.COMMENT_THREAD]: CommentThreadRow;
+  readonly [POOL_KIND.PAGE]: PooledPage;
 }
 
 export type PoolRow = PoolKindRows[PoolKind];
@@ -110,7 +114,13 @@ const taskRecordKey = Schema.Struct({
 
 const commentThreadKey = Schema.Struct({
   kind: Schema.Literal(POOL_KIND.COMMENT_THREAD),
-  index: Schema.Literal(POOL_INDEX.TASK),
+  index: Schema.Literals([POOL_INDEX.TASK, POOL_INDEX.PAGE]),
+  value: Schema.NonEmptyString,
+});
+
+const pageKey = Schema.Struct({
+  kind: Schema.Literal(POOL_KIND.PAGE),
+  index: Schema.Literals([POOL_INDEX.TASK, POOL_INDEX.AGENT]),
   value: Schema.NonEmptyString,
 });
 
@@ -124,6 +134,7 @@ const poolRowsKeySchema = Schema.Union([
   transcriptHeadKey,
   taskRecordKey,
   commentThreadKey,
+  pageKey,
 ]);
 
 export type PoolRowsKey = typeof poolRowsKeySchema.Type;
@@ -142,6 +153,7 @@ export const poolRowsFollowSchema = Schema.Union([
   transcriptHeadKey,
   taskRecordKey,
   commentThreadKey,
+  pageKey,
 ]);
 
 export type PoolRowsFollow = typeof poolRowsFollowSchema.Type;

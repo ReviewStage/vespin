@@ -201,6 +201,7 @@ import {
 import { useDescriptionComments } from "../tasks/use-description-comments.js";
 import { usePlainLinkNames } from "../tasks/use-link-standing.js";
 import { OnLeavingHere, PullRequestsOnGitHub } from "../tasks/use-open-link.js";
+import { usePageLines, usePageOpenSpan } from "../tasks/use-page-lines.js";
 import {
   type ChangesKindTab,
   DRAWN_KINDS,
@@ -2558,7 +2559,15 @@ export function SidePanel({
     onDiscard: (draftId: string) => discardCloudDraft(account, cloudPlace, draftId),
   };
 
-  const pageLines = useQuery(pagesQuery(pagePlace)).data ?? NO_PAGES;
+  const drawnPages = usePageLines(pagePlace);
+  const pageLines = drawnPages.lines ?? NO_PAGES;
+
+  const shownPage = tab === undefined ? undefined : panel.pages.find((each) => sameTab(each, tab));
+
+  const pageShown =
+    shown && panel.open && shownPage !== undefined && pageStandsOn(shownPage, pagePlace);
+
+  usePageOpenSpan(shownPage?.page, pageShown, drawnPages);
 
   const pagesElsewhere = useMemo(
     () =>
