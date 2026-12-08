@@ -898,8 +898,18 @@ const decodeHeldKeys = Schema.decodeUnknownOption(heldKeysSchema);
 
 type HeldReads = typeof heldKeysSchema.Type;
 
+const heldReadsDecoded = new WeakMap<object, HeldReads>();
+
 function heldReads<Row extends object>(synced: SyncedCollection<Row, string>): HeldReads {
-  return Option.getOrElse(decodeHeldKeys(synced.mark(HELD_MARK)?.value), (): HeldReads => ({}));
+  const value = synced.mark(HELD_MARK)?.value;
+  const decoded = Predicate.isObject(value) ? heldReadsDecoded.get(value) : undefined;
+
+  if (decoded !== undefined) return decoded;
+  const reads = Option.getOrElse(decodeHeldKeys(value), (): HeldReads => ({}));
+
+  if (Predicate.isObject(value)) heldReadsDecoded.set(value, reads);
+
+  return reads;
 }
 
 function keptCursors<Row extends object>(
