@@ -1,4 +1,16 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { it } from "@effect/vitest";
 import { Duration, Effect, Predicate } from "effect";
 import { TestClock } from "effect/testing";
@@ -37,7 +49,7 @@ function boxOfAgedFiles() {
     const { args } = command.ask;
 
     if (command.ask.command !== "find") return undefined;
-    const folders = args.slice(0, args.indexOf("-mindepth"));
+    const folders = args.slice(args.indexOf("-P") + 1, args.indexOf("-mindepth"));
     const olderThan = Number(args[args.indexOf("-mmin") + 1]?.replace("+", ""));
 
     for (const [path, minutes] of left) {
@@ -50,6 +62,47 @@ function boxOfAgedFiles() {
   };
 
   return { left, run };
+}
+
+function boxOnDisk() {
+  const root = mkdtempSync(join(tmpdir(), "stale-secrets-"));
+  const at = (path: string) => join(root, path);
+
+  const aged = (path: string, minutes: number) => {
+    writeFileSync(at(path), "fixture");
+
+    const when = new Date(Date.now() - minutes * 60_000);
+    utimesSync(at(path), when, when);
+  };
+
+  mkdirSync(at("/tmp/.sandbox-uploads"), { recursive: true });
+  mkdirSync(at("/workspace"), { recursive: true });
+  symlinkSync(at("/workspace"), at("/tmp/.sandbox-env"));
+  aged("/workspace/old-work", 30);
+  aged("/tmp/.sandbox-uploads/stale.sh", 45);
+  aged("/tmp/.sandbox-uploads/in-flight.sh", 2);
+
+  const run = (command: MemoryCommand) => {
+    if (command.ask.command !== "find") return undefined;
+    const { args } = command.ask;
+    const end = args.indexOf("||");
+    const words = end === -1 ? args : args.slice(0, end);
+    execFileSync(
+      "find",
+      words.map((word) => (word.startsWith("/tmp/") ? at(word) : word)),
+    );
+
+    return { exitCode: 0, stdout: "", stderr: "" };
+  };
+
+  const standing = () =>
+    [
+      "/workspace/old-work",
+      "/tmp/.sandbox-uploads/stale.sh",
+      "/tmp/.sandbox-uploads/in-flight.sh",
+    ].filter((path) => existsSync(at(path)));
+
+  return { run, standing, removed: () => rmSync(root, { recursive: true, force: true }) };
 }
 
 function detailOf(failure: SandboxError): string | undefined {
@@ -190,6 +243,25 @@ it.effect(
 
       assert.deepEqual([...box.left.keys()], FILES_LEFT);
     }),
+);
+
+it.effect("the sweep never follows a secret folder replaced by a link to other work", () =>
+  Effect.acquireUseRelease(
+    Effect.sync(boxOnDisk),
+    (box) =>
+      Effect.gen(function* () {
+        const memory = memorySandbox({ run: box.run });
+        yield* memory.service.create(CREATE_ASK);
+
+        yield* memory.service.getOrCreate({ ...CREATE_ASK, id: NAME });
+
+        assert.deepEqual(box.standing(), [
+          "/workspace/old-work",
+          "/tmp/.sandbox-uploads/in-flight.sh",
+        ]);
+      }),
+    (box) => Effect.sync(box.removed),
+  ),
 );
 
 it.effect("a snapshot is taken only once the stale secret files are gone", () =>
