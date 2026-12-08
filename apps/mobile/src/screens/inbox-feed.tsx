@@ -711,11 +711,12 @@ function TaskThreadCard({
     readThrough: splittingReadThrough(tailWeighed, item.readThrough),
   };
 
-  const body = feedCardBody(
-    drawnThread,
-    doors.newLines.line(entry.key, true, newLineOf(tailThread)),
-    drawnThread.replies,
-  );
+  const heldLine = doors.newLines.line(entry.key, true, newLineOf(tailThread), {
+    readThrough: item.readThrough,
+    markedUnread: item.markedUnread === true,
+  });
+
+  const body = feedCardBody(drawnThread, heldLine, drawnThread.replies);
 
   const openPlace = () =>
     router.push(
@@ -1495,7 +1496,7 @@ export function InboxFeedList({
 
   const newLines: NewLineHolds = useMemo(
     () => ({
-      line: (key, ready, fresh) => linesNow.current.line(key, ready, fresh),
+      line: (key, ready, fresh, mark) => linesNow.current.line(key, ready, fresh, mark),
       move: (key, line) => {
         linesNow.current.move(key, line);
         setHeldLines((now) => ({ ...now }));

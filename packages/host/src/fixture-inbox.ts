@@ -4030,16 +4030,37 @@ export function inboxSentFile(
 
 export type InboxReadMarks = ReadonlyMap<string, boolean>;
 
+export type InboxUnreadFroms = ReadonlyMap<string, number>;
+
+const NO_UNREAD_FROMS: InboxUnreadFroms = new Map();
+
+function unreadFromItem(item: InboxItem, sentAt: number): InboxItem {
+  const readThrough = sentAt - 1;
+
+  return item.unread === true && item.markedUnread === true && item.readThrough === readThrough
+    ? item
+    : { ...item, unread: true, markedUnread: true, readThrough };
+}
+
 export function inboxReadMarksAppState(
   state: AppStateSnapshot,
   marks: InboxReadMarks,
+  froms: InboxUnreadFroms = NO_UNREAD_FROMS,
 ): AppStateSnapshot {
   if (marks.size === 0) return state;
 
   return feedItemsChanged(state, (item) => {
     const unread = marks.get(item.id);
+    const from = froms.get(item.id);
 
-    return unread === undefined || (item.unread === true) === unread ? item : { ...item, unread };
+    if (unread === true && from !== undefined) return unreadFromItem(item, from);
+
+    if (unread === undefined || (item.unread === true) === unread) return item;
+
+    if (unread) return { ...item, unread, markedUnread: true };
+    const { markedUnread: _, ...kept } = item;
+
+    return { ...kept, unread, readThrough: Math.max(item.readThrough ?? 0, item.updatedAt) };
   });
 }
 

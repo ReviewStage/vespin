@@ -19,8 +19,13 @@ export interface NewLineMark {
   readonly readThrough: number | null;
 }
 
+export interface NewLineReadMark {
+  readonly readThrough: number | undefined;
+  readonly markedUnread: boolean;
+}
+
 export interface NewLineHolds {
-  readonly line: (key: string, ready: boolean, fresh: NewLine) => NewLine;
+  readonly line: (key: string, ready: boolean, fresh: NewLine, mark?: NewLineReadMark) => NewLine;
   readonly move: (key: string, line: NewLine) => void;
 }
 
@@ -69,14 +74,29 @@ export function newLineAt(
   return first !== undefined && first.at > line.at ? 0 : undefined;
 }
 
+function markedBack(was: NewLineReadMark, now: NewLineReadMark): boolean {
+  if (now.markedUnread && !was.markedUnread) return true;
+
+  if (was.readThrough === undefined) return false;
+
+  return now.readThrough === undefined || now.readThrough < was.readThrough;
+}
+
 export function newLineHolds(): NewLineHolds {
   const held = new Map<string, NewLine>();
+  const marks = new Map<string, NewLineReadMark>();
 
   return {
-    line: (key, ready, fresh) => {
+    line: (key, ready, fresh, mark) => {
       const line = held.get(key);
+      const was = marks.get(key);
 
-      if (line !== undefined) return line;
+      if (mark !== undefined) marks.set(key, mark);
+
+      const released =
+        line === null && was !== undefined && mark !== undefined && markedBack(was, mark);
+
+      if (line !== undefined && !released) return line;
 
       if (ready) held.set(key, fresh);
 
