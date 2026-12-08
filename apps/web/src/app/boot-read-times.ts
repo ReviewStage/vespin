@@ -27,6 +27,12 @@ const BOOT_READS: readonly BootRead[] = [
   },
 ];
 
+const DOCUMENT_TIMES = [
+  { mark: "responseStart", name: "boot.document.response_start_ms" },
+  { mark: "responseEnd", name: "boot.document.response_end_ms" },
+  { mark: "domInteractive", name: "boot.document.dom_interactive_ms" },
+] as const;
+
 const READ_INITIATORS: ReadonlySet<string> = new Set(["fetch", "xmlhttprequest"]);
 
 function firstReadOf(
@@ -34,6 +40,20 @@ function firstReadOf(
   path: string,
 ): PerformanceResourceTiming | undefined {
   return reads.find((read) => new URL(read.name).pathname === path);
+}
+
+function documentTimes(usableAt: number): readonly (readonly [string, number])[] {
+  const [navigation] = performance
+    .getEntriesByType("navigation")
+    .filter((entry): entry is PerformanceNavigationTiming => "domInteractive" in entry);
+
+  return navigation === undefined
+    ? []
+    : DOCUMENT_TIMES.flatMap(({ mark, name }) => {
+        const at = navigation[mark];
+
+        return at > 0 && at <= usableAt ? [[name, Math.round(at)] as const] : [];
+      });
 }
 
 export function bootReadTimes(usableAt: number): Readonly<Record<string, number>> {
@@ -44,8 +64,9 @@ export function bootReadTimes(usableAt: number): Readonly<Record<string, number>
         "initiatorType" in entry && READ_INITIATORS.has(String(entry.initiatorType)),
     );
 
-  return Object.fromEntries(
-    BOOT_READS.flatMap(({ path, start, end }) => {
+  return Object.fromEntries([
+    ...documentTimes(usableAt),
+    ...BOOT_READS.flatMap(({ path, start, end }) => {
       const read = firstReadOf(reads, path);
 
       return read === undefined || read.responseEnd > usableAt
@@ -55,5 +76,5 @@ export function bootReadTimes(usableAt: number): Readonly<Record<string, number>
             [end, Math.round(read.responseEnd)],
           ];
     }),
-  );
+  ]);
 }
