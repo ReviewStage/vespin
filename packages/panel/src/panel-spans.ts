@@ -395,6 +395,7 @@ export function endWindowSpan(
 ): void {
   if (windowStart === undefined || windowStart.ended.has(name)) return;
   windowStart.ended.add(name);
+  performance.mark(name);
   recordPanelSpan({ name, startedAt: windowStart.at, endedAt: Date.now(), attributes });
 }
 

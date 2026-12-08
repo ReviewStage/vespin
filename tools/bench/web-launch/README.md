@@ -92,3 +92,34 @@ pnpm --filter @repo/bench web-launch:node -- --housekeeping early --housekeeping
 
 A sandbox's numbers compare only with each other, so quote both sides from
 one run.
+
+## The panel's launch
+
+`panel-run.ts` times the web app itself landing on a page: the real
+`app.html`, built for production with the fixture switch on
+(`import.meta.env.DEV` defined true, the one flag the switch reads), so it
+draws the panel over fixture data with no sign-in. Each launch starts a fresh
+headless Chrome on a fresh profile with no DevTools attached: the page
+watches its own long animation frames and paints and posts them back once
+`window.first_usable` stands and no frame has run for two seconds.
+
+```sh
+pnpm --filter @repo/bench web-launch:panel -- --runs 10
+pnpm --filter @repo/bench web-launch:panel -- --build before=../main --build after=. --frames
+```
+
+- **`--route`** (`/personal/task/42?fixture=tasks-transcript`): the address
+  launched, any page and `RUN_PROFILE` the fixture serves.
+- **`--build label=<checkout>`**, **`--runs`** (10), **`--warm`** (1) and
+  **`--work`** as above; launches interleave across builds.
+- **`--frames`:** prints each launch's frames of 50 ms or more, when each
+  started, and the script that ran longest in it.
+
+It reports, as p50 and p90: first paint, largest contentful paint,
+`window.first_usable` (the panel's own mark, from the navigation), the
+longest frame, the time in frames of 50 ms or more, and how many there were.
+
+Time it only this way. Playwright, or any client of the DevTools protocol,
+makes V8 collect the source positions of the whole app chunk while it
+evaluates, a re-parse of several megabytes that adds a few hundred
+milliseconds to the module's frame and that no real user pays.
