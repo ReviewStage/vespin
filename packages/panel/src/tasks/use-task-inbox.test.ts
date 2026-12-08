@@ -9,7 +9,7 @@ import {
   INBOX_SCOPE_KIND,
 } from "@repo/features/agent-view";
 import { FAILURE_FACT } from "@repo/features/failure-facts";
-import { inboxRowOf } from "@repo/features/inbox-digest";
+import { inboxAskingThread, inboxRowOf } from "@repo/features/inbox-digest";
 import { EMPTY_INBOX_DRAFT } from "@repo/features/inbox-draft";
 import { filesLost, UNHEARD_UNDELIVERED } from "@repo/features/inbox-undelivered";
 import {
@@ -540,6 +540,55 @@ test("an answer drawn on its thread before the service takes it stands once, nev
     ].filter((words) => words === WORDS),
     [WORDS],
   );
+});
+
+test("an answer picked on an ask stands answered from the press, through a read that has yet to hold it", async () => {
+  const question = ITEM.thread?.[0] ?? assert.fail("the question");
+
+  const ask = {
+    type: INBOX_ASK.DECIDE,
+    options: [{ label: "Raise it" }],
+    status: INBOX_ASK_STATUS.OPEN,
+  };
+
+  const asking: InboxItem = { ...ITEM, thread: [{ ...question, ask }] };
+
+  const reads = handHostReads({ items: feedOf(asking) });
+  const agents = agentsControl({ agentIds: [AGENT], messageInbox: () => new Promise(() => {}) });
+  let control: TaskInboxControl | undefined;
+
+  function Card() {
+    useDraftsOwner(undefined);
+    control = useTaskInbox({
+      taskId: TASK,
+      shown: false,
+      waiting: false,
+      readerId: READER.userId,
+      agents,
+    });
+
+    return null;
+  }
+
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  roots.push(root);
+  act(() => root.render(withQueryClient(createElement(Card))));
+  await settle();
+  const inbox = () => control ?? assert.fail("the card read its inbox");
+
+  const open = () =>
+    [...inbox().board.open, ...inbox().board.settled].flatMap((item) =>
+      inboxAskingThread(item).filter((message) => message.ask?.status === INBOX_ASK_STATUS.OPEN),
+    ).length;
+
+  const before = open();
+  act(() => inbox().onMessage(asking, { ...EMPTY_INBOX_DRAFT, choices: ["Raise it"] }));
+  await settle();
+  const pressed = open();
+  act(() => reads.deliverItems(feedOf({ ...asking, updatedAt: 4_000 })));
+  await settle();
+
+  assert.deepEqual([before, pressed, open()], [1, 0, 0]);
 });
 
 test("on a session that draws messages from the device, an Inbox reply and a thread start the service refused draw as not delivered on the item they were pressed from, and Delete lets the start go under its own key", async () => {
