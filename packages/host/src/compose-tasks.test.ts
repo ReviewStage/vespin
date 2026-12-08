@@ -121,10 +121,9 @@ const WHOLE_HELD_PLATFORM = Layer.mergeAll(
     collections: {
       open: async (file) =>
         keptCollectionsOver(
-          await keptSqliteStore(
-            heldWhole(nodeSqlitePrimitives(file)),
-            DESKTOP_COLLECTIONS_BUDGET_BYTES,
-          ),
+          await keptSqliteStore(heldWhole(nodeSqlitePrimitives(file)), {
+            budgetBytes: DESKTOP_COLLECTIONS_BUDGET_BYTES,
+          }),
         ),
       kept: SWITCHED_KINDS,
     },
@@ -136,12 +135,13 @@ const PLATFORMS = [
   ["with the tasks family synced", SYNCED_PLATFORM, true],
 ] as const;
 
-const launchedOver = (directory: string, key: string) =>
+const launchedOver = (directory: string, ...keys: readonly [string, ...string[]]) =>
   Effect.gen(function* () {
     const copy = yield* localCopy(yield* sqliteBackend(directory));
+    let minted = 0;
 
     const pool = yield* entityPool({
-      mintKey: () => key,
+      mintKey: () => keys[Math.min(minted++, keys.length - 1)] ?? keys[0],
       replayRefused: Effect.void,
       store: copy.store,
     });
@@ -721,7 +721,13 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
-      const pool = yield* entityPool({ mintKey: () => "edit-key", replayRefused: Effect.void });
+
+      const pool = yield* entityPool({
+        mintKey: () => "edit-key",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
+
       const { call, openTask, description } = yield* subject(service, { pool });
       yield* openTask(INVITES);
       yield* followSettled;
@@ -749,11 +755,69 @@ it.effect(
 );
 
 it.effect(
+  "typing after an edit the service did not answer waits behind it as one save through a relaunch, and both land in order once sent",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-edit-");
+      const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
+      const launched = launchedOver(directory, "edit-key", "typing-key");
+
+      const quit = yield* Scope.make();
+      const before = yield* Scope.provide(quit)(launched);
+      const first = yield* Scope.provide(quit)(subject(service, { pool: before.pool }));
+      yield* first.openTask(INVITES);
+      yield* followSettled;
+      const base = first.description(INVITES)?.description.body ?? "";
+      const typed = `${base}\n\nInvites expire.`;
+      const typedAfter = `${typed}\n\nAdmins can resend them.`;
+      const typedLast = `${typedAfter}\n\nA resend starts the week again.`;
+      service.editUntaken = TASK_CALL_FAILURE.UNANSWERED;
+
+      for (const [from, value] of [
+        [base, typed],
+        [typed, typedAfter],
+        [typedAfter, typedLast],
+      ] as const) {
+        yield* Effect.forkIn(
+          first.call("TASKS_EDIT", {
+            taskId: INVITES,
+            edit: { description: { base: from, value } },
+          }),
+          quit,
+        );
+        yield* followSettled;
+      }
+
+      yield* Scope.close(quit, Exit.void);
+
+      const again = yield* Scope.make();
+      const { pool, waiting } = yield* Scope.provide(again)(launched);
+      const relaunched = yield* Scope.provide(again)(subject(service, { pool }));
+      yield* pool.requeue(waiting, relaunched.tasks.queueable);
+      service.editUntaken = undefined;
+      service.editKeys = [];
+      yield* pool.resend;
+      yield* followSettled;
+
+      assert.deepEqual(service.editKeys, ["edit-key", "typing-key"]);
+      assert.equal(service.tasks.find((each) => each.id === INVITES)?.description.body, typedLast);
+      assert.deepEqual(pool.queued(), []);
+      yield* Scope.close(again, Exit.void);
+    }).pipe(Effect.provide(LOCAL_PLATFORM)),
+);
+
+it.effect(
   "an edit answered as already written keeps its body on the open description when its read back gets no answer",
   () =>
     Effect.gen(function* () {
       const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
-      const pool = yield* entityPool({ mintKey: () => "edit-key", replayRefused: Effect.void });
+
+      const pool = yield* entityPool({
+        mintKey: () => "edit-key",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
+
       const { call, openTask, description } = yield* subject(service, { pool });
       yield* openTask(INVITES);
       yield* followSettled;
@@ -782,7 +846,13 @@ it.effect(
       const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
       const record = polledRecord(service, INVITES);
       service.recordLives[INVITES] = record;
-      const pool = yield* entityPool({ mintKey: () => "edit-key", replayRefused: Effect.void });
+
+      const pool = yield* entityPool({
+        mintKey: () => "edit-key",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
+
       const { call, openTask, description } = yield* subject(service, { pool });
       yield* openTask(INVITES);
       yield* followSettled;
@@ -823,7 +893,13 @@ it.effect(
 it.effect("an edit the service refuses outright answers at once and waits in no outbox", () =>
   Effect.gen(function* () {
     const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
-    const pool = yield* entityPool({ mintKey: () => "edit-key", replayRefused: Effect.void });
+
+    const pool = yield* entityPool({
+      mintKey: () => "edit-key",
+      replayedForMs: Number.POSITIVE_INFINITY,
+      replayRefused: Effect.void,
+    });
+
     const { call } = yield* subject(service, { pool });
     service.editUntaken = TASK_CALL_FAILURE.UNANSWERED;
     service.editCause = {
@@ -846,7 +922,13 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
-      const pool = yield* entityPool({ mintKey: () => "edit-key", replayRefused: Effect.void });
+
+      const pool = yield* entityPool({
+        mintKey: () => "edit-key",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
+
       const { call, openTask, description } = yield* subject(service, { pool });
       yield* openTask(INVITES);
       yield* followSettled;
@@ -1658,7 +1740,13 @@ it.effect(
       const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
       const history = polledLive<"revisions", HistoryRefusal>(["revisions"]);
       service.historyLives[INVITES] = history;
-      const pool = yield* entityPool({ mintKey: () => "restore-key", replayRefused: Effect.void });
+
+      const pool = yield* entityPool({
+        mintKey: () => "restore-key",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
+
       const harness = yield* subject(service, { held: memoryKept(), pool });
       yield* harness.call("TASKS_REFRESH", undefined);
       yield* harness.listed();

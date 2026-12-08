@@ -1,5 +1,5 @@
 import { AGENT_KIND, type AgentKind } from "./agent-wire.js";
-import { type InboxDigest, inboxRowOf } from "./inbox-digest.js";
+import { type InboxDigest, inboxAskingThread } from "./inbox-digest.js";
 import {
   ANSWER_TONE,
   INBOX_EVENT_WORDS,
@@ -693,8 +693,7 @@ export function chatThreadSummaryReplies<Item extends Pick<InboxItem, "key">>(
 }
 
 export function chatAskOf(item: InboxItem, readerId: string | undefined): ChatAsk | undefined {
-  const asking =
-    item.status === INBOX_STATUS.OPEN ? openAskOf(inboxRowOf(item).digest.openAsks) : undefined;
+  const asking = item.status === INBOX_STATUS.OPEN ? openAskOf(inboxAskingThread(item)) : undefined;
 
   const ask = asking !== undefined && knownAsk(asking.ask) ? asking.ask : undefined;
 

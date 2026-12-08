@@ -24,7 +24,12 @@ const TASK_LIST = { read: "taskList", kind: "task", workspace: "w1" } as const;
 const FIRST = { id: "t1", name: "First" };
 const SECOND = { id: "t2", name: "Second" };
 
-const RENAME: QueuedEntry = { name: "tasks.rename", key: "key-1", input: { taskId: "t1" } };
+const RENAME: QueuedEntry = {
+  name: "tasks.rename",
+  key: "key-1",
+  input: { taskId: "t1" },
+  laidAt: 0,
+};
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -190,7 +195,7 @@ const diskIn = (directory: string): CollectionsDisk => ({
     await mkdir(dirname(file), { recursive: true });
 
     return keptCollectionsOver(
-      await keptSqliteStore(nodeSqlitePrimitives(file), Number.MAX_SAFE_INTEGER),
+      await keptSqliteStore(nodeSqlitePrimitives(file), { budgetBytes: Number.MAX_SAFE_INTEGER }),
     );
   },
 });
@@ -370,7 +375,7 @@ it.effect(
       yield* (yield* queuesOf(later)).outbox.added(RENAME);
       yield* later.close;
       yield* TestClock.adjust("8 days");
-      assert.deepEqual(yield* restored(yield* tabOpened(on)), []);
+      assert.deepEqual(yield* restored(yield* tabOpened(on)), [RENAME]);
     }),
 );
 

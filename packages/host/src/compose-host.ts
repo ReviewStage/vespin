@@ -15,6 +15,7 @@ import {
   HostedTaskClient,
   HostedTerminalClient,
   HostedWorkspaceClient,
+  IDEMPOTENCY_KEY,
 } from "@repo/features";
 import { agentAtWork } from "@repo/features/agent-status";
 import {
@@ -83,6 +84,7 @@ import {
   type Environment,
   LoopbackListener,
   MirrorPlatform,
+  PlatformMemoryWarnings,
   Reporter,
   ShutdownSignal,
   TerminalSocket,
@@ -300,6 +302,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const { report } = yield* Reporter;
     const localDriver = yield* Effect.serviceOption(LocalDatabaseDriver);
     const localBackend = yield* Effect.serviceOption(LocalStoreBackend);
+    const memoryWarnings = yield* Effect.serviceOption(PlatformMemoryWarnings);
     const fileSystemContext = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
     yield* Effect.provideContext(forgetRetiredEntityFile(kernel.stateRoot), fileSystemContext);
 
@@ -400,12 +403,17 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       kernel.runMode.requiresAccount
         ? {
             mintKey: kernel.createId,
+            replayedForMs: IDEMPOTENCY_KEY.REPLAYED_FOR_MS,
             replayRefused: Effect.sync(() => offlineRefused.raise()),
             holder: accountId,
             store: local === undefined ? undefined : switches.kept(local.store),
           }
         : undefined,
     );
+
+    if (Option.isSome(memoryWarnings)) {
+      yield* Effect.forkScoped(Stream.runForEach(memoryWarnings.value, () => pool.relieve));
+    }
 
     const held = local?.held;
 

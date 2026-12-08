@@ -20,6 +20,7 @@ import { POOL_INDEX, POOL_KIND, type PoolRowsKey } from "@repo/host/pool-rows";
 import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, test, vi } from "vitest";
+import { keptItemHome } from "../inbox-route.js";
 import { LiveReadSubscription } from "../live-reads.js";
 import { fakeActPort, heldUntilClosed } from "../testing/app-bridge.js";
 import { signedInAs } from "../testing/app-state.js";
@@ -148,37 +149,54 @@ test("a session that keeps the Inbox on the device lists the account's kept thre
   );
 });
 
-test("a kept thread's card draws its messages from the thread's kept message rows, in thread order", async () => {
+const ASKED = TASK_ITEM.thread?.[0] ?? assert.fail("the asking message");
+
+const REPLY = {
+  id: "f1b2c3d4-0000-4000-8000-000000000009",
+  author: INBOX_MESSAGE_AUTHOR.MEMBER,
+  member: { userId: ACCOUNT.id, name: ACCOUNT.name },
+  text: "Retry once.",
+  createdAt: 3_000,
+};
+
+test.each([
+  {
+    on: "its kept message rows, in thread order",
+    rows: [REPLY, ASKED],
+    digested: [ASKED],
+  },
+  {
+    on: "its digest's newest messages while its kept rows have yet to hold them, once",
+    rows: [ASKED],
+    digested: [ASKED, REPLY],
+  },
+  {
+    on: "its digest while its kept rows have yet to answer",
+    rows: undefined,
+    digested: [ASKED, REPLY],
+  },
+])("a kept thread's card draws its messages from $on", async ({ rows, digested }) => {
   fakeActPort({ [ACT_KIND.POOL_ROWS_FOLLOW]: () => heldUntilClosed(() => undefined) });
-
-  const reply = {
-    id: "f1b2c3d4-0000-4000-8000-000000000009",
-    author: INBOX_MESSAGE_AUTHOR.MEMBER,
-    member: { userId: ACCOUNT.id, name: ACCOUNT.name },
-    text: "Retry once.",
-    createdAt: 3_000,
-  };
-
-  const asked = TASK_ITEM.thread?.[0] ?? assert.fail("the asking message");
 
   writeAppState({
     ...signedInAs(ACCOUNT),
     [LIVE_READ.INBOX_ITEMS]: { rows: { [INBOX_SCOPE_KIND.TASK]: {} }, stored: true },
-    [LIVE_READ.POOL_ROWS]: {
-      [POOL_KIND.INBOX_MESSAGE]: {
-        [POOL_INDEX.THREAD]: {
-          [TASK_ITEM.id]: {
-            rows: [
-              { ...reply, threadId: TASK_ITEM.id },
-              { ...asked, threadId: TASK_ITEM.id },
-            ],
+    ...(rows === undefined
+      ? undefined
+      : {
+          [LIVE_READ.POOL_ROWS]: {
+            [POOL_KIND.INBOX_MESSAGE]: {
+              [POOL_INDEX.THREAD]: {
+                [TASK_ITEM.id]: {
+                  rows: rows.map((message) => ({ ...message, threadId: TASK_ITEM.id })),
+                },
+              },
+            },
           },
-        },
-      },
-    },
+        }),
   });
 
-  const kept = inboxItemOfRow(inboxRowOf(TASK_ITEM));
+  const kept = inboxItemOfRow(inboxRowOf({ ...TASK_ITEM, thread: digested }));
   const drawn: (InboxItem | undefined)[] = [];
 
   function Card(): null {
@@ -200,5 +218,51 @@ test("a kept thread's card draws its messages from the thread's kept message row
   assert.deepEqual(
     drawn.at(-1)?.thread?.map((message) => message.text),
     ["A failed email is retried as the agent sets it up.", "Retry once."],
+  );
+});
+
+test("a link to a thread kept on the device finds its home among the keys still followed, never in a released key's rows", async () => {
+  fakeActPort({ [ACT_KIND.POOL_ROWS_FOLLOW]: () => heldUntilClosed(() => undefined) });
+
+  writeAppState({
+    ...signedInAs(ACCOUNT),
+    [LIVE_READ.INBOX_ITEMS]: { rows: { [INBOX_SCOPE_KIND.TASK]: {} }, stored: true },
+    [LIVE_READ.POOL_ROWS]: {
+      [POOL_KIND.INBOX_THREAD]: {
+        [POOL_INDEX.ATTENTION]: { [ACCOUNT.id]: { rows: [placed(TASK_ITEM, ON_TASK)] } },
+        [POOL_INDEX.WHOLE]: { [ACCOUNT.id]: { rows: [placed(AGENT_ITEM, null)] } },
+      },
+    },
+  });
+
+  const client = testQueryClientNow();
+  const homes = () => [keptItemHome(client, TASK_ITEM.id), keptItemHome(client, AGENT_ITEM.id)];
+  const released = homes();
+
+  function Drawing(): null {
+    useInboxItems(INBOX_ITEMS_REACH.WHOLE);
+
+    return null;
+  }
+
+  root = createRoot(globalThis.document.createElement("div"));
+  await act(async () => {
+    root?.render(
+      withQueryClient(
+        createElement(Fragment, null, createElement(LiveReadSubscription), createElement(Drawing)),
+      ),
+    );
+  });
+  await settleQueries();
+
+  assert.deepEqual(
+    { released, followed: homes() },
+    {
+      released: [{ agentId: "agent-a", taskId: ON_TASK }, undefined],
+      followed: [
+        { agentId: "agent-a", taskId: ON_TASK },
+        { agentId: "agent-b", taskId: null },
+      ],
+    },
   );
 });

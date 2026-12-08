@@ -1,4 +1,5 @@
 import {
+  type KeptSqliteSizes,
   keptCollectionsOver,
   keptSqliteStore,
   type SqlitePrimitives,
@@ -31,7 +32,7 @@ export function opfsDatabase(databaseName: string): Promise<BrowserWASQLiteDatab
 
 export async function keptCollectionsIn(
   database: BrowserWASQLiteDatabase,
-  budgetBytes: number,
+  sizes: KeptSqliteSizes,
 ): Promise<KeptCollectionsDatabase> {
-  return keptCollectionsOver(await keptSqliteStore(primitivesOver(database), budgetBytes));
+  return keptCollectionsOver(await keptSqliteStore(primitivesOver(database), sizes));
 }

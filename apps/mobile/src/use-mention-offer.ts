@@ -21,13 +21,15 @@ import {
   type MentionSources,
   mentionOffer,
   mentionPaths,
+  type PlacedPage,
   pageCandidate,
   pathCandidates,
+  placedPages,
   pullRequestCandidate,
   type RepositoryPath,
 } from "@repo/features/mention-offer";
 import { agentName } from "@repo/features/model-label";
-import { PAGE_OWNER } from "@repo/features/page-wire";
+import { PAGE_OWNER, type PageLine, type PagePlace } from "@repo/features/page-wire";
 import type { Pill } from "@repo/features/pill-words";
 import { pullRequestMarkState } from "@repo/features/pull-request-model";
 import { TASK_TREE_ENTRY } from "@repo/features/task-wire";
@@ -216,9 +218,7 @@ function useFoundAgents(
 
 const selectNoPages = (): undefined => undefined;
 
-function pagesOf(taskId: string) {
-  return (state: AppStateSnapshot) => state[LIVE_READ.PAGES][PAGE_OWNER.TASK][taskId]?.rows;
-}
+const selectPagePool = (state: AppStateSnapshot) => state[LIVE_READ.PAGES];
 
 const NO_OFFER: MentionOffered = { narrowed: undefined, groups: [] };
 
@@ -288,10 +288,20 @@ function useMentionState(
 
   useLiveFollow(readTask, (id) => acts[ACT_KIND.TASKS_PAGES_FOLLOW]({ taskId: id }));
 
-  const pages = useQuery({
+  const pagePool = useQuery({
     ...appStateQuery,
-    select: useMemo(() => (readTask === undefined ? selectNoPages : pagesOf(readTask)), [readTask]),
+    select: reading ? selectPagePool : selectNoPages,
   }).data;
+
+  const ownPages = useMemo(
+    (): PagePlace | undefined => (readTask === undefined ? undefined : { taskId: readTask }),
+    [readTask],
+  );
+
+  const ownRead = readTask === undefined ? undefined : pagePool?.[PAGE_OWNER.TASK][readTask];
+
+  const pagesRead =
+    readTask === undefined || ownRead?.rows !== undefined || ownRead?.failed === true;
 
   const current = taskId === undefined ? undefined : shared?.tasks.get(taskId);
   const repository = current?.repository ?? place.repository ?? null;
@@ -373,10 +383,17 @@ function useMentionState(
     const now = Date.now();
     const marks = new Map<string, ChipMark>();
 
-    const pageRows =
-      taskId === undefined
-        ? []
-        : (pages ?? []).map((page) => pageCandidate(page, taskId, now, step));
+    const placed =
+      pagePool === undefined
+        ? undefined
+        : placedPages(pagePool, ownPages, (each) =>
+            "taskId" in each ? shared.tasks.get(each.taskId)?.name : undefined,
+          );
+
+    const pageRowsOf = (pages: readonly PlacedPage<PageLine>[] | undefined) =>
+      (pages ?? []).map(({ page, place, where }) =>
+        pageCandidate(page, { place, where }, now, step),
+      );
 
     const pullRequests = (taskPullRequests?.pullRequests ?? []).flatMap(
       (pullRequest): MentionCandidate[] => {
@@ -398,7 +415,7 @@ function useMentionState(
     );
 
     const unread: readonly [MentionOfferFrom, boolean][] = [
-      [MENTION_FROM.PAGES, taskId !== undefined && pages === undefined],
+      [MENTION_FROM.PAGES, !pagesRead],
       [MENTION_FROM.SKILLS, skills?.reading === true],
       [MENTION_FROM.APPS, readsApps && appsPending],
       [MENTION_FROM.SERVERS, readsServers && servers === undefined],
@@ -415,7 +432,8 @@ function useMentionState(
       typed,
       found,
       followerIds: new Set((current?.followers ?? []).map((follower) => follower.userId)),
-      pages: pageRows,
+      pages: pageRowsOf(placed?.here),
+      pagesElsewhere: pageRowsOf(placed?.elsewhere),
       pullRequests,
       files: mentionPaths(pathCandidates(paths ?? [], { workspace: step, repository })),
       skills: skills?.rows,
@@ -437,7 +455,9 @@ function useMentionState(
     agentId,
     description,
     current,
-    pages,
+    pagePool,
+    ownPages,
+    pagesRead,
     taskPullRequests,
     paths,
     repository,

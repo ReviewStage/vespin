@@ -12,11 +12,15 @@ import { FAILURE_FACT } from "@repo/features/failure-facts";
 import { inboxRowOf } from "@repo/features/inbox-digest";
 import { EMPTY_INBOX_DRAFT } from "@repo/features/inbox-draft";
 import {
+  INBOX_ASK,
+  INBOX_ASK_STATUS,
   INBOX_MESSAGE_AUTHOR,
+  INBOX_REPLY,
   INBOX_STATUS,
   INBOX_WIRE_VERSION,
   type InboxItem,
 } from "@repo/features/inbox-wire";
+import { INBOX_SENDING, inboxSendingDrawn } from "@repo/features/inbox-writes";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { type ShownFailureSentry, sendShownFailure } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
@@ -321,25 +325,33 @@ test.each([
 
 const KEPT_ACCOUNT = { id: READER.userId, email: "dana@example.com", name: READER.name };
 
-function keepOnDevice(item: InboxItem): void {
+function keepOnDevice(items: readonly InboxItem[] | undefined): void {
   writeAppState({
     ...signedInAs(KEPT_ACCOUNT),
     [LIVE_READ.INBOX_ITEMS]: { rows: { [INBOX_SCOPE_KIND.TASK]: {} }, stored: true },
-    [LIVE_READ.POOL_ROWS]: {
-      [POOL_KIND.INBOX_THREAD]: {
-        [POOL_INDEX.WHOLE]: {
-          [KEPT_ACCOUNT.id]: { rows: [{ ...inboxRowOf(item), taskId: null }] },
-        },
-      },
-    },
+    [LIVE_READ.POOL_ROWS]:
+      items === undefined
+        ? {}
+        : {
+            [POOL_KIND.INBOX_THREAD]: {
+              [POOL_INDEX.WHOLE]: {
+                [KEPT_ACCOUNT.id]: {
+                  rows: items.map((item) => ({ ...inboxRowOf(item), taskId: null })),
+                },
+              },
+            },
+          },
   });
 }
 
-async function ownKeptInbox(agents: ReturnType<typeof agentsControl>) {
+async function ownKeptInbox(
+  agents: ReturnType<typeof agentsControl>,
+  kept: readonly InboxItem[] | undefined,
+) {
   fakeAppBridge({});
   testQueryClientNow().clear();
   fakeActPort({ [ACT_KIND.POOL_ROWS_FOLLOW]: () => heldUntilClosed(() => undefined) });
-  keepOnDevice(ITEM);
+  keepOnDevice(kept);
 
   let control: TaskInboxControl | undefined;
 
@@ -372,7 +384,7 @@ async function ownKeptInbox(agents: ReturnType<typeof agentsControl>) {
 }
 
 test("an agent's own Inbox, on a session that keeps the Inbox on the device, draws the agent's kept threads", async () => {
-  const inbox = await ownKeptInbox(agentsControl({ agentIds: [AGENT] }));
+  const inbox = await ownKeptInbox(agentsControl({ agentIds: [AGENT] }), [ITEM]);
 
   assert.deepEqual(
     inbox().board.open.map((item) => item.id),
@@ -393,6 +405,7 @@ test("a reply the service took is not laid as the whole thread of a thread kept 
         return new Promise((resolve) => answers.push(resolve));
       },
     }),
+    [ITEM],
   );
 
   const kept = inbox().board.open[0] ?? assert.fail("the kept thread");
@@ -417,8 +430,61 @@ test("a reply the service took is not laid as the whole thread of a thread kept 
 
   await act(async () => answers[0]?.({ item: landed }));
   await settle();
-  keepOnDevice(landed);
+  keepOnDevice([landed]);
   await settle();
 
   assert.equal(inbox().board.open[0]?.thread, undefined);
+});
+
+test("an agent's own Inbox kept on the device reads until its feed answers, then stands read with none of the agent's threads", async () => {
+  const inbox = await ownKeptInbox(agentsControl({ agentIds: [AGENT] }), undefined);
+  const before = inbox().reading;
+
+  keepOnDevice([{ ...ITEM, agentId: "agent-elsewhere" }]);
+  await settle();
+
+  assert.deepEqual(
+    { before, after: inbox().reading, open: inbox().board.open.length },
+    { before: true, after: false, open: 0 },
+  );
+});
+
+test("an answer drawn on its thread before the service takes it stands once, never again as sending", () => {
+  const question = ITEM.thread?.[0] ?? assert.fail("the question");
+
+  const asking: InboxItem = {
+    ...ITEM,
+    needsReply: true,
+    thread: [
+      {
+        ...question,
+        ask: {
+          type: INBOX_ASK.DECIDE,
+          options: [{ label: "Raise it" }, { label: "Keep it" }],
+          status: INBOX_ASK_STATUS.OPEN,
+        },
+      },
+    ],
+  };
+
+  const answers = { ask: question.id, reply: INBOX_REPLY.CHOSE, choices: ["Raise it"] };
+  const key = "e1b2c3d4-0000-4000-8000-000000000041";
+
+  const drawn = inboxSendingDrawn(
+    asking,
+    [{ kind: INBOX_SENDING.REPLY, key, text: WORDS, answers, at: 2_000 }],
+    READER,
+  );
+
+  const pending = new Map([
+    [asking.id, [{ key, text: WORDS, attachments: [], answers, at: 2_000 }]],
+  ]);
+
+  assert.deepEqual(
+    [
+      ...(drawn.thread ?? []).map((message) => message.text),
+      ...pendingRepliesOn(pending, drawn).map((reply) => reply.text),
+    ].filter((words) => words === WORDS),
+    [WORDS],
+  );
 });

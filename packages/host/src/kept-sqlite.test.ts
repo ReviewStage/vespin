@@ -5,10 +5,10 @@ import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { type StoredKind, syncedCollection } from "@repo/sync";
-import { BasicIndex, createLiveQueryCollection, IR } from "@tanstack/db";
+import { BasicIndex, createLiveQueryCollection, IR, type LoadSubsetOptions } from "@tanstack/db";
 import { managedStorageTarget } from "@tanstack/db-sqlite-persistence-core";
 import { Effect } from "effect";
-import { keptCollectionsOver, keptSqliteStore } from "./kept-sqlite.js";
+import { type KeptSqliteStore, keptCollectionsOver, keptSqliteStore } from "./kept-sqlite.js";
 import { nodeSqlitePrimitives } from "./node/index.js";
 
 interface Row {
@@ -57,6 +57,24 @@ const RANKED_KINDS = [
     rows: ranked([5, 3, null, 3, 9, undefined, 1.5, 3, -2, 7, null, 12, 0, 3, 8]),
     pushed: true,
     equals: [3, 1.5, 42],
+    ranges: true,
+  },
+  {
+    kind: { name: "mostly-null", version: 1 },
+    rows: ranked([
+      ...Array.from({ length: 30 }, (_, n) => (n % 5 === 0 ? undefined : null)),
+      7,
+      6,
+      9,
+      3,
+      1,
+      4,
+      3,
+      5,
+    ]),
+    pushed: true,
+    equals: [9],
+    ranges: true,
   },
   {
     kind: { name: "texts", version: 1 },
@@ -110,12 +128,14 @@ const RANKED_KINDS = [
     rows: ranked([3, Number.NaN, 1, Number.POSITIVE_INFINITY, null, 2, Number.NEGATIVE_INFINITY]),
     pushed: false,
     equals: [2],
+    ranges: false,
   },
   {
     kind: { name: "mixed", version: 1 },
     rows: ranked([3, "3", 10, "10", null, 2, "b", 1]),
     pushed: false,
     equals: [3],
+    ranges: false,
   },
   {
     kind: { name: "unsafe-integers", version: 1 },
@@ -154,12 +174,30 @@ const RANK = new IR.PropRef(["rank"]);
 
 const EVERY_ROW = new IR.Value(true);
 
+const RANGES = [
+  new IR.Func("gt", [RANK, new IR.Value(2)]),
+  new IR.Func("lte", [RANK, new IR.Value(3)]),
+];
+
+const COUNTED = { KIND: "kind", ANSWER: "answer" } as const;
+
+type Counted = (typeof COUNTED)[keyof typeof COUNTED];
+
 interface RankedKind {
   readonly pushed: boolean;
   readonly equals: readonly (number | string)[];
+  readonly ranges?: boolean;
 }
 
-function requestsFor({ pushed, equals }: RankedKind) {
+interface RankedRequest {
+  readonly label: string;
+  readonly pushes: boolean;
+  readonly counted: Counted;
+  readonly asked: LoadSubsetOptions;
+  readonly whole: LoadSubsetOptions;
+}
+
+function requestsFor({ pushed, equals, ranges }: RankedKind): readonly RankedRequest[] {
   const windows = WINDOWS.map((window) => {
     const orderBy = [
       {
@@ -175,6 +213,7 @@ function requestsFor({ pushed, equals }: RankedKind) {
     return {
       label: `${window.direction} ${window.nulls} ${window.offset}+${window.limit}`,
       pushes: pushed,
+      counted: COUNTED.KIND,
       asked: { orderBy, limit: window.limit, offset: window.offset },
       whole: { where: EVERY_ROW, orderBy, limit: window.limit, offset: window.offset },
     };
@@ -186,25 +225,41 @@ function requestsFor({ pushed, equals }: RankedKind) {
     return {
       label: `rank = ${value}`,
       pushes: true,
+      counted: COUNTED.KIND,
       asked: { where },
       whole: { where: new IR.Func("and", [where, EVERY_ROW]) },
     };
   });
 
+  const windowsOfRange = (ranges === undefined ? [] : RANGES).map((where) => ({
+    label: `rank ${where.name}`,
+    pushes: ranges === true,
+    counted: COUNTED.ANSWER,
+    asked: { where },
+    whole: { where: new IR.Func("not", [new IR.Func("not", [where])]) },
+  }));
+
   const nothingAsked = {
     label: "an empty and",
     pushes: false,
+    counted: COUNTED.KIND,
     asked: { where: new IR.Func("and", []) },
     whole: { where: EVERY_ROW },
   };
 
-  return [...windows, ...equalities, nothingAsked];
+  return [...windows, ...equalities, ...windowsOfRange, nothingAsked];
+}
+
+interface FailingOpen {
+  store: KeptSqliteStore | undefined;
+  closing: Promise<void> | undefined;
+  armed: boolean;
 }
 
 const opened = (file: string, budgetBytes: number) =>
   Effect.acquireRelease(
     Effect.promise(async () =>
-      keptCollectionsOver(await keptSqliteStore(nodeSqlitePrimitives(file), budgetBytes)),
+      keptCollectionsOver(await keptSqliteStore(nodeSqlitePrimitives(file), { budgetBytes })),
     ),
     (database) => Effect.promise(() => database.close()),
   );
@@ -230,6 +285,63 @@ const keptCount = (file: string, budgetBytes: number, kind: StoredKind) =>
       });
     }),
   );
+
+it.effect(
+  "a transaction that fails while recording opens, closed before it settles, still records every open in the order it was made",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* temporaryDirectoryScoped("kept-sqlite-"), "collections.sqlite");
+      const primitives = nodeSqlitePrimitives(file);
+
+      const failing: FailingOpen = { store: undefined, closing: undefined, armed: false };
+
+      const store = yield* Effect.promise(() =>
+        keptSqliteStore(
+          {
+            ...primitives,
+            run: async (sql, params) => {
+              if (!failing.armed || !sql.includes("kind_opened") || params[0] !== "a") {
+                return primitives.run(sql, params);
+              }
+
+              failing.armed = false;
+              failing.closing = failing.store?.close();
+              await failing.store?.opened("b");
+              throw new Error("disk I/O error");
+            },
+            exec: async (sql) => {
+              await primitives.exec(sql);
+
+              if (sql === "ROLLBACK") throw new Error("cannot rollback - no transaction is active");
+            },
+          },
+          { budgetBytes: UNBOUNDED },
+        ),
+      );
+
+      failing.store = store;
+      yield* Effect.promise(() => store.opened("a"));
+      failing.armed = true;
+
+      yield* Effect.promise(async () => {
+        await store.adapter.claimCacheGeneration?.("a").catch(() => undefined);
+        await failing.closing;
+      });
+
+      const reopened = nodeSqlitePrimitives(file);
+
+      const recorded = yield* Effect.promise(() =>
+        reopened.all("SELECT name FROM kind_opened ORDER BY at", []),
+      );
+
+      yield* Effect.promise(() => reopened.close());
+
+      assert.deepEqual(
+        recorded.map((row) => row.name),
+        ["a", "b"],
+      );
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
 
 it.effect(
   "a store opened over its budget drops whole kinds, the one opened longest ago first, until it fits on disk, and keeps the rest",
@@ -284,7 +396,7 @@ it.effect(
                 return rows;
               },
             },
-            UNBOUNDED,
+            { budgetBytes: UNBOUNDED },
           ),
         ),
         (opened) => Effect.promise(() => opened.close()),
@@ -307,7 +419,7 @@ it.effect(
         const target = managedStorageTarget(claim.storageCollectionId, claim.claimId);
         const ctx = { cacheGenerationClaimId: claim.claimId };
 
-        for (const { label, pushes, asked, whole } of requestsFor(ranks)) {
+        for (const { label, pushes, counted, asked, whole } of requestsFor(ranks)) {
           read.rows = 0;
 
           const answered = yield* Effect.promise(() =>
@@ -321,7 +433,10 @@ it.effect(
             kind: kind.name,
             label,
             same: answered.map((row) => row.key).join() === full.map((row) => row.key).join(),
-            pushedAsExpected: readForAsk < rows.size === pushes,
+            pushedAsExpected:
+              (counted === COUNTED.KIND
+                ? readForAsk < rows.size
+                : readForAsk === answered.length) === pushes,
           });
         }
       }
@@ -340,7 +455,9 @@ it.effect(
       const file = join(yield* temporaryDirectoryScoped("kept-sqlite-"), "collections.sqlite");
 
       const store = yield* Effect.acquireRelease(
-        Effect.promise(() => keptSqliteStore(nodeSqlitePrimitives(file), UNBOUNDED)),
+        Effect.promise(() =>
+          keptSqliteStore(nodeSqlitePrimitives(file), { budgetBytes: UNBOUNDED }),
+        ),
         (opened) => Effect.promise(() => opened.close()),
       );
 
@@ -451,7 +568,7 @@ it.effect(
                 return rows;
               },
             },
-            UNBOUNDED,
+            { budgetBytes: UNBOUNDED },
           ),
         ),
         (opened) => Effect.promise(() => opened.close()),
