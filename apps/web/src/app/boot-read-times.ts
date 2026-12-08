@@ -36,7 +36,7 @@ function firstReadOf(
   return reads.find((read) => new URL(read.name).pathname === path);
 }
 
-export function bootReadTimes(): Readonly<Record<string, number>> {
+export function bootReadTimes(usableAt: number): Readonly<Record<string, number>> {
   const reads = performance
     .getEntriesByType("resource")
     .filter(
@@ -48,7 +48,7 @@ export function bootReadTimes(): Readonly<Record<string, number>> {
     BOOT_READS.flatMap(({ path, start, end }) => {
       const read = firstReadOf(reads, path);
 
-      return read === undefined
+      return read === undefined || read.responseEnd > usableAt
         ? []
         : [
             [start, Math.round(read.startTime)],

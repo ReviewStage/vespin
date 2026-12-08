@@ -129,7 +129,10 @@ export function initWebSentry(build: WebSentryBuild, queryClient: QueryClient): 
           parentSpan: null,
           attributes:
             span.name === PANEL_SPAN.WINDOW_FIRST_USABLE
-              ? { ...span.attributes(), ...bootReadTimes() }
+              ? {
+                  ...span.attributes(),
+                  ...bootReadTimes(span.endedAt - Date.now() + performance.now()),
+                }
               : span.attributes(),
         }).end(new Date(span.endedAt));
       });
