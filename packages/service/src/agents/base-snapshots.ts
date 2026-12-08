@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { BASE_SNAPSHOT_STATE } from "@repo/database/base-snapshot-vocabulary";
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
+  type BaseSnapshotBuild,
   type BaseSnapshotKey,
   baseSnapshotBuildFailed,
   baseSnapshotBuildOf,
@@ -36,6 +37,7 @@ import {
   Option,
   Predicate,
   Result,
+  Schedule,
   Schema,
 } from "effect";
 import { AUTH_DEPLOYMENT_ENVIRONMENT, DEPLOYMENT_ENVIRONMENT } from "../auth/auth-deployment.js";
@@ -95,6 +97,16 @@ type BaseSnapshotMessage = typeof buildMessageSchema.Type;
 
 const decodeBuildMessage = Schema.decodeUnknownEffect(buildMessageSchema);
 
+class BaseSnapshotNotPublished extends Data.TaggedError("BaseSnapshotNotPublished")<{
+  readonly reason: string;
+}> {}
+
+type QueueSend = (
+  topic: string,
+  message: BaseSnapshotMessage,
+  options: { readonly retentionSeconds: number },
+) => Promise<{ readonly messageId: string | null }>;
+
 class BaseSnapshotUnprovisioned extends Data.TaggedError("BaseSnapshotUnprovisioned")<{
   readonly exitCode: number;
   readonly step: string | undefined;
@@ -105,7 +117,7 @@ class BaseSnapshotUnprovisioned extends Data.TaggedError("BaseSnapshotUnprovisio
 interface BaseSnapshotBuildsService {
   readonly publish: (
     message: BaseSnapshotMessage,
-  ) => Effect.Effect<void, never, BaseSnapshotBuildServices>;
+  ) => Effect.Effect<string | undefined, BaseSnapshotNotPublished, BaseSnapshotBuildServices>;
 }
 
 function buildSandboxName(key: BaseSnapshotKey, claimedAt: Date): string {
@@ -299,20 +311,19 @@ const consumeBaseSnapshotBuild = (
     Effect.annotateLogs({ provisionHash: message.provisionHash, vcpus: message.vcpus }),
   );
 
-const vercelPublish = (message: BaseSnapshotMessage) =>
-  Effect.tryPromise(() =>
-    send(BASE_SNAPSHOT_BUILD.TOPIC, message, {
-      retentionSeconds: Math.ceil(Duration.toSeconds(BASE_SNAPSHOT_BUILD.RETENTION)),
-    }),
-  ).pipe(
+const queuedPublish = (sending: QueueSend) => (message: BaseSnapshotMessage) =>
+  Effect.tryPromise({
+    try: () =>
+      sending(BASE_SNAPSHOT_BUILD.TOPIC, message, {
+        retentionSeconds: Math.ceil(Duration.toSeconds(BASE_SNAPSHOT_BUILD.RETENTION)),
+      }),
+    catch: (failure) => new BaseSnapshotNotPublished({ reason: failureKind(failure) }),
+  }).pipe(
     Effect.timeoutOption(BASE_SNAPSHOT_BUILD.PUBLISH_WAIT),
     Effect.flatMap((sent) =>
       Option.isSome(sent)
-        ? Effect.void
-        : Effect.logWarning("a base snapshot build's publish outlasted its bound"),
-    ),
-    Effect.catch((failure) =>
-      Effect.logWarning(`a base snapshot build was not published: ${failureKind(failure)}`),
+        ? Effect.succeed(sent.value.messageId ?? undefined)
+        : Effect.fail(new BaseSnapshotNotPublished({ reason: "outlasted its bound" })),
     ),
   );
 
@@ -327,10 +338,12 @@ const deliveredInProcess = (message: BaseSnapshotMessage) =>
 
 const inProcessPublish = (
   message: BaseSnapshotMessage,
-): Effect.Effect<void, never, BaseSnapshotBuildServices> =>
+): Effect.Effect<string | undefined, never, BaseSnapshotBuildServices> =>
   Effect.gen(function* () {
     const services = yield* Effect.context<BaseSnapshotBuildServices>();
     yield* Effect.forkDetach(deliveredInProcess(message).pipe(Effect.provideContext(services)));
+
+    return undefined;
   });
 
 const BaseSnapshotBuilds = Context.Reference<BaseSnapshotBuildsService>(
@@ -338,19 +351,18 @@ const BaseSnapshotBuilds = Context.Reference<BaseSnapshotBuildsService>(
   { defaultValue: () => ({ publish: inProcessPublish }) },
 );
 
-export const baseSnapshotBuildsFromEnvironment = Layer.effect(
-  BaseSnapshotBuilds,
-  Effect.map(
-    Config.option(Config.String(AUTH_DEPLOYMENT_ENVIRONMENT.ENVIRONMENT)),
-    (deployment): BaseSnapshotBuildsService => ({
-      publish: Option.exists(
-        deployment,
-        (named) =>
-          named === DEPLOYMENT_ENVIRONMENT.PRODUCTION || named === DEPLOYMENT_ENVIRONMENT.PREVIEW,
-      )
-        ? vercelPublish
-        : inProcessPublish,
-    }),
+export const baseSnapshotBuildsQueuedWith = (sending: QueueSend) =>
+  Layer.succeed(BaseSnapshotBuilds, { publish: queuedPublish(sending) });
+
+export const baseSnapshotBuildsFromEnvironment = Layer.unwrap(
+  Effect.map(Config.option(Config.String(AUTH_DEPLOYMENT_ENVIRONMENT.ENVIRONMENT)), (deployment) =>
+    Option.exists(
+      deployment,
+      (named) =>
+        named === DEPLOYMENT_ENVIRONMENT.PRODUCTION || named === DEPLOYMENT_ENVIRONMENT.PREVIEW,
+    )
+      ? baseSnapshotBuildsQueuedWith(send)
+      : Layer.succeed(BaseSnapshotBuilds, { publish: inProcessPublish }),
   ).pipe(
     Effect.provideServiceEffect(
       ConfigProvider.ConfigProvider,
@@ -359,14 +371,22 @@ export const baseSnapshotBuildsFromEnvironment = Layer.effect(
   ),
 );
 
-const waitedOn = (key: BaseSnapshotKey) =>
+const buildOf = (key: BaseSnapshotKey) =>
+  baseSnapshotBuildOf(key).pipe(
+    Effect.mapError(() => new SandboxUnavailable({ retryable: true, detail: BASE_UNREAD })),
+  );
+
+const claimable = (build: Option.Option<BaseSnapshotBuild>, now: Date) =>
+  Option.match(build, {
+    onNone: () => true,
+    onSome: ({ state, updatedAt }) =>
+      state === BASE_SNAPSHOT_STATE.EXPIRED ||
+      ((state === BASE_SNAPSHOT_STATE.BUILDING || state === BASE_SNAPSHOT_STATE.FAILED) &&
+        updatedAt <= staleBefore(now)),
+  });
+
+const notReady = (build: Option.Option<BaseSnapshotBuild>, now: Date) =>
   Effect.gen(function* () {
-    const build = yield* baseSnapshotBuildOf(key).pipe(
-      Effect.mapError(() => new SandboxUnavailable({ retryable: true, detail: BASE_UNREAD })),
-    );
-
-    const now = yield* DateTime.nowAsDate;
-
     if (Option.isNone(build)) return yield* new ImageNotReady({});
     const { state, failure, buildStartedAt, updatedAt } = build.value;
 
@@ -386,6 +406,27 @@ const waitedOn = (key: BaseSnapshotKey) =>
     });
   });
 
+const buildPublished = (message: BaseSnapshotMessage) =>
+  Effect.flatMap(BaseSnapshotBuilds, (builds) => builds.publish(message)).pipe(
+    Effect.retry({
+      schedule: Schedule.spaced(BASE_SNAPSHOT_BUILD.PUBLISH_RETRY.SPACED),
+      times: BASE_SNAPSHOT_BUILD.PUBLISH_RETRY.TIMES,
+    }),
+    Effect.flatMap((messageId) =>
+      Effect.logInfo(
+        messageId === undefined
+          ? "a base snapshot build was handed to this process"
+          : `a base snapshot build was published as message ${messageId}`,
+      ),
+    ),
+    Effect.catch((failure) =>
+      Effect.logError(
+        `a base snapshot build was not published after its retries: ${failure.reason}; the next open publishes it again`,
+      ),
+    ),
+    Effect.annotateLogs({ provisionHash: message.provisionHash, vcpus: message.vcpus }),
+  );
+
 const chosenBase = (provision: Provision, vcpus: number | undefined) =>
   Effect.gen(function* () {
     const key = yield* keyFor(provision, vcpus);
@@ -394,18 +435,21 @@ const chosenBase = (provision: Provision, vcpus: number | undefined) =>
       Effect.mapError(() => new SandboxUnavailable({ retryable: true, detail: BASE_UNREAD })),
     );
 
-    const exact = Option.exists(
+    const exact = Option.filter(
       chosen,
       (each) => each.provisionHash === key.provisionHash && each.vcpus === key.vcpus,
     );
 
-    if (!exact) {
-      yield* Effect.flatMap(BaseSnapshotBuilds, (builds) =>
-        builds.publish({ provisionHash: key.provisionHash, vcpus: key.vcpus }),
-      );
+    if (Option.isSome(exact))
+      return { snapshotId: exact.value.snapshotId } satisfies AgentSnapshotSource;
+    const build = yield* buildOf(key);
+    const now = yield* DateTime.nowAsDate;
+
+    if (claimable(build, now)) {
+      yield* buildPublished({ provisionHash: key.provisionHash, vcpus: key.vcpus });
     }
 
-    if (Option.isNone(chosen)) return yield* waitedOn(key);
+    if (Option.isNone(chosen)) return yield* notReady(build, now);
 
     return { snapshotId: chosen.value.snapshotId } satisfies AgentSnapshotSource;
   });
@@ -421,11 +465,9 @@ const expiredRebuilt = (provision: Provision, snapshotId: string) =>
       now,
     );
 
-    const builds = yield* BaseSnapshotBuilds;
-
     yield* Effect.forEach(
       expired,
-      (key) => builds.publish({ provisionHash: provision.hash, vcpus: key.vcpus }),
+      (key) => buildPublished({ provisionHash: provision.hash, vcpus: key.vcpus }),
       { discard: true },
     );
 
