@@ -622,10 +622,8 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
         topics: reached,
       };
 
-      const tailed = Option.filter(
-        yield* (yield* SyncTail).fresh,
-        (view) => from === undefined || tailCovers(view, from),
-      );
+      const fresh = yield* (yield* SyncTail).fresh;
+      const tailed = Option.filter(fresh, (view) => from === undefined || tailCovers(view, from));
 
       const { settled, behind, window } = Option.isSome(tailed)
         ? {
@@ -638,7 +636,7 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
           }
         : yield* hostedStoreOrUnavailable(
             Effect.gen(function* () {
-              const standing = yield* syncStanding();
+              const standing = Option.isSome(fresh) ? fresh.value : yield* syncStanding();
 
               const window = yield* readSyncWindow({
                 past: from ?? standing.settled,
@@ -646,7 +644,7 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
                 ...reach,
               });
 
-              return { ...standing, window };
+              return { settled: standing.settled, behind: standing.behind, window };
             }),
           );
 

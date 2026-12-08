@@ -14,12 +14,14 @@ import { freshOnce } from "./fresh.js";
 const TAIL = {
   MOST: 5_000,
   KEEP: Duration.minutes(2),
+  WAIT: Duration.seconds(2),
 } as const;
 
 export const LOOK_KIND = {
   OWN: "own",
   SHARED: "shared",
   SKIPPED: "skipped",
+  UNVOUCHED: "unvouched",
   TAILED: "tailed",
   FALLBACK: "fallback",
   TAIL: "tail",
@@ -86,6 +88,18 @@ function viewOf(batches: readonly Batch[], behind: number, floor: number | undef
   };
 }
 
+function withinBudget(batches: readonly Batch[]): readonly Batch[] {
+  let held = batches.reduce((rows, batch) => rows + batch.rows.length, 0);
+  let first = 0;
+
+  while (held > TAIL.MOST && first < batches.length - 1) {
+    held -= batches[first]?.rows.length ?? 0;
+    first += 1;
+  }
+
+  return batches.slice(first);
+}
+
 export const syncTail = Layer.effect(
   SyncTail,
   Effect.gen(function* () {
@@ -97,21 +111,28 @@ export const syncTail = Layer.effect(
       const now = yield* Clock.currentTimeMillis;
       const kept = batches.filter((batch) => now - batch.at < Duration.toMillis(TAIL.KEEP));
       const past = kept.at(-1)?.settled;
-      const tail = yield* readSyncTail({ past, most: TAIL.MOST });
+
+      const taken = yield* readSyncTail({ past, most: TAIL.MOST }).pipe(
+        Effect.tapError(logStoreFailure),
+        Effect.timeoutOption(TAIL.WAIT),
+      );
+
       yield* countLook(TAIL_READ, LOOK_KIND.TAIL);
+
+      if (Option.isNone(taken)) return Option.none<TailView>();
+      const tail = taken.value;
 
       const batch: Batch =
         past === undefined || tail.overflowed
           ? { from: tail.settled, settled: tail.settled, at: now, rows: [] }
           : { from: past, settled: tail.settled, at: now, rows: tail.rows };
 
-      batches = past === undefined || tail.overflowed ? [batch] : [...kept, batch];
+      batches = withinBudget(past === undefined || tail.overflowed ? [batch] : [...kept, batch]);
       latest = Option.some(viewOf(batches, tail.behind, tail.floor));
 
       return latest;
     }).pipe(
       Effect.provideContext(services),
-      Effect.tapError(logStoreFailure),
       Effect.orElseSucceed(() => Option.none<TailView>()),
     );
 
@@ -158,31 +179,35 @@ export function lookGate(read: GatedRead): Effect.Effect<Option.Option<LookGate>
       topics: read.topics,
     };
 
-    const unmoved = (txids: readonly string[]) =>
+    const vouched = (txids: readonly string[]) =>
       Effect.gen(function* () {
         const fresh = yield* tail.fresh;
 
-        if (Option.isNone(fresh))
-          return yield* Effect.as(countLook(read.name, LOOK_KIND.FALLBACK), false);
+        if (Option.isNone(fresh)) return Option.none<boolean>();
         const view = fresh.value;
         const from = seen;
         seen = Option.some(view.settled);
 
-        if (Option.isNone(from) || !tailCovers(view, from.value)) {
-          return yield* Effect.as(countLook(read.name, LOOK_KIND.FALLBACK), false);
-        }
+        if (Option.isNone(from) || !tailCovers(view, from.value)) return Option.none<boolean>();
 
         const settledWake =
           txids.length > 0 ? txids.every((txid) => txidOf(txid) < view.settled) : view.behind === 0;
 
-        if (!settledWake) return false;
+        if (!settledWake) return Option.none<boolean>();
 
-        const moved = syncWindowOf(tailRowsFrom(view, from.value), reach).rows.length > 0;
-
-        if (!moved) yield* countLook(read.name, LOOK_KIND.SKIPPED);
-
-        return !moved;
+        return Option.some(syncWindowOf(tailRowsFrom(view, from.value), reach).rows.length === 0);
       });
+
+    const unmoved = (txids: readonly string[]) =>
+      Effect.flatMap(vouched(txids), (unmovedByTail) =>
+        Option.match(unmovedByTail, {
+          onNone: () => Effect.as(countLook(read.name, LOOK_KIND.UNVOUCHED), false),
+          onSome: (skips) =>
+            skips
+              ? Effect.as(countLook(read.name, LOOK_KIND.SKIPPED), true)
+              : Effect.succeed(false),
+        }),
+      );
 
     return Option.some({ unmoved });
   });

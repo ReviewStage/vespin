@@ -194,19 +194,16 @@ function reachOf(topics: readonly (readonly [string, string])[]) {
     logged.some(([kind, id]) => byKind.get(kind)?.has(id) === true);
 }
 
-function distinctRows(rows: readonly SyncLogRow[]): readonly SyncLogRow[] {
-  const byTable = new Map<string, Map<string, Map<string, SyncLogRow>>>();
+function firstOfEach(rows: readonly SyncWindowRow[]): readonly SyncWindowRow[] {
+  const byTable = new Map<string, Map<string, Map<string, SyncWindowRow>>>();
 
   for (const row of rows) {
-    const ofTable = byTable.get(row.table) ?? new Map<string, Map<string, SyncLogRow>>();
+    const ofTable = byTable.get(row.table) ?? new Map<string, Map<string, SyncWindowRow>>();
     const key = JSON.stringify(row.key);
-    const ofKey = ofTable.get(key) ?? new Map<string, SyncLogRow>();
+    const ofKey = ofTable.get(key) ?? new Map<string, SyncWindowRow>();
     const topics = JSON.stringify(row.topics);
-    const standing = ofKey.get(topics);
-    ofKey.set(
-      topics,
-      standing === undefined ? row : { ...standing, txids: [...standing.txids, ...row.txids] },
-    );
+
+    if (!ofKey.has(topics)) ofKey.set(topics, row);
     byTable.set(row.table, ofTable.set(key, ofKey));
   }
 
@@ -224,7 +221,8 @@ export function syncWindowOf(
   const reached = reachOf(ask.topics);
   const txids = new Set<string>();
 
-  const window = distinctRows(rows.filter((row) => tables.has(row.table))).flatMap((row) => {
+  const window = rows.flatMap((row): readonly SyncWindowRow[] => {
+    if (!tables.has(row.table)) return [];
     const reaches = reached(row.topics);
 
     if (reaches) for (const txid of row.txids) txids.add(txid);
@@ -234,7 +232,7 @@ export function syncWindowOf(
       : [];
   });
 
-  return { rows: window, txids: [...txids] };
+  return { rows: firstOfEach(window), txids: [...txids] };
 }
 
 export function readSyncWindow(ask: SyncWindowAsk): SyncLogEffect<SyncWindow> {
