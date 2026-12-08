@@ -56,7 +56,7 @@ import {
 } from "@repo/settings";
 import type { SettingsUpdateResult } from "@repo/settings/wire";
 import { type EntityPool, entityPool } from "@repo/sync";
-import { Deferred, Effect, FiberHandle, Layer, Option, type Scope, Stream } from "effect";
+import { Deferred, Effect, FiberHandle, Layer, Option, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Path from "effect/Path";
@@ -82,6 +82,7 @@ import { composeWorkspaces } from "./compose-workspaces.js";
 import type { Composer, DuplicateGatewayMethod, DuplicateHostAct } from "./composer.js";
 import type { ComputerUseHelperSeam } from "./computer-use-helper.js";
 import { type POOL_ACTS, POOL_FOLLOWS } from "./contract/index.js";
+import { COMMENT_THREAD } from "./description-comment-reads.js";
 import { DrawsGaps, ReadsThreadsApart } from "./draws-gaps.js";
 import { mergedActs, mergedMethods } from "./effect/composer.js";
 import { type HostAssembly, HostAssemblyTag, hostDrain } from "./effect/host.js";
@@ -142,7 +143,7 @@ import {
   POOL_KIND,
   type PoolRowsOlder,
 } from "./pool-rows.js";
-import { heldPoolRows, heldPoolThreads } from "./pool-rows-read.js";
+import { heldPoolRows, heldPoolThreads, type TasksHeld } from "./pool-rows-read.js";
 import { offlineRefusedCount } from "./queued-writes.js";
 import { createGatewayService } from "./service.js";
 import { ServiceCallWatch } from "./service-call-watch.js";
@@ -295,6 +296,7 @@ const FIRST_OPENED: readonly ((pool: EntityPool) => Effect.Effect<void>)[] = [
   (pool) => pool.warm(PLAN),
   (pool) => pool.warm(AGENT),
   (pool) => pool.warm(TASK_RECORD),
+  (pool) => pool.warm(COMMENT_THREAD),
 ];
 
 const RETIRED_ENTITY_FILE = "entities.sealed";
@@ -550,15 +552,18 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     threads = threadsPool;
 
-    const taskHolds =
-      yield* Deferred.make<(taskId: string) => Effect.Effect<void, never, Scope.Scope>>();
+    const taskHolds = yield* Deferred.make<TasksHeld>();
 
     const poolRows = yield* heldPoolRows({
       pool,
       messages,
       turns,
       threads: threadsPool,
-      taskHeld: (taskId) => Effect.flatMap(Deferred.await(taskHolds), (held) => held(taskId)),
+      tasksHeld: {
+        task: (taskId) => Effect.flatMap(Deferred.await(taskHolds), (held) => held.task(taskId)),
+        comments: (taskId) =>
+          Effect.flatMap(Deferred.await(taskHolds), (held) => held.comments(taskId)),
+      },
       accountId,
       gate: () => !kernel.runMode.requiresAccount || account.signedIn(),
       tell: liveTold(kernel.emit, POOL_FOLLOWS.POOL_ROWS_FOLLOW),
@@ -1106,9 +1111,10 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       confirmAccount: () => account.session.confirmAccount?.() ?? Effect.void,
     });
     yield* tasks.link({ workspacesRefreshed: workspaces.refreshed });
-    yield* Deferred.succeed(taskHolds, (taskId: string) =>
-      tasks.acts.TASKS_HELD_FOLLOW.hold({ taskId }),
-    );
+    yield* Deferred.succeed(taskHolds, {
+      task: (taskId) => tasks.acts.TASKS_HELD_FOLLOW.hold({ taskId }),
+      comments: (taskId) => tasks.acts.TASKS_COMMENTS_FOLLOW.hold({ taskId }),
+    });
     yield* account.link({
       startCapabilities: openCapabilities,
       stopCapabilities: closeCapabilities,

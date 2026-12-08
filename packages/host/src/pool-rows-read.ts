@@ -12,6 +12,7 @@ import {
   rowOf,
 } from "@repo/sync";
 import {
+  and,
   createLiveQueryCollection,
   eq,
   type IR,
@@ -31,6 +32,7 @@ import {
   type Scope,
 } from "effect";
 import { type AppPoolRows, type AppPoolThreads, NO_KEYS_HELD } from "./app-state.js";
+import { COMMENT_THREAD, type CommentThreadRow } from "./description-comment-reads.js";
 import { DESCRIPTION_DRAFT, type DescriptionDraft } from "./description-drafts.js";
 import { INBOX_THREAD, type PlacedInboxRow } from "./inbox-collections.js";
 import { INBOX_MESSAGE, type ThreadMessage } from "./inbox-messages.js";
@@ -85,6 +87,13 @@ const attended: Chosen<PlacedInboxRow> = {
   matches: inboxRowAttends,
 };
 
+function descriptionThreadsOf(taskId: string): Chosen<CommentThreadRow> {
+  return {
+    where: (row) => and(eq(fieldOf(row, "taskId"), taskId), isUndefined(fieldOf(row, "page"))),
+    matches: (row) => row.taskId === taskId && row.page === undefined,
+  };
+}
+
 const EVERY_ROW: Chosen<PlacedInboxRow> = { matches: () => true };
 
 const ACCOUNT_WIDE: ReadonlySet<string> = new Set([POOL_INDEX.ATTENTION, POOL_INDEX.WHOLE]);
@@ -117,6 +126,10 @@ const POOL_KINDS = {
   [POOL_KIND.TASK_RECORD]: {
     kind: TASK_RECORD,
     indexes: { [POOL_INDEX.TASK]: fieldIs<Task>("id") },
+  },
+  [POOL_KIND.COMMENT_THREAD]: {
+    kind: COMMENT_THREAD,
+    indexes: { [POOL_INDEX.TASK]: descriptionThreadsOf },
   },
 } as const satisfies {
   readonly [Kind in Exclude<
@@ -301,6 +314,13 @@ function headsOf(
   );
 }
 
+function heldBeside(
+  held: Effect.Effect<void, never, Scope.Scope> | undefined,
+  read: Effect.Effect<void>,
+): Effect.Effect<void> {
+  return Effect.scoped(Effect.andThen(Effect.forkScoped(held ?? Effect.void), read));
+}
+
 function followed(
   dependencies: PoolRowsDependencies,
   key: PoolRowsKey,
@@ -323,11 +343,14 @@ function followed(
         ? Effect.sync(() => answers.answered([]))
         : headsOf(pool, turns, key.value, answers);
     case POOL_KIND.TASK_RECORD:
-      return Effect.scoped(
-        Effect.andThen(
-          Effect.forkScoped(dependencies.taskHeld?.(key.value) ?? Effect.void),
-          indexedOf(pool, POOL_KINDS[key.kind], key.index, key.value, answers),
-        ),
+      return heldBeside(
+        dependencies.tasksHeld?.task(key.value),
+        indexedOf(pool, POOL_KINDS[key.kind], key.index, key.value, answers),
+      );
+    case POOL_KIND.COMMENT_THREAD:
+      return heldBeside(
+        dependencies.tasksHeld?.comments(key.value),
+        indexedOf(pool, POOL_KINDS[key.kind], key.index, key.value, answers),
       );
     case POOL_KIND.MESSAGE:
       return messages === undefined
@@ -344,12 +367,17 @@ function followed(
   }
 }
 
+export interface TasksHeld {
+  readonly task: (taskId: string) => Effect.Effect<void, never, Scope.Scope>;
+  readonly comments: (taskId: string) => Effect.Effect<void, never, Scope.Scope>;
+}
+
 export interface PoolRowsDependencies {
   readonly pool: EntityPool;
   readonly messages?: MessagesPool | undefined;
   readonly turns?: TurnsPool | undefined;
   readonly threads?: ManagerThreadsPool | undefined;
-  readonly taskHeld?: ((taskId: string) => Effect.Effect<void, never, Scope.Scope>) | undefined;
+  readonly tasksHeld?: TasksHeld | undefined;
   readonly accountId: () => string | undefined;
   readonly gate: () => boolean;
   readonly tell: (held: AppPoolRows) => void;

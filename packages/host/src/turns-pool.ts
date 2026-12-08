@@ -208,9 +208,12 @@ export interface TurnsPool {
 }
 
 export interface KeptTranscript {
+  readonly landed: boolean;
   readonly messages: readonly AgentTranscriptMessage[];
   readonly head: TranscriptHead | undefined;
 }
+
+const NOTHING_KEPT: KeptTranscript = { landed: false, messages: [], head: undefined };
 
 interface Stood {
   readonly collection: RowCollection<PooledTurn, string>;
@@ -1038,23 +1041,24 @@ export function turnsPool(
       );
 
     const kept: TurnsPool["kept"] = (agentId) =>
-      Effect.gen(function* () {
-        const held = yield* standing;
+      guarded(
+        Effect.gen(function* () {
+          const held = yield* standing;
+          const transcript = { agentId, call: OWN_TRANSCRIPT };
+          const opened = openedOf(held.marks, transcript);
 
-        const turns = yield* newestOf(
-          held.collection,
-          { agentId, call: OWN_TRANSCRIPT },
-          TURNS_FIRST_DRAWN,
-        );
+          if (opened === undefined) return NOTHING_KEPT;
+          const turns = yield* newestOf(held.collection, transcript, TURNS_FIRST_DRAWN);
+          const head = yield* keptHeadOf(yield* pool.collection(TRANSCRIPT_HEAD), agentId);
 
-        const head = yield* keptHeadOf(yield* pool.collection(TRANSCRIPT_HEAD), agentId);
+          const messages = aboveGap(turns, opened)
+            .toSorted((one, other) => one.seq - other.seq)
+            .map(({ agentId: _agentId, call: _call, ...message }) => message);
 
-        const messages = turns
-          .toSorted((one, other) => one.seq - other.seq)
-          .map(({ agentId: _agentId, call: _call, ...message }) => message);
-
-        return { messages, head };
-      });
+          return { landed: true, messages, head };
+        }),
+        NOTHING_KEPT,
+      );
 
     return {
       forgetAgent,

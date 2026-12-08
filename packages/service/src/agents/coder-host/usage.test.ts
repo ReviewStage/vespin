@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 import type { OfferedModel } from "../../providers/model-catalog.js";
-import { usageOfTurns } from "./usage.js";
+import { costOfTurns } from "./usage.js";
 
 const PRICED: readonly OfferedModel[] = [
   {
@@ -30,6 +30,6 @@ test("a fast turn is priced at Fast's rate, and one Anthropic refused Fast at th
 
   const turn = { model: "anthropic/claude-opus-5.5-fast", usage };
 
-  assert.equal(usageOfTurns([{ ...turn, fastRefused: false }], PRICED)?.costUsd, 12);
-  assert.equal(usageOfTurns([{ ...turn, fastRefused: true }], PRICED)?.costUsd, 6);
+  assert.equal(costOfTurns([{ ...turn, fastRefused: false }], PRICED), 12);
+  assert.equal(costOfTurns([{ ...turn, fastRefused: true }], PRICED), 6);
 });

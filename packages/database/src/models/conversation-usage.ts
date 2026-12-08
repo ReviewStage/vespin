@@ -1,5 +1,5 @@
 import { standardModelIdOf } from "@repo/features/models-wire";
-import { and, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
@@ -86,7 +86,8 @@ const findStanding = SqlSchema.findAll({
             eq(conversationUsage.conversationId, conversationId),
             eq(conversationUsage.userId, userId),
           ),
-        ),
+        )
+        .for("update"),
     ),
 });
 
@@ -94,6 +95,7 @@ const FamilyRowSchema = Schema.Struct({
   conversationId: Schema.String,
   whole: Schema.NullOr(WholeSchema),
   share: Schema.NullOr(ModelsSchema),
+  turn: Schema.NullOr(OwnTurnSchema),
 });
 
 const findFamily = SqlSchema.findAll({
@@ -121,12 +123,28 @@ const findFamily = SqlSchema.findAll({
             'cachedInputTokens', ${conversationUsageModels.cachedInputTokens},
             'cacheWriteTokens', ${conversationUsageModels.cacheWriteTokens}
           ) end`,
+          turn: sql<
+            typeof OwnTurnSchema.Encoded | null
+          >`case when ${turns.id} is null then null else json_build_object(
+            'model', ${turns.model},
+            'usage', ${turns.usage},
+            'fastRefused', ${turns.fastRefused}
+          ) end`,
         })
         .from(conversations)
         .leftJoin(conversationUsage, eq(conversationUsage.conversationId, conversations.id))
         .leftJoin(
           conversationUsageModels,
           eq(conversationUsageModels.conversationId, conversations.id),
+        )
+        .leftJoin(
+          turns,
+          and(
+            isNull(conversationUsage.conversationId),
+            eq(turns.conversationId, conversations.id),
+            eq(turns.userId, userId),
+            isNotNull(turns.usage),
+          ),
         )
         .where(
           and(
@@ -297,19 +315,15 @@ export function conversationUsageOf(
     const family = yield* findFamily({ userId, conversationId });
     const kept = new Map<string, UsageWhole>();
     const shares: UsageShare[] = [];
+    const rows: TurnUsageRow[] = [];
 
     for (const row of family) {
       if (row.whole !== null) kept.set(row.conversationId, row.whole);
 
       if (row.share !== null) shares.push(row.share);
+
+      if (row.turn !== null) rows.push(row.turn);
     }
-
-    const unfilled = [
-      ...new Set(family.map((row) => row.conversationId).filter((id) => !kept.has(id))),
-    ];
-
-    const rows =
-      unfilled.length === 0 ? [] : yield* findOwnTurns({ userId, conversationIds: unfilled });
 
     const wholes = [...kept.values(), wholeOf(rows)];
 
