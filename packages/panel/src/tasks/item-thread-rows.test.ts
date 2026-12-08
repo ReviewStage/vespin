@@ -1,3 +1,5 @@
+// @vitest-environment jsdom
+
 import assert from "node:assert/strict";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import {
@@ -6,9 +8,26 @@ import {
   INBOX_WIRE_VERSION,
   type InboxItem,
 } from "@repo/features/inbox-wire";
-import { type POOL_KIND, type PoolKindRows, UNSEQUENCED } from "@repo/host/pool-rows";
-import { test } from "vitest";
-import { itemThreadDrawn } from "./item-thread-rows.js";
+import { LIVE_READ } from "@repo/features/live-wire";
+import { ACT_KIND } from "@repo/host/acts";
+import { POOL_INDEX, POOL_KIND, type PoolKindRows, UNSEQUENCED } from "@repo/host/pool-rows";
+import { act, createElement, Fragment } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeAll, test, vi } from "vitest";
+import { LiveReadSubscription } from "../live-reads.js";
+import { fakeActPort, fakeActPortCalls, heldUntilClosed } from "../testing/app-bridge.js";
+import { signedInAs } from "../testing/app-state.js";
+import {
+  settleQueries,
+  testQueryClientNow,
+  withQueryClient,
+  writeAppState,
+} from "../testing/copy-feedback.js";
+import { type ItemThreadRows, itemThreadDrawn, useItemThreadRows } from "./item-thread-rows.js";
+
+declare global {
+  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
+}
 
 type Message = PoolKindRows[typeof POOL_KIND.MESSAGE];
 
@@ -99,7 +118,7 @@ test("a reply the overlay and the pool both hold draws once, pending and then in
   );
 });
 
-test("a reply the host refused draws once, as undelivered and not pending", () => {
+test("a reply the host refused draws once, as undelivered and not pending, marked as the pool's to let go", () => {
   const drawn = itemThreadDrawn(
     [reply(UNSEQUENCED, { failure: AGENT_CALL_FAILURE.NOT_FOUND })],
     ITEM,
@@ -110,7 +129,127 @@ test("a reply the host refused draws once, as undelivered and not pending", () =
     {
       pending: drawn.pending.length,
       undelivered: drawn.undelivered.map((each) => [each.key, each.failed?.failure]),
+      pooled: [...drawn.pooledFailures],
     },
-    { pending: 0, undelivered: [["key-reply", AGENT_CALL_FAILURE.NOT_FOUND]] },
+    {
+      pending: 0,
+      undelivered: [["key-reply", AGENT_CALL_FAILURE.NOT_FOUND]],
+      pooled: ["key-reply"],
+    },
+  );
+});
+
+test("a sending reply's pool row draws its pictures", () => {
+  const sending = message("reply", UNSEQUENCED, {
+    clientKey: "key-shot",
+    attachments: [
+      { name: "shot.png", mediaType: "image/png", url: "data:image/png;base64,iVBORw0KGgo=" },
+    ],
+  });
+
+  const drawn = itemThreadDrawn([sending], ITEM, { pending: [], undelivered: [] });
+
+  assert.deepEqual(
+    drawn.pending.map((each) => each.attachments.map(({ name, data }) => [name, data])),
+    [[["shot.png", "iVBORw0KGgo="]]],
+  );
+});
+
+const OTHER = "b2c3d4e5-0000-4000-8000-000000000002";
+const document = signedInAs({ id: "user-dana", email: "dana@example.com", name: "Dana" });
+let root: Root | undefined;
+
+beforeAll(() => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+});
+
+afterEach(() => {
+  act(() => root?.unmount());
+  root = undefined;
+  testQueryClientNow().clear();
+  vi.restoreAllMocks();
+});
+
+function holding(items: Readonly<Record<string, unknown>>) {
+  writeAppState({
+    ...document,
+    [LIVE_READ.POOL_ROWS]: { [POOL_KIND.MESSAGE]: { [POOL_INDEX.ITEM]: items } },
+  });
+}
+
+function Drawing({ itemId, draws }: { itemId: string; draws: ItemThreadRows[] }): null {
+  draws.push(useItemThreadRows(itemId));
+
+  return null;
+}
+
+async function drawnFor(itemId: string, draws: ItemThreadRows[]): Promise<void> {
+  root ??= createRoot(globalThis.document.createElement("div"));
+  await act(async () => {
+    root?.render(
+      withQueryClient(
+        createElement(
+          Fragment,
+          null,
+          createElement(LiveReadSubscription),
+          createElement(Drawing, { itemId, draws }),
+        ),
+      ),
+    );
+  });
+  await settleQueries();
+}
+
+test("a pane moved to an ask the device has not read draws none of the last ask's messages", async () => {
+  fakeActPort({ [ACT_KIND.POOL_ROWS_FOLLOW]: () => heldUntilClosed(() => undefined) });
+  holding({ [ITEM.id]: { rows: [message("opener", 1)] } });
+  const draws: ItemThreadRows[] = [];
+
+  await drawnFor(ITEM.id, draws);
+  await drawnFor(OTHER, draws);
+
+  assert.equal(draws.at(-1)?.rows, undefined);
+});
+
+test("an ask whose device read failed offers a retry that reads it again", async () => {
+  fakeActPort({ [ACT_KIND.POOL_ROWS_FOLLOW]: () => heldUntilClosed(() => undefined) });
+  holding({ [ITEM.id]: { failed: true } });
+  const draws: ItemThreadRows[] = [];
+
+  await drawnFor(ITEM.id, draws);
+  const reread = vi.spyOn(fakeActPortCalls(), ACT_KIND.POOL_ROWS_RETRY);
+  await act(async () => draws.at(-1)?.older.retry());
+  await settleQueries();
+
+  assert.deepEqual(
+    { failed: draws.at(-1)?.older.failed, asked: reread.mock.calls.at(-1)?.[0] },
+    { failed: true, asked: { kind: POOL_KIND.MESSAGE, index: POOL_INDEX.ITEM, value: ITEM.id } },
+  );
+});
+
+test("an earlier page that failed on one ask leaves the next ask free to page", async () => {
+  fakeActPort({
+    [ACT_KIND.POOL_ROWS_FOLLOW]: () => heldUntilClosed(() => undefined),
+    [ACT_KIND.POOL_ROWS_OLDER]: () => Promise.reject(new Error("offline")),
+  });
+  holding({
+    [ITEM.id]: { rows: [message("opener", 1)] },
+    [OTHER]: { rows: [message("other", 2, { itemId: OTHER })] },
+  });
+  const draws: ItemThreadRows[] = [];
+
+  await drawnFor(ITEM.id, draws);
+  await act(async () => draws.at(-1)?.older.load?.());
+  await settleQueries();
+  const failedHere = draws.at(-1)?.older.failed;
+  await drawnFor(OTHER, draws);
+
+  assert.deepEqual(
+    {
+      failedHere,
+      failedNext: draws.at(-1)?.older.failed,
+      offered: draws.at(-1)?.older.load !== undefined,
+    },
+    { failedHere: true, failedNext: false, offered: true },
   );
 });
