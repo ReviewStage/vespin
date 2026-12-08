@@ -6,10 +6,10 @@ import { useSecond } from "@repo/ui";
 import { ConversationLead } from "@repo/ui/conversation";
 import { TAB_WORDS } from "@repo/ui/tab-strip-model";
 import { useAsyncAction } from "@repo/ui/use-async-action";
-import { useQuery } from "@tanstack/react-query";
+
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAgentDefault } from "../account-choices.js";
-import { appStateQuery, selectNewAgentServersOff } from "../use-app-state.js";
+import { selectNewAgentServersOff, useAppStateSlice } from "../use-app-state.js";
 import type { CallWhenStarted } from "../voice-call.js";
 import { useNewAgentPermissionMode } from "./agent-approvals.js";
 import { AgentComposer, COMPOSER_DOCK_CLASS } from "./agent-composer.js";
@@ -66,10 +66,7 @@ export function DraftAgentTab({
   const shownNote = starting.refusal ?? draft.refused;
   const fallback = useAgentDefault().choice;
 
-  const { data: newAgentServersOff = NONE_OFF } = useQuery({
-    ...appStateQuery,
-    select: selectNewAgentServersOff,
-  });
+  const newAgentServersOff = useAppStateSlice(selectNewAgentServersOff) ?? NONE_OFF;
 
   const latest = useRef(control);
   latest.current = control;

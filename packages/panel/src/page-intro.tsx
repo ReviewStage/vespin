@@ -9,12 +9,12 @@ import {
   introsSeenWith,
 } from "@repo/settings";
 import { IntroCard } from "@repo/ui";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { actMutation } from "./act-mutations.js";
 import { EntityGlyph } from "./entities/entity-glyph.js";
 import { TAB_KIND, tabLook } from "./tasks/tab-look.js";
-import { appStateQuery, selectAppSettingsView } from "./use-app-state.js";
+import { selectAppSettingsView, useAppStateSlice } from "./use-app-state.js";
 
 const INTRO_PAGE: Record<Intro, { glyph: () => ReactNode; words: string }> = {
   [INTRO.AUTOMATIONS]: {
@@ -45,7 +45,7 @@ function selectIntros(state: AppStateSnapshot) {
 }
 
 function useIntro(intro: Intro) {
-  const intros = useQuery({ ...appStateQuery, select: selectIntros }).data;
+  const intros = useAppStateSlice(selectIntros);
   const { mutate: updateSetting } = useMutation(actMutation(ACT_KIND.SETTING_UPDATE));
   const [dismissed, setDismissed] = useState(false);
   const seen = introsSeenFrom(intros?.seen).includes(intro);

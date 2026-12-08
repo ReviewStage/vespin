@@ -246,7 +246,7 @@ import {
   useTaskListRowAs,
 } from "../task-list-collections.js";
 import { useToast } from "../toast.js";
-import { appStateQuery, selectExperiment } from "../use-app-state.js";
+import { selectExperiment, useAppStateSlice } from "../use-app-state.js";
 import { type FindRow, useVirtualFind } from "../virtual-find.js";
 import { useVoiceCall } from "../voice-call.js";
 import {
@@ -2962,11 +2962,9 @@ function AgentTabView({
 
   const going = useKept(composer.going, sameSet);
 
-  const restores =
-    useQuery({ ...appStateQuery, select: selectExperiment(EXPERIMENT.REWIND_FILES) }).data === true;
+  const restores = useAppStateSlice(selectExperiment(EXPERIMENT.REWIND_FILES)) === true;
 
-  const turnChanges =
-    useQuery({ ...appStateQuery, select: selectExperiment(EXPERIMENT.TURN_CHANGES) }).data === true;
+  const turnChanges = useAppStateSlice(selectExperiment(EXPERIMENT.TURN_CHANGES)) === true;
 
   const turnLines = useMemo(
     () => (turnChanges ? turnLinesOf(kept) : undefined),

@@ -37,7 +37,7 @@ import {
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { POOL_INDEX, POOL_KIND, type PoolKindRows } from "@repo/host/pool-rows";
 import { WINDOW_READ } from "@repo/host/read-window";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { askAct } from "../act.js";
@@ -57,7 +57,7 @@ import {
 } from "../panel-spans.js";
 import { usePoolRows, usePoolTurnsRows } from "../pool-rows.js";
 import { beginSurfaceOpen, endSurfaceOpen, type SurfaceOpening } from "../surface-open-span.js";
-import { appStateQuery, selectSyncApplied } from "../use-app-state.js";
+import { selectSyncApplied, useAppStateSlice } from "../use-app-state.js";
 import type { AgentRun } from "./agent-model.js";
 
 export type TranscriptOlderReader = (
@@ -321,7 +321,7 @@ export function useAgentTranscript(input: {
   const { transcript, shown, timesOpen, onStatus } = input;
   const read = useHeld({ ...transcriptQuery(transcript), enabled: shown });
   const held = heldValue(read);
-  const applied = useQuery({ ...appStateQuery, select: SELECT_TRANSCRIPTS_APPLIED }).data === true;
+  const applied = useAppStateSlice(SELECT_TRANSCRIPTS_APPLIED) === true;
   const fromDevice = applied;
   const turns = useTurnsTranscript(transcript, shown && fromDevice);
 

@@ -10,13 +10,13 @@ import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { setCustomSoundClip, soundClipSeconds } from "@repo/ui/completion-sound";
 import { COMPLETION_SOUND, type CustomCompletionSound } from "@repo/wire/app-settings";
-import { useQuery } from "@tanstack/react-query";
+
 import { Result } from "effect";
 import { Base64 } from "effect/encoding";
 import { useEffect } from "react";
 import { useAccountPreferences } from "./account-choices.js";
 import { askAct } from "./act.js";
-import { appStateQuery, selectAppSettingsView } from "./use-app-state.js";
+import { selectAppSettingsView, useAppStateSlice } from "./use-app-state.js";
 
 const CLIP_REFUSAL = {
   KIND: (name: string) => `${name} isn't a WAV, MP3, M4A, or Ogg file.`,
@@ -142,8 +142,8 @@ export function chosenSound(
 
 export function useSoundClipLoaded(): void {
   const preferences = useAccountPreferences().data;
-  const finish = useQuery({ ...appStateQuery, select: selectFinishClipChosen }).data === true;
-  const ask = useQuery({ ...appStateQuery, select: selectAskClipChosen }).data === true;
+  const finish = useAppStateSlice(selectFinishClipChosen) === true;
+  const ask = useAppStateSlice(selectAskClipChosen) === true;
   const read = preferences !== undefined;
   const sounds = preferences?.sounds;
   useClipLoaded(SOUND_CLIP_SLOT.FINISH, finish, chosenSound(sounds, SOUND_CLIP_SLOT.FINISH), read);

@@ -26,14 +26,14 @@ import {
   UNSEQUENCED,
 } from "@repo/host/pool-rows";
 import { type ReadWindow, WINDOW_READ } from "@repo/host/read-window";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ActResult } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { poolRowsRetryMutation, poolThreadRetryMutation } from "../live-reads.js";
 import { usePoolRows, usePoolThreadRows } from "../pool-rows.js";
 import { beginSurfaceOpen, endSurfaceOpen, type SurfaceOpening } from "../surface-open-span.js";
-import { appStateQuery, selectSyncApplied } from "../use-app-state.js";
+import { selectSyncApplied, useAppStateSlice } from "../use-app-state.js";
 
 type PooledMessage = PoolKindRows[typeof POOL_KIND.MESSAGE];
 
@@ -195,7 +195,7 @@ function chatOfRows(rows: readonly PooledMessage[], more: boolean): AppManagerCh
 }
 
 export function useMessagesFromDevice(): boolean {
-  return useQuery({ ...appStateQuery, select: SELECT_MESSAGES_APPLIED }).data === true;
+  return useAppStateSlice(SELECT_MESSAGES_APPLIED) === true;
 }
 
 export function threadReadOf(

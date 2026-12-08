@@ -3,9 +3,9 @@ import { TOOL_STATE, type ToolState } from "@repo/features/tool-call-block";
 import { isMachineShellAsk, type MachineCommandAsk } from "@repo/host/app-state";
 import { TIME_LOOK, Time } from "@repo/ui";
 import { isRecord, type UnparsedWireValue } from "@repo/wire";
-import { useQuery } from "@tanstack/react-query";
+
 import { useContext } from "react";
-import { appStateQuery, selectMachineCommands } from "../use-app-state.js";
+import { selectMachineCommands, useAppStateSlice } from "../use-app-state.js";
 import { TranscriptAgent } from "./transcript-agent.js";
 import type { HeldCall } from "./transcript-blocks.js";
 
@@ -29,7 +29,7 @@ export function useMachineAskHeld(call: {
   readonly state: ToolState;
   readonly input: UnparsedWireValue | undefined;
 }): HeldCall | undefined {
-  const asks = useQuery({ ...appStateQuery, select: selectMachineCommands }).data?.asks;
+  const asks = useAppStateSlice(selectMachineCommands)?.asks;
   const agentId = useContext(TranscriptAgent);
   const running = call.state === TOOL_STATE.INPUT_AVAILABLE;
 

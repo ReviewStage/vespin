@@ -19,17 +19,12 @@ import {
   not,
   useLiveQuery,
 } from "@tanstack/react-db";
-import { useQuery } from "@tanstack/react-query";
+
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { useAutomation } from "../automation-directory.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
-import {
-  appStateQuery,
-  memoizedSelect,
-  selectWorkspaces,
-  useAppStateSlice,
-} from "../use-app-state.js";
+import { memoizedSelect, selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import { useMentionedPlace } from "./mentioned-place.js";
 
 const NO_PEOPLE: ReadonlyMap<string, string> = new Map();
@@ -449,7 +444,7 @@ export function useKnownNames(automationId?: string): KnownNames {
   const collections = useTaskListCollections();
   const tasks = useDerived(taskNamesOf(collections.tasks));
   const listed = useDerived(agentNamesOf(collections.agents));
-  const place = useQuery({ ...appStateQuery, select: selectPlaceNames }).data ?? NO_PLACE_NAMES;
+  const place = useAppStateSlice(selectPlaceNames) ?? NO_PLACE_NAMES;
   const held = heldNamesOf(tasks, listed, place);
   const agents = agentsNamedBy(held.agents, held.agentModels, useMentionedPlace().models);
   const people = usePeople();
@@ -514,7 +509,7 @@ export function useNamesOf(named: Entity | LinkDestination): KnownNames {
     [pageId, itemId],
   );
 
-  const titles = useQuery({ ...appStateQuery, select: selectTitles }).data ?? NO_TITLES;
+  const titles = useAppStateSlice(selectTitles) ?? NO_TITLES;
 
   const place = useMemo(
     (): PlaceNames => ({

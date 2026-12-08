@@ -1,13 +1,13 @@
 import type { AccountFailedRun } from "@repo/features/account-inbox-wire";
 import type { AppInboxTask, AppInboxTaskHolding } from "@repo/host/app-state";
-import { useQuery } from "@tanstack/react-query";
+
 import { useMemo } from "react";
 import { type TaskListRows, useTaskListRows } from "../task-list-collections.js";
 import {
-  appStateQuery,
   selectFailedRuns,
   selectInboxTasks,
   selectInboxWaiting,
+  useAppStateSlice,
 } from "../use-app-state.js";
 import type { TasksControl } from "./use-tasks-tab.js";
 
@@ -28,11 +28,11 @@ function inWorkspace<Entry extends { readonly taskId: string }>(
 }
 
 export function useInboxWaitingTasks(): readonly AppInboxTask[] {
-  return useQuery({ ...appStateQuery, select: selectInboxWaiting }).data ?? NOTHING_WAITING;
+  return useAppStateSlice(selectInboxWaiting) ?? NOTHING_WAITING;
 }
 
 export function useInboxTaskHoldings(): readonly AppInboxTaskHolding[] {
-  return useQuery({ ...appStateQuery, select: selectInboxTasks }).data ?? NO_TASKS_HOLDING;
+  return useAppStateSlice(selectInboxTasks) ?? NO_TASKS_HOLDING;
 }
 
 export function useListedInbox(control: Pick<TasksControl, "workspace">): {
@@ -54,5 +54,5 @@ export function useListedInbox(control: Pick<TasksControl, "workspace">): {
 }
 
 export function useFailedRuns(): readonly AccountFailedRun[] {
-  return useQuery({ ...appStateQuery, select: selectFailedRuns }).data ?? NO_FAILED_RUNS;
+  return useAppStateSlice(selectFailedRuns) ?? NO_FAILED_RUNS;
 }

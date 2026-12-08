@@ -6,11 +6,11 @@ import type { ShortcutChord } from "@repo/settings/shortcuts";
 import { ChevronDownIcon, dropBelowStart, GearIcon, NavItem, PlusIcon, useMenu } from "@repo/ui";
 import { ShieldUserIcon, UserPlusIcon } from "@repo/ui/icons";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
-import { useQuery } from "@tanstack/react-query";
+
 import type { ReactNode } from "react";
 import { useOpenSettings } from "../open-settings.js";
 import { useInviteDialog } from "../settings/invite-dialog.js";
-import { appStateQuery, selectAdminAccess } from "../use-app-state.js";
+import { selectAdminAccess, useAppStateSlice } from "../use-app-state.js";
 import { ActionMenu, type MenuAction } from "./action-menu.js";
 import { useOpenNewWorkspace } from "./new-workspace.js";
 import type { SidebarTasksControl } from "./sidebar-open.js";
@@ -31,7 +31,7 @@ export interface WorkspaceMenuDoors {
 }
 
 export function useWorkspaceMenuDoors(admin: AdminMenuDoor): WorkspaceMenuDoors {
-  const isAdmin = useQuery({ ...appStateQuery, select: selectAdminAccess }).data === true;
+  const isAdmin = useAppStateSlice(selectAdminAccess) === true;
 
   return {
     chords: useWorkspaceChords(),

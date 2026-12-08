@@ -115,12 +115,7 @@ import { ResetCreditCard, useResetCreditOffer } from "../reset-credit.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 import { useWorkingToast } from "../toast.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
-import {
-  appStateQuery,
-  selectAccount,
-  selectExperiment,
-  useAppStateSlice,
-} from "../use-app-state.js";
+import { selectAccount, selectExperiment, useAppStateSlice } from "../use-app-state.js";
 import { ChatGptDeviceLogin } from "./chatgpt-device-login.js";
 import { GeminiPlanLogin } from "./gemini-plan-login.js";
 import { rejectedWith, useRefusalToast } from "./instant-writes.js";
@@ -1322,9 +1317,9 @@ function CredentialLists({
   onKeys?: ((keys: readonly ProviderKeySummary[]) => void) | undefined;
   onConnected?: ((connected: boolean) => void) | undefined;
 }): React.JSX.Element {
-  const cursorOn = useQuery({ ...appStateQuery, select: selectExperiment(EXPERIMENT.CURSOR) });
+  const cursorOn = useAppStateSlice(selectExperiment(EXPERIMENT.CURSOR));
 
-  const harnesses = useMemo(() => harnessesDrawn(cursorOn.data === true), [cursorOn.data]);
+  const harnesses = useMemo(() => harnessesDrawn(cursorOn === true), [cursorOn]);
 
   const { answer, readFailed, readError, retry } = useCredentials({
     signedIn,
