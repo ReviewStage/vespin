@@ -138,6 +138,7 @@ import { putAwayIdleSandboxes } from "./sandbox-put-away.js";
 import { agentFailureOf, hostAwayDetail } from "./status.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 import { TurnQueue, type TurnQueueService } from "./turn-delivery.js";
+import { TURN_DELIVERY } from "./turn-delivery-bounds.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
@@ -1210,7 +1211,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect(
-    "a host VM agent's send that the sandbox refuses for now stays queued while its Mac is fresh, and fails at once on the Mac's name once the Mac has lapsed",
+    "a host VM agent's send that the sandbox refuses for now stays queued while its Mac is fresh, past the cloud's launch retries, and fails on the Mac's name once the Mac has lapsed",
     () =>
       Effect.gen(function* () {
         const api = runnerSandboxApi();
@@ -1233,7 +1234,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           Effect.provide(services(api)),
         );
 
-        api.failStart.remaining = 2;
+        api.failStart.remaining = 3;
         const opened = yield* sessions.open(yield* writtenLine(agent, "Fix the invitations."));
         assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
 
@@ -1242,13 +1243,30 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         );
 
         const queued = (yield* newestTurn(agent)).status;
-        yield* TestClock.adjust(DEVICE_LEASE.MS + 60_000);
+        yield* TestClock.adjust(
+          Duration.sum(TURN_DELIVERY.LAUNCH_RETRIES_FOR, Duration.minutes(1)),
+        );
+
+        const pastCloudRetries = yield* Effect.result(
+          sessions.deliverTurn(opened.sessionId, agent.conversationId),
+        );
+
+        const stillQueued = (yield* newestTurn(agent)).status;
+        yield* TestClock.adjust(DEVICE_LEASE.MS);
         const lapsed = yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
 
         assert.ok(Result.isFailure(whileFresh));
+        assert.ok(Result.isFailure(pastCloudRetries));
         assert.deepEqual(
-          [queued, lapsed, (yield* newestTurn(agent)).status, yield* newestFailureDetail(agent)],
           [
+            queued,
+            stillQueued,
+            lapsed,
+            (yield* newestTurn(agent)).status,
+            yield* newestFailureDetail(agent),
+          ],
+          [
+            TURN_STATUS.QUEUED,
             TURN_STATUS.QUEUED,
             TURN_HANDOVER.FAILED,
             TURN_STATUS.FAILED,

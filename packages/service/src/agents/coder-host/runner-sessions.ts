@@ -149,7 +149,7 @@ import {
   type SandboxSetup,
 } from "../machine/agent-machine.js";
 import { deploymentLifecycle } from "../machine/agent-machines.js";
-import { runsInSandbox, takesWorkspaceSetup } from "../machine/in-sandbox.js";
+import { runsInSandbox, runsOnHostVm, takesWorkspaceSetup } from "../machine/in-sandbox.js";
 import { LAUNCH_STEP, launchStepTimed } from "../machine/launch-steps.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
 import { agentPlacedSandbox, sessionPlacedSandbox } from "../sandbox-placement.js";
@@ -2135,7 +2135,11 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         if (Option.isNone(waiting)) return true;
         const waited = (yield* Clock.currentTimeMillis) - waiting.value.getTime();
 
-        return waited < Duration.toMillis(TURN_DELIVERY.LAUNCH_RETRIES_FOR);
+        const retriesFor = runsOnHostVm(agent)
+          ? TURN_DELIVERY.HOST_LAUNCH_RETRIES_FOR
+          : TURN_DELIVERY.LAUNCH_RETRIES_FOR;
+
+        return waited < Duration.toMillis(retriesFor);
       }).pipe(Effect.orElseSucceed(() => true));
 
     const settledIfDeviceAway = <E>(agent: Agent, failure: E) =>
