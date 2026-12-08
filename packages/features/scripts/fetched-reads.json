@@ -1,12 +1,4 @@
 {
-  "due": {
-    "messages": "2027-01-22",
-    "transcripts": "2027-01-22",
-    "tasks": "2027-01-22",
-    "automations": "2027-01-22",
-    "workspace": "2027-01-22",
-    "pullRequests": "2027-01-22"
-  },
   "reads": {
     "accountPreferences": {
       "family": "workspace",

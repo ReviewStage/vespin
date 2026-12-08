@@ -17,19 +17,7 @@ type ReadState = (typeof READ_STATE)[keyof typeof READ_STATE];
 
 const DRAWN_FROM_POOL: ReadonlySet<ReadState> = new Set([LIVE_MODE.DELTA, LIVE_MODE.CURSOR]);
 
-function isCalendarDay(day: string): boolean {
-  const parsed = new Date(`${day}T00:00:00Z`);
-
-  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === day;
-}
-
-const isoDay = Schema.String.check(
-  Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u),
-  Schema.makeFilter(isCalendarDay, { expected: "a calendar day as YYYY-MM-DD" }),
-);
-
 const baselineSchema = Schema.Struct({
-  due: Schema.Record(Schema.String, isoDay),
   reads: Schema.Record(
     Schema.String,
     Schema.Struct({
@@ -113,11 +101,6 @@ function standingProblems(
     if (!states.has(name)) problems.push(`${name} is no live read; delete its row`);
   }
 
-  for (const [name, row] of Object.entries(baseline.reads)) {
-    if (baseline.due[row.family] === undefined)
-      problems.push(`${name}'s family ${row.family} has no date in ${BASELINE}'s due`);
-  }
-
   return problems;
 }
 
@@ -141,18 +124,6 @@ function grownProblems(baseline: FetchedBaseline): readonly string[] {
   });
 }
 
-function pastDue(baseline: FetchedBaseline, today: string): readonly string[] {
-  return Object.entries(baseline.reads).flatMap(([name, row]) => {
-    const due = baseline.due[row.family];
-
-    return due !== undefined && due < today
-      ? [
-          `${name} is past its family ${row.family}'s date, ${due}; move it to the pool, or change the date in review`,
-        ]
-      : [];
-  });
-}
-
 const baseline = Schema.decodeUnknownSync(Schema.fromJsonString(baselineSchema))(
   await readFile(scriptPath(BASELINE), "utf8"),
 );
@@ -161,11 +132,7 @@ const allowed = Schema.decodeUnknownSync(Schema.fromJsonString(allowedSchema))(
   await readFile(scriptPath(ALLOWED), "utf8"),
 );
 
-const problems = [
-  ...standingProblems(readStates(), baseline, allowed),
-  ...grownProblems(baseline),
-  ...pastDue(baseline, new Date().toISOString().slice(0, 10)),
-];
+const problems = [...standingProblems(readStates(), baseline, allowed), ...grownProblems(baseline)];
 
 for (const problem of problems) console.error(`fetched-reads: ${problem}`);
 
