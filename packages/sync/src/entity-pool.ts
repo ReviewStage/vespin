@@ -614,7 +614,9 @@ function confirmersOf<Row extends object, Change>(
     return Effect.map(Effect.andThen(loadedFromDisk(rows, keys), earlier), () => {
       const since = holdersOf(rows.reads, keys);
 
-      return since.length > 0 ? since : [standIn];
+      const covered = keys.every((key) => since.some((holding) => shows(holding, key)));
+
+      return covered ? since : [standIn];
     });
   });
 }
