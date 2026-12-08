@@ -715,6 +715,7 @@ class PagesKept {
 interface KeptPlaces {
   readonly active: KeptPlace | undefined;
   readonly shown: KeptPlace | undefined;
+  readonly settled: boolean;
 }
 
 function useKeptPlaces(tasks: TasksControl, kept: PagesKept): KeptPlaces {
@@ -724,19 +725,23 @@ function useKeptPlaces(tasks: TasksControl, kept: PagesKept): KeptPlaces {
   if (agentId !== undefined) {
     const place = { kind: KEPT_PAGE.AGENT, id: agentId };
 
-    return { active: place, shown: place };
+    return { active: place, shown: place, settled: tasks.agentView.agentId === agentId };
   }
 
   const taskId = pooledTask(tasks, taskRouted);
 
-  if (taskId === undefined) return { active: undefined, shown: undefined };
+  if (taskId === undefined) return { active: undefined, shown: undefined, settled: false };
   const active = { kind: KEPT_PAGE.TASK, id: taskId };
   const toward = tasks.taskView.taskId;
 
-  if (toward === undefined) return { active, shown: active };
+  if (toward === undefined) return { active, shown: active, settled: false };
   const towardPlace = { kind: KEPT_PAGE.TASK, id: toward };
 
-  return { active, shown: kept.kept(towardPlace) ? towardPlace : active };
+  return {
+    active,
+    shown: kept.kept(towardPlace) ? towardPlace : active,
+    settled: toward === taskId,
+  };
 }
 
 function KeptPages(): React.JSX.Element {
@@ -745,9 +750,9 @@ function KeptPages(): React.JSX.Element {
 
   const [kept] = useState(() => new PagesKept());
   kept.readBy(tasks.me);
-  const { active, shown } = useKeptPlaces(tasks, kept);
+  const { active, shown, settled } = useKeptPlaces(tasks, kept);
 
-  if (active !== undefined && samePlace(shown, active)) {
+  if (active !== undefined && samePlace(shown, active) && (settled || !kept.kept(active))) {
     const handed = kept.handed(active, tasks);
 
     kept.draw(

@@ -69,7 +69,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useSelector } from "@tanstack/react-store";
 import { Predicate } from "effect";
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef } from "react";
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef } from "react";
 import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
 import { readFailedShown } from "../failure-report.js";
 import { FIND_PAGE, FindScope } from "../find-in-tab.js";
@@ -1084,7 +1084,7 @@ export function ChiefOfStaffHome({
   );
 }
 
-export function AgentRoutePage({
+export const AgentRoutePage = memo(function AgentRoutePage({
   agentId,
   tasks,
   held,
@@ -1166,4 +1166,4 @@ export function AgentRoutePage({
       </Fill>
     </div>
   );
-}
+});
