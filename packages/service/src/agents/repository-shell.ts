@@ -5,7 +5,7 @@ import {
   checkoutIdentityEnv,
 } from "@repo/features/checkout-identity";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
-import type { CommandRun } from "@repo/sandbox";
+import { type CommandRun, scrubbedOutput } from "@repo/sandbox";
 import { Data, Duration, Effect, Option, type Redacted, Tracer } from "effect";
 import type { GitHubTokenAccess } from "../github/github-app.js";
 import { cloneCommandEnv, type RepositoryCredential } from "./github-credential.js";
@@ -130,7 +130,9 @@ function cloneUrl(repository: string): string {
 }
 
 function gitRefusal(failed: CommandRun): RepositoryRefusal {
-  const detail = failed.stderr.trim().slice(0, REPOSITORY_SHELL_BOUNDS.CHECKOUT_ERROR_MAX_CHARS);
+  const detail = scrubbedOutput(failed.stderr)
+    .trim()
+    .slice(0, REPOSITORY_SHELL_BOUNDS.CHECKOUT_ERROR_MAX_CHARS);
 
   return new RepositoryRefusal({
     reason:
