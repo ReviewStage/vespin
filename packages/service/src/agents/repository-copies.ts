@@ -1,6 +1,11 @@
 import { AGENT_USER } from "@repo/agent-runner/pins";
 import { CHECKOUT_BRANCH_FUNCTIONS } from "@repo/features/checkout-branch";
-import { type SandboxService, type SandboxTarget, SandboxUnavailable } from "@repo/sandbox";
+import {
+  type SandboxService,
+  type SandboxTarget,
+  SandboxUnavailable,
+  scrubbedOutput,
+} from "@repo/sandbox";
 import { Duration, Effect, Redacted } from "effect";
 import {
   cloneConfigFile,
@@ -207,7 +212,7 @@ function outcomeOf(record: string): CopyOutcome | undefined {
   }
 
   if (kind !== COPY_OUTCOME.FAILED) return undefined;
-  const reason = said.join("\n").trim();
+  const reason = scrubbedOutput(said.join("\n")).trim();
 
   return { folder, outcome: COPY_OUTCOME.FAILED, reason: reason || undefined };
 }
