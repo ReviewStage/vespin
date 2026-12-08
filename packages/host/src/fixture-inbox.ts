@@ -126,6 +126,7 @@ import { laterRowOn } from "@repo/features/later-words";
 import { LINK_DESTINATION, linkOf, mentionMarkdownLink } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { MachineAskLine } from "@repo/features/machine-ask-live";
+import type { MachineUsage } from "@repo/features/machine-command-wire";
 import type { MachineLine } from "@repo/features/machine-live";
 import {
   chatEditPressed,
@@ -1948,6 +1949,16 @@ const RUNNING_ON_HOST: ReadonlyMap<string, NonNullable<WorkspaceMachine["running
   ],
 ]);
 
+const USAGE_ON_HOST: ReadonlyMap<string, MachineUsage> = new Map([
+  [HOSTS[0]?.id ?? "", { cpu: 34, memory: 72 }],
+]);
+
+function usageOnHost(host: (typeof HOSTS)[number]): { usage: MachineUsage } | undefined {
+  const usage = USAGE_ON_HOST.get(host.id);
+
+  return host.away === true || usage === undefined ? undefined : { usage };
+}
+
 const GRACE_MACHINE: WorkspaceMachine = {
   id: "5c2e8a71-4b9d-4f36-a0e2-7d1b3c5e9f48",
   name: "Grace's Mac Studio",
@@ -1955,6 +1966,7 @@ const GRACE_MACHINE: WorkspaceMachine = {
   userId: GRACE.userId,
   online: true,
   running: [{ id: AGENT.FLAKE_CHECK, name: "Find why the rounding test flakes", taskId: null }],
+  usage: { cpu: 93, memory: 58 },
 };
 
 const ADA_MACHINES: readonly WorkspaceMachine[] = HOSTS.flatMap((host) =>
@@ -1968,6 +1980,7 @@ const ADA_MACHINES: readonly WorkspaceMachine[] = HOSTS.flatMap((host) =>
           userId: ADA.userId,
           online: host.away !== true,
           running: RUNNING_ON_HOST.get(host.id) ?? [],
+          ...usageOnHost(host),
         },
       ],
 );

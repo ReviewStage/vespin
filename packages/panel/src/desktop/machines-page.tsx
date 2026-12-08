@@ -2,6 +2,7 @@ import { DEVICE_STANDING } from "@repo/features/agent-wire";
 import { DEVICE_PLATFORM_NAME } from "@repo/features/device-platform";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { pullRequestAddressOf } from "@repo/features/link-grammar";
+import type { MachineUsage } from "@repo/features/machine-command-wire";
 import { isThisMac, THIS_MAC, type ThisMac } from "@repo/features/machine-name";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { agentLastMovedAt } from "@repo/features/task-agents-model";
@@ -19,9 +20,11 @@ import {
   MachineCardGrid,
   MachineCardGridSkeleton,
   PAGE_FRAME,
+  PROGRESS_TONE,
   TaskRowSkeleton,
   TaskRows,
   Toolbar,
+  type UsageMeterRow,
 } from "@repo/ui";
 import { personActor } from "@repo/ui/actor-model";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
@@ -61,7 +64,11 @@ const MACHINES_PAGE_WORDS = {
   UNREAD: "The workspace's machines couldn't be read.",
   EMPTY: "No machines are connected to this workspace yet.",
   ADD: "Add a machine",
+  CPU: "CPU",
+  MEMORY: "Memory",
 } as const;
+
+const BUSY_PERCENT = 90;
 
 const SKELETON_CARDS = 3;
 
@@ -109,6 +116,23 @@ function machineGroups(
 
     return one.title.localeCompare(other.title);
   });
+}
+
+function usageRow(label: string, usedPercent: number): UsageMeterRow {
+  return {
+    label,
+    usedPercent,
+    tone: usedPercent >= BUSY_PERCENT ? PROGRESS_TONE.ATTENTION : PROGRESS_TONE.WORKING,
+  };
+}
+
+function usageRows(usage: MachineUsage | undefined): readonly UsageMeterRow[] | undefined {
+  if (usage === undefined) return undefined;
+
+  return [
+    usageRow(MACHINES_PAGE_WORDS.CPU, usage.cpu),
+    usageRow(MACHINES_PAGE_WORDS.MEMORY, usage.memory),
+  ];
 }
 
 function machineDetail(machine: WorkspaceMachine, thisMac: ThisMac): string {
@@ -241,6 +265,7 @@ function MachineEntry({
       mark={<DeviceStandingGlyph device={machine} standing={standing} />}
       name={machine.name}
       detail={machineDetail(machine, thisMac)}
+      usage={machine.online ? usageRows(machine.usage) : undefined}
       section={{
         title: MACHINES_PAGE_WORDS.RUNNING,
         count: count === 0 ? MACHINES_PAGE_WORDS.NONE_RUNNING : countWords(count, TERM.AGENT),

@@ -152,6 +152,36 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
     );
 
     it.effect(
+      "a machine's usage is what its own account's last fresh beat carried, and nothing once it goes quiet",
+      () =>
+        Effect.gen(function* () {
+          const { owner, other } = yield* openAccounts;
+          const shared = yield* openWorkspace(owner);
+          yield* joinWorkspace(shared, other);
+          const studio = randomUUID();
+          yield* registerDevice(other, { id: studio, name: "Studio", ...DEVICE_LAYOUT });
+          const heard = new Date(0);
+
+          const usageOf = (since: Date) =>
+            Effect.map(workspaceMachinesOf(owner, shared, since), ([machine]) => machine?.usage);
+
+          yield* markMachineListening(other, studio, { cpu: 42, memory: 67 });
+          yield* markMachineListening(owner, studio, { cpu: 99, memory: 99 });
+
+          assert.deepEqual(
+            yield* usageOf(heard),
+            { cpu: 42, memory: 67 },
+            "another account's beat",
+          );
+          assert.equal(yield* usageOf(new Date(1)), undefined, "a beat gone quiet");
+
+          yield* markMachineListening(other, studio);
+
+          assert.equal(yield* usageOf(heard), undefined, "a beat without a reading");
+        }),
+    );
+
+    it.effect(
       "a machine's running agents are the reader's workspace's alone, with a turn open",
       () =>
         Effect.gen(function* () {

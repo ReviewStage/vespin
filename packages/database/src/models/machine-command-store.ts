@@ -11,6 +11,7 @@ import {
   type MachineCommandKind,
   type MachineCommandMode,
   type MachineCommandResult,
+  type MachineUsage,
   machineCommandOfStored,
   machineCommandResultSchema,
   storedMachineCommandText,
@@ -80,9 +81,15 @@ const upsertListener = SqlSchema.void({
 });
 
 const upsertDeviceListener = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String, deviceId: Schema.String, now: Schema.Date }),
+  Request: Schema.Struct({
+    userId: Schema.String,
+    deviceId: Schema.String,
+    now: Schema.Date,
+    cpuPercent: Schema.NullOr(Schema.Number),
+    memoryPercent: Schema.NullOr(Schema.Number),
+  }),
   Result: Schema.Struct({ inserted: Schema.Boolean }),
-  execute: ({ userId, deviceId, now }) =>
+  execute: ({ userId, deviceId, now, cpuPercent, memoryPercent }) =>
     Database.use((db) =>
       db
         .insert(machineCommandDeviceListener)
@@ -91,13 +98,15 @@ const upsertDeviceListener = SqlSchema.findAll({
             .select({
               deviceId: sql<string>`${device.id}`.as("device_id"),
               seenAt: sql<Date>`${now}::timestamptz`.as("seen_at"),
+              cpuPercent: sql<number | null>`${cpuPercent}::integer`.as("cpu_percent"),
+              memoryPercent: sql<number | null>`${memoryPercent}::integer`.as("memory_percent"),
             })
             .from(device)
             .where(and(eq(device.id, deviceId), eq(device.userId, userId))),
         )
         .onConflictDoUpdate({
           target: machineCommandDeviceListener.deviceId,
-          set: { seenAt: now },
+          set: { seenAt: now, cpuPercent, memoryPercent },
         })
         .returning({ inserted: sql<boolean>`(${machineCommandDeviceListener}.xmax = 0)` }),
     ),
@@ -577,14 +586,25 @@ const deleteCommand = SqlSchema.void({
     ),
 });
 
-export function markMachineListening(userId: string, deviceId?: string): TaskStoreEffect<void> {
+export function markMachineListening(
+  userId: string,
+  deviceId?: string,
+  usage?: MachineUsage,
+): TaskStoreEffect<void> {
   return Effect.flatMap(DateTime.nowAsDate, (now) =>
     Effect.andThen(
       upsertListener({ userId, now }),
       deviceId === undefined
         ? Effect.void
         : Effect.gen(function* () {
-            const [listener] = yield* upsertDeviceListener({ userId, deviceId, now });
+            const [listener] = yield* upsertDeviceListener({
+              userId,
+              deviceId,
+              now,
+              cpuPercent: usage?.cpu ?? null,
+              memoryPercent: usage?.memory ?? null,
+            });
+
             const cleared = yield* clearCommandsAway({ userId, deviceId });
 
             if (listener?.inserted === true || cleared.length > 0) {
