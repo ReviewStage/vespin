@@ -28,7 +28,7 @@ it.effect(
       yield* Effect.yieldNow;
       yield* Deferred.succeed(released, undefined);
 
-      assert.equal((yield* Fiber.join(before)).value, 0);
-      assert.equal((yield* Fiber.join(after)).value, 1, "the write made before it was asked");
+      assert.equal(yield* Fiber.join(before), 0);
+      assert.equal(yield* Fiber.join(after), 1, "the write made before it was asked");
     }),
 );

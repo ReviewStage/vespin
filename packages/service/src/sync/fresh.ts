@@ -5,16 +5,7 @@ interface Taken<A> {
   readonly value: A;
 }
 
-export const FRESH_FROM = { RAN: "ran", JOINED: "joined" } as const;
-
-type FreshFrom = (typeof FRESH_FROM)[keyof typeof FRESH_FROM];
-
-export interface Freshened<A> {
-  readonly value: A;
-  readonly from: FreshFrom;
-}
-
-export function freshOnce<A, E, R>(run: Effect.Effect<A, E, R>): Effect.Effect<Freshened<A>, E, R> {
+export function freshOnce<A, E, R>(run: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> {
   const lock = Semaphore.makeUnsafe(1);
   let started = 0;
   let last: Taken<A> | undefined;
@@ -23,10 +14,8 @@ export function freshOnce<A, E, R>(run: Effect.Effect<A, E, R>): Effect.Effect<F
     const asked = started;
 
     return lock.withPermits(1)(
-      Effect.suspend((): Effect.Effect<Freshened<A>, E, R> => {
-        if (last !== undefined && last.run > asked) {
-          return Effect.succeed({ value: last.value, from: FRESH_FROM.JOINED });
-        }
+      Effect.suspend((): Effect.Effect<A, E, R> => {
+        if (last !== undefined && last.run > asked) return Effect.succeed(last.value);
 
         started += 1;
         const taken = started;
@@ -34,7 +23,7 @@ export function freshOnce<A, E, R>(run: Effect.Effect<A, E, R>): Effect.Effect<F
         return Effect.map(run, (value) => {
           last = { run: taken, value };
 
-          return { value, from: FRESH_FROM.RAN };
+          return value;
         });
       }),
     );

@@ -138,7 +138,7 @@ export const syncTail = Layer.effect(
     const fresh = freshOnce(read);
 
     return {
-      fresh: Effect.map(fresh, ({ value }) => value),
+      fresh,
       latest: Effect.sync(() => latest),
     } satisfies SyncTailService;
   }),
