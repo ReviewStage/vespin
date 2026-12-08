@@ -28,7 +28,7 @@ We tell agents to push to an `agent/…` branch, open a pull request, and not me
 | Credential | In the sandbox |
 | --- | --- |
 | GitHub App token | No. The sandbox's firewall adds it to requests to GitHub. It's scoped to the agent's repositories, with write access to contents and pull requests and read access to checks, and it expires within an hour. |
-| GitHub personal access token | No. The firewall adds it, and only for the task's repository. |
+| GitHub personal access token | No. The firewall adds it to requests to GitHub, with whatever access the token has. |
 | Your Vespin sign-in | No |
 | Claude plan token, Anthropic or OpenAI API key | No. The sandbox holds a placeholder, and the firewall swaps in the real value. |
 | ChatGPT plan token | Yes |

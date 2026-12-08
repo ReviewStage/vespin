@@ -167,9 +167,13 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
         ]);
 
         assert.ok(
-          managerChatRead
-            .topics({ userId: teammate, id: agentId, before: "", paging: "", settledRows: "" })
-            .some((topic) => topic[0] === chatTopic[0] && topic[1] === chatTopic[1]),
+          (yield* managerChatRead.topics({
+            userId: teammate,
+            id: agentId,
+            before: "",
+            paging: "",
+            settledRows: "",
+          })).some((topic) => topic[0] === chatTopic[0] && topic[1] === chatTopic[1]),
         );
         const written = [first.value];
 
@@ -296,7 +300,7 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
                   {
                     kind: MANAGER_CHAT_AUTHOR.PERSON,
                     userId: teammate,
-                    name: "Dean Stratakos",
+                    name: "Charles Pan",
                     firstAt: at,
                   },
                 ],
@@ -312,7 +316,7 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
                   {
                     kind: MANAGER_CHAT_AUTHOR.PERSON,
                     userId: teammate,
-                    name: "Dean Stratakos",
+                    name: "Charles Pan",
                     firstAt: at,
                   },
                 ],

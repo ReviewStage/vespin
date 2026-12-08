@@ -11,6 +11,7 @@ import {
 import { LIVE_USER_QUERY } from "./live-wire.js";
 import { HOSTED_SERVICE_PATH } from "./service-paths.js";
 import { HOSTED_API_ERROR } from "./service-wire.js";
+import { descriptionEditsSchema } from "./task-wire.js";
 
 const NO_ROWS = liveRows({
   row: EffectSchema.Struct({ id: EffectSchema.String }),
@@ -25,7 +26,12 @@ export const TASK_RECORD_READ = liveRead({
   mode: LIVE_MODE.DELTA,
   parts: {
     description: liveRows({
-      row: EffectSchema.Struct({ taskId: EffectSchema.String, savedAt: EffectSchema.Finite }),
+      row: EffectSchema.Struct({
+        taskId: EffectSchema.String,
+        savedAt: EffectSchema.Finite,
+        body: EffectSchema.optionalKey(EffectSchema.String),
+        edits: EffectSchema.optionalKey(EffectSchema.NullOr(descriptionEditsSchema)),
+      }),
       key: "taskId",
       order: [["taskId", ORDER.ASC]],
     }),

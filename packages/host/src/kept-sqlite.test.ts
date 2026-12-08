@@ -5,10 +5,10 @@ import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { type StoredKind, syncedCollection } from "@repo/sync";
-import { createLiveQueryCollection, IR } from "@tanstack/db";
+import { BasicIndex, createLiveQueryCollection, IR, type LoadSubsetOptions } from "@tanstack/db";
 import { managedStorageTarget } from "@tanstack/db-sqlite-persistence-core";
 import { Effect } from "effect";
-import { keptCollectionsOver, keptSqliteStore } from "./kept-sqlite.js";
+import { type KeptSqliteStore, keptCollectionsOver, keptSqliteStore } from "./kept-sqlite.js";
 import { nodeSqlitePrimitives } from "./node/index.js";
 
 interface Row {
@@ -35,12 +35,14 @@ function rowsOf(kind: StoredKind, count: number, size: number): ReadonlyMap<stri
   );
 }
 
+type Rank = number | string | boolean | null | { readonly a: number } | readonly number[];
+
 interface Ranked {
   readonly id: string;
-  readonly rank?: number | string | null;
+  readonly rank?: Rank;
 }
 
-const ranked = (ranks: readonly (number | string | null | undefined)[]) =>
+const ranked = (ranks: readonly (Rank | undefined)[]) =>
   new Map<string, Ranked>(
     ranks.map((rank, n) => {
       const id = `r${String(ranks.length - n).padStart(2, "0")}`;
@@ -55,18 +57,85 @@ const RANKED_KINDS = [
     rows: ranked([5, 3, null, 3, 9, undefined, 1.5, 3, -2, 7, null, 12, 0, 3, 8]),
     pushed: true,
     equals: [3, 1.5, 42],
+    ranges: true,
+  },
+  {
+    kind: { name: "mostly-null", version: 1 },
+    rows: ranked([
+      ...Array.from({ length: 30 }, (_, n) => (n % 5 === 0 ? undefined : null)),
+      7,
+      6,
+      9,
+      3,
+      1,
+      4,
+      3,
+      5,
+    ]),
+    pushed: true,
+    equals: [9],
+    ranges: true,
   },
   {
     kind: { name: "texts", version: 1 },
-    rows: ranked(["pear", "Apple", "apple", null, "😀 pin", "zeta", "apple", "Äpfel", "b", "a b"]),
+    rows: ranked([
+      "pear",
+      "Apple",
+      "[Draft]",
+      "apple",
+      null,
+      "😀 pin",
+      "zeta",
+      "{x",
+      "apple",
+      "Äpfel",
+      "b",
+      "a b",
+    ]),
     pushed: true,
     equals: [],
+  },
+  {
+    kind: { name: "booleans", version: 1 },
+    rows: ranked([
+      true,
+      false,
+      null,
+      true,
+      undefined,
+      false,
+      true,
+      false,
+      true,
+      false,
+      true,
+      false,
+      true,
+      null,
+      true,
+    ]),
+    pushed: true,
+    equals: [],
+  },
+  {
+    kind: { name: "objects", version: 1 },
+    rows: ranked(["b", { a: 1 }, "a", [2], null, "c"]),
+    pushed: false,
+    equals: [],
+  },
+  {
+    kind: { name: "unordered-numbers", version: 1 },
+    rows: ranked([3, Number.NaN, 1, Number.POSITIVE_INFINITY, null, 2, Number.NEGATIVE_INFINITY]),
+    pushed: false,
+    equals: [2],
+    ranges: false,
   },
   {
     kind: { name: "mixed", version: 1 },
     rows: ranked([3, "3", 10, "10", null, 2, "b", 1]),
     pushed: false,
     equals: [3],
+    ranges: false,
   },
   {
     kind: { name: "unsafe-integers", version: 1 },
@@ -84,7 +153,7 @@ const RANKED_KINDS = [
     kind: { name: "lone-surrogates", version: 1 },
     rows: ranked(["\uDC00", "😀", "a", "\uD800x", "z"]),
     pushed: false,
-    equals: [],
+    equals: ["\uDC00", "\uD800x"],
   },
   {
     kind: { name: "orders-part", version: 1 },
@@ -105,7 +174,30 @@ const RANK = new IR.PropRef(["rank"]);
 
 const EVERY_ROW = new IR.Value(true);
 
-function requestsFor(equals: readonly number[]) {
+const RANGES = [
+  new IR.Func("gt", [RANK, new IR.Value(2)]),
+  new IR.Func("lte", [RANK, new IR.Value(3)]),
+];
+
+const COUNTED = { KIND: "kind", ANSWER: "answer" } as const;
+
+type Counted = (typeof COUNTED)[keyof typeof COUNTED];
+
+interface RankedKind {
+  readonly pushed: boolean;
+  readonly equals: readonly (number | string)[];
+  readonly ranges?: boolean;
+}
+
+interface RankedRequest {
+  readonly label: string;
+  readonly pushes: boolean;
+  readonly counted: Counted;
+  readonly asked: LoadSubsetOptions;
+  readonly whole: LoadSubsetOptions;
+}
+
+function requestsFor({ pushed, equals, ranges }: RankedKind): readonly RankedRequest[] {
   const windows = WINDOWS.map((window) => {
     const orderBy = [
       {
@@ -120,6 +212,8 @@ function requestsFor(equals: readonly number[]) {
 
     return {
       label: `${window.direction} ${window.nulls} ${window.offset}+${window.limit}`,
+      pushes: pushed,
+      counted: COUNTED.KIND,
       asked: { orderBy, limit: window.limit, offset: window.offset },
       whole: { where: EVERY_ROW, orderBy, limit: window.limit, offset: window.offset },
     };
@@ -130,18 +224,42 @@ function requestsFor(equals: readonly number[]) {
 
     return {
       label: `rank = ${value}`,
+      pushes: true,
+      counted: COUNTED.KIND,
       asked: { where },
       whole: { where: new IR.Func("and", [where, EVERY_ROW]) },
     };
   });
 
-  return [...windows, ...equalities];
+  const windowsOfRange = (ranges === undefined ? [] : RANGES).map((where) => ({
+    label: `rank ${where.name}`,
+    pushes: ranges === true,
+    counted: COUNTED.ANSWER,
+    asked: { where },
+    whole: { where: new IR.Func("not", [new IR.Func("not", [where])]) },
+  }));
+
+  const nothingAsked = {
+    label: "an empty and",
+    pushes: false,
+    counted: COUNTED.KIND,
+    asked: { where: new IR.Func("and", []) },
+    whole: { where: EVERY_ROW },
+  };
+
+  return [...windows, ...equalities, ...windowsOfRange, nothingAsked];
+}
+
+interface FailingOpen {
+  store: KeptSqliteStore | undefined;
+  closing: Promise<void> | undefined;
+  armed: boolean;
 }
 
 const opened = (file: string, budgetBytes: number) =>
   Effect.acquireRelease(
     Effect.promise(async () =>
-      keptCollectionsOver(await keptSqliteStore(nodeSqlitePrimitives(file), budgetBytes)),
+      keptCollectionsOver(await keptSqliteStore(nodeSqlitePrimitives(file), { budgetBytes })),
     ),
     (database) => Effect.promise(() => database.close()),
   );
@@ -167,6 +285,63 @@ const keptCount = (file: string, budgetBytes: number, kind: StoredKind) =>
       });
     }),
   );
+
+it.effect(
+  "a transaction that fails while recording opens, closed before it settles, still records every open in the order it was made",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* temporaryDirectoryScoped("kept-sqlite-"), "collections.sqlite");
+      const primitives = nodeSqlitePrimitives(file);
+
+      const failing: FailingOpen = { store: undefined, closing: undefined, armed: false };
+
+      const store = yield* Effect.promise(() =>
+        keptSqliteStore(
+          {
+            ...primitives,
+            run: async (sql, params) => {
+              if (!failing.armed || !sql.includes("kind_opened") || params[0] !== "a") {
+                return primitives.run(sql, params);
+              }
+
+              failing.armed = false;
+              failing.closing = failing.store?.close();
+              await failing.store?.opened("b");
+              throw new Error("disk I/O error");
+            },
+            exec: async (sql) => {
+              await primitives.exec(sql);
+
+              if (sql === "ROLLBACK") throw new Error("cannot rollback - no transaction is active");
+            },
+          },
+          { budgetBytes: UNBOUNDED },
+        ),
+      );
+
+      failing.store = store;
+      yield* Effect.promise(() => store.opened("a"));
+      failing.armed = true;
+
+      yield* Effect.promise(async () => {
+        await store.adapter.claimCacheGeneration?.("a").catch(() => undefined);
+        await failing.closing;
+      });
+
+      const reopened = nodeSqlitePrimitives(file);
+
+      const recorded = yield* Effect.promise(() =>
+        reopened.all("SELECT name FROM kind_opened ORDER BY at", []),
+      );
+
+      yield* Effect.promise(() => reopened.close());
+
+      assert.deepEqual(
+        recorded.map((row) => row.name),
+        ["a", "b"],
+      );
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
 
 it.effect(
   "a store opened over its budget drops whole kinds, the one opened longest ago first, until it fits on disk, and keeps the rest",
@@ -201,7 +376,7 @@ it.effect(
 );
 
 it.effect(
-  "a window pushed down to SQL answers the rows the full read answers, and reads fewer only where SQLite orders like it",
+  "a window or an equality pushed down to SQL answers the rows the full read answers, and a window reads fewer only where SQLite orders like it",
   () =>
     Effect.gen(function* () {
       const file = join(yield* temporaryDirectoryScoped("kept-sqlite-"), "collections.sqlite");
@@ -221,7 +396,7 @@ it.effect(
                 return rows;
               },
             },
-            UNBOUNDED,
+            { budgetBytes: UNBOUNDED },
           ),
         ),
         (opened) => Effect.promise(() => opened.close()),
@@ -230,7 +405,8 @@ it.effect(
       const database = keptCollectionsOver(store);
       const answers = [];
 
-      for (const { kind, rows, pushed, equals } of RANKED_KINDS) {
+      for (const ranks of RANKED_KINDS) {
+        const { kind, rows } = ranks;
         const synced = yield* syncedCollection((row: Ranked) => row.id, database.keep(kind));
         synced.take(rows);
         yield* Effect.promise(() => synced.collection.stateWhenReady());
@@ -243,7 +419,7 @@ it.effect(
         const target = managedStorageTarget(claim.storageCollectionId, claim.claimId);
         const ctx = { cacheGenerationClaimId: claim.claimId };
 
-        for (const { label, asked, whole } of requestsFor(equals)) {
+        for (const { label, pushes, counted, asked, whole } of requestsFor(ranks)) {
           read.rows = 0;
 
           const answered = yield* Effect.promise(() =>
@@ -257,16 +433,304 @@ it.effect(
             kind: kind.name,
             label,
             same: answered.map((row) => row.key).join() === full.map((row) => row.key).join(),
-            pushed: readForAsk < rows.size,
+            pushedAsExpected:
+              (counted === COUNTED.KIND
+                ? readForAsk < rows.size
+                : readForAsk === answered.length) === pushes,
           });
         }
-
-        assert.ok(answers.every((answer) => answer.kind !== kind.name || answer.pushed === pushed));
       }
 
       assert.deepEqual(
-        answers.filter((answer) => !answer.same),
+        answers.filter((answer) => !answer.same || !answer.pushedAsExpected),
         [],
+      );
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
+it.effect(
+  "a window read after a write that mixes its sort field's types answers the rows the full read answers",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* temporaryDirectoryScoped("kept-sqlite-"), "collections.sqlite");
+
+      const store = yield* Effect.acquireRelease(
+        Effect.promise(() =>
+          keptSqliteStore(nodeSqlitePrimitives(file), { budgetBytes: UNBOUNDED }),
+        ),
+        (opened) => Effect.promise(() => opened.close()),
+      );
+
+      const kind = { name: "turns-mixed", version: 1 };
+
+      const synced = yield* syncedCollection(
+        (row: Ranked) => row.id,
+        keptCollectionsOver(store).keep(kind),
+      );
+
+      const claim = yield* Effect.promise(async () =>
+        store.adapter.claimCacheGeneration?.(kind.name),
+      );
+
+      assert.ok(claim);
+      const target = managedStorageTarget(claim.storageCollectionId, claim.claimId);
+      const ctx = { cacheGenerationClaimId: claim.claimId };
+      const [window] = requestsFor({ pushed: true, equals: [] });
+
+      assert.ok(window);
+
+      const keysOf = (asked: typeof window.asked | typeof window.whole) =>
+        Effect.promise(async () =>
+          (await store.adapter.loadSubset(target, asked, ctx)).map((row) => row.key).join(),
+        );
+
+      synced.take(ranked([5, 3, 9, 1, 7, 2]));
+      yield* Effect.promise(() => synced.collection.stateWhenReady());
+      yield* keysOf(window.asked);
+      synced.take(ranked([3, "3", 10, "10", 2, "b", 1]));
+      yield* Effect.promise(() => synced.collection.stateWhenReady());
+
+      assert.equal(yield* keysOf(window.asked), yield* keysOf(window.whole));
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
+interface Owned {
+  readonly id: string;
+  readonly owner?: string | number;
+  readonly top?: boolean | number;
+  readonly rank?: number | null;
+}
+
+const OWNED: readonly Omit<Owned, "id">[] = [
+  { owner: "a", top: true, rank: 5 },
+  { owner: "a", top: true, rank: 3 },
+  { owner: "a", top: true, rank: 3 },
+  { owner: "a", top: true, rank: null },
+  { owner: "a", top: true, rank: 9 },
+  { owner: "a", top: true, rank: 1 },
+  { owner: "a", top: true },
+  ...Array.from({ length: 9 }, (_, n) => ({ owner: "a", top: true, rank: 12 + n })),
+  { owner: "a", top: false, rank: 8 },
+  { owner: "a", top: 1, rank: 7 },
+  { owner: "a", rank: 6 },
+  { owner: "b", top: true, rank: 4 },
+  { owner: "b", top: true, rank: 6 },
+  { owner: "c", top: true, rank: 2 },
+  { owner: "c", top: true, rank: Number.NaN },
+  { owner: "c", top: true, rank: Number.POSITIVE_INFINITY },
+  { owner: "c", top: true, rank: null },
+  { owner: "c", top: true, rank: 1 },
+  { owner: 3, top: true, rank: 2 },
+  { owner: "3", top: true, rank: 10 },
+  { top: true, rank: 11 },
+];
+
+const OWNER = new IR.PropRef(["owner"]);
+
+const TOP = new IR.PropRef(["top"]);
+
+const eqOf = (field: IR.PropRef, value: string | number | boolean) =>
+  new IR.Func("eq", [field, new IR.Value(value)]);
+
+const SELECTIONS = [
+  {
+    label: "owner a, top",
+    where: new IR.Func("and", [eqOf(OWNER, "a"), eqOf(TOP, true)]),
+    wider: true,
+  },
+  {
+    label: "top, owner 3",
+    where: new IR.Func("and", [eqOf(TOP, true), eqOf(OWNER, 3)]),
+    wider: false,
+  },
+  { label: "owner b", where: eqOf(OWNER, "b"), wider: false },
+  { label: "owner c", where: eqOf(OWNER, "c"), wider: false },
+];
+
+it.effect(
+  "a window of equal fields pushed down to SQL answers the rows the full read answers, and reads fewer where the selection is wider than the window",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* temporaryDirectoryScoped("kept-sqlite-"), "collections.sqlite");
+      const read = { rows: 0 };
+      const primitives = nodeSqlitePrimitives(file);
+
+      const store = yield* Effect.acquireRelease(
+        Effect.promise(() =>
+          keptSqliteStore(
+            {
+              ...primitives,
+              all: async (sql, params) => {
+                const rows = await primitives.all(sql, params);
+
+                read.rows += rows.filter((row) => "value" in row).length;
+
+                return rows;
+              },
+            },
+            { budgetBytes: UNBOUNDED },
+          ),
+        ),
+        (opened) => Effect.promise(() => opened.close()),
+      );
+
+      const kind = { name: "owned", version: 1 };
+
+      const synced = yield* syncedCollection(
+        (row: Owned) => row.id,
+        keptCollectionsOver(store).keep(kind),
+      );
+
+      synced.collection.createIndex((row) => row.owner, {
+        indexType: BasicIndex,
+        options: { persistedWith: [["top"], ["rank"]] },
+      });
+      synced.take(
+        new Map(OWNED.map((row, n) => [`o${String(n).padStart(2, "0")}`, { id: `o${n}`, ...row }])),
+      );
+      yield* Effect.promise(() => synced.collection.stateWhenReady());
+
+      const claim = yield* Effect.promise(async () =>
+        store.adapter.claimCacheGeneration?.(kind.name),
+      );
+
+      assert.ok(claim);
+      const target = managedStorageTarget(claim.storageCollectionId, claim.claimId);
+      const ctx = { cacheGenerationClaimId: claim.claimId };
+      const answers = [];
+
+      for (const selection of SELECTIONS) {
+        for (const window of WINDOWS) {
+          const orderBy = [
+            {
+              expression: RANK,
+              compareOptions: { direction: window.direction, nulls: window.nulls },
+            },
+          ];
+
+          const paged = { orderBy, limit: window.limit, offset: window.offset };
+          read.rows = 0;
+
+          const answered = yield* Effect.promise(() =>
+            store.adapter.loadSubset(target, { ...paged, where: selection.where }, ctx),
+          );
+
+          const readForAsk = read.rows;
+          read.rows = 0;
+
+          const full = yield* Effect.promise(() =>
+            store.adapter.loadSubset(
+              target,
+              { ...paged, where: new IR.Func("and", [selection.where, EVERY_ROW]) },
+              ctx,
+            ),
+          );
+
+          answers.push({
+            label: `${selection.label}, ${window.direction} ${window.nulls} ${window.offset}+${window.limit}`,
+            same: answered.map((row) => row.key).join() === full.map((row) => row.key).join(),
+            pushed: !selection.wider || readForAsk < read.rows,
+          });
+        }
+      }
+
+      const indexes = yield* Effect.promise(() =>
+        primitives.all("SELECT sql FROM sqlite_master WHERE type = 'index'", []),
+      );
+
+      assert.ok(
+        indexes.some(({ sql }) => /'\$\.owner'[\s\S]*'\$\.top'[\s\S]*'\$\.rank'/.test(String(sql))),
+      );
+
+      assert.deepEqual(
+        answers.filter((answer) => !answer.same || !answer.pushed),
+        [],
+      );
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
+it.effect(
+  "a reopened store creates no persisted index it already holds, and creates again one missing from its file",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* temporaryDirectoryScoped("kept-sqlite-"), "collections.sqlite");
+      const kind = { name: "indexed", version: 1 };
+
+      const indexesIn = () =>
+        Effect.promise(async () => {
+          const raw = nodeSqlitePrimitives(file);
+
+          const rows = await raw.all(
+            "SELECT name FROM sqlite_master WHERE type = 'index' AND sql LIKE '%$.text%'",
+            [],
+          );
+
+          await raw.close();
+
+          return rows.map((row) => String(row.name));
+        });
+
+      const created = (rows: ReadonlyMap<string, Row>) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const primitives = nodeSqlitePrimitives(file);
+            const creates: string[] = [];
+
+            const database = yield* Effect.acquireRelease(
+              Effect.promise(async () =>
+                keptCollectionsOver(
+                  await keptSqliteStore(
+                    {
+                      ...primitives,
+                      exec: async (sql) => {
+                        if (sql.includes("CREATE INDEX") && sql.includes("$.text"))
+                          creates.push(sql);
+                        await primitives.exec(sql);
+                      },
+                    },
+                    { budgetBytes: UNBOUNDED },
+                  ),
+                ),
+              ),
+              (opened) => Effect.promise(() => opened.close()),
+            );
+
+            const synced = yield* syncedCollection((row: Row) => row.id, database.keep(kind));
+
+            synced.collection.createIndex((row) => row.text, { indexType: BasicIndex });
+            synced.take(rows);
+
+            yield* Effect.promise(async () => {
+              const query = createLiveQueryCollection({
+                query: (q) => q.from({ row: synced.collection }),
+                startSync: true,
+                gcTime: 0,
+              });
+
+              await query.preload();
+              await query.cleanup();
+            });
+
+            return creates.length;
+          }),
+        );
+
+      const rows = rowsOf(kind, 3, 8);
+      const first = yield* created(rows);
+      const [index] = yield* indexesIn();
+      const unchanged = yield* created(rows);
+
+      yield* Effect.promise(async () => {
+        const raw = nodeSqlitePrimitives(file);
+        await raw.exec(`DROP INDEX "${index}"`);
+        await raw.close();
+      });
+
+      const afterDrop = yield* created(rows);
+
+      assert.deepEqual(
+        { first, unchanged, afterDrop, standing: yield* indexesIn() },
+        { first: 1, unchanged: 0, afterDrop: 1, standing: [index] },
       );
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );

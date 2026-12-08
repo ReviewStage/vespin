@@ -10,6 +10,7 @@ import {
   type Mention,
   mentionName,
 } from "@repo/features/mention-link";
+import { pagePlaceOf } from "@repo/features/page-wire";
 import { placeChipLook } from "@repo/features/place-chip-model";
 import { LIST_VARIANT, List, ListRow, ProviderMark, RowHint, RowHintOptions } from "@repo/ui";
 import { useQuery } from "@tanstack/react-query";
@@ -159,18 +160,10 @@ function PageRowCard({
   const openLink = useOpenLink();
   const known = useKnownNames();
 
-  const place =
-    "taskId" in page
-      ? ({ kind: LINK_DESTINATION.PAGE, taskId: page.taskId, pageId: page.pageId } as const)
-      : ({ kind: LINK_DESTINATION.PAGE, agentId: page.agentId, pageId: page.pageId } as const);
-
+  const place = { ...page, kind: LINK_DESTINATION.PAGE };
   const name = title ?? placeChipLook(place, writtenWords(target, words), known).name;
   const glyph = <EntityGlyph kind={ENTITY_KIND.PAGE} />;
-
-  const mention =
-    "taskId" in page
-      ? ({ kind: MENTION_KIND.PAGE, taskId: page.taskId, pageId: page.pageId } as const)
-      : ({ kind: MENTION_KIND.PAGE, agentId: page.agentId, pageId: page.pageId } as const);
+  const mention = { ...page, kind: MENTION_KIND.PAGE };
 
   return (
     <OneRowCard label={CARD_LABEL.PAGE} kind={LONE_LINK.PAGE}>
@@ -219,7 +212,7 @@ function PageCards({
   );
 
   const named = "taskId" in page && numbered !== undefined ? { ...page, taskId: numbered } : page;
-  const place = live && "taskId" in named ? { taskId: named.taskId } : undefined;
+  const place = live ? pagePlaceOf(named) : undefined;
   const shown = useQuery(pagesQuery(place)).data?.find((each) => each.id === named.pageId);
 
   return (

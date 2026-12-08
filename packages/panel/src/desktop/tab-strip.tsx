@@ -14,7 +14,7 @@ import {
   tabMenuPlacement,
   useMenu,
 } from "@repo/ui";
-import { createContext, useContext, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useRef, useState } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { SHELL_ROOM } from "../shell-room.js";
@@ -54,7 +54,7 @@ export function TabStrip({
   const stepping = onMove !== undefined && focused;
   useAppCommand(APP_COMMAND.MOVE_TAB_LEFT, stepping ? () => controls.current?.step(-1) : undefined);
   useAppCommand(APP_COMMAND.MOVE_TAB_RIGHT, stepping ? () => controls.current?.step(1) : undefined);
-  const placeOf = (tab: HTMLElement) => controls.current?.placeOf(tab);
+  const placeOf = useCallback((tab: HTMLElement) => controls.current?.placeOf(tab), []);
 
   return (
     <TabPlaceContext value={placeOf}>

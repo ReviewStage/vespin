@@ -39,6 +39,30 @@ export const agentInboxSearchAnswerSchema = EffectSchema.Union([
 
 export type AgentInboxSearchAnswer = typeof agentInboxSearchAnswerSchema.Type;
 
+export const INBOX_KEPT_WORDS_MOST_TOKENS = 30;
+
+export const agentInboxKeptWordsParamsSchema = EffectSchema.Struct({
+  tokens: EffectSchema.Array(
+    EffectSchema.String.check(EffectSchema.isMaxLength(INBOX_SEARCH_QUERY_MAX_CHARS)),
+  ).check(EffectSchema.isMaxLength(INBOX_KEPT_WORDS_MOST_TOKENS)),
+});
+
+export type AgentInboxKeptWordsParams = typeof agentInboxKeptWordsParamsSchema.Type;
+
+export const agentInboxKeptWordsAnswerSchema = EffectSchema.Union([
+  EffectSchema.Struct({ failure: EffectSchema.Literal(AGENT_CALL_FAILURE.UNANSWERED) }),
+  EffectSchema.Struct({
+    threads: EffectSchema.Array(
+      EffectSchema.Struct({
+        threadId: EffectSchema.String,
+        said: EffectSchema.Array(EffectSchema.String),
+      }),
+    ),
+  }),
+]);
+
+export type AgentInboxKeptWordsAnswer = typeof agentInboxKeptWordsAnswerSchema.Type;
+
 export interface InboxServiceSearch {
   readonly type: (typed: string) => void;
   readonly end: () => void;

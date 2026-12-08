@@ -1,15 +1,36 @@
 import { LIVE_READ } from "@repo/features/live-wire";
-import { poolRowsKeySchema } from "../pool-rows.js";
+import { ACT } from "@repo/sync";
+import { Schema } from "effect";
+import { poolRowsFollowSchema, poolRowsOlderSchema } from "../pool-rows.js";
+import { contractOf, declaredActs, hostAct } from "./declared-act.js";
 import { followsContractOf, HOLD, liveFollow, liveFollows } from "./live-follow.js";
+
+export const POOL_ACTS = declaredActs({
+  POOL_ROWS_OLDER: hostAct({
+    input: poolRowsOlderSchema,
+    output: Schema.Struct({ more: Schema.Boolean }),
+    refusal: "Could not read earlier rows on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+    unanswered: { more: true },
+  }),
+});
 
 export const POOL_FOLLOWS = liveFollows({
   POOL_ROWS_FOLLOW: liveFollow({
     slice: LIVE_READ.POOL_ROWS,
     hold: HOLD.WINDOW,
-    key: poolRowsKeySchema,
+    key: poolRowsFollowSchema,
     refusal: "Could not read those rows on this system.",
     panelOnly: true,
+    retry: {
+      name: "POOL_ROWS_RETRY",
+      refusal: "Could not read those rows again on this system.",
+    },
   }),
 });
 
-export const poolActsContract = followsContractOf(POOL_FOLLOWS);
+export const poolActsContract = {
+  ...contractOf(POOL_ACTS),
+  ...followsContractOf(POOL_FOLLOWS),
+};

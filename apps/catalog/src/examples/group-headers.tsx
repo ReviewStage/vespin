@@ -253,7 +253,7 @@ function Sections(): React.JSX.Element {
   );
 }
 
-function Bands(): React.JSX.Element {
+function Aligned(): React.JSX.Element {
   return (
     <div className="catalog-column">
       {[
@@ -264,7 +264,7 @@ function Bands(): React.JSX.Element {
           key={group.label}
           label={group.label}
           glyph={<FolderIcon />}
-          look={GROUP_LOOK.BAND}
+          look={GROUP_LOOK.ALIGNED}
           rowLead={GROUP_ROW_LEAD.GLYPH}
           count={{ value: TASKS.length, noun: "tasks" }}
           fold={{ defaultOpen: group.open }}
@@ -319,8 +319,11 @@ function GroupHeaders(): React.JSX.Element {
       >
         <Sections />
       </CatalogSection>
-      <CatalogSection id="group-header-bands" title="Bands over a page's list of rows">
-        <Bands />
+      <CatalogSection
+        id="group-header-aligned"
+        title="Heads lined up with their page's list of rows"
+      >
+        <Aligned />
       </CatalogSection>
       <CatalogSection id="group-header-editing" title="A group named in place">
         <Renamed />

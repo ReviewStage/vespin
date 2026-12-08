@@ -10,7 +10,7 @@ import {
   chatThreadAsk,
 } from "@repo/features/manager-chat-ask";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
-import type { ChatInboxReply, MessageParts } from "@repo/ui-native";
+import type { ChatInboxReply, MessageParts, OptionMediaDoors } from "@repo/ui-native";
 import { useRouter } from "expo-router";
 import { type ReactNode, useCallback, useMemo } from "react";
 import { useThreadsMessages } from "../inbox/inbox-rows.js";
@@ -20,7 +20,6 @@ import { pendingThreadFile } from "../inbox/use-thread-answer.js";
 import {
   heldChatAsk,
   InPlaceAsk,
-  type OptionMediaDoors,
   openAskMedia,
   type RowFiles,
   type RowMessageLinks,

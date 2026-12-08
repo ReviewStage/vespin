@@ -5,12 +5,12 @@ import {
   holderTask,
   holderWorkspaceId,
   INBOX_EARLIER_WORDS,
-  INBOX_EVENT_WORDS,
   INBOX_THREAD_EVENT,
   type InboxAnyHolder,
   type InboxThreadEventLine,
   type InboxThreadEventsAfter,
   inboxEventStands,
+  inboxReplacedDid,
   inboxThreadEvents,
   knownAsk,
   readersItem,
@@ -480,19 +480,12 @@ function ThreadEvent({
     );
   }
 
-  const said =
-    line.by === undefined
-      ? INBOX_EVENT_WORDS.REPLACED
-      : line.by.ask === undefined
-        ? INBOX_EVENT_WORDS.REPLACED_BY_MESSAGE
-        : INBOX_EVENT_WORDS.REPLACED_BY_QUESTION;
-
   return (
     <InboxComment
       place={place}
       kind={COMMENT.REPLACED}
       {...agent}
-      said={said}
+      said={inboxReplacedDid(line.by)}
       at={line.at}
       now={now}
     />

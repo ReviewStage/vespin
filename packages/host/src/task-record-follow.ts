@@ -3,6 +3,7 @@ import {
   type TaskRecordLiveAnswer,
   type TaskRecordLiveRows,
 } from "@repo/features/task-record-live";
+import type { DescriptionEdits } from "@repo/features/task-wire";
 import { Effect } from "effect";
 import {
   type FirstRead,
@@ -12,13 +13,28 @@ import {
   type TxWait,
 } from "./live-follow.js";
 
+export interface RecordedDescription {
+  readonly savedAt: number;
+  readonly body: string;
+  readonly edits: DescriptionEdits;
+}
+
 export interface TaskRecordMove {
   readonly descriptionSavedAt: number | undefined;
+  readonly described: RecordedDescription | undefined;
 }
 
 export interface TaskRecordFollowDependencies {
   readonly poll: (after: string | undefined) => Effect.Effect<TaskRecordLiveAnswer | LiveFailure>;
   readonly onTxWait?: (wait: TxWait | undefined) => void;
+}
+
+function describedOf(rows: TaskRecordLiveRows): RecordedDescription | undefined {
+  const [row] = rows.description;
+
+  if (row?.body === undefined || row.edits === undefined || row.edits === null) return undefined;
+
+  return { savedAt: row.savedAt, body: row.body, edits: row.edits };
 }
 
 function descriptionMarkOf(rows: TaskRecordLiveRows): string {
@@ -41,7 +57,10 @@ export function followTaskRecord(
       if (mark === before) return Effect.void;
       before = mark;
 
-      return moved({ descriptionSavedAt: rows.description[0]?.savedAt });
+      return moved({
+        descriptionSavedAt: rows.description[0]?.savedAt,
+        described: describedOf(rows),
+      });
     }),
   );
 }

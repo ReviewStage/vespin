@@ -120,7 +120,7 @@ function reactionCount(
   return counted;
 }
 
-function withReaction(
+export function withReaction(
   reactions: readonly ManagerChatReactionCount[],
   kind: string,
   reacted: boolean,
@@ -234,6 +234,7 @@ export const managerChatMessageRowFields = {
   reactorUserIds: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
   pinnedAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
   pinnedByName: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
+  pinnedById: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
 };
 
 const managerChatThreadSummaryFields = {
@@ -440,7 +441,7 @@ type ThreadLists =
   | "replierFirstAts"
   | "askedReplyIds";
 
-type PinFields = "pinnedAt" | "pinnedByName";
+type PinFields = "pinnedAt" | "pinnedByName" | "pinnedById";
 
 type ReactionLists =
   | "reactionKinds"
@@ -505,6 +506,7 @@ export function managerChatMessageOf<Row extends ManagerChatMessageRow>(
   readonly slackMirrored?: true;
   readonly pinnedAt?: number;
   readonly pinnedByName?: string | null;
+  readonly pinnedById?: string | null;
 } {
   const {
     reactionKinds,
@@ -524,13 +526,19 @@ export function managerChatMessageOf<Row extends ManagerChatMessageRow>(
     slackMirrored,
     pinnedAt,
     pinnedByName,
+    pinnedById,
     ...unpinned
   } = row;
 
   const rest =
     pinnedAt === undefined || pinnedAt === null
       ? unpinned
-      : { ...unpinned, pinnedAt, pinnedByName: pinnedByName ?? null };
+      : {
+          ...unpinned,
+          pinnedAt,
+          pinnedByName: pinnedByName ?? null,
+          pinnedById: pinnedById ?? null,
+        };
 
   const thread = threadSummaryOf({
     ...(replyCount === undefined ? undefined : { replyCount }),
@@ -590,6 +598,7 @@ export interface ManagerChatPinPress {
   readonly pinned: boolean;
   readonly pinnedAt: number;
   readonly pinnedByName: string | null;
+  readonly pinnedById?: string | null;
 }
 
 export function isChatPinned(message: Pick<ManagerChatLiveMessage, "pinnedAt">): boolean {
@@ -598,7 +607,7 @@ export function isChatPinned(message: Pick<ManagerChatLiveMessage, "pinnedAt">):
 
 export function withPinPress<Message extends ManagerChatLiveMessage>(
   messages: readonly Message[],
-  { messageId, pinned, pinnedAt, pinnedByName }: ManagerChatPinPress,
+  { messageId, pinned, pinnedAt, pinnedByName, pinnedById }: ManagerChatPinPress,
 ): readonly Message[] {
   const at = messages.findIndex((message) => message.id === messageId);
   const message = messages[at];
@@ -608,8 +617,8 @@ export function withPinPress<Message extends ManagerChatLiveMessage>(
   return messages.with(
     at,
     pinned
-      ? { ...message, pinnedAt, pinnedByName }
-      : { ...message, pinnedAt: null, pinnedByName: null },
+      ? { ...message, pinnedAt, pinnedByName, pinnedById: pinnedById ?? null }
+      : { ...message, pinnedAt: null, pinnedByName: null, pinnedById: null },
   );
 }
 

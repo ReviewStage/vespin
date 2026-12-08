@@ -1,6 +1,5 @@
 import { liveKeysBound, liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
 import { type DatabaseServices, queryBuilder, type StoreFailure } from "@repo/database/core/query";
-import { readVisibleAgentWorkspace } from "@repo/database/models/agent-store";
 import { agentReachableBy } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { attachment } from "@repo/database/schemas/attachment";
@@ -45,8 +44,8 @@ import { itemVisibleTo, readInboxItemHome } from "../../inbox/inbox-store.js";
 import type { SyncMoved } from "../../sync/live-query.js";
 import { answerSpanAnnotated } from "../answer-span.js";
 import { bindLiveRead, columnAs, liveRowsStatement } from "../live-read-binding.js";
-import { managerChatMessageColumns, SLACK_MIRRORED } from "../manager-chat-rows.js";
-import { admitManager } from "./manager-chat.js";
+import { managerChatMessageColumns, replierNameOf, SLACK_MIRRORED } from "../manager-chat-rows.js";
+import { admitManager, managerChatTopics } from "./manager-chat.js";
 import { ITEM_GATES } from "./scope-inbox.js";
 
 const SEQ = /^\d{1,15}$/u;
@@ -169,7 +168,10 @@ const THREAD = sql<HeldThread>`(
     'count', coalesce((${SUMMARY}.${HELD} ->> 'count')::int, 0),
     'lastAt', floor(extract(epoch from (((${SUMMARY}.${HELD} ->> 'lastAt')::timestamptz) at time zone 'UTC')) * 1000)::float8,
     'repliers', coalesce((
-      select jsonb_agg(replier.value order by replier.place)
+      select jsonb_agg(
+        replier.value || jsonb_build_object('name', ${replierNameOf(sql`replier.value`)})
+        order by replier.place
+      )
       from jsonb_array_elements(${SUMMARY}.${HELD} -> 'repliers') with ordinality as replier(value, place)
       where replier.place <= ${sql.raw(String(MANAGER_CHAT_THREAD_REPLIERS))}
     ), '[]'::jsonb),
@@ -225,6 +227,7 @@ function messagesStatement(userId: string, where: SQL) {
         reactorNames: columns.reactorNames,
         reactorUserIds: columns.reactorUserIds,
         pinnedByName: columns.pinnedByName,
+        pinnedById: columns.pinnedById,
         thread: THREAD,
         slackMirrored: SLACK_MIRRORED,
       },
@@ -337,7 +340,19 @@ function markedByManagerOf(renamed: readonly string[]): SQL | undefined {
       ),
     );
 
-  return or(exists(reacted), exists(pinned));
+  const replied = and(
+    liveKeysIn(inboxMessage.agentId, renamed),
+    sql`${inboxMessage.threadSummary} -> 'repliers' @> ${JSON.stringify([{ kind: MANAGER_CHAT_AUTHOR.AGENT }])}::jsonb`,
+  );
+
+  return or(exists(reacted), exists(pinned), replied);
+}
+
+function repliedByOf(renamed: readonly string[]): SQL {
+  return sql`exists (
+    select 1 from jsonb_array_elements(coalesce(${inboxMessage.threadSummary} -> 'repliers', '[]'::jsonb)) as named(value)
+    where ${liveKeysIn(sql`named.value ->> 'userId'`, renamed)}
+  )`;
 }
 
 function namedMemberOf(renamed: readonly string[]): SQL | undefined {
@@ -366,10 +381,11 @@ function namedMemberOf(renamed: readonly string[]): SQL | undefined {
     );
 
   return or(
-    liveKeysIn(inboxMessage.userId, renamed),
+    and(isNull(inboxMessage.authorName), liveKeysIn(inboxMessage.userId, renamed)),
     liveKeysIn(inboxMessage.addresseeId, renamed),
     exists(reacted),
     exists(pinned),
+    repliedByOf(renamed),
   );
 }
 
@@ -447,19 +463,7 @@ function topicsOf(
 ): Effect.Effect<readonly SyncTopic[], StoreFailure, DatabaseServices> {
   const account: SyncTopic = [TOPIC.ACCOUNT, key.userId];
 
-  if (key.kind !== THREAD_KEY.ITEM) {
-    return Effect.map(
-      readVisibleAgentWorkspace(key.userId, key.id),
-      Option.match({
-        onNone: (): readonly SyncTopic[] => [[TOPIC.AGENT, key.id], account],
-        onSome: (workspaceId): readonly SyncTopic[] => [
-          [TOPIC.AGENT, key.id],
-          [TOPIC.WORKSPACE_PEOPLE, workspaceId],
-          account,
-        ],
-      }),
-    );
-  }
+  if (key.kind !== THREAD_KEY.ITEM) return managerChatTopics(key);
 
   return Effect.map(
     readInboxItemHome(key.userId, key.id),

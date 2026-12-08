@@ -273,6 +273,7 @@ export const accountContract = {
         HOSTED_API_ERROR.NOT_FOUND,
         HOSTED_API_ERROR.MEMORY_CREDENTIAL,
         HOSTED_API_ERROR.MEMORY_FULL,
+        HOSTED_API_ERROR.ID_TAKEN,
         HOSTED_API_ERROR.METHOD_NOT_ALLOWED,
       ),
     )

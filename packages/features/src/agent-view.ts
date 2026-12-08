@@ -54,6 +54,7 @@ import {
   inboxAcknowledgeRequestSchema,
   inboxAnswerSchema,
   inboxCloseRequestSchema,
+  inboxItemSchema,
   inboxMessageRequestSchema,
   inboxMessageSchema,
   inboxReadAllRequestSchema,
@@ -707,6 +708,7 @@ export const managerChatPinParamsSchema = EffectSchema.Struct({
   messageId: EffectSchema.NonEmptyString,
   ...managerChatPinRequestSchema.fields,
   pinnedByName: EffectSchema.optionalKey(EffectSchema.String),
+  pinnedById: EffectSchema.optionalKey(EffectSchema.String),
 });
 
 export type ManagerChatPinParams = typeof managerChatPinParamsSchema.Type;
@@ -971,7 +973,15 @@ export const agentRemindThreadViewSchema = answerView(agentsContract.remindThrea
 
 export type AgentRemindThreadView = typeof agentRemindThreadViewSchema.Type;
 
-const agentDoneThreadViewSchema = answerView(agentsContract.doneThread, {
+export const agentDoneThreadParamsSchema = EffectSchema.Struct({
+  agentId: EffectSchema.NonEmptyString,
+  thread: EffectSchema.NonEmptyString,
+  done: EffectSchema.Boolean,
+});
+
+export type AgentDoneThreadParams = typeof agentDoneThreadParamsSchema.Type;
+
+export const agentDoneThreadViewSchema = answerView(agentsContract.doneThread, {
   as: AGENT_INBOX_WRITE_RENAMES,
 });
 
@@ -1152,7 +1162,7 @@ export const agentInboxAnswerParamsSchema = EffectSchema.Struct({
 export type AgentInboxAnswerParams = typeof agentInboxAnswerParamsSchema.Type;
 
 export const agentInboxAnsweredViewSchema = factsUnheard(
-  answerView(inboxContract.answer, { as: AGENT_INBOX_WRITE_RENAMES }),
+  answerView(inboxContract.close, { as: AGENT_INBOX_WRITE_RENAMES }),
 );
 
 export type AgentInboxAnsweredView = typeof agentInboxAnsweredViewSchema.Type;
@@ -1212,9 +1222,19 @@ export const agentInboxItemHomeViewSchema = answerView(inboxContract.home);
 
 export type AgentInboxItemHomeView = typeof agentInboxItemHomeViewSchema.Type;
 
+export const agentInboxKeptThreadParamsSchema = EffectSchema.Struct({
+  itemId: EffectSchema.NonEmptyString,
+});
+
+export const agentInboxKeptThreadAnswerSchema = EffectSchema.Union([
+  EffectSchema.Struct({ failure: EffectSchema.Literal(AGENT_CALL_FAILURE.UNANSWERED) }),
+  EffectSchema.Struct({ item: EffectSchema.optionalKey(inboxItemSchema) }),
+]);
+
 export const agentInboxReadStateParamsSchema = EffectSchema.Struct({
   itemId: EffectSchema.NonEmptyString,
   unread: EffectSchema.Boolean,
+  unreadFrom: EffectSchema.optionalKey(agentUnreadFromSchema),
 });
 
 export type AgentInboxReadStateParams = typeof agentInboxReadStateParamsSchema.Type;

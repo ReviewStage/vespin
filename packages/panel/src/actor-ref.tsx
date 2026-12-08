@@ -571,10 +571,12 @@ export function BotBadge({ actor }: { actor: Actor }): React.JSX.Element | null 
 export function ActorHead({
   actor,
   sub,
+  corner,
   onOpen,
 }: {
   actor: Actor;
   sub?: ReactNode;
+  corner?: ReactNode;
   onOpen?: (() => void) | undefined;
 }): React.JSX.Element {
   const you = actor.kind === ACTOR_KIND.PERSON && actor.you;
@@ -598,6 +600,7 @@ export function ActorHead({
         )
       }
       sub={sub}
+      corner={corner}
     />
   );
 }

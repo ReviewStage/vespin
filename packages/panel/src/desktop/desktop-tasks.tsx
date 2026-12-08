@@ -81,6 +81,7 @@ import {
   DescriptionOutlineButton,
   useDescriptionOutlineDoor,
 } from "../tasks/description-outline.js";
+import { useEditAgents } from "../tasks/edit-ref.js";
 import { keyedItem } from "../tasks/inbox-model.js";
 import type { OpenFileLines } from "../tasks/mention-chip.js";
 import { peopleOf } from "../tasks/pull-request-card.js";
@@ -783,7 +784,7 @@ function DescriptionDocument({
   }, [tabAgent, boardOpen, boardSettled, waitingOf, openWaitingThread]);
 
   const reader = useMemo(() => ({ readerId: tasks.me }), [tasks.me]);
-  const editAgents = useMemo(() => ({ control: agents, onOpen: openAgent }), [agents, openAgent]);
+  const editAgents = useEditAgents(agents, openAgent);
   const taskMenuHand = useRef<TaskMenuItems | undefined>(undefined);
 
   const descriptionMenu = useMemo<DocumentMenu>(
@@ -1043,28 +1044,26 @@ function DescriptionDocument({
     [agents, views.held, tab, sideTab, listedCard, tasks, now],
   );
 
-  const openHere = useMemo(
-    () =>
-      openPullRequestsHere(
-        {
-          kind: HERE.TASK,
-          taskId: openedId ?? "",
-          workspaceId: openedWorkspace,
-          repository: openedRepository,
-          agentIds: agents.agentIds,
-          heldIds: agents.heldIds,
-        },
-        openPullRequestDoor,
-        openPageBeside,
-      ),
-    [agents, openPullRequestDoor, openPageBeside, openedRepository, openedId, openedWorkspace],
+  const openHere = useSteadyDoor(
+    openPullRequestsHere(
+      {
+        kind: HERE.TASK,
+        taskId: openedId ?? "",
+        workspaceId: openedWorkspace,
+        repository: openedRepository,
+        agentIds: agents.agentIds,
+        heldIds: agents.heldIds,
+      },
+      openPullRequestDoor,
+      openPageBeside,
+    ),
   );
 
   const mentions = useHeldTaskMentions(
     opened,
     workspace,
     read?.description.body,
-    { pages, agents },
+    { agents },
     { typedNames: tasks.typedNames, models: tasks.agents.models },
     {
       onOpenTask: openMention,

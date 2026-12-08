@@ -19,8 +19,9 @@ export function usePoolRows<Kind extends PoolKind>(
   kind: Kind,
   index: PoolKindIndex<Kind>,
   value: string | undefined,
+  shows?: number,
 ): ReadWindow<PoolKindRows[Kind]> {
-  const query = poolRowsQuery(kind, index, value);
+  const query = poolRowsQuery(kind, index, value, shows);
   const enabled = query.enabled === true;
   const held = useHeld(query);
 

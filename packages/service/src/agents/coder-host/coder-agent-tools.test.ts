@@ -47,6 +47,7 @@ import {
   openRunningTurn,
   openWorkspace,
   startTask,
+  takeChatLine,
 } from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
@@ -59,6 +60,7 @@ import {
   AGENT_RUNTIME,
   AGENT_STATUS,
   agentMessageReplyLine,
+  FROM_MESSAGE_HOW,
   MANAGER_ROLE,
   type ManagerRole,
 } from "@repo/features/agent-wire";
@@ -1018,6 +1020,117 @@ test("a Manager on a turn a teammate opened acts as its own starter: the agent i
   assert.deepEqual(
     [stored.ownerId, stored.task.assignee?.userId],
     [owner, agents.teammates.userId],
+  );
+});
+
+test("a Manager's create_task, start_agent, and create_manager each record the member's chat message it came from, the one it names or else the latest its turn took, and a coding agent's record none", async () => {
+  const { workspaceId, plans: tasks, agents } = await openWorkspaces();
+  const owner = agents.caller.userId;
+  const manager = await managerOn(owner, workspaceId);
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), manager, agentSessions.services);
+  const coder = await peerCaller(hostOf(), agents.caller, agentSessions.services);
+  const turnId = await database.run(openRunningTurn(manager, []));
+
+  const managerId = Option.getOrThrow(
+    await database.run(readAgentOfConversation(owner, manager.conversationId)),
+  ).id;
+
+  for (const chatId of ["a1a1a1a1", "b2b2b2b2", "c3c3c3c3"]) {
+    await database.run(
+      takeChatLine({ ...manager, id: managerId }, { member: owner, chatId, turnId }),
+    );
+  }
+
+  const made = async (
+    caller: typeof call,
+    name: string,
+    fromMessage: string | undefined,
+  ): Promise<string> => {
+    const answer = await caller(
+      AGENT_TOOL.CREATE_TASK,
+      {
+        name,
+        repository: RELAY_FULL_NAME,
+        status: TASK_STATUS.TODO,
+        ...(fromMessage === undefined ? undefined : { fromMessage }),
+      },
+      `make-${name}`,
+    );
+
+    assert.ok(isRecord(answer.task) && isWireString(answer.task.id), JSON.stringify(answer));
+
+    return answer.task.id;
+  };
+
+  const madeTasks = [
+    await made(call, "Flaky inbox-store test", "a1a1a1a1"),
+    await made(call, "Remind picker", "b2b2b2b2"),
+    await made(call, "iOS drafts", "c3c3c3c3"),
+    await made(call, "Seat limits", undefined),
+    await made(coder, "Invite copy", "a1a1a1a1"),
+  ];
+
+  const started = await call(
+    AGENT_TOOL.START_AGENT,
+    {
+      ...CHOSEN,
+      runsOn: IN_THE_CLOUD,
+      taskId: tasks.invitations,
+      branch: DEFAULT_BRANCH,
+      prompt: "Fix the flaky inbox-store test.",
+      fromMessage: "a1a1a1a1",
+    },
+    "start",
+  );
+
+  const startedId = (await storedStart(owner, started)).id;
+
+  const managerMade = await call(
+    AGENT_TOOL.CREATE_MANAGER,
+    { name: "Release manager", model: OPUS, effort: "low" },
+    "make-manager",
+  );
+
+  assert.ok(
+    isRecord(managerMade.agent) && isWireString(managerMade.agent.id),
+    JSON.stringify(managerMade),
+  );
+
+  const madeManagerId = managerMade.agent.id;
+
+  const taskSources = await database.run(
+    Database.use((db) => db.select({ id: task.id, fromMessage: task.fromMessage }).from(task)),
+  );
+
+  const agentSources = await database.run(
+    Database.use((db) =>
+      db.select({ id: agentTable.id, fromMessage: agentTable.fromMessage }).from(agentTable),
+    ),
+  );
+
+  const sourceOf = (rows: typeof taskSources, id: string) =>
+    rows.find((row) => row.id === id)?.fromMessage ?? null;
+
+  const from = (chatId: string, how: string) => ({ agentId: managerId, chatId, how });
+
+  assert.deepEqual(
+    {
+      tasks: madeTasks.map((id) => sourceOf(taskSources, id)),
+      agent: sourceOf(agentSources, startedId),
+      manager: sourceOf(agentSources, madeManagerId),
+    },
+    {
+      tasks: [
+        from("a1a1a1a1", FROM_MESSAGE_HOW.NAMED),
+        from("b2b2b2b2", FROM_MESSAGE_HOW.NAMED),
+        from("c3c3c3c3", FROM_MESSAGE_HOW.NAMED),
+        from("c3c3c3c3", FROM_MESSAGE_HOW.INFERRED),
+        null,
+      ],
+      agent: from("a1a1a1a1", FROM_MESSAGE_HOW.NAMED),
+      manager: from("c3c3c3c3", FROM_MESSAGE_HOW.INFERRED),
+    },
   );
 });
 

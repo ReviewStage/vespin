@@ -21,11 +21,19 @@ const CLOSED: ChatAskQuietShown = {
   at: AT + 40 * 60 * 1000,
 };
 
+const REPLACED: ChatAskQuietShown = {
+  key: "replaced",
+  kind: CHAT_ASK_QUIET.REPLACED,
+  words: "Release manager replaced this with a newer question",
+  reason: undefined,
+  at: AT + 80 * 60 * 1000,
+};
+
 function AnswerSummaries(): React.JSX.Element {
   return (
     <>
       <CatalogSection id="answer-summary-events" title="Quiet ask events, a run folded">
-        <AskEventLines lines={[WITHDRAWN, CLOSED]} />
+        <AskEventLines lines={[WITHDRAWN, CLOSED, REPLACED]} />
       </CatalogSection>
     </>
   );

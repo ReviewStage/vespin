@@ -22,7 +22,8 @@ import {
   type LiveFailure,
   type TxWait,
 } from "./live-follow.js";
-import { followTaskRecord } from "./task-record-follow.js";
+import { switchedKept } from "./pooled-kept.js";
+import { followTaskRecord, type RecordedDescription } from "./task-record-follow.js";
 import { pooledDescriptions } from "./task-record-kept.js";
 
 const DESCRIPTION_GONE: HeldTask = { gone: true };
@@ -48,6 +49,23 @@ function keptDescriptions(store: HeldKeptStore): HeldKept<string, HeldTask> {
 
 const OVERTAKEN = "overtaken";
 
+function describedTask(base: Task, recorded: RecordedDescription): Task {
+  const {
+    fileTypes: _fileTypes,
+    agentEdits: _agentEdits,
+    lastEdit: _lastEdit,
+    sectionEdits: _sectionEdits,
+    ...rest
+  } = base;
+
+  return {
+    ...rest,
+    ...recorded.edits,
+    description: { ...base.description, body: recorded.body },
+    updatedAt: recorded.savedAt,
+  };
+}
+
 function isGone(held: HeldTask | undefined): boolean {
   return held !== undefined && "gone" in held;
 }
@@ -61,26 +79,8 @@ interface Followed {
   seen: boolean;
   reachedAgain: boolean;
   recorded: boolean;
+  described: RecordedDescription | undefined;
   readonly ask: () => void;
-}
-
-function switched<Key, Rows>(
-  on: () => boolean,
-  pooled: HeldKept<Key, Rows>,
-  kept: HeldKeeping<Key, Rows>,
-): HeldKeeping<Key, Rows> {
-  const legacy = "ephemeral" in kept ? undefined : kept;
-
-  return {
-    loaded: (key) =>
-      Effect.suspend(() => (on() ? pooled.loaded(key) : (legacy?.loaded(key) ?? Effect.undefined))),
-    keep: (key, rows) =>
-      Effect.suspend(() =>
-        on() ? pooled.keep(key, rows) : (legacy?.keep(key, rows) ?? Effect.void),
-      ),
-    forget: (key) =>
-      Effect.suspend(() => (on() ? pooled.forget(key) : (legacy?.forget(key) ?? Effect.void))),
-  };
 }
 
 export interface HeldTaskReadsDependencies {
@@ -164,6 +164,23 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
   function readWhereSaved(taskId: string, entry: Followed, answers: HeldAnswers<HeldTask>) {
     const once = Effect.gen(function* () {
       const standing = held.rowsOf(taskId);
+      const recorded = syncs() ? entry.described : undefined;
+
+      if (
+        recorded !== undefined &&
+        standing !== undefined &&
+        "task" in standing &&
+        recorded.savedAt >= standing.task.updatedAt &&
+        gate()
+      ) {
+        if (recorded.savedAt === standing.task.updatedAt && !answers.kept()) return;
+        entry.started += 1;
+        entry.laid = entry.started;
+        entry.seen = true;
+        answers.answered({ task: dependencies.listed(describedTask(standing.task, recorded)) });
+
+        return;
+      }
 
       if (syncs() && answers.kept() && keptCurrent(standing, entry) && gate()) {
         entry.started += 1;
@@ -269,11 +286,12 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
           },
         },
         sealed,
-        ({ descriptionSavedAt }) =>
+        ({ descriptionSavedAt, described }) =>
           Effect.sync(() => {
             delivered = true;
             const first = !entry.recorded;
             entry.recorded = true;
+            entry.described = described;
 
             if (descriptionSavedAt !== undefined) entry.descriptionSavedAt = descriptionSavedAt;
 
@@ -314,6 +332,7 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
           seen: false,
           reachedAgain: false,
           recorded: false,
+          described: undefined,
           ask: () => {
             Queue.offerUnsafe(asked, true);
           },
@@ -350,7 +369,7 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
   const kept =
     synced === undefined
       ? legacy
-      : switched(syncs, yield* pooledDescriptions(synced.pool, legacy), legacy);
+      : switchedKept(syncs, yield* pooledDescriptions(synced.pool, legacy), legacy);
 
   const held = yield* heldSlice<typeof LIVE_READ.HELD_TASK, string>({
     empty: NO_KEYS_HELD,

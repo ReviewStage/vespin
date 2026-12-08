@@ -77,9 +77,6 @@ const WORDS = {
   GITHUB: SETUP_WORDS.GITHUB,
   GITHUB_FOR: (workspace: string) => `Agents in ${workspace} reach the repositories you add.`,
   PERSONAL: "your personal workspace",
-  TOOLS: "Connect your tools",
-  TOOLS_PURPOSE:
-    "Agents read and update Linear, Slack, Sentry, and Notion with your own access. Connect them anytime in Settings › Integrations.",
   CONTINUE: "Continue",
   SKIP: "Skip",
   FINISH: "Finish",
@@ -405,7 +402,11 @@ function GitHubStep({ read, at, forward }: StepProps) {
       read={read}
       at={at}
       title={WORDS.GITHUB}
-      press={{ label: reached ? WORDS.CONTINUE : WORDS.SKIP, onPress: forward, skip: !reached }}
+      press={{
+        label: at === read.steps.length - 1 ? WORDS.FINISH : reached ? WORDS.CONTINUE : WORDS.SKIP,
+        onPress: forward,
+        skip: !reached,
+      }}
     >
       {workspaceId === undefined ? null : (
         <GitHubSection
@@ -418,19 +419,6 @@ function GitHubStep({ read, at, forward }: StepProps) {
           }
         />
       )}
-    </StepFrame>
-  );
-}
-
-function ToolsStep({ read, at, forward }: StepProps) {
-  return (
-    <StepFrame
-      read={read}
-      at={at}
-      title={WORDS.TOOLS}
-      press={{ label: WORDS.FINISH, onPress: forward }}
-    >
-      <ListSection footer={WORDS.TOOLS_PURPOSE}>{null}</ListSection>
     </StepFrame>
   );
 }
@@ -503,7 +491,5 @@ export function SetupStepScreen({ step }: { readonly step: SetupStep }) {
       return <AgentStep {...props} />;
     case SETUP_STEP.GITHUB:
       return <GitHubStep {...props} />;
-    case SETUP_STEP.TOOLS:
-      return <ToolsStep {...props} />;
   }
 }

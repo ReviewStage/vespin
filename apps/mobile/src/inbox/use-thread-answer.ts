@@ -22,6 +22,7 @@ import {
   type InboxOpened,
   knownAsk,
   nodOnOpen,
+  readersItem,
 } from "@repo/features/inbox-list-model";
 import { INBOX_PUSH_PRESS, type InboxPushPress } from "@repo/features/inbox-push-wire";
 import {
@@ -701,7 +702,7 @@ export function useThreadAnswer(
       return false;
     }
 
-    const message = inboxThreadSend(thread, sending);
+    const message = inboxThreadSend(thread, sending, readersItem(item, readerId));
 
     if (message === undefined) {
       const missing = inboxMissing(thread, sending);

@@ -46,7 +46,7 @@ function refusalWords(answer: InboxAnswer): string | undefined {
   return answer.taken ? undefined : NOT_RESOLVED[answer.item.status];
 }
 
-export type InboxResolver = (items: readonly InboxFields[]) => void;
+export type InboxResolver = (items: readonly InboxFields[], words?: string) => void;
 
 export type Send<Kind extends PortActKind> = (
   variables: ActVariables<Kind>,
@@ -62,6 +62,7 @@ interface ResolveDoors {
 export interface Settles {
   readonly items: readonly InboxFields[];
   readonly keys: readonly string[];
+  readonly words?: string | undefined;
 }
 
 export type InboxAnswer = AgentInboxAnsweredView | { readonly failure: AgentCallFailure };
@@ -136,7 +137,7 @@ export function refusedSettles(
 }
 
 const RESOLVE_WRITE = {
-  words: ({ items }) => (items.length === 1 ? RESOLVED_ONE : resolvedWords(items)),
+  words: ({ items, words }) => words ?? (items.length === 1 ? RESOLVED_ONE : resolvedWords(items)),
   chip: ({ items }) => inboxItemChip(items),
   unmasked: () => true,
   act: ({ close }, { items, keys }) =>
@@ -162,7 +163,7 @@ export function useInboxResolver(): InboxResolver {
   const out = useRef(new Set<string>());
 
   return useCallback(
-    (items: readonly InboxFields[]) => {
+    (items: readonly InboxFields[], words?: string) => {
       const open = items.filter(
         (item) => item.status === INBOX_STATUS.OPEN && !out.current.has(item.id),
       );
@@ -170,7 +171,7 @@ export function useInboxResolver(): InboxResolver {
       if (open.length === 0) return;
 
       for (const item of open) out.current.add(item.id);
-      const resolving = { items: open, keys: open.map(() => crypto.randomUUID()) };
+      const resolving = { items: open, keys: open.map(() => crypto.randomUUID()), words };
       void pressTakeBack(RESOLVE_WRITE, { close, takeBack }, resolving).then(() => {
         for (const item of open) out.current.delete(item.id);
       });

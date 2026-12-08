@@ -23,6 +23,8 @@ import {
   BLOCKED_WORDS,
   BlockedMark,
   CHIP_LOOK,
+  DRAFT_WORD,
+  DraftMark,
   InlineEdit,
   type ListRowFold,
   type ListRowNest,
@@ -52,6 +54,7 @@ import { PullRequestChip } from "../tasks/pull-request-chip.js";
 import { openTaskInTab } from "../tasks/task-menu-items.js";
 import { TASK_RENAME_TERMS, useTaskRename } from "../tasks/task-rename.js";
 import { TaskKey } from "../tasks/task-standing.js";
+import { useDescriptionDraft } from "../tasks/use-description-draft.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 import { useMarkedUnread } from "../tasks/use-task-looks.js";
 import { useTaskPullRequests } from "../tasks/use-task-work.js";
@@ -67,6 +70,12 @@ import {
 import { TaskRowStatus } from "./task-card.js";
 import { AssigneeChip, PriorityChip, StatusChip, taskSubject } from "./task-row-parts.js";
 import { type ChosenRows, chosenRowMenu } from "./tasks-selection.js";
+
+function flagOf(blocked: boolean, drafted: boolean): ReactNode {
+  if (drafted) return <DraftMark aria-hidden="true" />;
+
+  return blocked ? <BlockedMark aria-hidden="true" /> : undefined;
+}
 
 function stillOpen(
   pullRequest: TaskPullRequestLine,
@@ -172,6 +181,7 @@ export function TaskListRow({
   placeKey?: string | undefined;
 }): React.JSX.Element {
   const marked = useMarkedUnread(task.id);
+  const drafted = useDescriptionDraft(task.id) !== undefined;
   const pictures = useRepositoryPictures();
   const renaming = useMutation(useTaskRename(tasks.typedNamesNow));
   const rename = useInlineRename(task.id, renameWrite(renaming, TASK_RENAME_TERMS));
@@ -225,6 +235,7 @@ export function TaskListRow({
     drawn(TASK_ROW_CELL.KEY) ? key : undefined,
     drawn(TASK_ROW_CELL.STATUS) && !unlisted ? TASK_STATUS_WORDS[statusOf(task)] : undefined,
     task.blocked === true ? BLOCKED_WORDS : undefined,
+    drafted ? DRAFT_WORD : undefined,
   ]
     .flatMap((each) => (each === undefined ? [] : [`, ${each}`]))
     .join("");
@@ -240,7 +251,7 @@ export function TaskListRow({
           </VisuallyHidden>
         )
       }
-      flag={task.blocked === true ? <BlockedMark aria-hidden="true" /> : undefined}
+      flag={flagOf(task.blocked === true, drafted)}
       cells={cells}
       content={
         unlisted

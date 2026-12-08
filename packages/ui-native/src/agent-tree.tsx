@@ -49,7 +49,12 @@ function AgentTreeRows<Agent>({
   const fold = { open: top.open, onToggle: () => top.onOpenChange(!top.open) };
 
   return (
-    <RowDisclosure open={top.open} onOpenChange={top.onOpenChange} label={row(top.agent, fold)}>
+    <RowDisclosure
+      open={top.open}
+      onOpenChange={top.onOpenChange}
+      label={row(top.agent, fold)}
+      sidebarVertical={ROW_HEAD_LOOK.AGENTS.sidebarVertical}
+    >
       {top.nested.map((agent) => (
         <Fragment key={keyOf(agent)}>{row(agent, undefined)}</Fragment>
       ))}

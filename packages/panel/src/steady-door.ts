@@ -103,7 +103,14 @@ function keptPlace<Handed>(
       last.length === steady.length &&
       steady.every((item, index) => item === last[index]);
 
-    return { handed, steady: same ? last : steady, door: undefined, within: placesKept(within) };
+    const untouched = steady.every((item, index) => item === items[index]);
+
+    return {
+      handed,
+      steady: same ? last : untouched ? handed : steady,
+      door: undefined,
+      within: placesKept(within),
+    };
   }
 
   if (Predicate.isObject(handed) && isPlainRecord(handed)) {
@@ -128,7 +135,14 @@ function keptPlace<Handed>(
       Object.keys(last).length === entries.length &&
       Object.entries(steady).every(([key, item]) => key in last && last[key] === item);
 
-    return { handed, steady: same ? last : steady, door: undefined, within: placesKept(within) };
+    const untouched = entries.every(([key, item]) => steady[key] === item);
+
+    return {
+      handed,
+      steady: same ? last : untouched ? handed : steady,
+      door: undefined,
+      within: placesKept(within),
+    };
   }
 
   return { handed, steady: handed, door: undefined, within: undefined };

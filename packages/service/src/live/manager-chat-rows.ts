@@ -88,6 +88,10 @@ const PINNED_AT = sql<Date | null>`(
   select ${managerChatPin.pinnedAt} from ${managerChatPin} where ${PIN_OF_ROW}
 )`;
 
+const PINNED_BY_ID = sql<string | null>`(
+  select ${managerChatPin.pinnedByUserId} from ${managerChatPin} where ${PIN_OF_ROW}
+)`;
+
 const PINNED_BY_NAME = sql<string | null>`(
   select coalesce(${user.name}, ${agentTable.title})
   from ${managerChatPin}
@@ -142,6 +146,7 @@ export function managerChatMessageColumns(userId: string) {
       reactorNames: reactorListOf(userId, REACTOR_LIST.NAMES),
       reactorUserIds: reactorListOf(userId, REACTOR_LIST.USER_IDS),
       pinnedByName: PINNED_BY_NAME,
+      pinnedById: PINNED_BY_ID,
     },
     instants: {
       createdAt: chatColumns.createdAt,
@@ -154,6 +159,16 @@ export function managerChatMessageColumns(userId: string) {
 const REPLIER = sql.raw("replier");
 
 const REPLIERS = sql`jsonb_array_elements(coalesce(${inboxMessage.threadSummary} -> 'repliers', '[]'::jsonb)) with ordinality as ${REPLIER}(value, place)`;
+
+export function replierNameOf(replier: SQL): SQL<string> {
+  return sql<string>`coalesce(
+    (select ${user.name} from ${user} where ${user.id} = ${replier} ->> 'userId'),
+    case when ${replier} ->> 'kind' = ${MANAGER_CHAT_AUTHOR.AGENT}
+      then (select ${agentTable.title} from ${agentTable} where ${agentTable.id} = ${inboxMessage.agentId}) end,
+    ${replier} ->> 'name',
+    ''
+  )`;
+}
 
 function replierListOf<Value>(field: SQL) {
   return sql<Value[]>`array(
@@ -183,7 +198,7 @@ export function managerChatThreadColumns(summarized: boolean) {
       replyCount: sql<number | null>`coalesce((${inboxMessage.threadSummary} ->> 'count')::int, 0)`,
       replierKinds: replierListOf<ManagerChatAuthor>(sql`${REPLIER}.value ->> 'kind'`),
       replierUserIds: replierListOf<string | null>(sql`${REPLIER}.value ->> 'userId'`),
-      replierNames: replierListOf<string>(sql`${REPLIER}.value ->> 'name'`),
+      replierNames: replierListOf<string>(replierNameOf(sql`${REPLIER}.value`)),
       replierFirstAts: replierListOf<number>(sql`(${REPLIER}.value ->> 'firstAt')::float8`),
       askedReplyIds: sql<string[]>`array(
         select asked.id

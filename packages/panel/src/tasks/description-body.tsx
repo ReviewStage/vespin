@@ -24,6 +24,7 @@ import {
   EDITABLE_BLOCK_CLASS,
   ErrorState,
   IconButton,
+  QuietWords,
   SavedTick,
   STATUS_TONE,
   TEXT_BUTTON_LINES,
@@ -240,6 +241,8 @@ function EmptyDescriptionWords(): React.JSX.Element {
   );
 }
 
+const WAITING_TO_SAVE = "Waiting to save";
+
 const editedLabel = (ago: string): string => `Edited ${ago}. Show version history`;
 
 function Ago({ at }: { at: number }): React.JSX.Element {
@@ -252,6 +255,7 @@ function DescriptionByline({
   datedFrom,
   place,
   saves,
+  waiting,
   onShowHistory,
   onPreloadHistory,
   comments,
@@ -261,6 +265,7 @@ function DescriptionByline({
   edit: DescriptionLastEdit | undefined;
   place: EditPlace;
   saves: number | undefined;
+  waiting: boolean;
   onShowHistory: ShowHistory | undefined;
   onPreloadHistory: (() => void) | undefined;
   comments: boolean;
@@ -306,7 +311,13 @@ function DescriptionByline({
           </>
         )
       }
-      saved={saves === undefined ? undefined : <SavedTick saves={saves} />}
+      saved={
+        waiting ? (
+          <QuietWords>{WAITING_TO_SAVE}</QuietWords>
+        ) : saves === undefined ? undefined : (
+          <SavedTick saves={saves} />
+        )
+      }
       end={comments ? <CommentsToggle /> : undefined}
     />
   );
@@ -319,9 +330,11 @@ function changedLine(count: number, named: boolean): string {
 }
 
 function ChangedLine({
+  taskId,
   looks,
   marks,
 }: {
+  taskId: string;
   looks: TaskLooks;
   marks: SectionMarks;
 }): React.JSX.Element | null {
@@ -344,7 +357,7 @@ function ChangedLine({
           )}
         </span>
         <span aria-hidden="true">·</span>
-        <Button onClick={looks.dismiss}>Dismiss</Button>
+        <Button onClick={() => looks.dismiss(taskId)}>Dismiss</Button>
       </ReplayUnmask>
     </p>
   );
@@ -927,7 +940,7 @@ export const DescriptionBody = memo(function DescriptionBody({
   looks?: TaskLooks;
   sectionLinks?: SectionLinks;
   reader?: TaskReader;
-  agents?: EditAgents;
+  agents?: EditAgents | undefined;
   standing?: TaskStandingDoor;
   head?: ((room: DescriptionRoom) => React.ReactNode) | undefined;
   intro?: React.ReactNode;
@@ -942,12 +955,11 @@ export const DescriptionBody = memo(function DescriptionBody({
   const text = editable ? task.description.body : undefined;
   const editReader = useEditReader(reader);
   const sectionEdits = task.sectionEdits ?? NO_SECTION_EDITS;
-  const agentsControl = agents?.control;
   const openAgent = useSteadyDoor(agents?.onOpen);
 
   const steadyAgents = useMemo<EditAgents | undefined>(
-    () => (agentsControl === undefined ? undefined : { control: agentsControl, onOpen: openAgent }),
-    [agentsControl, openAgent],
+    () => (agents === undefined ? undefined : { ...agents, onOpen: openAgent }),
+    [agents, openAgent],
   );
 
   const place = useMemo<EditPlace>(
@@ -1343,11 +1355,12 @@ export const DescriptionBody = memo(function DescriptionBody({
             datedFrom={datedFrom}
             place={place}
             saves={editing.saves}
+            waiting={editing.waiting}
             onShowHistory={onShowHistory}
             onPreloadHistory={onPreloadHistory}
             comments={commentsHere}
           />
-          <ChangedLine looks={looks} marks={marks} />
+          <ChangedLine taskId={task.id} looks={looks} marks={marks} />
           <Fragment key={HEAD_KEY}>{head?.(room)}</Fragment>
           <DocumentRule />
           {intro}

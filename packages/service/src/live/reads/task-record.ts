@@ -24,7 +24,11 @@ import { lostTask, TASK_ADMISSION_TABLES, taskReached } from "./task-reach.js";
 function descriptionStatement(userId: string, taskId: string, narrowed?: SQL) {
   return liveRowsStatement(
     TASK_RECORD_READ.parts.description,
-    { ordered: false, columns: { taskId: task.id }, instants: { savedAt: task.updatedAt } },
+    {
+      ordered: false,
+      columns: { taskId: task.id, body: task.description, edits: task.descriptionEdits },
+      instants: { savedAt: task.updatedAt },
+    },
     (selection) =>
       queryBuilder
         .select(selection)

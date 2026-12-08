@@ -14,6 +14,7 @@ import {
   type AgentSource,
   CONTEXT_WINDOW,
   type ContextWindow,
+  type FromMessage,
   MANAGER_ROLE,
   type ManagerRole,
 } from "@repo/features/agent-wire";
@@ -160,6 +161,7 @@ export const agentTable = pgTable(
       .default(AGENT_PERMISSION_MODE.FULL_ACCESS),
     idempotencyKey: text("idempotency_key").notNull(),
     createdAt: createdAt(),
+    fromMessage: jsonb("from_message").$type<FromMessage>(),
   },
   (table) => [
     uniqueIndex("agent_user_idempotency").on(table.userId, table.idempotencyKey),
@@ -172,6 +174,9 @@ export const agentTable = pgTable(
       .on(table.automationRunId)
       .where(sql`${table.automationRunId} is not null`),
     index("agent_started_from_agent").on(sql`(${table.startedFrom}->>'agentId')`),
+    index("agent_from_message")
+      .on(sql`(${table.fromMessage}->>'agentId')`, sql`(${table.fromMessage}->>'chatId')`)
+      .where(sql`${table.fromMessage} is not null`),
     uniqueIndex("agent_runner_token_hash")
       .on(table.runnerTokenHash)
       .where(sql`${table.runnerTokenHash} is not null`),

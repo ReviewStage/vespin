@@ -1,6 +1,6 @@
 import { getTableConfig } from "drizzle-orm/pg-core";
 import { syncLog } from "../schemas/sync-log.js";
-import { SYNC_CHANNEL, SYNC_PAYLOAD_BYTES } from "./notification.js";
+import { SYNC_CHANNEL, SYNC_PAYLOAD_BYTES, TOPIC, type TopicKind } from "./notification.js";
 import {
   LOG,
   SYNC_OBJECT_PREFIX,
@@ -177,16 +177,24 @@ function logBlock(table: SyncTable, log: SyncTableLog): string {
   ].join("\n");
 }
 
+const LOGGED_ONLY: readonly TopicKind[] = [TOPIC.REACH];
+
+function notified(table: SyncTable): string {
+  const unsent = LOGGED_ONLY.filter((kind) => table.topics.some((topic) => topic.kind === kind));
+
+  return unsent.map((kind) => ` AND "value" ->> 0 <> ${quoteLiteral(kind)}`).join("");
+}
+
 function payload(batch: string): string {
   return `'{"t":[' || ${batch} || '],"x":"' || sync_txid || '"}'`;
 }
 
-function notifyBlock(): string {
+function notifyBlock(table: SyncTable): string {
   const channel = quoteLiteral(SYNC_CHANNEL);
 
   return [
     "\tFOR sync_topic IN",
-    `\t\tSELECT DISTINCT "value" FROM jsonb_array_elements(sync_topics) WHERE "value" ->> 1 IS NOT NULL ORDER BY "value"`,
+    `\t\tSELECT DISTINCT "value" FROM jsonb_array_elements(sync_topics) WHERE "value" ->> 1 IS NOT NULL${notified(table)} ORDER BY "value"`,
     "\tLOOP",
     `\t\tIF sync_batch <> '' AND octet_length(${payload(`sync_batch || ',' || sync_topic::text`)}) >= ${SYNC_PAYLOAD_BYTES} THEN`,
     `\t\t\tPERFORM pg_notify(${channel}, ${payload("sync_batch")});`,
@@ -215,7 +223,7 @@ function functionStatement(table: SyncTable): string {
     recordBlock(table, RECORD.OLD),
     recordBlock(table, RECORD.NEW),
     ...(log === undefined ? [] : [logBlock(table, log)]),
-    notifyBlock(),
+    notifyBlock(table),
     "\tRETURN NULL;",
     "END",
     "$app_sync$;",

@@ -23,10 +23,12 @@ import {
   callerUserId,
   callerWorkspace,
   choiceRefusal,
+  FROM_MESSAGE_INPUT,
   orStoreRefusal,
   startRefusalWords,
 } from "../agent-tools.js";
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
+import { fromMessageOf } from "./from-message.js";
 import { MANAGER_MAKER } from "./manager-intro.js";
 import { startManager } from "./manager-start.js";
 import { acceptedAgentChoice } from "./start.js";
@@ -81,6 +83,7 @@ const CREATE_MANAGER_INPUT = Schema.Struct({
       "The reasoning effort, as the model lists it; given with the model or not at all.",
     ),
   ),
+  fromMessage: FROM_MESSAGE_INPUT,
 });
 
 const readCreate = Schema.decodeUnknownResult(CREATE_MANAGER_INPUT);
@@ -172,6 +175,7 @@ export function runCreateManager(
       const choice = yield* acceptedAgentChoiceOf(userId, named);
 
       if (Result.isFailure(choice)) return agentToolRejected(choice.failure);
+      const fromMessage = yield* fromMessageOf(calling, made.fromMessage);
 
       const started = yield* startManager(
         Effect.succeed(call.agentSessions),
@@ -187,6 +191,7 @@ export function runCreateManager(
           ...(made.instructions === undefined ? undefined : { instructions: made.instructions }),
         },
         MANAGER_MAKER.MANAGER,
+        fromMessage,
       ).pipe(Effect.result);
 
       if (Result.isFailure(started)) return agentToolRejected(startRefusalWords(started.failure));

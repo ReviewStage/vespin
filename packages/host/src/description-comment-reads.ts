@@ -10,10 +10,27 @@ import {
   TASK_CALL_FAILURE,
   type TasksCommentsFollow,
 } from "@repo/features/tasks-view";
-import { type EntityPool, ephemeral, fieldKind, type HeldRows, NOT_KEPT } from "@repo/sync";
-import { Data, Effect, MutableHashMap, Option, Schema } from "effect";
+import {
+  type EntityPool,
+  ephemeral,
+  type FieldChange,
+  fieldKind,
+  type HeldRows,
+  NOT_KEPT,
+  type RowCollection,
+  type RowKind,
+  rowOf,
+} from "@repo/sync";
+import { createLiveQueryCollection, eq } from "@tanstack/db";
+import { Data, Effect, MutableHashMap, Option, Order, Schema } from "effect";
 import { type AppDescriptionComments, NO_DESCRIPTION_COMMENTS } from "./app-state.js";
-import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
+import {
+  type HeldKeeping,
+  type HeldKept,
+  type HeldKeptStore,
+  keptHeld,
+  NOT_STORED,
+} from "./held-kept.js";
 import { type HeldAnswers, heldSlice } from "./live-collection.js";
 import {
   confirmWrite,
@@ -25,10 +42,25 @@ import {
   type SyncStanding,
   type TxWait,
 } from "./live-follow.js";
+import { pooledSets, preloadedRows, switchedKept } from "./pooled-kept.js";
+import { SWITCHED_STORED } from "./sync-switches.js";
 
 export type CommentThreadRow = DescriptionCommentThread & { readonly taskId: string };
 
-export const COMMENT_THREAD = fieldKind((row: CommentThreadRow) => row.id);
+export const COMMENT_THREAD: RowKind<CommentThreadRow, FieldChange<CommentThreadRow>> = {
+  ...fieldKind((row: CommentThreadRow) => row.id),
+  stored: SWITCHED_STORED.COMMENT_THREAD,
+  indexed: [{ field: (row) => row.taskId }],
+};
+
+const isCommentThreadRow = Schema.is(
+  Schema.Struct({ ...descriptionCommentThreadSchema.fields, taskId: Schema.String }),
+);
+
+const OLDEST_FIRST: Order.Order<CommentThreadRow> = Order.combine(
+  Order.mapInput(Order.Number, (row: CommentThreadRow) => row.createdAt),
+  Order.mapInput(Order.String, (row: CommentThreadRow) => row.id),
+);
 
 export class CommentSubjectKey extends Data.Class<{
   readonly taskId: string;
@@ -62,6 +94,7 @@ export interface DescriptionCommentReadsDependencies {
   readonly gate: () => boolean;
   readonly tell: (held: AppDescriptionComments) => void;
   readonly held?: HeldKeptStore | undefined;
+  readonly synced?: { readonly on: () => boolean } | undefined;
 }
 
 type CommentPart = keyof typeof TASK_COMMENTS_READ.parts;
@@ -183,8 +216,84 @@ function keptThreads(
   };
 }
 
-export function descriptionCommentReads(dependencies: DescriptionCommentReadsDependencies) {
+function taskThreadsOnDisk(
+  collection: RowCollection<CommentThreadRow, string>,
+  subject: CommentSubjectKey,
+): Effect.Effect<readonly CommentThreadRow[]> {
+  return Effect.map(
+    preloadedRows(() =>
+      createLiveQueryCollection({
+        query: (q) =>
+          q.from({ thread: collection }).where(({ thread }) => eq(thread.taskId, subject.taskId)),
+        startSync: true,
+        gcTime: 0,
+      }),
+    ),
+    (found) =>
+      found.map((each) => rowOf<CommentThreadRow, object>(each)).filter(isCommentThreadRow),
+  );
+}
+
+function threadsOnDisk(
+  collection: RowCollection<CommentThreadRow, string>,
+  subject: CommentSubjectKey,
+): Effect.Effect<readonly CommentThreadRow[]> {
+  return Effect.map(taskThreadsOnDisk(collection, subject), (found) =>
+    found.filter((row) => row.page?.id === subject.pageId),
+  );
+}
+
+function threadsOwned(
+  collection: RowCollection<CommentThreadRow, string>,
+  subject: CommentSubjectKey,
+): Effect.Effect<readonly CommentThreadRow[]> {
+  return subject.pageId === undefined
+    ? taskThreadsOnDisk(collection, subject)
+    : threadsOnDisk(collection, subject);
+}
+
+function pooledThreads(
+  pool: EntityPool,
+  legacy: HeldKeeping<CommentSubjectKey, readonly DescriptionCommentThread[]>,
+  confirmed: (subject: CommentSubjectKey) => readonly DescriptionCommentThread[] | undefined,
+) {
+  return Effect.map(
+    pooledSets(
+      pool,
+      {
+        kind: COMMENT_THREAD,
+        unread: "host.commentThreads.pooledUnread",
+        onDisk: threadsOnDisk,
+        owned: threadsOwned,
+        stored: (subject: CommentSubjectKey, thread: DescriptionCommentThread) => ({
+          ...thread,
+          taskId: subject.taskId,
+        }),
+        line: drawnThread,
+        order: OLDEST_FIRST,
+        latest: confirmed,
+      },
+      legacy,
+    ),
+    (pooled): HeldKept<CommentSubjectKey, readonly DescriptionCommentThread[]> => ({
+      loaded: pooled.loaded,
+      keep: (subject) => {
+        const threads = confirmed(subject);
+
+        return threads === undefined ? Effect.void : pooled.keep(subject, threads);
+      },
+      forget: pooled.forget,
+    }),
+  );
+}
+
+export const descriptionCommentReads = Effect.fnUntraced(function* (
+  dependencies: DescriptionCommentReadsDependencies,
+) {
   const confirmed = MutableHashMap.empty<CommentSubjectKey, readonly DescriptionCommentThread[]>();
+
+  const confirmedOf = (subject: CommentSubjectKey) =>
+    Option.getOrUndefined(MutableHashMap.get(confirmed, subject));
 
   const follow = (
     subject: CommentSubjectKey,
@@ -280,7 +389,19 @@ export function descriptionCommentReads(dependencies: DescriptionCommentReadsDep
       }),
     );
 
-  return heldSlice<typeof LIVE_READ.DESCRIPTION_COMMENTS, CommentSubjectKey>({
+  const legacy: HeldKeeping<CommentSubjectKey, readonly DescriptionCommentThread[]> =
+    dependencies.held === undefined ? NOT_STORED : keptThreads(dependencies.held, confirmedOf);
+
+  const kept =
+    dependencies.synced === undefined
+      ? legacy
+      : switchedKept(
+          dependencies.synced.on,
+          yield* pooledThreads(dependencies.pool, legacy, confirmedOf),
+          legacy,
+        );
+
+  return yield* heldSlice<typeof LIVE_READ.DESCRIPTION_COMMENTS, CommentSubjectKey>({
     empty: NO_DESCRIPTION_COMMENTS,
     path: (subject) =>
       subject.pageId === undefined
@@ -289,11 +410,6 @@ export function descriptionCommentReads(dependencies: DescriptionCommentReadsDep
     gate: dependencies.gate,
     follow,
     tell: dependencies.tell,
-    kept:
-      dependencies.held === undefined
-        ? NOT_STORED
-        : keptThreads(dependencies.held, (subject) =>
-            Option.getOrUndefined(MutableHashMap.get(confirmed, subject)),
-          ),
+    kept,
   });
-}
+});

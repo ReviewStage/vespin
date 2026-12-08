@@ -2678,7 +2678,6 @@ export type AgentListLine = {
   readonly agent: ListedAgent;
   readonly unread: boolean;
   readonly needsYou: number;
-  readonly badged: boolean;
   readonly fold: RowFold | undefined;
 };
 
@@ -2727,7 +2726,7 @@ function AgentLineRow({
       name={name}
       agent={{
         kind: KIND_BADGE.AGENT,
-        badged: line.badged,
+        badged: false,
         harness,
         working: state === GLYPH_STATE.WORKING,
       }}
