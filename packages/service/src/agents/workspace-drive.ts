@@ -260,10 +260,14 @@ const driveMissesAny = (workspaceId: string) =>
     );
 
     const standing = yield* seedStanding(workspaceId);
-    const held = new Set(standing.fresh ? yield* workspaceDriveRepositories(workspaceId) : []);
+    const home = yield* sandboxHome;
+
+    const held = new Set(
+      standing.fresh ? yield* workspaceDriveRepositories(workspaceId, home) : [],
+    );
 
     const failed = new Set(
-      (yield* workspaceDriveFailures(workspaceId, since)).map((each) => each.repository),
+      (yield* workspaceDriveFailures(workspaceId, home, since)).map((each) => each.repository),
     );
 
     const wanted = yield* workspaceDriveWanted(workspaceId);
