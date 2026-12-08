@@ -417,12 +417,13 @@ export const threadReadSync = defineSyncTable(threadRead, {
   log: LOG.EVERY,
 });
 
-const laterItemSync = defineSyncTable(laterItem, {
+export const laterItemSync = defineSyncTable(laterItem, {
   topics: [
     { kind: TOPIC.ACCOUNT, column: laterItem.userId },
     { kind: TOPIC.ACCOUNT_INBOX, column: laterItem.userId },
   ],
   log: LOG.EVERY,
+  logKey: [laterItem.id, laterItem.messageId],
 });
 
 export const machineCommandSync = defineSyncTable(machineCommand, {

@@ -21,6 +21,7 @@ import {
 } from "../inbox-live.js";
 import { INSTALLED_SKILLS_READ } from "../installed-skill-live.js";
 import { INTEGRATION_STATUSES_READ } from "../integration-live.js";
+import { LATER_READ } from "../later-live.js";
 import { liveProcedure } from "../live-read.js";
 import { MACHINE_ASKS_READ } from "../machine-ask-live.js";
 import { MACHINE_COMMANDS_READ } from "../machine-command-live.js";
@@ -109,4 +110,5 @@ export const liveContract = {
   [INTEGRATION_STATUSES_READ.name]: liveProcedure(INTEGRATION_STATUSES_READ),
   [ACCOUNT_PREFERENCES_READ.name]: liveProcedure(ACCOUNT_PREFERENCES_READ),
   [VIEW_CHOICES_READ.name]: liveProcedure(VIEW_CHOICES_READ),
+  [LATER_READ.name]: liveProcedure(LATER_READ),
 };

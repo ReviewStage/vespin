@@ -4,6 +4,7 @@ import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
 import { readAgent } from "@repo/database/models/agent-store";
+import { listLaterItems } from "@repo/database/models/later-items";
 import {
   readManagerChatPage,
   readManagerChatThread,
@@ -18,6 +19,7 @@ import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { queuedMessage } from "@repo/database/schemas/agent-queue";
+import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { task as taskTable } from "@repo/database/schemas/task";
 import {
   getTestDB,
@@ -980,7 +982,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
   );
 
   it.effect(
-    "a member's reminder on a thread of a Manager's chat stands on their own mark of it, on a message of that thread alone; an account outside the workspace sets none",
+    "a member's reminder on a thread of a Manager's chat lands on their own Later row for one message of that thread, the root when none is named, and clearing it takes it away; an account outside the workspace sets none",
     () =>
       Effect.gen(function* () {
         const { owner, other, agent, ask } = yield* messagedAgent(fakeAgentSessions(), {
@@ -1015,38 +1017,53 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         const reply = yield* sendIn("Not yet.", release);
         const until = (yield* Clock.currentTimeMillis) + 60 * 60_000;
 
-        const remind = (userId: string, thread: string, messageId: string) =>
-          ask(
-            request(chatThreadRemindPath(thread), userId, {
-              method: "PUT",
-              id: agent.id,
-              body: { until, messageId },
-            }),
-          );
+        const remind = (
+          userId: string,
+          thread: string,
+          body: { readonly until: number | null; readonly messageId?: string },
+        ) =>
+          ask(request(chatThreadRemindPath(thread), userId, { method: "PUT", id: agent.id, body }));
 
         const reminders = (userId: string) =>
+          Effect.map(listLaterItems(userId), (items) =>
+            items.map((item) => [item.remindAt?.getTime(), item.messageId]),
+          );
+
+        const db = yield* Database;
+
+        const stored = (chatId: string) =>
           Effect.map(
-            readThreadMarks(userId, THREAD_KIND.MANAGER_CHAT, [
-              { agentId: agent.id, threadId: release },
-            ]),
-            (marks) => marks.map((mark) => [mark.remindAt?.getTime(), mark.remindMessageId]),
+            db
+              .select({ id: inboxMessage.id })
+              .from(inboxMessage)
+              .where(eq(inboxMessage.chatId, chatId)),
+            ([row]) => row?.id,
           );
 
         const threadNotFound = refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND);
 
-        assert.deepEqual(yield* remind(other, release, reply), threadNotFound);
-        assert.deepEqual(yield* remind(owner, keys, reply), threadNotFound);
+        assert.deepEqual(
+          yield* remind(other, release, { until, messageId: reply }),
+          threadNotFound,
+        );
+        assert.deepEqual(yield* remind(owner, keys, { until, messageId: reply }), threadNotFound);
 
         const reminded = readAnswer(
           agentThreadRemindAnswerSchema,
           HOSTED_HTTP_STATUS.OK,
-          yield* remind(owner, release, reply),
+          yield* remind(owner, release, { until, messageId: reply }),
         );
 
         assert.deepEqual(
           [reminded.remindAt, yield* reminders(owner), yield* reminders(other)],
-          [until, [[until, reply]], [[undefined, null]]],
+          [until, [[until, yield* stored(reply)]], []],
         );
+
+        yield* remind(owner, release, { until });
+        assert.deepEqual(yield* reminders(owner), [[until, yield* stored(release)]]);
+
+        yield* remind(owner, release, { until: null });
+        assert.deepEqual(yield* reminders(owner), []);
       }),
   );
 

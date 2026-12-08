@@ -26,12 +26,10 @@ import {
 } from "@repo/database/models/manager-chat-messages";
 import { readTaskWorkspace } from "@repo/database/models/task-store";
 import {
-  clearThreadReminder,
   markThreadDone,
   markThreadRead,
   markThreadSeen,
   markThreadUnread,
-  remindThread,
 } from "@repo/database/models/thread-reads";
 import { isWorkspaceMember, readAccountNames } from "@repo/database/models/workspace-store";
 import { storeWriter } from "@repo/database/models/writer";
@@ -53,6 +51,7 @@ import { AGENT_START_STATUS, type HostedContract } from "@repo/features/contract
 import { READ_MARK, unreadThroughOf } from "@repo/features/read-mark";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import type { Sandbox } from "@repo/sandbox";
+import { and, eq, or } from "drizzle-orm";
 import { Clock, Effect, type Layer, Option, Result } from "effect";
 import type { HttpClient } from "effect/http";
 import { switchedOffServers } from "../custom-mcp/custom-switches.js";
@@ -68,6 +67,12 @@ import {
   pathUuid,
   type UserIdResolver,
 } from "../http/http-effect.js";
+import {
+  clearThreadReminders,
+  messageInThread,
+  remindThreadMessage,
+  type ThreadMessages,
+} from "../later/later-reminders.js";
 import {
   accountMiddleware,
   type HostedProcedureContext,
@@ -277,24 +282,26 @@ const remindedThread = /* @__PURE__ */ Effect.fnUntraced(function* (
   messageId: string | null,
 ): Effect.fn.Return<AgentThreadRemindAnswer, HostedRefusal, DatabaseServices> {
   const messages = yield* reachedThread(userId, agentId, root);
-  const thread = managerThread(agentId, root);
+  const target = messageId ?? root;
 
-  if (messageId !== null && !messages.some((each) => each.id === messageId)) {
+  if (!messages.some((each) => each.id === target)) {
     return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   }
 
-  const txid =
+  const thread: ThreadMessages = (message) =>
+    and(eq(message.agentId, agentId), or(eq(message.chatId, root), eq(message.threadRoot, root)));
+
+  const txid = yield* hostedStoreOrUnavailable(
     until === null
-      ? yield* hostedStoreOrUnavailable(clearThreadReminder(userId, thread))
-      : yield* hostedStoreOrUnavailable(
-          remindThread(
-            userId,
-            thread,
-            new Date(until),
-            new Date(Math.max(...messages.map((each) => each.createdAt.getTime()))),
-            messageId,
-          ),
-        );
+      ? clearThreadReminders(userId, thread, null)
+      : Effect.flatMap(
+          messageInThread(thread, (message) => eq(message.chatId, target)),
+          (found) =>
+            Option.isNone(found)
+              ? Effect.succeed(undefined)
+              : remindThreadMessage(userId, thread, found.value, new Date(until)),
+        ),
+  );
 
   return { thread: root, remindAt: until, ...(txid === undefined ? undefined : { txid }) };
 });
