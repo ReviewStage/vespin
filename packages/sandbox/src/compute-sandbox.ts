@@ -382,7 +382,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
         return yield* unsupported(call, SANDBOX_CAPABILITY.SNAPSHOT);
       }
 
-      const capped = provider.instances.lifetime?.extendable === true ? undefined : config.lifetime;
+      const capped = capabilities.extendTimeout ? undefined : config.lifetime;
 
       const instance = yield* called(call, () =>
         provider.instances.create({
