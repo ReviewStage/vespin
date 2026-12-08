@@ -10,7 +10,7 @@ BEGIN
 		BEGIN
 			PERFORM set_config('lock_timeout', least(100 * attempt, 500) || 'ms', true);
 			LOCK TABLE "manager_chat_message" IN ACCESS EXCLUSIVE MODE;
-			LOCK TABLE "agent", "turns", "user" IN SHARE ROW EXCLUSIVE MODE;
+			LOCK TABLE "agent", "turns", "user" IN ACCESS EXCLUSIVE MODE;
 			RETURN;
 		EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
 			IF clock_timestamp() > deadline THEN
