@@ -85,7 +85,11 @@ const endOpenReminders = SqlSchema.findAll({
     Database.use((db) =>
       db
         .update(laterItem)
-        .set(dueAt === null ? { remindAt: null, notifiedAt: null } : { completedAt: now })
+        .set({
+          remindAt: null,
+          notifiedAt: null,
+          ...(dueAt === null ? undefined : { completedAt: now }),
+        })
         .where(
           and(
             eq(laterItem.userId, userId),

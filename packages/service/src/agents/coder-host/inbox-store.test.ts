@@ -696,7 +696,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
           [
             [first, null, false],
             [ask, null, false],
-            [plainFirst, later, true],
+            [plainFirst, null, true],
           ].toSorted(),
         );
       }),
