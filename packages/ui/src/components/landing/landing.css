@@ -1181,11 +1181,22 @@
   }
 
   .ui-landing-manager-head {
+    container: landing-manager-head / inline-size;
     display: flex;
     flex: none;
     flex-direction: column;
     padding: 0 var(--ui-hero-inset, var(--ui-block-gap));
     border-bottom: 1px solid var(--ui-color-border);
+  }
+
+  .ui-landing-head-extra {
+    display: contents;
+  }
+
+  @container landing-manager-head (width < 380px) {
+    .ui-landing-head-extra {
+      display: none;
+    }
   }
 
   .ui-landing-roster {

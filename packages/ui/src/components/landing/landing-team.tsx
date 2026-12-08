@@ -3,7 +3,11 @@ import { RESOLVE } from "@repo/features/inbox-ask-words";
 import { FEED_NEED, FEED_NEED_WORDS, INBOX_FEED_WORDS } from "@repo/features/inbox-feed-model";
 import { INBOX_SETTLED_STANDING, RECOMMENDED } from "@repo/features/inbox-list-model";
 import { LATER_LIST_WORDS } from "@repo/features/later-list-words";
-import { MANAGER_VIEW, MANAGER_VIEW_WORDS } from "@repo/features/manager-overview-model";
+import {
+  MANAGER_VIEW,
+  MANAGER_VIEW_WORDS,
+  type ManagerView,
+} from "@repo/features/manager-overview-model";
 import { TASK_STATUS, type TaskStatus } from "@repo/features/task-wire";
 import type { ReactNode } from "react";
 import {
@@ -18,7 +22,6 @@ import {
 import { GearIcon, MicrophoneIcon, PlusIcon, SidePanelIcon } from "../../icons/lucide-glyphs.js";
 import { PULL_REQUEST_GLYPH } from "../../marks/pull-request-glyph.js";
 import { TaskStatusMark } from "../../marks/task-marks.js";
-import { STATUS_TONE } from "../../status-tone.js";
 import { AVATAR_SIZE, Avatar } from "../avatar/avatar.js";
 import { BUTTON_SIZE, BUTTON_VARIANT, Button, IconButton } from "../button/button.js";
 import { CHIP_LOOK, Chip, ChipName } from "../chip/chip.js";
@@ -36,7 +39,6 @@ import { INLINE_REF_LOOK, INLINE_REF_NAME, InlineRef } from "../inline-ref/inlin
 import { MANAGER_FACE_SIZE } from "../manager-face/manager-face.js";
 import { ChannelMessage } from "../message/channel-message.js";
 import { MoreButton } from "../more-button/more-button.js";
-import { TABS_GROUND, TABS_MARK, Tab, Tabs } from "../tabs/tabs.js";
 import { Text } from "../text/text.js";
 import { TEXT_AREA_LOOK, TextArea } from "../text-field/text-field.js";
 import { Time } from "../time/time.js";
@@ -406,13 +408,26 @@ export function LandingInboxHead({ lead }: { lead?: ReactNode | undefined }): Re
   );
 }
 
-export function ManagerPageHead({
-  manager,
-  asks,
-}: {
-  manager: ManagerId;
-  asks?: number | undefined;
-}): React.JSX.Element {
+const MANAGER_VIEWS: readonly ChoiceItem<ManagerView>[] = [
+  {
+    value: MANAGER_VIEW.MESSAGES,
+    label: MANAGER_VIEW_WORDS[MANAGER_VIEW.MESSAGES],
+    icon: <MessageSquareIcon />,
+  },
+  { value: MANAGER_VIEW.INBOX, label: MANAGER_VIEW_WORDS[MANAGER_VIEW.INBOX], icon: <InboxIcon /> },
+  {
+    value: MANAGER_VIEW.CHAT_PINS,
+    label: MANAGER_VIEW_WORDS[MANAGER_VIEW.CHAT_PINS],
+    icon: <GLYPH.PIN />,
+  },
+  {
+    value: MANAGER_VIEW.OVERVIEW,
+    label: MANAGER_VIEW_WORDS[MANAGER_VIEW.OVERVIEW],
+    icon: <CircleDashedIcon />,
+  },
+];
+
+export function ManagerPageHead({ manager }: { manager: ManagerId }): React.JSX.Element {
   return (
     <div className="ui-landing-manager-head">
       <Toolbar
@@ -420,40 +435,23 @@ export function ManagerPageHead({
         title={TEAM[manager].name}
         actions={
           <>
-            <IconButton icon={<GearIcon />} label="Settings" onClick={still} />
+            <span className="ui-landing-head-extra">
+              <IconButton icon={<GearIcon />} label="Settings" onClick={still} />
+            </span>
             <MoreButton thing="Manager" onClick={still} />
-            <IconButton icon={<SidePanelIcon />} label="Show side panel" onClick={still} />
+            <span className="ui-landing-head-extra">
+              <IconButton icon={<SidePanelIcon />} label="Show side panel" onClick={still} />
+            </span>
           </>
         }
       />
-      <Tabs label={MANAGER_VIEW_WORDS.LABEL} ground={TABS_GROUND.GROUND} mark={TABS_MARK.UNDERLINE}>
-        <Tab
-          icon={<MessageSquareIcon />}
-          label={MANAGER_VIEW_WORDS[MANAGER_VIEW.MESSAGES]}
-          selected
-          onSelect={still}
-        />
-        <Tab
-          icon={<InboxIcon />}
-          label={MANAGER_VIEW_WORDS[MANAGER_VIEW.INBOX]}
-          detail={asks === undefined ? undefined : String(asks)}
-          detailTone={STATUS_TONE.ATTENTION}
-          selected={false}
-          onSelect={still}
-        />
-        <Tab
-          icon={<GLYPH.PIN />}
-          label={MANAGER_VIEW_WORDS[MANAGER_VIEW.CHAT_PINS]}
-          selected={false}
-          onSelect={still}
-        />
-        <Tab
-          icon={<CircleDashedIcon />}
-          label={MANAGER_VIEW_WORDS[MANAGER_VIEW.OVERVIEW]}
-          selected={false}
-          onSelect={still}
-        />
-      </Tabs>
+      <ChoiceBar
+        label={MANAGER_VIEW_WORDS.LABEL}
+        items={MANAGER_VIEWS}
+        value={MANAGER_VIEW.MESSAGES}
+        look={CHOICE_BAR_LOOK.UNDERLINE}
+        onChange={still}
+      />
     </div>
   );
 }
