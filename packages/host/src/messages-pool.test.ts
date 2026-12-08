@@ -589,28 +589,39 @@ it.effect(
     }),
 );
 
-it.effect("earlier pages keep landing in a Manager's chat drawn past its first 500 rows", () =>
-  Effect.gen(function* () {
-    const follow = yield* scripted(join(yield* folder, "pool.sqlite"), TOP);
-    const chat = yield* chatDrawn(follow);
+it.effect(
+  "earlier pages keep landing in a Manager's chat drawn past its first 500 rows, stay drawn as newer rows land, and a second draw reveals them before asking the server again",
+  () =>
+    Effect.gen(function* () {
+      const follow = yield* scripted(join(yield* folder, "pool.sqlite"), TOP);
+      const chat = yield* chatDrawn(follow);
 
-    const span = (from: number, to: number) =>
-      Array.from({ length: to - from + 1 }, (_, at) => message(`m-${from + at}`, from + at));
+      const span = (from: number, to: number) =>
+        Array.from({ length: to - from + 1 }, (_, at) => message(`m-${from + at}`, from + at));
 
-    yield* follow.answered({ rows: span(460, 510), next: "510" });
-    yield* chat.until((rows) => rows.length === 51);
+      yield* follow.answered({ rows: span(460, 510), next: "510" });
+      yield* chat.until((rows) => rows.length === 51);
 
-    for (let top = 459; top > 10; top -= 50) {
-      const paging = yield* Effect.forkChild(follow.messages.older(POOL_INDEX.CHAT, AGENT));
-      const asked = yield* follow.paged({ rows: span(top - 49, top), next: "510" });
-      assert.equal(asked.before, String(top + 1));
-      yield* Fiber.join(paging);
-    }
+      for (let top = 459; top > 10; top -= 50) {
+        const paging = yield* Effect.forkChild(follow.messages.older(POOL_INDEX.CHAT, AGENT));
+        const asked = yield* follow.paged({ rows: span(top - 49, top), next: "510" });
+        assert.equal(asked.before, String(top + 1));
+        yield* Fiber.join(paging);
+      }
 
-    const drawn = yield* chat.until((rows) => rows.at(-1)?.id === "m-10");
-    assert.deepEqual([drawn.length, drawn[0]?.id], [501, "m-510"]);
-    yield* follow.close;
-  }),
+      yield* chat.until((rows) => rows.at(-1)?.id === "m-10");
+      yield* follow.answered({ rows: [message("m-511", 511)], past: "510", next: "511" });
+
+      const drawn = yield* chat.until((rows) => rows[0]?.id === "m-511");
+      assert.deepEqual([drawn.length, drawn.at(-1)?.id], [502, "m-10"]);
+
+      const reopened = yield* chatDrawn(follow);
+      yield* reopened.until((rows) => rows.length === 500);
+      assert.equal(yield* follow.messages.older(POOL_INDEX.CHAT, AGENT), OLDER_PAGE.MORE);
+      const revealed = yield* reopened.until((rows) => rows.at(-1)?.id === "m-10");
+      assert.equal(revealed.length, 502);
+      yield* follow.close;
+    }),
 );
 
 it.effect(
