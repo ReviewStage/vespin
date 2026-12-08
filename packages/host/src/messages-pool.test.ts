@@ -703,6 +703,7 @@ it.effect(
     Effect.gen(function* () {
       const file = join(yield* folder, "pool.sqlite");
       const chat = yield* scripted(file, TOP);
+
       const icon = {
         attachmentId: ICON,
         name: "icon.png",
