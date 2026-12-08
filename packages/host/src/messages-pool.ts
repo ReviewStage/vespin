@@ -138,6 +138,7 @@ export interface Unpinning {
   readonly agentId: string;
   readonly roots: readonly string[];
   readonly pinned: ReadonlySet<string>;
+  readonly at: bigint | undefined;
 }
 
 export interface LaidMessages {
@@ -1703,7 +1704,7 @@ export function messagesPool(
         ),
       );
 
-    const unpinned: MessagesPool["unpinned"] = ({ agentId, roots, pinned }) =>
+    const unpinned: MessagesPool["unpinned"] = ({ agentId, roots, pinned, at }) =>
       Effect.flatMap(standing, (held) =>
         committed(
           held,
@@ -1718,7 +1719,11 @@ export function messagesPool(
 
             yield* whileLanding(
               held,
-              held.rows.answer(rows, { gone: [], cursor: held.marks }),
+              held.rows.answer(rows, {
+                gone: [],
+                ...(at === undefined ? undefined : { at }),
+                cursor: held.marks,
+              }),
               rows.length > 0,
             );
           }),

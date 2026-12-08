@@ -386,7 +386,7 @@ it.effect("a forgotten account's pinned threads and cursors are gone", () =>
 );
 
 it.effect(
-  "a whole answer that no longer carries a pinned reply of a thread it keeps clears that reply's pin, and the thread's root is spared from the chat's trim",
+  "a whole answer clears the pin on a reply it no longer carries and on a thread that left the pinned, leaves one pinned after it was read, and spares the kept roots from the chat's trim",
   () =>
     Effect.gen(function* () {
       const held = yield* opened(join(yield* folder, "pool.sqlite"));
@@ -401,18 +401,39 @@ it.effect(
         pinnedAt: 7,
       };
 
+      const left = pinned(FIRST, "left", 4);
+
+      const later = {
+        ...rootOf(thread),
+        id: "later",
+        chatId: "chat-later",
+        seq: 8,
+        threadRoot: thread.rootId,
+        pinnedAt: 9,
+      };
+
       yield* held.drawing(FIRST);
       yield* held.answered(FIRST, {
-        threads: [thread],
-        messages: [rootOf(thread), reply],
+        threads: [thread, left],
+        messages: [rootOf(thread), reply, rootOf(left)],
         next: "10",
       });
-      yield* held.answered(FIRST, { threads: [thread], next: "11" });
-      yield* held.answered(FIRST, { threads: [], next: "12", past: "11" });
+      yield* held.answered(FIRST, { threads: [], next: "11", past: "10" });
+      yield* held.messages.lay({
+        messages: [later],
+        files: [],
+        goneMessages: [],
+        goneFiles: [],
+        at: 30n,
+      });
+      yield* held.answered(FIRST, { threads: [thread], next: "20" });
+      yield* held.answered(FIRST, { threads: [], next: "21", past: "20" });
 
       const pinnedAt = (yield* held.messageRows).map((message) => [message.id, message.pinnedAt]);
 
       assert.deepEqual(pinnedAt.toSorted(), [
+        ["later", 9],
+        ["left", null],
         ["reply", null],
         ["root", 5],
       ]);

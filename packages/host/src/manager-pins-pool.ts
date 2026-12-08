@@ -296,9 +296,16 @@ export function managerPinsPool(
             yield* dependencies.lay(laidOf(rows, read, syncIdOf(said)));
 
             if (whole) {
+              const everyPinned = threads.length < MANAGER_CHAT_PINS_SHOWN;
+
+              const leftRoots = kept.flatMap((thread) =>
+                everyPinned && !carried.has(thread.id) ? [thread.rootId] : [],
+              );
+
               yield* dependencies.unpinned({
                 agentId,
-                roots: threads.map((thread) => thread.rootId),
+                at: syncIdOf(said),
+                roots: [...threads.map((thread) => thread.rootId), ...leftRoots],
                 pinned: new Set(
                   rows.messages.flatMap((message) =>
                     message.pinnedAt === null ? [] : [message.id],
@@ -413,10 +420,10 @@ export function managerPinsPool(
             pool,
             kind: MANAGER_PIN,
             collection: held.collection,
-            query: Effect.sync(() => {
+            query: Effect.suspend(() => {
               const kept = held.drawnQueries.get(agentId);
 
-              if (kept !== undefined) return kept;
+              if (kept !== undefined) return Effect.succeed(kept);
 
               const made = pinnedQuery(
                 held.collection,
@@ -424,9 +431,15 @@ export function managerPinsPool(
                 Math.min(shows ?? PINS_FIRST_DRAWN, MANAGER_CHAT_PINS_SHOWN),
               );
 
+              if (stood !== held)
+                return Effect.as(
+                  Effect.addFinalizer(() => Effect.promise(() => made.cleanup())),
+                  made,
+                );
+
               held.drawnQueries.set(agentId, made);
 
-              return made;
+              return Effect.succeed(made);
             }),
             confirmed: (threads) => threads,
             answer,
