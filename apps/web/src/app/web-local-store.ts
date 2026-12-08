@@ -14,12 +14,7 @@ import {
   LocalDatabaseFailed,
   META_KEY,
 } from "@repo/host/local-database";
-import {
-  LOCAL_QUEUE,
-  type LocalQueue,
-  LocalQueueReadFailed,
-  OUTBOX_LAID_BACK_FOR_MS,
-} from "@repo/host/local-queues";
+import { LOCAL_QUEUE, type LocalQueue, LocalQueueReadFailed } from "@repo/host/local-queues";
 import type { KeptAnswer, KeptLoad, KeptName, QueuedEntry, RowsStore } from "@repo/sync";
 import { Clock, Effect, Option, Schema } from "effect";
 import {
@@ -678,12 +673,12 @@ async function recordsOf(
   return seqs.flatMap((seq, at) => (at < records.length ? [{ seq, record: records[at] }] : []));
 }
 
-async function outboxAdded(database: IDBDatabase, entry: QueuedEntry, at: number): Promise<void> {
+async function outboxAdded(database: IDBDatabase, entry: QueuedEntry): Promise<void> {
   const record: OutboxRecord = {
     name: entry.name,
     key: entry.key,
     input: JSON.stringify(entry.input),
-    at,
+    at: entry.laidAt,
   };
 
   return inTransaction(database, [QUEUE_STORE.OUTBOX], "readwrite", async (transaction) => {
@@ -703,18 +698,18 @@ function outboxRemoved(database: IDBDatabase, key: string): Promise<void> {
   });
 }
 
-function outboxRestored(database: IDBDatabase, since: number): Promise<readonly QueuedEntry[]> {
+function outboxRestored(database: IDBDatabase): Promise<readonly QueuedEntry[]> {
   return inTransaction(database, [QUEUE_STORE.OUTBOX], "readwrite", async (transaction) => {
     const outbox = transaction.objectStore(QUEUE_STORE.OUTBOX);
 
     return (await recordsOf(outbox)).flatMap(({ seq, record }) => {
-      const entry = Option.filter(decodeOutbox(record), ({ at }) => at >= since);
+      const entry = decodeOutbox(record);
 
       if (Option.isNone(entry)) outbox.delete(seq);
 
       return Option.match(entry, {
         onNone: () => [],
-        onSome: ({ name, key, input }) => [{ name, key, input }],
+        onSome: ({ name, key, input, at }) => [{ name, key, input, laidAt: at }],
       });
     });
   });
@@ -782,14 +777,9 @@ function tabQueues(standing: Standing, rows: Standing): LocalQueues {
 
   return {
     outbox: {
-      added: (entry) =>
-        Effect.flatMap(Clock.currentTimeMillis, (at) =>
-          written(LOCAL_QUEUE.OUTBOX, () => outboxAdded(database, entry, at)),
-        ),
+      added: (entry) => written(LOCAL_QUEUE.OUTBOX, () => outboxAdded(database, entry)),
       removed: (entry) => written(LOCAL_QUEUE.OUTBOX, () => outboxRemoved(database, entry.key)),
-      restored: Effect.flatMap(Clock.currentTimeMillis, (now) =>
-        read(LOCAL_QUEUE.OUTBOX, () => outboxRestored(database, now - OUTBOX_LAID_BACK_FOR_MS)),
-      ),
+      restored: read(LOCAL_QUEUE.OUTBOX, () => outboxRestored(database)),
     },
     refused: {
       keep: (entries) => written(LOCAL_QUEUE.REFUSED, () => refusedWritten(database, entries)),

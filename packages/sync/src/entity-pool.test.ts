@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
-import { Deferred, Effect, Exit, Fiber, Schema, Scope } from "effect";
+import { Deferred, Duration, Effect, Exit, Fiber, Schema, Scope } from "effect";
+import { TestClock } from "effect/testing";
 import {
   anyWrite,
   type EntityPool,
@@ -213,7 +214,12 @@ it.effect(
         queue: { name: "rename", input: Schema.String, queued: () => "waits" },
       };
 
-      const options = { mintKey: () => "key-1", replayRefused: Effect.void };
+      const options = {
+        mintKey: () => "key-1",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      };
+
       const quit = yield* Scope.make();
       const before = yield* Scope.provide(quit)(entityPool(options));
       const list = yield* Scope.provide(quit)(standing(before));
@@ -232,7 +238,7 @@ it.effect(
       yield* settled;
 
       assert.equal(answered, "waits");
-      assert.deepEqual(kept, [{ name: "rename", key: "key-1", input: "Triage issues" }]);
+      assert.deepEqual(kept, [{ name: "rename", key: "key-1", input: "Triage issues", laidAt: 0 }]);
       assert.deepEqual(drawn, [{ id: "1", name: "Triage issues", runs: 0 }]);
       assert.deepEqual(
         sentUnder,
@@ -262,12 +268,17 @@ it.effect(
         queue: { name: "rename", input: Schema.String, queued: () => "waits" },
       };
 
-      const pool = yield* entityPool({ mintKey: () => "key-new", replayRefused: Effect.void });
+      const pool = yield* entityPool({
+        mintKey: () => "key-new",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
 
       const kept = Array.from({ length: QUEUE_BOUND + 1 }, (_, at) => ({
         name: "rename",
         key: `key-${at}`,
         input: `Triage ${at}`,
+        laidAt: 0,
       }));
 
       yield* pool.requeue(kept, [anyWrite(rename)]);
@@ -314,6 +325,7 @@ it.effect(
 
       const pool = yield* entityPool({
         mintKey: () => "key",
+        replayedForMs: Number.POSITIVE_INFINITY,
         replayRefused: Effect.sync(() => {
           refusedCount.now += 1;
         }),
@@ -341,6 +353,53 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
+it.effect(
+  "a waiting write past its replay age is let go as refused and told, never sent again",
+  () =>
+    Effect.gen(function* () {
+      const reachable = { now: false };
+      const sent: string[] = [];
+      const refusedCount = { now: 0 };
+
+      const rename: WriteDeclaration<Row, FieldChange<Row>, string, string> = {
+        kind: ROW,
+        keys: () => ["1"],
+        change: (name) => () => ({ name }),
+        send: (name) =>
+          Effect.sync(() => {
+            sent.push(name);
+
+            return reachable.now
+              ? { answer: "renamed", txid: undefined }
+              : { refused: "not renamed", unanswered: true as const };
+          }),
+        queue: { name: "rename", input: Schema.String, queued: () => "waits" },
+      };
+
+      const pool = yield* entityPool({
+        mintKey: () => "key",
+        replayedForMs: 1_000,
+        replayRefused: Effect.sync(() => {
+          refusedCount.now += 1;
+        }),
+      });
+
+      const list = yield* standing(pool);
+      yield* list.rows.answer([{ id: "1", name: "Triage", runs: 0 }]);
+      yield* pool.write(rename, "Triage issues");
+      yield* settled;
+      yield* TestClock.adjust(Duration.millis(1_000));
+      reachable.now = true;
+      yield* pool.resend;
+      yield* settled;
+
+      assert.deepEqual(sent, ["Triage issues"]);
+      assert.equal(refusedCount.now, 1);
+      assert.deepEqual(pool.queued(), []);
+      assert.deepEqual(list.rows.rows(), [{ id: "1", name: "Triage", runs: 0 }]);
+    }).pipe(Effect.scoped),
+);
+
 function keptStanding(
   kept: KeptRead<Row>,
   load?: KeptLoad,
@@ -351,6 +410,7 @@ function keptStanding(
 
     const pool = yield* entityPool({
       mintKey: () => "key",
+      replayedForMs: Number.POSITIVE_INFINITY,
       replayRefused: Effect.void,
       store: {
         rows: {
@@ -488,7 +548,12 @@ it.effect(
 
 it.effect("a newer answer that lands while a first one is still being laid keeps its row", () =>
   Effect.gen(function* () {
-    const pool = yield* entityPool({ mintKey: () => "key", replayRefused: Effect.void });
+    const pool = yield* entityPool({
+      mintKey: () => "key",
+      replayedForMs: Number.POSITIVE_INFINITY,
+      replayRefused: Effect.void,
+    });
+
     const first = yield* standing(pool);
     const other = yield* standing(pool);
 
@@ -581,7 +646,13 @@ it.effect.each(OUTBOX_CASES)(
         },
       };
 
-      const pool = yield* entityPool({ mintKey: () => "key-1", replayRefused: Effect.void, store });
+      const pool = yield* entityPool({
+        mintKey: () => "key-1",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+        store,
+      });
+
       const list = yield* standing(pool);
       yield* list.rows.answer([{ id: "1", name: "Triage", runs: 0 }]);
       yield* pool.write(rename, "Triage issues");
@@ -631,7 +702,11 @@ it.effect(
         },
       };
 
-      const pool = yield* entityPool({ mintKey: () => "key", replayRefused: Effect.void });
+      const pool = yield* entityPool({
+        mintKey: () => "key",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
 
       const inFlight = yield* Effect.forkChild(
         pool.write(rename, { id: "1", name: "Triage unread", runs: 0 }),
@@ -700,7 +775,12 @@ it.effect(
           }),
       };
 
-      const pool = yield* entityPool({ mintKey: () => "key", replayRefused: Effect.void });
+      const pool = yield* entityPool({
+        mintKey: () => "key",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
+
       yield* pool.write(resolve, { id: "2", name: "Deploy resolved", runs: 0 });
       yield* pool.write(resolve, { id: "1", name: "Triage resolved", runs: 0 });
       yield* settled;
@@ -758,7 +838,11 @@ it.effect(
         },
       };
 
-      const pool = yield* entityPool({ mintKey: () => "key", replayRefused: Effect.void });
+      const pool = yield* entityPool({
+        mintKey: () => "key",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
 
       const first = yield* Effect.forkChild(
         pool.write(mark, { id: "1", name: "Triage unread", runs: 0 }),

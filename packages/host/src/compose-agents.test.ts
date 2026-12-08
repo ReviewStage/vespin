@@ -1003,6 +1003,7 @@ function keptLaunch(root: string, account = "user-dana") {
 
     const pool = yield* entityPool({
       mintKey: () => "key",
+      replayedForMs: Number.POSITIVE_INFINITY,
       replayRefused: Effect.void,
       store: local.store,
     });
@@ -1231,6 +1232,7 @@ function inboxLaunch(stateRoot: string) {
 
     const pool = yield* entityPool({
       mintKey: () => "key",
+      replayedForMs: Number.POSITIVE_INFINITY,
       replayRefused: Effect.void,
       store: store.local.store,
     });
@@ -1310,7 +1312,12 @@ it.effect(
   "an inbox write queued on disk by an older build under its Gateway method's name is laid back and sent on relaunch, a reminder under Snooze's",
   () =>
     Effect.gen(function* () {
-      const pool = yield* entityPool({ mintKey: () => "write-key", replayRefused: Effect.void });
+      const pool = yield* entityPool({
+        mintKey: () => "write-key",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
+
       const { asked, queueable } = yield* subject({ pool });
 
       const waiting = [
@@ -1323,18 +1330,31 @@ it.effect(
             reply: INBOX_REPLY.ACKNOWLEDGED,
             clientKey: "a-1",
           },
+          laidAt: 0,
         },
         {
           name: "agents.inboxClose",
           key: "k-2",
           input: { itemId: ITEM.id, revision: 2, clientKey: "c-1" },
+          laidAt: 0,
         },
-        { name: "agents.inboxReadState", key: "k-3", input: { itemId: ITEM.id, unread: true } },
-        { name: "agents.inboxSnooze", key: "k-4", input: { itemId: ITEM.id, until: 5_000 } },
+        {
+          name: "agents.inboxReadState",
+          key: "k-3",
+          input: { itemId: ITEM.id, unread: true },
+          laidAt: 0,
+        },
+        {
+          name: "agents.inboxSnooze",
+          key: "k-4",
+          input: { itemId: ITEM.id, until: 5_000 },
+          laidAt: 0,
+        },
         {
           name: "agents.inboxReadAll",
           key: "k-5",
           input: { workspaceId: WORKSPACE_ID, itemIds: [ITEM.id] },
+          laidAt: 0,
         },
       ];
 
@@ -1369,7 +1389,12 @@ it.effect(
         from: { itemId: ITEM.id, workspaceId: WORKSPACE_ID },
       };
 
-      const before = yield* entityPool({ mintKey: () => "write-key", replayRefused: Effect.void });
+      const before = yield* entityPool({
+        mintKey: () => "write-key",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
+
       const first = yield* subject({ pool: before });
       first.leaveWritesUnanswered(true);
 
@@ -1383,7 +1408,13 @@ it.effect(
       );
 
       const kept = before.queued();
-      const after = yield* entityPool({ mintKey: () => "write-key", replayRefused: Effect.void });
+
+      const after = yield* entityPool({
+        mintKey: () => "write-key",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
+
       const relaunched = yield* subject({ pool: after });
       yield* Effect.forkChild(Effect.scoped(Effect.andThen(relaunched.lifetime, Effect.never)));
       yield* settled;
@@ -1421,13 +1452,23 @@ it.effect(
         from: { itemId: ITEM.id, workspaceId: WORKSPACE_ID },
       };
 
-      const before = yield* entityPool({ mintKey: () => "write-key", replayRefused: Effect.void });
+      const before = yield* entityPool({
+        mintKey: () => "write-key",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
+
       const first = yield* subject({ pool: before });
       first.leaveWritesUnanswered(true);
       yield* Effect.forkChild(first.acts.AGENTS_INBOX_START(start));
       yield* settled;
 
-      const after = yield* entityPool({ mintKey: () => "write-key", replayRefused: Effect.void });
+      const after = yield* entityPool({
+        mintKey: () => "write-key",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
+
       const relaunched = yield* subject({ pool: after });
 
       vi.spyOn(relaunched.client, "startInboxThread").mockReturnValue(
@@ -2776,7 +2817,12 @@ it.effect(
   "a model choice whose call went unanswered stands where the agent read again carries it, since the service may have taken it",
   () =>
     Effect.gen(function* () {
-      const pool = yield* entityPool({ mintKey: () => "write-key", replayRefused: Effect.void });
+      const pool = yield* entityPool({
+        mintKey: () => "write-key",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
+
       const harness = yield* subject({ pool });
 
       const rows = yield* pool.stand(AGENT_KIND, {

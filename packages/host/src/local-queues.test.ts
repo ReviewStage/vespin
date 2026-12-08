@@ -12,9 +12,15 @@ const ACCOUNT = "account-1";
 
 const platform = Layer.mergeAll(NodeFileSystem.layer, NodePath.layer, nodeSqliteDriverLayer);
 
-const RENAME = { name: "renameTask", key: "k1", input: { taskId: "t1", name: "First" } };
-const PIN = { name: "pinTask", key: "k2", input: { taskId: "t2", pinned: true } };
-const MOVE = { name: "moveTask", key: "k3", input: { taskId: "t3", status: "done" } };
+const RENAME = {
+  name: "renameTask",
+  key: "k1",
+  input: { taskId: "t1", name: "First" },
+  laidAt: 1_000,
+};
+
+const PIN = { name: "pinTask", key: "k2", input: { taskId: "t2", pinned: true }, laidAt: 2_000 };
+const MOVE = { name: "moveTask", key: "k3", input: { taskId: "t3", status: "done" }, laidAt: 0 };
 
 it.effect("reads the waiting writes back oldest first after a reopen, less those removed", () =>
   Effect.gen(function* () {
@@ -42,45 +48,36 @@ it.effect("reads the waiting writes back oldest first after a reopen, less those
   }).pipe(Effect.scoped, Effect.provide(platform)),
 );
 
-it.effect("lets go of a write kept past the bound unsent, and lays a newer one back", () =>
-  Effect.gen(function* () {
-    const root = yield* temporaryDirectoryScoped();
+it.effect(
+  "reads each waiting write back with when it was laid, however old, and one kept before that was stored as laid at the reopen",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped();
 
-    const open = Effect.map(openLocalDatabase(root, ACCOUNT), (database) => ({
-      database,
-      outbox: localOutbox(database),
-    }));
+      const open = Effect.map(openLocalDatabase(root, ACCOUNT), (database) => ({
+        database,
+        outbox: localOutbox(database),
+      }));
 
-    yield* Effect.scoped(
-      Effect.gen(function* () {
-        const { database, outbox } = yield* open;
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const { database, outbox } = yield* open;
 
-        yield* outbox.added(RENAME);
-        database
-          .prepare("INSERT INTO outbox (name, idempotency_key, input) VALUES (?, ?, ?)")
-          .run(MOVE.name, MOVE.key, JSON.stringify(MOVE.input));
-      }),
-    );
+          yield* outbox.added(RENAME);
+          database
+            .prepare("INSERT INTO outbox (name, idempotency_key, input) VALUES (?, ?, ?)")
+            .run(MOVE.name, MOVE.key, JSON.stringify(MOVE.input));
+        }),
+      );
 
-    yield* TestClock.adjust(Duration.days(6));
-    yield* Effect.scoped(Effect.flatMap(open, ({ outbox }) => outbox.added(PIN)));
-    yield* TestClock.adjust(Duration.days(2));
+      yield* TestClock.adjust(Duration.days(30));
+      const waiting = yield* Effect.scoped(Effect.flatMap(open, ({ outbox }) => outbox.restored));
 
-    const waiting = yield* Effect.scoped(Effect.flatMap(open, ({ outbox }) => outbox.restored));
-
-    assert.deepEqual(waiting, [MOVE, PIN]);
-
-    const left = yield* Effect.scoped(
-      Effect.map(open, ({ database }) =>
-        database.prepare("SELECT idempotency_key FROM outbox ORDER BY seq").all(),
-      ),
-    );
-
-    assert.deepEqual(
-      left.map((row) => row.idempotency_key),
-      [MOVE.key, PIN.key],
-    );
-  }).pipe(Effect.scoped, Effect.provide(platform)),
+      assert.deepEqual(waiting, [
+        RENAME,
+        { ...MOVE, laidAt: Duration.toMillis(Duration.days(30)) },
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(platform)),
 );
 
 it.effect("reads the refused messages back in order after a reopen, less those let go", () =>

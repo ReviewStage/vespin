@@ -50,6 +50,7 @@ function opened(file: string) {
 function poolOver(open: () => CollectionsStore | undefined) {
   return entityPool({
     mintKey: () => "key",
+    replayedForMs: Number.POSITIVE_INFINITY,
     replayRefused: Effect.void,
     store: { collections: open },
   });
@@ -365,6 +366,7 @@ it.effect(
         Effect.gen(function* () {
           const pool = yield* entityPool({
             mintKey: () => "key",
+            replayedForMs: Number.POSITIVE_INFINITY,
             replayRefused: Effect.void,
             store: {
               collections: () => undefined,
@@ -460,6 +462,7 @@ it.effect(
         Effect.gen(function* () {
           const pool = yield* entityPool({
             mintKey: () => "key",
+            replayedForMs: Number.POSITIVE_INFINITY,
             replayRefused: Effect.void,
             store: {
               collections: () => undefined,
@@ -555,6 +558,7 @@ it.effect(
         Effect.gen(function* () {
           const pool = yield* entityPool({
             mintKey: () => "key",
+            replayedForMs: Number.POSITIVE_INFINITY,
             replayRefused: Effect.void,
             store: { collections: () => open, settled: Deferred.await(settled) },
           });
