@@ -1068,7 +1068,11 @@ function keptUnread(pool: EntityPool) {
   );
 }
 
-function keptLaunch(root: string, account = "user-dana") {
+function keptLaunch(
+  root: string,
+  account = "user-dana",
+  signedIn: () => string | undefined = () => account,
+) {
   return Effect.gen(function* () {
     const local = yield* localCopy(yield* sqliteBackend(root));
 
@@ -1082,6 +1086,7 @@ function keptLaunch(root: string, account = "user-dana") {
       pool,
       inboxKeeping: () => INBOX_KEEPING.LEAN,
       keptWords: local.words,
+      accountId: signedIn,
     });
 
     yield* local.open(account, {
@@ -1123,7 +1128,8 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const root = yield* temporaryDirectoryScoped("compose-agents-stored-isolated-");
-      const first = yield* keptLaunch(root);
+      let signedIn: string | undefined = "user-dana";
+      const first = yield* keptLaunch(root, "user-dana", () => signedIn);
       first.sealItems(LIVE_ANSWERED);
       yield* first.open;
       yield* settled;
@@ -1137,7 +1143,10 @@ it.effect(
 
       yield* toldTimes(first.accountItems, 1);
       const said = yield* searchedThreads(first, ["said"]);
+      signedIn = undefined;
+      const signingOut = yield* searchedThreads(first, ["said"]);
       yield* first.local.forget;
+      signedIn = "user-sam";
 
       yield* first.local.open("user-sam", {
         kept: () => [],
@@ -1148,8 +1157,8 @@ it.effect(
       assert.equal(existsSync(join(root, "accounts", "user-dana")), false);
       assert.deepEqual(yield* keptItemIds(first.pool), []);
       assert.deepEqual(
-        { before: said, after: yield* searchedThreads(first, ["said"]) },
-        { before: [HELD_ITEM.id], after: [] },
+        { before: said, signingOut, after: yield* searchedThreads(first, ["said"]) },
+        { before: [HELD_ITEM.id], signingOut: [], after: [] },
         "the next account's search finds none of the first's messages' words",
       );
     }).pipe(Effect.provide(keptPlatform)),

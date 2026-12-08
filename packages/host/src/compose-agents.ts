@@ -1514,13 +1514,18 @@ function composed(
 
   const keptThreadsSaying = (tokens: readonly string[]) => {
     const words = dependencies.keptWords;
+    const userId = dependencies.accountId();
+
+    if (userId === undefined) return Effect.succeed(olderUnanswered);
 
     if (words === undefined) return Effect.succeed(NO_KEPT_THREADS);
 
     return Effect.tryPromise(() => words.threadsSaying(tokens)).pipe(
-      Effect.map((saying) => ({
-        threads: [...saying].map(([threadId, said]) => ({ threadId, said })),
-      })),
+      Effect.map((saying) =>
+        dependencies.accountId() === userId
+          ? { threads: [...saying].map(([threadId, said]) => ({ threadId, said })) }
+          : olderUnanswered,
+      ),
       Effect.orElseSucceed(() => olderUnanswered),
     );
   };
