@@ -1,0 +1,131 @@
+import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import type { KeyRing } from "@repo/database/models/provider-key-seal";
+import {
+  lockSlackConfigToken,
+  type SlackConfigToken,
+  saveSlackConfigToken,
+  slackConfigTokenOf,
+} from "@repo/database/models/slack-config-token-store";
+import { Data, DateTime, Duration, Effect, Option, Redacted, Schema } from "effect";
+import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { SqlClient } from "effect/sql";
+
+const SLACK_ROTATE_URL = "https://slack.com/api/tooling.tokens.rotate";
+
+const ROTATE_AHEAD = Duration.minutes(5);
+
+const RotatedSchema = Schema.Struct({
+  ok: Schema.Literal(true),
+  token: Schema.String,
+  refresh_token: Schema.String,
+  exp: Schema.Number,
+});
+
+export const SLACK_CONFIG_TOKEN_UNUSABLE = {
+  MISSING: "missing",
+  REFUSED: "refused",
+  UNANSWERED: "unanswered",
+} as const;
+
+type SlackConfigTokenUnusableReason =
+  (typeof SLACK_CONFIG_TOKEN_UNUSABLE)[keyof typeof SLACK_CONFIG_TOKEN_UNUSABLE];
+
+/** @public */
+export class SlackConfigTokenUnusable extends Data.TaggedError("SlackConfigTokenUnusable")<{
+  readonly reason: SlackConfigTokenUnusableReason;
+}> {
+  override get message(): string {
+    return `The member's Slack config token is unusable: ${this.reason}`;
+  }
+}
+
+type Rotated = typeof RotatedSchema.Type;
+
+function rotateToken(
+  refreshToken: Redacted.Redacted<string>,
+): Effect.Effect<Rotated, SlackConfigTokenUnusable, HttpClient.HttpClient> {
+  const request = HttpClientRequest.post(SLACK_ROTATE_URL).pipe(
+    HttpClientRequest.acceptJson,
+    HttpClientRequest.bodyUrlParams({ refresh_token: Redacted.value(refreshToken) }),
+  );
+
+  return Effect.gen(function* () {
+    const client = yield* HttpClient.HttpClient;
+
+    const body = yield* client.execute(request).pipe(
+      Effect.flatMap(HttpClientResponse.schemaBodyJson(Schema.Unknown)),
+      Effect.scoped,
+      Effect.mapError(
+        () => new SlackConfigTokenUnusable({ reason: SLACK_CONFIG_TOKEN_UNUSABLE.UNANSWERED }),
+      ),
+    );
+
+    return yield* Schema.decodeUnknownEffect(RotatedSchema)(body).pipe(
+      Effect.mapError(
+        () => new SlackConfigTokenUnusable({ reason: SLACK_CONFIG_TOKEN_UNUSABLE.REFUSED }),
+      ),
+    );
+  });
+}
+
+function isFresh(token: SlackConfigToken, now: DateTime.Utc): boolean {
+  return DateTime.isGreaterThan(
+    DateTime.makeUnsafe(token.accessTokenExpiresAt),
+    DateTime.addDuration(now, ROTATE_AHEAD),
+  );
+}
+
+const readToken = Effect.fn("web/slackConfigTokenRead")(function* (
+  ring: KeyRing,
+  organizationId: string,
+  userId: string,
+) {
+  const token = yield* slackConfigTokenOf(ring, organizationId, userId);
+
+  if (Option.isNone(token)) {
+    return yield* new SlackConfigTokenUnusable({ reason: SLACK_CONFIG_TOKEN_UNUSABLE.MISSING });
+  }
+
+  return token.value;
+});
+
+const rotateLocked = Effect.fn("web/slackConfigTokenRotate")(function* (
+  ring: KeyRing,
+  organizationId: string,
+  userId: string,
+) {
+  yield* lockSlackConfigToken(organizationId, userId);
+  const token = yield* readToken(ring, organizationId, userId);
+
+  if (isFresh(token, yield* DateTime.now)) return token.accessToken;
+  const rotated = yield* rotateToken(token.refreshToken);
+  const accessToken = Redacted.make(rotated.token);
+
+  yield* saveSlackConfigToken(ring, {
+    organizationId,
+    userId,
+    accessToken,
+    refreshToken: Redacted.make(rotated.refresh_token),
+    accessTokenExpiresAt: new Date(rotated.exp * 1000),
+  });
+
+  return accessToken;
+});
+
+/** @public */
+export const usableConfigToken = Effect.fn("web/usableConfigToken")(function* (
+  ring: KeyRing,
+  organizationId: string,
+  userId: string,
+): Effect.fn.Return<
+  Redacted.Redacted<string>,
+  SlackConfigTokenUnusable | StoreFailure,
+  DatabaseServices | HttpClient.HttpClient
+> {
+  const token = yield* readToken(ring, organizationId, userId);
+
+  if (isFresh(token, yield* DateTime.now)) return token.accessToken;
+  const client = yield* SqlClient.SqlClient;
+
+  return yield* client.withTransaction(rotateLocked(ring, organizationId, userId));
+});
