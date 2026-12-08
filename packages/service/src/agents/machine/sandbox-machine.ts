@@ -1009,7 +1009,15 @@ export function sandboxMachine(
       const seed =
         workspaceId === undefined || !snapshots || source !== undefined
           ? undefined
-          : (yield* seedStanding(workspaceId)).seed;
+          : yield* seedStanding(workspaceId).pipe(
+              Effect.map((standing) => standing.seed),
+              Effect.catch((failure) =>
+                Effect.as(
+                  Effect.logWarning(`a workspace's seed size was not read: ${failure._tag}`),
+                  undefined,
+                ),
+              ),
+            );
 
       if (workspaceId !== undefined && source === undefined) yield* launchDriveBuilt(workspaceId);
 

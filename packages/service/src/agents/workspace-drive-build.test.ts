@@ -29,6 +29,7 @@ import {
   Option,
   Predicate,
 } from "effect";
+import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { FIXTURE_BASE_SNAPSHOT, fixtureAgentImage } from "../testing/agent-image-fake.js";
 import {
@@ -141,28 +142,46 @@ const builderOpened = (
     return opened;
   });
 
+const fourVcpuSeedSealed = Effect.gen(function* () {
+  const installation = ownInstallation();
+  const workspaceId = yield* openConnectedWorkspace(installation);
+  yield* setWorkspaceSandboxVcpus(workspaceId, VCPUS.FOUR, EPOCH);
+
+  const { sandbox, services } = copyingSandbox(
+    installation,
+    [printed([`${RELAY}\nlanded\n`, `${MONOLITH}\nlanded\n`], "done")],
+    { restoreKeepsSize: true, image: SIZED_IMAGE },
+  );
+
+  const builder = yield* builderOpened(workspaceId, services);
+  const round = yield* driveRoundStarted(builder, 1, []).pipe(Effect.provide(services));
+  assert.ok(round !== null);
+  const polled = yield* driveRoundPolled(builder, round).pipe(Effect.provide(services));
+  yield* driveBuildClosed(workspaceId, { builder, landed: polled.landed }).pipe(
+    Effect.provide(services),
+  );
+
+  return { workspaceId, sandbox, services, builder };
+});
+
+const sizeStoreUnreadable = <A, E, R>(use: Effect.Effect<A, E, R>) =>
+  Effect.flatMap(SqlClient.SqlClient, (sql) =>
+    Effect.acquireUseRelease(
+      sql`ALTER TABLE workspace_sandbox_size RENAME TO workspace_sandbox_size_unreadable`,
+      () => use,
+      () =>
+        Effect.orDie(
+          sql`ALTER TABLE workspace_sandbox_size_unreadable RENAME TO workspace_sandbox_size`,
+        ),
+    ),
+  );
+
 it.layer(getTestDB())("a workspace seed's build", (it) => {
   it.effect(
     "a workspace's stored size builds its seed from that size's base, where a restore keeps its snapshot's size, and a new size stops matching it",
     () =>
       Effect.gen(function* () {
-        const installation = ownInstallation();
-        const workspaceId = yield* openConnectedWorkspace(installation);
-        yield* setWorkspaceSandboxVcpus(workspaceId, VCPUS.FOUR, EPOCH);
-
-        const { sandbox, services } = copyingSandbox(
-          installation,
-          [printed([`${RELAY}\nlanded\n`, `${MONOLITH}\nlanded\n`], "done")],
-          { restoreKeepsSize: true, image: SIZED_IMAGE },
-        );
-
-        const builder = yield* builderOpened(workspaceId, services);
-        const round = yield* driveRoundStarted(builder, 1, []).pipe(Effect.provide(services));
-        assert.ok(round !== null);
-        const polled = yield* driveRoundPolled(builder, round).pipe(Effect.provide(services));
-        yield* driveBuildClosed(workspaceId, { builder, landed: polled.landed }).pipe(
-          Effect.provide(services),
-        );
+        const { workspaceId, sandbox, services, builder } = yield* fourVcpuSeedSealed;
 
         const seed = Option.getOrThrow(yield* workspaceSeedOf(workspaceId, PRODUCTION_HOME));
         assert.deepEqual(sandbox.state.made.find((each) => each.name === builder.name)?.from, {
@@ -176,6 +195,29 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
         yield* setWorkspaceSandboxVcpus(workspaceId, VCPUS.EIGHT, EPOCH);
         const resized = yield* seedStanding(workspaceId).pipe(Effect.provide(services));
         assert.equal(resized.seed, undefined);
+      }),
+  );
+
+  it.effect(
+    "a build whose workspace size cannot be read fails, opening no builder and keeping the seed that stands",
+    () =>
+      Effect.gen(function* () {
+        const { workspaceId, sandbox, services } = yield* fourVcpuSeedSealed;
+        const seed = Option.getOrThrow(yield* workspaceSeedOf(workspaceId, PRODUCTION_HOME));
+        const made = sandbox.state.made.map((each) => each.from);
+
+        const opened = yield* sizeStoreUnreadable(
+          Effect.exit(
+            driveBuildOpened(workspaceId, DRIVE_BASE_MISSING.WAIT).pipe(Effect.provide(services)),
+          ),
+        );
+
+        assert.deepEqual(
+          sandbox.state.made.map((each) => each.from),
+          made,
+        );
+        assert.ok(Exit.isFailure(opened));
+        assert.deepEqual(yield* workspaceSeedOf(workspaceId, PRODUCTION_HOME), Option.some(seed));
       }),
   );
 
