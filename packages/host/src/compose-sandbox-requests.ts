@@ -1,12 +1,15 @@
+import { zstdDecompressSync } from "node:zlib";
 import type { HostedDeviceAgentClient } from "@repo/features";
 import type { DeviceArch } from "@repo/features/device-agent-wire";
 import {
   type ClaimedSandboxRequest,
+  SANDBOX_FILE_ENCODING,
   SANDBOX_IMAGE_REPOSITORY,
   SANDBOX_OUTCOME,
   SANDBOX_REQUEST_BOUNDS,
   SANDBOX_REQUEST_KIND,
   SANDBOX_VM_STATE,
+  type SandboxFile,
   type SandboxOutcome,
   type SandboxRequest,
   type SandboxStep,
@@ -25,6 +28,7 @@ import {
   Option,
   Result,
   Schema,
+  Semaphore,
   Stream,
   SubscriptionRef,
 } from "effect";
@@ -57,9 +61,16 @@ const REREAD = Duration.seconds(2);
 const FOLLOW = {
   WAIT_SECONDS: 30,
   RETRY: Duration.seconds(1),
+  UNREAD_LIMIT: 60,
 } as const;
 
+const decodeOwnerIds = Schema.decodeUnknownOption(
+  Schema.Tuple([Schema.NumberFromString, Schema.NumberFromString]),
+);
+
 const MS_PER_SECOND = 1000;
+
+const BATCH_ENVELOPE_BYTES = 64 * 1024;
 
 const OWNER_IDS = ["set -eu", 'id -u "$1"', 'id -g "$1"'].join("\n");
 
@@ -84,6 +95,11 @@ const REASON = {
   NO_COMMAND: "no command by this id runs in this VM",
   ENDED: "the command ended without an exit code",
   OWNER_UNREAD: "the owner's uid and gid did not read",
+  UNFOLLOWED: "the command's output stopped reading",
+  VM_LEFT: "the VM stopped or was deleted",
+  UNDECODED: "a file's contents did not decompress",
+  STDIN_UNAPPLIED: "smolvm did not apply the write",
+  ANSWER_TOO_LARGE: "the batch's answers ran past the answer's size limit",
 } as const;
 
 const decodeRequest = Schema.decodeUnknownOption(sandboxRequestSchema);
@@ -153,8 +169,16 @@ const STEP_KINDS: ReadonlySet<string> = new Set([...VM_KIND_LIST, ...COMMAND_KIN
 
 type CommandEnd = { readonly exitCode: number } | { readonly reason: string };
 
+interface CommandStdin {
+  readonly one: Semaphore.Semaphore;
+  readonly written: Set<string>;
+  applied: number | undefined;
+}
+
 interface FollowedCommand {
   readonly ended: Deferred.Deferred<CommandEnd>;
+  readonly read: Deferred.Deferred<void>;
+  readonly stdin: CommandStdin;
   gone: boolean;
   stderr: Buffer;
   fiber: Fiber.Fiber<void> | undefined;
@@ -206,19 +230,25 @@ const endOf = (session: SmolvmExecSession): CommandEnd => {
 const commandFollowing = (socket: string, followers: FiberSet.FiberSet) => {
   const commands = new Map<string, Map<string, FollowedCommand>>();
 
+  const endedWith = (command: FollowedCommand, end: CommandEnd) =>
+    Effect.andThen(Deferred.succeed(command.ended, end), Deferred.succeed(command.read, undefined));
+
   const follow = (name: string, commandId: string, command: FollowedCommand) => {
-    const readFrom = (after: number): Effect.Effect<void> =>
+    const readFrom = (after: number, unread: number): Effect.Effect<void> =>
       smolvmExecSessionRead(socket, name, commandId, {
         after,
         waitSeconds: FOLLOW.WAIT_SECONDS,
       }).pipe(
         Effect.matchEffect({
-          onFailure: () => Effect.andThen(Effect.sleep(FOLLOW.RETRY), readFrom(after)),
+          onFailure: () =>
+            unread >= FOLLOW.UNREAD_LIMIT
+              ? endedWith(command, { reason: REASON.UNFOLLOWED })
+              : Effect.andThen(Effect.sleep(FOLLOW.RETRY), readFrom(after, unread + 1)),
           onSuccess: (session) => {
             if (session === undefined) {
               command.gone = true;
 
-              return Deferred.succeed(command.ended, { reason: REASON.NO_COMMAND });
+              return endedWith(command, { reason: REASON.NO_COMMAND });
             }
 
             for (const chunk of session.output) {
@@ -227,13 +257,16 @@ const commandFollowing = (socket: string, followers: FiberSet.FiberSet) => {
             }
 
             return session.done
-              ? Deferred.succeed(command.ended, endOf(session))
-              : readFrom(session.next);
+              ? endedWith(command, endOf(session))
+              : Effect.andThen(
+                  Deferred.succeed(command.read, undefined),
+                  readFrom(session.next, 0),
+                );
           },
         }),
       );
 
-    return Effect.asVoid(readFrom(0));
+    return Effect.asVoid(readFrom(0, 0));
   };
 
   const followed = (name: string, commandId: string) =>
@@ -246,6 +279,8 @@ const commandFollowing = (socket: string, followers: FiberSet.FiberSet) => {
 
       const command: FollowedCommand = {
         ended: Deferred.makeUnsafe<CommandEnd>(),
+        read: Deferred.makeUnsafe<void>(),
+        stdin: { one: Semaphore.makeUnsafe(1), written: new Set(), applied: undefined },
         gone: false,
         stderr: Buffer.alloc(0),
         fiber: undefined,
@@ -259,14 +294,19 @@ const commandFollowing = (socket: string, followers: FiberSet.FiberSet) => {
 
   const forgotten = (name: string) =>
     Effect.suspend(() => {
-      const inVm = commands.get(name);
+      const inVm = [...(commands.get(name)?.values() ?? [])];
       commands.delete(name);
 
-      const fibers = [...(inVm?.values() ?? [])].flatMap((command) =>
+      const fibers = inVm.flatMap((command) =>
         command.fiber === undefined ? [] : [command.fiber],
       );
 
-      return Fiber.interruptAll(fibers);
+      return Effect.andThen(
+        Fiber.interruptAll(fibers),
+        Effect.forEach(inVm, (command) => endedWith(command, { reason: REASON.VM_LEFT }), {
+          discard: true,
+        }),
+      );
     });
 
   return { followed, forgotten } satisfies CommandFollowing;
@@ -277,12 +317,47 @@ const commandAnswers = (socket: string, following: CommandFollowing) => {
     Effect.flatMap(
       smolvmExec(socket, name, { command: ["sh", "-c", OWNER_IDS, "sh", owner], user: ROOT }),
       (exec) => {
-        const [uid, gid] = exec.stdout.trim().split("\n").map(Number);
+        const ids = Option.getOrUndefined(decodeOwnerIds(exec.stdout.trim().split("\n")));
 
-        return exec.exitCode === 0 && Number.isInteger(uid) && Number.isInteger(gid)
-          ? Effect.succeed({ uid: uid ?? 0, gid: gid ?? 0 })
+        return exec.exitCode === 0 && ids !== undefined
+          ? Effect.succeed({ uid: ids[0], gid: ids[1] })
           : Effect.fail(new VmStepFailed({ reason: REASON.OWNER_UNREAD }));
       },
+    );
+
+  const contentsOf = (file: SandboxFile) =>
+    file.encoding === SANDBOX_FILE_ENCODING.ZSTD
+      ? Effect.try({
+          try: () =>
+            zstdDecompressSync(file.contents, {
+              maxOutputLength: SANDBOX_REQUEST_BOUNDS.MAX_FILE_DECODED_BYTES,
+            }),
+          catch: () => new VmStepFailed({ reason: REASON.UNDECODED }),
+        })
+      : Effect.succeed(file.contents);
+
+  const stdinWritten = (
+    name: string,
+    args: RequestOf<typeof SANDBOX_REQUEST_KIND.WRITE_STDIN>["args"],
+  ) =>
+    Effect.flatMap(following.followed(name, args.commandId), ({ stdin }) =>
+      Semaphore.withPermit(
+        stdin.one,
+        Effect.gen(function* () {
+          if (stdin.written.has(args.writeId)) return;
+
+          const frame = (seq: number, data: Uint8Array) =>
+            smolvmExecSessionStdin(socket, name, args.commandId, { seq, data });
+
+          const applied = stdin.applied ?? (yield* frame(0, new Uint8Array()));
+          const seq = applied + 1;
+          const now = yield* frame(seq, args.data);
+          stdin.applied = now;
+
+          if (now < seq) return yield* new VmStepFailed({ reason: REASON.STDIN_UNAPPLIED });
+          stdin.written.add(args.writeId);
+        }),
+      ),
     );
 
   const filesWritten = Effect.fnUntraced(function* (
@@ -294,7 +369,8 @@ const commandAnswers = (socket: string, following: CommandFollowing) => {
     for (const file of request.args.files) {
       const ids = owners.get(file.owner) ?? (yield* ownerIds(name, file.owner));
       owners.set(file.owner, ids);
-      yield* smolvmFileWrite(socket, name, { ...file, ...ids });
+      const contents = yield* contentsOf(file);
+      yield* smolvmFileWrite(socket, name, { ...file, ...ids, contents });
     }
   });
 
@@ -345,7 +421,7 @@ const commandAnswers = (socket: string, following: CommandFollowing) => {
 
       case SANDBOX_REQUEST_KIND.WRITE_STDIN:
         return Effect.as(
-          smolvmExecSessionStdin(socket, name, request.args.commandId, request.args),
+          stdinWritten(name, request.args),
           done({ kind: SANDBOX_REQUEST_KIND.WRITE_STDIN }),
         );
       case SANDBOX_REQUEST_KIND.COMMAND_EXIT: {
@@ -376,15 +452,19 @@ const commandAnswers = (socket: string, following: CommandFollowing) => {
       case SANDBOX_REQUEST_KIND.STDERR_TAIL: {
         const { args } = request;
 
-        return Effect.map(following.followed(name, args.commandId), (command) =>
-          done({
-            kind: SANDBOX_REQUEST_KIND.STDERR_TAIL,
-            stderr: tail(
-              command.stderr
-                .subarray(Math.max(0, command.stderr.length - args.maxBytes))
-                .toString("utf8"),
-            ),
-          }),
+        return Effect.map(
+          Effect.tap(following.followed(name, args.commandId), (command) =>
+            Deferred.await(command.read),
+          ),
+          (command) =>
+            done({
+              kind: SANDBOX_REQUEST_KIND.STDERR_TAIL,
+              stderr: tail(
+                command.stderr
+                  .subarray(Math.max(0, command.stderr.length - args.maxBytes))
+                  .toString("utf8"),
+              ),
+            }),
         );
       }
 
@@ -525,8 +605,17 @@ const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing
   const batchAnswered = Effect.fnUntraced(function* (name: string, steps: readonly SandboxStep[]) {
     const outcomes: SandboxStepOutcome[] = [];
 
+    let bytes = 0;
+
     for (const step of steps) {
-      const outcome = yield* stepAnswered(name, step);
+      const answered = yield* stepAnswered(name, step);
+      bytes += Buffer.byteLength(JSON.stringify(answered));
+
+      const outcome =
+        bytes > SANDBOX_REQUEST_BOUNDS.ANSWER_BODY_BYTES - BATCH_ENVELOPE_BYTES
+          ? failed(REASON.ANSWER_TOO_LARGE)
+          : answered;
+
       outcomes.push(outcome);
 
       if (outcome.outcome !== SANDBOX_OUTCOME.DONE) break;
@@ -620,7 +709,7 @@ export function composeSandboxRequests(
 
           if (fresh.length === 0) return yield* Effect.sleep(REREAD);
 
-          yield* Effect.forEach(fresh, claimed, { discard: true });
+          yield* Effect.forEach(fresh, claimed, { concurrency: "unbounded", discard: true });
         }),
       );
     };

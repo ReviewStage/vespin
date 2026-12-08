@@ -9,6 +9,12 @@ export const SANDBOX_REQUEST_BOUNDS = {
   MAX_OUTPUT_CHARS: 350_000,
   ANSWER_BODY_BYTES: 4_400_000,
   MAX_FILES_BYTES: 3 * 1024 * 1024,
+  MAX_FILE_DECODED_BYTES: 64 * 1024 * 1024,
+  MAX_BATCH_STEPS: 32,
+} as const;
+
+export const SANDBOX_FILE_ENCODING = {
+  ZSTD: "zstd",
 } as const;
 
 export const SANDBOX_IMAGE_REPOSITORY = "ghcr.io/reviewstage/agent-image";
@@ -116,9 +122,17 @@ const credentialBindingSchema = EffectSchema.Struct({
 const sandboxFileSchema = EffectSchema.Struct({
   path: vmPath,
   contents: EffectSchema.Uint8ArrayFromBase64,
+  encoding: EffectSchema.optionalKey(EffectSchema.Literals(Object.values(SANDBOX_FILE_ENCODING))),
   mode: EffectSchema.Int,
   owner: userNameSchema,
 });
+
+export type SandboxFile = typeof sandboxFileSchema.Type;
+
+const filesBytes = (files: ReadonlyArray<{ readonly contents: Uint8Array }>) =>
+  files.reduce((total, file) => total + file.contents.length, 0);
+
+const FILES_OVER_LIMIT = "files over the claim's size limit";
 
 const heldVmSchema = EffectSchema.Struct({
   name: sandboxNameSchema,
@@ -162,7 +176,7 @@ const sandboxStepSchema = EffectSchema.Union([
   }),
   request(SANDBOX_REQUEST_KIND.WRITE_STDIN, {
     ...commandIdField,
-    seq: positiveInt,
+    writeId: wireUuidSchema,
     data: EffectSchema.Uint8ArrayFromBase64,
   }),
   request(SANDBOX_REQUEST_KIND.COMMAND_EXIT, {
@@ -176,8 +190,7 @@ const sandboxStepSchema = EffectSchema.Union([
       EffectSchema.isMinLength(1),
       EffectSchema.makeFilter(
         (files: ReadonlyArray<{ readonly contents: Uint8Array }>) =>
-          files.reduce((total, file) => total + file.contents.length, 0) <=
-            SANDBOX_REQUEST_BOUNDS.MAX_FILES_BYTES || "files over the claim's size limit",
+          filesBytes(files) <= SANDBOX_REQUEST_BOUNDS.MAX_FILES_BYTES || FILES_OVER_LIMIT,
       ),
     ),
   }),
@@ -193,7 +206,18 @@ export type SandboxStep = typeof sandboxStepSchema.Type;
 export const sandboxRequestSchema = EffectSchema.Union([
   ...sandboxStepSchema.members,
   request(SANDBOX_REQUEST_KIND.BATCH, {
-    steps: EffectSchema.Array(sandboxStepSchema).check(EffectSchema.isMinLength(1)),
+    steps: EffectSchema.Array(sandboxStepSchema).check(
+      EffectSchema.isMinLength(1),
+      EffectSchema.isMaxLength(SANDBOX_REQUEST_BOUNDS.MAX_BATCH_STEPS),
+      EffectSchema.makeFilter(
+        (steps: readonly SandboxStep[]) =>
+          filesBytes(
+            steps.flatMap((step) =>
+              step.kind === SANDBOX_REQUEST_KIND.WRITE_FILES ? step.args.files : [],
+            ),
+          ) <= SANDBOX_REQUEST_BOUNDS.MAX_FILES_BYTES || FILES_OVER_LIMIT,
+      ),
+    ),
   }),
 ]);
 

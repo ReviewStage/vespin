@@ -84,6 +84,10 @@ const decodeMachine = Schema.decodeUnknownEffect(Schema.fromJsonString(SmolvmMac
 const decodeMachines = Schema.decodeUnknownEffect(Schema.fromJsonString(SmolvmMachinesSchema));
 const decodeExec = Schema.decodeUnknownEffect(Schema.fromJsonString(SmolvmExecSchema));
 
+const decodeStdinApplied = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Struct({ stdinApplied: Schema.Int })),
+);
+
 const decodeExecSession = Schema.decodeUnknownEffect(
   Schema.fromJsonString(SmolvmExecSessionSchema),
 );
@@ -337,12 +341,13 @@ export const smolvmExecSessionStdin = (
   name: string,
   execId: string,
   frame: { readonly seq: number; readonly data: Uint8Array },
-): Effect.Effect<void, SmolvmFailure> =>
-  Effect.asVoid(
-    okBody(socket, HTTP_METHOD.POST, execPath(name, execId, "stdin"), {
-      seq: frame.seq,
-      data: Buffer.from(frame.data).toString("base64"),
-    }),
+): Effect.Effect<number, SmolvmFailure> =>
+  okBody(socket, HTTP_METHOD.POST, execPath(name, execId, "stdin"), {
+    seq: frame.seq,
+    data: Buffer.from(frame.data).toString("base64"),
+  }).pipe(
+    Effect.flatMap(read(decodeStdinApplied)),
+    Effect.map((applied) => applied.stdinApplied),
   );
 
 export const smolvmExecSessionKill = (
