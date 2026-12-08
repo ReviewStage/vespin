@@ -28,6 +28,7 @@ import {
 } from "@repo/sandbox";
 import { Context, Duration, Effect, Layer, Option, Result, Schema } from "effect";
 import { HostedEnvironment } from "../../environment.js";
+import { afterResponse } from "../../http/after-response.js";
 import {
   agentSandboxName,
   agentSandboxOf,
@@ -236,14 +237,35 @@ export const rerunKeptActions = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (gone.length > 0) yield* api.run(running, forgetKeptRunActions(gone));
 
   if (saved.length === 0) return;
+  const listed = terminalsOf(yield* api.run(running, listTerminals())) ?? [];
+  const due = saved.filter((action) => !listed.some((shell) => shell.runAction === action.id));
+
+  if (due.length === 0) return;
   const environment = yield* workspaceEnvironmentOf(agent, AGENT_MACHINE.VERCEL);
 
-  for (const action of saved) {
-    const run = { actionId: action.id, label: action.label, command: action.command, environment };
-    const ran = yield* startedRunAction(api, running, action.id, run);
+  yield* Effect.forEach(
+    due,
+    (action) => {
+      const run = {
+        actionId: action.id,
+        label: action.label,
+        command: action.command,
+        environment,
+      };
 
-    if (Result.isSuccess(ran)) yield* recordedTerminalOpened(running.name, ran.success.id);
-  }
+      return startedRunAction(api, running, action.id, run).pipe(
+        Effect.flatMap((ran) =>
+          Result.isSuccess(ran)
+            ? recordedTerminalOpened(running.name, ran.success.id)
+            : Effect.void,
+        ),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("a kept run action was not run again on wake", cause),
+        ),
+      );
+    },
+    { concurrency: "unbounded", discard: true },
+  );
 });
 
 const sandboxAgentOf = (sandbox: ListedSandbox) =>
@@ -312,7 +334,10 @@ function agentSandboxOver(
       const woken = stateOf(opened.sandbox);
 
       if (woken === SANDBOX_STATE.RUNNING) {
-        yield* Effect.provideContext(rerunOnWake(api, opened.sandbox), context);
+        yield* afterResponse(
+          "An agent's kept run actions on wake",
+          Effect.provideContext(rerunOnWake(api, opened.sandbox), context),
+        );
       }
 
       return woken;

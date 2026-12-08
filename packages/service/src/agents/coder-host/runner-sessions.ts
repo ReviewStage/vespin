@@ -1575,6 +1575,14 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         );
 
         const running = place.place;
+
+        if (kind === AGENT_MACHINE.VERCEL && !wasUp && !place.created) {
+          yield* afterResponse(
+            "An agent's kept run actions on wake",
+            Effect.flatMap(Sandbox, (api) => rerunKeptActions(api, running, agent)),
+          );
+        }
+
         yield* Effect.flatMap(made, (ready) =>
           launch(
             agent,
@@ -1598,13 +1606,6 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
             resumedPath(place.created, wasUp),
           ),
         ).pipe(Effect.tapError(() => discardedWhereAgentGone(agent, sessionId)));
-
-        if (kind === AGENT_MACHINE.VERCEL && !wasUp && !place.created) {
-          yield* afterResponse(
-            "An agent's kept run actions on wake",
-            Effect.flatMap(Sandbox, (api) => rerunKeptActions(api, running, agent)),
-          );
-        }
 
         return place;
       });

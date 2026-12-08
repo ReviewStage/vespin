@@ -32,12 +32,13 @@ const RUN_ACTION_SCRIPT = [
   'exit "$status"',
 ].join("\n");
 
-const RUN_ACTION_PROCESS = ["sh", "-c", RUN_ACTION_SCRIPT, "run-action"] as const;
+export const RUN_ACTION_PROCESS_NAME = "vespin-run-action";
 
-const FORGET_KEPT_ACTION = [
-  `action=$(tmux show-options -qv -t "$1" ${TMUX.RUN_ACTION_OPTION} 2>/dev/null)`,
-  `if [ -n "$action" ]; then rm -f "${KEPT_RUN_ACTIONS}/$action"; fi`,
-].join("\n");
+const RUN_ACTION_PROCESS = ["sh", "-c", RUN_ACTION_SCRIPT, RUN_ACTION_PROCESS_NAME] as const;
+
+const READ_KEPT_ACTION = `action=$(tmux show-options -qv -t "$1" ${TMUX.RUN_ACTION_OPTION} 2>/dev/null)`;
+
+const FORGET_KEPT_ACTION = `if [ -n "$action" ]; then rm -f "${KEPT_RUN_ACTIONS}/$action"; fi`;
 
 export const RUN_ACTION_SIGNAL = { TERM: "TERM", KILL: "KILL", PROBE: "0" } as const;
 
@@ -176,10 +177,10 @@ export const RUN_ACTION_EXIT = {
 export function signalRunAction(terminalId: string, signal: RunActionSignal): CommandAsk {
   return script(
     [
-      ...(signal === RUN_ACTION_SIGNAL.PROBE ? [] : [FORGET_KEPT_ACTION]),
       `group=$(tmux display-message -p -t "$1" '#{pane_pid}' 2>/dev/null) || exit ${RUN_ACTION_EXIT.NO_SESSION}`,
       `[ -n "$group" ] || exit ${RUN_ACTION_EXIT.NO_SESSION}`,
       `kill -"$2" "-$group" 2>/dev/null`,
+      ...(signal === RUN_ACTION_SIGNAL.PROBE ? [] : [READ_KEPT_ACTION, FORGET_KEPT_ACTION]),
       `kill -0 "-$group" 2>/dev/null || exit ${RUN_ACTION_EXIT.ENDED}`,
     ].join("\n"),
     [optionTargetOf(terminalId), signal],
@@ -216,7 +217,13 @@ export function renameTerminal(terminalId: string, title: string): CommandAsk {
 
 export function killTerminal(terminalId: string): CommandAsk {
   return script(
-    [FORGET_KEPT_ACTION, `exec tmux -L ${TMUX.SOCKET} kill-session -t "$2"`].join("\n"),
+    [
+      READ_KEPT_ACTION,
+      'tmux kill-session -t "$2"',
+      "status=$?",
+      FORGET_KEPT_ACTION,
+      'exit "$status"',
+    ].join("\n"),
     [optionTargetOf(terminalId), targetOf(terminalId)],
   );
 }
