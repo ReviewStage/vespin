@@ -553,7 +553,6 @@ describe("composeSandboxRequests", () => {
         memoryMib: 8192,
         user: "agent",
         homeFolders: [],
-        credentialBindings: [],
         tags: {},
         source: "source-acme",
         branchable: false,

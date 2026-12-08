@@ -119,7 +119,7 @@ const credentialTargetFields = {
 
 const credentialTargetSchema = EffectSchema.Struct(credentialTargetFields);
 
-export const sandboxCredentialBindingSchema = EffectSchema.Struct({
+const sandboxCredentialBindingSchema = EffectSchema.Struct({
   ...credentialTargetFields,
   placeholder: EffectSchema.optionalKey(EffectSchema.String.check(EffectSchema.isMinLength(1))),
   value: EffectSchema.String,
@@ -158,7 +158,7 @@ const sandboxStepSchema = EffectSchema.Union([
     memoryMib: positiveInt,
     user: userNameSchema,
     homeFolders: EffectSchema.Array(vmPath),
-    credentialBindings: EffectSchema.Array(credentialTargetSchema),
+    credentialBindings: EffectSchema.optionalKey(EffectSchema.Array(credentialTargetSchema)),
     tags: environmentSchema,
     source: EffectSchema.optionalKey(sandboxNameSchema),
     branchable: EffectSchema.Boolean,

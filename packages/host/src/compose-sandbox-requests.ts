@@ -574,7 +574,7 @@ const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing
           cpus: args.vcpus,
           memoryMb: args.memoryMib,
           network: true,
-          credentials: args.credentialBindings.map(smolvmBinding),
+          credentials: (args.credentialBindings ?? []).map(smolvmBinding),
         }).pipe(
           Effect.andThen(
             smolvmStart(socket, name).pipe(
