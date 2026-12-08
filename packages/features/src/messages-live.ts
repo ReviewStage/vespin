@@ -115,7 +115,12 @@ export const MESSAGES_READ = liveRead({
   mode: LIVE_MODE.DELTA,
   parts: {
     messages: liveRows({ row: messageRowSchema, key: "id", order: [["seq", ORDER.DESC]] }),
-    asks: liveRows({ row: messageRowSchema, key: "id", order: [["seq", ORDER.DESC]] }),
+    asks: liveRows({
+      row: messageRowSchema,
+      key: "id",
+      order: [["seq", ORDER.DESC]],
+      optional: true,
+    }),
     files: SCOPE_INBOX_PARTS.files,
   },
   refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),

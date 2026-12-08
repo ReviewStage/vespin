@@ -37,10 +37,24 @@ import {
   type ThreadKeyKind,
 } from "@repo/features/messages-live";
 import { isUuid } from "@repo/wire";
-import { and, desc, eq, exists, inArray, isNull, lt, not, or, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  exists,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  not,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
-import { itemVisibleTo, readInboxItemHome } from "../../inbox/inbox-store.js";
+import { itemVisibleTo, itemWindowMessages, readInboxItemHome } from "../../inbox/inbox-store.js";
 import type { SyncMoved } from "../../sync/live-query.js";
 import { answerSpanAnnotated } from "../answer-span.js";
 import { bindLiveRead, columnAs, liveRowsStatement } from "../live-read-binding.js";
@@ -191,6 +205,15 @@ function nameOf(userId: SQL | typeof inboxMessage.userId): SQL<string | null> {
   return sql<string | null>`(select ${user.name} from ${user} where ${user.id} = ${userId})`;
 }
 
+const latestAsk = alias(inboxMessage, "latest_ask");
+
+const LATEST_ASK = queryBuilder
+  .select({ id: latestAsk.id })
+  .from(latestAsk)
+  .where(and(eq(latestAsk.itemId, inboxItem.id), isNotNull(latestAsk.ask)))
+  .orderBy(desc(latestAsk.seq))
+  .limit(1);
+
 const ASKED_ITEM = sql<AskedItemEncoded | null>`(
   select jsonb_build_object(
     'id', ${inboxItem.id},
@@ -207,10 +230,12 @@ const ASKED_ITEM = sql<AskedItemEncoded | null>`(
     'updatedAt', floor(extract(epoch from ${inboxItem.updatedAt}) * 1000)::float8
   )
   from ${inboxItem}
-  where ${inboxItem.id} = ${inboxMessage.itemId} and ${inboxMessage.ask} is not null
+  where ${inboxItem.id} = ${inboxMessage.itemId} and ${inArray(inboxMessage.id, LATEST_ASK)}
 )`;
 
-function messagesStatement(userId: string, where: SQL) {
+const NO_ITEM = sql<AskedItemEncoded | null>`null`;
+
+function messagesStatement(userId: string, where: SQL, item = NO_ITEM) {
   const { columns, instants } = managerChatMessageColumns(userId);
 
   return liveRowsStatement(
@@ -253,7 +278,7 @@ function messagesStatement(userId: string, where: SQL) {
         pinnedById: columns.pinnedById,
         thread: THREAD,
         slackMirrored: SLACK_MIRRORED,
-        item: ASKED_ITEM,
+        item,
       },
       instants: {
         createdAt: inboxMessage.createdAt,
@@ -299,30 +324,26 @@ function filesStatement(where: SQL, moved?: SQL) {
 function askedOf(key: ThreadKey, chosen: SQL): SQL {
   if (key.kind !== THREAD_KEY.CHAT) return sql`false`;
 
-  const chatIds = queryBuilder
-    .select({ chatId: inboxMessage.chatId })
+  const raised = queryBuilder
+    .select({ one: sql`1` })
     .from(inboxMessage)
-    .where(and(chosen, sql`${inboxMessage.chatId} is not null`));
+    .where(and(chosen, sql`${inboxMessage.chatId} = ${inboxItem.key}`));
 
   const items = queryBuilder
     .select({ id: inboxItem.id })
     .from(inboxItem)
-    .where(
-      and(
-        eq(inboxItem.agentId, key.id),
-        itemVisibleTo(key.userId),
-        sql`${inboxItem.key} = any(array(${chatIds}))`,
-      ),
-    );
+    .where(and(eq(inboxItem.agentId, key.id), itemVisibleTo(key.userId), exists(raised)));
 
-  return inArray(inboxMessage.itemId, items);
+  return and(inArray(inboxMessage.itemId, items), itemWindowMessages()) ?? sql`false`;
 }
 
 function partsOf(key: ThreadKey, where: SQL) {
+  const asked = askedOf(key, where);
+
   return {
     messages: messagesStatement(key.userId, where),
-    asks: messagesStatement(key.userId, askedOf(key, where)),
-    files: filesStatement(where),
+    asks: messagesStatement(key.userId, asked, ASKED_ITEM),
+    files: filesStatement(or(where, asked) ?? where),
   };
 }
 
@@ -462,6 +483,13 @@ function movedIdsOf(where: SQL) {
   return queryBuilder.select({ id: inboxMessage.id }).from(inboxMessage).where(where);
 }
 
+function closedByRenamedOf(renamed: readonly string[]) {
+  return queryBuilder
+    .select({ id: inboxItem.id })
+    .from(inboxItem)
+    .where(liveKeysIn(inboxItem.closedBy, renamed));
+}
+
 function deltaOf(key: ThreadKey, moved: SyncMoved) {
   const home = homeOf(key);
   const messages = sql`(${home} and ${movedMessages(moved)})`;
@@ -472,17 +500,22 @@ function deltaOf(key: ThreadKey, moved: SyncMoved) {
   const askMoved = or(
     liveKeysIn(inboxMessage.id, moved.keys(inboxMessageSync, inboxMessage.id)),
     and(
-      liveKeysIn(inboxMessage.itemId, moved.keys(inboxItemSync, inboxItem.id)),
+      or(
+        liveKeysIn(inboxMessage.itemId, moved.keys(inboxItemSync, inboxItem.id)),
+        inArray(inboxMessage.itemId, closedByRenamedOf(moved.keys(userSync, user.id))),
+      ),
       sql`${inboxMessage.ask} is not null`,
     ),
   );
 
+  const asks = sql`(${asked} and ${askMoved ?? sql`false`})`;
+
   return {
     messages: messagesStatement(key.userId, messages),
-    asks: messagesStatement(key.userId, sql`(${asked} and ${askMoved ?? sql`false`})`),
+    asks: messagesStatement(key.userId, asks, ASKED_ITEM),
     files: filesStatement(
-      home,
-      or(files, inArray(attachment.inboxMessageId, movedIdsOf(messages))),
+      or(home, asked) ?? home,
+      or(files, inArray(attachment.inboxMessageId, movedIdsOf(or(messages, asks) ?? messages))),
     ),
   };
 }

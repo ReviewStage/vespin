@@ -285,6 +285,10 @@ function windowMessages(itemOf: SQL): SQL {
   );
 }
 
+export function itemWindowMessages(): SQL {
+  return windowMessages(qualified(inboxMessage, inboxMessage.itemId));
+}
+
 const THREAD_MESSAGES = messagesAs(
   sql`select * from ${inboxMessage} where ${inboxMessage.itemId} = ${ITEM_ID} and ${windowMessages(ITEM_ID)}`,
 );

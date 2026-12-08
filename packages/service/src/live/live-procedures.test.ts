@@ -79,7 +79,11 @@ import { turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
 import { taskBlock } from "@repo/database/schemas/task-block";
 import { taskSection } from "@repo/database/schemas/task-section";
-import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
+import {
+  CONVERSATION_RUNTIME,
+  INBOX_ATTACHMENT_KIND,
+  SLACK_THREAD_ORIGIN,
+} from "@repo/database/storage-vocabulary";
 import { inboxItemSync } from "@repo/database/sync/tables";
 import {
   acceptInvitation,
@@ -3889,8 +3893,8 @@ const askInChat = (userId: string, agentId: string) =>
     return { chatId, item: Result.getOrThrow(posted) };
   });
 
-const askRowsOf = (part: { readonly rows?: readonly unknown[] }) =>
-  messageRowsOf(part).filter((row) => row.ask !== null);
+const askRowsOf = (part: { readonly rows?: readonly unknown[] } | undefined) =>
+  messageRowsOf(part ?? {}).filter((row) => row.ask !== null);
 
 it.layer(getTestDB())("the messages read", (it) => {
   it.effect(
@@ -3908,7 +3912,7 @@ it.layer(getTestDB())("the messages read", (it) => {
           [asked?.itemId, asked?.item?.title, asked?.item?.status, asked?.item?.closedBy],
           [item.id, "App icon: sign off?", INBOX_STATUS.OPEN, null],
         );
-        const past = whole.asks.sync?.next;
+        const past = whole.asks?.sync?.next;
         assert.ok(past !== undefined);
 
         const closed = yield* closeInboxItemAsMember(dana, item.id, item.revision, randomUUID());
@@ -3919,6 +3923,78 @@ it.layer(getTestDB())("the messages read", (it) => {
         assert.deepEqual(
           [resolved?.id, resolved?.item?.status, resolved?.item?.closedBy?.userId],
           [asked?.id, INBOX_STATUS.CLOSED, dana],
+        );
+      }),
+  );
+
+  it.effect(
+    "a replaced ask hands its item's standing to the ask that replaced it, the asks bring their files, and the item's own thread carries no standing",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const { agentId } = yield* openChat(dana);
+        const { chatId, item } = yield* askInChat(dana, agentId);
+
+        const [first] = askRowsOf(
+          (yield* askMessages(dana, `kind=${THREAD_KEY.ITEM}&id=${item.id}`, "")).messages,
+        );
+
+        assert.ok(first !== undefined);
+
+        const replaced = yield* postInboxThread(
+          { userId: dana, taskId: null, agentId },
+          {
+            key: chatId,
+            title: "App icon: the round one?",
+            body: "Here's a rounder icon.",
+            ask: {
+              type: INBOX_ASK.DECIDE,
+              options: [{ label: "Approve the icon" }, { label: "Request changes" }],
+            },
+          },
+        );
+
+        assert.equal(Result.getOrThrow(replaced).id, item.id);
+
+        const db = yield* Database;
+
+        const [file] = yield* db
+          .insert(attachment)
+          .values({
+            inboxItemId: item.id,
+            inboxMessageId: first.id,
+            kind: INBOX_ATTACHMENT_KIND.MESSAGE,
+            name: "icon.png",
+            position: 0,
+            contentType: "image/png",
+            bytes: new Uint8Array([1, 2, 3]),
+            byteCount: 3,
+            createdAt: new Date(),
+          })
+          .returning({ id: attachment.id });
+
+        const chat = yield* askMessages(
+          dana,
+          `kind=${THREAD_KEY.CHAT}&id=${agentId}&root=${chatId}`,
+          "",
+        );
+
+        const standings = askRowsOf(chat.asks).map((row) => [row.id === first.id, row.item?.title]);
+        assert.deepEqual(standings.toSorted(), [
+          [false, "App icon: the round one?"],
+          [true, undefined],
+        ]);
+        assert.deepEqual(
+          Schema.decodeUnknownSync(MESSAGES_READ.rows.fields.files)(chat.files.rows ?? []).map(
+            (row) => row.attachmentId,
+          ),
+          [file?.id],
+        );
+
+        const thread = yield* askMessages(dana, `kind=${THREAD_KEY.ITEM}&id=${item.id}`, "");
+        assert.deepEqual(
+          messageRowsOf(thread.messages).filter((row) => row.item != null),
+          [],
         );
       }),
   );
@@ -3951,7 +4027,7 @@ it.layer(getTestDB())("the messages read", (it) => {
 
         const chat = yield* askMessages(dana, `kind=${THREAD_KEY.CHAT}&id=${danas.agentId}`, "");
         assert.deepEqual(chatIdsOf(chat.messages), [chatId]);
-        assert.deepEqual(chat.asks.rows ?? [], []);
+        assert.deepEqual(chat.asks?.rows ?? [], []);
       }),
   );
 
