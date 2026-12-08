@@ -536,7 +536,7 @@ export const TASKS_FOLLOWS = liveFollows({
     },
   }),
   TASKS_SETTLED_FOLLOW: liveFollow({
-    slice: LIVE_READ.SETTLED_RUN,
+    slice: LIVE_READ.TASK_PAGE,
     hold: HOLD.WINDOW,
     key: tasksSettledFollowParamsSchema,
     refusal: "Could not follow that workspace's finished tasks on this system.",

@@ -2354,7 +2354,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       return restarting(attempt);
     });
 
-  const settledRuns = yield* heldSlice<typeof LIVE_READ.SETTLED_RUN, string>({
+  const settledRuns = yield* heldSlice<typeof LIVE_READ.TASK_PAGE, string>({
     kept: NOT_STORED,
     empty: NO_KEYS_HELD,
     path: (workspaceId) => [workspaceId],

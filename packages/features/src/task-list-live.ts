@@ -298,7 +298,7 @@ export interface SettledPageCursor {
 }
 
 export const TASK_PAGE_READ = liveRead({
-  name: "taskPage",
+  name: LIVE_READ.TASK_PAGE,
   path: HOSTED_SERVICE_PATH.LIVE_TASK_PAGE,
   params: {
     workspaceId: LIVE_PARAM.TEXT,
