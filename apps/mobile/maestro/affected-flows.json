@@ -159,7 +159,7 @@
   "areas": [
     {
       "paths": ["apps/mobile/src/screens/page-screens.tsx", "packages/host/src/fixture-stage.ts"],
-      "flows": ["agent", "page-comment"]
+      "flows": ["agent", "page-comment", "manager-page"]
     },
     {
       "paths": ["apps/mobile/src/split-columns.tsx", "apps/mobile/src/thread-panel.tsx"],
