@@ -15,13 +15,19 @@ import type {
 } from "@repo/features/agent-view";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { FAILURE_FACT } from "@repo/features/failure-facts";
-import { INBOX_MESSAGE_AUTHOR, INBOX_REPLY } from "@repo/features/inbox-wire";
+import {
+  INBOX_MESSAGE_AUTHOR,
+  INBOX_REPLY,
+  INBOX_STATUS,
+  type InboxStatus,
+} from "@repo/features/inbox-wire";
 import { LIVE_POLL_URL, type SealedLiveQueryWire } from "@repo/features/live-wire";
 import { MESSAGES_READ, type MessageRow, THREAD_KEY } from "@repo/features/messages-live";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import {
   type CollectionsStore,
   declaredWrite,
+  type EntityPool,
   entityPool,
   type RowCollection,
   rowOf,
@@ -98,6 +104,8 @@ interface Said {
   readonly past?: string;
   readonly gone?: readonly string[];
   readonly asksUnanswered?: true;
+  readonly asks?: readonly MessageRow[];
+  readonly files?: readonly unknown[];
 }
 
 function answerOf(said: Said): MessagesAnswer {
@@ -112,13 +120,14 @@ function answerOf(said: Said): MessagesAnswer {
   });
 
   const messages = query(encodeMessages(said.rows));
+  const files = query(said.files ?? []);
 
   return {
     url: LIVE_POLL_URL,
     queries:
       said.asksUnanswered === true
-        ? { messages, files: query([]) }
-        : { messages, asks: query([]), files: query([]) },
+        ? { messages, files }
+        : { messages, asks: query(encodeMessages(said.asks ?? [])), files },
   };
 }
 
@@ -650,6 +659,112 @@ it.effect(
       );
       yield* follow.close;
     }),
+);
+
+const ICON = "00000000-0000-4000-8000-000000000001";
+
+const ITEM_ONE: ThreadKey = { kind: THREAD_KEY.ITEM, itemId: "item-1" };
+
+function askOf(id: string, seq: number, status: InboxStatus = INBOX_STATUS.OPEN): MessageRow {
+  return message(id, seq, {
+    itemId: "item-1",
+    agentId: null,
+    chatId: null,
+    item: {
+      id: "item-1",
+      key: "chat-m-20",
+      title: "App icon: sign off?",
+      revision: 1,
+      status,
+      closedReason: null,
+      closedBy: null,
+      settledAt: null,
+      updatedAt: seq,
+    },
+  });
+}
+
+const standingsOf = (follow: { readonly pool: EntityPool }) =>
+  Effect.flatMap(follow.pool.collection(MESSAGE), (collection) =>
+    Effect.map(rowsOf(collection, ITEM_ONE), (rows) =>
+      rows
+        .map((row) => [
+          row.id,
+          row.item?.status ?? null,
+          row.files.map((file) => file.attachmentId),
+        ])
+        .toSorted(),
+    ),
+  );
+
+it.effect(
+  "a chat's asks land as their item's rows with their files and standing, which the item's own thread keeps, and a whole answer drops an ask it no longer carries",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const chat = yield* scripted(file, TOP);
+
+      const icon = {
+        attachmentId: ICON,
+        name: "icon.png",
+        mediaType: "image/png",
+        messageId: "ask-1",
+        position: 0,
+      };
+
+      yield* chat.answered({
+        rows: [message("m-20", 20)],
+        asks: [askOf("ask-1", 30), askOf("ask-2", 31)],
+        files: [icon],
+        next: "20",
+      });
+      yield* chat.sealed;
+      assert.deepEqual(yield* standingsOf(chat), [
+        ["ask-1", INBOX_STATUS.OPEN, [ICON]],
+        ["ask-2", INBOX_STATUS.OPEN, []],
+      ]);
+      yield* chat.close;
+
+      const thread = yield* scripted(file, ITEM_ONE);
+      yield* thread.answered({
+        rows: [{ ...askOf("ask-1", 30), item: null }],
+        next: "21",
+        files: [icon],
+      });
+      yield* thread.sealed;
+      assert.deepEqual((yield* standingsOf(thread))[0], ["ask-1", INBOX_STATUS.OPEN, [ICON]]);
+      yield* thread.close;
+
+      const reopened = yield* scripted(file, TOP);
+      yield* reopened.answered({
+        rows: [message("m-20", 20)],
+        asks: [askOf("ask-2", 31)],
+        next: "40",
+      });
+      yield* reopened.sealed;
+      assert.deepEqual(yield* standingsOf(reopened), [["ask-2", INBOX_STATUS.OPEN, []]]);
+      yield* reopened.close;
+    }),
+);
+
+it.effect("an earlier page never lays an older copy of an ask over a newer one", () =>
+  Effect.gen(function* () {
+    const follow = yield* scripted(join(yield* folder, "pool.sqlite"), TOP);
+    yield* follow.answered({ rows: [message("m-20", 20)], asks: [askOf("ask-1", 30)], next: "20" });
+    yield* follow.answered({
+      rows: [],
+      asks: [askOf("ask-1", 30, INBOX_STATUS.CLOSED)],
+      past: "20",
+      next: "21",
+    });
+    yield* follow.sealed;
+
+    const paging = yield* Effect.forkChild(follow.messages.older(POOL_INDEX.CHAT, AGENT));
+    yield* follow.paged({ rows: [message("m-19", 19)], asks: [askOf("ask-1", 30)], next: "20" });
+    yield* Fiber.join(paging);
+    assert.deepEqual(yield* standingsOf(follow), [["ask-1", INBOX_STATUS.CLOSED, []]]);
+    yield* follow.close;
+  }),
 );
 
 it.effect(
