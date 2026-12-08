@@ -9,6 +9,7 @@ import {
   SANDBOX_STATUS,
   Sandbox,
   type SandboxRunning,
+  scrubbedOutput,
   UP_STATUSES,
 } from "@repo/sandbox";
 import { Duration, Effect, Option } from "effect";
@@ -103,7 +104,7 @@ function runningOf(sandbox: ListedSandbox): SandboxRunning | undefined {
 }
 
 function stderrTail(stderr: string): string {
-  const line = redactCredentials(stderr)
+  const line = redactCredentials(scrubbedOutput(stderr))
     .trim()
     .replace(/\s*\n\s*/gu, " / ");
 

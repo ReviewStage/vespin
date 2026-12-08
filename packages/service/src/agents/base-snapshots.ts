@@ -17,8 +17,10 @@ import {
   Sandbox,
   type SandboxRunning,
   SandboxUnavailable,
+  scrubbedOutput,
   touchedWhileOpen,
 } from "@repo/sandbox";
+import { cutText } from "@repo/wire";
 import { send } from "@vercel/queue";
 import {
   Cause,
@@ -50,7 +52,6 @@ import {
   PROVISION_FILE,
   type Provision,
 } from "./coder-host/agent-image.js";
-import { scrubbedOutput } from "./scrubbed-output.js";
 
 type BaseSnapshotBuildServices = DatabaseServices | Sandbox | AgentImage;
 
@@ -65,6 +66,8 @@ const PROVISION_FILE_MODE = 0o644;
 const OUTPUT_TAIL = 4000;
 
 const STDERR_LINES = 20;
+
+const FAILED_LINE_CHARS = 500;
 
 const OUTPUT_LINE_BREAK = /\r\n|\r|\n/u;
 
@@ -142,7 +145,7 @@ export const builderDeleted = (name: string): Effect.Effect<void, never, Sandbox
   );
 
 function outputLines(output: string): readonly string[] {
-  return output
+  return scrubbedOutput(output)
     .split(OUTPUT_LINE_BREAK)
     .map((line) => line.trimEnd())
     .filter((line) => line !== "" && !PROGRESS_LINE.test(line));
@@ -189,7 +192,7 @@ const unprovisionedSaid = (failure: BaseSnapshotUnprovisioned) => {
     failure.stderrLines.find((each) => FAILED_COMMAND_LINE.test(each)) ??
     failure.stderrLines.at(-1);
 
-  return line === undefined ? said : `${said}: ${scrubbedOutput(line)}`;
+  return line === undefined ? said : `${said}: ${cutText(line, FAILED_LINE_CHARS)}`;
 };
 
 const buildFailure = (failure: { readonly _tag: string }) => {

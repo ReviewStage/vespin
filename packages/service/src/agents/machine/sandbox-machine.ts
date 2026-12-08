@@ -36,6 +36,7 @@ import {
   type SandboxRunning,
   type SandboxService,
   SandboxUnavailable,
+  scrubbedOutput,
   UP_STATUSES,
 } from "@repo/sandbox";
 import {
@@ -566,7 +567,7 @@ const homeFilesWritten = (api: SandboxService, place: MachinePlace, files: reado
 
       if (ran.exitCode === 0) return;
       yield* Effect.logWarning(
-        `The agent's home files were not written: exit ${ran.exitCode}, stderr: ${ran.stderr.slice(-HOME_COPY_STDERR_CHARS)}`,
+        `The agent's home files were not written: exit ${ran.exitCode}, stderr: ${scrubbedOutput(ran.stderr).slice(-HOME_COPY_STDERR_CHARS)}`,
       );
 
       return yield* new SandboxUnavailable({ detail: HOME_NOT_WRITTEN });
