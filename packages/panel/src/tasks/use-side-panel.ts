@@ -1921,8 +1921,9 @@ export function useSidePanel(
   const elsewhere = carrying || passing !== undefined;
 
   useEffect(() => {
-    if (keptOn !== undefined && !elsewhere) update((held) => withPanelKept(held, keptOn));
-  }, [keptOn, elsewhere, state.open, state.width, update]);
+    if (keptOn === undefined || elsewhere || withPanelKept(state, keptOn) === state) return;
+    update((held) => withPanelKept(held, keptOn));
+  }, [keptOn, elsewhere, state, update]);
   const [standing, setStanding] = useState(stop);
 
   if (standing !== stop) {
