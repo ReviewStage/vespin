@@ -93,5 +93,11 @@ env:
     file: subflows/dismiss.yaml
     env:
       POINT: "94%, 75%"
+- runFlow:
+    when:
+      visible: "Pick a date and time…"
+    file: subflows/dismiss.yaml
+    env:
+      POINT: "3%, 75%"
 - assertNotVisible: "Pick a date and time…"
 - assertVisible: "invite-test-plan.pdf, PDF.*"
