@@ -144,9 +144,9 @@ const CASES: readonly KindCase[] = [
   {
     request: {
       kind: SANDBOX_REQUEST_KIND.WRITE_STDIN,
-      args: { commandId: COMMAND_ID, data: new TextEncoder().encode("hi") },
+      args: { commandId: COMMAND_ID, seq: 1, data: new TextEncoder().encode("hi") },
     },
-    wireArgs: { commandId: COMMAND_ID, data: "aGk=" },
+    wireArgs: { commandId: COMMAND_ID, seq: 1, data: "aGk=" },
     answer: { kind: SANDBOX_REQUEST_KIND.WRITE_STDIN },
   },
   {
