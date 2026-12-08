@@ -1064,6 +1064,32 @@ it.effect(
 );
 
 it.effect(
+  "a write confirmed on a held key before its part is restored lands, in the read and on disk",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "account.sqlite");
+      yield* seededHeld(file);
+
+      const seen = yield* launch(file, (pool) =>
+        Effect.gen(function* () {
+          const owner = yield* restoringFirst(pool, { first: firstOfHeld, keyed: keyedHeld });
+          yield* pool.write(writing(RENAMED, undefined), BO.id);
+          yield* owner.rows.restored;
+
+          return names(owner.rows);
+        }),
+      );
+
+      assert.deepEqual(seen, ["Cy", "Renamed", "Ada"]);
+      assert.deepEqual(yield* launch(file, keptRows), [
+        ["a", "Ada"],
+        ["b", "Renamed"],
+        ["c", "Cy"],
+      ]);
+    }),
+);
+
+it.effect(
   "a read restoring behind a first window whose read from disk fails stands with its held rows restored whole",
   () =>
     Effect.gen(function* () {
