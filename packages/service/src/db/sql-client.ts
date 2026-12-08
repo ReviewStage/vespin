@@ -6,7 +6,8 @@ import { databaseUrl, POOL_LIMITS } from "./index.js";
 
 const POOL_CONFIG = {
   maxConnections: POOL_LIMITS.max,
-  idleTimeout: Duration.millis(POOL_LIMITS.idleTimeoutMillis),
+  minConnections: 1,
+  idleTimeout: Duration.seconds(60),
   connectTimeout: Duration.millis(POOL_LIMITS.connectionTimeoutMillis),
 } as const;
 
