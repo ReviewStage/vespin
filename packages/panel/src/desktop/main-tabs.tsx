@@ -897,6 +897,7 @@ export function MainTabContent({
               shown={shown}
               onOpenTarget={onOpenTarget}
               cards={cards.agent(agentId)}
+              threads={threads}
             />
           ) : (
             <AgentTab
