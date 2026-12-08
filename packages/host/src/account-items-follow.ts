@@ -39,7 +39,7 @@ import {
   syncIdOf,
   type TxWait,
 } from "./live-follow.js";
-import type { InboxAnswers, InboxRowsCollection } from "./outbox-landed.js";
+import type { InboxAnswerer, InboxAnswers, InboxRowsCollection } from "./outbox-landed.js";
 
 const KEPT_HOLDERS = 250;
 
@@ -355,17 +355,13 @@ export function followAccountItems(
           }),
         );
 
-      let answeredInto: InboxRowsCollection | undefined;
+      const answerer: InboxAnswerer = Symbol("inbox attempt");
 
-      const recorded = (collection: InboxRowsCollection) => {
-        answeredInto = collection;
-        dependencies.answers?.told(userId, collection);
-      };
+      const recorded = (collection: InboxRowsCollection) =>
+        dependencies.answers?.told(userId, collection, answerer);
 
       yield* Effect.addFinalizer(() =>
-        Effect.sync(() => {
-          if (answeredInto !== undefined) dependencies.answers?.cleared(userId, answeredInto);
-        }),
+        Effect.sync(() => dependencies.answers?.cleared(userId, answerer)),
       );
 
       const toldNow = Effect.suspend(() => {

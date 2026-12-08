@@ -57,6 +57,7 @@ import { heldPoolRows, heldPoolThreads } from "./pool-rows-read.js";
 import { AGENT as AGENT_SUMMARY, ITEM } from "./testing/agents-subject.js";
 
 const AGENT = "manager-a";
+const READ = Symbol("inbox read");
 
 const TOP: ThreadKey = { kind: THREAD_KEY.CHAT, agentId: AGENT };
 
@@ -1480,7 +1481,7 @@ function answeredWith(
     const held = yield* follow.pool.stand(INBOX_THREAD, itemRead);
     yield* held.answer(rows);
     const collection = yield* follow.pool.collection(INBOX_THREAD);
-    answers.told("member-a", collection);
+    answers.told("member-a", collection, READ);
 
     return collection;
   });
@@ -1674,9 +1675,9 @@ it.effect("an Inbox read's answer for one account leaves another account's answe
     const answers = inboxAnswers();
     const [threads, items] = yield* relievedRows;
 
-    answers.told("member-b", items);
-    answers.told("member-a", threads);
-    answers.cleared("member-a", threads);
+    answers.told("member-b", items, Symbol("other account"));
+    answers.told("member-a", threads, READ);
+    answers.cleared("member-a", READ);
 
     assert.equal(answers.answeredInto("member-b"), items);
   }).pipe(Effect.scoped),
@@ -1685,13 +1686,14 @@ it.effect("an Inbox read's answer for one account leaves another account's answe
 it.effect("an Inbox read's ended attempt leaves the answer a newer attempt recorded", () =>
   Effect.gen(function* () {
     const answers = inboxAnswers();
-    const [ended, newer] = yield* relievedRows;
+    const [threads] = yield* relievedRows;
+    const ended = Symbol("ended attempt");
 
-    answers.told("member-a", ended);
-    answers.told("member-a", newer);
+    answers.told("member-a", threads, ended);
+    answers.told("member-a", threads, Symbol("newer attempt"));
     answers.cleared("member-a", ended);
 
-    assert.equal(answers.answeredInto("member-a"), newer);
+    assert.equal(answers.answeredInto("member-a"), threads);
   }).pipe(Effect.scoped),
 );
 
@@ -1711,9 +1713,9 @@ it.effect(
       yield* inboxReply(follow, pane)({ itemId: OTHER_ITEM, clientKey: REPLY_KEY, text: "Kept" });
       yield* outbox((rows) => rows.length === 2);
 
-      const answeredInto = yield* answeredWith(follow, answers, [otherRow(1)]);
+      yield* answeredWith(follow, answers, [otherRow(1)]);
       yield* outbox((rows) => rows.length === 1);
-      answers.cleared("member-a", answeredInto);
+      answers.cleared("member-a", READ);
       yield* answeredWith(follow, inboxAnswers(), [otherRow(TAKEN_AT)]);
       const drawn = yield* outbox((rows) => !rows.some(({ id }) => id === REPLY_KEY));
 
@@ -1743,7 +1745,7 @@ it.effect(
       yield* outbox((rows) => rows.length === 2);
 
       const [relieved] = yield* relievedRows;
-      answers.told("member-a", relieved);
+      answers.told("member-a", relieved, READ);
       yield* itemHolding(follow.pool, { keys: [], touched: TAKEN_AT });
       const drawn = yield* outbox((rows) => !rows.some(({ id }) => id === TAKEN_KEY));
 

@@ -36,9 +36,11 @@ export interface OutboxLanded {
   readonly follow: Effect.Effect<OutboxShown, never, Scope.Scope>;
 }
 
+export type InboxAnswerer = symbol;
+
 export interface InboxAnswers {
-  readonly told: (userId: string, into: InboxRowsCollection) => void;
-  readonly cleared: (userId: string, into: InboxRowsCollection) => void;
+  readonly told: (userId: string, into: InboxRowsCollection, by: InboxAnswerer) => void;
+  readonly cleared: (userId: string, by: InboxAnswerer) => void;
   readonly answeredInto: (userId: string | undefined) => InboxRowsCollection | undefined;
   readonly heard: Heard;
 }
@@ -340,20 +342,25 @@ function landingOnce(
 
 export function inboxAnswers(): InboxAnswers {
   const { heard, told } = heardSet();
-  const answered = new Map<string, InboxRowsCollection>();
+
+  const answered = new Map<
+    string,
+    { readonly into: InboxRowsCollection; readonly by: InboxAnswerer }
+  >();
 
   return {
-    told: (userId, into) => {
-      if (answered.get(userId) === into) return;
-      answered.set(userId, into);
-      told();
+    told: (userId, into, by) => {
+      const was = answered.get(userId)?.into;
+      answered.set(userId, { into, by });
+
+      if (was !== into) told();
     },
-    cleared: (userId, into) => {
-      if (answered.get(userId) !== into) return;
+    cleared: (userId, by) => {
+      if (answered.get(userId)?.by !== by) return;
       answered.delete(userId);
       told();
     },
-    answeredInto: (userId) => (userId === undefined ? undefined : answered.get(userId)),
+    answeredInto: (userId) => (userId === undefined ? undefined : answered.get(userId)?.into),
     heard,
   };
 }
