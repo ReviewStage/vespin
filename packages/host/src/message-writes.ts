@@ -34,6 +34,7 @@ import {
   declaredEither,
   declaredWrite,
   type EntityPool,
+  type FieldChange,
   ROW_GONE,
   type WriteDeclaration,
   type Written,
@@ -197,10 +198,8 @@ function drawnSend(
   );
 }
 
-type Presses<Params> = readonly [Params, ...Params[]];
-
 interface Pressing<Params> {
-  readonly presses: Presses<Params>;
+  readonly params: Params;
   readonly id: string;
 }
 
@@ -235,77 +234,45 @@ interface PressPlan<Params, Answer> {
   readonly params: Schema.Codec<Params, unknown>;
   readonly send: Pressed<Params, Answer>;
   readonly queued: Answer;
-  readonly merged: (queued: Presses<Params>, next: Params) => Presses<Params>;
+  readonly coalesced: (queued: Params, next: Params) => Params | undefined;
 }
 
-const latest = <Params>(_queued: Presses<Params>, next: Params): Presses<Params> => [next];
-
-type Patched = (row: PooledMessage) => Partial<PooledMessage>;
-
-function changedInTurn<Params>(
-  change: (params: Params) => Patched,
-  presses: Presses<Params>,
-): Patched {
-  return (row) => {
-    const made: Partial<PooledMessage> = {};
-
-    for (const params of presses) Object.assign(made, change(params)({ ...row, ...made }));
-
-    return made;
-  };
-}
-
-function sentInTurn<Params, Answer extends Unchanged>(
-  send: Pressed<Params, Answer>,
-  [first, ...rest]: Presses<Params>,
-): Effect.Effect<{ readonly answer: Answer; readonly changed: boolean }> {
-  return Effect.gen(function* () {
-    let answer = yield* send(first);
-    let changed = "changed" in answer && answer.changed;
-
-    for (const params of rest) {
-      if ("failure" in answer) break;
-      answer = yield* send(params);
-      changed = changed || ("changed" in answer && answer.changed);
-    }
-
-    return { answer, changed };
-  });
-}
+const latest = <Params>(_queued: Params, next: Params): Params => next;
 
 function unansweredPress(answer: { readonly cause?: FailureFacts | undefined }): boolean {
   return writeUntakenOf(answer.cause) === WRITE_UNTAKEN.UNANSWERED;
 }
 
 function pressDeclaration<Params extends { readonly messageId: string }, Answer extends Unchanged>(
-  change: (params: Params) => Patched,
+  change: (params: Params) => FieldChange<PooledMessage>,
   plan: PressPlan<Params, Answer>,
 ): WriteDeclaration<PooledMessage, MessageChange, Pressing<Params>, Answer> {
   return {
     kind: MESSAGE,
     keys: ({ id }) => [id],
-    change: ({ presses }) => changedInTurn(change, presses),
-    send: ({ presses }, { waited }) =>
-      Effect.map(sentInTurn(plan.send, presses), ({ answer, changed }) => {
+    change: ({ params }) => change(params),
+    send: ({ params }, { waited }) =>
+      Effect.map(plan.send(params), (answer) => {
         if ("failure" in answer) {
           return unansweredPress(answer)
             ? { refused: answer, unanswered: true as const }
             : { refused: answer };
         }
 
-        return changed || waited
+        return answer.changed || waited
           ? { answer, txid: undefined }
           : { answer, txid: undefined, settled: true };
       }),
     queue: {
       name: plan.name,
-      input: Schema.Struct({ presses: Schema.NonEmptyArray(plan.params), id: Schema.String }),
+      input: Schema.Struct({ params: plan.params, id: Schema.String }),
       queued: () => plan.queued,
       holds: () => true,
-      coalesced: (queued, next) => ({
-        id: queued.id,
-        presses: next.presses.reduce(plan.merged, queued.presses),
-      }),
+      coalesced: (queued, next) => {
+        const params = plan.coalesced(queued.params, next.params);
+
+        return params === undefined ? undefined : { params, id: queued.id };
+      },
     },
   };
 }
@@ -451,7 +418,7 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
     return (params) =>
       on()
         ? Effect.flatMap(chatMessage(pool, params.agentId, params.messageId), (held) =>
-            pool.write(declaration, { presses: [params], id: held?.id ?? params.messageId }),
+            pool.write(declaration, { params, id: held?.id ?? params.messageId }),
           )
         : send(params);
   };
@@ -467,7 +434,7 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
       params: managerChatEditParamsSchema,
       send: dependencies.edit,
       queued: UNANSWERED,
-      merged: latest,
+      coalesced: latest,
     },
   );
 
@@ -478,11 +445,7 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
       params: managerChatReactParamsSchema,
       send: dependencies.react,
       queued: UNANSWERED,
-      merged: (queued, next) => {
-        const [first, ...rest] = [...queued.filter(({ kind }) => kind !== next.kind), next];
-
-        return first === undefined ? [next] : [first, ...rest];
-      },
+      coalesced: (queued, next) => (queued.kind === next.kind ? next : undefined),
     },
   );
 
@@ -502,7 +465,7 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
       params: managerChatPinParamsSchema,
       send: dependencies.pin,
       queued: UNANSWERED,
-      merged: latest,
+      coalesced: latest,
     },
   );
 
