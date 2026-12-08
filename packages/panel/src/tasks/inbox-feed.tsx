@@ -73,6 +73,7 @@ import {
   chatThreadLinesWithQuiet,
 } from "@repo/features/manager-chat-ask";
 import { isChatPinned, MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import { cardThreadOf } from "@repo/features/manager-chat-thread-read";
 import {
   CHAT_PINS_TAB_WORDS,
   type ChatRunMark,
@@ -84,7 +85,6 @@ import {
   type ManagerThreadMessage,
   type ManagerThreadView,
   threadClientKeys,
-  withChatReplies,
 } from "@repo/features/manager-threads-live";
 import {
   type NewLine,
@@ -153,7 +153,7 @@ import {
   TAB_WORDS,
   type ThreadStripTab,
 } from "@repo/ui/tab-strip-model";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { Store, useSelector } from "@tanstack/react-store";
 import { absurd } from "effect";
 import {
@@ -183,7 +183,6 @@ import { EntityGlyph } from "../entities/entity-glyph.js";
 import { entityMark } from "../entities/entity-mark.js";
 import { unreadShown } from "../failure-report.js";
 import { useFindOpen, useFindWait } from "../find-in-tab.js";
-import { managerChatQuery } from "../live-reads.js";
 import { useMutationCalls } from "../mutation-calls.js";
 import { centerWithin, topWithin } from "../scroll-within.js";
 import {
@@ -248,6 +247,7 @@ import {
 } from "./manager-chat-ask.js";
 import { type ChatPin, useChatPin } from "./manager-chat-pins.js";
 import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reactions.js";
+import { useManagerChatReads } from "./manager-chat-reads.js";
 import type { ThreadOpening } from "./manager-chat-tab.js";
 import { THREAD_WORDS, useThreadDoors } from "./manager-chat-threads.js";
 import { useManagerFeedGroups } from "./manager-inbox-count.js";
@@ -1729,11 +1729,16 @@ function ManagerThreadCard({
   const readerId = tasks.me;
   const current = useCurrentCard(entry.key);
   const handling = useCardStanding(entry, doors);
-  const chat = useQuery(managerChatQuery(near ? entry.thread.agentId : undefined)).data;
+
+  const { chat, threadPage } = useManagerChatReads(
+    entry.thread.agentId,
+    near,
+    near ? entry.thread.rootId : undefined,
+  );
 
   const read = useMemo(
-    () => withChatReplies(entry.thread, chat?.messages, readerId),
-    [entry.thread, chat?.messages, readerId],
+    () => cardThreadOf(entry.thread, chat?.messages, threadPage, readerId),
+    [entry.thread, chat?.messages, threadPage, readerId],
   );
 
   const kept = useShownReplies(entry.key, near, read.replies, true);

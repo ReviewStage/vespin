@@ -67,7 +67,6 @@ import { SURFACE_KIND } from "@repo/features/surface-open";
 import { ACT_KIND } from "@repo/host/acts";
 import type { ManagerChatGap } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { POOL_INDEX } from "@repo/host/pool-rows";
 import {
   ChannelMessage,
   EmptyState,
@@ -112,7 +111,6 @@ import { ACTOR_SIZE, ActorMark, ActorRef } from "../actor-ref.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { useFindOpen } from "../find-in-tab.js";
 import {
-  managerChatQuery,
   managerChatRetryMutation,
   managerChatThreadQuery,
   managerChatThreadRetryMutation,
@@ -186,6 +184,11 @@ import { useManagerChatLooks, useManagerThreadLooks } from "./manager-chat-looks
 import { type ChatPin, chatPinnedBy, useChatPin } from "./manager-chat-pins.js";
 import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reactions.js";
 import {
+  type ChatOlderAsk,
+  type ThreadOlderAsk,
+  useManagerChatReads,
+} from "./manager-chat-reads.js";
+import {
   THREAD_WORDS,
   ThreadAskRule,
   ThreadSummary,
@@ -199,14 +202,7 @@ import { MessageMadeChips } from "./message-made-chips.js";
 import type { MessagesMade } from "./message-made-model.js";
 import { REPLY_SCOPE, ReplyToSelection, useBoxReplyDoor } from "./reply-to-selection.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";
-import {
-  type ThreadOlder,
-  threadReadOf,
-  useMessagesFromDevice,
-  useMessagesOpenSpan,
-  usePoolThread,
-  useThreadRows,
-} from "./thread-rows.js";
+import { type ThreadOlder, useMessagesOpenSpan } from "./thread-rows.js";
 import { type AgentThreads, ThreadsDock } from "./threads-dock.js";
 import { CallPlaceProvider } from "./transcript-blocks.js";
 import { OlderReadFailed, TranscriptReadFailed } from "./transcript-read-failed.js";
@@ -1005,10 +1001,6 @@ function withThreadAsks(
   return moved ? { ...asks, byMessage } : asks;
 }
 
-type ChatOlderAsk = { readonly agentId: string; readonly before: number };
-
-type ThreadOlderAsk = { readonly agentId: string; readonly root: string; readonly before: number };
-
 function useManagerChatBox({
   agent,
   control,
@@ -1029,22 +1021,13 @@ function useManagerChatBox({
     shown,
   });
 
-  const fromDevice = useMessagesFromDevice();
-  const pooled = useThreadRows<ChatOlderAsk>(POOL_INDEX.CHAT, fromDevice ? agent.id : undefined);
-  const threadOnDevice = fromDevice && thread !== undefined;
-  const pooledThread = usePoolThread<ThreadOlderAsk>(agent.id, threadOnDevice ? thread : undefined);
-  const read = useHeld(managerChatQuery(fromDevice ? undefined : agent.id));
-  const threadRead = useHeld(managerChatThreadQuery(agent.id, fromDevice ? undefined : thread));
+  const { fromDevice, pooled, threadOnDevice, pooledThread, read, threadRead, chat, threadPage } =
+    useManagerChatReads(agent.id, true, thread);
+
   const { mutateAsync: sendChat } = useMutation(actMutation(ACT_KIND.AGENTS_CHAT_SEND));
   const { mutateAsync: unsendChat } = useMutation(actMutation(ACT_KIND.AGENTS_CHAT_UNSEND));
   const heldOlder = useMutation(actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_OLDER));
   const heldThreadOlder = useMutation(actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER));
-  const chat = fromDevice ? pooled.chat : heldValue(read);
-
-  const threadPage =
-    threadOnDevice && thread !== undefined
-      ? threadReadOf(pooledThread.chat, thread)
-      : heldValue(threadRead);
 
   const { mutate: retryThread } = useMutation(managerChatThreadRetryMutation());
 
