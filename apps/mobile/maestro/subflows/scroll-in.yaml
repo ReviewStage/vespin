@@ -3,6 +3,7 @@ env:
   DIRECTION: ${DIRECTION || 'DOWN'}
   BESIDE: ${BESIDE || 'false'}
   PARTIAL: ${PARTIAL || 'false'}
+  CLEAR: ${CLEAR || 'false'}
 ---
 - runFlow:
     when:
@@ -19,7 +20,7 @@ env:
                 duration: 1200
       - runFlow:
           when:
-            true: ${PARTIAL == 'true'}
+            true: ${CLEAR == 'true'}
             visible: "Vertical scroll bar.*"
           commands:
             - repeat:
