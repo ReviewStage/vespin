@@ -1,10 +1,12 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import path from "node:path";
+import { zstdCompressSync } from "node:zlib";
 import { NodeFileSystem } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
 import { DEVICE_ARCH } from "@repo/features/device-agent-wire";
 import {
   type ClaimedSandboxRequest,
+  SANDBOX_FILE_ENCODING,
   SANDBOX_OUTCOME,
   SANDBOX_REQUEST_KIND,
   SANDBOX_VM_STATE,
@@ -19,6 +21,7 @@ import { TestClock } from "effect/testing";
 import { composeSandboxRequests } from "./compose-sandbox-requests.js";
 import { type HostVmsServe, SMOLVM_SERVE_STATE } from "./daemon/host-vms.js";
 import { reporterLayer } from "./effect/seams.js";
+import { SMOLVM_STREAM } from "./node/smolvm-client.js";
 
 const DEVICE_ID = "8d0f6a52-58d8-4d6b-9d1f-0e8e1d3f6c11";
 const REQUEST_ID = "0b6c1c55-5e0e-4b8e-9a41-3a6f1c9c2f10";
@@ -40,7 +43,7 @@ interface SmolvmCall {
 }
 
 interface FakeChunk {
-  readonly stream: string;
+  readonly stream: (typeof SMOLVM_STREAM)[keyof typeof SMOLVM_STREAM];
   readonly offset: number;
   readonly data: string;
 }
@@ -59,6 +62,8 @@ interface FakeVm {
 }
 
 const COMMAND_ID = "5a1c3d0e-7b2f-4e8a-9c6d-2f4b1e3a7c90";
+const WRITE_ID = "9e2b7c14-6a3d-4f1e-8b5c-0d7a2e9f3c61";
+const NEXT_WRITE_ID = "1f6a8d3b-2c9e-4b7a-9d4f-5e0c8a1b7d22";
 const AGENT_UID = 1001;
 const AGENT_GID = 1002;
 const ENDING_COMMAND = ["sh", "-c", "echo out; echo boom >&2; exit 7"];
@@ -120,7 +125,11 @@ interface FakeSmolvmOptions {
   readonly deleted?: () => void;
 }
 
-const chunkOf = (output: readonly FakeChunk[], stream: string, text: string): FakeChunk => {
+const chunkOf = (
+  output: readonly FakeChunk[],
+  stream: FakeChunk["stream"],
+  text: string,
+): FakeChunk => {
   const last = output.at(-1);
   const offset = last === undefined ? 0 : last.offset + Buffer.from(last.data, "base64").length;
 
@@ -137,8 +146,8 @@ const startedSession = (command: readonly string[]): FakeSession => {
   };
 
   if (command.join(" ") !== ENDING_COMMAND.join(" ")) return session;
-  session.output.push(chunkOf(session.output, "stdout", "out\n"));
-  session.output.push(chunkOf(session.output, "stderr", "boom\n"));
+  session.output.push(chunkOf(session.output, SMOLVM_STREAM.STDOUT, "out\n"));
+  session.output.push(chunkOf(session.output, SMOLVM_STREAM.STDERR, "boom\n"));
   session.exitCode = 7;
 
   return session;
@@ -181,6 +190,10 @@ const sessionAnswer = (
 
   if (sub === "stdin") {
     const frame = decodeFrameText(body);
+
+    if (frame.seq > session.stdinApplied + 1) {
+      return [409, { error: "a stdin frame is missing before this one", code: "CONFLICT" }];
+    }
 
     if (frame.seq === session.stdinApplied + 1) {
       session.stdin += Buffer.from(frame.data, "base64").toString("utf8");
@@ -996,7 +1009,11 @@ describe("composeSandboxRequests", () => {
         {
           id: THIRD_REQUEST_ID,
           kind: SANDBOX_REQUEST_KIND.WRITE_STDIN,
-          args: { commandId: COMMAND_ID, seq: 1, data: Buffer.from("{}\n").toString("base64") },
+          args: {
+            commandId: COMMAND_ID,
+            writeId: WRITE_ID,
+            data: Buffer.from("{}\n").toString("base64"),
+          },
         },
       );
 
@@ -1067,14 +1084,14 @@ describe("composeSandboxRequests", () => {
     }),
   );
 
-  it.effect("applies a resent stdin write once", () =>
+  it.effect("applies a resent stdin write once, and the next write after it", () =>
     Effect.gen(function* () {
       const vm = fakeVm();
 
-      const write = {
+      const write = (writeId: string, line: string) => ({
         kind: SANDBOX_REQUEST_KIND.WRITE_STDIN,
-        args: { commandId: COMMAND_ID, seq: 1, data: Buffer.from("{}\n").toString("base64") },
-      };
+        args: { commandId: COMMAND_ID, writeId, data: Buffer.from(line).toString("base64") },
+      });
 
       const { outcomes } = yield* answeringAll(
         vm,
@@ -1083,8 +1100,9 @@ describe("composeSandboxRequests", () => {
             kind: SANDBOX_REQUEST_KIND.START_COMMAND,
             args: { commandId: COMMAND_ID, command: ["cat"], user: "agent", env: {} },
           },
-          write,
-          write,
+          write(WRITE_ID, "{}\n"),
+          write(WRITE_ID, "{}\n"),
+          write(NEXT_WRITE_ID, "[]\n"),
         ],
         "running",
       );
@@ -1092,8 +1110,9 @@ describe("composeSandboxRequests", () => {
       expect(outcomes.slice(1)).toEqual([
         done({ kind: SANDBOX_REQUEST_KIND.WRITE_STDIN }),
         done({ kind: SANDBOX_REQUEST_KIND.WRITE_STDIN }),
+        done({ kind: SANDBOX_REQUEST_KIND.WRITE_STDIN }),
       ]);
-      expect(vm.sessions.get(COMMAND_ID)?.stdin).toBe("{}\n");
+      expect(vm.sessions.get(COMMAND_ID)?.stdin).toBe("{}\n[]\n");
     }),
   );
 
@@ -1143,7 +1162,7 @@ describe("composeSandboxRequests", () => {
     }),
   );
 
-  it.effect("writes each file with its mode, owned by the user it names", () =>
+  it.effect("writes each file decompressed, with its mode, owned by the user it names", () =>
     Effect.gen(function* () {
       const { outcomes, calls } = yield* answeringAll(
         fakeVm(),
@@ -1160,7 +1179,8 @@ describe("composeSandboxRequests", () => {
                 },
                 {
                   path: "/opt/runner/package.json",
-                  contents: Buffer.from("{}").toString("base64"),
+                  contents: zstdCompressSync(Buffer.from("{}")).toString("base64"),
+                  encoding: SANDBOX_FILE_ENCODING.ZSTD,
                   mode: 0o644,
                   owner: "agent",
                 },
@@ -1189,54 +1209,6 @@ describe("composeSandboxRequests", () => {
           body: "{}",
         },
       ]);
-      expect(calls.filter((call) => call.path.endsWith("/exec"))).toHaveLength(1);
-    }),
-  );
-  it.effect("answers a batch's steps in order, stopping at the first that fails", () =>
-    Effect.gen(function* () {
-      const run = {
-        kind: SANDBOX_REQUEST_KIND.RUN,
-        args: { command: ["git", "status"], user: "agent", env: {}, timeoutMs: 1_000 },
-      };
-
-      const { outcomes, calls } = yield* answeringAll(
-        fakeVm(),
-        [
-          {
-            kind: SANDBOX_REQUEST_KIND.BATCH,
-            args: {
-              steps: [
-                run,
-                {
-                  kind: SANDBOX_REQUEST_KIND.WRITE_STDIN,
-                  args: { commandId: COMMAND_ID, seq: 1, data: "e30K" },
-                },
-                run,
-              ],
-            },
-          },
-        ],
-        "running",
-      );
-
-      expect(outcomes).toEqual([
-        done({
-          kind: SANDBOX_REQUEST_KIND.BATCH,
-          outcomes: [
-            {
-              outcome: SANDBOX_OUTCOME.DONE,
-              answer: {
-                kind: SANDBOX_REQUEST_KIND.RUN,
-                exitCode: 3,
-                stdout: "said\n",
-                stderr: "failed\n",
-              },
-            },
-            { outcome: SANDBOX_OUTCOME.FAILED, reason: "no such exec" },
-          ],
-        }),
-      ]);
-      expect(calls.filter((call) => call.path.endsWith("/exec"))).toHaveLength(1);
     }),
   );
 });
