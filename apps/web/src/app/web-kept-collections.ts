@@ -11,7 +11,7 @@ import {
   warmStringCollation,
 } from "@repo/host/local-database";
 import { failureKind, reportUnexpected } from "@repo/runtime/effect";
-import { Duration, Effect, Option, type Scope } from "effect";
+import { Duration, Effect, Option, Schema, type Scope } from "effect";
 
 const WEB_HELD_ROWS = 20_000;
 
@@ -31,17 +31,11 @@ const KEPT_STORE = {
 
 type KeptStore = (typeof KEPT_STORE)[keyof typeof KEPT_STORE];
 
-const WORKER_CODES: ReadonlySet<unknown> = new Set([
-  "PERSISTENCE_UNAVAILABLE",
-  "INVALID_CONFIG",
-  "INTERNAL",
-]);
-
-function workerCode(failure: Error): string | undefined {
-  const code = "code" in failure ? failure.code : undefined;
-
-  return WORKER_CODES.has(code) ? String(code) : undefined;
-}
+const decodeWorkerFailure = Schema.decodeUnknownOption(
+  Schema.Struct({
+    workerErrorName: Schema.String.check(Schema.isPattern(/^[A-Za-z][A-Za-z0-9]{0,63}$/u)),
+  }),
+);
 
 interface AccountsFolder {
   readonly keys: () => AsyncIterable<string>;
@@ -143,7 +137,7 @@ const openedWithin = <Database extends { readonly close: () => Promise<void> }>(
         reportUnexpected("the kept store did not open", {
           store,
           cause: failureKind(failure),
-          code: failure instanceof Error ? workerCode(failure) : undefined,
+          inWorker: Option.getOrUndefined(decodeWorkerFailure(failure))?.workerErrorName,
         }),
         Option.none(),
       ),

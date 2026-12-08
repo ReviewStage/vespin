@@ -554,6 +554,7 @@ it.effect(
       const workerFailed = Object.assign(new Error("A requested file could not be found"), {
         name: "OPFSWorkerRequestError",
         code: "INTERNAL",
+        workerErrorName: "NotFoundError",
       });
 
       const disk: CollectionsDisk = {
@@ -581,7 +582,7 @@ it.effect(
             {
               store: "collections",
               cause: "OPFSWorkerRequestError",
-              code: "INTERNAL",
+              inWorker: "NotFoundError",
               reason: "the kept store did not open",
             },
           ],
