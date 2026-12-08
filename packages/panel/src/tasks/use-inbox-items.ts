@@ -82,10 +82,6 @@ function heldOfWindow(window: ReadWindow<PlacedInboxRow>): HeldRead<AppInboxItem
   }
 }
 
-function selectInboxStored(state: AppState): boolean {
-  return state[LIVE_READ.INBOX_ITEMS].stored === true;
-}
-
 function followedBy(client: QueryClient, index: string, value: string): boolean {
   const queryKey = [LIVE_READ.POOL_ROWS, POOL_KIND.INBOX_THREAD, index, value];
 
@@ -125,6 +121,10 @@ export function keptInboxItemIn(client: QueryClient, itemId: string): KeptInboxI
   const placed = found as PlacedInboxRow;
 
   return { item: itemOfPlaced(placed), taskId: placed.taskId };
+}
+
+export function selectInboxStored(state: AppState): boolean {
+  return state[LIVE_READ.INBOX_ITEMS].stored === true;
 }
 
 export function useInboxItems(reach: InboxItemsReach, asked = true): HeldRead<AppInboxItems> {
