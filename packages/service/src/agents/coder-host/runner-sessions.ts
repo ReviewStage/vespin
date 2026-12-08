@@ -91,6 +91,7 @@ import { TURN_FAILURE } from "@repo/features/turn-run";
 import { REPOSITORY_SCRIPT_KIND } from "@repo/features/workspace-sandbox-setup-wire";
 import { causeKind, failureKind } from "@repo/runtime/effect";
 import {
+  isRefusedForGood,
   isSandboxError,
   SANDBOX_CALL,
   SANDBOX_STATUS,
@@ -2210,7 +2211,9 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
               ? words
               : failure instanceof LaunchRefused
                 ? `${REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE}: ${failure.reason}`
-                : `${REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE} ${words}`;
+                : isRefusedForGood(failure)
+                  ? `${REPOSITORY_REFUSAL.SANDBOX_REFUSED} ${words}`
+                  : `${REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE} ${words}`;
 
           yield* settleRunnerLostTurns(
             writer,

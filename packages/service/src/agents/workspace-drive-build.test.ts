@@ -7,7 +7,12 @@ import {
 } from "@repo/database/models/workspace-drive-repositories";
 import { workspaceSeedOf } from "@repo/database/models/workspace-seeds";
 import { getTestDB, openWorkspace } from "@repo/database/testing";
-import { ImageNotReady, SANDBOX_LEASE_TTL, SandboxUnavailable } from "@repo/sandbox";
+import {
+  ImageNotReady,
+  SANDBOX_LEASE_TTL,
+  SandboxCredentialRefused,
+  SandboxUnavailable,
+} from "@repo/sandbox";
 import { ACTIVE_SANDBOX_PROVIDER } from "@repo/sandbox/provider";
 import { memorySandbox } from "@repo/sandbox/testing";
 import {
@@ -399,24 +404,29 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
   );
 });
 
+function brokenReports() {
+  const reported: unknown[] = [];
+
+  const recorder = ErrorReporter.make(({ cause }) => {
+    const defect = Cause.squash(cause);
+
+    reported.push(
+      Predicate.isTagged(defect, "WorkspaceDriveBroken") &&
+        Predicate.hasProperty(defect, "broken") &&
+        Predicate.hasProperty(defect, "detail")
+        ? { broken: defect.broken, detail: defect.detail }
+        : defect,
+    );
+  });
+
+  return { reported, recorder };
+}
+
 it.effect(
   "a drive step that fails on every attempt reports the build broken once, on its last",
   () =>
     Effect.gen(function* () {
-      const reported: unknown[] = [];
-
-      const recorder = ErrorReporter.make(({ cause }) => {
-        const defect = Cause.squash(cause);
-
-        reported.push(
-          Predicate.isTagged(defect, "WorkspaceDriveBroken") &&
-            Predicate.hasProperty(defect, "broken") &&
-            Predicate.hasProperty(defect, "detail")
-            ? { broken: defect.broken, detail: defect.detail }
-            : defect,
-        );
-      });
-
+      const { reported, recorder } = brokenReports();
       const failing = Effect.fail(new SandboxUnavailable({ detail: "sandbox_stopped" }));
 
       const exits = yield* Effect.forEach([1, 2, 3, 4], (attempt) =>
@@ -432,5 +442,23 @@ it.effect(
         [true, true, true, true],
       );
       assert.deepEqual(reported, [{ broken: "fill_failed", detail: "SandboxUnavailable" }]);
+    }),
+);
+
+it.effect(
+  "a drive step the provider refuses for good reports the build broken on its first attempt",
+  () =>
+    Effect.gen(function* () {
+      const { reported, recorder } = brokenReports();
+
+      yield* Effect.exit(
+        driveStepTried(
+          "workspace-1",
+          { attempt: 1, maxAttempts: 4 },
+          Effect.fail(new SandboxCredentialRefused({ detail: "token expired" })),
+        ).pipe(Effect.provideService(ErrorReporter.CurrentErrorReporters, new Set([recorder]))),
+      );
+
+      assert.deepEqual(reported, [{ broken: "fill_failed", detail: "SandboxCredentialRefused" }]);
     }),
 );

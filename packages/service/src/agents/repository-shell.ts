@@ -23,6 +23,7 @@ export const REPOSITORY_REFUSAL = {
   GITHUB_UNAVAILABLE:
     "GitHub could not be read to confirm the repository. The call may be made again.",
   SANDBOX_UNAVAILABLE: "the sandbox could not be opened. The call may be made again.",
+  SANDBOX_REFUSED: "the sandbox could not be opened:",
   CHECKOUT_FAILED: "the repository could not be checked out. The call may be made again.",
 } as const;
 
