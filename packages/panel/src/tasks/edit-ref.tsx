@@ -61,6 +61,11 @@ function agentIn(control: HeldAgents, agentId: string): AgentSummary | undefined
   );
 }
 
+interface OwnControl {
+  readonly subject: string | undefined;
+  control: HeldAgents;
+}
+
 function subjectOf(control: HeldAgents): string | undefined {
   return "rows" in control ? control.rows.taskId : undefined;
 }
@@ -79,8 +84,18 @@ export function useEditAgents(
   control: HeldAgents | undefined,
   onOpen: AgentOpen,
 ): EditAgents | undefined {
-  const latest = useRef(control);
-  latest.current = control;
+  const own = useRef<OwnControl | undefined>(undefined);
+  const subject = control === undefined ? undefined : subjectOf(control);
+
+  const held = own.current;
+
+  if (control !== undefined && held !== undefined && held.subject === subject) {
+    held.control = control;
+  } else if (control !== undefined) {
+    own.current = { subject, control };
+  }
+
+  const kept = control === undefined ? undefined : own.current;
   const models = control?.models;
   const followsRows = control !== undefined && "rows" in control;
 
@@ -91,24 +106,17 @@ export function useEditAgents(
         ? undefined
         : control.rows.held;
 
-  const subject = control === undefined ? undefined : subjectOf(control);
-
   return useMemo(() => {
-    if (control === undefined) return undefined;
-
-    const now = () =>
-      latest.current !== undefined && subjectOf(latest.current) === subject
-        ? latest.current
-        : control;
+    if (kept === undefined) return undefined;
 
     return {
-      listedNow: () => agentsNow(now()),
-      agentNow: (agentId) => agentIn(now(), agentId),
+      listedNow: () => agentsNow(kept.control),
+      agentNow: (agentId) => agentIn(kept.control, agentId),
       models,
       followsRows,
       onOpen,
     };
-  }, [control === undefined, subject, models, followsRows, unfollowed, onOpen]);
+  }, [kept, models, followsRows, unfollowed, onOpen]);
 }
 
 export interface EditPlace {
