@@ -18,9 +18,7 @@ import {
   WaveformIcon,
 } from "@repo/ui";
 import { KanbanIcon, LightbulbIcon, ServerIcon, TargetIcon } from "@repo/ui/icons";
-import { GUIDES_PATH } from "./guides";
 import {
-  DOCS_URL,
   SITE_PAGE,
   SiteBarDownload,
   SiteDownload,
@@ -124,7 +122,6 @@ export function App(): React.JSX.Element {
       <LandingSection
         title="Chief of Staff"
         lead="One chat for all your work."
-        more={{ label: "Learn more", href: `${DOCS_URL}/managers#chief-of-staff` }}
         scene={LANDING_SCENE.CHIEF}
       />
       <LandingSection
@@ -135,7 +132,6 @@ export function App(): React.JSX.Element {
       <LandingSection
         title="Inbox"
         lead="Answer your agents in one place."
-        more={{ label: "Learn more", href: `${GUIDES_PATH}/how-the-vespin-inbox-works` }}
         scene={LANDING_SCENE.INBOX}
       />
       <LandingSection
@@ -146,13 +142,11 @@ export function App(): React.JSX.Element {
       <LandingSection
         title="Subscriptions and keys"
         lead="Your plans. Your keys."
-        more={{ label: "Connect an agent", href: `${DOCS_URL}/install#connect-an-agent` }}
         scene={LANDING_SCENE.KEYS}
       />
       <LandingSection
         title="Mac and mobile"
         lead="At your desk or on your phone."
-        more={{ label: "Get the apps", href: `${DOCS_URL}/install#download-for-mac` }}
         scene={LANDING_SCENE.DEVICES}
       />
       <LandingMore title="And much more." items={MORE_FEATURES} />
