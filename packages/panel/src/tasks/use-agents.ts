@@ -18,6 +18,7 @@ import {
   type AgentRunsOnRequest,
   type AgentSummary,
   CONTEXT_WINDOW,
+  type ListedAgent,
 } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { FAILURE_REASON, type Failure } from "@repo/features/failure-remedy";
@@ -37,10 +38,11 @@ import type { TranscriptReader } from "@repo/features/transcript-copy";
 import { ACT_KIND } from "@repo/host/acts";
 import type { PortActPayload } from "@repo/host/contract";
 import type { TaskListCollections } from "@repo/host/task-list-following";
+import { listenToGroups, type RowHeard, rowKeysInGroup } from "@repo/host/task-list-row-readers";
 import { STATUS_TONE } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
-import { eq, useLiveQuery } from "@tanstack/react-db";
+import { type Collection, eq, useLiveQuery } from "@tanstack/react-db";
 import {
   mutationOptions,
   type QueryClient,
@@ -49,7 +51,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { Duration, Effect } from "effect";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useOfferedModels } from "../account-choices.js";
 import {
   type ActedResult,
@@ -177,24 +179,84 @@ interface AgentPlace {
   readonly status: AgentSummary["status"];
 }
 
+function taskOfAgent(agent: ListedAgent): string | null {
+  return agent.taskId;
+}
+
+function placesOf(agents: Collection<ListedAgent, string>, taskId: string): readonly AgentPlace[] {
+  return [...rowKeysInGroup(agents, taskOfAgent, taskId)]
+    .flatMap((key) => {
+      const agent = agents.get(key);
+
+      return agent === undefined ? [] : [agent];
+    })
+    .sort((one, other) => one.createdAt - other.createdAt || one.id.localeCompare(other.id))
+    .map(({ id, archivedAt, status }) => ({ id, archivedAt, status }));
+}
+
+function samePlaces(
+  one: readonly AgentPlace[] | undefined,
+  other: readonly AgentPlace[] | undefined,
+): boolean {
+  if (one === undefined || other === undefined) return one === other;
+
+  return (
+    one.length === other.length &&
+    one.every(
+      (place, at) =>
+        place.id === other[at]?.id &&
+        place.archivedAt === other[at]?.archivedAt &&
+        place.status === other[at]?.status,
+    )
+  );
+}
+
+interface HeldPlaces {
+  readonly agents: Collection<ListedAgent, string>;
+  readonly taskId: string | undefined;
+  readonly revision: number;
+  readonly places: readonly AgentPlace[] | undefined;
+}
+
+const LISTEN_TO_NO_TASK = (): (() => void) => () => {};
+
 function useAgentPlaces(
-  collections: TaskListCollections,
+  { agents }: TaskListCollections,
   taskId: string | undefined,
 ): readonly AgentPlace[] | undefined {
-  return useLiveQuery((q) =>
-    taskId === undefined
-      ? undefined
-      : q
-          .from({ agent: collections.agents })
-          .where(({ agent }) => eq(agent.taskId, taskId))
-          .orderBy(({ agent }) => agent.createdAt)
-          .orderBy(({ agent }) => agent.id)
-          .select(({ agent }) => ({
-            id: agent.id,
-            archivedAt: agent.archivedAt,
-            status: agent.status,
-          })),
-  ).data;
+  const revision = useRef(0);
+  const held = useRef<HeldPlaces | undefined>(undefined);
+
+  const read = useCallback(() => {
+    const was = held.current;
+
+    if (was?.agents === agents && was.taskId === taskId && was.revision === revision.current) {
+      return was.places;
+    }
+
+    const now = taskId === undefined ? undefined : placesOf(agents, taskId);
+    const places = was !== undefined && samePlaces(was.places, now) ? was.places : now;
+    held.current = { agents, taskId, revision: revision.current, places };
+
+    return places;
+  }, [agents, taskId]);
+
+  const subscribe = useCallback(
+    (heard: RowHeard) => {
+      revision.current += 1;
+
+      if (taskId === undefined) return LISTEN_TO_NO_TASK();
+
+      return listenToGroups(agents, taskOfAgent, (touched) => {
+        if (!touched.has(taskId)) return;
+        revision.current += 1;
+        heard();
+      });
+    },
+    [agents, taskId],
+  );
+
+  return useSyncExternalStore(subscribe, read, read);
 }
 
 function useAgentRows(
