@@ -21,6 +21,7 @@ readonly REQUIRED_PACKAGES=(
 )
 readonly OPTIONAL_PACKAGES=(libheif-plugin-libde265)
 readonly GTK_PACKAGES=(libgtk-3-0t64 libgtk-3-0)
+readonly NODE_BUNDLED_PACKAGES=(npm corepack)
 readonly DOCKER_CE_PACKAGES=(docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin)
 readonly -A DOCKER_CE_PLUGINS=([docker-buildx-plugin]=docker-buildx [docker-compose-plugin]=docker-compose)
 readonly DOCKER_PLUGIN_FOLDERS=(/usr/libexec/docker/cli-plugins /usr/lib/docker/cli-plugins)
@@ -115,18 +116,36 @@ node_meets_pin() {
   [ "${have%%.*}" -ge "${want%%.*}" ]
 }
 
-provision_node() {
-  if node_meets_pin; then return; fi
-  local work
+npm_runs_under_node() {
+  local npm_node empty
+  npm_node="$(npm version --json | node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0, "utf8")).node)')"
+  if [ "$npm_node" != "$(node -p process.versions.node)" ]; then
+    echo "provision.sh: npm runs under node $npm_node, not $(node --version)" >&2
+    return 1
+  fi
+  empty="$(mktemp -d)"
+  install -d "$empty/lib/node_modules"
+  npm ls --global --depth=0 --prefix "$empty" > /dev/null
+  rm -rf "$empty"
+}
+
+provision_pinned_node() {
+  local work bundled
   work="$(mktemp -d)"
   local archive="node-${NODE_VERSION}-linux-x64.tar.xz"
   curl --fail --silent --show-error --location --output "$work/$archive" "https://nodejs.org/dist/${NODE_VERSION}/${archive}"
   curl --fail --silent --show-error --location --output "$work/SHASUMS256.txt" "https://nodejs.org/dist/${NODE_VERSION}/SHASUMS256.txt"
   (cd "$work" && grep " ${archive}\$" SHASUMS256.txt | sha256sum --check --status)
+  for bundled in "${NODE_BUNDLED_PACKAGES[@]}"; do rm -rf "/usr/local/lib/node_modules/${bundled}"; done
   tar -xJf "$work/$archive" -C /usr/local --strip-components=1 --exclude=CHANGELOG.md --exclude=LICENSE --exclude=README.md
   rm -rf "$work"
   hash -r
   node_meets_pin
+}
+
+provision_node() {
+  node_meets_pin || provision_pinned_node
+  npm_runs_under_node
 }
 
 provision_default_user() {
