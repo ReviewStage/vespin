@@ -190,7 +190,11 @@ export interface QueuedWrite<Input, Answer> {
   readonly input: Schema.Codec<Input, unknown>;
   readonly queued: (input: Input) => Answer;
   readonly holds?: (input: Input) => boolean;
-  readonly coalesced?: (queued: Input, next: Input) => Input;
+  readonly coalesced?: (
+    queued: Input,
+    next: Input,
+    joining: { readonly sent: boolean },
+  ) => Input | undefined;
 }
 
 export interface Sent {
@@ -1500,11 +1504,12 @@ function written<Row extends object, Change, Input, Answer>(
       ),
     );
 
-    const joinable = { now: false, letGo: false };
+    const joinable = { now: false, letGo: false, sent: restored !== undefined };
 
     const attempt = (waited: boolean) =>
       Effect.suspend(() => {
         joinable.now = false;
+        joinable.sent = true;
 
         return declaration.send(current.input, { key, waited });
       });
@@ -1666,7 +1671,9 @@ function written<Row extends object, Change, Input, Answer>(
             const asked = Result.getOrUndefined(Schema.decodeUnknownResult(plan.input)(next.input));
 
             if (asked === undefined) return undefined;
-            const merged = coalesced(current.input, asked);
+            const merged = coalesced(current.input, asked, { sent: joinable.sent });
+
+            if (merged === undefined) return undefined;
             const encoded = Result.getOrUndefined(Schema.encodeResult(plan.input)(merged));
 
             if (encoded === undefined) return undefined;
