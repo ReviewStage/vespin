@@ -165,6 +165,7 @@ import {
   useCloudBrowserDrafts,
   useCloudBrowserTabs,
 } from "../tasks/cloud-browser-tabs.js";
+import { editAgentsOf } from "../tasks/edit-ref.js";
 import { FileView, type TreeShown } from "../tasks/file-view.js";
 import { OpenFileTabProvider } from "../tasks/open-file-tab.js";
 import { OpenPullRequestProvider } from "../tasks/open-pull-request.js";
@@ -1964,10 +1965,9 @@ function KeptPageTabs({
                 beside={shown ? beside : undefined}
                 findActive={shown && findActive}
                 doors={{
-                  agents: {
-                    control: agents,
-                    onOpen: (agent) => onOpenTarget({ kind: TOOL_TARGET.AGENT, agent }),
-                  },
+                  agents: editAgentsOf(agents, (agent) =>
+                    onOpenTarget({ kind: TOOL_TARGET.AGENT, agent }),
+                  ),
                   me: agents.me,
                 }}
               />
