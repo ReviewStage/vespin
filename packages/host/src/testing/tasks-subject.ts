@@ -1540,7 +1540,10 @@ export function fakeService(tasks: Task[]): FakeService {
         if (read.name === TASK_PAGE_READ.name) {
           service.reads.push(`task-page:${params.workspaceId}`);
 
-          if (service.settledPageFails) return Effect.succeed(UNANSWERED_LIVE);
+          if (service.settledPageFails && (params.sync ?? "") === "") {
+            return Effect.succeed(UNANSWERED_LIVE);
+          }
+
           const beforeAt = params.beforeAt === undefined ? undefined : Number(params.beforeAt);
           const beforeId = params.beforeId ?? "";
 

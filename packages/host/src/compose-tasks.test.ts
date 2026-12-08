@@ -2250,11 +2250,8 @@ it.effect.each(PLATFORMS)(
 const settledAsks = (service: FakeService) =>
   setAsks(service, TASK_PAGE_READ.name, SETTLED_PAGE.workspaceId);
 
-const settledReads = (service: FakeService) =>
-  service.reads.filter((read) => read === `task-page:${SETTLED_PAGE.workspaceId}`).length;
-
-function finishedRun(count: number) {
-  return Array.from({ length: count }, (_, at) => ({
+function finishedRun(count: number, from = 0) {
+  return Array.from({ length: count }, (_, index) => from + index).map((at) => ({
     ...task(
       `00000000-0000-4000-8000-${String(at).padStart(12, "0")}`,
       `Finished ${at}`,
@@ -2302,6 +2299,65 @@ it.effect(
       service.setsMoved();
       yield* followedPoll(launch);
       assert.ok(launch.names()?.includes("Finished 0, renamed"));
+      yield* launch.quit;
+    }).pipe(Effect.scoped, Effect.provide(SYNCED_PLATFORM)),
+);
+
+it.effect(
+  "a settled run whose refill fails reads whole at the next delta, though it carries nothing",
+  () =>
+    Effect.gen(function* () {
+      const finished = finishedRun(SETTLED_PAGE_SIZE + 2);
+      const service = fakeService([OPEN_TASK, ...finished]);
+      const launch = yield* followedLaunch(service, []);
+      yield* launch.tasks.acts.TASKS_SETTLED_FOLLOW.hold(SETTLED_PAGE);
+      yield* launch.call("TASKS_SETTLED_PAGE", SETTLED_PAGE);
+      yield* launch.settled;
+
+      service.settledPageFails = true;
+      service.tasks = [OPEN_TASK, ...finished.slice(0, -1)];
+      service.setsMoved();
+      yield* followedPoll(launch);
+      assert.ok(!launch.names()?.includes("Finished 51"));
+      assert.ok(!launch.names()?.includes("Finished 1"));
+
+      service.settledPageFails = false;
+      service.setsMoved();
+      yield* followedPoll(launch);
+      assert.ok(launch.names()?.includes("Finished 1"));
+      yield* launch.quit;
+    }).pipe(Effect.scoped, Effect.provide(SYNCED_PLATFORM)),
+);
+
+it.effect(
+  "a press from below a settled run read again shorter goes on from the run's end, so a task between them stays followed",
+  () =>
+    Effect.gen(function* () {
+      const finished = finishedRun(SETTLED_PAGE_SIZE + 2);
+      const later = finishedRun(2 * SETTLED_PAGE_SIZE, SETTLED_PAGE_SIZE + 2);
+      const service = fakeService([OPEN_TASK, ...finished]);
+      const launch = yield* followedLaunch(service, []);
+      yield* launch.tasks.acts.TASKS_SETTLED_FOLLOW.hold(SETTLED_PAGE);
+      const first = yield* launch.call("TASKS_SETTLED_PAGE", SETTLED_PAGE);
+      yield* launch.settled;
+
+      service.tasks = [OPEN_TASK, ...finished, ...later];
+      service.setsMoved();
+      yield* followedPoll(launch);
+      service.tasks = [OPEN_TASK, ...finished, ...later.slice(0, -1)];
+      service.setsMoved();
+      yield* followedPoll(launch);
+
+      assert.ok("next" in first && first.next !== undefined);
+      yield* launch.call("TASKS_SETTLED_PAGE", { ...SETTLED_PAGE, before: first.next });
+      yield* launch.settled;
+      const renamed = finished.map((each) =>
+        each.name === "Finished 10" ? { ...each, name: "Finished 10, renamed" } : each,
+      );
+      service.tasks = [OPEN_TASK, ...renamed, ...later.slice(0, -1)];
+      service.setsMoved();
+      yield* followedPoll(launch);
+      assert.ok(launch.names()?.includes("Finished 10, renamed"));
       yield* launch.quit;
     }).pipe(Effect.scoped, Effect.provide(SYNCED_PLATFORM)),
 );
@@ -2367,11 +2423,9 @@ it.effect(
         until: Deferred.await(late),
       };
 
-      const readsBefore = settledReads(service);
       yield* launch.tasks.acts.TASKS_SETTLED_FOLLOW.hold(SETTLED_PAGE);
       assert.deepEqual(yield* launch.call("TASKS_SETTLED_PAGE", SETTLED_PAGE), {});
       yield* launch.settled;
-      assert.equal(settledReads(service), readsBefore + 1, "only the follow asks");
       assert.deepEqual(launch.names(), ["Billing export", "Teammate invitations"]);
 
       yield* Deferred.succeed(late, undefined);

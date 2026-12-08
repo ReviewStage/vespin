@@ -4,7 +4,7 @@ import {
   type TaskListLiveRows,
 } from "@repo/features/task-list-live";
 import { taskFinishedAt } from "@repo/features/task-wire";
-import { Effect, Schema } from "effect";
+import { Effect, Schema, Semaphore } from "effect";
 import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import type { LogPage, LogWindow } from "./kept-log.js";
 import {
@@ -57,6 +57,7 @@ interface SettledMoved {
 }
 
 interface Holding {
+  readonly lock: Semaphore.Semaphore;
   window: SettledWindow | undefined;
   readonly agents: Map<string, SettledAgent>;
   unverified: readonly SettledTask[];
@@ -103,10 +104,6 @@ function pageOf(read: SettledPageRead): LogPage<SettledTask, SettledPageCursor> 
   return read.next === undefined ? { rows } : { rows, before: read.next };
 }
 
-function sameCursor(one: SettledPageCursor | undefined, other: SettledPageCursor): boolean {
-  return one?.finishedAt === other.finishedAt && one.taskId === other.taskId;
-}
-
 function answerOf(next: SettledPageCursor | undefined): SettledRunEnd {
   return next === undefined ? {} : { next };
 }
@@ -126,12 +123,6 @@ function oldestOf(rows: readonly SettledTask[]): SettledTask | undefined {
   );
 }
 
-function olderThan(one: SettledPageCursor, other: SettledPageCursor): boolean {
-  if (one.finishedAt !== other.finishedAt) return one.finishedAt < other.finishedAt;
-
-  return one.taskId < other.taskId;
-}
-
 export function settledPagesKeep(
   kept: HeldKept<string, KeptSettledPages> | undefined,
 ): SettledPagesKeep {
@@ -141,7 +132,13 @@ export function settledPagesKeep(
     const held = holdings.get(workspaceId);
 
     if (held !== undefined) return held;
-    const fresh: Holding = { window: undefined, agents: new Map(), unverified: [], apart: [] };
+    const fresh: Holding = {
+      lock: Semaphore.makeUnsafe(1),
+      window: undefined,
+      agents: new Map(),
+      unverified: [],
+      apart: [],
+    };
     holdings.set(workspaceId, fresh);
 
     return fresh;
@@ -195,10 +192,13 @@ export function settledPagesKeep(
       });
     });
 
-  const page: SettledPagesKeep["page"] = (workspaceId, before, io) =>
+  const pageOn = (
+    workspaceId: string,
+    held: Holding,
+    before: SettledPageCursor | undefined,
+    io: Parameters<SettledPagesKeep["page"]>[2],
+  ): Effect.Effect<SettledPageAnswer> =>
     Effect.gen(function* () {
-      const held = holdingOf(workspaceId);
-
       const read = (at: SettledPageCursor | undefined) =>
         Effect.map(io.read(at), (landed) => {
           if (landed === undefined) return landed;
@@ -211,20 +211,16 @@ export function settledPagesKeep(
 
       if (before !== undefined) {
         const below = held.window;
+
+        if (below !== undefined && below.before === undefined) return answerOf(undefined);
         const end = below?.before;
-        const from = end !== undefined && !olderThan(before, end) ? end : before;
-        const landed = yield* read(from);
+        const landed = yield* read(end ?? before);
 
         if (landed === undefined) return { failed: true } as const;
-
         const page = pageOf(landed);
-        const at = below?.before !== undefined && sameCursor(below.before, from);
 
-        const laid =
-          at && below?.before !== undefined ? withPageRead(below, below.before, page) : undefined;
-
-        if (below !== undefined && laid !== undefined) {
-          held.window = laid;
+        if (below !== undefined && end !== undefined) {
+          held.window = withPageRead(below, end, page);
           yield* reconcile(held, page, below.rows, io.gone);
         }
 
@@ -289,12 +285,23 @@ export function settledPagesKeep(
       return answerOf(span.window.before);
     });
 
-  const moved: SettledPagesKeep["moved"] = (workspaceId, rows, gone) =>
-    Effect.suspend((): Effect.Effect<SettledMoved> => {
-      const held = holdings.get(workspaceId);
-      const window = held?.window;
+  const page: SettledPagesKeep["page"] = (workspaceId, before, io) =>
+    Effect.suspend(() => {
+      const held = holdingOf(workspaceId);
 
-      if (held === undefined || window === undefined) {
+      return held.lock.withPermits(1)(pageOn(workspaceId, held, before, io));
+    });
+
+  const movedIn = (
+    workspaceId: string,
+    held: Holding,
+    rows: SettledPageRows,
+    gone: readonly string[],
+  ): Effect.Effect<SettledMoved> =>
+    Effect.suspend(() => {
+      const { window } = held;
+
+      if (window === undefined) {
         return Effect.succeed({ taken: { tasks: [], agents: [] }, left: gone, short: false });
       }
 
@@ -305,12 +312,8 @@ export function settledPagesKeep(
       const outside = rows.tasks.flatMap((task) => (within(task) ? [] : [task.id]));
       const leaving = new Set([...gone, ...outside]);
       const stays = (task: SettledTask) => !leaving.has(task.id) && !enteredIds.has(task.id);
-      const laid = [...window.rows.filter(stays), ...entered].toSorted(ranked);
-      const standing = new Set(laid.map((task) => task.id));
-
-      const agents = rows.agents.filter(
-        (agent) => agent.taskId !== null && standing.has(agent.taskId),
-      );
+      held.unverified = held.unverified.filter(stays);
+      held.apart = held.apart.filter(stays);
 
       for (const [id, agent] of held.agents) {
         if (leaving.has(id) || (agent.taskId !== null && leaving.has(agent.taskId))) {
@@ -318,12 +321,30 @@ export function settledPagesKeep(
         }
       }
 
+      const still =
+        entered.length === 0 &&
+        rows.agents.length === 0 &&
+        !window.rows.some((task) => leaving.has(task.id));
+
+      if (still) {
+        return Effect.succeed({
+          taken: { tasks: [], agents: [] },
+          left: [...leaving],
+          short: false,
+        });
+      }
+
+      const laid = [...window.rows.filter(stays), ...entered].toSorted(ranked);
+      const standing = new Set(laid.map((task) => task.id));
+
+      const agents = rows.agents.filter(
+        (agent) => agent.taskId !== null && standing.has(agent.taskId),
+      );
+
       for (const agent of agents) held.agents.set(agent.id, agent);
       const { starts: _starts, ...stood } = window;
       const starts = (window.starts ?? []).filter((start) => standing.has(start.from));
       held.window = { ...stood, rows: laid, ...(starts.length === 0 ? undefined : { starts }) };
-      held.unverified = held.unverified.filter(stays);
-      held.apart = held.apart.filter(stays);
       const short = window.before !== undefined && laid.length < window.rows.length;
 
       return Effect.as(keepNow(workspaceId, held), {
@@ -331,6 +352,17 @@ export function settledPagesKeep(
         left: [...leaving],
         short,
       });
+    });
+
+  const moved: SettledPagesKeep["moved"] = (workspaceId, rows, gone) =>
+    Effect.suspend(() => {
+      const held = holdings.get(workspaceId);
+
+      if (held === undefined) {
+        return Effect.succeed({ taken: { tasks: [], agents: [] }, left: gone, short: false });
+      }
+
+      return held.lock.withPermits(1)(movedIn(workspaceId, held, rows, gone));
     });
 
   return {

@@ -2177,6 +2177,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   const settledCursors = new Map<string, string>();
   const settledWaiting = new Set<string>();
   const settledRunReads = yield* FiberMap.make<string, SettledRunAnswer, never>();
+  const settledRunsOn = new Map<string, TaskListCollections>();
 
   const settledRun = (
     workspaceId: string,
@@ -2233,16 +2234,21 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   ): Effect.Effect<SettledRunAnswer> =>
     Effect.gen(function* () {
       const pending = yield* FiberMap.get(settledRunReads, workspaceId);
+      const joined = settledRunsOn.get(workspaceId) === collections;
+      settledRunsOn.set(workspaceId, collections);
 
-      const reading = Option.isSome(pending)
-        ? pending.value
-        : yield* FiberMap.run(
-            settledRunReads,
-            workspaceId,
-            settledRun(workspaceId, undefined, userId, collections),
-          );
+      const reading =
+        Option.isSome(pending) && joined
+          ? pending.value
+          : yield* FiberMap.run(
+              settledRunReads,
+              workspaceId,
+              settledRun(workspaceId, undefined, userId, collections),
+            );
 
-      return yield* Fiber.join(reading);
+      const read = yield* Fiber.await(reading);
+
+      return Exit.isSuccess(read) ? read.value : { failure: TASK_CALL_FAILURE.UNANSWERED };
     });
 
   const settledAsked = (workspaceId: string, userId: string, sync: string, page?: string) =>
@@ -2272,7 +2278,10 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     (carried: TaskListLiveRows, standing: SyncStanding | undefined) =>
       Effect.gen(function* () {
         if (taskList.collections !== collections) return;
-        const delta = standing?.past !== undefined && standing.carried === undefined;
+        const delta =
+          standing?.past !== undefined &&
+          standing.carried === undefined &&
+          settledCursors.has(workspaceId);
 
         if (!delta) {
           settledCursors.delete(workspaceId);
@@ -2296,6 +2305,61 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         answers.answered(settledKeep.end(workspaceId) ?? {});
       });
 
+  const settledFollowedFrom = (
+    workspaceId: string,
+    userId: string,
+    cursor: string,
+    take: ReturnType<typeof settledTaken>,
+  ): Effect.Effect<boolean> =>
+    Effect.gen(function* () {
+      const first = yield* firstRead(settledAsked(workspaceId, userId, cursor));
+
+      if ("failure" in first) return first.gone !== true;
+
+      return yield* followTakingRows(
+        {
+          poll: (_after, _cursor, sync, page) =>
+            settledAsked(workspaceId, userId, sync ?? "", page),
+        },
+        first,
+        TASK_SET_ROWS,
+        take,
+      ).pipe(
+        Effect.as(false),
+        Effect.catch((broken) =>
+          Effect.sync(() => {
+            settledCursors.delete(workspaceId);
+
+            return broken.reason !== LIVE_GONE;
+          }),
+        ),
+      );
+    });
+
+  const settledFollowAttempt = (
+    workspaceId: string,
+    answers: HeldAnswers<AppSettledRun>,
+    userId: string,
+  ): Effect.Effect<boolean> =>
+    Effect.gen(function* () {
+      const { collections } = taskList;
+
+      const run = settledCursors.has(workspaceId)
+        ? undefined
+        : yield* settledRunRead(workspaceId, userId, collections);
+
+      const failed = run !== undefined && "failure" in run;
+      const cursor = settledCursors.get(workspaceId);
+
+      if (failed) answers.unanswered();
+      else answers.answered(settledKeep.end(workspaceId) ?? {});
+
+      if (failed || cursor === undefined) return failed;
+      const take = settledTaken(workspaceId, answers, collections, userId);
+
+      return yield* settledFollowedFrom(workspaceId, userId, cursor, take);
+    });
+
   const followedSettled = (
     workspaceId: string,
     answers: HeldAnswers<AppSettledRun>,
@@ -2303,55 +2367,13 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     Effect.suspend(() => {
       const userId = dependencies.accountId();
 
-      if (!readableOutside() || userId === undefined) {
-        settledWaiting.add(workspaceId);
-
-        return Effect.void;
+      if (readableOutside() && userId !== undefined) {
+        return restarting(settledFollowAttempt(workspaceId, answers, userId));
       }
 
-      const { collections } = taskList;
-      const take = settledTaken(workspaceId, answers, collections, userId);
+      settledWaiting.add(workspaceId);
 
-      const attempt = Effect.gen(function* () {
-        const run = settledCursors.has(workspaceId)
-          ? undefined
-          : yield* settledRunRead(workspaceId, userId, collections);
-
-        if (run !== undefined && "failure" in run) {
-          answers.unanswered();
-
-          return true;
-        }
-
-        const cursor = settledCursors.get(workspaceId);
-        answers.answered(settledKeep.end(workspaceId) ?? {});
-
-        if (cursor === undefined) return false;
-        const first = yield* firstRead(settledAsked(workspaceId, userId, cursor));
-
-        if ("failure" in first) return first.gone !== true;
-
-        return yield* followTakingRows(
-          {
-            poll: (_after, _cursor, sync, page) =>
-              settledAsked(workspaceId, userId, sync ?? "", page),
-          },
-          first,
-          TASK_SET_ROWS,
-          take,
-        ).pipe(
-          Effect.as(false),
-          Effect.catch((broken) =>
-            Effect.sync(() => {
-              settledCursors.delete(workspaceId);
-
-              return broken.reason !== LIVE_GONE;
-            }),
-          ),
-        );
-      });
-
-      return restarting(attempt);
+      return Effect.void;
     });
 
   const settledRuns = yield* heldSlice<typeof LIVE_READ.TASK_PAGE, string>({
@@ -4074,6 +4096,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       MutableHashMap.clear(personSets);
       MutableHashSet.clear(peopleWaiting);
       yield* FiberMap.clear(settledRunReads);
+      settledRunsOn.clear();
       settledCursors.clear();
       settledWaiting.clear();
 
