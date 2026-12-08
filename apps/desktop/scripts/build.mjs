@@ -149,14 +149,12 @@ async function assertModuleEntry(document, entry) {
   }
 }
 
-async function assertProductionBundle(bundle) {
-  const source = await fs.readFile(path.join(outputRoot, bundle), "utf8");
-
-  if (source.includes("process.env.NODE_ENV")) {
-    throw new Error(
-      `${bundle} must not read NODE_ENV at run time, which a packaged app leaves unset`,
-    );
-  }
+function assertProductionBundles(bundles) {
+  execFileSync(
+    path.join(appRoot, "..", "..", "scripts", "assert-production-bundles.sh"),
+    bundles.map((bundle) => path.join(outputRoot, bundle)),
+    { stdio: "inherit" },
+  );
 }
 
 function sentryCli(...args) {
@@ -362,11 +360,14 @@ await Promise.all(
   ),
 );
 
-await Promise.all(
-  ["main.js", "kept-collections.js", "mirror-match.js", "task-code.js", "preload.js"].map(
-    assertProductionBundle,
-  ),
-);
+assertProductionBundles([
+  "main.js",
+  "kept-collections.js",
+  "mirror-match.js",
+  "task-code.js",
+  "preload.js",
+  "renderer",
+]);
 
 await Promise.all(
   panelStaticDirectories().map(({ from, to }) =>
