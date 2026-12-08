@@ -59,6 +59,8 @@ interface SizeRow {
 
 const AUTO_VACUUM_INCREMENTAL = 2;
 
+const SHRINK_STEP_BYTES = 256 * 1024;
+
 interface OpenedRow {
   readonly name: string;
 }
@@ -181,10 +183,20 @@ async function fileBytes(driver: SQLiteDriver): Promise<number> {
 async function shrunk(driver: SQLiteDriver): Promise<void> {
   const [mode] = await driver.query<SizeRow>("PRAGMA auto_vacuum");
 
-  await driver.exec(
-    mode?.auto_vacuum === AUTO_VACUUM_INCREMENTAL ? "PRAGMA incremental_vacuum" : "VACUUM",
+  if (mode?.auto_vacuum !== AUTO_VACUUM_INCREMENTAL) return;
+  const [free] = await driver.query<SizeRow>("PRAGMA freelist_count");
+  const [size] = await driver.query<SizeRow>("PRAGMA page_size");
+
+  const stepPages = Math.max(
+    1,
+    Math.floor(SHRINK_STEP_BYTES / (size?.page_size ?? SHRINK_STEP_BYTES)),
   );
-  await driver.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+
+  const steps = Math.ceil((free?.freelist_count ?? 0) / stepPages);
+
+  for (let step = 0; step < steps; step += 1) {
+    await driver.exec(`PRAGMA incremental_vacuum(${stepPages})`);
+  }
 }
 
 async function dropped(generations: Generations, name: string): Promise<void> {

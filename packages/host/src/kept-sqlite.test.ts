@@ -344,13 +344,17 @@ it.effect(
 );
 
 const FILES_MADE = [
-  { made: "made by the store", before: [] },
-  { made: "made without incremental vacuum", before: ["CREATE TABLE made_before (id INTEGER)"] },
+  { made: "made by the store", before: [], shrinks: true },
+  {
+    made: "made without incremental vacuum",
+    before: ["CREATE TABLE made_before (id INTEGER)"],
+    shrinks: false,
+  },
 ] as const;
 
 it.effect.each(FILES_MADE)(
-  "a store $made, opened over its budget, drops whole kinds, the one opened longest ago first, until its file fits, keeps the rest, and, only once asked for its size after the first draw, shrinks its file and says how many it dropped and how large its file is",
-  ({ before }) =>
+  "a store $made, opened over its budget, drops whole kinds, the one opened longest ago first, until what it holds fits, keeps the rest, and, only once asked for its size after the first draw, shrinks its file where it can in small steps and says how many it dropped and how large its file is",
+  ({ before, shrinks }) =>
     Effect.gen(function* () {
       const file = join(yield* temporaryDirectoryScoped("kept-sqlite-"), "collections.sqlite");
 
@@ -400,9 +404,9 @@ it.effect.each(FILES_MADE)(
         large: 0,
         newest: 10,
         fitsBeforeSized: false,
-        fitsOnDisk: true,
+        fitsOnDisk: shrinks,
         evictedKinds: 2,
-        reportsItsFile: true,
+        reportsItsFile: shrinks,
       });
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
