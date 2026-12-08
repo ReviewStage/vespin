@@ -32,6 +32,7 @@ import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
 import { type AppDescriptionComments, type AppState, AT_HEAD, NO_REPOSITORY } from "./app-state.js";
 import { CommentSubjectKey, descriptionCommentReads } from "./description-comment-reads.js";
+import { descriptionDrafts } from "./description-drafts.js";
 import type { HeldKeptStore } from "./held-kept.js";
 import {
   DESKTOP_COLLECTIONS_BUDGET_BYTES,
@@ -798,6 +799,56 @@ it.effect(
       assert.deepEqual(pool.queued(), []);
       yield* Scope.close(again, Exit.void);
     }).pipe(Effect.provide(LOCAL_PLATFORM)),
+);
+
+it.effect(
+  "an edit kept through a relaunch that conflicts once sent is kept on the device as the task's draft, with the body it met, through another relaunch",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-draft-");
+      const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
+      const launched = launchedOver(directory, "edit-key");
+
+      const quit = yield* Scope.make();
+      const before = yield* Scope.provide(quit)(launched);
+      const first = yield* Scope.provide(quit)(subject(service, { pool: before.pool }));
+      yield* first.openTask(INVITES);
+      yield* followSettled;
+      const base = first.description(INVITES)?.description.body ?? "";
+      const typed = `${base}\n\nInvites expire.`;
+      const theirs = `${base}\n\nOnly owners invite.`;
+      service.editUntaken = TASK_CALL_FAILURE.UNANSWERED;
+
+      yield* Effect.forkIn(
+        first.call("TASKS_EDIT", {
+          taskId: INVITES,
+          edit: { description: { base, value: typed } },
+        }),
+        quit,
+      );
+      yield* followSettled;
+      yield* Scope.close(quit, Exit.void);
+
+      const again = yield* Scope.make();
+      const relaunch = yield* Scope.provide(again)(launched);
+      const relaunched = yield* Scope.provide(again)(subject(service, { pool: relaunch.pool }));
+      yield* relaunch.pool.requeue(relaunch.waiting, relaunched.tasks.queueable);
+      service.editUntaken = undefined;
+      service.editAnswer = { conflict: { current: theirs } };
+      yield* relaunch.pool.resend;
+      yield* followSettled;
+      yield* Scope.close(again, Exit.void);
+
+      const last = yield* launched;
+      const drafts = yield* descriptionDrafts(last.pool);
+
+      assert.deepEqual(yield* drafts.loaded(INVITES), {
+        id: INVITES,
+        draft: typed,
+        base,
+        current: theirs,
+      });
+    }).pipe(Effect.provide(SYNCED_PLATFORM)),
 );
 
 it.effect(

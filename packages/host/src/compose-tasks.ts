@@ -187,6 +187,7 @@ import {
   descriptionCommentReads,
 } from "./description-comment-reads.js";
 import { descriptionCommentWrites } from "./description-comment-writes.js";
+import { descriptionDrafts } from "./description-drafts.js";
 import { descriptionWrites } from "./description-writes.js";
 import { droppedRowsCount } from "./dropped-rows.js";
 import { lateService } from "./effect/kernel.js";
@@ -1325,7 +1326,10 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     );
   }
 
+  const drafts = yield* descriptionDrafts(dependencies.pool);
+
   const descriptionWritten = descriptionWrites({
+    conflicted: drafts.kept,
     edit: (taskId, edit, key) =>
       gate()
         ? serial(served(client.edit(taskId, edit, key)))
