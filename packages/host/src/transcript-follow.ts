@@ -409,7 +409,7 @@ export function heldTranscript(answers: HeldAnswers<AppTranscript>): HeldTranscr
 
 type TranscriptLog = LogWindow<AgentTranscriptMessage, string>;
 
-function logOf({ messages, before, gaps, starts }: AppTranscript): TranscriptLog {
+export function logOf({ messages, before, gaps, starts }: AppTranscript): TranscriptLog {
   return {
     rows: messages,
     ...(before === undefined ? undefined : { before }),
