@@ -37,7 +37,7 @@ import { confirmWrite, type SyncStanding, syncIdOf, type TxWait } from "./live-f
 import { SWITCHED_STORED } from "./sync-switches.js";
 import { archivedAgents, heldApart, mergedByStart } from "./task-list-archived.js";
 import { taskListContinuations } from "./task-list-continuations.js";
-import { agentsOfTasks, newestAgents, newestPlans } from "./task-list-first.js";
+import { firstAgents, firstPlans, newestAgents, newestPlans } from "./task-list-first.js";
 import { taskListPullRequests } from "./task-list-pull-requests.js";
 import type { AgentRow, PastGrace, PlanRow } from "./task-list-rows.js";
 import { planTallies } from "./task-list-tallies.js";
@@ -52,7 +52,7 @@ export const PLAN: RowKind<PlanRow, FieldChange<PlanRow>> = {
   ...fieldKind((row: PlanRow) => row.id),
   stored: SWITCHED_STORED.PLAN,
   keptOffDisk: true,
-  indexed: [{ field: (row) => row.updatedAt }, { field: (row) => row.pinnedAt }],
+  indexed: [{ field: (row) => row.id }, { field: (row) => row.updatedAt }],
   first: newestPlans,
 };
 
@@ -60,7 +60,11 @@ export const AGENT: RowKind<AgentRow, FieldChange<AgentRow>> = {
   ...fieldKind((row: AgentRow) => row.id),
   stored: SWITCHED_STORED.AGENT,
   keptOffDisk: true,
-  indexed: [{ field: (row) => row.taskId }, { field: (row) => row.createdAt }],
+  indexed: [
+    { field: (row) => row.id },
+    { field: (row) => row.taskId },
+    { field: (row) => row.createdAt },
+  ],
   first: newestAgents,
 };
 
@@ -250,6 +254,12 @@ export function taskListCollections(
         return ticks.drawn;
       });
 
+    const pinnedTask = (row: PlanRow) =>
+      row.pinnedAt !== null ||
+      [...(agentsOfTask.get(row.id) ?? [])].some(
+        (id) => (agents.row(id)?.pinnedAt ?? null) !== null,
+      );
+
     const planCollection = yield* pool.collection(PLAN);
     const agentCollection = yield* pool.collection(AGENT);
 
@@ -259,7 +269,8 @@ export function taskListCollections(
       adopts: () => true,
       kept: KEPT_LIST.TASK_LIST_PLANS,
       owns: true,
-      restores: { first: () => newestPlans(planCollection) },
+      ranks: (row) => (pinnedTask(row) ? Number.NEGATIVE_INFINITY : -row.updatedAt),
+      restores: { first: (held) => firstPlans(planCollection, held) },
     });
 
     const agentsDrawn = (keys: readonly string[]) => {
@@ -314,11 +325,13 @@ export function taskListCollections(
       confirmation,
       kept: KEPT_LIST.TASK_LIST_AGENTS,
       owns: true,
+      ranks: (row) => (row.taskId === null ? Number.NEGATIVE_INFINITY : -row.createdAt),
       restores: {
-        first: () =>
-          agentsOfTasks(
+        first: (held) =>
+          firstAgents(
             agentCollection,
             plans.rows().map((row) => row.id),
+            held,
           ),
       },
     });
@@ -369,21 +382,19 @@ export function taskListCollections(
     const unverified = new Set<string>();
     const undrawn = new Set<string>();
 
-    yield* Effect.forkScoped(
-      Effect.gen(function* () {
-        yield* coldPlans.restored;
-        yield* coldAgents.restored;
-        coldPlanKeys = coldPlans.synced().map((row) => row.id);
-        coldAgentKeys = coldAgents.synced().map((row) => row.id);
+    const coldRestored = Effect.gen(function* () {
+      yield* coldPlans.restored;
+      yield* coldAgents.restored;
+      coldPlanKeys = coldPlans.synced().map((row) => row.id);
+      coldAgentKeys = coldAgents.synced().map((row) => row.id);
 
-        for (const id of coldPlanKeys) {
-          unverified.add(id);
-          undrawn.add(id);
-        }
+      for (const id of coldPlanKeys) {
+        unverified.add(id);
+        undrawn.add(id);
+      }
 
-        yield* Deferred.succeed(coldReady, undefined);
-      }),
-    );
+      yield* Deferred.succeed(coldReady, undefined);
+    });
 
     const coldPlanDrawn = (key: string) => (undrawn.has(key) ? undefined : coldPlans.row(key));
 
@@ -527,6 +538,8 @@ export function taskListCollections(
     yield* Effect.addFinalizer(() => Deferred.succeed(keptDrawn, undefined));
     yield* Effect.addFinalizer(() => Deferred.succeed(keptRestored, undefined));
 
+    yield* Effect.forkScoped(Effect.andThen(Deferred.await(keptDrawn), coldRestored));
+
     const restoredBehind = (first: Effect.Effect<void>, rest: () => Effect.Effect<void>) =>
       Effect.gen(function* () {
         yield* first;
@@ -590,6 +603,7 @@ export function taskListCollections(
 
     const drawnCold = (rows: TaskListLiveRows, at: ColdMark, tries: number): Effect.Effect<void> =>
       Effect.gen(function* () {
+        yield* Deferred.await(coldReady);
         const letGoSince = (id: string) => (letGoAt.get(id) ?? 0) > at.answers;
         const drawnLater = (id: string) => (coldDrawnBy.get(id) ?? 0) > at.asked;
 
@@ -650,32 +664,35 @@ export function taskListCollections(
       });
 
     const coldGone = (ids: readonly string[]): Effect.Effect<void> =>
-      Effect.suspend(() => {
-        const named = new Set(ids);
-        const gone = new Set(ids.filter((id) => !plans.holds(id) && coldPlans.holds(id)));
+      Effect.andThen(
+        Deferred.await(coldReady),
+        Effect.suspend(() => {
+          const named = new Set(ids);
+          const gone = new Set(ids.filter((id) => !plans.holds(id) && coldPlans.holds(id)));
 
-        const agentsGone = coldAgentKeys.filter(
-          (id) =>
-            gone.has(coldAgents.row(id)?.taskId ?? "") || (named.has(id) && !agents.holds(id)),
-        );
+          const agentsGone = coldAgentKeys.filter(
+            (id) =>
+              gone.has(coldAgents.row(id)?.taskId ?? "") || (named.has(id) && !agents.holds(id)),
+          );
 
-        if (gone.size + agentsGone.length === 0) return Effect.void;
-        const at = mark();
+          if (gone.size + agentsGone.length === 0) return Effect.void;
+          const at = mark();
 
-        for (const id of [...gone, ...agentsGone]) coldDrawnBy.set(id, at.asked);
+          for (const id of [...gone, ...agentsGone]) coldDrawnBy.set(id, at.asked);
 
-        verified(gone);
-        const agentsLeft = new Set(agentsGone);
-        coldPlanKeys = coldPlanKeys.filter((id) => !gone.has(id));
-        coldAgentKeys = coldAgentKeys.filter((id) => !agentsLeft.has(id));
+          verified(gone);
+          const agentsLeft = new Set(agentsGone);
+          coldPlanKeys = coldPlanKeys.filter((id) => !gone.has(id));
+          coldAgentKeys = coldAgentKeys.filter((id) => !agentsLeft.has(id));
 
-        return Effect.gen(function* () {
-          yield* coldAnswered([], []);
-          plansDrawn([...gone]);
-          agentsDrawn(agentsGone);
-          yield* redraw();
-        });
-      });
+          return Effect.gen(function* () {
+            yield* coldAnswered([], []);
+            plansDrawn([...gone]);
+            agentsDrawn(agentsGone);
+            yield* redraw();
+          });
+        }),
+      );
 
     return {
       answer: (answeredRows, standing, liveSince, kept) =>
@@ -823,20 +840,23 @@ export function taskListCollections(
       cold: (rows, at) => drawnCold(rows, at, 0),
       coldGone,
       restore: (id) =>
-        Effect.suspend(() => {
-          const taskId = coldPlans.holds(id) ? id : (coldAgents.row(id)?.taskId ?? undefined);
+        Effect.andThen(
+          Deferred.await(coldReady),
+          Effect.suspend(() => {
+            const taskId = coldPlans.holds(id) ? id : (coldAgents.row(id)?.taskId ?? undefined);
 
-          if (taskId === undefined || !unverified.has(taskId) || plans.holds(taskId)) {
-            return Effect.undefined;
-          }
+            if (taskId === undefined || !unverified.has(taskId) || plans.holds(taskId)) {
+              return Effect.undefined;
+            }
 
-          if (!undrawn.has(taskId)) return Effect.succeed(taskId);
-          undrawn.delete(taskId);
-          plansDrawn([taskId]);
-          agentsDrawn(coldAgentKeys.filter((key) => coldAgents.row(key)?.taskId === taskId));
+            if (!undrawn.has(taskId)) return Effect.succeed(taskId);
+            undrawn.delete(taskId);
+            plansDrawn([taskId]);
+            agentsDrawn(coldAgentKeys.filter((key) => coldAgents.row(key)?.taskId === taskId));
 
-          return Effect.as(redraw(), taskId);
-        }),
+            return Effect.as(redraw(), taskId);
+          }),
+        ),
     };
   });
 }

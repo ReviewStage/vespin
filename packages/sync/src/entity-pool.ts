@@ -51,7 +51,7 @@ export interface FirstWindow extends HeldWindow {
 }
 
 export interface RestoredBehind {
-  readonly first?: () => FirstWindow;
+  readonly first?: (held: readonly string[]) => FirstWindow;
 }
 
 export interface RowKind<Row extends object, Change> {
@@ -148,6 +148,7 @@ export interface PoolRead<Row, Change = unknown> {
   readonly redraw: (keys: readonly string[]) => Effect.Effect<void>;
   readonly confirmation: () => Confirmation | undefined;
   readonly adopts?: (row: Row) => boolean;
+  readonly ranks?: (row: Row) => number;
   readonly beside?: {
     readonly shows: (key: string) => boolean;
     readonly take: (change: Change) => void;
@@ -806,6 +807,7 @@ function heldKeys<Row extends object>(
 function heldMark<Row extends object, Change>(
   rows: KindRows<Row, Change>,
   kept: KeptRead<Row>,
+  ranks: ((row: Row) => number) | undefined,
   next: ReadonlySet<string>,
   taken: ReadonlyMap<string, Row>,
   at: bigint | undefined,
@@ -817,7 +819,8 @@ function heldMark<Row extends object, Change>(
     return (stale ? undefined : taken.get(key)) ?? rows.synced.row(key);
   };
 
-  const all = [...next].flatMap((key) => current(key) ?? []);
+  const held = [...next].flatMap((key) => current(key) ?? []);
+  const all = ranks === undefined ? held : held.toSorted((a, b) => ranks(a) - ranks(b));
   const keys = cut(kept, all).map((row) => rows.kind.key(row));
   const was = heldKeys(rows.synced, kept);
 
@@ -1009,15 +1012,25 @@ function keptRestored<Row extends object, Change>(
     const { first } = behind;
 
     if (first !== undefined) {
-      const loaded = yield* keptRowsIn(rows, first);
+      const loaded = yield* keptRowsIn(rows, () => first(keys));
       adoptedIn(rows, holding, keys, loaded);
     }
 
+    const scope = yield* Effect.scope;
     const done = yield* Deferred.make<void>();
+    let started = false;
 
-    yield* Effect.forkScoped(Effect.ensuring(restoredWhole, Deferred.succeed(done, undefined)));
+    const start = Effect.suspend(() => {
+      if (started) return Effect.void;
+      started = true;
 
-    return Deferred.await(done);
+      return Effect.forkIn(
+        Effect.flatMap(Effect.exit(restoredWhole), (exit) => Deferred.done(done, exit)),
+        scope,
+      );
+    });
+
+    return Effect.andThen(start, Deferred.await(done));
   });
 }
 
@@ -1128,7 +1141,7 @@ function stood<Row extends object, Change>(
             const marks = [
               ...cursorMark(rows.synced, keptRead, how),
               ...(rows.synced.kept && restoring !== undefined
-                ? heldMark(rows, restoring, heldNext(), taken, at)
+                ? heldMark(rows, restoring, read.ranks, heldNext(), taken, at)
                 : []),
             ];
 

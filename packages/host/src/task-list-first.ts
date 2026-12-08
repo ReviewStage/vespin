@@ -1,33 +1,13 @@
 import type { FirstWindow, RowCollection } from "@repo/sync";
-import { createLiveQueryCollection, gt, inArray } from "@tanstack/db";
+import { createLiveQueryCollection, inArray, or } from "@tanstack/db";
 import type { AgentRow, PlanRow } from "./task-list-rows.js";
 
 const FIRST_TASKS = 50;
 
 const FIRST_AGENTS = 100;
 
-interface LiveWindow {
-  readonly preload: () => Promise<void>;
-  readonly cleanup: () => Promise<void>;
-  readonly toArray: readonly object[];
-}
-
-function together(windows: readonly LiveWindow[]): FirstWindow {
-  return {
-    preload: async () => {
-      await Promise.all(windows.map((window) => window.preload()));
-    },
-    cleanup: async () => {
-      await Promise.all(windows.map((window) => window.cleanup()));
-    },
-    get toArray() {
-      return windows.flatMap((window) => window.toArray);
-    },
-  };
-}
-
 export function newestPlans(rows: RowCollection<PlanRow, string>): FirstWindow {
-  const newest = createLiveQueryCollection({
+  return createLiveQueryCollection({
     query: (q) =>
       q
         .from({ plan: rows })
@@ -35,13 +15,6 @@ export function newestPlans(rows: RowCollection<PlanRow, string>): FirstWindow {
         .limit(FIRST_TASKS),
     startSync: true,
   });
-
-  const pinned = createLiveQueryCollection({
-    query: (q) => q.from({ plan: rows }).where(({ plan }) => gt(plan.pinnedAt, 0)),
-    startSync: true,
-  });
-
-  return together([newest, pinned]);
 }
 
 export function newestAgents(rows: RowCollection<AgentRow, string>): FirstWindow {
@@ -55,12 +28,29 @@ export function newestAgents(rows: RowCollection<AgentRow, string>): FirstWindow
   });
 }
 
-export function agentsOfTasks(
-  rows: RowCollection<AgentRow, string>,
-  taskIds: readonly string[],
+export function firstPlans(
+  rows: RowCollection<PlanRow, string>,
+  held: readonly string[],
 ): FirstWindow {
   return createLiveQueryCollection({
-    query: (q) => q.from({ agent: rows }).where(({ agent }) => inArray(agent.taskId, [...taskIds])),
+    query: (q) =>
+      q.from({ plan: rows }).where(({ plan }) => inArray(plan.id, held.slice(0, FIRST_TASKS))),
+    startSync: true,
+  });
+}
+
+export function firstAgents(
+  rows: RowCollection<AgentRow, string>,
+  taskIds: readonly string[],
+  held: readonly string[],
+): FirstWindow {
+  return createLiveQueryCollection({
+    query: (q) =>
+      q
+        .from({ agent: rows })
+        .where(({ agent }) =>
+          or(inArray(agent.taskId, [...taskIds]), inArray(agent.id, held.slice(0, FIRST_AGENTS))),
+        ),
     startSync: true,
   });
 }

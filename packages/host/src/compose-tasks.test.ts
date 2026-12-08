@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { HOSTED_API_ERROR } from "@repo/features";
@@ -32,10 +33,16 @@ import { afterEach, vi } from "vitest";
 import { type AppDescriptionComments, type AppState, AT_HEAD, NO_REPOSITORY } from "./app-state.js";
 import { CommentSubjectKey, descriptionCommentReads } from "./description-comment-reads.js";
 import type { HeldKeptStore } from "./held-kept.js";
+import {
+  DESKTOP_COLLECTIONS_BUDGET_BYTES,
+  keptCollectionsOver,
+  keptSqliteStore,
+  type SqlitePrimitives,
+} from "./kept-sqlite.js";
 import { localCopy } from "./local-copy.js";
 import { LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
-import { nodeSqliteDriverLayer } from "./node/index.js";
+import { nodeSqliteDriverLayer, nodeSqlitePrimitives } from "./node/index.js";
 import { SWITCHED_KINDS, SWITCHED_STORED } from "./sync-switches.js";
 import { PLAN } from "./task-list-collections.js";
 import { memoryKept } from "./testing/memory-kept.js";
@@ -74,6 +81,54 @@ const SYNCED_PLATFORM = Layer.mergeAll(
       return { ...driver, collections: { ...collections, kept: SWITCHED_KINDS } };
     }),
   ).pipe(Layer.provide(nodeSqliteDriverLayer)),
+);
+
+const WHOLE_KIND_READ = /^SELECT key, value, metadata, row_version FROM "[^"]+"\s*$/;
+
+let wholeKindReads: Promise<void> = Promise.resolve();
+
+const heldWhole = (primitives: SqlitePrimitives): SqlitePrimitives => ({
+  ...primitives,
+  all: async (sql, params) => {
+    if (WHOLE_KIND_READ.test(sql.trim())) await wholeKindReads;
+
+    return primitives.all(sql, params);
+  },
+});
+
+const WHOLE_HELD_PLATFORM = Layer.mergeAll(
+  NodeFileSystem.layer,
+  NodePath.layer,
+  Layer.succeed(LocalDatabaseDriver, {
+    open: (file) => {
+      const database = new DatabaseSync(file);
+
+      return {
+        exec: (sql) => database.exec(sql),
+        prepare: (sql) => {
+          const statement = database.prepare(sql);
+
+          return {
+            run: (...parameters) => {
+              statement.run(...parameters);
+            },
+            all: (...parameters) => statement.all(...parameters),
+          };
+        },
+        close: () => database.close(),
+      };
+    },
+    collections: {
+      open: async (file) =>
+        keptCollectionsOver(
+          await keptSqliteStore(
+            heldWhole(nodeSqlitePrimitives(file)),
+            DESKTOP_COLLECTIONS_BUDGET_BYTES,
+          ),
+        ),
+      kept: SWITCHED_KINDS,
+    },
+  }),
 );
 
 const PLATFORMS = [
@@ -1510,6 +1565,48 @@ it.effect.each(
       yield* again.settled;
       yield* again.quit;
     }).pipe(Effect.provide(platform)),
+);
+
+const heldRestore = (directory: string, service: FakeService) =>
+  Effect.gen(function* () {
+    const held = Promise.withResolvers<void>();
+    wholeKindReads = held.promise;
+    service.listLive = () => Effect.never;
+    const quit = yield* Scope.make();
+    const { pool } = yield* Scope.provide(quit)(launchedOver(directory, "cold-key"));
+    const launch = yield* Scope.provide(quit)(subject(service, { pool, syncs: true }));
+
+    const opened = (taskId: string) =>
+      Effect.gen(function* () {
+        const opening = yield* Effect.forkChild(launch.call("TASKS_LOAD", { taskId }));
+        yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+        held.resolve();
+        yield* Fiber.join(opening);
+        yield* launch.settled;
+
+        return launch.last()?.tasks.map((each) => each.name);
+      });
+
+    return { opened, quit: Scope.close(quit, Exit.void) };
+  }).pipe(Effect.ensuring(Effect.sync(() => (wholeKindReads = Promise.resolve()))));
+
+it.effect(
+  "a settled task kept from before opens from the device while the list and the task's own read are unanswered, once the kept settled tasks restore",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-cold-");
+      const service = fakeService([OPEN_TASK, BILLING_DONE]);
+
+      const before = yield* coldLaunch(directory, service, true);
+      yield* before.call("TASKS_LOAD", { taskId: BILLING });
+      yield* before.settled;
+      yield* before.quit;
+
+      service.taskRowsFail = true;
+      const after = yield* heldRestore(directory, service);
+      assert.ok((yield* after.opened(BILLING))?.includes("Billing export"));
+      yield* after.quit;
+    }).pipe(Effect.provide(WHOLE_HELD_PLATFORM)),
 );
 
 it.effect.each(PLATFORMS)(

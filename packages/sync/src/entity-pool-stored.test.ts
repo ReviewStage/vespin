@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "@effect/vitest";
-import { createLiveQueryCollection } from "@tanstack/db";
+import { createLiveQueryCollection, inArray } from "@tanstack/db";
 import { Deferred, Effect, Exit, Fiber, Scope } from "effect";
 import {
   type CollectionsStore,
@@ -693,14 +693,15 @@ it.effect(
 );
 
 it.effect(
-  "a read restoring behind a first window stands with the window's held rows, and holds the rest in saved order once restored",
+  "a read restoring behind a first window saves its held keys in its rank, stands with the first of them, and holds the rest in that order once restored",
   () =>
     Effect.gen(function* () {
       const file = join(yield* folder, "account.sqlite");
+      const ranks = (row: Row) => -row.name.charCodeAt(0);
 
       yield* launch(file, (pool) =>
         Effect.gen(function* () {
-          const owner = yield* standing(pool, { owns: true, restores: true, kept: KEPT });
+          const owner = yield* standing(pool, { owns: true, restores: true, ranks, kept: KEPT });
           yield* owner.rows.answer([ADA, BO, CY], { cursor: { at: "7" } });
         }),
       );
@@ -709,17 +710,14 @@ it.effect(
         Effect.gen(function* () {
           const collection = yield* pool.collection(STORED);
 
-          const newest = () =>
+          const first = (held: readonly string[]) =>
             createLiveQueryCollection({
               query: (q) =>
-                q
-                  .from({ row: collection })
-                  .orderBy(({ row }) => row.name, { direction: "desc", stringSort: "lexical" })
-                  .limit(1),
+                q.from({ row: collection }).where(({ row }) => inArray(row.id, held.slice(0, 1))),
               startSync: true,
             });
 
-          return yield* standing(pool, { owns: true, restores: { first: newest }, kept: KEPT });
+          return yield* standing(pool, { owns: true, restores: { first }, ranks, kept: KEPT });
         });
 
       const names = (rows: HeldRows<Row, FieldChange<Row>>) => rows.rows().map((row) => row.name);
@@ -734,6 +732,6 @@ it.effect(
         }),
       );
 
-      assert.deepEqual(seen, { atStand: ["Cy"], restored: ["Ada", "Bo", "Cy"] });
+      assert.deepEqual(seen, { atStand: ["Cy"], restored: ["Cy", "Bo", "Ada"] });
     }),
 );
