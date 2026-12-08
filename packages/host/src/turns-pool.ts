@@ -90,6 +90,25 @@ function drawnQuery(
   });
 }
 
+function newestOf(
+  collection: RowCollection<PooledTurn, string>,
+  transcript: Transcript,
+  shows: number,
+): Effect.Effect<readonly PooledTurn[]> {
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const query = yield* Effect.acquireRelease(
+        Effect.sync(() => drawnQuery(collection, transcript, shows)),
+        (made) => Effect.promise(() => made.cleanup()),
+      );
+
+      yield* Effect.promise(() => query.preload());
+
+      return query.toArray.map((row) => rowOf<PooledTurn, object>(row));
+    }),
+  );
+}
+
 export interface TranscriptHeadRow {
   readonly id: string;
   readonly head: TranscriptHead;
@@ -1021,7 +1040,13 @@ export function turnsPool(
     const kept: TurnsPool["kept"] = (agentId) =>
       Effect.gen(function* () {
         const held = yield* standing;
-        const turns = yield* heldOf(held.collection, { agentId, call: OWN_TRANSCRIPT });
+
+        const turns = yield* newestOf(
+          held.collection,
+          { agentId, call: OWN_TRANSCRIPT },
+          TURNS_FIRST_DRAWN,
+        );
+
         const head = yield* keptHeadOf(yield* pool.collection(TRANSCRIPT_HEAD), agentId);
 
         const messages = turns

@@ -3185,6 +3185,37 @@ it.effect(
     }),
 );
 
+it.effect.each([
+  { served: 1, laid: 1, head: "no head kept yet" },
+  { served: 60, laid: 50, head: "more turns kept than its first page" },
+])(
+  "with transcripts kept, an agent's own transcript with $head lays its newest kept turns, $laid of $served",
+  ({ served, laid }) =>
+    Effect.gen(function* () {
+      const pool = yield* entityPool();
+      const read = transcriptRead();
+
+      const turns = yield* turnsPool({
+        pool,
+        on: () => true,
+        seal: read.seal,
+        before: read.before,
+      });
+
+      const harness = yield* subject({ pool, turns });
+      read.serve(
+        AGENT_ID,
+        Array.from({ length: served }, (_, at) => windowRow(AGENT_ID, at + 1)),
+      );
+      yield* harness.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+      yield* settled;
+
+      const opened = harness.held().at(-1);
+      assert.equal(opened?.messages.length, laid);
+      assert.equal(opened?.messages.at(-1)?.seq, served);
+    }),
+);
+
 it.effect(
   "with transcripts kept, an agent's own transcript the reader loses after it opened is laid unanswered, as one followed on its own read is",
   () =>

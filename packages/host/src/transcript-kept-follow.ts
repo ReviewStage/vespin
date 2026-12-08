@@ -9,12 +9,10 @@ import {
 import type { KeptTranscript } from "./turns-pool.js";
 
 function keptLaid(held: HeldTranscript, kept: KeptTranscript): Effect.Effect<void> {
-  if (kept.head === undefined) return Effect.void;
-
   return held.answered({
     messages: kept.messages,
     pages: 1,
-    word: { ...kept.head, caughtUp: true },
+    ...(kept.head === undefined ? undefined : { word: { ...kept.head, caughtUp: true } }),
   });
 }
 
