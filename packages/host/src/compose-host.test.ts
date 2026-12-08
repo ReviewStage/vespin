@@ -323,7 +323,22 @@ describe("the account's local database", () => {
 
   const heldOpen = Effect.all({ reached: Deferred.make<void>(), laid: Deferred.make<void>() });
 
-  const tabBackend = (stateRoot: string, workspacesLaid?: Held, openHeld?: Held) =>
+  const OPEN_HELD_AT = {
+    BEFORE: "before",
+    AFTER: "after",
+  } as const;
+
+  type OpenHeldAt = (typeof OPEN_HELD_AT)[keyof typeof OPEN_HELD_AT];
+
+  const heldThrough = (held: Held) =>
+    Effect.andThen(Deferred.succeed(held.reached, undefined), Deferred.await(held.laid));
+
+  const tabBackend = (
+    stateRoot: string,
+    workspacesLaid?: Held,
+    openHeld?: Held,
+    heldAt: OpenHeldAt = OPEN_HELD_AT.BEFORE,
+  ) =>
     Layer.effect(
       LocalStoreBackend,
       Effect.map(sqliteBackend(stateRoot), (backend) => ({
@@ -332,10 +347,9 @@ describe("the account's local database", () => {
           Effect.map(
             openHeld === undefined
               ? backend.open(accountId, keeps)
-              : Deferred.succeed(openHeld.reached, undefined).pipe(
-                  Effect.andThen(Deferred.await(openHeld.laid)),
-                  Effect.andThen(backend.open(accountId, keeps)),
-                ),
+              : heldAt === OPEN_HELD_AT.BEFORE
+                ? Effect.andThen(heldThrough(openHeld), backend.open(accountId, keeps))
+                : Effect.tap(backend.open(accountId, keeps), () => heldThrough(openHeld)),
             (opened) => ({
               ...opened,
               rows: {
@@ -407,6 +421,7 @@ describe("the account's local database", () => {
     service: ReturnType<typeof recordingHttpClient>,
     workspacesLaid?: Held,
     openHeld?: Held,
+    heldAt?: OpenHeldAt,
   ) =>
     Effect.gen(function* () {
       let gate: AccountSourceHost | undefined;
@@ -423,7 +438,7 @@ describe("the account's local database", () => {
                   gate = opened;
                 },
               }),
-              tabBackend(stateRoot, workspacesLaid, openHeld),
+              tabBackend(stateRoot, workspacesLaid, openHeld, heldAt),
             ),
           ),
         ),
@@ -580,6 +595,50 @@ describe("the account's local database", () => {
           assert.deepEqual(renamesAs(service.requests), ["Invitations"]);
         }),
       ).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
+  );
+
+  it.effect(
+    "never sends the outbox of an account whose local database finished opening after its capabilities stopped",
+    () =>
+      Effect.gen(function* () {
+        const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
+
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const host = yield* signedIn(nodeSqliteDriverLayer, { stateRoot });
+            yield* host.acts.TASKS_RENAME({ taskId: INVITES.id, name: "Invites" });
+            yield* renameSent(host.requests);
+          }),
+        );
+
+        const sent = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const service = recordingHttpClient(answered(SERVICE.WRITTEN));
+            const openHeld = yield* heldOpen;
+
+            const launched = yield* tab(
+              stateRoot,
+              hostStandingBesideOpeningLayer,
+              service,
+              undefined,
+              openHeld,
+              OPEN_HELD_AT.AFTER,
+            );
+
+            const opening = Context.get(launched.built, HostOpeningTag);
+            yield* opening.begin;
+            yield* Deferred.await(openHeld.reached);
+            yield* launched.signOut;
+            yield* Deferred.succeed(openHeld.laid, undefined);
+            yield* opening.opened;
+            yield* settled(() => renamesAs(service.requests).length > 0);
+
+            return renamesAs(service.requests);
+          }),
+        );
+
+        assert.deepEqual(sent, []);
+      }).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
   );
 
   it.effect("sends writes at once after one waited out a local database that never opens", () =>

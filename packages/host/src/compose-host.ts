@@ -60,7 +60,19 @@ import {
 } from "@repo/settings";
 import type { SettingsUpdateResult } from "@repo/settings/wire";
 import { entityPool } from "@repo/sync";
-import { Deferred, Duration, Effect, FiberHandle, Layer, Option, Stream } from "effect";
+import {
+  Cause,
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  FiberHandle,
+  FiberSet,
+  Layer,
+  Option,
+  Stream,
+} from "effect";
 import * as FileSystem from "effect/FileSystem";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Path from "effect/Path";
@@ -1059,14 +1071,16 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     let syncApplied: readonly SyncSwitch[] = [];
     let capabilitiesOpened = 0;
+    let capabilitiesStopped = 0;
 
     const publishSyncApplied = (families: readonly SyncSwitch[]) => {
       syncApplied = families;
       kernel.emit(GATEWAY_EVENT.SYNC_APPLIED_CHANGED, carried({ families }));
     };
 
-    const openKept = (session: KeepingSession, stand: Effect.Effect<void>) =>
+    const openKept = (session: KeepingSession, stand: Effect.Effect<void>, stopped: number) =>
       Effect.gen(function* () {
+        const stillSignedIn = () => stopped === capabilitiesStopped;
         const signedInId = account.signedIn() ? accountId() : undefined;
 
         if (!keeping.current(session)) return false;
@@ -1075,7 +1089,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         if (signedInId === undefined || local === undefined) return false;
         const chosen = yield* Effect.orElseSucceed(settings.store.snapshot(), () => undefined);
 
-        if (!keeping.current(session)) return false;
+        if (!keeping.current(session) || !stillSignedIn()) return false;
         switches.opened(chosen?.experiments ?? NO_EXPERIMENTS);
         inboxKeeping = inboxKeepingOf(local.keepsInbox, switches.on(SYNC_FAMILY.MESSAGES.switch));
 
@@ -1092,19 +1106,43 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
           keeps: switches.keeps,
         });
 
+        if (waiting === undefined || !stillSignedIn()) return false;
         yield* tasks.draftsOpened;
+
+        if (!stillSignedIn()) return false;
         yield* pool.requeue(waiting, [...tasks.queueable, ...agents.queueable()]);
         yield* stand;
+
+        if (!stillSignedIn()) return false;
         yield* tasks.draftsResent;
 
         return true;
       });
 
-    const openLocal = (session: KeepingSession, stand: Effect.Effect<void>) =>
-      Effect.ensuring(openKept(session, stand), Effect.andThen(stand, keeping.opened(session)));
+    const keptOpenings = yield* FiberSet.make<boolean>();
+
+    const openLocal = (session: KeepingSession, stand: Effect.Effect<void>, stopped: number) =>
+      Effect.gen(function* () {
+        const running = yield* FiberSet.run(
+          keptOpenings,
+          Effect.ensuring(
+            openKept(session, stand, stopped),
+            Effect.andThen(stand, keeping.opened(session)),
+          ),
+        );
+
+        const exit = yield* Fiber.await(running).pipe(
+          Effect.onInterrupt(() => Fiber.interrupt(running)),
+        );
+
+        if (Exit.isSuccess(exit)) return exit.value;
+
+        return Cause.hasInterruptsOnly(exit.cause) ? false : yield* exit;
+      });
 
     const forgetEntities = Effect.gen(function* () {
       yield* outboxRenewed;
+      yield* FiberSet.clear(keptOpenings);
       yield* pool.letGoQueued;
       yield* agents.refused.forgotten;
       offlineRefused.clear();
@@ -1144,6 +1182,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       const stand = yield* outboxBegun;
       capabilitiesOpened += 1;
       const opening = capabilitiesOpened;
+      const stopped = capabilitiesStopped;
 
       yield* Effect.ensuring(
         Effect.gen(function* () {
@@ -1151,7 +1190,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
             yield* settings.reconcileAccountPreferences();
             yield* account.refreshAccess;
             yield* passed(GATE_STEP.ACCESS);
-            const opened = yield* openLocal(session, stand);
+            const opened = yield* openLocal(session, stand, stopped);
             yield* poolRows.open;
             yield* poolThreads.open;
             yield* poolTurns.open;
@@ -1189,6 +1228,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     const closeCapabilities = Effect.gen(function* () {
       capabilitiesOpened += 1;
+      capabilitiesStopped += 1;
       publishSyncApplied([]);
       yield* keeping.departed;
       yield* account.forgetAccess;
