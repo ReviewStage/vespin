@@ -107,7 +107,7 @@ import {
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { useFocusEffect, useRouter } from "expo-router";
-import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useThreadBoxClaimed } from "../agents/thread-box-claims.js";
 import { useShownAgent } from "../agents/use-agent.js";
 import { appStateQuery } from "../host/app-state-query.js";
@@ -536,6 +536,7 @@ function markLineFrom(
   const pick = standing.picks;
   standing.shown = pick;
   newLines.move(key, line);
+  console.warn(`[new-line] pick ${pick} moved ${key} to ${line?.id ?? "none"}`);
 
   const kept = () => {
     if (pick > standing.accepted.pick) standing.accepted = { line, pick };
@@ -546,6 +547,8 @@ function markLineFrom(
   };
 
   void send(kept).then((went) => {
+    console.warn(`[new-line] pick ${pick} went=${String(went)} shown=${standing.shown}`);
+
     if (went || standing.shown !== pick) return;
     standing.shown = standing.accepted.pick;
     newLines.move(key, standing.accepted.line);
@@ -715,6 +718,12 @@ function TaskThreadCard({
     readThrough: item.readThrough,
     markedUnread: item.markedUnread === true,
   });
+
+  useEffect(() => {
+    console.warn(
+      `[new-line] card ${item.id} line=${heldLine?.id ?? "none"} unread=${String(isUnread(item))} marked=${String(item.markedUnread === true)} readThrough=${String(item.readThrough)} shown=${drawnThread.replies.length}`,
+    );
+  }, [heldLine?.id, item, drawnThread.replies.length]);
 
   const body = feedCardBody(drawnThread, heldLine, drawnThread.replies);
 
@@ -1505,8 +1514,15 @@ export function InboxFeedList({
     [heldLines],
   );
 
+  useEffect(() => {
+    console.warn("[new-line] feed list mounted");
+
+    return () => console.warn("[new-line] feed list unmounted");
+  }, []);
+
   useFocusEffect(
     useCallback(() => {
+      console.warn("[new-line] feed holds reset on focus");
       const fresh = newLineHolds();
       linesNow.current = fresh;
       setHeldLines(fresh);
