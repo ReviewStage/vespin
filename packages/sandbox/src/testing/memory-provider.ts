@@ -93,6 +93,7 @@ export interface MemorySandboxHooks {
   readonly snapshotLeaves?: SandboxStatus;
   readonly idOf?: (label: string) => string;
   readonly restoreKeepsSize?: boolean;
+  readonly machines?: number;
   readonly wakesOnUse?: boolean;
   readonly unseen?: (name: string) => boolean;
   readonly keepsNoSnapshots?: boolean;
@@ -123,6 +124,11 @@ const ANSWER = {
 } as const;
 
 const KILLED_EXIT = 143;
+
+const MACHINES_IN_USE = {
+  LIMIT: "machines",
+  SAID: "every machine the plan allows is in use",
+} as const;
 
 const sizedOf = Schema.decodeUnknownOption(Schema.Struct({ vcpus: Schema.Number }));
 
@@ -182,6 +188,11 @@ function refusal(
   const answered = status === undefined ? message : `Status code ${status} is not ok: ${message}`;
 
   return Object.assign(new Error(answered), status === undefined ? {} : { status }, said);
+}
+
+function upCount(state: MemorySandboxState): number {
+  return [...state.sandboxes.values()].filter((each) => each.status === SANDBOX_STATUS.RUNNING)
+    .length;
 }
 
 export const memoryStateOf: SandboxStateReader = (_instance, info) =>
@@ -698,6 +709,10 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
           const label = options?.name ?? "";
           refused(MEMORY_CALL.CREATE, label);
           const name = hooks.idOf?.(label) ?? label;
+
+          if (hooks.machines !== undefined && upCount(state) >= hooks.machines) {
+            throw refusal(undefined, MACHINES_IN_USE.SAID, { limit: MACHINES_IN_USE.LIMIT });
+          }
 
           if (state.sandboxes.has(name)) throw refusal(ANSWER.NAME_TAKEN, "the name is taken");
           const snapshotId = options?.snapshotId;

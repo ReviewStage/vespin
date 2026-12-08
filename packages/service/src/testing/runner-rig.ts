@@ -15,13 +15,19 @@ import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { sentLineId } from "@repo/wire/host-ids";
 import { Clock, Effect, Layer, Redacted, Result } from "effect";
+import type { HttpClient } from "effect/http";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import type { NativeAgentSessions } from "../agents/coder-host/runtime-sessions.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
-import { RUNNER_EVENTS_PATH, runnerEventsApp } from "../agents/native-events/runner-events-app.js";
+import {
+  RUNNER_EVENTS_PATH,
+  type RunnerEventsOptions,
+  runnerEventsApp,
+} from "../agents/native-events/runner-events-app.js";
 import { launchUrl } from "../agents/workspace-mcp/bearer.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
+import type { GitHubApp } from "../github/github-app.js";
 import type { AfterResponse } from "../http/after-response.js";
 import { NO_GITHUB } from "./github-app-fake.js";
 import {
@@ -112,10 +118,16 @@ export const sandboxLaunch = (userId: string, command: FakeCommand) =>
     return launched;
   });
 
+export interface EventsRouteBeside {
+  readonly options: RunnerEventsOptions;
+  readonly github: Layer.Layer<GitHubApp | HttpClient.HttpClient>;
+}
+
 export const eventsRoute = (
   reached: Layer.Layer<NativeAgentSessions>,
   after: Layer.Layer<AfterResponse> | Layer.Layer<never> = Layer.empty,
   listener: Layer.Layer<SettledTurnListener> | Layer.Layer<never> = Layer.empty,
+  beside: EventsRouteBeside = { options: {}, github: NO_GITHUB },
 ) =>
   Effect.gen(function* () {
     const services = Layer.mergeAll(
@@ -127,11 +139,11 @@ export const eventsRoute = (
       reached,
       after,
       listener,
-      NO_GITHUB,
+      beside.github,
     );
 
     const web = HttpRouter.toWebHandler(
-      runnerEventsApp({}).pipe(HttpRouter.provideRequest(services)),
+      runnerEventsApp(beside.options).pipe(HttpRouter.provideRequest(services)),
       { disableLogger: true },
     );
 
