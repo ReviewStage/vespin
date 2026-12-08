@@ -287,9 +287,11 @@ it.layer(getTestDB())("a member's live activity", (it) => {
           .filter((notification) => notification.pushType === APNS_PUSH_TYPE.BACKGROUND)
           .map((notification) => {
             const { aps, ...data } = notification.payload;
+
             const { running, waiting } = Schema.decodeUnknownSync(liveActivityContentStateSchema)(
               agentsPushStateOf(data),
             );
+
             assert.deepEqual(aps, { "content-available": 1, badge: waiting });
 
             return [running, waiting];
