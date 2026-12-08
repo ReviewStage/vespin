@@ -2121,26 +2121,30 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
     const indexedLater = new WeakMap<Map<object, unknown>, Deferred.Deferred<void>>();
 
     const laterOf = (place: KindPlace) =>
-      Effect.suspend(() => {
-        const standing = indexedLater.get(place.kinds);
+      Effect.uninterruptible(
+        Effect.suspend(() => {
+          const standing = indexedLater.get(place.kinds);
 
-        if (standing !== undefined) return Effect.succeed(standing);
-        const later = Deferred.makeUnsafe<void>();
-        indexedLater.set(place.kinds, later);
+          if (standing !== undefined) return Effect.succeed(standing);
+          const later = Deferred.makeUnsafe<void>();
+          indexedLater.set(place.kinds, later);
 
-        const drawn = Effect.raceFirst(
-          options?.drawn ?? Effect.void,
-          Effect.sleep(INDEXED_UNDRAWN),
-        );
+          const drawn = Effect.exit(
+            Effect.raceFirst(options?.drawn ?? Effect.void, Effect.sleep(INDEXED_UNDRAWN)),
+          );
 
-        return Effect.as(
-          Effect.forkIn(
-            Effect.andThen(drawn, Effect.delay(Deferred.succeed(later, undefined), INDEXED_LATER)),
-            place.scope,
-          ),
-          later,
-        );
-      });
+          return Effect.as(
+            Effect.forkIn(
+              Effect.andThen(
+                drawn,
+                Effect.delay(Deferred.succeed(later, undefined), INDEXED_LATER),
+              ),
+              place.scope,
+            ),
+            later,
+          );
+        }),
+      );
 
     const placeOf = (stored: StoredKind | undefined): KindPlace => {
       const collections = stored === undefined ? undefined : options?.store?.collections?.();

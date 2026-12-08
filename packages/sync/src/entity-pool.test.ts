@@ -16,6 +16,7 @@ import {
   type PoolStore,
   QUEUE_BOUND,
   type QueuedEntry,
+  type RowKind,
   type WriteDeclaration,
 } from "./entity-pool.js";
 import { ephemeral, NOT_KEPT } from "./read-keeping.js";
@@ -1370,7 +1371,11 @@ it.effect(
         drawn: Deferred.await(drawn),
       });
 
-      const NAMED = { ...ROW, indexed: [{ field: (row: Row) => row.name, later: true as const }] };
+      const NAMED: RowKind<Row, FieldChange<Row>> = {
+        ...ROW,
+        indexed: [{ field: (row) => row.name, later: true }],
+      };
+
       const collection = yield* pool.collection(NAMED);
 
       yield* TestClock.adjust(Duration.seconds(30));
