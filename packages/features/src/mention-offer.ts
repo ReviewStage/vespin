@@ -23,6 +23,7 @@ import {
   type MentionPlace,
   sectionAnchors,
 } from "./mention-link.js";
+import { PAGE_OWNER, type PagePlace } from "./page-wire.js";
 import { LOOSE_FROM, type SearchSubject, searchHit } from "./search-score.js";
 import { searchTokens } from "./search-tokens.js";
 import { skillWord } from "./skill-word.js";
@@ -656,6 +657,61 @@ export function personCandidate(
   };
 }
 
+export interface PlacedPage<Page> {
+  readonly page: Page;
+  readonly place: PagePlace;
+  readonly where: string | undefined;
+}
+
+type HeldPages<Page> = Readonly<Record<string, { readonly rows?: readonly Page[] | undefined }>>;
+
+export interface HeldPagePool<Page> {
+  readonly [PAGE_OWNER.TASK]: HeldPages<Page>;
+  readonly [PAGE_OWNER.AGENT]: HeldPages<Page>;
+}
+
+function placedIn<Page>(
+  held: HeldPages<Page>,
+  placeOf: (id: string) => PagePlace,
+  own: string | undefined,
+  whereOf: (place: PagePlace) => string | undefined,
+): readonly PlacedPage<Page>[] {
+  return Object.entries(held).flatMap(([id, read]) => {
+    const place = placeOf(id);
+    const where = id === own ? undefined : whereOf(place);
+
+    if (id !== own && where === undefined) return [];
+
+    return (read.rows ?? []).map((page) => ({ page, place, where }));
+  });
+}
+
+export interface PlacedPages<Page> {
+  readonly here: readonly PlacedPage<Page>[];
+  readonly elsewhere: readonly PlacedPage<Page>[];
+}
+
+export function placedPages<Page extends { readonly at: number }>(
+  pool: HeldPagePool<Page>,
+  own: PagePlace | undefined,
+  whereOf: (place: PagePlace) => string | undefined,
+): PlacedPages<Page> {
+  const ownTask = own !== undefined && "taskId" in own ? own.taskId : undefined;
+  const ownAgent = own !== undefined && "agentId" in own ? own.agentId : undefined;
+
+  const placed = [
+    ...placedIn(pool[PAGE_OWNER.TASK], (taskId) => ({ taskId }), ownTask, whereOf),
+    ...placedIn(pool[PAGE_OWNER.AGENT], (agentId) => ({ agentId }), ownAgent, whereOf),
+  ];
+
+  return {
+    here: placed.filter((each) => each.where === undefined),
+    elsewhere: placed
+      .filter((each) => each.where !== undefined)
+      .sort((a, b) => b.page.at - a.page.at),
+  };
+}
+
 export function pageCandidate(
   page: {
     readonly id: string;
@@ -663,17 +719,22 @@ export function pageCandidate(
     readonly version: number;
     readonly at: number;
   },
-  taskId: string,
+  { place, where }: Omit<PlacedPage<unknown>, "page">,
   now: number,
   workspace: string,
 ): MentionCandidate {
-  const mention: Mention = { kind: MENTION_KIND.PAGE, taskId, pageId: page.id };
+  const mention: Mention =
+    "taskId" in place
+      ? { kind: MENTION_KIND.PAGE, taskId: place.taskId, pageId: page.id }
+      : { kind: MENTION_KIND.PAGE, agentId: place.agentId, pageId: page.id };
 
   return {
     id: page.id,
     kind: MENTION_OFFER_KIND.PAGE,
     name: page.title,
-    detail: page.version > 1 ? MENTION_DETAIL.VERSION(page.version) : sinceText(page.at, now),
+    detail:
+      where ?? (page.version > 1 ? MENTION_DETAIL.VERSION(page.version) : sinceText(page.at, now)),
+    terms: where === undefined ? undefined : [where],
     target: encodeMention(mention, { workspace, repository: null }),
     mention,
   };

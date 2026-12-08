@@ -144,10 +144,6 @@
       "family": "tasks",
       "state": "fetched"
     },
-    "personPage": {
-      "family": "tasks",
-      "state": "snapshot"
-    },
     "pullRequestChapters": {
       "family": "pullRequests",
       "state": "snapshot"
@@ -179,18 +175,6 @@
     "taskInbox": {
       "family": "messages",
       "state": "delta"
-    },
-    "taskPage": {
-      "family": "tasks",
-      "state": "snapshot"
-    },
-    "taskRelations": {
-      "family": "tasks",
-      "state": "snapshot"
-    },
-    "taskRows": {
-      "family": "tasks",
-      "state": "snapshot"
     },
     "tasks": {
       "family": "tasks",

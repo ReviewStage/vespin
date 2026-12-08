@@ -83,6 +83,7 @@ export {
   MirrorPlatform,
   type MirrorPlatformSeam,
   PlatformLoopStalls,
+  PlatformMemoryWarnings,
   PlatformRenewalWindow,
   PlatformScreensInProcess,
   PlatformTokenVault,

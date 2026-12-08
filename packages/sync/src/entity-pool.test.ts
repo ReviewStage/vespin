@@ -252,6 +252,45 @@ it.effect(
 );
 
 it.effect(
+  "a held write the service refuses on its resend is told to its caller alone, never as a refusal no one heard",
+  () =>
+    Effect.gen(function* () {
+      const reachable = { now: false };
+      const told = { now: 0 };
+
+      const rename: WriteDeclaration<Row, FieldChange<Row>, string, string> = {
+        kind: ROW,
+        keys: () => ["1"],
+        change: (name) => () => ({ name }),
+        send: () =>
+          Effect.succeed(
+            reachable.now
+              ? { refused: "not renamed" }
+              : { refused: "unanswered", unanswered: true as const },
+          ),
+        queue: { name: "rename", input: Schema.String, queued: () => "waits", holds: () => true },
+      };
+
+      const pool = yield* entityPool({
+        mintKey: () => "key-1",
+        replayRefused: Effect.sync(() => {
+          told.now += 1;
+        }),
+      });
+
+      const list = yield* standing(pool);
+      yield* list.rows.answer([{ id: "1", name: "Triage", runs: 0 }]);
+      const answered = yield* Effect.forkChild(pool.write(rename, "Triage issues"));
+      yield* settled;
+      reachable.now = true;
+      yield* pool.resend;
+
+      assert.equal(yield* Fiber.join(answered), "not renamed");
+      assert.equal(told.now, 0);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
   "writes laid back from the store wait to be sent again however many there are, so laying them back sends none, and a newer write on their row waits behind them",
   () =>
     Effect.gen(function* () {
