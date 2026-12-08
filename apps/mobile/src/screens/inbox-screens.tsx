@@ -1266,7 +1266,7 @@ function useFeedPush(
   };
 }
 
-const INBOX_BAR = { title: INBOX_TITLE, headerTitle: "" } as const;
+const INBOX_BAR = { title: INBOX_TITLE, headerTitle: "", headerLargeTitleEnabled: false } as const;
 
 const InboxFeedBar = memo(function InboxFeedBar() {
   const switcher = useWorkspaceSwitcher();
