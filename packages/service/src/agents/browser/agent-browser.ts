@@ -53,9 +53,9 @@ import { sessionPlacedSandbox } from "../sandbox-placement.js";
 import {
   openPortProxy,
   type PortProxy,
+  portProxyRouted,
   proxyFetch,
   proxySocket,
-  routesNoPorts,
 } from "../sandbox-port-proxy.js";
 import {
   CDP_FAILURE,
@@ -491,6 +491,9 @@ export function agentBrowserOver(
   const ensured = (sessionId: string) =>
     Effect.gen(function* () {
       const running = yield* runningSession(sessionId);
+      yield* portProxyRouted(api).pipe(
+        Effect.mapError(() => unreachable(BROWSER_UNREACHABLE.NO_PORTS)),
+      );
       const run = yield* api.run(running, startBrowser()).pipe(Effect.mapError(sandboxUnavailable));
       const start = browserStartOf(run);
 
@@ -597,7 +600,6 @@ export function agentBrowserOver(
               Effect.mapError((failure) =>
                 Match.value(failure).pipe(
                   Match.tag("BrowserUnreachable", (refused) => refused),
-                  Match.when(routesNoPorts, () => unreachable(BROWSER_UNREACHABLE.NO_PORTS)),
                   Match.orElse(() => sandboxUnavailable()),
                 ),
               ),

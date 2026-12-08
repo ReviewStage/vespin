@@ -137,7 +137,7 @@ export type PreviewStanding =
     }
   | PreviewUnready;
 
-export interface PortsListing {
+interface PortsListing {
   readonly routed: boolean;
 }
 
@@ -460,7 +460,7 @@ function agentSandboxOver(
 
         if (running === undefined) return { running: false, ports: [], labels: [] };
 
-        if (listing?.routed === true) yield* portProxyRouted(api, running);
+        if (listing?.routed === true) yield* portProxyRouted(api);
         const listed = listeningPortsOf(yield* api.run(running, readSocketTables()));
 
         if (listed === undefined) return yield* Effect.fail(new SandboxUnavailable({}));
@@ -472,7 +472,7 @@ function agentSandboxOver(
         const { running } = yield* standing(sessionId);
 
         if (running === undefined) return false;
-        yield* portProxyRouted(api, running);
+        yield* portProxyRouted(api);
         yield* api.run(running, STOP_RELAY);
         yield* api.start(running, recordingRelay(port));
 

@@ -51,8 +51,9 @@ function browserRowFor(me: string) {
   return offers.find((offer) => offer.row.section === ADD_SECTION.BROWSER)?.row;
 }
 
-test("a host agent's Browser row stands disabled, saying the browser isn't on its Mac yet, naming the Mac to its owner alone", () => {
+test("a host agent's Browser row stands disabled, saying the browser isn't on its Mac yet, naming the Mac to its owner alone and masked from replay", () => {
   assert.equal(browserRowFor(OWNER)?.disabled, "Not available on Ada's MacBook Pro yet");
+  assert.equal(browserRowFor(OWNER)?.replayMasked, true);
   assert.equal(
     browserRowFor("user-teammate")?.disabled,
     "Not available on the agent's machine yet",

@@ -35,6 +35,7 @@ export interface SandboxService {
   readonly resume: (name: string) => Effect.Effect<OpenedSandbox | undefined, SandboxError>;
   readonly delete: (name: string) => Effect.Effect<void, SandboxError>;
   readonly pause: (target: SandboxTarget) => Effect.Effect<void, SandboxError>;
+  readonly routes: (port: number) => boolean;
   readonly route: (
     target: SandboxTarget,
     port: number,

@@ -685,6 +685,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
           )
         : Effect.succeed(putAway),
     lifetime: config.lifetime,
+    routes,
     get: (name) =>
       neutral(
         standing(SANDBOX_CALL.GET, name).pipe(

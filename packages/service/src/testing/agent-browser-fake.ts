@@ -327,6 +327,7 @@ export function fakeSandboxApi(scenario: FakeSandboxScenario) {
 
         return { exitCode, stdout: `${stdout}\n`, stderr: "" };
       }),
+    routes: () => scenario.unrouted !== true,
     route: (_target, port) =>
       refused() ??
       (scenario.unrouted === true

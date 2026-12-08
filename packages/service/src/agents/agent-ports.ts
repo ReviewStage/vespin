@@ -1,6 +1,7 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { taskKeyOfAgent } from "@repo/database/models/task-number-store";
 import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
+import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { AGENT_PORTS_FORWARDING, type AgentPortsForwarding } from "@repo/features/contract";
 import type {
   ListeningPortsAnswer,
@@ -30,6 +31,11 @@ class PortsUnrouted extends Data.TaggedError("PortsUnrouted") {}
 const cloudSession = (userId: string, id: string) =>
   Effect.map(reachedAgentSession(userId, id), (reached) =>
     runsInSandbox(reached.agent) ? reached.sessionId : undefined,
+  );
+
+const forwardedSession = (userId: string, id: string) =>
+  Effect.map(reachedAgentSession(userId, id), (reached) =>
+    reached.machine === AGENT_MACHINE.DEVICE ? undefined : reached.sessionId,
   );
 
 const onSandbox = <A>(call: (sandbox: AgentSandboxService) => Effect.Effect<A, SandboxError>) =>
@@ -104,7 +110,7 @@ export function forwardedAgentPorts(
   AgentSandbox | DatabaseServices | SandboxRegistry
 > {
   return Effect.gen(function* () {
-    const sessionId = yield* cloudSession(userId, id);
+    const sessionId = yield* forwardedSession(userId, id);
 
     if (sessionId === undefined) return { running: false, ports: [], labels: [] };
     const beat = { kind: AGENT_SANDBOX_BEAT_KIND.FORWARD, holder: forward.forwarder };

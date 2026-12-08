@@ -51,12 +51,12 @@ const browsing = (routed: boolean) =>
 
     const proxyStarted = sandbox.ran.some(({ ask }) => ask.args.includes(PORT_PROXY_SOURCE));
 
-    return { answer, proxyStarted };
+    return { answer, proxyStarted, commands: sandbox.ran.length };
   });
 
 it.layer(getTestDB())("the agent's browser", (it) => {
   it.effect(
-    "on a machine that routes no ports, the browser answers that it isn't available there yet, without starting the proxy",
+    "on a machine that routes no ports, the browser answers that it isn't available there yet, without starting Chromium or the proxy",
     () =>
       Effect.gen(function* () {
         const host = yield* browsing(false);
@@ -64,7 +64,7 @@ it.layer(getTestDB())("the agent's browser", (it) => {
           status: "not-run",
           reason: "Not run: the browser isn't available yet on the Mac you run on.",
         });
-        assert.equal(host.proxyStarted, false);
+        assert.equal(host.commands, 0);
 
         const cloud = yield* browsing(true);
         assert.equal(cloud.answer.status, "ran");

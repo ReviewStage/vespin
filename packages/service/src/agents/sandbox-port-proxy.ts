@@ -190,11 +190,12 @@ export function routesNoPorts(failure: unknown): failure is SandboxUnsupported {
   return failure instanceof SandboxUnsupported && failure.capability === SANDBOX_CAPABILITY.PORTS;
 }
 
-export function portProxyRouted(
-  api: SandboxService,
-  running: SandboxRunning,
-): Effect.Effect<void, SandboxError> {
-  return Effect.asVoid(api.route(running, PORT_PROXY.PORT));
+export function portProxyRouted(api: SandboxService): Effect.Effect<void, SandboxUnsupported> {
+  return api.routes(PORT_PROXY.PORT)
+    ? Effect.void
+    : Effect.fail(
+        new SandboxUnsupported({ capability: SANDBOX_CAPABILITY.PORTS, provider: api.provider }),
+      );
 }
 
 export function openPortProxy(

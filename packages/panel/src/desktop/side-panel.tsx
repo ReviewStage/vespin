@@ -744,7 +744,12 @@ function browserEntries(
   const base = { id: ADD_SECTION.BROWSER, ...look, section: ADD_SECTION.BROWSER };
 
   if (more.length === 0) {
-    const row = { ...base, terms: [only.owner.name], disabled: only.unavailable };
+    const row = {
+      ...base,
+      terms: [only.owner.name],
+      disabled: only.unavailable,
+      replayMasked: only.unavailable !== undefined,
+    };
 
     return [...listed, { row, onPick: () => browsers.onAgent(only.agentId) }];
   }
