@@ -45,6 +45,7 @@ import {
   callerUserId,
   callerWorkspace,
   cutOnLine,
+  FROM_MESSAGE_INPUT,
   orStoreRefusal,
   repositoryRefusalWords,
   TASK_PRIORITY_WORDS,
@@ -52,6 +53,7 @@ import {
 } from "./agent-tools.js";
 import { answerReachOf, answers, REACHED_ROW } from "./answer-reach.js";
 import { calledId } from "./called-id.js";
+import { fromMessageOf } from "./coder-host/from-message.js";
 import { assigneeIdOf, TASK_ASSIGNEE_INPUT } from "./task-assignee.js";
 import { TASK_IDS, taskBlockReadings } from "./task-block-changes.js";
 import { managerIdOf, TASK_MANAGER_INPUT } from "./task-manager.js";
@@ -321,6 +323,7 @@ const CREATE_TASK_INPUT = Schema.Struct({
     ),
   ),
   ...CREATE_TASK_FIELDS_AFTER,
+  fromMessage: FROM_MESSAGE_INPUT,
 });
 
 const readCreateAsked = Schema.decodeUnknownResult(CREATE_TASK_INPUT);
@@ -579,6 +582,7 @@ export function runCreateTask(
       const relations = relationsOf(named.success);
       const assigned = assignee === undefined ? yield* managerAskerOf(call) : assigneeId;
       const managerAgentId = managerAskedOf(call, managerNamed, parentTaskId !== undefined);
+      const fromMessage = yield* fromMessageOf(callerAgent(call.caller), asked.success.fromMessage);
 
       const made = yield* createTaskAsked(
         userId,
@@ -593,6 +597,7 @@ export function runCreateTask(
           assigneeId: assigned ?? null,
           ...(managerAgentId === undefined ? undefined : { managerAgentId }),
           ...(parentTaskId === undefined ? undefined : { parentTaskId }),
+          ...(fromMessage === undefined ? undefined : { fromMessage }),
           ...originOf(call),
           text: descriptionTextOf(description ?? ""),
           writer: revisionWriterOf(call),
