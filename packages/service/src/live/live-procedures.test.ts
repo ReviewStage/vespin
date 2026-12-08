@@ -4245,6 +4245,39 @@ it.layer(getTestDB())("the messages read", (it) => {
   );
 
   it.effect(
+    "a Manager's chat reader is answered an ask it raised again when a member reacts to the ask by its own id",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const { agentId } = yield* openChat(dana);
+        const { chatId } = yield* askInChat(dana, agentId);
+        const query = `kind=${THREAD_KEY.CHAT}&id=${agentId}&root=${chatId}`;
+
+        const whole = yield* askMessages(dana, query, "");
+        const [asked] = askRowsOf(whole.asks);
+        assert.ok(asked !== undefined);
+        const past = whole.asks?.sync?.next;
+        assert.ok(past !== undefined);
+
+        yield* reactMessage(dana, {
+          agentId,
+          messageId: asked.id,
+          by: MANAGER_CHAT_AUTHOR.PERSON,
+          kind: MANAGER_CHAT_REACTION.THUMBS_UP,
+          emoji: "👍",
+          reacted: true,
+          now: new Date("2026-11-24T12:01:00Z"),
+        });
+
+        const moved = yield* askMovedMessages(dana, query, past);
+        assert.deepEqual(
+          askRowsOf(moved.asks).map((row) => [row.id, row.reactionKinds]),
+          [[asked.id, [MANAGER_CHAT_REACTION.THUMBS_UP]]],
+        );
+      }),
+  );
+
+  it.effect(
     "a replaced ask hands its item's standing to the ask that replaced it, the asks bring their files, and the item's own thread carries no standing",
     () =>
       Effect.gen(function* () {

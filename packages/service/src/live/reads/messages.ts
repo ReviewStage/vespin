@@ -477,6 +477,13 @@ function namedMemberOf(renamed: readonly string[]): SQL | undefined {
   );
 }
 
+function markedByIdOf(moved: SyncMoved): SQL {
+  return liveKeysIn(inboxMessage.id, [
+    ...moved.keys(managerChatReactionSync, managerChatReaction.inboxMessageId),
+    ...moved.keys(managerChatPinSync, managerChatPin.inboxMessageId),
+  ]);
+}
+
 export function movedMessages(moved: SyncMoved): SQL {
   const messages = liveKeysIn(inboxMessage.id, moved.keys(inboxMessageSync, inboxMessage.id));
 
@@ -486,15 +493,10 @@ export function movedMessages(moved: SyncMoved): SQL {
     ...moved.keys(slackAgentThreadSync, slackAgentThread.chatRoot),
   ];
 
-  const markedById = [
-    ...moved.keys(managerChatReactionSync, managerChatReaction.inboxMessageId),
-    ...moved.keys(managerChatPinSync, managerChatPin.inboxMessageId),
-  ];
-
   return (
     or(
       messages,
-      liveKeysIn(inboxMessage.id, markedById),
+      markedByIdOf(moved),
       liveKeysIn(inboxMessage.chatId, marked),
       markedByManagerOf(renamedManagersOf(moved)),
       namedMemberOf(moved.keys(userSync, user.id)),
@@ -522,6 +524,7 @@ function deltaOf(key: ThreadKey, moved: SyncMoved) {
 
   const askMoved = or(
     liveKeysIn(inboxMessage.id, moved.keys(inboxMessageSync, inboxMessage.id)),
+    markedByIdOf(moved),
     and(
       or(
         liveKeysIn(inboxMessage.itemId, moved.keys(inboxItemSync, inboxItem.id)),
