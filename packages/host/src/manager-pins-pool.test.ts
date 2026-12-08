@@ -31,6 +31,8 @@ const GONE = { failure: LIVE_SIGNED_OUT.failure, gone: true } as const;
 
 const UNANSWERED = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
 
+type Sealed = ManagerPinsAnswer | typeof GONE | typeof UNANSWERED;
+
 const folder = Effect.provide(temporaryDirectoryScoped("manager-pins-pool-"), NodeFileSystem.layer);
 
 type PinRow = typeof MANAGER_CHAT_PIN_ROWS_READ.parts.threads.row.Type;
@@ -153,16 +155,11 @@ function opened(file: string) {
     );
 
     const asked = yield* Queue.unbounded<ManagerPinsSeal>();
-    const waiting = new Map<
-      string,
-      Queue.Queue<ManagerPinsAnswer | typeof GONE | typeof UNANSWERED>
-    >();
+    const waiting = new Map<string, Queue.Queue<Sealed>>();
 
     const waitingOf = (agentId: string) =>
       Effect.gen(function* () {
-        const made =
-          waiting.get(agentId) ??
-          (yield* Queue.unbounded<ManagerPinsAnswer | typeof GONE | typeof UNANSWERED>());
+        const made = waiting.get(agentId) ?? (yield* Queue.unbounded<Sealed>());
 
         waiting.set(agentId, made);
 
