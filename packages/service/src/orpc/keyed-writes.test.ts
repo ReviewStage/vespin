@@ -13,13 +13,16 @@ import { readThreadMarks, type ThreadReadMark } from "@repo/database/models/thre
 import {
   fakeWorkspaceSeams,
   getTestDB,
+  openAgentOnOwnTask,
+  openInboxItem,
   openManagerAgent,
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
 import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
-import { HOSTED_API_ERROR, IDEMPOTENCY_KEY } from "@repo/features";
+import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH, IDEMPOTENCY_KEY } from "@repo/features";
 import { hostedContract } from "@repo/features/contract";
+import { INBOX_REPLY, INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { TASK_SECTION_WRITE } from "@repo/features/task-section-wire";
 import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
@@ -33,6 +36,13 @@ import { AgentSandbox } from "../agents/terminal/agent-sandbox.js";
 import { HostedEnvironment } from "../environment.js";
 import { recordingProductAnalytics } from "../events/server-events.js";
 import { repositoryPinsProcedures } from "../github/repository-pins-procedures.js";
+import { inboxProcedures } from "../inbox/inbox-procedures.js";
+import {
+  acknowledgeInboxItem,
+  markInboxItemRead,
+  markInboxItemUnread,
+  readInboxItem,
+} from "../inbox/inbox-store.js";
 import type { WebServices } from "../runtime.js";
 import { saveNotes } from "../tasks/description-notes.js";
 import { taskSectionsProcedures } from "../tasks/task-sections-procedures.js";
@@ -124,6 +134,31 @@ const chatted = (userId: string) =>
     return { path: `/api/agents/${manager.id}/chat-threads/${root}`, marked };
   });
 
+const posted = (userId: string) =>
+  Effect.gen(function* () {
+    const workspaceId = yield* openWorkspace(userId);
+    const agentId = yield* openAgentOnOwnTask(userId, workspaceId);
+    const id = yield* openInboxItem(userId, workspaceId, null, agentId, false);
+
+    const stands = (holds: (item: InboxItem) => boolean) =>
+      Effect.map(readInboxItem(userId, id), (read) =>
+        Option.exists(read, (stored) => holds(stored.item)),
+      );
+
+    return { id, path: `/api/inbox/${id}`, stands };
+  });
+
+const reminded = (userId: string, step: string) =>
+  Effect.gen(function* () {
+    const { path, stands } = yield* posted(userId);
+    const until = (yield* Clock.currentTimeMillis) + Duration.toMillis(Duration.hours(1));
+
+    return {
+      asked: { method: "PUT", path: `${path}/${step}`, body: { until } },
+      landed: stands((item) => item.remindAt === until),
+    };
+  });
+
 const COVERED = {
   agents: {
     change: (userId) =>
@@ -212,6 +247,77 @@ const COVERED = {
         };
       }),
   },
+  inbox: {
+    answer: (userId) =>
+      Effect.gen(function* () {
+        const { path, stands } = yield* posted(userId);
+
+        return {
+          asked: {
+            method: "POST",
+            path,
+            body: { revision: 1, reply: INBOX_REPLY.ACKNOWLEDGED, clientKey: randomUUID() },
+          },
+          landed: stands((item) => item.status === INBOX_STATUS.ANSWERED),
+        };
+      }),
+    close: (userId) =>
+      Effect.gen(function* () {
+        const { path, stands } = yield* posted(userId);
+
+        return {
+          asked: {
+            method: "POST",
+            path: `${path}/close`,
+            body: { revision: 1, clientKey: randomUUID() },
+          },
+          landed: stands((item) => item.status === INBOX_STATUS.CLOSED),
+        };
+      }),
+    takeBack: (userId) =>
+      Effect.gen(function* () {
+        const { id, path, stands } = yield* posted(userId);
+        const clientKey = randomUUID();
+        yield* acknowledgeInboxItem(userId, id, 1, clientKey);
+
+        return {
+          asked: { method: "POST", path: `${path}/take-back`, body: { clientKey } },
+          landed: stands((item) => item.status === INBOX_STATUS.OPEN),
+        };
+      }),
+    markItemRead: (userId) =>
+      Effect.gen(function* () {
+        const { id, path, stands } = yield* posted(userId);
+        yield* markInboxItemUnread(userId, id);
+
+        return {
+          asked: { method: "PUT", path: `${path}/read`, body: undefined },
+          landed: stands((item) => item.unread !== true),
+        };
+      }),
+    markItemUnread: (userId) =>
+      Effect.gen(function* () {
+        const { id, path, stands } = yield* posted(userId);
+        yield* markInboxItemRead(userId, id);
+
+        return {
+          asked: { method: "DELETE", path: `${path}/read`, body: undefined },
+          landed: stands((item) => item.unread === true),
+        };
+      }),
+    remindItem: (userId) => reminded(userId, "remind"),
+    snoozeItem: (userId) => reminded(userId, "snooze"),
+    markAllRead: (userId) =>
+      Effect.gen(function* () {
+        const { id, stands } = yield* posted(userId);
+        yield* markInboxItemUnread(userId, id);
+
+        return {
+          asked: { method: "PUT", path: HOSTED_SERVICE_PATH.INBOX_READ, body: {} },
+          landed: stands((item) => item.unread !== true),
+        };
+      }),
+  },
   taskSections: {
     write: (userId) =>
       Effect.gen(function* () {
@@ -242,20 +348,6 @@ const COVERED = {
       }),
   },
 } satisfies Record<string, Record<string, KeyedRow>>;
-
-const NOT_YET_COVERED = {
-  inbox: [
-    "answer",
-    "close",
-    "takeBack",
-    "markItemRead",
-    "markItemUnread",
-    "markItemReadMark",
-    "remindItem",
-    "snoozeItem",
-    "markAllRead",
-  ],
-} satisfies Record<string, readonly string[]>;
 
 function keyedIn(
   node: AnyContractRouter,
@@ -323,6 +415,7 @@ const sending = (userId: string) =>
         sessionSandboxes: sessionSandboxesLayer,
         keepAwake: keepAwakeDetached,
       }),
+      inbox: inboxProcedures({ resolveUserId }),
       tasks: tasksProcedures({
         resolveUserId,
         sessionSandboxes: sessionSandboxesLayer,
@@ -362,14 +455,9 @@ const succeeded = (answer: Answer) => answer.status >= 200 && answer.status < 30
 it("every procedure that refuses a write already taken keeps its receipt with its write", () => {
   const declared = [...keyedIn(hostedContract, undefined)].sort(byName);
 
-  const listed = [
-    ...Object.entries(COVERED).flatMap(([group, rows]) =>
-      Object.keys(rows).map((name) => [group, name]),
-    ),
-    ...Object.entries(NOT_YET_COVERED).flatMap(([group, names]) =>
-      names.map((name) => [group, name]),
-    ),
-  ].sort(byName);
+  const listed = Object.entries(COVERED)
+    .flatMap(([group, rows]) => Object.keys(rows).map((name) => [group, name]))
+    .sort(byName);
 
   assert.deepEqual(listed, declared);
 });

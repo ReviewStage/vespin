@@ -6,6 +6,7 @@ import {
   readVisibleAgentWorkspace,
 } from "@repo/database/models/agent-store";
 import { readTaskWorkspace } from "@repo/database/models/task-store";
+import { withWriteReceipt } from "@repo/database/models/write-receipts";
 import { type StoreWriter, storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import type { AgentAttachment } from "@repo/features/agent-wire";
@@ -782,7 +783,9 @@ export const markReadAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   unread: boolean,
 ) {
   const marked = yield* hostedStoreOrUnavailable(
-    unread ? markInboxItemUnread(userId, itemId) : markInboxItemRead(userId, itemId),
+    withWriteReceipt(
+      unread ? markInboxItemUnread(userId, itemId) : markInboxItemRead(userId, itemId),
+    ),
   );
 
   if (marked === false) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -833,12 +836,14 @@ export const remindAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   dueAt?: number,
 ) {
   const marked = yield* hostedStoreOrUnavailable(
-    remindInboxItem(
-      userId,
-      itemId,
-      until === null ? null : new Date(until),
-      messageId,
-      dueAt === undefined ? undefined : new Date(dueAt),
+    withWriteReceipt(
+      remindInboxItem(
+        userId,
+        itemId,
+        until === null ? null : new Date(until),
+        messageId,
+        dueAt === undefined ? undefined : new Date(dueAt),
+      ),
     ),
   );
 
@@ -991,7 +996,7 @@ export function inboxProcedures(seams: InboxProcedureSeams) {
       context,
     }) {
       return yield* hostedStoreOrUnavailable(
-        markInboxAndThreadsRead(context.userId, input.workspaceId),
+        withWriteReceipt(markInboxAndThreadsRead(context.userId, input.workspaceId)),
       );
     }),
   };
