@@ -1,0 +1,116 @@
+import assert from "node:assert/strict";
+import { it } from "@effect/vitest";
+import { Database } from "@repo/database/core/query";
+import { setWorkspaceSandboxProvider } from "@repo/database/models/workspace-sandbox-provider-store";
+import { agentTable } from "@repo/database/schemas/agent";
+import { workspaceSandboxProvider } from "@repo/database/schemas/workspace-sandbox-provider";
+import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
+import { AGENT_MACHINE } from "@repo/features/agent-wire";
+import { SANDBOX_PLACEMENT, SandboxRegistry, sandboxRegistry } from "@repo/sandbox";
+import { memorySandbox, memorySandboxEntry } from "@repo/sandbox/testing";
+import { SANDBOX_PROVIDER, type SandboxProviderKey } from "@repo/wire";
+import { eq } from "drizzle-orm";
+import { Duration, Effect } from "effect";
+import { agentSandboxPlacement } from "./sandbox-placement.js";
+
+const SET_AT = new Date("2026-12-08T12:00:00Z");
+
+const PROVIDER = memorySandbox().provider;
+
+const registryOf = (deploymentDefault: SandboxProviderKey, hostInCloud: boolean) =>
+  sandboxRegistry(
+    [
+      memorySandboxEntry(SANDBOX_PROVIDER.VERCEL, PROVIDER, true),
+      memorySandboxEntry(SANDBOX_PROVIDER.HOST, PROVIDER, hostInCloud),
+    ],
+    { deploymentDefault, unextendedCap: Duration.hours(5) },
+  );
+
+const DEFAULT_VERCEL = registryOf(SANDBOX_PROVIDER.VERCEL, false);
+
+const DEFAULT_ELSEWHERE = registryOf(SANDBOX_PROVIDER.HOST, true);
+
+const placedUnder = (registry: typeof DEFAULT_VERCEL, agentId: string) =>
+  Effect.provideService(agentSandboxPlacement(agentId), SandboxRegistry, registry);
+
+const storedProvider = (agentId: string) =>
+  Effect.map(
+    Database.use((db) =>
+      db
+        .select({ provider: agentTable.sandboxProvider })
+        .from(agentTable)
+        .where(eq(agentTable.id, agentId)),
+    ),
+    (rows) => rows[0]?.provider,
+  );
+
+const openPlacedWorkspace = Effect.gen(function* () {
+  const userId = yield* openAccount;
+  const workspace = yield* openWorkspace(userId);
+
+  return { workspace, agent: () => openAgentOnOwnTask(userId, workspace) };
+});
+
+it.layer(getTestDB())("an agent's sandbox placement", (it) => {
+  it.effect("keeps the provider it was placed on when its workspace's default changes", () =>
+    Effect.gen(function* () {
+      const { workspace, agent } = yield* openPlacedWorkspace;
+      yield* setWorkspaceSandboxProvider(workspace, SANDBOX_PROVIDER.VERCEL, SET_AT);
+      const placed = yield* agent();
+
+      const first = yield* placedUnder(DEFAULT_ELSEWHERE, placed);
+
+      yield* Database.use((db) =>
+        db
+          .delete(workspaceSandboxProvider)
+          .where(eq(workspaceSandboxProvider.organizationId, workspace)),
+      );
+
+      const after = yield* placedUnder(DEFAULT_ELSEWHERE, placed);
+      const fresh = yield* placedUnder(DEFAULT_ELSEWHERE, yield* agent());
+
+      assert.deepEqual(
+        [first.provider, after.provider, fresh.provider],
+        [SANDBOX_PROVIDER.VERCEL, SANDBOX_PROVIDER.VERCEL, SANDBOX_PROVIDER.HOST],
+      );
+      assert.equal(after.kind, SANDBOX_PLACEMENT.CLOUD);
+    }),
+  );
+
+  it.effect(
+    "refuses a workspace default of the host and places its cloud agents on the deployment's",
+    () =>
+      Effect.gen(function* () {
+        const { workspace, agent } = yield* openPlacedWorkspace;
+
+        const refused = yield* Effect.flip(
+          setWorkspaceSandboxProvider(workspace, SANDBOX_PROVIDER.HOST, SET_AT),
+        );
+
+        const placed = yield* placedUnder(DEFAULT_VERCEL, yield* agent());
+
+        assert.equal(refused._tag, "WorkspaceSandboxProviderRefused");
+        assert.equal(placed.provider, SANDBOX_PROVIDER.VERCEL);
+      }),
+  );
+
+  it.effect("places no device agent and leaves its row unplaced, whatever the defaults", () =>
+    Effect.gen(function* () {
+      const { workspace, agent } = yield* openPlacedWorkspace;
+      yield* setWorkspaceSandboxProvider(workspace, SANDBOX_PROVIDER.VERCEL, SET_AT);
+      const device = yield* agent();
+
+      yield* Database.use((db) =>
+        db
+          .update(agentTable)
+          .set({ machine: AGENT_MACHINE.DEVICE })
+          .where(eq(agentTable.id, device)),
+      );
+
+      const refused = yield* Effect.flip(placedUnder(DEFAULT_VERCEL, device));
+
+      assert.equal(refused._tag, "SandboxUnavailable");
+      assert.equal(yield* storedProvider(device), null);
+    }),
+  );
+});

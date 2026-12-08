@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { RUNNER_UNIT } from "@repo/agent-runner/pins";
 import type { DatabaseServices } from "@repo/database/core/query";
-import type { ImageNotReady, Sandbox, SandboxUnavailable } from "@repo/sandbox";
+import type { ImageNotReady, Sandbox, SandboxRegistry, SandboxUnavailable } from "@repo/sandbox";
 import { Context, Data, Effect, type Ref } from "effect";
 
 export const AGENT_HOST_IMAGE_FILE = "host-image.txt";
@@ -50,7 +50,7 @@ type FromBase = <A, E, R>(
 
 export type AgentBaseSeam = <A, E, R>(
   create: (from: AgentSnapshotSource) => Effect.Effect<A, E, R>,
-) => Effect.Effect<A, unknown, R | DatabaseServices | Sandbox>;
+) => Effect.Effect<A, unknown, R | DatabaseServices | Sandbox | SandboxRegistry>;
 
 export interface AgentImageService extends AgentImageFiles {
   readonly base: (

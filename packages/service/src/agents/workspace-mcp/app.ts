@@ -6,7 +6,7 @@ import { integrationConnectionOf } from "@repo/features/integration-wire";
 import { MACHINE_COMMAND_BOUNDS } from "@repo/features/machine-command-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { failureKind } from "@repo/runtime/effect";
-import type { Sandbox } from "@repo/sandbox";
+import type { Sandbox, SandboxRegistry } from "@repo/sandbox";
 import {
   EXCESS_KEYS,
   HTTP_METHOD,
@@ -198,16 +198,20 @@ type WorkspaceMcpSandboxDoor = (admitted: AdmittedConversation) => AgentSandboxD
 export type WorkspaceMcpBrowser = Layer.Layer<
   AgentBrowser,
   never,
-  DatabaseServices | HttpClient.HttpClient | Sandbox
+  DatabaseServices | HttpClient.HttpClient | Sandbox | SandboxRegistry
 >;
 
 export type WorkspaceMcpAgentSandbox = Layer.Layer<
   AgentSandbox,
   never,
-  HttpClient.HttpClient | DatabaseServices | Sandbox
+  HttpClient.HttpClient | DatabaseServices | Sandbox | SandboxRegistry
 >;
 
-export type WorkspaceMcpDesktop = Layer.Layer<SandboxDesktop, never, DatabaseServices | Sandbox>;
+export type WorkspaceMcpDesktop = Layer.Layer<
+  SandboxDesktop,
+  never,
+  DatabaseServices | Sandbox | SandboxRegistry
+>;
 
 export interface WorkspaceMcpDoors {
   readonly sandbox: WorkspaceMcpSandboxDoor;

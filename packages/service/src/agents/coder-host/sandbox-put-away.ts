@@ -8,6 +8,7 @@ import {
   SANDBOX_LEASE_TTL,
   SANDBOX_STOP_AFTER,
   Sandbox,
+  SandboxRegistry,
   sandboxProviderCan,
 } from "@repo/sandbox";
 import { SANDBOX_PROVIDER_KEYS } from "@repo/wire";
@@ -137,3 +138,12 @@ export const putAwayIdleSandboxes = /* @__PURE__ */ Effect.fn("web/putAwayIdleSa
     );
   },
 );
+
+export const putAwayIdleSandboxesOfEachProvider = (now: number) =>
+  Effect.flatMap(SandboxRegistry, (registry) =>
+    Effect.forEach(registry.cloudProviders, (provider) =>
+      Effect.flatMap(registry.cloud(provider), (sandbox) =>
+        Effect.provideService(putAwayIdleSandboxes(now), Sandbox, sandbox),
+      ),
+    ),
+  ).pipe(Effect.map(Arr.reduce(0, (total, claimed) => total + claimed)));

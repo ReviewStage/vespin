@@ -20,6 +20,7 @@ import {
   SANDBOX_STATUS,
   Sandbox,
   type SandboxError,
+  type SandboxRegistry,
   type SandboxRunning,
   type SandboxService,
   SandboxUnavailable,
@@ -347,7 +348,7 @@ const rerunOnWake = (api: SandboxService, sessionId: string, woken: ListedSandbo
 
 function agentSandboxOver(
   api: SandboxService,
-  context: Context.Context<DatabaseServices>,
+  context: Context.Context<DatabaseServices | SandboxRegistry>,
   image: AgentImageService,
 ): AgentSandboxService {
   const standing = (sessionId: string) =>
@@ -699,12 +700,16 @@ function agentSandboxOver(
 export const agentSandboxLayer: Layer.Layer<
   AgentSandbox,
   never,
-  DatabaseServices | AgentImage | Sandbox
+  DatabaseServices | AgentImage | Sandbox | SandboxRegistry
 > = Layer.effect(
   AgentSandbox,
   Effect.gen(function* () {
     const api = yield* Sandbox;
 
-    return agentSandboxOver(api, yield* Effect.context<DatabaseServices>(), yield* AgentImage);
+    return agentSandboxOver(
+      api,
+      yield* Effect.context<DatabaseServices | SandboxRegistry>(),
+      yield* AgentImage,
+    );
   }),
 );

@@ -7,7 +7,7 @@ import {
 import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
-import { type Sandbox, SandboxUnavailable } from "@repo/sandbox";
+import { type Sandbox, type SandboxRegistry, SandboxUnavailable } from "@repo/sandbox";
 import { Effect, Option } from "effect";
 import type { HttpClient } from "effect/http";
 import { withRecordedSandbox } from "../agents/agent-sandbox-open.js";
@@ -31,7 +31,8 @@ export type RelayServices =
   | HttpClient.HttpClient
   | GitHubApp
   | AgentImage
-  | Sandbox;
+  | Sandbox
+  | SandboxRegistry;
 
 export const relayDependencies: Effect.Effect<RelayDependencies, never, RelayServices> = Effect.gen(
   function* () {

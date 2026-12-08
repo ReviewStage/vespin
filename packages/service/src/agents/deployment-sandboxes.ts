@@ -1,5 +1,12 @@
 import { createHash } from "node:crypto";
-import { namespacedSandbox, Sandbox, type SandboxScope } from "@repo/sandbox";
+import {
+  guardedSandboxRegistry,
+  namespacedSandbox,
+  Sandbox,
+  SandboxRegistry,
+  type SandboxScope,
+  type SandboxService,
+} from "@repo/sandbox";
 import { Effect, Layer } from "effect";
 import { DEPLOYMENT_ENVIRONMENT } from "../auth/auth-deployment.js";
 import { DATABASE_ENVIRONMENT } from "../db/index.js";
@@ -57,13 +64,17 @@ function deploymentSandboxScope(
 }
 
 export function deploymentSandboxLayer<E, R>(
-  sandboxes: Layer.Layer<Sandbox, E, R>,
+  sandboxes: Layer.Layer<Sandbox | SandboxRegistry, E, R>,
   environment: Readonly<Record<string, string | undefined>>,
-): Layer.Layer<Sandbox, E, R> {
+): Layer.Layer<Sandbox | SandboxRegistry, E, R> {
   const scope = deploymentSandboxScope(environment);
+  const guarded = (sandbox: SandboxService) => namespacedSandbox(sandbox, scope);
 
-  return Layer.effect(
-    Sandbox,
-    Effect.map(Sandbox, (sandbox) => namespacedSandbox(sandbox, scope)),
+  return Layer.merge(
+    Layer.effect(Sandbox, Effect.map(Sandbox, guarded)),
+    Layer.effect(
+      SandboxRegistry,
+      Effect.map(SandboxRegistry, (registry) => guardedSandboxRegistry(registry, guarded)),
+    ),
   ).pipe(Layer.provide(sandboxes));
 }

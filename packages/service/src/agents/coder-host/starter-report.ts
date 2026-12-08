@@ -13,7 +13,7 @@ import { redactCredentials } from "@repo/features/credential-redaction";
 import { MENTION_KIND, withoutMemberLinks } from "@repo/features/mention-link";
 import { agentName } from "@repo/features/model-label";
 import { causeKind } from "@repo/runtime/effect";
-import type { Sandbox } from "@repo/sandbox";
+import type { Sandbox, SandboxRegistry } from "@repo/sandbox";
 import { TURN_STATUS } from "@repo/wire";
 import {
   isStoredToolPart,
@@ -141,7 +141,11 @@ const starterOf = (agent: Agent) =>
 export function reportToStarter(
   sessionsFor: SessionsForAccount,
   turn: SettledAgentTurn,
-): Effect.Effect<void, never, DatabaseServices | HttpClient.HttpClient | GitHubApp | Sandbox> {
+): Effect.Effect<
+  void,
+  never,
+  DatabaseServices | HttpClient.HttpClient | GitHubApp | Sandbox | SandboxRegistry
+> {
   return Effect.gen(function* () {
     if (turn.status !== TURN_STATUS.FAILED && turn.status !== TURN_STATUS.SETTLED) return;
     const agent = yield* readAgentOfConversation(turn.userId, turn.conversationId);

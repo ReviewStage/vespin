@@ -13,7 +13,7 @@ import {
 import { baseSnapshotTable } from "@repo/database/schemas";
 import { getTestDB } from "@repo/database/testing";
 import { SANDBOX_SIZE } from "@repo/features/sandbox-size";
-import { Sandbox } from "@repo/sandbox";
+import { Sandbox, SandboxRegistry } from "@repo/sandbox";
 import { MEMORY_CALL, MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
 import { temporaryDirectory } from "@repo/wire/testing";
 import { and, eq, sql } from "drizzle-orm";
@@ -510,6 +510,7 @@ it.layer(getTestDB())("an agent's base snapshot an open waits on", (it) => {
         }).pipe(
           Effect.provideService(AgentImage, counted),
           Effect.provideService(Sandbox, sandbox.service),
+          Effect.provideService(SandboxRegistry, sandbox.registry),
         ),
       );
 

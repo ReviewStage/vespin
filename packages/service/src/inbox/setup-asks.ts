@@ -3,7 +3,7 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import { storeWriter } from "@repo/database/models/writer";
 import { INBOX_REPLY, setupSettleRefusal } from "@repo/features/inbox-wire";
 import type { ModelProvider } from "@repo/features/models-wire";
-import type { Sandbox } from "@repo/sandbox";
+import type { Sandbox, SandboxRegistry } from "@repo/sandbox";
 import { agentKeyLink } from "@repo/settings/settings-views";
 import { Effect } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
@@ -39,7 +39,11 @@ const settledAsks = /* @__PURE__ */ Effect.fnUntraced(function* (
   );
 });
 
-export type SetupSettleServices = DatabaseServices | HttpClient.HttpClient | Sandbox;
+export type SetupSettleServices =
+  | DatabaseServices
+  | HttpClient.HttpClient
+  | Sandbox
+  | SandboxRegistry;
 
 export function settleSetupAsks(
   userId: string,

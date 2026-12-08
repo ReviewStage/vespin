@@ -173,7 +173,12 @@ export const agentSync = defineSyncTable(agentTable, {
       ],
     },
   ],
-  ignore: [agentTable.lastStep, agentTable.publishedRead, agentTable.instructions],
+  ignore: [
+    agentTable.lastStep,
+    agentTable.publishedRead,
+    agentTable.instructions,
+    agentTable.sandboxProvider,
+  ],
   log: LOG.EVERY,
 });
 

@@ -6,6 +6,7 @@ import { MP4_TYPE } from "@repo/features/video-signature";
 import {
   SANDBOX_CAPABILITY,
   Sandbox,
+  type SandboxRegistry,
   type SandboxRunning,
   type SandboxService,
 } from "@repo/sandbox";
@@ -415,7 +416,7 @@ export function agentBrowserOver(
   api: SandboxService,
   dialer: CdpDialerService,
   image: AgentImageService,
-  context: Context.Context<DatabaseServices>,
+  context: Context.Context<DatabaseServices | SandboxRegistry>,
 ): AgentBrowserService {
   const runningSession = (sessionId: string): Effect.Effect<SandboxRunning, BrowserUnreachable> =>
     Effect.mapError(runningAgentSandbox(api, image, sessionId, context), (failure) =>
@@ -565,7 +566,7 @@ export function agentBrowserOver(
 export const agentBrowserServices: Layer.Layer<
   AgentBrowser,
   never,
-  Sandbox | AgentImage | DatabaseServices
+  Sandbox | SandboxRegistry | AgentImage | DatabaseServices
 > = Layer.effect(
   AgentBrowser,
   Effect.gen(function* () {
@@ -575,7 +576,7 @@ export const agentBrowserServices: Layer.Layer<
       sandbox,
       proxiedCdpDialer,
       yield* AgentImage,
-      yield* Effect.context<DatabaseServices>(),
+      yield* Effect.context<DatabaseServices | SandboxRegistry>(),
     );
   }),
 );

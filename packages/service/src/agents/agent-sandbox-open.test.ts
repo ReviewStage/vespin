@@ -11,7 +11,13 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import { conversations } from "@repo/database/schemas/storage";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
-import { SANDBOX_IDS, SANDBOX_STATUS, Sandbox, type SandboxService } from "@repo/sandbox";
+import {
+  SANDBOX_IDS,
+  SANDBOX_STATUS,
+  Sandbox,
+  SandboxRegistry,
+  type SandboxService,
+} from "@repo/sandbox";
 import { MEMORY_CALL, type MemorySandbox, memorySandbox } from "@repo/sandbox/testing";
 import { temporaryDirectory } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
@@ -68,6 +74,7 @@ const reopened = (sandboxes: MemorySandbox, sessionId: string) =>
     return sandbox;
   }).pipe(
     Effect.provideService(Sandbox, sandboxes.service),
+    Effect.provideService(SandboxRegistry, sandboxes.registry),
     Effect.provideService(AgentImage, fixtureAgentImage()),
   );
 
@@ -184,6 +191,7 @@ it.layer(getTestDB())("an agent's sandbox looked up by its session", (it) => {
           provider: undefined,
         }).pipe(
           Effect.provideService(Sandbox, sandboxes.service),
+          Effect.provideService(SandboxRegistry, sandboxes.registry),
           Effect.provideService(AgentImage, fixtureAgentImage()),
         );
 
@@ -352,6 +360,7 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
           provider: undefined,
         }).pipe(
           Effect.provideService(Sandbox, sandboxes.service),
+          Effect.provideService(SandboxRegistry, sandboxes.registry),
           Effect.provideService(AgentImage, fixtureAgentImage()),
         );
 

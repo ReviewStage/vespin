@@ -27,17 +27,19 @@ import {
   Sandbox,
   type SandboxError,
   type SandboxGetOrCreate,
+  SandboxRegistry,
   type SandboxService,
   SandboxUnavailable,
   SandboxUnsupported,
 } from "@repo/sandbox";
-import { memorySandbox } from "@repo/sandbox/testing";
+import { memorySandbox, sandboxRegistryOver } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
 import { eq, sql } from "drizzle-orm";
 import {
   Brand,
   Clock,
+  Context,
   Deferred,
   Duration,
   Effect,
@@ -538,7 +540,12 @@ it.layer(getTestDB())("a host sandbox", (it) => {
             yield* TestClock.adjust(Duration.millis(dueAt - (yield* Clock.currentTimeMillis)));
 
             return yield* answeredUntilDone(
-              Effect.provideService(idleCheck.handle(ask.label, dueAt), Sandbox, api),
+              idleCheck
+                .handle(ask.label, dueAt)
+                .pipe(
+                  Effect.provideService(Sandbox, api),
+                  Effect.provideService(SandboxRegistry, sandboxRegistryOver(api)),
+                ),
               answering,
             );
           });
@@ -560,11 +567,12 @@ it.layer(getTestDB())("a host sandbox", (it) => {
         const holder = randomUUID();
         yield* claimAgentRunnerLease(agentId, holder, new Date(heldAt), new Date(heldAt + 60_000));
 
-        const whileHeld = yield* Effect.provideService(
-          idleCheck.handle(ask.label, heldAt),
-          Sandbox,
-          api,
-        );
+        const whileHeld = yield* idleCheck
+          .handle(ask.label, heldAt)
+          .pipe(
+            Effect.provideService(Sandbox, api),
+            Effect.provideService(SandboxRegistry, sandboxRegistryOver(api)),
+          );
 
         const stateWhileHeld = mac.vms.get(ask.label);
         yield* releaseAgentRunnerLease(agentId, holder);
@@ -1130,7 +1138,7 @@ it.layer(getTestDB())("a host sandbox", (it) => {
           sandboxMachine(
             sandbox,
             () => assert.fail("no checkout runs"),
-            context,
+            Context.add(context, SandboxRegistry, sandboxRegistryOver(sandbox)),
           ).writeGitHubCredential(place, Effect.succeed(github)),
         );
         yield* through((sandbox) => copyCredentialsWritten(sandbox, place, "run-1", [clone]));

@@ -3,7 +3,13 @@ import {
   COMPUTER_MOUSE_BUTTON,
   COMPUTER_SCROLL_DIRECTION,
 } from "@repo/features/machine-command-wire";
-import { type CommandAsk, type CommandRun, Sandbox, type SandboxService } from "@repo/sandbox";
+import {
+  type CommandAsk,
+  type CommandRun,
+  Sandbox,
+  type SandboxRegistry,
+  type SandboxService,
+} from "@repo/sandbox";
 import { Context, Data, Effect, Layer, Result } from "effect";
 import {
   runningAgentSandbox,
@@ -392,7 +398,7 @@ function pointArgs(at: DesktopPoint): readonly string[] {
 export function sandboxDesktopOver(
   api: SandboxService,
   image: AgentImageService,
-  context: Context.Context<DatabaseServices>,
+  context: Context.Context<DatabaseServices | SandboxRegistry>,
 ): SandboxDesktopService {
   const failureOf = (run: CommandRun, verb: DesktopVerb, subject: string): DesktopFailure => {
     switch (run.exitCode) {
@@ -508,14 +514,14 @@ export function sandboxDesktopOver(
 export const sandboxDesktopServices: Layer.Layer<
   SandboxDesktop,
   never,
-  Sandbox | AgentImage | DatabaseServices
+  Sandbox | SandboxRegistry | AgentImage | DatabaseServices
 > = Layer.effect(
   SandboxDesktop,
   Effect.gen(function* () {
     return sandboxDesktopOver(
       yield* Sandbox,
       yield* AgentImage,
-      yield* Effect.context<DatabaseServices>(),
+      yield* Effect.context<DatabaseServices | SandboxRegistry>(),
     );
   }),
 );

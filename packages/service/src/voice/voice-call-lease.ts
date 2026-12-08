@@ -10,7 +10,7 @@ import {
 } from "@repo/database/models/voice-calls";
 import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { causeKind, failureKind } from "@repo/runtime/effect";
-import type { Sandbox } from "@repo/sandbox";
+import type { Sandbox, SandboxRegistry } from "@repo/sandbox";
 import { send } from "@vercel/queue";
 import {
   Cause,
@@ -49,7 +49,8 @@ export type VoiceCallLeaseServices =
   | HostedEnvironment
   | HttpClient.HttpClient
   | GitHubApp
-  | Sandbox;
+  | Sandbox
+  | SandboxRegistry;
 
 export const VOICE_CALL_HELD = {
   HANDED_OVER: "handed-over",

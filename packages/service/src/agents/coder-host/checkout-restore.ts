@@ -16,6 +16,7 @@ import {
   type ListedSandbox,
   SANDBOX_STATUS,
   Sandbox,
+  type SandboxRegistry,
   type SandboxRunning,
   type SandboxService,
   scrubbedOutput,
@@ -152,7 +153,7 @@ const diffIn = (sandboxes: SandboxService, ask: DiffAsk) =>
 export const diffCheckout = /* @__PURE__ */ Effect.fn("web/diffCheckout")(function* (
   sandboxes: SandboxService,
   ask: DiffAsk,
-): Effect.fn.Return<CheckoutDiffOutcome, never, DatabaseServices> {
+): Effect.fn.Return<CheckoutDiffOutcome, never, DatabaseServices | SandboxRegistry> {
   const outcome = yield* diffIn(sandboxes, ask).pipe(
     Effect.timeoutOption(CHECKOUT_RESTORE.TIMEOUT),
     Effect.catch((failure) =>
@@ -172,7 +173,7 @@ export const diffCheckout = /* @__PURE__ */ Effect.fn("web/diffCheckout")(functi
 export const restoreCheckout = /* @__PURE__ */ Effect.fn("web/restoreCheckout")(function* (
   sandboxes: SandboxService,
   ask: RestoreAsk,
-): Effect.fn.Return<RestoreOutcome, never, DatabaseServices> {
+): Effect.fn.Return<RestoreOutcome, never, DatabaseServices | SandboxRegistry> {
   const outcome = yield* restoreIn(sandboxes, ask).pipe(
     Effect.timeoutOption(CHECKOUT_RESTORE.TIMEOUT),
     Effect.catch((failure) =>
