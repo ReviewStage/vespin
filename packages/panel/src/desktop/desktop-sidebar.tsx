@@ -141,6 +141,7 @@ import {
   useSectionEdits,
 } from "./sidebar-sections.js";
 import { useWorkspaceRuns } from "./use-automation-runs.js";
+import { useSidebarOpenSpan } from "./use-sidebar-open-span.js";
 import { WorkspaceSwitcher, WorkspaceSwitcherSkeleton } from "./workspace-switcher.js";
 
 const WORK_RESERVE = 360;
@@ -508,6 +509,12 @@ interface SidebarColumnProps {
 function useFirstUsableSpan(tasks: SidebarTasksControl): void {
   const { listStanding } = tasks;
   const collections = useTaskListCollections();
+  useSidebarOpenSpan({
+    subject: tasks.signedIn ? tasks.me : undefined,
+    standing: listStanding,
+    kept: tasks.listKept,
+    rows: collections.tasks.size,
+  });
   useEffect(() => {
     if (listStanding === HELD_STANDING.NEVER_FAILED) {
       leaveWindowSpan(PANEL_SPAN.WINDOW_FIRST_USABLE);
