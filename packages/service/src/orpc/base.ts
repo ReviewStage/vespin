@@ -40,8 +40,6 @@ import {
 import { callerTrace } from "../observability/caller-trace.js";
 import type { WebServices } from "../runtime.js";
 
-const WRITE_RECEIPT_KEPT_MS = 30 * 24 * 60 * 60_000;
-
 export interface HostedContext
   extends WithEffectContext<WebServices>,
     ResponseHeadersHandlerPluginContext {
@@ -276,7 +274,7 @@ function receiptMiddleware(kept: ReceiptKept) {
       return answered;
     }
 
-    yield* keepWriteReceipt(userId, key, WRITE_RECEIPT_KEPT_MS).pipe(
+    yield* keepWriteReceipt(userId, key, IDEMPOTENCY_KEY.RECEIPT_KEPT_MS).pipe(
       Effect.catch((failure) => Effect.logWarning("a write's receipt was not kept", failure)),
     );
 

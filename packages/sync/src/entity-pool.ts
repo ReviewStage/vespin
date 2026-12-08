@@ -1,5 +1,6 @@
 import { BasicIndex, createLiveQueryCollection } from "@tanstack/db";
 import {
+  Clock,
   Deferred,
   Effect,
   Equal,
@@ -216,6 +217,7 @@ export interface QueuedEntry {
   readonly name: string;
   readonly key: string;
   readonly input: unknown;
+  readonly laidAt: number;
 }
 
 export interface BesideChange<Row extends object, Change, Input, Answer> {
@@ -280,6 +282,7 @@ export interface PoolStore {
 
 export interface PoolOptions {
   readonly mintKey: () => string;
+  readonly replayedForMs?: number;
   readonly replayRefused: Effect.Effect<void>;
   readonly holder?: (() => string | undefined) | undefined;
   readonly store?: PoolStore | undefined;
@@ -356,6 +359,7 @@ const RETRIED = {
   TOLD: "told",
   UNANSWERED: "unanswered",
   LET_GO: "let-go",
+  LAPSED: "lapsed",
   BEHIND: "behind",
 } as const;
 
@@ -1398,6 +1402,21 @@ function confirmedOn<Row extends object, Change, Answer>(
   return Effect.andThen(written.carried, Effect.andThen(earlier, taken));
 }
 
+function lapsed(queue: Queue, entry: QueuedEntry): Effect.Effect<boolean> {
+  const replayedForMs = queue.options?.replayedForMs;
+
+  if (replayedForMs === undefined) return Effect.succeed(false);
+
+  return Effect.map(Clock.currentTimeMillis, (now) => now - entry.laidAt >= replayedForMs);
+}
+
+function lapsedAtRestore(queue: Queue, entry: QueuedEntry): Effect.Effect<void> {
+  const outbox = queue.options?.store?.outbox;
+  const removed = outbox === undefined ? Effect.void : outbox.removed(entry);
+
+  return Effect.andThen(removed, queue.options?.replayRefused ?? Effect.void);
+}
+
 function resent(queue: Queue): Effect.Effect<void> {
   return queue.lock.withPermits(1)(
     Effect.gen(function* () {
@@ -1419,7 +1438,9 @@ function resent(queue: Queue): Effect.Effect<void> {
           queue.waiting.filter((each) => each !== next),
         );
 
-        if (retried === RETRIED.REFUSED) yield* queue.options?.replayRefused ?? Effect.void;
+        if (retried === RETRIED.REFUSED || retried === RETRIED.LAPSED) {
+          yield* queue.options?.replayRefused ?? Effect.void;
+        }
       }
     }),
   );
@@ -1498,7 +1519,7 @@ function written<Row extends object, Change, Input, Answer>(
   declaration: WriteDeclaration<Row, Change, Input, Answer>,
   input: Input,
   rowsOf: RowsOf,
-  restored?: string,
+  restored?: QueuedEntry,
 ): Effect.Effect<Answer> {
   return Effect.gen(function* () {
     const keys = [...new Set(declaration.keys(input))];
@@ -1537,7 +1558,11 @@ function written<Row extends object, Change, Input, Answer>(
 
     const askedAs = queue.options?.holder?.();
     const mintKey = queue.options?.mintKey;
-    const key = plan === undefined || mintKey === undefined ? undefined : (restored ?? mintKey());
+
+    const key =
+      plan === undefined || mintKey === undefined ? undefined : (restored?.key ?? mintKey());
+
+    const laidAt = restored?.laidAt ?? (yield* Clock.currentTimeMillis);
 
     const entry =
       plan === undefined || key === undefined
@@ -1547,6 +1572,7 @@ function written<Row extends object, Change, Input, Answer>(
               name: plan.name,
               key,
               input: kept,
+              laidAt,
             })),
           );
 
@@ -1754,6 +1780,12 @@ function written<Row extends object, Change, Input, Answer>(
               return RETRIED.LET_GO;
             }
 
+            if (yield* lapsed(queue, kept)) {
+              yield* letGo;
+
+              return RETRIED.LAPSED;
+            }
+
             const answered = yield* attempt(true);
 
             if ("refused" in answered) {
@@ -1802,7 +1834,7 @@ function written<Row extends object, Change, Input, Answer>(
 
             if (encoded === undefined) return undefined;
             current.input = merged;
-            waiting.entry = { name: kept.name, key: kept.key, input: encoded };
+            waiting.entry = { ...kept, input: encoded };
 
             return Effect.gen(function* () {
               yield* Effect.uninterruptible(
@@ -1921,7 +1953,7 @@ function requeued(
   rewritten: <Row extends object, Change, Input, Answer>(
     declaration: WriteDeclaration<Row, Change, Input, Answer>,
     input: Input,
-    key: string,
+    entry: QueuedEntry,
   ) => Effect.Effect<void>,
 ): Effect.Effect<void> {
   const byName = new Map(
@@ -1946,7 +1978,7 @@ function requeued(
         if (plan === undefined) return dropped;
         const input = Result.getOrUndefined(Schema.decodeUnknownResult(plan.input)(entry.input));
 
-        return input === undefined ? dropped : rewritten(declaration, input, entry.key);
+        return input === undefined ? dropped : rewritten(declaration, input, entry);
       });
     },
     { discard: true },
@@ -2263,11 +2295,15 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
       queued: () => queue.waiting.map((each) => each.entry),
       queueMoves: Stream.fromPubSub(queue.moves),
       requeue: (entries, writes) =>
-        requeued(entries, writes, queue.options?.store?.outbox, (declaration, input, key) =>
-          Effect.asVoid(
-            Effect.flatMap(rowsOf(declaration.kind), (rows) =>
-              written(rows, queue, declaration, input, rowsOf, key),
-            ),
+        requeued(entries, writes, queue.options?.store?.outbox, (declaration, input, entry) =>
+          Effect.flatMap(lapsed(queue, entry), (gone) =>
+            gone
+              ? lapsedAtRestore(queue, entry)
+              : Effect.asVoid(
+                  Effect.flatMap(rowsOf(declaration.kind), (rows) =>
+                    written(rows, queue, declaration, input, rowsOf, entry),
+                  ),
+                ),
           ),
         ),
       resend: Effect.suspend(() => resent(queue)),
