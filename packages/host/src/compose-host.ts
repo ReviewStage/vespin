@@ -42,7 +42,7 @@ import {
 } from "@repo/settings";
 import type { SettingsUpdateResult } from "@repo/settings/wire";
 import { type EntityPool, entityPool } from "@repo/sync";
-import { Effect, Layer, Option, Stream } from "effect";
+import { Effect, FiberHandle, Layer, Option, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Path from "effect/Path";
@@ -105,6 +105,7 @@ import { shutdownStepsFlushingEvents } from "./lifecycle.js";
 import { liveSocketClient } from "./live-socket.js";
 import {
   inboxKeepingOf,
+  KEEPS_INBOX,
   LocalStoreBackend,
   type LocalStoreBackendSeam,
   localCopy,
@@ -113,6 +114,7 @@ import { LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { MESSAGE, messagesParams, messagesPool } from "./messages-pool.js";
 import { HOST_NODE_CAPABILITY } from "./node-capabilities.js";
+import { POOL_INDEX, POOL_KIND } from "./pool-rows.js";
 import { heldPoolRows } from "./pool-rows-read.js";
 import { offlineRefusedCount } from "./queued-writes.js";
 import { createGatewayService } from "./service.js";
@@ -382,7 +384,8 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const keptWords = local?.words ?? heardWords(() => memoryWords);
 
     const switches = syncSwitches();
-    let inboxKeeping: InboxKeeping = INBOX_KEEPING.WHOLE;
+    const composedKeeping = inboxKeepingOf(local?.keepsInbox ?? KEEPS_INBOX.NEVER, false);
+    let inboxKeeping: InboxKeeping = composedKeeping;
 
     const pool = yield* entityPool(
       kernel.runMode.requiresAccount
@@ -530,6 +533,21 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         drawsGaps: yield* DrawsGaps,
         threadsApart: yield* ReadsThreadsApart,
         inboxKeeping: () => inboxKeeping,
+        retryInboxRows: Effect.suspend(() => {
+          const value = accountId();
+
+          return value === undefined
+            ? Effect.void
+            : Effect.forEach(
+                [POOL_INDEX.ATTENTION, POOL_INDEX.WHOLE],
+                (index) => {
+                  const key = { kind: POOL_KIND.INBOX_THREAD, index, value };
+
+                  return poolRows.held(key) ? poolRows.retry(key) : Effect.void;
+                },
+                { discard: true },
+              );
+        }),
         keptWords,
         account,
         accountId,
@@ -803,7 +821,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     const openLocal = Effect.gen(function* () {
       const signedInId = account.signedIn() ? accountId() : undefined;
-      inboxKeeping = INBOX_KEEPING.WHOLE;
+      inboxKeeping = composedKeeping;
 
       if (signedInId === undefined || local === undefined) return;
       const chosen = yield* Effect.orElseSucceed(settings.store.snapshot(), () => undefined);
@@ -830,6 +848,28 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const watchGate = yield* GateWatch;
     const passed = (step: GateStep) => Effect.sync(() => watchGate(step));
 
+    const attentionHeld = yield* FiberHandle.make<never>();
+
+    const holdAttention = Effect.suspend(() => {
+      const value = accountId();
+
+      return value === undefined
+        ? Effect.void
+        : FiberHandle.run(
+            attentionHeld,
+            Effect.scoped(
+              Effect.andThen(
+                poolRows.hold({
+                  kind: POOL_KIND.INBOX_THREAD,
+                  index: POOL_INDEX.ATTENTION,
+                  value,
+                }),
+                Effect.never,
+              ),
+            ),
+          );
+    });
+
     const openCapabilities = Effect.gen(function* () {
       if (account.signedIn()) {
         yield* settings.reconcileAccountPreferences();
@@ -839,7 +879,10 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         yield* poolRows.open;
         yield* passed(GATE_STEP.LOCAL);
 
-        if (inboxKeeping === INBOX_KEEPING.LEAN) yield* agents.openInbox;
+        if (inboxKeeping === INBOX_KEEPING.LEAN) {
+          yield* agents.openInbox;
+          yield* holdAttention;
+        }
 
         yield* workspaces.laid;
         yield* accountAsks.laid;
@@ -863,6 +906,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const closeCapabilities = Effect.gen(function* () {
       yield* account.forgetAccess;
       yield* forgetEntities;
+      yield* FiberHandle.clear(attentionHeld);
       yield* poolRows.end;
       yield* messages.forget;
       yield* workspaces.reset;

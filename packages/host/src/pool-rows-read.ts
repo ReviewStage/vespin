@@ -49,7 +49,7 @@ import {
 type RowRefs = Readonly<Record<string, Ref<unknown>>>;
 
 interface Chosen<Row extends object> {
-  readonly where: (row: RowRefs) => IR.BasicExpression<boolean>;
+  readonly where?: (row: RowRefs) => IR.BasicExpression<boolean>;
   readonly matches: (row: Row) => boolean;
 }
 
@@ -79,6 +79,10 @@ const attended: Chosen<PlacedInboxRow> = {
   matches: inboxRowAttends,
 };
 
+const EVERY_ROW: Chosen<PlacedInboxRow> = { matches: () => true };
+
+const ACCOUNT_WIDE: ReadonlySet<string> = new Set([POOL_INDEX.ATTENTION, POOL_INDEX.WHOLE]);
+
 const POOL_KINDS = {
   [POOL_KIND.INBOX_THREAD]: {
     kind: INBOX_THREAD,
@@ -86,6 +90,7 @@ const POOL_KINDS = {
       [POOL_INDEX.AGENT]: fieldIs<PlacedInboxRow>("agentId"),
       [POOL_INDEX.TASK]: fieldIs<PlacedInboxRow>("taskId"),
       [POOL_INDEX.ATTENTION]: () => attended,
+      [POOL_INDEX.WHOLE]: () => EVERY_ROW,
     },
   },
   [POOL_KIND.INBOX_MESSAGE]: {
@@ -108,7 +113,12 @@ const POOL_ROWS_UNREAD: FailureFacts = {
 
 function indexed<Row extends object>(collection: RowCollection<Row, string>, chosen: Chosen<Row>) {
   return createLiveQueryCollection({
-    query: (q) => q.from({ row: collection }).where(({ row }) => chosen.where(row)),
+    query: (q) => {
+      const from = q.from({ row: collection });
+      const { where } = chosen;
+
+      return where === undefined ? from : from.where(({ row }) => where(row));
+    },
     startSync: true,
     gcTime: 0,
   });
@@ -262,7 +272,7 @@ function followed(
 
   switch (key.kind) {
     case POOL_KIND.INBOX_THREAD:
-      return key.index === POOL_INDEX.ATTENTION && key.value !== dependencies.accountId()
+      return ACCOUNT_WIDE.has(key.index) && key.value !== dependencies.accountId()
         ? Effect.sync(() => answers.answered([]))
         : indexedOf(pool, POOL_KINDS[key.kind], key.index, key.value, answers);
     case POOL_KIND.INBOX_MESSAGE:

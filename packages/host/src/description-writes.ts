@@ -5,14 +5,15 @@ import {
   type DescriptionEditRequest,
 } from "@repo/features/description-edit";
 import { WRITE_UNTAKEN, writeUntakenOf } from "@repo/features/keyed-write";
-import type { Task } from "@repo/features/task-wire";
+import { descriptionRevisionSeqSchema, type Task } from "@repo/features/task-wire";
 import {
   TASK_CALL_FAILURE,
   type TasksEditAnswer,
+  type TasksRestoreAnswer,
   tasksEditParamsSchema,
 } from "@repo/features/tasks-view";
 import type { FieldChange, Refused, WriteDeclaration, Written } from "@repo/sync";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { TASK_QUEUED_WRITE } from "./queued-writes.js";
 import { TASK_RECORD } from "./task-record-kept.js";
 
@@ -25,6 +26,16 @@ type EditFailure =
 
 type EditWritten = Written<FieldChange<Task>, TasksEditAnswer> | Refused<TasksEditAnswer>;
 
+type RestoreWritten = Written<FieldChange<Task>, TasksRestoreAnswer> | Refused<TasksRestoreAnswer>;
+
+const restoreInputSchema = Schema.Struct({
+  taskId: Schema.NonEmptyString,
+  seq: descriptionRevisionSeqSchema,
+  body: Schema.optionalKey(Schema.String),
+});
+
+type RestoreInput = typeof restoreInputSchema.Type;
+
 export interface DescriptionWritesDependencies {
   readonly edit: (
     taskId: string,
@@ -33,10 +44,24 @@ export interface DescriptionWritesDependencies {
   ) => Effect.Effect<TaskCallResult<DescriptionEditAnswer, EditFailure>>;
   readonly saved: (task: Task, txid: string | undefined) => Effect.Effect<void>;
   readonly reread: (taskId: string) => Effect.Effect<Task | undefined>;
+  readonly restore: (
+    taskId: string,
+    seq: number,
+    key: string | undefined,
+  ) => Effect.Effect<
+    TaskCallResult<{ readonly task: Task; readonly txid: string | undefined }, EditFailure>
+  >;
+  readonly restored: (
+    task: Task,
+    txid: string | undefined,
+    seq: number,
+  ) => Effect.Effect<TasksRestoreAnswer>;
 }
 
 const SAVED = { saved: true } as const;
 const UNANSWERED = { failure: TASK_CALL_FAILURE.UNANSWERED } as const;
+const NOT_RESTORED = { restored: false } as const;
+const RESTORED = { restored: true } as const;
 
 function editedBody(edit: DescriptionEditRequest): FieldChange<Task> {
   return (task) => {
@@ -61,6 +86,23 @@ function untakenEdit(
 }
 
 export function descriptionWrites(dependencies: DescriptionWritesDependencies) {
+  function alreadyWritten<Answer>(
+    taskId: string,
+    answer: Answer,
+  ): Effect.Effect<Written<FieldChange<Task>, Answer>> {
+    return Effect.flatMap(
+      dependencies.reread(taskId),
+      (task): Effect.Effect<Written<FieldChange<Task>, Answer>> =>
+        task === undefined
+          ? Effect.succeed({ answer, txid: undefined, settled: true })
+          : Effect.as(dependencies.saved(task, undefined), {
+              answer,
+              txid: undefined,
+              taken: () => task,
+            }),
+    );
+  }
+
   const edited: WriteDeclaration<Task, FieldChange<Task>, EditParams, TasksEditAnswer> = {
     kind: TASK_RECORD,
     keys: ({ taskId }) => [taskId],
@@ -70,17 +112,7 @@ export function descriptionWrites(dependencies: DescriptionWritesDependencies) {
         dependencies.edit(taskId, edit, key),
         (written): Effect.Effect<EditWritten> => {
           if (!written.ok && written.failure === WRITE_UNTAKEN.ALREADY_WRITTEN) {
-            return Effect.flatMap(
-              dependencies.reread(taskId),
-              (task): Effect.Effect<EditWritten> =>
-                task === undefined
-                  ? Effect.succeed({ answer: SAVED, txid: undefined, settled: true })
-                  : Effect.as(dependencies.saved(task, undefined), {
-                      answer: SAVED,
-                      txid: undefined,
-                      taken: () => task,
-                    }),
-            );
+            return alreadyWritten(taskId, SAVED);
           }
 
           if (!written.ok) return Effect.succeed(untakenEdit(written));
@@ -106,5 +138,48 @@ export function descriptionWrites(dependencies: DescriptionWritesDependencies) {
     },
   };
 
-  return { edited };
+  const restored: WriteDeclaration<Task, FieldChange<Task>, RestoreInput, TasksRestoreAnswer> = {
+    kind: TASK_RECORD,
+    keys: ({ taskId }) => [taskId],
+    change:
+      ({ body }) =>
+      (task) =>
+        body === undefined || task.description.body === body
+          ? {}
+          : { description: { ...task.description, body } },
+    send: ({ taskId, seq }, { key }) =>
+      Effect.flatMap(
+        dependencies.restore(taskId, seq, key),
+        (written): Effect.Effect<RestoreWritten> => {
+          if (written.ok) {
+            const { task, txid } = written.answer;
+
+            return Effect.map(dependencies.restored(task, txid, seq), (answer) => ({
+              answer,
+              txid,
+              taken: () => task,
+            }));
+          }
+
+          if (written.failure !== WRITE_UNTAKEN.ALREADY_WRITTEN) {
+            return Effect.succeed(
+              written.failure !== TASK_CALL_FAILURE.NOT_FOUND &&
+                writeUntakenOf(written.cause) === WRITE_UNTAKEN.UNANSWERED
+                ? { refused: NOT_RESTORED, unanswered: true }
+                : { refused: NOT_RESTORED },
+            );
+          }
+
+          return alreadyWritten(taskId, RESTORED);
+        },
+      ),
+    queue: {
+      name: TASK_QUEUED_WRITE.RESTORE_DESCRIPTION,
+      input: restoreInputSchema,
+      queued: () => NOT_RESTORED,
+      holds: () => true,
+    },
+  };
+
+  return { edited, restored };
 }

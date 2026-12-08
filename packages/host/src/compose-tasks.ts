@@ -627,8 +627,19 @@ function withNewestPage(
   return held.earlier === undefined ? { revisions } : { revisions, earlier: held.earlier };
 }
 
-const NOT_RESTORED = { restored: false } as const;
 const RESTORED = { restored: true } as const;
+
+const WRITE_OUTCOME = { KEPT: "kept", REFUSED: "refused" } as const;
+
+type WriteOutcome =
+  | (typeof WRITE_OUTCOME)[keyof typeof WRITE_OUTCOME]
+  | { readonly theirs: string };
+
+function editOutcome(answer: TasksEditAnswer): WriteOutcome {
+  if ("saved" in answer) return WRITE_OUTCOME.KEPT;
+
+  return "conflict" in answer ? { theirs: answer.conflict.current } : WRITE_OUTCOME.REFUSED;
+}
 
 const KEPT_TASK_READS = { HISTORIES: 20, PAGES: 40, HISTORY_PAGES: 3 } as const;
 
@@ -1261,13 +1272,13 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     bodyLaid(taskId, pending.description.body);
   }
 
-  function takenBackTo(taskId: string, answer: TasksEditAnswer): string | undefined {
+  function takenBackTo(taskId: string, outcome: WriteOutcome): string | undefined {
     const laid = laidBodies.get(taskId);
     laidBodies.delete(taskId);
 
-    if ("saved" in answer) return undefined;
+    if (outcome === WRITE_OUTCOME.KEPT) return undefined;
 
-    if ("conflict" in answer) return answer.conflict.current;
+    if (outcome !== WRITE_OUTCOME.REFUSED) return outcome.theirs;
     const base = dependencies.pool.row(TASK_RECORD, taskId);
 
     return documents.heldTask(taskId)?.description.body === laid
@@ -1275,9 +1286,9 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       : undefined;
   }
 
-  function takenBack(taskId: string, answer: TasksEditAnswer): void {
+  function takenBack(taskId: string, outcome: WriteOutcome): void {
     if (dependencies.pool.standing(TASK_RECORD)?.pending.has(taskId) === true) return;
-    const body = takenBackTo(taskId, answer);
+    const body = takenBackTo(taskId, outcome);
 
     if (body !== undefined) bodyLaid(taskId, body);
   }
@@ -1301,14 +1312,15 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       }),
   });
 
-  function drawnWhileWritten<Refusal>(
+  function drawnWhileWritten<Answer, Refusal>(
     taskId: string,
-    write: Effect.Effect<TasksEditAnswer, Refusal>,
-  ): Effect.Effect<TasksEditAnswer, Refusal> {
+    write: Effect.Effect<Answer, Refusal>,
+    outcomeOf: (answer: Answer) => WriteOutcome,
+  ): Effect.Effect<Answer, Refusal> {
     return Effect.scoped(
       Effect.andThen(
         RcMap.get(editsDrawn, taskId),
-        Effect.tap(write, (answer) => Effect.sync(() => takenBack(taskId, answer))),
+        Effect.tap(write, (answer) => Effect.sync(() => takenBack(taskId, outcomeOf(answer)))),
       ),
     );
   }
@@ -1318,6 +1330,28 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       gate()
         ? serial(served(client.edit(taskId, edit, key)))
         : Effect.succeed({ ok: false, failure: TASK_CALL_FAILURE.UNANSWERED }),
+    restore: (taskId, seq, key) =>
+      gate()
+        ? serial(served(client.restore(taskId, seq, key)))
+        : Effect.succeed({ ok: false, failure: TASK_CALL_FAILURE.UNANSWERED }),
+    restored: (task, txid, seq) =>
+      Effect.gen(function* () {
+        const held = takeAnswered(task);
+        yield* Effect.all(
+          [
+            confirmWrite(historyTxWaits.get(task.id), txid),
+            heldOverList(held.taskId, held.fields, txid),
+          ],
+          { concurrency: "unbounded" },
+        );
+
+        if (txid === undefined) return RESTORED;
+        const [head, replaced] = heldHistories.rowsOf(task.id)?.revisions ?? [];
+
+        return head?.restoredFrom?.seq === seq && replaced !== undefined
+          ? { restored: true, replaced: replaced.seq }
+          : RESTORED;
+      }),
     reread: (taskId) =>
       Effect.map(served(client.open(taskId)), (opened) => (opened.ok ? opened.answer : undefined)),
     saved: (task, txid) =>
@@ -3095,37 +3129,25 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       gate()
         ? served(client.keepPicture(read.taskId, read.picture))
         : Effect.succeed({ failure: TASK_CALL_FAILURE.UNANSWERED }),
-    TASKS_RESTORE: ({ taskId, seq }) =>
-      Effect.gen(function* () {
-        if (!gate()) return NOT_RESTORED;
-
-        const restored = yield* serial(
-          Effect.gen(function* () {
-            const answer = yield* served(client.restore(taskId, seq));
-
-            if (answer === undefined) return undefined;
-
-            return { ...answer, held: takeAnswered(answer.task) };
-          }),
-        );
-
-        if (restored === undefined) return NOT_RESTORED;
-        const { held, txid } = restored;
-        yield* Effect.all(
-          [
-            confirmWrite(historyTxWaits.get(taskId), txid),
-            heldOverList(held.taskId, held.fields, txid),
-          ],
-          { concurrency: "unbounded" },
-        );
-
-        if (txid === undefined) return RESTORED;
-        const [head, replaced] = heldHistories.rowsOf(taskId)?.revisions ?? [];
-
-        return head?.restoredFrom?.seq === seq && replaced !== undefined
-          ? { restored: true, replaced: replaced.seq }
-          : RESTORED;
-      }),
+    TASKS_RESTORE: declaredWrite(dependencies.pool, descriptionWritten.restored, {
+      read: (read: { readonly taskId: string; readonly seq: number }) =>
+        Effect.map(
+          keptVersions === undefined
+            ? Effect.succeed(undefined)
+            : keptVersions.read(
+                read.taskId,
+                read.seq,
+                () => revisionStanding(read),
+                Effect.succeed(undefined),
+              ),
+          (revision) =>
+            revision === undefined ? read : { ...read, body: revision.description.body },
+        ),
+      within: ({ taskId }, write) =>
+        drawnWhileWritten(taskId, write, (answer) =>
+          answer.restored ? WRITE_OUTCOME.KEPT : WRITE_OUTCOME.REFUSED,
+        ),
+    }),
     TASKS_START: declaredWrite(dependencies.pool, started, {
       read: ({ quiet, ...asked }) =>
         Effect.sync((): Start => {
@@ -3181,7 +3203,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         })),
     }),
     TASKS_EDIT: declaredWrite(dependencies.pool, descriptionWritten.edited, {
-      within: ({ taskId }, write) => drawnWhileWritten(taskId, write),
+      within: ({ taskId }, write) => drawnWhileWritten(taskId, write, editOutcome),
     }),
   };
 
@@ -3294,6 +3316,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       anyWrite(started),
       anyWrite(renamed),
       anyWrite(descriptionWritten.edited),
+      anyWrite(descriptionWritten.restored),
       anyWrite(stood),
       anyWrite(pinned),
       anyWrite(sidebarWritten.pinned),

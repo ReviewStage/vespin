@@ -35,12 +35,14 @@ function rowsOf(kind: StoredKind, count: number, size: number): ReadonlyMap<stri
   );
 }
 
+type Rank = number | string | boolean | null | { readonly a: number } | readonly number[];
+
 interface Ranked {
   readonly id: string;
-  readonly rank?: number | string | null;
+  readonly rank?: Rank;
 }
 
-const ranked = (ranks: readonly (number | string | null | undefined)[]) =>
+const ranked = (ranks: readonly (Rank | undefined)[]) =>
   new Map<string, Ranked>(
     ranks.map((rank, n) => {
       const id = `r${String(ranks.length - n).padStart(2, "0")}`;
@@ -58,9 +60,56 @@ const RANKED_KINDS = [
   },
   {
     kind: { name: "texts", version: 1 },
-    rows: ranked(["pear", "Apple", "apple", null, "😀 pin", "zeta", "apple", "Äpfel", "b", "a b"]),
+    rows: ranked([
+      "pear",
+      "Apple",
+      "[Draft]",
+      "apple",
+      null,
+      "😀 pin",
+      "zeta",
+      "{x",
+      "apple",
+      "Äpfel",
+      "b",
+      "a b",
+    ]),
     pushed: true,
     equals: [],
+  },
+  {
+    kind: { name: "booleans", version: 1 },
+    rows: ranked([
+      true,
+      false,
+      null,
+      true,
+      undefined,
+      false,
+      true,
+      false,
+      true,
+      false,
+      true,
+      false,
+      true,
+      null,
+      true,
+    ]),
+    pushed: true,
+    equals: [],
+  },
+  {
+    kind: { name: "objects", version: 1 },
+    rows: ranked(["b", { a: 1 }, "a", [2], null, "c"]),
+    pushed: false,
+    equals: [],
+  },
+  {
+    kind: { name: "unordered-numbers", version: 1 },
+    rows: ranked([3, Number.NaN, 1, Number.POSITIVE_INFINITY, null, 2, Number.NEGATIVE_INFINITY]),
+    pushed: false,
+    equals: [2],
   },
   {
     kind: { name: "mixed", version: 1 },

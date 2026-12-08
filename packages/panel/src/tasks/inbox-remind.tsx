@@ -22,6 +22,7 @@ import {
   DATE_PICKER_CLOSE,
   type DatePicked,
   type DatePickerMoment,
+  type DatePickerOpening,
   useDatePicker,
 } from "./date-picker.js";
 import { useInboxPresses } from "./inbox-writes.js";
@@ -114,6 +115,7 @@ export function remindEntries(
 
 export interface MessageRemind {
   readonly holds: boolean;
+  readonly at?: number | undefined;
   readonly onRemind: (until: number | null) => void;
   readonly onRemoveDue?: (() => void) | undefined;
 }
@@ -128,13 +130,19 @@ function removeDueActions({ holds, onRemoveDue }: MessageRemind): MenuAction[] {
   return holds ? [] : removeDueEntries(onRemoveDue);
 }
 
-export function messageRemindEntries(remind: MessageRemind): MenuEntry[] {
+function pickAction(onPick: (() => void) | undefined): MenuAction[] {
+  return onPick === undefined
+    ? []
+    : [{ label: REMIND_WORDS.PICK, icon: <GLYPH.TIME />, onSelect: onPick }];
+}
+
+export function messageRemindEntries(remind: MessageRemind, onPick?: () => void): MenuEntry[] {
   const { holds, onRemind } = remind;
 
   const times: MenuEntry = {
     label: holds ? REMIND_WORDS.CHANGE : REMIND_WORDS.ABOUT_THIS,
     icon: <GLYPH.TIME />,
-    items: timeActions((at) => onRemind(at)),
+    items: [...timeActions((at) => onRemind(at)), ...pickAction(onPick)],
   };
 
   if (!holds) return [times, ...removeDueActions(remind)];
@@ -164,7 +172,12 @@ export function messageReminding(
   const reminded = holds && standing?.due === true;
 
   return {
-    remind: { holds, onRemind: (until) => onRemind(until, messageId), onRemoveDue },
+    remind: {
+      holds,
+      at: holds ? standing?.at : undefined,
+      onRemind: (until) => onRemind(until, messageId),
+      onRemoveDue,
+    },
     reminded,
     remindedAt: reminded ? standing?.at : undefined,
     onRemoveReminder: reminded ? () => onRemind(null, messageId) : undefined,
@@ -231,6 +244,52 @@ export function useRemindMany(onRemind: InboxReminder | undefined): InboxRemindM
   );
 }
 
+interface RemindPicker {
+  readonly popover: React.ReactNode;
+  readonly pick: (
+    at: DatePickerOpening["at"],
+    onAt: (at: number) => void,
+    standing?: number,
+  ) => void;
+}
+
+export function useRemindPicker(room: RefObject<HTMLElement | null>): RemindPicker {
+  const picker = useDatePicker(room);
+  const toast = useToast();
+  const { open } = picker;
+
+  const pick = useCallback(
+    (anchor: DatePickerOpening["at"], onAt: (at: number) => void, standing?: number) => {
+      const now = Date.now();
+
+      open({
+        at: anchor,
+        date: {
+          start: remindMoment(
+            standing !== undefined && standing > now ? standing : remindPickOpensAt(now),
+          ),
+        },
+        moment: REMIND_MOMENT,
+        onClose: (picked) => {
+          const named = pickedInstant(picked, Date.now());
+
+          if (named.kind === PICKED.AT) onAt(named.at);
+
+          if (named.kind === PICKED.PAST)
+            toast({
+              replayUnmasked: true,
+              words: REMIND_WORDS.PAST,
+              tone: STATUS_TONE.ATTENTION,
+            });
+        },
+      });
+    },
+    [open, toast],
+  );
+
+  return { popover: picker.popover, pick };
+}
+
 type UseInboxRemindingResult = {
   readonly popover: React.ReactNode;
   readonly onPick: (item: InboxFields, onAt?: (at: number) => void) => void;
@@ -249,35 +308,17 @@ export function useInboxReminding({
   active: boolean;
   onRemind: InboxReminder | undefined;
 }): UseInboxRemindingResult {
-  const picker = useDatePicker(room);
-  const toast = useToast();
+  const { popover: pickerPopover, pick } = useRemindPicker(room);
   const menu = useMenu(active);
-  const { open } = picker;
 
   const onPick = useCallback(
     (item: InboxFields, onAt?: (at: number) => void) => {
       const row = rowOf(item.id) ?? (onAt === undefined ? undefined : (room.current ?? undefined));
 
       if (row === undefined || onRemind === undefined) return;
-      open({
-        at: row,
-        date: { start: remindMoment(remindPickOpensAt(Date.now())) },
-        moment: REMIND_MOMENT,
-        onClose: (picked) => {
-          const named = pickedInstant(picked, Date.now());
-
-          if (named.kind === PICKED.AT) (onAt ?? ((at) => onRemind(item, at)))(named.at);
-
-          if (named.kind === PICKED.PAST)
-            toast({
-              replayUnmasked: true,
-              words: REMIND_WORDS.PAST,
-              tone: STATUS_TONE.ATTENTION,
-            });
-        },
-      });
+      pick(row, onAt ?? ((at) => onRemind(item, at)), item.remindAt);
     },
-    [rowOf, onRemind, open, toast],
+    [rowOf, room, onRemind, pick],
   );
 
   const { show } = menu;
@@ -312,7 +353,7 @@ export function useInboxReminding({
           onClose={menu.close}
         />
       )}
-      {picker.popover}
+      {pickerPopover}
     </>
   );
 

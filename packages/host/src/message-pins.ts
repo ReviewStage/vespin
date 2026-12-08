@@ -11,6 +11,7 @@ export interface PinRow {
   readonly seq: number;
   readonly pinnedAt: number;
   readonly pinnedByName: string | null;
+  readonly pinnedById?: string | null | undefined;
 }
 
 export const PIN: RowKind<PinRow, never> = {
@@ -45,6 +46,7 @@ function pinOf(message: MessageRow): PinRow | undefined {
     seq: message.seq,
     pinnedAt,
     pinnedByName: message.pinnedByName,
+    pinnedById: message.pinnedById ?? null,
   };
 }
 

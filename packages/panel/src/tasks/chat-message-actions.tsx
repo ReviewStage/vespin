@@ -2,10 +2,10 @@ import { REWIND_WORDS } from "@repo/features/agent-rewind-model";
 import type { LinkDestination } from "@repo/features/link-grammar";
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { chatWorkWords } from "@repo/features/manager-chat-view";
-import type { ContextMenuProps } from "@repo/ui";
+import type { ContextMenuProps, MenuPlacement } from "@repo/ui";
 import { BUTTON_SIZE, CopyIcon, HeldMessageAction, MoreButton, moreLabel, useMenu } from "@repo/ui";
 import { GLYPH, ListTreeIcon, MessageSquareTextIcon } from "@repo/ui/icons";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { MessageAction } from "../ai-elements/message.js";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
 import { useMenuCopy } from "../copy-feedback.js";
@@ -14,7 +14,12 @@ import { ActionMenu, type MenuAction } from "../desktop/action-menu.js";
 import type { ChatWorkToggle } from "./chat-work.js";
 import { useMessageCopy } from "./copy-message.js";
 import type { WordFiles } from "./file-chips.js";
-import { type MessageRemind, messageRemindEntries, removeDueEntries } from "./inbox-remind.js";
+import {
+  type MessageRemind,
+  messageRemindEntries,
+  removeDueEntries,
+  useRemindPicker,
+} from "./inbox-remind.js";
 import { type ChatPin, chatPinItem } from "./manager-chat-pins.js";
 import {
   type ChatReact,
@@ -90,6 +95,8 @@ export function useMessageActions({
   const copyMessage = useMessageCopy(files);
   const more = useMenu(true);
   const menu = useMenu(true);
+  const room = useRef<HTMLElement | null>(typeof document === "undefined" ? null : document.body);
+  const picker = useRemindPicker(room);
   const linkItemsOf = useLinkItems();
   const linkItems = link === undefined ? [] : linkItemsOf(link);
 
@@ -141,17 +148,29 @@ export function useMessageActions({
     resolve === undefined ? [] : [resolve],
   ];
 
+  const pickFrom = (placement: MenuPlacement | undefined) =>
+    remind === undefined || placement === undefined
+      ? undefined
+      : () =>
+          picker.pick(
+            { left: placement.x, top: placement.y, bottom: placement.y },
+            (at) => remind.onRemind(at),
+            remind.at,
+          );
+
   const groups = () =>
     [
       ...leading,
-      remind === undefined ? removeDueEntries(removeDue) : messageRemindEntries(remind),
+      remind === undefined
+        ? removeDueEntries(removeDue)
+        : messageRemindEntries(remind, pickFrom(menu.open?.placement)),
       present(workItem),
     ].filter((group) => group.length > 0);
 
   const moreGroups = () =>
     [
       present(copyItem, pin),
-      remind === undefined ? [] : messageRemindEntries(remind),
+      remind === undefined ? [] : messageRemindEntries(remind, pickFrom(more.open?.placement)),
       [...linkItems, ...present(readItem)],
     ].filter((group) => group.length > 0);
 
@@ -198,6 +217,7 @@ export function useMessageActions({
     held: menu.open !== undefined || more.open !== undefined || reactions?.picking === true,
     menu: (
       <>
+        {picker.popover}
         {!moreOffered || more.drawn === undefined ? null : (
           <ActionMenu
             label={moreLabel(ACTION_WORDS.THING)}
