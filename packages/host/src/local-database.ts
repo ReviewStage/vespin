@@ -11,7 +11,8 @@ import { workspaceSchema } from "@repo/features/workspace-wire";
 import type { KeepCollection, StoredKind } from "@repo/sync";
 import { Context, Data, Effect, Option, Path, Predicate, Schema, type Scope } from "effect";
 import * as FileSystem from "effect/FileSystem";
-import { placedInboxItemSchema } from "./inbox-collections.js";
+import { INBOX_THREAD, placedInboxItemSchema } from "./inbox-collections.js";
+import { INBOX_MESSAGE } from "./inbox-messages.js";
 import { KEPT_KIND } from "./kept-lists.js";
 import type { Parking } from "./kept-parking.js";
 import {
@@ -22,7 +23,7 @@ import {
   keptWordsThrough,
   parkedWords,
 } from "./kept-words.js";
-import { DEVICE_KEPT_KINDS, INBOX_SWITCHED } from "./sync-switches.js";
+import { DEVICE_KEPT_KINDS } from "./sync-switches.js";
 
 const ACCOUNTS_FOLDER = "accounts";
 
@@ -248,8 +249,8 @@ export const keepsNoKind = (kept: KeptKinds, keeps: KeepsKind) =>
   kept !== KEPT_KINDS.EVERY && ![...kept].some(keeps);
 
 export const keepsInboxWords = (kept: KeptKinds, keeps: KeepsKind) =>
-  [...INBOX_SWITCHED.keys()].every(
-    (name) => (kept === KEPT_KINDS.EVERY || kept.has(name)) && keeps(name),
+  [INBOX_THREAD.stored, INBOX_MESSAGE.stored].every(
+    (stored) => stored !== undefined && keepsKind(kept, stored) && keeps(stored.name),
   );
 
 export const sqliteFilesOf = (name: string): readonly string[] =>
