@@ -23,15 +23,21 @@ import {
 import { INBOX_SENDING, inboxSendingDrawn } from "@repo/features/inbox-writes";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { type ShownFailureSentry, sendShownFailure } from "@repo/features/shown-failure";
+import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { ACT_KIND } from "@repo/host/acts";
-import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
+import { POOL_INDEX, POOL_KIND, UNSEQUENCED } from "@repo/host/pool-rows";
 import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test, vi } from "vitest";
 import { useDraftsOwner } from "../composer-drafts.js";
 import { installShownFailureReporter } from "../failure-report.js";
 import { LiveReadSubscription } from "../live-reads.js";
-import { fakeActPort, fakeAppBridge, heldUntilClosed } from "../testing/app-bridge.js";
+import {
+  fakeActPort,
+  fakeActPortCalls,
+  fakeAppBridge,
+  heldUntilClosed,
+} from "../testing/app-bridge.js";
 import { handHostReads, signedInAs } from "../testing/app-state.js";
 import {
   settleQueries,
@@ -39,9 +45,15 @@ import {
   withQueryClient,
   writeAppState,
 } from "../testing/copy-feedback.js";
+import { type DrawnMessageRow, messageRow } from "../testing/manager-threads.js";
 import { agentsControl } from "../testing/tasks-control.js";
 import { HeldReplies } from "./held-reply.js";
-import { pendingRepliesOn, type TaskInboxControl, useTaskInbox } from "./use-task-inbox.js";
+import {
+  pendingRepliesOn,
+  type TaskInboxControl,
+  undeliveredRepliesOn,
+  useTaskInbox,
+} from "./use-task-inbox.js";
 
 const TASK = "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
 const AGENT = "8c1a6a4f-3d2e-4d8b-8b66-6f4c7a2e3b21";
@@ -325,13 +337,17 @@ test.each([
 
 const KEPT_ACCOUNT = { id: READER.userId, email: "dana@example.com", name: READER.name };
 
-function keepOnDevice(items: readonly InboxItem[] | undefined): void {
+function keepOnDevice(
+  items: readonly InboxItem[] | undefined,
+  unsent?: readonly DrawnMessageRow[],
+): void {
   writeAppState({
     ...signedInAs(KEPT_ACCOUNT),
+    ...(unsent === undefined ? undefined : { syncApplied: [SYNC_FAMILY.MESSAGES.switch] }),
     [LIVE_READ.INBOX_ITEMS]: { rows: { [INBOX_SCOPE_KIND.TASK]: {} }, stored: true },
-    [LIVE_READ.POOL_ROWS]:
-      items === undefined
-        ? {}
+    [LIVE_READ.POOL_ROWS]: {
+      ...(items === undefined
+        ? undefined
         : {
             [POOL_KIND.INBOX_THREAD]: {
               [POOL_INDEX.WHOLE]: {
@@ -340,18 +356,28 @@ function keepOnDevice(items: readonly InboxItem[] | undefined): void {
                 },
               },
             },
-          },
+          }),
+      ...(unsent === undefined
+        ? undefined
+        : {
+            [POOL_KIND.MESSAGE]: { [POOL_INDEX.OUTBOX]: { [KEPT_ACCOUNT.id]: { rows: unsent } } },
+          }),
+    },
   });
 }
 
 async function ownKeptInbox(
   agents: ReturnType<typeof agentsControl>,
   kept: readonly InboxItem[] | undefined,
+  unsent?: readonly DrawnMessageRow[],
 ) {
   fakeAppBridge({});
   testQueryClientNow().clear();
-  fakeActPort({ [ACT_KIND.POOL_ROWS_FOLLOW]: () => heldUntilClosed(() => undefined) });
-  keepOnDevice(kept);
+  fakeActPort({
+    [ACT_KIND.POOL_ROWS_FOLLOW]: () => heldUntilClosed(() => undefined),
+    [ACT_KIND.AGENTS_INBOX_UNSEND]: () => Promise.resolve(undefined),
+  });
+  keepOnDevice(kept, unsent);
 
   let control: TaskInboxControl | undefined;
 
@@ -486,5 +512,58 @@ test("an answer drawn on its thread before the service takes it stands once, nev
       ...pendingRepliesOn(pending, drawn).map((reply) => reply.text),
     ].filter((words) => words === WORDS),
     [WORDS],
+  );
+});
+
+test("on a session that draws messages from the device, an Inbox reply and a thread start the service refused draw as not delivered on the item they were pressed from, and Delete lets the start go under its own key", async () => {
+  const startKey = "c3d4e5f6-0000-4000-8000-000000000041";
+  const refusal = { failure: AGENT_CALL_FAILURE.NOT_PERMITTED } as const;
+
+  const sent = (id: string, fields: Partial<DrawnMessageRow>): DrawnMessageRow => ({
+    ...messageRow(id, UNSEQUENCED),
+    agentId: null,
+    chatId: null,
+    author: INBOX_MESSAGE_AUTHOR.MEMBER,
+    userId: READER.userId,
+    name: READER.name,
+    ...fields,
+  });
+
+  const inbox = await ownKeptInbox(
+    agentsControl({ agentIds: [AGENT] }),
+    [ITEM],
+    [
+      sent("reply", { itemId: ITEM.id, clientKey: "key-reply", text: "Ship it", refused: refusal }),
+      sent("start", {
+        itemId: startKey,
+        clientKey: startKey,
+        text: "Split this out",
+        refused: refusal,
+        startedFrom: { itemId: ITEM.id, taskId: null },
+      }),
+      sent("sending", { itemId: ITEM.id, clientKey: "key-sending", text: WORDS }),
+    ],
+  );
+
+  const unsend = vi.spyOn(fakeActPortCalls(), ACT_KIND.AGENTS_INBOX_UNSEND);
+  const drawn = inbox().board.open[0] ?? assert.fail("the kept thread");
+  const undelivered = undeliveredRepliesOn(inbox(), drawn);
+  act(() => inbox().onDropUndelivered(startKey));
+  await settle();
+
+  assert.deepEqual(
+    {
+      undelivered: undelivered.map((reply) => [reply.text, reply.startsThread === true]),
+      pending: pendingRepliesOn(inbox().pendingReplies, drawn).map((reply) => reply.text),
+      unsent: unsend.mock.calls.at(-1)?.[0],
+    },
+    {
+      undelivered: [
+        ["Ship it", false],
+        ["Split this out", true],
+      ],
+      pending: [WORDS],
+      unsent: { itemId: startKey, clientKey: startKey },
+    },
   );
 });

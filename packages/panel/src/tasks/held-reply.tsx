@@ -78,13 +78,13 @@ function UndeliveredMark({
                   {
                     label: VERB.TRY_AGAIN,
                     icon: <GLYPH.RETRY />,
-                    onSelect: () => inbox.onRetryUndelivered(item, reply.key),
+                    onSelect: () => inbox.onRetryUndelivered(item, reply),
                   },
                 ]),
             {
               label: UNDELIVERED_WORDS.EDIT,
               icon: <GLYPH.RENAME />,
-              onSelect: () => inbox.onEditUndelivered(item, reply.key),
+              onSelect: () => inbox.onEditUndelivered(item, reply),
             },
           ],
           [
