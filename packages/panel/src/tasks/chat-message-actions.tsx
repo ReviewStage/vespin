@@ -1,9 +1,19 @@
 import { REWIND_WORDS } from "@repo/features/agent-rewind-model";
+import { LATER_WORDS } from "@repo/features/later-words";
 import type { LinkDestination } from "@repo/features/link-grammar";
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { chatWorkWords } from "@repo/features/manager-chat-view";
 import type { ContextMenuProps, MenuPlacement } from "@repo/ui";
-import { BUTTON_SIZE, CopyIcon, HeldMessageAction, MoreButton, moreLabel, useMenu } from "@repo/ui";
+import {
+  BUTTON_SIZE,
+  CopyIcon,
+  HeldMessageAction,
+  IconButton,
+  MoreButton,
+  moreLabel,
+  Tooltip,
+  useMenu,
+} from "@repo/ui";
 import { GLYPH, ListTreeIcon, MessageSquareTextIcon } from "@repo/ui/icons";
 import { type ReactNode, useRef, useState } from "react";
 import { MessageAction } from "../ai-elements/message.js";
@@ -14,12 +24,7 @@ import { ActionMenu, type MenuAction } from "../desktop/action-menu.js";
 import type { ChatWorkToggle } from "./chat-work.js";
 import { useMessageCopy } from "./copy-message.js";
 import type { WordFiles } from "./file-chips.js";
-import {
-  type MessageRemind,
-  messageRemindEntries,
-  removeDueEntries,
-  useRemindPicker,
-} from "./inbox-remind.js";
+import { laterEntry, laterGroups, removeDueEntries, useLaterPicker } from "./inbox-remind.js";
 import { type ChatPin, chatPinItem } from "./manager-chat-pins.js";
 import {
   type ChatReact,
@@ -27,6 +32,7 @@ import {
   useChatReactionMenu,
 } from "./manager-chat-reactions.js";
 import { THREAD_WORDS } from "./manager-chat-threads.js";
+import type { MessageLater } from "./message-later.js";
 
 const ACTION_WORDS = {
   COPY: "Copy",
@@ -59,7 +65,7 @@ export interface MessageOffers {
   readonly onMarkUnread?: (() => void) | undefined;
   readonly work?: ChatWorkToggle | undefined;
   readonly resolve?: MenuAction | undefined;
-  readonly remind?: MessageRemind | undefined;
+  readonly later?: MessageLater | undefined;
   readonly removeDue?: (() => void) | undefined;
 }
 
@@ -88,15 +94,16 @@ export function useMessageActions({
   onMarkUnread,
   work,
   resolve,
-  remind,
+  later,
   removeDue,
 }: MessageOffers): ChatMessageActions {
   const menuCopy = useMenuCopy();
   const copyMessage = useMessageCopy(files);
   const more = useMenu(true);
   const menu = useMenu(true);
+  const latering = useMenu(true);
   const room = useRef<HTMLElement | null>(typeof document === "undefined" ? null : document.body);
-  const picker = useRemindPicker(room);
+  const picker = useLaterPicker(room);
   const linkItemsOf = useLinkItems();
   const linkItems = link === undefined ? [] : linkItemsOf(link);
 
@@ -149,41 +156,44 @@ export function useMessageActions({
   ];
 
   const pickFrom = (placement: MenuPlacement | undefined) =>
-    remind === undefined || placement === undefined
+    later === undefined || placement === undefined
       ? undefined
       : () =>
           picker.pick(
             { left: placement.x, top: placement.y, bottom: placement.y },
-            (at) => remind.onRemind(at),
-            remind.at,
+            (at) => later.onLater(at),
+            later.at,
           );
 
   const groups = () =>
     [
       ...leading,
-      remind === undefined
+      later === undefined
         ? removeDueEntries(removeDue)
-        : messageRemindEntries(remind, pickFrom(menu.open?.placement)),
+        : [laterEntry(later, pickFrom(menu.open?.placement))],
       present(workItem),
     ].filter((group) => group.length > 0);
 
   const moreGroups = () =>
     [
       present(copyItem, pin),
-      remind === undefined ? [] : messageRemindEntries(remind, pickFrom(more.open?.placement)),
+      later === undefined ? [] : [laterEntry(later, pickFrom(more.open?.placement))],
       [...linkItems, ...present(readItem)],
     ].filter((group) => group.length > 0);
 
+  const laterMenuGroups = () =>
+    later === undefined ? [] : laterGroups(later, pickFrom(latering.open?.placement));
+
   const offered =
     leading.some((group) => group.length > 0) ||
-    remind !== undefined ||
+    later !== undefined ||
     removeDue !== undefined ||
     workItem !== undefined;
 
   const moreOffered =
     copyItem !== undefined ||
     pin !== undefined ||
-    remind !== undefined ||
+    later !== undefined ||
     linkItems.length > 0 ||
     readItem !== undefined;
 
@@ -195,7 +205,8 @@ export function useMessageActions({
     ] as const
   ).flatMap(([key, item]) => (item === undefined ? [] : [{ key, item }]));
 
-  const barred = reactions !== undefined || barItems.length > 0 || moreOffered;
+  const barred =
+    reactions !== undefined || barItems.length > 0 || later !== undefined || moreOffered;
 
   const bar = !barred ? null : (
     <>
@@ -203,6 +214,18 @@ export function useMessageActions({
       {barItems.map(({ key, item }) => (
         <BarItem key={key} item={item} />
       ))}
+      {later === undefined ? null : (
+        <HeldMessageAction>
+          <Tooltip label={LATER_WORDS.LATER}>
+            <IconButton
+              icon={<GLYPH.TIME aria-hidden="true" />}
+              label={LATER_WORDS.LATER}
+              size={BUTTON_SIZE.COMPACT}
+              {...latering.trigger()}
+            />
+          </Tooltip>
+        </HeldMessageAction>
+      )}
       {moreOffered ? (
         <HeldMessageAction>
           <MoreButton thing={ACTION_WORDS.THING} size={BUTTON_SIZE.COMPACT} {...more.trigger()} />
@@ -214,10 +237,23 @@ export function useMessageActions({
   return {
     bar,
     contextMenu: offered ? menu.contextMenu() : undefined,
-    held: menu.open !== undefined || more.open !== undefined || reactions?.picking === true,
+    held:
+      menu.open !== undefined ||
+      more.open !== undefined ||
+      latering.open !== undefined ||
+      reactions?.picking === true,
     menu: (
       <>
         {picker.popover}
+        {later === undefined || latering.drawn === undefined ? null : (
+          <ActionMenu
+            label={LATER_WORDS.LATER}
+            menu={latering.drawn}
+            groups={laterMenuGroups()}
+            replayUnmasked
+            onClose={latering.close}
+          />
+        )}
         {!moreOffered || more.drawn === undefined ? null : (
           <ActionMenu
             label={moreLabel(ACTION_WORDS.THING)}

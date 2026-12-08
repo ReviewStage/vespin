@@ -188,16 +188,6 @@ const PANEL_PAGE_FRAME = byDesign("The panel frames a page through the service (
 
 const EVERYWHERE: ClientParityRow = { desktop: YES, web: YES, ios: YES };
 
-const LATER_SCREEN = notYet(
-  "The host follows and writes the account's Later items; the Later screen that offers them comes next",
-);
-
-const LATER_ON_IOS: ClientParityRow = {
-  desktop: LATER_SCREEN,
-  web: LATER_SCREEN,
-  ios: YES,
-};
-
 const panel = (ios: ClientGapCell): ClientParityRow => ({ desktop: YES, web: YES, ios });
 
 const desktopOnly = (web: ClientGapCell, ios: ClientGapCell): ClientParityRow => ({
@@ -289,11 +279,11 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.VIEW_CHOICES_FOLLOW]: EVERYWHERE,
   [PORT_ACT_KIND.VIEW_CHOICES_RETRY]: panel(IOS.VIEW_CHOICES_RETRY),
   [PORT_ACT_KIND.VIEW_CHOICE_WRITE]: EVERYWHERE,
-  [PORT_ACT_KIND.LATER_FOLLOW]: LATER_ON_IOS,
-  [PORT_ACT_KIND.LATER_RETRY]: LATER_ON_IOS,
-  [PORT_ACT_KIND.LATER_PUT]: LATER_ON_IOS,
-  [PORT_ACT_KIND.LATER_CHANGE]: LATER_ON_IOS,
-  [PORT_ACT_KIND.LATER_REMOVE]: LATER_ON_IOS,
+  [PORT_ACT_KIND.LATER_FOLLOW]: EVERYWHERE,
+  [PORT_ACT_KIND.LATER_RETRY]: EVERYWHERE,
+  [PORT_ACT_KIND.LATER_PUT]: EVERYWHERE,
+  [PORT_ACT_KIND.LATER_CHANGE]: EVERYWHERE,
+  [PORT_ACT_KIND.LATER_REMOVE]: EVERYWHERE,
   [PORT_ACT_KIND.MACHINE_ASK_ANSWER]: EVERYWHERE,
   [PORT_ACT_KIND.HOSTS_THIS_MAC_SET]: desktopOnly(
     byDesign("Runs agents on the Mac the app is on, which a tab is not"),

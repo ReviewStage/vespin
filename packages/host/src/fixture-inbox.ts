@@ -3152,6 +3152,120 @@ const LARGE_MANAGER_THREADS_PAGE: ManagerThreadsPageView = {
   ],
 };
 
+function itemHoldingMessage(messageId: string): InboxItem | undefined {
+  return [...INBOXES.values(), ...Object.values(ASKS_AGENT_INBOXES)]
+    .flat()
+    .find((each) => each.thread?.some((message) => message.id === messageId));
+}
+
+function stagedLaterSubject(subject: LaterSubject): LaterLiveRow["subject"] {
+  if (!("chatId" in subject)) {
+    const held = stagedItem(subject.itemId);
+
+    const message = held?.thread?.find((each) => each.id === subject.messageId);
+    const twin = MANAGER_CHAT.messages.find((each) => each.inboxMessageId === subject.messageId);
+
+    return {
+      kind: LATER_SUBJECT.MESSAGE,
+      messageId: subject.messageId,
+      agentId: twin === undefined ? (held?.agentId ?? null) : AGENT.MANAGER,
+      chatId: twin?.id ?? null,
+      threadRoot: null,
+      itemId: subject.itemId,
+      taskId: null,
+      title: held?.title ?? null,
+      authorUserId: null,
+      authorName: null,
+      preview: message?.text ?? "",
+      sentAt: message?.createdAt ?? LANDED,
+    };
+  }
+
+  const message = MANAGER_CHAT.messages.find((each) => each.id === subject.chatId);
+  const inboxMessageId = message?.inboxMessageId ?? undefined;
+  const holder = inboxMessageId === undefined ? undefined : itemHoldingMessage(inboxMessageId);
+
+  return {
+    kind: LATER_SUBJECT.MESSAGE,
+    messageId: inboxMessageId ?? subject.chatId,
+    agentId: subject.agentId,
+    chatId: subject.chatId,
+    threadRoot: message?.threadRoot ?? null,
+    itemId: holder?.id ?? null,
+    taskId: null,
+    title: "Release manager",
+    authorUserId: message?.authorUserId ?? null,
+    authorName: message?.authorName ?? null,
+    preview: message?.text ?? "",
+    sentAt: message?.createdAt ?? LANDED,
+  };
+}
+
+function stagedLater(id: string, subject: LaterSubject, remindAt: number | null): LaterLiveRow {
+  return {
+    id,
+    subject: stagedLaterSubject(subject),
+    savedAt: LANDED - HOUR,
+    remindAt,
+    completedAt: null,
+  };
+}
+
+let laterRows: readonly LaterLiveRow[] = [
+  stagedLater(
+    fixtureId(9701),
+    { kind: LATER_SUBJECT.MESSAGE, agentId: AGENT.MANAGER, chatId: "e0f5a612" },
+    null,
+  ),
+  stagedLater(
+    fixtureId(9702),
+    { kind: LATER_SUBJECT.MESSAGE, agentId: AGENT.MANAGER, chatId: "9a41c6d2" },
+    LANDED + DAY,
+  ),
+  stagedLater(
+    fixtureId(9704),
+    { kind: LATER_SUBJECT.MESSAGE, itemId: fixtureId(60), messageId: fixtureId(600) },
+    LANDED + 3 * HOUR,
+  ),
+  stagedLater(
+    fixtureId(9703),
+    { kind: LATER_SUBJECT.MESSAGE, agentId: AGENT.MANAGER, chatId: MANAGER_THREAD_ROOT },
+    LANDED - 10 * MINUTE,
+  ),
+];
+
+let laterPuts = 0;
+
+function laterPut(subject: LaterSubject, remindAt: number | null): LaterLiveRow {
+  const standing = laterRowOn(laterRows, subject);
+
+  laterPuts += 1;
+  const row = { ...stagedLater(standing?.id ?? fixtureId(9800 + laterPuts), subject, remindAt) };
+  laterRows = [row, ...laterRows.filter((each) => each.id !== row.id)];
+
+  return row;
+}
+
+function laterChange(
+  id: string,
+  remindAt: number | null | undefined,
+  completed: boolean | undefined,
+): LaterLiveRow | undefined {
+  const standing = laterRows.find((row) => row.id === id);
+
+  if (standing === undefined) return undefined;
+
+  const row: LaterLiveRow = {
+    ...standing,
+    ...(remindAt === undefined ? undefined : { remindAt }),
+    ...(completed === undefined ? undefined : { completedAt: completed ? LANDED : null }),
+  };
+
+  laterRows = laterRows.map((each) => (each.id === id ? row : each));
+
+  return row;
+}
+
 let managerChatPresses: readonly ManagerChatReactionPress[] = [];
 
 let managerChatEdits: readonly ManagerChatEditPress[] = [];
@@ -3851,6 +3965,7 @@ export function inboxAppState(
       },
       [AGENT.CHIEF_OF_STAFF]: { rows: CHIEF_OF_STAFF_CHAT },
     },
+    [LIVE_READ.LATER]: { ...state[LIVE_READ.LATER], [ADA.userId]: { rows: laterRows } },
     [LIVE_READ.MANAGER_CHAT_PINS]: {
       ...state[LIVE_READ.MANAGER_CHAT_PINS],
       [AGENT.MANAGER]: { rows: pinnedManagerChat() },
@@ -5002,6 +5117,17 @@ const ANSWERS: StagedAnswers = {
   },
   [ACT_KIND.AGENTS_INBOX_READ_STATE]: ({ itemId, unread }) => ({ id: itemId, unread }),
   [ACT_KIND.AGENTS_REMIND_THREAD]: ({ thread, until }) => ({ thread, remindAt: until }),
+  [ACT_KIND.LATER_PUT]: ({ subject, remindAt }) => ({ item: laterPut(subject, remindAt) }),
+  [ACT_KIND.LATER_CHANGE]: ({ id, remindAt, completed }) => {
+    const item = laterChange(id, remindAt, completed);
+
+    return item === undefined ? { failure: AGENT_CALL_FAILURE.NOT_FOUND } : { item };
+  },
+  [ACT_KIND.LATER_REMOVE]: ({ id }) => {
+    laterRows = laterRows.filter((row) => row.id !== id);
+
+    return { id };
+  },
   [ACT_KIND.AGENTS_DONE_THREAD]: ({ thread, done }) => ({ thread, doneThrough: done ? 0 : null }),
   [ACT_KIND.AGENTS_INBOX_REMIND]: ({ itemId }) => {
     const held = stagedItem(itemId);

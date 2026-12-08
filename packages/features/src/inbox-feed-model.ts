@@ -604,7 +604,7 @@ function managerEntry<Holder, Item extends InboxRow>(
     kind: FEED_ENTRY.MANAGER_THREAD,
     key: String(thread.rootSeq),
     activityAt,
-    unread: thread.unread || due || asks.some(({ item }) => isUnread(item)),
+    unread: thread.unread || reminder.due || asks.some(({ item }) => isUnread(item)),
     ...reminderFields({
       activityAt,
       due,
@@ -641,7 +641,7 @@ function itemEntry<Holder, Item extends InboxRow>(
     kind: FEED_ENTRY.TASK_THREAD,
     key: item.id,
     activityAt: reminder.activityAt,
-    unread: isUnread(item) || reminder.due,
+    unread: isUnread(item),
     ...reminderFields(reminder),
     ...needFields({
       ask: askWaitsOnReader(item, readerId, now),
@@ -752,50 +752,6 @@ export interface MessageReminder {
   readonly messageId: string;
   readonly due: boolean;
   readonly at?: number;
-}
-
-export function itemMessageReminder(
-  item: Pick<InboxFields, "remindAt" | "remindMessageId">,
-  now: number,
-  dueAt?: number | undefined,
-): MessageReminder | undefined {
-  const { remindAt, remindMessageId } = item;
-
-  if (remindMessageId === undefined) return undefined;
-
-  if (remindAt !== undefined) {
-    return { messageId: remindMessageId, due: remindAt <= now, at: remindAt };
-  }
-
-  return dueAt === undefined
-    ? { messageId: remindMessageId, due: true }
-    : { messageId: remindMessageId, due: true, at: dueAt };
-}
-
-export function threadMessageReminder(
-  thread: Pick<
-    ManagerThreadView,
-    "remindAt" | "remindThrough" | "remindMessageId" | "lastActivityAt" | "readThrough"
-  >,
-  now: number,
-): MessageReminder | undefined {
-  const { remindAt, remindThrough, remindMessageId, lastActivityAt, readThrough } = thread;
-  const ended = remindThrough !== null && lastActivityAt > remindThrough;
-
-  const settled =
-    remindAt !== null && remindAt <= now && readThrough !== null && readThrough >= remindAt;
-
-  if (
-    remindAt === null ||
-    ended ||
-    settled ||
-    remindMessageId === undefined ||
-    remindMessageId === null
-  ) {
-    return undefined;
-  }
-
-  return { messageId: remindMessageId, due: remindAt <= now, at: remindAt };
 }
 
 export interface FeedOrder {

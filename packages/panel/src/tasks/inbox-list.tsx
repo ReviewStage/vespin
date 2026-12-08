@@ -1,5 +1,5 @@
 import { ENTITY_KIND } from "@repo/features/entity-kind";
-import type { InboxFields, InboxRow } from "@repo/features/inbox-digest";
+import type { InboxRow } from "@repo/features/inbox-digest";
 import { inboxShownTicks } from "@repo/features/inbox-draft";
 import {
   holderName,
@@ -45,7 +45,7 @@ import { HolderGlyph } from "../entities/holder-glyph.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";
 import { LineWords } from "./file-chips.js";
 import type { InboxResolver } from "./inbox-close.js";
-import { useInboxItemActions } from "./inbox-item-actions.js";
+import { type InboxLaterDoors, useInboxItemActions } from "./inbox-item-actions.js";
 import {
   addressedWords,
   InboxItemCard,
@@ -54,7 +54,6 @@ import {
   useInboxStanding,
 } from "./inbox-item-parts.js";
 import { useInboxLinePieces } from "./inbox-message.js";
-import type { InboxReminder } from "./inbox-remind.js";
 import { usePlainLinkNames } from "./use-link-standing.js";
 
 const ITEM_THING = "Inbox item";
@@ -115,8 +114,7 @@ export const InboxItemRow = memo(function InboxItemRow({
   onChoose,
   onMark,
   onResolve,
-  onRemind,
-  onPickRemind,
+  later,
   several,
   place,
 }: {
@@ -136,8 +134,7 @@ export const InboxItemRow = memo(function InboxItemRow({
   onChoose: (listed: InboxListed<InboxAnyHolder>) => void;
   onMark?: ((listed: InboxListed<InboxAnyHolder>, unread: boolean) => void) | undefined;
   onResolve?: InboxResolver | undefined;
-  onRemind?: InboxReminder | undefined;
-  onPickRemind?: ((item: InboxFields) => void) | undefined;
+  later?: InboxLaterDoors | undefined;
   several?: InboxChosen | undefined;
   place?: VirtualRowPlace | undefined;
 }): React.JSX.Element {
@@ -158,10 +155,7 @@ export const InboxItemRow = memo(function InboxItemRow({
   const { groups, openInTab } = useInboxItemActions(item, {
     onMark: onMark === undefined ? undefined : (_item, next) => onMark(listed, next),
     onResolve,
-    remind:
-      onRemind === undefined || onPickRemind === undefined
-        ? undefined
-        : { onRemind, onPick: onPickRemind },
+    later,
   });
 
   return (

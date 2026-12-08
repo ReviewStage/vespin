@@ -218,6 +218,20 @@ test.each([
   },
 );
 
+test("a task card whose reminder came due stays read once the reader read it, its reminder still due", () => {
+  const { item } = taskThread([message("1", 10, false)]);
+
+  const [entry] = inboxFeedEntries({
+    groups: [{ holder: undefined, items: [{ ...item, unread: false, remindAt: 50 }] }],
+    threads: [],
+    agents: [],
+    readerId: READER,
+    now: 100,
+  });
+
+  assert.deepEqual([entry?.unread, entry?.due], [false, true]);
+});
+
 test("an open ask the reader set aside stands out of Needs you until they take it back, a due reminder on the thread included", () => {
   const { item: asked } = taskThread([ASK_MESSAGE, message("1", 10, false)]);
   const item = { ...asked, waitsOn: { userId: READER, name: "Reader" } };
