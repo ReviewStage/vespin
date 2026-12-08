@@ -570,6 +570,34 @@ function touchedTasks(moved: SyncMoved): readonly string[] {
   ];
 }
 
+function unseenSubject(userId: string, moved: SyncMoved) {
+  const tasks = [
+    ...moved.keys(taskSync, task.id),
+    ...moved.keys(taskPinSync, taskPin.taskId),
+    ...touchedTasks(moved),
+  ];
+
+  const agents = [
+    ...moved.keys(agentSync, agentTable.id),
+    ...moved.keys(agentPinSync, agentPin.agentId),
+  ];
+
+  return {
+    tasks: liveStatementOf(
+      queryBuilder
+        .select({ id: task.id })
+        .from(task)
+        .where(and(liveKeysIn(task.id, tasks), sql`not ${taskReachableBy(userId)}`)),
+    ),
+    agents: liveStatementOf(
+      queryBuilder
+        .select({ id: agentTable.id })
+        .from(agentTable)
+        .where(and(liveKeysIn(agentTable.id, agents), sql`not ${agentVisibleTo(userId)}`)),
+    ),
+  };
+}
+
 function movedSubject(subject: TaskSubject, moved: SyncMoved): TaskSubject {
   const touched = touchedTasks(moved);
 
@@ -597,7 +625,7 @@ function subjectDelta<Params extends { readonly userId: string }>(
       ],
       agents: [agentSync, { table: agentPinSync, column: agentPin.agentId }],
     },
-    withheld: ({ userId }: Params, moved: SyncMoved) => ({ agents: withheldAgents(userId, moved) }),
+    withheld: ({ userId }: Params, moved: SyncMoved) => unseenSubject(userId, moved),
     statements: (params: Params, moved: SyncMoved) =>
       subjectStatements(params.userId, movedSubject(movingOf(params), moved)),
   };
@@ -934,24 +962,11 @@ function personCounts({ userId, workspaceId, personId }: PersonPageParams, narro
 }
 
 function movedInWorkspace(workspaceId: string, moved: SyncMoved): SQL {
-  const touched = touchedTasks(moved);
+  const moving = [taskSync, agentSync].some((table) =>
+    moved.topics(table, TOPIC.WORKSPACE).includes(workspaceId),
+  );
 
-  const tasks = queryBuilder
-    .select({ one: sql`1` })
-    .from(task)
-    .where(
-      and(
-        eq(task.organizationId, workspaceId),
-        or(movedPlans(moved), liveKeysIn(task.id, touched)),
-      ),
-    );
-
-  const agents = queryBuilder
-    .select({ one: sql`1` })
-    .from(agentTable)
-    .where(and(eq(agentTable.organizationId, workspaceId), movedAgents(moved)));
-
-  return or(exists(tasks), exists(agents)) ?? sql`false`;
+  return moving ? sql`true` : sql`false`;
 }
 
 const personDelta = subjectDelta(personPast);

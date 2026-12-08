@@ -3613,6 +3613,66 @@ it.layer(getTestDB())("the task family's reads in delta mode", (it) => {
         assert.equal(movedOf(away.tasks).gone.includes(oldest.id), true);
       }),
   );
+
+  it.effect(
+    "a person's page past its sync id names no task or agent of a teammate's the reader cannot see as gone when it moves",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const shared = yield* startTask(dana, { name: "Teammate invitations" });
+        yield* joinWorkspace(shared.workspaceId, eli);
+
+        const hidden = yield* createTask(eli, {
+          name: "Payroll",
+          organizationId: shared.workspaceId,
+        });
+
+        const agentId = yield* openTaskAgent(eli, shared.workspaceId, hidden.id);
+        const db = yield* Database;
+
+        yield* db
+          .update(task)
+          .set({ githubAccess: GITHUB_ACCESS.TOKEN })
+          .where(eq(task.id, hidden.id));
+
+        const path = `/api/live/person-page?workspaceId=${shared.workspaceId}&personId=${eli}`;
+        const before = yield* askParts(PERSON_PAGE_READ, dana, path, "");
+        yield* db.update(task).set({ name: "Payroll run" }).where(eq(task.id, hidden.id));
+        yield* db.update(agentTable).set({ title: "Payroll" }).where(eq(agentTable.id, agentId));
+        const moved = yield* askParts(PERSON_PAGE_READ, dana, path, pastOf(before.tasks));
+
+        assert.deepEqual(
+          [movedOf(moved.tasks), movedOf(moved.agents)],
+          [
+            { rows: [], gone: [] },
+            { rows: [], gone: [] },
+          ],
+        );
+      }),
+  );
+
+  it.effect(
+    "a person's page past its sync id answers their counts lowered once a task of theirs is deleted",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const kept = yield* startTask(dana, { name: "Teammate invitations" });
+        const deleted = yield* startTask(dana, { name: "Billing" });
+        const path = `/api/live/person-page?workspaceId=${kept.workspaceId}&personId=${dana}`;
+
+        const createdOf = (part: SealedLiveQueryWire | undefined) =>
+          Schema.decodeUnknownSync(PERSON_PAGE_READ.rows.fields.counts)(part?.rows ?? []).map(
+            (row) => row.created,
+          );
+
+        const before = yield* askParts(PERSON_PAGE_READ, dana, path, "");
+        const db = yield* Database;
+        yield* db.delete(task).where(eq(task.id, deleted.id));
+        const moved = yield* askParts(PERSON_PAGE_READ, dana, path, pastOf(before.counts));
+        assert.deepEqual([createdOf(before.counts), createdOf(moved.counts)], [[2], [1]]);
+      }),
+  );
 });
 
 const askMessages = (bearer: string, query: string, sync?: string, page?: string) =>
