@@ -290,6 +290,7 @@ export const deviceVmRepositoryToken = /* @__PURE__ */ Effect.fn("web/deviceVmRe
     target: ConversationTarget,
     agent: Agent,
   ): Effect.fn.Return<Option.Option<DeviceVmRepositoryToken>, CheckoutRefused, CheckoutServices> {
+    if (agent.githubAccess === GITHUB_ACCESS.TOKEN) return Option.none();
     const app = yield* GitHubApp;
     const workspace = yield* agentWorkspace(target, agent).pipe(Effect.mapError(refusedBy));
 
@@ -315,7 +316,7 @@ export const deviceVmRepositoryToken = /* @__PURE__ */ Effect.fn("web/deviceVmRe
       .repositoriesWriteToken(
         workspace.value,
         [...own, ...copied.map((each) => each.fullName)],
-        agentMember(agent),
+        undefined,
       )
       .pipe(Effect.mapError(refusedBy));
 
