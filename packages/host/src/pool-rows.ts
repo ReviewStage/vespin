@@ -18,6 +18,7 @@ export const POOL_INDEX = {
   ITEM: "item",
   CHAT: "chat",
   PINNED: "pinned",
+  ATTENTION: "attention",
 } as const;
 
 export interface PoolKindRows {
@@ -32,7 +33,7 @@ export const POOL_ROWS_SHOWN = { FEWEST: 1, MOST: 500 } as const;
 
 const inboxThreadKey = Schema.Struct({
   kind: Schema.Literal(POOL_KIND.INBOX_THREAD),
-  index: Schema.Literals([POOL_INDEX.AGENT, POOL_INDEX.TASK]),
+  index: Schema.Literals([POOL_INDEX.AGENT, POOL_INDEX.TASK, POOL_INDEX.ATTENTION]),
   value: Schema.NonEmptyString,
 });
 

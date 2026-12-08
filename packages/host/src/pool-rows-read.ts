@@ -1,4 +1,5 @@
 import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
+import { INBOX_STATUS } from "@repo/features/inbox-wire";
 import type { LIVE_READ } from "@repo/features/live-wire";
 import {
   type EntityPool,
@@ -9,7 +10,15 @@ import {
   type RowKind,
   rowOf,
 } from "@repo/sync";
-import { createLiveQueryCollection, eq, type Ref } from "@tanstack/db";
+import {
+  createLiveQueryCollection,
+  eq,
+  type IR,
+  isUndefined,
+  not,
+  or,
+  type Ref,
+} from "@tanstack/db";
 import {
   Cause,
   Deferred,
@@ -21,8 +30,9 @@ import {
   type Scope,
 } from "effect";
 import { type AppPoolRows, NO_KEYS_HELD } from "./app-state.js";
-import { INBOX_THREAD } from "./inbox-collections.js";
-import { INBOX_MESSAGE } from "./inbox-messages.js";
+import { INBOX_THREAD, type PlacedInboxRow } from "./inbox-collections.js";
+import { INBOX_MESSAGE, type ThreadMessage } from "./inbox-messages.js";
+import { inboxRowAttends } from "./inbox-rows.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
 import type { MessagesPool } from "./messages-pool.js";
 import {
@@ -36,19 +46,51 @@ import {
   type PoolRowsKey,
 } from "./pool-rows.js";
 
+type RowRefs = Readonly<Record<string, Ref<unknown>>>;
+
+interface Chosen<Row extends object> {
+  readonly where: (row: RowRefs) => IR.BasicExpression<boolean>;
+  readonly matches: (row: Row) => boolean;
+}
+
 interface PoolKindDeclaration<Row extends object, Index extends string> {
   readonly kind: RowKind<Row, never>;
-  readonly indexes: { readonly [Each in Index]: keyof Row & string };
+  readonly indexes: { readonly [Each in Index]: (value: string) => Chosen<Row> };
 }
+
+function fieldOf(row: RowRefs, field: string): Ref<unknown> | undefined {
+  return row[field];
+}
+
+function fieldIs<Row extends object>(field: keyof Row & string) {
+  return (value: string): Chosen<Row> => ({
+    where: (row) => eq(fieldOf(row, field), value),
+    matches: (row) => row[field] === value,
+  });
+}
+
+const attended: Chosen<PlacedInboxRow> = {
+  where: (row) =>
+    or(
+      eq(fieldOf(row, "status"), INBOX_STATUS.OPEN),
+      eq(fieldOf(row, "unread"), true),
+      not(isUndefined(fieldOf(row, "remindAt"))),
+    ),
+  matches: inboxRowAttends,
+};
 
 const POOL_KINDS = {
   [POOL_KIND.INBOX_THREAD]: {
     kind: INBOX_THREAD,
-    indexes: { [POOL_INDEX.AGENT]: "agentId", [POOL_INDEX.TASK]: "taskId" },
+    indexes: {
+      [POOL_INDEX.AGENT]: fieldIs<PlacedInboxRow>("agentId"),
+      [POOL_INDEX.TASK]: fieldIs<PlacedInboxRow>("taskId"),
+      [POOL_INDEX.ATTENTION]: () => attended,
+    },
   },
   [POOL_KIND.INBOX_MESSAGE]: {
     kind: INBOX_MESSAGE,
-    indexes: { [POOL_INDEX.THREAD]: "threadId" },
+    indexes: { [POOL_INDEX.THREAD]: fieldIs<ThreadMessage>("threadId") },
   },
 } as const satisfies {
   readonly [Kind in Exclude<PoolKind, typeof POOL_KIND.MESSAGE>]: PoolKindDeclaration<
@@ -64,19 +106,9 @@ const POOL_ROWS_UNREAD: FailureFacts = {
   reason: "The rows kept on this device could not be read",
 };
 
-type RowRefs = Readonly<Record<string, Ref<unknown>>>;
-
-function fieldOf(row: RowRefs, field: string): Ref<unknown> | undefined {
-  return row[field];
-}
-
-function indexed<Row extends object>(
-  collection: RowCollection<Row, string>,
-  field: keyof Row & string,
-  value: string,
-) {
+function indexed<Row extends object>(collection: RowCollection<Row, string>, chosen: Chosen<Row>) {
   return createLiveQueryCollection({
-    query: (q) => q.from({ row: collection }).where(({ row }) => eq(fieldOf(row, field), value)),
+    query: (q) => q.from({ row: collection }).where(({ row }) => chosen.where(row)),
     startSync: true,
     gcTime: 0,
   });
@@ -86,11 +118,10 @@ function laidRows<Row extends object>(
   kind: RowKind<Row, never>,
   kept: readonly Row[],
   pending: ReadonlyMap<string, Row | typeof ROW_GONE>,
-  field: keyof Row & string,
-  value: string,
+  chosen: Chosen<Row>,
 ): readonly Row[] {
   const matches = (row: Row | typeof ROW_GONE | undefined): row is Row =>
-    row !== undefined && row !== ROW_GONE && row[field] === value;
+    row !== undefined && row !== ROW_GONE && chosen.matches(row);
 
   if (pending.size === 0) return kept.map((row) => rowOf<Row, Row>(row));
   const placed = new Set<string>();
@@ -126,8 +157,7 @@ function sameRows<Row>(before: readonly Row[] | undefined, after: readonly Row[]
 function followedOnce<Row extends object>(
   pool: EntityPool,
   declared: PoolKindDeclaration<Row, string>,
-  field: keyof Row & string,
-  value: string,
+  chosen: Chosen<Row>,
   answered: (rows: readonly Row[]) => void,
 ): Effect.Effect<void> {
   return Effect.scoped(
@@ -135,7 +165,7 @@ function followedOnce<Row extends object>(
       const collection = yield* pool.collection(declared.kind);
 
       const query = yield* Effect.acquireRelease(
-        Effect.sync(() => indexed(collection, field, value)),
+        Effect.sync(() => indexed(collection, chosen)),
         (made) => Effect.promise(() => made.cleanup()),
       );
 
@@ -152,7 +182,7 @@ function followedOnce<Row extends object>(
           return;
         }
 
-        answered(laidRows(declared.kind, query.toArray, standing.pending, field, value));
+        answered(laidRows(declared.kind, query.toArray, standing.pending, chosen));
       };
 
       yield* Effect.acquireRelease(
@@ -217,7 +247,7 @@ function indexedOf<Row extends PoolRow, Index extends string>(
   answers: HeldAnswers<readonly PoolRow[]>,
 ): Effect.Effect<void> {
   return followedOf<Row>(
-    (answered) => followedOnce(pool, declared, declared.indexes[index], value, answered),
+    (answered) => followedOnce(pool, declared, declared.indexes[index](value), answered),
     answers,
   );
 }
@@ -232,7 +262,9 @@ function followed(
 
   switch (key.kind) {
     case POOL_KIND.INBOX_THREAD:
-      return indexedOf(pool, POOL_KINDS[key.kind], key.index, key.value, answers);
+      return key.index === POOL_INDEX.ATTENTION && key.value !== dependencies.accountId()
+        ? Effect.sync(() => answers.answered([]))
+        : indexedOf(pool, POOL_KINDS[key.kind], key.index, key.value, answers);
     case POOL_KIND.INBOX_MESSAGE:
       return indexedOf(pool, POOL_KINDS[key.kind], key.index, key.value, answers);
     case POOL_KIND.MESSAGE:
@@ -245,6 +277,7 @@ function followed(
 export interface PoolRowsDependencies {
   readonly pool: EntityPool;
   readonly messages?: MessagesPool | undefined;
+  readonly accountId: () => string | undefined;
   readonly gate: () => boolean;
   readonly tell: (held: AppPoolRows) => void;
 }

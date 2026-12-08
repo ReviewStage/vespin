@@ -1584,7 +1584,7 @@ export function subject(
     tasksListed?: (taskIds: readonly string[]) => readonly TaskSummary[];
     repositoriesMoved?: Effect.Effect<void>;
     pool?: EntityPool;
-    inboxKeeping?: InboxKeeping;
+    inboxKeeping?: () => InboxKeeping;
     drawsGaps?: boolean;
     keptWords?: KeptWords;
     keptModels?: KeptModels;
@@ -1721,7 +1721,7 @@ export function subject(
       focus,
       acts,
       client: service.client,
-      queueable: composer.queueable,
+      queueable: composer.queueable(),
       refused: composer.refused,
       transcripts,
       held: (transcript?: { readonly agentId: string; readonly callId?: string }) =>

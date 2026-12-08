@@ -38,6 +38,7 @@ export {
 } from "../issued-token-account-source.js";
 
 export {
+  KEEPS_INBOX,
   type LocalQueues,
   LocalStoreBackend,
   type LocalStoreBackendSeam,

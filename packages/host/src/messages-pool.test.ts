@@ -262,6 +262,7 @@ it.effect(
       let open = false;
 
       const reads = yield* heldPoolRows({
+        accountId: () => undefined,
         pool: reopened.pool,
         messages: reopened.messages,
         gate: () => open,
@@ -429,6 +430,7 @@ it.effect(
       const told = yield* Queue.unbounded<AppPoolRows>();
 
       const reads = yield* heldPoolRows({
+        accountId: () => undefined,
         pool: reopened.pool,
         messages: reopened.messages,
         gate: () => true,
@@ -487,6 +489,7 @@ it.effect(
       const told = yield* Queue.unbounded<AppPoolRows>();
 
       const reads = yield* heldPoolRows({
+        accountId: () => undefined,
         pool: reopened.pool,
         messages: reopened.messages,
         gate: () => true,

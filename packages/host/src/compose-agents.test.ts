@@ -1009,7 +1009,7 @@ function keptLaunch(root: string, account = "user-dana") {
 
     const launch = yield* subject({
       pool,
-      inboxKeeping: INBOX_KEEPING.LEAN,
+      inboxKeeping: () => INBOX_KEEPING.LEAN,
       keptWords: local.words,
     });
 
