@@ -193,10 +193,13 @@ function hiddenPanes(): number {
   return document.querySelectorAll(".ui-kept-pane[data-kept-hidden]").length;
 }
 
+const FLUSHES = 8;
+
 async function settle(): Promise<void> {
-  await settleQueries();
-  await act(() => new Promise((done) => setTimeout(done, 50)));
-  await settleQueries();
+  for (let flush = 0; flush < FLUSHES; flush += 1) {
+    await settleQueries();
+    await act(async () => undefined);
+  }
 }
 
 function lay(patch: (now: AppStateSnapshot) => Partial<AppStateSnapshot>): Promise<void> {
@@ -214,6 +217,11 @@ function writesNaming(sent: readonly SentAct[], subject: string): readonly SentA
 beforeEach(() => {
   installScrollIntoView();
   vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((frame) => {
+    queueMicrotask(() => frame(performance.now()));
+
+    return 0;
+  });
 });
 
 afterEach(() => {

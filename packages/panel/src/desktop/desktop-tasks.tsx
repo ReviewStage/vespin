@@ -772,12 +772,13 @@ function DescriptionDocument({
       ? undefined
       : tabAgent;
 
-  const { onThreadsShown } = tasks;
+  const { onThreadsShown, shown: pageShown } = tasks;
   useEffect(() => {
+    if (!pageShown) return;
     onThreadsShown(threadsAgent);
 
     return () => onThreadsShown(undefined);
-  }, [threadsAgent, onThreadsShown]);
+  }, [pageShown, threadsAgent, onThreadsShown]);
   const { open: boardOpen, settled: boardSettled } = inbox.board;
 
   const threads = useMemo(() => {

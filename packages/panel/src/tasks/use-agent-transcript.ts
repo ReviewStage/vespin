@@ -315,12 +315,14 @@ function useKeyed<Entry, Value>(
 export function useAgentTranscript(input: {
   transcript: AgentTranscriptKey;
   shown: boolean;
+  reads?: boolean | undefined;
   timesOpen?: SurfaceKind | undefined;
   older?: TranscriptOlderReader | undefined;
   onStatus?: ((agentId: string, run: AgentRun) => void) | undefined;
 }): AgentTranscriptControl {
   const { transcript, shown, timesOpen, onStatus } = input;
-  const reads = useShownWhileKept(shown);
+  const keptReads = useShownWhileKept(shown);
+  const reads = input.reads ?? keptReads;
   const read = useHeld({ ...transcriptQuery(transcript), enabled: reads });
   const held = heldValue(read);
   const applied = useAppStateSlice(SELECT_TRANSCRIPTS_APPLIED) === true;

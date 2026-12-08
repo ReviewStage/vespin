@@ -92,4 +92,8 @@ test("an ask reaches only the shown Chief of Staff, and a kept one hears it once
 
   assert.deepEqual(heard, ["globex", "acme"]);
   assert.equal(document.activeElement?.getAttribute("aria-label"), "acme");
+
+  draw("globex");
+
+  assert.deepEqual(heard, ["globex", "acme"]);
 });

@@ -3,7 +3,7 @@ import { base64Of } from "@repo/features/attached-files";
 import { DICTATION_AUDIO_TYPE, DICTATION_BOUNDS } from "@repo/features/dictation-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { ACT_KIND } from "@repo/host/acts";
-import { useWait } from "@repo/ui";
+import { useKeptShown, useWait, whileKeptShown } from "@repo/ui";
 import { OPENAI_KEY_MISSING_NOTE } from "@repo/ui/microphone-access";
 import { useMutation } from "@tanstack/react-query";
 import { useCreateStore, useSelector } from "@tanstack/react-store";
@@ -114,6 +114,9 @@ export function useDictation(input: {
 
   useEffect(() => drop, []);
 
+  const page = useKeptShown();
+  const leave = useRef<() => void>(() => undefined);
+
   const settle = (note: string | undefined) => {
     recording.current = undefined;
     marked.current?.release();
@@ -142,6 +145,8 @@ export function useDictation(input: {
     const bytes = new Uint8Array(
       await new Blob(clip.chunks, { type: DICTATION_AUDIO_TYPE }).arrayBuffer(),
     );
+
+    if (generation.current !== clip.generation) return;
 
     const answer = await sendClip({
       audio: base64Of(bytes),
@@ -188,6 +193,14 @@ export function useDictation(input: {
     settle(undefined);
     input.editor.current?.focus();
   };
+
+  leave.current = () => {
+    if (phase === DICTATION_PHASE.IDLE) return;
+    drop();
+    settle(undefined);
+  };
+
+  useEffect(() => whileKeptShown(page, () => () => leave.current()), [page]);
 
   const open = async (asked: number, context: AudioContext | undefined) => {
     const opened = await openMicrophone();

@@ -4,6 +4,8 @@ import { EDITOR_ROOT_SELECTOR } from "../description-editor/contract.js";
 
 let asked = 0;
 
+let answered = 0;
+
 const ASK_WAITS_MS = 2000;
 
 let pendingUntil: number | undefined;
@@ -20,10 +22,6 @@ function hearAsks(hear: () => void): () => void {
 
 function asksNow(): number {
   return asked;
-}
-
-function askPending(): boolean {
-  return pendingUntil !== undefined && performance.now() <= pendingUntil;
 }
 
 function askFresh(): boolean {
@@ -80,17 +78,15 @@ export function askChiefComposer(): void {
 export function useChiefAsks(heard: () => void, hears: boolean): void {
   const page = useKeptShown();
   const asks = useSyncExternalStore(hearAsks, asksNow, asksNow);
-  const seen = useRef(askPending() ? asks - 1 : asks);
   const heardNow = useRef(heard);
   heardNow.current = heard;
 
   useEffect(
     () =>
       whileKeptShown(page, () => {
-        if (asks === seen.current) return undefined;
-        seen.current = asks;
-
-        if (hears && askFresh()) heardNow.current();
+        if (!hears || asks === answered || !askFresh()) return undefined;
+        answered = asks;
+        heardNow.current();
 
         return undefined;
       }),

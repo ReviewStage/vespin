@@ -53,12 +53,15 @@ export function useManagerChatLooks(agentId: string | undefined, mark: ChatMark)
   const page = useKeptShown();
   const latest = useRef(mark);
   latest.current = mark;
+  const visit = useRef(0);
 
   useEffect(() => {
     if (agentId === undefined) return;
     let revealed = false;
 
     return whileKeptShown(page, () => {
+      visit.current += 1;
+
       if (revealed) {
         const opened = openedChatStay(agentId, latest.current);
         setStay((standing) => (sameStay(standing, opened) ? standing : opened));
@@ -66,8 +69,10 @@ export function useManagerChatLooks(agentId: string | undefined, mark: ChatMark)
 
       revealed = true;
       looks.open(agentId);
+      looks.moved(agentId, latest.current.saidAt);
 
       return () => {
+        visit.current += 1;
         looks.seen(agentId);
         markedUnreadStore.setState((marked) => (marked === agentId ? undefined : marked));
       };
@@ -82,6 +87,7 @@ export function useManagerChatLooks(agentId: string | undefined, mark: ChatMark)
     (message: ManagerChatLiveMessage) => {
       if (agentId === undefined) return;
       const before = stay;
+      const during = visit.current;
       const letGo = looks.holdUnread(agentId);
       markedUnreadStore.setState(() => agentId);
       setStay(unreadChatStay(agentId, message.createdAt));
@@ -89,7 +95,7 @@ export function useManagerChatLooks(agentId: string | undefined, mark: ChatMark)
       const refused = () => {
         setStay((standing) => (standing.agentId === agentId ? before : standing));
 
-        if (letGo()) return;
+        if (visit.current !== during || letGo()) return;
         markedUnreadStore.setState((marked) => (marked === agentId ? undefined : marked));
       };
 

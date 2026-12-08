@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
+import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { READ_MARK, type ReadMark } from "@repo/features/read-mark";
 import { ACT_KIND } from "@repo/host/acts";
 import { KeptPane } from "@repo/ui";
@@ -9,14 +10,37 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test, vi } from "vitest";
 import { FAKE_ANSWER, fakeActs } from "../testing/app-bridge.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
-import { useManagerChatLooks, useManagerThreadLooks } from "./manager-chat-looks.js";
+import {
+  type ManagerChatMark,
+  useManagerChatLooks,
+  useManagerThreadLooks,
+} from "./manager-chat-looks.js";
 
 const MANAGER = "agent-manager";
 
+const SAID: ManagerChatLiveMessage = {
+  id: "message-2",
+  seq: 2,
+  clientKey: "key-2",
+  authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+  authorUserId: null,
+  authorName: "Release manager",
+  text: "Step 2.",
+  attachments: [],
+  threadRoot: null,
+  broadcast: false,
+  turnId: null,
+  lineId: null,
+  createdAt: 2,
+  editedAt: null,
+};
+
 let root: Root | undefined;
 
+let chatMark: ManagerChatMark | undefined;
+
 function ChatLooks({ saidAt }: { readonly saidAt: number }) {
-  useManagerChatLooks(MANAGER, { saidAt, readThrough: 1 });
+  chatMark = useManagerChatLooks(MANAGER, { saidAt, readThrough: 1 });
 
   return null;
 }
@@ -65,6 +89,7 @@ function recordedMarks(): ReadMark[] {
 afterEach(() => {
   act(() => root?.unmount());
   root = undefined;
+  chatMark = undefined;
   vi.restoreAllMocks();
 });
 
@@ -81,6 +106,48 @@ test("a kept chat marks nothing while hidden and opens again when shown", async 
 
   await draw("chat", true, 5);
   assert.deepEqual(marks, [READ_MARK.READ, READ_MARK.SEEN, READ_MARK.SEEN, READ_MARK.READ]);
+
+  await draw("chat", true, 6);
+  assert.deepEqual(marks, [
+    READ_MARK.READ,
+    READ_MARK.SEEN,
+    READ_MARK.SEEN,
+    READ_MARK.READ,
+    READ_MARK.SEEN,
+  ]);
+});
+
+test("a mark-unread refused after its chat is hidden marks nothing read", async () => {
+  const marks: ReadMark[] = [];
+  let refuse: (() => void) | undefined;
+
+  fakeActs({
+    act: (request) => {
+      if (request.kind !== ACT_KIND.AGENTS_MARK_READ) {
+        return Promise.resolve({ status: FAKE_ANSWER.DONE, value: {} });
+      }
+
+      marks.push(request.payload.readMark);
+
+      if (request.payload.readMark !== READ_MARK.UNREAD) {
+        return Promise.resolve({ status: FAKE_ANSWER.DONE, value: {} });
+      }
+
+      return new Promise((answer) => {
+        refuse = () => answer({ status: FAKE_ANSWER.REFUSED, reason: "Not now." });
+      });
+    },
+  });
+
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+  await draw("chat", true, 2);
+  act(() => chatMark?.markUnread?.(SAID));
+  await settleQueries();
+  await draw("chat", false, 2);
+  act(() => refuse?.());
+  await settleQueries();
+
+  assert.deepEqual(marks, [READ_MARK.READ, READ_MARK.UNREAD]);
 });
 
 test("a kept chat's open thread marks nothing while hidden and opens again when shown", async () => {
