@@ -476,7 +476,7 @@ function MovingBox({
 
   return (
     <>
-      {at === undefined ? <div ref={foot} className="min-w-0" /> : null}
+      {at === undefined ? <div ref={foot} className="contents" /> : null}
       {createPortal(children, box)}
     </>
   );

@@ -10,6 +10,7 @@ import {
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { sectionAnchors } from "@repo/features/mention-link";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { SURFACE_KIND } from "@repo/features/surface-open";
 import { type DescriptionRevisionLine, HISTORY_READ } from "@repo/features/task-wire";
 import { TASK_REGION } from "@repo/features/tasks-model";
 import { readFailedWords, readingWords } from "@repo/features/words";
@@ -30,6 +31,7 @@ import {
   ListRow,
   NO_BACK_KEY,
   OneLine,
+  PlaceholderScope,
   ResizeEdge,
   RowHint,
   RowHintOptions,
@@ -60,7 +62,7 @@ import {
   type VirtualRowsHandle,
 } from "@repo/ui/virtual-rows";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { type RefObject, useEffect, useMemo, useRef } from "react";
+import { type ComponentProps, type RefObject, useEffect, useMemo, useRef } from "react";
 import { ACTOR_SIZE, ActorMark, actorCard, LeftWords } from "../actor-ref.js";
 import { useAppCommand } from "../app-commands.js";
 import { CallCardDock } from "../call/standing-call.js";
@@ -108,12 +110,14 @@ import { PhoneHead } from "./phone-head.js";
 import { PLACE_LIST, PLACE_LIST_TITLE, PLACE_PAGE, PLACE_SPLIT } from "./place-columns.js";
 import type { SidebarCollapse } from "./sidebar-collapse.js";
 
+const HISTORY_SURFACES = [SURFACE_KIND.HISTORY] as const;
+
 const VERSION_AUTHOR =
   "version-row-author min-w-0 overflow-hidden whitespace-nowrap text-label font-ui-medium text-foreground";
 
 const VERSION_PANE = "version-log-pane flex min-h-0 min-w-0 flex-col px-ring-reach";
 
-export interface VersionSubject {
+interface VersionSubject {
   readonly versions: DescriptionHistoryControl;
   readonly title: string | undefined;
   readonly agents: readonly Pick<AgentSummary, "id" | "model">[];
@@ -624,7 +628,17 @@ function taskVersionSubject(
   };
 }
 
-export function DesktopVersionHistory({
+export function DesktopVersionHistory(
+  props: ComponentProps<typeof DesktopVersionHistoryBody>,
+): React.JSX.Element {
+  return (
+    <PlaceholderScope surfaces={HISTORY_SURFACES}>
+      <DesktopVersionHistoryBody {...props} />
+    </PlaceholderScope>
+  );
+}
+
+function DesktopVersionHistoryBody({
   sidebar,
   room,
   history,

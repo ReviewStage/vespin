@@ -1,5 +1,6 @@
+import { SETTLED_SAID } from "@repo/features/inbox-list-model";
 import { INBOX_MESSAGE_AUTHOR, INBOX_REPLY } from "@repo/features/inbox-wire";
-import { type ChatThreadAsk, SETTLED_SAID } from "@repo/features/manager-chat-ask";
+import type { ChatThreadAsk } from "@repo/features/manager-chat-ask";
 import {
   MANAGER_CHAT_AUTHOR,
   type ManagerChatLiveMessage,

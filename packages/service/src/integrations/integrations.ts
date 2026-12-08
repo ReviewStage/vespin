@@ -28,6 +28,7 @@ export interface IntegrationDefinition {
   readonly ADD_ACCOUNT_PROMPT?: string;
   readonly ACCOUNT_NAME?: AccountNameRead;
   readonly MCP_URL: string;
+  readonly REFUSED_CREDENTIAL_ANSWER?: RegExp;
   readonly DESCRIPTION: string;
 }
 
@@ -248,6 +249,7 @@ export const INTEGRATION = {
       NAME: toonOrJsonName,
     },
     MCP_URL: "https://mcp.posthog.com/mcp?mode=tools",
+    REFUSED_CREDENTIAL_ANSWER: /\bINVALID_API_KEY\b/,
     DESCRIPTION:
       "PostHog, the developer's product analytics, as their own account sees it: query events and insights with SQL, and read and change dashboards, feature flags, experiments, surveys, error tracking, and session recordings.",
   },

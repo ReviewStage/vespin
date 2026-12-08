@@ -24,6 +24,7 @@ import { failureShown } from "../failure-report.js";
 import { usePerson } from "../member-directory.js";
 import { ThreadAnswer } from "./inbox-ask-controls.js";
 import { SendingReplyWords, useReader } from "./inbox-message.js";
+import { useMessagesFromDevice } from "./thread-rows.js";
 import {
   type PendingInboxReply,
   pendingRepliesOn,
@@ -61,6 +62,8 @@ function UndeliveredMark({
   item: InboxItem;
   reply: UndeliveredReply;
 }): React.JSX.Element {
+  const fromDevice = useMessagesFromDevice();
+
   return (
     <>
       <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.DANGER}>
@@ -72,7 +75,7 @@ function UndeliveredMark({
         replayUnmasked
         groups={[
           [
-            ...(filesLost(reply) || reply.startsThread === true
+            ...(filesLost(reply) || (fromDevice && reply.startsThread === true)
               ? []
               : [
                   {

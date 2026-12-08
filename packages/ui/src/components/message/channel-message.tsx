@@ -1,5 +1,5 @@
 import { Button as ButtonPrimitive } from "@base-ui/react/button";
-import { SETTLED_DID, type SettledSaid } from "@repo/features/manager-chat-ask";
+import { SETTLED_DID, type SettledSaid } from "@repo/features/inbox-list-model";
 import {
   CHAT_EDIT_WORDS,
   CHAT_NEW_WORDS,

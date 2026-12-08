@@ -10,7 +10,7 @@ import { eq } from "drizzle-orm";
 import { Effect, Layer, Option, Redacted } from "effect";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { PageLinks } from "../../pages/page-links.js";
-import { workspaceEnvironmentOf } from "./runner-sessions.js";
+import { workspaceEnvironmentOf } from "../workspace-environment.js";
 
 const NO_KEYS: HostedEnvironmentValues = {
   posthogPersonalApiKey: undefined,

@@ -1,5 +1,6 @@
 import {
   coldOpens,
+  placeholderDrawnWithin,
   type SurfaceOpenStart,
   type SurfacePlatform,
   surfaceOpenAttributes,
@@ -9,6 +10,8 @@ import { listenRowPresses } from "@repo/ui/list-row-presses";
 import { PANEL_SPAN, type PanelSpanRecorder } from "./panel-spans.js";
 
 const PRESS_LEADS_WITHIN_MS = 1_000;
+
+const UNLED_PLACEHOLDERS_LEAD_MS = 250;
 
 const INPUTS_THAT_NAVIGATE = ["click", "keydown"] as const;
 
@@ -38,6 +41,7 @@ function drawnStart(start: SurfaceOpenStart, first: FirstDraw | undefined): Surf
 export interface SurfaceOpening {
   readonly start: SurfaceOpenStart;
   readonly startedAt: number;
+  readonly placeholdersFrom: number;
   readonly cold: boolean;
 }
 
@@ -145,12 +149,13 @@ export function beginSurfaceOpen(
 ): SurfaceOpening | undefined {
   if (installed === undefined) return undefined;
   const now = performance.now();
-  const startedAt = pressLeading(now) ?? now;
+  const led = pressLeading(now);
   lastOpenAt = now;
 
   return {
     start: { ...start, visited: wasVisited(start.kind, subject) },
-    startedAt,
+    startedAt: led ?? now,
+    placeholdersFrom: led ?? now - UNLED_PLACEHOLDERS_LEAD_MS,
     cold: isCold(start.kind),
   };
 }
@@ -161,6 +166,13 @@ export function endSurfaceOpen(opening: SurfaceOpening, rows: number, first?: Fi
   if (standing === undefined) return;
   requestAnimationFrame(() => {
     const endedAt = performance.now();
+
+    const placeholder = placeholderDrawnWithin(
+      opening.start.kind,
+      opening.placeholdersFrom,
+      endedAt,
+    );
+
     standing.record({
       name: PANEL_SPAN.SURFACE_OPEN,
       startedAt: epochOf(opening.startedAt),
@@ -170,6 +182,7 @@ export function endSurfaceOpen(opening: SurfaceOpening, rows: number, first?: Fi
           rows,
           cold: opening.cold,
           platform: standing.platform,
+          placeholder,
         }),
     });
   });

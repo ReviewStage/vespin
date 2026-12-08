@@ -18,6 +18,7 @@ import {
 } from "@repo/features/manager-overview-model";
 import type { PagePlace } from "@repo/features/page-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { SURFACE_KIND } from "@repo/features/surface-open";
 import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
 import { TRANSCRIPT_COPY } from "@repo/features/transcript-copy";
 import { readingWords } from "@repo/features/words";
@@ -43,6 +44,7 @@ import {
   NotFound,
   PANE_BAR_SIZE,
   PaneBar,
+  PlaceholderScope,
   SideSplit,
   SKELETON_KIND,
   Skeleton,
@@ -138,6 +140,12 @@ import {
   useSidePanelDrawing,
 } from "./side-panel.js";
 import { useTabViews } from "./strip-tabs.js";
+
+const AGENT_ROUTE_SURFACES = [
+  SURFACE_KIND.CHAT,
+  SURFACE_KIND.TRANSCRIPT,
+  SURFACE_KIND.TASK,
+] as const;
 
 const NOT_READ = "This agent could not be read.";
 
@@ -1029,7 +1037,7 @@ function ManagerPageSkeleton({ back }: { back: React.ReactNode | undefined }): R
   const more = <MoreButton thing={AGENT_THING} disabled />;
 
   return (
-    <>
+    <PlaceholderScope surfaces={AGENT_ROUTE_SURFACES}>
       {back === undefined ? (
         <>
           <Toolbar
@@ -1063,7 +1071,7 @@ function ManagerPageSkeleton({ back }: { back: React.ReactNode | undefined }): R
           <AgentTabSkeleton label={readingWords("the agent")} chat />
         </Fill>
       </Fill>
-    </>
+    </PlaceholderScope>
   );
 }
 

@@ -10,6 +10,7 @@ export interface CursorStamp {
   readonly revision: number;
   readonly status: string;
   readonly updatedAt: number;
+  readonly touched?: number;
   readonly unread?: boolean;
   readonly waitsOn?: string;
 }
@@ -21,6 +22,7 @@ export function cursorOf(stamps: readonly CursorStamp[]): string {
       stamp.revision,
       stamp.status,
       stamp.updatedAt,
+      ...(stamp.touched === undefined ? [] : [stamp.touched]),
       ...(stamp.unread === undefined ? [] : [stamp.unread]),
       ...(stamp.waitsOn === undefined ? [] : [stamp.waitsOn]),
     ])

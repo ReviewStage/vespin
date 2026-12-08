@@ -598,6 +598,15 @@ export function createPanelRouter(history: RouterHistory, queryClient: QueryClie
 
 export type PanelRouter = ReturnType<typeof createPanelRouter>;
 
+export function loadRouteChunksAt(router: PanelRouter, pathname: string): Promise<void> {
+  const [matchedRoutes] = router.getMatchedRoutes(pathname);
+
+  return Promise.all(matchedRoutes.map((route) => router.loadRouteChunk(route))).then(
+    () => undefined,
+    () => undefined,
+  );
+}
+
 export function PanelRouterProvider({ router }: { router: PanelRouter }): React.JSX.Element {
   const access = useRouteAccess();
   const asked = useRef(access);

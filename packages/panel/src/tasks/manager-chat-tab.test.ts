@@ -14,6 +14,7 @@ import {
   INBOX_ASK_STATUS,
   INBOX_MESSAGE_AUTHOR,
   INBOX_STATUS,
+  type InboxAskStatus,
 } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
@@ -272,13 +273,14 @@ function askedRow(
   text: string,
   option: string,
   item: NonNullable<Message["item"]>,
+  status: InboxAskStatus = INBOX_ASK_STATUS.OPEN,
 ): Message {
   return kept(id, "", seq, {
     itemId: ASKED_ITEM_ID,
     agentId: null,
     chatId: null,
     text,
-    ask: { type: INBOX_ASK.DECIDE, status: INBOX_ASK_STATUS.OPEN, options: [{ label: option }] },
+    ask: { type: INBOX_ASK.DECIDE, status, options: [{ label: option }] },
     item,
   });
 }
@@ -484,4 +486,42 @@ test("a Manager's chat switched on after the host opened its storage reads the c
 
   const text = container.textContent ?? "";
   assert.ok(text.includes(SAID.text), text);
+});
+
+test("a replaced ask draws as its Manager's own settled line, as a withdrawn ask does, never as a summary line", async () => {
+  const standing = {
+    id: ASKED_ITEM_ID,
+    key: "a1b2c3d4",
+    title: "Cut the release tonight?",
+    status: INBOX_STATUS.OPEN,
+    waitsOn: { userId: "user-dana", name: "Dana" },
+    closedReason: null,
+    closedBy: null,
+    settledAt: null,
+  };
+
+  await threadWithAsks([
+    askedRow(
+      "7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+      3,
+      "Cut the release tonight?",
+      "Cut it",
+      { ...standing, revision: 3, updatedAt: 1_800_000_000_004 },
+      INBOX_ASK_STATUS.REPLACED,
+    ),
+    askedRow("9b2e3d4c-5f6a-4b7c-9d8e-0f1a2b3c4d5e", 4, "Or cut it tomorrow?", "Ship tomorrow", {
+      ...standing,
+      revision: 3,
+      updatedAt: 1_800_000_000_004,
+    }),
+  ]);
+
+  const lines = [...document.querySelectorAll("[data-settled]")].map((line) =>
+    (line.textContent ?? "").replace(/\s+/gu, " "),
+  );
+
+  assert.ok(
+    lines.some((line) => line.startsWith(`Chief of Staff ${INBOX_EVENT_WORDS.REPLACED}`)),
+    lines.join("\n"),
+  );
 });

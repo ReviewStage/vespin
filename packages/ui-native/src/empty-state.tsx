@@ -8,12 +8,14 @@ import {
   scrollDismissesKeyboard,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
+import { SURFACE_PLACEHOLDER } from "@repo/features/surface-open";
 import { VERB } from "@repo/features/words";
 import { useAccessibilitySize } from "./accessibility.js";
 import { BUTTON_LOOK, Button, type ButtonLook } from "./button.js";
 import { font } from "./font.js";
 import { type Glyph, glyphImage } from "./glyph.js";
 import { emptyStateWords, useServiceReached } from "./offline-read-model.js";
+import { usePlaceholderDrawn } from "./placeholder-scope.js";
 import { SCROLL_BAR, Scroll, useInsidePageScroll } from "./scroll.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
@@ -43,6 +45,7 @@ export type EmptyStateProps = EmptyStateAct & {
 
 function LoadingState({ title }: { readonly title: string }) {
   const colors = useColors();
+  usePlaceholderDrawn(SURFACE_PLACEHOLDER.SPINNER, true);
 
   return (
     <ProgressView

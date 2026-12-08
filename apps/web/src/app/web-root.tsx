@@ -7,7 +7,18 @@ import { installActPort, installAppBridge } from "@repo/panel/app-bridge";
 import { installAppPlatform } from "@repo/panel/app-platform";
 import { installShownFailureReporter } from "@repo/panel/failure-report";
 import { PanelRoot } from "@repo/panel/panel-root";
-import { createPanelRouter, PanelRouterProvider } from "@repo/panel/panel-router";
+import {
+  createPanelRouter,
+  loadRouteChunksAt,
+  PanelRouterProvider,
+} from "@repo/panel/panel-router";
+import {
+  endWindowSpanOnFirstDraw,
+  installPanelSpanRecorder,
+  leaveWindowSpan,
+  markWindowStart,
+  PANEL_SPAN,
+} from "@repo/panel/panel-spans";
 import { queryClient } from "@repo/panel/query-client";
 import { installSendTracer } from "@repo/panel/send-traces";
 import { installSurfaceOpenRecorder } from "@repo/panel/surface-open-span";
@@ -20,6 +31,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import type * as HttpClient from "effect/http/HttpClient";
 import { createRoot } from "react-dom/client";
 import { browserLinkPlatform } from "../link-platform";
+import { fetchTakingEarlySession } from "./early-session";
 import { withLoadLink } from "./load-link";
 import { browserLoadedFresh, handOffToMacApp } from "./mac-app-handoff";
 import { WebAppearance } from "./web-appearance";
@@ -40,13 +52,52 @@ export interface WebAppOptions {
 
 const TAB_FAILED = "This page could not be shown.";
 
+const TAB_HTTP_CLIENT = Layer.provide(
+  FetchHttpClient.layer,
+  Layer.succeed(FetchHttpClient.Fetch, fetchTakingEarlySession),
+);
+
 function reloadTab(): void {
   location.reload();
 }
 
+function leaveWindowSpans(): void {
+  leaveWindowSpan(PANEL_SPAN.WINDOW_FIRST_PAINT);
+  leaveWindowSpan(PANEL_SPAN.WINDOW_FIRST_USABLE);
+}
+
 function reportCaught(cause: unknown): void {
+  leaveWindowSpans();
   console.error("The tab's panel failed to render.", cause);
   reportError(cause);
+}
+
+function hiddenSinceNavigation(): boolean {
+  return (
+    document.visibilityState !== "visible" ||
+    performance.getEntriesByType("visibility-state").some((entry) => entry.name === "hidden")
+  );
+}
+
+function timeTabFromNavigation(): () => void {
+  if (hiddenSinceNavigation()) {
+    leaveWindowSpans();
+
+    return () => undefined;
+  }
+
+  markWindowStart(Date.now() - performance.now());
+
+  const leftWhenHidden = () => {
+    if (document.visibilityState === "hidden") leaveWindowSpans();
+  };
+
+  document.addEventListener("visibilitychange", leftWhenHidden);
+
+  return () => {
+    document.removeEventListener("visibilitychange", leftWhenHidden);
+    leaveWindowSpans();
+  };
 }
 
 export interface WebApp {
@@ -59,10 +110,12 @@ export async function mountWebApp(
 ): Promise<WebApp | undefined> {
   const loadedAt = location.href;
   const tabHistory = createBrowserHistory();
+  const router = createPanelRouter(tabHistory, queryClient);
+  void loadRouteChunksAt(router, tabHistory.location.pathname);
   const loadedFresh = browserLoadedFresh(tabHistory.location);
   const linkPlatform = options.linkPlatform ?? browserLinkPlatform();
   const sentry = startWebSentry(options.sentry ?? webSentryBuild());
-  const httpClient = options.httpClient ?? FetchHttpClient.layer;
+  const httpClient = options.httpClient ?? TAB_HTTP_CLIENT;
 
   let runtime: ManagedRuntime.ManagedRuntime<
     WebHostTag | HostTag,
@@ -79,7 +132,12 @@ export async function mountWebApp(
       sentry.errorReporting,
     ),
   );
-  const installed: (() => void)[] = [() => tabHistory.destroy()];
+
+  const installed: (() => void)[] = [
+    () => tabHistory.destroy(),
+    timeTabFromNavigation(),
+    installPanelSpanRecorder(sentry.recordSpan),
+  ];
 
   const uninstall = () => {
     for (const undo of installed.splice(0).reverse()) undo();
@@ -116,7 +174,7 @@ export async function mountWebApp(
   }
 
   liftBootFrame(rootElement);
-  const router = createPanelRouter(tabHistory, queryClient);
+  endWindowSpanOnFirstDraw(rootElement, PANEL_SPAN.WINDOW_FIRST_PAINT);
   const root = createRoot(rootElement, { onCaughtError: reportCaught });
   root.render(
     <PanelRoot failure={TAB_FAILED} onReload={reloadTab} taskList={taskList}>

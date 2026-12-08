@@ -499,6 +499,7 @@ const inboxItemStampRowSchema = EffectSchema.Struct({
   version: countedNumber,
   status: inboxItemSchema.fields.status,
   updatedAt: countedNumber,
+  touched: EffectSchema.optionalKey(countedNumber),
   unread: EffectSchema.Boolean,
   remindAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
   remindMessageId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),

@@ -212,7 +212,7 @@ export function switchedWords(
   const file =
     older === undefined
       ? ""
-      : ` Your ${older.steps} oldest ${older.steps === 1 ? "step is" : "steps are"} in \`${older.path}\`. Read it before you answer.`;
+      : ` Your ${older.steps} older ${older.steps === 1 ? "step is" : "steps are"} in \`${older.path}\`. Read it before you answer.`;
 
   return (
     `The developer switched you from ${from} to ${to}. Your conversation so far follows as ` +

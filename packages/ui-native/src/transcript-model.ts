@@ -85,6 +85,7 @@ import {
 } from "@repo/features/file-marker";
 import { githubAccountPage, isBotLogin } from "@repo/features/github-login";
 import type { ThreadReason } from "@repo/features/inbox-feed-model";
+import { SETTLED_SAID, type SettledSaid } from "@repo/features/inbox-list-model";
 import {
   INBOX_MESSAGE_AUTHOR,
   type InboxItem,
@@ -107,8 +108,6 @@ import {
   chatLineSettled,
   chatResolveShown,
   chatThreadLines,
-  SETTLED_SAID,
-  type SettledSaid,
 } from "@repo/features/manager-chat-ask";
 import {
   MANAGER_CHAT_AUTHOR,

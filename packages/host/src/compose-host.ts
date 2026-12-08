@@ -137,6 +137,7 @@ import { type ManagerPinsPool, managerPinsPool } from "./manager-pins-pool.js";
 import { type ManagerThreadsPool, managerThreadsPool } from "./manager-threads-pool.js";
 import { messagesParams, messagesPool } from "./messages-pool.js";
 import { HOST_NODE_CAPABILITY } from "./node-capabilities.js";
+import { inboxAnswers, outboxLanded } from "./outbox-landed.js";
 import {
   OLDER_PAGE,
   type OlderPage,
@@ -579,10 +580,18 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     pins = pinsPool;
 
     const taskHolds = yield* Deferred.make<TasksHeld>();
+    const inboxAnswered = inboxAnswers();
 
     const poolRows = yield* heldPoolRows({
       pool,
       messages,
+      outbox: outboxLanded({
+        pool,
+        messages,
+        on: () => switches.on(SYNC_FAMILY.MESSAGES.switch),
+        answeredInto: () => inboxAnswered.answeredInto(accountId()),
+        moved: [switches.heard, inboxAnswered.heard],
+      }),
       turns,
       threads: threadsPool,
       pins: pinsPool,
@@ -754,6 +763,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         pool,
         messagesOn: () => switches.on(SYNC_FAMILY.MESSAGES.switch),
         messagesStood: messages.stood,
+        inboxAnswered,
         turns,
         agentListed,
       }),

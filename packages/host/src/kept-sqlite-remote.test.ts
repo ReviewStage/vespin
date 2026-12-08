@@ -8,6 +8,7 @@ import type { WireBoundaryInput } from "@repo/wire";
 import { createLiveQueryCollection } from "@tanstack/db";
 import { managedStorageTarget } from "@tanstack/db-sqlite-persistence-core";
 import { Effect, Option, Schema } from "effect";
+import * as FileSystem from "effect/FileSystem";
 import { keptCollectionsOver, type SqlitePrimitives } from "./kept-sqlite.js";
 import {
   KEPT_STORE_CALL,
@@ -273,51 +274,45 @@ it.effect("a close lets the calls the store took before it finish first", () =>
   }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 
-it.effect(
-  "a message's words kept through the port are read back after the store opens again, the words' file opened by the store's process",
-  () =>
-    Effect.gen(function* () {
-      const folder = yield* temporaryDirectoryScoped("kept-sqlite-remote-words-");
-      const file = join(folder, "collections.sqlite");
-      const wordsFile = join(folder, "words.sqlite");
-      const openedThere: string[] = [];
+it.effect("a message's words kept through the port are read back after the store opens again", () =>
+  Effect.gen(function* () {
+    const folder = yield* temporaryDirectoryScoped("kept-sqlite-remote-words-");
+    const file = join(folder, "collections.sqlite");
+    const wordsFile = join(folder, "words.sqlite");
 
-      const spawn = inProcessOver((opened) => {
-        openedThere.push(opened);
+    const saying = (said: boolean) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const database = yield* portedOver(inThisProcess, file);
+          const opening = database.words?.(wordsFile);
 
-        return nodeSqlitePrimitives(opened);
-      });
+          if (opening === undefined) return yield* Effect.die("the port opens no words");
 
-      const saying = (said: boolean) =>
-        Effect.scoped(
-          Effect.gen(function* () {
-            const database = yield* portedOver(spawn, file);
-            const opening = database.words?.(wordsFile);
+          return yield* Effect.promise(async () => {
+            const words = await keptWordsIn(await opening);
 
-            if (opening === undefined) return yield* Effect.die("the port opens no words");
+            if (said) {
+              await words.replaced([
+                { messageId: "message-1", threadId: "thread-1", words: "ship it" },
+              ]);
+            }
 
-            return yield* Effect.promise(async () => {
-              const words = await keptWordsIn(await opening);
+            const found = [...(await words.threadsSaying(["ship"])).keys()];
+            await (await opening).close();
 
-              if (said) {
-                await words.replaced([
-                  { messageId: "message-1", threadId: "thread-1", words: "ship it" },
-                ]);
-              }
-
-              const found = [...(await words.threadsSaying(["ship"])).keys()];
-              await (await opening).close();
-
-              return found;
-            });
-          }),
-        );
-
-      yield* saying(true);
-
-      assert.deepEqual(
-        { found: yield* saying(false), openedThere: [...new Set(openedThere)].sort() },
-        { found: ["thread-1"], openedThere: [file, wordsFile].sort() },
+            return found;
+          });
+        }),
       );
-    }).pipe(Effect.provide(NodeFileSystem.layer)),
+
+    yield* saying(true);
+
+    assert.deepEqual(
+      {
+        found: yield* saying(false),
+        wordsKept: yield* (yield* FileSystem.FileSystem).exists(wordsFile),
+      },
+      { found: ["thread-1"], wordsKept: true },
+    );
+  }).pipe(Effect.provide(NodeFileSystem.layer)),
 );

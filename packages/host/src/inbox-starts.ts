@@ -64,6 +64,7 @@ export interface InboxStartsDependencies {
   readonly pool: EntityPool;
   readonly send: (request: AgentInboxStartParams) => Effect.Effect<AgentInboxMessagedView>;
   readonly confirm: (txid: string | undefined) => Effect.Effect<void>;
+  readonly held: (itemId: string) => Effect.Effect<void>;
   readonly tell: (starts: AppInboxStartsTold) => void;
   readonly now: () => number;
   readonly on: () => boolean;
@@ -172,7 +173,14 @@ export function inboxStarts(dependencies: InboxStartsDependencies): InboxStarts 
       const sent = Effect.andThen(stood, dependencies.send({ ...request, id: input.clientKey }));
 
       return Effect.map(sent, (answer) => {
-        if (!("failure" in answer)) return { answer, txid: answer.txid, taken: START_LANDED };
+        if (!("failure" in answer)) {
+          return {
+            answer,
+            txid: answer.txid,
+            taken: START_LANDED,
+            carried: dependencies.held(answer.item.id),
+          };
+        }
 
         const taken = { sent: startRow(input, answer) };
 

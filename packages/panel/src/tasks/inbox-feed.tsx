@@ -45,6 +45,8 @@ import {
   type InboxAnyHolder,
   type InboxGroup,
   isUnread,
+  SETTLED_SAID,
+  type SettledSaid,
 } from "@repo/features/inbox-list-model";
 import type { UndeliveredReply } from "@repo/features/inbox-undelivered";
 import {
@@ -70,8 +72,6 @@ import {
   chatLineSettled,
   chatThreadAsk,
   chatThreadLinesWithQuiet,
-  SETTLED_SAID,
-  type SettledSaid,
 } from "@repo/features/manager-chat-ask";
 import { isChatPinned, MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import {
@@ -121,6 +121,7 @@ import {
   NEW_ITEMS_TOWARD,
   NewItemsPill,
   NewMessagesRule,
+  PlaceholderScope,
   QuietWords,
   SCROLL_ANCHOR,
   SKELETON_KIND,
@@ -196,11 +197,11 @@ import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
 import { useChatMessageActions, useMessageActions } from "./chat-message-actions.js";
 import {
   AskAnswerMessage,
-  AskEvents,
   AskResolvedMessage,
   ChatThreadMessage,
   FEED_WRITER,
   FeedMessage,
+  FeedQuietMessage,
   type FeedWriter,
   HeldItemMessage,
   type ItemWriter,
@@ -270,6 +271,8 @@ import {
 } from "./use-task-inbox.js";
 import type { TasksControl } from "./use-tasks-tab.js";
 import { type ThreadOlder, useThreadOlder } from "./use-thread-older.js";
+
+const INBOX_FEED_SURFACES = [SURFACE_KIND.THREADS, SURFACE_KIND.INBOX] as const;
 
 const FEED_WORDS = {
   ...INBOX_FEED_WORDS,
@@ -1279,9 +1282,13 @@ function TaskThreadBody({
         : (resolvedAfter.get(each.id) ?? []).map((resolve) => (
             <AskResolvedMessage key={resolve.id} item={item} resolve={resolve} images={images} />
           ))}
-      {quietAfter.has(each.id) ? (
-        <AskEvents quiet={quietAfter.get(each.id) ?? []} agentName={writer.name} />
-      ) : null}
+      {(quietAfter.get(each.id) ?? []).map((quiet) => (
+        <FeedQuietMessage
+          key={quiet.key}
+          quiet={quiet}
+          writer={{ kind: FEED_WRITER.AGENT, ...writer }}
+        />
+      ))}
     </>
   );
 
@@ -1580,9 +1587,7 @@ function managerCardLines(
     if (line.kind === CHAT_THREAD_LINE.CHAT) return true;
 
     if (line.kind === CHAT_THREAD_LINE.QUIET) {
-      return (
-        !folding || firstShown === undefined || line.quiet.every((each) => each.at >= firstShown)
-      );
+      return !folding || firstShown === undefined || line.quiet.at >= firstShown;
     }
 
     if (line.kind === CHAT_THREAD_LINE.RESOLVED) {
@@ -1840,7 +1845,23 @@ function ManagerThreadCard({
         <div ref={scope} className="contents">
           {cardLines.map((each) => {
             if (each.kind === CHAT_THREAD_LINE.QUIET) {
-              return <AskEvents key={each.key} quiet={each.quiet} agentName={managerName} />;
+              return (
+                <FeedQuietMessage
+                  key={each.key}
+                  quiet={each.quiet}
+                  writer={{
+                    kind: FEED_WRITER.AGENT,
+                    subject:
+                      manager === undefined
+                        ? undefined
+                        : listedSubject(manager, agents.models, readerId),
+                    name: managerName,
+                    face: thread.managerFace ?? undefined,
+                    models: agents.models,
+                    onOpen: openManager,
+                  }}
+                />
+              );
             }
 
             if (each.kind === CHAT_THREAD_LINE.RESOLVED) {
@@ -2689,13 +2710,15 @@ export function InboxFeed(props: InboxFeedProps): React.JSX.Element {
   useInboxFeedAsked(props.managerId === undefined && props.shown ? bringUpToDate : undefined);
 
   return (
-    <Fragment key={props.tasks.me}>
-      <Fragment key={holderId}>
-        <Fragment key={openings}>
-          <InboxOpening {...props} layings={layings} session={session} onLayAfresh={layAfresh} />
+    <PlaceholderScope surfaces={INBOX_FEED_SURFACES}>
+      <Fragment key={props.tasks.me}>
+        <Fragment key={holderId}>
+          <Fragment key={openings}>
+            <InboxOpening {...props} layings={layings} session={session} onLayAfresh={layAfresh} />
+          </Fragment>
         </Fragment>
       </Fragment>
-    </Fragment>
+    </PlaceholderScope>
   );
 }
 
