@@ -2729,6 +2729,18 @@ it.effect(
     }).pipe(Effect.provide(localPlatform)),
 );
 
+it.effect("opening a Manager's chat asks the service to greet its member", () =>
+  Effect.gen(function* () {
+    const harness = yield* subject({ agentListed: () => AGENT });
+
+    yield* harness.open;
+    yield* harness.acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID });
+    yield* settled;
+
+    assert.ok(harness.asked.includes(`greet:${AGENT_ID}`));
+  }),
+);
+
 it.effect(
   "a message on its way whose row lands in a gap of a Manager's chat is let go as the gap is read",
   () =>

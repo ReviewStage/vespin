@@ -403,6 +403,7 @@ export type AgentClient = Pick<
   | "rewind"
   | "clear"
   | "warm"
+  | "greet"
   | "runAction"
   | "stopRunAction"
   | "boot"
@@ -2505,7 +2506,8 @@ function composed(
         (picture) => ("base64" in picture ? picture : undefined),
       ),
     AGENTS_MANAGER_CHAT_FOLLOW: {
-      hold: ({ agentId }) => managerChats.hold(agentId),
+      hold: ({ agentId }) =>
+        Effect.andThen(Effect.forkScoped(asked(client.greet(agentId))), managerChats.hold(agentId)),
       retry: ({ agentId }) => managerChats.retry(agentId),
     },
     AGENTS_MANAGER_CHAT_THREAD_FOLLOW: {
