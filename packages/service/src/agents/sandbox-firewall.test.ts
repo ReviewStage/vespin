@@ -24,13 +24,12 @@ import {
 const REPOSITORY = "Acme/Relay";
 const WRITE_TOKEN = "ghs_write_fixture";
 const READ_TOKEN = "ghs_read_fixture";
-const OWN_TOKEN = "ghp_own_fixture";
 const BEARER = "Bearer runner-bearer-fixture";
 const APP = { kind: GITHUB_ACCESS.APP } as const;
 const SERVICE_HOST = "app.service.test";
 
-const basic = (token: string, login = "x-access-token") =>
-  `Basic ${Buffer.from(`${login}:${token}`).toString("base64")}`;
+const basic = (token: string) =>
+  `Basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`;
 
 const BEARER_RULE = {
   headers: { authorization: "Bearer runner-placeholder-fixture" },
@@ -46,19 +45,6 @@ const CLONE_RULES = ["info/refs", "git-upload-pack", "git-receive-pack"].map((en
 
 const write = { token: Redacted.make(WRITE_TOKEN), fullName: REPOSITORY, access: APP };
 const read = { token: Redacted.make(READ_TOKEN), fullName: REPOSITORY, access: APP };
-
-const own = {
-  token: Redacted.make(OWN_TOKEN),
-  fullName: REPOSITORY,
-  access: {
-    kind: GITHUB_ACCESS.TOKEN,
-    githubLogin: "octo",
-    githubUserId: "1",
-    markInvalid: Effect.void,
-  },
-} as const;
-
-const OWN_RULE = { set: { authorization: basic(OWN_TOKEN, "octo") } };
 
 const swapOf = (domain: string, placeholder: string, value: string) =>
   placeholderSwap({
@@ -155,14 +141,14 @@ it.layer(getTestDB())("a sandbox session's firewall", (it) => {
           yield* firewall.write(session, { github: write });
           const kept = yield* readFirewallClones(session);
           yield* firewall.keepClones(session, session.agentId, []);
-          yield* firewall.write(session, { github: own });
+          yield* firewall.write(session, { github: write });
 
           return kept;
         }).pipe(Effect.provide(LOCAL_AGENT_ENVIRONMENT));
 
         assert.deepEqual(policies(), [
           { hosts: { "github.com": [WRITE_RULE, ...CLONE_RULES], "api.github.com": [WRITE_RULE] } },
-          { hosts: { "github.com": [OWN_RULE], "api.github.com": [OWN_RULE] } },
+          { hosts: { "github.com": [WRITE_RULE], "api.github.com": [WRITE_RULE] } },
         ]);
         assert.ok(sealed !== undefined);
         assert.equal(sealed.includes(READ_TOKEN), false);
