@@ -20,6 +20,7 @@ import { POOL_INDEX, POOL_KIND, type PoolRowsKey } from "@repo/host/pool-rows";
 import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, test, vi } from "vitest";
+import { keptItemHome } from "../inbox-route.js";
 import { LiveReadSubscription } from "../live-reads.js";
 import { fakeActPort, heldUntilClosed } from "../testing/app-bridge.js";
 import { signedInAs } from "../testing/app-state.js";
@@ -29,13 +30,7 @@ import {
   withQueryClient,
   writeAppState,
 } from "../testing/copy-feedback.js";
-import { appStateIn } from "../use-app-state.js";
-import {
-  INBOX_ITEMS_REACH,
-  keptInboxItemIn,
-  useInboxItems,
-  useKeptThread,
-} from "./use-inbox-items.js";
+import { INBOX_ITEMS_REACH, useInboxItems, useKeptThread } from "./use-inbox-items.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -226,7 +221,9 @@ test.each([
   );
 });
 
-test("a thread kept on the device is found by its id among every kept key the panel holds, with its home", () => {
+test("a link to a thread kept on the device finds its home among the keys still followed, never in a released key's rows", async () => {
+  fakeActPort({ [ACT_KIND.POOL_ROWS_FOLLOW]: () => heldUntilClosed(() => undefined) });
+
   writeAppState({
     ...signedInAs(ACCOUNT),
     [LIVE_READ.INBOX_ITEMS]: { rows: { [INBOX_SCOPE_KIND.TASK]: {} }, stored: true },
@@ -238,16 +235,34 @@ test("a thread kept on the device is found by its id among every kept key the pa
     },
   });
 
-  const state = appStateIn(testQueryClientNow());
+  const client = testQueryClientNow();
+  const homes = () => [keptItemHome(client, TASK_ITEM.id), keptItemHome(client, AGENT_ITEM.id)];
+  const released = homes();
 
-  const homeOf = (itemId: string) => {
-    const kept = keptInboxItemIn(state, itemId);
+  function Drawing(): null {
+    useInboxItems(INBOX_ITEMS_REACH.WHOLE);
 
-    return kept === undefined ? undefined : { agentId: kept.item.agentId, taskId: kept.taskId };
-  };
+    return null;
+  }
+
+  root = createRoot(globalThis.document.createElement("div"));
+  await act(async () => {
+    root?.render(
+      withQueryClient(
+        createElement(Fragment, null, createElement(LiveReadSubscription), createElement(Drawing)),
+      ),
+    );
+  });
+  await settleQueries();
 
   assert.deepEqual(
-    [homeOf(TASK_ITEM.id), homeOf(AGENT_ITEM.id), homeOf("a1b2c3d4-0000-4000-8000-000000000099")],
-    [{ agentId: "agent-a", taskId: ON_TASK }, { agentId: "agent-b", taskId: null }, undefined],
+    { released, followed: homes() },
+    {
+      released: [{ agentId: "agent-a", taskId: ON_TASK }, undefined],
+      followed: [
+        { agentId: "agent-a", taskId: ON_TASK },
+        { agentId: "agent-b", taskId: null },
+      ],
+    },
   );
 });

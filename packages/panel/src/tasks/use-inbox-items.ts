@@ -7,13 +7,13 @@ import type { AppInboxItems, AppState } from "@repo/host/app-state";
 import { selectInboxReader } from "@repo/host/app-state-reads";
 import { HELD_STANDING, type HeldRead } from "@repo/host/held-read";
 import { type PlacedInboxRow, threadOfRows } from "@repo/host/inbox-rows";
-import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
+import { POOL_INDEX, POOL_KIND, type PoolRow } from "@repo/host/pool-rows";
 import { type ReadWindow, WINDOW_READ } from "@repo/host/read-window";
-import { useQuery } from "@tanstack/react-query";
+import { type QueryClient, useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { inboxItemsQuery, useHeld } from "../live-reads.js";
 import { usePoolRows } from "../pool-rows.js";
-import { appStateQuery } from "../use-app-state.js";
+import { appStateIn, appStateQuery } from "../use-app-state.js";
 
 export const INBOX_ITEMS_REACH = {
   ATTENTION: POOL_INDEX.ATTENTION,
@@ -82,20 +82,42 @@ function heldOfWindow(window: ReadWindow<PlacedInboxRow>): HeldRead<AppInboxItem
   }
 }
 
+function selectInboxStored(state: AppState): boolean {
+  return state[LIVE_READ.INBOX_ITEMS].stored === true;
+}
+
+function followedBy(client: QueryClient, index: string, value: string): boolean {
+  const queryKey = [LIVE_READ.POOL_ROWS, POOL_KIND.INBOX_THREAD, index, value];
+
+  return client.getQueryCache().find({ queryKey, exact: true })?.isActive() === true;
+}
+
+function followedRows(client: QueryClient, state: AppState): readonly (readonly PoolRow[])[] {
+  const readerId = selectInboxReader(state);
+  const held = state[LIVE_READ.POOL_ROWS][POOL_KIND.INBOX_THREAD] ?? {};
+
+  return Object.entries(held).flatMap(([index, byValue]) =>
+    Object.entries(byValue).flatMap(([value, read]) =>
+      read.rows !== undefined &&
+      ((index === POOL_INDEX.ATTENTION && value === readerId) || followedBy(client, index, value))
+        ? [read.rows]
+        : [],
+    ),
+  );
+}
+
 export interface KeptInboxItem {
   readonly item: InboxItem;
   readonly taskId: string | null;
 }
 
-export function keptInboxItemIn(
-  state: AppState | undefined,
-  itemId: string,
-): KeptInboxItem | undefined {
-  const held = Object.values(state?.[LIVE_READ.POOL_ROWS][POOL_KIND.INBOX_THREAD] ?? {});
+export function keptInboxItemIn(client: QueryClient, itemId: string): KeptInboxItem | undefined {
+  const state = appStateIn(client);
 
-  const found = held
-    .flatMap((byValue) => Object.values(byValue))
-    .map((read) => read.rows?.find((row) => row.id === itemId))
+  if (state === undefined) return undefined;
+
+  const found = followedRows(client, state)
+    .map((rows) => rows.find((row) => row.id === itemId))
     .find((row) => row !== undefined);
 
   if (found === undefined) return undefined;
@@ -103,10 +125,6 @@ export function keptInboxItemIn(
   const placed = found as PlacedInboxRow;
 
   return { item: itemOfPlaced(placed), taskId: placed.taskId };
-}
-
-function selectInboxStored(state: AppState): boolean {
-  return state[LIVE_READ.INBOX_ITEMS].stored === true;
 }
 
 export function useInboxItems(reach: InboxItemsReach, asked = true): HeldRead<AppInboxItems> {

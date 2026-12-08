@@ -3,8 +3,8 @@ import type { InboxItemHome } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { TaskSummary } from "@repo/features/task-wire";
 import type { Workspace } from "@repo/features/workspace-wire";
-import type { AppInboxItems, AppStateSnapshot } from "@repo/host/app-state";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { AppInboxItems } from "@repo/host/app-state";
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type NavigateOptions, useNavigate, useRouter } from "@tanstack/react-router";
 import { useSelector } from "@tanstack/react-store";
 import { useCallback, useMemo } from "react";
@@ -87,15 +87,14 @@ function keptHome(kept: KeptInboxItem | undefined): ItemHome | undefined {
   return kept === undefined ? undefined : { agentId: kept.item.agentId, taskId: kept.taskId };
 }
 
-export function keptItemHome(
-  document: AppStateSnapshot | undefined,
-  itemId: string,
-): ItemHome | undefined {
+export function keptItemHome(client: QueryClient, itemId: string): ItemHome | undefined {
+  const document = appStateIn(client);
+
   if (document === undefined) return undefined;
 
   return (
     homeAmong(document[LIVE_READ.INBOX_ITEMS].rows, itemId) ??
-    keptHome(keptInboxItemIn(document, itemId)) ??
+    keptHome(keptInboxItemIn(client, itemId)) ??
     homeAmong(document[LIVE_READ.INBOX_OLDER].rows, itemId)
   );
 }
@@ -111,9 +110,11 @@ function choiceAt(itemId: string, home: ItemHome): InboxChoice {
 function useFoundChoice(itemId: string | undefined, held: boolean): InboxChoice | undefined {
   const asked = itemId !== undefined && !held;
 
+  const client = useQueryClient();
+
   const select = useCallback(
-    (document: AppStateSnapshot) => (asked ? (keptItemHome(document, itemId) ?? null) : undefined),
-    [asked, itemId],
+    () => (asked ? (keptItemHome(client, itemId) ?? null) : undefined),
+    [client, asked, itemId],
   );
 
   const { data: kept } = useQuery({ ...appStateQuery, select });
@@ -192,7 +193,7 @@ export function useInboxRoute(): InboxRoute {
       const chosen = choices.state.get(itemId);
 
       if (chosen !== undefined) return chosen;
-      const kept = keptItemHome(appStateIn(queryClient), itemId);
+      const kept = keptItemHome(queryClient, itemId);
 
       if (kept !== undefined) return choiceAt(itemId, kept);
       const home = queryClient.getQueryData(inboxItemHomeQueryOptions(itemId).queryKey);
