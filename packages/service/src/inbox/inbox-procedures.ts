@@ -795,7 +795,9 @@ export const markReadAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 const seenAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (userId: string, itemId: string) {
-  const seen = yield* hostedStoreOrUnavailable(markInboxItemSeen(userId, itemId));
+  const seen = yield* hostedStoreOrUnavailable(
+    withWriteReceipt(markInboxItemSeen(userId, itemId), (marked) => marked !== false),
+  );
 
   if (seen === false) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
@@ -808,7 +810,10 @@ const unreadFromAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   messageId: string,
 ) {
   const marked = yield* hostedStoreOrUnavailable(
-    markInboxItemUnreadFrom(userId, itemId, messageId),
+    withWriteReceipt(
+      markInboxItemUnreadFrom(userId, itemId, messageId),
+      (moved) => moved !== false,
+    ),
   );
 
   if (marked === false) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);

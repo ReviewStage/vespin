@@ -24,6 +24,7 @@ import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH, IDEMPOTENCY_KEY } from "@repo/fe
 import { hostedContract } from "@repo/features/contract";
 import { INBOX_REPLY, INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import { READ_MARK } from "@repo/features/read-mark";
 import { TASK_SECTION_WRITE } from "@repo/features/task-section-wire";
 import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
 import type { WireBoundaryInput } from "@repo/wire";
@@ -303,6 +304,16 @@ const COVERED = {
         return {
           asked: { method: "DELETE", path: `${path}/read`, body: undefined },
           landed: stands((item) => item.unread === true),
+        };
+      }),
+    markItemReadMark: (userId) =>
+      Effect.gen(function* () {
+        const { id, path, stands } = yield* posted(userId);
+        yield* markInboxItemUnread(userId, id);
+
+        return {
+          asked: { method: "PUT", path: `${path}/read-mark`, body: { readMark: READ_MARK.READ } },
+          landed: stands((item) => item.unread !== true),
         };
       }),
     remindItem: (userId) => reminded(userId, "remind"),
