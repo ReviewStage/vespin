@@ -17,6 +17,12 @@ export const UP_STATUSES: ReadonlySet<SandboxStatus | undefined> = new Set([
 
 export const SANDBOX_ROUTED_PORT = 9400;
 
+export interface SandboxCapabilities {
+  readonly extendTimeout: boolean;
+  readonly snapshot: boolean;
+  readonly sizes: boolean;
+}
+
 export const COMMAND_GONE = "gone";
 
 export type CommandExit = number | null | typeof COMMAND_GONE;
@@ -124,6 +130,9 @@ export class SandboxNameTaken extends Data.TaggedError("SandboxNameTaken")<{
 }
 
 export const SANDBOX_CAPABILITY = {
+  EXTEND_TIMEOUT: "extendTimeout",
+  SIZES: "sizes",
+  REATTACH: "reattach",
   PORTS: "ports",
   INTERACTIVE: "interactive",
   SNAPSHOT: "snapshot",
@@ -165,7 +174,8 @@ export type SandboxError =
   | ImageNotReady
   | SandboxNameTaken
   | SandboxPlanLimit
-  | SandboxCredentialRefused;
+  | SandboxCredentialRefused
+  | SandboxUnsupported;
 
 const SANDBOX_ERROR_TAGS: ReadonlySet<string> = new Set([
   "SandboxUnavailable",
@@ -181,8 +191,12 @@ const SANDBOX_ERROR_TAGS: ReadonlySet<string> = new Set([
 
 export function isRefusedForGood(
   failure: unknown,
-): failure is SandboxPlanLimit | SandboxCredentialRefused {
-  return failure instanceof SandboxPlanLimit || failure instanceof SandboxCredentialRefused;
+): failure is SandboxPlanLimit | SandboxCredentialRefused | SandboxUnsupported {
+  return (
+    failure instanceof SandboxPlanLimit ||
+    failure instanceof SandboxCredentialRefused ||
+    failure instanceof SandboxUnsupported
+  );
 }
 
 export function isSandboxError(failure: { readonly _tag: string }): failure is SandboxError {

@@ -2,9 +2,16 @@ import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Duration, Effect, Predicate } from "effect";
 import { TestClock } from "effect/testing";
+import type { SandboxService } from "./sandbox.js";
 import { MEMORY_CALL } from "./testing/memory-provider.js";
 import { memorySandbox } from "./testing/memory-sandbox.js";
-import { COMMAND_GONE, SANDBOX_IDS, SANDBOX_STATUS, type SandboxError } from "./vocabulary.js";
+import {
+  COMMAND_GONE,
+  SANDBOX_CAPABILITY,
+  SANDBOX_IDS,
+  SANDBOX_STATUS,
+  type SandboxError,
+} from "./vocabulary.js";
 
 const NAME = "agent-sandbox-fixture";
 const PROVIDER_ID = "sbx_fixture0123";
@@ -68,6 +75,34 @@ it.effect.each([
     assert.equal(
       failure.message.startsWith("the sandbox provider refused this deployment's credential: "),
       answered.tag === "SandboxCredentialRefused",
+    );
+  }),
+);
+
+it.effect.each([
+  {
+    said: "deleting a snapshot",
+    call: (service: SandboxService) => service.deleteSnapshot("snap_fixture"),
+  },
+  {
+    said: "creating from a snapshot",
+    call: (service: SandboxService) =>
+      service.create({ ...CREATE_ASK, from: { snapshotId: "snap_fixture" } }),
+  },
+  { said: "taking a snapshot", call: (service: SandboxService) => service.snapshot(NAME) },
+])("$said on a provider that keeps no snapshots fails as unsupported, never as done", ({ call }) =>
+  Effect.gen(function* () {
+    const memory = memorySandbox({ keepsNoSnapshots: true });
+    memory.stand({ name: NAME });
+    const before = memory.state.made.length;
+
+    const failure = yield* Effect.flip(call(memory.service));
+
+    assert.deepEqual(
+      Predicate.isTagged(failure, "SandboxUnsupported")
+        ? { capability: failure.capability, made: memory.state.made.length - before }
+        : failure._tag,
+      { capability: SANDBOX_CAPABILITY.SNAPSHOT, made: 0 },
     );
   }),
 );
