@@ -16,6 +16,7 @@ import { WRITE_UNTAKEN } from "@repo/features/keyed-write";
 import { LIVE_POLL_URL, LIVE_READ, type SealedLiveQueryWire } from "@repo/features/live-wire";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { READ_MARK } from "@repo/features/read-mark";
+import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { revisionsOfLiveRows } from "@repo/features/task-history-live";
 import {
   PERSON_PAGE_TASKS,
@@ -33,8 +34,20 @@ import {
 } from "@repo/features/task-wire";
 import { COMMENT_SUBJECT, TASK_CALL_FAILURE, TASKS_READ } from "@repo/features/tasks-view";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
+import type { ExperimentChoices } from "@repo/settings";
 import { entityPool } from "@repo/sync";
-import { Deferred, Duration, Effect, Exit, Fiber, Layer, Scope, Stream } from "effect";
+import {
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  FileSystem,
+  Layer,
+  PlatformError,
+  Scope,
+  Stream,
+} from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
 import {
@@ -57,7 +70,12 @@ import { localCopy } from "./local-copy.js";
 import { LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { nodeSqliteDriverLayer, nodeSqlitePrimitives } from "./node/index.js";
-import { DEVICE_KEPT_KINDS, SWITCHED_STORED } from "./sync-switches.js";
+import {
+  DEVICE_KEPT_KINDS,
+  INBOX_SWITCHED,
+  SWITCHED_STORED,
+  syncSwitches,
+} from "./sync-switches.js";
 import { PLAN } from "./task-list-collections.js";
 import { memoryKept } from "./testing/memory-kept.js";
 import { polledLive } from "./testing/polled-live.js";
@@ -2050,6 +2068,107 @@ it.effect.each(
       assert.deepEqual(again.names(), ["Teammate invitations"], "nothing of it is kept");
       yield* Deferred.succeed(unanswered, undefined);
       yield* again.settled;
+      yield* again.quit;
+    }).pipe(Effect.provide(platform)),
+);
+
+const TASKS_ON = { [SYNC_FAMILY.TASKS.switch]: true };
+
+function switchedLaunch(directory: string, service: FakeService, choices: ExperimentChoices) {
+  return Effect.gen(function* () {
+    const quit = yield* Scope.make();
+    const switches = syncSwitches(INBOX_SWITCHED);
+    switches.opened(choices);
+    const tasksOn = switches.on(SYNC_FAMILY.TASKS.switch);
+    const copy = yield* Scope.provide(quit)(Effect.flatMap(sqliteBackend(directory), localCopy));
+
+    const pool = yield* Scope.provide(quit)(
+      entityPool({
+        mintKey: () => "switched-key",
+        replayRefused: Effect.void,
+        store: switches.kept(copy.store),
+      }),
+    );
+
+    yield* Scope.provide(quit)(
+      copy.open(
+        "user-dana",
+        { kept: () => [], moves: Stream.empty, restored: () => Effect.void },
+        { keeps: switches.keeps },
+      ),
+    );
+
+    const launch = yield* Scope.provide(quit)(subject(service, { pool, syncs: tasksOn }));
+    yield* launch.settled;
+
+    const drawnFirst = launch.told
+      .find((view) => view.listed === true)
+      ?.tasks.map((each) => each.name)
+      .toSorted();
+
+    yield* launch.call("TASKS_REFRESH", undefined);
+    yield* launch.listed();
+
+    return { ...launch, drawnFirst, quit: Scope.close(quit, Exit.void) };
+  });
+}
+
+const BILLING_OPEN = task(BILLING, "Billing export", "# Billing", 20);
+
+const KEPT_STORES = ["collections.sqlite", "words.sqlite"];
+
+const REMOVE_REFUSED = Layer.effect(
+  FileSystem.FileSystem,
+  Effect.map(FileSystem.FileSystem, (fileSystem) => ({
+    ...fileSystem,
+    remove: (path: string) =>
+      Effect.fail(
+        PlatformError.badArgument({ module: "FileSystem", method: "remove", description: path }),
+      ),
+  })),
+).pipe(Layer.provide(NodeFileSystem.layer));
+
+const REMOVE_REFUSED_PLATFORM = Layer.mergeAll(SYNCED_PLATFORM, REMOVE_REFUSED);
+
+function keptStoresUnder(directory: string) {
+  return Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const files = yield* fileSystem.readDirectory(directory, { recursive: true });
+
+    return files.filter((file) => KEPT_STORES.some((store) => file.endsWith(store))).length;
+  }).pipe(Effect.orDie);
+}
+
+it.effect.each([
+  ["with every family off", {}, false, SYNCED_PLATFORM],
+  ["with every family off and its store not removable", {}, true, REMOVE_REFUSED_PLATFORM],
+  [
+    "with only the messages family on",
+    { [SYNC_FAMILY.MESSAGES.switch]: true },
+    true,
+    SYNCED_PLATFORM,
+  ],
+] as const)(
+  "a task the device kept under sync-tasks and deleted while the switch was off does not draw once it is on again, %s",
+  ([, offChoices, keepsAStore, platform]) =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-switched-");
+      const service = fakeService([OPEN_TASK, BILLING_OPEN]);
+
+      yield* (yield* switchedLaunch(directory, service, TASKS_ON)).quit;
+
+      const off = yield* switchedLaunch(directory, service, offChoices);
+      service.tasks = [OPEN_TASK];
+      yield* off.listed();
+      yield* off.quit;
+      assert.equal(
+        (yield* keptStoresUnder(directory)) > 0,
+        keepsAStore,
+        "a store with nothing to keep is gone",
+      );
+
+      const again = yield* switchedLaunch(directory, service, TASKS_ON);
+      assert.deepEqual(again.drawnFirst, undefined, "nothing kept from before the switch draws");
       yield* again.quit;
     }).pipe(Effect.provide(platform)),
 );

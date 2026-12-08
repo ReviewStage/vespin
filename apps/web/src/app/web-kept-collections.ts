@@ -7,6 +7,7 @@ import {
   keepsNoKind,
   keptCollectionsAt,
   type LocalDatabaseFailed,
+  unkeptCollectionsDropped,
   warmStringCollation,
 } from "@repo/host/local-database";
 import { Duration, Effect, Option, type Scope } from "effect";
@@ -120,8 +121,37 @@ export const webKeptCollections = (
   accountId: string,
 ): Effect.Effect<KeptCollections | undefined, LocalDatabaseFailed, Scope.Scope> =>
   Effect.gen(function* () {
-    if (disk === undefined || keepsNoKind(kept, keeps)) return undefined;
+    if (disk === undefined) return undefined;
     const path = databasePath(accountId);
+
+    if (keepsNoKind(kept, keeps)) {
+      const forgotten = yield* Effect.promise(() =>
+        forgetAccountFolders(
+          disk,
+          (other) => other === accountId,
+          (_, remove) => remove(),
+        ).then(
+          () => true,
+          () => false,
+        ),
+      ).pipe(Effect.timeoutOption(OPEN_TIMEOUT));
+
+      if (Option.getOrElse(forgotten, () => false)) return undefined;
+      const opening = yield* openedWithin(() => disk.open(path));
+
+      if (Option.isNone(opening)) {
+        yield* Effect.logWarning("the kept collections of switched-off families were not cleared");
+
+        return undefined;
+      }
+
+      yield* unkeptCollectionsDropped(opening.value, accountId).pipe(
+        Effect.ensuring(Effect.promise(() => opening.value.close())),
+      );
+
+      return undefined;
+    }
+
     const openWords = disk.words;
 
     const [opening, words] = yield* Effect.all(
@@ -153,6 +183,7 @@ export const webKeptCollections = (
       { open: () => Promise.resolve(database), kept, heldRows: WEB_HELD_ROWS },
       path,
       accountId,
+      keeps,
       {
         place: databasePath(accountId, WORDS_FILE),
         open: Option.isSome(words) ? () => Promise.resolve(words.value) : undefined,
