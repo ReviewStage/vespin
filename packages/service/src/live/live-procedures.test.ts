@@ -107,8 +107,8 @@ import {
 import { AGENT_BROWSER_TAB_OPENER } from "@repo/features/agent-browser-tab-wire";
 import { AGENT_FOLLOWERS_READ } from "@repo/features/agent-followers-live";
 import { AGENT_ORIGIN_READ, agentOriginOfLive } from "@repo/features/agent-origin-live";
-import { AGENT_TRANSCRIPT_READ } from "@repo/features/agent-transcript-live";
-import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
+import { AGENT_TRANSCRIPT_READ, TRANSCRIPT_HEAD } from "@repo/features/agent-transcript-live";
+import { AGENT_KIND, AGENT_MACHINE, AGENT_PAYER, AGENT_STATUS } from "@repo/features/agent-wire";
 import { AUTOMATION_FIRING } from "@repo/features/automation-wire";
 import { BROWSER_CURSOR_KIND } from "@repo/features/browser-agent-actions";
 import { AGENT_BROWSER_TABS_READ, TASK_BROWSER_TABS_READ } from "@repo/features/browser-tabs-live";
@@ -235,6 +235,7 @@ import {
   beginIntegrationSignIn,
   completeIntegrationSignIn,
 } from "../integrations/integration-store.js";
+import { modelCatalogOf } from "../providers/model-catalog.js";
 import { SlackBot, slackBotOver } from "../slack/slack-bot.js";
 import type { SyncMoved } from "../sync/live-query.js";
 import { Sync, type SyncService } from "../sync/watch.js";
@@ -1042,6 +1043,7 @@ const askTranscript = (options: {
   readonly bearer: string;
   readonly agentId: string;
   readonly call?: string;
+  readonly head?: string;
   readonly path?: string;
   readonly forUser?: string;
   readonly poll?: boolean;
@@ -1054,6 +1056,7 @@ const askTranscript = (options: {
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
+      modelCatalogOf([]),
     );
 
     const procedures = liveProcedures({
@@ -1069,6 +1072,8 @@ const askTranscript = (options: {
     url.searchParams.set("id", options.agentId);
 
     if (options.call !== undefined) url.searchParams.set("call", options.call);
+
+    if (options.head !== undefined) url.searchParams.set(TRANSCRIPT_HEAD.QUERY, options.head);
 
     if (options.poll === true) url.searchParams.set(LIVE_POLL.QUERY, LIVE_POLL.ON);
 
@@ -1165,6 +1170,48 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
   );
 
   it.effect(
+    "an agent's own transcript is answered with the agent's head beside its rows where the reader asks for it, and a worker's with none",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openUser;
+        const task = yield* startTask(owner, { name: "Teammate invitations" });
+
+        const started = yield* createAgent(owner, {
+          taskId: task.id,
+          idempotencyKey: randomUUID(),
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          repository: "acme/relay",
+          descriptionSnapshot: "# Teammate invitations\n",
+          prompt: null,
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          payer: AGENT_PAYER.API_KEY,
+        });
+
+        const { agent } = Option.getOrThrow(started);
+        yield* renameAgent(owner, agent.id, "Invite flow");
+
+        const headOf = (asked: ReturnType<typeof askTranscript>) =>
+          Effect.map(
+            asked,
+            ({ body }) => Schema.decodeUnknownSync(AGENT_TRANSCRIPT_READ.answer)(body).head,
+          );
+
+        const asked = { bearer: owner, agentId: agent.id, head: TRANSCRIPT_HEAD.ASKED };
+        const own = yield* headOf(askTranscript(asked));
+        const worker = askTranscript({ ...asked, call: "call-7" });
+        const unasked = askTranscript({ bearer: owner, agentId: agent.id });
+
+        assert.equal(own?.title, "Invite flow");
+        assert.equal(own?.payer, AGENT_PAYER.API_KEY);
+        assert.equal(own?.status, AGENT_STATUS.STARTING);
+        assert.ok((own?.wakeIn ?? 0) > 0);
+        assert.equal(yield* headOf(worker), undefined);
+        assert.equal(yield* headOf(unasked), undefined);
+      }),
+  );
+
+  it.effect(
     "an agent's first launch is delivered on its transcript to a member of its workspace, and to no account outside it",
     () =>
       Effect.gen(function* () {
@@ -1195,6 +1242,7 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
               userId: reader,
               id: agent.id,
               call: "",
+              head: "",
               ownerId: owner,
               conversationId: agent.conversationId,
               parentConversationId: agent.conversationId,
