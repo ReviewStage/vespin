@@ -1938,6 +1938,25 @@ const HOSTS: readonly HostLine[] = [
   },
 ];
 
+const RUNNING_ON_HOST: ReadonlyMap<string, NonNullable<WorkspaceMachine["running"]>> = new Map([
+  [
+    HOSTS[0]?.id ?? "",
+    [
+      { id: AGENT.INVITES, name: "Build teammate invitations", taskId: TASK.INVITES },
+      { id: AGENT.DIGEST, name: "Send the weekly digest", taskId: TASK.DIGEST },
+    ],
+  ],
+]);
+
+const GRACE_MACHINE: WorkspaceMachine = {
+  id: "5c2e8a71-4b9d-4f36-a0e2-7d1b3c5e9f48",
+  name: "Grace's Mac Studio",
+  platform: DEVICE_PLATFORM.DARWIN,
+  userId: GRACE.userId,
+  online: true,
+  running: [{ id: AGENT.ROUNDING, name: "Fix ledger rounding", taskId: TASK.ROUNDING }],
+};
+
 const ADA_MACHINES: readonly WorkspaceMachine[] = HOSTS.flatMap((host) =>
   host.platform === undefined
     ? []
@@ -1948,6 +1967,7 @@ const ADA_MACHINES: readonly WorkspaceMachine[] = HOSTS.flatMap((host) =>
           platform: host.platform,
           userId: ADA.userId,
           online: host.away !== true,
+          running: RUNNING_ON_HOST.get(host.id) ?? [],
         },
       ],
 );
@@ -5508,7 +5528,9 @@ const ANSWERS: StagedAnswers = {
       : asked.repository === INVITES_TREE.repository)
       ? { folder: INVITES_TREE }
       : { failure: TASK_CALL_FAILURE.UNANSWERED },
-  [ACT_KIND.WORKSPACE_MACHINES_READ]: () => ({ machines: ADA_MACHINES }),
+  [ACT_KIND.WORKSPACE_MACHINES_READ]: ({ workspaceId }) => ({
+    machines: workspaceId === FIXTURE_IDS.WORKSPACE ? [...ADA_MACHINES, GRACE_MACHINE] : [],
+  }),
   [ACT_KIND.HOSTS_ALLOWED_APPS]: () => ({ machines: [] }),
   [ACT_KIND.HOSTS_APP_ICON]: () => ({}),
   [ACT_KIND.AGENTS_BOOT]: ({ agentId }) => {

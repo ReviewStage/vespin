@@ -30,8 +30,9 @@ import { useThisMac } from "../machine-name.js";
 import { useWorkspaceDirectory } from "../member-directory.js";
 import { useOpenSettings } from "../open-settings.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
+import { DeviceGlyph } from "../tasks/runs-on.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
-import { MachineGlyph, useWorkspaceMachines } from "../tasks/workspace-machines.js";
+import { useWorkspaceMachines } from "../tasks/workspace-machines.js";
 import { PersonSectionFrame } from "./person-frame.js";
 import { PhoneHead } from "./phone-head.js";
 
@@ -49,6 +50,8 @@ const MACHINES_PAGE_WORDS = {
 } as const;
 
 const SKELETON_CARDS = 3;
+
+const NOTHING = (): void => undefined;
 
 interface MachineGroup {
   readonly userId: string;
@@ -119,13 +122,13 @@ function RunningAgents({
           onPress={() => {
             const { taskId } = agent;
 
-            tasks.placeLeave.arrive(
-              () =>
-                taskId === null
-                  ? tasks.agentView.onOpen(agent.id)
-                  : tasks.onShowAgent(taskId, agent.id),
-              () => undefined,
-            );
+            if (taskId === null) {
+              tasks.placeLeave.arrive(() => tasks.agentView.onOpen(agent.id), NOTHING);
+
+              return;
+            }
+
+            tasks.onShowAgent(taskId, agent.id);
           }}
         />
       ))}
@@ -146,7 +149,7 @@ function MachineEntry({
 
   return (
     <MachineCard
-      mark={<MachineGlyph machine={machine} />}
+      mark={<DeviceGlyph device={machine} />}
       name={machine.name}
       state={
         machine.online
@@ -215,7 +218,7 @@ export function MachinesPage({
       skeleton={<MachineCardGridSkeleton count={SKELETON_CARDS} />}
       error={
         <ErrorState
-          failure={unreadShown(FAILURE_SURFACE.MACHINES_READ)}
+          failure={unreadShown(FAILURE_SURFACE.WORKSPACE_MACHINES_READ)}
           onRetry={read.retry}
           placement={ERROR_STATE_PLACEMENT.CENTERED}
         >
