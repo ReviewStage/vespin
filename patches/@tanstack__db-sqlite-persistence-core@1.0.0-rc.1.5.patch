@@ -15,10 +15,50 @@ index 0609cf1484880f1dfb24d2904197904862b1220d..391f11dc3b283faa0f527b4f09806225
  				name: index.name ?? null,
  				resolver: toStableSerializable(index.resolver),
 diff --git a/dist/cjs/sqlite-core-adapter.cjs b/dist/cjs/sqlite-core-adapter.cjs
-index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..b817dcdfee76fc0054a99cdde3589d9656eae330 100644
+index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..465261543f68e8b51f74fca03714038ca70a32fa 100644
 --- a/dist/cjs/sqlite-core-adapter.cjs
 +++ b/dist/cjs/sqlite-core-adapter.cjs
-@@ -1218,7 +1218,15 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -686,7 +686,7 @@ function compileNativeRefGuard(ref) {
+ 	const kinds = createJsonPathVariants(_tanstack_db.IR.getPropRefPropertyPath(ref).map(String)).map((path) => `json_extract(value, ${toSqliteLiteral(`${path}.${require_sqlite_value.PERSISTED_TYPE_TAG}`)})`);
+ 	return `${kinds.length === 1 ? kinds[0] : `COALESCE(${kinds.join(`, `)})`} IN ('Temporal.Instant', 'Temporal.PlainDate')`;
+ }
+-function compileSafeSqlPrefilter(expression, compiled) {
++function compileSafeSqlPrefilter(expression, compiled, plainNulls = () => false) {
+ 	const direct = () => {
+ 		const candidate = compiled ?? compileSqlExpression(expression);
+ 		return candidate.supported ? candidate : void 0;
+@@ -695,7 +695,7 @@ function compileSafeSqlPrefilter(expression, compiled) {
+ 	if (expression.type === `ref`) return void 0;
+ 	if (expression.name === `and` || expression.name === `or`) {
+ 		if (expression.args.length === 0) return direct();
+-		const candidates = expression.args.map((argument) => compileSafeSqlPrefilter(argument));
++		const candidates = expression.args.map((argument) => compileSafeSqlPrefilter(argument, void 0, plainNulls));
+ 		if (expression.name === `or` && candidates.some((candidate) => !candidate)) return void 0;
+ 		const selected = candidates.filter((candidate) => candidate !== void 0);
+ 		if (selected.length === 0) return void 0;
+@@ -716,7 +716,7 @@ function compileSafeSqlPrefilter(expression, compiled) {
+ 	if (expression.args.length === 2) {
+ 		const nativeRef = nativeComparisonRef(expression);
+ 		if (nativeRef) {
+-			if (expression.name === `eq` || expression.name === `in`) return compiled;
++			if (expression.name === `eq` || expression.name === `in` || plainNulls(nativeRef)) return compiled;
+ 			const fieldSql = compileSqlExpression(nativeRef, `index-expression`).sql;
+ 			return {
+ 				...compiled,
+@@ -739,10 +739,11 @@ function compileSafeSqlPrefilter(expression, compiled) {
+ 				const fieldSql = compileSqlExpression(field, `index-expression`).sql;
+ 				const literalSql = compileSqlExpression(literal, typeof literal.value === `bigint` ? `index-expression` : `predicate`);
+ 				const greaterSide = field === left && [`gt`, `gte`].includes(expression.name) || field === right && [`lt`, `lte`].includes(expression.name);
++				const nullCandidates = plainNulls(field) ? `` : ` OR ${fieldSql} IS NULL`;
+ 				const roundedNumberCandidates = typeof literal.value === `bigint` && !Number.isSafeInteger(Number(literal.value)) ? literal.value > 0n ? ` OR ${fieldSql} >= ${Number.MAX_SAFE_INTEGER}` : ` OR ${fieldSql} <= -${Number.MAX_SAFE_INTEGER}` : ``;
+ 				return {
+ 					supported: true,
+-					sql: greaterSide ? `(${fieldSql} >= ${literalSql.sql} OR ${fieldSql} IS NULL${roundedNumberCandidates})` : `(${fieldSql} <= ${literalSql.sql} OR ${fieldSql} IS NULL OR ${fieldSql} >= ''${roundedNumberCandidates})`,
++					sql: greaterSide ? `(${fieldSql} >= ${literalSql.sql}${nullCandidates}${roundedNumberCandidates})` : `(${fieldSql} <= ${literalSql.sql}${nullCandidates} OR ${fieldSql} >= ''${roundedNumberCandidates})`,
+ 					params: literalSql.params
+ 				};
+ 			}
+@@ -1218,7 +1219,15 @@ var SQLiteCorePersistenceAdapter = class {
  		if (!require_committed_tx_anchor.isValidCommittedTxAnchor(anchor)) throw new Error(`Cannot reconcile a committed transaction without a valid durable anchor`);
  		return this.applyCommittedTxInternal(target, tx, anchor);
  	}
@@ -35,7 +75,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..b817dcdfee76fc0054a99cdde3589d96
  		const access = require_persisted.resolvePersistedStorageTarget(target, tx.cacheGenerationClaimId);
  		const collectionId = access.collectionId;
  		tx = {
-@@ -1542,12 +1550,13 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1542,12 +1551,13 @@ var SQLiteCorePersistenceAdapter = class {
  		await this.runInTransaction(async (transactionDriver) => {
  			await this.assertCacheGenerationReadClaim(transactionDriver, collectionId, ctx?.cacheGenerationClaimId);
  			await this.assertCurrentSchemaVersion(collectionId, transactionDriver, `create a persisted index`);
@@ -52,7 +92,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..b817dcdfee76fc0054a99cdde3589d96
             collection_id,
             signature,
             index_name,
-@@ -1771,7 +1780,156 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1771,14 +1781,181 @@ var SQLiteCorePersistenceAdapter = class {
  			};
  		});
  	}
@@ -94,6 +134,23 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..b817dcdfee76fc0054a99cdde3589d96
 +		const [container] = found.bracketed ? await driver.query(`SELECT 1 AS container FROM ${table} WHERE ((${field.sql} >= '[' AND ${field.sql} < char(92)) OR (${field.sql} >= '{' AND ${field.sql} < '|')) AND json_type(value, ?) IN ('object', 'array') LIMIT 1`, [field.jsonPath]) : [];
 +		const [tagged] = found.nulls ? await driver.query(`SELECT 1 AS tagged FROM ${table} WHERE ${field.sql} IS NULL AND json_type(value, ?) NOT IN ('null') LIMIT 1`, [field.jsonPath]) : [];
 +		return container || tagged ? { ...found, others: 1 } : found;
++	}
++	rangeFieldsOf(where) {
++		if (where?.type !== `func`) return [];
++		if (where.name === `and` || where.name === `or`) return where.args.flatMap((arg) => this.rangeFieldsOf(arg));
++		if (![`gt`, `gte`, `lt`, `lte`].includes(where.name)) return [];
++		return where.args.flatMap((arg) => {
++			const field = this.pushableFieldOf(arg);
++			return field ? [field] : [];
++		});
++	}
++	async plainNullFieldsOf(table, where, driver) {
++		const plain = new Set();
++		for (const field of this.rangeFieldsOf(where)) {
++			const found = await this.valueKindsOf(table, field, driver);
++			if (!found.others && !(found.numbers && found.texts)) plain.add(field.jsonPath);
++		}
++		return plain;
 +	}
 +	async ordersLikeMemory(table, field, compareOptions, driver) {
 +		const found = await this.valueKindsOf(table, field, driver);
@@ -209,7 +266,16 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..b817dcdfee76fc0054a99cdde3589d96
  		const collectionTableSql = quoteIdentifier(tableMapping.tableName);
  		const whereCompiled = options.where ? compileSqlExpression(options.where) : {
  			supported: false,
-@@ -1829,13 +1987,7 @@ var SQLiteCorePersistenceAdapter = class {
+ 			sql: ``,
+ 			params: []
+ 		};
+-		const safePrefilter = options.where ? compileSafeSqlPrefilter(options.where, whereCompiled) : void 0;
++		const plainNulls = options.where ? await this.plainNullFieldsOf(collectionTableSql, options.where, driver) : new Set();
++		const safePrefilter = options.where ? compileSafeSqlPrefilter(options.where, whereCompiled, (ref) => plainNulls.has(this.pushableFieldOf(ref)?.jsonPath)) : void 0;
+ 		const orderByCompiled = compileOrderByClauses(options.orderBy);
+ 		const queryParams = [];
+ 		let sql = `SELECT key, value, metadata, row_version FROM ${collectionTableSql}`;
+@@ -1829,13 +2006,7 @@ var SQLiteCorePersistenceAdapter = class {
  		if (limit === void 0) return rows.slice(start);
  		return rows.slice(start, start + limit);
  	}
@@ -224,7 +290,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..b817dcdfee76fc0054a99cdde3589d96
  	async pruneAppliedTxRows(collectionId, driver = this.driver) {
  		if (this.appliedTxPruneMaxAgeSeconds !== void 0 && this.appliedTxPruneMaxAgeSeconds > 0) await driver.run(`DELETE FROM applied_tx
           WHERE collection_id = ?
-@@ -1889,7 +2041,15 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1889,7 +2060,15 @@ var SQLiteCorePersistenceAdapter = class {
         WHERE collection_id = ?
         LIMIT 1`, [collectionId]))[0];
  	}
@@ -241,7 +307,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..b817dcdfee76fc0054a99cdde3589d96
  		const managedAtAdmission = cacheGenerationClaimId !== void 0 || hasCacheGenerationIdPrefix(collectionId) && (await this.driver.query(`SELECT physical_id FROM cache_generation WHERE physical_id = ?`, [collectionId]))[0] !== void 0;
  		let registration = await this.loadCollectionRegistration(collectionId);
  		if (!registration) {
-@@ -2024,7 +2184,15 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -2024,7 +2203,15 @@ var SQLiteCorePersistenceAdapter = class {
           WHERE collection_id = ${collectionIdLiteral};
         END`);
  	}
@@ -275,10 +341,50 @@ index fa04f8e7230198d74bc6bdf2754fea7b3a0945dd..aeeb2880cfc85d9324f90e2f1be9d04e
  				name: index.name ?? null,
  				resolver: toStableSerializable(index.resolver),
 diff --git a/dist/esm/sqlite-core-adapter.js b/dist/esm/sqlite-core-adapter.js
-index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..ddb82478991df14ba49afcf758f8042df7deb11f 100644
+index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..ee6a9b960de9375e45b4da94097cf383c2818c77 100644
 --- a/dist/esm/sqlite-core-adapter.js
 +++ b/dist/esm/sqlite-core-adapter.js
-@@ -1218,7 +1218,15 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -686,7 +686,7 @@ function compileNativeRefGuard(ref) {
+ 	const kinds = createJsonPathVariants(IR.getPropRefPropertyPath(ref).map(String)).map((path) => `json_extract(value, ${toSqliteLiteral(`${path}.${PERSISTED_TYPE_TAG}`)})`);
+ 	return `${kinds.length === 1 ? kinds[0] : `COALESCE(${kinds.join(`, `)})`} IN ('Temporal.Instant', 'Temporal.PlainDate')`;
+ }
+-function compileSafeSqlPrefilter(expression, compiled) {
++function compileSafeSqlPrefilter(expression, compiled, plainNulls = () => false) {
+ 	const direct = () => {
+ 		const candidate = compiled ?? compileSqlExpression(expression);
+ 		return candidate.supported ? candidate : void 0;
+@@ -695,7 +695,7 @@ function compileSafeSqlPrefilter(expression, compiled) {
+ 	if (expression.type === `ref`) return void 0;
+ 	if (expression.name === `and` || expression.name === `or`) {
+ 		if (expression.args.length === 0) return direct();
+-		const candidates = expression.args.map((argument) => compileSafeSqlPrefilter(argument));
++		const candidates = expression.args.map((argument) => compileSafeSqlPrefilter(argument, void 0, plainNulls));
+ 		if (expression.name === `or` && candidates.some((candidate) => !candidate)) return void 0;
+ 		const selected = candidates.filter((candidate) => candidate !== void 0);
+ 		if (selected.length === 0) return void 0;
+@@ -716,7 +716,7 @@ function compileSafeSqlPrefilter(expression, compiled) {
+ 	if (expression.args.length === 2) {
+ 		const nativeRef = nativeComparisonRef(expression);
+ 		if (nativeRef) {
+-			if (expression.name === `eq` || expression.name === `in`) return compiled;
++			if (expression.name === `eq` || expression.name === `in` || plainNulls(nativeRef)) return compiled;
+ 			const fieldSql = compileSqlExpression(nativeRef, `index-expression`).sql;
+ 			return {
+ 				...compiled,
+@@ -739,10 +739,11 @@ function compileSafeSqlPrefilter(expression, compiled) {
+ 				const fieldSql = compileSqlExpression(field, `index-expression`).sql;
+ 				const literalSql = compileSqlExpression(literal, typeof literal.value === `bigint` ? `index-expression` : `predicate`);
+ 				const greaterSide = field === left && [`gt`, `gte`].includes(expression.name) || field === right && [`lt`, `lte`].includes(expression.name);
++				const nullCandidates = plainNulls(field) ? `` : ` OR ${fieldSql} IS NULL`;
+ 				const roundedNumberCandidates = typeof literal.value === `bigint` && !Number.isSafeInteger(Number(literal.value)) ? literal.value > 0n ? ` OR ${fieldSql} >= ${Number.MAX_SAFE_INTEGER}` : ` OR ${fieldSql} <= -${Number.MAX_SAFE_INTEGER}` : ``;
+ 				return {
+ 					supported: true,
+-					sql: greaterSide ? `(${fieldSql} >= ${literalSql.sql} OR ${fieldSql} IS NULL${roundedNumberCandidates})` : `(${fieldSql} <= ${literalSql.sql} OR ${fieldSql} IS NULL OR ${fieldSql} >= ''${roundedNumberCandidates})`,
++					sql: greaterSide ? `(${fieldSql} >= ${literalSql.sql}${nullCandidates}${roundedNumberCandidates})` : `(${fieldSql} <= ${literalSql.sql}${nullCandidates} OR ${fieldSql} >= ''${roundedNumberCandidates})`,
+ 					params: literalSql.params
+ 				};
+ 			}
+@@ -1218,7 +1219,15 @@ var SQLiteCorePersistenceAdapter = class {
  		if (!isValidCommittedTxAnchor(anchor)) throw new Error(`Cannot reconcile a committed transaction without a valid durable anchor`);
  		return this.applyCommittedTxInternal(target, tx, anchor);
  	}
@@ -295,7 +401,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..ddb82478991df14ba49afcf758f8042d
  		const access = resolvePersistedStorageTarget(target, tx.cacheGenerationClaimId);
  		const collectionId = access.collectionId;
  		tx = {
-@@ -1542,12 +1550,13 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1542,12 +1551,13 @@ var SQLiteCorePersistenceAdapter = class {
  		await this.runInTransaction(async (transactionDriver) => {
  			await this.assertCacheGenerationReadClaim(transactionDriver, collectionId, ctx?.cacheGenerationClaimId);
  			await this.assertCurrentSchemaVersion(collectionId, transactionDriver, `create a persisted index`);
@@ -312,7 +418,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..ddb82478991df14ba49afcf758f8042d
             collection_id,
             signature,
             index_name,
-@@ -1771,7 +1780,156 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1771,14 +1781,181 @@ var SQLiteCorePersistenceAdapter = class {
  			};
  		});
  	}
@@ -354,6 +460,23 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..ddb82478991df14ba49afcf758f8042d
 +		const [container] = found.bracketed ? await driver.query(`SELECT 1 AS container FROM ${table} WHERE ((${field.sql} >= '[' AND ${field.sql} < char(92)) OR (${field.sql} >= '{' AND ${field.sql} < '|')) AND json_type(value, ?) IN ('object', 'array') LIMIT 1`, [field.jsonPath]) : [];
 +		const [tagged] = found.nulls ? await driver.query(`SELECT 1 AS tagged FROM ${table} WHERE ${field.sql} IS NULL AND json_type(value, ?) NOT IN ('null') LIMIT 1`, [field.jsonPath]) : [];
 +		return container || tagged ? { ...found, others: 1 } : found;
++	}
++	rangeFieldsOf(where) {
++		if (where?.type !== `func`) return [];
++		if (where.name === `and` || where.name === `or`) return where.args.flatMap((arg) => this.rangeFieldsOf(arg));
++		if (![`gt`, `gte`, `lt`, `lte`].includes(where.name)) return [];
++		return where.args.flatMap((arg) => {
++			const field = this.pushableFieldOf(arg);
++			return field ? [field] : [];
++		});
++	}
++	async plainNullFieldsOf(table, where, driver) {
++		const plain = new Set();
++		for (const field of this.rangeFieldsOf(where)) {
++			const found = await this.valueKindsOf(table, field, driver);
++			if (!found.others && !(found.numbers && found.texts)) plain.add(field.jsonPath);
++		}
++		return plain;
 +	}
 +	async ordersLikeMemory(table, field, compareOptions, driver) {
 +		const found = await this.valueKindsOf(table, field, driver);
@@ -469,7 +592,16 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..ddb82478991df14ba49afcf758f8042d
  		const collectionTableSql = quoteIdentifier(tableMapping.tableName);
  		const whereCompiled = options.where ? compileSqlExpression(options.where) : {
  			supported: false,
-@@ -1829,13 +1987,7 @@ var SQLiteCorePersistenceAdapter = class {
+ 			sql: ``,
+ 			params: []
+ 		};
+-		const safePrefilter = options.where ? compileSafeSqlPrefilter(options.where, whereCompiled) : void 0;
++		const plainNulls = options.where ? await this.plainNullFieldsOf(collectionTableSql, options.where, driver) : new Set();
++		const safePrefilter = options.where ? compileSafeSqlPrefilter(options.where, whereCompiled, (ref) => plainNulls.has(this.pushableFieldOf(ref)?.jsonPath)) : void 0;
+ 		const orderByCompiled = compileOrderByClauses(options.orderBy);
+ 		const queryParams = [];
+ 		let sql = `SELECT key, value, metadata, row_version FROM ${collectionTableSql}`;
+@@ -1829,13 +2006,7 @@ var SQLiteCorePersistenceAdapter = class {
  		if (limit === void 0) return rows.slice(start);
  		return rows.slice(start, start + limit);
  	}
@@ -484,7 +616,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..ddb82478991df14ba49afcf758f8042d
  	async pruneAppliedTxRows(collectionId, driver = this.driver) {
  		if (this.appliedTxPruneMaxAgeSeconds !== void 0 && this.appliedTxPruneMaxAgeSeconds > 0) await driver.run(`DELETE FROM applied_tx
           WHERE collection_id = ?
-@@ -1889,7 +2041,15 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1889,7 +2060,15 @@ var SQLiteCorePersistenceAdapter = class {
         WHERE collection_id = ?
         LIMIT 1`, [collectionId]))[0];
  	}
@@ -501,7 +633,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..ddb82478991df14ba49afcf758f8042d
  		const managedAtAdmission = cacheGenerationClaimId !== void 0 || hasCacheGenerationIdPrefix(collectionId) && (await this.driver.query(`SELECT physical_id FROM cache_generation WHERE physical_id = ?`, [collectionId]))[0] !== void 0;
  		let registration = await this.loadCollectionRegistration(collectionId);
  		if (!registration) {
-@@ -2024,7 +2184,15 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -2024,7 +2203,15 @@ var SQLiteCorePersistenceAdapter = class {
           WHERE collection_id = ${collectionIdLiteral};
         END`);
  	}
