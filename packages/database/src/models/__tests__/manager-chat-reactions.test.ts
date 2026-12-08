@@ -18,11 +18,13 @@ import {
   openWorkspace,
 } from "../../testing/index.js";
 import { MANAGER_CHAT_OUTCOME, writeManagerChatMessage } from "../manager-chat-messages.js";
+import { pinMessage, readManagerChatPins } from "../manager-chat-pins.js";
 import {
   MANAGER_CHAT_REACTION_OUTCOME,
   type MessageReactionWrite,
   reactManagerChat,
   reactMessage,
+  readManagerChatReactions,
   readMessageReactions,
 } from "../manager-chat-reactions.js";
 
@@ -44,7 +46,12 @@ const messageOf = (itemId: string) =>
     return row?.id ?? assert.fail("the item has no message");
   });
 
-const thumbsUp = (messageId: string, rest: Partial<MessageReactionWrite> = {}) => ({
+const thumbsUp = (
+  agentId: string,
+  messageId: string,
+  rest: Partial<MessageReactionWrite> = {},
+) => ({
+  agentId,
   messageId,
   by: MANAGER_CHAT_AUTHOR.PERSON,
   kind: "thumbs-up",
@@ -77,67 +84,90 @@ it.layer(getTestDB())("reactions on a message by its own id", (it) => {
           yield* openInboxItem(owner, workspaceId, null, agentId, true),
         );
 
-        const given = yield* reactMessage(owner, thumbsUp(messageId));
-        yield* reactMessage(teammate, thumbsUp(messageId));
-        const refused = yield* reactMessage(outsider, thumbsUp(messageId));
+        const manager = yield* openManagerAgent(owner, workspaceId);
+        const given = yield* reactMessage(owner, thumbsUp(agentId, messageId));
+        yield* reactMessage(teammate, thumbsUp(agentId, messageId));
+        const refused = yield* reactMessage(outsider, thumbsUp(agentId, messageId));
+        const misrouted = yield* reactMessage(owner, thumbsUp(manager.id, messageId));
 
         assert.deepEqual(given, { status: MANAGER_CHAT_REACTION_OUTCOME.DONE, changed: true });
         assert.deepEqual(refused, { status: MANAGER_CHAT_REACTION_OUTCOME.NO_MESSAGE });
+        assert.deepEqual(misrouted, { status: MANAGER_CHAT_REACTION_OUTCOME.NO_MESSAGE });
         assert.deepEqual(yield* reactorsOf(teammate, messageId), ["Ada", "Grace"]);
         assert.deepEqual(yield* reactorsOf(outsider, messageId), []);
       }),
   );
 
-  it.effect("read and take back a reaction given in a Manager's chat to the same message", () =>
-    Effect.gen(function* () {
-      const db = yield* Database;
-      const owner = yield* openAccount;
-      yield* named(owner, "Ada");
-      const workspaceId = yield* openWorkspace(owner);
-      const manager = yield* openManagerAgent(owner, workspaceId);
-      const itemId = yield* openInboxItem(owner, workspaceId, null, manager.id, true);
+  it.effect(
+    "given by an Inbox reply's id are kept in the Manager's chat it joins, and taken back there",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const owner = yield* openAccount;
+        yield* named(owner, "Ada");
+        const workspaceId = yield* openWorkspace(owner);
+        const manager = yield* openManagerAgent(owner, workspaceId);
+        const itemId = yield* openInboxItem(owner, workspaceId, null, manager.id, true);
 
-      const [reply] = yield* db
-        .insert(inboxMessage)
-        .values({
-          itemId,
-          author: INBOX_MESSAGE_AUTHOR.MEMBER,
-          userId: owner,
-          text: "Ship it",
+        const [reply] = yield* db
+          .insert(inboxMessage)
+          .values({
+            itemId,
+            author: INBOX_MESSAGE_AUTHOR.MEMBER,
+            userId: owner,
+            text: "Ship it",
+            clientKey: randomUUID(),
+            createdAt: SAID_AT,
+          })
+          .returning({ id: inboxMessage.id });
+
+        const messageId = reply?.id ?? assert.fail("the reply was not written");
+        yield* reactMessage(owner, thumbsUp(manager.id, messageId));
+        yield* pinMessage(owner, {
+          agentId: manager.id,
+          messageId,
+          by: MANAGER_CHAT_AUTHOR.PERSON,
+          pinned: true,
+          now: REACTED_AT,
+        });
+
+        const written = yield* writeManagerChatMessage(owner, {
+          agentId: manager.id,
+          id: "c3c3c3c3",
           clientKey: randomUUID(),
-          createdAt: SAID_AT,
-        })
-        .returning({ id: inboxMessage.id });
+          authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+          authorUserId: owner,
+          authorName: "Ada",
+          text: "Ship it",
+          attachments: [],
+          inReplyTo: null,
+          inboxMessageId: messageId,
+          broadcast: false,
+          turnId: null,
+          lineId: null,
+          now: SAID_AT,
+        });
 
-      const messageId = reply?.id ?? assert.fail("the reply was not written");
+        assert.equal(written.status, MANAGER_CHAT_OUTCOME.DONE);
 
-      const written = yield* writeManagerChatMessage(owner, {
-        agentId: manager.id,
-        id: "c3c3c3c3",
-        clientKey: randomUUID(),
-        authorKind: MANAGER_CHAT_AUTHOR.PERSON,
-        authorUserId: owner,
-        authorName: "Ada",
-        text: "Ship it",
-        attachments: [],
-        inReplyTo: null,
-        inboxMessageId: messageId,
-        broadcast: false,
-        turnId: null,
-        lineId: null,
-        now: SAID_AT,
-      });
+        const kept = yield* readManagerChatReactions(owner, manager.id, ["c3c3c3c3"]);
 
-      assert.equal(written.status, MANAGER_CHAT_OUTCOME.DONE);
+        assert.deepEqual(
+          (kept.get("c3c3c3c3") ?? []).map((given) => given.reactorName),
+          ["Ada"],
+        );
+        assert.deepEqual(
+          (yield* readManagerChatPins(owner, manager.id)).map((given) => given.messageId),
+          ["c3c3c3c3"],
+        );
 
-      yield* reactManagerChat(owner, { ...thumbsUp("c3c3c3c3"), agentId: manager.id });
+        const taken = yield* reactManagerChat(owner, {
+          ...thumbsUp(manager.id, "c3c3c3c3"),
+          reacted: false,
+        });
 
-      assert.deepEqual(yield* reactorsOf(owner, messageId), ["Ada"]);
-
-      const taken = yield* reactMessage(owner, thumbsUp(messageId, { reacted: false }));
-
-      assert.deepEqual(taken, { status: MANAGER_CHAT_REACTION_OUTCOME.DONE, changed: true });
-      assert.deepEqual(yield* reactorsOf(owner, messageId), []);
-    }),
+        assert.deepEqual(taken, { status: MANAGER_CHAT_REACTION_OUTCOME.DONE, changed: true });
+        assert.deepEqual(yield* reactorsOf(owner, messageId), []);
+      }),
   );
 });

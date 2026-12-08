@@ -227,7 +227,14 @@ it.layer(getTestDB())("a Manager chat's pins", (it) => {
           .where(eq(inboxMessage.itemId, itemId));
 
         const messageId = message?.id ?? assert.fail("the item has no message");
-        const write = { messageId, by: MANAGER_CHAT_AUTHOR.PERSON, pinned: true, now: FIRST_PIN };
+
+        const write = {
+          agentId,
+          messageId,
+          by: MANAGER_CHAT_AUTHOR.PERSON,
+          pinned: true,
+          now: FIRST_PIN,
+        };
 
         const pinned = yield* pinMessage(owner, write);
         const refused = yield* pinMessage(outsider, { ...write, pinned: false });
@@ -242,6 +249,71 @@ it.layer(getTestDB())("a Manager chat's pins", (it) => {
           [[messageId, "Ada"]],
         );
         assert.deepEqual(yield* readMessagePins(outsider, [messageId]), []);
+      }),
+  );
+
+  it.effect(
+    "given to an Inbox reply by its own id stay on the reply when its chat thread is rewound away",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const owner = yield* openAccount;
+        const workspaceId = yield* openWorkspace(owner);
+        const manager = yield* openManagerAgent(owner, workspaceId);
+        const itemId = yield* openInboxItem(owner, workspaceId, null, manager.id, true);
+        const askKey = randomUUID();
+        yield* say(owner, manager.id, "a1a1a1a1", askKey);
+
+        const [reply] = yield* db
+          .insert(inboxMessage)
+          .values({
+            itemId,
+            author: INBOX_MESSAGE_AUTHOR.MEMBER,
+            userId: owner,
+            text: "Ship it",
+            clientKey: randomUUID(),
+            createdAt: SAID_AT,
+          })
+          .returning({ id: inboxMessage.id });
+
+        const inboxMessageId = reply?.id ?? assert.fail("the reply was not written");
+
+        yield* pinMessage(owner, {
+          agentId: manager.id,
+          messageId: inboxMessageId,
+          by: MANAGER_CHAT_AUTHOR.PERSON,
+          pinned: true,
+          now: FIRST_PIN,
+        });
+
+        yield* writeManagerChatMessage(owner, {
+          agentId: manager.id,
+          id: "c3c3c3c3",
+          clientKey: randomUUID(),
+          authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+          authorUserId: owner,
+          authorName: "Ada",
+          text: "Ship it",
+          attachments: [],
+          inReplyTo: "a1a1a1a1",
+          inboxMessageId,
+          broadcast: false,
+          turnId: null,
+          lineId: null,
+          now: SAID_AT,
+        });
+
+        yield* deleteDroppedManagerChat(owner, manager.id, {
+          turnIds: [],
+          lineIds: [],
+          lineKeys: [askKey],
+        });
+
+        assert.deepEqual(yield* readManagerChatPins(owner, manager.id), []);
+        assert.deepEqual(
+          (yield* readMessagePins(owner, [inboxMessageId])).map((given) => given.messageId),
+          [inboxMessageId],
+        );
       }),
   );
 });
