@@ -436,6 +436,29 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const switches = syncSwitches(keepingSwitched ? INBOX_SWITCHED : undefined);
     const keeping = yield* keepingSessions(keepingSwitched, () => account.signedIn());
 
+    let outboxStood = yield* Deferred.make<boolean>();
+
+    const outboxWaited = Effect.suspend(() => Deferred.await(outboxStood)).pipe(
+      Effect.flatMap((standing) => (standing ? Effect.void : Effect.interrupt)),
+    );
+
+    const outboxBegun = Effect.gen(function* () {
+      if (Deferred.isDoneUnsafe(outboxStood)) outboxStood = yield* Deferred.make<boolean>();
+      const begun = outboxStood;
+
+      return Effect.asVoid(Deferred.succeed(begun, true));
+    });
+
+    const outboxRenewed = Effect.suspend(() => {
+      const left = outboxStood;
+
+      return Effect.flatMap(Deferred.make<boolean>(), (next) => {
+        outboxStood = next;
+
+        return Deferred.succeed(left, false);
+      });
+    });
+
     const pool = yield* entityPool(
       kernel.runMode.requiresAccount
         ? {
@@ -450,10 +473,10 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
                     ...local.store,
                     stood: Effect.suspend(() =>
                       account.signedIn()
-                        ? Effect.asVoid(
-                            Effect.timeoutOption(
-                              local.store.stood ?? Effect.void,
-                              OUTBOX_STOOD_WAIT,
+                        ? Effect.andThen(
+                            Effect.timeoutOption(outboxWaited, OUTBOX_STOOD_WAIT),
+                            Effect.suspend(() =>
+                              account.signedIn() ? Effect.void : Effect.interrupt,
                             ),
                           )
                         : Effect.void,
@@ -1062,6 +1085,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       Effect.ensuring(openKept(session, stand), Effect.andThen(stand, keeping.opened(session)));
 
     const forgetEntities = Effect.gen(function* () {
+      yield* outboxRenewed;
       yield* pool.letGoQueued;
       yield* agents.refused.forgotten;
       offlineRefused.clear();
@@ -1098,7 +1122,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     const openCapabilities = Effect.gen(function* () {
       const session = keeping.begun();
-      const stand = local?.standing() ?? Effect.void;
+      const stand = yield* outboxBegun;
       capabilitiesOpened += 1;
       const opening = capabilitiesOpened;
 

@@ -559,6 +559,7 @@ describe("the account's local database", () => {
             launched.acts.TASKS_RENAME({ taskId: INVITES.id, name: "Invites" }),
           );
 
+          yield* settled(() => renamesAs(service.requests).length > 0);
           yield* launched.signOut;
           yield* Deferred.succeed(openHeld.laid, undefined);
           const renamed = yield* Fiber.await(renaming);
