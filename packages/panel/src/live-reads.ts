@@ -240,6 +240,8 @@ const LIVE_FOLLOWS: Readonly<Partial<Record<LiveReadName, LiveFollow>>> = {
       ACT_KIND.POOL_ROWS_FOLLOW,
       readPoolRowsFollow({ kind, index, value, shows: shownIn(meta) }),
     ),
+  [LIVE_READ.POOL_THREAD]: ([agentId = "", root = ""]) =>
+    askAct(ACT_KIND.POOL_THREAD_FOLLOW, { agentId: String(agentId), root: String(root) }),
   [LIVE_READ.LINK_STANDINGS]: ([workspaceId = "", address = ""]) =>
     askAct(ACT_KIND.TASKS_LINK_STANDING_FOLLOW, {
       workspaceId: String(workspaceId),
@@ -414,6 +416,7 @@ const LIVE_QUERY_READS = [
   LIVE_READ.INBOX_THREAD_OLDER,
   LIVE_READ.HOLDER_INBOX,
   LIVE_READ.POOL_ROWS,
+  LIVE_READ.POOL_THREAD,
   LIVE_READ.LINK_STANDINGS,
   LIVE_READ.PAGES,
   LIVE_READ.BROWSER_TABS,
@@ -883,6 +886,9 @@ export const poolRowsQuery = <Kind extends PoolKind>(
     shows === undefined ? undefined : { follow: { shows } },
   );
 
+export const poolThreadQuery = (agentId: string, root: string | undefined) =>
+  liveReadQuery(LIVE_READ.POOL_THREAD, root === undefined ? undefined : [agentId, root]);
+
 export const linkStandingQuery = (link: LinkStandingKey | undefined) =>
   liveReadQuery(
     LIVE_READ.LINK_STANDINGS,
@@ -1146,6 +1152,8 @@ export const historyRetryMutation = () => actMutation(ACT_KIND.TASKS_HISTORY_RET
 export const managerChatRetryMutation = () => actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_RETRY);
 
 export const poolRowsRetryMutation = () => actMutation(ACT_KIND.POOL_ROWS_RETRY);
+
+export const poolThreadRetryMutation = () => actMutation(ACT_KIND.POOL_THREAD_RETRY);
 
 export const managerChatThreadRetryMutation = () =>
   actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_RETRY);

@@ -29,7 +29,7 @@ import {
   Option,
   type Scope,
 } from "effect";
-import { type AppPoolRows, NO_KEYS_HELD } from "./app-state.js";
+import { type AppPoolRows, type AppPoolThreads, NO_KEYS_HELD } from "./app-state.js";
 import { DESCRIPTION_DRAFT, type DescriptionDraft } from "./description-drafts.js";
 import { INBOX_THREAD, type PlacedInboxRow } from "./inbox-collections.js";
 import { INBOX_MESSAGE, type ThreadMessage } from "./inbox-messages.js";
@@ -45,6 +45,7 @@ import {
   type PoolRow,
   type PoolRowsFollow,
   type PoolRowsKey,
+  type PoolThreadKey,
 } from "./pool-rows.js";
 import type { TurnsPool } from "./turns-pool.js";
 
@@ -370,5 +371,30 @@ export function heldPoolRows(
     };
 
     return { ...slice, hold, retry: (follow) => slice.retry(keyOf(follow)) };
+  });
+}
+
+export interface PoolThreadsDependencies {
+  readonly messages?: MessagesPool | undefined;
+  readonly gate: () => boolean;
+  readonly tell: (held: AppPoolThreads) => void;
+}
+
+export function heldPoolThreads(
+  dependencies: PoolThreadsDependencies,
+): Effect.Effect<HeldSlice<PoolThreadKey>, never, Scope.Scope> {
+  const { messages } = dependencies;
+
+  return heldSlice<typeof LIVE_READ.POOL_THREAD, PoolThreadKey>({
+    empty: NO_KEYS_HELD,
+    path: (key) => [key.agentId, key.root],
+    gate: dependencies.gate,
+    follow: (key, answers) =>
+      messages === undefined
+        ? Effect.sync(() => answers.answered([]))
+        : followedOf((answered) => messages.drawnThread(key, answered), answers),
+    tell: dependencies.tell,
+    pause: true,
+    kept: ephemeral(NOT_KEPT.POOL),
   });
 }

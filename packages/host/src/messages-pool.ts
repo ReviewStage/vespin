@@ -56,6 +56,7 @@ import {
   POOL_INDEX,
   type POOL_KIND,
   type PoolKindIndex,
+  type PoolThreadKey,
   UNSEQUENCED,
 } from "./pool-rows.js";
 import { SWITCHED_STORED } from "./sync-switches.js";
@@ -142,7 +143,12 @@ export interface MessagesPool {
     answered: (rows: readonly PooledMessage[]) => void,
     shows?: number,
   ) => Effect.Effect<void>;
+  readonly drawnThread: (
+    thread: PoolThreadKey,
+    answered: (rows: readonly PooledMessage[]) => void,
+  ) => Effect.Effect<void>;
   readonly older: (index: MessagesIndex, value: string) => Effect.Effect<OlderPage>;
+  readonly olderThread: (thread: PoolThreadKey) => Effect.Effect<OlderPage>;
   readonly forget: Effect.Effect<void>;
 }
 
@@ -1218,6 +1224,11 @@ export function messagesPool(
         );
       });
 
+    const olderShown = (key: ThreadKey): Effect.Effect<OlderPage> =>
+      Effect.flatMap(revealedOf(key), (revealed) =>
+        revealed ? Effect.succeed(PAGE.MORE) : olderOf(key),
+      );
+
     const older: MessagesPool["older"] = (index, value) =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -1232,116 +1243,134 @@ export function messagesPool(
             Effect.as(Deferred.await(missed), Option.none<ThreadKey>()),
           );
 
-          if (Option.isNone(key)) return PAGE.DONE;
-
-          return (yield* revealedOf(key.value)) ? PAGE.MORE : yield* olderOf(key.value);
+          return Option.isNone(key) ? PAGE.DONE : yield* olderShown(key.value);
         }),
       );
+
+    const drawnAt = (
+      collection: RowCollection<PooledMessage, string>,
+      key: ThreadKey,
+      answered: (rows: readonly PooledMessage[]) => void,
+      shows: number | undefined,
+    ) =>
+      Effect.gen(function* () {
+        const held = yield* standing;
+        yield* holding(key);
+
+        if (dependencies.on()) yield* Effect.forkScoped(follow(key));
+
+        const first = Math.min(shows ?? MESSAGES_FIRST_DRAWN, MESSAGES_DRAWN);
+
+        const { window, queries } = yield* Effect.acquireRelease(
+          Effect.sync(() => drawnQueries(collection, key, first)),
+          (made) => Effect.promise(() => Promise.all(made.queries.map((query) => query.cleanup()))),
+        );
+
+        const moved = yield* Deferred.make<void>();
+        const prefetches = yield* Queue.sliding<void>(1);
+        const grows = yield* Queue.sliding<void>(1);
+        const at: DrawnAt = { floor: undefined, lowest: undefined };
+        let prefetched: number | undefined;
+        let read = false;
+        let missed = false;
+
+        const lay = () => {
+          if (!read) return;
+
+          if (held.landing > 0) {
+            missed = true;
+
+            return;
+          }
+
+          missed = false;
+
+          if (pool.standing(MESSAGE)?.collection !== collection) {
+            Deferred.doneUnsafe(moved, Effect.void);
+
+            return;
+          }
+
+          const gap = newestGap(gapsOf(held.marks, key));
+
+          const byId = new Map(
+            queries
+              .flatMap((query) => query.toArray)
+              .map((row) => rowOf<PooledMessage, object>(row))
+              .map((row) => [row.id, row]),
+          );
+
+          const rows = unreplaced(
+            pendingLaid(key, [...byId.values()], pool.standing(MESSAGE)?.pending),
+          );
+
+          const above = Math.max(
+            gap?.above ?? Number.NEGATIVE_INFINITY,
+            at.floor ?? Number.NEGATIVE_INFINITY,
+          );
+
+          const shown = above === Number.NEGATIVE_INFINITY ? rows : aboveGap(key, rows, above);
+          at.lowest = lowestSeq(shown);
+          answered(shown);
+          Queue.offerUnsafe(grows, undefined);
+
+          if (gap !== undefined && gap.above !== prefetched) {
+            prefetched = gap.above;
+            Queue.offerUnsafe(prefetches, undefined);
+          }
+        };
+
+        yield* Effect.forkScoped(
+          Effect.forever(Effect.andThen(Queue.take(prefetches), olderOf(key))),
+        );
+        yield* Effect.acquireRelease(
+          Effect.sync(() =>
+            queries.map((query) => query.subscribeChanges(lay, { includeInitialState: false })),
+          ),
+          (subscriptions) =>
+            Effect.sync(() => {
+              for (const subscription of subscriptions) subscription.unsubscribe();
+            }),
+        );
+        yield* Effect.acquireRelease(
+          Effect.sync(() => pool.watch(lay)),
+          (stop) => Effect.sync(stop),
+        );
+
+        const heard = (moved: boolean) => {
+          if (!moved || missed) lay();
+        };
+
+        yield* Effect.acquireRelease(
+          Effect.sync(() => held.heard.add(heard)),
+          () => Effect.sync(() => held.heard.delete(heard)),
+        );
+        yield* Effect.promise(() => Promise.all(queries.map((query) => query.preload())));
+        read = true;
+        lay();
+        yield* drawnWidening(held, key, window, first, grows, at);
+        yield* Deferred.await(moved);
+      });
 
     const drawn: MessagesPool["drawn"] = (index, value, answered, shows) =>
       Effect.scoped(
         Effect.gen(function* () {
           const collection = yield* pool.collection(MESSAGE);
           const key = yield* threadOf(collection, index, value, () => answered([]));
-          const held = yield* standing;
-          yield* holding(key);
 
-          if (dependencies.on()) yield* Effect.forkScoped(follow(key));
-
-          const first = Math.min(shows ?? MESSAGES_FIRST_DRAWN, MESSAGES_DRAWN);
-
-          const { window, queries } = yield* Effect.acquireRelease(
-            Effect.sync(() => drawnQueries(collection, key, first)),
-            (made) =>
-              Effect.promise(() => Promise.all(made.queries.map((query) => query.cleanup()))),
-          );
-
-          const moved = yield* Deferred.make<void>();
-          const prefetches = yield* Queue.sliding<void>(1);
-          const grows = yield* Queue.sliding<void>(1);
-          const at: DrawnAt = { floor: undefined, lowest: undefined };
-          let prefetched: number | undefined;
-          let read = false;
-          let missed = false;
-
-          const lay = () => {
-            if (!read) return;
-
-            if (held.landing > 0) {
-              missed = true;
-
-              return;
-            }
-
-            missed = false;
-
-            if (pool.standing(MESSAGE)?.collection !== collection) {
-              Deferred.doneUnsafe(moved, Effect.void);
-
-              return;
-            }
-
-            const gap = newestGap(gapsOf(held.marks, key));
-
-            const byId = new Map(
-              queries
-                .flatMap((query) => query.toArray)
-                .map((row) => rowOf<PooledMessage, object>(row))
-                .map((row) => [row.id, row]),
-            );
-
-            const rows = unreplaced(
-              pendingLaid(key, [...byId.values()], pool.standing(MESSAGE)?.pending),
-            );
-
-            const above = Math.max(
-              gap?.above ?? Number.NEGATIVE_INFINITY,
-              at.floor ?? Number.NEGATIVE_INFINITY,
-            );
-
-            const shown = above === Number.NEGATIVE_INFINITY ? rows : aboveGap(key, rows, above);
-            at.lowest = lowestSeq(shown);
-            answered(shown);
-            Queue.offerUnsafe(grows, undefined);
-
-            if (gap !== undefined && gap.above !== prefetched) {
-              prefetched = gap.above;
-              Queue.offerUnsafe(prefetches, undefined);
-            }
-          };
-
-          yield* Effect.forkScoped(
-            Effect.forever(Effect.andThen(Queue.take(prefetches), olderOf(key))),
-          );
-          yield* Effect.acquireRelease(
-            Effect.sync(() =>
-              queries.map((query) => query.subscribeChanges(lay, { includeInitialState: false })),
-            ),
-            (subscriptions) =>
-              Effect.sync(() => {
-                for (const subscription of subscriptions) subscription.unsubscribe();
-              }),
-          );
-          yield* Effect.acquireRelease(
-            Effect.sync(() => pool.watch(lay)),
-            (stop) => Effect.sync(stop),
-          );
-
-          const heard = (moved: boolean) => {
-            if (!moved || missed) lay();
-          };
-
-          yield* Effect.acquireRelease(
-            Effect.sync(() => held.heard.add(heard)),
-            () => Effect.sync(() => held.heard.delete(heard)),
-          );
-          yield* Effect.promise(() => Promise.all(queries.map((query) => query.preload())));
-          read = true;
-          lay();
-          yield* drawnWidening(held, key, window, first, grows, at);
-          yield* Deferred.await(moved);
+          return yield* drawnAt(collection, key, answered, shows);
         }),
       );
+
+    const drawnThread: MessagesPool["drawnThread"] = ({ agentId, root }, answered) =>
+      Effect.scoped(
+        Effect.flatMap(pool.collection(MESSAGE), (collection) =>
+          drawnAt(collection, { kind: THREAD_KEY.CHAT, agentId, root }, answered, undefined),
+        ),
+      );
+
+    const olderThread: MessagesPool["olderThread"] = ({ agentId, root }) =>
+      olderShown({ kind: THREAD_KEY.CHAT, agentId, root });
 
     const forget = Effect.flatMap(standing, (held) =>
       committed(
@@ -1356,6 +1385,6 @@ export function messagesPool(
       ),
     );
 
-    return { follow, drawn, older, forget };
+    return { follow, drawn, drawnThread, older, olderThread, forget };
   });
 }

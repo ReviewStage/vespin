@@ -106,6 +106,8 @@ const REFUSED = message("local-refused", UNSEQUENCED, {
   refused: { failure: AGENT_CALL_FAILURE.UNANSWERED },
 });
 
+type ChatOlder = { readonly agentId: string; readonly before: number };
+
 let root: Root | undefined;
 
 beforeAll(() => {
@@ -128,11 +130,11 @@ function withChat(rows: readonly Message[]) {
   };
 }
 
-async function drawn(rows: readonly Message[]): Promise<ThreadRows[]> {
-  const draws: ThreadRows[] = [];
+async function drawn(rows: readonly Message[]): Promise<ThreadRows<ChatOlder>[]> {
+  const draws: ThreadRows<ChatOlder>[] = [];
 
   function Drawing(): null {
-    draws.push(useThreadRows(POOL_INDEX.CHAT, MANAGER));
+    draws.push(useThreadRows<ChatOlder>(POOL_INDEX.CHAT, MANAGER));
 
     return null;
   }
