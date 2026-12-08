@@ -74,6 +74,51 @@ Vespin is an inbox for all your coding agents. These are its notable changes,
 newest first. Each heading is a released version and the date its release was
 published.
 
+## 0.58.0 — 2026-12-08
+
+### Cursor
+
+Cursor is now on for everyone, no longer behind Settings › Experimental. Add
+your Cursor key under Settings › Agents and pick its models in any model
+picker.
+
+[#13745](https://github.com/ReviewStage/vespin/pull/13745),
+[#13749](https://github.com/ReviewStage/vespin/pull/13749)
+
+### Change your answer
+
+Edit your answer to an agent's question to change what you picked, not just
+your words. The agent hears what you changed.
+
+[#13660](https://github.com/ReviewStage/vespin/pull/13660),
+[#13636](https://github.com/ReviewStage/vespin/pull/13636),
+[#13729](https://github.com/ReviewStage/vespin/pull/13729)
+
+### Improvements
+
+- What a message started now reads "↳ Started" ahead of its chips
+  ([#13730](https://github.com/ReviewStage/vespin/pull/13730))
+- Resolving a Manager's question without an answer now shows in its chat
+  ([#13155](https://github.com/ReviewStage/vespin/pull/13155))
+- Managers now start agents on their own model unless you name one
+  ([#13739](https://github.com/ReviewStage/vespin/pull/13739))
+- A Manager now hears why an agent it started failed
+  ([#13741](https://github.com/ReviewStage/vespin/pull/13741))
+- Your Chief of Staff and Managers can now send feedback to the Vespin team
+  ([#13728](https://github.com/ReviewStage/vespin/pull/13728))
+
+### Fixes
+
+- Fixed a Manager's pages showing an error instead of the page on the web
+  ([#13726](https://github.com/ReviewStage/vespin/pull/13726),
+  [#13743](https://github.com/ReviewStage/vespin/pull/13743))
+
+### Misc
+
+- Updated the landing page
+  ([#13689](https://github.com/ReviewStage/vespin/pull/13689),
+  [#13750](https://github.com/ReviewStage/vespin/pull/13750))
+
 ## 0.57.0 — 2026-12-08
 
 ### Later
