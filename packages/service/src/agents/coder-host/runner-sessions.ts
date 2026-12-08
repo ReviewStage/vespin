@@ -149,7 +149,7 @@ import {
   type SandboxSetup,
 } from "../machine/agent-machine.js";
 import { deploymentLifecycle } from "../machine/agent-machines.js";
-import { runsInSandbox } from "../machine/in-sandbox.js";
+import { runsInSandbox, takesWorkspaceSetup } from "../machine/in-sandbox.js";
 import { LAUNCH_STEP, launchStepTimed } from "../machine/launch-steps.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
 import { agentPlacedSandbox, sessionPlacedSandbox } from "../sandbox-placement.js";
@@ -534,7 +534,7 @@ type VariableStamp = readonly [name: string, setAt: number];
 
 function workspaceVariableStampsOf(agent: Agent, machine: AgentMachineKind) {
   return Effect.gen(function* () {
-    if (machine !== AGENT_MACHINE.VERCEL) return [];
+    if (!takesWorkspaceSetup(agent, machine)) return [];
     const listed = yield* listWorkspaceVariables(agent.organizationId);
 
     return listed.map((each): VariableStamp => [each.name, each.updatedAt.getTime()]);
@@ -543,7 +543,7 @@ function workspaceVariableStampsOf(agent: Agent, machine: AgentMachineKind) {
 
 function sandboxSetupOf(agent: Agent, machine: AgentMachineKind) {
   return Effect.gen(function* () {
-    if (machine !== AGENT_MACHINE.VERCEL || agent.repository === null) return undefined;
+    if (!takesWorkspaceSetup(agent, machine) || agent.repository === null) return undefined;
 
     const [install, repository] = yield* Effect.all(
       [
