@@ -9,7 +9,7 @@ BEGIN
 		attempt := attempt + 1;
 		BEGIN
 			PERFORM set_config('lock_timeout', least(100 * attempt, 500) || 'ms', true);
-			LOCK TABLE "organization", "user", "task", "agent", "automation_run", "inbox_message" IN SHARE ROW EXCLUSIVE MODE;
+			LOCK TABLE "organization", "user", "task", "agent", "inbox_message" IN SHARE ROW EXCLUSIVE MODE;
 			RETURN;
 		EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
 			IF clock_timestamp() > deadline THEN
