@@ -5,11 +5,17 @@ import { chatMessageOfRow } from "@repo/features/messages-live";
 import { UNSEQUENCED } from "@repo/host/pool-rows";
 import { useCallback, useMemo } from "react";
 import type { ChatMarks } from "./chat-message-actions.js";
-import { type ItemThreadRows, itemThreadDrawn, useItemThreadRows } from "./item-thread-rows.js";
+import {
+  type ItemThreadDrawn,
+  type ItemThreadRows,
+  itemThreadDrawn,
+  useItemThreadRows,
+} from "./item-thread-rows.js";
 import { useChatPin } from "./manager-chat-pins.js";
 import { useChatReact } from "./manager-chat-reactions.js";
 import { useMessagesFromDevice } from "./thread-rows.js";
 import {
+  answersSent,
   type PendingInboxReply,
   pendingRepliesOn,
   type TaskInboxControl,
@@ -35,11 +41,32 @@ const NO_PENDING: readonly PendingInboxReply[] = [];
 const NO_UNDELIVERED: readonly UndeliveredReply[] = [];
 const NO_MARKED: ReadonlyMap<string, ManagerChatLiveMessage> = new Map();
 
+function answeredOnPool(
+  drawn: ItemThreadDrawn,
+  replies: readonly PendingInboxReply[] | undefined,
+  readerId: string | undefined,
+): ItemThreadDrawn {
+  const answering = answersSent(drawn.answering, replies, readerId);
+  const thread = answering.thread ?? drawn.thread;
+
+  const held = new Set(
+    thread.flatMap((message) => (message.clientKey === undefined ? [] : [message.clientKey])),
+  );
+
+  return {
+    ...drawn,
+    thread,
+    answering,
+    pending: drawn.pending.filter((reply) => !held.has(reply.key)),
+  };
+}
+
 export function useItemThread(
   item: InboxItem | undefined,
   agentId: string,
   workspaceId: string | undefined,
   replies: ItemReplies | undefined,
+  readerId: string | undefined,
 ): ItemThread {
   const carried = item?.thread ?? NO_MESSAGES;
   const fromDevice = useMessagesFromDevice();
@@ -77,11 +104,24 @@ export function useItemThread(
             undelivered: overlayUndelivered,
             answering: item,
           }
-        : itemThreadDrawn(pooled.rows, item, {
-            pending: overlayPending,
-            undelivered: overlayUndelivered,
-          }),
-    [pooled.rows, item, carried, older.messages, overlayPending, overlayUndelivered],
+        : answeredOnPool(
+            itemThreadDrawn(pooled.rows, item, {
+              pending: overlayPending,
+              undelivered: overlayUndelivered,
+            }),
+            pendingReplies?.get(item.id),
+            readerId,
+          ),
+    [
+      pooled.rows,
+      item,
+      carried,
+      older.messages,
+      overlayPending,
+      overlayUndelivered,
+      pendingReplies,
+      readerId,
+    ],
   );
 
   const marked = useMemo(

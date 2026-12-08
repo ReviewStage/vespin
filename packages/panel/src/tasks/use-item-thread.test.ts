@@ -2,7 +2,10 @@
 
 import assert from "node:assert/strict";
 import {
+  INBOX_ASK,
+  INBOX_ASK_STATUS,
   INBOX_MESSAGE_AUTHOR,
+  INBOX_REPLY,
   INBOX_STATUS,
   INBOX_WIRE_VERSION,
   type InboxItem,
@@ -11,7 +14,7 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_REACTION } from "@repo/features/manager-chat-live";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { ACT_KIND } from "@repo/host/acts";
-import { POOL_INDEX, POOL_KIND, UNSEQUENCED } from "@repo/host/pool-rows";
+import { POOL_INDEX, POOL_KIND, type PoolKindRows, UNSEQUENCED } from "@repo/host/pool-rows";
 import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, test, vi } from "vitest";
@@ -103,6 +106,53 @@ const NOTE = {
 
 const NO_REPLIES = { pendingReplies: new Map(), undelivered: [] };
 
+const ASK_ID = "3e4f5a6b-7c8d-4e9f-8a0b-1c2d3e4f5a6b";
+
+const ANSWER_KEY = "6b7c8d9e-0f1a-4b2c-8d3e-4f5a6b7c8d9e";
+
+const ASKED = {
+  type: INBOX_ASK.DECIDE,
+  options: [{ label: "Ship it" }, { label: "Hold" }],
+  status: INBOX_ASK_STATUS.OPEN,
+};
+
+const ANSWERS = { ask: ASK_ID, reply: INBOX_REPLY.CHOSE, choices: ["Ship it"] };
+
+const ASK_ROW = {
+  ...messageRow(ASK_ID, 4),
+  ...ITEM_ROW,
+  text: "Ship the alerts today?",
+  ask: ASKED,
+};
+
+const ASKING: InboxItem = {
+  ...ITEM,
+  thread: [
+    {
+      id: ASK_ID,
+      author: INBOX_MESSAGE_AUTHOR.AGENT,
+      text: "Ship the alerts today?",
+      ask: { ...ASKED, status: INBOX_ASK_STATUS.ANSWERED },
+      createdAt: 1_004,
+    },
+    {
+      id: ANSWER_KEY,
+      author: INBOX_MESSAGE_AUTHOR.MEMBER,
+      text: "",
+      answers: ANSWERS,
+      clientKey: ANSWER_KEY,
+      createdAt: 2_000,
+    },
+  ],
+};
+
+const ANSWERING = {
+  pendingReplies: new Map([
+    [ITEM.id, [{ key: ANSWER_KEY, text: "", attachments: [], answers: ANSWERS, at: 2_000 }]],
+  ]),
+  undelivered: [],
+};
+
 const AGENT = {
   subject: undefined,
   name: "Alerts agent",
@@ -128,7 +178,13 @@ afterEach(() => {
 });
 
 function ItemThreadDrawn(): React.JSX.Element {
-  const { thread, pending, marksOf } = useItemThread(ITEM, ITEM.agentId, undefined, NO_REPLIES);
+  const { thread, pending, marksOf } = useItemThread(
+    ITEM,
+    ITEM.agentId,
+    undefined,
+    NO_REPLIES,
+    "user-dana",
+  );
 
   return createElement(
     Fragment,
@@ -156,7 +212,7 @@ function ItemThreadDrawn(): React.JSX.Element {
 }
 
 function ClosedDrawn(): React.JSX.Element | null {
-  const { thread, marksOf } = useItemThread(ITEM, ITEM.agentId, undefined, NO_REPLIES);
+  const { thread, marksOf } = useItemThread(ITEM, ITEM.agentId, undefined, NO_REPLIES, "user-dana");
   const note = thread.find((each) => each.id === NOTE_ID);
 
   return note === undefined
@@ -169,9 +225,22 @@ function ClosedDrawn(): React.JSX.Element | null {
       });
 }
 
+function AnsweredDrawn(): React.JSX.Element {
+  const { thread, pending } = useItemThread(ASKING, CODER, undefined, ANSWERING, "user-dana");
+
+  return createElement(
+    "output",
+    null,
+    JSON.stringify({
+      thread: thread.map((each) => [each.id, each.ask?.status ?? null]),
+      pending: pending.map((each) => each.key),
+    }),
+  );
+}
+
 async function drawn(
   switched: boolean,
-  rows: readonly (typeof SAID)[] = [SAID, SENT],
+  rows: readonly PoolKindRows[typeof POOL_KIND.MESSAGE][] = [SAID, SENT],
   drawing: () => React.JSX.Element | null = ItemThreadDrawn,
 ): Promise<HTMLElement> {
   writeAppState({
@@ -284,4 +353,18 @@ test("a member's close note on an item reacts by its own id, as any message in i
       emoji: "👍",
     },
   ]);
+});
+
+test("an answer on its way settles its ask in a pooled thread and draws once, before its row lands", async () => {
+  fakeActPort({ [ACT_KIND.POOL_ROWS_FOLLOW]: () => heldUntilClosed(() => undefined) });
+
+  const container = await drawn(true, [ASK_ROW], AnsweredDrawn);
+
+  assert.deepEqual(JSON.parse(container.textContent ?? "null"), {
+    thread: [
+      [ASK_ID, INBOX_ASK_STATUS.ANSWERED],
+      [ANSWER_KEY, null],
+    ],
+    pending: [],
+  });
 });

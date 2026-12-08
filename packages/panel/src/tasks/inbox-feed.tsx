@@ -1086,6 +1086,7 @@ function TaskThreadBody({
     row.agentId,
     holderWorkspaceId(holder),
     inbox,
+    readerId,
   );
 
   const noteMarking: ItemMarking = {
