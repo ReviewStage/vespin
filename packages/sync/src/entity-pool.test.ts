@@ -292,6 +292,68 @@ it.effect(
 );
 
 it.effect(
+  "a write made before the store stood is drawn at once over the writes laid back from it, and kept and sent only behind them once it stands",
+  () =>
+    Effect.gen(function* () {
+      const stood = yield* Deferred.make<void>();
+      const sent: string[] = [];
+      const added: string[] = [];
+
+      const rename: WriteDeclaration<Row, FieldChange<Row>, string, string> = {
+        kind: ROW,
+        keys: () => ["1"],
+        change: (name) => () => ({ name }),
+        send: (name) =>
+          Effect.sync(() => {
+            sent.push(name);
+
+            return { answer: "renamed", txid: undefined };
+          }),
+        queue: { name: "rename", input: Schema.String, queued: () => "waits" },
+      };
+
+      const store: PoolStore = {
+        outbox: {
+          added: (entry) => Effect.sync(() => void added.push(entry.key)),
+          removed: () => Effect.void,
+          replaced: () => Effect.void,
+        },
+        stood: Deferred.await(stood),
+      };
+
+      const pool = yield* entityPool({
+        mintKey: () => "key-new",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+        store,
+      });
+
+      const list = yield* standing(pool);
+      yield* list.rows.answer([{ id: "1", name: "Triage", runs: 0 }]);
+      const renamed = yield* Effect.forkChild(pool.write(rename, "Invitations"));
+      yield* settled;
+      const drawnWaiting = list.rows.rows();
+      const keptWaiting = [...added];
+
+      yield* pool.requeue(
+        [{ name: "rename", key: "key-kept", input: "Invites", laidAt: 0 }],
+        [anyWrite(rename)],
+      );
+
+      const drawnLaidBack = list.rows.rows();
+      yield* Deferred.succeed(stood, undefined);
+      yield* pool.resend;
+      yield* Fiber.join(renamed);
+
+      assert.deepEqual(drawnWaiting, [{ id: "1", name: "Invitations", runs: 0 }]);
+      assert.deepEqual(keptWaiting, []);
+      assert.deepEqual(drawnLaidBack, [{ id: "1", name: "Invitations", runs: 0 }]);
+      assert.deepEqual(added, ["key-new"]);
+      assert.deepEqual(sent, ["Invites", "Invitations"]);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
   "writes laid back from the store wait to be sent again however many there are, so laying them back sends none, and a newer write on their row waits behind them",
   () =>
     Effect.gen(function* () {

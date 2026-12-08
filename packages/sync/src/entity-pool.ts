@@ -1657,6 +1657,17 @@ interface LaidBeside<Input, Answer> {
   readonly confirmed: (answer: Answer) => Effect.Effect<void>;
 }
 
+function withStanding<Change>(
+  standing: readonly Standing<Change>[],
+  write: Standing<Change>,
+): Standing<Change>[] {
+  const fresh = write.laidBack ? standing.findIndex((each) => !each.laidBack) : -1;
+
+  return fresh === -1
+    ? [...standing, write]
+    : [...standing.slice(0, fresh), write, ...standing.slice(fresh)];
+}
+
 function laidBeside<Row extends object, Change, Input, Answer>(
   rows: KindRows<Row, Change>,
   beside: BesideChange<Row, Change, Input, Answer>,
@@ -1675,7 +1686,7 @@ function laidBeside<Row extends object, Change, Input, Answer>(
       laid.now = true;
 
       return movedBy(rows, keys, () => {
-        rows.standing = [...rows.standing, write];
+        rows.standing = withStanding(rows.standing, write);
         adopted(rows, keys);
       });
     }),
@@ -1728,16 +1739,6 @@ function written<Row extends object, Change, Input, Answer>(
         ? Result.getOrUndefined(Schema.encodeResult(plan.input)(input))
         : undefined;
 
-    const joined =
-      plan === undefined || asked === undefined
-        ? undefined
-        : joinedBy(rows, queue, plan.name, keys)?.joined({ input: asked });
-
-    if (joined !== undefined) {
-      // SAFETY: a waiting write is joined only by a write of its own declaration, named alike, so it answers that declaration's answer.
-      return yield* joined as Effect.Effect<Answer>;
-    }
-
     const current = { input };
 
     const besides = yield* Effect.forEach(declaration.beside?.(input) ?? [], (each) =>
@@ -1753,6 +1754,53 @@ function written<Row extends object, Change, Input, Answer>(
       change: declaration.change(input),
       laidBack: restored !== undefined,
     };
+
+    const laid = { now: false };
+
+    const drawnOn = Effect.suspend(() => {
+      if (laid.now) return Effect.void;
+      laid.now = true;
+
+      return Effect.andThen(
+        movedBy(rows, keys, () => {
+          rows.standing = withStanding(rows.standing, write);
+          adopted(rows, keys);
+        }),
+        Effect.forEach(besides, (beside) => beside.lay, { discard: true }),
+      );
+    });
+
+    const undrawn = Effect.suspend(() => {
+      if (!laid.now) return Effect.void;
+      laid.now = false;
+
+      return Effect.andThen(
+        movedBy(rows, keys, () => {
+          rows.standing = rows.standing.filter((each) => each !== write);
+          unadopted(rows, keys);
+        }),
+        Effect.forEach(besides, (beside) => beside.unlay, { discard: true }),
+      );
+    });
+
+    const stood = restored === undefined ? queue.options?.store?.stood : undefined;
+
+    if (stood !== undefined) {
+      yield* drawnOn;
+      yield* Effect.onInterrupt(stood, () => undrawn);
+    }
+
+    const joined =
+      plan === undefined || asked === undefined
+        ? undefined
+        : joinedBy(rows, queue, plan.name, keys)?.joined({ input: asked });
+
+    if (joined !== undefined) {
+      yield* undrawn;
+
+      // SAFETY: a waiting write is joined only by a write of its own declaration, named alike, so it answers that declaration's answer.
+      return yield* joined as Effect.Effect<Answer>;
+    }
 
     const askedAs = queue.options?.holder?.();
     const mintKey = queue.options?.mintKey;
@@ -1822,14 +1870,6 @@ function written<Row extends object, Change, Input, Answer>(
         before.filter((each) => Deferred.isDoneUnsafe(each.reached)),
         (each) => each.dropped,
       ),
-    );
-
-    const drawnOn = Effect.andThen(
-      movedBy(rows, keys, () => {
-        rows.standing = [...rows.standing, write];
-        adopted(rows, keys);
-      }),
-      Effect.forEach(besides, (beside) => beside.lay, { discard: true }),
     );
 
     const drop = Effect.suspend(() => {
@@ -2483,20 +2523,17 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
       stand: (kind, read) =>
         Effect.flatMap(rowsOf(kind), (rows) => stood(rows, read, options?.store?.rows)),
       write: (declaration, input) =>
-        Effect.andThen(
-          options?.store?.stood ?? Effect.void,
-          Effect.flatMap(rowsOf(declaration.kind), (rows) =>
-            Effect.suspend(() => {
-              rows.busy += 1;
+        Effect.flatMap(rowsOf(declaration.kind), (rows) =>
+          Effect.suspend(() => {
+            rows.busy += 1;
 
-              return written(rows, queue, declaration, input, rowsOf);
-            }).pipe(
-              Effect.ensuring(
-                Effect.sync(() => {
-                  rows.busy -= 1;
-                  rows.eased();
-                }),
-              ),
+            return written(rows, queue, declaration, input, rowsOf);
+          }).pipe(
+            Effect.ensuring(
+              Effect.sync(() => {
+                rows.busy -= 1;
+                rows.eased();
+              }),
             ),
           ),
         ),
