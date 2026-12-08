@@ -3,7 +3,7 @@ import {
   type AgentSandboxSite,
   agentSandboxSiteOf,
   placedCloudAgentSandboxProvider,
-  sessionSandboxProviderOf,
+  sessionSandboxRecordOf,
 } from "@repo/database/models/agent-sandbox-placement";
 import { sessionAgentOf } from "@repo/database/models/agent-session-sandboxes";
 import { hostMachineOf } from "@repo/database/models/host-sandboxes";
@@ -116,7 +116,7 @@ export const sessionPlacedSandbox = (
 ): Effect.Effect<SandboxService, SandboxUnavailable, DatabaseServices | SandboxRegistry> =>
   Effect.gen(function* () {
     const registry = yield* SandboxRegistry;
-    const recorded = yield* storeRead(sessionSandboxProviderOf(sessionId));
+    const recorded = yield* storeRead(sessionSandboxRecordOf(sessionId));
 
     if (Option.isNone(recorded)) {
       const agent = yield* storeRead(sessionAgentOf(sessionId));
@@ -126,9 +126,13 @@ export const sessionPlacedSandbox = (
         : registry.cloud(registry.deploymentDefault);
     }
 
-    if (recorded.value === null) return yield* unavailable(PLACEMENT.UNKNOWN, false);
+    const { provider, agentId } = recorded.value;
 
-    return yield* registry.cloud(recorded.value);
+    if (provider === null) return yield* unavailable(PLACEMENT.UNKNOWN, false);
+
+    return yield* registry.cloudProviders.includes(provider)
+      ? registry.cloud(provider)
+      : agentPlacedSandbox(agentId);
   });
 
 export const onAgentSandbox = <A, E, R>(

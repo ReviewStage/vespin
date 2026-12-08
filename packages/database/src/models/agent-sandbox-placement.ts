@@ -51,11 +51,14 @@ const placeProvider = SqlSchema.findOneOption({
 
 const findSessionProvider = SqlSchema.findOneOption({
   Request: Schema.String,
-  Result: Schema.Struct({ provider: StoredSandboxProviderSchema }),
+  Result: Schema.Struct({ provider: StoredSandboxProviderSchema, agentId: Schema.String }),
   execute: (sessionId) =>
     Database.use((db) =>
       db
-        .select({ provider: agentSessionSandboxTable.provider })
+        .select({
+          provider: agentSessionSandboxTable.provider,
+          agentId: agentSessionSandboxTable.agentId,
+        })
         .from(agentSessionSandboxTable)
         .where(eq(agentSessionSandboxTable.sessionId, sessionId))
         .limit(1),
@@ -95,11 +98,13 @@ export function placedCloudAgentSandboxProvider(
   );
 }
 
-export function sessionSandboxProviderOf(
+export interface SessionSandboxRecord {
+  readonly provider: SandboxProviderKey | null;
+  readonly agentId: string;
+}
+
+export function sessionSandboxRecordOf(
   sessionId: string,
-): PlacementEffect<Option.Option<SandboxProviderKey | null>> {
-  return Effect.map(
-    findSessionProvider(sessionId),
-    Option.map((row) => row.provider),
-  );
+): PlacementEffect<Option.Option<SessionSandboxRecord>> {
+  return findSessionProvider(sessionId);
 }

@@ -189,6 +189,39 @@ it.layer(getTestDB())("an agent's sandbox placement", (it) => {
       }),
   );
 
+  it.effect("reaches a recorded host session's sandbox on its agent's own device", () =>
+    Effect.gen(function* () {
+      const { userId, agent } = yield* openPlacedWorkspace;
+      const deviceId = yield* openDevice(userId);
+      const placed = yield* agent();
+      const sessionId = `wrun_${randomUUID()}`;
+      yield* onDevice(placed, deviceId, SANDBOX_PROVIDER.HOST);
+      yield* Database.use((db) =>
+        db.insert(agentSessionSandboxTable).values({
+          sessionId,
+          agentId: placed,
+          provider: SANDBOX_PROVIDER.HOST,
+          instanceId: "vm-recorded",
+          recordedAt: SET_AT,
+        }),
+      );
+
+      const device = yield* DEFAULT_VERCEL.open({
+        kind: SANDBOX_PLACEMENT.DEVICE,
+        provider: SANDBOX_PROVIDER.HOST,
+        userId,
+        deviceId,
+        arch: DEVICE_LAYOUT.arch,
+      });
+
+      const reached = yield* sessionPlacedSandbox(sessionId).pipe(
+        Effect.provideService(SandboxRegistry, DEFAULT_VERCEL),
+      );
+
+      assert.equal(reached, device);
+    }),
+  );
+
   it.effect("places a host agent on its own device's VMs, never on another account's", () =>
     Effect.gen(function* () {
       const { userId, agent } = yield* openPlacedWorkspace;
