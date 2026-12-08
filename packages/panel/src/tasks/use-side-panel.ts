@@ -38,6 +38,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -390,6 +391,12 @@ export interface StagedSidePanel extends Omit<SidePanelState, "tab"> {
 
 interface StandingStop {
   readonly stop: string | undefined;
+}
+
+interface PanelStand {
+  readonly stop: string | undefined;
+  readonly keptOn: string | undefined;
+  readonly settling: boolean;
 }
 
 interface HeldState extends Omit<SidePanelState, "tabs" | "tab" | "tasks" | "pins"> {
@@ -1782,9 +1789,20 @@ export function useSidePanel(
   const carriedHere = asked?.carry === true && asked.task === taskId;
   const [mountStop] = useState(stop);
   const standsOn = (was: HeldState) => (was.standing === undefined ? mountStop : was.standing.stop);
+  const settling = carrying || carriedHere || passing !== undefined;
+  const restoresAt = (was: HeldState, at: PanelStand) => !at.settling && standsOn(was) !== at.stop;
 
-  const restores = (was: HeldState) =>
-    standsOn(was) !== stop && !carrying && !carriedHere && passing === undefined;
+  const restoredAt = (was: HeldState, at: PanelStand) => ({
+    ...withPanelOf(was, at.keptOn),
+    standing: { stop: at.stop },
+  });
+
+  const restores = (was: HeldState) => restoresAt(was, { stop, keptOn, settling });
+  const here = useRef<PanelStand>({ stop, keptOn, settling });
+
+  useLayoutEffect(() => {
+    here.current = { stop, keptOn, settling };
+  }, [stop, keptOn, settling]);
 
   const state = useMemo(
     () => (restores(holding) ? withPanelOf(holding, keptOn) : holding),
@@ -1809,17 +1827,15 @@ export function useSidePanel(
 
   const update = useCallback(
     (change: (held: HeldState) => HeldState) => {
-      const restored = (was: HeldState) => {
-        if (!restores(was)) return change(was);
-        const next = change(withPanelOf(was, keptOn));
+      const at = here.current;
 
-        return next === was ? was : { ...next, standing: { stop } };
-      };
+      const restored = (was: HeldState) =>
+        restoresAt(was, at) ? change(restoredAt(was, at)) : change(was);
 
       if (stage === undefined) setKept(restored);
       else setMoved((was) => restored(was ?? stage));
     },
-    [stage, keptOn, stop, carrying, carriedHere, passing, mountStop],
+    [stage, mountStop],
   );
 
   const settle = (change: (held: HeldState) => HeldState) => {
@@ -1834,15 +1850,21 @@ export function useSidePanel(
   useEffect(() => {
     if (!restoring) return undefined;
 
-    const restored = (was: HeldState) =>
-      restores(was) ? { ...withPanelOf(was, keptOn), standing: { stop } } : was;
+    const at = { stop, keptOn, settling: false };
+    const restored = (was: HeldState) => (restoresAt(was, at) ? restoredAt(was, at) : was);
 
-    return afterPaint(() =>
-      startTransition(() => {
-        if (stage === undefined) setKept(restored);
-        else setMoved((was) => restored(was ?? stage));
-      }),
-    );
+    const restore = () => {
+      if (stage === undefined) setKept(restored);
+      else setMoved((was) => restored(was ?? stage));
+    };
+
+    const pending = afterPaint(() => startTransition(restore));
+
+    return () => {
+      pending();
+
+      if (here.current.stop !== at.stop) restore();
+    };
   }, [restoring, stage, keptOn, stop]);
 
   const shells = useOwnedShells(useContext(TerminalsContext).held, useWindowAccount());

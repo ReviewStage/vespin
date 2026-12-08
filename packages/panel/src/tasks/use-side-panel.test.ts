@@ -5,6 +5,7 @@ import { fileTab, pageTab } from "@repo/ui/tab-strip-model";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, test } from "vitest";
+import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { type OpenTask, type SidePanelControl, useSidePanel } from "./use-side-panel.js";
 
 const PAGE = "page-funnel";
@@ -14,6 +15,7 @@ const MANAGER = "agent-manager";
 const MISSING = ".sandbox/agent.env";
 const SHARED_KEY = "app.sidePanel";
 const OTHER_WIDTH = 612;
+const NEXT = "task-next";
 
 afterEach(() => {
   document.body.innerHTML = "";
@@ -124,13 +126,64 @@ test("The side panel stands as each task left it across a switch", () => {
 
   stand({ id: LINKED, holds: {} }, [PAGE]);
   act(() => panel?.onOpen(pageTab(PAGE)));
+  const width = panel?.width;
   stand({ id: BEFORE, holds: {} }, [PAGE]);
 
   assert.equal(panel?.open, false);
-
+  act(() => panel?.onResize(OTHER_WIDTH));
   stand({ id: LINKED, holds: {} }, [PAGE]);
 
   assert.equal(panel?.open, true);
+  assert.equal(panel?.width, width);
+  act(() => root.unmount());
+});
+
+test("A panel opened on a narrow window's task stays open when the task left reports its tabs late", () => {
+  let panel: SidePanelControl | undefined;
+
+  function Probe({ task, room }: { task: OpenTask; room: ShellRoom }): null {
+    panel = useSidePanel(undefined, task, undefined, [], [PAGE], undefined, room);
+
+    return null;
+  }
+
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+
+  const stand = (task: OpenTask) =>
+    act(() => root.render(createElement(Probe, { task, room: SHELL_ROOM.NARROW })));
+
+  stand({ id: LINKED, holds: {} });
+  act(() => panel?.onOpen(pageTab(PAGE)));
+  const leftLate = panel?.onViewedAt;
+  stand({ id: BEFORE, holds: {} });
+  act(() => panel?.onOpen(pageTab(PAGE)));
+  act(() => leftLate?.(LINKED, [], [], 1));
+
+  assert.equal(panel?.open, true);
+  act(() => root.unmount());
+});
+
+test("A page carried from a task the window just returned to follows it to the next task", () => {
+  let panel: SidePanelControl | undefined;
+
+  function Probe({ task }: { task: OpenTask }): null {
+    panel = useSidePanel(undefined, task);
+
+    return null;
+  }
+
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  const stand = (task: OpenTask) => act(() => root.render(createElement(Probe, { task })));
+
+  stand({ id: LINKED, holds: {} });
+  act(() => panel?.onOpen(pageTab(PAGE)));
+  stand({ id: BEFORE, holds: {} });
+  act(() => panel?.onSetOpen(true));
+  stand({ id: LINKED, holds: {} });
+  act(() => panel?.onCarry());
+  stand({ id: NEXT, holds: {} });
+
+  assert.deepEqual(panel?.tab, pageTab(PAGE));
   act(() => root.unmount());
 });
 
