@@ -54,6 +54,8 @@ interface FakeSession {
 interface FakeVm {
   readonly machines: Map<string, string>;
   readonly sessions: Map<string, FakeSession>;
+  readonly bound: Set<string>;
+  readonly bootedBound: Set<string>;
 }
 
 const COMMAND_ID = "5a1c3d0e-7b2f-4e8a-9c6d-2f4b1e3a7c90";
@@ -63,7 +65,12 @@ const AGENT_UID = 1001;
 const AGENT_GID = 1002;
 const ENDING_COMMAND = ["sh", "-c", "echo out; echo boom >&2; exit 7"];
 
-const decodeNamed = Schema.decodeUnknownSync(Schema.Struct({ name: Schema.String }));
+const decodeNamed = Schema.decodeUnknownSync(
+  Schema.Struct({
+    name: Schema.String,
+    credentials: Schema.optionalKey(Schema.Array(Schema.Unknown)),
+  }),
+);
 
 interface FakeMachine {
   readonly name: string;
@@ -84,7 +91,8 @@ type FakeSmolvmAnswer =
       readonly output: readonly FakeChunk[];
     }
   | { readonly stdinApplied: number }
-  | { readonly path: string; readonly size: number };
+  | { readonly path: string; readonly size: number }
+  | { readonly live: boolean; readonly atNextStart: boolean };
 
 const ExecAskSchema = Schema.Struct({
   command: Schema.Array(Schema.String),
@@ -248,8 +256,10 @@ const fakeSmolvm = (socket: string, vm: FakeVm) =>
         }
 
         if (url.pathname === MACHINES && method === "POST") {
-          const { name: made } = decodeNamed(body);
+          const { name: made, credentials = [] } = decodeNamed(body);
           machines.set(made, "created");
+
+          if (credentials.length > 0) vm.bound.add(made);
 
           return answer(200, { name: made, state: "created" });
         }
@@ -268,7 +278,23 @@ const fakeSmolvm = (socket: string, vm: FakeVm) =>
 
         if (action === undefined) return answer(200, { name: decoded, state });
 
-        if (action === "start") machines.set(decoded, "running");
+        if (action === "credential-bindings") {
+          vm.bound.add(decoded);
+          const running = state === "running";
+
+          return answer(200, {
+            live: running && vm.bootedBound.has(decoded),
+            atNextStart: running && !vm.bootedBound.has(decoded),
+          });
+        }
+
+        if (action === "credential-values") return response.writeHead(204).end();
+
+        if (action === "start") {
+          machines.set(decoded, "running");
+
+          if (vm.bound.has(decoded)) vm.bootedBound.add(decoded);
+        }
 
         if (action === "stop") machines.set(decoded, "stopped");
 
@@ -393,6 +419,8 @@ const answeringAll = (vm: FakeVm, asked: readonly Asked[], standing?: string) =>
 const fakeVm = (machines = new Map<string, string>()): FakeVm => ({
   machines,
   sessions: new Map(),
+  bound: new Set(),
+  bootedBound: new Set(),
 });
 
 const answering = (
@@ -425,6 +453,7 @@ describe("composeSandboxRequests", () => {
         memoryMib: 8192,
         user: "agent",
         homeFolders: ["/home/agent/.codex"],
+        credentialBindings: [{ host: "api.anthropic.com", header: "x-api-key" }],
         tags: {},
         branchable: false,
       });
@@ -445,6 +474,9 @@ describe("composeSandboxRequests", () => {
         cpus: 4,
         memoryMb: 8192,
         network: true,
+        credentials: [
+          { name: "vespin-0", allowed_hosts: ["api.anthropic.com"], set_header: "x-api-key" },
+        ],
       });
 
       const [, made] = calls.filter((call) => call.path.endsWith("/exec"));
@@ -521,6 +553,7 @@ describe("composeSandboxRequests", () => {
         memoryMib: 8192,
         user: "agent",
         homeFolders: [],
+        credentialBindings: [],
         tags: {},
         source: "source-acme",
         branchable: false,
@@ -528,6 +561,110 @@ describe("composeSandboxRequests", () => {
 
       expect(outcome).toEqual({ outcome: SANDBOX_OUTCOME.UNSUPPORTED });
       expect(machines.size).toBe(0);
+    }),
+  );
+
+  it.effect(
+    "boots a VM with its credential bindings, then sets and replaces their values without a restart",
+    () =>
+      Effect.gen(function* () {
+        const targets = [
+          { host: "api.anthropic.com", header: "x-api-key" },
+          { host: "github.com", header: "authorization" },
+          { host: "api.github.com", header: "authorization" },
+        ] as const;
+
+        const credentials = (anthropic: string, github: string) => ({
+          bindings: [
+            { ...targets[0], placeholder: "fixture-anthropic-placeholder", value: anthropic },
+            { ...targets[1], value: github },
+            { ...targets[2], value: github },
+          ],
+        });
+
+        const { outcomes, calls } = yield* answeringAll(fakeVm(), [
+          {
+            kind: SANDBOX_REQUEST_KIND.CREATE,
+            args: {
+              image: DIGEST,
+              vcpus: 4,
+              memoryMib: 8192,
+              user: "agent",
+              homeFolders: [],
+              credentialBindings: targets,
+              tags: {},
+              branchable: false,
+            },
+          },
+          {
+            kind: SANDBOX_REQUEST_KIND.SET_CREDENTIALS,
+            args: credentials("fixture-anthropic-1", "Basic fixture-github-1"),
+          },
+          {
+            kind: SANDBOX_REQUEST_KIND.SET_CREDENTIALS,
+            args: credentials("fixture-anthropic-2", "Basic fixture-github-2"),
+          },
+        ]);
+
+        expect(outcomes.slice(1)).toEqual([
+          done({ kind: SANDBOX_REQUEST_KIND.SET_CREDENTIALS }),
+          done({ kind: SANDBOX_REQUEST_KIND.SET_CREDENTIALS }),
+        ]);
+
+        expect(calls.find((call) => call.path === MACHINES)?.body).toMatchObject({
+          credentials: [
+            { name: "vespin-0", allowed_hosts: ["api.anthropic.com"], set_header: "x-api-key" },
+            { name: "vespin-1", allowed_hosts: ["github.com"], set_header: "authorization" },
+            { name: "vespin-2", allowed_hosts: ["api.github.com"], set_header: "authorization" },
+          ],
+        });
+
+        const credentialCalls = calls.filter((call) => call.path.includes("/credential-"));
+
+        expect(touched(credentialCalls)).toEqual([
+          `PUT ${MACHINES}/${SANDBOX}/credential-bindings`,
+          `PUT ${MACHINES}/${SANDBOX}/credential-values`,
+          `PUT ${MACHINES}/${SANDBOX}/credential-bindings`,
+          `PUT ${MACHINES}/${SANDBOX}/credential-values`,
+        ]);
+
+        expect(calls.filter((call) => call.path.endsWith("/start"))).toHaveLength(1);
+
+        expect(credentialCalls[1]?.body).toEqual({
+          values: {
+            "vespin-0": "fixture-anthropic-1",
+            "vespin-1": "Basic fixture-github-1",
+            "vespin-2": "Basic fixture-github-1",
+          },
+        });
+
+        expect(credentialCalls[3]?.body).toEqual({
+          values: {
+            "vespin-0": "fixture-anthropic-2",
+            "vespin-1": "Basic fixture-github-2",
+            "vespin-2": "Basic fixture-github-2",
+          },
+        });
+      }),
+  );
+
+  it.effect("restarts a running VM made without credential bindings so they take effect", () =>
+    Effect.gen(function* () {
+      const { outcome, calls } = yield* answering(
+        new Map<string, string>(),
+        SANDBOX_REQUEST_KIND.SET_CREDENTIALS,
+        { bindings: [{ host: "github.com", header: "authorization", value: "Basic fixture" }] },
+        "running",
+      );
+
+      expect(outcome).toEqual(done({ kind: SANDBOX_REQUEST_KIND.SET_CREDENTIALS }));
+
+      expect(touched(calls)).toEqual([
+        `PUT ${MACHINES}/${SANDBOX}/credential-bindings`,
+        `PUT ${MACHINES}/${SANDBOX}/credential-values`,
+        `POST ${MACHINES}/${SANDBOX}/stop`,
+        `POST ${MACHINES}/${SANDBOX}/start`,
+      ]);
     }),
   );
 

@@ -94,6 +94,18 @@ const decodeExecSession = Schema.decodeUnknownEffect(
 
 const decodeError = Schema.decodeUnknownOption(Schema.fromJsonString(SmolvmErrorSchema));
 
+const SmolvmCredentialBindingsTakenSchema = Schema.Struct({
+  live: Schema.Boolean,
+  atNextStart: Schema.Boolean,
+  deferred: Schema.optionalKey(Schema.Array(Schema.String)),
+});
+
+type SmolvmCredentialBindingsTaken = typeof SmolvmCredentialBindingsTakenSchema.Type;
+
+const decodeBindingsTaken = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(SmolvmCredentialBindingsTakenSchema),
+);
+
 class SmolvmUnanswered extends Data.TaggedError("SmolvmUnanswered")<{
   readonly cause: unknown;
 }> {}
@@ -116,6 +128,7 @@ export interface SmolvmCreate {
   readonly cpus: number;
   readonly memoryMb: number;
   readonly network: boolean;
+  readonly credentials: readonly SmolvmCredentialBinding[];
 }
 
 export interface SmolvmExecAsk {
@@ -147,8 +160,24 @@ interface SmolvmExecSessionBody extends SmolvmExecSessionAsk {
   readonly interactive: boolean;
 }
 
+export interface SmolvmCredentialBinding {
+  readonly name: string;
+  readonly allowed_hosts: readonly string[];
+  readonly set_header: string;
+}
+
+interface SmolvmCredentialBindings {
+  readonly credentials: readonly SmolvmCredentialBinding[];
+}
+
+interface SmolvmCredentialValues {
+  readonly values: Readonly<Record<string, string>>;
+}
+
 type SmolvmBody =
   | SmolvmCreate
+  | SmolvmCredentialBindings
+  | SmolvmCredentialValues
   | SmolvmExecAsk
   | SmolvmExecSessionBody
   | SmolvmStdinFrame
@@ -369,3 +398,26 @@ export const smolvmFileWrite = (
   file: SmolvmFileWrite,
 ): Effect.Effect<void, SmolvmFailure> =>
   Effect.asVoid(okBody(socket, HTTP_METHOD.PUT, filePath(name, file), file.contents));
+
+export const smolvmSetCredentialBindings = (
+  socket: string,
+  name: string,
+  credentials: readonly SmolvmCredentialBinding[],
+): Effect.Effect<SmolvmCredentialBindingsTaken, SmolvmFailure> =>
+  Effect.flatMap(
+    okBody(socket, HTTP_METHOD.PUT, machinePath(name, "credential-bindings"), { credentials }),
+    read(decodeBindingsTaken),
+  );
+
+export const smolvmSetCredentialValues = (
+  socket: string,
+  name: string,
+  values: Readonly<Record<string, string>>,
+): Effect.Effect<void, SmolvmFailure> =>
+  Effect.flatMap(
+    called(socket, HTTP_METHOD.PUT, machinePath(name, "credential-values"), { values }),
+    (answer) =>
+      answer.status === HTTP.NO_CONTENT || answer.status === HTTP.OK
+        ? Effect.void
+        : Effect.fail(refusedBy(answer)),
+  );

@@ -112,10 +112,16 @@ function answer<const Kind extends SandboxRequestKind, Fields extends EffectSche
   return EffectSchema.Struct({ kind: EffectSchema.Literal(kind), ...fields });
 }
 
-const credentialBindingSchema = EffectSchema.Struct({
+const credentialTargetFields = {
   host: EffectSchema.String.check(EffectSchema.isMinLength(1)),
   header: EffectSchema.String.check(EffectSchema.isMinLength(1)),
-  placeholder: EffectSchema.String.check(EffectSchema.isMinLength(1)),
+};
+
+const credentialTargetSchema = EffectSchema.Struct(credentialTargetFields);
+
+export const sandboxCredentialBindingSchema = EffectSchema.Struct({
+  ...credentialTargetFields,
+  placeholder: EffectSchema.optionalKey(EffectSchema.String.check(EffectSchema.isMinLength(1))),
   value: EffectSchema.String,
 });
 
@@ -152,6 +158,7 @@ const sandboxStepSchema = EffectSchema.Union([
     memoryMib: positiveInt,
     user: userNameSchema,
     homeFolders: EffectSchema.Array(vmPath),
+    credentialBindings: EffectSchema.Array(credentialTargetSchema),
     tags: environmentSchema,
     source: EffectSchema.optionalKey(sandboxNameSchema),
     branchable: EffectSchema.Boolean,
@@ -195,7 +202,7 @@ const sandboxStepSchema = EffectSchema.Union([
     ),
   }),
   request(SANDBOX_REQUEST_KIND.SET_CREDENTIALS, {
-    bindings: EffectSchema.Array(credentialBindingSchema),
+    bindings: EffectSchema.Array(sandboxCredentialBindingSchema),
   }),
   request(SANDBOX_REQUEST_KIND.SET_BRANCH_POINT, nothing),
   request(SANDBOX_REQUEST_KIND.REPORT, { vms: EffectSchema.Array(heldVmSchema) }),
