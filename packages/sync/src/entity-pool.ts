@@ -58,6 +58,7 @@ export interface RestoredBehind {
 export interface RowKind<Row extends object, Change, Window extends HeldWindow = HeldWindow> {
   readonly key: (row: Row) => string;
   readonly stored?: StoredKind;
+  readonly keyed?: IndexedField<Row>;
   readonly keptOffDisk?: true;
   readonly indexed?: readonly Indexed<Row>[];
   readonly first?: (rows: RowCollection<Row, string>) => Window;
@@ -557,28 +558,38 @@ function confirmersOf<Row extends object, Change>(
       },
     };
 
-    return Effect.as(unloaded.length === 0 ? Effect.void : keyedIn(rows, unloaded), [standIn]);
+    const keyed = rows.kind.keyed;
+
+    const placed =
+      unloaded.length === 0
+        ? Effect.void
+        : keyed === undefined
+          ? Effect.asVoid(patchedAndDrawn(rows, new Map(), unloaded))
+          : keyedIn(rows, keyed, unloaded);
+
+    return Effect.as(placed, [standIn]);
   });
 }
 
 function keyedIn<Row extends object, Change>(
   rows: KindRows<Row, Change>,
+  keyed: IndexedField<Row>,
   keys: readonly string[],
 ): Effect.Effect<void> {
   const collection = rows.synced.collection;
 
-  const keyed = () =>
+  const window = () =>
     createLiveQueryCollection({
       query: (q) =>
         q.from({ row: collection }).where(({ row }) =>
-          // SAFETY: every kind's key reads one field, so on the query's row it answers that field's reference.
-          inArray(rows.kind.key(row as unknown as Row), [...keys]),
+          // SAFETY: a query's row and an index's row are the same ref proxy, typed apart only by their virtual fields.
+          inArray(keyed(row as Parameters<IndexedField<Row>>[0]), [...keys]),
         ),
       startSync: true,
       gcTime: 0,
     });
 
-  return Effect.map(keptRowsIn(rows, keyed), (found) => {
+  return Effect.map(keptRowsIn(rows, window), (found) => {
     rows.synced.adopt([...found.values()]);
   });
 }

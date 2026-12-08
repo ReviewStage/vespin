@@ -17,6 +17,7 @@ export interface PinRow {
 export const PIN: RowKind<PinRow, never> = {
   key: (pin) => pin.id,
   stored: SWITCHED_STORED.PIN,
+  keyed: (pin) => pin.id,
   indexed: [{ field: (pin) => pin.agentId }, { field: (pin) => pin.pinnedAt }],
   drawn: () => undefined,
 };

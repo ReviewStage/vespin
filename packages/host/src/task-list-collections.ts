@@ -51,6 +51,7 @@ const KEPT_COLD_TASKS = 200;
 export const PLAN: RowKind<PlanRow, FieldChange<PlanRow>> = {
   ...fieldKind((row: PlanRow) => row.id),
   stored: SWITCHED_STORED.PLAN,
+  keyed: (row) => row.id,
   keptOffDisk: true,
   indexed: [{ field: (row) => row.id }, { field: (row) => row.updatedAt }],
   first: newestPlans,
@@ -59,6 +60,7 @@ export const PLAN: RowKind<PlanRow, FieldChange<PlanRow>> = {
 export const AGENT: RowKind<AgentRow, FieldChange<AgentRow>> = {
   ...fieldKind((row: AgentRow) => row.id),
   stored: SWITCHED_STORED.AGENT,
+  keyed: (row) => row.id,
   keptOffDisk: true,
   indexed: [
     { field: (row) => row.id },

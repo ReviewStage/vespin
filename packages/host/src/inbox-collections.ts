@@ -223,6 +223,7 @@ export type PlacedInboxFields = Omit<InboxItem, "thread"> & { readonly taskId: s
 export const INBOX_THREAD: RowKind<PlacedInboxRow, InboxChange> = {
   key: (row) => row.id,
   stored: { name: "inboxThread", version: INBOX_KEPT_VERSION },
+  keyed: (row) => row.id,
   drawn: (change, row) => (row === undefined ? undefined : drawnRow(change, row)),
 };
 

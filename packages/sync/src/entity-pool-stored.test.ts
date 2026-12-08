@@ -29,6 +29,7 @@ interface Row {
 const STORED: RowKind<Row, FieldChange<Row>> = {
   ...fieldKind((row: Row) => row.id),
   stored: { name: "row", version: 1 },
+  keyed: (row) => row.id,
 };
 
 const KEPT = { name: "rows", kind: "row" } as const;

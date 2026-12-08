@@ -17,6 +17,7 @@ import { SWITCHED_STORED } from "./sync-switches.js";
 export const TASK_RECORD: RowKind<Task, FieldChange<Task>> = {
   ...fieldKind<Task>((task) => task.id),
   stored: SWITCHED_STORED.TASK_RECORD,
+  keyed: (task) => task.id,
   indexed: [{ field: (task) => task.id }],
 };
 
