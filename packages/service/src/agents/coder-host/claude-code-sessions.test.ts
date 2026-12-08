@@ -636,10 +636,46 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect.each([
-    { name: "holds this deploy's runner", stale: false, garbled: false, exit: 0, uploads: false },
-    { name: "holds an older runner", stale: true, garbled: false, exit: 0, uploads: true },
-    { name: "answers garbled digests", stale: false, garbled: true, exit: 0, uploads: true },
-    { name: "fails its digest read", stale: false, garbled: false, exit: 1, uploads: true },
+    {
+      name: "holds this deploy's runner",
+      stale: false,
+      garbled: false,
+      exit: 0,
+      unreadable: false,
+      uploads: false,
+    },
+    {
+      name: "holds an older runner",
+      stale: true,
+      garbled: false,
+      exit: 0,
+      unreadable: false,
+      uploads: true,
+    },
+    {
+      name: "answers garbled digests",
+      stale: false,
+      garbled: true,
+      exit: 0,
+      unreadable: false,
+      uploads: true,
+    },
+    {
+      name: "fails its digest read",
+      stale: false,
+      garbled: false,
+      exit: 1,
+      unreadable: false,
+      uploads: true,
+    },
+    {
+      name: "holds this deploy's runner where the agent cannot read it",
+      stale: false,
+      garbled: false,
+      exit: 0,
+      unreadable: true,
+      uploads: true,
+    },
   ])("a launch on a machine that $name uploads the runner only where it differs", (row) =>
     Effect.gen(function* () {
       const api = runnerSandboxApi();
@@ -655,8 +691,16 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         return row.garbled ? `${digest.slice(0, 12)}  ${file.name}` : `${digest}  ${file.name}`;
       }).join("\n");
 
-      api.hooks.runStdout = (args) => (args[0] === "--" ? listed : undefined);
-      api.hooks.runExit = (args) => (args[0] === "--" ? row.exit : 0);
+      const digestRead = (args: readonly string[]) => args.includes(RUNNER_UNIT.BUNDLE);
+      const asAgent = (args: readonly string[]) => args[args.indexOf("-u") + 1] === "agent";
+
+      api.hooks.runStdout = (args) => (digestRead(args) ? listed : undefined);
+
+      api.hooks.runExit = (args) => {
+        if (!digestRead(args)) return 0;
+
+        return row.unreadable && asAgent(args) ? 1 : row.exit;
+      };
 
       const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(Effect.provide(services(api)));
 

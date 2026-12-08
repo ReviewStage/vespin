@@ -1324,8 +1324,8 @@ export function sandboxMachine(
 
           const standing = yield* api
             .run(place, {
-              command: "sha256sum",
-              args: ["--", ...runner.map((file) => file.name)],
+              command: "sudo",
+              args: ["-n", "-u", AGENT_USER, "sha256sum", "--", ...runner.map((file) => file.name)],
               cwd: RUNNER_DIRECTORY,
             })
             .pipe(
