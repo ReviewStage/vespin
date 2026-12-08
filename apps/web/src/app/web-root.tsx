@@ -20,6 +20,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import type * as HttpClient from "effect/http/HttpClient";
 import { createRoot } from "react-dom/client";
 import { browserLinkPlatform } from "../link-platform";
+import { fetchTakingEarlySession } from "./early-session";
 import { withLoadLink } from "./load-link";
 import { browserLoadedFresh, handOffToMacApp } from "./mac-app-handoff";
 import { WebAppearance } from "./web-appearance";
@@ -39,6 +40,11 @@ export interface WebAppOptions {
 }
 
 const TAB_FAILED = "This page could not be shown.";
+
+const TAB_HTTP_CLIENT = Layer.provide(
+  FetchHttpClient.layer,
+  Layer.succeed(FetchHttpClient.Fetch, fetchTakingEarlySession),
+);
 
 function reloadTab(): void {
   location.reload();
@@ -62,7 +68,7 @@ export async function mountWebApp(
   const loadedFresh = browserLoadedFresh(tabHistory.location);
   const linkPlatform = options.linkPlatform ?? browserLinkPlatform();
   const sentry = startWebSentry(options.sentry ?? webSentryBuild());
-  const httpClient = options.httpClient ?? FetchHttpClient.layer;
+  const httpClient = options.httpClient ?? TAB_HTTP_CLIENT;
 
   let runtime: ManagedRuntime.ManagedRuntime<
     WebHostTag | HostTag,
