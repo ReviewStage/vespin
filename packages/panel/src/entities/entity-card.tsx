@@ -12,6 +12,7 @@ import { AppCard } from "../actor-ref.js";
 import { tabCard } from "../desktop/tab-card.js";
 import {
   AutomationChipCard,
+  MessageChipCard,
   PageChipCard,
   PersonChipCard,
   SectionChipCard,
@@ -26,7 +27,6 @@ import {
   MentionedAgentCard,
   PullRequestChipCard,
 } from "../tasks/mentioned-agent-card.js";
-import { MessageChipCard } from "../tasks/message-chip-card.js";
 import { ServerCard } from "../tasks/server-card.js";
 import { TAB_KIND } from "../tasks/tab-look.js";
 import { MachineChipCard } from "../tasks/workspace-machines.js";
