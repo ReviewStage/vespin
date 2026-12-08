@@ -3,11 +3,10 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
-import { LATER_SUBJECT } from "@repo/database/later-vocabulary";
 import { createAgent } from "@repo/database/models/agent-store";
 import type { AttachmentBody } from "@repo/database/models/attachment-body";
 import { createAutomation } from "@repo/database/models/automation-store";
-import { listLaterItems, putLaterItem } from "@repo/database/models/later-items";
+import { listLaterItems } from "@repo/database/models/later-items";
 import { createTask, updateTask } from "@repo/database/models/task-store";
 import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
@@ -624,7 +623,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
   );
 
   it.effect(
-    "a reminder set the old way lands on the message it names, else the open ask, else the first message, reads back as the thread's earliest, and a null takes the thread's reminders away and leaves what is only saved",
+    "a reminder set the old way lands on the message it names, else the open ask, else the first message, reads back as the thread's earliest, and ending one keeps its message saved, completed where it was let go when due",
     () =>
       Effect.gen(function* () {
         const agent = yield* openAgent;
@@ -652,7 +651,13 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
           });
 
         const landed = Effect.map(listLaterItems(reader), (items) =>
-          items.map((each) => [each.messageId, each.remindAt?.getTime() ?? null]).toSorted(),
+          items
+            .map((each) => [
+              each.messageId,
+              each.remindAt?.getTime() ?? null,
+              each.completedAt !== null,
+            ])
+            .toSorted(),
         );
 
         const listening = yield* (yield* SyncListener).listen;
@@ -662,9 +667,9 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         yield* remindInboxItem(reader, asked.id, new Date(soon), first);
         const onNamed = yield* remindedOn(asked.id);
         yield* remindInboxItem(reader, plain.id, new Date(later));
-        yield* putLaterItem(reader, { kind: LATER_SUBJECT.MESSAGE, messageId: ask }, null);
         const standing = yield* landed;
         yield* remindInboxItem(reader, asked.id, null);
+        yield* remindInboxItem(reader, plain.id, null, null, new Date(later));
 
         assert.ok(
           wakes(remindedHeard, agentInboxRead.topics({ userId: reader, id: agent.agentId })),
@@ -679,17 +684,19 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         assert.deepEqual(
           standing,
           [
-            [first, soon],
-            [ask, null],
-            [plainFirst, later],
+            [first, soon, false],
+            [ask, null, false],
+            [plainFirst, later, false],
           ].toSorted(),
         );
         assert.deepEqual(yield* remindedOn(asked.id), [undefined, undefined]);
+        assert.deepEqual(yield* remindedOn(plain.id), [undefined, undefined]);
         assert.deepEqual(
           yield* landed,
           [
-            [ask, null],
-            [plainFirst, later],
+            [first, null, false],
+            [ask, null, false],
+            [plainFirst, later, true],
           ].toSorted(),
         );
       }),

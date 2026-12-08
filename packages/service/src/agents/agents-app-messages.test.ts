@@ -986,7 +986,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
   );
 
   it.effect(
-    "a member's reminder on a thread of a Manager's chat lands on their own Later row for one message of that thread, the root when none is named, and clearing it takes it away; an account outside the workspace sets none",
+    "a member's reminder on a thread of a Manager's chat lands on their own Later row for one message of that thread, the root when none is named, and clearing it keeps the message saved with no reminder; an account outside the workspace sets none",
     () =>
       Effect.gen(function* () {
         const { owner, other, agent, ask } = yield* messagedAgent(fakeAgentSessions(), {
@@ -1030,7 +1030,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
 
         const reminders = (userId: string) =>
           Effect.map(listLaterItems(userId), (items) =>
-            items.map((item) => [item.remindAt?.getTime(), item.messageId]),
+            items.map((item) => [item.remindAt?.getTime(), item.messageId]).toSorted(),
           );
 
         const db = yield* Database;
@@ -1086,10 +1086,24 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         assert.deepEqual(yield* threadReminder(owner), [until, reply, null]);
 
         yield* remind(owner, release, { until });
-        assert.deepEqual(yield* reminders(owner), [[until, yield* stored(release)]]);
+
+        assert.deepEqual(
+          yield* reminders(owner),
+          [
+            [until, yield* stored(release)],
+            [undefined, yield* stored(reply)],
+          ].toSorted(),
+        );
 
         yield* remind(owner, release, { until: null });
-        assert.deepEqual(yield* reminders(owner), []);
+
+        assert.deepEqual(
+          yield* reminders(owner),
+          [
+            [undefined, yield* stored(release)],
+            [undefined, yield* stored(reply)],
+          ].toSorted(),
+        );
         assert.deepEqual(yield* threadReminder(owner), [null, null, null]);
       }),
   );
