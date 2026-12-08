@@ -735,23 +735,38 @@ it.effect(
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 
+const heldElsewhere: EarlyTerms = { free: () => Promise.resolve(false), expire: () => undefined };
+
 it.effect("opens nothing early while another tab holds the account's kept store", () =>
   Effect.gen(function* () {
     const directory = yield* temporaryDirectoryScoped("web-kept-");
     const { memory } = memoryOf();
     yield* keptBy(earlyDisk(rawDiskIn(directory), memory, FREE));
     const opened: string[] = [];
-    const asked = Promise.withResolvers<boolean>();
 
-    earlyDisk(rawDiskIn(directory, { opened: (path) => void opened.push(path) }), memory, {
-      free: () => asked.promise,
-      expire: () => undefined,
+    const disk = earlyDisk(
+      rawDiskIn(directory, { opened: (path) => void opened.push(path) }),
+      memory,
+      heldElsewhere,
+    );
+
+    yield* Effect.promise(async () => {
+      await disk.early?.forgone();
     });
 
-    asked.resolve(false);
-    yield* Effect.promise(() => new Promise((settled) => setImmediate(settled)));
-
     assert.deepEqual(opened, []);
+  }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
+it.effect("opens the store afresh where its early open failed", () =>
+  Effect.gen(function* () {
+    const directory = yield* temporaryDirectoryScoped("web-kept-");
+    const { memory } = memoryOf();
+    yield* keptBy(earlyDisk(rawDiskIn(directory), memory, FREE));
+
+    assert.deepEqual(yield* keptBy(earlyDisk(rawDiskIn(directory), memory, heldElsewhere)), [
+      "turn-1",
+    ]);
   }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 

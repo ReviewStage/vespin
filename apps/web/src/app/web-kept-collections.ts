@@ -27,6 +27,8 @@ const OPEN_TIMEOUT = Duration.seconds(10);
 
 const KEPT_ACCOUNT_KEY = "app.kept.account";
 
+const EARLY_CLOSE_WAIT = Duration.sum(OPEN_TIMEOUT, Duration.seconds(5));
+
 const KEPT_STORE = {
   COLLECTIONS: "collections",
   WORDS: "words",
@@ -156,7 +158,7 @@ const OPFS_RAW: RawDisk<OpfsRaw> = {
   root: () => navigator.storage.getDirectory(),
   raw: async (path) => {
     const opfs = await import("./web-kept-sqlite");
-    const database = await opfs.opfsDatabase(path);
+    const database = await opfs.opfsDatabase(path, Duration.toMillis(OPEN_TIMEOUT));
 
     return {
       database,
@@ -253,7 +255,7 @@ export const earlyForgone = (
 ): Effect.Effect<void> =>
   Effect.promise(async () => {
     await disk?.early?.forgone(keptAccountId);
-  }).pipe(Effect.timeoutOption(OPEN_TIMEOUT), Effect.asVoid);
+  }).pipe(Effect.timeoutOption(EARLY_CLOSE_WAIT), Effect.asVoid);
 
 export const webKeptCollections = (
   disk: CollectionsDisk | undefined,
