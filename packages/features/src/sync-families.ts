@@ -22,7 +22,7 @@ export type SyncFamily = (typeof SYNC_FAMILY)[keyof typeof SYNC_FAMILY];
 
 export type SyncSwitch = SyncFamily["switch"];
 
-export const SYNC_FAMILY_LIST: readonly SyncFamily[] = Object.values(SYNC_FAMILY);
+const SYNC_FAMILY_LIST: readonly SyncFamily[] = Object.values(SYNC_FAMILY);
 
 export const SYNC_SWITCHES: readonly SyncSwitch[] = SYNC_FAMILY_LIST.map((family) => family.switch);
 
