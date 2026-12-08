@@ -16,7 +16,9 @@ export const RUN_ACTION_LOG = {
     COMMAND: "command",
     TITLE: "title",
     STARTED: "started",
+    BOOT: "boot",
   },
+  BOOT_ID: "/proc/sys/kernel/random/boot_id",
   STOP_GRACE_SECONDS: 5,
 } as const;
 
@@ -53,10 +55,20 @@ export interface RunActionRead {
 
 const { FILE } = RUN_ACTION_LOG;
 
+const ALIVE_SCRIPT = [
+  "this_boot() {",
+  `  [ "$(cat "$1/${FILE.BOOT}" 2>/dev/null)" = "$(cat ${RUN_ACTION_LOG.BOOT_ID} 2>/dev/null)" ]`,
+  "}",
+  "alive() {",
+  `  this_boot "$1" && { [ ! -f "$1/${FILE.PID}" ] || kill -0 "$(cat "$1/${FILE.PID}")" 2>/dev/null; }`,
+  "}",
+].join("\n");
+
 const STATE_SCRIPT = [
+  ALIVE_SCRIPT,
   "state() {",
   `  if [ -f "$1/${FILE.EXIT}" ]; then printf '${RUN_STATE.EXITED} %s' "$(cat "$1/${FILE.EXIT}")"`,
-  `  elif [ ! -f "$1/${FILE.PID}" ] || kill -0 "$(cat "$1/${FILE.PID}")" 2>/dev/null; then printf '${RUN_STATE.RUNNING}'`,
+  `  elif alive "$1"; then printf '${RUN_STATE.RUNNING}'`,
   `  else printf '${RUN_STATE.ENDED}'`,
   "  fi",
   "}",
@@ -101,8 +113,10 @@ const WRAPPER_SCRIPT = [
 
 export const FOLLOWED_RUN_SCRIPT = [
   `run=$1`,
-  `while [ ! -f "$run/${FILE.PID}" ] && [ ! -f "$run/${FILE.EXIT}" ]; do sleep 0.2; done`,
-  `if [ -f "$run/${FILE.PID}" ]; then`,
+  ALIVE_SCRIPT,
+  "waited=0",
+  `while [ ! -f "$run/${FILE.PID}" ] && [ ! -f "$run/${FILE.EXIT}" ] && this_boot "$run" && [ "$waited" -lt 50 ]; do sleep 0.2; waited=$((waited + 1)); done`,
+  `if [ -f "$run/${FILE.PID}" ] && [ ! -f "$run/${FILE.EXIT}" ] && alive "$run"; then`,
   `  tail -c +1 -F --pid="$(cat "$run/${FILE.PID}")" "$run/${FILE.LOG}" 2>/dev/null`,
   `else cat "$run/${FILE.LOG}" 2>/dev/null`,
   "fi",
@@ -179,14 +193,16 @@ export function preparedRun(run: RunActionStart): CommandAsk {
       `claim="$1${CLAIM_SUFFIX}"`,
       `mkdir -p "$(dirname "$1")"`,
       `find "$claim" -maxdepth 0 -mmin +1 -exec rmdir {} + 2>/dev/null`,
+      ALIVE_SCRIPT,
       `mkdir "$claim" 2>/dev/null || exit ${RUN_LOG_EXIT.CLAIMED}`,
-      `if [ -f "$1/${FILE.PID}" ] && [ ! -f "$1/${FILE.EXIT}" ] && kill -0 "$(cat "$1/${FILE.PID}")" 2>/dev/null; then`,
+      `if [ -f "$1/${FILE.PID}" ] && [ ! -f "$1/${FILE.EXIT}" ] && alive "$1"; then`,
       `  rmdir "$claim"`,
       `  exit ${RUN_LOG_EXIT.CLAIMED}`,
       "fi",
       `rm -rf "$1" && mkdir -p "$1" || exit 1`,
       `printf '%s' "$2" > "$1/${FILE.TITLE}"`,
       `date +%s%N > "$1/${FILE.STARTED}"`,
+      `cat ${RUN_ACTION_LOG.BOOT_ID} > "$1/${FILE.BOOT}" 2>/dev/null || : > "$1/${FILE.BOOT}"`,
     ].join("\n"),
     [runFolderOf(run.actionId), run.label],
   );

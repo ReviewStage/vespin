@@ -289,7 +289,7 @@ export const rerunKeptActions = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (saved.length === 0) return;
   const runs = yield* runsIn(api, running);
-  const due = saved.filter((action) => !runs.some((each) => each.id === action.id));
+  const due = saved.filter((action) => !runs.some((each) => each.id === action.id && each.running));
 
   if (due.length === 0) return;
   const environment = yield* workspaceEnvironmentOf(agent, AGENT_MACHINE.VERCEL);
