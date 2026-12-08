@@ -68,15 +68,40 @@ const upsertSeed = SqlSchema.void({
         .insert(workspaceSeedTable)
         .values(seed)
         .onConflictDoUpdate({
-          target: workspaceSeedTable.organizationId,
+          target: [
+            workspaceSeedTable.organizationId,
+            workspaceSeedTable.provider,
+            workspaceSeedTable.namespace,
+          ],
           set: {
-            provider: sql`excluded.provider`,
-            namespace: sql`excluded.namespace`,
             baseSnapshotId: sql`excluded.base_snapshot_id`,
             snapshotId: sql`excluded.snapshot_id`,
             builtAt: sql`excluded.built_at`,
           },
         }),
+    ),
+});
+
+const findSeeds = SqlSchema.findAll({
+  Request: Schema.Struct({ organizationId: Schema.String, namespace: Schema.String }),
+  Result: WorkspaceSeedSchema,
+  execute: ({ organizationId, namespace }) =>
+    Database.use((db) =>
+      db
+        .select({
+          provider: workspaceSeedTable.provider,
+          namespace: workspaceSeedTable.namespace,
+          baseSnapshotId: workspaceSeedTable.baseSnapshotId,
+          snapshotId: workspaceSeedTable.snapshotId,
+          builtAt: workspaceSeedTable.builtAt,
+        })
+        .from(workspaceSeedTable)
+        .where(
+          and(
+            eq(workspaceSeedTable.organizationId, organizationId),
+            eq(workspaceSeedTable.namespace, namespace),
+          ),
+        ),
     ),
 });
 
@@ -102,6 +127,13 @@ export function workspaceSeedOf(
   home: SandboxHome,
 ): WorkspaceSeedEffect<Option.Option<WorkspaceSeed>> {
   return findSeed({ organizationId, ...home });
+}
+
+export function workspaceSeedsIn(
+  organizationId: string,
+  namespace: string,
+): WorkspaceSeedEffect<readonly WorkspaceSeed[]> {
+  return findSeeds({ organizationId, namespace });
 }
 
 export function recordWorkspaceSeed(
