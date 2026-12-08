@@ -135,12 +135,13 @@ const PLATFORMS = [
   ["with the tasks family synced", SYNCED_PLATFORM, true],
 ] as const;
 
-const launchedOver = (directory: string, key: string) =>
+const launchedOver = (directory: string, ...keys: readonly [string, ...string[]]) =>
   Effect.gen(function* () {
     const copy = yield* localCopy(yield* sqliteBackend(directory));
+    let minted = 0;
 
     const pool = yield* entityPool({
-      mintKey: () => key,
+      mintKey: () => keys[Math.min(minted++, keys.length - 1)] ?? keys[0],
       replayRefused: Effect.void,
       store: copy.store,
     });
@@ -745,6 +746,58 @@ it.effect(
       assert.deepEqual(pool.queued(), []);
       assert.equal(description(INVITES)?.description.body, mine);
     }),
+);
+
+it.effect(
+  "typing after an edit the service did not answer waits behind it as one save through a relaunch, and both land in order once sent",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-edit-");
+      const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
+      const launched = launchedOver(directory, "edit-key", "typing-key");
+
+      const quit = yield* Scope.make();
+      const before = yield* Scope.provide(quit)(launched);
+      const first = yield* Scope.provide(quit)(subject(service, { pool: before.pool }));
+      yield* first.openTask(INVITES);
+      yield* followSettled;
+      const base = first.description(INVITES)?.description.body ?? "";
+      const typed = `${base}\n\nInvites expire.`;
+      const typedAfter = `${typed}\n\nAdmins can resend them.`;
+      const typedLast = `${typedAfter}\n\nA resend starts the week again.`;
+      service.editUntaken = TASK_CALL_FAILURE.UNANSWERED;
+
+      for (const [from, value] of [
+        [base, typed],
+        [typed, typedAfter],
+        [typedAfter, typedLast],
+      ] as const) {
+        yield* Effect.forkIn(
+          first.call("TASKS_EDIT", {
+            taskId: INVITES,
+            edit: { description: { base: from, value } },
+          }),
+          quit,
+        );
+        yield* followSettled;
+      }
+
+      yield* Scope.close(quit, Exit.void);
+
+      const again = yield* Scope.make();
+      const { pool, waiting } = yield* Scope.provide(again)(launched);
+      const relaunched = yield* Scope.provide(again)(subject(service, { pool }));
+      yield* pool.requeue(waiting, relaunched.tasks.queueable);
+      service.editUntaken = undefined;
+      service.editKeys = [];
+      yield* pool.resend;
+      yield* followSettled;
+
+      assert.deepEqual(service.editKeys, ["edit-key", "typing-key"]);
+      assert.equal(service.tasks.find((each) => each.id === INVITES)?.description.body, typedLast);
+      assert.deepEqual(pool.queued(), []);
+      yield* Scope.close(again, Exit.void);
+    }).pipe(Effect.provide(LOCAL_PLATFORM)),
 );
 
 it.effect(
