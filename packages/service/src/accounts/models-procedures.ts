@@ -1,6 +1,4 @@
-import { accountExperimentOn } from "@repo/database/models/account-store";
 import { failureKind } from "@repo/runtime/effect";
-import { EXPERIMENT } from "@repo/settings";
 import { Effect } from "effect";
 import {
   accountFastOffer,
@@ -14,11 +12,7 @@ import {
   type UserIdResolver,
 } from "../http/http-effect.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
-import {
-  CursorModelCatalog,
-  macsWithCursor,
-  withCursorModels,
-} from "../providers/cursor-models.js";
+import { CursorModelCatalog, withCursorModels } from "../providers/cursor-models.js";
 import { readsGemini, withGeminiModels } from "../providers/gemini-models.js";
 import { ModelCatalog, offeredToAccount } from "../providers/model-catalog.js";
 
@@ -44,26 +38,12 @@ export function modelsProcedures(seams: ModelsProcedureSeams) {
 
       const fastOffer = yield* hostedStoreOrUnavailable(accountFastOffer(context.userId));
 
-      const cursorOn = yield* hostedStoreOrUnavailable(
-        accountExperimentOn(context.userId, EXPERIMENT.CURSOR),
-      );
-
-      const cursorModels = cursorOn
-        ? yield* (yield* CursorModelCatalog).forAccount(context.userId)
-        : [];
-
-      const withCursor = withCursorModels(
-        offeredToAccount(models, fastOffer),
-        cursorOn,
-        cursorModels,
-      );
+      const cursorModels = yield* (yield* CursorModelCatalog).forAccount(context.userId);
+      const withCursor = withCursorModels(offeredToAccount(models, fastOffer), cursorModels);
 
       const offered = readsGemini(context.request) ? withGeminiModels(withCursor) : withCursor;
 
-      const macs = macsWithCursor(
-        yield* hostedStoreOrUnavailable(macOffers(context.userId)),
-        cursorOn,
-      );
+      const macs = yield* hostedStoreOrUnavailable(macOffers(context.userId));
 
       const teammateMacs = yield* hostedStoreOrUnavailable(teammateMacOffers(context.userId));
 

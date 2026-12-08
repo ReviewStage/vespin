@@ -71,7 +71,7 @@ import {
 import type { Task } from "@repo/features/task-wire";
 import { bothInOrder, causeKind, failureKind } from "@repo/runtime/effect";
 import type { Sandbox } from "@repo/sandbox";
-import { EXPERIMENT, experimentOn, newAgentServersOffFrom } from "@repo/settings";
+import { newAgentServersOffFrom } from "@repo/settings";
 import {
   MESSAGE_CHANNEL,
   type SlackLineMetadata,
@@ -266,17 +266,14 @@ const modelChoicesRead = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const fastOffer = yield* hostedStoreOrUnavailable(accountFastOffer(userId, keys));
 
-  const cursor =
-    preferences !== undefined && experimentOn(preferences.experiments, EXPERIMENT.CURSOR);
-
-  const cursorRead = cursor && cursorWanted(preferences?.agent);
+  const cursorRead = cursorWanted(preferences?.agent);
 
   const cursorModels = cursorRead ? yield* (yield* CursorModelCatalog).forAccount(userId) : [];
 
   const offered = yield* hostedStoreOrUnavailable(
     markedUnconnected(
       userId,
-      withGeminiModels(withCursorModels(offeredToAccount(read, fastOffer), cursor, cursorModels)),
+      withGeminiModels(withCursorModels(offeredToAccount(read, fastOffer), cursorModels)),
       keys,
     ),
   );
@@ -285,7 +282,7 @@ const modelChoicesRead = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   return {
     choices: { offered, defaultChoice: stored ?? agentFallbackChoice(offered) },
-    complete: cursorRead || !cursor,
+    complete: cursorRead,
     keys,
     permissionMode: preferences?.preferences.agentPermissionMode,
     newAgentServersOff: newAgentServersOffFrom(preferences?.preferences.newAgentServersOff),

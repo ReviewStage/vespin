@@ -6,7 +6,6 @@ export const EXPERIMENT = {
   REWIND_FILES: "rewind-files",
   TURN_CHANGES: "turn-changes",
   REPLY_BUTTONS: "reply-buttons",
-  CURSOR: "cursor",
 } as const;
 
 export type Experiment = (typeof EXPERIMENT)[keyof typeof EXPERIMENT] | SyncSwitch;
@@ -24,6 +23,7 @@ export type GraduatedWorkspaceExperiment =
 const GRADUATED_ACCOUNT_EXPERIMENT = {
   SKILLS: "skills",
   INBOX_FEED: "inbox-feed",
+  CURSOR: "cursor",
 } as const;
 
 type GraduatedAccountExperiment =
@@ -33,6 +33,7 @@ export const GRADUATED_ACCOUNT_EXPERIMENTS_ON: Readonly<Record<GraduatedAccountE
   {
     [GRADUATED_ACCOUNT_EXPERIMENT.SKILLS]: true,
     [GRADUATED_ACCOUNT_EXPERIMENT.INBOX_FEED]: true,
+    [GRADUATED_ACCOUNT_EXPERIMENT.CURSOR]: true,
   };
 
 export const DESCRIPTIONS_GRADUATED_AT = Date.parse("2026-11-30T00:00:00Z");
@@ -72,15 +73,6 @@ export const EXPERIMENTS = [
       "Keep tasks, messages, and transcripts on this device so they open instantly. Applies the next time the app starts.",
     owner: "Charles",
     since: "2026-12-08",
-  },
-  {
-    key: EXPERIMENT.CURSOR,
-    scope: EXPERIMENT_SCOPE.ACCOUNT,
-    listed: false,
-    name: "Cursor",
-    detail: "Run agents on Cursor's models, with your own Cursor API key.",
-    owner: "Dean",
-    since: "2026-11-16",
   },
   {
     key: EXPERIMENT.TURN_CHANGES,

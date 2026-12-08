@@ -16,9 +16,7 @@ import {
   accountPreferencesFromWire,
   accountPreferencesParts,
   DIFF_DISPLAY_FIELDS,
-  EXPERIMENT,
   experimentChoicesFrom,
-  experimentOn,
   GRADUATED_ACCOUNT_EXPERIMENTS_ON,
   introsSeenAnswered,
   introsSeenUnion,
@@ -124,12 +122,10 @@ const acceptedAgentChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const row = yield* hostedStoreOrUnavailable(seams.readPreferences(userId));
 
-  const cursor = row !== undefined && experimentOn(row.experiments, EXPERIMENT.CURSOR);
-
-  const cursorModels = cursor ? yield* (yield* CursorModelCatalog).forAccount(userId) : [];
+  const cursorModels = yield* (yield* CursorModelCatalog).forAccount(userId);
 
   const offered = withGeminiModels(
-    withCursorModels(offeredToAccount(catalog, fastOffer), cursor, cursorModels),
+    withCursorModels(offeredToAccount(catalog, fastOffer), cursorModels),
   );
 
   const validated = validateModelChoice(offered, read.success);
