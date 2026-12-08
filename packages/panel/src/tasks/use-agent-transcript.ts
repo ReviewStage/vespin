@@ -121,7 +121,11 @@ type PooledTurn = PoolKindRows[typeof POOL_KIND.TURN];
 
 type TranscriptWord = TranscriptHead & { readonly caughtUp: boolean };
 
-function useKeptHead(agentId: string, drawn: boolean): TranscriptWord | undefined {
+function useKeptHead(
+  agentId: string,
+  drawn: boolean,
+  settled: boolean,
+): TranscriptWord | undefined {
   const window = usePoolRows(
     POOL_KIND.TRANSCRIPT_HEAD,
     POOL_INDEX.AGENT,
@@ -130,7 +134,10 @@ function useKeptHead(agentId: string, drawn: boolean): TranscriptWord | undefine
 
   const head = window.status === WINDOW_READ.ROWS ? window.rows[0]?.head : undefined;
 
-  return useMemo(() => (head === undefined ? undefined : { ...head, caughtUp: true }), [head]);
+  return useMemo(
+    () => (head === undefined ? undefined : { ...head, caughtUp: settled }),
+    [head, settled],
+  );
 }
 
 interface Drawing {
@@ -316,8 +323,8 @@ export function useAgentTranscript(input: {
   const drawingNow = useRef(drawing);
   drawingNow.current = drawing;
   const { mutate: retry } = useMutation(transcriptRetryMutation());
-  const keptHead = useKeptHead(transcript.agentId, shown && fromDevice);
-  const word: TranscriptWord | undefined = fromDevice ? keptHead : held?.word;
+  const keptHead = useKeptHead(transcript.agentId, shown && fromDevice, turns.drawing.newest);
+  const word: TranscriptWord | undefined = fromDevice ? (keptHead ?? held?.word) : held?.word;
   const older = input.older ?? windowTranscriptOlder;
   const latest = useRef({ onStatus, older });
   latest.current = { onStatus, older };

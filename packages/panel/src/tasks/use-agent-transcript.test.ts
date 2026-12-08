@@ -54,7 +54,13 @@ const KEPT_HEAD: PoolKindRows[typeof POOL_KIND.TRANSCRIPT_HEAD] = {
   head: { status: AGENT_STATUS.COMPLETED, title: KEPT_TITLE },
 };
 
-function mountTranscript(applied: boolean, keptTurns: KeptTurns | null = KEPT_ROWS) {
+const FOLLOWED_TITLE = "Followed title";
+
+function mountTranscript(
+  applied: boolean,
+  keptTurns: KeptTurns | null = KEPT_ROWS,
+  keptHead: PoolKindRows[typeof POOL_KIND.TRANSCRIPT_HEAD] | null = KEPT_HEAD,
+) {
   const document = stateWith(
     { [SYNC_FAMILY.TRANSCRIPTS.switch]: true },
     {
@@ -65,7 +71,7 @@ function mountTranscript(applied: boolean, keptTurns: KeptTurns | null = KEPT_RO
             rows: {
               messages: [said(FOLLOWED)],
               pages: 1,
-              word: { status: AGENT_STATUS.RUNNING, title: null, caughtUp: true },
+              word: { status: AGENT_STATUS.RUNNING, title: FOLLOWED_TITLE, caughtUp: true },
             },
           },
         },
@@ -75,7 +81,7 @@ function mountTranscript(applied: boolean, keptTurns: KeptTurns | null = KEPT_RO
           [POOL_INDEX.AGENT]: keptTurns === null ? {} : { [AGENT_ID]: keptTurns },
         },
         [POOL_KIND.TRANSCRIPT_HEAD]: {
-          [POOL_INDEX.AGENT]: { [AGENT_ID]: { rows: [KEPT_HEAD] } },
+          [POOL_INDEX.AGENT]: { [AGENT_ID]: { rows: keptHead === null ? [] : [keptHead] } },
         },
       },
     },
@@ -136,6 +142,7 @@ test("a transcript drawn from kept turns counts no page read until its kept turn
 
   await vi.waitFor(() => assert.equal(control()?.pageStatus, AGENT_STATUS.COMPLETED));
   assert.equal(control()?.pages, 0);
+  assert.equal(control()?.caughtUp, false);
 });
 
 test("a transcript drawn from kept turns draws its agent's facts from the head kept on the device", async () => {
@@ -144,6 +151,12 @@ test("a transcript drawn from kept turns draws its agent's facts from the head k
   await vi.waitFor(() => assert.equal(control()?.pageTitle, KEPT_TITLE));
   assert.equal(control()?.pageStatus, AGENT_STATUS.COMPLETED);
   assert.equal(control()?.caughtUp, true);
+});
+
+test("a transcript drawn from kept turns with no head kept yet draws the followed agent's facts", async () => {
+  const { control } = mountTranscript(true, KEPT_ROWS, null);
+
+  await vi.waitFor(() => assert.equal(control()?.pageTitle, FOLLOWED_TITLE));
 });
 
 test("Retry on a transcript whose kept turns failed to read reads them again", async () => {
