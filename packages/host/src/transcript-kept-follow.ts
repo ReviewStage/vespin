@@ -40,6 +40,7 @@ function keptLaid(held: HeldTranscript, kept: KeptTranscript): Effect.Effect<voi
     pages: 1,
     ...(log.before === undefined ? undefined : { before: log.before }),
     ...(log.starts === undefined ? undefined : { starts: log.starts }),
+    ...(log.gaps === undefined ? undefined : { gaps: log.gaps }),
     ...word,
   });
 }
