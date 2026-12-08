@@ -1237,6 +1237,35 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a thread's addressee", (it) => 
       }),
   );
 
+  it.effect(
+    "a chat ask posted before its chat row could keep it, still on a second row with no alias, is answered by that row's id",
+    () =>
+      Effect.gen(function* () {
+        const agent = yield* openAgent;
+        const [root, reply] = ["5e6f7a8b", "9c0d1e2f"];
+        yield* openChatThread(agent.agentId, root, reply);
+
+        const asked = yield* post(agent, { ...SETTINGS, key: reply });
+        const twinId = openAskOf(asked);
+        const db = yield* Database;
+
+        const kept = yield* db
+          .select({ id: inboxMessage.id, chatId: inboxMessage.chatId })
+          .from(inboxMessage)
+          .where(eq(inboxMessage.itemId, asked.id));
+
+        assert.deepEqual(kept, [{ id: twinId, chatId: null }]);
+
+        const answered = yield* answerInboxAsk(agent.userId, asked.id, {
+          answers: { ask: twinId, reply: INBOX_REPLY.DONE },
+          text: "",
+          clientKey: randomUUID(),
+        });
+
+        assert.equal(Option.getOrThrow(answered).outcome, INBOX_ASK_ANSWER.TAKEN);
+      }),
+  );
+
   it.effect("a read held on an agent's Inbox wakes on a reply written in the same instant", () =>
     Effect.gen(function* () {
       const agent = yield* openAgent;
