@@ -694,6 +694,37 @@ it.effect(
 );
 
 it.effect(
+  "a send with attachments draws at once and is never queued, so one the service never answered is kept failed",
+  () =>
+    Effect.gen(function* () {
+      const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
+      const chat = yield* chatDrawn(follow);
+      yield* follow.answered({ rows: OLD, next: "10" });
+      yield* chat.until((rows) => rows.length === 3);
+
+      const unanswered = {
+        failure: AGENT_CALL_FAILURE.UNANSWERED,
+        cause: { _tag: FAILURE_FACT.HOSTED_UNANSWERED, status: 504 },
+      };
+
+      const file = { name: "shot.png", mediaType: "image/png", data: "AAAA" } as const;
+      const sending = yield* Effect.forkChild(chat.writes.sent({ ...SENT, attachments: [file] }));
+      const laid = yield* chat.until(holdsSent);
+      assert.deepEqual(
+        laid[0]?.attachments.map(({ name }) => name),
+        ["shot.png"],
+      );
+
+      yield* Queue.offer(chat.answers, unanswered);
+      assert.deepEqual(yield* Fiber.join(sending), unanswered);
+      const kept = yield* chat.until((rows) => rows[0]?.refused !== undefined);
+      assert.equal(kept[0]?.id, SENT_KEY);
+      assert.equal(follow.pool.queued().length, 0);
+      yield* follow.close;
+    }),
+);
+
+it.effect(
   "a queued retry of a refused send, restored where that row is gone, still draws the send as sending",
   () =>
     Effect.gen(function* () {
