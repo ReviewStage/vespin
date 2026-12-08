@@ -10,7 +10,7 @@ import {
   type OperatorClient,
   publishAppStateChanges,
 } from "@repo/host/client";
-import { PUSH } from "@repo/host/contract";
+import { type ComputerUseStatus, PUSH } from "@repo/host/contract";
 import {
   ALL_CLIENT_CAPABILITIES,
   type DuplicateGatewayMethod,
@@ -84,6 +84,7 @@ export interface DesktopServices {
   readonly handoff: Handoff;
   readonly tellOnline: (online: boolean) => void;
   readonly askBeforeLeaving: (leave: Leave) => Promise<boolean>;
+  readonly computerPermissions: () => Promise<ComputerUseStatus["permissions"] | undefined>;
 }
 
 export class DesktopTag extends Context.Service<DesktopTag, DesktopServices>()(
@@ -313,6 +314,13 @@ export function composeDesktop(
           void run(SubscriptionRef.set(online, found));
         },
         askBeforeLeaving: askFirst,
+        computerPermissions: () =>
+          run(
+            host.acts.COMPUTER_USE_STATUS({}).pipe(
+              Effect.map((status) => status.permissions),
+              Effect.orElseSucceed(() => undefined),
+            ),
+          ),
       };
     }),
   );
