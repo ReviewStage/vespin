@@ -206,3 +206,31 @@ test("The side panel opens on a view with no task after the window leaves one", 
   assert.equal(panel?.open, true);
   act(() => root.unmount());
 });
+
+test("A page carried as the window leaves a task it just returned to stays open on the next task", () => {
+  let panel: SidePanelControl | undefined;
+
+  function Probe({ task }: { task: OpenTask }): null {
+    panel = useSidePanel(undefined, task, undefined, [], [PAGE]);
+
+    return null;
+  }
+
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  const stand = (task: OpenTask) => act(() => root.render(createElement(Probe, { task })));
+
+  stand({ id: BEFORE, holds: {} });
+  stand({ id: LINKED, holds: {} });
+  act(() => panel?.onOpen(pageTab(PAGE)));
+  stand({ id: BEFORE, holds: {} });
+  stand({ id: LINKED, holds: {} });
+  const carry = panel?.onCarry;
+
+  act(() => {
+    carry?.();
+    root.render(createElement(Probe, { task: { id: BEFORE, holds: {} } }));
+  });
+
+  assert.equal(panel?.open, true);
+  act(() => root.unmount());
+});

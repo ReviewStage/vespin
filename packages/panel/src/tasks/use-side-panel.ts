@@ -1851,7 +1851,10 @@ export function useSidePanel(
     if (!restoring) return undefined;
 
     const at = { stop, keptOn, settling: false };
-    const restored = (was: HeldState) => (restoresAt(was, at) ? restoredAt(was, at) : was);
+    const from = holding.standing;
+
+    const restored = (was: HeldState) =>
+      was.standing === from && restoresAt(was, at) ? restoredAt(was, at) : was;
 
     const restore = () => {
       if (stage === undefined) setKept(restored);
