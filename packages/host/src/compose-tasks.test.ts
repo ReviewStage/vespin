@@ -17,7 +17,11 @@ import { LIVE_POLL_URL, LIVE_READ, type SealedLiveQueryWire } from "@repo/featur
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { READ_MARK } from "@repo/features/read-mark";
 import { revisionsOfLiveRows } from "@repo/features/task-history-live";
-import { TASK_RELATIONS_READ, TASK_ROWS_READ } from "@repo/features/task-list-live";
+import {
+  PERSON_PAGE_TASKS,
+  TASK_RELATIONS_READ,
+  TASK_ROWS_READ,
+} from "@repo/features/task-list-live";
 import {
   DESCRIPTION_ACTOR,
   DESCRIPTION_HISTORY_BOUNDS,
@@ -2233,6 +2237,143 @@ it.effect.each(PLATFORMS)(
       assert.deepEqual(launch.names(), ["Audit log", "Teammate invitations"]);
       yield* launch.quit;
     }).pipe(Effect.scoped, Effect.provide(platform)),
+);
+
+const GRACE_PERSON = { userId: "grace-user", name: "Grace" };
+
+const GRACE_PAGE = { workspaceId: OPEN_TASK.workspaceId, personId: GRACE_PERSON.userId };
+
+const personAsks = (service: FakeService) =>
+  setAsks(service, LIVE_READ.PERSON_PAGE, GRACE_PERSON.userId);
+
+function gracesSettled(count: number) {
+  return Array.from({ length: count }, (_, at) => ({
+    ...task(`00000000-0000-4000-8000-00000000000${at}`, `Settled ${at}`, "# Settled", 40 + at),
+    status: TASK_STATUS.DONE,
+    assignee: GRACE_PERSON,
+  }));
+}
+
+it.effect(
+  "a task reassigned away from a person leaves their page from a delta past the page's cursor, with no whole read",
+  () =>
+    Effect.gen(function* () {
+      const billing = { ...BILLING_DONE, assignee: GRACE_PERSON };
+      const audit = { ...AUDIT_DONE, assignee: GRACE_PERSON };
+      const service = fakeService([OPEN_TASK, billing, audit]);
+      const launch = yield* followedLaunch(service, []);
+      yield* launch.tasks.acts.TASKS_PERSON_PAGE_FOLLOW.hold(GRACE_PAGE);
+      yield* launch.settled;
+      assert.deepEqual(launch.names(), ["Audit log", "Billing export", "Teammate invitations"]);
+
+      const { assignee: _reassigned, ...unassigned } = audit;
+      service.tasks = [OPEN_TASK, billing, unassigned];
+      service.setsMoved();
+      yield* launch.settled;
+
+      yield* TestClock.adjust(Duration.seconds(1));
+      yield* launch.settled;
+
+      assert.deepEqual(launch.names(), ["Billing export", "Teammate invitations"]);
+      assert.deepEqual(personAsks(service), ["", "0", "1"]);
+      yield* launch.quit;
+    }).pipe(Effect.scoped, Effect.provide(SYNCED_PLATFORM)),
+);
+
+it.effect(
+  "a person's page left short of its bound by a task reassigned away reads whole and draws the next of their tasks",
+  () =>
+    Effect.gen(function* () {
+      const settled = gracesSettled(PERSON_PAGE_TASKS + 1);
+      const service = fakeService([OPEN_TASK, ...settled]);
+      const launch = yield* followedLaunch(service, []);
+      yield* launch.tasks.acts.TASKS_PERSON_PAGE_FOLLOW.hold(GRACE_PAGE);
+      yield* launch.settled;
+      assert.ok(!launch.names()?.includes("Settled 0"));
+
+      const [oldest, ...newer] = settled;
+      const [newest, ...rest] = newer.toReversed();
+      assert.ok(oldest !== undefined && newest !== undefined);
+      const { assignee: _reassigned, ...unassigned } = newest;
+      service.tasks = [OPEN_TASK, unassigned, ...rest, oldest];
+      service.setsMoved();
+      yield* launch.settled;
+
+      yield* TestClock.adjust(Duration.seconds(1));
+      yield* launch.settled;
+      assert.ok(launch.names()?.includes("Settled 0"));
+      assert.deepEqual(personAsks(service), ["", "0", "", "1"]);
+      yield* launch.quit;
+    }).pipe(Effect.scoped, Effect.provide(SYNCED_PLATFORM)),
+);
+
+it.effect(
+  "a task newly assigned to a person past their page's bound takes the place of their oldest, which leaves the device",
+  () =>
+    Effect.gen(function* () {
+      const settled = gracesSettled(PERSON_PAGE_TASKS);
+      const service = fakeService([OPEN_TASK, ...settled]);
+      const launch = yield* followedLaunch(service, []);
+      yield* launch.tasks.acts.TASKS_PERSON_PAGE_FOLLOW.hold(GRACE_PAGE);
+      yield* launch.settled;
+      assert.ok(launch.names()?.includes("Settled 0"));
+
+      service.tasks = [
+        OPEN_TASK,
+        ...settled,
+        { ...BILLING_DONE, assignee: GRACE_PERSON, updatedAt: 90 },
+      ];
+      service.setsMoved();
+      yield* launch.settled;
+
+      assert.ok(launch.names()?.includes("Billing export"));
+      assert.ok(!launch.names()?.includes("Settled 0"));
+      yield* launch.quit;
+    }).pipe(Effect.scoped, Effect.provide(SYNCED_PLATFORM)),
+);
+
+it.effect("a person's page opened again catches up from its cursor with no whole read", () =>
+  Effect.gen(function* () {
+    const billing = { ...BILLING_DONE, assignee: GRACE_PERSON };
+    const audit = { ...AUDIT_DONE, assignee: GRACE_PERSON };
+    const service = fakeService([OPEN_TASK, billing, audit]);
+    const launch = yield* followedLaunch(service, []);
+    yield* Effect.scoped(
+      Effect.andThen(launch.tasks.acts.TASKS_PERSON_PAGE_FOLLOW.hold(GRACE_PAGE), launch.settled),
+    );
+
+    const { assignee: _reassigned, ...unassigned } = audit;
+    service.tasks = [OPEN_TASK, billing, unassigned];
+    service.setsMoved();
+    yield* launch.tasks.acts.TASKS_PERSON_PAGE_FOLLOW.hold(GRACE_PAGE);
+    yield* launch.settled;
+    yield* TestClock.adjust(Duration.seconds(1));
+    yield* launch.settled;
+
+    assert.deepEqual(launch.names(), ["Billing export", "Teammate invitations"]);
+    assert.deepEqual(personAsks(service), ["", "0", "0", "1"]);
+    yield* launch.quit;
+  }).pipe(Effect.scoped, Effect.provide(SYNCED_PLATFORM)),
+);
+
+it.effect("a person's page whose cursor read fails asks whole next", () =>
+  Effect.gen(function* () {
+    const billing = { ...BILLING_DONE, assignee: GRACE_PERSON };
+    const service = fakeService([OPEN_TASK, billing]);
+    const launch = yield* followedLaunch(service, []);
+    yield* launch.tasks.acts.TASKS_PERSON_PAGE_FOLLOW.hold(GRACE_PAGE);
+    yield* launch.settled;
+
+    service.taskRowsFail = true;
+    service.setsMoved();
+    yield* launch.settled;
+    service.taskRowsFail = false;
+    yield* TestClock.adjust(Duration.seconds(10));
+    yield* launch.settled;
+
+    assert.deepEqual(personAsks(service), ["", "0", "", "1"]);
+    yield* launch.quit;
+  }).pipe(Effect.scoped, Effect.provide(SYNCED_PLATFORM)),
 );
 
 it.effect.each(PLATFORMS)(

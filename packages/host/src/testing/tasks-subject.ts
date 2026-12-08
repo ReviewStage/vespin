@@ -42,6 +42,7 @@ import type { WorkspaceSlackBot } from "@repo/features/slack-bot-wire";
 import { TASK_HISTORY_READ } from "@repo/features/task-history-live";
 import {
   PERSON_PAGE_READ,
+  PERSON_PAGE_TASKS,
   TASK_LIST_READ,
   TASK_PAGE_READ,
   TASK_RELATIONS_READ,
@@ -433,6 +434,7 @@ interface FollowedDelay {
 interface SetRows {
   readonly tasks: readonly unknown[];
   readonly agents: readonly unknown[];
+  readonly counts?: readonly unknown[];
 }
 
 function setAnswer(rows: SetRows, next: string) {
@@ -444,7 +446,14 @@ function setAnswer(rows: SetRows, next: string) {
     rows: carried,
   });
 
-  return { url: LIVE_POLL_URL, queries: { tasks: part(rows.tasks), agents: part(rows.agents) } };
+  return {
+    url: LIVE_POLL_URL,
+    queries: {
+      tasks: part(rows.tasks),
+      agents: part(rows.agents),
+      ...(rows.counts === undefined ? undefined : { counts: part(rows.counts) }),
+    },
+  };
 }
 
 function answeredTo(
@@ -532,12 +541,15 @@ export function fakeService(tasks: Task[]): FakeService {
     return at;
   };
 
+  const countsAt = new WeakMap<ListAt, Map<string, string>>();
+
   const followedSet = (
     read: string,
     id: string,
     sync: string,
     now: () => SetRows,
     answered: Effect.Effect<void> = Effect.void,
+    bound: (rows: SetRows) => SetRows = (rows) => rows,
   ) =>
     Effect.gen(function* () {
       service.syncAsks.push({ read, id, sync });
@@ -550,7 +562,25 @@ export function fakeService(tasks: Task[]): FakeService {
       if (service.taskRowsFail) return UNANSWERED_LIVE;
       const at = setAt(read, id);
       const past = service.cursorRefused || !at.has(sync) ? undefined : sync;
-      const answer = listBySyncId(setAnswer(now(), String(setsVersion)), past, at);
+      const next = String(setsVersion);
+      const rows = now();
+      const moved = listBySyncId(setAnswer(rows, next), past, at);
+      const counts = countsAt.get(at) ?? new Map<string, string>();
+      countsAt.set(at, counts);
+      const counted = JSON.stringify(rows.counts ?? []);
+      const countsMoved = past === undefined || counts.get(past) !== counted;
+      counts.set(next, counted);
+
+      const answer =
+        past === undefined
+          ? listBySyncId(setAnswer(bound(rows), next), undefined, new Map())
+          : countsMoved || moved.queries.counts === undefined
+            ? moved
+            : {
+                ...moved,
+                queries: { ...moved.queries, counts: { ...moved.queries.counts, rows: [] } },
+              };
+
       const stray = service.strayGone;
       const delay = service.setsDelayed;
 
@@ -1520,24 +1550,48 @@ export function fakeService(tasks: Task[]): FakeService {
 
         if (read.name === PERSON_PAGE_READ.name) {
           service.reads.push(`person-page:${params.personId}`);
-          const rows = polledLive<"counts" | "tasks" | "agents">(["counts", "tasks", "agents"]);
 
-          const assigned = service.tasks.filter(
-            (each) =>
-              each.workspaceId === params.workspaceId && each.assignee?.userId === params.personId,
-          );
+          const now = (): SetRows => {
+            const assigned = service.tasks.filter(
+              (each) =>
+                each.workspaceId === params.workspaceId &&
+                each.assignee?.userId === params.personId,
+            );
 
-          rows.set({
-            counts: [
-              { personId: params.personId, assigned: assigned.length, created: 0, agents: 0 },
-            ],
-            tasks: assigned.map((each) => ({
-              ...rowOfTask(each),
-              assigneeId: each.assignee?.userId ?? null,
-              assigneeName: each.assignee?.name ?? null,
-            })),
-            agents: [],
+            return {
+              counts: [
+                { personId: params.personId, assigned: assigned.length, created: 0, agents: 0 },
+              ],
+              tasks: assigned
+                .toSorted((a, b) => b.updatedAt - a.updatedAt)
+                .map((each) => ({
+                  ...rowOfTask(each),
+                  assigneeId: each.assignee?.userId ?? null,
+                  assigneeName: each.assignee?.name ?? null,
+                })),
+              agents: [],
+            };
+          };
+
+          const bound = (rows: SetRows): SetRows => ({
+            ...rows,
+            tasks: rows.tasks.slice(0, PERSON_PAGE_TASKS),
           });
+
+          if (params.sync !== undefined) {
+            return followedSet(
+              read.name,
+              params.personId ?? "",
+              params.sync,
+              now,
+              Effect.void,
+              bound,
+            );
+          }
+
+          const rows = polledLive<"counts" | "tasks" | "agents">(["counts", "tasks", "agents"]);
+          const whole = bound(now());
+          rows.set({ counts: whole.counts ?? [], tasks: whole.tasks, agents: whole.agents });
 
           return Effect.succeed(rows.first());
         }
