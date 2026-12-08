@@ -1628,7 +1628,7 @@ export function startRefusalWords(refusal: HostedRefusal): string {
   );
 }
 
-export function choiceRefusal(
+function choiceRefusal(
   choice: ModelChoice | undefined,
   offered: readonly OfferedModel[],
   lead = "Not started",
