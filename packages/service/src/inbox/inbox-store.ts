@@ -1285,7 +1285,12 @@ const findSettledStamps = SqlSchema.findAll({
 });
 
 function accountWaiting(userId: string) {
-  return and(itemVisibleTo(userId), eq(inboxItem.status, INBOX_STATUS.OPEN), not(AGENTS_TURN));
+  return and(
+    itemVisibleTo(userId),
+    eq(inboxItem.status, INBOX_STATUS.OPEN),
+    not(AGENTS_TURN),
+    not(setAsideFor(userId)),
+  );
 }
 
 function toDoCount(userId: string): SQL<number> {

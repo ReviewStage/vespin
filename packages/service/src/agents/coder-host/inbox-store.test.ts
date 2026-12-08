@@ -642,6 +642,14 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         assert.equal(yield* inboxWaitingCount(reader, now), 2, "the service's count");
         assert.equal(counted, 2, "the reader's count");
         assert.equal(yield* inboxWaitingCount(teammate, now), 1, "the teammate's own ask");
+
+        const listedFor = (userId: string) =>
+          Effect.map(accountWaitingItems(userId), (items) =>
+            items.some((each) => each.id === aside.id),
+          );
+
+        assert.equal(yield* listedFor(reader), false, "off the reader's waiting list");
+        assert.equal(yield* listedFor(teammate), true, "still on the teammate's");
       }),
   );
 
