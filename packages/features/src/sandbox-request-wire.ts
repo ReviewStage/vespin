@@ -6,7 +6,7 @@ import { wireUuidSchema } from "./service-wire.js";
 export const SANDBOX_REQUEST_BOUNDS = {
   NAME_CHARS: 200,
   REASON_CHARS: 2_000,
-  MAX_OUTPUT_CHARS: 1_000_000,
+  MAX_OUTPUT_CHARS: 350_000,
   ANSWER_BODY_BYTES: 4_400_000,
   MAX_FILE_BYTES: 2 * 1024 * 1024,
 } as const;
