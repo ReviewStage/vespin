@@ -210,6 +210,11 @@ function opened(file: string) {
         matches(rows) ? Effect.void : drawnWhere(matches),
       );
 
+    const drawnNext: Effect.Effect<readonly DrawnManagerThread[]> = Effect.flatMap(
+      Queue.take(drawnRows),
+      (rows) => (rows.length === 0 ? drawnNext : Effect.succeed(rows)),
+    );
+
     const drawnAs = (roots: readonly string[]) =>
       drawnWhere((rows) => rows.map((row) => row.id).join() === roots.join());
 
@@ -275,6 +280,7 @@ function opened(file: string) {
       paged,
       drawnAs,
       drawnWhere,
+      drawnNext,
       messageIds,
       close: Scope.close(scope, Exit.void),
     };
@@ -368,6 +374,31 @@ it.effect(
       assert.equal(yield* Fiber.join(older), OLDER_PAGE.DONE);
 
       yield* held.close;
+    }),
+);
+
+it.effect(
+  "a store opened cold first draws only the newest threads a screen holds, with their messages, and then every thread",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const first = yield* opened(file);
+      const kept = Array.from({ length: 20 }, (_, at) => thread(`t${at}`, at + 1));
+      const newest = kept.map((row) => row.rootMessageId).toReversed();
+
+      yield* first.answered({ threads: kept, next: "10" });
+      yield* first.drawnAs(newest);
+      yield* first.close;
+
+      const next = yield* opened(file);
+
+      assert.deepEqual(
+        (yield* next.drawnNext).map((row) => row.root.id),
+        newest.slice(0, 12),
+      );
+      yield* next.drawnAs(newest);
+
+      yield* next.close;
     }),
 );
 

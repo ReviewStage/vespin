@@ -18,6 +18,8 @@ import {
   threadMessagesQuery,
 } from "./messages-pool.js";
 
+const THREADS_PAINTED = 12;
+
 interface LastDrawn {
   readonly threads: readonly unknown[];
   readonly pending: readonly unknown[];
@@ -136,24 +138,52 @@ function messagesFollowed(
       ),
     );
 
+    const wantedOf = (
+      collection: RowCollection<PooledMessage, string>,
+      threads: readonly DrawnRow[],
+    ): Wanted => ({
+      collection,
+      threads,
+      rootMessages: new Set(threads.map((thread) => thread.rootMessageId)),
+    });
+
+    const paintedAmong = (asked: Wanted): boolean =>
+      current?.collection === asked.collection &&
+      [...current.rootMessages].every((root) => asked.rootMessages.has(root));
+
     return (threads) => {
       const collection = pool.standing(MESSAGE)?.collection;
 
       if (collection === undefined) return undefined;
-      const rootMessages = new Set(threads.map((thread) => thread.rootMessageId));
-      const asked = { collection, threads, rootMessages };
+      const asked = wantedOf(collection, threads);
 
       if (answers(asked) && current?.query.isReady() === true) return heldMessages(current);
       const loaded = threadMessagesLoaded(collection, threads);
 
-      if (!answers(asked)) {
-        wanted = asked;
+      if (answers(asked)) return loaded;
 
-        if (loaded === undefined) requeried();
-        else Queue.offerUnsafe(asks, undefined);
+      if (loaded !== undefined) {
+        wanted = asked;
+        Queue.offerUnsafe(asks, undefined);
+
+        return loaded;
       }
 
-      return loaded;
+      if (current !== undefined && paintedAmong(asked)) {
+        if (!current.query.isReady()) return undefined;
+        const painted = heldMessages(current);
+
+        wanted = asked;
+        Queue.offerUnsafe(asks, undefined);
+
+        return painted;
+      }
+
+      wanted =
+        current === undefined ? wantedOf(collection, threads.slice(0, THREADS_PAINTED)) : asked;
+      requeried();
+
+      return undefined;
     };
   });
 }
