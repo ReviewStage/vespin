@@ -197,6 +197,7 @@ export interface KeptSqliteStore {
   readonly adapter: PersistenceAdapter;
   readonly opened: (name: string) => Promise<void>;
   readonly close: () => Promise<void>;
+  readonly words?: (file: string) => Promise<SqlitePrimitives>;
 }
 
 export async function keptSqliteStore(
@@ -247,5 +248,6 @@ export function keptCollectionsOver(store: KeptSqliteStore): KeptCollectionsData
     },
     close: store.close,
     generations: store.adapter,
+    words: store.words,
   };
 }

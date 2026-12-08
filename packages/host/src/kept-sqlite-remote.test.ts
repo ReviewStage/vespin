@@ -17,6 +17,7 @@ import {
   type SpawnKeptStoreProcess,
 } from "./kept-sqlite-remote.js";
 import { serveKeptStore } from "./kept-sqlite-worker.js";
+import { keptWordsIn } from "./kept-words.js";
 import { nodeSqlitePrimitives } from "./node/index.js";
 
 interface Row {
@@ -270,4 +271,53 @@ it.effect("a close lets the calls the store took before it finish first", () =>
 
     assert.equal(yield* Effect.promise(() => read), ROWS.size);
   }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
+it.effect(
+  "a message's words kept through the port are read back after the store opens again, the words' file opened by the store's process",
+  () =>
+    Effect.gen(function* () {
+      const folder = yield* temporaryDirectoryScoped("kept-sqlite-remote-words-");
+      const file = join(folder, "collections.sqlite");
+      const wordsFile = join(folder, "words.sqlite");
+      const openedThere: string[] = [];
+
+      const spawn = inProcessOver((opened) => {
+        openedThere.push(opened);
+
+        return nodeSqlitePrimitives(opened);
+      });
+
+      const saying = (said: boolean) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const database = yield* portedOver(spawn, file);
+            const opening = database.words?.(wordsFile);
+
+            if (opening === undefined) return yield* Effect.die("the port opens no words");
+
+            return yield* Effect.promise(async () => {
+              const words = await keptWordsIn(await opening);
+
+              if (said) {
+                await words.replaced([
+                  { messageId: "message-1", threadId: "thread-1", words: "ship it" },
+                ]);
+              }
+
+              const found = [...(await words.threadsSaying(["ship"])).keys()];
+              await (await opening).close();
+
+              return found;
+            });
+          }),
+        );
+
+      yield* saying(true);
+
+      assert.deepEqual(
+        { found: yield* saying(false), openedThere: [...new Set(openedThere)].sort() },
+        { found: ["thread-1"], openedThere: [file, wordsFile].sort() },
+      );
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
 );

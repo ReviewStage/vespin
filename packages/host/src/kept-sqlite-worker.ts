@@ -5,6 +5,7 @@ import { type KeptSqliteStore, keptSqliteStore, type SqlitePrimitives } from "./
 import {
   type AdapterCall,
   KEPT_STORE_CALL,
+  KEPT_WORDS_CALL,
   type KeptStoreAnswer,
   type KeptStoreArgument,
   type KeptStoreFailure,
@@ -21,6 +22,8 @@ export interface KeptStoreParentPort {
 const decodeRequest = Schema.decodeUnknownOption(keptStoreRequestSchema);
 
 const NOT_OPEN = "the kept collections' database is not open";
+
+const WORDS_NOT_OPEN = "the kept words' database is not open";
 
 const decodeCoded = Schema.decodeUnknownOption(Schema.Struct({ code: Schema.String }));
 
@@ -56,11 +59,24 @@ export function serveKeptStore(
   open: (file: string) => SqlitePrimitives,
 ): void {
   let store: Promise<KeptSqliteStore> | undefined;
+  let words: SqlitePrimitives | undefined;
 
   const held = () => {
     if (store === undefined) throw new Error(NOT_OPEN);
 
     return store;
+  };
+
+  const wordsHeld = () => {
+    if (words === undefined) throw new Error(WORDS_NOT_OPEN);
+
+    return words;
+  };
+
+  const wordsClosed = async () => {
+    const closing = words;
+    words = undefined;
+    await closing?.close();
   };
 
   const accepted = new Set<Promise<void>>();
@@ -75,6 +91,41 @@ export function serveKeptStore(
 
         return undefined;
       }
+
+      case KEPT_WORDS_CALL.OPEN: {
+        const [file] = request.args;
+
+        words ??= open(file);
+
+        return undefined;
+      }
+
+      case KEPT_WORDS_CALL.EXEC: {
+        const [sql] = request.args;
+
+        await wordsHeld().exec(sql);
+
+        return undefined;
+      }
+
+      case KEPT_WORDS_CALL.RUN: {
+        const [sql, params] = request.args;
+
+        await wordsHeld().run(sql, params);
+
+        return undefined;
+      }
+
+      case KEPT_WORDS_CALL.ALL: {
+        const [sql, params] = request.args;
+
+        return wordsHeld().all(sql, params);
+      }
+
+      case KEPT_WORDS_CALL.CLOSE:
+        await wordsClosed();
+
+        return undefined;
 
       case KEPT_STORE_CALL.OPENED: {
         const [name] = request.args;
@@ -108,6 +159,8 @@ export function serveKeptStore(
 
     return replied(id, async () => {
       await Promise.allSettled(earlier);
+
+      await wordsClosed();
 
       if (closing === undefined) throw new Error(NOT_OPEN);
       await (await closing).close();

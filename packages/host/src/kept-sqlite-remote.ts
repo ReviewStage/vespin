@@ -5,7 +5,7 @@ import {
   toTransportedLoadSubsetOptions,
 } from "@tanstack/db-sqlite-persistence-core";
 import { Option, Schema } from "effect";
-import type { KeptSqliteStore } from "./kept-sqlite.js";
+import type { KeptSqliteStore, SqlitePrimitives, SqliteRow } from "./kept-sqlite.js";
 import type { SpawnAskedProcess } from "./process-asking.js";
 
 export const KEPT_STORE_CALL = {
@@ -26,6 +26,14 @@ export const KEPT_STORE_CALL = {
   SETTLE_CACHE_CLAIMS: "settleCacheClaims",
 } as const;
 
+export const KEPT_WORDS_CALL = {
+  OPEN: "wordsOpen",
+  EXEC: "wordsExec",
+  ALL: "wordsAll",
+  RUN: "wordsRun",
+  CLOSE: "wordsClose",
+} as const;
+
 type KeptStoreCall = (typeof KEPT_STORE_CALL)[keyof typeof KEPT_STORE_CALL];
 
 export type AdapterCall = Exclude<
@@ -37,7 +45,10 @@ type AdapterMethods = { readonly [Call in AdapterCall]-?: NonNullable<Persistenc
 
 export type KeptStoreArgument = Parameters<AdapterMethods[AdapterCall]>[number];
 
-export type KeptStoreValue = Awaited<ReturnType<AdapterMethods[AdapterCall]>> | undefined;
+export type KeptStoreValue =
+  | Awaited<ReturnType<AdapterMethods[AdapterCall]>>
+  | readonly SqliteRow[]
+  | undefined;
 
 const ADAPTER_CALLS = Object.values(KEPT_STORE_CALL).filter(
   (call): call is AdapterCall =>
@@ -46,7 +57,24 @@ const ADAPTER_CALLS = Object.values(KEPT_STORE_CALL).filter(
     call !== KEPT_STORE_CALL.CLOSE,
 );
 
+const wordsParamsSchema = Schema.Array(Schema.Union([Schema.Null, Schema.Number, Schema.String]));
+
 export const keptStoreRequestSchema = Schema.Union([
+  Schema.Struct({
+    id: Schema.Number,
+    call: Schema.Literals([KEPT_WORDS_CALL.OPEN, KEPT_WORDS_CALL.EXEC]),
+    args: Schema.Tuple([Schema.String]),
+  }),
+  Schema.Struct({
+    id: Schema.Number,
+    call: Schema.Literals([KEPT_WORDS_CALL.ALL, KEPT_WORDS_CALL.RUN]),
+    args: Schema.Tuple([Schema.String, wordsParamsSchema]),
+  }),
+  Schema.Struct({
+    id: Schema.Number,
+    call: Schema.Literal(KEPT_WORDS_CALL.CLOSE),
+    args: Schema.Tuple([]),
+  }),
   Schema.Struct({
     id: Schema.Number,
     call: Schema.Literal(KEPT_STORE_CALL.OPEN),
@@ -192,8 +220,32 @@ export function portedKeptStore(
     settleCacheClaims: () => asked(KEPT_STORE_CALL.SETTLE_CACHE_CLAIMS, []),
   };
 
+  const wordsSaid = async (
+    call: (typeof KEPT_WORDS_CALL)[keyof typeof KEPT_WORDS_CALL],
+    args: KeptStoreRequest["args"],
+  ) => {
+    // SAFETY: each words call's arguments are the tuple the request schema declares for that call.
+    await sent({ id: nextId(), call, args } as KeptStoreRequest);
+  };
+
+  const words = async (wordsFile: string): Promise<SqlitePrimitives> => {
+    await wordsSaid(KEPT_WORDS_CALL.OPEN, [wordsFile]);
+
+    return {
+      exec: (sql) => wordsSaid(KEPT_WORDS_CALL.EXEC, [sql]),
+      run: (sql, params) => wordsSaid(KEPT_WORDS_CALL.RUN, [sql, [...params]]),
+      all: (sql, params) =>
+        // SAFETY: the store's process answers a words read with the rows its words database read.
+        sent({ id: nextId(), call: KEPT_WORDS_CALL.ALL, args: [sql, [...params]] }) as Promise<
+          readonly SqliteRow[]
+        >,
+      close: () => wordsSaid(KEPT_WORDS_CALL.CLOSE, []),
+    };
+  };
+
   const store: KeptSqliteStore = {
     adapter,
+    words,
     opened: async (name) => {
       await sent({ id: nextId(), call: KEPT_STORE_CALL.OPENED, args: [name] });
     },

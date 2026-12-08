@@ -6,7 +6,6 @@ import {
   type KeptWordsDatabase,
   keepsNoKind,
   keptCollectionsAt,
-  keptWordsBeside,
   type LocalDatabaseFailed,
   warmStringCollation,
 } from "@repo/host/local-database";
@@ -133,16 +132,10 @@ export const webKeptCollections = (
 
     const database = opening.value;
 
-    const collections = yield* keptCollectionsAt(
+    return yield* keptCollectionsAt(
       { open: () => Promise.resolve(database), kept, heldRows: WEB_HELD_ROWS },
       path,
       accountId,
+      { place: databasePath(accountId, WORDS_FILE), open: disk.words },
     );
-
-    if (disk.words === undefined) return collections;
-
-    return {
-      ...collections,
-      words: yield* keptWordsBeside(disk.words(databasePath(accountId, WORDS_FILE))),
-    };
   });
