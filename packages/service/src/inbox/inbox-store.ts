@@ -326,7 +326,9 @@ function markedUnreadFor(readerId: string): SQL<boolean> {
 }
 
 function readThroughFor(readerId: string): SQL<Date | null> {
-  return sql<Date | null>`coalesce((select case when ${READ.markedUnread} then ${READ.readThrough} else greatest(${READ.readThrough}, ${ITEM_READ_THROUGH}) end from ${inboxItemRead} where ${READ.itemId} = ${ITEM_ID} and ${READ.userId} = ${readerId}), ${ITEM_READ_THROUGH})`;
+  const own = sql`from ${inboxItemRead} where ${READ.itemId} = ${ITEM_ID} and ${READ.userId} = ${readerId}`;
+
+  return sql<Date | null>`case when exists (select 1 ${own}) then (select case when ${READ.markedUnread} then ${READ.readThrough} else greatest(${READ.readThrough}, ${ITEM_READ_THROUGH}) end ${own}) else ${ITEM_READ_THROUGH} end`;
 }
 
 function readThroughMillisFor(readerId: string): SQL<number | null> {
@@ -2423,6 +2425,7 @@ const upsertUnreadThrough = SqlSchema.findOneOption({
         .onConflictDoUpdate({
           target: [inboxItemRead.itemId, inboxItemRead.userId],
           set: { readThrough: excluded(inboxItemRead.readThrough), markedUnread: true },
+          setWhere: sql`not ${inboxItemRead.markedUnread} or ${inboxItemRead.readThrough} is distinct from ${excluded(inboxItemRead.readThrough)}`,
         })
         .returning({ itemId: inboxItemRead.itemId, txid: CURRENT_TXID }),
     ),
