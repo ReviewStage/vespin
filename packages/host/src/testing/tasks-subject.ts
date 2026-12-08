@@ -44,6 +44,7 @@ import {
   PERSON_PAGE_AGENTS,
   PERSON_PAGE_READ,
   PERSON_PAGE_TASKS,
+  SETTLED_PAGE_SIZE,
   TASK_LIST_READ,
   TASK_PAGE_READ,
   TASK_RELATIONS_READ,
@@ -1440,6 +1441,8 @@ export function fakeService(tasks: Task[]): FakeService {
         readonly id: string;
         readonly workspaceId?: string;
         readonly personId?: string;
+        readonly beforeAt?: string;
+        readonly beforeId?: string;
         readonly page?: string;
         readonly query?: string;
         readonly userId?: string;
@@ -1537,18 +1540,58 @@ export function fakeService(tasks: Task[]): FakeService {
         if (read.name === TASK_PAGE_READ.name) {
           service.reads.push(`task-page:${params.workspaceId}`);
 
-          if (service.settledPageFails) return Effect.succeed(UNANSWERED_LIVE);
+          if (service.settledPageFails && (params.sync ?? "") === "") {
+            return Effect.succeed(UNANSWERED_LIVE);
+          }
+
+          const beforeAt = params.beforeAt === undefined ? undefined : Number(params.beforeAt);
+          const beforeId = params.beforeId ?? "";
+
+          const below = (each: Task) =>
+            beforeAt === undefined ||
+            each.updatedAt < beforeAt ||
+            (each.updatedAt === beforeAt && each.id < beforeId);
+
+          const now = (): SetRows => ({
+            tasks: service.tasks
+              .filter(
+                (each) =>
+                  each.workspaceId === params.workspaceId &&
+                  (each.status === TASK_STATUS.DONE || each.status === TASK_STATUS.CANCELED) &&
+                  below(each),
+              )
+              .toSorted((a, b) => b.updatedAt - a.updatedAt || (a.id < b.id ? 1 : -1))
+              .map(rowOfTask),
+            agents: [],
+          });
+
+          const bound = (rows: SetRows): SetRows => ({
+            ...rows,
+            tasks: rows.tasks.slice(0, SETTLED_PAGE_SIZE),
+          });
+
+          if (params.sync !== undefined) {
+            return followedSet(
+              read.name,
+              params.workspaceId ?? "",
+              params.sync,
+              now,
+              Effect.void,
+              bound,
+            );
+          }
+
           const rows = polledLive<"tasks" | "agents">(["tasks", "agents"]);
+          const delay = service.setsDelayed;
+          const delayed = delay?.read === read.name && delay.id === params.workspaceId;
 
-          const settled = service.tasks.filter(
-            (each) =>
-              each.workspaceId === params.workspaceId &&
-              (each.status === TASK_STATUS.DONE || each.status === TASK_STATUS.CANCELED),
-          );
+          if (delayed) service.setsDelayed = undefined;
 
-          rows.set({ tasks: settled.map(rowOfTask), agents: [] });
+          return Effect.map(delayed ? delay.until : Effect.void, () => {
+            rows.set(bound(now()));
 
-          return Effect.succeed(rows.first());
+            return rows.first();
+          });
         }
 
         if (read.name === PERSON_PAGE_READ.name) {
