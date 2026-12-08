@@ -7,25 +7,16 @@ import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features
 import { IDLE_TASKS_VIEW, type ListedTasksView, TASKS_READ } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppHostRead, AppManagerChat, AppStateSnapshot } from "@repo/host/app-state";
+import type { AppHostRead, AppManagerChat } from "@repo/host/app-state";
 import { HOST_ACTS } from "@repo/host/contract";
 import { ACT } from "@repo/sync";
-import { createMemoryHistory } from "@tanstack/react-router";
 import { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, test, vi } from "vitest";
-import { FAKE_ANSWER, fakeActs, fakeAppBridge, fakeAppBridgeCalls } from "../testing/app-bridge.js";
-import { DESKTOP_LINKS, fakeAppPlatform, QUIET_PANEL } from "../testing/app-platform.js";
+import { FAKE_ANSWER, fakeActs } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
-import {
-  readAppState,
-  settleQueries,
-  testQueryClientNow,
-  withQueryClient,
-  writeAppState,
-} from "../testing/copy-feedback.js";
+import { drawAppWindow, layAppState, letAppWindowGo, settleWindow } from "../testing/app-window.js";
+import { testQueryClientNow } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
-import { windowRouter } from "../testing/window-router.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -111,8 +102,6 @@ const TASK_IDS = [
   "1f4d9d72-6051-40be-be99-9c7fad516e54",
   "2a5eae83-7162-41cf-cfaa-ad80be627f65",
 ] as const;
-
-let root: Root | undefined;
 
 function said(seq: number): ManagerChatLiveMessage {
   return {
@@ -225,21 +214,6 @@ function hiddenPanes(): number {
   return document.querySelectorAll(".ui-kept-pane[data-kept-hidden]").length;
 }
 
-const FLUSHES = 8;
-
-async function settle(): Promise<void> {
-  for (let flush = 0; flush < FLUSHES; flush += 1) {
-    await settleQueries();
-    await act(async () => undefined);
-  }
-}
-
-function lay(patch: (now: AppStateSnapshot) => Partial<AppStateSnapshot>): Promise<void> {
-  return readAppState().then((now) => {
-    act(() => writeAppState({ ...now, ...patch(now), version: now.version + 1 }));
-  });
-}
-
 function writesNaming(sent: readonly SentAct[], subject: string): readonly SentAct[] {
   return sent.filter(
     (each) => WRITES.has(each.kind) && JSON.stringify(each.payload).includes(subject),
@@ -257,8 +231,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  act(() => root?.unmount());
-  root = undefined;
+  letAppWindowGo();
   testQueryClientNow().clear();
   document.body.innerHTML = "";
   vi.restoreAllMocks();
@@ -274,7 +247,7 @@ async function drawApp(sent: SentAct[]): Promise<(address: string) => Promise<vo
 
       if (request.kind === ACT_KIND.TASKS_SELECT) {
         const { taskId } = request.payload;
-        void lay((now) => ({
+        void layAppState((now) => ({
           tasks: { ...now.tasks, activeTaskId: taskId },
         }));
 
@@ -287,24 +260,7 @@ async function drawApp(sent: SentAct[]): Promise<(address: string) => Promise<vo
 
   handState({}, { tasks: listed(undefined, 5_000), [LIVE_READ.MANAGER_CHAT]: chatThrough(5) });
 
-  fakeAppBridge({
-    ...fakeAppBridgeCalls(),
-    onShowLink: () => () => undefined,
-    onChime: () => () => undefined,
-    notifyReady: () => () => undefined,
-    onVoiceCallPress: () => () => undefined,
-  });
-
-  fakeAppPlatform({ ...QUIET_PANEL, ...DESKTOP_LINKS, applySessionReplay: () => undefined });
-  const router = windowRouter(createMemoryHistory({ initialEntries: ["/app"] }));
-  root = createRoot(document.body.appendChild(document.createElement("div")));
-  act(() => root?.render(withQueryClient(router.drawn())));
-  await settle();
-
-  return async (address: string) => {
-    act(() => router.history.push(address));
-    await settle();
-  };
+  return drawAppWindow();
 }
 
 test("a kept page that is hidden is drawn as not shown, writes nothing while its reads change or when it is let go, and is drawn as shown again on a revisit", async () => {
@@ -319,13 +275,13 @@ test("a kept page that is hidden is drawn as not shown, writes nothing while its
   assert.deepEqual(shownInHiddenPanes(), []);
 
   const whileHidden = sent.length;
-  await lay(() => ({
+  await layAppState(() => ({
     tasks: listed(TASK_IDS[1], 6_000),
     [LIVE_READ.MANAGER_CHAT]: chatThrough(6),
   }));
   act(() => window.dispatchEvent(new Event("blur")));
   act(() => window.dispatchEvent(new Event("focus")));
-  await settle();
+  await settleWindow();
 
   assert.deepEqual(
     sent.slice(whileHidden).filter((each) => WRITES.has(each.kind)),
