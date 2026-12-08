@@ -3,7 +3,7 @@ import { readFailedWords, readingWords } from "@repo/features/words";
 import { SettingsRowsSkeleton, SettingsSection } from "@repo/ui";
 import { Fragment } from "react";
 import type { SettingsSearchInput } from "../settings-search.js";
-import { CloudSetupSections } from "./cloud-setup-sections.js";
+import { CloudSetupSections, SetUpWithAgentButton } from "./cloud-setup-sections.js";
 import {
   EnvironmentVariablesSection,
   VARIABLE_ROW_SKELETON,
@@ -45,6 +45,7 @@ export function CloudEnvironmentPage({
 
   return (
     <Fragment key={workspace.id}>
+      <SetUpWithAgentButton workspace={workspace} />
       <SandboxSizeSection workspace={workspace} />
       <EnvironmentVariablesSection workspace={workspace} readerId={readerId} />
       <CloudSetupSections workspace={workspace} view={view} />
