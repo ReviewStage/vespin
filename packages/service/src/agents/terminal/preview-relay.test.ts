@@ -205,7 +205,7 @@ it.runIf(process.platform === "linux")(
 
     if (shell.pid !== undefined) process.kill(-shell.pid);
 
-    started.shell = undefined;
+    delete started.shell;
     await Promise.all([closed(port), closed(relayPortOf(port))]);
 
     const restoring = restoringRelay();
