@@ -312,6 +312,7 @@ const WorkspaceAgentConversationSchema = Schema.Struct({
   sessionId: Schema.NullOr(Schema.String),
   repository: Schema.NullOr(Schema.String),
   deviceId: Schema.NullOr(Schema.String),
+  sandboxProvider: Schema.NullOr(Schema.String),
 });
 
 const findWorkspaceAgentConversations = SqlSchema.findAll({
@@ -329,6 +330,7 @@ const findWorkspaceAgentConversations = SqlSchema.findAll({
           deviceId: sql<
             string | null
           >`case when ${agentTable.machine} = ${AGENT_MACHINE.DEVICE} then ${agentTable.deviceId} end`,
+          sandboxProvider: agentTable.sandboxProvider,
         })
         .from(agentTable)
         .leftJoin(conversations, eq(conversations.id, agentTable.conversationId))

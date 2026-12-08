@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
+import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
 import { registerDevice } from "@repo/database/models/device-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import {
@@ -9,8 +10,17 @@ import {
   claimSandboxRequest,
   sandboxRequestsWaiting,
 } from "@repo/database/models/sandbox-request-store";
+import { agentTable } from "@repo/database/schemas/agent";
 import { sandboxRequest } from "@repo/database/schemas/device-agent";
-import { DEVICE_LAYOUT, getTestDB, openAccount } from "@repo/database/testing";
+import { conversations } from "@repo/database/schemas/storage";
+import {
+  DEVICE_LAYOUT,
+  getTestDB,
+  openAccount,
+  openAgentOnOwnTask,
+  openWorkspace,
+} from "@repo/database/testing";
+import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import {
   DEVICE_ARCH,
   DEVICE_CAPABILITY,
@@ -27,14 +37,28 @@ import {
   putAwayChecked,
   SANDBOX_CAPABILITY,
   SANDBOX_PLACEMENT,
+  SandboxRegistry,
   SandboxUnsupported,
   sandboxRegistry,
 } from "@repo/sandbox";
 import { type MemorySandbox, memorySandbox } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { eq } from "drizzle-orm";
-import { Context, Duration, Effect, Fiber, Option, Redacted, Result, Schema } from "effect";
+import {
+  Clock,
+  Context,
+  Duration,
+  Effect,
+  Fiber,
+  Layer,
+  Option,
+  Redacted,
+  Result,
+  Schema,
+} from "effect";
 import { TestClock } from "effect/testing";
+import { beforeWorkspaceDeletion } from "../../accounts/workspace-deletion.js";
+import { deletedWithWorkspace, sessionSandboxesLayer } from "../session-sandboxes.js";
 import { hostSandboxEntry } from "./host-provider.js";
 
 const KEYS = Redacted.make(`1:${randomBytes(32).toString("base64")}`);
@@ -113,6 +137,12 @@ async function answerFrom(
   const sandbox = await provider.sandbox.getById(name);
 
   if (sandbox === null) return { outcome: SANDBOX_OUTCOME.FAILED, reason: "no such VM" };
+
+  if (kind === SANDBOX_REQUEST_KIND.DELETE) {
+    await provider.sandbox.destroy(name);
+
+    return { outcome: SANDBOX_OUTCOME.DONE, answer: { kind: SANDBOX_REQUEST_KIND.DELETE } };
+  }
 
   if (kind === SANDBOX_REQUEST_KIND.STOP) {
     return { outcome: SANDBOX_OUTCOME.DONE, answer: { kind: SANDBOX_REQUEST_KIND.STOP } };
@@ -373,6 +403,77 @@ it.layer(getTestDB())("a host VM reached through its device's requests", (it) =>
           [SANDBOX_REQUEST_KIND.CREATE, SANDBOX_REQUEST_KIND.STOP],
         );
       }),
+  );
+
+  it.effect("deletes a host agent's VM on its Mac when its workspace is deleted", () =>
+    Effect.gen(function* () {
+      const { userId, deviceId } = yield* openHostDevice;
+      const organizationId = yield* openWorkspace(userId);
+      const agentId = yield* openAgentOnOwnTask(userId, organizationId);
+      const sessionId = `wrun_${randomUUID()}`;
+      const memory = memorySandbox();
+      const seen: Seen[] = [];
+      const context = yield* Effect.context<DatabaseServices>();
+      const answering = Effect.orDie(deviceAnswered(userId, deviceId, memory.provider, seen));
+
+      const registry = sandboxRegistry(
+        [hostSandboxEntry({ context, keys: KEYS, image: Effect.succeed(DIGEST) })],
+        { deploymentDefault: undefined, unextendedCap: Duration.hours(5) },
+      );
+
+      const service = yield* registry.open({
+        kind: SANDBOX_PLACEMENT.DEVICE,
+        provider: SANDBOX_PROVIDER.HOST,
+        userId,
+        deviceId,
+        arch: DEVICE_ARCH.ARM64,
+      });
+
+      const made = yield* answeredUntilDone(
+        service.create({
+          label: `agent-sandbox-${randomUUID()}`,
+          from: { blank: true },
+          tags: {},
+          env: {},
+        }),
+        answering,
+      );
+
+      const db = yield* Database;
+
+      const [agent] = yield* db
+        .update(agentTable)
+        .set({ machine: AGENT_MACHINE.DEVICE, deviceId, sandboxProvider: SANDBOX_PROVIDER.HOST })
+        .where(eq(agentTable.id, agentId))
+        .returning({ conversationId: agentTable.conversationId });
+
+      yield* db
+        .update(conversations)
+        .set({ runtimeSessionId: sessionId })
+        .where(eq(conversations.id, agent?.conversationId ?? ""));
+
+      yield* adoptedSessionSandbox(
+        { sessionId, agentId, recordedAt: new Date(yield* Clock.currentTimeMillis) },
+        { provider: SANDBOX_PROVIDER.HOST, namespace: registry.namespace, instanceId: made.name },
+      );
+
+      const registered = Layer.succeed(SandboxRegistry, registry);
+
+      const pending = yield* beforeWorkspaceDeletion(organizationId).pipe(
+        Effect.provide(registered),
+      );
+
+      yield* answeredUntilDone(
+        deletedWithWorkspace(
+          { sessionSandboxes: sessionSandboxesLayer, keepAwake: (work) => work },
+          pending.sessions,
+          pending.seeds,
+        ).pipe(Effect.provide(registered)),
+        answering,
+      );
+
+      assert.equal(yield* Effect.promise(() => memory.provider.sandbox.getById(made.name)), null);
+    }),
   );
 });
 

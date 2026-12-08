@@ -5,8 +5,10 @@ import { deleteConversations } from "@repo/database/models/conversation-delete";
 import { workspaceSeedsIn } from "@repo/database/models/workspace-seeds";
 import { workspaceAgentConversations } from "@repo/database/models/workspace-store";
 import { SandboxRegistry } from "@repo/sandbox";
-import { Effect } from "effect";
+import { SANDBOX_PROVIDER } from "@repo/wire";
+import { Effect, Option } from "effect";
 import { discardedWithWorkspace } from "../agents/device-discard.js";
+import { agentSandboxPlacement } from "../agents/sandbox-placement.js";
 import {
   deletedWithWorkspace,
   deploymentSandboxDeletes,
@@ -14,6 +16,9 @@ import {
   type WorkspaceSeedLeft,
 } from "../agents/session-sandboxes.js";
 import { schedulesForgotten } from "../automations/automation-cadence.js";
+
+const onHostVm = (agent: { readonly sandboxProvider: string | null }) =>
+  agent.sandboxProvider === SANDBOX_PROVIDER.HOST;
 
 export interface WorkspaceDeletionPending {
   readonly conversationIds: readonly string[];
@@ -34,8 +39,19 @@ export const beforeWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/beforeWork
     const { namespace } = yield* SandboxRegistry;
     const seeds = yield* workspaceSeedsIn(organizationId, namespace);
 
-    const sessionIds = agents.flatMap((agent) =>
-      agent.sessionId === null || agent.deviceId !== null ? [] : [agent.sessionId],
+    const sandboxed = agents.filter((agent) => agent.deviceId === null || onHostVm(agent));
+
+    const sessionIds = sandboxed.flatMap((agent) =>
+      agent.sessionId === null ? [] : [agent.sessionId],
+    );
+
+    const placements = new Map(
+      yield* Effect.forEach(sandboxed.filter(onHostVm), (agent) =>
+        Effect.map(
+          Effect.option(agentSandboxPlacement(agent.agentId)),
+          (placement) => [agent.sessionId, Option.getOrUndefined(placement)] as const,
+        ),
+      ),
     );
 
     const sessions = (yield* sessionSandboxesOf(sessionIds)).flatMap((stored) =>
@@ -46,6 +62,7 @@ export const beforeWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/beforeWork
               provider: stored.provider,
               instanceId: stored.instanceId,
               savedAs: stored.snapshotId ?? undefined,
+              placement: placements.get(stored.sessionId),
             },
           ]
         : [],
@@ -55,8 +72,10 @@ export const beforeWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/beforeWork
       conversationIds: agents.map((agent) => agent.conversationId),
       sessions,
       seeds: seeds.map(({ provider, snapshotId }) => ({ provider, snapshotId })),
-      devices: agents.flatMap(({ userId, agentId, deviceId }) =>
-        deviceId === null ? [] : [{ userId, agentId, deviceId }],
+      devices: agents.flatMap((agent) =>
+        agent.deviceId === null || onHostVm(agent)
+          ? []
+          : [{ userId: agent.userId, agentId: agent.agentId, deviceId: agent.deviceId }],
       ),
       schedules,
     } satisfies WorkspaceDeletionPending;

@@ -18,6 +18,7 @@ import {
   isSandboxError,
   PUT_AWAY,
   type SandboxError,
+  type SandboxPlacement,
   SandboxRegistry,
   type SandboxRegistryService,
   type SandboxService,
@@ -54,6 +55,7 @@ export interface SessionSandbox {
   readonly provider: string;
   readonly instanceId: string | undefined;
   readonly savedAs?: string | undefined;
+  readonly placement?: SandboxPlacement | undefined;
 }
 
 export interface SessionSandboxesService {
@@ -81,20 +83,20 @@ const providerOpened = <A, E, R>(
 
 function sessionSandboxesOver(registry: SandboxRegistryService): SessionSandboxesService {
   return {
-    deleteFor: ({ provider, instanceId, savedAs }) =>
-      providerOpened(
-        registry,
-        provider,
-        (api) =>
-          Effect.gen(function* () {
-            if (instanceId !== undefined) yield* api.delete(instanceId);
+    deleteFor: ({ provider, instanceId, savedAs, placement }) => {
+      const deleted = (api: SandboxService) =>
+        Effect.gen(function* () {
+          if (instanceId !== undefined) yield* api.delete(instanceId);
 
-            if (savedAs !== undefined) yield* api.deleteSnapshot(savedAs);
+          if (savedAs !== undefined) yield* api.deleteSnapshot(savedAs);
 
-            return instanceId === undefined ? 0 : 1;
-          }),
-        0,
-      ),
+          return instanceId === undefined ? 0 : 1;
+        });
+
+      return placement === undefined
+        ? providerOpened(registry, provider, deleted, 0)
+        : Effect.flatMap(registry.open(placement), deleted);
+    },
   };
 }
 
