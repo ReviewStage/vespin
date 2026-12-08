@@ -256,8 +256,8 @@ export function slackConfigTokenOf(
 export function lockSlackConfigToken(
   organizationId: string,
   userId: string,
-): TaskStoreEffect<void> {
-  return Effect.asVoid(lockToken({ organizationId, userId }));
+): TaskStoreEffect<boolean> {
+  return Effect.map(lockToken({ organizationId, userId }), (locked) => locked.length > 0);
 }
 
 export function removeSlackConfigToken(

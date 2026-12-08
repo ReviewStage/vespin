@@ -25,7 +25,7 @@ const ROTATED_ACCESS = "config-access-rotated-fixture";
 const ROTATED_REFRESH = "config-refresh-rotated-fixture";
 const ROTATED_EXP_SECONDS = 43_200;
 
-function slackApi(refuse: boolean) {
+function slackApi(refusal?: string) {
   const heard: Record<string, string>[] = [];
 
   const layer = fakeHttpClientLayer(async (url, init) => {
@@ -33,7 +33,7 @@ function slackApi(refuse: boolean) {
     const form = Object.fromEntries(new URLSearchParams(await new Response(init.body).text()));
     heard.push(form);
 
-    if (refuse) return Response.json({ ok: false, error: "invalid_refresh_token" });
+    if (refusal !== undefined) return Response.json({ ok: false, error: refusal });
 
     return Response.json({
       ok: true,
@@ -70,7 +70,7 @@ it.layer(getTestDB())("a member's usable Slack config token", (it) => {
   it.effect("rotates a token about to expire once, keeps both new tokens, then reuses it", () =>
     Effect.gen(function* () {
       const { organizationId, userId } = yield* memberWithToken(new Date(60_000));
-      const slack = slackApi(false);
+      const slack = slackApi();
 
       const first = yield* usableConfigToken(ring, organizationId, userId).pipe(
         Effect.provide(slack.layer),
@@ -91,19 +91,19 @@ it.layer(getTestDB())("a member's usable Slack config token", (it) => {
     }),
   );
 
-  it.effect("answers a refused rotate as a token to paste again", () =>
+  it.effect.each([
+    ["invalid_refresh_token", SLACK_CONFIG_TOKEN_UNUSABLE.REFUSED],
+    ["ratelimited", SLACK_CONFIG_TOKEN_UNUSABLE.UNANSWERED],
+  ] as const)("answers Slack's %s as %s", ([refusal, reason]) =>
     Effect.gen(function* () {
       const { organizationId, userId } = yield* memberWithToken(new Date(60_000));
 
       const failure = yield* usableConfigToken(ring, organizationId, userId).pipe(
-        Effect.provide(slackApi(true).layer),
+        Effect.provide(slackApi(refusal).layer),
         Effect.flip,
       );
 
-      assert.deepEqual(
-        failure,
-        new SlackConfigTokenUnusable({ reason: SLACK_CONFIG_TOKEN_UNUSABLE.REFUSED }),
-      );
+      assert.deepEqual(failure, new SlackConfigTokenUnusable({ reason }));
     }),
   );
 });

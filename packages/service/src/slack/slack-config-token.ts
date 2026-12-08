@@ -14,8 +14,16 @@ const SLACK_ROTATE_URL = "https://slack.com/api/tooling.tokens.rotate";
 
 const ROTATE_AHEAD = Duration.minutes(5);
 
+const ROTATE_DEADLINE = Duration.seconds(10);
+
+const SLACK_RATE_LIMITED = "ratelimited";
+
+const AnswerSchema = Schema.Struct({
+  ok: Schema.Boolean,
+  error: Schema.optionalKey(Schema.String),
+});
+
 const RotatedSchema = Schema.Struct({
-  ok: Schema.Literal(true),
   token: Schema.String,
   refresh_token: Schema.String,
   exp: Schema.Number,
@@ -41,6 +49,10 @@ export class SlackConfigTokenUnusable extends Data.TaggedError("SlackConfigToken
 
 type Rotated = typeof RotatedSchema.Type;
 
+function unusable(reason: SlackConfigTokenUnusableReason) {
+  return () => new SlackConfigTokenUnusable({ reason });
+}
+
 function rotateToken(
   refreshToken: Redacted.Redacted<string>,
 ): Effect.Effect<Rotated, SlackConfigTokenUnusable, HttpClient.HttpClient> {
@@ -52,18 +64,31 @@ function rotateToken(
   return Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient;
 
-    const body = yield* client.execute(request).pipe(
-      Effect.flatMap(HttpClientResponse.schemaBodyJson(Schema.Unknown)),
-      Effect.scoped,
-      Effect.mapError(
-        () => new SlackConfigTokenUnusable({ reason: SLACK_CONFIG_TOKEN_UNUSABLE.UNANSWERED }),
-      ),
+    const body = yield* client
+      .execute(request)
+      .pipe(
+        Effect.flatMap(HttpClientResponse.schemaBodyJson(Schema.Unknown)),
+        Effect.scoped,
+        Effect.timeout(ROTATE_DEADLINE),
+        Effect.mapError(unusable(SLACK_CONFIG_TOKEN_UNUSABLE.UNANSWERED)),
+      );
+
+    const said = yield* Schema.decodeUnknownEffect(AnswerSchema)(body).pipe(
+      Effect.mapError(unusable(SLACK_CONFIG_TOKEN_UNUSABLE.UNANSWERED)),
     );
 
+    if (!said.ok) {
+      return yield* Effect.fail(
+        unusable(
+          said.error === SLACK_RATE_LIMITED
+            ? SLACK_CONFIG_TOKEN_UNUSABLE.UNANSWERED
+            : SLACK_CONFIG_TOKEN_UNUSABLE.REFUSED,
+        )(),
+      );
+    }
+
     return yield* Schema.decodeUnknownEffect(RotatedSchema)(body).pipe(
-      Effect.mapError(
-        () => new SlackConfigTokenUnusable({ reason: SLACK_CONFIG_TOKEN_UNUSABLE.REFUSED }),
-      ),
+      Effect.mapError(unusable(SLACK_CONFIG_TOKEN_UNUSABLE.UNANSWERED)),
     );
   });
 }
@@ -82,9 +107,8 @@ const readToken = Effect.fn("web/slackConfigTokenRead")(function* (
 ) {
   const token = yield* slackConfigTokenOf(ring, organizationId, userId);
 
-  if (Option.isNone(token)) {
-    return yield* new SlackConfigTokenUnusable({ reason: SLACK_CONFIG_TOKEN_UNUSABLE.MISSING });
-  }
+  if (Option.isNone(token))
+    return yield* Effect.fail(unusable(SLACK_CONFIG_TOKEN_UNUSABLE.MISSING)());
 
   return token.value;
 });
@@ -94,20 +118,25 @@ const rotateLocked = Effect.fn("web/slackConfigTokenRotate")(function* (
   organizationId: string,
   userId: string,
 ) {
-  yield* lockSlackConfigToken(organizationId, userId);
+  if (!(yield* lockSlackConfigToken(organizationId, userId))) {
+    return yield* Effect.fail(unusable(SLACK_CONFIG_TOKEN_UNUSABLE.MISSING)());
+  }
+
   const token = yield* readToken(ring, organizationId, userId);
 
   if (isFresh(token, yield* DateTime.now)) return token.accessToken;
   const rotated = yield* rotateToken(token.refreshToken);
   const accessToken = Redacted.make(rotated.token);
 
-  yield* saveSlackConfigToken(ring, {
+  const saved = yield* saveSlackConfigToken(ring, {
     organizationId,
     userId,
     accessToken,
     refreshToken: Redacted.make(rotated.refresh_token),
     accessTokenExpiresAt: new Date(rotated.exp * 1000),
   });
+
+  if (!saved) return yield* Effect.fail(unusable(SLACK_CONFIG_TOKEN_UNUSABLE.MISSING)());
 
   return accessToken;
 });
