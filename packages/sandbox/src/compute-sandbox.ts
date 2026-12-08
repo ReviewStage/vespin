@@ -337,6 +337,7 @@ export interface ComputeSandboxConfig {
   readonly ids?: SandboxIds;
   readonly lifetime?: Duration.Duration | undefined;
   readonly putAway?: PutAway | undefined;
+  readonly routedPorts?: readonly number[] | undefined;
 }
 
 function secondsOf(duration: Duration.Duration): string {
@@ -421,6 +422,8 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
         ? Effect.fail(unsupported(call, SANDBOX_CAPABILITY.REATTACH))
         : called(call, () => instance.attachProcess?.(commandId) ?? Promise.reject()),
     );
+
+  const routes = (port: number) => config.routedPorts?.includes(port) ?? true;
 
   const neutral = <A>(effect: Effect.Effect<A, Refused>): Effect.Effect<A, SandboxError> =>
     Effect.mapError(effect, (refusal) => neutralOf(refusal, providerName));
@@ -696,12 +699,14 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     pause: (target) => neutral(paused(target)),
     route: (target, port) =>
       neutral(
-        Effect.flatMap(reached(SANDBOX_CALL.ROUTE, target), (instance) =>
-          Effect.map(
-            called(SANDBOX_CALL.ROUTE, () => instance.getUrl({ port })),
-            (url) => ({ port, url }),
-          ),
-        ),
+        routes(port)
+          ? Effect.flatMap(reached(SANDBOX_CALL.ROUTE, target), (instance) =>
+              Effect.map(
+                called(SANDBOX_CALL.ROUTE, () => instance.getUrl({ port })),
+                (url) => ({ port, url }),
+              ),
+            )
+          : Effect.fail(unsupported(SANDBOX_CALL.ROUTE, SANDBOX_CAPABILITY.PORTS)),
       ),
     run: (target, ask) =>
       neutral(

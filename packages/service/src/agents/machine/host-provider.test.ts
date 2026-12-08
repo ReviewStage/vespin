@@ -22,7 +22,12 @@ import {
   SANDBOX_VM_STATE,
   type SandboxOutcome,
 } from "@repo/features/sandbox-request-wire";
-import { SANDBOX_PLACEMENT, sandboxRegistry } from "@repo/sandbox";
+import {
+  SANDBOX_CAPABILITY,
+  SANDBOX_PLACEMENT,
+  SandboxUnsupported,
+  sandboxRegistry,
+} from "@repo/sandbox";
 import { type MemorySandbox, memorySandbox } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { eq } from "drizzle-orm";
@@ -277,5 +282,36 @@ it.layer(getTestDB())("a host VM reached through its device's requests", (it) =>
           "an upload script is left behind",
         );
       }),
+  );
+
+  it.effect("refuses a port at once as unsupported, asking the Mac nothing", () =>
+    Effect.gen(function* () {
+      const { userId, deviceId } = yield* openHostDevice;
+      const context = yield* Effect.context<DatabaseServices>();
+
+      const registry = sandboxRegistry(
+        [hostSandboxEntry({ context, keys: KEYS, image: Effect.succeed(DIGEST) })],
+        { deploymentDefault: undefined, unextendedCap: Duration.hours(5) },
+      );
+
+      const service = yield* registry.open({
+        kind: SANDBOX_PLACEMENT.DEVICE,
+        provider: SANDBOX_PROVIDER.HOST,
+        userId,
+        deviceId,
+        arch: DEVICE_ARCH.ARM64,
+      });
+
+      const routed = yield* Effect.flip(service.route(`agent-sandbox-${randomUUID()}`, 9400));
+
+      assert.ok(routed instanceof SandboxUnsupported, routed.message);
+      assert.equal(routed.capability, SANDBOX_CAPABILITY.PORTS);
+
+      const asked = yield* Database.use((db) =>
+        db.select().from(sandboxRequest).where(eq(sandboxRequest.deviceId, deviceId)),
+      );
+
+      assert.deepEqual(asked, []);
+    }),
   );
 });
