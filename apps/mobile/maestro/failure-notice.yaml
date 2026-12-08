@@ -7,6 +7,7 @@ env:
     arguments:
       fixture: inbox
       refuseWrites: "true"
+      holdNotices: "true"
 - runFlow:
     file: subflows/tab.yaml
     env:
@@ -47,6 +48,16 @@ env:
 - extendedWaitUntil:
     notVisible: "The task could not be unpinned\\..*"
     timeout: 3000
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      refuseWrites: "true"
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Tasks
+- assertVisible: "Weekly digest email"
 - runFlow:
     file: subflows/to-row.yaml
     env:
