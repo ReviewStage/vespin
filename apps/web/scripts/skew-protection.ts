@@ -5,6 +5,9 @@ const PRELOAD_HELPER = "\0vite/preload-helper.js";
 
 const PRELOAD_START = "let promise = Promise.resolve();";
 const PRELOAD_IMPORT = "return baseModule().catch(handlePreloadError);";
+const PRELOAD_STYLESHEET_FAILED = 'link.addEventListener("error", () => rej(';
+
+const PIN_SECONDS = 30;
 
 const OWN_DEPLOYMENT_IMPORT = "__vespinImportFromOwnDeployment";
 
@@ -12,13 +15,24 @@ const PIN_DEPLOYMENT = `const ownDeployment = () =>
   document.querySelector('meta[name="${DEPLOYMENT_META.DEPLOYMENT}"]')?.getAttribute("content");
 const pinDeployment = () => {
   const deployment = ownDeployment();
-  if (deployment) document.cookie = "__vdpl=" + encodeURIComponent(deployment) + "; Path=/assets; Secure; SameSite=Strict";
+  if (deployment) document.cookie = "__vdpl=" + encodeURIComponent(deployment) + "; Path=/assets; Max-Age=${PIN_SECONDS}; Secure; SameSite=Strict";
+};
+const fromOwnDeployment = (href) => {
+  const deployment = ownDeployment();
+  return deployment && !href.includes("?dpl=") ? href + "?dpl=" + encodeURIComponent(deployment) : undefined;
+};
+const restyleFromOwnDeployment = (link) => {
+  const href = fromOwnDeployment(link.href);
+  if (href) link.href = href;
+  return href !== undefined;
 };
 globalThis.${OWN_DEPLOYMENT_IMPORT} = (error, href) => {
-  const deployment = ownDeployment();
-  if (!deployment) throw error;
   pinDeployment();
-  return import(/* @vite-ignore */ href + "?dpl=" + encodeURIComponent(deployment));
+  return import(/* @vite-ignore */ href).catch((again) => {
+    const own = fromOwnDeployment(href);
+    if (again === error || own === undefined) throw error;
+    return import(/* @vite-ignore */ own);
+  });
 };
 pinDeployment();
 `;
@@ -49,7 +63,13 @@ function withPinnedPreload(code: string): string {
     `pinDeployment();${PRELOAD_IMPORT}`,
   );
 
-  return `${PIN_DEPLOYMENT}${pinned}`;
+  const restyled = replacedOnce(
+    pinned,
+    PRELOAD_STYLESHEET_FAILED,
+    PRELOAD_STYLESHEET_FAILED.replace("rej(", "restyleFromOwnDeployment(link) || rej("),
+  );
+
+  return `${PIN_DEPLOYMENT}${restyled}`;
 }
 
 function withOwnDeploymentRetry(code: string): string {

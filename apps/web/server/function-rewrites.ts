@@ -234,6 +234,7 @@ const HostConditionSchema = Schema.Struct({
 const HeaderConditionSchema = Schema.Struct({
   type: Schema.Literal("header"),
   key: Schema.String,
+  value: Schema.optionalKey(Schema.String),
 });
 
 const NOT_FOUND_STATUS = 404;
@@ -256,6 +257,7 @@ const WebRouteSchema = Schema.Union([
   }),
   Schema.Struct({
     src: Schema.String,
+    has: Schema.optionalKey(Schema.Array(HeaderConditionSchema)),
     headers: Schema.Record(Schema.String, Schema.String),
     continue: Schema.Literal(true),
   }),

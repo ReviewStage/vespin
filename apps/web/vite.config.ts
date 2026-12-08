@@ -16,6 +16,8 @@ const WEB_DEPLOYMENT_DEFINES = {
   WEB_SENTRY_DSN: JSON.stringify(process.env.SENTRY_DSN ?? ""),
 };
 
+const PUBLIC_ENV_PREFIX = "VITE_POSTHOG_";
+
 const SKEW_PROTECTED_DEPLOYMENT =
   process.env.VERCEL_SKEW_PROTECTION_ENABLED === "1" ? process.env.VERCEL_DEPLOYMENT_ID : undefined;
 
@@ -36,6 +38,7 @@ function pageInMacAppAtCleanPath(): Plugin {
 
 export default defineConfig({
   define: WEB_DEPLOYMENT_DEFINES,
+  envPrefix: PUBLIC_ENV_PREFIX,
   plugins: [
     react(),
     tailwindcss(),
