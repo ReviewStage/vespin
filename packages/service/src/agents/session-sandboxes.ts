@@ -283,6 +283,17 @@ const releasedHolding = (sandboxName: string) =>
     }
 
     const api = placed.success;
+
+    if (!api.capabilities.snapshot && api.capabilities.pause) {
+      yield* api.pause(sandboxName).pipe(
+        Effect.catchTag("SandboxGone", () => Effect.void),
+        Effect.timeout(SANDBOX_RELEASE.DELETE_TIMEOUT),
+      );
+      yield* settleAgentSandboxRelease(sandboxName, AGENT_SANDBOX_STATE.RELEASED);
+
+      return SANDBOX_RELEASE_OUTCOME.RELEASED;
+    }
+
     yield* api.delete(sandboxName).pipe(Effect.timeout(SANDBOX_RELEASE.DELETE_TIMEOUT));
     const saved = yield* instanceSnapshotOf(homeOf(api), row.value.agentId, sandboxName);
 

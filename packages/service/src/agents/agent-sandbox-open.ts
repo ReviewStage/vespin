@@ -780,6 +780,15 @@ const keptUpForChat = (api: SandboxService, place: SandboxRunning) =>
     ),
   );
 
+const pausedForLater = (api: SandboxService, place: SandboxRunning) =>
+  Effect.gen(function* () {
+    if (yield* keptUpForChat(api, place)) {
+      return yield* Effect.logInfo("a put-away kept its sandbox up: a chat beat landed before it");
+    }
+
+    yield* api.pause(place);
+  });
+
 export const putAwaySandbox = (
   api: SandboxService,
   place: SandboxRunning & { readonly session: string },
@@ -791,6 +800,10 @@ export const putAwaySandbox = (
 
     if (recorded?.name !== place.name) {
       return yield* Effect.logWarning("an unrecorded sandbox is left to its own lifetime");
+    }
+
+    if (!api.capabilities.snapshot && api.capabilities.pause) {
+      return yield* pausedForLater(api, place);
     }
 
     yield* Effect.uninterruptibleMask((restore) =>

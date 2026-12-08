@@ -279,6 +279,49 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
   );
 
   it.effect(
+    "on a provider that pauses but keeps no snapshots is paused with its record kept, and opens again as the same sandbox resumed",
+    () =>
+      Effect.gen(function* () {
+        const { sessionId, name } = yield* openRecordedSandbox;
+        const sandboxes = memorySandbox({ keepsNoSnapshots: true, pauses: true });
+        sandboxes.stand({ name });
+
+        yield* putAway(sandboxes, sessionId, name);
+
+        const recorded = yield* inProduction(recordedSandbox(sessionId));
+
+        assert.deepEqual(
+          {
+            status: sandboxes.state.sandboxes.get(name)?.status,
+            name: recorded?.name,
+            savedAs: recorded?.savedAs,
+          },
+          { status: SANDBOX_STATUS.STOPPED, name, savedAs: undefined },
+        );
+
+        const resumed = yield* reopened(sandboxes, sessionId);
+
+        assert.equal(resumed.name, name);
+        assert.deepEqual(sandboxes.state.deleted, []);
+      }),
+  );
+
+  it.effect(
+    "on a provider that keeps snapshots and could also pause is saved and deleted, never paused",
+    () =>
+      Effect.gen(function* () {
+        const { sessionId, name } = yield* openRecordedSandbox;
+        const sandboxes = memorySandbox({ pauses: true });
+        sandboxes.stand({ name });
+
+        yield* putAway(sandboxes, sessionId, name);
+
+        assert.equal(sandboxes.state.sandboxes.has(name), false);
+        assert.ok((yield* inProduction(recordedSandbox(sessionId)))?.savedAs !== undefined);
+      }),
+  );
+
+  it.effect(
     "releases the snapshot it replaced only once the session's record names the new one",
     () =>
       Effect.gen(function* () {
