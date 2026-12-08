@@ -30,7 +30,13 @@ import { POOL_INDEX, POOL_KIND, UNSEQUENCED } from "@repo/host/pool-rows";
 import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test, vi } from "vitest";
-import { DRAFT_PLACE, useDraft, useDraftsOwner } from "../composer-drafts.js";
+import {
+  DRAFT_PLACE,
+  type DraftWriter,
+  useDraft,
+  useDraftsOwner,
+  useDraftWriter,
+} from "../composer-drafts.js";
 import { installShownFailureReporter } from "../failure-report.js";
 import { LiveReadSubscription } from "../live-reads.js";
 import { fakeActPort, fakeAppBridge, heldUntilClosed } from "../testing/app-bridge.js";
@@ -372,6 +378,8 @@ const ITEM_DRAFT = {
 } as const;
 
 let draftedText = "";
+let draftedSteps: readonly number[] | undefined;
+let draftWriter: DraftWriter | undefined;
 
 async function ownKeptInbox(
   agents: ReturnType<typeof agentsControl>,
@@ -398,7 +406,10 @@ async function ownKeptInbox(
 
   function Card() {
     useDraftsOwner(undefined);
-    draftedText = useDraft(ITEM_DRAFT).draft.text;
+    const drafted = useDraft(ITEM_DRAFT).draft;
+    draftedText = drafted.text;
+    draftedSteps = drafted.steps;
+    draftWriter = useDraftWriter();
     control = useTaskInbox({
       taskId: undefined,
       agentId: AGENT,
@@ -756,55 +767,73 @@ test("on a session that draws messages from the device, a refused start the pane
   );
 });
 
-test("on a session that draws messages from the device, a reply the service refused before the host's row reached the window goes back to the draft, and leaves it once the row draws it", async () => {
-  const sent: AgentInboxMessageParams[] = [];
+test.each([
+  { edit: undefined, drafted: { text: "", steps: undefined } },
+  { edit: [0], drafted: { text: WORDS, steps: [0] } },
+])(
+  "on a session that draws messages from the device, a reply the service refused before the host's row reached the window goes back to the draft, and leaves it once the row draws it unless the member changed it (steps $edit)",
+  async ({ edit, drafted }) => {
+    const sent: AgentInboxMessageParams[] = [];
 
-  const inbox = await ownKeptInbox(
-    agentsControl({
-      agentIds: [AGENT],
-      messageInbox: (params) => {
-        sent.push(params);
+    const inbox = await ownKeptInbox(
+      agentsControl({
+        agentIds: [AGENT],
+        messageInbox: (params) => {
+          sent.push(params);
 
-        return Promise.resolve({ failure: AGENT_CALL_FAILURE.NOT_PERMITTED });
-      },
-    }),
-    [ITEM],
-    [],
-  );
-
-  const drawn = inbox().board.open[0] ?? assert.fail("the kept thread");
-  act(() => inbox().onMessage(drawn, { ...EMPTY_INBOX_DRAFT, note: WORDS }));
-  await settle();
-  const restored = draftedText;
-  const clientKey = sent[0]?.clientKey ?? assert.fail("the send");
-
-  await act(async () => {
-    keepOnDevice(
-      [ITEM],
-      [
-        {
-          ...messageRow("refused", UNSEQUENCED),
-          itemId: ITEM.id,
-          agentId: null,
-          chatId: null,
-          clientKey,
-          text: WORDS,
-          refused: { failure: AGENT_CALL_FAILURE.NOT_PERMITTED },
+          return Promise.resolve({ failure: AGENT_CALL_FAILURE.NOT_PERMITTED });
         },
-      ],
+      }),
+      [ITEM],
+      [],
     );
-  });
-  await settle();
 
-  assert.deepEqual(
-    {
-      restored,
-      drafted: draftedText,
-      shown: undeliveredRepliesOn(inbox(), drawn).map((reply) => reply.text),
-    },
-    { restored: WORDS, drafted: "", shown: [WORDS] },
-  );
-});
+    const drawn = inbox().board.open[0] ?? assert.fail("the kept thread");
+    act(() => inbox().onMessage(drawn, { ...EMPTY_INBOX_DRAFT, note: WORDS }));
+    await settle();
+    const restored = draftedText;
+    const noted = inbox().notes.has(ITEM.id);
+
+    if (edit !== undefined)
+      act(() =>
+        (draftWriter ?? assert.fail("the writer")).update(ITEM_DRAFT, (now) => ({
+          ...now,
+          steps: edit,
+        })),
+      );
+
+    const clientKey = sent[0]?.clientKey ?? assert.fail("the send");
+
+    await act(async () => {
+      keepOnDevice(
+        [ITEM],
+        [
+          {
+            ...messageRow("refused", UNSEQUENCED),
+            itemId: ITEM.id,
+            agentId: null,
+            chatId: null,
+            clientKey,
+            text: WORDS,
+            refused: { failure: AGENT_CALL_FAILURE.NOT_PERMITTED },
+          },
+        ],
+      );
+    });
+    await settle();
+
+    assert.deepEqual(
+      {
+        restored,
+        noted,
+        drafted: { text: draftedText, steps: draftedSteps },
+        notedAfter: inbox().notes.has(ITEM.id),
+        shown: undeliveredRepliesOn(inbox(), drawn).map((reply) => reply.text),
+      },
+      { restored: WORDS, noted: true, drafted, notedAfter: false, shown: [WORDS] },
+    );
+  },
+);
 
 test("with messages drawn from the service, Retry on a thread start the panel saved sends it as it always has", async () => {
   const sent: AgentInboxMessageParams[] = [];

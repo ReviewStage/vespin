@@ -341,6 +341,7 @@ function notTakenNote(item: InboxItem): string {
 }
 
 interface Restored {
+  readonly itemId: string;
   readonly place: InboxPlace;
   readonly draft: Draft;
 }
@@ -499,9 +500,9 @@ function draftOfUndelivered(item: InboxItem, reply: UndeliveredReply): Draft {
 function holdsOnly(now: Draft, back: Draft): boolean {
   return (
     now.text === back.text &&
-    now.attachments.length === back.attachments.length &&
-    now.choices.length === back.choices.length &&
-    now.values.length === back.values.length
+    now.press === back.press &&
+    JSON.stringify([now.attachments, now.choices, now.values, now.steps ?? []]) ===
+      JSON.stringify([back.attachments, back.choices, back.values, back.steps ?? []])
   );
 }
 
@@ -647,16 +648,6 @@ export function useHeldTaskInbox(input: {
   const { mutate: unsendInbox } = useMutation(actMutation(ACT_KIND.AGENTS_INBOX_UNSEND));
   const answered = useRef(new Map<string, InboxItem>());
   const restored = useRef(new Map<string, Restored>());
-
-  useEffect(() => {
-    for (const row of unsent) {
-      const back = restored.current.get(keyOf(row));
-
-      if (back === undefined) continue;
-      restored.current.delete(keyOf(row));
-      writer.update(back.place, (now) => (holdsOnly(now, back.draft) ? EMPTY_DRAFT : now));
-    }
-  }, [unsent, writer]);
   const synced = useRef(syncedRows(pushed));
   const latest = useRef({ ...agents, taskId });
   latest.current = { ...agents, taskId };
@@ -689,6 +680,17 @@ export function useHeldTaskInbox(input: {
       return next;
     });
   }, []);
+
+  useEffect(() => {
+    for (const row of unsent) {
+      const back = restored.current.get(keyOf(row));
+
+      if (back === undefined) continue;
+      restored.current.delete(keyOf(row));
+      note(back.itemId, undefined);
+      writer.update(back.place, (now) => (holdsOnly(now, back.draft) ? EMPTY_DRAFT : now));
+    }
+  }, [unsent, writer, note]);
 
   const onDropNote = useCallback((itemId: string, said: InboxNote) => {
     setNotes((was) => {
@@ -858,7 +860,7 @@ export function useHeldTaskInbox(input: {
                 words: sentWords(went),
               });
               writer.update(place, (now) => withTakenBack(now, back));
-              restored.current.set(reply.params.clientKey, { place, draft: back });
+              restored.current.set(reply.params.clientKey, { itemId: item.id, place, draft: back });
             }
 
             if (!kept || answer.failure !== AGENT_CALL_FAILURE.UNANSWERED)
