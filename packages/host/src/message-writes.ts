@@ -68,6 +68,7 @@ export interface MessageWritesDependencies {
   readonly messageBeside: (
     params: AgentInboxMessageParams,
   ) => readonly AnyBeside<AgentInboxMessageParams, AgentInboxMessagedView>[];
+  readonly stood?: Effect.Effect<void>;
   readonly sender: () => MessageSender | undefined;
   readonly now: () => number;
 }
@@ -372,6 +373,7 @@ const deleteDeclaration: WriteDeclaration<PooledMessage, MessageChange, DeleteIn
 
 export function messageWrites(dependencies: MessageWritesDependencies): MessageWrites {
   const { pool, on, now, sender } = dependencies;
+  const stood = dependencies.stood ?? Effect.void;
 
   const chatSent = (params: AgentChatSendParams): SentMessage => ({
     ...params,
@@ -512,9 +514,9 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
   const sent = (params: AgentChatSendParams) =>
     (params.attachments ?? []).length === 0 ? queuedSent(params) : sentNow(params);
 
-  const queuedMessaged = declaredWrite(pool, queuedMessaging, {
-    read: sentInput<AgentInboxMessageParams>,
-  });
+  const inboxInput = (params: AgentInboxMessageParams) => Effect.andThen(stood, sentInput(params));
+
+  const queuedMessaged = declaredWrite(pool, queuedMessaging, { read: inboxInput });
 
   const messaged: MessageWrites["messaged"] = (send) =>
     declaredEither(
@@ -528,7 +530,7 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
             { sent: inboxSent, send: (params) => send(inboxWithId(params)) },
             refusalOf<AgentInboxMessagedView>,
           ),
-          { read: sentInput<AgentInboxMessageParams> },
+          { read: inboxInput },
         ),
         send,
       ),

@@ -897,6 +897,7 @@ function chatDrawn(
       ),
       sender: () => ({ userId: "member-a", name: "A member" }),
       now: () => 100,
+      stood: follow.messages.stood,
     });
 
     return { frames, until, answers, messaged, asks, edits, reacts, pins, pressed, writes };
@@ -1395,6 +1396,35 @@ it.effect(
     }),
 );
 
+function startsOn(
+  follow: Effect.Success<ReturnType<typeof scripted>>,
+  on: () => boolean,
+  answers: Queue.Queue<AgentInboxMessagedView>,
+  chosen: (string | undefined)[],
+) {
+  return inboxStarts({
+    pool: follow.pool,
+    send: (request) =>
+      Effect.andThen(
+        Effect.sync(() => chosen.push(request.id)),
+        Queue.take(answers),
+      ),
+    confirm: () => Effect.void,
+    tell: () => undefined,
+    now: () => 100,
+    on,
+    sender: () => ({ userId: "member-a", name: "A member" }),
+    stood: follow.messages.stood,
+  });
+}
+
+const START = {
+  agentId: AGENT,
+  text: "Split this out",
+  clientKey: REPLY_KEY,
+  from: { itemId: "item-a", workspaceId: "workspace-a" },
+};
+
 it.effect(
   "under the switch a thread start stands in the outbox under the item it will become, stays refused beside the item it was pressed from, and goes once the service takes it",
   () =>
@@ -1404,19 +1434,7 @@ it.effect(
       const chosen: (string | undefined)[] = [];
       const answers = yield* Queue.unbounded<AgentInboxMessagedView>();
 
-      const starts = inboxStarts({
-        pool: follow.pool,
-        send: (request) =>
-          Effect.andThen(
-            Effect.sync(() => chosen.push(request.id)),
-            Queue.take(answers),
-          ),
-        confirm: () => Effect.void,
-        tell: () => undefined,
-        now: () => 100,
-        on: () => true,
-        sender: () => ({ userId: "member-a", name: "A member" }),
-      });
+      const starts = startsOn(follow, () => true, answers, chosen);
 
       const start = {
         agentId: AGENT,
@@ -1458,34 +1476,6 @@ it.effect(
     }),
 );
 
-function startsOn(
-  follow: Effect.Success<ReturnType<typeof scripted>>,
-  on: () => boolean,
-  answers: Queue.Queue<AgentInboxMessagedView>,
-  chosen: (string | undefined)[],
-) {
-  return inboxStarts({
-    pool: follow.pool,
-    send: (request) =>
-      Effect.andThen(
-        Effect.sync(() => chosen.push(request.id)),
-        Queue.take(answers),
-      ),
-    confirm: () => Effect.void,
-    tell: () => undefined,
-    now: () => 100,
-    on,
-    sender: () => ({ userId: "member-a", name: "A member" }),
-  });
-}
-
-const START = {
-  agentId: AGENT,
-  text: "Split this out",
-  clientKey: REPLY_KEY,
-  from: { itemId: "item-a", workspaceId: "workspace-a" },
-};
-
 it.effect(
   "a thread start first sent before the switch is sent again with no chosen id once the switch is on",
   () =>
@@ -1514,7 +1504,6 @@ it.effect("a thread start under a key a reply already holds leaves the reply as 
   Effect.gen(function* () {
     const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
     const chat = yield* chatDrawn(follow);
-    const outbox = yield* outboxOf(follow);
     const refusal = { failure: AGENT_CALL_FAILURE.NOT_FOUND };
     yield* Queue.offer(chat.messaged, refusal);
 
@@ -1530,12 +1519,13 @@ it.effect("a thread start under a key a reply already holds leaves the reply as 
     const answers = yield* Queue.unbounded<AgentInboxMessagedView>();
     yield* Queue.offer(answers, { failure: AGENT_CALL_FAILURE.NOT_PERMITTED });
     yield* startsOn(follow, () => true, answers, []).start(START);
-    const drawn = yield* outbox(() => true);
+    const held = follow.pool.row(MESSAGE, REPLY_KEY);
 
-    assert.deepEqual(
-      drawn.map(({ id, itemId, refused }) => ({ id, itemId, refused })),
-      [{ id: REPLY_KEY, itemId: "item-b", refused: refusal }],
-    );
+    assert.deepEqual(held && { itemId: held.itemId, text: held.text, refused: held.refused }, {
+      itemId: "item-b",
+      text: "Ship it",
+      refused: refusal,
+    });
     yield* follow.close;
   }),
 );

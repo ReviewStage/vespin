@@ -68,6 +68,7 @@ export interface InboxStartsDependencies {
   readonly now: () => number;
   readonly on: () => boolean;
   readonly sender: () => MessageSender | undefined;
+  readonly stood?: Effect.Effect<void>;
 }
 
 export interface InboxStarts {
@@ -116,6 +117,7 @@ function startRow(asked: StartRowAsked, refused?: MessageRefusal): PooledMessage
 
 export function inboxStarts(dependencies: InboxStartsDependencies): InboxStarts {
   const { pool } = dependencies;
+  const stood = dependencies.stood ?? Effect.void;
 
   const asked = new Map<
     string,
@@ -167,7 +169,9 @@ export function inboxStarts(dependencies: InboxStartsDependencies): InboxStarts 
     send: (input) => {
       const { from: _from, at: _at, sender: _sender, ...request } = input;
 
-      return Effect.map(dependencies.send({ ...request, id: input.clientKey }), (answer) => {
+      const sent = Effect.andThen(stood, dependencies.send({ ...request, id: input.clientKey }));
+
+      return Effect.map(sent, (answer) => {
         if (!("failure" in answer)) return { answer, txid: answer.txid, taken: START_LANDED };
 
         const taken = { sent: startRow(input, answer) };
@@ -210,7 +214,10 @@ export function inboxStarts(dependencies: InboxStartsDependencies): InboxStarts 
     (input.id === undefined || input.id === input.clientKey) &&
     ownKey(input.clientKey) &&
     !sentBefore(input.clientKey)
-      ? pool.write(rowDeclaration, { ...input, sender: dependencies.sender() ?? null })
+      ? Effect.andThen(
+          stood,
+          pool.write(rowDeclaration, { ...input, sender: dependencies.sender() ?? null }),
+        )
       : pool.write(declaration, input);
 
   const declaration: WriteDeclaration<

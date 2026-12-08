@@ -469,6 +469,7 @@ export interface AgentsDependencies extends AccountGateDependencies {
   pullRequestListings?: Effect.Effect<Stream.Stream<PullRequestListing>, never, Scope.Scope>;
   pool: EntityPool;
   messagesOn?: () => boolean;
+  messagesStood?: Effect.Effect<void>;
   turns?: TurnsPool;
   agentListed?: (
     agentId: string,
@@ -2243,6 +2244,8 @@ function composed(
     };
   };
 
+  const messagesStood = dependencies.messagesStood ?? Effect.void;
+
   const threadStarts = inboxStarts({
     pool: dependencies.pool,
     send: (request) => asked(client.startInboxThread(request)),
@@ -2251,6 +2254,7 @@ function composed(
     now: () => kernel.now(),
     on: () => dependencies.messagesOn?.() === true,
     sender: () => dependencies.reader?.(),
+    stood: messagesStood,
   });
 
   const leanWrites = inboxWritesOn(INBOX_THREAD, threadItemOf);
@@ -2276,6 +2280,7 @@ function composed(
     messageBeside: (params) => (keptLean() ? leanWrites : wholeWrites).messageBeside(params),
     sender: () => dependencies.reader?.(),
     now: kernel.now,
+    stood: messagesStood,
   });
 
   const acts: AgentsActs = {
