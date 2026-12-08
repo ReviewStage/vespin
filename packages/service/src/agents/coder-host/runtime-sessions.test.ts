@@ -53,7 +53,11 @@ import {
   type HostedRefusal,
   localAgentRefused,
 } from "../../http/http-effect.js";
-import { type ModelChoiceRefused, modelCatalogOf } from "../../providers/model-catalog.js";
+import {
+  ModelChoiceRefused,
+  modelCatalogLayer,
+  modelCatalogOf,
+} from "../../providers/model-catalog.js";
 import {
   connectWorkspaceGitHub,
   githubReaching,
@@ -1047,6 +1051,44 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
             assert.equal(started.agent.model, each.model, each.name);
             assert.deepEqual([heard(agentSessions), heard(claudeCode)], [[], ["open"]], each.name);
           }
+        }),
+    );
+
+    it.effect(
+      "a Start of a model its payer cannot run, an Ultrafast version on a ChatGPT plan, is refused naming the model before any agent is made, and one naming a retired model runs on its family's current one",
+      () =>
+        Effect.gen(function* () {
+          const { owner, workspaceId } = yield* openStarter(false, "signed_in");
+          const { native } = runtimes();
+
+          const layers = Layer.mergeAll(
+            githubReaching(INSTALLATIONS).layer,
+            modelCatalogLayer,
+            environment(),
+            native,
+          );
+
+          const start = (model: string) =>
+            Effect.gen(function* () {
+              const ask = yield* startIn(owner, workspaceId, model);
+
+              const started = yield* Effect.result(
+                startAgent(routedSessions(owner), owner, ask).pipe(Effect.provide(layers)),
+              );
+
+              return { ask, started };
+            });
+
+          const ultrafast = yield* start("openai/gpt-6.2-sol-ultrafast");
+          assert.ok(Result.isFailure(ultrafast.started));
+          const refused = ultrafast.started.failure;
+          assert.ok(refused instanceof ModelChoiceRefused);
+          assert.equal(refused.unrunnable?.id, "openai/gpt-6.2-sol-ultrafast");
+          assert.ok(Option.isNone(yield* readAgentByKey(owner, ultrafast.ask.idempotencyKey)));
+
+          const retired = yield* start("openai/gpt-6.1-sol-fast");
+          assert.ok(Result.isSuccess(retired.started), JSON.stringify(retired.started));
+          assert.equal(retired.started.success.agent.model, "openai/gpt-6.2-sol-fast");
         }),
     );
   },

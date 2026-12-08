@@ -126,7 +126,7 @@ export const webServices = Layer.mergeAll(
   githubDeliveryReadsFromEnvironment,
   slackInboundFromEnvironment,
   voiceCallLeasesFromEnvironment,
-  modelCatalogLayer.pipe(Layer.provide(Layer.merge(FetchHttpClient.layer, hostedEnvironment))),
+  modelCatalogLayer,
   cursorModelCatalogLayer.pipe(
     Layer.provide(Layer.merge(FetchHttpClient.layer, hostedEnvironment)),
   ),

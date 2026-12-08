@@ -4,7 +4,7 @@ import {
   literalsReadingUnknown,
   optionalReadingUnknown,
 } from "@repo/wire";
-import { Duration, Schema as EffectSchema } from "effect";
+import { Schema as EffectSchema } from "effect";
 import { AGENT_BOUNDS, contextWindowSchema } from "./agent-wire.js";
 import {
   DEVICE_KIND,
@@ -23,13 +23,11 @@ export const MODEL_PROVIDER = {
 
 export type ModelProvider = (typeof MODEL_PROVIDER)[keyof typeof MODEL_PROVIDER];
 
-export const MODEL_CATALOG_TTL = Duration.hours(1);
-
 export const NO_EFFORT = "default";
 
 export const AGENT_FALLBACK_CHOICE = {
   [MODEL_PROVIDER.ANTHROPIC]: { model: "anthropic/claude-opus-5.5", effort: "high" },
-  [MODEL_PROVIDER.OPENAI]: { model: "openai/gpt-6.1-sol", effort: "high" },
+  [MODEL_PROVIDER.OPENAI]: { model: "openai/gpt-6.2-sol", effort: "high" },
   [MODEL_PROVIDER.CURSOR]: { model: "cursor/composer-2.5", effort: NO_EFFORT },
   [MODEL_PROVIDER.GOOGLE]: { model: "google/gemini-4-neon", effort: "high" },
 } as const satisfies Record<ModelProvider, ModelChoice>;

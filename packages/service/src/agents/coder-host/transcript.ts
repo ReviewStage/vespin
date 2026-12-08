@@ -77,7 +77,6 @@ import {
   TURN_STATUS,
 } from "../../core.js";
 import { heldUntil } from "../../http/held-read.js";
-import { withGeminiModels } from "../../providers/gemini-models.js";
 import { ModelCatalog, type OfferedModel } from "../../providers/model-catalog.js";
 import { queueOnPage } from "./agent-queue-page.js";
 import { macOffers, unconnectedProviders } from "./agent-runtime-choice.js";
@@ -483,7 +482,7 @@ const withUsage = (
     } = yield* Effect.all(
       {
         totals: gate(conversationUsageOf(target.userId, target.conversationId)),
-        offered: catalog.read.pipe(Effect.orElseSucceed((): readonly OfferedModel[] => [])),
+        offered: catalog.read,
         routing: gate(routingOf(target, own)),
         held: gate(heldContextOf(target, own)),
         delegations:
@@ -521,7 +520,7 @@ const withUsage = (
 
     const priced = usageOfTotals(totals, offered);
     const usage = priced === undefined || payer === null ? priced : { ...priced, payer };
-    const context = contextOf(held, routing, withGeminiModels(offered));
+    const context = contextOf(held, routing, offered);
 
     return {
       ...page,
@@ -909,8 +908,6 @@ export function transcriptNewest<A, E, R>(
   DatabaseServices | ModelCatalog | R
 > {
   return Effect.gen(function* () {
-    const catalog = yield* ModelCatalog;
-    yield* Effect.forkChild(Effect.ignore(catalog.read), { startImmediately: true });
     const { cursor, rewound } = yield* messageStandingNow(target.userId, target.conversationId);
 
     const { read, standing } = yield* Effect.all(

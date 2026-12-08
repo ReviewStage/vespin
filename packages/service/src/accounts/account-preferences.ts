@@ -11,7 +11,6 @@ import { contextWindowSchema } from "@repo/features/agent-wire";
 import { CHAPTERS_MODEL_DEFAULT, isChaptersModel } from "@repo/features/chapters-model-choice";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { AGENT_DEFAULT_CHOICE } from "@repo/features/models-wire";
-import { failureKind } from "@repo/runtime/effect";
 import {
   accountPreferencesFromWire,
   accountPreferencesParts,
@@ -34,7 +33,7 @@ import type { UnparsedWireValue } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { Effect, Result, Schema } from "effect";
 import { chiefsOfStaffEnsured } from "../agents/chief-of-staff.js";
-import { unconnectedProviders } from "../agents/coder-host/agent-runtime-choice.js";
+import { markedRunnable, unconnectedProviders } from "../agents/coder-host/agent-runtime-choice.js";
 import { accountModelChoices } from "../agents/coder-host/start.js";
 import { afterResponse } from "../http/after-response.js";
 import {
@@ -43,9 +42,9 @@ import {
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
 import { CursorModelCatalog, withCursorModels } from "../providers/cursor-models.js";
-import { withGeminiModels } from "../providers/gemini-models.js";
 import {
   type AccountFastOffer,
+  currentChoiceOf,
   ModelCatalog,
   offeredToAccount,
   providerModelOf,
@@ -76,13 +75,20 @@ const readModelChoice = readEither(ModelChoiceSchema);
 const snapshotAgent = (
   userId: string,
   row: AccountPreferencesRow | undefined,
-): Effect.Effect<ModelChoice, never, DatabaseServices | ModelCatalog> =>
-  row?.agent === undefined
+): Effect.Effect<ModelChoice, never, DatabaseServices | ModelCatalog> => {
+  const stored = row?.agent;
+
+  return stored === undefined
     ? accountModelChoices(userId).pipe(
         Effect.map((choices) => choices.defaultChoice),
         Effect.catch(() => Effect.succeed(AGENT_DEFAULT_CHOICE)),
       )
-    : Effect.succeed(row.agent);
+    : Effect.gen(function* () {
+        const read = yield* (yield* ModelCatalog).read;
+
+        return currentChoiceOf(read, stored);
+      });
+};
 
 function snapshotAnswer(
   row: AccountPreferencesRow | undefined,
@@ -114,13 +120,7 @@ const acceptedAgentChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (Result.isFailure(read)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   const fastOffer = yield* hostedStoreOrUnavailable(seams.accountFastOffer(userId));
 
-  const catalog = yield* (yield* ModelCatalog).read.pipe(
-    Effect.catchTag("ModelCatalogUnavailable", (unavailable) =>
-      Effect.logWarning(
-        `the model catalog could not be read: ${failureKind(unavailable.cause)}`,
-      ).pipe(Effect.andThen(Effect.fail(HOSTED_REFUSAL.UNAVAILABLE))),
-    ),
-  );
+  const catalog = yield* (yield* ModelCatalog).read;
 
   const row = yield* hostedStoreOrUnavailable(seams.readPreferences(userId));
 
@@ -128,8 +128,11 @@ const acceptedAgentChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const cursorModels = cursor ? yield* (yield* CursorModelCatalog).forAccount(userId) : [];
 
-  const offered = withGeminiModels(
-    withCursorModels(offeredToAccount(catalog, fastOffer), cursor, cursorModels),
+  const offered = yield* hostedStoreOrUnavailable(
+    markedRunnable(
+      userId,
+      withCursorModels(offeredToAccount(catalog, fastOffer), cursor, cursorModels),
+    ),
   );
 
   const validated = validateModelChoice(offered, read.success);

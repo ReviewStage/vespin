@@ -1,6 +1,7 @@
 import { it } from "@effect/vitest";
 import { describe, expect } from "vitest";
-import { geminiChoiceTaken, geminiLaunchEffort, withGeminiModels } from "./gemini-models.js";
+import { geminiChoiceTaken, geminiLaunchEffort } from "./gemini-models.js";
+import { SUPPORTED_MODELS } from "./supported-models.js";
 
 const DOCUMENTED = [
   {
@@ -25,7 +26,7 @@ const DOCUMENTED = [
 
 describe("Gemini's models against Google's pages", () => {
   it.each(DOCUMENTED)("$id", ({ id, efforts, fallback, window }) => {
-    const offered = withGeminiModels([]).find((model) => model.id === id);
+    const offered = SUPPORTED_MODELS.find((model) => model.id === id);
     expect(offered?.efforts).toEqual(efforts);
     expect(offered?.contextWindow).toBe(window);
 

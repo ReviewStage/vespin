@@ -1,25 +1,20 @@
 import { accountExperimentOn } from "@repo/database/models/account-store";
-import { failureKind } from "@repo/runtime/effect";
+import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { EXPERIMENT } from "@repo/settings";
-import { Effect } from "effect";
 import {
   accountFastOffer,
   macOffers,
-  markedUnconnected,
+  markedRunnable,
   teammateMacOffers,
 } from "../agents/coder-host/agent-runtime-choice.js";
-import {
-  HOSTED_REFUSAL,
-  hostedStoreOrUnavailable,
-  type UserIdResolver,
-} from "../http/http-effect.js";
+import { hostedStoreOrUnavailable, type UserIdResolver } from "../http/http-effect.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
 import {
   CursorModelCatalog,
   macsWithCursor,
   withCursorModels,
 } from "../providers/cursor-models.js";
-import { readsGemini, withGeminiModels } from "../providers/gemini-models.js";
+import { readsGemini } from "../providers/gemini-models.js";
 import { ModelCatalog, offeredToAccount } from "../providers/model-catalog.js";
 
 export interface ModelsProcedureSeams {
@@ -31,16 +26,12 @@ export function modelsProcedures(seams: ModelsProcedureSeams) {
     list: hosted.models.list.use(accountMiddleware(seams.resolveUserId)).effect(function* ({
       context,
     }) {
-      const catalog = yield* ModelCatalog;
+      const read = yield* (yield* ModelCatalog).read;
+      const gemini = readsGemini(context.request);
 
-      const models = yield* catalog.read.pipe(
-        Effect.tapError((unavailable) =>
-          Effect.logWarning(
-            `the model catalog could not be read: ${failureKind(unavailable.cause)}`,
-          ),
-        ),
-        Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE),
-      );
+      const models = gemini
+        ? read
+        : read.filter((model) => model.provider !== MODEL_PROVIDER.GOOGLE);
 
       const fastOffer = yield* hostedStoreOrUnavailable(accountFastOffer(context.userId));
 
@@ -52,13 +43,7 @@ export function modelsProcedures(seams: ModelsProcedureSeams) {
         ? yield* (yield* CursorModelCatalog).forAccount(context.userId)
         : [];
 
-      const withCursor = withCursorModels(
-        offeredToAccount(models, fastOffer),
-        cursorOn,
-        cursorModels,
-      );
-
-      const offered = readsGemini(context.request) ? withGeminiModels(withCursor) : withCursor;
+      const offered = withCursorModels(offeredToAccount(models, fastOffer), cursorOn, cursorModels);
 
       const macs = macsWithCursor(
         yield* hostedStoreOrUnavailable(macOffers(context.userId)),
@@ -68,7 +53,7 @@ export function modelsProcedures(seams: ModelsProcedureSeams) {
       const teammateMacs = yield* hostedStoreOrUnavailable(teammateMacOffers(context.userId));
 
       return {
-        models: yield* hostedStoreOrUnavailable(markedUnconnected(context.userId, offered)),
+        models: yield* hostedStoreOrUnavailable(markedRunnable(context.userId, offered)),
         ...(macs.length > 0 && { macs }),
         ...(teammateMacs.length > 0 && { teammateMacs }),
       };

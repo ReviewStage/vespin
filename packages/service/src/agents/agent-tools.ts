@@ -77,7 +77,7 @@ import {
 } from "@repo/features/agent-wire";
 import { deviceAgentRegisterRequestSchema } from "@repo/features/device-agent-wire";
 import { githubRepositoryFullNameSchema } from "@repo/features/github-repositories-wire";
-import { harnessOfProvider } from "@repo/features/harness-spec";
+import { HARNESS_SPEC, harnessOfProvider } from "@repo/features/harness-spec";
 import { cleanMachineName, machineName } from "@repo/features/machine-name";
 import { type ManagerFace, managerFacePickSchema } from "@repo/features/manager-face";
 import { MEMBER_MCP_TOOL } from "@repo/features/member-mcp-tool";
@@ -86,11 +86,14 @@ import { agentName, modelLabel, providerOf } from "@repo/features/model-label";
 import {
   type ContextWindows,
   type ModelChoice,
+  type ModelProvider,
   modelChoiceSchema,
+  pickableMacs,
   type TeammateMac,
 } from "@repo/features/models-wire";
 import { PAGE_OWNER, READ_PAGE_VERSION } from "@repo/features/page-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { PROVIDER_KEY_KIND, type ProviderKeyKind } from "@repo/features/provider-key-wire";
 import { TASK_SECTION_WRITE } from "@repo/features/task-section-wire";
 import {
   TASK_BOUNDS,
@@ -151,7 +154,11 @@ import {
 } from "./agent-change.js";
 import { answerableAgents, answerableTaskIds, answerReachOf } from "./answer-reach.js";
 import { queueOnPage } from "./coder-host/agent-queue-page.js";
-import { teammateMacOffers } from "./coder-host/agent-runtime-choice.js";
+import {
+  macOffers,
+  modelPayerKinds,
+  teammateMacOffers,
+} from "./coder-host/agent-runtime-choice.js";
 import {
   forwardedImageRefusalWords,
   forwardedImages,
@@ -1439,7 +1446,7 @@ const standingsOf = (agents: readonly Agent[]) =>
     };
   });
 
-const offeredModels = Effect.flatMap(ModelCatalog, (catalog) => catalog.held);
+const offeredModels = Effect.flatMap(ModelCatalog, (catalog) => catalog.read);
 
 const newestJournalsOf = (agents: readonly Agent[]) =>
   newestJournalsOfReached(
@@ -1639,6 +1646,32 @@ function ownChoiceRefusal(choice: ModelChoice, offered: readonly OfferedModel[])
     `Not started: your own model, ${choice.model} at effort ${choice.effort}, which a start ` +
     "leaving model and effort out runs on, is not offered for this start, so name model and " +
     `effort. ${offeredChoicesWords(offered)}`
+  );
+}
+
+const CREDENTIAL_WORDS = {
+  [PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN]: "a Claude plan",
+  [PROVIDER_KEY_KIND.CHATGPT_OAUTH]: "a ChatGPT plan",
+  [PROVIDER_KEY_KIND.GEMINI_PLAN]: "a Gemini plan",
+} as const satisfies Record<Exclude<ProviderKeyKind, typeof PROVIDER_KEY_KIND.API_KEY>, string>;
+
+const VOWEL_LEAD = /^[AEIOU]/;
+
+function credentialWords(provider: ModelProvider, kind: ProviderKeyKind): string {
+  if (kind !== PROVIDER_KEY_KIND.API_KEY) return CREDENTIAL_WORDS[kind];
+  const { keyName } = HARNESS_SPEC[harnessOfProvider(provider)];
+
+  return `${VOWEL_LEAD.test(keyName) ? "an" : "a"} ${keyName}`;
+}
+
+function unrunnableRefusal(model: OfferedModel, offered: readonly OfferedModel[]): string {
+  const runs = (model.credentials ?? [])
+    .map((kind) => credentialWords(model.provider, kind))
+    .join(" or ");
+
+  return (
+    `Not started: ${model.name} runs only on ${runs}, which is not what pays for your ` +
+    `${harnessNameOf(model.provider)} agents. ${offeredChoicesWords(offered)}`
   );
 }
 
@@ -2470,9 +2503,11 @@ export function runStartAgent(
 
         if (refusal instanceof ModelChoiceRefused) {
           return agentToolRejected(
-            asked.success.model === undefined && choice !== undefined
-              ? ownChoiceRefusal(choice, refusal.offered)
-              : choiceRefusal(choice, refusal.offered),
+            refusal.unrunnable !== undefined
+              ? unrunnableRefusal(refusal.unrunnable, refusal.offered)
+              : asked.success.model === undefined && choice !== undefined
+                ? ownChoiceRefusal(choice, refusal.offered)
+                : choiceRefusal(choice, refusal.offered),
           );
         }
 
@@ -3315,7 +3350,15 @@ const modelsListed = (userId: string, route: NativeRoute | undefined) =>
     if (Result.isFailure(read)) return agentToolRejected(LIST_MODELS_REFUSAL.UNAVAILABLE);
     const { choices, payers } = read.success;
     const { offered, defaultChoice } = choices;
-    const listed = runtimeModels(offered, route?.runtime, route?.payer);
+    const macs = pickableMacs(yield* macOffers(userId));
+
+    const runnable = offered.filter(
+      (model) =>
+        model.credentialMissing !== true ||
+        macs.some((mac) => mac.providers.includes(model.provider)),
+    );
+
+    const listed = runtimeModels(runnable, route?.runtime, route?.payer);
 
     return {
       status: ACTION_RESULT_STATUS.ACCEPTED,
@@ -3324,7 +3367,7 @@ const modelsListed = (userId: string, route: NativeRoute | undefined) =>
         name: modelLabel(model.id, offered),
         efforts: [...model.efforts],
         contextWindows: contextWindowsListed(model.contextWindows),
-        payers: [...(payers.get(model.provider) ?? [])],
+        payers: [...modelPayerKinds(model, payers.get(model.provider) ?? [])],
       })),
       default: {
         model: defaultChoice.model,
