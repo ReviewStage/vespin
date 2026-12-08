@@ -15,7 +15,7 @@ import { QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
 import { AGENT_MACHINE, DEVICE_LEASE } from "@repo/features/agent-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { causeKind } from "@repo/runtime/effect";
-import type { Sandbox, SandboxRegistry } from "@repo/sandbox";
+import type { SandboxRegistry } from "@repo/sandbox";
 import { CARRY_ON_REASON, type CarryOnLineMetadata, type CarryOnReason } from "@repo/wire";
 import { Clock, Duration, Effect, Option } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
@@ -34,7 +34,6 @@ export type CarryOnServices =
   | DatabaseServices
   | HttpClient.HttpClient
   | GitHubApp
-  | Sandbox
   | SandboxRegistry;
 
 const CARRY_ON = {

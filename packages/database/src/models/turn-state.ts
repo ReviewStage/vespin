@@ -898,11 +898,11 @@ const findRunningDeadline = SqlSchema.findOneOption({
 
 const findRunningSandboxes = SqlSchema.findAll({
   Request: Schema.Struct({ at: Schema.Date, limit: Schema.Int }),
-  Result: Schema.Struct({ sandboxName: Schema.String }),
+  Result: Schema.Struct({ sandboxName: Schema.String, agentId: Schema.String }),
   execute: ({ at, limit }) =>
     Database.use((db) =>
       db
-        .select({ sandboxName: agentRunnerRecord.sandboxName })
+        .select({ sandboxName: agentRunnerRecord.sandboxName, agentId: agentRunnerRecord.agentId })
         .from(turns)
         .innerJoin(agentTable, eq(agentTable.conversationId, turns.conversationId))
         .innerJoin(
@@ -923,7 +923,7 @@ const findRunningSandboxes = SqlSchema.findAll({
             isNotNull(agentRunnerRecord.sandboxSessionId),
           ),
         )
-        .groupBy(agentRunnerRecord.sandboxName)
+        .groupBy(agentRunnerRecord.sandboxName, agentRunnerRecord.agentId)
         .orderBy(sql`random()`)
         .limit(limit),
     ),
@@ -1374,10 +1374,11 @@ export function lapsedSince(
     : Math.min(turn.leaseUntil.getTime(), from.getTime() + TURN_DEADLINE.CAP_MS);
 }
 
-export function runningTurnSandboxes(at: Date, limit: number): TurnStateEffect<readonly string[]> {
-  return Effect.map(findRunningSandboxes({ at, limit }), (rows) =>
-    rows.map((row) => row.sandboxName),
-  );
+export function runningTurnSandboxes(
+  at: Date,
+  limit: number,
+): TurnStateEffect<ReadonlyArray<{ readonly sandboxName: string; readonly agentId: string }>> {
+  return findRunningSandboxes({ at, limit });
 }
 
 export function runningTurnDeadline(

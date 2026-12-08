@@ -3,7 +3,7 @@ import { readAgent } from "@repo/database/models/agent-store";
 import { deleteAgentWakeup, standingAgentWakeup } from "@repo/database/models/agent-wakeups";
 import { APP_LINE_METADATA, storeWriter } from "@repo/database/models/writer";
 import { causeKind, failureKind } from "@repo/runtime/effect";
-import type { Sandbox, SandboxRegistry } from "@repo/sandbox";
+import type { SandboxRegistry } from "@repo/sandbox";
 import { send } from "@vercel/queue";
 import {
   Cause,
@@ -32,7 +32,6 @@ export type AgentWakeupServices =
   | DatabaseServices
   | HttpClient.HttpClient
   | GitHubApp
-  | Sandbox
   | SandboxRegistry;
 
 interface PublishedAgentWakeup {

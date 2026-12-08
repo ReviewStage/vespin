@@ -11,14 +11,13 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import { conversations } from "@repo/database/schemas/storage";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
+import { SANDBOX_IDS, SANDBOX_STATUS, SandboxRegistry, type SandboxService } from "@repo/sandbox";
 import {
-  SANDBOX_IDS,
-  SANDBOX_STATUS,
-  Sandbox,
-  SandboxRegistry,
-  type SandboxService,
-} from "@repo/sandbox";
-import { MEMORY_CALL, type MemorySandbox, memorySandbox } from "@repo/sandbox/testing";
+  MEMORY_CALL,
+  type MemorySandbox,
+  memorySandbox,
+  sandboxRegistryOver,
+} from "@repo/sandbox/testing";
 import { temporaryDirectory } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
 import { Clock, Effect } from "effect";
@@ -39,7 +38,7 @@ const PRODUCTION = memorySandbox().service;
 const PROVIDER_ID = "sb_fixture0123";
 
 const inProduction = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  Effect.provideService(effect, Sandbox, PRODUCTION);
+  Effect.provideService(effect, SandboxRegistry, sandboxRegistryOver(PRODUCTION));
 
 const openRecordedSandbox = Effect.gen(function* () {
   const userId = yield* openAccount;
@@ -73,7 +72,6 @@ const reopened = (sandboxes: MemorySandbox, sessionId: string) =>
 
     return sandbox;
   }).pipe(
-    Effect.provideService(Sandbox, sandboxes.service),
     Effect.provideService(SandboxRegistry, sandboxes.registry),
     Effect.provideService(AgentImage, fixtureAgentImage()),
   );
@@ -190,7 +188,6 @@ it.layer(getTestDB())("an agent's sandbox looked up by its session", (it) => {
           vcpus: undefined,
           provider: undefined,
         }).pipe(
-          Effect.provideService(Sandbox, sandboxes.service),
           Effect.provideService(SandboxRegistry, sandboxes.registry),
           Effect.provideService(AgentImage, fixtureAgentImage()),
         );
@@ -199,7 +196,7 @@ it.layer(getTestDB())("an agent's sandbox looked up by its session", (it) => {
         assert.equal(asked.includes(name), false);
         assert.equal(
           yield* recordedSandboxName(sessionId).pipe(
-            Effect.provideService(Sandbox, sandboxes.service),
+            Effect.provideService(SandboxRegistry, sandboxes.registry),
           ),
           PROVIDER_ID,
         );
@@ -359,7 +356,6 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
           vcpus: undefined,
           provider: undefined,
         }).pipe(
-          Effect.provideService(Sandbox, sandboxes.service),
           Effect.provideService(SandboxRegistry, sandboxes.registry),
           Effect.provideService(AgentImage, fixtureAgentImage()),
         );

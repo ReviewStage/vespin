@@ -111,7 +111,7 @@ import {
 import { usageLimitTitle } from "@repo/features/usage-limit-words";
 import { taskKey } from "@repo/features/workspace-key";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
-import { SANDBOX_CAPABILITY, type Sandbox, type SandboxRegistry } from "@repo/sandbox";
+import { SANDBOX_CAPABILITY, type SandboxRegistry } from "@repo/sandbox";
 import { cutText } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
 import {
@@ -603,7 +603,6 @@ export type AgentToolServices =
   | HttpClient.HttpClient
   | GitHubApp
   | ModelCatalog
-  | Sandbox
   | SandboxRegistry;
 
 const AGENT_ID = describeWire(

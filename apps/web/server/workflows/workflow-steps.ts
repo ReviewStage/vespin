@@ -1,3 +1,4 @@
+import type { SandboxProviderKey } from "@repo/wire";
 import type { AgentCopy } from "@repo/service/agents/agent-repository-copy";
 import type {
   DriveBuilder,
@@ -12,6 +13,7 @@ import type {
 export interface WorkflowSteps {
   readonly driveBuildOpened: (
     workspaceId: string,
+    provider: SandboxProviderKey | undefined,
     whenBaseMissing: DriveBaseMissing,
   ) => Promise<DriveBuilder | DriveWaitingForBase | null>;
   readonly driveRoundStarted: (
@@ -20,7 +22,11 @@ export interface WorkflowSteps {
     landed: readonly string[],
   ) => Promise<DriveRound | null>;
   readonly driveRoundPolled: (builder: DriveBuilder, round: DriveRound) => Promise<DriveRound>;
-  readonly driveBuildClosed: (workspaceId: string, built: DriveBuilt | null) => Promise<void>;
+  readonly driveBuildClosed: (
+    workspaceId: string,
+    provider: SandboxProviderKey | undefined,
+    built: DriveBuilt | null,
+  ) => Promise<void>;
   readonly agentCopyStarted: (
     agentId: string,
     userId: string,

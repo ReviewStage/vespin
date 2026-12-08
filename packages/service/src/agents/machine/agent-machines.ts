@@ -1,7 +1,7 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import type { AgentMachineKind } from "@repo/features/agent-wire";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
-import { Sandbox, type SandboxRegistry } from "@repo/sandbox";
+import type { SandboxRegistry } from "@repo/sandbox";
 import { Effect, Layer } from "effect";
 import type { HttpClient } from "effect/http";
 import { AgentMachine, type AgentMachineService, type MachineLifecycle } from "./agent-machine.js";
@@ -70,30 +70,22 @@ function routedMachine(cloud: AgentMachineService, mac: DeviceMachineService): A
 export const deploymentLifecycle: Effect.Effect<
   MachineLifecycle,
   never,
-  HttpClient.HttpClient | DatabaseServices | Sandbox | SandboxRegistry
+  HttpClient.HttpClient | DatabaseServices | SandboxRegistry
 > = Effect.gen(function* () {
   return routedLifecycle(
-    sandboxLifecycle(yield* Sandbox, yield* Effect.context<DatabaseServices | SandboxRegistry>()),
+    sandboxLifecycle(yield* Effect.context<DatabaseServices | SandboxRegistry>()),
     yield* deviceMachine,
   );
 });
 
 export function agentMachinesLayer(
   options: SandboxMachineOptions,
-): Layer.Layer<
-  AgentMachine,
-  never,
-  HttpClient.HttpClient | DatabaseServices | Sandbox | SandboxRegistry
-> {
+): Layer.Layer<AgentMachine, never, HttpClient.HttpClient | DatabaseServices | SandboxRegistry> {
   return Layer.effect(
     AgentMachine,
     Effect.gen(function* () {
       return routedMachine(
-        sandboxMachine(
-          yield* Sandbox,
-          options.run,
-          yield* Effect.context<DatabaseServices | SandboxRegistry>(),
-        ),
+        sandboxMachine(options.run, yield* Effect.context<DatabaseServices | SandboxRegistry>()),
         yield* deviceMachine,
       );
     }),

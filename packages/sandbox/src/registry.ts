@@ -2,7 +2,7 @@ import { DEFAULT_SANDBOX_PROVIDER, type DeviceArch, type SandboxProviderKey } fr
 import type { Provider } from "computesdk";
 import { Context, type Duration, Effect, Layer } from "effect";
 import { computeSandbox } from "./compute-sandbox.js";
-import { Sandbox, type SandboxService } from "./sandbox.js";
+import type { SandboxService } from "./sandbox.js";
 import { type SandboxIds, SandboxUnavailable } from "./vocabulary.js";
 
 export const SANDBOX_PLACEMENT = {
@@ -21,7 +21,6 @@ export interface DevicePlacement {
   readonly provider: SandboxProviderKey;
   readonly userId: string;
   readonly deviceId: string;
-  readonly arch: DeviceArch;
 }
 
 export type SandboxPlacement = CloudPlacement | DevicePlacement;
@@ -32,20 +31,30 @@ export interface SandboxProviderDeclared {
   readonly billed: boolean;
 }
 
-export interface SandboxProviderEntry {
+interface SandboxEntryTerms {
   readonly key: SandboxProviderKey;
-  readonly open: (placement: SandboxPlacement) => Provider;
-  readonly ids: SandboxIds;
-  readonly vcpus: number;
   readonly declared: SandboxProviderDeclared;
   readonly arch: (placement: SandboxPlacement) => DeviceArch;
   readonly cloudPlaceable: boolean;
 }
 
+export interface SandboxProviderEntry extends SandboxEntryTerms {
+  readonly open: (placement: SandboxPlacement) => Provider;
+  readonly ids: SandboxIds;
+  readonly vcpus: number;
+}
+
+export interface SandboxServiceEntry extends SandboxEntryTerms {
+  readonly service: SandboxService;
+}
+
+export type SandboxRegistryEntry = SandboxProviderEntry | SandboxServiceEntry;
+
 export interface SandboxRegistryService {
   readonly deploymentDefault: SandboxProviderKey;
+  readonly namespace: string;
   readonly cloudProviders: readonly SandboxProviderKey[];
-  readonly entry: (provider: SandboxProviderKey) => SandboxProviderEntry | undefined;
+  readonly entry: (provider: SandboxProviderKey) => SandboxRegistryEntry | undefined;
   readonly cloud: (
     provider: SandboxProviderKey,
   ) => Effect.Effect<SandboxService, SandboxUnavailable>;
@@ -76,10 +85,12 @@ function deviceOnly(provider: SandboxProviderKey): SandboxUnavailable {
 }
 
 function openedOver(
-  entry: SandboxProviderEntry,
+  entry: SandboxRegistryEntry,
   placement: SandboxPlacement,
   options: SandboxRegistryOptions,
 ): SandboxService {
+  if ("service" in entry) return entry.service;
+
   return computeSandbox(entry.open(placement), {
     name: entry.key,
     lifetime: options.unextendedCap,
@@ -99,7 +110,7 @@ function heldOr<K>(held: Map<K, SandboxService>, key: K, make: () => SandboxServ
 }
 
 export function sandboxRegistry(
-  entries: readonly SandboxProviderEntry[],
+  entries: readonly SandboxRegistryEntry[],
   options: SandboxRegistryOptions,
 ): SandboxRegistryService {
   const byKey = new Map(entries.map((entry) => [entry.key, entry]));
@@ -135,6 +146,7 @@ export function sandboxRegistry(
   return {
     deploymentDefault:
       asked !== undefined && cloudProviders.includes(asked) ? asked : DEFAULT_SANDBOX_PROVIDER,
+    namespace: "",
     cloudProviders,
     entry: (provider) => byKey.get(provider),
     cloud: (provider) => open({ kind: SANDBOX_PLACEMENT.CLOUD, provider, organizationId: "" }),
@@ -144,17 +156,25 @@ export function sandboxRegistry(
 
 export function guardedSandboxRegistry(
   registry: SandboxRegistryService,
+  namespace: string,
   guarded: (sandbox: SandboxService) => SandboxService,
 ): SandboxRegistryService {
+  const guardedOf = (provider: SandboxProviderKey) => (sandbox: SandboxService) => {
+    const entry = registry.entry(provider);
+
+    return entry !== undefined && "service" in entry ? sandbox : guarded(sandbox);
+  };
+
   return {
     ...registry,
-    cloud: (provider) => Effect.map(registry.cloud(provider), guarded),
-    open: (placement) => Effect.map(registry.open(placement), guarded),
+    namespace,
+    cloud: (provider) => Effect.map(registry.cloud(provider), guardedOf(provider)),
+    open: (placement) => Effect.map(registry.open(placement), guardedOf(placement.provider)),
   };
 }
 
 export function sandboxRegistryLayer<E, R>(
-  entries: Effect.Effect<readonly SandboxProviderEntry[], E, R>,
+  entries: Effect.Effect<readonly SandboxRegistryEntry[], E, R>,
   options: SandboxRegistryOptions,
 ): Layer.Layer<SandboxRegistry, E, R> {
   return Layer.effect(
@@ -162,11 +182,3 @@ export function sandboxRegistryLayer<E, R>(
     Effect.map(entries, (built) => sandboxRegistry(built, options)),
   );
 }
-
-export const deploymentDefaultSandboxLayer: Layer.Layer<Sandbox, never, SandboxRegistry> =
-  Layer.effect(
-    Sandbox,
-    Effect.flatMap(SandboxRegistry, (registry) =>
-      Effect.orDie(registry.cloud(registry.deploymentDefault)),
-    ),
-  );

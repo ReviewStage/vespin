@@ -1,6 +1,6 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { AGENT_PORTS_FORWARDING } from "@repo/features/contract";
-import type { Sandbox, SandboxRegistry } from "@repo/sandbox";
+import type { SandboxRegistry } from "@repo/sandbox";
 import { Effect, type Layer } from "effect";
 import type { HttpClient } from "effect/http";
 import { HOSTED_REFUSAL, type UserIdResolver } from "../http/http-effect.js";
@@ -21,7 +21,7 @@ export interface AgentPortsProcedureSeams {
   readonly sandbox: Layer.Layer<
     AgentSandbox,
     never,
-    HttpClient.HttpClient | DatabaseServices | Sandbox | SandboxRegistry
+    HttpClient.HttpClient | DatabaseServices | SandboxRegistry
   >;
 }
 

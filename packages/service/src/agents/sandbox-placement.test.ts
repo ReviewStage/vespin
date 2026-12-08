@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { setWorkspaceSandboxProvider } from "@repo/database/models/workspace-sandbox-provider-store";
 import { agentTable } from "@repo/database/schemas/agent";
+import { agentSessionSandboxTable } from "@repo/database/schemas/agent-session-sandbox";
+import { conversations } from "@repo/database/schemas/storage";
 import { workspaceSandboxProvider } from "@repo/database/schemas/workspace-sandbox-provider";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
@@ -11,7 +14,7 @@ import { memorySandbox, memorySandboxEntry } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER, type SandboxProviderKey } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Duration, Effect } from "effect";
-import { agentSandboxPlacement } from "./sandbox-placement.js";
+import { agentSandboxPlacement, sessionPlacedSandbox } from "./sandbox-placement.js";
 
 const SET_AT = new Date("2026-12-08T12:00:00Z");
 
@@ -112,5 +115,54 @@ it.layer(getTestDB())("an agent's sandbox placement", (it) => {
       assert.equal(refused._tag, "SandboxUnavailable");
       assert.equal(yield* storedProvider(device), null);
     }),
+  );
+
+  it.effect(
+    "reaches a recorded session's sandbox, and an unrecorded session's, on its agent's provider rather than the deployment's default",
+    () =>
+      Effect.gen(function* () {
+        const { agent } = yield* openPlacedWorkspace;
+        const placed = yield* agent();
+        const recorded = `wrun_${randomUUID()}`;
+        const unrecorded = `wrun_${randomUUID()}`;
+        const registry = registryOf(SANDBOX_PROVIDER.VERCEL, true);
+
+        const [row] = yield* Database.use((db) =>
+          db
+            .update(agentTable)
+            .set({ sandboxProvider: SANDBOX_PROVIDER.HOST })
+            .where(eq(agentTable.id, placed))
+            .returning({ conversationId: agentTable.conversationId }),
+        );
+
+        assert.ok(row !== undefined);
+
+        yield* Database.use((db) =>
+          db
+            .update(conversations)
+            .set({ runtimeSessionId: unrecorded })
+            .where(eq(conversations.id, row.conversationId)),
+        );
+        yield* Database.use((db) =>
+          db.insert(agentSessionSandboxTable).values({
+            sessionId: recorded,
+            agentId: placed,
+            provider: SANDBOX_PROVIDER.HOST,
+            instanceId: "sb-recorded",
+            recordedAt: SET_AT,
+          }),
+        );
+
+        const host = yield* registry.cloud(SANDBOX_PROVIDER.HOST);
+
+        const reached = yield* Effect.forEach([recorded, unrecorded], sessionPlacedSandbox).pipe(
+          Effect.provideService(SandboxRegistry, registry),
+        );
+
+        assert.deepEqual(
+          reached.map((api) => api === host),
+          [true, true],
+        );
+      }),
   );
 });

@@ -5,7 +5,6 @@ import { RECORDING_FAILURE, type RecordingFailure } from "@repo/features/recordi
 import { MP4_TYPE } from "@repo/features/video-signature";
 import {
   SANDBOX_CAPABILITY,
-  Sandbox,
   type SandboxRegistry,
   type SandboxRunning,
   type SandboxService,
@@ -53,6 +52,7 @@ import { AgentImage, type AgentImageService } from "../coder-host/agent-image.js
 import { type SandboxedAgent, sandboxLacks } from "../machine/in-sandbox.js";
 import { copyUploaded, phoneVideoUploadAsk } from "../machine/phone-video.js";
 import { uploadFileAsk } from "../machine/sandbox-upload.js";
+import { sessionPlacedSandbox } from "../sandbox-placement.js";
 import { openPortProxy, type PortProxy, proxyFetch, proxySocket } from "../sandbox-port-proxy.js";
 import {
   CDP_FAILURE,
@@ -563,17 +563,40 @@ export function agentBrowserOver(
   };
 }
 
+export function agentBrowserPlaced(
+  dialer: CdpDialerService,
+  image: AgentImageService,
+  context: Context.Context<DatabaseServices | SandboxRegistry>,
+): AgentBrowserService {
+  const on = <A, E, R>(
+    sessionId: string,
+    call: (placed: AgentBrowserService) => Effect.Effect<A, E | BrowserUnreachable, R>,
+  ) =>
+    Effect.flatMap(
+      Effect.provideContext(sessionPlacedSandbox(sessionId), context).pipe(
+        Effect.mapError(sandboxUnavailable),
+      ),
+      (api) => call(agentBrowserOver(api, dialer, image, context)),
+    );
+
+  return {
+    ensure: (sessionId) => on(sessionId, (placed) => placed.ensure(sessionId)),
+    startRecording: (sessionId, maxSeconds, maxBytes) =>
+      on(sessionId, (placed) => placed.startRecording(sessionId, maxSeconds, maxBytes)),
+    stopRecording: (sessionId, maxBytes, reserved) =>
+      on(sessionId, (placed) => placed.stopRecording(sessionId, maxBytes, reserved)),
+    connect: (sessionId) => on(sessionId, (placed) => placed.connect(sessionId)),
+  };
+}
+
 export const agentBrowserServices: Layer.Layer<
   AgentBrowser,
   never,
-  Sandbox | SandboxRegistry | AgentImage | DatabaseServices
+  SandboxRegistry | AgentImage | DatabaseServices
 > = Layer.effect(
   AgentBrowser,
   Effect.gen(function* () {
-    const sandbox = yield* Sandbox;
-
-    return agentBrowserOver(
-      sandbox,
+    return agentBrowserPlaced(
       proxiedCdpDialer,
       yield* AgentImage,
       yield* Effect.context<DatabaseServices | SandboxRegistry>(),
