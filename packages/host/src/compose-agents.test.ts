@@ -1656,19 +1656,13 @@ it.effect.each([INBOX_KEEPING.LEAN, INBOX_KEEPING.WHOLE])(
 
       yield* reads.hold({ kind: POOL_KIND.MESSAGE, index: POOL_INDEX.OUTBOX, value: "user-dana" });
 
-      yield* harness.acts.AGENTS_INBOX_START({
+      const started = yield* harness.acts.AGENTS_INBOX_START({
         agentId: AGENT_ID,
         text: "Split this out",
         clientKey: STARTED.id,
         from: { itemId: ITEM.id, workspaceId: WORKSPACE_ID },
       });
       yield* settled;
-      console.log(
-        "DBG",
-        JSON.stringify(outbox),
-        JSON.stringify(pool.queued()),
-        harness.asked.filter((a) => a.startsWith("inbox-start")),
-      );
       const answered = outbox.at(-1);
 
       deliverItems(
@@ -1678,7 +1672,10 @@ it.effect.each([INBOX_KEEPING.LEAN, INBOX_KEEPING.WHOLE])(
       );
       yield* nextPoll;
 
-      assert.deepEqual({ answered, listed: outbox.at(-1) }, { answered: [STARTED.id], listed: [] });
+      assert.deepEqual(
+        { started: "item" in started && started.item.id, answered, listed: outbox.at(-1) },
+        { started: STARTED.id, answered: [STARTED.id], listed: [] },
+      );
     }).pipe(Effect.provide(keptPlatform)),
 );
 
