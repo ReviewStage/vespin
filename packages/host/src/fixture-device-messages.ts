@@ -145,11 +145,26 @@ function chatThreadOf(message: ManagerChatLiveMessage): PooledMessage["thread"] 
       };
 }
 
+function chatReactionFields(message: ManagerChatLiveMessage) {
+  const reactions = message.reactions ?? [];
+
+  return {
+    reactionKinds: reactions.map(({ kind }) => kind),
+    reactionCounts: reactions.map(({ count }) => count),
+    reactionsReacted: reactions.map(({ reacted }) => reacted),
+    reactionEmoji: reactions.map(({ kind, emoji }) => emoji ?? faceEmoji(kind)),
+    reactorKinds: reactions.flatMap(({ kind, by }) => (by ?? []).map(() => kind)),
+    reactorNames: reactions.flatMap(({ by }) => by ?? []),
+    reactorUserIds: reactions.flatMap(({ by, byUserIds }) =>
+      (by ?? []).map((_, at) => byUserIds?.[at] ?? ""),
+    ),
+  };
+}
+
 function chatRow(
   agentId: string,
   message: ManagerChatLiveMessage,
   items: readonly InboxItem[],
-  staged: DeviceMarksStaged,
 ): PooledMessage {
   const twin = message.inboxMessageId ?? undefined;
   const item = items.find((each) => (each.thread ?? []).some((said) => said.id === twin));
@@ -181,8 +196,10 @@ function chatRow(
     growing: false,
     createdAt: message.createdAt,
     editedAt: message.editedAt,
-    ...reactionFields(staged, id),
-    ...pinFields(staged, id),
+    ...chatReactionFields(message),
+    pinnedAt: message.pinnedAt ?? null,
+    pinnedByName: message.pinnedByName ?? null,
+    pinnedById: message.pinnedById ?? null,
     thread: chatThreadOf(message),
     slackMirrored: false,
     files: [],
@@ -256,7 +273,7 @@ export function deviceMessagesAppState(
             agentId,
             rows: read.rows.messages
               .filter((message) => !untwinned.has(message.id))
-              .map((message) => chatRow(agentId, message, items, staged)),
+              .map((message) => chatRow(agentId, message, items)),
           },
         ],
   );
