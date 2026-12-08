@@ -68,7 +68,18 @@ export interface MadeRow<Row> {
   readonly made: Row;
 }
 
-export type FieldChange<Row> = ((row: Row) => Partial<Row> | typeof ROW_GONE) | MadeRow<Row>;
+export interface WholeChange<Row> extends MadeRow<Row> {
+  (row: Row): Partial<Row>;
+}
+
+export type FieldChange<Row> =
+  | ((row: Row) => Partial<Row> | typeof ROW_GONE)
+  | MadeRow<Row>
+  | WholeChange<Row>;
+
+export function wholeChange<Row extends object>(whole: Row): WholeChange<Row> {
+  return Object.assign((_row: Row) => whole, { made: whole });
+}
 
 function movesRow<Row extends object>(row: Row, fields: Partial<Row>): boolean {
   for (const name in fields) {
@@ -86,7 +97,7 @@ export function fieldKind<Row extends object>(
     drawn: (change, row) => {
       if (!Predicate.isFunction(change)) return row === undefined ? change.made : undefined;
 
-      if (row === undefined) return undefined;
+      if (row === undefined) return "made" in change ? change.made : undefined;
       const fields = change(row);
 
       if (fields === ROW_GONE) return ROW_GONE;

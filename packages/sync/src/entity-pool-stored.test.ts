@@ -16,6 +16,7 @@ import {
   ROW_GONE,
   type RowKind,
   type WriteDeclaration,
+  wholeChange,
 } from "./entity-pool.js";
 import { ephemeral, NOT_KEPT } from "./read-keeping.js";
 import type { RowCollection } from "./synced-collection.js";
@@ -295,6 +296,43 @@ it.effect(
       );
 
       assert.deepEqual(yield* launch(file, keptRows), [["a", "Ada"]]);
+    }),
+);
+
+it.effect(
+  "a write a stored kind confirms while no read holds its row lands the whole row its confirm carries on disk",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "account.sqlite");
+
+      yield* launch(file, (pool) =>
+        Effect.gen(function* () {
+          const owner = yield* standing(pool, { owns: true, kept: KEPT });
+          yield* owner.rows.answer([ADA, BO, CY], { cursor: { at: "1" } });
+        }),
+      );
+
+      const saved = { ...BO, name: "Saved" };
+
+      yield* launch(file, (pool) =>
+        Effect.gen(function* () {
+          yield* pool.write(
+            {
+              ...writing(RENAMED, undefined),
+              send: () =>
+                Effect.succeed({ answer: undefined, txid: undefined, taken: wholeChange(saved) }),
+            },
+            "b",
+          );
+          yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+        }),
+      );
+
+      assert.deepEqual(yield* launch(file, keptRows), [
+        ["a", "Ada"],
+        ["b", "Saved"],
+        ["c", "Cy"],
+      ]);
     }),
 );
 
