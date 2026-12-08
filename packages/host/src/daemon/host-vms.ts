@@ -10,7 +10,7 @@ import {
 } from "@repo/features/device-agent-wire";
 import { HOST_SMOLVM } from "@repo/features/host-release";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { Cause, Duration, Effect, Schedule, type Scope } from "effect";
+import { Cause, Duration, Effect, Exit, Schedule, Scope } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { ChildProcess, type ChildProcessSpawner } from "effect/process";
 import { Reporter } from "../effect/seams.js";
@@ -30,7 +30,7 @@ const SMOLVM_STATE = {
 
 const OWNER_ONLY = 0o700;
 
-const SERVE_UP_WITHIN = Duration.seconds(30);
+const SERVE_UP_WITHIN = Duration.seconds(60);
 
 const HEALTH_EVERY = Duration.millis(250);
 
@@ -148,13 +148,7 @@ const served = Effect.fnUntraced(function* (smolvm: string, stateRoot: string) {
     Effect.fail(`smolvm serve exited ${Number(code)}`),
   );
 
-  yield* Effect.raceFirst(healthy, exited).pipe(
-    Effect.timeoutOrElse({
-      duration: SERVE_UP_WITHIN,
-      orElse: () =>
-        Effect.fail(`smolvm serve did not answer in ${Duration.format(SERVE_UP_WITHIN)}`),
-    }),
-  );
+  yield* Effect.raceFirst(healthy, exited);
 });
 
 export const hostVms = Effect.fnUntraced(function* (
@@ -164,17 +158,26 @@ export const hostVms = Effect.fnUntraced(function* (
 
   if (unavailable !== undefined) return unavailable;
   const { report } = yield* Reporter;
+  const server = yield* Scope.fork(yield* Scope.Scope);
 
   return yield* served(options.smolvm, options.stateRoot).pipe(
+    Effect.timeoutOrElse({
+      duration: SERVE_UP_WITHIN,
+      orElse: () =>
+        Effect.fail(`smolvm serve did not answer in ${Duration.format(SERVE_UP_WITHIN)}`),
+    }),
+    Scope.provide(server),
     Effect.as(undefined),
     Effect.catchCause((cause) =>
-      Effect.as(
-        Effect.sync(() =>
-          report(`${PRODUCT_NAME} host: smolvm did not start, so this machine runs no VMs.`, {
-            reason: Cause.pretty(cause),
-          }),
+      Scope.close(server, Exit.failCause(cause)).pipe(
+        Effect.andThen(
+          Effect.sync(() =>
+            report(`${PRODUCT_NAME} host: smolvm did not start, so this machine runs no VMs.`, {
+              reason: Cause.pretty(cause),
+            }),
+          ),
         ),
-        DEVICE_VMS_UNAVAILABLE.SMOLVM_FAILED,
+        Effect.as(DEVICE_VMS_UNAVAILABLE.SMOLVM_FAILED),
       ),
     ),
   );
