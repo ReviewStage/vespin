@@ -110,7 +110,10 @@
         "host-worker.ts",
         "host-load.ts",
         "host-load-run.ts",
-        "host-load-service.ts"
+        "host-load-service.ts",
+        "web-launch/run.ts",
+        "web-launch/node-run.ts",
+        "web-launch/page/main.ts"
       ],
       "ignoreDependencies": ["playwright"]
     },

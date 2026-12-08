@@ -60,7 +60,7 @@ import {
 } from "@repo/settings";
 import type { SettingsUpdateResult } from "@repo/settings/wire";
 import { type EntityPool, entityPool } from "@repo/sync";
-import { Deferred, Effect, FiberHandle, Layer, Option, Stream } from "effect";
+import { Deferred, Duration, Effect, FiberHandle, Layer, Option, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Path from "effect/Path";
@@ -316,6 +316,8 @@ const FIRST_OPENED: readonly ((pool: EntityPool) => Effect.Effect<void>)[] = [
 ];
 
 const RETIRED_ENTITY_FILE = "entities.sealed";
+
+const LIST_LAID_WAIT = Duration.seconds(10);
 
 const forgetRetiredEntityFile = Effect.fn("host/forgetRetiredEntityFile")(function* (
   directory: string,
@@ -1010,8 +1012,13 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     const firstDrawn = yield* FirstDrawn;
 
-    const warmFirstOpened = Effect.andThen(
+    const listDrawn = Effect.andThen(
       firstDrawn,
+      Effect.raceFirst(tasks.listLaid, Effect.sleep(LIST_LAID_WAIT)),
+    );
+
+    const warmFirstOpened = Effect.andThen(
+      listDrawn,
       Effect.forEach(FIRST_OPENED, (warmed) => warmed(pool), { discard: true }),
     );
 
@@ -1038,7 +1045,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         inboxKeeping = inboxKeepingOf(local.keepsInbox, switches.on(SYNC_FAMILY.MESSAGES.switch));
 
         const waiting = yield* local.open(signedInId, agents.refused, {
-          drawn: firstDrawn,
+          drawn: listDrawn,
           sized: ({ fileBytes, evictedKinds }) =>
             Effect.sync(() =>
               settings.recordProductEvent(PRODUCT_EVENT.KEPT_SIZE, {
