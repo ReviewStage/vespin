@@ -17,6 +17,7 @@ import {
   ImageNotReady,
   isSandboxError,
   Sandbox,
+  type SandboxRegistry,
   type SandboxRunning,
   SandboxUnavailable,
   scrubbedOutput,
@@ -57,7 +58,7 @@ import {
   type Provision,
 } from "./coder-host/agent-image.js";
 
-type BaseSnapshotBuildServices = DatabaseServices | Sandbox | AgentImage;
+type BaseSnapshotBuildServices = DatabaseServices | Sandbox | SandboxRegistry | AgentImage;
 
 const BUILD_SANDBOX = { PREFIX: "base-snapshot-", DIGEST: 32 } as const;
 
@@ -583,11 +584,11 @@ const expiredRebuilt = (provision: Provision, snapshotId: string) =>
 
 export function agentImageFromDirectory(
   directory: string,
-): Layer.Layer<AgentImage, never, DatabaseServices | Sandbox> {
+): Layer.Layer<AgentImage, never, DatabaseServices | Sandbox | SandboxRegistry> {
   return Layer.effect(
     AgentImage,
     Effect.gen(function* () {
-      const context = yield* Effect.context<DatabaseServices | Sandbox>();
+      const context = yield* Effect.context<DatabaseServices | Sandbox | SandboxRegistry>();
       const builds = yield* BaseSnapshotBuilds;
       const files = agentImageFilesAt(directory);
 
@@ -641,8 +642,8 @@ export function agentImageFromDirectory(
 }
 
 export function baseSnapshotBuildsHandler(
-  services: Context.Context<DatabaseServices | Sandbox>,
-  image: Layer.Layer<AgentImage, never, DatabaseServices | Sandbox>,
+  services: Context.Context<DatabaseServices | Sandbox | SandboxRegistry>,
+  image: Layer.Layer<AgentImage, never, DatabaseServices | Sandbox | SandboxRegistry>,
 ): (request: Request) => Promise<Response> {
   return queueConsumer(
     services,

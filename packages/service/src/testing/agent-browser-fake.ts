@@ -12,8 +12,7 @@ import {
   type SandboxStatus,
   SandboxUnavailable,
 } from "@repo/sandbox";
-import { ACTIVE_SANDBOX_PROVIDER } from "@repo/sandbox/provider";
-import { memorySandbox } from "@repo/sandbox/testing";
+import { MEMORY_PROVIDER, memorySandbox, sandboxRegistryOver } from "@repo/sandbox/testing";
 import { type Cause, Effect, Layer, Option, Predicate, Queue, Ref, Schema, Stream } from "effect";
 import {
   AgentBrowser,
@@ -200,7 +199,7 @@ const FAKE_RECORDING_PATH = `/home/vercel-sandbox/${SANDBOX_RECORDING.VIDEO}`;
 
 export const recordedFakeSandbox = (userId: string, sessionId: string) =>
   recordedSessionSandbox(userId, sessionId, {
-    provider: ACTIVE_SANDBOX_PROVIDER,
+    provider: MEMORY_PROVIDER,
     namespace: "",
     instanceId: FAKE_SANDBOX.RECORDED_NAME,
   });
@@ -328,7 +327,7 @@ export function fakeSandboxApi(scenario: FakeSandboxScenario) {
       refused() ?? Effect.succeed({ port, url: `https://sbx-fixture-${port}.memory` }),
   };
 
-  return { api, ran, creates };
+  return { api, registry: sandboxRegistryOver(api), ran, creates };
 }
 
 export const noSandboxBrowserLayer: Layer.Layer<AgentBrowser> = Layer.succeed(AgentBrowser, {

@@ -8,7 +8,12 @@ import type {
   PortShareAnswer,
   SharedPortAnswer,
 } from "@repo/features/listening-ports-wire";
-import { SANDBOX_CAPABILITY, type Sandbox, type SandboxError } from "@repo/sandbox";
+import {
+  SANDBOX_CAPABILITY,
+  type Sandbox,
+  type SandboxError,
+  type SandboxRegistry,
+} from "@repo/sandbox";
 import { Data, Effect, Option, Predicate, Result } from "effect";
 import {
   HOSTED_REFUSAL,
@@ -114,7 +119,11 @@ export function forwardedAgentPorts(
   userId: string,
   id: string,
   forward: PortsForward,
-): Effect.Effect<ListeningPortsAnswer, HostedRefusal, AgentSandbox | DatabaseServices | Sandbox> {
+): Effect.Effect<
+  ListeningPortsAnswer,
+  HostedRefusal,
+  AgentSandbox | DatabaseServices | Sandbox | SandboxRegistry
+> {
   return Effect.gen(function* () {
     const sessionId = yield* cloudSession(userId, id);
 

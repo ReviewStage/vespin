@@ -9,8 +9,7 @@ import { conversations } from "@repo/database/schemas/storage";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
 import { AGENT_CHAT } from "@repo/features/agent-wire";
 import { Sandbox } from "@repo/sandbox";
-import { ACTIVE_SANDBOX_PROVIDER } from "@repo/sandbox/provider";
-import { memorySandbox } from "@repo/sandbox/testing";
+import { MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { HttpClient } from "effect/http";
@@ -90,7 +89,7 @@ it.layer(getTestDB())("a deployment's sandboxes", (it) => {
 
         yield* adoptedSessionSandbox(
           { sessionId, agentId, recordedAt: at },
-          { provider: ACTIVE_SANDBOX_PROVIDER, namespace: "", instanceId: PRODUCTION_SANDBOX },
+          { provider: MEMORY_PROVIDER, namespace: "", instanceId: PRODUCTION_SANDBOX },
         );
         yield* recordAgentSandboxOpen(agentId, {
           sandboxName: PRODUCTION_SANDBOX,

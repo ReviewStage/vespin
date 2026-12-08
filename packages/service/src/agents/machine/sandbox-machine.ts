@@ -39,6 +39,7 @@ import {
   SANDBOX_STATUS,
   Sandbox,
   type SandboxPlanLimit,
+  SandboxRegistry,
   type SandboxRunning,
   type SandboxService,
   SandboxUnavailable,
@@ -49,7 +50,7 @@ import {
 import { DEFAULT_SANDBOX_PROVIDER } from "@repo/wire";
 import {
   Brand,
-  type Context,
+  Context,
   DateTime,
   Duration,
   Effect,
@@ -684,7 +685,7 @@ const homeFilesWritten = (api: SandboxService, place: MachinePlace, files: reado
 
 export function sandboxLifecycle(
   api: SandboxService,
-  context: Context.Context<DatabaseServices>,
+  context: Context.Context<DatabaseServices | SandboxRegistry>,
 ): MachineLifecycle {
   const runningSession = (sessionId: string) =>
     Effect.gen(function* () {
@@ -773,9 +774,15 @@ export function sandboxLifecycle(
         return path;
       }),
 
-    restoreCheckout: (session, snapshot) => restoreCheckout(api, { sessionId: session, snapshot }),
+    restoreCheckout: (session, snapshot) =>
+      restoreCheckout(api, { sessionId: session, snapshot }).pipe(
+        Effect.provideService(SandboxRegistry, Context.get(context, SandboxRegistry)),
+      ),
 
-    diffCheckout: (session, range) => diffCheckout(api, { sessionId: session, range }),
+    diffCheckout: (session, range) =>
+      diffCheckout(api, { sessionId: session, range }).pipe(
+        Effect.provideService(SandboxRegistry, Context.get(context, SandboxRegistry)),
+      ),
 
     phoneVideo: (session, path) =>
       Effect.flatMap(runningSession(session), (running) =>
@@ -816,7 +823,7 @@ export function sandboxLifecycle(
 export function sandboxMachine(
   api: SandboxService,
   run: SandboxRunner,
-  context: Context.Context<DatabaseServices>,
+  context: Context.Context<DatabaseServices | SandboxRegistry>,
 ): AgentMachineService {
   const checkoutIn = (sandbox: SandboxRunning) => repositorySandboxOver(api, sandbox, run);
 
@@ -853,7 +860,7 @@ export function sandboxMachine(
     });
 
   const recordedSetup = (
-    context: Context.Context<DatabaseServices>,
+    context: Context.Context<DatabaseServices | SandboxRegistry>,
     later: Option.Option<AfterResponse["Service"]>,
     agent: Agent,
     opened: SandboxRunning,
@@ -886,7 +893,7 @@ export function sandboxMachine(
     });
 
   const setUp = (
-    context: Context.Context<DatabaseServices>,
+    context: Context.Context<DatabaseServices | SandboxRegistry>,
     later: Option.Option<AfterResponse["Service"]>,
     agent: Agent,
     opened: SandboxRunning,
@@ -939,7 +946,7 @@ export function sandboxMachine(
   ) =>
     Effect.gen(function* () {
       if (setup === undefined) return;
-      const context = yield* Effect.context<DatabaseServices>();
+      const context = yield* Effect.context<DatabaseServices | SandboxRegistry>();
       const later = yield* Effect.serviceOption(AfterResponse);
       yield* setUp(context, later, agent, opened, yield* setup, github);
     });
@@ -952,7 +959,7 @@ export function sandboxMachine(
     );
 
   const checkedOutIn = (
-    context: Context.Context<DatabaseServices>,
+    context: Context.Context<DatabaseServices | SandboxRegistry>,
     later: Option.Option<AfterResponse["Service"]>,
     checkout: AgentCheckoutReads,
     from: CreatedFrom,
@@ -993,7 +1000,7 @@ export function sandboxMachine(
     checkout: AgentCheckoutReads | undefined,
   ) =>
     Effect.gen(function* () {
-      const context = yield* Effect.context<DatabaseServices>();
+      const context = yield* Effect.context<DatabaseServices | SandboxRegistry>();
       const later = yield* Effect.serviceOption(AfterResponse);
 
       const { sandbox, created } = yield* openAgentSandbox({
@@ -1006,6 +1013,7 @@ export function sandboxMachine(
         ...(attempt.savedAs === undefined ? undefined : { savedAs: attempt.savedAs }),
       }).pipe(
         Effect.provideService(Sandbox, api),
+        Effect.provideService(SandboxRegistry, Context.get(context, SandboxRegistry)),
         Effect.catchTag("SandboxPlanLimit", (refused) => seedBuildAwaited(api, agent, refused)),
       );
 
@@ -1259,6 +1267,7 @@ export function sandboxMachine(
           withRecordedSandbox(ask.session, (sandboxName) => recordedSandboxBootFailed(sandboxName)),
         ),
         Effect.provideService(Sandbox, api),
+        Effect.provideService(SandboxRegistry, Context.get(context, SandboxRegistry)),
       ),
 
     resume: (found, agent) =>
@@ -1310,6 +1319,7 @@ export function sandboxMachine(
           ),
         ),
         Effect.provideService(Sandbox, api),
+        Effect.provideService(SandboxRegistry, Context.get(context, SandboxRegistry)),
       ),
 
     checkOutMissing: (place, target, agent, setup, setUpDue) =>
@@ -1319,7 +1329,7 @@ export function sandboxMachine(
         if (restored || setUpDue) {
           yield* setUpAgain(agent, place, setup, yield* agentGitHubCredential(target, agent));
         }
-      }),
+      }).pipe(Effect.provideService(SandboxRegistry, Context.get(context, SandboxRegistry))),
 
     launchRunner: (place, launch) =>
       Effect.gen(function* () {
@@ -1437,11 +1447,15 @@ export function sandboxMachine(
 
 export function sandboxMachineLayer(
   options: SandboxMachineOptions,
-): Layer.Layer<AgentMachine, never, Sandbox | DatabaseServices> {
+): Layer.Layer<AgentMachine, never, Sandbox | SandboxRegistry | DatabaseServices> {
   return Layer.effect(
     AgentMachine,
     Effect.gen(function* () {
-      return sandboxMachine(yield* Sandbox, options.run, yield* Effect.context<DatabaseServices>());
+      return sandboxMachine(
+        yield* Sandbox,
+        options.run,
+        yield* Effect.context<DatabaseServices | SandboxRegistry>(),
+      );
     }),
   );
 }

@@ -62,10 +62,10 @@ import {
   Sandbox,
   type SandboxCreate,
   type SandboxGetOrCreate,
+  SandboxRegistry,
   SandboxUnavailable,
 } from "@repo/sandbox";
-import { ACTIVE_SANDBOX_PROVIDER } from "@repo/sandbox/provider";
-import { memorySandbox } from "@repo/sandbox/testing";
+import { MEMORY_PROVIDER, memorySandbox, sandboxRegistryOver } from "@repo/sandbox/testing";
 import { MESSAGE_CHANNEL, SANDBOX_PROVIDER } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { eq } from "drizzle-orm";
@@ -378,8 +378,8 @@ const newestFailureDetail = (agent: Agent) =>
     (turns) => turns.get(agent.conversationId)?.failureDetail,
   );
 
-const recordingCreates = <E, R>(created: SandboxCreate[], sandbox: Layer.Layer<Sandbox, E, R>) =>
-  Layer.effect(
+const recordingCreates = <E, R>(created: SandboxCreate[], sandbox: Layer.Layer<Sandbox, E, R>) => {
+  const recording = Layer.effect(
     Sandbox,
     Effect.map(Sandbox, (inner) => ({
       ...inner,
@@ -391,18 +391,29 @@ const recordingCreates = <E, R>(created: SandboxCreate[], sandbox: Layer.Layer<S
     })),
   ).pipe(Layer.provide(sandbox));
 
+  return Layer.merge(
+    recording,
+    Layer.effect(SandboxRegistry, Effect.map(Sandbox, sandboxRegistryOver)).pipe(
+      Layer.provide(recording),
+    ),
+  );
+};
+
 const onHostSandboxes = (
   api: ReturnType<typeof runnerSandboxApi>,
   context: Context.Context<DatabaseServices>,
 ) =>
-  providedSandboxLayer(api.sandboxLayer).pipe(
-    Layer.provide(
-      Layer.succeed(
-        HostSandbox,
-        hostSandboxOf({ context, keys: Redacted.make(RING), image: Effect.succeed(HOST_IMAGE) }),
+  Layer.merge(
+    api.sandboxLayer,
+    providedSandboxLayer(api.sandboxLayer).pipe(
+      Layer.provide(
+        Layer.succeed(
+          HostSandbox,
+          hostSandboxOf({ context, keys: Redacted.make(RING), image: Effect.succeed(HOST_IMAGE) }),
+        ),
       ),
+      Layer.provide(Layer.succeedContext(context)),
     ),
-    Layer.provide(Layer.succeedContext(context)),
   );
 
 const ON_A_HOST_VM = (deviceId: string) => ({
@@ -591,7 +602,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       const seed = `snap_seed_${randomUUID()}`;
 
       yield* recordWorkspaceSeed(agent.organizationId, {
-        provider: ACTIVE_SANDBOX_PROVIDER,
+        provider: MEMORY_PROVIDER,
         namespace: "",
         baseSnapshotId: FIXTURE_BASE_SNAPSHOT,
         snapshotId: seed,
@@ -609,7 +620,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         from: api.sandboxes.find((each) => !each.deleted)?.sourceSnapshotId,
         kept: Option.map(
           yield* workspaceSeedOf(agent.organizationId, {
-            provider: ACTIVE_SANDBOX_PROVIDER,
+            provider: MEMORY_PROVIDER,
             namespace: "",
           }),
           (each) => each.snapshotId,
@@ -1876,7 +1887,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         yield* db
           .update(agentSessionSandboxTable)
           .set({
-            provider: SANDBOX_PROVIDER.VERCEL,
+            provider: MEMORY_PROVIDER,
             namespace: "",
             snapshotId: null,
             snapshotAt: null,

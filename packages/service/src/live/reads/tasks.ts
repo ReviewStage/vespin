@@ -105,7 +105,7 @@ import {
 import { alias } from "drizzle-orm/pg-core";
 import { Clock, Duration, Effect } from "effect";
 import { failureWordOf } from "../../agents/coder-host/status.js";
-import { PROVIDER_DEFAULT_VCPUS } from "../../agents/sandbox-home.js";
+import { UNCHOSEN_SANDBOX_VCPUS } from "../../agents/sandbox-home.js";
 import { hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { instantParam } from "../../sync/live-param.js";
 import type { SyncMoved } from "../../sync/live-query.js";
@@ -419,7 +419,7 @@ export function inboxOutsideStatements(userId: string, named: SQL, since: Date, 
   };
 }
 
-const SANDBOX_VCPUS_OF_AGENT = sql<number>`coalesce((select ${workspaceSandboxSize.vcpus} from ${workspaceSandboxSize} where ${workspaceSandboxSize.organizationId} = ${agentTable.organizationId}), ${PROVIDER_DEFAULT_VCPUS})`;
+const SANDBOX_VCPUS_OF_AGENT = sql<number>`coalesce((select ${workspaceSandboxSize.vcpus} from ${workspaceSandboxSize} where ${workspaceSandboxSize.organizationId} = ${agentTable.organizationId}), ${UNCHOSEN_SANDBOX_VCPUS})`;
 
 const SANDBOX_STATE_OF_AGENT = sql<SandboxState | null>`case
   when ${agentSandboxTable.sandboxName} is null then null

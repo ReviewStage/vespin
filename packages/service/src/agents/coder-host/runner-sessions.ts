@@ -100,6 +100,7 @@ import {
   type SandboxError,
   type SandboxFile,
   SandboxGone,
+  type SandboxRegistry,
   SandboxUnavailable,
 } from "@repo/sandbox";
 import { SANDBOX_PROVIDER, TURN_STATUS, type WireValue } from "@repo/wire";
@@ -235,7 +236,8 @@ export type RunnerServices =
   | AgentMachine
   | AgentImage
   | HostedEnvironment
-  | Sandbox;
+  | Sandbox
+  | SandboxRegistry;
 
 export interface RunnerSessionsOptions {
   readonly userId: string;
