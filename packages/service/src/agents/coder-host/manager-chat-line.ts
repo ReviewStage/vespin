@@ -12,6 +12,13 @@ import {
 import type { AwaitingLineMetadata } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { AGENT_KIND } from "@repo/features/agent-wire";
+import {
+  type AnsweredAsk,
+  answerCopyWords,
+  answeredAsk,
+  type InboxAnswers,
+  type InboxAsk,
+} from "@repo/features/inbox-wire";
 import { isPersonChatMetadata } from "@repo/features/transcript-lines";
 import { MESSAGE_CHANNEL } from "@repo/wire";
 import { Effect, Option } from "effect";
@@ -45,6 +52,61 @@ function chatEditWords(message: ManagerChatMessage, after: string): string {
   const thread = message.threadRoot === null ? "" : ` in thread ${message.threadRoot}`;
 
   return `${message.authorName} edited message ${message.id}${thread}.\n\nBefore:\n${message.text}\n\nAfter:\n${after}`;
+}
+
+interface MessageSnapshot {
+  readonly text: string;
+  readonly answers: InboxAnswers | null;
+}
+
+interface InboxMessageEditShown {
+  readonly name: string;
+  readonly title: string;
+  readonly key: string;
+  readonly chatId: string | null;
+  readonly threadRoot: string | null;
+  readonly ask: InboxAsk | undefined;
+  readonly before: MessageSnapshot;
+  readonly after: MessageSnapshot;
+}
+
+function stepLines(answered: AnsweredAsk): string {
+  return answered.steps.map((step) => `- [${step.ticked ? "x" : " "}] ${step.words}`).join("\n");
+}
+
+function snapshotWords(ask: InboxAsk | undefined, snapshot: MessageSnapshot): string {
+  if (snapshot.answers === null) return snapshot.text;
+  const answered = answeredAsk(ask, snapshot.answers);
+
+  return [answerCopyWords(answered, snapshot.text), stepLines(answered)]
+    .filter((part) => part !== "")
+    .join("\n\n");
+}
+
+function editPlace(edit: InboxMessageEditShown): string {
+  if (edit.chatId === null) return `Inbox item ${edit.key}`;
+  const thread = edit.threadRoot === null ? "" : ` in thread ${edit.threadRoot}`;
+
+  return `message ${edit.chatId}${thread}`;
+}
+
+function inboxEditWords(edit: InboxMessageEditShown): string {
+  const what = edit.before.answers === null ? "reply on" : "answer to";
+  const was = snapshotWords(edit.ask, edit.before);
+  const now = snapshotWords(edit.ask, edit.after);
+
+  return `${edit.name} edited their ${what} "${edit.title}" (${editPlace(edit)}).\n\nBefore:\n${was}\n\nAfter:\n${now}`;
+}
+
+export function inboxEditLine(
+  edit: InboxMessageEditShown,
+  clientKey: string,
+): Omit<SteerLine, "sender"> {
+  return {
+    text: inboxEditWords(edit),
+    clientKey,
+    metadata: { channel: MESSAGE_CHANNEL.TYPED, app_words: true },
+  };
 }
 
 export function chatEditLine(

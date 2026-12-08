@@ -79,9 +79,10 @@ export const managerChatPinAnswerSchema = EffectSchema.Struct({
 });
 
 export const managerChatEditRequestSchema = EffectSchema.Struct({
-  text: trimmedText(AGENT_BOUNDS.MAX_MESSAGE_CHARS),
+  text: EffectSchema.Trim.check(EffectSchema.isMaxLength(AGENT_BOUNDS.MAX_MESSAGE_CHARS)),
   clientKey: trimmedText(AGENT_BOUNDS.MAX_KEY_CHARS),
-});
+  answers: EffectSchema.optionalKey(inboxAnswersSchema),
+}).check(EffectSchema.makeFilter(({ text, answers }) => text !== "" || answers !== undefined));
 
 export type ManagerChatEditRequest = typeof managerChatEditRequestSchema.Type;
 

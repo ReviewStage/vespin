@@ -26,6 +26,7 @@ import { readAccountNames } from "@repo/database/models/workspace-store";
 import {
   type ConversationTarget,
   STORE_WRITE_REFUSAL,
+  type StoreWriter,
   storeWriter,
 } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
@@ -44,6 +45,7 @@ import {
   agentCursorSchema,
   TRANSCRIPT_PARTS_QUERY,
 } from "@repo/features/agent-wire";
+import type { InboxAnswers } from "@repo/features/inbox-wire";
 import { TRANSCRIPT_NOW_QUERY } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { PROVIDER_KEY_KIND } from "@repo/features/provider-key-wire";
@@ -60,11 +62,17 @@ import {
   pathUuid,
   type UserIdResolver,
 } from "../http/http-effect.js";
+import { logStoreFailure } from "../http/store-failure.js";
+import {
+  editInboxMessage,
+  INBOX_MESSAGE_EDIT,
+  undoInboxMessageEdit,
+} from "../inbox/inbox-store.js";
 import { accountMiddleware, type HostedContext, heldReadMiddleware, hosted } from "../orpc/base.js";
 import { postChatReplyToSlack } from "../slack/slack-chat-mirror.js";
 import { commentLineMetadata } from "../tasks/comment-ask.js";
 import { queueOnPage } from "./coder-host/agent-queue-page.js";
-import { chatEditLine, chatOfLine } from "./coder-host/manager-chat-line.js";
+import { chatEditLine, chatOfLine, inboxEditLine } from "./coder-host/manager-chat-line.js";
 import { cutMessage, wholePartOf } from "./coder-host/part-cut.js";
 import { changeAgentQueue } from "./coder-host/queue-change.js";
 import { spokenLineMetadata } from "./coder-host/spoken-line.js";
@@ -293,6 +301,42 @@ const mirroredReply = (userId: string, agent: Agent, threadRoot: string, text: s
   });
 
 const isRowId = Schema.is(wireUuidSchema);
+
+const itemMessageEdit = /* @__PURE__ */ Effect.fnUntraced(function* (
+  writer: Effect.Effect<StoreWriter>,
+  userId: string,
+  agent: Agent,
+  edit: {
+    readonly messageId: string;
+    readonly text: string;
+    readonly answers: InboxAnswers | undefined;
+    readonly clientKey: string;
+  },
+) {
+  const { messageId, text, answers, clientKey } = edit;
+
+  const found = yield* hostedStoreOrUnavailable(
+    editInboxMessage(userId, { agentId: agent.id, messageId, text, answers }),
+  );
+
+  if (Option.isNone(found)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+  const edited = found.value;
+
+  switch (edited.outcome) {
+    case INBOX_MESSAGE_EDIT.REFUSED:
+      return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+    case INBOX_MESSAGE_EDIT.SAME:
+      return { changed: false };
+    case INBOX_MESSAGE_EDIT.CHANGED:
+      yield* steerMemberWords(writer, userId, agent, inboxEditLine(edited, clientKey)).pipe(
+        Effect.onError(() =>
+          undoInboxMessageEdit(edited).pipe(Effect.tapError(logStoreFailure), Effect.ignore),
+        ),
+      );
+
+      return { changed: true };
+  }
+});
 
 const isTooLong = Schema.is(
   Schema.Struct({
@@ -536,13 +580,22 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
       .chatEdit.effect(function* ({ input, context }) {
         const { userId } = context;
         const { agent } = yield* reachedAgent(userId, input.params.id);
+        const { text, clientKey, answers } = input.body;
+        const named = input.params.message;
+
+        if (isRowId(named)) {
+          return yield* itemMessageEdit(writer, userId, agent, {
+            messageId: named,
+            text,
+            answers,
+            clientKey,
+          });
+        }
 
         if (agent.kind !== AGENT_KIND.MANAGER) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
         const standing = Option.getOrUndefined(
-          yield* hostedStoreOrUnavailable(
-            readManagerChatMessage(userId, agent.id, input.params.message),
-          ),
+          yield* hostedStoreOrUnavailable(readManagerChatMessage(userId, agent.id, named)),
         );
 
         if (standing === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -554,7 +607,18 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
           return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
         }
 
-        const { text, clientKey } = input.body;
+        if (answers !== undefined) {
+          if (standing.inboxMessageId === null) {
+            return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+          }
+
+          return yield* itemMessageEdit(writer, userId, agent, {
+            messageId: standing.inboxMessageId,
+            text,
+            answers,
+            clientKey,
+          });
+        }
 
         if (standing.text === text) return { changed: false };
 
