@@ -1,3 +1,4 @@
+import { useKeptShown, whileKeptShown } from "@repo/ui";
 import {
   createContext,
   type RefCallback,
@@ -80,6 +81,10 @@ export function ShellMarks({
 
 export function useShellMark(mark: ShellMark | undefined): void {
   const hold = useContext(ShellMarksContext);
+  const shown = useKeptShown();
 
-  useLayoutEffect(() => (mark === undefined ? undefined : hold(mark)), [hold, mark]);
+  useLayoutEffect(
+    () => (mark === undefined ? undefined : whileKeptShown(shown, () => hold(mark))),
+    [hold, mark, shown],
+  );
 }
