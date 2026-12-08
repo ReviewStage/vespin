@@ -44,13 +44,11 @@ import {
   heldReadMiddleware,
   hosted,
 } from "../orpc/base.js";
-import type { WebServices } from "../runtime.js";
 import { type LiveTopics, ownMovedKeys, syncMovedOf } from "../sync/live-query.js";
 import { NO_TOPICS } from "../sync/watch.js";
 import { LIVE_ANSWER_ATTRIBUTE, WHOLE_REASON, type WholeReason } from "./answer-span.js";
 import { FirstPagesHealedAt, pageParents, pageTokenOf } from "./live-pages.js";
 import {
-  type BesideOf,
   type BoundLiveRead,
   type PartOf,
   WATCHED_LOOK,
@@ -143,32 +141,18 @@ interface ReadParts<Part extends string> {
   readonly queries: Record<Part, SealedLiveQueryWire>;
 }
 
-interface BesideRead<Part extends string, Beside> extends ReadParts<Part> {
-  readonly beside?: Beside;
-}
+type PartRead = (sealer: LiveSealer) => LiveSealer["seal"];
 
-interface MovingBeside<Beside> {
-  readonly beside: Beside;
-  readonly moving: string;
-}
-
-interface BesideFold<Part extends string, Beside> {
-  readonly on: Part;
-  readonly read: Effect.Effect<MovingBeside<Beside>, HostedRefusal, WebServices>;
-}
-
-function besideFolded<Part extends string, Beside>(
+function movingFolded<Part extends string>(
   read: ReadParts<Part>,
   on: Part,
-  { beside, moving }: MovingBeside<Beside>,
-): BesideRead<Part, Beside> {
+  moving: string,
+): ReadParts<Part> {
   const part = read.queries[on];
   const digest = `${part.digest ?? ""}~${Hash.string(moving)}`;
 
-  return { ...read, queries: { ...read.queries, [on]: { ...part, digest } }, beside };
+  return { ...read, queries: { ...read.queries, [on]: { ...part, digest } } };
 }
-
-type PartRead = (sealer: LiveSealer) => LiveSealer["seal"];
 
 function readParts<Part extends string>(
   statements: Readonly<Record<Part, LiveStatement>>,
@@ -193,18 +177,14 @@ function readParts<Part extends string>(
   }).pipe(Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE));
 }
 
-const heldParts = /* @__PURE__ */ Effect.fnUntraced(function* <
-  Part extends string,
-  Answer extends ReadParts<Part>,
-  R,
->(
-  looked: Effect.Effect<Answer, HostedRefusal, R>,
-  read: Effect.Effect<Answer, HostedRefusal, R>,
+const heldParts = /* @__PURE__ */ Effect.fnUntraced(function* <Part extends string, R>(
+  looked: Effect.Effect<ReadParts<Part>, HostedRefusal, R>,
+  read: Effect.Effect<ReadParts<Part>, HostedRefusal, R>,
   moved: (standing: ReadParts<Part>) => boolean,
   topics: readonly SyncTopic[],
   look: Duration.Duration,
   onWoken?: (heardAt: number) => Effect.Effect<void>,
-): Effect.fn.Return<Answer, HostedRefusal, R> {
+): Effect.fn.Return<ReadParts<Part>, HostedRefusal, R> {
   const held = yield* heldOrStanding(looked, moved, topics, look, LIVE_POLL_HOLD.HOLD);
 
   if (!held.moved) return held.read;
@@ -298,7 +278,6 @@ const cursorParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends An
   look: Duration.Duration = LIVE_POLL_HOLD.LOOK,
   onWoken?: (heardAt: number) => Effect.Effect<void>,
   followedParts?: readonly PartOf<Read>[],
-  fold?: BesideFold<PartOf<Read>, BesideOf<Read>>,
 ) {
   const following = query.cursor;
   const cursor = asked[LIVE_POLL.CURSOR];
@@ -319,7 +298,21 @@ const cursorParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends An
       const statements = query.statements(params, past);
 
       if (Option.isNone(statements)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
-      const read = yield* readParts(statements.value, how);
+      const { moving } = following;
+
+      const [parts, moved] = yield* Effect.all(
+        [
+          readParts(statements.value, how),
+          moving === undefined
+            ? Effect.succeed(undefined)
+            : moving.read(params).pipe(Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE)),
+        ],
+        { concurrency: 2 },
+      );
+
+      const read =
+        moving === undefined || moved === undefined ? parts : movingFolded(parts, moving.on, moved);
+
       const at = { ...(past === undefined ? undefined : { past }), next: standing.next };
 
       return {
@@ -334,23 +327,14 @@ const cursorParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends An
       };
     });
 
-  const besides = (
-    how: PartRead,
-  ): Effect.Effect<BesideRead<PartOf<Read>, BesideOf<Read>>, HostedRefusal, WebServices> =>
-    fold === undefined
-      ? polled(how)
-      : Effect.map(Effect.all([polled(how), fold.read], { concurrency: 2 }), ([parts, moving]) =>
-          besideFolded(parts, fold.on, moving),
-        );
-
-  const read = besides((sealer) => sealer.seal);
+  const read = polled((sealer) => sealer.seal);
   const after = asked[LIVE_POLL.AFTER];
 
   if (after === undefined) return yield* read;
   const topics = yield* topicsOf(query, params);
 
   return yield* heldParts(
-    besides((sealer) => sealer.digest),
+    polled((sealer) => sealer.digest),
     read,
     (standing) => cursorMoved(standing, after, followedParts),
     topics,
@@ -379,9 +363,8 @@ function liveCursorParts<Read extends AnyLiveRead>(
   look?: Duration.Duration,
   onWoken?: (heardAt: number) => Effect.Effect<void>,
   followedParts?: readonly PartOf<Read>[],
-  fold?: BesideFold<PartOf<Read>, BesideOf<Read>>,
 ) {
-  return cursorParts(query, params, asked, look, onWoken, followedParts, fold).pipe(
+  return cursorParts(query, params, asked, look, onWoken, followedParts).pipe(
     Effect.withSpan(`web/live/${query.name}`),
   );
 }
@@ -771,15 +754,7 @@ function boundParts<Read extends AnyLiveRead>(
   }
 
   if (read.cursor !== undefined) {
-    return liveCursorParts(
-      read,
-      bound,
-      asked,
-      read.look,
-      read.woken,
-      older,
-      foldOf(read, bound, request),
-    );
+    return liveCursorParts(read, bound, asked, read.look, read.woken, older);
   }
 
   const parts = liveQueryParts(read, bound, asked, read.look, held, older);
@@ -799,24 +774,6 @@ function boundParts<Read extends AnyLiveRead>(
         }),
       }),
   );
-}
-
-function foldOf<Read extends AnyLiveRead>(
-  read: BoundLiveRead<Read>,
-  params: LiveReadParams<Read>,
-  request: Request,
-): BesideFold<PartOf<Read>, BesideOf<Read>> | undefined {
-  const { beside, besideMoves } = read;
-
-  if (beside === undefined || besideMoves === undefined) return undefined;
-
-  return {
-    on: besideMoves.on,
-    read: Effect.map(beside({ request, params }), (answered) => ({
-      beside: answered,
-      moving: besideMoves.moving(answered),
-    })),
-  };
 }
 
 function answerBoundRead<Read extends AnyLiveRead>(read: BoundLiveRead<Read>) {
@@ -859,18 +816,14 @@ function answerBoundRead<Read extends AnyLiveRead>(read: BoundLiveRead<Read>) {
       { concurrency: 2 },
     );
 
-    const {
-      beside: carried,
-      ...sealed
-    }: BesideRead<PartOf<Read>, BesideOf<Read>> = yield* Effect.fromResult(partsRead);
+    const sealed = yield* Effect.fromResult(partsRead);
 
     if (read.answered !== undefined) yield* read.answered(sealed.queries);
 
     const beside =
-      carried ??
-      (read.beside === undefined
+      read.beside === undefined
         ? undefined
-        : yield* read.beside({ request: context.request, params: bound }));
+        : yield* read.beside({ request: context.request, params: bound });
 
     // SAFETY: the sealed parts are the declaration's, and the fields beside them its `beside`, as its answer names them.
     return { ...sealed, ...beside } as LiveReadAnswer<Read>;

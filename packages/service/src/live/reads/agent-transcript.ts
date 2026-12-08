@@ -1,5 +1,6 @@
 import { LIVE_COUNT } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
+import { readAgentRouting } from "@repo/database/models/agent-store";
 import { childConversationId } from "@repo/database/models/ids";
 import { type MessageCursor, messageStandingNow } from "@repo/database/models/message-reads";
 import { agentVisibleTo } from "@repo/database/models/workspace-store";
@@ -526,6 +527,18 @@ export const agentTranscriptRead = bindLiveRead(AGENT_TRANSCRIPT_READ, {
     transcriptStatements(params, past === undefined ? undefined : cursorOfWire(past)),
   cursor: {
     parts: ["window", "windowParts"],
+    moving: {
+      on: "agent",
+      read: (params) =>
+        params.call !== "" || params[TRANSCRIPT_HEAD.QUERY] !== TRANSCRIPT_HEAD.ASKED
+          ? Effect.succeed("")
+          : Effect.map(readAgentRouting(params.ownerId, params.agentId), (routing) =>
+              Option.match(routing, {
+                onNone: () => "",
+                onSome: ({ payer, subscriptionId }) => JSON.stringify([payer, subscriptionId]),
+              }),
+            ),
+    },
     standing: ({ ownerId, conversationId }) =>
       Effect.map(messageStandingNow(ownerId, conversationId), ({ cursor, rewound }) => ({
         next: cursorToWire(cursor),
@@ -577,11 +590,6 @@ export const agentTranscriptRead = bindLiveRead(AGENT_TRANSCRIPT_READ, {
             ),
           );
         }),
-  besideMoves: {
-    on: "agent",
-    moving: ({ head }) =>
-      JSON.stringify(head === undefined ? null : { ...head, wakeIn: undefined }),
-  },
   look: WATCHED_LOOK,
   woken: countAnswerWait,
   answered: countAnswerBytes,

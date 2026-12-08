@@ -145,7 +145,7 @@ export function liveRowsStatement<
   );
 }
 
-export type BesideOf<Read extends AnyLiveRead> = Schema.Struct<Read["beside"]>["Type"];
+type BesideOf<Read extends AnyLiveRead> = Schema.Struct<Read["beside"]>["Type"];
 
 export type PartOf<Read extends AnyLiveRead> = keyof Read["parts"] & string;
 
@@ -169,9 +169,9 @@ interface LiveCursorStanding {
   stands(asked: string): boolean;
 }
 
-interface LiveBesideMoves<Read extends AnyLiveRead> {
+interface LiveCursorMoving<Read extends AnyLiveRead> {
   readonly on: PartOf<Read>;
-  moving(beside: BesideOf<Read>): string;
+  read(params: LiveReadParams<Read>): Effect.Effect<string, StoreFailure, DatabaseServices>;
 }
 
 interface LiveCursorBinding<Read extends AnyLiveRead> {
@@ -179,6 +179,7 @@ interface LiveCursorBinding<Read extends AnyLiveRead> {
   standing(
     params: LiveReadParams<Read>,
   ): Effect.Effect<LiveCursorStanding, StoreFailure, DatabaseServices>;
+  readonly moving?: LiveCursorMoving<Read>;
 }
 
 type OwnSource =
@@ -230,7 +231,6 @@ interface LiveReadAnswering<Read extends AnyLiveRead> {
   ): Effect.Effect<ServedParams<Read>, HostedRefusal, WebServices>;
   readonly look?: Duration.Duration;
   beside?(asked: LiveReadRequest<Read>): Effect.Effect<BesideOf<Read>, HostedRefusal, WebServices>;
-  readonly besideMoves?: LiveBesideMoves<Read>;
   woken?(heardAt: number): Effect.Effect<void>;
   answered?(queries: Readonly<Record<string, SealedLiveQueryWire>>): Effect.Effect<void>;
 }
@@ -369,11 +369,12 @@ export function bindLiveRead<
     throw new Error(`the live read ${read.name} names a param its delta answers are asked by`);
   }
 
-  if (
-    binding.besideMoves !== undefined &&
-    (binding.beside === undefined || binding.cursor === undefined)
-  ) {
-    throw new Error(`the live read ${read.name} moves on a beside only a cursor read answers`);
+  const moving = binding.cursor?.moving;
+
+  if (moving !== undefined && binding.cursor?.parts.includes(moving.on) === true) {
+    throw new Error(
+      `the live read ${read.name} moves on a cursor part, whose digest is not compared`,
+    );
   }
 
   if (binding.admit !== undefined && binding.admitBeside !== undefined)
