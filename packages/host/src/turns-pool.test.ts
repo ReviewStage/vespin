@@ -9,6 +9,7 @@ import { nodeKeptCollections } from "@repo/sync/testing";
 import { MESSAGE_ROLE } from "@repo/wire";
 import { createLiveQueryCollection } from "@tanstack/db";
 import { Effect, Exit, Scope } from "effect";
+import { SWITCHED_STORED } from "./sync-switches.js";
 import { type PooledTurn, TURN, type TurnsKey, turnsPool } from "./turns-pool.js";
 
 const OWN: TurnsKey = { agentId: "agent-a", callId: undefined };
@@ -60,7 +61,7 @@ function opened(file: string) {
       return rows.map(({ id }) => id).toSorted();
     });
 
-    return { turns: kept, held, close: Scope.close(scope, Exit.void) };
+    return { pool, turns: kept, held, close: Scope.close(scope, Exit.void) };
   });
 }
 
@@ -126,4 +127,30 @@ it.effect("an agent the reader can no longer open has its kept turns forgotten",
     assert.deepEqual(yield* kept.held, ["worker-9"]);
     yield* kept.close;
   }),
+);
+
+it.effect(
+  "turns kept beside an unreadable list of opened transcripts are forgotten, so none outlives the caps",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const first = yield* opened(file);
+
+      const stray = yield* first.pool.stand(TURN, {
+        redraw: () => Effect.void,
+        confirmation: () => undefined,
+        kept: { name: "turns", kind: SWITCHED_STORED.TURN.name },
+        owns: true,
+      });
+
+      yield* stray.answer([{ ...turn(1, "stray"), seq: 1, agentId: "stray", call: "own" }], {
+        cursor: "unreadable",
+      });
+      yield* first.close;
+
+      const again = yield* opened(file);
+      yield* again.turns.landed(OWN, [turn(1)]);
+      assert.deepEqual(yield* again.held, ["agent-a-1"]);
+      yield* again.close;
+    }),
 );

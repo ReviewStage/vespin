@@ -161,11 +161,14 @@ export function turnsPool(pool: EntityPool): Effect.Effect<TurnsPool, never, Sco
         }),
       );
 
-      stood = {
-        collection,
-        rows,
-        marks: Option.getOrElse(decodeMarks(rows.stored), () => NO_MARKS),
-      };
+      const marks = decodeMarks(rows.stored);
+      stood = { collection, rows, marks: Option.getOrElse(marks, () => NO_MARKS) };
+
+      if (Option.isNone(marks)) {
+        const gone = (yield* heldOf(collection, undefined)).map((turn) => turn.id);
+
+        if (gone.length > 0) yield* rows.answer([], { gone, cursor: NO_MARKS });
+      }
 
       return stood;
     });
