@@ -10,7 +10,14 @@ import {
 } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { POOL_INDEX, POOL_KIND, type PoolKindRows, UNSEQUENCED } from "@repo/host/pool-rows";
+import type { AppHostRead } from "@repo/host/app-state";
+import {
+  POOL_INDEX,
+  POOL_KIND,
+  type PoolKindRows,
+  type PoolRow,
+  UNSEQUENCED,
+} from "@repo/host/pool-rows";
 import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, test, vi } from "vitest";
@@ -170,7 +177,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function holding(items: Readonly<Record<string, unknown>>) {
+function holding(items: Readonly<Record<string, AppHostRead<readonly PoolRow[]>>>) {
   writeAppState({
     ...document,
     [LIVE_READ.POOL_ROWS]: { [POOL_KIND.MESSAGE]: { [POOL_INDEX.ITEM]: items } },
