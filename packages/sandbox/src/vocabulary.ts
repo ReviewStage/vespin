@@ -180,6 +180,13 @@ export interface SandboxRunning {
 
 export type SandboxTarget = string | SandboxRunning;
 
+export const SANDBOX_IDS = {
+  LABELED: "labeled",
+  OPAQUE: "opaque",
+} as const;
+
+export type SandboxIds = (typeof SANDBOX_IDS)[keyof typeof SANDBOX_IDS];
+
 export interface CommandRun {
   readonly exitCode: number;
   readonly stdout: string;

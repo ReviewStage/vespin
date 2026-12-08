@@ -19,7 +19,6 @@ import {
   touchedWhileOpen,
   UP_STATUSES,
 } from "@repo/sandbox";
-import { ACTIVE_SANDBOX_PROVIDER } from "@repo/sandbox/provider";
 import { Cause, DateTime, Duration, Effect, Option } from "effect";
 import { bookSandboxUsageCheck } from "../billing/usage-queues.js";
 import { ORGANIZATION_TAG } from "./agent-sandbox-open.js";
@@ -38,6 +37,7 @@ import {
   type RepositoryCopy,
 } from "./repository-copies.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
+import { sandboxHome } from "./sandbox-home.js";
 import {
   connectedRepositories,
   credentialsOf,
@@ -498,11 +498,13 @@ const sealed = (api: SandboxService, builder: DriveBuilder, landed: readonly str
     const snapshotId = yield* api.snapshot(place);
     const now = yield* DateTime.nowAsDate;
 
+    const home = yield* sandboxHome;
+
     const earlier = yield* Effect.gen(function* () {
       const [kept, seed] = yield* Effect.all(
         [
           workspaceDriveRepositories(builder.workspaceId),
-          workspaceSeedOf(builder.workspaceId, ACTIVE_SANDBOX_PROVIDER),
+          workspaceSeedOf(builder.workspaceId, home),
         ],
         { concurrency: "unbounded" },
       );
@@ -512,7 +514,7 @@ const sealed = (api: SandboxService, builder: DriveBuilder, landed: readonly str
         kept.filter((folder) => !held.includes(folder)),
       );
       yield* recordWorkspaceSeed(builder.workspaceId, {
-        provider: ACTIVE_SANDBOX_PROVIDER,
+        ...home,
         baseSnapshotId: builder.baseSnapshotId,
         snapshotId,
         builtAt: now,

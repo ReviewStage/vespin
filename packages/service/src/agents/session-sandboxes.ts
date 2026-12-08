@@ -38,6 +38,7 @@ import { afterResponse } from "../http/after-response.js";
 import { QUEUE_ACKNOWLEDGED, queueConsumer } from "../queues/queue-consumer.js";
 import { holdingRunnerIfFree } from "./coder-host/runner-lease.js";
 import { discardedOrLogged } from "./device-discard.js";
+import { sandboxHome } from "./sandbox-home.js";
 import { SANDBOX_RELEASE } from "./sandbox-release-bounds.js";
 
 const ARCHIVE_DELETE = {
@@ -236,7 +237,7 @@ const releasedHolding = (sandboxName: string) =>
 
     const api = yield* Sandbox;
     yield* api.delete(sandboxName).pipe(Effect.timeout(SANDBOX_RELEASE.DELETE_TIMEOUT));
-    const saved = yield* instanceSnapshotOf(row.value.agentId, sandboxName);
+    const saved = yield* instanceSnapshotOf(yield* sandboxHome, row.value.agentId, sandboxName);
 
     if (Option.isSome(saved)) {
       yield* api.deleteSnapshot(saved.value.snapshotId);

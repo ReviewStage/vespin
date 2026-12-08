@@ -35,6 +35,7 @@ import { device } from "../schemas/device.js";
 import { HOST_SANDBOX_STATE, hostSandboxTable } from "../schemas/host-sandbox.js";
 import { conversations } from "../schemas/storage.js";
 import { forgetAgentSandboxHolds } from "./agent-sandbox-holds.js";
+import type { SandboxHome } from "./agent-session-sandboxes.js";
 import { forgetTurnSnapshotsOfAgent, forgetTurnSnapshotsOfSandbox } from "./turn-state.js";
 
 type SandboxUseEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
@@ -448,13 +449,14 @@ export type IdleAgentSandbox = typeof IdleSandboxSchema.Type;
 const findIdle = SqlSchema.findAll({
   Request: Schema.Struct({
     provider: Schema.String,
+    namespace: Schema.String,
     usedBy: Schema.Date,
     usedAfter: Schema.UndefinedOr(Schema.Date),
     limit: Schema.Int,
     providers: Schema.Array(Schema.Literals(SANDBOX_PROVIDER_KEYS)),
   }),
   Result: IdleSandboxSchema,
-  execute: ({ provider, usedBy, usedAfter, limit, providers }) =>
+  execute: ({ provider, namespace, usedBy, usedAfter, limit, providers }) =>
     Database.use((db) =>
       db
         .select({
@@ -471,6 +473,7 @@ const findIdle = SqlSchema.findAll({
             eq(agentSessionSandboxTable.agentId, agentSandboxTable.agentId),
             eq(agentSessionSandboxTable.instanceId, agentSandboxTable.sandboxName),
             eq(agentSessionSandboxTable.provider, provider),
+            eq(agentSessionSandboxTable.namespace, namespace),
           ),
         )
         .where(
@@ -634,11 +637,11 @@ export function runningAgentSandboxesOf(
 }
 
 export function idleAgentSandboxes(
-  provider: string,
+  home: SandboxHome,
   usedBy: Date,
   usedAfter: Date | undefined,
   limit: number,
   providers: readonly SandboxProviderKey[],
 ): SandboxUseEffect<readonly IdleAgentSandbox[]> {
-  return findIdle({ provider, usedBy, usedAfter, limit, providers });
+  return findIdle({ ...home, usedBy, usedAfter, limit, providers });
 }

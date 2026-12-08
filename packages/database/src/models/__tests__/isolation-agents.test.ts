@@ -1388,7 +1388,7 @@ it.layer(getTestDB())(
           const instanceId = `m_${randomUUID()}`;
           yield* adoptedSessionSandbox(
             { sessionId, agentId, recordedAt: at },
-            { provider: FIXTURE_PROVIDER, instanceId },
+            { provider: FIXTURE_PROVIDER, namespace: "", instanceId },
           );
           yield* recordAgentSandboxOpen(agentId, useAt(instanceId, at));
 

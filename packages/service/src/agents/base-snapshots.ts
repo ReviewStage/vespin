@@ -103,6 +103,7 @@ const keyFor = (provision: Provision, vcpus: number | undefined) =>
     Sandbox,
     (sandbox): BaseSnapshotKey => ({
       provider: sandbox.provider,
+      namespace: sandbox.namespace,
       provisionHash: provision.hash,
       vcpus: vcpus ?? SANDBOX_SIZE.VCPUS,
     }),
@@ -303,7 +304,13 @@ const expiredRebuilt = (provision: Provision, snapshotId: string) =>
   Effect.gen(function* () {
     const sandbox = yield* Sandbox;
     const now = new Date(yield* Clock.currentTimeMillis);
-    const expired = yield* baseSnapshotExpired(sandbox.provider, snapshotId, now);
+
+    const expired = yield* baseSnapshotExpired(
+      { provider: sandbox.provider, namespace: sandbox.namespace },
+      snapshotId,
+      now,
+    );
+
     const builds = yield* BaseSnapshotBuilds;
 
     yield* Effect.forEach(
