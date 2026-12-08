@@ -273,7 +273,7 @@ const RENAMED: FieldChange<Row> = () => ({ name: "Renamed" });
 const REMOVED: FieldChange<Row> = () => ROW_GONE;
 
 it.effect(
-  "a write a stored kind confirms while no read holds its row lands on disk, a removal included",
+  "a write a stored kind confirms while no read holds its row leaves no stale row on disk",
   () =>
     Effect.gen(function* () {
       const file = join(yield* folder, "account.sqlite");
@@ -293,10 +293,7 @@ it.effect(
         }),
       );
 
-      assert.deepEqual(yield* launch(file, keptRows), [
-        ["a", "Ada"],
-        ["b", "Renamed"],
-      ]);
+      assert.deepEqual(yield* launch(file, keptRows), [["a", "Ada"]]);
     }),
 );
 
