@@ -26,6 +26,7 @@ export const SLACK_THREAD_ORIGIN = {
   START: "start",
   RUN_RESULT: "run_result",
   AGENT_POST: "agent_post",
+  MANAGER_APP: "manager_app",
 } as const;
 
 export type SlackThreadOrigin = (typeof SLACK_THREAD_ORIGIN)[keyof typeof SLACK_THREAD_ORIGIN];

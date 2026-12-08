@@ -456,7 +456,7 @@ const openManagerApp = Effect.gen(function* () {
     scopes: ["chat:write"],
   });
 
-  return app;
+  return { ...app, owner, conversationId: manager.conversationId };
 });
 
 function managerRequest(
@@ -549,6 +549,49 @@ it.layer(SUITE)("our Slack route", (it) => {
       assert.equal(app.state, SLACK_MANAGER_APP_STATE.CREATED);
       assert.ok(Option.isNone(app.bot));
       assert.ok(Option.isSome(yield* workspaceSlackInstallation(organizationId)));
+    }),
+  );
+
+  it.effect("a DM to a Manager's own app reaches that Manager's conversation as the member's", () =>
+    Effect.gen(function* () {
+      const bot = Layer.succeed(SlackBot, slackBotOver(fakeSlack([])));
+      const { agentId, owner, conversationId } = yield* openManagerApp;
+      yield* connectAgentApiKeys(owner);
+      const database = yield* Database;
+
+      const dm = {
+        type: "event_callback",
+        team_id: "T0001",
+        event_id: `Ev${randomUUID()}`,
+        authorizations: [{ user_id: "U0MANAGER" }],
+        event: {
+          type: "message",
+          channel_type: "im",
+          user: `U-${yield* ownerEmail(owner)}`,
+          text: "where do we stand on pricing?",
+          ts: "1700000004.000100",
+          channel: "D0MANAGER",
+        },
+      };
+
+      const answered = yield* answerManager(bot, managerRequest(agentId, "events", dm));
+
+      const asked = yield* database
+        .select({ metadata: messages.metadata, sender: messages.senderUserId })
+        .from(messages)
+        .where(eq(messages.conversationId, conversationId));
+
+      assert.deepEqual(answered, { status: HOSTED_HTTP_STATUS.OK, body: {} });
+      assert.deepEqual(asked, [
+        {
+          metadata: {
+            channel: "slack",
+            words: "where do we stand on pricing?",
+            url: "https://team.slack.com/archives/D0MANAGER/p1700000004000100",
+          },
+          sender: owner,
+        },
+      ]);
     }),
   );
 

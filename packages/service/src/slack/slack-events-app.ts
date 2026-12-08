@@ -51,7 +51,7 @@ import { hostedKeyRing } from "../orpc/base.js";
 import { QUEUE_ACKNOWLEDGED, queueConsumer } from "../queues/queue-consumer.js";
 import { ANY_METHOD } from "../route.js";
 import { hmacVerifier, readDelivery } from "../triggers/trigger-source.js";
-import { slackEventInbound } from "./slack-agent-starts.js";
+import { slackEventInbound, slackManagerInbound } from "./slack-agent-starts.js";
 import { SlackBot, type SlackMessage } from "./slack-bot.js";
 import { SLACK_INBOUND } from "./slack-inbound-bounds.js";
 import { slackReactionInbound } from "./slack-reactions.js";
@@ -370,15 +370,8 @@ function requestKey(payload: WireValue): string | undefined {
   return Result.isSuccess(read) ? (read.success.event_id ?? read.success.trigger_id) : undefined;
 }
 
-function managerInboundOf(agentId: string) {
-  return {
-    heard: Effect.logInfo("A Slack request was heard", { kind: "manager", agentId }),
-    work: Effect.void,
-  };
-}
-
 function inboundOf(payload: UnparsedWireValue, retried: boolean, manager?: string) {
-  if (manager !== undefined) return managerInboundOf(manager);
+  if (manager !== undefined) return slackManagerInbound(payload, retried, manager);
   const press = readDelivery(BlockActionsSchema, payload);
 
   if (Result.isSuccess(press)) {
@@ -632,7 +625,7 @@ const managerEventsEndpoint = Effect.gen(function* () {
   const inbound = yield* SlackInbound;
   const retried = request.headers[SLACK_RETRY_HEADER] !== undefined && !inbound.takesRetries;
   const message = { payload: payload ?? null, retried, manager: app.agentId };
-  yield* managerInboundOf(app.agentId).heard;
+  yield* slackManagerInbound(message.payload, retried, app.agentId).heard;
   yield* inbound.hand(message);
 
   return hostedJsonResponse(200, {});
