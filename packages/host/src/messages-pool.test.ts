@@ -805,7 +805,7 @@ it.effect(
 );
 
 it.effect(
-  "an edit and a reaction the service never answered wait in the outbox drawn, and after a relaunch each is sent once, in order",
+  "an edit and a reaction the service never answered wait in the outbox drawn, and after a relaunch each is sent once, in order, still drawn where the service already held the edit",
   () =>
     Effect.gen(function* () {
       const before = yield* scripted(join(yield* folder, "before.sqlite"));
@@ -863,15 +863,17 @@ it.effect(
 
       assert.ok(restored.length === 3);
 
-      yield* Queue.offer(relaunched.edits, { changed: true });
+      yield* Queue.offer(relaunched.edits, { changed: false });
       yield* Queue.offer(relaunched.reacts, { changed: true });
       yield* after.pool.resend;
+      yield* Effect.yieldNow;
 
       assert.deepEqual(relaunched.pressed, [
         "edit:chat-two:Ship it today",
         "react:chat-two:thumbsup:true",
       ]);
       assert.equal(after.pool.queued().length, 0);
+      assert.equal(relaunched.frames.at(-1)?.find(({ id }) => id === "two")?.text, "Ship it today");
       yield* after.close;
       yield* before.close;
     }),

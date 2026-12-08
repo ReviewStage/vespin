@@ -248,7 +248,7 @@ function pressDeclaration<Params extends { readonly messageId: string }, Answer 
     kind: MESSAGE,
     keys: ({ id }) => [id],
     change: ({ params }) => change(params),
-    send: ({ params }) =>
+    send: ({ params }, { waited }) =>
       Effect.map(plan.send(params), (answer) => {
         if ("failure" in answer) {
           return unansweredPress(answer)
@@ -256,7 +256,7 @@ function pressDeclaration<Params extends { readonly messageId: string }, Answer 
             : { refused: answer };
         }
 
-        return answer.changed
+        return answer.changed || waited
           ? { answer, txid: undefined }
           : { answer, txid: undefined, settled: true };
       }),
