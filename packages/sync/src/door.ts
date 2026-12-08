@@ -33,7 +33,7 @@ export function declaredMethod<Params, Context, Input, Refusal, Row extends obje
   const handler = (params: Params, context: Context) =>
     Effect.flatMap(input(params, context), (read) => pool.write(declaration, read));
 
-  // SAFETY: the brand is a type no value carries, and it is given only here, in `declaredWrite`, and in `declaredEither`, each to a handler built from a write declaration or choosing among two.
+  // SAFETY: the brand is a type no value carries, and it is given only here, in `declaredWrite`, `declaredEither`, and `declaredAfter`, each to a handler built from a write declaration, choosing among two, or waiting before one.
   return handler as DeclaredHandler<typeof handler>;
 }
 
@@ -76,7 +76,7 @@ export function declaredWrite<
       ),
     );
 
-  // SAFETY: the brand is a type no value carries, and it is given only here, in `declaredMethod`, and in `declaredEither`, each to a handler built from a write declaration or choosing among two.
+  // SAFETY: the brand is a type no value carries, and it is given only here, in `declaredMethod`, `declaredEither`, and `declaredAfter`, each to a handler built from a write declaration, choosing among two, or waiting before one.
   return handler as DeclaredHandler<typeof handler>;
 }
 
@@ -90,4 +90,18 @@ export function declaredEither<Input, Output, Refusal>(
 
   // SAFETY: the brand is a type no value carries, and the handler calls only the two declared handlers it was given.
   return handler as DeclaredHandler<typeof handler>;
+}
+
+export function declaredAfter<Input, Output, Refusal>(
+  settled: Effect.Effect<void>,
+  handler: DeclaredHandler<(input: Input) => Effect.Effect<Output, Refusal>>,
+): DeclaredHandler<(input: Input) => Effect.Effect<Output, Refusal>> {
+  const after = (input: Input) =>
+    Effect.andThen(
+      settled,
+      Effect.suspend(() => handler(input)),
+    );
+
+  // SAFETY: the brand is a type no value carries, and the handler runs only the declared handler it was given, once `settled` has.
+  return after as DeclaredHandler<typeof after>;
 }

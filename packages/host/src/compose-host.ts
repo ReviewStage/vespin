@@ -47,7 +47,7 @@ import {
 } from "@repo/settings";
 import type { SettingsUpdateResult } from "@repo/settings/wire";
 import { type EntityPool, entityPool } from "@repo/sync";
-import { Effect, FiberHandle, Layer, Option, Stream } from "effect";
+import { Effect, FiberHandle, Latch, Layer, Option, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Path from "effect/Path";
@@ -408,6 +408,8 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const switches = syncSwitches();
     const composedKeeping = inboxKeepingOf(local?.keepsInbox ?? KEEPS_INBOX.NEVER, false);
     let inboxKeeping: InboxKeeping = composedKeeping;
+    const keepingSwitched = local?.keepsInbox === KEEPS_INBOX.ON_SWITCH;
+    const keepingKnown = yield* Latch.make(!keepingSwitched);
 
     const pool = yield* entityPool(
       kernel.runMode.requiresAccount
@@ -563,6 +565,9 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         drawsGaps: yield* DrawsGaps,
         threadsApart: yield* ReadsThreadsApart,
         inboxKeeping: () => inboxKeeping,
+        inboxKeepingKnown: Effect.suspend(() =>
+          account.signedIn() ? keepingKnown.await : Effect.void,
+        ),
         retryInboxRows: Effect.suspend(() => {
           const value = accountId();
 
@@ -851,7 +856,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       Effect.forEach(FIRST_OPENED, (warmed) => warmed(pool), { discard: true }),
     );
 
-    const openLocal = Effect.gen(function* () {
+    const openKept = Effect.gen(function* () {
       const signedInId = account.signedIn() ? accountId() : undefined;
       inboxKeeping = composedKeeping;
 
@@ -868,6 +873,8 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       yield* tasks.draftsOpened;
       yield* pool.requeue(waiting, [...tasks.queueable, ...agents.queueable()]);
     });
+
+    const openLocal = Effect.ensuring(openKept, keepingKnown.open);
 
     const forgetEntities = Effect.gen(function* () {
       yield* pool.letGoQueued;
@@ -939,6 +946,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     });
 
     const closeCapabilities = Effect.gen(function* () {
+      if (keepingSwitched) yield* keepingKnown.close;
       yield* account.forgetAccess;
       yield* forgetEntities;
       yield* FiberHandle.clear(attentionHeld);
