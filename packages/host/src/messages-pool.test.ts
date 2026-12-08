@@ -98,6 +98,8 @@ interface Said {
   readonly past?: string;
   readonly gone?: readonly string[];
   readonly asksUnanswered?: true;
+  readonly asks?: readonly MessageRow[];
+  readonly files?: readonly unknown[];
 }
 
 function answerOf(said: Said): MessagesAnswer {
@@ -112,13 +114,14 @@ function answerOf(said: Said): MessagesAnswer {
   });
 
   const messages = query(encodeMessages(said.rows));
+  const files = query(said.files ?? []);
 
   return {
     url: LIVE_POLL_URL,
     queries:
       said.asksUnanswered === true
-        ? { messages, files: query([]) }
-        : { messages, asks: query([]), files: query([]) },
+        ? { messages, files }
+        : { messages, asks: query(encodeMessages(said.asks ?? [])), files },
   };
 }
 
@@ -648,6 +651,52 @@ it.effect(
         drawn.map(({ id }) => id),
         ["m-20", "m-19"],
       );
+      yield* follow.close;
+    }),
+);
+
+it.effect(
+  "a chat's asks land as their item's rows with their files, and a file added later reaches the ask it was added to",
+  () =>
+    Effect.gen(function* () {
+      const follow = yield* scripted(join(yield* folder, "pool.sqlite"), TOP);
+      const item: ThreadKey = { kind: THREAD_KEY.ITEM, itemId: "item-1" };
+
+      const asked = message("ask-1", 30, {
+        itemId: "item-1",
+        agentId: null,
+        chatId: null,
+      });
+
+      const ICON = "00000000-0000-4000-8000-000000000001";
+      const ROUND = "00000000-0000-4000-8000-000000000002";
+
+      const fileOf = (attachmentId: string, position: number) => ({
+        attachmentId,
+        name: `${position}.png`,
+        mediaType: "image/png",
+        messageId: "ask-1",
+        position,
+      });
+
+      yield* follow.answered({
+        rows: [message("m-20", 20)],
+        asks: [asked],
+        files: [fileOf(ICON, 0)],
+        next: "20",
+      });
+      yield* follow.sealed;
+      const collection = yield* follow.pool.collection(MESSAGE);
+
+      const filesOfAsk = Effect.map(rowsOf(collection, item), (rows) =>
+        rows.map((row) => [row.id, row.files.map((file) => file.attachmentId)]),
+      );
+
+      assert.deepEqual(yield* filesOfAsk, [["ask-1", [ICON]]]);
+
+      yield* follow.said({ rows: [], files: [fileOf(ROUND, 1)], past: "20", next: "21" });
+      yield* follow.sealed;
+      assert.deepEqual(yield* filesOfAsk, [["ask-1", [ICON, ROUND]]]);
       yield* follow.close;
     }),
 );

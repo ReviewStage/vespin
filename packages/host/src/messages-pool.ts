@@ -621,7 +621,18 @@ function deltaLanding(
 
   return Effect.map(
     readOnce(() => homeQuery(stood.collection, key)),
-    (held) => {
+    (homed) => {
+      const homedIds = new Set(homed.map((message) => message.id));
+
+      const held = [
+        ...homed,
+        ...[...loose.keys()].flatMap((id) => {
+          const row = homedIds.has(id) ? undefined : stood.collection.get(id);
+
+          return row === undefined ? [] : [rowOf<PooledMessage, object>(row)];
+        }),
+      ];
+
       const goneSet = new Set([...gone, ...landedLocals([...answered, ...held])]);
 
       return {
@@ -680,6 +691,16 @@ function pooledOf(rows: MessagesRows): readonly PooledMessage[] {
   const filesOf = filesByMessage(rows.files);
 
   return rows.messages.map((message) => pooled(message, filesOf.get(message.id) ?? []));
+}
+
+function askedOf(rows: MessagesRows): readonly PooledMessage[] {
+  const filesOf = filesByMessage(rows.files);
+
+  return (rows.asks ?? []).map((message) => pooled(message, filesOf.get(message.id) ?? []));
+}
+
+function withAsked(landing: Landing, asked: readonly PooledMessage[]): Landing {
+  return asked.length === 0 ? landing : { ...landing, rows: [...landing.rows, ...asked] };
 }
 
 const decodePage = (answer: MessagesAnswer) =>
@@ -813,11 +834,12 @@ function landed(
       counted(stood.generations, key, 1);
       owe(stood, key);
       const answered = pooledOf(rows);
+      const asked = askedOf(rows);
       const whole = standing?.past === undefined;
 
       const landing = whole
-        ? yield* wholeLanding(stood, key, answered)
-        : yield* deltaLanding(stood, key, answered, rows.files, standing.gone);
+        ? withAsked(yield* wholeLanding(stood, key, answered), asked)
+        : yield* deltaLanding(stood, key, [...answered, ...asked], rows.files, standing.gone);
 
       yield* laid(stood, key, landing, standing, whole);
     }),
@@ -965,7 +987,7 @@ function pageLanded(
 
       return Effect.map(
         Effect.flatMap(pageLanding(stood, key, answered, before), (landing) =>
-          laid(stood, key, landing, undefined, false),
+          laid(stood, key, withAsked(landing, askedOf(rows.value)), undefined, false),
         ),
         () => {
           for (const drawn of stood.drawns) drawn.paged(answered);
