@@ -314,11 +314,14 @@ export function followAccountItems(
         if (held === undefined) return Effect.void;
         answered = true;
 
-        return tell({
-          rows: told,
-          ...(drawnFromStore ? { kept: true } : undefined),
-          ...(keptHolders.length === 0 ? undefined : { keptHolders }),
-        });
+        return Effect.andThen(
+          tell({
+            rows: told,
+            ...(drawnFromStore ? { kept: true } : undefined),
+            ...(keptHolders.length === 0 ? undefined : { keptHolders }),
+          }),
+          Effect.sync(dependencies.accountWide.moved),
+        );
       });
 
       const drawn = (ids: readonly string[]) =>
@@ -342,7 +345,10 @@ export function followAccountItems(
           owns: true,
         });
 
-        yield* dependencies.accountWide.stand(() => wait);
+        yield* dependencies.accountWide.stand({
+          wait: () => wait,
+          lists: (itemId) => threads.row(itemId) !== undefined,
+        });
 
         const messages = dependencies.pool.stand(INBOX_MESSAGE, {
           kept: ephemeral(NOT_KEPT.KIND),
@@ -374,7 +380,7 @@ export function followAccountItems(
             Effect.suspend(() => {
               answered = true;
 
-              return tell(told);
+              return Effect.andThen(tell(told), Effect.sync(dependencies.accountWide.moved));
             }),
         });
 
@@ -397,7 +403,10 @@ export function followAccountItems(
         },
       );
 
-      yield* dependencies.accountWide.stand(() => wait);
+      yield* dependencies.accountWide.stand({
+        wait: () => wait,
+        lists: (itemId) => held?.has(itemId) === true,
+      });
 
       const toldRow = (id: string) => {
         const row = items.row(id);

@@ -2,9 +2,9 @@ import { type InboxRow, inboxRowDrawn, inboxRowOf } from "@repo/features/inbox-d
 import { INBOX_STATUS, type InboxItem, inboxItemSchema } from "@repo/features/inbox-wire";
 import type { Refused, RowKind, Written } from "@repo/sync";
 import { readByField } from "@repo/sync";
-import { Effect, Schema, type Scope } from "effect";
+import { Deferred, Effect, Schema, type Scope } from "effect";
 import { INBOX_KEPT_VERSION } from "./inbox-messages.js";
-import { confirmWrite, type TxWait } from "./live-follow.js";
+import { confirmWrite, TX_WAIT_TIMEOUT, type TxWait } from "./live-follow.js";
 
 export const INBOX_CHANGE = {
   SETTLED: "settled",
@@ -252,26 +252,62 @@ export function settles(change: InboxChange): boolean {
   return change.kind === INBOX_CHANGE.ANSWERED && change.item.status !== INBOX_STATUS.OPEN;
 }
 
+export interface AccountWideRead {
+  readonly wait: () => TxWait | undefined;
+  readonly lists: (itemId: string) => boolean;
+}
+
 export interface AccountWideReads {
-  readonly stand: (wait: () => TxWait | undefined) => Effect.Effect<void, never, Scope.Scope>;
+  readonly stand: (read: AccountWideRead) => Effect.Effect<void, never, Scope.Scope>;
+  readonly moved: () => void;
   readonly confirm: (txid: string | undefined) => Effect.Effect<void>;
+  readonly held: (itemId: string) => Effect.Effect<void>;
 }
 
 export function accountWideReads(): AccountWideReads {
-  const standing = new Set<() => TxWait | undefined>();
+  const standing = new Set<AccountWideRead>();
+  const watching = new Set<() => void>();
+
+  const moved = () => {
+    for (const heard of watching) heard();
+  };
+
+  const listedEverywhere = (itemId: string) => [...standing].every((read) => read.lists(itemId));
 
   return {
-    stand: (wait) =>
+    stand: (read) =>
       Effect.asVoid(
         Effect.acquireRelease(
-          Effect.sync(() => standing.add(wait)),
-          () => Effect.sync(() => standing.delete(wait)),
+          Effect.sync(() => standing.add(read)),
+          () =>
+            Effect.sync(() => {
+              standing.delete(read);
+              moved();
+            }),
         ),
       ),
+    moved,
     confirm: (txid) =>
-      Effect.forEach([...standing], (wait) => confirmWrite(wait(), txid), {
+      Effect.forEach([...standing], (read) => confirmWrite(read.wait(), txid), {
         concurrency: "unbounded",
         discard: true,
+      }),
+    held: (itemId) =>
+      Effect.suspend(() => {
+        if (listedEverywhere(itemId)) return Effect.void;
+        const listed = Deferred.makeUnsafe<void>();
+
+        const heard = () => {
+          if (listedEverywhere(itemId)) Deferred.doneUnsafe(listed, Effect.void);
+        };
+
+        watching.add(heard);
+
+        return Deferred.await(listed).pipe(
+          Effect.timeoutOption(TX_WAIT_TIMEOUT),
+          Effect.asVoid,
+          Effect.ensuring(Effect.sync(() => watching.delete(heard))),
+        );
       }),
   };
 }

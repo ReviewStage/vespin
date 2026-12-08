@@ -339,7 +339,12 @@ function standingInboxes(
             ? dependencies.pool.stand(INBOX_THREAD, beside)
             : dependencies.pool.stand(INBOX_ITEM, beside);
 
-        yield* dependencies.accountWide.stand(() => wait);
+        let published: AccountInboxAnswer | undefined;
+
+        yield* dependencies.accountWide.stand({
+          wait: () => wait,
+          lists: (itemId) => published?.items.some((entry) => entry.id === itemId) === true,
+        });
 
         const follow = followTakingRows<AnsweredPart, AccountInboxLiveRows>(
           {
@@ -370,7 +375,13 @@ function standingInboxes(
           Stream.runForEach(Stream.switchMap(Stream.fromQueue(standing), answersOf), (answer) =>
             Effect.andThen(
               SubscriptionRef.set(inbox, { kind: LIVE_STATE.STANDING, answer, carried }),
-              kept(userId, answer, false),
+              Effect.andThen(
+                Effect.sync(() => {
+                  published = answer;
+                  dependencies.accountWide.moved();
+                }),
+                kept(userId, answer, false),
+              ),
             ),
           ),
         );
