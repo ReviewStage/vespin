@@ -6,7 +6,7 @@ import { MAC_PRESENCE } from "@repo/features/agent-wire";
 import type { Sandbox } from "@repo/sandbox";
 import { Clock, Duration, Effect, Layer } from "effect";
 import { HttpClient, HttpRouter } from "effect/http";
-import { keepRunningSandboxesUp, reconcileAgents } from "../agents/coder-host/reconcile.js";
+import { reconcileAgents } from "../agents/coder-host/reconcile.js";
 import { putAwayIdleSandboxes } from "../agents/coder-host/sandbox-put-away.js";
 import { resumeWaitedTurns } from "../agents/coder-host/steer.js";
 import { republishQueuedTurns } from "../agents/coder-host/turn-delivery.js";
@@ -64,7 +64,6 @@ const maintenanceSweepEffect = /* @__PURE__ */ Effect.fn("web/maintenanceSweepEf
     reconcileAgents: (now, late) =>
       Effect.provideService(reconcileAgents(now, late), HttpClient.HttpClient, http),
     republishTurns: republishQueuedTurns,
-    keepSandboxesUp: keepRunningSandboxesUp,
     putAwaySandboxes: (now) =>
       Effect.provideService(putAwayIdleSandboxes(now), HttpClient.HttpClient, http),
     resumeWaitedTurns,

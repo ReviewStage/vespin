@@ -57,7 +57,6 @@ export interface MemorySandboxRecord {
   readonly from: SandboxSource;
   readonly vcpus: number | undefined;
   readonly env: Readonly<Record<string, string>>;
-  expiresAt: number | undefined;
 }
 
 export interface MemoryCommand {
@@ -106,7 +105,6 @@ export interface MemorySandboxState {
   readonly stopped: { readonly name: string; readonly running: string }[];
   readonly deleted: string[];
   readonly resumed: { readonly name: string; readonly running: string }[];
-  readonly touched: { readonly name: string; readonly running: string }[];
   readonly sent: string[];
   readonly started: { last: number };
 }
@@ -688,7 +686,7 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
       provider: MEMORY_PROVIDER,
       status: record.status === SANDBOX_STATUS.STOPPED ? "stopped" : "running",
       createdAt: new Date(record.createdAt),
-      timeout: record.expiresAt === undefined ? 0 : record.expiresAt - record.createdAt,
+      timeout: 0,
       metadata: { ...record.tags, state: nativeStateOf(record) },
     };
   };
@@ -727,7 +725,6 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
             from: snapshotId === undefined ? { blank: true } : { snapshotId },
             vcpus,
             env: { ...options?.envs },
-            expiresAt: undefined,
           };
 
           state.sandboxes.set(name, made);
@@ -752,12 +749,6 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
         runCommand,
         getInfo: async (handle) => infoOf(handle),
         getUrl: async (handle, { port }) => `https://${upOf(handle).name}-${port}.memory`,
-        extendLifetime: async (handle, ms) => {
-          const record = upOf(handle);
-          record.expiresAt = now() + ms;
-          state.touched.push({ name: record.name, running: record.running });
-        },
-        lifetime: {},
         filesystem: {
           readFile: async (handle, path) => filesOf(resumed(recordOf(handle))).get(path) ?? "",
           writeFile: async (handle, path, content) => {

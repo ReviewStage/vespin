@@ -285,7 +285,6 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
       const started = yield* ask(owner, PATH.START);
       const loginId = String(started.body.loginId);
       const commands = sandbox.state.commands.length;
-      const touched = sandbox.state.touched.length;
       const preview = deploymentSandboxLayer(sandbox.layer, PREVIEW);
 
       yield* ask(owner, PATH.POLL, { loginId }, "POST", preview);
@@ -293,7 +292,6 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
       yield* ask(owner, PATH.CANCEL, { loginId }, "POST", preview);
 
       assert.equal(sandbox.state.commands.length, commands);
-      assert.equal(sandbox.state.touched.length, touched);
       assert.deepEqual(sandbox.state.deleted, []);
       assert.equal(sandbox.state.sandboxes.size, 1);
     }),

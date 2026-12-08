@@ -30,7 +30,6 @@ export const SANDBOX_CALL = {
   GET: "get",
   DELETE: "delete",
   RUN: "run",
-  TOUCH: "touch",
   SNAPSHOT: "snapshot",
   ROUTE: "route",
 } as const;

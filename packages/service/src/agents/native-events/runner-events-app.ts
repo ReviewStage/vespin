@@ -51,7 +51,7 @@ import {
   type ProviderKeyKind,
   type ProviderKeyProvider,
 } from "@repo/features/provider-key-wire";
-import { SANDBOX_IDLE, SANDBOX_TOUCH_EVERY, type Sandbox } from "@repo/sandbox";
+import { SANDBOX_IDLE, type Sandbox } from "@repo/sandbox";
 import { CARRY_ON_REASON, HTTP_METHOD, type UnparsedWireValue, WireValueSchema } from "@repo/wire";
 import {
   Cause,
@@ -109,7 +109,7 @@ import { turnRetried } from "../coder-host/steer.js";
 import { CODER_TOOL_SET } from "../coder-host/tool-set.js";
 import { queuedTurnRepublished } from "../coder-host/turn-delivery.js";
 import { compactNativeTurnHanded } from "../coder-host/turn-message.js";
-import { touchRunningTurnSandbox } from "../sandbox-use.js";
+import { recordedSandboxUse, SANDBOX_USE_EVERY } from "../sandbox-use.js";
 import { admitRunnerRequest, runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import {
   limitResetAt,
@@ -252,7 +252,7 @@ export interface RunnerEventsOptions<R = never> {
   ) => Effect.Effect<void, never, DatabaseServices | R>;
 }
 
-export function sandboxTouched(
+export function sandboxUseRecorded(
   alive: RunnerAlive,
 ): Effect.Effect<void, never, Sandbox | DatabaseServices> {
   const { sessionId } = alive;
@@ -260,9 +260,7 @@ export function sandboxTouched(
   if (sessionId === undefined) return Effect.void;
 
   return Effect.asVoid(
-    withRecordedSandbox(sessionId, (sandboxName) =>
-      touchRunningTurnSandbox(sandboxName, alive.target),
-    ),
+    withRecordedSandbox(sessionId, (sandboxName) => recordedSandboxUse(sandboxName)),
   );
 }
 
@@ -811,7 +809,7 @@ function applyBatch(applying: Applying, batch: RunnerEventBatch, held: NativePro
       ends.length === 0 &&
       state.turn !== undefined &&
       (state.keptAliveAt === undefined ||
-        now - state.keptAliveAt >= Duration.toMillis(SANDBOX_TOUCH_EVERY));
+        now - state.keptAliveAt >= Duration.toMillis(SANDBOX_USE_EVERY));
 
     if (keepsAlive) state = { ...state, keptAliveAt: now };
 

@@ -10,7 +10,7 @@ import {
   type Provider,
   type ProviderInstance,
 } from "computesdk";
-import { Clock, Data, Duration, Effect, Layer, Option, Predicate, Schema } from "effect";
+import { Data, Duration, Effect, Layer, Option, Predicate, Schema } from "effect";
 import {
   type CommandEnv,
   detachedCommandLine,
@@ -22,15 +22,7 @@ import {
   shellWord,
 } from "./command-line.js";
 import { type ProviderRefusal, REFUSAL, type RefusalClassifier, refused } from "./refusal.js";
-import {
-  BeforeSandboxDelete,
-  SANDBOX_IDLE,
-  SANDBOX_PUT_AWAY_GRACE,
-  SANDBOX_STOP_AFTER,
-  Sandbox,
-  type SandboxService,
-  type TouchBound,
-} from "./sandbox.js";
+import { BeforeSandboxDelete, Sandbox, type SandboxService } from "./sandbox.js";
 import {
   COMMAND_GONE,
   type CommandAsk,
@@ -83,8 +75,6 @@ const COMMAND_BOUND = {
 
 const BOUND_PASSED_EXIT = 124;
 
-const TOUCH = { LEAST: Duration.seconds(30) } as const;
-
 const UPLOAD_FOLDER = "/tmp/.sandbox-uploads";
 
 const ENV_FILE_MODE = 0o600;
@@ -111,7 +101,6 @@ const SANDBOX_CALL_SPAN = {
   [SANDBOX_CALL.GET]: "web/sandboxGet",
   [SANDBOX_CALL.DELETE]: "web/sandboxDelete",
   [SANDBOX_CALL.RUN]: "web/sandboxSession",
-  [SANDBOX_CALL.TOUCH]: "web/sandboxTouch",
   [SANDBOX_CALL.SNAPSHOT]: "web/sandboxSnapshot",
   [SANDBOX_CALL.ROUTE]: "web/sandboxRoute",
 } as const satisfies Record<SandboxCall, string>;
@@ -255,8 +244,6 @@ function boundedAsk(ask: CommandAsk, within: Duration.Duration): CommandAsk {
 }
 
 export function computeSandbox(provider: Provider, config: ComputeSandboxConfig): SandboxService {
-  const lifetime = provider.instances.lifetime;
-
   const called = <A>(call: SandboxCall, run: () => Promise<A>): Effect.Effect<A, Refused> =>
     Effect.tryPromise({
       try: run,
@@ -324,9 +311,6 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
   const neutral = <A>(effect: Effect.Effect<A, Refused>): Effect.Effect<A, SandboxError> =>
     Effect.mapError(effect, neutralOf);
 
-  const lifetimeAsk = () =>
-    lifetime?.extendable === true ? { timeout: Duration.toMillis(SANDBOX_STOP_AFTER) } : undefined;
-
   const sizeHeld = (sizeClass: InstanceSizeClass, source: CreateInstanceOptions) =>
     !isInstanceSizeManager(provider.sizes) ||
     provider.sizes.resolve(sizeClass, source).status === "supported";
@@ -344,7 +328,6 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       ...env,
       ...(config.tags === false ? undefined : { metadata: { ...ask.tags } }),
       ...(sized ? { sizeClass } : undefined),
-      ...lifetimeAsk(),
     };
   };
 
@@ -507,49 +490,12 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       return { exitCode: BOUND_PASSED_EXIT, stdout: "", stderr: "the command outlasted its bound" };
     });
 
-  const touched = (name: string, bound: TouchBound) =>
-    Effect.gen(function* () {
-      if (lifetime?.extendable !== true) return false;
-
-      const found = yield* standing(SANDBOX_CALL.TOUCH, name).pipe(
-        Effect.map(Option.some),
-        Effect.catchIf(isGone, () => Effect.succeed(Option.none())),
-      );
-
-      if (Option.isNone(found)) return false;
-      const { instance, info, status } = found.value;
-      const extend = instance.extendLifetime;
-
-      if (status !== SANDBOX_STATUS.RUNNING || extend === undefined) {
-        return false;
-      }
-
-      const now = yield* Clock.currentTimeMillis;
-      const startedAt = info.createdAt.getTime();
-      const endsAt = startedAt + info.timeout;
-
-      if (bound.endingWithin !== undefined && endsAt - now > bound.endingWithin) return false;
-
-      const wanted =
-        Math.max(now + Duration.toMillis(SANDBOX_IDLE), bound.until ?? now) +
-        Duration.toMillis(SANDBOX_PUT_AWAY_GRACE);
-
-      const allowed =
-        lifetime.maxMs === undefined ? wanted : Math.min(wanted, startedAt + lifetime.maxMs);
-
-      if (allowed - endsAt <= Duration.toMillis(TOUCH.LEAST)) return false;
-
-      return yield* called(SANDBOX_CALL.TOUCH, () => extend.call(instance, allowed - now)).pipe(
-        Effect.as(true),
-      );
-    });
-
   return {
     provider: config.name ?? provider.name,
     namespace: "",
     ids: config.ids ?? SANDBOX_IDS.LABELED,
     defaultVcpus: config.vcpus,
-    untouchedLifetime: lifetime?.extendable === true ? SANDBOX_STOP_AFTER : config.lifetime,
+    lifetime: config.lifetime,
     get: (name) =>
       neutral(
         standing(SANDBOX_CALL.GET, name).pipe(
@@ -679,7 +625,6 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
           ),
         ),
       ),
-    touch: (name, bound = {}) => neutral(touched(name, bound)),
   };
 }
 
