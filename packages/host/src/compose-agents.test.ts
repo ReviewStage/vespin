@@ -319,21 +319,27 @@ it.effect(
       yield* settled;
       assert.equal(pool.queued().length, 2);
 
+      const itemWrites = (from: number) =>
+        harness.asked
+          .slice(from)
+          .filter((each) => each.startsWith("inbox-message:") || each.startsWith("inbox-unread:"));
+
+      assert.deepEqual(
+        itemWrites(0).filter((each) => each.startsWith("inbox-unread:")),
+        [],
+        "nothing goes out ahead of the reply",
+      );
+      const drained = harness.asked.length;
+
       harness.leaveWritesUnanswered(false);
       yield* pool.resend;
       yield* Fiber.join(reply);
       yield* Fiber.join(marked);
 
-      assert.deepEqual(
-        [
-          ...new Set(
-            harness.asked.filter(
-              (each) => each.startsWith("inbox-message:") || each.startsWith("inbox-unread:"),
-            ),
-          ),
-        ],
-        [`inbox-message:${notice.id}:Thanks.::${SENT_KEY}`, `inbox-unread:${notice.id}`],
-      );
+      assert.deepEqual(itemWrites(drained), [
+        `inbox-message:${notice.id}:Thanks.::${SENT_KEY}`,
+        `inbox-unread:${notice.id}`,
+      ]);
       assert.deepEqual(pool.queued(), []);
     }),
 );
