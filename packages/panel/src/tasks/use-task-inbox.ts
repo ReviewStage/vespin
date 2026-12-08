@@ -32,7 +32,7 @@ import {
   inboxThreadOrder,
 } from "@repo/features/inbox-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppInboxItems, AppInboxStartOut } from "@repo/host/app-state";
+import type { AppInboxItems } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue, standingHolds } from "@repo/host/held-read";
 import { POOL_INDEX, POOL_KIND, type PoolKindRows } from "@repo/host/pool-rows";
 import { WINDOW_READ } from "@repo/host/read-window";
@@ -75,7 +75,6 @@ import {
 import type { PictureReader } from "../picture-query.js";
 import { usePoolRows } from "../pool-rows.js";
 import { useSendQueue } from "../send-queue.js";
-import { selectInboxStarts, useAppStateSlice } from "../use-app-state.js";
 
 import type { InboxAcknowledger } from "./inbox-acknowledge.js";
 import { useInboxArrivals } from "./inbox-arrivals.js";
@@ -105,8 +104,6 @@ export interface PendingInboxReply {
 }
 
 const NO_REPLIES: readonly PendingInboxReply[] = [];
-
-const NO_STARTS: ReadonlyMap<string, readonly PendingInboxReply[]> = new Map();
 
 type PooledMessage = PoolKindRows[typeof POOL_KIND.MESSAGE];
 
@@ -164,48 +161,6 @@ function outboxUndelivered(
 
 function outboxItemOf(rows: readonly PooledMessage[], key: string): string | undefined {
   return rows.find((row) => keyOf(row) === key)?.itemId ?? undefined;
-}
-
-const refusedStartsKept = new Set<string>();
-
-export function useRefusedStartsKept(): void {
-  const refused = useAppStateSlice(selectInboxStarts)?.refused;
-
-  useEffect(() => {
-    const fresh = (refused ?? []).filter((start) => !refusedStartsKept.has(start.key));
-
-    if (fresh.length === 0) return;
-
-    for (const start of fresh) refusedStartsKept.add(start.key);
-    undeliveredReplies.set((now) => [
-      ...now.filter((line) => !fresh.some((start) => start.key === line.key)),
-      ...fresh.map(({ key, itemId, taskId, text, attachments, at, failure }) => ({
-        key,
-        taskId,
-        itemId,
-        text,
-        attachments,
-        files: attachments.length,
-        at,
-        why: messageFailureWords(failure),
-        failed: { failure },
-        startsThread: true as const,
-      })),
-    ]);
-  }, [refused]);
-}
-
-function startsByItem(
-  starts: readonly AppInboxStartOut[] | undefined,
-): ReadonlyMap<string, readonly PendingInboxReply[]> {
-  if (starts === undefined || starts.length === 0) return NO_STARTS;
-  const byItem = new Map<string, PendingInboxReply[]>();
-
-  for (const { itemId, key, text, attachments, at } of starts) {
-    byItem.set(itemId, [...(byItem.get(itemId) ?? []), { key, text, attachments, at }]);
-  }
-
-  return byItem;
 }
 
 function holdsSent(item: InboxItem, key: string): boolean {
@@ -298,11 +253,6 @@ export interface TaskInboxControl {
   readonly undelivered: readonly UndeliveredReply[];
   readonly onRetryUndelivered: (item: InboxItem, reply: UndeliveredReply) => void;
   readonly onEditUndelivered: (item: InboxItem, reply: UndeliveredReply) => void;
-  readonly onUndeliveredStart: (
-    item: InboxItem,
-    start: UndeliveredStart,
-    undelivered: Undelivered,
-  ) => void;
   readonly onDropUndelivered: (key: string) => void;
   readonly notes: ReadonlyMap<string, InboxNote>;
   readonly onDropNote: (itemId: string, note: InboxNote) => void;
@@ -360,12 +310,6 @@ interface QueuedReply {
   readonly params: AgentInboxMessageParams;
   readonly at: number;
   readonly shown: PendingInboxReply;
-}
-
-interface UndeliveredStart {
-  readonly text: string;
-  readonly attachments: readonly AgentAttachment[];
-  readonly clientKey: string;
 }
 
 interface ReplySent {
@@ -618,8 +562,6 @@ export function useHeldTaskInbox(input: {
     [replies, held.items],
   );
 
-  const inboxStarts = useAppStateSlice(selectInboxStarts);
-  const startsOut = useMemo(() => startsByItem(inboxStarts?.starts), [inboxStarts]);
   const fromDevice = useMessagesFromDevice();
 
   const outbox = usePoolRows(
@@ -632,20 +574,10 @@ export function useHeldTaskInbox(input: {
   const unsentNow = useRef(unsent);
   unsentNow.current = unsent;
 
-  const pendingShown = useMemo(() => {
-    const kept = new Set(unsent.map(keyOf));
-    const ahead = fromDevice ? outboxPending(unsent) : pendingReplies;
-
-    if (startsOut.size === 0) return ahead;
-    const shown = new Map(ahead);
-
-    for (const [itemId, starts] of startsOut) {
-      const left = starts.filter((start) => !kept.has(start.key));
-      shown.set(itemId, [...(shown.get(itemId) ?? NO_REPLIES), ...left]);
-    }
-
-    return shown;
-  }, [fromDevice, unsent, pendingReplies, startsOut]);
+  const pendingShown = useMemo(
+    () => (fromDevice ? outboxPending(unsent) : pendingReplies),
+    [fromDevice, unsent, pendingReplies],
+  );
 
   const [queuedOn, setQueuedOn] = useState<ReadonlySet<string>>(NOT_SENDING);
 
@@ -1038,31 +970,6 @@ export function useHeldTaskInbox(input: {
     [note, writer, draftsOn, letGo],
   );
 
-  const onUndeliveredStart = useCallback(
-    (item: InboxItem, start: UndeliveredStart, { why, failed }: Undelivered) => {
-      const { text, attachments, clientKey: key } = start;
-
-      if (fromDevice) return;
-
-      undeliveredReplies.set((now) => [
-        ...now.filter((each) => each.key !== key),
-        {
-          key,
-          taskId: draftsOn,
-          itemId: item.id,
-          text,
-          attachments,
-          files: attachments.length,
-          at: Date.now(),
-          why,
-          failed,
-          startsThread: true,
-        },
-      ]);
-    },
-    [draftsOn, fromDevice],
-  );
-
   const onDropUndelivered = letGo;
 
   const asked = useRef(new Set<string>());
@@ -1098,7 +1005,6 @@ export function useHeldTaskInbox(input: {
     undelivered,
     onRetryUndelivered,
     onEditUndelivered,
-    onUndeliveredStart,
     onDropUndelivered,
     notes,
     onDropNote,
