@@ -69,10 +69,7 @@ import {
   TEXT_VARIANT,
   Text,
   Tooltip,
-  useKeptShown,
-  useKeptShownNow,
   useResizeEdge,
-  whileKeptShown,
 } from "@repo/ui";
 import { ListIcon } from "@repo/ui/icons";
 import { LazyBoundary } from "@repo/ui/lazy-boundary";
@@ -433,23 +430,18 @@ export interface ColumnFocus {
 
 export function useColumnFocus(keys: ColumnKeysHeard, take: (ask: number) => boolean): ColumnFocus {
   const [focus, setFocus] = useState<Column>(COLUMN.MAIN);
-  const shown = useKeptShown();
-  useLayoutEffect(
-    () =>
-      whileKeptShown(shown, () => {
-        const hear = () => {
-          const asked = keys.now();
+  useLayoutEffect(() => {
+    const hear = () => {
+      const asked = keys.now();
 
-          if (asked === undefined || !take(asked.ask)) return;
-          setFocus(asked.column);
-        };
+      if (asked === undefined || !take(asked.ask)) return;
+      setFocus(asked.column);
+    };
 
-        hear();
+    hear();
 
-        return keys.listen(hear);
-      }),
-    [keys, take, shown],
-  );
+    return keys.listen(hear);
+  }, [keys, take]);
 
   const onArea = useCallback((area: HTMLDivElement | null) => {
     if (area === null) return undefined;
@@ -1625,8 +1617,7 @@ function ToggleOffers({
   entries: readonly AddEntry[];
   onAnswered: () => void;
 }): React.JSX.Element | null {
-  const toggleRoom = useSelector(panelToggleRoomStore);
-  const toggle = useKeptShownNow() ? toggleRoom : null;
+  const toggle = useSelector(panelToggleRoomStore);
   const [corner, setCorner] = useState<HTMLElement | null>(null);
   const room = toggle ?? corner;
   const [open, setOpen] = useState(true);
@@ -2965,8 +2956,7 @@ function PanelFrame({
   onLeavingHere?: ((address: Address) => void) | undefined;
   children: React.ReactNode;
 }): React.JSX.Element {
-  const room = useSelector(fullScreenRoomStore);
-  const beside = useKeptShownNow() ? room : null;
+  const beside = useSelector(fullScreenRoomStore);
   useShellMark(SHELL_MARK.SIDE_PANEL);
   useShellMark(panel.fullScreen ? SHELL_MARK.FULL_SCREEN_PANEL : undefined);
 

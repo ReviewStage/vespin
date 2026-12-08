@@ -1,5 +1,4 @@
 import type { KeyedCommand } from "@repo/settings/shortcuts";
-import { useKeptShown, whileKeptShown } from "@repo/ui";
 import { useEffect, useLayoutEffect, useReducer, useRef, useSyncExternalStore } from "react";
 
 export const SHORTCUT_SUBJECT = {
@@ -95,21 +94,17 @@ export function useShortcutTarget(
   const kind = subject?.kind;
   const id = subject?.id;
   const place = subject?.place;
-  const shown = useKeptShown();
   useLayoutEffect(() => {
     if (kind === undefined || id === undefined) return;
     const target: Target = { subject: { kind, id, place }, commands };
+    targets.add(target);
+    changed();
 
-    return whileKeptShown(shown, () => {
-      targets.add(target);
+    return () => {
+      targets.delete(target);
       changed();
-
-      return () => {
-        targets.delete(target);
-        changed();
-      };
-    });
-  }, [kind, id, place, commands, shown]);
+    };
+  }, [kind, id, place, commands]);
 }
 
 export function useShortcutTargetOn(subject: ShortcutSubject | undefined): void {

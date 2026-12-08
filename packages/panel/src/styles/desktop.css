@@ -896,13 +896,6 @@ body,
   > .desktop-task
   > .page-find
   > .inbox-view[data-columns="item"]
-  .inbox-view-items,
-.desktop-shell[data-sidebar-collapsed="true"]
-  .desktop-main
-  > :where(.ui-kept-pane)
-  > .desktop-task
-  > .page-find
-  > .inbox-view[data-columns="item"]
   .inbox-view-items {
   --ui-toolbar-start-at: calc(var(--sidebar-toggle-clearance) - var(--sheet-gap));
 }
@@ -1678,12 +1671,6 @@ body,
   .places-shell[data-room]
   > .desktop-main
   > .desktop-task
-  > .task-tabs,
-:where(:root):not([data-ui-room="narrow"])
-  .places-shell[data-room]
-  > .desktop-main
-  > :where(.ui-kept-pane)
-  > .desktop-task
   > .task-tabs {
   --ui-toolbar-height: var(--frame-head-tabs-height);
   --ui-toolbar-top-inset: var(--ui-tight-gap);
@@ -1695,13 +1682,6 @@ body,
 :where(:root):not([data-ui-room="narrow"])
   .places-shell[data-room]
   > .desktop-main
-  > .desktop-task
-  > .task-tabs
-  > .ui-toolbar,
-:where(:root):not([data-ui-room="narrow"])
-  .places-shell[data-room]
-  > .desktop-main
-  > :where(.ui-kept-pane)
   > .desktop-task
   > .task-tabs
   > .ui-toolbar {
@@ -1848,13 +1828,6 @@ body,
   > .desktop-main
   > .desktop-task
   > .agent-page
-  ~ .side-panel,
-:where(:root):not([data-ui-room="narrow"])
-  .places-shell
-  > .desktop-main
-  > :where(.ui-kept-pane)
-  > .desktop-task
-  > .agent-page
   ~ .side-panel {
   --ui-pane-bar-height: calc(var(--frame-head-tabs-height) + 1px);
 }
@@ -1862,14 +1835,6 @@ body,
 :where(:root):not([data-ui-room="narrow"])
   .places-shell
   > .desktop-main
-  > .desktop-task
-  > .agent-page
-  ~ .side-panel
-  > .ui-resize-edge,
-:where(:root):not([data-ui-room="narrow"])
-  .places-shell
-  > .desktop-main
-  > :where(.ui-kept-pane)
   > .desktop-task
   > .agent-page
   ~ .side-panel
@@ -1881,14 +1846,6 @@ body,
 :where(:root):not([data-ui-room="narrow"])
   .places-shell
   > .desktop-main
-  > .desktop-task
-  > .agent-page
-  ~ .side-panel
-  > .ui-tab-notice,
-:where(:root):not([data-ui-room="narrow"])
-  .places-shell
-  > .desktop-main
-  > :where(.ui-kept-pane)
   > .desktop-task
   > .agent-page
   ~ .side-panel
@@ -1929,12 +1886,6 @@ body,
   .places-shell[data-room]
   > .desktop-main
   > .desktop-task
-  > .task-tabs,
-:where(:root):not([data-ui-room="narrow"])
-  .places-shell[data-room]
-  > .desktop-main
-  > :where(.ui-kept-pane)
-  > .desktop-task
   > .task-tabs {
   --ui-tabs-underline-drop: var(--ui-tight-gap);
 }
@@ -1944,13 +1895,6 @@ body,
   > .desktop-main
   > .desktop-task[data-panel-beside="true"]
   > .task-tabs
-  > *,
-:where(:root):not([data-ui-room="narrow"])
-  .places-shell[data-room]
-  > .desktop-main
-  > :where(.ui-kept-pane)
-  > .desktop-task[data-panel-beside="true"]
-  > .task-tabs
   > * {
   grid-column: 1;
 }
@@ -1958,12 +1902,6 @@ body,
 :where(:root):not([data-ui-room="narrow"])
   .places-shell[data-room]
   > .desktop-main
-  > .desktop-task[data-panel-beside="true"]
-  > .side-panel,
-:where(:root):not([data-ui-room="narrow"])
-  .places-shell[data-room]
-  > .desktop-main
-  > :where(.ui-kept-pane)
   > .desktop-task[data-panel-beside="true"]
   > .side-panel {
   grid-row: 1 / -1;
@@ -1975,12 +1913,6 @@ body,
   .places-shell[data-room]
   > .desktop-main
   > .desktop-task[data-panel-beside="true"]
-  > .side-panel::before,
-:where(:root):not([data-ui-room="narrow"])
-  .places-shell[data-room]
-  > .desktop-main
-  > :where(.ui-kept-pane)
-  > .desktop-task[data-panel-beside="true"]
   > .side-panel::before {
   top: var(--frame-head-tabs-height);
   box-shadow: inset 0 1px 0 var(--ui-color-border);
@@ -1990,12 +1922,6 @@ body,
   .places-shell[data-room]
   > .desktop-main
   > .desktop-task[data-panel-beside="true"]
-  > .task-tabs,
-:where(:root):not([data-ui-room="narrow"])
-  .places-shell[data-room]
-  > .desktop-main
-  > :where(.ui-kept-pane)
-  > .desktop-task[data-panel-beside="true"]
   > .task-tabs {
   --ui-toolbar-end-at: var(--column-inset);
 }
@@ -2003,12 +1929,6 @@ body,
 :where(:root):not([data-ui-room="narrow"])
   .places-shell[data-room]
   > .desktop-main
-  > .desktop-task[data-panel-beside="true"]
-  > .side-panel::after,
-:where(:root):not([data-ui-room="narrow"])
-  .places-shell[data-room]
-  > .desktop-main
-  > :where(.ui-kept-pane)
   > .desktop-task[data-panel-beside="true"]
   > .side-panel::after {
   position: absolute;
@@ -2027,13 +1947,6 @@ body,
   > .desktop-main
   > .desktop-task[data-panel-beside="true"]
   > .side-panel
-  > .ui-resize-edge,
-:where(:root):not([data-ui-room="narrow"])
-  .places-shell[data-room]
-  > .desktop-main
-  > :where(.ui-kept-pane)
-  > .desktop-task[data-panel-beside="true"]
-  > .side-panel
   > .ui-resize-edge {
   z-index: calc(var(--ui-z-menu) - 1);
   top: calc(-1 * var(--frame-row-height));
@@ -2042,13 +1955,6 @@ body,
 :where(:root):not([data-ui-room="narrow"])
   .places-shell[data-room]
   > .desktop-main
-  > .desktop-task[data-panel-beside="true"]
-  > .side-panel
-  > .side-panel-bar,
-:where(:root):not([data-ui-room="narrow"])
-  .places-shell[data-room]
-  > .desktop-main
-  > :where(.ui-kept-pane)
   > .desktop-task[data-panel-beside="true"]
   > .side-panel
   > .side-panel-bar {
@@ -2063,12 +1969,6 @@ body,
 :where(:root):not([data-ui-room="narrow"])
   .places-shell
   > .desktop-main
-  > .desktop-task[data-panel-open="true"]
-  > :is(.page-find, .agent-page),
-:where(:root):not([data-ui-room="narrow"])
-  .places-shell
-  > .desktop-main
-  > :where(.ui-kept-pane)
   > .desktop-task[data-panel-open="true"]
   > :is(.page-find, .agent-page) {
   --ui-toolbar-end-at: var(--column-inset);
