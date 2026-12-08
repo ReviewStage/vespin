@@ -21,6 +21,8 @@ readonly REQUIRED_PACKAGES=(
 readonly OPTIONAL_PACKAGES=(libheif-plugin-libde265)
 readonly GTK_PACKAGES=(libgtk-3-0t64 libgtk-3-0)
 readonly DOCKER_CE_PACKAGES=(docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin)
+readonly -A DOCKER_CE_PLUGINS=([docker-buildx-plugin]=docker-buildx [docker-compose-plugin]=docker-compose)
+readonly DOCKER_PLUGIN_FOLDERS=(/usr/libexec/docker/cli-plugins /usr/lib/docker/cli-plugins)
 
 readonly DEFAULT_USER=ubuntu
 readonly DEFAULT_HOME=/vercel
@@ -170,12 +172,30 @@ package_installed() {
   dpkg-query -W -f='${Status}' "$1" 2> /dev/null | grep -qx 'install ok installed'
 }
 
-provision_docker_ce_plugins() {
-  local missing=()
-  for plugin in docker-buildx-plugin docker-compose-plugin; do
-    if ! package_installed "$plugin"; then missing+=("$plugin"); fi
+docker_plugin_present() {
+  local package="$1" folder
+  if package_installed "$package"; then return; fi
+  for folder in "${DOCKER_PLUGIN_FOLDERS[@]}"; do
+    if [ -x "$folder/${DOCKER_CE_PLUGINS[$package]}" ]; then return; fi
   done
-  if [ "${#missing[@]}" -gt 0 ]; then apt_install "${missing[@]}"; fi
+  return 1
+}
+
+provision_docker_ce_plugins() {
+  local missing=() package
+  for package in "${!DOCKER_CE_PLUGINS[@]}"; do
+    if ! docker_plugin_present "$package"; then missing+=("$package"); fi
+  done
+  if [ "${#missing[@]}" -eq 0 ]; then return; fi
+  apt-get update
+  for package in "${missing[@]}"; do
+    if ! apt_locatable "$package"; then
+      echo "provision.sh: apt has no candidate for $package, adding Docker's apt source"
+      add_docker_source
+      break
+    fi
+  done
+  apt_install "${missing[@]}"
 }
 
 distribution_compose() {
@@ -193,7 +213,7 @@ provision_distribution_docker() {
   if [ ! -x /usr/bin/docker ]; then apt_install docker-cli; fi
 }
 
-provision_docker_repository() {
+add_docker_source() {
   local id codename
   id="$(. /etc/os-release && echo "$ID")"
   codename="$(. /etc/os-release && echo "$VERSION_CODENAME")"
@@ -204,6 +224,10 @@ provision_docker_repository() {
   chmod 0644 /etc/apt/keyrings/docker.asc
   printf 'deb [arch=%s signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/%s %s stable\n' \
     "$(dpkg --print-architecture)" "$id" "$codename" > /etc/apt/sources.list.d/docker.list
+}
+
+provision_docker_repository() {
+  add_docker_source
   apt_install "${DOCKER_CE_PACKAGES[@]}"
 }
 
