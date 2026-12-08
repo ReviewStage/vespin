@@ -6,15 +6,13 @@ import { HOST_SANDBOX_STATE } from "../../schemas/host-sandbox.js";
 import { getTestDB, hostSandboxOn, openAccounts, openHost } from "../../testing/index.js";
 import {
   hostMachineOf,
-  hostSandboxesOfWorkspace,
   hostSandboxesOnDevice,
-  hostSandboxesTagged,
   hostSandboxNamed,
   recordHostSandbox,
 } from "../host-sandboxes.js";
 
 it.layer(getTestDB())("host sandboxes", (it) => {
-  it.effect("are found by name and by a tag, the deleted left out of the tag", () =>
+  it.effect("are found by name, the deleted among them", () =>
     Effect.gen(function* () {
       const { owner } = yield* openAccounts;
       const host = yield* openHost(owner);
@@ -30,7 +28,6 @@ it.layer(getTestDB())("host sandboxes", (it) => {
       yield* recordHostSandbox(deleted);
 
       assert.deepEqual(yield* hostSandboxNamed(deleted.name), Option.some(deleted));
-      assert.deepEqual(yield* hostSandboxesTagged("sessionId", sessionId), [running]);
     }),
   );
 
@@ -46,11 +43,6 @@ it.layer(getTestDB())("host sandboxes", (it) => {
       assert.deepEqual(yield* hostSandboxesOnDevice(other, host.deviceId), []);
       assert.ok(Option.isSome(yield* hostMachineOf(owner, host.deviceId)));
       assert.deepEqual(yield* hostMachineOf(other, host.deviceId), Option.none());
-      assert.deepEqual(yield* hostSandboxesOfWorkspace(host.organizationId), [theirs.name]);
-      assert.deepEqual(
-        yield* hostSandboxesOfWorkspace((yield* openHost(other)).organizationId),
-        [],
-      );
     }),
   );
 });

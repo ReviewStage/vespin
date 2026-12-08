@@ -104,18 +104,6 @@ const setArch = SqlSchema.void({
     ),
 });
 
-const findOfWorkspace = SqlSchema.findAll({
-  Request: Schema.String,
-  Result: NamedSchema,
-  execute: (organizationId) =>
-    Database.use((db) =>
-      db
-        .select({ name: hostSandboxTable.name })
-        .from(hostSandboxTable)
-        .where(and(eq(hostSandboxTable.organizationId, organizationId), notDeleted)),
-    ),
-});
-
 const HostMachineSchema = Schema.Struct({
   arch: Schema.Literals(Object.values(DEVICE_ARCH)),
   runsVms: Schema.Boolean,
@@ -146,23 +134,6 @@ const findNamed = SqlSchema.findOneOption({
   execute: (name) =>
     Database.use((db) =>
       db.select(HOST_SANDBOX_COLUMNS).from(hostSandboxTable).where(eq(hostSandboxTable.name, name)),
-    ),
-});
-
-const findTagged = SqlSchema.findAll({
-  Request: Schema.Struct({ tag: Schema.String, value: Schema.String }),
-  Result: HostSandboxSchema,
-  execute: ({ tag, value }) =>
-    Database.use((db) =>
-      db
-        .select(HOST_SANDBOX_COLUMNS)
-        .from(hostSandboxTable)
-        .where(
-          and(
-            sql`${hostSandboxTable.tags} @> ${JSON.stringify({ [tag]: value })}::jsonb`,
-            notDeleted,
-          ),
-        ),
     ),
 });
 
@@ -198,12 +169,6 @@ export function recordHostSandboxArch(name: string, arch: DeviceArch): HostSandb
   return setArch({ name, arch });
 }
 
-export function hostSandboxesOfWorkspace(
-  organizationId: string,
-): HostSandboxEffect<readonly string[]> {
-  return Effect.map(findOfWorkspace(organizationId), (rows) => rows.map(({ name }) => name));
-}
-
 export function hostMachineOf(
   userId: string,
   deviceId: string,
@@ -213,13 +178,6 @@ export function hostMachineOf(
 
 export function hostSandboxNamed(name: string): HostSandboxEffect<Option.Option<HostSandbox>> {
   return findNamed(name);
-}
-
-export function hostSandboxesTagged(
-  tag: string,
-  value: string,
-): HostSandboxEffect<readonly HostSandbox[]> {
-  return findTagged({ tag, value });
 }
 
 export function hostSandboxesOnDevice(
