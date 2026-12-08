@@ -20,6 +20,8 @@ export interface LaterList<Item extends LaterStanding> {
   readonly counts: LaterCounts;
 }
 
+const OPEN_FILTERS = [LATER_FILTER.OVERDUE, LATER_FILTER.UPCOMING, LATER_FILTER.NO_REMINDER];
+
 const NO_REMINDER_LAST = Number.POSITIVE_INFINITY;
 
 function laterOrder(one: LaterStanding, other: LaterStanding): number {
@@ -30,7 +32,7 @@ function laterOrder(one: LaterStanding, other: LaterStanding): number {
   return other.savedAt - one.savedAt;
 }
 
-function laterFilterOf(item: LaterStanding, now: number): LaterFilter {
+export function laterFilterOf(item: LaterStanding, now: number): LaterFilter {
   if (item.completedAt !== null) return LATER_FILTER.COMPLETED;
 
   if (item.remindAt === null) return LATER_FILTER.NO_REMINDER;
@@ -76,4 +78,14 @@ export function nextDueAt(items: readonly LaterStanding[], now: number): number 
   }
 
   return next;
+}
+
+export function laterShown<Item extends LaterStanding>(
+  items: readonly Item[],
+  filter: LaterFilter | undefined,
+  now: number,
+): readonly Item[] {
+  const filters = filter === undefined ? OPEN_FILTERS : [filter];
+
+  return filters.flatMap((each) => laterList(items, each, now).items);
 }

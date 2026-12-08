@@ -5,6 +5,7 @@ import {
   type StoreFailure,
 } from "@repo/database/core/query";
 import { LATER_SUBJECT, type LaterSubjectKind } from "@repo/database/later-vocabulary";
+import type { LaterSubject as StoredSubject } from "@repo/database/models/later-items";
 import { agentReachableBy } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
@@ -101,23 +102,39 @@ const LaterRowSchema = Schema.Struct({
   completedAt: Schema.NullOr(Schema.Number),
 });
 
+function selectLaterRows(where: SQL | undefined) {
+  return Database.use((db) =>
+    db
+      .select({
+        id: laterItem.id,
+        subject: LATER_SUBJECT_COLUMN,
+        savedAt: millis(laterItem.savedAt),
+        remindAt: millis(laterItem.remindAt),
+        completedAt: millis(laterItem.completedAt),
+      })
+      .from(laterItem)
+      .leftJoin(inboxMessage, LATER_SUBJECT_JOINED)
+      .where(where),
+  );
+}
+
 const findLaterRow = SqlSchema.findOneOption({
   Request: Schema.Struct({ userId: Schema.String, id: Schema.String }),
   Result: LaterRowSchema,
-  execute: ({ userId, id }) =>
-    Database.use((db) =>
-      db
-        .select({
-          id: laterItem.id,
-          subject: LATER_SUBJECT_COLUMN,
-          savedAt: millis(laterItem.savedAt),
-          remindAt: millis(laterItem.remindAt),
-          completedAt: millis(laterItem.completedAt),
-        })
-        .from(laterItem)
-        .leftJoin(inboxMessage, LATER_SUBJECT_JOINED)
-        .where(and(eq(laterItem.id, id), laterReachedBy(userId))),
-    ),
+  execute: ({ userId, id }) => selectLaterRows(and(eq(laterItem.id, id), laterReachedBy(userId))),
+});
+
+const findLaterRowOfMessage = SqlSchema.findOneOption({
+  Request: Schema.Struct({ userId: Schema.String, messageId: Schema.String }),
+  Result: LaterRowSchema,
+  execute: ({ userId, messageId }) =>
+    selectLaterRows(and(eq(laterItem.messageId, messageId), laterReachedBy(userId))),
+});
+
+const findLaterRows = SqlSchema.findAll({
+  Request: Schema.Struct({ userId: Schema.String }),
+  Result: LaterRowSchema,
+  execute: ({ userId }) => selectLaterRows(laterReachedBy(userId)),
 });
 
 export function readLaterRow(
@@ -125,6 +142,28 @@ export function readLaterRow(
   id: string,
 ): LaterStoreEffect<Option.Option<LaterRow>> {
   return findLaterRow({ userId, id });
+}
+
+type LaterRowOfSubject = {
+  readonly [Kind in LaterSubjectKind]: (
+    userId: string,
+    subject: Extract<StoredSubject, { readonly kind: Kind }>,
+  ) => LaterStoreEffect<Option.Option<LaterRow>>;
+};
+
+const LATER_ROW_OF_SUBJECT: LaterRowOfSubject = {
+  [LATER_SUBJECT.MESSAGE]: (userId, { messageId }) => findLaterRowOfMessage({ userId, messageId }),
+};
+
+export function readLaterRowOf(
+  userId: string,
+  subject: StoredSubject,
+): LaterStoreEffect<Option.Option<LaterRow>> {
+  return LATER_ROW_OF_SUBJECT[subject.kind](userId, subject);
+}
+
+export function readLaterRows(userId: string): LaterStoreEffect<readonly LaterRow[]> {
+  return findLaterRows({ userId });
 }
 
 const findReachedMessage = SqlSchema.findOneOption({
