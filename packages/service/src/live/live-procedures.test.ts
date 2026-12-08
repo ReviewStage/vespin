@@ -3128,7 +3128,7 @@ it.layer(getTestDB())("a task's comments' live read in delta mode", (it) => {
           .values({
             taskId,
             contentType: "image/png",
-            bytes: new Uint8Array([1, 2, 3]),
+            blobKey: "attachments/live-procedures-test",
             byteCount: 3,
             createdAt: new Date(),
           })
@@ -4317,7 +4317,7 @@ it.layer(getTestDB())("the messages read", (it) => {
             name: "icon.png",
             position: 0,
             contentType: "image/png",
-            bytes: new Uint8Array([1, 2, 3]),
+            blobKey: "attachments/live-procedures-test",
             byteCount: 3,
             createdAt: new Date(),
           })

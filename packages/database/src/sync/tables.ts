@@ -654,7 +654,7 @@ export const attachmentSync = defineSyncTable(attachment, {
       topics: [{ kind: TOPIC.AGENT, column: inboxItem.agentId }],
     },
   ],
-  ignore: [attachment.bytes, attachment.blobKey, attachment.mp4Bytes, attachment.phoneBlobKey],
+  ignore: [attachment.blobKey, attachment.phoneBlobKey],
   log: LOG.EVERY,
 });
 

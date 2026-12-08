@@ -29,7 +29,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { INBOX_ATTACHMENT_KIND, type InboxAttachmentKind } from "../storage-vocabulary.js";
-import { bound, bytea, literal, timestamptz } from "./_helpers.js";
+import { bound, literal, timestamptz } from "./_helpers.js";
 import { organization, user } from "./auth.js";
 import { descriptionComment } from "./description-comment.js";
 import { inboxItem } from "./inbox.js";
@@ -104,9 +104,7 @@ export const attachment = pgTable(
     width: integer("width"),
     height: integer("height"),
     byteCount: integer("byte_count").notNull(),
-    bytes: bytea("bytes"),
     blobKey: text("blob_key"),
-    mp4Bytes: bytea("mp4_bytes"),
     phoneBlobKey: text("phone_blob_key"),
     phoneByteCount: integer("phone_byte_count"),
     createdAt: timestamptz("created_at").notNull(),
@@ -137,11 +135,11 @@ export const attachment = pgTable(
     ),
     check(
       "attachment_phone_copy",
-      sql`(${table.mp4Bytes} is null and ${table.phoneBlobKey} is null and ${table.phoneByteCount} is null) or (${keepsPhoneCopy(table)} and ${table.phoneByteCount} <= ${bound(PHONE_VIDEO_BOUNDS.MAX_BYTES)})`,
+      sql`(${table.phoneBlobKey} is null and ${table.phoneByteCount} is null) or (${keepsPhoneCopy(table)} and ${table.phoneByteCount} <= ${bound(PHONE_VIDEO_BOUNDS.MAX_BYTES)})`,
     ),
     check(
       "attachment_storage",
-      sql`num_nonnulls(${table.bytes}, ${table.blobKey}) = 1 and (${table.blobKey} is null or ${table.mp4Bytes} is null) and (${table.phoneBlobKey} is null or (${table.blobKey} is not null and ${table.phoneByteCount} is not null)) and (${table.phoneByteCount} is null or ${table.mp4Bytes} is not null or ${table.phoneBlobKey} is not null)`,
+      sql`${table.blobKey} is not null and (${table.phoneBlobKey} is null) = (${table.phoneByteCount} is null)`,
     ),
     check(
       "attachment_conversation_picture",
