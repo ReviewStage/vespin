@@ -165,6 +165,12 @@ import { keepTimeZone } from "./time-zone-keeper.js";
 import { TURN, turnsPool } from "./turns-pool.js";
 import { windowFocus } from "./window-focus.js";
 
+function goneWhereNotFound<A extends object>(answer: A) {
+  return "failure" in answer
+    ? { ...answer, gone: answer.failure === HOSTED_API_ERROR.NOT_FOUND }
+    : answer;
+}
+
 const HOST_START_ORDER: readonly HostConcern[] = [
   HOST_CONCERN.SETTINGS,
   HOST_CONCERN.ACCOUNT,
@@ -486,19 +492,13 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
               poll ? { after } : undefined,
             ),
           ),
-          (answer) =>
-            "failure" in answer
-              ? { ...answer, gone: answer.failure === HOSTED_API_ERROR.NOT_FOUND }
-              : answer,
+          goneWhereNotFound,
         );
       },
       before: (key, before) =>
         Effect.map(
           served(agentClient.messagesBefore(key.agentId, before, key.callId, true)),
-          (answer) =>
-            "failure" in answer
-              ? { ...answer, gone: answer.failure === HOSTED_API_ERROR.NOT_FOUND }
-              : answer,
+          goneWhereNotFound,
         ),
     });
 
@@ -536,10 +536,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
               poll ? { after } : undefined,
             ),
           ),
-          (answer) =>
-            "failure" in answer
-              ? { ...answer, gone: answer.failure === HOSTED_API_ERROR.NOT_FOUND }
-              : answer,
+          goneWhereNotFound,
         );
       },
     });
@@ -582,12 +579,15 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
         if (userId === undefined) return Effect.succeed(LIVE_SIGNED_OUT);
 
-        return served(
-          agentClient.liveRead(
-            MANAGER_CHAT_PIN_ROWS_READ,
-            { id: agentId, userId, sync },
-            poll ? { after } : undefined,
+        return Effect.map(
+          served(
+            agentClient.liveRead(
+              MANAGER_CHAT_PIN_ROWS_READ,
+              { id: agentId, userId, sync },
+              poll ? { after } : undefined,
+            ),
           ),
+          goneWhereNotFound,
         );
       },
     });

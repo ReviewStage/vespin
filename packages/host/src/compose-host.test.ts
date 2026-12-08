@@ -28,6 +28,7 @@ import { LocalStoreBackend } from "./local-copy.js";
 import type { KeepsKind, LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
+import { POOL_INDEX, POOL_KIND } from "./pool-rows.js";
 import type { SecretCipher as SecretCipherType } from "./settings-store.js";
 import { fixedAccountSource } from "./testing/fixed-account-source.js";
 import { machineOver } from "./testing/host-machine.js";
@@ -351,6 +352,29 @@ describe("the account's local database", () => {
       return told.read === read && rows !== undefined ? [rows] : [];
     });
 
+  const heldPins = (told: readonly WireValue[], agentId: string) =>
+    told.flatMap((payload) => {
+      // SAFETY: the host tells the pool rows slice whole, by kind, index, and value, as built.
+      const said = payload as {
+        readonly read?: string;
+        readonly held?: Readonly<
+          Record<
+            string,
+            Readonly<
+              Record<
+                string,
+                Readonly<Record<string, { readonly rows?: unknown; readonly failed?: boolean }>>
+              >
+            >
+          >
+        >;
+      };
+
+      const rows = said.held?.[POOL_KIND.MANAGER_PIN]?.[POOL_INDEX.AGENT]?.[agentId];
+
+      return said.read === LIVE_READ.POOL_ROWS && rows !== undefined ? [rows] : [];
+    });
+
   const toolsTold = (told: readonly WireValue[]) =>
     heldTold(told, LIVE_READ.INTEGRATION_TOOLS, INTEGRATION_PROVIDER.LINEAR);
 
@@ -512,6 +536,56 @@ describe("the account's local database", () => {
       );
 
       assert.deepEqual(drawn, MACHINES);
+    }).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
+  );
+
+  it.effect("draws a Manager the service no longer finds with no pinned threads", () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
+      const fileSystem = yield* FileSystem.FileSystem;
+
+      const manager = {
+        kind: POOL_KIND.MANAGER_PIN,
+        index: POOL_INDEX.AGENT,
+        value: "manager-gone",
+      };
+
+      yield* fileSystem.writeFileString(
+        `${stateRoot}/settings.json`,
+        JSON.stringify({
+          version: 2,
+          experiments: {
+            accountEmail: SIGNED_IN.email,
+            choices: { [SYNC_FAMILY.MESSAGES.switch]: true },
+          },
+        }),
+      );
+
+      const service = recordingHttpClient((request) => {
+        if (request.pathname === HOSTED_SERVICE_PATH.LIVE_WORKSPACES) {
+          return polled(WORKSPACES.queries);
+        }
+
+        if (request.pathname === HOSTED_SERVICE_PATH.LIVE_MANAGER_CHAT_PIN_ROWS) {
+          return Response.json({ error: HOSTED_API_ERROR.NOT_FOUND }, { status: 404 });
+        }
+
+        return new Response(null, { status: 503 });
+      });
+
+      const drawn = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const host = yield* tab(stateRoot, hostStandingLayer, service);
+          const pinsOf = () => heldPins(host.told, manager.value);
+
+          yield* host.acts.POOL_ROWS_FOLLOW.hold(manager);
+          yield* settled(() => pinsOf().length > 0);
+
+          return pinsOf();
+        }),
+      );
+
+      assert.deepEqual(drawn, [{ rows: [] }]);
     }).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
   );
 });

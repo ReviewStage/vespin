@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
+import { HOSTED_API_ERROR } from "@repo/features";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
-import { LIVE_POLL_URL, LIVE_SIGNED_OUT, type SealedLiveQueryWire } from "@repo/features/live-wire";
+import { LIVE_POLL_URL, type SealedLiveQueryWire } from "@repo/features/live-wire";
 import { MANAGER_CHAT_PINS_SHOWN } from "@repo/features/manager-threads-live";
 import { MANAGER_CHAT_PIN_ROWS_READ, type MessageRow } from "@repo/features/messages-live";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
@@ -27,7 +28,7 @@ const FIRST = "manager-a";
 
 const SECOND = "manager-b";
 
-const GONE = { failure: LIVE_SIGNED_OUT.failure, gone: true } as const;
+const GONE = { failure: HOSTED_API_ERROR.NOT_FOUND, gone: true } as const;
 
 const UNANSWERED = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
 
