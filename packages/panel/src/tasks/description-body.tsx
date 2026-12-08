@@ -330,9 +330,11 @@ function changedLine(count: number, named: boolean): string {
 }
 
 function ChangedLine({
+  taskId,
   looks,
   marks,
 }: {
+  taskId: string;
   looks: TaskLooks;
   marks: SectionMarks;
 }): React.JSX.Element | null {
@@ -355,7 +357,7 @@ function ChangedLine({
           )}
         </span>
         <span aria-hidden="true">·</span>
-        <Button onClick={looks.dismiss}>Dismiss</Button>
+        <Button onClick={() => looks.dismiss(taskId)}>Dismiss</Button>
       </ReplayUnmask>
     </p>
   );
@@ -1358,7 +1360,7 @@ export const DescriptionBody = memo(function DescriptionBody({
             onPreloadHistory={onPreloadHistory}
             comments={commentsHere}
           />
-          <ChangedLine looks={looks} marks={marks} />
+          <ChangedLine taskId={task.id} looks={looks} marks={marks} />
           <Fragment key={HEAD_KEY}>{head?.(room)}</Fragment>
           <DocumentRule />
           {intro}
