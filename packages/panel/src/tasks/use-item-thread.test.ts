@@ -28,7 +28,7 @@ import {
   writeAppState,
 } from "../testing/copy-feedback.js";
 import { messageRow } from "../testing/manager-threads.js";
-import { AskResolvedMessage, HeldItemMessage } from "./feed-message.js";
+import { AskResolvedMessage, HeldItemMessage, PooledAskAnswer } from "./feed-message.js";
 import { useItemThread } from "./use-item-thread.js";
 
 declare global {
@@ -161,6 +161,36 @@ const AGENT = {
   onOpen: () => undefined,
 };
 
+const MANAGER = "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e";
+
+const OLD_ANSWER_ID = "8d9e0f1a-2b3c-4d4e-8f5a-6b7c8d9e0f1a";
+
+const MANAGER_ITEM: InboxItem = {
+  ...ITEM,
+  agentId: MANAGER,
+  thread: [
+    {
+      id: OLD_ANSWER_ID,
+      author: INBOX_MESSAGE_AUTHOR.MEMBER,
+      text: "Ship it.",
+      createdAt: 1_010,
+    },
+  ],
+};
+
+const OLD_ANSWER = {
+  ...messageRow(OLD_ANSWER_ID, 6),
+  ...ITEM_ROW,
+  author: INBOX_MESSAGE_AUTHOR.MEMBER,
+  userId: "user-dana",
+  name: "Dana",
+  text: "Ship it.",
+  reactionKinds: [MANAGER_CHAT_REACTION.THUMBS_UP],
+  reactionCounts: [4],
+  reactionsReacted: [false],
+  reactionEmoji: ["👍"],
+};
+
 const NO_PICTURES = { read: () => Promise.reject(new Error("no pictures here")) };
 
 let root: Root | undefined;
@@ -223,6 +253,20 @@ function ClosedDrawn(): React.JSX.Element | null {
         images: NO_PICTURES,
         marking: { marksOf, agent: { agentId: CODER, face: undefined, onOpen: () => undefined } },
       });
+}
+
+function OldAnswerDrawn(): React.JSX.Element {
+  const [answer] = MANAGER_ITEM.thread ?? [];
+
+  assert.ok(answer !== undefined);
+
+  return createElement(PooledAskAnswer, {
+    item: MANAGER_ITEM,
+    message: answer,
+    images: NO_PICTURES,
+    onView: undefined,
+    agent: { agentId: MANAGER, face: undefined, onOpen: () => undefined },
+  });
 }
 
 function AnsweredDrawn(): React.JSX.Element {
@@ -367,4 +411,37 @@ test("an answer on its way settles its ask in a pooled thread and draws once, be
     ],
     pending: [],
   });
+});
+
+test("a Manager's answer with no chat twin reacts by its own id under device messages", async () => {
+  const pressed: unknown[] = [];
+
+  fakeActPort({
+    [ACT_KIND.POOL_ROWS_FOLLOW]: () => heldUntilClosed(() => undefined),
+    [ACT_KIND.AGENTS_CHAT_REACT]: (payload) => {
+      pressed.push(payload);
+
+      return Promise.resolve({ changed: true });
+    },
+  });
+
+  const container = await drawn(true, [OLD_ANSWER], OldAnswerDrawn);
+
+  const press = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="4 reacted with thumbs up"]',
+  );
+
+  assert.ok(press !== null, container.textContent ?? "");
+  await act(async () => press.click());
+  await settleQueries();
+
+  assert.deepEqual(pressed, [
+    {
+      agentId: MANAGER,
+      messageId: OLD_ANSWER_ID,
+      kind: MANAGER_CHAT_REACTION.THUMBS_UP,
+      reacted: true,
+      emoji: "👍",
+    },
+  ]);
 });

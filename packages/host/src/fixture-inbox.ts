@@ -980,13 +980,12 @@ const DEVICE_INBOXES: ReadonlyMap<string, readonly InboxItem[]> = new Map([
   [TASK.ROUNDING, [...ROUNDING_ITEMS, NEWER_ASK_ITEM, CLOSED_WITH_NOTE]],
 ]);
 
-const DEVICE_ITEMS = [...DEVICE_INBOXES.values()].flat();
-
 const DEVICE_MARKS: DeviceMarksStaged = {
   reactions: [
     { messageId: fixtureId(106), kind: MANAGER_CHAT_REACTION.THUMBS_UP, by: GRACE },
     { messageId: fixtureId(112), kind: MANAGER_CHAT_REACTION.THUMBS_UP, by: GRACE },
     { messageId: fixtureId(351), kind: MANAGER_CHAT_REACTION.THUMBS_UP, by: GRACE },
+    { messageId: fixtureId(621), kind: MANAGER_CHAT_REACTION.THUMBS_UP, by: GRACE },
   ],
   pins: [
     {
@@ -998,6 +997,8 @@ const DEVICE_MARKS: DeviceMarksStaged = {
     },
   ],
 };
+
+const DEVICE_UNTWINNED: ReadonlySet<string> = new Set(["f2b8d415"]);
 
 const MANAGER_THREAD_ROOT = "7b2d40e8";
 
@@ -1207,6 +1208,8 @@ const ASKS_MANAGER_ITEMS: readonly InboxItem[] = [
     ),
   ]),
 ];
+
+const DEVICE_ITEMS = [...DEVICE_INBOXES.values(), AGENT_INBOXES[AGENT.MANAGER]].flat();
 
 const ASKS_AGENT_INBOXES = {
   ...AGENT_INBOXES,
@@ -3980,7 +3983,7 @@ export function inboxAppState(
   const laid = stagedInboxAppState(state, workspaceIds);
 
   return state.run.profile === RUN_PROFILE.INBOX_DEVICE_MESSAGES
-    ? deviceMessagesAppState(laid, DEVICE_ITEMS, DEVICE_MARKS)
+    ? deviceMessagesAppState(laid, DEVICE_ITEMS, DEVICE_MARKS, DEVICE_UNTWINNED)
     : laid;
 }
 

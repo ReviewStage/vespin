@@ -166,10 +166,10 @@ import {
 } from "./chief-setup.js";
 import { ComputerDock, useAppsDocked } from "./computer-dock.js";
 import {
-  AskAnswerMessage,
   AskQuietMessage,
-  AskResolvedMessage,
   ChatRowAnswered,
+  PooledAskAnswer,
+  PooledAskResolved,
 } from "./feed-message.js";
 import { sameFields, useKept } from "./kept-draws.js";
 import { LogGap } from "./log-gap.js";
@@ -2019,18 +2019,24 @@ function ManagerThreadTabBody({
 
     if (row.kind === CHAT_ROW.ANSWER) {
       return asks === undefined ? null : (
-        <AskAnswerMessage
+        <PooledAskAnswer
           item={row.item}
           message={row.message}
           images={asks.inbox.images}
           onView={undefined}
+          agent={doors.manager}
         />
       );
     }
 
     if (row.kind === CHAT_ROW.RESOLVED) {
       return asks === undefined ? null : (
-        <AskResolvedMessage item={row.item} resolve={row.resolve} images={asks.inbox.images} />
+        <PooledAskResolved
+          item={row.item}
+          resolve={row.resolve}
+          images={asks.inbox.images}
+          agent={doors.manager}
+        />
       );
     }
 

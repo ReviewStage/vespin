@@ -207,7 +207,6 @@ import {
   useMessageActions,
 } from "./chat-message-actions.js";
 import {
-  AskAnswerMessage,
   AskResolvedMessage,
   ChatThreadMessage,
   FEED_WRITER,
@@ -217,6 +216,8 @@ import {
   HeldItemMessage,
   type ItemMarking,
   type ItemWriter,
+  PooledAskAnswer,
+  PooledAskResolved,
 } from "./feed-message.js";
 import {
   type FeedViewReads,
@@ -1794,6 +1795,12 @@ function ManagerThreadCard({
     tasks.agentView.onOpen(thread.agentId);
   };
 
+  const reacting = {
+    agentId: thread.agentId,
+    face: thread.managerFace ?? undefined,
+    onOpen: openManager,
+  };
+
   const markUnreadFrom = (message: ManagerThreadMessage) =>
     acts.markAgent({
       agentId: thread.agentId,
@@ -1891,24 +1898,26 @@ function ManagerThreadCard({
 
             if (each.kind === CHAT_THREAD_LINE.RESOLVED) {
               return asks === undefined ? null : (
-                <AskResolvedMessage
+                <PooledAskResolved
                   key={each.resolve.id}
                   item={each.item}
                   resolve={each.resolve}
                   images={asks.inbox.images}
+                  agent={reacting}
                 />
               );
             }
 
             if (each.kind === CHAT_THREAD_LINE.INBOX) {
               return asks === undefined ? null : (
-                <AskAnswerMessage
+                <PooledAskAnswer
                   key={each.message.id}
                   item={each.item}
                   message={each.message}
                   images={asks.inbox.images}
                   onView={viewThread}
                   onRemoveDue={onRemoveDue}
+                  agent={reacting}
                 />
               );
             }

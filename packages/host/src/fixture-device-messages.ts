@@ -1,8 +1,15 @@
-import { INBOX_ASK_STATUS, type InboxItem, type InboxMessage } from "@repo/features/inbox-wire";
+import {
+  INBOX_ASK_STATUS,
+  INBOX_MESSAGE_AUTHOR,
+  type InboxItem,
+  type InboxMessage,
+} from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
-import type {
-  ManagerChatPinPress,
-  ManagerChatReactionPress,
+import {
+  MANAGER_CHAT_AUTHOR,
+  type ManagerChatLiveMessage,
+  type ManagerChatPinPress,
+  type ManagerChatReactionPress,
 } from "@repo/features/manager-chat-live";
 import { MANAGER_CHAT_REACTION_FACES } from "@repo/features/manager-chat-view";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
@@ -124,6 +131,76 @@ function deviceRow(
   };
 }
 
+function chatThreadOf(message: ManagerChatLiveMessage): PooledMessage["thread"] {
+  const { thread } = message;
+
+  return thread === undefined
+    ? null
+    : {
+        ...thread,
+        repliers: thread.repliers.map((replier) => ({
+          userId: replier.kind === MANAGER_CHAT_AUTHOR.PERSON ? replier.userId : null,
+          ...replier,
+        })),
+      };
+}
+
+function chatRow(
+  agentId: string,
+  message: ManagerChatLiveMessage,
+  items: readonly InboxItem[],
+  staged: DeviceMarksStaged,
+): PooledMessage {
+  const twin = message.inboxMessageId ?? undefined;
+  const item = items.find((each) => (each.thread ?? []).some((said) => said.id === twin));
+  const id = twin ?? message.id;
+
+  return {
+    id,
+    itemId: item?.id ?? null,
+    agentId,
+    chatId: message.id,
+    seq: message.seq,
+    clientKey: message.clientKey,
+    author:
+      message.authorKind === MANAGER_CHAT_AUTHOR.PERSON
+        ? INBOX_MESSAGE_AUTHOR.MEMBER
+        : INBOX_MESSAGE_AUTHOR.AGENT,
+    userId: message.authorUserId,
+    name: message.authorName,
+    text: message.text,
+    ask: null,
+    answers: message.answers ?? null,
+    addresseeId: null,
+    addresseeName: null,
+    attachments: message.attachments,
+    threadRoot: message.threadRoot,
+    broadcast: message.broadcast,
+    turnId: message.turnId,
+    lineId: message.lineId,
+    growing: false,
+    createdAt: message.createdAt,
+    editedAt: message.editedAt,
+    ...reactionFields(staged, id),
+    ...pinFields(staged, id),
+    thread: chatThreadOf(message),
+    slackMirrored: false,
+    files: [],
+    topLevel: message.threadRoot === null,
+  };
+}
+
+function chatThreadsOf(rows: readonly PooledMessage[]) {
+  const roots = rows.filter((row) => rows.some((reply) => reply.threadRoot === row.chatId));
+
+  return Object.fromEntries(
+    roots.map((root) => [
+      root.chatId,
+      { rows: [root, ...rows.filter((row) => row.threadRoot === root.chatId)] },
+    ]),
+  );
+}
+
 function stagedMessage(items: readonly InboxItem[], agentId: string, messageId: string): boolean {
   return items.some(
     (item) =>
@@ -157,6 +234,7 @@ export function deviceMessagesAppState(
   state: AppStateSnapshot,
   items: readonly InboxItem[],
   staged: DeviceMarksStaged,
+  untwinned: ReadonlySet<string>,
 ): AppStateSnapshot {
   const pooled = state[LIVE_READ.POOL_ROWS];
   const messages = pooled[POOL_KIND.MESSAGE] ?? {};
@@ -170,12 +248,34 @@ export function deviceMessagesAppState(
     ]),
   );
 
+  const chats = Object.entries(state[LIVE_READ.MANAGER_CHAT]).flatMap(([agentId, read]) =>
+    read.rows === undefined
+      ? []
+      : [
+          {
+            agentId,
+            rows: read.rows.messages
+              .filter((message) => !untwinned.has(message.id))
+              .map((message) => chatRow(agentId, message, items, staged)),
+          },
+        ],
+  );
+
   return {
     ...state,
     syncApplied: [...(state.syncApplied ?? []), SYNC_FAMILY.MESSAGES.switch],
     [LIVE_READ.POOL_ROWS]: {
       ...pooled,
-      [POOL_KIND.MESSAGE]: { ...messages, [POOL_INDEX.ITEM]: threads },
+      [POOL_KIND.MESSAGE]: {
+        ...messages,
+        [POOL_INDEX.ITEM]: threads,
+        [POOL_INDEX.CHAT]: Object.fromEntries(
+          chats.map(({ agentId, rows }) => [agentId, { rows: rows.filter((row) => row.topLevel) }]),
+        ),
+      },
     },
+    [LIVE_READ.POOL_THREAD]: Object.fromEntries(
+      chats.map(({ agentId, rows }) => [agentId, chatThreadsOf(rows)]),
+    ),
   };
 }
