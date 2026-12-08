@@ -19,6 +19,7 @@ import {
 } from "@repo/features/workspace-managers-model";
 import { selectAgentPinned } from "@repo/host/app-state-reads";
 import {
+  AskWords,
   BUTTON_SIZE,
   InlineEdit,
   type InlineEditHandle,
@@ -56,6 +57,7 @@ import { useChatMarkedUnread } from "../tasks/manager-chat-looks.js";
 import { PullRequestCard, peopleOf } from "../tasks/pull-request-card.js";
 import { PullRequestChip } from "../tasks/pull-request-chip.js";
 import { RunsOnPlace } from "../tasks/runs-on.js";
+import { useAgentAsk } from "../tasks/shown-ask.js";
 import { AgentGlyph, agentEndMark } from "../tasks/tab-look.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
 import { useAgentPinWrite } from "../tasks/use-pin-writes.js";
@@ -69,7 +71,7 @@ import { useRowPlace, withRowMoves } from "./row-moves.js";
 import { moveToSectionEntry, type SectionDialogs, useSectionDialogs } from "./sidebar-sections.js";
 import { useFocusedRowKeys } from "./task-actions.js";
 import { SIDEBAR_ROW_TIME } from "./task-card.js";
-import { WaitingCount } from "./task-row-parts.js";
+import { WaitingAsk, WaitingCount } from "./task-row-parts.js";
 import { type ChosenRows, chosenRowMenu } from "./tasks-selection.js";
 
 export const AGENT_ROW_LOOK = {
@@ -241,6 +243,7 @@ export function AgentListRow({
       <AgentGlyph agent={agent} />
     );
 
+  const ask = useAgentAsk(agent.id);
   const waiting = <WaitingCount count={waits + asked} />;
 
   const working =
@@ -339,7 +342,15 @@ export function AgentListRow({
               </OneLine>
             )
           }
-          description={note === undefined ? undefined : <span>{note}</span>}
+          description={
+            note === undefined ? (
+              ask === undefined ? undefined : (
+                <AskWords words={ask.words} />
+              )
+            ) : (
+              <span>{note}</span>
+            )
+          }
           metaPresses
           meta={
             editing ? null : (
@@ -379,7 +390,7 @@ export function AgentListRow({
         cells={AGENT_ROW_CELLS}
         content={{
           [TASK_ROW_CELL.STATUS]: <TaskRowGlyph>{glyph}</TaskRowGlyph>,
-          [TASK_ROW_CELL.WAITING]: waiting,
+          [TASK_ROW_CELL.WAITING]: <WaitingAsk ask={ask}>{waiting}</WaitingAsk>,
           [TASK_ROW_CELL.SUB_TASKS]: working,
           [TASK_ROW_CELL.PULL_REQUESTS]: pullRequestChip,
           [TASK_ROW_CELL.AGENTS]: (

@@ -6,6 +6,8 @@ import {
   type TaskStatus,
 } from "@repo/features/task-wire";
 import {
+  ASK_WORDS_FIT,
+  AskWords,
   AVATAR_SIZE,
   Avatar,
   BlockedMark,
@@ -400,9 +402,9 @@ function TasksPageRows(): React.JSX.Element {
   return (
     <TaskRows label="Tasks" cells={TASKS_PAGE_CELLS}>
       {[
-        { task: PARENT, waiting: 2 },
-        { task: RELATED, waiting: 0 },
-      ].map(({ task, waiting }) => (
+        { task: PARENT, waiting: 2, ask: "Ship the migration behind a flag, or all at once?" },
+        { task: RELATED, waiting: 0, ask: undefined },
+      ].map(({ task, waiting, ask }) => (
         <TaskRow
           key={task.id}
           taskId={task.id}
@@ -420,11 +422,14 @@ function TasksPageRows(): React.JSX.Element {
               <MarkChip mark={<TaskStatusMark status={task.status} />} words={task.status} />
             ),
             [TASK_ROW_CELL.WAITING]: (
-              <RowCount
-                value={waiting}
-                noun={waiting === 1 ? "needs you" : "need you"}
-                tone={STATUS_TONE.ATTENTION}
-              />
+              <>
+                {ask === undefined ? null : <AskWords words={ask} fit={ASK_WORDS_FIT.CELL} />}
+                <RowCount
+                  value={waiting}
+                  noun={waiting === 1 ? "needs you" : "need you"}
+                  tone={STATUS_TONE.ATTENTION}
+                />
+              </>
             ),
             [TASK_ROW_CELL.ASSIGNEE]:
               task.assignee === undefined ? (
@@ -513,7 +518,7 @@ function TaskRowsExample(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection
         id="task-rows-waiting"
-        title="Tasks as the Tasks page lists them, counting what needs you"
+        title="Tasks as the Tasks page lists them, counting what needs you beside the newest ask's words"
       >
         <TasksPageRows />
       </CatalogSection>

@@ -26,6 +26,8 @@ export * from "./components/ask-deadline/ask-deadline.js";
 
 export * from "./components/ask-note/ask-note.js";
 
+export * from "./components/ask-words/ask-words.js";
+
 export * from "./components/attachment-chip/attachment-chip.js";
 
 export * from "./components/attachment-ref/attachment-ref.js";

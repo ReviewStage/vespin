@@ -128,7 +128,7 @@ import { sectionGlyph } from "./section-icon-picker.js";
 import { groupCount, sidebarFold } from "./sidebar-fold.js";
 import { type OpenedTask, openedTaskOf, type TaskRowTab, useTaskRowTab } from "./task-actions.js";
 import { TaskListRow } from "./task-list-row.js";
-import { CreatorFace, useStandingDoor, WaitingCount } from "./task-row-parts.js";
+import { CreatorFace, TaskWaiting, useStandingDoor } from "./task-row-parts.js";
 import { type ListFolds, useListFoldsChoice } from "./tasks-page-choices.js";
 import { type NamedManager, useGroupedManagers } from "./tasks-page-managers.js";
 import {
@@ -623,7 +623,7 @@ const TasksPageRow = memo(function TasksPageRow({
       onOpen={onOpen}
       onStanding={(standing) => onStanding(task, standing)}
       content={{
-        [TASK_PROPERTY.WAITING]: <WaitingCount count={waiting} />,
+        [TASK_PROPERTY.WAITING]: <TaskWaiting taskId={task.id} count={waiting} />,
         [TASK_PROPERTY.CREATOR]: (
           <>
             {maker === undefined ? null : (

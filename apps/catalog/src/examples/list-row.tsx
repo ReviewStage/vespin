@@ -1,6 +1,7 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
+  AskWords,
   CHIP_LOOK,
   CHIP_SIZE,
   Chip,
@@ -430,6 +431,29 @@ function ListRows(): React.JSX.Element {
                 thing: "Inbox item",
                 groups: [[{ label: "Mark as unread", onSelect: ignore }]],
               }}
+            />
+          </List>
+        </div>
+      </CatalogSection>
+      <CatalogSection
+        id="list-row-ask"
+        title="A sidebar row an agent waits on you from, its ask's words on the second line"
+      >
+        <div className="catalog-column">
+          <List label="Agents">
+            <ListRow
+              title="Fix the board card overflow"
+              description={<AskWords words="Ship the migration behind a flag, or all at once?" />}
+              meta={<RowCount value={1} noun="needs you" tone={STATUS_TONE.ATTENTION} />}
+              density={LIST_DENSITY.DENSE}
+              ink={LIST_ROW_INK.SIDEBAR}
+              onPress={() => undefined}
+            />
+            <ListRow
+              title="Remove the leftover Call tab code"
+              density={LIST_DENSITY.DENSE}
+              ink={LIST_ROW_INK.SIDEBAR}
+              onPress={() => undefined}
             />
           </List>
         </div>

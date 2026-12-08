@@ -111,6 +111,7 @@ import { useWindowAccount } from "../tasks/window-account.js";
 import type { MenuEntry } from "./action-menu.js";
 import { useAgentDraftDoors, useAgentTerminalDoors } from "./agent-actions.js";
 import { AgentThreads } from "./agent-threads.js";
+import { useAskBanner } from "./ask-banner.js";
 import {
   AutomationRunSteps,
   automationTrail,
@@ -515,6 +516,17 @@ function DescriptionDocument({
   const parent = useParentTask(listedOpen, tasks.typedNames);
 
   const stranded = useStrandedTaskBanner(tasks, listedOpen);
+  const askBanner = useAskBanner(tasks, listedOpen);
+
+  const banners =
+    askBanner === null ? (
+      stranded.banner
+    ) : (
+      <>
+        {askBanner}
+        {stranded.banner}
+      </>
+    );
 
   const openMention = tasks.onShowMention;
   const revealed = tasks.sectionReveal;
@@ -1436,7 +1448,7 @@ function DescriptionDocument({
                     }
                     column={
                       <>
-                        {sidePanel.fullScreen ? null : stranded.banner}
+                        {sidePanel.fullScreen ? null : banners}
                         {phone && runPlace !== undefined && runAgent !== undefined ? (
                           <TaskRunStrip agents={agents} agentId={runAgent.id} place={runPlace} />
                         ) : null}
@@ -1497,7 +1509,7 @@ function DescriptionDocument({
                           shown={tasks.shown}
                           focused={sideFocused}
                           onOpenTarget={openTarget}
-                          banner={stranded.banner}
+                          banner={banners}
                           taskOfTab={tasks}
                           activity={phone ? { onShown: setShownTab } : undefined}
                         />

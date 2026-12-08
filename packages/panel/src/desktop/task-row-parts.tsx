@@ -13,6 +13,8 @@ import {
 } from "@repo/features/task-wire";
 import { priorityOf, statusOf } from "@repo/features/tasks-page-model";
 import {
+  ASK_WORDS_FIT,
+  AskWords,
   CHIP_LOOK,
   CHIP_SIZE,
   Chip,
@@ -34,6 +36,7 @@ import { ACTOR_SIZE, ActorMark, actorCard } from "../actor-ref.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";
 import { useActorDoor } from "../person-door.js";
 import { useTaskListCollections } from "../task-list-collections.js";
+import { type ShownAsk, useTaskAsk } from "../tasks/shown-ask.js";
 import {
   managerRefOf,
   NO_ASSIGNEE,
@@ -295,6 +298,37 @@ export function WaitingCount({ count }: { count: number }): React.JSX.Element | 
       noun={count === 1 ? NEEDS_YOU.COUNT.one : NEEDS_YOU.COUNT.many}
       tone={STATUS_TONE.ATTENTION}
     />
+  );
+}
+
+export function WaitingAsk({
+  ask,
+  children,
+}: {
+  ask: ShownAsk | undefined;
+  children: ReactNode;
+}): React.JSX.Element {
+  return (
+    <>
+      {ask === undefined ? null : <AskWords words={ask.words} fit={ASK_WORDS_FIT.CELL} />}
+      {children}
+    </>
+  );
+}
+
+export function TaskWaiting({
+  taskId,
+  count,
+}: {
+  taskId: string;
+  count: number;
+}): React.JSX.Element {
+  const ask = useTaskAsk(count === 0 ? undefined : taskId);
+
+  return (
+    <WaitingAsk ask={ask}>
+      <WaitingCount count={count} />
+    </WaitingAsk>
   );
 }
 

@@ -1,4 +1,6 @@
 import type { ListedAgent } from "@repo/features/agent-wire";
+import { NEEDS_YOU } from "@repo/features/inbox-list-model";
+import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import type { CatalogModel } from "@repo/features/models-wire";
 import { subTaskCount, subTasksOf, TASK_ORDER, taskTime } from "@repo/features/task-list-model";
 import {
@@ -40,6 +42,7 @@ import {
   Tooltip,
 } from "@repo/ui";
 import { ACTOR_KIND, type Actor, actorName, SOMEONE_REASON } from "@repo/ui/actor-model";
+import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { eq, useLiveQuery } from "@tanstack/react-db";
 import { Fragment, useEffect } from "react";
 import { tellAct } from "../act.js";
@@ -56,10 +59,11 @@ import { agentName, pullRequestNumberLabel } from "../tasks/agent-model.js";
 import { SendingAgent } from "../tasks/agent-ref.js";
 import { WorkspaceDirectory } from "../tasks/chip-cards.js";
 import { PullRequestMark } from "../tasks/pull-request-mark.js";
+import { useTaskAsk } from "../tasks/shown-ask.js";
 import { AgentGlyph, agentEndMark } from "../tasks/tab-look.js";
 import { TaskRelationIcon } from "../tasks/task-relation-menu.js";
 import { TaskKey } from "../tasks/task-standing.js";
-import { useOpenLink } from "../tasks/use-open-link.js";
+import { useOpenLink, useOpenPlace } from "../tasks/use-open-link.js";
 import { type TaskMadeBy, useTaskMaker } from "../tasks/use-task-origin.js";
 import { useTaskPullRequests, useTaskWork } from "../tasks/use-task-work.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
@@ -162,6 +166,36 @@ function MadeForDetail({
           </>
         }
       />
+    </>
+  );
+}
+
+function TaskAskLine({ taskId }: { taskId: string }): React.JSX.Element | null {
+  const ask = useTaskAsk(taskId);
+  const openPlace = useOpenPlace();
+
+  if (ask === undefined) return null;
+
+  const answer =
+    openPlace === undefined
+      ? undefined
+      : () => openPlace({ kind: LINK_DESTINATION.INBOX_ITEM, taskId, itemId: ask.itemId });
+
+  return (
+    <>
+      <HoverCardRule />
+      <div data-task-card-ask="">
+        <HoverCardRow
+          glyph={<AttentionMark />}
+          label={
+            <>
+              <ReplayUnmask>{`${NEEDS_YOU.LABEL}: `}</ReplayUnmask>
+              <ReplayMask>{`“${ask.words}”`}</ReplayMask>
+            </>
+          }
+          onPress={answer}
+        />
+      </div>
     </>
   );
 }
@@ -423,6 +457,7 @@ export function TaskCard({
         sub={<TaskSub task={task} workspaceName={workspaceName} now={now} />}
         corner={<TaskMarks task={task} />}
       />
+      <TaskAskLine taskId={task.id} />
       {focus === undefined ? null : (
         <>
           <HoverCardRule />
