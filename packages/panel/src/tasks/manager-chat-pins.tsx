@@ -27,9 +27,14 @@ function useOwnName(): string | undefined {
   return members?.find((member) => member.userId === readerId)?.name;
 }
 
+function useOwnId(): string | undefined {
+  return useMemberDirectory().readerId;
+}
+
 export function useChatPin(agentId: string): ChatPin {
   const client = useQueryClient();
   const ownName = useOwnName();
+  const ownId = useOwnId();
   const { mutateAsync: pin } = useMutation(pressMutation(ACT_KIND.AGENTS_CHAT_PIN));
 
   return useCallback(
@@ -41,6 +46,7 @@ export function useChatPin(agentId: string): ChatPin {
         pinned,
         pinnedAt: Date.now(),
         pinnedByName: ownName ?? null,
+        pinnedById: ownId ?? null,
       };
 
       drawAhead(
@@ -50,9 +56,15 @@ export function useChatPin(agentId: string): ChatPin {
         settled,
       );
 
-      const asked = { agentId, messageId, pinned };
+      const asked = {
+        agentId,
+        messageId,
+        pinned,
+        ...(ownName === undefined ? undefined : { pinnedByName: ownName }),
+        ...(ownId === undefined ? undefined : { pinnedById: ownId }),
+      };
 
-      pin(ownName === undefined ? asked : { ...asked, pinnedByName: ownName }).then(
+      pin(asked).then(
         (answer) => {
           if ("failure" in answer) {
             showToast({
@@ -72,7 +84,7 @@ export function useChatPin(agentId: string): ChatPin {
         () => resolve(),
       );
     },
-    [agentId, client, ownName, pin],
+    [agentId, client, ownId, ownName, pin],
   );
 }
 
@@ -96,18 +108,20 @@ export function chatPinItem(
       };
 }
 
-function PinnedByChip({ name }: { name: string }): ReactNode {
-  const { members } = useMemberDirectory();
-  const member = members?.find((each) => each.name === name);
-  const actor = usePerson(member === undefined ? undefined : { userId: member.userId, name });
-
-  return member === undefined ? name : <ActorRef actor={actor} chip />;
+function PinnedByChip({ userId, name }: { userId: string; name: string }): ReactNode {
+  return <ActorRef actor={usePerson({ userId, name })} chip />;
 }
 
-export function chatPinnedBy(message: Pick<ManagerChatLiveMessage, "pinnedByName">): ReactNode {
-  const name = message.pinnedByName;
+export function chatPinnedBy(
+  message: Pick<ManagerChatLiveMessage, "pinnedByName" | "pinnedById">,
+): ReactNode {
+  const { pinnedByName: name, pinnedById: userId } = message;
 
-  return name === null || name === undefined || name === "" ? undefined : (
-    <PinnedByChip name={name} />
+  if (name === null || name === undefined || name === "") return undefined;
+
+  return userId === null || userId === undefined ? (
+    name
+  ) : (
+    <PinnedByChip userId={userId} name={name} />
   );
 }

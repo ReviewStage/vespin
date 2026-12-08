@@ -1000,6 +1000,7 @@ export function heldManagerChats(
             pinned: params.pinned,
             pinnedAt: yield* Clock.currentTimeMillis,
             pinnedByName: params.pinnedByName ?? null,
+            pinnedById: params.pinnedById ?? null,
           };
 
           const chat = slice.rowsOf(params.agentId);

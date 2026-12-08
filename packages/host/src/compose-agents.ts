@@ -1888,7 +1888,7 @@ function composed(
     ),
     pinned: threadWrite<ManagerChatPinParams, ManagerChatPinAnswerView>(
       ({ messageId }) => messageId,
-      ({ agentId, messageId, pinned, pinnedByName }) =>
+      ({ agentId, messageId, pinned, pinnedByName, pinnedById }) =>
         (page) =>
           threadsWithMessages(page, agentId, (messages) =>
             withPinPress(messages, {
@@ -1896,6 +1896,7 @@ function composed(
               pinned,
               pinnedAt: kernel.now(),
               pinnedByName: pinnedByName ?? null,
+              pinnedById: pinnedById ?? null,
             }),
           ),
       declaredWrite(dependencies.pool, chatPinned),

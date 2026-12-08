@@ -93,6 +93,7 @@ function drawnSend(
       reactorUserIds: [],
       pinnedAt: null,
       pinnedByName: null,
+      pinnedById: null,
       thread: null,
       slackMirrored: false,
     },
