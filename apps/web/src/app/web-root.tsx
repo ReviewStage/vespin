@@ -79,32 +79,31 @@ export async function mountWebApp(
     (error: Error) => ({ error }),
   );
 
-  const panel = await panelAfterHost(tabHistory, sentry);
-
-  const uninstall = () => {
-    panel.uninstall();
-    tabHistory.destroy();
-  };
-
+  let panel: WebPanel | undefined;
   let drawn: () => void;
 
   try {
+    panel = await panelAfterHost(tabHistory, sentry);
+
     const standing = await hostStanding;
 
     if ("error" in standing) throw standing.error;
     drawn = panel.drawn(rootElement, await panel.followed(standing.web));
   } catch (error) {
     console.error(
-      "The tab's host could not stand or its state be read; its panel is not drawn.",
+      "The tab's panel could not load, or its host could not stand or its state be read; its panel is not drawn.",
       error,
     );
     sentry.reportBlankTab(error instanceof Error ? error : new Error(String(error)));
-    uninstall();
+    panel?.uninstall();
+    tabHistory.destroy();
     await runtime.dispose();
-    panel.failed(rootElement);
+    panel?.failed(rootElement);
 
     return undefined;
   }
+
+  const shown = panel;
 
   runtime.runFork(
     Effect.provide(
@@ -128,7 +127,8 @@ export async function mountWebApp(
   return {
     close: async () => {
       drawn();
-      uninstall();
+      shown.uninstall();
+      tabHistory.destroy();
       await runtime.dispose();
     },
   };
