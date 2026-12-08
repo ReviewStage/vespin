@@ -81,6 +81,7 @@
     "./agents/native-events/runner-token-app": "./src/agents/native-events/runner-token-app.js",
     "./agents/native-events/runner-pictures-app": "./src/agents/native-events/runner-pictures-app.js",
     "./agents/sandbox-pty": "./src/agents/sandbox-pty.js",
+    "./agents/sandbox-lifetime": "./src/agents/sandbox-lifetime.js",
     "./agents/agents-app": "./src/agents/agents-app.js",
     "./agents/command-description": "./src/agents/command-description.js",
     "./agents/machine/agent-machines": "./src/agents/machine/agent-machines.js",

@@ -83,6 +83,43 @@ it.effect("deleting a sandbox the provider no longer has succeeds", () =>
   }),
 );
 
+const LIFETIME = Duration.hours(25);
+
+it.effect.each([
+  {
+    said: "a provider with no extendable lifetime is sent none where none is set",
+    config: {},
+    lifetimeMs: undefined,
+  },
+  {
+    said: "every create, blank or restored, is sent the lifetime its provider cannot extend",
+    config: { lifetime: LIFETIME },
+    lifetimeMs: Duration.toMillis(LIFETIME),
+  },
+])("$said", ({ config, lifetimeMs }) =>
+  Effect.gen(function* () {
+    const memory = memorySandbox({ fixedLifetime: true }, config);
+
+    yield* memory.service.create({ ...CREATE_ASK, label: "blank" });
+    yield* memory.service.create({
+      ...CREATE_ASK,
+      label: "restored",
+      from: { snapshotId: "snap_fixture" },
+    });
+
+    assert.deepEqual(
+      memory.state.made.map(({ name, createdAt, expiresAt }) => ({
+        name,
+        lifetimeMs: expiresAt === undefined ? undefined : expiresAt - createdAt,
+      })),
+      [
+        { name: "blank", lifetimeMs },
+        { name: "restored", lifetimeMs },
+      ],
+    );
+  }),
+);
+
 it.effect(
   "a command's env reaches it through a file it deletes, never its argv or job files, and a detached one reads back its end",
   () =>
