@@ -1428,6 +1428,7 @@ function startsOn(
         Queue.take(answers),
       ),
     confirm: () => Effect.void,
+    held: () => Effect.void,
     tell: () => undefined,
     now: () => 100,
     on,

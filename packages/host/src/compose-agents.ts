@@ -2250,6 +2250,7 @@ function composed(
     pool: dependencies.pool,
     send: (request) => asked(client.startInboxThread(request)),
     confirm: accountWide.confirm,
+    held: accountWide.held,
     tell: (told) => kernel.emit(GATEWAY_EVENT.INBOX_STARTS_CHANGED, carried(told)),
     now: () => kernel.now(),
     on: () => dependencies.messagesOn?.() === true,
