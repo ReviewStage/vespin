@@ -94,6 +94,13 @@ const TOUCH = { LEAST: Duration.seconds(30) } as const;
 
 const UPLOAD_FOLDER = "/tmp/.sandbox-uploads";
 
+const UPLOAD = {
+  BATCH_BYTES: 4 * 1024 * 1024,
+  LINE_CHARS: 76,
+  END: "SANDBOX_UPLOAD_END",
+  BOUND: Duration.minutes(3),
+} as const;
+
 const ENV_FILE_MODE = 0o600;
 
 const OCTAL = 8;
@@ -246,21 +253,52 @@ function runningOf(info: InstanceInfo): string {
   return String(info.createdAt.getTime());
 }
 
-function uploadScript(staged: readonly { readonly file: SandboxFile; readonly from: string }[]) {
+function base64Lines(contents: Uint8Array): string[] {
+  const encoded = Buffer.from(contents).toString("base64");
+  const lines: string[] = [];
+
+  for (let at = 0; at < encoded.length; at += UPLOAD.LINE_CHARS) {
+    lines.push(encoded.slice(at, at + UPLOAD.LINE_CHARS));
+  }
+
+  return lines;
+}
+
+function uploadScript(files: readonly SandboxFile[]) {
   return [
     "set -e",
     `trap 'rm -f "$0"' EXIT`,
-    ...staged.flatMap(({ file, from }) => {
+    ...files.flatMap((file) => {
       const to = shellWord(file.path);
 
       return [
         `mkdir -p "$(dirname ${to})"`,
-        `(umask 077 && base64 -d ${shellWord(from)} > ${to})`,
+        `(umask 077 && base64 -d > ${to}) <<'${UPLOAD.END}'`,
+        ...base64Lines(file.contents),
+        UPLOAD.END,
         `chmod ${file.mode.toString(OCTAL)} ${to}`,
-        `rm -f ${shellWord(from)}`,
       ];
     }),
   ].join("\n");
+}
+
+function uploadBatches(files: readonly SandboxFile[]): readonly (readonly SandboxFile[])[] {
+  const batches: SandboxFile[][] = [];
+  let bytes = 0;
+
+  for (const file of files) {
+    const last = batches.at(-1);
+
+    if (last === undefined || bytes + file.contents.length > UPLOAD.BATCH_BYTES) {
+      batches.push([file]);
+      bytes = file.contents.length;
+    } else {
+      last.push(file);
+      bytes += file.contents.length;
+    }
+  }
+
+  return batches;
 }
 
 export type SandboxStateReader = (
@@ -469,36 +507,40 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       ),
     );
 
-  const uploadedTo = (instance: ProviderInstance, files: readonly SandboxFile[]) =>
+  const batchUploaded = (instance: ProviderInstance, files: readonly SandboxFile[]) =>
     Effect.gen(function* () {
-      const staged = files.map((file) => ({
-        file,
-        from: `${UPLOAD_FOLDER}/${randomUUID()}`,
-      }));
-
-      yield* Effect.forEach(
-        staged,
-        ({ file, from }) =>
-          called(SANDBOX_CALL.FS_WRITE, () =>
-            instance.filesystem.writeFile(from, Buffer.from(file.contents).toString("base64")),
-          ),
-        { discard: true },
-      );
-
       const script = `${UPLOAD_FOLDER}/${randomUUID()}.sh`;
 
       yield* called(SANDBOX_CALL.FS_WRITE, () =>
-        instance.filesystem.writeFile(script, uploadScript(staged)),
+        instance.filesystem.writeFile(script, uploadScript(files)),
       );
 
       const written = yield* called(SANDBOX_CALL.FS_WRITE, () =>
-        instance.runCommand(`sh ${shellWord(script)}`),
+        instance.runCommand(`sh ${shellWord(script)}`, {
+          timeout: Duration.toMillis(UPLOAD.BOUND),
+        }),
       );
 
       if (written.exitCode !== 0) {
         return yield* unavailable(SANDBOX_CALL.FS_WRITE, said(written.stderr));
       }
     });
+
+  const uploadedTo = (instance: ProviderInstance, files: readonly SandboxFile[]) =>
+    Effect.forEach(uploadBatches(files), (batch) => batchUploaded(instance, batch), {
+      discard: true,
+    }).pipe(
+      Effect.timeoutOrElse({
+        duration: UPLOAD.BOUND,
+        orElse: () =>
+          Effect.fail(
+            unavailable(
+              SANDBOX_CALL.FS_WRITE,
+              `writing ${files.length} files outlasted ${Duration.format(UPLOAD.BOUND)}`,
+            ),
+          ),
+      }),
+    );
 
   const uploaded = (target: SandboxTarget, files: readonly SandboxFile[]) =>
     Effect.flatMap(reached(SANDBOX_CALL.FS_WRITE, target), (instance) =>
