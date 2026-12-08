@@ -1895,7 +1895,7 @@ function written<Row extends object, Change, Input, Answer>(
         const { taken } = refused;
 
         if (taken !== undefined) {
-          yield* takenInPlace(rows, yield* confirmersOf(rows, keys, settlingBefore), keys, taken);
+          yield* takenInPlace(rows, yield* confirmersOf(rows, keys, Effect.void), keys, taken);
           yield* rows.synced.accepted();
         }
       }).pipe(Effect.ensuring(drop));

@@ -332,7 +332,7 @@ it.effect(
 );
 
 it.effect(
-  "two writes a stored kind confirms while no read holds their row land on disk in the order they were made, though the first one's read from disk answers last",
+  "a write confirmed through a read that came to hold its row while an earlier write read that row from disk lands after the earlier write",
   () =>
     Effect.gen(function* () {
       const file = join(yield* folder, "account.sqlite");
@@ -368,6 +368,8 @@ it.effect(
               writing(() => ({ name: "First" }), undefined),
               "b",
             );
+            const holder = yield* standing(pool);
+            yield* holder.rows.answer([BO]);
             yield* pool.write(
               writing(() => ({ name: "Second" }), undefined),
               "b",
