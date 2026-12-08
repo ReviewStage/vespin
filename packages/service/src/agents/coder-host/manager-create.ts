@@ -22,8 +22,8 @@ import {
   callerAgent,
   callerUserId,
   callerWorkspace,
-  choiceRefusal,
   FROM_MESSAGE_INPUT,
+  modelChoiceRefusalWords,
   orStoreRefusal,
   startRefusalWords,
 } from "../agent-tools.js";
@@ -108,7 +108,7 @@ const acceptedAgentChoiceOf = (userId: string, named: ModelChoice | undefined) =
             ? startRefusalWords(refusal)
             : named === undefined
               ? CREATE_MANAGER_REFUSAL.NO_DEFAULT
-              : choiceRefusal(named, refusal.offered, "Not made"),
+              : modelChoiceRefusalWords(named, refusal, "Not made"),
         ),
       ),
     ),

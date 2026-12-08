@@ -5,18 +5,19 @@ import {
   usageSharesOf,
 } from "@repo/database/models/conversation-usage";
 import type { AgentUsage } from "@repo/features/agent-wire";
-import { type OfferedModel, tokensCostUsd } from "../../providers/model-catalog.js";
+import { type PricedModel, pricedModels, tokensCostUsd } from "../../providers/model-catalog.js";
 
 const USD_DECIMALS = 6;
 
 function costOfShares(
   shares: readonly UsageShare[],
-  offered: readonly OfferedModel[],
+  offered: readonly PricedModel[],
 ): number | undefined {
+  const priced = pricedModels(offered);
   let costUsd = 0;
 
   for (const share of shares) {
-    const pricing = offered.find((model) => model.id === share.model)?.pricing;
+    const pricing = priced.find((model) => model.id === share.model)?.pricing;
 
     if (pricing === undefined) return undefined;
     costUsd += tokensCostUsd(pricing, share);
@@ -27,14 +28,14 @@ function costOfShares(
 
 export function costOfTurns(
   rows: readonly TurnUsageRow[],
-  offered: readonly OfferedModel[],
+  offered: readonly PricedModel[],
 ): number | undefined {
   return costOfShares(rows.flatMap(usageSharesOf), offered);
 }
 
 export function usageOfTotals(
   totals: UsageTotals,
-  offered: readonly OfferedModel[],
+  offered: readonly PricedModel[],
 ): AgentUsage | undefined {
   if (totals.whole.turns === 0) return undefined;
   const costUsd = costOfShares(totals.shares, offered);
