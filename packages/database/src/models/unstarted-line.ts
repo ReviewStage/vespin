@@ -1,5 +1,5 @@
 import { TURN_OPEN } from "@repo/wire";
-import { and, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { Clock, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import {
@@ -8,13 +8,21 @@ import {
   inTransaction,
   type StoreFailure,
 } from "../core/query.js";
+import { runnerLine } from "../schemas/runner-line.js";
 import { conversations, messages, turns } from "../schemas/storage.js";
-import type { ConversationTarget } from "./writer.js";
+import { MESSAGE_SENDER } from "../storage-vocabulary.js";
 
-const TargetSchema = Schema.Struct({ userId: Schema.String, conversationId: Schema.String });
+const AgentLineSchema = Schema.Struct({
+  userId: Schema.String,
+  conversationId: Schema.String,
+  agentId: Schema.String,
+  clientId: Schema.String,
+});
+
+type AgentLine = typeof AgentLineSchema.Type;
 
 const lockConversation = SqlSchema.findOneOption({
-  Request: TargetSchema,
+  Request: AgentLineSchema,
   Result: Schema.Struct({ id: Schema.String }),
   execute: ({ userId, conversationId }) =>
     Database.use((db) =>
@@ -45,13 +53,13 @@ const findRanOrOpenTurn = SqlSchema.findAll({
 });
 
 const findLine = SqlSchema.findOneOption({
-  Request: Schema.Struct({ conversationId: Schema.String, clientId: Schema.String }),
+  Request: AgentLineSchema,
   Result: Schema.Struct({
     id: Schema.String,
     withdrawn: Schema.Boolean,
     turnEnded: Schema.Boolean,
   }),
-  execute: ({ conversationId, clientId }) =>
+  execute: ({ conversationId, agentId, clientId }) =>
     Database.use((db) =>
       db
         .select({
@@ -60,7 +68,14 @@ const findLine = SqlSchema.findOneOption({
           turnEnded: sql<boolean>`exists (select 1 from ${turns} where ${turns.id} = coalesce(${messages.turnId}, ${messages.awaitsTurnId}))`,
         })
         .from(messages)
-        .where(and(eq(messages.conversationId, conversationId), eq(messages.clientId, clientId))),
+        .where(
+          and(
+            eq(messages.conversationId, conversationId),
+            eq(messages.clientId, clientId),
+            eq(messages.sender, MESSAGE_SENDER.AGENT),
+            eq(messages.senderAgentId, agentId),
+          ),
+        ),
     ),
 });
 
@@ -75,22 +90,55 @@ const withdrawLine = SqlSchema.void({
     ),
 });
 
+const rewindTranscript = SqlSchema.void({
+  Request: Schema.String,
+  execute: (conversationId) =>
+    Database.use((db) =>
+      db
+        .update(conversations)
+        .set({
+          journalRevision: sql`${conversations.journalRevision} + 1`,
+          rewoundRevision: sql`${conversations.journalRevision} + 1`,
+        })
+        .where(eq(conversations.id, conversationId)),
+    ),
+});
+
+const dropUnacceptedRunnerLine = SqlSchema.void({
+  Request: AgentLineSchema,
+  execute: ({ userId, agentId, clientId }) =>
+    Database.use((db) =>
+      db
+        .delete(runnerLine)
+        .where(
+          and(
+            eq(runnerLine.userId, userId),
+            eq(runnerLine.agentId, agentId),
+            sql`${runnerLine.lineId}::text = ${clientId}`,
+            isNull(runnerLine.acceptedAt),
+          ),
+        ),
+    ),
+});
+
 export function unstartedLineFreed(
-  target: ConversationTarget,
-  clientId: string,
+  line: AgentLine,
 ): Effect.Effect<boolean, StoreFailure, DatabaseServices> {
   return inTransaction(
     Effect.gen(function* () {
-      if (Option.isNone(yield* lockConversation(target))) return false;
+      if (Option.isNone(yield* lockConversation(line))) return false;
 
-      if ((yield* findRanOrOpenTurn(target.conversationId)).length > 0) return false;
-      const line = yield* findLine({ conversationId: target.conversationId, clientId });
+      if ((yield* findRanOrOpenTurn(line.conversationId)).length > 0) return false;
+      const found = yield* findLine(line);
 
-      if (Option.isNone(line)) return true;
+      if (Option.isNone(found)) return true;
 
-      if (!line.value.withdrawn && !line.value.turnEnded) return false;
+      if (!found.value.withdrawn && !found.value.turnEnded) return false;
       const at = new Date(yield* Clock.currentTimeMillis);
-      yield* withdrawLine({ id: line.value.id, at });
+      yield* withdrawLine({ id: found.value.id, at });
+      yield* dropUnacceptedRunnerLine(line);
+
+      if (!found.value.withdrawn) yield* rewindTranscript(line.conversationId);
 
       return true;
     }),

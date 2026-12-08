@@ -96,10 +96,12 @@ const introducedManager = /* @__PURE__ */ Effect.fnUntraced(function* (
   }
 
   const due = yield* hostedStoreOrUnavailable(
-    unstartedLineFreed(
-      { userId: agent.userId, conversationId: agent.conversationId },
-      sentLineId(MANAGER_INTRO_KEY),
-    ),
+    unstartedLineFreed({
+      userId: agent.userId,
+      conversationId: agent.conversationId,
+      agentId: agent.id,
+      clientId: sentLineId(MANAGER_INTRO_KEY),
+    }),
   );
 
   if (!due) return false;
