@@ -49,7 +49,7 @@ export function hostedPorts(
     shared: linked === undefined || "failure" in linked ? undefined : (linked.shared ?? undefined),
     linkRead: linked !== undefined && !("failure" in linked),
     linkFailed: linked !== undefined && "failure" in linked,
-    shareable: linked === undefined || "failure" in linked || linked.shareable !== false,
+    shareable: linked !== undefined && !("failure" in linked) && linked.shareable !== false,
     none:
       listed === undefined
         ? AGENT_PORTS_WORDS.READING

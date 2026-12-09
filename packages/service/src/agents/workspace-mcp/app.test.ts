@@ -274,31 +274,37 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
     }),
   );
 
-  it.effect("share_port is offered to an agent only where the deployment has preview links", () =>
-    Effect.gen(function* () {
-      const agent = yield* agentWithBearer;
+  it.effect(
+    "share_port is offered, or named by another tool, to an agent only where the deployment has preview links",
+    () =>
+      Effect.gen(function* () {
+        const agent = yield* agentWithBearer;
 
-      const offersShare = (pageLinks: Layer.Layer<PageLinks>) =>
-        Effect.gen(function* () {
-          const fetch = yield* standingOver(
-            NO_SANDBOX,
-            undefined,
-            noSandboxBrowserLayer,
-            NO_AGENT_SANDBOX,
-            pageLinks,
-          );
+        const offersShare = (pageLinks: Layer.Layer<PageLinks>) =>
+          Effect.gen(function* () {
+            const fetch = yield* standingOver(
+              NO_SANDBOX,
+              undefined,
+              noSandboxBrowserLayer,
+              NO_AGENT_SANDBOX,
+              pageLinks,
+            );
 
-          const client = yield* connected(fetch, agent.bearer);
-          const { tools } = yield* Effect.promise(() => client.listTools());
+            const client = yield* connected(fetch, agent.bearer);
+            const { tools } = yield* Effect.promise(() => client.listTools());
 
-          return tools.some((tool) => tool.name === AGENT_TOOL.SHARE_PORT);
-        });
+            return tools.some(
+              (tool) =>
+                tool.name === AGENT_TOOL.SHARE_PORT ||
+                tool.description?.includes(AGENT_TOOL.SHARE_PORT) === true,
+            );
+          });
 
-      assert.deepEqual(
-        [yield* offersShare(NO_PAGE_SANDBOX), yield* offersShare(PAGE_SANDBOX)],
-        [false, true],
-      );
-    }),
+        assert.deepEqual(
+          [yield* offersShare(NO_PAGE_SANDBOX), yield* offersShare(PAGE_SANDBOX)],
+          [false, true],
+        );
+      }),
   );
 
   it.effect(

@@ -245,7 +245,7 @@ export function composePortForwards(
           forwards: new Map(),
           labels: new Map(),
           share: { read: SHARE_READ.UNREAD },
-          shareable: true,
+          shareable: false,
           shareMoves: 0,
         };
 
@@ -339,11 +339,13 @@ export function composePortForwards(
 
               if ("failure" in answer) return yield* Effect.fail(new ActRefused({}));
               current.share = shareRead(null);
+              current.shareable = answer.shareable !== false;
             } else {
               const answer = yield* withHttp(client.share(agentId, port));
 
               if ("failure" in answer) return yield* Effect.fail(new ActRefused({}));
               current.share = shareRead({ port, url: answer.url });
+              current.shareable = true;
             }
 
             current.shareMoves++;

@@ -267,7 +267,11 @@ async function shareAsked(
     return undefined;
   }
 
-  const linked: AgentSharedPortAnswerView = { shared: { port, url: answer.url } };
+  const linked: AgentSharedPortAnswerView = {
+    shared: { port, url: answer.url },
+    shareable: true,
+  };
+
   queryClient.setQueryData(queryKey, linked);
 
   return answer.url;
