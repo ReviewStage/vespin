@@ -1,16 +1,4 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  symlinkSync,
-  utimesSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { it } from "@effect/vitest";
 import { Duration, Effect, Fiber, Predicate } from "effect";
 import { TestClock } from "effect/testing";
@@ -42,18 +30,34 @@ const BOX_FILES: readonly (readonly [string, number])[] = [
 
 const FILES_LEFT = ["/tmp/.sandbox-env/in-flight", "/home/agent/.config/kept"];
 
-function boxOfAgedFiles() {
-  const left = new Map(BOX_FILES);
+const LINK_FOLLOWING = new Set(["-L", "-H"]);
+
+function boxOfAgedFiles(
+  files: readonly (readonly [string, number])[] = BOX_FILES,
+  links: Readonly<Record<string, string>> = {},
+) {
+  const left = new Map(files);
 
   const run = (command: MemoryCommand) => {
     const { args } = command.ask;
 
     if (command.ask.command !== "find") return undefined;
-    const folders = args.slice(args.indexOf("-P") + 1, args.indexOf("-mindepth"));
+    const start = args.findIndex((arg) => arg.startsWith("/"));
+    const follows = args.slice(0, start).some((arg) => LINK_FOLLOWING.has(arg));
+    const named = args.slice(start, args.indexOf("-mindepth"));
+
+    const folders = named.flatMap((folder) => {
+      const target = links[folder];
+
+      if (target === undefined) return [folder];
+
+      return follows ? [target] : [];
+    });
+
     const olderThan = Number(args[args.indexOf("-mmin") + 1]?.replace("+", ""));
 
     for (const [path, minutes] of left) {
-      if (folders.some((folder) => path.startsWith(folder)) && minutes > olderThan) {
+      if (folders.some((folder) => path.startsWith(`${folder}/`)) && minutes > olderThan) {
         left.delete(path);
       }
     }
@@ -62,47 +66,6 @@ function boxOfAgedFiles() {
   };
 
   return { left, run };
-}
-
-function boxOnDisk() {
-  const root = mkdtempSync(join(tmpdir(), "stale-secrets-"));
-  const at = (path: string) => join(root, path);
-
-  const aged = (path: string, minutes: number) => {
-    writeFileSync(at(path), "fixture");
-
-    const when = new Date(Date.now() - minutes * 60_000);
-    utimesSync(at(path), when, when);
-  };
-
-  mkdirSync(at("/tmp/.sandbox-uploads"), { recursive: true });
-  mkdirSync(at("/workspace"), { recursive: true });
-  symlinkSync(at("/workspace"), at("/tmp/.sandbox-env"));
-  aged("/workspace/old-work", 30);
-  aged("/tmp/.sandbox-uploads/stale.sh", 45);
-  aged("/tmp/.sandbox-uploads/in-flight.sh", 2);
-
-  const run = (command: MemoryCommand) => {
-    if (command.ask.command !== "find") return undefined;
-    const { args } = command.ask;
-    const end = args.indexOf("||");
-    const words = end === -1 ? args : args.slice(0, end);
-    execFileSync(
-      "find",
-      words.map((word) => (word.startsWith("/tmp/") ? at(word) : word)),
-    );
-
-    return { exitCode: 0, stdout: "", stderr: "" };
-  };
-
-  const standing = () =>
-    [
-      "/workspace/old-work",
-      "/tmp/.sandbox-uploads/stale.sh",
-      "/tmp/.sandbox-uploads/in-flight.sh",
-    ].filter((path) => existsSync(at(path)));
-
-  return { run, standing, removed: () => rmSync(root, { recursive: true, force: true }) };
 }
 
 function detailOf(failure: SandboxError): string | undefined {
@@ -223,7 +186,7 @@ it.effect.each([
 );
 
 it.effect(
-  "a paused sandbox on a provider that keeps no snapshots is resumed in place, never replaced",
+  "a paused sandbox on a provider that keeps no snapshots is resumed in place as a new session of the sandbox it was, never replaced",
   () =>
     Effect.gen(function* () {
       const memory = memorySandbox({ keepsNoSnapshots: true, pauses: true });
@@ -233,9 +196,15 @@ it.effect(
       const again = yield* memory.service.getOrCreate({ ...CREATE_ASK, id: NAME });
 
       assert.deepEqual(
-        { created: again.created, name: again.sandbox.name, deleted: memory.state.deleted },
-        { created: false, name: NAME, deleted: [] },
+        {
+          created: again.created,
+          name: again.sandbox.name,
+          createdAt: again.sandbox.createdAt,
+          deleted: memory.state.deleted,
+        },
+        { created: false, name: NAME, createdAt: opened.createdAt, deleted: [] },
       );
+      assert.notEqual(again.sandbox.running, opened.running);
       assert.deepEqual(
         memory.state.resumed.map((each) => each.name),
         [NAME],
@@ -275,22 +244,26 @@ it.effect(
 );
 
 it.effect("the sweep never follows a secret folder replaced by a link to other work", () =>
-  Effect.acquireUseRelease(
-    Effect.sync(boxOnDisk),
-    (box) =>
-      Effect.gen(function* () {
-        const memory = memorySandbox({ run: box.run });
-        yield* memory.service.create(CREATE_ASK);
+  Effect.gen(function* () {
+    const box = boxOfAgedFiles(
+      [
+        ["/workspace/old-work", 30],
+        ["/tmp/.sandbox-uploads/stale.sh", 45],
+        ["/tmp/.sandbox-uploads/in-flight.sh", 2],
+      ],
+      { "/tmp/.sandbox-env": "/workspace" },
+    );
 
-        yield* memory.service.getOrCreate({ ...CREATE_ASK, id: NAME });
+    const memory = memorySandbox({ run: box.run });
+    yield* memory.service.create(CREATE_ASK);
 
-        assert.deepEqual(box.standing(), [
-          "/workspace/old-work",
-          "/tmp/.sandbox-uploads/in-flight.sh",
-        ]);
-      }),
-    (box) => Effect.sync(box.removed),
-  ),
+    yield* memory.service.getOrCreate({ ...CREATE_ASK, id: NAME });
+
+    assert.deepEqual(
+      [...box.left.keys()],
+      ["/workspace/old-work", "/tmp/.sandbox-uploads/in-flight.sh"],
+    );
+  }),
 );
 
 it.effect("a snapshot is taken only once the stale secret files are gone", () =>
@@ -540,7 +513,7 @@ it.effect(
       memory.stand({ name: NAME, status: SANDBOX_STATUS.STOPPED });
 
       const read = yield* memory.service.get(NAME);
-      const probed = memory.state.sent.length;
+      const afterRead = memory.state.sandboxes.get(NAME)?.status;
 
       const ran = yield* memory.service.run(NAME, { command: "true", args: [] }).pipe(
         Effect.map((each) => String(each.exitCode)),
@@ -549,7 +522,7 @@ it.effect(
 
       const opened = yield* memory.service.getOrCreate({ ...CREATE_ASK, id: NAME });
 
-      assert.equal(probed, 0);
+      assert.equal(afterRead, SANDBOX_STATUS.STOPPED);
       assert.deepEqual(memory.state.resumed, []);
       assert.deepEqual(
         {

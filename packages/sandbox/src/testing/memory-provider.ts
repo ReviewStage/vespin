@@ -10,6 +10,7 @@ import {
 } from "computesdk";
 import { Option, Schema } from "effect";
 import { ENV_HANDOFF, ENV_READ, IN_FOLDER } from "../command-line.js";
+import type { SandboxSessionReader, SnapshotCreatedReader } from "../compute-sandbox.js";
 import {
   type CommandAsk,
   type CommandRun,
@@ -113,6 +114,7 @@ export interface MemorySandboxState {
   readonly touched: { readonly name: string; readonly running: string }[];
   readonly sent: string[];
   readonly started: { last: number };
+  readonly sessions: { opened: number };
 }
 
 interface MemoryHandle {
@@ -166,6 +168,12 @@ const SCRIPT_KIND = {
   READ: REPLY_END,
 } as const;
 
+const memorySessionOfInfo = Schema.decodeUnknownOption(Schema.Struct({ session: Schema.String }));
+
+const MEMORY_SNAPSHOT_CREATED = "created";
+
+const memorySnapshotOf = Schema.decodeUnknownOption(Schema.Struct({ status: Schema.String }));
+
 function refusal(
   status: number | undefined,
   message: string,
@@ -192,6 +200,12 @@ function upCount(state: MemorySandboxState): number {
   return [...state.sandboxes.values()].filter((each) => each.status === SANDBOX_STATUS.RUNNING)
     .length;
 }
+
+export const memorySessionOf: SandboxSessionReader = (_instance, info) =>
+  Option.getOrUndefined(memorySessionOfInfo(info.metadata))?.session;
+
+export const memorySnapshotCreated: SnapshotCreatedReader = (taken) =>
+  Option.getOrUndefined(memorySnapshotOf(taken.metadata))?.status === MEMORY_SNAPSHOT_CREATED;
 
 function infoStatusOf(record: MemorySandboxRecord): InstanceInfo["status"] {
   if (record.failed === true) return "error";
@@ -392,10 +406,16 @@ function framedLog(command: MemoryCommand): Buffer {
   return Buffer.concat([frame("O", command.stdout), frame("E", command.stderr)]);
 }
 
-export function memorySessionStart(state: MemorySandboxState, now: number): number {
+export function memoryCreatedAt(state: MemorySandboxState, now: number): number {
   state.started.last = Math.max(now, state.started.last + 1);
 
   return state.started.last;
+}
+
+export function memorySessionOpened(state: MemorySandboxState): string {
+  state.sessions.opened += 1;
+
+  return `sbx_session_${state.sessions.opened}`;
 }
 
 export interface MemoryProviderOptions {
@@ -417,6 +437,13 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
         ...(refusing.retryable === undefined ? undefined : { retryable: refusing.retryable }),
       });
     }
+  };
+
+  const notFound = (call: MemoryCall, name: string) => {
+    if (hooks.refuse?.(call, name)?.status === ANSWER.NOT_FOUND) return true;
+    refused(call, name);
+
+    return !state.sandboxes.has(name);
   };
 
   const recordOf = (handle: MemoryHandle) => {
@@ -646,8 +673,7 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
     }
 
     record.status = SANDBOX_STATUS.RUNNING;
-    record.createdAt = memorySessionStart(state, now());
-    record.running = String(record.createdAt);
+    record.running = memorySessionOpened(state);
     state.resumed.push({ name: record.name, running: record.running });
 
     return record;
@@ -662,7 +688,7 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
       status: infoStatusOf(record),
       createdAt: new Date(record.createdAt),
       timeout: record.expiresAt === undefined ? 0 : record.expiresAt - record.createdAt,
-      metadata: { ...record.tags },
+      metadata: { ...record.tags, session: record.running },
     };
   };
 
@@ -691,12 +717,12 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
           }
 
           const vcpus = Option.getOrUndefined(sizedOf(options))?.vcpus;
-          const createdAt = memorySessionStart(state, now());
+          const createdAt = memoryCreatedAt(state, now());
 
           const made: MemorySandboxRecord = {
             name,
             status: SANDBOX_STATUS.RUNNING,
-            running: String(createdAt),
+            running: memorySessionOpened(state),
             tags: { ...options?.metadata },
             snapshotId: undefined,
             persistent: true,
@@ -712,19 +738,19 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
 
           return { instance: { name }, instanceId: name };
         },
-        getById: async (_config, name) => {
-          refused(MEMORY_CALL.GET, name);
-
-          return state.sandboxes.has(name) && hooks.unseen?.(name) !== true
-            ? { instance: { name }, instanceId: name }
-            : null;
-        },
+        getById: async (_config, name) =>
+          notFound(MEMORY_CALL.GET, name) || hooks.unseen?.(name) === true
+            ? null
+            : { instance: { name }, instanceId: name },
         list: async () =>
           [...state.sandboxes.keys()].map((name) => ({ instance: { name }, instanceId: name })),
         destroy: async (_config, name) => {
-          refused(MEMORY_CALL.DESTROY, name);
+          if (notFound(MEMORY_CALL.DESTROY, name)) return;
+          const record = recordOf({ name });
 
-          if (state.sandboxes.delete(name)) state.deleted.push(name);
+          if (record.status === SANDBOX_STATUS.RUNNING) stop(record);
+          state.sandboxes.delete(name);
+          state.deleted.push(name);
         },
         runCommand,
         ...(hooks.pauses === true
@@ -776,7 +802,7 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
                 record.status = hooks.snapshotLeaves ?? SANDBOX_STATUS.STOPPED;
                 record.snapshotId = id;
 
-                return { id };
+                return { id, metadata: { status: MEMORY_SNAPSHOT_CREATED } };
               },
               list: async () => state.snapshots.map((each) => ({ id: each.id })),
               delete: async (_config, snapshotId) => {
