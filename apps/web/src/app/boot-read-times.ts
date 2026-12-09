@@ -43,19 +43,24 @@ interface BootAsset {
 
 const BOOT_ASSETS: readonly BootAsset[] = [
   {
-    selector: 'script[src]:not([type="module"])',
+    selector: 'head > script[src]:not([type="module"])',
     start: "boot.theme.start_ms",
     end: "boot.theme.end_ms",
   },
   {
-    selector: 'script[type="module"][src]',
+    selector: 'head > script[type="module"][src]',
     start: "boot.entry.start_ms",
     end: "boot.entry.end_ms",
   },
   {
-    selector: 'link[rel="stylesheet"][href]',
+    selector: 'head > link[rel="stylesheet"][href]',
     start: "boot.style.start_ms",
     end: "boot.style.end_ms",
+  },
+  {
+    selector: 'body > script[src]:not([type="module"])',
+    start: "boot.mark.start_ms",
+    end: "boot.mark.end_ms",
   },
 ];
 
@@ -82,7 +87,7 @@ function spanOf(
   start: string,
   end: string,
 ): readonly (readonly [string, number])[] {
-  return entry === undefined || entry.responseEnd > usableAt
+  return entry === undefined || entry.responseEnd <= 0 || entry.responseEnd > usableAt
     ? []
     : [
         [start, Math.round(entry.startTime)],
@@ -95,7 +100,7 @@ function assetTimes(
   usableAt: number,
 ): readonly (readonly [string, number])[] {
   return BOOT_ASSETS.flatMap(({ selector, start, end }) => {
-    const path = pathOf(document.head.querySelector(selector));
+    const path = pathOf(document.querySelector(selector));
 
     return path === undefined ? [] : spanOf(firstReadOf(entries, path), usableAt, start, end);
   });
