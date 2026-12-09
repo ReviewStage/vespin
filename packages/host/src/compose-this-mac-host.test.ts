@@ -367,7 +367,7 @@ it.effect(
   () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const signedOut = (presence: () => Response) =>
+        const signedOut = (presence: () => Response, settled: string) =>
           Effect.gen(function* () {
             const stateRoot = yield* recorded(STANDING);
 
@@ -380,16 +380,19 @@ it.effect(
             yield* until(() => mac.held() !== undefined);
             yield* nudged(Duration.seconds(1));
             yield* mac.signOut;
-            yield* until(() => mac.asked.length > 1);
-            yield* nudged(Duration.seconds(1));
+            yield* until(() => mac.reported.includes(settled));
 
             return { asked: mac.asked, record: yield* readHostDevice(stateRoot) };
           });
 
-        const removed = yield* signedOut(() => Response.json(HOST_REMOVED, { status: 401 }));
+        const removed = yield* signedOut(
+          () => Response.json(HOST_REMOVED, { status: 401 }),
+          "this Mac's host was removed, as the service refused it",
+        );
 
-        const refused = yield* signedOut(() =>
-          Response.json({ error: "invalid-token" }, { status: 401 }),
+        const refused = yield* signedOut(
+          () => Response.json({ error: "invalid-token" }, { status: 401 }),
+          "this Mac's host was stopped, since its account signed out",
         );
 
         assert.deepEqual(removed.asked, [
