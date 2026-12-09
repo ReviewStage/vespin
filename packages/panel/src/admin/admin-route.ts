@@ -1,8 +1,13 @@
 import { ADMIN_LINK_SECTION, type AdminLinkSection } from "@repo/features/link-grammar";
 import { type NavigateOptions, useNavigate, useRouter } from "@tanstack/react-router";
 import { useRoutedExits } from "../places/routed-exits.js";
-// oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
-import { ROUTED_PLACE, useWindowPlace } from "../places/routed-places.js";
+import {
+  ROUTED_PLACE,
+  useWindowPlaceAt,
+  useWindowPlaceNow,
+  type WindowPlace,
+  // oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
+} from "../places/routed-places.js";
 import { ADMIN_TAB, type AdminView, adminLinkFields, adminViewOfLink } from "./routing.js";
 
 const ADMIN_OVERVIEW: AdminView = { kind: ADMIN_TAB.DASHBOARD };
@@ -46,10 +51,8 @@ export interface AdminRoute {
   readonly onPreload: () => void;
 }
 
-export function useAdminView(): AdminView {
-  const here = useWindowPlace();
-
-  if (here.place !== ROUTED_PLACE.ADMIN) return ADMIN_OVERVIEW;
+function adminViewAt(here: WindowPlace | undefined): AdminView {
+  if (here === undefined) return ADMIN_OVERVIEW;
   const { params } = here;
 
   return (
@@ -62,17 +65,22 @@ export function useAdminView(): AdminView {
   );
 }
 
+export function useAdminView(): AdminView {
+  return adminViewAt(useWindowPlaceAt(ROUTED_PLACE.ADMIN));
+}
+
 export function useAdminRoute(input: { listedSlug: () => string | undefined }): AdminRoute {
   const exits = useRoutedExits();
   const router = useRouter();
   const navigate = useNavigate();
-  const here = useWindowPlace();
-  const view = useAdminView();
-  const open = here.place === ROUTED_PLACE.ADMIN;
-  const { params } = here;
+  const here = useWindowPlaceAt(ROUTED_PLACE.ADMIN);
+  const placeNow = useWindowPlaceNow();
+  const view = adminViewAt(here);
 
   const onOpen = (to: AdminView = ADMIN_OVERVIEW, inPlace = false) => {
-    const workspace = (open ? params.workspace : undefined) ?? input.listedSlug();
+    const now = placeNow();
+    const open = now.place === ROUTED_PLACE.ADMIN;
+    const workspace = (open ? now.params.workspace : undefined) ?? input.listedSlug();
 
     if (workspace === undefined) return;
     const options = navigationTo(to, workspace);
@@ -93,5 +101,5 @@ export function useAdminRoute(input: { listedSlug: () => string | undefined }): 
       void router.preloadRoute({ to: "/$workspace/admin", params: { workspace } });
   };
 
-  return { open, view, onOpen, onPreload };
+  return { open: here !== undefined, view, onOpen, onPreload };
 }
