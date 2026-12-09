@@ -261,13 +261,17 @@ export const agentCopyPolled = Effect.fn("web/agentCopyPolled")(function* (copy:
   } satisfies AgentCopy;
 });
 
-export const agentCopyEnded = Effect.fn("web/agentCopyEnded")(function* (copy: AgentCopy) {
-  yield* copyLetGo(copy.sessionId);
-  const place = yield* runningSandbox(copy.sessionId);
+const copyCredentialsCleared = (copy: AgentCopy) =>
+  Effect.gen(function* () {
+    const place = yield* runningSandbox(copy.sessionId);
 
-  if (place !== undefined && place.running === copy.running) {
-    yield* credentialsKept(place, copy.run, []);
-  }
+    if (place !== undefined && place.running === copy.running) {
+      yield* credentialsKept(place, copy.run, []);
+    }
+  });
+
+export const agentCopyEnded = Effect.fn("web/agentCopyEnded")(function* (copy: AgentCopy) {
+  yield* copyCredentialsCleared(copy).pipe(Effect.ensuring(copyLetGo(copy.sessionId)));
 });
 
 interface AgentRepositoryCopiesService {
