@@ -2355,7 +2355,7 @@ const AgentHeaderRowSchema = Schema.Struct({
   title: Schema.NullOr(Schema.String),
   archivedAt: Schema.NullOr(InstantColumnSchema),
   machine: Schema.Literals(Object.values(AGENT_MACHINE)),
-  sandboxProvider: Schema.NullOr(Schema.Literals(SANDBOX_PROVIDER_KEYS)),
+  sandboxProvider: StoredSandboxProviderSchema,
 });
 
 const findAgentHeaderOfConversation = SqlSchema.findOneOption({

@@ -21,7 +21,7 @@ import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { REPLY_BUTTON_ACTION } from "@repo/features/reply-button-wire";
 import { RUN_EVENT, RUN_TURN_ORIGIN, TURN_TRIGGER } from "@repo/features/turn-run";
 import { sessionKey } from "@repo/runtime/vocabulary";
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import { Clock, DateTime, Effect, Option, Result } from "effect";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
@@ -769,6 +769,25 @@ it.layer(getTestDB())(
                 yield* readAgentHeaderOfConversation(teammate, agent.conversationId),
                 Option.none(),
               );
+            }),
+        );
+        it.effect(
+          "a conversation's agent header reads a sandbox provider this build does not know as none",
+          () =>
+            Effect.gen(function* () {
+              const starter = yield* openAccount;
+              const workspace = yield* openWorkspace(starter);
+              const agent = yield* startIn(starter, workspace);
+              yield* Database.use((db) =>
+                db
+                  .update(agentTable)
+                  .set({ sandboxProvider: sql`'firecracker'` })
+                  .where(eq(agentTable.id, agent.id)),
+              );
+
+              const header = yield* readAgentHeaderOfConversation(starter, agent.conversationId);
+
+              assert.equal(Option.getOrThrow(header).sandboxProvider, null);
             }),
         );
       });
