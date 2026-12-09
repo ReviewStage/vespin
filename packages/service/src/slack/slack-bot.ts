@@ -78,6 +78,9 @@ export interface SlackMessageContent {
   readonly blocks: readonly SlackBlock[];
   readonly sender?: SlackSender;
   readonly files?: readonly SlackUpload[];
+  readonly withUnsent?: (
+    unsent: readonly SlackUpload[],
+  ) => Pick<SlackMessageContent, "text" | "blocks">;
 }
 
 export interface SlackMessage {
@@ -613,16 +616,30 @@ function sharedTs(
   );
 }
 
+function withUnsentSaid(
+  content: SlackMessageContent,
+  unsent: readonly SlackUpload[],
+): SlackMessageContent {
+  return unsent.length === 0 || content.withUnsent === undefined
+    ? content
+    : { ...content, ...content.withUnsent(unsent) };
+}
+
 const messageWithFiles = Effect.fnUntraced(function* (
   api: SlackWebApi,
   transfer: SlackFileTransfer,
   place: SlackPlace,
-  content: SlackMessageContent,
+  wanted: SlackMessageContent,
   voice: SlackVoice,
 ) {
-  const sent = (yield* Effect.forEach(content.files ?? [], (file) =>
-    sentFile(api, transfer, file),
-  )).flatMap((one) => (Option.isSome(one) ? [one.value] : []));
+  const uploads = wanted.files ?? [];
+  const outcomes = yield* Effect.forEach(uploads, (file) => sentFile(api, transfer, file));
+  const sent = outcomes.flatMap((one) => (Option.isSome(one) ? [one.value] : []));
+
+  const content = withUnsentSaid(
+    wanted,
+    uploads.filter((_, index) => Option.isNone(outcomes[index] ?? Option.none())),
+  );
 
   const [first] = sent;
 
@@ -645,7 +662,7 @@ const messageWithFiles = Effect.fnUntraced(function* (
   }
 
   yield* Effect.logWarning("The Slack bot could not share files in one message", shared.failure);
-  const message = yield* postedMessage(api, place, content, voice);
+  const message = yield* postedMessage(api, place, withUnsentSaid(wanted, uploads), voice);
   yield* api(SLACK_METHOD.FILES_COMPLETE_UPLOAD_EXTERNAL, {
     files,
     channel_id: message.channel,
@@ -662,8 +679,12 @@ function sentMessage(
   content: SlackMessageContent,
   voice: SlackVoice,
 ): Effect.Effect<SlackMessage, SlackBotFailure | SlackShareUnread> {
-  return transfer === undefined || (content.files ?? []).length === 0
-    ? postedMessage(api, place, content, voice)
+  const files = content.files ?? [];
+
+  if (files.length === 0) return postedMessage(api, place, content, voice);
+
+  return transfer === undefined
+    ? postedMessage(api, place, withUnsentSaid(content, files), voice)
     : messageWithFiles(api, transfer, place, content, voice);
 }
 
