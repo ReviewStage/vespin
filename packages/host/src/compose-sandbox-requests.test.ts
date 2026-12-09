@@ -13,9 +13,10 @@ import {
 } from "@repo/features/sandbox-request-wire";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { jsonResponse, recordingHttpClient } from "@repo/wire/testing";
-import { Deferred, Duration, Effect, Layer, Schema, Stream } from "effect";
+import { Deferred, Duration, Effect, Layer, Schema, Stream, SubscriptionRef } from "effect";
 import { TestClock } from "effect/testing";
 import { composeSandboxRequests } from "./compose-sandbox-requests.js";
+import { type HostVmsServe, SMOLVM_SERVE_STATE } from "./daemon/host-vms.js";
 import { reporterLayer } from "./effect/seams.js";
 
 const DEVICE_ID = "8d0f6a52-58d8-4d6b-9d1f-0e8e1d3f6c11";
@@ -60,6 +61,7 @@ const bodyOf = (request: IncomingMessage) =>
 
 interface FakeSmolvmOptions {
   readonly drainHeld?: () => void;
+  readonly drained?: () => void;
   readonly createAnswerLost?: boolean;
   readonly createHeld?: (made: () => void) => void;
   readonly deleteRefused?: () => boolean;
@@ -100,6 +102,7 @@ const fakeSmolvm = (
             if (state === "running") machines.set(machine, "stopped");
           }
 
+          options.drained?.();
           response.writeHead(200);
 
           return response.end();
@@ -207,7 +210,7 @@ const answering = (
       client,
       socket,
       arch: DEVICE_ARCH.ARM64,
-      restarted: true,
+      serve: Stream.make({ state: SMOLVM_SERVE_STATE.ANSWERING, restarted: false }),
       switchedOn: Stream.make(true),
     });
 
@@ -240,6 +243,7 @@ interface HostingOptions extends FakeSmolvmOptions {
   readonly unsavedAnswers?: number;
   readonly standing?: string;
   readonly restarted?: boolean;
+  readonly serve?: Stream.Stream<HostVmsServe>;
   readonly machines?: ReadonlyArray<readonly [string, string]>;
 }
 
@@ -308,7 +312,9 @@ const hosting = (queued: readonly Queued[], options: HostingOptions = {}) =>
       client,
       socket,
       arch: DEVICE_ARCH.ARM64,
-      restarted: options.restarted ?? true,
+      serve:
+        options.serve ??
+        Stream.make({ state: SMOLVM_SERVE_STATE.ANSWERING, restarted: options.restarted ?? true }),
       switchedOn: Stream.make(true),
     });
 
@@ -483,6 +489,52 @@ describe("composeSandboxRequests", () => {
           "left-stopped": "stopped",
         });
       }).pipe(Effect.scoped, Effect.provide(hostLayer)),
+  );
+
+  it.effect("stops the VMs left running when smolvm serve starts again while the host runs", () =>
+    Effect.gen(function* () {
+      const serve = yield* SubscriptionRef.make<HostVmsServe>({
+        state: SMOLVM_SERVE_STATE.ANSWERING,
+        restarted: false,
+      });
+
+      const drained = Promise.withResolvers<void>();
+
+      const host = yield* hosting([{ id: REQUEST_ID, kind: SANDBOX_REQUEST_KIND.GET, args: {} }], {
+        serve: SubscriptionRef.changes(serve),
+        machines: [["left-running", "running"]],
+        drained: drained.resolve,
+      });
+
+      yield* Deferred.await(host.settled);
+      expect(host.machines.get("left-running")).toBe("running");
+
+      yield* SubscriptionRef.set(serve, { state: SMOLVM_SERVE_STATE.UNANSWERED });
+      yield* SubscriptionRef.set(serve, { state: SMOLVM_SERVE_STATE.ANSWERING, restarted: true });
+      yield* Effect.promise(() => drained.promise);
+
+      expect(host.machines.get("left-running")).toBe("stopped");
+    }).pipe(Effect.scoped, Effect.provide(hostLayer)),
+  );
+
+  it.effect("claims no request while smolvm serve does not answer", () =>
+    Effect.gen(function* () {
+      const serve = yield* SubscriptionRef.make<HostVmsServe>({
+        state: SMOLVM_SERVE_STATE.UNANSWERED,
+      });
+
+      const host = yield* hosting([{ id: REQUEST_ID, kind: SANDBOX_REQUEST_KIND.GET, args: {} }], {
+        serve: SubscriptionRef.changes(serve),
+      });
+
+      yield* TestClock.adjust(Duration.minutes(1));
+      expect(host.events).toEqual([]);
+
+      yield* SubscriptionRef.set(serve, { state: SMOLVM_SERVE_STATE.ANSWERING, restarted: false });
+      yield* Deferred.await(host.settled);
+
+      expect(host.events).toEqual(["claim get", "answer get"]);
+    }).pipe(Effect.scoped, Effect.provide(hostLayer)),
   );
 
   it.effect("answers one VM's requests in the order they were queued", () =>

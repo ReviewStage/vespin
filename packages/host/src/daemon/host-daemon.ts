@@ -77,7 +77,7 @@ export const hostDaemon = Effect.fnUntraced(function* (options: HostDaemonOption
           client,
           socket: vms.socket,
           arch: platform.deviceArch,
-          restarted: vms.restarted,
+          serve: vms.serve,
           switchedOn: standing.asking,
         }).pipe(Effect.updateService(HttpClient.HttpClient, standing.client));
 

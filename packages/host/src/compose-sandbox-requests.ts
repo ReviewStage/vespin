@@ -30,6 +30,7 @@ import {
 } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import type { Composer } from "./composer.js";
+import { type HostVmsServe, SMOLVM_SERVE_STATE } from "./daemon/host-vms.js";
 import { Reporter } from "./effect/seams.js";
 import {
   SMOLVM_MACHINE_STATE,
@@ -91,7 +92,7 @@ interface SandboxRequestsDependencies {
   readonly client: SandboxRequestsClient;
   readonly socket: string;
   readonly arch: DeviceArch;
-  readonly restarted: boolean;
+  readonly serve: Stream.Stream<HostVmsServe>;
   readonly switchedOn: Stream.Stream<boolean>;
 }
 
@@ -370,13 +371,28 @@ export function composeSandboxRequests(
   dependencies: SandboxRequestsDependencies,
 ): Effect.Effect<Composer, never, Reporter | HttpClient.HttpClient> {
   return Effect.gen(function* () {
-    const { deviceId, client, socket, arch, restarted, switchedOn } = dependencies;
+    const { deviceId, client, socket, arch, serve, switchedOn } = dependencies;
     const gate = yield* SubscriptionRef.make(false);
+    const serving = yield* SubscriptionRef.make(false);
 
-    const asking = SubscriptionRef.changes(gate).pipe(
-      Stream.filter((on) => on),
+    const asking = Stream.zipLatest(
+      SubscriptionRef.changes(gate),
+      SubscriptionRef.changes(serving),
+    ).pipe(
+      Stream.filter(([on, up]) => on && up),
       Stream.runHead,
     );
+
+    const servedNow = (now: HostVmsServe) => {
+      if (now.state === SMOLVM_SERVE_STATE.UNANSWERED) return SubscriptionRef.set(serving, false);
+
+      if (!now.restarted) return SubscriptionRef.set(serving, true);
+
+      return SubscriptionRef.set(serving, false).pipe(
+        Effect.andThen(stoppedLeftRunning(socket)),
+        Effect.andThen(SubscriptionRef.set(serving, true)),
+      );
+    };
 
     const services = yield* Effect.context<Reporter | HttpClient.HttpClient>();
     const outcomeOf = vmAnswers(socket, arch);
@@ -449,7 +465,7 @@ export function composeSandboxRequests(
         Stream.runForEach(switchedOn, (on) => SubscriptionRef.set(gate, on)),
       );
 
-      if (restarted) yield* stoppedLeftRunning(socket);
+      yield* Effect.forkScoped(Stream.runForEach(serve, servedNow));
       const answering = yield* FiberSet.make();
       yield* Effect.forkScoped(followed(answering));
     }).pipe(Effect.provideContext(services));
