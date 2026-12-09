@@ -195,7 +195,9 @@ const ToastBody = memo(function ToastBody({
           {chip === undefined ? (
             <BaseToast.Title render={<span className={TOAST_LINE} />}>
               <Text variant={TEXT_VARIANT.SECTION} as={TEXT_ELEMENT.SPAN} className={TOAST_WORDS}>
-                <ReplayWords unmasked={replayUnmasked}>{words}</ReplayWords>
+                <ReplayWords unmasked={replayUnmasked}>
+                  {afterChip === undefined ? words : `${words} ${afterChip}`}
+                </ReplayWords>
               </Text>
             </BaseToast.Title>
           ) : (
