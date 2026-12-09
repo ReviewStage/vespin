@@ -510,6 +510,9 @@ function fittedThread(earlier: readonly SlackThreadMessage[], room: number): str
   const [first, ...replies] = earlier.map(threadLine);
 
   if (first === undefined) return "";
+  const whole = escapeHtmlText([first, ...replies].join("\n"));
+
+  if (whole.length <= room) return whole;
   const head = fencedWithin(first, Math.floor(room / ROOT_SHARE), CUT_MARK);
   let left = room - head.length - LEFT_OUT_MARK.length;
   const newestFirst: string[] = [];
@@ -634,7 +637,6 @@ const continueFromSlack = Effect.fnUntraced(function* (
   source: Agent,
   permalink: Option.Option<string>,
   attachments: readonly AgentAttachment[],
-  earlier: readonly SlackThreadMessage[],
 ) {
   const thread = threadOf(addressed);
 
@@ -656,7 +658,7 @@ const continueFromSlack = Effect.fnUntraced(function* (
       idempotencyKey: addressed.eventId,
       choice: undefined,
       prompt: undefined,
-      note: followUpPrompt(addressed, permalink, earlier),
+      note: followUpPrompt(addressed, permalink),
       attachments,
       from: { agentId: source.id },
       summaryModel,
@@ -750,7 +752,6 @@ const sendToAgent = Effect.fnUntraced(function* (
       agent.value,
       permalink,
       attachments,
-      earlier,
     );
 
     return;
