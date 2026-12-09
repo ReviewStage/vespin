@@ -23,7 +23,9 @@ const SANDBOX = "agent-7f3a";
 const DIGEST = `sha256:${"a".repeat(64)}`;
 const DEFAULT_GROUP = "ubuntu";
 
-const MACHINES = "/api/v1/machines";
+const SMOLVM_API = "/api";
+
+const MACHINES = `${SMOLVM_API}/v1/machines`;
 
 interface SmolvmCall {
   readonly method: string;
