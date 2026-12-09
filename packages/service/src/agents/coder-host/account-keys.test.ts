@@ -4,16 +4,20 @@ import { parseKeyRing, sealProviderKey } from "@repo/database/models/provider-ke
 import { saveProviderKey } from "@repo/database/models/provider-key-store";
 import { user } from "@repo/database/schemas/auth";
 import { openHostedStoreTestDatabase } from "@repo/database/testing";
+import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import {
   type ModelApiProvider,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   type ProviderKeyProvider,
 } from "@repo/features/provider-key-wire";
+import { SANDBOX_PROVIDER } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Redacted, Result } from "effect";
 import { afterAll, test } from "vitest";
+import { keyEnvironmentOn } from "../../accounts/own-api-key.js";
 import { USER_ROLE } from "../../admin/admin-access.js";
+import type { SandboxedAgent } from "../machine/in-sandbox.js";
 import { ownKeyOf } from "./account-keys.js";
 
 const database = await openHostedStoreTestDatabase();
@@ -73,16 +77,21 @@ async function ownKey(
   preferred: ModelApiProvider,
   ring: string | null = RING.HELD,
   standIns: Partial<Record<ProviderKeyProvider, string>> = {},
+  on: SandboxedAgent = { machine: AGENT_MACHINE.VERCEL },
 ) {
   const previewApiKeys = Object.fromEntries(
     Object.entries(standIns).map(([provider, key]) => [provider, Redacted.make(key)]),
   );
 
   const own = await database.run(
-    ownKeyOf(userId, preferred, {
-      providerKeyEncryptionKeys: ring === null ? undefined : Redacted.make(ring),
-      previewApiKeys,
-    }),
+    ownKeyOf(
+      userId,
+      preferred,
+      keyEnvironmentOn(on, {
+        providerKeyEncryptionKeys: ring === null ? undefined : Redacted.make(ring),
+        previewApiKeys,
+      }),
+    ),
   );
 
   return own === undefined ? undefined : { provider: own.provider, key: Redacted.value(own.key) };
@@ -145,4 +154,22 @@ test("a call beside an account's agents, such as chapters or a replay's summary,
   assert.equal(await ownKey(setupTokenOnly, PROVIDER_KEY_PROVIDER.ANTHROPIC), undefined);
   assert.equal(await ownKey(both, PROVIDER_KEY_PROVIDER.ANTHROPIC, RING.OTHER), undefined);
   assert.equal(await ownKey(both, PROVIDER_KEY_PROVIDER.ANTHROPIC, null), undefined);
+});
+
+test("a Preview's stand-in key reaches an admin's cloud agent with no key of its own, and never one on the member's Mac, in a host VM or a folder", async () => {
+  const admin = await accountWithKeys({}, USER_ROLE.ADMIN);
+  const standIns = { [PROVIDER_KEY_PROVIDER.ANTHROPIC]: "sk-ant-preview-stand-in-1111" };
+
+  const onMac = (sandboxProvider: SandboxedAgent["sandboxProvider"]) =>
+    ownKey(admin, PROVIDER_KEY_PROVIDER.ANTHROPIC, RING.HELD, standIns, {
+      machine: AGENT_MACHINE.DEVICE,
+      sandboxProvider,
+    });
+
+  assert.deepEqual(await ownKey(admin, PROVIDER_KEY_PROVIDER.ANTHROPIC, RING.HELD, standIns), {
+    provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+    key: "sk-ant-preview-stand-in-1111",
+  });
+  assert.equal(await onMac(SANDBOX_PROVIDER.HOST), undefined);
+  assert.equal(await onMac(null), undefined);
 });
