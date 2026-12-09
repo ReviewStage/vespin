@@ -24,6 +24,12 @@ function askHasControls(ask: InboxAsk): boolean {
   return ask.type !== INBOX_ASK.ANSWER || ask.fields !== undefined;
 }
 
+function picksNothing(answers: InboxAnswers): boolean {
+  const picks = [answers.steps, answers.choices, answers.values];
+
+  return answers.reply === INBOX_REPLY.ANSWERED && picks.every((each) => (each ?? []).length === 0);
+}
+
 function fieldOfValue({ label, value }: InboxFormValue): InboxField {
   if (Predicate.isNumber(value)) return { type: INBOX_FIELD.NUMBER, label };
 
@@ -67,7 +73,9 @@ function answeredAskOf(
 ): InboxAnsweredAsk | undefined {
   const ask = asked === undefined ? askOfAnswers(answers) : asked;
 
-  if (ask === undefined || !knownAsk(ask) || !askHasControls(ask)) return undefined;
+  if (ask === undefined || !knownAsk(ask) || !askHasControls(ask) || picksNothing(answers)) {
+    return undefined;
+  }
 
   return { ask, draft: answeredDraft(ask, answers) };
 }
@@ -108,9 +116,11 @@ export function inboxAnsweredMarks(thread: readonly InboxMessage[]): ReadonlySet
 
       if (ask?.status !== INBOX_ASK_STATUS.ANSWERED) return [];
 
-      const replied = answerOf(thread, message.id)?.answers !== undefined;
+      const answers = answerOf(thread, message.id)?.answers;
 
-      return !replied || (knownAsk(ask) && !askHasControls(ask)) ? [message.id] : [];
+      if (answers === undefined) return [message.id];
+
+      return knownAsk(ask) && (!askHasControls(ask) || picksNothing(answers)) ? [message.id] : [];
     }),
   );
 }
