@@ -288,4 +288,22 @@ it.layer(SUITE)("the agent terminals procedures", (it) => {
         assert.deepEqual(sandbox.asked, []);
       }),
   );
+
+  it.effect(
+    "a cloud agent's new terminal is refused before its sandbox is woken or started in",
+    () =>
+      Effect.gen(function* () {
+        const { userId, agent } = yield* openAgent;
+        const sandbox = scriptedSandbox(SANDBOX_STATE.STOPPED);
+        const call = yield* standing(new Map([["Bearer owner", userId]]), sandbox.layer);
+
+        const opened = yield* call(terminalsOf(agent.id), "Bearer owner", {
+          method: "POST",
+          body: {},
+        });
+
+        assert.deepEqual(opened, { status: 403, body: { error: "not-permitted" } });
+        assert.deepEqual(sandbox.asked, []);
+      }),
+  );
 });
