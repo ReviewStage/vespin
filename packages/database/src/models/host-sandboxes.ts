@@ -5,7 +5,7 @@ import {
   type DeviceArch,
 } from "@repo/features/device-agent-wire";
 import { readingUnknownAs, SANDBOX_PROVIDER } from "@repo/wire";
-import { and, eq, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
 import { Effect, type Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
@@ -181,6 +181,40 @@ const findMachine = SqlSchema.findOneOption({
         })
         .from(device)
         .where(and(eq(device.id, deviceId), eq(device.userId, userId), isNull(device.removedAt))),
+    ),
+});
+
+const setDeletedOnDevice = SqlSchema.void({
+  Request: Schema.Struct({ userId: Schema.String, deviceId: Schema.String }),
+  execute: ({ userId, deviceId }) =>
+    Database.use((db) =>
+      db
+        .update(hostSandboxTable)
+        .set({ desiredState: HOST_SANDBOX_STATE.DELETED })
+        .where(
+          and(
+            eq(hostSandboxTable.userId, userId),
+            eq(hostSandboxTable.deviceId, deviceId),
+            notDeleted,
+          ),
+        ),
+    ),
+});
+
+const setDevice = SqlSchema.void({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    from: Schema.Array(Schema.String),
+    to: Schema.String,
+  }),
+  execute: ({ userId, from, to }) =>
+    Database.use((db) =>
+      db
+        .update(hostSandboxTable)
+        .set({ deviceId: to })
+        .where(
+          and(eq(hostSandboxTable.userId, userId), inArray(hostSandboxTable.deviceId, [...from])),
+        ),
     ),
 });
 
@@ -515,4 +549,19 @@ export function hostSandboxesOnDevice(
   deviceId: string,
 ): HostSandboxEffect<readonly HostSandbox[]> {
   return findOnDevice({ userId, deviceId });
+}
+
+export function markHostSandboxesOnDeviceDeleted(
+  userId: string,
+  deviceId: string,
+): HostSandboxEffect<void> {
+  return setDeletedOnDevice({ userId, deviceId });
+}
+
+export function moveHostSandboxes(
+  userId: string,
+  from: readonly string[],
+  to: string,
+): HostSandboxEffect<void> {
+  return setDevice({ userId, from, to });
 }

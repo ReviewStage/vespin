@@ -1,12 +1,20 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import { DEVICE_ARCH, DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import { eq, sql } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { Database } from "../../core/query.js";
 import { device } from "../../schemas/device.js";
 import { HOST_SANDBOX_STATE } from "../../schemas/host-sandbox.js";
-import { getTestDB, hostSandboxOn, openAccounts, openHost } from "../../testing/index.js";
+import {
+  getTestDB,
+  hostSandboxOn,
+  openAccounts,
+  openHost,
+  openWorkspace,
+} from "../../testing/index.js";
+import { removeMachine } from "../device-store.js";
 import {
   claimIdleHostSandbox,
   hostMachineOf,
@@ -17,6 +25,28 @@ import {
   recordHostSandbox,
   reopenHostSandboxIdleClaim,
 } from "../host-sandboxes.js";
+import { enrollOwnDevice, removeHost } from "../host-store.js";
+
+const wantedOf = (name: string) =>
+  Effect.map(
+    hostSandboxNamed(name),
+    Option.map((row) => row.desiredState),
+  );
+
+const enrolledOn = (userId: string, machineId: string) =>
+  Effect.gen(function* () {
+    const id = randomUUID();
+
+    yield* enrollOwnDevice(userId, {
+      id,
+      version: "0.5.0",
+      secretHash: `secret-${randomUUID()}`,
+      machineId,
+      machine: { name: "Air", platform: DEVICE_PLATFORM.DARWIN, arch: DEVICE_ARCH.ARM64 },
+    });
+
+    return id;
+  });
 
 it.layer(getTestDB())("host sandboxes", (it) => {
   it.effect("are found by name, the deleted among them", () =>
@@ -109,6 +139,43 @@ it.layer(getTestDB())("host sandboxes", (it) => {
         ),
         HOST_SANDBOX_STATE.RUNNING,
       );
+    }),
+  );
+
+  it.effect.each([
+    ["host", removeHost],
+    ["machine", removeMachine],
+  ] as const)(
+    "are wanted deleted once their %s is removed, and only by the account that owns it",
+    ([, remove]) =>
+      Effect.gen(function* () {
+        const { owner, other } = yield* openAccounts;
+        const deviceId = yield* enrolledOn(owner, randomUUID());
+        const organizationId = yield* openWorkspace(owner);
+        const theirs = hostSandboxOn({ userId: owner, deviceId, organizationId }, {});
+        yield* recordHostSandbox(theirs);
+
+        yield* remove(other, deviceId);
+        const byOther = yield* wantedOf(theirs.name);
+        yield* remove(owner, deviceId);
+
+        assert.deepEqual(byOther, Option.some(HOST_SANDBOX_STATE.RUNNING));
+        assert.deepEqual(yield* wantedOf(theirs.name), Option.some(HOST_SANDBOX_STATE.DELETED));
+      }),
+  );
+
+  it.effect("move with their Mac when it joins again under a new id", () =>
+    Effect.gen(function* () {
+      const { owner } = yield* openAccounts;
+      const machineId = "c".repeat(64);
+      const before = yield* enrolledOn(owner, machineId);
+      const organizationId = yield* openWorkspace(owner);
+      const kept = hostSandboxOn({ userId: owner, deviceId: before, organizationId }, {});
+      yield* recordHostSandbox(kept);
+
+      const after = yield* enrolledOn(owner, machineId);
+
+      assert.deepEqual(yield* hostSandboxesOnDevice(owner, after), [{ ...kept, deviceId: after }]);
     }),
   );
 });
