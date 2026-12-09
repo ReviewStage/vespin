@@ -67,6 +67,10 @@ const NAME_PREFIX = "reproof";
 
 const MACHINE_STATE = { RUNNING: "running", PAUSED: "paused", STOPPED: "stopped" } as const;
 
+const SESSION_STATE = { RUNNING: "running" } as const;
+
+const QUIET_SESSION = "non-interactive exec session survives pause";
+
 const HTTP = { OK: 200, CREATED: 201, NO_CONTENT: 204, NOT_FOUND: 404 } as const;
 
 const OUTCOME = { PASS: "PASS", FAIL: "FAIL", INFO: "INFO" } as const;
@@ -79,6 +83,7 @@ const WAIT = {
   ARCHIVE_MS: 5 * 60_000,
   ARCHIVE_EVERY_MS: 5_000,
   COUNTER_ADVANCE_MS: 2_500,
+  SESSION_PID_MS: 15_000,
   PROBE_SECONDS: 5,
 } as const;
 
@@ -105,6 +110,7 @@ const GUEST = {
   FILE: "/var/tmp/reproof-file",
   COUNTER: "/var/tmp/reproof-counter",
   SESSION_PID: "/var/tmp/reproof-session.pid",
+  QUIET_SESSION_PID: "/var/tmp/reproof-quiet-session.pid",
 } as const;
 
 const ROUTER_PORTS = [80, 53] as const;
@@ -150,6 +156,7 @@ const decodeExec = Schema.decodeUnknownSync(
 const decodeSession = Schema.decodeUnknownSync(
   Schema.fromJsonString(
     Schema.Struct({
+      state: Schema.optionalKey(Schema.String),
       done: Schema.Boolean,
       exitCode: Schema.optionalKey(Schema.NullOr(Schema.Int)),
       error: Schema.optionalKey(Schema.NullOr(Schema.String)),
@@ -245,6 +252,14 @@ const timed = async <A>(work: () => Promise<A>) => {
 const failureWords = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
 
 const interrupted = () => new Error("interrupted by Ctrl-C");
+
+const guarded = <A>(run: Run, name: string, work: () => Promise<A>) =>
+  work().catch((cause: unknown) => {
+    if (run.stop.signal.aborted) throw cause;
+    report(run, OUTCOME.FAIL, name, `— ${failureWords(cause)}`);
+
+    return undefined;
+  });
 
 const deadlineOf = (run: Run, method: string, path: string, ask: Ask) => {
   if (run.stop.signal.aborted && ask.whileStopping !== true) throw interrupted();
@@ -833,28 +848,70 @@ const counterAdvancing = async (run: Run, vm: string, pid: string) => {
   };
 };
 
-const sessionStarted = async (run: Run, vm: string, execId: string) =>
+const execPath = (vm: string, execId: string) =>
+  machinePath(vm, `execs/${encodeURIComponent(execId)}`);
+
+const sessionStarted = async (
+  run: Run,
+  vm: string,
+  execId: string,
+  interactive: boolean,
+  pidFile: string,
+) =>
   answeredOk(run, "POST", machinePath(vm, "execs"), {
     body: {
-      command: ["sh", "-c", `echo $$ > ${GUEST.SESSION_PID}; exec sleep 100000`],
+      command: ["sh", "-c", `echo $$ > ${pidFile}; exec sleep 100000`],
       execId,
-      interactive: true,
+      interactive,
       tty: false,
       autoStart: false,
     },
   });
 
-const sessionAfterResume = async (run: Run, vm: string, execId: string) => {
-  const answer = await called(
-    run,
-    "GET",
-    `${machinePath(vm, `execs/${encodeURIComponent(execId)}`)}?after=0&wait=0`,
-  );
+const sessionRead = async (run: Run, vm: string, execId: string) => {
+  const answer = await called(run, "GET", `${execPath(vm, execId)}?after=0&wait=0`);
 
-  const read =
-    answer.status === HTTP.OK
-      ? JSON.stringify(decodeSession(answer.body))
-      : `answered ${answer.status}`;
+  return { answer, session: answer.status === HTTP.OK ? decodeSession(answer.body) : undefined };
+};
+
+const sessionPid = async (run: Run, vm: string, pidFile: string) => {
+  const deadline = performance.now() + WAIT.SESSION_PID_MS;
+
+  while (performance.now() < deadline) {
+    const { exitCode, stdout } = await ran(run, vm, `cat ${pidFile}`);
+
+    if (exitCode === 0 && GUEST_READ.COUNT.test(stdout.trim())) return stdout.trim();
+    await sleep(WAIT.EXEC_EVERY_MS);
+  }
+
+  throw new Error(`${vm}: ${pidFile} held no pid after ${seconds(WAIT.SESSION_PID_MS)}`);
+};
+
+const quietSessionStarted = async (run: Run, vm: string, execId: string) => {
+  await sessionStarted(run, vm, execId, false, GUEST.QUIET_SESSION_PID);
+
+  return sessionPid(run, vm, GUEST.QUIET_SESSION_PID);
+};
+
+const quietSessionHeld = async (run: Run, vm: string, execId: string, pid: string) => {
+  const { answer, session } = await sessionRead(run, vm, execId);
+  const listed = await called(run, "GET", machinePath(vm, "execs"));
+  const inGuest = await ran(run, vm, `kill -0 ${pid} && tr '\\0' ' ' < /proc/${pid}/cmdline`);
+  const sessionRunning = session?.state === SESSION_STATE.RUNNING && !session.done;
+  const processAlive = inGuest.exitCode === 0 && inGuest.stdout.includes("sleep");
+  checked(
+    run,
+    sessionRunning && processAlive && listed.body.includes(execId),
+    QUIET_SESSION,
+    `— exec ${execId}: ${session === undefined ? `GET answered ${answer.status}` : JSON.stringify(session)}; ${listed.body.includes(execId) ? "listed" : "not listed"} in GET execs; pid ${pid} from before the pause ${processAlive ? `alive (${inGuest.stdout.trim()})` : "gone"}`,
+  );
+  await called(run, "DELETE", execPath(vm, execId));
+};
+
+const sessionAfterResume = async (run: Run, vm: string, execId: string) => {
+  const { answer, session } = await sessionRead(run, vm, execId);
+
+  const read = session === undefined ? `answered ${answer.status}` : JSON.stringify(session);
 
   const listed = await called(run, "GET", machinePath(vm, "execs"));
   const alive = (await ran(run, vm, `kill -0 "$(cat ${GUEST.SESSION_PID})"`)).exitCode === 0;
@@ -862,9 +919,9 @@ const sessionAfterResume = async (run: Run, vm: string, execId: string) => {
     run,
     OUTCOME.INFO,
     "exec-session-across-pause",
-    `process ${alive ? "ALIVE" : "gone"} after resume; GET execs/${execId} ${read}; GET execs ${listed.status} ${listed.body.trim().slice(0, 300)}`,
+    `— interactive: true and unread, so smolvm kills it once nobody reads it for its detach grace (120 s); this pause lasts seconds, so the line shows only how such a session reads after one resume and asserts nothing. Process ${alive ? "ALIVE" : "gone"} after resume; GET execs/${execId} ${read}; GET execs ${listed.status} ${listed.body.trim().slice(0, 300)}`,
   );
-  await called(run, "DELETE", machinePath(vm, `execs/${encodeURIComponent(execId)}`));
+  await called(run, "DELETE", execPath(vm, execId));
 };
 
 const runtimeOf = async (run: Run, vm: string) => (await machineOf(run, vm))?.runtime ?? undefined;
@@ -874,7 +931,9 @@ const pauseResume = async (run: Run, vm: string) => {
   const token = randomBytes(8).toString("hex");
   const pid = await workload(run, vm, token);
   const execId = `${NAME_PREFIX}-${run.settings.runId}-session`;
-  await sessionStarted(run, vm, execId);
+  await sessionStarted(run, vm, execId, true, GUEST.SESSION_PID);
+  const quietId = `${NAME_PREFIX}-${run.settings.runId}-quiet`;
+  const quietPid = await guarded(run, QUIET_SESSION, () => quietSessionStarted(run, vm, quietId));
   const boot = await bootId(run, vm);
   const runtimeBefore = await runtimeOf(run, vm);
 
@@ -929,6 +988,9 @@ const pauseResume = async (run: Run, vm: string) => {
   );
   checked(run, await fileHeld(run, vm, token), "file survives pause", GUEST.FILE);
   await sessionAfterResume(run, vm, execId);
+
+  if (quietPid !== undefined)
+    await guarded(run, QUIET_SESSION, () => quietSessionHeld(run, vm, quietId, quietPid));
 
   return token;
 };
@@ -1373,14 +1435,6 @@ const seedVm = async (run: Run) => {
 
   return { seed, token, pid: await workload(run, seed, token) };
 };
-
-const guarded = <A>(run: Run, name: string, work: () => Promise<A>) =>
-  work().catch((cause: unknown) => {
-    if (run.stop.signal.aborted) throw cause;
-    report(run, OUTCOME.FAIL, name, `— ${failureWords(cause)}`);
-
-    return undefined;
-  });
 
 const steps = async (run: Run) => {
   await preflight(run);
