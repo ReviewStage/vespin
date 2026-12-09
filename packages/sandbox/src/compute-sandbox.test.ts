@@ -314,6 +314,33 @@ it.effect("a snapshot is taken only once the stale secret files are gone", () =>
   }),
 );
 
+it.effect("swap is off while a snapshot is taken and on again once it is", () =>
+  Effect.gen(function* () {
+    const seen: string[] = [];
+
+    const memory = memorySandbox(
+      {
+        run: (command) => {
+          if (command.ask.command.startsWith("swap")) seen.push(command.ask.command);
+
+          return undefined;
+        },
+        refuse: (call) => {
+          if (call === MEMORY_CALL.SNAPSHOT) seen.push("snapshot");
+
+          return undefined;
+        },
+        snapshotLeaves: SANDBOX_STATUS.RUNNING,
+      },
+      { swapOffForSnapshot: true },
+    );
+
+    yield* memory.service.snapshot(yield* memory.service.create(CREATE_ASK));
+
+    assert.deepEqual(seen, ["swapoff", "snapshot", "swapon"]);
+  }),
+);
+
 it.effect("a sweep the provider never answers holds a reopen for ten seconds at most", () =>
   Effect.gen(function* () {
     const memory = memorySandbox({
