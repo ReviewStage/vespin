@@ -94,7 +94,20 @@ const setStarted = SqlSchema.findAll({
     Database.use((db) =>
       db
         .update(hostSandboxTable)
-        .set({ desiredState: HOST_SANDBOX_STATE.RUNNING, startedAt: at })
+        .set({ desiredState: HOST_SANDBOX_STATE.RUNNING, startedAt: at, lastUsedAt: at })
+        .where(and(eq(hostSandboxTable.name, name), notDeleted))
+        .returning({ name: hostSandboxTable.name }),
+    ),
+});
+
+const setRunning = SqlSchema.findAll({
+  Request: Schema.Struct({ name: Schema.String, at: Schema.Date }),
+  Result: NamedSchema,
+  execute: ({ name, at }) =>
+    Database.use((db) =>
+      db
+        .update(hostSandboxTable)
+        .set({ desiredState: HOST_SANDBOX_STATE.RUNNING, lastUsedAt: at })
         .where(and(eq(hostSandboxTable.name, name), notDeleted))
         .returning({ name: hostSandboxTable.name }),
     ),
@@ -294,6 +307,10 @@ export function markHostSandboxWanted(
 
 export function markHostSandboxStarted(name: string, at: Date): HostSandboxEffect<boolean> {
   return Effect.map(setStarted({ name, at }), (rows) => rows.length > 0);
+}
+
+export function markHostSandboxRunning(name: string, at: Date): HostSandboxEffect<boolean> {
+  return Effect.map(setRunning({ name, at }), (rows) => rows.length > 0);
 }
 
 export function recordHostSandboxArch(name: string, arch: DeviceArch): HostSandboxEffect<void> {
