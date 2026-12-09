@@ -1,10 +1,8 @@
 import path from "node:path";
 import { SMOLVM_VERSION } from "@repo/agent-runner/pins";
 import {
-  DEVICE_ARCH,
   DEVICE_PLATFORM,
   DEVICE_VMS_UNAVAILABLE,
-  type DeviceArch,
   type DevicePlatform,
   type DeviceVmsUnavailable,
 } from "@repo/features/device-agent-wire";
@@ -38,7 +36,6 @@ const STDERR_TAIL = 2048;
 
 export interface HostVmsOptions {
   readonly platform: DevicePlatform;
-  readonly arch: DeviceArch;
   readonly smolvm: string;
   readonly stateRoot: string;
 }
@@ -63,15 +60,8 @@ const kvmUnavailable = Effect.gen(function* () {
   return openable ? undefined : DEVICE_VMS_UNAVAILABLE.KVM_NOT_OPENABLE;
 });
 
-const machineUnavailable = (options: HostVmsOptions) => {
-  if (options.platform === DEVICE_PLATFORM.DARWIN) {
-    return Effect.succeed(
-      options.arch === DEVICE_ARCH.ARM64 ? undefined : DEVICE_VMS_UNAVAILABLE.INTEL_MAC,
-    );
-  }
-
-  return kvmUnavailable;
-};
+const machineUnavailable = (options: HostVmsOptions) =>
+  options.platform === DEVICE_PLATFORM.DARWIN ? Effect.undefined : kvmUnavailable;
 
 const ran = (command: string, args: readonly string[]) =>
   Effect.scoped(

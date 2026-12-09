@@ -254,7 +254,6 @@ const follow = (runtime: HostRuntime, releases: HostReleases | undefined) =>
       pid: process.pid,
       vms: hostVms({
         platform: runtime.os.platform,
-        arch: boxArch,
         smolvm: path.join(installFolder, HOST_SMOLVM.FOLDER),
         stateRoot,
       }),

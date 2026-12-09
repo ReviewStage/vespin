@@ -2,11 +2,7 @@ import path from "node:path";
 import { NodeFileSystem } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
 import { SMOLVM_VERSION } from "@repo/agent-runner/pins";
-import {
-  DEVICE_ARCH,
-  DEVICE_PLATFORM,
-  DEVICE_VMS_UNAVAILABLE,
-} from "@repo/features/device-agent-wire";
+import { DEVICE_PLATFORM, DEVICE_VMS_UNAVAILABLE } from "@repo/features/device-agent-wire";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { Duration, Effect, Fiber, Layer } from "effect";
 import * as FileSystem from "effect/FileSystem";
@@ -29,7 +25,6 @@ describe("hostVms", () => {
       const probe = yield* Effect.forkChild(
         hostVms({
           platform: DEVICE_PLATFORM.DARWIN,
-          arch: DEVICE_ARCH.ARM64,
           smolvm: path.join(stateRoot, "install"),
           stateRoot,
         }),
@@ -58,7 +53,6 @@ describe("hostVms", () => {
 
       const unavailable = yield* hostVms({
         platform: DEVICE_PLATFORM.LINUX,
-        arch: DEVICE_ARCH.X64,
         smolvm: path.join(stateRoot, "install"),
         stateRoot,
       }).pipe(
@@ -87,7 +81,6 @@ describe("hostVms", () => {
 
       const unavailable = yield* hostVms({
         platform: DEVICE_PLATFORM.DARWIN,
-        arch: DEVICE_ARCH.ARM64,
         smolvm: path.join(stateRoot, "install"),
         stateRoot,
       });
