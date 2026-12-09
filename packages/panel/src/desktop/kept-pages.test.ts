@@ -274,6 +274,8 @@ test("a kept page that is hidden is drawn as not shown, writes nothing while its
   assert.equal(hiddenPanes(), 2);
   assert.deepEqual(shownInHiddenPanes(), []);
 
+  act(() => window.dispatchEvent(new Event("pointermove")));
+  await settleWindow();
   const whileHidden = sent.length;
   await layAppState(() => ({
     tasks: listed(TASK_IDS[1], 6_000),
