@@ -253,6 +253,8 @@ const runsCodex = (device: Device): boolean => device.codexExecutable !== null;
 
 const runsCursor = (device: Device): boolean => device.cursorSdk !== null;
 
+const runsGemini = (device: Device): boolean => device.agyExecutable !== null;
+
 function macRunsProvider(device: Device, provider: ModelProvider): boolean {
   switch (provider) {
     case MODEL_PROVIDER.ANTHROPIC:
@@ -262,7 +264,7 @@ function macRunsProvider(device: Device, provider: ModelProvider): boolean {
     case MODEL_PROVIDER.CURSOR:
       return runsCursor(device);
     case MODEL_PROVIDER.GOOGLE:
-      return false;
+      return runsGemini(device);
   }
 }
 

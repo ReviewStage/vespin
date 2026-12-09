@@ -62,6 +62,7 @@ export interface DeviceAgentDevice extends DeviceMachine {
   readonly claudeExecutable: string;
   readonly codexExecutable?: string | undefined;
   readonly cursorSdk?: string | undefined;
+  readonly agyExecutable?: string | undefined;
   readonly capabilities: readonly DeviceCapability[];
   readonly setup?: DeviceSetup | undefined;
   readonly setupFailure?: string | undefined;
@@ -176,13 +177,22 @@ export class HostedDeviceAgentClient {
     deviceId: string,
     device: DeviceAgentDevice,
   ): Effect.Effect<boolean, never, HttpClient.HttpClient> {
-    const { codexExecutable, cursorSdk, capabilities, setup, setupFailure, ...rest } = device;
+    const {
+      codexExecutable,
+      cursorSdk,
+      agyExecutable,
+      capabilities,
+      setup,
+      setupFailure,
+      ...rest
+    } = device;
 
     const input = {
       deviceId,
       ...rest,
       ...(codexExecutable === undefined ? undefined : { codexExecutable }),
       ...(cursorSdk === undefined ? undefined : { cursorSdk }),
+      ...(agyExecutable === undefined ? undefined : { agyExecutable }),
       ...(capabilities.length === 0 ? undefined : { capabilities }),
       ...(setup === undefined ? undefined : { setup }),
       ...(setup === undefined || setupFailure === undefined ? undefined : { setupFailure }),

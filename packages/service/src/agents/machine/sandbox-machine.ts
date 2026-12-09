@@ -205,6 +205,7 @@ const SANDBOX_LAYOUT: MachineLayout = {
   claudeExecutable: undefined,
   codexExecutable: CODEX_PIN.LINK,
   cursorSdk: CURSOR_SDK_ENTRY,
+  agyExecutable: undefined,
   codexHome: CODEX_PIN.HOME,
   linesRead: true,
   diskSessions: false,

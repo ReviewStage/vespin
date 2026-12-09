@@ -547,6 +547,7 @@ export type AgyToolListing = typeof AgyToolListingSchema.Type;
 export const GeminiConfigSchema = Schema.Struct({
   harness: Schema.Literal(RUNNER_HARNESS.GEMINI),
   cwd: Schema.String,
+  executable: Schema.optionalKey(Schema.String),
   agentId: Schema.optionalKey(Schema.String),
   session: Schema.optionalKey(Schema.String),
   model: Schema.String,

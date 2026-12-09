@@ -301,6 +301,7 @@ export const deviceAgentRegisterRequestSchema = EffectSchema.Struct({
   claudeExecutable: macPath,
   codexExecutable: EffectSchema.optionalKey(macPath),
   cursorSdk: EffectSchema.optionalKey(macPath),
+  agyExecutable: EffectSchema.optionalKey(macPath),
   capabilities: EffectSchema.optionalKey(
     EffectSchema.Array(EffectSchema.Literals(Object.values(DEVICE_CAPABILITY))).check(
       EffectSchema.isMaxLength(16),
