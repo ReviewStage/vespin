@@ -1318,61 +1318,55 @@ interface RestoreSource<Row> {
   readonly inParts: boolean;
 }
 
-function restoredBehind<Row extends object, Change>(
-  holding: Holding<Row, Change>,
-  source: RestoreSource<Row>,
-  behind: RestoredBehind<Row>,
-): Effect.Effect<Effect.Effect<void>, never, Scope.Scope> {
+type PartTaken<Row> = (
+  part: readonly string[],
+) => Effect.Effect<ReadonlyMap<string, Row> | undefined>;
+
+function leadingTaken<Row>(
+  keys: readonly string[],
+  took: PartTaken<Row>,
+  leads: (row: Row) => boolean,
+): Effect.Effect<boolean> {
   return Effect.gen(function* () {
-    const { keys, read, placed, whole } = source;
-    const { leads } = behind;
-    const known = new Set(keys);
-    const taken = new Set<string>();
-
-    const took = (part: readonly string[]) =>
-      Effect.flatMap(read(part), (loaded) => {
-        if (loaded === undefined) return Effect.undefined;
-
-        for (const key of part) taken.add(key);
-
-        return Effect.as(placed(loaded, part), loaded);
-      });
-
-    const trails = (loaded: ReadonlyMap<string, Row>, part: readonly string[]) =>
-      part.some((key) => {
-        const row = loaded.get(key);
-
-        return row !== undefined && leads !== undefined && !leads(row);
-      });
-
-    for (let at = 0; leads !== undefined && at < keys.length; at += RESTORED_PART) {
+    for (let at = 0; at < keys.length; at += RESTORED_PART) {
       const part = keys.slice(at, at + RESTORED_PART);
       const loaded = yield* took(part);
 
-      if (loaded === undefined) return yield* Effect.as(whole, Effect.void);
+      if (loaded === undefined) return false;
 
-      if (trails(loaded, part)) break;
+      const trails = part.some((key) => {
+        const row = loaded.get(key);
+
+        return row !== undefined && !leads(row);
+      });
+
+      if (trails) return true;
     }
 
-    const named = [...new Set(behind.with?.(keys) ?? [])].filter(
-      (key) => known.has(key) && !taken.has(key),
-    );
+    return true;
+  });
+}
 
-    if (named.length > 0 && (yield* took(named)) === undefined) {
-      return yield* Effect.as(whole, Effect.void);
+function takenInParts<Row>(
+  left: () => readonly string[],
+  took: PartTaken<Row>,
+  whole: Effect.Effect<void>,
+): Effect.Effect<void> {
+  return Effect.gen(function* () {
+    const keys = left();
+
+    for (let at = 0; at < keys.length; at += RESTORED_PART) {
+      if (at > 0) yield* Effect.yieldNow;
+
+      if ((yield* took(keys.slice(at, at + RESTORED_PART))) === undefined) return yield* whole;
     }
+  });
+}
 
-    const inParts = Effect.gen(function* () {
-      const left = keys.filter((key) => !taken.has(key) && !holding.held.has(key));
-
-      for (let at = 0; at < left.length; at += RESTORED_PART) {
-        if (at > 0) yield* Effect.yieldNow;
-
-        if ((yield* took(left.slice(at, at + RESTORED_PART))) === undefined) return yield* whole;
-      }
-    });
-
-    const rest = source.inParts ? inParts : whole;
+function startedOnce(
+  rest: Effect.Effect<void>,
+): Effect.Effect<Effect.Effect<void>, never, Scope.Scope> {
+  return Effect.gen(function* () {
     const scope = yield* Effect.scope;
     const done = yield* Deferred.make<void>();
     let started = false;
@@ -1388,6 +1382,43 @@ function restoredBehind<Row extends object, Change>(
     });
 
     return Effect.andThen(start, Deferred.await(done));
+  });
+}
+
+function restoredBehind<Row extends object, Change>(
+  holding: Holding<Row, Change>,
+  source: RestoreSource<Row>,
+  behind: RestoredBehind<Row>,
+): Effect.Effect<Effect.Effect<void>, never, Scope.Scope> {
+  return Effect.gen(function* () {
+    const { keys, read, placed, whole } = source;
+    const known = new Set(keys);
+    const taken = new Set<string>();
+
+    const took: PartTaken<Row> = (part) =>
+      Effect.flatMap(read(part), (loaded) => {
+        if (loaded === undefined) return Effect.undefined;
+
+        for (const key of part) taken.add(key);
+
+        return Effect.as(placed(loaded, part), loaded);
+      });
+
+    if (behind.leads !== undefined && !(yield* leadingTaken(keys, took, behind.leads))) {
+      return yield* Effect.as(whole, Effect.void);
+    }
+
+    const named = [...new Set(behind.with?.(keys) ?? [])].filter(
+      (key) => known.has(key) && !taken.has(key),
+    );
+
+    if (named.length > 0 && (yield* took(named)) === undefined) {
+      return yield* Effect.as(whole, Effect.void);
+    }
+
+    const left = () => keys.filter((key) => !taken.has(key) && !holding.held.has(key));
+
+    return yield* startedOnce(source.inParts ? takenInParts(left, took, whole) : whole);
   });
 }
 
@@ -1444,9 +1475,10 @@ function placedFromStore<Row extends object, Change>(
 ): Effect.Effect<void> {
   return Effect.suspend(() => {
     const synced = rows.synced.held();
-    const taken = new Map([...loaded].filter(([key]) => !synced.has(key)));
+    const standing = [...loaded].filter(([key]) => !rows.synced.deleted(key));
+    const taken = new Map(standing.filter(([key]) => !synced.has(key)));
 
-    for (const [key, row] of loaded) {
+    for (const [key, row] of standing) {
       holding.reported.set(key, row);
       holding.held.add(key);
     }

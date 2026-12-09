@@ -383,25 +383,13 @@ it.effect(
 
       const { pool } = yield* launched;
 
-      const relaunching = yield* Effect.forkChild(
-        Effect.tap(subject(service, { pool }), (relaunched) => relaunched.settled),
-      );
-
-      for (let turn = 0; turn < 2_000 && relaunching.pollUnsafe() === undefined; turn += 1) {
-        yield* Effect.promise(() => new Promise<void>((resolve) => setImmediate(resolve)));
-      }
-
-      const stood = relaunching.pollUnsafe();
+      const relaunched = yield* subject(service, { pool });
+      yield* relaunched.settled;
+      const said = relaunched.told.find((view) => view.listed === true);
+      const saidAgents = said?.taskAgents?.map((each) => each.id) ?? [];
       archivedReads = undefined;
       released.resolve();
-      yield* Fiber.join(relaunching);
 
-      const said =
-        stood !== undefined && Exit.isSuccess(stood)
-          ? stood.value.told.find((view) => view.listed === true)
-          : undefined;
-
-      const saidAgents = said?.taskAgents?.map((each) => each.id) ?? [];
       assert.ok(
         saidAgents.includes(working.id),
         "the list is said drawn with its unarchived agent",

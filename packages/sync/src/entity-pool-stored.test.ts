@@ -1280,3 +1280,52 @@ it.effect(
       assert.deepEqual(seen, { empty: true, held: "Cy" });
     }),
 );
+
+const UNSTORED: RowKind<Row, FieldChange<Row>> = fieldKind((row: Row) => row.id);
+
+it.effect(
+  "a row another read holds, deleted here while the rows store's read of it is still out, stays deleted once that read lands",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const released = yield* Deferred.make<void>();
+
+        const pool = yield* entityPool({
+          mintKey: () => "key",
+          replayedForMs: Number.POSITIVE_INFINITY,
+          replayRefused: Effect.void,
+          store: {
+            collections: () => undefined,
+            rows: {
+              answered: () => Effect.void,
+              loaded: () => Effect.succeed({ rows: [ADA, BO], cursor: { at: "1" } }),
+              held: () => Effect.succeed({ keys: [ADA.id, BO.id], cursor: { at: "1" } }),
+              keyed: (_read, keys) => {
+                const found = [ADA, BO].filter((row) => keys.includes(row.id));
+
+                return keys.includes(BO.id)
+                  ? Effect.as(Deferred.await(released), found)
+                  : Effect.succeed(found);
+              },
+            },
+          },
+        });
+
+        const owner = yield* standing(
+          pool,
+          { owns: true, restores: FIRST_OF_HELD, kept: KEPT },
+          UNSTORED,
+        );
+
+        const restoring = yield* Effect.forkChild(owner.rows.restored);
+        yield* Effect.yieldNow;
+        const elsewhere = yield* standing(pool, {}, UNSTORED);
+        yield* elsewhere.rows.answer([BO]);
+        yield* pool.write({ ...writing(REMOVED, undefined), kind: UNSTORED }, BO.id);
+        yield* Deferred.succeed(released, undefined);
+        yield* Fiber.join(restoring);
+
+        assert.deepEqual(names(owner.rows), ["Ada"]);
+      }),
+    ),
+);
