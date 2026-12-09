@@ -8,6 +8,7 @@ import {
   hostMachineOf,
   hostSandboxesTagged,
   hostSandboxNamed,
+  idleHostSandboxes,
   markHostSandboxStarted,
   markHostSandboxUsed,
   markHostSandboxWanted,
@@ -26,6 +27,7 @@ import { TOPIC } from "@repo/database/sync/notification";
 import { MAC_PRESENCE } from "@repo/features/agent-wire";
 import {
   SANDBOX_FILE_ENCODING,
+  SANDBOX_IMAGE_REPOSITORY,
   SANDBOX_OUTCOME,
   SANDBOX_REQUEST_BOUNDS,
   SANDBOX_REQUEST_KIND,
@@ -42,7 +44,9 @@ import {
   type OpenedSandbox,
   SANDBOX_CALL,
   SANDBOX_CAPABILITY,
+  SANDBOX_IDLE,
   SANDBOX_STATUS,
+  Sandbox,
   type SandboxCall,
   type SandboxCapability,
   type SandboxCreate,
@@ -53,6 +57,7 @@ import {
   type SandboxTarget,
   SandboxUnavailable,
   SandboxUnsupported,
+  type TouchBound,
 } from "@repo/sandbox";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import {
@@ -95,6 +100,10 @@ const SAID = {
   NO_AGENT: "a host sandbox is made only for a live host agent",
   TOO_BIG: "a file is over a request's size limit",
 } as const;
+
+export const HOST_SANDBOX_IDLE = SANDBOX_IDLE;
+
+const IDLE_SWEEP = { BATCH: 50, CONCURRENCY: 8 } as const;
 
 const IMAGE_DIGEST = /^sha256:[0-9a-f]{64}$/u;
 
@@ -143,8 +152,12 @@ function answered<K extends SandboxRequestKind>(
   return answer.kind === kind;
 }
 
-function pinnedDigestOf(pinned: string): string {
-  return pinned.slice(pinned.lastIndexOf("@") + 1).trim();
+function pinnedDigestOf(pinned: string): string | undefined {
+  const at = pinned.lastIndexOf("@");
+
+  if (pinned.slice(0, at) !== SANDBOX_IMAGE_REPOSITORY) return undefined;
+
+  return pinned.slice(at + 1);
 }
 
 function runningOf(row: HostSandboxRow): string {
@@ -397,9 +410,9 @@ export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
       if (Option.isNone(agent)) return yield* Effect.fail(unavailable(call, SAID.NO_AGENT));
 
       const pinned = yield* Effect.mapError(needs.image, () => unavailable(call, SAID.NO_IMAGE));
-      const image = pinnedDigestOf(pinned);
+      const image = pinnedDigestOf(pinned.trim());
 
-      if (!IMAGE_DIGEST.test(image) || image === PLACEHOLDER_DIGEST) {
+      if (image === undefined || !IMAGE_DIGEST.test(image) || image === PLACEHOLDER_DIGEST) {
         return yield* Effect.fail(unavailable(call, SAID.NO_IMAGE));
       }
 
@@ -564,6 +577,24 @@ export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
       return read.exitCode satisfies CommandExit;
     });
 
+  const touched = (name: string, bound: TouchBound) =>
+    Effect.gen(function* () {
+      const call = SANDBOX_CALL.TOUCH;
+      const row = yield* found(call, name);
+
+      if (Option.isNone(row) || row.value.desiredState !== HOST_SANDBOX_STATE.RUNNING) return false;
+
+      const now = yield* Clock.currentTimeMillis;
+      const idle = Duration.toMillis(HOST_SANDBOX_IDLE);
+      const endsAt = row.value.lastUsedAt.getTime() + idle;
+
+      if (bound.endingWithin !== undefined && endsAt - now > bound.endingWithin) return false;
+
+      const usedAt = Math.max(now, (bound.until ?? now) - idle);
+
+      return yield* stored(call)(markHostSandboxUsed(name, new Date(usedAt)));
+    });
+
   const service: SandboxService = {
     listTagged: (tag, value) =>
       Effect.map(stored(SANDBOX_CALL.LIST)(hostSandboxesTagged(tag, value)), (rows) =>
@@ -641,14 +672,34 @@ export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
       Effect.fail(unsupported(SANDBOX_CALL.INTERACTIVE, SANDBOX_CAPABILITY.INTERACTIVE)),
     updateNetworkPolicy: () => Effect.void,
     snapshot: () => Effect.fail(unsupported(SANDBOX_CALL.SNAPSHOT, SANDBOX_CAPABILITY.SNAPSHOT)),
-    touch: (name) =>
-      Effect.flatMap(Clock.currentTimeMillis, (now) =>
-        stored(SANDBOX_CALL.TOUCH)(markHostSandboxUsed(name, new Date(now))),
-      ),
+    touch: (name, bound = {}) => touched(name, bound),
   };
 
   return service;
 }
+
+export const stopIdleHostSandboxes = (
+  now: number,
+): Effect.Effect<number, unknown, DatabaseServices | Sandbox> =>
+  Effect.gen(function* () {
+    const sandbox = yield* Sandbox;
+    const before = new Date(now - Duration.toMillis(HOST_SANDBOX_IDLE));
+    const idle = yield* idleHostSandboxes(before, IDLE_SWEEP.BATCH);
+
+    const stopped = yield* Effect.forEach(
+      idle,
+      (row) =>
+        sandbox.stop(row.name).pipe(
+          Effect.as(1),
+          Effect.catch((failure) =>
+            Effect.as(Effect.logWarning(`an idle host VM was not stopped: ${failure._tag}`), 0),
+          ),
+        ),
+      { concurrency: IDLE_SWEEP.CONCURRENCY },
+    );
+
+    return stopped.reduce((total, each) => total + each, 0);
+  });
 
 export const hostSandboxLayer = (
   image: Effect.Effect<string, unknown>,

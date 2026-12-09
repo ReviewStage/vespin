@@ -10,6 +10,7 @@ import {
   sandboxRequestsWaiting,
 } from "@repo/database/models/sandbox-request-store";
 import { agentTable } from "@repo/database/schemas/agent";
+import { device } from "@repo/database/schemas/device";
 import { sandboxRequest } from "@repo/database/schemas/device-agent";
 import { getTestDB, openAccount, openAgentOnOwnTask, openHost } from "@repo/database/testing";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
@@ -22,6 +23,7 @@ import {
 } from "@repo/features/sandbox-request-wire";
 import {
   SANDBOX_CAPABILITY,
+  Sandbox,
   type SandboxCreate,
   type SandboxError,
   type SandboxService,
@@ -30,9 +32,9 @@ import {
 } from "@repo/sandbox";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { eq } from "drizzle-orm";
-import { Duration, Effect, Fiber, Option, Redacted, Result } from "effect";
+import { Clock, Duration, Effect, Fiber, Option, Redacted, Result } from "effect";
 import { TestClock } from "effect/testing";
-import { hostSandboxOf } from "./host-sandbox.js";
+import { HOST_SANDBOX_IDLE, hostSandboxOf, stopIdleHostSandboxes } from "./host-sandbox.js";
 
 const KEYS = Redacted.make(`1:${randomBytes(32).toString("base64")}`);
 
@@ -135,8 +137,8 @@ const macAnswered = (userId: string, deviceId: string, mac: FakeMac) =>
     }
   });
 
-const answeredUntilDone = <A, E>(
-  asked: Effect.Effect<A, E>,
+const answeredUntilDone = <A, E, R>(
+  asked: Effect.Effect<A, E, R>,
   answering: Effect.Effect<void, unknown, DatabaseServices>,
 ) =>
   Effect.gen(function* () {
@@ -149,6 +151,16 @@ const answeredUntilDone = <A, E>(
 
     return yield* Fiber.join(fiber);
   });
+
+const macSeenNow = (deviceId: string) =>
+  Effect.flatMap(Clock.currentTimeMillis, (now) =>
+    Database.use((db) =>
+      db
+        .update(device)
+        .set({ lastSeenAt: new Date(now) })
+        .where(eq(device.id, deviceId)),
+    ),
+  );
 
 const openHostAgent = (onHost: boolean) =>
   Effect.gen(function* () {
@@ -173,11 +185,8 @@ const openHostAgent = (onHost: boolean) =>
     const api: SandboxService = hostSandboxOf({ context, keys: KEYS, image });
     const unsealed: SandboxService = hostSandboxOf({ context, keys: undefined, image });
 
-    const unpinned: SandboxService = hostSandboxOf({
-      context,
-      keys: KEYS,
-      image: Effect.succeed(PLACEHOLDER_IMAGE),
-    });
+    const pinnedTo = (pinned: string): SandboxService =>
+      hostSandboxOf({ context, keys: KEYS, image: Effect.succeed(pinned) });
 
     const ask: SandboxCreate = {
       name: `agent-sandbox-${randomUUID()}`,
@@ -190,7 +199,7 @@ const openHostAgent = (onHost: boolean) =>
 
     const answering = macAnswered(userId, host.deviceId, mac);
 
-    return { ...host, agentId, mac, api, unsealed, unpinned, ask, answering };
+    return { ...host, agentId, mac, api, unsealed, pinnedTo, ask, answering };
   });
 
 it.layer(getTestDB())("a host sandbox", (it) => {
@@ -314,15 +323,54 @@ it.layer(getTestDB())("a host sandbox", (it) => {
     }),
   );
 
-  it.effect("refuses for good to make a VM while the host image is only a placeholder", () =>
+  it.effect("refuses for good to make a VM from a placeholder pin or another repository's", () =>
     Effect.gen(function* () {
-      const { unpinned, ask, mac, answering } = yield* openHostAgent(true);
+      const { pinnedTo, ask, mac, answering } = yield* openHostAgent(true);
 
-      const made = yield* Effect.flip(answeredUntilDone(unpinned.create(ask), answering));
+      const refusals = yield* Effect.forEach(
+        [PLACEHOLDER_IMAGE, `ghcr.io/someone-else/agent-image@${DIGEST}`],
+        (pinned) =>
+          Effect.map(
+            Effect.flip(answeredUntilDone(pinnedTo(pinned).create(ask), answering)),
+            (made) => made instanceof SandboxUnavailable && made.retryable,
+          ),
+      );
 
-      assert.equal(made instanceof SandboxUnavailable && made.retryable, false);
+      assert.deepEqual(refusals, [false, false]);
       assert.deepEqual(mac.seen, []);
       assert.deepEqual(yield* hostSandboxNamed(ask.name), Option.none());
+    }),
+  );
+
+  it.effect("stops a VM left idle past its window, and keeps one a touch holds up", () =>
+    Effect.gen(function* () {
+      const { api, ask, mac, answering, deviceId } = yield* openHostAgent(true);
+
+      const swept = Effect.flatMap(Clock.currentTimeMillis, (now) =>
+        answeredUntilDone(
+          Effect.provideService(stopIdleHostSandboxes(now), Sandbox, api),
+          answering,
+        ),
+      );
+
+      yield* answeredUntilDone(api.getOrCreate(ask), answering);
+      const now = yield* Clock.currentTimeMillis;
+      const holdUntil = now + 3 * Duration.toMillis(HOST_SANDBOX_IDLE);
+      const held = yield* api.touch(ask.name, { until: holdUntil });
+
+      yield* TestClock.adjust(Duration.times(HOST_SANDBOX_IDLE, 2));
+      yield* macSeenNow(deviceId);
+      yield* swept;
+      const whileHeld = mac.vms.get(ask.name);
+
+      yield* TestClock.adjust(Duration.times(HOST_SANDBOX_IDLE, 2));
+      yield* macSeenNow(deviceId);
+      yield* swept;
+
+      assert.equal(held, true);
+      assert.equal(whileHeld, SANDBOX_VM_STATE.RUNNING);
+      assert.equal(mac.vms.get(ask.name), SANDBOX_VM_STATE.STOPPED);
+      assert.equal(yield* api.touch(ask.name), false);
     }),
   );
 

@@ -1,6 +1,6 @@
 import { DEVICE_ARCH, DEVICE_CAPABILITY, type DeviceArch } from "@repo/features/device-agent-wire";
 import { SANDBOX_PROVIDER } from "@repo/wire";
-import { and, eq, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
 import { Effect, type Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
@@ -176,9 +176,35 @@ const setUsed = SqlSchema.findAll({
     Database.use((db) =>
       db
         .update(hostSandboxTable)
-        .set({ lastUsedAt: at })
-        .where(and(eq(hostSandboxTable.name, name), notDeleted))
+        .set({
+          lastUsedAt: sql`greatest(${hostSandboxTable.lastUsedAt}, ${at.toISOString()}::timestamptz)`,
+        })
+        .where(
+          and(
+            eq(hostSandboxTable.name, name),
+            eq(hostSandboxTable.desiredState, HOST_SANDBOX_STATE.RUNNING),
+          ),
+        )
         .returning({ name: hostSandboxTable.name }),
+    ),
+});
+
+const findIdle = SqlSchema.findAll({
+  Request: Schema.Struct({ before: Schema.Date, limit: Schema.Number }),
+  Result: HostSandboxSchema,
+  execute: ({ before, limit }) =>
+    Database.use((db) =>
+      db
+        .select(HOST_SANDBOX_COLUMNS)
+        .from(hostSandboxTable)
+        .where(
+          and(
+            eq(hostSandboxTable.desiredState, HOST_SANDBOX_STATE.RUNNING),
+            lt(hostSandboxTable.lastUsedAt, before),
+          ),
+        )
+        .orderBy(hostSandboxTable.lastUsedAt)
+        .limit(limit),
     ),
 });
 
@@ -272,6 +298,13 @@ export function hostSandboxesTagged(
 
 export function markHostSandboxUsed(name: string, at: Date): HostSandboxEffect<boolean> {
   return Effect.map(setUsed({ name, at }), (rows) => rows.length > 0);
+}
+
+export function idleHostSandboxes(
+  before: Date,
+  limit: number,
+): HostSandboxEffect<readonly HostSandbox[]> {
+  return findIdle({ before, limit });
 }
 
 export function retagHostSandbox(
