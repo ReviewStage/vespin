@@ -257,6 +257,12 @@ function gone(call: SandboxCall, detail: string): Refused {
   return new Refused({ call, refusal: refused(REFUSAL.GONE), detail });
 }
 
+function sourceGone(refusal: Refused): Refused {
+  return isGone(refusal)
+    ? new Refused({ ...refusal, refusal: refused(REFUSAL.SNAPSHOT_GONE) })
+    : refusal;
+}
+
 function processSaid(refusal: Refused, pattern: RegExp): boolean {
   return pattern.test(refusal.detail ?? "");
 }
@@ -465,6 +471,8 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
 
       const instance = yield* called(call, () =>
         provider.instances.create(createOptions(ask, sizeClass)),
+      ).pipe(
+        Effect.mapError((refusal) => ("snapshotId" in ask.from ? sourceGone(refusal) : refusal)),
       );
 
       return openedOf(instance, yield* called(call, () => instance.getInfo()));
