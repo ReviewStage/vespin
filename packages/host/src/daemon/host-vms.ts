@@ -150,12 +150,14 @@ const served = Effect.fnUntraced(function* (smolvm: string, stateRoot: string) {
     },
   );
 
-  const healthy = Effect.retry(smolvmHealth(socket), {
-    schedule: Schedule.spaced(HEALTH_EVERY),
-  });
+  const healthy = smolvmHealth(socket).pipe(
+    Effect.retry({ schedule: Schedule.spaced(HEALTH_EVERY) }),
+    Effect.mapError((unanswered) => `smolvm /health unanswered: ${String(unanswered.cause)}`),
+  );
 
-  const exited = Effect.flatMap(server.exitCode, (code) =>
-    Effect.fail(`smolvm serve exited ${Number(code)}`),
+  const exited = server.exitCode.pipe(
+    Effect.mapError((failure) => `smolvm serve exit unreadable: ${failure.message}`),
+    Effect.flatMap((code) => Effect.fail(`smolvm serve exited ${Number(code)}`)),
   );
 
   yield* Effect.raceFirst(healthy, exited);
@@ -189,12 +191,12 @@ export const hostVms = Effect.fnUntraced(function* (
   const server = yield* Scope.fork(yield* Scope.Scope);
   const lost = yield* Deferred.make<void>();
 
-  const watched = (watch: Effect.Effect<never, string | Error>) =>
+  const watched = (watch: Effect.Effect<never, string>) =>
     Effect.forkIn(
       Effect.catch(watch, (failure) =>
         Effect.sync(() =>
           report(`${PRODUCT_NAME} host: smolvm stopped, so this machine registers its VMs again.`, {
-            reason: typeof failure === "string" ? failure : failure.message,
+            reason: failure,
           }),
         ).pipe(Effect.andThen(Deferred.succeed(lost, undefined))),
       ),
