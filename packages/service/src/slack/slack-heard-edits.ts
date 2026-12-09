@@ -66,6 +66,15 @@ const applyEdit = Effect.fnUntraced(function* (heard: SlackHeard, edited: SlackE
 
   if (chatId !== null && Option.isNone(chat)) return;
 
+  if (chatId !== null && Option.isSome(chat)) {
+    yield* editManagerChatMessage(heard.userId, {
+      agentId: heard.agentId,
+      messageId: chatId,
+      text: chat.value.words,
+      now: yield* DateTime.nowAsDate,
+    });
+  }
+
   const line = Option.match(chat, {
     onNone: () => ({
       text: slackEditWords(edited),
@@ -83,18 +92,7 @@ const applyEdit = Effect.fnUntraced(function* (heard: SlackHeard, edited: SlackE
     yield* Effect.logWarning("a Slack edit did not reach its agent", {
       failure: failureKind(sent.failure),
     });
-
-    return;
   }
-
-  if (chatId === null || Option.isNone(chat)) return;
-
-  yield* editManagerChatMessage(heard.userId, {
-    agentId: heard.agentId,
-    messageId: chatId,
-    text: chat.value.words,
-    now: yield* DateTime.nowAsDate,
-  });
 });
 
 const heardIn = Effect.fnUntraced(function* (edited: SlackEdited, scope: SlackEditScope) {
