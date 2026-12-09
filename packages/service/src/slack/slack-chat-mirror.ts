@@ -3,9 +3,10 @@ import type { Agent } from "@repo/database/models/agent-store";
 import { slackThreadOfChatRoot } from "@repo/database/models/slack-installation-store";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { Effect, Option } from "effect";
+import { agentLink } from "../agents/written-mentions.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { SlackBot } from "./slack-bot.js";
-import { slackClipped, slackMarkdownBlock } from "./slack-markdown.js";
+import { slackClipped, slackMarkdownBlock, slackOpenInBlock } from "./slack-markdown.js";
 import { withSlackMentions } from "./slack-message-tool.js";
 import type { SlackSender } from "./slack-sender.js";
 
@@ -51,9 +52,14 @@ export function postChatReplyToSlack(
     const mentioned = yield* withSlackMentions(bot, thread.value.organizationId, plain);
     const words = asks ? `${mentioned}\n\n${ASK_WAITS}` : mentioned;
 
+    const opener =
+      "manager" in author
+        ? [slackOpenInBlock(yield* agentLink(manager.userId, manager.organizationId, manager.id))]
+        : [];
+
     const posted = yield* bot.reply(thread.value.channelId, thread.value.threadTs, {
       text: slackClipped(words, NOTIFICATION_CHARS),
-      blocks: [slackMarkdownBlock(words)],
+      blocks: [slackMarkdownBlock(words), ...opener],
       ...(sender === undefined ? undefined : { sender }),
     });
 

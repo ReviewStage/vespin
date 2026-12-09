@@ -94,6 +94,7 @@ import {
   type SlackUpload,
   type SlackWorkspaceBot,
 } from "./slack-bot.js";
+import { slackOpenInBlock } from "./slack-markdown.js";
 import { slackSenderOf } from "./slack-sender.js";
 import { slackPostFiring } from "./slack-trigger.js";
 import { askDmIn, rewriteThreadDm, settledLine, threadDmAt } from "./thread-dms.js";
@@ -1232,13 +1233,7 @@ export function postTurnToSlack(
     if (Option.isSome(notice)) {
       yield* bot.reply(channelId, threadTs, {
         text: notice.value.text,
-        blocks: [
-          ...notice.value.blocks,
-          {
-            type: "context",
-            elements: [{ type: "mrkdwn", text: `<${link}|Open in ${PRODUCT_NAME}>` }],
-          },
-        ],
+        blocks: [...notice.value.blocks, slackOpenInBlock(link)],
         ...from,
       });
     }
