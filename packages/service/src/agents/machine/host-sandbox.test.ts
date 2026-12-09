@@ -19,7 +19,7 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { device } from "@repo/database/schemas/device";
 import { HOST_SANDBOX_STATE } from "@repo/database/schemas/host-sandbox";
 import { getTestDB, openAccount, openAgentOnOwnTask, openHost } from "@repo/database/testing";
-import { AGENT_MACHINE } from "@repo/features/agent-wire";
+import { AGENT_MACHINE, MAC_PRESENCE } from "@repo/features/agent-wire";
 import { DEVICE_VMS_UNAVAILABLE } from "@repo/features/device-agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { SANDBOX_REQUEST_KIND, SANDBOX_VM_STATE } from "@repo/features/sandbox-request-wire";
@@ -248,10 +248,30 @@ it.layer(getTestDB())("a host sandbox", (it) => {
           [
             SANDBOX_REQUEST_KIND.CREATE,
             SANDBOX_REQUEST_KIND.PAUSE,
+            SANDBOX_REQUEST_KIND.GET,
             SANDBOX_REQUEST_KIND.RESUME,
             SANDBOX_REQUEST_KIND.GET,
           ],
         );
+      }),
+  );
+
+  it.effect(
+    "reads a VM recorded put away from its Mac, keeping the record while the Mac is away",
+    () =>
+      Effect.gen(function* () {
+        const { api, ask, mac, answering } = yield* openHostAgent(true);
+
+        const opened = yield* answeredUntilDone(api.getOrCreate(ask), answering);
+        yield* answeredUntilDone(api.stop(opened), answering);
+        mac.vms.set(ask.name, SANDBOX_VM_STATE.RUNNING);
+        const drifted = yield* answeredUntilDone(api.get(ask.name), answering);
+        yield* TestClock.adjust(
+          Duration.sum(Duration.millis(MAC_PRESENCE.FRESH_MS), Duration.minutes(1)),
+        );
+        const away = yield* answeredUntilDone(api.get(ask.name), answering);
+
+        assert.deepEqual([drifted?.status, away?.status], ["running", "stopped"]);
       }),
   );
 
