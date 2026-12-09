@@ -1122,13 +1122,16 @@ const findVisibleAgentWorkspace = SqlSchema.findOneOption({
     ),
 });
 
-const findVisibleAgentKind = SqlSchema.findOneOption({
+const findVisibleAgentHome = SqlSchema.findOneOption({
   Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
-  Result: Schema.Struct({ kind: Schema.Literals(Object.values(AGENT_KIND)) }),
+  Result: Schema.Struct({
+    kind: Schema.Literals(Object.values(AGENT_KIND)),
+    workspaceId: Schema.String,
+  }),
   execute: ({ userId, agentId }) =>
     Database.use((db) =>
       db
-        .select({ kind: agentTable.kind })
+        .select({ kind: agentTable.kind, workspaceId: agentTable.organizationId })
         .from(agentTable)
         .where(and(eq(agentTable.id, agentId), agentVisibleTo(userId)))
         .limit(1),
@@ -3278,14 +3281,16 @@ export function readAgentRouting(
   );
 }
 
-export function readVisibleAgentKind(
+export interface VisibleAgentHome {
+  readonly kind: AgentKind;
+  readonly workspaceId: string;
+}
+
+export function readVisibleAgentHome(
   userId: string,
   agentId: string,
-): AgentStoreEffect<Option.Option<AgentKind>> {
-  return Effect.map(
-    findVisibleAgentKind({ userId, agentId }),
-    Option.map((row) => row.kind),
-  );
+): AgentStoreEffect<Option.Option<VisibleAgentHome>> {
+  return findVisibleAgentHome({ userId, agentId });
 }
 
 export function readVisibleAgentWorkspace(
