@@ -1,0 +1,259 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { it } from "@effect/vitest";
+import { Database } from "@repo/database/core/query";
+import { parseKeyRing } from "@repo/database/models/provider-key-seal";
+import { saveSlackConfigToken } from "@repo/database/models/slack-config-token-store";
+import { linkSlackInstallation } from "@repo/database/models/slack-installation-store";
+import { slackManagerAppOfAgent } from "@repo/database/models/slack-manager-app-store";
+import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
+import { getTestDB, openAccount, openManagerAgent, openWorkspace } from "@repo/database/testing";
+import { EXPERIMENT } from "@repo/settings";
+import { fakeHttpClientLayer } from "@repo/wire/testing";
+import { Clock, Effect, Layer, Option, Redacted, Result } from "effect";
+import type { HttpClient } from "effect/http";
+import { SqlClient } from "effect/sql";
+import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
+import { HOSTED_HTTP_STATUS } from "../http/http.js";
+import { hostedAnswer } from "../testing/hosted-route.js";
+import { slackManagerAppProcedures } from "./slack-manager-app-procedures.js";
+
+const ORIGIN = "https://app.test";
+const RING = `1:${Buffer.alloc(32, 3).toString("base64")}`;
+const ACCESS_TOKEN = "config-access-fixture-token";
+const CLIENT_SECRET = "client-secret-fixture";
+const SIGNING_SECRET = "signing-secret-fixture";
+const TEAM_ID = "T0001";
+
+const ENVIRONMENT: HostedEnvironmentValues = {
+  posthogPersonalApiKey: undefined,
+  posthogProjectId: undefined,
+  posthogApiHost: undefined,
+  posthogProjectApiKey: undefined,
+  posthogIngestHost: undefined,
+  cronSecret: undefined,
+  githubWebhookSecret: undefined,
+  providerKeyEncryptionKeys: Redacted.make(RING),
+  titleAnthropicApiKey: undefined,
+  previewApiKeys: {},
+};
+
+const ring = Result.getOrThrow(parseKeyRing(Redacted.make(RING)));
+
+const procedures = slackManagerAppProcedures({
+  resolveUserId: (incoming) =>
+    Effect.succeed(
+      Option.fromNullishOr(
+        incoming.headers.get("authorization")?.replace(/^Bearer /u, "") || undefined,
+      ),
+    ),
+});
+
+interface Heard {
+  readonly authorization: string | null;
+  readonly manifest: { readonly oauth_config: { readonly redirect_urls: readonly string[] } };
+}
+
+interface SlackAnswers {
+  readonly refusal?: string;
+  readonly refusalMessages?: readonly string[];
+  readonly iconRefusal?: string;
+}
+
+function slackApi({ refusal, refusalMessages, iconRefusal }: SlackAnswers = {}) {
+  const appId = `A${randomUUID().slice(0, 8).toUpperCase()}`;
+  const heard: Heard[] = [];
+  const icons: (readonly [string | null, string | null])[] = [];
+
+  const layer = fakeHttpClientLayer(async (url, init) => {
+    const form = new URLSearchParams(await new Response(init.body).text());
+
+    if (url === "https://slack.com/api/apps.icon.set") {
+      icons.push([form.get("app_id"), form.get("url")]);
+
+      return Response.json(
+        iconRefusal === undefined ? { ok: true } : { ok: false, error: iconRefusal },
+      );
+    }
+
+    assert.equal(url, "https://slack.com/api/apps.manifest.create");
+
+    heard.push({
+      authorization: new Headers(init.headers).get("authorization"),
+      manifest: JSON.parse(form.get("manifest") ?? "null"),
+    });
+
+    if (refusal !== undefined) {
+      return Response.json({
+        ok: false,
+        error: refusal,
+        response_metadata: { messages: refusalMessages ?? [] },
+      });
+    }
+
+    return Response.json({
+      ok: true,
+      app_id: appId,
+      credentials: {
+        client_id: "1.2",
+        client_secret: CLIENT_SECRET,
+        verification_token: "verification-fixture",
+        signing_secret: SIGNING_SECRET,
+      },
+      oauth_authorize_url: "https://slack.com/oauth/v2/authorize?client_id=1.2",
+    });
+  });
+
+  return { layer, heard, icons, appId };
+}
+
+const openManagerWithToken = (slack: Layer.Layer<HttpClient.HttpClient>) =>
+  Effect.gen(function* () {
+    const db = yield* Database;
+    const userId = yield* openAccount;
+    const workspaceId = yield* openWorkspace(userId);
+    const agent = yield* openManagerAgent(userId, workspaceId);
+
+    yield* linkSlackInstallation({
+      organizationId: workspaceId,
+      teamId: TEAM_ID,
+      teamName: "Team",
+      userId,
+    });
+
+    yield* setWorkspaceExperiment({
+      organizationId: workspaceId,
+      experiment: EXPERIMENT.MANAGER_SLACK_APPS,
+      on: true,
+      by: userId,
+    });
+
+    yield* saveSlackConfigToken(ring, {
+      organizationId: workspaceId,
+      userId,
+      accessToken: Redacted.make(ACCESS_TOKEN),
+      refreshToken: Redacted.make("config-refresh-fixture-token"),
+      accessTokenExpiresAt: new Date(Date.UTC(2100, 0, 1)),
+    });
+
+    const services = Layer.mergeAll(
+      Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+      Layer.succeed(Database, db),
+      Layer.succeed(Clock.Clock, yield* Clock.Clock),
+      Layer.succeed(HostedEnvironment, ENVIRONMENT),
+      slack,
+    );
+
+    const create = () =>
+      Effect.gen(function* () {
+        const response = yield* hostedAnswer(
+          { slackManagerApp: procedures },
+          services,
+          new Request(new URL("/api/workspaces/slack-manager-app/create", ORIGIN), {
+            method: "POST",
+            headers: { authorization: `Bearer ${userId}`, "content-type": "application/json" },
+            body: JSON.stringify({ workspaceId, agentId: agent.id }),
+          }),
+        );
+
+        return { status: response.status, text: yield* Effect.promise(() => response.text()) };
+      });
+
+    return { workspaceId, agentId: agent.id, create };
+  });
+
+it.layer(getTestDB())("creating a Manager's Slack app", (it) => {
+  it.effect(
+    "creates it from its manifest on the member's config token once, keeping its secrets sealed and out of the answer",
+    () =>
+      Effect.gen(function* () {
+        const slack = slackApi();
+        const manager = yield* openManagerWithToken(slack.layer);
+
+        const first = yield* manager.create();
+        const second = yield* manager.create();
+
+        assert.deepEqual(
+          [first, second].map(({ status, text }) => [status, JSON.parse(text)]),
+          [
+            [HOSTED_HTTP_STATUS.OK, { app: { appId: slack.appId, state: "created" } }],
+            [HOSTED_HTTP_STATUS.OK, { app: { appId: slack.appId, state: "created" } }],
+          ],
+        );
+        assert.deepEqual(
+          slack.heard.map(({ authorization, manifest }) => [
+            authorization,
+            manifest.oauth_config.redirect_urls,
+          ]),
+          [[`Bearer ${ACCESS_TOKEN}`, [`${ORIGIN}/api/slack/managers/${manager.agentId}/oauth`]]],
+        );
+        assert.ok(!first.text.includes(CLIENT_SECRET) && !first.text.includes(SIGNING_SECRET));
+        assert.deepEqual(
+          slack.icons.map(([appId, url]) => [
+            appId,
+            url?.startsWith(`${ORIGIN}/api/slack/manager-face?`),
+          ]),
+          [[slack.appId, true]],
+        );
+
+        const stored = Option.getOrThrow(
+          yield* slackManagerAppOfAgent(ring, manager.workspaceId, manager.agentId),
+        );
+
+        assert.deepEqual(
+          [
+            stored.teamId,
+            Redacted.value(stored.clientSecret),
+            Redacted.value(stored.signingSecret),
+          ],
+          [TEAM_ID, CLIENT_SECRET, SIGNING_SECRET],
+        );
+      }),
+  );
+
+  it.effect(
+    "answers Slack's refusal with its reason as a failure the panel can show, storing nothing",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManagerWithToken(
+          slackApi({
+            refusal: "invalid_manifest",
+            refusalMessages: [
+              "[ERROR] must be a valid URL [json-pointer:/settings/event_subscriptions/request_url]",
+            ],
+          }).layer,
+        );
+
+        const refused = yield* manager.create();
+
+        assert.deepEqual(
+          [refused.status, JSON.parse(refused.text)],
+          [
+            HOSTED_HTTP_STATUS.OK,
+            {
+              app: null,
+              failure: "slack_refused",
+              detail:
+                "invalid_manifest: [ERROR] must be a valid URL [json-pointer:/settings/event_subscriptions/request_url]",
+            },
+          ],
+        );
+        assert.ok(
+          Option.isNone(yield* slackManagerAppOfAgent(ring, manager.workspaceId, manager.agentId)),
+        );
+      }),
+  );
+
+  it.effect("still answers the created app when Slack refuses its icon", () =>
+    Effect.gen(function* () {
+      const slack = slackApi({ iconRefusal: "not_allowed_token_type" });
+      const manager = yield* openManagerWithToken(slack.layer);
+      const created = yield* manager.create();
+
+      assert.deepEqual(
+        [created.status, JSON.parse(created.text), slack.icons.length],
+        [HOSTED_HTTP_STATUS.OK, { app: { appId: slack.appId, state: "created" } }, 1],
+      );
+    }),
+  );
+});

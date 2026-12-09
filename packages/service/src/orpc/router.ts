@@ -113,6 +113,10 @@ import {
   slackConfigTokenProcedures,
 } from "../slack/slack-config-token-procedures.js";
 import {
+  type SlackManagerAppProcedureSeams,
+  slackManagerAppProcedures,
+} from "../slack/slack-manager-app-procedures.js";
+import {
   type DescriptionCommentsProcedureSeams,
   descriptionCommentsProcedures,
 } from "../tasks/description-comments-procedures.js";
@@ -195,6 +199,7 @@ export type HostedRouterSeams = AccountProcedureSeams &
   SentryInstallProcedureSeams &
   SlackBotProcedureSeams &
   SlackConfigTokenProcedureSeams &
+  SlackManagerAppProcedureSeams &
   WorkspacesProcedureSeams;
 
 export function hostedRouter(seams: HostedRouterSeams): HostedRouter {
@@ -235,6 +240,7 @@ export function hostedRouter(seams: HostedRouterSeams): HostedRouter {
     pushDevices: pushDevicesProcedures(seams),
     repositoryPins: repositoryPinsProcedures(seams),
     slackConfigToken: slackConfigTokenProcedures(seams),
+    slackManagerApp: slackManagerAppProcedures(seams),
     supportAccess: supportAccessProcedures(seams),
     taskFiles: taskFilesProcedures(seams),
     taskFollowers: taskFollowersProcedures(seams),
