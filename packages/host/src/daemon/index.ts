@@ -44,6 +44,7 @@ export {
   hostVms,
   hostVmsDeleted,
   hostVmsListed,
+  hostVmsNoneListed,
   hostVmsStopped,
 } from "./host-vms.js";
 

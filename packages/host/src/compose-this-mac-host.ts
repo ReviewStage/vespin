@@ -284,7 +284,7 @@ export function composeThisMacHost(
         : Effect.void,
     );
 
-    const vmsReleased = (command: HostVmsCommand) =>
+    const vmsRanReported = (command: HostVmsCommand) =>
       Effect.flatMap(host.vmsRan(command), (done) =>
         Result.isFailure(done)
           ? Effect.sync(() => {
@@ -293,6 +293,16 @@ export function composeThisMacHost(
               return false;
             })
           : Effect.succeed(true),
+      );
+
+    const vmsReleased = (command: HostVmsCommand) =>
+      vmsRanReported(command).pipe(Effect.ensuring(serveGone));
+
+    const noneListed = Effect.map(host.vmsRan(HOST_VMS_COMMAND.CHECK), Result.isSuccess);
+
+    const vmsGoneAfter = (command: HostVmsCommand) =>
+      Effect.flatMap(vmsRanReported(command), (released) =>
+        command === HOST_VMS_COMMAND.DELETE ? Effect.succeed(released) : noneListed,
       ).pipe(Effect.ensuring(serveGone));
 
     const uninstalled = (removeAgentFolders: boolean) =>
@@ -307,15 +317,15 @@ export function composeThisMacHost(
 
     const removed = (removeAgentFolders: boolean, vms: HostVmsCommand) =>
       host.registers
-        ? Effect.andThen(unregistered, vmsReleased(vms)).pipe(
-            Effect.flatMap((released) =>
+        ? Effect.andThen(unregistered, vmsGoneAfter(vms)).pipe(
+            Effect.flatMap((vmsGone) =>
               Effect.exit(
                 uninstallBundledHost({
                   stateRoot: host.stateRoot,
                   home: host.home,
                   version: HOST_RELEASE?.VERSION ?? "0.0.0",
                   removeAgentFolders,
-                  vmsGone: released && vms === HOST_VMS_COMMAND.DELETE,
+                  vmsGone,
                 }),
               ),
             ),

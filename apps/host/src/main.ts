@@ -40,6 +40,7 @@ import {
   hostVms,
   hostVmsDeleted,
   hostVmsListed,
+  hostVmsNoneListed,
   hostVmsStopped,
   LINUX_HOST,
   leaveHostDevice,
@@ -114,6 +115,7 @@ const COMMAND = {
   CURSOR_LOGIN: "cursor-login",
   STOP_VMS: HOST_VMS_COMMAND.STOP,
   DELETE_VMS: HOST_VMS_COMMAND.DELETE,
+  CHECK_VMS: HOST_VMS_COMMAND.CHECK,
   COUNT_VMS: "count-vms",
 } as const;
 
@@ -615,6 +617,8 @@ function main(argv: readonly string[]): Effect.Effect<number, unknown, HostServi
 
   if (command === COMMAND.DELETE_VMS) return vmsReleased(hostVmsDeleted(runtime.stateRoot));
 
+  if (command === COMMAND.CHECK_VMS) return vmsReleased(hostVmsNoneListed(runtime.stateRoot));
+
   if (command === COMMAND.COUNT_VMS) {
     return vmsReleased(
       Effect.flatMap(hostVmsListed(runtime.stateRoot), (names) =>
@@ -661,7 +665,7 @@ function main(argv: readonly string[]): Effect.Effect<number, unknown, HostServi
 
   return Effect.sync(() =>
     process.stderr.write(
-      "usage: vespin-host run [--bundled] | connect [--origin <url>] [--name <name>] | status [--wait] | cursor-login [--again] | stop-vms | delete-vms | count-vms | version | uninstall [--keep-agents]\n",
+      "usage: vespin-host run [--bundled] | connect [--origin <url>] [--name <name>] | status [--wait] | cursor-login [--again] | stop-vms | delete-vms | check-vms | count-vms | version | uninstall [--keep-agents]\n",
     ),
   ).pipe(Effect.as(CONNECT_EXIT.USAGE));
 }

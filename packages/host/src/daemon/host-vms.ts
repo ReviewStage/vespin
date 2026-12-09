@@ -647,6 +647,12 @@ export const hostVmsListed = Effect.fnUntraced(function* (stateRoot: string) {
   return standing ? yield* smolvmMachineNames(places.socket) : [];
 });
 
+export const hostVmsNoneListed = Effect.fnUntraced(function* (stateRoot: string) {
+  const names = yield* hostVmsListed(stateRoot);
+
+  if (names.length > 0) return yield* Effect.fail(new HostVmsStillListed({ names }));
+});
+
 export const hostVmsDeleted = Effect.fnUntraced(function* (stateRoot: string) {
   const { places, standing } = yield* servedSocket(stateRoot);
 

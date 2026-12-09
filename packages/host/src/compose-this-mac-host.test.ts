@@ -237,7 +237,9 @@ const thisMac = (stateRoot: string, options: MacOptions = {}) =>
               Effect.sync(() => {
                 asked.push(command);
 
-                return options.vmsStillListed === true
+                const lists = options.vmsStillListed === true && command !== "stop-vms";
+
+                return lists
                   ? Result.fail("smolVM still lists 1 VM: agent-a")
                   : Result.succeed(undefined);
               }),
@@ -459,16 +461,41 @@ it.effect(
         const mac = yield* thisMac(stateRoot, {
           listed: [KEPT_ID],
           status: THIS_MAC_AGENT_STATUS.ENABLED,
+          vmsStillListed: true,
         });
 
         yield* until(() => mac.held() !== undefined);
         yield* mac.turn(false, false);
 
-        assert.deepEqual(mac.asked, ["unregister", "stop-vms", "unregister smolvm", "leave"]);
+        assert.deepEqual(mac.asked, [
+          "unregister",
+          "stop-vms",
+          "check-vms",
+          "unregister smolvm",
+          "leave",
+        ]);
         assert.equal(Option.isNone(yield* readHostDevice(stateRoot)), true);
         assert.equal(yield* (yield* FileSystem.FileSystem).exists(vmDisk(stateRoot)), true);
       }).pipe(Effect.provide(FILES)),
     ),
+);
+
+it.effect("turning the host off keeping its agents removes its state once smolVM lists no VM", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const stateRoot = yield* recorded(STANDING);
+
+      const mac = yield* thisMac(stateRoot, {
+        listed: [KEPT_ID],
+        status: THIS_MAC_AGENT_STATUS.ENABLED,
+      });
+
+      yield* until(() => mac.held() !== undefined);
+      yield* mac.turn(false, false);
+
+      assert.equal(yield* (yield* FileSystem.FileSystem).exists(stateRoot), false);
+    }).pipe(Effect.provide(FILES)),
+  ),
 );
 
 it.effect("turning the host off keeps its state while smolVM still lists a VM", () =>
