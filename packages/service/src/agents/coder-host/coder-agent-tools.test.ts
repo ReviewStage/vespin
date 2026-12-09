@@ -1287,6 +1287,67 @@ test("a Manager's message_agent carries the member's message it acts on, so the 
   );
 });
 
+test("a Chief of Staff acting on its own relays its member as the requester, so the task a teammate's Manager makes from it names that member", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const served = agents.teammates.userId;
+  const owner = agents.caller.userId;
+  const chief = await managerOn(served, workspaceId, MANAGER_ROLE.CHIEF_OF_STAFF);
+  const manager = await managerOn(owner, workspaceId);
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const chiefCall = await peerCaller(hostOf(), chief, agentSessions.services);
+  const call = await peerCaller(hostOf(), manager, agentSessions.services);
+
+  await database.run(openRunningTurn(chief, []));
+
+  const managerId = Option.getOrThrow(
+    await database.run(readAgentOfConversation(owner, manager.conversationId)),
+  ).id;
+
+  const relayed = await chiefCall(
+    AGENT_TOOL.MESSAGE_AGENT,
+    { agentId: managerId, text: NOTE },
+    "relay",
+  );
+
+  assert.equal(relayed.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(relayed));
+
+  const [managerTurn] = await database.run(
+    Database.use((db) =>
+      db
+        .select({ id: turns.id })
+        .from(turns)
+        .where(eq(turns.conversationId, manager.conversationId)),
+    ),
+  );
+
+  assert.ok(managerTurn !== undefined, "the relay queues the Manager a turn");
+  await database.run(
+    Database.use((db) =>
+      db
+        .update(messages)
+        .set({ turnId: managerTurn.id })
+        .where(eq(messages.conversationId, manager.conversationId)),
+    ),
+  );
+
+  const made = await call(
+    AGENT_TOOL.CREATE_TASK,
+    { name: "Seat limits", repository: RELAY_FULL_NAME, status: TASK_STATUS.TODO },
+    "make",
+  );
+
+  assert.ok(isRecord(made.task) && isWireString(made.task.id), JSON.stringify(made));
+
+  const linked = await database.run(
+    readSubjectOrigins(served, { kind: ORIGIN_SUBJECT.TASK, taskId: made.task.id }),
+  );
+
+  assert.deepEqual(
+    linked.map((each) => each.requesterUserId),
+    [served],
+  );
+});
+
 test("start_agent naming another member's Mac starts the agent there as that Mac's owner's, keeping no pick of either member's, whatever its terminal commands mode, and is refused by the Mac of someone who cannot see the task", async () => {
   const { workspaceId, agents } = await openWorkspaces();
   const owner = agents.teammates.userId;
