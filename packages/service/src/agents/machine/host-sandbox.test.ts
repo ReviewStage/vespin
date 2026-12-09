@@ -854,6 +854,18 @@ it.layer(getTestDB())("a host sandbox", (it) => {
         yield* capabilityOf(
           api.create({ ...ask, drive: { fork: { base: "workspace" }, at: "/workspace" } }),
         ),
+        yield* capabilityOf(
+          api.updateNetworkPolicy(
+            { name: ask.name, running: "unopened" },
+            {
+              hosts: {
+                "api.anthropic.com": [
+                  { headers: { "x-api-key": "placeholder" }, set: { "x-api-key": "real" } },
+                ],
+              },
+            },
+          ),
+        ),
       ];
 
       assert.deepEqual(refusals, [
@@ -861,6 +873,7 @@ it.layer(getTestDB())("a host sandbox", (it) => {
         SANDBOX_CAPABILITY.INTERACTIVE,
         SANDBOX_CAPABILITY.SNAPSHOT,
         SANDBOX_CAPABILITY.DRIVE_FORK,
+        SANDBOX_CAPABILITY.EGRESS_SWAP,
       ]);
       assert.deepEqual(mac.seen, []);
     }),
