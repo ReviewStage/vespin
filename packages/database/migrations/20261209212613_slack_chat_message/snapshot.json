@@ -1,7 +1,7 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "76df20c5-402b-420a-bc23-a7273e18aaff",
+  "id": "cb442d96-7989-4686-a0bc-258f7b503ec9",
   "prevIds": ["0374fffd-2809-4d0d-a3c1-1564183a8af4"],
   "ddl": [
     {
@@ -14367,6 +14367,19 @@
       "generated": null,
       "identity": null,
       "name": "ts",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "slack_chat_message"
+    },
+    {
+      "type": "boolean",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "manager_app",
       "entityType": "columns",
       "schema": "public",
       "table": "slack_chat_message"

@@ -4,6 +4,7 @@ CREATE TABLE "slack_chat_message" (
 	"organization_id" text NOT NULL,
 	"channel_id" text NOT NULL,
 	"ts" text NOT NULL,
+	"manager_app" boolean NOT NULL,
 	"created_at" timestamp with time zone NOT NULL,
 	CONSTRAINT "slack_chat_message_pkey" PRIMARY KEY("agent_id","chat_id")
 );

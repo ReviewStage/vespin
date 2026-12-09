@@ -9,7 +9,12 @@ import { PRODUCT_NAME } from "@repo/features/product-name";
 import { Effect, Option } from "effect";
 import { agentLink } from "../agents/written-mentions.js";
 import { logStoreFailure } from "../http/store-failure.js";
-import { SlackBot, type SlackMessageContent, type SlackWorkspaceBot } from "./slack-bot.js";
+import {
+  type SlackAgentBot,
+  SlackBot,
+  type SlackMessageContent,
+  type SlackWorkspaceBot,
+} from "./slack-bot.js";
 import { slackClipped, slackMarkdownBlock, slackOpenInBlock } from "./slack-markdown.js";
 import { withSlackMentions } from "./slack-message-tool.js";
 import type { SlackSender } from "./slack-sender.js";
@@ -63,6 +68,23 @@ function chatReplyContent(
   });
 }
 
+function posterOf(
+  manager: Agent,
+  organizationId: string,
+  managerApp: boolean,
+): Effect.Effect<Option.Option<SlackWorkspaceBot>, StoreFailure, SlackBot | DatabaseServices> {
+  return Effect.gen(function* () {
+    const slack = yield* SlackBot;
+    const current = yield* slack.forAgent(manager);
+
+    if (current.managerApp === managerApp) return Option.some(current);
+
+    if (managerApp) return Option.none();
+
+    return Option.some(yield* slack.forWorkspace(organizationId));
+  });
+}
+
 export function postChatReplyToSlack(
   manager: Agent,
   threadRoot: string,
@@ -76,9 +98,9 @@ export function postChatReplyToSlack(
     const slack = yield* SlackBot;
     const { organizationId, channelId, threadTs } = thread.value;
 
-    const bot =
+    const bot: SlackAgentBot =
       "member" in author
-        ? yield* slack.forWorkspace(organizationId)
+        ? { ...(yield* slack.forWorkspace(organizationId)), managerApp: false }
         : yield* slack.forAgent(manager);
 
     if (!bot.connected) return false;
@@ -92,6 +114,7 @@ export function postChatReplyToSlack(
         organizationId,
         channelId: posted.value.channel,
         ts: posted.value.ts,
+        managerApp: bot.managerApp,
       }).pipe(Effect.tapError(logStoreFailure), Effect.ignore);
     }
 
@@ -111,20 +134,18 @@ export function editChatReplyInSlack(
     const post = yield* slackPostOfChatMessage(manager.id, messageId);
 
     if (Option.isNone(post)) return false;
-    const bot = yield* (yield* SlackBot).forAgent(manager);
+    const { organizationId, channelId, ts, managerApp } = post.value;
+    const bot = yield* posterOf(manager, organizationId, managerApp);
 
-    if (!bot.connected) return false;
-    const { organizationId, channelId, ts } = post.value;
+    if (Option.isNone(bot) || !bot.value.connected) return false;
 
-    const content = yield* chatReplyContent(bot, organizationId, manager, text, {
+    const content = yield* chatReplyContent(bot.value, organizationId, manager, text, {
       manager: true,
       asks: false,
       messageId,
     });
 
-    yield* bot.update(channelId, ts, content);
-
-    return true;
+    return yield* bot.value.update(channelId, ts, content);
   }).pipe(
     Effect.tapError(logStoreFailure),
     Effect.orElseSucceed(() => false),

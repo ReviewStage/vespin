@@ -118,6 +118,7 @@ export const slackChatMessage = pgTable(
       .references(() => slackInstallation.organizationId, { onDelete: "cascade" }),
     channelId: text("channel_id").notNull(),
     ts: text("ts").notNull(),
+    managerApp: boolean("manager_app").notNull(),
     createdAt: timestamptz("created_at").notNull(),
   },
   (t) => [
