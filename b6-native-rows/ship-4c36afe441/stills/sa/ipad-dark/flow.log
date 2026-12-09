@@ -1,0 +1,14 @@
+WARNING: Final field parent in class maestro.cli.command.TestCommand has been mutated reflectively by class picocli.CommandLine$Model$FieldBinding in unnamed module @37918c79 (file:/opt/homebrew/Cellar/maestro/2.13.0/libexec/lib/picocli-4.6.3.jar)
+WARNING: Use --enable-final-field-mutation=ALL-UNNAMED to avoid a warning
+WARNING: Mutating final fields will be blocked in a future release unless final field mutation is enabled
+Running on B6 iPad ship - iOS 27.2 - 58D4D406-4303-4418-B07F-A84A12B6439B
+ > Flow fship-ipad
+Set orientation LANDSCAPE_LEFT... COMPLETED
+Launch app "dev.vespin.ios" (launch arguments: {fixture=inbox})... COMPLETED
+Assert that "Automations" is visible... COMPLETED
+Tap on "Tasks"... COMPLETED
+Assert that "Weekly digest email" is visible... COMPLETED
+Wait for animation to end within 8000 ms... COMPLETED
+Take screenshot ship-ipad-sidebar... COMPLETED
+Stop dev.vespin.ios... COMPLETED
+Set orientation PORTRAIT... COMPLETED

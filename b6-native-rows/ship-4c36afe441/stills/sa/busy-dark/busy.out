@@ -1,0 +1,20 @@
+seeding a busy account at 1x
+
+> @repo/busy-account@0.24.0 seed /Users/deanstratakos/vespin-mini-rig/wt/b6-sa/tools/busy-account
+> tsx seed.ts --out /var/folders/56/zlpzqxhn1_522w7w3q683hk80000gn/T/tmp.BUcQBdgGlQ --scale 1
+
+collections.sqlite: 10358784 bytes in use for 639 threads and 5112 messages, 1801 a row
+  writing on the main thread: 361 node:sqlite calls, longest 14.03 ms, 2 over 4 ms; the loop stalled at most 113.4 ms
+  reading the newest 50 threads and all 5112 messages on demand on the main thread: 63 calls, longest 4.74 ms, 1 over 4 ms; the loop stalled at most 59.6 ms
+  apart, through the kept-collections port: no node:sqlite call on the main thread; writing stalled its loop at most 18.9 ms, reading 28.7 ms; the newest 50 threads read in 11 ms against 3 ms here, and with every message in 48 ms against 36 ms
+  a press of the newest 50 threads through the port, three launches: cold, from opening the store, 7.0–7.6 ms after its open of 408.6–419.0 ms here; warm, the store open and the collection made, 2.3–3.0 ms; warm and held, its first window warmed, 0.5–0.6 ms
+tasks as stored kinds: 23105536 bytes in use for 3240 plans and 4831 agents, 2863 a row
+  writing on the main thread: 443 calls, longest 33.95 ms, 2 over 4 ms; the loop stalled at most 200.0 ms
+busy account at 1x: 3240 plans, 4831 agents, 639 Inbox threads (419 on old tasks read alone), 171 kept; local copy at /var/folders/56/zlpzqxhn1_522w7w3q683hk80000gn/T/tmp.BUcQBdgGlQ/accounts/stub-account/local.sqlite, answers at /var/folders/56/zlpzqxhn1_522w7w3q683hk80000gn/T/tmp.BUcQBdgGlQ/busy-account (Inbox whole 4.8 MB, what waits with its old tasks' rows 1.5 MB)
+signing the stub's account in
+answering as the busy account from http://127.0.0.1:50286
+launching cold as the busy account for 150s
+stub cpu 877 ms
+app:ready {"launch_ms":1558.899166584015,"process_ms":3140.957272052765,"local_ms":190.22754156589508,"started_ms":194.6839165687561,"screens_ms":392.5781665444374,"committed_ms":237.16070759296417,"first_frame_ms":252.3671875,"screens_long_tasks":2,"screens_long_task_ms":137.13750000000005,"inbox_ms":238.01124960184097,"kept_rows_ms":1589.3067915439606,"active_ms":75.25104159116745,"first_rows":"kept","landing":"other"}
+launch stages {"evaluated":92.69391655921936,"account":182.2656665444374,"gateAccess":184.45570755004883,"local":190.22754156589508,"started":194.6839165687561,"committed":237.16070759296417,"inbox":238.01124960184097,"firstFrame":252.3671875,"screens":392.5781665444374,"kept":454.7578325867653,"keptTold":473.4724995493889,"inboxSent":831.4526245594025,"keptRows":1589.3067915439606,"rowsDrawn":1590.9653745889664,"gateTasks":1609.657916545868,"gateWorkspaces":1610.7031665444374,"gateAgents":1612.353332579136,"gateOpen":1613.3097915649414,"inboxAnswered":5837.93141657114}
+warning: the launch wrote no launch:load; was it sent to the background, or begun there?

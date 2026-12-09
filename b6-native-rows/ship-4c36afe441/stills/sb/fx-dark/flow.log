@@ -1,0 +1,39 @@
+WARNING: Final field parent in class maestro.cli.command.TestCommand has been mutated reflectively by class picocli.CommandLine$Model$FieldBinding in unnamed module @37918c79 (file:/opt/homebrew/Cellar/maestro/2.13.0/libexec/lib/picocli-4.6.3.jar)
+WARNING: Use --enable-final-field-mutation=ALL-UNNAMED to avoid a warning
+WARNING: Mutating final fields will be blocked in a future release unless final field mutation is enabled
+Running on B6 iPhone 18 Pro - iOS 27.2 - 1AF27066-F1D6-4203-B0A9-E4D9334A2332
+ > Flow fship-fx
+Launch app "dev.vespin.ios" (launch arguments: {fixture=inbox})... COMPLETED
+Assert that id: BackButton|(agents|inbox|tasks|automations|search)-tab is visible... COMPLETED
+Repeat while id: tasks-tab is not visible (up to 6 times)...
+  Tap on (Optional) id: BackButton... COMPLETED
+  Wait for animation to end within 3000 ms... COMPLETED
+Repeat while id: tasks-tab is not visible (up to 6 times)... COMPLETED
+Assert that id: tasks-tab is visible... COMPLETED
+Tap on id: tasks-tab... COMPLETED
+Assert that (Optional) "Weekly digest email" is visible... COMPLETED
+Wait for animation to end within 5000 ms... COMPLETED
+Take screenshot ship-tasks... COMPLETED
+Tap on id: agents-tab... COMPLETED
+Wait for animation to end within 8000 ms... COMPLETED
+Take screenshot ship-home... COMPLETED
+Tap on id: tasks-tab... COMPLETED
+Scrolling DOWN until "Weekly digest email" is visible with speed 40, visibility percentage 100%, timeout 30000 ms, with centering enabled... COMPLETED
+Wait for animation to end within 5000 ms... COMPLETED
+Long press on (Optional) "Weekly digest email"... COMPLETED
+Wait for animation to end within 5000 ms... COMPLETED
+Take screenshot ship-menu... COMPLETED
+Stop dev.vespin.ios... COMPLETED
+Launch app "dev.vespin.ios" (launch arguments: {fixture=inbox})... COMPLETED
+Assert that id: BackButton|(agents|inbox|tasks|automations|search)-tab is visible... COMPLETED
+Repeat while id: tasks-tab is not visible (up to 6 times)...
+  Tap on (Optional) id: BackButton... COMPLETED
+  Wait for animation to end within 3000 ms... COMPLETED
+Repeat while id: tasks-tab is not visible (up to 6 times)... COMPLETED
+Assert that id: tasks-tab is visible... COMPLETED
+Tap on id: tasks-tab... COMPLETED
+Scrolling DOWN until "Weekly digest email" is visible with speed 40, visibility percentage 100%, timeout 30000 ms, with centering enabled... COMPLETED
+Swiping in LEFT direction on "Weekly digest email"... COMPLETED
+Wait for animation to end within 5000 ms... COMPLETED
+Take screenshot ship-swipe... COMPLETED
+Stop dev.vespin.ios... COMPLETED

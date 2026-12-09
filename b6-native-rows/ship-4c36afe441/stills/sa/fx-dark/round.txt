@@ -1,0 +1,2 @@
+arm=sa sha=2ecb278972c056b3d5812b1c70bb344dd709fedb flow=fship-fx.yaml dark size=large
+flow rc 0

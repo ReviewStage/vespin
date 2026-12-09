@@ -1,0 +1,44 @@
+# fship-search.yaml (B6 ship stills): inbox fixture, light -- Search with a query that finds a task row
+appId: dev.vespin.ios
+---
+- launchApp:
+    clearState: false
+    arguments:
+      fixture: "inbox"
+- extendedWaitUntil:
+    visible:
+      id: "BackButton|(agents|inbox|tasks|automations|search)-tab"
+    timeout: 60000
+- repeat:
+    times: 6
+    while:
+      notVisible:
+        id: "search-tab"
+    commands:
+      - tapOn:
+          id: "BackButton"
+          optional: true
+      - waitForAnimationToEnd:
+          timeout: 3000
+- extendedWaitUntil:
+    visible:
+      id: "search-tab"
+    timeout: 60000
+- tapOn:
+    id: "search-tab"
+- extendedWaitUntil:
+    visible: "Search Vespin"
+    timeout: 30000
+- tapOn: "Search Vespin"
+- inputText: "digest"
+- extendedWaitUntil:
+    visible: "Weekly digest email"
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: ship-search
+- hideKeyboard
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: ship-search-nokb
+- stopApp

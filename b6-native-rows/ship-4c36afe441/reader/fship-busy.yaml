@@ -1,0 +1,15 @@
+# fship-busy.yaml (B6 ship stills): run by busy-account.sh --flow after its cold launch -- the Tasks tab settled
+appId: dev.vespin.ios
+---
+- extendedWaitUntil:
+    visible:
+      id: "tasks-tab"
+    timeout: 90000
+- tapOn:
+    id: "tasks-tab"
+- extendedWaitUntil:
+    visible: ".* the .* \\([0-9]+\\)"
+    timeout: 60000
+- waitForAnimationToEnd:
+    timeout: 8000
+- takeScreenshot: ship-busy-tasks

@@ -1,0 +1,20 @@
+# fship-ipad.yaml (B6 ship stills): iPad, inbox fixture, landscape with the sidebar shown, on Tasks
+appId: dev.vespin.ios
+---
+- setOrientation: LANDSCAPE_LEFT
+- launchApp:
+    clearState: false
+    arguments:
+      fixture: "inbox"
+- extendedWaitUntil:
+    visible: "Automations"
+    timeout: 60000
+- tapOn: "Tasks"
+- extendedWaitUntil:
+    visible: "Weekly digest email"
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 8000
+- takeScreenshot: ship-ipad-sidebar
+- stopApp
+- setOrientation: PORTRAIT
