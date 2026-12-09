@@ -4,18 +4,25 @@ import {
   type CommandResult,
   defineProvider,
   type InstanceInfo,
+  type Provider,
   type ProviderInstance,
-  REPLY_END,
-  REPLY_MARKER,
   type RunCommandOptions,
 } from "computesdk";
 import { Option, Schema } from "effect";
-import { ENV_HANDOFF, ENV_READ, IN_FOLDER } from "../command-line.js";
+import { commandWords } from "../command-line.js";
 import type {
   SandboxFileBytes,
   SandboxSessionReader,
   SnapshotCreatedReader,
 } from "../compute-sandbox.js";
+import {
+  abortedWith,
+  COMMAND_SIGNAL,
+  type CommandSignal,
+  type NativeCommands,
+  type NativeProcess,
+  onInstance,
+} from "../native-commands.js";
 import {
   type CommandAsk,
   type CommandRun,
@@ -25,7 +32,6 @@ import {
   type SandboxSource,
   type SandboxStatus,
 } from "../vocabulary.js";
-import { quotedWordAt, shellStatements } from "./shell-words.js";
 
 export const MEMORY_PROVIDER = SANDBOX_PROVIDER.VERCEL;
 
@@ -78,6 +84,8 @@ export interface MemoryCommand {
   exit: number | null;
   stdout: string;
   stderr: string;
+  readonly signals: CommandSignal[];
+  readonly input: string[];
 }
 
 export interface MemorySnapshot {
@@ -92,7 +100,12 @@ export interface MemorySandboxHooks {
     sandbox: MemorySandboxRecord,
   ) => CommandRun | undefined | Promise<CommandRun | undefined>;
   readonly start?: (command: MemoryCommand, sandbox: MemorySandboxRecord) => void | Promise<void>;
+  readonly outlives?: (command: MemoryCommand, sent: CommandSignal) => boolean;
   readonly creating?: (label: string) => Promise<void>;
+  readonly execs?: (
+    command: string,
+    options: RunCommandOptions | undefined,
+  ) => Promise<CommandResult>;
   readonly destroying?: (name: string) => Promise<void>;
   readonly refuse?: (
     call: MemoryCall,
@@ -150,7 +163,12 @@ const ANSWER = {
   GONE: 410,
 } as const;
 
-const KILLED_EXIT = 143;
+const EXIT_OF_SIGNAL = {
+  [COMMAND_SIGNAL.TERM]: 143,
+  [COMMAND_SIGNAL.KILL]: 137,
+} as const satisfies Record<CommandSignal, number>;
+
+const KILLED_EXIT = EXIT_OF_SIGNAL[COMMAND_SIGNAL.TERM];
 
 const SNAPSHOT_NOT_FOUND = "snapshot_not_found";
 
@@ -161,24 +179,7 @@ const MACHINES_IN_USE = {
 
 const sizedOf = Schema.decodeUnknownOption(Schema.Struct({ vcpus: Schema.Number }));
 
-const SCRIPT_SENT = /sh -c "\$\(printf '%s' '([A-Za-z0-9+/=]+)' \| base64 -d\)"$/u;
-
-const JOB_FOLDER = /\/\.computesdk\/jobs\/([A-Za-z0-9_-]+)"/u;
-
-const READ_CURSOR = /tail -c \+(\d+) /u;
-
-const RUN_FILE_WRITE = "printf '%s' ";
-
-const RUN_FILE_TARGET = ' > "$D/run.sh"';
-
 const EXEC_ARGUMENT_BYTES = 131_072;
-
-const SCRIPT_KIND = {
-  LAUNCH: RUN_FILE_TARGET,
-  CONFIRM: ': > "$D/go"',
-  KILL: "printf 'SIG%s'",
-  READ: REPLY_END,
-} as const;
 
 const memorySessionOfInfo = Schema.decodeUnknownOption(Schema.Struct({ session: Schema.String }));
 
@@ -239,152 +240,6 @@ function answered(stdout: string, exitCode = 0, stderr = ""): CommandResult {
   return { stdout, stderr, exitCode, durationMs: 0 };
 }
 
-function replied(...lines: readonly string[]): CommandResult {
-  return answered(`${lines.join("\n")}\n`);
-}
-
-function scriptOf(command: string): string | undefined {
-  const encoded = SCRIPT_SENT.exec(command)?.[1];
-
-  return encoded === undefined ? undefined : Buffer.from(encoded, "base64").toString("utf8");
-}
-
-function execWords(statement: readonly string[] | undefined): readonly string[] {
-  return statement?.[0] === "exec" ? statement.slice(1) : (statement ?? []);
-}
-
-interface FolderWords {
-  readonly cwd: string | undefined;
-  readonly rest: readonly string[];
-}
-
-interface Handoff {
-  readonly envFile: string | undefined;
-  readonly words: readonly string[];
-}
-
-type EnvFileRead = (path: string) => Record<string, string>;
-
-function handoffOf(words: readonly string[]): Handoff {
-  const { OPEN, PASS, AND } = ENV_HANDOFF;
-  const opened = words[0] === "exec" && words[1] === OPEN && words[3] === AND && words[4] === "rm";
-
-  if (!opened || words[7] !== AND) return { envFile: undefined, words };
-  const rest = words.slice(8);
-
-  return { envFile: words[2], words: rest.at(-1) === PASS ? rest.slice(0, -1) : rest };
-}
-
-function envReadOf(words: readonly string[]): readonly string[] {
-  const [shell, flag, script, name, ...rest] = words;
-
-  return shell === "bash" && flag === "-c" && script === ENV_READ && name === "bash" ? rest : words;
-}
-
-function envFileOf(contents: string) {
-  return Object.fromEntries(
-    shellStatements(contents).flatMap(([head, assignment = ""]) => {
-      if (head !== "export") return [];
-      const at = assignment.indexOf("=");
-
-      return [[assignment.slice(0, at), assignment.slice(at + 1)] as const];
-    }),
-  );
-}
-
-function inFolderOf(words: readonly string[]): FolderWords {
-  const [shell, flag, script, name, cwd, ...rest] = words;
-
-  return shell === "bash" && flag === "-c" && script === IN_FOLDER && name === "bash"
-    ? { cwd, rest }
-    : { cwd: undefined, rest: words };
-}
-
-function targetOf(
-  words: readonly string[],
-  outer: { readonly cwd: string | undefined; readonly env: Record<string, string> },
-): CommandAsk {
-  const [command = "", ...args] = words;
-  const env = Object.keys(outer.env).length === 0 ? undefined : outer.env;
-
-  return {
-    command,
-    args,
-    ...(outer.cwd === undefined ? undefined : { cwd: outer.cwd }),
-    ...(env === undefined ? undefined : { env }),
-  };
-}
-
-function detachedAskOf(runFile: string, envFileRead: EnvFileRead): DetachedCommandAsk {
-  const statements = shellStatements(runFile);
-  let cwd: string | undefined;
-
-  for (const statement of statements) {
-    if (statement[0] === "cd") cwd = statement[1];
-  }
-
-  const handoff = handoffOf(statements.at(-1) ?? []);
-  const env = handoff.envFile === undefined ? {} : envFileRead(handoff.envFile);
-  const words = execWords(handoff.words);
-
-  if (words[0] === "sudo" && words[1] === "-u") {
-    const folder = inFolderOf(envReadOf(words.slice(4)));
-
-    return { ...targetOf(folder.rest, { cwd: folder.cwd, env }), user: words[2] ?? "" };
-  }
-
-  if (words[0] === "sudo" && words[1] === "--") {
-    const folder = inFolderOf(envReadOf(words.slice(2)));
-
-    return { ...targetOf(folder.rest, { cwd: folder.cwd, env }), sudo: true };
-  }
-
-  return { ...targetOf(envReadOf(words), { cwd, env }), sudo: false };
-}
-
-function boundedOf(ask: DetachedCommandAsk): CommandAsk | undefined {
-  const [kill, grace, within, command, ...args] = ask.args;
-
-  if (ask.command !== "timeout" || kill !== "-k" || grace === undefined || within === undefined) {
-    return undefined;
-  }
-
-  return {
-    command: command ?? "",
-    args,
-    ...(ask.cwd === undefined ? undefined : { cwd: ask.cwd }),
-    ...(ask.env === undefined ? undefined : { env: ask.env }),
-  };
-}
-
-function runFileOf(script: string): string | undefined {
-  let at = script.indexOf(RUN_FILE_WRITE);
-
-  while (at !== -1) {
-    const quoted = quotedWordAt(script, at + RUN_FILE_WRITE.length);
-
-    if (quoted !== undefined && script.startsWith(RUN_FILE_TARGET, quoted.end)) {
-      return quoted.word;
-    }
-
-    at = script.indexOf(RUN_FILE_WRITE, at + 1);
-  }
-
-  return undefined;
-}
-
-function framedLog(command: MemoryCommand): Buffer {
-  const frame = (tag: string, text: string) => {
-    const bytes = Buffer.from(text, "utf8");
-
-    return bytes.length === 0
-      ? Buffer.alloc(0)
-      : Buffer.concat([Buffer.from(`${tag}${bytes.length}\n`, "ascii"), bytes]);
-  };
-
-  return Buffer.concat([frame("O", command.stdout), frame("E", command.stderr)]);
-}
-
 export function memoryCreatedAt(state: MemorySandboxState, now: number): number {
   state.started.last = Math.max(now, state.started.last + 1);
 
@@ -409,7 +264,12 @@ export interface MemoryProviderOptions {
   readonly now: () => number;
 }
 
-export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
+export interface MemoryProvider {
+  readonly provider: Provider;
+  readonly commands: NativeCommands;
+}
+
+export function memoryProvider({ state, hooks, now }: MemoryProviderOptions): MemoryProvider {
   const nextCommand = counter("cmd_");
   const files = new Map<string, Map<string, string>>();
 
@@ -491,22 +351,34 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
     }
   };
 
+  const waiting = new Map<MemoryCommand, Set<() => void>>();
+
   const commandMade = (
     record: MemorySandboxRecord,
     ask: CommandAsk | DetachedCommandAsk,
     detached: boolean,
-    id = nextCommand(),
   ): MemoryCommand => {
+    let exit: number | null = null;
+
     const made: MemoryCommand = {
-      id,
+      id: nextCommand(),
       name: record.name,
       running: record.running,
       tags: record.tags,
       ask,
       detached,
-      exit: null,
+      get exit() {
+        return exit;
+      },
+      set exit(code) {
+        exit = code;
+
+        for (const settle of waiting.get(made) ?? []) settle();
+      },
       stdout: "",
       stderr: "",
+      signals: [],
+      input: [],
     };
 
     state.commands.push(made);
@@ -514,23 +386,20 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
     return made;
   };
 
-  const jobOf = (record: MemorySandboxRecord, script: string) => {
-    const jobId = JOB_FOLDER.exec(script)?.[1];
+  const exitOf = (made: MemoryCommand, signal: AbortSignal) =>
+    abortedWith(
+      signal,
+      new Promise<number>((resolve) => {
+        const settle = () => {
+          if (made.exit === null) return;
+          waiting.get(made)?.delete(settle);
+          resolve(made.exit);
+        };
 
-    return state.commands.find((each) => each.id === jobId && each.running === record.running);
-  };
-
-  const envFileRead = (record: MemorySandboxRecord) => (path: string) => {
-    const at = state.files.findLastIndex(
-      (each) => each.running === record.running && each.file.path === path,
+        waiting.set(made, (waiting.get(made) ?? new Set()).add(settle));
+        settle();
+      }),
     );
-
-    const [written] = at === -1 ? [] : state.files.splice(at, 1);
-
-    if (written === undefined) throw new Error(`no env file at ${path}`);
-
-    return envFileOf(Buffer.from(written.file.contents).toString("utf8"));
-  };
 
   const finished = async (made: MemoryCommand, record: MemorySandboxRecord) => {
     const answered = (await hooks.run?.(made, record)) ?? { exitCode: 0, stdout: "", stderr: "" };
@@ -538,100 +407,77 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
     made.exit = done.exitCode;
     made.stdout = done.stdout;
     made.stderr = done.stderr;
-
-    return done;
+    made.exit = done.exitCode;
   };
 
-  const launched = async (record: MemorySandboxRecord, script: string) => {
-    const runFile = runFileOf(script);
+  const sentOf = (ask: DetachedCommandAsk) => {
+    const line = commandWords(ask).join(" ");
+    state.sent.push(line);
 
-    const jobId = JOB_FOLDER.exec(script)?.[1];
-
-    if (runFile === undefined || jobId === undefined) {
-      throw new Error("the launch named no run file or no job");
+    if (Buffer.byteLength(line) > EXEC_ARGUMENT_BYTES) {
+      throw refusal(undefined, "start command: fork/exec /bin/sh: argument list too long");
     }
-
-    const ask = detachedAskOf(runFile, envFileRead(record));
-    const bounded = boundedOf(ask);
-
-    if (bounded !== undefined) {
-      refused(MEMORY_CALL.RUN, record.name);
-      await finished(commandMade(record, bounded, false, jobId), record);
-
-      return replied(`${REPLY_MARKER} ok 1`);
-    }
-
-    refused(MEMORY_CALL.START, record.name, ask);
-    const command = commandMade(record, ask, true, jobId);
-    await hooks.start?.(command, record);
-
-    return replied(`${REPLY_MARKER} ok 1`);
   };
 
-  const read = (record: MemorySandboxRecord, script: string) => {
-    refused(MEMORY_CALL.READ, record.name);
-    const job = jobOf(record, script);
+  const processOf = (made: MemoryCommand, finishing?: Promise<void>): NativeProcess => ({
+    id: made.id,
+    ended: async (_within, signal) => {
+      refused(MEMORY_CALL.READ, made.name);
 
-    if (job === undefined) return replied(`${REPLY_MARKER} missing - - 0 0 -`, REPLY_END);
-    const cursor = Number(READ_CURSOR.exec(script)?.[1] ?? "1") - 1;
-    const log = job.exit === null ? Buffer.alloc(0) : framedLog(job);
-    const standing = job.exit === null ? "running" : "exited";
-    const code = job.exit === null ? "-" : String(job.exit);
-    const tail = log.length > cursor ? [log.subarray(cursor).toString("base64")] : [];
+      if (made.exit === null && finishing === undefined) return Option.none();
+      await Promise.race([exitOf(made, signal), finishing ?? Promise.resolve()]);
 
-    return replied(`${REPLY_MARKER} ${standing} ${code} - 0 ${log.length} 1`, ...tail, REPLY_END);
-  };
+      return Option.some(await exitOf(made, signal));
+    },
+    output: async () => {
+      refused(MEMORY_CALL.READ, made.name);
 
-  const killed = (record: MemorySandboxRecord, script: string) => {
-    refused(MEMORY_CALL.KILL, record.name);
-    const job = jobOf(record, script);
+      return { stdout: made.stdout, stderr: made.stderr };
+    },
+    signaled: async (sent) => {
+      refused(MEMORY_CALL.KILL, made.name);
+      made.signals.push(sent);
 
-    if (job === undefined) return replied(`${REPLY_MARKER} missing`);
-
-    if (job.exit !== null) return replied(`${REPLY_MARKER} exited`);
-    job.exit = KILLED_EXIT;
-
-    return replied(`${REPLY_MARKER} ok`);
-  };
-
-  const jobScript = (record: MemorySandboxRecord, script: string) => {
-    if (script.includes(SCRIPT_KIND.LAUNCH)) return launched(record, script);
-
-    if (script.includes(SCRIPT_KIND.CONFIRM)) {
-      return Promise.resolve(
-        replied(`${REPLY_MARKER} ${jobOf(record, script) === undefined ? "missing" : "ok"}`),
-      );
-    }
-
-    if (script.includes(SCRIPT_KIND.KILL)) return Promise.resolve(killed(record, script));
-
-    if (script.includes(SCRIPT_KIND.READ)) return Promise.resolve(read(record, script));
-
-    return Promise.reject(new Error("a job script the memory provider does not know"));
-  };
-
-  const ran = async (record: MemorySandboxRecord, command: string, options?: RunCommandOptions) => {
-    refused(MEMORY_CALL.RUN, record.name);
-    const handoff = handoffOf(shellStatements(command)[0] ?? []);
-    const statement = envReadOf(execWords(handoff.words));
-    const handed = handoff.envFile === undefined ? {} : envFileRead(record)(handoff.envFile);
-    const merged = { ...options?.env, ...handed };
-    const env = Object.keys(merged).length === 0 ? undefined : merged;
-
-    const made = commandMade(
-      record,
-      {
-        command: statement[0] ?? "",
-        args: statement.slice(1),
-        ...(options?.cwd === undefined ? undefined : { cwd: options.cwd }),
-        ...(env === undefined ? undefined : { env }),
+      if (made.exit === null && hooks.outlives?.(made, sent) !== true) {
+        made.exit = EXIT_OF_SIGNAL[sent];
+      }
+    },
+    stdin: {
+      written: async (bytes) => {
+        made.input.push(new TextDecoder().decode(bytes));
       },
-      false,
-    );
+      closed: async () => undefined,
+    },
+    released: () => undefined,
+  });
 
-    const done = await finished(made, record);
+  const commands: NativeCommands<MemoryHandle> = {
+    stdin: true,
+    run: async (handle, { ask }) => {
+      const record = upOf(handle);
+      refused(MEMORY_CALL.RUN, record.name);
+      sentOf({ ...ask, sudo: false });
+      const made = commandMade(record, ask, false);
 
-    return answered(done.stdout, done.exitCode, done.stderr);
+      return processOf(made, finished(made, record));
+    },
+    start: async (handle, ask) => {
+      const record = upOf(handle);
+      refused(MEMORY_CALL.START, record.name, ask);
+      sentOf(ask);
+      const made = commandMade(record, ask, true);
+      await hooks.start?.(made, record);
+
+      return processOf(made);
+    },
+    attach: async (handle, id) => {
+      const record = upOf(handle);
+      const made = state.commands.find((each) => each.id === id && each.running === record.running);
+
+      if (made === undefined) throw refusal(ANSWER.NOT_FOUND, "no such command");
+
+      return processOf(made);
+    },
   };
 
   const runCommand = async (
@@ -639,17 +485,12 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
     command: string,
     options?: RunCommandOptions,
   ): Promise<CommandResult> => {
-    const record = upOf(handle);
-    const script = scriptOf(command);
-    state.sent.push(command, ...(script === undefined ? [] : [script]));
+    upOf(handle);
+    state.sent.push(command);
 
-    if (Buffer.byteLength(command) > EXEC_ARGUMENT_BYTES) {
-      throw refusal(undefined, "start command: fork/exec /bin/sh: argument list too long");
-    }
+    if (hooks.execs !== undefined) return hooks.execs(command, options);
 
-    if (script !== undefined) return jobScript(record, script);
-
-    return ran(record, command, options);
+    throw new Error("the memory provider runs commands through its native commands");
   };
 
   const resumed = (record: MemorySandboxRecord) => {
@@ -681,7 +522,7 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
     };
   };
 
-  return defineProvider<MemoryHandle>({
+  const provider = defineProvider<MemoryHandle>({
     name: MEMORY_PROVIDER,
     sizes: (_config, profile, options) => {
       if (hooks.planSized === true) {
@@ -819,7 +660,9 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
             },
           }),
     },
-  });
+  })({});
+
+  return { provider, commands: onInstance(commands) };
 }
 
 function memoryBoxOf(instance: ProviderInstance): MemoryBox {

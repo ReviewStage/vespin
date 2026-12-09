@@ -472,7 +472,7 @@ it.effect.each([
 );
 
 it.effect(
-  "a command's env reaches it through a file it deletes, never its argv or job files, and a detached one reads back its end",
+  "a command's env reaches it natively, never its argv or a file, and a detached one reads back its end",
   () =>
     Effect.gen(function* () {
       const memory = memorySandbox();
@@ -702,5 +702,71 @@ it.effect("a reopen of a sandbox its provider reports starting reuses it", () =>
       { created: opened.created, deleted: memory.state.deleted },
       { created: false, deleted: [] },
     );
+  }),
+);
+
+it.effect("a command past its bound is stopped and answers with the output it wrote", () =>
+  Effect.gen(function* () {
+    const memory = memorySandbox({
+      run: (command) => {
+        command.stdout = "cloned 3 of 9 packs\n";
+
+        return new Promise(() => {});
+      },
+    });
+
+    const opened = yield* memory.service.create(CREATE_ASK);
+
+    const running = yield* Effect.forkChild(
+      memory.service.run(opened, { command: "git", args: ["clone"], within: Duration.minutes(2) }),
+    );
+
+    yield* TestClock.adjust(Duration.minutes(3));
+    const ran = yield* Fiber.join(running);
+
+    assert.deepEqual(
+      { exitCode: ran.exitCode, stdout: ran.stdout, signals: memory.state.commands[0]?.signals },
+      { exitCode: 124, stdout: "cloned 3 of 9 packs\n", signals: ["SIGTERM"] },
+    );
+  }),
+);
+
+it.effect("a kill whose SIGTERM is ignored sends SIGKILL after a grace and waits for the end", () =>
+  Effect.gen(function* () {
+    const memory = memorySandbox({ outlives: (_command, sent) => sent === "SIGTERM" });
+    const opened = yield* memory.service.create(CREATE_ASK);
+
+    const commandId = yield* memory.service.start(opened, {
+      command: "node",
+      args: ["server.js"],
+      sudo: false,
+    });
+
+    const killing = yield* Effect.forkChild(memory.service.kill(opened, commandId));
+    yield* TestClock.adjust(Duration.seconds(10));
+    yield* Fiber.join(killing);
+
+    const killed = memory.state.commands.find((each) => each.id === commandId);
+
+    assert.deepEqual(
+      { signals: killed?.signals, exit: killed?.exit },
+      { signals: ["SIGTERM", "SIGKILL"], exit: 137 },
+    );
+  }),
+);
+
+it.effect("a run interrupted while its command runs stops the command", () =>
+  Effect.gen(function* () {
+    const memory = memorySandbox({ run: () => new Promise(() => {}) });
+    const opened = yield* memory.service.create(CREATE_ASK);
+
+    const running = yield* Effect.forkChild(
+      memory.service.run(opened, { command: "sleep", args: ["600"] }),
+    );
+
+    yield* TestClock.adjust(Duration.seconds(1));
+    yield* Fiber.interrupt(running);
+
+    assert.deepEqual(memory.state.commands[0]?.signals, ["SIGTERM"]);
   }),
 );

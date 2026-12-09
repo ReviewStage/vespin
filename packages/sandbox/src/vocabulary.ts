@@ -148,7 +148,6 @@ export class SandboxNameTaken extends Data.TaggedError("SandboxNameTaken")<{
 export const SANDBOX_CAPABILITY = {
   EXTEND_TIMEOUT: "extendTimeout",
   SIZES: "sizes",
-  REATTACH: "reattach",
   PORTS: "ports",
   INTERACTIVE: "interactive",
   SNAPSHOT: "snapshot",
@@ -156,6 +155,7 @@ export const SANDBOX_CAPABILITY = {
   EGRESS_SWAP: "egress-swap",
   PAUSE: "pause",
   PUT_AWAY: "putAway",
+  STDIN: "stdin",
 } as const;
 
 export type SandboxCapability = (typeof SANDBOX_CAPABILITY)[keyof typeof SANDBOX_CAPABILITY];
@@ -296,8 +296,15 @@ export interface CommandAsk {
   readonly within?: Duration.Duration;
 }
 
-export type DetachedCommandAsk = CommandAsk &
-  ({ readonly sudo: boolean } | { readonly user: string });
+export type DetachedCommandAsk = CommandAsk & { readonly stdin?: boolean } & (
+    | { readonly sudo: boolean }
+    | { readonly user: string }
+  );
+
+export interface CommandInput {
+  readonly bytes: Uint8Array;
+  readonly close: boolean;
+}
 
 export type SandboxSource = { readonly blank: true } | { readonly snapshotId: string };
 
