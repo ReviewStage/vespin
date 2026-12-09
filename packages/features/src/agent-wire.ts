@@ -1003,6 +1003,7 @@ export const agentSummarySchema = EffectSchema.Struct({
     }),
   ),
   portsUnavailable: EffectSchema.optionalKey(EffectSchema.Literal(true)),
+  interactiveUnavailable: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   createdAt: countedNumber,
   status: agentStatusSchema,
   turnId: EffectSchema.NullOr(wireUuidSchema),

@@ -722,7 +722,7 @@ function agentRowCard(
 }
 
 function browserUnavailable(agent: AgentSummary, me: string | undefined): string | undefined {
-  if (agent.portsUnavailable !== true) return undefined;
+  if (agent.interactiveUnavailable !== true) return undefined;
   const own = me !== undefined && agent.startedBy?.userId === me;
 
   return notOnHostYetWords(own ? agent.mac?.name : undefined);
@@ -968,7 +968,8 @@ export function panelOffers(input: {
       ? []
       : (agents.agents ?? [])
           .filter(
-            (agent) => agent.machine !== AGENT_MACHINE.DEVICE || agent.portsUnavailable === true,
+            (agent) =>
+              agent.machine !== AGENT_MACHINE.DEVICE || agent.interactiveUnavailable === true,
           )
           .filter((agent) => mine(agent.id))
           .sort((a, b) => Number(b.id === input.viewedAgent) - Number(a.id === input.viewedAgent))
