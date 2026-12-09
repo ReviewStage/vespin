@@ -11,7 +11,6 @@ import {
   instanceSessionOf,
   instanceSnapshotOf,
   sessionSandboxLocked,
-  sessionSandboxTryLocked,
   snapshotStillNeeded,
 } from "@repo/database/models/agent-session-sandboxes";
 import type { Agent } from "@repo/database/models/agent-store";
@@ -53,6 +52,7 @@ import { discardedOrLogged } from "./device-discard.js";
 import { homeOf } from "./sandbox-home.js";
 import { agentPlacedSandbox } from "./sandbox-placement.js";
 import { SANDBOX_RELEASE } from "./sandbox-release-bounds.js";
+import { holdingSessionIfFree } from "./session-claim.js";
 
 const ARCHIVE_DELETE = {
   TIMEOUT: Duration.seconds(15),
@@ -175,7 +175,10 @@ export const deletedWithWorkspace = /* @__PURE__ */ Effect.fnUntraced(function* 
   seeds: readonly WorkspaceSeedLeft[],
 ) {
   const deleteSession = (session: SessionSandbox) =>
-    SessionSandboxes.use((sandboxes) => sandboxes.deleteFor(session)).pipe(
+    holdingSessionIfFree(
+      session.sessionId,
+      SessionSandboxes.use((sandboxes) => sandboxes.deleteFor(session)),
+    ).pipe(
       Effect.provide(reach.sessionSandboxes),
       Effect.timeout(ARCHIVE_DELETE.TIMEOUT),
       Effect.catch((failure) =>
@@ -395,7 +398,7 @@ const tombstoneEmptiedUnheld = (api: SandboxService, tombstone: SandboxReleaseTo
   tombstone.sessionId === null
     ? Effect.as(tombstoneEmptied(api, tombstone), true)
     : Effect.map(
-        sessionSandboxTryLocked(tombstone.sessionId, tombstoneEmptied(api, tombstone)),
+        holdingSessionIfFree(tombstone.sessionId, tombstoneEmptied(api, tombstone)),
         Option.isSome,
       );
 

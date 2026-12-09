@@ -140,6 +140,8 @@ export * from "./sandbox-release-tombstone.js";
 
 export * from "./sandbox-terminal-lease.js";
 
+export * from "./session-claim.js";
+
 export * from "./slack-installation.js";
 
 export * from "./storage.js";

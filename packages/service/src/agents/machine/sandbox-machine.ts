@@ -69,7 +69,7 @@ import {
   recordedSandboxName,
   reopenedOf,
   SANDBOX_ENV,
-  sessionReleaseHeld,
+  SESSION_HELD,
   settledSandboxName,
   startSnapshotReleased,
   withRecordedSandbox,
@@ -114,6 +114,7 @@ import {
   recordedSandboxOpen,
 } from "../sandbox-use.js";
 import { scriptRanIn } from "../script-runs.js";
+import { holdingSession } from "../session-claim.js";
 import { seedGoneForgotten, seedStanding, workspaceFolderOf } from "../workspace-drive.js";
 import { seedBuilderLiveSince } from "../workspace-drive-build.js";
 import { DRIVE_BUILD_LIMIT } from "../workspace-drive-build-vocabulary.js";
@@ -706,7 +707,7 @@ function lifecycleOver(
     stop: (place) => Effect.provideContext(putAwaySandbox(api, place), context),
 
     discard: (found) =>
-      sessionReleaseHeld(
+      holdingSession(
         found.session,
         Effect.gen(function* () {
           yield* api.delete(found.name);
@@ -719,7 +720,12 @@ function lifecycleOver(
 
           if (found.agentId !== undefined) yield* startSnapshotReleased(api, found.agentId);
         }),
-      ).pipe(Effect.provideService(SandboxRegistry, Context.get(context, SandboxRegistry))),
+      ).pipe(
+        Effect.catchTag("SessionClaimBusy", () =>
+          Effect.fail(new SandboxUnavailable({ retryable: true, detail: SESSION_HELD })),
+        ),
+        Effect.provideService(SandboxRegistry, Context.get(context, SandboxRegistry)),
+      ),
 
     writeFiles: (place, files) => api.writeFiles(place, files),
 

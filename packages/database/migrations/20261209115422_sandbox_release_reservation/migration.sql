@@ -30,6 +30,12 @@ ALTER TABLE "sandbox_release_tombstone" ADD COLUMN "session_id" text;
 --> statement-breakpoint
 ALTER TABLE "sandbox_release_tombstone" ALTER COLUMN "due_at" SET DEFAULT now();
 --> statement-breakpoint
+CREATE TABLE "session_claim" (
+	"session_id" text PRIMARY KEY,
+	"holder" uuid NOT NULL,
+	"held_until" timestamp with time zone NOT NULL
+);
+--> statement-breakpoint
 UPDATE "agent" AS "fork" SET "started_from" = "fork"."started_from" || jsonb_build_object('snapshotProvider', coalesce((
 	SELECT "source"."sandbox_provider" FROM "agent" AS "source"
 	WHERE "source"."id" = CASE WHEN "fork"."started_from" ->> 'agentId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN ("fork"."started_from" ->> 'agentId')::uuid END

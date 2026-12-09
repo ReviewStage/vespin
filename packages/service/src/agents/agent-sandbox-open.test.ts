@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import { it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { recordAgentSandboxBeat } from "@repo/database/models/agent-sandbox-holds";
+import { claimSession } from "@repo/database/models/session-claims";
 import { agentTable } from "@repo/database/schemas/agent";
 import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import { conversations } from "@repo/database/schemas/storage";
@@ -28,7 +29,8 @@ import {
 } from "@repo/sandbox/testing";
 import { temporaryDirectory } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { Clock, Effect } from "effect";
+import { Clock, Effect, Exit, Fiber } from "effect";
+import { TestClock } from "effect/testing";
 import { fixtureAgentImage } from "../testing/agent-image-fake.js";
 import {
   agentSandboxOf,
@@ -40,8 +42,11 @@ import {
   settledSandboxName,
 } from "./agent-sandbox-open.js";
 import { AgentImage, type AgentImageService } from "./coder-host/agent-image.js";
+import { SESSION_CLAIM } from "./session-claim.js";
 
 const PRODUCTION = memorySandbox().service;
+
+const CLAIM_HELD_UNTIL = new Date("2100-01-01T00:00:00Z");
 
 const PROVIDER_ID = "sb_fixture0123";
 
@@ -300,6 +305,29 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
         assert.equal(resumed.name, name);
         assert.deepEqual(sandboxes.state.deleted, []);
       }),
+  );
+
+  it.effect("waits for its session's claim before it takes a snapshot", () =>
+    Effect.gen(function* () {
+      const { sessionId, name } = yield* openRecordedSandbox;
+      const sandboxes = memorySandbox();
+      sandboxes.stand({ name });
+      yield* claimSession(sessionId, randomUUID(), new Date(0), CLAIM_HELD_UNTIL);
+
+      const putting = yield* Effect.forkChild(Effect.exit(putAway(sandboxes, sessionId, name)));
+
+      while (putting.pollUnsafe() === undefined) yield* TestClock.adjust(SESSION_CLAIM.POLL);
+      const ended = yield* Fiber.join(putting);
+
+      assert.deepEqual(
+        {
+          failed: Exit.isFailure(ended),
+          snapshots: sandboxes.state.snapshots.length,
+          standing: sandboxes.state.sandboxes.has(name),
+        },
+        { failed: true, snapshots: 0, standing: true },
+      );
+    }),
   );
 
   it.effect(

@@ -49,6 +49,7 @@ import {
 } from "./sandbox-placement.js";
 import { LINK_SANDBOX_STATE_FOLDER } from "./sandbox-state-folder.js";
 import { recordedSandboxOpen, recordedSandboxReplaced, recordedSandboxUse } from "./sandbox-use.js";
+import { holdingSession } from "./session-claim.js";
 
 const SANDBOX_NAME = "agent-sandbox-";
 
@@ -72,6 +73,8 @@ const SAVED_SANDBOX_GONE =
   "it expired after a long idle. Send the agent a message to start a fresh one";
 
 const SAVED_SANDBOX_UNRECORDED = "the agent's put-away sandbox could not be recorded";
+
+export const SESSION_HELD = "another release holds the agent's session";
 
 const SAVED_SANDBOX_MOVED = "the agent's put-away sandbox was opened elsewhere";
 
@@ -796,12 +799,6 @@ const pausedForLater = (api: SandboxService, place: SandboxRunning) =>
     yield* api.pause(place);
   });
 
-export const sessionReleaseHeld = <A, E, R>(
-  sessionId: string,
-  release: Effect.Effect<A, E, R>,
-): Effect.Effect<A, E | StoreFailure, R | DatabaseServices> =>
-  Effect.flatMap(sessionSandboxLocked(sessionId, Effect.exit(release)), (ended) => ended);
-
 export const putAwaySandbox = (
   api: SandboxService,
   place: SandboxRunning & { readonly session: string },
@@ -815,43 +812,41 @@ export const putAwaySandbox = (
 
     if ((yield* api.putAway) === PUT_AWAY.PAUSE) return yield* pausedForLater(api, place);
 
-    yield* Effect.uninterruptibleMask((restore) =>
-      Effect.gen(function* () {
-        yield* restore(ownDriveMoved(api, place));
-        const savedAs = yield* restore(api.snapshot(place));
+    yield* holdingSession(
+      place.session,
+      Effect.uninterruptibleMask((restore) =>
+        Effect.gen(function* () {
+          yield* restore(ownDriveMoved(api, place));
+          const savedAs = yield* restore(api.snapshot(place));
 
-        if (yield* keptUpForChat(api, place)) {
-          yield* Effect.logInfo(
-            "a put-away kept its sandbox up: a chat beat landed during its snapshot",
-          );
-
-          return yield* deletedSnapshotOrLogged(api, savedAs);
-        }
-
-        yield* sessionReleaseHeld(
-          place.session,
-          Effect.gen(function* () {
-            const saved = yield* savedSnapshotRecorded(place.session, place.name, savedAs).pipe(
-              Effect.tapError(() => deletedSnapshotOrLogged(api, savedAs)),
+          if (yield* keptUpForChat(api, place)) {
+            yield* Effect.logInfo(
+              "a put-away kept its sandbox up: a chat beat landed during its snapshot",
             );
 
-            if (!saved.kept) return yield* deletedSnapshotOrLogged(api, savedAs);
-            yield* restore(api.delete(place.name));
+            return yield* deletedSnapshotOrLogged(api, savedAs);
+          }
 
-            if (saved.replaced !== undefined && saved.replaced !== savedAs) {
-              yield* restore(releasedSnapshot(api, saved.replaced));
-            }
+          const saved = yield* savedSnapshotRecorded(place.session, place.name, savedAs).pipe(
+            Effect.tapError(() => deletedSnapshotOrLogged(api, savedAs)),
+          );
 
-            yield* restore(startSnapshotReleased(api, recorded.agentId));
-          }),
-        ).pipe(
-          Effect.mapError((failure) =>
-            isSandboxError(failure)
-              ? failure
-              : new SandboxUnavailable({ detail: SAVED_SANDBOX_UNRECORDED }),
-          ),
-        );
-      }),
+          if (!saved.kept) return yield* deletedSnapshotOrLogged(api, savedAs);
+          yield* restore(api.delete(place.name));
+
+          if (saved.replaced !== undefined && saved.replaced !== savedAs) {
+            yield* restore(releasedSnapshot(api, saved.replaced));
+          }
+
+          yield* restore(startSnapshotReleased(api, recorded.agentId));
+        }),
+      ),
+    ).pipe(
+      Effect.mapError((failure) =>
+        isSandboxError(failure)
+          ? failure
+          : new SandboxUnavailable({ retryable: true, detail: SESSION_HELD }),
+      ),
     );
   }).pipe(Effect.withSpan("web/sandboxPutAway"));
 

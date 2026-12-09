@@ -1,7 +1,7 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "840af80e-47e0-467c-8537-dc8ba2d7d12d",
+  "id": "39ad0390-e415-41fb-b9b1-ae2f525ee159",
   "prevIds": ["0b2e569e-ea04-4016-9b5f-79542c440b03"],
   "ddl": [
     {
@@ -625,6 +625,12 @@
     {
       "isRlsEnabled": false,
       "name": "sandbox_terminal_lease",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
+      "name": "session_claim",
       "entityType": "tables",
       "schema": "public"
     },
@@ -13913,6 +13919,45 @@
       "entityType": "columns",
       "schema": "public",
       "table": "sandbox_terminal_lease"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "session_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "session_claim"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "holder",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "session_claim"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "held_until",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "session_claim"
     },
     {
       "type": "text",
@@ -27424,6 +27469,14 @@
       "name": "sandbox_terminal_lease_pkey",
       "schema": "public",
       "table": "sandbox_terminal_lease",
+      "entityType": "pks"
+    },
+    {
+      "columns": ["session_id"],
+      "nameExplicit": false,
+      "name": "session_claim_pkey",
+      "schema": "public",
+      "table": "session_claim",
       "entityType": "pks"
     },
     {

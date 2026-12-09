@@ -353,23 +353,6 @@ export function sessionSandboxesOf(
   return sessionIds.length === 0 ? Effect.succeed([]) : findSessionSandboxes(sessionIds);
 }
 
-export function sessionSandboxTryLocked<A, E, R>(
-  sessionId: string,
-  locked: Effect.Effect<A, E, R>,
-): Effect.Effect<Option.Option<A>, E | StoreFailure, R | DatabaseServices> {
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.gen(function* () {
-        const [taken] = yield* client<{
-          readonly held: boolean;
-        }>`select pg_try_advisory_xact_lock(hashtextextended(${sessionId}, 43)) as held`;
-
-        return taken?.held === true ? Option.some(yield* locked) : Option.none();
-      }),
-    ),
-  );
-}
-
 export function sessionSandboxLocked<A, E, R>(
   sessionId: string,
   locked: Effect.Effect<A, E, R>,
