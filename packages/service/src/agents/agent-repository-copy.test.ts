@@ -16,6 +16,7 @@ import {
 } from "../testing/github-app-fake.js";
 import { LOCAL_AGENT_ENVIRONMENT } from "../testing/local-agent.js";
 import {
+  AgentRepositoryCopies,
   agentCopyEnded,
   agentCopyPolled,
   agentCopyStarted,
@@ -77,7 +78,10 @@ it.layer(getTestDB())("an agent's background repository copy", (it) => {
 
         yield* recordedSandboxOpen(manager.id, place.name);
         assert.equal(yield* held, false);
-        yield* agentRepositoryCopyStarted(manager.id, owner, SESSION);
+        yield* agentRepositoryCopyStarted(manager.id, owner, SESSION).pipe(
+          Effect.provideService(AgentRepositoryCopies, { started: () => Effect.succeed(true) }),
+        );
+
         assert.equal(yield* held, true);
 
         const started = yield* agentCopyStarted(manager.id, owner, SESSION, "run-1").pipe(
