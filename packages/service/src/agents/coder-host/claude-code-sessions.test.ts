@@ -9,8 +9,8 @@ import {
   type InputLine,
   PERMISSION_MODE,
   RUNNER_ENV,
-  RUNNER_GATEWAY,
   RUNNER_EVENT,
+  RUNNER_GATEWAY,
   RUNNER_HARNESS,
 } from "@repo/agent-runner/protocol";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
@@ -130,6 +130,7 @@ import {
   runnerSandboxApi,
   runnerTook,
 } from "../../testing/runner-sandbox-fake.js";
+import { sandboxesMovedTo } from "../../workspace-sandbox-size/workspace-sandbox-size.js";
 import { changedAgent } from "../agent-change.js";
 import { AgentRepositoryCopies } from "../agent-repository-copy.js";
 import { openAgentSandbox, withRecordedSandbox } from "../agent-sandbox-open.js";
@@ -140,9 +141,9 @@ import { hostSandboxOf, hostVmSandbox } from "../machine/host-sandbox.js";
 import type { SandboxRunner } from "../machine/sandbox-checkout.js";
 import { sandboxMachineLayer } from "../machine/sandbox-machine.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
-import { releasedAtNextSweep, releaseUnusedSandboxes } from "../session-sandboxes.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
 import { recordedSandboxBeat, touchAgentSandbox } from "../sandbox-use.js";
+import { releasedAtNextSweep, releaseUnusedSandboxes } from "../session-sandboxes.js";
 import {
   KEY_REFUSAL,
   RUNTIME_REFUSAL,
@@ -171,6 +172,7 @@ import { agentFailureOf, HOST_VM_AWAY_DETAIL } from "./status.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 import { TURN_SENT, TurnQueue, type TurnQueueService } from "./turn-delivery.js";
 import { TURN_DELIVERY } from "./turn-delivery-bounds.js";
+import { readNativeTurnHanded } from "./turn-message.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
@@ -2480,6 +2482,43 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.equal(refused, TURN_HANDOVER.FAILED);
         assert.equal((yield* newestTurn(agent)).status, TURN_STATUS.FAILED);
         assert.match((yield* newestFailureDetail(agent)) ?? "", /plan limit/u);
+      }),
+  );
+
+  it.effect(
+    "a workspace's new size stops a sandbox whose provider takes sizes and tells its agent, and leaves a plan-sized one alone",
+    () =>
+      Effect.gen(function* () {
+        const { api, agent } = yield* openedIdle;
+        const target = { userId: agent.userId, conversationId: agent.conversationId };
+
+        const running = () =>
+          api.sandboxes.some((each) => !each.deleted && each.status === "running");
+
+        const moved = (sandboxes: Layer.Layer<SandboxRegistry>) =>
+          Effect.gen(function* () {
+            const after = keptAfterResponse();
+
+            yield* sandboxesMovedTo(agent.organizationId, 2, 4).pipe(
+              Effect.andThen(after.run),
+              Effect.provide(Layer.mergeAll(api.layer, sandboxes, after.layer)),
+            );
+          });
+
+        yield* moved(
+          registrySlowed((each) => ({
+            ...each,
+            capabilities: { ...each.capabilities, sizes: false },
+          })).pipe(Layer.provide(api.layer)),
+        );
+
+        assert.equal(running(), true);
+        assert.equal((yield* readNativeTurnHanded(target)).resized, undefined);
+
+        yield* moved(registrySlowed((each) => each).pipe(Layer.provide(api.layer)));
+
+        assert.equal(running(), false);
+        assert.notEqual((yield* readNativeTurnHanded(target)).resized, undefined);
       }),
   );
 

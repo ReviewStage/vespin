@@ -12,7 +12,7 @@ import { Clock, DateTime, Duration, Effect } from "effect";
 import { answeredWorkspace, managedWorkspace } from "../accounts/workspace-access.js";
 import { sandboxStoppedForSize } from "../agents/coder-host/runner-sessions.js";
 import { UNCHOSEN_SANDBOX_VCPUS } from "../agents/sandbox-home.js";
-import { workspaceSandboxProvider } from "../agents/sandbox-placement.js";
+import { sessionPlacedSandbox, workspaceSandboxProvider } from "../agents/sandbox-placement.js";
 import { afterResponse } from "../http/after-response.js";
 import {
   HOSTED_REFUSAL,
@@ -30,6 +30,12 @@ const workspaceSizable = (workspaceId: string) =>
 
     return sandbox.capabilities.sizes;
   }).pipe(Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE));
+
+const sessionSizable = (sessionId: string) =>
+  sessionPlacedSandbox(sessionId).pipe(
+    Effect.map((sandbox) => sandbox.capabilities.sizes),
+    Effect.orElseSucceed(() => false),
+  );
 
 export const readSandboxSize = Effect.fn("web/readSandboxSize")(function* (
   userId: string,
@@ -61,7 +67,7 @@ export const chooseSandboxSize = Effect.fn("web/chooseSandboxSize")(function* (
   return { vcpus, sizable: true };
 });
 
-const sandboxesMovedTo = (workspaceId: string, from: number, to: number) =>
+export const sandboxesMovedTo = (workspaceId: string, from: number, to: number) =>
   from === to
     ? Effect.void
     : afterResponse(
@@ -69,7 +75,12 @@ const sandboxesMovedTo = (workspaceId: string, from: number, to: number) =>
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis;
           const usedSince = new Date(now - Duration.toMillis(SANDBOX_LEASE_TTL));
-          const running = yield* runningAgentSandboxesOf(workspaceId, usedSince);
+
+          const running = yield* Effect.filter(
+            yield* runningAgentSandboxesOf(workspaceId, usedSince),
+            (sandbox) => sessionSizable(sandbox.sessionId),
+          );
+
           const size = { memoryGb: sandboxMemoryGb(to), fromGb: sandboxMemoryGb(from) };
 
           yield* Effect.forEach(
