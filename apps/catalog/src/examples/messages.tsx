@@ -34,7 +34,6 @@ import {
   ReminderMark,
   RetryIcon,
   SlackThreadMark,
-  SlackThreadNote,
   STATUS_TONE,
   SUBJECT_FIT,
   SubjectLine,
@@ -546,7 +545,6 @@ function Messages(): React.JSX.Element {
           >
             <Text>The 0.25 release is cut. Anyone see a blocker before I tag it?</Text>
           </ChannelMessage>
-          <SlackThreadNote />
         </div>
       </CatalogSection>
     </>

@@ -112,13 +112,11 @@ function ChatThreadComposer({
   note,
   replies,
   onUnarchive,
-  slack = false,
 }: {
   readonly composer: ReturnType<typeof useAgentComposer>;
   readonly onUnarchive?: (() => Promise<boolean>) | undefined;
   readonly note: string | undefined;
   readonly replies?: ReactNode | undefined;
-  readonly slack?: boolean | undefined;
 }) {
   const dictated = useDictation(composer.words, composer.onWords);
   const said = useNewestNote([composer.note, dictated.note, note]);
@@ -128,7 +126,6 @@ function ChatThreadComposer({
     controls: answerEditHead(composer.answering),
     onCancelEdit: composer.cancelMessageEdit,
     note: said,
-    slack,
   });
 
   const props = {
@@ -601,12 +598,7 @@ export function ManagerThread({
     <GlassDock
       bar={
         ask === undefined || composer.answering !== undefined ? (
-          <ChatThreadComposer
-            composer={composer}
-            note={undefined}
-            onUnarchive={onUnarchive}
-            slack={rootMessage?.slackMirrored === true}
-          />
+          <ChatThreadComposer composer={composer} note={undefined} onUnarchive={onUnarchive} />
         ) : (
           <InboxItemBox
             listed={ask.listed}
