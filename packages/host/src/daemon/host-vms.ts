@@ -12,21 +12,31 @@ import { Cause, Deferred, Duration, Effect, Exit, Schedule, Scope, Stream } from
 import * as FileSystem from "effect/FileSystem";
 import { ChildProcess, type ChildProcessSpawner } from "effect/process";
 import { Reporter } from "../effect/seams.js";
-import { smolvmHealth } from "../node/smolvm-client.js";
+import {
+  smolvmDelete,
+  smolvmDrain,
+  smolvmHealth,
+  smolvmMachineNames,
+} from "../node/smolvm-client.js";
+import {
+  SMOLVM_SERVE_ROUTE,
+  type SmolvmPlaces,
+  type SmolvmServeRoute,
+  smolvmPlaces,
+  smolvmServeArgs,
+  smolvmServeEnvironment,
+  smolvmServeFolders,
+  smolvmServeInstalled,
+  smolvmServeRestarted,
+} from "./smolvm-serve.js";
 
 const KVM = "/dev/kvm";
 
 const SMOLVM_STATE = {
-  FOLDER: "smolvm",
-  SOCKET_FOLDER: "run",
-  SOCKET: "serve.sock",
-  MACHINES: "machines",
   ROOTFS: "agent-rootfs",
   ROOTFS_PARTIAL: "agent-rootfs.partial",
   ROOTFS_STAMP: "agent-rootfs.version",
 } as const;
-
-const OWNER_ONLY = 0o700;
 
 const SERVE_UP_WITHIN = Duration.seconds(60);
 
@@ -38,12 +48,17 @@ const HEALTH_WATCH_EVERY = Duration.seconds(15);
 
 export interface HostVmsOptions {
   readonly platform: DevicePlatform;
+  readonly route: SmolvmServeRoute;
   readonly smolvm: string;
   readonly stateRoot: string;
+  readonly home: string;
+  readonly uid: number;
+  readonly log: string;
 }
 
 export interface HostVms {
   readonly unavailable: DeviceVmsUnavailable | undefined;
+  readonly restarted: boolean;
   readonly lost: Effect.Effect<void>;
 }
 
@@ -118,31 +133,12 @@ const rootfsReady = Effect.fnUntraced(function* (smolvm: string, state: string) 
   return rootfs;
 });
 
-const served = Effect.fnUntraced(function* (smolvm: string, stateRoot: string) {
-  const fileSystem = yield* FileSystem.FileSystem;
-  const state = path.join(stateRoot, SMOLVM_STATE.FOLDER);
-  const socketFolder = path.join(state, SMOLVM_STATE.SOCKET_FOLDER);
-  const socket = path.join(socketFolder, SMOLVM_STATE.SOCKET);
-  yield* fileSystem.makeDirectory(socketFolder, { recursive: true, mode: OWNER_ONLY });
-  yield* fileSystem.chmod(socketFolder, OWNER_ONLY);
-  yield* fileSystem.remove(socket, { force: true });
-  const rootfs = yield* rootfsReady(smolvm, state);
-
+const serveSpawned = Effect.fnUntraced(function* (options: HostVmsOptions, places: SmolvmPlaces) {
   const server = yield* ChildProcess.make(
-    path.join(smolvm, HOST_SMOLVM.BINARY),
-    [
-      "serve",
-      "start",
-      "--listen",
-      `unix://${socket}`,
-      "--state-dir",
-      path.join(state, SMOLVM_STATE.MACHINES),
-    ],
+    path.join(options.smolvm, HOST_SMOLVM.BINARY),
+    [...smolvmServeArgs(places)],
     {
-      env: {
-        SMOLVM_AGENT_ROOTFS: rootfs,
-        SMOLVM_LIB_DIR: path.join(smolvm, HOST_SMOLVM.LIB),
-      },
+      env: smolvmServeEnvironment({ home: options.home, engine: options.smolvm, places }),
       extendEnv: true,
       stdin: "ignore",
       stdout: "inherit",
@@ -150,17 +146,47 @@ const served = Effect.fnUntraced(function* (smolvm: string, stateRoot: string) {
     },
   );
 
-  const healthy = smolvmHealth(socket).pipe(
-    Effect.retry({ schedule: Schedule.spaced(HEALTH_EVERY) }),
-    Effect.mapError((unanswered) => `smolvm /health unanswered: ${String(unanswered.cause)}`),
-  );
-
-  const exited = server.exitCode.pipe(
+  return server.exitCode.pipe(
     Effect.mapError((failure) => `smolvm serve exit unreadable: ${failure.message}`),
     Effect.flatMap((code) => Effect.fail(`smolvm serve exited ${Number(code)}`)),
   );
+});
 
-  yield* Effect.raceFirst(healthy, exited);
+const serveStarted = (options: HostVmsOptions, places: SmolvmPlaces) => {
+  if (options.route === SMOLVM_SERVE_ROUTE.CHILD) return serveSpawned(options, places);
+
+  if (options.route === SMOLVM_SERVE_ROUTE.APP) return Effect.succeed(Effect.never);
+
+  return Effect.as(
+    smolvmServeInstalled({
+      route: options.route,
+      smolvm: options.smolvm,
+      stateRoot: options.stateRoot,
+      home: options.home,
+      uid: options.uid,
+      log: options.log,
+    }),
+    Effect.never,
+  );
+};
+
+const served = Effect.fnUntraced(function* (options: HostVmsOptions) {
+  const places = smolvmPlaces(options.stateRoot);
+  yield* smolvmServeFolders(places);
+  yield* rootfsReady(options.smolvm, places.state);
+  const exited = yield* serveStarted(options, places);
+
+  const healthy = smolvmHealth(places.socket).pipe(
+    Effect.mapError((failure) => `smolvm /health unanswered: ${String(failure)}`),
+    Effect.filterOrFail(
+      (health) => health.version === SMOLVM_VERSION,
+      (health) => `smolvm serve answers version ${health.version}, not ${SMOLVM_VERSION}`,
+    ),
+    Effect.retry({ schedule: Schedule.spaced(HEALTH_EVERY) }),
+  );
+
+  const health = yield* Effect.raceFirst(healthy, exited);
+  const restarted = yield* smolvmServeRestarted(places, health.uptime_seconds);
 
   const answering = healthy.pipe(
     Effect.timeoutOrElse({
@@ -170,14 +196,18 @@ const served = Effect.fnUntraced(function* (smolvm: string, stateRoot: string) {
     }),
   );
 
-  return Effect.raceFirst(
-    exited,
-    Effect.forever(Effect.andThen(Effect.sleep(HEALTH_WATCH_EVERY), answering)),
-  );
+  return {
+    restarted,
+    watch: Effect.raceFirst(
+      exited,
+      Effect.forever(Effect.andThen(Effect.sleep(HEALTH_WATCH_EVERY), answering)),
+    ),
+  };
 });
 
 const stays = (unavailable: DeviceVmsUnavailable | undefined): HostVms => ({
   unavailable,
+  restarted: false,
   lost: Effect.never,
 });
 
@@ -203,15 +233,16 @@ export const hostVms = Effect.fnUntraced(function* (
       server,
     );
 
-  return yield* served(options.smolvm, options.stateRoot).pipe(
+  return yield* served(options).pipe(
     Effect.timeoutOrElse({
       duration: SERVE_UP_WITHIN,
       orElse: () =>
         Effect.fail(`smolvm serve did not answer in ${Duration.format(SERVE_UP_WITHIN)}`),
     }),
     Scope.provide(server),
-    Effect.flatMap(watched),
-    Effect.as<HostVms>({ unavailable: undefined, lost: Deferred.await(lost) }),
+    Effect.flatMap(({ restarted, watch }) =>
+      Effect.as(watched(watch), { unavailable: undefined, restarted, lost: Deferred.await(lost) }),
+    ),
     Effect.catchCause((cause) =>
       Scope.close(server, Exit.failCause(cause)).pipe(
         Effect.andThen(
@@ -225,4 +256,35 @@ export const hostVms = Effect.fnUntraced(function* (
       ),
     ),
   );
+});
+
+const servedSocket = Effect.fnUntraced(function* (stateRoot: string) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const places = smolvmPlaces(stateRoot);
+  const standing = yield* fileSystem.exists(places.socket);
+
+  return { places, standing };
+});
+
+const seenForgotten = Effect.fnUntraced(function* (places: SmolvmPlaces) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  yield* fileSystem.remove(places.serveSeen, { force: true });
+});
+
+export const hostVmsStopped = Effect.fnUntraced(function* (stateRoot: string) {
+  const { places, standing } = yield* servedSocket(stateRoot);
+
+  if (standing) yield* smolvmDrain(places.socket);
+  yield* seenForgotten(places);
+});
+
+export const hostVmsDeleted = Effect.fnUntraced(function* (stateRoot: string) {
+  const { places, standing } = yield* servedSocket(stateRoot);
+
+  if (standing) {
+    const names = yield* smolvmMachineNames(places.socket);
+    yield* Effect.forEach(names, (name) => smolvmDelete(places.socket, name), { discard: true });
+  }
+
+  yield* seenForgotten(places);
 });

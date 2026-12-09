@@ -206,7 +206,11 @@ describe("a host's daemon", () => {
           device: DEVICE,
           version: VERSION,
           platform: platformOn(FRA_01, stateRoot),
-          vms: Effect.succeed({ unavailable: DEVICE_VMS_UNAVAILABLE.NO_KVM, lost: Effect.never }),
+          vms: Effect.succeed({
+            unavailable: DEVICE_VMS_UNAVAILABLE.NO_KVM,
+            restarted: false,
+            lost: Effect.never,
+          }),
         }).pipe(Effect.provide(Layer.merge(layer, http.layer)), Effect.forkScoped);
 
         yield* settled(() => spawner.spawned.some(isRunner));
