@@ -10,6 +10,7 @@ import {
   hostSandboxesTagged,
   hostSandboxNamed,
   idleHostSandboxes,
+  markHostSandboxRunning,
   markHostSandboxStarted,
   markHostSandboxUsed,
   markHostSandboxWanted,
@@ -493,10 +494,16 @@ export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
         HOST_SANDBOX.CREATE_WAIT,
       ).pipe(Effect.tapError(settledCreate(call, row)));
 
+      const madeAt = new Date(yield* Clock.currentTimeMillis);
       yield* stored(call)(recordHostSandboxArch(row.name, made.arch));
-      yield* stored(call)(markHostSandboxWanted(row.name, HOST_SANDBOX_STATE.RUNNING));
+      yield* stored(call)(markHostSandboxRunning(row.name, madeAt));
 
-      return { ...row, arch: made.arch, desiredState: HOST_SANDBOX_STATE.RUNNING };
+      return {
+        ...row,
+        arch: made.arch,
+        desiredState: HOST_SANDBOX_STATE.RUNNING,
+        lastUsedAt: madeAt,
+      };
     });
 
   const stillCreating = (row: HostSandboxRow) =>
