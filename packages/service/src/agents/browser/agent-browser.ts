@@ -45,7 +45,12 @@ import {
   BlobStore,
   BlobStoreFailure,
 } from "../../storage/blob-store.js";
-import { agentSandboxOf, openAgentSandboxPromptly, reopenedOf } from "../agent-sandbox-open.js";
+import {
+  agentSandboxOf,
+  openAgentSandboxPromptly,
+  reopenedOf,
+  snapshotTakingStands,
+} from "../agent-sandbox-open.js";
 import { AgentImage, type AgentImageService } from "../coder-host/agent-image.js";
 import { copyUploaded, phoneVideoUploadAsk } from "../machine/phone-video.js";
 import { uploadFileAsk } from "../machine/sandbox-upload.js";
@@ -446,7 +451,16 @@ export function agentBrowserOver(
 
       if (sandbox === undefined) return yield* unreachable(BROWSER_UNREACHABLE.NOT_OPENED);
 
-      if (sandbox.status === SANDBOX_STATUS.RUNNING && sandbox.running !== undefined) {
+      const taking = snapshotTakingStands(api, sessionId).pipe(
+        Effect.provideContext(context),
+        Effect.mapError(sandboxUnavailable),
+      );
+
+      if (
+        sandbox.status === SANDBOX_STATUS.RUNNING &&
+        sandbox.running !== undefined &&
+        !(yield* taking)
+      ) {
         return { name: sandbox.name, running: sandbox.running };
       }
 

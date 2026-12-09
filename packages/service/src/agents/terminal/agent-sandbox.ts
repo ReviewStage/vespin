@@ -34,6 +34,7 @@ import {
   recordedSandbox,
   recordedSandboxName,
   reopenedOf,
+  snapshotTakingStands,
   withNoSnapshotTaking,
 } from "../agent-sandbox-open.js";
 import { AgentImage, type AgentImageService } from "../coder-host/agent-image.js";
@@ -357,7 +358,14 @@ function agentSandboxOver(
   const standing = (sessionId: string) =>
     Effect.gen(function* () {
       const sandbox = yield* Effect.provideContext(agentSandboxOf(api, sessionId), context);
-      const state = stateOf(sandbox);
+      const listed = stateOf(sandbox);
+
+      const state =
+        listed === SANDBOX_STATE.RUNNING &&
+        (yield* Effect.provideContext(snapshotTakingStands(api, sessionId), context))
+          ? SANDBOX_STATE.STOPPED
+          : listed;
+
       const sandboxSessionId = state === SANDBOX_STATE.RUNNING ? sandbox?.running : undefined;
 
       const running: SandboxRunning | undefined =

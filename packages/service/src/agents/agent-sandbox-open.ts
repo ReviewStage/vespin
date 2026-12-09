@@ -576,12 +576,11 @@ const openedOnPlacement = (
   Effect.gen(function* () {
     const stepAnnotations = { agentId: of.agentId, provider: api.provider };
 
-    yield* takingSettledBeforeOpen(api, of);
-    const saved = (yield* recordedIn(homeOf(api), of.sessionId))?.savedAs ?? of.savedAs;
-    yield* Ref.set(savedUsed, saved);
-
     const open = (recorded: string | undefined) =>
       Effect.gen(function* () {
+        yield* takingSettledBeforeOpen(api, of);
+        const saved = (yield* recordedIn(homeOf(api), of.sessionId))?.savedAs ?? of.savedAs;
+        yield* Ref.set(savedUsed, saved);
         const retired = recorded !== undefined && (yield* agentSandboxStillDeletePending(recorded));
         const id = recorded === undefined || retired ? undefined : providerIdOf(api, recorded);
 
@@ -761,11 +760,8 @@ export const recordedSandboxRunning = (
   sandbox: AgentSandbox,
 ): Effect.Effect<SandboxRunning | undefined, SandboxError, SandboxRegistry | DatabaseServices> =>
   Effect.gen(function* () {
-    const taking = yield* sessionSnapshotTakingOf(sessionId, homeOf(api)).pipe(
-      Effect.mapError(() => new SandboxUnavailable({ retryable: true, detail: INSTANCE_UNREAD })),
-    );
+    if (yield* snapshotTakingStands(api, sessionId)) return yield* new SandboxEnding({});
 
-    if (Option.isSome(taking)) return yield* new SandboxEnding({});
     const running = runningOf(sandbox);
 
     if (running !== undefined) return running;
@@ -1133,21 +1129,23 @@ export const withNoSnapshotTaking = <A, R>(
   sessionId: string,
   use: Effect.Effect<A, SandboxError, R>,
 ): Effect.Effect<A, SandboxError, R | DatabaseServices> =>
-  sessionSandboxLocked(
+  withSessionClaim(
     sessionId,
     Effect.gen(function* () {
-      if (Option.isSome(yield* sessionSnapshotTakingOf(sessionId, homeOf(api)))) {
-        return yield* new SandboxEnding({});
-      }
+      if (yield* snapshotTakingStands(api, sessionId)) return yield* new SandboxEnding({});
 
       return yield* use;
     }),
-  ).pipe(
-    Effect.mapError((failure) =>
-      isSandboxError(failure)
-        ? failure
-        : new SandboxUnavailable({ retryable: true, detail: INSTANCE_UNREAD }),
-    ),
+    Duration.zero,
+  ).pipe(Effect.mapError(sandboxErrorOfClaimed));
+
+export const snapshotTakingStands = (
+  api: SandboxService,
+  sessionId: string,
+): Effect.Effect<boolean, SandboxUnavailable, DatabaseServices> =>
+  sessionSnapshotTakingOf(sessionId, homeOf(api)).pipe(
+    Effect.map(Option.isSome),
+    Effect.mapError(() => new SandboxUnavailable({ retryable: true, detail: INSTANCE_UNREAD })),
   );
 
 export const putAwayResumed = (

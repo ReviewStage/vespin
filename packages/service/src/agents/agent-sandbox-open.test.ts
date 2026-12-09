@@ -14,6 +14,8 @@ import {
 import {
   forgetSessionSandbox,
   markSessionSnapshotTaking,
+  recordSessionSnapshotTakingId,
+  sessionSnapshotTakingOf,
 } from "@repo/database/models/agent-session-sandboxes";
 import { SESSION_CLAIM } from "@repo/database/models/session-claims";
 import { sessionClaimTable } from "@repo/database/schemas";
@@ -145,6 +147,24 @@ const mountedDrive = (root: string) =>
         })();
       },
     });
+  });
+
+const takenUnrecorded = (sandboxes: MemorySandbox, sessionId: string, name: string) =>
+  Effect.gen(function* () {
+    const standing = sandboxes.state.sandboxes.get(name);
+    assert.ok(standing !== undefined);
+    const taking = { sessionId, source: randomUUID() };
+    const at = new Date(yield* Clock.currentTimeMillis);
+    assert.equal(yield* markSessionSnapshotTaking(taking, name, at), true);
+
+    const snapshotId = yield* sandboxes.service.snapshotStarted(
+      { name, running: standing.running },
+      taking.source,
+    );
+
+    yield* recordSessionSnapshotTakingId(taking, snapshotId);
+
+    return snapshotId;
   });
 
 const putAway = (
@@ -717,6 +737,95 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
         );
 
         assert.equal(met._tag, "SandboxEnding");
+      }),
+  );
+
+  it.effect(
+    "an open that finishes a put-away keeps the snapshot it recorded when its own open then fails",
+    () =>
+      Effect.gen(function* () {
+        const { sessionId, name } = yield* openRecordedSandbox;
+        let creating = true;
+
+        const sandboxes = memorySandbox({
+          refuse: (call) =>
+            call === MEMORY_CALL.CREATE && !creating
+              ? { status: 500, message: "the create failed" }
+              : undefined,
+        });
+
+        sandboxes.stand({ name });
+        yield* putAway(sandboxes, sessionId, name);
+        const resumed = yield* reopened(sandboxes, sessionId);
+        const standing = yield* agentSandboxOf(sandboxes.service, sessionId);
+        assert.ok(standing !== undefined);
+        const of = yield* inProduction(reopenedOf(sessionId, standing));
+        const taken = yield* takenUnrecorded(sandboxes, sessionId, resumed.name);
+        creating = false;
+
+        yield* Effect.flip(
+          openAgentSandbox(of).pipe(
+            Effect.provideService(SandboxRegistry, sandboxes.registry),
+            Effect.provideService(AgentImage, fixtureAgentImage()),
+          ),
+        );
+
+        assert.deepEqual(
+          {
+            savedAs: (yield* inProduction(recordedSandbox(sessionId)))?.savedAs,
+            gone: sandboxes.state.goneSnapshots.has(taken),
+          },
+          { savedAs: taken, gone: false },
+        );
+      }),
+  );
+
+  it.effect(
+    "an open finishes no put-away while another holds its session's claim, and finishes it once let go",
+    () =>
+      Effect.gen(function* () {
+        const { sessionId, name } = yield* openRecordedSandbox;
+        const sandboxes = memorySandbox();
+        sandboxes.stand({ name });
+        yield* putAway(sandboxes, sessionId, name);
+        const resumed = yield* reopened(sandboxes, sessionId);
+        const standing = yield* agentSandboxOf(sandboxes.service, sessionId);
+        assert.ok(standing !== undefined);
+        const of = yield* inProduction(reopenedOf(sessionId, standing));
+        const taken = yield* takenUnrecorded(sandboxes, sessionId, resumed.name);
+        const home = homeOf(sandboxes.service);
+
+        yield* Database.use((db) =>
+          db
+            .insert(sessionClaimTable)
+            .values({ sessionId, holder: randomUUID(), heldUntil: HELD_ELSEWHERE_UNTIL }),
+        );
+
+        const opening = yield* Effect.forkChild(
+          openAgentSandbox(of).pipe(
+            Effect.provideService(SandboxRegistry, sandboxes.registry),
+            Effect.provideService(AgentImage, fixtureAgentImage()),
+          ),
+        );
+
+        yield* TestClock.adjust(Duration.times(SESSION_CLAIM.POLL, 4));
+        const markedWhileHeld = yield* sessionSnapshotTakingOf(sessionId, home);
+
+        yield* Database.use((db) =>
+          db.delete(sessionClaimTable).where(eq(sessionClaimTable.sessionId, sessionId)),
+        );
+
+        while (opening.pollUnsafe() === undefined) yield* TestClock.adjust(SESSION_CLAIM.POLL);
+        const { sandbox } = yield* Fiber.join(opening);
+
+        assert.deepEqual(
+          {
+            markedWhileHeld: markedWhileHeld._tag,
+            marked: (yield* sessionSnapshotTakingOf(sessionId, home))._tag,
+            from: sandboxes.state.sandboxes.get(sandbox.name)?.from,
+          },
+          { markedWhileHeld: "Some", marked: "None", from: { snapshotId: taken } },
+        );
       }),
   );
 

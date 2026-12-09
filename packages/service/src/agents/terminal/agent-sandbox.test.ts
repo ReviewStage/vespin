@@ -11,9 +11,18 @@ import {
 } from "@repo/database/models/workspace-sandbox-script-store";
 import { getTestDB, openAccount, openTaskAgent, startTask } from "@repo/database/testing";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
-import { type CommandRun, SANDBOX_STATUS, type SandboxStatus } from "@repo/sandbox";
-import { MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
-import { DateTime, Effect, Layer, Redacted } from "effect";
+import { SANDBOX_STATE } from "@repo/features/terminal-wire";
+import {
+  type CommandRun,
+  SANDBOX_STATUS,
+  Sandbox,
+  SandboxRegistry,
+  type SandboxService,
+  type SandboxStatus,
+} from "@repo/sandbox";
+import { MEMORY_PROVIDER, memorySandbox, sandboxRegistryOver } from "@repo/sandbox/testing";
+import { DateTime, Effect, Layer, Option, Redacted } from "effect";
+import { SqlClient } from "effect/sql";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { LOCAL_AGENT_ENVIRONMENT } from "../../testing/local-agent.js";
 import { AgentImage } from "../coder-host/agent-image.js";
@@ -189,6 +198,85 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
           },
         );
       }),
+  );
+
+  it.effect("a renewal writes its files outside any transaction", () =>
+    Effect.gen(function* () {
+      const api = standing(SANDBOX_STATUS.RUNNING);
+      const inTransaction: boolean[] = [];
+
+      const probed: SandboxService = {
+        ...api.sandbox.service,
+        writeFiles: (target, files) =>
+          Effect.andThen(
+            Effect.serviceOption(SqlClient.SqlClient).pipe(
+              Effect.flatMap((client) =>
+                Option.isNone(client)
+                  ? Effect.die("the renewal's write ran with no database")
+                  : Effect.serviceOption(client.value.transactionService),
+              ),
+              Effect.map((transaction) => inTransaction.push(Option.isSome(transaction))),
+            ),
+            api.sandbox.service.writeFiles(target, files),
+          ),
+      };
+
+      yield* Effect.flatMap(AgentSandbox, (sandbox) =>
+        sandbox.setCredential(SESSION_RUNNING, {
+          token: Redacted.make("ghs_fixture"),
+          fullName: REPOSITORY,
+          access: { kind: GITHUB_ACCESS.APP },
+        }),
+      ).pipe(
+        Effect.provide(
+          Layer.provide(
+            agentSandboxLayer,
+            Layer.mergeAll(
+              LOCAL_AGENT_ENVIRONMENT,
+              Layer.succeed(AgentImage, FIXTURE_IMAGE),
+              Layer.succeed(Sandbox, probed),
+              Layer.succeed(SandboxRegistry, sandboxRegistryOver(probed)),
+            ),
+          ),
+        ),
+      );
+
+      assert.deepEqual(
+        { inTransaction, written: Object.keys(writtenFiles(api)).sort() },
+        { inTransaction: [false], written: [GIT_CONFIG, GH_TOKEN].sort() },
+      );
+    }),
+  );
+
+  it.effect("a running sandbox whose put-away's snapshot is marked reads as stopped", () =>
+    Effect.gen(function* () {
+      const api = standing(SANDBOX_STATUS.RUNNING);
+      const userId = yield* openAccount;
+      const task = yield* startTask(userId, { name: "Billing export" });
+      const agentId = yield* openTaskAgent(userId, task.workspaceId, task.id);
+      const at = yield* DateTime.nowAsDate;
+
+      yield* adoptedSessionSandbox(
+        { sessionId: SESSION, agentId, recordedAt: at },
+        { provider: MEMORY_PROVIDER, namespace: "", instanceId: SANDBOX },
+      );
+
+      const opened = Effect.flatMap(AgentSandbox, (sandbox) => sandbox.open(SESSION)).pipe(
+        Effect.provide(api.layer),
+      );
+
+      const before = (yield* opened).state;
+      yield* markSessionSnapshotTaking(
+        { sessionId: SESSION, source: "put-away-fixture" },
+        SANDBOX,
+        at,
+      );
+
+      assert.deepEqual(
+        { before, marked: (yield* opened).state },
+        { before: SANDBOX_STATE.RUNNING, marked: SANDBOX_STATE.STOPPED },
+      );
+    }),
   );
 
   it.effect("a member's own token is held to the repository's git address under their login", () =>

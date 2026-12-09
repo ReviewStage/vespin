@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray, isNotNull, isNull, lte, notExists, sql } from "drizzle-orm";
-import { Effect, Option, Schema, type Scope } from "effect";
+import { Duration, Effect, Option, Schema, type Scope } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
@@ -602,11 +602,12 @@ export function markSessionSnapshotTaking(
   taking: SessionSnapshotTaking,
   instanceId: string,
   since: Date,
-): SessionSandboxEffect<boolean> {
-  return sessionSandboxLocked(
+): Effect.Effect<boolean, StoreFailure | SessionClaimLost, DatabaseServices> {
+  return withSessionClaim(
     taking.sessionId,
     Effect.map(markTaking({ ...taking, instanceId, since }), (marked) => marked.length > 0),
-  );
+    Duration.zero,
+  ).pipe(Effect.catchTag("SessionClaimBusy", () => Effect.succeed(false)));
 }
 
 export function sessionSnapshotTakingOf(

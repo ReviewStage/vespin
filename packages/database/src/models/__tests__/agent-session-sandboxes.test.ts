@@ -431,7 +431,7 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
       }),
   );
   it.effect(
-    "reads as taking a snapshot only the deployment's own sessions marked by the bound and not yet recorded, each by the put-away that marked it first",
+    "reads as taking a snapshot only the deployment's own sessions marked by the bound and not yet recorded, each by the put-away that marked it first while no one held its session",
     () =>
       Effect.gen(function* () {
         const marked = (at: string, home = FIXTURE_HOME) =>
@@ -470,6 +470,25 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
           FIXTURE_HOME,
           new Date("2026-12-04T11:55:00Z"),
           100,
+        );
+
+        const held = yield* opened("2026-12-04T11:40:00Z");
+
+        yield* Database.use((db) =>
+          db.insert(sessionClaimTable).values({
+            sessionId: held.sessionId,
+            holder: randomUUID(),
+            heldUntil: new Date("2100-01-01T00:00:00Z"),
+          }),
+        );
+
+        assert.equal(
+          yield* markSessionSnapshotTaking(
+            { sessionId: held.sessionId, source: randomUUID() },
+            held.sandboxName,
+            new Date("2026-12-04T11:50:00Z"),
+          ),
+          false,
         );
 
         assert.deepEqual(
