@@ -11,7 +11,7 @@ import {
   type Provider,
   type ProviderInstance,
 } from "computesdk";
-import { Data, Duration, Effect, Layer, Option, Predicate, Schema } from "effect";
+import { Data, Duration, Effect, Layer, Option, Predicate, Redacted, Schema } from "effect";
 import {
   type CommandEnv,
   detachedCommandLine,
@@ -36,6 +36,7 @@ import {
   SANDBOX_CALL,
   SANDBOX_CAPABILITY,
   SANDBOX_IDS,
+  SANDBOX_PORT_AUTH,
   SANDBOX_STATUS,
   type SandboxCall,
   type SandboxCapabilities,
@@ -50,6 +51,8 @@ import {
   type SandboxIds,
   SandboxNameTaken,
   SandboxPlanLimit,
+  type SandboxPortAuth,
+  type SandboxRoute,
   type SandboxStatus,
   type SandboxTarget,
   SandboxUnavailable,
@@ -337,6 +340,27 @@ export interface ComputeSandboxConfig {
   readonly ids?: SandboxIds;
   readonly lifetime?: Duration.Duration | undefined;
   readonly putAway?: PutAway | undefined;
+  readonly portAuth?: SandboxPortAuth;
+}
+
+const ROUTE_TOKEN_PARAMETER = "_token";
+
+function tokenedRoute(port: number, tokened: string): Effect.Effect<SandboxRoute, SandboxError> {
+  const url = new URL(tokened);
+  const token = url.searchParams.get(ROUTE_TOKEN_PARAMETER);
+
+  if (token === null || token === "") {
+    return Effect.fail(
+      new SandboxUnavailable({
+        call: SANDBOX_CALL.ROUTE,
+        detail: "the private route came back without its token",
+      }),
+    );
+  }
+
+  url.searchParams.delete(ROUTE_TOKEN_PARAMETER);
+
+  return Effect.succeed({ port, url: url.href, token: Redacted.make(token) });
 }
 
 function secondsOf(duration: Duration.Duration): string {
@@ -355,6 +379,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
   const providerName = config.name ?? provider.name;
   const capabilities = capabilitiesOf(provider);
   const putAway = putAwayOf(capabilities, config.putAway);
+  const portAuth = config.portAuth ?? SANDBOX_PORT_AUTH.NONE;
 
   const called = <A>(call: SandboxCall, run: () => Promise<A>): Effect.Effect<A, Refused> =>
     Effect.tryPromise({
@@ -672,6 +697,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     ids: config.ids ?? SANDBOX_IDS.LABELED,
     defaultVcpus: config.vcpus,
     capabilities,
+    portAuth,
     putAway:
       putAway === undefined
         ? Effect.fail(
@@ -695,14 +721,23 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     delete: (name) => neutral(deleted(name)),
     pause: (target) => neutral(paused(target)),
     route: (target, port) =>
-      neutral(
-        Effect.flatMap(reached(SANDBOX_CALL.ROUTE, target), (instance) =>
-          Effect.map(
-            called(SANDBOX_CALL.ROUTE, () => instance.getUrl({ port })),
-            (url) => ({ port, url }),
+      portAuth === SANDBOX_PORT_AUTH.TOKEN_RETURNED_ONCE
+        ? Effect.flatMap(
+            neutral(
+              Effect.flatMap(reached(SANDBOX_CALL.ROUTE, target), (instance) =>
+                called(SANDBOX_CALL.ROUTE, () => instance.getUrl({ port, newToken: true })),
+              ),
+            ),
+            (tokened) => tokenedRoute(port, tokened),
+          )
+        : neutral(
+            Effect.flatMap(reached(SANDBOX_CALL.ROUTE, target), (instance) =>
+              Effect.map(
+                called(SANDBOX_CALL.ROUTE, () => instance.getUrl({ port })),
+                (url) => ({ port, url, token: undefined }),
+              ),
+            ),
           ),
-        ),
-      ),
     run: (target, ask) =>
       neutral(
         Effect.gen(function* () {

@@ -1,15 +1,16 @@
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, request, type Server } from "node:http";
 import {
   type AddressInfo,
   createServer as createNetServer,
   type Server as NetServer,
 } from "node:net";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { it } from "@effect/vitest";
-import { memorySandbox } from "@repo/sandbox/testing";
+import { SANDBOX_PORT_AUTH } from "@repo/sandbox";
+import { MEMORY_PORT_ACCESS, memorySandbox } from "@repo/sandbox/testing";
 import { temporaryDirectory } from "@repo/wire/testing";
 import { Effect, Predicate, Redacted } from "effect";
 import type { TestContext } from "vitest";
@@ -20,6 +21,7 @@ import {
   PORT_PROXY_SOURCE,
   type PortProxy,
   PortProxyKey,
+  type PortRouteLock,
   proxyFetch,
   proxySocket,
 } from "./sandbox-port-proxy.js";
@@ -67,6 +69,8 @@ const upstream = Effect.gen(function* () {
   return yield* listening(server);
 });
 
+const unlocked: PortRouteLock = (rotation) => rotation;
+
 const freePort = Effect.scoped(listening(createServer()));
 
 const answers = async (port: number): Promise<void> => {
@@ -84,7 +88,8 @@ const answers = async (port: number): Promise<void> => {
 const runningProxy = (t: TestContext, written: boolean = true) =>
   Effect.gen(function* () {
     const directory = yield* Effect.promise(() => temporaryDirectory(t, "port-proxy-"));
-    const bearerFile = join(directory, "bearer");
+    const bearerFile = join(directory, PORT_PROXY.BEARER_FILE);
+    mkdirSync(dirname(bearerFile), { recursive: true });
 
     if (written) writeFileSync(bearerFile, `${BEARER}\n`);
     const port = yield* freePort;
@@ -105,10 +110,13 @@ const runningProxy = (t: TestContext, written: boolean = true) =>
     yield* Effect.promise(() => answers(port));
 
     return {
+      directory,
       bearerFile,
+      port,
       with: (bearer: string): PortProxy => ({
         url: `http://127.0.0.1:${port}`,
         bearer: Redacted.make(bearer),
+        routeToken: undefined,
       }),
     };
   });
@@ -179,6 +187,7 @@ it.effect("a path naming another host never leaves the proxy's origin with its b
       const proxy: PortProxy = {
         url: `http://127.0.0.1:${yield* freePort}`,
         bearer: Redacted.make(BEARER),
+        routeToken: undefined,
       };
 
       const elsewhere = `//127.0.0.1:${foreign}/json/version`;
@@ -224,14 +233,15 @@ it.effect(
       const record = sandbox.stand({ name: "agent-sandbox-port-proxy" });
       const boot = { name: record.name, running: record.running };
 
-      const opened = yield* openPortProxy(sandbox.service, boot);
-      const reopened = yield* openPortProxy(sandbox.service, boot);
+      const opened = yield* openPortProxy(sandbox.service, boot, unlocked);
+      const reopened = yield* openPortProxy(sandbox.service, boot, unlocked);
       const rebooted = sandbox.stand({ name: record.name });
 
-      const woken = yield* openPortProxy(sandbox.service, {
-        name: rebooted.name,
-        running: rebooted.running,
-      });
+      const woken = yield* openPortProxy(
+        sandbox.service,
+        { name: rebooted.name, running: rebooted.running },
+        unlocked,
+      );
 
       const bearer = Redacted.value(opened.bearer);
       assert.equal(Redacted.value(reopened.bearer), bearer);
@@ -332,4 +342,138 @@ it.effect("the port proxy drops its upstream request once the caller leaves mid-
       yield* Effect.promise(() => left.promise);
     }),
   ),
+);
+
+const instaboxGateway = (
+  proxyPort: number,
+  admits: (authorization: string | undefined) => boolean,
+) =>
+  listening(
+    createServer((asked, answer) => {
+      if (!admits(asked.headers.authorization)) return void answer.writeHead(UNAUTHORIZED).end();
+
+      const forwarded = request(
+        {
+          host: "127.0.0.1",
+          port: proxyPort,
+          method: asked.method,
+          path: asked.url,
+          headers: asked.headers,
+        },
+        (answered) => {
+          answer.writeHead(answered.statusCode ?? OK, answered.headers);
+          answered.pipe(answer);
+        },
+      );
+
+      asked.pipe(forwarded);
+    }),
+  );
+
+it.effect(
+  "an Instabox box never publishes its port proxy, and a refused private route is rotated once under the session's lock",
+  (t) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const target = yield* upstream;
+        const box = yield* runningProxy(t, false);
+        const revoked = new Set<string>();
+        const locked = { now: false, rotatedUnlocked: false };
+
+        const sandbox = memorySandbox(
+          {
+            routedAt: () => {
+              if (!locked.now) locked.rotatedUnlocked = true;
+
+              return `http://127.0.0.1:${gateway}`;
+            },
+            run: ({ ask }) => {
+              if (ask.command === "bash") {
+                return { exitCode: 0, stdout: `${box.bearerFile}\n`, stderr: "" };
+              }
+
+              if (ask.command === "mv") {
+                const [, , staged = "", placed = ""] = ask.args;
+                const file = sandbox.state.files.findLast(({ file }) => file.path === staged);
+                writeFileSync(placed, file?.file.contents ?? new Uint8Array());
+              }
+
+              if (ask.command !== "cat") return undefined;
+
+              try {
+                return {
+                  exitCode: 0,
+                  stdout: readFileSync(ask.args.at(-1) ?? "", "utf8"),
+                  stderr: "",
+                };
+              } catch {
+                return { exitCode: 1, stdout: "", stderr: "" };
+              }
+            },
+          },
+          { portAuth: SANDBOX_PORT_AUTH.TOKEN_RETURNED_ONCE },
+        );
+
+        const minted = () => sandbox.state.published.flatMap(({ token }) => token ?? []);
+
+        const gateway = yield* instaboxGateway(box.port, (authorization) => {
+          const standing = minted().at(-1);
+
+          return (
+            standing !== undefined &&
+            !revoked.has(standing) &&
+            authorization === `Bearer ${standing}`
+          );
+        });
+
+        const record = sandbox.stand({ name: "agent-sandbox-instabox" });
+        const boot = { name: record.name, running: record.running };
+
+        const sessionLock: PortRouteLock = (rotation) =>
+          Effect.acquireUseRelease(
+            Effect.sync(() => {
+              locked.now = true;
+            }),
+            () => rotation,
+            () =>
+              Effect.sync(() => {
+                locked.now = false;
+              }),
+          );
+
+        const reached = (proxy: PortProxy) =>
+          Effect.flatMap(proxyFetch(proxy, target, "/json/version"), (answer) =>
+            Effect.promise(async () => (await answer.json()).host),
+          );
+
+        const opened = yield* openPortProxy(sandbox.service, boot, sessionLock);
+        assert.equal(yield* reached(opened), `127.0.0.1:${target}`);
+
+        revoked.add(minted().at(-1) ?? "");
+        const refused = yield* proxyFetch(opened, target, "/json/version");
+        assert.equal(refused.status, UNAUTHORIZED);
+
+        const rotated = yield* openPortProxy(sandbox.service, boot, sessionLock);
+        const reread = yield* openPortProxy(sandbox.service, boot, sessionLock);
+        assert.equal(yield* reached(reread), `127.0.0.1:${target}`);
+
+        assert.deepEqual(
+          sandbox.state.published.map(({ port, access }) => ({ port, access })),
+          [PORT_PROXY.PORT, PORT_PROXY.PORT].map((port) => ({
+            port,
+            access: MEMORY_PORT_ACCESS.PRIVATE,
+          })),
+        );
+        assert.equal(locked.rotatedUnlocked, false);
+        assert.equal(Redacted.value(reread.routeToken ?? Redacted.make("")), minted().at(-1));
+        assert.equal(Redacted.value(rotated.routeToken ?? Redacted.make("")), minted().at(-1));
+
+        const tokens = minted();
+        assert.ok(
+          sandbox.state.commands.every(({ ask }) =>
+            tokens.every((token) => !ask.args.join(" ").includes(token)),
+          ),
+        );
+      }),
+    ).pipe(Effect.provideService(PortProxyKey, Redacted.make("fixture-auth-secret-0123456789"))),
 );

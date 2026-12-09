@@ -14,6 +14,7 @@ import type {
   SandboxGetOrCreate,
   SandboxGotOrCreated,
   SandboxIds,
+  SandboxPortAuth,
   SandboxRoute,
   SandboxTarget,
   SandboxUnsupported,
@@ -26,6 +27,7 @@ export interface SandboxService {
   readonly defaultVcpus: number;
   readonly lifetime: Duration.Duration | undefined;
   readonly capabilities: SandboxCapabilities;
+  readonly portAuth: SandboxPortAuth;
   readonly putAway: Effect.Effect<PutAway, SandboxUnsupported>;
   readonly get: (name: string) => Effect.Effect<ListedSandbox | undefined, SandboxError>;
   readonly create: (ask: SandboxCreate) => Effect.Effect<OpenedSandbox, SandboxError>;

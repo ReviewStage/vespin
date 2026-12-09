@@ -115,6 +115,7 @@ function openedOver(
     stateOf: entry.stateOf,
     createOptions: entry.createOptions,
     putAway: entry.putAway,
+    portAuth: entry.declared.portAuth,
   });
 }
 
