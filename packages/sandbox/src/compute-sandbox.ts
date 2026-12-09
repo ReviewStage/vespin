@@ -336,6 +336,7 @@ export interface ComputeSandboxConfig {
   readonly vcpus: number;
   readonly ids?: SandboxIds;
   readonly lifetime?: Duration.Duration | undefined;
+  readonly snapshotRetention?: Duration.Duration | undefined;
   readonly putAway?: PutAway | undefined;
 }
 
@@ -682,6 +683,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
           )
         : Effect.succeed(putAway),
     lifetime: config.lifetime,
+    snapshotRetention: config.snapshotRetention,
     get: (name) =>
       neutral(
         standing(SANDBOX_CALL.GET, name).pipe(

@@ -1,5 +1,5 @@
 import { SANDBOX_RECORD_KIND } from "@repo/wire";
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq, lt } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
@@ -45,6 +45,59 @@ const findRecord = SqlSchema.findOneOption({
     ),
 });
 
+const deleteRecord = SqlSchema.void({
+  Request: RecordSchema,
+  execute: (record) =>
+    Database.use((db) => db.delete(sandboxNamespaceRecordTable).where(whereRecord(record))),
+});
+
+const deleteSnapshotsRecordedBefore = SqlSchema.findAll({
+  Request: Schema.Struct({
+    provider: Schema.String,
+    namespace: Schema.String,
+    before: Schema.Date,
+  }),
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ provider, namespace, before }) =>
+    Database.use((db) =>
+      db
+        .delete(sandboxNamespaceRecordTable)
+        .where(
+          and(
+            eq(sandboxNamespaceRecordTable.provider, provider),
+            eq(sandboxNamespaceRecordTable.namespace, namespace),
+            eq(sandboxNamespaceRecordTable.kind, SANDBOX_RECORD_KIND.SNAPSHOT),
+            lt(sandboxNamespaceRecordTable.recordedAt, before),
+          ),
+        )
+        .returning({ id: sandboxNamespaceRecordTable.id }),
+    ),
+});
+
+const findBoxes = SqlSchema.findAll({
+  Request: Schema.Struct({ namespace: Schema.String, limit: Schema.Number }),
+  Result: RecordSchema,
+  execute: ({ namespace, limit }) =>
+    Database.use((db) =>
+      db
+        .select({
+          provider: sandboxNamespaceRecordTable.provider,
+          namespace: sandboxNamespaceRecordTable.namespace,
+          kind: sandboxNamespaceRecordTable.kind,
+          id: sandboxNamespaceRecordTable.id,
+        })
+        .from(sandboxNamespaceRecordTable)
+        .where(
+          and(
+            eq(sandboxNamespaceRecordTable.namespace, namespace),
+            eq(sandboxNamespaceRecordTable.kind, SANDBOX_RECORD_KIND.SANDBOX),
+          ),
+        )
+        .orderBy(asc(sandboxNamespaceRecordTable.recordedAt))
+        .limit(limit),
+    ),
+});
+
 export function recordSandboxInNamespace(
   record: SandboxNamespaceRecord,
   recordedAt: Date,
@@ -54,4 +107,26 @@ export function recordSandboxInNamespace(
 
 export function sandboxRecordedInNamespace(record: SandboxNamespaceRecord): RecordEffect<boolean> {
   return Effect.map(findRecord(record), Option.isSome);
+}
+
+export function forgetSandboxInNamespace(record: SandboxNamespaceRecord): RecordEffect<void> {
+  return deleteRecord(record);
+}
+
+export function pruneSnapshotsRecordedBefore(
+  provider: string,
+  namespace: string,
+  before: Date,
+): RecordEffect<number> {
+  return Effect.map(
+    deleteSnapshotsRecordedBefore({ provider, namespace, before }),
+    (rows) => rows.length,
+  );
+}
+
+export function boxesRecordedInNamespace(
+  namespace: string,
+  limit: number,
+): RecordEffect<readonly SandboxNamespaceRecord[]> {
+  return findBoxes({ namespace, limit });
 }

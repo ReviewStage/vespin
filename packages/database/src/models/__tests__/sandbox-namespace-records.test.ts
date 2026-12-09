@@ -4,6 +4,9 @@ import { SANDBOX_PROVIDER, SANDBOX_RECORD_KIND } from "@repo/wire";
 import { Effect } from "effect";
 import { getTestDB } from "../../testing/index.js";
 import {
+  boxesRecordedInNamespace,
+  forgetSandboxInNamespace,
+  pruneSnapshotsRecordedBefore,
   recordSandboxInNamespace,
   sandboxRecordedInNamespace,
 } from "../sandbox-namespace-records.js";
@@ -43,6 +46,46 @@ it.layer(getTestDB())("a namespace's sandbox records", (it) => {
         otherProvider: false,
         asSandbox: false,
       });
+    }),
+  );
+
+  it.effect("a prune reaches only its own namespace's snapshots recorded before the cutoff", () =>
+    Effect.gen(function* () {
+      const namespace = "pv7a8b9c-";
+      const old = { ...PREVIEW_SNAPSHOT, namespace, id: "snap_old" };
+      const fresh = { ...old, id: "snap_fresh" };
+      const otherPreview = { ...old, namespace: "pv0d1e2f-" };
+      const box = { ...old, kind: SANDBOX_RECORD_KIND.SANDBOX, id: "box_standing" };
+      const forgotten = { ...box, id: "box_forgotten" };
+
+      yield* recordSandboxInNamespace(old, RECORDED_AT);
+      yield* recordSandboxInNamespace(otherPreview, RECORDED_AT);
+      yield* recordSandboxInNamespace(box, RECORDED_AT);
+      yield* recordSandboxInNamespace(forgotten, RECORDED_AT);
+      yield* recordSandboxInNamespace(fresh, new Date("2026-12-10T09:00:00Z"));
+      yield* forgetSandboxInNamespace(forgotten);
+
+      const pruned = yield* pruneSnapshotsRecordedBefore(
+        old.provider,
+        namespace,
+        new Date("2026-12-10T00:00:00Z"),
+      );
+
+      const held = yield* Effect.all({
+        old: sandboxRecordedInNamespace(old),
+        fresh: sandboxRecordedInNamespace(fresh),
+        otherPreview: sandboxRecordedInNamespace(otherPreview),
+        box: sandboxRecordedInNamespace(box),
+      });
+
+      assert.deepEqual(
+        { pruned, held, boxes: yield* boxesRecordedInNamespace(namespace, 10) },
+        {
+          pruned: 1,
+          held: { old: false, fresh: true, otherPreview: true, box: true },
+          boxes: [box],
+        },
+      );
     }),
   );
 });

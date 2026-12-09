@@ -25,6 +25,7 @@ export interface SandboxService {
   readonly ids: SandboxIds;
   readonly defaultVcpus: number;
   readonly lifetime: Duration.Duration | undefined;
+  readonly snapshotRetention: Duration.Duration | undefined;
   readonly capabilities: SandboxCapabilities;
   readonly putAway: Effect.Effect<PutAway, SandboxUnsupported>;
   readonly get: (name: string) => Effect.Effect<ListedSandbox | undefined, SandboxError>;

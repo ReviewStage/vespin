@@ -22,6 +22,7 @@ export interface SandboxRecord {
 export interface SandboxRecords {
   readonly holds: (record: SandboxRecord) => Effect.Effect<boolean, SandboxUnavailable>;
   readonly record: (record: SandboxRecord) => Effect.Effect<void, SandboxUnavailable>;
+  readonly forget: (record: SandboxRecord) => Effect.Effect<void, SandboxUnavailable>;
 }
 
 export interface SandboxScope {
@@ -81,6 +82,15 @@ export function namespacedSandbox(sandbox: SandboxService, scope: SandboxScope):
 
   const boxOf = (name: string) => (opaque ? name : undefined);
 
+  const forgotten = (kind: SandboxRecordKind, id: string | undefined) =>
+    records === undefined || id === undefined
+      ? Effect.void
+      : records
+          .forget(recordOf(kind, id))
+          .pipe(Effect.catch((unforgotten) => Effect.logWarning(unforgotten.message)));
+
+  const boxGone = (name: string) => forgotten(SANDBOX_RECORD_KIND.SANDBOX, boxOf(name));
+
   const notOurs = (call: SandboxCall, kind: SandboxRecordKind, id: string) =>
     new SandboxUnavailable({ call, retryable: false, detail: `${id} ${NOT_OURS[kind]}` });
 
@@ -114,15 +124,29 @@ export function namespacedSandbox(sandbox: SandboxService, scope: SandboxScope):
 
     if (snapshotId === undefined) return act();
 
-    return ours(call, SANDBOX_RECORD_KIND.SNAPSHOT, snapshotId, act, () =>
-      Effect.fail(new SnapshotGone({ call })),
+    const forgetIfGone = (failure: SandboxError) =>
+      failure instanceof SnapshotGone
+        ? forgotten(SANDBOX_RECORD_KIND.SNAPSHOT, snapshotId)
+        : Effect.void;
+
+    return ours(
+      call,
+      SANDBOX_RECORD_KIND.SNAPSHOT,
+      snapshotId,
+      () => Effect.tapError(act(), forgetIfGone),
+      () => Effect.fail(new SnapshotGone({ call })),
     );
   };
 
   return {
     ...sandbox,
     namespace: scope.namespace,
-    get: (name) => within(SANDBOX_CALL.GET, name, () => sandbox.get(name)),
+    get: (name) =>
+      within(SANDBOX_CALL.GET, name, () =>
+        Effect.tap(sandbox.get(name), (listed) =>
+          listed === undefined ? boxGone(name) : Effect.void,
+        ),
+      ),
     create: (ask) =>
       restoring(SANDBOX_CALL.CREATE, ask.from, () =>
         keptOrUndone(
@@ -148,7 +172,8 @@ export function namespacedSandbox(sandbox: SandboxService, scope: SandboxScope):
         : within(SANDBOX_CALL.GET_OR_CREATE, ask.id, restored);
     },
     resume: (name) => within(SANDBOX_CALL.RESUME, name, () => sandbox.resume(name)),
-    delete: (name) => within(SANDBOX_CALL.DELETE, name, () => sandbox.delete(name)),
+    delete: (name) =>
+      within(SANDBOX_CALL.DELETE, name, () => Effect.andThen(sandbox.delete(name), boxGone(name))),
     pause: (target) => within(SANDBOX_CALL.PAUSE, target, () => sandbox.pause(target)),
     route: (target, port) => within(SANDBOX_CALL.ROUTE, target, () => sandbox.route(target, port)),
     run: (target, ask) => within(SANDBOX_CALL.CMD, target, () => sandbox.run(target, ask)),
@@ -177,7 +202,11 @@ export function namespacedSandbox(sandbox: SandboxService, scope: SandboxScope):
         SANDBOX_CALL.SNAPSHOT,
         SANDBOX_RECORD_KIND.SNAPSHOT,
         snapshotId,
-        () => sandbox.deleteSnapshot(snapshotId),
+        () =>
+          Effect.andThen(
+            sandbox.deleteSnapshot(snapshotId),
+            forgotten(SANDBOX_RECORD_KIND.SNAPSHOT, snapshotId),
+          ),
         () => Effect.void,
       ),
   };
