@@ -251,12 +251,19 @@ const openHostAgent = (onHost: boolean) =>
 
 it.layer(getTestDB())("a host sandbox", (it) => {
   it.effect(
-    "makes a host agent's VM on its own Mac from the pinned digest, its secrets only sealed",
+    "makes a host agent's VM on its own Mac from the pinned digest, with the create's own env and its secrets only sealed",
     () =>
       Effect.gen(function* () {
-        const { api, ask, mac, answering, userId, deviceId } = yield* openHostAgent(true);
+        const host = yield* openHostAgent(true);
+        const { api, mac, answering, userId, deviceId } = host;
+        const ask = { ...host.ask, env: { NO_COLOR: "1" } };
 
         const opened = yield* answeredUntilDone(api.getOrCreate(ask), answering);
+
+        yield* answeredUntilDone(
+          api.run(opened, { command: "true", args: [], env: { WORKSPACE_VARIABLE: "set" } }),
+          answering,
+        );
 
         const commandId = yield* answeredUntilDone(
           api.start(opened, {
@@ -276,6 +283,9 @@ it.layer(getTestDB())("a host sandbox", (it) => {
 
         assert.equal(create?.args["image"], DIGEST);
         assert.equal(create?.args["user"], "agent");
+        assert.deepEqual(create?.args["env"], { NO_COLOR: "1" });
+        const ran = mac.seen.find((each) => each.kind === SANDBOX_REQUEST_KIND.RUN);
+        assert.deepEqual(ran?.args["env"], { WORKSPACE_VARIABLE: "set" });
         assert.deepEqual(started?.args["env"], { MODEL_KEY: SECRET });
         assert.ok(mac.seen.every((each) => !each.sealed.includes(SECRET)));
         assert.deepEqual(
