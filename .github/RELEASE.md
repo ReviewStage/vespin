@@ -108,7 +108,8 @@ and prereleases, so a draft is a release nobody can reach.
 Run the **Release** workflow from the Actions tab with **Run workflow**. A manual dispatch
 runs the identical build, signing, notarization, and validation path but publishes
 nothing: no release is created, no assets are attached, and no source maps are uploaded
-to Sentry. The seven artifacts are kept as a workflow artifact for 14 days instead.
+to Sentry. The six artifacts other than the zip block map are kept as a workflow artifact for
+14 days instead.
 
 This is what to run after changing credentials, the signing or notarization setup, the
 packaging configuration, or the workflow itself — it proves the whole path works before a
