@@ -54,7 +54,7 @@ export const GITHUB_SETUP_SCRIPT = [
   'mode="$1"',
   "shift",
   `login="$HOME/${GITHUB_HOME_FILE.GH_LOGIN}"`,
-  SEAL_LIFTED,
+  `${SEAL_LIFTED} || exit 1`,
   'for gone in "$@"; do rm -f -- "$HOME/$gone" || exit 1; done',
   `git config --global --unset-all '${HELPER_KEY}' 2>/dev/null`,
   `git config --global --unset-all '${HTTP_PATH_KEY}' 2>/dev/null`,

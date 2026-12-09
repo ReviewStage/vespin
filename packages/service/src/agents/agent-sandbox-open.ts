@@ -792,10 +792,10 @@ export const putAwaySandbox = (
       Effect.gen(function* () {
         yield* restore(ownDriveMoved(api, place));
 
-        const sandboxDeleted = yield* Effect.gen(function* () {
-          yield* restore(credentialsCleared(api, place));
-          const savedAs = yield* restore(api.snapshot(place));
+        yield* restore(credentialsCleared(api, place));
+        const savedAs = yield* restore(api.snapshot(place));
 
+        const sandboxDeleted = yield* Effect.gen(function* () {
           if (yield* keptUpForChat(api, place)) {
             yield* Effect.logInfo(
               "a put-away kept its sandbox up: a chat beat landed during its snapshot",

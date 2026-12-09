@@ -204,7 +204,22 @@ const helperAnsweredIn = (home: string, bin: string) => {
   });
 };
 
-const credentialHomes = (root: string, inFlight = false) =>
+const BOX_SCRIPT_MARKS: ReadonlySet<string> = new Set([
+  "credentials-cleared",
+  "credentials-unsealed",
+]);
+
+const SNAPSHOT_TIMED_OUT = { status: 504, message: "the snapshot timed out" } as const;
+
+interface CredentialHomesOptions {
+  readonly inFlight?: boolean;
+  readonly snapshotRefused?: boolean;
+}
+
+const credentialHomes = (
+  root: string,
+  { inFlight, snapshotRefused }: CredentialHomesOptions = {},
+) =>
   Effect.promise(async () => {
     const homes = join(root, "homes");
     const bin = join(root, "bin");
@@ -228,7 +243,7 @@ const credentialHomes = (root: string, inFlight = false) =>
         const { args } = command.ask;
         const at = args.indexOf("-c");
 
-        if (args[at + 2] !== "credentials-cleared") return undefined;
+        if (!BOX_SCRIPT_MARKS.has(args[at + 2] ?? "")) return undefined;
         const home = join(homes, command.ask.command === "sudo" ? "agent" : "default");
 
         return run("bash", args.slice(at), {
@@ -245,7 +260,7 @@ const credentialHomes = (root: string, inFlight = false) =>
 
         atSnapshot.push(filesUnder(homes));
 
-        return undefined;
+        return snapshotRefused ? SNAPSHOT_TIMED_OUT : undefined;
       },
     });
 
@@ -423,12 +438,30 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
   );
 
   it.effect(
+    "leaves its credential seal standing when its snapshot fails, since the provider may still be capturing the disk",
+    (t) =>
+      Effect.gen(function* () {
+        const { sessionId, agentId, name } = yield* openRecordedSandbox;
+        const root = yield* Effect.promise(() => temporaryDirectory(t, "credentials-refused-"));
+        const { sandboxes } = yield* credentialHomes(root, { snapshotRefused: true });
+        sandboxes.stand({ name, tags: { sessionId, agentId } });
+
+        yield* Effect.flip(putAway(sandboxes, sessionId, name));
+
+        assert.deepEqual(
+          filesUnder(join(root, "homes")).filter((path) => path.endsWith("credentials-sealed")),
+          ["agent/.config/vespin/credentials-sealed", "default/.config/vespin/credentials-sealed"],
+        );
+      }),
+  );
+
+  it.effect(
     "keeps out of its snapshot the gh sign-in a git credential ask in flight writes after the clear",
     (t) =>
       Effect.gen(function* () {
         const { sessionId, agentId, name } = yield* openRecordedSandbox;
         const root = yield* Effect.promise(() => temporaryDirectory(t, "credentials-in-flight-"));
-        const { sandboxes, atSnapshot } = yield* credentialHomes(root, true);
+        const { sandboxes, atSnapshot } = yield* credentialHomes(root, { inFlight: true });
         sandboxes.stand({ name, tags: { sessionId, agentId } });
 
         yield* putAway(sandboxes, sessionId, name);

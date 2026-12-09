@@ -1,5 +1,6 @@
 import { AGENT_USER, AGY_FOLDER, AGY_PIN } from "@repo/agent-runner/pins";
 import {
+  type CommandAsk,
   type SandboxRunning,
   type SandboxService,
   SandboxUnavailable,
@@ -43,6 +44,8 @@ const BARRIER_HELD = "a credential write in the sandbox held its lock past the c
 
 const SEAL_LIFT_MARK = "credentials-unsealed";
 
+const SEAL_NOT_LIFTED = "a sandbox's credential seal was not lifted";
+
 const inBothHomes = (script: string, mark: string, args: readonly string[]) =>
   [
     { command: "bash", args: ["-c", script, mark, ...args] },
@@ -67,11 +70,21 @@ export const credentialsCleared = (api: SandboxService, place: SandboxRunning) =
     { discard: true },
   );
 
-export const credentialsUnsealed = (api: SandboxService, place: SandboxRunning) =>
-  Effect.forEach(inBothHomes(SEAL_LIFTED, SEAL_LIFT_MARK, []), (ask) => api.run(place, ask), {
-    discard: true,
-  }).pipe(
-    Effect.catch((failure) =>
-      Effect.logWarning(`a sandbox's credential seal was not lifted: ${failure._tag}`),
+const sealLiftLogged = (api: SandboxService, place: SandboxRunning, ask: CommandAsk) =>
+  api.run(place, ask).pipe(
+    Effect.flatMap((ran) =>
+      ran.exitCode === 0
+        ? Effect.void
+        : Effect.logWarning(
+            `${SEAL_NOT_LIFTED}: exit ${ran.exitCode}, stderr: ${scrubbedOutput(ran.stderr).slice(-CLEAR_STDERR_CHARS)}`,
+          ),
     ),
+    Effect.catch((failure) => Effect.logWarning(`${SEAL_NOT_LIFTED}: ${failure._tag}`)),
+  );
+
+export const credentialsUnsealed = (api: SandboxService, place: SandboxRunning) =>
+  Effect.forEach(
+    inBothHomes(SEAL_LIFTED, SEAL_LIFT_MARK, []),
+    (ask) => sealLiftLogged(api, place, ask),
+    { discard: true },
   );
