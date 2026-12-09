@@ -4,6 +4,7 @@ import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wir
 import { RECORDING_FAILURE, type RecordingFailure } from "@repo/features/recording-wire";
 import { MP4_TYPE } from "@repo/features/video-signature";
 import {
+  isFinalRefusal,
   isRefusedForGood,
   SANDBOX_STATUS,
   Sandbox,
@@ -471,7 +472,7 @@ export function agentBrowserOver(
             !(
               Predicate.isTagged(failure, "SnapshotGone") ||
               Predicate.isTagged(failure, "ImageNotReady") ||
-              isRefusedForGood(failure)
+              isFinalRefusal(failure)
             ),
         }),
         Effect.mapError((failure) =>
