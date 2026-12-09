@@ -53,9 +53,7 @@ import {
   COMMAND_GONE,
   type CommandExit,
   type CreatedSandbox,
-  type HeaderRule,
   type ListedSandbox,
-  type NetworkPolicy,
   type OpenedSandbox,
   SANDBOX_CALL,
   SANDBOX_CAPABILITY,
@@ -83,7 +81,7 @@ import {
   Layer,
   Option,
   Predicate,
-  type Redacted,
+  Redacted,
   Result,
 } from "effect";
 import { HostedEnvironment } from "../../environment.js";
@@ -91,7 +89,14 @@ import { heldUntil } from "../../http/held-read.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { agentTag } from "../agent-sandbox-open.js";
 import { holdingRunnerIfFree } from "../coder-host/runner-lease.js";
-import { GITHUB_HOST } from "../sandbox-firewall.js";
+import {
+  type CredentialsInBox,
+  GITHUB_HOST,
+  type GithubInBox,
+  gitBasic,
+  gitUsername,
+  type RepositoryCredential,
+} from "../sandbox-firewall.js";
 
 const HOST_SANDBOX = {
   POLL: Duration.millis(250),
@@ -147,12 +152,14 @@ const AGENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
 const DEFAULT_USER = { name: AGENT_USER, homeFolders: [CODEX_PIN.HOME] } as const;
 
 const GITHUB_CONFIG = {
+  VESPIN_FOLDER: `/home/${AGENT_USER}/.config/vespin`,
   FOLDERS: [`/home/${AGENT_USER}/.config/vespin`, `/home/${AGENT_USER}/.config/gh`],
   GITCONFIG: `/home/${AGENT_USER}/.config/vespin/github.gitconfig`,
+  CLONES_GITCONFIG: `/home/${AGENT_USER}/.config/vespin/clones.gitconfig`,
+  CLONES_INCLUDE: "clones.gitconfig",
   GH_HOSTS: `/home/${AGENT_USER}/.config/gh/hosts.yml`,
   FOLDER_MODE: "0700",
   FILE_MODE: 0o600,
-  BASIC: /^Basic ([A-Za-z0-9+/]+={0,2})$/u,
 } as const;
 
 const TOKEN_LIKE = /[A-Za-z0-9._~+-]{20,}=*/gu;
@@ -171,7 +178,11 @@ export interface HostSandboxNeeds {
   readonly image: Effect.Effect<string, unknown>;
 }
 
-export class HostSandbox extends Context.Service<HostSandbox, SandboxService>()(
+export interface HostSandboxService extends SandboxService {
+  readonly inBox: Pick<CredentialsInBox, "github" | "clones">;
+}
+
+export class HostSandbox extends Context.Service<HostSandbox, HostSandboxService>()(
   "@repo/service/HostSandbox",
 ) {}
 
@@ -311,77 +322,50 @@ function shellLine(command: string, args: readonly string[]): readonly [string, 
   return [command, ...args];
 }
 
-const GITHUB_CONFIG_HOSTS: ReadonlySet<string> = new Set(Object.values(GITHUB_HOST));
+type GitSection = readonly [path: string, credential: RepositoryCredential];
 
-function writtenAsGithubConfig(policy: NetworkPolicy): boolean {
-  return Object.entries(policy.hosts).every(
-    ([host, rules]) =>
-      GITHUB_CONFIG_HOSTS.has(host) &&
-      rules.every((rule) => rule.headers === undefined || Object.keys(rule.headers).length === 0),
-  );
-}
+function gitSectionsOf(sections: readonly GitSection[]): string {
+  const byPath = new Map<string, RepositoryCredential>();
 
-function pathOf(rule: HeaderRule): string {
-  if (rule.path === undefined) return "/";
-
-  return "exact" in rule.path ? rule.path.exact : rule.path.startsWith;
-}
-
-function gitConfigOf(rules: readonly HeaderRule[]): string | undefined {
-  const byPath = new Map<string, HeaderRule>();
-
-  for (const rule of rules) {
-    if (!byPath.has(pathOf(rule))) byPath.set(pathOf(rule), rule);
+  for (const [path, credential] of sections) {
+    if (!byPath.has(path)) byPath.set(path, credential);
   }
 
-  if (byPath.size === 0) return undefined;
-
-  const sections = [...byPath]
+  return [...byPath]
     .sort(([left], [right]) => left.length - right.length)
-    .map(([path, rule]) => {
-      const headers = Object.entries(rule.set).map(
-        ([name, value]) => `\textraheader = ${JSON.stringify(`${name}: ${value}`)}\n`,
-      );
+    .map(([path, { token, access }]) => {
+      const header = JSON.stringify(`authorization: ${gitBasic(token, access)}`);
 
-      return `[http "https://${GITHUB_HOST.GIT}${path}"]\n\textraheader =\n${headers.join("")}`;
-    });
-
-  return sections.join("");
+      return `[http "https://${GITHUB_HOST.GIT}${path}"]\n\textraheader =\n\textraheader = ${header}\n`;
+    })
+    .join("");
 }
 
-function ghHostsOf(rules: readonly HeaderRule[]): string | undefined {
-  const whole = rules.find((rule) => rule.path === undefined);
-  const basic = GITHUB_CONFIG.BASIC.exec(whole?.set["authorization"] ?? "");
-  const pair = basic?.[1] === undefined ? "" : Buffer.from(basic[1], "base64").toString("utf8");
-  const colon = pair.indexOf(":");
+function repositorySectionOf(credential: RepositoryCredential): GitSection {
+  return [`/${credential.fullName}.git`, credential];
+}
 
-  if (colon < 1 || colon === pair.length - 1) return undefined;
+function gitConfigOf({ workspace, repositories }: GithubInBox): string {
+  const sections = gitSectionsOf([
+    ...repositories.map(repositorySectionOf),
+    ...(workspace === undefined ? [] : [["/", workspace] as const]),
+  ]);
 
+  return `${sections}[include]\n\tpath = ${GITHUB_CONFIG.CLONES_INCLUDE}\n`;
+}
+
+function ghHostsOf({ token, access }: RepositoryCredential): string {
   return [
     `${GITHUB_HOST.GIT}:`,
-    `    user: ${JSON.stringify(pair.slice(0, colon))}`,
-    `    oauth_token: ${JSON.stringify(pair.slice(colon + 1))}`,
+    `    user: ${JSON.stringify(gitUsername(access))}`,
+    `    oauth_token: ${JSON.stringify(Redacted.value(token))}`,
     "    git_protocol: https",
     "",
   ].join("\n");
 }
 
-function githubFilesOf(policy: NetworkPolicy) {
-  const kept = [
-    [GITHUB_CONFIG.GITCONFIG, gitConfigOf(policy.hosts[GITHUB_HOST.GIT] ?? [])],
-    [GITHUB_CONFIG.GH_HOSTS, ghHostsOf(policy.hosts[GITHUB_HOST.API] ?? [])],
-  ] as const;
-
-  const encoder = new TextEncoder();
-
-  return {
-    written: kept.flatMap(([path, text]): SandboxFile[] =>
-      text === undefined
-        ? []
-        : [{ path, contents: encoder.encode(text), mode: GITHUB_CONFIG.FILE_MODE }],
-    ),
-    removed: kept.flatMap(([path, text]) => (text === undefined ? [path] : [])),
-  };
+function configFileOf(path: string, text: string): SandboxFile {
+  return { path, contents: new TextEncoder().encode(text), mode: GITHUB_CONFIG.FILE_MODE };
 }
 
 function hostChannel({ context, keys }: HostSandboxNeeds) {
@@ -538,7 +522,7 @@ function hostChannel({ context, keys }: HostSandboxNeeds) {
   return { stored, ring, standing, asked, askedWhen, found, rowOf, foundTarget, targetRow };
 }
 
-export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
+export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
   const { stored, ring, standing, asked, askedWhen, found, rowOf, foundTarget, targetRow } =
     hostChannel(needs);
 
@@ -861,32 +845,48 @@ export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
           : Effect.fail(unavailable(SANDBOX_CALL.NETWORK_POLICY, SAID.FAILED)),
     );
 
-  const githubConfigured = (target: SandboxTarget, policy: NetworkPolicy) =>
+  const agentFolders = (target: SandboxTarget, folders: readonly string[]) =>
+    ranAsRoot(target, "install", [
+      "-d",
+      "-o",
+      DEFAULT_USER.name,
+      "-g",
+      DEFAULT_USER.name,
+      "-m",
+      GITHUB_CONFIG.FOLDER_MODE,
+      ...folders,
+    ]);
+
+  const agentFiles = (target: SandboxTarget, files: readonly SandboxFile[]) =>
+    written(target, files, SANDBOX_CALL.NETWORK_POLICY, DEFAULT_USER.name);
+
+  const githubInBox = (target: SandboxTarget, github: GithubInBox) =>
     Effect.gen(function* () {
-      if (!writtenAsGithubConfig(policy)) {
-        return yield* Effect.fail(
-          unsupported(SANDBOX_CALL.NETWORK_POLICY, SANDBOX_CAPABILITY.EGRESS_SWAP),
-        );
+      yield* agentFolders(target, GITHUB_CONFIG.FOLDERS);
+      yield* agentFiles(target, [
+        configFileOf(GITHUB_CONFIG.GITCONFIG, gitConfigOf(github)),
+        ...(github.workspace === undefined
+          ? []
+          : [configFileOf(GITHUB_CONFIG.GH_HOSTS, ghHostsOf(github.workspace))]),
+      ]);
+
+      if (github.workspace === undefined)
+        yield* ranAsRoot(target, "rm", ["-f", GITHUB_CONFIG.GH_HOSTS]);
+    });
+
+  const clonesInBox = (target: SandboxTarget, clones: readonly RepositoryCredential[]) =>
+    Effect.gen(function* () {
+      if (clones.length === 0) {
+        return yield* ranAsRoot(target, "rm", ["-f", GITHUB_CONFIG.CLONES_GITCONFIG]);
       }
 
-      const { written: kept, removed } = githubFilesOf(policy);
-      const agent = DEFAULT_USER.name;
-
-      if (kept.length > 0) {
-        yield* ranAsRoot(target, "install", [
-          "-d",
-          "-o",
-          agent,
-          "-g",
-          agent,
-          "-m",
-          GITHUB_CONFIG.FOLDER_MODE,
-          ...GITHUB_CONFIG.FOLDERS,
-        ]);
-        yield* written(target, kept, SANDBOX_CALL.NETWORK_POLICY, agent);
-      }
-
-      if (removed.length > 0) yield* ranAsRoot(target, "rm", ["-f", ...removed]);
+      yield* agentFolders(target, [GITHUB_CONFIG.VESPIN_FOLDER]);
+      yield* agentFiles(target, [
+        configFileOf(
+          GITHUB_CONFIG.CLONES_GITCONFIG,
+          gitSectionsOf(clones.map(repositorySectionOf)),
+        ),
+      ]);
     });
 
   const exited = (target: SandboxTarget, commandId: string, within: Duration.Duration) =>
@@ -926,7 +926,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
       return yield* stored(call)(markHostSandboxUsed(name, new Date(usedAt)));
     });
 
-  const service: SandboxService = {
+  const service: HostSandboxService = {
     listTagged: (tag, value) =>
       Effect.map(stored(SANDBOX_CALL.LIST)(hostSandboxesTagged(tag, value)), (rows) =>
         rows.map((row) => listedOf(row, row.desiredState === HOST_SANDBOX_STATE.RUNNING)),
@@ -1001,9 +1001,13 @@ export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
       Effect.fail(unsupported(SANDBOX_CALL.INTERACTIVE, SANDBOX_CAPABILITY.INTERACTIVE)),
     connectPty: () =>
       Effect.fail(unsupported(SANDBOX_CALL.INTERACTIVE, SANDBOX_CAPABILITY.INTERACTIVE)),
-    updateNetworkPolicy: (target, policy) => githubConfigured(target, policy),
+    updateNetworkPolicy: (_target, policy) =>
+      Object.keys(policy.hosts).length === 0
+        ? Effect.void
+        : Effect.fail(unsupported(SANDBOX_CALL.NETWORK_POLICY, SANDBOX_CAPABILITY.EGRESS_SWAP)),
     snapshot: () => Effect.fail(unsupported(SANDBOX_CALL.SNAPSHOT, SANDBOX_CAPABILITY.SNAPSHOT)),
     touch: (name, bound = {}) => touched(name, bound),
+    inBox: { github: githubInBox, clones: clonesInBox },
   };
 
   return service;

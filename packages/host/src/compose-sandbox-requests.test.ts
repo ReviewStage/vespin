@@ -1342,6 +1342,10 @@ describe("composeSandboxRequests", () => {
 
   it.effect("writes each file decompressed, with its mode, owned by the user it names", () =>
     Effect.gen(function* () {
+      const token = "ghs_fixtureDaemonToken9b2e71c4";
+      const hosts = `github.com:\n    oauth_token: "${token}"\n`;
+
+      const heard: string[] = [];
       const { outcomes, calls } = yield* answeringAll(
         fakeVm(),
         [
@@ -1362,14 +1366,28 @@ describe("composeSandboxRequests", () => {
                   mode: 0o644,
                   owner: "agent",
                 },
+                {
+                  path: "/home/agent/.config/gh/hosts.yml",
+                  contents: Buffer.from(hosts).toString("base64"),
+                  mode: 0o600,
+                  owner: "agent",
+                },
               ],
             },
           },
         ],
         "running",
+        { heard },
       );
 
       expect(outcomes).toEqual([done({ kind: SANDBOX_REQUEST_KIND.WRITE_FILES })]);
+
+      expect(
+        calls.flatMap((call) =>
+          JSON.stringify({ ...call, body: String(call.body) }).includes(token) ? [call.path] : [],
+        ),
+      ).toEqual([`${MACHINES}/${SANDBOX}/files/home/agent/.config/gh/hosts.yml`]);
+      expect(heard.filter((line) => line.includes(token))).toEqual([]);
 
       expect(
         calls
@@ -1385,6 +1403,11 @@ describe("composeSandboxRequests", () => {
           path: `${MACHINES}/${SANDBOX}/files/opt/runner/package.json`,
           query: { mode: "0644", uid: String(AGENT_UID), gid: String(AGENT_GID) },
           body: "{}",
+        },
+        {
+          path: `${MACHINES}/${SANDBOX}/files/home/agent/.config/gh/hosts.yml`,
+          query: { mode: "0600", uid: String(AGENT_UID), gid: String(AGENT_GID) },
+          body: hosts,
         },
       ]);
     }),
