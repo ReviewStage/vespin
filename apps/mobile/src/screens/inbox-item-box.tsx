@@ -13,17 +13,36 @@ import { openInSafari, useOpenLink } from "../open-link.js";
 import { PicturesProvider } from "../use-pictures.js";
 import { ThreadComposer as AskComposer, openAskMedia, undeliveredLineOf } from "./inbox-ask.js";
 
-export function useItemAskDoors(listed: InboxThreadHeld): OptionMediaDoors {
+export function InboxItemBox({
+  listed,
+  readerId,
+  agentName,
+  askInThread = false,
+  inCard = false,
+}: {
+  readonly listed: InboxThreadHeld;
+  readonly readerId: string | undefined;
+  readonly agentName: string;
+  readonly askInThread?: boolean | undefined;
+  readonly inCard?: boolean | undefined;
+}) {
   const { holder, item } = listed;
+  const glanced = inCard ? { ...listed, glance: true as const } : listed;
+  const answer = useThreadAnswer(glanced, readerId);
+  const undelivered = useUndeliveredShown(item);
   const workspaceId = holderWorkspaceId(holder);
   const openLink = useOpenLink(workspaceId);
   const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data ?? [];
   const workspaceStep = linkWorkspaceStep(workspaceId, workspaces);
+
+  useReadOnOpen(inCard ? undefined : listed);
+
   const media = useMemo(() => openAskMedia(item), [item]);
+
   const { sourceOf, retry } = useThreadMedia(item.id, media);
   const task = holderTask(holder);
 
-  return {
+  const doors: OptionMediaDoors = {
     source: sourceOf,
     retry,
     openPage: (page) =>
@@ -43,30 +62,6 @@ export function useItemAskDoors(listed: InboxThreadHeld): OptionMediaDoors {
       ),
     repository: holderRepository(holder),
   };
-}
-
-export function InboxItemBox({
-  listed,
-  readerId,
-  agentName,
-  askInThread = false,
-  inCard = false,
-}: {
-  readonly listed: InboxThreadHeld;
-  readonly readerId: string | undefined;
-  readonly agentName: string;
-  readonly askInThread?: boolean | undefined;
-  readonly inCard?: boolean | undefined;
-}) {
-  const { holder, item } = listed;
-  const glanced = inCard ? { ...listed, glance: true as const } : listed;
-  const answer = useThreadAnswer(glanced, readerId);
-  const undelivered = useUndeliveredShown(item);
-  const workspaceId = holderWorkspaceId(holder);
-  const task = holderTask(holder);
-  const doors = useItemAskDoors(listed);
-
-  useReadOnOpen(inCard ? undefined : listed);
 
   return (
     <PicturesProvider

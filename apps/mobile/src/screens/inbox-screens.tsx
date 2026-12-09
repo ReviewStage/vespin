@@ -148,6 +148,7 @@ import {
   useState,
 } from "react";
 import { type ManagerViews, ManagerViewsSwitch } from "../agents/manager-views.js";
+import { useClaimThreadBox } from "../agents/thread-box-claims.js";
 import { useManagerChatThread, useShownAgent } from "../agents/use-agent.js";
 import { useAppReadyCount } from "../app-ready.js";
 import { appStateQuery } from "../host/app-state-query.js";
@@ -615,6 +616,7 @@ function ThreadDetail({
     [carriedItem, carried, older.messages],
   );
 
+  useClaimThreadBox(item.agentId, item.id);
   const title = cardTitle(item.title, useTitleLinkNames(item.title));
   const task = holderTask(holder);
   const openLink = useOpenLink(workspaceId);

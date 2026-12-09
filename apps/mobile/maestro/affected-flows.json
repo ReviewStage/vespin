@@ -405,6 +405,10 @@
       ]
     },
     {
+      "paths": ["packages/host/src/fixture-inbox.ts"],
+      "flows": ["inbox-feed", "inbox-feed-landing-focus", "inbox-feed-inline-answer", "activity"]
+    },
+    {
       "paths": ["packages/ui-native/src/glass-bar.tsx"],
       "flows": ["answer", "thread-latest", "compose", "inbox-feed", "inbox-feed-large"]
     },
