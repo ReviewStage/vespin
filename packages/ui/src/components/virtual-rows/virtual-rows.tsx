@@ -395,10 +395,8 @@ export function VirtualRows({
     scrollEndThreshold: fromEnd ? AT_END_PX : END_THRESHOLD_PX,
     paddingEnd,
     initialMeasurementsCache: seed,
-    initialOffset: () =>
-      fromEnd && made.current !== null
-        ? endOffsetOf(made.current)
-        : (scroller.current?.scrollTop ?? 0),
+    initialOffset: (instance) =>
+      fromEnd ? endOffsetOf(instance) : (scroller.current?.scrollTop ?? 0),
     measureElement: measured,
     observeElementRect: sizeWhileShown,
     initialRect: windowRect(),
