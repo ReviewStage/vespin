@@ -105,7 +105,7 @@ and Gemini's models show up for it when you pick where an agent runs.
 
 ### Fixes
 
-- Fixed long-running Managers no longer able to share pictures
+- Fixed Managers that ran for a long time being unable to share pictures
   ([#13891](https://github.com/ReviewStage/vespin/pull/13891),
   [#13894](https://github.com/ReviewStage/vespin/pull/13894),
   [#13881](https://github.com/ReviewStage/vespin/pull/13881),
