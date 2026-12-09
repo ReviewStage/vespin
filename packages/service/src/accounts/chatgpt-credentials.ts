@@ -105,7 +105,7 @@ const CodexRefreshAnswerSchema = Schema.Struct({
   expires_in: Schema.optionalKey(Schema.Number.check(Schema.isGreaterThan(0))),
 });
 
-const OAuthErrorCodeSchema = Schema.Union([
+const OAUTH_ERROR_CODE_PLACES = [
   Schema.Struct({ error: Schema.String }).pipe(
     Schema.decodeTo(
       Schema.String,
@@ -133,7 +133,7 @@ const OAuthErrorCodeSchema = Schema.Union([
       }),
     ),
   ),
-]);
+] as const;
 
 const DiscoverySchema = Schema.Struct({ revocation_endpoint: Schema.String });
 
@@ -518,12 +518,14 @@ export const postToOpenAi = /* @__PURE__ */ Effect.fnUntraced(function* (
   );
 });
 
-function refreshTokenIsDead(status: number, code: string | undefined): boolean {
+function refreshTokenIsDead(status: number, codes: ReadonlyArray<string | undefined>): boolean {
   if (status === HTTP_STATUS.UNAUTHORIZED) return true;
 
   if (status < HTTP_STATUS.BAD_REQUEST || status >= HTTP_STATUS.SERVER_ERROR) return false;
 
-  return code !== undefined && UNUSABLE_REFRESH_ERRORS.has(code.toLowerCase());
+  return codes.some(
+    (code) => code !== undefined && UNUSABLE_REFRESH_ERRORS.has(code.toLowerCase()),
+  );
 }
 
 function renewedFrom(
@@ -611,9 +613,11 @@ export const refreshChatGptAccess = /* @__PURE__ */ Effect.fnUntraced(function* 
       const { status, body } = answered.value;
 
       if (status !== HTTP_STATUS.OK) {
-        const code = Option.getOrUndefined(Schema.decodeUnknownOption(OAuthErrorCodeSchema)(body));
+        const codes = OAUTH_ERROR_CODE_PLACES.map((place) =>
+          Option.getOrUndefined(Schema.decodeUnknownOption(place)(body)),
+        );
 
-        if (refreshTokenIsDead(status, code)) {
+        if (refreshTokenIsDead(status, codes)) {
           yield* setProviderKeyStatus(
             userId,
             OWNER_KIND.provider,

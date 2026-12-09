@@ -163,15 +163,23 @@ it.layer(getTestDB())("a ChatGPT plan's renewal and revocation", (it) => {
   it.effect.each([
     {
       placement: "nested in an error envelope",
-      status: HTTP_STATUS.UNAUTHORIZED,
+      status: HTTP_STATUS.BAD_REQUEST,
       body: {
         error: { code: "refresh_token_expired", message: "Could not validate your refresh token." },
       },
     },
     {
-      placement: "at the top level",
+      placement: "at the top level, beside a generic error",
       status: HTTP_STATUS.BAD_REQUEST,
-      body: { code: "refresh_token_reused" },
+      body: { error: "invalid_request", code: "refresh_token_reused" },
+    },
+    {
+      placement: "at the top level, beside an error envelope with no code",
+      status: HTTP_STATUS.BAD_REQUEST,
+      body: {
+        error: { message: "Could not validate your refresh token." },
+        code: "refresh_token_expired",
+      },
     },
     { placement: "absent from a 401", status: HTTP_STATUS.UNAUTHORIZED, body: {} },
   ])("a dead refresh token whose code is $placement signs the plan out", ({ status, body }) => {
