@@ -71,6 +71,7 @@ import {
   SANDBOX_ENV,
   savedSnapshotDeleted,
   settledSandboxName,
+  startSnapshotReleased,
   withRecordedSandbox,
 } from "../agent-sandbox-open.js";
 import { AgentImage, type AgentSnapshotSource, type ImageFile } from "../coder-host/agent-image.js";
@@ -714,6 +715,8 @@ function lifecycleOver(
 
         if (recorded !== undefined && recorded !== found.name) yield* api.delete(recorded);
         yield* forgetSessionSandbox(found.session, recorded ?? found.name);
+
+        if (found.agentId !== undefined) yield* startSnapshotReleased(api, found.agentId);
       }).pipe(Effect.provideService(SandboxRegistry, Context.get(context, SandboxRegistry))),
 
     writeFiles: (place, files) => api.writeFiles(place, files),
@@ -1323,32 +1326,32 @@ function machineOver(
               Effect.withSpan("web/readyRunnerSandbox"),
             );
 
-          return yield* api
-            .start(launch.name, {
-              user: AGENT_USER,
-              command: "node",
-              args: [RUNNER_SCRIPT],
-              cwd: CODER.CHECKOUT_PATH,
-              env: {
-                ...SANDBOX_ENV,
-                HOME: `/home/${AGENT_USER}`,
-                USER: AGENT_USER,
-                LOGNAME: AGENT_USER,
-                ...launch.env,
-              },
-            })
-            .pipe(launchStepTimed(LAUNCH_STEP.RUNNER_START), Effect.withSpan("web/startRunner"));
+          return yield* Effect.acquireRelease(
+            api
+              .start(launch.name, {
+                user: AGENT_USER,
+                command: "node",
+                args: [RUNNER_SCRIPT],
+                cwd: CODER.CHECKOUT_PATH,
+                env: {
+                  ...SANDBOX_ENV,
+                  HOME: `/home/${AGENT_USER}`,
+                  USER: AGENT_USER,
+                  LOGNAME: AGENT_USER,
+                  ...launch.env,
+                },
+              })
+              .pipe(launchStepTimed(LAUNCH_STEP.RUNNER_START), Effect.withSpan("web/startRunner")),
+            (commandId, exit) =>
+              Exit.isFailure(exit) ? Effect.ignore(api.kill(place, commandId)) : Effect.void,
+          );
         });
 
         const [readyExit, commandId] = yield* Effect.all([Effect.exit(launch.ready), started], {
           concurrency: "unbounded",
         });
 
-        if (Exit.isFailure(readyExit)) {
-          yield* Effect.ignore(api.kill(place, commandId));
-
-          return yield* Effect.failCause(readyExit.cause);
-        }
+        if (Exit.isFailure(readyExit)) return yield* Effect.failCause(readyExit.cause);
 
         const ready = readyExit.value;
         const handle: RunnerHandle = { ...place, command: commandId };
@@ -1374,13 +1377,12 @@ function machineOver(
         }).pipe(
           launchStepTimed(LAUNCH_STEP.FIRST_LINES),
           Effect.withSpan("web/handRunnerFirstLines"),
-          Effect.tapError(() =>
-            Effect.ignore(Effect.andThen(api.kill(place, commandId), launch.abandon(ready))),
-          ),
+          Effect.onError(() => Effect.ignore(launch.abandon(ready))),
         );
 
         return { handle, ready };
       }).pipe(
+        Effect.scoped,
         launchStepTimed(LAUNCH_STEP.LAUNCH),
         Effect.annotateLogs({ agentId: launch.agentId, provider: api.provider }),
         Effect.tapError(() => recordedSandboxBootFailed(launch.name)),
