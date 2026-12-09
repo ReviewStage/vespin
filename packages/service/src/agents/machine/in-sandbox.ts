@@ -13,3 +13,14 @@ export function runsOnHostVm(agent: SandboxedAgent): boolean {
 export function runsInSandbox(agent: SandboxedAgent): boolean {
   return agent.machine !== AGENT_MACHINE.DEVICE || runsOnHostVm(agent);
 }
+
+const HOST_VM = { TAKES_WORKSPACE_SETUP: true } as const;
+
+export function takesWorkspaceSetup(
+  agent: Pick<SandboxedAgent, "sandboxProvider">,
+  machine: AgentMachineKind,
+): boolean {
+  if (agent.sandboxProvider === SANDBOX_PROVIDER.HOST) return HOST_VM.TAKES_WORKSPACE_SETUP;
+
+  return machine === AGENT_MACHINE.VERCEL;
+}
