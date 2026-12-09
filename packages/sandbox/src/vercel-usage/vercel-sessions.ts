@@ -1,7 +1,8 @@
-import { cutText, EXCESS_KEYS, unparsedWire, valueFromJsonText, valueKind } from "@repo/wire";
-import { readEither } from "@repo/wire/effect";
-import { getVercelOidcToken } from "@vercel/oidc";
-import { Context, Data, Duration, Effect, Layer, Result, Schedule, Schema } from "effect";
+import { cutText } from "@repo/wire";
+import { Sandbox } from "@vercel/sandbox";
+import { Data, Duration, Effect, Layer, Schedule } from "effect";
+import { vercelRefusal } from "../provider/refusals.js";
+import { errorWords, REFUSAL } from "../refusal.js";
 import { SANDBOX_CALL, type SandboxError, SandboxGone, SandboxUnavailable } from "../vocabulary.js";
 import {
   type EndedSessions,
@@ -12,22 +13,13 @@ import {
   type SessionEnd,
 } from "./sessions.js";
 
-const SESSIONS_API = {
-  BASE: "https://api.vercel.com",
-  PATH: "/v2/sandboxes/sessions",
-  PAGE: 50,
-  ORDER: "desc",
-} as const;
+const SESSIONS_PAGE = { LIMIT: 50, ORDER: "desc" } as const;
 
 const STOP_WAIT = {
   POLL: Duration.seconds(1),
   TRIES: 10,
   DEADLINE: Duration.seconds(10),
 } as const;
-
-const NOT_FOUND_STATUS = 404;
-
-const OK_STATUS = { FIRST: 200, LAST: 299 } as const;
 
 const DETAIL_CHARS = 300;
 
@@ -39,74 +31,34 @@ const SESSION_END_OF_VERCEL: ReadonlyMap<string, SessionEnd> = new Map([
   ["aborted", SESSION_END.ABORTED],
 ]);
 
-const OidcClaimsSchema = Schema.Struct({ project_id: Schema.String, owner_id: Schema.String });
-
-const SessionPageSchema = Schema.Struct({
-  sessions: Schema.Array(
-    Schema.Struct({
-      id: Schema.String,
-      sourceSandboxName: Schema.optional(Schema.String),
-      status: Schema.String,
-      region: Schema.String,
-      vcpus: Schema.Number,
-      memory: Schema.Number,
-      createdAt: Schema.Number,
-      startedAt: Schema.optional(Schema.Number),
-      stoppedAt: Schema.optional(Schema.Number),
-      duration: Schema.optional(Schema.Number),
-      activeCpuDurationMs: Schema.optional(Schema.Number),
-      networkTransfer: Schema.optional(
-        Schema.Struct({ ingress: Schema.Number, egress: Schema.Number }),
-      ),
-    }),
-  ),
-  pagination: Schema.Struct({ next: Schema.NullOr(Schema.String) }),
-});
-
-type ListedSession = (typeof SessionPageSchema.Type)["sessions"][number];
-
-const readClaims = readEither(OidcClaimsSchema, { excess: EXCESS_KEYS.DROP });
-
-const readSessionPage = readEither(SessionPageSchema, { excess: EXCESS_KEYS.DROP });
-
-const SandboxFetch = Context.Reference<typeof globalThis.fetch>("@repo/sandbox/SandboxFetch", {
-  defaultValue: () => (input, init) => globalThis.fetch(input, init),
-});
-
-const SandboxToken = Context.Reference<() => Promise<string>>("@repo/sandbox/SandboxToken", {
-  defaultValue: () => () => getVercelOidcToken(),
-});
+type ListedSession = Awaited<ReturnType<Sandbox["listSessions"]>>["sessions"][number];
 
 class SessionsUnread extends Data.TaggedError("SessionsUnread")<{
-  readonly status?: number;
+  readonly gone: boolean;
   readonly detail: string;
 }> {}
-
-interface Under {
-  readonly token: string;
-  readonly projectId: string;
-  readonly teamId: string;
-  readonly fetch: typeof globalThis.fetch;
-}
 
 function said(text: string): string {
   return cutText(text.replace(TOKEN_LIKE, "[redacted]").replace(/\s+/gu, " ").trim(), DETAIL_CHARS);
 }
 
-function succeeded(status: number): boolean {
-  return status >= OK_STATUS.FIRST && status <= OK_STATUS.LAST;
+function unreadOf(cause: unknown): SessionsUnread {
+  return new SessionsUnread({
+    gone: vercelRefusal(cause).code === REFUSAL.GONE,
+    detail: said(errorWords(cause)),
+  });
 }
 
 function neutralOf(unread: SessionsUnread): SandboxError {
-  return unread.status === NOT_FOUND_STATUS
+  return unread.gone
     ? new SandboxGone({ call: SANDBOX_CALL.GET })
     : new SandboxUnavailable({ call: SANDBOX_CALL.GET, detail: unread.detail });
 }
 
-function sessionOf(listed: ListedSession): SandboxSession {
+function sessionOf(sandboxName: string, listed: ListedSession): SandboxSession {
   return {
     id: listed.id,
-    sandboxName: listed.sourceSandboxName,
+    sandboxName,
     ended: SESSION_END_OF_VERCEL.get(listed.status),
     status: listed.status,
     region: listed.region,
@@ -127,139 +79,77 @@ function sessionOf(listed: ListedSession): SandboxSession {
   };
 }
 
-function claimsOf(token: string): Pick<Under, "projectId" | "teamId"> {
-  const payload = token.split(".")[1] ?? "";
-  const decoded = Result.try(() => JSON.parse(Buffer.from(payload, "base64url").toString("utf8")));
-  const claims = Result.isSuccess(decoded) ? readClaims(unparsedWire(decoded.success)) : decoded;
-
-  if (Result.isFailure(claims)) {
-    throw new SessionsUnread({ detail: "a token naming no project" });
-  }
-
-  return { projectId: claims.success.project_id, teamId: claims.success.owner_id };
-}
-
-function sessionsAddress(under: Under, path: string): URL {
-  const url = new URL(`${SESSIONS_API.BASE}${path}`);
-  url.searchParams.set("teamId", under.teamId);
-
-  return url;
-}
-
-async function pageListed(under: Under, name: string, cursor: string | undefined) {
-  const url = sessionsAddress(under, SESSIONS_API.PATH);
-  url.searchParams.set("project", under.projectId);
-  url.searchParams.set("limit", String(SESSIONS_API.PAGE));
-  url.searchParams.set("sortOrder", SESSIONS_API.ORDER);
-  url.searchParams.set("name", name);
-
-  if (cursor !== undefined) url.searchParams.set("cursor", cursor);
-
-  const response = await under.fetch(url.toString(), {
-    headers: { authorization: `Bearer ${under.token}` },
+async function sessionsListed(
+  sandbox: Sandbox,
+  signal: AbortSignal,
+): Promise<readonly SandboxSession[]> {
+  const listed = await sandbox.listSessions({
+    limit: SESSIONS_PAGE.LIMIT,
+    sortOrder: SESSIONS_PAGE.ORDER,
+    signal,
   });
 
-  const text = await response.text();
-  const page = readSessionPage(unparsedWire(valueFromJsonText(text)));
-
-  if (!succeeded(response.status) || Result.isFailure(page)) {
-    throw new SessionsUnread({ status: response.status, detail: said(text) });
-  }
-
-  return page.success;
+  return (await listed.toArray()).map((each) => sessionOf(sandbox.name, each));
 }
 
-async function sessionsListed(under: Under, name: string): Promise<readonly SandboxSession[]> {
-  const found: SandboxSession[] = [];
-  let cursor: string | undefined;
-
-  do {
-    const page = await pageListed(under, name, cursor);
-    found.push(...page.sessions.map(sessionOf));
-    cursor = page.pagination.next ?? undefined;
-  } while (cursor !== undefined);
-
-  return found;
+function asked<A>(run: (signal: AbortSignal) => Promise<A>): Effect.Effect<A, SessionsUnread> {
+  return Effect.tryPromise({ try: run, catch: unreadOf }).pipe(
+    Effect.withSpan("web/sandboxSessions"),
+  );
 }
 
-async function sessionStopped(under: Under, sessionId: string): Promise<void> {
-  const url = sessionsAddress(under, `${SESSIONS_API.PATH}/${encodeURIComponent(sessionId)}/stop`);
-
-  await under.fetch(url.toString(), {
-    method: "POST",
-    headers: { authorization: `Bearer ${under.token}`, "content-type": "application/json" },
-  });
+function sandboxNamed(name: string): Effect.Effect<Sandbox, SessionsUnread> {
+  return asked((signal) => Sandbox.get({ name, signal }));
 }
 
-function vercelSessions(
-  readToken: () => Promise<string>,
-  fetch: typeof globalThis.fetch,
-): SandboxSessionsService {
-  const asked = <A>(run: (under: Under) => Promise<A>) =>
-    Effect.tryPromise({
-      try: async () => {
-        const token = await readToken();
+function sessionsOf(name: string): Effect.Effect<readonly SandboxSession[], SandboxError> {
+  return sandboxNamed(name).pipe(
+    Effect.flatMap((sandbox) => asked((signal) => sessionsListed(sandbox, signal))),
+    Effect.catchIf(
+      (unread) => unread.gone,
+      () => Effect.succeed<readonly SandboxSession[]>([]),
+    ),
+    Effect.mapError(neutralOf),
+  );
+}
 
-        return run({ token, ...claimsOf(token), fetch });
-      },
-      catch: (cause) =>
-        cause instanceof SessionsUnread
-          ? cause
-          : new SessionsUnread({
-              detail: said(cause instanceof Error ? cause.message : valueKind(cause)),
-            }),
-    }).pipe(Effect.withSpan("web/sandboxSessions"));
+function endedBeforeDelete(name: string): Effect.Effect<EndedSessions> {
+  return Effect.gen(function* () {
+    const sandbox = yield* sandboxNamed(name);
+    const standing = yield* asked((signal) => sessionsListed(sandbox, signal));
 
-  const endedBeforeDelete = (name: string): Effect.Effect<EndedSessions> =>
-    Effect.gen(function* () {
-      const standing = yield* asked((under) => sessionsListed(under, name));
+    if (standing.some((session) => session.ended === undefined)) {
+      yield* Effect.ignore(asked((signal) => sandbox.stop({ signal })));
+    }
 
-      yield* Effect.forEach(
-        standing.filter((session) => session.ended === undefined),
-        (session) => Effect.ignore(asked((under) => sessionStopped(under, session.id))),
-        { discard: true },
-      );
-
-      const read = yield* asked((under) => sessionsListed(under, name)).pipe(
-        Effect.repeat({
-          schedule: Schedule.spaced(STOP_WAIT.POLL),
-          until: (sessions) => sessions.every((each) => each.ended !== undefined),
-          times: STOP_WAIT.TRIES,
-        }),
-      );
-
-      return { sessions: read.filter((each) => each.ended !== undefined) };
-    }).pipe(
-      Effect.timeout(STOP_WAIT.DEADLINE),
-      Effect.catch((failure) =>
-        Effect.succeed<EndedSessions>({
-          unread:
-            failure instanceof SessionsUnread
-              ? neutralOf(failure)
-              : new SandboxUnavailable({
-                  call: SANDBOX_CALL.GET,
-                  detail: "the read outlasted its deadline",
-                }),
-        }),
-      ),
+    const read = yield* asked((signal) => sessionsListed(sandbox, signal)).pipe(
+      Effect.repeat({
+        schedule: Schedule.spaced(STOP_WAIT.POLL),
+        until: (sessions) => sessions.every((each) => each.ended !== undefined),
+        times: STOP_WAIT.TRIES,
+      }),
     );
 
-  return {
-    sessionsOf: (name) =>
-      asked((under) => sessionsListed(under, name)).pipe(
-        Effect.catchIf(
-          (unread) => unread.status === NOT_FOUND_STATUS,
-          () => Effect.succeed<readonly SandboxSession[]>([]),
-        ),
-        Effect.mapError(neutralOf),
-      ),
-    endedBeforeDelete,
-  };
+    return { sessions: read.filter((each) => each.ended !== undefined) };
+  }).pipe(
+    Effect.timeout(STOP_WAIT.DEADLINE),
+    Effect.catch((failure) =>
+      Effect.succeed<EndedSessions>({
+        unread:
+          failure instanceof SessionsUnread
+            ? neutralOf(failure)
+            : new SandboxUnavailable({
+                call: SANDBOX_CALL.GET,
+                detail: "the read outlasted its deadline",
+              }),
+      }),
+    ),
+  );
 }
 
-export const vercelSandboxSessionsLayer: Layer.Layer<SandboxSessions> = Layer.effect(
+const vercelSessions: SandboxSessionsService = { sessionsOf, endedBeforeDelete };
+
+export const vercelSandboxSessionsLayer: Layer.Layer<SandboxSessions> = Layer.succeed(
   SandboxSessions,
-  Effect.gen(function* () {
-    return vercelSessions(yield* SandboxToken, yield* SandboxFetch);
-  }),
+  vercelSessions,
 );
