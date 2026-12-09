@@ -41,6 +41,18 @@ const SEAL_PURPOSE = {
     DATA_KEY: "luke/custom-mcp-server/data-key",
     SECRET: "luke/custom-mcp-server/credential",
   },
+  SLACK_MANAGER_CLIENT_SECRET: {
+    DATA_KEY: "luke/slack-manager-client-secret/data-key",
+    SECRET: "luke/slack-manager-client-secret/secret",
+  },
+  SLACK_MANAGER_SIGNING_SECRET: {
+    DATA_KEY: "luke/slack-manager-signing-secret/data-key",
+    SECRET: "luke/slack-manager-signing-secret/secret",
+  },
+  SLACK_MANAGER_BOT_TOKEN: {
+    DATA_KEY: "luke/slack-manager-bot-token/data-key",
+    SECRET: "luke/slack-manager-bot-token/token",
+  },
 } as const;
 
 type SealPurpose = (typeof SEAL_PURPOSE)[keyof typeof SEAL_PURPOSE];
@@ -105,6 +117,20 @@ export interface SlackBotTokenOwner {
   readonly teamId: string;
 }
 
+export interface SlackManagerAppOwner {
+  readonly organizationId: string;
+  readonly agentId: string;
+  readonly appId: string;
+}
+
+export const SLACK_MANAGER_SECRET = {
+  CLIENT_SECRET: "client_secret",
+  SIGNING_SECRET: "signing_secret",
+  BOT_TOKEN: "bot_token",
+} as const;
+
+export type SlackManagerSecret = (typeof SLACK_MANAGER_SECRET)[keyof typeof SLACK_MANAGER_SECRET];
+
 const SealedColumnSchema = Schema.Struct({
   keyVersion: Schema.Number,
   sealedDataKey: Schema.String,
@@ -146,6 +172,12 @@ interface WrappedDataKey {
 }
 
 type SealNames = readonly string[];
+
+const SLACK_MANAGER_PURPOSE = {
+  [SLACK_MANAGER_SECRET.CLIENT_SECRET]: SEAL_PURPOSE.SLACK_MANAGER_CLIENT_SECRET,
+  [SLACK_MANAGER_SECRET.SIGNING_SECRET]: SEAL_PURPOSE.SLACK_MANAGER_SIGNING_SECRET,
+  [SLACK_MANAGER_SECRET.BOT_TOKEN]: SEAL_PURPOSE.SLACK_MANAGER_BOT_TOKEN,
+} as const;
 
 function additionalData(purpose: string, names: SealNames, version?: number): Buffer {
   const named = version === undefined ? [purpose, ...names] : [purpose, ...names, version];
@@ -564,4 +596,40 @@ export function openSlackBotToken(
   );
 
   return token === undefined ? Result.fail(PROVIDER_KEY_UNREADABLE) : Result.succeed(token);
+}
+
+function slackManagerNames(owner: SlackManagerAppOwner): SealNames {
+  return [owner.organizationId, owner.agentId, owner.appId];
+}
+
+export function sealSlackManagerSecret(
+  ring: KeyRing,
+  owner: SlackManagerAppOwner,
+  which: SlackManagerSecret,
+  secret: Redacted.Redacted<string>,
+): string {
+  const purpose = SLACK_MANAGER_PURPOSE[which];
+
+  return encodeSealedColumn(sealSecret(ring, purpose, slackManagerNames(owner), secret));
+}
+
+export function openSlackManagerSecret(
+  ring: KeyRing,
+  owner: SlackManagerAppOwner,
+  which: SlackManagerSecret,
+  column: string,
+): Result.Result<Redacted.Redacted<string>, ProviderKeyUnreadable> {
+  const read = decodeSealedColumn(column);
+
+  if (Result.isFailure(read)) return Result.fail(PROVIDER_KEY_UNREADABLE);
+
+  const secret = openSecret(
+    ring,
+    SLACK_MANAGER_PURPOSE[which],
+    slackManagerNames(owner),
+    read.success,
+    read.success.sealed,
+  );
+
+  return secret === undefined ? Result.fail(PROVIDER_KEY_UNREADABLE) : Result.succeed(secret);
 }

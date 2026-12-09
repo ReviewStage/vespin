@@ -142,6 +142,8 @@ export * from "./sandbox-terminal-lease.js";
 
 export * from "./slack-installation.js";
 
+export * from "./slack-manager-app.js";
+
 export * from "./storage.js";
 
 export * from "./sync-log.js";
