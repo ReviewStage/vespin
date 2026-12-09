@@ -32,7 +32,7 @@ export function runActionsAsked(input: {
   );
 }
 
-export function runActionsPlace(agent: {
+export function agentShellPlace(agent: {
   readonly machine?: AgentMachineKind | undefined;
   readonly interactiveUnavailable?: true | undefined;
 }): RunActionPlace | undefined {
