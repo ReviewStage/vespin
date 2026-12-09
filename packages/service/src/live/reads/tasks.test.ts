@@ -20,6 +20,7 @@ import { listTasks, updateTask } from "@repo/database/models/task-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
+import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { messages, turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
@@ -57,6 +58,7 @@ import {
   AUTOMATION_TRIGGER,
 } from "@repo/features/automation-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
+import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { agentsOfTask, pullRequestsOfTask } from "@repo/features/task-agents-model";
 import {
   listedAgentOf,
@@ -1007,7 +1009,7 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
   );
 
   it.effect(
-    "carry the chat message a task or agent came from to whoever can read that chat, reading a way of naming it no build knows as inferred",
+    "carry the chat message a task or agent came from, and the thread it was a reply in, to whoever can read that chat, reading a way of naming it no build knows as inferred",
     () =>
       Effect.gen(function* () {
         const db = yield* Database;
@@ -1020,6 +1022,19 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
         const manager = (yield* openChiefOfStaff(owner, plan.workspaceId)).id;
         const named = { agentId: manager, chatId: "a1a1a1a1", how: FROM_MESSAGE_HOW.NAMED };
 
+        const chatLine = (chatId: string, threadRoot: string | null) => ({
+          agentId: manager,
+          chatId,
+          author: INBOX_MESSAGE_AUTHOR.MEMBER,
+          authorName: "Ada",
+          text: "Ship the invitations.",
+          threadRoot,
+          clientKey: randomUUID(),
+          createdAt: new Date(NOW),
+        });
+
+        yield* db.insert(inboxMessage).values(chatLine("a1a1a1a1", null));
+        yield* db.insert(inboxMessage).values(chatLine("b2b2b2b2", "a1a1a1a1"));
         yield* db.update(task).set({ fromMessage: named }).where(eq(task.id, plan.id));
         yield* db
           .update(agentTable)
@@ -1044,7 +1059,12 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
         assert.deepEqual(yield* fromMessagesOf(owner), {
           plan: named,
           other: false,
-          agent: { agentId: manager, chatId: "b2b2b2b2", how: FROM_MESSAGE_HOW.INFERRED },
+          agent: {
+            agentId: manager,
+            chatId: "b2b2b2b2",
+            how: FROM_MESSAGE_HOW.INFERRED,
+            threadRoot: "a1a1a1a1",
+          },
           seen: true,
         });
         assert.deepEqual(yield* fromMessagesOf(teammate), {

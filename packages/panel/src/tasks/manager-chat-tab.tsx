@@ -198,9 +198,9 @@ import {
 } from "./manager-chat-threads.js";
 import { chatLaterSubject, type MessageLaters, useMessageLaters } from "./message-later.js";
 import { CHAT_MESSAGE_GONE, useMessageAsked, useMessageReveal } from "./message-links.js";
-import { useMessagesMade } from "./message-made.js";
+import { type ChatMade, useMessagesMade } from "./message-made.js";
 import { MessageMadeChips } from "./message-made-chips.js";
-import type { MessagesMade } from "./message-made-model.js";
+import type { MadeThing } from "./message-made-model.js";
 import { REPLY_SCOPE, ReplyToSelection, useBoxReplyDoor } from "./reply-to-selection.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";
 import { type ThreadOlder, useMessagesOpenSpan } from "./thread-rows.js";
@@ -245,7 +245,7 @@ interface ChatDoors {
   readonly edit: ChatEdit;
   readonly markUnread?: ((message: ManagerChatLiveMessage) => void) | undefined;
   readonly later: MessageLaters;
-  readonly made: MessagesMade;
+  readonly made: ChatMade;
 }
 
 interface ChatThreadDoors {
@@ -288,6 +288,15 @@ function threadOf(message: ManagerChatLiveMessage, doors: ChatDoors): RowThread 
       />
     ),
   };
+}
+
+function madeUnder(
+  message: ManagerChatLiveMessage,
+  doors: ChatDoors,
+): readonly MadeThing[] | undefined {
+  const rolled = doors.thread !== undefined && message.threadRoot === null;
+
+  return (rolled ? doors.made.rolled : doors.made.own).get(message.id);
 }
 
 function chatMessagePlace(doors: ChatDoors, messageId: string): LinkDestination {
@@ -543,7 +552,7 @@ function PersonMessageRow({
         under={
           <>
             <ChatReactions message={message} react={doors.react} agent={doors.manager} />
-            <MessageMadeChips made={doors.made.get(message.id)} />
+            <MessageMadeChips made={madeUnder(message, doors)} />
             {thread.summary}
           </>
         }

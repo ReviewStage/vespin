@@ -4,18 +4,16 @@ import {
   linkOf,
   pullRequestAddressOf,
 } from "@repo/features/link-grammar";
-import { countWords, TERM } from "@repo/features/words";
 import { GLYPH_INK, GlyphSlot, TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "@repo/ui";
 import { CornerDownRightIcon, ICON_SIZE } from "@repo/ui/icons";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { Fragment, type ReactNode } from "react";
 import { linkChip, type MentionDoors } from "./mention-chip.js";
-import { MADE_KIND, type MadeFolded, type MadeThing } from "./message-made-model.js";
+import { MADE_KIND, type MadeThing } from "./message-made-model.js";
 import { useMentionDoors } from "./task-mentions.js";
 import { useWorkspaceStepOf, type WorkspaceStepOf } from "./workspace-step.js";
 
 const MADE_LEAD_WORDS = "Started";
-const FOLDED_JOIN = " · ";
 
 interface MadeLink {
   readonly href: string;
@@ -49,17 +47,6 @@ function madeLink(thing: MadeThing, stepOf: WorkspaceStepOf): MadeLink | undefin
   }
 }
 
-function foldedWords(folded: MadeFolded | undefined): string | undefined {
-  if (folded === undefined) return undefined;
-
-  const words = [
-    folded.workers === 0 ? undefined : countWords(folded.workers, TERM.WORKER),
-    folded.tasks === 0 ? undefined : countWords(folded.tasks, TERM.TASK),
-  ].filter((part) => part !== undefined);
-
-  return words.length === 0 ? undefined : words.join(FOLDED_JOIN);
-}
-
 function thingKey(thing: MadeThing): string {
   switch (thing.kind) {
     case MADE_KIND.TASK:
@@ -71,39 +58,85 @@ function thingKey(thing: MadeThing): string {
   }
 }
 
-function madeChips(
-  made: readonly MadeThing[],
-  stepOf: WorkspaceStepOf,
-  doors: MentionDoors,
-): readonly ReactNode[] {
-  return made.flatMap((thing) => {
-    const link = madeLink(thing, stepOf);
-    const folded = thing.kind === MADE_KIND.PULL_REQUEST ? undefined : foldedWords(thing.folded);
+const NOTHING_UNDER: readonly MadeThing[] = [];
 
-    const chip =
-      link === undefined ? undefined : linkChip(link.href, link.words, doors, undefined, folded);
+function underOf(thing: MadeThing): readonly MadeThing[] {
+  return thing.kind === MADE_KIND.PULL_REQUEST ? NOTHING_UNDER : (thing.under ?? NOTHING_UNDER);
+}
 
-    return chip === undefined ? [] : [<Fragment key={thingKey(thing)}>{chip}</Fragment>];
-  });
+function chipOf(thing: MadeThing, stepOf: WorkspaceStepOf, doors: MentionDoors): ReactNode {
+  const link = madeLink(thing, stepOf);
+
+  return link === undefined ? undefined : linkChip(link.href, link.words, doors);
+}
+
+function Turn(): ReactNode {
+  return (
+    <GlyphSlot ink={GLYPH_INK.MUTED} size={ICON_SIZE.SMALL} line>
+      <CornerDownRightIcon />
+    </GlyphSlot>
+  );
+}
+
+function MadeBranches({
+  under,
+  stepOf,
+  doors,
+}: {
+  under: readonly MadeThing[];
+  stepOf: WorkspaceStepOf;
+  doors: MentionDoors;
+}): ReactNode {
+  if (under.length === 0) return null;
+
+  return (
+    <div className="ms-ui-24 flex min-w-0 flex-col gap-ui-4">
+      {under.map((thing) => {
+        const chip = chipOf(thing, stepOf, doors);
+
+        return chip === undefined ? null : (
+          <Fragment key={thingKey(thing)}>
+            <div className="flex min-w-0 items-center gap-ui-4">
+              <Turn />
+              {chip}
+            </div>
+            <MadeBranches under={underOf(thing)} stepOf={stepOf} doors={doors} />
+          </Fragment>
+        );
+      })}
+    </div>
+  );
 }
 
 export function MessageMadeChips({ made }: { made: readonly MadeThing[] | undefined }): ReactNode {
   const doors = useMentionDoors();
   const stepOf = useWorkspaceStepOf();
-  const chips = made === undefined ? [] : madeChips(made, stepOf, doors);
 
-  if (chips.length === 0) return null;
+  const tops = (made ?? NOTHING_UNDER).flatMap((thing) => {
+    const chip = chipOf(thing, stepOf, doors);
+
+    return chip === undefined ? [] : [{ thing, chip }];
+  });
+
+  if (tops.length === 0) return null;
 
   return (
     <div className="flex min-w-0 items-start gap-ui-4" data-message-made="">
-      <GlyphSlot ink={GLYPH_INK.MUTED} size={ICON_SIZE.SMALL} line>
-        <CornerDownRightIcon />
-      </GlyphSlot>
-      <div className="flex min-w-0 flex-wrap items-center gap-tight-gap">
-        <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-          <ReplayUnmask>{MADE_LEAD_WORDS}</ReplayUnmask>
-        </Text>
-        {chips}
+      <Turn />
+      <div className="flex min-w-0 flex-col gap-ui-4">
+        <div className="flex min-w-0 flex-wrap items-center gap-tight-gap">
+          <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+            <ReplayUnmask>{MADE_LEAD_WORDS}</ReplayUnmask>
+          </Text>
+          {tops.map(({ thing, chip }) => (
+            <Fragment key={thingKey(thing)}>{chip}</Fragment>
+          ))}
+        </div>
+        <MadeBranches
+          under={tops.flatMap(({ thing }) => underOf(thing))}
+          stepOf={stepOf}
+          doors={doors}
+        />
       </div>
     </div>
   );

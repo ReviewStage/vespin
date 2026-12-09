@@ -2,6 +2,7 @@ import { eq, inArray, useLiveQuery } from "@tanstack/react-db";
 import { useMemo } from "react";
 import { useTaskListCollections } from "../task-list-collections.js";
 import {
+  MADE_TREE,
   type MadeAgentRow,
   type MadePullRequest,
   type MadeTaskRow,
@@ -67,7 +68,14 @@ function idsOf(rows: readonly MadeAgentRow[] | undefined): readonly string[] {
   return rows === undefined || rows.length === 0 ? NO_IDS : rows.map((row) => row.id);
 }
 
-export function useMessagesMade(managerId: string | undefined): MessagesMade {
+export interface ChatMade {
+  readonly own: MessagesMade;
+  readonly rolled: MessagesMade;
+}
+
+const NOTHING_IN_CHAT: ChatMade = { own: NOTHING_MADE, rolled: NOTHING_MADE };
+
+export function useMessagesMade(managerId: string | undefined): ChatMade {
   const { tasks, agents } = useTaskListCollections();
 
   const { data: madeTasks } = useLiveQuery((q) =>
@@ -106,16 +114,17 @@ export function useMessagesMade(managerId: string | undefined): MessagesMade {
   const agentIds = useMemo(() => idsOf(madeAgents), [madeAgents]);
   const pullRequests = useMadePullRequests(taskIds, agentIds);
 
-  return useMemo(
-    () =>
-      managerId === undefined
-        ? NOTHING_MADE
-        : messagesMade({
-            managerId,
-            tasks: madeTasks ?? [],
-            agents: madeAgents ?? [],
-            pullRequests,
-          }),
-    [managerId, madeTasks, madeAgents, pullRequests],
-  );
+  return useMemo(() => {
+    if (managerId === undefined) return NOTHING_IN_CHAT;
+
+    const rows = {
+      managerId,
+      tree: MADE_TREE.NESTED,
+      tasks: madeTasks ?? [],
+      agents: madeAgents ?? [],
+      pullRequests,
+    };
+
+    return { own: messagesMade(rows), rolled: messagesMade({ ...rows, rolled: true }) };
+  }, [managerId, madeTasks, madeAgents, pullRequests]);
 }

@@ -34,6 +34,7 @@ import { AGENT_SANDBOX_STATE, agentSandboxTable } from "@repo/database/schemas/a
 import { member, user } from "@repo/database/schemas/auth";
 import { automationRun } from "@repo/database/schemas/automation";
 import { inboxItem } from "@repo/database/schemas/inbox";
+import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { task } from "@repo/database/schemas/task";
 import { taskBlock } from "@repo/database/schemas/task-block";
 import { workspaceSandboxSize } from "@repo/database/schemas/workspace-sandbox-size";
@@ -187,7 +188,18 @@ function fromMessageReachedBy(
       ),
   );
 
-  return sql<FromMessage | null>`case when ${reached} then ${fromMessage} else null end`;
+  const rooted = queryBuilder
+    .select({ root: sql`jsonb_build_object('threadRoot', ${inboxMessage.threadRoot})` })
+    .from(inboxMessage)
+    .where(
+      and(
+        sql`${inboxMessage.agentId}::text = ${fromMessage} ->> 'agentId'`,
+        sql`${inboxMessage.chatId} = ${fromMessage} ->> 'chatId'`,
+        isNotNull(inboxMessage.threadRoot),
+      ),
+    );
+
+  return sql<FromMessage | null>`case when ${reached} then ${fromMessage} || coalesce((${rooted}), '{}'::jsonb) else null end`;
 }
 
 function tasksStatement(userId: string, narrowed: SQL = sql`true`) {

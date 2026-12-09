@@ -89,7 +89,7 @@ test("a message shows what it made, an agent on its own task folding into the ta
   );
 });
 
-test("a message's workers and the tasks they make fold into the chip above them, each PR its own", () => {
+test("a message's workers and tasks nest under what they work on or came from, each PR its own", () => {
   const made = messagesMade({
     managerId: MANAGER,
     tasks: [
@@ -166,7 +166,15 @@ test("a message's workers and the tasks they make fold into the chip above them,
             kind: MADE_KIND.TASK,
             taskId: "task-ship",
             workspaceId: HOME,
-            folded: { workers: 2, tasks: 1 },
+            under: [
+              { kind: MADE_KIND.AGENT, agentId: "agent-tests", workspaceId: HOME },
+              {
+                kind: MADE_KIND.TASK,
+                taskId: "task-sub",
+                workspaceId: HOME,
+                under: [{ kind: MADE_KIND.AGENT, agentId: "agent-sub", workspaceId: HOME }],
+              },
+            ],
           },
           { kind: MADE_KIND.TASK, taskId: "task-aside", workspaceId: HOME },
           { kind: MADE_KIND.PULL_REQUEST, url: "https://github.com/a/b/pull/1" },
@@ -180,7 +188,7 @@ test("a message's workers and the tasks they make fold into the chip above them,
             kind: MADE_KIND.AGENT,
             agentId: "agent-scout",
             workspaceId: HOME,
-            folded: { workers: 1, tasks: 0 },
+            under: [{ kind: MADE_KIND.AGENT, agentId: "agent-scout-helper", workspaceId: HOME }],
           },
         ],
       ],
@@ -229,10 +237,39 @@ test("an agent that makes a new parent for its own task folds under that parent,
             kind: MADE_KIND.TASK,
             taskId: "task-epic",
             workspaceId: HOME,
-            folded: { workers: 0, tasks: 1 },
+            under: [{ kind: MADE_KIND.TASK, taskId: "task-ship", workspaceId: HOME }],
           },
         ],
       ],
     ]),
   );
+});
+
+test("what a thread's reply started rolls up to its root once rolled, and stays the reply's own otherwise", () => {
+  const rows = {
+    managerId: MANAGER,
+    tasks: [
+      { id: "task-root", workspaceId: HOME, createdAt: 1, fromMessage: from(MANAGER, "root") },
+      {
+        id: "task-reply",
+        workspaceId: HOME,
+        createdAt: 2,
+        fromMessage: { ...from(MANAGER, "reply"), threadRoot: "root" },
+      },
+    ],
+    agents: [],
+    pullRequests: [],
+  };
+
+  const root = { kind: MADE_KIND.TASK, taskId: "task-root", workspaceId: HOME };
+  const reply = { kind: MADE_KIND.TASK, taskId: "task-reply", workspaceId: HOME };
+
+  assert.deepEqual(
+    messagesMade(rows),
+    new Map([
+      ["root", [root]],
+      ["reply", [reply]],
+    ]),
+  );
+  assert.deepEqual(messagesMade({ ...rows, rolled: true }), new Map([["root", [root, reply]]]));
 });
