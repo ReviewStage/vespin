@@ -19,6 +19,7 @@ import {
   markHostSandboxWanted,
   recordHostSandbox,
   recordHostSandboxArch,
+  refreshHostSandboxSession,
   reopenHostSandboxIdleClaim,
   retagHostSandbox,
 } from "@repo/database/models/host-sandboxes";
@@ -584,12 +585,18 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
       return yield* startedAs(call, row, at, woke.session);
     });
 
-  const current = (call: SandboxCall, row: HostSandboxRow, session: string | undefined) =>
-    session === undefined || session === row.session
-      ? Effect.succeed(row)
-      : Effect.flatMap(Clock.currentTimeMillis, (now) =>
-          startedAs(call, row, new Date(now), session),
-        );
+  const refreshed = (call: SandboxCall, row: HostSandboxRow, session: string | undefined) =>
+    Effect.gen(function* () {
+      if (session === undefined || row.session === null || session === row.session) {
+        return Option.some(row);
+      }
+
+      if (yield* stored(call)(refreshHostSandboxSession(row.name, row.session, session))) {
+        return Option.some({ ...row, session });
+      }
+
+      return yield* found(call, row.name);
+    });
 
   const halted = (call: SandboxCall, row: HostSandboxRow, when: StillWanted) =>
     askedWhen(call, row, { kind: SANDBOX_REQUEST_KIND.STOP, args: {} }, when, notYet(call));
@@ -669,7 +676,11 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
 
       if (read.state !== SANDBOX_VM_STATE.RUNNING) return listedOf(row.value, false);
 
-      return listedOf(yield* current(SANDBOX_CALL.GET, row.value, read.session), true);
+      const now = yield* refreshed(SANDBOX_CALL.GET, row.value, read.session);
+
+      if (Option.isNone(now)) return undefined;
+
+      return listedOf(now.value, now.value.desiredState === HOST_SANDBOX_STATE.RUNNING);
     });
 
   const resumed = (call: SandboxCall, name: string) =>
@@ -751,11 +762,16 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
       yield* stored(call)(recordHostSandboxArch(row.name, made.arch));
       yield* stored(call)(markHostSandboxRunning(row.name, madeAt));
 
-      return yield* current(
-        call,
-        { ...row, arch: made.arch, desiredState: HOST_SANDBOX_STATE.RUNNING, lastUsedAt: madeAt },
-        made.session,
-      );
+      const madeRow = {
+        ...row,
+        arch: made.arch,
+        desiredState: HOST_SANDBOX_STATE.RUNNING,
+        lastUsedAt: madeAt,
+      };
+
+      return made.session === undefined
+        ? madeRow
+        : yield* startedAs(call, madeRow, madeAt, made.session);
     });
 
   const stillCreating = (row: HostSandboxRow) =>
@@ -789,10 +805,14 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
         const unsettled = row.desiredState === HOST_SANDBOX_STATE.CREATING;
 
         if (!unsettled && read.state === SANDBOX_VM_STATE.RUNNING) {
-          return openedOf(yield* current(call, row, read.session));
-        }
+          const now = yield* refreshed(call, row, read.session);
 
-        if (!unsettled && read.state !== SANDBOX_VM_STATE.MISSING) {
+          if (Option.isSome(now) && now.value.desiredState === HOST_SANDBOX_STATE.RUNNING) {
+            return openedOf(now.value);
+          }
+
+          if (Option.isSome(now)) return openedOf(yield* started(call, now.value));
+        } else if (!unsettled && read.state !== SANDBOX_VM_STATE.MISSING) {
           return openedOf(yield* started(call, row));
         }
 
