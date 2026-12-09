@@ -201,6 +201,7 @@ export const LOCAL_AGENT_REFUSAL = {
   PERMISSION_MODES: "permission-modes",
   PAUSED: "paused",
   VMS_UNAVAILABLE: "vms-unavailable",
+  VMS_UNREPORTED: "vms-unreported",
 } as const;
 
 export type LocalAgentRefusal = (typeof LOCAL_AGENT_REFUSAL)[keyof typeof LOCAL_AGENT_REFUSAL];

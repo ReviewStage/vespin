@@ -137,6 +137,8 @@ export function localAgentRefusalWords(
       return device?.vmsUnavailable === undefined
         ? `VMs unavailable on ${name}. Start it in the cloud or on another machine.`
         : `VMs unavailable on ${name}: ${DEVICE_VMS_UNAVAILABLE_WHY[device.vmsUnavailable]}. Start it in the cloud or on another machine.`;
+    case LOCAL_AGENT_REFUSAL.VMS_UNREPORTED:
+      return `${name} hasn't reported whether it can run VMs yet. Try again in a moment; if it keeps saying so, update its host, ${RUN_IN_CLOUD}.`;
     case undefined:
       return `${name} couldn't take this agent. Try again, ${RUN_IN_CLOUD}.`;
   }
