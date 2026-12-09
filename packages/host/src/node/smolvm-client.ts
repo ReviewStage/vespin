@@ -21,6 +21,7 @@ const SMOLVM_DEADLINE = {
   CALL: Duration.minutes(2),
   DRAIN: Duration.minutes(5),
   EXEC_MARGIN: Duration.seconds(30),
+  ADVISORY: Duration.seconds(5),
 } as const;
 
 type HttpMethod = (typeof HTTP_METHOD)[keyof typeof HTTP_METHOD];
@@ -345,8 +346,14 @@ export const smolvmBootId = (socket: string): Effect.Effect<string, SmolvmFailur
 export const smolvmHostMemoryAvailableMb = (
   socket: string,
 ): Effect.Effect<number | undefined, SmolvmFailure> =>
-  Effect.flatMap(okBody(socket, { method: HTTP_METHOD.GET, path: SMOLVM_PATH.CAPACITY }), (body) =>
-    Effect.map(read(decodeCapacity)(body), (capacity) => capacity.host_memory_available_mb),
+  Effect.flatMap(
+    okBody(socket, {
+      method: HTTP_METHOD.GET,
+      path: SMOLVM_PATH.CAPACITY,
+      deadline: SMOLVM_DEADLINE.ADVISORY,
+    }),
+    (body) =>
+      Effect.map(read(decodeCapacity)(body), (capacity) => capacity.host_memory_available_mb),
   );
 
 export const smolvmDrain = (socket: string): Effect.Effect<void, SmolvmFailure> =>

@@ -176,6 +176,7 @@ interface FakeSmolvmOptions {
   readonly pausesFailed?: boolean;
   readonly goneOn?: "start" | "resume" | "pause" | "stop";
   readonly hostMemoryAvailableMb?: number;
+  readonly capacityHeld?: () => void;
 }
 
 const chunkOf = (
@@ -383,6 +384,14 @@ const fakeSmolvm = (socket: string, vm: FakeVm, options: FakeSmolvmOptions = {})
         };
 
         const missing = () => answer(404, { error: "machine not found", code: "NOT_FOUND" });
+
+        if (
+          url.pathname === "/capacity" &&
+          method === "GET" &&
+          options.capacityHeld !== undefined
+        ) {
+          return options.capacityHeld();
+        }
 
         if (url.pathname === "/capacity" && method === "GET") {
           return answer(200, {
@@ -1295,6 +1304,25 @@ describe("composeSandboxRequests", () => {
       ]);
       expect(touched(host.calls).filter((call) => call.startsWith("DELETE"))).toHaveLength(1);
       expect(host.machines.get(SANDBOX)).toBe("running");
+    }).pipe(Effect.scoped, Effect.provide(hostLayer)),
+  );
+
+  it.effect("makes a VM at its ask when smolvm's capacity does not answer within seconds", () =>
+    Effect.gen(function* () {
+      const asked = Promise.withResolvers<void>();
+
+      const host = yield* hosting(
+        [{ id: REQUEST_ID, kind: SANDBOX_REQUEST_KIND.CREATE, args: CREATE_ARGS }],
+        { capacityHeld: () => asked.resolve() },
+      );
+
+      yield* Effect.promise(() => asked.promise);
+      yield* TestClock.adjust(Duration.seconds(10));
+      yield* Deferred.await(host.settled);
+
+      expect(host.outcomes).toEqual([
+        done({ kind: SANDBOX_REQUEST_KIND.CREATE, arch: DEVICE_ARCH.ARM64, session: "1" }),
+      ]);
     }).pipe(Effect.scoped, Effect.provide(hostLayer)),
   );
 

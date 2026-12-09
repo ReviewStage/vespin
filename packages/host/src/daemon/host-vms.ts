@@ -144,6 +144,8 @@ export const HOST_VM_DISK = {
 
 export const HOST_VM_GUEST_SUBNET = "203.0.113.0/30";
 
+export const HOST_VM_GUEST_GATEWAY = "203.0.113.1";
+
 const SERVE_UP_WITHIN = Duration.seconds(60);
 
 const HEALTH_EVERY = Duration.millis(250);

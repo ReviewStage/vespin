@@ -21,7 +21,13 @@ import { parseArgs } from "node:util";
 import { SMOLVM_VERSION } from "@repo/agent-runner/pins";
 import { SANDBOX_IMAGE_REPOSITORY } from "@repo/features/sandbox-request-wire";
 import { SANDBOX_SIZE } from "@repo/features/sandbox-size";
-import { DARWIN_HOST, HOST_VM_EGRESS_RULES } from "@repo/host/daemon";
+import {
+  DARWIN_HOST,
+  HOST_VM_DISK,
+  HOST_VM_EGRESS_RULES,
+  HOST_VM_GUEST_GATEWAY,
+  HOST_VM_GUEST_SUBNET,
+} from "@repo/host/daemon";
 import { Schema } from "effect";
 
 const SMOLVM_MACHINES = "/api/v1/machines";
@@ -108,7 +114,7 @@ const TIMEOUT_EXIT = 124;
 const HTTPS_PORT = 443;
 
 const GUEST = {
-  GATEWAY_V4: "100.96.0.1",
+  GATEWAY_V4: HOST_VM_GUEST_GATEWAY,
   GATEWAY_V6: "fd00::1",
   HOST_NAMES: ["host.smolvm.internal", "host.docker.internal"],
   METADATA: "169.254.169.254",
@@ -337,6 +343,10 @@ const created = async (run: Run, suffix: string) => {
       memoryMb: VM_SIZE.MEMORY_MB,
       network: true,
       egressRules: HOST_VM_EGRESS_RULES,
+      storageGb: HOST_VM_DISK.STORAGE_GB,
+      overlayGb: HOST_VM_DISK.OVERLAY_GB,
+      diskVolumes: HOST_VM_DISK.VOLUMES,
+      guestSubnet: HOST_VM_GUEST_SUBNET,
     },
     within: DEADLINE.BOOT_MS,
   });
