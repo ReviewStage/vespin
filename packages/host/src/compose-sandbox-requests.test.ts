@@ -1032,8 +1032,9 @@ describe("composeSandboxRequests", () => {
   it.effect.each([
     { kind: SANDBOX_REQUEST_KIND.START, standing: SMOLVM_MACHINE_STATE.STOPPED },
     { kind: SANDBOX_REQUEST_KIND.RESUME, standing: SMOLVM_MACHINE_STATE.PAUSED },
+    { kind: SANDBOX_REQUEST_KIND.GET, standing: SMOLVM_MACHINE_STATE.RUNNING },
   ] as const)(
-    "refuses to wake a VM made before the local-network rules, keeping it ($kind)",
+    "refuses to hand back a VM made before the local-network rules, keeping it ($kind)",
     ({ kind, standing }) =>
       Effect.gen(function* () {
         const vm = fakeVm();

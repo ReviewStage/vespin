@@ -302,6 +302,11 @@ class VmStepFailed extends Data.TaggedError("VmStepFailed")<{ readonly reason: s
 
 class VmMissing extends Data.TaggedError("VmMissing") {}
 
+const egressRuled = (machine: SmolvmMachine) =>
+  hostVmEgressRulesKept(machine)
+    ? Effect.succeed(machine)
+    : Effect.fail(new VmStepFailed({ reason: REASON.EGRESS_UNRULED }));
+
 class AnswerUnsaved extends Data.TaggedError("AnswerUnsaved")<{}> {}
 
 class CreateUnanswered extends Data.TaggedError("CreateUnanswered")<{}> {}
@@ -892,15 +897,14 @@ const vmAnswers = (
     });
 
   const woken = (name: string) =>
-    Effect.flatMap(standing(name), (machine): Effect.Effect<Woken, AnswerFailure | VmMissing> => {
-      if (!hostVmEgressRulesKept(machine)) {
-        return Effect.fail(new VmStepFailed({ reason: REASON.EGRESS_UNRULED }));
-      }
+    Effect.flatMap(
+      Effect.flatMap(standing(name), egressRuled),
+      (machine): Effect.Effect<Woken, AnswerFailure | VmMissing> => {
+        if (isRunning(machine)) return Effect.succeed({ machine, restarted: false });
 
-      if (isRunning(machine)) return Effect.succeed({ machine, restarted: false });
-
-      return isPaused(machine) ? resumedNatively(name) : startedAfresh(name, machine);
-    });
+        return isPaused(machine) ? resumedNatively(name) : startedAfresh(name, machine);
+      },
+    );
 
   const started = (name: string) =>
     Effect.map(
@@ -989,7 +993,12 @@ const vmAnswers = (
         [SANDBOX_REQUEST_KIND.PAUSE]: () => Effect.map(paused(name), settledNow),
         [SANDBOX_REQUEST_KIND.STOP]: () => Effect.map(stopped(name), settledNow),
         [SANDBOX_REQUEST_KIND.GET]: () =>
-          Effect.map(smolvmMachine(socket, name), (machine) => settledNow(stateOf(machine))),
+          smolvmMachine(socket, name).pipe(
+            Effect.flatMap((machine) =>
+              machine === undefined ? Effect.succeed(machine) : egressRuled(machine),
+            ),
+            Effect.map((machine) => settledNow(stateOf(machine))),
+          ),
         [SANDBOX_REQUEST_KIND.DELETE]: () => Effect.map(deleted(name), settledNow),
       }),
     );
