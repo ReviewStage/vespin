@@ -151,37 +151,40 @@ it.effect("the tunnel bridge carries a channel's bytes to the forwarded port and
   ),
 );
 
-it.effect("the bridge's start never takes another build's bridge on its port for its own", (t) =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const home = yield* Effect.promise(() => temporaryDirectory(t, "tunnel-bridge-home-"));
+it.effect.runIf(process.platform === "linux")(
+  "the bridge's start never takes another build's bridge on its port for its own",
+  (t) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const home = yield* Effect.promise(() => temporaryDirectory(t, "tunnel-bridge-home-"));
 
-      const stale = yield* listening(
-        createHttpServer((_request, response) =>
-          response.writeHead(426, { [TUNNEL_BRIDGE.MARK_HEADER]: "1" }).end(),
-        ),
-      );
+        const stale = yield* listening(
+          createHttpServer((_request, response) =>
+            response.writeHead(426, { [TUNNEL_BRIDGE.MARK_HEADER]: "1" }).end(),
+          ),
+        );
 
-      const ask = startTunnelBridge();
+        const ask = startTunnelBridge();
 
-      const args = ask.args.map((arg) =>
-        arg === String(TUNNEL_BRIDGE.PORT) ? String(stale) : arg,
-      );
+        const args = ask.args.map((arg) =>
+          arg === String(TUNNEL_BRIDGE.PORT) ? String(stale) : arg,
+        );
 
-      const run = yield* Effect.promise(
-        () =>
-          new Promise<{ exitCode: number; stdout: string; stderr: string }>((done) => {
-            const child = execFile(
-              ask.command,
-              args,
-              { env: { ...process.env, HOME: home } },
-              (_failure, stdout, stderr) =>
-                done({ exitCode: child.exitCode ?? -1, stdout, stderr }),
-            );
-          }),
-      );
+        const run = yield* Effect.promise(
+          () =>
+            new Promise<{ exitCode: number; stdout: string; stderr: string }>((done) => {
+              const child = execFile(
+                ask.command,
+                args,
+                { env: { ...process.env, HOME: home } },
+                (_failure, stdout, stderr) =>
+                  done({ exitCode: child.exitCode ?? -1, stdout, stderr }),
+              );
+            }),
+        );
 
-      assert.equal(tunnelBridgeStarted(run), false);
-    }),
-  ),
+        assert.equal(tunnelBridgeStarted(run), false);
+        assert.match(run.stderr, /the tunnel bridge did not start/u);
+      }),
+    ),
 );

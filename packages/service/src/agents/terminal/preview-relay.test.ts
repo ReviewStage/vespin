@@ -1,6 +1,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
 import http from "node:http";
+import net from "node:net";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { temporaryDirectory } from "@repo/wire/testing";
@@ -26,8 +27,13 @@ const READY_PAUSE_MS = 25;
 
 const RESTART_GRACE_MS = 1_000;
 
+const HELD_PATH = "/events";
+
+const SHORT_ANSWER = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok";
+
 interface Started {
   server?: http.Server;
+  netServer?: net.Server;
   relay?: ChildProcess;
   shell?: ChildProcess;
 }
@@ -38,9 +44,10 @@ afterEach(() => {
   if (started.shell?.pid !== undefined) process.kill(-started.shell.pid);
   started.relay?.kill();
   started.server?.close();
+  started.netServer?.close();
 });
 
-function listening(server: http.Server): Promise<number> {
+function listening(server: http.Server | net.Server): Promise<number> {
   const port = LOW_PORTS.FIRST + Math.floor(Math.random() * LOW_PORTS.SPAN);
 
   return new Promise((resolve) => {
@@ -219,3 +226,77 @@ it.runIf(process.platform === "linux")(
     expect(await answers(port)).toBe(false);
   },
 );
+
+it("drops its request to the preview's server once the caller leaves before the answer", async (t) => {
+  const reached = Promise.withResolvers<void>();
+  const left = Promise.withResolvers<void>();
+
+  const server = http.createServer((request, answer) => {
+    if (request.url !== HELD_PATH) return void answer.end();
+    request.socket.once("close", () => left.resolve());
+    reached.resolve();
+  });
+
+  started.server = server;
+
+  const port = await listening(server);
+  const record = join(await temporaryDirectory(t, "preview-relay-"), "preview.json");
+  await writeFile(record, JSON.stringify({ port, argv: [] }));
+  const { args } = restoringRelay();
+  started.relay = spawn(process.execPath, [...args.slice(0, -1), record], { stdio: "ignore" });
+  await answering(PREVIEW_RELAY_PORT);
+
+  const leaving = new AbortController();
+
+  const asking = fetch(`http://127.0.0.1:${PREVIEW_RELAY_PORT}${HELD_PATH}`, {
+    signal: leaving.signal,
+  });
+
+  await reached.promise;
+  leaving.abort();
+  await asking.catch(() => undefined);
+
+  await left.promise;
+});
+
+it("drops its request to the preview's server once the caller leaves mid-upload", async (t) => {
+  const left = Promise.withResolvers<void>();
+
+  const server = net.createServer((socket) => {
+    socket.once("data", (bytes) => {
+      if (!String(bytes).startsWith(`POST ${HELD_PATH}`)) return void socket.end(SHORT_ANSWER);
+      socket.once("close", () => left.resolve());
+      socket.write(SHORT_ANSWER);
+    });
+  });
+
+  started.netServer = server;
+
+  const port = await listening(server);
+  const record = join(await temporaryDirectory(t, "preview-relay-"), "preview.json");
+  await writeFile(record, JSON.stringify({ port, argv: [] }));
+  const { args } = restoringRelay();
+  started.relay = spawn(process.execPath, [...args.slice(0, -1), record], { stdio: "ignore" });
+  await answering(PREVIEW_RELAY_PORT);
+
+  await new Promise<void>((answered) => {
+    const uploading = http.request({
+      host: "127.0.0.1",
+      port: PREVIEW_RELAY_PORT,
+      method: "POST",
+      path: HELD_PATH,
+    });
+
+    uploading.on("error", () => undefined);
+    uploading.on("response", (answer) => {
+      answer.resume();
+      answer.on("end", () => {
+        uploading.destroy();
+        answered();
+      });
+    });
+    uploading.write("first part");
+  });
+
+  await left.promise;
+});

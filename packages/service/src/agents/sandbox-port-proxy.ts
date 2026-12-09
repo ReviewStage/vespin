@@ -87,6 +87,9 @@ const server = http.createServer((request, response) => {
   response.on("close", () => {
     if (!response.writableFinished) upstream.destroy();
   });
+  const leftMidBody = () => upstream.destroy();
+  request.socket.once("close", leftMidBody);
+  request.once("end", () => request.socket.off("close", leftMidBody));
   request.pipe(upstream);
 });
 server.on("clientError", (_failure, socket) => socket.destroy());
