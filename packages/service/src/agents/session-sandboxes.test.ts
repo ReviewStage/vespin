@@ -11,7 +11,7 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { AGENT_SANDBOX_STATE } from "@repo/database/schemas/agent-sandbox";
 import { task } from "@repo/database/schemas/task";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
-import { SANDBOX_STATUS, SandboxRegistry } from "@repo/sandbox";
+import { PUT_AWAY, SandboxRegistry } from "@repo/sandbox";
 import { MEMORY_CALL, MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
 import { Duration, Effect, Option } from "effect";
@@ -82,40 +82,35 @@ const released = (sandboxes: ReturnType<typeof memorySandbox>, now: number) =>
   releaseDeletedSandboxes(now).pipe(Effect.provideService(SandboxRegistry, sandboxes.registry));
 
 it.layer(getTestDB())("an unused sandbox's release", (it) => {
-  it.effect(
-    "on a provider that pauses but keeps no snapshots pauses the sandbox and never deletes it",
-    () =>
-      Effect.gen(function* () {
-        const userId = yield* openAccount;
-        const agentId = yield* openAgentOnOwnTask(userId, yield* openWorkspace(userId));
-        const sandboxes = memorySandbox({ keepsNoSnapshots: true, pauses: true });
-        sandboxes.stand({ name: NAME });
-        yield* recordAgentSandboxOpen(agentId, {
-          at: USED_AT,
-          writtenBefore: USED_AT,
-          sandboxName: NAME,
-        });
+  it.effect("on a provider that puts away by pause deletes the sandbox and its snapshot", () =>
+    Effect.gen(function* () {
+      const sandboxes = memorySandbox({ pauses: true }, { putAway: PUT_AWAY.PAUSE });
+      const savedAs = `snap_saved_${randomUUID()}`;
+      sandboxes.stand({ name: NAME });
+      const agentId = yield* openAgent();
+      yield* savedOn(agentId, NAME, savedAs);
+      yield* recordAgentSandboxOpen(agentId, {
+        at: USED_AT,
+        writtenBefore: USED_AT,
+        sandboxName: NAME,
+      });
 
-        const now = USED_AT.getTime() + Duration.toMillis(SANDBOX_RELEASE.UNUSED_FOR) + 1;
-        yield* TestClock.setTime(now);
+      const now = USED_AT.getTime() + Duration.toMillis(SANDBOX_RELEASE.UNUSED_FOR) + 1;
+      yield* TestClock.setTime(now);
 
-        yield* releaseUnusedSandboxes(now).pipe(
-          Effect.provideService(SandboxRegistry, sandboxes.registry),
-        );
+      yield* releaseUnusedSandboxes(now).pipe(
+        Effect.provideService(SandboxRegistry, sandboxes.registry),
+      );
 
-        assert.deepEqual(
-          {
-            deleted: sandboxes.state.deleted,
-            status: sandboxes.state.sandboxes.get(NAME)?.status,
-            release: Option.getOrThrow(yield* agentSandboxRelease(NAME)).state,
-          },
-          {
-            deleted: [],
-            status: SANDBOX_STATUS.STOPPED,
-            release: AGENT_SANDBOX_STATE.RELEASED,
-          },
-        );
-      }),
+      assert.deepEqual(
+        {
+          standing: sandboxes.state.sandboxes.has(NAME),
+          saved: sandboxes.state.goneSnapshots.has(savedAs),
+          release: Option.getOrThrow(yield* agentSandboxRelease(NAME)).state,
+        },
+        { standing: false, saved: true, release: AGENT_SANDBOX_STATE.RELEASED },
+      );
+    }),
   );
 });
 
