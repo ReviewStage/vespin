@@ -9,8 +9,15 @@ import {
 import {
   forgetSessionSnapshot,
   instanceSnapshotOf,
+  snapshotStillNeeded,
 } from "@repo/database/models/agent-session-sandboxes";
 import type { Agent } from "@repo/database/models/agent-store";
+import {
+  deferSandboxReleaseTombstone,
+  dropSandboxReleaseTombstone,
+  dueSandboxReleaseTombstones,
+  type SandboxReleaseTombstone,
+} from "@repo/database/models/sandbox-release-tombstones";
 import { hasOpenTurn } from "@repo/database/models/turn-state";
 import { AGENT_SANDBOX_STATE } from "@repo/database/schemas/agent-sandbox";
 import { causeKind, failureKind } from "@repo/runtime/effect";
@@ -358,6 +365,66 @@ export const releaseUnusedSandboxes = /* @__PURE__ */ Effect.fn("web/releaseUnus
     }
 
     return { due: rows.length, published };
+  },
+);
+
+const tombstoneEmptied = (api: SandboxService, tombstone: SandboxReleaseTombstone) =>
+  Effect.gen(function* () {
+    if (tombstone.instanceId !== null) yield* api.delete(tombstone.instanceId);
+
+    if (tombstone.snapshotId !== null && !(yield* snapshotStillNeeded(tombstone.snapshotId))) {
+      yield* api.deleteSnapshot(tombstone.snapshotId);
+    }
+
+    yield* dropSandboxReleaseTombstone(tombstone.id);
+  });
+
+const tombstoneDeferred = (tombstone: SandboxReleaseTombstone, now: number, kind: string) =>
+  Effect.andThen(
+    Effect.logWarning(`a deleted agent's sandbox was not released and will come again: ${kind}`),
+    deferSandboxReleaseTombstone(
+      tombstone.id,
+      new Date(now + Duration.toMillis(SANDBOX_RELEASE.DELETED_RETRY)),
+    ),
+  );
+
+const tombstoneReleased = (
+  registry: SandboxRegistryService,
+  tombstone: SandboxReleaseTombstone,
+  now: number,
+) =>
+  providerOpened(
+    registry,
+    tombstone.provider,
+    (api) =>
+      Effect.as(
+        tombstoneEmptied(api, tombstone).pipe(Effect.timeout(SANDBOX_RELEASE.DELETE_TIMEOUT)),
+        true,
+      ),
+    false,
+  ).pipe(
+    Effect.catch((failure) =>
+      Effect.as(tombstoneDeferred(tombstone, now, failureKind(failure)), false),
+    ),
+  );
+
+export const releaseDeletedSandboxes = /* @__PURE__ */ Effect.fn("web/releaseDeletedSandboxes")(
+  function* (now: number): Effect.fn.Return<number, unknown, DatabaseServices | SandboxRegistry> {
+    const registry = yield* SandboxRegistry;
+
+    const due = yield* dueSandboxReleaseTombstones(
+      { namespace: registry.namespace, providers: registry.cloudProviders },
+      new Date(now),
+      SANDBOX_RELEASE.SWEEP_LIMIT,
+    );
+
+    const released = yield* Effect.forEach(
+      due,
+      (tombstone) => tombstoneReleased(registry, tombstone, now),
+      { concurrency: SANDBOX_RELEASE.DELETED_CONCURRENCY },
+    );
+
+    return released.filter(Boolean).length;
   },
 );
 

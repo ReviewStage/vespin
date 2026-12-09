@@ -2,7 +2,7 @@
   "helpers": ["deleteFor", "consumeSandboxRelease", "deletedWithWorkspace", "deletedIfStill"],
   "deleters": {
     "packages/sandbox/": "The sandbox package itself: `Sandbox`'s `delete` over the provider.",
-    "packages/service/src/agents/session-sandboxes.ts": "The one place an agent's sandbox is deleted: an unused one's release, a session's sandboxes, and a deleted workspace's, with its seed build's sandbox and seed.",
+    "packages/service/src/agents/session-sandboxes.ts": "The one place an agent's sandbox is deleted: an unused one's release, a session's sandboxes, a deleted agent's from the release tombstones its delete wrote, and a deleted workspace's, with its seed build's sandbox and seed.",
     "packages/service/src/agents/workspace-drive-build.ts": "A workspace's seed build's own sandbox, which no agent owns: one a dead build left behind, deleted before a new build opens its own, and the build's own, deleted as it closes, its snapshots kept once its seed is recorded.",
     "packages/service/src/accounts/workspace-deletion.ts": "A deleted workspace's agents' sandboxes and its seed, deleted through `session-sandboxes.ts`'s `deletedWithWorkspace`.",
     "packages/service/src/agents/machine/sandbox-machine.ts": "The sandbox machine's `discard`, which a session's reset and a launch whose agent is gone ask of it.",

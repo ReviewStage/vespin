@@ -602,7 +602,10 @@ const releasedSnapshot = (api: SandboxService, snapshotId: string) =>
     ),
   );
 
-const startSnapshotReleased = (api: SandboxService, agentId: string) =>
+export const startSnapshotReleased = (
+  api: SandboxService,
+  agentId: string,
+): Effect.Effect<void, never, DatabaseServices> =>
   agentStartSnapshotOf(agentId, api.namespace).pipe(
     Effect.flatMap((started) =>
       Option.isNone(started)
