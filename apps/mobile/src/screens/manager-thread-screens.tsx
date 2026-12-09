@@ -23,7 +23,6 @@ import {
   BAR_TITLE,
   BUTTON_LOOK,
   Composer,
-  ComposerInCard,
   composerHead,
   DockChips,
   GAP_STANDING,
@@ -44,7 +43,6 @@ import {
   type TranscriptToggles,
   toggledAt,
   type UndeliveredLine,
-  UndeliveredReply,
   useColors,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
@@ -54,13 +52,10 @@ import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { useMessageLink } from "../agents/message-link.js";
 import { THREAD_BOX, type ThreadBoxStands, useThreadBoxCarry } from "../agents/thread-box-carry.js";
-import { useClaimThreadBox } from "../agents/thread-box-claims.js";
 import {
   useAgentMedia,
   useAgentTranscript,
-  useCardManagerChat,
   useFollowedAgent,
-  useHeldTranscript,
   useManagerChat,
   useManagerChatThread,
   useManagerChatThreadRetry,
@@ -102,11 +97,6 @@ const ANCHOR_GAP = Number.MAX_SAFE_INTEGER;
 
 const TEST_IDS = { FIELD: "thread-composer-field", ATTACH: "thread-composer-attach" } as const;
 
-const CARD_TEST_IDS = {
-  field: "feed-card-composer-field",
-  add: "feed-card-composer-attach",
-} as const;
-
 const CHAT_STANDS: ThreadBoxStands = { box: THREAD_BOX.CHAT };
 
 const READ_WORDS = {
@@ -118,7 +108,6 @@ const READ_WORDS = {
 function ChatThreadComposer({
   composer,
   note,
-  inCard = false,
   replies,
   onUnarchive,
   slack = false,
@@ -127,7 +116,6 @@ function ChatThreadComposer({
   readonly onUnarchive?: (() => Promise<boolean>) | undefined;
   readonly note: string | undefined;
   readonly replies?: ReactNode | undefined;
-  readonly inCard?: boolean | undefined;
   readonly slack?: boolean | undefined;
 }) {
   const dictated = useDictation(composer.words, composer.onWords);
@@ -163,57 +151,7 @@ function ChatThreadComposer({
     pills: composer.pills,
   };
 
-  if (inCard) return <ComposerInCard {...props} testIds={CARD_TEST_IDS} />;
-
   return <Composer {...props} testIds={{ field: TEST_IDS.FIELD, add: TEST_IDS.ATTACH }} />;
-}
-
-export function ChatThreadBox({
-  agentId,
-  root,
-  slack,
-}: {
-  readonly agentId: string;
-  readonly root: string;
-  readonly slack: boolean;
-}) {
-  const agent = useFollowedAgent(agentId);
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
-  const onUnarchive = useUnarchive(agentId, useShownAgent(agentId));
-  const transcript = useHeldTranscript(agentId)?.rows;
-  const status = agent?.status ?? transcript?.word?.status;
-  const composer = useAgentComposer(agentId, agent, transcript, status, undefined, undefined, root);
-  useThreadBoxCarry(agentId, root, CHAT_STANDS, composer.carry);
-  const sending = useCardManagerChat(agentId)?.rows?.sending;
-
-  const refused = (sending ?? []).flatMap((sent) =>
-    sent.threadRoot !== root || sent.refused === undefined
-      ? []
-      : [
-          <UndeliveredReply
-            key={sent.clientKey}
-            words={sent.text}
-            line={{
-              why: messageRefusalWords(sent.refused, agent, readerId),
-              newThread: false,
-              onRetry: () => composer.undelivered.retry(sent.clientKey),
-              onEdit: () => composer.undelivered.edit(sent.clientKey),
-              onDelete: () => composer.undelivered.drop(sent.clientKey),
-            }}
-          />,
-        ],
-  );
-
-  return (
-    <ChatThreadComposer
-      composer={composer}
-      note={undefined}
-      inCard
-      replies={refused.length === 0 ? undefined : refused}
-      onUnarchive={onUnarchive}
-      slack={slack}
-    />
-  );
 }
 
 export function ManagerThread({
@@ -312,7 +250,6 @@ export function ManagerThread({
     (each) => each.id === root && each.threadRoot === null,
   );
 
-  useClaimThreadBox(id, root);
   const held = useAgentTranscript(id);
   const transcript = held?.rows;
   const messages = transcript?.messages;

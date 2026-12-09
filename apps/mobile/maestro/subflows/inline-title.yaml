@@ -1,0 +1,24 @@
+appId: dev.vespin.ios
+env:
+  SIDE_RAIL: ${SIDE_RAIL || 'false'}
+---
+- extendedWaitUntil:
+    visible: "${FIRST}"
+    timeout: 30000
+- waitForAnimationToEnd
+- runFlow:
+    file: inline-title-bar.yaml
+- takeScreenshot: ${SHOT}-rest
+- scroll
+- scroll
+- waitForAnimationToEnd
+- takeScreenshot: ${SHOT}-scrolled
+- runFlow:
+    when:
+      true: ${SIDE_RAIL != 'true'}
+    file: inline-title-bar.yaml
+- runFlow:
+    when:
+      true: ${SIDE_RAIL == 'true'}
+    commands:
+      - assertNotVisible: "${FIRST}"

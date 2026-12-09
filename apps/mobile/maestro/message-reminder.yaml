@@ -134,9 +134,9 @@ env:
     visible: "Needs you.*[1-9][0-9]*"
     timeout: 30000
 - runFlow:
-    file: subflows/slow-search.yaml
+    file: subflows/scroll-to.yaml
     env:
-      ELEMENT: "Which pull request is it?"
+      ELEMENT: "Merge #128 now\\?"
 - assertVisible: "Reminder( .*)?"
 - waitForAnimationToEnd:
     timeout: 5000

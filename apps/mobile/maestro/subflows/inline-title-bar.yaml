@@ -1,0 +1,22 @@
+appId: dev.vespin.ios
+env:
+  SIDE_RAIL: ${SIDE_RAIL || 'false'}
+---
+- runFlow:
+    when:
+      true: ${SIDE_RAIL != 'true'}
+    commands:
+      - assertVisible:
+          text: "${TITLE}"
+          rightOf:
+            id: "workspace-switcher"
+          above:
+            id: "inbox-feed"
+- runFlow:
+    when:
+      true: ${SIDE_RAIL == 'true'}
+    commands:
+      - assertVisible:
+          text: "${TITLE}"
+          above:
+            id: "inbox-feed"
