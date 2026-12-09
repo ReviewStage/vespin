@@ -750,10 +750,14 @@ local run never spend one, set or not. Only a Vespin admin's account (the
 Preview holds one; every other account is left on its own keys, as in
 production. Wherever an admin's own API key for that provider is missing
 or does not open, the stand-in pays instead (`src/accounts/own-api-key.ts`):
-Start counts it as an API key, a Claude Code or Codex agent on an API key
-launches on it, held at its sandbox's firewall as an account's key is or
-handed to a Mac's runner, and the calls beside an agent (chapters, a
-replay's summary, dictation) spend it. The account's own key still wins
+Start counts it as an API key, a Claude Code or Codex cloud agent on an
+API key launches on it, held at its sandbox's firewall as an account's key
+is, and the calls beside an agent (chapters, a replay's summary, dictation)
+spend it. It never reaches a member's Mac, in a host VM or a folder: Start
+and launch read one key environment for the agent's place
+(`keyEnvironmentOn`), so a host VM Start whose only API key is the stand-in
+is refused as missing a credential, and one whose saved key does not open
+here as unreadable, before anything starts. The account's own key still wins
 wherever it opens, and a plan is untouched. Give it a key of its own with a
 low spending limit, never a member's:
 
