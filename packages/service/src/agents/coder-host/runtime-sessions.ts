@@ -6,13 +6,10 @@ import {
   recordedSessionRuntime,
 } from "@repo/database/models/recorded-session";
 import type { LineRefused } from "@repo/database/models/writer";
-import {
-  AGENT_MACHINE,
-  type AgentMachineKind,
-  LOCAL_AGENT_REFUSAL,
-} from "@repo/features/agent-wire";
+import { type AgentMachineKind, LOCAL_AGENT_REFUSAL } from "@repo/features/agent-wire";
 import { TURN_FAILURE, type TurnFailure } from "@repo/features/turn-run";
 import { failureKind } from "@repo/runtime/effect";
+import type { SandboxProviderKey } from "@repo/wire";
 import { Context, Effect, Option } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { HOSTED_HTTP_STATUS } from "../../http/http.js";
@@ -22,6 +19,7 @@ import {
   localAgentRefused,
   planLimitReached,
 } from "../../http/http-effect.js";
+import { runsInSandbox } from "../machine/in-sandbox.js";
 import {
   type AgentSessions,
   KEY_REFUSAL,
@@ -384,10 +382,11 @@ export const runnerWarmed = (agent: {
   readonly userId: string;
   readonly conversationId: string;
   readonly machine?: AgentMachineKind;
+  readonly sandboxProvider?: SandboxProviderKey | null;
   readonly archivedAt: Date | null;
 }): Effect.Effect<void, never, DatabaseServices> =>
   Effect.gen(function* () {
-    if (agent.machine === AGENT_MACHINE.DEVICE || agent.archivedAt !== null) return;
+    if (!runsInSandbox(agent) || agent.archivedAt !== null) return;
     const routing = yield* readAgentRouting(agent.userId, agent.id);
     const runtime = harnessOf(Option.getOrUndefined(routing)?.runtime);
 
