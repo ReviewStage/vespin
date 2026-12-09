@@ -13,7 +13,7 @@ import { ModelMenu, settledChoice } from "./model-menu.js";
 import { refusalOffer } from "./refusal-offer.js";
 import type { AgentsControl } from "./use-agents.js";
 
-export const LIMIT_MOVE_WORDS = {
+const LIMIT_MOVE_WORDS = {
   MOVE_TO: (model: string) => `Move to ${model}`,
   MOVE_ALL_TO: (model: string) => `Move all to ${model}`,
   MOVING: "Moving",
