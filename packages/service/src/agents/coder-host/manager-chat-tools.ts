@@ -66,6 +66,7 @@ const CHAT_REFUSAL = {
   UNEDITED: "Not edited: your chat could not be written; try again.",
   NOT_YOURS: "Not edited: that message is not yours; you edit only your own messages.",
   ASKED: `Not edited: that message has an ask on it; send a new message with ${AGENT_TOOL.SEND_TO_USER} instead.`,
+  GROWING: "Not edited: that message is still being written; try again once it is done.",
   REPLIED: `Not edited: that message has replies; reply in its thread with ${AGENT_TOOL.SEND_TO_USER} instead.`,
 } as const;
 
@@ -580,6 +581,7 @@ export function runEditChat(
   return readChatWith(call, input, Schema.decodeUnknownResult(EDIT_CHAT_INPUT), (owner, edit) =>
     Effect.gen(function* () {
       const outcome = yield* editManagerSaid({
+        userId: owner.userId,
         managerId: owner.agentId,
         messageId: edit.message_id,
         text: edit.text,
@@ -595,6 +597,8 @@ export function runEditChat(
           return agentToolRejected(CHAT_REFUSAL.ASKED);
         case MANAGER_SAID_EDIT.REPLIED:
           return agentToolRejected(CHAT_REFUSAL.REPLIED);
+        case MANAGER_SAID_EDIT.GROWING:
+          return agentToolRejected(CHAT_REFUSAL.GROWING);
         case MANAGER_SAID_EDIT.NO_MESSAGE:
           return agentToolRejected(CHAT_REFUSAL.UNKNOWN(edit.message_id));
       }
