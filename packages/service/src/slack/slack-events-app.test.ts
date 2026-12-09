@@ -1131,6 +1131,98 @@ it.layer(SUITE)("our Slack route", (it) => {
     },
   );
 
+  it.effect(
+    "a reply in a thread a Manager posted hands it every file the member shared there, as Vespin's chat would",
+    () => {
+      const calls: SlackCall[] = [];
+
+      const shared = {
+        "https://files.slack.test/brief.pdf": new TextEncoder().encode("%PDF-1.7\n%%EOF\n"),
+        "https://files.slack.test/notes.txt": new TextEncoder().encode("ship it Friday\n"),
+        "https://files.slack.test/demo.mp4": Uint8Array.from([0, 0, 0, 24, 102, 116, 121, 112]),
+      } as const satisfies Record<string, Uint8Array>;
+
+      const transfer = {
+        send: () => Effect.void,
+        read: (url: string) =>
+          Effect.succeed(
+            Object.entries(shared).find(([at]) => at === url)?.[1] ?? new Uint8Array(),
+          ),
+      };
+
+      const bot = Layer.succeed(
+        SlackBot,
+        slackBotOver(fakeSlack(calls, "1700000007.000100"), transfer),
+      );
+
+      return Effect.gen(function* () {
+        const owner = yield* openGithubUser();
+        yield* connectAgentApiKeys(owner);
+        const task = yield* startTask(owner, { name: "Pricing page" });
+        yield* linkSlackInstallation({
+          organizationId: task.workspaceId,
+          teamId: "T0001",
+          teamName: "Team",
+          userId: owner,
+        });
+        const manager = yield* openManagerAgent(owner, task.workspaceId);
+
+        yield* runSendSlackMessage(
+          { caller: { kind: AGENT_CALLER.AGENT, agent: manager }, clientKey: "call-1" },
+          { text: "Pricing ships Friday.", channel: "C0001" },
+          () => Promise.reject(new Error("no sandbox")),
+        ).pipe(Effect.provide(bot));
+
+        const file = (name: string, mimetype: string) => ({
+          name,
+          mimetype,
+          size: 64,
+          url_private_download: `https://files.slack.test/${name}`,
+        });
+
+        yield* answer(
+          bot,
+          slackEvent({
+            type: "event_callback",
+            team_id: "T0001",
+            event_id: `Ev${randomUUID()}`,
+            authorizations: [{ user_id: "UBOT" }],
+            event: {
+              type: "message",
+              subtype: "file_share",
+              channel_type: "channel",
+              user: `U-${yield* ownerEmail(owner)}`,
+              text: "here's what I mean",
+              ts: "1700000007.000200",
+              thread_ts: "1700000007.000100",
+              channel: "C0001",
+              files: [
+                file("brief.pdf", "application/pdf"),
+                file("notes.txt", "text/plain"),
+                file("demo.mp4", "video/mp4"),
+              ],
+            },
+          }),
+        );
+
+        const [asked] = yield* (yield* Database)
+          .select({ parts: messages.parts })
+          .from(messages)
+          .where(eq(messages.conversationId, manager.conversationId));
+
+        const handed = (asked?.parts ?? []).flatMap((part) =>
+          part.type === "file" ? [[part.filename, part.mediaType]] : [],
+        );
+
+        assert.deepEqual(handed, [
+          ["brief.pdf", AGENT_ATTACHMENT_TYPE.PDF],
+          ["notes.txt", AGENT_ATTACHMENT_TYPE.TEXT],
+          ["demo.mp4", AGENT_ATTACHMENT_TYPE.OTHER],
+        ]);
+      });
+    },
+  );
+
   it.effect("a Manager's failed turn is said in its thread through the Manager's own bot", () => {
     const sharedCalls: SlackCall[] = [];
     const ownCalls: SlackCall[] = [];

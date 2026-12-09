@@ -36,6 +36,7 @@ import {
   AGENT_BOUNDS,
   AGENT_KIND,
   type AgentAttachment,
+  spellsText,
 } from "@repo/features/agent-wire";
 import { MEDIA_EXTENSION } from "@repo/features/conversation-picture-wire";
 import { sniffImageType } from "@repo/features/image-signature";
@@ -109,7 +110,13 @@ const IMAGE_TYPE_PREFIX = "image/";
 
 const SHARED_PDF = { TYPE: "application/pdf", EXTENSION: ".pdf" } as const;
 
-const SHARED_FILE_NAME = { IMAGE: "image", PDF: "document.pdf" } as const;
+const SHARED_FILE_NAME = { IMAGE: "image", PDF: "document.pdf", FILE: "file" } as const;
+
+const SHARED_KIND = { IMAGE: "image", PDF: "pdf", FILE: "file" } as const;
+
+type SharedKind = (typeof SHARED_KIND)[keyof typeof SHARED_KIND];
+
+const SHARED_FILE_BYTES = Math.max(AGENT_BOUNDS.MAX_TEXT_BYTES, AGENT_BOUNDS.MAX_FILE_BYTES);
 
 const FILES_ALONE = "(The member sent the attached files without words.)";
 
@@ -286,8 +293,22 @@ function sharedPdfUrl(file: SharedFile): string | undefined {
   return file.url_private_download;
 }
 
+function sharedFileUrl(file: SharedFile): string | undefined {
+  if (file.size !== undefined && file.size > SHARED_FILE_BYTES) return undefined;
+
+  return file.url_private_download;
+}
+
+function sharedKindOf(file: SharedFile): SharedKind | undefined {
+  if (sharedImageUrls(file).length > 0) return SHARED_KIND.IMAGE;
+
+  if (sharedPdfUrl(file) !== undefined) return SHARED_KIND.PDF;
+
+  return sharedFileUrl(file) === undefined ? undefined : SHARED_KIND.FILE;
+}
+
 function readableFile(file: SharedFile): boolean {
-  return sharedImageUrls(file).length > 0 || sharedPdfUrl(file) !== undefined;
+  return sharedKindOf(file) !== undefined;
 }
 
 function addressedOf(callback: EventCallback): SlackAddressed | SlackDrop {
@@ -384,6 +405,45 @@ const readSharedPdf = Effect.fnUntraced(function* (
   return Option.some({ bytes: read.value, mediaType: AGENT_ATTACHMENT_TYPE.PDF });
 });
 
+const readSharedFile = Effect.fnUntraced(function* (
+  bot: SlackWorkspaceBot,
+  url: string,
+  room: number,
+) {
+  const read = yield* bot.download(url, Math.min(room, SHARED_FILE_BYTES));
+
+  if (Option.isNone(read) || read.value.byteLength === 0) return Option.none();
+  const bytes = read.value;
+
+  const text = bytes.byteLength <= AGENT_BOUNDS.MAX_TEXT_BYTES && spellsText(bytes);
+
+  return Option.some({
+    bytes,
+    mediaType: text ? AGENT_ATTACHMENT_TYPE.TEXT : AGENT_ATTACHMENT_TYPE.OTHER,
+  });
+});
+
+const SHARED_UNNAMED = {
+  [SHARED_KIND.IMAGE]: SHARED_FILE_NAME.IMAGE,
+  [SHARED_KIND.PDF]: SHARED_FILE_NAME.PDF,
+  [SHARED_KIND.FILE]: SHARED_FILE_NAME.FILE,
+} as const satisfies Record<SharedKind, string>;
+
+function readShared(
+  bot: SlackWorkspaceBot,
+  file: SharedFile,
+  kind: SharedKind,
+  room: number,
+): Effect.Effect<Option.Option<SharedRead>> {
+  const url = kind === SHARED_KIND.PDF ? sharedPdfUrl(file) : sharedFileUrl(file);
+
+  if (kind === SHARED_KIND.IMAGE) return readSharedImage(bot, file, room);
+
+  if (url === undefined) return Effect.succeedNone;
+
+  return kind === SHARED_KIND.PDF ? readSharedPdf(bot, url, room) : readSharedFile(bot, url, room);
+}
+
 const sharedFiles = Effect.fnUntraced(function* (
   bot: SlackWorkspaceBot,
   files: readonly SharedFile[],
@@ -393,20 +453,22 @@ const sharedFiles = Effect.fnUntraced(function* (
 
   for (const file of files) {
     if (attachments.length === AGENT_BOUNDS.MAX_ATTACHMENTS) break;
-    const room = AGENT_BOUNDS.MAX_ATTACHMENTS_BYTES - bytesTogether;
-    const pdfUrl = sharedPdfUrl(file);
+    const kind = sharedKindOf(file);
 
-    const read: Option.Option<SharedRead> =
-      pdfUrl === undefined
-        ? yield* readSharedImage(bot, file, room)
-        : yield* readSharedPdf(bot, pdfUrl, room);
+    if (kind === undefined) continue;
+
+    const read = yield* readShared(
+      bot,
+      file,
+      kind,
+      AGENT_BOUNDS.MAX_ATTACHMENTS_BYTES - bytesTogether,
+    );
 
     if (Option.isNone(read)) continue;
     const { bytes, mediaType } = read.value;
     bytesTogether += bytes.byteLength;
     const data = Buffer.from(bytes).toString("base64");
-    const unnamed = pdfUrl === undefined ? SHARED_FILE_NAME.IMAGE : SHARED_FILE_NAME.PDF;
-    attachments.push({ name: sharedFileName(file, unnamed), mediaType, data });
+    attachments.push({ name: sharedFileName(file, SHARED_UNNAMED[kind]), mediaType, data });
   }
 
   return attachments;
