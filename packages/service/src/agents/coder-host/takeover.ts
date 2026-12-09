@@ -36,7 +36,7 @@ import {
 } from "@repo/features/agent-wire";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { bothInOrder } from "@repo/runtime/effect";
-import { SANDBOX_STATUS, Sandbox } from "@repo/sandbox";
+import { SANDBOX_CAPABILITY, SANDBOX_STATUS, Sandbox } from "@repo/sandbox";
 import { START_LINE_BRIEF } from "@repo/wire";
 import { Effect, Option, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
@@ -50,6 +50,7 @@ import { logStoreFailure } from "../../http/store-failure.js";
 import { ModelCatalog } from "../../providers/model-catalog.js";
 import { agentSandboxOf } from "../agent-sandbox-open.js";
 import { macCheckoutsOf } from "../machine/device-machine.js";
+import { sandboxLacks } from "../machine/in-sandbox.js";
 import { MENTIONED_BOUNDS } from "../mentioned-context.js";
 import type { AgentSessions, TypedTurn } from "../sessions/agent-sessions.js";
 import type { AccountKeyRows } from "./agent-runtime-choice.js";
@@ -412,6 +413,10 @@ export const startFromOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   }
 
   const { agent: source, published } = found;
+
+  if (sandboxLacks(source, SANDBOX_CAPABILITY.DRIVE_FORK)) {
+    return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+  }
 
   const repository = yield* placeRepository(userId, place);
 

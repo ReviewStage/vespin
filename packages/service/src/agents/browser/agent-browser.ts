@@ -9,7 +9,6 @@ import {
   Sandbox,
   type SandboxRunning,
   type SandboxService,
-  sandboxProviderCan,
 } from "@repo/sandbox";
 import { readEither } from "@repo/wire/effect";
 import {
@@ -48,7 +47,7 @@ import {
 import type { RelaySocket } from "../../terminal/relay.js";
 import { agentSandboxOf, openAgentSandboxPromptly, reopenedOf } from "../agent-sandbox-open.js";
 import { AgentImage, type AgentImageService } from "../coder-host/agent-image.js";
-import { type SandboxedAgent, sandboxProviderOfAgent } from "../machine/in-sandbox.js";
+import { type SandboxedAgent, sandboxLacks } from "../machine/in-sandbox.js";
 import { copyUploaded, phoneVideoUploadAsk } from "../machine/phone-video.js";
 import { uploadFileAsk } from "../machine/sandbox-upload.js";
 import { type SandboxPtyService, sandboxPtyOf } from "../sandbox-pty.js";
@@ -390,9 +389,7 @@ function ownScope<A, E>(
 }
 
 export function hostsNoBrowser(agent: SandboxedAgent): boolean {
-  const provider = sandboxProviderOfAgent(agent);
-
-  return provider !== undefined && !sandboxProviderCan(provider, SANDBOX_CAPABILITY.INTERACTIVE);
+  return sandboxLacks(agent, SANDBOX_CAPABILITY.INTERACTIVE);
 }
 
 export function agentBrowserOver(

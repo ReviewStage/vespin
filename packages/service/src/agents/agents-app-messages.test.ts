@@ -134,7 +134,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           Effect.map(ask(request(AGENT, owner, { id: agent.id })), (answered) => {
             const read = readAnswer(agentPageAnswerSchema, HOSTED_HTTP_STATUS.OK, answered).agent;
 
-            return [read.portsUnavailable, read.interactiveUnavailable];
+            return [read.portsUnavailable, read.interactiveUnavailable, read.takeoverUnavailable];
           });
 
         const onCloud = yield* unavailable();
@@ -167,8 +167,8 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         assert.deepEqual(
           [onCloud, yield* unavailable()],
           [
-            [undefined, undefined],
-            [true, true],
+            [undefined, undefined, undefined],
+            [true, true, true],
           ],
         );
       }),
