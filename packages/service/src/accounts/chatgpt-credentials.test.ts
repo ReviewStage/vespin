@@ -173,6 +173,14 @@ it.layer(getTestDB())("a ChatGPT plan's renewal and revocation", (it) => {
       status: HTTP_STATUS.BAD_REQUEST,
       body: { error: "invalid_request", code: "refresh_token_reused" },
     },
+    {
+      placement: "at the top level, beside an error envelope with no code",
+      status: HTTP_STATUS.BAD_REQUEST,
+      body: {
+        error: { message: "Could not validate your refresh token." },
+        code: "refresh_token_expired",
+      },
+    },
     { placement: "absent from a 401", status: HTTP_STATUS.UNAUTHORIZED, body: {} },
   ])("a dead refresh token whose code is $placement signs the plan out", ({ status, body }) => {
     const server = fakeAuthorizationServer("refresh-0");

@@ -105,20 +105,35 @@ const CodexRefreshAnswerSchema = Schema.Struct({
   expires_in: Schema.optionalKey(Schema.Number.check(Schema.isGreaterThan(0))),
 });
 
-const NestedOAuthErrorCodeSchema = Schema.Struct({ code: Schema.String }).pipe(
-  Schema.decodeTo(
-    Schema.String,
-    SchemaTransformation.transform({
-      decode: (read) => read.code,
-      encode: (code) => ({ code }),
-    }),
+const OAUTH_ERROR_CODE_PLACES = [
+  Schema.Struct({ error: Schema.String }).pipe(
+    Schema.decodeTo(
+      Schema.String,
+      SchemaTransformation.transform({
+        decode: (read) => read.error,
+        encode: (code) => ({ error: code }),
+      }),
+    ),
   ),
-);
-
-const OAuthErrorCodesSchema = Schema.Struct({
-  error: Schema.optionalKey(Schema.Union([Schema.String, NestedOAuthErrorCodeSchema])),
-  code: Schema.optionalKey(Schema.String),
-});
+  Schema.Struct({ error: Schema.Struct({ code: Schema.String }) }).pipe(
+    Schema.decodeTo(
+      Schema.String,
+      SchemaTransformation.transform({
+        decode: (read) => read.error.code,
+        encode: (code) => ({ error: { code } }),
+      }),
+    ),
+  ),
+  Schema.Struct({ code: Schema.String }).pipe(
+    Schema.decodeTo(
+      Schema.String,
+      SchemaTransformation.transform({
+        decode: (read) => read.code,
+        encode: (code) => ({ code }),
+      }),
+    ),
+  ),
+] as const;
 
 const DiscoverySchema = Schema.Struct({ revocation_endpoint: Schema.String });
 
@@ -598,9 +613,11 @@ export const refreshChatGptAccess = /* @__PURE__ */ Effect.fnUntraced(function* 
       const { status, body } = answered.value;
 
       if (status !== HTTP_STATUS.OK) {
-        const read = Option.getOrUndefined(Schema.decodeUnknownOption(OAuthErrorCodesSchema)(body));
+        const codes = OAUTH_ERROR_CODE_PLACES.map((place) =>
+          Option.getOrUndefined(Schema.decodeUnknownOption(place)(body)),
+        );
 
-        if (refreshTokenIsDead(status, [read?.error, read?.code])) {
+        if (refreshTokenIsDead(status, codes)) {
           yield* setProviderKeyStatus(
             userId,
             OWNER_KIND.provider,
