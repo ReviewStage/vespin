@@ -40,6 +40,11 @@ const decodeArgs = Schema.decodeUnknownResult(
   Schema.fromJsonString(Schema.Struct({ args: deviceAgentObjectSchema })),
 );
 
+const UNREADABLE_ARGUMENTS = {
+  outcome: SANDBOX_OUTCOME.FAILED,
+  reason: "The request's arguments could not be read.",
+} as const;
+
 const WaitingSchema = Schema.Struct({
   id: Schema.String,
   sandboxName: Schema.String,
@@ -279,14 +284,25 @@ export function claimSandboxRequest(
     const now = yield* DateTime.nowAsDate;
     const claimed = yield* claimRequest({ userId, deviceId, id, now });
 
-    if (Option.isNone(claimed) || claimed.value.sealed === null) return Option.none();
+    if (Option.isNone(claimed)) return Option.none();
+
     const { sealed, deviceId: _, ...row } = claimed.value;
-    const opened = openSandboxRequestArgs(ring, ownerOf(userId, claimed.value), sealed);
-    const read = Result.flatMap(opened, (plain) => decodeArgs(Redacted.value(plain)));
 
-    if (Result.isFailure(read)) return yield* unopened<SandboxRequestClaimed>("arguments");
+    const read =
+      sealed === null
+        ? Option.none()
+        : Result.getSuccess(
+            Result.flatMap(
+              openSandboxRequestArgs(ring, ownerOf(userId, claimed.value), sealed),
+              (plain) => decodeArgs(Redacted.value(plain)),
+            ),
+          );
 
-    return Option.some({ ...row, args: read.success.args });
+    if (Option.isSome(read)) return Option.some({ ...row, args: read.value.args });
+
+    yield* answerSandboxRequest(ring, userId, deviceId, id, UNREADABLE_ARGUMENTS);
+
+    return yield* unopened<SandboxRequestClaimed>("arguments");
   });
 }
 
