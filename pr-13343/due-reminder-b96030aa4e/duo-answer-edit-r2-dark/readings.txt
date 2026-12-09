@@ -1,0 +1,2 @@
+tap1-before: target 1796794542.120; screenshot 1796794541.779-1796794542.760; hierarchy 1796794542.086-1796794542.246; {"replies": [174.3, 218.3], "capsule": 542.3, "field": 599.0, "last": [226.3, 291.0, "Left before it ships: a Rese"], "n": 47}
+tap1-after1.5s: target 1796794543.970; screenshot 1796794543.913-1796794544.310; hierarchy 1796794543.850-1796794544.000; {"replies": [-5, 10.7], "field": 599, "last": [514.3, 536.0, "Merge it, the dialog looks r"], "n": 36}

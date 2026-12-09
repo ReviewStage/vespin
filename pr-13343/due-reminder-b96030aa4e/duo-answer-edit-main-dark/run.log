@@ -1,0 +1,7 @@
+1796794576.097 05:36:16 | start t3-b96030aa4e-duo-answer-edit-main answer-edit 1-999 + none dark app=/Users/deanstratakos/vespin-mini-rig/Vmain-dd0a15bd4a.app wt=/Users/deanstratakos/vespin-mini-rig/wt/r2rem.noindex/t-b96030aa4e head=b96030aa4e51d4d046fd89e80921a70da44f0125 udid=AA70DD21-0B17-44E3-BE99-0DCBAF555D80 origin=https://rig.invalid
+1796794576.107 05:36:16 | lock acquired
+1796794577.591 05:36:17 | pollers 779 781 783; maestro start
+1796794644.067 05:37:24 | maestro rc=0
+1796794645.105 05:37:25 | lock released
+1796794645.369 05:37:25 | guard: Error: Domain 'dev.vespin.ios' not found.
+1796794645.380 05:37:25 | DONE

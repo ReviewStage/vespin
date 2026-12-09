@@ -1,0 +1,87 @@
+WARNING: Final field parent in class maestro.cli.command.TestCommand has been mutated reflectively by class picocli.CommandLine$Model$FieldBinding in unnamed module @37918c79 (file:/opt/homebrew/Cellar/maestro/2.13.0/libexec/lib/picocli-4.6.3.jar)
+WARNING: Use --enable-final-field-mutation=ALL-UNNAMED to avoid a warning
+WARNING: Mutating final fields will be blocked in a future release unless final field mutation is enabled
+Running on Rig iPhone Duo r2rem - iOS 27.2 - AA70DD21-0B17-44E3-BE99-0DCBAF555D80
+ > Flow flow
+WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
+WARNING: sun.misc.Unsafe::objectFieldOffset has been called by com.oracle.truffle.api.dsl.InlineSupport$UnsafeField (file:/opt/homebrew/Cellar/maestro/2.13.0/libexec/lib/truffle-api-24.2.0.jar)
+WARNING: Please consider reporting this to the maintainers of class com.oracle.truffle.api.dsl.InlineSupport$UnsafeField
+WARNING: sun.misc.Unsafe::objectFieldOffset will be removed in a future release
+Launch app "dev.vespin.ios" with clear state (launch arguments: {fixture=inbox, agent=81e2a425-6d3f-4a07-92df-9eafb0c1d2e8})... COMPLETED
+Assert that "Left before it ships.*" is visible... COMPLETED
+Swipe from (50%, 40%) to (50%, 55%) in 1200 ms... COMPLETED
+Wait for animation to end within 5000 ms... COMPLETED
+Run subflows/scroll-in.yaml...
+  Run flow when ${BESIDE != 'true' && DIRECTION == 'UP'} is true...
+    Repeat while "${ELEMENT}" is not visible (up to 40 times)...
+    Repeat while "${ELEMENT}" is not visible (up to 40 times)... SKIPPED
+    Run flow when "Vertical scroll bar.*" is visible and ${CLEAR == 'true'} is true...
+      Run flow when "${ELEMENT}", Below "Vertical scroll bar.*" is not visible...
+        Swipe from (50%, 40%) to (50%, 70%) in 2400 ms... COMPLETED
+      Run flow when "3 replies.*", Below "Vertical scroll bar.*" is not visible... COMPLETED
+      Wait for animation to end within 5000 ms... COMPLETED
+      Assert that "${ELEMENT}", Below "Vertical scroll bar.*" is visible... COMPLETED
+    Run flow when "Vertical scroll bar.*" is visible and true is true... COMPLETED
+    Run flow when ${PARTIAL != 'true'} is true...
+    Run flow when false is true... SKIPPED
+    Assert that "${ELEMENT}" is visible... COMPLETED
+  Run flow when true is true... COMPLETED
+  Run flow when ${BESIDE != 'true' && DIRECTION != 'UP'} is true...
+  Run flow when false is true... SKIPPED
+  Run flow when ${BESIDE == 'true' && DIRECTION == 'UP'} is true...
+  Run flow when false is true... SKIPPED
+  Run flow when ${BESIDE == 'true' && DIRECTION != 'UP'} is true...
+  Run flow when false is true... SKIPPED
+Run subflows/scroll-in.yaml... COMPLETED
+Tap on "3 replies.*"... COMPLETED
+Assert that "Which pull request is it?" is visible... COMPLETED
+Run subflows/scroll-in.yaml...
+  Run flow when ${BESIDE != 'true' && DIRECTION == 'UP'} is true...
+  Run flow when false is true... SKIPPED
+  Run flow when ${BESIDE != 'true' && DIRECTION != 'UP'} is true...
+    Repeat while "${ELEMENT}" is not visible (up to 40 times)...
+    Repeat while "${ELEMENT}" is not visible (up to 40 times)... SKIPPED
+    Run flow when ${PARTIAL != 'true'} is true...
+      Scrolling DOWN until "${ELEMENT}" is visible with speed 40, visibility percentage 100%, timeout 40000 ms, with centering disabled... COMPLETED
+    Run flow when true is true... COMPLETED
+    Assert that "${ELEMENT}" is visible... COMPLETED
+  Run flow when true is true... COMPLETED
+  Run flow when ${BESIDE == 'true' && DIRECTION == 'UP'} is true...
+  Run flow when false is true... SKIPPED
+  Run flow when ${BESIDE == 'true' && DIRECTION != 'UP'} is true...
+  Run flow when false is true... SKIPPED
+Run subflows/scroll-in.yaml... COMPLETED
+Long press on "Merge it, the dialog looks right.*"... COMPLETED
+Tap on "Edit"... COMPLETED
+Assert that "Editing message" is visible... COMPLETED
+Assert that "Pick one" is visible... COMPLETED
+Assert that "Wait.*", Below "Pick one" is visible... COMPLETED
+Run subflows/lower-keyboard.yaml...
+  Swipe from (50%, 50%) to (50%, 40%) in 400 ms... COMPLETED
+  Wait for animation to end... COMPLETED
+Run subflows/lower-keyboard.yaml... COMPLETED
+Wait for animation to end within 5000 ms... COMPLETED
+Take screenshot answer-edit-open... COMPLETED
+Tap on "Wait.*", Below "Pick one"... COMPLETED
+Tap on "Send", enabled... COMPLETED
+Assert that "Editing message" is not visible... COMPLETED
+Assert that "Wait.*", selected is visible... COMPLETED
+Run subflows/scroll-in.yaml...
+  Run flow when ${BESIDE != 'true' && DIRECTION == 'UP'} is true...
+  Run flow when false is true... SKIPPED
+  Run flow when ${BESIDE != 'true' && DIRECTION != 'UP'} is true...
+    Repeat while "${ELEMENT}" is not visible (up to 40 times)...
+    Repeat while "${ELEMENT}" is not visible (up to 40 times)... SKIPPED
+    Run flow when ${PARTIAL != 'true'} is true...
+      Scrolling DOWN until "${ELEMENT}" is visible with speed 40, visibility percentage 100%, timeout 40000 ms, with centering disabled... COMPLETED
+    Run flow when true is true... COMPLETED
+    Assert that "${ELEMENT}" is visible... COMPLETED
+  Run flow when true is true... COMPLETED
+  Run flow when ${BESIDE == 'true' && DIRECTION == 'UP'} is true...
+  Run flow when false is true... SKIPPED
+  Run flow when ${BESIDE == 'true' && DIRECTION != 'UP'} is true...
+  Run flow when false is true... SKIPPED
+Run subflows/scroll-in.yaml... COMPLETED
+Assert that "Wait.*", selected is visible... COMPLETED
+Wait for animation to end within 5000 ms... COMPLETED
+Take screenshot answer-edit-changed... COMPLETED

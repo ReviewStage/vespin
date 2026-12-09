@@ -1,0 +1,2 @@
+tap1-before: target 1796794110.715; screenshot 1796794110.706-1796794111.077; hierarchy 1796794110.623-1796794110.796; {"replies": [264.0, 308.0], "capsule": 542.3, "field": 599.0, "last": [507.0, 527.3, "Hold for the audit log"], "n": 51}
+tap1-after1.5s: target 1796794112.565; screenshot 1796794112.225-1796794112.600; hierarchy 1796794112.442-1796794112.607; {"replies": [-43.3, -27.7], "field": 599, "last": [515.0, 538.0, "Merge it, the dialog looks r"], "n": 38}

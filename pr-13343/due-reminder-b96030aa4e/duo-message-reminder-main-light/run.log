@@ -1,0 +1,7 @@
+1796794324.722 05:32:04 | start t3-b96030aa4e-duo-message-reminder-main message-reminder 1-999 + none light app=/Users/deanstratakos/vespin-mini-rig/Vmain-dd0a15bd4a.app wt=/Users/deanstratakos/vespin-mini-rig/wt/r2rem.noindex/t-b96030aa4e head=b96030aa4e51d4d046fd89e80921a70da44f0125 udid=AA70DD21-0B17-44E3-BE99-0DCBAF555D80 origin=https://rig.invalid
+1796794324.731 05:32:04 | lock acquired
+1796794326.174 05:32:06 | pollers 75221 75223 75225; maestro start
+1796794504.889 05:35:04 | maestro rc=0
+1796794505.911 05:35:05 | lock released
+1796794506.145 05:35:06 | guard: Error: Domain 'dev.vespin.ios' not found.
+1796794506.154 05:35:06 | DONE
