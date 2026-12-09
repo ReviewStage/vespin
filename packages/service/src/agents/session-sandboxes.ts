@@ -23,7 +23,6 @@ import { AGENT_SANDBOX_STATE } from "@repo/database/schemas/agent-sandbox";
 import { causeKind, failureKind } from "@repo/runtime/effect";
 import {
   isSandboxError,
-  PUT_AWAY,
   type SandboxError,
   SandboxRegistry,
   type SandboxRegistryService,
@@ -268,21 +267,6 @@ const releasedHolding = (sandboxName: string) =>
     }
 
     const api = placed.success;
-
-    const pauses = yield* Effect.match(api.putAway, {
-      onFailure: () => false,
-      onSuccess: (way) => way === PUT_AWAY.PAUSE,
-    });
-
-    if (pauses) {
-      yield* api.pause(sandboxName).pipe(
-        Effect.catchTag("SandboxGone", () => Effect.void),
-        Effect.timeout(SANDBOX_RELEASE.DELETE_TIMEOUT),
-      );
-      yield* settleAgentSandboxRelease(sandboxName, AGENT_SANDBOX_STATE.RELEASED);
-
-      return SANDBOX_RELEASE_OUTCOME.RELEASED;
-    }
 
     yield* api.delete(sandboxName).pipe(Effect.timeout(SANDBOX_RELEASE.DELETE_TIMEOUT));
     const saved = yield* instanceSnapshotOf(homeOf(api), row.value.agentId, sandboxName);
