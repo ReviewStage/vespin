@@ -1,3 +1,4 @@
+import { AGENT_MACHINE, type AgentMachineKind } from "@repo/features/agent-wire";
 import {
   SANDBOX_STATE,
   TERMINAL_RELAY_CLOSE,
@@ -58,6 +59,7 @@ export interface RelayAgent {
   readonly repositoryCredential: Effect.Effect<RepositoryCredential, unknown>;
   readonly memberToken: boolean;
   readonly environment: Effect.Effect<Readonly<Record<string, string>>, unknown>;
+  readonly machine: AgentMachineKind;
 }
 
 export interface RelayDependencies {
@@ -291,6 +293,10 @@ export function relayTerminal(
 
     if (Option.isNone(reached.success)) return yield* device.close(TERMINAL_RELAY_CLOSE.GONE);
     const agent = reached.success.value;
+
+    if (agent.machine !== AGENT_MACHINE.DEVICE) {
+      return yield* device.close(TERMINAL_RELAY_CLOSE.UNAVAILABLE);
+    }
 
     if (agent.sessionId === undefined) return yield* device.close(TERMINAL_RELAY_CLOSE.STARTING);
 
