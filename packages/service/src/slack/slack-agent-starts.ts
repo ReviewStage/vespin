@@ -90,6 +90,7 @@ import { messageAsMember } from "../inbox/inbox-procedures.js";
 import { readInboxItem } from "../inbox/inbox-store.js";
 import { readConversationPictureBytes } from "../storage/attachment-bytes.js";
 import {
+  type SlackAgentBot,
   SlackBot,
   type SlackMessageContent,
   type SlackUpload,
@@ -608,8 +609,16 @@ function managerFollowUpPrompt(
   ].join("\n\n");
 }
 
+interface SlackHeardWrite {
+  readonly organizationId: string;
+  readonly userId: string;
+  readonly agentId: string;
+  readonly chatId: string | null;
+  readonly managerApp: boolean;
+}
+
 const continueFromSlack = Effect.fnUntraced(function* (
-  bot: SlackWorkspaceBot,
+  bot: SlackAgentBot,
   addressed: SlackAddressed,
   organizationId: string,
   userId: string,
@@ -658,6 +667,13 @@ const continueFromSlack = Effect.fnUntraced(function* (
   }
 
   const agentId = started.success.agent.id;
+  yield* heardBy(addressed, {
+    organizationId,
+    userId,
+    agentId,
+    chatId: null,
+    managerApp: bot.managerApp,
+  });
   yield* moveSlackAgentThread({
     organizationId,
     channelId: addressed.channel,
@@ -668,25 +684,16 @@ const continueFromSlack = Effect.fnUntraced(function* (
   });
 });
 
-function heardBy(
-  addressed: SlackAddressed,
-  organizationId: string,
-  userId: string,
-  agentId: string,
-  chatId: string | null,
-) {
+function heardBy(addressed: SlackAddressed, heard: SlackHeardWrite) {
   return recordSlackHeardMessage({
-    organizationId,
+    ...heard,
     channelId: addressed.channel,
     ts: addressed.ts,
-    agentId,
-    userId,
-    chatId,
   }).pipe(Effect.tapError(logStoreFailure), Effect.ignore);
 }
 
 const sendToAgent = Effect.fnUntraced(function* (
-  bot: SlackWorkspaceBot,
+  bot: SlackAgentBot,
   addressed: SlackAddressed,
   organizationId: string,
   userId: string,
@@ -762,7 +769,13 @@ const sendToAgent = Effect.fnUntraced(function* (
     return;
   }
 
-  yield* heardBy(addressed, organizationId, userId, agent.value.id, chat?.id ?? null);
+  yield* heardBy(addressed, {
+    organizationId,
+    userId,
+    agentId: agent.value.id,
+    chatId: chat?.id ?? null,
+    managerApp: bot.managerApp,
+  });
 
   if (!manager) yield* touchSlackAgentThread(kept);
 });
@@ -865,7 +878,13 @@ const startFromSlack = Effect.fnUntraced(function* (
   }
 
   const agentId = started.success.agent.id;
-  yield* heardBy(addressed, organizationId, userId, agentId, null);
+  yield* heardBy(addressed, {
+    organizationId,
+    userId,
+    agentId,
+    chatId: null,
+    managerApp: false,
+  });
   yield* recordSlackAgentThread({
     organizationId,
     channelId: addressed.channel,
@@ -1030,7 +1049,13 @@ const actOnAddressed = Effect.fnUntraced(function* (addressed: SlackAddressed) {
         return;
       }
 
-      yield* sendToAgent(bot, addressed, organizationId, member.value, kept.value.agentId);
+      yield* sendToAgent(
+        { ...bot, managerApp: false },
+        addressed,
+        organizationId,
+        member.value,
+        kept.value.agentId,
+      );
 
       return;
     }

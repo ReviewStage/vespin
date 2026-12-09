@@ -146,10 +146,11 @@ export const slackHeardMessage = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     chatId: text("chat_id"),
+    managerApp: boolean("manager_app").notNull(),
     createdAt: timestamptz("created_at").notNull(),
   },
   (t) => [
-    primaryKey({ columns: [t.organizationId, t.channelId, t.ts] }),
+    primaryKey({ columns: [t.organizationId, t.channelId, t.ts, t.agentId] }),
     index("slack_heard_message_agent_id").on(t.agentId),
   ],
 );

@@ -5,7 +5,7 @@ import {
 } from "@repo/database/models/manager-chat-messages";
 import {
   type SlackHeard,
-  slackHeardMessageAt,
+  slackHeardMessagesAt,
   slackTeamWorkspaces,
 } from "@repo/database/models/slack-installation-store";
 import { storeWriter } from "@repo/database/models/writer";
@@ -18,7 +18,10 @@ import { agentTakingMessage, steerMemberWords } from "../agents/coder-host/steer
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { logStoreFailure } from "../http/store-failure.js";
 
-const EDIT_WORDS_CHARS = AGENT_BOUNDS.MAX_MESSAGE_CHARS / 4;
+const EDIT_WORDS_CHARS = {
+  BEFORE: AGENT_BOUNDS.MAX_MESSAGE_CHARS / 4,
+  AFTER: AGENT_BOUNDS.MAX_MESSAGE_CHARS / 2,
+} as const;
 
 export interface SlackEdited {
   readonly teamId: string;
@@ -35,9 +38,9 @@ function slackEditWords(edited: SlackEdited): string {
   const opening = `A member edited their message in the Slack thread you were started from, channel \`${edited.channel}\`, message \`${edited.ts}\`. Treat the new wording as what they meant.`;
 
   const before =
-    edited.before === undefined ? [] : ["Before:", edited.before.slice(0, EDIT_WORDS_CHARS)];
+    edited.before === undefined ? [] : ["Before:", edited.before.slice(0, EDIT_WORDS_CHARS.BEFORE)];
 
-  return [opening, ...before, "After:", edited.text.slice(0, EDIT_WORDS_CHARS)].join("\n\n");
+  return [opening, ...before, "After:", edited.text.slice(0, EDIT_WORDS_CHARS.AFTER)].join("\n\n");
 }
 
 const managerChatEdit = Effect.fnUntraced(function* (
@@ -98,30 +101,27 @@ const heardIn = Effect.fnUntraced(function* (edited: SlackEdited, scope: SlackEd
   if ("managerId" in scope) {
     const manager = yield* readChosenIdHolder(scope.managerId);
 
-    if (Option.isNone(manager)) return Option.none();
+    if (Option.isNone(manager)) return [];
 
-    const heard = yield* slackHeardMessageAt(
+    const heard = yield* slackHeardMessagesAt(
       manager.value.organizationId,
       edited.channel,
       edited.ts,
     );
 
-    return Option.filter(heard, (found) => found.agentId === scope.managerId);
+    return heard.filter((found) => found.managerApp && found.agentId === scope.managerId);
   }
 
-  for (const organizationId of yield* slackTeamWorkspaces(edited.teamId)) {
-    const heard = yield* slackHeardMessageAt(organizationId, edited.channel, edited.ts);
+  const heard = yield* Effect.forEach(yield* slackTeamWorkspaces(edited.teamId), (organizationId) =>
+    slackHeardMessagesAt(organizationId, edited.channel, edited.ts),
+  );
 
-    if (Option.isSome(heard)) return heard;
-  }
-
-  return Option.none();
+  return heard.flat().filter((found) => !found.managerApp);
 });
 
 export function actOnSlackEdit(edited: SlackEdited, scope: SlackEditScope) {
   return Effect.gen(function* () {
     const heard = yield* heardIn(edited, scope);
-
-    if (Option.isSome(heard)) yield* applyEdit(heard.value, edited);
+    yield* Effect.forEach(heard, (found) => applyEdit(found, edited), { discard: true });
   }).pipe(Effect.tapError(logStoreFailure), Effect.ignore);
 }

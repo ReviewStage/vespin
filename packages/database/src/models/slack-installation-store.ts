@@ -678,6 +678,7 @@ const SlackHeardSchema = Schema.Struct({
   agentId: Schema.String,
   userId: Schema.String,
   chatId: Schema.NullOr(Schema.String),
+  managerApp: Schema.Boolean,
 });
 
 export type SlackHeard = typeof SlackHeardSchema.Type;
@@ -697,7 +698,7 @@ const insertHeardMessage = SqlSchema.void({
     ),
 });
 
-const findHeardMessage = SqlSchema.findOneOption({
+const findHeardMessages = SqlSchema.findAll({
   Request: SlackMessageAtSchema,
   Result: SlackHeardSchema,
   execute: ({ organizationId, channelId, ts }) =>
@@ -707,6 +708,7 @@ const findHeardMessage = SqlSchema.findOneOption({
           agentId: slackHeardMessage.agentId,
           userId: slackHeardMessage.userId,
           chatId: slackHeardMessage.chatId,
+          managerApp: slackHeardMessage.managerApp,
         })
         .from(slackHeardMessage)
         .where(
@@ -1100,12 +1102,12 @@ export function recordSlackHeardMessage(
   return Effect.flatMap(DateTime.nowAsDate, (now) => insertHeardMessage({ ...heard, now }));
 }
 
-export function slackHeardMessageAt(
+export function slackHeardMessagesAt(
   organizationId: string,
   channelId: string,
   ts: string,
-): TaskStoreEffect<Option.Option<SlackHeard>> {
-  return findHeardMessage({ organizationId, channelId, ts });
+): TaskStoreEffect<readonly SlackHeard[]> {
+  return findHeardMessages({ organizationId, channelId, ts });
 }
 
 export function claimSlackThreadChatRoot(

@@ -2,11 +2,12 @@ CREATE TABLE "slack_heard_message" (
 	"organization_id" text,
 	"channel_id" text,
 	"ts" text,
-	"agent_id" uuid NOT NULL,
+	"agent_id" uuid,
 	"user_id" text NOT NULL,
 	"chat_id" text,
+	"manager_app" boolean NOT NULL,
 	"created_at" timestamp with time zone NOT NULL,
-	CONSTRAINT "slack_heard_message_pkey" PRIMARY KEY("organization_id","channel_id","ts")
+	CONSTRAINT "slack_heard_message_pkey" PRIMARY KEY("organization_id","channel_id","ts","agent_id")
 );
 --> statement-breakpoint
 CREATE INDEX "slack_heard_message_agent_id" ON "slack_heard_message" ("agent_id");--> statement-breakpoint

@@ -1,7 +1,7 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "148f052d-bfd1-40b4-adb6-fe63d68b2646",
+  "id": "b3a1ff2c-e380-420e-95ff-b408b7a48b6e",
   "prevIds": ["cb442d96-7989-4686-a0bc-258f7b503ec9"],
   "ddl": [
     {
@@ -14482,6 +14482,19 @@
       "table": "slack_heard_message"
     },
     {
+      "type": "boolean",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "manager_app",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "slack_heard_message"
+    },
+    {
       "type": "timestamp with time zone",
       "typeSchema": null,
       "notNull": true,
@@ -27722,7 +27735,7 @@
       "table": "slack_chat_message"
     },
     {
-      "columns": ["organization_id", "channel_id", "ts"],
+      "columns": ["organization_id", "channel_id", "ts", "agent_id"],
       "nameExplicit": false,
       "name": "slack_heard_message_pkey",
       "entityType": "pks",
