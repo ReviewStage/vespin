@@ -109,7 +109,7 @@ const REASON = {
   OWNER_UNREAD: "the owner's uid and gid did not read",
   UNFOLLOWED: "the command's output stopped reading",
   VM_LEFT: "the VM stopped or was deleted",
-  UNDECODED: "a file's contents did not decompress",
+  UNDECODED: "the files did not decompress within the request's 64 MiB",
   STDIN_UNAPPLIED: "smolvm did not apply the write",
 } as const;
 
@@ -366,16 +366,20 @@ const commandAnswers = (socket: string, following: CommandFollowing) => {
       },
     );
 
-  const contentsOf = (file: SandboxFile) =>
-    file.encoding === SANDBOX_FILE_ENCODING.ZSTD
-      ? Effect.try({
-          try: () =>
-            zstdDecompressSync(file.contents, {
-              maxOutputLength: SANDBOX_REQUEST_BOUNDS.MAX_FILE_DECODED_BYTES,
-            }),
-          catch: () => new VmStepFailed({ reason: REASON.UNDECODED }),
-        })
-      : Effect.succeed(file.contents);
+  const contentsOf = (file: SandboxFile, budget: number) =>
+    Effect.flatMap(
+      Effect.try({
+        try: () =>
+          file.encoding === SANDBOX_FILE_ENCODING.ZSTD
+            ? zstdDecompressSync(file.contents, { maxOutputLength: Math.max(1, budget) })
+            : file.contents,
+        catch: () => new VmStepFailed({ reason: REASON.UNDECODED }),
+      }),
+      (contents) =>
+        contents.length > budget
+          ? Effect.fail(new VmStepFailed({ reason: REASON.UNDECODED }))
+          : Effect.succeed(contents),
+    );
 
   const stdinWritten = (
     name: string,
@@ -416,11 +420,18 @@ const commandAnswers = (socket: string, following: CommandFollowing) => {
     request: RequestOf<typeof SANDBOX_REQUEST_KIND.WRITE_FILES>,
   ) {
     const owners = new Map<string, { readonly uid: number; readonly gid: number }>();
+    const decoded: { readonly file: SandboxFile; readonly contents: Uint8Array }[] = [];
+    let budget = SANDBOX_REQUEST_BOUNDS.MAX_FILES_DECODED_BYTES;
 
     for (const file of request.args.files) {
+      const contents = yield* contentsOf(file, budget);
+      budget -= contents.length;
+      decoded.push({ file, contents });
+    }
+
+    for (const { file, contents } of decoded) {
       const ids = owners.get(file.owner) ?? (yield* ownerIds(name, file.owner));
       owners.set(file.owner, ids);
-      const contents = yield* contentsOf(file);
       yield* smolvmFileWrite(socket, name, { ...file, ...ids, contents });
     }
   });
