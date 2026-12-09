@@ -1,5 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { sessionSandboxLocked } from "@repo/database/models/agent-session-sandboxes";
+import { withSessionClaim } from "@repo/database/models/session-claims";
 import type { SandboxError, SandboxRunning, SandboxService } from "@repo/sandbox";
 import { type Context, Effect, Predicate, Result } from "effect";
 import {
@@ -47,9 +47,12 @@ export function sessionRouteLock(
   context: Context.Context<DatabaseServices>,
 ): PortRouteLock {
   return (rotation) =>
-    sessionSandboxLocked(sessionId, Effect.result(rotation)).pipe(
+    withSessionClaim(sessionId, Effect.result(rotation)).pipe(
       Effect.provideContext(context),
-      Effect.mapError(() => new PortProxyRefused({ detail: "the route's lock was not taken" })),
+      Effect.mapError(
+        (failure) =>
+          new PortProxyRefused({ detail: `the session was not claimed: ${failure._tag}` }),
+      ),
       Effect.flatMap(Effect.fromResult),
     );
 }
