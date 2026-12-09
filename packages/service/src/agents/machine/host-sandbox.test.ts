@@ -6,6 +6,7 @@ import {
   claimAgentRunnerLease,
   releaseAgentRunnerLease,
 } from "@repo/database/models/agent-runner-lease";
+import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
 import { DUE_CHECK_KIND, type DueCheck, DueCheckListener } from "@repo/database/models/due-checks";
 import {
   claimIdleHostSandbox,
@@ -14,7 +15,6 @@ import {
 } from "@repo/database/models/host-sandboxes";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { sandboxRequestsWaiting } from "@repo/database/models/sandbox-request-store";
-import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
 import { agentTable } from "@repo/database/schemas/agent";
 import { device } from "@repo/database/schemas/device";
 import { HOST_SANDBOX_STATE } from "@repo/database/schemas/host-sandbox";

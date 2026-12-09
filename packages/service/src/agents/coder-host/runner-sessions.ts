@@ -791,13 +791,17 @@ function failedStatus(failure: { readonly _tag: string }): number {
       : FAILED_STATUS.REFUSED;
   }
 
-  if (failure instanceof AgentImageMissing) return FAILED_STATUS.REFUSED;
+  if (failure instanceof AgentImageMissing || isRefusedForGood(failure)) {
+    return FAILED_STATUS.REFUSED;
+  }
 
   return FAILED_STATUS.UNAVAILABLE;
 }
 
 function bootFailureOf(failure: { readonly _tag: string }): BootFailure {
   if (failure instanceof CheckoutRefused) return BOOT_FAILURE.CHECKOUT_FAILED;
+
+  if (isRefusedForGood(failure)) return BOOT_FAILURE.SANDBOX_REFUSED;
 
   if (failure instanceof LaunchRefused && (failure.deviceAway || failure.deviceRemoved)) {
     return BOOT_FAILURE.MAC_AWAY;
@@ -818,6 +822,8 @@ function failureWords(failure: { readonly _tag: string }): string {
 
 function namedOutcome(failure: { readonly _tag: string }): boolean {
   if (failure instanceof CheckoutRefused) return failure.reason === CODER_REFUSAL.NOT_REACHABLE;
+
+  if (isRefusedForGood(failure)) return true;
 
   return (
     failure instanceof LaunchRefused &&

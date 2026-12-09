@@ -1,5 +1,6 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
+  isRefusedForGood,
   SANDBOX_STATUS,
   Sandbox,
   type SandboxRegistry,
@@ -21,6 +22,7 @@ export const SANDBOX_UNREACHABLE = {
   NOT_RESUMED: "not-resumed",
   STARTING: "starting",
   SNAPSHOT_GONE: "snapshot-gone",
+  SANDBOX_REFUSED: "sandbox-refused",
 } as const;
 
 export type SandboxUnreachableReason =
@@ -33,6 +35,8 @@ export const SANDBOX_UNREACHABLE_MESSAGE = {
   [SANDBOX_UNREACHABLE.STARTING]: "the agent's sandbox is starting; try again in a minute",
   [SANDBOX_UNREACHABLE.SNAPSHOT_GONE]:
     "the agent's sandbox shut down after being idle, and its next turn starts a fresh one",
+  [SANDBOX_UNREACHABLE.SANDBOX_REFUSED]:
+    "the sandbox provider refused to open the agent's sandbox, and trying again won't help",
 } as const satisfies Record<SandboxUnreachableReason, string>;
 
 export class AgentSandboxUnreachable extends Data.TaggedError("AgentSandboxUnreachable")<{
@@ -96,7 +100,8 @@ export function runningAgentSandbox(
           Predicate.isTagged(failure, "AgentSandboxUnreachable") ||
           !(
             Predicate.isTagged(failure, "SnapshotGone") ||
-            Predicate.isTagged(failure, "ImageNotReady")
+            Predicate.isTagged(failure, "ImageNotReady") ||
+            isRefusedForGood(failure)
           ),
       }),
       Effect.mapError((failure) =>
@@ -104,6 +109,7 @@ export function runningAgentSandbox(
           Match.tag("AgentSandboxUnreachable", (refused) => refused),
           Match.tag("SnapshotGone", () => unreachable(SANDBOX_UNREACHABLE.SNAPSHOT_GONE)),
           Match.tag("ImageNotReady", () => unreachable(SANDBOX_UNREACHABLE.STARTING)),
+          Match.when(isRefusedForGood, () => unreachable(SANDBOX_UNREACHABLE.SANDBOX_REFUSED)),
           Match.orElse(() => sandboxUnavailable()),
         ),
       ),

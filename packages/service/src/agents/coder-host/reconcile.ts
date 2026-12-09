@@ -59,9 +59,9 @@ import type { FoundPlace, MachineLifecycle, RecordedRunner } from "../machine/ag
 import { RUNNER_RECORD } from "../machine/agent-machine.js";
 import { deploymentLifecycle } from "../machine/agent-machines.js";
 import { runsOnHostVm } from "../machine/in-sandbox.js";
-import { onAgentSandbox, sessionPlacedSandbox } from "../sandbox-placement.js";
 import { heldProjection } from "../native-events/native-projection.js";
 import { FAILURE_CHARS } from "../native-events/runner-moments.js";
+import { onAgentSandbox, sessionPlacedSandbox } from "../sandbox-placement.js";
 import { keptUpIfEnding } from "../sandbox-use.js";
 import { agentLogIds } from "./agent-log.js";
 import { CODER } from "./bounds.js";
