@@ -403,7 +403,7 @@ it.layer(getTestDB())("a host sandbox", (it) => {
     }),
   );
 
-  it.effect("after a create its Mac never answered, opens a fresh VM and runs its set-up", () =>
+  it.effect("waits out a create in flight, then opens a fresh VM and runs its set-up", () =>
     Effect.gen(function* () {
       const { api, ask, mac, answering: answered, deviceId } = yield* openHostAgent(true);
       const answering = Effect.andThen(macSeenNow(deviceId), answered);
@@ -424,7 +424,18 @@ it.layer(getTestDB())("a host sandbox", (it) => {
           return opened;
         });
 
-      const lateAnswer = yield* unanswered(ask.name);
+      mac.silentOn.add(SANDBOX_REQUEST_KIND.CREATE);
+      const pending = yield* Effect.forkChild(Effect.result(api.getOrCreate(ask, setUp)));
+      yield* answering;
+      yield* TestClock.adjust(Duration.minutes(1));
+      const askedBefore = mac.seen.length;
+      const early = yield* Effect.flip(api.getOrCreate(ask, setUp));
+      assert.ok(early instanceof SandboxUnavailable && early.retryable);
+      assert.equal(mac.seen.length, askedBefore);
+      yield* Fiber.interrupt(pending);
+      mac.silentOn.delete(SANDBOX_REQUEST_KIND.CREATE);
+
+      const lateAnswer = yield* unanswered(`agent-sandbox-${randomUUID()}`);
       mac.vms.set(lateAnswer.name, SANDBOX_VM_STATE.RUNNING);
       yield* answeredUntilDone(api.getOrCreate(lateAnswer, setUp), answering);
 

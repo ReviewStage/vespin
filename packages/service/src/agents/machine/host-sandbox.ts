@@ -99,6 +99,7 @@ const SAID = {
   NO_IMAGE: "the deployment has no pinned host image",
   NO_AGENT: "a host sandbox is made only for a live host agent",
   TOO_BIG: "a file is over a request's size limit",
+  CREATING: "the machine may still be making this sandbox",
 } as const;
 
 export const HOST_SANDBOX_IDLE = SANDBOX_IDLE;
@@ -472,6 +473,14 @@ export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
       return { ...row, arch: made.arch, desiredState: HOST_SANDBOX_STATE.RUNNING };
     });
 
+  const stillCreating = (row: HostSandboxRow) =>
+    Effect.map(
+      Clock.currentTimeMillis,
+      (now) =>
+        row.desiredState === HOST_SANDBOX_STATE.CREATING &&
+        now - row.startedAt.getTime() < Duration.toMillis(HOST_SANDBOX.CREATE_WAIT),
+    );
+
   const openedOrCreated = (
     ask: SandboxCreate,
     onCreate: ((created: CreatedSandbox) => Promise<void>) | undefined,
@@ -485,6 +494,10 @@ export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
 
         if (row.desiredState === HOST_SANDBOX_STATE.STOPPED) {
           return openedOf(yield* started(call, row));
+        }
+
+        if (yield* stillCreating(row)) {
+          return yield* Effect.fail(unavailable(call, SAID.CREATING, true));
         }
 
         const read = yield* asked(call, row, { kind: SANDBOX_REQUEST_KIND.GET, args: {} });
