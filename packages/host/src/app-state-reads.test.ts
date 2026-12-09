@@ -216,8 +216,10 @@ function withItemRows(applied: boolean): AppState {
 }
 
 it("an Inbox item's marks are read only from its sequenced rows, and only once the device keeps messages", () => {
+  const select = selectItemMarks([ITEM.id]);
+
   const marked = (applied: boolean) =>
-    [...selectItemMarks([ITEM.id])(withItemRows(applied))].map(([id, message]) => [
+    [...select(withItemRows(applied))].map(([id, message]) => [
       id,
       message.reactions?.map((reaction) => [reaction.kind, reaction.count]),
     ]);

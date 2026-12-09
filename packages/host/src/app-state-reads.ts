@@ -358,12 +358,12 @@ function itemMarked(held: readonly (readonly PoolRow[] | undefined)[]): ItemMark
 
 export function selectItemMarks(itemIds: readonly string[]): (state: AppState) => ItemMarked {
   return memoizedSelect(
-    (state: AppState) =>
-      state.syncApplied.includes(SYNC_FAMILY.MESSAGES.switch)
-        ? itemIds.map((itemId) => itemRowsOf(state, itemId))
-        : [],
-    (...held: (readonly PoolRow[] | undefined)[]) =>
-      held.length === 0 ? NO_ITEM_MARKED : itemMarked(held),
+    (state: AppState): [boolean, ...(readonly PoolRow[] | undefined)[]] => {
+      const kept = state.syncApplied.includes(SYNC_FAMILY.MESSAGES.switch);
+
+      return [kept, ...(kept ? itemIds.map((itemId) => itemRowsOf(state, itemId)) : [])];
+    },
+    (kept, ...held) => (kept ? itemMarked(held) : NO_ITEM_MARKED),
   );
 }
 
