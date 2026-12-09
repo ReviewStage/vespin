@@ -40,12 +40,21 @@ test("the document's timing, its parser-blocking scripts, entry chunk and styles
     '<script type="module" src="/assets/app-a1b2c3.js"></script>',
     '<link rel="stylesheet" href="/assets/app-d4e5f6.css">',
   ].join("");
-  document.body.innerHTML = '<div id="root"></div><script src="/app/boot/boot-mark.js"></script>';
+  document.head.prepend(
+    Object.assign(document.createElement("script"), { src: "/k7x2/array/early.js" }),
+  );
+  document.body.innerHTML = [
+    '<div id="root"></div>',
+    '<script src="/k7x2/static/recorder.js"></script>',
+    '<script src="/app/boot/boot-mark.js"></script>',
+  ].join("");
 
   const resources = [
     timing("/app-theme.js", "script", 215.2, 480.6),
     timing("/assets/app-a1b2c3.js", "script", 216, 1390.4),
     timing("/assets/app-d4e5f6.css", "link", 217, 1520),
+    timing("/k7x2/array/early.js", "script", 100, 150),
+    timing("/k7x2/static/recorder.js", "script", 900, 960),
     timing("/app/boot/boot-mark.js", "script", 218.4, 590.5),
     timing("/api/auth/get-session?token=never-sent", "fetch", 852.4, 885.6),
     timing("/api/account/access", "fetch", 1119, 1150),

@@ -43,7 +43,7 @@ interface BootAsset {
 
 const BOOT_ASSETS: readonly BootAsset[] = [
   {
-    selector: 'head > script[src]:not([type="module"])',
+    selector: 'head > script[src="/app-theme.js"]',
     start: "boot.theme.start_ms",
     end: "boot.theme.end_ms",
   },
@@ -58,7 +58,7 @@ const BOOT_ASSETS: readonly BootAsset[] = [
     end: "boot.style.end_ms",
   },
   {
-    selector: 'body > script[src]:not([type="module"])',
+    selector: 'body > script[src="/app/boot/boot-mark.js"]',
     start: "boot.mark.start_ms",
     end: "boot.mark.end_ms",
   },
