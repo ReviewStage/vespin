@@ -153,6 +153,15 @@ interface SmolvmAnswer {
   readonly body: string;
 }
 
+export const SMOLVM_EGRESS_ACTION = {
+  DENY: "deny",
+} as const;
+
+export interface SmolvmEgressRule {
+  readonly cidr: string;
+  readonly action: (typeof SMOLVM_EGRESS_ACTION)[keyof typeof SMOLVM_EGRESS_ACTION];
+}
+
 export interface SmolvmCreate {
   readonly name: string;
   readonly image: string;
@@ -160,6 +169,7 @@ export interface SmolvmCreate {
   readonly memoryMb: number;
   readonly network: boolean;
   readonly env: Readonly<Record<string, string>>;
+  readonly egressRules: readonly SmolvmEgressRule[];
 }
 
 export interface SmolvmExecAsk {

@@ -35,7 +35,7 @@ import {
 } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import type { Composer } from "./composer.js";
-import { type HostVmsServe, SMOLVM_SERVE_STATE } from "./daemon/host-vms.js";
+import { HOST_VM_EGRESS_RULES, type HostVmsServe, SMOLVM_SERVE_STATE } from "./daemon/host-vms.js";
 import { Reporter } from "./effect/seams.js";
 import {
   SMOLVM_ACTED,
@@ -699,6 +699,7 @@ const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing
       memoryMb: args.memoryMib,
       network: true,
       env: args.env ?? {},
+      egressRules: HOST_VM_EGRESS_RULES,
     }).pipe(
       Effect.tapError((failure) =>
         Predicate.isTagged(failure, "SmolvmRefused") && !smolvmNameTaken(failure)

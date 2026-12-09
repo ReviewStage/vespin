@@ -114,6 +114,7 @@ export function smolvmServeEnvironment(input: {
     SMOLVM_LIB_DIR: path.join(input.engine, HOST_SMOLVM.LIB),
     SMOLVM_AGENT_ROOTFS: input.places.rootfs,
     DOCKER_CONFIG: input.places.docker,
+    SMOLVM_ALLOW_HOST_LOOPBACK: "0",
   };
 }
 
