@@ -191,6 +191,29 @@ describe("smolvmEngineServed", () => {
         expect(yield* fileSystem.readFileString(places.serveEngine)).toBe(SMOLVM_VERSION);
       }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
   );
+
+  it.effect("adds smolVM's disk templates to a copy made before they were copied", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const stateRoot = yield* temporaryDirectoryScoped();
+      yield* engineShipped(stateRoot);
+      const engine = path.join(smolvmPlaces(stateRoot).engines, SMOLVM_VERSION);
+      yield* fileSystem.makeDirectory(path.join(engine, "lib"), { recursive: true });
+      yield* fileSystem.writeFileString(path.join(engine, "smolvm-bin"), "bin");
+      const spawner = scriptedSpawner(() => ({ exitCode: 0, stdout: "" }));
+
+      yield* smolvmEngineServed({ smolvm: path.join(stateRoot, "install"), stateRoot }).pipe(
+        Effect.provide(spawner.layer),
+      );
+
+      expect((yield* fileSystem.readDirectory(engine)).sort()).toEqual([
+        "lib",
+        "overlay-template.ext4.zst",
+        "smolvm-bin",
+        "storage-template.ext4.zst",
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+  );
 });
 
 describe("smolvmServeRestarted", () => {

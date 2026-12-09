@@ -263,23 +263,43 @@ export const smolvmServeFolders = Effect.fnUntraced(function* (places: SmolvmPla
   yield* ownerOnlyFolder(places.docker);
 });
 
-const engineCopied = Effect.fnUntraced(function* (smolvm: string, places: SmolvmPlaces) {
+const templatesCopied = Effect.fnUntraced(function* (smolvm: string, engine: string) {
   const fileSystem = yield* FileSystem.FileSystem;
-  const engine = path.join(places.engines, SMOLVM_VERSION);
-
-  if (yield* fileSystem.exists(engine)) return engine;
-  const partial = `${engine}${PARTIAL}`;
-  yield* fileSystem.remove(partial, { recursive: true, force: true });
-  yield* fileSystem.makeDirectory(partial, { recursive: true, mode: OWNER_ONLY });
-  yield* fileSystem.copy(path.join(smolvm, HOST_SMOLVM.LIB), path.join(partial, HOST_SMOLVM.LIB));
 
   const templates = (yield* fileSystem.readDirectory(smolvm)).filter(
     (name) => path.extname(name) === TEMPLATE_ARCHIVE,
   );
 
-  for (const name of [HOST_SMOLVM.BINARY, ...templates])
-    yield* fileSystem.copyFile(path.join(smolvm, name), path.join(partial, name));
+  for (const name of templates) {
+    const target = path.join(engine, name);
+
+    if (yield* fileSystem.exists(target)) continue;
+    const partial = `${target}${PARTIAL}`;
+    yield* fileSystem.copyFile(path.join(smolvm, name), partial);
+    yield* fileSystem.rename(partial, target);
+  }
+});
+
+const engineCopied = Effect.fnUntraced(function* (smolvm: string, places: SmolvmPlaces) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const engine = path.join(places.engines, SMOLVM_VERSION);
+
+  if (yield* fileSystem.exists(engine)) {
+    yield* Effect.ignore(templatesCopied(smolvm, engine));
+
+    return engine;
+  }
+
+  const partial = `${engine}${PARTIAL}`;
+  yield* fileSystem.remove(partial, { recursive: true, force: true });
+  yield* fileSystem.makeDirectory(partial, { recursive: true, mode: OWNER_ONLY });
+  yield* fileSystem.copy(path.join(smolvm, HOST_SMOLVM.LIB), path.join(partial, HOST_SMOLVM.LIB));
+  yield* fileSystem.copyFile(
+    path.join(smolvm, HOST_SMOLVM.BINARY),
+    path.join(partial, HOST_SMOLVM.BINARY),
+  );
   yield* fileSystem.chmod(path.join(partial, HOST_SMOLVM.BINARY), 0o755);
+  yield* templatesCopied(smolvm, partial);
   yield* fileSystem.rename(partial, engine);
 
   return engine;
