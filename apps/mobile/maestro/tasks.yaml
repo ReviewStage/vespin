@@ -390,10 +390,7 @@ env:
 - tapOn: "Assignee, .*"
 - assertVisible: "No assignee"
 - takeScreenshot: task-assignee-menu
-- tapOn:
-    text: "Ada Lovelace"
-    below: "No assignee"
-    above: "Alan Turing"
+- tapOn: "Ada Lovelace, You"
 - waitForAnimationToEnd
 - assertNotVisible: "No assignee"
 - assertVisible: "Assignee, .*"
