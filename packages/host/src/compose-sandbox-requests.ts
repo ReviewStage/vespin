@@ -12,7 +12,18 @@ import {
   sandboxRequestSchema,
   type WaitingSandboxRequest,
 } from "@repo/features/sandbox-request-wire";
-import { Data, Duration, Effect, FiberSet, Match, Option, Result, Schema } from "effect";
+import {
+  Data,
+  Duration,
+  Effect,
+  FiberSet,
+  Match,
+  Option,
+  Result,
+  Schema,
+  Stream,
+  SubscriptionRef,
+} from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import type { Composer } from "./composer.js";
 import { Reporter } from "./effect/seams.js";
@@ -31,8 +42,6 @@ import {
 } from "./node/smolvm-client.js";
 
 const REREAD = Duration.seconds(2);
-
-const DOCKER_VOLUMES = ["/var/lib/docker", "/var/lib/containerd"] as const;
 
 const ROOT = "root";
 
@@ -66,6 +75,7 @@ interface SandboxRequestsDependencies {
   readonly client: SandboxRequestsClient;
   readonly socket: string;
   readonly arch: DeviceArch;
+  readonly switchedOn: Stream.Stream<boolean>;
 }
 
 type VmRequest = Extract<
@@ -154,12 +164,11 @@ const vmAnswers = (socket: string, arch: DeviceArch) => {
           cpus: args.vcpus,
           memoryMb: args.memoryMib,
           network: true,
-          diskVolumes: DOCKER_VOLUMES,
         }).pipe(
           Effect.andThen(
             smolvmStart(socket, name).pipe(
               Effect.andThen(madeUser(name, args.user, args.homeFolders)),
-              Effect.tapError(() => Effect.ignore(smolvmDelete(socket, name))),
+              Effect.onError(() => Effect.ignore(smolvmDelete(socket, name))),
             ),
           ),
           Effect.as<SandboxOutcome>({
@@ -258,7 +267,14 @@ export function composeSandboxRequests(
   dependencies: SandboxRequestsDependencies,
 ): Effect.Effect<Composer, never, Reporter | HttpClient.HttpClient> {
   return Effect.gen(function* () {
-    const { deviceId, client, socket, arch } = dependencies;
+    const { deviceId, client, socket, arch, switchedOn } = dependencies;
+    const gate = yield* SubscriptionRef.make(false);
+
+    const asking = SubscriptionRef.changes(gate).pipe(
+      Stream.filter((on) => on),
+      Stream.runHead,
+    );
+
     const services = yield* Effect.context<Reporter | HttpClient.HttpClient>();
     const outcomeOf = vmAnswers(socket, arch);
     const inFlight = new Set<string>();
@@ -275,6 +291,7 @@ export function composeSandboxRequests(
     const followed = (answering: FiberSet.FiberSet) =>
       Effect.forever(
         Effect.gen(function* () {
+          yield* asking;
           const requests = yield* client.sandboxRequests(deviceId);
           const fresh = (requests ?? []).filter((request) => !inFlight.has(request.id));
 
@@ -288,6 +305,10 @@ export function composeSandboxRequests(
       );
 
     const lifetime = Effect.gen(function* () {
+      yield* Effect.forkScoped(
+        Stream.runForEach(switchedOn, (on) => SubscriptionRef.set(gate, on)),
+      );
+
       yield* stoppedLeftRunning(socket);
       const answering = yield* FiberSet.make();
       yield* Effect.forkScoped(followed(answering));
