@@ -1292,7 +1292,10 @@ const ANSWERS: StagedAnswers = {
     expiresAt: NOW + 15 * MINUTE,
   }),
   [ACT_KIND.SLACK_CONFIG_TOKEN_READ]: () => ({ saved: true }),
-  [ACT_KIND.SLACK_MANAGER_APP_LIST]: () => ({ managers: STAGED_SLACK_MANAGERS }),
+  [ACT_KIND.SLACK_MANAGER_APP_LIST]: () => ({
+    managers: STAGED_SLACK_MANAGERS,
+    channelNames: ["general", "releases", "review-manager"],
+  }),
   [ACT_KIND.SLACK_MANAGER_APP_CREATE]: () => ({
     app: null,
     failure: SLACK_MANAGER_APP_FAILURE.TOKEN_REFUSED,
