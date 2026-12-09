@@ -305,8 +305,6 @@ const CHANNELS_READ = "1000";
 
 const CHANNEL_TYPES = "public_channel,private_channel";
 
-const THREAD_MESSAGES_READ = "200";
-
 const THREAD_PAGE_READ = "1000";
 
 const SINGLE_MESSAGE_READ = "2";
@@ -394,6 +392,7 @@ const latestInThread = Effect.fnUntraced(function* (
   threadTs: string,
   limit: number,
 ) {
+  let root: readonly SlackThreadMessage[] = [];
   let kept: readonly SlackThreadMessage[] = [];
   let cursor: string | undefined;
 
@@ -405,13 +404,17 @@ const latestInThread = Effect.fnUntraced(function* (
       ...(cursor === undefined ? undefined : { cursor }),
     }).pipe(Effect.flatMap(readAnswer(SLACK_METHOD.CONVERSATIONS_REPLIES, RepliesSchema)));
 
-    kept = [...kept, ...threadMessagesOf(answer)].slice(-limit);
+    const messages = threadMessagesOf(answer);
+
+    if (page === 0) root = messages.filter((message) => message.ts === threadTs);
+
+    kept = [...kept, ...messages].slice(-limit);
     cursor = answer.response_metadata?.next_cursor;
 
     if (cursor === undefined || cursor === "") break;
   }
 
-  return kept;
+  return { root, latest: kept };
 });
 
 function swallowed<A>(what: string) {
@@ -783,20 +786,17 @@ function slackWorkspaceBotOver(
         Effect.catch(swallowed<SlackMessage>("reply in a thread")),
       ),
     threadMessages: (channel, threadTs) =>
-      api(SLACK_METHOD.CONVERSATIONS_REPLIES, {
-        channel,
-        ts: threadTs,
-        limit: THREAD_MESSAGES_READ,
-      }).pipe(
-        Effect.flatMap((answer) =>
-          readAnswer(SLACK_METHOD.CONVERSATIONS_REPLIES, RepliesSchema)(answer),
-        ),
-        Effect.map(threadMessagesOf),
+      latestInThread(api, channel, threadTs, Number(THREAD_PAGE_READ)).pipe(
+        Effect.map(({ root, latest }) => [
+          ...root,
+          ...latest.filter((message) => message.ts !== threadTs),
+        ]),
         Effect.catch((cause) =>
           Effect.as(Effect.logWarning("The Slack bot could not read a thread", cause.message), []),
         ),
       ),
-    readThread: (channel, threadTs, limit) => latestInThread(api, channel, threadTs, limit),
+    readThread: (channel, threadTs, limit) =>
+      Effect.map(latestInThread(api, channel, threadTs, limit), ({ latest }) => latest),
     history: (channel, limit) =>
       api(SLACK_METHOD.CONVERSATIONS_HISTORY, { channel, limit: String(limit) }).pipe(
         Effect.flatMap((answer) =>
