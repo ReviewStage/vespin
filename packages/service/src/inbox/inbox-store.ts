@@ -1119,7 +1119,11 @@ const findOpenAsksInThread = SqlSchema.findAll({
   execute: ({ userId, agentId, key }) =>
     Database.use((db) =>
       db
-        .select({ key: inboxItem.key, title: inboxItem.title, text: inboxMessage.text })
+        .select({
+          key: inboxItem.key,
+          title: inboxItem.title,
+          text: sql<string>`coalesce(${inboxMessage.itemText}, ${inboxMessage.text})`,
+        })
         .from(inboxItem)
         .innerJoin(inboxMessage, eq(inboxMessage.id, inboxItem.openAskMessageId))
         .where(

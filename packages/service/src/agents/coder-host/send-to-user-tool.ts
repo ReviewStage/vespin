@@ -357,8 +357,12 @@ export function runSendToUser(
       call.clientKey,
     );
 
+    const askedBefore = Option.isSome(sentBefore)
+      ? Option.isSome(yield* agentInboxItemOfKey(poster, sentBefore.value.id))
+      : false;
+
     const standing =
-      ask === undefined || threadTs === undefined || Option.isSome(sentBefore)
+      ask === undefined || threadTs === undefined || askedBefore
         ? undefined
         : yield* openAskStanding(poster, threadTs, replaces);
 
