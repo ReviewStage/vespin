@@ -11,6 +11,7 @@ import {
   type ChatThreadReplies,
   chatAskOf,
   chatThreadAsk,
+  chatWordsSettledAsk,
   managerAskMessage,
 } from "@repo/features/manager-chat-ask";
 import type { ManagerChatThreadSummary } from "@repo/features/manager-chat-live";
@@ -160,10 +161,26 @@ function useChatAsk(messageId: string): { asks: ManagerAsks; ask: ChatAsk } | un
   return asks === undefined || ask === undefined ? undefined : { asks, ask };
 }
 
+function SettledChatAsk({ messageId }: { messageId: string }): React.JSX.Element | null {
+  const asks = useContext(ManagerAsksContext);
+  const item = asks?.byMessage.get(messageId);
+  const ask = item === undefined ? undefined : chatWordsSettledAsk(item);
+
+  if (asks === undefined || item === undefined || ask === undefined) return null;
+
+  return (
+    <InboxPictures itemId={item.id} control={asks.inbox.images}>
+      <div className="flex min-w-0 flex-col gap-block-gap pt-tight-gap" data-chat-ask="">
+        <HeldControls ask={ask} title={item.title} draft={EMPTY_INBOX_DRAFT} />
+      </div>
+    </InboxPictures>
+  );
+}
+
 export function ChatMessageAsk({ messageId }: { messageId: string }): React.JSX.Element | null {
   const found = useChatAsk(messageId);
 
-  if (found?.ask.kind !== CHAT_ASK.OTHER) return null;
+  if (found?.ask.kind !== CHAT_ASK.OTHER) return <SettledChatAsk messageId={messageId} />;
   const { asks, ask } = found;
 
   return (
