@@ -18,7 +18,8 @@ import {
 import { createRateBrake, type RateBrake } from "../http/rate-brake.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
 import { recordedSandbox } from "./agent-sandbox-open.js";
-import { agentGitHubCredential } from "./coder-host/checkout.js";
+import { CODER_REFUSAL } from "./coder-host/bounds.js";
+import { agentGitHubCredential, CheckoutRefused } from "./coder-host/checkout.js";
 import { githubCredentialAnswer } from "./github-credential.js";
 import {
   type BoxClaims,
@@ -131,16 +132,21 @@ const gitCredentialEndpoint = /* @__PURE__ */ Effect.fn("web/gitCredentialEndpoi
 
   const target = { userId: agent.value.userId, conversationId: agent.value.conversationId };
 
-  const credential = yield* hostedStoreOrUnavailable(
+  const minted = yield* hostedStoreOrUnavailable(
     agentGitHubCredential(target, agent.value).pipe(
-      Effect.catchTag("CheckoutRefused", (refused) =>
-        Effect.as(
-          Effect.logWarning(`a sandbox's git credential was not minted: ${refused.reason}`),
-          undefined,
-        ),
-      ),
+      Effect.catchTag("CheckoutRefused", (refused) => Effect.succeed(refused)),
     ),
   );
+
+  if (minted instanceof CheckoutRefused && minted.reason === CODER_REFUSAL.GITHUB_UNAVAILABLE) {
+    return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
+  }
+
+  if (minted instanceof CheckoutRefused) {
+    yield* Effect.logWarning(`a sandbox's git credential was not minted: ${minted.reason}`);
+  }
+
+  const credential = minted instanceof CheckoutRefused ? undefined : minted;
 
   const answer =
     credential === undefined ? undefined : githubCredentialAnswer(credential, ask.path);

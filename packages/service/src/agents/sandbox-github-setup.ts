@@ -15,8 +15,9 @@ const SETUP_STDERR_CHARS = 500;
 
 const SETUP_NOT_RUN = "the sandbox's GitHub credential was not set up";
 
-function setupAsk(mode: GitHubCredentialSetup["mode"], user: string | undefined) {
-  const script = ["bash", "-c", GITHUB_SETUP_SCRIPT, "github-setup", mode];
+function setupAsk(setup: GitHubCredentialSetup, user: string | undefined) {
+  const removed = setup.files.flatMap((file) => (file.contents === undefined ? [file.path] : []));
+  const script = ["bash", "-c", GITHUB_SETUP_SCRIPT, "github-setup", setup.mode, ...removed];
 
   return user === undefined
     ? { command: script[0] ?? "bash", args: script.slice(1) }
@@ -26,11 +27,11 @@ function setupAsk(mode: GitHubCredentialSetup["mode"], user: string | undefined)
 export const githubSetupRan = (
   api: SandboxService,
   place: SandboxRunning,
-  mode: GitHubCredentialSetup["mode"],
+  setup: GitHubCredentialSetup,
   user?: string,
 ) =>
   Effect.gen(function* () {
-    const ran = yield* api.run(place, setupAsk(mode, user));
+    const ran = yield* api.run(place, setupAsk(setup, user));
 
     if (ran.exitCode === 0) return;
 

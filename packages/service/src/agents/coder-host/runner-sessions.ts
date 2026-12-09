@@ -773,8 +773,6 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
 
     const renewCredential = (target: ConversationTarget, agent: Agent, place: MachinePlace) =>
       Effect.gen(function* () {
-        yield* signInRenewed(agent, place);
-
         if (!hasRepository(agent) && agent.kind !== AGENT_KIND.MANAGER) return;
         yield* machine.writeGitHubCredential(place, agentGitHubCredential(target, agent));
       });
@@ -1789,6 +1787,13 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
               filesWritten(runnerPlace, sent).pipe(
                 Effect.as(true),
                 Effect.catchIf(sandboxEnding, () => Effect.succeed(false)),
+              ),
+              signInRenewed(agent, runnerPlace).pipe(
+                Effect.catch((failure) =>
+                  Effect.logWarning(
+                    `A ${HARNESS_SPEC[harness.harness].name} runner's sign-in was not renewed: ${keptFailureWords(failureWords(failure))}`,
+                  ),
+                ),
               ),
             ],
             { concurrency: "unbounded" },

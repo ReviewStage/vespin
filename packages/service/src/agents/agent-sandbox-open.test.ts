@@ -159,11 +159,7 @@ const HOME_FILES = {
   },
 } as const;
 
-const GH_LOGOUT_SHIM = [
-  "#!/bin/sh",
-  '[ "$1 $2" = "auth logout" ] && rm -f -- "$HOME/.config/gh/hosts.yml"',
-  "exit 0",
-].join("\n");
+const GH_FAILING_LOGOUT = ["#!/bin/sh", "exit 1"].join("\n");
 
 const filesUnder = (root: string): string[] =>
   readdirSync(root, { recursive: true, withFileTypes: true })
@@ -176,7 +172,7 @@ const credentialHomes = (root: string) =>
     const homes = join(root, "homes");
     const bin = join(root, "bin");
     await mkdir(bin, { recursive: true });
-    await writeFile(join(bin, "gh"), GH_LOGOUT_SHIM, { mode: 0o755 });
+    await writeFile(join(bin, "gh"), GH_FAILING_LOGOUT, { mode: 0o755 });
 
     for (const [path, contents] of Object.entries({
       ...HOME_FILES.AGENT,

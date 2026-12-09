@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { access, mkdir, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { promisify } from "node:util";
 import { it } from "@effect/vitest";
 import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
 import {
@@ -9,8 +13,9 @@ import { getTestDB, openAccount, openTaskAgent, startTask } from "@repo/database
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { type CommandRun, SANDBOX_STATUS, type SandboxStatus } from "@repo/sandbox";
 import { MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
+import { temporaryDirectory } from "@repo/wire/testing";
 import { DateTime, Effect, Layer, Option, Redacted } from "effect";
-import { vi } from "vitest";
+import { type TestContext, vi } from "vitest";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { LOCAL_AGENT_ENVIRONMENT } from "../../testing/local-agent.js";
 import { AgentImage } from "../coder-host/agent-image.js";
@@ -29,20 +34,38 @@ const RUNNING_SESSION = String(STARTED_AT);
 const SHELL = "8b3c7a1e-2f4d-4c6b-9e0a-1d2f3a4b5c6d";
 const REPOSITORY = "Acme/Relay";
 
+const run = promisify(execFile);
+
 const ran = (exitCode: number, stdout = ""): CommandRun => ({ exitCode, stdout, stderr: "" });
+
+function setupRanIn(root: string, args: readonly string[]): Promise<CommandRun> {
+  const env = {
+    PATH: `${join(root, "bin")}:${process.env.PATH ?? ""}`,
+    HOME: join(root, "home"),
+    GIT_CONFIG_NOSYSTEM: "1",
+  };
+
+  return run("bash", [...args], { env }).then(
+    (done) => ({ exitCode: 0, stdout: done.stdout, stderr: done.stderr }),
+    (failure: { code?: number }) => ({ exitCode: failure.code ?? 1, stdout: "", stderr: "" }),
+  );
+}
 
 function standing(
   status: SandboxStatus | undefined,
   shells: readonly string[] = [],
   listExit = 0,
   shellCheckExit: number = TMUX_EXIT.NO_SESSION,
+  setupRoot?: string,
 ) {
   const sandbox = memorySandbox({
     run: ({ ask }) => {
       const scriptAt = ask.args.indexOf("-c") + 1;
       const tmuxArgs = ask.args.slice(scriptAt + 2);
 
-      if (ask.args[scriptAt + 1] === "github-setup") return ran(0);
+      if (ask.args[scriptAt + 1] === "github-setup") {
+        return setupRoot === undefined ? ran(0) : setupRanIn(setupRoot, ask.args);
+      }
 
       if (tmuxArgs.length === 0) return ran(listExit, shells.join("\n"));
 
@@ -109,6 +132,27 @@ const HOME_FILE = {
   BOX_TOKEN: "/vercel/.config/vespin/git-credential-token",
 } as const;
 
+const RETIRED = {
+  ".config/vespin/github-token": "ghs_retired_fixture",
+  ".config/vespin/github.gitconfig": "[http]\n\textraheader = Authorization: Basic fixture\n",
+} as const;
+
+const GH_SHIM = "#!/bin/sh\nexit 0\n";
+
+const seededSetupRoot = (t: TestContext) =>
+  Effect.promise(async () => {
+    const root = await temporaryDirectory(t, "terminal-setup-");
+    await mkdir(join(root, "bin"), { recursive: true });
+    await writeFile(join(root, "bin", "gh"), GH_SHIM, { mode: 0o755 });
+
+    for (const [path, contents] of Object.entries(RETIRED)) {
+      await mkdir(dirname(join(root, "home", path)), { recursive: true });
+      await writeFile(join(root, "home", path), contents);
+    }
+
+    return root;
+  });
+
 const DEPLOYMENT = { ORIGIN: "https://app.test", SECRET: "terminal-secret-fixture" } as const;
 
 function writtenFiles(api: ReturnType<typeof standing>) {
@@ -121,12 +165,13 @@ function writtenFiles(api: ReturnType<typeof standing>) {
 
 it.layer(getTestDB())("a coding agent's sandbox", (it) => {
   it.effect(
-    "the terminal's gh is signed in with the token, and its git asks the service with a token naming this session's box",
-    () =>
+    "the terminal's gh is signed in with the token, its git asks the service with a token naming this session's box, and the retired token files are gone",
+    (t) =>
       Effect.gen(function* () {
         vi.stubEnv("APP_DEPLOYMENT_ORIGIN", DEPLOYMENT.ORIGIN);
         vi.stubEnv("BETTER_AUTH_SECRET", DEPLOYMENT.SECRET);
-        const api = standing(SANDBOX_STATUS.RUNNING);
+        const root = yield* seededSetupRoot(t);
+        const api = standing(SANDBOX_STATUS.RUNNING, [], 0, TMUX_EXIT.NO_SESSION, root);
 
         yield* Effect.flatMap(AgentSandbox, (sandbox) =>
           sandbox.setCredential(SESSION_RUNNING, {
@@ -154,8 +199,32 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
           name: SANDBOX,
           running: RUNNING_SESSION,
         });
-        assert.ok(
-          api.state.commands.some(({ ask }) => ask.args.join(" ").endsWith("github-setup helper")),
+
+        const left = yield* Effect.promise(() =>
+          Promise.all(
+            Object.keys(RETIRED).map((path) =>
+              access(join(root, "home", path)).then(
+                () => path,
+                () => undefined,
+              ),
+            ),
+          ),
+        );
+
+        const helpers = yield* Effect.promise(() =>
+          run("git", ["config", "--global", "--get-all", "credential.https://github.com.helper"], {
+            env: {
+              HOME: join(root, "home"),
+              GIT_CONFIG_NOSYSTEM: "1",
+              PATH: process.env.PATH ?? "",
+            },
+          }),
+        );
+
+        assert.deepEqual(left, [undefined, undefined]);
+        assert.match(
+          helpers.stdout,
+          /^\ncache --timeout=\d+\n!sh ~\/\.config\/vespin\/git-credential\n$/u,
         );
       }).pipe(Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs()))),
   );

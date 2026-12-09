@@ -14,8 +14,11 @@ export const AGY_SIGN_IN = {
   AUTH_STATE: `${AGY_FOLDER.IN_HOME}/${AGY_PIN.LOGIN_FILES.AUTH_STATE}`,
 } as const;
 
+const GH_SIGN_IN = ".config/gh/hosts.yml";
+
 const CREDENTIAL_FILES: readonly string[] = [
   ...GITHUB_CREDENTIAL_HOME_FILES,
+  GH_SIGN_IN,
   AGY_SIGN_IN.TOKEN,
   AGY_SIGN_IN.AUTH_STATE,
   `${PORT_PROXY.BEARER_FILE}*`,

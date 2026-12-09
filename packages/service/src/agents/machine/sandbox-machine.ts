@@ -687,7 +687,7 @@ const githubCredentialWritten = (
 
     const setup = githubCredentialSetup(credential, helper);
     yield* homeFilesWritten(api, place, setup.files);
-    yield* githubSetupRan(api, place, setup.mode, AGENT_USER);
+    yield* githubSetupRan(api, place, setup, AGENT_USER);
   });
 
 function lifecycleOver(

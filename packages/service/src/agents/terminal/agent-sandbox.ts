@@ -709,7 +709,7 @@ function agentSandboxOver(
           ),
         );
 
-        yield* githubSetupRan(api, place, setup.mode);
+        yield* githubSetupRan(api, place, setup);
       }),
     resume: resumed,
   };
