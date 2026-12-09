@@ -209,7 +209,7 @@ export const CHAT_THREAD_DELETE_WORDS = {
   MESSAGE_TITLE: "Delete this message?",
   RUNNING: "Deleting",
   REFUSED: "Could not delete the thread.",
-  AGENT_KEEPS: "The agent keeps what it already read, and is told to drop it.",
+  AGENT_KEEPS: "The agent keeps what it already read, and is told it was deleted.",
 } as const;
 
 export function chatThreadDeleteBody(replies: number): string {

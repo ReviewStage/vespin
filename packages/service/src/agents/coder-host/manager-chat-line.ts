@@ -132,8 +132,18 @@ export function chatEditLine(
   };
 }
 
+const THREAD_PREVIEW_CHARS = 80;
+
+function threadPreview(text: string): string {
+  const [first = ""] = text.trim().split("\n");
+
+  return first.length > THREAD_PREVIEW_CHARS
+    ? `${first.slice(0, THREAD_PREVIEW_CHARS).trimEnd()}…`
+    : first;
+}
+
 function chatThreadDeleteWords(root: ManagerChatMessage): string {
-  return `${root.authorName} deleted thread ${root.id}: its opening message and every reply are gone from the chat. Treat what it asked as withdrawn, and don't reply in it.\n\nIt opened with:\n${root.text}`;
+  return `${root.authorName} deleted the thread "${threadPreview(root.text)}".`;
 }
 
 export function chatThreadDeleteLine(
