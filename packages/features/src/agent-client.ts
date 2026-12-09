@@ -113,6 +113,9 @@ import {
   type ReplyButtonParams,
   type ReplyButtonPressAnswerView,
   type ReplyButtonPressParams,
+  type SlackConfigTokenAnswerView,
+  type SlackConfigTokenParams,
+  type SlackConfigTokenSaveParams,
   type SoundAddAnswerView,
   type SoundAddParams,
   type SoundChoiceAnswerView,
@@ -267,6 +270,11 @@ import {
   hostedErrorSchema,
   readServiceAnswer,
 } from "./service-wire.js";
+import {
+  SLACK_CONFIG_TOKEN_QUERY,
+  slackConfigTokenRequestSchema,
+  slackConfigTokenSaveRequestSchema,
+} from "./slack-config-token-wire.js";
 import {
   SOUND_CLIP_QUERY,
   soundAddRequestSchema,
@@ -909,6 +917,38 @@ export class HostedAgentClient {
 
   removeGitHubToken(): Effect.Effect<GitHubTokenAnswerView, never, HttpClient.HttpClient> {
     return hostedCall(this.#hosted.githubToken.remove, undefined);
+  }
+
+  readSlackConfigToken(
+    params: SlackConfigTokenParams,
+  ): Effect.Effect<SlackConfigTokenAnswerView, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(readEither(slackConfigTokenRequestSchema)(params));
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(this.#hosted.slackConfigToken.read, {
+      [SLACK_CONFIG_TOKEN_QUERY.WORKSPACE_ID]: admitted.workspaceId,
+    });
+  }
+
+  saveSlackConfigToken(
+    params: SlackConfigTokenSaveParams,
+  ): Effect.Effect<SlackConfigTokenAnswerView, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(readEither(slackConfigTokenSaveRequestSchema)(params));
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(this.#hosted.slackConfigToken.save, admitted);
+  }
+
+  removeSlackConfigToken(
+    params: SlackConfigTokenParams,
+  ): Effect.Effect<SlackConfigTokenAnswerView, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(readEither(slackConfigTokenRequestSchema)(params));
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(this.#hosted.slackConfigToken.remove, admitted);
   }
 
   list(

@@ -42,6 +42,7 @@ import { liveActivitiesContract } from "./contract/live-activities.js";
 import { messagesContract } from "./contract/messages.js";
 import { modelsContract } from "./contract/models.js";
 import { pushDevicesContract } from "./contract/push-devices.js";
+import { slackConfigTokenContract } from "./contract/slack-config-token.js";
 import { voiceContract } from "./contract/voice.js";
 import { CONVERSATION_MEDIA_TYPE } from "./conversation-picture-wire.js";
 import { dictationRequestSchema } from "./dictation-wire.js";
@@ -106,6 +107,10 @@ import { replyButtonSentSchema } from "./reply-button-wire.js";
 import { repositoryUnreachedSchema } from "./repository-reach-wire.js";
 import { countedNumber, HOSTED_API_ERROR, wireUuidSchema } from "./service-wire.js";
 import {
+  slackConfigTokenRequestSchema,
+  slackConfigTokenSaveRequestSchema,
+} from "./slack-config-token-wire.js";
+import {
   soundAddRequestSchema,
   soundChoiceRequestSchema,
   soundIdSchema,
@@ -126,6 +131,7 @@ const AGENT_ACCOUNT_CALLS = {
   pushDevices: pushDevicesContract,
   liveActivities: liveActivitiesContract,
   githubToken: githubTokenContract,
+  slackConfigToken: slackConfigTokenContract,
   account: {
     writePreferences: accountContract.writePreferences,
     providerKeys: accountContract.providerKeys,
@@ -500,6 +506,18 @@ export type GitHubTokenAnswerView = typeof githubTokenAnswerViewSchema.Type;
 export const githubTokenSaveParamsSchema = githubTokenSaveRequestSchema;
 
 export type GitHubTokenSaveParams = typeof githubTokenSaveParamsSchema.Type;
+
+export const slackConfigTokenAnswerViewSchema = answerView(slackConfigTokenContract.read);
+
+export type SlackConfigTokenAnswerView = typeof slackConfigTokenAnswerViewSchema.Type;
+
+export const slackConfigTokenParamsSchema = slackConfigTokenRequestSchema;
+
+export type SlackConfigTokenParams = typeof slackConfigTokenParamsSchema.Type;
+
+export const slackConfigTokenSaveParamsSchema = slackConfigTokenSaveRequestSchema;
+
+export type SlackConfigTokenSaveParams = typeof slackConfigTokenSaveParamsSchema.Type;
 
 export const soundIdParamsSchema = EffectSchema.Struct({ id: soundIdSchema });
 

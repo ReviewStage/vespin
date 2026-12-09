@@ -1024,6 +1024,9 @@ function fakeService() {
           Effect.sync(() => saveAnswer),
         ),
       ),
+    readSlackConfigToken: () => Effect.succeed({ saved: false }),
+    saveSlackConfigToken: () => Effect.succeed({ saved: true }),
+    removeSlackConfigToken: () => Effect.succeed({ saved: false }),
     readSound: () => Effect.succeed({ clip: null }),
     addSound: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     renameSound: () =>
