@@ -288,6 +288,7 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
       const started = yield* ask(owner, PATH.START);
       const loginId = String(started.body.loginId);
       const commands = sandbox.state.commands.length;
+
       const preview = deploymentSandboxLayer(sandbox.layer, PREVIEW).pipe(
         Layer.provide(Layer.succeedContext(yield* Effect.context<DatabaseServices>())),
       );

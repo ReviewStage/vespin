@@ -330,6 +330,7 @@ export const releaseUnusedSandboxes = /* @__PURE__ */ Effect.fn("web/releaseUnus
     const releases = yield* SandboxReleases;
     const registry = yield* SandboxRegistry;
     const usedBy = unusedSince(now);
+
     const rows = yield* releasableAgentSandboxes(
       { namespace: registry.namespace, providers: registry.cloudProviders },
       usedBy,

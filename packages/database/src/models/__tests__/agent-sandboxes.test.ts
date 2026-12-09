@@ -25,6 +25,7 @@ const sandboxUsedIn = (provider: string, namespace: string, sessionRecorded = tr
         { provider, namespace, instanceId: sandboxName },
       );
     }
+
     yield* recordAgentSandboxOpen(agentId, { sandboxName, at: USED_AT, writtenBefore: USED_AT });
 
     return sandboxName;

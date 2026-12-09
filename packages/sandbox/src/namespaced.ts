@@ -125,6 +125,7 @@ export function namespacedSandbox(sandbox: SandboxService, scope: SandboxScope):
         Effect.tap(sandbox.getOrCreate({ ...ask, label: labeled(ask.label) }), (got) =>
           got.created ? keptBox(got.sandbox.name) : Effect.void,
         );
+
       const restored = () => restoring(SANDBOX_CALL.GET_OR_CREATE, ask.from, opened);
 
       return ask.id === undefined

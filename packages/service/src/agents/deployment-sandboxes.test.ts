@@ -117,11 +117,13 @@ it.layer(getTestDB())("a deployment's sandboxes", (it) => {
 
       const made = yield* preview.create({ ...BLANK_CREATE, label: "made" });
       const snapshotId = yield* preview.snapshot(made.name);
+
       const restored = yield* preview.create({
         ...BLANK_CREATE,
         label: "restored",
         from: { snapshotId },
       });
+
       yield* preview.deleteSnapshot(snapshotId);
       yield* preview.delete(restored.name);
 
