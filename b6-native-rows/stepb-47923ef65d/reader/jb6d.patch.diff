@@ -1,0 +1,41 @@
+diff --git a/apps/mobile/src/open-drawn.ts b/apps/mobile/src/open-drawn.ts
+index a24fd6de6d..3985a76d5b 100644
+--- a/apps/mobile/src/open-drawn.ts
++++ b/apps/mobile/src/open-drawn.ts
+@@ -11,6 +11,7 @@ import {
+   productOpenMilliseconds,
+ } from "@repo/features/analytics";
+ import Constants from "expo-constants";
++import { File, Paths } from "expo-file-system";
+ import { type NativeStackNavigationProp, useNavigation } from "expo-router";
+ import { useLayoutEffect, useState } from "react";
+ import { AppState } from "react-native";
+@@ -25,6 +26,16 @@ const BUILD_NUMBER = Constants.expoConfig?.ios?.buildNumber;
+ /** The kinds of page counted open since this launch, so each kind's first, which draws views the app has not drawn before, is told from the rest. */
+ const openedKinds = new Set<ProductSurface>();
+ 
++/** Rig-only (3134f892 for 5a35f610 and 7046a136, Nov 25; never pushed): every open:drawn count, kept across launches in Documents/open-drawn.json for the rig to read, since the stub counts nothing. */
++function rigKeepOpen(properties: Record<string, unknown>): void {
++  try {
++    const file = new File(`${Paths.document.uri}/open-drawn.json`);
++    const kept = file.exists ? (JSON.parse(file.textSync()) as unknown[]) : [];
++    kept.push({ at: Date.now(), ...properties });
++    file.writeSync(JSON.stringify(kept));
++  } catch {}
++}
++
+ /** How long before a page's first render the taps that led to it may have landed; one earlier led to something else. */
+ const LED_WITHIN_MS = 10_000;
+ 
+@@ -159,7 +170,10 @@ export function useOpenDrawnCount(
+       const order = openedKinds.has(surface) ? PRODUCT_OPEN_ORDER.LATER : PRODUCT_OPEN_ORDER.FIRST;
+       openedKinds.add(surface);
+ 
+-      count(PRODUCT_SURFACE_EVENT.OPEN_DRAWN, {
++      ((event: typeof PRODUCT_SURFACE_EVENT.OPEN_DRAWN, properties: Parameters<typeof count>[1]) => {
++        rigKeepOpen({ ...(properties as Record<string, unknown>), rig_busy_raw_ms: Math.round(busy), rig_start_raw_ms: Math.round(startedAt - renderedAt), rig_stand_raw_ms: Math.round(performance.now() - renderedAt) });
++        count(event, properties);
++      })(PRODUCT_SURFACE_EVENT.OPEN_DRAWN, {
+         surface,
+         start_ms: productOpenMilliseconds(startedAt - renderedAt),
+         stand_ms: productOpenMilliseconds(performance.now() - renderedAt),

@@ -1,0 +1,1196 @@
+Command line invocation:
+    /Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild test-without-building -xctestrun /var/folders/56/zlpzqxhn1_522w7w3q683hk80000gn/T/1AF27066-F1D6-4203-B0A9-E4D9334A23325050801467734302765/maestro-driver-ios-config.xctestrun -destination id=1AF27066-F1D6-4203-B0A9-E4D9334A2332 -derivedDataPath /var/folders/56/zlpzqxhn1_522w7w3q683hk80000gn/T/maestro_xctestrunner_xcodebuild_output16641581177911460613
+
+2026-12-08 19:07:21.135234-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Default] Running tests...
+2026-12-08 19:07:21.192604-0500 maestro-driver-iosUITests-Runner[30287:34704183] snapshotKeyHonorModalViews configured to value: (null)
+    t =      nans Interface orientation changed to Portrait
+Test Suite 'Selected tests' started at 2026-12-08 19:07:23.221.
+Test Suite 'maestro-driver-iosUITests.xctest' started at 2026-12-08 19:07:23.221.
+Test Suite 'SwipeRouteHandlerV2ClassificationTests' started at 2026-12-08 19:07:23.221.
+Test Case '-[maestro_driver_iosUITests.SwipeRouteHandlerV2ClassificationTests testClassifiedTimeoutPreservesTheRealMessage]' started.
+    t =     0.00s Start Test at 2026-12-08 19:07:23.226
+    t =     0.01s Set Up
+    t =     0.01s Tear Down
+Test Case '-[maestro_driver_iosUITests.SwipeRouteHandlerV2ClassificationTests testClassifiedTimeoutPreservesTheRealMessage]' passed (0.014 seconds).
+Test Case '-[maestro_driver_iosUITests.SwipeRouteHandlerV2ClassificationTests testMainThreadBusyIsClassifiedAsTimeout]' started.
+    t =     0.00s Start Test at 2026-12-08 19:07:23.241
+    t =     0.00s Set Up
+    t =     0.00s Tear Down
+Test Case '-[maestro_driver_iosUITests.SwipeRouteHandlerV2ClassificationTests testMainThreadBusyIsClassifiedAsTimeout]' passed (0.005 seconds).
+Test Case '-[maestro_driver_iosUITests.SwipeRouteHandlerV2ClassificationTests testTimeoutMessageWithWrongDomainStaysInternal]' started.
+    t =     0.00s Start Test at 2026-12-08 19:07:23.245
+    t =     0.00s Set Up
+    t =     0.00s Tear Down
+Test Case '-[maestro_driver_iosUITests.SwipeRouteHandlerV2ClassificationTests testTimeoutMessageWithWrongDomainStaysInternal]' passed (0.005 seconds).
+Test Case '-[maestro_driver_iosUITests.SwipeRouteHandlerV2ClassificationTests testUIQueryTimeoutIsClassifiedAsTimeout]' started.
+    t =     0.00s Start Test at 2026-12-08 19:07:23.250
+    t =     0.00s Set Up
+    t =     0.00s Tear Down
+Test Case '-[maestro_driver_iosUITests.SwipeRouteHandlerV2ClassificationTests testUIQueryTimeoutIsClassifiedAsTimeout]' passed (0.010 seconds).
+Test Case '-[maestro_driver_iosUITests.SwipeRouteHandlerV2ClassificationTests testUnrelatedXCTFutureErrorStaysInternal]' started.
+    t =     0.00s Start Test at 2026-12-08 19:07:23.260
+    t =     0.00s Set Up
+    t =     0.00s Tear Down
+Test Case '-[maestro_driver_iosUITests.SwipeRouteHandlerV2ClassificationTests testUnrelatedXCTFutureErrorStaysInternal]' passed (0.009 seconds).
+Test Case '-[maestro_driver_iosUITests.SwipeRouteHandlerV2ClassificationTests testXCTFutureCode1000WithUnrelatedMessageStaysInternal]' started.
+    t =     0.00s Start Test at 2026-12-08 19:07:23.269
+    t =     0.00s Set Up
+    t =     0.00s Tear Down
+Test Case '-[maestro_driver_iosUITests.SwipeRouteHandlerV2ClassificationTests testXCTFutureCode1000WithUnrelatedMessageStaysInternal]' passed (0.007 seconds).
+Test Suite 'SwipeRouteHandlerV2ClassificationTests' passed at 2026-12-08 19:07:23.275.
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.048 (0.054) seconds
+Test Suite 'maestro_driver_iosUITests' started at 2026-12-08 19:07:23.276.
+    t =      nans Suite Set Up
+Test Case '-[maestro_driver_iosUITests.maestro_driver_iosUITests testHttpServer]' started.
+    t =     0.00s Start Test at 2026-12-08 19:07:23.276
+    t =     0.00s Set Up
+2026-12-08 19:07:23.276812-0500 maestro-driver-iosUITests-Runner[30287:34704556] [maestro_driver_iosUITests] Will start HTTP server
+2026-12-08 19:07:23.335499-0500 maestro-driver-iosUITests-Runner[30287:34704342] [FlyingFox] starting server 127.0.0.1:49344
+objc[30287]: Class UIAccessibilityLoaderWebShared is implemented in both /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/System/Library/AccessibilityBundles/WebCore.axbundle/WebCore (0x10ac78310) and /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/System/Library/AccessibilityBundles/WebKit.axbundle/WebKit (0x10acac398). This may cause spurious casting failures and mysterious crashes. One of the duplicates must be removed or renamed.
+2026-12-08 19:07:23.709989-0500 maestro-driver-iosUITests-Runner[30287:34704340] [FlyingFox] <127.0.0.1> open connection
+2026-12-08 19:07:23.712348-0500 maestro-driver-iosUITests-Runner[30287:34704340] [FlyingFox] <127.0.0.1> request: GET /status
+2026-12-08 19:07:23.733858-0500 maestro-driver-iosUITests-Runner[30287:34704340] [FlyingFox] <127.0.0.1> open connection
+2026-12-08 19:07:23.736995-0500 maestro-driver-iosUITests-Runner[30287:34704555] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     0.46s Getting device orientation
+2026-12-08 19:07:23.742009-0500 maestro-driver-iosUITests-Runner[30287:34704183] Using singleton test manager
+2026-12-08 19:07:23.748097-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     0.47s Getting device orientation
+    t =     0.48s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:23.964763-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:24.008412-0500 maestro-driver-iosUITests-Runner[30287:34704339] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     0.73s Getting device orientation
+2026-12-08 19:07:24.011112-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     0.74s Getting device orientation
+2026-12-08 19:07:24.012017-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:24.012091-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:24.061465-0500 maestro-driver-iosUITests-Runner[30287:34704555] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:24.064280-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:24.064636-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     0.79s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:24.152339-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     0.88s Checking existence of `StatusBar (First Match)`
+    t =     0.90s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     0.91s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:24.198802-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.044686079025268555
+2026-12-08 19:07:24.198903-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:24.203857-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.0019500255584716797
+2026-12-08 19:07:24.209908-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:24.216092-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0036450624465942383
+    t =     0.94s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:24.229490-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:24.261692-0500 maestro-driver-iosUITests-Runner[30287:34704342] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     0.99s Getting device orientation
+2026-12-08 19:07:24.266945-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     0.99s Getting device orientation
+2026-12-08 19:07:24.268061-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:24.268154-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:24.269615-0500 maestro-driver-iosUITests-Runner[30287:34704556] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:24.271775-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:24.272238-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     1.00s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:24.363881-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     1.09s Checking existence of `StatusBar (First Match)`
+    t =     1.10s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     1.11s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:24.400464-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.03661799430847168
+2026-12-08 19:07:24.400517-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:24.400877-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.0003459453582763672
+2026-12-08 19:07:24.400951-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:24.401586-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0006181001663208008
+    t =     1.13s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:24.409732-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:24.419058-0500 maestro-driver-iosUITests-Runner[30287:34704338] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     1.14s Getting device orientation
+2026-12-08 19:07:24.421778-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     1.15s Getting device orientation
+2026-12-08 19:07:24.422780-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:24.422853-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:24.424049-0500 maestro-driver-iosUITests-Runner[30287:34704342] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:24.425860-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:24.426324-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     1.15s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:24.511339-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     1.24s Checking existence of `StatusBar (First Match)`
+    t =     1.25s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     1.26s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:24.550783-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.039404988288879395
+2026-12-08 19:07:24.550833-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:24.551224-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.0003739595413208008
+2026-12-08 19:07:24.551296-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:24.552011-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0006949901580810547
+    t =     1.28s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:24.561994-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:24.569091-0500 maestro-driver-iosUITests-Runner[30287:34704555] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     1.29s Getting device orientation
+2026-12-08 19:07:24.571569-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     1.30s Getting device orientation
+2026-12-08 19:07:24.572619-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:24.572693-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:24.573986-0500 maestro-driver-iosUITests-Runner[30287:34704339] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:24.575715-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:24.576080-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     1.30s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:24.660959-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     1.39s Checking existence of `StatusBar (First Match)`
+    t =     1.40s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     1.41s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:24.699650-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.03866302967071533
+2026-12-08 19:07:24.699696-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:24.700006-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.0003020763397216797
+2026-12-08 19:07:24.700047-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:24.700629-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0005710124969482422
+    t =     1.42s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:24.709505-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:24.715637-0500 maestro-driver-iosUITests-Runner[30287:34704340] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     1.44s Getting device orientation
+2026-12-08 19:07:24.717540-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     1.44s Getting device orientation
+2026-12-08 19:07:24.718245-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:24.718293-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:24.719264-0500 maestro-driver-iosUITests-Runner[30287:34704342] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:24.720514-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:24.720838-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     1.44s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:24.804917-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     1.53s Checking existence of `StatusBar (First Match)`
+    t =     1.54s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     1.55s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:24.836958-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.03201305866241455
+2026-12-08 19:07:24.837016-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:24.837306-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.00028204917907714844
+2026-12-08 19:07:24.837362-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:24.837965-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0005890130996704102
+    t =     1.56s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:24.845591-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:24.854104-0500 maestro-driver-iosUITests-Runner[30287:34704556] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     1.58s Getting device orientation
+2026-12-08 19:07:24.856143-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     1.58s Getting device orientation
+2026-12-08 19:07:24.857065-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:24.857120-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:24.858116-0500 maestro-driver-iosUITests-Runner[30287:34704555] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:24.859447-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:24.859782-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     1.58s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:24.944577-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     1.67s Checking existence of `StatusBar (First Match)`
+    t =     1.68s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     1.70s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:24.984977-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.04036891460418701
+2026-12-08 19:07:24.985019-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:24.985348-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.0003160238265991211
+2026-12-08 19:07:24.985385-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:24.986070-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0006690025329589844
+    t =     1.71s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:24.995749-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:25.002943-0500 maestro-driver-iosUITests-Runner[30287:34704339] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     1.73s Getting device orientation
+2026-12-08 19:07:25.005602-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     1.73s Getting device orientation
+2026-12-08 19:07:25.006694-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:25.006804-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:25.008186-0500 maestro-driver-iosUITests-Runner[30287:34704339] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:25.009629-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:25.010036-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     1.73s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:25.094774-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     1.82s Checking existence of `StatusBar (First Match)`
+    t =     1.83s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     1.84s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:25.133885-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.0390779972076416
+2026-12-08 19:07:25.133936-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:25.134292-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.00034606456756591797
+2026-12-08 19:07:25.134327-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:25.134916-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0005769729614257812
+    t =     1.86s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:25.142766-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:25.148738-0500 maestro-driver-iosUITests-Runner[30287:34704340] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     1.87s Getting device orientation
+2026-12-08 19:07:25.150712-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     1.88s Getting device orientation
+2026-12-08 19:07:25.151497-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:25.151556-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:25.152596-0500 maestro-driver-iosUITests-Runner[30287:34704342] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:25.153900-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:25.154175-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     1.88s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:25.239091-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     1.96s Checking existence of `StatusBar (First Match)`
+    t =     1.97s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     1.98s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:25.272206-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.03308296203613281
+2026-12-08 19:07:25.272256-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:25.272545-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.0002789497375488281
+2026-12-08 19:07:25.272577-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:25.273142-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0005500316619873047
+    t =     2.00s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:25.282836-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:25.288991-0500 maestro-driver-iosUITests-Runner[30287:34704338] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     2.01s Getting device orientation
+2026-12-08 19:07:25.291114-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     2.02s Getting device orientation
+2026-12-08 19:07:25.291976-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:25.292026-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:25.293080-0500 maestro-driver-iosUITests-Runner[30287:34704556] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:25.294457-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:25.294814-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     2.02s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:25.383818-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     2.11s Checking existence of `StatusBar (First Match)`
+    t =     2.13s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     2.14s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:25.424932-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.0410839319229126
+2026-12-08 19:07:25.424978-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:25.425324-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.0003370046615600586
+2026-12-08 19:07:25.425361-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:25.425986-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0006159543991088867
+    t =     2.15s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:25.434798-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:25.441039-0500 maestro-driver-iosUITests-Runner[30287:34704556] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     2.17s Getting device orientation
+2026-12-08 19:07:25.442948-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     2.17s Getting device orientation
+2026-12-08 19:07:25.443681-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:25.443723-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:25.444689-0500 maestro-driver-iosUITests-Runner[30287:34704342] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:25.445869-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:25.446181-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     2.17s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:25.529638-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     2.25s Checking existence of `StatusBar (First Match)`
+    t =     2.27s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     2.28s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:25.568317-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.03864705562591553
+2026-12-08 19:07:25.568365-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:25.568700-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.0003249645233154297
+2026-12-08 19:07:25.568739-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:25.569365-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0006170272827148438
+    t =     2.29s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:25.577138-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:25.582938-0500 maestro-driver-iosUITests-Runner[30287:34704342] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     2.31s Getting device orientation
+2026-12-08 19:07:25.584818-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     2.31s Getting device orientation
+2026-12-08 19:07:25.585550-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:25.585600-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:25.586701-0500 maestro-driver-iosUITests-Runner[30287:34704339] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:25.588260-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:25.588573-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     2.31s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:25.673982-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     2.40s Checking existence of `StatusBar (First Match)`
+    t =     2.41s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     2.43s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:25.715269-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.041252970695495605
+2026-12-08 19:07:25.715319-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:25.715626-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.0003000497817993164
+2026-12-08 19:07:25.715653-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:25.716399-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0007309913635253906
+    t =     2.44s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:25.725527-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:25.731352-0500 maestro-driver-iosUITests-Runner[30287:34704339] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     2.46s Getting device orientation
+2026-12-08 19:07:25.733120-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     2.46s Getting device orientation
+2026-12-08 19:07:25.733823-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:25.733886-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:25.734803-0500 maestro-driver-iosUITests-Runner[30287:34704340] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:25.736005-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:25.736389-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     2.46s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:25.818367-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     2.54s Checking existence of `StatusBar (First Match)`
+    t =     2.56s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     2.57s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:25.858245-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.03984701633453369
+2026-12-08 19:07:25.858293-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:25.858594-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.00029206275939941406
+2026-12-08 19:07:25.858629-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:25.859158-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0005199909210205078
+    t =     2.58s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:25.868207-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:25.874441-0500 maestro-driver-iosUITests-Runner[30287:34704340] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     2.60s Getting device orientation
+2026-12-08 19:07:25.876334-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     2.60s Getting device orientation
+2026-12-08 19:07:25.877059-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:25.877119-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:25.878001-0500 maestro-driver-iosUITests-Runner[30287:34704338] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:25.879192-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:25.879538-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     2.60s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:25.960551-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     2.68s Checking existence of `StatusBar (First Match)`
+    t =     2.70s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     2.71s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:25.993871-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.03328895568847656
+2026-12-08 19:07:25.993922-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:25.994269-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.0003390312194824219
+2026-12-08 19:07:25.994306-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:25.994897-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0005840063095092773
+    t =     2.72s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:26.002580-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:26.013311-0500 maestro-driver-iosUITests-Runner[30287:34704555] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     2.74s Getting device orientation
+2026-12-08 19:07:26.014981-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     2.74s Getting device orientation
+2026-12-08 19:07:26.015592-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:26.015653-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:26.016689-0500 maestro-driver-iosUITests-Runner[30287:34704340] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:26.017843-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:26.018122-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     2.74s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:26.100522-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     2.82s Checking existence of `StatusBar (First Match)`
+    t =     2.84s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     2.85s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:26.138982-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.03842902183532715
+2026-12-08 19:07:26.139027-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:26.139358-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.0003210306167602539
+2026-12-08 19:07:26.139394-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:26.139956-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0005530118942260742
+    t =     2.86s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:26.149181-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:26.156486-0500 maestro-driver-iosUITests-Runner[30287:34704340] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     2.88s Getting device orientation
+2026-12-08 19:07:26.158485-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     2.88s Getting device orientation
+2026-12-08 19:07:26.159231-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:26.159296-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:26.160247-0500 maestro-driver-iosUITests-Runner[30287:34704342] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:26.161462-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:26.161788-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     2.89s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:26.242210-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     2.97s Checking existence of `StatusBar (First Match)`
+    t =     2.98s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     2.99s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:26.282503-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.04026198387145996
+2026-12-08 19:07:26.282549-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:26.282867-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.00030791759490966797
+2026-12-08 19:07:26.282901-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:26.283427-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0005179643630981445
+    t =     3.01s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:26.291296-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:26.296927-0500 maestro-driver-iosUITests-Runner[30287:34704338] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     3.02s Getting device orientation
+2026-12-08 19:07:26.298903-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     3.02s Getting device orientation
+2026-12-08 19:07:26.299661-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:26.299724-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:26.300632-0500 maestro-driver-iosUITests-Runner[30287:34704339] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:26.301889-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:26.302151-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     3.03s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:26.383035-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     3.11s Checking existence of `StatusBar (First Match)`
+    t =     3.12s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     3.13s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:26.415473-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.03240799903869629
+2026-12-08 19:07:26.415524-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:26.415810-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.00027000904083251953
+2026-12-08 19:07:26.415847-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:26.416405-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0005470514297485352
+    t =     3.14s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:26.424782-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:26.430656-0500 maestro-driver-iosUITests-Runner[30287:34704338] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     3.15s Getting device orientation
+2026-12-08 19:07:26.432627-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     3.16s Getting device orientation
+2026-12-08 19:07:26.433506-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:26.433573-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:26.434643-0500 maestro-driver-iosUITests-Runner[30287:34704342] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:26.435980-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:26.436289-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     3.16s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:26.522041-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     3.25s Checking existence of `StatusBar (First Match)`
+    t =     3.26s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     3.28s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:26.565086-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.04301095008850098
+2026-12-08 19:07:26.565143-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:26.565504-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.00034797191619873047
+2026-12-08 19:07:26.565544-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:26.566094-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0005379915237426758
+    t =     3.29s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:26.575660-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:26.581847-0500 maestro-driver-iosUITests-Runner[30287:34704555] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     3.31s Getting device orientation
+2026-12-08 19:07:26.584261-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     3.31s Getting device orientation
+2026-12-08 19:07:26.585165-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:26.585261-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:26.586465-0500 maestro-driver-iosUITests-Runner[30287:34704338] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:26.588072-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:26.588413-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     3.31s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:26.925779-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     3.65s Checking existence of `StatusBar (First Match)`
+    t =     3.67s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     3.68s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:26.966972-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.04115891456604004
+2026-12-08 19:07:26.967023-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:26.967331-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.0002989768981933594
+2026-12-08 19:07:26.967370-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:26.968044-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0006619691848754883
+    t =     3.69s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:26.977461-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:26.983103-0500 maestro-driver-iosUITests-Runner[30287:34704339] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     3.71s Getting device orientation
+2026-12-08 19:07:26.985311-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     3.71s Getting device orientation
+2026-12-08 19:07:26.985937-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:26.986009-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:26.986980-0500 maestro-driver-iosUITests-Runner[30287:34704556] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:26.988215-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:26.988540-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     3.71s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:27.090866-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     3.82s Checking existence of `StatusBar (First Match)`
+    t =     3.83s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     3.84s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:27.124393-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.0334930419921875
+2026-12-08 19:07:27.124444-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:27.124876-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.0004209280014038086
+2026-12-08 19:07:27.124908-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:27.125483-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0005660057067871094
+    t =     3.85s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:27.134371-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:27.143881-0500 maestro-driver-iosUITests-Runner[30287:34704556] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     3.87s Getting device orientation
+2026-12-08 19:07:27.145847-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     3.87s Getting device orientation
+2026-12-08 19:07:27.146698-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:27.146755-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:27.147907-0500 maestro-driver-iosUITests-Runner[30287:34704340] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:27.149373-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:27.149742-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     3.87s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:27.268263-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     3.99s Checking existence of `StatusBar (First Match)`
+    t =     4.01s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     4.02s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:27.313007-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.04471099376678467
+2026-12-08 19:07:27.313057-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:27.313468-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.0003960132598876953
+2026-12-08 19:07:27.313521-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:27.314104-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0005739927291870117
+    t =     4.04s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:27.324197-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:27.329670-0500 maestro-driver-iosUITests-Runner[30287:34704340] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     4.05s Getting device orientation
+2026-12-08 19:07:27.331764-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     4.06s Getting device orientation
+2026-12-08 19:07:27.332564-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:27.332630-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:27.333634-0500 maestro-driver-iosUITests-Runner[30287:34704556] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:27.334986-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:27.335261-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     4.06s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:27.438237-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     4.16s Checking existence of `StatusBar (First Match)`
+    t =     4.17s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     4.19s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:27.473768-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.035498976707458496
+2026-12-08 19:07:27.473816-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:27.474227-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.0003789663314819336
+2026-12-08 19:07:27.474299-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:27.475055-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.000738978385925293
+    t =     4.20s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:27.483476-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:27.488494-0500 maestro-driver-iosUITests-Runner[30287:34704340] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     4.21s Getting device orientation
+2026-12-08 19:07:27.490345-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     4.21s Getting device orientation
+2026-12-08 19:07:27.491142-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:27.491261-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:27.492532-0500 maestro-driver-iosUITests-Runner[30287:34704342] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:27.494042-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:27.494362-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     4.22s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:27.587209-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     4.31s Checking existence of `StatusBar (First Match)`
+    t =     4.33s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     4.34s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:27.628869-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.04162395000457764
+2026-12-08 19:07:27.628928-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:27.629297-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.0003590583801269531
+2026-12-08 19:07:27.629333-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:27.630007-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0006649494171142578
+    t =     4.35s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:27.639143-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:27.644194-0500 maestro-driver-iosUITests-Runner[30287:34704340] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     4.37s Getting device orientation
+2026-12-08 19:07:27.646362-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     4.37s Getting device orientation
+2026-12-08 19:07:27.647189-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:27.647276-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:27.648298-0500 maestro-driver-iosUITests-Runner[30287:34704338] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:27.649668-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:27.649948-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     4.37s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:27.733305-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     4.46s Checking existence of `StatusBar (First Match)`
+    t =     4.47s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     4.48s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:27.772831-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.03949594497680664
+2026-12-08 19:07:27.772876-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:27.773213-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.0003279447555541992
+2026-12-08 19:07:27.773248-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:27.773838-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0005810260772705078
+    t =     4.50s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:27.782729-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:27.788426-0500 maestro-driver-iosUITests-Runner[30287:34704339] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     4.51s Getting device orientation
+2026-12-08 19:07:27.790373-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     4.51s Getting device orientation
+2026-12-08 19:07:27.791165-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:27.791237-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:27.792194-0500 maestro-driver-iosUITests-Runner[30287:34704340] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:27.793632-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:27.794009-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     4.52s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:27.874596-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     4.60s Checking existence of `StatusBar (First Match)`
+    t =     4.61s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     4.62s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:27.907547-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.03291893005371094
+2026-12-08 19:07:27.907595-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:27.907927-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.00032198429107666016
+2026-12-08 19:07:27.907963-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:27.908507-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0005350112915039062
+    t =     4.63s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:27.916136-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:27.925262-0500 maestro-driver-iosUITests-Runner[30287:34704342] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     4.65s Getting device orientation
+2026-12-08 19:07:27.927071-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     4.65s Getting device orientation
+2026-12-08 19:07:27.927785-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:27.927849-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:27.928815-0500 maestro-driver-iosUITests-Runner[30287:34704556] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:27.930017-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:27.930288-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     4.65s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:28.010285-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     4.73s Checking existence of `StatusBar (First Match)`
+    t =     4.75s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     4.75s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:28.041989-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.031677961349487305
+2026-12-08 19:07:28.042029-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:28.042310-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.00027298927307128906
+2026-12-08 19:07:28.042348-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:28.042922-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0005639791488647461
+    t =     4.77s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:28.050571-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:28.060520-0500 maestro-driver-iosUITests-Runner[30287:34704342] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     4.78s Getting device orientation
+2026-12-08 19:07:28.062298-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     4.79s Getting device orientation
+2026-12-08 19:07:28.062941-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:28.063002-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:28.063876-0500 maestro-driver-iosUITests-Runner[30287:34704556] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:28.065056-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:28.065375-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     4.79s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:28.146302-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     4.87s Checking existence of `StatusBar (First Match)`
+    t =     4.88s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     4.89s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:28.178781-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.03244805335998535
+2026-12-08 19:07:28.178828-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:28.179155-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.0003190040588378906
+2026-12-08 19:07:28.179189-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:28.179770-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0005729198455810547
+    t =     4.90s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:28.187702-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:28.193159-0500 maestro-driver-iosUITests-Runner[30287:34704338] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     4.92s Getting device orientation
+2026-12-08 19:07:28.194946-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     4.92s Getting device orientation
+2026-12-08 19:07:28.195606-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:28.195653-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:28.196471-0500 maestro-driver-iosUITests-Runner[30287:34704339] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:28.197654-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:28.197951-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     4.92s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:28.276139-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     5.00s Checking existence of `StatusBar (First Match)`
+    t =     5.01s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     5.02s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:28.307911-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.0317460298538208
+2026-12-08 19:07:28.307959-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:28.308288-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.0003210306167602539
+2026-12-08 19:07:28.308320-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:28.308919-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0005890130996704102
+    t =     5.03s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:28.316468-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:28.326306-0500 maestro-driver-iosUITests-Runner[30287:34704338] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     5.05s Getting device orientation
+2026-12-08 19:07:28.327925-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     5.05s Getting device orientation
+2026-12-08 19:07:28.328540-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:28.328608-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:28.329477-0500 maestro-driver-iosUITests-Runner[30287:34704555] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:28.330587-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:28.330946-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     5.06s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:28.408989-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     5.13s Checking existence of `StatusBar (First Match)`
+    t =     5.14s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     5.15s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:28.440445-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.03143203258514404
+2026-12-08 19:07:28.440492-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:28.440783-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.0002830028533935547
+2026-12-08 19:07:28.440814-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:28.441362-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0005390644073486328
+    t =     5.17s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:28.448991-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:28.458519-0500 maestro-driver-iosUITests-Runner[30287:34704342] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     5.18s Getting device orientation
+2026-12-08 19:07:28.459961-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     5.18s Getting device orientation
+2026-12-08 19:07:28.460601-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:28.460657-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:28.461786-0500 maestro-driver-iosUITests-Runner[30287:34704340] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:28.462809-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:28.463091-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     5.19s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:28.540503-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     5.26s Checking existence of `StatusBar (First Match)`
+    t =     5.28s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     5.28s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:28.572155-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.031625986099243164
+2026-12-08 19:07:28.572205-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:28.572527-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.0003139972686767578
+2026-12-08 19:07:28.572560-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:28.573175-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0006029605865478516
+    t =     5.30s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:28.580570-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:28.590455-0500 maestro-driver-iosUITests-Runner[30287:34704555] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     5.31s Getting device orientation
+2026-12-08 19:07:28.591918-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     5.32s Getting device orientation
+2026-12-08 19:07:28.592553-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:28.592619-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:28.593496-0500 maestro-driver-iosUITests-Runner[30287:34704339] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:28.594579-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:28.594850-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     5.32s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:28.673241-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     5.40s Checking existence of `StatusBar (First Match)`
+    t =     5.41s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     5.42s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:28.705006-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.031738996505737305
+2026-12-08 19:07:28.705052-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:28.705358-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.0002980232238769531
+2026-12-08 19:07:28.705397-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:28.705934-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0005309581756591797
+    t =     5.43s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:28.713401-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:28.723083-0500 maestro-driver-iosUITests-Runner[30287:34704556] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     5.45s Getting device orientation
+2026-12-08 19:07:28.724640-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     5.45s Getting device orientation
+2026-12-08 19:07:28.725338-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:28.725395-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:28.726329-0500 maestro-driver-iosUITests-Runner[30287:34704339] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:28.727430-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:28.727716-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     5.45s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:28.805413-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     5.53s Checking existence of `StatusBar (First Match)`
+    t =     5.54s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     5.55s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:28.837075-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.03162801265716553
+2026-12-08 19:07:28.837122-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:28.837411-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.00028204917907714844
+2026-12-08 19:07:28.837453-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:28.837973-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0005099773406982422
+    t =     5.56s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:28.847320-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:28.858169-0500 maestro-driver-iosUITests-Runner[30287:34704556] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     5.58s Getting device orientation
+2026-12-08 19:07:28.859951-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     5.58s Getting device orientation
+2026-12-08 19:07:28.860597-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:28.860658-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:28.861927-0500 maestro-driver-iosUITests-Runner[30287:34704342] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:28.862911-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:28.863160-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     5.59s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:28.941455-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     5.67s Checking existence of `StatusBar (First Match)`
+    t =     5.68s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     5.69s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:28.977529-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.036038994789123535
+2026-12-08 19:07:28.977581-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:28.977949-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.0003559589385986328
+2026-12-08 19:07:28.977988-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:28.978732-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0007320642471313477
+    t =     5.70s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:28.988585-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:28.994180-0500 maestro-driver-iosUITests-Runner[30287:34704342] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     5.72s Getting device orientation
+2026-12-08 19:07:28.996230-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     5.72s Getting device orientation
+2026-12-08 19:07:28.996938-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:28.996988-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:28.997946-0500 maestro-driver-iosUITests-Runner[30287:34704339] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:28.999192-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:28.999500-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     5.72s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:29.083915-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     5.81s Checking existence of `StatusBar (First Match)`
+    t =     5.82s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     5.83s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:29.123458-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.039512038230895996
+2026-12-08 19:07:29.123499-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:29.123805-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.0002980232238769531
+2026-12-08 19:07:29.123833-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:29.124414-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0005700588226318359
+    t =     5.85s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:29.133787-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:29.139109-0500 maestro-driver-iosUITests-Runner[30287:34704342] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     5.86s Getting device orientation
+2026-12-08 19:07:29.141007-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     5.87s Getting device orientation
+2026-12-08 19:07:29.141716-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:29.141778-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:29.142669-0500 maestro-driver-iosUITests-Runner[30287:34704556] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:29.143847-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:29.144145-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     5.87s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:29.224188-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     5.95s Checking existence of `StatusBar (First Match)`
+    t =     5.96s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     5.97s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:29.256349-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.0321270227432251
+2026-12-08 19:07:29.256393-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:29.256665-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.00026607513427734375
+2026-12-08 19:07:29.256700-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:29.257323-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0006129741668701172
+    t =     5.98s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:29.265168-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:29.273539-0500 maestro-driver-iosUITests-Runner[30287:34704342] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     6.00s Getting device orientation
+2026-12-08 19:07:29.275290-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     6.00s Getting device orientation
+2026-12-08 19:07:29.275986-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:29.276031-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:29.276838-0500 maestro-driver-iosUITests-Runner[30287:34704339] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:29.278012-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:29.278299-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     6.00s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:29.357243-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     6.08s Checking existence of `StatusBar (First Match)`
+    t =     6.09s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     6.10s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:29.388728-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.03145599365234375
+2026-12-08 19:07:29.388779-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:29.389061-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.0002770423889160156
+2026-12-08 19:07:29.389105-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:29.389732-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.00061798095703125
+    t =     6.11s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:29.397630-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:29.410166-0500 maestro-driver-iosUITests-Runner[30287:34704342] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     6.13s Getting device orientation
+2026-12-08 19:07:29.411938-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     6.14s Getting device orientation
+2026-12-08 19:07:29.412596-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:29.412634-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:29.413505-0500 maestro-driver-iosUITests-Runner[30287:34704556] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:29.414647-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:29.414930-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     6.14s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:29.493634-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     6.22s Checking existence of `StatusBar (First Match)`
+    t =     6.23s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     6.24s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:29.525232-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.03157007694244385
+2026-12-08 19:07:29.525283-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:29.525626-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.0003349781036376953
+2026-12-08 19:07:29.525662-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:29.526253-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0005789995193481445
+    t =     6.25s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:29.533801-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:29.542911-0500 maestro-driver-iosUITests-Runner[30287:34704341] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     6.27s Getting device orientation
+2026-12-08 19:07:29.544558-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     6.27s Getting device orientation
+2026-12-08 19:07:29.545214-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:29.545274-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:29.546510-0500 maestro-driver-iosUITests-Runner[30287:34704339] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:29.547494-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:29.547755-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     6.27s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:29.626013-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     6.35s Checking existence of `StatusBar (First Match)`
+    t =     6.36s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     6.37s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:29.657974-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.031932950019836426
+2026-12-08 19:07:29.658019-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:29.658342-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.0003110170364379883
+2026-12-08 19:07:29.658378-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:29.658936-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0005459785461425781
+    t =     6.38s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:29.666387-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:29.675368-0500 maestro-driver-iosUITests-Runner[30287:34704341] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     6.40s Getting device orientation
+2026-12-08 19:07:29.676922-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     6.40s Getting device orientation
+2026-12-08 19:07:29.677565-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:29.677610-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:29.678685-0500 maestro-driver-iosUITests-Runner[30287:34704342] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:29.679632-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:29.679910-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     6.40s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:29.757589-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     6.48s Checking existence of `StatusBar (First Match)`
+    t =     6.49s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     6.50s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:29.789243-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.03163003921508789
+2026-12-08 19:07:29.789285-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:29.789569-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.0002760887145996094
+2026-12-08 19:07:29.789608-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:29.790160-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0005419254302978516
+    t =     6.51s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:29.797916-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:29.806424-0500 maestro-driver-iosUITests-Runner[30287:34704339] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     6.53s Getting device orientation
+2026-12-08 19:07:29.808049-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     6.53s Getting device orientation
+2026-12-08 19:07:29.808733-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:29.808785-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:29.809622-0500 maestro-driver-iosUITests-Runner[30287:34704556] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:29.810642-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:29.810917-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     6.54s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:29.890266-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     6.61s Checking existence of `StatusBar (First Match)`
+    t =     6.63s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     6.63s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:29.921433-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.031138062477111816
+2026-12-08 19:07:29.921476-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:29.921812-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.0003279447555541992
+2026-12-08 19:07:29.921850-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:29.922476-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0006159543991088867
+    t =     6.65s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:29.929751-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:29.937565-0500 maestro-driver-iosUITests-Runner[30287:34704339] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     6.66s Getting device orientation
+2026-12-08 19:07:29.939169-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     6.66s Getting device orientation
+2026-12-08 19:07:29.939850-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:29.939919-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:29.940900-0500 maestro-driver-iosUITests-Runner[30287:34704342] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:29.941872-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:29.942133-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     6.67s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:30.021561-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     6.75s Checking existence of `StatusBar (First Match)`
+    t =     6.76s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     6.77s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:30.053118-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.03152799606323242
+2026-12-08 19:07:30.053162-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:30.053496-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.00032210350036621094
+2026-12-08 19:07:30.053534-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:30.054140-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0005970001220703125
+    t =     6.78s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:30.061573-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:30.070757-0500 maestro-driver-iosUITests-Runner[30287:34704555] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     6.79s Getting device orientation
+2026-12-08 19:07:30.072211-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     6.80s Getting device orientation
+2026-12-08 19:07:30.072829-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:30.072900-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:30.073975-0500 maestro-driver-iosUITests-Runner[30287:34704341] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:30.075030-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:30.075334-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     6.80s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:30.153134-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     6.88s Checking existence of `StatusBar (First Match)`
+    t =     6.89s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     6.90s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:30.184869-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.031707048416137695
+2026-12-08 19:07:30.184918-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:30.185380-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.00044596195220947266
+2026-12-08 19:07:30.185431-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:30.186084-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0006390810012817383
+    t =     6.91s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:30.194082-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:30.201614-0500 maestro-driver-iosUITests-Runner[30287:34704340] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     6.93s Getting device orientation
+2026-12-08 19:07:30.203416-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     6.93s Getting device orientation
+2026-12-08 19:07:30.204134-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:30.204186-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:30.205395-0500 maestro-driver-iosUITests-Runner[30287:34704342] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:30.206506-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:30.206823-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     6.93s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:30.285889-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     7.01s Checking existence of `StatusBar (First Match)`
+    t =     7.02s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     7.03s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:30.317861-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.03194403648376465
+2026-12-08 19:07:30.317904-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:30.318241-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.00032508373260498047
+2026-12-08 19:07:30.318274-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:30.318889-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0006070137023925781
+    t =     7.04s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:30.326404-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:30.335450-0500 maestro-driver-iosUITests-Runner[30287:34704341] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     7.06s Getting device orientation
+2026-12-08 19:07:30.337181-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     7.06s Getting device orientation
+2026-12-08 19:07:30.337946-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:30.338011-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:30.339268-0500 maestro-driver-iosUITests-Runner[30287:34704339] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:30.340925-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:30.341317-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     7.07s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:30.423946-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     7.15s Checking existence of `StatusBar (First Match)`
+    t =     7.16s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     7.17s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:30.464083-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.04010200500488281
+2026-12-08 19:07:30.464135-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:30.464444-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.0003000497817993164
+2026-12-08 19:07:30.464483-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:30.465074-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0005800724029541016
+    t =     7.19s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:30.473972-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:30.478502-0500 maestro-driver-iosUITests-Runner[30287:34704555] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     7.20s Getting device orientation
+2026-12-08 19:07:30.480397-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     7.20s Getting device orientation
+2026-12-08 19:07:30.481085-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:30.481150-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:30.481915-0500 maestro-driver-iosUITests-Runner[30287:34704339] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:30.483074-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:30.483393-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     7.21s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:30.562466-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     7.29s Checking existence of `StatusBar (First Match)`
+    t =     7.30s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     7.31s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:30.595657-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.03315699100494385
+2026-12-08 19:07:30.595710-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:30.595984-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.00026798248291015625
+2026-12-08 19:07:30.596023-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:30.596689-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0006579160690307617
+    t =     7.32s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:30.604456-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:30.609960-0500 maestro-driver-iosUITests-Runner[30287:34704339] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     7.33s Getting device orientation
+2026-12-08 19:07:30.611759-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     7.34s Getting device orientation
+2026-12-08 19:07:30.612406-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:30.612466-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:30.613306-0500 maestro-driver-iosUITests-Runner[30287:34704341] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:30.614634-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:30.614903-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     7.34s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:30.693668-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     7.42s Checking existence of `StatusBar (First Match)`
+    t =     7.43s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     7.44s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:30.725665-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.03196406364440918
+2026-12-08 19:07:30.725714-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:30.726051-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.00032699108123779297
+2026-12-08 19:07:30.726083-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:30.726720-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0006279945373535156
+    t =     7.45s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:30.735907-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:30.742337-0500 maestro-driver-iosUITests-Runner[30287:34704340] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     7.47s Getting device orientation
+2026-12-08 19:07:30.744238-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     7.47s Getting device orientation
+2026-12-08 19:07:30.745100-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:30.745166-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:30.746028-0500 maestro-driver-iosUITests-Runner[30287:34704339] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:30.747249-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:30.747525-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     7.47s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:30.830811-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     7.55s Checking existence of `StatusBar (First Match)`
+    t =     7.57s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     7.58s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:30.873112-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.042268991470336914
+2026-12-08 19:07:30.873162-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:30.873446-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.0002779960632324219
+2026-12-08 19:07:30.873486-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:30.874060-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0005630254745483398
+    t =     7.60s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:30.882991-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:30.887984-0500 maestro-driver-iosUITests-Runner[30287:34704341] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     7.61s Getting device orientation
+2026-12-08 19:07:30.889834-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     7.61s Getting device orientation
+2026-12-08 19:07:30.890475-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:30.890521-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:30.891312-0500 maestro-driver-iosUITests-Runner[30287:34704555] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:30.892448-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:30.892740-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     7.62s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:30.972338-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     7.70s Checking existence of `StatusBar (First Match)`
+    t =     7.71s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     7.72s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:31.005008-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.0326390266418457
+2026-12-08 19:07:31.005058-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:31.005462-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.00038993358612060547
+2026-12-08 19:07:31.005504-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:31.006105-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0005910396575927734
+    t =     7.73s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:31.014065-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:31.027643-0500 maestro-driver-iosUITests-Runner[30287:34704340] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =     7.75s Getting device orientation
+2026-12-08 19:07:31.029869-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     7.75s Getting device orientation
+2026-12-08 19:07:31.030804-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:31.030922-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:31.032046-0500 maestro-driver-iosUITests-Runner[30287:34704341] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:31.033816-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:31.034191-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =     7.76s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:31.123520-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =     7.85s Checking existence of `StatusBar (First Match)`
+    t =     7.87s Get all elements bound by index for: Descendants matching type StatusBar
+    t =     7.88s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:31.170581-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.04702603816986084
+2026-12-08 19:07:31.170656-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:31.171190-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.0005129575729370117
+2026-12-08 19:07:31.171242-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:31.172016-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0007519721984863281
+    t =     7.90s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:31.181901-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:31.189306-0500 maestro-driver-iosUITests-Runner[30287:34704339] [FlyingFox] <127.0.0.1> request: GET /isScreenStatic
+2026-12-08 19:07:31.319098-0500 maestro-driver-iosUITests-Runner[30287:34704555] [FlyingFox] <127.0.0.1> request: GET /screenshot
+2026-12-08 19:07:31.465931-0500 maestro-driver-iosUITests-Runner[30287:34704341] [FlyingFox] <127.0.0.1> request: POST /touch
+2026-12-08 19:07:31.469719-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =     8.19s Getting device orientation
+2026-12-08 19:07:31.470792-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+    t =     8.19s Getting device orientation
+2026-12-08 19:07:31.471359-0500 maestro-driver-iosUITests-Runner[30287:34704183] Tapping 165.0, 822.0
+    t =     8.20s Getting device orientation
+2026-12-08 19:07:31.804539-0500 maestro-driver-iosUITests-Runner[30287:34704183] Tapping took 0.3312720060348511
+2026-12-08 19:07:31.805992-0500 maestro-driver-iosUITests-Runner[30287:34704556] [FlyingFox] <127.0.0.1> request: GET /isScreenStatic
+2026-12-08 19:07:31.923558-0500 maestro-driver-iosUITests-Runner[30287:34704339] [FlyingFox] <127.0.0.1> request: GET /isScreenStatic
+2026-12-08 19:07:32.048300-0500 maestro-driver-iosUITests-Runner[30287:34704340] [FlyingFox] <127.0.0.1> request: GET /isScreenStatic
+2026-12-08 19:07:32.171437-0500 maestro-driver-iosUITests-Runner[30287:34704556] [FlyingFox] <127.0.0.1> request: GET /isScreenStatic
+2026-12-08 19:07:32.287214-0500 maestro-driver-iosUITests-Runner[30287:34704340] [FlyingFox] <127.0.0.1> request: GET /isScreenStatic
+2026-12-08 19:07:32.406121-0500 maestro-driver-iosUITests-Runner[30287:34704556] [FlyingFox] <127.0.0.1> request: GET /isScreenStatic
+2026-12-08 19:07:32.520098-0500 maestro-driver-iosUITests-Runner[30287:34704339] [FlyingFox] <127.0.0.1> request: GET /isScreenStatic
+2026-12-08 19:07:32.633157-0500 maestro-driver-iosUITests-Runner[30287:34704556] [FlyingFox] <127.0.0.1> request: GET /isScreenStatic
+2026-12-08 19:07:32.748178-0500 maestro-driver-iosUITests-Runner[30287:34704340] [FlyingFox] <127.0.0.1> request: GET /isScreenStatic
+2026-12-08 19:07:32.862286-0500 maestro-driver-iosUITests-Runner[30287:34704341] [FlyingFox] <127.0.0.1> request: GET /isScreenStatic
+2026-12-08 19:07:32.979309-0500 maestro-driver-iosUITests-Runner[30287:34704342] [FlyingFox] <127.0.0.1> request: GET /isScreenStatic
+2026-12-08 19:07:33.092823-0500 maestro-driver-iosUITests-Runner[30287:34704555] [FlyingFox] <127.0.0.1> request: GET /isScreenStatic
+2026-12-08 19:07:33.205229-0500 maestro-driver-iosUITests-Runner[30287:34704342] [FlyingFox] <127.0.0.1> request: GET /isScreenStatic
+2026-12-08 19:07:33.323389-0500 maestro-driver-iosUITests-Runner[30287:34704339] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =    10.05s Getting device orientation
+2026-12-08 19:07:33.325550-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =    10.05s Getting device orientation
+2026-12-08 19:07:33.326372-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:33.326423-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:33.327296-0500 maestro-driver-iosUITests-Runner[30287:34704342] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:33.328609-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:33.328946-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =    10.05s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:33.540553-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =    10.26s Checking existence of `StatusBar (First Match)`
+    t =    10.28s Get all elements bound by index for: Descendants matching type StatusBar
+    t =    10.29s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:33.580306-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.039721012115478516
+2026-12-08 19:07:33.580357-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:33.580654-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.0002900362014770508
+2026-12-08 19:07:33.580682-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:33.581314-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0006029605865478516
+    t =    10.31s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:33.590322-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:33.604716-0500 maestro-driver-iosUITests-Runner[30287:34704342] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =    10.33s Getting device orientation
+2026-12-08 19:07:33.607109-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =    10.33s Getting device orientation
+2026-12-08 19:07:33.608135-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:33.608243-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:33.609409-0500 maestro-driver-iosUITests-Runner[30287:34704340] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:33.611322-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:33.611734-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =    10.34s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:33.707377-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =    10.43s Checking existence of `StatusBar (First Match)`
+    t =    10.45s Get all elements bound by index for: Descendants matching type StatusBar
+    t =    10.46s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:33.746194-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.038784027099609375
+2026-12-08 19:07:33.746241-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:33.746598-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.00032901763916015625
+2026-12-08 19:07:33.746630-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:33.747153-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0005069971084594727
+    t =    10.47s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:33.755199-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:33.762207-0500 maestro-driver-iosUITests-Runner[30287:34704342] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =    10.49s Getting device orientation
+2026-12-08 19:07:33.764012-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =    10.49s Getting device orientation
+2026-12-08 19:07:33.764806-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:33.764871-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:33.765921-0500 maestro-driver-iosUITests-Runner[30287:34704555] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:33.767176-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:33.767469-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =    10.49s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:33.854111-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =    10.58s Checking existence of `StatusBar (First Match)`
+    t =    10.59s Get all elements bound by index for: Descendants matching type StatusBar
+    t =    10.60s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:33.886669-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.032527923583984375
+2026-12-08 19:07:33.886710-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:33.887039-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.0003210306167602539
+2026-12-08 19:07:33.887091-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:33.887667-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0005459785461425781
+    t =    10.61s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:33.897388-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:33.906446-0500 maestro-driver-iosUITests-Runner[30287:34704341] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =    10.63s Getting device orientation
+2026-12-08 19:07:33.908356-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =    10.63s Getting device orientation
+2026-12-08 19:07:33.909119-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:33.909194-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:33.910147-0500 maestro-driver-iosUITests-Runner[30287:34704342] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:33.911431-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:33.911791-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =    10.64s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:34.003154-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =    10.73s Checking existence of `StatusBar (First Match)`
+    t =    10.74s Get all elements bound by index for: Descendants matching type StatusBar
+    t =    10.75s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:34.042823-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.039636969566345215
+2026-12-08 19:07:34.042872-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:34.043184-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.0003039836883544922
+2026-12-08 19:07:34.043247-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:34.043793-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0005170106887817383
+    t =    10.77s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:34.052757-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:34.058696-0500 maestro-driver-iosUITests-Runner[30287:34704339] [FlyingFox] <127.0.0.1> request: POST /deviceInfo
+    t =    10.78s Getting device orientation
+2026-12-08 19:07:34.060455-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+    t =    10.78s Getting device orientation
+2026-12-08 19:07:34.061153-0500 maestro-driver-iosUITests-Runner[30287:34704183] Returning cached screen size
+2026-12-08 19:07:34.061216-0500 maestro-driver-iosUITests-Runner[30287:34704183] Device orientation is 1
+2026-12-08 19:07:34.062066-0500 maestro-driver-iosUITests-Runner[30287:34704342] [FlyingFox] <127.0.0.1> request: POST /viewHierarchy
+2026-12-08 19:07:34.063268-0500 maestro-driver-iosUITests-Runner[30287:34704183] Detected running apps: ["dev.vespin.ios"]
+2026-12-08 19:07:34.063583-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Start] View hierarchy snapshot for Application 'dev.vespin.ios'
+    t =    10.79s Find the Application 'dev.vespin.ios'
+2026-12-08 19:07:34.151372-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch status bar hierarchy - start
+    t =    10.88s Checking existence of `StatusBar (First Match)`
+    t =    10.89s Get all elements bound by index for: Descendants matching type StatusBar
+    t =    10.90s Find the StatusBar (Element at index 0)
+2026-12-08 19:07:34.184789-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch status bar hierarchy - duration 0.033387064933776855
+2026-12-08 19:07:34.184835-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch Safari WebView hierarchy - start
+2026-12-08 19:07:34.185140-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch Safari WebView hierarchy - duration 0.0002970695495605469
+2026-12-08 19:07:34.185174-0500 maestro-driver-iosUITests-Runner[30287:34704183] [ViewHierarchyHandler] Fetch hosted extension hierarchy - start
+2026-12-08 19:07:34.185727-0500 maestro-driver-iosUITests-Runner[30287:34704183] Fetch hosted extension hierarchy - duration 0.0005249977111816406
+    t =    10.91s Find the Application 'com.apple.springboard'
+2026-12-08 19:07:34.193558-0500 maestro-driver-iosUITests-Runner[30287:34704183] [Done] View hierarchy snapshot for Application 'dev.vespin.ios' 
+2026-12-08 19:07:34.216515-0500 maestro-driver-iosUITests-Runner[30287:34704555] [FlyingFox] <127.0.0.1> request: GET /screenshot
