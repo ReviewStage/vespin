@@ -107,6 +107,10 @@ export function electronBuilderSignOptions(configuration, teamIds) {
 
   const ownEntitlements = new Map([
     [path.resolve(contents, BUNDLED_HOST.launcherPath), BUNDLED_HOST_ENTITLEMENTS.launcher],
+    [
+      path.resolve(contents, BUNDLED_HOST.smolvmService.launcherPath),
+      BUNDLED_HOST_ENTITLEMENTS.launcher,
+    ],
     [path.resolve(contents, BUNDLED_HOST.nodePath), BUNDLED_HOST_ENTITLEMENTS.node],
     [path.join(smolvm, BUNDLED_HOST.smolvm.binary), BUNDLED_HOST_ENTITLEMENTS.smolvm],
   ]);
