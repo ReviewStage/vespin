@@ -134,6 +134,24 @@ const findToken = SqlSchema.findOneOption({
     ),
 });
 
+const lockToken = SqlSchema.findAll({
+  Request: MemberRequestSchema,
+  Result: Schema.Struct({ userId: Schema.String }),
+  execute: ({ organizationId, userId }) =>
+    Database.use((db) =>
+      db
+        .select({ userId: slackConfigToken.userId })
+        .from(slackConfigToken)
+        .where(
+          and(
+            eq(slackConfigToken.organizationId, organizationId),
+            eq(slackConfigToken.userId, userId),
+          ),
+        )
+        .for("update"),
+    ),
+});
+
 const deleteToken = SqlSchema.findAll({
   Request: MemberRequestSchema,
   Result: Schema.Struct({ userId: Schema.String }),
@@ -233,6 +251,13 @@ export function slackConfigTokenOf(
       accessTokenExpiresAt: row.accessTokenExpiresAt,
     });
   });
+}
+
+export function lockSlackConfigToken(
+  organizationId: string,
+  userId: string,
+): TaskStoreEffect<boolean> {
+  return Effect.map(lockToken({ organizationId, userId }), (locked) => locked.length > 0);
 }
 
 export function removeSlackConfigToken(
