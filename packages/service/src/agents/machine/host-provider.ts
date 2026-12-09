@@ -367,11 +367,11 @@ function hostProviderFor(placement: DevicePlacement, needs: HostProviderNeeds) {
       const row = yield* stored(hostSandboxNamed(name));
 
       if (Option.isNone(row) || row.value.desiredState === HOST_SANDBOX_STATE.DELETED) return;
-      yield* stored(markHostSandboxWanted(name, HOST_SANDBOX_STATE.DELETED));
       yield* asked(row.value, { kind: SANDBOX_REQUEST_KIND.DELETE, args: {} }).pipe(
+        Effect.andThen(stored(markHostSandboxWanted(name, HOST_SANDBOX_STATE.DELETED))),
         Effect.catch(() =>
           Effect.logWarning(
-            "a host sandbox's delete did not reach its machine, and stands as wanted",
+            "a host sandbox's delete did not reach its machine, and is asked again at its next delete",
           ),
         ),
       );

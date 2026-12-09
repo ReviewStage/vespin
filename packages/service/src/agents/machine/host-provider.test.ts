@@ -11,6 +11,7 @@ import {
   sandboxRequestsWaiting,
 } from "@repo/database/models/sandbox-request-store";
 import { agentTable } from "@repo/database/schemas/agent";
+import { device } from "@repo/database/schemas/device";
 import { sandboxRequest } from "@repo/database/schemas/device-agent";
 import { conversations } from "@repo/database/schemas/storage";
 import {
@@ -20,7 +21,7 @@ import {
   openAgentOnOwnTask,
   openWorkspace,
 } from "@repo/database/testing";
-import { AGENT_MACHINE } from "@repo/features/agent-wire";
+import { AGENT_MACHINE, MAC_PRESENCE } from "@repo/features/agent-wire";
 import {
   DEVICE_ARCH,
   DEVICE_CAPABILITY,
@@ -411,6 +412,55 @@ it.layer(getTestDB())("a host VM reached through its device's requests", (it) =>
           [SANDBOX_REQUEST_KIND.CREATE, SANDBOX_REQUEST_KIND.STOP],
         );
       }),
+  );
+
+  it.effect("deletes a VM its Mac was away for at the next delete once the Mac is back", () =>
+    Effect.gen(function* () {
+      const { userId, deviceId } = yield* openHostDevice;
+      const memory = memorySandbox();
+      const seen: Seen[] = [];
+      const context = yield* Effect.context<DatabaseServices>();
+      const answering = Effect.orDie(deviceAnswered(userId, deviceId, memory.provider, seen));
+
+      const registry = sandboxRegistry(
+        [hostSandboxEntry({ context, keys: KEYS, image: Effect.succeed(PINNED_IMAGE) })],
+        { deploymentDefault: undefined, unextendedCap: Duration.hours(5) },
+      );
+
+      const service = yield* registry.open({
+        kind: SANDBOX_PLACEMENT.DEVICE,
+        provider: SANDBOX_PROVIDER.HOST,
+        userId,
+        deviceId,
+        arch: DEVICE_ARCH.ARM64,
+      });
+
+      const made = yield* answeredUntilDone(
+        service.create({
+          label: `agent-sandbox-${randomUUID()}`,
+          from: { blank: true },
+          tags: {},
+          env: {},
+        }),
+        answering,
+      );
+
+      const seenAt = (at: number) =>
+        Database.use((db) =>
+          db
+            .update(device)
+            .set({ lastSeenAt: new Date(at) })
+            .where(eq(device.id, deviceId)),
+        );
+
+      const now = yield* Clock.currentTimeMillis;
+      yield* seenAt(now - MAC_PRESENCE.FRESH_MS * 2);
+      yield* Effect.ignore(service.delete(made.name));
+      yield* seenAt(now);
+      yield* answeredUntilDone(Effect.ignore(service.delete(made.name)), answering);
+
+      assert.equal(yield* Effect.promise(() => memory.provider.sandbox.getById(made.name)), null);
+    }),
   );
 
   it.effect("deletes a host agent's VM on its Mac when its workspace is deleted", () =>
