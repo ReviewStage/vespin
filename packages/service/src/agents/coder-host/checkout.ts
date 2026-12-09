@@ -77,28 +77,30 @@ const commitAuthorOf = (userId: string) =>
 export interface AgentRequesters {
   readonly author: string;
   readonly coRequesters: readonly string[];
+  readonly background: boolean;
 }
 
-function requestersOf(owner: string, origins: readonly SubjectOrigin[]): AgentRequesters {
+function requestersOf(agent: Agent, origins: readonly SubjectOrigin[]): AgentRequesters {
   const asked = origins.flatMap((each) =>
     each.requesterUserId === null ? [] : [each.requesterUserId],
   );
 
-  const [author = owner, ...rest] = [...new Set(asked)];
+  const [author = agent.userId, ...rest] = [...new Set(asked)];
+  const traced = origins.length > 0 || automationRun(agent) !== undefined;
 
-  return { author, coRequesters: rest };
+  return { author, coRequesters: rest, background: asked.length === 0 && traced };
 }
 
 export const agentRequesters = (agent: Agent) =>
-  Effect.map(readAgentOriginsUngated(agent.id), (origins) => requestersOf(agent.userId, origins));
+  Effect.map(readAgentOriginsUngated(agent.id), (origins) => requestersOf(agent, origins));
 
 const readAuthor = /* @__PURE__ */ Effect.fn("web/agentReadAuthor")(function* (
   agent: WithRepository<Agent>,
 ): Effect.fn.Return<AgentAuthor, StoreFailure, CheckoutServices> {
-  if (automationRun(agent) !== undefined) return AGENT_AUTHOR.APP_AUTOMATION;
-
   if (agent.githubAccess === GITHUB_ACCESS.TOKEN) return AGENT_AUTHOR.TOKEN;
-  const { author } = yield* agentRequesters(agent);
+  const { author, background } = yield* agentRequesters(agent);
+
+  if (background) return AGENT_AUTHOR.APP_AUTOMATION;
 
   if (appAuthors(yield* commitAuthorOf(author))) return AGENT_AUTHOR.APP_CHOSEN;
   const app = yield* GitHubApp;

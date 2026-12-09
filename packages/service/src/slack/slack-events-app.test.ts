@@ -616,14 +616,18 @@ it.layer(SUITE)("our Slack route", (it) => {
   );
 
   it.effect(
-    "a Manager's first tag in a thread hands it the thread's first message and the members' messages before the tag, leaving out bots'",
+    "a Manager's first tag in a thread hands it the thread's first message and the members' messages before the tag, leaving out bots', and a long first message never crowds out the replies nearest the tag",
     () =>
       Effect.gen(function* () {
         const root = "1700000005.000100";
         const fake = fakeSlack([]);
 
         const thread = [
-          { ts: root, user: "U0ALICE", text: "checkout is failing for EU cards" },
+          {
+            ts: root,
+            user: "U0ALICE",
+            text: `checkout is failing for EU cards ${"stack frame ".repeat(2_000)}`,
+          },
           { ts: "1700000005.000200", bot_id: "B0SENTRY", text: "Sentry: 41 new events" },
           { ts: "1700000005.000300", user: "U0BOB", text: "only since the Stripe upgrade" },
           { ts: "1700000005.000500", user: "U0BOB", text: "after the tag" },
