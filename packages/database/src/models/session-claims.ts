@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, lte } from "drizzle-orm";
-import { Clock, Data, Duration, Effect, Schema, type Scope } from "effect";
+import { Clock, Data, Duration, Effect, Option, Schema, type Scope } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { sessionClaimTable } from "../schemas/session-claim.js";
@@ -11,6 +11,10 @@ export const SESSION_CLAIM = {
   WAIT: Duration.minutes(2),
   POLL: Duration.millis(250),
 } as const;
+
+export class SessionClaimLost extends Data.TaggedError("SessionClaimLost")<{
+  readonly sessionId: string;
+}> {}
 
 export class SessionClaimBusy extends Data.TaggedError("SessionClaimBusy")<{
   readonly sessionId: string;
@@ -92,20 +96,34 @@ const claimedWithin = (sessionId: string, holder: string, wait: Duration.Duratio
     }
   });
 
-const renewedWhileHeld = (sessionId: string, holder: string) =>
+const renewed = (sessionId: string, holder: string, now: number) =>
+  renewOne({ sessionId, holder, heldUntil: heldUntilFrom(now) }).pipe(
+    Effect.map((rows) => Option.some(rows.length > 0)),
+    Effect.catch((failure) =>
+      Effect.as(
+        Effect.logWarning(`a session claim was not renewed: ${failure._tag}`),
+        Option.none<boolean>(),
+      ),
+    ),
+  );
+
+const keptWhileHeld = (sessionId: string, holder: string) =>
   Effect.gen(function* () {
+    let renewedAt = yield* Clock.currentTimeMillis;
+
     while (true) {
       yield* Effect.sleep(SESSION_CLAIM.RENEW);
       const now = yield* Clock.currentTimeMillis;
+      const answer = yield* renewed(sessionId, holder, now);
 
-      const renewed = yield* renewOne({ sessionId, holder, heldUntil: heldUntilFrom(now) }).pipe(
-        Effect.map((rows) => rows.length > 0),
-        Effect.catch((failure) =>
-          Effect.as(Effect.logWarning(`a session claim was not renewed: ${failure._tag}`), true),
-        ),
-      );
-
-      if (!renewed) return yield* Effect.logWarning("a session claim was lost while held");
+      if (Option.isSome(answer) && answer.value) {
+        renewedAt = now;
+      } else if (
+        Option.isSome(answer) ||
+        now >= renewedAt + Duration.toMillis(SESSION_CLAIM.HOLD)
+      ) {
+        return yield* new SessionClaimLost({ sessionId });
+      }
     }
   });
 
@@ -114,26 +132,22 @@ const letGo = (sessionId: string, holder: string) =>
     Effect.catch((failure) => Effect.logWarning(`a session claim was not let go: ${failure._tag}`)),
   );
 
-export function sessionClaimed(
-  sessionId: string,
-  wait: Duration.Duration = SESSION_CLAIM.WAIT,
-): Effect.Effect<void, SessionClaimBusy | StoreFailure, Scope.Scope | DatabaseServices> {
-  return Effect.gen(function* () {
-    const holder = randomUUID();
-    yield* Effect.addFinalizer(() => letGo(sessionId, holder));
-    yield* claimedWithin(sessionId, holder, wait);
-    yield* Effect.forkScoped(renewedWhileHeld(sessionId, holder));
-  });
-}
-
 export function withSessionClaim<A, E, R>(
   sessionId: string,
   held: Effect.Effect<A, E, R>,
   wait: Duration.Duration = SESSION_CLAIM.WAIT,
 ): Effect.Effect<
   A,
-  E | SessionClaimBusy | StoreFailure,
+  E | SessionClaimBusy | SessionClaimLost | StoreFailure,
   Exclude<R, Scope.Scope> | DatabaseServices
 > {
-  return Effect.scoped(Effect.andThen(sessionClaimed(sessionId, wait), held));
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const holder = randomUUID();
+      yield* Effect.addFinalizer(() => letGo(sessionId, holder));
+      yield* claimedWithin(sessionId, holder, wait);
+
+      return yield* Effect.raceFirst(held, keptWhileHeld(sessionId, holder));
+    }),
+  );
 }
