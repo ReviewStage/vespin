@@ -19,6 +19,7 @@ import {
   FiberSet,
   Match,
   Option,
+  Schedule,
   Schema,
   Stream,
   SubscriptionRef,
@@ -31,6 +32,7 @@ import {
   type SmolvmExec,
   type SmolvmExecAsk,
   type SmolvmFailure,
+  type SmolvmMachine,
   smolvmCreate,
   smolvmDelete,
   smolvmDrain,
@@ -41,6 +43,8 @@ import {
 } from "./node/smolvm-client.js";
 
 const REREAD = Duration.seconds(2);
+
+const ANSWER_RESENT = { TIMES: 3, EVERY: Duration.seconds(5) } as const;
 
 const ROOT = "root";
 
@@ -89,6 +93,8 @@ type VmRequest = Extract<
   }
 >;
 
+type VmArgs<K extends VmRequest["kind"]> = Extract<VmRequest, { readonly kind: K }>["args"];
+
 const VM_KINDS: ReadonlySet<string> = new Set<VmRequest["kind"]>([
   SANDBOX_REQUEST_KIND.CREATE,
   SANDBOX_REQUEST_KIND.START,
@@ -105,6 +111,10 @@ const failed = (reason: string): SandboxOutcome => ({
 const UNSUPPORTED: SandboxOutcome = { outcome: SANDBOX_OUTCOME.UNSUPPORTED };
 
 class VmStepFailed extends Data.TaggedError("VmStepFailed")<{ readonly reason: string }> {}
+
+class AnswerUnsaved extends Data.TaggedError("AnswerUnsaved")<{}> {}
+
+type AnswerFailure = SmolvmFailure | VmStepFailed;
 
 const reasonOf = Match.type<SmolvmFailure | VmStepFailed>().pipe(
   Match.tagsExhaustive({
@@ -150,80 +160,86 @@ const vmAnswers = (socket: string, arch: DeviceArch) => {
         : Effect.succeed(machine),
     );
 
-  const answered = (name: string, request: VmRequest) => {
-    switch (request.kind) {
-      case SANDBOX_REQUEST_KIND.CREATE: {
-        const { args } = request;
+  const created = (name: string, args: VmArgs<typeof SANDBOX_REQUEST_KIND.CREATE>) => {
+    if (args.source !== undefined || args.branchable) return Effect.succeed(UNSUPPORTED);
 
-        if (args.source !== undefined || args.branchable) return Effect.succeed(UNSUPPORTED);
-
-        return smolvmCreate(socket, {
-          name,
-          image: `${SANDBOX_IMAGE_REPOSITORY}@${args.image}`,
-          cpus: args.vcpus,
-          memoryMb: args.memoryMib,
-          network: true,
-        }).pipe(
-          Effect.andThen(
-            smolvmStart(socket, name).pipe(
-              Effect.andThen(madeUser(name, args.user, args.homeFolders)),
-              Effect.onError(() => Effect.ignore(smolvmDelete(socket, name))),
-            ),
-          ),
-          Effect.as<SandboxOutcome>({
-            outcome: SANDBOX_OUTCOME.DONE,
-            answer: { kind: SANDBOX_REQUEST_KIND.CREATE, arch },
-          }),
-        );
-      }
-
-      case SANDBOX_REQUEST_KIND.START:
-        return standing(name).pipe(
-          Effect.flatMap((machine) =>
-            machine.state === SMOLVM_MACHINE_STATE.RUNNING
-              ? Effect.void
-              : smolvmStart(socket, name),
-          ),
-          Effect.as<SandboxOutcome>({
-            outcome: SANDBOX_OUTCOME.DONE,
-            answer: { kind: SANDBOX_REQUEST_KIND.START },
-          }),
-        );
-      case SANDBOX_REQUEST_KIND.STOP:
-        return standing(name).pipe(
-          Effect.flatMap((machine) =>
-            machine.state === SMOLVM_MACHINE_STATE.RUNNING ? smolvmStop(socket, name) : Effect.void,
-          ),
-          Effect.as<SandboxOutcome>({
-            outcome: SANDBOX_OUTCOME.DONE,
-            answer: { kind: SANDBOX_REQUEST_KIND.STOP },
-          }),
-        );
-      case SANDBOX_REQUEST_KIND.GET:
-        return Effect.map(
-          smolvmMachine(socket, name),
-          (machine): SandboxOutcome => ({
-            outcome: SANDBOX_OUTCOME.DONE,
-            answer:
-              machine === undefined
-                ? { kind: SANDBOX_REQUEST_KIND.GET, state: SANDBOX_VM_STATE.MISSING }
-                : {
-                    kind: SANDBOX_REQUEST_KIND.GET,
-                    state:
-                      machine.state === SMOLVM_MACHINE_STATE.RUNNING
-                        ? SANDBOX_VM_STATE.RUNNING
-                        : SANDBOX_VM_STATE.STOPPED,
-                    arch,
-                  },
-          }),
-        );
-      case SANDBOX_REQUEST_KIND.DELETE:
-        return Effect.as(smolvmDelete(socket, name), {
-          outcome: SANDBOX_OUTCOME.DONE,
-          answer: { kind: SANDBOX_REQUEST_KIND.DELETE },
-        } satisfies SandboxOutcome);
-    }
+    return smolvmCreate(socket, {
+      name,
+      image: `${SANDBOX_IMAGE_REPOSITORY}@${args.image}`,
+      cpus: args.vcpus,
+      memoryMb: args.memoryMib,
+      network: true,
+    }).pipe(
+      Effect.tapErrorTag("SmolvmUnanswered", () => Effect.ignore(smolvmDelete(socket, name))),
+      Effect.andThen(
+        smolvmStart(socket, name).pipe(
+          Effect.andThen(madeUser(name, args.user, args.homeFolders)),
+          Effect.onError(() => Effect.ignore(smolvmDelete(socket, name))),
+        ),
+      ),
+      Effect.as<SandboxOutcome>({
+        outcome: SANDBOX_OUTCOME.DONE,
+        answer: { kind: SANDBOX_REQUEST_KIND.CREATE, arch },
+      }),
+    );
   };
+
+  const started = (name: string) =>
+    standing(name).pipe(
+      Effect.flatMap((machine) =>
+        machine.state === SMOLVM_MACHINE_STATE.RUNNING ? Effect.void : smolvmStart(socket, name),
+      ),
+      Effect.as<SandboxOutcome>({
+        outcome: SANDBOX_OUTCOME.DONE,
+        answer: { kind: SANDBOX_REQUEST_KIND.START },
+      }),
+    );
+
+  const stopped = (name: string) =>
+    standing(name).pipe(
+      Effect.flatMap((machine) =>
+        machine.state === SMOLVM_MACHINE_STATE.RUNNING ? smolvmStop(socket, name) : Effect.void,
+      ),
+      Effect.as<SandboxOutcome>({
+        outcome: SANDBOX_OUTCOME.DONE,
+        answer: { kind: SANDBOX_REQUEST_KIND.STOP },
+      }),
+    );
+
+  const stateOf = (machine: SmolvmMachine | undefined): SandboxOutcome => ({
+    outcome: SANDBOX_OUTCOME.DONE,
+    answer:
+      machine === undefined
+        ? { kind: SANDBOX_REQUEST_KIND.GET, state: SANDBOX_VM_STATE.MISSING }
+        : {
+            kind: SANDBOX_REQUEST_KIND.GET,
+            state:
+              machine.state === SMOLVM_MACHINE_STATE.RUNNING
+                ? SANDBOX_VM_STATE.RUNNING
+                : SANDBOX_VM_STATE.STOPPED,
+            arch,
+          },
+  });
+
+  const deleted = (name: string) =>
+    Effect.as(smolvmDelete(socket, name), {
+      outcome: SANDBOX_OUTCOME.DONE,
+      answer: { kind: SANDBOX_REQUEST_KIND.DELETE },
+    } satisfies SandboxOutcome);
+
+  const answered = (
+    name: string,
+    request: VmRequest,
+  ): Effect.Effect<SandboxOutcome, AnswerFailure> =>
+    Match.value(request).pipe(
+      Match.discriminatorsExhaustive("kind")({
+        [SANDBOX_REQUEST_KIND.CREATE]: ({ args }) => created(name, args),
+        [SANDBOX_REQUEST_KIND.START]: () => started(name),
+        [SANDBOX_REQUEST_KIND.STOP]: () => stopped(name),
+        [SANDBOX_REQUEST_KIND.GET]: () => Effect.map(smolvmMachine(socket, name), stateOf),
+        [SANDBOX_REQUEST_KIND.DELETE]: () => deleted(name),
+      }),
+    );
 
   return (claimed: ClaimedSandboxRequest): Effect.Effect<SandboxOutcome> => {
     if (!VM_KINDS.has(claimed.kind)) return Effect.succeed(UNSUPPORTED);
@@ -261,6 +277,21 @@ export function composeSandboxRequests(
     const services = yield* Effect.context<Reporter | HttpClient.HttpClient>();
     const outcomeOf = vmAnswers(socket, arch);
     const inFlight = new Set<string>();
+    const lanes = new Map<string, WaitingSandboxRequest[]>();
+
+    const delivered = (id: string, outcome: SandboxOutcome) =>
+      client.answerSandboxRequest(deviceId, id, outcome).pipe(
+        Effect.flatMap((saved) => (saved ? Effect.void : Effect.fail(new AnswerUnsaved()))),
+        Effect.retry({
+          times: ANSWER_RESENT.TIMES,
+          schedule: Schedule.spaced(ANSWER_RESENT.EVERY),
+        }),
+        Effect.catch(() =>
+          Effect.flatMap(Reporter, ({ report }) =>
+            Effect.sync(() => report("the service did not keep a sandbox request's answer")),
+          ),
+        ),
+      );
 
     const answered = (waiting: WaitingSandboxRequest) =>
       Effect.gen(function* () {
@@ -268,8 +299,32 @@ export function composeSandboxRequests(
 
         if (claimed === undefined || !("args" in claimed)) return;
         const outcome = yield* outcomeOf(claimed);
-        yield* client.answerSandboxRequest(deviceId, claimed.id, outcome);
+        yield* delivered(claimed.id, outcome);
       }).pipe(Effect.ensuring(Effect.sync(() => inFlight.delete(waiting.id))));
+
+    const laneRun = (name: string): Effect.Effect<void, never, Reporter | HttpClient.HttpClient> =>
+      Effect.suspend(() => {
+        const next = lanes.get(name)?.shift();
+
+        if (next === undefined) {
+          lanes.delete(name);
+
+          return Effect.void;
+        }
+
+        return Effect.andThen(answered(next), laneRun(name));
+      });
+
+    const queued = (answering: FiberSet.FiberSet, request: WaitingSandboxRequest) =>
+      Effect.suspend(() => {
+        inFlight.add(request.id);
+        const lane = lanes.get(request.sandboxName);
+
+        if (lane !== undefined) return Effect.sync(() => lane.push(request));
+        lanes.set(request.sandboxName, [request]);
+
+        return Effect.asVoid(FiberSet.run(answering, laneRun(request.sandboxName)));
+      });
 
     const followed = (answering: FiberSet.FiberSet) =>
       Effect.forever(
@@ -280,10 +335,7 @@ export function composeSandboxRequests(
 
           if (fresh.length === 0) return yield* Effect.sleep(REREAD);
 
-          for (const request of fresh) {
-            inFlight.add(request.id);
-            yield* FiberSet.run(answering, answered(request));
-          }
+          yield* Effect.forEach(fresh, (request) => queued(answering, request), { discard: true });
         }),
       );
 
