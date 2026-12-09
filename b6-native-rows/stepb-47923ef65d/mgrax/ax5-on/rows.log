@@ -6,11 +6,11 @@ Running on B6 iPhone 18 Pro - iOS 27.2 - 1AF27066-F1D6-4203-B0A9-E4D9334A2332
 Launch app "dev.vespin.ios" (launch arguments: {fixture=inbox, nativeRows=true})... COMPLETED
 Assert that id: tasks-tab is visible... COMPLETED
 Tap on id: tasks-tab... COMPLETED
-Assert that "Teammate invitations" is visible... FAILED
+Assert that "Weekly digest email" is visible... FAILED
 
-Assertion is false: "Teammate invitations" is visible
+Assertion is false: "Weekly digest email" is visible
 
-Assertion '"Teammate invitations" is visible' failed. Check the UI hierarchy in debug artifacts to verify the element state and properties.
+Assertion '"Weekly digest email" is visible' failed. Check the UI hierarchy in debug artifacts to verify the element state and properties.
 
 Possible causes:
 - Element selector may be incorrect - check if there are similar elements with slightly different names/properties.
@@ -19,4 +19,4 @@ Possible causes:
 
 ==== Debug output (logs & screenshots) ====
 
-/Users/deanstratakos/vespin-mini-rig/out/b6/rounds/stepb-47923ef65d/mgrax/ax5-on/rows/2026-12-08_194311
+/Users/deanstratakos/vespin-mini-rig/out/b6/rounds/stepb-47923ef65d/mgrax/ax5-on/rows/2026-12-08_194753
