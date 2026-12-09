@@ -12,10 +12,12 @@ import {
   type FieldChange,
   fieldKind,
   type HeldRows,
+  type KeptAnswer,
   type PoolRead,
   type RestoredBehind,
   ROW_GONE,
   type RowKind,
+  type RowsStore,
   readByField,
   type StoredKind,
   type WriteDeclaration,
@@ -1326,6 +1328,106 @@ it.effect(
         yield* Fiber.join(restoring);
 
         assert.deepEqual(names(owner.rows), ["Ada"]);
+      }),
+    ),
+);
+
+function storedRows(
+  keyed: (keys: readonly string[]) => Effect.Effect<readonly Row[] | undefined>,
+  loaded: Effect.Effect<readonly Row[] | undefined>,
+) {
+  const answered: KeptAnswer[] = [];
+
+  const rows: RowsStore = {
+    answered: (answer) =>
+      Effect.sync(() => {
+        answered.push(answer);
+      }),
+    loaded: () =>
+      Effect.map(loaded, (found) =>
+        found === undefined ? undefined : { rows: found, cursor: { at: "1" } },
+      ),
+    held: () => Effect.succeed({ keys: [ADA.id, BO.id, CY.id], cursor: { at: "1" } }),
+    keyed: (_read, keys) => keyed(keys),
+  };
+
+  return { answered, rows };
+}
+
+it.effect(
+  "a read whose rows behind its first window fail to load, whole too, neither lets go of them on disk nor keeps its cursor, so the next launch reads it whole",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const store = storedRows(
+          (keys) => Effect.succeed(keys.includes(BO.id) ? undefined : [ADA]),
+          Effect.undefined,
+        );
+
+        const pool = yield* entityPool({
+          mintKey: () => "key",
+          replayedForMs: Number.POSITIVE_INFINITY,
+          replayRefused: Effect.void,
+          store: { collections: () => undefined, rows: store.rows },
+        });
+
+        const owner = yield* standing(
+          pool,
+          { owns: true, restores: FIRST_OF_HELD, kept: KEPT },
+          UNSTORED,
+        );
+
+        yield* owner.rows.answer([ADA, { id: "d", name: "Di" }], {
+          held: [ADA.id, BO.id, CY.id, "d"],
+          cursor: { at: "2" },
+        });
+
+        assert.deepEqual(
+          store.answered.map(({ held, deleted, cursor }) => ({
+            whole: "every" in held,
+            deleted,
+            cursor,
+          })),
+          [{ whole: false, deleted: [], cursor: undefined }],
+        );
+      }),
+    ),
+);
+
+it.effect(
+  "a row deleted here while a read restores it whole, after its part failed to load, stays deleted once the whole read lands",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const released = yield* Deferred.make<void>();
+
+        const store = storedRows(
+          (keys) => Effect.succeed(keys.includes(BO.id) ? undefined : [ADA]),
+          Effect.as(Deferred.await(released), [ADA, BO, CY]),
+        );
+
+        const pool = yield* entityPool({
+          mintKey: () => "key",
+          replayedForMs: Number.POSITIVE_INFINITY,
+          replayRefused: Effect.void,
+          store: { collections: () => undefined, rows: store.rows },
+        });
+
+        const owner = yield* standing(
+          pool,
+          { owns: true, restores: FIRST_OF_HELD, kept: KEPT },
+          UNSTORED,
+        );
+
+        const restoring = yield* Effect.forkChild(owner.rows.restored);
+        yield* Effect.yieldNow;
+        const elsewhere = yield* standing(pool, {}, UNSTORED);
+        yield* elsewhere.rows.answer([BO]);
+        yield* pool.write({ ...writing(REMOVED, undefined), kind: UNSTORED }, BO.id);
+        yield* Deferred.succeed(released, undefined);
+        yield* Fiber.join(restoring);
+
+        assert.deepEqual(names(owner.rows), ["Ada", "Cy"]);
       }),
     ),
 );

@@ -1,5 +1,6 @@
 import type { FirstWindow, RowCollection } from "@repo/sync";
 import { createLiveQueryCollection } from "@tanstack/db";
+import { heldApart } from "./task-list-archived.js";
 import type { AgentRow, PlanRow } from "./task-list-rows.js";
 
 const FIRST_TASKS = 24;
@@ -39,5 +40,5 @@ export function firstPlans(
 }
 
 export function leadingAgent(agent: AgentRow): boolean {
-  return agent.archivedAt === null;
+  return !heldApart(agent);
 }

@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { HOSTED_API_ERROR } from "@repo/features";
-import { AGENT_MACHINE } from "@repo/features/agent-wire";
+import { AGENT_BRIEF, AGENT_MACHINE } from "@repo/features/agent-wire";
 import {
   DESCRIPTION_COMMENT_ACTOR,
   DESCRIPTION_COMMENT_ENTRY,
@@ -184,7 +184,9 @@ const RESTORES_HELD_PLATFORM = Layer.mergeAll(
   }),
 );
 
-let archivedReads: Promise<void> | undefined;
+interface ArchivedGate {
+  reads?: Promise<void> | undefined;
+}
 
 const ARCHIVED_ID = "4a7e0c3d-2b1f-4e5a-9c8d-";
 
@@ -202,10 +204,13 @@ const archivedAlone = (parameter: LocalDatabaseValue): boolean => {
   );
 };
 
-const archivedHeld = (connection: LocalDatabaseConnection): LocalDatabaseConnection => ({
+const archivedHeld = (
+  connection: LocalDatabaseConnection,
+  gate: ArchivedGate,
+): LocalDatabaseConnection => ({
   ...connection,
   allAsync: async (sql, parameters) => {
-    const held = archivedReads;
+    const held = gate.reads;
 
     if (held !== undefined && parameters.some(archivedAlone)) await held;
 
@@ -213,18 +218,19 @@ const archivedHeld = (connection: LocalDatabaseConnection): LocalDatabaseConnect
   },
 });
 
-const ARCHIVED_HELD_PLATFORM = Layer.mergeAll(
-  NodeFileSystem.layer,
-  NodePath.layer,
-  Layer.effect(
-    LocalDatabaseDriver,
-    Effect.gen(function* () {
-      const driver = yield* LocalDatabaseDriver;
+const archivedHeldPlatform = (gate: ArchivedGate) =>
+  Layer.mergeAll(
+    NodeFileSystem.layer,
+    NodePath.layer,
+    Layer.effect(
+      LocalDatabaseDriver,
+      Effect.gen(function* () {
+        const driver = yield* LocalDatabaseDriver;
 
-      return { ...driver, open: (file: string) => archivedHeld(driver.open(file)) };
-    }),
-  ).pipe(Layer.provide(nodeSqliteDriverLayer)),
-);
+        return { ...driver, open: (file: string) => archivedHeld(driver.open(file), gate) };
+      }),
+    ).pipe(Layer.provide(nodeSqliteDriverLayer)),
+  );
 
 const PLATFORMS = [
   ["on the local store", LOCAL_PLATFORM, false],
@@ -358,8 +364,10 @@ it.effect.each(PLATFORMS)(
 
 it.effect(
   "at a relaunch over a large kept store, the kept list is said drawn with its unarchived agent before the archived agents behind it are read",
-  () =>
-    Effect.gen(function* () {
+  () => {
+    const gate: ArchivedGate = {};
+
+    return Effect.gen(function* () {
       const directory = yield* temporaryDirectoryScoped("tasks-kept-archived-");
       const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
       const working = agentListRow(INVITES, 20);
@@ -367,6 +375,7 @@ it.effect(
       const archived = Array.from({ length: 300 }, (_, at) => ({
         ...agentListRow(INVITES, 30 + at),
         id: `${ARCHIVED_ID}${at.toString(16).padStart(12, "0")}`,
+        brief: AGENT_BRIEF.BLANK,
         archivedAt: 1_000 + at,
       }));
 
@@ -379,7 +388,7 @@ it.effect(
       yield* Scope.close(quit, Exit.void);
 
       const released = Promise.withResolvers<void>();
-      archivedReads = released.promise;
+      gate.reads = released.promise;
 
       const { pool } = yield* launched;
 
@@ -387,7 +396,7 @@ it.effect(
       yield* relaunched.settled;
       const said = relaunched.told.find((view) => view.listed === true);
       const saidAgents = said?.taskAgents?.map((each) => each.id) ?? [];
-      archivedReads = undefined;
+      gate.reads = undefined;
       released.resolve();
 
       assert.ok(
@@ -398,7 +407,8 @@ it.effect(
         saidAgents.length < archived.length,
         "while the archived agents behind it are still unread",
       );
-    }).pipe(Effect.provide(ARCHIVED_HELD_PLATFORM)),
+    }).pipe(Effect.provide(archivedHeldPlatform(gate)));
+  },
 );
 
 it.effect("with nothing kept, a list the service answers empty is said drawn", () =>
