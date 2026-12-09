@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { agyPath } from "@repo/agent-runner/agy-install";
+import { agyInstallScript, agyPath } from "@repo/agent-runner/agy-install";
 import { AGENT_USER, AGY_FOLDER, AGY_PIN } from "@repo/agent-runner/pins";
 import {
   beginGeminiPlanLogin,
@@ -23,7 +23,7 @@ import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
 } from "@repo/features/provider-key-wire";
-import { Sandbox, type SandboxError } from "@repo/sandbox";
+import { type CommandExit, Sandbox, type SandboxError } from "@repo/sandbox";
 import { Data, DateTime, Duration, Effect, Match, Option, Predicate, Redacted } from "effect";
 import type { AgentBaseSeam } from "../agents/coder-host/agent-image.js";
 import { onDeploymentSandbox } from "../agents/sandbox-placement.js";
@@ -80,6 +80,7 @@ const LOGIN_ENV = {
 const GEMINI_PLAN_HINT = "Google AI";
 
 const LOGIN_STEP = {
+  AGY_PRESENT: "agy-present",
   OUTPUT_READ: "output-read",
   FILES_READ: "files-read",
   CODE_HANDED: "code-handed",
@@ -157,6 +158,15 @@ function failureSaid(failure: LoginFailure | LoginStartFailed): string {
 const loginFailureLogged = (what: string) => (failure: LoginFailure | LoginStartFailed) =>
   Effect.logWarning(`A Google AI plan login's ${what} failed: ${failureSaid(failure)}`);
 
+const agyExitLogged = (exit: Option.Option<CommandExit>) =>
+  Option.match(
+    Option.filter(exit, (code) => code !== null && code !== 0),
+    {
+      onNone: () => Effect.void,
+      onSome: (code) => Effect.logWarning(`A Google AI plan login's agy exited ${code}`),
+    },
+  );
+
 const asRoot = (sandboxName: string, step: LoginStep, script: string) =>
   Effect.flatMap(Sandbox, (api) =>
     api.run(sandboxName, { command: "sudo", args: ["-n", "sh", "-c", script] }),
@@ -218,15 +228,16 @@ const loginStarted = (label: string, fromBase: AgentBaseSeam) =>
       }),
     );
 
-    const commandId = yield* api
-      .start(name, {
+    const commandId = yield* Effect.andThen(
+      asRoot(name, LOGIN_STEP.AGY_PRESENT, agyInstallScript()),
+      api.start(name, {
         user: AGENT_USER,
         command: "sh",
         args: ["-c", loginScript()],
         cwd: AGY_HOME,
         env: LOGIN_ENV,
-      })
-      .pipe(Effect.tapError(() => sandboxDeleted(name)));
+      }),
+    ).pipe(Effect.tapError(() => sandboxDeleted(name)));
 
     return { name, commandId };
   });
@@ -371,7 +382,8 @@ export const pollGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function* (
           Option.fromNullishOr(SIGN_IN_ADDRESS.exec(text)?.[0]),
         );
 
-        if (ended) return yield* settle(GEMINI_PLAN_LOGIN.REFUSED);
+        if (ended)
+          return yield* Effect.andThen(agyExitLogged(exit), settle(GEMINI_PLAN_LOGIN.REFUSED));
 
         return Option.isNone(address)
           ? answer(GEMINI_PLAN_LOGIN.STARTING)
@@ -395,7 +407,9 @@ export const pollGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function* (
 
       const waited = now.getTime() - row.codeSentAt.getTime() >= Duration.toMillis(SIGN_IN_WAIT);
 
-      if (ended || waited) return yield* settle(GEMINI_PLAN_LOGIN.REFUSED);
+      if (ended || waited) {
+        return yield* Effect.andThen(agyExitLogged(exit), settle(GEMINI_PLAN_LOGIN.REFUSED));
+      }
 
       return answer(GEMINI_PLAN_LOGIN.SIGNING_IN);
     }),

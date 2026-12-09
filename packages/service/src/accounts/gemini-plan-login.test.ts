@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import { agyInstallScript } from "@repo/agent-runner/agy-install";
 import { Database } from "@repo/database/core/query";
 import { openProviderKey } from "@repo/database/models/provider-key-seal";
 import { listProviderKeyRows } from "@repo/database/models/provider-key-store";
@@ -99,6 +100,8 @@ const agySandbox = (writesLogin: boolean) => {
 
         return { exitCode: 0, stdout: `${lines.join("\n")}\n`, stderr: "" };
       }
+
+      if (script === agyInstallScript()) return { exitCode: 0, stdout: "", stderr: "" };
 
       return { exitCode: 1, stdout: "", stderr: "" };
     },
