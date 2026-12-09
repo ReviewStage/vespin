@@ -907,31 +907,6 @@ export function feedLay<Entry extends FeedStanding>(
   };
 }
 
-function sameKeys(one: readonly FeedStanding[], other: readonly FeedStanding[]): boolean {
-  return one.length === other.length && one.every((entry, at) => entry.key === other[at]?.key);
-}
-
-export interface FeedLaying<Entry> {
-  readonly entries: readonly Entry[];
-  readonly out: FeedLaidOut<Entry>;
-}
-
-export function feedLaidAlike<Entry extends FeedStanding>(
-  standing: FeedLaying<Entry>,
-  afresh: FeedLaying<Entry>,
-): boolean {
-  const held = standing.out.laid.activity;
-
-  return (
-    sameKeys(standing.entries, afresh.entries) &&
-    sameKeys(standing.out.needsYou, afresh.out.needsYou) &&
-    sameKeys(standing.out.fresh, afresh.out.fresh) &&
-    sameKeys(standing.out.earlier, afresh.out.earlier) &&
-    sameKeys(standing.out.handled, afresh.out.handled) &&
-    [...afresh.out.laid.activity].every(([key, at]) => held.get(key) === at)
-  );
-}
-
 export interface FeedFresh {
   readonly count: number;
   readonly more: boolean;
