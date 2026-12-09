@@ -430,7 +430,9 @@ export function recordSessionSnapshot(
           return { kept: false } as const;
         }
 
-        yield* updateSessionSnapshot({ sessionId, instanceId, snapshotId, at });
+        const updated = yield* updateSessionSnapshot({ sessionId, instanceId, snapshotId, at });
+
+        if (updated.length === 0) return { kept: false } as const;
 
         return { kept: true, replaced: standing.value.snapshotId ?? undefined } as const;
       }),
