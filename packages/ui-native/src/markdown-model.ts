@@ -1378,6 +1378,7 @@ export function markdownShows(
 export function markdownPlain(words: string, repository: string | null): boolean {
   const blocks = markdownBlocks(words, { repository, now: 0, zone: "UTC" });
   const [only] = blocks;
+
   if (blocks.length !== 1 || only?.kind !== MARKDOWN_BLOCK.PARAGRAPH) return false;
 
   const plain = only.runs.every(
