@@ -25,6 +25,7 @@ export const PORT_PROXY = {
   MARK_HEADER: "x-vespin-port-proxy",
   AUTH_HEADER: "x-vespin-proxy-auth",
   STATE_DIRECTORY: `${SANDBOX_STATE_FOLDER}/port-proxy`,
+  BEARER_FILE: `${SANDBOX_STATE_FOLDER}/port-proxy/bearer`,
   WAIT_TENTHS: 50,
   BEARER_BYTES: 32,
   OPEN_TIMEOUT: Duration.seconds(10),

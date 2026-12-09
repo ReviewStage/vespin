@@ -78,6 +78,7 @@
     "./agents/native-events/runner-lines-app": "./src/agents/native-events/runner-lines-app.js",
     "./agents/native-events/runner-transcripts-app": "./src/agents/native-events/runner-transcripts-app.js",
     "./agents/native-events/runner-token-app": "./src/agents/native-events/runner-token-app.js",
+    "./agents/sandbox-git-credential-app": "./src/agents/sandbox-git-credential-app.js",
     "./agents/native-events/runner-pictures-app": "./src/agents/native-events/runner-pictures-app.js",
     "./agents/sandbox-pty": "./src/agents/sandbox-pty.js",
     "./agents/sandbox-lifetime": "./src/agents/sandbox-lifetime.js",

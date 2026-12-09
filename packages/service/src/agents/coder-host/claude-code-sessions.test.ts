@@ -1228,11 +1228,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         const writeHeader = `Basic ${Buffer.from(`x-access-token:${GITHUB_FIXTURE_INSTALLATION_TOKEN}`).toString("base64")}`;
         const written = api.uploads.flatMap((upload) => [...upload.values()]);
         assert.ok(written.includes(GITHUB_FIXTURE_INSTALLATION_TOKEN));
-        assert.ok(
-          written.includes(
-            `[http "https://github.com/"]\n\textraheader = Authorization: ${writeHeader}\n`,
-          ),
-        );
         assert.ok(JSON.stringify(api.runs[clone]?.env).includes(writeHeader));
         assert.equal(api.commands.length, 1);
 

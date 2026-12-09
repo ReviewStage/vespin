@@ -1,4 +1,3 @@
-import { AGY_FOLDER, AGY_PIN } from "@repo/agent-runner/pins";
 import {
   GEMINI_EFFORT,
   type GeminiConfig,
@@ -21,6 +20,7 @@ import {
   type MachineLayout,
   type RunnerCredential,
 } from "../machine/agent-machine.js";
+import { AGY_SIGN_IN } from "../sandbox-credentials.js";
 import { PLAN_REFUSAL, type SessionTurn } from "../sessions/agent-sessions.js";
 import {
   deploymentKeyRing,
@@ -40,11 +40,6 @@ import {
   runnerSessions,
 } from "./runner-sessions.js";
 import type { NativeSessions } from "./runtime-sessions.js";
-
-const AGY_SIGN_IN = {
-  TOKEN: `${AGY_FOLDER.IN_HOME}/${AGY_PIN.LOGIN_FILES.TOKEN}`,
-  AUTH_STATE: `${AGY_FOLDER.IN_HOME}/${AGY_PIN.LOGIN_FILES.AUTH_STATE}`,
-} as const;
 
 function apiKeyCredential(key: Redacted.Redacted<string>): RunnerCredential {
   return { variable: RUNNER_ENV.GEMINI_API_KEY, value: key };
@@ -156,6 +151,13 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
     return Effect.as(asked, { lines: [choice] });
   };
 
+  const signInFiles = (agent: Agent) =>
+    Effect.flatMap(recordedPayer(userId, agent.id), (recorded) =>
+      recorded.payer === AGENT_PAYER.GEMINI_SUBSCRIPTION
+        ? Effect.map(planLaunch(recorded.subscriptionId), (launched) => launched.homeFiles ?? [])
+        : Effect.succeed<readonly HomeFile[]>([]),
+    );
+
   return {
     harness: RUNNER_HARNESS.GEMINI,
     sessionsOnDisk: true,
@@ -164,6 +166,7 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
     launch,
     config,
     ahead,
+    signInFiles,
     commandRoute: geminiCommandRoute,
   };
 }

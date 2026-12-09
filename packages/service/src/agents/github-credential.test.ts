@@ -1,0 +1,110 @@
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { access, mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { promisify } from "node:util";
+import { it } from "@effect/vitest";
+import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
+import { temporaryDirectory } from "@repo/wire/testing";
+import { Effect, Redacted } from "effect";
+import {
+  GITHUB_SETUP_MODE,
+  GITHUB_SETUP_SCRIPT,
+  githubCredentialSetup,
+} from "./github-credential.js";
+
+const run = promisify(execFile);
+
+const SERVICE_URL = "https://app.test/api/agents/git-credential";
+
+const BOX_TOKEN = "box-token-fixture";
+
+const CURL_SHIM = [
+  "#!/bin/sh",
+  'header=""; url=""',
+  'while [ "$#" -gt 0 ]; do',
+  '  case "$1" in --header) header="${2#@}"; shift 2 ;; --max-time) shift 2 ;; -*) shift ;; *) url="$1"; shift ;; esac',
+  "done",
+  `[ "$url" = "${SERVICE_URL}" ] || exit 22`,
+  `grep -qx "Authorization: Bearer ${BOX_TOKEN}" "$header" || exit 22`,
+  'cat > "$HOME/asked"',
+  'asks=$(( $(cat "$HOME/asks" 2>/dev/null || echo 0) + 1 )); echo "$asks" > "$HOME/asks"',
+  "printf 'username=x-access-token\\npassword=fresh-%s\\n' \"$asks\"",
+].join("\n");
+
+const GH_SHIM = [
+  "#!/bin/sh",
+  '[ "$1 $2" = "auth login" ] && printf \'%s\\n\' "$(cat)" >> "$HOME/gh-logins"',
+  "exit 0",
+].join("\n");
+
+const GIT_ASK = "protocol=https\nhost=github.com\npath=Acme/Relay.git\n\n";
+
+it.effect(
+  "git in a set-up home asks the service through the helper, and asks it again once a token is rejected, signing gh in with each",
+  (t) =>
+    Effect.promise(async () => {
+      const root = await temporaryDirectory(t, "git-credential-");
+      const home = join(root, "home");
+      const bin = join(root, "bin");
+      await mkdir(bin, { recursive: true });
+      await writeFile(join(bin, "curl"), CURL_SHIM, { mode: 0o755 });
+      await writeFile(join(bin, "gh"), GH_SHIM, { mode: 0o755 });
+
+      const setup = githubCredentialSetup(
+        {
+          token: Redacted.make("ghs_launch_fixture"),
+          fullName: "Acme/Relay",
+          access: { kind: GITHUB_ACCESS.APP },
+        },
+        { url: SERVICE_URL, token: Redacted.make(BOX_TOKEN) },
+      );
+
+      for (const file of setup.files) {
+        if (file.contents === undefined) continue;
+        await mkdir(dirname(join(home, file.path)), { recursive: true });
+        await writeFile(join(home, file.path), Redacted.value(file.contents), { mode: 0o600 });
+      }
+
+      const env = {
+        PATH: `${bin}:${process.env.PATH ?? ""}`,
+        HOME: home,
+        XDG_CONFIG_HOME: join(home, ".config"),
+        XDG_CACHE_HOME: join(home, ".cache"),
+        GIT_CONFIG_NOSYSTEM: "1",
+        GIT_TERMINAL_PROMPT: "0",
+      };
+
+      const git = (args: readonly string[], input: string) =>
+        new Promise<string>((resolve, reject) => {
+          const child = execFile("git", [...args], { env }, (failure, stdout) =>
+            failure === null ? resolve(stdout) : reject(failure),
+          );
+
+          child.stdin?.end(input);
+        });
+
+      try {
+        assert.equal(setup.mode, GITHUB_SETUP_MODE.HELPER);
+        await run("bash", ["-c", GITHUB_SETUP_SCRIPT, "github-setup", setup.mode], { env });
+
+        const first = await git(["credential", "fill"], GIT_ASK);
+        await git(["credential", "approve"], `${first}\n`);
+        const cached = await git(["credential", "fill"], GIT_ASK);
+        await git(["credential", "reject"], `${cached}\n`);
+        const renewed = await git(["credential", "fill"], GIT_ASK);
+
+        assert.match(first, /\npassword=fresh-1\n/u);
+        assert.match(cached, /\npassword=fresh-1\n/u);
+        assert.match(renewed, /\npassword=fresh-2\n/u);
+        assert.equal(await readFile(join(home, "asked"), "utf8"), `${GIT_ASK.trimEnd()}\n`);
+        assert.equal(
+          await readFile(join(home, "gh-logins"), "utf8"),
+          "ghs_launch_fixture\nfresh-1\nfresh-2\n",
+        );
+        await assert.rejects(access(join(home, ".config/vespin/gh-login")));
+      } finally {
+        await git(["credential-cache", "exit"], "").catch(() => undefined);
+      }
+    }),
+);

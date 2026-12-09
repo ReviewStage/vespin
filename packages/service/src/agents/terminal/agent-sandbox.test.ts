@@ -9,10 +9,12 @@ import { getTestDB, openAccount, openTaskAgent, startTask } from "@repo/database
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { type CommandRun, SANDBOX_STATUS, type SandboxStatus } from "@repo/sandbox";
 import { MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
-import { DateTime, Effect, Layer, Redacted } from "effect";
+import { DateTime, Effect, Layer, Option, Redacted } from "effect";
+import { vi } from "vitest";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { LOCAL_AGENT_ENVIRONMENT } from "../../testing/local-agent.js";
 import { AgentImage } from "../coder-host/agent-image.js";
+import { boxGitCredentialClaims, boxGitCredentialKey } from "../sandbox-git-credential-token.js";
 import { AgentSandbox, agentSandboxLayer } from "./agent-sandbox.js";
 import { RUN_ACTION_LOG } from "./run-action-log.js";
 import { TMUX_EXIT } from "./tmux.js";
@@ -26,7 +28,6 @@ const STARTED_AT = 1_000;
 const RUNNING_SESSION = String(STARTED_AT);
 const SHELL = "8b3c7a1e-2f4d-4c6b-9e0a-1d2f3a4b5c6d";
 const REPOSITORY = "Acme/Relay";
-const MEMBER_TOKEN = "member-token-fixture";
 
 const ran = (exitCode: number, stdout = ""): CommandRun => ({ exitCode, stdout, stderr: "" });
 
@@ -40,6 +41,8 @@ function standing(
     run: ({ ask }) => {
       const scriptAt = ask.args.indexOf("-c") + 1;
       const tmuxArgs = ask.args.slice(scriptAt + 2);
+
+      if (ask.args[scriptAt + 1] === "github-setup") return ran(0);
 
       if (tmuxArgs.length === 0) return ran(listExit, shells.join("\n"));
 
@@ -100,8 +103,13 @@ const SESSION_RUNNING = {
   sandboxSessionId: RUNNING_SESSION,
 };
 
-const GIT_CONFIG = "/vercel/.config/vespin/github.gitconfig";
-const GH_TOKEN = "/vercel/.config/vespin/github-token";
+const HOME_FILE = {
+  GH_LOGIN: "/vercel/.config/vespin/gh-login",
+  HELPER: "/vercel/.config/vespin/git-credential",
+  BOX_TOKEN: "/vercel/.config/vespin/git-credential-token",
+} as const;
+
+const DEPLOYMENT = { ORIGIN: "https://app.test", SECRET: "terminal-secret-fixture" } as const;
 
 function writtenFiles(api: ReturnType<typeof standing>) {
   const decoder = new TextDecoder();
@@ -113,9 +121,11 @@ function writtenFiles(api: ReturnType<typeof standing>) {
 
 it.layer(getTestDB())("a coding agent's sandbox", (it) => {
   it.effect(
-    "an installation's token is written for the terminal's gh, and as a git header on all of github.com",
+    "the terminal's gh is signed in with the token, and its git asks the service with a token naming this session's box",
     () =>
       Effect.gen(function* () {
+        vi.stubEnv("APP_DEPLOYMENT_ORIGIN", DEPLOYMENT.ORIGIN);
+        vi.stubEnv("BETTER_AUTH_SECRET", DEPLOYMENT.SECRET);
         const api = standing(SANDBOX_STATUS.RUNNING);
 
         yield* Effect.flatMap(AgentSandbox, (sandbox) =>
@@ -126,37 +136,28 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
           }),
         ).pipe(Effect.provide(api.layer));
 
-        const basic = Buffer.from("x-access-token:ghs_fixture").toString("base64");
-        assert.deepEqual(writtenFiles(api), {
-          [GH_TOKEN]: "ghs_fixture",
-          [GIT_CONFIG]: `[http "https://github.com/"]\n\textraheader = Authorization: Basic ${basic}\n`,
+        const files = writtenFiles(api);
+
+        const presented = files[HOME_FILE.BOX_TOKEN]?.match(
+          /^Authorization: Bearer (\S+)\n$/u,
+        )?.[1];
+
+        const key = Option.getOrThrow(yield* boxGitCredentialKey);
+
+        assert.equal(files[HOME_FILE.GH_LOGIN], "ghs_fixture");
+        assert.match(
+          files[HOME_FILE.HELPER] ?? "",
+          /'https:\/\/app\.test\/api\/agents\/git-credential'/u,
+        );
+        assert.deepEqual(boxGitCredentialClaims(key, presented ?? ""), {
+          session: SESSION_RUNNING.sessionId,
+          name: SANDBOX,
+          running: RUNNING_SESSION,
         });
-      }),
-  );
-
-  it.effect("a member's own token is held to the repository's git address under their login", () =>
-    Effect.gen(function* () {
-      const api = standing(SANDBOX_STATUS.RUNNING);
-
-      yield* Effect.flatMap(AgentSandbox, (sandbox) =>
-        sandbox.setCredential(SESSION_RUNNING, {
-          token: Redacted.make(MEMBER_TOKEN),
-          fullName: REPOSITORY,
-          access: {
-            kind: GITHUB_ACCESS.TOKEN,
-            githubLogin: "octo-member",
-            githubUserId: "4242",
-            markInvalid: Effect.void,
-          },
-        }),
-      ).pipe(Effect.provide(api.layer));
-
-      const basic = Buffer.from(`octo-member:${MEMBER_TOKEN}`).toString("base64");
-      assert.equal(
-        writtenFiles(api)[GIT_CONFIG],
-        `[http "https://github.com/${REPOSITORY}.git"]\n\textraheader = Authorization: Basic ${basic}\n`,
-      );
-    }),
+        assert.ok(
+          api.state.commands.some(({ ask }) => ask.args.join(" ").endsWith("github-setup helper")),
+        );
+      }).pipe(Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs()))),
   );
 
   it.effect.each([
