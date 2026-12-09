@@ -25,7 +25,9 @@ import { recordHostSandbox } from "../host-sandboxes.js";
 
 const USED = new Date("2026-12-08T18:00:00Z");
 
-const DUE = new Date("2026-12-08T19:00:00Z");
+const DUE_AT = new Date("2026-12-08T19:00:00Z");
+
+const DUE = { usedBy: DUE_AT, archivedBy: DUE_AT } as const;
 
 const SEEN_SINCE = new Date(0);
 
@@ -68,7 +70,7 @@ it.layer(getTestDB())("an agent's sandbox release", (it) => {
       yield* releasing(releasingOnRemoved);
 
       yield* Database.use((db) =>
-        db.update(device).set({ removedAt: DUE }).where(eq(device.id, removedHost.deviceId)),
+        db.update(device).set({ removedAt: DUE_AT }).where(eq(device.id, removedHost.deviceId)),
       );
 
       const read = yield* readNames;
@@ -89,7 +91,7 @@ it.layer(getTestDB())("an agent's sandbox release", (it) => {
       yield* releasing(stuck);
 
       yield* Database.use((db) =>
-        db.update(device).set({ removedAt: DUE }).where(eq(device.id, host.deviceId)),
+        db.update(device).set({ removedAt: DUE_AT }).where(eq(device.id, host.deviceId)),
       );
 
       for (const name of [live, stuck]) {
@@ -124,8 +126,8 @@ it.layer(getTestDB())("an agent's sandbox release", (it) => {
       yield* releasing(triedLast);
       yield* releasing(triedFirst);
 
-      yield* recordAgentSandboxReleasesAttempted([triedFirst], DUE);
-      yield* recordAgentSandboxReleasesAttempted([triedLast], new Date(DUE.getTime() + 60_000));
+      yield* recordAgentSandboxReleasesAttempted([triedFirst], DUE_AT);
+      yield* recordAgentSandboxReleasesAttempted([triedLast], new Date(DUE_AT.getTime() + 60_000));
 
       const read = yield* readNames;
 

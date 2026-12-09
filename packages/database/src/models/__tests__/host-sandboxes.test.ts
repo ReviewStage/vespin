@@ -4,13 +4,17 @@ import { it } from "@effect/vitest";
 import { DEVICE_ARCH, DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import { eq, sql } from "drizzle-orm";
 import { Effect, Option } from "effect";
+import { SqlClient } from "effect/sql";
 import { Database } from "../../core/query.js";
+import { agentTable } from "../../schemas/agent.js";
 import { device } from "../../schemas/device.js";
-import { HOST_SANDBOX_STATE } from "../../schemas/host-sandbox.js";
+import { HOST_SANDBOX_STATE, hostSandboxTable } from "../../schemas/host-sandbox.js";
 import {
   getTestDB,
   hostSandboxOn,
+  migrationStatements,
   openAccounts,
+  openAgentOnOwnTask,
   openHost,
   openWorkspace,
 } from "../../testing/index.js";
@@ -26,6 +30,19 @@ import {
   reopenHostSandboxIdleClaim,
 } from "../host-sandboxes.js";
 import { enrollOwnDevice, removeHost } from "../host-store.js";
+
+const REMOVED_HOSTS_MIGRATION = "20261211005118_agent_sandbox_release_attempt";
+
+const BACKFILL = 'UPDATE "host_sandbox"';
+
+const runBackfill = Effect.gen(function* () {
+  const client = yield* SqlClient.SqlClient;
+  const statements = yield* migrationStatements(REMOVED_HOSTS_MIGRATION);
+  const filling = statements.filter((statement) => statement.startsWith(BACKFILL));
+
+  assert.equal(filling.length, 2);
+  yield* Effect.forEach(filling, (statement) => client.unsafe(statement));
+});
 
 const wantedOf = (name: string) =>
   Effect.map(
@@ -177,5 +194,48 @@ it.layer(getTestDB())("host sandboxes", (it) => {
 
       assert.deepEqual(yield* hostSandboxesOnDevice(owner, after), [{ ...kept, deviceId: after }]);
     }),
+  );
+
+  it.effect(
+    "left on a Mac removed before removal marked them are wanted deleted, and those a fold left behind follow their agent",
+    () =>
+      Effect.gen(function* () {
+        const { owner } = yield* openAccounts;
+        const organizationId = yield* openWorkspace(owner);
+        const machineId = "d".repeat(64);
+        const foldedFrom = yield* enrolledOn(owner, machineId);
+        const agentId = yield* openAgentOnOwnTask(owner, organizationId);
+        yield* Database.use((db) =>
+          db.update(agentTable).set({ deviceId: foldedFrom }).where(eq(agentTable.id, agentId)),
+        );
+
+        const leftBehind = hostSandboxOn(
+          { userId: owner, deviceId: foldedFrom, organizationId },
+          { agentId },
+        );
+
+        yield* recordHostSandbox(leftBehind);
+        const foldedInto = yield* enrolledOn(owner, machineId);
+        yield* Database.use((db) =>
+          db
+            .update(hostSandboxTable)
+            .set({ deviceId: foldedFrom })
+            .where(eq(hostSandboxTable.name, leftBehind.name)),
+        );
+
+        const removed = yield* enrolledOn(owner, "e".repeat(64));
+        const onRemoved = hostSandboxOn({ userId: owner, deviceId: removed, organizationId }, {});
+        yield* recordHostSandbox(onRemoved);
+        yield* Database.use((db) =>
+          db.update(device).set({ removedAt: new Date() }).where(eq(device.id, removed)),
+        );
+
+        yield* runBackfill;
+
+        assert.deepEqual(yield* hostSandboxesOnDevice(owner, foldedInto), [
+          { ...leftBehind, deviceId: foldedInto },
+        ]);
+        assert.deepEqual(yield* wantedOf(onRemoved.name), Option.some(HOST_SANDBOX_STATE.DELETED));
+      }),
   );
 });

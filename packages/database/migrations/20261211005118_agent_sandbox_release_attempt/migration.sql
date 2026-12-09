@@ -57,3 +57,7 @@ $app_sync$;
 CREATE TRIGGER "app_sync_write" AFTER INSERT OR DELETE ON "agent_sandbox" FOR EACH ROW EXECUTE FUNCTION "app_sync_agent_sandbox"();
 --> statement-breakpoint
 CREATE TRIGGER "app_sync_update" AFTER UPDATE ON "agent_sandbox" FOR EACH ROW WHEN (OLD."sandbox_name" IS DISTINCT FROM NEW."sandbox_name" OR OLD."agent_id" IS DISTINCT FROM NEW."agent_id" OR OLD."used_at" IS DISTINCT FROM NEW."used_at" OR OLD."state" IS DISTINCT FROM NEW."state" OR OLD."booting_since" IS DISTINCT FROM NEW."booting_since") EXECUTE FUNCTION "app_sync_agent_sandbox"();
+--> statement-breakpoint
+UPDATE "host_sandbox" SET "device_id" = "live"."id" FROM "device" AS "old", "device" AS "live", "agent" WHERE "host_sandbox"."device_id" = "old"."id" AND "old"."removed_at" IS NOT NULL AND "old"."machine_id" IS NOT NULL AND "live"."user_id" = "old"."user_id" AND "live"."machine_id" = "old"."machine_id" AND "live"."platform" = "old"."platform" AND "live"."removed_at" IS NULL AND "live"."id" <> "old"."id" AND "agent"."id"::text = "host_sandbox"."tags"->>'agentId' AND "agent"."device_id" = "live"."id" AND "host_sandbox"."desired_state" <> 'deleted';
+--> statement-breakpoint
+UPDATE "host_sandbox" SET "desired_state" = 'deleted' FROM "device" WHERE "host_sandbox"."device_id" = "device"."id" AND "device"."removed_at" IS NOT NULL AND "host_sandbox"."desired_state" <> 'deleted';

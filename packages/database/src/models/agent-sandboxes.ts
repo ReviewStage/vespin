@@ -16,7 +16,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { Effect, type Option, Schema } from "effect";
-import { SqlSchema } from "effect/sql";
+import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import {
@@ -182,23 +182,46 @@ const findReleasable = SqlSchema.findAll({
     ),
 });
 
-const findDeletedHostReleases = SqlSchema.findAll({
+function deletedHostDue(bounds: AgentSandboxReleaseBounds) {
+  return and(
+    or(releaseWanted(bounds, false), releaseWanted(bounds, true)),
+    exists(
+      queryBuilder
+        .select({ name: hostSandboxTable.name })
+        .from(hostSandboxTable)
+        .where(
+          and(
+            eq(hostSandboxTable.name, agentSandboxTable.sandboxName),
+            eq(hostSandboxTable.desiredState, HOST_SANDBOX_STATE.DELETED),
+          ),
+        ),
+    ),
+  );
+}
+
+const settleDeletedHostReleases = SqlSchema.findAll({
   Request: Schema.Struct({ ...BoundsSchema.fields, limit: Schema.Int }),
   Result: Schema.Struct({ sandboxName: Schema.String }),
   execute: ({ limit, ...bounds }) =>
     Database.use((db) =>
       db
-        .select({ sandboxName: agentSandboxTable.sandboxName })
-        .from(agentSandboxTable)
-        .innerJoin(hostSandboxTable, eq(hostSandboxTable.name, agentSandboxTable.sandboxName))
+        .update(agentSandboxTable)
+        .set({ state: AGENT_SANDBOX_STATE.RELEASED, bootingSince: null })
         .where(
           and(
-            or(releaseWanted(bounds, false), releaseWanted(bounds, true)),
-            eq(hostSandboxTable.desiredState, HOST_SANDBOX_STATE.DELETED),
+            inArray(
+              agentSandboxTable.sandboxName,
+              queryBuilder
+                .select({ sandboxName: agentSandboxTable.sandboxName })
+                .from(agentSandboxTable)
+                .where(deletedHostDue(bounds))
+                .orderBy(asc(agentSandboxTable.usedAt))
+                .limit(limit),
+            ),
+            deletedHostDue(bounds),
           ),
         )
-        .orderBy(asc(agentSandboxTable.usedAt))
-        .limit(limit),
+        .returning({ sandboxName: agentSandboxTable.sandboxName }),
     ),
 });
 
@@ -480,14 +503,23 @@ export function settleDeletedHostSandboxReleases(
   bounds: AgentSandboxReleaseBounds,
   limit: number,
 ): SandboxUseEffect<number> {
-  return Effect.flatMap(findDeletedHostReleases({ ...bounds, limit }), (rows) =>
-    Effect.as(
-      Effect.forEach(rows, ({ sandboxName }) => recordAgentSandboxDiscarded(sandboxName), {
-        discard: true,
-      }),
-      rows.length,
-    ),
-  );
+  const settled = Effect.gen(function* () {
+    const rows = yield* settleDeletedHostReleases({ ...bounds, limit });
+
+    yield* Effect.forEach(
+      rows,
+      ({ sandboxName }) =>
+        Effect.andThen(
+          forgetTurnSnapshotsOfSandbox(sandboxName),
+          forgetAgentSandboxHolds(sandboxName),
+        ),
+      { discard: true },
+    );
+
+    return rows.length;
+  });
+
+  return Effect.flatMap(SqlClient.SqlClient, (client) => client.withTransaction(settled));
 }
 
 export function recordAgentSandboxReleasesAttempted(
