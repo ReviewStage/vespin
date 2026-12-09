@@ -36,7 +36,7 @@ export { HOST_SERVICE, type HostService, hostServiceOf } from "./host-service.js
 
 export type { HostReleases } from "./host-update.js";
 
-export { hostVms, hostVmsDeleted, hostVmsStopped } from "./host-vms.js";
+export { HOST_VM_EGRESS_RULES, hostVms, hostVmsDeleted, hostVmsStopped } from "./host-vms.js";
 
 export { launchdJobOf } from "./launchd-job.js";
 
