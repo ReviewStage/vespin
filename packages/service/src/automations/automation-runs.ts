@@ -492,7 +492,7 @@ function runStartWords(automation: Automation, firedAt: Date): string {
   return trigger.kind === AUTOMATION_TRIGGER.SCHEDULE ? words : `${words} UTC`;
 }
 
-const STANDING_CAUSE: WorkCause = { origins: [] };
+const ASKED_STANDING_CAUSE: WorkCause = { origins: [] };
 
 const runCause = (runId: string) =>
   Effect.map(
@@ -582,7 +582,10 @@ const startRunAgent = Effect.fnUntraced(function* (
       automationId: automation.id,
       automationOrigin: handed.origin,
       automationRunId: run.id,
-      cause: Option.isSome(adopting) ? STANDING_CAUSE : cause,
+      cause:
+        Option.isSome(adopting) && run.firing.kind === AUTOMATION_FIRING.MANUAL
+          ? ASKED_STANDING_CAUSE
+          : cause,
       title: Option.isSome(adopting) ? undefined : subjectTitle(run.firing),
     }),
   );
