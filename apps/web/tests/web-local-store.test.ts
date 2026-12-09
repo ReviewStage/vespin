@@ -177,6 +177,27 @@ it.effect("deletes the account's store, its waiting writes and its drafts at a s
   }),
 );
 
+it.effect("restores a key answered ahead of the held rows before them after a reload", () =>
+  Effect.gen(function* () {
+    const on = browser();
+    const tab = yield* tabOpened(on);
+    const third = { id: "t3", name: "Third" };
+    yield* tab.answered(wholeAnswer([FIRST], "1"));
+
+    yield* tab.answered(
+      answer({
+        upserted: [SECOND, third].map((row) => ({ key: row.id, row })),
+        held: { appended: [third.id], ahead: [SECOND.id] },
+        cursor: { syncId: "2" },
+      }),
+    );
+
+    yield* tab.close;
+
+    assert.deepEqual(yield* (yield* tabOpened(on)).loaded, keptLoad([SECOND, FIRST, third], "2"));
+  }),
+);
+
 const KEPT_TURN = { name: "turn", version: 1 };
 
 const KEPT_WITH_INBOX = new Set([KEPT_TURN.name, ...INBOX_SWITCHED.keys()]);
