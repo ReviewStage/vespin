@@ -10,6 +10,7 @@ import {
   PROGRESS_TONE,
   SkeletonRegion,
   STATUS_TONE,
+  StatusGlyph,
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
@@ -19,9 +20,9 @@ import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-const ONLINE = { tone: STATUS_TONE.COMPLETE, words: "Online" } as const;
+const ONLINE = { tone: STATUS_TONE.COMPLETE, label: "Online" } as const;
 
-const OFFLINE = { tone: STATUS_TONE.NEUTRAL, words: "Offline" } as const;
+const OFFLINE = { tone: STATUS_TONE.NEUTRAL, label: "Offline" } as const;
 
 const AGENTS = ["Fix the login redirect", "Write the release notes", "Bump the host to 0.21"];
 
@@ -66,12 +67,13 @@ function MachineCardsExample(): React.JSX.Element {
       <MachineCardGrid label="Machines">
         <MachineCard
           mark={
-            <GlyphSlot size={ICON_SIZE.MEDIUM}>
-              <GLYPH.DESKTOP />
-            </GlyphSlot>
+            <StatusGlyph {...ONLINE}>
+              <GlyphSlot size={ICON_SIZE.MEDIUM}>
+                <GLYPH.DESKTOP />
+              </GlyphSlot>
+            </StatusGlyph>
           }
           name="Ada's MacBook Pro"
-          state={ONLINE}
           detail="This Mac · macOS"
           usage={[
             { label: "CPU", usedPercent: 34 },
@@ -83,12 +85,13 @@ function MachineCardsExample(): React.JSX.Element {
         </MachineCard>
         <MachineCard
           mark={
-            <GlyphSlot size={ICON_SIZE.MEDIUM}>
-              <GLYPH.HOST />
-            </GlyphSlot>
+            <StatusGlyph {...ONLINE}>
+              <GlyphSlot size={ICON_SIZE.MEDIUM}>
+                <GLYPH.HOST />
+              </GlyphSlot>
+            </StatusGlyph>
           }
           name="build-box"
-          state={ONLINE}
           detail="Grace Hopper's · Linux"
           section={{ title: "Running", count: "1 agent" }}
         >
@@ -96,12 +99,13 @@ function MachineCardsExample(): React.JSX.Element {
         </MachineCard>
         <MachineCard
           mark={
-            <GlyphSlot size={ICON_SIZE.MEDIUM}>
-              <GLYPH.DESKTOP />
-            </GlyphSlot>
+            <StatusGlyph {...OFFLINE}>
+              <GlyphSlot size={ICON_SIZE.MEDIUM}>
+                <GLYPH.DESKTOP />
+              </GlyphSlot>
+            </StatusGlyph>
           }
           name="Alan's Mac mini, whose name runs longer than the card is wide"
-          state={OFFLINE}
           detail="Alan Turing's · macOS"
           section={{ title: "Running", count: "None" }}
         >

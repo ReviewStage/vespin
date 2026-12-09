@@ -3,7 +3,6 @@ import { DEVICE_PLATFORM_NAME } from "@repo/features/device-platform";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { pullRequestAddressOf } from "@repo/features/link-grammar";
 import { isThisMac, THIS_MAC, type ThisMac } from "@repo/features/machine-name";
-import { MACHINE_STANDING_WORDS } from "@repo/features/machines-settings-words";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { agentLastMovedAt } from "@repo/features/task-agents-model";
 import { countWords, REFRESH_FAILED_WORDS, readingWords, TERM } from "@repo/features/words";
@@ -20,7 +19,6 @@ import {
   MachineCardGrid,
   MachineCardGridSkeleton,
   PAGE_FRAME,
-  STATUS_TONE,
   TaskRowSkeleton,
   TaskRows,
   Toolbar,
@@ -240,12 +238,8 @@ function MachineEntry({
 
   return (
     <MachineCard
-      mark={<DeviceStandingGlyph device={machine} standing={standing} hinted={false} />}
+      mark={<DeviceStandingGlyph device={machine} standing={standing} />}
       name={machine.name}
-      state={{
-        tone: machine.online ? STATUS_TONE.COMPLETE : STATUS_TONE.NEUTRAL,
-        words: MACHINE_STANDING_WORDS[standing],
-      }}
       detail={machineDetail(machine, thisMac)}
       section={{
         title: MACHINES_PAGE_WORDS.RUNNING,

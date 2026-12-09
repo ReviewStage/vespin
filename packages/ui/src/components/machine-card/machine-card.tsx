@@ -1,6 +1,4 @@
 import type { ReactNode } from "react";
-import type { StatusTone } from "../../status-tone.js";
-import { Badge } from "../badge/badge.js";
 import { CARD_ELEMENT, CARD_PADDING, Card } from "../card/card.js";
 import { SKELETON_KIND, Skeleton } from "../skeleton/skeleton.js";
 import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
@@ -9,11 +7,6 @@ import {
   type UsageMeterRow,
   UsageMeters,
 } from "../usage-meters/usage-meters.js";
-
-export interface MachineCardState {
-  readonly tone: StatusTone;
-  readonly words: string;
-}
 
 export interface MachineCardSection {
   readonly title: string;
@@ -30,7 +23,6 @@ function MachineCardFrame({
   label,
   mark,
   name,
-  state,
   detail,
   usage,
   section,
@@ -39,7 +31,6 @@ function MachineCardFrame({
   label: string | undefined;
   mark: ReactNode;
   name: ReactNode;
-  state: ReactNode;
   detail: ReactNode;
   usage: ReactNode;
   section: ReactNode;
@@ -56,7 +47,6 @@ function MachineCardFrame({
         <div className="flex min-w-0 items-center gap-icon-gap">
           <span className="flex flex-none">{mark}</span>
           <span className="flex min-w-0 flex-1 break-words">{name}</span>
-          <span className="flex flex-none">{state}</span>
         </div>
         {detail}
       </div>
@@ -97,7 +87,6 @@ function MachineCardSkeleton(): React.JSX.Element {
       label={undefined}
       mark={<Skeleton kind={SKELETON_KIND.CIRCLE} width={SKELETON_MARK_WIDTH} />}
       name={<Skeleton kind={SKELETON_KIND.LINE} width={SKELETON_NAME_WIDTH} />}
-      state={null}
       detail={<Skeleton kind={SKELETON_KIND.LINE} width={SKELETON_DETAIL_WIDTH} />}
       usage={null}
       section={null}
@@ -124,7 +113,6 @@ export function MachineCardGrid({
 export function MachineCard({
   mark,
   name,
-  state,
   detail,
   usage,
   section,
@@ -132,7 +120,6 @@ export function MachineCard({
 }: {
   mark: ReactNode;
   name: string;
-  state: MachineCardState;
   detail: string;
   usage?: readonly UsageMeterRow[] | undefined;
   section: MachineCardSection;
@@ -147,7 +134,6 @@ export function MachineCard({
           {name}
         </Text>
       }
-      state={<Badge tone={state.tone}>{state.words}</Badge>}
       detail={
         <Text as={TEXT_ELEMENT.P} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
           {detail}
