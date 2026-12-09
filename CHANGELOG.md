@@ -91,6 +91,8 @@ and Gemini's models show up for it when you pick where an agent runs.
   ([#13890](https://github.com/ReviewStage/vespin/pull/13890))
 - A Manager's replies in Slack now link back to the chat in Vespin
   ([#13886](https://github.com/ReviewStage/vespin/pull/13886))
+- You now pick a Manager's Slack handle when you set up its Slack app
+  ([#13895](https://github.com/ReviewStage/vespin/pull/13895))
 - The Slack chip on a mirrored thread now opens that thread in Slack
   ([#13885](https://github.com/ReviewStage/vespin/pull/13885),
   [#13874](https://github.com/ReviewStage/vespin/pull/13874))
@@ -111,7 +113,8 @@ and Gemini's models show up for it when you pick where an agent runs.
   [#13881](https://github.com/ReviewStage/vespin/pull/13881),
   [#13882](https://github.com/ReviewStage/vespin/pull/13882))
 - Fixed the Inbox jumping when you come back to the window
-  ([#13883](https://github.com/ReviewStage/vespin/pull/13883))
+  ([#13883](https://github.com/ReviewStage/vespin/pull/13883),
+  [#13897](https://github.com/ReviewStage/vespin/pull/13897))
 
 ## 0.59.0 — 2026-12-09
 
