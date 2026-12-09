@@ -1,7 +1,7 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "359a3185-6186-45ba-9aab-1c017242c51c",
+  "id": "0b2e569e-ea04-4016-9b5f-79542c440b03",
   "prevIds": ["bedec1bc-d634-4e4c-97a7-308bb154092c"],
   "ddl": [
     {
@@ -13854,7 +13854,7 @@
       "typeSchema": null,
       "notNull": true,
       "dimensions": 0,
-      "default": "now()",
+      "default": "now() + interval '10 minutes'",
       "generated": null,
       "identity": null,
       "name": "due_at",

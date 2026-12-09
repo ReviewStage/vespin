@@ -7,7 +7,11 @@ import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
 import { task } from "../../schemas/task.js";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "../../testing/index.js";
-import { recordSessionSnapshot, settledSessionSandbox } from "../agent-session-sandboxes.js";
+import {
+  forgetAgentStartSnapshot,
+  recordSessionSnapshot,
+  settledSessionSandbox,
+} from "../agent-session-sandboxes.js";
 import { dueSandboxReleaseTombstones } from "../sandbox-release-tombstones.js";
 
 const FIXTURE_PROVIDER = "fixture-provider";
@@ -58,7 +62,7 @@ const openSavedAgent = (namespace: string) =>
 
     assert.ok(row?.taskId);
 
-    return { taskId: row.taskId, instanceId, savedAs, startedFrom };
+    return { agentId, sessionId, taskId: row.taskId, instanceId, savedAs, startedFrom };
   });
 
 const taskDeleted = (taskId: string) =>
@@ -107,6 +111,33 @@ it.layer(getTestDB())("a deleted agent's sandbox release", (it) => {
       assert.equal(
         (yield* dueOf(PREVIEW_NAMESPACE)).some((each) => each.instanceId === preview.instanceId),
         true,
+      );
+    }),
+  );
+
+  it.effect("a replaced saved snapshot and a cleared start snapshot are left to release", () =>
+    Effect.gen(function* () {
+      const saved = yield* openSavedAgent("");
+      const savedAgain = `snap_saved_${randomUUID()}`;
+      yield* recordSessionSnapshot(saved.sessionId, saved.instanceId, savedAgain, RECORDED_AT);
+      yield* forgetAgentStartSnapshot(saved.agentId, saved.startedFrom);
+
+      const due = (yield* dueOf(""))
+        .filter(
+          (each) =>
+            each.instanceId === saved.instanceId ||
+            each.snapshotId === saved.savedAs ||
+            each.snapshotId === saved.startedFrom ||
+            each.snapshotId === savedAgain,
+        )
+        .map(({ instanceId, snapshotId }) => ({ instanceId, snapshotId }));
+
+      assert.deepEqual(
+        due.toSorted((one, other) => (one.snapshotId ?? "").localeCompare(other.snapshotId ?? "")),
+        [
+          { instanceId: null, snapshotId: saved.savedAs },
+          { instanceId: null, snapshotId: saved.startedFrom },
+        ],
       );
     }),
   );

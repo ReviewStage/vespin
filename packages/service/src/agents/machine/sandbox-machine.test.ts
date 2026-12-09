@@ -15,7 +15,10 @@ import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
-import { settledSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
+import {
+  recordSessionSnapshot,
+  settledSessionSandbox,
+} from "@repo/database/models/agent-session-sandboxes";
 import { agentTable } from "@repo/database/schemas/agent";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
@@ -317,6 +320,22 @@ it.effect(
 
       expect(sandboxes.state.goneSnapshots.has(startedFrom)).toBe(true);
     }).pipe(Effect.provide(getTestDB())),
+);
+
+it.effect("a discard keeps the saved snapshot a waiting fork still starts from", () =>
+  Effect.gen(function* () {
+    const savedAs = `snap_saved_${randomUUID()}`;
+    const { sandboxes, userId, session, standing, context } = yield* forkStanding(undefined);
+    yield* recordSessionSnapshot(session, standing.name, savedAs, RECORDED_AT);
+    yield* forkStanding(savedAs);
+    const lifecycle = sandboxLifecycle(context);
+    const found = yield* lifecycle.findPlace(userId, session);
+
+    assert.ok(Option.isSome(found));
+    yield* lifecycle.discard(found.value);
+
+    expect(sandboxes.state.goneSnapshots.has(savedAs)).toBe(false);
+  }).pipe(Effect.provide(Layer.merge(getTestDB(), NO_GITHUB))),
 );
 
 it.effect("a runner whose first lines die is killed rather than left running", () =>

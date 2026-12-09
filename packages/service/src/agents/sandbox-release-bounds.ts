@@ -13,4 +13,5 @@ export const SANDBOX_RELEASE = {
   PUBLISH_CONCURRENCY: 10,
   DELETED_RETRY: Duration.minutes(10),
   DELETED_CONCURRENCY: 5,
+  DELETED_BUDGET: Duration.seconds(60),
 } as const;

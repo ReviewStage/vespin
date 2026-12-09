@@ -5,6 +5,7 @@ import {
   adoptedSessionSandbox,
   agentStartSnapshotOf,
   forgetAgentStartSnapshot,
+  forgetSessionSandbox,
   forgetSessionSnapshot,
   openedSessionSandbox,
   recordSessionSnapshot,
@@ -819,20 +820,22 @@ export const putAwaySandbox = (
     );
   }).pipe(Effect.withSpan("web/sandboxPutAway"));
 
-export const savedSnapshotDeleted = (
+export const discardedSessionForgotten = (
   api: SandboxService,
   sessionId: string,
-): Effect.Effect<void, never, DatabaseServices> =>
-  recordedIn(homeOf(api), sessionId).pipe(
-    Effect.flatMap((recorded) =>
-      recorded?.savedAs === undefined
-        ? Effect.void
-        : Effect.andThen(
-            api.deleteSnapshot(recorded.savedAs),
-            forgetSessionSnapshot(sessionId, recorded.savedAs),
-          ),
-    ),
-    Effect.catch((failure) =>
-      Effect.logWarning(`an agent's saved sandbox was not deleted: ${failure._tag}`),
-    ),
-  );
+  instanceId: string,
+): Effect.Effect<void, StoreFailure, DatabaseServices> =>
+  Effect.gen(function* () {
+    const recorded = yield* recordedIn(homeOf(api), sessionId).pipe(
+      Effect.catch((failure) =>
+        Effect.as(
+          Effect.logWarning(`a discarded agent's saved sandbox was not read: ${failure._tag}`),
+          undefined,
+        ),
+      ),
+    );
+
+    yield* forgetSessionSandbox(sessionId, instanceId);
+
+    if (recorded?.savedAs !== undefined) yield* releasedSnapshot(api, recorded.savedAs);
+  });
