@@ -78,7 +78,10 @@ import { agentTag } from "../agent-sandbox-open.js";
 const HOST_SANDBOX = {
   POLL: Duration.millis(250),
   ANSWER_WAIT: Duration.seconds(30),
-  CREATE_WAIT: Duration.minutes(5),
+  CREATE_WAIT: Duration.sum(
+    Duration.millis(SANDBOX_REQUEST_BOUNDS.CREATE_DEADLINE_MS),
+    Duration.minutes(1),
+  ),
   RUN_LIMIT: Duration.minutes(10),
   EXIT_WAIT: Duration.seconds(2),
   DEFAULT_VCPUS: 2,
