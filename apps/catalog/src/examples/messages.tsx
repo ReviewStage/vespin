@@ -34,6 +34,7 @@ import {
   ReminderMark,
   RetryIcon,
   SlackThreadMark,
+  SlackWrittenMark,
   STATUS_TONE,
   SUBJECT_FIT,
   SubjectLine,
@@ -522,7 +523,7 @@ function Messages(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection
         id="message-slack-thread"
-        title="A thread a Slack thread mirrors: Slack's mark in its root's header, and the line over its reply box saying a reply there is posted to Slack too"
+        title="A thread a Slack thread mirrors: Slack's mark in its root's header, a small Slack mark beside the time of a reply written in Slack, and none on one written here"
       >
         <div className="catalog-frame">
           <ChannelMessage
@@ -544,6 +545,21 @@ function Messages(): React.JSX.Element {
             }
           >
             <Text>The 0.25 release is cut. Anyone see a blocker before I tag it?</Text>
+          </ChannelMessage>
+          <ChannelMessage
+            avatar={<Avatar name="Ada Lovelace" size={AVATAR_SIZE.CARD} decorative />}
+            name="Ada Lovelace"
+            at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+            mark={<SlackWrittenMark />}
+          >
+            <Text>None from me, ship it.</Text>
+          </ChannelMessage>
+          <ChannelMessage
+            avatar={<Avatar name="Grace Hopper" size={AVATAR_SIZE.CARD} decorative />}
+            name="Grace Hopper"
+            at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+          >
+            <Text>Same here.</Text>
           </ChannelMessage>
         </div>
       </CatalogSection>
