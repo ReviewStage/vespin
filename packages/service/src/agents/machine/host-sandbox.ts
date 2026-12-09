@@ -98,6 +98,8 @@ const SAID = {
 
 const IMAGE_DIGEST = /^sha256:[0-9a-f]{64}$/u;
 
+const PLACEHOLDER_DIGEST = `sha256:${"0".repeat(64)}`;
+
 const AGENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
 const DEFAULT_USER = { name: AGENT_USER, homeFolders: [CODEX_PIN.HOME] } as const;
@@ -397,7 +399,10 @@ export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
       const pinned = yield* Effect.mapError(needs.image, () => unavailable(call, SAID.NO_IMAGE));
       const image = pinnedDigestOf(pinned);
 
-      if (!IMAGE_DIGEST.test(image)) return yield* Effect.fail(unavailable(call, SAID.NO_IMAGE));
+      if (!IMAGE_DIGEST.test(image) || image === PLACEHOLDER_DIGEST) {
+        return yield* Effect.fail(unavailable(call, SAID.NO_IMAGE));
+      }
+
       const { userId, deviceId, organizationId } = agent.value;
       yield* ring(call);
       const machine = yield* standing(call, userId, deviceId);
