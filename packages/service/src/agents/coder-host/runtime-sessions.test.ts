@@ -910,6 +910,29 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
         }),
     );
 
+    it.effect("a host offers Google's models only once it reports an agy to run them", () =>
+      Effect.gen(function* () {
+        const { owner } = yield* openStarter(true);
+        const withAgy = randomUUID();
+        const without = randomUUID();
+        yield* registerDevice(owner, {
+          id: withAgy,
+          name: "Studio",
+          ...HOST_LAYOUT,
+          agyExecutable: "/Users/fixture/.local/bin/agy",
+        });
+        yield* registerDevice(owner, { id: without, name: "Laptop", ...HOST_LAYOUT });
+
+        const offers = yield* macOffers(owner);
+        const google = (deviceId: string) =>
+          offers
+            .find((offer) => offer.deviceId === deviceId)
+            ?.providers.includes(MODEL_PROVIDER.GOOGLE);
+
+        assert.deepEqual([google(withAgy), google(without)], [true, false]);
+      }),
+    );
+
     it.effect(
       "a device paused from running agents is refused by name when named and offered to clients as paused, a Start naming no place passes it over for the cloud, and once resumed it runs agents again",
       () =>

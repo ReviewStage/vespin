@@ -239,6 +239,7 @@ function deviceMachineOver(
         claudeExecutable: device.value.claudeExecutable,
         codexExecutable: device.value.codexExecutable ?? undefined,
         cursorSdk: device.value.cursorSdk ?? undefined,
+        agyExecutable: device.value.agyExecutable ?? undefined,
         codexHome: undefined,
         linesRead: false,
         diskSessions: true,

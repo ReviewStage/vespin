@@ -104,7 +104,7 @@ export const HARNESS_SPEC = {
     runs: { fast: false, ultrafast: false, contextWindow: false },
     plan: PROVIDER_KEY_KIND.GEMINI_PLAN,
     keyName: "Gemini API key",
-    onMac: false,
+    onMac: true,
     notices: {
       connection: CONNECTION_LOST_PROVIDER.GOOGLE,
       limit: USAGE_LIMIT_AGENT.GEMINI,

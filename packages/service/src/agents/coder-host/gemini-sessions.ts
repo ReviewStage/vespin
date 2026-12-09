@@ -62,6 +62,8 @@ function apiKeyCredential(key: Redacted.Redacted<string>): RunnerCredential {
   };
 }
 
+const ON_MACHINE_LOGIN: HarnessLaunch = { env: {} };
+
 function geminiModelOf(agent: Agent): string | undefined {
   const model = providerModelOf(agent.model);
 
@@ -102,11 +104,13 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
   });
 
   const launch = (agent: Agent, _layout: MachineLayout) =>
-    Effect.flatMap(launchPayerOf(userId, agent, MODEL_PROVIDER.GOOGLE), (turn) =>
-      turn.payer === AGENT_PAYER.GEMINI_SUBSCRIPTION
+    Effect.flatMap(launchPayerOf(userId, agent, MODEL_PROVIDER.GOOGLE), (turn) => {
+      if (turn.payer === AGENT_PAYER.MAC_SIGN_IN) return Effect.succeed(ON_MACHINE_LOGIN);
+
+      return turn.payer === AGENT_PAYER.GEMINI_SUBSCRIPTION
         ? planLaunch(turn.subscriptionId)
-        : apiKeyLaunchOn(userId, turn, MODEL_PROVIDER.GOOGLE, apiKeyCredential, agent.machine),
-    );
+        : apiKeyLaunchOn(userId, turn, MODEL_PROVIDER.GOOGLE, apiKeyCredential, agent.machine);
+    });
 
   const config = (
     agent: Agent,
@@ -120,8 +124,10 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
 
       if (model === undefined) return yield* new LaunchRefused({ reason: "model" });
 
-      if (agent.machine === AGENT_MACHINE.DEVICE) {
-        return yield* new LaunchRefused({ reason: "no gemini" });
+      const executable = layout.agyExecutable;
+
+      if (agent.machine === AGENT_MACHINE.DEVICE && executable === undefined) {
+        return yield* new LaunchRefused({ reason: "no agy" });
       }
 
       const mode = yield* launchModeOn(agent, layout, RUNNER_HARNESS.GEMINI);
@@ -134,6 +140,7 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
         harness: RUNNER_HARNESS.GEMINI,
         cwd: layout.checkoutPath,
         agentId: agent.id,
+        ...(executable === undefined ? undefined : { executable }),
         ...(resume === undefined ? undefined : { session: resume }),
         model,
         effort: effortOf(model, agent.effort),
