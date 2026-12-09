@@ -88,5 +88,31 @@ it.layer(getTestDB())("a transcript's pictures past its 200 MB", (it) => {
         assert.deepEqual(purging, [`attachments/${oldest.value.id}`]);
       }),
     );
+
+    it.effect("rolls off a picture kept again after the pictures kept since", () =>
+      Effect.gen(function* () {
+        const target = yield* openConversation;
+        const first = picture(10_000, MAX_BYTES);
+        const shownAgain = yield* keepConversationPicture(target, first);
+        yield* TestClock.adjust("1 minute");
+
+        const filled = yield* keepConversationPictures(
+          target,
+          Array.from({ length: MAX_BYTES_PER_CONVERSATION / MAX_BYTES - 1 }, (_, index) =>
+            picture(10_001 + index, MAX_BYTES),
+          ),
+        );
+
+        yield* TestClock.adjust("1 minute");
+        assert.ok(Option.isSome(yield* keepConversationPicture(target, first)));
+        yield* TestClock.adjust("1 minute");
+        const newest = yield* keepConversationPicture(target, picture(20_000, 1000));
+
+        assert.ok(Option.isSome(shownAgain) && Option.isSome(filled) && Option.isSome(newest));
+
+        const read = yield* readConversationPicture(target.conversationId, shownAgain.value.id);
+        assert.ok(Option.isSome(read), "the picture kept again is still kept");
+      }),
+    );
   });
 });

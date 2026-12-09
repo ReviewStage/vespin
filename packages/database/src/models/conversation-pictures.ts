@@ -131,6 +131,17 @@ const rollOffOldest = SqlSchema.void({
     }),
 });
 
+const touchPictures = SqlSchema.void({
+  Request: Schema.Struct({ ids: Schema.Array(Schema.String), now: Schema.Date }),
+  execute: ({ ids, now }) =>
+    Database.use((db) =>
+      db
+        .update(attachment)
+        .set({ createdAt: now })
+        .where(inArray(attachment.id, [...ids])),
+    ),
+});
+
 const PictureRowSchema = Schema.Struct({
   stored: StoredAttachmentSchema,
   sha256: Schema.String,
@@ -275,12 +286,16 @@ export function keepConversationPictures(
       ];
 
       let kept = held;
+      const now = yield* DateTime.nowAsDate;
+
+      if (held.size > 0) {
+        yield* touchPictures({ ids: [...held.values()].map(({ id }) => id), now });
+      }
 
       if (fresh.length > 0) {
         const freshBytes = fresh.reduce((total, picture) => total + picture.stored.byteCount, 0);
 
         if (!(yield* madeRoom(conversationId, held, freshBytes))) return Option.none();
-        const now = yield* DateTime.nowAsDate;
 
         const inserted = byHash(
           yield* insertPictures({ userId: target.userId, conversationId, pictures: fresh, now }),
