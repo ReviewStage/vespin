@@ -1,0 +1,1 @@
+poller frame 1796775498402-1796775498758.png; list_row at 1796775497756 (slice end); first frame starting >= list_row + 300 ms
