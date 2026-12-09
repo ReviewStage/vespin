@@ -182,10 +182,17 @@ const LANED_KINDS: ReadonlySet<string> = new Set(VM_KIND_LIST);
 
 type CommandEnd = { readonly exitCode: number } | { readonly reason: string };
 
+interface StdinFrame {
+  readonly writeId: string;
+  readonly seq: number;
+  readonly data: Uint8Array;
+}
+
 interface CommandStdin {
   readonly one: Semaphore.Semaphore;
   readonly written: Set<string>;
   applied: number | undefined;
+  unsettled: StdinFrame | undefined;
 }
 
 interface FollowedCommand {
@@ -306,7 +313,12 @@ const commandFollowing = (socket: string, followers: FiberSet.FiberSet) => {
       const command: FollowedCommand = {
         ended: Deferred.makeUnsafe<CommandEnd>(),
         read: Deferred.makeUnsafe<void>(),
-        stdin: { one: Semaphore.makeUnsafe(1), written: new Set(), applied: undefined },
+        stdin: {
+          one: Semaphore.makeUnsafe(1),
+          written: new Set(),
+          applied: undefined,
+          unsettled: undefined,
+        },
         gone: false,
         stderr: Buffer.alloc(0),
         fiber: undefined,
@@ -375,13 +387,23 @@ const commandAnswers = (socket: string, following: CommandFollowing) => {
           const frame = (seq: number, data: Uint8Array) =>
             smolvmExecSessionStdin(socket, name, args.commandId, { seq, data });
 
-          const applied = stdin.applied ?? (yield* frame(0, new Uint8Array()));
-          const seq = applied + 1;
-          const now = yield* frame(seq, args.data);
-          stdin.applied = now;
+          const sent = Effect.fnUntraced(function* (write: StdinFrame) {
+            stdin.unsettled = write;
+            const now = yield* frame(write.seq, write.data);
+            stdin.applied = now;
 
-          if (now < seq) return yield* new VmStepFailed({ reason: REASON.STDIN_UNAPPLIED });
-          stdin.written.add(args.writeId);
+            if (now < write.seq) return yield* new VmStepFailed({ reason: REASON.STDIN_UNAPPLIED });
+            stdin.unsettled = undefined;
+            stdin.written.add(write.writeId);
+          });
+
+          const unsettled = stdin.unsettled;
+
+          if (unsettled !== undefined) yield* sent(unsettled);
+
+          if (unsettled?.writeId === args.writeId) return;
+          const applied = stdin.applied ?? (yield* frame(0, new Uint8Array()));
+          yield* sent({ writeId: args.writeId, seq: applied + 1, data: args.data });
         }),
       ),
     );
