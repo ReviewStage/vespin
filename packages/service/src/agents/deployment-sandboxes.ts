@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import {
-  forgetSandboxInNamespace,
   recordSandboxInNamespace,
   sandboxRecordedInNamespace,
 } from "@repo/database/models/sandbox-namespace-records";
@@ -72,7 +71,6 @@ function namespaceRecords(services: Context.Context<DatabaseServices>): SandboxR
     holds: (record) => stored(sandboxRecordedInNamespace(record)),
     record: (record) =>
       stored(Effect.flatMap(DateTime.nowAsDate, (at) => recordSandboxInNamespace(record, at))),
-    forget: (record) => stored(forgetSandboxInNamespace(record)),
   };
 }
 

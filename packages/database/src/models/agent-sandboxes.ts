@@ -1,3 +1,4 @@
+import { SANDBOX_RECORD_KIND } from "@repo/wire";
 import {
   and,
   asc,
@@ -31,6 +32,7 @@ import {
   agentSandboxTable,
 } from "../schemas/agent-sandbox.js";
 import { agentSessionSandboxTable } from "../schemas/agent-session-sandbox.js";
+import { sandboxNamespaceRecordTable } from "../schemas/sandbox-namespace-record.js";
 import { conversations } from "../schemas/storage.js";
 import { forgetAgentSandboxHolds } from "./agent-sandbox-holds.js";
 import type { SandboxHome } from "./agent-session-sandboxes.js";
@@ -158,7 +160,22 @@ const findReleasable = SqlSchema.findAll({
               ),
               and(
                 notExists(sessionsNaming(db)),
-                sql`starts_with(${agentSandboxTable.sandboxName}, ${namespace})`,
+                or(
+                  sql`starts_with(${agentSandboxTable.sandboxName}, ${namespace})`,
+                  exists(
+                    db
+                      .select({ id: sandboxNamespaceRecordTable.id })
+                      .from(sandboxNamespaceRecordTable)
+                      .where(
+                        and(
+                          eq(sandboxNamespaceRecordTable.namespace, namespace),
+                          inArray(sandboxNamespaceRecordTable.provider, [...providers]),
+                          eq(sandboxNamespaceRecordTable.kind, SANDBOX_RECORD_KIND.SANDBOX),
+                          eq(sandboxNamespaceRecordTable.id, agentSandboxTable.sandboxName),
+                        ),
+                      ),
+                  ),
+                ),
               ),
             ),
           ),

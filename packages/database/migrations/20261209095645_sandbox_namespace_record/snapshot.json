@@ -1,7 +1,7 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "642d8ed2-c688-4447-a22b-e0ed38d2dd47",
+  "id": "525d2689-26f5-47fa-ab84-26c085243362",
   "prevIds": ["bedec1bc-d634-4e4c-97a7-308bb154092c"],
   "ddl": [
     {
@@ -18819,6 +18819,27 @@
       "method": "btree",
       "concurrently": false,
       "name": "agent_session_sandbox_agent",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "agent_session_sandbox"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "instance_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "agent_session_sandbox_instance",
       "entityType": "indexes",
       "schema": "public",
       "table": "agent_session_sandbox"

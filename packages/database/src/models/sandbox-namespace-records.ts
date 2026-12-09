@@ -45,12 +45,6 @@ const findRecord = SqlSchema.findOneOption({
     ),
 });
 
-const deleteRecord = SqlSchema.void({
-  Request: RecordSchema,
-  execute: (record) =>
-    Database.use((db) => db.delete(sandboxNamespaceRecordTable).where(whereRecord(record))),
-});
-
 export function recordSandboxInNamespace(
   record: SandboxNamespaceRecord,
   recordedAt: Date,
@@ -60,8 +54,4 @@ export function recordSandboxInNamespace(
 
 export function sandboxRecordedInNamespace(record: SandboxNamespaceRecord): RecordEffect<boolean> {
   return Effect.map(findRecord(record), Option.isSome);
-}
-
-export function forgetSandboxInNamespace(record: SandboxNamespaceRecord): RecordEffect<void> {
-  return deleteRecord(record);
 }

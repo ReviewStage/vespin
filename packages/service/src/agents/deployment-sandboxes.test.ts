@@ -98,12 +98,8 @@ it.layer(getTestDB())("a deployment's sandboxes", (it) => {
         );
 
         assert.deepEqual(
-          answers.map((answer) =>
-            Result.isFailure(answer)
-              ? [answer.failure._tag, "retryable" in answer.failure && answer.failure.retryable]
-              : "acted",
-          ),
-          Array.from({ length: 3 }, () => ["SandboxUnavailable", false]),
+          answers.map((answer) => (Result.isFailure(answer) ? answer.failure._tag : "answered")),
+          ["answered", "SnapshotGone", "SandboxUnavailable"],
         );
         assert.deepEqual(production.state.goneSnapshots, new Set());
         assert.equal(production.state.made.length, made);
@@ -128,16 +124,8 @@ it.layer(getTestDB())("a deployment's sandboxes", (it) => {
       yield* preview.delete(restored.name);
 
       assert.deepEqual(
-        {
-          gone: sandbox.state.goneSnapshots,
-          deleted: sandbox.state.deleted,
-          refusedAgain: (yield* Effect.flip(preview.deleteSnapshot(snapshotId)))._tag,
-        },
-        {
-          gone: new Set([snapshotId]),
-          deleted: [restored.name],
-          refusedAgain: "SandboxUnavailable",
-        },
+        { gone: sandbox.state.goneSnapshots, deleted: sandbox.state.deleted },
+        { gone: new Set([snapshotId]), deleted: [restored.name] },
       );
     }),
   );

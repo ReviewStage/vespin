@@ -4,7 +4,6 @@ import { SANDBOX_PROVIDER, SANDBOX_RECORD_KIND } from "@repo/wire";
 import { Effect } from "effect";
 import { getTestDB } from "../../testing/index.js";
 import {
-  forgetSandboxInNamespace,
   recordSandboxInNamespace,
   sandboxRecordedInNamespace,
 } from "../sandbox-namespace-records.js";
@@ -19,7 +18,7 @@ const PREVIEW_SNAPSHOT = {
 const RECORDED_AT = new Date("2026-12-09T09:00:00Z");
 
 it.layer(getTestDB())("a namespace's sandbox records", (it) => {
-  it.effect("a namespace holds only what it recorded, until it forgets it", () =>
+  it.effect("a namespace holds only what it recorded", () =>
     Effect.gen(function* () {
       yield* recordSandboxInNamespace(PREVIEW_SNAPSHOT, RECORDED_AT);
 
@@ -37,26 +36,13 @@ it.layer(getTestDB())("a namespace's sandbox records", (it) => {
         }),
       });
 
-      yield* forgetSandboxInNamespace({ ...PREVIEW_SNAPSHOT, namespace: "" });
-      const keptPastOthersForget = yield* sandboxRecordedInNamespace(PREVIEW_SNAPSHOT);
-      yield* forgetSandboxInNamespace(PREVIEW_SNAPSHOT);
-
-      assert.deepEqual(
-        {
-          ...held,
-          keptPastOthersForget,
-          forgotten: yield* sandboxRecordedInNamespace(PREVIEW_SNAPSHOT),
-        },
-        {
-          own: true,
-          production: false,
-          otherPreview: false,
-          otherProvider: false,
-          asSandbox: false,
-          keptPastOthersForget: true,
-          forgotten: false,
-        },
-      );
+      assert.deepEqual(held, {
+        own: true,
+        production: false,
+        otherPreview: false,
+        otherProvider: false,
+        asSandbox: false,
+      });
     }),
   );
 });
