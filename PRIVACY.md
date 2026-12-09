@@ -850,8 +850,9 @@ sandbox provider keeps snapshots, a sandbox put away at the end of a turn is
 kept as a snapshot of its disk to open again from: on Vercel each such
 snapshot expires thirty days after it was last used, on Sail thirty days after
 it was taken, and the provider removes it then; on Instabox a snapshot never expires on Instabox's side, so it stays
-until we delete it, once the agent's next put-away replaces it and nothing
-opens from it any more, or with the agent's sandbox. The snapshots of a
+until we delete it: we ask Instabox to delete it once the agent's next
+put-away replaces it and nothing opens from it any more, or with the agent's
+sandbox, and where that delete fails, it may remain. The snapshots of a
 sandbox made before sandboxes stopped keeping them otherwise expire and are
 removed thirty days after they were last used. The workspace's drive of every
 repository it connects is kept for the workspace's agents until the workspace
