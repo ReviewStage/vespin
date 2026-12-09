@@ -39,7 +39,7 @@ import {
 
 const UID = 501;
 
-const TMUTIL = "tmutil";
+const TMUTIL = "/usr/bin/tmutil";
 
 const macSpawner = (scriptFor: Parameters<typeof scriptedSpawner>[0]) =>
   scriptedSpawner((program, args) =>
@@ -70,6 +70,28 @@ const readyState = Effect.fnUntraced(function* (stateRoot: string) {
   const state = path.join(stateRoot, "smolvm");
   yield* fileSystem.makeDirectory(path.join(state, "agent-rootfs"), { recursive: true });
   yield* fileSystem.writeFileString(path.join(state, "agent-rootfs.version"), SMOLVM_VERSION);
+});
+
+const launchdServeKept = Effect.fnUntraced(function* (stateRoot: string) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  yield* readyState(stateRoot);
+  const options = optionsOf(stateRoot, SMOLVM_SERVE_ROUTE.LAUNCHD);
+  const places = smolvmPlaces(stateRoot);
+  const engine = path.join(places.engines, SMOLVM_VERSION);
+  yield* fileSystem.makeDirectory(engine, { recursive: true });
+
+  const unit = smolvmServeUnit({
+    route: SMOLVM_SERVE_ROUTE.LAUNCHD,
+    home: options.home,
+    engine,
+    places,
+    log: options.log,
+  });
+
+  yield* fileSystem.makeDirectory(path.dirname(unit.path), { recursive: true });
+  yield* fileSystem.writeFileString(unit.path, unit.contents);
+
+  return { options, places };
 });
 
 describe("hostVms", () => {
@@ -420,24 +442,8 @@ describe("hostVms", () => {
     const spawner = macSpawner((program) => (program === "launchctl" ? { exitCode: 0 } : {}));
 
     return Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
       const stateRoot = yield* temporaryDirectoryScoped();
-      yield* readyState(stateRoot);
-      const options = optionsOf(stateRoot, SMOLVM_SERVE_ROUTE.LAUNCHD);
-      const places = smolvmPlaces(stateRoot);
-      const engine = path.join(places.engines, SMOLVM_VERSION);
-      yield* fileSystem.makeDirectory(engine, { recursive: true });
-
-      const unit = smolvmServeUnit({
-        route: SMOLVM_SERVE_ROUTE.LAUNCHD,
-        home: options.home,
-        engine,
-        places,
-        log: options.log,
-      });
-
-      yield* fileSystem.makeDirectory(path.dirname(unit.path), { recursive: true });
-      yield* fileSystem.writeFileString(unit.path, unit.contents);
+      const { options, places } = yield* launchdServeKept(stateRoot);
       const probe = yield* Effect.forkChild(hostVms(options));
 
       while (serveSpawns(spawner).length === 0) yield* Effect.yieldNow;
@@ -465,6 +471,50 @@ describe("hostVms", () => {
       ),
     );
   });
+
+  it.effect.each([
+    {
+      case: "fails",
+      tmutil: { exitCode: 1, stderr: "tmutil: denied\n" },
+      reason: "tmutil exited 1",
+    },
+    { case: "never finishes", tmutil: {}, reason: "tmutil did not finish in time" },
+  ])(
+    "keeps its VMs when Time Machine's exclusion $case, reporting it in its own words",
+    ({ tmutil, reason }) => {
+      const reasons: string[] = [];
+
+      const spawner = scriptedSpawner((program) =>
+        program === TMUTIL ? tmutil : program === "launchctl" ? { exitCode: 0 } : {},
+      );
+
+      return Effect.gen(function* () {
+        const stateRoot = yield* temporaryDirectoryScoped();
+        const { options, places } = yield* launchdServeKept(stateRoot);
+        const probe = yield* Effect.forkChild(hostVms(options));
+
+        while (serveSpawns(spawner).length === 0) yield* TestClock.adjust(Duration.seconds(1));
+        yield* healthAnswered(places.socket);
+
+        while (probe.pollUnsafe() === undefined) {
+          yield* TestClock.adjust(Duration.millis(250));
+          yield* Effect.ignore(smolvmHealth(places.socket));
+        }
+
+        expect(yield* Fiber.join(probe)).toMatchObject({ socket: places.socket });
+        expect(reasons).toEqual([reason]);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            NodeFileSystem.layer,
+            spawner.layer,
+            reporterLayer((_line, detail) => reasons.push(String(detail?.reason))),
+          ),
+        ),
+      );
+    },
+  );
 
   it.effect(
     "keeps its VMs unanswered while the serve launchd runs stops answering, then counts it restarted once it answers again",
