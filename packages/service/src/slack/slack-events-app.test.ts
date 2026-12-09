@@ -1063,6 +1063,7 @@ it.layer(SUITE)("our Slack route", (it) => {
         turnId,
         status: TURN_STATUS.FAILED,
         failure: null,
+        failureDetail: null,
         ranMs: 0,
       }).pipe(Effect.provide(bot));
 
