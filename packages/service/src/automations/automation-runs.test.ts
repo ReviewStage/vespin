@@ -18,6 +18,7 @@ import {
   recordAutomationRun,
 } from "@repo/database/models/automation-store";
 import { readMessageByClientId, sentLineStands } from "@repo/database/models/message-reads";
+import { readAgentOriginsUngated } from "@repo/database/models/origins";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { createTask } from "@repo/database/models/task-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
@@ -70,6 +71,7 @@ import {
 } from "../testing/github-app-fake.js";
 import { openedOnBoot } from "../testing/native-harness-fake.js";
 import { executeAutomationRun } from "./automation-runs.js";
+import { memberAskedRun } from "./automation-writes.js";
 import { reconsiderRunArchive } from "./run-archive.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
@@ -247,6 +249,36 @@ const agentOfRun = (agentSessions: ReturnType<typeof fakeAgentSessions>, run: Au
   );
 
 it.layer(SUITE)("an automation's runs", (it) => {
+  it.effect(
+    "a member's run that starts the agent an automation hands every run to names no requester on it, since its later runs reuse that agent",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+        const { owner, automation } = yield* openAutomation();
+        yield* Database.use((db) =>
+          db
+            .update(automationTable)
+            .set({ targetKind: AUTOMATION_TARGET.SAME_AGENT, targetAgentId: null })
+            .where(eq(automationTable.id, automation.id)),
+        );
+        const standing = {
+          ...automation,
+          targetKind: AUTOMATION_TARGET.SAME_AGENT,
+          targetAgentId: null,
+        };
+        const run = yield* runNow(standing);
+        yield* memberAskedRun(owner)(run.id);
+
+        const agentId = yield* agentOfRun(agentSessions, run);
+        const origins = yield* readAgentOriginsUngated(agentId);
+
+        assert.deepEqual(
+          origins.flatMap((each) => (each.requesterUserId === null ? [] : [each.requesterUserId])),
+          [],
+        );
+      }),
+  );
+
   it.effect(
     "an automation that hands every run to the same agent sends that agent the run's prompt under the run's key and starts none, and a run whose agent is archived, or stands on a task its creator does not see, starts a fresh agent the automation keeps in its place, saying so",
     () =>
