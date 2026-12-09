@@ -46,7 +46,7 @@ import {
   optionsCarryMedia,
   recommendedLabels,
 } from "@repo/features/inbox-wire";
-import { CHAT_ASK, chatAskOf } from "@repo/features/manager-chat-ask";
+import { CHAT_ASK, chatAskOf, chatWordsSettledAsk } from "@repo/features/manager-chat-ask";
 import { cardTitle } from "@repo/features/plain-words";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
@@ -66,7 +66,6 @@ import {
   type ChoiceListLook,
   Composer,
   ComposerFoot,
-  ComposerInCard,
   cardChoice,
   cardFields,
   composerHead,
@@ -489,9 +488,11 @@ export function heldChatAsk(
   media: ((itemId: string) => HeldAskMedia) | undefined,
 ): ReactNode {
   if (row === undefined) return undefined;
-  const ask = chatAskOf(rowItem(row), readerId);
+  const item = rowItem(row);
+  const ask = chatAskOf(item, readerId);
+  const shown = ask?.kind === CHAT_ASK.OTHER ? ask.ask : chatWordsSettledAsk(item);
 
-  if (ask?.kind !== CHAT_ASK.OTHER) return undefined;
+  if (shown === undefined) return undefined;
   const held = media?.(row.id);
 
   const doors: OptionMediaDoors | undefined =
@@ -508,7 +509,7 @@ export function heldChatAsk(
 
   const card = (
     <HeldAskCard
-      ask={ask.ask}
+      ask={shown}
       title={cardTitle(row.title)}
       links={links}
       doors={doors}
@@ -516,11 +517,12 @@ export function heldChatAsk(
     />
   );
 
-  return (
-    <HeldAsk
-      card={held?.files.scope === undefined ? card : held.files.scope(card)}
-      waiting={waitingOnWords(ask.waitsOn.name)}
-    />
+  const scoped = held?.files.scope === undefined ? card : held.files.scope(card);
+
+  return ask?.kind === CHAT_ASK.OTHER ? (
+    <HeldAsk card={scoped} waiting={waitingOnWords(ask.waitsOn.name)} />
+  ) : (
+    scoped
   );
 }
 
@@ -540,7 +542,7 @@ function undeliveredWords(
     .join(" · ");
 }
 
-export const REPLY_WORDS = `${INBOX_BOX_WORDS.REPLY_PLACEHOLDER}…`;
+const REPLY_WORDS = `${INBOX_BOX_WORDS.REPLY_PLACEHOLDER}…`;
 
 export function InPlaceAsk({
   listed,
@@ -639,11 +641,6 @@ export function HeldAskCard({
   );
 }
 
-const CARD_TEST_IDS = {
-  field: "feed-card-composer-field",
-  add: "feed-card-composer-attach",
-} as const;
-
 const GOT_IT_SEND = { label: INBOX_BOX_WORDS.GOT_IT, symbol: GLYPH.CHECK } as const;
 
 export function ThreadComposer({
@@ -651,7 +648,6 @@ export function ThreadComposer({
   answer,
   agentName,
   inColumn,
-  inCard,
   askInThread,
   place,
   doors,
@@ -667,7 +663,6 @@ export function ThreadComposer({
   readonly answer: ThreadAnswer;
   readonly agentName: string;
   readonly inColumn?: boolean | undefined;
-  readonly inCard?: boolean | undefined;
   readonly askInThread?: boolean | undefined;
   readonly replies?: ReactNode | undefined;
 }) {
@@ -788,8 +783,6 @@ export function ThreadComposer({
       ],
     },
   };
-
-  if (inCard) return <ComposerInCard {...props} testIds={CARD_TEST_IDS} />;
 
   if (inColumn) return <ComposerFoot {...props} />;
 

@@ -117,7 +117,7 @@ import {
   SPACE,
   SPACE_OFF_GRID,
 } from "./tokens/space.js";
-import { MONOSPACE_FONT, PROSE_LEADING, PROSE_SIZE, ROLE_SIZE, TEXT_SIZE } from "./tokens/type.js";
+import { MONOSPACE_FONT, PROSE_SIZE, ROLE_SIZE, TEXT_SIZE } from "./tokens/type.js";
 import { Video } from "./video.js";
 
 const HEADING_LOOK: Readonly<Record<1 | 2 | 3 | 4 | 5 | 6, TextStyle>> = {
@@ -1782,7 +1782,6 @@ function Blocks({
 export const MARKDOWN_LOOK = {
   MESSAGE: "message",
   CONVERSATION: "conversation",
-  FEED: "feed",
   LINE: "line",
   STEPPED_BACK: "stepped-back",
 } as const;
@@ -1809,12 +1808,6 @@ function proseOf(look: MarkdownLook, colors: BrandColors): TextStyle {
       return {
         fontSize: ROLE_SIZE.MESSAGE.SIZE,
         lineHeight: ROLE_SIZE.MESSAGE.LINE_HEIGHT,
-        color: colors.TEXT_BODY,
-      };
-    case MARKDOWN_LOOK.FEED:
-      return {
-        fontSize: ROLE_SIZE.ROW_LINE,
-        lineHeight: ROLE_SIZE.ROW_LINE * PROSE_LEADING,
         color: colors.TEXT_BODY,
       };
   }

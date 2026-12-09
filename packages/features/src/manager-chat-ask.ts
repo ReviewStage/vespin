@@ -24,6 +24,7 @@ import {
   type AnswerEdit,
   answerEditOf,
   type InboxAnsweredAsk,
+  inboxWordsSettledAsks,
   threadAnsweredAsk,
 } from "./inbox-settled-asks.js";
 import {
@@ -704,6 +705,13 @@ export function chatAskOf(item: InboxItem, readerId: string | undefined): ChatAs
   return readersItem(item, readerId) || waitsOn === undefined
     ? { kind: CHAT_ASK.READER, item, ask }
     : { kind: CHAT_ASK.OTHER, item, ask, waitsOn };
+}
+
+export function chatWordsSettledAsk(item: InboxItem): InboxKnownAsk | undefined {
+  const thread = item.thread ?? [];
+  const asked = thread.findLast((message) => message.ask !== undefined);
+
+  return asked === undefined ? undefined : inboxWordsSettledAsks(thread).get(asked.id);
 }
 
 export interface ChatAskSeed {

@@ -127,7 +127,6 @@ export {
   Composer,
   type ComposerDictation,
   ComposerFoot,
-  ComposerInCard,
   type ComposerMenu,
   type ComposerPills,
   type ComposerSaving,
@@ -202,24 +201,20 @@ export {
   FeedAskFoot,
   FeedCard,
   type FeedCardStanding,
-  type FeedCardThread,
+  type FeedLatest,
   FeedList,
   type FeedListSection,
   FeedNotice,
   type FeedPlaceMark,
   type FeedReadFailure,
-  FeedReplyPress,
   type FeedSwipes,
 } from "./feed-card.js";
 
 export {
-  FEED_FOOT,
   FEED_REPLIES_SHOWN,
   type FeedCardBody,
-  type FeedFoot,
   type FeedThread,
   feedCardBody,
-  feedFootOf,
 } from "./feed-card-model.js";
 
 export { releaseFields } from "./field-focus.js";
