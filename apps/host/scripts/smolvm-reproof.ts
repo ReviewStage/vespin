@@ -1088,8 +1088,15 @@ const imageOf = (given: string | undefined) => {
   return UNPUBLISHED_DIGEST.test(image) ? undefined : image;
 };
 
+const scriptArguments = () => {
+  const given = process.argv.slice(2);
+
+  return given[0] === "--" ? given.slice(1) : given;
+};
+
 const settingsOf = (): Settings | undefined => {
   const { values } = parseArgs({
+    args: scriptArguments(),
     options: {
       root: { type: "string" },
       image: { type: "string" },
