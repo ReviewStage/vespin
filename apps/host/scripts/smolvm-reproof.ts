@@ -15,8 +15,10 @@ import { createServer } from "node:net";
 import { homedir, networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
+import { buffer } from "node:stream/consumers";
 import { pipeline } from "node:stream/promises";
 import { parseArgs } from "node:util";
+import { SMOLVM_VERSION } from "@repo/agent-runner/pins";
 import { DARWIN_HOST, HOST_VM_EGRESS_RULES } from "@repo/host/daemon";
 import { Schema } from "effect";
 
@@ -96,7 +98,16 @@ const GUEST = {
 
 const ROUTER_PORTS = [80, 53] as const;
 
-const CGNAT = { FIRST: 100, SECOND_FROM: 64, SECOND_TO: 127 } as const;
+const TAILNET_V4 = "100.64.0.0/10";
+
+const IPV4_BITS = 32;
+
+const IPV4_OCTET = 256;
+
+const GUEST_READ = {
+  BOOT_ID: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u,
+  COUNT: /^\d+$/u,
+} as const;
 
 const MachineSchema = Schema.Struct({
   name: Schema.String,
@@ -291,8 +302,26 @@ const ran = async (run: Run, name: string, script: string, timeoutSeconds = 30):
     }),
   );
 
-const printed = async (run: Run, name: string, script: string) =>
-  (await ran(run, name, script)).stdout.trim();
+const printed = async (run: Run, name: string, script: string) => {
+  const exec = await ran(run, name, script);
+
+  if (exec.exitCode !== 0) {
+    throw new Error(
+      `${name}: \`${script}\` exited ${exec.exitCode}: ${exec.stderr.trim() || "no stderr"}`,
+    );
+  }
+
+  return exec.stdout.trim();
+};
+
+const readOf = async (run: Run, name: string, script: string, expected: RegExp) => {
+  const value = await printed(run, name, script);
+
+  if (!expected.test(value))
+    throw new Error(`${name}: \`${script}\` printed ${JSON.stringify(value)}`);
+
+  return value;
+};
 
 const answersExec = async (run: Run, name: string) => {
   const deadline = performance.now() + WAIT.EXEC_READY_MS;
@@ -464,16 +493,18 @@ const routeFacts = () => {
   return { iface: field("interface"), router: field("gateway") };
 };
 
-const inCgnat = (address: string) => {
-  const [first, second] = address.split(".").map(Number);
+const ipv4Number = (address: string) =>
+  address.split(".").reduce((total, octet) => total * IPV4_OCTET + Number(octet), 0);
 
-  return (
-    first === CGNAT.FIRST &&
-    second !== undefined &&
-    second >= CGNAT.SECOND_FROM &&
-    second <= CGNAT.SECOND_TO
-  );
+const inIpv4Range = (address: string, cidr: string) => {
+  const [base = "", bits = String(IPV4_BITS)] = cidr.split("/");
+  const block = 2 ** (IPV4_BITS - Number(bits));
+
+  return Math.floor(ipv4Number(address) / block) === Math.floor(ipv4Number(base) / block);
 };
+
+const deniedIpv4 = (address: string) =>
+  HOST_VM_EGRESS_RULES.some((rule) => rule.cidr.includes(".") && inIpv4Range(address, rule.cidr));
 
 const macAddresses = (iface: string | undefined) => {
   const all = Object.entries(networkInterfaces()).flatMap(([name, list]) =>
@@ -481,12 +512,15 @@ const macAddresses = (iface: string | undefined) => {
   );
 
   const ofIface = all.filter((each) => each.name === iface && !each.internal);
+  const ipv4 = ofIface.filter((each) => each.family === "IPv4").map((each) => each.address);
 
   return {
-    lan: ofIface.find((each) => each.family === "IPv4")?.address,
+    lan: ipv4.find(deniedIpv4),
+    publicV4: ipv4.find((address) => !deniedIpv4(address)),
     globalV6: ofIface.find((each) => each.family === "IPv6" && !each.address.startsWith("fe80"))
       ?.address,
-    tailscale: all.find((each) => each.family === "IPv4" && inCgnat(each.address))?.address,
+    tailscale: all.find((each) => each.family === "IPv4" && inIpv4Range(each.address, TAILNET_V4))
+      ?.address,
   };
 };
 
@@ -668,7 +702,12 @@ const networkRules = async (run: Run, vm: string) => {
     }
 
     if (mac.lan === undefined)
-      report(run, OUTCOME.FAIL, "refused tcp (Mac LAN)", "— no LAN IPv4 found on this Mac");
+      report(
+        run,
+        OUTCOME.INFO,
+        "refused tcp (Mac LAN)",
+        `— skipped, ${iface ?? "no default route"} has no IPv4 in a denied range`,
+      );
     else await refusedProbe(run, vm, listener, controlled, "Mac LAN", mac.lan, listener.port);
 
     for (const port of ROUTER_PORTS) {
@@ -677,6 +716,7 @@ const networkRules = async (run: Run, vm: string) => {
     }
 
     await refusedProbe(run, vm, listener, controlled, "link-local metadata", GUEST.METADATA, 80);
+    await infoProbe(run, vm, "Mac public IPv4", mac.publicV4, listener.port);
     await infoProbe(run, vm, "Mac global IPv6", mac.globalV6, listener.port);
 
     if (mac.tailscale === undefined)
@@ -696,26 +736,34 @@ const networkRules = async (run: Run, vm: string) => {
   }
 };
 
-const bootId = (run: Run, vm: string) => printed(run, vm, "cat /proc/sys/kernel/random/boot_id");
+const bootId = (run: Run, vm: string) =>
+  readOf(run, vm, "cat /proc/sys/kernel/random/boot_id", GUEST_READ.BOOT_ID);
 
 const workload = async (run: Run, vm: string, token: string) => {
-  await ran(run, vm, `echo ${token} > ${GUEST.FILE} && sync`);
+  await printed(run, vm, `echo ${token} > ${GUEST.FILE} && sync`);
 
-  return printed(
+  return readOf(
     run,
     vm,
     `nohup bash -c 'i=0; while :; do i=$((i+1)); echo $i > ${GUEST.COUNTER}; sleep 1; done' >/dev/null 2>&1 & echo $!`,
+    GUEST_READ.COUNT,
   );
 };
 
-const fileHeld = async (run: Run, vm: string, token: string) =>
-  (await printed(run, vm, `cat ${GUEST.FILE} 2>/dev/null`)) === token;
+const fileHeld = async (run: Run, vm: string, token: string) => {
+  const { exitCode, stdout } = await ran(run, vm, `cat ${GUEST.FILE}`);
+
+  return exitCode === 0 && stdout.trim() === token;
+};
+
+const counterSample = async (run: Run, vm: string) =>
+  Number(await readOf(run, vm, `cat ${GUEST.COUNTER}`, GUEST_READ.COUNT));
 
 const counterAdvancing = async (run: Run, vm: string, pid: string) => {
   const alive = (await ran(run, vm, `kill -0 ${pid}`)).exitCode === 0;
-  const first = Number(await printed(run, vm, `cat ${GUEST.COUNTER}`));
+  const first = await counterSample(run, vm);
   await sleep(WAIT.COUNTER_ADVANCE_MS);
-  const second = Number(await printed(run, vm, `cat ${GUEST.COUNTER}`));
+  const second = await counterSample(run, vm);
 
   return {
     alive,
@@ -933,23 +981,22 @@ const checkpointRestored = async (run: Run, name: string, file: string) =>
           "content-length": statSync(file).size,
         },
       },
-      (response) => {
-        const chunks: Buffer[] = [];
-        response.on("data", (chunk: Buffer) => chunks.push(chunk));
-        response.on("end", () =>
-          response.statusCode === HTTP.OK
-            ? resolve()
-            : reject(
-                new Error(
-                  `restore answered ${response.statusCode}: ${Buffer.concat(chunks).toString("utf8")}`,
+      (response) =>
+        buffer(response).then(
+          (answered) =>
+            response.statusCode === HTTP.OK
+              ? resolve()
+              : reject(
+                  new Error(
+                    `restore answered ${response.statusCode}: ${answered.toString("utf8")}`,
+                  ),
                 ),
-              ),
-        );
-      },
+          reject,
+        ),
     );
 
     sent.on("error", reject);
-    createReadStream(file).pipe(sent);
+    pipeline(createReadStream(file), sent).catch(reject);
   });
 
 const checkpointRestore = async (run: Run, seed: string, token: string, pid: string) => {
@@ -1066,9 +1113,21 @@ const cleanedUp = async (run: Run) => {
 
   for (const name of [...run.created].reverse()) await deleted(run, name);
 
-  const left = (await machinesListed(run).catch(() => [])).filter((machine) =>
-    run.created.includes(machine.name),
+  const listed = await machinesListed(run).then(
+    (machines) => machines.map((machine) => machine.name),
+    (cause: unknown) => new Error(failureWords(cause)),
   );
+
+  if (listed instanceof Error) {
+    return report(
+      run,
+      OUTCOME.FAIL,
+      "cleanup",
+      `— unconfirmed, smolvm's machine list failed (${listed.message}); still owned: ${run.created.join(", ")}`,
+    );
+  }
+
+  const left = run.created.filter((name) => listed.includes(name));
 
   checked(
     run,
@@ -1076,9 +1135,9 @@ const cleanedUp = async (run: Run) => {
     "cleanup",
     left.length === 0
       ? `deleted ${run.created.length} script VMs`
-      : `still standing: ${left.map((machine) => machine.name).join(", ")}`,
+      : `still standing: ${left.join(", ")}`,
   );
-  run.created.length = 0;
+  run.created.splice(0, run.created.length, ...left);
 };
 
 const imageOf = (given: string | undefined) => {
@@ -1123,7 +1182,12 @@ const settingsOf = (): Settings | undefined => {
 const preflight = async (run: Run) => {
   heading("smolvm");
   const { version } = decodeHealth(await answeredOk(run.settings.socket, "GET", "/health"));
-  report(run, OUTCOME.INFO, "smolvm serve", `${version} at ${run.settings.socket}`);
+  checked(
+    run,
+    version.replace(/^v/u, "") === SMOLVM_VERSION,
+    "smolvm serve version",
+    `${version} at ${run.settings.socket} (the host app pins ${SMOLVM_VERSION})`,
+  );
   report(run, OUTCOME.INFO, "image", run.settings.image);
   report(run, OUTCOME.INFO, "VM size", `${VM_SIZE.CPUS} vCPU, ${VM_SIZE.MEMORY_MB} MiB`);
 };
