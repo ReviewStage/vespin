@@ -10,7 +10,7 @@ import {
 import { Duration, Effect } from "effect";
 import type { SandboxProviderEntry } from "../registry.js";
 import { SANDBOX_UNEXTENDED_LIFETIME } from "../sandbox.js";
-import { SANDBOX_IDS, SANDBOX_ROUTED_PORT } from "../vocabulary.js";
+import { SANDBOX_IDS, SANDBOX_PORT_AUTH, SANDBOX_ROUTED_PORT } from "../vocabulary.js";
 import { instaboxRefusal, sailRefusal, vercelRefusal } from "./refusals.js";
 import { instaboxStateOf, sailStateOf } from "./states.js";
 import { deploymentCredential } from "./vercel-credential.js";
@@ -33,7 +33,11 @@ const VERCEL_SANDBOX_ENTRY: SandboxProviderEntry = {
   classify: vercelRefusal,
   stateOf: undefined,
   createOptions: { tags: true, restoreEnv: true },
-  declared: { ports: [SANDBOX_ROUTED_PORT], billed: true },
+  declared: {
+    ports: [SANDBOX_ROUTED_PORT],
+    portAuth: SANDBOX_PORT_AUTH.NONE,
+    billed: true,
+  },
   arch: () => DEVICE_ARCH.X64,
   cloudPlaceable: true,
 };
@@ -47,7 +51,11 @@ const SAIL_SANDBOX_ENTRY: SandboxProviderEntry = {
   classify: sailRefusal,
   stateOf: sailStateOf,
   createOptions: { tags: false, restoreEnv: false },
-  declared: { ports: [SANDBOX_ROUTED_PORT], billed: true },
+  declared: {
+    ports: [SANDBOX_ROUTED_PORT],
+    portAuth: SANDBOX_PORT_AUTH.SOURCE_ALLOWLIST,
+    billed: true,
+  },
   arch: () => DEVICE_ARCH.X64,
   cloudPlaceable: true,
 };
@@ -61,7 +69,11 @@ const INSTABOX_SANDBOX_ENTRY: SandboxProviderEntry = {
   classify: instaboxRefusal,
   stateOf: instaboxStateOf,
   createOptions: { tags: true, restoreEnv: true },
-  declared: { ports: [SANDBOX_ROUTED_PORT], billed: true },
+  declared: {
+    ports: [SANDBOX_ROUTED_PORT],
+    portAuth: SANDBOX_PORT_AUTH.TOKEN_RETURNED_ONCE,
+    billed: true,
+  },
   arch: () => DEVICE_ARCH.X64,
   cloudPlaceable: true,
 };

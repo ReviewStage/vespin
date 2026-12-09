@@ -20,6 +20,7 @@ import {
   SANDBOX_CAPABILITY,
   type SandboxCapability,
   type SandboxIds,
+  type SandboxPortAuth,
   SandboxUnavailable,
   SandboxUnsupported,
 } from "./vocabulary.js";
@@ -47,6 +48,7 @@ export type SandboxPlacement = CloudPlacement | DevicePlacement;
 
 export interface SandboxProviderDeclared {
   readonly ports: readonly number[];
+  readonly portAuth: SandboxPortAuth;
   readonly billed: boolean;
 }
 
