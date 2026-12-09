@@ -50,6 +50,7 @@ import {
   type SandboxIds,
   SandboxNameTaken,
   SandboxPlanLimit,
+  type SandboxSnapshot,
   type SandboxStatus,
   type SandboxTarget,
   SandboxUnavailable,
@@ -328,6 +329,14 @@ interface Standing {
   readonly status: SandboxStatus;
 }
 
+export interface SandboxSnapshotExpiry {
+  readonly after: Duration.Duration;
+  readonly take: (
+    instance: Pick<ProviderInstance, "getInstance">,
+    after: Duration.Duration,
+  ) => Promise<SandboxSnapshot>;
+}
+
 export interface ComputeSandboxConfig {
   readonly name?: string;
   readonly createOptions?: SandboxCreateOptions;
@@ -337,6 +346,7 @@ export interface ComputeSandboxConfig {
   readonly ids?: SandboxIds;
   readonly lifetime?: Duration.Duration | undefined;
   readonly putAway?: PutAway | undefined;
+  readonly snapshotExpiry?: SandboxSnapshotExpiry | undefined;
 }
 
 function secondsOf(duration: Duration.Duration): string {
@@ -485,6 +495,31 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
         { timeout: Duration.toMillis(STALE_SECRETS.BOUND) },
       ),
     ).pipe(Effect.timeout(STALE_SECRETS.BOUND), Effect.ignore);
+
+  const snapshotTaken = (
+    snapshots: NonNullable<Provider["snapshot"]>,
+    instance: ProviderInstance,
+  ): Effect.Effect<SandboxSnapshot, Refused> => {
+    const expiry = config.snapshotExpiry;
+
+    if (expiry !== undefined) {
+      return called(SANDBOX_CALL.SNAPSHOT, () => expiry.take(instance, expiry.after));
+    }
+
+    return Effect.gen(function* () {
+      const taken: unknown = yield* called(SANDBOX_CALL.SNAPSHOT, () =>
+        snapshots.create(instance.instanceId),
+      );
+
+      const id = Option.getOrUndefined(takenOf(taken))?.id;
+
+      if (id === undefined) {
+        return yield* unavailable(SANDBOX_CALL.SNAPSHOT, "the snapshot came back with no id");
+      }
+
+      return { id, expiresAt: undefined };
+    });
+  };
 
   const resumedOf = (instance: ProviderInstance) =>
     Effect.gen(function* () {
@@ -682,6 +717,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
           )
         : Effect.succeed(putAway),
     lifetime: config.lifetime,
+    snapshotRetention: config.snapshotExpiry?.after,
     get: (name) =>
       neutral(
         standing(SANDBOX_CALL.GET, name).pipe(
@@ -780,24 +816,16 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
           }
 
           const { waitUntilReady } = snapshots;
+          const instance = yield* reached(SANDBOX_CALL.SNAPSHOT, target);
 
-          yield* staleSecretsSwept(yield* reached(SANDBOX_CALL.SNAPSHOT, target));
-
-          const taken: unknown = yield* called(SANDBOX_CALL.SNAPSHOT, () =>
-            snapshots.create(nameOf(target)),
-          );
-
-          const id = Option.getOrUndefined(takenOf(taken))?.id;
-
-          if (id === undefined) {
-            return yield* unavailable(SANDBOX_CALL.SNAPSHOT, "the snapshot came back with no id");
-          }
+          yield* staleSecretsSwept(instance);
+          const taken = yield* snapshotTaken(snapshots, instance);
 
           if (snapshots.capabilities?.readiness === "eventual" && waitUntilReady !== undefined) {
-            yield* called(SANDBOX_CALL.SNAPSHOT, () => waitUntilReady.call(snapshots, id));
+            yield* called(SANDBOX_CALL.SNAPSHOT, () => waitUntilReady.call(snapshots, taken.id));
           }
 
-          return id;
+          return taken;
         }),
       ),
     deleteSnapshot: (snapshotId) =>

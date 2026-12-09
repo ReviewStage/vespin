@@ -12,6 +12,7 @@ import type { SandboxProviderEntry } from "../registry.js";
 import { SANDBOX_UNEXTENDED_LIFETIME } from "../sandbox.js";
 import { SANDBOX_IDS, SANDBOX_ROUTED_PORT } from "../vocabulary.js";
 import { instaboxRefusal, sailRefusal, vercelRefusal } from "./refusals.js";
+import { SAIL_SNAPSHOT_EXPIRY, VERCEL_SNAPSHOT_EXPIRY } from "./snapshots.js";
 import { instaboxStateOf, sailStateOf } from "./states.js";
 import { deploymentCredential } from "./vercel-credential.js";
 
@@ -36,6 +37,7 @@ const VERCEL_SANDBOX_ENTRY: SandboxProviderEntry = {
   declared: { ports: [SANDBOX_ROUTED_PORT], billed: true },
   arch: () => DEVICE_ARCH.X64,
   cloudPlaceable: true,
+  snapshotExpiry: VERCEL_SNAPSHOT_EXPIRY,
 };
 
 const SAIL_SANDBOX_ENTRY: SandboxProviderEntry = {
@@ -50,6 +52,7 @@ const SAIL_SANDBOX_ENTRY: SandboxProviderEntry = {
   declared: { ports: [SANDBOX_ROUTED_PORT], billed: true },
   arch: () => DEVICE_ARCH.X64,
   cloudPlaceable: true,
+  snapshotExpiry: SAIL_SNAPSHOT_EXPIRY,
 };
 
 const INSTABOX_SANDBOX_ENTRY: SandboxProviderEntry = {
@@ -64,6 +67,7 @@ const INSTABOX_SANDBOX_ENTRY: SandboxProviderEntry = {
   declared: { ports: [SANDBOX_ROUTED_PORT], billed: true },
   arch: () => DEVICE_ARCH.X64,
   cloudPlaceable: true,
+  snapshotExpiry: undefined,
 };
 
 export const cloudSandboxEntries: Effect.Effect<readonly SandboxProviderEntry[]> = Effect.succeed([

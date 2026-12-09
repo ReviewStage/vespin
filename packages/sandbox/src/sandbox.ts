@@ -15,6 +15,7 @@ import type {
   SandboxGotOrCreated,
   SandboxIds,
   SandboxRoute,
+  SandboxSnapshot,
   SandboxTarget,
   SandboxUnsupported,
 } from "./vocabulary.js";
@@ -25,6 +26,7 @@ export interface SandboxService {
   readonly ids: SandboxIds;
   readonly defaultVcpus: number;
   readonly lifetime: Duration.Duration | undefined;
+  readonly snapshotRetention: Duration.Duration | undefined;
   readonly capabilities: SandboxCapabilities;
   readonly putAway: Effect.Effect<PutAway, SandboxUnsupported>;
   readonly get: (name: string) => Effect.Effect<ListedSandbox | undefined, SandboxError>;
@@ -59,7 +61,7 @@ export interface SandboxService {
     target: SandboxTarget,
     files: readonly SandboxFile[],
   ) => Effect.Effect<void, SandboxError>;
-  readonly snapshot: (target: SandboxTarget) => Effect.Effect<string, SandboxError>;
+  readonly snapshot: (target: SandboxTarget) => Effect.Effect<SandboxSnapshot, SandboxError>;
   readonly deleteSnapshot: (snapshotId: string) => Effect.Effect<void, SandboxError>;
 }
 

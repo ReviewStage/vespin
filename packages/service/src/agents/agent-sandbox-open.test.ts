@@ -29,13 +29,14 @@ import {
 } from "@repo/sandbox/testing";
 import { temporaryDirectory } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { Clock, Effect, Fiber } from "effect";
+import { Clock, Duration, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { fixtureAgentImage } from "../testing/agent-image-fake.js";
 import {
   agentSandboxOf,
   openAgentSandbox,
   putAwaySandbox,
+  putAwaySnapshotOf,
   recordedSandbox,
   recordedSandboxName,
   reopenedOf,
@@ -467,6 +468,43 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
         assert.equal(sandboxes.state.sandboxes.has(name), false);
         assert.equal((yield* inProduction(recordedSandbox(sessionId)))?.savedAs, undefined);
       }),
+  );
+
+  it.effect.each([
+    {
+      name: "is not forked from within a day of its provider's expiry",
+      expiresIn: 12,
+      forked: false,
+    },
+    {
+      name: "is forked from while its provider's expiry is days away",
+      expiresIn: 48,
+      forked: true,
+    },
+  ])("$name", ({ expiresIn, forked }) =>
+    Effect.gen(function* () {
+      const { sessionId, name } = yield* openRecordedSandbox;
+      const expiresAt = new Date(Duration.toMillis(Duration.hours(expiresIn)));
+
+      const sandboxes = memorySandbox(
+        {},
+        {
+          snapshotExpiry: {
+            after: Duration.days(30),
+            take: async () => ({ id: "snap_expiring", expiresAt }),
+          },
+        },
+      );
+
+      sandboxes.stand({ name });
+      yield* putAway(sandboxes, sessionId, name);
+
+      const saved = yield* putAwaySnapshotOf(sessionId).pipe(
+        Effect.provideService(SandboxRegistry, sandboxes.registry),
+      );
+
+      assert.equal(saved, forked ? "snap_expiring" : undefined);
+    }),
   );
 
   it.effect(

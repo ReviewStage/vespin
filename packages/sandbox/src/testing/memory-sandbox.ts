@@ -50,6 +50,7 @@ export function memorySandboxEntry(
     declared: { ports: [], billed: false },
     arch: () => DEVICE_ARCH.X64,
     cloudPlaceable,
+    snapshotExpiry: undefined,
   };
 }
 

@@ -20,6 +20,7 @@ const SessionSandboxSchema = Schema.Struct({
   instanceId: Schema.String,
   snapshotId: Schema.NullOr(Schema.String),
   snapshotAt: Schema.NullOr(Schema.Date),
+  snapshotExpiresAt: Schema.NullOr(Schema.Date),
 });
 
 export type SessionSandbox = typeof SessionSandboxSchema.Type;
@@ -37,6 +38,12 @@ export type SessionSnapshotRecord =
   | { readonly kept: false }
   | { readonly kept: true; readonly replaced: string | undefined };
 
+export interface SessionSnapshot {
+  readonly id: string;
+  readonly at: Date;
+  readonly expiresAt: Date | undefined;
+}
+
 export interface SessionSandboxAsk {
   readonly sessionId: string;
   readonly agentId: string;
@@ -50,6 +57,7 @@ const SESSION_SANDBOX_COLUMNS = {
   instanceId: agentSessionSandboxTable.instanceId,
   snapshotId: agentSessionSandboxTable.snapshotId,
   snapshotAt: agentSessionSandboxTable.snapshotAt,
+  snapshotExpiresAt: agentSessionSandboxTable.snapshotExpiresAt,
 };
 
 const RecordSchema = Schema.Struct({
@@ -116,6 +124,7 @@ const upsertSessionSandbox = SqlSchema.void({
             instanceId: record.instanceId,
             snapshotId: null,
             snapshotAt: null,
+            snapshotExpiresAt: null,
             recordedAt: record.recordedAt,
           },
         }),
@@ -168,16 +177,17 @@ const SnapshotWriteSchema = Schema.Struct({
   instanceId: Schema.String,
   snapshotId: Schema.String,
   at: Schema.Date,
+  expiresAt: Schema.NullOr(Schema.Date),
 });
 
 const updateSessionSnapshot = SqlSchema.findAll({
   Request: SnapshotWriteSchema,
   Result: Schema.Struct({ sessionId: Schema.String }),
-  execute: ({ sessionId, instanceId, snapshotId, at }) =>
+  execute: ({ sessionId, instanceId, snapshotId, at, expiresAt }) =>
     Database.use((db) =>
       db
         .update(agentSessionSandboxTable)
-        .set({ snapshotId, snapshotAt: at })
+        .set({ snapshotId, snapshotAt: at, snapshotExpiresAt: expiresAt })
         .where(
           and(
             eq(agentSessionSandboxTable.sessionId, sessionId),
@@ -194,7 +204,7 @@ const clearSessionSnapshot = SqlSchema.void({
     Database.use((db) =>
       db
         .update(agentSessionSandboxTable)
-        .set({ snapshotId: null, snapshotAt: null })
+        .set({ snapshotId: null, snapshotAt: null, snapshotExpiresAt: null })
         .where(
           and(
             eq(agentSessionSandboxTable.sessionId, sessionId),
@@ -402,6 +412,7 @@ export function adoptedSessionSandbox(
         agentId: ask.agentId,
         snapshotId: null,
         snapshotAt: null,
+        snapshotExpiresAt: null,
       })),
     ),
   );
@@ -417,8 +428,7 @@ export function forgetSessionSandbox(
 export function recordSessionSnapshot(
   sessionId: string,
   instanceId: string,
-  snapshotId: string,
-  at: Date,
+  snapshot: SessionSnapshot,
 ): SessionSandboxEffect<SessionSnapshotRecord> {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
@@ -430,7 +440,13 @@ export function recordSessionSnapshot(
           return { kept: false } as const;
         }
 
-        const updated = yield* updateSessionSnapshot({ sessionId, instanceId, snapshotId, at });
+        const updated = yield* updateSessionSnapshot({
+          sessionId,
+          instanceId,
+          snapshotId: snapshot.id,
+          at: snapshot.at,
+          expiresAt: snapshot.expiresAt ?? null,
+        });
 
         if (updated.length === 0) return { kept: false } as const;
 

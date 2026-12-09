@@ -836,9 +836,15 @@ minute. Deleting an agent deletes its transcript at once. Deleting an agent asks
 its sandbox and the drive holding its checkout; where that fails or does not
 finish in time, the delete goes ahead anyway, and the sandbox and drive may
 remain. Archiving an agent deletes neither: its sandbox and drive are deleted once
-they have gone seven days unused, as any agent's are. A sandbox keeps no snapshot; the snapshots of one made
-before that changed otherwise expire and are removed seven days after they
-were last used. The workspace's drive of every
+they have gone seven days unused, as any agent's are. Where an agent's
+sandbox provider keeps snapshots, a sandbox put away at the end of a turn is
+kept as a snapshot of its disk to open again from: on Vercel and Sail each
+such snapshot is taken with an expiry thirty days on, and the provider removes
+it then; on Instabox a snapshot never expires on Instabox's side, so it stays
+until we delete it, once the agent's next put-away replaces it and nothing
+opens from it any more, or with the agent's sandbox. The snapshots of a
+sandbox made before sandboxes stopped keeping them otherwise expire and are
+removed seven days after they were last used. The workspace's drive of every
 repository it connects is kept for the workspace's agents until the workspace
 is deleted. A repository's default-branch drive made before workspace drives
 is no longer read; deleting its workspace asks Vercel to delete it where one of

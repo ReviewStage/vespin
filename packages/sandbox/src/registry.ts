@@ -10,6 +10,7 @@ import {
   capabilitiesOf,
   computeSandbox,
   type SandboxCreateOptions,
+  type SandboxSnapshotExpiry,
   type SandboxStateReader,
 } from "./compute-sandbox.js";
 import type { RefusalClassifier } from "./refusal.js";
@@ -63,6 +64,7 @@ export interface SandboxProviderEntry {
   readonly arch: (placement: SandboxPlacement) => DeviceArch;
   readonly cloudPlaceable: boolean;
   readonly putAway?: PutAway;
+  readonly snapshotExpiry: SandboxSnapshotExpiry | undefined;
 }
 
 export interface SandboxRegistryService {
@@ -113,6 +115,7 @@ function openedOver(
     stateOf: entry.stateOf,
     createOptions: entry.createOptions,
     putAway: entry.putAway,
+    snapshotExpiry: entry.snapshotExpiry,
   });
 }
 

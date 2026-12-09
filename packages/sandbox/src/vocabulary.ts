@@ -241,6 +241,11 @@ export interface CommandAsk {
 export type DetachedCommandAsk = CommandAsk &
   ({ readonly sudo: boolean } | { readonly user: string });
 
+export interface SandboxSnapshot {
+  readonly id: string;
+  readonly expiresAt: Date | undefined;
+}
+
 export type SandboxSource = { readonly blank: true } | { readonly snapshotId: string };
 
 export interface SandboxCreate {
