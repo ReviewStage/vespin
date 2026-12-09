@@ -1197,6 +1197,20 @@ describe("composeSandboxRequests", () => {
     }),
   );
 
+  it.effect("fails a stderr tail of a command that does not run", () =>
+    Effect.gen(function* () {
+      const { outcomes } = yield* answeringAll(
+        fakeVm(),
+        [{ kind: SANDBOX_REQUEST_KIND.STDERR_TAIL, args: { commandId: COMMAND_ID, maxBytes: 3 } }],
+        "running",
+      );
+
+      expect(outcomes).toEqual([
+        { outcome: SANDBOX_OUTCOME.FAILED, reason: "no command by this id runs in this VM" },
+      ]);
+    }),
+  );
+
   it.effect("kills a detached command", () =>
     Effect.gen(function* () {
       const vm = fakeVm();
