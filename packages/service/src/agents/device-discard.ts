@@ -43,10 +43,8 @@ const vmsDeleted = /* @__PURE__ */ Effect.fnUntraced(function* (
   );
 });
 
-const hostVmsDeleted = (agentId: string) =>
-  Effect.flatMap(hostSandboxesTagged(AGENT_TAG, agentId), (rows) =>
-    vmsDeleted(rows, "an archived agent's"),
-  );
+const hostVmsDeleted = (agentId: string, whose: string) =>
+  Effect.flatMap(hostSandboxesTagged(AGENT_TAG, agentId), (rows) => vmsDeleted(rows, whose));
 
 const byAgent = (rows: readonly HostSandbox[]) => {
   const grouped = new Map<string | undefined, HostSandbox[]>();
@@ -60,9 +58,13 @@ const byAgent = (rows: readonly HostSandbox[]) => {
 };
 
 const accountVmsDeleted = ([agentId, rows]: readonly [string | undefined, HostSandbox[]]) => {
-  const deleted = vmsDeleted(rows, "a deleted account's");
+  const whose = "a deleted account's";
 
-  return (agentId === undefined ? deleted : holdingRunner(agentId, deleted)).pipe(
+  return (
+    agentId === undefined
+      ? vmsDeleted(rows, whose)
+      : holdingRunner(agentId, hostVmsDeleted(agentId, whose))
+  ).pipe(
     Effect.catch((failure) =>
       Effect.logWarning(`a deleted account's host VM was not deleted: ${failure._tag}`),
     ),
@@ -81,7 +83,7 @@ const hostVmsDeletedWhileArchived = /* @__PURE__ */ Effect.fnUntraced(function* 
       const current = yield* readAgent(agent.userId, agent.id);
 
       if (Option.isNone(current) || current.value.archivedAt === null) return;
-      yield* hostVmsDeleted(agent.id);
+      yield* hostVmsDeleted(agent.id, "an archived agent's");
     }),
   );
 });
