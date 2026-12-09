@@ -80,6 +80,15 @@ const WAIT = {
   PROBE_SECONDS: 5,
 } as const;
 
+const DEADLINE = {
+  CALL_MS: 2 * 60_000,
+  BOOT_MS: 10 * 60_000,
+  EXEC_MARGIN_MS: 15_000,
+  CLEANUP_MS: 60_000,
+} as const;
+
+const INTERRUPTED_EXIT = 130;
+
 const TIMEOUT_EXIT = 124;
 
 const HTTPS_PORT = 443;
@@ -162,6 +171,12 @@ type SmolvmField = string | number | boolean | readonly string[] | typeof HOST_V
 
 type SmolvmBody = Readonly<Record<string, SmolvmField>>;
 
+interface Ask {
+  readonly body?: SmolvmBody;
+  readonly within?: number;
+  readonly whileStopping?: boolean;
+}
+
 interface Answer {
   readonly status: number;
   readonly body: string;
@@ -200,6 +215,7 @@ interface Run {
   readonly created: string[];
   readonly disk: DiskPoint[];
   readonly scratch: string;
+  readonly stop: AbortController;
   failures: number;
 }
 
@@ -226,30 +242,45 @@ const timed = async <A>(work: () => Promise<A>) => {
 
 const failureWords = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
 
-const called = (socket: string, method: string, path: string, body?: SmolvmBody) =>
+const interrupted = () => new Error("interrupted by Ctrl-C");
+
+const deadlineOf = (run: Run, method: string, path: string, ask: Ask) => {
+  if (run.stop.signal.aborted && ask.whileStopping !== true) throw interrupted();
+  const within = Math.max(1, Math.ceil(ask.within ?? DEADLINE.CALL_MS));
+  const signal = AbortSignal.timeout(within);
+
+  return {
+    signal,
+    late: (cause: unknown) =>
+      signal.aborted ? new Error(`${method} ${path} had no answer in ${seconds(within)}`) : cause,
+  };
+};
+
+const called = (run: Run, method: string, path: string, ask: Ask = {}) =>
   new Promise<Answer>((resolve, reject) => {
-    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const { signal, late } = deadlineOf(run, method, path, ask);
+    const payload = ask.body === undefined ? undefined : JSON.stringify(ask.body);
 
     const headers =
       payload === undefined
         ? undefined
         : { "content-type": "application/json", "content-length": Buffer.byteLength(payload) };
 
-    const sent = request({ socketPath: socket, path, method, headers }, (response) => {
-      const chunks: Buffer[] = [];
-      response.on("data", (chunk: Buffer) => chunks.push(chunk));
-      response.on("error", reject);
-      response.on("end", () =>
-        resolve({ status: response.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") }),
-      );
-    });
+    const sent = request(
+      { socketPath: run.settings.socket, path, method, headers, signal },
+      (response) =>
+        buffer(response).then(
+          (bytes) => resolve({ status: response.statusCode ?? 0, body: bytes.toString("utf8") }),
+          (cause: unknown) => reject(late(cause)),
+        ),
+    );
 
-    sent.on("error", reject);
+    sent.on("error", (cause) => reject(late(cause)));
     sent.end(payload);
   });
 
-const answeredOk = async (socket: string, method: string, path: string, body?: SmolvmBody) => {
-  const answer = await called(socket, method, path, body);
+const answeredOk = async (run: Run, method: string, path: string, ask: Ask = {}) => {
+  const answer = await called(run, method, path, ask);
 
   if (answer.status !== HTTP.OK && answer.status !== HTTP.CREATED) {
     throw new Error(`${method} ${path} answered ${answer.status}: ${answer.body.trim()}`);
@@ -262,43 +293,49 @@ const machinePath = (name: string, action?: string) =>
   `${SMOLVM_MACHINES}/${encodeURIComponent(name)}${action === undefined ? "" : `/${action}`}`;
 
 const machineOf = async (run: Run, name: string): Promise<Machine | undefined> => {
-  const answer = await called(run.settings.socket, "GET", machinePath(name));
+  const answer = await called(run, "GET", machinePath(name));
 
   return answer.status === HTTP.NOT_FOUND ? undefined : decodeMachine(answer.body);
 };
 
-const machinesListed = async (run: Run) =>
-  decodeMachines(await answeredOk(run.settings.socket, "GET", SMOLVM_MACHINES)).machines;
+const machinesListed = async (run: Run, ask: Ask = {}) =>
+  decodeMachines(await answeredOk(run, "GET", SMOLVM_MACHINES, ask)).machines;
 
 const created = async (run: Run, suffix: string) => {
   const name = `${NAME_PREFIX}-${run.settings.runId}-${suffix}`;
   run.created.push(name);
 
-  await answeredOk(run.settings.socket, "POST", SMOLVM_MACHINES, {
-    name,
-    image: run.settings.image,
-    cpus: VM_SIZE.CPUS,
-    memoryMb: VM_SIZE.MEMORY_MB,
-    network: true,
-    egressRules: HOST_VM_EGRESS_RULES,
+  await answeredOk(run, "POST", SMOLVM_MACHINES, {
+    body: {
+      name,
+      image: run.settings.image,
+      cpus: VM_SIZE.CPUS,
+      memoryMb: VM_SIZE.MEMORY_MB,
+      network: true,
+      egressRules: HOST_VM_EGRESS_RULES,
+    },
+    within: DEADLINE.BOOT_MS,
   });
 
   return name;
 };
 
 const started = (run: Run, name: string, branchable: boolean) =>
-  answeredOk(
-    run.settings.socket,
-    "POST",
-    `${machinePath(name, "start")}${branchable ? "?branchable=true" : ""}`,
-  );
+  answeredOk(run, "POST", `${machinePath(name, "start")}${branchable ? "?branchable=true" : ""}`, {
+    within: DEADLINE.BOOT_MS,
+  });
 
-const ran = async (run: Run, name: string, script: string, timeoutSeconds = 30): Promise<Exec> =>
+const ran = async (
+  run: Run,
+  name: string,
+  script: string,
+  timeoutSeconds = 30,
+  within = timeoutSeconds * 1000 + DEADLINE.EXEC_MARGIN_MS,
+): Promise<Exec> =>
   decodeExec(
-    await answeredOk(run.settings.socket, "POST", machinePath(name, "exec"), {
-      command: ["bash", "-c", script],
-      autoStart: false,
-      timeoutSeconds,
+    await answeredOk(run, "POST", machinePath(name, "exec"), {
+      body: { command: ["bash", "-c", script], autoStart: false, timeoutSeconds },
+      within,
     }),
   );
 
@@ -327,24 +364,25 @@ const answersExec = async (run: Run, name: string) => {
   const deadline = performance.now() + WAIT.EXEC_READY_MS;
 
   while (performance.now() < deadline) {
-    const answered = await ran(run, name, "true", 5).then(
+    if (run.stop.signal.aborted) throw interrupted();
+
+    const answered = await ran(run, name, "true", 5, deadline - performance.now()).then(
       (exec) => exec.exitCode === 0,
       () => false,
     );
 
     if (answered) return;
-    await sleep(WAIT.EXEC_EVERY_MS);
+    await sleep(Math.max(0, Math.min(WAIT.EXEC_EVERY_MS, deadline - performance.now())));
   }
 
   throw new Error(`${name} did not answer an exec in ${seconds(WAIT.EXEC_READY_MS)}`);
 };
 
 const deleted = async (run: Run, name: string) => {
-  const answer = await called(
-    run.settings.socket,
-    "DELETE",
-    `${machinePath(name)}?force=true`,
-  ).catch((cause: unknown) => ({ status: 0, body: failureWords(cause) }));
+  const answer = await called(run, "DELETE", `${machinePath(name)}?force=true`, {
+    within: DEADLINE.CLEANUP_MS,
+    whileStopping: true,
+  }).catch((cause: unknown) => ({ status: 0, body: failureWords(cause) }));
 
   if (answer.status !== HTTP.OK && answer.status !== HTTP.NOT_FOUND) {
     report(run, OUTCOME.FAIL, `delete ${name}`, `answered ${answer.status}: ${answer.body}`);
@@ -773,17 +811,19 @@ const counterAdvancing = async (run: Run, vm: string, pid: string) => {
 };
 
 const sessionStarted = async (run: Run, vm: string, execId: string) =>
-  answeredOk(run.settings.socket, "POST", machinePath(vm, "execs"), {
-    command: ["sh", "-c", `echo $$ > ${GUEST.SESSION_PID}; exec sleep 100000`],
-    execId,
-    interactive: true,
-    tty: false,
-    autoStart: false,
+  answeredOk(run, "POST", machinePath(vm, "execs"), {
+    body: {
+      command: ["sh", "-c", `echo $$ > ${GUEST.SESSION_PID}; exec sleep 100000`],
+      execId,
+      interactive: true,
+      tty: false,
+      autoStart: false,
+    },
   });
 
 const sessionAfterResume = async (run: Run, vm: string, execId: string) => {
   const answer = await called(
-    run.settings.socket,
+    run,
     "GET",
     `${machinePath(vm, `execs/${encodeURIComponent(execId)}`)}?after=0&wait=0`,
   );
@@ -793,7 +833,7 @@ const sessionAfterResume = async (run: Run, vm: string, execId: string) => {
       ? JSON.stringify(decodeSession(answer.body))
       : `answered ${answer.status}`;
 
-  const listed = await called(run.settings.socket, "GET", machinePath(vm, "execs"));
+  const listed = await called(run, "GET", machinePath(vm, "execs"));
   const alive = (await ran(run, vm, `kill -0 "$(cat ${GUEST.SESSION_PID})"`)).exitCode === 0;
   report(
     run,
@@ -801,11 +841,7 @@ const sessionAfterResume = async (run: Run, vm: string, execId: string) => {
     "exec-session-across-pause",
     `process ${alive ? "ALIVE" : "gone"} after resume; GET execs/${execId} ${read}; GET execs ${listed.status} ${listed.body.trim().slice(0, 300)}`,
   );
-  await called(
-    run.settings.socket,
-    "DELETE",
-    machinePath(vm, `execs/${encodeURIComponent(execId)}`),
-  );
+  await called(run, "DELETE", machinePath(vm, `execs/${encodeURIComponent(execId)}`));
 };
 
 const runtimeOf = async (run: Run, vm: string) => (await machineOf(run, vm))?.runtime ?? undefined;
@@ -821,9 +857,7 @@ const pauseResume = async (run: Run, vm: string) => {
 
   const usedBefore = dfKib(run.settings.state).used;
 
-  const pause = await timed(() =>
-    answeredOk(run.settings.socket, "POST", machinePath(vm, "pause")),
-  );
+  const pause = await timed(() => answeredOk(run, "POST", machinePath(vm, "pause")));
 
   const cache = smolvmCache(run.settings.state);
   report(
@@ -842,9 +876,7 @@ const pauseResume = async (run: Run, vm: string) => {
   );
   await measured(run, "1b", "first VM paused");
 
-  const resume = await timed(() =>
-    answeredOk(run.settings.socket, "POST", machinePath(vm, "resume")),
-  );
+  const resume = await timed(() => answeredOk(run, "POST", machinePath(vm, "resume")));
 
   const ready = await timed(() => answersExec(run, vm));
   checked(
@@ -887,8 +919,8 @@ const stoppedWhilePaused = async (run: Run, vm: string, token: string) => {
     "— untested live: smolvm documents no way to lose a paused RAM image on demand",
   );
   const boot = await bootId(run, vm);
-  await answeredOk(run.settings.socket, "POST", machinePath(vm, "pause"));
-  const stop = await timed(() => answeredOk(run.settings.socket, "POST", machinePath(vm, "stop")));
+  await answeredOk(run, "POST", machinePath(vm, "pause"));
+  const stop = await timed(() => answeredOk(run, "POST", machinePath(vm, "stop")));
   checked(run, true, "stop a paused VM", `took ${seconds(stop.ms)}`);
 
   const start = await timed(async () => {
@@ -911,7 +943,10 @@ const branchFrom = async (run: Run, seed: string, token: string, pid: string) =>
   run.created.push(child);
 
   const branch = await timed(() =>
-    answeredOk(run.settings.socket, "POST", machinePath(seed, "branches"), { name: child }),
+    answeredOk(run, "POST", machinePath(seed, "branches"), {
+      body: { name: child },
+      within: DEADLINE.BOOT_MS,
+    }),
   );
 
   const ready = await timed(() => answersExec(run, child));
@@ -951,8 +986,11 @@ const branchFrom = async (run: Run, seed: string, token: string, pid: string) =>
 
 const checkpointCaptured = async (run: Run, seed: string, file: string) =>
   new Promise<void>((resolve, reject) => {
+    const path = machinePath(seed, "checkpoint");
+    const { signal, late } = deadlineOf(run, "POST", path, { within: DEADLINE.BOOT_MS });
+
     const sent = request(
-      { socketPath: run.settings.socket, path: machinePath(seed, "checkpoint"), method: "POST" },
+      { socketPath: run.settings.socket, path, method: "POST", signal },
       (response) => {
         if (response.statusCode !== HTTP.OK) {
           reject(new Error(`checkpoint answered ${response.statusCode}`));
@@ -961,21 +999,27 @@ const checkpointCaptured = async (run: Run, seed: string, file: string) =>
           return;
         }
 
-        pipeline(response, createWriteStream(file)).then(resolve, reject);
+        pipeline(response, createWriteStream(file)).then(resolve, (cause: unknown) =>
+          reject(late(cause)),
+        );
       },
     );
 
-    sent.on("error", reject);
+    sent.on("error", (cause) => reject(late(cause)));
     sent.end();
   });
 
 const checkpointRestored = async (run: Run, name: string, file: string) =>
   new Promise<void>((resolve, reject) => {
+    const path = machinePath(name, "checkpoint");
+    const { signal, late } = deadlineOf(run, "PUT", path, { within: DEADLINE.BOOT_MS });
+
     const sent = request(
       {
         socketPath: run.settings.socket,
-        path: machinePath(name, "checkpoint"),
+        path,
         method: "PUT",
+        signal,
         headers: {
           "content-type": "application/octet-stream",
           "content-length": statSync(file).size,
@@ -991,12 +1035,12 @@ const checkpointRestored = async (run: Run, name: string, file: string) =>
                     `restore answered ${response.statusCode}: ${answered.toString("utf8")}`,
                   ),
                 ),
-          reject,
+          (cause: unknown) => reject(late(cause)),
         ),
     );
 
-    sent.on("error", reject);
-    pipeline(createReadStream(file), sent).catch(reject);
+    sent.on("error", (cause) => reject(late(cause)));
+    pipeline(createReadStream(file), sent).catch((cause: unknown) => reject(late(cause)));
   });
 
 const checkpointRestore = async (run: Run, seed: string, token: string, pid: string) => {
@@ -1042,8 +1086,8 @@ const checkpointRestore = async (run: Run, seed: string, token: string, pid: str
   await deleted(run, restoredName);
 };
 
-const appMachines = async (run: Run) =>
-  (await machinesListed(run))
+const appMachines = async (run: Run, within: number) =>
+  (await machinesListed(run, { within }))
     .map((machine) => machine.name)
     .filter(
       (name) =>
@@ -1055,14 +1099,16 @@ const archiveWatched = async (run: Run, before: readonly string[], availBefore: 
   let goneAt: { name: string; ms: number } | undefined;
 
   while (performance.now() - started < WAIT.ARCHIVE_MS) {
-    const now = await appMachines(run);
+    const now = await appMachines(run, started + WAIT.ARCHIVE_MS - performance.now());
     const gone = before.find((name) => !now.includes(name));
     goneAt ??= gone === undefined ? undefined : { name: gone, ms: performance.now() - started };
     const { avail } = dfKib(run.settings.state);
 
     if (goneAt !== undefined && avail > availBefore)
       return { goneAt, avail, ms: performance.now() - started };
-    await sleep(WAIT.ARCHIVE_EVERY_MS);
+    await sleep(
+      Math.max(0, Math.min(WAIT.ARCHIVE_EVERY_MS, started + WAIT.ARCHIVE_MS - performance.now())),
+    );
   }
 
   return { goneAt, avail: dfKib(run.settings.state).avail, ms: performance.now() - started };
@@ -1070,7 +1116,7 @@ const archiveWatched = async (run: Run, before: readonly string[], availBefore: 
 
 const archiveStep = async (run: Run) => {
   heading("Archive in the app deletes its VM");
-  const before = await appMachines(run);
+  const before = await appMachines(run, DEADLINE.CALL_MS);
 
   if (!run.settings.archive || !process.stdin.isTTY || before.length === 0) {
     return report(
@@ -1085,12 +1131,19 @@ const archiveStep = async (run: Run) => {
 
   process.stdout.write(`The app's VMs now: ${before.join(", ")}\n`);
   const prompt = createInterface({ input: process.stdin, output: process.stdout });
+  prompt.on("SIGINT", () => interruptedBy(run));
 
-  const answer = await prompt.question(
-    "Archive one host agent in the app, then press Enter at once (s then Enter skips): ",
-  );
-
-  prompt.close();
+  const answer = await prompt
+    .question(
+      "Archive one host agent in the app, then press Enter at once (s then Enter skips): ",
+      {
+        signal: run.stop.signal,
+      },
+    )
+    .catch(() => {
+      throw interrupted();
+    })
+    .finally(() => prompt.close());
 
   if (answer.trim() === "s") return report(run, OUTCOME.INFO, "archive", "— skipped at the prompt");
   const { avail: availBefore } = dfKib(run.settings.state);
@@ -1113,7 +1166,10 @@ const cleanedUp = async (run: Run) => {
 
   for (const name of [...run.created].reverse()) await deleted(run, name);
 
-  const listed = await machinesListed(run).then(
+  const listed = await machinesListed(run, {
+    within: DEADLINE.CLEANUP_MS,
+    whileStopping: true,
+  }).then(
     (machines) => machines.map((machine) => machine.name),
     (cause: unknown) => new Error(failureWords(cause)),
   );
@@ -1181,7 +1237,7 @@ const settingsOf = (): Settings | undefined => {
 
 const preflight = async (run: Run) => {
   heading("smolvm");
-  const { version } = decodeHealth(await answeredOk(run.settings.socket, "GET", "/health"));
+  const { version } = decodeHealth(await answeredOk(run, "GET", "/health"));
   checked(
     run,
     version.replace(/^v/u, "") === SMOLVM_VERSION,
@@ -1229,6 +1285,7 @@ const seedVm = async (run: Run) => {
 
 const guarded = <A>(run: Run, name: string, work: () => Promise<A>) =>
   work().catch((cause: unknown) => {
+    if (run.stop.signal.aborted) throw cause;
     report(run, OUTCOME.FAIL, name, `— ${failureWords(cause)}`);
 
     return undefined;
@@ -1258,6 +1315,20 @@ const steps = async (run: Run) => {
   await archiveStep(run);
 };
 
+const interruptedBy = (run: Run) => {
+  if (run.stop.signal.aborted) {
+    process.stdout.write(
+      `\nInterrupted again: exiting without cleanup; still owned: ${run.created.join(", ") || "none"}\n`,
+    );
+    process.exit(INTERRUPTED_EXIT);
+  }
+
+  process.stdout.write(
+    "\nInterrupted: letting the request in flight settle, then deleting the script's VMs (Ctrl-C again exits at once).\n",
+  );
+  run.stop.abort();
+};
+
 const main = async () => {
   const settings = settingsOf();
 
@@ -1275,32 +1346,28 @@ const main = async () => {
     created: [],
     disk: [],
     scratch: mkdtempSync(join(tmpdir(), "vespin-reproof-")),
+    stop: new AbortController(),
     failures: 0,
   };
 
-  const finish = async () => {
-    await cleanedUp(run).catch((cause: unknown) =>
-      report(run, OUTCOME.FAIL, "cleanup", failureWords(cause)),
-    );
-    rmSync(run.scratch, { recursive: true, force: true });
-  };
-
-  process.once("SIGINT", () => {
-    process.stdout.write("\nInterrupted: deleting the script's VMs.\n");
-    void finish().finally(() => process.exit(130));
-  });
+  process.on("SIGINT", () => interruptedBy(run));
 
   try {
     await steps(run);
   } catch (cause) {
     report(run, OUTCOME.FAIL, "stopped early", failureWords(cause));
   } finally {
-    await finish();
+    await cleanedUp(run).catch((cause: unknown) =>
+      report(run, OUTCOME.FAIL, "cleanup", failureWords(cause)),
+    );
+    rmSync(run.scratch, { recursive: true, force: true });
   }
 
   diskTable(run);
   process.stdout.write(`\n${run.failures === 0 ? "ALL PASSED" : `${run.failures} FAILED`}\n`);
-  process.exitCode = run.failures === 0 ? 0 : 1;
+
+  if (run.stop.signal.aborted) process.exitCode = INTERRUPTED_EXIT;
+  else process.exitCode = run.failures === 0 ? 0 : 1;
 };
 
 await main();
