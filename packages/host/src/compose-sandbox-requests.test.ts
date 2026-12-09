@@ -16,7 +16,7 @@ import {
 } from "@repo/features/sandbox-request-wire";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { jsonResponse, recordingHttpClient } from "@repo/wire/testing";
-import { Deferred, Duration, Effect, Layer, Schema, Stream, SubscriptionRef } from "effect";
+import { Deferred, Duration, Effect, Layer, Logger, Schema, Stream, SubscriptionRef } from "effect";
 import { TestClock } from "effect/testing";
 import { composeSandboxRequests } from "./compose-sandbox-requests.js";
 import { type HostVmsServe, SMOLVM_SERVE_STATE } from "./daemon/host-vms.js";
@@ -391,11 +391,15 @@ interface Asked {
   readonly args?: ClaimedSandboxRequest["args"];
 }
 
+interface AnsweringOptions extends FakeSmolvmOptions {
+  readonly heard?: string[];
+}
+
 const answeringAll = (
   vm: FakeVm,
   asked: readonly Asked[],
   standing?: string,
-  options: FakeSmolvmOptions = {},
+  options: AnsweringOptions = {},
 ) =>
   Effect.gen(function* () {
     const folder = yield* temporaryDirectoryScoped();
@@ -460,7 +464,14 @@ const answeringAll = (
     Effect.provide(
       Layer.mergeAll(
         NodeFileSystem.layer,
-        reporterLayer(() => undefined),
+        reporterLayer((message, attributes) => {
+          options.heard?.push(JSON.stringify({ message, attributes }));
+        }),
+        Logger.layer([
+          Logger.make(({ message }) => {
+            options.heard?.push(JSON.stringify(message));
+          }),
+        ]),
         recordingHttpClient(() => jsonResponse({}, 500)).layer,
       ),
     ),
@@ -1126,6 +1137,50 @@ describe("composeSandboxRequests", () => {
           timeoutSeconds: 2,
         },
       ]);
+    }),
+  );
+
+  it.effect("puts a command's env only in smolvm's exec body, never a URL, report, or create", () =>
+    Effect.gen(function* () {
+      const marker = "vespin-env-marker-7c41";
+      const env = { ANTHROPIC_API_KEY: marker };
+      const heard: string[] = [];
+
+      const { outcomes, calls } = yield* answeringAll(
+        fakeVm(),
+        [
+          { kind: SANDBOX_REQUEST_KIND.CREATE, args: CREATE_ARGS },
+          {
+            kind: SANDBOX_REQUEST_KIND.RUN,
+            args: { command: ["git", "status"], user: "agent", env, timeoutMs: 1_000 },
+          },
+          {
+            kind: SANDBOX_REQUEST_KIND.START_COMMAND,
+            args: { commandId: COMMAND_ID, command: ["node", "runner.js"], user: "agent", env },
+          },
+        ],
+        undefined,
+        { heard },
+      );
+
+      const carrying = calls.filter((call) => JSON.stringify(call).includes(marker));
+
+      expect(carrying.map((call) => `${call.method} ${call.path}`)).toEqual([
+        `POST ${MACHINES}/${SANDBOX}/exec`,
+        `POST ${MACHINES}/${SANDBOX}/execs`,
+      ]);
+      expect(carrying.map((call) => call.body)).toEqual([
+        expect.objectContaining({ env }),
+        expect.objectContaining({ env }),
+      ]);
+
+      for (const call of carrying) {
+        expect(JSON.stringify({ path: call.path, query: call.query })).not.toContain(marker);
+        expect(JSON.stringify(call.body).split(marker)).toHaveLength(2);
+      }
+
+      expect(JSON.stringify(outcomes)).not.toContain(marker);
+      expect(heard.join("\n")).not.toContain(marker);
     }),
   );
 
