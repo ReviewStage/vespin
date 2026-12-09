@@ -229,18 +229,42 @@ const findIdle = SqlSchema.findAll({
 });
 
 const claimIdle = SqlSchema.findAll({
-  Request: Schema.Struct({ name: Schema.String, before: Schema.Date, at: Schema.Date }),
+  Request: Schema.Struct({ name: Schema.String, before: Schema.Date }),
   Result: NamedSchema,
-  execute: ({ name, before, at }) =>
+  execute: ({ name, before }) =>
     Database.use((db) =>
       db
         .update(hostSandboxTable)
-        .set({ lastUsedAt: at })
+        .set({ desiredState: HOST_SANDBOX_STATE.STOPPED })
         .where(
           and(
             eq(hostSandboxTable.name, name),
             eq(hostSandboxTable.desiredState, HOST_SANDBOX_STATE.RUNNING),
             lt(hostSandboxTable.lastUsedAt, before),
+          ),
+        )
+        .returning({ name: hostSandboxTable.name }),
+    ),
+});
+
+const setInRun = SqlSchema.findAll({
+  Request: Schema.Struct({
+    name: Schema.String,
+    startedAt: Schema.Date,
+    from: Schema.Literals(Object.values(HOST_SANDBOX_STATE)),
+    to: Schema.Literals(Object.values(HOST_SANDBOX_STATE)),
+  }),
+  Result: NamedSchema,
+  execute: ({ name, startedAt, from, to }) =>
+    Database.use((db) =>
+      db
+        .update(hostSandboxTable)
+        .set({ desiredState: to })
+        .where(
+          and(
+            eq(hostSandboxTable.name, name),
+            eq(hostSandboxTable.desiredState, from),
+            eq(hostSandboxTable.startedAt, startedAt),
           ),
         )
         .returning({ name: hostSandboxTable.name }),
@@ -343,12 +367,28 @@ export function markHostSandboxUsed(name: string, at: Date): HostSandboxEffect<b
   return Effect.map(setUsed({ name, at }), (rows) => rows.length > 0);
 }
 
-export function claimIdleHostSandbox(
+export function claimIdleHostSandbox(name: string, before: Date): HostSandboxEffect<boolean> {
+  return Effect.map(claimIdle({ name, before }), (rows) => rows.length > 0);
+}
+
+export function markHostSandboxStoppedInRun(
   name: string,
-  before: Date,
-  at: Date,
+  startedAt: Date,
 ): HostSandboxEffect<boolean> {
-  return Effect.map(claimIdle({ name, before, at }), (rows) => rows.length > 0);
+  return Effect.map(
+    setInRun({ name, startedAt, from: HOST_SANDBOX_STATE.RUNNING, to: HOST_SANDBOX_STATE.STOPPED }),
+    (rows) => rows.length > 0,
+  );
+}
+
+export function reopenHostSandboxIdleClaim(
+  name: string,
+  startedAt: Date,
+): HostSandboxEffect<boolean> {
+  return Effect.map(
+    setInRun({ name, startedAt, from: HOST_SANDBOX_STATE.STOPPED, to: HOST_SANDBOX_STATE.RUNNING }),
+    (rows) => rows.length > 0,
+  );
 }
 
 export function idleHostSandboxes(
