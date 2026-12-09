@@ -1,8 +1,20 @@
 import { deleteSlackTeamInstallations } from "@repo/database/models/slack-installation-store";
+import {
+  type SlackManagerApp,
+  slackManagerAppByAgentId,
+  uninstallSlackManagerApp,
+} from "@repo/database/models/slack-manager-app-store";
 import { storeWriter } from "@repo/database/models/writer";
+import { wireUuidSchema } from "@repo/features";
 import { INBOX_ASK, INBOX_ASK_STATUS, INBOX_REPLY, knownAsk } from "@repo/features/inbox-wire";
 import { causeKind } from "@repo/runtime/effect";
-import { HTTP_METHOD, type UnparsedWireValue, type WireValue, WireValueSchema } from "@repo/wire";
+import {
+  HTTP_METHOD,
+  type UnparsedWireValue,
+  unparsedWire,
+  type WireValue,
+  WireValueSchema,
+} from "@repo/wire";
 import { send } from "@vercel/queue";
 import {
   Clock,
@@ -35,6 +47,7 @@ import {
 } from "../http/http-effect.js";
 import { answerAsMember } from "../inbox/inbox-procedures.js";
 import { askOfAlias, INBOX_ASK_ANSWER, readInboxItem } from "../inbox/inbox-store.js";
+import { hostedKeyRing } from "../orpc/base.js";
 import { QUEUE_ACKNOWLEDGED, queueConsumer } from "../queues/queue-consumer.js";
 import { ANY_METHOD } from "../route.js";
 import { hmacVerifier, readDelivery } from "../triggers/trigger-source.js";
@@ -54,6 +67,13 @@ import {
 } from "./thread-dms.js";
 
 const SLACK_EVENTS_PATH = "/api/slack/events";
+
+const SLACK_MANAGER_ROUTE = {
+  EVENTS: "/api/slack/managers/events",
+  INTERACTIVITY: "/api/slack/managers/interactivity",
+} as const;
+
+const SLACK_MANAGER_AGENT_QUERY = "id";
 
 const MAXIMUM_REQUEST_BYTES = 1024 * 1024;
 
@@ -161,6 +181,14 @@ function endsInstallation(lifecycle: LifecycleEvent): boolean {
 
   return (event.tokens?.bot ?? []).length > 0;
 }
+
+const forgetManagerBot = /* @__PURE__ */ Effect.fnUntraced(function* (
+  app: SlackManagerApp,
+  lifecycle: LifecycleEvent,
+) {
+  if (lifecycle.api_app_id !== app.appId) return;
+  yield* hostedStoreOrUnavailable(uninstallSlackManagerApp(app.agentId, app.appId));
+});
 
 const forgetTeam = /* @__PURE__ */ Effect.fnUntraced(function* (lifecycle: LifecycleEvent) {
   const happened = new Date((lifecycle.event_time + 1) * 1000);
@@ -331,6 +359,7 @@ const RequestKeySchema = Schema.Struct({
 const InboundMessageSchema = Schema.Struct({
   payload: WireValueSchema,
   retried: Schema.Boolean,
+  manager: Schema.optionalKey(Schema.String),
 });
 
 type InboundMessage = typeof InboundMessageSchema.Type;
@@ -341,7 +370,15 @@ function requestKey(payload: WireValue): string | undefined {
   return Result.isSuccess(read) ? (read.success.event_id ?? read.success.trigger_id) : undefined;
 }
 
-function inboundOf(payload: UnparsedWireValue, retried: boolean) {
+function managerInboundOf(agentId: string) {
+  return {
+    heard: Effect.logInfo("A Slack request was heard", { kind: "manager", agentId }),
+    work: Effect.void,
+  };
+}
+
+function inboundOf(payload: UnparsedWireValue, retried: boolean, manager?: string) {
+  if (manager !== undefined) return managerInboundOf(manager);
   const press = readDelivery(BlockActionsSchema, payload);
 
   if (Result.isSuccess(press)) {
@@ -371,7 +408,9 @@ function settledRefusal(error: string): boolean {
 }
 
 const actOnInbound = (message: InboundMessage) =>
-  Effect.suspend(() => inboundOf(message.payload, message.retried).work ?? Effect.void);
+  Effect.suspend(
+    () => inboundOf(message.payload, message.retried, message.manager).work ?? Effect.void,
+  );
 
 type InboundServices = Effect.Services<ReturnType<typeof actOnInbound>>;
 
@@ -517,6 +556,104 @@ const eventsEndpoint = Effect.gen(function* () {
 
   return hostedJsonResponse(200, {});
 });
+
+const managerAgentId = (request: HttpServerRequest.HttpServerRequest) => {
+  const url = HttpServerRequest.toURL(request);
+
+  const spelled = Option.match(url, {
+    onNone: () => "",
+    onSome: (found) => found.searchParams.get(SLACK_MANAGER_AGENT_QUERY) ?? "",
+  });
+
+  return Result.getSuccess(readDelivery(wireUuidSchema, unparsedWire(spelled)));
+};
+
+const managerRequestBody = Effect.gen(function* () {
+  const request = yield* HttpServerRequest.HttpServerRequest;
+
+  if (request.method !== HTTP_METHOD.POST) {
+    return yield* Effect.fail(HOSTED_REFUSAL.METHOD_NOT_ALLOWED);
+  }
+
+  const agentId = managerAgentId(request);
+
+  if (Option.isNone(agentId)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+  const body = yield* readBodyBytesEffect(MAXIMUM_REQUEST_BYTES);
+
+  return { request, agentId: agentId.value, body };
+});
+
+const verifiedManagerApp = /* @__PURE__ */ Effect.fnUntraced(function* (
+  request: HttpServerRequest.HttpServerRequest,
+  agentId: string,
+  body: Uint8Array,
+) {
+  const ring = yield* hostedKeyRing;
+  const app = yield* hostedStoreOrUnavailable(slackManagerAppByAgentId(ring, agentId));
+
+  if (Option.isNone(app)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+  const now = yield* Clock.currentTimeMillis;
+
+  if (!signatureHolds(request, body, app.value.signingSecret, now)) {
+    yield* Effect.logWarning("A Manager's Slack request was refused: its signature did not hold");
+
+    return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
+  }
+
+  return app.value;
+});
+
+const managerEventsEndpoint = Effect.gen(function* () {
+  const { request, agentId, body } = yield* managerRequestBody;
+  const payload = yield* requestPayload(request.headers["content-type"], body);
+  const check = readDelivery(UrlVerificationSchema, payload);
+
+  if (Result.isSuccess(check)) {
+    yield* Effect.logInfo("A Manager's Slack request was heard", {
+      kind: SLACK_REQUEST_TYPE.URL_VERIFICATION,
+    });
+
+    return hostedJsonResponse(200, { challenge: check.success.challenge });
+  }
+
+  const app = yield* verifiedManagerApp(request, agentId, body);
+  const lifecycle = readDelivery(LifecycleEventSchema, payload);
+
+  if (Result.isSuccess(lifecycle)) {
+    yield* Effect.logInfo("A Manager's Slack request was heard", {
+      kind: lifecycle.success.event.type,
+    });
+
+    if (endsInstallation(lifecycle.success)) yield* forgetManagerBot(app, lifecycle.success);
+
+    return hostedJsonResponse(200, {});
+  }
+
+  const inbound = yield* SlackInbound;
+  const retried = request.headers[SLACK_RETRY_HEADER] !== undefined && !inbound.takesRetries;
+  const message = { payload: payload ?? null, retried, manager: app.agentId };
+  yield* managerInboundOf(app.agentId).heard;
+  yield* inbound.hand(message);
+
+  return hostedJsonResponse(200, {});
+});
+
+const managerInteractivityEndpoint = Effect.gen(function* () {
+  const { request, agentId, body } = yield* managerRequestBody;
+  yield* verifiedManagerApp(request, agentId, body);
+
+  return hostedJsonResponse(200, {});
+});
+
+export const slackManagerEventsApp = Layer.mergeAll(
+  HttpRouter.add(ANY_METHOD, SLACK_MANAGER_ROUTE.EVENTS, hostedRefusing(managerEventsEndpoint)),
+  HttpRouter.add(
+    ANY_METHOD,
+    SLACK_MANAGER_ROUTE.INTERACTIVITY,
+    hostedRefusing(managerInteractivityEndpoint),
+  ),
+  hostedNotFoundRoute,
+);
 
 export const slackEventsApp = Layer.mergeAll(
   HttpRouter.add(ANY_METHOD, SLACK_EVENTS_PATH, hostedRefusing(eventsEndpoint)),

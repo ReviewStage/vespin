@@ -14,6 +14,11 @@ import {
   workspaceSlackInstallation,
   writeSlackChannelRepository,
 } from "@repo/database/models/slack-installation-store";
+import {
+  createSlackManagerApp,
+  installSlackManagerApp,
+  slackManagerAppOfAgent,
+} from "@repo/database/models/slack-manager-app-store";
 import { readTask } from "@repo/database/models/task-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -21,7 +26,11 @@ import { user } from "@repo/database/schemas/auth";
 import { chatColumns, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { slackAgentThread } from "@repo/database/schemas/slack-installation";
 import { messages } from "@repo/database/schemas/storage";
-import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
+import {
+  CONVERSATION_RUNTIME,
+  SLACK_MANAGER_APP_STATE,
+  SLACK_THREAD_ORIGIN,
+} from "@repo/database/storage-vocabulary";
 import { getTestDB, openManagerAgent, openRunningTurn, startTask } from "@repo/database/testing";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { INBOX_ASK, INBOX_ASK_STATUS, type INBOX_REPLY } from "@repo/features/inbox-wire";
@@ -66,7 +75,7 @@ import { recordingHarness } from "../testing/native-harness-fake.js";
 import { postTurnToSlack } from "./slack-agent-starts.js";
 import { SlackBot, type SlackWebApi, slackBotOver } from "./slack-bot.js";
 import { postChatReplyToSlack } from "./slack-chat-mirror.js";
-import { slackEventsApp } from "./slack-events-app.js";
+import { slackEventsApp, slackManagerEventsApp } from "./slack-events-app.js";
 import { runSendSlackMessage } from "./slack-message-tool.js";
 import { SlackChoiceSchema } from "./thread-dms.js";
 
@@ -75,6 +84,9 @@ const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 const ORIGIN = "https://app.test";
 const EVENTS = "/api/slack/events";
 const SIGNING_SECRET = "slack-signing-secret-fixture";
+const MANAGER_SIGNING_SECRET = "slack-manager-signing-secret-fixture";
+const KEY_RING = Redacted.make(`1:${randomBytes(32).toString("base64")}`);
+const RING = Result.getOrThrow(parseKeyRing(KEY_RING));
 
 const SLACK_HEADER = {
   TIMESTAMP: "x-slack-request-timestamp",
@@ -135,11 +147,16 @@ function fakeSlack(
   };
 }
 
-function slackRequest(contentType: string, body: string, secret = SIGNING_SECRET): Request {
+function slackRequest(
+  contentType: string,
+  body: string,
+  secret = SIGNING_SECRET,
+  path = EVENTS,
+): Request {
   const timestamp = "0";
   const digest = createHmac("sha256", secret).update(`v0:${timestamp}:${body}`).digest("hex");
 
-  return new Request(new URL(EVENTS, ORIGIN), {
+  return new Request(new URL(path, ORIGIN), {
     method: "POST",
     headers: {
       "content-type": contentType,
@@ -162,7 +179,7 @@ const ENVIRONMENT: HostedEnvironmentValues = {
   posthogIngestHost: undefined,
   cronSecret: undefined,
   githubWebhookSecret: undefined,
-  providerKeyEncryptionKeys: undefined,
+  providerKeyEncryptionKeys: KEY_RING,
   titleAnthropicApiKey: undefined,
   previewApiKeys: {},
 };
@@ -269,47 +286,53 @@ const BEACON_INSTALLATION: InstallationFixture = {
   repositories: [{ owner: "Acme", name: "Beacon" }],
 };
 
-const answer = (
-  bot: Layer.Layer<SlackBot>,
-  request: Request,
-  after: Layer.Layer<AfterResponse> | Layer.Layer<never> = Layer.empty,
-) =>
-  Effect.gen(function* () {
-    const services = Layer.mergeAll(
-      memorySandbox().layer,
-      memoryBlobStore().layer,
-      Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
-      Layer.succeed(Database, yield* Database),
-      Layer.succeed(Clock.Clock, yield* Clock.Clock),
-      Layer.succeed(HostedEnvironment, ENVIRONMENT),
-      githubReaching([RELAY_INSTALLATION, BEACON_INSTALLATION]).layer,
-      modelCatalogOf([
-        {
-          id: AGENT_DEFAULT_CHOICE.model,
-          name: "Claude Opus 5.5",
-          provider: MODEL_PROVIDER.ANTHROPIC,
-          efforts: ["low", "medium", "high", "max"],
-        },
-      ]),
-      HARNESS.layer,
-      bot,
-      after,
-      ConfigProvider.layer(
-        ConfigProvider.fromUnknown({ SLACK_APP_SIGNING_SECRET: SIGNING_SECRET }),
-      ),
-    );
+const answerOn =
+  (app: typeof slackEventsApp) =>
+  (
+    bot: Layer.Layer<SlackBot>,
+    request: Request,
+    after: Layer.Layer<AfterResponse> | Layer.Layer<never> = Layer.empty,
+  ) =>
+    Effect.gen(function* () {
+      const services = Layer.mergeAll(
+        memorySandbox().layer,
+        memoryBlobStore().layer,
+        Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+        Layer.succeed(Database, yield* Database),
+        Layer.succeed(Clock.Clock, yield* Clock.Clock),
+        Layer.succeed(HostedEnvironment, ENVIRONMENT),
+        githubReaching([RELAY_INSTALLATION, BEACON_INSTALLATION]).layer,
+        modelCatalogOf([
+          {
+            id: AGENT_DEFAULT_CHOICE.model,
+            name: "Claude Opus 5.5",
+            provider: MODEL_PROVIDER.ANTHROPIC,
+            efforts: ["low", "medium", "high", "max"],
+          },
+        ]),
+        HARNESS.layer,
+        bot,
+        after,
+        ConfigProvider.layer(
+          ConfigProvider.fromUnknown({ SLACK_APP_SIGNING_SECRET: SIGNING_SECRET }),
+        ),
+      );
 
-    const { handler, dispose } = HttpRouter.toWebHandler(
-      slackEventsApp.pipe(HttpRouter.provideRequest(services)),
-      { disableLogger: true },
-    );
+      const { handler, dispose } = HttpRouter.toWebHandler(
+        app.pipe(HttpRouter.provideRequest(services)),
+        { disableLogger: true },
+      );
 
-    const response = yield* Effect.promise(() => handler(request));
-    const body: unknown = yield* Effect.promise(() => response.json());
-    yield* Effect.promise(() => dispose());
+      const response = yield* Effect.promise(() => handler(request));
+      const body: unknown = yield* Effect.promise(() => response.json());
+      yield* Effect.promise(() => dispose());
 
-    return { status: response.status, body };
-  });
+      return { status: response.status, body };
+    });
+
+const answer = answerOn(slackEventsApp);
+
+const answerManager = answerOn(slackManagerEventsApp);
 
 function press(
   button: { readonly action_id: string; readonly value: string },
@@ -391,7 +414,144 @@ function threadReply(
   return slackEvent(payload);
 }
 
+const openManagerApp = Effect.gen(function* () {
+  const owner = yield* openGithubUser();
+  const { workspaceId } = yield* startTask(owner, { name: "Manager app" });
+  const manager = yield* openManagerAgent(owner, workspaceId);
+  const app = { organizationId: workspaceId, agentId: manager.id, appId: `A0${randomUUID()}` };
+
+  yield* linkSlackInstallation({
+    organizationId: workspaceId,
+    teamId: "T0001",
+    teamName: "Team",
+    userId: owner,
+  });
+
+  yield* saveSlackBotToken(RING, {
+    organizationId: workspaceId,
+    teamId: "T0001",
+    token: Redacted.make("xoxb-shared"),
+    botUserId: "U0BOT",
+    botId: "B0BOT",
+    appId: "A0SHARED",
+    scopes: ["chat:write"],
+    enterpriseId: null,
+    isEnterpriseInstall: false,
+  });
+
+  yield* createSlackManagerApp(RING, {
+    ...app,
+    teamId: "T0001",
+    clientId: "1.2",
+    clientSecret: Redacted.make("manager-client-secret-fixture"),
+    signingSecret: Redacted.make(MANAGER_SIGNING_SECRET),
+    createdByUserId: owner,
+  });
+
+  yield* installSlackManagerApp(RING, {
+    ...app,
+    botToken: Redacted.make("xoxb-manager"),
+    botUserId: "U0MANAGER",
+    botId: "B0MANAGER",
+    scopes: ["chat:write"],
+  });
+
+  return app;
+});
+
+function managerRequest(
+  agentId: string,
+  leaf: "events" | "interactivity",
+  payload: WireRecord,
+  secret = MANAGER_SIGNING_SECRET,
+): Request {
+  return slackRequest(
+    "application/json",
+    JSON.stringify(payload),
+    secret,
+    `/api/slack/managers/${leaf}?id=${agentId}`,
+  );
+}
+
 it.layer(SUITE)("our Slack route", (it) => {
+  it.effect("a Manager's app takes events and presses only when signed with its own secret", () =>
+    Effect.gen(function* () {
+      const bot = Layer.succeed(SlackBot, slackBotOver(fakeSlack([])));
+      const { agentId } = yield* openManagerApp;
+      const check = { type: "url_verification", challenge: "challenge-fixture" };
+
+      const own = yield* answerManager(bot, managerRequest(agentId, "events", check));
+
+      const event = {
+        type: "event_callback",
+        team_id: "T0001",
+        event_id: `Ev${randomUUID()}`,
+        event: { type: "app_home_opened" },
+      };
+
+      const shared = yield* answerManager(
+        bot,
+        managerRequest(agentId, "events", event, SIGNING_SECRET),
+      );
+
+      const pressed = yield* answerManager(
+        bot,
+        managerRequest(agentId, "interactivity", { type: "block_actions" }),
+      );
+
+      assert.deepEqual(own, {
+        status: HOSTED_HTTP_STATUS.OK,
+        body: { challenge: "challenge-fixture" },
+      });
+      assert.deepEqual(shared, {
+        status: HOSTED_HTTP_STATUS.UNAUTHORIZED,
+        body: { error: HOSTED_API_ERROR.INVALID_TOKEN },
+      });
+      assert.deepEqual(pressed, { status: HOSTED_HTTP_STATUS.OK, body: {} });
+    }),
+  );
+
+  it.effect("a Manager with no app yet answers Slack's URL check while its app is created", () =>
+    Effect.gen(function* () {
+      const bot = Layer.succeed(SlackBot, slackBotOver(fakeSlack([])));
+      const check = { type: "url_verification", challenge: "challenge-fixture" };
+
+      const answered = yield* answerManager(
+        bot,
+        managerRequest(randomUUID(), "events", check, "no-secret-yet"),
+      );
+
+      assert.deepEqual(answered, {
+        status: HOSTED_HTTP_STATUS.OK,
+        body: { challenge: "challenge-fixture" },
+      });
+    }),
+  );
+
+  it.effect("a Manager app's uninstall forgets its own bot and leaves the shared bot", () =>
+    Effect.gen(function* () {
+      const bot = Layer.succeed(SlackBot, slackBotOver(fakeSlack([])));
+      const { organizationId, agentId, appId } = yield* openManagerApp;
+
+      const uninstall = {
+        type: "event_callback",
+        team_id: "T0001",
+        api_app_id: appId,
+        event_id: `Ev${randomUUID()}`,
+        event_time: 0,
+        event: { type: "app_uninstalled" },
+      };
+
+      const answered = yield* answerManager(bot, managerRequest(agentId, "events", uninstall));
+      const app = Option.getOrThrow(yield* slackManagerAppOfAgent(RING, organizationId, agentId));
+
+      assert.deepEqual(answered, { status: HOSTED_HTTP_STATUS.OK, body: {} });
+      assert.equal(app.state, SLACK_MANAGER_APP_STATE.CREATED);
+      assert.ok(Option.isNone(app.bot));
+      assert.ok(Option.isSome(yield* workspaceSlackInstallation(organizationId)));
+    }),
+  );
+
   it.effect("an uninstall forgets the workspace's bot only when it comes from that bot's app", () =>
     Effect.gen(function* () {
       const bot = Layer.succeed(SlackBot, slackBotOver(fakeSlack([])));
