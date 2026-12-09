@@ -249,3 +249,39 @@ it.effect(
       assert.ok(sandbox.state.commands.every(({ ask }) => !ask.args.join(" ").includes(bearer)));
     }).pipe(Effect.provideService(PortProxyKey, Redacted.make("fixture-auth-secret-0123456789"))),
 );
+
+it.effect("the port proxy drops its upstream request once the caller leaves", (t) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const left = Promise.withResolvers<void>();
+
+      const target = yield* listening(
+        createServer((request, response) => {
+          request.socket.once("close", () => left.resolve());
+          response.writeHead(OK, { "content-type": "text/event-stream" });
+          response.write("data: first\n\n");
+        }),
+      );
+
+      const proxy = (yield* runningProxy(t)).with(BEARER);
+      const leaving = new AbortController();
+
+      const answer = yield* Effect.promise(() =>
+        fetch(`${proxy.url}/events`, {
+          headers: {
+            [PORT_PROXY.AUTH_HEADER]: BEARER,
+            [PORT_PROXY.TARGET_HEADER]: String(target),
+          },
+          signal: leaving.signal,
+        }),
+      );
+
+      const reader = answer.body?.getReader();
+      assert.ok(reader !== undefined);
+      yield* Effect.promise(() => reader.read());
+      leaving.abort();
+
+      yield* Effect.promise(() => left.promise);
+    }),
+  ),
+);

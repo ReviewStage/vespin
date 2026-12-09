@@ -175,14 +175,14 @@ const mirrorChild = (root) => (peer) => {
 };
 const forwarding = (port) => (peer) => forwardSession(port, peer.say);
 const said = (status) => "HTTP/1.1 " + status + " " + http.STATUS_CODES[status] + "\\r\\nConnection: close\\r\\nContent-Length: 0\\r\\n\\r\\n";
-const serve = (listen, root) => {
+const serve = (listen, root, mark) => {
 const startOf = (address) => {
   if (address.pathname === "${TUNNEL_BRIDGE.PATH.MIRROR}") return mirrorChild(root);
   if (address.pathname !== "${TUNNEL_BRIDGE.PATH.FORWARD}") return undefined;
   const port = Number(address.searchParams.get("${TUNNEL_BRIDGE.PORT_QUERY}"));
   return Number.isInteger(port) && port > 0 && port < 65536 ? forwarding(port) : undefined;
 };
-const server = http.createServer((request, response) => void response.writeHead(426, { "${TUNNEL_BRIDGE.MARK_HEADER}": "1" }).end());
+const server = http.createServer((request, response) => void response.writeHead(426, { "${TUNNEL_BRIDGE.MARK_HEADER}": mark }).end());
 server.on("upgrade", (request, socket, head) => {
   const key = request.headers["sec-websocket-key"];
   const start = startOf(new URL(request.url || "/", "http://127.0.0.1"));
@@ -205,7 +205,7 @@ server.on("upgrade", (request, socket, head) => {
 server.listen(Number(listen), "127.0.0.1");
 };
 if (mode === "${TUNNEL_BRIDGE.MODE.MIRROR}") runMirror(given[0]);
-else serve(given[0], given[1]);
+else serve(given[0], given[1], given[2]);
 `;
 
 const SOURCE_HASH = createHash("sha256").update(TUNNEL_BRIDGE_SOURCE).digest("hex").slice(0, 12);
@@ -227,11 +227,13 @@ const START_SCRIPT = [
   "fi",
   'rm -f "$dir"/tunnel-bridge-*.cjs',
   `printf '%s' "$source" >"$script"`,
-  `setsid node "$script" ${TUNNEL_BRIDGE.MODE.SERVE} "$port" "$root" >"$dir/bridge.log" 2>&1 </dev/null 9>&- &`,
-  'echo "$!" >"$dir/pid"',
+  `setsid node "$script" ${TUNNEL_BRIDGE.MODE.SERVE} "$port" "$root" "$hash" >"$dir/bridge.log" 2>&1 </dev/null 9>&- &`,
+  'pid="$!"',
+  'echo "$pid" >"$dir/pid"',
   "tries=0",
-  `until curl -s -o /dev/null -D - --max-time 1 "http://127.0.0.1:$port/" | grep -qi '^${TUNNEL_BRIDGE.MARK_HEADER}:'; do`,
-  `  tries=$((tries + 1)); [ "$tries" -le ${TUNNEL_BRIDGE.WAIT_TENTHS} ] || { echo 'the tunnel bridge did not start' >&2; tail -n 20 "$dir/bridge.log" >&2; exit ${TUNNEL_BRIDGE_START_EXIT.NOT_STARTED}; }`,
+  `until kill -0 "$pid" 2>/dev/null && curl -s -o /dev/null -D - --max-time 1 "http://127.0.0.1:$port/" | tr -d '\\r' | grep -qixF "${TUNNEL_BRIDGE.MARK_HEADER}: $hash"; do`,
+  `  kill -0 "$pid" 2>/dev/null && [ "$tries" -lt ${TUNNEL_BRIDGE.WAIT_TENTHS} ] || { echo 'the tunnel bridge did not start' >&2; tail -n 20 "$dir/bridge.log" >&2; exit ${TUNNEL_BRIDGE_START_EXIT.NOT_STARTED}; }`,
+  "  tries=$((tries + 1))",
   "  sleep 0.1",
   "done",
 ].join("\n");
