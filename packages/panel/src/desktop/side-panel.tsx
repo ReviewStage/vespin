@@ -22,6 +22,7 @@ import type { ModelChoice } from "@repo/features/models-wire";
 import { type PageLine, type PagePlace, pagePlaceId } from "@repo/features/page-wire";
 import type { PlainLinkNames } from "@repo/features/place-chip-model";
 import { cardTitle } from "@repo/features/plain-words";
+import { agentShellPlace } from "@repo/features/run-actions-model";
 import { SURFACE_KIND } from "@repo/features/surface-open";
 import type { TaskPullRequestLine, TaskSummary } from "@repo/features/task-wire";
 import type { TaskNames } from "@repo/features/tasks-model";
@@ -525,6 +526,7 @@ interface TerminalOffer {
   readonly agent: AgentSummary;
   readonly label: string;
   readonly showsOnChord: boolean;
+  readonly unavailable: string | undefined;
 }
 
 export interface ChangesOffer {
@@ -721,7 +723,7 @@ function agentRowCard(
   });
 }
 
-function browserUnavailable(agent: AgentSummary, me: string | undefined): string | undefined {
+function interactiveUnavailable(agent: AgentSummary, me: string | undefined): string | undefined {
   if (agent.interactiveUnavailable !== true) return undefined;
   const own = me !== undefined && agent.startedBy?.userId === me;
 
@@ -878,30 +880,33 @@ function panelEntries(input: {
     onPick: () => panel.onChoose(pageTab(page.id)),
   }));
 
-  const terminalRows = (input.terminals?.offers ?? []).map(({ agent, label, showsOnChord }) => ({
-    row: {
-      id: terminalRowKey(TERMINAL_KIND.CLOUD, agent.id),
-      ...tabLook({ kind: TAB_KIND.TERMINAL, title: label }),
-      detail: <TerminalCount kind={TERMINAL_KIND.CLOUD} agentId={agent.id} />,
-      command: showsOnChord ? APP_COMMAND.SHOW_TERMINAL : undefined,
-      section: ADD_SECTION.CLOUD,
-      replayMasked: true,
-    },
-    card:
-      cards === undefined
-        ? undefined
-        : hungCard({
-            kind: TAB_KIND.TERMINAL,
-            subject: agentSubject(
-              cards.agents,
-              agent.id,
-              cards.held,
-              cards.shownAgent === agent.id,
-            ),
-            models: cards.agents.models,
-          }),
-    onPick: () => input.terminals?.onNew(agent.id),
-  }));
+  const terminalRows = (input.terminals?.offers ?? []).map(
+    ({ agent, label, showsOnChord, unavailable }) => ({
+      row: {
+        id: terminalRowKey(TERMINAL_KIND.CLOUD, agent.id),
+        ...tabLook({ kind: TAB_KIND.TERMINAL, title: label }),
+        detail: <TerminalCount kind={TERMINAL_KIND.CLOUD} agentId={agent.id} />,
+        command: showsOnChord ? APP_COMMAND.SHOW_TERMINAL : undefined,
+        section: ADD_SECTION.CLOUD,
+        disabled: unavailable,
+        replayMasked: true,
+      },
+      card:
+        cards === undefined
+          ? undefined
+          : hungCard({
+              kind: TAB_KIND.TERMINAL,
+              subject: agentSubject(
+                cards.agents,
+                agent.id,
+                cards.held,
+                cards.shownAgent === agent.id,
+              ),
+              models: cards.agents.models,
+            }),
+      onPick: () => input.terminals?.onNew(agent.id),
+    }),
+  );
 
   const localRows = (input.locals?.offers ?? []).map(({ agent, label }) => ({
     row: {
@@ -977,7 +982,7 @@ export function panelOffers(input: {
             agentId: agent.id,
             agent,
             owner: ownerOf(agent.id),
-            unavailable: browserUnavailable(agent, agents.me),
+            unavailable: interactiveUnavailable(agent, agents.me),
           }));
 
   return panelEntries({
@@ -1045,7 +1050,7 @@ function terminalOffers(
 
   const target = terminalTarget({
     here: panel.tab === undefined ? undefined : agentOfTab(panel.tab),
-    agents: listed.map((agent) => agent.id),
+    agents: listed.filter((agent) => agentShellPlace(agent) !== undefined).map((agent) => agent.id),
     lastUsed: panel.lastTerminal,
   });
 
@@ -1055,6 +1060,7 @@ function terminalOffers(
     agent,
     label: agentName(agent, agents.models),
     showsOnChord: agent.id === chord,
+    unavailable: interactiveUnavailable(agent, agents.me),
   }));
 }
 

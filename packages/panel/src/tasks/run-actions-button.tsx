@@ -1,11 +1,11 @@
 import type { AgentSummary } from "@repo/features/agent-wire";
 import {
+  agentShellPlace,
   primaryRunAction,
   RUN_ACTION_WORDS,
   repositoryRunActions,
   runActionMenuLabel,
   runActionPressWords,
-  runActionsPlace,
   sandboxStopped,
 } from "@repo/features/run-actions-model";
 import { FAILURE_SURFACE, failureAboutOf } from "@repo/features/shown-failure";
@@ -238,7 +238,7 @@ export function useRunActions(
   const [busy, setBusy] = useState(false);
   const openSettings = useOpenSettings();
   const agentId = agent?.id ?? "";
-  const runPlace = agent === undefined ? undefined : runActionsPlace(agent);
+  const runPlace = agent === undefined ? undefined : agentShellPlace(agent);
   const local = runPlace === RUN_ACTION_PLACE.LOCAL;
 
   const macShells = useAppStateSlice(selectCapability(HOST_CAPABILITY.LOCAL_TERMINALS)) === true;
