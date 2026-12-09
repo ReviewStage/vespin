@@ -14,7 +14,11 @@ import { device } from "@repo/database/schemas/device";
 import { sandboxRequest } from "@repo/database/schemas/device-agent";
 import { getTestDB, openAccount, openAgentOnOwnTask, openHost } from "@repo/database/testing";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
-import { DEVICE_ARCH, type DeviceAgentObject } from "@repo/features/device-agent-wire";
+import {
+  DEVICE_ARCH,
+  DEVICE_VMS_UNAVAILABLE,
+  type DeviceAgentObject,
+} from "@repo/features/device-agent-wire";
 import {
   SANDBOX_OUTCOME,
   SANDBOX_REQUEST_KIND,
@@ -455,6 +459,26 @@ it.layer(getTestDB())("a host sandbox", (it) => {
       assert.deepEqual(kinds(deadlineHit.name), [SANDBOX_REQUEST_KIND.CREATE]);
       assert.equal(mac.vms.get(lateAnswer.name), SANDBOX_VM_STATE.RUNNING);
       assert.equal(yield* api.ownDriveStands(deadlineHit.name), true);
+    }),
+  );
+
+  it.effect("refuses for good, asking nothing, on an online Mac that says it cannot run VMs", () =>
+    Effect.gen(function* () {
+      const { api, ask, mac, deviceId } = yield* openHostAgent(true);
+
+      yield* Database.use((db) =>
+        db
+          .update(device)
+          .set({ vmsUnavailable: DEVICE_VMS_UNAVAILABLE.SMOLVM_FAILED })
+          .where(eq(device.id, deviceId)),
+      );
+
+      const refused = yield* Effect.flip(api.create(ask));
+
+      assert.ok(refused instanceof SandboxUnavailable);
+      assert.equal(refused.retryable, false);
+      assert.match(refused.detail ?? "", /^VMs unavailable on this Mac: /u);
+      assert.deepEqual(mac.seen, []);
     }),
   );
 
