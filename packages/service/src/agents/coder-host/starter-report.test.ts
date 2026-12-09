@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { createAgent } from "@repo/database/models/agent-store";
+import { bookAgentWakeup } from "@repo/database/models/agent-wakeups";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { createTask } from "@repo/database/models/task-store";
 import { SettledTurnListener } from "@repo/database/models/writer";
@@ -128,6 +129,28 @@ it.layer(SUITE)("a started agent's final message handed to its starter", (it) =>
       const notice = said(agentSessions);
       assert.ok(notice.includes("failed its turn"), notice);
       assert.ok(!notice.includes("hunter2"), notice);
+    }),
+  );
+
+  it.effect("a quiet finish wakes the starter, unless the agent booked a wakeup", () =>
+    Effect.gen(function* () {
+      const agentSessions = recordingSessions();
+      const { agent } = yield* openStarted();
+
+      yield* endedAt(agent, RUN_STATUS.SUCCEEDED, T0, REPORT).pipe(
+        Effect.provide(reporting(agentSessions)),
+      );
+
+      const notice = said(agentSessions);
+      assert.ok(notice.includes("finished its turn"), notice);
+      assert.ok(notice.includes(REPORT), notice);
+
+      yield* bookAgentWakeup(agent.id, { at: new Date(T0 + 600_000), prompt: "Read the checks." });
+      yield* endedAt(agent, RUN_STATUS.SUCCEEDED, T0 + 1_000, REPORT).pipe(
+        Effect.provide(reporting(agentSessions)),
+      );
+
+      assert.equal(agentSessions.sent.length, 1);
     }),
   );
 

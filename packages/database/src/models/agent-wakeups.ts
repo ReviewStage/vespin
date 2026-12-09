@@ -62,6 +62,19 @@ const readStanding = SqlSchema.findOneOption({
     ),
 });
 
+const readOfAgent = SqlSchema.findOneOption({
+  Request: Schema.Struct({ agentId: Schema.String }),
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ agentId }) =>
+    Database.use((db) =>
+      db
+        .select({ id: agentWakeupTable.id })
+        .from(agentWakeupTable)
+        .where(eq(agentWakeupTable.agentId, agentId))
+        .limit(1),
+    ),
+});
+
 const deleteOne = SqlSchema.void({
   Request: Schema.Struct({ id: Schema.String }),
   execute: ({ id }) =>
@@ -83,6 +96,10 @@ export function bookAgentWakeup(agentId: string, wakeup: AgentWakeup): WakeupEff
 
 export function cancelAgentWakeup(agentId: string): WakeupEffect<void> {
   return deleteOfAgent({ agentId });
+}
+
+export function agentWakeupBooked(agentId: string): WakeupEffect<boolean> {
+  return Effect.map(readOfAgent({ agentId }), Option.isSome);
 }
 
 export function standingAgentWakeup(id: string): WakeupEffect<Option.Option<StandingAgentWakeup>> {
