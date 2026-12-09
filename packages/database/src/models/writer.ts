@@ -442,7 +442,7 @@ export const NOTE_STANDING = {
   UNREACHED: "unreached",
 } as const;
 
-export type NoteStanding = (typeof NOTE_STANDING)[keyof typeof NOTE_STANDING];
+type NoteStanding = (typeof NOTE_STANDING)[keyof typeof NOTE_STANDING];
 
 type TurnNoted = Result.Result<
   NoteStanding,
