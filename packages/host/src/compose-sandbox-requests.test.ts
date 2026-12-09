@@ -2049,6 +2049,33 @@ describe("composeSandboxRequests", () => {
     }),
   );
 
+  it.effect("refuses files whose path climbs out of its folder, writing none", () =>
+    Effect.gen(function* () {
+      const file = (where: string) => ({
+        path: where,
+        contents: Buffer.from("x").toString("base64"),
+        mode: 0o644,
+        owner: "agent",
+      });
+
+      const { outcomes, calls } = yield* answeringAll(
+        fakeVm(),
+        [
+          {
+            kind: SANDBOX_REQUEST_KIND.WRITE_FILES,
+            args: { files: [file("/opt/a.txt"), file("/opt/../../../other-vm/stop")] },
+          },
+        ],
+        "running",
+      );
+
+      expect(outcomes).toEqual([
+        { outcome: SANDBOX_OUTCOME.FAILED, reason: expect.stringContaining("..") },
+      ]);
+      expect(calls.filter((call) => call.method === "PUT")).toEqual([]);
+    }),
+  );
+
   it.effect("refuses files whose decoded total passes the request's budget, writing none", () =>
     Effect.gen(function* () {
       const half = zstdCompressSync(Buffer.alloc(33 * 1024 * 1024)).toString("base64");

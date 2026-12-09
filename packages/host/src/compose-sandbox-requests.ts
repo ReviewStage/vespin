@@ -137,7 +137,10 @@ const REASON = {
   PAUSE_HELD: "smolvm kept the VM paused through every resume",
   PAUSE_UNSETTLED: "the VM neither paused nor kept running after its pause failed",
   EGRESS_UNRULED: "this VM was made before the local-network rules; delete it and send again",
+  PATH_DOTTED: "a file's path holds a . or .. segment",
 } as const;
+
+const DOT_SEGMENTS: ReadonlySet<string> = new Set([".", ".."]);
 
 const RESUME_HELD = {
   TRIES: 3,
@@ -537,6 +540,10 @@ const commandAnswers = (socket: string, following: CommandFollowing) => {
     let budget = SANDBOX_REQUEST_BOUNDS.MAX_FILES_DECODED_BYTES;
 
     for (const file of request.args.files) {
+      if (file.path.split("/").some((segment) => DOT_SEGMENTS.has(segment))) {
+        return yield* new VmStepFailed({ reason: REASON.PATH_DOTTED });
+      }
+
       const contents = yield* contentsOf(file, budget);
       budget -= contents.length;
       decoded.push({ file, contents });
