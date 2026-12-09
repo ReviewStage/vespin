@@ -11,6 +11,7 @@ import {
   runnerLaunchOf,
   updateAgentPermissionModeCommitted,
 } from "@repo/database/models/agent-store";
+import { registerDevice } from "@repo/database/models/device-store";
 import {
   type KeyRing,
   parseKeyRing,
@@ -25,9 +26,10 @@ import { storeWriter } from "@repo/database/models/writer";
 import { user } from "@repo/database/schemas/auth";
 import { turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
-import { getTestDB, startTask } from "@repo/database/testing";
+import { DEVICE_LAYOUT, getTestDB, startTask } from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
-import { AGENT_PAYER } from "@repo/features/agent-wire";
+import { AGENT_MACHINE, AGENT_PAYER } from "@repo/features/agent-wire";
+import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
 import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
@@ -35,7 +37,7 @@ import {
 } from "@repo/features/provider-key-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { fixtureToken, vercelSandboxOver } from "@repo/sandbox/vercel/testing";
-import { TURN_STATUS, type WireRecord } from "@repo/wire";
+import { SANDBOX_PROVIDER, TURN_STATUS, type WireRecord } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { and, eq, isNull } from "drizzle-orm";
@@ -125,13 +127,23 @@ const rulesOn = (api: ReturnType<typeof runnerSandboxApi>, host: string) => {
   return policy?.allow?.[host];
 };
 
-const openAgent = (credentials: Credentials = { key: true }) =>
+const openAgent = (credentials: Credentials = { key: true }, onHostVm = false) =>
   Effect.gen(function* () {
     const userId = `user-${randomUUID()}`;
     yield* Effect.flatMap(Database, (db) =>
       db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
     );
     const task = yield* startTask(userId, { name: "Teammate invitations" });
+    const deviceId = randomUUID();
+
+    if (onHostVm) {
+      yield* registerDevice(userId, {
+        id: deviceId,
+        name: "Studio",
+        ...DEVICE_LAYOUT,
+        capabilities: [DEVICE_CAPABILITY.RUNS_VMS],
+      });
+    }
 
     const started = yield* createAgent(userId, {
       taskId: task.id,
@@ -144,6 +156,9 @@ const openAgent = (credentials: Credentials = { key: true }) =>
       runtime: CONVERSATION_RUNTIME.GEMINI,
       payer: AGENT_PAYER.API_KEY,
       permissionMode: AGENT_PERMISSION_MODE.AUTO,
+      ...(onHostVm
+        ? { machine: AGENT_MACHINE.DEVICE, deviceId, sandboxProvider: SANDBOX_PROVIDER.HOST }
+        : undefined),
     });
 
     assert.ok(Option.isSome(started));
@@ -380,9 +395,9 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
       Effect.gen(function* () {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
 
-        const outcomeOf = (credentials: Credentials) =>
+        const outcomeOf = (credentials: Credentials, onHostVm = false) =>
           Effect.gen(function* () {
-            const { userId, agent } = yield* openAgent(credentials);
+            const { userId, agent } = yield* openAgent(credentials, onHostVm);
             const api = runnerSandboxApi();
 
             const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
@@ -401,6 +416,10 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
           });
 
         assert.deepEqual(yield* outcomeOf({ plan: "refused", key: true }), [
+          SESSION_SEND_OUTCOME.ACCEPTED,
+          true,
+        ]);
+        assert.deepEqual(yield* outcomeOf({ key: true }, true), [
           SESSION_SEND_OUTCOME.ACCEPTED,
           true,
         ]);
