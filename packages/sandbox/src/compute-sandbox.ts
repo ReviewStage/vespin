@@ -26,6 +26,7 @@ import { scrubbedOutput } from "./scrubbed-output.js";
 import { isShellTierJob, shellTierAttached } from "./shell-tier-jobs.js";
 import {
   COMMAND_GONE,
+  type CommandAsk,
   type CommandExit,
   type CommandInput,
   type ListedSandbox,
@@ -83,6 +84,31 @@ const COMMAND_BOUND = {
 const BOUND_PASSED_SAID = "the command outlasted its bound";
 
 const UPLOAD_FOLDER = "/tmp/.sandbox-uploads";
+
+const SHELL_TIER_ENV_FOLDER = "/tmp/.sandbox-env";
+
+const STALE_FILES = {
+  OLDER_THAN_MINUTES: 10,
+  BOUND: Duration.seconds(10),
+} as const;
+
+const STALE_FILES_SWEEP: CommandAsk = {
+  command: "find",
+  args: [
+    "-P",
+    SHELL_TIER_ENV_FOLDER,
+    UPLOAD_FOLDER,
+    "-mindepth",
+    "1",
+    "-maxdepth",
+    "1",
+    "-type",
+    "f",
+    "-mmin",
+    `+${STALE_FILES.OLDER_THAN_MINUTES}`,
+    "-delete",
+  ],
+};
 
 const UNMADE_BOUND = Duration.seconds(30);
 
@@ -627,6 +653,16 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
         : { exitCode: Option.getOrUndefined(ended) ?? UNKNOWN_EXIT, ...written };
     }).pipe(Effect.onInterrupt(() => Effect.ignore(stopped(process))));
 
+  const ranOn = (instance: ProviderInstance, ask: CommandAsk, within: Duration.Duration) =>
+    Effect.acquireUseRelease(
+      called(SANDBOX_CALL.CMD, (signal) => config.commands.run(instance, { ask, within }, signal)),
+      (process) => ranBounded(process, within),
+      (process) => Effect.sync(() => process.released()),
+    );
+
+  const staleFilesSwept = (instance: ProviderInstance) =>
+    Effect.ignore(ranOn(instance, STALE_FILES_SWEEP, STALE_FILES.BOUND));
+
   const stdinOf = (process: NativeProcess) =>
     process.stdin === undefined
       ? Effect.fail(unsupported(SANDBOX_CALL.CMD, SANDBOX_CAPABILITY.STDIN))
@@ -723,13 +759,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
           const instance = yield* reached(SANDBOX_CALL.CMD, target);
           const within = ask.within ?? COMMAND_BOUND.RUN;
 
-          return yield* Effect.acquireUseRelease(
-            called(SANDBOX_CALL.CMD, (signal) =>
-              config.commands.run(instance, { ask, within }, signal),
-            ),
-            (process) => ranBounded(process, within),
-            (process) => Effect.sync(() => process.released()),
-          );
+          return yield* ranOn(instance, ask, within);
         }),
       ),
     start: (target, ask) =>
@@ -791,7 +821,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
 
           const { waitUntilReady } = snapshots;
 
-          yield* reached(SANDBOX_CALL.SNAPSHOT, target);
+          yield* staleFilesSwept(yield* reached(SANDBOX_CALL.SNAPSHOT, target));
 
           const taken: unknown = yield* called(SANDBOX_CALL.SNAPSHOT, () =>
             snapshots.create(nameOf(target)),

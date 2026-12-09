@@ -3,7 +3,7 @@ import { it } from "@effect/vitest";
 import { Duration, Effect, Fiber, Predicate } from "effect";
 import { TestClock } from "effect/testing";
 import type { SandboxService } from "./sandbox.js";
-import { MEMORY_CALL } from "./testing/memory-provider.js";
+import { MEMORY_CALL, type MemoryCommand } from "./testing/memory-provider.js";
 import { memorySandbox } from "./testing/memory-sandbox.js";
 import {
   COMMAND_GONE,
@@ -20,6 +20,37 @@ const SECRET = "fixture-secret-env-value-0123456789";
 const UPLOAD_WRITES_TAKEN = 4;
 
 const SHELL_TIER_JOB = "jmb2x7k4q0123456789abcdef";
+
+const BOX_FILES: readonly (readonly [string, number])[] = [
+  ["/tmp/.sandbox-env/stale", 30],
+  ["/tmp/.sandbox-env/in-flight", 2],
+  ["/tmp/.sandbox-uploads/stale.sh", 45],
+  ["/home/agent/.config/kept", 90],
+];
+
+const FILES_LEFT = ["/tmp/.sandbox-env/in-flight", "/home/agent/.config/kept"];
+
+function boxOfAgedFiles() {
+  const left = new Map(BOX_FILES);
+
+  const run = (command: MemoryCommand) => {
+    const { args } = command.ask;
+
+    if (command.ask.command !== "find") return undefined;
+    const folders = args.slice(args.indexOf("-P") + 1, args.indexOf("-mindepth"));
+    const olderThan = Number(args[args.indexOf("-mmin") + 1]?.replace("+", ""));
+
+    for (const [path, minutes] of left) {
+      if (folders.some((folder) => path.startsWith(folder)) && minutes > olderThan) {
+        left.delete(path);
+      }
+    }
+
+    return { exitCode: 0, stdout: "", stderr: "" };
+  };
+
+  return { left, run };
+}
 
 const CREATE_ASK = { label: NAME, from: { blank: true }, tags: {}, env: {} } as const;
 
@@ -428,6 +459,27 @@ it.effect.each([
     }
 
     assert.equal(yield* memory.service.commandExit(opened, SHELL_TIER_JOB), exit);
+  }),
+);
+
+it.effect("a snapshot is taken only once the stale secret files are gone", () =>
+  Effect.gen(function* () {
+    const box = boxOfAgedFiles();
+    const atSnapshot: string[][] = [];
+
+    const memory = memorySandbox({
+      run: box.run,
+      refuse: (call) => {
+        if (call === MEMORY_CALL.SNAPSHOT) atSnapshot.push([...box.left.keys()]);
+
+        return undefined;
+      },
+    });
+
+    const opened = yield* memory.service.create(CREATE_ASK);
+    yield* memory.service.snapshot(opened);
+
+    assert.deepEqual(atSnapshot, [FILES_LEFT]);
   }),
 );
 
