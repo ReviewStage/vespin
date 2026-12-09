@@ -102,12 +102,21 @@ function fakeAgentSessions() {
   return { opened, sessions, agentSessions };
 }
 
+const API_KEY_ONLY_MODEL = "anthropic/claude-sonnet-5.5";
+
 const catalog = modelCatalogOf([
   {
     id: AGENT_DEFAULT_CHOICE.model,
     name: "Claude Opus 5.5",
     provider: MODEL_PROVIDER.ANTHROPIC,
     efforts: ["low", "medium", "high", "max"],
+  },
+  {
+    id: API_KEY_ONLY_MODEL,
+    name: "Claude Sonnet 5.5",
+    provider: MODEL_PROVIDER.ANTHROPIC,
+    efforts: ["low", "medium", "high"],
+    credentials: [PROVIDER_KEY_KIND.API_KEY],
   },
 ]);
 
@@ -463,7 +472,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
   );
 
   it.effect(
-    "with the host VMs switch on, a Start on a Mac that runs VMs is placed on the host provider there, paid as a cloud agent and never asked for the Mac's own sign-ins; a Mac without VMs, or the switch off, leaves it unplaced as a folder agent",
+    "with the host VMs switch on, a Start on a Mac that runs VMs is placed on the host provider there, paid as a cloud agent and never asked for the Mac's own sign-ins, even for a model no sign-in runs; a Mac without VMs, or the switch off, leaves it unplaced as a folder agent",
     () =>
       Effect.gen(function* () {
         const { owner, workspaceId } = yield* openConnectedWorkspace;
@@ -491,11 +500,12 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
             by: owner,
           });
 
-        const startedOn = (deviceId: string) =>
+        const startedOn = (deviceId: string, model?: string) =>
           Effect.flatMap(promptAsk(owner, workspaceId), (ask) =>
             Effect.result(
               startAgent(agentSessions, owner, {
                 ...ask,
+                choice: model === undefined ? undefined : { model, effort: "high" },
                 runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId },
               }).pipe(Effect.provide(services)),
             ),
@@ -515,6 +525,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
 
         yield* switched(true);
         const inVm = yield* startedOn(runsVms);
+        const apiKeyOnlyInVm = yield* startedOn(runsVms, API_KEY_ONLY_MODEL);
         const onMac = yield* startedOn(noVms);
         yield* switched(false);
         const switchedOff = yield* startedOn(runsVms);
@@ -524,6 +535,11 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           SANDBOX_PROVIDER.HOST,
           AGENT_PAYER.API_KEY,
         ]);
+        assert.deepEqual(
+          yield* placed(apiKeyOnlyInVm),
+          [runsVms, SANDBOX_PROVIDER.HOST, AGENT_PAYER.API_KEY],
+          "a model no Mac sign-in runs starts in the VM on the member's key, as in the cloud",
+        );
         assert.deepEqual(yield* placed(onMac), [noVms, null, AGENT_PAYER.MAC_SIGN_IN]);
         assert.ok(Result.isFailure(switchedOff));
         assert.deepEqual(
