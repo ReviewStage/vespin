@@ -1,5 +1,7 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import {
+  editManagerSaid,
+  MANAGER_SAID_EDIT,
   type ManagerChatMessage,
   type ManagerChatReplies,
   queryManagerChat,
@@ -25,6 +27,8 @@ import { type ChatAnswer, readChatAnswers } from "../../inbox/inbox-store.js";
 import { type AgentCall, agentToolRejected, callerAgent } from "../agent-tools.js";
 import { reactionNamed } from "../reaction-emoji.js";
 import { chatAnswerWords } from "./manager-chat-line.js";
+
+const EDIT_CHAT_CHARS = 8_000;
 
 const CHAT_LIMIT = {
   DEFAULT: 20,
@@ -59,6 +63,10 @@ const CHAT_REFUSAL = {
   BAD_TIME: (field: string) => `Not read: ${field} is not a time in ISO 8601.`,
   UNKNOWN: (id: string) =>
     `No message in your chat has the id ${id}. Use chat_read_messages or chat_search to find message ids.`,
+  UNEDITED: "Not edited: your chat could not be written; try again.",
+  NOT_YOURS: "Not edited: that message is not yours; you edit only your own messages.",
+  ASKED: `Not edited: that message has an ask on it; send a new message with ${AGENT_TOOL.SEND_TO_USER} instead.`,
+  REPLIED: `Not edited: that message has replies; reply in its thread with ${AGENT_TOOL.SEND_TO_USER} instead.`,
 } as const;
 
 const LIMIT = Schema.optionalKey(
@@ -150,6 +158,17 @@ const REACT_CHAT_INPUT = Schema.Struct({
   ),
 });
 
+const EDIT_CHAT_INPUT = Schema.Struct({
+  message_id: describeWire(
+    Schema.Trim.check(Schema.isNonEmpty()),
+    `The id of your message, as ${AGENT_TOOL.SEND_TO_USER} answered it.`,
+  ),
+  text: describeWire(
+    Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(EDIT_CHAT_CHARS)),
+    "The message's new words in Markdown, replacing its old words whole.",
+  ),
+});
+
 export const READ_CHAT_MESSAGES_TOOL = {
   name: AGENT_TOOL.READ_CHAT_MESSAGES,
   description:
@@ -182,6 +201,19 @@ export const REACT_CHAT_TOOL = {
     "Add a reaction to a message in your chat, or take yours off with `remove`. An acknowledgment " +
     "with nothing new to add is a `thumbsup` reaction, never a message.",
   inputSchema: REACT_CHAT_INPUT,
+} as const;
+
+export const EDIT_CHAT_TOOL = {
+  name: AGENT_TOOL.EDIT_CHAT,
+  description:
+    `Rewrite the words of a message you sent with ${AGENT_TOOL.SEND_TO_USER}, to keep a status ` +
+    "message of yours current, such as `On it` becoming `Done, PR merged`, rather than sending a " +
+    "second message. People see the new words marked (edited), but nobody is told: the chat is " +
+    "not marked unread, no one is notified, and a Slack thread it was posted to keeps its old " +
+    `words. So anything a person must see, answer, or act on goes in a new ${AGENT_TOOL.SEND_TO_USER} ` +
+    "message, with an ask where they must act. You edit only your own messages, and never one " +
+    "with an ask on it or with replies.",
+  inputSchema: EDIT_CHAT_INPUT,
 } as const;
 
 interface ChatOwner {
@@ -537,6 +569,38 @@ export function runReactChat(
     }).pipe(
       Effect.tapError(logStoreFailure),
       Effect.orElseSucceed(() => agentToolRejected(CHAT_REFUSAL.UNREACTED)),
+    ),
+  );
+}
+
+export function runEditChat(
+  call: AgentCall,
+  input: UnparsedWireValue,
+): Effect.Effect<WireRecord, never, DatabaseServices> {
+  return readChatWith(call, input, Schema.decodeUnknownResult(EDIT_CHAT_INPUT), (owner, edit) =>
+    Effect.gen(function* () {
+      const outcome = yield* editManagerSaid({
+        managerId: owner.agentId,
+        messageId: edit.message_id,
+        text: edit.text,
+        now: yield* DateTime.nowAsDate,
+      });
+
+      switch (outcome.status) {
+        case MANAGER_SAID_EDIT.EDITED:
+          return { status: ACTION_RESULT_STATUS.ACCEPTED, message_id: outcome.message.id };
+        case MANAGER_SAID_EDIT.NOT_OWN:
+          return agentToolRejected(CHAT_REFUSAL.NOT_YOURS);
+        case MANAGER_SAID_EDIT.ASKED:
+          return agentToolRejected(CHAT_REFUSAL.ASKED);
+        case MANAGER_SAID_EDIT.REPLIED:
+          return agentToolRejected(CHAT_REFUSAL.REPLIED);
+        case MANAGER_SAID_EDIT.NO_MESSAGE:
+          return agentToolRejected(CHAT_REFUSAL.UNKNOWN(edit.message_id));
+      }
+    }).pipe(
+      Effect.tapError(logStoreFailure),
+      Effect.orElseSucceed(() => agentToolRejected(CHAT_REFUSAL.UNEDITED)),
     ),
   );
 }

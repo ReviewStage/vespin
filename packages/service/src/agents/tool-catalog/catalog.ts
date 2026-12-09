@@ -113,9 +113,11 @@ import { INBOX_TOOLS, postThreadToolOf, withdrawToolOf } from "../coder-host/inb
 import { runAgentInbox } from "../coder-host/inbox-door.js";
 import type { InboxSandboxDoor } from "../coder-host/inbox-image.js";
 import {
+  EDIT_CHAT_TOOL,
   REACT_CHAT_TOOL,
   READ_CHAT_MESSAGES_TOOL,
   READ_CHAT_THREAD_TOOL,
+  runEditChat,
   runReactChat,
   runReadChatMessages,
   runReadChatThread,
@@ -611,6 +613,7 @@ const CATALOG = [
   agentTool(READ_CHAT_THREAD_TOOL, runReadChatThread, { ...LOADED, gates: [TOOL_GATE.MANAGER] }),
   agentTool(SEARCH_CHAT_TOOL, runSearchChat, { ...LOADED, gates: [TOOL_GATE.MANAGER] }),
   agentTool(REACT_CHAT_TOOL, runReactChat, { ...LOADED, gates: [TOOL_GATE.MANAGER] }),
+  agentTool(EDIT_CHAT_TOOL, runEditChat, { ...LOADED, gates: [TOOL_GATE.MANAGER] }),
   agentTool(CREATE_MANAGER_TOOL, runCreateManager, { gates: [TOOL_GATE.MANAGER] }),
 ] as const;
 
