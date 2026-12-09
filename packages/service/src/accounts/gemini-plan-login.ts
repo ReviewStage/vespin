@@ -225,17 +225,22 @@ const loginBase = (fromBase: AgentBaseSeam) =>
     Effect.catchTags({ SandboxUnavailable: baseRefused, ImageNotReady: baseRefused }),
   );
 
-const loginStarted = (label: string, from: AgentSnapshotSource) =>
+const loginStarted = (label: string, base: AgentSnapshotSource, fromBase: AgentBaseSeam) =>
   Effect.gen(function* () {
     const api = yield* Sandbox;
 
-    const { name } = yield* api.create({
-      label,
-      from: { snapshotId: from.snapshotId },
-      tags: { [SANDBOX_TAG.PURPOSE]: SANDBOX_TAG.GEMINI_PLAN_LOGIN },
-      env: {},
-      lifetime: LOGIN_LIFETIME,
-    });
+    const created = (from: AgentSnapshotSource) =>
+      api.create({
+        label,
+        from: { snapshotId: from.snapshotId },
+        tags: { [SANDBOX_TAG.PURPOSE]: SANDBOX_TAG.GEMINI_PLAN_LOGIN },
+        env: {},
+        lifetime: LOGIN_LIFETIME,
+      });
+
+    const { name } = yield* created(base).pipe(
+      Effect.catchTag("SnapshotGone", () => fromBase(created)),
+    );
 
     const commandId = yield* Effect.andThen(
       asRoot(name, LOGIN_STEP.AGY_PRESENT, agyInstallScript()),
@@ -251,9 +256,14 @@ const loginStarted = (label: string, from: AgentSnapshotSource) =>
     return { name, commandId };
   });
 
-const loginProvisioned = (owner: GeminiPlanLoginOwner, label: string, from: AgentSnapshotSource) =>
+const loginProvisioned = (
+  owner: GeminiPlanLoginOwner,
+  label: string,
+  base: AgentSnapshotSource,
+  fromBase: AgentBaseSeam,
+) =>
   Effect.gen(function* () {
-    const started = yield* loginStarted(label, from).pipe(
+    const started = yield* loginStarted(label, base, fromBase).pipe(
       Effect.tapError(loginFailureLogged("sandbox start")),
       Effect.option,
     );
@@ -290,7 +300,7 @@ export const startGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function* 
   yield* Effect.forEach(dropped, sandboxDeletedLater, { discard: true });
   yield* afterResponse(
     "A Google AI plan login's sandbox",
-    loginProvisioned(owner, sandboxName, base.value),
+    loginProvisioned(owner, sandboxName, base.value, fromBase),
   );
 
   const start: GeminiPlanLoginStartAnswer = {

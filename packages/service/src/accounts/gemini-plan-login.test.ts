@@ -15,7 +15,7 @@ import {
 import { type SandboxRegistry, SandboxUnavailable } from "@repo/sandbox";
 import { type MemoryCommand, memorySandbox } from "@repo/sandbox/testing";
 import type { WireBoundaryInput } from "@repo/wire";
-import { Cause, Clock, Effect, Layer, Logger, Option, Redacted, Result } from "effect";
+import { Cause, Clock, Effect, Layer, Logger, Option, Predicate, Redacted, Result } from "effect";
 import { SqlClient } from "effect/sql";
 import type { AgentBaseSeam } from "../agents/coder-host/agent-image.js";
 import { deploymentSandboxLayer } from "../agents/deployment-sandboxes.js";
@@ -114,6 +114,16 @@ const agySandbox = (writesLogin: boolean) => {
 const BASE_REFUSED = "the agent base snapshot could not be read";
 
 const baseGiven: AgentBaseSeam = (create) => create(BASE);
+
+const REBUILT = { snapshotId: "snap_rebuilt" } as const;
+
+const baseRebuiltWhenGone: AgentBaseSeam = (create) =>
+  create(BASE).pipe(
+    Effect.catchIf(
+      (failure) => Predicate.isTagged(failure, "SnapshotGone"),
+      () => create(REBUILT),
+    ),
+  );
 
 const baseRefused: AgentBaseSeam = () =>
   Effect.fail(new SandboxUnavailable({ retryable: true, detail: BASE_REFUSED }));
@@ -304,6 +314,21 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
       assert.equal(started.status, 503);
       assert.ok(logged.some((line) => line.includes(BASE_REFUSED)));
       assert.deepEqual(sandbox.state.made, []);
+    }),
+  );
+
+  it.effect("a base gone between the lookup and the box is read again, and the login goes on", () =>
+    Effect.gen(function* () {
+      const { owner, sandbox, ask } = yield* openAccounts(true, baseRebuiltWhenGone);
+      sandbox.state.goneSnapshots.add(BASE.snapshotId);
+      const started = yield* ask(owner, PATH.START);
+      const waiting = yield* ask(owner, PATH.POLL, { loginId: String(started.body.loginId) });
+
+      assert.equal(waiting.body.outcome, GEMINI_PLAN_LOGIN.AWAITING_CODE);
+      assert.deepEqual(
+        sandbox.state.made.map((made) => made.from),
+        [{ snapshotId: REBUILT.snapshotId }],
+      );
     }),
   );
 
