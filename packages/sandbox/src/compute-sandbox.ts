@@ -88,6 +88,8 @@ const BOUND_PASSED_EXIT = 124;
 
 const UPLOAD_FOLDER = "/tmp/.sandbox-uploads";
 
+const UNMADE_BOUND = Duration.seconds(30);
+
 const STALE_SECRETS = {
   OLDER_THAN_MINUTES: 10,
   BOUND: Duration.seconds(10),
@@ -476,7 +478,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
           (instance) =>
             restore(called(call, () => instance.getInfo())).pipe(
               Effect.map((info) => openedOf(instance, info)),
-              Effect.onError(() => Effect.ignore(deleted(instance.instanceId))),
+              Effect.onError(() => unmade(instance.instanceId)),
             ),
         ),
       );
@@ -490,6 +492,15 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
         Effect.catchIf(isGone, () => Effect.void),
       );
     });
+
+  const unmade = (name: string) =>
+    Effect.interruptible(deleted(name)).pipe(
+      Effect.timeout(UNMADE_BOUND),
+      Effect.ignore({
+        log: "Warn",
+        message: `the sandbox ${name} a failed create made was not deleted`,
+      }),
+    );
 
   const staleSecretsSwept = (instance: ProviderInstance) =>
     called(SANDBOX_CALL.CMD, () =>
