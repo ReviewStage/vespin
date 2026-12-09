@@ -9,7 +9,7 @@ import {
   RUNNER_HARNESS,
 } from "@repo/agent-runner/protocol";
 import type { Agent } from "@repo/database/models/agent-store";
-import { AGENT_MACHINE, AGENT_PAYER } from "@repo/features/agent-wire";
+import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { Effect, Option, type Redacted } from "effect";
 import { openGeminiPlan } from "../../accounts/gemini-plan-credential.js";
@@ -21,6 +21,7 @@ import {
   type MachineLayout,
   type RunnerCredential,
 } from "../machine/agent-machine.js";
+import { runsInSandbox } from "../machine/in-sandbox.js";
 import { LAUNCH_SWAP } from "../sandbox-firewall.js";
 import { PLAN_REFUSAL, type SessionTurn } from "../sessions/agent-sessions.js";
 import {
@@ -120,7 +121,7 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
 
       if (model === undefined) return yield* new LaunchRefused({ reason: "model" });
 
-      if (agent.machine === AGENT_MACHINE.DEVICE) {
+      if (!runsInSandbox(agent)) {
         return yield* new LaunchRefused({ reason: "no gemini" });
       }
 
