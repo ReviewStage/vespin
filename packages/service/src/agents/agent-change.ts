@@ -56,7 +56,11 @@ import { runnerChoiceApplied } from "./coder-host/runtime-sessions.js";
 import { idleStandingAgents, stoppedForGood } from "./coder-host/stop.js";
 import { harnessOfModel, switchedAgent } from "./coder-host/switch.js";
 import { queuedTurnRepublished } from "./coder-host/turn-delivery.js";
-import { discardedOrLogged, hostVmsDeletedOrLogged } from "./device-discard.js";
+import {
+  discardedOrLogged,
+  hostVmsDeletedAfterResponse,
+  hostVmsDeletedOrLogged,
+} from "./device-discard.js";
 import { archivedInBackground, type SandboxDeleteReach } from "./session-sandboxes.js";
 
 export const AUTOMATIC_ARCHIVE_REASON = {
@@ -357,12 +361,11 @@ export const archivedWithTaskLetGo = (
 export const archivedWithDoneTask = (userId: string, taskId: string, agentId: string) =>
   Effect.flatMap(archiveAgentOfDoneTask(userId, taskId, agentId, idleStandingAgents), (archived) =>
     Effect.andThen(
-      Effect.forEach(
-        archived,
-        (agent) => Effect.andThen(discardedOrLogged(agent), hostVmsDeletedOrLogged(agent)),
-        { discard: true },
+      Effect.forEach(archived, discardedOrLogged, { discard: true }),
+      Effect.andThen(
+        hostVmsDeletedAfterResponse(archived),
+        refreshAgentThreadsAfterResponse(archived.map(({ id }) => id)),
       ),
-      refreshAgentThreadsAfterResponse(archived.map(({ id }) => id)),
     ),
   );
 
