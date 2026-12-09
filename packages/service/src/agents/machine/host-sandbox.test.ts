@@ -60,11 +60,14 @@ interface FakeMac {
   readonly vms: Map<string, typeof SANDBOX_VM_STATE.RUNNING | typeof SANDBOX_VM_STATE.STOPPED>;
   readonly seen: Seen[];
   readonly refuses: Set<string>;
+  readonly silentOn: Set<string>;
 }
 
 function answerOf(mac: FakeMac, name: string, kind: string): SandboxOutcome {
   const DONE = SANDBOX_OUTCOME.DONE;
   const KIND = SANDBOX_REQUEST_KIND;
+
+  if (mac.refuses.has(kind)) return { outcome: SANDBOX_OUTCOME.FAILED, reason: "busy" };
 
   if (kind === KIND.CREATE) {
     mac.vms.set(name, SANDBOX_VM_STATE.RUNNING);
@@ -79,8 +82,6 @@ function answerOf(mac: FakeMac, name: string, kind: string): SandboxOutcome {
   }
 
   if (!mac.vms.has(name)) return { outcome: SANDBOX_OUTCOME.FAILED, reason: "no such VM" };
-
-  if (mac.refuses.has(kind)) return { outcome: SANDBOX_OUTCOME.FAILED, reason: "busy" };
 
   if (kind === KIND.DELETE) {
     mac.vms.delete(name);
@@ -121,6 +122,7 @@ const sealedOf = (id: string) =>
 const macAnswered = (userId: string, deviceId: string, mac: FakeMac) =>
   Effect.gen(function* () {
     for (const waiting of yield* sandboxRequestsWaiting(userId, deviceId)) {
+      if (mac.silentOn.has(waiting.kind)) continue;
       const sealed = yield* sealedOf(waiting.id);
       const claimed = yield* claimSandboxRequest(RING, userId, deviceId, waiting.id);
 
@@ -140,13 +142,14 @@ const macAnswered = (userId: string, deviceId: string, mac: FakeMac) =>
 const answeredUntilDone = <A, E, R>(
   asked: Effect.Effect<A, E, R>,
   answering: Effect.Effect<void, unknown, DatabaseServices>,
+  step: Duration.Duration = DEVICE_POLL,
 ) =>
   Effect.gen(function* () {
     const fiber = yield* Effect.forkChild(asked);
 
     while (fiber.pollUnsafe() === undefined) {
       yield* Effect.orDie(answering);
-      yield* TestClock.adjust(DEVICE_POLL);
+      yield* TestClock.adjust(step);
     }
 
     return yield* Fiber.join(fiber);
@@ -179,7 +182,7 @@ const openHostAgent = (onHost: boolean) =>
         .where(eq(agentTable.id, agentId)),
     );
 
-    const mac: FakeMac = { vms: new Map(), seen: [], refuses: new Set() };
+    const mac: FakeMac = { vms: new Map(), seen: [], refuses: new Set(), silentOn: new Set() };
     const context = yield* Effect.context<DatabaseServices>();
     const image = Effect.succeed(PINNED_IMAGE);
     const api: SandboxService = hostSandboxOf({ context, keys: KEYS, image });
@@ -371,6 +374,26 @@ it.layer(getTestDB())("a host sandbox", (it) => {
       assert.equal(whileHeld, SANDBOX_VM_STATE.RUNNING);
       assert.equal(mac.vms.get(ask.name), SANDBOX_VM_STATE.STOPPED);
       assert.equal(yield* api.touch(ask.name), false);
+    }),
+  );
+
+  it.effect("asks no delete for a create its Mac never settled, and forgets one it refused", () =>
+    Effect.gen(function* () {
+      const { api, ask, mac, answering: answered, deviceId } = yield* openHostAgent(true);
+      const answering = Effect.andThen(macSeenNow(deviceId), answered);
+
+      mac.silentOn.add(SANDBOX_REQUEST_KIND.CREATE);
+      yield* Effect.result(answeredUntilDone(api.create(ask), answering, Duration.minutes(1)));
+      const unsettled = yield* hostSandboxNamed(ask.name);
+
+      mac.silentOn.delete(SANDBOX_REQUEST_KIND.CREATE);
+      mac.refuses.add(SANDBOX_REQUEST_KIND.CREATE);
+      const other = { ...ask, name: `agent-sandbox-${randomUUID()}` };
+      yield* Effect.result(answeredUntilDone(api.create(other), answering));
+
+      assert.ok(Option.isSome(unsettled));
+      assert.equal(yield* api.ownDriveStands(other.name), false);
+      assert.ok(mac.seen.every((each) => each.kind !== SANDBOX_REQUEST_KIND.DELETE));
     }),
   );
 

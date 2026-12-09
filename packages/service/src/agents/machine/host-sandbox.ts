@@ -355,6 +355,11 @@ export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
       ),
     );
 
+  const settledCreate = (call: SandboxCall, row: RequestRow) => (failure: SandboxUnavailable) =>
+    failure.detail === SAID.NO_ANSWER
+      ? Effect.void
+      : Effect.ignore(stored(call)(markHostSandboxWanted(row.name, HOST_SANDBOX_STATE.DELETED)));
+
   const deleted = (call: SandboxCall, name: string) =>
     Effect.gen(function* () {
       const row = yield* found(call, name);
@@ -457,7 +462,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
           },
         },
         HOST_SANDBOX.CREATE_WAIT,
-      ).pipe(Effect.tapError(() => discarded(call, row)));
+      ).pipe(Effect.tapError(settledCreate(call, row)));
 
       yield* stored(call)(recordHostSandboxArch(row.name, made.arch));
 
