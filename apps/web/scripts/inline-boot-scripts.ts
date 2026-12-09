@@ -21,6 +21,9 @@ function inlinedScript(file: string): string {
 
   if (SCRIPT_END.test(source)) throw new Error(`${file}: closes a script, so it cannot be inlined`);
 
+  if (source.includes("\r"))
+    throw new Error(`${file}: carries a carriage return, which the page drops before hashing`);
+
   return `<script>${source}</script>`;
 }
 

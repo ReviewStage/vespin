@@ -208,41 +208,64 @@ function textSizeProblems(file: string, sheet: string): readonly string[] {
   return [`${file}: its :root does not set -webkit-text-size-adjust and text-size-adjust to 100%`];
 }
 
-function policiesFor(root: string, page: string): readonly string[] {
+function policiesFor(root: string, page: string): readonly (string | undefined)[] {
   const services = record(readJson(root, "vercel.json").services, "vercel.json's services");
   return Object.values(services).flatMap((service) => {
     const routes = record(service, "a service").routes;
     if (!Array.isArray(routes)) return [];
     return routes
       .map((one) => record(one, "a route"))
-      .filter((route) => route.dest === `/${page}` && route.headers !== undefined)
-      .map((route) => record(route.headers, "a route's headers")["Content-Security-Policy"])
-      .filter((policy): policy is string => typeof policy === "string");
+      .filter((route) => route.dest === `/${page}`)
+      .map((route) => {
+        const policy =
+          route.headers === undefined
+            ? undefined
+            : record(route.headers, "a route's headers")["Content-Security-Policy"];
+        return typeof policy === "string" ? policy : undefined;
+      });
   });
+}
+
+function appPolicyProblems(policy: string | undefined, expected: string): readonly string[] {
+  if (policy === undefined) return ["vercel.json: a route to /app.html sends no policy"];
+  const directives = directivesOf(policy);
+  return [
+    ...(directives.get("script-src")?.join(" ") === expected
+      ? []
+      : [`vercel.json: a route to /app.html allows scripts other than ${expected}`]),
+    ...(directives.has("script-src-elem")
+      ? ["vercel.json: a route to /app.html sets script-src-elem, which overrides its digests"]
+      : []),
+  ];
 }
 
 async function inlinedScriptProblems(root: string, app: string): Promise<readonly string[]> {
   const listed = (await loadModule(root, INLINED_SCRIPTS)).INLINED_BOOT_SCRIPTS;
   if (!Array.isArray(listed)) return [`${INLINED_SCRIPTS}: exports no INLINED_BOOT_SCRIPTS list`];
   const scripts = listed.map((one) => record(one, "an inlined script"));
+  const sources = scripts.map((script) => {
+    const file = text(script.file, "an inlined script's file");
+    return { file, source: readText(root, file) };
+  });
   const carried = scripts.flatMap((script) => {
     const tag = text(script.tag, "an inlined script's tag");
     const count = app.split(tag).length - 1;
     return count === 1 ? [] : [`${WEB}/app.html: carries ${tag} ${count} times, not once`];
   });
-  const expected = [
-    ...APP_SCRIPT_SOURCES,
-    ...scripts.map((script) =>
-      digestOf(readText(root, text(script.file, "an inlined script's file"))),
-    ),
-  ].join(" ");
+  const returns = sources
+    .filter(({ source }) => source.includes("\r"))
+    .map(({ file }) => `${file}: carries a carriage return, which the page drops before hashing`);
+  const expected = [...APP_SCRIPT_SOURCES, ...sources.map(({ source }) => digestOf(source))].join(
+    " ",
+  );
   const policies = policiesFor(root, "app.html");
   if (policies.length === 0)
-    return [...carried, "vercel.json: no route answers /app.html with a policy"];
-  const allowed = policies
-    .filter((policy) => directivesOf(policy).get("script-src")?.join(" ") !== expected)
-    .map(() => `vercel.json: a route to /app.html allows scripts other than ${expected}`);
-  return [...carried, ...allowed];
+    return [...carried, ...returns, "vercel.json: no route answers /app.html"];
+  return [
+    ...carried,
+    ...returns,
+    ...policies.flatMap((policy) => appPolicyProblems(policy, expected)),
+  ];
 }
 
 function stylesheets(root: string): readonly string[] {
@@ -273,7 +296,7 @@ async function webPageProblems(root: string): Promise<readonly string[]> {
     ),
     ...framedPageProblems(
       readText(root, `${PUBLIC}/${FRAMED_PAGE}`),
-      policiesFor(root, FRAMED_PAGE)[0],
+      policiesFor(root, FRAMED_PAGE).find((policy) => policy !== undefined),
     ),
     ...(await inlinedScriptProblems(root, app)),
     ...stylesheets(root).flatMap((file) => themeImportProblems(file, readText(root, file))),
