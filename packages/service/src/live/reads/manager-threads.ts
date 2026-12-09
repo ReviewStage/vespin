@@ -53,7 +53,7 @@ import {
 import type { SyncMoved } from "../../sync/live-query.js";
 import { bindLiveRead, liveRowsStatement, outerJoined, ownOrder } from "../live-read-binding.js";
 import { managerChatMessageColumns, SLACK_MIRRORED, settlesAsk } from "../manager-chat-rows.js";
-import { admitManager, managerChatTopics } from "./manager-chat.js";
+import { admitManager, admitManagerTopics, managerChatTopics } from "./manager-chat.js";
 import {
   movedMessages,
   standing,
@@ -708,5 +708,5 @@ export const managerChatPinRowsRead = bindLiveRead(MANAGER_CHAT_PIN_ROWS_READ, {
     lost: ({ userId, id }, moved) => pinsLost(userId, id, moved),
     statements: ({ userId, id }, moved) => pinRowsDelta(userId, id, moved),
   },
-  admit: admitManager,
+  admitTopics: admitManagerTopics,
 });

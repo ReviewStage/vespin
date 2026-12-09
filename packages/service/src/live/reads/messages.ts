@@ -24,6 +24,7 @@ import {
 } from "@repo/database/sync/tables";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { SCOPE_INBOX_PARTS } from "@repo/features/inbox-live";
+import type { InboxItemHome } from "@repo/features/inbox-wire";
 import { ORDER } from "@repo/features/live-read";
 import {
   MANAGER_CHAT_AUTHOR,
@@ -69,7 +70,7 @@ import {
   SLACK_MIRRORED,
   settlesAsk,
 } from "../manager-chat-rows.js";
-import { admitManager, managerChatTopics } from "./manager-chat.js";
+import { admitManagerTopics, managerChatTopics } from "./manager-chat.js";
 import { ITEM_GATES } from "./scope-inbox.js";
 
 const SEQ = /^\d{1,15}$/u;
@@ -579,25 +580,26 @@ function lostOf(key: ThreadKey, moved: SyncMoved) {
   );
 }
 
+function itemTopicsIn(key: ThreadKey, home: Option.Option<InboxItemHome>) {
+  const account: SyncTopic = [TOPIC.ACCOUNT, key.userId];
+
+  return Option.match(home, {
+    onNone: (): readonly SyncTopic[] => [account],
+    onSome: (found): readonly SyncTopic[] => [
+      [TOPIC.AGENT, found.agentId],
+      ...(found.taskId === null ? [] : [[TOPIC.TASK, found.taskId] as const]),
+      [TOPIC.WORKSPACE_PEOPLE, found.workspaceId],
+      account,
+    ],
+  });
+}
+
 function topicsOf(
   key: ThreadKey,
 ): Effect.Effect<readonly SyncTopic[], StoreFailure, DatabaseServices> {
-  const account: SyncTopic = [TOPIC.ACCOUNT, key.userId];
-
   if (key.kind !== THREAD_KEY.ITEM) return managerChatTopics(key);
 
-  return Effect.map(
-    readInboxItemHome(key.userId, key.id),
-    Option.match({
-      onNone: (): readonly SyncTopic[] => [account],
-      onSome: (home): readonly SyncTopic[] => [
-        [TOPIC.AGENT, home.agentId],
-        ...(home.taskId === null ? [] : [[TOPIC.TASK, home.taskId] as const]),
-        [TOPIC.WORKSPACE_PEOPLE, home.workspaceId],
-        account,
-      ],
-    }),
-  );
+  return Effect.map(readInboxItemHome(key.userId, key.id), (home) => itemTopicsIn(key, home));
 }
 
 function admitKey(key: ThreadKey): Effect.Effect<void, typeof HOSTED_REFUSAL.INVALID_REQUEST> {
@@ -607,13 +609,15 @@ function admitKey(key: ThreadKey): Effect.Effect<void, typeof HOSTED_REFUSAL.INV
   return rooted && before ? Effect.void : Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 }
 
-function admitHome(key: ThreadKey) {
-  if (key.kind !== THREAD_KEY.ITEM) return admitManager(key);
+function admitHomeTopics(key: ThreadKey) {
+  if (key.kind !== THREAD_KEY.ITEM) return admitManagerTopics(key);
 
   if (!isUuid(key.id)) return Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
   return Effect.flatMap(hostedStoreOrUnavailable(readInboxItemHome(key.userId, key.id)), (home) =>
-    Option.isNone(home) ? Effect.fail(HOSTED_REFUSAL.NOT_FOUND) : Effect.void,
+    Option.isNone(home)
+      ? Effect.fail(HOSTED_REFUSAL.NOT_FOUND)
+      : Effect.succeed(itemTopicsIn(key, home)),
   );
 }
 
@@ -636,10 +640,10 @@ export const messagesRead = bindLiveRead(MESSAGES_READ, {
 
     return partsOf(key, newestOf(key));
   },
-  admit: (params) => {
+  admitTopics: (params) => {
     const key = keyOf(params);
 
-    return Effect.andThen(admitKey(key), admitHome(key));
+    return Effect.andThen(admitKey(key), admitHomeTopics(key));
   },
   answered: answerSpanAnnotated,
   delta: {

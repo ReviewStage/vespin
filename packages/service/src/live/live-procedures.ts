@@ -925,7 +925,12 @@ function answerBoundRead<Read extends AnyLiveRead>(read: BoundLiveRead<Read>) {
     const bound = { ...params, ...served } as LiveReadParams<Read>;
 
     if (read.admit !== undefined) yield* read.admit(bound, asked);
-    const parts = Effect.result(boundParts(read, bound, asked, context.request));
+
+    const admitted =
+      read.admitTopics === undefined ? undefined : yield* read.admitTopics(bound, asked);
+
+    const looked = admitted === undefined ? read : { ...read, topics: () => admitted };
+    const parts = Effect.result(boundParts(looked, bound, asked, context.request));
 
     const [, partsRead] = yield* Effect.all(
       [read.admitBeside === undefined ? Effect.void : read.admitBeside(bound, asked), parts],
