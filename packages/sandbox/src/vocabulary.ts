@@ -158,6 +158,7 @@ export class SandboxNameTaken extends Data.TaggedError("SandboxNameTaken")<{
 
 export class SandboxLeftBehind extends Data.TaggedError("SandboxLeftBehind")<{
   readonly call?: SandboxCall;
+  readonly provider: string;
   readonly instanceId: string;
   readonly cause: SandboxError;
 }> {

@@ -12,7 +12,7 @@ import {
   type Provider,
   type ProviderInstance,
 } from "computesdk";
-import { Data, Duration, Effect, Layer, Option, Predicate, Schema } from "effect";
+import { Cause, Data, Duration, Effect, Layer, Option, Predicate, Schema } from "effect";
 import {
   type CommandEnv,
   detachedCommandLine,
@@ -247,6 +247,7 @@ function failedOf(failure: Refused | LeftBehind, provider: string): SandboxError
 
   return new SandboxLeftBehind({
     call: failure.refused.call,
+    provider,
     instanceId: failure.instanceId,
     cause: neutralOf(failure.refused, provider),
   });
@@ -496,7 +497,9 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
           (instance) =>
             restore(called(call, () => instance.getInfo())).pipe(
               Effect.map((info) => openedOf(instance, info)),
-              Effect.onInterrupt(() => unmadeOrLogged(instance.instanceId)),
+              Effect.onError((cause) =>
+                Cause.hasFails(cause) ? Effect.void : unmade(instance.instanceId),
+              ),
               Effect.catch((refused) => unmadeOrLeft(instance.instanceId, refused)),
             ),
         ),
@@ -513,13 +516,16 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     });
 
   const unmade = (name: string) =>
-    Effect.isSuccess(Effect.interruptible(deleted(name)).pipe(Effect.timeout(UNMADE_BOUND)));
-
-  const unmadeOrLogged = (name: string) =>
-    Effect.flatMap(unmade(name), (gone) =>
-      gone
-        ? Effect.void
-        : Effect.logWarning(`the sandbox ${name} a failed create made was not deleted`),
+    Effect.interruptible(deleted(name)).pipe(
+      Effect.timeout(UNMADE_BOUND),
+      Effect.tapError((failure) =>
+        Effect.logWarning(
+          Cause.isTimeoutError(failure)
+            ? `the delete of the sandbox ${name} a failed create made was not confirmed within ${Duration.format(UNMADE_BOUND)}`
+            : `the delete of the sandbox ${name} a failed create made was refused: ${neutralOf(failure, providerName).message}`,
+        ),
+      ),
+      Effect.isSuccess,
     );
 
   const unmadeOrLeft = (instanceId: string, refused: Refused) =>
