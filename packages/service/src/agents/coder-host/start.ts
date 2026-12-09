@@ -1012,7 +1012,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
     landing.repository !== null,
   );
 
-  if (placed.machine === AGENT_MACHINE.DEVICE) {
+  if (!runsInSandbox(placed)) {
     const listed = yield* (yield* ModelCatalog).read;
     const refused = signInRefusalOf(listed, choice.model, HARNESS_SPEC[runtime.runtime].plan);
 
