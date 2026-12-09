@@ -276,7 +276,7 @@ describe("hostVms", () => {
   );
 
   it.effect(
-    "runs no VMs on a host whose smolvm does not keep the test VM's egress rules, never starting it",
+    "runs no VMs on a host whose smolvm does not keep the test VM's egress rules, even with a boot proven before the rules were checked",
     () => {
       const reasons: string[] = [];
       const spawner = scriptedSpawner(() => ({}));
@@ -286,6 +286,11 @@ describe("hostVms", () => {
         yield* readyState(stateRoot);
         const socket = path.join(stateRoot, "smolvm", "run", "serve.sock");
         const asked: Asked[] = [];
+
+        yield* (yield* FileSystem.FileSystem).writeFileString(
+          path.join(stateRoot, "smolvm", "boot-proven.json"),
+          JSON.stringify({ smolvm: SMOLVM_VERSION, rootfs: SMOLVM_VERSION }),
+        );
 
         const probe = yield* Effect.forkChild(hostVms(optionsOf(stateRoot)));
 

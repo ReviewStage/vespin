@@ -71,7 +71,11 @@ const BOOT_PROOF = {
 
 const BOOT_PROOF_WITHIN = Duration.minutes(3);
 
-const BootProvenSchema = Schema.Struct({ smolvm: Schema.String, rootfs: Schema.String });
+const BootProvenSchema = Schema.Struct({
+  smolvm: Schema.String,
+  rootfs: Schema.String,
+  deniedRanges: Schema.Array(Schema.String),
+});
 
 type BootProven = typeof BootProvenSchema.Type;
 
@@ -353,7 +357,11 @@ const testVmRan = Effect.fnUntraced(function* (socket: string) {
 const sameProof = (kept: string, proven: BootProven) =>
   Option.exists(
     decodeBootProven(kept),
-    (was) => was.smolvm === proven.smolvm && was.rootfs === proven.rootfs,
+    (was) =>
+      was.smolvm === proven.smolvm &&
+      was.rootfs === proven.rootfs &&
+      was.deniedRanges.length === proven.deniedRanges.length &&
+      was.deniedRanges.every((cidr, index) => cidr === proven.deniedRanges[index]),
   );
 
 const bootProven = Effect.fnUntraced(function* (places: SmolvmPlaces) {
@@ -364,6 +372,7 @@ const bootProven = Effect.fnUntraced(function* (places: SmolvmPlaces) {
   const proven: BootProven = {
     smolvm: SMOLVM_VERSION,
     rootfs: yield* fileSystem.readFileString(stamp),
+    deniedRanges: HOST_VM_DENIED_RANGES,
   };
 
   const kept = yield* Effect.orElseSucceed(fileSystem.readFileString(record), () => "");
