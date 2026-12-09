@@ -15,10 +15,11 @@ import { agentRepositoryToken, repositoryCredentialOf } from "../agents/coder-ho
 import { connectPty } from "../agents/sandbox-pty.js";
 import { touchedAgentSandbox } from "../agents/sandbox-use.js";
 import { AgentSandbox, agentSandboxLayer } from "../agents/terminal/agent-sandbox.js";
-import { relayReachedAgent } from "../agents/terminal/sandbox-reach.js";
+import { hostsNoShell, relayReachedAgent } from "../agents/terminal/sandbox-reach.js";
 import { workspaceEnvironmentOf } from "../agents/workspace-environment.js";
 import type { HostedEnvironment } from "../environment.js";
 import type { GitHubApp } from "../github/github-app.js";
+import { HOSTED_REFUSAL } from "../http/http-effect.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import type { RelayDependencies } from "./relay.js";
 
@@ -53,6 +54,8 @@ export const relayDependencies: Effect.Effect<RelayDependencies, never, RelaySer
 
             if (Option.isNone(reached)) return Option.none();
             const { agent, sessionId } = reached.value;
+
+            if (hostsNoShell(agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
             const target = { userId: agent.userId, conversationId: agent.conversationId };
 
             return Option.some({
