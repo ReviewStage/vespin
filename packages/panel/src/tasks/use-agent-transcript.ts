@@ -526,7 +526,7 @@ export function useAgentTranscript(input: {
         ? word.launch
         : undefined,
     launchUnstarted: word?.status === AGENT_STATUS.FAILED ? word.launchUnstarted : undefined,
-    reading: shown && !failed && messages.length === 0 && writing,
+    reading: !failed && messages.length === 0 && writing,
     failed,
     failedWith: held?.failure ?? (neverRead ? read.cause : undefined),
     onRetry,

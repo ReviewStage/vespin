@@ -63,6 +63,7 @@ function mountTranscript(
   keptTurns: KeptTurns | null = KEPT_ROWS,
   keptHead: PoolKindRows[typeof POOL_KIND.TRANSCRIPT_HEAD] | null = KEPT_HEAD,
   callId?: string,
+  followed: readonly AgentTranscriptMessage[] = [said(FOLLOWED)],
 ) {
   const call = callId ?? OWN_TRANSCRIPT;
 
@@ -74,7 +75,7 @@ function mountTranscript(
         [AGENT_ID]: {
           [call]: {
             rows: {
-              messages: [said(FOLLOWED)],
+              messages: followed,
               pages: 1,
               word: { status: AGENT_STATUS.RUNNING, title: FOLLOWED_TITLE, caughtUp: true },
             },
@@ -107,10 +108,10 @@ function mountTranscript(
 
   let control: AgentTranscriptControl | undefined;
 
-  function Transcript() {
+  function Transcript({ shown }: { readonly shown: boolean }) {
     control = useAgentTranscript({
       transcript: callId === undefined ? TRANSCRIPT : { ...TRANSCRIPT, callId },
-      shown: true,
+      shown,
     });
 
     return createElement(
@@ -122,9 +123,13 @@ function mountTranscript(
 
   const list = window.document.createElement("div");
   root = createRoot(list);
-  act(() => root?.render(withQueryClient(createElement(Transcript))));
 
-  return { list, retried, control: () => control };
+  const show = (shown: boolean) =>
+    act(() => root?.render(withQueryClient(createElement(Transcript, { shown }))));
+
+  show(true);
+
+  return { list, retried, control: () => control, show };
 }
 
 function textsIn(list: HTMLElement): readonly string[] {
@@ -175,4 +180,13 @@ test("Retry on a transcript whose kept turns failed to read reads them again", a
   act(() => control()?.onRetry());
 
   await vi.waitFor(() => assert.deepEqual(retried, [{ agentId: AGENT_ID }]));
+});
+
+test("a running agent whose transcript read answered with no messages yet never draws as starting, shown or not", async () => {
+  const { control, show } = mountTranscript(false, null, null, undefined, []);
+
+  await vi.waitFor(() => assert.equal(control()?.pageStatus, AGENT_STATUS.RUNNING));
+  assert.equal(control()?.reading, true);
+  show(false);
+  assert.equal(control()?.reading, true);
 });
