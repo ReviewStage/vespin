@@ -1078,8 +1078,18 @@ describe("composeSandboxRequests", () => {
       expect([...vm.sessions.keys()]).toEqual([COMMAND_ID]);
 
       expect(calls.filter((call) => call.method === "POST").map((call) => call.body)).toEqual([
-        expect.objectContaining({ execId: COMMAND_ID, interactive: true, user: "agent" }),
-        expect.objectContaining({ execId: COMMAND_ID, interactive: true, user: "agent" }),
+        expect.objectContaining({
+          execId: COMMAND_ID,
+          interactive: true,
+          tty: false,
+          user: "agent",
+        }),
+        expect.objectContaining({
+          execId: COMMAND_ID,
+          interactive: true,
+          tty: false,
+          user: "agent",
+        }),
       ]);
     }),
   );
