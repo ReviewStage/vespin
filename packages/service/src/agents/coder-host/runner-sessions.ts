@@ -801,8 +801,6 @@ function failedStatus(failure: { readonly _tag: string }): number {
 function bootFailureOf(failure: { readonly _tag: string }): BootFailure {
   if (failure instanceof CheckoutRefused) return BOOT_FAILURE.CHECKOUT_FAILED;
 
-  if (isRefusedForGood(failure)) return BOOT_FAILURE.SANDBOX_REFUSED;
-
   if (failure instanceof LaunchRefused && (failure.deviceAway || failure.deviceRemoved)) {
     return BOOT_FAILURE.MAC_AWAY;
   }
