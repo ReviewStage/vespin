@@ -14,6 +14,7 @@ import { accountPreference } from "../schemas/preferences.js";
 import {
   slackAgentThread,
   slackChannelRepository,
+  slackChatMessage,
   slackInstallation,
   slackMember,
 } from "../schemas/slack-installation.js";
@@ -623,6 +624,47 @@ const findThreadOfChatRoot = SqlSchema.findOneOption({
     ),
 });
 
+const ChatMessageKeySchema = Schema.Struct({ agentId: Schema.String, chatId: Schema.String });
+
+const SlackPostSchema = Schema.Struct({
+  organizationId: Schema.String,
+  channelId: Schema.String,
+  ts: Schema.String,
+});
+
+export type SlackPost = typeof SlackPostSchema.Type;
+
+const insertChatMessage = SqlSchema.void({
+  Request: Schema.Struct({
+    ...ChatMessageKeySchema.fields,
+    ...SlackPostSchema.fields,
+    now: Schema.Date,
+  }),
+  execute: ({ now, ...row }) =>
+    Database.use((db) =>
+      db
+        .insert(slackChatMessage)
+        .values({ ...row, createdAt: now })
+        .onConflictDoNothing(),
+    ),
+});
+
+const findChatMessage = SqlSchema.findOneOption({
+  Request: ChatMessageKeySchema,
+  Result: SlackPostSchema,
+  execute: ({ agentId, chatId }) =>
+    Database.use((db) =>
+      db
+        .select({
+          organizationId: slackChatMessage.organizationId,
+          channelId: slackChatMessage.channelId,
+          ts: slackChatMessage.ts,
+        })
+        .from(slackChatMessage)
+        .where(and(eq(slackChatMessage.agentId, agentId), eq(slackChatMessage.chatId, chatId))),
+    ),
+});
+
 const setChatRoot = SqlSchema.findOneOption({
   Request: Schema.Struct({
     ...ThreadOfAgentSchema.fields,
@@ -983,6 +1025,19 @@ export function slackThreadOfChatRoot(
   root: string,
 ): TaskStoreEffect<Option.Option<SlackThread>> {
   return findThreadOfChatRoot({ agentId, root });
+}
+
+export function recordSlackChatMessage(
+  message: typeof ChatMessageKeySchema.Type & SlackPost,
+): TaskStoreEffect<void> {
+  return Effect.flatMap(DateTime.nowAsDate, (now) => insertChatMessage({ ...message, now }));
+}
+
+export function slackPostOfChatMessage(
+  agentId: string,
+  chatId: string,
+): TaskStoreEffect<Option.Option<SlackPost>> {
+  return findChatMessage({ agentId, chatId });
 }
 
 export function claimSlackThreadChatRoot(
