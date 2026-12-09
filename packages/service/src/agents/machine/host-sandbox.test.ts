@@ -42,7 +42,18 @@ import {
 } from "@repo/sandbox";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { eq } from "drizzle-orm";
-import { Clock, Duration, Effect, Fiber, Option, Redacted, Result, Schema } from "effect";
+import {
+  Clock,
+  Duration,
+  Effect,
+  Fiber,
+  Logger,
+  Option,
+  Redacted,
+  Result,
+  Schema,
+  Tracer,
+} from "effect";
 import { TestClock } from "effect/testing";
 import { HOST_SANDBOX_IDLE, hostSandboxOf, stopIdleHostSandboxes } from "./host-sandbox.js";
 
@@ -59,6 +70,14 @@ const PLACEHOLDER_IMAGE = `ghcr.io/reviewstage/agent-image@sha256:${"0".repeat(6
 const SECRET = "fixture-secret-7c41e9";
 
 const DEVICE_POLL = Duration.millis(250);
+
+const GITHUB_TOKEN = "ghs_fixtureInstallationToken7c41e9";
+
+const GITHUB_BASIC = `Basic ${Buffer.from(`x-access-token:${GITHUB_TOKEN}`).toString("base64")}`;
+
+const GITCONFIG = "/home/agent/.config/vespin/github.gitconfig";
+
+const GH_HOSTS = "/home/agent/.config/gh/hosts.yml";
 
 interface Seen {
   readonly sandboxName: string;
@@ -117,6 +136,10 @@ function answerOf(mac: FakeMac, name: string, kind: string): SandboxOutcome {
   if (kind === KIND.WRITE_STDIN) return { outcome: DONE, answer: { kind: KIND.WRITE_STDIN } };
 
   if (kind === KIND.WRITE_FILES) return { outcome: DONE, answer: { kind: KIND.WRITE_FILES } };
+
+  if (kind === KIND.RUN) {
+    return { outcome: DONE, answer: { kind: KIND.RUN, exitCode: 0, stdout: "", stderr: "" } };
+  }
 
   return { outcome: SANDBOX_OUTCOME.UNSUPPORTED };
 }
@@ -751,6 +774,102 @@ it.layer(getTestDB())("a host sandbox", (it) => {
         [paths],
       );
     }),
+  );
+  it.effect(
+    "hands GitHub's credential to the VM's user as git and gh config, and takes it back with its rule",
+    () =>
+      Effect.gen(function* () {
+        const { api, ask, mac, answering } = yield* openHostAgent(true);
+        const logged: string[] = [];
+        const spans: Tracer.NativeSpan[] = [];
+
+        const tracer = Tracer.make({
+          span: (options) => {
+            const span = new Tracer.NativeSpan(options);
+            spans.push(span);
+
+            return span;
+          },
+        });
+
+        const logger = Logger.layer([
+          Logger.make((options) => {
+            logged.push([options.message].flat().map(String).join(" "));
+          }),
+        ]);
+
+        const opened = yield* answeredUntilDone(api.getOrCreate(ask), answering);
+        const github = [{ set: { authorization: GITHUB_BASIC } }];
+
+        yield* answeredUntilDone(
+          api.updateNetworkPolicy(opened, {
+            hosts: { "github.com": github, "api.github.com": github },
+          }),
+          answering,
+        ).pipe(Effect.provide(logger), Effect.withTracer(tracer));
+
+        const requests = mac.seen.map((each) => requestOf(each));
+
+        const files = new Map(
+          requests.flatMap((request) =>
+            request.kind === SANDBOX_REQUEST_KIND.WRITE_FILES
+              ? request.args.files.map(
+                  (file) =>
+                    [
+                      file.path,
+                      {
+                        text: new TextDecoder().decode(file.contents),
+                        mode: file.mode,
+                        owner: file.owner,
+                      },
+                    ] as const,
+                )
+              : [],
+          ),
+        );
+
+        const commands = requests.flatMap((request) =>
+          request.kind === SANDBOX_REQUEST_KIND.RUN ? [request.args.command.join(" ")] : [],
+        );
+
+        const spanned = spans.flatMap((span) =>
+          [span.name, ...span.attributes.values()].map(String),
+        );
+
+        const settled = mac.seen.length;
+
+        yield* answeredUntilDone(api.updateNetworkPolicy(opened, { hosts: {} }), answering);
+
+        const removed = mac.seen
+          .slice(settled)
+          .map((each) => requestOf(each))
+          .flatMap((request) =>
+            request.kind === SANDBOX_REQUEST_KIND.RUN ? request.args.command : [],
+          );
+
+        assert.match(files.get(GITCONFIG)?.text ?? "", /\[http "https:\/\/github\.com\/"\]/u);
+        assert.ok(files.get(GITCONFIG)?.text.includes(`authorization: ${GITHUB_BASIC}`));
+        assert.ok(files.get(GH_HOSTS)?.text.includes(`oauth_token: "${GITHUB_TOKEN}"`));
+        assert.deepEqual(
+          [...files.values()].map(({ mode, owner }) => [mode, owner]),
+          [
+            [0o600, "agent"],
+            [0o600, "agent"],
+          ],
+        );
+        assert.ok(commands.length > 0);
+
+        for (const said of [
+          ...commands,
+          ...logged,
+          ...spanned,
+          ...mac.seen.map((each) => each.sealed),
+        ]) {
+          assert.ok(!said.includes(GITHUB_TOKEN) && !said.includes(GITHUB_BASIC), said);
+        }
+
+        assert.deepEqual(removed.slice(-2), [GITCONFIG, GH_HOSTS]);
+      }),
   );
 
   it.effect("refuses what a VM on a Mac cannot do as unsupported, before asking the Mac", () =>
