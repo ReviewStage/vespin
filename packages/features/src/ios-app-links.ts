@@ -417,7 +417,7 @@ const RENAMED_ROUTES: readonly { readonly was: RegExp; readonly now: string }[] 
   { was: /^\/\(dms\)(?=[/?#]|$)/u, now: `/(${IOS_TAB.AGENTS})` },
   { was: /^(\/\([^()/]+\))?\/dms(?=[?#]|\/?$)/u, now: `$1${IOS_ROUTE.AGENTS}` },
   {
-    was: /^(\/\([^()/]+\))?\/settings\/integrations(?=[?#]|\/?$)/u,
+    was: /^(\/\([^()/]+\))?\/settings\/integrations(?=\/?(?:[?#]|$))/u,
     now: "$1/settings/connected-accounts",
   },
 ];

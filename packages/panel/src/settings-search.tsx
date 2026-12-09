@@ -26,6 +26,7 @@ import {
   SETTINGS_SECTION,
   SETTINGS_VIEW,
   type SettingsView,
+  settingsPageFormerTitles,
 } from "@repo/settings/settings-views";
 import {
   APP_COMMAND,
@@ -474,11 +475,15 @@ export function searchSettings(
 
   const scored = corpus.pages.flatMap((page): { group: SettingsSearchGroup; score: number }[] => {
     const named = searchHit({ label: resultPageWord(page) }, query);
+    const formerly = settingsPageFormerTitles(page)
+      .map((former) => searchHit({ label: former }, query)?.score ?? -Infinity)
+      .reduce((best, score) => Math.max(best, score), -Infinity);
     const held = kept.filter(({ entry }) => entry.page === page).sort((a, b) => b.score - a.score);
-    const score = Math.max(named?.score ?? -Infinity, held[0]?.score ?? -Infinity);
+    const score = Math.max(named?.score ?? -Infinity, formerly, held[0]?.score ?? -Infinity);
 
     if (score === -Infinity) return [];
-    const group = { page, marks: named?.label, items: held.map(({ entry }) => entry) };
+    const marks = named?.label ?? (formerly === -Infinity ? undefined : []);
+    const group = { page, marks, items: held.map(({ entry }) => entry) };
 
     return [{ group, score }];
   });
