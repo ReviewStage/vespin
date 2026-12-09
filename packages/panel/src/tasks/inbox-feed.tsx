@@ -2854,14 +2854,12 @@ function OpenedFeed({
 
   const focusKey = focus === undefined ? undefined : entryHolding(ordered.entries, focus)?.key;
 
-  const [freshened, setFreshened] = useState(0);
-
   const laidOut = useMemo(
     () =>
       feedLay(ordered.entries, session.laid, focusKey, (entry) =>
         feedEntryHandled(entry, readerId, now),
       ),
-    [ordered, session, focusKey, readerId, now, freshened],
+    [ordered, session, focusKey, readerId, now],
   );
 
   useLayoutEffect(() => {
@@ -2897,25 +2895,6 @@ function OpenedFeed({
     ],
     [laidOut, sectionsOpen],
   );
-
-  const comeBack = () => {
-    const afresh = feedOrder(undefined, entries).entries;
-
-    const laidAfresh = feedLay(afresh, FEED_NOTHING_LAID, focusKey, (entry) =>
-      feedEntryHandled(entry, readerId, now),
-    );
-
-    if (feedLaidAlike(laidOut, laidAfresh)) {
-      session.laid = laidAfresh.laid;
-      session.seen.clear();
-      setFreshened((count) => count + 1);
-    } else {
-      const after = [...laidAfresh.needsYou, ...laidAfresh.fresh, ...laidAfresh.earlier];
-      onLayAfresh(FEED_NOTHING_LAID, placeAfresh(session.place, cards, after));
-    }
-  };
-
-  useWindowReturned(shown ? comeBack : undefined);
 
   const [paged, setPaged] = useState(FEED_PAGE);
   const focusAt = focusKey === undefined ? -1 : cards.findIndex((entry) => entry.key === focusKey);
@@ -2954,7 +2933,7 @@ function OpenedFeed({
     [ordered.entries],
   );
 
-  const [newLines] = useState(newLineHolds);
+  const [newLines, setNewLines] = useState(newLineHolds);
   const [shownReplies] = useState(shownHolds);
   const [earlierOpened] = useState(() => new Set<string>());
   const finding = useFindOpen();
@@ -3084,6 +3063,31 @@ function OpenedFeed({
       },
     },
   });
+
+  const comeBack = () => {
+    const afresh = feedOrder(undefined, entries).entries;
+
+    const laidAfresh = feedLay(afresh, FEED_NOTHING_LAID, focusKey, (entry) =>
+      feedEntryHandled(entry, readerId, now),
+    );
+
+    const still =
+      landed &&
+      newAbove.count === 0 &&
+      feedLaidAlike(
+        { entries: ordered.entries, out: laidOut },
+        { entries: afresh, out: laidAfresh },
+      );
+
+    if (still) {
+      setNewLines(newLineHolds);
+    } else {
+      const after = [...laidAfresh.needsYou, ...laidAfresh.fresh, ...laidAfresh.earlier];
+      onLayAfresh(FEED_NOTHING_LAID, placeAfresh(session.place, cards, after));
+    }
+  };
+
+  useWindowReturned(shown ? comeBack : undefined);
 
   const triage = useFeedTriage({
     readerId,

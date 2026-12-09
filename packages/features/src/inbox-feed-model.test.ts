@@ -16,6 +16,7 @@ import {
   feedFresh,
   feedLaidAlike,
   feedLay,
+  feedOrder,
   inboxFeedEntries,
   managerThreadReason,
 } from "./inbox-feed-model.js";
@@ -74,18 +75,33 @@ test("a thread read or answered since the Inbox was laid stays where it stood, k
   assert.deepEqual(keys(afresh.handled), ["ask"]);
 });
 
-test("a feed laid afresh lays alike only while no card would move, its new replies aside", () => {
+test("a feed laid afresh lays alike only while no card would move and none was active since it was laid", () => {
   const first = [card("ask", { need: ASKED, at: 3 }), card("reply", { unread: true, at: 2 })];
-  const { laid } = feedLay(first, FEED_NOTHING_LAID);
-  const replied = [card("ask", { need: ASKED, at: 5 }), card("reply", { unread: true, at: 2 })];
-  const read = [card("ask", { need: ASKED, at: 3 }), card("reply", { at: 2 })];
+  const laid = feedOrder(undefined, first);
+  const { laid: held } = feedLay(laid.entries, FEED_NOTHING_LAID);
 
-  const alike = (now: readonly Card[]) =>
-    feedLaidAlike(feedLay(now, laid), feedLay(now, FEED_NOTHING_LAID));
+  const alike = (now: readonly Card[]) => {
+    const standing = feedOrder(laid.order, now).entries;
+    const afresh = feedOrder(undefined, now).entries;
+
+    return feedLaidAlike(
+      { entries: standing, out: feedLay(standing, held) },
+      { entries: afresh, out: feedLay(afresh, FEED_NOTHING_LAID) },
+    );
+  };
+
+  const cameDue = [
+    card("ask", { need: ASKED, at: 3 }),
+    { ...card("reply", { unread: true, at: 2 }), due: true },
+  ];
 
   assert.equal(alike(first), true);
-  assert.equal(alike(replied), true);
-  assert.equal(alike(read), false);
+  assert.equal(
+    alike([card("ask", { need: ASKED, at: 5 }), card("reply", { unread: true, at: 2 })]),
+    false,
+  );
+  assert.equal(alike([card("ask", { need: ASKED, at: 3 }), card("reply", { at: 2 })]), false);
+  assert.equal(alike(cameDue), false);
 });
 
 test("a card laid in Earlier or Handled stays there through a visit, answered or replied to", () => {
