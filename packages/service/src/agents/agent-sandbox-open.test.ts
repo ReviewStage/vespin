@@ -477,7 +477,7 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
   );
 
   it.effect(
-    "whose snapshot expired fails the open as unavailable for good and forgets the snapshot",
+    "whose snapshot expired fails the open as a gone snapshot and forgets the snapshot",
     () =>
       Effect.gen(function* () {
         const { sessionId, name } = yield* openRecordedSandbox;
@@ -490,8 +490,7 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
 
         const failure = yield* Effect.flip(reopened(sandboxes, sessionId));
 
-        assert.equal(failure._tag, "SandboxUnavailable");
-        assert.equal("retryable" in failure && failure.retryable, false);
+        assert.equal(failure._tag, "SnapshotGone");
         assert.equal(sandboxes.state.sandboxes.has(name), false);
         assert.equal((yield* inProduction(recordedSandbox(sessionId)))?.savedAs, undefined);
       }),

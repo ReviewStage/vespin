@@ -89,9 +89,12 @@ export class SandboxGone extends Data.TaggedError("SandboxGone")<{
 
 export class SnapshotGone extends Data.TaggedError("SnapshotGone")<{
   readonly call?: SandboxCall;
+  readonly detail?: string;
 }> {
   override get message(): string {
-    return `${asked(this.call)} found the snapshot it opens from gone`;
+    const answer = `${asked(this.call)} found the snapshot it opens from gone`;
+
+    return this.detail === undefined ? answer : `${answer}: ${this.detail}`;
   }
 }
 
@@ -186,6 +189,19 @@ export function isRefusedForGood(
     failure instanceof SandboxPlanLimit ||
     failure instanceof SandboxCredentialRefused ||
     failure instanceof SandboxUnsupported
+  );
+}
+
+export type FinalRefusal =
+  | SandboxPlanLimit
+  | SandboxCredentialRefused
+  | SandboxUnsupported
+  | (SandboxUnavailable & { readonly retryable: false });
+
+export function isFinalRefusal(failure: unknown): failure is FinalRefusal {
+  return (
+    isRefusedForGood(failure) ||
+    (failure instanceof SandboxUnavailable && failure.retryable === false)
   );
 }
 

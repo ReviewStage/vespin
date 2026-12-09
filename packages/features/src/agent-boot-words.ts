@@ -14,6 +14,7 @@ export const BOOT_WORDS = {
 const FAILURE_WORDS = {
   [BOOT_FAILURE.MACHINE_UNAVAILABLE]: "the sandbox didn't open",
   [BOOT_FAILURE.CHECKOUT_FAILED]: "the repository couldn't be checked out",
+  [BOOT_FAILURE.SANDBOX_REFUSED]: "the sandbox provider refused it",
   [BOOT_FAILURE.CREDENTIAL_MISSING]: "the agent's credential couldn't be read",
   [BOOT_FAILURE.MAC_AWAY]: "your Mac didn't take the launch",
   [BOOT_FAILURE.MAC_UNSTARTED]: "your Mac couldn't start the agent",
