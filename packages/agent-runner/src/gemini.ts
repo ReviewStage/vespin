@@ -399,7 +399,7 @@ interface GeminiLaunch {
   readonly snapshot: (lineId: string) => Effect.Effect<CheckoutSnapshot | undefined>;
   opening: string | undefined;
   readonly filesSince: (from: string) => Effect.Effect<TurnFilesSummary | undefined>;
-  readonly readUsage: Effect.Effect<readonly GeminiQuotaWindow[]> | undefined;
+  readonly readUsage: Effect.Effect<readonly GeminiQuotaWindow[] | undefined> | undefined;
 }
 
 function modelIdOf(model: string, effort: GeminiEffort): string {
@@ -1028,7 +1028,7 @@ const sayQuota = Effect.fn("agent-runner/gemini/sayQuota")(function* (
   if (launch.readUsage === undefined) return;
   const windows = yield* launch.readUsage;
 
-  if (windows.length === 0) return;
+  if (windows === undefined) return;
   yield* launch.context.sink.emit({
     type: GEMINI_EVENT.QUOTA,
     windows,

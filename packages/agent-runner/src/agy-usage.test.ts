@@ -33,9 +33,14 @@ describe("readAgyUsage", () => {
       usage: `note\n{"quota":${PRINTED}}`,
       read: READ,
     },
-    { said: "a sign-in error", usage: "Error: Please sign in to view account usage.", read: [] },
-    { said: "JSON of another shape", usage: '{"buckets":[]}', read: [] },
-    { said: "a failed run", usage: undefined, read: [] },
+    { said: "no group as none", usage: '{"groups":[]}', read: [] },
+    {
+      said: "a sign-in error as unreadable",
+      usage: "Error: Please sign in to view account usage.",
+      read: undefined,
+    },
+    { said: "JSON of another shape as unreadable", usage: '{"buckets":[]}', read: undefined },
+    { said: "a failed run as unreadable", usage: undefined, read: undefined },
   ])("reads $said", ({ usage, read }) =>
     Effect.gen(function* () {
       assert.deepEqual(yield* readOn(usage), read);

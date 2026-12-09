@@ -183,7 +183,7 @@ export const readAgyUsage = Effect.fn("agent-runner/gemini/readAgyUsage")(functi
   if (output === undefined) {
     yield* Effect.logWarning(`agent-runner: agy ${AGY_PIN.VERSION} answered no usage`);
 
-    return [];
+    return undefined;
   }
 
   const windows = agyUsageWindows(output);
@@ -191,7 +191,7 @@ export const readAgyUsage = Effect.fn("agent-runner/gemini/readAgyUsage")(functi
   if (windows === undefined) {
     yield* Effect.logWarning(`agent-runner: agy ${AGY_PIN.VERSION}'s usage was unreadable`);
 
-    return [];
+    return undefined;
   }
 
   return windows;

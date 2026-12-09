@@ -15,7 +15,11 @@ import {
   recordAgentPayer,
   recordAgentRunnerToken,
 } from "@repo/database/models/agent-store";
-import { listProviderKeyRows, saveProviderKey } from "@repo/database/models/provider-key-store";
+import {
+  listProviderKeyRows,
+  saveProviderKey,
+  setPlanUsage,
+} from "@repo/database/models/provider-key-store";
 import { readTask, updateTask } from "@repo/database/models/task-store";
 import {
   type SettledTurnListener,
@@ -730,9 +734,40 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         );
       }),
   );
-  it.effect(
-    "a Gemini plan's limit waits for the reset agy's quota names for its Gemini windows, and the windows draw its bars",
-    () =>
+
+  const GEMINI_RESET = {
+    FIVE_HOUR: Date.UTC(2026, 11, 10, 2),
+    WEEK: Date.UTC(2026, 11, 14, 8),
+    OTHER: Date.UTC(2026, 11, 10, 1),
+    GUESSED: 10 * 60 * 1000,
+  } as const;
+
+  it.effect.each([
+    {
+      said: "the reset of its spent Gemini window",
+      windows: [
+        { usedPercent: 100, windowMins: 300, model: "Gemini", resetsAt: GEMINI_RESET.FIVE_HOUR },
+        { usedPercent: 40, windowMins: 10_080, model: "Gemini", resetsAt: GEMINI_RESET.WEEK },
+        { usedPercent: 100, windowMins: 300, model: "Claude/GPT", resetsAt: GEMINI_RESET.OTHER },
+      ],
+      resetsAt: GEMINI_RESET.FIVE_HOUR,
+    },
+    {
+      said: "its guess where only another group's window is spent",
+      windows: [
+        { usedPercent: 60, windowMins: 300, model: "Gemini", resetsAt: GEMINI_RESET.FIVE_HOUR },
+        { usedPercent: 100, windowMins: 300, model: "Claude/GPT", resetsAt: GEMINI_RESET.OTHER },
+      ],
+      resetsAt: GEMINI_RESET.GUESSED,
+    },
+    {
+      said: "its guess where the spent Gemini window's reset has passed",
+      windows: [{ usedPercent: 100, windowMins: 300, model: "Gemini", resetsAt: 0 }],
+      resetsAt: GEMINI_RESET.GUESSED,
+    },
+  ])(
+    "a Gemini plan's limit waits for $said, and agy's read replaces the plan's bars",
+    ({ windows, resetsAt }) =>
       Effect.gen(function* () {
         const post = yield* standing;
         const agent = yield* agentOn(HARNESS.GEMINI, ["Find the queue."]);
@@ -748,15 +783,16 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         );
 
         yield* recordAgentPayer(agent.userId, agent.agentId, AGENT_PAYER.GEMINI_SUBSCRIPTION, plan);
-        const geminiFiveHour = Date.UTC(2026, 11, 10, 2);
-        const geminiWeek = Date.UTC(2026, 11, 14, 8);
-        const otherFiveHour = Date.UTC(2026, 11, 10, 1);
 
-        const windows = [
-          { usedPercent: 100, windowMins: 300, model: "Gemini", resetsAt: geminiFiveHour },
-          { usedPercent: 40, windowMins: 10_080, model: "Gemini", resetsAt: geminiWeek },
-          { usedPercent: 100, windowMins: 300, model: "Claude/GPT", resetsAt: otherFiveHour },
-        ];
+        yield* setPlanUsage(
+          agent.userId,
+          PROVIDER_KEY_PROVIDER.GOOGLE,
+          PROVIDER_KEY_KIND.GEMINI_PLAN,
+          { usedPercent: 70, windowMins: 1440, model: "Gemini" },
+          new Date(-1),
+          new Date(0),
+          plan,
+        );
 
         yield* post(
           agent.bearer,
@@ -781,7 +817,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
 
         assert.deepEqual(
           rows.map((row) => [row.status, row.limitResetsAt?.getTime() ?? null, row.usageWindows]),
-          [[PROVIDER_KEY_STATUS.LIMIT_REACHED, geminiFiveHour, windows]],
+          [[PROVIDER_KEY_STATUS.LIMIT_REACHED, resetsAt, windows]],
         );
       }),
   );

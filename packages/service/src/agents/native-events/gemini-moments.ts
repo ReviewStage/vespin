@@ -71,8 +71,6 @@ const FULL_PERCENT = 100;
 
 const GEMINI_GROUP = /gemini/i;
 
-const QUOTA_SPENT = "The Antigravity plan's quota is used up.";
-
 type KeyRefusal = Omit<Extract<NativeMoment, { kind: typeof NATIVE_MOMENT.PLAN }>, "kind">;
 
 const KEY_REFUSALS: ReadonlyArray<{ readonly said: RegExp; readonly refusal: KeyRefusal }> = [
@@ -135,7 +133,7 @@ const readPromptEnded = Schema.decodeUnknownOption(
 
 const QuotaWindowSchema = Schema.Struct({
   usedPercent: Schema.Finite,
-  windowMins: Schema.Finite,
+  windowMins: Schema.Int,
   model: Schema.optionalKey(Schema.String),
   resetsAt: Schema.optionalKey(Schema.Finite),
 });
@@ -546,12 +544,15 @@ function promptEndedMoments(
   ];
 }
 
-function quotaResetOf(windows: readonly QuotaWindow[]): number | undefined {
-  const spent = windows.filter((window) => window.usedPercent >= FULL_PERCENT);
-  const own = spent.filter((window) => GEMINI_GROUP.test(window.model ?? ""));
+function isGeminiWindow(window: QuotaWindow): boolean {
+  return window.model === undefined || GEMINI_GROUP.test(window.model);
+}
 
-  const resets = (own.length > 0 ? own : spent).flatMap((window) =>
-    window.resetsAt === undefined ? [] : [window.resetsAt],
+function quotaResetOf(windows: readonly QuotaWindow[]): number | undefined {
+  const resets = windows.flatMap((window) =>
+    window.usedPercent >= FULL_PERCENT && isGeminiWindow(window) && window.resetsAt !== undefined
+      ? [window.resetsAt]
+      : [],
   );
 
   return resets.length === 0 ? undefined : Math.max(...resets);
@@ -559,14 +560,12 @@ function quotaResetOf(windows: readonly QuotaWindow[]): number | undefined {
 
 function quotaMoments(windows: readonly WireValue[], failed: boolean): readonly NativeMoment[] {
   const read = windows.flatMap((window) => Option.toArray(readQuotaWindow(window)));
-
-  const usage = read.map((window): NativeMoment => ({ kind: NATIVE_MOMENT.PLAN_USAGE, ...window }));
-
   const resetsAt = failed ? quotaResetOf(read) : undefined;
 
-  return resetsAt === undefined
-    ? usage
-    : [...usage, { kind: NATIVE_MOMENT.RATE_LIMIT, refused: true, detail: QUOTA_SPENT, resetsAt }];
+  return [
+    { kind: NATIVE_MOMENT.PLAN_USAGE_READ, windows: read },
+    ...(resetsAt === undefined ? [] : [{ kind: NATIVE_MOMENT.QUOTA_RESET, resetsAt } as const]),
+  ];
 }
 
 function keyRefusalOf(message: WireValue): KeyRefusal | undefined {
