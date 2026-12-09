@@ -30,7 +30,7 @@ import {
 } from "@repo/sandbox";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER } from "@repo/wire";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import {
   Clock,
   Duration,
@@ -624,24 +624,26 @@ it.layer(getTestDB())("a host sandbox", (it) => {
     }),
   );
 
-  it.effect("refuses for good, asking nothing, on an online Mac that says it cannot run VMs", () =>
-    Effect.gen(function* () {
-      const { api, ask, mac, deviceId } = yield* openHostAgent(true);
+  it.effect.each([
+    { why: "a reason it knows", stored: sql`${DEVICE_VMS_UNAVAILABLE.SMOLVM_FAILED}` },
+    { why: "a reason this build does not know", stored: sql`'no-nested-virtualization'` },
+  ])(
+    "refuses for good, asking nothing, on an online Mac that says it cannot run VMs for $why",
+    ({ stored }) =>
+      Effect.gen(function* () {
+        const { api, ask, mac, deviceId } = yield* openHostAgent(true);
 
-      yield* Database.use((db) =>
-        db
-          .update(device)
-          .set({ vmsUnavailable: DEVICE_VMS_UNAVAILABLE.SMOLVM_FAILED })
-          .where(eq(device.id, deviceId)),
-      );
+        yield* Database.use((db) =>
+          db.update(device).set({ vmsUnavailable: stored }).where(eq(device.id, deviceId)),
+        );
 
-      const refused = yield* Effect.flip(api.create(ask));
+        const refused = yield* Effect.flip(api.create(ask));
 
-      assert.ok(refused instanceof SandboxUnavailable);
-      assert.equal(refused.retryable, false);
-      assert.match(refused.detail ?? "", /^VMs unavailable on this Mac: /u);
-      assert.deepEqual(mac.seen, []);
-    }),
+        assert.ok(refused instanceof SandboxUnavailable);
+        assert.equal(refused.retryable, false);
+        assert.match(refused.detail ?? "", /^VMs unavailable on this Mac/u);
+        assert.deepEqual(mac.seen, []);
+      }),
   );
 
   it.effect("hands a VM's many files to its Mac in one write rather than one a file", () =>

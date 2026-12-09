@@ -388,11 +388,16 @@ function hostChannel({ context, keys }: HostSandboxNeeds) {
         return yield* Effect.fail(unavailable(call, SAID.OFFLINE, true));
       }
 
-      const { vmsUnavailable } = machine.value;
+      const { refusesVms, vmsUnavailable } = machine.value;
 
-      if (vmsUnavailable !== null) {
+      if (refusesVms) {
         return yield* Effect.fail(
-          unavailable(call, `${SAID.NO_VMS}: ${DEVICE_VMS_UNAVAILABLE_WHY[vmsUnavailable]}`),
+          unavailable(
+            call,
+            vmsUnavailable === null
+              ? SAID.NO_VMS
+              : `${SAID.NO_VMS}: ${DEVICE_VMS_UNAVAILABLE_WHY[vmsUnavailable]}`,
+          ),
         );
       }
 
