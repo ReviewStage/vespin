@@ -44,6 +44,7 @@ import {
 } from "../../http/http-effect.js";
 import { logStoreFailureAmong } from "../../http/store-failure.js";
 import { providerModelOf } from "../../providers/model-catalog.js";
+import { runsInSandbox } from "../machine/in-sandbox.js";
 import {
   AgentCredentialMissing,
   agentRuntimeChoice,
@@ -251,7 +252,7 @@ export const switchedAgent = /* @__PURE__ */ Effect.fn("web/switchedAgent")(func
     return yield* refused(SERVER_SWITCH_REFUSAL.MODE, HOSTED_REFUSAL.PERMISSION_MODE_REFUSED);
   }
 
-  if (agent.machine === AGENT_MACHINE.DEVICE) {
+  if (!runsInSandbox(agent)) {
     const lacks = yield* hostedStoreOrUnavailable(
       deviceHarnessRefusal(agent.userId, agent.deviceId ?? "", to),
     );
