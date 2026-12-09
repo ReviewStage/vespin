@@ -117,6 +117,7 @@ function sweepOptions(overrides: Partial<MaintenanceSweepOptions> = {}) {
 
         return 0;
       }),
+    stopIdleHostSandboxes: () => Effect.succeed(0),
     ...overrides,
   };
 
