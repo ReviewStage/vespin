@@ -162,6 +162,7 @@ import {
 import {
   forwardedImageRefusalWords,
   forwardedImages,
+  forwardedImagesInput,
   type ImageForwarder,
 } from "./coder-host/forwarded-images.js";
 import { causeOfCall } from "./coder-host/from-message.js";
@@ -646,10 +647,6 @@ const CODER_READ_AGENT_INPUT = Schema.Struct({
   ),
 });
 
-function megabytesOf(bytes: number): string {
-  return `${bytes / 1_000_000} MB`;
-}
-
 export const START_PROMPT = Schema.Trim.check(
   Schema.isNonEmpty(),
   Schema.isMaxLength(AGENT_BOUNDS.MAX_START_WORDS_CHARS),
@@ -813,15 +810,7 @@ const START_AGENT_INPUT = Schema.Struct({
   ),
   prompt: Schema.optionalKey(describeWire(START_PROMPT, START_WORDS.prompt)),
   note: Schema.optionalKey(describeWire(START_PROMPT, START_WORDS.note)),
-  images: Schema.optionalKey(
-    describeWire(
-      Schema.Array(wireUuidSchema).check(Schema.isMaxLength(AGENT_BOUNDS.MAX_ATTACHMENTS)),
-      "Pictures handed to the agent with its first message: at most " +
-        `${AGENT_BOUNDS.MAX_ATTACHMENTS} attachment ids of pictures in your own ` +
-        `conversation, such as one ${AGENT_TOOL.SHOW_MEDIA} kept, each at most ${megabytesOf(AGENT_BOUNDS.MAX_IMAGE_BYTES)} and all of them ` +
-        `${megabytesOf(AGENT_BOUNDS.MAX_ATTACHMENTS_BYTES)} together; a larger one is refused.`,
-    ),
-  ),
+  images: Schema.optionalKey(forwardedImagesInput("with its first message")),
   title: Schema.optionalKey(
     describeWire(
       START_TITLE,
