@@ -2,7 +2,11 @@ export { hostDeviceWhen, readHostDevice, writeHostDevice } from "../host-device-
 
 export { readSetupStatus, SETUP_STEP, type SetupStatus } from "../setup-status.js";
 
-export { APP_RUNS_HOST_WORDS, appRefusesCommand } from "./app-host-command.js";
+export {
+  APP_RUNS_HOST_WORDS,
+  appRefusesCommand,
+  HOST_VMS_COMMAND,
+} from "./app-host-command.js";
 
 export { cursorLogin } from "./cursor-login.js";
 
@@ -32,8 +36,14 @@ export { HOST_SERVICE, type HostService, hostServiceOf } from "./host-service.js
 
 export type { HostReleases } from "./host-update.js";
 
-export { hostVms } from "./host-vms.js";
+export { hostVms, hostVmsDeleted, hostVmsStopped } from "./host-vms.js";
 
 export { launchdJobOf } from "./launchd-job.js";
 
 export { machineUsageSampler } from "./machine-usage.js";
+
+export {
+  SMOLVM_SERVE_ROUTE,
+  SMOLVM_SERVE_VERSION,
+  type SmolvmServeRoute,
+} from "./smolvm-serve.js";
