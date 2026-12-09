@@ -5,6 +5,10 @@ import { Database } from "@repo/database/core/query";
 import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { readAgent, readAgentRouting } from "@repo/database/models/agent-store";
 import { registerDevice, saveCommandDeviceSettings } from "@repo/database/models/device-store";
+import {
+  claimRuntimeSession,
+  recordedRuntimeSession,
+} from "@repo/database/models/recorded-session";
 import { createTask } from "@repo/database/models/task-store";
 import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
 import { setWorkspaceAppRepositoryChecked } from "@repo/database/models/workspace-unchecked-app-repository-store";
@@ -24,6 +28,7 @@ import type { ManagerCreateRequest } from "@repo/features/manager-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { REPOSITORY_UNREACHED } from "@repo/features/repository-reach-wire";
+import { SANDBOX_STATUS } from "@repo/sandbox";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { EXPERIMENT } from "@repo/settings";
 import { SANDBOX_PROVIDER } from "@repo/wire";
@@ -43,6 +48,7 @@ import {
   type InstallationFixture,
   openGithubUser,
 } from "../../testing/github-app-fake.js";
+import { agentSandboxName } from "../agent-sandbox-open.js";
 import { startRefusalWords } from "../agent-tools.js";
 import {
   type AgentSessions,
@@ -56,7 +62,9 @@ import { MANAGER_MAKER } from "./manager-intro.js";
 import { startManager } from "./manager-start.js";
 import { acceptedAgentChoice, type StartAsk, startAgent } from "./start.js";
 
-const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
+const sandboxes = memorySandbox();
+
+const SUITE = Layer.merge(getTestDB(), sandboxes.layer);
 
 const RELAY = { owner: "Acme", name: "Relay" } as const;
 const RELAY_REPOSITORY = `${RELAY.owner}/${RELAY.name}`;
@@ -601,6 +609,67 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           'Not started: VMs unavailable on Studio: it has no hypervisor. Start it in the cloud with runsOn {"machine":"vercel"}, or on another machine.',
         );
         assert.equal(opened.length, 0);
+      }),
+  );
+
+  it.effect(
+    "a cloud agent whose stopped sandbox holds its work is refused a continue or fork into a VM on a Mac with the Mac's name, starting nothing, since the VM cannot open that sandbox",
+    () =>
+      Effect.gen(function* () {
+        const { owner, workspaceId } = yield* openConnectedWorkspace;
+        const { opened, agentSessions } = fakeAgentSessions();
+        const studio = randomUUID();
+        yield* registerDevice(owner, {
+          id: studio,
+          name: "Studio",
+          ...DEVICE_LAYOUT,
+          capabilities: [DEVICE_CAPABILITY.RUNS_VMS],
+        });
+        yield* setWorkspaceExperiment({
+          organizationId: workspaceId,
+          experiment: EXPERIMENT.HOST_VMS,
+          on: true,
+          by: owner,
+        });
+        const ask = yield* promptAsk(owner, workspaceId);
+        const started = yield* startAgent(agentSessions, owner, ask).pipe(Effect.provide(services));
+        const source = started.agent;
+        const target = { userId: owner, conversationId: source.conversationId };
+        const recorded = yield* recordedRuntimeSession(target);
+        const sessionId = recorded ?? `wrun_${randomUUID()}`;
+
+        assert.ok(yield* claimRuntimeSession(target, sessionId, new Date()));
+        const name = agentSandboxName(sessionId);
+        sandboxes.stand({ name, status: SANDBOX_STATUS.STOPPED });
+        sandboxes.state.drives.set(`${name}-drive`, {
+          name: `${name}-drive`,
+          forkedFrom: undefined,
+        });
+        const openedBefore = opened.length;
+
+        const intoVm = (from: { agentId: string }) =>
+          Effect.result(
+            startAgent(agentSessions, owner, {
+              ...ask,
+              prompt: undefined,
+              from,
+              idempotencyKey: randomUUID(),
+              runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId: studio },
+            }).pipe(Effect.provide(services)),
+          );
+
+        const continued = yield* intoVm({ agentId: source.id });
+
+        assert.ok(Result.isFailure(continued));
+        assert.deepEqual(
+          continued.failure,
+          localAgentRefused(LOCAL_AGENT_REFUSAL.TAKEOVER_INTO_VM, { name: "Studio" }),
+        );
+        assert.equal(
+          startRefusalWords(continued.failure),
+          `Not started: continuing or forking that agent into a VM on a Mac isn't available yet, since its work waits in its stopped cloud sandbox. Start it in the cloud with runsOn {"machine":"vercel"}.`,
+        );
+        assert.equal(opened.length, openedBefore, "the refused continue opens no session");
       }),
   );
 

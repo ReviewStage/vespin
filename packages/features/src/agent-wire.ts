@@ -205,6 +205,7 @@ export const LOCAL_AGENT_REFUSAL = {
   PAUSED: "paused",
   VMS_UNAVAILABLE: "vms-unavailable",
   VMS_UNREPORTED: "vms-unreported",
+  TAKEOVER_INTO_VM: "takeover-into-vm",
 } as const;
 
 export type LocalAgentRefusal = (typeof LOCAL_AGENT_REFUSAL)[keyof typeof LOCAL_AGENT_REFUSAL];
