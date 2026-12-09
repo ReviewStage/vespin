@@ -6,7 +6,9 @@ export const leftBehindAsCause = <A, R>(
 ): Effect.Effect<A, SandboxError, R> =>
   Effect.catchTag(created, "SandboxLeftBehind", (left) =>
     Effect.andThen(
-      Effect.logWarning(left.message).pipe(Effect.annotateLogs({ sandboxName: left.instanceId })),
+      Effect.logWarning(left.message).pipe(
+        Effect.annotateLogs({ sandboxName: left.instanceId, provider: left.provider }),
+      ),
       Effect.fail(left.cause),
     ),
   );
