@@ -629,42 +629,53 @@ it.layer(getTestDB())("a host sandbox", (it) => {
     }),
   );
 
-  it.effect("withdraws a sweep's stop its Mac has not claimed once the VM is woken", () =>
-    Effect.gen(function* () {
-      const { api, ask, mac, answering: answered, deviceId, userId } = yield* openHostAgent(true);
-      mac.knowsPause = false;
-      const answering = Effect.andThen(macSeenNow(deviceId), answered);
+  it.effect.each([
+    { kind: SANDBOX_REQUEST_KIND.PAUSE, knowsPause: true },
+    { kind: SANDBOX_REQUEST_KIND.STOP, knowsPause: false },
+  ])(
+    "withdraws a sweep's $kind its Mac has not claimed once the VM is woken",
+    ({ kind, knowsPause }) =>
+      Effect.gen(function* () {
+        const { api, ask, mac, answering: answered, deviceId, userId } = yield* openHostAgent(true);
+        mac.knowsPause = knowsPause;
+        const answering = Effect.andThen(macSeenNow(deviceId), answered);
 
-      yield* answeredUntilDone(api.getOrCreate(ask), answering);
-      yield* TestClock.adjust(Duration.times(HOST_SANDBOX_IDLE, 2));
-      yield* macSeenNow(deviceId);
-      mac.silentOn.add(SANDBOX_REQUEST_KIND.STOP);
-      const now = yield* Clock.currentTimeMillis;
+        yield* answeredUntilDone(api.getOrCreate(ask), answering);
+        yield* TestClock.adjust(Duration.times(HOST_SANDBOX_IDLE, 2));
+        yield* macSeenNow(deviceId);
+        mac.silentOn.add(kind);
+        const now = yield* Clock.currentTimeMillis;
 
-      const sweeping = yield* Effect.forkChild(
-        Effect.provideService(stopIdleHostSandboxes(now), Sandbox, api),
-      );
+        const sweeping = yield* Effect.forkChild(
+          Effect.provideService(stopIdleHostSandboxes(now), Sandbox, api),
+        );
 
-      const stopWaiting = Effect.map(sandboxRequestsWaiting(userId, deviceId), (waiting) =>
-        waiting.some((each) => each.kind === SANDBOX_REQUEST_KIND.STOP),
-      );
+        const putAwayWaiting = Effect.map(sandboxRequestsWaiting(userId, deviceId), (waiting) =>
+          waiting.some((each) => each.kind === kind),
+        );
 
-      while (!(yield* stopWaiting)) {
-        yield* answering;
-        yield* TestClock.adjust(DEVICE_POLL);
-      }
+        while (!(yield* putAwayWaiting)) {
+          yield* answering;
+          yield* TestClock.adjust(DEVICE_POLL);
+        }
 
-      yield* answeredUntilDone(api.getOrCreate(ask), answering);
-      mac.silentOn.delete(SANDBOX_REQUEST_KIND.STOP);
+        yield* answeredUntilDone(api.getOrCreate(ask), answering);
+        mac.silentOn.delete(kind);
 
-      while (sweeping.pollUnsafe() === undefined) {
-        yield* answering;
-        yield* TestClock.adjust(DEVICE_POLL);
-      }
+        while (sweeping.pollUnsafe() === undefined) {
+          yield* answering;
+          yield* TestClock.adjust(DEVICE_POLL);
+        }
 
-      assert.ok(mac.seen.every((each) => each.kind !== SANDBOX_REQUEST_KIND.STOP));
-      assert.equal(mac.vms.get(ask.name), SANDBOX_VM_STATE.RUNNING);
-    }),
+        const row = yield* hostSandboxNamed(ask.name);
+
+        assert.ok(mac.seen.every((each) => each.kind !== kind));
+        assert.equal(mac.vms.get(ask.name), SANDBOX_VM_STATE.RUNNING);
+        assert.equal(
+          Option.map(row, (each) => each.desiredState).pipe(Option.getOrUndefined),
+          HOST_SANDBOX_STATE.RUNNING,
+        );
+      }),
   );
 
   it.effect("hands an idle VM's claim back when the sweep is cut off waiting on its Mac", () =>

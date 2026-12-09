@@ -134,7 +134,10 @@ type StillWanted = Effect.Effect<boolean, StoreFailure, DatabaseServices>;
 
 const QUEUED = { WAITING: "waiting", OFFLINE: "offline", SUPERSEDED: "superseded" } as const;
 
-const SUPERSEDED_BY_WAKE: readonly SandboxRequestKind[] = [SANDBOX_REQUEST_KIND.STOP];
+const SUPERSEDED_BY_WAKE: readonly SandboxRequestKind[] = [
+  SANDBOX_REQUEST_KIND.PAUSE,
+  SANDBOX_REQUEST_KIND.STOP,
+];
 
 const IMAGE_DIGEST = /^sha256:[0-9a-f]{64}$/u;
 
