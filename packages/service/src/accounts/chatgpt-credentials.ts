@@ -105,35 +105,20 @@ const CodexRefreshAnswerSchema = Schema.Struct({
   expires_in: Schema.optionalKey(Schema.Number.check(Schema.isGreaterThan(0))),
 });
 
-const OAuthErrorCodeSchema = Schema.Union([
-  Schema.Struct({ error: Schema.String }).pipe(
-    Schema.decodeTo(
-      Schema.String,
-      SchemaTransformation.transform({
-        decode: (read) => read.error,
-        encode: (code) => ({ error: code }),
-      }),
-    ),
+const NestedOAuthErrorCodeSchema = Schema.Struct({ code: Schema.String }).pipe(
+  Schema.decodeTo(
+    Schema.String,
+    SchemaTransformation.transform({
+      decode: (read) => read.code,
+      encode: (code) => ({ code }),
+    }),
   ),
-  Schema.Struct({ error: Schema.Struct({ code: Schema.String }) }).pipe(
-    Schema.decodeTo(
-      Schema.String,
-      SchemaTransformation.transform({
-        decode: (read) => read.error.code,
-        encode: (code) => ({ error: { code } }),
-      }),
-    ),
-  ),
-  Schema.Struct({ code: Schema.String }).pipe(
-    Schema.decodeTo(
-      Schema.String,
-      SchemaTransformation.transform({
-        decode: (read) => read.code,
-        encode: (code) => ({ code }),
-      }),
-    ),
-  ),
-]);
+);
+
+const OAuthErrorCodesSchema = Schema.Struct({
+  error: Schema.optionalKey(Schema.Union([Schema.String, NestedOAuthErrorCodeSchema])),
+  code: Schema.optionalKey(Schema.String),
+});
 
 const DiscoverySchema = Schema.Struct({ revocation_endpoint: Schema.String });
 
@@ -518,12 +503,14 @@ export const postToOpenAi = /* @__PURE__ */ Effect.fnUntraced(function* (
   );
 });
 
-function refreshTokenIsDead(status: number, code: string | undefined): boolean {
+function refreshTokenIsDead(status: number, codes: ReadonlyArray<string | undefined>): boolean {
   if (status === HTTP_STATUS.UNAUTHORIZED) return true;
 
   if (status < HTTP_STATUS.BAD_REQUEST || status >= HTTP_STATUS.SERVER_ERROR) return false;
 
-  return code !== undefined && UNUSABLE_REFRESH_ERRORS.has(code.toLowerCase());
+  return codes.some(
+    (code) => code !== undefined && UNUSABLE_REFRESH_ERRORS.has(code.toLowerCase()),
+  );
 }
 
 function renewedFrom(
@@ -611,9 +598,9 @@ export const refreshChatGptAccess = /* @__PURE__ */ Effect.fnUntraced(function* 
       const { status, body } = answered.value;
 
       if (status !== HTTP_STATUS.OK) {
-        const code = Option.getOrUndefined(Schema.decodeUnknownOption(OAuthErrorCodeSchema)(body));
+        const read = Option.getOrUndefined(Schema.decodeUnknownOption(OAuthErrorCodesSchema)(body));
 
-        if (refreshTokenIsDead(status, code)) {
+        if (refreshTokenIsDead(status, [read?.error, read?.code])) {
           yield* setProviderKeyStatus(
             userId,
             OWNER_KIND.provider,
