@@ -92,7 +92,7 @@ export function postChatReplyToSlack(
         organizationId,
         channelId: posted.value.channel,
         ts: posted.value.ts,
-      });
+      }).pipe(Effect.tapError(logStoreFailure), Effect.ignore);
     }
 
     return Option.isSome(posted);
