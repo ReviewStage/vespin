@@ -1,11 +1,14 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { knownSandboxNames } from "@repo/database/models/agent-session-sandboxes";
 import { everyWorkspaceId } from "@repo/database/models/workspace-store";
-import { SandboxRegistry } from "@repo/sandbox";
+import { SandboxRegistry, type SandboxRegistryService } from "@repo/sandbox";
 import { SANDBOX_PROVIDER } from "@repo/wire";
-import { Effect, Layer } from "effect";
+import { Config, Effect, Layer, Option } from "effect";
 import { HttpRouter } from "effect/http";
+import { deploymentSandboxNamespaceKnown } from "../agents/deployment-sandboxes.js";
 import { drivesSorted } from "../agents/drive-era.js";
+import { AUTH_DEPLOYMENT_ENVIRONMENT } from "../auth/auth-deployment.js";
+import { DATABASE_ENVIRONMENT } from "../db/index.js";
 import { HostedEnvironment } from "../environment.js";
 import {
   bearerMatchesSecret,
@@ -27,8 +30,23 @@ export interface OrphanedDriveSweep {
   readonly deleted: number;
 }
 
-const orphanedDrivesSwept = Effect.fn("web/orphanedDrivesSwept")(function* (deleting: boolean) {
-  const registry = yield* SandboxRegistry;
+const DEPLOYMENT_KEYS = [
+  AUTH_DEPLOYMENT_ENVIRONMENT.ENVIRONMENT,
+  AUTH_DEPLOYMENT_ENVIRONMENT.DEPLOYMENT_HOST,
+  DATABASE_ENVIRONMENT.URL,
+] as const;
+
+const deploymentNamespaceRead = Effect.map(
+  Effect.forEach(DEPLOYMENT_KEYS, (key) =>
+    Effect.map(Config.option(Config.String(key)), (value) => [key, Option.getOrUndefined(value)]),
+  ),
+  (pairs) => deploymentSandboxNamespaceKnown(Object.fromEntries(pairs)),
+);
+
+const orphanedDrivesSwept = Effect.fn("web/orphanedDrivesSwept")(function* (
+  registry: SandboxRegistryService,
+  deleting: boolean,
+) {
   const api = yield* registry.cloud(SANDBOX_PROVIDER.VERCEL);
   const listed = api.capabilities.volumes ? yield* api.volumeNames : [];
 
@@ -89,11 +107,20 @@ const orphanedDriveSweepEffect = /* @__PURE__ */ Effect.fn("web/orphanedDriveSwe
       return errorResponse(HOSTED_HTTP_STATUS.UNAUTHORIZED, HOSTED_API_ERROR.INVALID_TOKEN);
     }
 
+    const registry = yield* SandboxRegistry;
+    const namespace = yield* deploymentNamespaceRead;
+
+    if (namespace === undefined || namespace !== registry.namespace) {
+      yield* Effect.logError("the orphaned-drive sweep cannot tell its own deployment's drives");
+
+      return errorResponse(HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE, HOSTED_API_ERROR.UNAVAILABLE);
+    }
+
     const deleting =
       new URL(request.url).searchParams.get(ORPHANED_DRIVE_SWEEP.DELETE_PARAMETER) ===
       ORPHANED_DRIVE_SWEEP.DELETE_VALUE;
 
-    return jsonResponse(HOSTED_HTTP_STATUS.OK, yield* orphanedDrivesSwept(deleting));
+    return jsonResponse(HOSTED_HTTP_STATUS.OK, yield* orphanedDrivesSwept(registry, deleting));
   },
 );
 

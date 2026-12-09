@@ -5,12 +5,13 @@ import { Database } from "@repo/database/core/query";
 import { recordAgentSandboxBooting } from "@repo/database/models/agent-sandboxes";
 import { agentSessionSandboxTable } from "@repo/database/schemas/agent-session-sandbox";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
-import { memorySandbox } from "@repo/sandbox/testing";
+import { type MemorySandbox, memorySandbox } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER } from "@repo/wire";
-import { Effect, Layer, Redacted, Schema } from "effect";
+import { ConfigProvider, Effect, Layer, Redacted, Schema } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { ownDriveOf, workspaceDrivesOf } from "../agents/drive-era.js";
+import { AUTH_DEPLOYMENT_ENVIRONMENT, DEPLOYMENT_ENVIRONMENT } from "../auth/auth-deployment.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { MAINTENANCE_ORPHANED_DRIVES_PATH } from "./maintenance-bounds.js";
 import { orphanedDriveSweepApp } from "./orphaned-drive-sweep-app.js";
@@ -39,6 +40,38 @@ const decodeSweep = Schema.decodeUnknownSync(
     deleted: Schema.Number,
   }),
 );
+
+const sweepOver = (sandboxes: MemorySandbox, deployment: Record<string, string>) =>
+  Effect.gen(function* () {
+    const services = Layer.mergeAll(
+      Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+      Layer.succeed(Database, yield* Database),
+      Layer.succeed(HostedEnvironment, ENVIRONMENT),
+      ConfigProvider.layer(ConfigProvider.fromUnknown(deployment)),
+      sandboxes.layer,
+    );
+
+    const { handler, dispose } = HttpRouter.toWebHandler(
+      orphanedDriveSweepApp().pipe(HttpRouter.provideRequest(services)),
+      { disableLogger: true },
+    );
+
+    yield* Effect.addFinalizer(() => Effect.promise(() => dispose()));
+
+    return (query: string) =>
+      Effect.promise(() =>
+        handler(
+          new Request(`https://app.test${MAINTENANCE_ORPHANED_DRIVES_PATH}${query}`, {
+            method: "POST",
+            headers: { authorization: `Bearer ${CRON_SECRET}` },
+          }),
+        ),
+      );
+  });
+
+const PRODUCTION = {
+  [AUTH_DEPLOYMENT_ENVIRONMENT.ENVIRONMENT]: DEPLOYMENT_ENVIRONMENT.PRODUCTION,
+};
 
 it.layer(getTestDB())("the one-off sweep of orphaned drives", (it) => {
   it.effect(
@@ -78,29 +111,12 @@ it.layer(getTestDB())("the one-off sweep of orphaned drives", (it) => {
 
         for (const drive of [...standing, ...orphaned, unknown]) sandboxes.state.volumes.add(drive);
 
-        const services = Layer.mergeAll(
-          Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
-          Layer.succeed(Database, yield* Database),
-          Layer.succeed(HostedEnvironment, ENVIRONMENT),
-          sandboxes.layer,
-        );
-
-        const { handler, dispose } = HttpRouter.toWebHandler(
-          orphanedDriveSweepApp().pipe(HttpRouter.provideRequest(services)),
-          { disableLogger: true },
-        );
+        const sweep = yield* sweepOver(sandboxes, PRODUCTION);
 
         const swept = (query: string) =>
-          Effect.promise(async () => {
-            const response = await handler(
-              new Request(`https://app.test${MAINTENANCE_ORPHANED_DRIVES_PATH}${query}`, {
-                method: "POST",
-                headers: { authorization: `Bearer ${CRON_SECRET}` },
-              }),
-            );
-
-            return decodeSweep(await response.json());
-          });
+          Effect.flatMap(sweep(query), (response) =>
+            Effect.promise(async () => decodeSweep(await response.json())),
+          );
 
         const dry = yield* swept("");
 
@@ -110,7 +126,6 @@ it.layer(getTestDB())("the one-off sweep of orphaned drives", (it) => {
         );
 
         const deleting = yield* swept("?delete=true");
-        yield* Effect.promise(() => dispose());
 
         assert.equal(deleting.deleted, orphaned.length);
         assert.deepEqual(sandboxes.state.deletedVolumes.toSorted(), orphaned.toSorted());
@@ -118,6 +133,30 @@ it.layer(getTestDB())("the one-off sweep of orphaned drives", (it) => {
           [...sandboxes.state.volumes].toSorted(),
           [...standing, unknown].toSorted(),
         );
-      }),
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect.each([
+    { name: "a deployment that names no environment", deployment: {} },
+    {
+      name: "a Preview whose sandboxes are not under its own namespace",
+      deployment: {
+        [AUTH_DEPLOYMENT_ENVIRONMENT.ENVIRONMENT]: DEPLOYMENT_ENVIRONMENT.PREVIEW,
+        [AUTH_DEPLOYMENT_ENVIRONMENT.DEPLOYMENT_HOST]: "vespin-preview.vercel.app",
+      },
+    },
+  ])("on $name refuses to sweep, and lists and deletes nothing", ({ deployment }) =>
+    Effect.gen(function* () {
+      const sandboxes = memorySandbox();
+      const drive = ownDriveOf("sandbox-forgotten");
+      sandboxes.state.volumes.add(drive);
+
+      const refused = yield* (yield* sweepOver(sandboxes, deployment))("?delete=true");
+
+      assert.deepEqual(
+        [refused.status, [...sandboxes.state.volumes], sandboxes.state.deletedVolumes],
+        [503, [drive], []],
+      );
+    }).pipe(Effect.scoped),
   );
 });

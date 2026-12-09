@@ -839,8 +839,9 @@ remain. Archiving an agent deletes neither: its sandbox and drive are deleted on
 they have gone seven days unused, as any agent's are. An agent's checkout
 still on a drive of its own is moved onto its sandbox's disk the next time the
 agent opens it or its turn ends, and that drive is deleted once the snapshot
-taken after the move is saved; where the move fails, the drive is kept and the
-move tried again. A sandbox keeps no snapshot; the snapshots of one made
+taken after the move is saved, or with the agent or its workspace; until then
+it is kept, even once its sandbox is deleted for going unused, and where the
+move fails, the drive is kept and the move tried again. A sandbox keeps no snapshot; the snapshots of one made
 before that changed otherwise expire and are removed seven days after they
 were last used. The workspace's drive of every
 repository it connects is kept for the workspace's agents until the workspace

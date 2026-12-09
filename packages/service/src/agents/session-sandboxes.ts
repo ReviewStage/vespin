@@ -308,7 +308,6 @@ const releasedHolding = (sandboxName: string) =>
     }
 
     yield* api.delete(sandboxName).pipe(Effect.timeout(SANDBOX_RELEASE.DELETE_TIMEOUT));
-    yield* ownDriveReleased(api, sandboxName);
     const saved = yield* instanceSnapshotOf(homeOf(api), row.value.agentId, sandboxName);
 
     if (Option.isSome(saved)) {
