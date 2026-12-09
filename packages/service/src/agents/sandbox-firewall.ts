@@ -20,11 +20,15 @@ import {
   type NetworkPolicy,
   OPEN_INTERNET,
   SANDBOX_CALL,
+  SANDBOX_CAPABILITY,
   type SandboxError,
   type SandboxService,
+  type SandboxTarget,
   SandboxUnavailable,
+  sandboxProviderCan,
 } from "@repo/sandbox";
-import { DateTime, Effect, Option, Redacted, Result, Schema } from "effect";
+import type { SandboxProviderKey } from "@repo/wire";
+import { Context, DateTime, Effect, Option, Redacted, Result, Schema } from "effect";
 import { HostedEnvironment } from "../environment.js";
 import type { GitHubTokenAccess } from "../github/github-app.js";
 
@@ -88,6 +92,28 @@ export interface PlaceholderSwap {
   readonly placeholder: Redacted.Redacted;
   readonly value: Redacted.Redacted;
 }
+
+export interface GithubInBox {
+  readonly workspace: RepositoryCredential | undefined;
+  readonly repositories: readonly RepositoryCredential[];
+}
+
+export interface CredentialsInBox {
+  readonly providerOf: (name: string) => Effect.Effect<SandboxProviderKey, SandboxError>;
+  readonly github: (
+    target: SandboxTarget,
+    github: GithubInBox,
+  ) => Effect.Effect<void, SandboxError>;
+  readonly clones: (
+    target: SandboxTarget,
+    clones: readonly RepositoryCredential[],
+  ) => Effect.Effect<void, SandboxError>;
+}
+
+export class SandboxCredentialsInBox extends Context.Service<
+  SandboxCredentialsInBox,
+  CredentialsInBox
+>()("@repo/service/SandboxCredentialsInBox") {}
 
 export interface SandboxFirewall {
   readonly write: (
@@ -193,11 +219,11 @@ function authorizing(
   return path === undefined ? { set } : { path, set };
 }
 
-function gitUsername(access: GitHubTokenAccess): string {
+export function gitUsername(access: GitHubTokenAccess): string {
   return access.kind === GITHUB_ACCESS.TOKEN ? access.githubLogin : "x-access-token";
 }
 
-function gitBasic(token: Redacted.Redacted, access: GitHubTokenAccess): string {
+export function gitBasic(token: Redacted.Redacted, access: GitHubTokenAccess): string {
   return `Basic ${Buffer.from(`${gitUsername(access)}:${Redacted.value(token)}`).toString("base64")}`;
 }
 
@@ -377,21 +403,43 @@ const storeUnavailable = (detail: string) =>
     isSandboxError(failure) ? failure : unkept(detail),
   );
 
+const inBoxOf = (session: FirewallSession) =>
+  Effect.gen(function* () {
+    const service = yield* Effect.serviceOption(SandboxCredentialsInBox);
+
+    if (Option.isNone(service)) return undefined;
+    const provider = yield* service.value.providerOf(session.name);
+
+    return sandboxProviderCan(provider, SANDBOX_CAPABILITY.EGRESS_SWAP) ? undefined : service.value;
+  });
+
+function targetOf(session: FirewallSession): SandboxTarget {
+  return { name: session.name, running: session.sandboxSessionId };
+}
+
 export function sandboxFirewall(sandbox: SandboxService): SandboxFirewall {
   const sent = (
     session: FirewallSession,
     sources: FirewallSources,
     swaps: LaunchSwaps,
     kept: readonly FirewallEntry[],
-  ) =>
-    sandbox.updateNetworkPolicy(
-      { name: session.name, running: session.sandboxSessionId },
-      composePolicy(sources, swaps, kept),
-    );
+  ) => sandbox.updateNetworkPolicy(targetOf(session), composePolicy(sources, swaps, kept));
 
   return {
     write: (session, sources) =>
       Effect.gen(function* () {
+        const inBox = yield* inBoxOf(session);
+
+        if (inBox !== undefined) {
+          return yield* inBox.github(targetOf(session), {
+            workspace: sources.github,
+            repositories: [
+              ...(sources.clone === undefined ? [] : [sources.clone]),
+              ...(sources.clones ?? []),
+            ],
+          });
+        }
+
         const [launch, kept] = yield* Effect.all([launchKept(session), clonesKept(session)], {
           concurrency: "unbounded",
         }).pipe(storeUnavailable("the firewall's launch could not be read"));
@@ -416,6 +464,9 @@ export function sandboxFirewall(sandbox: SandboxService): SandboxFirewall {
       ),
     keepClones: (session, agentId, clones) =>
       Effect.gen(function* () {
+        const inBox = yield* inBoxOf(session);
+
+        if (inBox !== undefined) return yield* inBox.clones(targetOf(session), clones);
         const at = yield* DateTime.nowAsDate;
 
         if (clones.length === 0) return yield* keepFirewallClones(session, undefined, at);
