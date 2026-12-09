@@ -1,7 +1,6 @@
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
-  SIDE_RAIL: ${SIDE_RAIL || 'false'}
 ---
 - launchApp:
     clearState: true
@@ -105,27 +104,11 @@ env:
     file: subflows/scroll-to.yaml
     env:
       ELEMENT: "Cut the release\\?"
-- runFlow:
-    when:
-      true: ${SIDE_RAIL != 'true'}
-    commands:
-      - assertVisible: "Cut it now"
-      - assertVisible: "Wait for rounding"
-      - takeScreenshot: inbox-feed-chips
-      - tapOn: "Cut it now"
-      - assertVisible: "Send"
-      - waitForAnimationToEnd:
-          timeout: 5000
-      - takeScreenshot: inbox-feed-chip-picked
-      - tapOn: "Cut it now"
-      - assertNotVisible: "Send"
-- runFlow:
-    when:
-      true: ${SIDE_RAIL == 'true'}
-    commands:
-      - assertVisible: "Cut it now"
-      - assertVisible: "Answer…"
-      - takeScreenshot: inbox-feed-chips-rail
+- assertVisible: "Cut it now"
+- assertVisible: "Wait for rounding"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: inbox-feed-ask-in-card
 - scrollUntilVisible:
     element: "Merge #128 now\\?"
     direction: DOWN
@@ -137,6 +120,26 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: inbox-feed-manager-thread
+- tapOn:
+    id: "feed-card-composer-field"
+    below: "Merge #128 now\\?"
+    index: 0
+- inputText: "@gra"
+- extendedWaitUntil:
+    visible: "Grace Hopper"
+    timeout: 10000
+- assertVisible: "People"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: inbox-feed-mention-offered
+- tapOn:
+    text: "Grace Hopper"
+    below: "People"
+    index: 0
+- assertNotVisible: "People"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: inbox-feed-mention-picked
 - extendedWaitUntil:
     visible: "Never on screen"
     timeout: 3000

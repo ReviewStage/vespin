@@ -787,10 +787,14 @@ function CardFoot({ foot }: { readonly foot: (onScreen: boolean) => ReactNode })
     [],
   );
 
-  return <HStack modifiers={modifiers}>{foot(onScreen)}</HStack>;
+  return (
+    <VStack alignment="leading" spacing={SPACE.S2} modifiers={modifiers}>
+      {foot(onScreen)}
+    </VStack>
+  );
 }
 
-function FeedReplyPress({
+export function FeedReplyPress({
   words,
   glyph = GLYPH.REPLY,
   asks = false,

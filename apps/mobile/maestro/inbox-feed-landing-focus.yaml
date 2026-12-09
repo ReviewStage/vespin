@@ -1,0 +1,73 @@
+appId: dev.vespin.ios
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      landThreads: "true"
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
+- extendedWaitUntil:
+    visible: "Needs you.*[1-9][0-9]*"
+    timeout: 30000
+- scrollUntilVisible:
+    element: "Merge #128 now\\?"
+    direction: DOWN
+    timeout: 120000
+    centerElement: true
+- repeat:
+    while:
+      notVisible: "space|[Dd]elete"
+    times: 5
+    commands:
+      - runFlow:
+          when:
+            notVisible: "Merge #128 now\\?"
+          commands:
+            - scrollUntilVisible:
+                element: "Merge #128 now\\?"
+                direction: DOWN
+                timeout: 30000
+                centerElement: true
+                optional: true
+      - runFlow:
+          when:
+            notVisible: "Merge #128 now\\?"
+          commands:
+            - scrollUntilVisible:
+                element: "Merge #128 now\\?"
+                direction: UP
+                timeout: 30000
+                centerElement: true
+                optional: true
+      - scrollUntilVisible:
+          element:
+            id: "feed-card-composer-field"
+            below: "Merge #128 now\\?"
+          direction: DOWN
+          timeout: 30000
+          centerElement: true
+          optional: true
+      - tapOn:
+          id: "feed-card-composer-field"
+          below: "Merge #128 now\\?"
+          index: 0
+          optional: true
+      - extendedWaitUntil:
+          visible: "space|[Dd]elete"
+          timeout: 5000
+          optional: true
+- assertVisible: "space|[Dd]elete"
+- inputText: "Holding my place"
+- extendedWaitUntil:
+    visible: "Never on screen"
+    timeout: 9000
+    optional: true
+- inputText: " still"
+- assertVisible: "Holding my place still"
+- assertVisible: "space|[Dd]elete"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: inbox-feed-landing-focus

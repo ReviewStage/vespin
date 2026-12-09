@@ -1,0 +1,64 @@
+appId: dev.vespin.ios
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
+- extendedWaitUntil:
+    visible: "Needs you.*[1-9][0-9]*"
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: inbox-feed-inline-top
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "Verify the digest's sender domain"
+- assertVisible: "Add the three DNS records.*"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: inbox-feed-inline-todo
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "Cut the release\\?"
+- assertVisible: "Cut it now"
+- assertVisible: "Wait for rounding"
+- assertVisible:
+    id: "feed-card-composer-field"
+    below: "Cut the release\\?"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: inbox-feed-inline-decide
+- tapOn: "Cut it now"
+- extendedWaitUntil:
+    notVisible: "Wait for rounding"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: inbox-feed-inline-answered
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "Invite limits"
+- scrollUntilVisible:
+    element: "Reply-to address.*"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: "Invites a member may send a day.*"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: inbox-feed-inline-form
+- tapOn:
+    id: "feed-card-composer-field"
+    below: "Reply-to address.*"
+    index: 0
+- inputText: "Ten a day is plenty"
+- assertVisible: "Ten a day is plenty"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: inbox-feed-inline-note

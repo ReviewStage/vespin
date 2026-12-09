@@ -1146,15 +1146,21 @@ export function Composer(props: ComposerProps) {
 export function ComposerFoot(props: ComposerProps) {
   const above = useDockAbove(props.above);
 
-  return <GlassComposer props={props} above={above} />;
+  return <GlassComposer props={props} above={above} margin />;
+}
+
+export function ComposerInCard(props: ComposerProps) {
+  return <GlassComposer props={props} above={props.above} margin={false} />;
 }
 
 function GlassComposer({
   props,
   above,
+  margin,
 }: {
   readonly props: ComposerProps;
   readonly above: ReactNode | undefined;
+  readonly margin: boolean;
 }) {
   const { onDropPictures } = props;
   const parts = useComposerParts(props);
@@ -1163,7 +1169,7 @@ function GlassComposer({
   const glass = [
     padding({ all: BAR_EDGE }),
     ...BAR_GLASS,
-    padding({ horizontal: BAR_MARGIN, bottom: SPACE.S2 }),
+    ...(margin ? [padding({ horizontal: BAR_MARGIN, bottom: SPACE.S2 })] : []),
     ...(onDropPictures === undefined ? [] : [dropPictures(onDropPictures)]),
   ];
 
@@ -1171,7 +1177,7 @@ function GlassComposer({
     <VStack spacing={SPACE.S2}>
       {above ?? null}
       <VStack alignment="leading" spacing={SPACE.S2} modifiers={glass}>
-        {props.head === undefined ? null : <BarHead inPlace>{props.head}</BarHead>}
+        {props.head === undefined ? null : <BarHead inPlace={margin}>{props.head}</BarHead>}
         <VStack alignment="leading" spacing={FIELD_ROW_GAP}>
           <FieldLine props={props} parts={parts} />
           {box ? <ComposerRow props={props} parts={parts} /> : null}
