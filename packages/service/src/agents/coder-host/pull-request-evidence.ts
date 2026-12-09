@@ -40,6 +40,7 @@ import { attachmentBytes } from "../../storage/attachment-bytes.js";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
 import { agentRepositoryToken, type CheckoutServices } from "./checkout.js";
 import { chosenExtra, listedRepositories } from "./pull-request.js";
+import { beforeFooter } from "./pull-request-footer.js";
 
 const EVIDENCE_BOUNDS = {
   MAX_LINES: 6,
@@ -247,6 +248,9 @@ const STANDING_SECTION = new RegExp(
 
 function withEvidence(body: string, section: string): string {
   if (STANDING_SECTION.test(body)) return body.replace(STANDING_SECTION, () => section);
+  const footed = beforeFooter(body, section);
+
+  if (footed !== undefined) return footed;
   const kept = body.trimEnd();
 
   return kept === "" ? section : `${kept}\n\n${section}`;
