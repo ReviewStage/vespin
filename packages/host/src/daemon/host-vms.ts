@@ -89,6 +89,11 @@ const decodeBootProven = Schema.decodeUnknownOption(Schema.fromJsonString(BootPr
 
 class VmBootFailed extends Data.TaggedError("VmBootFailed")<{ readonly reason: string }> {}
 
+const TIME_MACHINE_EXCLUSION = {
+  COMMAND: "tmutil",
+  ADD: "addexclusion",
+} as const;
+
 const HOST_VM_DENIED_RANGES = [
   "127.0.0.0/8",
   "::1/128",
@@ -249,6 +254,22 @@ const rootfsReady = Effect.fnUntraced(function* (smolvm: string, state: string) 
   return rootfs;
 });
 
+const backupExcluded = Effect.fnUntraced(function* (options: HostVmsOptions, state: string) {
+  if (options.platform !== DEVICE_PLATFORM.DARWIN) return;
+  const { report } = yield* Reporter;
+
+  yield* ran(TIME_MACHINE_EXCLUSION.COMMAND, [TIME_MACHINE_EXCLUSION.ADD, state]).pipe(
+    Effect.catch((failure) =>
+      Effect.sync(() =>
+        report(
+          `${PRODUCT_NAME} host: Time Machine may back up this Mac's VM disks, since tmutil could not exclude them.`,
+          { reason: String(failure) },
+        ),
+      ),
+    ),
+  );
+});
+
 const serveSpawned = Effect.fnUntraced(function* (options: HostVmsOptions, places: SmolvmPlaces) {
   const server = yield* ChildProcess.make(
     path.join(options.smolvm, HOST_SMOLVM.BINARY),
@@ -312,6 +333,7 @@ const connected = Effect.fnUntraced(function* (options: HostVmsOptions, places: 
 const served = Effect.fnUntraced(function* (options: HostVmsOptions) {
   const places = smolvmPlaces(options.stateRoot);
   yield* smolvmServeFolders(places);
+  yield* backupExcluded(options, places.state);
   yield* rootfsReady(options.smolvm, places.state);
   const first = yield* connected(options, places);
 

@@ -13,7 +13,7 @@ import * as FileSystem from "effect/FileSystem";
 import { TestClock } from "effect/testing";
 import { reporterLayer } from "../effect/seams.js";
 import { smolvmHealth, smolvmMachineNames } from "../node/smolvm-client.js";
-import { scriptedSpawner } from "../testing/scripted-spawner.js";
+import { type ScriptedSpawner, scriptedSpawner } from "../testing/scripted-spawner.js";
 import {
   isSmolvmCreate,
   SMOLVM_BOOT_REFUSED,
@@ -38,6 +38,16 @@ import {
 } from "./smolvm-serve.js";
 
 const UID = 501;
+
+const TMUTIL = "tmutil";
+
+const macSpawner = (scriptFor: Parameters<typeof scriptedSpawner>[0]) =>
+  scriptedSpawner((program, args) =>
+    program === TMUTIL ? { exitCode: 0 } : scriptFor(program, args),
+  );
+
+const serveSpawns = (spawner: ScriptedSpawner) =>
+  spawner.spawned.filter((child) => child.program !== TMUTIL);
 
 const healthAnswered = (socket: string) => smolvmAnswering(socket);
 
@@ -64,7 +74,7 @@ const readyState = Effect.fnUntraced(function* (stateRoot: string) {
 
 describe("hostVms", () => {
   it.effect("stops a smolvm serve that never answers once it gives up on it", () => {
-    const spawner = scriptedSpawner(() => ({}));
+    const spawner = macSpawner(() => ({}));
 
     return Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -75,14 +85,14 @@ describe("hostVms", () => {
 
       const probe = yield* Effect.forkChild(hostVms(optionsOf(stateRoot)));
 
-      while (spawner.spawned.length === 0) yield* Effect.yieldNow;
+      while (serveSpawns(spawner).length === 0) yield* Effect.yieldNow;
       yield* TestClock.adjust(Duration.minutes(2));
 
       expect(yield* Fiber.join(probe)).toMatchObject({
         unavailable: DEVICE_VMS_UNAVAILABLE.SMOLVM_FAILED,
       });
-      expect(spawner.spawned.map((child) => child.ended === "running")).toEqual([false]);
-      expect(spawner.spawned[0]?.env).toMatchObject({ SMOLVM_ALLOW_HOST_LOOPBACK: "0" });
+      expect(serveSpawns(spawner).map((child) => child.ended === "running")).toEqual([false]);
+      expect(serveSpawns(spawner)[0]?.env).toMatchObject({ SMOLVM_ALLOW_HOST_LOOPBACK: "0" });
     }).pipe(
       Effect.scoped,
       Effect.provide(
@@ -155,7 +165,7 @@ describe("hostVms", () => {
   it.effect("reports why the agent rootfs did not unpack", () => {
     const reasons: string[] = [];
 
-    const spawner = scriptedSpawner((program) =>
+    const spawner = macSpawner((program) =>
       program === "tar" ? { exitCode: 2, stderr: "tar: agent-rootfs.tar: Cannot open\n" } : {},
     );
 
@@ -182,7 +192,7 @@ describe("hostVms", () => {
     "runs no VMs on a host whose serve answers but whose test VM does not boot, leaving no test VM",
     () => {
       const reasons: string[] = [];
-      const spawner = scriptedSpawner(() => ({}));
+      const spawner = macSpawner(() => ({}));
 
       return Effect.gen(function* () {
         const stateRoot = yield* temporaryDirectoryScoped();
@@ -192,7 +202,7 @@ describe("hostVms", () => {
 
         const probe = yield* Effect.forkChild(hostVms(optionsOf(stateRoot)));
 
-        while (spawner.spawned.length === 0) yield* Effect.yieldNow;
+        while (serveSpawns(spawner).length === 0) yield* Effect.yieldNow;
         yield* smolvmAnswering(socket, asked, "boot-1", SMOLVM_REFUSES.START);
 
         while (probe.pollUnsafe() === undefined) {
@@ -224,7 +234,7 @@ describe("hostVms", () => {
     "runs no VMs on a host whose smolvm does not keep the test VM's egress rules, even with a boot proven before the rules were checked",
     () => {
       const reasons: string[] = [];
-      const spawner = scriptedSpawner(() => ({}));
+      const spawner = macSpawner(() => ({}));
 
       return Effect.gen(function* () {
         const stateRoot = yield* temporaryDirectoryScoped();
@@ -239,7 +249,7 @@ describe("hostVms", () => {
 
         const probe = yield* Effect.forkChild(hostVms(optionsOf(stateRoot)));
 
-        while (spawner.spawned.length === 0) yield* Effect.yieldNow;
+        while (serveSpawns(spawner).length === 0) yield* Effect.yieldNow;
         yield* smolvmAnswering(socket, asked, "boot-1", SMOLVM_REFUSES.EGRESS_RULES);
 
         while (probe.pollUnsafe() === undefined) {
@@ -270,7 +280,7 @@ describe("hostVms", () => {
   it.effect(
     "reports smolvm failing, not the boot, when it refuses to delete a leftover test VM",
     () => {
-      const spawner = scriptedSpawner(() => ({}));
+      const spawner = macSpawner(() => ({}));
 
       return Effect.gen(function* () {
         const stateRoot = yield* temporaryDirectoryScoped();
@@ -280,7 +290,7 @@ describe("hostVms", () => {
 
         const probe = yield* Effect.forkChild(hostVms(optionsOf(stateRoot)));
 
-        while (spawner.spawned.length === 0) yield* Effect.yieldNow;
+        while (serveSpawns(spawner).length === 0) yield* Effect.yieldNow;
         yield* smolvmAnswering(socket, asked, "boot-1", SMOLVM_REFUSES.LEFTOVER_DELETE);
 
         while (probe.pollUnsafe() === undefined) {
@@ -306,7 +316,7 @@ describe("hostVms", () => {
   );
 
   it.effect("proves the boot again on the next start when its test VM was not deleted", () => {
-    const spawner = scriptedSpawner(() => ({}));
+    const spawner = macSpawner(() => ({}));
 
     return Effect.gen(function* () {
       const stateRoot = yield* temporaryDirectoryScoped();
@@ -327,7 +337,7 @@ describe("hostVms", () => {
 
       const first = yield* Effect.forkChild(started());
 
-      while (spawner.spawned.length === 0) yield* Effect.yieldNow;
+      while (serveSpawns(spawner).length === 0) yield* Effect.yieldNow;
       yield* smolvmAnswering(socket, asked, "boot-1", SMOLVM_REFUSES.FIRST_CLEANUP_DELETE);
 
       expect(yield* Fiber.join(first)).toMatchObject({ socket });
@@ -350,7 +360,7 @@ describe("hostVms", () => {
     const dies = Deferred.makeUnsafe<void>();
     let started = 0;
 
-    const spawner = scriptedSpawner(() => {
+    const spawner = macSpawner(() => {
       started += 1;
 
       return started === 1 ? { exitCode: 1, until: Deferred.await(dies) } : {};
@@ -363,7 +373,7 @@ describe("hostVms", () => {
 
       const probe = yield* Effect.forkChild(hostVms(optionsOf(stateRoot)));
 
-      while (spawner.spawned.length === 0) yield* Effect.yieldNow;
+      while (serveSpawns(spawner).length === 0) yield* Effect.yieldNow;
       yield* healthAnswered(socket);
 
       while (probe.pollUnsafe() === undefined) {
@@ -392,7 +402,7 @@ describe("hostVms", () => {
         SMOLVM_SERVE_STATE.UNANSWERED,
         SMOLVM_SERVE_STATE.ANSWERING,
       ]);
-      expect(spawner.spawned.map((child) => child.ended === "running")).toEqual([false, true]);
+      expect(serveSpawns(spawner).map((child) => child.ended === "running")).toEqual([false, true]);
       expect(reasons).toEqual(["smolvm serve exited 1"]);
     }).pipe(
       Effect.scoped,
@@ -407,7 +417,7 @@ describe("hostVms", () => {
   });
 
   it.effect("connects to the serve launchd brings back, starting none of its own", () => {
-    const spawner = scriptedSpawner((program) => (program === "launchctl" ? { exitCode: 0 } : {}));
+    const spawner = macSpawner((program) => (program === "launchctl" ? { exitCode: 0 } : {}));
 
     return Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -430,7 +440,7 @@ describe("hostVms", () => {
       yield* fileSystem.writeFileString(unit.path, unit.contents);
       const probe = yield* Effect.forkChild(hostVms(options));
 
-      while (spawner.spawned.length === 0) yield* Effect.yieldNow;
+      while (serveSpawns(spawner).length === 0) yield* Effect.yieldNow;
       yield* TestClock.adjust(Duration.seconds(5));
       yield* healthAnswered(places.socket);
 
@@ -441,6 +451,7 @@ describe("hostVms", () => {
 
       expect(yield* Fiber.join(probe)).toMatchObject({ socket: places.socket });
       expect(spawner.spawned.map((child) => [child.program, ...child.args])).toEqual([
+        [TMUTIL, "addexclusion", places.state],
         ["launchctl", "print", `gui/${UID}/${SMOLVM_SERVE_SERVICE.LAUNCH_AGENT}`],
       ]);
     }).pipe(
@@ -460,9 +471,7 @@ describe("hostVms", () => {
     () => {
       const reasons: string[] = [];
 
-      const spawner = scriptedSpawner((program) =>
-        program === "launchctl" ? { exitCode: 0 } : {},
-      );
+      const spawner = macSpawner((program) => (program === "launchctl" ? { exitCode: 0 } : {}));
 
       return Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
@@ -487,7 +496,7 @@ describe("hostVms", () => {
         const first = yield* Scope.make();
         const probe = yield* Effect.forkChild(hostVms(options));
 
-        while (spawner.spawned.length === 0) yield* Effect.yieldNow;
+        while (serveSpawns(spawner).length === 0) yield* Effect.yieldNow;
 
         yield* smolvmAnswering(places.socket, [], "boot-1").pipe(Scope.provide(first));
 
@@ -539,7 +548,7 @@ describe("hostVms", () => {
   );
 
   it.effect("holds serve as the same one across a sleep its uptime does not count", () => {
-    const spawner = scriptedSpawner((program) => (program === "launchctl" ? { exitCode: 0 } : {}));
+    const spawner = macSpawner((program) => (program === "launchctl" ? { exitCode: 0 } : {}));
 
     return Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -563,7 +572,7 @@ describe("hostVms", () => {
       const asked: SmolvmAsked[] = [];
       const probe = yield* Effect.forkChild(hostVms(options));
 
-      while (spawner.spawned.length === 0) yield* Effect.yieldNow;
+      while (serveSpawns(spawner).length === 0) yield* Effect.yieldNow;
       yield* smolvmAnswering(places.socket, asked, "boot-1");
 
       while (probe.pollUnsafe() === undefined) {

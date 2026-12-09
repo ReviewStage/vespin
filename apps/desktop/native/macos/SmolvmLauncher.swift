@@ -30,6 +30,18 @@ private func ownerOnly(_ folder: String) {
     if chmod(folder, OWNER_ONLY) != 0 { failed("could not restrict \(folder)") }
 }
 
+private func excludedFromBackup(_ folder: String) {
+    var url = URL(fileURLWithPath: folder, isDirectory: true)
+    var values = URLResourceValues()
+    values.isExcludedFromBackup = true
+    do {
+        try url.setResourceValues(values)
+    } catch {
+        FileHandle.standardError.write(
+            Data("vespin-host-smolvm: Time Machine may back up \(folder): \(error.localizedDescription)\n".utf8))
+    }
+}
+
 private func loggedTo(_ folder: String) {
     do {
         try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
@@ -58,6 +70,7 @@ private struct SmolvmLauncher {
         ownerOnly((socket as NSString).deletingLastPathComponent)
         ownerOnly(docker)
         loggedTo((home as NSString).appendingPathComponent(LOG_FOLDER))
+        excludedFromBackup(state)
         let arguments = [
             binary, "serve", "start", "--listen", "unix://\(socket)",
             "--state-dir", (state as NSString).appendingPathComponent(MACHINES),
