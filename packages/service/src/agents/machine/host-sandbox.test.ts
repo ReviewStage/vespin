@@ -282,6 +282,22 @@ it.layer(getTestDB())("a host sandbox", (it) => {
     }),
   );
 
+  it.effect("counts an idle stop of a VM gone from its Mac as done, and forgets the VM", () =>
+    Effect.gen(function* () {
+      const { api, ask, mac, answering } = yield* openHostAgent(true);
+
+      const opened = yield* answeredUntilDone(api.getOrCreate(ask), answering);
+      mac.vms.delete(ask.name);
+      yield* answeredUntilDone(api.stop(opened), answering);
+      const row = yield* hostSandboxNamed(ask.name);
+
+      assert.deepEqual(
+        Option.map(row, (each) => each.desiredState),
+        Option.some(HOST_SANDBOX_STATE.DELETED),
+      );
+    }),
+  );
+
   it.effect(
     "reads a VM recorded put away from its Mac, keeping the record while the Mac is away",
     () =>

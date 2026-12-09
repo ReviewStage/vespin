@@ -38,10 +38,12 @@ import type { Composer } from "./composer.js";
 import { type HostVmsServe, SMOLVM_SERVE_STATE } from "./daemon/host-vms.js";
 import { Reporter } from "./effect/seams.js";
 import {
+  SMOLVM_ACTED,
   SMOLVM_EXEC_STATE,
   SMOLVM_MACHINE_STATE,
   SMOLVM_RESUMED,
   SMOLVM_STREAM,
+  type SmolvmActed,
   type SmolvmCreate,
   type SmolvmExec,
   type SmolvmExecAsk,
@@ -108,8 +110,8 @@ const MAKE_USER = [
 const REASON = {
   UNANSWERED: "smolvm did not answer",
   UNREAD: "the request's arguments did not read",
-  MISSING: "no VM by this name stands on this machine",
   CREATE_DEADLINE: "the VM was not made within 30 minutes",
+  VANISHED: "the VM was deleted before it booted",
   NO_COMMAND: "no command by this id runs in this VM",
   ENDED: "the command ended without an exit code",
   OWNER_UNREAD: "the owner's uid and gid did not read",
@@ -636,9 +638,7 @@ const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing
 
   const standing = (name: string) =>
     Effect.flatMap(smolvmMachine(socket, name), (machine) =>
-      machine === undefined
-        ? Effect.fail(new VmStepFailed({ reason: REASON.MISSING }))
-        : Effect.succeed(machine),
+      machine === undefined ? Effect.fail(new VmMissing()) : Effect.succeed(machine),
     );
 
   const deletedAfterFailure = (name: string) =>
@@ -651,8 +651,13 @@ const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing
       ),
     );
 
-  const wakeable = (name: string) =>
-    Effect.flatMap(smolvmMachine(socket, name), (machine) =>
+  const stood = (acted: SmolvmActed) =>
+    acted === SMOLVM_ACTED.MISSING ? Effect.fail(new VmMissing()) : Effect.void;
+
+  const stoppedNow = (name: string) => Effect.flatMap(smolvmStop(socket, name), stood);
+
+  const startedNow = (name: string) =>
+    Effect.flatMap(smolvmStart(socket, name), (machine) =>
       machine === undefined ? Effect.fail(new VmMissing()) : Effect.succeed(machine),
     );
 
@@ -690,7 +695,10 @@ const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing
       ),
       Effect.catchTag("SmolvmUnanswered", () => Effect.fail(new CreateUnanswered())),
       Effect.andThen(
-        smolvmStart(socket, name).pipe(
+        startedNow(name).pipe(
+          Effect.catchTag("VmMissing", () =>
+            Effect.fail(new VmStepFailed({ reason: REASON.VANISHED })),
+          ),
           Effect.tap(() => madeUser(name, args.user, args.homeFolders)),
           Effect.onError(() => deletedAfterFailure(name)),
         ),
@@ -762,12 +770,12 @@ const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing
 
   const startedFromStopped = (name: string) =>
     following.forgotten(name).pipe(
-      Effect.andThen(smolvmStart(socket, name)),
+      Effect.andThen(startedNow(name)),
       Effect.map((started): Woken => ({ machine: started, restarted: true })),
     );
 
   const startedAfresh = (name: string, machine: SmolvmMachine) =>
-    (isPaused(machine) || isRunning(machine) ? smolvmStop(socket, name) : Effect.void).pipe(
+    (isPaused(machine) || isRunning(machine) ? stoppedNow(name) : Effect.void).pipe(
       Effect.andThen(startedFromStopped(name)),
     );
 
@@ -793,7 +801,7 @@ const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing
         });
 
       const settledAfterConflict = (tries: number) =>
-        Effect.flatMap(wakeable(name), (now): Effect.Effect<Woken, AnswerFailure | VmMissing> => {
+        Effect.flatMap(standing(name), (now): Effect.Effect<Woken, AnswerFailure | VmMissing> => {
           if (isRunning(now)) return resumedClean(name, leftAcrossPause, now);
 
           if (!isPaused(now)) return startedAfresh(name, now);
@@ -807,7 +815,7 @@ const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing
     });
 
   const woken = (name: string) =>
-    Effect.flatMap(wakeable(name), (machine): Effect.Effect<Woken, AnswerFailure | VmMissing> => {
+    Effect.flatMap(standing(name), (machine): Effect.Effect<Woken, AnswerFailure | VmMissing> => {
       if (isRunning(machine)) return Effect.succeed({ machine, restarted: false });
 
       return isPaused(machine) ? resumedNatively(name) : startedAfresh(name, machine);
@@ -832,8 +840,8 @@ const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing
     );
 
   const putAwayAfterFailedPause = (name: string) =>
-    Effect.flatMap(standing(name), (now): Effect.Effect<void, AnswerFailure> => {
-      if (isRunning(now)) return smolvmStop(socket, name);
+    Effect.flatMap(standing(name), (now): Effect.Effect<void, AnswerFailure | VmMissing> => {
+      if (isRunning(now)) return stoppedNow(name);
 
       return now.state === SMOLVM_MACHINE_STATE.PAUSED || now.state === SMOLVM_MACHINE_STATE.STOPPED
         ? Effect.void
@@ -844,7 +852,12 @@ const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing
     standing(name).pipe(
       Effect.flatMap((machine) =>
         isRunning(machine)
-          ? smolvmPause(socket, name).pipe(Effect.catch(() => putAwayAfterFailedPause(name)))
+          ? smolvmPause(socket, name).pipe(
+              Effect.matchEffect({
+                onFailure: () => putAwayAfterFailedPause(name),
+                onSuccess: stood,
+              }),
+            )
           : Effect.void,
       ),
       Effect.andThen(following.forgotten(name)),
@@ -856,7 +869,7 @@ const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing
 
   const stopped = (name: string) =>
     standing(name).pipe(
-      Effect.flatMap((machine) => (isRunning(machine) ? smolvmStop(socket, name) : Effect.void)),
+      Effect.flatMap((machine) => (isRunning(machine) ? stoppedNow(name) : Effect.void)),
       Effect.andThen(following.forgotten(name)),
       Effect.as<SandboxOutcome>({
         outcome: SANDBOX_OUTCOME.DONE,
