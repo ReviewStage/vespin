@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { Effect, Option } from "effect";
+import { eq } from "drizzle-orm";
+import { Effect, Exit, Fiber, Option } from "effect";
 import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
+import { agentTable } from "../../schemas/agent.js";
 import { agentRunnerRecord } from "../../schemas/agent-runner-record.js";
+import { sessionClaimTable } from "../../schemas/session-claim.js";
 import {
   getTestDB,
   migrationStatements,
@@ -21,6 +25,7 @@ import {
   sessionSandboxOf,
   settledSessionSandbox,
 } from "../agent-session-sandboxes.js";
+import { SESSION_CLAIM } from "../session-claims.js";
 
 const FIXTURE_PROVIDER = "fixture-provider";
 
@@ -55,6 +60,15 @@ const openedOrMinted = (made: string[]) => (recorded: string | undefined) =>
     ? Effect.map(minting(made), ({ instanceId }) => ({ instanceId, created: true }))
     : Effect.succeed({ instanceId: recorded, created: false });
 
+const onTestClock = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const running = yield* Effect.forkChild(effect);
+
+    while (running.pollUnsafe() === undefined) yield* TestClock.adjust(SESSION_CLAIM.POLL);
+
+    return yield* Fiber.join(running);
+  });
+
 it.layer(getTestDB())("a session's sandbox instance", (it) => {
   it.effect(
     "opened by two racing launches is made once, and the second waits for it and finds it made",
@@ -63,12 +77,14 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
         const { ask } = yield* openSession;
         const made: string[] = [];
 
-        const opened = yield* Effect.all(
-          [
-            openedSessionSandbox(ask, FIXTURE_HOME, openedOrMinted(made)),
-            openedSessionSandbox(ask, FIXTURE_HOME, openedOrMinted(made)),
-          ],
-          { concurrency: "unbounded" },
+        const opened = yield* onTestClock(
+          Effect.all(
+            [
+              openedSessionSandbox(ask, FIXTURE_HOME, openedOrMinted(made)),
+              openedSessionSandbox(ask, FIXTURE_HOME, openedOrMinted(made)),
+            ],
+            { concurrency: "unbounded" },
+          ),
         );
 
         assert.equal(made.length, 1);
@@ -109,17 +125,52 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
     }),
   );
 
+  it.effect(
+    "whose agent is deleted while it opens stays deleted, and leaves no claim on its session",
+    () =>
+      Effect.gen(function* () {
+        const { ask } = yield* openSession;
+
+        const ended = yield* Effect.exit(
+          openedSessionSandbox(ask, FIXTURE_HOME, () =>
+            Effect.as(
+              Database.use((db) => db.delete(agentTable).where(eq(agentTable.id, ask.agentId))),
+              { instanceId: `m_${randomUUID()}` },
+            ),
+          ),
+        );
+
+        const agents = yield* Database.use((db) =>
+          db.select({ id: agentTable.id }).from(agentTable).where(eq(agentTable.id, ask.agentId)),
+        );
+
+        const claims = yield* Database.use((db) =>
+          db
+            .select({ holder: sessionClaimTable.holder })
+            .from(sessionClaimTable)
+            .where(eq(sessionClaimTable.sessionId, ask.sessionId)),
+        );
+
+        assert.deepEqual(
+          { failed: Exit.isFailure(ended), agents, claims },
+          { failed: true, agents: [], claims: [] },
+        );
+      }),
+  );
+
   it.effect("settled by two racing launches is made once, and both launches get it", () =>
     Effect.gen(function* () {
       const { ask } = yield* openSession;
       const made: string[] = [];
 
-      const settled = yield* Effect.all(
-        [
-          settledSessionSandbox(ask, FIXTURE_HOME, minting(made)),
-          settledSessionSandbox(ask, FIXTURE_HOME, minting(made)),
-        ],
-        { concurrency: "unbounded" },
+      const settled = yield* onTestClock(
+        Effect.all(
+          [
+            settledSessionSandbox(ask, FIXTURE_HOME, minting(made)),
+            settledSessionSandbox(ask, FIXTURE_HOME, minting(made)),
+          ],
+          { concurrency: "unbounded" },
+        ),
       );
 
       assert.equal(made.length, 1);

@@ -131,6 +131,7 @@ const DECLARED_TABLES = [
   "sandbox_owner",
   "sandbox_terminal_lease",
   "session",
+  "session_claim",
   "slack_agent_thread",
   "slack_channel_repository",
   "slack_installation",
