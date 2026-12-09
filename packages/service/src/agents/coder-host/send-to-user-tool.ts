@@ -2,7 +2,10 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import { stampAgentSaid } from "@repo/database/models/agent-chat-reads";
 import type { Agent } from "@repo/database/models/agent-store";
 import { ATTACHMENT_BODY } from "@repo/database/models/attachment-body";
-import { readManagerChatMessage } from "@repo/database/models/manager-chat-messages";
+import {
+  readManagerChatMessage,
+  readManagerChatMessageByKey,
+} from "@repo/database/models/manager-chat-messages";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
@@ -352,8 +355,14 @@ export function runSendToUser(
     const chatPictures =
       files.length === 0 ? Option.some([]) : yield* chatAttachmentsOf(target, text, files);
 
-    if (Option.isNone(chatPictures)) return agentToolRejected(SEND_TO_USER_REFUSAL.FULL);
-    const pictures = chatPictures.value;
+    if (
+      Option.isNone(chatPictures) &&
+      Option.isNone(yield* readManagerChatMessageByKey(manager.userId, manager.id, call.clientKey))
+    ) {
+      return agentToolRejected(SEND_TO_USER_REFUSAL.FULL);
+    }
+
+    const pictures = Option.getOrElse(chatPictures, () => []);
     const attachments = pictures.map((each) => each.attachment);
     const kept = new Set(pictures.map((each) => each.path));
 

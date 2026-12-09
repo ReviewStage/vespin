@@ -82,7 +82,7 @@ const transcriptFilled = (manager: Agent) =>
       () => ({
         stored: {
           id: randomUUID(),
-          blobKey: `pictures/${randomUUID()}`,
+          blobKey: randomUUID(),
           byteCount: CONVERSATION_PICTURE_BOUNDS.MAX_BYTES,
         },
         sha256: randomUUID(),
@@ -93,7 +93,7 @@ const transcriptFilled = (manager: Agent) =>
     ),
   );
 
-const callOf = (caller: Agent): AgentCall => {
+const callOf = (caller: Agent, clientKey: string): AgentCall => {
   const agentSessions = fakeAgentSessions().agentSessions("deployment");
 
   return {
@@ -101,9 +101,16 @@ const callOf = (caller: Agent): AgentCall => {
     agentSessions,
     agentSessionsAs: () => agentSessions,
     writer: storeWriter({ tools: CODER_TOOL_SET }),
-    clientKey: randomUUID(),
+    clientKey,
   };
 };
+
+const sent = (manager: Agent, text: string, clientKey = randomUUID()) =>
+  runSendToUser(callOf(manager, clientKey), unparsedWire({ text }), sandboxWithScreenshot).pipe(
+    Effect.provideService(SlackBot, NO_SLACK),
+  );
+
+const WITH_SCREENSHOT = `The form now reads well.\n\n![The form](${SCREENSHOT_PATH})`;
 
 const blobs = memoryBlobStore();
 
@@ -115,17 +122,30 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
         const manager = yield* openManager;
         assert.ok(Option.isSome(yield* transcriptFilled(manager)));
 
-        const sent = yield* runSendToUser(
-          callOf(manager),
-          unparsedWire({ text: `The form now reads well.\n\n![The form](${SCREENSHOT_PATH})` }),
-          sandboxWithScreenshot,
-        ).pipe(Effect.provideService(SlackBot, NO_SLACK));
+        const refused = yield* sent(manager, WITH_SCREENSHOT);
 
-        assert.equal(sent.status, ACTION_RESULT_STATUS.REJECTED, JSON.stringify(sent));
-        assert.match(String(sent.reason), /^Not sent: this transcript already keeps 200 MB/u);
+        assert.equal(refused.status, ACTION_RESULT_STATUS.REJECTED, JSON.stringify(refused));
+        assert.match(String(refused.reason), /^Not sent: this transcript already keeps 200 MB/u);
 
         const chat = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
         assert.deepEqual(chat, []);
+      }),
+  );
+
+  it.effect(
+    "a retry of a message already sent, under the same call key, answers that message even once the transcript is full",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+        const clientKey = randomUUID();
+        const first = yield* sent(manager, "The form now reads well.", clientKey);
+        assert.equal(first.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(first));
+        assert.ok(Option.isSome(yield* transcriptFilled(manager)));
+
+        const again = yield* sent(manager, WITH_SCREENSHOT, clientKey);
+
+        assert.equal(again.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(again));
+        assert.equal(again.message_id, first.message_id);
       }),
   );
 });
