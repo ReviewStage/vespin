@@ -9,6 +9,9 @@ export const SANDBOX_REQUEST_BOUNDS = {
   MAX_OUTPUT_CHARS: 350_000,
   ANSWER_BODY_BYTES: 4_400_000,
   MAX_FILES_BYTES: 3 * 1024 * 1024,
+  CLAIM_ARGS_BYTES: 4_400_000,
+  MAX_LISTED: 1_000,
+  PATH_CHARS: 4_096,
 } as const;
 
 export const SANDBOX_REQUEST_KIND = {
@@ -60,6 +63,7 @@ export const sandboxNameSchema = EffectSchema.String.check(
 
 const vmPath = EffectSchema.String.check(
   EffectSchema.isMinLength(1),
+  EffectSchema.isMaxLength(SANDBOX_REQUEST_BOUNDS.PATH_CHARS),
   EffectSchema.makeFilter((path: string) => path.startsWith("/") || "an absolute path"),
 );
 
@@ -108,6 +112,20 @@ const sandboxFileSchema = EffectSchema.Struct({
   mode: EffectSchema.Int,
   owner: userNameSchema,
 });
+
+const encodedFiles = EffectSchema.encodeSync(EffectSchema.Array(sandboxFileSchema));
+
+const utf8 = new TextEncoder();
+
+function claimBytesOf(files: ReadonlyArray<typeof sandboxFileSchema.Type>): number {
+  return utf8.encode(JSON.stringify(encodedFiles(files))).length;
+}
+
+function listedAtMost<S extends EffectSchema.Top>(item: S) {
+  return EffectSchema.Array(item).check(
+    EffectSchema.isMaxLength(SANDBOX_REQUEST_BOUNDS.MAX_LISTED),
+  );
+}
 
 const heldVmSchema = EffectSchema.Struct({
   name: sandboxNameSchema,
@@ -161,15 +179,21 @@ export const sandboxRequestSchema = EffectSchema.Union([
   request(SANDBOX_REQUEST_KIND.WRITE_FILES, {
     files: EffectSchema.Array(sandboxFileSchema).check(
       EffectSchema.isMinLength(1),
+      EffectSchema.isMaxLength(SANDBOX_REQUEST_BOUNDS.MAX_LISTED),
       EffectSchema.makeFilter(
         (files: ReadonlyArray<{ readonly contents: Uint8Array }>) =>
           files.reduce((total, file) => total + file.contents.length, 0) <=
             SANDBOX_REQUEST_BOUNDS.MAX_FILES_BYTES || "files over the claim's size limit",
       ),
+      EffectSchema.makeFilter(
+        (files: ReadonlyArray<typeof sandboxFileSchema.Type>) =>
+          claimBytesOf(files) <= SANDBOX_REQUEST_BOUNDS.CLAIM_ARGS_BYTES ||
+          "files whose claim is over its size limit",
+      ),
     ),
   }),
   request(SANDBOX_REQUEST_KIND.SET_BRANCH_POINT, nothing),
-  request(SANDBOX_REQUEST_KIND.REPORT, { vms: EffectSchema.Array(heldVmSchema) }),
+  request(SANDBOX_REQUEST_KIND.REPORT, { vms: listedAtMost(heldVmSchema) }),
 ]);
 
 export type SandboxRequest = typeof sandboxRequestSchema.Type;
@@ -195,7 +219,7 @@ const sandboxAnswerSchema = EffectSchema.Union([
   answer(SANDBOX_REQUEST_KIND.KILL, nothing),
   answer(SANDBOX_REQUEST_KIND.WRITE_FILES, nothing),
   answer(SANDBOX_REQUEST_KIND.SET_BRANCH_POINT, nothing),
-  answer(SANDBOX_REQUEST_KIND.REPORT, { wanted: EffectSchema.Array(wantedVmSchema) }),
+  answer(SANDBOX_REQUEST_KIND.REPORT, { wanted: listedAtMost(wantedVmSchema) }),
 ]);
 
 export type SandboxAnswer = typeof sandboxAnswerSchema.Type;
