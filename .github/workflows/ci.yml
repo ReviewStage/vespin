@@ -256,6 +256,16 @@ jobs:
           provenance: false
           tags: ${{ steps.stage.outputs.image }}
           load: true
+      - name: Let unconfined processes make user namespaces, as Codex's sandbox needs
+        if: steps.changed.outputs.build == 'true'
+        run: |
+          sysctl kernel.apparmor_restrict_unprivileged_userns
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Run every agent tool in the image
+        if: steps.changed.outputs.build == 'true'
+        run: docker run --rm --privileged --volume /workspace --volume "$PWD/apps/web/agent-image/check-tools.sh:/tmp/check-tools.sh:ro" "$IMAGE" bash /tmp/check-tools.sh
+        env:
+          IMAGE: ${{ steps.stage.outputs.image }}
       - name: Save the image for the publish job
         if: steps.changed.outputs.build == 'true' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
         run: docker save --output "$RUNNER_TEMP/agent-image-host-$ARCH.tar" "$IMAGE"
