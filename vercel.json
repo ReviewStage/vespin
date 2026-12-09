@@ -3,6 +3,7 @@
   "git": {
     "deploymentEnabled": {
       "main": true,
+      "agent/chat-send-slack-length": true,
       "**": false
     }
   },
