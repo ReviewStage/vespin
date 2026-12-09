@@ -1109,7 +1109,7 @@ export function postTurnToSlack(
     const agent = yield* readAgentOfConversation(turn.userId, turn.conversationId);
 
     if (Option.isNone(agent)) return;
-    const bot = yield* slack.forWorkspace(agent.value.organizationId);
+    const bot = yield* slack.forAgent(agent.value);
 
     if (!bot.connected) return;
     const place = yield* turnPlace(agent.value, turn.turnId);

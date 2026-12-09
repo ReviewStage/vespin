@@ -1004,4 +1004,75 @@ it.layer(SUITE)("our Slack route", (it) => {
       });
     },
   );
+
+  it.effect("a Manager's failed turn is said in its thread through the Manager's own bot", () => {
+    const sharedCalls: SlackCall[] = [];
+    const ownCalls: SlackCall[] = [];
+    const replies = { "1700000009.000200": "1700000009.000100" };
+    const shared = slackBotOver(fakeSlack(sharedCalls, "1700000009.000100", replies));
+    const own = slackBotOver(fakeSlack(ownCalls, "1700000009.000100", replies));
+
+    const bot = Layer.succeed(SlackBot, {
+      ...shared,
+      forAgent: (agent) =>
+        Effect.map(own.forWorkspace(agent.organizationId), (held) => ({
+          ...held,
+          managerApp: true,
+        })),
+    });
+
+    return Effect.gen(function* () {
+      const owner = yield* openGithubUser();
+      yield* connectAgentApiKeys(owner);
+      const { workspaceId } = yield* startTask(owner, { name: "Pricing page" });
+      yield* linkSlackInstallation({
+        organizationId: workspaceId,
+        teamId: "T0001",
+        teamName: "Team",
+        userId: owner,
+      });
+      const manager = yield* openManagerAgent(owner, workspaceId);
+      yield* recordSlackAgentThread({
+        organizationId: workspaceId,
+        channelId: "C0001",
+        threadTs: "1700000009.000100",
+        agentId: manager.id,
+        userId: owner,
+        origin: SLACK_THREAD_ORIGIN.START,
+      });
+      yield* answer(
+        bot,
+        threadReply(
+          `U-${yield* ownerEmail(owner)}`,
+          "where do we stand on pricing?",
+          "1700000009.000200",
+          "1700000009.000100",
+        ),
+      );
+
+      const target = { userId: owner, conversationId: manager.conversationId };
+      const turnId = yield* openRunningTurn(target, []);
+      yield* (yield* Database)
+        .update(messages)
+        .set({ turnId })
+        .where(eq(messages.conversationId, manager.conversationId));
+      const sharedPosts = sharedCalls.length;
+
+      yield* postTurnToSlack({
+        ...target,
+        turnId,
+        status: TURN_STATUS.FAILED,
+        failure: null,
+        ranMs: 0,
+      }).pipe(Effect.provide(bot));
+
+      const posted = (calls: readonly SlackCall[]) =>
+        calls.flatMap((call) =>
+          call.method === "chat.postMessage" ? [[call.args.channel, call.args.thread_ts]] : [],
+        );
+
+      assert.deepEqual(posted(sharedCalls.slice(sharedPosts)), []);
+      assert.deepEqual(posted(ownCalls), [["C0001", "1700000009.000100"]]);
+    });
+  });
 });
