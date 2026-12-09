@@ -19,7 +19,7 @@ import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
 
 const SANDBOX_NAME = "agent-sandbox-";
 
-const AGENT_TAG = "agentId";
+export const AGENT_TAG = "agentId";
 
 export const SESSION_TAG = "sessionId";
 
