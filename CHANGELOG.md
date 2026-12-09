@@ -74,6 +74,68 @@ Vespin is an inbox for all your coding agents. These are its notable changes,
 newest first. Each heading is a released version and the date its release was
 published.
 
+## 0.59.0 — 2026-12-09
+
+### Managers in Slack
+
+Each Manager can now have a Slack app of its own. Save your Slack config
+token under Workspace settings › Slack, then create and install the app from
+the Manager's settings: it posts as that Manager and answers its DMs and
+mentions.
+
+[#13427](https://github.com/ReviewStage/vespin/pull/13427),
+[#13415](https://github.com/ReviewStage/vespin/pull/13415),
+[#13410](https://github.com/ReviewStage/vespin/pull/13410),
+[#13403](https://github.com/ReviewStage/vespin/pull/13403),
+[#13395](https://github.com/ReviewStage/vespin/pull/13395),
+[#13387](https://github.com/ReviewStage/vespin/pull/13387),
+[#13382](https://github.com/ReviewStage/vespin/pull/13382),
+[#13374](https://github.com/ReviewStage/vespin/pull/13374),
+[#13371](https://github.com/ReviewStage/vespin/pull/13371),
+[#13368](https://github.com/ReviewStage/vespin/pull/13368),
+[#13367](https://github.com/ReviewStage/vespin/pull/13367),
+[#13365](https://github.com/ReviewStage/vespin/pull/13365)
+
+### Improvements
+
+- Agents now commit and open pull requests as the member who asked for the work
+  ([#13738](https://github.com/ReviewStage/vespin/pull/13738),
+  [#13869](https://github.com/ReviewStage/vespin/pull/13869))
+- An agent you switch to another model now picks up its latest steps
+  ([#13771](https://github.com/ReviewStage/vespin/pull/13771))
+- Moving around the app is snappier
+  ([#13769](https://github.com/ReviewStage/vespin/pull/13769),
+  [#13793](https://github.com/ReviewStage/vespin/pull/13793),
+  [#13800](https://github.com/ReviewStage/vespin/pull/13800),
+  [#13803](https://github.com/ReviewStage/vespin/pull/13803),
+  [#13849](https://github.com/ReviewStage/vespin/pull/13849),
+  [#13864](https://github.com/ReviewStage/vespin/pull/13864),
+  [#13871](https://github.com/ReviewStage/vespin/pull/13871))
+- Settings › Usage and Machines are shorter and easier to read
+  ([#13862](https://github.com/ReviewStage/vespin/pull/13862))
+- Loading screens now say Loading instead of Reading
+  ([#13870](https://github.com/ReviewStage/vespin/pull/13870))
+
+### Fixes
+
+- Fixed questions losing their options once withdrawn, replaced, or answered in
+  words ([#13777](https://github.com/ReviewStage/vespin/pull/13777),
+  [#13770](https://github.com/ReviewStage/vespin/pull/13770),
+  [#13768](https://github.com/ReviewStage/vespin/pull/13768))
+- Fixed an agent saying it is starting long after it started
+  ([#13799](https://github.com/ReviewStage/vespin/pull/13799))
+- Fixed an expired ChatGPT sign-in failing agents instead of signing you out
+  ([#13762](https://github.com/ReviewStage/vespin/pull/13762),
+  [#13763](https://github.com/ReviewStage/vespin/pull/13763))
+- Fixed a cloud agent missing repositories when you left its chat right away
+  ([#13772](https://github.com/ReviewStage/vespin/pull/13772))
+
+### Misc
+
+- Updated the landing page
+  ([#13752](https://github.com/ReviewStage/vespin/pull/13752),
+  [#13861](https://github.com/ReviewStage/vespin/pull/13861))
+
 ## 0.58.0 — 2026-12-08
 
 ### Cursor
