@@ -20,7 +20,7 @@ type SlackManagerPathLeaf = (typeof SLACK_MANAGER_PATH_LEAF)[keyof typeof SLACK_
 
 type SlackBotScope = (typeof SLACK_BOT_SCOPES)[number];
 
-const SLACK_MANAGER_BOT_SCOPES = [
+export const SLACK_MANAGER_BOT_SCOPES = [
   "app_mentions:read",
   "assistant:write",
   "channels:history",
@@ -108,7 +108,6 @@ export function slackManagerInteractivityPath(agentId: string): string {
   return slackManagerPath(agentId, SLACK_MANAGER_PATH_LEAF.INTERACTIVITY);
 }
 
-/** @public */
 export function slackManagerOAuthPath(agentId: string): string {
   return slackManagerPath(agentId, SLACK_MANAGER_PATH_LEAF.OAUTH);
 }
