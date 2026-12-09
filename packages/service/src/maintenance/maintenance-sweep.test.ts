@@ -125,6 +125,7 @@ function sweepOptions(overrides: Partial<MaintenanceSweepOptions> = {}) {
 
         return 0;
       }),
+    moveSessionEntriesToBlob: () => Effect.succeed(0),
     ...overrides,
   };
 

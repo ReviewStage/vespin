@@ -206,7 +206,7 @@ interface StoredOut {
   readonly objects: ReadonlyMap<string, string>;
 }
 
-function storedOutEntries(entries: readonly SessionEntry[]): StoredOut {
+export function storedOutEntries(entries: readonly SessionEntry[]): StoredOut {
   const keyOfText = new Map<string, string>();
 
   const writes = entries.map((entry): SessionEntryWrite => {
@@ -240,19 +240,24 @@ function storedOutEntries(entries: readonly SessionEntry[]): StoredOut {
 
 const encoder = new TextEncoder();
 
+export const keptSessionBlobs = (objects: ReadonlyMap<string, string>) =>
+  Effect.gen(function* () {
+    const store = yield* BlobStore;
+    yield* holdSessionBlobKeys([...objects.keys()], new Date(yield* Clock.currentTimeMillis));
+    yield* Effect.forEach(
+      objects,
+      ([key, text]) => store.put(key, encoder.encode(text), SESSION_ENTRY_BLOB.CONTENT_TYPE),
+      { concurrency: SESSION_ENTRY_BLOB.WRITES_AT_ONCE, discard: true },
+    );
+  });
+
 export const writtenSessionEntries = /* @__PURE__ */ Effect.fn("storage/writtenSessionEntries")(
   function* (entries: readonly SessionEntry[]) {
     const { writes, objects } = storedOutEntries(entries);
 
     if (objects.size === 0) return writes;
-    const store = yield* BlobStore;
-    yield* holdSessionBlobKeys([...objects.keys()], new Date(yield* Clock.currentTimeMillis));
 
-    const written = yield* Effect.forEach(
-      objects,
-      ([key, text]) => store.put(key, encoder.encode(text), SESSION_ENTRY_BLOB.CONTENT_TYPE),
-      { concurrency: SESSION_ENTRY_BLOB.WRITES_AT_ONCE, discard: true },
-    ).pipe(
+    const written = yield* keptSessionBlobs(objects).pipe(
       Effect.timeout(SESSION_ENTRY_BLOB.WRITE_DEADLINE),
       Effect.as(true),
       Effect.catchTag("BlobStoreFailure", (failure) =>
