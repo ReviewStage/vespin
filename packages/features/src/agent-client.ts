@@ -117,6 +117,7 @@ import {
   type SlackConfigTokenParams,
   type SlackConfigTokenSaveParams,
   type SlackManagerAppCreateAnswerView,
+  type SlackManagerAppCreateParams,
   type SlackManagerAppInstallUrlAnswerView,
   type SlackManagerAppListAnswerView,
   type SlackManagerAppListParams,
@@ -284,6 +285,7 @@ import {
   SLACK_MANAGER_APP_QUERY,
   slackManagerAppCreateRequestSchema,
   slackManagerAppListRequestSchema,
+  slackManagerAppRequestSchema,
 } from "./slack-manager-app-wire.js";
 import {
   SOUND_CLIP_QUERY,
@@ -974,7 +976,7 @@ export class HostedAgentClient {
   }
 
   createSlackManagerApp(
-    params: SlackManagerAppParams,
+    params: SlackManagerAppCreateParams,
   ): Effect.Effect<SlackManagerAppCreateAnswerView, never, HttpClient.HttpClient> {
     const admitted = Result.getOrUndefined(readEither(slackManagerAppCreateRequestSchema)(params));
 
@@ -986,7 +988,7 @@ export class HostedAgentClient {
   slackManagerAppInstallUrl(
     params: SlackManagerAppParams,
   ): Effect.Effect<SlackManagerAppInstallUrlAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(slackManagerAppCreateRequestSchema)(params));
+    const admitted = Result.getOrUndefined(readEither(slackManagerAppRequestSchema)(params));
 
     if (admitted === undefined) return Effect.succeed(UNANSWERED);
 

@@ -63,7 +63,12 @@ const procedures = slackManagerAppProcedures({
 interface ManifestUpdate {
   readonly appId: string | undefined;
   readonly authorization: string | null;
-  readonly manifest: { readonly features: { readonly app_home?: object } };
+  readonly manifest: {
+    readonly features: {
+      readonly app_home?: object;
+      readonly bot_user: { readonly display_name: string };
+    };
+  };
 }
 
 function slackApi(installedTeam: string, appId: string, redirectUri: string) {
@@ -148,6 +153,7 @@ const managerInstall = (installedTeam: string) =>
       clientSecret: Redacted.make(CLIENT_SECRET),
       signingSecret: Redacted.make("manager-signing-secret-fixture"),
       createdByUserId: userId,
+      handle: "release-bot",
     });
 
     const slack = slackApi(installedTeam, appId, redirectUri);
@@ -235,7 +241,7 @@ it.layer(getTestDB())("installing a Manager's Slack app", (it) => {
   );
 
   it.effect(
-    "syncs the app's manifest, App Home included, on the member's config token before authorizing",
+    "syncs the app's manifest, App Home and its kept handle included, on the member's config token before authorizing",
     () =>
       Effect.gen(function* () {
         const install = yield* managerInstall(TEAM_ID);
@@ -245,8 +251,9 @@ it.layer(getTestDB())("installing a Manager's Slack app", (it) => {
             appId,
             authorization,
             manifest.features.app_home !== undefined,
+            manifest.features.bot_user.display_name,
           ]),
-          [[install.appId, `Bearer ${CONFIG_TOKEN}`, true]],
+          [[install.appId, `Bearer ${CONFIG_TOKEN}`, true, "release-bot"]],
         );
       }),
   );

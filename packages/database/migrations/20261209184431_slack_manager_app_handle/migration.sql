@@ -1,0 +1,1 @@
+ALTER TABLE "slack_manager_app" ADD COLUMN "handle" text;
