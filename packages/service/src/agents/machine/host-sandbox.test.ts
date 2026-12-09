@@ -751,6 +751,51 @@ it.layer(getTestDB())("a host sandbox", (it) => {
     }),
   );
 
+  it.effect(
+    "keeps a VM's row running when a wake withdraws the sweep's pause and goes unanswered",
+    () =>
+      Effect.gen(function* () {
+        const { api, ask, mac, answering: answered, deviceId, userId } = yield* openHostAgent(true);
+        const answering = Effect.andThen(macSeenNow(deviceId), answered);
+
+        yield* answeredUntilDone(api.getOrCreate(ask), answering);
+        yield* TestClock.adjust(Duration.times(HOST_SANDBOX_IDLE, 2));
+        yield* macSeenNow(deviceId);
+        mac.silentOn.add(SANDBOX_REQUEST_KIND.PAUSE);
+        mac.silentOn.add(SANDBOX_REQUEST_KIND.RESUME);
+        const now = yield* Clock.currentTimeMillis;
+
+        const sweeping = yield* Effect.forkChild(
+          Effect.provideService(stopIdleHostSandboxes(now), Sandbox, api),
+        );
+
+        const pauseWaiting = Effect.map(sandboxRequestsWaiting(userId, deviceId), (waiting) =>
+          waiting.some((each) => each.kind === SANDBOX_REQUEST_KIND.PAUSE),
+        );
+
+        while (!(yield* pauseWaiting)) {
+          yield* answering;
+          yield* TestClock.adjust(DEVICE_POLL);
+        }
+
+        const waking = yield* Effect.forkChild(Effect.result(api.getOrCreate(ask)));
+
+        while (sweeping.pollUnsafe() === undefined || waking.pollUnsafe() === undefined) {
+          yield* answering;
+          yield* TestClock.adjust(DEVICE_POLL);
+        }
+
+        const row = yield* hostSandboxNamed(ask.name);
+
+        assert.ok(mac.seen.every((each) => each.kind !== SANDBOX_REQUEST_KIND.PAUSE));
+        assert.equal(mac.vms.get(ask.name), SANDBOX_VM_STATE.RUNNING);
+        assert.equal(
+          Option.map(row, (each) => each.desiredState).pipe(Option.getOrUndefined),
+          HOST_SANDBOX_STATE.RUNNING,
+        );
+      }),
+  );
+
   it.effect("asks no delete for a create its Mac never settled, and forgets one it refused", () =>
     Effect.gen(function* () {
       const { api, ask, mac, answering: answered, deviceId } = yield* openHostAgent(true);

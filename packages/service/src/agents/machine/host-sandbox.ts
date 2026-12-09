@@ -556,13 +556,19 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
 
       const superseding = Effect.gen(function* () {
         yield* lockedHostSandboxRun(row.name);
-        yield* withdrawWaitingSandboxRequests(
+
+        const withdrawn = yield* withdrawWaitingSandboxRequests(
           row.userId,
           row.deviceId,
           row.name,
           SUPERSEDED_BY_WAKE,
         );
+
         yield* beginHostSandboxRun(row.name, at);
+
+        if (withdrawn.length > 0) {
+          yield* markHostSandboxWanted(row.name, HOST_SANDBOX_STATE.RUNNING);
+        }
 
         return true;
       });
