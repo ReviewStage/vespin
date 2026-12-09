@@ -1,13 +1,19 @@
 import {
-  boxesRecordedInNamespace,
+  forgetGoneBoxInNamespace,
+  markBoxCheckedInNamespace,
   pruneSnapshotsRecordedBefore,
   type SandboxNamespaceRecord,
+  unnamedBoxesRecordedInNamespace,
 } from "@repo/database/models/sandbox-namespace-records";
 import { SandboxRegistry, type SandboxRegistryService } from "@repo/sandbox";
 import { sandboxProviderOf } from "@repo/wire";
-import { Duration, Effect } from "effect";
+import { Duration, Effect, Option } from "effect";
 
-const BOXES_CHECKED_PER_SWEEP = 25;
+const BOX_PROBES = {
+  PER_SWEEP: 10,
+  CONCURRENCY: 5,
+  WITHIN: Duration.seconds(5),
+} as const;
 
 const snapshotsExpired = (registry: SandboxRegistryService, now: number) =>
   Effect.forEach(registry.cloudProviders, (provider) =>
@@ -22,17 +28,25 @@ const snapshotsExpired = (registry: SandboxRegistryService, now: number) =>
     ),
   );
 
-const boxGone = (registry: SandboxRegistryService, box: SandboxNamespaceRecord) => {
+const providerAnsweredGone = (registry: SandboxRegistryService, box: SandboxNamespaceRecord) => {
   const provider = sandboxProviderOf(box.provider);
 
   if (provider === undefined) return Effect.succeed(false);
 
   return registry.cloud(provider).pipe(
     Effect.flatMap((sandbox) => sandbox.get(box.id)),
-    Effect.map((listed) => listed === undefined),
+    Effect.timeoutOption(BOX_PROBES.WITHIN),
+    Effect.map(Option.exists((listed) => listed === undefined)),
     Effect.catch((unread) => Effect.as(Effect.logWarning(unread.message), false)),
   );
 };
+
+const boxPruned = (registry: SandboxRegistryService, box: SandboxNamespaceRecord, now: number) =>
+  Effect.flatMap(providerAnsweredGone(registry, box), (gone) =>
+    gone
+      ? forgetGoneBoxInNamespace(box)
+      : Effect.as(markBoxCheckedInNamespace(box, new Date(now)), false),
+  );
 
 export const pruneSandboxNamespaceRecords = /* @__PURE__ */ Effect.fn(
   "agents/pruneSandboxNamespaceRecords",
@@ -41,8 +55,11 @@ export const pruneSandboxNamespaceRecords = /* @__PURE__ */ Effect.fn(
 
   if (registry.namespace === "") return 0;
   const expired = yield* snapshotsExpired(registry, now);
-  const boxes = yield* boxesRecordedInNamespace(registry.namespace, BOXES_CHECKED_PER_SWEEP);
-  const gone = yield* Effect.forEach(boxes, (box) => boxGone(registry, box));
+  const boxes = yield* unnamedBoxesRecordedInNamespace(registry.namespace, BOX_PROBES.PER_SWEEP);
 
-  return expired.reduce((sum, pruned) => sum + pruned, 0) + gone.filter(Boolean).length;
+  const pruned = yield* Effect.forEach(boxes, (box) => boxPruned(registry, box, now), {
+    concurrency: BOX_PROBES.CONCURRENCY,
+  });
+
+  return expired.reduce((sum, count) => sum + count, 0) + pruned.filter(Boolean).length;
 });

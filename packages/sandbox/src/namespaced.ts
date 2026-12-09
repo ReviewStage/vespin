@@ -1,5 +1,5 @@
 import { SANDBOX_RECORD_KIND, type SandboxRecordKind } from "@repo/wire";
-import { Effect, Predicate } from "effect";
+import { type Duration, Effect, Predicate } from "effect";
 import type { SandboxService } from "./sandbox.js";
 import {
   SANDBOX_CALL,
@@ -21,7 +21,10 @@ export interface SandboxRecord {
 
 export interface SandboxRecords {
   readonly holds: (record: SandboxRecord) => Effect.Effect<boolean, SandboxUnavailable>;
-  readonly record: (record: SandboxRecord) => Effect.Effect<void, SandboxUnavailable>;
+  readonly record: (
+    record: SandboxRecord,
+    retention: Duration.Duration | undefined,
+  ) => Effect.Effect<void, SandboxUnavailable>;
   readonly forget: (record: SandboxRecord) => Effect.Effect<void, SandboxUnavailable>;
 }
 
@@ -76,20 +79,21 @@ export function namespacedSandbox(sandbox: SandboxService, scope: SandboxScope):
       if (records === undefined || id === undefined) return Effect.void;
 
       return records
-        .record(recordOf(kind, id))
+        .record(
+          recordOf(kind, id),
+          kind === SANDBOX_RECORD_KIND.SNAPSHOT ? sandbox.snapshotRetention : undefined,
+        )
         .pipe(Effect.tapError(() => Effect.ignore(undo(id))));
     });
 
   const boxOf = (name: string) => (opaque ? name : undefined);
 
-  const forgotten = (kind: SandboxRecordKind, id: string | undefined) =>
-    records === undefined || id === undefined
+  const snapshotForgotten = (snapshotId: string) =>
+    records === undefined
       ? Effect.void
       : records
-          .forget(recordOf(kind, id))
+          .forget(recordOf(SANDBOX_RECORD_KIND.SNAPSHOT, snapshotId))
           .pipe(Effect.catch((unforgotten) => Effect.logWarning(unforgotten.message)));
-
-  const boxGone = (name: string) => forgotten(SANDBOX_RECORD_KIND.SANDBOX, boxOf(name));
 
   const notOurs = (call: SandboxCall, kind: SandboxRecordKind, id: string) =>
     new SandboxUnavailable({ call, retryable: false, detail: `${id} ${NOT_OURS[kind]}` });
@@ -125,9 +129,7 @@ export function namespacedSandbox(sandbox: SandboxService, scope: SandboxScope):
     if (snapshotId === undefined) return act();
 
     const forgetIfGone = (failure: SandboxError) =>
-      failure instanceof SnapshotGone
-        ? forgotten(SANDBOX_RECORD_KIND.SNAPSHOT, snapshotId)
-        : Effect.void;
+      failure instanceof SnapshotGone ? snapshotForgotten(snapshotId) : Effect.void;
 
     return ours(
       call,
@@ -141,12 +143,7 @@ export function namespacedSandbox(sandbox: SandboxService, scope: SandboxScope):
   return {
     ...sandbox,
     namespace: scope.namespace,
-    get: (name) =>
-      within(SANDBOX_CALL.GET, name, () =>
-        Effect.tap(sandbox.get(name), (listed) =>
-          listed === undefined ? boxGone(name) : Effect.void,
-        ),
-      ),
+    get: (name) => within(SANDBOX_CALL.GET, name, () => sandbox.get(name)),
     create: (ask) =>
       restoring(SANDBOX_CALL.CREATE, ask.from, () =>
         keptOrUndone(
@@ -172,8 +169,7 @@ export function namespacedSandbox(sandbox: SandboxService, scope: SandboxScope):
         : within(SANDBOX_CALL.GET_OR_CREATE, ask.id, restored);
     },
     resume: (name) => within(SANDBOX_CALL.RESUME, name, () => sandbox.resume(name)),
-    delete: (name) =>
-      within(SANDBOX_CALL.DELETE, name, () => Effect.andThen(sandbox.delete(name), boxGone(name))),
+    delete: (name) => within(SANDBOX_CALL.DELETE, name, () => sandbox.delete(name)),
     pause: (target) => within(SANDBOX_CALL.PAUSE, target, () => sandbox.pause(target)),
     route: (target, port) => within(SANDBOX_CALL.ROUTE, target, () => sandbox.route(target, port)),
     run: (target, ask) => within(SANDBOX_CALL.CMD, target, () => sandbox.run(target, ask)),
@@ -202,11 +198,7 @@ export function namespacedSandbox(sandbox: SandboxService, scope: SandboxScope):
         SANDBOX_CALL.SNAPSHOT,
         SANDBOX_RECORD_KIND.SNAPSHOT,
         snapshotId,
-        () =>
-          Effect.andThen(
-            sandbox.deleteSnapshot(snapshotId),
-            forgotten(SANDBOX_RECORD_KIND.SNAPSHOT, snapshotId),
-          ),
+        () => Effect.andThen(sandbox.deleteSnapshot(snapshotId), snapshotForgotten(snapshotId)),
         () => Effect.void,
       ),
   };

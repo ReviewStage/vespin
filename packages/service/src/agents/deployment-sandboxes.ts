@@ -13,7 +13,7 @@ import {
   type SandboxScope,
   SandboxUnavailable,
 } from "@repo/sandbox";
-import { type Context, DateTime, Effect, Layer } from "effect";
+import { type Context, DateTime, Duration, Effect, Layer } from "effect";
 import { DEPLOYMENT_ENVIRONMENT } from "../auth/auth-deployment.js";
 import { DATABASE_ENVIRONMENT } from "../db/index.js";
 
@@ -70,8 +70,18 @@ function namespaceRecords(services: Context.Context<DatabaseServices>): SandboxR
 
   return {
     holds: (record) => stored(sandboxRecordedInNamespace(record)),
-    record: (record) =>
-      stored(Effect.flatMap(DateTime.nowAsDate, (at) => recordSandboxInNamespace(record, at))),
+    record: (record, retention) =>
+      stored(
+        Effect.flatMap(DateTime.nowAsDate, (at) =>
+          recordSandboxInNamespace(
+            record,
+            at,
+            retention === undefined
+              ? undefined
+              : new Date(at.getTime() - Duration.toMillis(retention)),
+          ),
+        ),
+      ),
     forget: (record) => stored(forgetSandboxInNamespace(record)),
   };
 }

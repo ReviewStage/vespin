@@ -50,6 +50,7 @@ it.layer(getTestDB())("an unused sandbox's release sweep", (it) => {
           id: replaced,
         },
         USED_AT,
+        undefined,
       );
 
       const dueIn = (namespace: string) =>
