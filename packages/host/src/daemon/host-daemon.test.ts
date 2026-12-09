@@ -19,7 +19,7 @@ import {
   type RecordingHttpClient,
   recordingHttpClient,
 } from "@repo/wire/testing";
-import { ConfigProvider, Duration, Effect, Fiber, Layer, Option } from "effect";
+import { ConfigProvider, Duration, Effect, Fiber, Layer, Option, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { TestClock } from "effect/testing";
 import { Environment, reporterLayer } from "../effect/seams.js";
@@ -209,7 +209,7 @@ describe("a host's daemon", () => {
           vms: Effect.succeed({
             unavailable: DEVICE_VMS_UNAVAILABLE.NO_KVM,
             restarted: false,
-            lost: Effect.never,
+            serve: Stream.empty,
           }),
         }).pipe(Effect.provide(Layer.merge(layer, http.layer)), Effect.forkScoped);
 

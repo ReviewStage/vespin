@@ -9,13 +9,19 @@ import {
   type DevicePlatform,
 } from "@repo/features/device-agent-wire";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
-import { Deferred, Duration, Effect, Fiber, Layer } from "effect";
+import { Clock, Deferred, Duration, Effect, Exit, Fiber, Layer, Scope, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { TestClock } from "effect/testing";
 import { reporterLayer } from "../effect/seams.js";
 import { smolvmHealth } from "../node/smolvm-client.js";
 import { scriptedSpawner } from "../testing/scripted-spawner.js";
-import { hostVms, hostVmsDeleted, hostVmsStopped } from "./host-vms.js";
+import {
+  type HostVmsServe,
+  hostVms,
+  hostVmsDeleted,
+  hostVmsStopped,
+  SMOLVM_SERVE_STATE,
+} from "./host-vms.js";
 import {
   SMOLVM_SERVE_ROUTE,
   SMOLVM_SERVE_SERVICE,
@@ -35,7 +41,7 @@ interface Asked {
   readonly url: string;
 }
 
-const smolvmAnswering = (socket: string, asked: Asked[] = []) =>
+const smolvmAnswering = (socket: string, asked: Asked[] = [], uptime: () => number = () => 0) =>
   Effect.acquireRelease(
     Effect.callback<ReturnType<typeof createServer>>((resume) => {
       const server = createServer((request, response) => {
@@ -45,7 +51,7 @@ const smolvmAnswering = (socket: string, asked: Asked[] = []) =>
           JSON.stringify(
             request.url === MACHINES && request.method === "GET"
               ? { machines: [{ name: "agent-a" }, { name: "agent-b" }] }
-              : { status: "ok", version: SMOLVM_VERSION },
+              : { status: "ok", version: SMOLVM_VERSION, uptime_seconds: uptime() },
           ),
         );
       });
@@ -157,10 +163,16 @@ describe("hostVms", () => {
     );
   });
 
-  it.effect("reports smolvm lost when its serve exits after answering", () => {
+  it.effect("starts its own serve again once it exits, keeping the host up", () => {
     const reasons: string[] = [];
     const dies = Deferred.makeUnsafe<void>();
-    const spawner = scriptedSpawner(() => ({ exitCode: 1, until: Deferred.await(dies) }));
+    let started = 0;
+
+    const spawner = scriptedSpawner(() => {
+      started += 1;
+
+      return started === 1 ? { exitCode: 1, until: Deferred.await(dies) } : {};
+    });
 
     return Effect.gen(function* () {
       const stateRoot = yield* temporaryDirectoryScoped();
@@ -178,10 +190,26 @@ describe("hostVms", () => {
       }
 
       const vms = yield* Fiber.join(probe);
-      expect(vms.unavailable).toBeUndefined();
-      yield* Deferred.succeed(dies, undefined);
-      yield* vms.lost;
+      const seen: HostVmsServe[] = [];
 
+      yield* Effect.forkChild(
+        Stream.runForEach(vms.serve, (state) => Effect.sync(() => seen.push(state))),
+      );
+
+      yield* Effect.yieldNow;
+      yield* Deferred.succeed(dies, undefined);
+
+      while (seen.length < 3) {
+        yield* TestClock.adjust(Duration.millis(250));
+        yield* Effect.ignore(smolvmHealth(socket));
+      }
+
+      expect(seen.map((state) => state.state)).toEqual([
+        SMOLVM_SERVE_STATE.ANSWERING,
+        SMOLVM_SERVE_STATE.UNANSWERED,
+        SMOLVM_SERVE_STATE.ANSWERING,
+      ]);
+      expect(spawner.spawned.map((child) => child.ended === "running")).toEqual([false, true]);
       expect(reasons).toEqual(["smolvm serve exited 1"]);
     }).pipe(
       Effect.scoped,
@@ -243,6 +271,107 @@ describe("hostVms", () => {
       ),
     );
   });
+
+  it.effect(
+    "keeps its VMs unanswered while the serve launchd runs stops answering, then counts it restarted once it answers again",
+    () => {
+      const reasons: string[] = [];
+
+      const spawner = scriptedSpawner((program) =>
+        program === "launchctl" ? { exitCode: 0 } : {},
+      );
+
+      const clock = { now: 0 };
+
+      const advanced = (by: Duration.Input) =>
+        TestClock.adjust(by).pipe(
+          Effect.andThen(Clock.currentTimeMillis),
+          Effect.tap((now) =>
+            Effect.sync(() => {
+              clock.now = now;
+            }),
+          ),
+        );
+
+      return Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const stateRoot = yield* temporaryDirectoryScoped();
+        yield* readyState(stateRoot);
+        const options = optionsOf(stateRoot, SMOLVM_SERVE_ROUTE.LAUNCHD);
+        const places = smolvmPlaces(stateRoot);
+        const engine = path.join(places.engines, SMOLVM_VERSION);
+        yield* fileSystem.makeDirectory(engine, { recursive: true });
+
+        const unit = smolvmServeUnit({
+          route: SMOLVM_SERVE_ROUTE.LAUNCHD,
+          home: options.home,
+          engine,
+          places,
+          log: options.log,
+        });
+
+        yield* fileSystem.makeDirectory(path.dirname(unit.path), { recursive: true });
+        yield* fileSystem.writeFileString(unit.path, unit.contents);
+        const born = yield* Clock.currentTimeMillis;
+        clock.now = born;
+        yield* fileSystem.writeFileString(places.serveSeen, String(born));
+        const first = yield* Scope.make();
+        const probe = yield* Effect.forkChild(hostVms(options));
+
+        while (spawner.spawned.length === 0) yield* Effect.yieldNow;
+
+        yield* smolvmAnswering(places.socket, [], () => Math.floor((clock.now - born) / 1000)).pipe(
+          Scope.provide(first),
+        );
+
+        while (probe.pollUnsafe() === undefined) {
+          yield* advanced(Duration.millis(250));
+          yield* Effect.ignore(smolvmHealth(places.socket));
+        }
+
+        const vms = yield* Fiber.join(probe);
+        const seen: HostVmsServe[] = [];
+
+        yield* Effect.forkChild(
+          Stream.runForEach(vms.serve, (state) => Effect.sync(() => seen.push(state))),
+        );
+
+        yield* Effect.yieldNow;
+        yield* Scope.close(first, Exit.void);
+
+        while (!seen.some((state) => state.state === SMOLVM_SERVE_STATE.UNANSWERED)) {
+          yield* advanced(Duration.seconds(1));
+          yield* Effect.ignore(smolvmHealth(places.socket));
+        }
+
+        const again = clock.now;
+
+        yield* smolvmAnswering(places.socket, [], () => Math.floor((clock.now - again) / 1000));
+
+        while (seen.length < 3) {
+          yield* advanced(Duration.millis(250));
+          yield* Effect.ignore(smolvmHealth(places.socket));
+        }
+
+        expect(vms.restarted).toBe(false);
+        expect(seen).toEqual([
+          { state: SMOLVM_SERVE_STATE.ANSWERING, restarted: false },
+          { state: SMOLVM_SERVE_STATE.UNANSWERED },
+          { state: SMOLVM_SERVE_STATE.ANSWERING, restarted: true },
+        ]);
+        expect(reasons).toHaveLength(1);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            NodeFileSystem.layer,
+            spawner.layer,
+            reporterLayer((_line, detail) => reasons.push(String(detail?.reason))),
+          ),
+        ),
+      );
+    },
+  );
 
   it.effect(
     "stops every VM through smolvm's drain, deleting none, when the host is turned off",
