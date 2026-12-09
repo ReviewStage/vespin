@@ -100,20 +100,18 @@ const BOUND_PASSED_SAID = "the command outlasted its bound";
 
 const TOUCH = { LEAST: Duration.seconds(30) } as const;
 
-const UNMADE_BOUND = Duration.seconds(30);
+const SHELL_TIER_ENV_FOLDER = "/tmp/.sandbox-env";
 
-const STALE_SECRETS_FOLDER = "/tmp/.sandbox-env";
-
-const STALE_SECRETS = {
+const STALE_FILES = {
   OLDER_THAN_MINUTES: 10,
   BOUND: Duration.seconds(10),
 } as const;
 
-const STALE_SECRETS_SWEEP: CommandAsk = {
+const STALE_FILES_SWEEP: CommandAsk = {
   command: "find",
   args: [
     "-P",
-    STALE_SECRETS_FOLDER,
+    SHELL_TIER_ENV_FOLDER,
     "-mindepth",
     "1",
     "-maxdepth",
@@ -121,10 +119,12 @@ const STALE_SECRETS_SWEEP: CommandAsk = {
     "-type",
     "f",
     "-mmin",
-    `+${STALE_SECRETS.OLDER_THAN_MINUTES}`,
+    `+${STALE_FILES.OLDER_THAN_MINUTES}`,
     "-delete",
   ],
 };
+
+const UNMADE_BOUND = Duration.seconds(30);
 
 const FILE_BYTES_BOUND = Duration.minutes(3);
 
@@ -538,17 +538,6 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       Effect.fail(gone ? refused : new LeftBehind({ refused, instanceId })),
     );
 
-  const staleSecretsSwept = (instance: ProviderInstance) =>
-    Effect.ignore(
-      Effect.acquireUseRelease(
-        called(SANDBOX_CALL.CMD, (signal) =>
-          commands.run(instance, { ask: STALE_SECRETS_SWEEP, within: STALE_SECRETS.BOUND }, signal),
-        ),
-        (process) => ranBounded(process, STALE_SECRETS.BOUND),
-        (process) => Effect.sync(() => process.released()),
-      ),
-    );
-
   const resumedOf = (instance: ProviderInstance) =>
     Effect.gen(function* () {
       yield* called(SANDBOX_CALL.RESUME, () => instance.resume?.() ?? Promise.reject());
@@ -573,7 +562,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     Effect.gen(function* () {
       if (UP_STATUSES.has(status)) {
         yield* extended(SANDBOX_CALL.GET_OR_CREATE, instance, info, {});
-        yield* staleSecretsSwept(instance);
+        yield* staleFilesSwept(instance);
 
         return Option.some(openedOf(instance, info));
       }
@@ -683,6 +672,16 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
           }
         : { exitCode: Option.getOrUndefined(ended) ?? UNKNOWN_EXIT, ...written };
     }).pipe(Effect.onInterrupt(() => Effect.ignore(stopped(process))));
+
+  const ranOn = (instance: ProviderInstance, ask: CommandAsk, within: Duration.Duration) =>
+    Effect.acquireUseRelease(
+      called(SANDBOX_CALL.CMD, (signal) => commands.run(instance, { ask, within }, signal)),
+      (process) => ranBounded(process, within),
+      (process) => Effect.sync(() => process.released()),
+    );
+
+  const staleFilesSwept = (instance: ProviderInstance) =>
+    Effect.ignore(ranOn(instance, STALE_FILES_SWEEP, STALE_FILES.BOUND));
 
   const stdinOf = (process: NativeProcess) =>
     process.stdin === undefined
@@ -826,11 +825,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
           const instance = yield* reached(SANDBOX_CALL.CMD, target);
           const within = ask.within ?? COMMAND_BOUND.RUN;
 
-          return yield* Effect.acquireUseRelease(
-            called(SANDBOX_CALL.CMD, (signal) => commands.run(instance, { ask, within }, signal)),
-            (process) => ranBounded(process, within),
-            (process) => Effect.sync(() => process.released()),
-          );
+          return yield* ranOn(instance, ask, within);
         }),
       ),
     start: (target, ask) =>
@@ -893,7 +888,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
 
           const { waitUntilReady } = snapshots;
 
-          yield* reached(SANDBOX_CALL.SNAPSHOT, target);
+          yield* staleFilesSwept(yield* reached(SANDBOX_CALL.SNAPSHOT, target));
 
           const taken: unknown = yield* called(SANDBOX_CALL.SNAPSHOT, () =>
             snapshots.create(nameOf(target)),
