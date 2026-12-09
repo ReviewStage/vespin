@@ -55,7 +55,7 @@ interface Seen {
 interface FakeMac {
   readonly vms: Map<string, typeof SANDBOX_VM_STATE.RUNNING | typeof SANDBOX_VM_STATE.STOPPED>;
   readonly seen: Seen[];
-  refusesDelete: boolean;
+  readonly refuses: Set<string>;
 }
 
 function answerOf(mac: FakeMac, name: string, kind: string): SandboxOutcome {
@@ -76,8 +76,9 @@ function answerOf(mac: FakeMac, name: string, kind: string): SandboxOutcome {
 
   if (!mac.vms.has(name)) return { outcome: SANDBOX_OUTCOME.FAILED, reason: "no such VM" };
 
+  if (mac.refuses.has(kind)) return { outcome: SANDBOX_OUTCOME.FAILED, reason: "busy" };
+
   if (kind === KIND.DELETE) {
-    if (mac.refusesDelete) return { outcome: SANDBOX_OUTCOME.FAILED, reason: "busy" };
     mac.vms.delete(name);
 
     return { outcome: DONE, answer: { kind: KIND.DELETE } };
@@ -164,13 +165,11 @@ const openHostAgent = (onHost: boolean) =>
         .where(eq(agentTable.id, agentId)),
     );
 
-    const mac: FakeMac = { vms: new Map(), seen: [], refusesDelete: false };
-
-    const api: SandboxService = hostSandboxOf({
-      context: yield* Effect.context<DatabaseServices>(),
-      keys: KEYS,
-      image: Effect.succeed(PINNED_IMAGE),
-    });
+    const mac: FakeMac = { vms: new Map(), seen: [], refuses: new Set() };
+    const context = yield* Effect.context<DatabaseServices>();
+    const image = Effect.succeed(PINNED_IMAGE);
+    const api: SandboxService = hostSandboxOf({ context, keys: KEYS, image });
+    const unsealed: SandboxService = hostSandboxOf({ context, keys: undefined, image });
 
     const ask: SandboxCreate = {
       name: `agent-sandbox-${randomUUID()}`,
@@ -183,7 +182,7 @@ const openHostAgent = (onHost: boolean) =>
 
     const answering = macAnswered(userId, host.deviceId, mac);
 
-    return { ...host, agentId, mac, api, ask, answering };
+    return { ...host, agentId, mac, api, unsealed, ask, answering };
   });
 
 it.layer(getTestDB())("a host sandbox", (it) => {
@@ -248,11 +247,11 @@ it.layer(getTestDB())("a host sandbox", (it) => {
         assert.equal(mac.vms.get(ask.name), SANDBOX_VM_STATE.STOPPED);
         assert.equal(yield* api.ownDriveStands(ask.name), true);
 
-        mac.refusesDelete = true;
+        mac.refuses.add(SANDBOX_REQUEST_KIND.DELETE);
         yield* Effect.result(answeredUntilDone(api.deleteDrive(ask.name), answering));
         const refused = yield* api.ownDriveStands(ask.name);
 
-        mac.refusesDelete = false;
+        mac.refuses.delete(SANDBOX_REQUEST_KIND.DELETE);
         yield* answeredUntilDone(api.deleteDrive(ask.name), answering);
 
         assert.deepEqual(
@@ -263,6 +262,60 @@ it.layer(getTestDB())("a host sandbox", (it) => {
         assert.equal(mac.vms.has(ask.name), false);
         assert.equal(yield* api.ownDriveStands(ask.name), false);
       }),
+  );
+
+  it.effect("stops a VM only through its current run, and records it stopped once its Mac is", () =>
+    Effect.gen(function* () {
+      const { api, ask, mac, answering } = yield* openHostAgent(true);
+
+      const before = yield* answeredUntilDone(api.getOrCreate(ask), answering);
+      yield* TestClock.adjust(Duration.seconds(1));
+      yield* answeredUntilDone(api.stop(before), answering);
+      const resumed = yield* answeredUntilDone(api.resume(ask.name), answering);
+      yield* answeredUntilDone(api.stop(before), answering);
+      const afterStale = mac.vms.get(ask.name);
+
+      mac.refuses.add(SANDBOX_REQUEST_KIND.STOP);
+      yield* Effect.result(answeredUntilDone(api.stop(resumed), answering));
+      const listed = yield* answeredUntilDone(api.get(ask.name), answering);
+
+      assert.equal(afterStale, SANDBOX_VM_STATE.RUNNING);
+      assert.equal(listed?.status, "running");
+    }),
+  );
+
+  it.effect("runs a command as the VM's own user unless it asks for root", () =>
+    Effect.gen(function* () {
+      const { api, ask, mac, answering } = yield* openHostAgent(true);
+
+      const opened = yield* answeredUntilDone(api.getOrCreate(ask), answering);
+      const asked = { command: "true", args: [] };
+      yield* answeredUntilDone(api.start(opened, { ...asked, sudo: false }), answering);
+      yield* answeredUntilDone(api.start(opened, { ...asked, sudo: true }), answering);
+
+      const users = mac.seen
+        .filter((each) => each.kind === SANDBOX_REQUEST_KIND.START_COMMAND)
+        .map((each) => each.args["user"]);
+
+      assert.deepEqual(users, ["agent", "root"]);
+    }),
+  );
+
+  it.effect("leaves no VM behind when its set-up fails or no key ring can seal its create", () =>
+    Effect.gen(function* () {
+      const { api, unsealed, ask, mac, answering } = yield* openHostAgent(true);
+
+      const failingSetUp = () => Promise.reject(new Error("set-up failed"));
+      yield* Effect.result(answeredUntilDone(api.getOrCreate(ask, failingSetUp), answering));
+      const afterSetUp = yield* api.ownDriveStands(ask.name);
+
+      const other = { ...ask, name: `agent-sandbox-${randomUUID()}` };
+      yield* Effect.result(answeredUntilDone(unsealed.create(other), answering));
+
+      assert.equal(afterSetUp, false);
+      assert.equal(mac.vms.size, 0);
+      assert.deepEqual(yield* hostSandboxNamed(other.name), Option.none());
+    }),
   );
 
   it.effect("refuses what a VM on a Mac cannot do as unsupported, before asking the Mac", () =>
