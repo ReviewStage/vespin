@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { zstdCompressSync } from "node:zlib";
 import { AGENT_USER, CODEX_PIN } from "@repo/agent-runner/pins";
-import type { DatabaseServices } from "@repo/database/core/query";
+import { type DatabaseServices, inTransaction, type StoreFailure } from "@repo/database/core/query";
 import {
+  beginHostSandboxRun,
   claimIdleHostSandbox,
   type HostSandbox as HostSandboxRow,
   hostAgentOf,
@@ -10,6 +11,7 @@ import {
   hostSandboxesTagged,
   hostSandboxNamed,
   idleHostSandboxes,
+  lockedHostSandboxRun,
   markHostSandboxRunning,
   markHostSandboxStarted,
   markHostSandboxStoppedInRun,
@@ -25,6 +27,7 @@ import {
   queueSandboxRequest,
   takeSandboxRequestOutcome,
   withdrawSandboxRequest,
+  withdrawWaitingSandboxRequests,
 } from "@repo/database/models/sandbox-request-store";
 import { HOST_SANDBOX_KIND, HOST_SANDBOX_STATE } from "@repo/database/schemas/host-sandbox";
 import { TOPIC } from "@repo/database/sync/notification";
@@ -126,6 +129,10 @@ const VMS_UNAVAILABLE_WHY: Readonly<Record<DeviceVmsUnavailable, string>> = {
 export const HOST_SANDBOX_IDLE = SANDBOX_IDLE;
 
 const IDLE_SWEEP = { BATCH: 50, CONCURRENCY: 8 } as const;
+
+const QUEUED = { WAITING: "waiting", OFFLINE: "offline", SUPERSEDED: "superseded" } as const;
+
+const SUPERSEDED_BY_WAKE: readonly SandboxRequestKind[] = [SANDBOX_REQUEST_KIND.STOP];
 
 const IMAGE_DIGEST = /^sha256:[0-9a-f]{64}$/u;
 
@@ -277,12 +284,13 @@ function hostChannel({ context, keys }: HostSandboxNeeds) {
       return machine.value;
     });
 
-  const asked = <K extends SandboxRequestKind>(
+  const askedWhen = <K extends SandboxRequestKind>(
     call: SandboxCall,
     row: RequestRow,
     request: RequestOf<K>,
+    stillWanted: Effect.Effect<boolean, StoreFailure, DatabaseServices>,
     wait: Duration.Duration = HOST_SANDBOX.ANSWER_WAIT,
-  ): Effect.Effect<AnswerOf<K>, SandboxUnavailable> => {
+  ): Effect.Effect<Option.Option<AnswerOf<K>>, SandboxUnavailable> => {
     const kind: K = request.kind;
     const store = stored(call);
 
@@ -291,17 +299,27 @@ function hostChannel({ context, keys }: HostSandboxNeeds) {
       yield* standing(call, row.userId, row.deviceId);
       const id = randomUUID();
 
-      const outcome = yield* Effect.gen(function* () {
-        const queued = yield* store(
-          queueSandboxRequest(sealing, row.userId, {
-            id,
-            deviceId: row.deviceId,
-            sandboxName: row.name,
-            request,
-          }),
-        );
+      const enqueued = Effect.gen(function* () {
+        if (!(yield* stillWanted)) return QUEUED.SUPERSEDED;
 
-        if (!queued) return yield* Effect.fail(unavailable(call, SAID.OFFLINE, true));
+        const queued = yield* queueSandboxRequest(sealing, row.userId, {
+          id,
+          deviceId: row.deviceId,
+          sandboxName: row.name,
+          request,
+        });
+
+        return queued ? QUEUED.WAITING : QUEUED.OFFLINE;
+      });
+
+      const outcome = yield* Effect.gen(function* () {
+        const queued = yield* store(inTransaction(enqueued));
+
+        if (queued === QUEUED.SUPERSEDED) return Option.none();
+
+        if (queued === QUEUED.OFFLINE) {
+          return yield* Effect.fail(unavailable(call, SAID.OFFLINE, true));
+        }
 
         const held = yield* heldUntil(
           store(takeSandboxRequestOutcome(sealing, row.userId, id)),
@@ -311,12 +329,16 @@ function hostChannel({ context, keys }: HostSandboxNeeds) {
           wait,
         );
 
-        return Option.flatMap(held, ({ read }) => read);
+        return Option.some(Option.flatMap(held, ({ read }) => read));
       }).pipe(Effect.ensuring(Effect.ignore(store(withdrawSandboxRequest(row.userId, id)))));
 
-      if (Option.isNone(outcome))
+      if (Option.isNone(outcome)) return Option.none();
+
+      if (Option.isNone(outcome.value)) {
         return yield* Effect.fail(unavailable(call, SAID.NO_ANSWER, true));
-      const read = outcome.value;
+      }
+
+      const read = outcome.value.value;
 
       if (read.outcome === SANDBOX_OUTCOME.UNSUPPORTED) {
         return yield* Effect.fail(unavailable(call, SAID.NOT_YET));
@@ -328,9 +350,21 @@ function hostChannel({ context, keys }: HostSandboxNeeds) {
 
       if (!answered(read.answer, kind)) return yield* Effect.fail(unavailable(call, SAID.AMISS));
 
-      return read.answer;
+      return Option.some(read.answer);
     }).pipe(Effect.withSpan("web/hostSandboxRequest", { attributes: { kind } }));
   };
+
+  const asked = <K extends SandboxRequestKind>(
+    call: SandboxCall,
+    row: RequestRow,
+    request: RequestOf<K>,
+    wait: Duration.Duration = HOST_SANDBOX.ANSWER_WAIT,
+  ): Effect.Effect<AnswerOf<K>, SandboxUnavailable> =>
+    Effect.flatMap(askedWhen(call, row, request, Effect.succeed(true), wait), (answer) =>
+      Option.isSome(answer)
+        ? Effect.succeed(answer.value)
+        : Effect.die("an unconditional host request was superseded"),
+    );
 
   const found = (call: SandboxCall, name: string) =>
     Effect.map(stored(call)(hostSandboxNamed(name)), (row) =>
@@ -353,17 +387,31 @@ function hostChannel({ context, keys }: HostSandboxNeeds) {
       Option.isSome(row) ? Effect.succeed(row.value) : Effect.fail(new SandboxGone({ call })),
     );
 
-  return { stored, ring, standing, asked, found, rowOf, foundTarget, targetRow };
+  return { stored, ring, standing, asked, askedWhen, found, rowOf, foundTarget, targetRow };
 }
 
 export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
-  const { stored, ring, standing, asked, found, rowOf, foundTarget, targetRow } =
+  const { stored, ring, standing, asked, askedWhen, found, rowOf, foundTarget, targetRow } =
     hostChannel(needs);
 
   const started = (call: SandboxCall, row: HostSandboxRow) =>
     Effect.gen(function* () {
-      yield* asked(call, row, { kind: SANDBOX_REQUEST_KIND.START, args: {} });
       const at = new Date(yield* Clock.currentTimeMillis);
+
+      const superseding = Effect.gen(function* () {
+        yield* lockedHostSandboxRun(row.name);
+        yield* withdrawWaitingSandboxRequests(
+          row.userId,
+          row.deviceId,
+          row.name,
+          SUPERSEDED_BY_WAKE,
+        );
+        yield* beginHostSandboxRun(row.name, at);
+
+        return true;
+      });
+
+      yield* askedWhen(call, row, { kind: SANDBOX_REQUEST_KIND.START, args: {} }, superseding);
       yield* stored(call)(markHostSandboxStarted(row.name, at));
 
       return { ...row, desiredState: HOST_SANDBOX_STATE.RUNNING, startedAt: at, lastUsedAt: at };
@@ -374,9 +422,27 @@ export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
       const row = yield* foundTarget(call, target);
 
       if (Option.isNone(row) || row.value.desiredState === HOST_SANDBOX_STATE.CREATING) return;
-      yield* asked(call, row.value, { kind: SANDBOX_REQUEST_KIND.STOP, args: {} });
+      const read = row.value;
 
-      if (row.value.desiredState === HOST_SANDBOX_STATE.RUNNING) {
+      const sameRun = Effect.map(
+        lockedHostSandboxRun(read.name),
+        Option.exists(
+          (now) =>
+            now.desiredState === read.desiredState &&
+            now.startedAt.getTime() === read.startedAt.getTime(),
+        ),
+      );
+
+      const stopping = yield* askedWhen(
+        call,
+        read,
+        { kind: SANDBOX_REQUEST_KIND.STOP, args: {} },
+        sameRun,
+      );
+
+      if (Option.isNone(stopping)) return;
+
+      if (read.desiredState === HOST_SANDBOX_STATE.RUNNING) {
         yield* stored(call)(markHostSandboxStoppedInRun(row.value.name, row.value.startedAt));
       }
     });
@@ -761,7 +827,7 @@ const stoppedIfStillIdle = (sandbox: SandboxService, row: HostSandboxRow, before
   Effect.gen(function* () {
     if (!(yield* claimedIdle(row, before))) return 0;
     yield* sandbox
-      .stop(row.name)
+      .stop({ name: row.name, running: runningOf(row) })
       .pipe(
         Effect.tapError(() =>
           Effect.ignore(
