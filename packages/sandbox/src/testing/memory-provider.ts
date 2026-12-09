@@ -24,6 +24,7 @@ import {
   type SandboxFile,
   type SandboxSource,
   type SandboxStatus,
+  UP_STATUSES,
 } from "../vocabulary.js";
 import { quotedWordAt, shellStatements } from "./shell-words.js";
 
@@ -176,13 +177,33 @@ const SaidSchema = Schema.Struct({
 
 const saidOf = Schema.decodeUnknownOption(SaidSchema);
 
-const MEMORY_STATE = { RUNNING: "running", SUSPENDED: "suspended", STOPPED: "stopped" } as const;
+const MEMORY_STATE = {
+  PENDING: "pending",
+  RUNNING: "running",
+  SUSPENDED: "suspended",
+  STOPPING: "stopping",
+  STOPPED: "stopped",
+  FAILED: "failed",
+} as const;
+
+type MemoryState = (typeof MEMORY_STATE)[keyof typeof MEMORY_STATE];
 
 const STATUS_OF_MEMORY_STATE = {
+  [MEMORY_STATE.PENDING]: SANDBOX_STATUS.STARTING,
   [MEMORY_STATE.RUNNING]: SANDBOX_STATUS.RUNNING,
   [MEMORY_STATE.SUSPENDED]: SANDBOX_STATUS.RUNNING,
+  [MEMORY_STATE.STOPPING]: SANDBOX_STATUS.STOPPING,
   [MEMORY_STATE.STOPPED]: SANDBOX_STATUS.STOPPED,
-} as const satisfies Record<(typeof MEMORY_STATE)[keyof typeof MEMORY_STATE], SandboxStatus>;
+  [MEMORY_STATE.FAILED]: SANDBOX_STATUS.FAILED,
+} as const satisfies Record<MemoryState, SandboxStatus>;
+
+const MEMORY_STATE_OF_STATUS = {
+  [SANDBOX_STATUS.STARTING]: MEMORY_STATE.PENDING,
+  [SANDBOX_STATUS.RUNNING]: MEMORY_STATE.RUNNING,
+  [SANDBOX_STATUS.STOPPING]: MEMORY_STATE.STOPPING,
+  [SANDBOX_STATUS.STOPPED]: MEMORY_STATE.STOPPED,
+  [SANDBOX_STATUS.FAILED]: MEMORY_STATE.FAILED,
+} as const satisfies Record<SandboxStatus, MemoryState>;
 
 const memoryStateOfInfo = Schema.decodeUnknownOption(
   Schema.Struct({ state: Schema.Literals(Object.values(MEMORY_STATE)) }),
@@ -205,8 +226,7 @@ function refusal(
 }
 
 function upCount(state: MemorySandboxState): number {
-  return [...state.sandboxes.values()].filter((each) => each.status === SANDBOX_STATUS.RUNNING)
-    .length;
+  return [...state.sandboxes.values()].filter((each) => UP_STATUSES.has(each.status)).length;
 }
 
 export const memoryStateOf: SandboxStateReader = (_instance, info) =>
@@ -235,9 +255,9 @@ export function memoryRefusal(cause: unknown): ProviderRefusal {
 }
 
 function infoStatusOf(record: MemorySandboxRecord): InstanceInfo["status"] {
-  if (record.failed === true) return "error";
+  if (record.failed === true || record.status === SANDBOX_STATUS.FAILED) return "error";
 
-  return record.status === SANDBOX_STATUS.STOPPED ? "stopped" : "running";
+  return UP_STATUSES.has(record.status) ? "running" : "stopped";
 }
 
 function counter(prefix: string): () => string {
@@ -484,7 +504,7 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
   const upOf = (handle: MemoryHandle) => {
     const record = recordOf(handle);
 
-    if (record.status !== SANDBOX_STATUS.RUNNING) {
+    if (!UP_STATUSES.has(record.status)) {
       throw refusal(ANSWER.GONE, "the sandbox has stopped");
     }
 
@@ -703,7 +723,7 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
   const resumed = (record: MemorySandboxRecord) => {
     refused(MEMORY_CALL.RESUME, record.name);
 
-    if (record.status === SANDBOX_STATUS.RUNNING) return record;
+    if (UP_STATUSES.has(record.status)) return record;
 
     if (record.snapshotId !== undefined && state.goneSnapshots.has(record.snapshotId)) {
       throw refusal(ANSWER.GONE, "snapshot not found");
@@ -717,9 +737,11 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
   };
 
   const nativeStateOf = (record: MemorySandboxRecord) => {
-    if (record.status === SANDBOX_STATUS.RUNNING) return MEMORY_STATE.RUNNING;
+    if (record.status === SANDBOX_STATUS.STOPPED && hooks.wakesOnUse === true) {
+      return MEMORY_STATE.SUSPENDED;
+    }
 
-    return hooks.wakesOnUse === true ? MEMORY_STATE.SUSPENDED : MEMORY_STATE.STOPPED;
+    return MEMORY_STATE_OF_STATUS[record.status];
   };
 
   const infoOf = (handle: MemoryHandle): InstanceInfo => {
@@ -791,7 +813,7 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
           if (notFound(MEMORY_CALL.DESTROY, name)) return;
           const record = recordOf({ name });
 
-          if (record.status === SANDBOX_STATUS.RUNNING) stop(record);
+          if (UP_STATUSES.has(record.status)) stop(record);
           state.sandboxes.delete(name);
           state.deleted.push(name);
         },

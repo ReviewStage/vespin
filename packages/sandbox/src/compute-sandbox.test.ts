@@ -596,3 +596,22 @@ it.effect("a skill tree of many files is written whole in a few writes", () =>
     );
   }),
 );
+
+it.effect.each([
+  { status: SANDBOX_STATUS.STARTING, answered: { opened: "reused", deleted: [] } },
+  { status: SANDBOX_STATUS.STOPPING, answered: { opened: "SandboxEnding", deleted: [] } },
+])(
+  "a reopen of a sandbox its provider reports $status is answered as it stands",
+  ({ status, answered }) =>
+    Effect.gen(function* () {
+      const memory = memorySandbox();
+      memory.stand({ name: NAME, status });
+
+      const opened = yield* memory.service.getOrCreate({ ...CREATE_ASK, id: NAME }).pipe(
+        Effect.map((each) => (each.created ? "created" : "reused")),
+        Effect.catch((failure) => Effect.succeed(failure._tag)),
+      );
+
+      assert.deepEqual({ opened, deleted: memory.state.deleted }, answered);
+    }),
+);
