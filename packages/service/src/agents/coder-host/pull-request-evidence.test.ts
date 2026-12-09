@@ -275,6 +275,13 @@ it.layer(Layer.merge(getTestDB(), memoryBlobStore().layer))("post_pull_request_e
           github.body(),
           `Invitations now expire.\n\n${section(LINES.slice(0, 1))}\n\n${footer}`,
         );
+
+        const quoted = `An example:\n\n\`\`\`\n${footer}\n\`\`\`\n\nMore words.`;
+        const example = repository(ASSETS.STANDS, quoted);
+
+        yield* post(opened, example, { repository: RELAY_FULL_NAME, number: NUMBER, lines: LINES });
+
+        assert.equal(example.body(), `${quoted}\n\n${section(LINES)}`);
       }),
   );
 

@@ -2,16 +2,17 @@ import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { type Agent, readAgent } from "@repo/database/models/agent-store";
 import { readManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import {
-  readAgentOriginsUngated,
   readOriginRunAutomation,
+  readSubjectOrigins,
   type SubjectOrigin,
 } from "@repo/database/models/origins";
 import { slackThreadOfChatRoot } from "@repo/database/models/slack-installation-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
-import { ORIGIN_KIND } from "@repo/database/origin-vocabulary";
+import { ORIGIN_KIND, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { Effect, Option } from "effect";
+import { escapePattern } from "@repo/features/text-escape";
+import { Effect, Option, Predicate } from "effect";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { SlackBot } from "../../slack/slack-bot.js";
 import { workspaceStepOf } from "../written-mentions.js";
@@ -23,9 +24,14 @@ const FOOTER_MARK = {
   CLOSE: `<!-- /${MARK}:started -->`,
 } as const;
 
-const FOOTER_BOUNDS = { MAX_NAME_CHARS: 80 } as const;
+const FOOTER_BOUNDS = { MAX_NAME_CHARS: 80, DEADLINE: "5 seconds" } as const;
 
 const SEPARATOR = " · ";
+
+const STANDING_FOOTER = new RegExp(
+  `(?<=^|\\n)${escapePattern(FOOTER_MARK.OPEN)}\\n<sub>[^\\n]*</sub>\\n${escapePattern(FOOTER_MARK.CLOSE)}\\s*$`,
+  "u",
+);
 
 const STARTED_LABEL = {
   SLACK: "Slack message",
@@ -109,11 +115,8 @@ const chatOrigin = (
   Effect.gen(function* () {
     const line = yield* readManagerChatMessage(userId, source.managerId, source.chatId);
 
-    const root = Option.match(line, {
-      onNone: () => source.chatId,
-      onSome: (read) => read.threadRoot ?? read.id,
-    });
-
+    if (Option.isNone(line)) return NOTHING_READ;
+    const root = line.value.threadRoot ?? line.value.id;
     const slack = yield* chatLineSlackLink(userId, source.managerId, root);
 
     const startedFrom = Option.match(slack, {
@@ -127,7 +130,7 @@ const chatOrigin = (
       }),
     });
 
-    return { startedFrom, requesterName: Option.getOrUndefined(line)?.authorName };
+    return { startedFrom, requesterName: line.value.authorName };
   });
 
 const runOrigin = (step: string, runId: string): FooterEffect<OriginReading> =>
@@ -175,7 +178,9 @@ function readOrigin(
 
 const requesterName = (agent: Agent, first: SubjectOrigin | undefined) =>
   Effect.gen(function* () {
-    const requester = first?.requesterUserId ?? agent.userId;
+    const requester = first === undefined ? agent.userId : first.requesterUserId;
+
+    if (requester === null) return undefined;
     const names = yield* readAccountNames([requester]);
 
     return names.get(requester);
@@ -184,7 +189,12 @@ const requesterName = (agent: Agent, first: SubjectOrigin | undefined) =>
 const footerOf = (userId: string, agent: Agent): FooterEffect<string> =>
   Effect.gen(function* () {
     const step = yield* workspaceStepOf(userId, agent.organizationId);
-    const [first] = yield* readAgentOriginsUngated(agent.id);
+
+    const [first] = yield* readSubjectOrigins(userId, {
+      kind: ORIGIN_SUBJECT.AGENT,
+      agentId: agent.id,
+    });
+
     const read = yield* readOrigin(userId, step, first);
     const name = read.requesterName ?? (yield* requesterName(agent, first));
     const requestedBy = name === undefined || name.trim() === "" ? undefined : plainText(name);
@@ -201,7 +211,12 @@ export const pullRequestFooter = (
   agent: Agent,
 ): Effect.Effect<string | undefined, never, DatabaseServices | SlackBot> =>
   footerOf(userId, agent).pipe(
-    Effect.tapError(logStoreFailure),
+    Effect.timeout(FOOTER_BOUNDS.DEADLINE),
+    Effect.tapError((failure) =>
+      Predicate.isTagged(failure, "TimeoutError")
+        ? Effect.logWarning("A pull request's footer was not read in time")
+        : logStoreFailure(failure),
+    ),
     Effect.orElseSucceed(() => undefined),
   );
 
@@ -213,12 +228,22 @@ export function withFooter(body: string, footer: string | undefined, maxChars: n
   return footed.length > maxChars ? body : footed;
 }
 
-export function beforeFooter(body: string, section: string): string | undefined {
-  const at = body.lastIndexOf(`\n${FOOTER_MARK.OPEN}\n`);
+function trailingFooter(body: string): RegExpExecArray | null {
+  return STANDING_FOOTER.exec(body);
+}
 
-  if (at === -1 && !body.startsWith(`${FOOTER_MARK.OPEN}\n`)) return undefined;
-  const head = body.slice(0, Math.max(at, 0)).trimEnd();
-  const footer = body.slice(Math.max(at + 1, 0));
+export function withoutFooter(body: string): string {
+  const found = trailingFooter(body);
+
+  return found === null ? body : body.slice(0, found.index).trimEnd();
+}
+
+export function beforeFooter(body: string, section: string): string | undefined {
+  const found = trailingFooter(body);
+
+  if (found === null) return undefined;
+  const head = body.slice(0, found.index).trimEnd();
+  const footer = found[0].trim();
 
   return head === "" ? `${section}\n\n${footer}` : `${head}\n\n${section}\n\n${footer}`;
 }

@@ -40,7 +40,7 @@ import { attachmentBytes } from "../../storage/attachment-bytes.js";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
 import { agentRepositoryToken, type CheckoutServices } from "./checkout.js";
 import { chosenExtra, listedRepositories } from "./pull-request.js";
-import { beforeFooter } from "./pull-request-footer.js";
+import { beforeFooter, withoutFooter } from "./pull-request-footer.js";
 
 const EVIDENCE_BOUNDS = {
   MAX_LINES: 6,
@@ -246,7 +246,7 @@ const STANDING_SECTION = new RegExp(
   "u",
 );
 
-function withEvidence(body: string, section: string): string {
+function withEvidenceOnly(body: string, section: string): string {
   if (STANDING_SECTION.test(body)) return body.replace(STANDING_SECTION, () => section);
   const footed = beforeFooter(body, section);
 
@@ -254,6 +254,14 @@ function withEvidence(body: string, section: string): string {
   const kept = body.trimEnd();
 
   return kept === "" ? section : `${kept}\n\n${section}`;
+}
+
+function withEvidence(body: string, section: string): string {
+  const footed = withEvidenceOnly(body, section);
+
+  return footed.length > EVIDENCE_BOUNDS.MAX_BODY_CHARS
+    ? withEvidenceOnly(withoutFooter(body), section)
+    : footed;
 }
 
 const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(function* (
