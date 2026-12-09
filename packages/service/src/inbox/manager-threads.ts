@@ -3,7 +3,6 @@ import { InstantColumnSchema } from "@repo/database/models/columns";
 import { markThreadRead } from "@repo/database/models/thread-reads";
 import { agentVisibleTo } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
-import { member } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { chatColumnsOf, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
@@ -157,10 +156,6 @@ function threadsReadBy(userId: string, selection: SelectedFields, narrowed: SQL 
     .select(selection)
     .from(THREAD_ROOT_TABLE)
     .innerJoin(agentTable, eq(agentTable.id, THREAD_ROOT.agentId))
-    .innerJoin(
-      member,
-      and(eq(member.organizationId, agentTable.organizationId), eq(member.userId, userId)),
-    )
     .leftJoin(
       threadRead,
       and(
