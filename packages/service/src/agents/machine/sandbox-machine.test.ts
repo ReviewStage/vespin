@@ -377,9 +377,10 @@ it.effect("a sweep that lands while a discard holds its session waits for the di
     );
 
     assert.ok(Option.isSome(found));
-    yield* lifecycle.discard(found.value);
-    yield* Fiber.join(sweep);
-    vi.restoreAllMocks();
+    yield* Effect.ensuring(
+      Effect.andThen(lifecycle.discard(found.value), Fiber.join(sweep)),
+      Effect.sync(() => vi.restoreAllMocks()),
+    );
 
     expect(sweptDuringDiscard).toEqual([false]);
   }).pipe(Effect.provide(Layer.merge(getTestDB(), NO_GITHUB))),

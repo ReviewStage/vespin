@@ -620,15 +620,17 @@ const releasedSnapshot = (api: SandboxService, snapshotId: string) =>
   );
 
 const startSnapshotSandbox = (api: SandboxService, provider: string | null) =>
-  provider === null || provider === api.provider
-    ? Effect.succeed(Option.some(api))
-    : Effect.flatMap(SandboxRegistry, (registry) => {
-        const known = registry.cloudProviders.find((each) => each === provider);
+  provider === null
+    ? Effect.succeed(Option.none<SandboxService>())
+    : provider === api.provider
+      ? Effect.succeed(Option.some(api))
+      : Effect.flatMap(SandboxRegistry, (registry) => {
+          const known = registry.cloudProviders.find((each) => each === provider);
 
-        return known === undefined
-          ? Effect.succeed(Option.none<SandboxService>())
-          : Effect.map(registry.cloud(known), Option.some);
-      });
+          return known === undefined
+            ? Effect.succeed(Option.none<SandboxService>())
+            : Effect.map(registry.cloud(known), Option.some);
+        });
 
 export const startSnapshotReleased = (
   api: SandboxService,

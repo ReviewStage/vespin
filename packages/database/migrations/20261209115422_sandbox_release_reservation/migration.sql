@@ -32,7 +32,7 @@ ALTER TABLE "sandbox_release_tombstone" ALTER COLUMN "due_at" SET DEFAULT now();
 --> statement-breakpoint
 UPDATE "agent" AS "fork" SET "started_from" = "fork"."started_from" || jsonb_build_object('snapshotProvider', coalesce((
 	SELECT "source"."sandbox_provider" FROM "agent" AS "source"
-	WHERE "source"."id"::text = "fork"."started_from" ->> 'agentId'
+	WHERE "source"."id" = CASE WHEN "fork"."started_from" ->> 'agentId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN ("fork"."started_from" ->> 'agentId')::uuid END
 ), 'vercel'))
 WHERE "fork"."started_from" ->> 'snapshot' IS NOT NULL AND "fork"."started_from" ->> 'snapshotProvider' IS NULL;
 --> statement-breakpoint
@@ -65,7 +65,7 @@ BEGIN
 	SELECT
 		coalesce(OLD."started_from" ->> 'snapshotProvider', (
 			SELECT "source"."sandbox_provider" FROM "agent" AS "source"
-			WHERE "source"."id"::text = OLD."started_from" ->> 'agentId'
+			WHERE "source"."id" = CASE WHEN OLD."started_from" ->> 'agentId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN (OLD."started_from" ->> 'agentId')::uuid END
 		), 'vercel'),
 		coalesce(OLD."started_from" ->> 'snapshotNamespace', ''),
 		OLD."started_from" ->> 'snapshot',
@@ -80,8 +80,6 @@ BEGIN
 END
 $$;
 --> statement-breakpoint
-DROP TRIGGER "start_snapshot_release_deleted" ON "agent";
---> statement-breakpoint
-CREATE TRIGGER "start_snapshot_release_deleted" BEFORE DELETE ON "agent" FOR EACH ROW
+CREATE OR REPLACE TRIGGER "start_snapshot_release_deleted" BEFORE DELETE ON "agent" FOR EACH ROW
 	WHEN ((OLD."started_from" ->> 'snapshot') IS NOT NULL)
 	EXECUTE FUNCTION "start_snapshot_release_tombstone"();
