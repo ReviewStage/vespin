@@ -148,9 +148,9 @@ env:
     element: "Write a number in Invites a member may send a day."
     direction: DOWN
 - swipe:
-    from:
-      text: "Write a number in Invites a member may send a day."
-    direction: DOWN
+    start: "50%, 40%"
+    end: "50%, 30%"
+    duration: 1200
 - scrollUntilVisible:
     element:
       id: "answer-field-Invites a member may send a day"
