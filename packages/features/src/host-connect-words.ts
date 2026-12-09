@@ -3,11 +3,11 @@ import { HOST_PAIRING_CALL_FAILURE, type HostPairingFailed } from "./host-pairin
 import type { HostPairingAnswer } from "./host-wire.js";
 import { cleanMachineName } from "./machine-name.js";
 import { clockText, momentText } from "./time-format.js";
-import { readFailedWords, readingWords } from "./words.js";
+import { loadingWords, readFailedWords } from "./words.js";
 
 export const HOST_CONNECT_WORDS = {
   TITLE: "Connect a machine",
-  READING: readingWords("the code"),
+  READING: loadingWords("the code"),
   MATCH: "Connect it only if you ran the command on it, and this code matches the one it shows.",
   CONNECT: "Connect",
   CONNECTING: "Connecting",

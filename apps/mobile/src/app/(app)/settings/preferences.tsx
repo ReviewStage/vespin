@@ -1,5 +1,5 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
-import { readingWords } from "@repo/features/words";
+import { loadingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccount, selectAppSettingsView } from "@repo/host/app-state-reads";
@@ -72,7 +72,7 @@ export default function PreferencesScreen() {
       <Screen ground={SCREEN_GROUND.GROUPED}>
         <SettingsForm>
           <ListSection>
-            <LoadingRow words={readingWords("your settings")} />
+            <LoadingRow words={loadingWords("your settings")} />
           </ListSection>
         </SettingsForm>
       </Screen>

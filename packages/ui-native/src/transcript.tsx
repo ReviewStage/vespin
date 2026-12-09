@@ -234,7 +234,7 @@ const OLDER_WORDS = {
 
 const GAP_WORDS = {
   WAITING: "Earlier messages",
-  READING: "Reading earlier messages",
+  READING: "Loading earlier messages",
   HINT: "Reads the messages between these",
 } as const;
 

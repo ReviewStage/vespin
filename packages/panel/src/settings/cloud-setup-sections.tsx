@@ -8,7 +8,7 @@ import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { knownTaskSectionIcon, type TaskSectionIcon } from "@repo/features/task-section-wire";
 import { momentText } from "@repo/features/time-format";
-import { readingWords } from "@repo/features/words";
+import { loadingWords } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import {
   type CloudSetupScriptRun,
@@ -1330,7 +1330,7 @@ export function CloudSetupSections({
       onRetry={setup.retry}
     />
   ) : answer === undefined ? (
-    <SettingsRowsSkeleton label={readingWords("the scripts")} rows={[SCRIPT_ROW_SKELETON]} />
+    <SettingsRowsSkeleton label={loadingWords("the scripts")} rows={[SCRIPT_ROW_SKELETON]} />
   ) : undefined;
 
   return (

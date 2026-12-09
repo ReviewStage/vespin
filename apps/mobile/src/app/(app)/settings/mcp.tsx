@@ -10,7 +10,7 @@ import {
 } from "@repo/features/mcp-clients-words";
 import { FIRST_PARTY_OAUTH_CLIENT_ID } from "@repo/features/oauth-client-ids";
 import { agoText, provenanceText } from "@repo/features/time-format";
-import { readingWords } from "@repo/features/words";
+import { loadingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccount, selectMcpClients } from "@repo/host/app-state-reads";
 import {
@@ -39,7 +39,7 @@ import { useWrite } from "../../../use-write.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
-const READING = readingWords("the connected apps");
+const READING = loadingWords("the connected apps");
 
 const COPY_COMMAND = {
   INSTALL: "Copy install command",

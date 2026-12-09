@@ -1,6 +1,6 @@
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { TasksTreeAnswer } from "@repo/features/tasks-view";
-import { noMatchWords, readingWords, TERM } from "@repo/features/words";
+import { loadingWords, noMatchWords, TERM } from "@repo/features/words";
 import {
   cssCustomProperties,
   ERROR_STATE_PLACEMENT,
@@ -46,7 +46,7 @@ const SEARCH_SCOPE = {
 type SearchScope = (typeof SEARCH_SCOPE)[keyof typeof SEARCH_SCOPE];
 
 const TREE_WORDS = {
-  READING: readingWords(TERM.FILE.many),
+  READING: loadingWords(TERM.FILE.many),
   NO_MATCH: noMatchWords(TERM.FILE),
   CUT_SHORT: "Some folders hold more than the tree lists. Open them on GitHub to see the rest.",
 } as const;

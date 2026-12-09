@@ -91,7 +91,7 @@ const WORDS = {
     "The latest instructions could not be read, so these can't be edited yet.",
   ARCHIVE: "Archive",
   ARCHIVE_LINE: "It stops and leaves the sidebar. Unarchive brings it back.",
-  READING: "Reading",
+  READING: "Loading",
   UNARCHIVE: "Unarchive",
   UNARCHIVE_LINE: "It comes back to the sidebar.",
   DELETE: "Delete",

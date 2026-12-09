@@ -19,7 +19,7 @@ env:
           timeout: 10000
       - takeScreenshot: manager-chat-gap
       - tapOn: "Earlier messages"
-      - assertVisible: "Reading earlier messages"
+      - assertVisible: "Loading earlier messages"
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
@@ -31,7 +31,7 @@ env:
       - runFlow:
           file: subflows/scroll-in.yaml
           env:
-            ELEMENT: "(Reading e|E)arlier messages"
+            ELEMENT: "(Loading e|E)arlier messages"
             DIRECTION: UP
       - swipe:
           start: "50%, 35%"
@@ -39,7 +39,7 @@ env:
           duration: 1200
       - takeScreenshot: manager-chat-gap
 - extendedWaitUntil:
-    notVisible: "(Reading e|E)arlier messages"
+    notVisible: "(Loading e|E)arlier messages"
     timeout: 60000
 - runFlow:
     file: subflows/scroll-in.yaml

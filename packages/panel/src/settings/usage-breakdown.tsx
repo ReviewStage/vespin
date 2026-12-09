@@ -2,7 +2,7 @@ import type { BillingBreakdownAnswer } from "@repo/features/billing-wire";
 import { formatCount } from "@repo/features/number-format";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { formatMonth } from "@repo/features/time-format";
-import { countWords, readingWords } from "@repo/features/words";
+import { countWords, loadingWords } from "@repo/features/words";
 import {
   RepositoryRowMark,
   SETTINGS_ROW_MARK_WIDTH,
@@ -168,7 +168,7 @@ export function UsageBreakdownSections({
   }
 
   if (breakdown.data === undefined) {
-    return <SettingsRowsSkeleton label={readingWords(WORDS.READING)} rows={[ROW_SKELETON]} />;
+    return <SettingsRowsSkeleton label={loadingWords(WORDS.READING)} rows={[ROW_SKELETON]} />;
   }
 
   return (

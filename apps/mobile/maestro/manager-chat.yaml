@@ -25,7 +25,7 @@ env:
 - extendedWaitUntil:
     visible: "Which pull request is it?"
     timeout: 3000
-- assertNotVisible: "Reading the thread"
+- assertNotVisible: "Loading the thread"
 - assertVisible: "#128, Invite a teammate by email.*"
 - takeScreenshot: manager-thread-kept
 - runFlow:
@@ -48,7 +48,7 @@ env:
     visible: "Ship without it"
     timeout: 3000
 - assertVisible: "Left before it ships.*"
-- assertNotVisible: "Reading the thread"
+- assertNotVisible: "Loading the thread"
 - assertNotVisible: "Audit log step 37 of 37."
 - takeScreenshot: manager-thread-ask-before-read
 - extendedWaitUntil:
@@ -75,7 +75,7 @@ env:
     env:
       ELEMENT: "Left before it ships.*"
       DIRECTION: UP
-- assertVisible: "(Reading e|E)arlier messages"
+- assertVisible: "(Loading e|E)arlier messages"
 - takeScreenshot: manager-thread-ask-gap
 - runFlow:
     file: subflows/leave-thread.yaml
@@ -86,7 +86,7 @@ env:
 - extendedWaitUntil:
     visible: "Bounce note 6 of 6."
     timeout: 60000
-- assertNotVisible: "Reading the thread"
+- assertNotVisible: "Loading the thread"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: manager-thread-old-root-kept

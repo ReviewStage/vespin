@@ -5,7 +5,7 @@ import {
   type WorkspaceTokenRepository,
 } from "@repo/features/github-repositories-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { noMatchWords, readFailedWords, readingWords, TERM } from "@repo/features/words";
+import { loadingWords, noMatchWords, readFailedWords, TERM } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   CONFIRM_LOSS,
@@ -47,9 +47,9 @@ const WORDS = {
   SEARCH: "Search repositories",
   NO_MATCH: noMatchWords(TERM.REPOSITORY),
   NONE: "No repositories",
-  READING: readingWords(TERM.REPOSITORY.many),
+  READING: loadingWords(TERM.REPOSITORY.many),
   NOT_READ: readFailedWords("the repositories"),
-  ROWS_READING: readingWords("token repositories"),
+  ROWS_READING: loadingWords("token repositories"),
   ROWS_NOT_READ: readFailedWords("the token repositories"),
 } as const;
 

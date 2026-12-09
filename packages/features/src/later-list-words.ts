@@ -2,7 +2,7 @@ import { LATER_FILTER, type LaterFilter } from "./later-model.js";
 
 export const LATER_LIST_WORDS = {
   TITLE: "Later",
-  READING: "Reading Later…",
+  READING: "Loading Later…",
   NOT_READ: "Couldn't read Later",
   EMPTY: "Nothing set aside for later",
 } as const;

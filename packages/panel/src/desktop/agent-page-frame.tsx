@@ -4,7 +4,7 @@ import {
   type ManagerView,
 } from "@repo/features/manager-overview-model";
 import { SURFACE_KIND } from "@repo/features/surface-open";
-import { readingWords } from "@repo/features/words";
+import { loadingWords } from "@repo/features/words";
 import {
   CHOICE_BAR_LOOK,
   ChoiceBar,
@@ -114,7 +114,7 @@ function ManagerPageSkeleton({ back }: { back: React.ReactNode | undefined }): R
       )}
       <Fill className="desktop-task-column">
         <Fill as={FILL_ELEMENT.SECTION} className="desktop-agent">
-          <AgentTabSkeleton label={readingWords("the agent")} chat />
+          <AgentTabSkeleton label={loadingWords("the agent")} chat />
         </Fill>
       </Fill>
     </PlaceholderScope>

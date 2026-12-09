@@ -16,7 +16,7 @@ import {
 } from "@repo/features/models-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { TaskRunsOnRequest } from "@repo/features/task-wire";
-import { readFailedWords, readingWords } from "@repo/features/words";
+import { loadingWords, readFailedWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   BUTTON_VARIANT,
@@ -322,7 +322,7 @@ function ManagerCard({
                   {readFailedWords("your default model")}
                 </ErrorState>
               ) : (
-                <Spinner delay label={readingWords("your default model")} />
+                <Spinner delay label={loadingWords("your default model")} />
               )
             }
           </FormField>

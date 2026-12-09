@@ -1,4 +1,4 @@
-import { noMatchWords, readingWords, TERM } from "@repo/features/words";
+import { loadingWords, noMatchWords, TERM } from "@repo/features/words";
 import { SHORTCUT_KEY } from "@repo/settings/shortcuts";
 import { PlusIcon, Shortcut } from "@repo/ui";
 import { CommandDialog, type CommandGroup } from "@repo/ui/command";
@@ -70,7 +70,7 @@ export function TerminalPicker({
       selected={read && start.available ? START_ROW : ""}
       onSelectedChange={() => undefined}
       empty={noMatchWords(TERM.AGENT)}
-      {...(read ? {} : { loading: readingWords(`the task’s ${TERM.AGENT.many}`) })}
+      {...(read ? {} : { loading: loadingWords(`the task’s ${TERM.AGENT.many}`) })}
       foot={<PickerFoot />}
     />
   );

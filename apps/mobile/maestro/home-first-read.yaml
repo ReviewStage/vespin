@@ -21,7 +21,7 @@ env:
       - runFlow:
           file: subflows/scroll-in.yaml
           env:
-            ELEMENT: "Reading tasks"
+            ELEMENT: "Loading tasks"
       - waitForAnimationToEnd:
           timeout: 5000
       - takeScreenshot: home-first-read-reading
@@ -30,7 +30,7 @@ env:
           env:
             LINK: "vespin://fixture/land-tasks-read"
       - extendedWaitUntil:
-          notVisible: "Reading tasks"
+          notVisible: "Loading tasks"
           timeout: 60000
       - runFlow:
           file: subflows/scroll-in.yaml

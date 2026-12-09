@@ -9,11 +9,11 @@ import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
 import { githubAccountPageUrl } from "@repo/features/tasks-model";
 import { formatDate } from "@repo/features/time-format";
 import {
+  loadingWords,
   type Noun,
   noMatchWords,
   noneYetWords,
   readFailedWords,
-  readingWords,
 } from "@repo/features/words";
 import {
   Badge,
@@ -319,7 +319,7 @@ export function WorkspacesScreen({
             onSharedOnlyChange={changeSharedOnly}
           />
         }
-        loadingLabel={readingWords("workspaces")}
+        loadingLabel={loadingWords("workspaces")}
         {...content}
       />,
     );

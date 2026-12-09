@@ -13,7 +13,7 @@ import {
   type WorkspaceTokenRepository,
 } from "@repo/features/github-repositories-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { andList, noMatchWords, readFailedWords, readingWords, TERM } from "@repo/features/words";
+import { andList, loadingWords, noMatchWords, readFailedWords, TERM } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import { ACT_KIND } from "@repo/host/acts";
 import {
@@ -88,7 +88,7 @@ const WORDS = {
   NOT_YOURS: "Added by a teammate",
   NONE: "No repositories",
   NO_MATCH: noMatchWords(TERM.REPOSITORY),
-  READING: readingWords(TERM.REPOSITORY.many),
+  READING: loadingWords(TERM.REPOSITORY.many),
   NOT_READ: readFailedWords("the repositories"),
 } as const;
 

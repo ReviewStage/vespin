@@ -1,5 +1,5 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
-import { ACT_UNREACHED_WORDS, readingWords } from "@repo/features/words";
+import { ACT_UNREACHED_WORDS, loadingWords } from "@repo/features/words";
 import { memberActs, WORKSPACE_ROLE_WORDS } from "@repo/features/workspace-role";
 import {
   MEMBER_WORDS,
@@ -100,7 +100,7 @@ function MemberPage({
               }
             />
           ) : (
-            <EmptyState title={readingWords("the members")} symbol={GLYPH.PERSON} loading />
+            <EmptyState title={loadingWords("the members")} symbol={GLYPH.PERSON} loading />
           )}
         </Screen>
       </>

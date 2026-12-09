@@ -1,9 +1,9 @@
-import { readFailedWords, readingWords } from "@repo/features/words";
+import { loadingWords, readFailedWords } from "@repo/features/words";
 import { HELD_STANDING } from "@repo/host/held-read";
 import { BUTTON_LOOK, EmptyState, GLYPH, TRY_AGAIN_WORDS } from "@repo/ui-native";
 import { useFoundTask } from "../tasks/use-found-task.js";
 
-const READING_TASK = readingWords("the task");
+const READING_TASK = loadingWords("the task");
 
 const TASK_UNREAD = readFailedWords("the task");
 

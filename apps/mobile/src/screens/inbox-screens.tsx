@@ -78,10 +78,10 @@ import { cardTitle } from "@repo/features/plain-words";
 import { SEARCH_FOUND_KIND } from "@repo/features/search-found-model";
 import type { TaskSummary } from "@repo/features/task-wire";
 import {
+  loadingWords,
   noSelectionWords,
   PATH_OPENS,
   readFailedWords,
-  readingWords,
   TERM,
 } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
@@ -222,7 +222,7 @@ const MANAGER_THREAD_ROUTE = "/agents/[id]/thread/[root]";
 
 const INBOX_TITLE = IOS_PLACE_WORDS.INBOX;
 
-const READING_THREAD = readingWords("the thread");
+const READING_THREAD = loadingWords("the thread");
 
 const FEED_WORDS = {
   reading: READING_INBOX,

@@ -6,7 +6,7 @@ import { GapReadFailed } from "./transcript-read-failed.js";
 
 const GAP_WORDS = {
   WAITING: "Earlier messages",
-  READING: "Reading earlier messages",
+  READING: "Loading earlier messages",
 } as const;
 
 export function LogGap({

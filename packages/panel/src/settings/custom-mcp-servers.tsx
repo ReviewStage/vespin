@@ -8,7 +8,7 @@ import {
 } from "@repo/features/custom-mcp-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { readingWords } from "@repo/features/words";
+import { loadingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { SHORTCUT_KEY, type ShortcutChord } from "@repo/settings/shortcuts";
 import {
@@ -556,7 +556,7 @@ export function CustomMcpServersSection(): React.JSX.Element {
   if (read.isPending && read.fetchStatus !== "idle") {
     return (
       <SettingsSectionsSkeleton
-        label={readingWords(CUSTOM_MCP_WORDS.READING)}
+        label={loadingWords(CUSTOM_MCP_WORDS.READING)}
         sections={SECTION_SKELETON}
       />
     );

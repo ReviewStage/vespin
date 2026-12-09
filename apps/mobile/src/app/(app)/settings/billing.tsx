@@ -1,7 +1,7 @@
 import { BILLING_USAGE_KIND, type BillingStatusAnswer } from "@repo/features/billing-wire";
 import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
 import { formatUsd } from "@repo/features/number-format";
-import { readFailedWords, readingWords } from "@repo/features/words";
+import { loadingWords, readFailedWords } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
@@ -45,7 +45,7 @@ const BILLING_WORDS = {
   SET_UP: "Set up billing",
   MANAGE: "Manage billing",
   OUT_LINE: "The card, invoices and usage by day are kept on vespin.dev.",
-  READING: readingWords("billing"),
+  READING: loadingWords("billing"),
   READ_FAILED: readFailedWords("billing"),
 } as const;
 

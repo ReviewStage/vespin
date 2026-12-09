@@ -42,7 +42,7 @@ import {
   sidebarTasks,
   TASK_REGION,
 } from "@repo/features/tasks-model";
-import { noMatchWords, readFailedWords, readingWords, TERM, VERB } from "@repo/features/words";
+import { loadingWords, noMatchWords, readFailedWords, TERM, VERB } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
 import type {
   Workspace,
@@ -329,17 +329,17 @@ const NO_REPOSITORY_LINE = "Open a task with a repository to search its files.";
 
 const FILES_MISSED_LINE = "The files could not be read.";
 
-const READING_LINE = readingWords(`the repository's ${TERM.FILE.many}`);
+const READING_LINE = loadingWords(`the repository's ${TERM.FILE.many}`);
 
-const TASKS_READING_LINE = readingWords(`your ${TERM.TASK.many}`);
+const TASKS_READING_LINE = loadingWords(`your ${TERM.TASK.many}`);
 const TASKS_FAILED_LINE = readFailedWords(`your ${TERM.TASK.many}`);
 
-const INBOX_READING_LINE = readingWords("your inbox");
+const INBOX_READING_LINE = loadingWords("your inbox");
 const INBOX_FAILED_LINE = "Your inbox could not be read.";
 
 const SNIPPET_REACH = 40;
 
-const PEOPLE_READING_LINE = readingWords(`the workspace's ${TERM.MEMBER.many}`);
+const PEOPLE_READING_LINE = loadingWords(`the workspace's ${TERM.MEMBER.many}`);
 const PEOPLE_FAILED_LINE = "The workspace's members could not be read.";
 
 const AUTOMATIONS_FAILED_LINE = "Your automations could not be read.";

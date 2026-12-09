@@ -25,7 +25,7 @@ import {
   personWords,
 } from "@repo/features/person-page-words";
 import { TASKS_READ } from "@repo/features/tasks-view";
-import { readingWords } from "@repo/features/words";
+import { loadingWords } from "@repo/features/words";
 import { managesWorkspace, WORKSPACE_ROLE_WORDS } from "@repo/features/workspace-role";
 import type {
   FormerMember,
@@ -231,7 +231,7 @@ export function PersonScreen() {
   if (workspace === undefined) {
     return (
       <Screen>
-        <EmptyState title={readingWords("the workspace")} symbol={GLYPH.PERSON} loading />
+        <EmptyState title={loadingWords("the workspace")} symbol={GLYPH.PERSON} loading />
       </Screen>
     );
   }
@@ -459,7 +459,7 @@ function PersonPage({
               }
             />
           ) : (
-            <EmptyState title={readingWords("their profile")} symbol={GLYPH.PERSON} loading />
+            <EmptyState title={loadingWords("their profile")} symbol={GLYPH.PERSON} loading />
           )}
         </Screen>
       </>

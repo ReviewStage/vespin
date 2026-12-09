@@ -273,7 +273,7 @@ const TRANSCRIPT_OPEN = {
 const UNLISTED_AGENT = "Agent";
 
 const TRANSCRIPT_WORDS = {
-  READING: "Reading the transcript",
+  READING: "Loading the transcript",
   EMPTY: TRANSCRIPT_EMPTY_LINE,
   FAILED: "The transcript could not be read.",
   RETRY: TRY_AGAIN_WORDS,

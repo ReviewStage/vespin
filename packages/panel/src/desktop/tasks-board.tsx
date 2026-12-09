@@ -33,7 +33,7 @@ import {
   taskIdOf,
   tasksBoardColumns,
 } from "@repo/features/tasks-page-model";
-import { REFRESH_FAILED_WORDS, readFailedWords, readingWords, TERM } from "@repo/features/words";
+import { loadingWords, REFRESH_FAILED_WORDS, readFailedWords, TERM } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
 import {
   ANNOUNCE,
@@ -179,7 +179,7 @@ import { type ChosenRows, chosenRowMenu, useTasksSelection } from "./tasks-selec
 import { useHeldTasks } from "./use-held-tasks.js";
 import { useTaskDrag } from "./use-row-drag.js";
 
-const READING_LINE = readingWords(TERM.TASK.many);
+const READING_LINE = loadingWords(TERM.TASK.many);
 
 const UNREAD_LINE = readFailedWords(`your ${TERM.TASK.many}`);
 

@@ -19,8 +19,8 @@ import { agentName } from "@repo/features/model-label";
 import type { PersonAgent } from "@repo/features/person-page-model";
 import { pullRequestMarkLabel, pullRequestMarkState } from "@repo/features/pull-request-model";
 import {
+  loadingWords,
   readFailedWords,
-  readingWords,
   SHOW_LESS_WORDS,
   showMoreWords,
 } from "@repo/features/words";
@@ -70,7 +70,7 @@ const OVERVIEW_WORDS = {
   TITLE: "Overview",
   NOTHING_YET: "Nothing started yet",
   NOTHING_YET_HINT: "The agents this Manager starts and the pull requests they open stand here.",
-  READING: readingWords("the Manager"),
+  READING: loadingWords("the Manager"),
   FAILED: readFailedWords("the Manager"),
 } as const;
 

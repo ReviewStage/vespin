@@ -251,7 +251,7 @@ function HoverCards(): React.JSX.Element {
           />
         </Inline>
       </CatalogSection>
-      <CatalogSection id="hover-card-reading" title="Reading">
+      <CatalogSection id="hover-card-reading" title="Loading">
         <Inline gap={GAP.CONTROL}>
           <Carded
             label="Skill, reading"
@@ -286,7 +286,7 @@ function HoverCards(): React.JSX.Element {
                   sub="Opus 5.5"
                   corner="3m"
                 />
-                <HoverCardNote>Reading packages/billing/src/seats.ts</HoverCardNote>
+                <HoverCardNote>Loading packages/billing/src/seats.ts</HoverCardNote>
               </HoverCard>
             }
           />

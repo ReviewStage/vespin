@@ -4,11 +4,11 @@ import { formatCount } from "@repo/features/number-format";
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
 import { formatDate, formatDayTick } from "@repo/features/time-format";
 import {
+  loadingWords,
   type Noun,
   noMatchWords,
   noneYetWords,
   readFailedWords,
-  readingWords,
 } from "@repo/features/words";
 import {
   COLLECTION_STATE,
@@ -183,7 +183,7 @@ export function UsersScreen({
             onHideAdminsChange={onHideAdminsChange}
           />
         }
-        loadingLabel={readingWords("users")}
+        loadingLabel={loadingWords("users")}
         {...content}
       />,
     );

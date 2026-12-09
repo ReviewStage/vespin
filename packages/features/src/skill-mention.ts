@@ -3,14 +3,14 @@ import { PRODUCT_NAME } from "./product-name.js";
 import { skillWord } from "./skill-word.js";
 import { TASK_FILE_REFUSAL, type TaskFileRefusal, type TaskSkill } from "./task-wire.js";
 import type { TasksSkillsAnswer } from "./tasks-view.js";
-import { noMatchWords, noneYetWords, readingWords, TERM } from "./words.js";
+import { loadingWords, noMatchWords, noneYetWords, TERM } from "./words.js";
 
 export type SkillOption = TaskSkill;
 
 export type SkillsRead = { readonly skills: readonly SkillOption[] } | { readonly unread: string };
 
 export const SKILL_LIST_NOTE = {
-  READING: readingWords("skills"),
+  READING: loadingWords("skills"),
   NONE: noneYetWords(TERM.SKILL),
   NO_MATCH: noMatchWords(TERM.SKILL),
 } as const;

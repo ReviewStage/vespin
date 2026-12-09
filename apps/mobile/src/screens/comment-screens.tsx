@@ -15,7 +15,7 @@ import {
 } from "@repo/features/description-comment-wire";
 import { LINK_DESTINATION, linkOf, taskLinkStep } from "@repo/features/link-grammar";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
-import { readFailedWords, readingWords } from "@repo/features/words";
+import { loadingWords, readFailedWords } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
 import { selectAccount } from "@repo/host/app-state-reads";
 import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
@@ -208,11 +208,11 @@ function fieldHead(pictures: CommentReply["pictures"], note: string | undefined)
   );
 }
 
-const READING_COMMENTS = readingWords("the comments");
+const READING_COMMENTS = loadingWords("the comments");
 
 const COMMENTS_UNREAD = readFailedWords("the comments");
 
-const READING_DESCRIPTION = readingWords("the description");
+const READING_DESCRIPTION = loadingWords("the description");
 
 const DESCRIPTION_UNREAD = readFailedWords("the description");
 

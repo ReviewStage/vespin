@@ -18,7 +18,7 @@ import {
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { readingWords } from "@repo/features/words";
+import { loadingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { SETTINGS_SEARCH_ROW, searchAnchorProps } from "@repo/settings/settings-anchors";
 import {
@@ -446,7 +446,7 @@ export function McpSection(): React.JSX.Element {
   if (rows === undefined && !read.isError) {
     return (
       <SettingsSectionsSkeleton
-        label={readingWords("the connected agents")}
+        label={loadingWords("the connected agents")}
         sections={SECTIONS_SKELETON}
       />
     );

@@ -1,7 +1,7 @@
 import type { BillingDailyUsageAnswer } from "@repo/features/billing-wire";
 import { formatCompact, formatUsd } from "@repo/features/number-format";
 import { formatMonth } from "@repo/features/time-format";
-import { readingWords } from "@repo/features/words";
+import { loadingWords } from "@repo/features/words";
 import {
   GAP,
   SETTINGS_SKELETON_CONTROL,
@@ -154,7 +154,7 @@ function MonthSelectRow({
 }
 
 function MonthSelectRowSkeleton({ label }: { label: string }): React.JSX.Element {
-  return <SettingsRowsSkeleton label={readingWords(label)} rows={[MONTH_ROW_SKELETON]} />;
+  return <SettingsRowsSkeleton label={loadingWords(label)} rows={[MONTH_ROW_SKELETON]} />;
 }
 
 export function DayStackChart({

@@ -18,9 +18,9 @@ import {
 } from "./automation-wire.js";
 import { PRODUCT_NAME } from "./product-name.js";
 import { momentText, scheduledText } from "./time-format.js";
-import { noneYetWords, readingWords, TERM } from "./words.js";
+import { loadingWords, noneYetWords, TERM } from "./words.js";
 
-export const READING_AUTOMATIONS = readingWords("your automations");
+export const READING_AUTOMATIONS = loadingWords("your automations");
 
 export const AUTOMATION_SAVE_REFUSAL_WORDS = {
   [AUTOMATION_CALL_FAILURE.UNANSWERED]: "The automation could not be saved. Try again.",
@@ -153,7 +153,7 @@ export const AUTOMATION_PHONE_WORDS = {
   RUNS: "Recent runs",
   NO_RUNS: NO_RUNS_WORDS,
   RUNS_FAILED: "The runs could not be read.",
-  READING_RUNS: readingWords("the runs"),
+  READING_RUNS: loadingWords("the runs"),
   OLDER_RUNS_FAILED: "Older runs could not be read.",
   NEVER_RAN: "Hasn't run yet",
   NO_REPOSITORY: "Works in no repository",

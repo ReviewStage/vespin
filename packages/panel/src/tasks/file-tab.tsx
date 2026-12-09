@@ -2,7 +2,7 @@ import { fileName } from "@repo/features/code-ref-words";
 import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { RepositoryFileAnswer } from "@repo/features/tasks-view";
-import { readingWords } from "@repo/features/words";
+import { loadingWords } from "@repo/features/words";
 import { HELD_STANDING, type HeldRead } from "@repo/host/held-read";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { EmptyState, ERROR_STATE_PLACEMENT, ErrorState, FILL_ELEMENT, Fill } from "@repo/ui";
@@ -175,7 +175,7 @@ export function FileTab({
       {read.kind === FILE_READ.READY ? (
         <FileTextView file={file} held={read} handleRef={handle} />
       ) : read.kind === FILE_READ.READING ? (
-        <WholeFileSkeleton label={readingWords("the file")} />
+        <WholeFileSkeleton label={loadingWords("the file")} />
       ) : (
         <ReadNotice read={read} commit={file.commit} onRetry={readAgain} />
       )}

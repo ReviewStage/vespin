@@ -11,7 +11,7 @@ import {
   type TaskSectionGlyph,
   type TaskSectionIconColor,
 } from "@repo/features/task-section-wire";
-import { noMatchWords, readingWords } from "@repo/features/words";
+import { loadingWords, noMatchWords } from "@repo/features/words";
 import {
   QueryClient,
   QueryClientContext,
@@ -74,7 +74,7 @@ const FOUND_ICONS = "Icons";
 
 const ICONS_FAILED = "The icons could not be loaded.";
 
-const ICONS_READING = readingWords("icons");
+const ICONS_READING = loadingWords("icons");
 
 const NO_ICON_MATCH = noMatchWords({ one: "icon", many: "icons" });
 
