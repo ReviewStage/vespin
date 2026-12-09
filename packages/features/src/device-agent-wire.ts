@@ -82,7 +82,6 @@ export type DeviceCapability = (typeof DEVICE_CAPABILITY)[keyof typeof DEVICE_CA
 export const DEVICE_VMS_UNAVAILABLE = {
   NO_KVM: "no-kvm",
   KVM_NOT_OPENABLE: "kvm-not-openable",
-  INTEL_MAC: "intel-mac",
   SMOLVM_FAILED: "smolvm-failed",
 } as const;
 
