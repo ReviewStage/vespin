@@ -14,8 +14,14 @@ import { type InboxRoute, useInboxRoute } from "./inbox-route.js";
 import { automationsQuery } from "./live-reads.js";
 import { placeParamsOf } from "./places/place-params.js";
 import { type PersonLanding, useRoutedExits, useRoutedMemory } from "./places/routed-exits.js";
-// oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
-import { ROUTED_PLACE, routedPlaceOf, useWindowPlace } from "./places/routed-places.js";
+import {
+  ROUTED_PLACE,
+  routedPlaceOf,
+  useWindowPlace,
+  useWindowPlaceAt,
+  useWindowPlaceNow,
+  // oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
+} from "./places/routed-places.js";
 import { useRouteAccess } from "./route-gates.js";
 import { AUTOMATIONS_PAGE, type AutomationsPlace } from "./tasks/automations-place.js";
 
@@ -28,12 +34,13 @@ export interface HomeRoute {
 
 export function useHomeRoute(input: { listed: () => string | undefined }): HomeRoute {
   const navigate = useNavigate();
-  const here = useWindowPlace();
-  const open = here.place === ROUTED_PLACE.HOME;
-  const standingIn = open ? here.params.workspace : undefined;
+  const here = useWindowPlaceAt(ROUTED_PLACE.HOME);
+  const placeNow = useWindowPlaceNow();
+  const open = here !== undefined;
+  const standingIn = here?.params.workspace;
 
   const onOpen = () => {
-    if (open) return;
+    if (placeNow().place === ROUTED_PLACE.HOME) return;
     const workspace = input.listed();
 
     if (workspace === undefined) void navigate({ to: "/app" });
@@ -41,7 +48,9 @@ export function useHomeRoute(input: { listed: () => string | undefined }): HomeR
   };
 
   const onTurn = (workspace: string, pushes = false) => {
-    if (standingIn === workspace) return;
+    const now = placeNow();
+
+    if (now.place === ROUTED_PLACE.HOME && now.params.workspace === workspace) return;
     void navigate({ to: "/$workspace", params: { workspace }, replace: !pushes });
   };
 

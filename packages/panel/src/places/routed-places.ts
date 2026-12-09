@@ -705,9 +705,10 @@ function windowPlaceOf(
   access: RouteAccess,
   href: string,
   search: string,
+  place: RoutedPlace | undefined = routedPlaceOf(matches, access),
 ): WindowPlace {
   return {
-    place: routedPlaceOf(matches, access),
+    place,
     href,
     leaf: matches.at(-1)?.routeId,
     params: matches.at(-1)?.params ?? {},
@@ -737,6 +738,26 @@ export function useWindowPlaceOf<Answer>(select: (here: WindowPlace) => Answer):
 
     return select(windowPlaceOf(matchesAt(router, pathname), access, href, search));
   });
+}
+
+export function useWindowPlaceAt(place: RoutedPlace): WindowPlace | undefined {
+  const router = useRouter();
+  const access = useRouteAccess();
+  const { history } = router;
+
+  const entry = useSyncExternalStore(history.subscribe, () => {
+    const now = entryOf(history);
+
+    return routedPlaceOf(matchesAt(router, now.pathname), access) === place ? now : undefined;
+  });
+
+  return useMemo(
+    () =>
+      entry === undefined
+        ? undefined
+        : windowPlaceOf(matchesAt(router, entry.pathname), access, entry.href, entry.search, place),
+    [router, access, entry, place],
+  );
 }
 
 export function useWindowPlaceNow(): () => WindowPlace {
