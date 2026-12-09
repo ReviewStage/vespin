@@ -316,6 +316,21 @@ describe("a Manager's settled ask on its own chat message", () => {
     expect(chatHeldAsk(inboxRowOf(item), item.thread)).toEqual(thread[0]?.ask);
   });
 
+  it("stands withdrawn as its row says, over an open copy the device kept before the withdraw", () => {
+    const keptOpen: InboxMessage = {
+      ...ASK,
+      ask: {
+        type: INBOX_ASK.DECIDE,
+        options: [{ label: "Merge now" }, { label: "Wait" }],
+        status: INBOX_ASK_STATUS.OPEN,
+      },
+    };
+
+    const row = inboxRowOf({ ...WITHDRAWN_ITEM, thread: [WITHDRAWN_ASK, WITHDRAW_NOTE] });
+
+    expect(chatHeldAsk(row, [keptOpen])).toEqual(WITHDRAWN_ASK.ask);
+  });
+
   it("stands from the messages kept on the device once its message has fallen out of its row's digest", () => {
     const later = ["c", "d", "e", "f", "a", "b"].map(
       (last, at): InboxMessage => ({

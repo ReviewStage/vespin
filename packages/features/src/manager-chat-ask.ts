@@ -3,7 +3,7 @@ import {
   type InboxDigest,
   type InboxRow,
   inboxAskingThread,
-  inboxThreadOfRow,
+  inboxRowThread,
 } from "./inbox-digest.js";
 import {
   ANSWER_TONE,
@@ -716,7 +716,7 @@ export function chatHeldAsk(
   row: InboxRow,
   kept: readonly InboxMessage[] | undefined,
 ): InboxKnownAsk | undefined {
-  const thread = inboxThreadOfRow(row.digest, kept);
+  const thread = inboxRowThread(row.digest, kept);
   const asked = thread.findLast((message) => message.ask !== undefined);
 
   return asked === undefined ? undefined : inboxHeldAsks(thread).get(asked.id);

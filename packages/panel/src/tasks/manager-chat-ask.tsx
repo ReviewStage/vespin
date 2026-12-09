@@ -50,6 +50,7 @@ import { type InboxResolver, resolveAction } from "./inbox-close.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import { agentDraftPlace, type UnheardWords } from "./use-agent-composer.js";
 import type { AgentsControl } from "./use-agents.js";
+import { useKeptThread } from "./use-inbox-items.js";
 import { useInboxReadMarks, useReadOnOpen } from "./use-inbox-read-marks.js";
 import type { TaskInboxControl } from "./use-task-inbox.js";
 import type { TasksControl } from "./use-tasks-tab.js";
@@ -163,7 +164,9 @@ function useChatAsk(messageId: string): { asks: ManagerAsks; ask: ChatAsk } | un
 
 function SettledChatAsk({ messageId }: { messageId: string }): React.JSX.Element | null {
   const asks = useContext(ManagerAsksContext);
-  const item = asks?.byMessage.get(messageId);
+  const listed = asks?.byMessage.get(messageId);
+  const settled = listed !== undefined && chatAskOf(listed, asks?.readerId) === undefined;
+  const item = useKeptThread(settled ? listed : undefined);
   const ask = item === undefined ? undefined : chatHeldAsk(inboxRowOf(item), item.thread);
 
   if (asks === undefined || item === undefined || ask === undefined) return null;

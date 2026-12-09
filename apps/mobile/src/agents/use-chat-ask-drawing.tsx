@@ -21,6 +21,7 @@ import {
   askCardMedia,
   heldChatAsk,
   InPlaceAsk,
+  openAskMedia,
   type RowFiles,
   type RowMessageLinks,
   rowItem,
@@ -142,8 +143,14 @@ export function useChatAskDrawing({
 
     const carded = new Map([...rows.values(), ...asking.values()].map((item) => [item.id, item]));
 
+    const drawn = new Set(
+      (thread === undefined ? [...rows.values()] : threadAsks).map(({ id }) => id),
+    );
+
     const held = [...carded.values()].flatMap((item) => {
-      const options = askCardMedia(rowItem(item, keptOf(item.id)));
+      const options = drawn.has(item.id)
+        ? askCardMedia(rowItem(item, keptOf(item.id)))
+        : openAskMedia(rowItem(item));
 
       return options.length === 0 ? [] : [{ itemId: item.id, media: options }];
     });
@@ -158,7 +165,7 @@ export function useChatAskDrawing({
         ...held.filter(({ itemId }) => !laidIds.has(itemId)),
       ],
     };
-  }, [threadAsks, kept, keptOf, rows, asking, managerName, readerId]);
+  }, [thread, threadAsks, kept, keptOf, rows, asking, managerName, readerId]);
 
   const pending = useCallback(
     (itemId: string, attachmentId: string) =>

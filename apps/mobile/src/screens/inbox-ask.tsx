@@ -1,7 +1,7 @@
 import { PRODUCT_KEY_SURFACE } from "@repo/features/analytics";
 import { isAudioType, isVideoType } from "@repo/features/conversation-picture-wire";
 import { askHeadWords, INBOX_BOX_WORDS, RESOLVE } from "@repo/features/inbox-ask-words";
-import { type InboxRow, inboxThreadOfRow } from "@repo/features/inbox-digest";
+import { type InboxRow, inboxRowThread } from "@repo/features/inbox-digest";
 import {
   doDecision,
   EMPTY_INBOX_DRAFT,
@@ -600,7 +600,7 @@ export interface HeldAskMedia {
 }
 
 export function rowItem(row: InboxRow, kept?: readonly InboxMessage[] | undefined): InboxItem {
-  return { ...row, thread: inboxThreadOfRow(row.digest, kept) };
+  return { ...row, thread: inboxRowThread(row.digest, kept) };
 }
 
 export function HeldAskCard({
