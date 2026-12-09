@@ -12,7 +12,12 @@ import {
 import { middlePressOf } from "../../middle-press.js";
 import { MarkedWords, type WordsMark } from "../marked-words/marked-words.js";
 import { useLinkAddress } from "../menu/link-address.js";
-import { ClippedLine, ONE_LINE_ELEMENT, ONE_LINE_END } from "../one-line/clipped-line.js";
+import {
+  ClippedLine,
+  ONE_LINE_ELEMENT,
+  ONE_LINE_END,
+  type OneLineEnd,
+} from "../one-line/clipped-line.js";
 import { TEXT_ELEMENT, TEXT_FONT, TEXT_TRUNCATE, TEXT_VARIANT, Text } from "../text/text.js";
 import { Tooltip } from "../tooltip/hint.js";
 import { INLINE_REF_FIT, type InlineRefFit, useInlineRefFit } from "./inline-ref-fit.js";
@@ -69,6 +74,7 @@ interface InlineRefFace {
   look: InlineRefLook;
   tone?: InlineRefTone | undefined;
   fit?: InlineRefFit | undefined;
+  end?: OneLineEnd | undefined;
   glyph?: ReactNode;
   before?: ReactNode;
   mark?: WordsMark | undefined;
@@ -269,6 +275,7 @@ function InlineRefRoot({
   look,
   tone = INLINE_REF_TONE.MENTION,
   fit: ownFit,
+  end = ONE_LINE_END.FADE,
   glyph,
   before,
   mark,
@@ -316,12 +323,7 @@ function InlineRefRoot({
       {labelHidden ? (
         <span className="ui-visually-hidden">{label}</span>
       ) : fit === INLINE_REF_FIT.LINE && name !== INLINE_REF_NAME.PATH ? (
-        <ClippedLine
-          className={labelClassName}
-          as={ONE_LINE_ELEMENT.SPAN}
-          end={ONE_LINE_END.FADE}
-          words={label}
-        >
+        <ClippedLine className={labelClassName} as={ONE_LINE_ELEMENT.SPAN} end={end} words={label}>
           <MarkedWords words={label} mark={mark} />
         </ClippedLine>
       ) : (
