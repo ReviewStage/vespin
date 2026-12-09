@@ -26,6 +26,8 @@ import {
 } from "./inbox-image.js";
 import { MANAGER_SAID, writeManagerSaid } from "./manager-chat-row.js";
 
+export const TRANSCRIPT_FULL_WORDS = `this transcript already keeps ${CONVERSATION_PICTURE_BOUNDS.MAX_BYTES_PER_CONVERSATION / 1_000_000} MB of pictures, recordings, and sound clips, as many as it may.`;
+
 const SHOW_MEDIA_REFUSAL = {
   UNREADABLE: `Not shown: give images as a list of 1 to ${CONVERSATION_PICTURE_BOUNDS.MAX_PER_CALL} items, each a path in your sandbox and a caption of one line of at most ${INBOX_BOUNDS.MAX_ALT_CHARS} characters.`,
   NO_FILE: "Not shown: no such file in your sandbox:",
@@ -33,7 +35,7 @@ const SHOW_MEDIA_REFUSAL = {
     "Not shown: that file is not a PNG, JPEG, or WebP image whose header states its size, a WebM or H.264 MP4 video whose video track states its size, or a WAV, MP3, M4A, AAC, or Ogg sound clip:",
   TOO_LARGE: `Not shown: a picture is kept up to ${INBOX_BOUNDS.MAX_IMAGE_BYTES / 1_000_000} MB, and a video or a sound clip up to ${CONVERSATION_PICTURE_BOUNDS.MAX_BYTES / 1_000_000} MB. Take a picture smaller, such as the viewport only, or as a JPEG; record a video or a sound clip shorter or smaller, such as a clip as an M4A or an MP3; and show it again:`,
   UNREADABLE_FILE: "Not shown: that file could not be read from your sandbox:",
-  FULL: `Not shown: this transcript already keeps ${CONVERSATION_PICTURE_BOUNDS.MAX_BYTES_PER_CONVERSATION / 1_000_000} MB of pictures, recordings, and sound clips, as many as it may.`,
+  FULL: `Not shown: ${TRANSCRIPT_FULL_WORDS}`,
   UNAVAILABLE: "Not shown: the files could not be kept just now. The call may be made again.",
 } as const;
 
