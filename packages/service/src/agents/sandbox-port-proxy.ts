@@ -10,7 +10,7 @@ import {
   type SandboxRunning,
   type SandboxService,
 } from "@repo/sandbox";
-import { Context, Data, Duration, Effect, Option, Redacted, Schema, type Scope } from "effect";
+import { Context, Data, Duration, Effect, Option, Redacted, Ref, Schema, type Scope } from "effect";
 import { WebSocket } from "ws";
 import { authSecrets } from "../auth/auth-deployment.js";
 import { LINK_SANDBOX_STATE_FOLDER, SANDBOX_STATE_FOLDER } from "./sandbox-state-folder.js";
@@ -49,7 +49,10 @@ const ROUTE_REFUSED: ReadonlySet<number> = new Set([401, 403]);
 
 const UNDECLARED_ROUTE_ORIGIN = "the provider's route did not have the origin its entry declares";
 
-const undeclaredOriginProviders = new Set<string>();
+export const UndeclaredRouteOrigins = Context.Reference<Ref.Ref<ReadonlySet<string>>>(
+  "@repo/service/UndeclaredRouteOrigins",
+  { defaultValue: () => Ref.makeUnsafe<ReadonlySet<string>>(new Set()) },
+);
 
 const KeptRoute = Schema.fromJsonString(
   Schema.Struct({ url: Schema.String, token: Schema.String, seal: Schema.String }),
@@ -391,7 +394,9 @@ function tokenRoute(
 
         if (Option.isSome(standing)) return standing.value;
 
-        if (undeclaredOriginProviders.has(api.provider)) {
+        const undeclared = yield* UndeclaredRouteOrigins;
+
+        if ((yield* Ref.get(undeclared)).has(api.provider)) {
           return yield* new PortProxyRefused({ detail: UNDECLARED_ROUTE_ORIGIN });
         }
 
@@ -402,7 +407,7 @@ function tokenRoute(
         }
 
         if (!api.routeHolds(running, PORT_PROXY.PORT, minted.url)) {
-          undeclaredOriginProviders.add(api.provider);
+          yield* Ref.update(undeclared, (providers) => new Set([...providers, api.provider]));
           yield* Effect.logError(UNDECLARED_ROUTE_ORIGIN, { provider: api.provider });
 
           return yield* new PortProxyRefused({ detail: UNDECLARED_ROUTE_ORIGIN });

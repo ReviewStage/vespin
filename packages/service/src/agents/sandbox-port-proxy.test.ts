@@ -12,7 +12,7 @@ import { it } from "@effect/vitest";
 import { SANDBOX_PORT_AUTH } from "@repo/sandbox";
 import { MEMORY_PORT_ACCESS, memorySandbox } from "@repo/sandbox/testing";
 import { temporaryDirectory } from "@repo/wire/testing";
-import { Effect, Predicate, Redacted } from "effect";
+import { Effect, Predicate, Redacted, Ref } from "effect";
 import type { TestContext } from "vitest";
 import { WebSocket, WebSocketServer } from "ws";
 import {
@@ -27,6 +27,7 @@ import {
   proxyFetch,
   proxyRequest,
   proxySocket,
+  UndeclaredRouteOrigins,
 } from "./sandbox-port-proxy.js";
 
 const BEARER = "sandbox-bearer-0123456789abcdefghijklmnopq";
@@ -426,7 +427,6 @@ const instaboxBox = (t: TestContext, routesDeclared: boolean = true) =>
         },
       },
       {
-        name: routesDeclared ? "instabox" : "instabox-undeclared-origin",
         portAuth: SANDBOX_PORT_AUTH.TOKEN_RETURNED_ONCE,
         routeHolds: (route) => routesDeclared && route.origin === `http://127.0.0.1:${gateway}`,
       },
@@ -623,5 +623,8 @@ it.effect(
         assert.equal(instabox.minted().length, 1);
         assert.equal(existsSync(instabox.routeFile), false);
       }),
-    ).pipe(Effect.provideService(PortProxyKey, FIXTURE_KEY)),
+    ).pipe(
+      Effect.provideService(PortProxyKey, FIXTURE_KEY),
+      Effect.provideServiceEffect(UndeclaredRouteOrigins, Ref.make<ReadonlySet<string>>(new Set())),
+    ),
 );
