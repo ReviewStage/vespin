@@ -151,13 +151,9 @@ it.layer(SUITE)("an agent on its starter's own Mac", (it) => {
 
         const onMac = Option.getOrThrow(started).agent;
 
-        const from = yield* startFromOf(
-          teammate,
-          { taskId: task.id },
-          { agentId: onMac.id },
-          [],
-          randomUUID(),
-        );
+        const from = yield* startFromOf(teammate, { taskId: task.id }, { agentId: onMac.id }, [], {
+          idempotencyKey: randomUUID(),
+        });
 
         assert.deepEqual(from.told.work, {
           on: TAKEN_ON.COPY,
@@ -193,7 +189,9 @@ it.layer(SUITE)("an agent on its starter's own Mac", (it) => {
       yield* movedOntoHostVm(owner, inVm.id, "Studio Mac");
 
       const refused = (from: { agentId: string; messageId?: string }) =>
-        Effect.flip(startFromOf(owner, { taskId: task.id }, from, [], randomUUID()));
+        Effect.flip(
+          startFromOf(owner, { taskId: task.id }, from, [], { idempotencyKey: randomUUID() }),
+        );
 
       assert.deepEqual(
         [

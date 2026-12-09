@@ -78,7 +78,7 @@ import {
 } from "@repo/features/models-wire";
 import type { Task } from "@repo/features/task-wire";
 import { bothInOrder, causeKind } from "@repo/runtime/effect";
-import { SANDBOX_CAPABILITY, type Sandbox, sandboxProviderCan } from "@repo/sandbox";
+import type { Sandbox } from "@repo/sandbox";
 import { EXPERIMENT, newAgentServersOffFrom } from "@repo/settings";
 import {
   MESSAGE_CHANNEL,
@@ -157,7 +157,6 @@ import { startBoot } from "./boot.js";
 import { fromMessageOfCause, linkCause, type WorkCause } from "./from-message.js";
 import type { NativeRuntime } from "./native-runtime.js";
 import { startingPermissionMode } from "./permission-mode.js";
-import { type SourceWork, TAKEN_ON } from "./replay.js";
 import type { SummaryModelOf } from "./replay-summary.js";
 import { failedCallRefusal } from "./runtime-sessions.js";
 import { agentLineSender } from "./steer.js";
@@ -782,7 +781,6 @@ const machineOfStart = Effect.fnUntraced(function* (
   userId: string,
   ask: Pick<StartAsk, "runsOn" | "automationOrigin">,
   source: Agent | undefined,
-  work: SourceWork | undefined,
   task: Task | undefined,
   workspaceId: string,
 ): Effect.fn.Return<StartMachine, HostedRefusal, DatabaseServices> {
@@ -798,17 +796,13 @@ const machineOfStart = Effect.fnUntraced(function* (
 
   if (paused && ask.runsOn === undefined && source === undefined) return IN_THE_CLOUD;
 
-  const sandboxProvider = yield* deviceSandboxOf(userId, workspaceId, { deviceId, name });
-
-  if (
-    work?.on === TAKEN_ON.SNAPSHOT &&
-    sandboxProvider !== null &&
-    !sandboxProviderCan(sandboxProvider, SANDBOX_CAPABILITY.DRIVE_FORK)
-  ) {
-    return yield* Effect.fail(localAgentRefused(LOCAL_AGENT_REFUSAL.TAKEOVER_INTO_VM, { name }));
-  }
-
-  return { asked: { machine: AGENT_MACHINE.DEVICE, deviceId, sandboxProvider } };
+  return {
+    asked: {
+      machine: AGENT_MACHINE.DEVICE,
+      deviceId,
+      sandboxProvider: yield* deviceSandboxOf(userId, workspaceId, { deviceId, name }),
+    },
+  };
 });
 
 const ownDeviceOf = Effect.fnUntraced(function* (
@@ -1017,14 +1011,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
     mentions,
   );
 
-  const where = yield* machineOfStart(
-    userId,
-    ask,
-    rules.source,
-    taken.from?.told.work,
-    landing.task,
-    landing.workspaceId,
-  );
+  const where = yield* machineOfStart(userId, ask, rules.source, landing.task, landing.workspaceId);
 
   const choice =
     rules.choice === undefined && where.asked.deviceId !== undefined && !runsInSandbox(where.asked)
