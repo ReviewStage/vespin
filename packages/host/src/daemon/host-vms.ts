@@ -54,6 +54,12 @@ import {
 
 const KVM = "/dev/kvm";
 
+const PROC_VERSION = "/proc/version";
+
+const WSL_KERNEL = /microsoft/i;
+
+const ROOT_UID = 0;
+
 const SMOLVM_STATE = {
   ROOTFS: "agent-rootfs",
   ROOTFS_PARTIAL: "agent-rootfs.partial",
@@ -182,8 +188,18 @@ const kvmUnavailable = Effect.gen(function* () {
   return openable ? undefined : DEVICE_VMS_UNAVAILABLE.KVM_NOT_OPENABLE;
 });
 
+const linuxUnavailable = Effect.fnUntraced(function* (options: HostVmsOptions) {
+  if (options.uid === ROOT_UID) return DEVICE_VMS_UNAVAILABLE.ROOT_LINUX;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const kernel = yield* Effect.orElseSucceed(fileSystem.readFileString(PROC_VERSION), () => "");
+
+  if (WSL_KERNEL.test(kernel)) return DEVICE_VMS_UNAVAILABLE.UNSUPPORTED_PLATFORM;
+
+  return yield* kvmUnavailable;
+});
+
 const machineUnavailable = (options: HostVmsOptions) =>
-  options.platform === DEVICE_PLATFORM.DARWIN ? Effect.undefined : kvmUnavailable;
+  options.platform === DEVICE_PLATFORM.DARWIN ? Effect.undefined : linuxUnavailable(options);
 
 const ran = (command: string, args: readonly string[]) =>
   Effect.scoped(
