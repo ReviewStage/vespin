@@ -92,6 +92,7 @@ import {
   SlackBot,
   type SlackMessageContent,
   type SlackTeammate,
+  type SlackThreadMessage,
   type SlackUpload,
   type SlackWorkspaceBot,
 } from "./slack-bot.js";
@@ -129,6 +130,8 @@ const NAMED_REPOSITORY = /(?:^|\s)([A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+)(?=
 const PROMPT_BOUND = AGENT_BOUNDS.MAX_MESSAGE_CHARS;
 
 const THREAD_FRAME_CHARS = 512;
+
+const THREAD_LATEST_HANDED = 50;
 
 const CUT_MARK = "\n… (cut to fit; read the rest in Slack)";
 
@@ -482,24 +485,22 @@ function managerReplyPlace(chatRoot: string): string {
   return `That Slack thread is mirrored by thread \`${chatRoot}\` of your chat: answer with \`${AGENT_TOOL.SEND_TO_USER}\` and \`thread_ts\` \`${chatRoot}\`, which posts it in the Slack thread too, under your name; your final message is not posted there. Post one short status reply there as you take the work on, and keep it current with \`${AGENT_TOOL.EDIT_CHAT}\` as the work moves, rather than staying silent until it is done.`;
 }
 
-function startPrompt(
+function earlierInThread(
+  messages: readonly SlackThreadMessage[],
   addressed: SlackAddressed,
-  earlier: readonly { readonly user?: string; readonly bot: boolean; readonly text: string }[],
-  permalink: Option.Option<string>,
-): string {
-  const words = addressed.text === "" ? FILES_ALONE : addressed.text.slice(0, PROMPT_BOUND / 2);
+): readonly SlackThreadMessage[] {
+  const thread = threadOf(addressed);
+  const before = messages.filter((message) => Number(message.ts) < Number(addressed.ts));
+  const root = before.filter((message) => message.ts === thread);
 
-  const where = Option.match(permalink, {
-    onNone: () => "in a Slack thread",
-    onSome: (link) => `in a Slack thread (${link})`,
-  });
+  const latest = before
+    .filter((message) => message.ts !== thread && !message.bot)
+    .slice(-THREAD_LATEST_HANDED);
 
-  const lines = [
-    words,
-    "---",
-    `A member wrote this to ${PRODUCT_NAME}'s Slack bot ${where}, ${messageAt(addressed)}. ${SLACK_REPLY_GUIDE}`,
-  ];
+  return [...root, ...latest];
+}
 
+function withThread(lines: readonly string[], earlier: readonly SlackThreadMessage[]): string {
   if (earlier.length === 0) return lines.join("\n\n");
   const room = PROMPT_BOUND - lines.join("\n\n").length - THREAD_FRAME_CHARS;
 
@@ -536,6 +537,28 @@ function teammateLine(addressed: SlackAddressed, teammate: SlackTeammate) {
     ...(avatar === undefined ? undefined : { by_avatar: avatar }),
     ...(channel === undefined ? undefined : { slack_channel: channel }),
   };
+}
+
+function startPrompt(
+  addressed: SlackAddressed,
+  earlier: readonly SlackThreadMessage[],
+  permalink: Option.Option<string>,
+): string {
+  const words = addressed.text === "" ? FILES_ALONE : addressed.text.slice(0, PROMPT_BOUND / 2);
+
+  const where = Option.match(permalink, {
+    onNone: () => "in a Slack thread",
+    onSome: (link) => `in a Slack thread (${link})`,
+  });
+
+  return withThread(
+    [
+      words,
+      "---",
+      `A member wrote this to ${PRODUCT_NAME}'s Slack bot ${where}, ${messageAt(addressed)}. ${SLACK_REPLY_GUIDE}`,
+    ],
+    earlier,
+  );
 }
 
 function slackLine(
@@ -583,17 +606,21 @@ function managerFollowUpPrompt(
   permalink: Option.Option<string>,
   chatRoot: string,
   teammate: SlackTeammate | undefined,
+  earlier: readonly SlackThreadMessage[],
 ): string {
   const where = Option.match(permalink, {
     onNone: () => "a Slack thread you speak in",
     onSome: (link) => `a Slack thread you speak in (${link})`,
   });
 
-  return [
-    addressed.text === "" ? FILES_ALONE : addressed.text.slice(0, PROMPT_BOUND / 2),
-    "---",
-    `${slackWriterOf(addressed, teammate)} wrote this in ${where}, ${messageAt(addressed)}. Your first act is \`react_slack\` with \`eyes\` on it, or \`+1\` for an acknowledgment with nothing new to add, never a message. ${managerReplyPlace(chatRoot)} You hear every reply in that thread, not only those that mention you: answer only where you add something, and stay out where people in the thread are talking to each other.`,
-  ].join("\n\n");
+  return withThread(
+    [
+      addressed.text === "" ? FILES_ALONE : addressed.text.slice(0, PROMPT_BOUND / 2),
+      "---",
+      `${slackWriterOf(addressed, teammate)} wrote this in ${where}, ${messageAt(addressed)}. Your first act is \`react_slack\` with \`eyes\` on it, or \`+1\` for an acknowledgment with nothing new to add, never a message. ${managerReplyPlace(chatRoot)} You hear every reply in that thread, not only those that mention you: answer only where you add something, and stay out where people in the thread are talking to each other.`,
+    ],
+    earlier,
+  );
 }
 
 const continueFromSlack = Effect.fnUntraced(function* (
@@ -662,6 +689,7 @@ const sendToAgent = Effect.fnUntraced(function* (
   organizationId: string,
   userId: string,
   agentId: string,
+  earlier: readonly SlackThreadMessage[] = [],
   teammate?: SlackTeammate,
 ) {
   const agent = Option.filter(
@@ -699,7 +727,13 @@ const sendToAgent = Effect.fnUntraced(function* (
         text:
           chat === undefined
             ? followUpPrompt(addressed, permalink)
-            : managerFollowUpPrompt(addressed, permalink, chat.threadRoot ?? chat.id, teammate),
+            : managerFollowUpPrompt(
+                addressed,
+                permalink,
+                chat.threadRoot ?? chat.id,
+                teammate,
+                earlier,
+              ),
         attachments,
         serverWords: addressed.text,
         clientKey: addressed.eventId,
@@ -796,7 +830,7 @@ const startFromSlack = Effect.fnUntraced(function* (
   const messages =
     addressed.threadTs === undefined ? [] : yield* bot.threadMessages(addressed.channel, thread);
 
-  const earlier = messages.filter((message) => Number(message.ts) < Number(addressed.ts));
+  const earlier = earlierInThread(messages, addressed);
   const permalink = yield* bot.permalink(addressed.channel, addressed.ts);
   const attachments = yield* sharedFiles(bot, addressed.files);
   const made = yield* Effect.result(slackTaskOf(addressed, organizationId, userId, repository));
@@ -1061,6 +1095,12 @@ const actOnManagerAddressed = Effect.fnUntraced(function* (
   }
 
   const userId = Option.getOrElse(member, () => manager.value.userId);
+  const heard = yield* slackAgentThreadAt(organizationId, addressed.channel, thread);
+
+  const earlier =
+    addressed.threadTs === undefined || Option.exists(heard, (held) => held.agentId === managerId)
+      ? []
+      : earlierInThread(yield* bot.threadMessages(addressed.channel, thread), addressed);
 
   yield* recordSlackAgentThread({
     organizationId,
@@ -1077,6 +1117,7 @@ const actOnManagerAddressed = Effect.fnUntraced(function* (
     organizationId,
     userId,
     managerId,
+    earlier,
     Option.getOrUndefined(teammate),
   );
 });

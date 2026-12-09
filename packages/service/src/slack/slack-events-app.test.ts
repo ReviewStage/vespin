@@ -616,6 +616,66 @@ it.layer(SUITE)("our Slack route", (it) => {
   );
 
   it.effect(
+    "a Manager's first tag in a thread hands it the thread's first message and the members' messages before the tag, leaving out bots'",
+    () =>
+      Effect.gen(function* () {
+        const root = "1700000005.000100";
+        const fake = fakeSlack([]);
+
+        const thread = [
+          { ts: root, user: "U0ALICE", text: "checkout is failing for EU cards" },
+          { ts: "1700000005.000200", bot_id: "B0SENTRY", text: "Sentry: 41 new events" },
+          { ts: "1700000005.000300", user: "U0BOB", text: "only since the Stripe upgrade" },
+          { ts: "1700000005.000500", user: "U0BOB", text: "after the tag" },
+        ];
+
+        const shared = slackBotOver((method, args) =>
+          method === "conversations.replies"
+            ? Effect.succeed({ ok: true, messages: thread })
+            : fake(method, args),
+        );
+
+        const bot = Layer.succeed(SlackBot, {
+          ...shared,
+          forAgent: (agent) =>
+            Effect.map(shared.forAgent(agent), (own) => ({ ...own, managerApp: true })),
+        });
+
+        const { agentId, owner, conversationId } = yield* openManagerApp;
+        yield* connectAgentApiKeys(owner);
+
+        const tagged = {
+          type: "event_callback",
+          team_id: "T0001",
+          event_id: `Ev${randomUUID()}`,
+          authorizations: [{ user_id: "U0MANAGER" }],
+          event: {
+            type: "app_mention",
+            user: `U-${yield* ownerEmail(owner)}`,
+            text: "<@U0MANAGER> can you take this?",
+            ts: "1700000005.000400",
+            thread_ts: root,
+            channel: "C0001",
+          },
+        };
+
+        yield* answerManager(bot, managerRequest(agentId, "events", tagged));
+
+        const [asked] = yield* (yield* Database)
+          .select({ parts: messages.parts })
+          .from(messages)
+          .where(eq(messages.conversationId, conversationId));
+
+        const said = JSON.stringify(asked?.parts);
+
+        assert.ok(said.includes("checkout is failing for EU cards"));
+        assert.ok(said.includes("only since the Stripe upgrade"));
+        assert.ok(!said.includes("Sentry: 41 new events"));
+        assert.ok(!said.includes("after the tag"));
+      }),
+  );
+
+  it.effect(
     "a full member of the Manager app's Slack with no account reaches the Manager under their Slack name, run as its owner; a guest is refused",
     () =>
       Effect.gen(function* () {

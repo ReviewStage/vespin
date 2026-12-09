@@ -18,11 +18,11 @@ import {
 } from "@repo/database/models/attachment-body";
 import { InstantColumnSchema } from "@repo/database/models/columns";
 import { transactionArmingDueChecks } from "@repo/database/models/due-checks";
-import { linkOrigins, readAgentOriginsUngated } from "@repo/database/models/origins";
 import {
   MANAGER_CHAT_OUTCOME,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
+import { linkOrigins, readAgentOriginsUngated } from "@repo/database/models/origins";
 import {
   agentReachableBy,
   agentVisibleTo,
@@ -151,6 +151,7 @@ import { columnAs, liveRowsStatement, outerJoined } from "../live/live-read-bind
 import { noteHidden, wordlessNote } from "../live/manager-chat-rows.js";
 import {
   type AttachmentUploads,
+  type LandedUpload,
   phoneCopyType,
   putAttachment,
   withAttachmentUploads,
@@ -196,20 +197,24 @@ export interface StoredInboxItem {
   readonly answerKey: string | null;
 }
 
-interface InboxImage {
-  readonly contentType: ConversationMediaType;
+interface HeldFile {
   readonly bytes: Uint8Array;
   readonly mp4Bytes?: Uint8Array | undefined;
   readonly stored?: StoredAttachment | undefined;
 }
 
-export interface StoredInboxImage extends InboxImage {
+interface LandedFile {
+  readonly landed: LandedUpload;
   readonly stored: StoredAttachment;
 }
 
-export interface InboxNamedImage extends InboxImage {
-  readonly name: string;
-}
+type FileContent = HeldFile | LandedFile;
+
+type InboxImage = { readonly contentType: ConversationMediaType } & FileContent;
+
+export type StoredInboxImage = InboxImage & { readonly stored: StoredAttachment };
+
+export type InboxNamedImage = InboxImage & { readonly name: string };
 
 interface MessageFile {
   readonly name: string;
@@ -219,13 +224,10 @@ interface MessageFile {
   readonly height: number | null;
 }
 
-interface MessageFileToKeep {
+type MessageFileToKeep = {
   readonly name: string;
   readonly contentType: InboxFileType;
-  readonly bytes: Uint8Array;
-  readonly mp4Bytes?: Uint8Array | undefined;
-  readonly stored?: StoredAttachment | undefined;
-}
+} & FileContent;
 
 export interface InboxFile {
   readonly contentType: InboxFileType;
@@ -715,12 +717,15 @@ const insertMessageFiles = SqlSchema.void({
     ),
 });
 
-export function storedOf(file: {
-  readonly contentType: string;
-  readonly bytes: Uint8Array;
-  readonly mp4Bytes?: Uint8Array | undefined;
-  readonly stored?: StoredAttachment | undefined;
-}): Effect.Effect<StoredAttachment, BlobStoreFailure, AttachmentUploads> {
+export function sampleOf(file: FileContent): Uint8Array {
+  return "landed" in file ? file.landed.sample : file.bytes;
+}
+
+export function storedOf(
+  file: { readonly contentType: string } & FileContent,
+): Effect.Effect<StoredAttachment, BlobStoreFailure, AttachmentUploads> {
+  if ("landed" in file) return Effect.succeed(file.stored);
+
   if (file.stored !== undefined) return Effect.succeed(file.stored);
   const copyType = phoneCopyType(file.contentType);
 
@@ -739,7 +744,7 @@ function messageFileOf(
     name: file.name,
     contentType: file.contentType,
     stored,
-    ...pictureSizeOf(file.bytes),
+    ...pictureSizeOf(sampleOf(file)),
   }));
 }
 
@@ -2765,13 +2770,9 @@ interface PostView {
   readonly needsReply: boolean;
 }
 
-export interface PostPicture extends StoredInboxImage {
-  readonly name: string;
-}
+export type PostPicture = StoredInboxImage & { readonly name: string };
 
-export interface InboxBodyPicture extends MessageFileToKeep {
-  readonly path: string;
-}
+export type InboxBodyPicture = MessageFileToKeep & { readonly path: string };
 
 interface PostWrite {
   readonly key: string;

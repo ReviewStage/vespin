@@ -82,7 +82,9 @@ import {
   type RunnerCredential,
   type RunnerHandle,
   type RunnerLaunch,
+  type SelfUpload,
 } from "./agent-machine.js";
+import type { SandboxUpload } from "./sandbox-upload.js";
 
 const MAC_MACHINE = {
   ANSWER_WAIT: Duration.seconds(30),
@@ -90,6 +92,7 @@ const MAC_MACHINE = {
   EXIT_WAIT: Duration.seconds(2),
   RESTORE_WAIT: Duration.minutes(2),
   DIFF_WAIT: Duration.millis(DEVICE_AGENT_BOUNDS.DIFF_WAIT_MS),
+  UPLOAD_WAIT: Duration.millis(DEVICE_AGENT_BOUNDS.UPLOAD_WAIT_MS + 10_000),
 } as const;
 
 export interface DeviceMachineService extends AgentMachineService {
@@ -347,6 +350,30 @@ function deviceMachineOver(
 
   const signsInOwnGithub = (pin: DeviceAgentPin) =>
     registered(pin, DEVICE_CAPABILITY.GITHUB_SIGN_IN);
+
+  const uploadOnMac = (session: string): SelfUpload => ({
+    probe: (path, headBytes) =>
+      Effect.map(
+        asked(session, DEVICE_AGENT_REQUEST_KIND.PROBE_FILE, {
+          path,
+          headBytes: Math.min(headBytes, DEVICE_AGENT_BOUNDS.MAX_PROBE_HEAD_BYTES),
+        }),
+        (answer) =>
+          answer.kind === DEVICE_AGENT_REQUEST_KIND.PROBE_FILE && answer.size !== null
+            ? { size: answer.size, head: answer.head }
+            : undefined,
+      ),
+    upload: (path, upload: SandboxUpload) =>
+      Effect.asVoid(
+        asked(
+          session,
+          DEVICE_AGENT_REQUEST_KIND.UPLOAD_FILE,
+          { path, url: upload.url, headers: { ...upload.headers } },
+          MAC_MACHINE.UPLOAD_WAIT,
+        ),
+      ),
+    uploadPhoneCopy: () => Effect.succeed(false),
+  });
 
   const keyRing = keyRingOf(Option.getOrUndefined(environment)?.providerKeyEncryptionKeys);
 
@@ -712,7 +739,16 @@ function deviceMachineOver(
 
     phoneVideo: () => Effect.succeed(undefined),
     phoneAudio: () => Effect.succeed(undefined),
-    selfUpload: () => Effect.succeed(undefined),
+    selfUpload: (session) =>
+      Effect.gen(function* () {
+        const pin = yield* pinOfSession(session);
+
+        if (Option.isNone(pin) || !(yield* registered(pin.value, DEVICE_CAPABILITY.UPLOAD_FILE))) {
+          return undefined;
+        }
+
+        return uploadOnMac(session);
+      }),
   };
 }
 
