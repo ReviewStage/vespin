@@ -2,7 +2,10 @@ import { sandboxRegistryLayer } from "@repo/sandbox";
 import { cloudSandboxEntries, deploymentSandboxProvider } from "@repo/sandbox/provider";
 import { vercelSandboxSessionsLayer } from "@repo/sandbox/vercel-usage";
 import type { NativeAgentSessions } from "@repo/service/agents/coder-host/runtime-sessions";
-import { deploymentSandboxLayer } from "@repo/service/agents/deployment-sandboxes";
+import {
+  deploymentSandboxCap,
+  deploymentSandboxLayer,
+} from "@repo/service/agents/deployment-sandboxes";
 import { agentMachinesLayer } from "@repo/service/agents/machine/agent-machines";
 import { SANDBOX_UNEXTENDED_CAP } from "@repo/service/agents/sandbox-lifetime";
 import { agentSandboxDoors } from "@repo/service/agents/workspace-mcp/sandbox-door";
@@ -23,6 +26,7 @@ const afterResponseLayer = Layer.succeed(AfterResponse, {
 const registryLayer = sandboxRegistryLayer(cloudSandboxEntries, {
   deploymentDefault: deploymentSandboxProvider(process.env),
   unextendedCap: SANDBOX_UNEXTENDED_CAP,
+  cap: deploymentSandboxCap(process.env),
 });
 
 const sandboxLayer = Layer.merge(

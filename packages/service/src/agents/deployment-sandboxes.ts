@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import {
   guardedSandboxRegistry,
   namespacedSandbox,
+  SANDBOX_UNEXTENDED_LIFETIME,
+  type SandboxLifetimeCap,
   SandboxRegistry,
   type SandboxScope,
   type SandboxService,
@@ -9,11 +11,17 @@ import {
 import { Effect, Layer } from "effect";
 import { DEPLOYMENT_ENVIRONMENT } from "../auth/auth-deployment.js";
 import { DATABASE_ENVIRONMENT } from "../db/index.js";
+import { SANDBOX_RELEASE } from "./sandbox-release-bounds.js";
 
 const NAMESPACE_ENVIRONMENT = {
   ENVIRONMENT: "VERCEL_ENV",
   DEPLOYMENT_HOST: "VERCEL_URL",
 } as const;
+
+const PREVIEW_SANDBOX_CAP: SandboxLifetimeCap = {
+  lifetime: SANDBOX_UNEXTENDED_LIFETIME,
+  snapshotExpiry: SANDBOX_RELEASE.UNUSED_FOR,
+};
 
 const PREVIEW_NAMESPACE = {
   MARK: "pv",
@@ -31,12 +39,20 @@ function hostOf(url: string | undefined): string | undefined {
   }
 }
 
+function onPreview(environment: Readonly<Record<string, string | undefined>>): boolean {
+  return environment[NAMESPACE_ENVIRONMENT.ENVIRONMENT]?.trim() === DEPLOYMENT_ENVIRONMENT.PREVIEW;
+}
+
+export function deploymentSandboxCap(
+  environment: Readonly<Record<string, string | undefined>>,
+): SandboxLifetimeCap | undefined {
+  return onPreview(environment) ? PREVIEW_SANDBOX_CAP : undefined;
+}
+
 export function deploymentSandboxNamespace(
   environment: Readonly<Record<string, string | undefined>>,
 ): string | undefined {
-  if (environment[NAMESPACE_ENVIRONMENT.ENVIRONMENT]?.trim() !== DEPLOYMENT_ENVIRONMENT.PREVIEW) {
-    return undefined;
-  }
+  if (!onPreview(environment)) return undefined;
 
   const owner =
     hostOf(environment[DATABASE_ENVIRONMENT.URL]) ??

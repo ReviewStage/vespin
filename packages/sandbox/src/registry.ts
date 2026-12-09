@@ -5,7 +5,7 @@ import {
   type SandboxProviderKey,
 } from "@repo/wire";
 import type { Provider } from "computesdk";
-import { Context, type Duration, Effect, Layer } from "effect";
+import { Context, Duration, Effect, Layer } from "effect";
 import {
   capabilitiesOf,
   computeSandbox,
@@ -82,9 +82,15 @@ export class SandboxRegistry extends Context.Service<SandboxRegistry, SandboxReg
   "@repo/sandbox/SandboxRegistry",
 ) {}
 
+export interface SandboxLifetimeCap {
+  readonly lifetime: Duration.Duration;
+  readonly snapshotExpiry: Duration.Duration;
+}
+
 export interface SandboxRegistryOptions {
   readonly deploymentDefault: SandboxProviderKey | undefined;
   readonly unextendedCap: Duration.Duration;
+  readonly cap?: SandboxLifetimeCap | undefined;
 }
 
 function unregistered(provider: SandboxProviderKey): SandboxUnavailable {
@@ -101,6 +107,22 @@ function deviceOnly(provider: SandboxProviderKey): SandboxUnavailable {
   });
 }
 
+function cappedLifetime(
+  lifetime: Duration.Duration,
+  cap: SandboxLifetimeCap | undefined,
+): Duration.Duration {
+  return cap === undefined ? lifetime : Duration.min(lifetime, cap.lifetime);
+}
+
+function cappedSnapshotExpiry(
+  expiry: SandboxSnapshotExpiry | undefined,
+  cap: SandboxLifetimeCap | undefined,
+): SandboxSnapshotExpiry | undefined {
+  if (expiry === undefined || cap === undefined) return expiry;
+
+  return { ...expiry, after: Duration.min(expiry.after, cap.snapshotExpiry) };
+}
+
 function openedOver(
   entry: SandboxProviderEntry,
   placement: SandboxPlacement,
@@ -108,14 +130,14 @@ function openedOver(
 ): SandboxService {
   return computeSandbox(entry.open(placement), {
     name: entry.key,
-    lifetime: entry.lifetime ?? options.unextendedCap,
+    lifetime: cappedLifetime(entry.lifetime ?? options.unextendedCap, options.cap),
     ids: entry.ids,
     vcpus: entry.vcpus,
     classify: entry.classify,
     stateOf: entry.stateOf,
     createOptions: entry.createOptions,
     putAway: entry.putAway,
-    snapshotExpiry: entry.snapshotExpiry,
+    snapshotExpiry: cappedSnapshotExpiry(entry.snapshotExpiry, options.cap),
   });
 }
 
