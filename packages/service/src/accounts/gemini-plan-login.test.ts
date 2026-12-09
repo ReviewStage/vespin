@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { agyInstallScript } from "@repo/agent-runner/agy-install";
 import { Database } from "@repo/database/core/query";
 import { openProviderKey } from "@repo/database/models/provider-key-seal";
 import { listProviderKeyRows } from "@repo/database/models/provider-key-store";
@@ -100,8 +99,6 @@ const agySandbox = (writesLogin: boolean) => {
 
         return { exitCode: 0, stdout: `${lines.join("\n")}\n`, stderr: "" };
       }
-
-      if (script === agyInstallScript()) return { exitCode: 0, stdout: "", stderr: "" };
 
       return { exitCode: 1, stdout: "", stderr: "" };
     },
@@ -215,6 +212,12 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
         yield* ask(other, PATH.CODE, { loginId, code: "4/someone-else" });
         yield* ask(other, PATH.CANCEL, { loginId });
         assert.equal(sandbox.state.deleted.length, 0, "another account's cancel drops nothing");
+
+        assert.deepEqual(
+          sandbox.state.made.map((made) => made.lifetimeMs),
+          [10 * 60 * 1000],
+          "the login's box lives only as long as the login",
+        );
 
         const login = loginCommand(sandbox.state.commands);
         assert.equal(login?.ask.command, "sh");

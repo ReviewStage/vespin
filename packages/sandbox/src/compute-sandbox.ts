@@ -433,7 +433,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     const source = "snapshotId" in ask.from ? { snapshotId: ask.from.snapshotId } : {};
     const restoring = "snapshotId" in source;
     const sized = sizeClass !== undefined && (!restoring || sizeHeld(sizeClass, source));
-    const capped = capabilities.extendTimeout ? undefined : config.lifetime;
+    const capped = ask.lifetime ?? (capabilities.extendTimeout ? undefined : config.lifetime);
     const taken = config.createOptions ?? PROVIDER_CREATE_OPTIONS;
 
     return {
