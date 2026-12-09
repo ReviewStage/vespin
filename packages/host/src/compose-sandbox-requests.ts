@@ -76,7 +76,7 @@ import {
   smolvmResume,
   smolvmStart,
   smolvmStop,
-} from "./node/smolvm-client.js";
+} from "./node/smolvm/smolvm-client.js";
 
 const REREAD = Duration.seconds(2);
 
@@ -107,6 +107,8 @@ const VM_SHARE_OF_HOST_MEMORY = 2;
 const OWNER_IDS = ["set -eu", 'id -u "$1"', 'id -g "$1"'].join("\n");
 
 const ROOT = "root";
+
+const STEP_EXEC_SECONDS = 90;
 
 const MAKE_USER = [
   "set -eu",
@@ -259,7 +261,7 @@ const UNSUPPORTED: SandboxOutcome = { outcome: SANDBOX_OUTCOME.UNSUPPORTED };
 const MISSING: SandboxOutcome = { outcome: SANDBOX_OUTCOME.MISSING };
 
 const sessionOf = (machine: SmolvmMachine) =>
-  machine.runtime === undefined ? {} : { session: String(machine.runtime.startTime) };
+  Predicate.isNullish(machine.runtime) ? {} : { session: String(machine.runtime.startTime) };
 
 const isRunning = (machine: SmolvmMachine) => machine.state === SMOLVM_MACHINE_STATE.RUNNING;
 
@@ -457,7 +459,11 @@ const commandFollowing = (socket: string, followers: FiberSet.FiberSet) => {
 const commandAnswers = (socket: string, following: CommandFollowing) => {
   const ownerIds = (name: string, owner: string) =>
     Effect.flatMap(
-      smolvmExec(socket, name, { command: ["sh", "-c", OWNER_IDS, "sh", owner], user: ROOT }),
+      smolvmExec(socket, name, {
+        command: ["sh", "-c", OWNER_IDS, "sh", owner],
+        user: ROOT,
+        timeoutSeconds: STEP_EXEC_SECONDS,
+      }),
       (exec) => {
         const ids = Option.getOrUndefined(decodeOwnerIds(exec.stdout.trim().split("\n")));
 
@@ -680,11 +686,13 @@ const vmAnswers = (
   ) {
     const group = (yield* ran(name, "reading the default user's group", {
       command: ["id", "-gn"],
+      timeoutSeconds: STEP_EXEC_SECONDS,
     })).trim();
 
     yield* ran(name, `making the user ${user}`, {
       command: ["sh", "-c", MAKE_USER, "sh", user, group, ...homeFolders],
       user: ROOT,
+      timeoutSeconds: STEP_EXEC_SECONDS,
     });
   });
 

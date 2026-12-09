@@ -31,7 +31,7 @@ import { TestClock } from "effect/testing";
 import { composeSandboxRequests } from "./compose-sandbox-requests.js";
 import { type HostVmsServe, SMOLVM_SERVE_STATE } from "./daemon/host-vms.js";
 import { reporterLayer } from "./effect/seams.js";
-import { SMOLVM_MACHINE_STATE, SMOLVM_STREAM } from "./node/smolvm-client.js";
+import { SMOLVM_MACHINE_STATE, SMOLVM_STREAM } from "./node/smolvm/smolvm-client.js";
 
 const DEVICE_ID = "8d0f6a52-58d8-4d6b-9d1f-0e8e1d3f6c11";
 const REQUEST_ID = "0b6c1c55-5e0e-4b8e-9a41-3a6f1c9c2f10";
@@ -41,9 +41,7 @@ const SANDBOX = "agent-7f3a";
 const DIGEST = `sha256:${"a".repeat(64)}`;
 const DEFAULT_GROUP = "ubuntu";
 
-const SMOLVM_API = "/api";
-
-const MACHINES = `${SMOLVM_API}/v1/machines`;
+const MACHINES = "/api/v1/machines";
 
 interface SmolvmCall {
   readonly method: string;
@@ -890,7 +888,13 @@ describe("composeSandboxRequests", () => {
         guestSubnet: "203.0.113.0/30",
       });
 
-      const [, made] = calls.filter((call) => call.path.endsWith("/exec"));
+      const execs = calls.filter((call) => call.path.endsWith("/exec"));
+      expect(execs.map((call) => call.body)).toEqual([
+        expect.objectContaining({ timeoutSeconds: expect.any(Number) }),
+        expect.objectContaining({ timeoutSeconds: expect.any(Number) }),
+      ]);
+
+      const [, made] = execs;
       expect(made?.body).toMatchObject({
         user: "root",
         command: expect.arrayContaining(["agent", DEFAULT_GROUP, "/home/agent/.codex"]),
@@ -1984,6 +1988,10 @@ describe("composeSandboxRequests", () => {
       );
 
       expect(outcomes).toEqual([done({ kind: SANDBOX_REQUEST_KIND.WRITE_FILES })]);
+
+      expect(calls.filter((call) => call.path.endsWith("/exec")).map((call) => call.body)).toEqual([
+        expect.objectContaining({ user: "root", timeoutSeconds: expect.any(Number) }),
+      ]);
 
       expect(
         calls.flatMap((call) =>

@@ -13,6 +13,7 @@
     ".roo/**",
     ".windsurf/**",
     "packages/agent-runner/src/codex-protocol/**",
+    "packages/host/src/node/smolvm/smolvm-api.ts",
     "tools/oxlint/anti-slop/**",
     "tools/oxlint/vespin/**"
   ],
