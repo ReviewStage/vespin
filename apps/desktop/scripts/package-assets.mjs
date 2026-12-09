@@ -22,6 +22,13 @@ export function packageAssetPaths({ appRoot }) {
     lib: path.join(hostRelease, "lib"),
     smolvm: path.join(hostRelease, path.basename(BUNDLED_HOST.smolvm.path)),
     plist: path.join(hostRoot, path.basename(BUNDLED_HOST.plistPath)),
+    smolvmLauncher: path.join(
+      appRoot,
+      ".build",
+      "native",
+      BUNDLED_HOST.smolvmService.launcher.binary,
+    ),
+    smolvmPlist: path.join(hostRoot, path.basename(BUNDLED_HOST.smolvmService.plistPath)),
   };
 
   const iconPath = path.join(BRAND_ASSETS_DIRECTORY, "ios", "Vespin.icon");

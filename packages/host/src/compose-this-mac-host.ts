@@ -29,7 +29,12 @@ import { type AppThisMacHost, type AppThisMacHosts, NO_KEYS_HELD } from "./app-s
 import type { AccountComposer } from "./compose-account.js";
 import type { Composer } from "./composer.js";
 import type { AGENT_ACTS } from "./contract/index.js";
-import { appHostCommandLinked, COMMAND_LINK_OUTCOME } from "./daemon/app-host-command.js";
+import {
+  appHostCommandLinked,
+  COMMAND_LINK_OUTCOME,
+  HOST_VMS_COMMAND,
+  type HostVmsCommand,
+} from "./daemon/app-host-command.js";
 import { HOST_LEAVE_OUTCOME } from "./daemon/host-leave.js";
 import { uninstallBundledHost } from "./daemon/host-uninstall.js";
 import { keepsQuitting, type LaunchdJob, lastRunFailure } from "./daemon/launchd-job.js";
@@ -271,6 +276,19 @@ export function composeThisMacHost(
         return yield* Effect.fail<FailedStep>({ step: "unregister it", reason: done.failure });
     });
 
+    const serveGone = Effect.flatMap(host.serveUnregistered, (done) =>
+      Result.isFailure(done)
+        ? Effect.sync(() => report(`this Mac's host: smolVM was not unregistered: ${done.failure}`))
+        : Effect.void,
+    );
+
+    const vmsReleased = (command: HostVmsCommand) =>
+      Effect.flatMap(host.vmsRan(command), (done) =>
+        Result.isFailure(done)
+          ? Effect.sync(() => report(`this Mac's host: ${command} failed: ${done.failure}`))
+          : Effect.void,
+      ).pipe(Effect.ensuring(serveGone));
+
     const uninstalled = (removeAgentFolders: boolean) =>
       Effect.gen(function* () {
         const done = yield* host.uninstall(!removeAgentFolders);
@@ -284,7 +302,7 @@ export function composeThisMacHost(
     const removed = (removeAgentFolders: boolean) =>
       host.registers
         ? Effect.andThen(
-            unregistered,
+            Effect.andThen(unregistered, vmsReleased(HOST_VMS_COMMAND.DELETE)),
             Effect.exit(
               uninstallBundledHost({
                 stateRoot: host.stateRoot,
@@ -459,6 +477,7 @@ export function composeThisMacHost(
 
         if (status === THIS_MAC_AGENT_STATUS.NOT_FOUND) return;
         yield* unregistered;
+        yield* vmsReleased(HOST_VMS_COMMAND.STOP);
         MutableRef.set(ownedHere, undefined);
         report("this Mac's host was stopped, since its account signed out");
       }),
