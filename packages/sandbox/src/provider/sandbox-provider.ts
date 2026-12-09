@@ -11,6 +11,7 @@ import { Duration, Effect } from "effect";
 import type { SandboxProviderEntry } from "../registry.js";
 import { SANDBOX_UNEXTENDED_LIFETIME } from "../sandbox.js";
 import { SANDBOX_IDS, SANDBOX_ROUTED_PORT } from "../vocabulary.js";
+import { instaboxFileBytes, sailFileBytes, vercelFileBytes } from "./file-bytes.js";
 import { instaboxRefusal, sailRefusal, vercelRefusal } from "./refusals.js";
 import { instaboxStateOf, sailStateOf } from "./states.js";
 import { deploymentCredential } from "./vercel-credential.js";
@@ -31,6 +32,7 @@ const VERCEL_SANDBOX_ENTRY: SandboxProviderEntry = {
   ids: SANDBOX_IDS.LABELED,
   vcpus: 2,
   classify: vercelRefusal,
+  files: vercelFileBytes,
   stateOf: undefined,
   createOptions: { tags: true, restoreEnv: true },
   declared: { ports: [SANDBOX_ROUTED_PORT], billed: true },
@@ -45,6 +47,7 @@ const SAIL_SANDBOX_ENTRY: SandboxProviderEntry = {
   ids: SANDBOX_IDS.OPAQUE,
   vcpus: 2,
   classify: sailRefusal,
+  files: sailFileBytes,
   stateOf: sailStateOf,
   createOptions: { tags: false, restoreEnv: false },
   declared: { ports: [SANDBOX_ROUTED_PORT], billed: true },
@@ -59,6 +62,7 @@ const INSTABOX_SANDBOX_ENTRY: SandboxProviderEntry = {
   ids: SANDBOX_IDS.OPAQUE,
   vcpus: 4,
   classify: instaboxRefusal,
+  files: instaboxFileBytes,
   stateOf: instaboxStateOf,
   createOptions: { tags: true, restoreEnv: true },
   declared: { ports: [SANDBOX_ROUTED_PORT], billed: true },

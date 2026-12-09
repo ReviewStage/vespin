@@ -85,23 +85,14 @@ const COMMAND_BOUND = {
 
 const BOUND_PASSED_EXIT = 124;
 
-const UPLOAD_FOLDER = "/tmp/.sandbox-uploads";
-
 const STALE_SECRETS = {
   OLDER_THAN_MINUTES: 10,
   BOUND: Duration.seconds(10),
 } as const;
 
-const UPLOAD = {
-  BATCH_BYTES: 4 * 1024 * 1024,
-  LINE_CHARS: 76,
-  END: "SANDBOX_UPLOAD_END",
-  BOUND: Duration.minutes(3),
-} as const;
+const FILE_BYTES_BOUND = Duration.minutes(3);
 
 const ENV_FILE_MODE = 0o600;
-
-const OCTAL = 8;
 
 const DETAIL_CHARS = 300;
 
@@ -117,6 +108,7 @@ const SANDBOX_CALL_SPAN = {
   [SANDBOX_CALL.CREATE]: "web/sandboxCreate",
   [SANDBOX_CALL.GET_OR_CREATE]: "web/sandboxGetOrCreate",
   [SANDBOX_CALL.FS_WRITE]: "web/sandboxWriteFiles",
+  [SANDBOX_CALL.FS_READ]: "web/sandboxReadFile",
   [SANDBOX_CALL.CMD]: "web/sandboxCommand",
   [SANDBOX_CALL.LOGS]: "web/sandboxCommandLogs",
   [SANDBOX_CALL.KILL]: "web/sandboxKill",
@@ -262,58 +254,19 @@ function runningOf(info: InstanceInfo): string {
   return String(info.createdAt.getTime());
 }
 
-function base64Lines(contents: Uint8Array): string[] {
-  const encoded = Buffer.from(contents).toString("base64");
-  const lines: string[] = [];
-
-  for (let at = 0; at < encoded.length; at += UPLOAD.LINE_CHARS) {
-    lines.push(encoded.slice(at, at + UPLOAD.LINE_CHARS));
-  }
-
-  return lines;
-}
-
-function uploadScript(files: readonly SandboxFile[]) {
-  return [
-    "set -e",
-    `trap 'rm -f "$0"' EXIT`,
-    ...files.flatMap((file) => {
-      const to = shellWord(file.path);
-
-      return [
-        `mkdir -p "$(dirname ${to})"`,
-        `(umask 077 && base64 -d > ${to}) <<'${UPLOAD.END}'`,
-        ...base64Lines(file.contents),
-        UPLOAD.END,
-        `chmod ${file.mode.toString(OCTAL)} ${to}`,
-      ];
-    }),
-  ].join("\n");
-}
-
-function uploadBatches(files: readonly SandboxFile[]): readonly (readonly SandboxFile[])[] {
-  const batches: SandboxFile[][] = [];
-  let bytes = 0;
-
-  for (const file of files) {
-    const last = batches.at(-1);
-
-    if (last === undefined || bytes + file.contents.length > UPLOAD.BATCH_BYTES) {
-      batches.push([file]);
-      bytes = file.contents.length;
-    } else {
-      last.push(file);
-      bytes += file.contents.length;
-    }
-  }
-
-  return batches;
-}
-
 export type SandboxStateReader = (
   instance: ProviderInstance,
   info: InstanceInfo,
 ) => SandboxStatus | undefined;
+
+export interface SandboxFileBytes {
+  readonly write: (instance: ProviderInstance, files: readonly SandboxFile[]) => Promise<void>;
+  readonly read: (
+    instance: ProviderInstance,
+    path: string,
+    maxBytes: number,
+  ) => Promise<Uint8Array | undefined>;
+}
 
 export interface SandboxCreateOptions {
   readonly tags: boolean;
@@ -333,6 +286,7 @@ export interface ComputeSandboxConfig {
   readonly createOptions?: SandboxCreateOptions;
   readonly classify: RefusalClassifier;
   readonly stateOf?: SandboxStateReader | undefined;
+  readonly files: SandboxFileBytes;
   readonly vcpus: number;
   readonly ids?: SandboxIds;
   readonly lifetime?: Duration.Duration | undefined;
@@ -481,7 +435,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
   const staleSecretsSwept = (instance: ProviderInstance) =>
     called(SANDBOX_CALL.CMD, () =>
       instance.runCommand(
-        `find -P ${ENV_FOLDER} ${UPLOAD_FOLDER} -mindepth 1 -maxdepth 1 -type f -mmin +${STALE_SECRETS.OLDER_THAN_MINUTES} -delete || true`,
+        `find -P ${ENV_FOLDER} -mindepth 1 -maxdepth 1 -type f -mmin +${STALE_SECRETS.OLDER_THAN_MINUTES} -delete || true`,
         { timeout: Duration.toMillis(STALE_SECRETS.BOUND) },
       ),
     ).pipe(Effect.timeout(STALE_SECRETS.BOUND), Effect.ignore);
@@ -580,36 +534,15 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       ),
     );
 
-  const batchUploaded = (instance: ProviderInstance, files: readonly SandboxFile[]) =>
-    Effect.gen(function* () {
-      const script = `${UPLOAD_FOLDER}/${randomUUID()}.sh`;
-
-      yield* called(SANDBOX_CALL.FS_WRITE, () =>
-        instance.filesystem.writeFile(script, uploadScript(files)),
-      );
-
-      const written = yield* called(SANDBOX_CALL.FS_WRITE, () =>
-        instance.runCommand(`sh ${shellWord(script)}`, {
-          timeout: Duration.toMillis(UPLOAD.BOUND),
-        }),
-      );
-
-      if (written.exitCode !== 0) {
-        return yield* unavailable(SANDBOX_CALL.FS_WRITE, said(written.stderr));
-      }
-    });
-
   const uploadedTo = (instance: ProviderInstance, files: readonly SandboxFile[]) =>
-    Effect.forEach(uploadBatches(files), (batch) => batchUploaded(instance, batch), {
-      discard: true,
-    }).pipe(
+    called(SANDBOX_CALL.FS_WRITE, () => config.files.write(instance, files)).pipe(
       Effect.timeoutOrElse({
-        duration: UPLOAD.BOUND,
+        duration: FILE_BYTES_BOUND,
         orElse: () =>
           Effect.fail(
             unavailable(
               SANDBOX_CALL.FS_WRITE,
-              `writing ${files.length} files outlasted ${Duration.format(UPLOAD.BOUND)}`,
+              `writing ${files.length} files outlasted ${Duration.format(FILE_BYTES_BOUND)}`,
             ),
           ),
       }),
@@ -618,6 +551,22 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
   const uploaded = (target: SandboxTarget, files: readonly SandboxFile[]) =>
     Effect.flatMap(reached(SANDBOX_CALL.FS_WRITE, target), (instance) =>
       uploadedTo(instance, files),
+    );
+
+  const readOf = (target: SandboxTarget, path: string, maxBytes: number) =>
+    Effect.flatMap(reached(SANDBOX_CALL.FS_READ, target), (instance) =>
+      called(SANDBOX_CALL.FS_READ, () => config.files.read(instance, path, maxBytes)).pipe(
+        Effect.timeoutOrElse({
+          duration: FILE_BYTES_BOUND,
+          orElse: () =>
+            Effect.fail(
+              unavailable(
+                SANDBOX_CALL.FS_READ,
+                `reading a file outlasted ${Duration.format(FILE_BYTES_BOUND)}`,
+              ),
+            ),
+        }),
+      ),
     );
 
   const envHandedTo = (instance: ProviderInstance, env: CommandEnv | undefined) =>
@@ -770,6 +719,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
         ),
       ),
     writeFiles: (target, files) => neutral(uploaded(target, files)),
+    readFile: (target, path, maxBytes) => neutral(readOf(target, path, maxBytes)),
     snapshot: (target) =>
       neutral(
         Effect.gen(function* () {

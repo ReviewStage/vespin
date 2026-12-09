@@ -10,6 +10,7 @@ import {
   capabilitiesOf,
   computeSandbox,
   type SandboxCreateOptions,
+  type SandboxFileBytes,
   type SandboxStateReader,
 } from "./compute-sandbox.js";
 import type { RefusalClassifier } from "./refusal.js";
@@ -57,6 +58,7 @@ export interface SandboxProviderEntry {
   readonly ids: SandboxIds;
   readonly vcpus: number;
   readonly classify: RefusalClassifier;
+  readonly files: SandboxFileBytes;
   readonly stateOf: SandboxStateReader | undefined;
   readonly createOptions: SandboxCreateOptions;
   readonly declared: SandboxProviderDeclared;
@@ -110,6 +112,7 @@ function openedOver(
     ids: entry.ids,
     vcpus: entry.vcpus,
     classify: entry.classify,
+    files: entry.files,
     stateOf: entry.stateOf,
     createOptions: entry.createOptions,
     putAway: entry.putAway,

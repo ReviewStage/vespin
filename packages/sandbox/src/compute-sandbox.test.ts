@@ -29,14 +29,11 @@ const NAME = "agent-sandbox-fixture";
 const PROVIDER_ID = "sbx_fixture0123";
 const SECRET = "fixture-secret-env-value-0123456789";
 
-const UPLOAD_WRITES_TAKEN = 4;
-
 const CREATE_ASK = { label: NAME, from: { blank: true }, tags: {}, env: {} } as const;
 
 const BOX_FILES: readonly (readonly [string, number])[] = [
   ["/tmp/.sandbox-env/stale", 30],
   ["/tmp/.sandbox-env/in-flight", 2],
-  ["/tmp/.sandbox-uploads/stale.sh", 45],
   ["/home/agent/.config/kept", 90],
 ];
 
@@ -75,12 +72,10 @@ function boxOnDisk() {
     utimesSync(at(path), when, when);
   };
 
-  mkdirSync(at("/tmp/.sandbox-uploads"), { recursive: true });
+  mkdirSync(at("/tmp"), { recursive: true });
   mkdirSync(at("/workspace"), { recursive: true });
   symlinkSync(at("/workspace"), at("/tmp/.sandbox-env"));
   aged("/workspace/old-work", 30);
-  aged("/tmp/.sandbox-uploads/stale.sh", 45);
-  aged("/tmp/.sandbox-uploads/in-flight.sh", 2);
 
   const run = (command: MemoryCommand) => {
     if (command.ask.command !== "find") return undefined;
@@ -95,12 +90,7 @@ function boxOnDisk() {
     return { exitCode: 0, stdout: "", stderr: "" };
   };
 
-  const standing = () =>
-    [
-      "/workspace/old-work",
-      "/tmp/.sandbox-uploads/stale.sh",
-      "/tmp/.sandbox-uploads/in-flight.sh",
-    ].filter((path) => existsSync(at(path)));
+  const standing = () => ["/workspace/old-work"].filter((path) => existsSync(at(path)));
 
   return { run, standing, removed: () => rmSync(root, { recursive: true, force: true }) };
 }
@@ -284,10 +274,7 @@ it.effect("the sweep never follows a secret folder replaced by a link to other w
 
         yield* memory.service.getOrCreate({ ...CREATE_ASK, id: NAME });
 
-        assert.deepEqual(box.standing(), [
-          "/workspace/old-work",
-          "/tmp/.sandbox-uploads/in-flight.sh",
-        ]);
+        assert.deepEqual(box.standing(), ["/workspace/old-work"]);
       }),
     (box) => Effect.sync(box.removed),
   ),
@@ -588,38 +575,6 @@ it.effect("written files land with their bytes and mode", () =>
     assert.deepEqual(
       memory.state.files.map(({ file }) => file),
       [{ path: "/home/agent/.config/it's.bin", contents, mode: 0o600 }],
-    );
-  }),
-);
-
-it.effect("a skill tree of many files is written whole in a few writes", () =>
-  Effect.gen(function* () {
-    let writes = 0;
-
-    const memory = memorySandbox({
-      refuse: (call) => {
-        if (call !== MEMORY_CALL.WRITE) return undefined;
-        writes += 1;
-
-        return writes > UPLOAD_WRITES_TAKEN
-          ? { status: 429, message: "too many writes" }
-          : undefined;
-      },
-    });
-
-    const opened = yield* memory.service.create(CREATE_ASK);
-
-    const files = Array.from({ length: 1500 }, (_, index) => ({
-      path: `/home/agent/.claude/skills/a-skill-with-a-long-name/references/section-${index}.md`,
-      contents: new TextEncoder().encode(`section ${index}`),
-      mode: 0o644,
-    }));
-
-    yield* memory.service.writeFiles(opened, files);
-
-    assert.deepEqual(
-      memory.state.files.map(({ file }) => file),
-      files,
     );
   }),
 );

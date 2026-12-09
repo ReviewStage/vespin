@@ -13,6 +13,7 @@ import {
   type MemorySandboxHooks,
   type MemorySandboxRecord,
   type MemorySandboxState,
+  memoryFileBytes,
   memoryProvider,
   memoryRefusal,
   memorySessionStart,
@@ -45,6 +46,7 @@ export function memorySandboxEntry(
     ids: SANDBOX_IDS.LABELED,
     vcpus: MEMORY_VCPUS,
     classify: memoryRefusal,
+    files: memoryFileBytes,
     stateOf: memoryStateOf,
     createOptions: { tags: true, restoreEnv: true },
     declared: { ports: [], billed: false },
@@ -102,6 +104,7 @@ export function memorySandbox(
   const service = computeSandbox(provider, {
     vcpus: MEMORY_VCPUS,
     classify: memoryRefusal,
+    files: memoryFileBytes,
     stateOf: memoryStateOf,
     ...config,
   });

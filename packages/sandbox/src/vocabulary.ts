@@ -49,6 +49,7 @@ export const SANDBOX_CALL = {
   CREATE: "create",
   GET_OR_CREATE: "get-or-create",
   FS_WRITE: "fs/write",
+  FS_READ: "fs/read",
   CMD: "cmd",
   LOGS: "logs",
   KILL: "kill",
