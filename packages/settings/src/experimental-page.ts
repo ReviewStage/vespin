@@ -36,6 +36,12 @@ const FLIP_WORDS = {
     off: (workspace: string) =>
       `Stops Managers in ${workspace} from using their own Slack apps, so they post through the shared Slack bot again. Their apps stay in Slack.`,
   },
+  [EXPERIMENT.HOST_VMS]: {
+    on: (workspace: string) =>
+      `Runs each new agent in ${workspace} that starts on a machine able to run VMs in a VM there.`,
+    off: (workspace: string) =>
+      `Runs new agents in ${workspace} on a machine in a folder there again; agents already in a VM stay in it.`,
+  },
 } as const satisfies Record<
   WorkspaceExperiment,
   { readonly on: (workspace: string) => string; readonly off: (workspace: string) => string }

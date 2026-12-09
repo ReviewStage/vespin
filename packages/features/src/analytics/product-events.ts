@@ -375,6 +375,7 @@ export const PRODUCT_EXPERIMENT = {
   MANAGER_ACTS_FOR_ASKER: "manager-acts-for-asker",
   STARTER_TASKS: "starter-tasks",
   MANAGER_SLACK_APPS: "manager-slack-apps",
+  HOST_VMS: "host-vms",
 } as const;
 
 export type ProductExperiment =

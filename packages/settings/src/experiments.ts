@@ -7,6 +7,7 @@ export const EXPERIMENT = {
   TURN_CHANGES: "turn-changes",
   REPLY_BUTTONS: "reply-buttons",
   MANAGER_SLACK_APPS: "manager-slack-apps",
+  HOST_VMS: "host-vms",
 } as const;
 
 export type Experiment = (typeof EXPERIMENT)[keyof typeof EXPERIMENT] | SyncSwitch;
@@ -81,6 +82,15 @@ export const EXPERIMENTS = [
     listed: false,
     name: "Managers in Slack",
     detail: "Give each Manager its own Slack app, created from your Slack app configuration token.",
+    owner: "Charles",
+    since: "2026-12-07",
+  },
+  {
+    key: EXPERIMENT.HOST_VMS,
+    scope: EXPERIMENT_SCOPE.WORKSPACE,
+    listed: false,
+    name: "Agents in VMs on a machine",
+    detail: "An agent started on a machine that can run VMs runs in a VM there.",
     owner: "Charles",
     since: "2026-12-07",
   },

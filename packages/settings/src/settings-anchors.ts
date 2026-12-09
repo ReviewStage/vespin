@@ -58,5 +58,6 @@ export const EXPERIMENT_ANCHOR = {
   [EXPERIMENT.TURN_CHANGES]: "experiment-turn-changes",
   [EXPERIMENT.REPLY_BUTTONS]: "experiment-reply-buttons",
   [EXPERIMENT.MANAGER_SLACK_APPS]: "experiment-manager-slack-apps",
+  [EXPERIMENT.HOST_VMS]: "experiment-host-vms",
   ...bySyncSwitch((family) => family.anchor),
 } as const satisfies Record<Experiment, string>;
