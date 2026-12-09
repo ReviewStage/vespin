@@ -13,6 +13,7 @@ import {
   type WaitingSandboxRequest,
 } from "@repo/features/sandbox-request-wire";
 import {
+  Clock,
   Data,
   Duration,
   Effect,
@@ -21,6 +22,7 @@ import {
   FiberSet,
   Match,
   Option,
+  Predicate,
   Schedule,
   Schema,
   Stream,
@@ -31,6 +33,7 @@ import type { Composer } from "./composer.js";
 import { Reporter } from "./effect/seams.js";
 import {
   SMOLVM_MACHINE_STATE,
+  type SmolvmCreate,
   type SmolvmExec,
   type SmolvmExecAsk,
   type SmolvmFailure,
@@ -52,6 +55,8 @@ const ANSWER_RESENT = { TIMES: 3, EVERY: Duration.seconds(5) } as const;
 const DELETE_RESENT = { TIMES: 3, EVERY: Duration.seconds(5) } as const;
 
 const CREATE_DEADLINE = Duration.millis(SANDBOX_REQUEST_BOUNDS.CREATE_DEADLINE_MS);
+
+const LEFTOVER_REREAD = Duration.seconds(5);
 
 const ROOT = "root";
 
@@ -122,6 +127,8 @@ class VmStepFailed extends Data.TaggedError("VmStepFailed")<{ readonly reason: s
 
 class AnswerUnsaved extends Data.TaggedError("AnswerUnsaved")<{}> {}
 
+class CreateUnanswered extends Data.TaggedError("CreateUnanswered")<{}> {}
+
 type AnswerFailure = SmolvmFailure | VmStepFailed;
 
 interface Answered {
@@ -185,8 +192,26 @@ const vmAnswers = (socket: string, arch: DeviceArch) => {
       ),
     );
 
+  const leftoverDeleted = (name: string) =>
+    Effect.flatMap(smolvmMachine(socket, name), (machine) =>
+      machine === undefined ? Effect.void : smolvmDelete(socket, name),
+    ).pipe(Effect.ignore);
+
+  const madeUnderFreeName = (create: SmolvmCreate) =>
+    smolvmCreate(socket, create).pipe(
+      Effect.tapError((failure) =>
+        smolvmNameTaken(failure) ? leftoverDeleted(create.name) : Effect.void,
+      ),
+      Effect.retry({
+        while: smolvmNameTaken,
+        schedule: Schedule.spaced(LEFTOVER_REREAD).pipe(
+          Schedule.upTo({ duration: CREATE_DEADLINE }),
+        ),
+      }),
+    );
+
   const made = (name: string, args: VmArgs<typeof SANDBOX_REQUEST_KIND.CREATE>) =>
-    smolvmCreate(socket, {
+    madeUnderFreeName({
       name,
       image: `${SANDBOX_IMAGE_REPOSITORY}@${args.image}`,
       cpus: args.vcpus,
@@ -195,8 +220,11 @@ const vmAnswers = (socket: string, arch: DeviceArch) => {
       env: args.env ?? {},
     }).pipe(
       Effect.tapError((failure) =>
-        smolvmNameTaken(failure) ? Effect.void : deletedAfterFailure(name),
+        Predicate.isTagged(failure, "SmolvmRefused") && !smolvmNameTaken(failure)
+          ? deletedAfterFailure(name)
+          : Effect.void,
       ),
+      Effect.catchTag("SmolvmUnanswered", () => Effect.fail(new CreateUnanswered())),
       Effect.andThen(
         smolvmStart(socket, name).pipe(
           Effect.andThen(madeUser(name, args.user, args.homeFolders)),
@@ -209,15 +237,44 @@ const vmAnswers = (socket: string, arch: DeviceArch) => {
       }),
     );
 
+  const standingSeen = (name: string) =>
+    smolvmMachine(socket, name).pipe(
+      Effect.map((machine) => machine !== undefined),
+      Effect.orElseSucceed(() => false),
+      Effect.repeat({ until: (stands) => stands, schedule: Schedule.spaced(LEFTOVER_REREAD) }),
+    );
+
+  const unansweredCreate = (name: string, claimedAt: number): Answered => ({
+    outcome: failed(REASON.UNANSWERED),
+    settled: Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis;
+      const deadline = claimedAt + SANDBOX_REQUEST_BOUNDS.CREATE_DEADLINE_MS;
+
+      const stood = yield* Effect.timeoutOption(
+        standingSeen(name),
+        Duration.millis(deadline - now),
+      );
+
+      if (Option.isSome(stood)) yield* deletedAfterFailure(name);
+    }),
+  });
+
   const created = Effect.fnUntraced(function* (
     name: string,
     args: VmArgs<typeof SANDBOX_REQUEST_KIND.CREATE>,
   ): Effect.fn.Return<Answered, AnswerFailure, Reporter | HttpClient.HttpClient> {
     if (args.source !== undefined || args.branchable) return settledNow(UNSUPPORTED);
+    const claimedAt = yield* Clock.currentTimeMillis;
     const making = yield* Effect.forkChild(made(name, args));
-    const inTime = yield* Effect.timeoutOption(Fiber.join(making), CREATE_DEADLINE);
 
-    if (Option.isSome(inTime)) return settledNow(inTime.value);
+    const joined = Fiber.join(making).pipe(
+      Effect.map(settledNow),
+      Effect.catchTag("CreateUnanswered", () => Effect.succeed(unansweredCreate(name, claimedAt))),
+    );
+
+    const inTime = yield* Effect.timeoutOption(joined, CREATE_DEADLINE);
+
+    if (Option.isSome(inTime)) return inTime.value;
 
     return {
       outcome: failed(REASON.CREATE_DEADLINE),

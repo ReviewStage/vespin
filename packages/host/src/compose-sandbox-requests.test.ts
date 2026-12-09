@@ -115,11 +115,14 @@ const fakeSmolvm = (
           const registered = () => {
             reserved.delete(made);
             machines.set(made, "created");
-            answer(200, { name: made, state: "created" });
+
+            if (!response.destroyed) answer(200, { name: made, state: "created" });
           };
 
           if (options.createHeld !== undefined) {
             reserved.add(made);
+
+            if (options.createAnswerLost === true) response.destroy();
 
             return options.createHeld(registered);
           }
@@ -321,6 +324,14 @@ const done = (answer: Extract<SandboxOutcome, { outcome: "done" }>["answer"]) =>
   answer,
 });
 
+const nextTick = Effect.promise(() => new Promise<void>((resolve) => setImmediate(resolve)));
+
+const withClockMoving = <A, E, R>(waited: Effect.Effect<A, E, R>) =>
+  Effect.raceFirst(
+    waited,
+    Effect.forever(TestClock.adjust(Duration.seconds(5)).pipe(Effect.andThen(nextTick))),
+  );
+
 const touched = (calls: readonly SmolvmCall[]) =>
   calls.map((call) => `${call.method} ${call.path}`);
 
@@ -508,19 +519,6 @@ describe("composeSandboxRequests", () => {
     }).pipe(Effect.scoped, Effect.provide(hostLayer)),
   );
 
-  it.effect("deletes a VM smolvm made when the create's answer was lost", () =>
-    Effect.gen(function* () {
-      const host = yield* hosting(
-        [{ id: REQUEST_ID, kind: SANDBOX_REQUEST_KIND.CREATE, args: CREATE_ARGS }],
-        { createAnswerLost: true },
-      );
-
-      yield* Deferred.await(host.settled);
-
-      expect(host.machines.has(SANDBOX)).toBe(false);
-    }).pipe(Effect.scoped, Effect.provide(hostLayer)),
-  );
-
   it.effect("waits out a create whose pull takes longer than ten minutes", () =>
     Effect.gen(function* () {
       const held = Promise.withResolvers<() => void>();
@@ -621,18 +619,40 @@ describe("composeSandboxRequests", () => {
     }).pipe(Effect.scoped, Effect.provide(hostLayer)),
   );
 
-  it.effect("leaves the VM standing under a name a create finds taken", () =>
+  it.effect("deletes a VM left under a create's name and makes it again", () =>
     Effect.gen(function* () {
       const host = yield* hosting(
         [{ id: REQUEST_ID, kind: SANDBOX_REQUEST_KIND.CREATE, args: CREATE_ARGS }],
         { standing: "stopped" },
       );
 
-      yield* Deferred.await(host.settled);
+      yield* withClockMoving(Deferred.await(host.settled));
+
+      expect(host.outcomes).toEqual([
+        done({ kind: SANDBOX_REQUEST_KIND.CREATE, arch: DEVICE_ARCH.ARM64 }),
+      ]);
+      expect(touched(host.calls).filter((call) => call.startsWith("DELETE"))).toHaveLength(1);
+      expect(host.machines.get(SANDBOX)).toBe("running");
+    }).pipe(Effect.scoped, Effect.provide(hostLayer)),
+  );
+
+  it.effect("deletes a lost create's VM once smolvm finishes making it", () =>
+    Effect.gen(function* () {
+      const held = Promise.withResolvers<() => void>();
+      const deleted = Promise.withResolvers<void>();
+
+      const host = yield* hosting(
+        [{ id: REQUEST_ID, kind: SANDBOX_REQUEST_KIND.CREATE, args: CREATE_ARGS }],
+        { createHeld: held.resolve, createAnswerLost: true, deleted: deleted.resolve },
+      );
+
+      const made = yield* Effect.promise(() => held.promise);
+      yield* withClockMoving(Deferred.await(host.firstAnswer));
+      made();
+      yield* withClockMoving(Effect.promise(() => deleted.promise));
 
       expect(host.outcomes.map(({ outcome }) => outcome)).toEqual([SANDBOX_OUTCOME.FAILED]);
-      expect(touched(host.calls).filter((call) => call.startsWith("DELETE"))).toEqual([]);
-      expect(host.machines.get(SANDBOX)).toBe("stopped");
+      expect(host.machines.has(SANDBOX)).toBe(false);
     }).pipe(Effect.scoped, Effect.provide(hostLayer)),
   );
 });
