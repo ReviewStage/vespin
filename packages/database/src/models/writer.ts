@@ -40,6 +40,7 @@ import {
   type StoredMessageMetadata,
   type SuggestionLineMetadata,
   type ThreadLineMetadata,
+  TURN_OPEN,
   TURN_ORIGIN,
   TURN_STATUS,
   TURN_TERMINAL,
@@ -427,6 +428,27 @@ export type LineDispatched = boolean | LineRefused;
 
 type AwaitingLineTaken = Result.Result<readonly string[], typeof NO_CONVERSATION | typeof NO_TURN>;
 
+interface TurnNoteWrite {
+  readonly clientKey: string;
+  readonly text: string;
+  readonly sender: LineSender;
+  readonly metadata: AwaitingLineMetadata;
+  readonly turnId: string;
+}
+
+export const NOTE_STANDING = {
+  WRITTEN: "written",
+  REACHED: "reached",
+  UNREACHED: "unreached",
+} as const;
+
+export type NoteStanding = (typeof NOTE_STANDING)[keyof typeof NOTE_STANDING];
+
+type TurnNoted = Result.Result<
+  NoteStanding,
+  typeof NO_CONVERSATION | typeof NO_TURN | MessageRefused
+>;
+
 export interface StoreWriter {
   consume(target: ConversationTarget, event: RunEvent): Write<StoreWriteResult>;
   consumeAll(
@@ -441,6 +463,7 @@ export interface StoreWriter {
     dispatch: Effect.Effect<LineDispatched>,
   ): Write<AwaitingLineWritten>;
   takeAwaitingLine(target: ConversationTarget, take: AwaitingLineTake): Write<AwaitingLineTaken>;
+  noteTurn(target: ConversationTarget, note: TurnNoteWrite): Write<TurnNoted>;
   recordVoiceLine(target: ConversationTarget, line: VoiceLineWrite): Write<VoiceLineWritten>;
   resendLostLines(
     target: ConversationTarget,
@@ -642,6 +665,28 @@ const findMessageByClientId = SqlSchema.findOneOption({
           finishedAt: messages.finishedAt,
         })
         .from(messages)
+        .where(
+          and(
+            eq(messages.conversationId, request.conversationId),
+            eq(messages.clientId, request.clientId),
+          ),
+        ),
+    ),
+});
+
+const findNoteTurnStart = SqlSchema.findOneOption({
+  Request: Schema.Struct({ conversationId: Schema.String, clientId: Schema.String }),
+  Result: Schema.Struct({
+    turnId: Schema.NullOr(Schema.String),
+    startedAt: Schema.NullOr(Schema.Date),
+    status: Schema.NullOr(TurnStatusSchema),
+  }),
+  execute: (request) =>
+    Database.use((db) =>
+      db
+        .select({ turnId: messages.turnId, startedAt: turns.startedAt, status: turns.status })
+        .from(messages)
+        .leftJoin(turns, eq(turns.id, messages.turnId))
         .where(
           and(
             eq(messages.conversationId, request.conversationId),
@@ -2701,6 +2746,58 @@ const takeAwaitingLine = /* @__PURE__ */ Effect.fnUntraced(function* (
   return Result.succeed(run.map((line) => line.id));
 });
 
+function noteStanding(
+  standing: {
+    readonly turnId: string | null;
+    readonly startedAt: Date | null;
+    readonly status: TurnStatus | null;
+  },
+  turnId: string,
+): NoteStanding {
+  if (standing.startedAt !== null) return NOTE_STANDING.REACHED;
+
+  if (standing.turnId === turnId) return NOTE_STANDING.UNREACHED;
+
+  return TURN_OPEN.some((open) => open === standing.status)
+    ? NOTE_STANDING.REACHED
+    : NOTE_STANDING.UNREACHED;
+}
+
+const noteTurn = /* @__PURE__ */ Effect.fnUntraced(function* (
+  context: WriterContext,
+  note: TurnNoteWrite,
+): Effect.fn.Return<TurnNoted, StoreFailure, DatabaseServices> {
+  const clientId = sentLineId(note.clientKey);
+
+  const standing = yield* findNoteTurnStart({
+    conversationId: context.target.conversationId,
+    clientId,
+  });
+
+  if (Option.isSome(standing)) return Result.succeed(noteStanding(standing.value, note.turnId));
+
+  if (Option.isNone(yield* turnRow(context, note.turnId))) return Result.fail(NO_TURN);
+
+  const read = yield* admitted(context, {
+    id: clientId,
+    role: MESSAGE_ROLE.USER,
+    metadata: note.metadata,
+    parts: lineParts(note.text, [], undefined),
+  });
+
+  if (Result.isFailure(read)) return Result.fail(read.failure);
+
+  yield* insertMessage(context, {
+    clientId: read.success.id,
+    turnId: note.turnId,
+    message: read.success,
+    finishedAt: context.now,
+    sender: note.sender,
+  });
+
+  return Result.succeed(NOTE_STANDING.WRITTEN);
+});
+
 const requestTurnCancel = /* @__PURE__ */ Effect.fn("web/requestTurnCancel")(function* (
   context: WriterContext,
   cancel: TurnCancelRequest,
@@ -2997,6 +3094,7 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
       Effect.uninterruptible(dispatchedLine(target, line, dispatch)),
     takeAwaitingLine: (target, take) =>
       underConversation(target, (context) => takeAwaitingLine(context, take)),
+    noteTurn: (target, note) => underConversation(target, (context) => noteTurn(context, note)),
     recordVoiceLine: (target, line) =>
       underConversation(target, (context) => recordVoiceLine(context, line)),
     resendLostLines: (target, dispatch, cutOff) =>

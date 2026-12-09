@@ -100,6 +100,35 @@ const findSessionSandboxes = SqlSchema.findAll({
     ),
 });
 
+const markSourceMissed = SqlSchema.void({
+  Request: Schema.Struct({ sessionId: Schema.String, at: Schema.Date }),
+  execute: ({ sessionId, at }) =>
+    Database.use((db) =>
+      db
+        .update(agentSessionSandboxTable)
+        .set({ sourceMissedAt: at })
+        .where(eq(agentSessionSandboxTable.sessionId, sessionId)),
+    ),
+});
+
+const findSourceMissed = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: Schema.Struct({ sessionId: Schema.String }),
+  execute: (sessionId) =>
+    Database.use((db) =>
+      db
+        .select({ sessionId: agentSessionSandboxTable.sessionId })
+        .from(agentSessionSandboxTable)
+        .where(
+          and(
+            eq(agentSessionSandboxTable.sessionId, sessionId),
+            isNotNull(agentSessionSandboxTable.sourceMissedAt),
+          ),
+        )
+        .limit(1),
+    ),
+});
+
 const upsertSessionSandbox = SqlSchema.void({
   Request: RecordSchema,
   execute: (record) =>
@@ -426,6 +455,14 @@ export function adoptedSessionSandbox(
       })),
     ),
   );
+}
+
+export function recordSessionSourceMissed(sessionId: string, at: Date): SessionSandboxEffect<void> {
+  return markSourceMissed({ sessionId, at });
+}
+
+export function sessionSourceMissed(sessionId: string): SessionSandboxEffect<boolean> {
+  return Effect.map(findSourceMissed(sessionId), Option.isSome);
 }
 
 export function forgetSessionSandbox(

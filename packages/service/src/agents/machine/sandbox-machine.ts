@@ -19,7 +19,10 @@ import {
   readAgentRunnerRecord,
   writeAgentRunnerRecord,
 } from "@repo/database/models/agent-runner-record";
-import { forgetSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
+import {
+  forgetSessionSandbox,
+  recordSessionSourceMissed,
+} from "@repo/database/models/agent-session-sandboxes";
 import { type Agent, hasRepository, type WithRepository } from "@repo/database/models/agent-store";
 import { pushQueuedPickup } from "@repo/database/models/turn-state";
 import { readWorkspaceSandboxVcpus } from "@repo/database/models/workspace-sandbox-size-store";
@@ -89,6 +92,7 @@ import {
 } from "../coder-host/checkout.js";
 import { diffCheckout, restoreCheckout } from "../coder-host/checkout-restore.js";
 import { NATIVE_SKILLS_PATH } from "../coder-host/native-skills.js";
+import { carriesSourceWork } from "../coder-host/source-missed.js";
 import {
   githubCommandEnv,
   githubCredentialFiles,
@@ -424,10 +428,6 @@ const FROM_IMAGE: CreateAttempt = { from: CREATED_FROM.IMAGE, snapshot: undefine
 
 function heldSnapshot(snapshotId: string): AgentSnapshotSource {
   return { snapshotId };
-}
-
-function carriesSourceWork(from: Agent["startedFrom"]): boolean {
-  return from?.snapshot !== undefined || from?.sourceUnreachable === true;
 }
 
 function snapshotUnusable(failure: { readonly _tag: string }): boolean {
@@ -1103,6 +1103,15 @@ function machineOver(
       const opened = yield* openedFromFirst(agent, sessionId, attempts, checkout);
 
       if (Result.isFailure(opened)) return yield* Effect.fail(opened.failure);
+      const { created, from } = opened.success;
+
+      if (created && carriesSourceWork(agent.startedFrom) && from !== CREATED_FROM.SOURCE) {
+        yield* recordSessionSourceMissed(sessionId, yield* DateTime.nowAsDate).pipe(
+          Effect.catch((failure) =>
+            Effect.logWarning(`a session's missed source was not recorded: ${failure._tag}`),
+          ),
+        );
+      }
 
       return opened.success;
     });
