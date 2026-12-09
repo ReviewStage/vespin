@@ -257,9 +257,32 @@ export function ThreadRule({
   );
 }
 
-export function NewMessagesRule(): React.JSX.Element {
+export const NEW_MESSAGES_STANDING = {
+  UNREAD: "unread",
+  READ: "read",
+} as const;
+
+export type NewMessagesStanding =
+  (typeof NEW_MESSAGES_STANDING)[keyof typeof NEW_MESSAGES_STANDING];
+
+const NEW_MESSAGES_WEIGHT = {
+  [NEW_MESSAGES_STANDING.UNREAD]: "font-ui-semibold",
+  [NEW_MESSAGES_STANDING.READ]: "font-ui-regular",
+} as const satisfies Record<NewMessagesStanding, string>;
+
+export function newMessagesStandingOf(unread: boolean): NewMessagesStanding {
+  return unread ? NEW_MESSAGES_STANDING.UNREAD : NEW_MESSAGES_STANDING.READ;
+}
+
+export function NewMessagesRule({
+  standing = NEW_MESSAGES_STANDING.UNREAD,
+}: {
+  standing?: NewMessagesStanding | undefined;
+}): React.JSX.Element {
   return (
-    <div className="ui-new-messages-rule flex items-center gap-ui-8 pb-ui-6 text-caption font-ui-semibold text-accent-ink">
+    <div
+      className={`ui-new-messages-rule flex items-center gap-ui-8 pb-ui-6 text-caption text-accent-ink ${NEW_MESSAGES_WEIGHT[standing]}`}
+    >
       <span className="h-px flex-1 bg-accent-ink" />
       <span className="flex-none">{CHAT_NEW_WORDS}</span>
     </div>

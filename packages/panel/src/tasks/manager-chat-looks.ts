@@ -3,6 +3,7 @@ import { READ_MARK } from "@repo/features/read-mark";
 import {
   type ChatMark,
   type ChatStay,
+  chatMarkUnread,
   openedChatStay,
   readMarkStay,
   unreadChatStay,
@@ -20,6 +21,7 @@ import { useWindowLooked } from "../use-page-visible.js";
 export interface ManagerChatMark {
   readonly newAfter: number | undefined;
   readonly newOverOwn: boolean;
+  readonly unread: boolean;
   readonly markUnread: ((message: ManagerChatLiveMessage) => void) | undefined;
 }
 
@@ -122,6 +124,7 @@ export function useManagerChatLooks(agentId: string | undefined, mark: ChatMark)
   return {
     newAfter: current ? stay.newAfter : undefined,
     newOverOwn: current && stay.newOverOwn,
+    unread: chatMarkUnread(mark),
     markUnread: agentId === undefined ? undefined : markUnread,
   };
 }

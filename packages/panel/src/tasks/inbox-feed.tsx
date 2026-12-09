@@ -123,6 +123,7 @@ import {
   NEW_ITEMS_TOWARD,
   NewItemsPill,
   NewMessagesRule,
+  newMessagesStandingOf,
   PlaceholderScope,
   QuietWords,
   SCROLL_ANCHOR,
@@ -545,8 +546,14 @@ function ThreadOlderLine({ older }: { older: ThreadOlder }): ReactNode {
   );
 }
 
-function NewRule({ lands = false }: { lands?: boolean | undefined }): React.JSX.Element {
-  const rule = <NewMessagesRule />;
+function NewRule({
+  unread,
+  lands = false,
+}: {
+  unread: boolean;
+  lands?: boolean | undefined;
+}): React.JSX.Element {
+  const rule = <NewMessagesRule standing={newMessagesStandingOf(unread)} />;
 
   return lands ? <ConversationLanding>{rule}</ConversationLanding> : rule;
 }
@@ -1336,7 +1343,7 @@ function TaskThreadBody({
           <EarlierFold count={earlier.length} onOpen={openEarlier} />
           {shown.map((each) => (
             <div key={each.id} className="contents">
-              {each.id === newId ? <NewRule lands={allReplies} /> : null}
+              {each.id === newId ? <NewRule unread={unread} lands={allReplies} /> : null}
               {message(each)}
             </div>
           ))}
@@ -1945,7 +1952,7 @@ function ManagerThreadCard({
             return (
               <div key={each.message.id} className="contents">
                 {at === 0 ? <EarlierFold count={earlier} onOpen={viewThread} /> : null}
-                {at !== undefined && at === newAt ? <NewRule /> : null}
+                {at !== undefined && at === newAt ? <NewRule unread={thread.unread} /> : null}
                 {line(each.message, chatLineAnswer(each), continuing.has(each.message.id))}
               </div>
             );

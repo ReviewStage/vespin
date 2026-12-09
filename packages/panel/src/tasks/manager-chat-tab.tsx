@@ -73,6 +73,7 @@ import {
   EmptyState,
   GlyphSlot,
   NewMessagesRule,
+  newMessagesStandingOf,
   PlaceholderScope,
   STATUS_TONE,
   ThreadRule,
@@ -1390,7 +1391,7 @@ function ManagerChatTabBody({
   const queueEditing = useQueueEditing(composer, queue, pictures);
   const list = useRef<HTMLDivElement>(null);
   const rowsHandle = useRef<VirtualRowsHandle>(null);
-  const { newAfter, newOverOwn, markUnread } = useManagerChatLooks(agent.id, agent);
+  const { newAfter, newOverOwn, unread, markUnread } = useManagerChatLooks(agent.id, agent);
 
   const { endPress, endTrail, continuable } = ends;
 
@@ -1654,7 +1655,7 @@ function ManagerChatTabBody({
 
     return row.key === newKey ? (
       <>
-        <NewMessagesRule />
+        <NewMessagesRule standing={newMessagesStandingOf(unread)} />
         {drawLine({ ...row.line, place: { ...row.line.place, opens: true } }, doors)}
       </>
     ) : (
@@ -1773,6 +1774,11 @@ interface ThreadNewLooking {
   readonly opened: ThreadOpening | undefined;
 }
 
+interface ThreadNewLine {
+  readonly id: string | undefined;
+  readonly unread: boolean;
+}
+
 function useThreadNewLine({
   agentId,
   root,
@@ -1781,7 +1787,7 @@ function useThreadNewLine({
   rootLine,
   replies,
   opened,
-}: ThreadNewLooking): string | undefined {
+}: ThreadNewLooking): ThreadNewLine {
   const { data: held } = useQuery({
     ...managerThreadsQuery(readerId),
     select: (page) => {
@@ -1820,7 +1826,10 @@ function useThreadNewLine({
 
   const at = newLineAt(lines, line);
 
-  return at === undefined ? undefined : replies[at]?.message.id;
+  return {
+    id: at === undefined ? undefined : replies[at]?.message.id,
+    unread: held?.mark.unread ?? false,
+  };
 }
 
 const THREAD_USAGE = {
@@ -1958,7 +1967,7 @@ function ManagerThreadTabBody({
     [root, replies],
   );
 
-  const newId = useThreadNewLine({
+  const { id: newId, unread } = useThreadNewLine({
     agentId: agent.id,
     root,
     readerId: control.me,
@@ -2050,7 +2059,7 @@ function ManagerThreadTabBody({
 
     return row.key === newKey ? (
       <>
-        <NewMessagesRule />
+        <NewMessagesRule standing={newMessagesStandingOf(unread)} />
         {drawLine({ ...row.line, place: { ...row.line.place, opens: true } }, doors)}
       </>
     ) : (
