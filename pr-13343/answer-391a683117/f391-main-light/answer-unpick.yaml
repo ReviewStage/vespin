@@ -1,0 +1,178 @@
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+  SIDE_RAIL: ${SIDE_RAIL || 'false'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
+- extendedWaitUntil:
+    visible: "Needs you.*[1-9][0-9]*"
+    timeout: 30000
+- runFlow:
+    file: subflows/open-item.yaml
+    env:
+      ITEM: "81e2a425-6d9f-4ab7-92df-000000000001"
+- tapOn: "Both, Recommended.*"
+- assertVisible:
+    text: "Both, Recommended.*"
+    selected: true
+- assertVisible:
+    text: "Send"
+    enabled: true
+- takeScreenshot: unpick-decide-picked
+- tapOn: "Both, Recommended.*"
+- assertVisible:
+    text: "Both, Recommended.*"
+    selected: false
+- assertNotVisible:
+    text: "Send"
+    enabled: true
+- waitForAnimationToEnd
+- takeScreenshot: unpick-decide-cleared
+
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
+- extendedWaitUntil:
+    visible: "Needs you.*[1-9][0-9]*"
+    timeout: 30000
+- runFlow:
+    file: subflows/open-item.yaml
+    env:
+      ITEM: "81e2a425-6d9f-4ab7-92df-000000000006"
+- extendedWaitUntil:
+    visible: "A done card, Recommended.*"
+    timeout: 15000
+- runFlow:
+    when:
+      true: ${SIDE_RAIL == 'true'}
+    commands:
+      - scrollUntilVisible:
+          element: "Pick any"
+          direction: UP
+          centerElement: true
+- waitForAnimationToEnd
+- tapOn: "A done card, Recommended.*"
+- assertVisible:
+    text: "A done card, Recommended.*"
+    selected: true
+- tapOn: "A done card, Recommended.*"
+- assertVisible:
+    text: "A done card, Recommended.*"
+    selected: false
+- repeat:
+    times: 4
+    while:
+      notVisible: "None of these"
+    commands:
+      - swipe:
+          from:
+            text: "A done card|Two states of the dock|Leave it as it is"
+          direction: UP
+- tapOn: "None of these"
+- assertVisible:
+    text: "None of these"
+    selected: true
+- tapOn: "None of these"
+- assertVisible:
+    text: "None of these"
+    selected: false
+- assertNotVisible:
+    text: "Send"
+    enabled: true
+
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
+- extendedWaitUntil:
+    visible: "Needs you.*[1-9][0-9]*"
+    timeout: 30000
+- runFlow:
+    file: subflows/open-item.yaml
+    env:
+      ITEM: "81e2a425-6d9f-4ab7-92df-000000000002"
+- assertVisible: "Decline"
+- tapOn:
+    text: "Approve"
+    index: -1
+- assertVisible:
+    text: "Approve(, Recommended)?"
+    selected: true
+- assertVisible:
+    text: "Send"
+    enabled: true
+- waitForAnimationToEnd
+- takeScreenshot: unpick-approval-pressed
+- tapOn:
+    text: "Approve"
+    index: -1
+- assertNotVisible:
+    text: "Approve(, Recommended)?"
+    selected: true
+- assertNotVisible:
+    text: "Send"
+    enabled: true
+
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
+- extendedWaitUntil:
+    visible: "Needs you.*[1-9][0-9]*"
+    timeout: 30000
+- runFlow:
+    file: subflows/open-item.yaml
+    env:
+      ITEM: "81e2a425-6d9f-4ab7-92df-00000000000b"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - repeat:
+          times: 6
+          while:
+            notVisible:
+              text: "Mark done"
+              above:
+                id: "composer-field"
+          commands:
+            - swipe:
+                start: "50%, 78%"
+                end: "50%, 62%"
+                duration: 1000
+- tapOn: "Mark done"
+- assertVisible: ".*your registrar\\., ticked"
+- assertVisible:
+    text: "Mark done"
+    selected: true
+- assertNotVisible: "Done 3/3"
+- waitForAnimationToEnd
+- takeScreenshot: unpick-do-pressed
+- tapOn: "Mark done"
+- assertVisible:
+    text: "Mark done"
+    selected: false
+- assertNotVisible: ".*your registrar\\., ticked"
+- assertNotVisible:
+    text: "Send"
+    enabled: true

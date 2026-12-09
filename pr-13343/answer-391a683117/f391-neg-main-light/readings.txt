@@ -1,0 +1,20 @@
+swipe: Swipe from (50%, 40%) to (50%, 30%) in 1200 ms
+assert: FAILED
+tap point: None
+1-before-swipe: t=-0.300s from swipe start; shot -0.296s, hier -0.105..+0.035s; {"field": [76, 332, 354, 356], "fieldValue": ".", "composer": [18, 305, 364, 349], "titleY": 86, "keyboardTop": null, "fieldAboveComposer": false, "banner": [50, 258, 329, 297], "fieldAboveBanner": false}
+2-lift+0.3s: t=+1.500s from swipe start; shot -0.241s, hier -0.008..+0.143s; {"field": [76, 332, 354, 356], "fieldValue": ".", "composer": [18, 305, 364, 349], "titleY": 86, "keyboardTop": null, "fieldAboveComposer": false, "banner": [50, 258, 329, 297], "fieldAboveBanner": false}
+3-lift+2s: t=+3.200s from swipe start; shot -0.059s, hier -0.159..+0.026s; {"field": [76, 332, 354, 356], "fieldValue": ".", "composer": [18, 305, 364, 349], "titleY": 86, "keyboardTop": null, "fieldAboveComposer": false, "banner": [50, 258, 329, 297], "fieldAboveBanner": false}
+4-after-scrollUntilVisible+0.3s: t=+2.625s from swipe start; shot -0.241s, hier -0.163..+0.012s; {"field": [76, 332, 354, 356], "fieldValue": ".", "composer": [18, 305, 364, 349], "titleY": 86, "keyboardTop": null, "fieldAboveComposer": false, "banner": [50, 258, 329, 297], "fieldAboveBanner": false}
+5-at-assert-FAILED: t=+20.063s from swipe start; shot -0.108s, hier -0.141..+0.006s; {"field": [76, 332, 354, 356], "fieldValue": ".", "composer": [18, 305, 364, 349], "titleY": 86, "keyboardTop": null, "fieldAboveComposer": false, "banner": [50, 258, 329, 297], "fieldAboveBanner": false}
+events (s from swipe start):
+  -3.018 RUNNING Assert that "space|[Dd]elete" is visible
+  -2.709 RUNNING Input text .
+  -1.853 RUNNING Assert that "Send", enabled is visible
+  -1.671 RUNNING Tap on "Send"
+  -1.352 TAP (342, 327)
+  -0.200 RUNNING Scrolling DOWN until "Write a number in Invites a member may send a day." is visible with speed 40, visibility percentag
+  +0.000 RUNNING Swipe from (50%, 40%) to (50%, 30%) in 1200 ms
+  +1.788 RUNNING Wait for animation to end within 5000 ms
+  +2.131 RUNNING Scrolling UP until id: answer-field-Invites a member may send a day is visible with speed 40, visibility percentage 100%
+  +2.325 RUNNING Assert that id: answer-field-Invites a member may send a day, Above "Write a number in Invites a member may send a day."
+  +20.063 FAILED Assert that id: answer-field-Invites a member may send a day, Above "Write a number in Invites a member may send a day."

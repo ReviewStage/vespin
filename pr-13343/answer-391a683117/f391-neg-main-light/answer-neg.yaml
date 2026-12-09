@@ -1,0 +1,381 @@
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+  SIDE_RAIL: ${SIDE_RAIL || 'false'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
+- extendedWaitUntil:
+    visible: "Needs you.*[1-9][0-9]*"
+    timeout: 30000
+- waitForAnimationToEnd
+- runFlow:
+    file: subflows/open-item.yaml
+    env:
+      ITEM: "81e2a425-6d9f-4ab7-92df-000000000001"
+- assertVisible: "The member who sent it"
+- waitForAnimationToEnd
+- takeScreenshot: answer-decide
+- tapOn: "Both, Recommended.*"
+- assertVisible: "Add a note"
+- takeScreenshot: answer-decide-picked
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Answered"
+    timeout: 5000
+- assertVisible: "Both, Recommended.*"
+- assertVisible: "The member who sent it"
+- assertNotVisible: "Add a note"
+- assertVisible: "1 reply"
+- waitForAnimationToEnd
+- takeScreenshot: answer-decide-sent
+
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
+- extendedWaitUntil:
+    visible: "Needs you.*[1-9][0-9]*"
+    timeout: 30000
+- runFlow:
+    file: subflows/open-item.yaml
+    env:
+      ITEM: "81e2a425-6d9f-4ab7-92df-000000000002"
+- assertVisible: "Decline"
+- tapOn: "Approve"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Not delivered.*"
+    timeout: 5000
+- assertVisible: "Decline"
+- waitForAnimationToEnd
+- takeScreenshot: answer-refused
+- tapOn: "Not delivered.*"
+- assertVisible: "Try again"
+- assertVisible: "Edit"
+- assertVisible: "Delete"
+- takeScreenshot: answer-undelivered-menu
+- tapOn: "Try again"
+- extendedWaitUntil:
+    visible: "Not delivered.*"
+    timeout: 5000
+- tapOn: "Not delivered.*"
+- tapOn: "Edit"
+- extendedWaitUntil:
+    notVisible: "Not delivered.*"
+    timeout: 5000
+- assertVisible:
+    text: "Send"
+    enabled: true
+- waitForAnimationToEnd
+- takeScreenshot: answer-undelivered-edited
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Not delivered.*"
+    timeout: 5000
+- tapOn: "Not delivered.*"
+- tapOn: "Delete"
+- extendedWaitUntil:
+    notVisible: "Not delivered.*"
+    timeout: 5000
+
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
+- extendedWaitUntil:
+    visible: "Needs you.*[1-9][0-9]*"
+    timeout: 30000
+- runFlow:
+    file: subflows/open-item.yaml
+    env:
+      ITEM: "81e2a425-6d9f-4ab7-92df-000000000003"
+- assertVisible: "Every member, Recommended"
+- waitForAnimationToEnd
+- takeScreenshot: answer-fields
+- tapOn: "Every member, Recommended"
+- assertVisible:
+    text: "Every member, Recommended"
+    selected: true
+- swipe:
+    from:
+      text: "Every member.*|Admins"
+    direction: UP
+- repeat:
+    times: 3
+    while:
+      notVisible: "Email the sender when an invite is accepted, Optional"
+    commands:
+      - swipe:
+          from:
+            text: "Every member.*|Admins"
+          direction: UP
+- tapOn: "Email the sender when an invite is accepted, Optional"
+- assertVisible: "Email the sender when an invite is accepted, Optional, ticked"
+- swipe:
+    from:
+      text: "Every member.*|Admins"
+    direction: DOWN
+- scrollUntilVisible:
+    element:
+      id: "answer-field-Invites a member may send a day"
+    direction: UP
+- tapOn:
+    id: "answer-field-Invites a member may send a day"
+- extendedWaitUntil:
+    visible: "space|[Dd]elete"
+    timeout: 15000
+- inputText: "."
+- assertVisible:
+    text: "Send"
+    enabled: true
+- tapOn: "Send"
+- scrollUntilVisible:
+    element: "Write a number in Invites a member may send a day."
+    direction: DOWN
+- swipe:
+    start: "50%, 40%"
+    end: "50%, 30%"
+    duration: 1200
+- waitForAnimationToEnd:
+    timeout: 5000
+- scrollUntilVisible:
+    element:
+      id: "answer-field-Invites a member may send a day"
+    direction: UP
+- assertVisible:
+    id: "answer-field-Invites a member may send a day"
+    above:
+      text: "Write a number in Invites a member may send a day."
+- tapOn:
+    id: "answer-field-Invites a member may send a day"
+- eraseText: 1
+- inputText: "20"
+- assertVisible:
+    text: "Send"
+    enabled: true
+- assertVisible:
+    id: "answer-field-Invites a member may send a day"
+    text: "20"
+- takeScreenshot: answer-fields-filled
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Answered"
+    timeout: 5000
+- assertNotVisible: "Every member, Recommended"
+- waitForAnimationToEnd
+- takeScreenshot: answer-fields-sent
+
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
+- extendedWaitUntil:
+    visible: "Needs you.*[1-9][0-9]*"
+    timeout: 30000
+- runFlow:
+    file: subflows/open-item.yaml
+    env:
+      ITEM: "81e2a425-6d9f-4ab7-92df-00000000000b"
+- assertVisible: "Mark done"
+- tapOn: ".*Add the three DNS records.*"
+- assertVisible: ".*your registrar\\., ticked"
+- waitForAnimationToEnd
+- takeScreenshot: answer-do
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - swipe:
+          start: "50%, 78%"
+          end: "50%, 62%"
+          duration: 1000
+      - repeat:
+          times: 6
+          while:
+            notVisible:
+              text: "Mark done"
+              above:
+                id: "composer-field"
+          commands:
+            - swipe:
+                start: "50%, 78%"
+                end: "50%, 62%"
+                duration: 1000
+- tapOn: "Mark done"
+- assertVisible:
+    text: "Mark done"
+    selected: true
+- assertVisible:
+    text: "Send"
+    enabled: true
+- takeScreenshot: answer-do-pressed
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible:
+      text: "Mark done"
+      enabled: false
+    timeout: 5000
+- assertVisible:
+    text: "Mark done"
+    selected: true
+- assertVisible:
+    text: "Couldn't do it"
+    enabled: false
+- assertVisible: ".*the provider's login.*, ticked"
+- assertVisible: ".*your registrar\\., ticked"
+- assertVisible: "Press .*Verify.* once they've spread.*, ticked"
+- waitForAnimationToEnd
+- takeScreenshot: answer-do-sent
+
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
+- extendedWaitUntil:
+    visible: "Needs you.*[1-9][0-9]*"
+    timeout: 30000
+- runFlow:
+    file: subflows/open-item.yaml
+    env:
+      ITEM: "81e2a425-6d9f-4ab7-92df-00000000000c"
+- tapOn:
+    id: "composer-field"
+- waitForAnimationToEnd
+- inputText: "What shipped in Relay this week"
+- assertVisible:
+    text: "Send"
+    enabled: true
+- takeScreenshot: answer-words
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Answered"
+    timeout: 5000
+- assertVisible: "What shipped in Relay this week"
+- swipe:
+    start: "50%, 30%"
+    end: "50%, 60%"
+- waitForAnimationToEnd
+- takeScreenshot: answer-words-sent
+
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
+- extendedWaitUntil:
+    visible: "Needs you.*[1-9][0-9]*"
+    timeout: 30000
+- runFlow:
+    file: subflows/open-item.yaml
+    env:
+      ITEM: "81e2a425-6d9f-4ab7-92df-000000000004"
+- assertVisible: "Reply"
+- tapOn:
+    id: "composer-field"
+- waitForAnimationToEnd
+- inputText: "Thanks, one transaction sounds right."
+- assertVisible:
+    text: "Send"
+    enabled: true
+- tapOn: "Send"
+- assertVisible: "Thanks, one transaction sounds right."
+- swipe:
+    start: "50%, 30%"
+    end: "50%, 60%"
+- waitForAnimationToEnd
+- takeScreenshot: reply-sent
+
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
+- extendedWaitUntil:
+    visible: "Needs you.*[1-9][0-9]*"
+    timeout: 30000
+- runFlow:
+    file: subflows/open-item.yaml
+    env:
+      ITEM: "81e2a425-6d9f-4ab7-92df-000000000005"
+- waitForAnimationToEnd
+- runFlow:
+    when:
+      true: ${SIDE_RAIL == 'true'}
+    commands:
+      - extendedWaitUntil:
+          visible: "Next inbox item"
+          timeout: 10000
+- runFlow:
+    file: subflows/bar-act.yaml
+    env:
+      ACT: Resolve
+- assertVisible: "Resolve"
+- takeScreenshot: resolve-menu
+- tapOn: "Resolve"
+- assertVisible: "You resolved this without an answer.*"
+- waitForAnimationToEnd
+- takeScreenshot: resolve-sent
+
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXL
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
+- extendedWaitUntil:
+    visible: "Needs you.*[1-9][0-9]*"
+    timeout: 30000
+- runFlow:
+    file: subflows/open-item.yaml
+    env:
+      ITEM: "81e2a425-6d9f-4ab7-92df-000000000001"
+- extendedWaitUntil:
+    visible: "(The member who sent it|Any admin|Both, Recommended).*"
+    timeout: 5000
+- repeat:
+    times: 3
+    while:
+      notVisible: "Both, Recommended.*"
+    commands:
+      - swipe:
+          from:
+            text: "The member who sent it|Any admin"
+            above: "Add a note"
+            index: -1
+          direction: UP
+- assertVisible: "Both, Recommended.*"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: answer-decide-ax3

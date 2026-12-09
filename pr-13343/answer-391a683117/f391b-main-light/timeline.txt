@@ -1,0 +1,49 @@
+-3.936 {"field": [76, 332, 354, 356], "fieldValue": "Required", "composer": [18, 305, 364, 349], "titleY": 86, "keyboardTop": null, "fieldAboveComposer": false, "banner": null, "fieldAboveBanner": null}
+-2.666 {"field": [76, 332, 354, 356], "fieldValue": ".", "composer": [18, 305, 364, 349], "titleY": 86, "keyboardTop": null, "fieldAboveComposer": false, "banner": null, "fieldAboveBanner": null}
+-0.747 {"field": [76, 332, 354, 356], "fieldValue": ".", "composer": [18, 305, 364, 349], "titleY": 86, "keyboardTop": null, "fieldAboveComposer": false, "banner": [50, 258, 329, 297], "fieldAboveBanner": false}
++0.619 {"field": [76, 324, 354, 348], "fieldValue": ".", "composer": [18, 305, 364, 349], "titleY": 78, "keyboardTop": null, "fieldAboveComposer": false, "banner": [50, 258, 329, 297], "fieldAboveBanner": false}
++0.797 {"field": [76, 308, 354, 332], "fieldValue": ".", "composer": [18, 305, 364, 349], "titleY": 62, "keyboardTop": null, "fieldAboveComposer": false, "banner": [50, 258, 329, 297], "fieldAboveBanner": false}
++0.974 {"field": [76, 291, 354, 315], "fieldValue": ".", "composer": [18, 305, 364, 349], "titleY": 44, "keyboardTop": null, "fieldAboveComposer": false, "banner": [50, 258, 329, 297], "fieldAboveBanner": false}
++1.153 {"field": [76, 275, 354, 299], "fieldValue": ".", "composer": [18, 305, 364, 349], "titleY": 29, "keyboardTop": null, "fieldAboveComposer": true, "banner": [50, 258, 329, 297], "fieldAboveBanner": false}
++1.329 {"field": [76, 261, 354, 285], "fieldValue": ".", "composer": [18, 305, 364, 349], "titleY": 15, "keyboardTop": null, "fieldAboveComposer": true, "banner": [50, 258, 329, 297], "fieldAboveBanner": false}
++1.487 {"field": [76, 246, 354, 270], "fieldValue": ".", "composer": [18, 305, 364, 349], "titleY": 1, "keyboardTop": null, "fieldAboveComposer": true, "banner": [50, 258, 329, 297], "fieldAboveBanner": false}
++1.649 {"field": [76, 233, 354, 257], "fieldValue": ".", "composer": [18, 305, 364, 349], "titleY": -14, "keyboardTop": null, "fieldAboveComposer": true, "banner": [50, 258, 329, 297], "fieldAboveBanner": true}
++1.809 {"field": [76, 220, 354, 244], "fieldValue": ".", "composer": [18, 305, 364, 349], "titleY": -25, "keyboardTop": null, "fieldAboveComposer": true, "banner": [50, 258, 329, 297], "fieldAboveBanner": true}
++1.965 {"field": [76, 211, 354, 235], "fieldValue": ".", "composer": [18, 305, 364, 349], "titleY": -36, "keyboardTop": null, "fieldAboveComposer": true, "banner": [50, 258, 329, 297], "fieldAboveBanner": true}
++2.130 {"field": [76, 210, 354, 234], "fieldValue": ".", "composer": [18, 305, 364, 349], "titleY": -36, "keyboardTop": null, "fieldAboveComposer": true, "banner": [50, 258, 329, 297], "fieldAboveBanner": true}
++4.459 {"field": [76, 210, 354, 234], "fieldValue": "Required", "composer": [18, 305, 364, 349], "titleY": -36, "keyboardTop": null, "fieldAboveComposer": true, "banner": [50, 258, 329, 297], "fieldAboveBanner": true}
++4.635 {"field": [76, 210, 354, 234], "fieldValue": "Required", "composer": [18, 305, 364, 349], "titleY": -36, "keyboardTop": null, "fieldAboveComposer": true, "banner": null, "fieldAboveBanner": null}
++5.385 {"field": [76, 210, 354, 234], "fieldValue": "2", "composer": [18, 305, 364, 349], "titleY": -36, "keyboardTop": null, "fieldAboveComposer": true, "banner": null, "fieldAboveBanner": null}
++6.127 {"field": [76, 210, 354, 234], "fieldValue": "20", "composer": [18, 305, 364, 349], "titleY": -36, "keyboardTop": null, "fieldAboveComposer": true, "banner": null, "fieldAboveBanner": null}
++7.694 {"field": [76, 274, 354, 298], "fieldValue": "20", "composer": [18, 540, 364, 584], "titleY": -36, "keyboardTop": null, "fieldAboveComposer": true, "banner": null, "fieldAboveBanner": null}
++7.959 {"field": null, "fieldValue": null, "composer": [18, 540, 364, 584], "titleY": 28, "keyboardTop": null, "fieldAboveComposer": null, "banner": null, "fieldAboveBanner": null}
++8.104 {"field": null, "fieldValue": null, "composer": [18, 588, 364, 632], "titleY": 28, "keyboardTop": null, "fieldAboveComposer": null, "banner": null, "fieldAboveBanner": null}
++10.429 {"field": null, "fieldValue": null, "composer": null, "titleY": null, "keyboardTop": null, "fieldAboveComposer": null, "banner": null, "fieldAboveBanner": null}
++21.805 {"field": null, "fieldValue": null, "composer": [18, 588, 326, 632], "titleY": null, "keyboardTop": null, "fieldAboveComposer": null, "banner": null, "fieldAboveBanner": null}
++32.959 {"field": null, "fieldValue": null, "composer": null, "titleY": null, "keyboardTop": null, "fieldAboveComposer": null, "banner": null, "fieldAboveBanner": null}
++44.186 {"field": null, "fieldValue": null, "composer": [18, 588, 364, 632], "titleY": null, "keyboardTop": null, "fieldAboveComposer": null, "banner": null, "fieldAboveBanner": null}
++79.455 {"field": null, "fieldValue": null, "composer": null, "titleY": null, "keyboardTop": null, "fieldAboveComposer": null, "banner": null, "fieldAboveBanner": null}
++90.581 {"field": null, "fieldValue": null, "composer": [18, 588, 326, 632], "titleY": null, "keyboardTop": null, "fieldAboveComposer": null, "banner": null, "fieldAboveBanner": null}
++100.213 {"field": null, "fieldValue": null, "composer": [484, 588, 792, 632], "titleY": null, "keyboardTop": null, "fieldAboveComposer": null, "banner": null, "fieldAboveBanner": null}
++100.718 {"field": null, "fieldValue": null, "composer": null, "titleY": null, "keyboardTop": null, "fieldAboveComposer": null, "banner": null, "fieldAboveBanner": null}
++111.824 {"field": null, "fieldValue": null, "composer": [18, 588, 364, 632], "titleY": null, "keyboardTop": null, "fieldAboveComposer": null, "banner": null, "fieldAboveBanner": null}
++129.050 {"field": null, "fieldValue": null, "composer": [18, 318, 364, 362], "titleY": null, "keyboardTop": 425, "fieldAboveComposer": null, "banner": null, "fieldAboveBanner": null}
++136.278 {"field": null, "fieldValue": null, "composer": [18, 325, 364, 369], "titleY": null, "keyboardTop": 432, "fieldAboveComposer": null, "banner": null, "fieldAboveBanner": null}
++136.480 {"field": null, "fieldValue": null, "composer": [18, 588, 364, 632], "titleY": null, "keyboardTop": null, "fieldAboveComposer": null, "banner": null, "fieldAboveBanner": null}
++137.071 {"field": null, "fieldValue": null, "composer": null, "titleY": null, "keyboardTop": null, "fieldAboveComposer": null, "banner": null, "fieldAboveBanner": null}
++148.067 {"field": null, "fieldValue": null, "composer": [18, 588, 326, 632], "titleY": null, "keyboardTop": null, "fieldAboveComposer": null, "banner": null, "fieldAboveBanner": null}
++158.052 {"field": null, "fieldValue": null, "composer": null, "titleY": null, "keyboardTop": null, "fieldAboveComposer": null, "banner": null, "fieldAboveBanner": null}
++169.885 {"field": null, "fieldValue": null, "composer": [18, 588, 364, 632], "titleY": null, "keyboardTop": null, "fieldAboveComposer": null, "banner": null, "fieldAboveBanner": null}
++187.737 {"field": null, "fieldValue": null, "composer": [18, 318, 364, 362], "titleY": null, "keyboardTop": 425, "fieldAboveComposer": null, "banner": null, "fieldAboveBanner": null}
++194.999 {"field": null, "fieldValue": null, "composer": [18, 342, 364, 390], "titleY": null, "keyboardTop": 453, "fieldAboveComposer": null, "banner": null, "fieldAboveBanner": null}
++195.225 {"field": null, "fieldValue": null, "composer": [18, 588, 364, 632], "titleY": null, "keyboardTop": null, "fieldAboveComposer": null, "banner": null, "fieldAboveBanner": null}
++196.358 {"field": null, "fieldValue": null, "composer": null, "titleY": null, "keyboardTop": null, "fieldAboveComposer": null, "banner": null, "fieldAboveBanner": null}
++207.321 {"field": null, "fieldValue": null, "composer": [18, 588, 326, 632], "titleY": null, "keyboardTop": null, "fieldAboveComposer": null, "banner": null, "fieldAboveBanner": null}
++219.122 {"field": null, "fieldValue": null, "composer": null, "titleY": null, "keyboardTop": null, "fieldAboveComposer": null, "banner": null, "fieldAboveBanner": null}
++229.880 {"field": null, "fieldValue": null, "composer": [18, 588, 364, 632], "titleY": null, "keyboardTop": null, "fieldAboveComposer": null, "banner": null, "fieldAboveBanner": null}
++248.140 {"field": null, "fieldValue": null, "composer": null, "titleY": null, "keyboardTop": null, "fieldAboveComposer": null, "banner": null, "fieldAboveBanner": null}
++250.084 {"field": null, "fieldValue": null, "composer": [18, 588, 364, 632], "titleY": null, "keyboardTop": null, "fieldAboveComposer": null, "banner": null, "fieldAboveBanner": null}
++251.330 {"field": null, "fieldValue": null, "composer": null, "titleY": null, "keyboardTop": null, "fieldAboveComposer": null, "banner": null, "fieldAboveBanner": null}
++262.246 {"field": null, "fieldValue": null, "composer": [18, 522, 288, 576], "titleY": null, "keyboardTop": null, "fieldAboveComposer": null, "banner": null, "fieldAboveBanner": null}
++273.118 {"field": null, "fieldValue": null, "composer": null, "titleY": null, "keyboardTop": null, "fieldAboveComposer": null, "banner": null, "fieldAboveBanner": null}
++284.146 {"field": null, "fieldValue": null, "composer": [18, 556, 364, 632], "titleY": null, "keyboardTop": null, "fieldAboveComposer": null, "banner": null, "fieldAboveBanner": null}

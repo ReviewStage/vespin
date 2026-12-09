@@ -1,0 +1,293 @@
+swipe: Swiping in UP direction on "A few values the invite flow needs.*"
+assert: COMPLETED
+tap point: (215, 222)
+1-before-swipe: t=-0.300s from swipe start; shot -0.077s, hier -0.068..+0.179s; {"field": null, "fieldValue": null, "composer": null, "titleY": null, "keyboardTop": null, "fieldAboveComposer": null, "banner": null, "fieldAboveBanner": null}
+2-lift+0.3s: t=+1.800s from swipe start; shot -0.127s, hier -0.047..+0.209s; {"field": null, "fieldValue": null, "composer": null, "titleY": null, "keyboardTop": null, "fieldAboveComposer": null, "banner": null, "fieldAboveBanner": null}
+3-lift+2s: t=+3.500s from swipe start; shot -0.194s, hier -0.180..+0.072s; {"field": null, "fieldValue": null, "composer": null, "titleY": null, "keyboardTop": null, "fieldAboveComposer": null, "banner": null, "fieldAboveBanner": null}
+4-after-scrollUntilVisible+0.3s: t=+3.376s from swipe start; shot -0.070s, hier -0.056..+0.196s; {"field": null, "fieldValue": null, "composer": null, "titleY": null, "keyboardTop": null, "fieldAboveComposer": null, "banner": null, "fieldAboveBanner": null}
+5-at-assert-COMPLETED: t=+3.243s from swipe start; shot -0.318s, hier -0.186..+0.067s; {"field": null, "fieldValue": null, "composer": null, "titleY": null, "keyboardTop": null, "fieldAboveComposer": null, "banner": null, "fieldAboveBanner": null}
+6-just-before-tap: t=+3.193s from swipe start; shot -0.268s, hier -0.136..+0.117s; {"field": null, "fieldValue": null, "composer": null, "titleY": null, "keyboardTop": null, "fieldAboveComposer": null, "banner": null, "fieldAboveBanner": null}
+7-at-tap: t=+4.139s from swipe start; shot -0.092s, hier -0.031..+0.236s; {"field": null, "fieldValue": null, "composer": null, "titleY": null, "keyboardTop": null, "fieldAboveComposer": null, "banner": null, "fieldAboveBanner": null}
+8-tap+1s: t=+5.139s from swipe start; shot -0.213s, hier -0.232..+0.020s; {"field": null, "fieldValue": null, "composer": null, "titleY": null, "keyboardTop": null, "fieldAboveComposer": null, "banner": null, "fieldAboveBanner": null}
+9-after-input-20+0.3s: t=+7.165s from swipe start; shot -0.082s, hier -0.220..+0.037s; {"field": null, "fieldValue": null, "composer": null, "titleY": null, "keyboardTop": null, "fieldAboveComposer": null, "banner": null, "fieldAboveBanner": null}
+events (s from swipe start):
+  -3.734 RUNNING Assert that "space|[Dd]elete" is visible
+  -3.446 RUNNING Input text .
+  -2.600 RUNNING Assert that "Send", enabled is visible
+  -2.413 RUNNING Tap on "Send"
+  -1.982 TAP (342, 327)
+  -0.180 RUNNING Scrolling DOWN until "Write a number in Invites a member may send a day." is visible with speed 40, visibility percentag
+  +0.000 RUNNING Swiping in UP direction on "A few values the invite flow needs.*"
+  +2.537 RUNNING Wait for animation to end within 5000 ms
+  +2.884 RUNNING Scrolling UP until id: answer-field-Invites a member may send a day is visible with speed 40, visibility percentage 100%
+  +3.076 RUNNING Assert that id: answer-field-Invites a member may send a day, Above "Write a number in Invites a member may send a day."
+  +3.243 RUNNING Tap on id: answer-field-Invites a member may send a day
+  +4.139 TAP (215, 222)
+  +4.822 RUNNING Erase 1 characters
+  +5.676 RUNNING Input text 20
+  +6.865 RUNNING Assert that "Send", enabled is visible
+  +7.030 RUNNING Assert that "20", id: answer-field-Invites a member may send a day is visible
+  +7.211 RUNNING Take screenshot answer-fields-filled
+  +7.279 RUNNING Tap on "Send"
+  +7.710 TAP (342, 326)
+  +9.157 RUNNING Assert that "Answered" is visible
+  +9.521 RUNNING Assert that "Every member, Recommended" is not visible
+  +10.260 RUNNING Wait for animation to end
+  +10.581 RUNNING Take screenshot answer-fields-sent
+  +10.641 RUNNING Launch app "dev.vespin.ios" with clear state (launch arguments: {fixture=inbox})
+  +18.839 RUNNING Run subflows/tab.yaml
+  +18.840 RUNNING Define variables
+  +18.841 RUNNING Define variables
+  +18.843 RUNNING Apply configuration
+  +18.843 RUNNING Run flow when ${FLOATING_TABS != 'true'} is true
+  +18.845 RUNNING Assert that (Optional) id: BackButton|(agents|inbox|tasks|automations|search)-tab is visible
+  +22.485 RUNNING Wait for animation to end
+  +24.414 RUNNING Repeat while id: ${TAB.toLowerCase()}-tab is not visible (up to 10 times)
+  +25.168 RUNNING Run flow when "Collapsed" is visible
+  +31.568 RUNNING Run flow when id: BackButton is visible and id: ${TAB.toLowerCase()}-tab is not visible
+  +32.523 RUNNING Tap on id: BackButton
+  +32.786 TAP (418, 198)
+  +34.500 RUNNING Wait for animation to end
+  +41.905 RUNNING Assert that id: ${TAB.toLowerCase()}-tab is visible
+  +42.091 RUNNING Tap on id: ${TAB.toLowerCase()}-tab
+  +42.412 TAP (418, 463)
+  +43.797 RUNNING Run flow when ${FLOATING_TABS == 'true'} is true
+  +43.798 RUNNING Run flow when "Show Sidebar" is visible and id: ${TAB} is not visible and ${FLOATING_TABS == 'true' && TAB != 'Agents'} 
+  +43.799 RUNNING Run flow when id: ${TAB == 'Home' ? 'Tasks' : TAB} is not visible and ${FLOATING_TABS == 'true' && TAB != 'Agents'} is t
+  +43.801 RUNNING Run flow when "${TAB == 'Home' ? 'Tasks' : TAB}", id: place-row is visible and id: ${TAB == 'Home' ? 'Tasks' : TAB} is n
+  +43.802 RUNNING Run flow when ${FLOATING_TABS == 'true' && TAB == 'Agents'} is true
+  +43.803 RUNNING Wait for animation to end
+  +44.135 RUNNING Run flow when "Hide Sidebar" is visible and "Needs you.*[1-9][0-9]*" is not visible and ${FLOATING_TABS == 'true' && TAB
+  +44.136 RUNNING Run flow when ${FLOATING_TABS != 'true' && TAB == 'Automations'} is true
+  +44.138 RUNNING Assert that "Needs you.*[1-9][0-9]*" is visible
+  +44.331 RUNNING Run subflows/open-item.yaml
+  +44.331 RUNNING Define variables
+  +44.332 RUNNING Apply configuration
+  +44.332 RUNNING Run open-link.yaml
+  +44.333 RUNNING Define variables
+  +44.334 RUNNING Apply configuration
+  +44.334 RUNNING Open ${LINK}
+  +44.563 RUNNING Assert that (Optional) "Open in .Vespin.\?" is visible
+  +60.226 RUNNING Run flow when "Open in .Vespin.\?" is visible
+  +60.541 RUNNING Assert that "Open in .Vespin.\?" is not visible
+  +61.321 RUNNING Wait for animation to end within 5000 ms
+  +61.561 RUNNING Assert that "Mark done" is visible
+  +61.724 RUNNING Tap on ".*Add the three DNS records.*"
+  +62.016 TAP (87, 408)
+  +62.780 RUNNING Assert that ".*your registrar\., ticked" is visible
+  +62.944 RUNNING Wait for animation to end
+  +63.294 RUNNING Take screenshot answer-do
+  +63.366 RUNNING Run flow when ${FLOATING_TABS != 'true'} is true
+  +63.368 RUNNING Swipe from (50%, 78%) to (50%, 62%) in 1000 ms
+  +65.401 RUNNING Repeat while "Mark done", Above id: composer-field is not visible (up to 6 times)
+  +72.436 RUNNING Tap on "Mark done"
+  +75.854 TAP (141, 536)
+  +76.395 RUNNING Assert that "Mark done", selected is visible
+  +76.541 RUNNING Assert that "Send", enabled is visible
+  +76.698 RUNNING Take screenshot answer-do-pressed
+  +76.762 RUNNING Tap on "Send"
+  +77.032 TAP (342, 610)
+  +78.298 RUNNING Assert that "Mark done", disabled is visible
+  +78.451 RUNNING Assert that "Mark done", selected is visible
+  +78.620 RUNNING Assert that "Couldn't do it", disabled is visible
+  +78.778 RUNNING Assert that ".*the provider's login.*, ticked" is visible
+  +78.933 RUNNING Assert that ".*your registrar\., ticked" is visible
+  +79.099 RUNNING Assert that "Press .*Verify.* once they've spread.*, ticked" is visible
+  +79.247 RUNNING Wait for animation to end
+  +79.488 RUNNING Take screenshot answer-do-sent
+  +79.550 RUNNING Launch app "dev.vespin.ios" with clear state (launch arguments: {fixture=inbox})
+  +87.825 RUNNING Run subflows/tab.yaml
+  +87.826 RUNNING Define variables
+  +87.827 RUNNING Define variables
+  +87.829 RUNNING Apply configuration
+  +87.829 RUNNING Run flow when ${FLOATING_TABS != 'true'} is true
+  +87.831 RUNNING Assert that (Optional) id: BackButton|(agents|inbox|tasks|automations|search)-tab is visible
+  +91.623 RUNNING Wait for animation to end
+  +93.417 RUNNING Repeat while id: ${TAB.toLowerCase()}-tab is not visible (up to 10 times)
+  +94.242 RUNNING Run flow when "Collapsed" is visible
+  +100.660 RUNNING Run flow when id: BackButton is visible and id: ${TAB.toLowerCase()}-tab is not visible
+  +101.550 RUNNING Tap on id: BackButton
+  +101.955 TAP (418, 198)
+  +103.550 RUNNING Wait for animation to end
+  +110.902 RUNNING Assert that id: ${TAB.toLowerCase()}-tab is visible
+  +111.101 RUNNING Tap on id: ${TAB.toLowerCase()}-tab
+  +111.409 TAP (418, 463)
+  +112.554 RUNNING Run flow when ${FLOATING_TABS == 'true'} is true
+  +112.555 RUNNING Run flow when "Show Sidebar" is visible and id: ${TAB} is not visible and ${FLOATING_TABS == 'true' && TAB != 'Agents'} 
+  +112.557 RUNNING Run flow when id: ${TAB == 'Home' ? 'Tasks' : TAB} is not visible and ${FLOATING_TABS == 'true' && TAB != 'Agents'} is t
+  +112.558 RUNNING Run flow when "${TAB == 'Home' ? 'Tasks' : TAB}", id: place-row is visible and id: ${TAB == 'Home' ? 'Tasks' : TAB} is n
+  +112.559 RUNNING Run flow when ${FLOATING_TABS == 'true' && TAB == 'Agents'} is true
+  +112.560 RUNNING Wait for animation to end
+  +112.801 RUNNING Run flow when "Hide Sidebar" is visible and "Needs you.*[1-9][0-9]*" is not visible and ${FLOATING_TABS == 'true' && TAB
+  +112.803 RUNNING Run flow when ${FLOATING_TABS != 'true' && TAB == 'Automations'} is true
+  +112.804 RUNNING Assert that "Needs you.*[1-9][0-9]*" is visible
+  +113.025 RUNNING Run subflows/open-item.yaml
+  +113.026 RUNNING Define variables
+  +113.026 RUNNING Apply configuration
+  +113.026 RUNNING Run open-link.yaml
+  +113.027 RUNNING Define variables
+  +113.028 RUNNING Apply configuration
+  +113.029 RUNNING Open ${LINK}
+  +113.256 RUNNING Assert that (Optional) "Open in .Vespin.\?" is visible
+  +128.862 RUNNING Run flow when "Open in .Vespin.\?" is visible
+  +129.151 RUNNING Assert that "Open in .Vespin.\?" is not visible
+  +129.880 RUNNING Wait for animation to end within 5000 ms
+  +130.115 RUNNING Tap on id: composer-field
+  +130.392 TAP (167, 610)
+  +131.643 RUNNING Wait for animation to end
+  +131.981 RUNNING Input text What shipped in Relay this week
+  +134.013 RUNNING Assert that "Send", enabled is visible
+  +134.191 RUNNING Take screenshot answer-words
+  +134.255 RUNNING Tap on "Send"
+  +134.541 TAP (342, 340)
+  +135.831 RUNNING Assert that "Answered" is visible
+  +136.023 RUNNING Assert that "What shipped in Relay this week" is visible
+  +136.217 RUNNING Swipe from (50%, 30%) to (50%, 60%) in 400 ms
+  +138.278 RUNNING Wait for animation to end
+  +138.504 RUNNING Take screenshot answer-words-sent
+  +138.565 RUNNING Launch app "dev.vespin.ios" with clear state (launch arguments: {fixture=inbox})
+  +146.764 RUNNING Run subflows/tab.yaml
+  +146.766 RUNNING Define variables
+  +146.766 RUNNING Define variables
+  +146.768 RUNNING Apply configuration
+  +146.769 RUNNING Run flow when ${FLOATING_TABS != 'true'} is true
+  +146.770 RUNNING Assert that (Optional) id: BackButton|(agents|inbox|tasks|automations|search)-tab is visible
+  +150.371 RUNNING Wait for animation to end
+  +152.281 RUNNING Repeat while id: ${TAB.toLowerCase()}-tab is not visible (up to 10 times)
+  +153.030 RUNNING Run flow when "Collapsed" is visible
+  +159.487 RUNNING Run flow when id: BackButton is visible and id: ${TAB.toLowerCase()}-tab is not visible
+  +160.410 RUNNING Tap on id: BackButton
+  +160.787 TAP (418, 198)
+  +162.363 RUNNING Wait for animation to end
+  +169.635 RUNNING Assert that id: ${TAB.toLowerCase()}-tab is visible
+  +169.833 RUNNING Tap on id: ${TAB.toLowerCase()}-tab
+  +170.137 TAP (418, 463)
+  +171.273 RUNNING Run flow when ${FLOATING_TABS == 'true'} is true
+  +171.275 RUNNING Run flow when "Show Sidebar" is visible and id: ${TAB} is not visible and ${FLOATING_TABS == 'true' && TAB != 'Agents'} 
+  +171.277 RUNNING Run flow when id: ${TAB == 'Home' ? 'Tasks' : TAB} is not visible and ${FLOATING_TABS == 'true' && TAB != 'Agents'} is t
+  +171.279 RUNNING Run flow when "${TAB == 'Home' ? 'Tasks' : TAB}", id: place-row is visible and id: ${TAB == 'Home' ? 'Tasks' : TAB} is n
+  +171.280 RUNNING Run flow when ${FLOATING_TABS == 'true' && TAB == 'Agents'} is true
+  +171.281 RUNNING Wait for animation to end
+  +171.523 RUNNING Run flow when "Hide Sidebar" is visible and "Needs you.*[1-9][0-9]*" is not visible and ${FLOATING_TABS == 'true' && TAB
+  +171.525 RUNNING Run flow when ${FLOATING_TABS != 'true' && TAB == 'Automations'} is true
+  +171.526 RUNNING Assert that "Needs you.*[1-9][0-9]*" is visible
+  +171.734 RUNNING Run subflows/open-item.yaml
+  +171.735 RUNNING Define variables
+  +171.735 RUNNING Apply configuration
+  +171.736 RUNNING Run open-link.yaml
+  +171.736 RUNNING Define variables
+  +171.737 RUNNING Apply configuration
+  +171.738 RUNNING Open ${LINK}
+  +171.971 RUNNING Assert that (Optional) "Open in .Vespin.\?" is visible
+  +187.604 RUNNING Run flow when "Open in .Vespin.\?" is visible
+  +187.912 RUNNING Assert that "Open in .Vespin.\?" is not visible
+  +188.673 RUNNING Wait for animation to end within 5000 ms
+  +188.907 RUNNING Assert that "Reply" is visible
+  +189.072 RUNNING Tap on id: composer-field
+  +189.344 TAP (167, 610)
+  +190.642 RUNNING Wait for animation to end
+  +191.225 RUNNING Input text Thanks, one transaction sounds right.
+  +193.454 RUNNING Assert that "Send", enabled is visible
+  +193.655 RUNNING Tap on "Send"
+  +193.968 TAP (342, 340)
+  +195.289 RUNNING Assert that "Thanks, one transaction sounds right." is visible
+  +195.483 RUNNING Swipe from (50%, 30%) to (50%, 60%) in 400 ms
+  +197.431 RUNNING Wait for animation to end
+  +197.663 RUNNING Take screenshot reply-sent
+  +197.726 RUNNING Launch app "dev.vespin.ios" with clear state (launch arguments: {fixture=inbox})
+  +205.878 RUNNING Run subflows/tab.yaml
+  +205.879 RUNNING Define variables
+  +205.880 RUNNING Define variables
+  +205.881 RUNNING Apply configuration
+  +205.882 RUNNING Run flow when ${FLOATING_TABS != 'true'} is true
+  +205.883 RUNNING Assert that (Optional) id: BackButton|(agents|inbox|tasks|automations|search)-tab is visible
+  +209.531 RUNNING Wait for animation to end
+  +211.319 RUNNING Repeat while id: ${TAB.toLowerCase()}-tab is not visible (up to 10 times)
+  +212.085 RUNNING Run flow when "Collapsed" is visible
+  +218.562 RUNNING Run flow when id: BackButton is visible and id: ${TAB.toLowerCase()}-tab is not visible
+  +219.487 RUNNING Tap on id: BackButton
+  +219.992 TAP (418, 198)
+  +221.687 RUNNING Wait for animation to end
+  +229.193 RUNNING Assert that id: ${TAB.toLowerCase()}-tab is visible
+  +229.371 RUNNING Tap on id: ${TAB.toLowerCase()}-tab
+  +229.684 TAP (418, 463)
+  +231.073 RUNNING Run flow when ${FLOATING_TABS == 'true'} is true
+  +231.074 RUNNING Run flow when "Show Sidebar" is visible and id: ${TAB} is not visible and ${FLOATING_TABS == 'true' && TAB != 'Agents'} 
+  +231.075 RUNNING Run flow when id: ${TAB == 'Home' ? 'Tasks' : TAB} is not visible and ${FLOATING_TABS == 'true' && TAB != 'Agents'} is t
+  +231.076 RUNNING Run flow when "${TAB == 'Home' ? 'Tasks' : TAB}", id: place-row is visible and id: ${TAB == 'Home' ? 'Tasks' : TAB} is n
+  +231.076 RUNNING Run flow when ${FLOATING_TABS == 'true' && TAB == 'Agents'} is true
+  +231.077 RUNNING Wait for animation to end
+  +231.409 RUNNING Run flow when "Hide Sidebar" is visible and "Needs you.*[1-9][0-9]*" is not visible and ${FLOATING_TABS == 'true' && TAB
+  +231.410 RUNNING Run flow when ${FLOATING_TABS != 'true' && TAB == 'Automations'} is true
+  +231.411 RUNNING Assert that "Needs you.*[1-9][0-9]*" is visible
+  +231.596 RUNNING Run subflows/open-item.yaml
+  +231.596 RUNNING Define variables
+  +231.596 RUNNING Apply configuration
+  +231.597 RUNNING Run open-link.yaml
+  +231.597 RUNNING Define variables
+  +231.598 RUNNING Apply configuration
+  +231.599 RUNNING Open ${LINK}
+  +231.827 RUNNING Assert that (Optional) "Open in .Vespin.\?" is visible
+  +247.565 RUNNING Run flow when "Open in .Vespin.\?" is visible
+  +247.903 RUNNING Assert that "Open in .Vespin.\?" is not visible
+  +248.676 RUNNING Wait for animation to end within 5000 ms
+  +248.915 RUNNING Wait for animation to end
+  +249.155 RUNNING Run flow when ${SIDE_RAIL == 'true'} is true
+  +249.156 RUNNING Assert that "Next inbox item" is visible
+  +249.336 RUNNING Run subflows/bar-act.yaml
+  +249.337 RUNNING Define variables
+  +249.337 RUNNING Define variables
+  +249.339 RUNNING Apply configuration
+  +249.339 RUNNING Run flow when ${FLOATING_TABS != 'true'} is true
+  +249.340 RUNNING Tap on "More"
+  +249.646 TAP (418, 362)
+  +251.129 RUNNING Run flow when "${ACT}" is not visible and ${FLOATING_TABS == 'true'} is true
+  +251.131 RUNNING Assert that "Resolve" is visible
+  +251.313 RUNNING Take screenshot resolve-menu
+  +251.384 RUNNING Tap on "Resolve"
+  +251.675 TAP (317, 440)
+  +252.615 RUNNING Assert that "You resolved this without an answer.*" is visible
+  +252.792 RUNNING Wait for animation to end
+  +253.137 RUNNING Take screenshot resolve-sent
+  +253.200 RUNNING Launch app "dev.vespin.ios" with clear state (launch arguments: {fixture=inbox, UIPreferredContentSizeCategoryName=UICTC
+  +261.420 RUNNING Run subflows/tab.yaml
+  +261.421 RUNNING Define variables
+  +261.422 RUNNING Define variables
+  +261.423 RUNNING Apply configuration
+  +261.424 RUNNING Run flow when ${FLOATING_TABS != 'true'} is true
+  +261.425 RUNNING Assert that (Optional) id: BackButton|(agents|inbox|tasks|automations|search)-tab is visible
+  +265.024 RUNNING Wait for animation to end
+  +266.263 RUNNING Repeat while id: ${TAB.toLowerCase()}-tab is not visible (up to 10 times)
+  +267.078 RUNNING Run flow when "Collapsed" is visible
+  +273.514 RUNNING Run flow when id: BackButton is visible and id: ${TAB.toLowerCase()}-tab is not visible
+  +274.429 RUNNING Tap on id: BackButton
+  +274.958 TAP (418, 198)
+  +276.660 RUNNING Wait for animation to end
+  +284.001 RUNNING Assert that id: ${TAB.toLowerCase()}-tab is visible
+  +284.173 RUNNING Tap on id: ${TAB.toLowerCase()}-tab
+  +284.698 TAP (418, 463)
+  +285.822 RUNNING Run flow when ${FLOATING_TABS == 'true'} is true
+  +285.823 RUNNING Run flow when "Show Sidebar" is visible and id: ${TAB} is not visible and ${FLOATING_TABS == 'true' && TAB != 'Agents'} 
+  +285.824 RUNNING Run flow when id: ${TAB == 'Home' ? 'Tasks' : TAB} is not visible and ${FLOATING_TABS == 'true' && TAB != 'Agents'} is t
+  +285.825 RUNNING Run flow when "${TAB == 'Home' ? 'Tasks' : TAB}", id: place-row is visible and id: ${TAB == 'Home' ? 'Tasks' : TAB} is n
+  +285.825 RUNNING Run flow when ${FLOATING_TABS == 'true' && TAB == 'Agents'} is true
+  +285.826 RUNNING Wait for animation to end
+  +286.145 RUNNING Run flow when "Hide Sidebar" is visible and "Needs you.*[1-9][0-9]*" is not visible and ${FLOATING_TABS == 'true' && TAB
+  +286.147 RUNNING Run flow when ${FLOATING_TABS != 'true' && TAB == 'Automations'} is true
+  +286.148 RUNNING Assert that "Needs you.*[1-9][0-9]*" is visible
+  +286.329 RUNNING Run subflows/open-item.yaml
+  +286.330 RUNNING Define variables
+  +286.330 RUNNING Apply configuration
+  +286.330 RUNNING Run open-link.yaml
+  +286.331 RUNNING Define variables
+  +286.332 RUNNING Apply configuration
+  +286.333 RUNNING Open ${LINK}
+  +286.567 RUNNING Assert that (Optional) "Open in .Vespin.\?" is visible
+  +302.206 RUNNING Run flow when "Open in .Vespin.\?" is visible
+  +302.523 RUNNING Assert that "Open in .Vespin.\?" is not visible
+  +303.314 RUNNING Wait for animation to end within 5000 ms
+  +303.560 RUNNING Assert that "(The member who sent it|Any admin|Both, Recommended).*" is visible
+  +303.727 RUNNING Repeat while "Both, Recommended.*" is not visible (up to 3 times)
+  +310.561 RUNNING Assert that "Both, Recommended.*" is visible
+  +310.719 RUNNING Wait for animation to end within 5000 ms
+  +310.952 RUNNING Take screenshot answer-decide-ax3

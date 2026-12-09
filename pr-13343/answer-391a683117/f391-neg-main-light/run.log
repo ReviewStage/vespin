@@ -1,0 +1,7 @@
+1796812480.870 10:34:40 | start f391-neg-main-light app=/Users/deanstratakos/vespin-mini-rig/wt/r2ans.noindex/apps/Main-77c2f2992f.app wt=/Users/deanstratakos/vespin-mini-rig/wt/r2ans.noindex/fix head=391a683117628eb38ae2fa8a0bf7e3f12f478875 flow=/Users/deanstratakos/vespin-mini-rig/wt/r2ans.noindex/fix/apps/mobile/maestro/answer-neg.yaml udid=027E9136-05FE-451D-A43C-4BB35E864185 origin=https://rig.invalid
+1796812480.901 10:34:40 | lock acquired
+1796812498.163 10:34:58 | maestro start
+1796812730.390 10:38:50 | maestro rc=1
+1796812731.424 10:38:51 | lock released
+1796812731.687 10:38:51 | guard: Error: Domain 'dev.vespin.ios' not found.
+1796812731.698 10:38:51 | DONE

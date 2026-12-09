@@ -1,0 +1,359 @@
+05:35:07.612 [ INFO] Define variables RUNNING
+05:35:07.620 [ INFO] Define variables COMPLETED
+05:35:07.620 [ INFO] Define variables RUNNING
+05:35:08.045 [ INFO] Define variables COMPLETED
+05:35:08.046 [ INFO] Apply configuration RUNNING
+05:35:08.048 [ INFO] Apply configuration COMPLETED
+05:35:08.048 [ INFO] Launch app "dev.vespin.ios" with clear state (launch arguments: {fixture=inbox}) RUNNING
+05:35:17.415 [ INFO] Launch app "dev.vespin.ios" with clear state (launch arguments: {fixture=inbox}) COMPLETED
+05:35:17.416 [ INFO] Run subflows/tab.yaml RUNNING
+05:35:17.425 [ INFO] Define variables RUNNING
+05:35:17.426 [ INFO] Define variables COMPLETED
+05:35:17.427 [ INFO] Define variables RUNNING
+05:35:17.431 [ INFO] Define variables COMPLETED
+05:35:17.432 [ INFO] Apply configuration RUNNING
+05:35:17.434 [ INFO] Apply configuration COMPLETED
+05:35:17.434 [ INFO] Run flow when ${FLOATING_TABS != 'true'} is true RUNNING
+05:35:17.443 [ INFO] Assert that (Optional) id: BackButton|(agents|inbox|tasks|automations|search)-tab is visible RUNNING
+05:35:21.729 [ INFO] Assert that (Optional) id: BackButton|(agents|inbox|tasks|automations|search)-tab is visible COMPLETED
+05:35:21.730 [ INFO] Wait for animation to end RUNNING
+05:35:26.023 [ INFO] Wait for animation to end COMPLETED
+05:35:26.023 [ INFO] Repeat while id: ${TAB.toLowerCase()}-tab is not visible (up to 10 times) RUNNING
+05:35:26.783 [ INFO] Run flow when "Collapsed" is visible RUNNING
+05:35:33.271 [ INFO] Run flow when "Collapsed" is visible SKIPPED
+05:35:33.271 [ INFO] Run flow when id: BackButton is visible and id: ${TAB.toLowerCase()}-tab is not visible RUNNING
+05:35:34.315 [ INFO] Tap on id: BackButton RUNNING
+05:35:34.862 [ INFO] Try tapping at (418, 198) using hierarchy based logic for wait
+05:35:36.758 [ INFO] Tap on id: BackButton COMPLETED
+05:35:36.758 [ INFO] Run flow when id: BackButton is visible and id: ${TAB.toLowerCase()}-tab is not visible COMPLETED
+05:35:36.758 [ INFO] Wait for animation to end RUNNING
+05:35:36.982 [ INFO] Wait for animation to end COMPLETED
+05:35:44.146 [ INFO] Repeat while id: ${TAB.toLowerCase()}-tab is not visible (up to 10 times) COMPLETED
+05:35:44.146 [ INFO] Assert that id: ${TAB.toLowerCase()}-tab is visible RUNNING
+05:35:44.362 [ INFO] Assert that id: ${TAB.toLowerCase()}-tab is visible COMPLETED
+05:35:44.362 [ INFO] Tap on id: ${TAB.toLowerCase()}-tab RUNNING
+05:35:44.678 [ INFO] Try tapping at (418, 463) using hierarchy based logic for wait
+05:35:45.804 [ INFO] Tap on id: ${TAB.toLowerCase()}-tab COMPLETED
+05:35:45.804 [ INFO] Run flow when ${FLOATING_TABS != 'true'} is true COMPLETED
+05:35:45.804 [ INFO] Run flow when ${FLOATING_TABS == 'true'} is true RUNNING
+05:35:45.806 [ INFO] Run flow when ${FLOATING_TABS == 'true'} is true SKIPPED
+05:35:45.806 [ INFO] Run flow when "Show Sidebar" is visible and id: ${TAB} is not visible and ${FLOATING_TABS == 'true' && TAB != 'Agents'} is true RUNNING
+05:35:45.808 [ INFO] Run flow when "Show Sidebar" is visible and id: ${TAB} is not visible and ${FLOATING_TABS == 'true' && TAB != 'Agents'} is true SKIPPED
+05:35:45.808 [ INFO] Run flow when id: ${TAB == 'Home' ? 'Tasks' : TAB} is not visible and ${FLOATING_TABS == 'true' && TAB != 'Agents'} is true RUNNING
+05:35:45.811 [ INFO] Run flow when id: ${TAB == 'Home' ? 'Tasks' : TAB} is not visible and ${FLOATING_TABS == 'true' && TAB != 'Agents'} is true SKIPPED
+05:35:45.811 [ INFO] Run flow when "${TAB == 'Home' ? 'Tasks' : TAB}", id: place-row is visible and id: ${TAB == 'Home' ? 'Tasks' : TAB} is not visible and ${FLOATING_TABS == 'true' && TAB != 'Agents'} is true RUNNING
+05:35:45.813 [ INFO] Run flow when "${TAB == 'Home' ? 'Tasks' : TAB}", id: place-row is visible and id: ${TAB == 'Home' ? 'Tasks' : TAB} is not visible and ${FLOATING_TABS == 'true' && TAB != 'Agents'} is true SKIPPED
+05:35:45.813 [ INFO] Run flow when ${FLOATING_TABS == 'true' && TAB == 'Agents'} is true RUNNING
+05:35:45.814 [ INFO] Run flow when ${FLOATING_TABS == 'true' && TAB == 'Agents'} is true SKIPPED
+05:35:45.814 [ INFO] Wait for animation to end RUNNING
+05:35:46.135 [ INFO] Wait for animation to end COMPLETED
+05:35:46.135 [ INFO] Run flow when "Hide Sidebar" is visible and "Needs you.*[1-9][0-9]*" is not visible and ${FLOATING_TABS == 'true' && TAB == 'Inbox'} is true RUNNING
+05:35:46.137 [ INFO] Run flow when "Hide Sidebar" is visible and "Needs you.*[1-9][0-9]*" is not visible and ${FLOATING_TABS == 'true' && TAB == 'Inbox'} is true SKIPPED
+05:35:46.137 [ INFO] Run flow when ${FLOATING_TABS != 'true' && TAB == 'Automations'} is true RUNNING
+05:35:46.138 [ INFO] Run flow when ${FLOATING_TABS != 'true' && TAB == 'Automations'} is true SKIPPED
+05:35:46.139 [ INFO] Run subflows/tab.yaml COMPLETED
+05:35:46.139 [ INFO] Assert that "Needs you.*[1-9][0-9]*" is visible RUNNING
+05:35:46.348 [ INFO] Assert that "Needs you.*[1-9][0-9]*" is visible COMPLETED
+05:35:46.348 [ INFO] Wait for animation to end RUNNING
+05:35:46.661 [ INFO] Wait for animation to end COMPLETED
+05:35:46.662 [ INFO] Run subflows/open-item.yaml RUNNING
+05:35:46.662 [ INFO] Define variables RUNNING
+05:35:46.663 [ INFO] Define variables COMPLETED
+05:35:46.663 [ INFO] Apply configuration RUNNING
+05:35:46.663 [ INFO] Apply configuration COMPLETED
+05:35:46.663 [ INFO] Run open-link.yaml RUNNING
+05:35:46.664 [ INFO] Define variables RUNNING
+05:35:46.665 [ INFO] Define variables COMPLETED
+05:35:46.665 [ INFO] Apply configuration RUNNING
+05:35:46.665 [ INFO] Apply configuration COMPLETED
+05:35:46.666 [ INFO] Open ${LINK} RUNNING
+05:35:46.895 [ INFO] Open ${LINK} COMPLETED
+05:35:46.895 [ INFO] Assert that (Optional) "Open in .Vespin.\?" is visible RUNNING
+05:36:02.583 [ INFO] Assert that (Optional) "Open in .Vespin.\?" is visible WARNED
+05:36:02.584 [ INFO] Run flow when "Open in .Vespin.\?" is visible RUNNING
+05:36:02.889 [ INFO] Run flow when "Open in .Vespin.\?" is visible SKIPPED
+05:36:02.889 [ INFO] Assert that "Open in .Vespin.\?" is not visible RUNNING
+05:36:03.655 [ INFO] Assert that "Open in .Vespin.\?" is not visible COMPLETED
+05:36:03.655 [ INFO] Run open-link.yaml COMPLETED
+05:36:03.655 [ INFO] Wait for animation to end within 5000 ms RUNNING
+05:36:03.878 [ INFO] Wait for animation to end within 5000 ms COMPLETED
+05:36:03.878 [ INFO] Run subflows/open-item.yaml COMPLETED
+05:36:03.878 [ INFO] Assert that "The member who sent it" is visible RUNNING
+05:36:04.028 [ INFO] Assert that "The member who sent it" is visible COMPLETED
+05:36:04.028 [ INFO] Wait for animation to end RUNNING
+05:36:04.249 [ INFO] Wait for animation to end COMPLETED
+05:36:04.250 [ INFO] Take screenshot answer-decide RUNNING
+05:36:04.310 [ INFO] Take screenshot answer-decide COMPLETED
+05:36:04.310 [ INFO] Tap on "Both, Recommended.*" RUNNING
+05:36:04.578 [ INFO] Try tapping at (309, 492) using hierarchy based logic for wait
+05:36:05.106 [ INFO] Tap on "Both, Recommended.*" COMPLETED
+05:36:05.106 [ INFO] Assert that "Add a note" is visible RUNNING
+05:36:05.256 [ INFO] Assert that "Add a note" is visible COMPLETED
+05:36:05.256 [ INFO] Take screenshot answer-decide-picked RUNNING
+05:36:05.315 [ INFO] Take screenshot answer-decide-picked COMPLETED
+05:36:05.315 [ INFO] Tap on "Send" RUNNING
+05:36:05.813 [ INFO] Try tapping at (342, 610) using hierarchy based logic for wait
+05:36:06.919 [ INFO] Tap on "Send" COMPLETED
+05:36:06.919 [ INFO] Assert that "Answered" is visible RUNNING
+05:36:07.082 [ INFO] Assert that "Answered" is visible COMPLETED
+05:36:07.082 [ INFO] Assert that "Both, Recommended.*" is visible RUNNING
+05:36:07.251 [ INFO] Assert that "Both, Recommended.*" is visible COMPLETED
+05:36:07.251 [ INFO] Assert that "The member who sent it" is visible RUNNING
+05:36:07.408 [ INFO] Assert that "The member who sent it" is visible COMPLETED
+05:36:07.409 [ INFO] Assert that "Add a note" is not visible RUNNING
+05:36:08.198 [ INFO] Assert that "Add a note" is not visible COMPLETED
+05:36:08.198 [ INFO] Assert that "1 reply" is visible RUNNING
+05:36:08.351 [ INFO] Assert that "1 reply" is visible COMPLETED
+05:36:08.351 [ INFO] Wait for animation to end RUNNING
+05:36:08.577 [ INFO] Wait for animation to end COMPLETED
+05:36:08.577 [ INFO] Take screenshot answer-decide-sent RUNNING
+05:36:08.637 [ INFO] Take screenshot answer-decide-sent COMPLETED
+05:36:08.638 [ INFO] Launch app "dev.vespin.ios" with clear state (launch arguments: {fixture=inbox}) RUNNING
+05:36:16.451 [ INFO] Launch app "dev.vespin.ios" with clear state (launch arguments: {fixture=inbox}) COMPLETED
+05:36:16.452 [ INFO] Run subflows/tab.yaml RUNNING
+05:36:16.453 [ INFO] Define variables RUNNING
+05:36:16.454 [ INFO] Define variables COMPLETED
+05:36:16.454 [ INFO] Define variables RUNNING
+05:36:16.456 [ INFO] Define variables COMPLETED
+05:36:16.456 [ INFO] Apply configuration RUNNING
+05:36:16.457 [ INFO] Apply configuration COMPLETED
+05:36:16.457 [ INFO] Run flow when ${FLOATING_TABS != 'true'} is true RUNNING
+05:36:16.458 [ INFO] Assert that (Optional) id: BackButton|(agents|inbox|tasks|automations|search)-tab is visible RUNNING
+05:36:19.792 [ INFO] Assert that (Optional) id: BackButton|(agents|inbox|tasks|automations|search)-tab is visible COMPLETED
+05:36:19.792 [ INFO] Wait for animation to end RUNNING
+05:36:21.566 [ INFO] Wait for animation to end COMPLETED
+05:36:21.567 [ INFO] Repeat while id: ${TAB.toLowerCase()}-tab is not visible (up to 10 times) RUNNING
+05:36:22.261 [ INFO] Run flow when "Collapsed" is visible RUNNING
+05:36:28.784 [ INFO] Run flow when "Collapsed" is visible SKIPPED
+05:36:28.785 [ INFO] Run flow when id: BackButton is visible and id: ${TAB.toLowerCase()}-tab is not visible RUNNING
+05:36:29.724 [ INFO] Tap on id: BackButton RUNNING
+05:36:29.991 [ INFO] Try tapping at (418, 198) using hierarchy based logic for wait
+05:36:31.729 [ INFO] Tap on id: BackButton COMPLETED
+05:36:31.729 [ INFO] Run flow when id: BackButton is visible and id: ${TAB.toLowerCase()}-tab is not visible COMPLETED
+05:36:31.729 [ INFO] Wait for animation to end RUNNING
+05:36:31.946 [ INFO] Wait for animation to end COMPLETED
+05:36:39.004 [ INFO] Repeat while id: ${TAB.toLowerCase()}-tab is not visible (up to 10 times) COMPLETED
+05:36:39.005 [ INFO] Assert that id: ${TAB.toLowerCase()}-tab is visible RUNNING
+05:36:39.212 [ INFO] Assert that id: ${TAB.toLowerCase()}-tab is visible COMPLETED
+05:36:39.212 [ INFO] Tap on id: ${TAB.toLowerCase()}-tab RUNNING
+05:36:39.538 [ INFO] Try tapping at (418, 463) using hierarchy based logic for wait
+05:36:40.764 [ INFO] Tap on id: ${TAB.toLowerCase()}-tab COMPLETED
+05:36:40.764 [ INFO] Run flow when ${FLOATING_TABS != 'true'} is true COMPLETED
+05:36:40.764 [ INFO] Run flow when ${FLOATING_TABS == 'true'} is true RUNNING
+05:36:40.765 [ INFO] Run flow when ${FLOATING_TABS == 'true'} is true SKIPPED
+05:36:40.766 [ INFO] Run flow when "Show Sidebar" is visible and id: ${TAB} is not visible and ${FLOATING_TABS == 'true' && TAB != 'Agents'} is true RUNNING
+05:36:40.767 [ INFO] Run flow when "Show Sidebar" is visible and id: ${TAB} is not visible and ${FLOATING_TABS == 'true' && TAB != 'Agents'} is true SKIPPED
+05:36:40.767 [ INFO] Run flow when id: ${TAB == 'Home' ? 'Tasks' : TAB} is not visible and ${FLOATING_TABS == 'true' && TAB != 'Agents'} is true RUNNING
+05:36:40.769 [ INFO] Run flow when id: ${TAB == 'Home' ? 'Tasks' : TAB} is not visible and ${FLOATING_TABS == 'true' && TAB != 'Agents'} is true SKIPPED
+05:36:40.769 [ INFO] Run flow when "${TAB == 'Home' ? 'Tasks' : TAB}", id: place-row is visible and id: ${TAB == 'Home' ? 'Tasks' : TAB} is not visible and ${FLOATING_TABS == 'true' && TAB != 'Agents'} is true RUNNING
+05:36:40.770 [ INFO] Run flow when "${TAB == 'Home' ? 'Tasks' : TAB}", id: place-row is visible and id: ${TAB == 'Home' ? 'Tasks' : TAB} is not visible and ${FLOATING_TABS == 'true' && TAB != 'Agents'} is true SKIPPED
+05:36:40.770 [ INFO] Run flow when ${FLOATING_TABS == 'true' && TAB == 'Agents'} is true RUNNING
+05:36:40.771 [ INFO] Run flow when ${FLOATING_TABS == 'true' && TAB == 'Agents'} is true SKIPPED
+05:36:40.771 [ INFO] Wait for animation to end RUNNING
+05:36:41.006 [ INFO] Wait for animation to end COMPLETED
+05:36:41.006 [ INFO] Run flow when "Hide Sidebar" is visible and "Needs you.*[1-9][0-9]*" is not visible and ${FLOATING_TABS == 'true' && TAB == 'Inbox'} is true RUNNING
+05:36:41.008 [ INFO] Run flow when "Hide Sidebar" is visible and "Needs you.*[1-9][0-9]*" is not visible and ${FLOATING_TABS == 'true' && TAB == 'Inbox'} is true SKIPPED
+05:36:41.008 [ INFO] Run flow when ${FLOATING_TABS != 'true' && TAB == 'Automations'} is true RUNNING
+05:36:41.010 [ INFO] Run flow when ${FLOATING_TABS != 'true' && TAB == 'Automations'} is true SKIPPED
+05:36:41.010 [ INFO] Run subflows/tab.yaml COMPLETED
+05:36:41.010 [ INFO] Assert that "Needs you.*[1-9][0-9]*" is visible RUNNING
+05:36:41.222 [ INFO] Assert that "Needs you.*[1-9][0-9]*" is visible COMPLETED
+05:36:41.223 [ INFO] Run subflows/open-item.yaml RUNNING
+05:36:41.223 [ INFO] Define variables RUNNING
+05:36:41.224 [ INFO] Define variables COMPLETED
+05:36:41.224 [ INFO] Apply configuration RUNNING
+05:36:41.224 [ INFO] Apply configuration COMPLETED
+05:36:41.224 [ INFO] Run open-link.yaml RUNNING
+05:36:41.225 [ INFO] Define variables RUNNING
+05:36:41.226 [ INFO] Define variables COMPLETED
+05:36:41.226 [ INFO] Apply configuration RUNNING
+05:36:41.226 [ INFO] Apply configuration COMPLETED
+05:36:41.227 [ INFO] Open ${LINK} RUNNING
+05:36:41.492 [ INFO] Open ${LINK} COMPLETED
+05:36:41.493 [ INFO] Assert that (Optional) "Open in .Vespin.\?" is visible RUNNING
+05:36:57.066 [ INFO] Assert that (Optional) "Open in .Vespin.\?" is visible WARNED
+05:36:57.067 [ INFO] Run flow when "Open in .Vespin.\?" is visible RUNNING
+05:36:57.347 [ INFO] Run flow when "Open in .Vespin.\?" is visible SKIPPED
+05:36:57.348 [ INFO] Assert that "Open in .Vespin.\?" is not visible RUNNING
+05:36:58.048 [ INFO] Assert that "Open in .Vespin.\?" is not visible COMPLETED
+05:36:58.048 [ INFO] Run open-link.yaml COMPLETED
+05:36:58.048 [ INFO] Wait for animation to end within 5000 ms RUNNING
+05:36:58.352 [ INFO] Wait for animation to end within 5000 ms COMPLETED
+05:36:58.352 [ INFO] Run subflows/open-item.yaml COMPLETED
+05:36:58.352 [ INFO] Assert that "Decline" is visible RUNNING
+05:36:58.494 [ INFO] Assert that "Decline" is visible COMPLETED
+05:36:58.494 [ INFO] Tap on "Approve" RUNNING
+05:36:58.749 [ INFO] Try tapping at (166, 388) using hierarchy based logic for wait
+05:36:59.270 [ INFO] Tap on "Approve" COMPLETED
+05:36:59.270 [ INFO] Tap on "Send" RUNNING
+05:36:59.527 [ INFO] Try tapping at (342, 610) using hierarchy based logic for wait
+05:37:00.760 [ INFO] Tap on "Send" COMPLETED
+05:37:00.760 [ INFO] Assert that "Not delivered.*" is visible RUNNING
+05:37:00.924 [ INFO] Assert that "Not delivered.*" is visible COMPLETED
+05:37:00.925 [ INFO] Assert that "Decline" is visible RUNNING
+05:37:01.094 [ INFO] Assert that "Decline" is visible COMPLETED
+05:37:01.094 [ INFO] Wait for animation to end RUNNING
+05:37:01.423 [ INFO] Wait for animation to end COMPLETED
+05:37:01.423 [ INFO] Take screenshot answer-refused RUNNING
+05:37:01.484 [ INFO] Take screenshot answer-refused COMPLETED
+05:37:01.484 [ INFO] Tap on "Not delivered.*" RUNNING
+05:37:01.757 [ INFO] Try tapping at (130, 556) using hierarchy based logic for wait
+05:37:03.295 [ INFO] Tap on "Not delivered.*" COMPLETED
+05:37:03.295 [ INFO] Assert that "Try again" is visible RUNNING
+05:37:03.460 [ INFO] Assert that "Try again" is visible COMPLETED
+05:37:03.461 [ INFO] Assert that "Edit" is visible RUNNING
+05:37:03.629 [ INFO] Assert that "Edit" is visible COMPLETED
+05:37:03.629 [ INFO] Assert that "Delete" is visible RUNNING
+05:37:03.788 [ INFO] Assert that "Delete" is visible COMPLETED
+05:37:03.789 [ INFO] Take screenshot answer-undelivered-menu RUNNING
+05:37:03.849 [ INFO] Take screenshot answer-undelivered-menu COMPLETED
+05:37:03.850 [ INFO] Tap on "Try again" RUNNING
+05:37:04.142 [ INFO] Try tapping at (189, 430) using hierarchy based logic for wait
+05:37:05.861 [ INFO] Tap on "Try again" COMPLETED
+05:37:05.861 [ INFO] Assert that "Not delivered.*" is visible RUNNING
+05:37:06.028 [ INFO] Assert that "Not delivered.*" is visible COMPLETED
+05:37:06.028 [ INFO] Tap on "Not delivered.*" RUNNING
+05:37:06.316 [ INFO] Try tapping at (130, 556) using hierarchy based logic for wait
+05:37:07.735 [ INFO] Tap on "Not delivered.*" COMPLETED
+05:37:07.735 [ INFO] Tap on "Edit" RUNNING
+05:37:08.148 [ INFO] Try tapping at (103, 472) using hierarchy based logic for wait
+05:37:09.229 [ INFO] Tap on "Edit" COMPLETED
+05:37:09.230 [ INFO] Assert that "Not delivered.*" is not visible RUNNING
+05:37:10.014 [ INFO] Assert that "Not delivered.*" is not visible COMPLETED
+05:37:10.014 [ INFO] Assert that "Send", enabled is visible RUNNING
+05:37:10.173 [ INFO] Assert that "Send", enabled is visible COMPLETED
+05:37:10.173 [ INFO] Wait for animation to end RUNNING
+05:37:10.400 [ INFO] Wait for animation to end COMPLETED
+05:37:10.401 [ INFO] Take screenshot answer-undelivered-edited RUNNING
+05:37:10.458 [ INFO] Take screenshot answer-undelivered-edited COMPLETED
+05:37:10.458 [ INFO] Tap on "Send" RUNNING
+05:37:10.739 [ INFO] Try tapping at (342, 610) using hierarchy based logic for wait
+05:37:11.850 [ INFO] Tap on "Send" COMPLETED
+05:37:11.851 [ INFO] Assert that "Not delivered.*" is visible RUNNING
+05:37:12.014 [ INFO] Assert that "Not delivered.*" is visible COMPLETED
+05:37:12.014 [ INFO] Tap on "Not delivered.*" RUNNING
+05:37:12.289 [ INFO] Try tapping at (130, 556) using hierarchy based logic for wait
+05:37:13.698 [ INFO] Tap on "Not delivered.*" COMPLETED
+05:37:13.698 [ INFO] Tap on "Delete" RUNNING
+05:37:14.000 [ INFO] Try tapping at (189, 535) using hierarchy based logic for wait
+05:37:14.536 [ INFO] Tap on "Delete" COMPLETED
+05:37:14.536 [ INFO] Assert that "Not delivered.*" is not visible RUNNING
+05:37:15.334 [ INFO] Assert that "Not delivered.*" is not visible COMPLETED
+05:37:15.335 [ INFO] Launch app "dev.vespin.ios" with clear state (launch arguments: {fixture=inbox}) RUNNING
+05:37:23.415 [ INFO] Launch app "dev.vespin.ios" with clear state (launch arguments: {fixture=inbox}) COMPLETED
+05:37:23.416 [ INFO] Run subflows/tab.yaml RUNNING
+05:37:23.417 [ INFO] Define variables RUNNING
+05:37:23.418 [ INFO] Define variables COMPLETED
+05:37:23.419 [ INFO] Define variables RUNNING
+05:37:23.421 [ INFO] Define variables COMPLETED
+05:37:23.421 [ INFO] Apply configuration RUNNING
+05:37:23.422 [ INFO] Apply configuration COMPLETED
+05:37:23.422 [ INFO] Run flow when ${FLOATING_TABS != 'true'} is true RUNNING
+05:37:23.423 [ INFO] Assert that (Optional) id: BackButton|(agents|inbox|tasks|automations|search)-tab is visible RUNNING
+05:37:26.832 [ INFO] Assert that (Optional) id: BackButton|(agents|inbox|tasks|automations|search)-tab is visible COMPLETED
+05:37:26.832 [ INFO] Wait for animation to end RUNNING
+05:37:30.864 [ INFO] Wait for animation to end COMPLETED
+05:37:30.864 [ INFO] Repeat while id: ${TAB.toLowerCase()}-tab is not visible (up to 10 times) RUNNING
+05:37:31.587 [ INFO] Run flow when "Collapsed" is visible RUNNING
+05:37:38.093 [ INFO] Run flow when "Collapsed" is visible SKIPPED
+05:37:38.093 [ INFO] Run flow when id: BackButton is visible and id: ${TAB.toLowerCase()}-tab is not visible RUNNING
+05:37:38.997 [ INFO] Tap on id: BackButton RUNNING
+05:37:39.385 [ INFO] Try tapping at (418, 198) using hierarchy based logic for wait
+05:37:41.171 [ INFO] Tap on id: BackButton COMPLETED
+05:37:41.171 [ INFO] Run flow when id: BackButton is visible and id: ${TAB.toLowerCase()}-tab is not visible COMPLETED
+05:37:41.171 [ INFO] Wait for animation to end RUNNING
+05:37:41.412 [ INFO] Wait for animation to end COMPLETED
+05:37:48.424 [ INFO] Repeat while id: ${TAB.toLowerCase()}-tab is not visible (up to 10 times) COMPLETED
+05:37:48.424 [ INFO] Assert that id: ${TAB.toLowerCase()}-tab is visible RUNNING
+05:37:48.634 [ INFO] Assert that id: ${TAB.toLowerCase()}-tab is visible COMPLETED
+05:37:48.634 [ INFO] Tap on id: ${TAB.toLowerCase()}-tab RUNNING
+05:37:49.064 [ INFO] Try tapping at (418, 463) using hierarchy based logic for wait
+05:37:50.539 [ INFO] Tap on id: ${TAB.toLowerCase()}-tab COMPLETED
+05:37:50.539 [ INFO] Run flow when ${FLOATING_TABS != 'true'} is true COMPLETED
+05:37:50.539 [ INFO] Run flow when ${FLOATING_TABS == 'true'} is true RUNNING
+05:37:50.541 [ INFO] Run flow when ${FLOATING_TABS == 'true'} is true SKIPPED
+05:37:50.541 [ INFO] Run flow when "Show Sidebar" is visible and id: ${TAB} is not visible and ${FLOATING_TABS == 'true' && TAB != 'Agents'} is true RUNNING
+05:37:50.543 [ INFO] Run flow when "Show Sidebar" is visible and id: ${TAB} is not visible and ${FLOATING_TABS == 'true' && TAB != 'Agents'} is true SKIPPED
+05:37:50.543 [ INFO] Run flow when id: ${TAB == 'Home' ? 'Tasks' : TAB} is not visible and ${FLOATING_TABS == 'true' && TAB != 'Agents'} is true RUNNING
+05:37:50.545 [ INFO] Run flow when id: ${TAB == 'Home' ? 'Tasks' : TAB} is not visible and ${FLOATING_TABS == 'true' && TAB != 'Agents'} is true SKIPPED
+05:37:50.545 [ INFO] Run flow when "${TAB == 'Home' ? 'Tasks' : TAB}", id: place-row is visible and id: ${TAB == 'Home' ? 'Tasks' : TAB} is not visible and ${FLOATING_TABS == 'true' && TAB != 'Agents'} is true RUNNING
+05:37:50.546 [ INFO] Run flow when "${TAB == 'Home' ? 'Tasks' : TAB}", id: place-row is visible and id: ${TAB == 'Home' ? 'Tasks' : TAB} is not visible and ${FLOATING_TABS == 'true' && TAB != 'Agents'} is true SKIPPED
+05:37:50.547 [ INFO] Run flow when ${FLOATING_TABS == 'true' && TAB == 'Agents'} is true RUNNING
+05:37:50.548 [ INFO] Run flow when ${FLOATING_TABS == 'true' && TAB == 'Agents'} is true SKIPPED
+05:37:50.549 [ INFO] Wait for animation to end RUNNING
+05:37:51.212 [ INFO] Wait for animation to end COMPLETED
+05:37:51.213 [ INFO] Run flow when "Hide Sidebar" is visible and "Needs you.*[1-9][0-9]*" is not visible and ${FLOATING_TABS == 'true' && TAB == 'Inbox'} is true RUNNING
+05:37:51.214 [ INFO] Run flow when "Hide Sidebar" is visible and "Needs you.*[1-9][0-9]*" is not visible and ${FLOATING_TABS == 'true' && TAB == 'Inbox'} is true SKIPPED
+05:37:51.215 [ INFO] Run flow when ${FLOATING_TABS != 'true' && TAB == 'Automations'} is true RUNNING
+05:37:51.215 [ INFO] Run flow when ${FLOATING_TABS != 'true' && TAB == 'Automations'} is true SKIPPED
+05:37:51.216 [ INFO] Run subflows/tab.yaml COMPLETED
+05:37:51.216 [ INFO] Assert that "Needs you.*[1-9][0-9]*" is visible RUNNING
+05:37:51.398 [ INFO] Assert that "Needs you.*[1-9][0-9]*" is visible COMPLETED
+05:37:51.399 [ INFO] Run subflows/open-item.yaml RUNNING
+05:37:51.399 [ INFO] Define variables RUNNING
+05:37:51.400 [ INFO] Define variables COMPLETED
+05:37:51.400 [ INFO] Apply configuration RUNNING
+05:37:51.401 [ INFO] Apply configuration COMPLETED
+05:37:51.401 [ INFO] Run open-link.yaml RUNNING
+05:37:51.401 [ INFO] Define variables RUNNING
+05:37:51.402 [ INFO] Define variables COMPLETED
+05:37:51.403 [ INFO] Apply configuration RUNNING
+05:37:51.403 [ INFO] Apply configuration COMPLETED
+05:37:51.403 [ INFO] Open ${LINK} RUNNING
+05:37:51.632 [ INFO] Open ${LINK} COMPLETED
+05:37:51.632 [ INFO] Assert that (Optional) "Open in .Vespin.\?" is visible RUNNING
+05:38:07.219 [ INFO] Assert that (Optional) "Open in .Vespin.\?" is visible WARNED
+05:38:07.220 [ INFO] Run flow when "Open in .Vespin.\?" is visible RUNNING
+05:38:07.538 [ INFO] Run flow when "Open in .Vespin.\?" is visible SKIPPED
+05:38:07.538 [ INFO] Assert that "Open in .Vespin.\?" is not visible RUNNING
+05:38:08.321 [ INFO] Assert that "Open in .Vespin.\?" is not visible COMPLETED
+05:38:08.321 [ INFO] Run open-link.yaml COMPLETED
+05:38:08.321 [ INFO] Wait for animation to end within 5000 ms RUNNING
+05:38:08.650 [ INFO] Wait for animation to end within 5000 ms COMPLETED
+05:38:08.651 [ INFO] Run subflows/open-item.yaml COMPLETED
+05:38:08.651 [ INFO] Assert that "Every member, Recommended" is visible RUNNING
+05:38:08.814 [ INFO] Assert that "Every member, Recommended" is visible COMPLETED
+05:38:08.814 [ INFO] Wait for animation to end RUNNING
+05:38:09.143 [ INFO] Wait for animation to end COMPLETED
+05:38:09.144 [ INFO] Take screenshot answer-fields RUNNING
+05:38:09.204 [ INFO] Take screenshot answer-fields COMPLETED
+05:38:09.205 [ INFO] Tap on "Every member, Recommended" RUNNING
+05:38:09.488 [ INFO] Try tapping at (215, 396) using hierarchy based logic for wait
+05:38:10.016 [ INFO] Tap on "Every member, Recommended" COMPLETED
+05:38:10.017 [ INFO] Assert that "Every member, Recommended", selected is visible RUNNING
+05:38:10.173 [ INFO] Assert that "Every member, Recommended", selected is visible COMPLETED
+05:38:10.173 [ INFO] Swiping in UP direction on "Every member.*|Admins" RUNNING
+05:38:11.900 [ INFO] Swiping in UP direction on "Every member.*|Admins" COMPLETED
+05:38:11.900 [ INFO] Repeat while "Email the sender when an invite is accepted, Optional" is not visible (up to 3 times) RUNNING
+05:38:18.935 [ INFO] Repeat while "Email the sender when an invite is accepted, Optional" is not visible (up to 3 times) SKIPPED
+05:38:18.935 [ INFO] Tap on "Email the sender when an invite is accepted, Optional" RUNNING
+05:38:19.661 [ INFO] Try tapping at (215, 451) using hierarchy based logic for wait
+05:38:20.660 [ INFO] Tap on "Email the sender when an invite is accepted, Optional" COMPLETED
+05:38:20.661 [ INFO] Assert that "Email the sender when an invite is accepted, Optional, ticked" is visible RUNNING
+05:38:20.816 [ INFO] Assert that "Email the sender when an invite is accepted, Optional, ticked" is visible COMPLETED
+05:38:20.816 [ INFO] Swiping in DOWN direction on "Every member.*|Admins" RUNNING
+05:38:22.504 [ INFO] Swiping in DOWN direction on "Every member.*|Admins" COMPLETED
+05:38:22.504 [ INFO] Scrolling UP until id: answer-field-Invites a member may send a day is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled RUNNING
+05:38:22.655 [ INFO] Scrolling UP until id: answer-field-Invites a member may send a day is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled COMPLETED
+05:38:22.656 [ INFO] Tap on id: answer-field-Invites a member may send a day RUNNING
+05:38:23.333 [ INFO] Try tapping at (215, 343) using hierarchy based logic for wait
+05:38:24.746 [ INFO] Tap on id: answer-field-Invites a member may send a day COMPLETED
+05:38:24.746 [ INFO] Assert that "space|[Dd]elete" is visible RUNNING
+05:38:25.054 [ INFO] Assert that "space|[Dd]elete" is visible COMPLETED
+05:38:25.055 [ INFO] Input text . RUNNING
+05:38:25.910 [ INFO] Input text . COMPLETED
+05:38:25.911 [ INFO] Assert that "Send", enabled is visible RUNNING
+05:38:26.092 [ INFO] Assert that "Send", enabled is visible COMPLETED
+05:38:26.093 [ INFO] Tap on "Send" RUNNING
+05:38:26.412 [ INFO] Try tapping at (342, 327) using hierarchy based logic for wait
+05:38:27.564 [ INFO] Tap on "Send" COMPLETED
+05:38:27.564 [ INFO] Scrolling DOWN until "Write a number in Invites a member may send a day." is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled RUNNING
+05:38:27.764 [ INFO] Scrolling DOWN until "Write a number in Invites a member may send a day." is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled COMPLETED
+05:38:27.764 [ INFO] Swipe from (50%, 40%) to (50%, 30%) in 1200 ms RUNNING
+05:38:29.552 [ INFO] Swipe from (50%, 40%) to (50%, 30%) in 1200 ms COMPLETED
+05:38:29.552 [ INFO] Wait for animation to end within 5000 ms RUNNING
+05:38:29.894 [ INFO] Wait for animation to end within 5000 ms COMPLETED
+05:38:29.895 [ INFO] Scrolling UP until id: answer-field-Invites a member may send a day is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled RUNNING
+05:38:30.089 [ INFO] Scrolling UP until id: answer-field-Invites a member may send a day is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled COMPLETED
+05:38:30.089 [ INFO] Assert that id: answer-field-Invites a member may send a day, Above "Write a number in Invites a member may send a day." is visible RUNNING
+05:38:47.827 [ INFO] Assert that id: answer-field-Invites a member may send a day, Above "Write a number in Invites a member may send a day." is visible FAILED
