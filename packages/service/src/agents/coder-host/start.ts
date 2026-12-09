@@ -19,6 +19,7 @@ import {
 } from "@repo/database/models/agent-store";
 import type { HandedFile } from "@repo/database/models/attached-file-parts";
 import { devicesNamed } from "@repo/database/models/device-store";
+import { hostMachineOf } from "@repo/database/models/host-sandboxes";
 import { hostRemoved } from "@repo/database/models/host-store";
 import { listAccountProviderKeyRows } from "@repo/database/models/provider-key-store";
 import { keepRunsOnPick, readRunsOnPick } from "@repo/database/models/runs-on-pick";
@@ -710,9 +711,20 @@ const IN_THE_CLOUD: StartMachine = {
 const deviceSandboxOf = Effect.fnUntraced(function* (
   userId: string,
   workspaceId: string,
-  deviceId: string,
+  { deviceId, name }: { readonly deviceId: string; readonly name: string },
 ): Effect.fn.Return<SandboxProviderKey | null, HostedRefusal, DatabaseServices> {
   if (!(yield* experimentOnIn(workspaceId, EXPERIMENT.HOST_VMS))) return null;
+  const machine = yield* hostedStoreOrUnavailable(hostMachineOf(userId, deviceId));
+
+  if (Option.isSome(machine) && machine.value.vmsUnavailable !== null) {
+    return yield* Effect.fail(
+      localAgentRefused(LOCAL_AGENT_REFUSAL.VMS_UNAVAILABLE, {
+        name,
+        vmsUnavailable: machine.value.vmsUnavailable,
+      }),
+    );
+  }
+
   const runsVms = yield* hostedStoreOrUnavailable(deviceRunsVms(userId, deviceId));
 
   return runsVms ? SANDBOX_PROVIDER.HOST : null;
@@ -769,7 +781,7 @@ const machineOfStart = Effect.fnUntraced(function* (
 
   if (place.machine === AGENT_MACHINE.VERCEL) return IN_THE_CLOUD;
 
-  const { deviceId, paused } = yield* ownDeviceOf(userId, place.deviceId);
+  const { deviceId, name, paused } = yield* ownDeviceOf(userId, place.deviceId);
 
   if (paused && ask.runsOn === undefined && source === undefined) return IN_THE_CLOUD;
 
@@ -777,7 +789,7 @@ const machineOfStart = Effect.fnUntraced(function* (
     asked: {
       machine: AGENT_MACHINE.DEVICE,
       deviceId,
-      sandboxProvider: yield* deviceSandboxOf(userId, workspaceId, deviceId),
+      sandboxProvider: yield* deviceSandboxOf(userId, workspaceId, { deviceId, name }),
     },
   };
 });

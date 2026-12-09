@@ -28,7 +28,11 @@ import { agentBootSchema } from "./agent-boot.js";
 import { AGENT_QUEUE_BOUNDS, agentQueueSchema } from "./agent-queue-wire.js";
 import { agentSandboxSchema } from "./agent-sandbox-wire.js";
 import { AUDIO_TYPE } from "./audio-signature.js";
-import { DEVICE_LAUNCH_STEP, DEVICE_LAUNCH_UNSTARTED } from "./device-agent-wire.js";
+import {
+  DEVICE_LAUNCH_STEP,
+  DEVICE_LAUNCH_UNSTARTED,
+  deviceVmsUnavailableSchema,
+} from "./device-agent-wire.js";
 import { isStillGif } from "./gif-frames.js";
 import { agentServerNamed, agentServerNameSchema } from "./integration-wire.js";
 import { commitShaSchema } from "./link-grammar.js";
@@ -199,6 +203,7 @@ export const LOCAL_AGENT_REFUSAL = {
   GITHUB_SIGN_IN: "github-sign-in",
   PERMISSION_MODES: "permission-modes",
   PAUSED: "paused",
+  VMS_UNAVAILABLE: "vms-unavailable",
 } as const;
 
 export type LocalAgentRefusal = (typeof LOCAL_AGENT_REFUSAL)[keyof typeof LOCAL_AGENT_REFUSAL];
@@ -208,6 +213,7 @@ export const localAgentRefusalSchema = EffectSchema.Literals(Object.values(LOCAL
 export const refusedDeviceSchema = EffectSchema.Struct({
   name: EffectSchema.String,
   owner: EffectSchema.optionalKey(EffectSchema.String),
+  vmsUnavailable: optionalReadingUnknown(deviceVmsUnavailableSchema),
 });
 
 export type RefusedDevice = typeof refusedDeviceSchema.Type;
