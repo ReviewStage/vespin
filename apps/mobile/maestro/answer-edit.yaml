@@ -10,12 +10,19 @@ env:
 - extendedWaitUntil:
     visible: "Left before it ships.*"
     timeout: 30000
+- swipe:
+    start: "50%, 40%"
+    end: "50%, 55%"
+    duration: 1200
+- waitForAnimationToEnd:
+    timeout: 5000
 - runFlow:
     file: subflows/scroll-in.yaml
     env:
       ELEMENT: "3 replies.*"
       DIRECTION: UP
       PARTIAL: "true"
+      CLEAR: "true"
 - tapOn: "3 replies.*"
 - extendedWaitUntil:
     visible: "Which pull request is it?"
