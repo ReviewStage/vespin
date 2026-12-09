@@ -52,8 +52,6 @@ const SmolvmMachineSchema = Schema.Struct({
 
 export type SmolvmMachine = typeof SmolvmMachineSchema.Type;
 
-const SmolvmMachineListSchema = Schema.Struct({ machines: Schema.Array(SmolvmMachineSchema) });
-
 const SmolvmMachinesSchema = Schema.Struct({
   machines: Schema.Array(Schema.Struct({ name: Schema.String })),
 });
@@ -71,7 +69,6 @@ const SmolvmErrorSchema = Schema.Struct({ error: Schema.String });
 const decodeHealth = Schema.decodeUnknownEffect(Schema.fromJsonString(SmolvmHealthSchema));
 const decodeCapacity = Schema.decodeUnknownEffect(Schema.fromJsonString(SmolvmCapacitySchema));
 const decodeMachines = Schema.decodeUnknownEffect(Schema.fromJsonString(SmolvmMachinesSchema));
-const decodeMachineList = Schema.decodeUnknownEffect(Schema.fromJsonString(SmolvmMachineListSchema));
 const decodeMachine = Schema.decodeUnknownEffect(Schema.fromJsonString(SmolvmMachineSchema));
 const decodeExec = Schema.decodeUnknownEffect(Schema.fromJsonString(SmolvmExecSchema));
 const decodeError = Schema.decodeUnknownOption(Schema.fromJsonString(SmolvmErrorSchema));
@@ -200,14 +197,6 @@ export const smolvmMachineNames = (
     Effect.map(read(decodeMachines)(body), ({ machines }) =>
       machines.map((machine) => machine.name),
     ),
-  );
-
-export const smolvmMachines = (
-  socket: string,
-): Effect.Effect<readonly SmolvmMachine[], SmolvmFailure> =>
-  okBody(socket, { method: HTTP_METHOD.GET, path: SMOLVM_PATH.MACHINES }).pipe(
-    Effect.flatMap(read(decodeMachineList)),
-    Effect.map((listed) => listed.machines),
   );
 
 export const smolvmMachine = (

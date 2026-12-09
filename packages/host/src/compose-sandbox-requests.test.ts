@@ -42,7 +42,6 @@ interface FakeMachine {
 
 type FakeSmolvmAnswer =
   | FakeMachine
-  | { readonly machines: readonly FakeMachine[] }
   | { readonly error: string; readonly code: string }
   | { readonly deleted: string }
   | { readonly exitCode: number; readonly stdout: string; readonly stderr: string };
@@ -77,10 +76,14 @@ const fakeSmolvm = (socket: string, machines: Map<string, string>) =>
 
         const missing = () => answer(404, { error: "machine not found", code: "NOT_FOUND" });
 
-        if (url.pathname === MACHINES && method === "GET") {
-          return answer(200, {
-            machines: [...machines].map(([machine, state]) => ({ name: machine, state })),
-          });
+        if (url.pathname === "/drain" && method === "POST") {
+          for (const [machine, state] of machines) {
+            if (state === "running") machines.set(machine, "stopped");
+          }
+
+          response.writeHead(200);
+
+          return response.end();
         }
 
         if (url.pathname === MACHINES && method === "POST") {

@@ -19,7 +19,6 @@ import {
   FiberSet,
   Match,
   Option,
-  Result,
   Schema,
   Stream,
   SubscriptionRef,
@@ -34,9 +33,9 @@ import {
   type SmolvmFailure,
   smolvmCreate,
   smolvmDelete,
+  smolvmDrain,
   smolvmExec,
   smolvmMachine,
-  smolvmMachines,
   smolvmStart,
   smolvmStop,
 } from "./node/smolvm-client.js";
@@ -241,25 +240,9 @@ const vmAnswers = (socket: string, arch: DeviceArch) => {
 };
 
 const stoppedLeftRunning = (socket: string) =>
-  Effect.gen(function* () {
-    const { report } = yield* Reporter;
-    const machines = yield* smolvmMachines(socket);
-    const running = machines.filter((machine) => machine.state === SMOLVM_MACHINE_STATE.RUNNING);
-
-    const stopped = yield* Effect.forEach(
-      running,
-      (machine) => Effect.result(smolvmStop(socket, machine.name)),
-      { concurrency: "unbounded" },
-    );
-
-    const left = stopped.filter(Result.isFailure).length;
-
-    if (left > 0) report(`${left} VM left running from before this host started did not stop`);
-  }).pipe(
-    Effect.catch(() =>
-      Effect.flatMap(Reporter, ({ report }) =>
-        Effect.sync(() => report("the VMs left running from before this host started went unread")),
-      ),
+  Effect.catch(smolvmDrain(socket), () =>
+    Effect.flatMap(Reporter, ({ report }) =>
+      Effect.sync(() => report("the VMs left running from before this host started did not stop")),
     ),
   );
 
