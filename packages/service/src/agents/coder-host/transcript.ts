@@ -78,6 +78,7 @@ import {
 } from "../../core.js";
 import { heldUntil } from "../../http/held-read.js";
 import { ModelCatalog, type OfferedModel } from "../../providers/model-catalog.js";
+import { runsInSandbox } from "../machine/in-sandbox.js";
 import { queueOnPage } from "./agent-queue-page.js";
 import { macOffers, unconnectedProviders } from "./agent-runtime-choice.js";
 import { CODER } from "./bounds.js";
@@ -145,7 +146,7 @@ type TranscriptEffect<A, R = never> = Effect.Effect<A, StoreFailure, DatabaseSer
 
 type NewestTurn = LatestTurn | undefined;
 
-type OwnAgent = Pick<Agent, "id" | "machine" | "deviceId">;
+type OwnAgent = Pick<Agent, "id" | "machine" | "deviceId" | "sandboxProvider">;
 
 export type ReadGate = <A, E, R>(read: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
 
@@ -442,7 +443,7 @@ const switchReachOf = (target: ConversationTarget, own: OwnAgent | undefined) =>
   Effect.gen(function* () {
     if (own === undefined) return undefined;
 
-    if (own.machine === AGENT_MACHINE.DEVICE) {
+    if (!runsInSandbox(own)) {
       const mac = (yield* macOffers(target.userId)).find((each) => each.deviceId === own.deviceId);
 
       return { paidProviders: [], macProviders: mac?.providers ?? [] };
