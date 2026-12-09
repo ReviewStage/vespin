@@ -58,6 +58,7 @@ import {
   smolvmExecSessionStdin,
   smolvmExecSessions,
   smolvmFileWrite,
+  smolvmGaveUpPause,
   smolvmMachine,
   smolvmNameTaken,
   smolvmPause,
@@ -116,6 +117,12 @@ const REASON = {
   VM_LEFT: "the VM stopped or was deleted",
   UNDECODED: "the files did not decompress within the request's 64 MiB",
   STDIN_UNAPPLIED: "smolvm did not apply the write",
+  PAUSE_HELD: "smolvm kept the VM paused through every resume",
+} as const;
+
+const RESUME_HELD = {
+  TRIES: 3,
+  EVERY: Duration.seconds(2),
 } as const;
 
 const decodeRequest = Schema.decodeUnknownOption(sandboxRequestSchema);
@@ -743,30 +750,55 @@ const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing
       discard: true,
     }).pipe(Effect.andThen(following.forgottenCommands(name, execIds)));
 
-  const startedAfresh = (name: string, machine: SmolvmMachine) =>
-    (isPaused(machine) || isRunning(machine) ? smolvmStop(socket, name) : Effect.void).pipe(
-      Effect.andThen(following.forgotten(name)),
+  const startedFromStopped = (name: string) =>
+    following.forgotten(name).pipe(
       Effect.andThen(smolvmStart(socket, name)),
       Effect.map((started): Woken => ({ machine: started, restarted: true })),
     );
 
-  const resumedNatively = (name: string, machine: SmolvmMachine) =>
-    Effect.flatMap(unendedExecsOf(name), (leftAcrossPause) =>
-      Effect.flatMap(smolvmResume(socket, name), (resumed) =>
-        resumed.kind === SMOLVM_RESUMED.RESUMED
-          ? execsEnded(name, leftAcrossPause).pipe(
-              Effect.as<Woken>({ machine: resumed.machine, restarted: false }),
-              Effect.catch(() => startedAfresh(name, resumed.machine)),
-            )
-          : startedAfresh(name, machine),
-      ),
+  const startedAfresh = (name: string, machine: SmolvmMachine) =>
+    (isPaused(machine) || isRunning(machine) ? smolvmStop(socket, name) : Effect.void).pipe(
+      Effect.andThen(startedFromStopped(name)),
     );
+
+  const resumedClean = (name: string, leftAcrossPause: readonly string[], machine: SmolvmMachine) =>
+    execsEnded(name, leftAcrossPause).pipe(
+      Effect.as<Woken>({ machine, restarted: false }),
+      Effect.catch(() => startedAfresh(name, machine)),
+    );
+
+  const resumedNatively = (name: string) =>
+    Effect.flatMap(unendedExecsOf(name), (leftAcrossPause) => {
+      const resumedWithin = (tries: number): Effect.Effect<Woken, AnswerFailure> =>
+        Effect.flatMap(smolvmResume(socket, name), (resumed) => {
+          if (resumed.kind === SMOLVM_RESUMED.RESUMED) {
+            return resumedClean(name, leftAcrossPause, resumed.machine);
+          }
+
+          return Effect.flatMap(smolvmGaveUpPause(socket, name), (gaveUp) =>
+            gaveUp ? startedFromStopped(name) : settledAfterConflict(tries),
+          );
+        });
+
+      const settledAfterConflict = (tries: number) =>
+        Effect.flatMap(standing(name), (now): Effect.Effect<Woken, AnswerFailure> => {
+          if (isRunning(now)) return resumedClean(name, leftAcrossPause, now);
+
+          if (!isPaused(now)) return startedAfresh(name, now);
+
+          return tries > 1
+            ? Effect.andThen(Effect.sleep(RESUME_HELD.EVERY), resumedWithin(tries - 1))
+            : Effect.fail(new VmStepFailed({ reason: REASON.PAUSE_HELD }));
+        });
+
+      return resumedWithin(RESUME_HELD.TRIES);
+    });
 
   const woken = (name: string) =>
     Effect.flatMap(standing(name), (machine): Effect.Effect<Woken, AnswerFailure> => {
       if (isRunning(machine)) return Effect.succeed({ machine, restarted: false });
 
-      return isPaused(machine) ? resumedNatively(name, machine) : startedAfresh(name, machine);
+      return isPaused(machine) ? resumedNatively(name) : startedAfresh(name, machine);
     });
 
   const started = (name: string) =>

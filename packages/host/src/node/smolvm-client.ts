@@ -372,14 +372,27 @@ export const smolvmStop = (socket: string, name: string): Effect.Effect<void, Sm
 export const smolvmPause = (socket: string, name: string): Effect.Effect<void, SmolvmFailure> =>
   Effect.asVoid(okBody(socket, { method: HTTP_METHOD.POST, path: machinePath(name, "pause") }));
 
+export const smolvmGaveUpPause = (
+  socket: string,
+  name: string,
+): Effect.Effect<boolean, SmolvmFailure> =>
+  Effect.flatMap(
+    called(socket, { method: HTTP_METHOD.POST, path: machinePath(name, "stop") }),
+    (answer) => {
+      if (answer.status === HTTP.CONFLICT) return Effect.succeed(false);
+
+      return answer.status === HTTP.OK ? Effect.succeed(true) : Effect.fail(refusedBy(answer));
+    },
+  );
+
 export const SMOLVM_RESUMED = {
   RESUMED: "resumed",
-  PAUSE_LOST: "pause_lost",
+  CONFLICT: "conflict",
 } as const;
 
 export type SmolvmResumed =
   | { readonly kind: typeof SMOLVM_RESUMED.RESUMED; readonly machine: SmolvmMachine }
-  | { readonly kind: typeof SMOLVM_RESUMED.PAUSE_LOST };
+  | { readonly kind: typeof SMOLVM_RESUMED.CONFLICT };
 
 export const smolvmResume = (
   socket: string,
@@ -388,9 +401,7 @@ export const smolvmResume = (
   Effect.flatMap(
     called(socket, { method: HTTP_METHOD.POST, path: machinePath(name, "resume") }),
     (answer): Effect.Effect<SmolvmResumed, SmolvmFailure> => {
-      if (answer.status === HTTP.CONFLICT) {
-        return Effect.succeed({ kind: SMOLVM_RESUMED.PAUSE_LOST });
-      }
+      if (answer.status === HTTP.CONFLICT) return Effect.succeed({ kind: SMOLVM_RESUMED.CONFLICT });
 
       return answer.status === HTTP.OK
         ? Effect.map(read(decodeMachine)(answer.body), (machine) => ({
