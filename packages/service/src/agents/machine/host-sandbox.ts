@@ -316,6 +316,12 @@ function stderrTail(stderr: string, secrets: readonly string[]): string {
     : said;
 }
 
+function envAs(user: string, env: Readonly<Record<string, string>> | undefined) {
+  const home = user === HOST_SANDBOX.ROOT ? "/root" : `/home/${user}`;
+
+  return { HOME: home, ...env };
+}
+
 function shellLine(command: string, args: readonly string[]): readonly [string, ...string[]] {
   return [command, ...args];
 }
@@ -778,7 +784,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
           args: {
             command: [...shellLine(ask.command, ask.args)],
             user,
-            env: { ...ask.env },
+            env: envAs(user, ask.env),
             ...(ask.cwd === undefined ? undefined : { cwd: ask.cwd }),
             timeoutMs: Duration.toMillis(limit),
           },
@@ -945,7 +951,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
             commandId,
             command: [...shellLine(ask.command, ask.args)],
             user,
-            env: { ...ask.env },
+            env: envAs(user, ask.env),
             ...(ask.cwd === undefined ? undefined : { cwd: ask.cwd }),
           },
         });
