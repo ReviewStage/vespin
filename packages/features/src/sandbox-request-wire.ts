@@ -26,6 +26,8 @@ export const SANDBOX_REQUEST_KIND = {
   CREATE: "create",
   START: "start",
   STOP: "stop",
+  PAUSE: "pause",
+  RESUME: "resume",
   DELETE: "delete",
   GET: "get",
   RUN: "run",
@@ -49,6 +51,7 @@ const SANDBOX_REQUEST_UNKNOWN_KIND = "unknown";
 export const SANDBOX_VM_STATE = {
   RUNNING: "running",
   STOPPED: "stopped",
+  PAUSED: "paused",
   MISSING: "missing",
 } as const;
 
@@ -96,6 +99,15 @@ const outputSchema = EffectSchema.String.check(
 const nothing = {};
 
 const commandIdField = { commandId: wireUuidSchema };
+
+const sessionField = {
+  session: EffectSchema.optionalKey(
+    EffectSchema.String.check(
+      EffectSchema.isMinLength(1),
+      EffectSchema.isMaxLength(SANDBOX_REQUEST_BOUNDS.NAME_CHARS),
+    ),
+  ),
+};
 
 function request<const Kind extends SandboxRequestKind, Fields extends EffectSchema.Struct.Fields>(
   kind: Kind,
@@ -168,6 +180,8 @@ export const sandboxRequestSchema = EffectSchema.Union([
   }),
   request(SANDBOX_REQUEST_KIND.START, nothing),
   request(SANDBOX_REQUEST_KIND.STOP, nothing),
+  request(SANDBOX_REQUEST_KIND.PAUSE, nothing),
+  request(SANDBOX_REQUEST_KIND.RESUME, nothing),
   request(SANDBOX_REQUEST_KIND.DELETE, nothing),
   request(SANDBOX_REQUEST_KIND.GET, nothing),
   request(SANDBOX_REQUEST_KIND.RUN, {
@@ -217,13 +231,22 @@ export const sandboxRequestSchema = EffectSchema.Union([
 export type SandboxRequest = typeof sandboxRequestSchema.Type;
 
 const sandboxAnswerSchema = EffectSchema.Union([
-  answer(SANDBOX_REQUEST_KIND.CREATE, { arch: EffectSchema.Literals(Object.values(DEVICE_ARCH)) }),
-  answer(SANDBOX_REQUEST_KIND.START, nothing),
+  answer(SANDBOX_REQUEST_KIND.CREATE, {
+    arch: EffectSchema.Literals(Object.values(DEVICE_ARCH)),
+    ...sessionField,
+  }),
+  answer(SANDBOX_REQUEST_KIND.START, sessionField),
   answer(SANDBOX_REQUEST_KIND.STOP, nothing),
+  answer(SANDBOX_REQUEST_KIND.PAUSE, nothing),
+  answer(SANDBOX_REQUEST_KIND.RESUME, {
+    ...sessionField,
+    restarted: EffectSchema.optionalKey(EffectSchema.Boolean),
+  }),
   answer(SANDBOX_REQUEST_KIND.DELETE, nothing),
   answer(SANDBOX_REQUEST_KIND.GET, {
     state: EffectSchema.Literals(Object.values(SANDBOX_VM_STATE)),
     arch: EffectSchema.optionalKey(EffectSchema.Literals(Object.values(DEVICE_ARCH))),
+    ...sessionField,
   }),
   answer(SANDBOX_REQUEST_KIND.RUN, {
     exitCode: EffectSchema.Int,
