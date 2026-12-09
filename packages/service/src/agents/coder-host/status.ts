@@ -45,8 +45,10 @@ import {
   type DeviceLaunchUnstarted,
 } from "@repo/features/device-agent-wire";
 import { SANDBOX_SIZE, type SandboxVcpus } from "@repo/features/sandbox-size";
+import { SANDBOX_CAPABILITY, sandboxProviderCan } from "@repo/sandbox";
 import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { TURN_FAILURE, TURN_STATUS, type TurnFailure } from "../../core.js";
+import { type SandboxedAgent, sandboxProviderOfAgent } from "../machine/in-sandbox.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
 import { KEY_REFUSAL, PLAN_REFUSAL, RUNTIME_REFUSAL } from "../sessions/agent-sessions.js";
 import { CODER_REFUSAL, HANDOVER_REFUSAL } from "./bounds.js";
@@ -386,6 +388,12 @@ export function summaryDevices(
   );
 }
 
+function routesNoPorts(agent: SandboxedAgent): boolean {
+  const provider = sandboxProviderOfAgent(agent);
+
+  return provider !== undefined && !sandboxProviderCan(provider, SANDBOX_CAPABILITY.PORTS);
+}
+
 function summaryFields(
   line: AgentLine,
   standing: AgentTurnStanding,
@@ -424,6 +432,7 @@ function summaryFields(
       ? { machine: agent.machine }
       : { sandboxVcpus: standing.sandboxVcpus ?? SANDBOX_SIZE.VCPUS }),
     ...(mac === undefined ? undefined : { mac }),
+    ...(routesNoPorts(agent) ? { portsUnavailable: true } : undefined),
     createdAt: agent.createdAt.getTime(),
     status: statusOfStanding(agent, standing, now),
     turnId: standing.turn?.id ?? null,

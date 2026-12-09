@@ -1,4 +1,5 @@
 import type { AgentBrowserTab, BrowserTabsPlace } from "@repo/features/agent-browser-tab-wire";
+import { notOnHostYetWords } from "@repo/features/agent-failure-words";
 import {
   AGENT_MACHINE,
   AGENT_STATUS,
@@ -510,6 +511,7 @@ interface CloudBrowserOffer {
   readonly agentId: string;
   readonly agent: AgentSummary;
   readonly owner: CloudBrowserOwner;
+  readonly unavailable: string | undefined;
 }
 
 interface ListedCloudBrowser {
@@ -719,6 +721,13 @@ function agentRowCard(
   });
 }
 
+function browserUnavailable(agent: AgentSummary, me: string | undefined): string | undefined {
+  if (agent.portsUnavailable !== true) return undefined;
+  const own = me !== undefined && agent.startedBy?.userId === me;
+
+  return notOnHostYetWords(own ? agent.mac?.name : undefined);
+}
+
 function browserEntries(
   browsers: Parameters<typeof panelEntries>[0]["browsers"],
   cards: PanelCards | undefined,
@@ -749,16 +758,22 @@ function browserEntries(
   const base = { id: ADD_SECTION.BROWSER, ...look, section: ADD_SECTION.BROWSER };
 
   if (more.length === 0) {
-    const row = { ...base, terms: [only.owner.name] };
+    const row = {
+      ...base,
+      terms: [only.owner.name],
+      disabled: only.unavailable,
+      replayMasked: only.unavailable !== undefined,
+    };
 
     return [...listed, { row, onPick: () => browsers.onAgent(only.agentId) }];
   }
 
   const submenu = {
     label: "Open the tab in",
-    rows: browsers.agents.map(({ agentId, agent, owner }) => ({
+    rows: browsers.agents.map(({ agentId, agent, owner, unavailable }) => ({
       id: agentId,
       label: owner.name,
+      disabled: unavailable,
       icon: owner.icon,
       end: agentEndMark(agent, true),
       card: agentRowCard(agent, owner.name, cards),
@@ -952,10 +967,17 @@ export function panelOffers(input: {
     holder === SIDE_PANEL_HOLDER.INBOX
       ? []
       : (agents.agents ?? [])
-          .filter((agent) => agent.machine !== AGENT_MACHINE.DEVICE)
+          .filter(
+            (agent) => agent.machine !== AGENT_MACHINE.DEVICE || agent.portsUnavailable === true,
+          )
           .filter((agent) => mine(agent.id))
           .sort((a, b) => Number(b.id === input.viewedAgent) - Number(a.id === input.viewedAgent))
-          .map((agent) => ({ agentId: agent.id, agent, owner: ownerOf(agent.id) }));
+          .map((agent) => ({
+            agentId: agent.id,
+            agent,
+            owner: ownerOf(agent.id),
+            unavailable: browserUnavailable(agent, agents.me),
+          }));
 
   return panelEntries({
     panel,

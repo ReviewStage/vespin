@@ -28,7 +28,7 @@ import {
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
 import { reachedAgentById } from "./agent-reach.js";
-import { BROWSER_UNREACHABLE } from "./browser/agent-browser.js";
+import { BROWSER_UNREACHABLE, hostsNoBrowser } from "./browser/agent-browser.js";
 import { connectRestoring } from "./browser/restore-tabs.js";
 
 export const BROWSER_TAKEOVER_HOLD_MS = 60_000;
@@ -99,6 +99,8 @@ const openedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (Option.isNone(visible)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
   if (agent.archivedAt !== null) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_RETIRED);
+
+  if (hostsNoBrowser(agent)) return yield* Effect.fail(HOSTED_REFUSAL.UPSTREAM_ERROR);
 
   const [session] = yield* hostedStoreOrUnavailable(
     standingSessionsOf(agent.userId, [agent.conversationId]),

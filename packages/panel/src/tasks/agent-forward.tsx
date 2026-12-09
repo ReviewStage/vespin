@@ -1,3 +1,4 @@
+import { notOnHostYetWords } from "@repo/features/agent-failure-words";
 import {
   AGENT_PORTS_WORDS,
   hostedPorts,
@@ -117,6 +118,8 @@ interface PlugPorts {
 }
 
 type PlugAgent = Pick<AgentSummary, "id" | "machine" | "status" | "stoppable">;
+
+type ForwardAgent = PlugAgent & Pick<AgentSummary, "portsUnavailable" | "mac">;
 
 function localAddress(localPort: number): string {
   return `localhost:${localPort}`;
@@ -429,7 +432,7 @@ function shareHint(port: number, shared: SharedPort | undefined): string {
   return `Share ${port} instead of ${shared.port}. The link moves, and is copied.`;
 }
 
-export function ForwardChip({ agent }: { agent: PlugAgent }): React.JSX.Element | null {
+function CloudForwardChip({ agent }: { agent: PlugAgent }): React.JSX.Element | null {
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState<readonly Pending[]>([]);
   const { cloud, offered, forwarded, view } = usePlugPorts(agent, open);
@@ -658,4 +661,29 @@ export function ForwardChip({ agent }: { agent: PlugAgent }): React.JSX.Element 
       </AnchoredPopover>
     </span>
   );
+}
+
+function PortsUnavailableChip({ words }: { words: string }): React.JSX.Element {
+  return (
+    <Tooltip label={`${WORDS.PORTS}: ${words}`}>
+      <Chip look={CHIP_LOOK.TOOLBAR} iconOnly aria-disabled aria-label={`${WORDS.PORTS}: ${words}`}>
+        <PlugIcon aria-hidden="true" />
+        <ChipName>{words}</ChipName>
+      </Chip>
+    </Tooltip>
+  );
+}
+
+export function ForwardChip({
+  agent,
+  own,
+}: {
+  agent: ForwardAgent;
+  own: boolean;
+}): React.JSX.Element | null {
+  if (agent.portsUnavailable === true) {
+    return <PortsUnavailableChip words={notOnHostYetWords(own ? agent.mac?.name : undefined)} />;
+  }
+
+  return <CloudForwardChip agent={agent} />;
 }

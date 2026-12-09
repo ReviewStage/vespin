@@ -90,6 +90,7 @@ import {
 import { memorySandbox } from "@repo/sandbox/testing";
 import {
   MESSAGE_CHANNEL,
+  SANDBOX_PROVIDER,
   type UnparsedWireValue,
   unparsedWire,
   type WireBoundaryInput,
@@ -2111,6 +2112,45 @@ test("create_task makes a task in the caller's workspace for the member the agen
     agentSessions.sent.length,
     1,
     "a taskless agent's start naming no task starts nothing",
+  );
+});
+
+test("an agent on a host VM is offered list_ports, share_port, and the browser, and each answers that it isn't on the Mac it runs on yet, before its sandbox is reached", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
+
+  await database.run(
+    Effect.flatMap(Database, (db) =>
+      db
+        .update(agentTable)
+        .set({ machine: AGENT_MACHINE.DEVICE, sandboxProvider: SANDBOX_PROVIDER.HOST })
+        .where(eq(agentTable.id, agents.caller.id)),
+    ),
+  );
+
+  assert.deepEqual(
+    [
+      await call(AGENT_TOOL.LIST_PORTS, {}, "call-list"),
+      await call(AGENT_TOOL.SHARE_PORT, { port: 3000 }, "call-share"),
+      await call(AGENT_TOOL.BROWSER, { actions: [{ action: "list" }] }, "call-browser"),
+    ],
+    [
+      {
+        status: ACTION_RESULT_STATUS.REJECTED,
+        reason:
+          "Not listed: ports and preview links aren't available yet on the Mac you run on, so no port can be shared from it.",
+      },
+      {
+        status: ACTION_RESULT_STATUS.REJECTED,
+        reason:
+          "Not shared: ports and preview links aren't available yet on the Mac you run on, so no link can open on it.",
+      },
+      {
+        status: "not-run",
+        reason: "Not run: the browser isn't available yet on the Mac you run on.",
+      },
+    ],
   );
 });
 
