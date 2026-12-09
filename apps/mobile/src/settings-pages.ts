@@ -15,6 +15,7 @@ import {
   SETTINGS_PAGE_TITLE,
   SETTINGS_VIEW,
   type SettingsView,
+  settingsPageFormerTitles,
   TOUCH_PREFERENCE_FIELDS,
 } from "@repo/settings/settings-views";
 import { GLYPH, type Glyph } from "@repo/ui-native";
@@ -86,7 +87,7 @@ const PHONE_PAGE: Partial<Record<SettingsView, PhonePage>> = {
   [SETTINGS_VIEW.CONNECTED_ACCOUNTS]: {
     route: SETTINGS_ROUTE.CONNECTED_ACCOUNTS,
     symbol: GLYPH.PLUG,
-    words: [],
+    words: settingsPageFormerTitles(SETTINGS_VIEW.CONNECTED_ACCOUNTS),
   },
   [SETTINGS_VIEW.MCP]: { route: SETTINGS_ROUTE.MCP, symbol: GLYPH.PRODUCT, words: ["CLI"] },
   [SETTINGS_VIEW.SKILLS]: { route: SETTINGS_ROUTE.SKILLS, symbol: GLYPH.SKILL, words: [] },

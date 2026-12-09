@@ -101,7 +101,7 @@ export function resultPageWord(page: SettingsView): string {
 
 const SETTINGS_NO_MATCH_WORDS = `${noMatchWords(TERM.RESULT)}. Try a page's name, such as Appearance, or fewer words.`;
 
-const INTEGRATION_WORDS = "connect disconnect integration";
+const INTEGRATION_WORDS = "connect disconnect integration integrations";
 
 const EXPERIMENT_WORDS = "experiment preview beta labs early try";
 

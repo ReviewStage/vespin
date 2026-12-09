@@ -64,6 +64,16 @@ export const SETTINGS_PAGE_TITLE = {
   [SETTINGS_VIEW.SHORTCUTS]: "Keyboard shortcuts",
 } as const satisfies Record<SettingsView, string>;
 
+const FORMER_TITLE: Partial<Record<SettingsView, string>> = {
+  [SETTINGS_VIEW.CONNECTED_ACCOUNTS]: "Integrations",
+};
+
+export function settingsPageFormerTitles(view: SettingsView): readonly string[] {
+  const former = FORMER_TITLE[view];
+
+  return former === undefined ? [] : [former];
+}
+
 export const PREFERENCES_SECTION_HEAD = {
   [SETTING_SECTION.GENERAL]: "General",
   [SETTING_SECTION.AGENTS]: "Agents",
