@@ -74,6 +74,45 @@ Vespin is an inbox for all your coding agents. These are its notable changes,
 newest first. Each heading is a released version and the date its release was
 published.
 
+## 0.60.0 — 2026-12-09
+
+### Gemini on your own machine
+
+Gemini agents can now run on your own machine, using the agy you've
+installed and its own Google sign-in. Install agy on a machine you connected,
+and Gemini's models show up for it when you pick where an agent runs.
+
+[#13880](https://github.com/ReviewStage/vespin/pull/13880),
+[#13879](https://github.com/ReviewStage/vespin/pull/13879)
+
+### Improvements
+
+- Managers now hear back when an agent they started finishes its turn
+  ([#13890](https://github.com/ReviewStage/vespin/pull/13890))
+- A Manager's replies in Slack now link back to the chat in Vespin
+  ([#13886](https://github.com/ReviewStage/vespin/pull/13886))
+- The Slack chip on a mirrored thread now opens that thread in Slack
+  ([#13885](https://github.com/ReviewStage/vespin/pull/13885),
+  [#13874](https://github.com/ReviewStage/vespin/pull/13874))
+- Questions you set aside now look faded, and typed answers show the question
+  ([#13884](https://github.com/ReviewStage/vespin/pull/13884),
+  [#13887](https://github.com/ReviewStage/vespin/pull/13887))
+- The web app and Manager chats open faster
+  ([#13889](https://github.com/ReviewStage/vespin/pull/13889),
+  [#13878](https://github.com/ReviewStage/vespin/pull/13878),
+  [#13876](https://github.com/ReviewStage/vespin/pull/13876),
+  [#13875](https://github.com/ReviewStage/vespin/pull/13875))
+
+### Fixes
+
+- Fixed long-running Managers no longer able to share pictures
+  ([#13891](https://github.com/ReviewStage/vespin/pull/13891),
+  [#13894](https://github.com/ReviewStage/vespin/pull/13894),
+  [#13881](https://github.com/ReviewStage/vespin/pull/13881),
+  [#13882](https://github.com/ReviewStage/vespin/pull/13882))
+- Fixed the Inbox jumping when you come back to the window
+  ([#13883](https://github.com/ReviewStage/vespin/pull/13883))
+
 ## 0.59.0 — 2026-12-09
 
 ### Managers in Slack
