@@ -51,7 +51,7 @@ const plain: SessionEntry = {
 const restartedBackfill = Effect.flatMap(Database, (db) =>
   db
     .update(claudeSessionBlobBackfill)
-    .set({ after: 0, pass: 1, leasedUntil: null })
+    .set({ after: 0, pass: 1, passed: [], leasedUntil: null })
     .where(eq(claudeSessionBlobBackfill.id, 1)),
 );
 

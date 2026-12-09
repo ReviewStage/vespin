@@ -1,7 +1,7 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "1056df79-e302-4530-947f-8abbe1b9c544",
+  "id": "1f10d20d-a554-4624-8ec6-cfd6786ffff8",
   "prevIds": ["2c745316-5d95-48fb-a7a2-d9f1a4fb8366", "36b28657-3a2b-43e4-8eb5-5c0912a494fd"],
   "ddl": [
     {
@@ -6925,6 +6925,19 @@
       "generated": null,
       "identity": null,
       "name": "pass",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "claude_session_blob_backfill"
+    },
+    {
+      "type": "bigint",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 1,
+      "default": "'{}'",
+      "generated": null,
+      "identity": null,
+      "name": "passed",
       "entityType": "columns",
       "schema": "public",
       "table": "claude_session_blob_backfill"

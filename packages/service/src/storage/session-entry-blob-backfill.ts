@@ -3,10 +3,10 @@ import {
   leaseSessionBlobBackfill,
   readInlineSessionEntry,
   readSessionBlobCandidates,
+  readSessionBlobCandidatesAmong,
   rewriteSessionEntryBlobs,
   SESSION_BLOB_BACKFILL_PASS,
   type SessionBlobBackfillLease,
-  type SessionBlobBackfillPass,
   type SessionBlobCandidate,
   settleSessionBlobBackfill,
 } from "@repo/database/models/claude-session-blob-backfill";
@@ -100,12 +100,16 @@ const moveEntry = /* @__PURE__ */ Effect.fn("storage/moveSessionEntryBlobs")(fun
 
 const HOLDING_MOVES: ReadonlySet<EntryMove> = new Set([ENTRY_MOVE.FAILED, ENTRY_MOVE.UNCONFIGURED]);
 
+interface SweptBatch {
+  readonly taken: readonly SessionBlobCandidate[];
+  readonly outcomes: readonly EntryMove[];
+}
+
 function nextCursor(
   after: number,
   upTo: number,
   candidates: readonly SessionBlobCandidate[],
-  taken: readonly SessionBlobCandidate[],
-  outcomes: readonly EntryMove[],
+  { taken, outcomes }: SweptBatch,
 ): number {
   const heldAt = taken.findIndex((_, index) => {
     const outcome = outcomes[index];
@@ -120,45 +124,24 @@ function nextCursor(
   return upTo;
 }
 
-const passAfter = (pass: SessionBlobBackfillPass): SessionBlobBackfillPass =>
-  pass === SESSION_BLOB_BACKFILL_PASS.WALK
-    ? SESSION_BLOB_BACKFILL_PASS.RECHECK
-    : SESSION_BLOB_BACKFILL_PASS.DONE;
+const idsWhere = ({ taken, outcomes }: SweptBatch, kept: (move: EntryMove) => boolean) =>
+  taken.flatMap((candidate, index) => {
+    const outcome = outcomes[index];
+
+    return outcome !== undefined && kept(outcome) ? [candidate.id] : [];
+  });
 
 const countOf = (outcomes: readonly EntryMove[], move: EntryMove) =>
   outcomes.filter((outcome) => outcome === move).length;
 
-const logLeftInline = (
-  pass: SessionBlobBackfillPass,
-  taken: readonly SessionBlobCandidate[],
-  outcomes: readonly EntryMove[],
-) =>
-  pass === SESSION_BLOB_BACKFILL_PASS.RECHECK
-    ? Effect.forEach(
-        taken.filter((_, index) => outcomes[index] === ENTRY_MOVE.CHANGED),
-        (candidate) =>
-          Effect.logWarning(
-            `session entry backfill: entry ${candidate.id} changed again on the recheck, left inline`,
-          ),
-        { discard: true },
-      )
-    : Effect.void;
-
-const sweepRange = /* @__PURE__ */ Effect.fn("storage/sweepSessionEntryRange")(function* (
-  lease: SessionBlobBackfillLease,
-  last: number,
+const sweptBatch = /* @__PURE__ */ Effect.fn("storage/sweepSessionEntryBatch")(function* (
+  candidates: readonly SessionBlobCandidate[],
 ) {
-  const upTo = Math.min(lease.after + SESSION_BLOB_BACKFILL.IDS_PER_SWEEP, last);
-  const candidates = yield* readSessionBlobCandidates(lease.after, upTo);
   const taken = withinBudget(candidates);
   const [first, ...rest] = taken;
   const head = first === undefined ? undefined : yield* moveEntry(first.id);
 
-  if (head === ENTRY_MOVE.UNCONFIGURED) {
-    yield* settleSessionBlobBackfill(lease, lease.after, lease.pass);
-
-    return 0;
-  }
+  if (head === ENTRY_MOVE.UNCONFIGURED) return Option.none<SweptBatch>();
 
   const outcomes = [
     ...(head === undefined ? [] : [head]),
@@ -167,20 +150,83 @@ const sweepRange = /* @__PURE__ */ Effect.fn("storage/sweepSessionEntryRange")(f
     })),
   ];
 
-  const next = nextCursor(lease.after, upTo, candidates, taken, outcomes);
-  yield* settleSessionBlobBackfill(lease, next, lease.pass);
-  yield* logLeftInline(lease.pass, taken, outcomes);
-  const moved = countOf(outcomes, ENTRY_MOVE.MOVED);
-  const changed = countOf(outcomes, ENTRY_MOVE.CHANGED);
-  const failed = countOf(outcomes, ENTRY_MOVE.FAILED);
+  return Option.some<SweptBatch>({ taken, outcomes });
+});
 
-  yield* Effect.logInfo(
-    `session entry backfill: pass ${lease.pass}, ${moved} moved, ${changed} changed and passed, ${failed} failed, at ${next} of ${last}`,
-  );
+const loggedBatch = (pass: number, batch: SweptBatch, at: string) =>
+  Effect.gen(function* () {
+    const moved = countOf(batch.outcomes, ENTRY_MOVE.MOVED);
+    const changed = countOf(batch.outcomes, ENTRY_MOVE.CHANGED);
+    const failed = countOf(batch.outcomes, ENTRY_MOVE.FAILED);
 
-  if (failed > 0) return yield* Effect.fail(new SessionBlobBackfillFailed({ failed }));
+    yield* Effect.logInfo(
+      `session entry backfill: pass ${pass}, ${moved} moved, ${changed} changed and passed, ${failed} failed, ${at}`,
+    );
 
-  return moved;
+    if (failed > 0) return yield* Effect.fail(new SessionBlobBackfillFailed({ failed }));
+
+    return moved;
+  });
+
+const walkRange = /* @__PURE__ */ Effect.fn("storage/walkSessionEntryRange")(function* (
+  lease: SessionBlobBackfillLease,
+  last: number,
+) {
+  const upTo = Math.min(lease.after + SESSION_BLOB_BACKFILL.IDS_PER_SWEEP, last);
+  const candidates = yield* readSessionBlobCandidates(lease.after, upTo);
+  const batch = yield* sweptBatch(candidates);
+
+  if (Option.isNone(batch)) {
+    yield* settleSessionBlobBackfill(lease, lease);
+
+    return 0;
+  }
+
+  const next = nextCursor(lease.after, upTo, candidates, batch.value);
+
+  yield* settleSessionBlobBackfill(lease, {
+    after: next,
+    pass: lease.pass,
+    passed: [...lease.passed, ...idsWhere(batch.value, (move) => move === ENTRY_MOVE.CHANGED)],
+  });
+
+  return yield* loggedBatch(lease.pass, batch.value, `at ${next} of ${last}`);
+});
+
+const recheckPassed = /* @__PURE__ */ Effect.fn("storage/recheckPassedSessionEntries")(function* (
+  lease: SessionBlobBackfillLease,
+) {
+  const candidates = yield* readSessionBlobCandidatesAmong(lease.passed);
+  const batch = yield* sweptBatch(candidates);
+
+  if (Option.isNone(batch)) {
+    yield* settleSessionBlobBackfill(lease, lease);
+
+    return 0;
+  }
+
+  const takenIds = new Set(batch.value.taken.map((candidate) => candidate.id));
+
+  const passed = [
+    ...idsWhere(batch.value, (move) => HOLDING_MOVES.has(move)),
+    ...candidates.flatMap((candidate) => (takenIds.has(candidate.id) ? [] : [candidate.id])),
+  ];
+
+  const leftInline = idsWhere(batch.value, (move) => move === ENTRY_MOVE.CHANGED);
+
+  yield* settleSessionBlobBackfill(lease, {
+    after: lease.after,
+    pass: passed.length === 0 ? SESSION_BLOB_BACKFILL_PASS.DONE : lease.pass,
+    passed,
+  });
+
+  if (leftInline.length > 0) {
+    yield* Effect.logWarning(
+      `session entry backfill: changed again on the recheck, left inline: ${leftInline.join(", ")}`,
+    );
+  }
+
+  return yield* loggedBatch(lease.pass, batch.value, `${passed.length} left to recheck`);
 });
 
 export const moveSessionEntriesToBlob = /* @__PURE__ */ Effect.fn(
@@ -191,17 +237,26 @@ export const moveSessionEntriesToBlob = /* @__PURE__ */ Effect.fn(
   if (Option.isNone(lease)) return 0;
 
   if (lease.value.pass === SESSION_BLOB_BACKFILL_PASS.DONE) {
-    yield* settleSessionBlobBackfill(lease.value, lease.value.after, lease.value.pass);
+    yield* settleSessionBlobBackfill(lease.value, lease.value);
 
     return 0;
   }
 
+  if (lease.value.pass === SESSION_BLOB_BACKFILL_PASS.RECHECK)
+    return yield* recheckPassed(lease.value);
   const last = yield* lastSessionEntryId();
 
-  if (lease.value.after < last) return yield* sweepRange(lease.value, last);
-  const pass = passAfter(lease.value.pass);
-  yield* settleSessionBlobBackfill(lease.value, 0, pass);
-  yield* Effect.logInfo(`session entry backfill: pass ${lease.value.pass} reached ${last}`);
+  if (lease.value.after < last) return yield* walkRange(lease.value, last);
+
+  yield* settleSessionBlobBackfill(lease.value, {
+    after: lease.value.after,
+    pass: SESSION_BLOB_BACKFILL_PASS.RECHECK,
+    passed: lease.value.passed,
+  });
+
+  yield* Effect.logInfo(
+    `session entry backfill: walk reached ${last}, ${lease.value.passed.length} passed to recheck`,
+  );
 
   return 0;
 });

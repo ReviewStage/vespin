@@ -18,16 +18,28 @@ it.layer(getTestDB())("the session entry backfill's cursor", (it) => {
     Effect.gen(function* () {
       const first = yield* leased(60_000);
       const meanwhile = yield* leaseSessionBlobBackfill(60_000);
-      yield* settleSessionBlobBackfill(first, 50_000, SESSION_BLOB_BACKFILL_PASS.RECHECK);
+      yield* settleSessionBlobBackfill(first, {
+        after: 50_000,
+        pass: SESSION_BLOB_BACKFILL_PASS.RECHECK,
+        passed: [7, 9],
+      });
       const next = yield* leased(60_000);
-      yield* settleSessionBlobBackfill(next, 0, SESSION_BLOB_BACKFILL_PASS.WALK);
+      yield* settleSessionBlobBackfill(next, {
+        after: 0,
+        pass: SESSION_BLOB_BACKFILL_PASS.WALK,
+        passed: [],
+      });
 
       assert.deepEqual(
-        { first: [first.after, first.pass], meanwhile, next: [next.after, next.pass] },
         {
-          first: [0, SESSION_BLOB_BACKFILL_PASS.WALK],
+          first: [first.after, first.pass, first.passed],
+          meanwhile,
+          next: [next.after, next.pass, next.passed],
+        },
+        {
+          first: [0, SESSION_BLOB_BACKFILL_PASS.WALK, []],
           meanwhile: Option.none(),
-          next: [50_000, SESSION_BLOB_BACKFILL_PASS.RECHECK],
+          next: [50_000, SESSION_BLOB_BACKFILL_PASS.RECHECK, [7, 9]],
         },
       );
     }),
@@ -37,9 +49,13 @@ it.layer(getTestDB())("the session entry backfill's cursor", (it) => {
     Effect.gen(function* () {
       const stale = yield* leased(0);
       const taken = yield* leased(60_000);
-      yield* settleSessionBlobBackfill(stale, 1, SESSION_BLOB_BACKFILL_PASS.DONE);
+      yield* settleSessionBlobBackfill(stale, {
+        after: 1,
+        pass: SESSION_BLOB_BACKFILL_PASS.DONE,
+        passed: [],
+      });
       const meanwhile = yield* leaseSessionBlobBackfill(60_000);
-      yield* settleSessionBlobBackfill(taken, taken.after, taken.pass);
+      yield* settleSessionBlobBackfill(taken, taken);
       const after = yield* leased(60_000);
 
       assert.deepEqual(
