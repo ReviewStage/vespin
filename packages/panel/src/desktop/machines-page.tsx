@@ -347,7 +347,7 @@ export function MachinesPage({
           key={group.userId}
           label={group.title}
           title={group.title}
-          mark={
+          glyph={
             <ReplayMask>
               <ActorMark
                 actor={personActor(group, directory.members, readerId, directory.former)}
