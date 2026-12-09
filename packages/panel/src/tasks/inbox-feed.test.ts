@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import { AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
 import {
+  INBOX_ASK,
+  INBOX_ASK_STATUS,
   INBOX_MESSAGE_AUTHOR,
   INBOX_STATUS,
   INBOX_WIRE_VERSION,
@@ -12,10 +14,12 @@ import {
 import { LIVE_READ } from "@repo/features/live-wire";
 import { IDLE_TASKS_VIEW, type ListedTasksView, TASKS_READ } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
+import { Effect } from "effect";
 import { act } from "react";
-import { afterEach, beforeEach, test, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, test, vi } from "vitest";
 import { handState, signedInAs } from "../testing/app-state.js";
 import { drawAppWindow, layAppState, letAppWindowGo, settleWindow } from "../testing/app-window.js";
+import { composerEditor, editorBundleLanded, installEditorLayout } from "../testing/composer.js";
 import { testQueryClientNow } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 
@@ -94,6 +98,28 @@ const SUBJECT = note("a1b2c3d4-0000-4000-8000-000000000001", "Subject line draft
 
 const BUTTON = note("a1b2c3d4-0000-4000-8000-000000000002", "Button wording picked", [4_000]);
 
+const ASKED_WORDS = "Which address should the digest send from?";
+
+const SENDER: InboxItem = {
+  ...note("a1b2c3d4-0000-4000-8000-000000000003", "Digest sender", []),
+  needsReply: true,
+  thread: [
+    {
+      id: "f1b2c3d4-0000-4000-8000-000000000003",
+      author: INBOX_MESSAGE_AUTHOR.AGENT,
+      text: ASKED_WORDS,
+      ask: {
+        type: INBOX_ASK.DECIDE,
+        options: [{ label: "digest@acme.dev" }, { label: "news@acme.dev" }],
+        status: INBOX_ASK_STATUS.OPEN,
+      },
+      createdAt: 6_000,
+    },
+  ],
+  postedAt: 6_000,
+  updatedAt: 6_000,
+};
+
 function itemsRead(items: readonly InboxItem[]) {
   return { rows: { [INBOX_SCOPE_KIND.TASK]: { [TASK_ID]: items } } };
 }
@@ -122,7 +148,57 @@ function foldOf(card: HTMLElement): HTMLElement {
   return fold;
 }
 
+function handInbox(items: readonly InboxItem[]): void {
+  const { account } = signedInAs({ id: READER, email: "dana@example.com", name: "Dana Reyes" });
+
+  handState(
+    {},
+    {
+      account,
+      tasks: TASKS,
+      inbox: {
+        waiting: [],
+        tasks: [
+          {
+            taskId: TASK_ID,
+            items: items.length,
+            updatedAt: Math.max(...items.map(({ updatedAt }) => updatedAt)),
+          },
+        ],
+        failedRuns: [],
+      },
+      [LIVE_READ.INBOX_ITEMS]: itemsRead(items),
+      [LIVE_READ.MANAGER_THREADS]: { [READER]: { rows: { threads: [] } } },
+    },
+  );
+}
+
+function selectWords(within: HTMLElement, words: string): void {
+  const text = [...within.querySelectorAll<HTMLElement>("p")].find(
+    (each) => each.textContent === words,
+  );
+
+  assert.ok(text, `the card draws ${words}`);
+  const range = document.createRange();
+  range.selectNodeContents(text);
+  const selection = window.getSelection();
+  selection?.removeAllRanges();
+  selection?.addRange(range);
+  act(() => text.dispatchEvent(new Event("pointerup", { bubbles: true })));
+}
+
+function replyPress(): HTMLButtonElement {
+  const press = [...document.querySelectorAll<HTMLButtonElement>(".reply-to-selection button")][0];
+
+  assert.ok(press, "Reply stands over the selected words");
+
+  return press;
+}
+
+beforeAll(() => Effect.runPromise(editorBundleLanded));
+
 beforeEach(() => {
+  installEditorLayout();
   window.localStorage.setItem("app.inboxShow", JSON.stringify("all"));
   window.localStorage.setItem("app.inboxWhose", JSON.stringify({ kind: "everyone" }));
   installScrollIntoView();
@@ -143,22 +219,7 @@ afterEach(() => {
 });
 
 test("a window return lays new activity afresh in place, keeping a card the reader folded folded", async () => {
-  const { account } = signedInAs({ id: READER, email: "dana@example.com", name: "Dana Reyes" });
-
-  handState(
-    {},
-    {
-      account,
-      tasks: TASKS,
-      inbox: {
-        waiting: [],
-        tasks: [{ taskId: TASK_ID, items: 2, updatedAt: 4_000 }],
-        failedRuns: [],
-      },
-      [LIVE_READ.INBOX_ITEMS]: itemsRead([SUBJECT, BUTTON]),
-      [LIVE_READ.MANAGER_THREADS]: { [READER]: { rows: { threads: [] } } },
-    },
-  );
+  handInbox([SUBJECT, BUTTON]);
 
   const visit = await drawAppWindow();
   await visit(`/${ACME.slug}/inbox`);
@@ -187,4 +248,19 @@ test("a window return lays new activity afresh in place, keeping a card the read
 
   assert.deepEqual(drawnTitles(), [SUBJECT.title, BUTTON.title]);
   assert.equal(foldOf(cardTitled(BUTTON.title)).getAttribute("aria-expanded"), "false");
+});
+
+test("Reply over an ask's selected words quotes them into the box that answers it", async () => {
+  handInbox([SENDER]);
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+
+  const card = cardTitled(SENDER.title);
+  selectWords(card, ASKED_WORDS);
+  act(() => replyPress().click());
+  await settleWindow();
+
+  assert.ok(composerEditor(card).textContent?.includes(ASKED_WORDS));
 });
