@@ -134,7 +134,7 @@ export const workspaceSandboxProvider = (
 ): Effect.Effect<SandboxProviderKey, SandboxUnavailable, DatabaseServices | SandboxRegistry> =>
   Effect.flatMap(SandboxRegistry, (registry) => cloudDefault(registry, organizationId));
 
-export const onDeploymentSandbox = <A, E, R>(
+export const onAccountSandbox = <A, E, R>(
   use: Effect.Effect<A, E, R>,
 ): Effect.Effect<A, E, Exclude<R, Sandbox> | SandboxRegistry> =>
   Effect.flatMap(SandboxRegistry, (registry) =>
