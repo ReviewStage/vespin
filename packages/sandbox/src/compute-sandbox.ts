@@ -60,8 +60,10 @@ import {
 const STATUS_OF_INSTANCE = {
   running: SANDBOX_STATUS.RUNNING,
   stopped: SANDBOX_STATUS.STOPPED,
-  error: SANDBOX_STATUS.STOPPED,
+  error: SANDBOX_STATUS.FAILED,
 } as const satisfies Record<InstanceInfo["status"], SandboxStatus>;
+
+const INSTANCE_FAILED = "error" satisfies InstanceInfo["status"];
 
 const PROCESS_SAID = { MISSING: /not found \(expired or never started\)/u } as const;
 
@@ -71,7 +73,12 @@ const SIZE_UNSUPPORTED: ReadonlySet<string> = new Set(["unknown", "unsupported"]
 
 const UNKNOWN_EXIT = -1;
 
-const takenOf = Schema.decodeUnknownOption(Schema.Struct({ id: Schema.String }));
+const TakenSnapshotSchema = Schema.Struct({
+  id: Schema.String,
+  metadata: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+});
+
+const takenOf = Schema.decodeUnknownOption(TakenSnapshotSchema);
 
 const COMMAND_WAIT = {
   EXIT: Duration.seconds(2),
@@ -258,10 +265,6 @@ function nameOf(target: SandboxTarget): string {
   return Predicate.isString(target) ? target : target.name;
 }
 
-function runningOf(info: InstanceInfo): string {
-  return String(info.createdAt.getTime());
-}
-
 function base64Lines(contents: Uint8Array): string[] {
   const encoded = Buffer.from(contents).toString("base64");
   const lines: string[] = [];
@@ -315,6 +318,15 @@ export type SandboxStateReader = (
   info: InstanceInfo,
 ) => SandboxStatus | undefined;
 
+export type SandboxSessionReader = (
+  instance: ProviderInstance,
+  info: InstanceInfo,
+) => string | undefined;
+
+export type TakenSnapshot = typeof TakenSnapshotSchema.Type;
+
+export type SnapshotCreatedReader = (taken: TakenSnapshot) => boolean;
+
 export interface SandboxCreateOptions {
   readonly tags: boolean;
   readonly restoreEnv: boolean;
@@ -333,6 +345,8 @@ export interface ComputeSandboxConfig {
   readonly createOptions?: SandboxCreateOptions;
   readonly classify: RefusalClassifier;
   readonly stateOf?: SandboxStateReader | undefined;
+  readonly sessionOf?: SandboxSessionReader | undefined;
+  readonly snapshotCreated?: SnapshotCreatedReader | undefined;
   readonly vcpus: number;
   readonly ids?: SandboxIds;
   readonly lifetime?: Duration.Duration | undefined;
@@ -375,7 +389,12 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     );
 
   const statusOf = (instance: ProviderInstance, info: InstanceInfo): SandboxStatus =>
-    config.stateOf?.(instance, info) ?? STATUS_OF_INSTANCE[info.status];
+    info.status === INSTANCE_FAILED
+      ? SANDBOX_STATUS.FAILED
+      : (config.stateOf?.(instance, info) ?? STATUS_OF_INSTANCE[info.status]);
+
+  const runningOf = (instance: ProviderInstance, info: InstanceInfo): string =>
+    config.sessionOf?.(instance, info) ?? String(info.createdAt.getTime());
 
   const standing = (call: SandboxCall, name: string): Effect.Effect<Standing, Refused> =>
     Effect.flatMap(instanceOf(call, name), (instance) =>
@@ -394,12 +413,12 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
 
   const listedOf = (instance: ProviderInstance, info: InstanceInfo): ListedSandbox =>
     statusOf(instance, info) === SANDBOX_STATUS.RUNNING
-      ? { ...describedOf(instance, info), running: runningOf(info) }
+      ? { ...describedOf(instance, info), running: runningOf(instance, info) }
       : describedOf(instance, info);
 
   const openedOf = (instance: ProviderInstance, info: InstanceInfo): OpenedSandbox => ({
     ...describedOf(instance, info),
-    running: runningOf(info),
+    running: runningOf(instance, info),
   });
 
   const reached = (call: SandboxCall, target: SandboxTarget) =>
@@ -408,7 +427,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
 
       if (status !== SANDBOX_STATUS.RUNNING) return yield* gone(call, "the sandbox is not running");
 
-      if (!Predicate.isString(target) && target.running !== runningOf(info)) {
+      if (!Predicate.isString(target) && target.running !== runningOf(instance, info)) {
         return yield* gone(call, "the sandbox started again");
       }
 
@@ -515,7 +534,9 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       }
 
       const resumed =
-        putAway === PUT_AWAY.PAUSE && instance.resume !== undefined && info.status !== "error"
+        putAway === PUT_AWAY.PAUSE &&
+        instance.resume !== undefined &&
+        status !== SANDBOX_STATUS.FAILED
           ? yield* resumedOf(instance).pipe(
               Effect.map(Option.some),
               Effect.catchIf(isGone, () => Effect.succeed(Option.none())),
@@ -787,17 +808,21 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
             snapshots.create(nameOf(target)),
           );
 
-          const id = Option.getOrUndefined(takenOf(taken))?.id;
+          const snapshot = Option.getOrUndefined(takenOf(taken));
 
-          if (id === undefined) {
+          if (snapshot === undefined) {
             return yield* unavailable(SANDBOX_CALL.SNAPSHOT, "the snapshot came back with no id");
           }
 
-          if (snapshots.capabilities?.readiness === "eventual" && waitUntilReady !== undefined) {
-            yield* called(SANDBOX_CALL.SNAPSHOT, () => waitUntilReady.call(snapshots, id));
+          if (config.snapshotCreated?.(snapshot) === false) {
+            return yield* unavailable(SANDBOX_CALL.SNAPSHOT, "the snapshot was never created");
           }
 
-          return id;
+          if (snapshots.capabilities?.readiness === "eventual" && waitUntilReady !== undefined) {
+            yield* called(SANDBOX_CALL.SNAPSHOT, () => waitUntilReady.call(snapshots, snapshot.id));
+          }
+
+          return snapshot.id;
         }),
       ),
     deleteSnapshot: (snapshotId) =>

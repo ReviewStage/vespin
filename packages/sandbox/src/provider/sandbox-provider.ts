@@ -12,7 +12,13 @@ import type { SandboxProviderEntry } from "../registry.js";
 import { SANDBOX_UNEXTENDED_LIFETIME } from "../sandbox.js";
 import { SANDBOX_IDS, SANDBOX_ROUTED_PORT } from "../vocabulary.js";
 import { instaboxRefusal, sailRefusal, vercelRefusal } from "./refusals.js";
-import { instaboxStateOf, sailStateOf } from "./states.js";
+import {
+  instaboxStateOf,
+  sailStateOf,
+  vercelSessionOf,
+  vercelSnapshotCreated,
+  vercelStateOf,
+} from "./states.js";
 import { deploymentCredential } from "./vercel-credential.js";
 
 const DEPLOYMENT_PROVIDER_ENVIRONMENT = "SANDBOX_PROVIDER";
@@ -31,7 +37,9 @@ const VERCEL_SANDBOX_ENTRY: SandboxProviderEntry = {
   ids: SANDBOX_IDS.LABELED,
   vcpus: 2,
   classify: vercelRefusal,
-  stateOf: undefined,
+  stateOf: vercelStateOf,
+  sessionOf: vercelSessionOf,
+  snapshotCreated: vercelSnapshotCreated,
   createOptions: { tags: true, restoreEnv: true },
   declared: { ports: [SANDBOX_ROUTED_PORT], billed: true },
   arch: () => DEVICE_ARCH.X64,
