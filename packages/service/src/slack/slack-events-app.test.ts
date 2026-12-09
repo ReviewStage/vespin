@@ -1,14 +1,17 @@
 import assert from "node:assert/strict";
-import { createHmac, randomUUID } from "node:crypto";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { createAgent } from "@repo/database/models/agent-store";
+import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import {
   linkSlackInstallation,
   recordSlackAgentThread,
   recordSlackMemberLookup,
+  saveSlackBotToken,
   touchSlackAgentThread,
+  workspaceSlackInstallation,
   writeSlackChannelRepository,
 } from "@repo/database/models/slack-installation-store";
 import { readTask } from "@repo/database/models/task-store";
@@ -27,7 +30,17 @@ import { TASK_STATUS, UNTITLED_TASK_NAME } from "@repo/features/task-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { TURN_STATUS, type WireRecord } from "@repo/wire";
 import { eq } from "drizzle-orm";
-import { Clock, ConfigProvider, DateTime, Effect, Layer, Option, Result, Schema } from "effect";
+import {
+  Clock,
+  ConfigProvider,
+  DateTime,
+  Effect,
+  Layer,
+  Option,
+  Redacted,
+  Result,
+  Schema,
+} from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
@@ -338,6 +351,17 @@ function mention(slackUserId: string, eventId: string): Request {
   return slackEvent(payload);
 }
 
+function uninstalled(appId: string): Request {
+  return slackEvent({
+    type: "event_callback",
+    team_id: "T0001",
+    api_app_id: appId,
+    event_id: `Ev${randomUUID()}`,
+    event_time: 0,
+    event: { type: "app_uninstalled" },
+  });
+}
+
 function threadReply(
   slackUserId: string,
   text: string,
@@ -368,6 +392,45 @@ function threadReply(
 }
 
 it.layer(SUITE)("our Slack route", (it) => {
+  it.effect("an uninstall forgets the workspace's bot only when it comes from that bot's app", () =>
+    Effect.gen(function* () {
+      const bot = Layer.succeed(SlackBot, slackBotOver(fakeSlack([])));
+      const owner = yield* openGithubUser();
+      const { workspaceId } = yield* startTask(owner, { name: "Uninstall" });
+
+      const ring = Result.getOrThrow(
+        parseKeyRing(Redacted.make(`1:${randomBytes(32).toString("base64")}`)),
+      );
+
+      yield* linkSlackInstallation({
+        organizationId: workspaceId,
+        teamId: "T0001",
+        teamName: "Team",
+        userId: owner,
+      });
+
+      yield* saveSlackBotToken(ring, {
+        organizationId: workspaceId,
+        teamId: "T0001",
+        token: Redacted.make("xoxb-shared"),
+        botUserId: "U0BOT",
+        botId: "B0BOT",
+        appId: "A0SHARED",
+        scopes: ["chat:write"],
+        enterpriseId: null,
+        isEnterpriseInstall: false,
+      });
+
+      yield* answer(bot, uninstalled("A0MANAGER"));
+      const afterOther = yield* workspaceSlackInstallation(workspaceId);
+      yield* answer(bot, uninstalled("A0SHARED"));
+      const afterOwn = yield* workspaceSlackInstallation(workspaceId);
+
+      assert.ok(Option.isSome(afterOther), "another app's uninstall leaves the shared bot");
+      assert.ok(Option.isNone(afterOwn), "the shared app's uninstall forgets it");
+    }),
+  );
+
   it.effect(
     "a press Slack signed is acknowledged first, then answers the ask as the member it was written to, tells the agent, and says the choice in the DM; one forged or stale is refused",
     () => {

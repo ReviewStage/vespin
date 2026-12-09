@@ -180,13 +180,19 @@ const deleteInstallation = SqlSchema.findAll({
 });
 
 const deleteTeamInstallations = SqlSchema.findAll({
-  Request: Schema.Struct({ teamId: Schema.String, before: Schema.Date }),
+  Request: Schema.Struct({ teamId: Schema.String, appId: Schema.String, before: Schema.Date }),
   Result: Schema.Struct({ organizationId: Schema.String }),
-  execute: ({ teamId, before }) =>
+  execute: ({ teamId, appId, before }) =>
     Database.use((db) =>
       db
         .delete(slackInstallation)
-        .where(and(eq(slackInstallation.teamId, teamId), lte(slackInstallation.createdAt, before)))
+        .where(
+          and(
+            eq(slackInstallation.teamId, teamId),
+            eq(slackInstallation.appId, appId),
+            lte(slackInstallation.createdAt, before),
+          ),
+        )
         .returning({ organizationId: slackInstallation.organizationId }),
     ),
 });
@@ -792,9 +798,10 @@ export function deleteSlackInstallation(
 
 export function deleteSlackTeamInstallations(
   teamId: string,
+  appId: string,
   uninstalledAt: Date,
 ): TaskStoreEffect<readonly string[]> {
-  return Effect.map(deleteTeamInstallations({ teamId, before: uninstalledAt }), (rows) =>
+  return Effect.map(deleteTeamInstallations({ teamId, appId, before: uninstalledAt }), (rows) =>
     rows.map((row) => row.organizationId),
   );
 }
