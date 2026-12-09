@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
+import {
+  claimAgentRunnerLease,
+  releaseAgentRunnerLease,
+} from "@repo/database/models/agent-runner-lease";
 import { hostSandboxNamed } from "@repo/database/models/host-sandboxes";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import {
@@ -384,6 +388,34 @@ it.layer(getTestDB())("a host sandbox", (it) => {
       assert.equal(whileHeld, SANDBOX_VM_STATE.RUNNING);
       assert.equal(mac.vms.get(ask.name), SANDBOX_VM_STATE.STOPPED);
       assert.equal(yield* api.touch(ask.name), false);
+    }),
+  );
+
+  it.effect("leaves an idle VM up while its agent's runner lease is held", () =>
+    Effect.gen(function* () {
+      const { api, ask, mac, answering, deviceId, agentId } = yield* openHostAgent(true);
+
+      const swept = Effect.flatMap(Clock.currentTimeMillis, (now) =>
+        answeredUntilDone(
+          Effect.provideService(stopIdleHostSandboxes(now), Sandbox, api),
+          answering,
+        ),
+      );
+
+      yield* answeredUntilDone(api.getOrCreate(ask), answering);
+      yield* TestClock.adjust(Duration.times(HOST_SANDBOX_IDLE, 2));
+      yield* macSeenNow(deviceId);
+      const now = yield* Clock.currentTimeMillis;
+      const holder = randomUUID();
+      yield* claimAgentRunnerLease(agentId, holder, new Date(now), new Date(now + 60_000));
+      const whileHeld = yield* swept;
+      const stateWhileHeld = mac.vms.get(ask.name);
+
+      yield* releaseAgentRunnerLease(agentId, holder);
+      const afterRelease = yield* swept;
+
+      assert.deepEqual([whileHeld, stateWhileHeld], [0, SANDBOX_VM_STATE.RUNNING]);
+      assert.deepEqual([afterRelease, mac.vms.get(ask.name)], [1, SANDBOX_VM_STATE.STOPPED]);
     }),
   );
 

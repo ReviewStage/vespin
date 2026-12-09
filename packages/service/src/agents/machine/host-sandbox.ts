@@ -3,6 +3,7 @@ import { zstdCompressSync } from "node:zlib";
 import { AGENT_USER, CODEX_PIN } from "@repo/agent-runner/pins";
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
+  claimIdleHostSandbox,
   type HostSandbox as HostSandboxRow,
   hostAgentOf,
   hostMachineOf,
@@ -79,6 +80,7 @@ import {
 import { HostedEnvironment } from "../../environment.js";
 import { heldUntil } from "../../http/held-read.js";
 import { agentTag } from "../agent-sandbox-open.js";
+import { holdingRunnerIfFree } from "../coder-host/runner-lease.js";
 
 const HOST_SANDBOX = {
   POLL: Duration.millis(250),
@@ -730,6 +732,29 @@ export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
   return service;
 }
 
+const stoppedIfStillIdle = (
+  sandbox: SandboxService,
+  row: HostSandboxRow,
+  before: Date,
+  now: number,
+) => {
+  const claimedAndStopped = Effect.gen(function* () {
+    if (!(yield* claimIdleHostSandbox(row.name, before, new Date(now)))) return 0;
+    yield* sandbox.stop(row.name);
+
+    return 1;
+  });
+
+  const agentId = row.tags["agentId"];
+
+  return agentId === undefined
+    ? claimedAndStopped
+    : Effect.map(
+        holdingRunnerIfFree(agentId, claimedAndStopped),
+        Option.getOrElse(() => 0),
+      );
+};
+
 export const stopIdleHostSandboxes = (
   now: number,
 ): Effect.Effect<number, unknown, DatabaseServices | Sandbox> =>
@@ -741,8 +766,7 @@ export const stopIdleHostSandboxes = (
     const stopped = yield* Effect.forEach(
       idle,
       (row) =>
-        sandbox.stop(row.name).pipe(
-          Effect.as(1),
+        stoppedIfStillIdle(sandbox, row, before, now).pipe(
           Effect.catch((failure) =>
             Effect.as(Effect.logWarning(`an idle host VM was not stopped: ${failure._tag}`), 0),
           ),
