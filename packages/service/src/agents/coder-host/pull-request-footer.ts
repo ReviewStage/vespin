@@ -18,7 +18,7 @@ import { workspaceStepOf } from "../written-mentions.js";
 
 const MARK = PRODUCT_NAME.toLowerCase();
 
-export const FOOTER_MARK = {
+const FOOTER_MARK = {
   OPEN: `<!-- ${MARK}:started -->`,
   CLOSE: `<!-- /${MARK}:started -->`,
 } as const;
