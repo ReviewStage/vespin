@@ -26,8 +26,10 @@ import {
 import {
   type HostVmsServe,
   HostVmsStillListed,
+  HostVmsUnlisted,
   hostVms,
   hostVmsDeleted,
+  hostVmsListed,
   hostVmsStopped,
   SMOLVM_SERVE_STATE,
 } from "./host-vms.js";
@@ -722,6 +724,22 @@ describe("hostVms", () => {
           { method: "GET", url: SMOLVM_MACHINES },
         ]);
       }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+  );
+
+  it.effect("refuses to call its VMs gone while smolVM keeps their state but does not serve", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const stateRoot = yield* temporaryDirectoryScoped();
+      const places = smolvmPlaces(stateRoot);
+      yield* fileSystem.makeDirectory(path.join(places.machines, "agent-a"), {
+        recursive: true,
+      });
+
+      const unlisted = Exit.fail(new HostVmsUnlisted({ machines: places.machines }));
+
+      expect(yield* Effect.exit(hostVmsListed(stateRoot))).toEqual(unlisted);
+      expect(yield* Effect.exit(hostVmsDeleted(stateRoot))).toEqual(unlisted);
+    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
   );
 
   it.effect("fails naming each VM smolVM still lists after the deletes", () =>

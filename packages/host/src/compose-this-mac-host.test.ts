@@ -534,6 +534,20 @@ it.effect("a host the service refused deletes its VMs, though it keeps its agent
   ),
 );
 
+it.effect("keeping the agents of a host the service already refused still deletes its VMs", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const stateRoot = yield* withVm({ ...STANDING, refused: true });
+      const mac = yield* thisMac(stateRoot, { status: THIS_MAC_AGENT_STATUS.ENABLED });
+
+      yield* mac.turn(false, false);
+
+      assert.equal(mac.asked.includes("delete-vms"), true);
+      assert.equal(mac.asked.includes("stop-vms"), false);
+    }).pipe(Effect.provide(FILES)),
+  ),
+);
+
 it.effect(
   "another account's standing host on this Mac is neither turned off nor turned on over",
   () =>

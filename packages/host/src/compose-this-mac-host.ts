@@ -467,7 +467,8 @@ export function composeThisMacHost(
           const record = Option.filter(device, (kept) => kept.refused !== true);
 
           if (Option.isSome(record) && !(yield* accountOwns(record.value))) return ANOTHER_ACCOUNTS;
-          const vms = deleteFolders ? HOST_VMS_COMMAND.DELETE : HOST_VMS_COMMAND.STOP;
+          const refused = Option.exists(device, (kept) => kept.refused === true);
+          const vms = deleteFolders || refused ? HOST_VMS_COMMAND.DELETE : HOST_VMS_COMMAND.STOP;
           const exit = yield* removed(deleteFolders, vms);
 
           if (Exit.isSuccess(exit)) {

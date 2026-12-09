@@ -190,11 +190,20 @@ const THIS_MAC_REMOVE = {
 
 type DeleteFoldersWordsResult = { readonly label: string; readonly detail: string };
 
+const KEPT_VMS_WORDS =
+  "Left unchecked, its VMs are stopped and kept, and a paused one stays paused, keeping its memory on disk.";
+
 function deleteFoldersWords(count: number): DeleteFoldersWordsResult {
+  if (count === 0) {
+    return {
+      label: "Delete any VMs it ran agents in",
+      detail: `Work in them that wasn't pushed goes with them. ${KEPT_VMS_WORDS}`,
+    };
+  }
+
   return {
-    label: `Delete its agents' ${count === 1 ? "folder" : `${count} folders`} in ~/.vespin/agents and the VMs it ran agents in`,
-    detail:
-      "Work in them that wasn't pushed goes with them. Left unchecked, its VMs are stopped and kept, and a paused one stays paused, keeping its memory on disk.",
+    label: `Delete its agents' ${count === 1 ? "folder" : `${count} folders`} in ~/.vespin/agents and any VMs it ran agents in`,
+    detail: `Work in them that wasn't pushed goes with them. ${KEPT_VMS_WORDS}`,
   };
 }
 
@@ -583,7 +592,7 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
     send: () =>
       turnThisMacOff({
         on: false,
-        deleteFolders: deleteFolders || agentFolders === 0,
+        deleteFolders,
       }),
     answered: (answer) => {
       if ("failure" in answer) {
@@ -869,15 +878,13 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
         confirm={turningOff}
         question={{ ...THIS_MAC_REMOVE, loss: CONFIRM_LOSS.IRREVERSIBLE, replayUnmasked: true }}
       >
-        {agentFolders === 0 ? null : (
-          <Checkbox
-            checked={deleteFolders}
-            onChange={setDeleteFolders}
-            detail={deleteFoldersWords(agentFolders).detail}
-          >
-            {deleteFoldersWords(agentFolders).label}
-          </Checkbox>
-        )}
+        <Checkbox
+          checked={deleteFolders}
+          onChange={setDeleteFolders}
+          detail={deleteFoldersWords(agentFolders).detail}
+        >
+          {deleteFoldersWords(agentFolders).label}
+        </Checkbox>
       </ConfirmDialog>
       {connecting === undefined || !signedIn ? null : (
         <HostConnectDialog key={connecting} code={connecting} onClose={closeConnect} />

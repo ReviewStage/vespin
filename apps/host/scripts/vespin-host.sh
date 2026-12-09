@@ -106,8 +106,12 @@ uninstall_account() {
     Darwin) remove_launch_agent "$MAC_LABEL" yes ;;
     *) remove_user_unit "$ACCOUNT_UNIT" ;;
   esac
+  stopped=yes
   if [ "$keep_agents" = yes ]; then
-    host_command stop-vms || printf 'Could not stop every VM Vespin host ran agents in.\n' >&2
+    if ! host_command stop-vms; then
+      stopped=no
+      printf 'Could not stop every VM Vespin host ran agents in.\n' >&2
+    fi
   else
     host_command delete-vms || printf 'Could not delete every VM Vespin host ran agents in.\n' >&2
   fi
@@ -145,7 +149,9 @@ uninstall_account() {
       ;;
     *)
       rm -f "$state/$DEVICE_RECORD"
-      if [ "$keep_agents" = yes ]; then
+      if [ "$keep_agents" = yes ] && [ "$stopped" = no ]; then
+        printf 'Kept the VMs Vespin host ran agents in (%s) in %s, but not every one stopped, and one still running keeps running.\n' "$vms_left" "$state"
+      elif [ "$keep_agents" = yes ]; then
         printf 'Kept the VMs Vespin host ran agents in (%s), stopped, in %s. A paused one stays paused, keeping its memory on disk.\n' "$vms_left" "$state"
       else
         printf 'smolVM still lists VMs Vespin host ran agents in (%s), so %s stays with them, and one still running keeps running. Install Vespin host again and run vespin-host uninstall to delete them.\n' "$vms_left" "$state"

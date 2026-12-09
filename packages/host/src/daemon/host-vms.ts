@@ -641,10 +641,28 @@ export class HostVmsStillListed extends Data.TaggedError("HostVmsStillListed")<{
   }
 }
 
+export class HostVmsUnlisted extends Data.TaggedError("HostVmsUnlisted")<{
+  readonly machines: string;
+}> {
+  override get message() {
+    return `smolVM is not serving, so the VMs in ${this.machines} cannot be listed`;
+  }
+}
+
+const unservedStore = Effect.fnUntraced(function* (places: SmolvmPlaces) {
+  const fileSystem = yield* FileSystem.FileSystem;
+
+  if (yield* fileSystem.exists(places.machines)) {
+    return yield* Effect.fail(new HostVmsUnlisted({ machines: places.machines }));
+  }
+
+  return [];
+});
+
 export const hostVmsListed = Effect.fnUntraced(function* (stateRoot: string) {
   const { places, standing } = yield* servedSocket(stateRoot);
 
-  return standing ? yield* smolvmMachineNames(places.socket) : [];
+  return standing ? yield* smolvmMachineNames(places.socket) : yield* unservedStore(places);
 });
 
 export const hostVmsNoneListed = Effect.fnUntraced(function* (stateRoot: string) {
@@ -665,6 +683,8 @@ export const hostVmsDeleted = Effect.fnUntraced(function* (stateRoot: string) {
     const left = yield* smolvmMachineNames(places.socket);
 
     if (left.length > 0) return yield* Effect.fail(new HostVmsStillListed({ names: left }));
+  } else {
+    yield* unservedStore(places);
   }
 
   yield* seenForgotten(places);

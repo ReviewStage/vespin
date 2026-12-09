@@ -21,6 +21,7 @@ printf '%s\\n' "$2" >> "$FAKE_CALLS"
 case "$2" in
   count-vms) printf '%s\\n' "$FAKE_LISTED" ;;
   delete-vms) exit "$FAKE_DELETE_EXIT" ;;
+  stop-vms) exit "$FAKE_STOP_EXIT" ;;
 esac
 `;
 
@@ -62,7 +63,10 @@ const installed = () => {
 
   writeFileSync(join(state, "device.json"), "{}");
 
-  const uninstall = (flags: readonly string[], smolvm: { listed: number; deleteExit: number }) => {
+  const uninstall = (
+    flags: readonly string[],
+    smolvm: { listed: number; deleteExit: number; stopExit?: number },
+  ) => {
     const calls = join(home, "calls");
 
     const ran = spawnSync(join(release, "bin/vespin-host"), ["uninstall", ...flags], {
@@ -72,6 +76,7 @@ const installed = () => {
         FAKE_CALLS: calls,
         FAKE_LISTED: String(smolvm.listed),
         FAKE_DELETE_EXIT: String(smolvm.deleteExit),
+        FAKE_STOP_EXIT: String(smolvm.stopExit ?? 0),
       },
       stdio: ["ignore", "pipe", "pipe"],
       encoding: "utf8",
@@ -106,6 +111,15 @@ describe("the host's uninstall", () => {
     expect(ran.calls).toEqual(["count-vms", "stop-vms", "count-vms", "leave"]);
     expect(existsSync(host.state)).toBe(true);
     expect(ran.stdout).toContain("A paused one stays paused");
+  });
+
+  it("does not call kept VMs stopped when smolVM could not stop them", () => {
+    const host = installed();
+
+    const ran = host.uninstall(["--keep-agents"], { listed: 1, deleteExit: 0, stopExit: 1 });
+
+    expect(existsSync(host.state)).toBe(true);
+    expect(ran.stdout).toContain("not every one stopped");
   });
 
   it("removes its state once smolVM lists no VM", () => {
