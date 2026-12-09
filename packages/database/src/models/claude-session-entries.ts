@@ -350,7 +350,8 @@ const copyEntries = SqlSchema.void({
               lte(claudeSessionEntries.id, upTo),
             ),
           )
-          .orderBy(asc(claudeSessionEntries.id)),
+          .orderBy(asc(claudeSessionEntries.id))
+          .for("share", { of: claudeSessionEntries }),
       ),
     ),
 });

@@ -10,7 +10,7 @@ import {
   BlobStoreFailure,
 } from "./blob-store.js";
 
-export const SESSION_ENTRY_BLOB = {
+const SESSION_ENTRY_BLOB = {
   PATH_PREFIX: "session-entries/",
   MARKER_PREFIX: "vespin-blob:",
   READS_AT_ONCE: 8,
@@ -87,20 +87,25 @@ function restoredObject(
 
 const decodeJsonObject = Schema.decodeUnknownOption(Schema.JsonObject);
 
+const unreadable = (key: string, cause?: unknown) =>
+  new BlobStoreFailure({
+    operation: BLOB_STORE_OPERATION.GET,
+    reason: BLOB_STORE_FAILURE.REQUEST,
+    pathnames: [key],
+    cause,
+  });
+
 const readBlob = (key: string) =>
   Effect.flatMap(
     Effect.flatMap(BlobStore, (store) => store.get(key)),
     (found) =>
       Option.match(found, {
-        onNone: () =>
-          Effect.fail(
-            new BlobStoreFailure({
-              operation: BLOB_STORE_OPERATION.GET,
-              reason: BLOB_STORE_FAILURE.REQUEST,
-              pathnames: [key],
-            }),
-          ),
-        onSome: (bytes) => Effect.succeed([key, utf8.decode(bytes)] as const),
+        onNone: () => Effect.fail(unreadable(key)),
+        onSome: (bytes) =>
+          Effect.try({
+            try: () => [key, utf8.decode(bytes)] as const,
+            catch: (cause) => unreadable(key, cause),
+          }),
       }),
   );
 
