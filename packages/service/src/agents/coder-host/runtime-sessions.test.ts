@@ -921,9 +921,11 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
           ...HOST_LAYOUT,
           agyExecutable: "/Users/fixture/.local/bin/agy",
         });
+
         yield* registerDevice(owner, { id: without, name: "Laptop", ...HOST_LAYOUT });
 
         const offers = yield* macOffers(owner);
+
         const google = (deviceId: string) =>
           offers
             .find((offer) => offer.deviceId === deviceId)
