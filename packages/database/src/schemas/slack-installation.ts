@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   boolean,
   check,
+  foreignKey,
   index,
   integer,
   pgTable,
@@ -14,6 +15,7 @@ import { SLACK_THREAD_ORIGIN, type SlackThreadOrigin } from "../storage-vocabula
 import { timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { organization, user } from "./auth.js";
+import { inboxMessage } from "./inbox-message.js";
 
 export const slackInstallation = pgTable(
   "slack_installation",
@@ -104,4 +106,27 @@ export const slackChannelRepository = pgTable(
     updatedAt: timestamptz("updated_at").notNull(),
   },
   (t) => [primaryKey({ columns: [t.organizationId, t.channelId] })],
+);
+
+export const slackChatMessage = pgTable(
+  "slack_chat_message",
+  {
+    agentId: uuid("agent_id").notNull(),
+    chatId: text("chat_id").notNull(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => slackInstallation.organizationId, { onDelete: "cascade" }),
+    channelId: text("channel_id").notNull(),
+    ts: text("ts").notNull(),
+    managerApp: boolean("manager_app").notNull(),
+    createdAt: timestamptz("created_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.agentId, t.chatId] }),
+    foreignKey({
+      name: "slack_chat_message_chat",
+      columns: [t.agentId, t.chatId],
+      foreignColumns: [inboxMessage.agentId, inboxMessage.chatId],
+    }).onDelete("cascade"),
+  ],
 );

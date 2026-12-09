@@ -161,7 +161,7 @@ export interface SlackWorkspaceBot {
     channel: string,
     ts: string,
     content: SlackMessageContent,
-  ) => Effect.Effect<void>;
+  ) => Effect.Effect<boolean>;
   readonly post: (
     channel: string,
     content: SlackMessageContent,
@@ -685,7 +685,7 @@ function slackWorkspaceBotOver(
       team: Effect.fail(new SlackBotFailure({ method: SLACK_METHOD.AUTH_TEST })),
       dm: () => Effect.succeedNone,
       memberOf: (teamId, slackUserId) => slackMemberOf(organizationId, teamId, slackUserId),
-      update: () => Effect.void,
+      update: () => Effect.succeed(false),
       post: () => Effect.succeedNone,
       reply: () => Effect.succeedNone,
       threadMessages: () => Effect.succeed([]),
@@ -748,9 +748,13 @@ function slackWorkspaceBotOver(
     memberOf: (teamId, slackUserId) => memberOfSlackUser(api, organizationId, teamId, slackUserId),
     update: (channel, ts, content) =>
       api(SLACK_METHOD.CHAT_UPDATE, { channel, ts, ...contentArgs(content) }).pipe(
-        Effect.asVoid,
-        Effect.catch(swallowed<void>("update a message")),
-        Effect.asVoid,
+        Effect.as(true),
+        Effect.catch((cause) =>
+          Effect.as(
+            Effect.logWarning("The Slack bot could not update a message", cause.message),
+            false,
+          ),
+        ),
       ),
     post: (channel, content) =>
       sentMessage(api, transfer, { channel, threadTs: undefined }, content, voice).pipe(

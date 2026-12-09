@@ -401,6 +401,7 @@ export function runSendToUser(
       (yield* postChatReplyToSlack(manager, written.threadRoot, words, {
         manager: true,
         asks: askStands,
+        messageId: written.id,
       }));
 
     const mirrored: WireRecord = inSlack ? { ...answer, slack: SLACK_MIRRORED } : answer;

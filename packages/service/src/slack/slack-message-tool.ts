@@ -12,7 +12,6 @@ import { isWorkspaceMember } from "@repo/database/models/workspace-store";
 import { SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
-import { INBOX_BOUNDS } from "@repo/features/inbox-wire";
 import { sniffMediaType } from "@repo/features/media-signature";
 import {
   decodeMention,
@@ -33,6 +32,7 @@ import {
 } from "../agents/agent-tools.js";
 import { type InboxSandboxDoor, readSandboxImage } from "../agents/coder-host/inbox-image.js";
 import { MANAGER_SAID, writeManagerSaid } from "../agents/coder-host/manager-chat-row.js";
+import { SANDBOX_DOOR_MAX_BYTES } from "../agents/workspace-mcp/sandbox-door.js";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue } from "../core.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import type { SlackBot, SlackMessage, SlackUpload, SlackWorkspaceBot } from "./slack-bot.js";
@@ -44,6 +44,8 @@ const SLACK_MESSAGE_CHARS = 4_000;
 const NOTIFICATION_CHARS = 2_500;
 
 const SLACK_MESSAGE_FILES = 10;
+
+const SLACK_FILE_BYTES = SANDBOX_DOOR_MAX_BYTES;
 
 const SLACK_MESSAGE_REFUSAL = {
   UNREADABLE: `Not sent: pass text, one short message of at most ${SLACK_MESSAGE_CHARS} characters, at most one of channel and member, and at most ${SLACK_MESSAGE_FILES} files.`,
@@ -60,7 +62,7 @@ const SLACK_FILE_REFUSAL = {
   NO_FILE: "Not sent: no such file in your sandbox:",
   NOT_IMAGE:
     "Not sent: that file is not a PNG, JPEG, or WebP image, a WebM or MP4 video, or a WAV, MP3, M4A, AAC, or Ogg sound clip:",
-  TOO_LARGE: `Not sent: a file is shared up to ${INBOX_BOUNDS.MAX_VIDEO_BYTES / 1_000_000} MB; make it smaller and send it again:`,
+  TOO_LARGE: `Not sent: a file is shared up to ${Math.floor(SLACK_FILE_BYTES / 1_000_000)} MB; make it smaller and send it again:`,
   UNREADABLE: "Not sent: that file could not be read from your sandbox:",
 } as const;
 
@@ -230,7 +232,7 @@ const sharedFiles = Effect.fn("web/slackAgentFiles")(function* (
   paths: readonly string[],
 ) {
   const terms = {
-    maxBytes: INBOX_BOUNDS.MAX_VIDEO_BYTES,
+    maxBytes: SLACK_FILE_BYTES,
     refusals: SLACK_FILE_REFUSAL,
     sniff: sniffMediaType,
   };
