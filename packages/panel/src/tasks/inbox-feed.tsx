@@ -1209,8 +1209,15 @@ function TaskThreadBody({
     markedLine === undefined ? (fresh?.first ?? line) : markedLine.line,
   );
 
+  const [markingUnread, setMarkingUnread] = useState(false);
+
+  if (markingUnread && isUnread(row)) setMarkingUnread(false);
+
+  const lineUnread = isUnread(row) || markingUnread;
+
   const markUnreadFrom = (message: InboxMessage) => {
     const moved = message.id === root?.id ? null : { id: message.id, at: message.createdAt };
+    setMarkingUnread(true);
     marking.current ??= { unmarked: line, accepted: undefined };
     const standing = marking.current;
     picks.current += 1;
@@ -1227,6 +1234,7 @@ function TaskThreadBody({
         }
 
         if (pick !== picks.current) return;
+        setMarkingUnread(false);
         moveLine(standing.accepted === undefined ? standing.unmarked : standing.accepted.line);
         setMarkedLine(standing.accepted);
       });
@@ -1343,7 +1351,7 @@ function TaskThreadBody({
           <EarlierFold count={earlier.length} onOpen={openEarlier} />
           {shown.map((each) => (
             <div key={each.id} className="contents">
-              {each.id === newId ? <NewRule unread={unread} lands={allReplies} /> : null}
+              {each.id === newId ? <NewRule unread={lineUnread} lands={allReplies} /> : null}
               {message(each)}
             </div>
           ))}

@@ -121,10 +121,15 @@ export function useManagerChatLooks(agentId: string | undefined, mark: ChatMark)
 
   const current = stay.agentId === agentId;
 
+  const markedHere = useSelector(
+    markedUnreadStore,
+    (marked) => agentId !== undefined && marked === agentId,
+  );
+
   return {
     newAfter: current ? stay.newAfter : undefined,
     newOverOwn: current && stay.newOverOwn,
-    unread: chatMarkUnread(mark),
+    unread: markedHere || chatMarkUnread(mark),
     markUnread: agentId === undefined ? undefined : markUnread,
   };
 }
