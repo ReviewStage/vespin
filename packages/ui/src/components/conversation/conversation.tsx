@@ -82,6 +82,7 @@ interface ConversationScroll {
   readonly place: ConversationPlace | undefined;
   readonly log: RefObject<HTMLDivElement | null>;
   readonly hold: (rows: RefObject<VirtualRowsHandle | null>) => () => void;
+  readonly settle: () => void;
   readonly onScroll: (event: UIEvent<HTMLDivElement>) => void;
   readonly reader: ReaderMoves;
   readonly older: boolean;
@@ -265,9 +266,13 @@ export function Conversation({
     if (keys !== undefined) sayKeys(keys);
   }, [keys, sayKeys]);
 
+  const settle = useCallback(() => rows.current?.current?.settle(), []);
+
   const hold = useCallback(
     (run: RefObject<VirtualRowsHandle | null>) => {
       rows.current = run;
+
+      if (list.current !== null) run.current?.settle();
 
       if (leftUp.current) leftUp.current = false;
       else stick();
@@ -276,7 +281,7 @@ export function Conversation({
         if (rows.current === run) rows.current = undefined;
       };
     },
-    [stick],
+    [list, stick],
   );
 
   const lastTop = useRef(0);
@@ -334,11 +339,26 @@ export function Conversation({
       place,
       log,
       hold,
+      settle,
       onScroll,
       reader,
       older,
     }),
-    [stuck, landed, sayKeys, stick, release, overEnd, list, place, hold, onScroll, reader, older],
+    [
+      stuck,
+      landed,
+      sayKeys,
+      stick,
+      release,
+      overEnd,
+      list,
+      place,
+      hold,
+      settle,
+      onScroll,
+      reader,
+      older,
+    ],
   );
 
   return (
@@ -376,6 +396,13 @@ export interface ConversationContentProps {
   children?: ReactNode;
 }
 
+function RowsSettle(): null {
+  const { settle } = useConversation();
+  useLayoutEffect(() => settle(), [settle]);
+
+  return null;
+}
+
 export function ConversationContent({
   className,
   streams = false,
@@ -385,24 +412,27 @@ export function ConversationContent({
   const { list, log, onScroll, older } = useConversation();
 
   return (
-    <ScrollArea
-      ref={list}
-      role="log"
-      aria-live={streams ? "off" : undefined}
-      tabIndex={older ? 0 : undefined}
-      onScroll={onScroll}
-    >
-      <div
-        ref={log}
-        className={cn(
-          "conversation-log px-content-inset pt-section-gap",
-          ALIGN_CLASS[align],
-          className,
-        )}
+    <>
+      <ScrollArea
+        ref={list}
+        role="log"
+        aria-live={streams ? "off" : undefined}
+        tabIndex={older ? 0 : undefined}
+        onScroll={onScroll}
       >
-        {children}
-      </div>
-    </ScrollArea>
+        <div
+          ref={log}
+          className={cn(
+            "conversation-log px-content-inset pt-section-gap",
+            ALIGN_CLASS[align],
+            className,
+          )}
+        >
+          {children}
+        </div>
+      </ScrollArea>
+      <RowsSettle />
+    </>
   );
 }
 
@@ -493,6 +523,7 @@ export function ConversationRows({
         now()?.scrollBy(delta);
       },
       placeAt: () => now()?.placeAt(),
+      settle: () => now()?.settle(),
     };
   }, [stick, release]);
 

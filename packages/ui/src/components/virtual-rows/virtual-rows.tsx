@@ -43,6 +43,7 @@ export interface VirtualRowsHandle {
   readonly scrollToEnd: () => void;
   readonly scrollBy: (delta: number) => void;
   readonly placeAt: () => VirtualRowAt | undefined;
+  readonly settle: () => void;
 }
 
 const RUNS = new WeakMap<Element, VirtualRowsHandle>();
@@ -446,7 +447,9 @@ export function VirtualRows({
   }, [scroller, virtualizer]);
   const opened = useRef(false);
   const leftAt = useRef(opensAt);
-  useLayoutEffect(() => {
+  const opening = useRef<() => void>(() => undefined);
+
+  const open = () => {
     const box = virtualizer.scrollElement;
 
     if (!fromEnd || opened.current || box === null || box.clientHeight === 0) return;
@@ -468,6 +471,11 @@ export function VirtualRows({
     drawsToEnd.current = false;
     const within = row.start - virtualizer.options.scrollMargin;
     virtualizer.scrollToOffset(Math.round(offsetWithin(rows, box)) + within + at.into);
+  };
+
+  useLayoutEffect(() => {
+    opening.current = open;
+    open();
   });
 
   const holdBlock = useCallback(
@@ -503,12 +511,14 @@ export function VirtualRows({
   );
 
   const [sized, setSized] = useState(0);
+  const settled = useRef(false);
   const watching = useRef<ResizeObserver | null>(null);
   useEffect(() => {
     const box = scroller.current;
 
     if (box === null) return;
-    setSized((count) => count + 1);
+
+    if (!settled.current) setSized((count) => count + 1);
 
     const heard = new ResizeObserver(() => {
       placeBlock((at) => flushSync(() => setMargin(at)));
@@ -585,8 +595,14 @@ export function VirtualRows({
         virtualizer.scrollBy(delta);
       },
       placeAt: () => placeAtOf(virtualizer),
+      settle: () => {
+        settled.current = true;
+        virtualizer._willUpdate();
+        placeBlock(setMargin);
+        opening.current();
+      },
     }),
-    [virtualizer, rowElement, takeFromEnd],
+    [virtualizer, rowElement, takeFromEnd, placeBlock],
   );
 
   useImperativeHandle(handle, () => runHandle, [runHandle]);
