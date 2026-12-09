@@ -600,4 +600,26 @@ describe("hostVms", () => {
       ]);
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
   );
+
+  it.effect("asks every VM to go though the first one's delete fails, then fails", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const stateRoot = yield* temporaryDirectoryScoped();
+      const places = smolvmPlaces(stateRoot);
+      yield* fileSystem.makeDirectory(places.socketFolder, { recursive: true });
+      const asked: SmolvmAsked[] = [];
+
+      yield* smolvmAnswering(places.socket, asked, undefined, undefined, ({ method, url }) =>
+        method === "DELETE" && url === `${SMOLVM_MACHINES}/agent-a` ? 500 : 200,
+      );
+
+      const deleted = yield* Effect.exit(hostVmsDeleted(stateRoot));
+
+      expect(Exit.isFailure(deleted)).toBe(true);
+      expect(asked.filter((each) => each.method === "DELETE")).toEqual([
+        { method: "DELETE", url: `${SMOLVM_MACHINES}/agent-a` },
+        { method: "DELETE", url: `${SMOLVM_MACHINES}/agent-b` },
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+  );
 });

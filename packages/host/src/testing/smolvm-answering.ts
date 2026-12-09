@@ -81,15 +81,15 @@ export const smolvmAnswering = (
   asked: SmolvmAsked[] = [],
   bootId = "boot-1",
   refuses?: SmolvmRefuses,
+  status?: (asked: SmolvmAsked) => number,
 ) =>
   Effect.acquireRelease(
     Effect.callback<ReturnType<typeof createServer>>((resume) => {
       const server = createServer((request, response) => {
-        const method = request.method ?? "";
-        const url = request.url ?? "";
-        asked.push({ method, url });
-        const answer = answerTo(method, url, bootId, refuses, asked);
-        response.writeHead(answer.status, { "content-type": "application/json" });
+        const each = { method: request.method ?? "", url: request.url ?? "" };
+        asked.push(each);
+        const answer = answerTo(each.method, each.url, bootId, refuses, asked);
+        response.writeHead(status?.(each) ?? answer.status, { "content-type": "application/json" });
 
         response.end(JSON.stringify(answer.body));
       });
