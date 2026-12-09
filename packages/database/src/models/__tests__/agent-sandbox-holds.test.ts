@@ -6,7 +6,7 @@ import { Database } from "../../core/query.js";
 import { AGENT_SANDBOX_BEAT_KIND, type AgentSandboxBeatKind } from "../../schemas/agent-sandbox.js";
 import { user } from "../../schemas/auth.js";
 import { getTestDB, openAgentOnOwnTask, openWorkspace } from "../../testing/index.js";
-import { agentSandboxHeld, recordAgentSandboxBeat } from "../agent-sandbox-holds.js";
+import { agentSandboxHeld, recordAgentSandboxBeat, WORK_BEATS } from "../agent-sandbox-holds.js";
 import { recordAgentSandboxOpen } from "../agent-sandboxes.js";
 
 const OPENED = new Date("2026-12-08T18:00:00Z");
@@ -48,5 +48,16 @@ it.layer(getTestDB())("a sandbox's holds", (it) => {
       assert.equal(yield* agentSandboxHeld(sandboxName, after(90_000)), true);
       assert.equal(yield* agentSandboxHeld(sandboxName, after(150_000)), false);
     }),
+  );
+
+  it.effect(
+    "a running repository copy's beat holds its sandbox against a stop for work alone",
+    () =>
+      Effect.gen(function* () {
+        const sandboxName = yield* openSandbox;
+
+        assert.equal(yield* beatAt(sandboxName, AGENT_SANDBOX_BEAT_KIND.COPY, 0), true);
+        assert.equal(yield* agentSandboxHeld(sandboxName, after(90_000), WORK_BEATS), true);
+      }),
   );
 });

@@ -15,12 +15,17 @@ const copyStarted = (agentId: string, userId: string, sessionId: string) =>
       hook: { token: copyToken(agentId, sessionId) },
     }),
   ).pipe(
-    Effect.flatMap((run) => Effect.logInfo(`an agent's repository copy started: ${run.runId}`)),
+    Effect.flatMap((run) =>
+      Effect.as(Effect.logInfo(`an agent's repository copy started: ${run.runId}`), true),
+    ),
     Effect.catch((failure) =>
       HookConflictError.is(failure.cause)
-        ? Effect.logDebug("an agent's repository copy runs already")
-        : Effect.logError(
-            `an agent's repository copy was not started: ${failureKind(failure.cause)}`,
+        ? Effect.as(Effect.logDebug("an agent's repository copy runs already"), true)
+        : Effect.as(
+            Effect.logError(
+              `an agent's repository copy was not started: ${failureKind(failure.cause)}`,
+            ),
+            false,
           ),
     ),
     Effect.annotateLogs({ agentId }),

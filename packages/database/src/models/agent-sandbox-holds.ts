@@ -145,6 +145,7 @@ const EVERY_BEAT: readonly AgentSandboxBeatKind[] = Object.values(AGENT_SANDBOX_
 export const WORK_BEATS: readonly AgentSandboxBeatKind[] = [
   AGENT_SANDBOX_BEAT_KIND.FORWARD,
   AGENT_SANDBOX_BEAT_KIND.VIEW,
+  AGENT_SANDBOX_BEAT_KIND.COPY,
 ];
 
 const freshFor = (kind: AgentSandboxBeatKind) =>
