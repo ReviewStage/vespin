@@ -51,6 +51,7 @@ const SECRET = "fixture-secret-7c41e9";
 const DEVICE_POLL = Duration.millis(250);
 
 interface Seen {
+  readonly sandboxName: string;
   readonly kind: string;
   readonly args: DeviceAgentObject;
   readonly sealed: string;
@@ -127,7 +128,12 @@ const macAnswered = (userId: string, deviceId: string, mac: FakeMac) =>
       const claimed = yield* claimSandboxRequest(RING, userId, deviceId, waiting.id);
 
       if (Option.isNone(claimed)) continue;
-      mac.seen.push({ kind: waiting.kind, args: claimed.value.args, sealed });
+      mac.seen.push({
+        sandboxName: waiting.sandboxName,
+        kind: waiting.kind,
+        args: claimed.value.args,
+        sealed,
+      });
 
       yield* answerSandboxRequest(
         RING,
@@ -394,6 +400,50 @@ it.layer(getTestDB())("a host sandbox", (it) => {
       assert.ok(Option.isSome(unsettled));
       assert.equal(yield* api.ownDriveStands(other.name), false);
       assert.ok(mac.seen.every((each) => each.kind !== SANDBOX_REQUEST_KIND.DELETE));
+    }),
+  );
+
+  it.effect("after a create its Mac never answered, opens a fresh VM and runs its set-up", () =>
+    Effect.gen(function* () {
+      const { api, ask, mac, answering: answered, deviceId } = yield* openHostAgent(true);
+      const answering = Effect.andThen(macSeenNow(deviceId), answered);
+      const setUps: string[] = [];
+
+      const setUp = (made: { readonly running: string }) =>
+        Promise.resolve(void setUps.push(made.running));
+
+      const unanswered = (name: string) =>
+        Effect.gen(function* () {
+          mac.silentOn.add(SANDBOX_REQUEST_KIND.CREATE);
+          const opened = { ...ask, name };
+          yield* Effect.result(
+            answeredUntilDone(api.getOrCreate(opened, setUp), answering, Duration.minutes(1)),
+          );
+          mac.silentOn.delete(SANDBOX_REQUEST_KIND.CREATE);
+
+          return opened;
+        });
+
+      const lateAnswer = yield* unanswered(ask.name);
+      mac.vms.set(lateAnswer.name, SANDBOX_VM_STATE.RUNNING);
+      yield* answeredUntilDone(api.getOrCreate(lateAnswer, setUp), answering);
+
+      const deadlineHit = yield* unanswered(`agent-sandbox-${randomUUID()}`);
+      yield* answeredUntilDone(api.getOrCreate(deadlineHit, setUp), answering);
+
+      const kinds = (name: string) =>
+        mac.seen
+          .filter((each) => each.kind !== SANDBOX_REQUEST_KIND.GET && each.sandboxName === name)
+          .map((each) => each.kind);
+
+      assert.equal(setUps.length, 2);
+      assert.deepEqual(kinds(lateAnswer.name), [
+        SANDBOX_REQUEST_KIND.DELETE,
+        SANDBOX_REQUEST_KIND.CREATE,
+      ]);
+      assert.deepEqual(kinds(deadlineHit.name), [SANDBOX_REQUEST_KIND.CREATE]);
+      assert.equal(mac.vms.get(lateAnswer.name), SANDBOX_VM_STATE.RUNNING);
+      assert.equal(yield* api.ownDriveStands(deadlineHit.name), true);
     }),
   );
 

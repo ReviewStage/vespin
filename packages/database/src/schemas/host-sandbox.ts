@@ -12,6 +12,7 @@ export const HOST_SANDBOX_KIND = {
 export type HostSandboxKind = (typeof HOST_SANDBOX_KIND)[keyof typeof HOST_SANDBOX_KIND];
 
 export const HOST_SANDBOX_STATE = {
+  CREATING: "creating",
   RUNNING: "running",
   STOPPED: "stopped",
   DELETED: "deleted",
