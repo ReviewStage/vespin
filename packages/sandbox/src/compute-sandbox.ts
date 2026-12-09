@@ -10,6 +10,7 @@ import {
   type ProcessHandle,
   type Provider,
   type ProviderInstance,
+  type SnapshotCapabilities,
 } from "computesdk";
 import { Data, Duration, Effect, Layer, Option, Predicate, Schema } from "effect";
 import {
@@ -192,6 +193,12 @@ function neutralOf({ call, refusal, detail }: Refused, provider: string): Sandbo
   }
 }
 
+function snapshotKeepsSource(declared: SnapshotCapabilities | undefined): boolean {
+  if (declared === undefined) return false;
+
+  return (declared.source ?? (declared.destroysSource ? "destroyed" : "kept")) === "kept";
+}
+
 export function capabilitiesOf(provider: Provider): SandboxCapabilities {
   const snapshots = provider.snapshot;
 
@@ -200,6 +207,7 @@ export function capabilitiesOf(provider: Provider): SandboxCapabilities {
     snapshot:
       snapshots !== undefined &&
       (snapshots.capabilities?.readiness !== "eventual" || snapshots.waitUntilReady !== undefined),
+    snapshotKeepsSource: snapshotKeepsSource(snapshots?.capabilities),
     sizes: isInstanceSizeManager(provider.sizes),
     pause: provider.instances.pause !== undefined,
   };

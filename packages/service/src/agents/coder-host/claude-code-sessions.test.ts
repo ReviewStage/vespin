@@ -1772,6 +1772,43 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
     }),
   );
 
+  it.effect(
+    "the sweep deletes at its next run a sandbox its put-away saved but could not delete",
+    () =>
+      Effect.gen(function* () {
+        const { api } = yield* openedIdle;
+        yield* TestClock.adjust(Duration.sum(SANDBOX_IDLE, Duration.minutes(1)));
+        const after = keptAfterResponse();
+        const provided = Layer.merge(api.layer, after.layer);
+
+        const undeleting = registrySlowed((sandbox) => ({
+          ...sandbox,
+          delete: () =>
+            Effect.fail(
+              new SandboxUnavailable({ retryable: true, detail: "the delete timed out" }),
+            ),
+        }));
+
+        const swept = Effect.flatMap(Clock.currentTimeMillis, (now) =>
+          Effect.andThen(putAwayIdleSandboxes(now), after.run),
+        );
+
+        yield* swept.pipe(Effect.provide(undeleting), Effect.provide(provided));
+        const undeleted = api.sandboxes.filter((each) => !each.deleted).length;
+        yield* TestClock.adjust(Duration.minutes(1));
+        yield* swept.pipe(Effect.provide(provided));
+
+        assert.deepEqual(
+          {
+            undeleted,
+            snapshots: api.memory.state.snapshots.length,
+            deleted: api.sandboxes.every((each) => each.deleted),
+          },
+          { undeleted: 1, snapshots: 1, deleted: true },
+        );
+      }),
+  );
+
   it.effect("the sweep lets every runner it claimed go when another claim fails", () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -1842,12 +1879,10 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect(
-    "a chat beat that lands while the end-of-turn snapshot runs leaves the recorded sandbox up and releases the snapshot it took",
+    "a chat beat that lands while the end-of-turn snapshot runs leaves a sandbox its snapshot keeps running up, and keeps the snapshot",
     () =>
       Effect.gen(function* () {
-        const { api, agent, sessionId } = yield* openedIdleOn({
-          snapshotLeaves: SANDBOX_STATUS.RUNNING,
-        });
+        const { api, agent, sessionId } = yield* openedIdleOn({ snapshotKeepsSource: true });
 
         const reached = yield* Deferred.make<void>();
         const after = keptAfterResponse();
@@ -1879,7 +1914,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
         assert.equal(stopped, false);
         assert.equal(api.memory.state.snapshots.length, 1);
-        assert.deepEqual([...api.memory.state.goneSnapshots], [api.memory.state.snapshots[0]?.id]);
+        assert.deepEqual([...api.memory.state.goneSnapshots], []);
         assert.ok(api.sandboxes.some((each) => each.name === recorded && !each.deleted));
       }),
   );

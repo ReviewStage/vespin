@@ -93,6 +93,7 @@ export interface MemorySandboxHooks {
   ) => MemoryRefusal | undefined;
   readonly written?: (file: SandboxFile) => void;
   readonly snapshotLeaves?: SandboxStatus;
+  readonly snapshotKeepsSource?: boolean;
   readonly idOf?: (label: string) => string;
   readonly restoreKeepsSize?: boolean;
   readonly machines?: number;
@@ -802,9 +803,11 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
                 const record = wokenOf({ name });
                 const id = `snap_${randomUUID()}`;
                 state.snapshots.push({ id, name: record.name, running: record.running });
+                record.snapshotId = id;
+
+                if (hooks.snapshotKeepsSource === true) return { id };
                 stop(record);
                 record.status = hooks.snapshotLeaves ?? SANDBOX_STATUS.STOPPED;
-                record.snapshotId = id;
 
                 return { id };
               },
@@ -815,9 +818,10 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
               capabilities: {
                 scope: "rootfs",
                 memory: false,
-                destroysSource: true,
-                source: "stopped",
                 readiness: "immediate",
+                ...(hooks.snapshotKeepsSource === true
+                  ? { destroysSource: false, source: "kept" }
+                  : { destroysSource: true, source: "stopped" }),
               },
             },
           }),
