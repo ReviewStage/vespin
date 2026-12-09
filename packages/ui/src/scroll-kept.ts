@@ -12,18 +12,29 @@ export class ScrollPlace {
 }
 
 export interface ScrollPlaces {
-  readonly here: (name: string, first: () => number) => ScrollPlace;
+  readonly here: (name: string, document: string | undefined, first: () => number) => ScrollPlace;
+}
+
+interface Held {
+  readonly name: string;
+  readonly document: string | undefined;
 }
 
 export const ScrollPlacesContext = createContext<ScrollPlaces | undefined>(undefined);
 
-const lastHeld = new WeakMap<Element, string>();
+const lastHeld = new WeakMap<Element, Held>();
 
-function placeOf(box: HTMLElement, places: ScrollPlaces, name: string): ScrollPlace {
-  const same = lastHeld.get(box) === name;
-  lastHeld.set(box, name);
+function placeOf(
+  box: HTMLElement,
+  places: ScrollPlaces,
+  name: string,
+  document: string | undefined,
+): ScrollPlace {
+  const last = lastHeld.get(box);
+  const same = last?.name === name && last.document === document;
+  lastHeld.set(box, { name, document });
 
-  return places.here(name, () => (same ? box.scrollTop : 0));
+  return places.here(name, document, () => (same ? box.scrollTop : 0));
 }
 
 function holdPlace(box: HTMLElement, place: ScrollPlace): () => void {
@@ -75,12 +86,17 @@ export function useScrollKept(
   }, [scroller, place, onScreen]);
 }
 
-export function usePlaceKept(scroller: RefObject<HTMLElement | null>, name: string): void {
+export function usePlaceKept(
+  scroller: RefObject<HTMLElement | null>,
+  name: string,
+  document?: string | undefined,
+): void {
   const places = use(ScrollPlacesContext);
 
   const place = useMemo(
-    () => (places === undefined ? undefined : (box: HTMLElement) => placeOf(box, places, name)),
-    [places, name],
+    () =>
+      places === undefined ? undefined : (box: HTMLElement) => placeOf(box, places, name, document),
+    [places, name, document],
   );
 
   useScrollKept(scroller, place);

@@ -23,6 +23,7 @@ import {
   Text,
   Toolbar,
   Tooltip,
+  usePlaceKept,
 } from "@repo/ui";
 import { GLYPH, RotateCcwIcon } from "@repo/ui/icons";
 import { MARKDOWN_CLASS, markdownClass } from "@repo/ui/markdown-class";
@@ -33,6 +34,7 @@ import type { MenuEntry } from "../desktop/action-menu.js";
 import { PhoneHead, PlaceMore, phoneFindGroups } from "../desktop/phone-head.js";
 import { unreadShown } from "../failure-report.js";
 import { MarkdownMessage } from "../markdown-message.js";
+import { PANEL_SCROLL } from "../places/scroll-kept.js";
 import { type ToastNotice, useToast } from "../toast.js";
 import { TOAST_ONLY_UNDO, toastOnlyUndo, type UndoWrite } from "../undo-stack.js";
 import { DescriptionPictures, useDescriptionPictureDrawer } from "./description-pictures.js";
@@ -306,6 +308,9 @@ function VersionPageFrame({
   phoneGroups?: (() => readonly (readonly MenuEntry[])[]) | undefined;
   children: React.ReactNode;
 }): React.JSX.Element {
+  const scroller = useRef<HTMLDivElement>(null);
+  usePlaceKept(scroller, PANEL_SCROLL.VERSION_DOCUMENT);
+
   const titled = (
     <Text
       as={TEXT_ELEMENT.H1}
@@ -336,7 +341,7 @@ function VersionPageFrame({
         />
       )}
       <Fill className="desktop-document @container/description-document">
-        <DocumentScroll>{children}</DocumentScroll>
+        <DocumentScroll ref={scroller}>{children}</DocumentScroll>
       </Fill>
     </>
   );

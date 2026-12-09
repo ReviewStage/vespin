@@ -75,6 +75,7 @@ import {
 } from "../markdown-message.js";
 import { useCreator } from "../member-directory.js";
 import { useMutationCalls } from "../mutation-calls.js";
+import { PANEL_SCROLL } from "../places/scroll-kept.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { useToast } from "../toast.js";
 import { useDescriptionsDatedFrom } from "../workspace-experiments.js";
@@ -889,7 +890,7 @@ export function ListedDescriptionBody({
   const scroller = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const room = useMemo((): DescriptionRoom => ({ scroller, column: body }), []);
-  usePlaceKept(scroller, task.id);
+  usePlaceKept(scroller, PANEL_SCROLL.DESCRIPTION, task.id);
 
   return (
     <DocumentScroll ref={scroller}>
@@ -1059,7 +1060,7 @@ export const DescriptionBody = memo(function DescriptionBody({
     [editedLinks],
   );
 
-  usePlaceKept(scroller, task.id);
+  usePlaceKept(scroller, PANEL_SCROLL.DESCRIPTION, task.id);
   useDescriptionOutline(outline, scroller, body, task.id);
   const editorHandle = useRef<DescriptionEditorHandle | undefined>(undefined);
   const closedOn = useWordsKeptOnClose(task.id, editing.editor !== undefined, body, scroller);
@@ -1456,7 +1457,9 @@ export const DescriptionBody = memo(function DescriptionBody({
       editable={editable}
     >
       {column}
-      {outline === undefined ? null : <DescriptionOutlineMargin key={task.id} door={outline} />}
+      {outline === undefined ? null : (
+        <DescriptionOutlineMargin key={task.id} door={outline} documentId={task.id} />
+      )}
     </DescriptionPictures>
   );
 });
