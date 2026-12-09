@@ -14,6 +14,7 @@ import {
   startsLikeMp4,
   startsLikeWebm,
   webmDimensions,
+  webmSkeleton,
 } from "./video-signature.js";
 
 const PDF_SIGNATURE = [0x25, 0x50, 0x44, 0x46, 0x2d] as const;
@@ -79,18 +80,20 @@ interface MediaSampler {
 
 export function mediaSampler(): MediaSampler {
   const head: Uint8Array[] = [];
-  const mp4 = mp4Skeleton();
+  const skeletons = [mp4Skeleton(), webmSkeleton()];
   let heard = 0;
 
+  const recognized = () => skeletons.find((each) => each.recognized());
+
   const take = (chunk: Uint8Array) => {
+    for (const each of skeletons) each.take(chunk);
     const count = Math.min(SAMPLED_HEAD_BYTES - heard, chunk.byteLength);
 
-    if (count > 0) head.push(chunk.slice(0, count));
+    if (count > 0 && recognized() === undefined) head.push(chunk.slice(0, count));
     heard += count;
-    mp4.take(chunk);
   };
 
-  const sample = () => (mp4.startsLikeMp4() ? mp4.skeleton() : joinedBytes(head));
+  const sample = () => recognized()?.skeleton() ?? joinedBytes(head);
 
   return { take, sample };
 }

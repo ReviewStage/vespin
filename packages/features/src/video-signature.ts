@@ -19,6 +19,7 @@ export const PHONE_VIDEO_BOUNDS = {
 const EBML_MAGIC = [0x1a, 0x45, 0xdf, 0xa3] as const;
 
 const EBML_ID = {
+  HEADER: 0x1a45dfa3,
   DOC_TYPE: 0x4282,
   SEGMENT: 0x18538067,
   TRACKS: 0x1654ae6b,
@@ -356,9 +357,9 @@ interface OpenMp4Box {
   remaining: number;
 }
 
-interface Mp4Skeleton {
+interface MediaSkeleton {
   readonly take: (chunk: Uint8Array) => void;
-  readonly startsLikeMp4: () => boolean;
+  readonly recognized: () => boolean;
   readonly skeleton: () => Uint8Array;
 }
 
@@ -403,7 +404,7 @@ function mp4BoxOf(header: Uint8Array): OpenMp4Box | undefined {
   };
 }
 
-export function mp4Skeleton(): Mp4Skeleton {
+export function mp4Skeleton(): MediaSkeleton {
   const header = new Uint8Array(MP4_HEADER_BYTES.LONG);
   const boxes: Uint8Array[] = [];
   let heard = 0;
@@ -464,5 +465,119 @@ export function mp4Skeleton(): Mp4Skeleton {
   const skeleton = () =>
     joinedBytes(open?.toEnd === true ? [...boxes, skeletonBoxOf(open)] : boxes);
 
-  return { take, startsLikeMp4: () => !first, skeleton };
+  return { take, recognized: () => !first, skeleton };
+}
+
+const EBML_HEADER_MAX_BYTES = 12;
+
+const EBML_EMPTY_SIZE = 0x80;
+
+const WEBM_KEPT: ReadonlySet<number> = new Set([EBML_ID.HEADER, EBML_ID.TRACKS]);
+
+interface OpenEbmlElement {
+  readonly header: Uint8Array;
+  readonly kept: boolean;
+  readonly parts: Uint8Array[];
+  remaining: number;
+}
+
+function emptyEbmlElement(header: Uint8Array): Uint8Array {
+  const id = readVint(header, 0, true);
+
+  return joinedBytes([header.subarray(0, id?.length ?? 0), Uint8Array.of(EBML_EMPTY_SIZE)]);
+}
+
+export function webmSkeleton(): MediaSkeleton {
+  const header = new Uint8Array(EBML_HEADER_MAX_BYTES);
+  const elements: Uint8Array[] = [];
+  let heard = 0;
+  let open: OpenEbmlElement | undefined;
+  let segmentLeft: number | undefined;
+  let stopped = false;
+  let first = true;
+
+  const spent = (count: number) => {
+    if (segmentLeft === undefined) return;
+    segmentLeft -= count;
+
+    if (segmentLeft <= 0) segmentLeft = undefined;
+  };
+
+  const close = (element: OpenEbmlElement) => {
+    if (element.kept) elements.push(joinedBytes([element.header, ...element.parts]));
+    open = undefined;
+  };
+
+  const openElement = (id: number, bytes: Uint8Array, size: number) => {
+    const inSegment = segmentLeft !== undefined;
+    const refused = (first && id !== EBML_ID.HEADER) || (inSegment && id === EBML_ID.CLUSTER);
+    first = false;
+
+    if (refused) {
+      stopped = true;
+
+      return;
+    }
+
+    if (!inSegment && id === EBML_ID.SEGMENT) {
+      elements.push(bytes);
+      segmentLeft = size > 0 ? size : undefined;
+
+      return;
+    }
+
+    if (size === Number.POSITIVE_INFINITY) {
+      stopped = true;
+
+      return;
+    }
+
+    spent(bytes.length);
+    const kept = WEBM_KEPT.has(id);
+
+    if (!kept) elements.push(emptyEbmlElement(bytes));
+    open = { header: bytes, kept, parts: [], remaining: size };
+
+    if (size === 0) close(open);
+  };
+
+  const hear = (byte: number) => {
+    header[heard] = byte;
+    heard += 1;
+    const parsed = readHeader(header.subarray(0, heard), 0, Number.POSITIVE_INFINITY);
+
+    if (parsed === undefined) {
+      if (heard === EBML_HEADER_MAX_BYTES) stopped = true;
+
+      return;
+    }
+
+    heard = 0;
+    openElement(parsed.id, header.slice(0, parsed.body), parsed.end - parsed.body);
+  };
+
+  const take = (chunk: Uint8Array) => {
+    let at = 0;
+
+    while (!stopped && at < chunk.length) {
+      if (open === undefined) {
+        hear(chunk[at] ?? 0);
+        at += 1;
+      } else {
+        const count = Math.min(open.remaining, chunk.length - at);
+
+        if (open.kept) open.parts.push(chunk.slice(at, at + count));
+        open.remaining -= count;
+        spent(count);
+        at += count;
+
+        if (open.remaining === 0) close(open);
+      }
+    }
+  };
+
+  const skeleton = () =>
+    joinedBytes(open?.kept === true ? [...elements, open.header, ...open.parts] : elements);
+
+  return { take, recognized: () => !first && elements.length > 0, skeleton };
 }

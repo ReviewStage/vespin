@@ -19,6 +19,32 @@ function paddedPastHead(mp4: Uint8Array): Uint8Array {
   return padded;
 }
 
+function ebmlElement(id: readonly number[], payload: Uint8Array): Uint8Array {
+  const size = new Uint8Array(8);
+  size[0] = 0x01;
+  new DataView(size.buffer).setUint32(4, payload.length);
+
+  return Uint8Array.from([...id, ...size, ...payload]);
+}
+
+function webmWithLongVoid(): Uint8Array {
+  const docType = ebmlElement([0x42, 0x82], new TextEncoder().encode("webm"));
+  const video = ebmlElement([0xe0], Uint8Array.from([0xb0, 0x81, 4, 0xba, 0x81, 3]));
+
+  return Uint8Array.from([
+    ...ebmlElement([0x1a, 0x45, 0xdf, 0xa3], docType),
+    0x18,
+    0x53,
+    0x80,
+    0x67,
+    0x01,
+    ...Array.from({ length: 7 }, () => 0xff),
+    ...ebmlElement([0xec], new Uint8Array(PADDING_BYTES)),
+    ...ebmlElement([0x16, 0x54, 0xae, 0x6b], ebmlElement([0xae], video)),
+    ...ebmlElement([0x1f, 0x43, 0xb6, 0x75], new Uint8Array(4)),
+  ]);
+}
+
 function sampledInChunks(bytes: Uint8Array): Uint8Array {
   const sampler = mediaSampler();
 
@@ -40,6 +66,11 @@ test.each([
     "an M4A whose index comes last",
     paddedPastHead(m4aBytes()),
     { contentType: "audio/mp4", width: 0, height: 0 },
+  ],
+  [
+    "a WebM whose tracks come after a long void",
+    webmWithLongVoid(),
+    { contentType: "video/webm", width: 4, height: 3 },
   ],
   ["a PNG", pngBytes(4, 3), { contentType: "image/png", width: 4, height: 3 }],
 ])("%s streamed in small chunks measures as the whole file does", (_name, bytes, expected) => {

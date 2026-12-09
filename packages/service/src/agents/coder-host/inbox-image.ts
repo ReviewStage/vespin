@@ -26,7 +26,7 @@ import {
   SANDBOX_UPLOAD_SECONDS,
   storeSandboxPhoneCopy,
 } from "../../storage/attachment-uploads.js";
-import { BlobStore, type BlobStoreFailure } from "../../storage/blob-store.js";
+import { BlobStore, type BlobStoreFailure, logBlobStoreFailure } from "../../storage/blob-store.js";
 import { PHONE_COPY, type PhoneCopyKind } from "../machine/agent-machine.js";
 import type { FileProbe, SandboxUpload } from "../machine/sandbox-upload.js";
 
@@ -208,7 +208,9 @@ export function retypedStored<Type extends string>(
     if (image.contentType === contentType) return { ...image, contentType };
     const reserved = yield* copiedUpload(image.stored.blobKey, contentType);
     const store = yield* BlobStore;
-    yield* store.delete([image.stored.blobKey]);
+    yield* store
+      .delete([image.stored.blobKey])
+      .pipe(Effect.tapError(logBlobStoreFailure), Effect.ignore);
 
     return keptAs(contentType, image.landed, reserved);
   });
