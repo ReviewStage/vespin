@@ -106,6 +106,7 @@ const ReleaseRowSchema = Schema.Struct({
   conversationId: Schema.String,
   usedAt: Schema.Date,
   state: StateSchema,
+  archivedAt: Schema.NullOr(Schema.Date),
 });
 
 export type AgentSandboxRelease = typeof ReleaseRowSchema.Type;
@@ -165,6 +166,7 @@ const findRelease = SqlSchema.findOneOption({
           conversationId: agentTable.conversationId,
           usedAt: agentSandboxTable.usedAt,
           state: agentSandboxTable.state,
+          archivedAt: agentTable.archivedAt,
         })
         .from(agentSandboxTable)
         .innerJoin(agentTable, eq(agentTable.id, agentSandboxTable.agentId))

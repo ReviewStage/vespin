@@ -268,6 +268,16 @@ const releasedHolding = (sandboxName: string) =>
       onSuccess: (way) => way === PUT_AWAY.PAUSE,
     });
 
+    if (pauses && row.value.archivedAt !== null) {
+      yield* api.delete(sandboxName).pipe(
+        Effect.catchTag("SandboxGone", () => Effect.void),
+        Effect.timeout(SANDBOX_RELEASE.DELETE_TIMEOUT),
+      );
+      yield* settleAgentSandboxRelease(sandboxName, AGENT_SANDBOX_STATE.RELEASED);
+
+      return SANDBOX_RELEASE_OUTCOME.RELEASED;
+    }
+
     if (pauses) {
       yield* api.pause(sandboxName).pipe(
         Effect.catchTag("SandboxGone", () => Effect.void),
