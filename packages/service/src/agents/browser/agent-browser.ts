@@ -47,10 +47,11 @@ import {
 } from "../../storage/blob-store.js";
 import { agentSandboxOf, openAgentSandboxPromptly, reopenedOf } from "../agent-sandbox-open.js";
 import { AgentImage, type AgentImageService } from "../coder-host/agent-image.js";
+import { droppedPortProxy, heldPortProxy } from "../held-port-proxy.js";
 import { copyUploaded, phoneVideoUploadAsk } from "../machine/phone-video.js";
 import { uploadFileAsk } from "../machine/sandbox-upload.js";
 import { sessionPlacedSandbox } from "../sandbox-placement.js";
-import { openPortProxy, type PortProxy, proxyFetch, proxySocket } from "../sandbox-port-proxy.js";
+import { type PortProxy, proxyFetch, proxySocket } from "../sandbox-port-proxy.js";
 import {
   CDP_FAILURE,
   type CdpCommand,
@@ -578,13 +579,10 @@ export function agentBrowserOver(
     startRecording: startRecordingIn,
     stopRecording: stopRecordingIn,
     connect: (sessionId) =>
-      Effect.andThen(
-        ensure(sessionId),
+      Effect.flatMap(ensured(sessionId), ({ running }) =>
         ownScope(
           Effect.gen(function* () {
-            const { running } = yield* ensured(sessionId);
-
-            const proxy = yield* openPortProxy(api, running).pipe(
+            const proxy = yield* heldPortProxy(api, running).pipe(
               Effect.catchTag("PortProxyRefused", () => bridgeFailed(BRIDGE_FAILURE.NO_PROXY)),
               Effect.mapError((failure) =>
                 Predicate.isTagged(failure, "BrowserUnreachable") ? failure : sandboxUnavailable(),
@@ -594,7 +592,12 @@ export function agentBrowserOver(
             const link = yield* dialer
               .dial(proxy)
               .pipe(
-                Effect.catch((failure) => bridgeFailed(BRIDGE_FAILURE.UNDIALED, failure.detail)),
+                Effect.catch((failure) =>
+                  Effect.andThen(
+                    droppedPortProxy(running),
+                    bridgeFailed(BRIDGE_FAILURE.UNDIALED, failure.detail),
+                  ),
+                ),
               );
 
             return yield* cdpSessionOver(link);

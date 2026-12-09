@@ -13,7 +13,18 @@ import {
   SandboxUnavailable,
 } from "@repo/sandbox";
 import { MEMORY_PROVIDER, memorySandbox, sandboxRegistryOver } from "@repo/sandbox/testing";
-import { type Cause, Effect, Layer, Option, Predicate, Queue, Ref, Schema, Stream } from "effect";
+import {
+  type Cause,
+  Effect,
+  Layer,
+  Option,
+  Predicate,
+  Queue,
+  Redacted,
+  Ref,
+  Schema,
+  Stream,
+} from "effect";
 import {
   AgentBrowser,
   BROWSER_UNREACHABLE,
@@ -31,7 +42,7 @@ import {
 } from "../agents/browser/sandbox-recorder.js";
 import type { AgentImageService } from "../agents/coder-host/agent-image.js";
 import { UPLOAD_URL_VARIABLE } from "../agents/machine/sandbox-upload.js";
-import { PORT_PROXY_SOURCE } from "../agents/sandbox-port-proxy.js";
+import { PORT_PROXY, PORT_PROXY_SOURCE, PortProxyKey } from "../agents/sandbox-port-proxy.js";
 import { fixtureAgentImage } from "./agent-image-fake.js";
 import type { MemoryBlobStore } from "./blob-store-fake.js";
 
@@ -193,7 +204,12 @@ const FAKE_SANDBOX = {
 
 export const FAKE_IMAGE: AgentImageService = fixtureAgentImage();
 
-const FAKE_PROXY_BEARER = "fixture-port-proxy-bearer-0123456789abcdefg";
+const FAKE_PROXY_BEARER_FILE = `/home/vercel-sandbox/${PORT_PROXY.BEARER_FILE}`;
+
+export const fakePortProxyKey = Layer.succeed(
+  PortProxyKey,
+  Redacted.make("fixture-auth-secret-0123456789abcdefg"),
+);
 
 const FAKE_RECORDING_PATH = `/home/vercel-sandbox/${SANDBOX_RECORDING.VIDEO}`;
 
@@ -288,7 +304,7 @@ export function fakeSandboxApi(scenario: FakeSandboxScenario) {
         }
 
         if (ask.args.includes(PORT_PROXY_SOURCE)) {
-          return { exitCode: 0, stdout: `${FAKE_PROXY_BEARER}\n`, stderr: "" };
+          return { exitCode: 0, stdout: `${FAKE_PROXY_BEARER_FILE}\n`, stderr: "" };
         }
 
         if (ask.args.includes(RECORDER_SOURCE)) {
@@ -323,6 +339,7 @@ export function fakeSandboxApi(scenario: FakeSandboxScenario) {
 
         return { exitCode, stdout: `${stdout}\n`, stderr: "" };
       }),
+    writeFiles: () => refused() ?? Effect.void,
     route: (_target, port) =>
       refused() ?? Effect.succeed({ port, url: `https://sbx-fixture-${port}.memory` }),
   };
