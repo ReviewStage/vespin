@@ -295,7 +295,7 @@ patchedDependencies:
     hash: 7ca13d4eae253043e26c18439fea7b4e4f2dabf7d900fa1bd2bd293f5ca493de
     path: patches/@computesdk__sail@1.0.35.patch
   '@computesdk/vercel@1.7.67':
-    hash: f4326c56c7d94d9c3a2b9c5fe47cad4303f3421eb29762958d7bd50af053e297
+    hash: 7a8d81a000827da7bbee4ece145a51122ce8ef941d080ba2493e0959af6d4532
     path: patches/@computesdk__vercel@1.7.67.patch
   '@expo/ui@58.0.27':
     hash: 1cb81b490fa1d1a215c067e7ce1bad8583177d3edc175453f7dd6c5ad4e520c0
@@ -1604,7 +1604,7 @@ importers:
         version: 1.0.35(patch_hash=7ca13d4eae253043e26c18439fea7b4e4f2dabf7d900fa1bd2bd293f5ca493de)
       '@computesdk/vercel':
         specifier: 'catalog:'
-        version: 1.7.67(patch_hash=f4326c56c7d94d9c3a2b9c5fe47cad4303f3421eb29762958d7bd50af053e297)
+        version: 1.7.67(patch_hash=7a8d81a000827da7bbee4ece145a51122ce8ef941d080ba2493e0959af6d4532)
       '@repo/wire':
         specifier: workspace:*
         version: link:../wire
@@ -12961,7 +12961,7 @@ snapshots:
       '@sailresearch/sdk': 0.18.3(patch_hash=d1aee429260283463c47b0ddbbead11c1c25a84c87c3990acf581213b12aea44)
       computesdk: 4.1.29(patch_hash=60eb49d846b6a3ddb1359b5caff960140adda1d4fbef56943ba8f2bf999250ff)
 
-  '@computesdk/vercel@1.7.67(patch_hash=f4326c56c7d94d9c3a2b9c5fe47cad4303f3421eb29762958d7bd50af053e297)':
+  '@computesdk/vercel@1.7.67(patch_hash=7a8d81a000827da7bbee4ece145a51122ce8ef941d080ba2493e0959af6d4532)':
     dependencies:
       '@computesdk/provider': 2.1.35
       '@vercel/sandbox': 4.1.0
