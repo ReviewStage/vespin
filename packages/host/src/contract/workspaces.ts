@@ -182,7 +182,7 @@ export const WORKSPACE_ACTS = declaredActs({
     input: tasksWorkspaceSlackBotChannelParamsSchema,
     output: workspaceSlackBotAnswerSchema,
     refusal:
-      "Slack didn't let the bot change that channel. If the bot was removed from Slack, disconnect Slack below and connect it again.",
+      "Could not change that channel. Check that the bot is still in Slack and that GitHub still reaches its repository.",
     panelOnly: true,
     door: ACT.ROW_WRITE,
   }),
