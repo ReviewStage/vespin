@@ -9,7 +9,7 @@ import {
   rmSync,
   statSync,
 } from "node:fs";
-import { createServer } from "node:net";
+import { createServer, isIP } from "node:net";
 import { homedir, networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
@@ -134,13 +134,15 @@ const DEADLINE = {
 
 const START_GAVE_UP_MS = 60_000;
 
-const EGRESS_EVENTS_LIMIT = 200;
-
 const INTERRUPTED_EXIT = 130;
 
 const TIMEOUT_EXIT = 124;
 
 const HTTPS_PORT = 443;
+
+const EGRESS_DENIAL = { CONNECT: "connect", READ_LIMIT: 1000 } as const;
+
+const IPV6 = 6;
 
 const GUEST = {
   GATEWAY_V4: HOST_VM_GUEST_GATEWAY,
@@ -653,28 +655,37 @@ const probeControl = async (run: Run, vm: string, name: string) => {
   return open;
 };
 
-const deniedLogged = async (run: Run, vm: string, address: string, port: number) => {
-  const answer = await generated(run, DEADLINE.READ_MS, (api) =>
-    api.getMachineEgressEvents(vm, { params: { limit: EGRESS_EVENTS_LIMIT } }),
-  ).catch(bestEffort(run, (words) => new Error(words)));
+const deniedDestination = (host: string, port: number) => {
+  if (isIP(host) === 0) return (dest: string) => dest.endsWith(`:${port}`);
+  const address = isIP(host) === IPV6 ? `[${host}]:${port}` : `${host}:${port}`;
 
-  if (answer instanceof Error) return `egress events unread: ${answer.message}`;
-
-  const denial = answer.events.findLast(
-    (event) => event.dest.includes(address) && event.dest.endsWith(`:${port}`),
-  );
-
-  return denial === undefined
-    ? `not among smolVM's egress denials (${cited(SMOLVM_READ.EGRESS_EVENTS)})`
-    : `smolVM denied ${denial.operation} to ${denial.dest} at ${denial.timestamp || "an unknown time"} (${cited(SMOLVM_READ.EGRESS_EVENTS)})`;
+  return (dest: string) => dest === address;
 };
 
-const refusalWords = (reached: boolean, timedOut: boolean, controlled: boolean) => {
+const denialsRecorded = async (run: Run, vm: string, host: string, port: number) => {
+  const names = deniedDestination(host, port);
+
+  const { events } = await generated(run, DEADLINE.READ_MS, (api) =>
+    api.getMachineEgressEvents(vm, { params: { limit: EGRESS_DENIAL.READ_LIMIT } }),
+  );
+
+  return events.filter((each) => each.operation === EGRESS_DENIAL.CONNECT && names(each.dest))
+    .length;
+};
+
+const refusalWords = (
+  reached: boolean,
+  timedOut: boolean,
+  controlled: boolean,
+  recorded: boolean,
+) => {
   if (!controlled) return "— probe never connected anywhere";
 
   if (reached) return "— connected";
 
-  return timedOut ? "— timed out, not refused" : undefined;
+  if (timedOut) return "— timed out, not refused";
+
+  return recorded ? undefined : "— failed, but smolvm recorded no egress denial for it";
 };
 
 const refusedProbe = async (
@@ -686,17 +697,18 @@ const refusedProbe = async (
   host: string,
   port: number,
 ) => {
-  const before = listener.hits();
+  const hitsBefore = listener.hits();
+  const denialsBefore = await denialsRecorded(run, vm, host, port);
   const { open, timedOut, ms, words } = await connects(run, vm, host, port);
-  const reached = open || listener.hits() > before;
-  const logged = await deniedLogged(run, vm, host, port);
-  const failed = refusalWords(reached, timedOut, controlled);
+  const reached = open || listener.hits() > hitsBefore;
+  const recorded = (await denialsRecorded(run, vm, host, port)) > denialsBefore;
+  const failed = refusalWords(reached, timedOut, controlled, recorded);
 
   checked(
     run,
     failed === undefined,
     `refused tcp ${host}:${port} (${name})`,
-    failed ?? `— refused in ${seconds(ms)} (${words || "no error"}; ${logged})`,
+    `${failed ?? `— refused in ${seconds(ms)}, recorded in ${cited(SMOLVM_READ.EGRESS_EVENTS)}`} (${words || "no error"})`,
   );
 };
 
