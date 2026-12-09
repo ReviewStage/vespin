@@ -38,5 +38,6 @@ export function hostSandboxOn(host: TestHost, tags: Readonly<Record<string, stri
     desiredState: HOST_SANDBOX_STATE.RUNNING,
     lastUsedAt: new Date("2026-12-07T12:00:00Z"),
     startedAt: new Date("2026-12-07T12:00:00Z"),
+    session: null,
   };
 }
