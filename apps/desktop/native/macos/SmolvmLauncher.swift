@@ -68,6 +68,7 @@ private struct SmolvmLauncher {
             "SMOLVM_LIB_DIR=\((engine as NSString).appendingPathComponent(LIB))",
             "SMOLVM_AGENT_ROOTFS=\((state as NSString).appendingPathComponent(ROOTFS))",
             "DOCKER_CONFIG=\(docker)",
+            "SMOLVM_ALLOW_HOST_LOOPBACK=0",
         ]
         let argv = arguments.map { strdup($0) } + [nil]
         let envp = environment.map { strdup($0) } + [nil]

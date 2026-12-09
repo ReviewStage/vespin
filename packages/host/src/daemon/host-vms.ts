@@ -13,6 +13,8 @@ import * as FileSystem from "effect/FileSystem";
 import { ChildProcess, type ChildProcessSpawner } from "effect/process";
 import { Reporter } from "../effect/seams.js";
 import {
+  SMOLVM_EGRESS_ACTION,
+  type SmolvmEgressRule,
   smolvmBootId,
   smolvmDelete,
   smolvmDrain,
@@ -38,6 +40,25 @@ const SMOLVM_STATE = {
   ROOTFS_PARTIAL: "agent-rootfs.partial",
   ROOTFS_STAMP: "agent-rootfs.version",
 } as const;
+
+const HOST_VM_DENIED_RANGES = [
+  "127.0.0.0/8",
+  "::1/128",
+  "10.0.0.0/8",
+  "172.16.0.0/12",
+  "192.168.0.0/16",
+  "fc00::/7",
+  "169.254.0.0/16",
+  "fe80::/10",
+  "100.64.0.0/10",
+  "224.0.0.0/4",
+  "ff00::/8",
+  "255.255.255.255/32",
+] as const;
+
+export const HOST_VM_EGRESS_RULES: readonly SmolvmEgressRule[] = HOST_VM_DENIED_RANGES.map(
+  (cidr) => ({ cidr, action: SMOLVM_EGRESS_ACTION.DENY }),
+);
 
 const SERVE_UP_WITHIN = Duration.seconds(60);
 

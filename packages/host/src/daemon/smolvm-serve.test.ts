@@ -119,6 +119,7 @@ describe("smolvmServeInstalled", () => {
       );
 
       expect(unit).toContain(`Environment="DOCKER_CONFIG=${docker}"`);
+      expect(unit).toContain(`Environment="SMOLVM_ALLOW_HOST_LOOPBACK=0"`);
       expect((yield* fileSystem.stat(docker)).mode & 0o777).toBe(0o700);
       expect(yield* fileSystem.readDirectory(docker)).toEqual([]);
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
