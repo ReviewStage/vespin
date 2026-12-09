@@ -19,6 +19,8 @@ import { buffer } from "node:stream/consumers";
 import { pipeline } from "node:stream/promises";
 import { parseArgs } from "node:util";
 import { SMOLVM_VERSION } from "@repo/agent-runner/pins";
+import { SANDBOX_IMAGE_REPOSITORY } from "@repo/features/sandbox-request-wire";
+import { SANDBOX_SIZE } from "@repo/features/sandbox-size";
 import { DARWIN_HOST, HOST_VM_EGRESS_RULES } from "@repo/host/daemon";
 import { Schema } from "effect";
 
@@ -61,7 +63,12 @@ const HOST_IMAGE_PIN = join(
 
 const UNPUBLISHED_DIGEST = /@sha256:0{64}$/u;
 
-const VM_SIZE = { CPUS: 2, MEMORY_MB: 2048 } as const;
+const MIB_A_GIB = 1024;
+
+const VM_SIZE = {
+  CPUS: SANDBOX_SIZE.VCPUS,
+  MEMORY_MB: SANDBOX_SIZE.VCPUS * SANDBOX_SIZE.MEMORY_GB_PER_VCPU * MIB_A_GIB,
+} as const;
 
 const NAME_PREFIX = "reproof";
 
@@ -1352,8 +1359,9 @@ const cleanedUp = async (run: Run) => {
 const imageOf = (given: string | undefined) => {
   if (given !== undefined) return given;
   const { image } = decodePin(readFileSync(HOST_IMAGE_PIN, "utf8"));
+  const digest = image.slice(image.lastIndexOf("@") + 1).trim();
 
-  return UNPUBLISHED_DIGEST.test(image) ? undefined : image;
+  return UNPUBLISHED_DIGEST.test(image) ? undefined : `${SANDBOX_IMAGE_REPOSITORY}@${digest}`;
 };
 
 const scriptArguments = () => {
