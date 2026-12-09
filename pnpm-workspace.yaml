@@ -149,6 +149,7 @@ overrides:
   "brace-expansion@>=2.0.0 <2.1.8": 2.1.8
   "plist>@xmldom/xmldom@<0.8.15": 0.8.15
   "@expo/plist>@xmldom/xmldom@<0.8.15": 0.8.15
+  "@vercel/sandbox>@vercel/oidc": "catalog:"
   "@xmldom/xmldom@>=0.9.0 <0.9.12": 0.9.12
   "app-builder-lib>js-yaml": 4.3.2
   "builder-util>js-yaml": 4.3.2
