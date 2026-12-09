@@ -896,13 +896,13 @@ function namesTopics<Read extends AnyLiveRead>(
   read: BoundLiveRead<Read>,
   asked: Readonly<Record<string, string | undefined>>,
 ) {
-  const synced = asked[LIVE_POLL.SYNC] !== undefined || asked[LIVE_POLL.PAGE] !== undefined;
+  const page = read.delta?.page === undefined ? undefined : asked[LIVE_POLL.PAGE];
 
-  return (
-    (read.delta !== undefined && synced) ||
-    read.cursor !== undefined ||
-    asked[LIVE_POLL.AFTER] !== undefined
-  );
+  if (read.delta !== undefined && (asked[LIVE_POLL.SYNC] !== undefined || page !== undefined)) {
+    return page === undefined || page === LIVE_FIRST_PAGE;
+  }
+
+  return asked[LIVE_POLL.AFTER] !== undefined;
 }
 
 function admittedBeside<Read extends AnyLiveRead>(
