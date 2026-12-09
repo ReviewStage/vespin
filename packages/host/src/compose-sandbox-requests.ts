@@ -217,6 +217,7 @@ interface FollowedCommand {
 interface CommandFollowing {
   readonly followed: (name: string, commandId: string) => Effect.Effect<FollowedCommand>;
   readonly forgotten: (name: string) => Effect.Effect<void>;
+  readonly forgottenCommands: (name: string, commandIds: readonly string[]) => Effect.Effect<void>;
 }
 
 const failed = (reason: string): SandboxOutcome => ({
@@ -367,24 +368,41 @@ const commandFollowing = (socket: string, followers: FiberSet.FiberSet) => {
       return command;
     });
 
+  const left = (gone: readonly FollowedCommand[]) => {
+    const fibers = gone.flatMap((command) => (command.fiber === undefined ? [] : [command.fiber]));
+
+    return Effect.andThen(
+      Fiber.interruptAll(fibers),
+      Effect.forEach(gone, (command) => endedWith(command, { reason: REASON.VM_LEFT }), {
+        discard: true,
+      }),
+    );
+  };
+
   const forgotten = (name: string) =>
     Effect.suspend(() => {
       const inVm = [...(commands.get(name)?.values() ?? [])];
       commands.delete(name);
 
-      const fibers = inVm.flatMap((command) =>
-        command.fiber === undefined ? [] : [command.fiber],
-      );
-
-      return Effect.andThen(
-        Fiber.interruptAll(fibers),
-        Effect.forEach(inVm, (command) => endedWith(command, { reason: REASON.VM_LEFT }), {
-          discard: true,
-        }),
-      );
+      return left(inVm);
     });
 
-  return { followed, forgotten } satisfies CommandFollowing;
+  const forgottenCommands = (name: string, commandIds: readonly string[]) =>
+    Effect.suspend(() => {
+      const inVm = commands.get(name);
+
+      const gone = commandIds.flatMap((commandId) => {
+        const command = inVm?.get(commandId);
+
+        inVm?.delete(commandId);
+
+        return command === undefined ? [] : [command];
+      });
+
+      return left(gone);
+    });
+
+  return { followed, forgotten, forgottenCommands } satisfies CommandFollowing;
 };
 
 const commandAnswers = (socket: string, following: CommandFollowing) => {
@@ -727,29 +745,33 @@ const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing
     };
   });
 
-  const staleExecsEnded = (name: string) =>
-    smolvmExecSessions(socket, name).pipe(
-      Effect.flatMap((execs) =>
-        Effect.forEach(
-          execs.filter((exec) => exec.state !== SMOLVM_EXEC_STATE.EXITED),
-          (exec) => smolvmExecSessionKill(socket, name, exec.execId),
-          { discard: true },
-        ),
-      ),
-      Effect.andThen(following.forgotten(name)),
+  const unendedExecsOf = (name: string) =>
+    Effect.map(smolvmExecSessions(socket, name), (execs) =>
+      execs.filter((exec) => exec.state !== SMOLVM_EXEC_STATE.EXITED).map((exec) => exec.execId),
     );
 
+  const execsEnded = (name: string, execIds: readonly string[]) =>
+    Effect.forEach(execIds, (execId) => smolvmExecSessionKill(socket, name, execId), {
+      discard: true,
+    }).pipe(Effect.andThen(following.forgottenCommands(name, execIds)));
+
   const startedAfresh = (name: string, machine: SmolvmMachine) =>
-    (isPaused(machine) ? smolvmStop(socket, name) : Effect.void).pipe(
+    (isPaused(machine) || isRunning(machine) ? smolvmStop(socket, name) : Effect.void).pipe(
+      Effect.andThen(following.forgotten(name)),
       Effect.andThen(smolvmStart(socket, name)),
       Effect.map((started): Woken => ({ machine: started, restarted: true })),
     );
 
   const resumedNatively = (name: string, machine: SmolvmMachine) =>
-    Effect.flatMap(smolvmResume(socket, name), (resumed) =>
-      resumed.kind === SMOLVM_RESUMED.RESUMED
-        ? Effect.as(staleExecsEnded(name), { machine: resumed.machine, restarted: false })
-        : startedAfresh(name, machine),
+    Effect.flatMap(unendedExecsOf(name), (leftAcrossPause) =>
+      Effect.flatMap(smolvmResume(socket, name), (resumed) =>
+        resumed.kind === SMOLVM_RESUMED.RESUMED
+          ? execsEnded(name, leftAcrossPause).pipe(
+              Effect.as<Woken>({ machine: resumed.machine, restarted: false }),
+              Effect.catch(() => startedAfresh(name, resumed.machine)),
+            )
+          : startedAfresh(name, machine),
+      ),
     );
 
   const woken = (name: string) =>
