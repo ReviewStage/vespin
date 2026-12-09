@@ -207,6 +207,7 @@ const answering = (
       client,
       socket,
       arch: DEVICE_ARCH.ARM64,
+      restarted: true,
       switchedOn: Stream.make(true),
     });
 
@@ -238,6 +239,8 @@ interface Queued {
 interface HostingOptions extends FakeSmolvmOptions {
   readonly unsavedAnswers?: number;
   readonly standing?: string;
+  readonly restarted?: boolean;
+  readonly machines?: ReadonlyArray<readonly [string, string]>;
 }
 
 const CREATE_ARGS = {
@@ -254,7 +257,7 @@ const hosting = (queued: readonly Queued[], options: HostingOptions = {}) =>
   Effect.gen(function* () {
     const folder = yield* temporaryDirectoryScoped();
     const socket = path.join(folder, "s.sock");
-    const machines = new Map<string, string>();
+    const machines = new Map<string, string>(options.machines);
 
     if (options.standing !== undefined) machines.set(SANDBOX, options.standing);
     const smolvm = yield* fakeSmolvm(socket, machines, options);
@@ -305,6 +308,7 @@ const hosting = (queued: readonly Queued[], options: HostingOptions = {}) =>
       client,
       socket,
       arch: DEVICE_ARCH.ARM64,
+      restarted: options.restarted ?? true,
       switchedOn: Stream.make(true),
     });
 
@@ -454,20 +458,31 @@ describe("composeSandboxRequests", () => {
     }),
   );
 
-  it.effect("stops the VMs it finds running when it starts, and only those", () =>
-    Effect.gen(function* () {
-      const machines = new Map([
-        ["left-running", "running"],
-        ["left-stopped", "stopped"],
-      ]);
+  it.effect.each([
+    { restarted: true, leftRunning: "stopped" },
+    { restarted: false, leftRunning: "running" },
+  ])(
+    "stops the VMs left running only when smolvm serve started again: $restarted",
+    ({ restarted, leftRunning }) =>
+      Effect.gen(function* () {
+        const host = yield* hosting(
+          [{ id: REQUEST_ID, kind: SANDBOX_REQUEST_KIND.GET, args: {} }],
+          {
+            restarted,
+            machines: [
+              ["left-running", "running"],
+              ["left-stopped", "stopped"],
+            ],
+          },
+        );
 
-      yield* answering(machines, SANDBOX_REQUEST_KIND.GET);
+        yield* Deferred.await(host.settled);
 
-      expect(Object.fromEntries(machines)).toEqual({
-        "left-running": "stopped",
-        "left-stopped": "stopped",
-      });
-    }),
+        expect(Object.fromEntries(host.machines)).toEqual({
+          "left-running": leftRunning,
+          "left-stopped": "stopped",
+        });
+      }).pipe(Effect.scoped, Effect.provide(hostLayer)),
   );
 
   it.effect("answers one VM's requests in the order they were queued", () =>

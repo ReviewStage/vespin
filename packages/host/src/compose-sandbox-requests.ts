@@ -91,6 +91,7 @@ interface SandboxRequestsDependencies {
   readonly client: SandboxRequestsClient;
   readonly socket: string;
   readonly arch: DeviceArch;
+  readonly restarted: boolean;
   readonly switchedOn: Stream.Stream<boolean>;
 }
 
@@ -369,7 +370,7 @@ export function composeSandboxRequests(
   dependencies: SandboxRequestsDependencies,
 ): Effect.Effect<Composer, never, Reporter | HttpClient.HttpClient> {
   return Effect.gen(function* () {
-    const { deviceId, client, socket, arch, switchedOn } = dependencies;
+    const { deviceId, client, socket, arch, restarted, switchedOn } = dependencies;
     const gate = yield* SubscriptionRef.make(false);
 
     const asking = SubscriptionRef.changes(gate).pipe(
@@ -448,7 +449,7 @@ export function composeSandboxRequests(
         Stream.runForEach(switchedOn, (on) => SubscriptionRef.set(gate, on)),
       );
 
-      yield* stoppedLeftRunning(socket);
+      if (restarted) yield* stoppedLeftRunning(socket);
       const answering = yield* FiberSet.make();
       yield* Effect.forkScoped(followed(answering));
     }).pipe(Effect.provideContext(services));
