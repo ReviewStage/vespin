@@ -53,6 +53,14 @@ const SEAL_PURPOSE = {
     DATA_KEY: "luke/slack-manager-bot-token/data-key",
     SECRET: "luke/slack-manager-bot-token/token",
   },
+  SLACK_CONFIG_ACCESS_TOKEN: {
+    DATA_KEY: "luke/slack-config-access-token/data-key",
+    SECRET: "luke/slack-config-access-token/token",
+  },
+  SLACK_CONFIG_REFRESH_TOKEN: {
+    DATA_KEY: "luke/slack-config-refresh-token/data-key",
+    SECRET: "luke/slack-config-refresh-token/token",
+  },
 } as const;
 
 type SealPurpose = (typeof SEAL_PURPOSE)[keyof typeof SEAL_PURPOSE];
@@ -131,6 +139,19 @@ export const SLACK_MANAGER_SECRET = {
 
 export type SlackManagerSecret = (typeof SLACK_MANAGER_SECRET)[keyof typeof SLACK_MANAGER_SECRET];
 
+export interface SlackConfigTokenOwner {
+  readonly organizationId: string;
+  readonly userId: string;
+  readonly teamId: string;
+}
+
+export const SLACK_CONFIG_TOKEN = {
+  ACCESS: "access_token",
+  REFRESH: "refresh_token",
+} as const;
+
+export type SlackConfigTokenKind = (typeof SLACK_CONFIG_TOKEN)[keyof typeof SLACK_CONFIG_TOKEN];
+
 const SealedColumnSchema = Schema.Struct({
   keyVersion: Schema.Number,
   sealedDataKey: Schema.String,
@@ -177,6 +198,11 @@ const SLACK_MANAGER_PURPOSE = {
   [SLACK_MANAGER_SECRET.CLIENT_SECRET]: SEAL_PURPOSE.SLACK_MANAGER_CLIENT_SECRET,
   [SLACK_MANAGER_SECRET.SIGNING_SECRET]: SEAL_PURPOSE.SLACK_MANAGER_SIGNING_SECRET,
   [SLACK_MANAGER_SECRET.BOT_TOKEN]: SEAL_PURPOSE.SLACK_MANAGER_BOT_TOKEN,
+} as const;
+
+const SLACK_CONFIG_PURPOSE = {
+  [SLACK_CONFIG_TOKEN.ACCESS]: SEAL_PURPOSE.SLACK_CONFIG_ACCESS_TOKEN,
+  [SLACK_CONFIG_TOKEN.REFRESH]: SEAL_PURPOSE.SLACK_CONFIG_REFRESH_TOKEN,
 } as const;
 
 function additionalData(purpose: string, names: SealNames, version?: number): Buffer {
@@ -632,4 +658,40 @@ export function openSlackManagerSecret(
   );
 
   return secret === undefined ? Result.fail(PROVIDER_KEY_UNREADABLE) : Result.succeed(secret);
+}
+
+function slackConfigNames(owner: SlackConfigTokenOwner): SealNames {
+  return [owner.organizationId, owner.userId, owner.teamId];
+}
+
+export function sealSlackConfigToken(
+  ring: KeyRing,
+  owner: SlackConfigTokenOwner,
+  which: SlackConfigTokenKind,
+  token: Redacted.Redacted<string>,
+): string {
+  const purpose = SLACK_CONFIG_PURPOSE[which];
+
+  return encodeSealedColumn(sealSecret(ring, purpose, slackConfigNames(owner), token));
+}
+
+export function openSlackConfigToken(
+  ring: KeyRing,
+  owner: SlackConfigTokenOwner,
+  which: SlackConfigTokenKind,
+  column: string,
+): Result.Result<Redacted.Redacted<string>, ProviderKeyUnreadable> {
+  const read = decodeSealedColumn(column);
+
+  if (Result.isFailure(read)) return Result.fail(PROVIDER_KEY_UNREADABLE);
+
+  const token = openSecret(
+    ring,
+    SLACK_CONFIG_PURPOSE[which],
+    slackConfigNames(owner),
+    read.success,
+    read.success.sealed,
+  );
+
+  return token === undefined ? Result.fail(PROVIDER_KEY_UNREADABLE) : Result.succeed(token);
 }
