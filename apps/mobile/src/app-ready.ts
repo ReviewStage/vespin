@@ -63,8 +63,6 @@ let notReadyCounted = false;
 
 let firstShownKept: boolean | undefined;
 
-let firstShownAt: number | undefined;
-
 let signedInAt: number | undefined;
 
 let leftSinceSignIn = false;
@@ -359,7 +357,6 @@ export function noteSignedIn(): void {
   leftSinceSignIn = false;
   counted = false;
   firstShownKept = undefined;
-  firstShownAt = undefined;
   landedOn = undefined;
   forgetInboxKept();
 
@@ -443,7 +440,6 @@ function useReadyCount(
   useEffect(() => {
     if (counted || !shown) return;
     firstShownKept ??= keptRows;
-    firstShownAt ??= sinceLaunch();
 
     const after =
       signedInAt !== undefined
@@ -473,7 +469,7 @@ function useReadyCount(
       signedInAt !== undefined
         ? performance.now() - signedInAt
         : after === PRODUCT_READY_AFTER.LAUNCH
-          ? firstShownAt
+          ? launchPhaseMs(LAUNCH_PHASE.ROWS_DRAWN)
           : sinceStart === undefined
             ? undefined
             : sinceStart - from;

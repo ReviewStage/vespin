@@ -44,7 +44,9 @@ import {
   Fiber,
   FileSystem,
   Layer,
+  Option,
   PlatformError,
+  Schema,
   Scope,
   Stream,
 } from "effect";
@@ -67,7 +69,11 @@ import {
   type SqlitePrimitives,
 } from "./kept-sqlite.js";
 import { localCopy } from "./local-copy.js";
-import { LocalDatabaseDriver } from "./local-database.js";
+import {
+  type LocalDatabaseConnection,
+  LocalDatabaseDriver,
+  type LocalDatabaseValue,
+} from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { nodeSqliteDriverLayer, nodeSqlitePrimitives } from "./node/index.js";
 import {
@@ -176,6 +182,48 @@ const RESTORES_HELD_PLATFORM = Layer.mergeAll(
       kept: DEVICE_KEPT_KINDS,
     },
   }),
+);
+
+let archivedReads: Promise<void> | undefined;
+
+const ARCHIVED_ID = "4a7e0c3d-2b1f-4e5a-9c8d-";
+
+const KEYED_READ = Schema.fromJsonString(
+  Schema.Array(Schema.Tuple([Schema.String, Schema.String])),
+);
+
+const archivedAlone = (parameter: LocalDatabaseValue): boolean => {
+  const keyed = Schema.decodeUnknownOption(KEYED_READ)(parameter);
+
+  return (
+    Option.isSome(keyed) &&
+    keyed.value.length > 0 &&
+    keyed.value.every(([, key]) => key.startsWith(ARCHIVED_ID))
+  );
+};
+
+const archivedHeld = (connection: LocalDatabaseConnection): LocalDatabaseConnection => ({
+  ...connection,
+  allAsync: async (sql, parameters) => {
+    const held = archivedReads;
+
+    if (held !== undefined && parameters.some(archivedAlone)) await held;
+
+    return connection.prepare(sql).all(...parameters);
+  },
+});
+
+const ARCHIVED_HELD_PLATFORM = Layer.mergeAll(
+  NodeFileSystem.layer,
+  NodePath.layer,
+  Layer.effect(
+    LocalDatabaseDriver,
+    Effect.gen(function* () {
+      const driver = yield* LocalDatabaseDriver;
+
+      return { ...driver, open: (file: string) => archivedHeld(driver.open(file)) };
+    }),
+  ).pipe(Layer.provide(nodeSqliteDriverLayer)),
 );
 
 const PLATFORMS = [
@@ -306,6 +354,63 @@ it.effect.each(PLATFORMS)(
         "by the list's follow from the kept cursor, with no whole read",
       );
     }).pipe(Effect.provide(platform)),
+);
+
+it.effect(
+  "at a relaunch over a large kept store, the kept list is said drawn with its unarchived agent before the archived agents behind it are read",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-kept-archived-");
+      const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
+      const working = agentListRow(INVITES, 20);
+
+      const archived = Array.from({ length: 300 }, (_, at) => ({
+        ...agentListRow(INVITES, 30 + at),
+        id: `${ARCHIVED_ID}${at.toString(16).padStart(12, "0")}`,
+        archivedAt: 1_000 + at,
+      }));
+
+      const launched = launchedOver(directory, "archived-key");
+      const quit = yield* Scope.make();
+      const before = yield* Scope.provide(quit)(launched);
+      const first = yield* Scope.provide(quit)(subject(service, { pool: before.pool }));
+      yield* first.call("TASKS_REFRESH", undefined);
+      yield* first.listed([working, ...archived]);
+      yield* Scope.close(quit, Exit.void);
+
+      const released = Promise.withResolvers<void>();
+      archivedReads = released.promise;
+
+      const { pool } = yield* launched;
+
+      const relaunching = yield* Effect.forkChild(
+        Effect.tap(subject(service, { pool }), (relaunched) => relaunched.settled),
+      );
+
+      for (let turn = 0; turn < 2_000 && relaunching.pollUnsafe() === undefined; turn += 1) {
+        yield* Effect.promise(() => new Promise<void>((resolve) => setImmediate(resolve)));
+      }
+
+      const stood = relaunching.pollUnsafe();
+      archivedReads = undefined;
+      released.resolve();
+      yield* Fiber.join(relaunching);
+
+      const said =
+        stood !== undefined && Exit.isSuccess(stood)
+          ? stood.value.told.find((view) => view.listed === true)
+          : undefined;
+
+      const saidAgents = said?.taskAgents?.map((each) => each.id) ?? [];
+      assert.ok(
+        saidAgents.includes(working.id),
+        "the list is said drawn with its unarchived agent",
+      );
+      assert.ok(
+        saidAgents.length < archived.length,
+        "while the archived agents behind it are still unread",
+      );
+    }).pipe(Effect.provide(ARCHIVED_HELD_PLATFORM)),
 );
 
 it.effect("with nothing kept, a list the service answers empty is said drawn", () =>

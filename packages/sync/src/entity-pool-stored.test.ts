@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "@effect/vitest";
-import { createLiveQueryCollection, IR, type LoadSubsetOptions } from "@tanstack/db";
+import { createLiveQueryCollection, type LoadSubsetOptions } from "@tanstack/db";
 import { Deferred, Effect, Exit, Fiber, Scope } from "effect";
 import {
   type CollectionsStore,
@@ -995,33 +995,24 @@ function seededHeld(file: string) {
   );
 }
 
-const firstOfHeld = (held: readonly string[]) => ({
-  where: new IR.Func("in", [new IR.PropRef(["id"]), new IR.Value(held.slice(0, 1))]),
-});
+const FIRST_OF_HELD: RestoredBehind<Row> = { with: (held) => held.slice(0, 1) };
 
-const keyedHeld = (keys: readonly string[]) => ({
-  where: new IR.Func("in", [new IR.PropRef(["id"]), new IR.Value([...keys])]),
-});
-
-function restoringFirst(pool: EntityPool, restores: RestoredBehind = { first: firstOfHeld }) {
+function restoringFirst(pool: EntityPool, restores: RestoredBehind<Row> = FIRST_OF_HELD) {
   return standing(pool, { owns: true, restores, ranks: RANKED, kept: KEPT });
 }
 
 const names = (rows: HeldRows<Row, FieldChange<Row>>) => rows.rows().map((row) => row.name);
 
-it.effect.each([
-  ["whole", { first: firstOfHeld }],
-  ["by their keys", { first: firstOfHeld, keyed: keyedHeld }],
-] as const)(
-  "a read restoring behind a first window stands with the first of its held keys read from disk, and once restored, the rest read %s, draws those same rows, in place, with the rest after them",
-  ([, restores]) =>
+it.effect(
+  "a read restoring behind a first window stands with the first of its held keys read from disk, and once restored, the rest read by their keys, draws those same rows, in place, with the rest after them",
+  () =>
     Effect.gen(function* () {
       const file = join(yield* folder, "account.sqlite");
       yield* seededHeld(file);
 
       const seen = yield* launch(file, (pool) =>
         Effect.gen(function* () {
-          const owner = yield* restoringFirst(pool, restores);
+          const owner = yield* restoringFirst(pool);
           const atStand = owner.rows.rows();
           yield* owner.rows.restored;
           const restored = owner.rows.rows();
@@ -1061,7 +1052,7 @@ it.effect("a read restoring more held keys than one part reads every part, in ra
       Effect.gen(function* () {
         const owner = yield* standing(pool, {
           ...read,
-          restores: { first: firstOfHeld, keyed: keyedHeld },
+          restores: FIRST_OF_HELD,
         });
 
         yield* owner.rows.restored;
@@ -1113,7 +1104,7 @@ it.effect(
 
       const seen = yield* launch(file, (pool) =>
         Effect.gen(function* () {
-          const owner = yield* restoringFirst(pool, { first: firstOfHeld, keyed: keyedHeld });
+          const owner = yield* restoringFirst(pool);
           yield* pool.write(writing(RENAMED, undefined), BO.id);
           yield* owner.rows.restored;
 
