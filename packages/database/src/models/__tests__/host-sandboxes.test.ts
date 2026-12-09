@@ -5,6 +5,7 @@ import { Effect, Option } from "effect";
 import { HOST_SANDBOX_STATE } from "../../schemas/host-sandbox.js";
 import { getTestDB, hostSandboxOn, openAccounts, openHost } from "../../testing/index.js";
 import {
+  claimIdleHostSandbox,
   hostMachineOf,
   hostSandboxesOnDevice,
   hostSandboxNamed,
@@ -43,6 +44,29 @@ it.layer(getTestDB())("host sandboxes", (it) => {
       assert.deepEqual(yield* hostSandboxesOnDevice(other, host.deviceId), []);
       assert.ok(Option.isSome(yield* hostMachineOf(owner, host.deviceId)));
       assert.deepEqual(yield* hostMachineOf(other, host.deviceId), Option.none());
+    }),
+  );
+
+  it.effect("are claimed idle only while still unused since the read, and only once", () =>
+    Effect.gen(function* () {
+      const { owner } = yield* openAccounts;
+      const host = yield* openHost(owner);
+      const idle = hostSandboxOn(host, { sessionId: randomUUID() });
+      const usedSince = hostSandboxOn(host, { sessionId: randomUUID() });
+      const before = new Date(idle.lastUsedAt.getTime() + 60_000);
+      const at = new Date(before.getTime() + 60_000);
+
+      yield* recordHostSandbox(idle);
+      yield* recordHostSandbox({ ...usedSince, lastUsedAt: before });
+
+      assert.deepEqual(
+        [
+          yield* claimIdleHostSandbox(idle.name, before, at),
+          yield* claimIdleHostSandbox(idle.name, before, at),
+          yield* claimIdleHostSandbox(usedSince.name, before, at),
+        ],
+        [true, false, false],
+      );
     }),
   );
 });

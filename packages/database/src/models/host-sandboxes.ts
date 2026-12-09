@@ -215,6 +215,25 @@ const findIdle = SqlSchema.findAll({
     ),
 });
 
+const claimIdle = SqlSchema.findAll({
+  Request: Schema.Struct({ name: Schema.String, before: Schema.Date, at: Schema.Date }),
+  Result: NamedSchema,
+  execute: ({ name, before, at }) =>
+    Database.use((db) =>
+      db
+        .update(hostSandboxTable)
+        .set({ lastUsedAt: at })
+        .where(
+          and(
+            eq(hostSandboxTable.name, name),
+            eq(hostSandboxTable.desiredState, HOST_SANDBOX_STATE.RUNNING),
+            lt(hostSandboxTable.lastUsedAt, before),
+          ),
+        )
+        .returning({ name: hostSandboxTable.name }),
+    ),
+});
+
 const setTags = SqlSchema.findAll({
   Request: Schema.Struct({
     name: Schema.String,
@@ -305,6 +324,14 @@ export function hostSandboxesTagged(
 
 export function markHostSandboxUsed(name: string, at: Date): HostSandboxEffect<boolean> {
   return Effect.map(setUsed({ name, at }), (rows) => rows.length > 0);
+}
+
+export function claimIdleHostSandbox(
+  name: string,
+  before: Date,
+  at: Date,
+): HostSandboxEffect<boolean> {
+  return Effect.map(claimIdle({ name, before, at }), (rows) => rows.length > 0);
 }
 
 export function idleHostSandboxes(
