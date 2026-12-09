@@ -197,7 +197,7 @@ interface CommandStdin {
 
 interface FollowedCommand {
   readonly ended: Deferred.Deferred<CommandEnd>;
-  readonly read: Deferred.Deferred<void>;
+  readonly read: Deferred.Deferred<void, VmStepFailed>;
   readonly stdin: CommandStdin;
   gone: boolean;
   stderr: Buffer;
@@ -264,7 +264,12 @@ const commandFollowing = (socket: string, followers: FiberSet.FiberSet) => {
   const commands = new Map<string, Map<string, FollowedCommand>>();
 
   const endedWith = (command: FollowedCommand, end: CommandEnd) =>
-    Effect.andThen(Deferred.succeed(command.ended, end), Deferred.succeed(command.read, undefined));
+    Effect.andThen(
+      Deferred.succeed(command.ended, end),
+      "exitCode" in end
+        ? Deferred.succeed(command.read, undefined)
+        : Deferred.fail(command.read, new VmStepFailed({ reason: end.reason })),
+    );
 
   const follow = (name: string, commandId: string, command: FollowedCommand) => {
     const readFrom = (after: number, unread: number): Effect.Effect<void> =>
@@ -289,12 +294,10 @@ const commandFollowing = (socket: string, followers: FiberSet.FiberSet) => {
               command.stderr = keptTail(command.stderr, Buffer.from(chunk.data, "base64"));
             }
 
-            return session.done
-              ? endedWith(command, endOf(session))
-              : Effect.andThen(
-                  Deferred.succeed(command.read, undefined),
-                  readFrom(session.next, 0),
-                );
+            return Effect.andThen(
+              Deferred.succeed(command.read, undefined),
+              session.done ? endedWith(command, endOf(session)) : readFrom(session.next, 0),
+            );
           },
         }),
       );
@@ -312,7 +315,7 @@ const commandFollowing = (socket: string, followers: FiberSet.FiberSet) => {
 
       const command: FollowedCommand = {
         ended: Deferred.makeUnsafe<CommandEnd>(),
-        read: Deferred.makeUnsafe<void>(),
+        read: Deferred.makeUnsafe<void, VmStepFailed>(),
         stdin: {
           one: Semaphore.makeUnsafe(1),
           written: new Set(),
