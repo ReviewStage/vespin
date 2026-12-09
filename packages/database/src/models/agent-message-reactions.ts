@@ -1,12 +1,12 @@
 import { MESSAGE_CHANNEL, MESSAGE_ROLE } from "@repo/wire";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, type SQLWrapper, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
-import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentMessageReaction } from "../schemas/agent-message-reaction.js";
-import { messages } from "../schemas/storage.js";
+import { messages, standingLine } from "../schemas/storage.js";
 import { agentVisibleTo } from "./workspace-store.js";
 
 type ReactionEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
@@ -40,6 +40,15 @@ export type AgentMessageReactionGiven = typeof AgentMessageReactionGivenSchema.T
 
 const reactor = alias(agentTable, "reactor");
 
+function agentSeenBy(readerId: string, agentId: SQLWrapper) {
+  return exists(
+    queryBuilder
+      .select({ one: agentTable.id })
+      .from(agentTable)
+      .where(and(eq(agentTable.id, agentId), agentVisibleTo(readerId))),
+  );
+}
+
 const findNewestLineFrom = SqlSchema.findOneOption({
   Request: Schema.Struct({
     userId: Schema.String,
@@ -59,6 +68,7 @@ const findNewestLineFrom = SqlSchema.findOneOption({
             eq(messages.role, MESSAGE_ROLE.USER),
             eq(messages.senderAgentId, senderAgentId),
             sql`${messages.metadata} ->> 'channel' = ${MESSAGE_CHANNEL.AGENT_MESSAGE}`,
+            standingLine(messages),
           ),
         )
         .orderBy(desc(messages.seq))
@@ -116,9 +126,14 @@ const findGiven = SqlSchema.findAll({
           reactorModel: reactor.model,
         })
         .from(agentMessageReaction)
-        .innerJoin(agentTable, eq(agentTable.id, agentMessageReaction.senderAgentId))
         .innerJoin(reactor, eq(reactor.id, agentMessageReaction.reactorAgentId))
-        .where(and(eq(agentMessageReaction.senderAgentId, senderAgentId), agentVisibleTo(readerId)))
+        .where(
+          and(
+            eq(agentMessageReaction.senderAgentId, senderAgentId),
+            agentSeenBy(readerId, agentMessageReaction.senderAgentId),
+            agentSeenBy(readerId, agentMessageReaction.reactorAgentId),
+          ),
+        )
         .orderBy(asc(agentMessageReaction.createdAt), asc(agentMessageReaction.reactorAgentId)),
     ),
 });

@@ -204,6 +204,7 @@
     "./schemas/slack-manager-app": "./src/schemas/slack-manager-app.js",
     "./schemas/storage": "./src/schemas/storage.js",
     "./schemas/voice-call": "./src/schemas/voice-call.js",
+    "./schemas/agent-message-reaction": "./src/schemas/agent-message-reaction.js",
     "./schemas/usage": "./src/schemas/usage.js",
     "./schemas/usage-charge": "./src/schemas/usage-charge.js",
     "./schemas/workspace-billing": "./src/schemas/workspace-billing.js",

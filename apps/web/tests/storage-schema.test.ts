@@ -38,6 +38,7 @@ const DECLARED_TABLES = [
   "agent_browser_tab",
   "agent_delegation",
   "agent_follower",
+  "agent_message_reaction",
   "agent_pin",
   "agent_pull_request",
   "agent_queue",

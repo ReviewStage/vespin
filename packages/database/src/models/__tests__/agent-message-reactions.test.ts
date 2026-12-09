@@ -32,6 +32,7 @@ const heardFrom = (
   target: { readonly userId: string; readonly conversationId: string },
   senderAgentId: string,
   seq: number,
+  withdrawnAt: Date | null = null,
 ) =>
   Effect.gen(function* () {
     const clientId = randomUUID();
@@ -48,6 +49,7 @@ const heardFrom = (
         sender: MESSAGE_SENDER.AGENT,
         senderName: "Worker",
         senderAgentId,
+        withdrawnAt,
       }),
     );
 
@@ -77,6 +79,7 @@ it.layer(getTestDB())("reactions on an agent's message", (it) => {
       yield* heardFrom(target, worker, 1);
       const newest = yield* heardFrom(target, worker, 2);
       yield* heardFrom(target, manager, 3);
+      yield* heardFrom(target, worker, 4, REACTED_AT);
 
       const line = yield* newestAgentLineFrom({ ...target, senderAgentId: worker });
 
@@ -91,6 +94,22 @@ it.layer(getTestDB())("reactions on an agent's message", (it) => {
         [newest, "👍", manager],
       ]);
       expect(yield* readAgentMessageReactions(outsider, worker)).toEqual([]);
+    }),
+  );
+
+  it.effect("name no reactor its reader cannot see", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount;
+      const stranger = yield* openAccount;
+      const workspaceId = yield* openWorkspace(owner);
+      const worker = yield* openAgentOnOwnTask(owner, workspaceId);
+      const hidden = yield* openAgentOnOwnTask(stranger, yield* openWorkspace(stranger));
+      const target = { userId: stranger, conversationId: yield* conversationOf(hidden) };
+      const line = yield* heardFrom(target, worker, 1);
+
+      yield* reactAgentMessage(thumbsUp(worker, line, hidden));
+
+      expect(yield* readAgentMessageReactions(owner, worker)).toEqual([]);
     }),
   );
 

@@ -128,6 +128,20 @@ export const AGENT_TRANSCRIPT_READ = liveRead({
       order: [["id", ORDER.ASC]],
       optional: true,
     }),
+    reactions: liveRows({
+      row: EffectSchema.Struct({
+        lineId: EffectSchema.String,
+        reactorAgentId: EffectSchema.String,
+        kind: EffectSchema.String,
+      }),
+      key: "lineId",
+      order: [
+        ["lineId", ORDER.ASC],
+        ["reactorAgentId", ORDER.ASC],
+        ["kind", ORDER.ASC],
+      ],
+      optional: true,
+    }),
   },
   olderParts: [
     "turns",
@@ -138,6 +152,7 @@ export const AGENT_TRANSCRIPT_READ = liveRead({
     "launch",
     "boot",
     "calls",
+    "reactions",
   ],
   beside: { head: EffectSchema.optionalKey(transcriptHeadSchema) },
   refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),
