@@ -24,7 +24,7 @@ import {
   PROVIDER_KEY_PROVIDER,
 } from "@repo/features/provider-key-wire";
 import { Sandbox, type SandboxError } from "@repo/sandbox";
-import { Data, DateTime, Duration, Effect, Option, Redacted } from "effect";
+import { Data, DateTime, Duration, Effect, Match, Option, Predicate, Redacted } from "effect";
 import type { AgentBaseSeam } from "../agents/coder-host/agent-image.js";
 import { onDeploymentSandbox } from "../agents/sandbox-placement.js";
 import { afterResponse } from "../http/after-response.js";
@@ -92,6 +92,10 @@ class LoginCommandFailed extends Data.TaggedError("LoginCommandFailed")<{
   readonly exitCode: number;
 }> {}
 
+class LoginStartFailed extends Data.TaggedError("LoginStartFailed")<{
+  readonly said: string;
+}> {}
+
 type LoginFailure = LoginCommandFailed | SandboxError;
 
 export interface GeminiPlanPoll {
@@ -140,13 +144,17 @@ function fileOf(line: string | undefined): string | undefined {
   return bytes.length === 0 || bytes.length > MAX_FILE_BYTES ? undefined : bytes.toString("utf8");
 }
 
-function failureSaid(failure: LoginFailure): string {
-  return failure._tag === "LoginCommandFailed"
-    ? `${failure.step} exited ${failure.exitCode}`
-    : failure._tag;
+const UNTAGGED_FAILURE = "an untagged failure";
+
+function failureSaid(failure: LoginFailure | LoginStartFailed): string {
+  return Match.value(failure).pipe(
+    Match.tag("LoginCommandFailed", (failed) => `${failed.step} exited ${failed.exitCode}`),
+    Match.tag("LoginStartFailed", (failed) => failed.said),
+    Match.orElse((failed) => failed._tag),
+  );
 }
 
-const loginFailureLogged = (what: string) => (failure: LoginFailure) =>
+const loginFailureLogged = (what: string) => (failure: LoginFailure | LoginStartFailed) =>
   Effect.logWarning(`A Google AI plan login's ${what} failed: ${failureSaid(failure)}`);
 
 const asRoot = (sandboxName: string, step: LoginStep, script: string) =>
@@ -226,6 +234,15 @@ const loginStarted = (label: string, fromBase: AgentBaseSeam) =>
 const loginProvisioned = (owner: GeminiPlanLoginOwner, label: string, fromBase: AgentBaseSeam) =>
   Effect.gen(function* () {
     const started = yield* loginStarted(label, fromBase).pipe(
+      Effect.mapError(
+        (cause) =>
+          new LoginStartFailed({
+            said:
+              Predicate.hasProperty(cause, "_tag") && Predicate.isString(cause._tag)
+                ? cause._tag
+                : UNTAGGED_FAILURE,
+          }),
+      ),
       Effect.tapError(loginFailureLogged("sandbox start")),
       Effect.option,
     );
@@ -336,9 +353,11 @@ export const pollGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function* (
       if (now.getTime() >= row.expiresAt.getTime()) return yield* settle(GEMINI_PLAN_LOGIN.EXPIRED);
 
       if (row.commandId === null) return answer(GEMINI_PLAN_LOGIN.STARTING);
+
       const exit = yield* api
         .commandExit(row.sandboxName, row.commandId, EXIT_READ)
         .pipe(Effect.tapError(loginFailureLogged("exit read")), Effect.option);
+
       const ended = Option.isSome(exit) && exit.value !== null;
 
       if (row.codeSentAt === null) {
@@ -410,6 +429,7 @@ export const sendGeminiPlanLoginCode = /* @__PURE__ */ Effect.fnUntraced(functio
       const typed = Redacted.value(code).replace(/\s/gu, "");
 
       if (typed === "") return GEMINI_PLAN_LOGIN.AWAITING_CODE;
+
       const sent = yield* codeHanded(row.sandboxName, typed).pipe(
         Effect.tapError(loginFailureLogged("code handoff")),
         Effect.option,
