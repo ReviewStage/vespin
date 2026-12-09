@@ -1,6 +1,6 @@
 import type { DetachedCommandAsk } from "./vocabulary.js";
 
-export const IN_FOLDER = 'cd "$1" || exit 1; shift; exec "$@"';
+const IN_FOLDER = 'cd "$1" || exit 1; shift; exec "$@"';
 
 const ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/u;
 

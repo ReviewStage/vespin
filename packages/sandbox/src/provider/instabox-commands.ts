@@ -23,6 +23,8 @@ const JOB_LOST = "job_lost";
 
 const NO_OUTPUT: CommandOutput = { stdout: "", stderr: "" };
 
+const STOPPED = { exitCode: undefined, output: NO_OUTPUT };
+
 function settled(result: CommandResult) {
   return {
     exitCode: result.timedOut ? BOUND_PASSED_EXIT : result.exitCode,
@@ -55,7 +57,7 @@ function ranAttached(box: InstaboxSandbox, ask: DetachedCommandAsk, within: Dura
       timeoutMs: Duration.toMillis(bound),
       signal: stopping.signal,
     })
-    .then(settled, finished);
+    .then(settled, (cause: unknown) => (stopping.signal.aborted ? STOPPED : finished(cause)));
 
   const process: NativeProcess = {
     id: "",
@@ -66,6 +68,7 @@ function ranAttached(box: InstaboxSandbox, ask: DetachedCommandAsk, within: Dura
       stopping.abort();
     },
     stdin: undefined,
+    released: () => undefined,
   };
 
   return process;
@@ -87,6 +90,7 @@ function jobProcess(handle: CommandHandle): NativeProcess {
       await handle.kill(sent);
     },
     stdin: undefined,
+    released: () => undefined,
   };
 }
 

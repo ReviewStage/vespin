@@ -23,6 +23,7 @@ import {
 import { type ProviderRefusal, REFUSAL, type RefusalClassifier, refused } from "./refusal.js";
 import { BeforeSandboxDelete, Sandbox, type SandboxService } from "./sandbox.js";
 import { scrubbedOutput } from "./scrubbed-output.js";
+import { isShellTierJob, shellTierAttached } from "./shell-tier-jobs.js";
 import {
   COMMAND_GONE,
   type CommandExit,
@@ -327,6 +328,15 @@ export interface ComputeSandboxConfig {
   readonly commands: NativeCommands;
 }
 
+function startedLate(started: NativeProcess, signal: AbortSignal): Promise<never> {
+  const settling = AbortSignal.timeout(Duration.toMillis(COMMAND_BOUND.KILL_SETTLE));
+
+  return started
+    .signaled(COMMAND_SIGNAL.KILL, settling)
+    .finally(() => started.released())
+    .then(() => Promise.reject(signal.reason));
+}
+
 export function computeSandbox(provider: Provider, config: ComputeSandboxConfig): SandboxService {
   const providerName = config.name ?? provider.name;
   const capabilities = capabilitiesOf(provider);
@@ -398,7 +408,21 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
 
   const processOf = (call: SandboxCall, target: SandboxTarget, commandId: string) =>
     Effect.flatMap(reached(call, target), (instance) =>
-      called(call, (signal) => config.commands.attach(instance, commandId, signal)),
+      called(call, (signal) =>
+        isShellTierJob(commandId)
+          ? shellTierAttached(instance, commandId)
+          : config.commands.attach(instance, commandId, signal),
+      ),
+    );
+
+  const attached = <A, R>(
+    call: SandboxCall,
+    target: SandboxTarget,
+    commandId: string,
+    use: (process: NativeProcess) => Effect.Effect<A, Refused, R>,
+  ) =>
+    Effect.acquireUseRelease(processOf(call, target, commandId), use, (process) =>
+      Effect.sync(() => process.released()),
     );
 
   const neutral = <A>(effect: Effect.Effect<A, Refused>): Effect.Effect<A, SandboxError> =>
@@ -546,8 +570,12 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
 
   const stopped = (process: NativeProcess) =>
     Effect.gen(function* () {
-      yield* signaled(process, COMMAND_SIGNAL.TERM);
-      const ended = yield* endedWithin(process, COMMAND_BOUND.STOP_GRACE);
+      yield* Effect.ignore(signaled(process, COMMAND_SIGNAL.TERM));
+
+      const ended = yield* Effect.orElseSucceed(
+        endedWithin(process, COMMAND_BOUND.STOP_GRACE),
+        Option.none,
+      );
 
       if (Option.isSome(ended)) return ended.value;
       yield* signaled(process, COMMAND_SIGNAL.KILL);
@@ -566,8 +594,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     );
 
   const exitOf = (target: SandboxTarget, commandId: string, within: Duration.Duration) =>
-    processOf(SANDBOX_CALL.CMD, target, commandId).pipe(
-      Effect.flatMap((process) => endedWithin(process, within)),
+    attached(SANDBOX_CALL.CMD, target, commandId, (process) => endedWithin(process, within)).pipe(
       Effect.map(
         (ended): CommandExit => (Option.isSome(ended) ? (ended.value ?? UNKNOWN_EXIT) : null),
       ),
@@ -579,11 +606,15 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       const ended = yield* endedWithin(process, within);
       const passed = Option.isNone(ended);
 
-      if (passed) yield* Effect.ignore(stopped(process));
+      if (passed) yield* stopped(process);
 
       const output = passed
         ? yield* Effect.orElseSucceed(outputOf(SANDBOX_CALL.CMD, process), Option.none)
         : yield* outputOf(SANDBOX_CALL.CMD, process);
+
+      if (!passed && Option.isNone(output)) {
+        return yield* unavailable(SANDBOX_CALL.CMD, "the command's output was not read in time");
+      }
 
       const written = Option.getOrElse(output, () => ({ stdout: "", stderr: "" }));
 
@@ -601,9 +632,9 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       ? Effect.fail(unsupported(SANDBOX_CALL.CMD, SANDBOX_CAPABILITY.STDIN))
       : Effect.succeed(process.stdin);
 
-  const inputHanded = (target: SandboxTarget, commandId: string, input: CommandInput) =>
+  const inputHanded = (process: NativeProcess, input: CommandInput) =>
     Effect.gen(function* () {
-      const stdin = yield* stdinOf(yield* processOf(SANDBOX_CALL.CMD, target, commandId));
+      const stdin = yield* stdinOf(process);
       yield* called(SANDBOX_CALL.CMD, (signal) => stdin.written(input.bytes, signal));
 
       if (input.close) yield* called(SANDBOX_CALL.CMD, (signal) => stdin.closed(signal));
@@ -692,11 +723,13 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
           const instance = yield* reached(SANDBOX_CALL.CMD, target);
           const within = ask.within ?? COMMAND_BOUND.RUN;
 
-          const process = yield* called(SANDBOX_CALL.CMD, (signal) =>
-            config.commands.run(instance, { ask, within }, signal),
+          return yield* Effect.acquireUseRelease(
+            called(SANDBOX_CALL.CMD, (signal) =>
+              config.commands.run(instance, { ask, within }, signal),
+            ),
+            (process) => ranBounded(process, within),
+            (process) => Effect.sync(() => process.released()),
           );
-
-          return yield* ranBounded(process, within);
         }),
       ),
     start: (target, ask) =>
@@ -709,19 +742,27 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
           const instance = yield* reached(SANDBOX_CALL.CMD, target);
 
           const process = yield* called(SANDBOX_CALL.CMD, (signal) =>
-            config.commands.start(instance, ask, signal),
+            config.commands
+              .start(instance, ask, signal)
+              .then((started) => (signal.aborted ? startedLate(started, signal) : started)),
           );
+
+          process.released();
 
           return process.id;
         }),
       ),
-    commandInput: (target, commandId, input) => neutral(inputHanded(target, commandId, input)),
+    commandInput: (target, commandId, input) =>
+      neutral(
+        attached(SANDBOX_CALL.CMD, target, commandId, (process) => inputHanded(process, input)),
+      ),
     commandExit: (target, commandId, within = COMMAND_WAIT.EXIT) =>
       neutral(exitOf(target, commandId, within)),
     commandStderrTail: (target, commandId, secrets = []) =>
       neutral(
-        processOf(SANDBOX_CALL.LOGS, target, commandId).pipe(
-          Effect.flatMap((process) => outputOf(SANDBOX_CALL.LOGS, process)),
+        attached(SANDBOX_CALL.LOGS, target, commandId, (process) =>
+          outputOf(SANDBOX_CALL.LOGS, process),
+        ).pipe(
           Effect.flatMap((output) =>
             Option.isNone(output)
               ? Effect.fail(unavailable(SANDBOX_CALL.LOGS, "no answer in time"))
@@ -733,8 +774,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       ),
     kill: (target, commandId) =>
       neutral(
-        processOf(SANDBOX_CALL.KILL, target, commandId).pipe(
-          Effect.flatMap(stopped),
+        attached(SANDBOX_CALL.KILL, target, commandId, stopped).pipe(
           Effect.asVoid,
           Effect.catchIf(isGone, () => Effect.void),
         ),

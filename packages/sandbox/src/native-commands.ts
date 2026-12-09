@@ -36,6 +36,7 @@ export interface NativeProcess {
   readonly output: (signal: AbortSignal) => Promise<CommandOutput>;
   readonly signaled: (sent: CommandSignal, signal: AbortSignal) => Promise<void>;
   readonly stdin: NativeStdin | undefined;
+  readonly released: () => void;
 }
 
 interface NativeRun {

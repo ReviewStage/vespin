@@ -98,6 +98,7 @@ export function memorySandbox(
     resumed: [],
     sent: [],
     started: { last: 0 },
+    shellTierJobs: [],
   };
 
   const clock = { now: () => Date.now() };

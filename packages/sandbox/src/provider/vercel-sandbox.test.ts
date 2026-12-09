@@ -3,7 +3,6 @@ import { assert, it } from "@effect/vitest";
 import { APIError, Command, CommandFinished, Sandbox as VercelSandbox } from "@vercel/sandbox";
 import { Effect, Predicate } from "effect";
 import { afterEach, vi } from "vitest";
-import { IN_FOLDER } from "../command-line.js";
 import { computeSandbox } from "../compute-sandbox.js";
 import { onInstance } from "../native-commands.js";
 import type { SandboxError } from "../vocabulary.js";
@@ -197,7 +196,7 @@ it.effect(
             "--",
             "bash",
             "-c",
-            IN_FOLDER,
+            'cd "$1" || exit 1; shift; exec "$@"',
             "bash",
             "/home/agent",
             "node",

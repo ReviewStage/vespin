@@ -33,6 +33,7 @@ function processOf(command: Command, stdin: boolean): NativeProcess {
           closed: (signal) => command.closeStdin({ abortSignal: signal }),
         }
       : undefined,
+    released: () => undefined,
   };
 }
 

@@ -9,6 +9,7 @@ import { Duration } from "effect";
 import { commandLine, commandWords, runsInPlace } from "../command-line.js";
 import {
   abortedWith,
+  COMMAND_SIGNAL,
   CommandGone,
   endWithin,
   NATIVE_BACKSTOP,
@@ -25,9 +26,7 @@ const SAIL_LAUNCH = {
 
 const LAUNCHER_SCRIPT = [
   `[ -n "\${${SAIL_LAUNCH.VARIABLE}+set}" ] || { printf '%s\\n' '${SAIL_LAUNCH.UNLAUNCHED_MARKER}' >&2; exit ${SAIL_LAUNCH.UNLAUNCHED_EXIT}; }`,
-  `launch=$${SAIL_LAUNCH.VARIABLE}`,
-  `unset ${SAIL_LAUNCH.VARIABLE}`,
-  'eval "$launch"',
+  `exec env -u ${SAIL_LAUNCH.VARIABLE} sh -c "$${SAIL_LAUNCH.VARIABLE}"`,
 ].join("\n");
 
 const SAIL_LAUNCHER: readonly string[] = ["sh", "-c", LAUNCHER_SCRIPT];
@@ -46,7 +45,7 @@ function processOf(execed: ExecProcess, id: string, reattached: boolean): Native
       if (
         reattached &&
         ran.exitCode === SAIL_LAUNCH.UNLAUNCHED_EXIT &&
-        ran.stderr.includes(SAIL_LAUNCH.UNLAUNCHED_MARKER)
+        ran.stderr === `${SAIL_LAUNCH.UNLAUNCHED_MARKER}\n`
       ) {
         throw new CommandGone({ detail: "Sail started a new launcher, not the command" });
       }
@@ -71,11 +70,12 @@ function processOf(execed: ExecProcess, id: string, reattached: boolean): Native
         signal,
         result().then(({ stdout, stderr }) => ({ stdout, stderr })),
       ),
-    signaled: (sent) => execed.cancel({ force: sent === "SIGKILL" }),
+    signaled: (sent) => execed.cancel({ force: sent === COMMAND_SIGNAL.KILL }),
     stdin: {
       written: (bytes) => execed.writeStdin(bytes),
       closed: () => execed.closeStdin(),
     },
+    released: () => execed.close(),
   };
 }
 
@@ -85,6 +85,10 @@ function launched(
   within: Duration.Duration | undefined,
 ): Promise<NativeProcess> {
   const id = randomUUID();
+
+  if (ask.env !== undefined && SAIL_LAUNCH.VARIABLE in ask.env) {
+    return Promise.reject(new Error(`${SAIL_LAUNCH.VARIABLE} is the Sail launcher's own variable`));
+  }
 
   return box
     .exec(SAIL_LAUNCHER, {

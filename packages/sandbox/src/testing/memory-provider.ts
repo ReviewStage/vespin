@@ -1,6 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { SANDBOX_PROVIDER } from "@repo/wire";
-import { type CommandResult, defineProvider, type InstanceInfo, type Provider } from "computesdk";
+import {
+  type CommandResult,
+  defineProvider,
+  type InstanceInfo,
+  type Provider,
+  REPLY_END,
+  REPLY_MARKER,
+} from "computesdk";
 import { Option, Schema } from "effect";
 import { commandWords } from "../command-line.js";
 import type { SandboxStateReader } from "../compute-sandbox.js";
@@ -90,6 +97,7 @@ export interface MemorySandboxHooks {
     sandbox: MemorySandboxRecord,
   ) => CommandRun | undefined | Promise<CommandRun | undefined>;
   readonly start?: (command: MemoryCommand, sandbox: MemorySandboxRecord) => void | Promise<void>;
+  readonly output?: (command: MemoryCommand) => void | Promise<void>;
   readonly outlives?: (command: MemoryCommand, sent: CommandSignal) => boolean;
   readonly creating?: (label: string) => Promise<void>;
   readonly destroying?: (name: string) => Promise<void>;
@@ -121,6 +129,15 @@ export interface MemorySandboxState {
   readonly resumed: { readonly name: string; readonly running: string }[];
   readonly sent: string[];
   readonly started: { last: number };
+  readonly shellTierJobs: MemoryShellTierJob[];
+}
+
+export interface MemoryShellTierJob {
+  readonly id: string;
+  readonly running: string;
+  exit: number | null;
+  readonly stdout: string;
+  readonly stderr: string;
 }
 
 interface MemoryHandle {
@@ -158,6 +175,14 @@ const UPLOAD_RUN = /^sh ('[^']+')$/u;
 const UPLOAD_SCRIPT_START = "set -e\n";
 
 const EXEC_ARGUMENT_BYTES = 131_072;
+
+const SHELL_TIER_SCRIPT = /sh -c "\$\(printf '%s' '([A-Za-z0-9+/=]+)' \| base64 -d\)"$/u;
+
+const SHELL_TIER_JOB = /\/\.computesdk\/jobs\/([A-Za-z0-9_-]+)"/u;
+
+const SHELL_TIER_CURSOR = /tail -c \+(\d+) /u;
+
+const SHELL_TIER_KILL = "printf 'SIG%s'";
 
 const SaidSchema = Schema.Struct({
   limit: Schema.optionalKey(Schema.String),
@@ -230,6 +255,28 @@ function counter(prefix: string): () => string {
 
 function answered(stdout: string, exitCode = 0, stderr = ""): CommandResult {
   return { stdout, stderr, exitCode, durationMs: 0 };
+}
+
+function replied(...lines: readonly string[]): CommandResult {
+  return answered(`${lines.join("\n")}\n`);
+}
+
+function shellTierScriptOf(command: string): string | undefined {
+  const encoded = SHELL_TIER_SCRIPT.exec(command)?.[1];
+
+  return encoded === undefined ? undefined : Buffer.from(encoded, "base64").toString("utf8");
+}
+
+function framedLog(job: MemoryShellTierJob): Buffer {
+  const frame = (tag: string, text: string) => {
+    const bytes = Buffer.from(text, "utf8");
+
+    return bytes.length === 0
+      ? Buffer.alloc(0)
+      : Buffer.concat([Buffer.from(`${tag}${bytes.length}\n`, "ascii"), bytes]);
+  };
+
+  return Buffer.concat([frame("O", job.stdout), frame("E", job.stderr)]);
 }
 
 function wordOf(text: string): string {
@@ -409,6 +456,7 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions): Me
     },
     output: async () => {
       refused(MEMORY_CALL.READ, made.name);
+      await hooks.output?.(made);
 
       return { stdout: made.stdout, stderr: made.stderr };
     },
@@ -426,6 +474,7 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions): Me
       },
       closed: async () => undefined,
     },
+    released: () => undefined,
   });
 
   const wokenOf = (handle: MemoryHandle) => {
@@ -483,9 +532,52 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions): Me
     return answered("");
   };
 
+  const shellTierJobOf = (record: MemorySandboxRecord, script: string) => {
+    const id = SHELL_TIER_JOB.exec(script)?.[1];
+
+    return state.shellTierJobs.find((each) => each.id === id && each.running === record.running);
+  };
+
+  const shellTierRead = (record: MemorySandboxRecord, script: string) => {
+    refused(MEMORY_CALL.READ, record.name);
+    const job = shellTierJobOf(record, script);
+
+    if (job === undefined) return replied(`${REPLY_MARKER} missing - - 0 0 -`, REPLY_END);
+    const cursor = Number(SHELL_TIER_CURSOR.exec(script)?.[1] ?? "1") - 1;
+    const log = job.exit === null ? Buffer.alloc(0) : framedLog(job);
+    const standing = job.exit === null ? "running" : "exited";
+    const code = job.exit === null ? "-" : String(job.exit);
+    const tail = log.length > cursor ? [log.subarray(cursor).toString("base64")] : [];
+
+    return replied(`${REPLY_MARKER} ${standing} ${code} - 0 ${log.length} 1`, ...tail, REPLY_END);
+  };
+
+  const shellTierKilled = (record: MemorySandboxRecord, script: string) => {
+    refused(MEMORY_CALL.KILL, record.name);
+    const job = shellTierJobOf(record, script);
+
+    if (job === undefined) return replied(`${REPLY_MARKER} missing`);
+
+    if (job.exit !== null) return replied(`${REPLY_MARKER} exited`);
+    job.exit = KILLED_EXIT;
+
+    return replied(`${REPLY_MARKER} ok`);
+  };
+
+  const shellTierAnswer = (record: MemorySandboxRecord, script: string) => {
+    if (script.includes(SHELL_TIER_KILL)) return shellTierKilled(record, script);
+
+    if (script.includes(REPLY_END)) return shellTierRead(record, script);
+
+    throw new Error("the memory provider answers only a shell-tier job's reads and kills");
+  };
+
   const runCommand = async (handle: MemoryHandle, command: string): Promise<CommandResult> => {
     const record = wokenOf(handle);
     state.sent.push(command);
+    const script = shellTierScriptOf(command);
+
+    if (script !== undefined) return shellTierAnswer(record, script);
     const upload = uploadOf(record, command);
 
     if (upload === undefined) {

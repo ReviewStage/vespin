@@ -1,5 +1,5 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index ee11c8fec85febd9b7992caa4522fad1d46b775c..df1ed125e2a0d696884bc7ac1f2de56afdafb869 100644
+index ee11c8fec85febd9b7992caa4522fad1d46b775c..8af5f6dd7ed599e58fd2c57e8bdf72df704319bb 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
 @@ -270,6 +270,15 @@ if [ "$max" -gt 0 ]; then
@@ -18,12 +18,12 @@ index ee11c8fec85febd9b7992caa4522fad1d46b775c..df1ed125e2a0d696884bc7ac1f2de56a
  function jobScript(job, vars, script) {
    let s = `J=${JOBS_DIR}
  d=$J/${shellQuote(job)}
-@@ -582,10 +591,27 @@ ${value}`;
+@@ -582,10 +591,30 @@ ${value}`;
      return {
        pid,
        jobId,
 -      kill: async () => (await this.exec(`kill -s TERM -- -${pid}`)).exitCode === 0,
-+      kill: (signal) => this.killJob(pid, signal),
++      kill: (signal) => this.killJob(jobId, pid, signal),
        wait: (w) => this.waitJob(jobId, w)
      };
    }
@@ -37,12 +37,15 @@ index ee11c8fec85febd9b7992caa4522fad1d46b775c..df1ed125e2a0d696884bc7ac1f2de56a
 +    const pid = Number.parseInt(head, 10);
 +    if (!/^\d+$/.test(head) || !Number.isSafeInteger(pid) || pid <= 0)
 +      throw new InstaboxError("exec returned an invalid background PID", { code: "invalid_response" });
-+    return { pid, jobId, kill: (signal) => this.killJob(pid, signal), wait: (w) => this.waitJob(jobId, w) };
++    return { pid, jobId, kill: (signal) => this.killJob(jobId, pid, signal), wait: (w) => this.waitJob(jobId, w) };
 +  }
-+  /** Signals a job's process group: SIGTERM unless `signal` says SIGKILL. */
-+  async killJob(pid, signal = "SIGTERM") {
++  /** Signals a job's process group unless the job has already exited: SIGTERM unless `signal` says SIGKILL. */
++  async killJob(jobId, pid, signal = "SIGTERM") {
 +    if (signal !== "SIGTERM" && signal !== "SIGKILL") throw new InstaboxError("a job is killed with SIGTERM or SIGKILL", { code: "bad_request" });
-+    return (await this.exec(`kill -s ${signal.slice(3)} -- -${pid}`)).exitCode === 0;
++    const script = `[ -s "$d/exit" ] && exit 1
++kill -s ${signal.slice(3)} -- -${pid}
++`;
++    return (await this.exec(jobScript(jobId, {}, script), { noHistory: true })).exitCode === 0;
 +  }
    /** One read of a job: its status and up to `max` bytes of output from `off`, waiting up to `w` seconds. */
    async readJob(jobId, off, max, w, signal) {
@@ -104,7 +107,7 @@ index 64e0d22385c25776d4916edd27987a82ec370c2e..fd03f165f997aa1c75c0fa6e261210a9
  
  interface ComputerUseTool {
 diff --git a/dist/index.js b/dist/index.js
-index 4b66f3ff9bf6861a4409ef537af12bf50a9993ce..2c82c2f891dbf021758991b6056da1228e218a51 100644
+index 4b66f3ff9bf6861a4409ef537af12bf50a9993ce..d32df5c740563f872f0751552fa92b5d6052ab19 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -214,6 +214,15 @@ if [ "$max" -gt 0 ]; then
@@ -123,12 +126,12 @@ index 4b66f3ff9bf6861a4409ef537af12bf50a9993ce..2c82c2f891dbf021758991b6056da122
  function jobScript(job, vars, script) {
    let s = `J=${JOBS_DIR}
  d=$J/${shellQuote(job)}
-@@ -526,10 +535,27 @@ ${value}`;
+@@ -526,10 +535,30 @@ ${value}`;
      return {
        pid,
        jobId,
 -      kill: async () => (await this.exec(`kill -s TERM -- -${pid}`)).exitCode === 0,
-+      kill: (signal) => this.killJob(pid, signal),
++      kill: (signal) => this.killJob(jobId, pid, signal),
        wait: (w) => this.waitJob(jobId, w)
      };
    }
@@ -142,12 +145,15 @@ index 4b66f3ff9bf6861a4409ef537af12bf50a9993ce..2c82c2f891dbf021758991b6056da122
 +    const pid = Number.parseInt(head, 10);
 +    if (!/^\d+$/.test(head) || !Number.isSafeInteger(pid) || pid <= 0)
 +      throw new InstaboxError("exec returned an invalid background PID", { code: "invalid_response" });
-+    return { pid, jobId, kill: (signal) => this.killJob(pid, signal), wait: (w) => this.waitJob(jobId, w) };
++    return { pid, jobId, kill: (signal) => this.killJob(jobId, pid, signal), wait: (w) => this.waitJob(jobId, w) };
 +  }
-+  /** Signals a job's process group: SIGTERM unless `signal` says SIGKILL. */
-+  async killJob(pid, signal = "SIGTERM") {
++  /** Signals a job's process group unless the job has already exited: SIGTERM unless `signal` says SIGKILL. */
++  async killJob(jobId, pid, signal = "SIGTERM") {
 +    if (signal !== "SIGTERM" && signal !== "SIGKILL") throw new InstaboxError("a job is killed with SIGTERM or SIGKILL", { code: "bad_request" });
-+    return (await this.exec(`kill -s ${signal.slice(3)} -- -${pid}`)).exitCode === 0;
++    const script = `[ -s "$d/exit" ] && exit 1
++kill -s ${signal.slice(3)} -- -${pid}
++`;
++    return (await this.exec(jobScript(jobId, {}, script), { noHistory: true })).exitCode === 0;
 +  }
    /** One read of a job: its status and up to `max` bytes of output from `off`, waiting up to `w` seconds. */
    async readJob(jobId, off, max, w, signal) {
