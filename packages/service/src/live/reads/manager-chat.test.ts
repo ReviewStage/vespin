@@ -85,7 +85,7 @@ const openManager = (userId: string, workspaceId: string) =>
     return Option.getOrThrow(started).agent.id;
   });
 
-const slackLineOf = (userId: string, agentId: string) =>
+const slackLineOf = (userId: string, agentId: string, seq: number) =>
   Effect.gen(function* () {
     const db = yield* Database;
     const [agent] = yield* db.select().from(agentTable).where(eq(agentTable.id, agentId));
@@ -95,7 +95,7 @@ const slackLineOf = (userId: string, agentId: string) =>
       .values({
         userId,
         conversationId: agent?.conversationId ?? "",
-        seq: 1,
+        seq,
         clientId: randomUUID(),
         role: MESSAGE_ROLE.USER,
         parts: [],
@@ -457,7 +457,7 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
   );
 
   it.effect(
-    "marks a root a Slack thread kept for the Manager is mirrored by, on the chat's read and its thread's, and a reply written in Slack, and no other message",
+    "marks a root a Slack thread kept for the Manager is mirrored by, on the chat's read and its thread's, and a reply written in Slack, and no other message, a top-level line from Slack included",
     () =>
       Effect.gen(function* () {
         const owner = yield* openAccount("Dean Stratakos");
@@ -465,9 +465,10 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
         const agentId = yield* openManager(owner, workspace);
         const mirrored = yield* say(owner, agentId, "Posted in Slack");
         const reply = yield* say(owner, agentId, "Thanks", mirrored.id);
-        const slackLine = yield* slackLineOf(owner, agentId);
+        const slackLine = yield* slackLineOf(owner, agentId, 1);
         const fromSlack = yield* say(owner, agentId, "Seen it", mirrored.id, FUNNEL, slackLine);
-        const plain = yield* say(owner, agentId, "Only here");
+        const reactedLine = yield* slackLineOf(owner, agentId, 2);
+        const plain = yield* say(owner, agentId, "Only here", null, FUNNEL, reactedLine);
         const db = yield* Database;
 
         yield* db.insert(slackInstallation).values({
@@ -496,17 +497,24 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
         const page = yield* livePageOf(owner, agentId, undefined, MANAGER_CHAT_PAGING.TOP);
 
         assert.deepEqual(
-          page.messages.map(({ id, slackMirrored, slackThreadUrl }) => ({
+          page.messages.map(({ id, slackMirrored, slackThreadUrl, slackWritten }) => ({
             id,
             slackMirrored,
             slackThreadUrl,
+            slackWritten,
           })),
           [
-            { id: plain.id, slackMirrored: undefined, slackThreadUrl: undefined },
+            {
+              id: plain.id,
+              slackMirrored: undefined,
+              slackThreadUrl: undefined,
+              slackWritten: undefined,
+            },
             {
               id: mirrored.id,
               slackMirrored: true,
               slackThreadUrl: "https://slack.com/archives/C0001/p1764000000000100",
+              slackWritten: undefined,
             },
           ],
         );

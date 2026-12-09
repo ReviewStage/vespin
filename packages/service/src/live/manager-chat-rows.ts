@@ -170,11 +170,11 @@ const SLACK_THREAD_URL = sql<string | null>`(
   limit 1
 )`;
 
-const SLACK_WRITTEN = sql<boolean>`exists (
+const SLACK_WRITTEN = sql<boolean>`(${chatColumns.threadRoot} is not null and exists (
   select 1 from ${messages}
   where ${messages.id} = ${chatColumns.lineId}
     and ${messages.metadata} ->> 'channel' = ${MESSAGE_CHANNEL.SLACK}
-)`;
+))`;
 
 export const SLACK_THREAD_COLUMNS = {
   slackMirrored: SLACK_MIRRORED,
