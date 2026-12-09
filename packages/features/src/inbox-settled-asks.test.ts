@@ -5,7 +5,9 @@ import {
   answerEditOf,
   inboxAskCardFiles,
   inboxHeldAsks,
+  inboxSetAsideAsks,
   threadAnsweredAsk,
+  threadAnsweredInWords,
 } from "./inbox-settled-asks.js";
 import {
   INBOX_ASK,
@@ -93,7 +95,7 @@ describe("threadAnsweredAsk", () => {
       ask: { type: INBOX_ASK.DO, steps: [], status: INBOX_ASK_STATUS.ANSWERED },
     },
   ])(
-    "draws $name answered in the member's own words whole on its own message, never on the answer",
+    "draws $name answered in the member's own words whole and unpicked on the answer, not under its own message",
     ({ ask }) => {
       const answers: InboxAnswers = { ask: ASK_ID, reply: INBOX_REPLY.ANSWERED };
 
@@ -109,6 +111,12 @@ describe("threadAnsweredAsk", () => {
       ];
 
       expect(threadAnsweredAsk(thread, answers)).toBe(undefined);
+      expect(threadAnsweredInWords(thread, answers)?.ask).toEqual(ask);
+      expect(threadAnsweredInWords(thread, answers)?.draft).toMatchObject({
+        choices: [],
+        values: [],
+      });
+      expect(inboxSetAsideAsks(thread).has(ASK_ID)).toBe(false);
       expect(inboxHeldAsks(thread).get(ASK_ID)).toEqual(ask);
     },
   );

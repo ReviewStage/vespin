@@ -48,7 +48,7 @@ import {
   SETTLED_SAID,
   type SettledSaid,
 } from "@repo/features/inbox-list-model";
-import { inboxHeldAsks } from "@repo/features/inbox-settled-asks";
+import { inboxSetAsideAsks } from "@repo/features/inbox-settled-asks";
 import type { UndeliveredReply } from "@repo/features/inbox-undelivered";
 import {
   INBOX_MESSAGE_AUTHOR,
@@ -1121,7 +1121,7 @@ function TaskThreadBody({
     return after;
   }, [resolves, drawnThread]);
 
-  const heldAsks = useMemo(() => inboxHeldAsks(thread), [thread]);
+  const setAsideAsks = useMemo(() => inboxSetAsideAsks(thread), [thread]);
 
   const withdrawNotes = useMemo(
     () =>
@@ -1241,10 +1241,10 @@ function TaskThreadBody({
 
   const underOf = (message: InboxMessage) => {
     if (message.id === askedAt) return askUnder;
-    const held = heldAsks.get(message.id);
+    const held = setAsideAsks.get(message.id);
 
     return held === undefined ? undefined : (
-      <HeldControls ask={held} title={item?.title} draft={EMPTY_INBOX_DRAFT} />
+      <HeldControls ask={held} title={item?.title} draft={EMPTY_INBOX_DRAFT} faded />
     );
   };
 
