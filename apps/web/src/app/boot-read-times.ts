@@ -28,10 +28,41 @@ const BOOT_READS: readonly BootRead[] = [
 ];
 
 const DOCUMENT_TIMES = [
+  { mark: "connectEnd", name: "boot.document.connect_end_ms" },
+  { mark: "requestStart", name: "boot.document.request_start_ms" },
   { mark: "responseStart", name: "boot.document.response_start_ms" },
   { mark: "responseEnd", name: "boot.document.response_end_ms" },
   { mark: "domInteractive", name: "boot.document.dom_interactive_ms" },
 ] as const;
+
+interface BootAsset {
+  readonly selector: string;
+  readonly start: string;
+  readonly end: string;
+}
+
+const BOOT_ASSETS: readonly BootAsset[] = [
+  {
+    selector: 'head > script[src="/app-theme.js"]',
+    start: "boot.theme.start_ms",
+    end: "boot.theme.end_ms",
+  },
+  {
+    selector: 'head > script[type="module"][src]',
+    start: "boot.entry.start_ms",
+    end: "boot.entry.end_ms",
+  },
+  {
+    selector: 'head > link[rel="stylesheet"][href]',
+    start: "boot.style.start_ms",
+    end: "boot.style.end_ms",
+  },
+  {
+    selector: 'body > script[src="/app/boot/boot-mark.js"]',
+    start: "boot.mark.start_ms",
+    end: "boot.mark.end_ms",
+  },
+];
 
 const READ_INITIATORS: ReadonlySet<string> = new Set(["fetch", "xmlhttprequest"]);
 
@@ -40,6 +71,39 @@ function firstReadOf(
   path: string,
 ): PerformanceResourceTiming | undefined {
   return reads.find((read) => new URL(read.name).pathname === path);
+}
+
+function pathOf(element: Element | null): string | undefined {
+  if (element instanceof HTMLScriptElement) return new URL(element.src).pathname;
+
+  if (element instanceof HTMLLinkElement) return new URL(element.href).pathname;
+
+  return undefined;
+}
+
+function spanOf(
+  entry: PerformanceResourceTiming | undefined,
+  usableAt: number,
+  start: string,
+  end: string,
+): readonly (readonly [string, number])[] {
+  return entry === undefined || entry.responseEnd <= 0 || entry.responseEnd > usableAt
+    ? []
+    : [
+        [start, Math.round(entry.startTime)],
+        [end, Math.round(entry.responseEnd)],
+      ];
+}
+
+function assetTimes(
+  entries: readonly PerformanceResourceTiming[],
+  usableAt: number,
+): readonly (readonly [string, number])[] {
+  return BOOT_ASSETS.flatMap(({ selector, start, end }) => {
+    const path = pathOf(document.querySelector(selector));
+
+    return path === undefined ? [] : spanOf(firstReadOf(entries, path), usableAt, start, end);
+  });
 }
 
 function documentTimes(usableAt: number): readonly (readonly [string, number])[] {
@@ -57,24 +121,17 @@ function documentTimes(usableAt: number): readonly (readonly [string, number])[]
 }
 
 export function bootReadTimes(usableAt: number): Readonly<Record<string, number>> {
-  const reads = performance
+  const entries = performance
     .getEntriesByType("resource")
-    .filter(
-      (entry): entry is PerformanceResourceTiming =>
-        "initiatorType" in entry && READ_INITIATORS.has(String(entry.initiatorType)),
-    );
+    .filter((entry): entry is PerformanceResourceTiming => "initiatorType" in entry);
+
+  const reads = entries.filter((entry) => READ_INITIATORS.has(entry.initiatorType));
 
   return Object.fromEntries([
     ...documentTimes(usableAt),
-    ...BOOT_READS.flatMap(({ path, start, end }) => {
-      const read = firstReadOf(reads, path);
-
-      return read === undefined || read.responseEnd > usableAt
-        ? []
-        : [
-            [start, Math.round(read.startTime)],
-            [end, Math.round(read.responseEnd)],
-          ];
-    }),
+    ...assetTimes(entries, usableAt),
+    ...BOOT_READS.flatMap(({ path, start, end }) =>
+      spanOf(firstReadOf(reads, path), usableAt, start, end),
+    ),
   ]);
 }
