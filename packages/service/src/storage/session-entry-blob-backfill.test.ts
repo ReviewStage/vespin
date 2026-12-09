@@ -2,12 +2,11 @@ import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { settleSessionBlobBackfill } from "@repo/database/models/claude-session-blob-backfill";
 import {
   loadSessionEntryPage,
   type SessionEntry,
 } from "@repo/database/models/claude-session-entries";
-import { claudeSessionEntries } from "@repo/database/schemas";
+import { claudeSessionBlobBackfill, claudeSessionEntries } from "@repo/database/schemas";
 import {
   getTestDB,
   openAccount,
@@ -49,6 +48,13 @@ const plain: SessionEntry = {
   message: { role: "assistant", content: `words about base64 ${"w".repeat(12_000)}` },
 };
 
+const restartedBackfill = Effect.flatMap(Database, (db) =>
+  db
+    .update(claudeSessionBlobBackfill)
+    .set({ after: 0, pass: 1, leasedUntil: null })
+    .where(eq(claudeSessionBlobBackfill.id, 1)),
+);
+
 it.layer(Layer.mergeAll(getTestDB(), blobs.layer))("the session entry backfill", (it) => {
   it.effect("moves an entry kept inline into Blob, and the runner reads it back as written", () =>
     Effect.gen(function* () {
@@ -80,43 +86,57 @@ it.layer(Layer.mergeAll(getTestDB(), blobs.layer))("the session entry backfill",
     }),
   );
 
-  it.effect("leaves an entry changed while its strings were written as it was changed", () =>
-    Effect.gen(function* () {
-      const userId = yield* openAccount;
-      const conversationId = yield* openAgentConversation(userId, yield* openWorkspace(userId));
-      const db = yield* Database;
-      const changed = toolResult(randomBytes(9_000).toString("base64"));
+  it.effect(
+    "passes an entry changed while its strings were written, and moves it on the recheck",
+    () =>
+      Effect.gen(function* () {
+        const userId = yield* openAccount;
+        const conversationId = yield* openAgentConversation(userId, yield* openWorkspace(userId));
+        const db = yield* Database;
+        const changed = toolResult(randomBytes(9_000).toString("base64"));
 
-      const [row] = yield* db
-        .insert(claudeSessionEntries)
-        .values({ conversationId, ...KEY, entry: toolResult(PNG_BASE64) })
-        .returning({ id: claudeSessionEntries.id });
+        const [row] = yield* db
+          .insert(claudeSessionEntries)
+          .values({ conversationId, ...KEY, entry: toolResult(PNG_BASE64) })
+          .returning({ id: claudeSessionEntries.id });
 
-      const store = yield* Effect.service(BlobStore);
+        const store = yield* Effect.service(BlobStore);
 
-      const changing = {
-        ...store,
-        put: (pathname: string, bytes: Uint8Array, contentType: string) =>
-          Effect.andThen(
-            Effect.orDie(
-              db
-                .update(claudeSessionEntries)
-                .set({ entry: changed })
-                .where(eq(claudeSessionEntries.id, row?.id ?? 0)),
+        const changing = {
+          ...store,
+          put: (pathname: string, bytes: Uint8Array, contentType: string) =>
+            Effect.andThen(
+              Effect.orDie(
+                db
+                  .update(claudeSessionEntries)
+                  .set({ entry: changed })
+                  .where(eq(claudeSessionEntries.id, row?.id ?? 0)),
+              ),
+              store.put(pathname, bytes, contentType),
             ),
-            store.put(pathname, bytes, contentType),
-          ),
-      };
+        };
 
-      yield* settleSessionBlobBackfill(0);
-      yield* Effect.provideService(moveSessionEntriesToBlob(), BlobStore, changing);
+        const stored = db
+          .select({ entry: claudeSessionEntries.entry, blobKeys: claudeSessionEntries.blobKeys })
+          .from(claudeSessionEntries)
+          .where(eq(claudeSessionEntries.id, row?.id ?? 0));
 
-      const [kept] = yield* db
-        .select({ entry: claudeSessionEntries.entry, blobKeys: claudeSessionEntries.blobKeys })
-        .from(claudeSessionEntries)
-        .where(eq(claudeSessionEntries.id, row?.id ?? 0));
+        yield* restartedBackfill;
+        yield* Effect.provideService(moveSessionEntriesToBlob(), BlobStore, changing);
+        const [passed] = yield* stored;
+        yield* moveSessionEntriesToBlob();
+        yield* moveSessionEntriesToBlob();
+        const page = yield* loadSessionEntryPage(userId, conversationId, KEY, null);
+        const [rechecked] = yield* stored;
 
-      assert.deepEqual(kept, { entry: changed, blobKeys: null });
-    }),
+        assert.deepEqual(
+          {
+            passed,
+            keys: rechecked?.blobKeys?.length,
+            loaded: yield* restoredSessionEntries(page.entries),
+          },
+          { passed: { entry: changed, blobKeys: null }, keys: 1, loaded: [changed] },
+        );
+      }),
   );
 });

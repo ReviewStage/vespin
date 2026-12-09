@@ -1,8 +1,8 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "ccccde22-61ff-45a2-a315-11b559ad3fa6",
-  "prevIds": ["2c745316-5d95-48fb-a7a2-d9f1a4fb8366"],
+  "id": "1056df79-e302-4530-947f-8abbe1b9c544",
+  "prevIds": ["2c745316-5d95-48fb-a7a2-d9f1a4fb8366", "36b28657-3a2b-43e4-8eb5-5c0912a494fd"],
   "ddl": [
     {
       "isRlsEnabled": false,
@@ -6912,6 +6912,19 @@
       "generated": null,
       "identity": null,
       "name": "after",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "claude_session_blob_backfill"
+    },
+    {
+      "type": "smallint",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "1",
+      "generated": null,
+      "identity": null,
+      "name": "pass",
       "entityType": "columns",
       "schema": "public",
       "table": "claude_session_blob_backfill"

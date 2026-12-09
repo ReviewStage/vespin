@@ -1,5 +1,5 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
-import { Effect, Option, Schema } from "effect";
+import { Effect, type Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { claudeSessionEntries } from "../schemas/claude-session-entry.js";
@@ -12,6 +12,23 @@ const CANDIDATE = {
   MARK: "%base64%",
 } as const;
 
+export const SESSION_BLOB_BACKFILL_PASS = {
+  WALK: 1,
+  RECHECK: 2,
+  DONE: 3,
+} as const;
+
+export type SessionBlobBackfillPass =
+  (typeof SESSION_BLOB_BACKFILL_PASS)[keyof typeof SESSION_BLOB_BACKFILL_PASS];
+
+export interface SessionBlobBackfillLease {
+  readonly token: string;
+  readonly after: number;
+  readonly pass: SessionBlobBackfillPass;
+}
+
+const PassSchema = Schema.Literals(Object.values(SESSION_BLOB_BACKFILL_PASS));
+
 export interface SessionBlobCandidate {
   readonly id: number;
   readonly storedBytes: number;
@@ -21,7 +38,11 @@ const EntrySchema = Schema.Record(Schema.String, Schema.Unknown);
 
 const leaseCursor = SqlSchema.findOneOption({
   Request: Schema.Struct({ leaseMs: Schema.Number }),
-  Result: Schema.Struct({ after: Schema.NumberFromString }),
+  Result: Schema.Struct({
+    after: Schema.NumberFromString,
+    pass: PassSchema,
+    token: Schema.String,
+  }),
   execute: ({ leaseMs }) =>
     Effect.flatMap(
       SqlClient.SqlClient,
@@ -29,18 +50,18 @@ const leaseCursor = SqlSchema.findOneOption({
         update claude_session_blob_backfill
           set leased_until = clock_timestamp() + ${leaseMs} * interval '1 millisecond'
           where id = 1 and (leased_until is null or leased_until < clock_timestamp())
-          returning after::text as after`,
+          returning after::text as after, pass, leased_until::text as token`,
     ),
 });
 
 const settleCursor = SqlSchema.void({
-  Request: Schema.Struct({ after: Schema.Number }),
-  execute: ({ after }) =>
+  Request: Schema.Struct({ token: Schema.String, after: Schema.Number, pass: PassSchema }),
+  execute: ({ token, after, pass }) =>
     Effect.flatMap(
       SqlClient.SqlClient,
       (client) => client`
-        update claude_session_blob_backfill set after = ${after}, leased_until = null
-          where id = 1`,
+        update claude_session_blob_backfill set after = ${after}, pass = ${pass}, leased_until = null
+          where id = 1 and leased_until::text = ${token}`,
     ),
 });
 
@@ -108,15 +129,18 @@ const rewriteEntry = SqlSchema.findAll({
     ),
 });
 
-export function leaseSessionBlobBackfill(leaseMs: number): BackfillEffect<Option.Option<number>> {
-  return Effect.map(
-    leaseCursor({ leaseMs }),
-    Option.map((row) => row.after),
-  );
+export function leaseSessionBlobBackfill(
+  leaseMs: number,
+): BackfillEffect<Option.Option<SessionBlobBackfillLease>> {
+  return leaseCursor({ leaseMs });
 }
 
-export function settleSessionBlobBackfill(after: number): BackfillEffect<void> {
-  return settleCursor({ after });
+export function settleSessionBlobBackfill(
+  lease: SessionBlobBackfillLease,
+  after: number,
+  pass: SessionBlobBackfillPass,
+): BackfillEffect<void> {
+  return settleCursor({ token: lease.token, after, pass });
 }
 
 export function readSessionBlobCandidates(
