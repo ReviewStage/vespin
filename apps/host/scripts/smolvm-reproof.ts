@@ -697,19 +697,23 @@ const refusedProbe = async (
   host: string,
   port: number,
 ) => {
-  const hitsBefore = listener.hits();
-  const denialsBefore = await denialsRecorded(run, vm, host, port);
-  const { open, timedOut, ms, words } = await connects(run, vm, host, port);
-  const reached = open || listener.hits() > hitsBefore;
-  const recorded = (await denialsRecorded(run, vm, host, port)) > denialsBefore;
-  const failed = refusalWords(reached, timedOut, controlled, recorded);
+  const probe = `refused tcp ${host}:${port} (${name})`;
 
-  checked(
-    run,
-    failed === undefined,
-    `refused tcp ${host}:${port} (${name})`,
-    `${failed ?? `— refused in ${seconds(ms)}, recorded in ${cited(SMOLVM_READ.EGRESS_EVENTS)}`} (${words || "no error"})`,
-  );
+  await guarded(run, probe, async () => {
+    const hitsBefore = listener.hits();
+    const denialsBefore = await denialsRecorded(run, vm, host, port);
+    const { open, timedOut, ms, words } = await connects(run, vm, host, port);
+    const reached = open || listener.hits() > hitsBefore;
+    const recorded = (await denialsRecorded(run, vm, host, port)) > denialsBefore;
+    const failed = refusalWords(reached, timedOut, controlled, recorded);
+
+    checked(
+      run,
+      failed === undefined,
+      probe,
+      `${failed ?? `— refused in ${seconds(ms)}, recorded in ${cited(SMOLVM_READ.EGRESS_EVENTS)}`} (${words || "no error"})`,
+    );
+  });
 };
 
 const infoProbe = async (
