@@ -445,3 +445,91 @@ test("a Manager's answer with no chat twin reacts by its own id under device mes
     },
   ]);
 });
+
+const WORKSPACE = "4c5d6e7f-8a9b-4c0d-8e1f-2a3b4c5d6e7f";
+
+const TYPED_ASK_ID = "1f2e3d4c-5b6a-4978-8a69-5b4c3d2e1f0a";
+
+const TYPED_ANSWER_ID = "2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6d";
+
+const TYPED_ASK = {
+  id: TYPED_ASK_ID,
+  author: INBOX_MESSAGE_AUTHOR.AGENT,
+  text: "Ship the alerts today?",
+  ask: { ...ASKED, status: INBOX_ASK_STATUS.ANSWERED },
+  createdAt: 1_005,
+};
+
+const TYPED_RUN = Array.from({ length: 50 }, (_, at) => ({
+  id: `00000000-0000-4000-8000-${String(at).padStart(12, "0")}`,
+  author: INBOX_MESSAGE_AUTHOR.AGENT,
+  text: `Step ${at} of the rollout is done.`,
+  createdAt: 1_100 + at,
+}));
+
+const TYPED_ANSWER = {
+  id: TYPED_ANSWER_ID,
+  author: INBOX_MESSAGE_AUTHOR.MEMBER,
+  text: "Hold on, I want to see it on staging first.",
+  answers: { ask: TYPED_ASK_ID, reply: INBOX_REPLY.ANSWERED },
+  createdAt: 2_000,
+};
+
+const PAGED: InboxItem = {
+  ...ITEM,
+  status: INBOX_STATUS.ANSWERED,
+  thread: [...(ITEM.thread ?? []), ...TYPED_RUN, TYPED_ANSWER],
+};
+
+function TypedAnswerDrawn(): React.JSX.Element | null {
+  const { thread, answering } = useItemThread(PAGED, CODER, WORKSPACE, NO_REPLIES, "user-dana");
+  const answer = thread.find((each) => each.id === TYPED_ANSWER_ID);
+
+  return answer === undefined || answering === undefined
+    ? null
+    : createElement(HeldItemMessage, {
+        item: answering,
+        message: answer,
+        marks: undefined,
+        agent: AGENT,
+        images: NO_PICTURES,
+        onView: undefined,
+        onMarkUnread: () => undefined,
+      });
+}
+
+test("a typed answer whose ask arrives on an older page draws that ask in the answer", async () => {
+  fakeActPort({
+    [ACT_KIND.AGENTS_INBOX_THREAD_OLDER_FOLLOW]: () => heldUntilClosed(() => undefined),
+  });
+  const runStart = TYPED_RUN[1];
+
+  assert.ok(runStart !== undefined);
+  writeAppState({
+    ...signedInAs({ id: "user-dana", email: "dana@example.com", name: "Dana" }),
+    syncApplied: [],
+    [LIVE_READ.INBOX_THREAD_OLDER]: {
+      [WORKSPACE]: { [PAGED.id]: { rows: { top: runStart.id, messages: [TYPED_ASK] } } },
+    },
+  });
+
+  const container = globalThis.document.body.appendChild(globalThis.document.createElement("div"));
+  root = createRoot(container);
+  await act(async () =>
+    root?.render(
+      withQueryClient(
+        createElement(
+          Fragment,
+          null,
+          createElement(LiveReadSubscription),
+          createElement(TypedAnswerDrawn),
+        ),
+      ),
+    ),
+  );
+  await settleQueries();
+
+  const answered = container.querySelector("[data-inbox-answered]");
+
+  assert.equal(answered?.textContent, "Ship itHold", container.textContent ?? "");
+});

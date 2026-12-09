@@ -30,6 +30,7 @@ import {
   answerEditOf,
   type InboxAnsweredAsk,
   inboxHeldAsks,
+  inboxSetAsideAsks,
   threadAnsweredAsk,
 } from "./inbox-settled-asks.js";
 import {
@@ -712,14 +713,29 @@ export function chatAskOf(item: InboxItem, readerId: string | undefined): ChatAs
     : { kind: CHAT_ASK.OTHER, item, ask, waitsOn };
 }
 
-export function chatHeldAsk(
+function latestAskHeld(
   row: InboxRow,
   kept: readonly InboxMessage[] | undefined,
+  held: (thread: readonly InboxMessage[]) => ReadonlyMap<string, InboxKnownAsk>,
 ): InboxKnownAsk | undefined {
   const thread = inboxRowThread(row.digest, kept);
   const asked = thread.findLast((message) => message.ask !== undefined);
 
-  return asked === undefined ? undefined : inboxHeldAsks(thread).get(asked.id);
+  return asked === undefined ? undefined : held(thread).get(asked.id);
+}
+
+export function chatHeldAsk(
+  row: InboxRow,
+  kept: readonly InboxMessage[] | undefined,
+): InboxKnownAsk | undefined {
+  return latestAskHeld(row, kept, inboxHeldAsks);
+}
+
+export function chatSetAsideAsk(
+  row: InboxRow,
+  kept: readonly InboxMessage[] | undefined,
+): InboxKnownAsk | undefined {
+  return latestAskHeld(row, kept, inboxSetAsideAsks);
 }
 
 export interface ChatAskSeed {

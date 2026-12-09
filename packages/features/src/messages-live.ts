@@ -103,6 +103,7 @@ const messageRowSchema = EffectSchema.Struct({
   pinnedById: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   thread: EffectSchema.NullOr(threadSummarySchema),
   slackMirrored: EffectSchema.Boolean,
+  slackThreadUrl: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   item: EffectSchema.optionalKey(EffectSchema.NullOr(askedItemSchema)),
   settlesAsk: EffectSchema.optionalKey(EffectSchema.Boolean),
 });
@@ -211,6 +212,7 @@ export function chatMessageOfRow(row: MessageRow): ManagerChatLiveMessage {
     pinnedByName: row.pinnedByName,
     pinnedById: row.pinnedById ?? null,
     slackMirrored: row.slackMirrored,
+    slackThreadUrl: row.slackThreadUrl ?? null,
   });
 
   const thread = threadOfRow(row.thread);

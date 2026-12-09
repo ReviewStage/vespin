@@ -10,7 +10,7 @@ import {
   type ChatAsk,
   type ChatThreadReplies,
   chatAskOf,
-  chatHeldAsk,
+  chatSetAsideAsk,
   chatThreadAsk,
   managerAskMessage,
 } from "@repo/features/manager-chat-ask";
@@ -167,14 +167,14 @@ function SettledChatAsk({ messageId }: { messageId: string }): React.JSX.Element
   const listed = asks?.byMessage.get(messageId);
   const settled = listed !== undefined && chatAskOf(listed, asks?.readerId) === undefined;
   const item = useKeptThread(settled ? listed : undefined);
-  const ask = item === undefined ? undefined : chatHeldAsk(inboxRowOf(item), item.thread);
+  const ask = item === undefined ? undefined : chatSetAsideAsk(inboxRowOf(item), item.thread);
 
   if (asks === undefined || item === undefined || ask === undefined) return null;
 
   return (
     <InboxPictures itemId={item.id} control={asks.inbox.images}>
       <div className="flex min-w-0 flex-col gap-block-gap pt-tight-gap" data-chat-ask="">
-        <HeldControls ask={ask} title={item.title} draft={EMPTY_INBOX_DRAFT} />
+        <HeldControls ask={ask} title={item.title} draft={EMPTY_INBOX_DRAFT} faded />
       </div>
     </InboxPictures>
   );

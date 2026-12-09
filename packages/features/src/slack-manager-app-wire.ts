@@ -25,9 +25,18 @@ export const SLACK_MANAGER_APP_FAILURE = {
 export type SlackManagerAppFailure =
   (typeof SLACK_MANAGER_APP_FAILURE)[keyof typeof SLACK_MANAGER_APP_FAILURE];
 
-export const slackManagerAppCreateRequestSchema = EffectSchema.Struct({
+export const SLACK_MANAGER_HANDLE_MAX_CHARS = 80;
+
+export const slackManagerAppRequestSchema = EffectSchema.Struct({
   workspaceId: workspaceIdSchema,
   agentId: wireUuidSchema,
+});
+
+export const slackManagerAppCreateRequestSchema = EffectSchema.Struct({
+  ...slackManagerAppRequestSchema.fields,
+  handle: EffectSchema.optionalKey(
+    EffectSchema.String.check(EffectSchema.isMaxLength(SLACK_MANAGER_HANDLE_MAX_CHARS)),
+  ),
 });
 
 const slackManagerAppSummarySchema = EffectSchema.Struct({
@@ -75,12 +84,14 @@ const slackManagerAppRowSchema = EffectSchema.Struct({
     Object.values(SLACK_MANAGER_APP_ROW_STATE),
     SLACK_MANAGER_APP_ROW_STATE.CREATED,
   ),
+  defaultHandle: EffectSchema.optionalKey(EffectSchema.String),
 });
 
 export type SlackManagerAppRow = typeof slackManagerAppRowSchema.Type;
 
 export const slackManagerAppListAnswerSchema = EffectSchema.Struct({
   managers: EffectSchema.Array(slackManagerAppRowSchema),
+  channelNames: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
 });
 
 export type SlackManagerAppListAnswer = typeof slackManagerAppListAnswerSchema.Type;

@@ -1,8 +1,13 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { type Agent, readAgent, readAgentOfConversation } from "@repo/database/models/agent-store";
-import { readMessageByClientId } from "@repo/database/models/message-reads";
+import { agentWakeupBooked } from "@repo/database/models/agent-wakeups";
+import {
+  readMessageByClientId,
+  type StoredMessageRecord,
+} from "@repo/database/models/message-reads";
 import { type SettledAgentTurn, storeWriter } from "@repo/database/models/writer";
 import { agentFailureWords } from "@repo/features/agent-failure-words";
+import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_FAILURE, AGENT_MESSAGE_LEAD } from "@repo/features/agent-wire";
 import { redactCredentials } from "@repo/features/credential-redaction";
 import { MENTION_KIND, withoutMemberLinks } from "@repo/features/mention-link";
@@ -10,15 +15,22 @@ import { agentName } from "@repo/features/model-label";
 import { causeKind } from "@repo/runtime/effect";
 import type { Sandbox } from "@repo/sandbox";
 import { TURN_STATUS } from "@repo/wire";
-import type { StoredUIMessage } from "@repo/wire/ui-messages";
+import {
+  isStoredToolPart,
+  type StoredUIMessage,
+  storedToolName,
+  TOOL_PART_STATE,
+} from "@repo/wire/ui-messages";
 import { isTextUIPart } from "ai";
-import { Effect, Option } from "effect";
+import { Clock, Duration, Effect, Option, Predicate } from "effect";
 import type { HttpClient } from "effect/http";
 import type { SessionsForAccount } from "../../automations/automation-runs.js";
-import { MESSAGE_CHANNEL, TURN_FAILURE } from "../../core.js";
+import { ACTION_RESULT_STATUS, MESSAGE_CHANNEL, TURN_FAILURE } from "../../core.js";
 import type { GitHubApp } from "../../github/github-app.js";
+import { settledTaskRefusal } from "../../tasks/task-finish.js";
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
 import { MAX_MESSAGE_WORDS_CHARS } from "./agent-message.js";
+import { AGENT_WAKEUP } from "./agent-wakeup-bounds.js";
 import { agentLineSender, steerAgent } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
@@ -50,7 +62,34 @@ function finalWords(journal: StoredUIMessage, room: number): string | undefined 
   return last.length > room ? `${last.slice(0, room - CUT_MARK.length)}${CUT_MARK}` : last;
 }
 
+function messaged(journal: StoredUIMessage, starter: Agent): boolean {
+  return journal.parts.some(
+    (part) =>
+      isStoredToolPart(part) &&
+      storedToolName(part) === AGENT_TOOL.MESSAGE_AGENT &&
+      part.state === TOOL_PART_STATE.OUTPUT_AVAILABLE &&
+      Predicate.hasProperty(part.output, "status") &&
+      part.output.status === ACTION_RESULT_STATUS.ACCEPTED &&
+      Predicate.hasProperty(part.output, "agent") &&
+      Predicate.hasProperty(part.output.agent, "id") &&
+      part.output.agent.id === starter.id,
+  );
+}
+
+const quietlyFinished = (agent: Agent, starter: Agent, records: readonly StoredMessageRecord[]) =>
+  Effect.gen(function* () {
+    if (records.some((record) => messaged(record.message, starter))) return false;
+
+    if (Option.isSome(yield* settledTaskRefusal(starter.userId, starter.taskId))) return false;
+    const now = yield* Clock.currentTimeMillis;
+    const dueSince = new Date(now - Duration.toMillis(AGENT_WAKEUP.RETAINED_PAST_DUE));
+
+    return !(yield* agentWakeupBooked(agent.id, dueSince));
+  });
+
 function ended(turn: SettledAgentTurn): string {
+  if (turn.status === TURN_STATUS.SETTLED) return "finished its turn";
+
   if (turn.failure === TURN_FAILURE.PLAN_LIMIT) {
     return `was stopped: ${agentFailureWords(AGENT_FAILURE.PLAN_LIMIT, undefined)}`;
   }
@@ -104,7 +143,7 @@ export function reportToStarter(
   turn: SettledAgentTurn,
 ): Effect.Effect<void, never, DatabaseServices | HttpClient.HttpClient | GitHubApp | Sandbox> {
   return Effect.gen(function* () {
-    if (turn.status !== TURN_STATUS.FAILED) return;
+    if (turn.status !== TURN_STATUS.FAILED && turn.status !== TURN_STATUS.SETTLED) return;
     const agent = yield* readAgentOfConversation(turn.userId, turn.conversationId);
 
     if (Option.isNone(agent)) return;
@@ -119,7 +158,16 @@ export function reportToStarter(
       turn.turnId,
     );
 
-    const [newest] = journal.ok ? journal.value : [];
+    const records = journal.ok ? journal.value : [];
+
+    if (
+      turn.status === TURN_STATUS.SETTLED &&
+      !(yield* quietlyFinished(agent.value, starter.value, records))
+    ) {
+      return;
+    }
+
+    const [newest] = records;
     const why = whyOf(turn);
     const room = REPORT_WORDS_CHARS - (why?.length ?? 0);
     const words = newest === undefined ? undefined : finalWords(newest.message, room);

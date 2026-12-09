@@ -23,6 +23,7 @@ export interface SlackManagerAppToCreate extends SlackManagerAppOwner {
   readonly clientSecret: Redacted.Redacted<string>;
   readonly signingSecret: Redacted.Redacted<string>;
   readonly createdByUserId: string;
+  readonly handle?: string;
 }
 
 export interface SlackManagerAppInstall extends SlackManagerAppOwner {
@@ -53,6 +54,7 @@ export interface SlackManagerApp extends SlackManagerAppOwner {
   readonly state: SlackManagerAppState;
   readonly bot: Option.Option<SlackManagerBot>;
   readonly createdByUserId: string | null;
+  readonly handle: string | null;
 }
 
 const SlackManagerAppRowSchema = Schema.Struct({
@@ -69,6 +71,7 @@ const SlackManagerAppRowSchema = Schema.Struct({
   botScopes: Schema.NullOr(Schema.Array(Schema.String)),
   state: Schema.Literals(Object.values(SLACK_MANAGER_APP_STATE)),
   createdByUserId: Schema.NullOr(Schema.String),
+  handle: Schema.NullOr(Schema.String),
 });
 
 type SlackManagerAppRow = typeof SlackManagerAppRowSchema.Type;
@@ -87,6 +90,7 @@ const ROW_COLUMNS = {
   botScopes: slackManagerApp.botScopes,
   state: slackManagerApp.state,
   createdByUserId: slackManagerApp.createdByUserId,
+  handle: slackManagerApp.handle,
 } as const;
 
 const insertApp = SqlSchema.findAll({
@@ -99,6 +103,7 @@ const insertApp = SqlSchema.findAll({
     sealedClientSecret: Schema.String,
     sealedSigningSecret: Schema.String,
     createdByUserId: Schema.String,
+    handle: Schema.NullOr(Schema.String),
     now: Schema.Date,
   }),
   Result: Schema.Struct({ agentId: Schema.String }),
@@ -120,6 +125,7 @@ const insertApp = SqlSchema.findAll({
               ),
               state: sql<SlackManagerAppState>`${SLACK_MANAGER_APP_STATE.CREATED}`.as("state"),
               createdByUserId: sql<string>`${row.createdByUserId}`.as("created_by_user_id"),
+              handle: sql<string | null>`${row.handle}`.as("handle"),
               createdAt: sql<Date>`${row.now.toISOString()}::timestamptz`.as("created_at"),
               updatedAt: sql<Date>`${row.now.toISOString()}::timestamptz`.as("updated_at"),
             })
@@ -335,6 +341,7 @@ function openRow(
       state: row.state,
       bot: Option.flatMap(bot, Result.getSuccess),
       createdByUserId: row.createdByUserId,
+      handle: row.handle,
     });
   });
 }
@@ -364,6 +371,7 @@ export function createSlackManagerApp(
         app.signingSecret,
       ),
       createdByUserId: app.createdByUserId,
+      handle: app.handle ?? null,
       now,
     });
 

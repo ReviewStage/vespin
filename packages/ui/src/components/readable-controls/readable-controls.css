@@ -3,6 +3,10 @@
     display: contents;
   }
 
+  .ui-readable-controls[data-faded] > * {
+    opacity: var(--ui-unsent-opacity);
+  }
+
   .ui-readable-controls
     :is(
       .ui-choice-label,

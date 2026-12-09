@@ -25,7 +25,7 @@ import {
   decideButtons,
   RECOMMENDED,
 } from "@repo/features/inbox-list-model";
-import { threadAnsweredAsk } from "@repo/features/inbox-settled-asks";
+import { threadAnsweredAsk, threadAnsweredInWords } from "@repo/features/inbox-settled-asks";
 import {
   answerWords,
   INBOX_ASK,
@@ -650,10 +650,16 @@ function StepBox({
   );
 }
 
-function AskWords({ children }: { children: React.ReactNode }): React.JSX.Element {
+function AskWords({
+  faded = false,
+  children,
+}: {
+  faded?: boolean | undefined;
+  children: React.ReactNode;
+}): React.JSX.Element {
   return (
     <div className="inbox-ask-words contents" {...{ [REPLY_SCOPE]: "" }}>
-      <ReadableControls>{children}</ReadableControls>
+      <ReadableControls faded={faded}>{children}</ReadableControls>
     </div>
   );
 }
@@ -788,13 +794,17 @@ function ToneGlyph({ tone, pressed }: { tone: AnswerTone; pressed: boolean }): R
   );
 }
 
-export function HeldControls(props: {
+export function HeldControls({
+  faded = false,
+  ...props
+}: {
   ask: InboxAsk;
   title: string | undefined;
   draft: InboxDraft;
+  faded?: boolean | undefined;
 }): React.JSX.Element {
   return (
-    <AskWords>
+    <AskWords faded={faded}>
       <LeftControls {...props} />
     </AskWords>
   );
@@ -933,7 +943,7 @@ export function ThreadAnswer({
   title?: string | undefined;
 }): React.JSX.Element | null {
   if (answers === undefined) return null;
-  const answered = threadAnsweredAsk(thread, answers);
+  const answered = threadAnsweredAsk(thread, answers) ?? threadAnsweredInWords(thread, answers);
 
   if (answered === undefined) return <AnswerWordsOf thread={thread} answers={answers} />;
 

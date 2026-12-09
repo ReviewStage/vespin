@@ -468,10 +468,18 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
         const page = yield* livePageOf(owner, agentId, undefined, MANAGER_CHAT_PAGING.TOP);
 
         assert.deepEqual(
-          page.messages.map(({ id, slackMirrored }) => ({ id, slackMirrored })),
+          page.messages.map(({ id, slackMirrored, slackThreadUrl }) => ({
+            id,
+            slackMirrored,
+            slackThreadUrl,
+          })),
           [
-            { id: plain.id, slackMirrored: undefined },
-            { id: mirrored.id, slackMirrored: true },
+            { id: plain.id, slackMirrored: undefined, slackThreadUrl: undefined },
+            {
+              id: mirrored.id,
+              slackMirrored: true,
+              slackThreadUrl: "https://slack.com/archives/C0001/p1764000000000100",
+            },
           ],
         );
 

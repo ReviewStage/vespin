@@ -35,12 +35,19 @@ function selectedSince(before: SelectionEnds | undefined): boolean {
   );
 }
 
-export function ReadableControls({ children }: { children: ReactNode }): React.JSX.Element {
+export function ReadableControls({
+  faded = false,
+  children,
+}: {
+  faded?: boolean | undefined;
+  children: ReactNode;
+}): React.JSX.Element {
   const before = useRef<SelectionEnds | undefined>(undefined);
 
   return (
     <div
       className="ui-readable-controls"
+      data-faded={faded ? "" : undefined}
       onPointerDownCapture={() => {
         before.current = selectionEnds();
       }}

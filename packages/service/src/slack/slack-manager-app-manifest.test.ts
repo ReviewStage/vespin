@@ -10,6 +10,7 @@ describe("slackManagerAppManifest", () => {
       slackManagerAppManifest({
         agentId: AGENT_ID,
         title: "Charles",
+        handle: null,
         memberNames: ["Charles Pan"],
         origin: ORIGIN,
       }),
@@ -76,10 +77,26 @@ describe("slackManagerAppManifest", () => {
     const manifest = slackManagerAppManifest({
       agentId: AGENT_ID,
       title: "Quarterly release coordination and triage manager",
+      handle: null,
       memberNames: [],
       origin: ORIGIN,
     });
 
     expect(manifest.display_information.name).toBe("Quarterly release coordination and");
+  });
+
+  it("names the bot user by the handle the member picked, keeping the app's name", () => {
+    const manifest = slackManagerAppManifest({
+      agentId: AGENT_ID,
+      title: "Releases",
+      handle: "release-bot",
+      memberNames: [],
+      origin: ORIGIN,
+    });
+
+    expect([manifest.display_information.name, manifest.features.bot_user.display_name]).toEqual([
+      "Releases",
+      "release-bot",
+    ]);
   });
 });

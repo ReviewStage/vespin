@@ -989,18 +989,24 @@ it.layer(SUITE)("our Slack route", (it) => {
           member: "Ada Lovelace",
         }).pipe(Effect.provide(bot));
 
+        const mirroredPosts = calls
+          .slice(postedCalls)
+          .filter(({ method }) => method === "chat.postMessage");
+
         assert.deepEqual(
-          calls
-            .slice(postedCalls)
-            .flatMap(({ method, args }) =>
-              method === "chat.postMessage"
-                ? [[args.channel, args.thread_ts, args.username, args.text]]
-                : [],
-            ),
+          mirroredPosts.map(({ args }) => [args.channel, args.thread_ts, args.username, args.text]),
           [
             ["C0001", "1700000003.000100", "Pricing", "Friday, as planned."],
             ["C0001", "1700000003.000100", "Ada Lovelace (Vespin)", "Thanks !channel!"],
           ],
+        );
+        assert.deepEqual(
+          mirroredPosts.map(({ args }) => JSON.stringify(args.blocks).includes("Open in Vespin")),
+          [true, false],
+        );
+        assert.match(
+          JSON.stringify(mirroredPosts[0]?.args.blocks),
+          new RegExp(`/agent/${manager.id}\\|Open in Vespin`),
         );
         const mirrored = calls.length;
 
