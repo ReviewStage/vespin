@@ -28,7 +28,6 @@ import {
   flow,
   Layer,
   Option,
-  Predicate,
   Redacted,
   Result,
   Schedule,
@@ -610,11 +609,7 @@ function sharedTs(
 
       return ts === undefined ? Effect.fail(new SlackShareUnread()) : Effect.succeed(ts);
     }),
-    Effect.retry({
-      schedule: Schedule.spaced(SHARE_READ.SPACED),
-      times: SHARE_READ.TIMES,
-      while: (failure) => Predicate.isTagged(failure, "SlackShareUnread"),
-    }),
+    Effect.retry({ schedule: Schedule.spaced(SHARE_READ.SPACED), times: SHARE_READ.TIMES }),
   );
 }
 
@@ -643,7 +638,7 @@ const messageWithFiles = Effect.fnUntraced(function* (
     }),
   );
 
-  if (Result.isSuccess(shared)) {
+  if (Result.isSuccess(shared) || shared.failure.code === undefined) {
     const ts = yield* sharedTs(api, first.id, place.channel);
 
     return { channel: place.channel, ts } satisfies SlackMessage;
