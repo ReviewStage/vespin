@@ -5,6 +5,7 @@ import { Database } from "@repo/database/core/query";
 import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { readAgent, readAgentRouting } from "@repo/database/models/agent-store";
 import { registerDevice, saveCommandDeviceSettings } from "@repo/database/models/device-store";
+import { removeProviderKey } from "@repo/database/models/provider-key-store";
 import {
   claimRuntimeSession,
   recordedRuntimeSession,
@@ -12,6 +13,7 @@ import {
 import { createTask } from "@repo/database/models/task-store";
 import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
 import { setWorkspaceAppRepositoryChecked } from "@repo/database/models/workspace-unchecked-app-repository-store";
+import { user } from "@repo/database/schemas/auth";
 import { chatColumns, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { messages } from "@repo/database/schemas/storage";
 import { DEVICE_LAYOUT, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
@@ -33,9 +35,12 @@ import { memorySandbox } from "@repo/sandbox/testing";
 import { EXPERIMENT } from "@repo/settings";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { eq } from "drizzle-orm";
-import { Effect, Layer, Option, Result } from "effect";
+import { Effect, Layer, Option, Redacted, Result } from "effect";
+import { USER_ROLE } from "../../admin/admin-access.js";
 import { MESSAGE_CHANNEL } from "../../core.js";
+import { HostedEnvironment } from "../../environment.js";
 import {
+  credentialMissing,
   HOSTED_REFUSAL,
   localAgentRefused,
   repositoryNotReachable,
@@ -670,6 +675,71 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           `Not started: continuing or forking that agent into a VM on a Mac isn't available yet, since its work waits in its stopped cloud sandbox. Start it in the cloud with runsOn {"machine":"vercel"}.`,
         );
         assert.equal(opened.length, openedBefore, "the refused continue opens no session");
+      }),
+  );
+
+  it.effect(
+    "on a Preview, an admin's Start on a Mac's VM is refused when only the deployment's stand-in key or a key sealed under production's ring would pay, since neither reaches the Mac, while the same Start in the cloud goes on the stand-in",
+    () =>
+      Effect.gen(function* () {
+        const { owner, workspaceId } = yield* openConnectedWorkspace;
+        const db = yield* Database;
+        yield* db.update(user).set({ role: USER_ROLE.ADMIN }).where(eq(user.id, owner));
+        const { opened, agentSessions } = fakeAgentSessions();
+        const studio = randomUUID();
+        yield* registerDevice(owner, {
+          id: studio,
+          name: "Studio",
+          ...DEVICE_LAYOUT,
+          capabilities: [DEVICE_CAPABILITY.RUNS_VMS],
+        });
+        yield* setWorkspaceExperiment({
+          organizationId: workspaceId,
+          experiment: EXPERIMENT.HOST_VMS,
+          on: true,
+          by: owner,
+        });
+
+        const preview = Layer.succeed(HostedEnvironment, {
+          posthogPersonalApiKey: undefined,
+          posthogProjectId: undefined,
+          posthogApiHost: undefined,
+          posthogProjectApiKey: undefined,
+          posthogIngestHost: undefined,
+          cronSecret: undefined,
+          githubWebhookSecret: undefined,
+          providerKeyEncryptionKeys: Redacted.make(`1:${Buffer.alloc(32, 9).toString("base64")}`),
+          titleAnthropicApiKey: undefined,
+          previewApiKeys: {
+            [PROVIDER_KEY_PROVIDER.ANTHROPIC]: Redacted.make("sk-ant-preview-stand-in-1111"),
+          },
+        });
+
+        const startedOn = (runsOn: StartAsk["runsOn"]) =>
+          Effect.flatMap(promptAsk(owner, workspaceId), (ask) =>
+            Effect.result(
+              startAgent(agentSessions, owner, { ...ask, runsOn }).pipe(
+                Effect.provide(Layer.merge(services, preview)),
+              ),
+            ),
+          );
+
+        const inCloud = yield* startedOn({ machine: AGENT_MACHINE.VERCEL });
+        const openedBefore = opened.length;
+        const unreadable = yield* startedOn({ machine: AGENT_MACHINE.DEVICE, deviceId: studio });
+        yield* removeProviderKey(owner, PROVIDER_KEY_PROVIDER.ANTHROPIC, PROVIDER_KEY_KIND.API_KEY);
+        const standInOnly = yield* startedOn({ machine: AGENT_MACHINE.DEVICE, deviceId: studio });
+
+        assert.ok(Result.isSuccess(inCloud), "the cloud agent goes on the stand-in");
+        assert.ok(Result.isFailure(unreadable));
+        assert.deepEqual(unreadable.failure, HOSTED_REFUSAL.AGENT_API_KEY_UNREADABLE);
+        assert.equal(
+          startRefusalWords(unreadable.failure),
+          "Not started: the API key that would pay for it is saved but cannot be read here; its starter saves it again in Settings › Agents.",
+        );
+        assert.ok(Result.isFailure(standInOnly));
+        assert.deepEqual(standInOnly.failure, credentialMissing(MODEL_PROVIDER.ANTHROPIC));
+        assert.equal(opened.length, openedBefore, "neither refused Start opens a session");
       }),
   );
 
