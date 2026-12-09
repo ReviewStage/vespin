@@ -892,6 +892,30 @@ function boundParts<Read extends AnyLiveRead>(
   );
 }
 
+function namesTopics<Read extends AnyLiveRead>(
+  read: BoundLiveRead<Read>,
+  asked: Readonly<Record<string, string | undefined>>,
+) {
+  const synced = asked[LIVE_POLL.SYNC] !== undefined || asked[LIVE_POLL.PAGE] !== undefined;
+
+  return (
+    (read.delta !== undefined && synced) ||
+    read.cursor !== undefined ||
+    asked[LIVE_POLL.AFTER] !== undefined
+  );
+}
+
+function admittedBeside<Read extends AnyLiveRead>(
+  read: BoundLiveRead<Read>,
+  bound: LiveReadParams<Read>,
+  asked: Readonly<Record<string, string | undefined>>,
+  admittedFirst: boolean,
+) {
+  if (read.admitTopics === undefined || admittedFirst) return Effect.void;
+
+  return Effect.asVoid(read.admitTopics(bound, asked));
+}
+
 function answerBoundRead<Read extends AnyLiveRead>(read: BoundLiveRead<Read>) {
   const answered = Effect.fnUntraced(function* (
     input: LiveReadInput<Read>,
@@ -927,14 +951,18 @@ function answerBoundRead<Read extends AnyLiveRead>(read: BoundLiveRead<Read>) {
     if (read.admit !== undefined) yield* read.admit(bound, asked);
 
     const admitted =
-      read.admitTopics === undefined ? undefined : yield* read.admitTopics(bound, asked);
+      read.admitTopics !== undefined && namesTopics(read, asked)
+        ? yield* read.admitTopics(bound, asked)
+        : undefined;
 
     const looked = admitted === undefined ? read : { ...read, topics: () => admitted };
     const parts = Effect.result(boundParts(looked, bound, asked, context.request));
 
     const [, partsRead] = yield* Effect.all(
-      [read.admitBeside === undefined ? Effect.void : read.admitBeside(bound, asked), parts],
-      { concurrency: 2 },
+      [admittedBeside(read, bound, asked, admitted !== undefined), parts],
+      {
+        concurrency: 2,
+      },
     );
 
     const sealed = yield* Effect.fromResult(partsRead);

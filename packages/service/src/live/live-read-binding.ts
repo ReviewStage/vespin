@@ -220,10 +220,6 @@ interface LiveReadAnswering<Read extends AnyLiveRead> {
     params: LiveReadParams<Read>,
     query: LiveReadQuery,
   ): Effect.Effect<void, HostedRefusal, WebServices>;
-  admitBeside?(
-    params: LiveReadParams<Read>,
-    query: LiveReadQuery,
-  ): Effect.Effect<void, HostedRefusal, WebServices>;
   admitTopics?(
     params: LiveReadParams<Read>,
     query: LiveReadQuery,
@@ -380,13 +376,6 @@ export function bindLiveRead<
       `the live read ${read.name} moves on a cursor part, whose digest is not compared`,
     );
   }
-
-  const admissions = [binding.admit, binding.admitBeside, binding.admitTopics].filter(
-    (admission) => admission !== undefined,
-  );
-
-  if (admissions.length > 1)
-    throw new Error(`the live read ${read.name} admits its asker in more than one way`);
 
   const served = Object.values(read.params).includes(LIVE_PARAM.SERVED);
 

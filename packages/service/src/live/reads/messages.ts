@@ -602,17 +602,19 @@ function topicsOf(
   return Effect.map(readInboxItemHome(key.userId, key.id), (home) => itemTopicsIn(key, home));
 }
 
-function admitKey(key: ThreadKey): Effect.Effect<void, typeof HOSTED_REFUSAL.INVALID_REQUEST> {
+function admitKey(key: ThreadKey) {
   const rooted = key.kind === THREAD_KEY.CHAT || key.root === "";
   const before = key.before === "" || SEQ.test(key.before);
 
-  return rooted && before ? Effect.void : Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+  if (!rooted || !before) return Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+
+  return key.kind === THREAD_KEY.ITEM && !isUuid(key.id)
+    ? Effect.fail(HOSTED_REFUSAL.NOT_FOUND)
+    : Effect.void;
 }
 
 function admitHomeTopics(key: ThreadKey) {
   if (key.kind !== THREAD_KEY.ITEM) return admitManagerTopics(key);
-
-  if (!isUuid(key.id)) return Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
   return Effect.flatMap(hostedStoreOrUnavailable(readInboxItemHome(key.userId, key.id)), (home) =>
     Option.isNone(home)
@@ -640,11 +642,8 @@ export const messagesRead = bindLiveRead(MESSAGES_READ, {
 
     return partsOf(key, newestOf(key));
   },
-  admitTopics: (params) => {
-    const key = keyOf(params);
-
-    return Effect.andThen(admitKey(key), admitHomeTopics(key));
-  },
+  admit: (params) => admitKey(keyOf(params)),
+  admitTopics: (params) => admitHomeTopics(keyOf(params)),
   answered: answerSpanAnnotated,
   delta: {
     whole: ITEM_GATES,
