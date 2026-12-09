@@ -7,7 +7,11 @@ import {
   claimAgentRunnerLease,
   releaseAgentRunnerLease,
 } from "@repo/database/models/agent-runner-lease";
-import { claimIdleHostSandbox, hostSandboxNamed } from "@repo/database/models/host-sandboxes";
+import {
+  claimIdleHostSandbox,
+  hostSandboxNamed,
+  markHostSandboxWanted,
+} from "@repo/database/models/host-sandboxes";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { readFirewallClones } from "@repo/database/models/sandbox-firewall-store";
 import { sandboxRequestsWaiting } from "@repo/database/models/sandbox-request-store";
@@ -249,6 +253,36 @@ it.layer(getTestDB())("a host sandbox", (it) => {
           ],
         );
       }),
+  );
+
+  it.effect("keeps a VM put away when the put-away lands while a read of it is out", () =>
+    Effect.gen(function* () {
+      const { api, ask, mac, answering } = yield* openHostAgent(true);
+
+      yield* answeredUntilDone(api.getOrCreate(ask), answering);
+      mac.boots += 1;
+      mac.beforeGet = Effect.asVoid(markHostSandboxWanted(ask.name, HOST_SANDBOX_STATE.STOPPED));
+      const read = yield* answeredUntilDone(api.get(ask.name), answering);
+      const row = yield* hostSandboxNamed(ask.name);
+
+      assert.equal(read?.status, "stopped");
+      assert.deepEqual(
+        Option.map(row, (each) => each.desiredState),
+        Option.some(HOST_SANDBOX_STATE.STOPPED),
+      );
+    }),
+  );
+
+  it.effect("hands out the same run to a read of a VM whose make gave no session", () =>
+    Effect.gen(function* () {
+      const { api, ask, mac, answering } = yield* openHostAgent(true);
+
+      mac.createsSessionless = true;
+      const opened = yield* answeredUntilDone(api.getOrCreate(ask), answering);
+      const read = yield* answeredUntilDone(api.get(ask.name), answering);
+
+      assert.equal(read?.running, opened.running);
+    }),
   );
 
   it.effect("runs a command on a resumed VM through the session its open handed out", () =>
