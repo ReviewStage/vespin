@@ -41,7 +41,7 @@ function boxOfAgedFiles(
   const run = (command: MemoryCommand) => {
     const { args } = command.ask;
 
-    if (command.ask.command !== "find") return undefined;
+    if (command.ask.command !== "find" || !args.includes("-delete")) return undefined;
     const start = args.findIndex((arg) => arg.startsWith("/"));
     const follows = args.slice(0, start).some((arg) => LINK_FOLLOWING.has(arg));
     const named = args.slice(start, args.indexOf("-mindepth"));
