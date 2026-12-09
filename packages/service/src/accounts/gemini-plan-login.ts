@@ -23,7 +23,7 @@ import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
 } from "@repo/features/provider-key-wire";
-import { Sandbox } from "@repo/sandbox";
+import { SANDBOX_CAPABILITY, Sandbox, SandboxUnsupported } from "@repo/sandbox";
 import { Data, DateTime, Duration, Effect, Option, Redacted } from "effect";
 import type { AgentBaseSeam } from "../agents/coder-host/agent-image.js";
 import { leftBehindAsCause } from "../agents/sandbox-left-behind.js";
@@ -198,6 +198,15 @@ export const startGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function* 
   fromBase: AgentBaseSeam,
   landing: GeminiPlanLanding = {},
 ) {
+  const api = yield* Sandbox;
+
+  if (!api.capabilities.stdin) {
+    return yield* new SandboxUnsupported({
+      capability: SANDBOX_CAPABILITY.STDIN,
+      provider: api.provider,
+    });
+  }
+
   const owner: GeminiPlanLoginOwner = { userId, loginId: randomUUID() };
   const sandboxName = sandboxNameOf(owner.loginId);
   const now = yield* DateTime.nowAsDate;

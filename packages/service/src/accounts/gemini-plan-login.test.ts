@@ -12,7 +12,7 @@ import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
 } from "@repo/features/provider-key-wire";
-import type { SandboxRegistry } from "@repo/sandbox";
+import { SandboxRegistry } from "@repo/sandbox";
 import { type MemoryCommand, memorySandbox } from "@repo/sandbox/testing";
 import type { WireBoundaryInput } from "@repo/wire";
 import { Cause, Clock, Effect, Layer, Logger, Option, Redacted, Result } from "effect";
@@ -348,6 +348,27 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
       assert.equal(sandbox.state.touched.length, touched);
       assert.deepEqual(sandbox.state.deleted, []);
       assert.equal(sandbox.state.sandboxes.size, 1);
+    }),
+  );
+
+  it.effect("a deployment whose sandboxes take no native stdin refuses the login up front", () =>
+    Effect.gen(function* () {
+      const { owner, sandbox, ask } = yield* openAccounts();
+      const { service, registry } = sandbox;
+      const stdinless = { ...service, capabilities: { ...service.capabilities, stdin: false } };
+
+      const sandboxes = Layer.succeed(SandboxRegistry, {
+        ...registry,
+        cloud: () => Effect.succeed(stdinless),
+      });
+
+      const started = yield* ask(owner, PATH.START, undefined, "POST", false, sandboxes);
+
+      assert.deepEqual(
+        { status: started.status, body: started.body },
+        { status: 409, body: { error: "sandbox-unsupported" } },
+      );
+      assert.deepEqual(sandbox.state.made, []);
     }),
   );
 });

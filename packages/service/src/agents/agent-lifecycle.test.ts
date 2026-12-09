@@ -31,7 +31,13 @@ const UNREACHED = Layer.mergeAll(
     ids: SANDBOX_IDS.LABELED,
     defaultVcpus: 2,
     untouchedLifetime: undefined,
-    capabilities: { extendTimeout: false, snapshot: false, sizes: false, pause: false },
+    capabilities: {
+      extendTimeout: false,
+      snapshot: false,
+      sizes: false,
+      pause: false,
+      stdin: false,
+    },
   }),
   Layer.mock(SandboxRegistry)({
     deploymentDefault: SANDBOX_PROVIDER.VERCEL,
