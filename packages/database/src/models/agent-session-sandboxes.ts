@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNotNull, lte, notExists, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, lte, notExists, sql } from "drizzle-orm";
 import { Effect, Option, Schema, type Scope } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
@@ -239,6 +239,7 @@ const markTaking = SqlSchema.findAll({
           and(
             eq(agentSessionSandboxTable.sessionId, sessionId),
             eq(agentSessionSandboxTable.instanceId, instanceId),
+            isNull(agentSessionSandboxTable.takingSource),
           ),
         )
         .returning({ sessionId: agentSessionSandboxTable.sessionId }),
@@ -300,9 +301,13 @@ const TAKING_COLUMNS = {
 };
 
 const findSessionTaking = SqlSchema.findOneOption({
-  Request: Schema.String,
+  Request: Schema.Struct({
+    sessionId: Schema.String,
+    provider: Schema.String,
+    namespace: Schema.String,
+  }),
   Result: SessionTakingSchema,
-  execute: (sessionId) =>
+  execute: ({ sessionId, provider, namespace }) =>
     Database.use((db) =>
       db
         .select(TAKING_COLUMNS)
@@ -310,6 +315,8 @@ const findSessionTaking = SqlSchema.findOneOption({
         .where(
           and(
             eq(agentSessionSandboxTable.sessionId, sessionId),
+            eq(agentSessionSandboxTable.provider, provider),
+            eq(agentSessionSandboxTable.namespace, namespace),
             isNotNull(agentSessionSandboxTable.takingSource),
           ),
         )
@@ -604,8 +611,9 @@ export function markSessionSnapshotTaking(
 
 export function sessionSnapshotTakingOf(
   sessionId: string,
+  home: SandboxHome,
 ): SessionSandboxEffect<Option.Option<SessionTaking>> {
-  return findSessionTaking(sessionId);
+  return findSessionTaking({ sessionId, ...home });
 }
 
 export function recordSessionSnapshotTakingId(
@@ -627,6 +635,8 @@ export function recordSessionSnapshotTaken(
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
+        yield* client`select pg_advisory_xact_lock(hashtextextended(${take.sessionId}, 43))`;
+
         if (!(yield* forgetSessionSnapshotTaking(take))) return { claimed: false } as const;
 
         const saved = yield* recordSessionSnapshot(

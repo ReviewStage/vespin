@@ -126,3 +126,17 @@ it.effect.each([
     );
   }),
 );
+
+it.effect("a Vercel snapshot whose sandbox is gone is taken by the id its put-away recorded", () =>
+  Effect.gen(function* () {
+    const read = yield* Effect.promise(() =>
+      vercelSnapshotProgressOf({
+        instance: undefined,
+        listed: async () => [],
+        taking: { source: SOURCE, snapshotId: SNAPSHOT },
+      }),
+    );
+
+    assert.deepEqual(read, { status: SNAPSHOT_PROGRESS.TAKEN, snapshotId: SNAPSHOT });
+  }),
+);

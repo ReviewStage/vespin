@@ -18,6 +18,7 @@ import {
   recordSessionSnapshotTakingId,
   type SandboxHome,
   type SessionSnapshotRecord,
+  type SessionTaking,
   sessionAgentOf,
   sessionSandboxOf,
   sessionSnapshotTakingOf,
@@ -129,6 +130,8 @@ export const SNAPSHOT_TAKING_GRACE = Duration.sum(
   Duration.seconds(MAINTENANCE_SWEEP.MAX_DURATION_SECONDS),
   Duration.minutes(1),
 );
+
+const SNAPSHOT_TAKING_LIMIT = Duration.minutes(30);
 
 const SNAPSHOT_STILL_TAKING: SnapshotProgress = { status: SNAPSHOT_PROGRESS.TAKING };
 
@@ -577,24 +580,24 @@ const openedOnPlacement = (
     const saved = (yield* recordedIn(homeOf(api), of.sessionId))?.savedAs ?? of.savedAs;
     yield* Ref.set(savedUsed, saved);
 
-    const open = (recorded: string | undefined) => {
-      const id = recorded === undefined ? undefined : providerIdOf(api, recorded);
+    const open = (recorded: string | undefined) =>
+      Effect.gen(function* () {
+        const retired = recorded !== undefined && (yield* agentSandboxStillDeletePending(recorded));
+        const id = recorded === undefined || retired ? undefined : providerIdOf(api, recorded);
 
-      return api
-        .getOrCreate({
+        return yield* api.getOrCreate({
           ...(id === undefined ? undefined : { id }),
           label: mintedSandboxName(),
           from: { snapshotId: saved ?? from.snapshotId },
           tags: of.tags,
           ...(of.vcpus === undefined ? undefined : { vcpus: of.vcpus }),
           env: SANDBOX_ENV,
-        })
-        .pipe(
-          launchStepTimed(LAUNCH_STEP.SANDBOX_OPENED),
-          Effect.annotateLogs(stepAnnotations),
-          Effect.flatMap((got) => providerAnswered(api, got)),
-        );
-    };
+        });
+      }).pipe(
+        launchStepTimed(LAUNCH_STEP.SANDBOX_OPENED),
+        Effect.annotateLogs(stepAnnotations),
+        Effect.flatMap((got) => providerAnswered(api, got)),
+      );
 
     const { opened, replaced } = yield* openedSessionSandbox(
       { sessionId: of.sessionId, agentId: of.agentId, recordedAt },
@@ -758,6 +761,11 @@ export const recordedSandboxRunning = (
   sandbox: AgentSandbox,
 ): Effect.Effect<SandboxRunning | undefined, SandboxError, SandboxRegistry | DatabaseServices> =>
   Effect.gen(function* () {
+    const taking = yield* sessionSnapshotTakingOf(sessionId, homeOf(api)).pipe(
+      Effect.mapError(() => new SandboxUnavailable({ retryable: true, detail: INSTANCE_UNREAD })),
+    );
+
+    if (Option.isSome(taking)) return yield* new SandboxEnding({});
     const running = runningOf(sandbox);
 
     if (running !== undefined) return running;
@@ -888,6 +896,9 @@ const takingIdRecorded = (taking: PutAwayTaking, snapshotId: string) =>
     ),
   );
 
+const unclaimedReleased = (api: SandboxService, snapshotId: string) =>
+  Effect.andThen(Effect.logInfo(SNAPSHOT_RECORDED_ELSEWHERE), releasedSnapshot(api, snapshotId));
+
 const takenRecordedBeside = (api: SandboxService, taking: PutAwayTaking, snapshotId: string) =>
   Effect.gen(function* () {
     const saved = yield* savedSnapshotRecorded(
@@ -895,7 +906,7 @@ const takenRecordedBeside = (api: SandboxService, taking: PutAwayTaking, snapsho
       snapshotId,
     );
 
-    if (!saved.claimed) return yield* Effect.logInfo(SNAPSHOT_RECORDED_ELSEWHERE);
+    if (!saved.claimed) return yield* unclaimedReleased(api, snapshotId);
 
     if (!saved.kept) return yield* deletedSnapshotOrLogged(api, snapshotId);
     yield* replacedReleased(api, saved, snapshotId);
@@ -909,7 +920,7 @@ const takenRecordedAndDeleted = (api: SandboxService, taking: PutAwayTaking, sna
         snapshotId,
       );
 
-      if (!saved.claimed) return yield* Effect.logInfo(SNAPSHOT_RECORDED_ELSEWHERE);
+      if (!saved.claimed) return yield* restore(unclaimedReleased(api, snapshotId));
 
       if (!saved.kept) return yield* deletedSnapshotOrLogged(api, snapshotId);
       yield* restore(api.delete(taking.sandboxName));
@@ -977,6 +988,29 @@ const progressAwaited = (api: SandboxService, sandboxName: string, taking: Snaps
 const isTakingStale = (since: Date, now: number) =>
   now - since.getTime() >= Duration.toMillis(SNAPSHOT_TAKING_GRACE);
 
+const progressAbandonedAfter = (
+  progress: SnapshotProgress,
+  since: Date,
+  snapshotId: string | undefined,
+  now: number,
+): SnapshotProgress =>
+  progress.status === SNAPSHOT_PROGRESS.TAKING &&
+  now - since.getTime() >= Duration.toMillis(SNAPSHOT_TAKING_LIMIT)
+    ? { status: SNAPSHOT_PROGRESS.FAILED, snapshotId }
+    : progress;
+
+const standingProgress = (api: SandboxService, taking: PutAwayTaking, standing: SessionTaking) =>
+  Effect.gen(function* () {
+    const snapshotId = standing.takingSnapshotId ?? undefined;
+
+    const read = yield* api.snapshotProgress(taking.sandboxName, {
+      source: taking.source,
+      snapshotId,
+    });
+
+    return progressAbandonedAfter(read, taking.since, snapshotId, yield* Clock.currentTimeMillis);
+  });
+
 const savedAndDeleted = (
   api: SandboxService,
   place: SandboxRunning & { readonly session: string },
@@ -1032,7 +1066,7 @@ const savedAndDeleted = (
 
 const takingSettledBeforeOpen = (api: SandboxService, of: AgentSandboxOf) =>
   Effect.gen(function* () {
-    const standing = yield* sessionSnapshotTakingOf(of.sessionId).pipe(
+    const standing = yield* sessionSnapshotTakingOf(of.sessionId, homeOf(api)).pipe(
       Effect.mapError(() => new SandboxUnavailable({ retryable: true, detail: INSTANCE_UNREAD })),
     );
 
@@ -1046,11 +1080,7 @@ const takingSettledBeforeOpen = (api: SandboxService, of: AgentSandboxOf) =>
       since: standing.value.takingSince,
     };
 
-    const progress = yield* api.snapshotProgress(taking.sandboxName, {
-      source: taking.source,
-      snapshotId: standing.value.takingSnapshotId ?? undefined,
-    });
-
+    const progress = yield* standingProgress(api, taking, standing.value);
     const stale = isTakingStale(taking.since, yield* Clock.currentTimeMillis);
 
     if (
@@ -1099,13 +1129,14 @@ export const putAwayDeleteRetried = (
   });
 
 export const withNoSnapshotTaking = <A, R>(
+  api: SandboxService,
   sessionId: string,
   use: Effect.Effect<A, SandboxError, R>,
 ): Effect.Effect<A, SandboxError, R | DatabaseServices> =>
   sessionSandboxLocked(
     sessionId,
     Effect.gen(function* () {
-      if (Option.isSome(yield* sessionSnapshotTakingOf(sessionId))) {
+      if (Option.isSome(yield* sessionSnapshotTakingOf(sessionId, homeOf(api)))) {
         return yield* new SandboxEnding({});
       }
 
@@ -1132,10 +1163,7 @@ export const putAwayResumed = (
       since: standing.takingSince,
     };
 
-    const progress = yield* api.snapshotProgress(taking.sandboxName, {
-      source: taking.source,
-      snapshotId: standing.takingSnapshotId ?? undefined,
-    });
+    const progress = yield* standingProgress(api, taking, standing);
 
     return yield* progressSettled(api, taking, progress, (taken) =>
       takenSettled(api, taking, taken),

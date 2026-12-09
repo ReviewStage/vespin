@@ -683,6 +683,7 @@ function agentSandboxOver(
       }),
     setCredential: (session, credential) =>
       withNoSnapshotTaking(
+        api,
         session.sessionId,
         api.writeFiles(
           { name: session.name, running: session.sandboxSessionId },

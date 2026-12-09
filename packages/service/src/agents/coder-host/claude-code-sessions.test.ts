@@ -1788,11 +1788,19 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       name: "records and deletes the sandbox once its snapshot is taken",
       status: MEMORY_SNAPSHOT_STATUS.READY,
       saved: true,
+      later: Duration.minutes(2),
     },
     {
       name: "forgets and releases once its snapshot failed",
       status: MEMORY_SNAPSHOT_STATUS.FAILED,
       saved: false,
+      later: Duration.minutes(2),
+    },
+    {
+      name: "forgets and releases a snapshot still being taken past the limit",
+      status: MEMORY_SNAPSHOT_STATUS.PENDING,
+      saved: false,
+      later: Duration.minutes(30),
     },
   ])("a put-away whose snapshot outlives the sweep that started it: a later sweep $name", (row) =>
     Effect.gen(function* () {
@@ -1821,15 +1829,21 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
       const taken = api.memory.state.snapshots.at(-1);
       assert.ok(taken !== undefined);
-      const takingAfterFirst = Option.isSome(yield* sessionSnapshotTakingOf(sessionId));
+
+      const takingAfterFirst = Option.isSome(
+        yield* sessionSnapshotTakingOf(sessionId, homeOf(api.memory.service)),
+      );
+
       taken.status = row.status;
-      yield* TestClock.adjust(Duration.minutes(2));
+      yield* TestClock.adjust(row.later);
       yield* swept;
 
       assert.deepEqual(
         {
           takingAfterFirst,
-          taking: Option.isSome(yield* sessionSnapshotTakingOf(sessionId)),
+          taking: Option.isSome(
+            yield* sessionSnapshotTakingOf(sessionId, homeOf(api.memory.service)),
+          ),
           savedAs: Option.getOrUndefined(yield* sessionSandboxOf(sessionId))?.snapshotId,
           deleted: api.sandboxes.every((each) => each.deleted),
           released: api.memory.state.goneSnapshots.has(taken.id),

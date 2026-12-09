@@ -31,6 +31,7 @@ import {
   openedSessionSandbox,
   recordSessionSnapshot,
   sessionSandboxOf,
+  sessionSnapshotTakingOf,
   settledSessionSandbox,
   takingSessionSandboxes,
 } from "../agent-session-sandboxes.js";
@@ -430,7 +431,7 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
       }),
   );
   it.effect(
-    "reads as taking a snapshot only the deployment's own sessions marked by the bound and not yet recorded",
+    "reads as taking a snapshot only the deployment's own sessions marked by the bound and not yet recorded, each by the put-away that marked it first",
     () =>
       Effect.gen(function* () {
         const marked = (at: string, home = FIXTURE_HOME) =>
@@ -446,7 +447,17 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
         const fresh = yield* marked("2026-12-04T11:58:00Z");
         const elsewhere = yield* marked("2026-12-04T11:50:00Z", PREVIEW_HOME);
         const recorded = yield* marked("2026-12-04T11:50:00Z");
-        const made = new Set([stale, fresh, elsewhere, recorded].map((each) => each.sessionId));
+        const remarked = yield* marked("2026-12-04T11:49:00Z");
+
+        const made = new Set(
+          [stale, fresh, elsewhere, recorded, remarked].map((each) => each.sessionId),
+        );
+
+        yield* markSessionSnapshotTaking(
+          { sessionId: remarked.sessionId, source: randomUUID() },
+          remarked.sandboxName,
+          new Date("2026-12-04T11:58:00Z"),
+        );
 
         yield* recordAgentSandboxPutAway({
           ...recorded.taking,
@@ -462,8 +473,24 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
         );
 
         assert.deepEqual(
+          [
+            Option.isSome(yield* sessionSnapshotTakingOf(elsewhere.sessionId, FIXTURE_HOME)),
+            Option.isSome(yield* sessionSnapshotTakingOf(elsewhere.sessionId, PREVIEW_HOME)),
+          ],
+          [false, true],
+        );
+
+        assert.deepEqual(
           read.filter((each) => made.has(each.sessionId)),
           [
+            {
+              sessionId: remarked.sessionId,
+              agentId: remarked.agentId,
+              instanceId: remarked.sandboxName,
+              takingSince: new Date("2026-12-04T11:49:00Z"),
+              takingSource: remarked.taking.source,
+              takingSnapshotId: null,
+            },
             {
               sessionId: stale.sessionId,
               agentId: stale.agentId,

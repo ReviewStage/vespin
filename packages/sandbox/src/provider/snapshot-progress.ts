@@ -67,7 +67,11 @@ export const vercelSnapshotSourceOf: SnapshotSourceReader = (instance) =>
 export const vercelSnapshotProgressOf: SnapshotProgressReader = async ({ instance, taking }) => {
   const box = vercelSandboxOf(instance);
 
-  if (box === undefined) return NO_SNAPSHOT;
+  if (box === undefined) {
+    return taking.snapshotId === undefined
+      ? NO_SNAPSHOT
+      : { status: SNAPSHOT_PROGRESS.TAKEN, snapshotId: taking.snapshotId };
+  }
 
   const taken = (await (await box.listSnapshots()).toArray()).find((each) =>
     taking.snapshotId === undefined

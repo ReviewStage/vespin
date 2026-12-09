@@ -11,6 +11,10 @@ import {
   deletePendingAgentSandboxes,
   recordAgentSandboxOpen,
 } from "@repo/database/models/agent-sandboxes";
+import {
+  forgetSessionSandbox,
+  markSessionSnapshotTaking,
+} from "@repo/database/models/agent-session-sandboxes";
 import { SESSION_CLAIM } from "@repo/database/models/session-claims";
 import { sessionClaimTable } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -45,6 +49,7 @@ import {
   putAwaySandbox,
   recordedSandbox,
   recordedSandboxName,
+  recordedSandboxRunning,
   reopenedOf,
   settledSandboxName,
 } from "./agent-sandbox-open.js";
@@ -611,6 +616,107 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
           },
           { from: { snapshotId: saved }, savedAs: saved, gone: false },
         );
+      }),
+  );
+
+  it.effect(
+    "an open while a put-away deletes the sandbox its snapshot kept running opens anew from that snapshot",
+    () =>
+      Effect.gen(function* () {
+        const { sessionId, name } = yield* openRecordedSandbox;
+        const sandboxes = memorySandbox({ snapshotKeepsSource: true });
+        sandboxes.stand({ name });
+        yield* putAway(sandboxes, sessionId, name);
+        const resumed = yield* reopened(sandboxes, sessionId);
+        const standing = yield* agentSandboxOf(sandboxes.service, sessionId);
+        assert.ok(standing !== undefined);
+        const of = yield* inProduction(reopenedOf(sessionId, standing));
+        const deleting = yield* Deferred.make<void>();
+        const finish = yield* Deferred.make<void>();
+
+        const slow: SandboxService = {
+          ...sandboxes.service,
+          delete: (target) =>
+            Effect.andThen(
+              Effect.andThen(Deferred.succeed(deleting, undefined), Deferred.await(finish)),
+              sandboxes.service.delete(target),
+            ),
+        };
+
+        const putting = yield* Effect.forkChild(putAway(sandboxes, sessionId, resumed.name, slow));
+        yield* Deferred.await(deleting);
+
+        const { sandbox } = yield* openAgentSandbox(of).pipe(
+          Effect.provideService(SandboxRegistry, sandboxes.registry),
+          Effect.provideService(AgentImage, fixtureAgentImage()),
+        );
+
+        yield* Deferred.succeed(finish, undefined);
+        yield* Fiber.join(putting);
+        const saved = sandboxes.state.snapshots.at(-1)?.id;
+        assert.ok(saved !== undefined);
+
+        assert.deepEqual(
+          {
+            reused: sandbox.name === resumed.name,
+            from: sandboxes.state.sandboxes.get(sandbox.name)?.from,
+            standing: sandboxes.state.sandboxes.has(sandbox.name),
+          },
+          { reused: false, from: { snapshotId: saved }, standing: true },
+        );
+      }),
+  );
+
+  it.effect(
+    "a put-away whose session is forgotten during its snapshot releases that snapshot",
+    () =>
+      Effect.gen(function* () {
+        const { sessionId, name } = yield* openRecordedSandbox;
+        const sandboxes = memorySandbox();
+        sandboxes.stand({ name });
+        const context = yield* Effect.context<DatabaseServices>();
+
+        const forgetting: SandboxService = {
+          ...sandboxes.service,
+          snapshotStarted: (target, source) =>
+            Effect.tap(sandboxes.service.snapshotStarted(target, source), () =>
+              forgetSessionSandbox(sessionId, name).pipe(
+                Effect.provideContext(context),
+                Effect.orDie,
+              ),
+            ),
+        };
+
+        yield* putAway(sandboxes, sessionId, name, forgetting);
+        const taken = sandboxes.state.snapshots.at(-1)?.id;
+        assert.ok(taken !== undefined);
+
+        assert.equal(sandboxes.state.goneSnapshots.has(taken), true);
+      }),
+  );
+
+  it.effect(
+    "a command in a sandbox whose put-away's snapshot is marked meets the sandbox ending",
+    () =>
+      Effect.gen(function* () {
+        const { sessionId, name } = yield* openRecordedSandbox;
+        const sandboxes = memorySandbox();
+        sandboxes.stand({ name });
+        const standing = yield* agentSandboxOf(sandboxes.service, sessionId);
+        assert.ok(standing !== undefined);
+
+        yield* markSessionSnapshotTaking(
+          { sessionId, source: randomUUID() },
+          name,
+          new Date(yield* Clock.currentTimeMillis),
+        );
+
+        const met = yield* recordedSandboxRunning(sandboxes.service, sessionId, standing).pipe(
+          Effect.provideService(SandboxRegistry, sandboxes.registry),
+          Effect.flip,
+        );
+
+        assert.equal(met._tag, "SandboxEnding");
       }),
   );
 
