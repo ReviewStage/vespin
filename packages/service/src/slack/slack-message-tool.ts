@@ -38,7 +38,6 @@ import { logStoreFailure } from "../http/store-failure.js";
 import type { SlackBot, SlackMessage, SlackUpload, SlackWorkspaceBot } from "./slack-bot.js";
 import { slackClipped, slackMarkdownBlock } from "./slack-markdown.js";
 import { reachChannel, reachSlack, SLACK_USE, type SlackReach } from "./slack-reach.js";
-import { slackSenderOf } from "./slack-sender.js";
 
 const SLACK_MESSAGE_CHARS = 4_000;
 
@@ -177,12 +176,10 @@ const postedMessage = Effect.fn("web/slackAgentPost")(function* (
   text: string,
 ) {
   const { bot, agent } = reach;
-  const sender = yield* slackSenderOf(agent);
 
   const content = {
     text: slackClipped(text, NOTIFICATION_CHARS),
     blocks: [slackMarkdownBlock(text)],
-    ...(sender === undefined ? undefined : { sender }),
   };
 
   let posted: Option.Option<SlackMessage>;

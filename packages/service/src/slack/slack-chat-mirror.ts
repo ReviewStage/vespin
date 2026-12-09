@@ -4,10 +4,10 @@ import { slackThreadOfChatRoot } from "@repo/database/models/slack-installation-
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { Effect, Option } from "effect";
 import { logStoreFailure } from "../http/store-failure.js";
-import { SlackBot, type SlackSender } from "./slack-bot.js";
+import { SlackBot } from "./slack-bot.js";
 import { slackClipped, slackMarkdownBlock } from "./slack-markdown.js";
 import { withSlackMentions } from "./slack-message-tool.js";
-import { slackSenderOf } from "./slack-sender.js";
+import type { SlackSender } from "./slack-sender.js";
 
 const NOTIFICATION_CHARS = 2_500;
 
@@ -37,10 +37,15 @@ export function postChatReplyToSlack(
     const thread = yield* slackThreadOfChatRoot(manager.id, threadRoot);
 
     if (Option.isNone(thread) || text.trim() === "") return false;
-    const bot = yield* (yield* SlackBot).forWorkspace(thread.value.organizationId);
+    const slack = yield* SlackBot;
+
+    const bot =
+      "member" in author
+        ? yield* slack.forWorkspace(thread.value.organizationId)
+        : yield* slack.forAgent(manager);
 
     if (!bot.connected) return false;
-    const sender = "member" in author ? memberSender(author.member) : yield* slackSenderOf(manager);
+    const sender = "member" in author ? memberSender(author.member) : undefined;
     const asks = "manager" in author && author.asks;
     const plain = text.replaceAll(SLACK_CONTROL, "$1");
     const mentioned = yield* withSlackMentions(bot, thread.value.organizationId, plain);

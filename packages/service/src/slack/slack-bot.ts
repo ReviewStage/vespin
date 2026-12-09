@@ -1,5 +1,6 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { INTEGRATION_ROW_STATUS } from "@repo/database/integration-vocabulary";
+import type { Agent } from "@repo/database/models/agent-store";
 import {
   type KeyRing,
   PROVIDER_KEY_ENCRYPTION_ENVIRONMENT,
@@ -13,7 +14,10 @@ import {
   slackUnresolvedConnections,
   workspaceSlackInstallation,
 } from "@repo/database/models/slack-installation-store";
+import { slackManagerAppOfAgent } from "@repo/database/models/slack-manager-app-store";
+import { SLACK_MANAGER_APP_STATE } from "@repo/database/storage-vocabulary";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
+import { EXPERIMENT } from "@repo/settings";
 import type { WireRecord } from "@repo/wire";
 import {
   Config,
@@ -31,9 +35,11 @@ import {
 } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { readAccountPerson } from "../accounts/account-person.js";
+import { experimentOnIn } from "../agents/workspace-experiment-on.js";
 import { type ConnectorService, IntegrationConnect } from "../integrations/integration-connect.js";
 import { readIntegrationConnections } from "../integrations/integration-store.js";
 import { SlackApp } from "./slack-app.js";
+import { managerFaceUrl, type SlackSender, slackSenderOf } from "./slack-sender.js";
 
 const SLACK_MEMBER_MISS_LIFETIME = Duration.days(1);
 
@@ -66,11 +72,6 @@ const SLACK_USERS_NOT_FOUND = "users_not_found";
 const SLACK_CODE_PATTERN = /^[a-z][a-z0-9_]{0,62}$/;
 
 export type SlackBlock = WireRecord;
-
-export interface SlackSender {
-  readonly name: string;
-  readonly iconUrl?: string;
-}
 
 export interface SlackMessageContent {
   readonly text: string;
@@ -205,11 +206,16 @@ export interface SlackWorkspaceBot {
   readonly download: (url: string, maxBytes: number) => Effect.Effect<Option.Option<Uint8Array>>;
 }
 
+export interface SlackAgentBot extends SlackWorkspaceBot {
+  readonly managerApp: boolean;
+}
+
 export interface SlackBotService {
   readonly configured: boolean;
   readonly forWorkspace: (
     organizationId: string,
   ) => Effect.Effect<SlackWorkspaceBot, never, DatabaseServices>;
+  readonly forAgent: (agent: Agent) => Effect.Effect<SlackAgentBot, StoreFailure, DatabaseServices>;
 }
 
 export class SlackBot extends Context.Service<SlackBot, SlackBotService>()("SlackBot") {}
@@ -309,8 +315,8 @@ function contentArgs(content: SlackMessageContent) {
   >;
 }
 
-function postArgs(content: SlackMessageContent, customizes: boolean) {
-  const sender = customizes ? content.sender : undefined;
+function postArgs(content: SlackMessageContent, customizes: boolean, ownFace?: string) {
+  const sender = customizes && ownFace === undefined ? content.sender : undefined;
 
   return {
     ...contentArgs(content),
@@ -318,6 +324,7 @@ function postArgs(content: SlackMessageContent, customizes: boolean) {
     unfurl_media: "false",
     ...(sender === undefined ? undefined : { username: sender.name }),
     ...(sender?.iconUrl === undefined ? undefined : { icon_url: sender.iconUrl }),
+    ...(ownFace === undefined ? undefined : { icon_url: ownFace }),
   } satisfies Record<string, string>;
 }
 
@@ -547,6 +554,7 @@ function slackWorkspaceBotOver(
   api: SlackWebApi | undefined,
   transfer?: SlackFileTransfer,
   customizes = true,
+  ownFace?: string,
 ): SlackWorkspaceBot {
   if (api === undefined) {
     return {
@@ -612,7 +620,7 @@ function slackWorkspaceBotOver(
         const posted = yield* api(SLACK_METHOD.CHAT_POST_MESSAGE, {
           channel: opened.channel.id,
           ...(threadTs === undefined ? undefined : { thread_ts: threadTs }),
-          ...postArgs(content, customizes),
+          ...postArgs(content, customizes, ownFace),
         });
 
         const message = yield* readAnswer(SLACK_METHOD.CHAT_POST_MESSAGE, PostedSchema)(posted);
@@ -627,7 +635,10 @@ function slackWorkspaceBotOver(
         Effect.asVoid,
       ),
     post: (channel, content) =>
-      api(SLACK_METHOD.CHAT_POST_MESSAGE, { channel, ...postArgs(content, customizes) }).pipe(
+      api(SLACK_METHOD.CHAT_POST_MESSAGE, {
+        channel,
+        ...postArgs(content, customizes, ownFace),
+      }).pipe(
         Effect.flatMap((answer) =>
           readAnswer(SLACK_METHOD.CHAT_POST_MESSAGE, PostedSchema)(answer),
         ),
@@ -640,7 +651,7 @@ function slackWorkspaceBotOver(
       api(SLACK_METHOD.CHAT_POST_MESSAGE, {
         channel,
         thread_ts: threadTs,
-        ...postArgs(content, customizes),
+        ...postArgs(content, customizes, ownFace),
       }).pipe(
         Effect.flatMap((answer) =>
           readAnswer(SLACK_METHOD.CHAT_POST_MESSAGE, PostedSchema)(answer),
@@ -804,6 +815,34 @@ function slackWorkspaceBotOver(
   };
 }
 
+function voicedBy(bot: SlackWorkspaceBot, sender: SlackSender | undefined): SlackAgentBot {
+  if (sender === undefined) return { ...bot, managerApp: false };
+
+  const voiced = (content: SlackMessageContent) => ({
+    ...content,
+    sender: content.sender ?? sender,
+  });
+
+  return {
+    ...bot,
+    managerApp: false,
+    dm: (userId, content, threadTs) => bot.dm(userId, voiced(content), threadTs),
+    post: (channel, content) => bot.post(channel, voiced(content)),
+    reply: (channel, threadTs, content) => bot.reply(channel, threadTs, voiced(content)),
+  };
+}
+
+function sharedBotFor(
+  forWorkspace: SlackBotService["forWorkspace"],
+  agent: Agent,
+): Effect.Effect<SlackAgentBot, StoreFailure, DatabaseServices> {
+  return Effect.gen(function* () {
+    const bot = yield* forWorkspace(agent.organizationId);
+
+    return voicedBy(bot, yield* slackSenderOf(agent));
+  });
+}
+
 export const slackBotConfigured: Effect.Effect<boolean, never, SlackBot | SlackApp> = Effect.gen(
   function* () {
     if (!(yield* SlackBot).configured) return false;
@@ -816,10 +855,13 @@ export function slackBotOver(
   api: SlackWebApi | undefined,
   transfer?: SlackFileTransfer,
 ): SlackBotService {
+  const forWorkspace: SlackBotService["forWorkspace"] = (organizationId) =>
+    Effect.succeed(slackWorkspaceBotOver(organizationId, api, transfer));
+
   return {
     configured: api !== undefined,
-    forWorkspace: (organizationId) =>
-      Effect.succeed(slackWorkspaceBotOver(organizationId, api, transfer)),
+    forWorkspace,
+    forAgent: (agent) => sharedBotFor(forWorkspace, agent),
   };
 }
 
@@ -958,29 +1000,67 @@ export const slackBotFromEnvironment: Layer.Layer<
     const members = (yield* IntegrationConnect)[INTEGRATION_PROVIDER.SLACK];
     const client = yield* HttpClient.HttpClient;
 
-    return {
-      configured: true,
-      forWorkspace: (organizationId) =>
-        openSlackBot(ring.value, organizationId).pipe(
+    const botOver = (
+      organizationId: string,
+      token: Redacted.Redacted<string>,
+      customizes: boolean,
+      ownFace?: string,
+    ) =>
+      slackWorkspaceBotOver(
+        organizationId,
+        slackWebApi(token, members, client),
+        slackFileTransfer(token, client),
+        customizes,
+        ownFace,
+      );
+
+    const forWorkspace: SlackBotService["forWorkspace"] = (organizationId) =>
+      openSlackBot(ring.value, organizationId).pipe(
+        Effect.catch((failure) =>
+          Effect.as(
+            Effect.logWarning("The Slack bot could not read a workspace's token", failure._tag),
+            Option.none(),
+          ),
+        ),
+        Effect.map((opened) =>
+          Option.match(opened, {
+            onNone: () => slackWorkspaceBotOver(organizationId, undefined),
+            onSome: ({ token, scopes }) =>
+              botOver(organizationId, token, scopes.includes(CUSTOMIZE_SCOPE)),
+          }),
+        ),
+      );
+
+    const forAgent: SlackBotService["forAgent"] = (agent) =>
+      Effect.gen(function* () {
+        if (!(yield* experimentOnIn(agent.organizationId, EXPERIMENT.MANAGER_SLACK_APPS))) {
+          return yield* sharedBotFor(forWorkspace, agent);
+        }
+
+        const app = yield* slackManagerAppOfAgent(ring.value, agent.organizationId, agent.id).pipe(
           Effect.catch((failure) =>
             Effect.as(
-              Effect.logWarning("The Slack bot could not read a workspace's token", failure._tag),
+              Effect.logWarning("The Slack bot could not read a Manager's app", failure._tag),
               Option.none(),
             ),
           ),
-          Effect.map((opened) =>
-            Option.match(opened, {
-              onNone: () => slackWorkspaceBotOver(organizationId, undefined),
-              onSome: ({ token, scopes }) =>
-                slackWorkspaceBotOver(
-                  organizationId,
-                  slackWebApi(token, members, client),
-                  slackFileTransfer(token, client),
-                  scopes.includes(CUSTOMIZE_SCOPE),
-                ),
-            }),
-          ),
-        ),
-    };
+        );
+
+        const installed = Option.flatMap(
+          Option.filter(app, ({ state }) => state === SLACK_MANAGER_APP_STATE.INSTALLED),
+          ({ bot }) => bot,
+        );
+
+        if (Option.isNone(installed)) return yield* sharedBotFor(forWorkspace, agent);
+
+        const token = installed.value.token;
+
+        return {
+          ...botOver(agent.organizationId, token, false, managerFaceUrl(agent)),
+          managerApp: true,
+        };
+      });
+
+    return { configured: true, forWorkspace, forAgent };
   }),
 );
