@@ -615,6 +615,107 @@ it.layer(SUITE)("our Slack route", (it) => {
     }),
   );
 
+  it.effect(
+    "a full member of the Manager app's Slack with no account reaches the Manager under their Slack name, run as its owner; a guest is refused",
+    () =>
+      Effect.gen(function* () {
+        const calls: SlackCall[] = [];
+        const fake = fakeSlack(calls);
+        const avatar = "https://avatars.slack-edge.com/2026-01-01/1_hunter_192.jpg";
+
+        const people = new Map<string, WireRecord>([
+          ["UHUNTER", { team_id: "T0001", profile: { display_name: "Hunter", image_192: avatar } }],
+          ["UGUEST", { team_id: "T0001", is_restricted: true, profile: { display_name: "Gus" } }],
+        ]);
+
+        const shared = slackBotOver((method, args) => {
+          const person = args.user === undefined ? undefined : people.get(args.user);
+
+          return method === "users.info" && person !== undefined
+            ? Effect.succeed({ ok: true, user: person })
+            : fake(method, args);
+        });
+
+        const bot = Layer.succeed(SlackBot, {
+          ...shared,
+          forAgent: (agent) =>
+            Effect.map(shared.forAgent(agent), (own) => ({ ...own, managerApp: true })),
+        });
+
+        const { agentId, owner, conversationId } = yield* openManagerApp;
+        yield* connectAgentApiKeys(owner);
+        const database = yield* Database;
+
+        const said = (user: string, ts: string) => ({
+          type: "event_callback",
+          team_id: "T0001",
+          event_id: `Ev${randomUUID()}`,
+          authorizations: [{ user_id: "U0MANAGER" }],
+          event: {
+            type: "app_mention",
+            user,
+            text: "<@U0MANAGER> book the dinner for Friday",
+            ts,
+            channel: "C0001",
+          },
+        });
+
+        yield* answerManager(
+          bot,
+          managerRequest(agentId, "events", said("UGUEST", "1700000005.1")),
+        );
+        yield* answerManager(
+          bot,
+          managerRequest(agentId, "events", said("UHUNTER", "1700000006.1")),
+        );
+
+        const lines = yield* database
+          .select({
+            sender: messages.sender,
+            senderUserId: messages.senderUserId,
+            senderName: messages.senderName,
+            metadata: messages.metadata,
+          })
+          .from(messages)
+          .where(eq(messages.conversationId, conversationId));
+
+        const chat = yield* database
+          .select({ userId: inboxMessage.userId, authorName: inboxMessage.authorName })
+          .from(inboxMessage)
+          .where(eq(inboxMessage.agentId, agentId));
+
+        const [thread] = yield* database
+          .select({ userId: slackAgentThread.userId })
+          .from(slackAgentThread)
+          .where(eq(slackAgentThread.agentId, agentId));
+
+        const refusals = calls.filter(
+          (call) => call.method === "chat.postMessage" && call.args.thread_ts === "1700000005.1",
+        );
+
+        assert.deepEqual(lines, [
+          {
+            sender: "slack",
+            senderUserId: null,
+            senderName: "Hunter",
+            metadata: {
+              channel: "slack",
+              words: "book the dinner for Friday",
+              url: "https://team.slack.com/archives/C0001/p17000000061",
+              outside_words: true,
+              by: "Hunter",
+              by_user: "UHUNTER",
+              by_avatar: avatar,
+              slack_channel: "C0001",
+            },
+          },
+        ]);
+        assert.deepEqual(chat, [{ userId: null, authorName: "Hunter" }]);
+        assert.deepEqual(thread, { userId: owner });
+        assert.match(refusals[0]?.args.text ?? "", /full members of this Slack workspace/u);
+      }),
+  );
+
   it.effect("an uninstall forgets the workspace's bot only when it comes from that bot's app", () =>
     Effect.gen(function* () {
       const bot = Layer.succeed(SlackBot, slackBotOver(fakeSlack([])));

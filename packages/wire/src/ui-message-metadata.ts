@@ -112,6 +112,8 @@ export const COMMENT_LINE_BOUNDS = {
 export const SLACK_LINE_BOUNDS = {
   WORDS_CHARS: 40_000,
   URL_CHARS: 2_048,
+  NAME_CHARS: 255,
+  ID_CHARS: 64,
 } as const;
 
 export const OBSERVATION_SOURCE = {
@@ -312,6 +314,18 @@ const SLACK_LINE_METADATA = EffectSchema.Struct({
     trimmedText.check(EffectSchema.isMaxLength(SLACK_LINE_BOUNDS.URL_CHARS)),
   ),
   outside_words: EffectSchema.optional(EffectSchema.Boolean),
+  by: EffectSchema.optional(
+    trimmedText.check(EffectSchema.isMaxLength(SLACK_LINE_BOUNDS.NAME_CHARS)),
+  ),
+  by_user: EffectSchema.optional(
+    trimmedText.check(EffectSchema.isMaxLength(SLACK_LINE_BOUNDS.ID_CHARS)),
+  ),
+  by_avatar: EffectSchema.optional(
+    trimmedText.check(EffectSchema.isMaxLength(SLACK_LINE_BOUNDS.URL_CHARS)),
+  ),
+  slack_channel: EffectSchema.optional(
+    trimmedText.check(EffectSchema.isMaxLength(SLACK_LINE_BOUNDS.ID_CHARS)),
+  ),
 });
 
 export type SlackLineMetadata = EffectSchema.Schema.Type<typeof SLACK_LINE_METADATA>;

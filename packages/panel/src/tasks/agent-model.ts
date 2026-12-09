@@ -1,3 +1,4 @@
+import { slackAvatarUrl } from "@repo/features/account-picture";
 import { settledFailure } from "@repo/features/agent-continue-model";
 import { AGENT_PART, agentParts, endTurnSummary } from "@repo/features/agent-parts";
 import { PLAN_PAYER_WORDS } from "@repo/features/agent-refusal-words";
@@ -56,7 +57,7 @@ import { PULL_REQUEST_STATE_LABEL, QUEUED_LABEL } from "@repo/features/pull-requ
 import { inPullRequestOrder } from "@repo/features/task-agents-model";
 import type { DescriptionEditor, TaskPullRequestLine } from "@repo/features/task-wire";
 import { dueText } from "@repo/features/time-format";
-import { githubLineOf } from "@repo/features/transcript-lines";
+import { githubLineOf, slackLineOf } from "@repo/features/transcript-lines";
 import { isAgentTurn, opensTurn } from "@repo/features/voice-call-lines";
 import { andList, countWords, readFailedWords, TERM } from "@repo/features/words";
 import type { FormerMember, WorkspaceMember } from "@repo/features/workspace-wire";
@@ -290,6 +291,8 @@ export function lineSender(
       };
     case AGENT_SENDER.GITHUB:
       return githubLoginActor(sentBy.name);
+    case AGENT_SENDER.SLACK:
+      return { kind: ACTOR_KIND.SOMEONE, reason: SOMEONE_REASON.UNNAMED, name: sentBy.name };
     case AGENT_SENDER.FORMER:
       return { kind: ACTOR_KIND.SOMEONE, reason: SOMEONE_REASON.FORMER };
     case AGENT_SENDER.MEMBER:
@@ -307,6 +310,13 @@ export function messageSender(
   former?: readonly FormerMember[] | undefined,
 ): Actor | undefined {
   const sender = lineSender(message.sentBy, readerId, members, former);
+
+  if (message.sentBy?.kind === AGENT_SENDER.SLACK && sender?.kind === ACTOR_KIND.SOMEONE) {
+    const pictureUrl = slackAvatarUrl(slackLineOf(message)?.by_avatar);
+
+    return pictureUrl === undefined ? sender : { ...sender, pictureUrl };
+  }
+
   const avatarUrl = githubLineOf(message)?.by_avatar;
 
   return sender?.kind === ACTOR_KIND.GITHUB && avatarUrl !== undefined
