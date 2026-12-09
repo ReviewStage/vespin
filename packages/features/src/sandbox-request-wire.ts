@@ -161,7 +161,11 @@ const FILES_OVER_LIMIT = "files over the claim's size limit";
 
 const heldVmSchema = EffectSchema.Struct({
   name: sandboxNameSchema,
-  state: EffectSchema.Literals([SANDBOX_VM_STATE.RUNNING, SANDBOX_VM_STATE.STOPPED]),
+  state: EffectSchema.Literals([
+    SANDBOX_VM_STATE.RUNNING,
+    SANDBOX_VM_STATE.STOPPED,
+    SANDBOX_VM_STATE.PAUSED,
+  ]),
   branches: EffectSchema.optionalKey(EffectSchema.Int),
 });
 
