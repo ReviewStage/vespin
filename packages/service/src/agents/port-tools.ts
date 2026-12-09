@@ -13,7 +13,6 @@ import {
 import type { HostedRefusal } from "../http/http-effect.js";
 import type { PageLinks } from "../pages/page-links.js";
 import {
-  listAgentPorts,
   type PortsUnrouted,
   routedAgentPorts,
   shareAgentPort,
@@ -37,6 +36,8 @@ const PORT_TOOL_REFUSAL = {
     "Not listed: ports and preview links aren't available yet on the Mac you run on, so no port can be shared from it.",
   UNROUTED_MEMBER:
     "Not shared: ports and preview links aren't available yet on that agent's machine, so no link can open on it.",
+  UNROUTED_MEMBER_LIST:
+    "Not listed: ports and preview links aren't available yet on that agent's machine, so no port can be shared from it.",
 } as const;
 
 const REFUSAL_WORDS = new Map<HostedRefusal["error"], string>([
@@ -86,7 +87,8 @@ export interface PortsReach {
 type UnroutedWords =
   | typeof PORT_TOOL_REFUSAL.UNROUTED
   | typeof PORT_TOOL_REFUSAL.UNROUTED_LIST
-  | typeof PORT_TOOL_REFUSAL.UNROUTED_MEMBER;
+  | typeof PORT_TOOL_REFUSAL.UNROUTED_MEMBER
+  | typeof PORT_TOOL_REFUSAL.UNROUTED_MEMBER_LIST;
 
 function refusalWords(refusal: HostedRefusal | PortsUnrouted, unrouted: UnroutedWords): string {
   if ("_tag" in refusal) return unrouted;
@@ -119,11 +121,11 @@ export function runListPortsShared(
 ): Effect.Effect<WireRecord, never, AgentSandbox | DatabaseServices | PageLinks> {
   return answered(
     Effect.zipWith(
-      listAgentPorts(reach.userId, reach.agentId),
+      routedAgentPorts(reach.userId, reach.agentId),
       sharedAgentPort(reach.userId, reach.agentId),
       (listed, shared) => ({ ...listed, ...shared }),
     ),
-    PORT_TOOL_REFUSAL.UNROUTED_LIST,
+    PORT_TOOL_REFUSAL.UNROUTED_MEMBER_LIST,
   );
 }
 

@@ -986,7 +986,7 @@ it.effect(
 );
 
 it.effect(
-  "a member reaching a host VM agent's ports and browser is told nothing listens, and that sharing and the browser aren't on that agent's machine yet, never as a retry",
+  "a member reaching a host VM agent's ports and browser is told listing, sharing, and the browser aren't on that agent's machine yet, never as a retry",
   () =>
     Effect.gen(function* () {
       const { auth, fetch, services } = yield* standing;
@@ -1031,7 +1031,11 @@ it.effect(
       );
 
       assert.deepEqual(answers, [
-        { status: "accepted", running: false, ports: [], labels: [], shared: null },
+        {
+          status: "rejected",
+          reason:
+            "Not listed: ports and preview links aren't available yet on that agent's machine, so no port can be shared from it.",
+        },
         {
           status: "rejected",
           reason:
