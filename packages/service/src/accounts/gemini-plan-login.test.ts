@@ -40,8 +40,6 @@ const CODE = "4/test-authorization-code";
 
 const AGY_PATH = {
   OUTPUT: "/home/agent/agy-login.out",
-  INPUT: "/home/agent/agy-login.in",
-  CODE_STAGING: "/tmp/gemini-login-code-",
   TOKEN: "/home/agent/.gemini/antigravity-cli/antigravity-oauth-token",
   AUTH_STATE: "/home/agent/.gemini/antigravity-cli/cache/acp-auth-state.json",
 } as const;
@@ -73,27 +71,10 @@ const loginCommand = (commands: readonly MemoryCommand[]) =>
   commands.find((command) => command.detached);
 
 const agySandbox = (writesLogin: boolean, installs: boolean) => {
-  const handed: string[] = [];
-  const input = { stands: true };
-
-  const staged = () =>
-    sandbox.state.files.findLast((each) => each.file.path.startsWith(AGY_PATH.CODE_STAGING))?.file;
-
   const sandbox = memorySandbox({
     run: (command) => {
       const script = command.ask.args.at(-1) ?? "";
-      const coded = handed.includes(`${CODE}\n`);
-
-      const code = staged();
-
-      if (!input.stands && script.includes(`[ -p '${AGY_PATH.INPUT}' ] || exit`))
-        return { exitCode: 3, stdout: "", stderr: "" };
-
-      if (code !== undefined && script.includes(`'${code.path}' '${AGY_PATH.INPUT}'`)) {
-        handed.push(Buffer.from(code.contents).toString("utf8"));
-
-        return { exitCode: 0, stdout: "", stderr: "" };
-      }
+      const coded = loginCommand(sandbox.state.commands)?.input.includes(`${CODE}\n`) === true;
 
       if (script === `cat '${AGY_PATH.OUTPUT}'`)
         return { exitCode: 0, stdout: PRINTED, stderr: "" };
@@ -117,7 +98,7 @@ const agySandbox = (writesLogin: boolean, installs: boolean) => {
     },
   });
 
-  return Object.assign(sandbox, { handed, input });
+  return sandbox;
 };
 
 const openAccounts = (writesLogin = true, installs = true) =>
@@ -233,7 +214,11 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
         assert.equal(login?.ask.command, "sh");
         assert.match(
           login?.ask.args.at(-1) ?? "",
-          / acp --login <&3 3<&- > '\/home\/agent\/agy-login\.out' 2>&1$/u,
+          / acp --login > '\/home\/agent\/agy-login\.out' 2>&1$/u,
+        );
+        assert.equal(
+          login !== undefined && "stdin" in login.ask ? login.ask.stdin : undefined,
+          true,
         );
         assert.equal(login?.ask.env?.AGY_CLI_FORCE_FILE_TOKEN_STORAGE, "true");
         assert.equal(
@@ -241,19 +226,17 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
           "agent",
         );
 
-        sandbox.input.stands = false;
-        const early = yield* ask(owner, PATH.CODE, { loginId, code: CODE });
-        assert.equal(early.body.outcome, GEMINI_PLAN_LOGIN.STARTING);
-        assert.equal(
-          sandbox.state.deleted.length,
-          0,
-          "a code sent before agy reads stays retryable",
-        );
-        sandbox.input.stands = true;
-
         const coded = yield* ask(owner, PATH.CODE, { loginId, code: ` ${CODE}\n` });
         assert.equal(coded.body.outcome, GEMINI_PLAN_LOGIN.SIGNING_IN);
-        assert.deepEqual(sandbox.handed, [`${CODE}\n`]);
+        assert.deepEqual(login?.input, [`${CODE}\n`]);
+        assert.ok(
+          !sandbox.state.commands.some((command) => command.ask.args.join(" ").includes(CODE)),
+        );
+        assert.ok(
+          !sandbox.state.files.some(({ file }) =>
+            Buffer.from(file.contents).toString("utf8").includes(CODE),
+          ),
+        );
 
         const connected = yield* ask(owner, PATH.POLL, { loginId });
         assert.equal(connected.body.outcome, GEMINI_PLAN_LOGIN.CONNECTED);
