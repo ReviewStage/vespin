@@ -159,7 +159,7 @@
   "areas": [
     {
       "paths": ["apps/mobile/src/screens/page-screens.tsx", "packages/host/src/fixture-stage.ts"],
-      "flows": ["agent", "page-comment"]
+      "flows": ["agent", "page-comment", "manager-page"]
     },
     {
       "paths": ["apps/mobile/src/split-columns.tsx", "apps/mobile/src/thread-panel.tsx"],
@@ -226,6 +226,7 @@
     {
       "paths": [
         "apps/mobile/src/tab-stack.tsx",
+        "apps/mobile/src/kept-places.tsx",
         "apps/mobile/src/app/(app)/(tabs)/_layout.tsx",
         "apps/mobile/src/app/(app)/index.tsx",
         "apps/mobile/maestro/tab-bar-conversation.yaml",
@@ -247,7 +248,7 @@
         "apps/mobile/src/settings-button.tsx",
         "packages/ui-native/src/settings-form.tsx"
       ],
-      "flows": ["settings", "workspace", "tasks-view", "automations", "automation-editor"]
+      "flows": ["settings", "workspace", "tasks-view", "automations", "automation-editor", "person"]
     },
     {
       "paths": ["packages/ui-native/src/form-rows.tsx"],
@@ -334,7 +335,14 @@
         "apps/mobile/notification-content/",
         "apps/mobile/notification-service/"
       ],
-      "flows": ["notification-ask", "notification"]
+      "flows": [
+        "notification-ask",
+        "notification",
+        "answer",
+        "answer-field-focus",
+        "ask-scroll",
+        "answer-edit"
+      ]
     },
 
     {
@@ -364,7 +372,7 @@
         "packages/ui-native/src/thread-group-model.ts",
         "packages/ui-native/src/inbox-line-model.ts"
       ],
-      "flows": ["inbox", "thread-latest", "agent"]
+      "flows": ["inbox", "thread-latest", "agent", "ask-scroll"]
     },
     {
       "paths": [
@@ -381,7 +389,7 @@
         "apps/mobile/src/screens/inbox-feed.tsx",
         "packages/ui-native/src/feed-card"
       ],
-      "flows": ["inbox-feed", "inbox-feed-large", "inbox-feed-landing-focus", "sign-in"]
+      "flows": ["inbox-feed", "inbox-feed-large", "sign-in"]
     },
     {
       "paths": ["packages/ui-native/src/glass-bar.tsx"],
@@ -394,7 +402,16 @@
         "packages/ui-native/src/reminder-mark.tsx",
         "apps/mobile/src/agents/use-chat-reminders.tsx"
       ],
-      "flows": ["message-reminder", "inbox"]
+      "flows": ["message-reminder", "later", "inbox"]
+    },
+    {
+      "paths": [
+        "apps/mobile/src/later/",
+        "apps/mobile/src/screens/later-screens.tsx",
+        "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/inbox/later.tsx",
+        "packages/ui-native/src/later-row.tsx"
+      ],
+      "flows": ["later", "message-reminder"]
     },
     {
       "paths": [
@@ -539,7 +556,6 @@
         "apps/mobile/src/screens/worker-screens.tsx",
         "packages/ui-native/src/transcript",
         "packages/ui-native/src/conversation-rows.tsx",
-        "patches/@shopify__flash-list",
         "packages/ui-native/src/message-row.tsx",
         "packages/ui-native/src/turn-end-line.tsx"
       ],
@@ -551,6 +567,20 @@
         "manager-chat-gap",
         "manager-thread-apart",
         "link-same-route"
+      ]
+    },
+    {
+      "paths": ["packages/ui-native/src/transcript.tsx", "patches/@shopify__flash-list"],
+      "flows": [
+        "agent",
+        "agent-description",
+        "transcript-open",
+        "transcript-switch",
+        "manager-chat-gap",
+        "manager-thread-apart",
+        "link-same-route",
+        "managers",
+        "message-reminder"
       ]
     },
     {
@@ -568,7 +598,9 @@
         "tabs-turn-keeps",
         "start-work",
         "suggestion",
-        "manager-chat-dock"
+        "manager-chat-dock",
+        "ask-scroll",
+        "answer-edit"
       ]
     },
     {
@@ -619,7 +651,8 @@
         "manager-chat",
         "manager-thread",
         "manager-chat-dock",
-        "manager-thread-apart"
+        "manager-thread-apart",
+        "answer-edit"
       ]
     },
     {
@@ -704,6 +737,13 @@
       "flows": ["pull-request-chip", "keep", "message-menu"]
     },
     {
+      "paths": [
+        "apps/mobile/modules/native-interactions/ios/WorkingBreath.swift",
+        "packages/ui-native/src/mark-look.ts"
+      ],
+      "flows": ["answer", "thread-latest", "agent", "transcript-open"]
+    },
+    {
       "paths": ["packages/ui-native/src/row-preview-model.ts"],
       "flows": ["pull-request-chip", "parent-row-menu"]
     },
@@ -738,13 +778,7 @@
     },
     {
       "paths": ["apps/mobile/src/host/fixture-host.ts"],
-      "flows": [
-        "home-first-read",
-        "lists-new-above",
-        "inbox-feed",
-        "inbox-feed-landing-focus",
-        "manager-chat-new-below"
-      ]
+      "flows": ["home-first-read", "lists-new-above", "inbox-feed", "manager-chat-new-below"]
     },
     {
       "paths": [
@@ -852,12 +886,13 @@
         "share-page",
         "parent-row-menu",
         "description-blank",
-        "automations"
+        "automations",
+        "task-row-marks"
       ]
     },
     {
       "paths": ["packages/ui-native/src/new-above.tsx"],
-      "flows": ["lists-new-above", "inbox-feed", "inbox-feed-landing-focus", "home-first-read"]
+      "flows": ["lists-new-above", "inbox-feed", "home-first-read"]
     },
     {
       "paths": [
@@ -867,10 +902,24 @@
       "flows": ["inbox", "inbox-feed", "inbox-feed-open", "inbox-feed-large"]
     },
     {
+      "paths": [
+        "packages/host/src/local-copy.ts",
+        "packages/host/src/local-database.ts",
+        "packages/host/src/kept-parking.ts",
+        "packages/host/src/kept-words.ts",
+        "apps/mobile/src/host/expo-sqlite-driver.ts",
+        "apps/mobile/src/host/device-seams.ts",
+        "apps/mobile/src/host/file-protection.ts",
+        "apps/mobile/src/file-protection-module.ts",
+        "apps/mobile/src/kept-open",
+        "apps/mobile/modules/file-protection/"
+      ],
+      "flows": ["inbox", "inbox-feed", "inbox-feed-open", "inbox-feed-large", "inbox-background"]
+    },
+    {
       "paths": ["patches/@expo__ui@"],
       "flows": [
         "lists-new-above",
-        "inbox-feed-landing-focus",
         "share-page",
         "sidebar",
         "skeleton",

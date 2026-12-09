@@ -7,6 +7,8 @@ import {
   agentInboxCloseParamsSchema,
   agentInboxItemHomeParamsSchema,
   agentInboxItemHomeViewSchema,
+  agentInboxKeptThreadAnswerSchema,
+  agentInboxKeptThreadParamsSchema,
   agentInboxMessagedViewSchema,
   agentInboxMessageParamsSchema,
   agentInboxOlderPageAnswerSchema,
@@ -27,6 +29,8 @@ import {
   agentPictureParamsSchema,
 } from "@repo/features/agent-view";
 import {
+  agentInboxKeptWordsAnswerSchema,
+  agentInboxKeptWordsParamsSchema,
   agentInboxSearchAnswerSchema,
   agentInboxSearchParamsSchema,
 } from "@repo/features/inbox-service-search";
@@ -130,6 +134,22 @@ export const AGENT_INBOX_ACTS = declaredActs({
     input: agentInboxSearchParamsSchema,
     output: agentInboxSearchAnswerSchema,
     refusal: "Could not search your inbox on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+    unanswered: UNANSWERED,
+  }),
+  AGENTS_INBOX_KEPT_WORDS: hostAct({
+    input: agentInboxKeptWordsParamsSchema,
+    output: agentInboxKeptWordsAnswerSchema,
+    refusal: "Could not search the inbox kept on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+    unanswered: UNANSWERED,
+  }),
+  AGENTS_INBOX_KEPT_THREAD: hostAct({
+    input: agentInboxKeptThreadParamsSchema,
+    output: EffectSchema.toType(agentInboxKeptThreadAnswerSchema),
+    refusal: "Could not read the inbox thread kept on this system.",
     panelOnly: true,
     door: ACT.READ,
     unanswered: UNANSWERED,

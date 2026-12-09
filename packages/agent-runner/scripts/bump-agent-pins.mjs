@@ -28,6 +28,7 @@ const repositoryRoot = path.resolve(packageRoot, "..", "..");
 const PINS_FILE = path.join(packageRoot, "src", "pins.ts");
 const PACKAGE_FILE = path.join(packageRoot, "package.json");
 const DOCKERFILE = path.join(repositoryRoot, "apps", "web", "agent-image", "Dockerfile");
+const PROVISION = path.join(repositoryRoot, "apps", "web", "agent-image", "provision.sh");
 
 const MACH_O = {
   MAGIC_64: 0xfeedfacf,
@@ -471,6 +472,10 @@ function writeHostPin(text, read) {
   return read.parts.reduce(writePart, next);
 }
 
+function asProvisionPin(imageArg) {
+  return imageArg.replace(/^ARG /u, "readonly ");
+}
+
 function rewrite(file, edit) {
   writeFileSync(file, edit(readFileSync(file, "utf8")));
 }
@@ -542,6 +547,13 @@ async function bump(tool, to) {
   );
   rewrite(DOCKERFILE, (text) =>
     edits.image.reduce((next, [old, now]) => replaceOnce(next, old, now, "the Dockerfile"), text),
+  );
+  rewrite(PROVISION, (text) =>
+    edits.image.reduce(
+      (next, [old, now]) =>
+        replaceOnce(next, asProvisionPin(old), asProvisionPin(now), "provision.sh"),
+      text,
+    ),
   );
   run("pnpm", ["exec", "biome", "format", "--write", PINS_FILE]);
 

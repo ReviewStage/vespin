@@ -44,6 +44,8 @@ export * from "./automation.js";
 
 export * from "./claude-session-entry.js";
 
+export * from "./conversation-usage.js";
+
 export * from "./custom-mcp-server.js";
 
 export * from "./description-comment.js";
@@ -86,11 +88,15 @@ export * from "./inbox-item-read.js";
 
 export * from "./inbox-message.js";
 
+export * from "./inbox-message-alias.js";
+
 export * from "./installed-skill.js";
 
 export * from "./integration.js";
 
 export * from "./integration-installation.js";
+
+export * from "./later-item.js";
 
 export * from "./live-activity.js";
 
@@ -100,8 +106,6 @@ export * from "./machine-command.js";
 
 export * from "./machine-command-ask.js";
 
-export * from "./manager-chat-message.js";
-
 export * from "./manager-chat-pin.js";
 
 export * from "./manager-chat-reaction.js";
@@ -109,6 +113,8 @@ export * from "./manager-chat-reaction.js";
 export * from "./memory.js";
 
 export * from "./native-call-key.js";
+
+export * from "./origin.js";
 
 export * from "./personal-workspace.js";
 

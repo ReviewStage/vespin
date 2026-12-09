@@ -111,7 +111,7 @@ it.layer(getTestDB())("a description's restore over the route", (it) => {
   );
 
   it.effect(
-    "an edit that conflicts and is sent again under its key answers its conflict again",
+    "an edit that conflicts answers its conflict again under its key, and one that saved is written once",
     () =>
       Effect.gen(function* () {
         const userId = yield* openTokenMember();
@@ -130,6 +130,46 @@ it.layer(getTestDB())("a description's restore over the route", (it) => {
         assert.equal(first.status, 200);
         assert.ok("conflict" in first.body);
         assert.deepEqual(again, first);
+
+        const current = first.body.conflict.current;
+        const fixed = { description: { base: current, value: `${current}\n\nInvites expire.` } };
+        const saved = yield* send(`${taskId}/description`, "edit-once", fixed);
+        const resent = yield* send(`${taskId}/description`, "edit-once", fixed);
+
+        assert.equal(saved.status, 200);
+        assert.ok("task" in saved.body);
+        assert.deepEqual(resent, {
+          status: 409,
+          body: { error: HOSTED_API_ERROR.ALREADY_WRITTEN },
+        });
+      }),
+  );
+
+  it.effect(
+    "an edit that asks for its exact base answers a conflict with the body that moved, where it would have merged",
+    () =>
+      Effect.gen(function* () {
+        const userId = yield* openTokenMember();
+        const { id: taskId } = yield* startTask(userId, { name: "Teammate invitations" });
+        const send = yield* sending(userId);
+
+        const opened = yield* send(`${taskId}/description`, "opened", {
+          description: { base: "", value: "Only admins can invite." },
+        });
+
+        assert.ok("task" in opened.body);
+        const base = opened.body.task.description.body;
+        const moved = `${base}\n\nInvites expire.`;
+        yield* send(`${taskId}/description`, "teammate", {
+          description: { base, value: moved },
+        });
+
+        const exact = yield* send(`${taskId}/description`, "exact", {
+          description: { base, value: `Members invite by email.\n\n${base}` },
+          exactBase: true,
+        });
+
+        assert.deepEqual(exact.body.conflict?.current, moved);
       }),
   );
 });

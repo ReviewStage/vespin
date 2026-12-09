@@ -1,0 +1,81 @@
+import { SURFACE_FAMILY, SURFACE_KIND } from "@repo/features/surface-open";
+import { SYNC_FAMILY } from "@repo/features/sync-families";
+import { HELD_STANDING, type HeldStanding } from "@repo/host/held-read";
+import { useEffect, useRef } from "react";
+import {
+  beginSurfaceOpen,
+  endSurfaceOpen,
+  FIRST_DRAW,
+  type SurfaceOpening,
+} from "../surface-open-span.js";
+import { selectSyncApplied, useAppStateSlice } from "../use-app-state.js";
+
+const SELECT_TASKS_APPLIED = selectSyncApplied(SYNC_FAMILY.TASKS.switch);
+
+export interface SidebarDrawn {
+  readonly subject: string | undefined;
+  readonly shown: boolean;
+  readonly standing: HeldStanding;
+  readonly rows: number;
+}
+
+function drawnFrom(standing: HeldStanding) {
+  if (standing === HELD_STANDING.KEPT) return FIRST_DRAW.STORED;
+
+  return standing === HELD_STANDING.LIVE ? FIRST_DRAW.LIVE : undefined;
+}
+
+export function useSidebarOpenSpan({ subject, shown, standing, rows }: SidebarDrawn): void {
+  const applied = useAppStateSlice(SELECT_TASKS_APPLIED) === true;
+  const opening = useRef<SurfaceOpening | undefined>(undefined);
+  const settledFor = useRef<string | undefined>(undefined);
+  const drawnNow = useRef({ standing, applied });
+  drawnNow.current = { standing, applied };
+
+  useEffect(() => {
+    if (subject === undefined) {
+      settledFor.current = undefined;
+
+      return;
+    }
+
+    if (!shown || settledFor.current === subject) return;
+    const drawn = drawnNow.current;
+    settledFor.current = subject;
+
+    if (drawn.standing !== HELD_STANDING.NEVER) return;
+
+    opening.current = beginSurfaceOpen(
+      {
+        family: SURFACE_FAMILY.TASKS,
+        kind: SURFACE_KIND.SIDEBAR,
+        switched: drawn.applied,
+        heldSome: false,
+        heldNewest: false,
+      },
+      subject,
+    );
+
+    return () => {
+      opening.current = undefined;
+    };
+  }, [subject, shown]);
+
+  useEffect(() => {
+    const begun = opening.current;
+
+    if (begun === undefined) return;
+
+    if (standing === HELD_STANDING.NEVER_FAILED) {
+      opening.current = undefined;
+
+      return;
+    }
+
+    const first = drawnFrom(standing);
+
+    if (first === undefined) return;
+    opening.current = undefined;
+    endSurfaceOpen({ ...begun, start: { ...begun.start, switched: applied } }, rows, first);
+  }, [subject, standing, rows, applied]);
+}

@@ -25,6 +25,7 @@ import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import type { FrameBox, PagePicked } from "@repo/features/page-pick";
 import { MESSAGE_BLOCK, messageBlocks, messageText, replyOf } from "@repo/features/reply-quote";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { SURFACE_KIND } from "@repo/features/surface-open";
 import { countWords, IRREVERSIBLE_WORDS, readingWords, TERM } from "@repo/features/words";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
@@ -71,6 +72,7 @@ import {
   MENU_SURFACE_FLOW,
   MenuSurface,
   PaneBar,
+  PlaceholderScope,
   POPOVER_SIDE,
   pointCard,
   QuietWords,
@@ -180,7 +182,6 @@ import {
 import { PendingWords } from "./pending-comments.js";
 import { pressPlace, ReplyPress, roomAround } from "./reply-to-selection.js";
 import { useMentionLink } from "./task-mentions.js";
-import { agentsNow } from "./use-agents.js";
 import { useOpenLink } from "./use-open-link.js";
 import {
   useWordsDatePicker,
@@ -189,6 +190,8 @@ import {
   WordsDatesContext,
   wordsDatesDoor,
 } from "./words-dates.js";
+
+const COMMENTS_SURFACES = [SURFACE_KIND.COMMENTS] as const;
 
 const SLOT_CLASS =
   "comment-slot absolute inset-x-0 top-0 data-[moves=true]:transition-transform data-[moves=true]:duration-(--ui-duration-shape)";
@@ -408,7 +411,7 @@ function useWriterSubject(
   const line = useTaskListRow(useTaskListCollections().agents, agentId);
 
   if (agents === undefined || agentId === undefined) return undefined;
-  const subject = agentSubject(agentsNow(agents.control), agentId, NOTHING_HELD, false, line);
+  const subject = agentSubject(agents.listedNow(), agentId, NOTHING_HELD, false, line);
 
   return { agentId, subject, elsewhere: subject.agent === undefined && line !== undefined };
 }
@@ -430,7 +433,7 @@ function useWriter(
       nameRef: (
         <AgentActorRef
           subject={subject}
-          models={agents.control.models}
+          models={agents.models}
           onOpen={elsewhere ? undefined : () => agents.onOpen?.(agentId)}
           nameOnly
         />
@@ -2914,60 +2917,62 @@ function ThreadList({
   });
 
   return (
-    <div
-      className="comments-list box-border px-ui-16 pt-ui-16 pb-ui-24 data-empty:flex data-empty:min-h-full data-empty:flex-col data-flush:p-0"
-      data-empty={none ? "" : undefined}
-      data-flush={flush === true ? "" : undefined}
-    >
-      {control.failed ? (
-        <ReplayUnmask>
-          <ErrorState
-            failure={unreadShown(FAILURE_SURFACE.DESCRIPTION_COMMENTS_READ)}
-            placement={ERROR_STATE_PLACEMENT.CENTERED}
-            onRetry={control.onRetry}
+    <PlaceholderScope surfaces={COMMENTS_SURFACES}>
+      <div
+        className="comments-list box-border px-ui-16 pt-ui-16 pb-ui-24 data-empty:flex data-empty:min-h-full data-empty:flex-col data-flush:p-0"
+        data-empty={none ? "" : undefined}
+        data-flush={flush === true ? "" : undefined}
+      >
+        {control.failed ? (
+          <ReplayUnmask>
+            <ErrorState
+              failure={unreadShown(FAILURE_SURFACE.DESCRIPTION_COMMENTS_READ)}
+              placement={ERROR_STATE_PLACEMENT.CENTERED}
+              onRetry={control.onRetry}
+            >
+              The comments could not be read.
+            </ErrorState>
+          </ReplayUnmask>
+        ) : none ? (
+          <ReplayUnmask>
+            <EmptyState replayUnmasked icon={<CommentsIcon />} title={empty.title}>
+              {empty.line}
+            </EmptyState>
+          </ReplayUnmask>
+        ) : !control.read ? (
+          <CommentsSkeleton />
+        ) : (
+          <VirtualRows
+            scroller={scroller}
+            keys={keys}
+            estimate={LISTED_ESTIMATE_PX}
+            gap={LISTED_GAP_PX}
+            anchor={VIRTUAL_ROWS_ANCHOR.START}
+            holdsFocus
+            handle={handle}
           >
-            The comments could not be read.
-          </ErrorState>
-        </ReplayUnmask>
-      ) : none ? (
-        <ReplayUnmask>
-          <EmptyState replayUnmasked icon={<CommentsIcon />} title={empty.title}>
-            {empty.line}
-          </EmptyState>
-        </ReplayUnmask>
-      ) : !control.read ? (
-        <CommentsSkeleton />
-      ) : (
-        <VirtualRows
-          scroller={scroller}
-          keys={keys}
-          estimate={LISTED_ESTIMATE_PX}
-          gap={LISTED_GAP_PX}
-          anchor={VIRTUAL_ROWS_ANCHOR.START}
-          holdsFocus
-          handle={handle}
-        >
-          {(index) => {
-            const card = rows[index];
+            {(index) => {
+              const card = rows[index];
 
-            return card?.thread === undefined ? null : (
-              <MarginSlot card={card} moves={false} slotRef={NO_SLOT} onGone={gone} flows>
-                <CommentsRow>
-                  <ThreadCard
-                    thread={card.thread}
-                    open
-                    place={THREAD_PLACE.LIST}
-                    quote
-                    doors={doors}
-                    onShowWords={onShowWords(card.thread)}
-                  />
-                </CommentsRow>
-              </MarginSlot>
-            );
-          }}
-        </VirtualRows>
-      )}
-    </div>
+              return card?.thread === undefined ? null : (
+                <MarginSlot card={card} moves={false} slotRef={NO_SLOT} onGone={gone} flows>
+                  <CommentsRow>
+                    <ThreadCard
+                      thread={card.thread}
+                      open
+                      place={THREAD_PLACE.LIST}
+                      quote
+                      doors={doors}
+                      onShowWords={onShowWords(card.thread)}
+                    />
+                  </CommentsRow>
+                </MarginSlot>
+              );
+            }}
+          </VirtualRows>
+        )}
+      </div>
+    </PlaceholderScope>
   );
 }
 

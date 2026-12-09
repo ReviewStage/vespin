@@ -27,12 +27,14 @@ import {
   SettingsSection,
   Spinner,
   TextArea,
+  useKeptShown,
+  whileKeptShown,
 } from "@repo/ui";
 import { GLYPH, PlusIcon } from "@repo/ui/icons";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { useInlineRename } from "@repo/ui/use-inline-rename";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAutomationsOpen } from "../automations-route.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { readFailedShown, refusedShown, unreadShown } from "../failure-report.js";
@@ -549,6 +551,8 @@ export function useManagerSettingsDialog(
   const [open, setOpen] = useState(false);
   const [section, setSection] = useState<Section>(SECTION.GENERAL);
   const close = () => setOpen(false);
+  const pane = useKeptShown();
+  useEffect(() => whileKeptShown(pane, () => () => setOpen(false)), [pane]);
 
   const page = useManagerPage(agent.id, open && shown);
   const workspaceId = agent.workspaceId ?? page.agent?.workspaceId;

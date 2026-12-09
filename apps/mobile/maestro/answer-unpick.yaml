@@ -1,6 +1,7 @@
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
+  SIDE_RAIL: ${SIDE_RAIL || 'false'}
 ---
 - launchApp:
     clearState: true
@@ -53,6 +54,14 @@ env:
 - extendedWaitUntil:
     visible: "A done card, Recommended.*"
     timeout: 15000
+- runFlow:
+    when:
+      true: ${SIDE_RAIL == 'true'}
+    commands:
+      - scrollUntilVisible:
+          element: "Pick any"
+          direction: UP
+          centerElement: true
 - waitForAnimationToEnd
 - tapOn: "A done card, Recommended.*"
 - assertVisible:
@@ -101,14 +110,10 @@ env:
 - assertVisible: "Decline"
 - tapOn:
     text: "Approve"
-    rightOf:
-      id: "composer-add"
     index: -1
 - assertVisible:
     text: "Approve(, Recommended)?"
     selected: true
-    rightOf:
-      id: "composer-add"
 - assertVisible:
     text: "Send"
     enabled: true
@@ -116,14 +121,10 @@ env:
 - takeScreenshot: unpick-approval-pressed
 - tapOn:
     text: "Approve"
-    rightOf:
-      id: "composer-add"
     index: -1
 - assertNotVisible:
     text: "Approve(, Recommended)?"
     selected: true
-    rightOf:
-      id: "composer-add"
 - assertNotVisible:
     text: "Send"
     enabled: true

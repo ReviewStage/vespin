@@ -11,16 +11,11 @@ import type { InboxItem } from "@repo/features/inbox-wire";
 import type { NumberedAddress } from "@repo/features/link-grammar";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { chatAsksByMessage, managerAskMessage } from "@repo/features/manager-chat-ask";
-import {
-  MANAGER_VIEW,
-  MANAGER_VIEW_WORDS,
-  type ManagerView,
-} from "@repo/features/manager-overview-model";
+import { MANAGER_VIEW, type ManagerView } from "@repo/features/manager-overview-model";
 import type { PagePlace } from "@repo/features/page-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
 import { TRANSCRIPT_COPY } from "@repo/features/transcript-copy";
-import { readingWords } from "@repo/features/words";
 import { APP_COMMAND, type KeyedCommand } from "@repo/settings/shortcuts";
 import {
   BACK_BUTTON_LOOK,
@@ -28,15 +23,12 @@ import {
   BUTTON_SIZE,
   CHOICE_BAR_LOOK,
   ChoiceBar,
-  type ChoiceItem,
-  type CountPart,
   ERROR_STATE_PLACEMENT,
   ErrorState,
   FILL_ELEMENT,
   Fill,
   IconButton,
   type InlineEditHandle,
-  MoreButton,
   moreLabel,
   NO_BACK_KEY,
   NOT_FOUND_THING,
@@ -44,14 +36,14 @@ import {
   PANE_BAR_SIZE,
   PaneBar,
   SideSplit,
-  SKELETON_KIND,
-  Skeleton,
   TOOLBAR_CORNERS,
   Toolbar,
   type ToolbarTitleEdit,
   Tooltip,
+  useKeptShown,
   useMenu,
   useSideSplit,
+  whileKeptShown,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import {
@@ -64,10 +56,9 @@ import {
   threadTab,
 } from "@repo/ui/tab-strip-model";
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate, useParams } from "@tanstack/react-router";
 import { useSelector } from "@tanstack/react-store";
 import { Predicate } from "effect";
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef } from "react";
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef } from "react";
 import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
 import { readFailedShown } from "../failure-report.js";
 import { FIND_PAGE, FindScope } from "../find-in-tab.js";
@@ -83,17 +74,17 @@ import {
 } from "../task-list-collections.js";
 import { agentName } from "../tasks/agent-model.js";
 import { agentPageFailure, agentPageQueryOptions } from "../tasks/agent-reads.js";
-import { AgentTabSkeleton } from "../tasks/agent-tab-skeleton.js";
 import { useChiefAsks } from "../tasks/chief-composer.js";
 import { isOwnChiefOfStaff } from "../tasks/chief-setup.js";
 import { OptionKeysContext, useOptionKeysIn } from "../tasks/inbox-ask-controls.js";
 import { useInboxResolver } from "../tasks/inbox-close.js";
-import { ManagerInboxFeed } from "../tasks/inbox-feed.js";
+import { ManagerInboxFeed, ThreadStanding } from "../tasks/inbox-feed.js";
 import { type ManagerAsks, ManagerAsksProvider } from "../tasks/manager-chat-ask.js";
 import { ManagerChatPinsTab } from "../tasks/manager-chat-pins-tab.js";
 import { ManagerThreadTab } from "../tasks/manager-chat-tab.js";
 import {
   ChatPlaceProvider,
+  type OpenedThread,
   ThreadDoorsProvider,
   ThreadSlackMark,
 } from "../tasks/manager-chat-threads.js";
@@ -110,14 +101,25 @@ import { OpenAddressesHere, openPullRequestsHere } from "../tasks/use-open-link.
 import type { SidePanelTab } from "../tasks/use-side-panel.js";
 import { type TaskInboxControl, useTaskInbox } from "../tasks/use-task-inbox.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
-import { useChiefOfStaff } from "../tasks/workspace-managers.js";
-import { appStateQuery, selectManagerChatAsks } from "../use-app-state.js";
+import { selectManagerChatAsks, useAppStateSlice } from "../use-app-state.js";
 import { ActionMenu } from "./action-menu.js";
 import { agentMenuGroups, FACE_IN, useAgentActions } from "./agent-actions.js";
+import {
+  AGENT_THING,
+  AgentPageLoading,
+  MANAGER_VIEWS_LABEL,
+  managerViews,
+  PHONE_PLACE,
+  SETTINGS,
+} from "./agent-page-frame.js";
 import { AgentPane } from "./main-tabs.js";
 import { RecentManagerFaceWell } from "./manager-face-recent.js";
 import { ManagerOverview } from "./manager-overview.js";
-import type { ManagerPageHeld, ManagerPagesHeld } from "./manager-page-held.js";
+import {
+  type ManagerPageHeld,
+  type ManagerPagesHeld,
+  showsThreadBeside,
+} from "./manager-page-held.js";
 import { type OwnAgentPlace, OwnAgentPlaceProvider, useOwnAgentPlace } from "./own-agent-place.js";
 import type { TaskHeadBack } from "./phone-head.js";
 import { PhoneBack, PhoneHead, PlaceMore, phoneBar, phoneFindGroups } from "./phone-head.js";
@@ -134,8 +136,6 @@ import { useTabViews } from "./strip-tabs.js";
 
 const NOT_READ = "This agent could not be read.";
 
-const PHONE_PLACE = "agent";
-
 const OWN_AGENT_KEYS: readonly KeyedCommand[] = [
   APP_COMMAND.COPY_CONTENT,
   APP_COMMAND.COPY_FULL_TRANSCRIPT,
@@ -146,36 +146,6 @@ const NO_UNREAD: readonly StripTab[] = [];
 
 const NO_OPEN_AGENTS: readonly string[] = [];
 
-const AGENT_THING = "Agent";
-
-function managerViews(open: number): readonly ChoiceItem<ManagerView>[] {
-  const count: readonly CountPart[] | undefined = open === 0 ? undefined : [{ text: String(open) }];
-
-  return [
-    {
-      value: MANAGER_VIEW.MESSAGES,
-      label: MANAGER_VIEW_WORDS[MANAGER_VIEW.MESSAGES],
-      icon: <GLYPH.COMMENT />,
-    },
-    {
-      value: MANAGER_VIEW.INBOX,
-      label: MANAGER_VIEW_WORDS[MANAGER_VIEW.INBOX],
-      count,
-      icon: <GLYPH.INBOX />,
-    },
-    {
-      value: MANAGER_VIEW.CHAT_PINS,
-      label: MANAGER_VIEW_WORDS[MANAGER_VIEW.CHAT_PINS],
-      icon: <GLYPH.PIN />,
-    },
-    {
-      value: MANAGER_VIEW.OVERVIEW,
-      label: MANAGER_VIEW_WORDS[MANAGER_VIEW.OVERVIEW],
-      icon: <GLYPH.STATUS />,
-    },
-  ];
-}
-
 const THREAD_PANE_CHAT_MIN = 400;
 
 const THREAD_PANE_WORDS = {
@@ -183,15 +153,6 @@ const THREAD_PANE_WORDS = {
   CLOSE: "Close thread",
   BACK: "Messages",
   BACK_PLACE: "messages",
-} as const;
-
-const MANAGER_VIEWS_LABEL = MANAGER_VIEW_WORDS.LABEL;
-
-const SETTINGS = "Settings";
-
-const MANAGER_SKELETON = {
-  FACE: "var(--spacing-manager-face-row)",
-  NAME: "144px",
 } as const;
 
 type AgentFound =
@@ -584,7 +545,7 @@ function OwnAgentPage({
   const resolveAsk = useInboxResolver();
 
   const selectAsks = useMemo(() => selectManagerChatAsks(agent.id), [agent.id]);
-  const documentAsks = useQuery({ ...appStateQuery, select: selectAsks }).data;
+  const documentAsks = useAppStateSlice(selectAsks);
 
   const asks: ManagerAsks = useMemo(
     () => ({
@@ -613,15 +574,11 @@ function OwnAgentPage({
 
   const views = useTabViews();
   const label = agentName(agent, agents.models);
-  const cards = taskCards({ agents, held: views.held, chosen: () => false, pages: undefined });
+  const pagePlace = useMemo(() => ({ agentId: agent.id }), [agent.id]);
+  const cards = taskCards({ agents, held: views.held, chosen: () => false, pages: pagePlace });
   const findSubject = useMemo(() => ({ agent: agent.id }), [agent.id]);
   const drawing = useSidePanelDrawing(sidePanel);
   const sideFocused = sidePanel.open && (focus === COLUMN.SIDE || sidePanel.fullScreen);
-
-  const viewFind = (page: typeof FIND_PAGE.MANAGER_INBOX | typeof FIND_PAGE.MANAGER_OVERVIEW) => ({
-    active: tasks.shown && !sideFocused,
-    subject: { page, at: agent.id },
-  });
 
   const optionKeys = useOptionKeysIn(area);
 
@@ -637,30 +594,20 @@ function OwnAgentPage({
     openPanelTab(pageTab(page), at),
   );
 
-  const openHere = useMemo(
-    () =>
-      openPullRequestsHere(
-        {
-          kind: HERE.TASK,
-          taskId: undefined,
-          agentId: agent.id,
-          workspaceId,
-          repository,
-          agentIds: agents.agentIds,
-          heldIds: agents.heldIds,
-        },
-        openPullRequest,
-        openPageBeside,
-      ),
-    [
-      agent.id,
-      workspaceId,
-      repository,
-      agents.agentIds,
-      agents.heldIds,
+  const openHere = useSteadyDoor(
+    openPullRequestsHere(
+      {
+        kind: HERE.TASK,
+        taskId: undefined,
+        agentId: agent.id,
+        workspaceId,
+        repository,
+        agentIds: agents.agentIds,
+        heldIds: agents.heldIds,
+      },
       openPullRequest,
       openPageBeside,
-    ],
+    ),
   );
 
   const ids = useId();
@@ -691,7 +638,9 @@ function OwnAgentPage({
       ? sidePanel.tab.thread
       : undefined;
 
-  const openThread = useSteadyDoor((root: string) => openPanelTab(threadTab(root, agent.id)));
+  const openThread = useSteadyDoor(({ root }: OpenedThread) =>
+    openPanelTab(threadTab(root, agent.id)),
+  );
 
   const besideThread = useSelector(held.besideThread);
   const reopened = useRef(held.besideThread.state);
@@ -710,7 +659,7 @@ function OwnAgentPage({
   const threadDoors = useMemo(
     () =>
       tabbed
-        ? { open: besideThread, onOpen: setBesideThread }
+        ? { open: besideThread, onOpen: ({ root }: OpenedThread) => setBesideThread(root) }
         : { open: shownThread, onOpen: openThread },
     [tabbed, besideThread, setBesideThread, shownThread, openThread],
   );
@@ -720,12 +669,17 @@ function OwnAgentPage({
     agents.archived?.find((each) => each.id === agent.id);
 
   const split = useSideSplit({
-    open: chat && tabbed && summary !== undefined && besideThread !== undefined,
+    open: tabbed && showsThreadBeside(view) && summary !== undefined && besideThread !== undefined,
     width: threadWidth,
     bounds: SIDE_PANEL_WIDTH,
     mainMin: THREAD_PANE_CHAT_MIN,
     label: THREAD_PANE_WORDS.RESIZE,
     onResize: setThreadWidth,
+  });
+
+  const viewFind = (page: typeof FIND_PAGE.MANAGER_INBOX | typeof FIND_PAGE.MANAGER_OVERVIEW) => ({
+    active: tasks.shown && !sideFocused && !split.sideHeld,
+    subject: { page, at: agent.id },
   });
 
   const closeThread = () => setBesideThread(undefined);
@@ -795,21 +749,34 @@ function OwnAgentPage({
     summary === undefined || besideThread === undefined ? null : (
       <FindScope
         className="manager-thread-pane flex min-h-0 min-w-0 flex-1 flex-col"
+        data-thread-pane=""
         active={tasks.shown && !sideFocused && split.sideHeld}
         subject={{ task: "", tab: threadTab(besideThread, agent.id) }}
       >
         <PaneBar
           size={PANE_BAR_SIZE.HEAD}
           start={
-            split.alone ? (
-              <BackButton
-                look={BACK_BUTTON_LOOK.GLYPH}
-                label={THREAD_PANE_WORDS.BACK}
-                place={THREAD_PANE_WORDS.BACK_PLACE}
-                command={NO_BACK_KEY}
-                onBack={closeThread}
+            <>
+              {split.alone ? (
+                <BackButton
+                  look={BACK_BUTTON_LOOK.GLYPH}
+                  label={THREAD_PANE_WORDS.BACK}
+                  place={THREAD_PANE_WORDS.BACK_PLACE}
+                  command={NO_BACK_KEY}
+                  onBack={closeThread}
+                />
+              ) : undefined}
+              <ThreadStanding
+                tasks={tasks}
+                agents={agents}
+                inbox={inbox}
+                holder={holder}
+                managerId={agent.id}
+                workspaceId={agent.workspaceId}
+                root={besideThread}
+                keys={tasks.shown && !sideFocused && split.sideHeld}
               />
-            ) : undefined
+            </>
           }
           title={TAB_WORDS.THREAD}
           titleReplayUnmasked
@@ -912,75 +879,71 @@ function OwnAgentPage({
                     staged={staged}
                   />
                 </FindScope>
-              ) : manager && view === MANAGER_VIEW.CHAT_PINS ? (
-                <Fill id={panels(view).panel} role="tabpanel" aria-labelledby={panels(view).tab}>
-                  <ManagerChatPinsTab
-                    tasks={tasks}
-                    agents={agents}
-                    inbox={inbox}
-                    holder={holder}
-                    managerId={agent.id}
-                    workspaceId={agent.workspaceId}
-                  />
-                </Fill>
-              ) : manager && view === MANAGER_VIEW.INBOX ? (
-                <FindScope
-                  {...viewFind(FIND_PAGE.MANAGER_INBOX)}
-                  id={panels(view).panel}
-                  role="tabpanel"
-                  aria-labelledby={panels(view).tab}
-                >
-                  <ManagerInboxFeed
-                    tasks={tasks}
-                    agents={agents}
-                    inbox={inbox}
-                    holder={holder}
-                    managerId={agent.id}
-                    workspaceId={agent.workspaceId}
-                    shown={tasks.shown && !sidePanel.fullScreen}
-                    focus={chosenThread}
-                    keysAside={sideFocused}
-                    onFeedKeys={() => setFocus(COLUMN.MAIN)}
-                  />
-                </FindScope>
               ) : (
                 <Fill
                   id={tabbed ? panels(view).panel : undefined}
                   role={tabbed ? "tabpanel" : undefined}
                   aria-labelledby={tabbed ? panels(view).tab : undefined}
                 >
-                  <SideSplit
-                    split={split}
-                    side={threadPane}
-                    main={
-                      <FindScope
-                        className="desktop-task-column flex min-h-0 min-w-0 flex-1 flex-col"
-                        active={tasks.shown && !sideFocused && !split.sideHeld}
-                        subject={findSubject}
-                      >
-                        <ThreadDoorsProvider value={manager ? threadDoors : undefined}>
-                          <ChatPlaceProvider value={manager ? held.chat : undefined}>
-                            <AgentPane
-                              label={label}
-                              tabbed={false}
-                              tab={agentTab(agent.id)}
+                  <ThreadDoorsProvider value={manager ? threadDoors : undefined}>
+                    <SideSplit
+                      split={split}
+                      side={threadPane}
+                      main={
+                        manager && view === MANAGER_VIEW.CHAT_PINS ? (
+                          <ManagerChatPinsTab
+                            tasks={tasks}
+                            agents={agents}
+                            inbox={inbox}
+                            holder={holder}
+                            managerId={agent.id}
+                            workspaceId={agent.workspaceId}
+                            shown={tasks.shown && !sidePanel.fullScreen && !split.alone}
+                          />
+                        ) : manager && view === MANAGER_VIEW.INBOX ? (
+                          <FindScope {...viewFind(FIND_PAGE.MANAGER_INBOX)}>
+                            <ManagerInboxFeed
+                              tasks={tasks}
                               agents={agents}
+                              inbox={inbox}
+                              holder={holder}
+                              managerId={agent.id}
+                              workspaceId={agent.workspaceId}
                               shown={tasks.shown && !sidePanel.fullScreen && !split.alone}
-                              views={views}
-                              onOpenDelegation={(_agent, callId, _task, status) =>
-                                views.onWorkerStatus(callId, status)
-                              }
-                              onOpenPullRequest={openPullRequest}
-                              onOpenTarget={openTarget}
-                              cards={cards}
-                              threads={threads}
-                              chat={chat}
+                              focus={chosenThread}
+                              keysAside={sideFocused || split.sideHeld}
+                              onFeedKeys={() => setFocus(COLUMN.MAIN)}
                             />
-                          </ChatPlaceProvider>
-                        </ThreadDoorsProvider>
-                      </FindScope>
-                    }
-                  />
+                          </FindScope>
+                        ) : (
+                          <FindScope
+                            className="desktop-task-column flex min-h-0 min-w-0 flex-1 flex-col"
+                            active={tasks.shown && !sideFocused && !split.sideHeld}
+                            subject={findSubject}
+                          >
+                            <ChatPlaceProvider value={manager ? held.chat : undefined}>
+                              <AgentPane
+                                label={label}
+                                tabbed={false}
+                                tab={agentTab(agent.id)}
+                                agents={agents}
+                                shown={tasks.shown && !sidePanel.fullScreen && !split.alone}
+                                views={views}
+                                onOpenDelegation={(_agent, callId, _task, status) =>
+                                  views.onWorkerStatus(callId, status)
+                                }
+                                onOpenPullRequest={openPullRequest}
+                                onOpenTarget={openTarget}
+                                cards={cards}
+                                threads={tabbed ? undefined : threads}
+                                chat={chat}
+                              />
+                            </ChatPlaceProvider>
+                          </FindScope>
+                        )
+                      }
+                    />
+                  </ThreadDoorsProvider>
                 </Fill>
               )}
             </Fill>
@@ -993,7 +956,7 @@ function OwnAgentPage({
                 taskId=""
                 workspaceId={workspaceId}
                 repository={repository}
-                pages={undefined}
+                pages={pagePlace}
                 agents={agents}
                 openAgents={NO_OPEN_AGENTS}
                 shownAgent={undefined}
@@ -1013,102 +976,34 @@ function OwnAgentPage({
   );
 }
 
-function holdView(): void {}
-
-function ManagerPageSkeleton({ back }: { back: React.ReactNode | undefined }): React.JSX.Element {
-  const name = <Skeleton width={MANAGER_SKELETON.NAME} />;
-  const more = <MoreButton thing={AGENT_THING} disabled />;
-
-  return (
-    <>
-      {back === undefined ? (
-        <>
-          <Toolbar
-            lead={<Skeleton kind={SKELETON_KIND.CIRCLE} width={MANAGER_SKELETON.FACE} />}
-            title={name}
-            actions={
-              <>
-                <IconButton icon={<GLYPH.SETTINGS />} label={SETTINGS} disabled />
-                {more}
-              </>
-            }
-          />
-          <PaneBar
-            middle={
-              <ChoiceBar
-                label={MANAGER_VIEWS_LABEL}
-                items={managerViews(0)}
-                value={MANAGER_VIEW.MESSAGES}
-                look={CHOICE_BAR_LOOK.UNDERLINE}
-                disabled
-                onChange={holdView}
-              />
-            }
-          />
-        </>
-      ) : (
-        <PhoneHead place={PHONE_PLACE} start={back} title={name} end={more} />
-      )}
-      <Fill className="desktop-task-column">
-        <Fill as={FILL_ELEMENT.SECTION} className="desktop-agent">
-          <AgentTabSkeleton label={readingWords("the agent")} chat />
-        </Fill>
-      </Fill>
-    </>
-  );
-}
-
-export function ChiefOfStaffHome({
-  tasks,
-  away,
-}: {
-  tasks: TasksControl;
-  away?: TaskHeadBack | undefined;
-}): React.JSX.Element {
-  const { workspace } = tasks;
-  const chief = useChiefOfStaff(workspace?.id, tasks.me, tasks.signedIn, tasks.agentsCarried);
-  const navigate = useNavigate();
-  const step = workspace?.slug ?? workspace?.id;
-  const chiefId = chief.agent?.id;
-
-  useEffect(() => {
-    if (chiefId === undefined || step === undefined) return;
-    void navigate({
-      to: "/$workspace/agent/$agentId",
-      params: { workspace: step, agentId: chiefId },
-      replace: true,
-    });
-  }, [navigate, chiefId, step]);
-
-  return (
-    <div className="desktop-task relative flex min-h-0 flex-1" data-panel-open="false">
-      <Fill as={FILL_ELEMENT.SECTION} className="agent-page" aria-label="Agent" data-chat="">
-        <ManagerPageSkeleton back={away === undefined ? undefined : null} />
-      </Fill>
-    </div>
-  );
-}
-
-export function AgentRoutePage({
+export const AgentRoutePage = memo(function AgentRoutePage({
+  agentId,
   tasks,
   held,
   away,
   staged = false,
   phoneStart = null,
 }: {
+  agentId: string;
   tasks: TasksControl;
   held: ManagerPagesHeld;
   away?: TaskHeadBack | undefined;
   staged?: boolean | undefined;
   phoneStart?: React.ReactNode;
 }): React.JSX.Element {
-  const { agentId } = useParams({ from: "/places/$workspace/agent/$agentId" });
   const found = useAgentFound(tasks, agentId);
   const taskId = "taskId" in found ? found.taskId : undefined;
   const { onShowAgent } = tasks;
-  useEffect(() => {
-    if (taskId !== undefined) onShowAgent(taskId, agentId);
-  }, [onShowAgent, taskId, agentId]);
+  const shown = useKeptShown();
+  useEffect(
+    () =>
+      whileKeptShown(shown, () => {
+        if (taskId !== undefined) onShowAgent(taskId, agentId);
+
+        return undefined;
+      }),
+    [onShowAgent, taskId, agentId, shown],
+  );
   const back = away === undefined ? undefined : <PhoneBack back={away} />;
   useShellMark("missing" in found || "agent" in found ? undefined : SHELL_MARK.TASK_PAGE);
 
@@ -1134,33 +1029,24 @@ export function AgentRoutePage({
       />
     );
 
+  if (!("failed" in found)) return <AgentPageLoading away={away} />;
+
   return (
     <div className="desktop-task relative flex min-h-0 flex-1" data-panel-open="false">
-      <Fill
-        as={FILL_ELEMENT.SECTION}
-        className="agent-page"
-        aria-label="Agent"
-        data-chat={"failed" in found ? undefined : ""}
-      >
-        {"failed" in found ? (
-          <>
-            {back === undefined ? (
-              <Toolbar />
-            ) : (
-              <PhoneHead place={PHONE_PLACE} start={back} title={null} end={null} />
-            )}
-            <ErrorState
-              failure={readFailedShown(FAILURE_SURFACE.AGENTS_READ, found.beneath)}
-              onRetry={found.onRetry}
-              placement={ERROR_STATE_PLACEMENT.CENTERED}
-            >
-              {NOT_READ}
-            </ErrorState>
-          </>
+      <Fill as={FILL_ELEMENT.SECTION} className="agent-page" aria-label="Agent">
+        {back === undefined ? (
+          <Toolbar />
         ) : (
-          <ManagerPageSkeleton back={back} />
+          <PhoneHead place={PHONE_PLACE} start={back} title={null} end={null} />
         )}
+        <ErrorState
+          failure={readFailedShown(FAILURE_SURFACE.AGENTS_READ, found.beneath)}
+          onRetry={found.onRetry}
+          placement={ERROR_STATE_PLACEMENT.CENTERED}
+        >
+          {NOT_READ}
+        </ErrorState>
       </Fill>
     </div>
   );
-}
+});

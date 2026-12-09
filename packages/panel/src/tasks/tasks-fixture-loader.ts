@@ -81,7 +81,10 @@ function laidOver(tasks: TasksModule, inbox: InboxModule): TasksFixture {
           kind === ACT_KIND.AGENTS_CHAT_PIN ||
           kind === ACT_KIND.AGENTS_CHAT_EDIT ||
           kind === ACT_KIND.AGENTS_INBOX_OLDER_PAGE ||
-          kind === ACT_KIND.AGENTS_INBOX_SEARCH)
+          kind === ACT_KIND.AGENTS_INBOX_SEARCH ||
+          kind === ACT_KIND.LATER_PUT ||
+          kind === ACT_KIND.LATER_CHANGE ||
+          kind === ACT_KIND.LATER_REMOVE)
       ) {
         fixtureMoved();
       }

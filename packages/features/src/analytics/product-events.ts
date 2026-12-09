@@ -49,6 +49,8 @@ export const PRODUCT_EVENT = {
   TAP_LAG: "tap:lag",
   KEY_LAG: "key:lag",
   MENU_SHOWN: "menu:shown",
+  KEPT_OPEN: "kept:open",
+  KEPT_SIZE: "kept:size",
 } as const;
 
 export type ProductEventName = (typeof PRODUCT_EVENT)[keyof typeof PRODUCT_EVENT];
@@ -75,6 +77,7 @@ export const PRODUCT_SURFACE_EVENT = {
   TAP_LAG: PRODUCT_EVENT.TAP_LAG,
   KEY_LAG: PRODUCT_EVENT.KEY_LAG,
   MENU_SHOWN: PRODUCT_EVENT.MENU_SHOWN,
+  KEPT_OPEN: PRODUCT_EVENT.KEPT_OPEN,
 } as const;
 
 export type ProductSurfaceEventName =
@@ -142,6 +145,8 @@ export const PRODUCT_EVENT_PROPERTY = {
   DELIVERIES: "deliveries",
   INBOX_THREADS: "inbox_threads",
   KEPT_STORE: "kept_store",
+  KEPT_MB: "kept_mb",
+  EVICTED_KINDS: "evicted_kinds",
   ROW_KIND: "row_kind",
   DROPPED: "dropped",
   APP_BUILD: "app_build",
@@ -190,6 +195,9 @@ export const PRODUCT_EVENT_PROPERTY = {
   KEYS: "keys",
   KEY_SURFACE: "key_surface",
   MENU_MS: "menu_ms",
+  FILE_PROTECTION: "file_protection",
+  PROTECTED_DATA: "protected_data",
+  KEPT_OPENED: "kept_opened",
 } as const;
 
 type ProductEventProperty = (typeof PRODUCT_EVENT_PROPERTY)[keyof typeof PRODUCT_EVENT_PROPERTY];
@@ -469,6 +477,30 @@ export const PRODUCT_KEPT_STORE = {
 
 export type ProductKeptStore = (typeof PRODUCT_KEPT_STORE)[keyof typeof PRODUCT_KEPT_STORE];
 
+export const PRODUCT_FILE_PROTECTION = {
+  UNTIL_FIRST_UNLOCK: "until_first_unlock",
+  COMPLETE: "complete",
+  COMPLETE_UNLESS_OPEN: "complete_unless_open",
+  NONE: "none",
+} as const;
+
+export type ProductFileProtection =
+  (typeof PRODUCT_FILE_PROTECTION)[keyof typeof PRODUCT_FILE_PROTECTION];
+
+export const PRODUCT_PROTECTED_DATA = {
+  AVAILABLE: "available",
+  UNAVAILABLE: "unavailable",
+} as const;
+
+type ProductProtectedData = (typeof PRODUCT_PROTECTED_DATA)[keyof typeof PRODUCT_PROTECTED_DATA];
+
+export const PRODUCT_KEPT_OPENED = {
+  OPENED: "opened",
+  FAILED: "failed",
+} as const;
+
+export type ProductKeptOpened = (typeof PRODUCT_KEPT_OPENED)[keyof typeof PRODUCT_KEPT_OPENED];
+
 export const PRODUCT_LANDING = {
   CHIEF: "chief",
   INBOX: "inbox",
@@ -645,6 +677,34 @@ export function productThreadCount(count: number): ProductThreadCount {
   if (!Number.isFinite(count)) return PRODUCT_THREAD_COUNT.NONE;
 
   return PRODUCT_THREAD_COUNT_LADDER.find((rung) => count >= rung) ?? PRODUCT_THREAD_COUNT.NONE;
+}
+
+const PRODUCT_KEPT_MEGABYTES = {
+  NONE: 0,
+  ONE: 1,
+  TEN: 10,
+  QUARTER_HUNDRED: 25,
+  HALF_HUNDRED: 50,
+  HUNDRED: 100,
+  TWO_HUNDRED: 200,
+  FOUR_HUNDRED: 400,
+  EIGHT_HUNDRED: 800,
+} as const;
+
+export type ProductKeptMegabytes =
+  (typeof PRODUCT_KEPT_MEGABYTES)[keyof typeof PRODUCT_KEPT_MEGABYTES];
+
+const PRODUCT_KEPT_MEGABYTES_LADDER: readonly ProductKeptMegabytes[] = Object.values(
+  PRODUCT_KEPT_MEGABYTES,
+).sort((left, right) => right - left);
+
+export function productKeptMegabytes(bytes: number): ProductKeptMegabytes {
+  if (!Number.isFinite(bytes)) return PRODUCT_KEPT_MEGABYTES.NONE;
+  const megabytes = bytes / 1_000_000;
+
+  return (
+    PRODUCT_KEPT_MEGABYTES_LADDER.find((rung) => megabytes >= rung) ?? PRODUCT_KEPT_MEGABYTES.NONE
+  );
 }
 
 export function productResumeCounted(leftAt: number, launchWindowEnd: number): boolean {
@@ -937,6 +997,8 @@ interface ProductEventPropertyValue {
   [PRODUCT_EVENT_PROPERTY.DELIVERIES]: ProductSessionCountBucket;
   [PRODUCT_EVENT_PROPERTY.INBOX_THREADS]: ProductThreadCount;
   [PRODUCT_EVENT_PROPERTY.KEPT_STORE]: ProductKeptStore;
+  [PRODUCT_EVENT_PROPERTY.KEPT_MB]: ProductKeptMegabytes;
+  [PRODUCT_EVENT_PROPERTY.EVICTED_KINDS]: ProductSessionCountBucket;
   [PRODUCT_EVENT_PROPERTY.ROW_KIND]: ProductRowKind;
   [PRODUCT_EVENT_PROPERTY.DROPPED]: ProductSessionCountBucket;
   [PRODUCT_EVENT_PROPERTY.APP_BUILD]: string;
@@ -985,6 +1047,9 @@ interface ProductEventPropertyValue {
   [PRODUCT_EVENT_PROPERTY.KEYS]: ProductLoadCount;
   [PRODUCT_EVENT_PROPERTY.KEY_SURFACE]: ProductKeySurface;
   [PRODUCT_EVENT_PROPERTY.MENU_MS]: ProductLagMilliseconds;
+  [PRODUCT_EVENT_PROPERTY.FILE_PROTECTION]: ProductFileProtection;
+  [PRODUCT_EVENT_PROPERTY.PROTECTED_DATA]: ProductProtectedData;
+  [PRODUCT_EVENT_PROPERTY.KEPT_OPENED]: ProductKeptOpened;
 }
 
 type EnumeratedProductEventProperty = Exclude<
@@ -1031,6 +1096,8 @@ type EnumeratedProductEventProperty = Exclude<
   | typeof PRODUCT_EVENT_PROPERTY.DELIVERIES
   | typeof PRODUCT_EVENT_PROPERTY.INBOX_THREADS
   | typeof PRODUCT_EVENT_PROPERTY.DROPPED
+  | typeof PRODUCT_EVENT_PROPERTY.KEPT_MB
+  | typeof PRODUCT_EVENT_PROPERTY.EVICTED_KINDS
   | typeof PRODUCT_EVENT_PROPERTY.APP_BUILD
   | typeof PRODUCT_EVENT_PROPERTY.LONG_TASKS
   | typeof PRODUCT_EVENT_PROPERTY.LONG_TASK_MS
@@ -1091,6 +1158,9 @@ const PRODUCT_EVENT_PROPERTY_VALUES = {
   [PRODUCT_EVENT_PROPERTY.HEADING_FROM]: Object.values(PRODUCT_HEADING_FROM),
   [PRODUCT_EVENT_PROPERTY.OPENED_FROM]: Object.values(PRODUCT_OPENED_FROM),
   [PRODUCT_EVENT_PROPERTY.KEY_SURFACE]: Object.values(PRODUCT_KEY_SURFACE),
+  [PRODUCT_EVENT_PROPERTY.FILE_PROTECTION]: Object.values(PRODUCT_FILE_PROTECTION),
+  [PRODUCT_EVENT_PROPERTY.PROTECTED_DATA]: Object.values(PRODUCT_PROTECTED_DATA),
+  [PRODUCT_EVENT_PROPERTY.KEPT_OPENED]: Object.values(PRODUCT_KEPT_OPENED),
 } as const satisfies Record<EnumeratedProductEventProperty, readonly string[]>;
 
 const PRODUCT_EVENT_PROPERTIES = {
@@ -1192,6 +1262,12 @@ const PRODUCT_EVENT_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.LONGEST_LAG_MS,
   ],
   [PRODUCT_EVENT.MENU_SHOWN]: [PRODUCT_EVENT_PROPERTY.MENU_MS],
+  [PRODUCT_EVENT.KEPT_OPEN]: [
+    PRODUCT_EVENT_PROPERTY.FILE_PROTECTION,
+    PRODUCT_EVENT_PROPERTY.PROTECTED_DATA,
+    PRODUCT_EVENT_PROPERTY.KEPT_OPENED,
+  ],
+  [PRODUCT_EVENT.KEPT_SIZE]: [PRODUCT_EVENT_PROPERTY.KEPT_MB, PRODUCT_EVENT_PROPERTY.EVICTED_KINDS],
 } as const satisfies { [Name in ProductEventName]: readonly ProductEventProperty[] };
 
 const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
@@ -1397,6 +1473,12 @@ function openReader(value: UnparsedWireValue): ProductOpenMilliseconds | undefin
 
 const isProductThreadCount = Schema.is(Schema.Literals(Object.values(PRODUCT_THREAD_COUNT)));
 
+const isProductKeptMegabytes = Schema.is(Schema.Literals(Object.values(PRODUCT_KEPT_MEGABYTES)));
+
+function keptMegabytesReader(value: UnparsedWireValue): ProductKeptMegabytes | undefined {
+  return isProductKeptMegabytes(value) ? value : undefined;
+}
+
 function threadCountReader(value: UnparsedWireValue): ProductThreadCount | undefined {
   return isProductThreadCount(value) ? value : undefined;
 }
@@ -1488,6 +1570,8 @@ const PRODUCT_EVENT_PROPERTY_READER: PropertyReader = {
   [PRODUCT_EVENT_PROPERTY.DELIVERIES]: bucketReader,
   [PRODUCT_EVENT_PROPERTY.INBOX_THREADS]: threadCountReader,
   [PRODUCT_EVENT_PROPERTY.DROPPED]: bucketReader,
+  [PRODUCT_EVENT_PROPERTY.KEPT_MB]: keptMegabytesReader,
+  [PRODUCT_EVENT_PROPERTY.EVICTED_KINDS]: bucketReader,
   [PRODUCT_EVENT_PROPERTY.APP_BUILD]: buildNumberReader,
   [PRODUCT_EVENT_PROPERTY.LONG_TASKS]: loadCountReader,
   [PRODUCT_EVENT_PROPERTY.LONG_TASK_MS]: loadMillisecondsReader,

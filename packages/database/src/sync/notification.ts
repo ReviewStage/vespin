@@ -24,6 +24,7 @@ export const TOPIC = {
   AGENT: "agent",
   CONVERSATION: "conversation",
   DEVICE: "device",
+  REACH: "reach",
 } as const;
 
 export type TopicKind = (typeof TOPIC)[keyof typeof TOPIC];

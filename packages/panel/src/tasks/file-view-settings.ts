@@ -1,10 +1,10 @@
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { APP_SETTING_DEFAULTS, type AppSettingField, type AppSettingValue } from "@repo/settings";
 import type { AppSettingsView, SettingsUpdateResult } from "@repo/settings/wire";
-import { type Mutation, useMutation, useMutationState, useQuery } from "@tanstack/react-query";
+import { type Mutation, useMutation, useMutationState } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import { type SettingWrite, settingMutation } from "../act-mutations.js";
-import { appStateQuery, selectAppSettingsView } from "../use-app-state.js";
+import { selectAppSettingsView, useAppStateSlice } from "../use-app-state.js";
 
 type FileViewField = Extract<
   AppSettingField,
@@ -92,8 +92,7 @@ function withWrites(
 }
 
 export function useFileViewSettings(): FileViewSettingsControl {
-  const stored =
-    useQuery({ ...appStateQuery, select: selectStoredFileView }).data ?? DEFAULT_SETTINGS;
+  const stored = useAppStateSlice(selectStoredFileView) ?? DEFAULT_SETTINGS;
 
   const { mutate } = useMutation(settingMutation());
 

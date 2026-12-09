@@ -13,6 +13,7 @@ import {
 import type { LiveRead } from "@repo/features/live-wire";
 import { type MirrorStandings, mirrorStandingsSchema } from "@repo/features/mirror-steps";
 import { type PortForwarding, portForwardingSchema } from "@repo/features/port-forward-acts";
+import { SYNC_SWITCHES, type SyncSwitch } from "@repo/features/sync-families";
 import {
   type ListedTasksView,
   TASK_CALL_FAILURE,
@@ -50,7 +51,7 @@ import {
   type WireRecord,
 } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
-import { Clock, Effect, type Schema as EffectSchema, Option, Predicate, Result } from "effect";
+import { Clock, Effect, Schema as EffectSchema, Option, Predicate, Result } from "effect";
 import { Base64 } from "effect/encoding";
 import type {
   AppAccessSlice,
@@ -75,6 +76,7 @@ export interface HostBootstrap {
   account: AccountSnapshot;
   sessionReplay: SessionReplayState;
   access: AppAccessSlice;
+  syncApplied: readonly SyncSwitch[];
 }
 
 interface HostSettingsChange {
@@ -101,16 +103,20 @@ export interface HostOperator {
   agentAccountInboxUnfollow(): Effect.Effect<void>;
   managerThreadsHold(): Effect.Effect<void>;
   managerThreadsUnhold(): Effect.Effect<void>;
+  laterHold(): Effect.Effect<void>;
+  laterUnhold(): Effect.Effect<void>;
   onAccountInboxChanged(listener: (answer: AgentAccountInboxAnswerView) => void): () => void;
   onInboxItemsChanged(listener: (read: AppInboxRead) => void): () => void;
   onInboxOlderChanged(listener: (read: AppHostRead<AppInboxItems>) => void): () => void;
   onInboxFoundChanged(listener: (found: AppInboxFoundPlaces) => void): () => void;
   onInboxStartsChanged(listener: (starts: AppInboxStarts) => void): () => void;
+  onInboxWordsMoved(listener: (moved: number) => void): () => void;
   onAccountPreferencesChanged(listener: (held: AppAccountPreferences) => void): () => void;
   onSettingsChanged(listener: (change: HostSettingsChange) => void): () => void;
   onAccountChanged(listener: (account: AccountSnapshot) => void): () => void;
   onAccountAccessChanged(listener: (access: AppAccessSlice) => void): () => void;
   onSessionReplayChanged(listener: (replay: SessionReplayState) => void): () => void;
+  onSyncAppliedChanged(listener: (families: readonly SyncSwitch[]) => void): () => void;
   onTasksChanged(listener: (view: ListedTasksView) => void): () => void;
   onMachineCommandAsksChanged(listener: (asks: readonly MachineCommandAsk[]) => void): () => void;
   onMachineCommandDeviceChanged(listener: (deviceId: string | undefined) => void): () => void;
@@ -191,6 +197,10 @@ export interface LiveReadChanged {
 
 const TASK_UNANSWERED = { failure: TASK_CALL_FAILURE.UNANSWERED } as const;
 
+const syncAppliedSchema = EffectSchema.Struct({
+  families: EffectSchema.Array(EffectSchema.Literals(SYNC_SWITCHES)),
+});
+
 export function createHostOperator(options: HostOperatorOptions): HostOperator {
   const { client } = options;
 
@@ -260,6 +270,8 @@ export function createHostOperator(options: HostOperatorOptions): HostOperator {
       fire(client.call(GATEWAY_METHOD.AGENTS_ACCOUNT_INBOX_UNFOLLOW, {})),
     managerThreadsHold: () => fire(client.call(GATEWAY_METHOD.AGENTS_MANAGER_THREADS_HOLD, {})),
     managerThreadsUnhold: () => fire(client.call(GATEWAY_METHOD.AGENTS_MANAGER_THREADS_UNHOLD, {})),
+    laterHold: () => fire(client.call(GATEWAY_METHOD.ACCOUNT_LATER_HOLD, {})),
+    laterUnhold: () => fire(client.call(GATEWAY_METHOD.ACCOUNT_LATER_UNHOLD, {})),
     onAccountInboxChanged: (listener) =>
       on(
         GATEWAY_EVENT.ACCOUNT_INBOX_CHANGED,
@@ -301,6 +313,12 @@ export function createHostOperator(options: HostOperatorOptions): HostOperator {
           isRecord(payload) && Array.isArray(payload.starts)
             ? answered<AppInboxStarts>(payload)
             : undefined,
+        listener,
+      ),
+    onInboxWordsMoved: (listener) =>
+      on(
+        GATEWAY_EVENT.INBOX_WORDS_MOVED,
+        (payload) => (isRecord(payload) && isWireNumber(payload.moved) ? payload.moved : undefined),
         listener,
       ),
     onSettingsChanged: (listener) =>
@@ -536,6 +554,16 @@ export function createHostOperator(options: HostOperatorOptions): HostOperator {
               }
             : undefined,
         listener,
+      ),
+    onSyncAppliedChanged: (listener) =>
+      on(
+        GATEWAY_EVENT.SYNC_APPLIED_CHANGED,
+        (payload) => {
+          const read = readEither(syncAppliedSchema, { excess: EXCESS_KEYS.DROP })(payload);
+
+          return Result.isSuccess(read) ? read.success : undefined;
+        },
+        ({ families }) => listener(families),
       ),
   };
 }

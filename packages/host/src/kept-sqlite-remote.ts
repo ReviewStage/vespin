@@ -5,12 +5,14 @@ import {
   toTransportedLoadSubsetOptions,
 } from "@tanstack/db-sqlite-persistence-core";
 import { Option, Schema } from "effect";
-import type { KeptSqliteStore } from "./kept-sqlite.js";
+import type { KeptSqliteStore, SqlitePrimitives, SqliteRow } from "./kept-sqlite.js";
+import type { KeptStoreSize } from "./local-database.js";
 import type { SpawnAskedProcess } from "./process-asking.js";
 
 export const KEPT_STORE_CALL = {
   OPEN: "open",
   OPENED: "opened",
+  SIZED: "sized",
   CLOSE: "close",
   LOAD_SUBSET: "loadSubset",
   LOAD_RESUME_SNAPSHOT: "loadResumeSnapshot",
@@ -23,29 +25,63 @@ export const KEPT_STORE_CALL = {
   ROTATE_CACHE_GENERATION: "rotateCacheGeneration",
   RELEASE_CACHE_GENERATION_CLAIM: "releaseCacheGenerationClaim",
   RENEW_CACHE_GENERATION_CLAIM: "renewCacheGenerationClaim",
+  SETTLE_CACHE_CLAIMS: "settleCacheClaims",
+} as const;
+
+export const KEPT_WORDS_CALL = {
+  OPEN: "wordsOpen",
+  EXEC: "wordsExec",
+  ALL: "wordsAll",
+  RUN: "wordsRun",
+  CLOSE: "wordsClose",
 } as const;
 
 type KeptStoreCall = (typeof KEPT_STORE_CALL)[keyof typeof KEPT_STORE_CALL];
 
 export type AdapterCall = Exclude<
   KeptStoreCall,
-  typeof KEPT_STORE_CALL.OPEN | typeof KEPT_STORE_CALL.OPENED | typeof KEPT_STORE_CALL.CLOSE
+  | typeof KEPT_STORE_CALL.OPEN
+  | typeof KEPT_STORE_CALL.OPENED
+  | typeof KEPT_STORE_CALL.SIZED
+  | typeof KEPT_STORE_CALL.CLOSE
 >;
 
 type AdapterMethods = { readonly [Call in AdapterCall]-?: NonNullable<PersistenceAdapter[Call]> };
 
 export type KeptStoreArgument = Parameters<AdapterMethods[AdapterCall]>[number];
 
-export type KeptStoreValue = Awaited<ReturnType<AdapterMethods[AdapterCall]>> | undefined;
+export type KeptStoreValue =
+  | Awaited<ReturnType<AdapterMethods[AdapterCall]>>
+  | readonly SqliteRow[]
+  | KeptStoreSize
+  | undefined;
 
 const ADAPTER_CALLS = Object.values(KEPT_STORE_CALL).filter(
   (call): call is AdapterCall =>
     call !== KEPT_STORE_CALL.OPEN &&
     call !== KEPT_STORE_CALL.OPENED &&
+    call !== KEPT_STORE_CALL.SIZED &&
     call !== KEPT_STORE_CALL.CLOSE,
 );
 
+const wordsParamsSchema = Schema.Array(Schema.Union([Schema.Null, Schema.Number, Schema.String]));
+
 export const keptStoreRequestSchema = Schema.Union([
+  Schema.Struct({
+    id: Schema.Number,
+    call: Schema.Literals([KEPT_WORDS_CALL.OPEN, KEPT_WORDS_CALL.EXEC]),
+    args: Schema.Tuple([Schema.String]),
+  }),
+  Schema.Struct({
+    id: Schema.Number,
+    call: Schema.Literals([KEPT_WORDS_CALL.ALL, KEPT_WORDS_CALL.RUN]),
+    args: Schema.Tuple([Schema.String, wordsParamsSchema]),
+  }),
+  Schema.Struct({
+    id: Schema.Number,
+    call: Schema.Literal(KEPT_WORDS_CALL.CLOSE),
+    args: Schema.Tuple([]),
+  }),
   Schema.Struct({
     id: Schema.Number,
     call: Schema.Literal(KEPT_STORE_CALL.OPEN),
@@ -55,6 +91,11 @@ export const keptStoreRequestSchema = Schema.Union([
     id: Schema.Number,
     call: Schema.Literal(KEPT_STORE_CALL.OPENED),
     args: Schema.Tuple([Schema.String]),
+  }),
+  Schema.Struct({
+    id: Schema.Number,
+    call: Schema.Literal(KEPT_STORE_CALL.SIZED),
+    args: Schema.Tuple([]),
   }),
   Schema.Struct({
     id: Schema.Number,
@@ -95,6 +136,12 @@ interface Pending {
 }
 
 const decodeAnswer = Schema.decodeUnknownOption(keptStoreAnswerSchema);
+
+const UNSIZED = "the kept collections' store answered no size";
+
+const decodeSize = Schema.decodeUnknownOption(
+  Schema.Struct({ fileBytes: Schema.Number, evictedKinds: Schema.Number }),
+);
 
 function transported(options: LoadSubsetOptions): LoadSubsetOptions {
   // SAFETY: a transported subset is the same request with its signal and subscription left behind and its expressions plain, which the store's adapter reads by their `type`, as a coordinator's leader does.
@@ -188,10 +235,44 @@ export function portedKeptStore(
       asked(KEPT_STORE_CALL.RELEASE_CACHE_GENERATION_CLAIM, [claimId]),
     renewCacheGenerationClaim: (storageCollectionId, claimId) =>
       asked(KEPT_STORE_CALL.RENEW_CACHE_GENERATION_CLAIM, [storageCollectionId, claimId]),
+    settleCacheClaims: () => asked(KEPT_STORE_CALL.SETTLE_CACHE_CLAIMS, []),
+  };
+
+  const wordsSaid = async (
+    call: (typeof KEPT_WORDS_CALL)[keyof typeof KEPT_WORDS_CALL],
+    args: KeptStoreRequest["args"],
+  ) => {
+    // SAFETY: each words call's arguments are the tuple the request schema declares for that call.
+    await sent({ id: nextId(), call, args } as KeptStoreRequest);
+  };
+
+  const words = async (wordsFile: string): Promise<SqlitePrimitives> => {
+    await wordsSaid(KEPT_WORDS_CALL.OPEN, [wordsFile]);
+
+    return {
+      exec: (sql) => wordsSaid(KEPT_WORDS_CALL.EXEC, [sql]),
+      run: (sql, params) => wordsSaid(KEPT_WORDS_CALL.RUN, [sql, [...params]]),
+      all: (sql, params) =>
+        // SAFETY: the store's process answers a words read with the rows its words database read.
+        sent({ id: nextId(), call: KEPT_WORDS_CALL.ALL, args: [sql, [...params]] }) as Promise<
+          readonly SqliteRow[]
+        >,
+      close: () => wordsSaid(KEPT_WORDS_CALL.CLOSE, []),
+    };
+  };
+
+  const sized = async (): Promise<KeptStoreSize> => {
+    const size = decodeSize(await sent({ id: nextId(), call: KEPT_STORE_CALL.SIZED, args: [] }));
+
+    if (Option.isNone(size)) throw new Error(UNSIZED);
+
+    return size.value;
   };
 
   const store: KeptSqliteStore = {
     adapter,
+    sized,
+    words,
     opened: async (name) => {
       await sent({ id: nextId(), call: KEPT_STORE_CALL.OPENED, args: [name] });
     },

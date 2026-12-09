@@ -36,7 +36,7 @@ import {
   useRovingKeys,
 } from "@repo/ui";
 import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
-import { useQuery } from "@tanstack/react-query";
+
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { appPlatform } from "../app-platform.js";
@@ -68,7 +68,7 @@ import {
   settingsSearchStops,
 } from "../settings-search.js";
 import { hiddenColumns, SHELL_ROOM, type ShellRoom } from "../shell-room.js";
-import { appStateQuery, selectStoredExperimentChoices } from "../use-app-state.js";
+import { selectStoredExperimentChoices, useAppStateSlice } from "../use-app-state.js";
 import { ActionMenu } from "./action-menu.js";
 import { awayPlaceOf } from "./back-place.js";
 import { HistoryButtons } from "./desktop-sidebar.js";
@@ -299,7 +299,7 @@ export function DesktopSettings({
   const rows = settingsRowsInput({ ...settings, billing });
 
   const experiments = experimentsShown(
-    useQuery({ ...appStateQuery, select: selectStoredExperimentChoices }).data ?? NO_EXPERIMENTS,
+    useAppStateSlice(selectStoredExperimentChoices) ?? NO_EXPERIMENTS,
     listed,
   );
 

@@ -8,9 +8,11 @@ import {
   FeedCard,
   FeedCardSkeleton,
   IconButton,
+  LATER_MARK,
   NewMessagesRule,
   SKELETON_KIND,
   Skeleton,
+  StandingMark,
   TEXT_BUTTON_TONE,
   Text,
   TextButton,
@@ -192,8 +194,7 @@ function FeedCards(): React.JSX.Element {
               avatar={ADA_AVATAR}
               name="Ada Lovelace"
               at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
-              reminded
-              remindedAt={SENT_AT}
+              later={{ standing: LATER_MARK.DUE, at: SENT_AT }}
             >
               <Text>Should an invitation expire after a week, or a month?</Text>
             </ChannelMessage>
@@ -240,6 +241,26 @@ function FeedCards(): React.JSX.Element {
               <Text>Should an invitation expire after a week, or a month?</Text>
             </ChannelMessage>
           </FeedCard>
+        </div>
+      </CatalogSection>
+      <CatalogSection
+        id="feed-card-standing-alone"
+        title="The standing ring alone, as a Manager thread pane's header draws it: open to resolve, waiting on someone else, and settled"
+      >
+        <div className="catalog-frame flex items-center gap-block-gap">
+          <StandingMark
+            standing={{ status: TASK_STATUS.TODO, label: "Resolve", press: { onPress: () => {} } }}
+          />
+          <StandingMark
+            standing={{
+              status: TASK_STATUS.IN_PROGRESS,
+              label: "Mark done",
+              press: { onPress: () => {} },
+            }}
+          />
+          <StandingMark
+            standing={{ status: TASK_STATUS.DONE, label: "Answered", settled: "Answered" }}
+          />
         </div>
       </CatalogSection>
       <CatalogSection

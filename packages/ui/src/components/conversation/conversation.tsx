@@ -2,6 +2,7 @@ import { landedBelow } from "@repo/features/new-below-model";
 import {
   type ComponentProps,
   createContext,
+  memo,
   type ReactNode,
   type RefObject,
   type UIEvent,
@@ -23,6 +24,7 @@ import { ScrollArea } from "../scroll-area/scroll-area.js";
 import {
   VIRTUAL_ROWS_ANCHOR,
   type VirtualRowAt,
+  type VirtualRowContainOf,
   type VirtualRowMeasurements,
   type VirtualRowPlace,
   VirtualRows,
@@ -444,6 +446,7 @@ export function ConversationRows({
   estimate,
   gap,
   overscan,
+  contain,
   listItems = false,
   className,
   rowClassName,
@@ -457,6 +460,7 @@ export function ConversationRows({
   estimate: number;
   gap: number;
   overscan?: number | undefined;
+  contain?: VirtualRowContainOf | undefined;
   listItems?: boolean;
   className?: string | undefined;
   rowClassName?: string | ((index: number) => string) | undefined;
@@ -535,6 +539,7 @@ export function ConversationRows({
       estimate={estimate}
       gap={gap}
       overscan={overscan}
+      contain={contain}
       listItems={listItems}
       className={className}
       rowClassName={rowClassName}
@@ -673,10 +678,10 @@ export function ConversationLanding({ children }: { children: ReactNode }): Reac
 export const FLOATING_OVER_LOG_CLASS =
   "absolute left-1/2 -translate-x-1/2 rounded-control shadow-floating-edge";
 
-export function ConversationScrollButton(): ReactNode {
+export const ConversationScrollButton = memo(function ConversationScrollButton(): ReactNode {
   const { stuck, landed, stick } = useConversation();
 
   if (stuck) return null;
 
   return <NewItemsPill toward={NEW_ITEMS_TOWARD.DOWN} count={landed} onShow={stick} />;
-}
+});

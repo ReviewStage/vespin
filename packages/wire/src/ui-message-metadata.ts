@@ -171,6 +171,7 @@ const SPOKEN_ASK_METADATA = SPOKEN_ASK_STRUCT.check(EffectSchema.makeFilter(cohe
 
 const AGENT_MESSAGE_METADATA = EffectSchema.Struct({
   channel: EffectSchema.Literal(MESSAGE_CHANNEL.AGENT_MESSAGE),
+  origins: EffectSchema.optionalKey(EffectSchema.Array(identifier)),
 });
 
 export type AgentMessageMetadata = EffectSchema.Schema.Type<typeof AGENT_MESSAGE_METADATA>;

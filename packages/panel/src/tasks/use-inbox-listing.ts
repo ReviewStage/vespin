@@ -13,7 +13,7 @@ import type { TaskSummary } from "@repo/features/task-wire";
 import type { AppInboxItems, AppInboxTaskHolding } from "@repo/host/app-state";
 import { inboxHoldingsWithOlder, selectInboxHeldBeyondFeed } from "@repo/host/app-state-reads";
 import { useMinute } from "@repo/ui";
-import { useQuery } from "@tanstack/react-query";
+
 import { useMemo } from "react";
 import { useInboxChosen } from "../inbox-route.js";
 import {
@@ -23,7 +23,7 @@ import {
   useTaskListRow,
   useTaskListRows,
 } from "../task-list-collections.js";
-import { appStateQuery } from "../use-app-state.js";
+import { useAppStateSlice } from "../use-app-state.js";
 import { wholeInboxItems } from "./inbox-whole-items.js";
 import { useAgents, useTaskAgents } from "./use-agents.js";
 import { taskHoldings, useHolderInboxItems } from "./use-holder-inbox-items.js";
@@ -101,7 +101,7 @@ export function useInboxListing(tasks: TasksControl) {
 
   const taskId = chosenTask?.id;
 
-  const { data: heldBeyond } = useQuery({ ...appStateQuery, select: selectInboxHeldBeyondFeed });
+  const heldBeyond = useAppStateSlice(selectInboxHeldBeyondFeed);
   const opened = useMemo(() => openedAmong(heldBeyond, asked?.itemId), [heldBeyond, asked?.itemId]);
 
   const {
@@ -124,6 +124,7 @@ export function useInboxListing(tasks: TasksControl) {
   const agents = useTaskAgents(
     useAgents({
       taskId,
+      settledTaskId: taskId,
       repository: chosenTask?.repository ?? null,
       agentsFollowed: tasks.agentsCarried,
       list: { failed: tasks.listFailed, onRetry: tasks.onRetryList },

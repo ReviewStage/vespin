@@ -23,7 +23,6 @@ import {
   BAR_TITLE,
   BUTTON_LOOK,
   Composer,
-  ComposerInCard,
   composerHead,
   DockChips,
   GAP_STANDING,
@@ -44,7 +43,6 @@ import {
   type TranscriptToggles,
   toggledAt,
   type UndeliveredLine,
-  UndeliveredReply,
   useColors,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
@@ -54,13 +52,10 @@ import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { useMessageLink } from "../agents/message-link.js";
 import { THREAD_BOX, type ThreadBoxStands, useThreadBoxCarry } from "../agents/thread-box-carry.js";
-import { useClaimThreadBox } from "../agents/thread-box-claims.js";
 import {
   useAgentMedia,
   useAgentTranscript,
-  useCardManagerChat,
   useFollowedAgent,
-  useHeldTranscript,
   useManagerChat,
   useManagerChatThread,
   useManagerChatThreadRetry,
@@ -85,11 +80,13 @@ import { useMessageActs } from "../agents/use-message-acts.js";
 import { usePlaceAddress } from "../agents/use-suggestions.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useManagerThreads } from "../inbox/use-manager-threads.js";
+import { useStartsAsNew } from "../inbox/use-thread-answer.js";
 import { useNewestNote } from "../newest-note.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useDictation } from "../use-dictation.js";
 import { PicturesProvider, usePictures } from "../use-pictures.js";
+import { answerEditHead, threadAskHead } from "./inbox-ask.js";
 import { InboxItemBox } from "./inbox-item-box.js";
 
 const NO_CHAT: AppManagerChat = { messages: [] };
@@ -99,11 +96,6 @@ const NO_ROWS: readonly TranscriptItem[] = [];
 const ANCHOR_GAP = Number.MAX_SAFE_INTEGER;
 
 const TEST_IDS = { FIELD: "thread-composer-field", ATTACH: "thread-composer-attach" } as const;
-
-const CARD_TEST_IDS = {
-  field: "feed-card-composer-field",
-  add: "feed-card-composer-attach",
-} as const;
 
 const CHAT_STANDS: ThreadBoxStands = { box: THREAD_BOX.CHAT };
 
@@ -116,7 +108,6 @@ const READ_WORDS = {
 function ChatThreadComposer({
   composer,
   note,
-  inCard = false,
   replies,
   onUnarchive,
   slack = false,
@@ -125,7 +116,6 @@ function ChatThreadComposer({
   readonly onUnarchive?: (() => Promise<boolean>) | undefined;
   readonly note: string | undefined;
   readonly replies?: ReactNode | undefined;
-  readonly inCard?: boolean | undefined;
   readonly slack?: boolean | undefined;
 }) {
   const dictated = useDictation(composer.words, composer.onWords);
@@ -133,6 +123,7 @@ function ChatThreadComposer({
 
   const head = composerHead({
     lead: replies,
+    controls: answerEditHead(composer.answering),
     onCancelEdit: composer.cancelMessageEdit,
     note: said,
     slack,
@@ -143,6 +134,7 @@ function ChatThreadComposer({
     words: composer.words,
     onWords: composer.onWords,
     sendable: composer.sendable,
+    sendHeld: composer.sendHeld,
     onSend:
       onUnarchive === undefined
         ? composer.send
@@ -159,57 +151,7 @@ function ChatThreadComposer({
     pills: composer.pills,
   };
 
-  if (inCard) return <ComposerInCard {...props} testIds={CARD_TEST_IDS} />;
-
   return <Composer {...props} testIds={{ field: TEST_IDS.FIELD, add: TEST_IDS.ATTACH }} />;
-}
-
-export function ChatThreadBox({
-  agentId,
-  root,
-  slack,
-}: {
-  readonly agentId: string;
-  readonly root: string;
-  readonly slack: boolean;
-}) {
-  const agent = useFollowedAgent(agentId);
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
-  const onUnarchive = useUnarchive(agentId, useShownAgent(agentId));
-  const transcript = useHeldTranscript(agentId)?.rows;
-  const status = agent?.status ?? transcript?.word?.status;
-  const composer = useAgentComposer(agentId, agent, transcript, status, undefined, undefined, root);
-  useThreadBoxCarry(agentId, root, CHAT_STANDS, composer.carry);
-  const sending = useCardManagerChat(agentId)?.rows?.sending;
-
-  const refused = (sending ?? []).flatMap((sent) =>
-    sent.threadRoot !== root || sent.refused === undefined
-      ? []
-      : [
-          <UndeliveredReply
-            key={sent.clientKey}
-            words={sent.text}
-            line={{
-              why: messageRefusalWords(sent.refused, agent, readerId),
-              newThread: false,
-              onRetry: () => composer.undelivered.retry(sent.clientKey),
-              onEdit: () => composer.undelivered.edit(sent.clientKey),
-              onDelete: () => composer.undelivered.drop(sent.clientKey),
-            }}
-          />,
-        ],
-  );
-
-  return (
-    <ChatThreadComposer
-      composer={composer}
-      note={undefined}
-      inCard
-      replies={refused.length === 0 ? undefined : refused}
-      onUnarchive={onUnarchive}
-      slack={slack}
-    />
-  );
 }
 
 export function ManagerThread({
@@ -308,7 +250,6 @@ export function ManagerThread({
     (each) => each.id === root && each.threadRoot === null,
   );
 
-  useClaimThreadBox(id, root);
   const held = useAgentTranscript(id);
   const transcript = held?.rows;
   const messages = transcript?.messages;
@@ -532,12 +473,7 @@ export function ManagerThread({
     resolveOf,
   });
 
-  const reminders = useChatReminders({
-    agentId: id,
-    chatMessages,
-    rows: chatPage?.messages,
-    root,
-  });
+  const reminders = useChatReminders({ agentId: id, chatMessages });
 
   const sending = chatPage?.sending;
   const [openedAt] = useState(Date.now);
@@ -565,7 +501,7 @@ export function ManagerThread({
     [sending, composer.undelivered, agent, readerId],
   );
 
-  const threadMessages = useMemo(() => {
+  const { threadMessages, drawnMessages } = useMemo(() => {
     const held = (chatPage?.messages ?? [])
       .filter((each) => each.id === root || each.threadRoot === root)
       .toSorted((a, b) => b.seq - a.seq)
@@ -579,13 +515,36 @@ export function ManagerThread({
 
     const ids = [...held, ...new Set(asked)];
 
-    return message !== undefined && ids.includes(message)
-      ? [message, ...ids.filter((each) => each !== message)]
-      : ids;
+    return {
+      threadMessages:
+        message !== undefined && ids.includes(message)
+          ? [message, ...ids.filter((each) => each !== message)]
+          : ids,
+      drawnMessages: held,
+    };
   }, [chatPage?.messages, root, message, threadRead?.asks, threadRead?.root]);
 
   const { ask, reading: askReading } = useChatThreadAsk(id, threadMessages);
   const askKnown = !askReading && threadMessages.includes(root);
+  const askHead = ask === undefined ? undefined : threadAskHead(ask.listed.item);
+  const askAsNew = useStartsAsNew(ask?.listed.item.id);
+
+  const askInThread =
+    ask !== undefined &&
+    !askAsNew &&
+    chatFaces !== undefined &&
+    drawnMessages.includes(ask.messageId);
+
+  const transcriptAsking =
+    !askInThread || askHead === undefined ? undefined : { messageId: ask.messageId, head: askHead };
+
+  const composedAskId = transcriptAsking?.messageId;
+  const drawnChatAsk = askDrawing.chatAsk;
+
+  const chatAsk = useCallback(
+    (messageId: string) => drawnChatAsk(messageId, messageId === composedAskId),
+    [drawnChatAsk, composedAskId],
+  );
 
   useThreadBoxCarry(
     id,
@@ -623,7 +582,7 @@ export function ManagerThread({
   return (
     <GlassDock
       bar={
-        ask === undefined ? (
+        ask === undefined || composer.answering !== undefined ? (
           <ChatThreadComposer
             composer={composer}
             note={undefined}
@@ -631,7 +590,12 @@ export function ManagerThread({
             slack={rootMessage?.slackMirrored === true}
           />
         ) : (
-          <InboxItemBox listed={ask.listed} readerId={ask.readerId} agentName={managerName} />
+          <InboxItemBox
+            listed={ask.listed}
+            readerId={ask.readerId}
+            agentName={managerName}
+            askInThread={transcriptAsking !== undefined}
+          />
         )
       }
     >
@@ -669,7 +633,8 @@ export function ManagerThread({
           onReact={reacting.react}
           undelivered={undelivered}
           inboxReply={askDrawing.inboxReply}
-          chatAsk={askDrawing.chatAsk}
+          chatAsk={chatAsk}
+          asking={transcriptAsking}
         />
       </PicturesProvider>
       {reminders.sheet}

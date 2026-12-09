@@ -89,6 +89,7 @@ import {
   type IntegrationsProcedureSeams,
   integrationsProcedures,
 } from "../integrations/integrations-procedures.js";
+import { type LaterProcedureSeams, laterProcedures } from "../later/later-procedures.js";
 import {
   type LinkPreviewsProcedureSeams,
   linkPreviewsProcedures,
@@ -179,6 +180,7 @@ export type HostedRouterSeams = AccountProcedureSeams &
   TaskFollowersProcedureSeams &
   AgentFollowersProcedureSeams &
   TaskSectionsProcedureSeams &
+  LaterProcedureSeams &
   TasksProcedureSeams &
   WorkspaceEnvironmentProcedureSeams &
   CustomMcpProcedureSeams &
@@ -231,6 +233,7 @@ export function hostedRouter(seams: HostedRouterSeams): HostedRouter {
     taskFiles: taskFilesProcedures(seams),
     taskFollowers: taskFollowersProcedures(seams),
     taskSections: taskSectionsProcedures(seams),
+    later: laterProcedures(seams),
     voice: voiceProcedures(seams),
     workspaceEnvironment: workspaceEnvironmentProcedures(seams),
     workspaceSandboxSetup: workspaceSandboxSetupProcedures(seams),

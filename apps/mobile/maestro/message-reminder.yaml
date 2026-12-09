@@ -13,12 +13,13 @@ env:
 - runFlow:
     file: subflows/scroll-in.yaml
     env:
-      ELEMENT: "On it. The invitations agent has its pull request open.*"
+      ELEMENT: "Left before it ships.*"
       DIRECTION: UP
       PARTIAL: "true"
+      CLEAR: "true"
 - waitForAnimationToEnd:
     timeout: 5000
-- longPressOn: "On it. The invitations agent has its pull request open.*"
+- longPressOn: "Left before it ships.*"
 - assertVisible: "Remind me about this"
 - tapOn: "Remind me about this"
 - assertVisible: "Tomorrow, .*"
@@ -30,25 +31,35 @@ env:
 - runFlow:
     file: subflows/scroll-in.yaml
     env:
-      ELEMENT: "On it. The invitations agent has its pull request open.*"
+      ELEMENT: "Left before it ships.*"
       DIRECTION: UP
       PARTIAL: "true"
-- longPressOn: "On it. The invitations agent has its pull request open.*"
+      CLEAR: "true"
+- waitForAnimationToEnd:
+    timeout: 5000
+- longPressOn: "Left before it ships.*"
 - assertVisible: "Change reminder"
 - tapOn: "Change reminder"
 - assertVisible: "Remove reminder"
 - takeScreenshot: message-reminder-change
-- tapOn: "Remove reminder"
+- tapOn:
+    text: "Remove reminder"
+    below: "Pick a date.*"
 - waitForAnimationToEnd:
     timeout: 5000
 - runFlow:
     file: subflows/scroll-in.yaml
     env:
-      ELEMENT: "On it. The invitations agent has its pull request open.*"
+      ELEMENT: "Left before it ships.*"
       DIRECTION: UP
       PARTIAL: "true"
-- longPressOn: "On it. The invitations agent has its pull request open.*"
+      CLEAR: "true"
+- waitForAnimationToEnd:
+    timeout: 5000
+- longPressOn: "Left before it ships.*"
 - assertVisible: "Remind me about this"
+- assertVisible: "Save for later"
+- assertNotVisible: "Remove from Later"
 - runFlow:
     file: subflows/dismiss.yaml
 - launchApp:
@@ -81,10 +92,24 @@ env:
       fixture: inbox
       agent: 81e2a425-6d3f-4a07-92df-9eafb0c1d2e8
       dueReminder: "true"
-- extendedWaitUntil:
-    visible: "Inbox, \\d+ waiting"
-    timeout: 30000
-- tapOn: "Inbox, \\d+ waiting"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - extendedWaitUntil:
+          visible: "Inbox, \\d+ waiting"
+          timeout: 30000
+      - tapOn: "Inbox, \\d+ waiting"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - extendedWaitUntil:
+          visible: "Messages"
+          timeout: 30000
+      - tapOn:
+          text: "Inbox.*"
+          rightOf: "Messages"
 - extendedWaitUntil:
     visible: "Needs you.*[1-9][0-9]*"
     timeout: 30000
@@ -109,9 +134,9 @@ env:
     visible: "Needs you.*[1-9][0-9]*"
     timeout: 30000
 - runFlow:
-    file: subflows/slow-search.yaml
+    file: subflows/scroll-to.yaml
     env:
-      ELEMENT: "Which pull request is it?"
+      ELEMENT: "Merge #128 now\\?"
 - assertVisible: "Reminder( .*)?"
 - waitForAnimationToEnd:
     timeout: 5000

@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, posix, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { agyInstallScript } from "@repo/agent-runner/agy-install";
-import { RUNNER_UNIT } from "@repo/agent-runner/pins";
+import { DEBIAN_ARCH, hostRunnerUnitFiles, LINUX_ARCH, RUNNER_UNIT } from "@repo/agent-runner/pins";
 import { RECORDING_CURSOR_SOURCE } from "@repo/service/agents/browser/recording-cursor";
 import {
   AGENT_IMAGE_FILE,
@@ -19,10 +19,24 @@ const SOURCE = {
   RUNNER_DIST: join(WEB, "..", "..", "packages", "agent-runner", "dist"),
 } as const;
 
+const HOST_SOURCE = {
+  DOCKERFILE: "host.Dockerfile",
+  COMMITTED: ["provision.sh", "tmux.conf"],
+} as const;
+
+const HOST_FLAG = "--host";
+
 const RUNNER_FILES = Object.values(RUNNER_UNIT).map((name) => ({
   name,
   inContext: posix.join(AGENT_RUNNER_FOLDER, name),
 }));
+
+const HOST_RUNNER_FILES = Object.values(LINUX_ARCH).flatMap((arch) =>
+  hostRunnerUnitFiles(arch).map((name) => ({
+    name,
+    inContext: posix.join(AGENT_RUNNER_FOLDER, DEBIAN_ARCH[arch], name),
+  })),
+);
 
 const TAG_DIGITS = 24;
 
@@ -31,9 +45,14 @@ export interface ContextFile {
   readonly contents: Uint8Array;
 }
 
-export async function agentImageContext(): Promise<readonly ContextFile[]> {
-  const runner = await Promise.all(
-    RUNNER_FILES.map(async ({ name, inContext }) => {
+interface RunnerFile {
+  readonly name: string;
+  readonly inContext: string;
+}
+
+function runnerFiles(files: readonly RunnerFile[]): Promise<readonly ContextFile[]> {
+  return Promise.all(
+    files.map(async ({ name, inContext }) => {
       const path = join(SOURCE.RUNNER_DIST, name);
 
       const contents = await readFile(path).catch(() => {
@@ -45,19 +64,38 @@ export async function agentImageContext(): Promise<readonly ContextFile[]> {
       return { name: inContext, contents };
     }),
   );
+}
 
-  const committed = await Promise.all(
-    SOURCE.COMMITTED.map(async (name) => ({
-      name,
-      contents: await readFile(join(SOURCE.DIRECTORY, name)),
-    })),
+function committedFiles(names: readonly string[]): Promise<readonly ContextFile[]> {
+  return Promise.all(
+    names.map(async (name) => ({ name, contents: await readFile(join(SOURCE.DIRECTORY, name)) })),
   );
+}
 
+function generatedFiles(): readonly ContextFile[] {
   return [
-    ...committed,
-    ...runner,
     { name: "cursor.js", contents: Buffer.from(RECORDING_CURSOR_SOURCE, "utf8") },
     { name: "agy-install.sh", contents: Buffer.from(agyInstallScript(), "utf8") },
+  ];
+}
+
+export async function agentImageContext(): Promise<readonly ContextFile[]> {
+  return [
+    ...(await committedFiles(SOURCE.COMMITTED)),
+    ...(await runnerFiles(RUNNER_FILES)),
+    ...generatedFiles(),
+  ];
+}
+
+async function hostImageContext(): Promise<readonly ContextFile[]> {
+  return [
+    {
+      name: "Dockerfile",
+      contents: await readFile(join(SOURCE.DIRECTORY, HOST_SOURCE.DOCKERFILE)),
+    },
+    ...(await committedFiles(HOST_SOURCE.COMMITTED)),
+    ...(await runnerFiles(HOST_RUNNER_FILES)),
+    ...generatedFiles(),
   ];
 }
 
@@ -88,8 +126,7 @@ export function shippedBesideFunctions(context: readonly ContextFile[]): readonl
   ];
 }
 
-async function stageAgentImage(directory: string): Promise<string> {
-  const context = await agentImageContext();
+async function stageImage(context: readonly ContextFile[], directory: string): Promise<string> {
   await Promise.all(
     context.map(async (file) => {
       const path = join(directory, file.name);
@@ -104,9 +141,12 @@ async function stageAgentImage(directory: string): Promise<string> {
 const executedPath = process.argv[1];
 
 if (executedPath && import.meta.url === pathToFileURL(executedPath).href) {
-  const directory = process.argv[2];
+  const host = process.argv[2] === HOST_FLAG;
+  const directory = process.argv[host ? 3 : 2];
 
-  if (directory === undefined) throw new Error("usage: tsx scripts/agent-image.ts <directory>");
+  if (directory === undefined)
+    throw new Error(`usage: tsx scripts/agent-image.ts [${HOST_FLAG}] <directory>`);
+  const context = host ? await hostImageContext() : await agentImageContext();
   // biome-ignore lint/suspicious/noConsole: the tag is the script's answer, which CI reads off its output.
-  console.log(await stageAgentImage(directory));
+  console.log(await stageImage(context, directory));
 }

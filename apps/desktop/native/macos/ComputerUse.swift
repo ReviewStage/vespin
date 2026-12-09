@@ -104,13 +104,20 @@ private func integer(_ request: [String: Any], _ key: String) -> Int? {
     return Int(exactly: value.rounded())
 }
 
-private let FULL_DISK_ACCESS_PROBE = "Library/Application Support/com.apple.TCC/TCC.db"
+private let FULL_DISK_ACCESS_PROBES = [
+    URL(fileURLWithPath: "/Library/Application Support/com.apple.TCC/TCC.db"),
+    FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(
+        "Library/Application Support/com.apple.TCC/TCC.db"),
+]
 
-private func fullDiskAccessHeld() -> Bool {
-    let probe = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(FULL_DISK_ACCESS_PROBE)
+private func opens(_ probe: URL) -> Bool {
     guard let handle = try? FileHandle(forReadingFrom: probe) else { return false }
     try? handle.close()
     return true
+}
+
+private func fullDiskAccessHeld() -> Bool {
+    FULL_DISK_ACCESS_PROBES.contains(where: opens)
 }
 
 private let SCREEN_RECORDING_PROBE = "--probe-screen-recording"

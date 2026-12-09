@@ -1,7 +1,16 @@
 import { BOOT_WORDS } from "@repo/features/agent-boot-words";
+import { SURFACE_KIND } from "@repo/features/surface-open";
 import { readingWords } from "@repo/features/words";
-import { ChannelMessage, ComposerFoot, SKELETON_KIND, Skeleton, SkeletonRegion } from "@repo/ui";
+import {
+  ChannelMessage,
+  ComposerFoot,
+  PlaceholderScope,
+  SKELETON_KIND,
+  Skeleton,
+  SkeletonRegion,
+} from "@repo/ui";
 import { ConversationLead } from "@repo/ui/conversation";
+import { TAB_WORDS } from "@repo/ui/tab-strip-model";
 import { PromptInputCard } from "../ai-elements/prompt-input.js";
 import { BUTTON, ComposerCard, PLACEHOLDER } from "./agent-composer.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
@@ -9,6 +18,10 @@ import { ATTACH_FILES, AttachFilesButton } from "./attach-files-button.js";
 import { ComposerFieldRoom, ComposerPlaceholder, UnloadedComposerField } from "./composer-field.js";
 import { ComposerActions, ComposerAttach } from "./message-box.js";
 import { WorkingLine } from "./working-time.js";
+
+const TRANSCRIPT_SURFACES = [SURFACE_KIND.TRANSCRIPT] as const;
+
+const CHAT_SURFACES = [SURFACE_KIND.CHAT] as const;
 
 interface ChannelMessageSkeletonLines {
   readonly name?: string;
@@ -124,15 +137,30 @@ function StartingLog(): React.JSX.Element {
 export function AgentTabSkeleton({
   label,
   chat = false,
+  reading = false,
 }: {
   label?: string | undefined;
   chat?: boolean;
+  reading?: boolean;
 }): React.JSX.Element {
-  const log = chat ? <ManagerChatSkeleton label={label} /> : <StartingLog />;
+  const log = chat ? <ManagerChatSkeleton label={label} /> : reading ? null : <StartingLog />;
 
   return (
-    <AgentTabFrame>
-      {log}
+    <PlaceholderScope surfaces={chat ? CHAT_SURFACES : TRANSCRIPT_SURFACES}>
+      <AgentTabFrame>
+        {log}
+        <AgentTabFoot>
+          <ComposerSkeleton />
+        </AgentTabFoot>
+      </AgentTabFrame>
+    </PlaceholderScope>
+  );
+}
+
+export function ManagerThreadTabSkeleton(): React.JSX.Element {
+  return (
+    <AgentTabFrame label={TAB_WORDS.THREAD}>
+      <ManagerThreadSkeleton />
       <AgentTabFoot>
         <ComposerSkeleton />
       </AgentTabFoot>

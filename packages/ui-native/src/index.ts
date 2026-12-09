@@ -82,6 +82,8 @@ export {
   type StandingCallCard,
 } from "./call.js";
 
+export { Card } from "./card.js";
+
 export type { CaretAtWord } from "./caret-at-word.js";
 
 export { ChangedFileRow } from "./changed-file-row.js";
@@ -119,7 +121,6 @@ export {
   Composer,
   type ComposerDictation,
   ComposerFoot,
-  ComposerInCard,
   type ComposerMenu,
   type ComposerPills,
   type ComposerSaving,
@@ -194,24 +195,20 @@ export {
   FeedAskFoot,
   FeedCard,
   type FeedCardStanding,
-  type FeedCardThread,
+  type FeedLatest,
   FeedList,
   type FeedListSection,
   FeedNotice,
   type FeedPlaceMark,
   type FeedReadFailure,
-  FeedReplyPress,
   type FeedSwipes,
 } from "./feed-card.js";
 
 export {
-  FEED_FOOT,
   FEED_REPLIES_SHOWN,
   type FeedCardBody,
-  type FeedFoot,
   type FeedThread,
   feedCardBody,
-  feedFootOf,
 } from "./feed-card-model.js";
 
 export { releaseFields } from "./field-focus.js";
@@ -287,6 +284,8 @@ export { keptItems, keptMembers, useKept } from "./kept.js";
 export { type KeyField, KeyHeardContext } from "./key-heard.js";
 
 export { KIND_BADGE, KindBadge, type KindBadgeKind } from "./kind-badge.js";
+
+export { type LaterKnownSubject, LaterRow } from "./later-row.js";
 
 export {
   NO_WRITES,
@@ -429,6 +428,8 @@ export {
 
 export { PillField, type PillFieldHandle } from "./pill-field.js";
 
+export { PlaceholderScope } from "./placeholder-scope.js";
+
 export { ProblemLine } from "./problem-line.js";
 
 export {
@@ -473,7 +474,7 @@ export { type QuickAddPending, QuickAddRows } from "./quick-add.js";
 
 export { RemindPickSheet } from "./remind-sheet.js";
 
-export type { MessageReminded } from "./reminder-mark.js";
+export { MESSAGE_MARK_LOOK, type MessageReminded } from "./reminder-mark.js";
 
 export { ReviewSheet } from "./review-sheet.js";
 
@@ -590,6 +591,17 @@ export {
 } from "./settings-form.js";
 
 export {
+  cardChoice,
+  cardFields,
+  chatAnswerParts,
+  decideActs,
+  doActs,
+  type OptionMediaDoors,
+  SettledAskCard,
+  stepOf,
+} from "./settled-ask.js";
+
+export {
   type BarAction,
   type BarFootItem,
   type BarMenu,
@@ -675,6 +687,7 @@ export {
   HeldAsk,
   type MessageParts,
   THREAD_MEDIA,
+  type ThreadAsking,
   type ThreadDrawing,
   type ThreadEvent,
   type ThreadMedia,
@@ -716,6 +729,7 @@ export {
   type GapStanding,
   type MessageItem,
   type OlderPages,
+  type TranscriptAsking,
   type TranscriptReveal,
   type TranscriptWriters,
 } from "./transcript.js";

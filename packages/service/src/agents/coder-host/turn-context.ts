@@ -44,7 +44,7 @@ const AgentSwitchedSchema = Schema.Struct({
   from: HarnessSchema,
   to: HarnessSchema,
   fromModel: Schema.String,
-  olderSteps: Schema.Number,
+  olderSteps: Schema.optionalKey(Schema.Number),
   summary: Schema.optionalKey(Schema.Struct({ text: Schema.String, steps: Schema.Number })),
 });
 
@@ -196,29 +196,24 @@ function switchedModelName(model: string): string {
   return model.slice(model.indexOf("/") + 1);
 }
 
-export interface OlderStepsFile {
-  readonly path: string;
-  readonly steps: number;
-}
-
 export function switchedWords(
   switched: AgentSwitched,
   model: string,
-  older: OlderStepsFile | undefined,
+  cutSteps: number | undefined,
 ): string {
   const from = `${HARNESS_SPEC[switched.from].name} (${switchedModelName(switched.fromModel)})`;
   const to = `${HARNESS_SPEC[switched.to].name} (${switchedModelName(model)})`;
 
-  const file =
-    older === undefined
+  const older =
+    cutSteps === undefined
       ? ""
-      : ` Your ${older.steps} oldest ${older.steps === 1 ? "step is" : "steps are"} in \`${older.path}\`. Read it before you answer.`;
+      : ` The oldest ${cutSteps} ${cutSteps === 1 ? "step is" : "steps are"} left out, since they no longer fit.`;
 
   return (
     `The developer switched you from ${from} to ${to}. Your conversation so far follows as ` +
     "history. Tool calls in it name the earlier harness's tools, which you no longer have: use " +
     "your own. Files in your checkout may have changed since those steps, so read them again " +
-    `before you rely on them.${file}`
+    `before you rely on them.${older}`
   );
 }
 

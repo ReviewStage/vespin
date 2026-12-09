@@ -10,6 +10,7 @@ export const TURN_DELIVERY = {
   TAKE_GRACE: Duration.seconds(30),
   PUBLISH_WAIT: Duration.seconds(5),
   FAILED_AGAIN: Duration.seconds(15),
+  LAUNCH_RETRIES_FOR: Duration.minutes(2),
   REPUBLISH_AFTER: Duration.minutes(1),
   REPUBLISH_LIMIT: 100,
   REPUBLISH_CONCURRENCY: 10,

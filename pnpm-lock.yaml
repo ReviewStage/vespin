@@ -8,8 +8,8 @@ settings:
 catalogs:
   default:
     '@better-auth/oauth-provider':
-      specifier: 1.7.7
-      version: 1.7.7
+      specifier: 1.7.30
+      version: 1.7.30
     '@effect/platform-node':
       specifier: 4.0.4
       version: 4.0.4
@@ -79,21 +79,21 @@ catalogs:
     '@tailwindcss/vite':
       specifier: 4.3.5
       version: 4.3.5
+    '@tanstack/browser-db-sqlite-persistence':
+      specifier: 1.0.0-rc.1.5
+      version: 1.0.0-rc.1.5
     '@tanstack/db':
       specifier: 1.0.0-rc.1.5
       version: 1.0.0-rc.1.5
     '@tanstack/db-sqlite-persistence-core':
       specifier: 1.0.0-rc.1.5
       version: 1.0.0-rc.1.5
-    '@tanstack/expo-db-sqlite-persistence':
-      specifier: 1.0.0-rc.1.5
-      version: 1.0.0-rc.1.5
     '@tanstack/react-db':
       specifier: 1.0.0-rc.1.5
       version: 1.0.0-rc.1.5
     '@tanstack/react-query':
-      specifier: 5.108.5
-      version: 5.108.5
+      specifier: 5.108.6
+      version: 5.108.6
     '@tanstack/react-router':
       specifier: 1.171.0
       version: 1.171.0
@@ -133,12 +133,15 @@ catalogs:
     '@vitejs/plugin-react':
       specifier: 5.1.2
       version: 5.1.2
+    '@vitest/browser-playwright':
+      specifier: 5.1.2
+      version: 5.1.2
     ai:
       specifier: 7.1.1
       version: 7.1.1
     better-auth:
-      specifier: 1.7.7
-      version: 1.7.7
+      specifier: 1.7.30
+      version: 1.7.30
     bottleneck:
       specifier: 2.19.5
       version: 2.19.5
@@ -184,6 +187,9 @@ catalogs:
     pg:
       specifier: 8.23.1
       version: 8.23.1
+    playwright:
+      specifier: 1.64.1
+      version: 1.64.1
     posthog-js:
       specifier: 1.418.17
       version: 1.418.17
@@ -200,8 +206,8 @@ catalogs:
       specifier: 5.11.1
       version: 5.11.1
     react-native-screens:
-      specifier: 4.30.1
-      version: 4.30.1
+      specifier: 4.31.0
+      version: 4.31.0
     react-native-webview:
       specifier: 14.0.1
       version: 14.0.1
@@ -271,11 +277,14 @@ overrides:
 pnpmfileChecksum: sha256-cclYvQoos9eDijYvR8MkPSld71hyPPTGKHZRvBBdMlw=
 
 patchedDependencies:
-  '@better-auth/oauth-provider@1.7.7':
-    hash: 829d8b0fcf544927826d479c0c77414f4f9340bba16c1080ecf961587bbc971f
-    path: patches/@better-auth__oauth-provider@1.7.7.patch
+  '@better-auth/oauth-provider@1.7.30':
+    hash: 04a037032ec46cbcb8cb8ddeeea8895d262282c55bf85c7a56103e0e7aafa7f8
+    path: patches/@better-auth__oauth-provider@1.7.30.patch
+  '@effect/sql-pg@4.0.4':
+    hash: 5c5a4cc6d5dcdc975f5cb9832897fb029ec37cd1b2d7dcf8fc575ee51e4c788b
+    path: patches/@effect__sql-pg@4.0.4.patch
   '@expo/ui@58.0.27':
-    hash: 911d9746993fc04bff966c90b4542ed5649923976c1ed787db621c70b4e91577
+    hash: 1cb81b490fa1d1a215c067e7ce1bad8583177d3edc175453f7dd6c5ad4e520c0
     path: patches/@expo__ui@58.0.27.patch
   '@formatjs/intl-datetimeformat@8.0.3':
     hash: 03c611dff8a1c2edea6cb22898ef1964b12e66e81daa933eafef074085f425f3
@@ -286,8 +295,11 @@ patchedDependencies:
   '@shopify/flash-list@2.3.2':
     hash: bbe9e8f9bb3faf639cef86aa99fb444f851027a5a8799644bb29866b1734a253
     path: patches/@shopify__flash-list@2.3.2.patch
+  '@tanstack/browser-db-sqlite-persistence@1.0.0-rc.1.5':
+    hash: 3c1803d82d9155c5aed4534875c7c3fc6f3f41e1af50b7d85df9597eab197bdc
+    path: patches/@tanstack__browser-db-sqlite-persistence@1.0.0-rc.1.5.patch
   '@tanstack/db-sqlite-persistence-core@1.0.0-rc.1.5':
-    hash: c3cf6c95819341cd7d426cf9e7437ffec40ff9516c1ef345279d986910284bac
+    hash: c7371f568c5743a36df5bb0bc18dc5cf8519a2efa5ba78fd57e0163bfcf75165
     path: patches/@tanstack__db-sqlite-persistence-core@1.0.0-rc.1.5.patch
   '@tanstack/db@1.0.0-rc.1.5':
     hash: 9d292c9f2e0b7cefedb905390cb24478078810123ac09216f1a2fa0bd7297e53
@@ -313,9 +325,9 @@ patchedDependencies:
   expo-symbols@58.0.4:
     hash: 3e021b5b48de4d77b2c561684810f503c93394e081747073961e42e036be882c
     path: patches/expo-symbols@58.0.4.patch
-  react-native-screens@4.30.1:
-    hash: f05b36d94c9317552454730f6ba9f5045b2ff543725f89d909f7e5089f475161
-    path: patches/react-native-screens@4.30.1.patch
+  react-native-screens@4.31.0:
+    hash: 4544108a30b261490498f4ec81cd9865687fadbad1d86c6ad763cac693e2404a
+    path: patches/react-native-screens@4.31.0.patch
   react-native-webview@14.0.1:
     hash: 984cd3ce3040732a7e8334feb352d40a93f9995592ceb0cf4641352c86199bf7
     path: patches/react-native-webview@14.0.1.patch
@@ -356,7 +368,7 @@ importers:
         version: 2.11.14
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
       yaml:
         specifier: 2.9.1
         version: 2.9.1
@@ -386,7 +398,7 @@ importers:
         version: link:../../packages/wire
       '@tanstack/react-query':
         specifier: 'catalog:'
-        version: 5.108.5(@types/react@19.2.18)(react@19.2.8)
+        version: 5.108.6(@types/react@19.2.18)(react@19.2.8)
       effect:
         specifier: 'catalog:'
         version: 4.0.4
@@ -463,7 +475,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
 
   apps/desktop:
     dependencies:
@@ -527,7 +539,7 @@ importers:
         version: 4.3.5
       '@tanstack/react-query':
         specifier: 'catalog:'
-        version: 5.108.5(@types/react@19.2.18)(react@19.2.8)
+        version: 5.108.6(@types/react@19.2.18)(react@19.2.8)
       '@tanstack/react-router':
         specifier: 'catalog:'
         version: 1.171.0(@types/react@19.2.18)(react-dom@19.2.8)(react@19.2.8)
@@ -575,7 +587,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
     optionalDependencies:
       electron-liquid-glass:
         specifier: 1.1.1
@@ -631,7 +643,7 @@ importers:
         version: 0.10.1
       '@expo/ui':
         specifier: 'catalog:'
-        version: 58.0.27(patch_hash=911d9746993fc04bff966c90b4542ed5649923976c1ed787db621c70b4e91577)(@babel/core@7.29.7)(expo@58.0.23)(react-dom@19.2.8)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)
+        version: 58.0.27(patch_hash=1cb81b490fa1d1a215c067e7ce1bad8583177d3edc175453f7dd6c5ad4e520c0)(@babel/core@7.29.7)(expo@58.0.23)(react-dom@19.2.8)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)
       '@formatjs/intl-datetimeformat':
         specifier: 8.0.3
         version: 8.0.3(patch_hash=03c611dff8a1c2edea6cb22898ef1964b12e66e81daa933eafef074085f425f3)
@@ -683,15 +695,12 @@ importers:
       '@sentry/react-native':
         specifier: 8.28.0
         version: 8.28.0(@babel/core@7.29.7)(@expo/config-types@58.0.3)(@expo/config@58.0.11)(@expo/env@2.5.4)(dotenv@17.4.2)(expo-router@58.0.30)(expo@58.0.23)(metro-config@0.87.3)(metro-resolver@0.87.3)(metro@0.87.3)(open@10.2.0)(promise@8.3.0)(react-native@0.88.1)(react@19.3.0)(rollup@4.62.4)
-      '@tanstack/expo-db-sqlite-persistence':
-        specifier: 'catalog:'
-        version: 1.0.0-rc.1.5(expo-sqlite@58.0.17)(typescript@7.0.2)
       '@tanstack/react-db':
         specifier: 'catalog:'
         version: 1.0.0-rc.1.5(react@19.3.0)(typescript@7.0.2)
       '@tanstack/react-query':
         specifier: 'catalog:'
-        version: 5.108.5(@types/react@19.3.0)(react@19.3.0)
+        version: 5.108.6(@types/react@19.3.0)(react@19.3.0)
       effect:
         specifier: 'catalog:'
         version: 4.0.4
@@ -745,7 +754,7 @@ importers:
         version: 6.0.2(patch_hash=fe418a227e8491cc4072afd950418ae4e41785d10b6f724e141cf5056da8e0ac)(expo@58.0.23)(typescript@7.0.2)
       expo-router:
         specifier: 58.0.30
-        version: 58.0.30(@expo/log-box@58.0.15)(@expo/metro-runtime@58.0.17)(@expo/ui@58.0.27)(@types/react-dom@19.2.4)(@types/react@19.3.0)(expo-constants@58.0.15)(expo-linking@58.0.16)(expo-symbols@58.0.4)(expo@58.0.23)(react-dom@19.2.8)(react-native-gesture-handler@3.5.0)(react-native-reanimated@4.7.1)(react-native-safe-area-context@5.11.1)(react-native-screens@4.30.1)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)
+        version: 58.0.30(@expo/log-box@58.0.15)(@expo/metro-runtime@58.0.17)(@expo/ui@58.0.27)(@types/react-dom@19.2.4)(@types/react@19.3.0)(expo-constants@58.0.15)(expo-linking@58.0.16)(expo-symbols@58.0.4)(expo@58.0.23)(react-dom@19.2.8)(react-native-gesture-handler@3.5.0)(react-native-reanimated@4.7.1)(react-native-safe-area-context@5.11.1)(react-native-screens@4.31.0)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)
       expo-secure-store:
         specifier: 58.0.2
         version: 58.0.2(expo@58.0.23)
@@ -778,7 +787,7 @@ importers:
         version: 5.11.1(react-native@0.88.1)(react@19.3.0)
       react-native-screens:
         specifier: 'catalog:'
-        version: 4.30.1(patch_hash=f05b36d94c9317552454730f6ba9f5045b2ff543725f89d909f7e5089f475161)(react-native@0.88.1)(react@19.3.0)
+        version: 4.31.0(patch_hash=4544108a30b261490498f4ec81cd9865687fadbad1d86c6ad763cac693e2404a)(react-native@0.88.1)(react@19.3.0)
       react-native-webrtc:
         specifier: 155.0.1
         version: 155.0.1(react-native@0.88.1)
@@ -809,16 +818,16 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
 
   apps/web:
     dependencies:
       '@better-auth/oauth-provider':
         specifier: 'catalog:'
-        version: 1.7.7(patch_hash=829d8b0fcf544927826d479c0c77414f4f9340bba16c1080ecf961587bbc971f)(@better-auth/core@1.7.7)(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.2)(better-auth@1.7.7)(better-call@1.4.0)
+        version: 1.7.30(patch_hash=04a037032ec46cbcb8cb8ddeeea8895d262282c55bf85c7a56103e0e7aafa7f8)(@better-auth/core@1.7.30)(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(better-auth@1.7.30)(better-call@1.4.6)
       '@effect/sql-pg':
         specifier: 'catalog:'
-        version: 4.0.4(effect@4.0.4)
+        version: 4.0.4(patch_hash=5c5a4cc6d5dcdc975f5cb9832897fb029ec37cd1b2d7dcf8fc575ee51e4c788b)(effect@4.0.4)
       '@fontsource-variable/bricolage-grotesque':
         specifier: 'catalog:'
         version: 5.3.1
@@ -879,9 +888,12 @@ importers:
       '@tailwindcss/vite':
         specifier: 'catalog:'
         version: 4.3.5(vite@7.3.8)
+      '@tanstack/browser-db-sqlite-persistence':
+        specifier: 'catalog:'
+        version: 1.0.0-rc.1.5(patch_hash=3c1803d82d9155c5aed4534875c7c3fc6f3f41e1af50b7d85df9597eab197bdc)(@journeyapps/wa-sqlite@1.7.2)(typescript@7.0.2)
       '@tanstack/react-query':
         specifier: 'catalog:'
-        version: 5.108.5(@types/react@19.2.18)(react@19.2.8)
+        version: 5.108.6(@types/react@19.2.18)(react@19.2.8)
       '@tanstack/react-router':
         specifier: 'catalog:'
         version: 1.171.0(@types/react@19.2.18)(react-dom@19.2.8)(react@19.2.8)
@@ -893,7 +905,7 @@ importers:
         version: 7.1.1(zod@4.6.7)
       better-auth:
         specifier: 'catalog:'
-        version: 1.7.7(@opentelemetry/api@1.9.1)(drizzle-kit@1.0.0-rc.4)(drizzle-orm@1.0.0-rc.4)(pg@8.23.1)(react-dom@19.2.8)(react@19.2.8)(vitest@5.1.2)
+        version: 1.7.30(@opentelemetry/api@1.9.1)(drizzle-kit@1.0.0-rc.4)(drizzle-orm@1.0.0-rc.4)(pg@8.23.1)(react-dom@19.2.8)(react@19.2.8)(vitest@5.1.2)
       drizzle-orm:
         specifier: 'catalog:'
         version: 1.0.0-rc.4(patch_hash=7eca027493ea68b0777e0306d382bf89cdd6217b8c3377c6d44e7911303f9f5b)(@effect/sql-pg@4.0.4)(@effect/sql-pglite@4.0.4)(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.9.1)(@types/pg@8.23.1)(effect@4.0.4)(pg@8.23.1)(zod@4.6.7)
@@ -937,6 +949,9 @@ importers:
       '@sentry/esbuild-plugin':
         specifier: 'catalog:'
         version: 5.4.1(rollup@4.62.4)
+      '@tanstack/db':
+        specifier: 'catalog:'
+        version: 1.0.0-rc.1.5(patch_hash=9d292c9f2e0b7cefedb905390cb24478078810123ac09216f1a2fa0bd7297e53)(typescript@7.0.2)
       '@types/jsdom':
         specifier: ^30.0.0
         version: 30.0.0
@@ -961,6 +976,9 @@ importers:
       '@vitejs/plugin-react':
         specifier: 'catalog:'
         version: 5.1.2(vite@7.3.8)
+      '@vitest/browser-playwright':
+        specifier: 'catalog:'
+        version: 5.1.2(msw@3.0.8)(playwright@1.64.1)(vite@7.3.8)(vitest@5.1.2)
       '@workflow/builders':
         specifier: 5.1.9
         version: 5.1.9(@opentelemetry/api@1.9.1)(ws@8.23.1)
@@ -973,6 +991,9 @@ importers:
       jsdom:
         specifier: 'catalog:'
         version: 30.1.3(@noble/hashes@2.5.0)
+      playwright:
+        specifier: 'catalog:'
+        version: 1.64.1
       tsx:
         specifier: 'catalog:'
         version: 4.23.15
@@ -984,7 +1005,7 @@ importers:
         version: 7.3.8(@types/node@26.6.11)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1)
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
       yaml:
         specifier: 2.9.1
         version: 2.9.1
@@ -1042,13 +1063,13 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
 
   packages/brand:
     devDependencies:
       '@pierre/trees':
         specifier: 1.0.0-beta.6
-        version: 1.0.0-beta.6(@shikijs/themes@4.6.0)(react-dom@19.2.8)(react@19.3.0)(shiki@4.6.0)
+        version: 1.0.0-beta.6(@shikijs/themes@4.6.1)(react-dom@19.2.8)(react@19.3.0)(shiki@4.6.1)
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.11
@@ -1085,13 +1106,13 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
 
   packages/database:
     dependencies:
       '@effect/sql-pg':
         specifier: 'catalog:'
-        version: 4.0.4(effect@4.0.4)
+        version: 4.0.4(patch_hash=5c5a4cc6d5dcdc975f5cb9832897fb029ec37cd1b2d7dcf8fc575ee51e4c788b)(effect@4.0.4)
       '@repo/agent-runner':
         specifier: workspace:*
         version: link:../agent-runner
@@ -1146,7 +1167,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
 
   packages/features:
     dependencies:
@@ -1168,6 +1189,9 @@ importers:
       '@repo/runtime':
         specifier: workspace:*
         version: link:../runtime
+      '@repo/sync':
+        specifier: workspace:*
+        version: link:../sync
       '@repo/wire':
         specifier: workspace:*
         version: link:../wire
@@ -1225,7 +1249,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
 
   packages/gateway:
     dependencies:
@@ -1281,7 +1305,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
 
   packages/host:
     dependencies:
@@ -1328,23 +1352,23 @@ importers:
         specifier: workspace:*
         version: link:../wire
       '@shikijs/langs':
-        specifier: 4.6.0
-        version: 4.6.0
+        specifier: 4.6.1
+        version: 4.6.1
       '@shikijs/themes':
-        specifier: 4.6.0
-        version: 4.6.0
+        specifier: 4.6.1
+        version: 4.6.1
       '@tanstack/db':
         specifier: 'catalog:'
         version: 1.0.0-rc.1.5(patch_hash=9d292c9f2e0b7cefedb905390cb24478078810123ac09216f1a2fa0bd7297e53)(typescript@7.0.2)
       '@tanstack/db-sqlite-persistence-core':
         specifier: 'catalog:'
-        version: 1.0.0-rc.1.5(patch_hash=c3cf6c95819341cd7d426cf9e7437ffec40ff9516c1ef345279d986910284bac)(typescript@7.0.2)
+        version: 1.0.0-rc.1.5(patch_hash=c7371f568c5743a36df5bb0bc18dc5cf8519a2efa5ba78fd57e0163bfcf75165)(typescript@7.0.2)
       effect:
         specifier: 'catalog:'
         version: 4.0.4
       shiki:
-        specifier: 4.6.0
-        version: 4.6.0
+        specifier: 4.6.1
+        version: 4.6.1
     devDependencies:
       '@cursor/sdk':
         specifier: 1.4.0
@@ -1360,7 +1384,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
 
   packages/panel:
     dependencies:
@@ -1369,10 +1393,10 @@ importers:
         version: 2.0.0-beta.44
       '@pierre/diffs':
         specifier: 1.6.1
-        version: 1.6.1(@shikijs/themes@4.6.0)(react-dom@19.2.8)(react@19.2.8)
+        version: 1.6.1(@shikijs/themes@4.6.1)(react-dom@19.2.8)(react@19.2.8)
       '@pierre/trees':
         specifier: 1.0.0-beta.6
-        version: 1.0.0-beta.6(@pierre/theme@2.0.0)(@shikijs/themes@4.6.0)(react-dom@19.2.8)(react@19.2.8)(shiki@4.6.0)
+        version: 1.0.0-beta.6(@pierre/theme@2.0.0)(@shikijs/themes@4.6.1)(react-dom@19.2.8)(react@19.2.8)(shiki@4.6.1)
       '@repo/agent-runner':
         specifier: workspace:*
         version: link:../agent-runner
@@ -1405,7 +1429,7 @@ importers:
         version: 1.0.0-rc.1.5(react@19.2.8)(typescript@7.0.2)
       '@tanstack/react-query':
         specifier: 'catalog:'
-        version: 5.108.5(@types/react@19.2.18)(react@19.2.8)
+        version: 5.108.6(@types/react@19.2.18)(react@19.2.8)
       '@tanstack/react-router':
         specifier: 'catalog:'
         version: 1.171.0(@types/react@19.2.18)(react-dom@19.2.8)(react@19.2.8)
@@ -1535,7 +1559,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
 
   packages/runtime:
     dependencies:
@@ -1585,7 +1609,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
 
   packages/service:
     dependencies:
@@ -1596,23 +1620,23 @@ importers:
         specifier: 4.0.130
         version: 4.0.130(zod@4.6.7)
       '@better-auth/cimd':
-        specifier: 1.7.7
-        version: 1.7.7(@better-auth/core@1.7.7)(@better-auth/oauth-provider@1.7.7)(better-auth@1.7.7)(better-call@1.4.0)
+        specifier: 1.7.30
+        version: 1.7.30(@better-auth/core@1.7.30)(@better-auth/oauth-provider@1.7.30)(better-auth@1.7.30)(better-call@1.4.6)
       '@better-auth/drizzle-adapter':
-        specifier: 1.7.7
-        version: 1.7.7(@better-auth/core@1.7.7)(@better-auth/utils@0.4.2)(drizzle-orm@1.0.0-rc.4)
+        specifier: 1.7.30
+        version: 1.7.30(@better-auth/core@1.7.30)(@better-auth/utils@0.5.2)(drizzle-orm@1.0.0-rc.4)
       '@better-auth/electron':
-        specifier: 1.7.7
-        version: 1.7.7(@better-auth/core@1.7.7)(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.2)(better-auth@1.7.7)(better-call@1.4.0)(electron@43.8.9)
+        specifier: 1.7.30
+        version: 1.7.30(@better-auth/core@1.7.30)(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(better-auth@1.7.30)(better-call@1.4.6)(electron@43.8.9)
       '@better-auth/oauth-provider':
         specifier: 'catalog:'
-        version: 1.7.7(patch_hash=829d8b0fcf544927826d479c0c77414f4f9340bba16c1080ecf961587bbc971f)(@better-auth/core@1.7.7)(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.2)(better-auth@1.7.7)(better-call@1.4.0)
+        version: 1.7.30(patch_hash=04a037032ec46cbcb8cb8ddeeea8895d262282c55bf85c7a56103e0e7aafa7f8)(@better-auth/core@1.7.30)(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(better-auth@1.7.30)(better-call@1.4.6)
       '@effect/sql-pg':
         specifier: 'catalog:'
-        version: 4.0.4(effect@4.0.4)
+        version: 4.0.4(patch_hash=5c5a4cc6d5dcdc975f5cb9832897fb029ec37cd1b2d7dcf8fc575ee51e4c788b)(effect@4.0.4)
       '@google/genai':
-        specifier: 3.7.0
-        version: 3.7.0(@modelcontextprotocol/sdk@1.32.2)
+        specifier: 3.8.0
+        version: 3.8.0(@modelcontextprotocol/sdk@1.32.2)
       '@modelcontextprotocol/client':
         specifier: 'catalog:'
         version: 2.4.0
@@ -1672,7 +1696,7 @@ importers:
         version: 2.9.0
       '@vercel/connect':
         specifier: 2.9.5
-        version: 2.9.5(@modelcontextprotocol/sdk@1.32.2)(ai@7.1.1)(better-auth@1.7.7)(eve@0.74.0)
+        version: 2.9.5(@modelcontextprotocol/sdk@1.32.2)(ai@7.1.1)(better-auth@1.7.30)(eve@0.74.0)
       '@vercel/functions':
         specifier: 'catalog:'
         version: 3.11.3(ws@8.23.1)
@@ -1687,7 +1711,7 @@ importers:
         version: 7.1.1(zod@4.6.7)
       better-auth:
         specifier: 'catalog:'
-        version: 1.7.7(@opentelemetry/api@1.9.1)(drizzle-kit@1.0.0-rc.4)(drizzle-orm@1.0.0-rc.4)(pg@8.23.1)(react-dom@19.2.8)(react@19.2.8)(vitest@5.1.2)
+        version: 1.7.30(@opentelemetry/api@1.9.1)(drizzle-kit@1.0.0-rc.4)(drizzle-orm@1.0.0-rc.4)(pg@8.23.1)(react-dom@19.2.8)(react@19.2.8)(vitest@5.1.2)
       drizzle-orm:
         specifier: 'catalog:'
         version: 1.0.0-rc.4(patch_hash=7eca027493ea68b0777e0306d382bf89cdd6217b8c3377c6d44e7911303f9f5b)(@effect/sql-pg@4.0.4)(@effect/sql-pglite@4.0.4)(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.9.1)(@types/pg@8.23.1)(effect@4.0.4)(pg@8.23.1)(zod@4.6.7)
@@ -1736,7 +1760,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -1761,7 +1785,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
 
   packages/sync:
     dependencies:
@@ -1777,7 +1801,7 @@ importers:
         version: 4.0.4(effect@4.0.4)(vitest@5.1.2)
       '@tanstack/db-sqlite-persistence-core':
         specifier: 'catalog:'
-        version: 1.0.0-rc.1.5(patch_hash=c3cf6c95819341cd7d426cf9e7437ffec40ff9516c1ef345279d986910284bac)(typescript@7.0.2)
+        version: 1.0.0-rc.1.5(patch_hash=c7371f568c5743a36df5bb0bc18dc5cf8519a2efa5ba78fd57e0163bfcf75165)(typescript@7.0.2)
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.11
@@ -1786,7 +1810,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
 
   packages/ui:
     dependencies:
@@ -1807,7 +1831,7 @@ importers:
         version: link:../wire
       '@tanstack/react-query':
         specifier: 'catalog:'
-        version: 5.108.5(@types/react@19.2.18)(react@19.2.8)
+        version: 5.108.6(@types/react@19.2.18)(react@19.2.8)
       '@tanstack/react-store':
         specifier: 'catalog:'
         version: 0.11.4(@types/react@19.2.18)(react-dom@19.2.8)(react@19.2.8)
@@ -1892,13 +1916,13 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
 
   packages/ui-native:
     dependencies:
       '@expo/ui':
         specifier: 'catalog:'
-        version: 58.0.27(patch_hash=911d9746993fc04bff966c90b4542ed5649923976c1ed787db621c70b4e91577)(@babel/core@7.29.7)(expo@58.0.23)(react-dom@19.2.8)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)
+        version: 58.0.27(patch_hash=1cb81b490fa1d1a215c067e7ce1bad8583177d3edc175453f7dd6c5ad4e520c0)(@babel/core@7.29.7)(expo@58.0.23)(react-dom@19.2.8)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)
       '@repo/features':
         specifier: workspace:*
         version: link:../features
@@ -1956,7 +1980,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
 
   packages/wire:
     dependencies:
@@ -1978,12 +2002,19 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
       zod:
         specifier: 'catalog:'
         version: 4.6.7
 
-  tools/bench: {}
+  tools/bench:
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.0.4(effect@4.0.4)(redis@6.2.1)
+      '@tanstack/browser-db-sqlite-persistence':
+        specifier: 'catalog:'
+        version: 1.0.0-rc.1.5(patch_hash=3c1803d82d9155c5aed4534875c7c3fc6f3f41e1af50b7d85df9597eab197bdc)(@journeyapps/wa-sqlite@1.7.2)(typescript@7.0.2)
 
   tools/busy-account:
     dependencies:
@@ -2051,7 +2082,7 @@ importers:
         version: 4.0.4(effect@4.0.4)(redis@6.2.1)
       '@effect/sql-pg':
         specifier: 'catalog:'
-        version: 4.0.4(effect@4.0.4)
+        version: 4.0.4(patch_hash=5c5a4cc6d5dcdc975f5cb9832897fb029ec37cd1b2d7dcf8fc575ee51e4c788b)(effect@4.0.4)
       effect:
         specifier: 'catalog:'
         version: 4.0.4
@@ -2127,7 +2158,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
 
   tools/polish:
     dependencies:
@@ -2669,21 +2700,21 @@ packages:
       '@types/react':
         optional: true
 
-  '@better-auth/cimd@1.7.7':
-    resolution: {integrity: sha512-jFSuQ3B77usVZbPxqDdsDgd78Gy8ZwwLxAyfDJwZrvmSyDMB0Qt9rHba6chBXjvXsyiaItmdWeF/hlhbl6S1Zg==}
+  '@better-auth/cimd@1.7.30':
+    resolution: {integrity: sha512-VMU3Xj3ODCHAedGtpM+2cKZYvTzNHIGbOhwoHrHgRBdXcg34Qx6hkjSoc2iMjOdfuUOrs0L+Mr+tbJuj+pKkJw==}
     peerDependencies:
-      '@better-auth/core': ^1.7.7
-      '@better-auth/oauth-provider': ^1.7.7
-      better-auth: ^1.7.7
-      better-call: 1.4.0
+      '@better-auth/core': ^1.7.30
+      '@better-auth/oauth-provider': ^1.7.30
+      better-auth: ^1.7.30
+      better-call: ~1.4.5
 
-  '@better-auth/core@1.7.7':
-    resolution: {integrity: sha512-srgFzHEjB2WWlokFz1i4BfG41sNhsA105Pukgqu6RrEh5A+LSkzf1mCHydVipkjt9l5qswtBMi7IL6ouHbZL4Q==}
+  '@better-auth/core@1.7.30':
+    resolution: {integrity: sha512-Pt9k3Ovf23BTkBIJWmcC0DQtnE+5tkL6Tw5mIRCBQcd3qEos+Bfac23FYYlRM+vN3h8T3Fk6vuAuUGdInPNV/w==}
     peerDependencies:
-      '@better-auth/utils': 0.4.2
-      '@better-fetch/fetch': 1.3.2
+      '@better-auth/utils': ^0.4.2 || ^0.5.0
+      '@better-fetch/fetch': 1.3.3
       '@opentelemetry/api': ^1.9.0
-      better-call: 1.4.0
+      better-call: ~1.4.5
       jose: ^6.1.0
       kysely: ^0.28.5 || ^0.29.0
       nanostores: ^1.0.1
@@ -2691,25 +2722,25 @@ packages:
       '@opentelemetry/api':
         optional: true
 
-  '@better-auth/drizzle-adapter@1.7.7':
-    resolution: {integrity: sha512-qon0U94PR5FQysuyGoAlGVQpIIiNg5dtDpwjE63sN/HjoRWZadZzHPcS9mn7JsJyQZK6iTNhd7LD0AaXt2f78w==}
+  '@better-auth/drizzle-adapter@1.7.30':
+    resolution: {integrity: sha512-aj59o3KfdnzlgFpoCEg0cgLTCqxq0o5i9YGhjMb4d9csvCCxmIzO/4KA22d+qYtk4bFraFE4nscRQg1pcKbtWA==}
     peerDependencies:
-      '@better-auth/core': ^1.7.7
-      '@better-auth/utils': 0.4.2
+      '@better-auth/core': ^1.7.30
+      '@better-auth/utils': ^0.4.2 || ^0.5.0
       drizzle-orm: ^0.45.2 || >=1.0.0-rc.1 <2.0.0
     peerDependenciesMeta:
       drizzle-orm:
         optional: true
 
-  '@better-auth/electron@1.7.7':
-    resolution: {integrity: sha512-OYVj+uFVZMJ0/HDo1Y6dxsxoyP6XFgyhP/2xNhAFuLgjqsS/s6Jf/axI2zGLlTZLa9R+lm9rXY29Tu7MFRZvyA==}
+  '@better-auth/electron@1.7.30':
+    resolution: {integrity: sha512-qgCafWxcmSz+eIOxTFpWt8bF2eMTkWuQoeJAUkcavbRVq6jrn6s7apYaCDDhCiBSSBIDIHgngWwst9/kkiGUuw==}
     engines: {node: '>=22.0.0'}
     peerDependencies:
-      '@better-auth/core': ^1.7.7
-      '@better-auth/utils': 0.4.2
-      '@better-fetch/fetch': 1.3.2
-      better-auth: ^1.7.7
-      better-call: 1.4.0
+      '@better-auth/core': ^1.7.30
+      '@better-auth/utils': ^0.4.2 || ^0.5.0
+      '@better-fetch/fetch': 1.3.3
+      better-auth: ^1.7.30
+      better-call: ~1.4.5
       conf: ^15.0.2
       electron: '>=36.0.0'
     peerDependenciesMeta:
@@ -2718,46 +2749,46 @@ packages:
       electron:
         optional: true
 
-  '@better-auth/kysely-adapter@1.7.7':
-    resolution: {integrity: sha512-9FONOCgOcrQI9wJ5v1oDGIg9sT7pa9RjZZQ4fsCTudo8R87SrIGNUvUxDFTJhZvUblvFfGaIBR9Vb8LA+8bqLQ==}
+  '@better-auth/kysely-adapter@1.7.30':
+    resolution: {integrity: sha512-Nu/wJ0cWyzm6XNwlEJnyS8JkabwDGz5QAdXsxYcN3pUWZYYSLYI5pmeVpn32DS+0NTieachiaHYHNTQk9SjaMA==}
     peerDependencies:
-      '@better-auth/core': ^1.7.7
-      '@better-auth/utils': 0.4.2
+      '@better-auth/core': ^1.7.30
+      '@better-auth/utils': ^0.4.2 || ^0.5.0
       kysely: ^0.28.17 || ^0.29.0
     peerDependenciesMeta:
       kysely:
         optional: true
 
-  '@better-auth/memory-adapter@1.7.7':
-    resolution: {integrity: sha512-FqKFEe+b5tXXV0gRbyirca+qXgMpLOeJ8Wk19yykb/scQKy0WJ4k22WzEV3TTPctQV9DZhwCXPlDtQhnlOv5Gg==}
+  '@better-auth/memory-adapter@1.7.30':
+    resolution: {integrity: sha512-0I1KKw0nISSo0W8lwMPdZf8dv13vQ1AKlwpwoB+1L6UOBG5YjXjD1blePFNB9KGYDQ+FqS1Xt9xHIG5QtrbcUg==}
     peerDependencies:
-      '@better-auth/core': ^1.7.7
-      '@better-auth/utils': 0.4.2
+      '@better-auth/core': ^1.7.30
+      '@better-auth/utils': ^0.4.2 || ^0.5.0
 
-  '@better-auth/mongo-adapter@1.7.7':
-    resolution: {integrity: sha512-ZnVDuRrXqbf0oHphrEN27oTImNH5NTO26dtWatq5cXyYAsH7goof9QIoTOmxTbBxUQahKBw9T6+9h6n+RtOE+g==}
+  '@better-auth/mongo-adapter@1.7.30':
+    resolution: {integrity: sha512-ShSBIT0PtmjMql4HWtGB/QhwE16eF9fRb3bqXz7gCf5nHIh1Qd5Vq+NotMiHWP7m8Mdqy67ftUHcw2bi69MQ6w==}
     peerDependencies:
-      '@better-auth/core': ^1.7.7
-      '@better-auth/utils': 0.4.2
+      '@better-auth/core': ^1.7.30
+      '@better-auth/utils': ^0.4.2 || ^0.5.0
       mongodb: ^6.0.0 || ^7.0.0
     peerDependenciesMeta:
       mongodb:
         optional: true
 
-  '@better-auth/oauth-provider@1.7.7':
-    resolution: {integrity: sha512-dc4C/ZF+8qc88ebcU8kaFp8yladCtfTkuUt2zBSmYw25YCNC5BoUP9rpAkIx4nemlZ11gLtSnkEPc0sA7MwVmw==}
+  '@better-auth/oauth-provider@1.7.30':
+    resolution: {integrity: sha512-7UaNCemMkVgLrg4aF++foLckrnh5vIOmxYC2pJOgNQYg2WG3Spt0zv58S6bNd5vbNHb7gNpvR6ZmK0EMXBo2KA==}
     peerDependencies:
-      '@better-auth/core': ^1.7.7
-      '@better-auth/utils': 0.4.2
-      '@better-fetch/fetch': 1.3.2
-      better-auth: ^1.7.7
-      better-call: 1.4.0
+      '@better-auth/core': ^1.7.30
+      '@better-auth/utils': ^0.4.2 || ^0.5.0
+      '@better-fetch/fetch': 1.3.3
+      better-auth: ^1.7.30
+      better-call: ~1.4.5
 
-  '@better-auth/prisma-adapter@1.7.7':
-    resolution: {integrity: sha512-4YcnrcVdvWiAZw0sZl63tWUClPXg5r3QsLn7C2sG7kKEBY06zOng0ibecyxRBixKq1zE1ceHuEUqez5Rhi+nQA==}
+  '@better-auth/prisma-adapter@1.7.30':
+    resolution: {integrity: sha512-PwdWdJrhe51dH5SX1h0LvLVMao9IXEfeXhGGCGmEk9cOTC9wCUT/N16xditxFDSnehkFIJoeyoy3dj3HFu2FwQ==}
     peerDependencies:
-      '@better-auth/core': ^1.7.7
-      '@better-auth/utils': 0.4.2
+      '@better-auth/core': ^1.7.30
+      '@better-auth/utils': ^0.4.2 || ^0.5.0
       '@prisma/client': ^5.0.0 || ^6.0.0 || ^7.0.0
       prisma: ^5.0.0 || ^6.0.0 || ^7.0.0
     peerDependenciesMeta:
@@ -2766,21 +2797,18 @@ packages:
       prisma:
         optional: true
 
-  '@better-auth/telemetry@1.7.7':
-    resolution: {integrity: sha512-PaRA6i+kAioVYmza2gHPcdrxP0hAotph4KV9hft2GeNJq+AZXDiBu3FuLM9HxvcmiZeUT74Vufqd9ypmB8veTA==}
+  '@better-auth/telemetry@1.7.30':
+    resolution: {integrity: sha512-lTHM9/lDjzJ8qXgYH6TxcrPJ0yPKOZuQxFwNjTt7aaKi6iv4yP7szc/tHycswieg+ePhiSjBkqmzJLI5QbGllA==}
     peerDependencies:
-      '@better-auth/core': ^1.7.7
-      '@better-auth/utils': 0.4.2
-      '@better-fetch/fetch': 1.3.2
+      '@better-auth/core': ^1.7.30
+      '@better-auth/utils': ^0.4.2 || ^0.5.0
+      '@better-fetch/fetch': 1.3.3
 
-  '@better-auth/utils@0.4.2':
-    resolution: {integrity: sha512-AUxrvu+HaaODsUyzDxFgwd/8RZ1yZaYo42LXKSrU2oGgR38pS1ij8nqQKNgtTWoYGpNevNXtCfgTy6loHveW9A==}
+  '@better-auth/utils@0.5.2':
+    resolution: {integrity: sha512-EGmQ2H+kKxmGoCZdRJTwQXQfTxN7N8x+ILYxRv42EscBNtHIyvSTRzeB/8GNfq26O3AK0ypqGhLc2cVQAyw7og==}
 
-  '@better-auth/utils@0.5.0':
-    resolution: {integrity: sha512-BL8W4EfIZFwlu0r54m3v1ztjDhu6dDe/amLTm0xybmbZaNgYUqhD3SjpAsnq0q8YD6/ki4iwIgxJNLP/N3TxiA==}
-
-  '@better-fetch/fetch@1.3.2':
-    resolution: {integrity: sha512-Gs7n99b5tqUC6cQAPbV0uED3IraHB6xQbHLQ/C3l7ZFafHScOx9pQ+DYmP5blbLFShVWLqxNUlI9wi4xU/X+ow==}
+  '@better-fetch/fetch@1.3.3':
+    resolution: {integrity: sha512-U6SlDt/GUWtK2JAxS/NhdoYTEim+EL1G5byz2TUj83KjLZBUpYzb5SmX0aXaCnbGkAjFKnV/o/0+cyXMbEcqqg==}
 
   '@biomejs/biome@2.5.15':
     resolution: {integrity: sha512-WZTW4slm/pdkh92K6t/3aEN++44JD1PQ7squ7RCMLI1flHGl43DVOIGXvCjHiZgBMO1V4uYxoFNtqrIA4qGuIQ==}
@@ -2838,6 +2866,9 @@ packages:
     engines: {node: '>=14.21.3'}
     cpu: [x64]
     os: [win32]
+
+  '@blazediff/core@1.10.0':
+    resolution: {integrity: sha512-AOQff0zgR7cGsZL+4E7hVkmujoPUpm0J9xzWGWZj5wCjd3gmxESXAPfKyuzs93VdpQNFhHlBhfOjrcZ+XTERtQ==}
 
   '@braintree/sanitize-url@7.1.2':
     resolution: {integrity: sha512-jigsZK+sMF/cuiB7sERuo9V7N9jx+dhmHHnQyDSVdpZwVutaBu7WvNYqMDLSgFgfB30n452TP3vjDAvFC973mA==}
@@ -3736,8 +3767,8 @@ packages:
   '@formatjs/intl-supportedvaluesof@3.0.1':
     resolution: {integrity: sha512-+9TU+8tqsUqobFzQJEvfQ8Yukt1PYgL5WxYi/yW+hWVNx422wEo/TlVRLvIfdYqlVS048jfyu8piNagfhOV+2A==}
 
-  '@google/genai@3.7.0':
-    resolution: {integrity: sha512-WiPge/smwzi7Mzg9q1UrUs5R9nNWkpvLf0eBwcBz3FPHomygGFnJ7A9/BxTNgyvr26Jx/kBpURSMa+nB7DBe/g==}
+  '@google/genai@3.8.0':
+    resolution: {integrity: sha512-W5LDN0KLrC4XFePDBPhPh0VbWlL2NmoIWWgV85N9kUFyQ++WjwA3+lFphbk23y0159Auckn4vbPU1EcWcUUYWg==}
     engines: {node: '>=22.0.0'}
     peerDependencies:
       '@modelcontextprotocol/sdk': ^1.25.2
@@ -3807,6 +3838,9 @@ packages:
   '@jest/types@29.6.3':
     resolution: {integrity: sha512-u3UPsIilWKOM3F9CXtrG8LEJmNxwoCQC/XVj4IKYXvvpx7QIi/Kg1LI5uDmDpKlac62NUtX7eLjRh+jVZcLOzw==}
     engines: {node: ^14.15.0 || ^16.10.0 || >=18.0.0}
+
+  '@journeyapps/wa-sqlite@1.7.2':
+    resolution: {integrity: sha512-EVRMzqHtHgJBFcTGOgQ5/YlxrYFSXLFFztC5yo6+jQx2mqFR+a1kkLV4IirquiBzIonjmYXfBtvZ26fmI8r9Nw==}
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
@@ -3892,10 +3926,6 @@ packages:
   '@noble/hashes@1.8.0':
     resolution: {integrity: sha512-jCs9ldd7NwzpgXDIf6P3+NrHh9/sD6CQdxHyjQI+h/6rDNo88ypBxxz45UDuZHz9r3tNz7N/VInSVoVdtXEI4A==}
     engines: {node: ^14.21.3 || >=16}
-
-  '@noble/hashes@2.3.0':
-    resolution: {integrity: sha512-oN+QwyX7VSHotibwubG3kpzbwKrfnyR6OOO+3Nk/53ADL7FmgHHz4TgrbaYKvvOw09u6QTx0oiH1cNCIOuN0CQ==}
-    engines: {node: '>= 20.19.0'}
 
   '@noble/hashes@2.5.0':
     resolution: {integrity: sha512-SJV8dKyHXdSX3YveupF9LGoP5fzCZVsB0uC9m30zc0b3/K6yElQq4VKAaCnw06yr2/sznoE7FrBBFRVtiUi7nA==}
@@ -4075,10 +4105,6 @@ packages:
   '@opentelemetry/api@1.9.1':
     resolution: {integrity: sha512-gLyJlPHPZYdAk1JENA9LeHejZe1Ti77/pTeFm/nMXmQH/HFZlcS/O2XJB+L8fkbrNSqhdtlvjBVjxwUYanNH5Q==}
     engines: {node: '>=8.0.0'}
-
-  '@opentelemetry/semantic-conventions@1.43.0':
-    resolution: {integrity: sha512-eSYWTm620tTk45EKSedaUL8MFYI8hW164hIXsgIHyxu3VobUB3fFCu5t0hQby6OoWRPsG1KkKUG2M5UadiLiVg==}
-    engines: {node: '>=14'}
 
   '@orpc/client@2.0.0-beta.44':
     resolution: {integrity: sha512-x78eWZACv7Xzc6qGyrG6BvbH9/p6zoG+urnmOo8Vr6U63fnk9yLN4AA0B5n3/Ndb2lA6kmW8fNCyYbqj2DzH7A==}
@@ -4697,6 +4723,9 @@ packages:
     peerDependencies:
       react: ^18.3.1 || ^19.0.0
       react-dom: ^18.3.1 || ^19.0.0
+
+  '@polka/url@1.0.0-next.29':
+    resolution: {integrity: sha512-wwQAWhWSuHaag8c4q/KN/vCoeOJYshAIvMQwD4GpSb3OiZklFfvAgmj0VCBBImRpuF/aFgIRzllXlVX93Jevww==}
 
   '@posthog/browser-common@0.5.2':
     resolution: {integrity: sha512-8GvfEshFdeKIccuy3kpp6mDBxawQtRamMYRCwzy1r1ixLKQVLAGs3afhOf6r75yp59ZQBi5mtXQgUJ2Jz8eHuw==}
@@ -5757,32 +5786,32 @@ packages:
     resolution: {integrity: sha512-xHETix5jAjs/4tY+b9RCejEU7O49pNBiGgCWX0KFRMSpWbw9moqQ8i8N62bS7L+/BJnBcZ5SZ1nweXh7w787Qg==}
     engines: {node: '>=20.19.0 <22.0.0 || >=22.12.0 <23.0.0 || >=23.2.0'}
 
-  '@shikijs/core@4.6.0':
-    resolution: {integrity: sha512-bfd4OKgvoyXYiYmMRuleA656P4V7M/Du9lcTl38Ngm6KszMj7bq4J1IGZwSYR4c95Tv5UQALtYNWUwaI9UT3xw==}
+  '@shikijs/core@4.6.1':
+    resolution: {integrity: sha512-uYEPnOiM5pR40dS6J1GpG3iL36M3VW884FTArGwI9rDqo9rYcEVyHhNHxiXVh/z0K3kcUC/m3cBVlQtzGCO/Ig==}
     engines: {node: '>=20'}
 
-  '@shikijs/engine-javascript@4.6.0':
-    resolution: {integrity: sha512-K0oqxFoL+kEMdz89mHLFO15Tsbv3kFZ6WR1cXZKMvLSc+oqaM00A6pyga1qSeXB22dP0tTiSApRcGBaKWsEccg==}
+  '@shikijs/engine-javascript@4.6.1':
+    resolution: {integrity: sha512-d7Vncc6tOchNie/VwtPpGZwQkG3JObZssJW0Hx9/0aPYYxmYCHznV5nwr8UkYOIDqBcPgAluLQyVlvPnJCSpaQ==}
     engines: {node: '>=20'}
 
-  '@shikijs/engine-oniguruma@4.6.0':
-    resolution: {integrity: sha512-aggd6Q7SuJOXNnsUbfG2XesxBJKBMAw/PDTUo9PyRjMaaJJ2dNrI+q0C+25ARXAK9yLHAlwxc9oRT2u68YKZ7w==}
+  '@shikijs/engine-oniguruma@4.6.1':
+    resolution: {integrity: sha512-wunjYWBE9BPCWoGzS/kKFBJ9u0sX1a9nnxngZVXqvkF4/VwYwNmeBGxGKh329jNW6Y1U1B5mNyySedWVMPIPbA==}
     engines: {node: '>=20'}
 
-  '@shikijs/langs@4.6.0':
-    resolution: {integrity: sha512-1yMEX3oCVV54LUq/ovfpRkDQoYDkcvjSWFFa/YLUDMiSoRzMi2uxLJYbv41ahT8Lu9lFMaa7hecd3Q39trqUyg==}
+  '@shikijs/langs@4.6.1':
+    resolution: {integrity: sha512-i03/MF+GCF4BlafJuojpJEcq6oDXNSRJ3BECJbts/C+s/EZG7m/T76RVxzOZloiKgxLyEt4pmfOvXgl2fJno7Q==}
     engines: {node: '>=20'}
 
-  '@shikijs/primitive@4.6.0':
-    resolution: {integrity: sha512-c54+TQEo9ToqgfL/AU8FpjnV09+GA9Oa7M5ROkkXteZfp5XzpAJGXjjvZQFQioJOwm/w/6Z3lIzQstAkl8coag==}
+  '@shikijs/primitive@4.6.1':
+    resolution: {integrity: sha512-iOKuil68JfiDNmdbPojpOCv0tuznlJVy2vQJv5RBrREw7mpQIedcvzMLjk+kWoHzIor80Xqq2BEv30QFnhc4fQ==}
     engines: {node: '>=20'}
 
-  '@shikijs/themes@4.6.0':
-    resolution: {integrity: sha512-qHAVAs80RiGD+IRuH9G+JPDOEc9A/kHsng4EzCUCwB9bLzW6Z0y9WETh2YyCcADJBmfrIaJ1Jp7KBNP6FHkgtQ==}
+  '@shikijs/themes@4.6.1':
+    resolution: {integrity: sha512-o2HwYlLvvxmVug8UGrCTrMhgRhNSya393fgH5gZR2KKthhAUCmTHmUdME/qIGtSKlmWCtyoi8CCTjtpFEdTJJA==}
     engines: {node: '>=20'}
 
-  '@shikijs/types@4.6.0':
-    resolution: {integrity: sha512-+ENG1adsKt/X7cRYw1Nl7BEpBmPOjmQ7bR/eGmHuMlT8gtOFf3KEi5l31DJYyAWhW6Y6bjP1plU7FmaxWGENFw==}
+  '@shikijs/types@4.6.1':
+    resolution: {integrity: sha512-0YTw9HSOBrPd+z8JzPr/z5HUWd8MqDDnud3zPtovcjtn+qxdEr03eWNRIN63PFDPZHfWeDEsi1J8r15LuENaPA==}
     engines: {node: '>=20'}
 
   '@shikijs/vscode-textmate@10.1.0':
@@ -6023,6 +6052,12 @@ packages:
     peerDependencies:
       vite: ^5.2.0 || ^6 || ^7 || ^8
 
+  '@tanstack/browser-db-sqlite-persistence@1.0.0-rc.1.5':
+    resolution: {integrity: sha512-Xn5uI7/kihugpQHiXOiFQdDHXmnbRixvy80rVlTRG0ZOp2nk3Ykvo3bx3O/vEEMdQyZnPus16LvotSxQx4yLGQ==}
+    peerDependencies:
+      '@journeyapps/wa-sqlite': ^1.4.1
+      typescript: '>=4.7'
+
   '@tanstack/db-ivm@1.0.0-rc.1.3':
     resolution: {integrity: sha512-4LhRE/6nypOURscUzRyjqffaANVBK8TDv/011cLz79NMxNpZuNgjzwV3s9Z+Rb1d4je+ooRBfPt8hPmGp6dPMw==}
     peerDependencies:
@@ -6038,12 +6073,6 @@ packages:
     peerDependencies:
       typescript: '>=4.7'
 
-  '@tanstack/expo-db-sqlite-persistence@1.0.0-rc.1.5':
-    resolution: {integrity: sha512-0t9uZeRcFPefpEoRLTV/5idiNnka9iwsFZmcuN+ur7M099+flqyY7VFt9Q5vNQN57B8f3D5Cy2pl8V951a+3zg==}
-    peerDependencies:
-      expo-sqlite: ^55.0.10 || ^57.0.0
-      typescript: '>=4.7'
-
   '@tanstack/history@1.162.5':
     resolution: {integrity: sha512-w1+YvwmTkwt5n8yUqEH3IWZ9DsmorCZW/EQ3KYHnqEgIkOZpH54NvW6/Epq3Dzb8H0ifIeYX8PExvrNLIH5FIA==}
     engines: {node: '>=20.19'}
@@ -6052,16 +6081,16 @@ packages:
     resolution: {integrity: sha512-+YeHKWX5Zd1Irga2smwAolGtzOcf8VVYhM2QI5XEA5TN58iKKufTjhvrbTCEgLLglR1ynHMGVT/l4m5PkwOdaw==}
     engines: {node: '>=20'}
 
-  '@tanstack/query-core@5.108.5':
-    resolution: {integrity: sha512-jdRxvdXnM+BnmwRtKUjeSeML/Tqi/Nwe4tzMe9OtnQAZNGDe3fi2W2OeC3Tj1v77o5BtOEJQgjMKXVz+OOxKFQ==}
+  '@tanstack/query-core@5.108.6':
+    resolution: {integrity: sha512-HvF8gQzWHTd3rSQcY/0wa11qeeCXSd5AOiqzJGiE6tSnA81Y61/aEgt9j94FcBPscMNof+ViDnWPBCOOrxW2fw==}
 
   '@tanstack/react-db@1.0.0-rc.1.5':
     resolution: {integrity: sha512-6IDdNA8iNYtEAfbFkI/32gKC2INlV6b17CweaDpyfLdkQ+LyX/qWxDFBL6rKsS29crkAitepPkG3zXDHZpFBEw==}
     peerDependencies:
       react: '>=18.0.0'
 
-  '@tanstack/react-query@5.108.5':
-    resolution: {integrity: sha512-LdEDnALG7eaWKJ0qkkdU9RsT7DCsy4p4yepOsGbXETfiwI/mXQej3kwuFBQNDN5iJSC8gpmJB+JBI7nhCPooeg==}
+  '@tanstack/react-query@5.108.6':
+    resolution: {integrity: sha512-kPEd8Vx2KoF80G7PhIdTJ3FHGGLtg9lUgIH4E92HlxCCIit8sa3GuKejEo4V2jezU7ebv3rmRuKMinAYXz+jPA==}
     peerDependencies:
       '@types/react': ^18 || ^19
       react: ^18 || ^19
@@ -6734,6 +6763,17 @@ packages:
     peerDependencies:
       vite: ^4.2.0 || ^5.0.0 || ^6.0.0 || ^7.0.0
 
+  '@vitest/browser-playwright@5.1.2':
+    resolution: {integrity: sha512-fwkxsv+FGONg0liOTRJ0zEvxf0phquLCshOM3Ufg3o/zAvb/5bN3GPT0Y/pcx6V3+skbDF7FZu++yaOChFQIjA==}
+    peerDependencies:
+      playwright: '*'
+      vitest: 5.1.2
+
+  '@vitest/browser@5.1.2':
+    resolution: {integrity: sha512-UvTlIB4osaz0vknd6wLEs8EOC2HVQ2XdzN8FFzXQTHfOpzEjWYMHtSYQpLstJkipMrr+XoqJyys44J9TgFNiXA==}
+    peerDependencies:
+      vitest: 5.1.2
+
   '@vitest/mocker@5.1.2':
     resolution: {integrity: sha512-UGc97wUIy0Ji2+9GxzHEJiOhiwkaukgE7VYcUNnjpX3sWnwQ8XogmNXX4WyOukxYgKb8Nh2XFa7KId0ZjpmVhQ==}
     peerDependencies:
@@ -6745,8 +6785,19 @@ packages:
       vite:
         optional: true
 
+  '@vitest/pretty-format@5.1.2':
+    resolution: {integrity: sha512-aaeiHM63x1qrqbna6ojDhSc4IVZ7oTLPlpeqkkt2YwHTMo/uM6FhcCJiCeW75yFgn9i6yrUcIdZSRFv0YjqxTg==}
+
   '@vitest/spy@5.1.2':
     resolution: {integrity: sha512-PQl0/3+p9GaY71+MHywN6oyHfLhVDD5kcbm7oNRldA2F0ExMU3S8RQdnpteJ9gFAdK5P6KCgE6LqCpUgy57KzA==}
+
+  '@vitest/ui@5.1.2':
+    resolution: {integrity: sha512-BLWlcNBuk8vb8RyJYU3ccizWsCRjB5vcuIKMSLK46ClZOR0d1z6PyyfmJ6bJHgWdJSDHTUjCIncni0Tlp2bkhw==}
+    peerDependencies:
+      vitest: 5.1.2
+
+  '@vitest/utils@5.1.2':
+    resolution: {integrity: sha512-SledZ6XVTrtJlEs3ecDbuFWddjmc4QFCs1biOOaLjZGn6EHRwZuTJxgRN8KjHEb6a79XRIEdH9BtbFFXVelQKQ==}
 
   '@vscode/tree-sitter-wasm@0.3.1':
     resolution: {integrity: sha512-RJFoomET6FajjG511fmQxeBQfU6M24a0aFZPqpid+ttIxanWf1VGytBG0UmsGjt07qmIPJS8U31D+aecuCucsQ==}
@@ -7144,12 +7195,12 @@ packages:
   before-after-hook@4.0.0:
     resolution: {integrity: sha512-q6tR3RPqIB1pMiTRMFcZwuG5T8vwp+vUvEG0vuI6B+Rikh5BfPp2fQ82c925FOs+b0lcFQ8CFrL+KbilfZFhOQ==}
 
-  better-auth@1.7.7:
-    resolution: {integrity: sha512-Zhgxi/c5ylmfB/sX+nwnBbsFf/j6k0L8DvL6CJXZSrXgxc5pPMC/e7j812zNd4L4B4ELmdURCPw3X8nAOUdcjw==}
+  better-auth@1.7.30:
+    resolution: {integrity: sha512-bUt7ZTJzSMkfWRclG1BQavhI4JQnPyucsnL35e27se8n6hUcr7j08oZ7bO4jiT7A58D/4iQLF0d4+u2i/0ifeA==}
     peerDependencies:
       '@lynx-js/react': '*'
       '@prisma/client': ^5.0.0 || ^6.0.0 || ^7.0.0
-      '@sveltejs/kit': ^2.0.0
+      '@sveltejs/kit': ^2.0.0 || ^3.0.0
       '@tanstack/react-start': ^1.0.0
       '@tanstack/solid-start': ^1.0.0
       drizzle-kit: '>=0.31.4 || >=1.0.0-beta.1'
@@ -7203,8 +7254,8 @@ packages:
       vue:
         optional: true
 
-  better-call@1.4.0:
-    resolution: {integrity: sha512-bBKOT4vv1kZLDgxVePdilk/Jwkn+dtRRsmi3DzHcDP+WnswyVl6dR59l2HEeP/0cB+bDoopASAesWDPIdd/zZA==}
+  better-call@1.4.6:
+    resolution: {integrity: sha512-tJ3lkMFeQProwiuZiQApwgVmYmBfXM4sAP7HxMsnAFtl4NWZhamG+RGoMNgHwGYkmcB+3eWyo3vgt4sWUUSdQA==}
     peerDependencies:
       zod: 4.6.7
     peerDependenciesMeta:
@@ -8659,6 +8710,9 @@ packages:
   fflate@0.4.9:
     resolution: {integrity: sha512-zdxgIEddhfsyCaWpJ2SdXEP8ZMrKJ6+5jl4OupODcywU0IhRk6gdXuVGcPICyfx2H97hVK7xmJtRLPjkxAX8Vw==}
 
+  fflate@0.8.4:
+    resolution: {integrity: sha512-31zLjOeUJqsPvFbeH42HtJbWsD1yuoqmx8qkBr34rC7FbWbN8R8wdFydoXLcT2zM+LjOdXZxUQ6e7lcub5vuoQ==}
+
   file-uri-to-path@1.0.0:
     resolution: {integrity: sha512-0Zt+s3L7Vf1biwWZ29aARiVYLx7iMGnEUl9x33fbB/j3jR81u/O2LbqK+Bm1CDSNDKVtJ/YjwY7TUd5SkeLQLw==}
 
@@ -8684,6 +8738,9 @@ packages:
   find-up@7.0.0:
     resolution: {integrity: sha512-YyZM99iHrqLKjmt4LJDj58KI+fYyufRLBSYcqycxf//KpBk9FoewoGX0450m9nB44qrZnovzC2oeP5hUibxc/g==}
     engines: {node: '>=18'}
+
+  flatted@3.6.1:
+    resolution: {integrity: sha512-y+dSAAo8rcx1/R6Z3XbZkNN2bou7nx+EhemVqSpklBZdLCxJbtCG4WnuGXrDanpFht8umbN0+4BLlf8wtDoLhg==}
 
   flow-enums-runtime@0.0.6:
     resolution: {integrity: sha512-3PYnM29RFXwvAN6Pc/scUfkI7RwhQ/xqyLUyPNlXUp9S40zI8nup9tUSrTLSVnWGBN38FNiGWbwZOB6uR4OGdw==}
@@ -9946,6 +10003,10 @@ packages:
     resolution: {integrity: sha512-FP+p8RB8OWpF3YZBCrP5gtADmtXApB5AMLn+vdyA+PyxCjrCs00mjyUozssO33cwDeT3wNGdLxJ5M//YqtHAJw==}
     hasBin: true
 
+  mrmime@2.0.1:
+    resolution: {integrity: sha512-Y3wQdFg2Va6etvQ5I82yUhGdsKrcYox6p7FfL1LbK2J4V01F9TGlepTIhnK24t7koZibmg82KGglhA1XK5IsLQ==}
+    engines: {node: '>=10'}
+
   ms@2.0.0:
     resolution: {integrity: sha512-Tpp60P6IUJDTuOq/5Z8cdskzJujfwqfOTkrwIwj7IRISpnkJnT6SyJ4PCPnGMoFjC9ddhal5KVIYtAt97ix05A==}
 
@@ -10352,6 +10413,16 @@ packages:
     resolution: {integrity: sha512-V9kOzaItwDgqlryhXysQsAXUEKi5O7kqWUaP3dXI7MLvkPqWWMb4wVb1QAtmEDCKI+XIAINsZoNKMFF7sZb1eg==}
     engines: {node: '>=16.0.0'}
 
+  playwright-core@1.64.1:
+    resolution: {integrity: sha512-BC4s8y6SEVA6Q1rSxZTto8hI1KUI3xXlHGZgvGqP4IqPdI/a6FX9H29IDNz7vKo9l21b6LfYosScPL6M3xxyDQ==}
+    engines: {node: '>=20'}
+    hasBin: true
+
+  playwright@1.64.1:
+    resolution: {integrity: sha512-HCrVhHr5QQuwYoswEUGTb7gGp522yflbv/ST8nF4sFWGuLjQCt17Q/EubpGGSNKYn1tsTCPZxqHhHCfVURu7UA==}
+    engines: {node: '>=20'}
+    hasBin: true
+
   plist@3.1.0:
     resolution: {integrity: sha512-uysumyrvkUX0rX/dEVqt8gC3sTBzd4zoWfLeS29nb53imdaXVvLINYXTI2GNqzaMuvacNx4uJQ8+b3zXR0pkgQ==}
     engines: {node: '>=10.4.0'}
@@ -10616,8 +10687,8 @@ packages:
       react: '*'
       react-native: '*'
 
-  react-native-screens@4.30.1:
-    resolution: {integrity: sha512-wLzZSQpvMx3FxIlDnb6raDJjsv2x45tFLGFz8RFUvxHzsKU9dWOkZYv9fy2siWtFf3eWGcRh66hL+o+dHhRJLQ==}
+  react-native-screens@4.31.0:
+    resolution: {integrity: sha512-PbTiP2fN+KTgTOYNnM1f+z2vmK7N67upknSDXw/gIwYynbGX70Ghe/gdFsu6ABuEfbwTAg87Pue5fd7vpLPLBw==}
     peerDependencies:
       react: '*'
       react-native: '*'
@@ -11042,8 +11113,8 @@ packages:
     resolution: {integrity: sha512-PcByqNyT/38F2kDNi006HAMRJaULuBzq/FOsw3qdZvX/GA9W/jamDaRskgHjubHiftXK5sIFxLNkvrXUwcof6Q==}
     engines: {node: '>= 0.4'}
 
-  shiki@4.6.0:
-    resolution: {integrity: sha512-imjLsVHgPuWhvpU3P+zOekvMYqnel7QmKsFC4Sn0fCuAvaaalBsxwKEsrU8Ko5BdFnZA6Go/8a0RzahS634UgA==}
+  shiki@4.6.1:
+    resolution: {integrity: sha512-5DTMpgkOtBExDcBueXJZ/KcJ9CJtmrlg43cRn/5NMpAHqVfArgwFWatKpG4aJw48t3lv+/8edZ/i/ieYpzaIRA==}
     engines: {node: '>=20'}
 
   side-channel-list@1.0.1:
@@ -11078,6 +11149,10 @@ packages:
   simple-update-notifier@2.0.0:
     resolution: {integrity: sha512-a2B9Y0KlNXl9u/vsW6sTIu9vGEpfKu2wRV6l1H3XEas/0gUIzGzBoP/IouTcUQbm9JWZLH3COxyn03TYlFax6w==}
     engines: {node: '>=10'}
+
+  sirv@3.0.2:
+    resolution: {integrity: sha512-2wcC/oGxHis/BoHkkPwldgiPSYcpZK3JU28WoMVv55yHJgcZ8rlXvuG9iZggz+sU1d4bRgIGASwyWqjxu3FM0g==}
+    engines: {node: '>=18'}
 
   sisteransi@1.0.5:
     resolution: {integrity: sha512-bLGGlR1QxBcynn2d5YmDX4MGjlZvy2MRBDRNHLJ8VI6l6+9FUiyTFNJ0IveOSP0bcXgVDPRcfGqA0pjaqUpfVg==}
@@ -11335,6 +11410,10 @@ packages:
     resolution: {integrity: sha512-wXR/dYpcqKmfWpEdZjiKJOwCNFndD0DMnrW/cYjVGttEkBfVgcLFHoNrlj47mjOVic9yyNu65alsgF4NQyTa2g==}
     engines: {node: '>=12.0.0'}
 
+  tinyrainbow@3.2.1:
+    resolution: {integrity: sha512-r3yUlyWK2Y942xGPwo7OOb0Qsb6/XtFfcyZxbCbvHjhg5BsyjbWwaWIrubnOprzT22aJQo5JgC4ChRlg6AscgA==}
+    engines: {node: '>=14.0.0'}
+
   tldts-core@7.4.13:
     resolution: {integrity: sha512-mbYsrih5FRtGxs3Usvl/PqwJsNpp+jsmrdFviiK02teHDG0/HebBG/pqCylje3kzgXYzuLoHJF/0mz9W53t8Xg==}
 
@@ -11366,6 +11445,10 @@ packages:
 
   toqr@0.1.1:
     resolution: {integrity: sha512-FWAPzCIHZHnrE/5/w9MPk0kK25hSQSH2IKhYh9PyjS3SG/+IEMvlwIHbhz+oF7xl54I+ueZlVnMjyzdSwLmAwA==}
+
+  totalist@3.0.1:
+    resolution: {integrity: sha512-sf4i37nQ2LBx4m3wB74y+ubopq6W/dIzXg0FDGjsYnZHVa1Da8FH853wlL2gtUhg+xJXjfk3kUZS3BRoQeoQBQ==}
+    engines: {node: '>=6'}
 
   tough-cookie@6.0.2:
     resolution: {integrity: sha512-exgYmnmL/sJpR3upZfXG5PoatXQii55xAiXGXzY+sROLZ/Y+SLcp9PgJNI9Vz37HpQ74WvDcLT8eqm+kV3FzrA==}
@@ -12578,20 +12661,19 @@ snapshots:
     optionalDependencies:
       '@types/react': 19.2.18
 
-  '@better-auth/cimd@1.7.7(@better-auth/core@1.7.7)(@better-auth/oauth-provider@1.7.7)(better-auth@1.7.7)(better-call@1.4.0)':
+  '@better-auth/cimd@1.7.30(@better-auth/core@1.7.30)(@better-auth/oauth-provider@1.7.30)(better-auth@1.7.30)(better-call@1.4.6)':
     dependencies:
-      '@better-auth/core': 1.7.7(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.2)(@opentelemetry/api@1.9.1)(better-call@1.4.0)(jose@6.2.9)(kysely@0.29.5)(nanostores@1.5.0)
-      '@better-auth/oauth-provider': 1.7.7(patch_hash=829d8b0fcf544927826d479c0c77414f4f9340bba16c1080ecf961587bbc971f)(@better-auth/core@1.7.7)(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.2)(better-auth@1.7.7)(better-call@1.4.0)
-      better-auth: 1.7.7(@opentelemetry/api@1.9.1)(drizzle-kit@1.0.0-rc.4)(drizzle-orm@1.0.0-rc.4)(pg@8.23.1)(react-dom@19.2.8)(react@19.2.8)(vitest@5.1.2)
-      better-call: 1.4.0(zod@4.6.7)
+      '@better-auth/core': 1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.9.1)(better-call@1.4.6)(jose@6.2.9)(kysely@0.29.5)(nanostores@1.5.0)
+      '@better-auth/oauth-provider': 1.7.30(patch_hash=04a037032ec46cbcb8cb8ddeeea8895d262282c55bf85c7a56103e0e7aafa7f8)(@better-auth/core@1.7.30)(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(better-auth@1.7.30)(better-call@1.4.6)
+      better-auth: 1.7.30(@opentelemetry/api@1.9.1)(drizzle-kit@1.0.0-rc.4)(drizzle-orm@1.0.0-rc.4)(pg@8.23.1)(react-dom@19.2.8)(react@19.2.8)(vitest@5.1.2)
+      better-call: 1.4.6(zod@4.6.7)
 
-  '@better-auth/core@1.7.7(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.2)(@opentelemetry/api@1.9.1)(better-call@1.4.0)(jose@6.2.9)(kysely@0.29.5)(nanostores@1.5.0)':
+  '@better-auth/core@1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.9.1)(better-call@1.4.6)(jose@6.2.9)(kysely@0.29.5)(nanostores@1.5.0)':
     dependencies:
-      '@better-auth/utils': 0.4.2
-      '@better-fetch/fetch': 1.3.2
-      '@opentelemetry/semantic-conventions': 1.43.0
+      '@better-auth/utils': 0.5.2
+      '@better-fetch/fetch': 1.3.3
       '@standard-schema/spec': 1.1.0
-      better-call: 1.4.0(zod@4.6.7)
+      better-call: 1.4.6(zod@4.6.7)
       jose: 6.2.9
       kysely: 0.29.5
       nanostores: 1.5.0
@@ -12599,71 +12681,67 @@ snapshots:
     optionalDependencies:
       '@opentelemetry/api': 1.9.1
 
-  '@better-auth/drizzle-adapter@1.7.7(@better-auth/core@1.7.7)(@better-auth/utils@0.4.2)(drizzle-orm@1.0.0-rc.4)':
+  '@better-auth/drizzle-adapter@1.7.30(@better-auth/core@1.7.30)(@better-auth/utils@0.5.2)(drizzle-orm@1.0.0-rc.4)':
     dependencies:
-      '@better-auth/core': 1.7.7(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.2)(@opentelemetry/api@1.9.1)(better-call@1.4.0)(jose@6.2.9)(kysely@0.29.5)(nanostores@1.5.0)
-      '@better-auth/utils': 0.4.2
+      '@better-auth/core': 1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.9.1)(better-call@1.4.6)(jose@6.2.9)(kysely@0.29.5)(nanostores@1.5.0)
+      '@better-auth/utils': 0.5.2
     optionalDependencies:
       drizzle-orm: 1.0.0-rc.4(patch_hash=7eca027493ea68b0777e0306d382bf89cdd6217b8c3377c6d44e7911303f9f5b)(@effect/sql-pg@4.0.4)(@effect/sql-pglite@4.0.4)(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.9.1)(@types/pg@8.23.1)(effect@4.0.4)(pg@8.23.1)(zod@4.6.7)
 
-  '@better-auth/electron@1.7.7(@better-auth/core@1.7.7)(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.2)(better-auth@1.7.7)(better-call@1.4.0)(electron@43.8.9)':
+  '@better-auth/electron@1.7.30(@better-auth/core@1.7.30)(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(better-auth@1.7.30)(better-call@1.4.6)(electron@43.8.9)':
     dependencies:
-      '@better-auth/core': 1.7.7(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.2)(@opentelemetry/api@1.9.1)(better-call@1.4.0)(jose@6.2.9)(kysely@0.29.5)(nanostores@1.5.0)
-      '@better-auth/utils': 0.4.2
-      '@better-fetch/fetch': 1.3.2
-      better-auth: 1.7.7(@opentelemetry/api@1.9.1)(drizzle-kit@1.0.0-rc.4)(drizzle-orm@1.0.0-rc.4)(pg@8.23.1)(react-dom@19.2.8)(react@19.2.8)(vitest@5.1.2)
-      better-call: 1.4.0(zod@4.6.7)
+      '@better-auth/core': 1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.9.1)(better-call@1.4.6)(jose@6.2.9)(kysely@0.29.5)(nanostores@1.5.0)
+      '@better-auth/utils': 0.5.2
+      '@better-fetch/fetch': 1.3.3
+      better-auth: 1.7.30(@opentelemetry/api@1.9.1)(drizzle-kit@1.0.0-rc.4)(drizzle-orm@1.0.0-rc.4)(pg@8.23.1)(react-dom@19.2.8)(react@19.2.8)(vitest@5.1.2)
+      better-call: 1.4.6(zod@4.6.7)
       zod: 4.6.7
     optionalDependencies:
       electron: 43.8.9
 
-  '@better-auth/kysely-adapter@1.7.7(@better-auth/core@1.7.7)(@better-auth/utils@0.4.2)(kysely@0.29.5)':
+  '@better-auth/kysely-adapter@1.7.30(@better-auth/core@1.7.30)(@better-auth/utils@0.5.2)(kysely@0.29.5)':
     dependencies:
-      '@better-auth/core': 1.7.7(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.2)(@opentelemetry/api@1.9.1)(better-call@1.4.0)(jose@6.2.9)(kysely@0.29.5)(nanostores@1.5.0)
-      '@better-auth/utils': 0.4.2
+      '@better-auth/core': 1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.9.1)(better-call@1.4.6)(jose@6.2.9)(kysely@0.29.5)(nanostores@1.5.0)
+      '@better-auth/utils': 0.5.2
     optionalDependencies:
       kysely: 0.29.5
 
-  '@better-auth/memory-adapter@1.7.7(@better-auth/core@1.7.7)(@better-auth/utils@0.4.2)':
+  '@better-auth/memory-adapter@1.7.30(@better-auth/core@1.7.30)(@better-auth/utils@0.5.2)':
     dependencies:
-      '@better-auth/core': 1.7.7(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.2)(@opentelemetry/api@1.9.1)(better-call@1.4.0)(jose@6.2.9)(kysely@0.29.5)(nanostores@1.5.0)
-      '@better-auth/utils': 0.4.2
+      '@better-auth/core': 1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.9.1)(better-call@1.4.6)(jose@6.2.9)(kysely@0.29.5)(nanostores@1.5.0)
+      '@better-auth/utils': 0.5.2
 
-  '@better-auth/mongo-adapter@1.7.7(@better-auth/core@1.7.7)(@better-auth/utils@0.4.2)':
+  '@better-auth/mongo-adapter@1.7.30(@better-auth/core@1.7.30)(@better-auth/utils@0.5.2)':
     dependencies:
-      '@better-auth/core': 1.7.7(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.2)(@opentelemetry/api@1.9.1)(better-call@1.4.0)(jose@6.2.9)(kysely@0.29.5)(nanostores@1.5.0)
-      '@better-auth/utils': 0.4.2
+      '@better-auth/core': 1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.9.1)(better-call@1.4.6)(jose@6.2.9)(kysely@0.29.5)(nanostores@1.5.0)
+      '@better-auth/utils': 0.5.2
 
-  '@better-auth/oauth-provider@1.7.7(patch_hash=829d8b0fcf544927826d479c0c77414f4f9340bba16c1080ecf961587bbc971f)(@better-auth/core@1.7.7)(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.2)(better-auth@1.7.7)(better-call@1.4.0)':
+  '@better-auth/oauth-provider@1.7.30(patch_hash=04a037032ec46cbcb8cb8ddeeea8895d262282c55bf85c7a56103e0e7aafa7f8)(@better-auth/core@1.7.30)(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(better-auth@1.7.30)(better-call@1.4.6)':
     dependencies:
-      '@better-auth/core': 1.7.7(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.2)(@opentelemetry/api@1.9.1)(better-call@1.4.0)(jose@6.2.9)(kysely@0.29.5)(nanostores@1.5.0)
-      '@better-auth/utils': 0.4.2
-      '@better-fetch/fetch': 1.3.2
-      better-auth: 1.7.7(@opentelemetry/api@1.9.1)(drizzle-kit@1.0.0-rc.4)(drizzle-orm@1.0.0-rc.4)(pg@8.23.1)(react-dom@19.2.8)(react@19.2.8)(vitest@5.1.2)
-      better-call: 1.4.0(zod@4.6.7)
+      '@better-auth/core': 1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.9.1)(better-call@1.4.6)(jose@6.2.9)(kysely@0.29.5)(nanostores@1.5.0)
+      '@better-auth/utils': 0.5.2
+      '@better-fetch/fetch': 1.3.3
+      better-auth: 1.7.30(@opentelemetry/api@1.9.1)(drizzle-kit@1.0.0-rc.4)(drizzle-orm@1.0.0-rc.4)(pg@8.23.1)(react-dom@19.2.8)(react@19.2.8)(vitest@5.1.2)
+      better-call: 1.4.6(zod@4.6.7)
       jose: 6.2.9
       zod: 4.6.7
 
-  '@better-auth/prisma-adapter@1.7.7(@better-auth/core@1.7.7)(@better-auth/utils@0.4.2)':
+  '@better-auth/prisma-adapter@1.7.30(@better-auth/core@1.7.30)(@better-auth/utils@0.5.2)':
     dependencies:
-      '@better-auth/core': 1.7.7(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.2)(@opentelemetry/api@1.9.1)(better-call@1.4.0)(jose@6.2.9)(kysely@0.29.5)(nanostores@1.5.0)
-      '@better-auth/utils': 0.4.2
+      '@better-auth/core': 1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.9.1)(better-call@1.4.6)(jose@6.2.9)(kysely@0.29.5)(nanostores@1.5.0)
+      '@better-auth/utils': 0.5.2
 
-  '@better-auth/telemetry@1.7.7(@better-auth/core@1.7.7)(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.2)':
+  '@better-auth/telemetry@1.7.30(@better-auth/core@1.7.30)(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)':
     dependencies:
-      '@better-auth/core': 1.7.7(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.2)(@opentelemetry/api@1.9.1)(better-call@1.4.0)(jose@6.2.9)(kysely@0.29.5)(nanostores@1.5.0)
-      '@better-auth/utils': 0.4.2
-      '@better-fetch/fetch': 1.3.2
+      '@better-auth/core': 1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.9.1)(better-call@1.4.6)(jose@6.2.9)(kysely@0.29.5)(nanostores@1.5.0)
+      '@better-auth/utils': 0.5.2
+      '@better-fetch/fetch': 1.3.3
 
-  '@better-auth/utils@0.4.2':
-    dependencies:
-      '@noble/hashes': 2.5.0
-
-  '@better-auth/utils@0.5.0':
+  '@better-auth/utils@0.5.2':
     dependencies:
       '@noble/hashes': 2.5.0
 
-  '@better-fetch/fetch@1.3.2': {}
+  '@better-fetch/fetch@1.3.3': {}
 
   '@biomejs/biome@2.5.15':
     optionalDependencies:
@@ -12699,6 +12777,8 @@ snapshots:
 
   '@biomejs/cli-win32-x64@2.5.15':
     optional: true
+
+  '@blazediff/core@1.10.0': {}
 
   '@braintree/sanitize-url@7.1.2': {}
 
@@ -12841,7 +12921,7 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  '@effect/sql-pg@4.0.4(effect@4.0.4)':
+  '@effect/sql-pg@4.0.4(patch_hash=5c5a4cc6d5dcdc975f5cb9832897fb029ec37cd1b2d7dcf8fc575ee51e4c788b)(effect@4.0.4)':
     dependencies:
       effect: 4.0.4
 
@@ -12853,7 +12933,7 @@ snapshots:
   '@effect/vitest@4.0.4(effect@4.0.4)(vitest@5.1.2)':
     dependencies:
       effect: 4.0.4
-      vitest: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
+      vitest: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
 
   '@electric-sql/pglite@0.5.17': {}
 
@@ -13211,7 +13291,7 @@ snapshots:
       wrap-ansi: 7.0.0
       ws: 8.23.1
     optionalDependencies:
-      expo-router: 58.0.30(@expo/log-box@58.0.15)(@expo/metro-runtime@58.0.17)(@expo/ui@58.0.27)(@types/react-dom@19.2.4)(@types/react@19.3.0)(expo-constants@58.0.15)(expo-linking@58.0.16)(expo-symbols@58.0.4)(expo@58.0.23)(react-dom@19.2.8)(react-native-gesture-handler@3.5.0)(react-native-reanimated@4.7.1)(react-native-safe-area-context@5.11.1)(react-native-screens@4.30.1)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)
+      expo-router: 58.0.30(@expo/log-box@58.0.15)(@expo/metro-runtime@58.0.17)(@expo/ui@58.0.27)(@types/react-dom@19.2.4)(@types/react@19.3.0)(expo-constants@58.0.15)(expo-linking@58.0.16)(expo-symbols@58.0.4)(expo@58.0.23)(react-dom@19.2.8)(react-native-gesture-handler@3.5.0)(react-native-reanimated@4.7.1)(react-native-safe-area-context@5.11.1)(react-native-screens@4.31.0)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)
       react-native: 0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1)(@types/react@19.3.0)(react@19.3.0)
     transitivePeerDependencies:
       - '@expo/dom-webview'
@@ -13533,7 +13613,7 @@ snapshots:
       react: 19.3.0
     optionalDependencies:
       '@expo/metro-runtime': 58.0.17(@expo/log-box@58.0.15)(expo@58.0.23)(react-dom@19.2.8)(react-native@0.88.1)(react@19.3.0)
-      expo-router: 58.0.30(@expo/log-box@58.0.15)(@expo/metro-runtime@58.0.17)(@expo/ui@58.0.27)(@types/react-dom@19.2.4)(@types/react@19.3.0)(expo-constants@58.0.15)(expo-linking@58.0.16)(expo-symbols@58.0.4)(expo@58.0.23)(react-dom@19.2.8)(react-native-gesture-handler@3.5.0)(react-native-reanimated@4.7.1)(react-native-safe-area-context@5.11.1)(react-native-screens@4.30.1)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)
+      expo-router: 58.0.30(@expo/log-box@58.0.15)(@expo/metro-runtime@58.0.17)(@expo/ui@58.0.27)(@types/react-dom@19.2.4)(@types/react@19.3.0)(expo-constants@58.0.15)(expo-linking@58.0.16)(expo-symbols@58.0.4)(expo@58.0.23)(react-dom@19.2.8)(react-native-gesture-handler@3.5.0)(react-native-reanimated@4.7.1)(react-native-safe-area-context@5.11.1)(react-native-screens@4.31.0)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)
       react-dom: 19.2.8(react@19.3.0)
     transitivePeerDependencies:
       - supports-color
@@ -13548,7 +13628,7 @@ snapshots:
 
   '@expo/sudo-prompt@9.3.2': {}
 
-  '@expo/ui@58.0.27(patch_hash=911d9746993fc04bff966c90b4542ed5649923976c1ed787db621c70b4e91577)(@babel/core@7.29.7)(expo@58.0.23)(react-dom@19.2.8)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)':
+  '@expo/ui@58.0.27(patch_hash=1cb81b490fa1d1a215c067e7ce1bad8583177d3edc175453f7dd6c5ad4e520c0)(@babel/core@7.29.7)(expo@58.0.23)(react-dom@19.2.8)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)':
     dependencies:
       expo: 58.0.23(@babel/core@7.29.7)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@58.0.17)(expo-router@58.0.30)(react-dom@19.2.8)(react-native-webview@14.0.1)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)(typescript@7.0.2)
       react: 19.3.0
@@ -13634,7 +13714,7 @@ snapshots:
     dependencies:
       '@formatjs/fast-memoize': 3.1.7
 
-  '@google/genai@3.7.0(@modelcontextprotocol/sdk@1.32.2)':
+  '@google/genai@3.8.0(@modelcontextprotocol/sdk@1.32.2)':
     dependencies:
       google-auth-library: 10.9.1
       p-retry: 4.6.2
@@ -13710,6 +13790,8 @@ snapshots:
       '@types/node': 26.6.11
       '@types/yargs': 17.0.35
       chalk: 4.1.2
+
+  '@journeyapps/wa-sqlite@1.7.2': {}
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:
@@ -13825,8 +13907,6 @@ snapshots:
   '@noble/ciphers@2.3.0': {}
 
   '@noble/hashes@1.8.0': {}
-
-  '@noble/hashes@2.3.0': {}
 
   '@noble/hashes@2.5.0': {}
 
@@ -14020,8 +14100,6 @@ snapshots:
   '@openapi-spec/types@0.3.0': {}
 
   '@opentelemetry/api@1.9.1': {}
-
-  '@opentelemetry/semantic-conventions@1.43.0': {}
 
   '@orpc/client@2.0.0-beta.44':
     dependencies:
@@ -14370,15 +14448,15 @@ snapshots:
       tslib: 2.8.1
       webcrypto-core: 1.9.2
 
-  '@pierre/diffs@1.6.1(@shikijs/themes@4.6.0)(react-dom@19.2.8)(react@19.2.8)':
+  '@pierre/diffs@1.6.1(@shikijs/themes@4.6.1)(react-dom@19.2.8)(react@19.2.8)':
     dependencies:
       '@pierre/highlights': 0.2.0
       '@pierre/theme': 2.0.0
-      '@pierre/theming': 1.0.2(@pierre/theme@2.0.0)(@shikijs/themes@4.6.0)(react-dom@19.2.8)(react@19.2.8)(shiki@4.6.0)
+      '@pierre/theming': 1.0.2(@pierre/theme@2.0.0)(@shikijs/themes@4.6.1)(react-dom@19.2.8)(react@19.2.8)(shiki@4.6.1)
       diff: 9.0.0
       hast-util-to-html: 9.0.5
       lru_map: 0.4.1
-      shiki: 4.6.0
+      shiki: 4.6.1
     optionalDependencies:
       react: 19.2.8
       react-dom: 19.2.8(react@19.2.8)
@@ -14389,32 +14467,32 @@ snapshots:
 
   '@pierre/theme@2.0.0': {}
 
-  '@pierre/theming@1.0.0(@pierre/theme@2.0.0)(@shikijs/themes@4.6.0)(react-dom@19.2.8)(react@19.2.8)(shiki@4.6.0)':
+  '@pierre/theming@1.0.0(@pierre/theme@2.0.0)(@shikijs/themes@4.6.1)(react-dom@19.2.8)(react@19.2.8)(shiki@4.6.1)':
     optionalDependencies:
       '@pierre/theme': 2.0.0
-      '@shikijs/themes': 4.6.0
+      '@shikijs/themes': 4.6.1
       react: 19.2.8
       react-dom: 19.2.8(react@19.2.8)
-      shiki: 4.6.0
+      shiki: 4.6.1
 
-  '@pierre/theming@1.0.0(@shikijs/themes@4.6.0)(react-dom@19.2.8)(react@19.3.0)(shiki@4.6.0)':
+  '@pierre/theming@1.0.0(@shikijs/themes@4.6.1)(react-dom@19.2.8)(react@19.3.0)(shiki@4.6.1)':
     optionalDependencies:
-      '@shikijs/themes': 4.6.0
+      '@shikijs/themes': 4.6.1
       react: 19.3.0
       react-dom: 19.2.8(react@19.3.0)
-      shiki: 4.6.0
+      shiki: 4.6.1
 
-  '@pierre/theming@1.0.2(@pierre/theme@2.0.0)(@shikijs/themes@4.6.0)(react-dom@19.2.8)(react@19.2.8)(shiki@4.6.0)':
+  '@pierre/theming@1.0.2(@pierre/theme@2.0.0)(@shikijs/themes@4.6.1)(react-dom@19.2.8)(react@19.2.8)(shiki@4.6.1)':
     optionalDependencies:
       '@pierre/theme': 2.0.0
-      '@shikijs/themes': 4.6.0
+      '@shikijs/themes': 4.6.1
       react: 19.2.8
       react-dom: 19.2.8(react@19.2.8)
-      shiki: 4.6.0
+      shiki: 4.6.1
 
-  '@pierre/trees@1.0.0-beta.6(@pierre/theme@2.0.0)(@shikijs/themes@4.6.0)(react-dom@19.2.8)(react@19.2.8)(shiki@4.6.0)':
+  '@pierre/trees@1.0.0-beta.6(@pierre/theme@2.0.0)(@shikijs/themes@4.6.1)(react-dom@19.2.8)(react@19.2.8)(shiki@4.6.1)':
     dependencies:
-      '@pierre/theming': 1.0.0(@pierre/theme@2.0.0)(@shikijs/themes@4.6.0)(react-dom@19.2.8)(react@19.2.8)(shiki@4.6.0)
+      '@pierre/theming': 1.0.0(@pierre/theme@2.0.0)(@shikijs/themes@4.6.1)(react-dom@19.2.8)(react@19.2.8)(shiki@4.6.1)
       preact: 11.0.0-beta.0
       preact-render-to-string: 6.6.5(preact@11.0.0-beta.0)
       react: 19.2.8
@@ -14424,9 +14502,9 @@ snapshots:
       - '@shikijs/themes'
       - shiki
 
-  '@pierre/trees@1.0.0-beta.6(@shikijs/themes@4.6.0)(react-dom@19.2.8)(react@19.3.0)(shiki@4.6.0)':
+  '@pierre/trees@1.0.0-beta.6(@shikijs/themes@4.6.1)(react-dom@19.2.8)(react@19.3.0)(shiki@4.6.1)':
     dependencies:
-      '@pierre/theming': 1.0.0(@shikijs/themes@4.6.0)(react-dom@19.2.8)(react@19.3.0)(shiki@4.6.0)
+      '@pierre/theming': 1.0.0(@shikijs/themes@4.6.1)(react-dom@19.2.8)(react@19.3.0)(shiki@4.6.1)
       preact: 11.0.0-beta.0
       preact-render-to-string: 6.6.5(preact@11.0.0-beta.0)
       react: 19.3.0
@@ -14435,6 +14513,8 @@ snapshots:
       - '@pierre/theme'
       - '@shikijs/themes'
       - shiki
+
+  '@polka/url@1.0.0-next.29': {}
 
   '@posthog/browser-common@0.5.2':
     dependencies:
@@ -15380,7 +15460,7 @@ snapshots:
       '@expo/env': 2.5.4
       dotenv: 17.4.2
       expo: 58.0.23(@babel/core@7.29.7)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@58.0.17)(expo-router@58.0.30)(react-dom@19.2.8)(react-native-webview@14.0.1)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)(typescript@7.0.2)
-      expo-router: 58.0.30(@expo/log-box@58.0.15)(@expo/metro-runtime@58.0.17)(@expo/ui@58.0.27)(@types/react-dom@19.2.4)(@types/react@19.3.0)(expo-constants@58.0.15)(expo-linking@58.0.16)(expo-symbols@58.0.4)(expo@58.0.23)(react-dom@19.2.8)(react-native-gesture-handler@3.5.0)(react-native-reanimated@4.7.1)(react-native-safe-area-context@5.11.1)(react-native-screens@4.30.1)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)
+      expo-router: 58.0.30(@expo/log-box@58.0.15)(@expo/metro-runtime@58.0.17)(@expo/ui@58.0.27)(@types/react-dom@19.2.4)(@types/react@19.3.0)(expo-constants@58.0.15)(expo-linking@58.0.16)(expo-symbols@58.0.4)(expo@58.0.23)(react-dom@19.2.8)(react-native-gesture-handler@3.5.0)(react-native-reanimated@4.7.1)(react-native-safe-area-context@5.11.1)(react-native-screens@4.31.0)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)
       metro: 0.87.3
       metro-config: 0.87.3
       metro-resolver: 0.87.3
@@ -15451,40 +15531,40 @@ snapshots:
       '@sentry/conventions': 0.27.0
       '@sentry/core': 11.9.0
 
-  '@shikijs/core@4.6.0':
+  '@shikijs/core@4.6.1':
     dependencies:
-      '@shikijs/primitive': 4.6.0
-      '@shikijs/types': 4.6.0
+      '@shikijs/primitive': 4.6.1
+      '@shikijs/types': 4.6.1
       '@shikijs/vscode-textmate': 10.1.0
       '@types/hast': 3.0.5
       hast-util-to-html: 9.0.7
 
-  '@shikijs/engine-javascript@4.6.0':
+  '@shikijs/engine-javascript@4.6.1':
     dependencies:
-      '@shikijs/types': 4.6.0
+      '@shikijs/types': 4.6.1
       '@shikijs/vscode-textmate': 10.1.0
       oniguruma-to-es: 4.3.6
 
-  '@shikijs/engine-oniguruma@4.6.0':
+  '@shikijs/engine-oniguruma@4.6.1':
     dependencies:
-      '@shikijs/types': 4.6.0
+      '@shikijs/types': 4.6.1
       '@shikijs/vscode-textmate': 10.1.0
 
-  '@shikijs/langs@4.6.0':
+  '@shikijs/langs@4.6.1':
     dependencies:
-      '@shikijs/types': 4.6.0
+      '@shikijs/types': 4.6.1
 
-  '@shikijs/primitive@4.6.0':
+  '@shikijs/primitive@4.6.1':
     dependencies:
-      '@shikijs/types': 4.6.0
+      '@shikijs/types': 4.6.1
       '@shikijs/vscode-textmate': 10.1.0
       '@types/hast': 3.0.5
 
-  '@shikijs/themes@4.6.0':
+  '@shikijs/themes@4.6.1':
     dependencies:
-      '@shikijs/types': 4.6.0
+      '@shikijs/types': 4.6.1
 
-  '@shikijs/types@4.6.0':
+  '@shikijs/types@4.6.1':
     dependencies:
       '@shikijs/vscode-textmate': 10.1.0
       '@types/hast': 3.0.5
@@ -15673,12 +15753,18 @@ snapshots:
       tailwindcss: 4.3.5
       vite: 7.3.8(@types/node@26.6.11)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1)
 
+  '@tanstack/browser-db-sqlite-persistence@1.0.0-rc.1.5(patch_hash=3c1803d82d9155c5aed4534875c7c3fc6f3f41e1af50b7d85df9597eab197bdc)(@journeyapps/wa-sqlite@1.7.2)(typescript@7.0.2)':
+    dependencies:
+      '@journeyapps/wa-sqlite': 1.7.2
+      '@tanstack/db-sqlite-persistence-core': 1.0.0-rc.1.5(patch_hash=c7371f568c5743a36df5bb0bc18dc5cf8519a2efa5ba78fd57e0163bfcf75165)(typescript@7.0.2)
+      typescript: 7.0.2
+
   '@tanstack/db-ivm@1.0.0-rc.1.3(typescript@7.0.2)':
     dependencies:
       fractional-indexing: 3.4.0
       typescript: 7.0.2
 
-  '@tanstack/db-sqlite-persistence-core@1.0.0-rc.1.5(patch_hash=c3cf6c95819341cd7d426cf9e7437ffec40ff9516c1ef345279d986910284bac)(typescript@7.0.2)':
+  '@tanstack/db-sqlite-persistence-core@1.0.0-rc.1.5(patch_hash=c7371f568c5743a36df5bb0bc18dc5cf8519a2efa5ba78fd57e0163bfcf75165)(typescript@7.0.2)':
     dependencies:
       '@standard-schema/spec': 1.1.0
       '@tanstack/db': 1.0.0-rc.1.5(patch_hash=9d292c9f2e0b7cefedb905390cb24478078810123ac09216f1a2fa0bd7297e53)(typescript@7.0.2)
@@ -15691,17 +15777,11 @@ snapshots:
       '@tanstack/pacer-lite': 0.3.0
       typescript: 7.0.2
 
-  '@tanstack/expo-db-sqlite-persistence@1.0.0-rc.1.5(expo-sqlite@58.0.17)(typescript@7.0.2)':
-    dependencies:
-      '@tanstack/db-sqlite-persistence-core': 1.0.0-rc.1.5(patch_hash=c3cf6c95819341cd7d426cf9e7437ffec40ff9516c1ef345279d986910284bac)(typescript@7.0.2)
-      expo-sqlite: 58.0.17(expo@58.0.23)(react-native@0.88.1)(react@19.3.0)
-      typescript: 7.0.2
-
   '@tanstack/history@1.162.5': {}
 
   '@tanstack/pacer-lite@0.3.0': {}
 
-  '@tanstack/query-core@5.108.5': {}
+  '@tanstack/query-core@5.108.6': {}
 
   '@tanstack/react-db@1.0.0-rc.1.5(react@19.2.8)(typescript@7.0.2)':
     dependencies:
@@ -15717,16 +15797,16 @@ snapshots:
     transitivePeerDependencies:
       - typescript
 
-  '@tanstack/react-query@5.108.5(@types/react@19.2.18)(react@19.2.8)':
+  '@tanstack/react-query@5.108.6(@types/react@19.2.18)(react@19.2.8)':
     dependencies:
-      '@tanstack/query-core': 5.108.5
+      '@tanstack/query-core': 5.108.6
       react: 19.2.8
     optionalDependencies:
       '@types/react': 19.2.18
 
-  '@tanstack/react-query@5.108.5(@types/react@19.3.0)(react@19.3.0)':
+  '@tanstack/react-query@5.108.6(@types/react@19.3.0)(react@19.3.0)':
     dependencies:
-      '@tanstack/query-core': 5.108.5
+      '@tanstack/query-core': 5.108.6
       react: 19.3.0
     optionalDependencies:
       '@types/react': 19.3.0
@@ -16334,13 +16414,13 @@ snapshots:
     dependencies:
       execa: 5.1.1
 
-  '@vercel/connect@2.9.5(@modelcontextprotocol/sdk@1.32.2)(ai@7.1.1)(better-auth@1.7.7)(eve@0.74.0)':
+  '@vercel/connect@2.9.5(@modelcontextprotocol/sdk@1.32.2)(ai@7.1.1)(better-auth@1.7.30)(eve@0.74.0)':
     dependencies:
       '@vercel/oidc': 4.0.9
     optionalDependencies:
       '@modelcontextprotocol/sdk': 1.32.2(zod@4.6.7)
       ai: 7.1.1(zod@4.6.7)
-      better-auth: 1.7.7(@opentelemetry/api@1.9.1)(drizzle-kit@1.0.0-rc.4)(drizzle-orm@1.0.0-rc.4)(pg@8.23.1)(react-dom@19.2.8)(react@19.2.8)(vitest@5.1.2)
+      better-auth: 1.7.30(@opentelemetry/api@1.9.1)(drizzle-kit@1.0.0-rc.4)(drizzle-orm@1.0.0-rc.4)(pg@8.23.1)(react-dom@19.2.8)(react@19.2.8)(vitest@5.1.2)
       eve: 0.74.0(@opentelemetry/api@1.9.1)(ai@7.1.1)
 
   '@vercel/detect-agent@1.2.5': {}
@@ -16415,6 +16495,37 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
+  '@vitest/browser-playwright@5.1.2(msw@3.0.8)(playwright@1.64.1)(vite@7.3.8)(vitest@5.1.2)':
+    dependencies:
+      '@vitest/browser': 5.1.2(msw@3.0.8)(vite@7.3.8)(vitest@5.1.2)
+      '@vitest/mocker': 5.1.2(msw@3.0.8)(vite@7.3.8)
+      playwright: 1.64.1
+      tinyrainbow: 3.2.1
+      vitest: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
+    transitivePeerDependencies:
+      - bufferutil
+      - msw
+      - utf-8-validate
+      - vite
+
+  '@vitest/browser@5.1.2(msw@3.0.8)(vite@7.3.8)(vitest@5.1.2)':
+    dependencies:
+      '@blazediff/core': 1.10.0
+      '@vitest/mocker': 5.1.2(msw@3.0.8)(vite@7.3.8)
+      '@vitest/ui': 5.1.2(vitest@5.1.2)
+      '@vitest/utils': 5.1.2
+      magic-string: 1.4.5
+      pngjs: 7.0.0
+      sirv: 3.0.2
+      tinyrainbow: 3.2.1
+      vitest: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
+      ws: 8.23.1
+    transitivePeerDependencies:
+      - bufferutil
+      - msw
+      - utf-8-validate
+      - vite
+
   '@vitest/mocker@5.1.2(msw@3.0.8)(vite@7.3.8)':
     dependencies:
       '@jridgewell/trace-mapping': 0.3.31
@@ -16425,7 +16536,27 @@ snapshots:
       msw: 3.0.8(@types/node@26.6.11)(typescript@7.0.2)(vite@7.3.8)
       vite: 7.3.8(@types/node@26.6.11)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1)
 
+  '@vitest/pretty-format@5.1.2':
+    dependencies:
+      tinyrainbow: 3.2.1
+
   '@vitest/spy@5.1.2': {}
+
+  '@vitest/ui@5.1.2(vitest@5.1.2)':
+    dependencies:
+      '@vitest/utils': 5.1.2
+      fflate: 0.8.4
+      flatted: 3.6.1
+      pathe: 2.0.3
+      sirv: 3.0.2
+      tinyrainbow: 3.2.1
+      vitest: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
+
+  '@vitest/utils@5.1.2':
+    dependencies:
+      '@vitest/pretty-format': 5.1.2
+      convert-source-map: 2.0.0
+      tinyrainbow: 3.2.1
 
   '@vscode/tree-sitter-wasm@0.3.1': {}
 
@@ -17062,20 +17193,20 @@ snapshots:
 
   before-after-hook@4.0.0: {}
 
-  better-auth@1.7.7(@opentelemetry/api@1.9.1)(drizzle-kit@1.0.0-rc.4)(drizzle-orm@1.0.0-rc.4)(pg@8.23.1)(react-dom@19.2.8)(react@19.2.8)(vitest@5.1.2):
+  better-auth@1.7.30(@opentelemetry/api@1.9.1)(drizzle-kit@1.0.0-rc.4)(drizzle-orm@1.0.0-rc.4)(pg@8.23.1)(react-dom@19.2.8)(react@19.2.8)(vitest@5.1.2):
     dependencies:
-      '@better-auth/core': 1.7.7(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.2)(@opentelemetry/api@1.9.1)(better-call@1.4.0)(jose@6.2.9)(kysely@0.29.5)(nanostores@1.5.0)
-      '@better-auth/drizzle-adapter': 1.7.7(@better-auth/core@1.7.7)(@better-auth/utils@0.4.2)(drizzle-orm@1.0.0-rc.4)
-      '@better-auth/kysely-adapter': 1.7.7(@better-auth/core@1.7.7)(@better-auth/utils@0.4.2)(kysely@0.29.5)
-      '@better-auth/memory-adapter': 1.7.7(@better-auth/core@1.7.7)(@better-auth/utils@0.4.2)
-      '@better-auth/mongo-adapter': 1.7.7(@better-auth/core@1.7.7)(@better-auth/utils@0.4.2)
-      '@better-auth/prisma-adapter': 1.7.7(@better-auth/core@1.7.7)(@better-auth/utils@0.4.2)
-      '@better-auth/telemetry': 1.7.7(@better-auth/core@1.7.7)(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.2)
-      '@better-auth/utils': 0.4.2
-      '@better-fetch/fetch': 1.3.2
+      '@better-auth/core': 1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.9.1)(better-call@1.4.6)(jose@6.2.9)(kysely@0.29.5)(nanostores@1.5.0)
+      '@better-auth/drizzle-adapter': 1.7.30(@better-auth/core@1.7.30)(@better-auth/utils@0.5.2)(drizzle-orm@1.0.0-rc.4)
+      '@better-auth/kysely-adapter': 1.7.30(@better-auth/core@1.7.30)(@better-auth/utils@0.5.2)(kysely@0.29.5)
+      '@better-auth/memory-adapter': 1.7.30(@better-auth/core@1.7.30)(@better-auth/utils@0.5.2)
+      '@better-auth/mongo-adapter': 1.7.30(@better-auth/core@1.7.30)(@better-auth/utils@0.5.2)
+      '@better-auth/prisma-adapter': 1.7.30(@better-auth/core@1.7.30)(@better-auth/utils@0.5.2)
+      '@better-auth/telemetry': 1.7.30(@better-auth/core@1.7.30)(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)
+      '@better-auth/utils': 0.5.2
+      '@better-fetch/fetch': 1.3.3
       '@noble/ciphers': 2.3.0
-      '@noble/hashes': 2.3.0
-      better-call: 1.4.0(zod@4.6.7)
+      '@noble/hashes': 2.5.0
+      better-call: 1.4.6(zod@4.6.7)
       defu: 6.1.7
       jose: 6.2.9
       kysely: 0.29.5
@@ -17087,14 +17218,14 @@ snapshots:
       pg: 8.23.1
       react: 19.2.8
       react-dom: 19.2.8(react@19.2.8)
-      vitest: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
+      vitest: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
     transitivePeerDependencies:
       - '@opentelemetry/api'
 
-  better-call@1.4.0(zod@4.6.7):
+  better-call@1.4.6(zod@4.6.7):
     dependencies:
-      '@better-auth/utils': 0.5.0
-      '@better-fetch/fetch': 1.3.2
+      '@better-auth/utils': 0.5.2
+      '@better-fetch/fetch': 1.3.3
       rou3: 0.9.2
       set-cookie-parser: 3.1.2
     optionalDependencies:
@@ -17833,7 +17964,7 @@ snapshots:
 
   drizzle-orm@1.0.0-rc.4(patch_hash=7eca027493ea68b0777e0306d382bf89cdd6217b8c3377c6d44e7911303f9f5b)(@effect/sql-pg@4.0.4)(@effect/sql-pglite@4.0.4)(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.9.1)(@types/pg@8.23.1)(effect@4.0.4)(pg@8.23.1)(zod@4.6.7):
     optionalDependencies:
-      '@effect/sql-pg': 4.0.4(effect@4.0.4)
+      '@effect/sql-pg': 4.0.4(patch_hash=5c5a4cc6d5dcdc975f5cb9832897fb029ec37cd1b2d7dcf8fc575ee51e4c788b)(effect@4.0.4)
       '@effect/sql-pglite': 4.0.4(effect@4.0.4)
       '@electric-sql/pglite': 0.5.17
       '@opentelemetry/api': 1.9.1
@@ -18320,7 +18451,7 @@ snapshots:
       - typescript
       - webpack
 
-  expo-router@58.0.30(@expo/log-box@58.0.15)(@expo/metro-runtime@58.0.17)(@expo/ui@58.0.27)(@types/react-dom@19.2.4)(@types/react@19.3.0)(expo-constants@58.0.15)(expo-linking@58.0.16)(expo-symbols@58.0.4)(expo@58.0.23)(react-dom@19.2.8)(react-native-gesture-handler@3.5.0)(react-native-reanimated@4.7.1)(react-native-safe-area-context@5.11.1)(react-native-screens@4.30.1)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0):
+  expo-router@58.0.30(@expo/log-box@58.0.15)(@expo/metro-runtime@58.0.17)(@expo/ui@58.0.27)(@types/react-dom@19.2.4)(@types/react@19.3.0)(expo-constants@58.0.15)(expo-linking@58.0.16)(expo-symbols@58.0.4)(expo@58.0.23)(react-dom@19.2.8)(react-native-gesture-handler@3.5.0)(react-native-reanimated@4.7.1)(react-native-safe-area-context@5.11.1)(react-native-screens@4.31.0)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0):
     dependencies:
       '@expo/log-box': 58.0.15(@expo/dom-webview@58.0.2)(expo@58.0.23)(react-native@0.88.1)(react@19.3.0)
       '@expo/metro-runtime': 58.0.17(@expo/log-box@58.0.15)(expo@58.0.23)(react-dom@19.2.8)(react-native@0.88.1)(react@19.3.0)
@@ -18343,12 +18474,12 @@ snapshots:
       react-native: 0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1)(@types/react@19.3.0)(react@19.3.0)
       react-native-drawer-layout: 4.2.12(react-native-gesture-handler@3.5.0)(react-native-reanimated@4.7.1)(react-native@0.88.1)(react@19.3.0)
       react-native-safe-area-context: 5.11.1(react-native@0.88.1)(react@19.3.0)
-      react-native-screens: 4.30.1(patch_hash=f05b36d94c9317552454730f6ba9f5045b2ff543725f89d909f7e5089f475161)(react-native@0.88.1)(react@19.3.0)
+      react-native-screens: 4.31.0(patch_hash=4544108a30b261490498f4ec81cd9865687fadbad1d86c6ad763cac693e2404a)(react-native@0.88.1)(react@19.3.0)
       server-only: 0.0.1
       sf-symbols-typescript: 2.2.0
       standard-navigation: 0.0.5
     optionalDependencies:
-      '@expo/ui': 58.0.27(patch_hash=911d9746993fc04bff966c90b4542ed5649923976c1ed787db621c70b4e91577)(@babel/core@7.29.7)(expo@58.0.23)(react-dom@19.2.8)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)
+      '@expo/ui': 58.0.27(patch_hash=1cb81b490fa1d1a215c067e7ce1bad8583177d3edc175453f7dd6c5ad4e520c0)(@babel/core@7.29.7)(expo@58.0.23)(react-dom@19.2.8)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)
       expo-symbols: 58.0.4(patch_hash=3e021b5b48de4d77b2c561684810f503c93394e081747073961e42e036be882c)(expo-font@58.0.11)(expo@58.0.23)(react-native@0.88.1)(react@19.3.0)
       react-dom: 19.2.8(react@19.3.0)
       react-native-gesture-handler: 3.5.0(react-native@0.88.1)(react@19.3.0)
@@ -18555,6 +18686,8 @@ snapshots:
 
   fflate@0.4.9: {}
 
+  fflate@0.8.4: {}
+
   file-uri-to-path@1.0.0:
     optional: true
 
@@ -18599,6 +18732,8 @@ snapshots:
       locate-path: 7.2.0
       path-exists: 5.0.0
       unicorn-magic: 0.1.0
+
+  flatted@3.6.1: {}
 
   flow-enums-runtime@0.0.6: {}
 
@@ -20290,6 +20425,8 @@ snapshots:
     dependencies:
       minimist: 1.2.8
 
+  mrmime@2.0.1: {}
+
   ms@2.0.0: {}
 
   ms@2.1.2: {}
@@ -20759,6 +20896,12 @@ snapshots:
       pvutils: 1.2.0
       tslib: 2.8.1
 
+  playwright-core@1.64.1: {}
+
+  playwright@1.64.1:
+    dependencies:
+      playwright-core: 1.64.1
+
   plist@3.1.0:
     dependencies:
       '@xmldom/xmldom': 0.8.15
@@ -21073,7 +21216,7 @@ snapshots:
       react: 19.3.0
       react-native: 0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1)(@types/react@19.3.0)(react@19.3.0)
 
-  react-native-screens@4.30.1(patch_hash=f05b36d94c9317552454730f6ba9f5045b2ff543725f89d909f7e5089f475161)(react-native@0.88.1)(react@19.3.0):
+  react-native-screens@4.31.0(patch_hash=4544108a30b261490498f4ec81cd9865687fadbad1d86c6ad763cac693e2404a)(react-native@0.88.1)(react@19.3.0):
     dependencies:
       react: 19.3.0
       react-freeze: 1.0.4(react@19.3.0)
@@ -21625,14 +21768,14 @@ snapshots:
 
   shell-quote@1.12.0: {}
 
-  shiki@4.6.0:
+  shiki@4.6.1:
     dependencies:
-      '@shikijs/core': 4.6.0
-      '@shikijs/engine-javascript': 4.6.0
-      '@shikijs/engine-oniguruma': 4.6.0
-      '@shikijs/langs': 4.6.0
-      '@shikijs/themes': 4.6.0
-      '@shikijs/types': 4.6.0
+      '@shikijs/core': 4.6.1
+      '@shikijs/engine-javascript': 4.6.1
+      '@shikijs/engine-oniguruma': 4.6.1
+      '@shikijs/langs': 4.6.1
+      '@shikijs/themes': 4.6.1
+      '@shikijs/types': 4.6.1
       '@shikijs/vscode-textmate': 10.1.0
       '@types/hast': 3.0.5
 
@@ -21682,6 +21825,12 @@ snapshots:
   simple-update-notifier@2.0.0:
     dependencies:
       semver: 7.8.5
+
+  sirv@3.0.2:
+    dependencies:
+      '@polka/url': 1.0.0-next.29
+      mrmime: 2.0.1
+      totalist: 3.0.1
 
   sisteransi@1.0.5: {}
 
@@ -21940,6 +22089,8 @@ snapshots:
       fdir: 6.5.0(picomatch@4.0.7)
       picomatch: 4.0.7
 
+  tinyrainbow@3.2.1: {}
+
   tldts-core@7.4.13: {}
 
   tldts@7.4.13:
@@ -21963,6 +22114,8 @@ snapshots:
   toidentifier@1.0.1: {}
 
   toqr@0.1.1: {}
+
+  totalist@3.0.1: {}
 
   tough-cookie@6.0.2:
     dependencies:
@@ -22244,7 +22397,7 @@ snapshots:
       tsx: 4.23.15
       yaml: 2.9.1
 
-  vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8):
+  vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8):
     dependencies:
       '@types/chai': 5.2.3
       '@vitest/mocker': 5.1.2(msw@3.0.8)(vite@7.3.8)
@@ -22263,6 +22416,8 @@ snapshots:
     optionalDependencies:
       '@opentelemetry/api': 1.9.1
       '@types/node': 26.6.11
+      '@vitest/browser-playwright': 5.1.2(msw@3.0.8)(playwright@1.64.1)(vite@7.3.8)(vitest@5.1.2)
+      '@vitest/ui': 5.1.2(vitest@5.1.2)
       jsdom: 30.1.3(@noble/hashes@2.5.0)
     transitivePeerDependencies:
       - msw

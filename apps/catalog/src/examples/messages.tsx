@@ -1,4 +1,4 @@
-import { SETTLED_SAID } from "@repo/features/manager-chat-ask";
+import { SETTLED_SAID } from "@repo/features/inbox-list-model";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import {
   AVATAR_SIZE,
@@ -15,6 +15,8 @@ import {
   IconButton,
   INLINE_REF_LOOK,
   InlineRef,
+  LATER_MARK,
+  LaterMarkShown,
   MESSAGE_LINE_ALIGN,
   MESSAGE_LINE_INSET,
   MessageActions,
@@ -60,9 +62,20 @@ const MANAGER_AVATAR = (
 
 const SENT_AT = new Date(2026, 9, 14, 15, 42).getTime();
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 const ADA = (
   <InlineRef
     look={INLINE_REF_LOOK.WASH}
+    glyph={<Avatar name="Ada Lovelace" size={AVATAR_SIZE.INLINE} decorative />}
+    label="Ada Lovelace"
+    onPress={() => {}}
+  />
+);
+
+const ADA_CHIP = (
+  <InlineRef
+    look={INLINE_REF_LOOK.PILL}
     glyph={<Avatar name="Ada Lovelace" size={AVATAR_SIZE.INLINE} decorative />}
     label="Ada Lovelace"
     onPress={() => {}}
@@ -257,6 +270,23 @@ function Messages(): React.JSX.Element {
           >
             <Text>Wanna do standup now?</Text>
           </ChannelMessage>
+          <ChannelMessage
+            avatar={MANAGER_AVATAR}
+            name="Iris"
+            at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+            pinned="Pinned by"
+            pinnedBy={ADA_CHIP}
+          >
+            <Text>Standup moves to 10:30 on Fridays.</Text>
+          </ChannelMessage>
+          <ChannelMessage
+            avatar={MANAGER_AVATAR}
+            name="Iris"
+            at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+            open
+          >
+            <Text>The thread on this one is open in the side panel.</Text>
+          </ChannelMessage>
           <NewMessagesRule />
           {RUN.map((words, index) => (
             <ChannelMessage
@@ -274,15 +304,30 @@ function Messages(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection
         id="channel-message-reminded"
-        title="A channel's message the reader's reminder came due on: the attention tint, and Reminder after its time with when it was for, or the clock alone in the gutter where it continues its sender's run, so it adds no line"
+        title="A channel's message the reader put in Later: Later after its time when set aside; Later: and when, while its time is upcoming; once due, the attention tint and Later with its remove; and the clock alone in the gutter where it continues its sender's run, so it adds no line"
       >
         <div className="catalog-frame">
+          <ChannelMessage
+            avatar={<Avatar name="Ada Lovelace" size={AVATAR_SIZE.CARD} decorative />}
+            name="Ada Lovelace"
+            at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+            later={{ standing: LATER_MARK.SET_ASIDE }}
+          >
+            <Text>Here's the invitation copy for review.</Text>
+          </ChannelMessage>
+          <ChannelMessage
+            avatar={<Avatar name="Ada Lovelace" size={AVATAR_SIZE.CARD} decorative />}
+            name="Ada Lovelace"
+            at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+            later={{ standing: LATER_MARK.UPCOMING, at: SENT_AT + DAY_MS }}
+          >
+            <Text>Can you check the expiry before Friday?</Text>
+          </ChannelMessage>
           <ChannelMessage
             avatar={MANAGER_AVATAR}
             name="Iris"
             at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
-            reminded
-            remindedAt={SENT_AT}
+            later={{ standing: LATER_MARK.DUE, at: SENT_AT }}
           >
             <Text>The release notes are drafted; want me to cut the tag tomorrow?</Text>
           </ChannelMessage>
@@ -291,8 +336,7 @@ function Messages(): React.JSX.Element {
             name="Iris"
             at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
             continues
-            reminded
-            remindedAt={SENT_AT}
+            later={{ standing: LATER_MARK.DUE, at: SENT_AT }}
           >
             <Text>Or I can wait for the changelog.</Text>
           </ChannelMessage>
@@ -307,7 +351,7 @@ function Messages(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection
         id="channel-message-settled"
-        title="A resolve and a withdraw as their writer's line: what they did muted after the name, the note under it, and never a run's continuation; a bare resolve and one with a note"
+        title="A resolve, a withdraw, and a replace as their writer's line: what they did muted after the name, the note under it, and never a run's continuation; a bare resolve, one with a note, and a replaced ask"
       >
         <div className="catalog-frame">
           <ChannelMessage
@@ -342,17 +386,30 @@ function Messages(): React.JSX.Element {
           >
             <Text>Covered in standup; no tag this week.</Text>
           </ChannelMessage>
+          <ChannelMessage
+            avatar={MANAGER_AVATAR}
+            name="Iris"
+            at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+            settled={SETTLED_SAID.REPLACED_BY_QUESTION}
+          >
+            {null}
+          </ChannelMessage>
         </div>
       </CatalogSection>
       <CatalogSection
         id="reminder-mark"
-        title="A reminder as every surface says it: the clock alone in a run's gutter; the mark after a message's time, muted; at a card's head, in the attention ink; without a known time; and the Inbox row's time it comes back at, in the accent's ink"
+        title="A reminder as every surface says it: the clock alone in a run's gutter; the mark after a message's time, muted; at a card's head, in the attention ink; without a known time; the Later mark set aside, upcoming, and due with its remove; and the Inbox row's time it comes back at, in the accent's ink"
       >
         <div className="catalog-frame catalog-stack">
           <ReminderGlyph />
           <ReminderMark at={SENT_AT} />
           <ReminderMark at={SENT_AT} tone={REMINDER_MARK_TONE.ATTENTION} />
           <ReminderMark />
+          <LaterMarkShown mark={{ standing: LATER_MARK.SET_ASIDE }} />
+          <LaterMarkShown mark={{ standing: LATER_MARK.UPCOMING, at: SENT_AT + DAY_MS }} />
+          <LaterMarkShown
+            mark={{ standing: LATER_MARK.DUE, at: SENT_AT, onRemove: () => undefined }}
+          />
           <ReminderDue at={SENT_AT} />
         </div>
       </CatalogSection>

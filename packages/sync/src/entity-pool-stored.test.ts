@@ -3,8 +3,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "@effect/vitest";
-import { createLiveQueryCollection } from "@tanstack/db";
-import { Deferred, Effect, Exit, Scope } from "effect";
+import { createLiveQueryCollection, IR, type LoadSubsetOptions } from "@tanstack/db";
+import { Deferred, Effect, Exit, Fiber, Scope } from "effect";
 import {
   type CollectionsStore,
   type EntityPool,
@@ -13,11 +13,16 @@ import {
   fieldKind,
   type HeldRows,
   type PoolRead,
+  type RestoredBehind,
   ROW_GONE,
   type RowKind,
+  readByField,
+  type StoredKind,
   type WriteDeclaration,
+  wholeChange,
 } from "./entity-pool.js";
 import { ephemeral, NOT_KEPT } from "./read-keeping.js";
+import type { KeepCollection, RowCollection } from "./synced-collection.js";
 import { nodeKeptCollections } from "./testing/index.js";
 
 interface Row {
@@ -28,11 +33,29 @@ interface Row {
 const STORED: RowKind<Row, FieldChange<Row>> = {
   ...fieldKind((row: Row) => row.id),
   stored: { name: "row", version: 1 },
+  byKeys: readByField("id"),
 };
 
 const KEPT = { name: "rows", kind: "row" } as const;
 
-function opened(file: string) {
+type PersistedRead = (
+  options: LoadSubsetOptions,
+) => Promise<readonly { readonly key: string; readonly value: Row }[] | undefined>;
+
+type ReadsThrough = (read: PersistedRead) => PersistedRead;
+
+function readingThrough(keep: KeepCollection, reads: ReadsThrough): KeepCollection {
+  return (config) => {
+    const made = keep(config);
+
+    if (made.utils !== undefined)
+      made.utils.readPersistedRows = reads(made.utils.readPersistedRows);
+
+    return made;
+  };
+}
+
+function opened(file: string, reads?: ReadsThrough) {
   return Effect.gen(function* () {
     const scope = yield* Scope.make();
     const database = nodeKeptCollections(file);
@@ -41,7 +64,12 @@ function opened(file: string) {
       Effect.promise(() => database.close()),
     );
 
-    const collections: CollectionsStore = { keep: database.keep, scope };
+    const keep =
+      reads === undefined
+        ? database.keep
+        : (stored: StoredKind) => readingThrough(database.keep(stored), reads);
+
+    const collections: CollectionsStore = { keep, scope, heldRows: undefined };
 
     return { collections, close: Scope.close(scope, Exit.void) };
   });
@@ -50,17 +78,22 @@ function opened(file: string) {
 function poolOver(open: () => CollectionsStore | undefined) {
   return entityPool({
     mintKey: () => "key",
+    replayedForMs: Number.POSITIVE_INFINITY,
     replayRefused: Effect.void,
     store: { collections: open },
   });
 }
 
-function standing(pool: EntityPool, read: Partial<PoolRead<Row, FieldChange<Row>>> = {}) {
+function standing(
+  pool: EntityPool,
+  read: Partial<PoolRead<Row, FieldChange<Row>>> = {},
+  kind: RowKind<Row, FieldChange<Row>> = STORED,
+) {
   return Effect.gen(function* () {
     const scope = yield* Scope.make();
 
     const rows: HeldRows<Row, FieldChange<Row>> = yield* Scope.provide(scope)(
-      pool.stand(STORED, {
+      pool.stand(kind, {
         redraw: () => Effect.void,
         confirmation: () => undefined,
         kept: ephemeral(NOT_KEPT.HOLDER),
@@ -95,9 +128,13 @@ const folder = Effect.acquireRelease(
   (path) => Effect.sync(() => rmSync(path, { recursive: true, force: true })),
 );
 
-function launch<A>(file: string, step: (pool: EntityPool) => Effect.Effect<A>) {
+function launch<A>(
+  file: string,
+  step: (pool: EntityPool) => Effect.Effect<A>,
+  reads?: ReadsThrough,
+) {
   return Effect.gen(function* () {
-    const database = yield* opened(file);
+    const database = yield* opened(file, reads);
 
     return yield* Effect.scoped(
       Effect.flatMap(
@@ -107,6 +144,21 @@ function launch<A>(file: string, step: (pool: EntityPool) => Effect.Effect<A>) {
     ).pipe(Effect.ensuring(database.close));
   });
 }
+
+const firstTwoOf = (rows: RowCollection<Row, string>) =>
+  createLiveQueryCollection({
+    query: (q) =>
+      q
+        .from({ row: rows })
+        .orderBy(({ row }) => row.name, { direction: "desc", stringSort: "lexical" })
+        .limit(2),
+    startSync: true,
+  });
+
+const FIRST_TWO: RowKind<Row, FieldChange<Row>, ReturnType<typeof firstTwoOf>> = {
+  ...STORED,
+  first: firstTwoOf,
+};
 
 const ADA = { id: "a", name: "Ada" };
 const BO = { id: "b", name: "Bo" };
@@ -253,6 +305,208 @@ const RENAMED: FieldChange<Row> = () => ({ name: "Renamed" });
 const REMOVED: FieldChange<Row> = () => ROW_GONE;
 
 it.effect(
+  "a write a stored kind confirms while no read holds its row, and no launch read it from disk, lands over the row kept on disk",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "account.sqlite");
+
+      yield* launch(file, (pool) =>
+        Effect.gen(function* () {
+          const owner = yield* standing(pool, { owns: true, kept: KEPT });
+          yield* owner.rows.answer([ADA, BO, CY], { cursor: { at: "1" } });
+        }),
+      );
+
+      yield* launch(file, (pool) =>
+        Effect.gen(function* () {
+          yield* pool.write(writing(RENAMED, undefined), "b");
+          yield* pool.write(writing(REMOVED, undefined), "c");
+          yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+        }),
+      );
+
+      assert.deepEqual(yield* launch(file, keptRows), [
+        ["a", "Ada"],
+        ["b", "Renamed"],
+      ]);
+    }),
+);
+
+it.effect(
+  "a write a stored kind confirms while no read holds its row, and whose read of that row from disk fails, gives up its confirm and loads no other row",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "account.sqlite");
+
+      yield* launch(file, (pool) =>
+        Effect.gen(function* () {
+          const owner = yield* standing(pool, { owns: true, kept: KEPT });
+          yield* owner.rows.answer([ADA, BO, CY], { cursor: { at: "1" } });
+        }),
+      );
+
+      const refused: ReadsThrough = () => () => Promise.reject(new Error("refused"));
+
+      const inMemory = yield* launch(
+        file,
+        (pool) =>
+          Effect.gen(function* () {
+            yield* pool.write(writing(RENAMED, undefined), "b");
+            yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+
+            return [ADA, BO, CY].map(({ id }) => pool.row(STORED, id)?.name);
+          }),
+        refused,
+      );
+
+      assert.deepEqual(
+        { inMemory, kept: yield* launch(file, keptRows) },
+        {
+          inMemory: [undefined, undefined, undefined],
+          kept: [
+            ["a", "Ada"],
+            ["b", "Bo"],
+            ["c", "Cy"],
+          ],
+        },
+      );
+    }),
+);
+
+it.effect(
+  "a write confirmed through a read that came to hold its row while an earlier write read that row from disk lands after the earlier write",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "account.sqlite");
+
+      yield* launch(file, (pool) =>
+        Effect.gen(function* () {
+          const owner = yield* standing(pool, { owns: true, kept: KEPT });
+          yield* owner.rows.answer([ADA, BO, CY], { cursor: { at: "1" } });
+        }),
+      );
+
+      let releaseFirst = (): void => undefined;
+
+      const firstHeld = new Promise<void>((resolve) => {
+        releaseFirst = resolve;
+      });
+
+      let calls = 0;
+
+      const firstLast: ReadsThrough = (read) => async (options) => {
+        calls += 1;
+
+        if (calls === 1) await firstHeld;
+
+        return read(options);
+      };
+
+      yield* launch(
+        file,
+        (pool) =>
+          Effect.gen(function* () {
+            yield* pool.write(
+              writing(() => ({ name: "First" }), undefined),
+              "b",
+            );
+            const holder = yield* standing(pool);
+            yield* holder.rows.answer([BO]);
+            yield* pool.write(
+              writing(() => ({ name: "Second" }), undefined),
+              "b",
+            );
+            yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+            releaseFirst();
+            yield* Effect.repeat(Effect.yieldNow, { times: 40 });
+          }),
+        firstLast,
+      );
+
+      assert.deepEqual(yield* launch(file, keptRows), [
+        ["a", "Ada"],
+        ["b", "Second"],
+        ["c", "Cy"],
+      ]);
+    }),
+);
+
+it.effect(
+  "a write a stored kind refuses while no read holds its row lands what its refusal carries over the row kept on disk",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "account.sqlite");
+
+      yield* launch(file, (pool) =>
+        Effect.gen(function* () {
+          const owner = yield* standing(pool, { owns: true, kept: KEPT });
+          yield* owner.rows.answer([ADA, BO, CY], { cursor: { at: "1" } });
+        }),
+      );
+
+      yield* launch(file, (pool) =>
+        Effect.gen(function* () {
+          yield* pool.write(
+            {
+              ...writing(RENAMED, undefined),
+              send: () =>
+                Effect.succeed({
+                  refused: undefined,
+                  taken: (): Partial<Row> => ({ name: "Refused" }),
+                }),
+            },
+            "b",
+          );
+          yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+        }),
+      );
+
+      assert.deepEqual(yield* launch(file, keptRows), [
+        ["a", "Ada"],
+        ["b", "Refused"],
+        ["c", "Cy"],
+      ]);
+    }),
+);
+
+it.effect(
+  "a write a stored kind confirms while no read holds its row lands the whole row its confirm carries on disk",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "account.sqlite");
+
+      yield* launch(file, (pool) =>
+        Effect.gen(function* () {
+          const owner = yield* standing(pool, { owns: true, kept: KEPT });
+          yield* owner.rows.answer([ADA, BO, CY], { cursor: { at: "1" } });
+        }),
+      );
+
+      const saved = { ...BO, name: "Saved" };
+
+      yield* launch(file, (pool) =>
+        Effect.gen(function* () {
+          yield* pool.write(
+            {
+              ...writing(RENAMED, undefined),
+              send: () =>
+                Effect.succeed({ answer: undefined, txid: undefined, taken: wholeChange(saved) }),
+            },
+            "b",
+          );
+          yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+        }),
+      );
+
+      assert.deepEqual(yield* launch(file, keptRows), [
+        ["a", "Ada"],
+        ["b", "Saved"],
+        ["c", "Cy"],
+      ]);
+    }),
+);
+
+it.effect(
   "a write over a row a launch only loaded from disk stands until the read that answers every row carries it, and lands there, a removal included, where the service names no transaction",
   () =>
     Effect.gen(function* () {
@@ -352,6 +606,7 @@ it.effect(
         Effect.gen(function* () {
           const pool = yield* entityPool({
             mintKey: () => "key",
+            replayedForMs: Number.POSITIVE_INFINITY,
             replayRefused: Effect.void,
             store: {
               collections: () => undefined,
@@ -447,6 +702,7 @@ it.effect(
         Effect.gen(function* () {
           const pool = yield* entityPool({
             mintKey: () => "key",
+            replayedForMs: Number.POSITIVE_INFINITY,
             replayRefused: Effect.void,
             store: {
               collections: () => undefined,
@@ -481,5 +737,555 @@ it.effect(
         { ...reading, kept },
         { stored: { at: "9" }, loaded: [ADA.id], onDisk: false, kept: [KEPT.name] },
       );
+    }),
+);
+
+it.effect(
+  "a read that restores holds the rows it kept at the last launch, cut by what it keeps, before the service answers, and an owner's next whole answer deletes every row no read holds",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "account.sqlite");
+      const cold = { name: "cold", kind: "row", keeps: (row: Row) => row.id !== CY.id } as const;
+
+      yield* launch(file, (pool) =>
+        Effect.gen(function* () {
+          const owner = yield* standing(pool, { owns: true, restores: true, kept: KEPT });
+          const colder = yield* standing(pool, { restores: true, kept: cold });
+          yield* owner.rows.answer([ADA, BO, CY], { cursor: { at: "7" } });
+          yield* colder.rows.answer([BO, CY]);
+          yield* owner.rows.answer([CY, ADA], { cursor: { at: "8" } });
+        }),
+      );
+
+      const next = yield* launch(file, (pool) =>
+        Effect.gen(function* () {
+          const owner = yield* standing(pool, { owns: true, restores: true, kept: KEPT });
+          const colder = yield* standing(pool, { restores: true, kept: cold });
+          const restored = owner.rows.rows().map((row) => row.name);
+          const coldRestored = colder.rows.rows().map((row) => row.name);
+          const unkept = owner.rows.holds("d");
+          yield* owner.rows.answer([ADA], { cursor: { at: "9" } });
+
+          return {
+            restored,
+            coldRestored,
+            unkept,
+            answered: owner.rows.rows().map((row) => row.name),
+            ids: yield* keptIds(pool),
+          };
+        }),
+      );
+
+      assert.deepEqual(next, {
+        restored: ["Cy", "Ada"],
+        coldRestored: ["Bo"],
+        unkept: false,
+        answered: ["Ada"],
+        ids: ["a", "b"],
+      });
+    }),
+);
+
+it.effect(
+  "a stored kind asked for while its store is still opening waits for the store, and stands on disk",
+  () =>
+    Effect.gen(function* () {
+      const database = yield* opened(join(yield* folder, "account.sqlite"));
+      const settled = yield* Deferred.make<void>();
+      let open: CollectionsStore | undefined;
+
+      const onDisk = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const pool = yield* entityPool({
+            mintKey: () => "key",
+            replayedForMs: Number.POSITIVE_INFINITY,
+            replayRefused: Effect.void,
+            store: { collections: () => open, settled: Deferred.await(settled) },
+          });
+
+          const stood = yield* Effect.forkChild(standing(pool));
+
+          for (let turn = 0; turn < 10; turn += 1) yield* Effect.yieldNow;
+          open = database.collections;
+          yield* Deferred.succeed(settled, undefined);
+          yield* Fiber.join(stood);
+
+          return pool.standing(STORED)?.onDisk;
+        }),
+      ).pipe(Effect.ensuring(database.close));
+
+      assert.equal(onDisk, true);
+    }),
+);
+
+it.effect(
+  "a warmed stored kind holds its first window's rows until its store closes, and answers a press for that window with the window it holds",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "account.sqlite");
+
+      yield* launch(file, (pool) =>
+        Effect.gen(function* () {
+          const owner = yield* standing(pool, { owns: true, kept: KEPT });
+          yield* owner.rows.answer([ADA, BO, CY], { cursor: { at: "1" } });
+        }),
+      );
+
+      const built: ReturnType<typeof firstTwoOf>[] = [];
+      let preloads = 0;
+
+      const counted: typeof FIRST_TWO = {
+        ...FIRST_TWO,
+        first: (rows) => {
+          const window = firstTwoOf(rows);
+          const preload = window.preload.bind(window);
+          window.preload = () => {
+            preloads += 1;
+
+            return preload();
+          };
+
+          built.push(window);
+
+          return window;
+        },
+      };
+
+      const held = yield* launch(file, (pool) =>
+        Effect.gen(function* () {
+          const [, pressed] = yield* Effect.all([pool.warm(counted), pool.first(counted)], {
+            concurrency: "unbounded",
+          });
+
+          const collection = yield* pool.collection(counted);
+          const shown = pressed?.toArray.map((row) => row.id);
+          const again = yield* pool.first(counted);
+
+          return {
+            kept: [...collection.keys()].sort(),
+            shown,
+            warmed: pressed === built[0] && again === built[0],
+          };
+        }),
+      );
+
+      assert.deepEqual(
+        { ...held, built: built.length, preloads },
+        { kept: [BO.id, CY.id], shown: [CY.id, BO.id], warmed: true, built: 1, preloads: 1 },
+      );
+    }),
+);
+
+it.effect(
+  "a stored kind whose first window failed to load lets that window go once, and is warmed again on the next ask",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "account.sqlite");
+      let asked = 0;
+      let cleaned = 0;
+
+      const failingOnce: RowKind<Row, FieldChange<Row>> = {
+        ...FIRST_TWO,
+        first: (rows) => {
+          asked += 1;
+
+          return asked === 1
+            ? {
+                preload: () => Promise.reject(new Error("not loaded")),
+                cleanup: async () => {
+                  cleaned += 1;
+                },
+              }
+            : createLiveQueryCollection({
+                query: (q) =>
+                  q
+                    .from({ row: rows })
+                    .orderBy(({ row }) => row.name, { direction: "desc", stringSort: "lexical" })
+                    .limit(2),
+                startSync: true,
+              });
+        },
+      };
+
+      yield* launch(file, (pool) =>
+        Effect.gen(function* () {
+          const owner = yield* standing(pool, { owns: true, kept: KEPT });
+          yield* owner.rows.answer([ADA, BO, CY], { cursor: { at: "1" } });
+        }),
+      );
+
+      const held = yield* launch(file, (pool) =>
+        Effect.gen(function* () {
+          yield* pool.warm(failingOnce);
+          yield* pool.warm(failingOnce);
+          const collection = yield* pool.collection(failingOnce);
+
+          return [...collection.keys()].sort();
+        }),
+      );
+
+      assert.deepEqual({ held, cleaned }, { held: [BO.id, CY.id], cleaned: 1 });
+    }),
+);
+
+it.effect(
+  "a read that restores takes no cursor where it kept no held keys, so it reads its rows whole again rather than moves over an empty set",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "account.sqlite");
+
+      yield* launch(file, (pool) =>
+        Effect.gen(function* () {
+          const owner = yield* standing(pool, { owns: true, kept: KEPT });
+          yield* owner.rows.answer([ADA, BO], { cursor: { at: "7" } });
+        }),
+      );
+
+      const next = yield* launch(file, (pool) =>
+        Effect.gen(function* () {
+          const owner = yield* standing(pool, { owns: true, restores: true, kept: KEPT });
+
+          return { stored: owner.rows.stored, loaded: owner.rows.loaded };
+        }),
+      );
+
+      assert.deepEqual(next, { stored: undefined, loaded: false });
+    }),
+);
+
+it.effect(
+  "a stale row a moved answer carries does not decide whether a restoring read keeps the row it holds",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "account.sqlite");
+      const keeping = { ...KEPT, keeps: (row: Row) => row.name !== "Left" } as const;
+
+      yield* launch(file, (pool) =>
+        Effect.gen(function* () {
+          const owner = yield* standing(pool, { owns: true, restores: true, kept: keeping });
+          yield* owner.rows.answer([ADA], { at: 5n, cursor: { at: "5" } });
+          yield* owner.rows.answer([{ ...ADA, name: "Left" }], { at: 3n, gone: [] });
+        }),
+      );
+
+      const restored = yield* launch(file, (pool) =>
+        Effect.map(standing(pool, { owns: true, restores: true, kept: keeping }), (owner) =>
+          owner.rows.rows().map((row) => row.name),
+        ),
+      );
+
+      assert.deepEqual(restored, ["Ada"]);
+    }),
+);
+
+const RANKED = (row: Row) => -row.name.charCodeAt(0);
+
+function seededHeld(file: string) {
+  return launch(file, (pool) =>
+    Effect.gen(function* () {
+      const owner = yield* standing(pool, {
+        owns: true,
+        restores: true,
+        ranks: RANKED,
+        kept: KEPT,
+      });
+
+      yield* owner.rows.answer([ADA, BO, CY], { cursor: { at: "7" } });
+    }),
+  );
+}
+
+const firstOfHeld = (held: readonly string[]) => ({
+  where: new IR.Func("in", [new IR.PropRef(["id"]), new IR.Value(held.slice(0, 1))]),
+});
+
+const keyedHeld = (keys: readonly string[]) => ({
+  where: new IR.Func("in", [new IR.PropRef(["id"]), new IR.Value([...keys])]),
+});
+
+function restoringFirst(pool: EntityPool, restores: RestoredBehind = { first: firstOfHeld }) {
+  return standing(pool, { owns: true, restores, ranks: RANKED, kept: KEPT });
+}
+
+const names = (rows: HeldRows<Row, FieldChange<Row>>) => rows.rows().map((row) => row.name);
+
+it.effect.each([
+  ["whole", { first: firstOfHeld }],
+  ["by their keys", { first: firstOfHeld, keyed: keyedHeld }],
+] as const)(
+  "a read restoring behind a first window stands with the first of its held keys read from disk, and once restored, the rest read %s, draws those same rows, in place, with the rest after them",
+  ([, restores]) =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "account.sqlite");
+      yield* seededHeld(file);
+
+      const seen = yield* launch(file, (pool) =>
+        Effect.gen(function* () {
+          const owner = yield* restoringFirst(pool, restores);
+          const atStand = owner.rows.rows();
+          yield* owner.rows.restored;
+          const restored = owner.rows.rows();
+
+          return {
+            atStand: atStand.map((row) => row.name),
+            restored: restored.map((row) => row.name),
+            sameRow: restored[0] === atStand[0],
+          };
+        }),
+      );
+
+      assert.deepEqual(seen, { atStand: ["Cy"], restored: ["Cy", "Bo", "Ada"], sameRow: true });
+    }),
+);
+
+const MANY: readonly Row[] = Array.from({ length: 250 }, (_, at) => ({
+  id: `m${String(at).padStart(3, "0")}`,
+  name: `Row ${at}`,
+}));
+
+const BY_ID = (row: Row) => Number(row.id.slice(1));
+
+it.effect("a read restoring more held keys than one part reads every part, in rank order", () =>
+  Effect.gen(function* () {
+    const file = join(yield* folder, "account.sqlite");
+    const read = { owns: true, ranks: BY_ID, kept: KEPT } as const;
+
+    yield* launch(file, (pool) =>
+      Effect.gen(function* () {
+        const owner = yield* standing(pool, { ...read, restores: true });
+        yield* owner.rows.answer(MANY, { cursor: { at: "7" } });
+      }),
+    );
+
+    const restored = yield* launch(file, (pool) =>
+      Effect.gen(function* () {
+        const owner = yield* standing(pool, {
+          ...read,
+          restores: { first: firstOfHeld, keyed: keyedHeld },
+        });
+
+        yield* owner.rows.restored;
+
+        return names(owner.rows);
+      }),
+    );
+
+    assert.deepEqual(
+      restored,
+      MANY.map((row) => row.name),
+    );
+  }),
+);
+
+it.effect(
+  "a write made after a read stands with its first window and before it is restored lands, in the read and on disk",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "account.sqlite");
+      yield* seededHeld(file);
+
+      const seen = yield* launch(file, (pool) =>
+        Effect.gen(function* () {
+          const owner = yield* restoringFirst(pool);
+          yield* pool.write(writing(RENAMED, undefined), CY.id);
+          const written = names(owner.rows);
+          yield* owner.rows.restored;
+
+          return { written, restored: names(owner.rows) };
+        }),
+      );
+
+      assert.deepEqual(seen, { written: ["Renamed"], restored: ["Renamed", "Bo", "Ada"] });
+      assert.deepEqual(yield* launch(file, keptRows), [
+        ["a", "Ada"],
+        ["b", "Bo"],
+        ["c", "Renamed"],
+      ]);
+    }),
+);
+
+it.effect(
+  "a write confirmed on a held key before its part is restored lands, in the read and on disk",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "account.sqlite");
+      yield* seededHeld(file);
+
+      const seen = yield* launch(file, (pool) =>
+        Effect.gen(function* () {
+          const owner = yield* restoringFirst(pool, { first: firstOfHeld, keyed: keyedHeld });
+          yield* pool.write(writing(RENAMED, undefined), BO.id);
+          yield* owner.rows.restored;
+
+          return names(owner.rows);
+        }),
+      );
+
+      assert.deepEqual(seen, ["Cy", "Renamed", "Ada"]);
+      assert.deepEqual(yield* launch(file, keptRows), [
+        ["a", "Ada"],
+        ["b", "Renamed"],
+        ["c", "Cy"],
+      ]);
+    }),
+);
+
+it.effect(
+  "a read restoring behind a first window whose read from disk fails stands with its held rows restored whole",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "account.sqlite");
+      yield* seededHeld(file);
+
+      const refused: ReadsThrough = () => () => Promise.reject(new Error("refused"));
+
+      const seen = yield* launch(
+        file,
+        (pool) => Effect.map(restoringFirst(pool), (owner) => names(owner.rows)),
+        refused,
+      );
+
+      assert.deepEqual(seen, ["Cy", "Bo", "Ada"]);
+    }),
+);
+
+it.effect(
+  "a first window read from disk before an owner's whole answer, and handed over after it, brings back no row that answer left out",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "account.sqlite");
+      yield* seededHeld(file);
+
+      const read = Promise.withResolvers<void>();
+      const handed = Promise.withResolvers<void>();
+
+      const held: ReadsThrough = (through) => async (options) => {
+        const rows = await through(options);
+
+        read.resolve();
+        await handed.promise;
+
+        return rows;
+      };
+
+      const seen = yield* launch(
+        file,
+        (pool) =>
+          Effect.gen(function* () {
+            const restoring = yield* Effect.forkChild(restoringFirst(pool));
+
+            yield* Effect.promise(() => read.promise);
+
+            const owner = yield* standing(pool, {
+              owns: true,
+              kept: { name: "owner", kind: "row" },
+            });
+
+            yield* owner.rows.answer([ADA, BO], { cursor: { at: "8" } });
+            handed.resolve();
+            const restored = yield* Fiber.join(restoring);
+            const atStand = names(restored.rows);
+            yield* restored.rows.restored;
+
+            return { atStand, restored: names(restored.rows) };
+          }),
+        held,
+      );
+
+      assert.deepEqual(seen, { atStand: [], restored: ["Bo", "Ada"] });
+    }),
+);
+
+it.effect(
+  "a moved answer heard after a read stands with its first window and before it is restored is applied over the rows it restores",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "account.sqlite");
+      yield* seededHeld(file);
+
+      const seen = yield* launch(file, (pool) =>
+        Effect.gen(function* () {
+          const owner = yield* restoringFirst(pool);
+          yield* owner.rows.answer(
+            [
+              { ...BO, name: "Bob" },
+              { ...CY, name: "Cyd" },
+            ],
+            { gone: [] },
+          );
+
+          return names(owner.rows);
+        }),
+      );
+
+      assert.deepEqual(seen, ["Cyd", "Bob", "Ada"]);
+    }),
+);
+
+const OTHER: RowKind<Row, FieldChange<Row>> = {
+  ...fieldKind((row: Row) => row.id),
+  stored: { name: "other", version: 1 },
+};
+
+it.effect(
+  "past the held-rows budget, the stored kind used longest ago that nothing holds lets go of its rows in memory, and its rows are read from disk again",
+  () =>
+    Effect.gen(function* () {
+      const database = yield* opened(join(yield* folder, "account.sqlite"));
+
+      const seen = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const budgeted = { ...database.collections, heldRows: 2 };
+          const pool = yield* poolOver(() => budgeted);
+          const plan = yield* standing(pool);
+          yield* plan.rows.answer([ADA, BO]);
+          yield* plan.letGo;
+          yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+          const withRoom = pool.row(STORED, ADA.id)?.name;
+          const other = yield* standing(pool, {}, OTHER);
+          yield* other.rows.answer([CY, { id: "d", name: "Di" }, { id: "e", name: "Ev" }]);
+          yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+
+          return {
+            withRoom,
+            pastBudget: pool.row(STORED, ADA.id)?.name,
+            inUse: pool.row(OTHER, CY.id)?.name,
+            fromDisk: yield* keptIds(pool),
+          };
+        }),
+      ).pipe(Effect.ensuring(database.close));
+
+      assert.deepEqual(seen, {
+        withRoom: "Ada",
+        pastBudget: undefined,
+        inUse: "Cy",
+        fromDisk: [ADA.id, BO.id],
+      });
+    }),
+);
+
+it.effect(
+  "a memory warning releases every stored kind nothing holds, an empty one included, and keeps the one a read holds",
+  () =>
+    Effect.gen(function* () {
+      const database = yield* opened(join(yield* folder, "account.sqlite"));
+
+      const seen = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const pool = yield* poolOver(() => database.collections);
+          const plan = yield* standing(pool);
+          yield* plan.letGo;
+          const other = yield* standing(pool, {}, OTHER);
+          yield* other.rows.answer([CY]);
+          yield* pool.relieve;
+
+          return {
+            empty: pool.standing(STORED) === undefined,
+            held: pool.row(OTHER, CY.id)?.name,
+          };
+        }),
+      ).pipe(Effect.ensuring(database.close));
+
+      assert.deepEqual(seen, { empty: true, held: "Cy" });
     }),
 );

@@ -1,9 +1,14 @@
 import { literalsReadingUnknown } from "@repo/wire";
-import { Schema as EffectSchema, Struct } from "effect";
+import { Schema as EffectSchema, Equal, Struct } from "effect";
 import { AGENT_BOUNDS } from "./agent-wire.js";
 import { refuses } from "./contract/base.js";
 import { inboxOfLiveRows, SCOPE_INBOX_PARTS } from "./inbox-live.js";
-import { type InboxItem, inboxAnswersSchema, inboxItemSchema } from "./inbox-wire.js";
+import {
+  type InboxAnswers,
+  type InboxItem,
+  inboxAnswersSchema,
+  inboxItemSchema,
+} from "./inbox-wire.js";
 import {
   LIVE_MODE,
   LIVE_PARAM,
@@ -79,9 +84,10 @@ export const managerChatPinAnswerSchema = EffectSchema.Struct({
 });
 
 export const managerChatEditRequestSchema = EffectSchema.Struct({
-  text: trimmedText(AGENT_BOUNDS.MAX_MESSAGE_CHARS),
+  text: EffectSchema.Trim.check(EffectSchema.isMaxLength(AGENT_BOUNDS.MAX_MESSAGE_CHARS)),
   clientKey: trimmedText(AGENT_BOUNDS.MAX_KEY_CHARS),
-});
+  answers: EffectSchema.optionalKey(inboxAnswersSchema),
+}).check(EffectSchema.makeFilter(({ text, answers }) => text !== "" || answers !== undefined));
 
 export type ManagerChatEditRequest = typeof managerChatEditRequestSchema.Type;
 
@@ -120,7 +126,7 @@ function reactionCount(
   return counted;
 }
 
-function withReaction(
+export function withReaction(
   reactions: readonly ManagerChatReactionCount[],
   kind: string,
   reacted: boolean,
@@ -234,6 +240,7 @@ export const managerChatMessageRowFields = {
   reactorUserIds: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
   pinnedAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
   pinnedByName: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
+  pinnedById: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
 };
 
 const managerChatThreadSummaryFields = {
@@ -270,7 +277,7 @@ const MESSAGES = liveRows({
   order: [["seq", ORDER.DESC]],
 });
 
-export const MANAGER_CHAT_SETTLED_ROWS = { API_VERSION: 16, SERVED: "1" } as const;
+export const MANAGER_CHAT_SETTLED_ROWS = { API_VERSION: 16, SERVED: "1", WORDLESS: "2" } as const;
 
 export const MANAGER_CHAT_READ = liveRead({
   name: "managerChat",
@@ -440,7 +447,7 @@ type ThreadLists =
   | "replierFirstAts"
   | "askedReplyIds";
 
-type PinFields = "pinnedAt" | "pinnedByName";
+type PinFields = "pinnedAt" | "pinnedByName" | "pinnedById";
 
 type ReactionLists =
   | "reactionKinds"
@@ -505,6 +512,7 @@ export function managerChatMessageOf<Row extends ManagerChatMessageRow>(
   readonly slackMirrored?: true;
   readonly pinnedAt?: number;
   readonly pinnedByName?: string | null;
+  readonly pinnedById?: string | null;
 } {
   const {
     reactionKinds,
@@ -524,13 +532,19 @@ export function managerChatMessageOf<Row extends ManagerChatMessageRow>(
     slackMirrored,
     pinnedAt,
     pinnedByName,
+    pinnedById,
     ...unpinned
   } = row;
 
   const rest =
     pinnedAt === undefined || pinnedAt === null
       ? unpinned
-      : { ...unpinned, pinnedAt, pinnedByName: pinnedByName ?? null };
+      : {
+          ...unpinned,
+          pinnedAt,
+          pinnedByName: pinnedByName ?? null,
+          pinnedById: pinnedById ?? null,
+        };
 
   const thread = threadSummaryOf({
     ...(replyCount === undefined ? undefined : { replyCount }),
@@ -590,6 +604,7 @@ export interface ManagerChatPinPress {
   readonly pinned: boolean;
   readonly pinnedAt: number;
   readonly pinnedByName: string | null;
+  readonly pinnedById?: string | null;
 }
 
 export function isChatPinned(message: Pick<ManagerChatLiveMessage, "pinnedAt">): boolean {
@@ -598,7 +613,7 @@ export function isChatPinned(message: Pick<ManagerChatLiveMessage, "pinnedAt">):
 
 export function withPinPress<Message extends ManagerChatLiveMessage>(
   messages: readonly Message[],
-  { messageId, pinned, pinnedAt, pinnedByName }: ManagerChatPinPress,
+  { messageId, pinned, pinnedAt, pinnedByName, pinnedById }: ManagerChatPinPress,
 ): readonly Message[] {
   const at = messages.findIndex((message) => message.id === messageId);
   const message = messages[at];
@@ -608,27 +623,50 @@ export function withPinPress<Message extends ManagerChatLiveMessage>(
   return messages.with(
     at,
     pinned
-      ? { ...message, pinnedAt, pinnedByName }
-      : { ...message, pinnedAt: null, pinnedByName: null },
+      ? { ...message, pinnedAt, pinnedByName, pinnedById: pinnedById ?? null }
+      : { ...message, pinnedAt: null, pinnedByName: null, pinnedById: null },
   );
 }
 
 export interface ManagerChatEditPress {
   readonly messageId: string;
   readonly text: string;
+  readonly answers?: InboxAnswers | undefined;
   readonly editedAt: number;
+}
+
+interface EditedRow {
+  readonly text: string;
+  readonly answers?: InboxAnswers | null | undefined;
+  readonly editedAt: number | null;
+}
+
+export function chatEditPressed<Row extends EditedRow>(
+  row: Row,
+  { text, answers }: Pick<ManagerChatEditPress, "text" | "answers">,
+  editedAt: number,
+): Partial<Pick<Row, "text" | "answers" | "editedAt">> {
+  const was = row.answers ?? undefined;
+  const repicked = answers !== undefined && was !== undefined && !Equal.equals(was, answers);
+
+  if (row.text === text && !repicked) return {};
+
+  return repicked ? { text, answers, editedAt } : { text, editedAt };
 }
 
 export function withEditPress<Message extends ManagerChatLiveMessage>(
   messages: readonly Message[],
-  { messageId, text, editedAt }: ManagerChatEditPress,
+  { messageId, editedAt, ...press }: ManagerChatEditPress,
 ): readonly Message[] {
   const at = messages.findIndex((message) => message.id === messageId);
   const message = messages[at];
 
-  if (message === undefined || message.text === text) return messages;
+  if (message === undefined) return messages;
+  const changed = chatEditPressed(message, press, editedAt);
 
-  return messages.with(at, { ...message, text, editedAt });
+  return Object.keys(changed).length === 0
+    ? messages
+    : messages.with(at, { ...message, ...changed });
 }
 
 export function managerChatPageOf(

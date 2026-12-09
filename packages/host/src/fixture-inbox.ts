@@ -42,6 +42,7 @@ import {
   type AgentStatus,
   type AgentSummary,
   CHECK_SUMMARY,
+  FROM_MESSAGE_HOW,
   MANAGER_ROLE,
   PULL_REQUEST_STATE,
   QUEUE_CHANGE,
@@ -118,11 +119,16 @@ import {
   INTEGRATION_PROVIDER_LIST,
   INTEGRATION_STATUS,
 } from "@repo/features/integration-wire";
+import type { LaterLiveRow } from "@repo/features/later-live";
+import type { LaterChangeParams, LaterPutParams } from "@repo/features/later-view";
+import { LATER_SUBJECT, type LaterSubject } from "@repo/features/later-wire";
+import { laterRowOn } from "@repo/features/later-words";
 import { LINK_DESTINATION, linkOf, mentionMarkdownLink } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { MachineAskLine } from "@repo/features/machine-ask-live";
 import type { MachineLine } from "@repo/features/machine-live";
 import {
+  chatEditPressed,
   isChatPinned,
   MANAGER_CHAT_AUTHOR,
   MANAGER_CHAT_REACTION,
@@ -231,6 +237,12 @@ import {
   fixtureDescriptionTranscript,
 } from "./fixture-description-agent.js";
 import {
+  type DeviceMarksStaged,
+  deviceMessagesAppState,
+  devicePinPressed,
+  deviceReactionPressed,
+} from "./fixture-device-messages.js";
+import {
   FIXTURE_ENDED_AGENT_IDS,
   fixtureEndedAgent,
   fixtureEndedTranscript,
@@ -333,6 +345,7 @@ const STAGED_PROFILES: ReadonlySet<string> = new Set<string>([
   RUN_PROFILE.INBOX_MANAGER_APART,
   RUN_PROFILE.INBOX_MANAGER_TOP,
   RUN_PROFILE.INBOX_ASKS,
+  RUN_PROFILE.INBOX_DEVICE_MESSAGES,
   RUN_PROFILE.PERSON,
   RUN_PROFILE.TASKS_OPEN,
 ]);
@@ -384,7 +397,19 @@ const AGENT = {
   ALERTS_MANAGER: "b5b6d859-9a7c-4d3b-85e6-2b3c4d5e6f70",
   ALERTS: "c6c7e96a-ab8d-4e4c-96f7-3c4d5e6f7081",
   CHIEF_OF_STAFF: "d7d8fa7b-bc9e-4f5d-a708-4d5e6f708192",
+  FLAKE_CHECK: "e8e9ab8c-cdaf-4a6e-b819-5e6f708192a3",
 } as const;
+
+const MANAGER_ASKED = {
+  INVITES: "e0f5a612",
+  DIGEST: "3f6a1c84",
+  DOCS: "4a7b2d95",
+  FLAKE: "5b8c3ea6",
+} as const;
+
+function fromManagerChat(chatId: string): NonNullable<TaskSummary["fromMessage"]> {
+  return { agentId: AGENT.MANAGER, chatId, how: FROM_MESSAGE_HOW.NAMED };
+}
 
 const MODEL = "anthropic/claude-opus-5.5";
 
@@ -930,7 +955,55 @@ const INBOXES: ReadonlyMap<string, readonly InboxItem[]> = new Map([
   [TASK.ROUNDING, [...ROUNDING_ITEMS, NEWER_ASK_ITEM]],
 ]);
 
+const CLOSED_WITH_NOTE = item(
+  27,
+  AGENT.ROUNDING,
+  "rounding-display",
+  "Show half-cents on the invoice?",
+  [
+    agentSaid(
+      350,
+      5 * DAY,
+      "The invoice could show the half-cent before it rounds, so a customer sees why a line came out a cent up. Worth it?",
+    ),
+    adaSaid(351, 5 * DAY - HOUR, "Not needed: the statement already explains rounding."),
+  ],
+  {
+    status: INBOX_STATUS.CLOSED,
+    closedBy: ADA,
+    needsReply: false,
+    settledAt: LANDED - 5 * DAY + HOUR,
+  },
+);
+
+const DEVICE_INBOXES: ReadonlyMap<string, readonly InboxItem[]> = new Map([
+  ...INBOXES,
+  [TASK.ROUNDING, [...ROUNDING_ITEMS, NEWER_ASK_ITEM, CLOSED_WITH_NOTE]],
+]);
+
+const DEVICE_MARKS: DeviceMarksStaged = {
+  reactions: [
+    { messageId: fixtureId(106), kind: MANAGER_CHAT_REACTION.THUMBS_UP, by: GRACE },
+    { messageId: fixtureId(112), kind: MANAGER_CHAT_REACTION.THUMBS_UP, by: GRACE },
+    { messageId: fixtureId(351), kind: MANAGER_CHAT_REACTION.THUMBS_UP, by: GRACE },
+    { messageId: fixtureId(621), kind: MANAGER_CHAT_REACTION.THUMBS_UP, by: GRACE },
+  ],
+  pins: [
+    {
+      messageId: fixtureId(111),
+      pinned: true,
+      pinnedAt: LANDED - HOUR,
+      pinnedByName: GRACE.name,
+      pinnedById: GRACE.userId,
+    },
+  ],
+};
+
+const DEVICE_UNTWINNED: ReadonlySet<string> = new Set(["f2b8d415"]);
+
 const MANAGER_THREAD_ROOT = "7b2d40e8";
+
+const MANAGER_DUE_REPLY = "5d9e2a70";
 
 const MANAGER_ASK_ROOT = "a3c9e1f4";
 
@@ -1079,7 +1152,65 @@ const ASKS_MANAGER_ITEMS: readonly InboxItem[] = [
       ...OPEN,
     }),
   ]),
+  item(74, AGENT.MANAGER, "digest-send-day", "Which day does the digest go out?", [
+    agentSaid(
+      740,
+      9 * HOUR,
+      "The digest can go out on Monday morning, to start the week, or on Friday afternoon, to close it. Which day?",
+      {
+        type: INBOX_ASK.DECIDE,
+        options: [
+          { label: "Monday morning", detail: "Readers plan the week from it." },
+          { label: "Friday afternoon", detail: "Readers see what shipped before the weekend." },
+        ],
+        recommended: "Monday morning",
+        ...OPEN,
+      },
+    ),
+    adaSaid(
+      741,
+      8 * HOUR,
+      "Before I pick: how many readers open a Friday mail at all? Our last survey said most of the team reads mail on Monday, but the support folks read it on Friday.",
+    ),
+    adaSaid(
+      742,
+      7 * HOUR,
+      "I asked Grace. She thinks Monday, since the digest names what's still waiting on someone, and that's what a Monday needs.",
+    ),
+    adaSaid(
+      743,
+      6 * HOUR,
+      "One more thought: whichever day it is, the digest should name the week it covers in its subject, so a late reader knows what they're reading.",
+    ),
+    adaSaid(
+      744,
+      5 * HOUR,
+      "And it should skip a week where nothing merged, rather than send an empty digest that reads as a mistake.",
+    ),
+    adaSaid(
+      745,
+      4 * HOUR,
+      "Grace sent the numbers: two thirds of the team open the Monday mail before ten, and fewer than half open a Friday one at all.",
+    ),
+    adaSaid(
+      746,
+      3 * HOUR,
+      "Support reads on Friday because their week ends there, but they'd read a Monday digest too if it named their open tickets.",
+    ),
+    adaSaid(
+      747,
+      2 * HOUR,
+      "So the digest should carry a section for support's open tickets, whichever day it goes out. I'll add that to the sections thread.",
+    ),
+    adaSaid(
+      748,
+      HOUR,
+      "I'll pick the day after one more look at the numbers. Hold the schedule until then.",
+    ),
+  ]),
 ];
+
+const DEVICE_ITEMS = [...DEVICE_INBOXES.values(), AGENT_INBOXES[AGENT.MANAGER]].flat();
 
 const ASKS_AGENT_INBOXES = {
   ...AGENT_INBOXES,
@@ -1400,13 +1531,18 @@ const PLACED_MANAGERS: readonly AgentSummary[] = [
     ...agentOn(AGENT.DOCS_MANAGER, "", "Docs manager", AGENT_STATUS.COMPLETED, DAY),
     taskId: null,
     kind: AGENT_KIND.MANAGER,
+    fromMessage: fromManagerChat(MANAGER_ASKED.DOCS),
     face: { character: MANAGER_FACE_CHARACTER.MUG, color: MANAGER_FACE_COLOR.GREEN },
   },
   {
     ...agentOn(AGENT.TRIAGE_MANAGER, "", "Triage manager", AGENT_STATUS.COMPLETED, 2 * DAY),
     taskId: null,
     kind: AGENT_KIND.MANAGER,
-    face: { character: MANAGER_FACE_CHARACTER.GHOST, color: MANAGER_FACE_COLOR.PURPLE },
+    face: {
+      character: MANAGER_FACE_CHARACTER.GHOST,
+      color: MANAGER_FACE_COLOR.PURPLE,
+      glyph: "bug",
+    },
   },
   {
     ...agentOn(AGENT.ALERTS_MANAGER, "", "Alerts manager", AGENT_STATUS.COMPLETED, 3 * DAY),
@@ -1433,6 +1569,19 @@ const MANAGER_PINS = [
 ];
 
 const ALERTS_FAILED_AGO = 70 * MINUTE;
+
+const FLAKE_CHECK_AGENT: AgentSummary = {
+  ...agentOn(
+    AGENT.FLAKE_CHECK,
+    "",
+    "Find why the rounding test flakes",
+    AGENT_STATUS.RUNNING,
+    90 * MINUTE,
+  ),
+  taskId: null,
+  startedByAgentId: AGENT.MANAGER,
+  fromMessage: fromManagerChat(MANAGER_ASKED.FLAKE),
+};
 
 const FAILED_ALERTS_AGENT: AgentSummary = {
   ...agentOn(AGENT.ALERTS, LISTED.ALERTS, "Wire usage alerts", AGENT_STATUS.FAILED, 2 * HOUR),
@@ -1468,6 +1617,7 @@ const DIGEST_TASK: TaskSummary = {
   ownerId: ADA.userId,
   createdBy: ADA,
   assignee: ADA,
+  fromMessage: fromManagerChat(MANAGER_ASKED.DIGEST),
   pinnedAt: LANDED - 9 * DAY,
   blockedBy: [],
   blocks: [],
@@ -2096,7 +2246,14 @@ const INVITES_TASK: TaskSummary = {
 };
 
 function ownInvites(task: TaskSummary): TaskSummary {
-  return { ...task, ownerId: ADA.userId, createdBy: ADA, assignee: ADA, ...agentsLine(task.id) };
+  return {
+    ...task,
+    ownerId: ADA.userId,
+    createdBy: ADA,
+    assignee: ADA,
+    fromMessage: fromManagerChat(MANAGER_ASKED.INVITES),
+    ...agentsLine(task.id),
+  };
 }
 
 export function inboxTasksView(profile: string, list: ListedTasksView): ListedTasksView {
@@ -2157,6 +2314,12 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
     settledAt: LANDED - ALERTS_FAILED_AGO,
   };
 
+  const flakeCheckAgent = {
+    ...FLAKE_CHECK_AGENT,
+    workspaceId: FIXTURE_IDS.WORKSPACE,
+    repository: "ada/relay",
+  };
+
   const invitesAgent = AGENTS.get(TASK.INVITES);
 
   return {
@@ -2171,6 +2334,7 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
           agent.id !== manager.id &&
           agent.id !== chiefOfStaff.id &&
           agent.id !== failedAgent.id &&
+          agent.id !== flakeCheckAgent.id &&
           !placedManagers.some(({ id }) => id === agent.id) &&
           !followed.some(({ id }) => id === agent.id),
       ),
@@ -2179,6 +2343,7 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
       chiefOfStaff,
       ...placedManagers,
       failedAgent,
+      flakeCheckAgent,
     ],
     taskAgentPins: [
       ...(list.taskAgentPins ?? []).filter(
@@ -2694,8 +2859,58 @@ const CHIEF_OF_STAFF_CHAT: AppManagerChat = {
   ],
 };
 
+const MANAGER_LATER_TURN = "fixture-manager-turn-later";
+
 const MANAGER_CHAT: AppManagerChat = {
   messages: [
+    {
+      id: MANAGER_ASKED.FLAKE,
+      clientKey: "fixture-manager-chat-5b8c3ea6",
+      seq: 11,
+      authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+      authorUserId: ADA.userId,
+      authorName: ADA.name,
+      text: "And have an agent find out why the rounding test flakes. No task needed for that.",
+      attachments: [],
+      threadRoot: null,
+      broadcast: false,
+      turnId: MANAGER_LATER_TURN,
+      lineId: null,
+      createdAt: MANAGER_STARTED + 22 * MINUTE,
+      editedAt: null,
+    },
+    {
+      id: MANAGER_ASKED.DOCS,
+      clientKey: "fixture-manager-chat-4a7b2d95",
+      seq: 10,
+      authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+      authorUserId: ADA.userId,
+      authorName: ADA.name,
+      text: "Set up a Manager to look after the docs site.",
+      attachments: [],
+      threadRoot: null,
+      broadcast: false,
+      turnId: MANAGER_LATER_TURN,
+      lineId: null,
+      createdAt: MANAGER_STARTED + 21 * MINUTE,
+      editedAt: null,
+    },
+    {
+      id: MANAGER_ASKED.DIGEST,
+      clientKey: "fixture-manager-chat-3f6a1c84",
+      seq: 9,
+      authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+      authorUserId: ADA.userId,
+      authorName: ADA.name,
+      text: "Next, someone should write the weekly digest email.",
+      attachments: [],
+      threadRoot: null,
+      broadcast: false,
+      turnId: MANAGER_LATER_TURN,
+      lineId: null,
+      createdAt: MANAGER_STARTED + 20 * MINUTE,
+      editedAt: null,
+    },
     {
       id: "f2b8d415",
       clientKey: "fixture-manager-chat-f2b8d415",
@@ -2866,7 +3081,7 @@ const MANAGER_CHAT: AppManagerChat = {
       ],
     },
     {
-      id: "e0f5a612",
+      id: MANAGER_ASKED.INVITES,
       clientKey: "fixture-manager-chat-e0f5a612",
       seq: 1,
       authorKind: MANAGER_CHAT_AUTHOR.PERSON,
@@ -2992,6 +3207,120 @@ const LARGE_MANAGER_THREADS_PAGE: ManagerThreadsPageView = {
     ...Array.from({ length: LARGE_MANAGER_THREADS }, (_, n) => largeManagerThread(n)),
   ],
 };
+
+function itemHoldingMessage(messageId: string): InboxItem | undefined {
+  return [...INBOXES.values(), ...Object.values(ASKS_AGENT_INBOXES)]
+    .flat()
+    .find((each) => each.thread?.some((message) => message.id === messageId));
+}
+
+function stagedLaterSubject(subject: LaterSubject): LaterLiveRow["subject"] {
+  if (!("chatId" in subject)) {
+    const held = stagedItem(subject.itemId);
+
+    const message = held?.thread?.find((each) => each.id === subject.messageId);
+    const twin = MANAGER_CHAT.messages.find((each) => each.inboxMessageId === subject.messageId);
+
+    return {
+      kind: LATER_SUBJECT.MESSAGE,
+      messageId: subject.messageId,
+      agentId: twin === undefined ? (held?.agentId ?? null) : AGENT.MANAGER,
+      chatId: twin?.id ?? null,
+      threadRoot: null,
+      itemId: subject.itemId,
+      taskId: null,
+      title: held?.title ?? null,
+      authorUserId: null,
+      authorName: null,
+      preview: message?.text ?? "",
+      sentAt: message?.createdAt ?? LANDED,
+    };
+  }
+
+  const message = MANAGER_CHAT.messages.find((each) => each.id === subject.chatId);
+  const inboxMessageId = message?.inboxMessageId ?? undefined;
+  const holder = inboxMessageId === undefined ? undefined : itemHoldingMessage(inboxMessageId);
+
+  return {
+    kind: LATER_SUBJECT.MESSAGE,
+    messageId: inboxMessageId ?? subject.chatId,
+    agentId: subject.agentId,
+    chatId: subject.chatId,
+    threadRoot: message?.threadRoot ?? null,
+    itemId: holder?.id ?? null,
+    taskId: null,
+    title: "Release manager",
+    authorUserId: message?.authorUserId ?? null,
+    authorName: message?.authorName ?? null,
+    preview: message?.text ?? "",
+    sentAt: message?.createdAt ?? LANDED,
+  };
+}
+
+function stagedLater(id: string, subject: LaterSubject, remindAt: number | null): LaterLiveRow {
+  return {
+    id,
+    subject: stagedLaterSubject(subject),
+    savedAt: LANDED - HOUR,
+    remindAt,
+    completedAt: null,
+  };
+}
+
+let laterRows: readonly LaterLiveRow[] = [
+  stagedLater(
+    fixtureId(9701),
+    { kind: LATER_SUBJECT.MESSAGE, agentId: AGENT.MANAGER, chatId: "e0f5a612" },
+    null,
+  ),
+  stagedLater(
+    fixtureId(9702),
+    { kind: LATER_SUBJECT.MESSAGE, agentId: AGENT.MANAGER, chatId: "9a41c6d2" },
+    LANDED + DAY,
+  ),
+  stagedLater(
+    fixtureId(9704),
+    { kind: LATER_SUBJECT.MESSAGE, itemId: fixtureId(60), messageId: fixtureId(600) },
+    LANDED + 3 * HOUR,
+  ),
+  stagedLater(
+    fixtureId(9703),
+    { kind: LATER_SUBJECT.MESSAGE, agentId: AGENT.MANAGER, chatId: MANAGER_THREAD_ROOT },
+    LANDED - 10 * MINUTE,
+  ),
+];
+
+let laterPuts = 0;
+
+function laterPut(subject: LaterSubject, remindAt: number | null): LaterLiveRow {
+  const standing = laterRowOn(laterRows, subject);
+
+  laterPuts += 1;
+  const row = { ...stagedLater(standing?.id ?? fixtureId(9800 + laterPuts), subject, remindAt) };
+  laterRows = [row, ...laterRows.filter((each) => each.id !== row.id)];
+
+  return row;
+}
+
+function laterChange(
+  id: string,
+  remindAt: number | null | undefined,
+  completed: boolean | undefined,
+): LaterLiveRow | undefined {
+  const standing = laterRows.find((row) => row.id === id);
+
+  if (standing === undefined) return undefined;
+
+  const row: LaterLiveRow = {
+    ...standing,
+    ...(remindAt === undefined ? undefined : { remindAt }),
+    ...(completed === undefined ? undefined : { completedAt: completed ? LANDED : null }),
+  };
+
+  laterRows = laterRows.map((each) => (each.id === id ? row : each));
+
+  return row;
+}
 
 let managerChatPresses: readonly ManagerChatReactionPress[] = [];
 
@@ -3652,7 +3981,24 @@ export function inboxAppState(
   workspaceIds: readonly string[],
 ): AppStateSnapshot {
   if (!STAGED_PROFILES.has(state.run.profile)) return state;
-  const inboxes = state.run.profile === RUN_PROFILE.INBOX_LARGE ? LARGE_INBOXES : INBOXES;
+  const laid = stagedInboxAppState(state, workspaceIds);
+
+  return state.run.profile === RUN_PROFILE.INBOX_DEVICE_MESSAGES
+    ? deviceMessagesAppState(laid, DEVICE_ITEMS, DEVICE_MARKS, DEVICE_UNTWINNED)
+    : laid;
+}
+
+function stagedInboxAppState(
+  state: AppStateSnapshot,
+  workspaceIds: readonly string[],
+): AppStateSnapshot {
+  const inboxes =
+    state.run.profile === RUN_PROFILE.INBOX_LARGE
+      ? LARGE_INBOXES
+      : state.run.profile === RUN_PROFILE.INBOX_DEVICE_MESSAGES
+        ? DEVICE_INBOXES
+        : INBOXES;
+
   const fed = Object.fromEntries([...inboxes].filter(([, items]) => items.length > 0));
 
   return {
@@ -3692,6 +4038,7 @@ export function inboxAppState(
       },
       [AGENT.CHIEF_OF_STAFF]: { rows: CHIEF_OF_STAFF_CHAT },
     },
+    [LIVE_READ.LATER]: { ...state[LIVE_READ.LATER], [ADA.userId]: { rows: laterRows } },
     [LIVE_READ.MANAGER_CHAT_PINS]: {
       ...state[LIVE_READ.MANAGER_CHAT_PINS],
       [AGENT.MANAGER]: { rows: pinnedManagerChat() },
@@ -3860,6 +4207,178 @@ export function viewChoicesAppState(
   return { ...state, [LIVE_READ.VIEW_CHOICES]: { ...held, [accountId]: { rows: kept } } };
 }
 
+export type KeptLater = readonly LaterLiveRow[];
+
+const LATER_AGENT_NAME = "Build teammate invitations";
+
+const RELEASE_MANAGER_NAME = "Release manager";
+
+const CHIEF_OF_STAFF_NAME = "Chief of Staff";
+
+const LATER_CHATS: ReadonlyMap<string, { readonly chat: AppManagerChat; readonly name: string }> =
+  new Map([
+    [AGENT.MANAGER, { chat: MANAGER_CHAT, name: RELEASE_MANAGER_NAME }],
+    [AGENT.CHIEF_OF_STAFF, { chat: CHIEF_OF_STAFF_CHAT, name: CHIEF_OF_STAFF_NAME }],
+  ]);
+
+type KeptChatSends = ReadonlyMap<string, readonly ManagerChatLiveMessage[]>;
+
+const NO_CHAT_SENDS: KeptChatSends = new Map();
+
+function laterChatSubject(
+  chatId: string,
+  agentId: string = AGENT.MANAGER,
+  sent: KeptChatSends = NO_CHAT_SENDS,
+): LaterLiveRow["subject"] {
+  const held = LATER_CHATS.get(agentId);
+
+  const message =
+    held?.chat.messages.find((each) => each.id === chatId) ??
+    sent.get(agentId)?.find((each) => each.id === chatId);
+
+  const title = held?.name ?? RELEASE_MANAGER_NAME;
+
+  return {
+    kind: LATER_SUBJECT.MESSAGE,
+    messageId: message?.inboxMessageId ?? fixtureId(chatId.length + 9800),
+    agentId,
+    chatId,
+    threadRoot: message?.threadRoot ?? null,
+    itemId: null,
+    taskId: null,
+    title,
+    authorUserId: message?.authorUserId ?? null,
+    authorName: message?.authorName ?? title,
+    preview: message?.text ?? "",
+    sentAt: message?.createdAt ?? LANDED,
+  };
+}
+
+function laterItemSubject(itemId: string, messageId: string): LaterLiveRow["subject"] {
+  const held = [...INVITES_ITEMS, ...DIGEST_ITEMS, ...ROUNDING_ITEMS, ...ASKS_MANAGER_ITEMS].find(
+    (each) => each.id === itemId,
+  );
+
+  const message = held?.thread?.find((each) => each.id === messageId);
+  const member = message?.author === INBOX_MESSAGE_AUTHOR.MEMBER ? message.member : undefined;
+
+  return {
+    kind: LATER_SUBJECT.MESSAGE,
+    messageId,
+    agentId: held?.agentId ?? null,
+    chatId: null,
+    threadRoot: null,
+    itemId,
+    taskId: null,
+    title: held?.title ?? null,
+    authorUserId: member?.userId ?? null,
+    authorName: member?.name ?? LATER_AGENT_NAME,
+    preview: message?.text ?? "",
+    sentAt: message?.createdAt ?? LANDED,
+  };
+}
+
+function laterSubjectRow(subject: LaterSubject, sent: KeptChatSends): LaterLiveRow["subject"] {
+  return "chatId" in subject
+    ? laterChatSubject(subject.chatId, subject.agentId, sent)
+    : laterItemSubject(subject.itemId, subject.messageId);
+}
+
+export const FIXTURE_LATER: KeptLater = [
+  {
+    id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c01",
+    subject: laterChatSubject(MANAGER_THREAD_ROOT),
+    savedAt: LANDED - 3 * HOUR,
+    remindAt: LANDED - 20 * MINUTE,
+    completedAt: null,
+  },
+  {
+    id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c02",
+    subject: laterItemSubject(fixtureId(2), fixtureId(102)),
+    savedAt: LANDED - 2 * HOUR,
+    remindAt: LANDED + DAY,
+    completedAt: null,
+  },
+  {
+    id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c03",
+    subject: laterChatSubject("e0f5a612"),
+    savedAt: LANDED - HOUR,
+    remindAt: null,
+    completedAt: null,
+  },
+  {
+    id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c04",
+    subject: laterItemSubject(fixtureId(1), fixtureId(101)),
+    savedAt: LANDED - DAY,
+    remindAt: LANDED - 4 * HOUR,
+    completedAt: LANDED - 3 * HOUR,
+  },
+];
+
+export function dueLaterKept(kept: KeptLater): KeptLater {
+  const on = { kind: LATER_SUBJECT.MESSAGE, agentId: AGENT.MANAGER, chatId: MANAGER_DUE_REPLY };
+
+  if (laterRowOn(kept, on) !== undefined) return kept;
+
+  return [
+    ...kept,
+    {
+      id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c05",
+      subject: laterChatSubject(MANAGER_DUE_REPLY),
+      savedAt: LANDED - 2 * HOUR,
+      remindAt: LANDED - 10 * MINUTE,
+      completedAt: null,
+    },
+  ];
+}
+
+export function laterPutKept(
+  kept: KeptLater,
+  { subject, remindAt }: LaterPutParams,
+  id: string,
+  now: number,
+  sent: KeptChatSends,
+): KeptLater {
+  const standing = laterRowOn(kept, subject);
+
+  if (standing !== undefined)
+    return kept.map((row) => (row === standing ? { ...row, remindAt, completedAt: null } : row));
+
+  return [
+    { id, subject: laterSubjectRow(subject, sent), savedAt: now, remindAt, completedAt: null },
+    ...kept,
+  ];
+}
+
+export function laterChangeKept(
+  kept: KeptLater,
+  { id, remindAt, completed }: LaterChangeParams,
+  now: number,
+): KeptLater {
+  return kept.map((row) =>
+    row.id !== id
+      ? row
+      : {
+          ...row,
+          ...(remindAt === undefined ? undefined : { remindAt }),
+          ...(completed === undefined ? undefined : { completedAt: completed ? now : null }),
+        },
+  );
+}
+
+export function laterRemoveKept(kept: KeptLater, id: string): KeptLater {
+  return kept.filter((row) => row.id !== id);
+}
+
+export function laterAppState(state: AppStateSnapshot, kept: KeptLater): AppStateSnapshot {
+  const accountId = signedInAccountId(state.account);
+  const held = state[LIVE_READ.LATER];
+
+  if (accountId === undefined || held[accountId]?.rows === kept) return state;
+
+  return { ...state, [LIVE_READ.LATER]: { ...held, [accountId]: { rows: kept } } };
+}
+
 const LANDED_WORDS =
   "The digest is ready to send. Should it go out at 9 AM, or wait for the weekly rollup?";
 
@@ -3904,7 +4423,7 @@ export function dueThreadReminders(): ThreadReminders {
 
   if (thread === undefined) return new Map();
 
-  return new Map([[thread.rootId, { until: thread.lastActivityAt, messageId: "5d9e2a70" }]]);
+  return new Map([[thread.rootId, { until: thread.lastActivityAt, messageId: MANAGER_DUE_REPLY }]]);
 }
 
 export function threadRemindersAppState(
@@ -4268,6 +4787,7 @@ function stagedAgents(): readonly AgentSummary[] {
     ...ENDED_AGENTS,
     FALLBACKS_AGENT,
     FAILED_ALERTS_AGENT,
+    FLAKE_CHECK_AGENT,
   ];
 }
 
@@ -4670,6 +5190,17 @@ const ANSWERS: StagedAnswers = {
   },
   [ACT_KIND.AGENTS_INBOX_READ_STATE]: ({ itemId, unread }) => ({ id: itemId, unread }),
   [ACT_KIND.AGENTS_REMIND_THREAD]: ({ thread, until }) => ({ thread, remindAt: until }),
+  [ACT_KIND.LATER_PUT]: ({ subject, remindAt }) => ({ item: laterPut(subject, remindAt) }),
+  [ACT_KIND.LATER_CHANGE]: ({ id, remindAt, completed }) => {
+    const item = laterChange(id, remindAt, completed);
+
+    return item === undefined ? { failure: AGENT_CALL_FAILURE.NOT_FOUND } : { item };
+  },
+  [ACT_KIND.LATER_REMOVE]: ({ id }) => {
+    laterRows = laterRows.filter((row) => row.id !== id);
+
+    return { id };
+  },
   [ACT_KIND.AGENTS_DONE_THREAD]: ({ thread, done }) => ({ thread, doneThrough: done ? 0 : null }),
   [ACT_KIND.AGENTS_INBOX_REMIND]: ({ itemId }) => {
     const held = stagedItem(itemId);
@@ -4868,7 +5399,7 @@ const ANSWERS: StagedAnswers = {
 
     return { changed: message !== undefined && was !== pinned };
   },
-  [ACT_KIND.AGENTS_CHAT_EDIT]: ({ agentId, messageId, text }) => {
+  [ACT_KIND.AGENTS_CHAT_EDIT]: ({ agentId, messageId, text, answers }) => {
     if (agentId !== AGENT.MANAGER) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
     const message = reactedManagerChat().messages.find((each) => each.id === messageId);
 
@@ -4876,8 +5407,13 @@ const ANSWERS: StagedAnswers = {
       return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
     }
 
-    if (message.text === text) return { changed: false };
-    managerChatEdits = [...managerChatEdits, { messageId, text, editedAt: MANAGER_STARTED + HOUR }];
+    const press = { messageId, text, answers, editedAt: MANAGER_STARTED + HOUR };
+
+    if (Object.keys(chatEditPressed(message, press, press.editedAt)).length === 0) {
+      return { changed: false };
+    }
+
+    managerChatEdits = [...managerChatEdits, press];
 
     return { changed: true };
   },
@@ -5140,12 +5676,54 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.LIVE_ACTIVITY_ENDED]: () => ({ done: true }),
 };
 
+function deviceAnswer(
+  kind: PortActKind,
+  payload: PortActPayload<PortActKind>,
+): PortActResult<PortActKind> | undefined {
+  if (kind === ACT_KIND.AGENTS_CHAT_REACT) {
+    // SAFETY: the act port pairs each kind with its own payload, and the kind is a reaction's.
+    const press = payload as PortActPayload<typeof ACT_KIND.AGENTS_CHAT_REACT>;
+    const { agentId, messageId, kind: reaction, reacted, emoji } = press;
+
+    const pressed = {
+      messageId,
+      kind: reaction,
+      reacted,
+      ...(emoji === undefined ? undefined : { emoji }),
+    };
+
+    return deviceReactionPressed(DEVICE_ITEMS, agentId, pressed) ? { changed: true } : undefined;
+  }
+
+  if (kind !== ACT_KIND.AGENTS_CHAT_PIN) return undefined;
+
+  // SAFETY: as above, the kind is a pin's.
+  const { agentId, messageId, pinned, pinnedByName } = payload as PortActPayload<
+    typeof ACT_KIND.AGENTS_CHAT_PIN
+  >;
+
+  const pressed = {
+    messageId,
+    pinned,
+    pinnedAt: LANDED,
+    pinnedByName: pinnedByName ?? ADA.name,
+    pinnedById: ADA.userId,
+  };
+
+  return devicePinPressed(DEVICE_ITEMS, agentId, pressed) ? { changed: true } : undefined;
+}
+
 export function inboxActAnswer(
   profile: string,
   kind: PortActKind,
   payload: PortActPayload<PortActKind>,
 ): { readonly answer: PortActResult<PortActKind> } | undefined {
   if (!STAGED_PROFILES.has(profile)) return undefined;
+
+  const device =
+    profile === RUN_PROFILE.INBOX_DEVICE_MESSAGES ? deviceAnswer(kind, payload) : undefined;
+
+  if (device !== undefined) return { answer: device };
   // SAFETY: the table is keyed by kind, each answer taking that kind's payload and answering its result.
   const answer = ANSWERS[kind] as StagedAnswer<PortActKind> | undefined;
 

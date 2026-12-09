@@ -7,6 +7,7 @@ import {
   goalControlWords,
   goalReachOf,
   goalRuns,
+  readGoal,
 } from "@repo/features/agent-goal-model";
 import { movedTo } from "@repo/features/agent-notice-words";
 import {
@@ -31,6 +32,7 @@ import {
   workerToolState,
   workRows,
 } from "@repo/features/agent-parts";
+import type { QueuedMessage } from "@repo/features/agent-queue-wire";
 import { editsInPlace, REWIND_ACTION, rewindPoints } from "@repo/features/agent-rewind-model";
 import { usageLimitAgentOf } from "@repo/features/agent-runtime-models";
 import { teammateStarter } from "@repo/features/agent-starter";
@@ -41,7 +43,13 @@ import {
   queuedMayGoNow,
   turnUnderWay,
 } from "@repo/features/agent-status";
-import { dockedTodos, newestTodos, taskTodos, todosOfPart } from "@repo/features/agent-todos";
+import {
+  dockedTodos,
+  newestTodos,
+  type StandingTodos,
+  taskTodos,
+  todosOfPart,
+} from "@repo/features/agent-todos";
 import { AGENT_TOOL, isShowMediaTool } from "@repo/features/agent-tools";
 import { TRANSCRIPT_KIND } from "@repo/features/agent-view";
 import {
@@ -147,7 +155,6 @@ import type { AppTranscriptGap } from "@repo/host/app-state";
 import { EXPERIMENT } from "@repo/settings";
 import {
   ANNOUNCE,
-  announce,
   CarryOnLine,
   CHAT_RUN,
   CHAT_SIDE,
@@ -168,6 +175,7 @@ import {
   MovedLine,
   NewSessionLine,
   OneLine,
+  PlaceholderScope,
   STATUS_TONE,
   SUBJECT_FIT,
   SubjectLine,
@@ -177,6 +185,7 @@ import {
   Text,
   USAGE_LIMIT_NOTICE_LOOK,
   UsageLimitNotice,
+  useKeptAnnounce,
 } from "@repo/ui";
 import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
 import {
@@ -190,7 +199,7 @@ import {
 import { AlarmClockCheckIcon, GLYPH, ICON_SIZE } from "@repo/ui/icons";
 import { pullRequestLabelOf } from "@repo/ui/tab-strip-model";
 import { useDisclosure } from "@repo/ui/use-disclosure";
-import type { VirtualRowsHandle } from "@repo/ui/virtual-rows";
+import { VIRTUAL_ROW_CONTAIN, type VirtualRowsHandle } from "@repo/ui/virtual-rows";
 import {
   type CarryOnReason,
   type GitHubLineMetadata,
@@ -235,6 +244,7 @@ import { useConnected } from "../connection.js";
 import { copyThroughShell, useCopyToast } from "../copy-feedback.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { FIND_DETAIL, FindDetailFolds, useFindDetails, useFindOpen } from "../find-in-tab.js";
+import { useShownWhileKept } from "../kept-pool.js";
 import { agentOriginQuery } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";
@@ -246,7 +256,7 @@ import {
   useTaskListRowAs,
 } from "../task-list-collections.js";
 import { useToast } from "../toast.js";
-import { appStateQuery, selectExperiment } from "../use-app-state.js";
+import { selectExperiment, useAppStateSlice } from "../use-app-state.js";
 import { type FindRow, useVirtualFind } from "../virtual-find.js";
 import { useVoiceCall } from "../voice-call.js";
 import {
@@ -306,12 +316,13 @@ import { AgentRail, type RailLine } from "./agent-rail.js";
 import { SendingAgent } from "./agent-ref.js";
 import type { HeldTranscript } from "./agent-tab-card.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
-import { ComputerDock } from "./computer-dock.js";
+import { ComputerDock, useAppsDocked } from "./computer-dock.js";
 import { ComputerPermissionNote } from "./computer-permission-note.js";
 import { ConnectionNames, useServerName } from "./connection-names.js";
 import { CopyMessageAction } from "./copy-message.js";
 import { DescriptionPictures } from "./description-pictures.js";
 import { EditComposer } from "./edit-composer.js";
+import { newestOwnWords } from "./follow-offer.js";
 import { FollowOfferDock } from "./follow-offer-dock.js";
 import { ForkedToLine, useForkOffered } from "./fork-action.js";
 import { GitHubSignInCard, type GitHubSignInDoors } from "./github-sign-in-card.js";
@@ -322,6 +333,7 @@ import {
   sameIds,
   sameSet,
   useKept,
+  useShared,
   useSteady,
 } from "./kept-draws.js";
 import {
@@ -349,7 +361,7 @@ import {
   ReplyToSelection,
   useBoxReplyDoor,
 } from "./reply-to-selection.js";
-import { RewindProvider, useMessageEdit } from "./rewind-action.js";
+import { RewindProvider, useEditingMessageId, useMessageEdit } from "./rewind-action.js";
 import { type SentLine as RailSentLine, sentLineOf } from "./sent-lines.js";
 import { MentionedServers, SentToAgent } from "./server-card.js";
 import { ShownPage } from "./shown-page.js";
@@ -400,6 +412,8 @@ import { usePlainLinkNames } from "./use-link-standing.js";
 import { CallEnds, CallStarts, VoiceLineRow } from "./voice-call-rows.js";
 import { type CutBody, useWholePart, useWholePartDoor, WholePartsProvider } from "./whole-parts.js";
 import { WorkedFor, WorkingLine } from "./working-time.js";
+
+const TRANSCRIPT_SURFACES = [SURFACE_KIND.TRANSCRIPT] as const;
 
 interface TranscriptLead {
   label: string;
@@ -802,15 +816,11 @@ function todosPlace(messages: readonly AgentTranscriptMessage[], working: boolea
   };
 }
 
-function TodosDock({
-  messages,
-  working,
+const TodosDock = memo(function TodosDock({
+  docked,
 }: {
-  messages: readonly AgentTranscriptMessage[];
-  working: boolean;
+  docked: StandingTodos | undefined;
 }): ReactNode {
-  const docked = dockedTodos(newestTodos(messages, taskTodos(messages)), working);
-
   if (docked === undefined) return null;
 
   return (
@@ -818,9 +828,9 @@ function TodosDock({
       <TranscriptTodosDock todos={docked.todos} focus={todoFocus(docked.todos)} />
     </div>
   );
-}
+});
 
-function PublishedDock({
+const PublishedDock = memo(function PublishedDock({
   published,
   agentId,
   taskId,
@@ -847,7 +857,7 @@ function PublishedDock({
       <PublishedBar published={published} docked={docked} doors={doors} />
     </div>
   );
-}
+});
 
 function LoadedSkillView({
   part,
@@ -1529,6 +1539,8 @@ const NO_ARRIVED: readonly ArrivedLine[] = [];
 
 const NO_STANDING_CALLS: readonly AgentStandingCall[] = [];
 
+const NO_CALL_IDS: ReadonlySet<string> = new Set();
+
 function TurnFoot({
   workedFor,
   copy,
@@ -2039,6 +2051,22 @@ function railLinesOf(
   });
 }
 
+const callsServerRead = new WeakMap<AgentTranscriptMessage, boolean>();
+
+function messageCallsServer(message: AgentTranscriptMessage): boolean {
+  const held = callsServerRead.get(message);
+
+  if (held !== undefined) return held;
+
+  const calls = agentParts(message).some(
+    (part) => part.kind === AGENT_PART.TOOL && isServerCallTool(part.tool),
+  );
+
+  callsServerRead.set(message, calls);
+
+  return calls;
+}
+
 function cachedByMessage(
   readOf: (message: AgentTranscriptMessage) => readonly RailSentLine[],
 ): (message: AgentTranscriptMessage) => readonly RailSentLine[] {
@@ -2232,6 +2260,7 @@ function useReplySaid({
 }): void {
   const writing = useRef<boolean | undefined>(undefined);
   const said = useRef<string | undefined>(undefined);
+  const say = useKeptAnnounce();
   useEffect(() => {
     if (status === undefined || statusKept) return;
     const was = writing.current;
@@ -2244,8 +2273,8 @@ function useReplySaid({
     said.current = reply.messageId;
     const log = tab.current?.querySelector('[role="log"]');
     const reading = log?.contains(document.activeElement) === true;
-    announce(ANNOUNCE.POLITE, replyFromWords(name, reading ? undefined : reply.lead));
-  }, [messages, status, statusKept, name, tab]);
+    say(ANNOUNCE.POLITE, replyFromWords(name, reading ? undefined : reply.lead));
+  }, [messages, status, statusKept, name, tab, say]);
 }
 
 function transcriptPlacing(
@@ -2452,15 +2481,7 @@ function AgentTranscriptView({
   const cards = delegation?.cards;
   const live = useMemo(() => ({ cards }), [cards]);
 
-  const callsServer = useMemo(
-    () =>
-      messages.some((message) =>
-        agentParts(message).some(
-          (part) => part.kind === AGENT_PART.TOOL && isServerCallTool(part.tool),
-        ),
-      ),
-    [messages],
-  );
+  const callsServer = useMemo(() => messages.some(messageCallsServer), [messages]);
 
   const entries = useLogEntries(placing, delegation?.standings, arrivals);
 
@@ -2471,7 +2492,13 @@ function AgentTranscriptView({
 
   const log = useRef<HTMLDivElement>(null);
   const rowsHandle = useRef<VirtualRowsHandle>(null);
-  const callIds = useMemo(() => transcriptCallIds(messages), [messages]);
+  const asksHeld = approvals !== undefined && approvals.asks.length > 0;
+
+  const callIds = useMemo(
+    () => (asksHeld ? transcriptCallIds(messages) : NO_CALL_IDS),
+    [asksHeld, messages],
+  );
+
   const finding = useFindOpen();
   const findsDetails = useFindDetails();
 
@@ -2490,6 +2517,16 @@ function AgentTranscriptView({
         : `${LOG_ROW_CLASS} agent-log-row-next`;
     },
     [entries],
+  );
+
+  const editingId = useEditingMessageId();
+
+  const rowContainOf = useCallback(
+    (index: number) =>
+      editingId !== undefined && entries[index]?.row.message.id === editingId
+        ? VIRTUAL_ROW_CONTAIN.NONE
+        : VIRTUAL_ROW_CONTAIN.PAINT,
+    [editingId, entries],
   );
 
   useVirtualFind({
@@ -2521,6 +2558,8 @@ function AgentTranscriptView({
     },
     [entries, firstLine, replayOpened],
   );
+
+  const railBringIn = useSteadyDoor(bringMessage);
 
   useLayoutEffect(() => {
     if (bringIn === undefined) return;
@@ -2651,6 +2690,7 @@ function AgentTranscriptView({
                   keys={rowKeys}
                   estimate={ROW_ESTIMATE_PX}
                   gap={0}
+                  contain={rowContainOf}
                   rowClassName={rowClassOf}
                   handle={rowsHandle}
                   ownLast={ownLast}
@@ -2742,7 +2782,7 @@ function AgentTranscriptView({
                   }}
                 </ConversationRows>
               </ConversationContent>
-              <AgentRail lines={railLines} list={log} rows={rowsHandle} bringIn={bringMessage} />
+              <AgentRail lines={railLines} list={log} rows={rowsHandle} bringIn={railBringIn} />
               <ConversationScrollButton />
             </Conversation>
           </ConnectionNames>
@@ -2923,6 +2963,9 @@ function AgentTabView({
     sameComputerApps,
   );
 
+  const queueDoors = useSteadyDoors(queue, STEADY_DOORS.OWN_FUNCTIONS);
+  const publishedDoors = useSteadyDoors(doors, STEADY_DOORS.OWN_FUNCTIONS);
+
   const queueEditing = useSteadyDoors(
     useQueueEditing(composer, queue, pictures),
     STEADY_DOORS.OWN_FUNCTIONS,
@@ -2945,11 +2988,9 @@ function AgentTabView({
 
   const going = useKept(composer.going, sameSet);
 
-  const restores =
-    useQuery({ ...appStateQuery, select: selectExperiment(EXPERIMENT.REWIND_FILES) }).data === true;
+  const restores = useAppStateSlice(selectExperiment(EXPERIMENT.REWIND_FILES)) === true;
 
-  const turnChanges =
-    useQuery({ ...appStateQuery, select: selectExperiment(EXPERIMENT.TURN_CHANGES) }).data === true;
+  const turnChanges = useAppStateSlice(selectExperiment(EXPERIMENT.TURN_CHANGES)) === true;
 
   const turnLines = useMemo(
     () => (turnChanges ? turnLinesOf(kept) : undefined),
@@ -3131,6 +3172,41 @@ function AgentTabView({
     [standing.working, queueEditing, mayGoNow],
   );
 
+  const todosDocked = useShared(
+    useMemo(
+      () => dockedTodos(newestTodos(lines, taskTodos(lines)), standing.working),
+      [lines, standing.working],
+    ),
+  );
+
+  const goalRead = useShared(
+    useMemo(
+      () =>
+        goalReach === GOAL_REACH.NONE ? undefined : readGoal(kept, transcript.hasOlder, goalReach),
+      [kept, transcript.hasOlder, goalReach],
+    ),
+  );
+
+  const ownWords = useMemo(
+    () => (agent.taskId === null ? undefined : newestOwnWords(kept, pendingWords, readerId)),
+    [agent.taskId, kept, pendingWords, readerId],
+  );
+
+  const appsDocked = useAppsDocked(dockLines, standing.working);
+
+  const clearGoal = useSteady(boxOpen ? () => composer.sendWords(GOAL_LINE.CLEAR) : undefined);
+  const pauseGoal = useSteady(pausesGoal ? () => composer.sendWords(GOAL_LINE.PAUSE) : undefined);
+  const resumeGoal = useSteady(pausesGoal ? () => composer.sendWords(GOAL_LINE.RESUME) : undefined);
+
+  const steerQueued = useSteady(
+    mayGoNow
+      ? (message: QueuedMessage) =>
+          queue.change({ change: QUEUE_CHANGE.STEER, messageId: message.id })
+      : undefined,
+  );
+
+  const resumeQueue = useSteadyDoor(() => queue.change({ change: QUEUE_CHANGE.RESUME }));
+
   const dockPlace = useMemo(
     () => ({ owner: macOwner, route: callRoute, pictures, computerApps }),
     [macOwner, callRoute, pictures, computerApps],
@@ -3244,39 +3320,33 @@ function AgentTabView({
         </AgentPicturesProvider>
       </CallPlaceProvider>
       <AgentTabFoot>
-        <TodosDock messages={lines} working={standing.working} />
+        <TodosDock docked={todosDocked} />
         <PublishedDock
           published={published}
           agentId={agent.id}
           taskId={agent.taskId}
-          doors={doors}
+          doors={publishedDoors}
         />
         <ThreadsDock threads={threads} />
         {agent.taskId === null ? null : (
-          <FollowOfferDock
-            taskId={agent.taskId}
-            messages={kept}
-            pending={pendingWords}
-            readerId={readerId}
-          />
+          <FollowOfferDock taskId={agent.taskId} words={ownWords} readerId={readerId} />
         )}
-        {goalReach === GOAL_REACH.NONE ? null : (
+        {goalRead === undefined ? null : (
           <GoalDock
-            messages={kept}
+            read={goalRead}
             going={pendingWords}
-            older={transcript.hasOlder}
             working={standing.working}
             reach={goalReach}
-            onClear={boxOpen ? () => composer.sendWords(GOAL_LINE.CLEAR) : undefined}
-            onPause={pausesGoal ? () => composer.sendWords(GOAL_LINE.PAUSE) : undefined}
-            onResume={pausesGoal ? () => composer.sendWords(GOAL_LINE.RESUME) : undefined}
+            onClear={clearGoal}
+            onPause={pauseGoal}
+            onResume={resumeGoal}
           />
         )}
         <AgentPicturesProvider value={pictures}>
           <CallPlaceProvider owner={macOwner} route={callRoute}>
             <ComputerDock
               agentId={agent.id}
-              messages={dockLines}
+              inUse={appsDocked}
               working={standing.working}
               onRoom={setAppsRoom}
             />
@@ -3285,16 +3355,12 @@ function AgentTabView({
             messages={queue.messages}
             paused={queue.paused}
             editing={queueEditing.editing}
-            onMove={queue.move}
-            onSteer={
-              mayGoNow
-                ? (message) => queue.change({ change: QUEUE_CHANGE.STEER, messageId: message.id })
-                : undefined
-            }
+            onMove={queueDoors.move}
+            onSteer={steerQueued}
             onEdit={composer.suggestion === undefined ? queueEditing.edit : undefined}
             onCancelEdit={queueEditing.cancelRow}
-            onDelete={queue.remove}
-            onResume={() => queue.change({ change: QUEUE_CHANGE.RESUME })}
+            onDelete={queueDoors.remove}
+            onResume={resumeQueue}
           />
         </AgentPicturesProvider>
         <AgentComposerDock
@@ -3338,6 +3404,14 @@ type AgentTabProps = AgentTabDoors &
   );
 
 export function AgentTab(props: AgentTabProps): React.JSX.Element {
+  return (
+    <PlaceholderScope surfaces={TRANSCRIPT_SURFACES}>
+      <AgentTabScoped {...props} />
+    </PlaceholderScope>
+  );
+}
+
+function AgentTabScoped(props: AgentTabProps): React.JSX.Element {
   const { agent, control, shown, onHeld, agentId: _agentId, ...rest } = props;
   const agentId = props.agentId === undefined ? props.agent.id : props.agentId;
 
@@ -3375,6 +3449,7 @@ function AgentTabBody({
   agent: AgentSummary;
   transcript: AgentTranscriptControl;
 }): React.JSX.Element {
+  const drawsShown = useShownWhileKept(shown);
   const { messages } = transcript;
 
   const run = useQuery(
@@ -3511,8 +3586,8 @@ function AgentTabBody({
           openPullRequest: onOpenPullRequest,
         }}
         startedAt={agent.runStartedAt}
-        counts={shown}
-        delegationStarts={shown ? transcript.delegations : undefined}
+        counts={drawsShown}
+        delegationStarts={drawsShown ? transcript.delegations : undefined}
         onStop={() => control.onStop(agent.id)}
         onRetry={() => control.onRetry(agent.id, RETRY_LINE)}
         onUnarchive={unarchive}

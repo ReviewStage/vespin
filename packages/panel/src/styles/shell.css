@@ -306,48 +306,6 @@
 }
 
 :where(:root):not([data-ui-room="narrow"])
-  .desktop-shell
-  > .desktop-main
-  .desktop-task
-  .inbox-tasks {
-  border-right: 0;
-}
-
-:where(:root):not([data-ui-room="narrow"])
-  .desktop-shell
-  > .desktop-main
-  .desktop-task
-  .inbox-view[data-columns="both"]
-  .inbox-tasks::after {
-  position: absolute;
-  top: var(--desktop-bar-height);
-  right: 0;
-  bottom: 0;
-  width: 1px;
-  background: var(--ui-color-border);
-  content: "";
-  pointer-events: none;
-}
-
-:where(:root):not([data-ui-room="narrow"])
-  .desktop-shell
-  > .desktop-main
-  .desktop-task
-  .agent-threads
-  > .inbox-view[data-columns="both"]
-  .inbox-tasks::after {
-  top: 0;
-}
-
-:where(:root):not([data-ui-room="narrow"])
-  .desktop-shell
-  > .desktop-main
-  .desktop-task
-  :is(.inbox-search, .inbox-head-row) {
-  padding-top: var(--ui-row-inset);
-}
-
-:where(:root):not([data-ui-room="narrow"])
   :is(
     .desktop-shell:not([data-task-page]) > .desktop-main:not([data-inbox-shown="true"]),
     .desktop-shell
@@ -366,7 +324,7 @@
         .ui-toolbar:not(:is(.side-panel, .settings-page, .version-page) *)
       )
     ),
-    :is(.desktop-description-body, .inbox-view[data-columns="both"], .automation-editor-layout) > *,
+    :is(.desktop-description-body, .automation-editor-layout) > *,
     .ui-toolbar:nth-child(1 of :not([hidden]))
   ):not(
     :is(
@@ -387,10 +345,7 @@
             .ui-toolbar:not(:is(.side-panel, .settings-page, .version-page) *)
           )
         )
-      ):not(
-        :is(.desktop-description-body, .inbox-view[data-columns="both"], .automation-editor-layout)
-          > *
-      )
+      ):not(:is(.desktop-description-body, .automation-editor-layout) > *)
       :where(.ui-pane-bar, .ui-toolbar)
   ) {
   border-top-left-radius: var(--sheet-top-left-radius, var(--sheet-radius));
@@ -400,9 +355,9 @@
 :where(:root):not([data-ui-room="narrow"])
   .desktop-shell
   :is(.ui-pane-bar, .ui-toolbar):is(
-    :is(.desktop-description-body, .inbox-view[data-columns="both"], .automation-editor-layout)
+    :is(.desktop-description-body, .automation-editor-layout)
       > :not(:nth-child(1 of :not([hidden]))),
-    :is(.desktop-description-body, .inbox-view[data-columns="both"], .automation-editor-layout)
+    :is(.desktop-description-body, .automation-editor-layout)
       > :not(:nth-child(1 of :not([hidden])))
       :where(.ui-pane-bar, .ui-toolbar)
   ) {
@@ -412,9 +367,9 @@
 :where(:root):not([data-ui-room="narrow"])
   .desktop-shell
   :is(.ui-pane-bar, .ui-toolbar):is(
-    :is(.desktop-description-body, .inbox-view[data-columns="both"], .automation-editor-layout)
+    :is(.desktop-description-body, .automation-editor-layout)
       > :not(:nth-last-child(1 of :not([hidden]))),
-    :is(.desktop-description-body, .inbox-view[data-columns="both"], .automation-editor-layout)
+    :is(.desktop-description-body, .automation-editor-layout)
       > :not(:nth-last-child(1 of :not([hidden])))
       :where(.ui-pane-bar, .ui-toolbar)
   ) {

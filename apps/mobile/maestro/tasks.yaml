@@ -186,6 +186,10 @@ env:
 - assertVisible: "Priority"
 - assertVisible: "Assignee"
 - assertVisible: "More"
+- runFlow:
+    when:
+      true: ${SIDE_RAIL == 'true'}
+    file: subflows/menu-flick.yaml
 - scrollUntilVisible:
     element: "Unpin"
     direction: DOWN
@@ -206,7 +210,11 @@ env:
     file: subflows/row-menu.yaml
     env:
       ROW: Weekly digest email
-      ITEM: Permanently delete
+      ITEM: Open
+- runFlow:
+    when:
+      true: ${SIDE_RAIL == 'true'}
+    file: subflows/menu-flick.yaml
 - scrollUntilVisible:
     element: "Permanently delete"
     direction: DOWN
@@ -427,6 +435,12 @@ env:
     commands:
       - tapOn: "More"
 - assertVisible: "Permanently delete"
+- runFlow:
+    when:
+      true: ${SIDE_RAIL == 'true'}
+    file: subflows/menu-flick.yaml
+    env:
+      MENU: page
 - tapOn:
     text: "Permanently delete"
     retryTapIfNoChange: false

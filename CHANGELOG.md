@@ -74,6 +74,211 @@ Vespin is an inbox for all your coding agents. These are its notable changes,
 newest first. Each heading is a released version and the date its release was
 published.
 
+## 0.58.0 — 2026-12-08
+
+### Cursor
+
+Cursor is now on for everyone, no longer behind Settings › Experimental. Add
+your Cursor key under Settings › Agents and pick its models in any model
+picker.
+
+[#13745](https://github.com/ReviewStage/vespin/pull/13745),
+[#13749](https://github.com/ReviewStage/vespin/pull/13749)
+
+### Change your answer
+
+Edit your answer to an agent's question to change what you picked, not just
+your words. The agent hears what you changed.
+
+[#13660](https://github.com/ReviewStage/vespin/pull/13660),
+[#13636](https://github.com/ReviewStage/vespin/pull/13636),
+[#13729](https://github.com/ReviewStage/vespin/pull/13729)
+
+### See what a message started
+
+In a Manager's chat, your message now shows the tasks, agents, and pull
+requests it started right under it, after a ↳ Started label.
+
+[#13488](https://github.com/ReviewStage/vespin/pull/13488),
+[#13462](https://github.com/ReviewStage/vespin/pull/13462),
+[#13465](https://github.com/ReviewStage/vespin/pull/13465),
+[#13730](https://github.com/ReviewStage/vespin/pull/13730)
+
+### Improvements
+
+- Resolving a Manager's question without an answer now shows in its chat
+  ([#13155](https://github.com/ReviewStage/vespin/pull/13155))
+- Managers now start agents on their own model unless you name one
+  ([#13739](https://github.com/ReviewStage/vespin/pull/13739))
+- A Manager now hears why an agent it started failed
+  ([#13741](https://github.com/ReviewStage/vespin/pull/13741))
+- Your Chief of Staff and Managers can now send feedback to the Vespin team
+  ([#13728](https://github.com/ReviewStage/vespin/pull/13728))
+
+### Fixes
+
+- Fixed a Manager's pages showing an error instead of the page on the web
+  ([#13726](https://github.com/ReviewStage/vespin/pull/13726),
+  [#13743](https://github.com/ReviewStage/vespin/pull/13743))
+
+### Misc
+
+- Updated the landing page
+  ([#13689](https://github.com/ReviewStage/vespin/pull/13689),
+  [#13750](https://github.com/ReviewStage/vespin/pull/13750))
+
+## 0.57.0 — 2026-12-08
+
+### Later
+
+Save for later and Remind me are now one action, Later, on any message or
+question. Set it aside or pick a time, and it leaves Needs you until then.
+The Later list beside the Inbox sorts Overdue, Upcoming, and Set aside, and
+the desktop notifies you when a reminder comes due.
+
+[#13481](https://github.com/ReviewStage/vespin/pull/13481),
+[#13494](https://github.com/ReviewStage/vespin/pull/13494),
+[#13633](https://github.com/ReviewStage/vespin/pull/13633),
+[#13637](https://github.com/ReviewStage/vespin/pull/13637),
+[#13435](https://github.com/ReviewStage/vespin/pull/13435),
+[#13460](https://github.com/ReviewStage/vespin/pull/13460),
+[#13397](https://github.com/ReviewStage/vespin/pull/13397),
+[#13470](https://github.com/ReviewStage/vespin/pull/13470),
+[#13681](https://github.com/ReviewStage/vespin/pull/13681)
+
+### See what a message started
+
+In a Manager's chat, your message now shows the tasks, agents, and pull
+requests it started right under it.
+
+[#13488](https://github.com/ReviewStage/vespin/pull/13488),
+[#13462](https://github.com/ReviewStage/vespin/pull/13462),
+[#13465](https://github.com/ReviewStage/vespin/pull/13465)
+
+### Improvements
+
+- The Inbox is now one view: Needs you, New, Earlier, and Handled, each
+  section folding
+  ([#13227](https://github.com/ReviewStage/vespin/pull/13227),
+  [#13246](https://github.com/ReviewStage/vespin/pull/13246),
+  [#13695](https://github.com/ReviewStage/vespin/pull/13695))
+- Every Inbox card now has a ring to resolve it or mark it done
+  ([#13247](https://github.com/ReviewStage/vespin/pull/13247))
+- Replying under an agent's question now answers and closes it
+  ([#13436](https://github.com/ReviewStage/vespin/pull/13436))
+- Resolve a Manager thread from the ring at the top of its pane
+  ([#13495](https://github.com/ReviewStage/vespin/pull/13495))
+- Mark an Inbox thread unread from any message in it
+  ([#13426](https://github.com/ReviewStage/vespin/pull/13426),
+  [#13421](https://github.com/ReviewStage/vespin/pull/13421))
+- Mention any page with @ from a Manager's chat and Inbox threads too
+  ([#13434](https://github.com/ReviewStage/vespin/pull/13434))
+- A message link's hover card now shows the message itself
+  ([#13402](https://github.com/ReviewStage/vespin/pull/13402))
+- A pinned message now shows who pinned it as their chip
+  ([#13384](https://github.com/ReviewStage/vespin/pull/13384))
+- A task agent's Inbox row now opens the Inbox for just that agent
+  ([#13638](https://github.com/ReviewStage/vespin/pull/13638))
+- Copy, Pin, and Later now live in a message's ⋯ menu
+  ([#13400](https://github.com/ReviewStage/vespin/pull/13400))
+- Copy a page's link from its header menu
+  ([#13428](https://github.com/ReviewStage/vespin/pull/13428))
+- Reloading the window now keeps you on the page and side panel tabs
+  you had open ([#13496](https://github.com/ReviewStage/vespin/pull/13496))
+- The sidebar now lists every agent until you archive it
+  ([#13297](https://github.com/ReviewStage/vespin/pull/13297))
+- Cloud environment setup now starts its agent from one button at the top
+  ([#13389](https://github.com/ReviewStage/vespin/pull/13389))
+- Signing up no longer asks you to connect integrations first
+  ([#13337](https://github.com/ReviewStage/vespin/pull/13337))
+- A cloud sandbox now reruns its Run actions when it wakes up
+  ([#13602](https://github.com/ReviewStage/vespin/pull/13602))
+- An agent that can't start now fails within two minutes, saying why
+  ([#13655](https://github.com/ReviewStage/vespin/pull/13655))
+- The web app now loads faster, and a returning tab fetches only what
+  changed
+  ([#13680](https://github.com/ReviewStage/vespin/pull/13680),
+  [#13692](https://github.com/ReviewStage/vespin/pull/13692),
+  [#13620](https://github.com/ReviewStage/vespin/pull/13620),
+  [#13625](https://github.com/ReviewStage/vespin/pull/13625),
+  [#13609](https://github.com/ReviewStage/vespin/pull/13609),
+  [#13574](https://github.com/ReviewStage/vespin/pull/13574))
+- Tasks, agents, and Manager chats now open and respond faster
+  ([#13653](https://github.com/ReviewStage/vespin/pull/13653),
+  [#13684](https://github.com/ReviewStage/vespin/pull/13684),
+  [#13619](https://github.com/ReviewStage/vespin/pull/13619),
+  [#13595](https://github.com/ReviewStage/vespin/pull/13595),
+  [#13312](https://github.com/ReviewStage/vespin/pull/13312),
+  [#13567](https://github.com/ReviewStage/vespin/pull/13567),
+  [#13571](https://github.com/ReviewStage/vespin/pull/13571),
+  [#13569](https://github.com/ReviewStage/vespin/pull/13569),
+  [#13500](https://github.com/ReviewStage/vespin/pull/13500),
+  [#13484](https://github.com/ReviewStage/vespin/pull/13484),
+  [#13596](https://github.com/ReviewStage/vespin/pull/13596),
+  [#13670](https://github.com/ReviewStage/vespin/pull/13670))
+
+### Fixes
+
+- Fixed a sent message flickering, disappearing and reappearing, in a
+  thread ([#13618](https://github.com/ReviewStage/vespin/pull/13618))
+- Fixed Settings › This Mac asking for Full Disk Access or Notifications
+  you had already granted
+  ([#13676](https://github.com/ReviewStage/vespin/pull/13676),
+  [#13667](https://github.com/ReviewStage/vespin/pull/13667),
+  [#13682](https://github.com/ReviewStage/vespin/pull/13682))
+- Fixed a Mac permission granted to an older Vespin never taking
+  ([#13678](https://github.com/ReviewStage/vespin/pull/13678))
+- Fixed an integration staying broken after its sign-in was revoked
+  ([#13630](https://github.com/ReviewStage/vespin/pull/13630))
+- Fixed connecting an integration saying its link expired when you were
+  signed in as another account
+  ([#13629](https://github.com/ReviewStage/vespin/pull/13629))
+- Fixed an open chat's cloud sandbox sometimes stopping under you
+  ([#13688](https://github.com/ReviewStage/vespin/pull/13688))
+- Fixed agents on your own GitHub token being refused some GitHub calls
+  ([#13396](https://github.com/ReviewStage/vespin/pull/13396))
+- Fixed Gemini agents missing parts of a repository's AGENTS.md
+  ([#13503](https://github.com/ReviewStage/vespin/pull/13503))
+- Fixed a thread from the Pinned or Inbox tab jumping to Messages
+  ([#13450](https://github.com/ReviewStage/vespin/pull/13450))
+- Fixed a Manager's side panel saying Nothing to open here, not its pages
+  ([#13451](https://github.com/ReviewStage/vespin/pull/13451))
+- Fixed a Manager's question to you showing no Asked you mark
+  ([#13351](https://github.com/ReviewStage/vespin/pull/13351))
+- Fixed your answer to a question sometimes drawing twice or vanishing
+  ([#13675](https://github.com/ReviewStage/vespin/pull/13675),
+  [#13665](https://github.com/ReviewStage/vespin/pull/13665))
+- Fixed a replaced question not looking like a real message
+  ([#13610](https://github.com/ReviewStage/vespin/pull/13610))
+- Fixed a question's picture option showing as an empty link card
+  ([#13656](https://github.com/ReviewStage/vespin/pull/13656))
+- Fixed an email in an answered question showing as a link
+  ([#13700](https://github.com/ReviewStage/vespin/pull/13700))
+- Fixed ⌘F not finding words in folded Inbox sections and cards
+  ([#13259](https://github.com/ReviewStage/vespin/pull/13259))
+- Fixed the Remind picker not opening at the time already set
+  ([#13406](https://github.com/ReviewStage/vespin/pull/13406),
+  [#13413](https://github.com/ReviewStage/vespin/pull/13413))
+- Fixed an Inbox bar showing on a Manager's Messages tab
+  ([#13355](https://github.com/ReviewStage/vespin/pull/13355))
+- Fixed the edit box's pickers being cut off in a transcript
+  ([#13622](https://github.com/ReviewStage/vespin/pull/13622))
+- Fixed the ask box in a Manager's thread sitting out of line
+  ([#13631](https://github.com/ReviewStage/vespin/pull/13631),
+  [#13489](https://github.com/ReviewStage/vespin/pull/13489))
+- Fixed Rename missing from the command palette on a revisited task
+  ([#13604](https://github.com/ReviewStage/vespin/pull/13604))
+- Fixed an agent chip's hover card not showing the agent
+  ([#13423](https://github.com/ReviewStage/vespin/pull/13423))
+- Fixed messages keeping a teammate's or Manager's old name after a rename
+  ([#13325](https://github.com/ReviewStage/vespin/pull/13325),
+  [#13320](https://github.com/ReviewStage/vespin/pull/13320),
+  [#13330](https://github.com/ReviewStage/vespin/pull/13330))
+- Fixed the Automations page's group headings in the wrong color
+  ([#13404](https://github.com/ReviewStage/vespin/pull/13404))
+- Fixed a row's hover highlight cutting off its rounded corners
+  ([#13639](https://github.com/ReviewStage/vespin/pull/13639))
+
 ## 0.56.0 — 2026-12-07
 
 ### Mark Inbox cards handled

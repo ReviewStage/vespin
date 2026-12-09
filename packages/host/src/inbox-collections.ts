@@ -1,9 +1,10 @@
 import { type InboxRow, inboxRowDrawn, inboxRowOf } from "@repo/features/inbox-digest";
 import { INBOX_STATUS, type InboxItem, inboxItemSchema } from "@repo/features/inbox-wire";
 import type { Refused, RowKind, Written } from "@repo/sync";
-import { Effect, Schema, type Scope } from "effect";
+import { readByField } from "@repo/sync";
+import { Deferred, Effect, Option, Schema, type Scope } from "effect";
 import { INBOX_KEPT_VERSION } from "./inbox-messages.js";
-import { confirmWrite, type TxWait } from "./live-follow.js";
+import { confirmWrite, TX_WAIT_TIMEOUT, type TxWait } from "./live-follow.js";
 
 export const INBOX_CHANGE = {
   SETTLED: "settled",
@@ -34,6 +35,7 @@ export type InboxChange =
       readonly kind: typeof INBOX_CHANGE.MARKED;
       readonly itemIds: ReadonlySet<string>;
       readonly unread: boolean;
+      readonly readThrough?: number | undefined;
     }
   | {
       readonly kind: typeof INBOX_CHANGE.REMINDED;
@@ -75,6 +77,27 @@ function remindedItem(
     : { ...rest, remindAt: until, remindMessageId: messageId };
 }
 
+function markedItem(
+  item: InboxItem,
+  change: Extract<InboxChange, { readonly kind: typeof INBOX_CHANGE.MARKED }>,
+): InboxItem | undefined {
+  const readThrough = change.unread
+    ? (change.readThrough ?? item.readThrough)
+    : Math.max(item.readThrough ?? item.updatedAt, item.updatedAt);
+
+  if (
+    (item.unread === true) === change.unread &&
+    (item.markedUnread === true) === change.unread &&
+    item.readThrough === readThrough
+  ) {
+    return undefined;
+  }
+
+  const marked = { ...item, unread: change.unread, markedUnread: change.unread };
+
+  return readThrough === undefined ? marked : { ...marked, readThrough };
+}
+
 function changedItem(change: InboxChange, item: InboxItem): InboxItem | undefined {
   switch (change.kind) {
     case INBOX_CHANGE.SETTLED:
@@ -88,10 +111,7 @@ function changedItem(change: InboxChange, item: InboxItem): InboxItem | undefine
     case INBOX_CHANGE.REPLIED:
       return item.id === change.itemId ? change.item(item) : undefined;
     case INBOX_CHANGE.MARKED:
-      return change.itemIds.has(item.id) &&
-        ((item.unread === true) !== change.unread || (item.markedUnread === true) !== change.unread)
-        ? { ...item, unread: change.unread, markedUnread: change.unread }
-        : undefined;
+      return change.itemIds.has(item.id) ? markedItem(item, change) : undefined;
     case INBOX_CHANGE.REMINDED:
       return item.id === change.itemId ? remindedItem(item, change) : undefined;
     case INBOX_CHANGE.ANSWERED:
@@ -204,6 +224,11 @@ export type PlacedInboxFields = Omit<InboxItem, "thread"> & { readonly taskId: s
 export const INBOX_THREAD: RowKind<PlacedInboxRow, InboxChange> = {
   key: (row) => row.id,
   stored: { name: "inboxThread", version: INBOX_KEPT_VERSION },
+  byKeys: readByField<PlacedInboxRow>("id"),
+  indexed: [
+    { field: (row) => row.id, later: true },
+    { field: (row) => row.agentId, later: true },
+  ],
   drawn: (change, row) => (row === undefined ? undefined : drawnRow(change, row)),
 };
 
@@ -227,26 +252,63 @@ export function settles(change: InboxChange): boolean {
   return change.kind === INBOX_CHANGE.ANSWERED && change.item.status !== INBOX_STATUS.OPEN;
 }
 
+interface AccountWideRead {
+  readonly wait: () => TxWait | undefined;
+  readonly lists?: (itemId: string) => boolean;
+}
+
 export interface AccountWideReads {
-  readonly stand: (wait: () => TxWait | undefined) => Effect.Effect<void, never, Scope.Scope>;
+  readonly stand: (read: AccountWideRead) => Effect.Effect<void, never, Scope.Scope>;
+  readonly moved: () => void;
   readonly confirm: (txid: string | undefined) => Effect.Effect<void>;
+  readonly held: (itemId: string) => Effect.Effect<void>;
 }
 
 export function accountWideReads(): AccountWideReads {
-  const standing = new Set<() => TxWait | undefined>();
+  const standing = new Set<AccountWideRead>();
+  const watching = new Set<() => void>();
+
+  const moved = () => {
+    for (const heard of watching) heard();
+  };
+
+  const listedEverywhere = (itemId: string) =>
+    [...standing].every((read) => read.lists?.(itemId) ?? true);
 
   return {
-    stand: (wait) =>
+    stand: (read) =>
       Effect.asVoid(
         Effect.acquireRelease(
-          Effect.sync(() => standing.add(wait)),
-          () => Effect.sync(() => standing.delete(wait)),
+          Effect.sync(() => standing.add(read)),
+          () => Effect.sync(() => standing.delete(read)),
         ),
       ),
+    moved,
     confirm: (txid) =>
-      Effect.forEach([...standing], (wait) => confirmWrite(wait(), txid), {
+      Effect.forEach([...standing], (read) => confirmWrite(read.wait(), txid), {
         concurrency: "unbounded",
         discard: true,
+      }),
+    held: (itemId) =>
+      Effect.suspend(() => {
+        if (listedEverywhere(itemId)) return Effect.void;
+        const listed = Deferred.makeUnsafe<void>();
+
+        const heard = () => {
+          if (listedEverywhere(itemId)) Deferred.doneUnsafe(listed, Effect.void);
+        };
+
+        watching.add(heard);
+
+        return Deferred.await(listed).pipe(
+          Effect.timeoutOption(TX_WAIT_TIMEOUT),
+          Effect.flatMap((listed) =>
+            Option.isSome(listed)
+              ? Effect.void
+              : Effect.logWarning("inbox-collections: no Inbox read listed a new item in time"),
+          ),
+          Effect.ensuring(Effect.sync(() => watching.delete(heard))),
+        );
       }),
   };
 }

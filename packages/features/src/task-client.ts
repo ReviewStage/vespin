@@ -368,10 +368,13 @@ export class HostedTaskClient {
   edit(
     taskId: string,
     edit: DescriptionEditRequest,
+    key?: string,
   ): Effect.Effect<
     TaskCallResult<
       DescriptionEditAnswer,
-      typeof TASK_CALL_FAILURE.UNANSWERED | typeof TASK_CALL_FAILURE.NOT_FOUND
+      | typeof TASK_CALL_FAILURE.UNANSWERED
+      | typeof TASK_CALL_FAILURE.NOT_FOUND
+      | typeof WRITE_UNTAKEN.ALREADY_WRITTEN
     >,
     never,
     HttpClient.HttpClient
@@ -381,9 +384,15 @@ export class HostedTaskClient {
     if (admitted === undefined) return Effect.succeed(UNANSWERED);
 
     return Effect.map(
-      hostedCall(this.#hosted.tasks.editDescription, { params: { id: taskId }, body: admitted }),
+      hostedCall(
+        this.#hosted.tasks.editDescription,
+        { params: { id: taskId }, body: admitted },
+        keyedReading(key),
+      ),
       (edited) =>
-        "failure" in edited ? failedAs(edited, [TASK_CALL_FAILURE.NOT_FOUND]) : succeeded(edited),
+        "failure" in edited
+          ? failedAs(edited, [TASK_CALL_FAILURE.NOT_FOUND, WRITE_UNTAKEN.ALREADY_WRITTEN])
+          : succeeded(edited),
     );
   }
 
@@ -797,14 +806,27 @@ export class HostedTaskClient {
   restore(
     taskId: string,
     seq: number,
+    key?: string,
   ): Effect.Effect<
-    { readonly task: Task; readonly txid: string | undefined } | undefined,
+    TaskCallResult<
+      { readonly task: Task; readonly txid: string | undefined },
+      | typeof TASK_CALL_FAILURE.UNANSWERED
+      | typeof TASK_CALL_FAILURE.NOT_FOUND
+      | typeof WRITE_UNTAKEN.ALREADY_WRITTEN
+    >,
     never,
     HttpClient.HttpClient
   > {
     return Effect.map(
-      hostedCall(this.#hosted.tasks.restoreDescription, { id: taskId, seq: String(seq) }),
-      (answer) => ("failure" in answer ? undefined : { task: answer.task, txid: answer.txid }),
+      hostedCall(
+        this.#hosted.tasks.restoreDescription,
+        { id: taskId, seq: String(seq) },
+        keyedReading(key),
+      ),
+      (restored) =>
+        "failure" in restored
+          ? failedAs(restored, [TASK_CALL_FAILURE.NOT_FOUND, WRITE_UNTAKEN.ALREADY_WRITTEN])
+          : succeeded({ task: restored.task, txid: restored.txid }),
     );
   }
 

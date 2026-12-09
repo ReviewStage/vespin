@@ -1,12 +1,21 @@
 import { replyOf } from "@repo/features/reply-quote";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
-import { Button, MENU_SURFACE_FLOW, MenuSurface, Tooltip, useWait } from "@repo/ui";
+import {
+  Button,
+  MENU_SURFACE_FLOW,
+  MenuSurface,
+  Tooltip,
+  useKeptShown,
+  useWait,
+  whileKeptShown,
+} from "@repo/ui";
 import { clipsAround, cutTo as cutToClips } from "@repo/ui/clip-room";
 import { type ViewportBox, visibleViewport } from "@repo/ui/visible-viewport";
 import { Duration, Effect } from "effect";
 import { ReplyIcon } from "lucide-react";
 import {
   createContext,
+  memo,
   type ReactNode,
   type RefObject,
   useCallback,
@@ -178,7 +187,7 @@ export function pressPlace(
   };
 }
 
-export function ReplyToSelection({
+export const ReplyToSelection = memo(function ReplyToSelection({
   scope,
   onReply,
 }: {
@@ -188,6 +197,8 @@ export function ReplyToSelection({
   const [picked, setPicked] = useState<Picked | undefined>(undefined);
   const shown = picked !== undefined;
   const settle = useWait();
+  const page = useKeptShown();
+  useEffect(() => whileKeptShown(page, () => () => setPicked(undefined)), [page]);
 
   useEffect(() => {
     const element = scope.current;
@@ -244,7 +255,7 @@ export function ReplyToSelection({
   if (picked === undefined || reply === undefined) return null;
 
   return <ReplyPress place={picked} onReply={reply} />;
-}
+});
 
 export function ReplyPress({
   place,

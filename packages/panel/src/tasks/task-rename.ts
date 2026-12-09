@@ -1,9 +1,9 @@
 import type { TaskNames } from "@repo/features/tasks-model";
-import { mutationOptions, useQuery } from "@tanstack/react-query";
+import { mutationOptions } from "@tanstack/react-query";
 import { sendAct } from "../act.js";
 import type { RenameTerms } from "../rename-write.js";
 import { pressRows, ROW_WRITE, type RowDoors, type TaskRows } from "../undo-stack.js";
-import { appStateQuery, selectFixtureStaged } from "../use-app-state.js";
+import { selectFixtureStaged, useAppStateSlice } from "../use-app-state.js";
 import { useTaskRowDoors } from "./task-row-doors.js";
 
 const TASK_RENAMED_NOTE = "Task renamed";
@@ -39,7 +39,7 @@ function taskRenameMutation(
 }
 
 export function useTaskRename(typedNames: () => TaskNames) {
-  const fixture = useQuery({ ...appStateQuery, select: selectFixtureStaged }).data === true;
+  const fixture = useAppStateSlice(selectFixtureStaged) === true;
   const doors = useTaskRowDoors(ROW_WRITE.TASK_RENAME.kind, typedNames);
 
   return fixture

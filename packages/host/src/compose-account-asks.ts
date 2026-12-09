@@ -23,6 +23,7 @@ import { GATE_CLOSED_BY } from "@repo/features/failure-facts";
 import { githubTokenAnswerSchema } from "@repo/features/github-token-wire";
 import { HOSTS_READ } from "@repo/features/host-live";
 import type { DevicePresenceAnswer } from "@repo/features/host-wire";
+import { LATER_READ } from "@repo/features/later-live";
 import type { LIVE_READ } from "@repo/features/live-wire";
 import { MACHINE_ASKS_READ } from "@repo/features/machine-ask-live";
 import { MACHINES_READ } from "@repo/features/machine-live";
@@ -33,6 +34,7 @@ import {
   providerKeysAnswerSchema,
 } from "@repo/features/provider-key-wire";
 import { VIEW_CHOICES_READ } from "@repo/features/view-choice-live";
+import { GATEWAY_METHOD } from "@repo/gateway";
 import {
   declaredWrite,
   type EntityPool,
@@ -40,7 +42,17 @@ import {
   NOT_KEPT,
   type WriteDeclaration,
 } from "@repo/sync";
-import { Clock, Duration, Effect, Option, Schedule, Schema, type Scope, Semaphore } from "effect";
+import {
+  Clock,
+  Duration,
+  Effect,
+  FiberHandle,
+  Option,
+  Schedule,
+  Schema,
+  type Scope,
+  Semaphore,
+} from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import {
   type AccountGateDependencies,
@@ -76,6 +88,7 @@ import { type HeldKeeping, type HeldKeptStore, keptHeld, NOT_STORED } from "./he
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import { heldHosts, hostRemove } from "./hosts-follow.js";
+import { heldLater, laterChanged, laterPut, laterRemoved } from "./later-follow.js";
 import type { HeldSlice } from "./live-collection.js";
 import { heldMachineAsks } from "./machine-asks-follow.js";
 import { heldMachines, machineChange, machineRemove } from "./machines-follow.js";
@@ -147,6 +160,9 @@ export type AccountAsksClient = Pick<
   | "removeSound"
   | "chooseSound"
   | "writeViewChoice"
+  | "putLater"
+  | "changeLater"
+  | "removeLater"
   | "transcribeDictation"
   | "openVoiceSession"
   | "markActive"
@@ -214,6 +230,8 @@ interface LiveFollows {
   readonly machineAsksHold: AccountHeld;
   readonly viewChoices: HeldSlice<string>;
   readonly viewChoicesHold: AccountHeld;
+  readonly later: HeldSlice<string>;
+  readonly laterHold: AccountHeld;
 }
 
 interface FetchedReads {
@@ -346,6 +364,16 @@ function liveFollows(
       held: dependencies.held,
     });
 
+    const later = yield* heldLater({
+      seal: (userId, poll, after) =>
+        asked(client.liveRead(LATER_READ, { userId }, poll ? { after } : undefined)),
+      accountId,
+      gate,
+      pool,
+      tell: liveTold(kernel.emit, ACCOUNT_ASK_FOLLOWS.LATER_FOLLOW),
+      held: dependencies.held,
+    });
+
     return {
       memories,
       memoriesMade,
@@ -357,6 +385,8 @@ function liveFollows(
       machineAsksHold: yield* accountHeld(machineAsks, accountId),
       viewChoices,
       viewChoicesHold: yield* accountHeld(viewChoices, accountId),
+      later,
+      laterHold: yield* accountHeld(later, accountId),
     };
   });
 }
@@ -635,6 +665,8 @@ function actsOf(
     machineAsksHold,
     viewChoices,
     viewChoicesHold,
+    later,
+    laterHold,
   }: LiveFollows,
   fetched: FetchedReads,
   commandsInTurn: <A>(write: Effect.Effect<A>) => Effect.Effect<A>,
@@ -758,6 +790,25 @@ function actsOf(
       hold: () => viewChoicesHold.hold,
       retry: () => retriedFor(dependencies.accountId, viewChoices),
     },
+    LATER_PUT: declaredWrite(
+      pool,
+      laterPut(pool, (put, key) => asked(client.putLater(put, key))),
+    ),
+    LATER_CHANGE: declaredWrite(
+      pool,
+      laterChanged(
+        (change, key) => asked(client.changeLater(change, key)),
+        dependencies.kernel.now,
+      ),
+    ),
+    LATER_REMOVE: declaredWrite(
+      pool,
+      laterRemoved((removal, key) => asked(client.removeLater(removal, key))),
+    ),
+    LATER_FOLLOW: {
+      hold: () => laterHold.hold,
+      retry: () => retriedFor(dependencies.accountId, later),
+    },
     SOUND_CHOOSE: declaredWrite(
       pool,
       soundChosen((choice) => asked(client.chooseSound(choice)), dependencies.accountId),
@@ -847,13 +898,29 @@ export function composeAccountAsks(
       machineAsksHold,
       viewChoices,
       viewChoicesHold,
+      later,
+      laterHold,
     } = follows;
 
     const { presence, presenceHold, keys, keysHold, token, tokenHold, commands, commandsHold } =
       fetched;
 
+    const laterHeldByClient = yield* FiberHandle.make();
+
     return {
-      methods: {},
+      methods: {
+        [GATEWAY_METHOD.ACCOUNT_LATER_HOLD]: () =>
+          Effect.as(
+            FiberHandle.run(
+              laterHeldByClient,
+              Effect.scoped(Effect.andThen(laterHold.hold, Effect.never)),
+              { onlyIfMissing: true },
+            ),
+            {},
+          ),
+        [GATEWAY_METHOD.ACCOUNT_LATER_UNHOLD]: () =>
+          Effect.as(FiberHandle.clear(laterHeldByClient), {}),
+      },
       acts: actsOf(
         dependencies,
         asked,
@@ -872,6 +939,7 @@ export function composeAccountAsks(
         yield* keysHold.open;
         yield* tokenHold.open;
         yield* commandsHold.open;
+        yield* laterHold.open;
       }),
       reset: Effect.gen(function* () {
         yield* memories.end;
@@ -879,6 +947,7 @@ export function composeAccountAsks(
         yield* machines.end;
         yield* machineAsks.end;
         yield* viewChoices.end;
+        yield* later.end;
         yield* presence.end;
         yield* keys.end;
         yield* token.end;

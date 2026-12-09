@@ -54,7 +54,11 @@ import { signOutSayingFailure } from "../settings/account-section.js";
 import { AgentConnectSection } from "../settings/agent-auth-section.js";
 import { DELETE_WORDS } from "../settings/workspace-page.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
-import { appStateQuery, selectAppSettingsView, selectWorkspacesFailed } from "../use-app-state.js";
+import {
+  selectAppSettingsView,
+  selectWorkspacesFailed,
+  useAppStateSlice,
+} from "../use-app-state.js";
 import { keptKey, useKept } from "../use-kept.js";
 import { GitHubSetup } from "./setup-github.js";
 import { SurveyQuestions, useSurvey } from "./setup-survey.js";
@@ -97,10 +101,9 @@ export function useSetupGate(
 ): SetupGate {
   const [finishedOnDevice] = useKept(SETUP_FINISHED, []);
   const [startedHere, setStartedHere] = useState<string>();
-  const settings = useQuery({ ...appStateQuery, select: selectAppSettingsView }).data;
+  const settings = useAppStateSlice(selectAppSettingsView);
 
-  const workspacesFailed =
-    useQuery({ ...appStateQuery, select: selectWorkspacesFailed }).data === true;
+  const workspacesFailed = useAppStateSlice(selectWorkspacesFailed) === true;
 
   const finishedOnAccount = settings?.setupFinished === true;
 
@@ -178,7 +181,7 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
   );
 
   const [, , keepFinished] = useKept(SETUP_FINISHED, []);
-  const stored = useQuery({ ...appStateQuery, select: selectAppSettingsView }).data?.setupPlace;
+  const stored = useAppStateSlice(selectAppSettingsView)?.setupPlace;
 
   const asked =
     placing.isPending && placing.variables.field === APP_SETTING_SCHEMA.setupPlace.field

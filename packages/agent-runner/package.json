@@ -13,7 +13,7 @@
   },
   "types": "./src/protocol.ts",
   "scripts": {
-    "build": "esbuild src/main.ts --bundle --platform=node --format=esm --target=node24 --outfile=dist/agent-runner.mjs --sourcemap --external:*.node --define:process.env.APP_RUNNER_VERSION='\"'$npm_package_version'\"' --banner:js=\"import { createRequire as createBundleRequire } from 'node:module'; const require = createBundleRequire(import.meta.url);\" && node scripts/profiler-binary.mjs",
+    "build": "esbuild src/main.ts --bundle --platform=node --format=esm --target=node24 --outfile=dist/agent-runner.mjs --sourcemap --external:*.node --define:process.env.APP_RUNNER_VERSION='\"'$npm_package_version'\"' --define:process.env.NODE_ENV='\"production\"' --banner:js=\"import { createRequire as createBundleRequire } from 'node:module'; const require = createBundleRequire(import.meta.url);\" && ../../scripts/assert-production-bundles.sh dist/agent-runner.mjs && node scripts/profiler-binary.mjs",
     "bump:agent-pins": "node scripts/bump-agent-pins.mjs",
     "generate:codex-protocol": "node scripts/generate-codex-protocol.mjs",
     "test:vitest": "tu-select-js vitest",

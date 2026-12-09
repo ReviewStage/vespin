@@ -270,6 +270,8 @@ const LIVE_ACTIVITY: AppExtension = {
     { FROM: "modules/live-activity/ios", NAME: "CallActivityAttributes.swift" },
     { FROM: "live-activity", NAME: "InboxWidget.swift" },
     INBOX_WIDGET_SNAPSHOT,
+    { FROM: "live-activity", NAME: "AgentsWidget.swift" },
+    { FROM: "modules/live-activity/ios", NAME: "AgentsWidgetSnapshot.swift" },
     { FROM: "live-activity", NAME: "MessageChiefControl.swift" },
     MESSAGE_CHIEF_INTENT,
   ],
@@ -369,6 +371,7 @@ const SHARE_EXTENSION: AppExtension = {
       "share-token",
       "diff-view",
       "app-returns",
+      "file-protection",
       "expo-video",
     ],
     COMMUNITY_MODULES: ["react-native-safe-area-context", "react-native-worklets"],
@@ -384,7 +387,7 @@ const CAMERA_USAGE = "Vespin never uses the camera: a call with an agent is audi
 const MICROPHONE_USAGE =
   "Vespin uses the microphone while you talk with an agent on a call or dictate a message.";
 
-const VERSION = "0.1.8";
+const VERSION = "0.1.9";
 
 const SENTRY = {
   ORGANIZATION: "stage-review",

@@ -1,4 +1,12 @@
-import { Circle, Gauge, HStack, Image, RoundedRectangle, ZStack } from "@expo/ui/swift-ui";
+import {
+  Circle,
+  Gauge,
+  HStack,
+  Image,
+  Rectangle,
+  RoundedRectangle,
+  ZStack,
+} from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
   accessibilityHidden,
@@ -39,7 +47,7 @@ import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage, UNASSIGNED_UNDER } from "./glyph.js";
 import { HostedViews } from "./hosted-views.js";
 import { INTEGRATION_MARK_ASSET } from "./integration-marks.js";
-import { fillOffProminence, prominentInk } from "./interactions.js";
+import { fillOffProminence, prominentInk, workingBreath } from "./interactions.js";
 import {
   MANAGER_FACE_EDGE_WIDTH,
   MANAGER_FACE_EMOJI_SCALE,
@@ -57,13 +65,7 @@ import {
   TILE_GLYPH_SCALE,
   TILE_MARK_SCALE,
   TILE_ROUNDING,
-  WORKING_CELL,
-  WORKING_DOTS,
-  WORKING_INSET,
-  WORKING_OPACITY,
-  WORKING_PITCH,
   WORKING_SIDE,
-  WORKING_TRACK,
 } from "./mark-look.js";
 import { RowOnSelectionContext, useImageInk, useRowInk, useRowTint } from "./selection-ink.js";
 import {
@@ -585,42 +587,16 @@ export function WorkingMark({ side: given }: { readonly side?: number | undefine
   const ink = useRowInk(colors.TEXT_MUTED);
   const scaled = useScaledSize(WORKING_SIDE);
   const side = given ?? scaled;
-  const scale = side / WORKING_SIDE;
-  const cell = WORKING_CELL * scale;
-
-  const square = (index: number, shade: number, key: string) => {
-    const [column, row] = WORKING_TRACK[index] ?? WORKING_TRACK[0];
-
-    return (
-      <RoundedRectangle
-        key={key}
-        cornerRadius={cell / 4}
-        modifiers={[
-          frame({ width: cell, height: cell }),
-          ...ink,
-          opacity(shade),
-          offset({
-            x: (WORKING_INSET + column * WORKING_PITCH) * scale,
-            y: (WORKING_INSET + row * WORKING_PITCH) * scale,
-          }),
-        ]}
-      />
-    );
-  };
 
   return (
-    <ZStack
-      alignment="topLeading"
+    <Rectangle
       modifiers={[
-        frame({ width: side, height: side, alignment: "topLeading" }),
+        workingBreath(),
+        frame({ width: side, height: side }),
+        ...ink,
         accessibilityLabel(GLYPH_STATE_WORDS[GLYPH_STATE.WORKING]),
       ]}
-    >
-      {WORKING_TRACK.map((_, index) => square(index, WORKING_OPACITY.TRACK, `track-${index}`))}
-      {WORKING_DOTS.map(({ restsOn, tail }) =>
-        square(restsOn, tail ? WORKING_OPACITY.TAIL : WORKING_OPACITY.LEAD, `dot-${restsOn}`),
-      )}
-    </ZStack>
+    />
   );
 }
 

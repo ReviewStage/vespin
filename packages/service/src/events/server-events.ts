@@ -114,12 +114,6 @@ export const SERVER_HANDOFF_PATH = {
   FRESH: "fresh",
 } as const;
 
-export const SERVER_SWITCH_HISTORY = {
-  VERBATIM: "verbatim",
-  SUMMARIZED: "summarized",
-  FILE: "file",
-} as const;
-
 export const SERVER_SWITCH_REFUSAL = {
   TURN_RUNNING: "turn_running",
   GOAL_RUNNING: "goal_running",
@@ -386,8 +380,6 @@ export interface ServerEventProperties {
     to: Harness;
     agent_kind: AgentKind;
     machine: AgentMachineKind;
-    history?: Values<typeof SERVER_SWITCH_HISTORY>;
-    older_steps?: number;
     refused?: Values<typeof SERVER_SWITCH_REFUSAL>;
   };
 }

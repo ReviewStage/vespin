@@ -7,22 +7,31 @@ import {
   LIVE_ACTIVITY_TOKEN,
   registerLiveActivityToken,
 } from "@repo/database/models/live-activity-store";
-import { registerPushDevice } from "@repo/database/models/push-device-store";
+import { registerPushDevice, setPushDeviceNotify } from "@repo/database/models/push-device-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { getTestDB, startTask } from "@repo/database/testing";
-import { PUSH_ENVIRONMENT } from "@repo/features/push-device-wire";
+import { getTestDB, openInboxItem, startTask } from "@repo/database/testing";
+import { AGENT_KIND } from "@repo/features/agent-wire";
+import { agentsPushStateOf } from "@repo/features/inbox-push-wire";
+import { liveActivityContentStateSchema } from "@repo/features/live-activity-wire";
+import { PUSH_ENVIRONMENT, PUSH_NOTIFY } from "@repo/features/push-device-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { Clock, DateTime, Duration, Effect, Layer, Option } from "effect";
+import { Clock, DateTime, Duration, Effect, Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { dueCheckListener } from "../due-checks/due-checks.js";
 import { recordingApnsSender } from "../testing/apns-fake.js";
-import { APNS_DELIVERY, APNS_LIVE_ACTIVITY_EVENT, type ApnsDelivery } from "./apns.js";
+import {
+  APNS_DELIVERY,
+  APNS_LIVE_ACTIVITY_EVENT,
+  APNS_PUSH_TYPE,
+  type ApnsDelivery,
+  type ApnsNotification,
+} from "./apns.js";
 import {
   LIVE_ACTIVITY_CAUSE,
   liveActivityDueCheck,
@@ -30,6 +39,9 @@ import {
 } from "./live-activities.js";
 
 const BUNDLE_ID = "dev.vespin.ios";
+
+const activityPushes = (sent: readonly ApnsNotification[]) =>
+  sent.filter((notification) => notification.pushType === APNS_PUSH_TYPE.LIVE_ACTIVITY);
 
 const openUser = Effect.gen(function* () {
   const userId = `user-${randomUUID()}`;
@@ -81,13 +93,21 @@ const runningAgent = (userId: string, title: string, place: ManagedPlace = {}) =
     assert.ok(Option.isSome(started));
     const { agent } = started.value;
     yield* db.update(agentTable).set({ title }).where(eq(agentTable.id, agent.id));
+    const { startedAt, settle } = yield* runningTurn(userId, agent.conversationId);
+
+    return { agentId: agent.id, workspaceId: task.workspaceId, startedAt, settle };
+  });
+
+const runningTurn = (userId: string, conversationId: string) =>
+  Effect.gen(function* () {
+    const db = yield* Database;
     const now = yield* DateTime.nowAsDate;
 
     const [turn] = yield* db
       .insert(turns)
       .values({
         userId,
-        conversationId: agent.conversationId,
+        conversationId,
         origin: TURN_ORIGIN.TYPED,
         status: TURN_STATUS.RUNNING,
         queuedAt: now,
@@ -102,10 +122,75 @@ const runningAgent = (userId: string, title: string, place: ManagedPlace = {}) =
       .set({ status: TURN_STATUS.SETTLED, settledAt: yield* DateTime.nowAsDate })
       .where(eq(turns.id, turn.id));
 
-    return { agentId: agent.id, startedAt: now.getTime(), settle };
+    return { startedAt: now.getTime(), settle };
+  });
+
+const openManager = (userId: string, title: string) =>
+  Effect.gen(function* () {
+    const { workspaceId } = yield* startTask(userId, { name: `${title}'s desk` });
+
+    const started = yield* createAgent(userId, {
+      taskId: null,
+      workspaceId,
+      idempotencyKey: randomUUID(),
+      model: "anthropic/claude-opus-5.5",
+      effort: "high",
+      repository: null,
+      descriptionSnapshot: null,
+      prompt: null,
+      runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+      kind: AGENT_KIND.MANAGER,
+      title,
+    });
+
+    return Option.getOrThrow(started).agent;
   });
 
 it.layer(getTestDB())("a member's live activity", (it) => {
+  it.effect(
+    "the busiest Manager's row lists its own newest agents, never itself or another's",
+    () => {
+      const sender = recordingApnsSender();
+
+      return Effect.gen(function* () {
+        const owner = yield* openUser;
+        yield* phoneOf(owner);
+        const release = yield* openManager(owner, "Release desk");
+        const triage = yield* openManager(owner, "Triage desk");
+        yield* runningAgent(owner, "Cut the release", { managerAgentId: release.id });
+        yield* TestClock.adjust(Duration.seconds(1));
+        yield* runningAgent(owner, "Ship the invitations", { managerAgentId: triage.id });
+        yield* TestClock.adjust(Duration.seconds(1));
+        yield* runningAgent(owner, "Watch the release", { managerAgentId: release.id });
+        yield* TestClock.adjust(Duration.seconds(1));
+        yield* runningAgent(owner, "Answer the reviewers");
+        yield* TestClock.adjust(Duration.seconds(1));
+        yield* runningAgent(owner, "Draft the notes", { startedByAgentId: release.id });
+        yield* TestClock.adjust(Duration.seconds(1));
+        yield* runningTurn(owner, release.conversationId);
+
+        yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ASKED);
+
+        const { managers } = Schema.decodeUnknownSync(liveActivityContentStateSchema)(
+          sender.sent[0]?.payload.aps["content-state"],
+        );
+
+        assert.deepEqual(
+          managers?.map((row) => [
+            row.name,
+            row.working,
+            row.agents?.map((agent) => agent.title),
+            row.unlisted,
+          ]),
+          [
+            ["Release desk", 4, ["Draft the notes", "Watch the release"], 1],
+            ["Triage desk", 1, undefined, undefined],
+          ],
+        );
+      }).pipe(Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)));
+    },
+  );
+
   it.effect("one member's refresh never pushes another's phone", () => {
     const sender = recordingApnsSender();
 
@@ -124,7 +209,7 @@ it.layer(getTestDB())("a member's live activity", (it) => {
     const sender = recordingApnsSender();
 
     const events = () =>
-      sender.sent.map((notification) => {
+      activityPushes(sender.sent).map((notification) => {
         const { aps } = notification.payload;
 
         return [aps.event, aps["content-state"]?.running];
@@ -179,9 +264,9 @@ it.layer(getTestDB())("a member's live activity", (it) => {
       );
 
       for (let refresh = 0; refresh < 12; refresh += 1) yield* refreshedLater;
-      const lastMinute = sender.sent.length;
+      const lastMinute = activityPushes(sender.sent).length;
       yield* TestClock.adjust(Duration.minutes(1));
-      assert.equal(sender.sent.length - lastMinute, 1);
+      assert.equal(activityPushes(sender.sent).length - lastMinute, 1);
     }).pipe(
       Effect.provide(
         Layer.provideMerge(
@@ -190,6 +275,90 @@ it.layer(getTestDB())("a member's live activity", (it) => {
         ),
       ),
     );
+  });
+
+  it.effect(
+    "the widget's push goes out at once for what needs you, and waits out 20 minutes for the working count",
+    () => {
+      const sender = recordingApnsSender();
+
+      const widgetCounts = () =>
+        sender.sent
+          .filter((notification) => notification.pushType === APNS_PUSH_TYPE.BACKGROUND)
+          .map((notification) => {
+            const { aps, ...data } = notification.payload;
+
+            const { running, waiting } = Schema.decodeUnknownSync(liveActivityContentStateSchema)(
+              agentsPushStateOf(data),
+            );
+
+            assert.deepEqual(aps, { "content-available": 1, badge: waiting });
+
+            return [running, waiting];
+          });
+
+      return Effect.gen(function* () {
+        const owner = yield* openUser;
+        yield* phoneOf(owner);
+        const first = yield* runningAgent(owner, "First agent");
+        yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ROUTINE);
+        assert.deepEqual(widgetCounts(), [[1, 0]]);
+
+        yield* TestClock.adjust(Duration.minutes(2));
+        const second = yield* runningAgent(owner, "Second agent");
+        yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ROUTINE);
+        assert.deepEqual(widgetCounts(), [[1, 0]]);
+
+        yield* TestClock.adjust(Duration.minutes(2));
+        yield* openInboxItem(owner, first.workspaceId, null, first.agentId, true);
+        yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ASKED);
+        assert.deepEqual(widgetCounts(), [
+          [1, 0],
+          [2, 1],
+        ]);
+
+        yield* TestClock.adjust(Duration.minutes(1));
+        yield* second.settle;
+        yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ROUTINE);
+        yield* TestClock.adjust(Duration.subtract(Duration.minutes(19), Duration.seconds(1)));
+        assert.equal(widgetCounts().length, 2);
+
+        yield* TestClock.adjust(Duration.seconds(1));
+        assert.deepEqual(widgetCounts(), [
+          [1, 0],
+          [2, 1],
+          [1, 1],
+        ]);
+      }).pipe(
+        Effect.provide(
+          Layer.provideMerge(
+            dueCheckListener,
+            Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer),
+          ),
+        ),
+      );
+    },
+  );
+
+  it.effect("of a member's phones, only one set never to notify is pushed no widget state", () => {
+    const sender = recordingApnsSender();
+
+    return Effect.gen(function* () {
+      const owner = yield* openUser;
+      const kept = yield* phoneOf(owner);
+      const quiet = yield* phoneOf(owner);
+      yield* setPushDeviceNotify(owner, quiet.phone, PUSH_NOTIFY.NEVER);
+      yield* runningAgent(owner, "Agent at work");
+
+      yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ROUTINE);
+
+      assert.deepEqual(
+        sender.sent
+          .filter((notification) => notification.pushType === APNS_PUSH_TYPE.BACKGROUND)
+          .map((notification) => notification.device.token),
+        [kept.phone.token],
+      );
+    }).pipe(Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)));
   });
 
   it.effect(

@@ -1,36 +1,30 @@
-import type { InboxFields } from "@repo/features/inbox-digest";
-import type { MessageReminder } from "@repo/features/inbox-feed-model";
-import { hasReminder } from "@repo/features/inbox-list-model";
 import {
   REMIND_TIMES,
-  REMIND_WORDS,
   remindMoment,
   remindPickOpensAt,
   remindWords,
 } from "@repo/features/inbox-remind-times";
+import { LATER_WORDS } from "@repo/features/later-words";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { dropBelowStart, STATUS_TONE, useMenu } from "@repo/ui";
 import { GLYPH, InboxIcon } from "@repo/ui/icons";
 import { type RefObject, useCallback } from "react";
-import type { Kept } from "../act.js";
 import { useAppCommand } from "../app-commands.js";
 import { ActionMenu, type MenuAction, type MenuEntry } from "../desktop/action-menu.js";
 import type { ShortcutSubject } from "../shortcut-target.js";
 import { useToast } from "../toast.js";
-import { inboxItemChip } from "../toast-chip.js";
 import {
   DATE_PICKER_CLOSE,
   type DatePicked,
   type DatePickerMoment,
+  type DatePickerOpening,
   useDatePicker,
 } from "./date-picker.js";
-import { useInboxPresses } from "./inbox-writes.js";
+import type { ItemLaters, LaterThread, MessageLater } from "./message-later.js";
 
-export const REMIND_ME = REMIND_WORDS.REMIND_ME;
-
-const REMIND_MOMENT: DatePickerMoment = {
-  title: REMIND_WORDS.REMIND_ME,
-  verb: REMIND_WORDS.REMIND_ME,
+const LATER_MOMENT: DatePickerMoment = {
+  title: LATER_WORDS.LATER,
+  verb: LATER_WORDS.LATER,
 };
 
 const PICKED = { NONE: "none", PAST: "past", AT: "at" } as const;
@@ -51,252 +45,145 @@ function pickedInstant(picked: DatePicked, now: number): Picked {
   return at <= now ? { kind: PICKED.PAST } : { kind: PICKED.AT, at };
 }
 
-export interface RemindSaying {
-  readonly quiet: boolean;
-}
-
-const QUIET: RemindSaying = { quiet: true };
-
-export type InboxReminder = (
-  item: InboxFields,
-  until: number | null,
-  saying?: RemindSaying,
-  messageId?: string,
-) => Promise<Kept>;
-
-export interface RemindDoors {
-  readonly onRemind: InboxReminder;
-  readonly onPick?: ((item: InboxFields) => void) | undefined;
-}
-
-function timeActions(onAt: (at: number) => void): MenuAction[] {
+function timeActions(onLater: (until: number | null) => void): MenuAction[] {
   const now = Date.now();
 
-  return REMIND_TIMES.map((time) => ({
-    label: time.label,
-    detail: remindWords(time.at(now), now),
-    onSelect: () => onAt(time.at(Date.now())),
-  }));
+  return [
+    { label: LATER_WORDS.SET_ASIDE, onSelect: () => onLater(null) },
+    ...REMIND_TIMES.map((time) => ({
+      label: time.label,
+      detail: remindWords(time.at(now), now),
+      onSelect: () => onLater(time.at(Date.now())),
+    })),
+  ];
 }
 
-function clearReminderActions(item: InboxFields, onRemind: InboxReminder): MenuAction[] {
-  return hasReminder(item)
-    ? [{ label: REMIND_WORDS.CLEAR, icon: <InboxIcon />, onSelect: () => onRemind(item, null) }]
-    : [];
+function pickAction(onPick: (() => void) | undefined): MenuAction[] {
+  return onPick === undefined
+    ? []
+    : [{ label: LATER_WORDS.PICK, icon: <GLYPH.TIME />, onSelect: onPick }];
 }
 
-export function remindEntries(
-  item: InboxFields,
-  doors: RemindDoors,
-  subject: ShortcutSubject,
-): MenuEntry[] {
-  const { onPick, onRemind } = doors;
-
-  const pick: MenuAction[] =
-    onPick === undefined
-      ? []
-      : [{ label: REMIND_WORDS.PICK, icon: <GLYPH.TIME />, onSelect: () => onPick(item) }];
-
-  const remind: MenuEntry = {
-    label: REMIND_WORDS.REMIND_ME,
-    icon: <GLYPH.TIME />,
-    items: [
-      ...timeActions((at) => onRemind(item, at)),
-      ...pick,
-      ...clearReminderActions(item, onRemind),
-    ],
-    command: APP_COMMAND.REMIND_ME,
-    subject,
-  };
-
-  return [remind];
-}
-
-export interface MessageRemind {
-  readonly holds: boolean;
-  readonly onRemind: (until: number | null) => void;
-  readonly onRemoveDue?: (() => void) | undefined;
+function removeAction(held: boolean, onRemove: () => void): MenuAction[] {
+  return held ? [{ label: LATER_WORDS.REMOVE, icon: <InboxIcon />, onSelect: onRemove }] : [];
 }
 
 export function removeDueEntries(onRemoveDue: (() => void) | undefined): MenuAction[] {
-  return onRemoveDue === undefined
-    ? []
-    : [{ label: REMIND_WORDS.REMOVE, icon: <InboxIcon />, onSelect: onRemoveDue }];
+  return removeAction(onRemoveDue !== undefined, () => onRemoveDue?.());
 }
 
-function removeDueActions({ holds, onRemoveDue }: MessageRemind): MenuAction[] {
-  return holds ? [] : removeDueEntries(onRemoveDue);
-}
-
-export function messageRemindEntries(remind: MessageRemind): MenuEntry[] {
-  const { holds, onRemind } = remind;
-
-  const times: MenuEntry = {
-    label: holds ? REMIND_WORDS.CHANGE : REMIND_WORDS.ABOUT_THIS,
-    icon: <GLYPH.TIME />,
-    items: timeActions((at) => onRemind(at)),
-  };
-
-  if (!holds) return [times, ...removeDueActions(remind)];
-
-  return [
-    times,
-    { label: REMIND_WORDS.REMOVE, icon: <InboxIcon />, onSelect: () => onRemind(null) },
-  ];
-}
-
-export function messageRemindGroups(remind: MessageRemind): MenuEntry[][] {
-  const { holds, onRemind } = remind;
-  const times = timeActions((at) => onRemind(at));
-  const removeDue = removeDueActions(remind);
-
-  if (!holds) return removeDue.length === 0 ? [times] : [times, removeDue];
-
-  return [
-    times,
-    [{ label: REMIND_WORDS.REMOVE, icon: <InboxIcon />, onSelect: () => onRemind(null) }],
-  ];
-}
-
-export interface MessageReminding {
-  readonly remind: MessageRemind | undefined;
-  readonly reminded: boolean;
-  readonly remindedAt?: number | undefined;
-  readonly onRemoveReminder?: (() => void) | undefined;
-}
-
-export const NOT_REMINDING: MessageReminding = { remind: undefined, reminded: false };
-
-export function messageReminding(
-  messageId: string,
-  standing: MessageReminder | undefined,
-  onRemind: (until: number | null, messageId: string) => void,
-  onRemoveDue?: (() => void) | undefined,
-): MessageReminding {
-  const holds = standing?.messageId === messageId;
-  const reminded = holds && standing?.due === true;
-
-  return {
-    remind: { holds, onRemind: (until) => onRemind(until, messageId), onRemoveDue },
-    reminded,
-    remindedAt: reminded ? standing?.at : undefined,
-    onRemoveReminder: reminded ? () => onRemind(null, messageId) : undefined,
-  };
-}
-
-export type InboxRemindMany = (items: readonly InboxFields[], until: number | null) => void;
-
-export function remindManyGroups(
-  items: readonly InboxFields[],
-  onRemindMany: InboxRemindMany,
+export function laterEntry(
+  later: MessageLater,
   onPick: (() => void) | undefined,
-): MenuAction[][] {
+  subject?: ShortcutSubject,
+): MenuEntry {
+  const items = [
+    ...timeActions(later.onLater),
+    ...pickAction(onPick),
+    ...removeAction(later.held, later.onRemove),
+  ];
+
+  return subject === undefined
+    ? { label: LATER_WORDS.LATER, icon: <GLYPH.TIME />, items }
+    : {
+        label: LATER_WORDS.LATER,
+        icon: <GLYPH.TIME />,
+        items,
+        command: APP_COMMAND.REMIND_ME,
+        subject,
+      };
+}
+
+function laterGroups(later: MessageLater, onPick: (() => void) | undefined): MenuAction[][] {
   return [
-    timeActions((at) => onRemindMany(items, at)),
-    onPick === undefined
-      ? []
-      : [{ label: REMIND_WORDS.PICK, icon: <GLYPH.TIME />, onSelect: onPick }],
-    items.some(hasReminder)
-      ? [
-          {
-            label: REMIND_WORDS.CLEAR_ALL,
-            icon: <InboxIcon />,
-            onSelect: () => onRemindMany(items, null),
-          },
-        ]
-      : [],
+    [...timeActions(later.onLater), ...pickAction(onPick)],
+    removeAction(later.held, later.onRemove),
   ].filter((group) => group.length > 0);
 }
 
-export function useRemindMany(onRemind: InboxReminder | undefined): InboxRemindMany {
-  const toast = useToast();
-  const { remind } = useInboxPresses();
-
-  return useCallback(
-    (items, until) => {
-      const touched = until === null ? items.filter(hasReminder) : items;
-
-      if (onRemind === undefined || touched.length === 0) return;
-      const pressed = remind(touched, until);
-
-      const when = until === null ? undefined : remindWords(until, Date.now());
-      const words = when === undefined ? REMIND_WORDS.CLEARED : `${REMIND_WORDS.SET} ${when}`;
-
-      void Promise.all(touched.map((item) => onRemind(item, until, QUIET))).then((taken) => {
-        const kept = new Set(
-          touched.filter((_, at) => taken[at]?.kept === true).map(({ id }) => id),
-        );
-
-        if (kept.size === 0) return;
-        const said = pressed.keep(words, (id) => kept.has(id));
-        const chip = inboxItemChip(touched.filter(({ id }) => kept.has(id)));
-
-        if (said === undefined) return;
-
-        toast(
-          chip === undefined || when === undefined
-            ? { ...said, glyph: GLYPH.TIME }
-            : { ...said, glyph: GLYPH.TIME, words: REMIND_WORDS.SET, chip, afterChip: when },
-        );
-      });
-    },
-    [onRemind, remind, toast],
-  );
+interface LaterPicker {
+  readonly popover: React.ReactNode;
+  readonly pick: (
+    at: DatePickerOpening["at"],
+    onAt: (at: number) => void,
+    standing?: number,
+  ) => void;
 }
 
-type UseInboxRemindingResult = {
-  readonly popover: React.ReactNode;
-  readonly onPick: (item: InboxFields, onAt?: (at: number) => void) => void;
-};
-
-export function useInboxReminding({
-  room,
-  rowOf,
-  chosen,
-  active,
-  onRemind,
-}: {
-  room: RefObject<HTMLElement | null>;
-  rowOf: (itemId: string) => HTMLElement | undefined;
-  chosen: InboxFields | undefined;
-  active: boolean;
-  onRemind: InboxReminder | undefined;
-}): UseInboxRemindingResult {
+export function useLaterPicker(room: RefObject<HTMLElement | null>): LaterPicker {
   const picker = useDatePicker(room);
   const toast = useToast();
-  const menu = useMenu(active);
   const { open } = picker;
 
-  const onPick = useCallback(
-    (item: InboxFields, onAt?: (at: number) => void) => {
-      const row = rowOf(item.id) ?? (onAt === undefined ? undefined : (room.current ?? undefined));
+  const pick = useCallback(
+    (anchor: DatePickerOpening["at"], onAt: (at: number) => void, standing?: number) => {
+      const now = Date.now();
 
-      if (row === undefined || onRemind === undefined) return;
       open({
-        at: row,
-        date: { start: remindMoment(remindPickOpensAt(Date.now())) },
-        moment: REMIND_MOMENT,
+        at: anchor,
+        date: {
+          start: remindMoment(
+            standing !== undefined && standing > now ? standing : remindPickOpensAt(now),
+          ),
+        },
+        moment: LATER_MOMENT,
         onClose: (picked) => {
           const named = pickedInstant(picked, Date.now());
 
-          if (named.kind === PICKED.AT) (onAt ?? ((at) => onRemind(item, at)))(named.at);
+          if (named.kind === PICKED.AT) onAt(named.at);
 
           if (named.kind === PICKED.PAST)
             toast({
               replayUnmasked: true,
-              words: REMIND_WORDS.PAST,
+              words: LATER_WORDS.PAST,
               tone: STATUS_TONE.ATTENTION,
             });
         },
       });
     },
-    [rowOf, onRemind, open, toast],
+    [open, toast],
   );
 
+  return { popover: picker.popover, pick };
+}
+
+type UseInboxLateringResult = {
+  readonly popover: React.ReactNode;
+  readonly onPick: (item: LaterThread, onAt?: (at: number) => void) => void;
+};
+
+export function useInboxLatering({
+  room,
+  rowOf,
+  chosen,
+  active,
+  laters,
+}: {
+  room: RefObject<HTMLElement | null>;
+  rowOf: (itemId: string) => HTMLElement | undefined;
+  chosen: LaterThread | undefined;
+  active: boolean;
+  laters: ItemLaters | undefined;
+}): UseInboxLateringResult {
+  const { popover: pickerPopover, pick } = useLaterPicker(room);
+  const menu = useMenu(active);
+
+  const onPick = useCallback(
+    (item: LaterThread, onAt?: (at: number) => void) => {
+      const row = rowOf(item.id) ?? (onAt === undefined ? undefined : (room.current ?? undefined));
+      const later = laters?.(item);
+
+      if (row === undefined || (onAt === undefined && later === undefined)) return;
+      pick(row, onAt ?? ((at) => later?.onLater(at)), onAt === undefined ? later?.at : undefined);
+    },
+    [rowOf, room, laters, pick],
+  );
+
+  const chosenLater = chosen === undefined ? undefined : laters?.(chosen);
   const { show } = menu;
   useAppCommand(
     APP_COMMAND.REMIND_ME,
-    active && chosen !== undefined && onRemind !== undefined
+    active && chosen !== undefined && chosenLater !== undefined
       ? () => {
           const row = rowOf(chosen.id);
 
@@ -306,26 +193,22 @@ export function useInboxReminding({
   );
 
   const groups =
-    chosen === undefined || onRemind === undefined
+    chosen === undefined || chosenLater === undefined
       ? []
-      : [
-          timeActions((at) => onRemind(chosen, at)),
-          [{ label: REMIND_WORDS.PICK, icon: <GLYPH.TIME />, onSelect: () => onPick(chosen) }],
-          clearReminderActions(chosen, onRemind),
-        ].filter((group) => group.length > 0);
+      : laterGroups(chosenLater, () => onPick(chosen));
 
   const popover = (
     <>
       {menu.drawn === undefined || groups.length === 0 ? null : (
         <ActionMenu
           replayUnmasked
-          label={REMIND_WORDS.REMIND_ME}
+          label={LATER_WORDS.LATER}
           menu={menu.drawn}
           groups={groups}
           onClose={menu.close}
         />
       )}
-      {picker.popover}
+      {pickerPopover}
     </>
   );
 

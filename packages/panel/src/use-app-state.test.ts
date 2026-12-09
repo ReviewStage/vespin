@@ -2,14 +2,19 @@
 
 import assert from "node:assert/strict";
 import type { AppStateDelivery, AppStateSnapshot } from "@repo/host/app-state";
-import { useQuery } from "@tanstack/react-query";
+import { QueryClient, useQuery } from "@tanstack/react-query";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { fakeAppBridge } from "./testing/app-bridge.js";
 import { deliveryOf, signedInAs, stateWith } from "./testing/app-state.js";
-import { readAppState, testQueryClientNow, withQueryClient } from "./testing/copy-feedback.js";
-import { appStateQuery, drawAhead } from "./use-app-state.js";
+import {
+  readAppState,
+  testQueryClientNow,
+  withQueryClient,
+  writeAppState,
+} from "./testing/copy-feedback.js";
+import { appStateQuery, drawAhead, followAppState, useAppStateSlice } from "./use-app-state.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -170,4 +175,69 @@ test("a write drawn ahead that is refused leaves the window on the document main
   refuse(false);
   await settle();
   assert.equal(held(), "a0");
+});
+
+test("a slice whose select answers an equal value after a write keeps the value it drew", async () => {
+  const first = stateWith({}, { version: 1, network: { online: true, reachable: true } });
+  const onlineOf = (state: AppStateSnapshot) => ({ online: state.network.online });
+  const drawn: { readonly online: boolean }[] = [];
+
+  function Reader(): null {
+    const answer = useAppStateSlice(onlineOf);
+
+    if (answer !== undefined) drawn.push(answer);
+
+    return null;
+  }
+
+  writeAppState(first);
+  root = createRoot(document.createElement("div"));
+  act(() => root?.render(withQueryClient(createElement(Reader))));
+  await settle();
+  act(() => writeAppState({ ...first, version: 2, network: { online: true, reachable: false } }));
+  await settle();
+
+  assert.equal(drawn.at(-1), drawn[0]);
+});
+
+test("a slice draws nothing once the document is removed", async () => {
+  const onlineOf = (state: AppStateSnapshot) => ({ online: state.network.online });
+  const drawn: ({ readonly online: boolean } | undefined)[] = [];
+
+  function Reader(): null {
+    drawn.push(useAppStateSlice(onlineOf));
+
+    return null;
+  }
+
+  writeAppState(stateWith({}, { version: 1, network: { online: true, reachable: true } }));
+  root = createRoot(document.createElement("div"));
+  act(() => root?.render(withQueryClient(createElement(Reader))));
+  await settle();
+  act(() => testQueryClientNow().removeQueries({ queryKey: appStateQuery.queryKey }));
+  await settle();
+
+  assert.deepEqual([drawn[0], drawn.at(-1)], [{ online: true }, undefined]);
+});
+
+test("a window following the host reads the whole document once, so no second read moves the host's baseline under the follow", async () => {
+  let reads = 0;
+  const answer = Promise.withResolvers<AppStateSnapshot>();
+  fakeAppBridge({
+    requestAppState: () => {
+      reads += 1;
+
+      return answer.promise;
+    },
+    onAppState: () => () => undefined,
+  });
+  const following = followAppState(new QueryClient());
+
+  await settle();
+  answer.resolve(stateWith({}, { version: 3 }));
+  await following.written;
+  await settle();
+  following.stop();
+
+  assert.equal(reads, 1);
 });

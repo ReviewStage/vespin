@@ -1,7 +1,12 @@
 import type { ContractedRouter } from "@orpc/server";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import type { DatabaseServices } from "@repo/database/core/query";
-import { readSyncWindow, SYNC_LOG, syncStanding } from "@repo/database/models/sync-log";
+import {
+  readSyncWindow,
+  SYNC_LOG,
+  syncStanding,
+  syncWindowOf,
+} from "@repo/database/models/sync-log";
 import type { WorkspaceSeams } from "@repo/database/models/workspace-seams";
 import { ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
@@ -24,7 +29,7 @@ import {
   liveDigestOn,
   type SealedLiveQueryWire,
 } from "@repo/features/live-wire";
-import { Clock, Duration, Effect, Record as EffectRecord, Option, Predicate } from "effect";
+import { Clock, Duration, Effect, Record as EffectRecord, Hash, Option, Predicate } from "effect";
 import { SqlClient } from "effect/sql";
 import { pluginWriteOrUnavailable } from "../accounts/workspace-create.js";
 import { chiefsOfStaffEnsured } from "../agents/chief-of-staff.js";
@@ -45,6 +50,15 @@ import {
   hosted,
 } from "../orpc/base.js";
 import { type LiveTopics, ownMovedKeys, syncMovedOf } from "../sync/live-query.js";
+import {
+  countLook,
+  LOOK_KIND,
+  type LookGate,
+  lookGate,
+  SyncTail,
+  tailCovers,
+  tailRowsFrom,
+} from "../sync/tail.js";
 import { NO_TOPICS } from "../sync/watch.js";
 import { LIVE_ANSWER_ATTRIBUTE, WHOLE_REASON, type WholeReason } from "./answer-span.js";
 import { FirstPagesHealedAt, pageParents, pageTokenOf } from "./live-pages.js";
@@ -73,11 +87,17 @@ import { inboxSearchRead } from "./reads/inbox-search.js";
 import { inboxThreadRead } from "./reads/inbox-thread.js";
 import { installedSkillsRead } from "./reads/installed-skills.js";
 import { integrationStatusesRead } from "./reads/integration-statuses.js";
+import { laterRead } from "./reads/later.js";
 import { machineAsksRead } from "./reads/machine-asks.js";
 import { machineCommandsRead } from "./reads/machine-commands.js";
 import { machinesRead } from "./reads/machines.js";
 import { managerChatRead, managerChatThreadRead } from "./reads/manager-chat.js";
-import { managerChatPinsRead, managerThreadsRead } from "./reads/manager-threads.js";
+import {
+  managerChatPinRowsRead,
+  managerChatPinsRead,
+  managerThreadRowsRead,
+  managerThreadsRead,
+} from "./reads/manager-threads.js";
 import { messagesRead } from "./reads/messages.js";
 import { agentPagesRead, taskPagesRead } from "./reads/pages.js";
 import {
@@ -142,6 +162,17 @@ interface ReadParts<Part extends string> {
 
 type PartRead = (sealer: LiveSealer) => LiveSealer["seal"];
 
+function movingFolded<Part extends string>(
+  read: ReadParts<Part>,
+  on: Part,
+  moving: string,
+): ReadParts<Part> {
+  const part = read.queries[on];
+  const digest = `${part.digest ?? ""}~${Hash.string(moving)}`;
+
+  return { ...read, queries: { ...read.queries, [on]: { ...part, digest } } };
+}
+
 function readParts<Part extends string>(
   statements: Readonly<Record<Part, LiveStatement>>,
   how: PartRead,
@@ -171,9 +202,10 @@ const heldParts = /* @__PURE__ */ Effect.fnUntraced(function* <Part extends stri
   moved: (standing: ReadParts<Part>) => boolean,
   topics: readonly SyncTopic[],
   look: Duration.Duration,
+  gated: Effect.Effect<Option.Option<LookGate>>,
   onWoken?: (heardAt: number) => Effect.Effect<void>,
 ): Effect.fn.Return<ReadParts<Part>, HostedRefusal, R> {
-  const held = yield* heldOrStanding(looked, moved, topics, look, LIVE_POLL_HOLD.HOLD);
+  const held = yield* heldOrStanding(looked, moved, topics, look, LIVE_POLL_HOLD.HOLD, gated);
 
   if (!held.moved) return held.read;
   const answer = yield* read;
@@ -190,9 +222,26 @@ function standingDigest<Part extends string>(
   return heldOn === undefined ? liveDigestOf(queries) : liveDigestOn(queries, heldOn);
 }
 
+interface HeldLook {
+  readonly read: string;
+  readonly gated: Effect.Effect<Option.Option<LookGate>>;
+}
+
+function heldLookOf<Read extends AnyLiveRead>(
+  query: BoundLiveRead<Read>,
+  topics: readonly SyncTopic[],
+): HeldLook {
+  return { read: query.name, gated: lookGate({ name: query.name, tables: query.reads, topics }) };
+}
+
+function ownLook<A, E, R>(held: HeldLook, look: Effect.Effect<A, E, R>) {
+  return Effect.tap(look, () => countLook(held.read, LOOK_KIND.OWN));
+}
+
 const sealedParts = /* @__PURE__ */ Effect.fnUntraced(function* <Part extends string>(
   statements: Readonly<Record<Part, LiveStatement>>,
   asked: { readonly [LIVE_POLL.AFTER]?: string },
+  held: HeldLook,
   topics: readonly SyncTopic[] = NO_TOPICS,
   look: Duration.Duration = LIVE_POLL_HOLD.LOOK,
   heldOn?: readonly Part[],
@@ -204,13 +253,17 @@ const sealedParts = /* @__PURE__ */ Effect.fnUntraced(function* <Part extends st
   if (after === undefined) return yield* read;
 
   return yield* heldParts(
-    readParts(statements, (sealer) => sealer.digest),
+    ownLook(
+      held,
+      readParts(statements, (sealer) => sealer.digest),
+    ),
     read,
     (standing) =>
       standingDigest(standing.queries, heldOn) !== after &&
       (olderParts === undefined || liveDigestOn(standing.queries, olderParts) !== after),
     topics,
     look,
+    held.gated,
   );
 });
 
@@ -239,7 +292,15 @@ const queryParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
   const held = asked[LIVE_POLL.AFTER] !== undefined;
   const topics = held ? yield* topicsOf(query, params) : NO_TOPICS;
 
-  return yield* sealedParts(statements.value, asked, topics, look, heldOn, olderParts);
+  return yield* sealedParts(
+    statements.value,
+    asked,
+    heldLookOf(query, topics),
+    topics,
+    look,
+    heldOn,
+    olderParts,
+  );
 });
 
 function cursorMoved<Part extends string>(
@@ -286,7 +347,21 @@ const cursorParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends An
       const statements = query.statements(params, past);
 
       if (Option.isNone(statements)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
-      const read = yield* readParts(statements.value, how);
+      const { moving } = following;
+
+      const [parts, moved] = yield* Effect.all(
+        [
+          readParts(statements.value, how),
+          moving === undefined
+            ? Effect.succeed(undefined)
+            : moving.read(params).pipe(Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE)),
+        ],
+        { concurrency: 2 },
+      );
+
+      const read =
+        moving === undefined || moved === undefined ? parts : movingFolded(parts, moving.on, moved);
+
       const at = { ...(past === undefined ? undefined : { past }), next: standing.next };
 
       return {
@@ -306,13 +381,18 @@ const cursorParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends An
 
   if (after === undefined) return yield* read;
   const topics = yield* topicsOf(query, params);
+  const held = heldLookOf(query, topics);
 
   return yield* heldParts(
-    polled((sealer) => sealer.digest),
+    ownLook(
+      held,
+      polled((sealer) => sealer.digest),
+    ),
     read,
     (standing) => cursorMoved(standing, after, followedParts),
     topics,
     look,
+    held.gated,
     onWoken,
   );
 });
@@ -529,21 +609,39 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
 
   const looked: Effect.Effect<DeltaStanding, HostedRefusal, DatabaseServices> = Effect.gen(
     function* () {
-      const { settled, behind, window } = yield* hostedStoreOrUnavailable(
-        Effect.gen(function* () {
-          const standing = yield* syncStanding();
+      const reach = {
+        tables: query.reads.map((table) => table.name),
+        anyTopic: delta.anyTopic.map((table) => table.name),
+        topics: reached,
+      };
 
-          const window = yield* readSyncWindow({
-            past: from ?? standing.settled,
-            settled: standing.settled,
-            tables: query.reads.map((table) => table.name),
-            anyTopic: delta.anyTopic.map((table) => table.name),
-            topics: reached,
-          });
+      const fresh = yield* (yield* SyncTail).fresh;
+      const tailed = Option.filter(fresh, (view) => from === undefined || tailCovers(view, from));
 
-          return { ...standing, window };
-        }),
-      );
+      const { settled, behind, window } = Option.isSome(tailed)
+        ? {
+            settled: tailed.value.settled,
+            behind: tailed.value.behind,
+            window: {
+              floor: tailed.value.floor,
+              ...syncWindowOf(tailRowsFrom(tailed.value, from ?? tailed.value.settled), reach),
+            },
+          }
+        : yield* hostedStoreOrUnavailable(
+            Effect.gen(function* () {
+              const standing = Option.isSome(fresh) ? fresh.value : yield* syncStanding();
+
+              const window = yield* readSyncWindow({
+                past: from ?? standing.settled,
+                settled: standing.settled,
+                ...reach,
+              });
+
+              return { settled: standing.settled, behind: standing.behind, window };
+            }),
+          );
+
+      yield* countLook(query.name, Option.isSome(tailed) ? LOOK_KIND.TAILED : LOOK_KIND.FALLBACK);
 
       const admissionMoved =
         window.rows.some(
@@ -848,6 +946,8 @@ export function liveProcedures(
     managerChatPins: signedIn.managerChatPins.effect(answerBoundRead(managerChatPinsRead)),
     managerThreads: signedIn.managerThreads.effect(answerBoundRead(managerThreadsRead)),
     messages: signedIn.messages.effect(answerBoundRead(messagesRead)),
+    managerThreadRows: signedIn.managerThreadRows.effect(answerBoundRead(managerThreadRowsRead)),
+    managerChatPinRows: signedIn.managerChatPinRows.effect(answerBoundRead(managerChatPinRowsRead)),
     agentFollowers: signedIn.agentFollowers.effect(answerBoundRead(agentFollowersRead)),
     taskBrowserTabs: signedIn.taskBrowserTabs.effect(answerBoundRead(taskBrowserTabsRead)),
     agentBrowserTabs: signedIn.agentBrowserTabs.effect(answerBoundRead(agentBrowserTabsRead)),
@@ -880,6 +980,7 @@ export function liveProcedures(
     machines: signedIn.machines.effect(answerBoundRead(machinesRead)),
     machineAsks: signedIn.machineAsks.effect(answerBoundRead(machineAsksRead)),
     viewChoices: signedIn.viewChoices.effect(answerBoundRead(viewChoicesRead)),
+    later: signedIn.later.effect(answerBoundRead(laterRead)),
     workspaceMemories: signedIn.workspaceMemories.effect(answerBoundRead(workspaceMemoriesRead)),
     installedSkills: signedIn.installedSkills.effect(answerBoundRead(installedSkillsRead)),
 

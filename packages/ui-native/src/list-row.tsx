@@ -7,8 +7,8 @@ import {
   Menu,
   Spacer,
   Toggle,
+  ViewThatFits,
   VStack,
-  ZStack,
 } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
@@ -27,6 +27,7 @@ import {
   foregroundStyle,
   frame,
   hidden,
+  layoutPriority,
   lineLimit,
   listRowBackground,
   listRowInsets,
@@ -36,7 +37,6 @@ import {
   menuIndicator,
   menuStyle,
   monospacedDigit,
-  onGeometryChange,
   onTapGesture,
   padding,
   tag,
@@ -55,7 +55,7 @@ import type { TaskStatus } from "@repo/features/task-wire";
 import { dueText, sinceHeard, sinceText } from "@repo/features/time-format";
 import { VERB } from "@repo/features/words";
 import { Predicate } from "effect";
-import { createContext, type ReactElement, type ReactNode, useContext, useState } from "react";
+import { createContext, type ReactElement, type ReactNode, useContext } from "react";
 import { PixelRatio, useColorScheme } from "react-native";
 import {
   useAccessibilitySize,
@@ -131,14 +131,6 @@ import { type PreviewTree, previewTree, type RowPreview } from "./row-preview-mo
 import { searchedTitleMarkdown } from "./searched-title-model.js";
 import { sectionInk } from "./section-ink.js";
 import { RowOnSelectionContext, SELECTION_INK } from "./selection-ink.js";
-import {
-  FIT_MEASURE,
-  type RowFitMeasure,
-  rowFitMeasured,
-  rowFitOf,
-  SPARED_MARK,
-  type SparedMark,
-} from "./task-row-fit-model.js";
 import { Text } from "./text.js";
 import { type BrandColors, STATUS_TONE, toneColor, useColors } from "./tokens/colors.js";
 import {
@@ -235,6 +227,7 @@ export const ROW_TEST_ID = {
   THREAD: "inbox-row",
   TASK: "task-row",
   PLACE: "place-row",
+  LATER: "later-row",
 } as const;
 
 type RowTestId = (typeof ROW_TEST_ID)[keyof typeof ROW_TEST_ID];
@@ -825,9 +818,9 @@ function TitleWords({
   );
 }
 
-type TitleFit = {
-  readonly onName: (width: number) => void;
-  readonly onRoom: (width: number) => void;
+type RowSpare = {
+  readonly after: ReactNode;
+  readonly end: ReactNode;
 };
 
 export function RowHead({
@@ -845,7 +838,7 @@ export function RowHead({
   ink,
   end,
   trail,
-  fit,
+  spares,
 }: {
   readonly look?: RowHeadLook | undefined;
   readonly dot?: boolean | undefined;
@@ -861,7 +854,7 @@ export function RowHead({
   readonly ink: string;
   readonly end: ReactNode;
   readonly trail?: ReactNode;
-  readonly fit?: TitleFit | undefined;
+  readonly spares?: readonly [RowSpare, ...RowSpare[]] | undefined;
 }) {
   const system = useContext(RowSystemLookContext);
   const lines = useRowLines();
@@ -880,37 +873,37 @@ export function RowHead({
     />
   );
 
-  const words =
-    after === undefined ? (
+  const wordsWith = (afterTitle: ReactNode) =>
+    afterTitle === undefined ? (
       titled
     ) : (
       <HStack spacing={SPACE.S1}>
         {titled}
-        {after}
+        {afterTitle}
       </HStack>
     );
 
+  const spareMarks = (spare: RowSpare, key?: number) => (
+    <HStack key={key} spacing={0}>
+      {spare.after === undefined ? null : (
+        <HStack modifiers={[padding({ leading: SPACE.S1 }), fixedSize()]}>{spare.after}</HStack>
+      )}
+      <Spacer minLength={spare.end === undefined ? SPACE_OFF_GRID.S2_5 : SPACE.S5} />
+      {spare.end}
+    </HStack>
+  );
+
   const fitted =
-    fit === undefined || stacked ? undefined : (
-      <HStack
-        spacing={0}
-        modifiers={[onGeometryChange(({ width }) => fit.onRoom(width - SPACE_OFF_GRID.S2_5))]}
-      >
-        <ZStack alignment="leading">
-          {words}
-          <HStack modifiers={[frame({ width: 0, height: 0 }), hidden(), accessibilityHidden(true)]}>
-            <Text
-              modifiers={[
-                font({ textStyle: TYPE_ROLE.ROW_TITLE, weight }),
-                fixedSize(),
-                onGeometryChange(({ width }) => fit.onName(width)),
-              ]}
-            >
-              {title}
-            </Text>
-          </HStack>
-        </ZStack>
-        <Spacer minLength={SPACE_OFF_GRID.S2_5} />
+    spares === undefined || stacked ? undefined : (
+      <HStack spacing={0}>
+        <HStack modifiers={[layoutPriority(1)]}>{titled}</HStack>
+        {spares.length === 1 ? (
+          spareMarks(spares[0])
+        ) : (
+          <ViewThatFits axes="horizontal">
+            {spares.map((spare, at) => spareMarks(spare, at))}
+          </ViewThatFits>
+        )}
       </HStack>
     );
 
@@ -930,11 +923,18 @@ export function RowHead({
       {stacked ? (
         <VStack alignment="leading" spacing={SPACE_OFF_GRID.S0_5}>
           {titled}
-          {after}
-          {end}
+          {spares === undefined ? after : spares[0].after}
+          {spares === undefined ? (
+            end
+          ) : (
+            <HStack spacing={SPACE_OFF_GRID.S2_5}>
+              {spares[0].end}
+              {end}
+            </HStack>
+          )}
         </VStack>
       ) : (
-        (fitted ?? words)
+        (fitted ?? wordsWith(after))
       )}
     </HStack>
   );
@@ -1259,40 +1259,19 @@ const NO_ASSIGNEE_HEARD = "No assignee";
 
 const BLOCKED_WORDS = "Blocked";
 
+const SPARED_MARK = {
+  BADGE: "badge",
+  AGENTS: "agents",
+} as const;
+
+type SparedMark = (typeof SPARED_MARK)[keyof typeof SPARED_MARK];
+
 const END_GAP = SPACE_OFF_GRID.S1_5;
 
-const SPARED_GAP = {
-  [SPARED_MARK.BADGE]: SPACE.S1,
-  [SPARED_MARK.AGENTS]: END_GAP,
-  [SPARED_MARK.SUB_TASKS]: END_GAP,
-} as const satisfies Record<SparedMark, number>;
-
-type SparedMarks = {
-  readonly aside: ReadonlySet<SparedMark>;
-  readonly fit: TitleFit | undefined;
-  readonly measured: (mark: SparedMark) => (width: number) => void;
-};
-
-function useSparedMarks(id: string, spared: readonly SparedMark[]): SparedMarks {
-  const [state, setState] = useState(() => rowFitOf(id));
-
-  const measure = (measured: RowFitMeasure) =>
-    setState((was) => rowFitMeasured(was, id, spared, measured));
-
-  const dropped = state.id === id ? state.dropped : 0;
-
-  return {
-    aside: new Set(spared.slice(0, dropped)),
-    fit:
-      spared.length === 0
-        ? undefined
-        : {
-            onName: (width) => measure({ kind: FIT_MEASURE.NAME, width }),
-            onRoom: (width) => measure({ kind: FIT_MEASURE.ROOM, width }),
-          },
-    measured: (mark) => (width) =>
-      measure({ kind: FIT_MEASURE.MARK, mark, width: width + SPARED_GAP[mark] }),
-  };
+function sparedAside(
+  spared: readonly SparedMark[],
+): readonly [ReadonlySet<SparedMark>, ...ReadonlySet<SparedMark>[]] {
+  return [new Set(), ...spared.map((_, at) => new Set(spared.slice(0, at + 1)))];
 }
 
 function TaskAgentsMark({ agents }: Pick<TaskRowProps, "agents">) {
@@ -1506,10 +1485,53 @@ export function TaskRow(props: TaskRowProps) {
 
   const badged = props.agent !== undefined && props.agent.badged !== false && !system;
 
-  const spared = useSparedMarks(id, [
+  const blockedMark =
+    props.blocked === true ? (
+      <ToneGlyph glyph={GLYPH.BLOCKED_BY} tone={STATUS_TONE.NEUTRAL} hidden />
+    ) : null;
+
+  const needsYouMark = needsYou > 0 ? <NeedsYouDot count={needsYou} /> : null;
+
+  const subTasksMark =
+    props.subTasks === undefined ? null : (
+      <SubTaskProgress done={props.subTasks.finished} total={props.subTasks.total} />
+    );
+
+  const timed = props.at !== undefined && (look.readTime || unread);
+
+  const kept =
+    props.assignee !== undefined || props.unassigned === true || timed || taskKey !== undefined;
+
+  const spareOf = (aside: ReadonlySet<SparedMark>) => {
+    const agents =
+      !agentsMarked || aside.has(SPARED_MARK.AGENTS) ? null : (
+        <TaskAgentsMark agents={props.agents} />
+      );
+
+    const marks = [blockedMark, needsYouMark, subTasksMark, agents].some(Predicate.isNotNull);
+
+    return {
+      after:
+        props.agent === undefined || !badged || aside.has(SPARED_MARK.BADGE) ? undefined : (
+          <KindBadge kind={props.agent.kind} />
+        ),
+      end: marks ? (
+        <HStack
+          spacing={END_GAP}
+          modifiers={kept ? [padding({ trailing: -SPACE.S1 }), fixedSize()] : [fixedSize()]}
+        >
+          {blockedMark}
+          {needsYouMark}
+          {subTasksMark}
+          {agents}
+        </HStack>
+      ) : undefined,
+    };
+  };
+
+  const [fullest, ...lesser] = sparedAside([
     ...(badged ? [SPARED_MARK.BADGE] : []),
     ...(agentsMarked ? [SPARED_MARK.AGENTS] : []),
-    ...(props.subTasks === undefined ? [] : [SPARED_MARK.SUB_TASKS]),
   ]);
 
   const row: ReactElement = (
@@ -1537,70 +1559,35 @@ export function TaskRow(props: TaskRowProps) {
           )
         }
         title={name}
-        after={
-          props.agent === undefined ||
-          !badged ||
-          spared.aside.has(SPARED_MARK.BADGE) ? undefined : (
-            <HStack
-              modifiers={[
-                onGeometryChange(({ width }) => spared.measured(SPARED_MARK.BADGE)(width)),
-              ]}
-            >
-              <KindBadge kind={props.agent.kind} />
+        ink={titleInk(colors, unread, finished)}
+        spares={[spareOf(fullest), ...lesser.map(spareOf)]}
+        end={
+          !kept ? null : (
+            <HStack spacing={END_GAP}>
+              {props.assignee === undefined ? null : (
+                <Avatar
+                  name={props.assignee.name}
+                  id={props.assignee.id}
+                  picture={props.assignee.picture}
+                  size={MARK_SIZE.FACE}
+                />
+              )}
+              {props.unassigned === true ? <UnassignedMark size={MARK_SIZE.FACE} /> : null}
+              {timed ? <RowTime at={props.at} /> : null}
+              {taskKey === undefined ? null : (
+                <Text
+                  modifiers={[
+                    font({ textStyle: TYPE_ROLE.TIME }),
+                    monospacedDigit(),
+                    foregroundStyle(colors.TEXT_MUTED),
+                    fixedSize(),
+                  ]}
+                >
+                  {taskKey}
+                </Text>
+              )}
             </HStack>
           )
-        }
-        ink={titleInk(colors, unread, finished)}
-        fit={spared.fit}
-        end={
-          <HStack spacing={END_GAP}>
-            {props.blocked === true ? (
-              <ToneGlyph glyph={GLYPH.BLOCKED_BY} tone={STATUS_TONE.NEUTRAL} hidden />
-            ) : null}
-            {needsYou > 0 ? <NeedsYouDot count={needsYou} /> : null}
-            {props.subTasks === undefined || spared.aside.has(SPARED_MARK.SUB_TASKS) ? null : (
-              <HStack
-                modifiers={[
-                  onGeometryChange(({ width }) => spared.measured(SPARED_MARK.SUB_TASKS)(width)),
-                ]}
-              >
-                <SubTaskProgress done={props.subTasks.finished} total={props.subTasks.total} />
-              </HStack>
-            )}
-            {!agentsMarked || spared.aside.has(SPARED_MARK.AGENTS) ? null : (
-              <HStack
-                modifiers={[
-                  onGeometryChange(({ width }) => spared.measured(SPARED_MARK.AGENTS)(width)),
-                ]}
-              >
-                <TaskAgentsMark agents={props.agents} />
-              </HStack>
-            )}
-            {props.assignee === undefined ? null : (
-              <Avatar
-                name={props.assignee.name}
-                id={props.assignee.id}
-                picture={props.assignee.picture}
-                size={MARK_SIZE.FACE}
-              />
-            )}
-            {props.unassigned === true ? <UnassignedMark size={MARK_SIZE.FACE} /> : null}
-            {props.at === undefined || (!look.readTime && !unread) ? null : (
-              <RowTime at={props.at} />
-            )}
-            {taskKey === undefined ? null : (
-              <Text
-                modifiers={[
-                  font({ textStyle: TYPE_ROLE.TIME }),
-                  monospacedDigit(),
-                  foregroundStyle(colors.TEXT_MUTED),
-                  fixedSize(),
-                ]}
-              >
-                {taskKey}
-              </Text>
-            )}
-          </HStack>
         }
       />
     </HStack>

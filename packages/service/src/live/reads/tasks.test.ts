@@ -29,6 +29,7 @@ import {
   DEVICE_LAYOUT,
   getTestDB,
   joinWorkspace,
+  openChiefOfStaff,
   openedPullRequest,
   openManagerAgent,
   openWorkspace,
@@ -44,6 +45,7 @@ import {
   AGENT_STATUS,
   type AgentSummary,
   CHECK_SUMMARY,
+  FROM_MESSAGE_HOW,
   type ListedAgent,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
@@ -81,7 +83,7 @@ import {
   type TaskSummary,
 } from "@repo/features/task-wire";
 import { MESSAGE_ROLE, TURN_ORIGIN, TURN_STATUS, type TurnStatus } from "@repo/wire";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { Clock, Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { agentSummary, summaryAccounts, summaryDevices } from "../../agents/coder-host/status.js";
@@ -1001,6 +1003,56 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
           [null, null, null],
         );
         assert.equal(managerOf(yield* liveListOf(owner, NOW))?.agentId, manager.id);
+      }),
+  );
+
+  it.effect(
+    "carry the chat message a task or agent came from to whoever can read that chat, reading a way of naming it no build knows as inferred",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const owner = yield* openUser;
+        const teammate = yield* openUser;
+        const plan = yield* startTask(owner, { name: "Teammate invitations" });
+        const other = yield* startTask(owner, { name: "Billing export" });
+        yield* joinWorkspace(plan.workspaceId, teammate);
+        const agent = yield* openAgent(owner, { taskId: plan.id }, 30_000);
+        const manager = (yield* openChiefOfStaff(owner, plan.workspaceId)).id;
+        const named = { agentId: manager, chatId: "a1a1a1a1", how: FROM_MESSAGE_HOW.NAMED };
+
+        yield* db.update(task).set({ fromMessage: named }).where(eq(task.id, plan.id));
+        yield* db
+          .update(agentTable)
+          .set({
+            fromMessage: sql`${JSON.stringify({ agentId: manager, chatId: "b2b2b2b2", how: "quoted" })}::jsonb`,
+          })
+          .where(eq(agentTable.id, agent.id));
+
+        const fromMessagesOf = (reader: string) =>
+          Effect.map(liveRowsOf(reader), (rows) => {
+            const tasks = taskListOfLiveRows(rows, NOW).tasks;
+            const listed = taskAgentsOfLiveRows(rows, NOW).find(({ id }) => id === agent.id);
+
+            return {
+              plan: tasks.find(({ id }) => id === plan.id)?.fromMessage,
+              other: Object.hasOwn(tasks.find(({ id }) => id === other.id) ?? {}, "fromMessage"),
+              agent: listed?.fromMessage,
+              seen: listed !== undefined,
+            };
+          });
+
+        assert.deepEqual(yield* fromMessagesOf(owner), {
+          plan: named,
+          other: false,
+          agent: { agentId: manager, chatId: "b2b2b2b2", how: FROM_MESSAGE_HOW.INFERRED },
+          seen: true,
+        });
+        assert.deepEqual(yield* fromMessagesOf(teammate), {
+          plan: undefined,
+          other: false,
+          agent: undefined,
+          seen: true,
+        });
       }),
   );
 

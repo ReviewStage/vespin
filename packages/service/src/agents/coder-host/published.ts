@@ -19,6 +19,7 @@ import {
   recordAgentPublishedRead,
   type WithRepository,
 } from "@repo/database/models/agent-store";
+import { ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import type { StoredPullRequest } from "@repo/database/schemas/agent";
 import {
   type AgentPullRequest,
@@ -29,6 +30,7 @@ import {
 import { failureKind } from "@repo/runtime/effect";
 import { Cache, Clock, Data, Duration, Effect, Exit, Option, Predicate } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
+import { SqlClient } from "effect/sql";
 import { reconsiderRunArchive } from "../../automations/run-archive.js";
 import { recordServerEvent, SERVER_EVENT } from "../../events/server-events.js";
 import {
@@ -48,6 +50,7 @@ import {
 } from "../../github/pull-requests.js";
 import { agentMember, agentWorkspace } from "../../github/workspace-repository.js";
 import { CODER } from "./bounds.js";
+import { causeCarriedBy, inheritedAll, linkCause } from "./from-message.js";
 
 class RepositoryNotReachable extends Data.TaggedError("RepositoryNotReachable")<{
   readonly repository: string;
@@ -258,6 +261,23 @@ function linkedUnread(cause: unknown): Effect.Effect<readonly LinkedRead[]> {
   );
 }
 
+const linkNewPullRequests = (agent: Agent, made: readonly AgentPullRequestRead[]) =>
+  Effect.gen(function* () {
+    if (made.length === 0) return;
+    const cause = inheritedAll(yield* causeCarriedBy(agent));
+
+    yield* Effect.forEach(made, (read) =>
+      linkCause(
+        {
+          kind: ORIGIN_SUBJECT.PULL_REQUEST,
+          repository: read.repository,
+          number: read.pullRequest.number,
+        },
+        cause,
+      ),
+    );
+  });
+
 const recordRepository = (
   userId: string,
   agent: WithRepository<Agent>,
@@ -269,9 +289,11 @@ const recordRepository = (
     const lowered = repository.toLowerCase();
     const current = found.stored?.number;
 
-    const rows = (yield* readAgentPullRequests(userId, agent.id)).filter(
-      (row) => row.repository.toLowerCase() === lowered && row.pullRequest.number !== current,
+    const known = (yield* readAgentPullRequests(userId, agent.id)).filter(
+      (row) => row.repository.toLowerCase() === lowered,
     );
+
+    const rows = known.filter((row) => row.pullRequest.number !== current);
 
     const linked = yield* linkedOnGitHub(userId, agent, repository, rows, delivered);
     const { stored, answer } = found;
@@ -281,10 +303,19 @@ const recordRepository = (
         ? []
         : [{ repository, headBranch: answer.branch, pullRequest: stored }];
 
-    const firstMerged = yield* recordAgentPullRequests(userId, agent.id, [
-      ...newest,
-      ...linked.map((each) => each.read),
-    ]);
+    const recorded = [...newest, ...linked.map((each) => each.read)];
+
+    const fresh = recorded.filter(
+      (read) => !known.some((row) => row.pullRequest.number === read.pullRequest.number),
+    );
+
+    const firstMerged = yield* Effect.flatMap(SqlClient.SqlClient, (client) =>
+      client.withTransaction(
+        Effect.tap(recordAgentPullRequests(userId, agent.id, recorded), () =>
+          linkNewPullRequests(agent, fresh),
+        ),
+      ),
+    );
 
     yield* afterRecorded(agent, firstMerged, [found.ended, ...linked.map((each) => each.ended)]);
   });

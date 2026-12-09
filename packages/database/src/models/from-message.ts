@@ -1,0 +1,323 @@
+import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
+import { UI_PART_TYPE } from "@repo/features/turn-run";
+import { MESSAGE_CHANNEL } from "@repo/wire";
+import { and, eq, isNotNull, isNull, lt, or, type SQL, sql } from "drizzle-orm";
+import { Effect, Option, Schema } from "effect";
+import { SqlSchema } from "effect/sql";
+import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { ORIGIN_KIND, ORIGIN_LINK_HOW, type OriginLinkHow } from "../origin-vocabulary.js";
+import { user } from "../schemas/auth.js";
+import { inboxMessage } from "../schemas/inbox-message.js";
+import { origin } from "../schemas/origin.js";
+import { messages } from "../schemas/storage.js";
+
+export interface FromMessageCaller {
+  readonly userId: string;
+  readonly agentId: string;
+  readonly conversationId: string;
+}
+
+export interface FromMessageAsk {
+  readonly turnId: string | null;
+  readonly named: string | undefined;
+}
+
+export const TURN_CAUSE = {
+  LINE: "line",
+  CARRIED: "carried",
+  SEVERAL: "several",
+  NONE: "none",
+} as const;
+
+export interface TurnLine {
+  readonly chatId: string;
+  readonly requesterUserId: string | null;
+}
+
+export interface CarriedOrigin {
+  readonly originId: string;
+  readonly said: { readonly managerId: string; readonly chatId: string } | null;
+}
+
+export type TurnCause =
+  | ({ readonly kind: typeof TURN_CAUSE.LINE; readonly how: OriginLinkHow } & TurnLine)
+  | {
+      readonly kind: typeof TURN_CAUSE.CARRIED;
+      readonly how: OriginLinkHow;
+      readonly origins: readonly CarriedOrigin[];
+    }
+  | {
+      readonly kind: typeof TURN_CAUSE.SEVERAL;
+      readonly requesterNames: readonly string[];
+      readonly lines: readonly TurnLine[];
+      readonly origins: readonly CarriedOrigin[];
+    }
+  | { readonly kind: typeof TURN_CAUSE.NONE };
+
+const CallerSchema = Schema.Struct({
+  userId: Schema.String,
+  agentId: Schema.String,
+  conversationId: Schema.String,
+});
+
+const TurnRequestSchema = Schema.Struct({ ...CallerSchema.fields, turnId: Schema.String });
+
+const NamedRequestSchema = Schema.Struct({ ...CallerSchema.fields, chatId: Schema.String });
+
+const LineRowSchema = Schema.Struct({
+  chatId: Schema.String,
+  requesterUserId: Schema.NullOr(Schema.String),
+  requesterName: Schema.String,
+});
+
+const CarriedRowSchema = Schema.Struct({
+  originId: Schema.String,
+  managerId: Schema.NullOr(Schema.String),
+  chatId: Schema.NullOr(Schema.String),
+  requesterUserId: Schema.NullOr(Schema.String),
+  requesterName: Schema.NullOr(Schema.String),
+});
+
+const carriedOrigin = sql`carried.origin_id`;
+
+const carriedColumns = {
+  originId: origin.id,
+  managerId: sql<
+    string | null
+  >`case when ${origin.kind} = ${ORIGIN_KIND.MEMBER_MESSAGE} then ${origin.agentId} end`,
+  chatId: origin.chatId,
+  requesterUserId: origin.requesterUserId,
+  requesterName: user.name,
+};
+
+const memberLineOfCaller = (caller: typeof CallerSchema.Type) =>
+  and(
+    eq(inboxMessage.agentId, caller.agentId),
+    eq(inboxMessage.author, INBOX_MESSAGE_AUTHOR.MEMBER),
+    eq(messages.userId, caller.userId),
+    eq(messages.conversationId, caller.conversationId),
+  );
+
+const relayedLineOfCaller = (caller: typeof CallerSchema.Type) =>
+  and(
+    eq(messages.userId, caller.userId),
+    eq(messages.conversationId, caller.conversationId),
+    sql`${messages.metadata} ->> 'channel' = ${MESSAGE_CHANNEL.AGENT_MESSAGE}`,
+  );
+
+const carriedOrigins = sql`jsonb_array_elements_text(coalesce(${messages.metadata} -> 'origins', '[]'::jsonb)) as carried(origin_id)`;
+
+const takenBeforeCall = (request: typeof TurnRequestSchema.Type): SQL | undefined => {
+  const stepsBegun = sql`(
+    select count(*)::int from ${messages} as journal, jsonb_array_elements(journal.parts) as part(value)
+    where journal.conversation_id = ${request.conversationId}
+      and journal.client_id = ${request.turnId}
+      and part.value->>'type' = ${UI_PART_TYPE.STEP_START}
+  )`;
+
+  return and(
+    eq(messages.turnId, request.turnId),
+    or(
+      isNull(messages.takenAfterStep),
+      lt(messages.takenAfterStep, sql`coalesce(${stepsBegun}, 0)`),
+    ),
+  );
+};
+
+const takenOrder = sql`${messages.takenAfterStep} asc nulls first, ${messages.seq} asc`;
+
+const findNamedLine = SqlSchema.findOneOption({
+  Request: NamedRequestSchema,
+  Result: LineRowSchema,
+  execute: (request) =>
+    Database.use((db) =>
+      db
+        .select({
+          chatId: sql<string>`${inboxMessage.chatId}`,
+          requesterUserId: inboxMessage.userId,
+          requesterName: sql<string>`${inboxMessage.authorName}`,
+        })
+        .from(inboxMessage)
+        .innerJoin(messages, eq(messages.id, inboxMessage.lineId))
+        .where(
+          and(
+            memberLineOfCaller(request),
+            eq(inboxMessage.chatId, request.chatId),
+            isNotNull(messages.turnId),
+          ),
+        )
+        .limit(1),
+    ),
+});
+
+const findNamedCarried = SqlSchema.findOneOption({
+  Request: NamedRequestSchema,
+  Result: CarriedRowSchema,
+  execute: (request) =>
+    Database.use((db) =>
+      db
+        .select(carriedColumns)
+        .from(messages)
+        .innerJoin(carriedOrigins, sql`true`)
+        .innerJoin(origin, sql`${origin.id}::text = ${carriedOrigin}`)
+        .leftJoin(user, eq(user.id, origin.requesterUserId))
+        .where(
+          and(
+            relayedLineOfCaller(request),
+            isNotNull(messages.turnId),
+            eq(origin.kind, ORIGIN_KIND.MEMBER_MESSAGE),
+            eq(origin.chatId, request.chatId),
+          ),
+        )
+        .orderBy(sql`${messages.seq} desc`)
+        .limit(1),
+    ),
+});
+
+const findTurnLines = SqlSchema.findAll({
+  Request: TurnRequestSchema,
+  Result: LineRowSchema,
+  execute: (request) =>
+    Database.use((db) =>
+      db
+        .select({
+          chatId: sql<string>`${inboxMessage.chatId}`,
+          requesterUserId: inboxMessage.userId,
+          requesterName: sql<string>`${inboxMessage.authorName}`,
+        })
+        .from(inboxMessage)
+        .innerJoin(messages, eq(messages.id, inboxMessage.lineId))
+        .where(and(memberLineOfCaller(request), takenBeforeCall(request)))
+        .orderBy(takenOrder),
+    ),
+});
+
+const findTurnCarried = SqlSchema.findAll({
+  Request: TurnRequestSchema,
+  Result: CarriedRowSchema,
+  execute: (request) =>
+    Database.use((db) =>
+      db
+        .select(carriedColumns)
+        .from(messages)
+        .innerJoin(carriedOrigins, sql`true`)
+        .innerJoin(origin, sql`${origin.id}::text = ${carriedOrigin}`)
+        .leftJoin(user, eq(user.id, origin.requesterUserId))
+        .where(and(relayedLineOfCaller(request), takenBeforeCall(request)))
+        .orderBy(takenOrder),
+    ),
+});
+
+function requestersOf(
+  lines: readonly (typeof LineRowSchema.Type)[],
+  carried: readonly (typeof CarriedRowSchema.Type)[],
+): ReadonlyMap<string, string> {
+  const named = [
+    ...lines.map((line) => [line.requesterUserId, line.requesterName] as const),
+    ...carried.flatMap((each) =>
+      each.managerId === null ? [] : [[each.requesterUserId, each.requesterName ?? ""] as const],
+    ),
+  ];
+
+  return new Map(named.flatMap(([id, name]) => (id === null ? [] : [[id, name] as const])));
+}
+
+function carriedOf(carried: readonly (typeof CarriedRowSchema.Type)[]): readonly CarriedOrigin[] {
+  const byId = new Map(
+    carried.map((each) => [
+      each.originId,
+      {
+        originId: each.originId,
+        said:
+          each.managerId === null || each.chatId === null
+            ? null
+            : { managerId: each.managerId, chatId: each.chatId },
+      },
+    ]),
+  );
+
+  return [...byId.values()];
+}
+
+function turnLine(line: typeof LineRowSchema.Type): TurnLine {
+  return { chatId: line.chatId, requesterUserId: line.requesterUserId };
+}
+
+const namedCause = (caller: FromMessageCaller, chatId: string) =>
+  Effect.gen(function* () {
+    const line = yield* findNamedLine({ ...caller, chatId });
+
+    if (Option.isSome(line)) {
+      return Option.some<TurnCause>({
+        kind: TURN_CAUSE.LINE,
+        how: ORIGIN_LINK_HOW.NAMED,
+        ...turnLine(line.value),
+      });
+    }
+
+    const carried = yield* findNamedCarried({ ...caller, chatId });
+
+    return Option.map(
+      carried,
+      (found): TurnCause => ({
+        kind: TURN_CAUSE.CARRIED,
+        how: ORIGIN_LINK_HOW.NAMED,
+        origins: carriedOf([found]),
+      }),
+    );
+  });
+
+const turnCause = (caller: FromMessageCaller, turnId: string) =>
+  Effect.gen(function* () {
+    const request = { ...caller, turnId };
+    const [lines, carried] = yield* Effect.all([findTurnLines(request), findTurnCarried(request)]);
+    const requesters = requestersOf(lines, carried);
+
+    if (requesters.size > 1) {
+      return {
+        kind: TURN_CAUSE.SEVERAL,
+        requesterNames: [...requesters.values()],
+        lines: lines.map(turnLine),
+        origins: carriedOf(carried),
+      } satisfies TurnCause;
+    }
+
+    const latest = lines.at(-1);
+
+    if (latest !== undefined) {
+      const alone = lines.length === 1 && carried.length === 0;
+
+      return {
+        kind: TURN_CAUSE.LINE,
+        how: alone ? ORIGIN_LINK_HOW.ONLY : ORIGIN_LINK_HOW.INFERRED,
+        ...turnLine(latest),
+      } satisfies TurnCause;
+    }
+
+    if (carried.length > 0) {
+      return {
+        kind: TURN_CAUSE.CARRIED,
+        how: ORIGIN_LINK_HOW.INHERITED,
+        origins: carriedOf(carried),
+      } satisfies TurnCause;
+    }
+
+    return { kind: TURN_CAUSE.NONE } satisfies TurnCause;
+  });
+
+export function findTurnCause(
+  caller: FromMessageCaller,
+  ask: FromMessageAsk,
+): Effect.Effect<TurnCause, StoreFailure, DatabaseServices> {
+  return Effect.gen(function* () {
+    if (ask.named !== undefined) {
+      const named = yield* namedCause(caller, ask.named);
+
+      if (Option.isSome(named)) return named.value;
+    }
+
+    if (ask.turnId === null) return { kind: TURN_CAUSE.NONE };
+
+    return yield* turnCause(caller, ask.turnId);
+  });
+}

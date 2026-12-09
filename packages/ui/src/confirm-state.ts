@@ -1,5 +1,6 @@
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useCallback, useMemo, useRef, useState } from "react";
+import { useKeptShownWhile } from "./components/kept-pane/kept-pane.js";
 import type { ReportedFailure } from "./reported-failure.js";
 
 export const CONFIRM_STAGE = {
@@ -63,6 +64,7 @@ export function neverBusyAct(act: () => void): ConfirmAct {
 
 export interface HeldConfirm {
   stage: ConfirmStage;
+  standing: boolean;
   rejection: ConfirmRejection | undefined;
   busy: boolean;
   ask: () => void;
@@ -88,7 +90,9 @@ export function useConfirm(
     setAnswered(false);
   }
 
-  const stage = confirmStage(held, surroundings);
+  const onScreen = useKeptShownWhile(held !== CONFIRM_STAGE.RESTING || ran);
+  const onSurface = surroundings.subject && surroundings.surfaceOpen && onScreen;
+  const stage = confirmStage(held, { subject: surroundings.subject, surfaceOpen: onSurface });
 
   if (stage !== held) setHeld(stage);
   const standing = useRef(stage);
@@ -138,6 +142,7 @@ export function useConfirm(
   return useMemo(
     () => ({
       stage,
+      standing: onSurface,
       rejection,
       busy: stage === CONFIRM_STAGE.ACTING,
       ask,
@@ -146,6 +151,6 @@ export function useConfirm(
       forget,
       run,
     }),
-    [stage, rejection, ask, keep, letGo, forget, run],
+    [stage, onSurface, rejection, ask, keep, letGo, forget, run],
   );
 }

@@ -28,6 +28,7 @@ export interface NewestLay<Row> {
   readonly apply: LogApply<Row>;
   readonly dropsNewer: boolean;
   readonly drawsGaps: boolean;
+  readonly moved?: (held: Row, again: Row) => boolean;
 }
 
 function windowOf<Row, Cursor>(
@@ -90,13 +91,53 @@ function logMeets<Row extends LogRow>(held: readonly Row[], page: LogPage<Row, u
   return held.some((row) => ids.has(row.id));
 }
 
+function withoutMoved<Row extends LogRow, Cursor>(
+  stood: LogWindow<Row, Cursor>,
+  page: LogPage<Row, Cursor>,
+  moved: (held: Row, again: Row) => boolean,
+): LogWindow<Row, Cursor> {
+  const again = new Map(page.rows.map((row) => [row.id, row]));
+
+  const gone = new Set(
+    stood.rows.flatMap((row) => {
+      const carried = again.get(row.id);
+
+      return carried !== undefined && moved(row, carried) ? [row.id] : [];
+    }),
+  );
+
+  if (gone.size === 0) return stood;
+  const rows = stood.rows.filter((row) => !gone.has(row.id));
+
+  const underOf = (gap: LogGap<Cursor>) => {
+    if (!gone.has(gap.below)) return gap.below;
+    const at = stood.rows.findIndex((row) => row.id === gap.below);
+
+    return stood.rows.slice(0, at).findLast((row) => !gone.has(row.id))?.id;
+  };
+
+  const anchored = (stood.gaps ?? []).map((gap) => ({ gap, under: underOf(gap) }));
+  const opened = anchored.find(({ under }) => under === undefined);
+
+  const gaps = anchored.flatMap(({ gap, under }) =>
+    under === undefined ? [] : [{ ...gap, below: under }],
+  );
+
+  const starts = (stood.starts ?? []).filter((start) => !gone.has(start.from));
+
+  return windowOf(rows, opened === undefined ? stood.before : opened.gap.before, gaps, starts);
+}
+
 export function withNewestPage<Row extends LogRow, Cursor>(
   stood: LogWindow<Row, Cursor> | undefined,
   page: LogPage<Row, Cursor>,
   lay: NewestLay<Row>,
 ): LogWindow<Row, Cursor> {
-  const apart = stood !== undefined && stood.rows.length > 0 && !logMeets(stood.rows, page);
-  const was = apart && !lay.drawsGaps ? undefined : stood;
+  const kept =
+    stood === undefined || lay.moved === undefined ? stood : withoutMoved(stood, page, lay.moved);
+
+  const apart = kept !== undefined && kept.rows.length > 0 && !logMeets(kept.rows, page);
+  const was = apart && !lay.drawsGaps ? undefined : kept;
   const held = was?.rows ?? [];
   const rows = joinedNewest(held, page, lay);
   const ids = new Set(page.rows.map((row) => row.id));

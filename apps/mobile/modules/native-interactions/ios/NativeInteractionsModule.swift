@@ -14,6 +14,7 @@ private enum ModifierName {
   static let sideMargins = "vespinSideMargins"
   static let rowMinHeight = "vespinRowMinHeight"
   static let holdsPlace = "vespinHoldsPlace"
+  static let keepsPlace = "vespinKeepsPlace"
   static let floatingFieldRoom = "vespinFloatingFieldRoom"
   static let keepsFieldInView = "vespinKeepsFieldInView"
   static let dragLink = "vespinDragLink"
@@ -24,9 +25,11 @@ private enum ModifierName {
   static let rowHeard = RowHeardModifier.name
   static let headerMenu = HeaderMenuModifier.name
   static let rowTime = RowTimeModifier.name
+  static let workingBreath = WorkingBreathModifier.name
   static let all = [
     cellFocusRingOff, prominentInk, fillOffProminence, columnSubtitle, stackSubtitle, stackScrollEdge, sideMargins, rowMinHeight, holdsPlace,
-    floatingFieldRoom, keepsFieldInView, dragLink, dropPictures, dropLink, rowMenu, rowSwipes, rowHeard, headerMenu, rowTime,
+    keepsPlace, floatingFieldRoom, keepsFieldInView, dragLink, dropPictures, dropLink, rowMenu, rowSwipes, rowHeard, headerMenu, rowTime,
+    workingBreath,
   ]
 }
 
@@ -70,6 +73,9 @@ public final class NativeInteractionsModule: Module {
       ViewModifierRegistry.register(ModifierName.holdsPlace) { params, appContext, _ in
         return try HoldsPlaceModifier(from: params, appContext: appContext)
       }
+      ViewModifierRegistry.register(ModifierName.keepsPlace) { params, appContext, _ in
+        return try KeepsPlaceModifier(from: params, appContext: appContext)
+      }
       ViewModifierRegistry.register(ModifierName.floatingFieldRoom) { params, appContext, _ in
         return try FloatingFieldRoomModifier(from: params, appContext: appContext)
       }
@@ -99,6 +105,9 @@ public final class NativeInteractionsModule: Module {
       }
       ViewModifierRegistry.register(ModifierName.rowTime) { params, appContext, _ in
         return try RowTimeModifier(from: params, appContext: appContext)
+      }
+      ViewModifierRegistry.register(ModifierName.workingBreath) { params, appContext, _ in
+        return try WorkingBreathModifier(from: params, appContext: appContext)
       }
     }
 
@@ -248,6 +257,8 @@ internal struct StackSubtitleModifier: ViewModifier, Record {
   @Field var title: String = ""
   @Field var titleMark: String = ""
   @Field var titleGap: Double = 0
+  @Field var titleMarkInk: String = ""
+  @Field var titleMarkInkDark: String = ""
   @Field var titleEmoji: String = ""
   @Field var titleEmojiFill: String = ""
   @Field var titleEmojiFillDark: String = ""
@@ -263,6 +274,7 @@ internal struct StackSubtitleModifier: ViewModifier, Record {
         title: title,
         titleMark: titleMark,
         titleGap: titleGap,
+        titleInk: titleMarkInk.isEmpty ? nil : TitleMarkInk(light: titleMarkInk, dark: titleMarkInkDark),
         emojiFace: titleEmoji.isEmpty
           ? nil
           : EmojiTitleFace(emoji: titleEmoji, fill: titleEmojiFill, fillDark: titleEmojiFillDark, edge: titleEmojiEdge)
@@ -285,6 +297,22 @@ internal struct StackSubtitleModifier: ViewModifier, Record {
 internal struct SubtitleRun: Record {
   @Field var text: String = ""
   @Field var color: UIColor? = nil
+}
+
+private struct TitleMarkInk: Equatable {
+  let light: String
+  let dark: String
+
+  func color(for traits: UITraitCollection) -> UIColor {
+    UIColor(vespinHex: traits.userInterfaceStyle == .dark ? dark : light)
+  }
+}
+
+private struct MarkedTitle: Equatable {
+  let title: String
+  let mark: String
+  let gap: Double
+  let ink: TitleMarkInk?
 }
 
 private struct EmojiTitleFace: Equatable {
@@ -324,6 +352,7 @@ private struct StackSubtitleProbe: UIViewRepresentable {
   let title: String
   let titleMark: String
   let titleGap: Double
+  let titleInk: TitleMarkInk?
   let emojiFace: EmojiTitleFace?
 
   func makeUIView(context: Context) -> StackSubtitleView {
@@ -333,7 +362,7 @@ private struct StackSubtitleProbe: UIViewRepresentable {
   func updateUIView(_ view: StackSubtitleView, context: Context) {
     view.leading = leading
     view.emojiFace = emojiFace
-    view.marked = titleMark.isEmpty || title.isEmpty ? nil : (title: title, mark: titleMark, gap: titleGap)
+    view.marked = titleMark.isEmpty || title.isEmpty ? nil : MarkedTitle(title: title, mark: titleMark, gap: titleGap, ink: titleInk)
     view.inked = inked
     view.subtitle = subtitle
   }
@@ -364,9 +393,9 @@ private final class StackSubtitleView: UIView {
     didSet { write() }
   }
 
-  var marked: (title: String, mark: String, gap: Double)? {
+  var marked: MarkedTitle? {
     didSet {
-      if marked?.title != oldValue?.title || marked?.mark != oldValue?.mark || marked?.gap != oldValue?.gap { write() }
+      if marked != oldValue { write() }
     }
   }
 
@@ -444,7 +473,7 @@ private final class StackSubtitleView: UIView {
     let font = UIFont.preferredFont(forTextStyle: .headline)
     let side = font.lineHeight
     let drawnFace = emojiFace.map { emojiFaceImage($0, side: side, traits: traitCollection) }
-    guard let marked, let picture = drawnFace ?? UIImage(named: marked.mark, in: nil, compatibleWith: traitCollection) else {
+    guard let marked, let picture = drawnFace ?? inkedMark(marked) else {
       if let writtenTitle, held.attributedTitle == writtenTitle { held.attributedTitle = nil }
       writtenTitle = nil
       return
@@ -461,6 +490,12 @@ private final class StackSubtitleView: UIView {
     held.attributedTitle = title
     item = held
     writtenTitle = title
+  }
+
+  private func inkedMark(_ marked: MarkedTitle) -> UIImage? {
+    guard let found = UIImage(named: marked.mark, in: nil, compatibleWith: traitCollection) else { return nil }
+    guard let ink = marked.ink else { return found }
+    return found.withTintColor(ink.color(for: traitCollection), renderingMode: .alwaysOriginal)
   }
 
   private func stand(_ held: UINavigationItem) {
@@ -970,6 +1005,128 @@ private final class HoldsPlaceView: UIView {
     list.contentOffset.y = min(max(list.contentOffset.y + moved, top), bottom)
     moving = false
     NSLog("[Vespin] holdsPlace moved the offset %.1f pt for rows above", moved)
+  }
+}
+
+internal struct KeepsPlaceModifier: ViewModifier, Record {
+  func body(content: Content) -> some View {
+    content.background(KeepsPlaceProbe())
+  }
+}
+
+private struct KeepsPlaceProbe: UIViewRepresentable {
+  func makeUIView(context: Context) -> KeepsPlaceView {
+    KeepsPlaceView()
+  }
+
+  func updateUIView(_ view: KeepsPlaceView, context: Context) {
+    view.watch()
+  }
+}
+
+private final class KeepsPlaceView: UIView {
+  private weak var list: UICollectionView?
+  private var offsetWatch: NSKeyValueObservation?
+  private var kept: CGFloat?
+  private var moving = false
+  private var settling = false
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    isUserInteractionEnabled = false
+    isAccessibilityElement = false
+  }
+
+  required init?(coder: NSCoder) {
+    nil
+  }
+
+  deinit {
+    offsetWatch?.invalidate()
+  }
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    watch()
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    watch()
+    keep()
+  }
+
+  func watch() {
+    guard window != nil, ProcessInfo.processInfo.operatingSystemVersion.majorVersion == provenMajorVersion else { return }
+    let found = nearestScrollViews().compactMap { $0 as? UICollectionView }
+    guard found.count == 1, let found = found.first, found !== list else { return }
+    offsetWatch?.invalidate()
+    list = found
+    kept = nil
+    offsetWatch = found.observe(\.contentOffset) { [weak self] _, _ in
+      MainActor.assumeIsolated { self?.keep() }
+    }
+    keep()
+  }
+
+  private func transition() -> (any UIViewControllerTransitionCoordinator)? {
+    var responder: UIResponder? = next
+    while let current = responder {
+      if let controller = current as? UIViewController, controller.parent is UINavigationController {
+        guard let coordinator = controller.transitionCoordinator else { return nil }
+        let moving = [UITransitionContextViewControllerKey.from, .to].map { coordinator.viewController(forKey: $0) }
+        return moving.contains { $0 === controller } ? coordinator : nil
+      }
+      responder = current.next
+    }
+    return nil
+  }
+
+  private func keep() {
+    guard !moving, let list else { return }
+    guard !driven(list), let coordinator = transition() else {
+      kept = list.contentOffset.y
+      return
+    }
+    settle(after: coordinator)
+    restore(list)
+  }
+
+  private func driven(_ list: UICollectionView) -> Bool {
+    if list.isTracking || list.isDragging || list.isDecelerating { return true }
+    guard let field = UIResponder.vespinFirst() as? UIView else { return false }
+    return field.isDescendant(of: list)
+  }
+
+  private func settle(after coordinator: any UIViewControllerTransitionCoordinator) {
+    guard !settling else { return }
+    settling = true
+    let queued = coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+      MainActor.assumeIsolated {
+        guard let self else { return }
+        self.settling = false
+        guard let list = self.list else { return }
+        if self.driven(list) {
+          self.kept = list.contentOffset.y
+        } else {
+          self.restore(list)
+        }
+      }
+    }
+    if !queued { settling = false }
+  }
+
+  private func restore(_ list: UICollectionView) {
+    guard let kept else { return }
+    let top = -list.adjustedContentInset.top
+    let bottom = max(top, list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.height)
+    let placed = min(max(kept, top), bottom)
+    let moved = placed - list.contentOffset.y
+    guard abs(moved) > 0.5 else { return }
+    moving = true
+    list.contentOffset.y = placed
+    moving = false
+    NSLog("[Vespin] keepsPlace restored the offset %.1f pt", moved)
   }
 }
 

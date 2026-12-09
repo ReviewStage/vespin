@@ -1000,6 +1000,7 @@ export function heldManagerChats(
             pinned: params.pinned,
             pinnedAt: yield* Clock.currentTimeMillis,
             pinnedByName: params.pinnedByName ?? null,
+            pinnedById: params.pinnedById ?? null,
           };
 
           const chat = slice.rowsOf(params.agentId);
@@ -1019,12 +1020,16 @@ export function heldManagerChats(
       (params) =>
         Effect.gen(function* () {
           const answer = yield* edit(params);
-          const { agentId, messageId, text } = params;
+          const { agentId, messageId, text, answers } = params;
           const chat = slice.rowsOf(agentId);
 
           if ("failure" in answer || !answer.changed) return answer;
           const editedAt = yield* Clock.currentTimeMillis;
-          const press = { messageId, text, editedAt };
+
+          const press =
+            answers === undefined
+              ? { messageId, text, editedAt }
+              : { messageId, text, answers, editedAt };
 
           if (chat !== undefined) {
             slice.lay(agentId, { ...chat, messages: withEditPress(chat.messages, press) });

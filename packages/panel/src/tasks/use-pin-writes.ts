@@ -18,7 +18,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { STATUS_TONE } from "@repo/ui";
 import { createTransaction } from "@tanstack/react-db";
-import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { askKept, firstNotKept, KEPT, type Kept, notKept } from "../act.js";
 import { actMutation } from "../act-mutations.js";
@@ -28,10 +28,10 @@ import { useToast } from "../toast.js";
 import { pressRows, ROW_WRITE } from "../undo-stack.js";
 import {
   appStateIn,
-  appStateQuery,
   drawAhead,
   selectFixtureStaged,
   selectListedTasks,
+  useAppStateSlice,
 } from "../use-app-state.js";
 import { useTaskRowDoors } from "./task-row-doors.js";
 
@@ -130,17 +130,15 @@ interface PinViews {
 export type Pins = PinWrites & PinViews;
 
 export function useTaskSections(): TaskSections {
-  return useQuery({ ...appStateQuery, select: selectTaskSections }).data ?? NO_TASK_SECTIONS;
+  return useAppStateSlice(selectTaskSections) ?? NO_TASK_SECTIONS;
 }
 
 function usePinViews(): PinViews {
   const taskSections = useTaskSections();
 
-  const repositoryPins =
-    useQuery({ ...appStateQuery, select: selectRepositoryPins }).data ?? NO_REPOSITORY_PINS;
+  const repositoryPins = useAppStateSlice(selectRepositoryPins) ?? NO_REPOSITORY_PINS;
 
-  const taskAgentPins =
-    useQuery({ ...appStateQuery, select: selectTaskAgentPins }).data ?? NO_TASK_AGENT_PINS;
+  const taskAgentPins = useAppStateSlice(selectTaskAgentPins) ?? NO_TASK_AGENT_PINS;
 
   const pinnedRepositories = useMemo(
     () => repositoryPins.map((pin) => pin.repository),
@@ -153,7 +151,7 @@ function usePinViews(): PinViews {
 export function useSectionWrites(): PinWrites["onWriteSections"] {
   const toast = useToast();
   const client = useQueryClient();
-  const fixture = useQuery({ ...appStateQuery, select: selectFixtureStaged }).data === true;
+  const fixture = useAppStateSlice(selectFixtureStaged) === true;
   const { mutateAsync: sendSections } = useMutationCalls(actMutation(ACT_KIND.TASKS_WRITE_SECTION));
 
   return (writes) => {
@@ -178,7 +176,7 @@ export function useSectionWrites(): PinWrites["onWriteSections"] {
 export function useAgentPinWrite(): PinWrites["onPinAgent"] {
   const client = useQueryClient();
   const toast = useToast();
-  const fixture = useQuery({ ...appStateQuery, select: selectFixtureStaged }).data === true;
+  const fixture = useAppStateSlice(selectFixtureStaged) === true;
   const agentPinDoors = useTaskRowDoors(ROW_WRITE.AGENT_PIN.kind);
   const sendAgentPin = agentPinDoors.send;
 
@@ -234,7 +232,7 @@ export function useAgentPinWrite(): PinWrites["onPinAgent"] {
 export function usePinWrites(typedNames: () => TaskNames): PinWrites {
   const client = useQueryClient();
   const toast = useToast();
-  const fixture = useQuery({ ...appStateQuery, select: selectFixtureStaged }).data === true;
+  const fixture = useAppStateSlice(selectFixtureStaged) === true;
   const taskPinDoors = useTaskRowDoors(ROW_WRITE.TASK_PIN.kind, typedNames);
   const agentPinDoors = useTaskRowDoors(ROW_WRITE.AGENT_PIN.kind, typedNames);
   const sendTaskPin = taskPinDoors.send;

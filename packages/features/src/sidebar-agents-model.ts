@@ -2,7 +2,7 @@ import type { AgentSummary, ListedAgent } from "./agent-wire.js";
 import { type ManagedAgent, managerOfAgent } from "./manager-of-agent.js";
 import { inPinOrder, type PinPlace } from "./pin-order.js";
 import { agentLastMovedAt } from "./task-agents-model.js";
-import { TASK_ORDER, taskTime } from "./task-list-model.js";
+import { taskUnreadAt } from "./task-list-model.js";
 import type { TaskSection, TaskSections } from "./task-section-wire.js";
 import { sectionedTasks } from "./task-sections-model.js";
 import type { TaskAgentPin, TaskSummary } from "./task-wire.js";
@@ -53,8 +53,7 @@ export function unreadTaskOf(task: TaskSummary): UnreadTask {
   return {
     id: task.id,
     markedUnread: task.markedUnread,
-    changedSinceRead:
-      task.readThrough !== undefined && taskTime(task, TASK_ORDER.UPDATED) > task.readThrough,
+    changedSinceRead: task.readThrough !== undefined && taskUnreadAt(task) > task.readThrough,
   };
 }
 

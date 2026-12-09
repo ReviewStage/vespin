@@ -33,6 +33,7 @@ import {
   automationLineMetadata,
   type LineSender,
 } from "@repo/database/models/writer";
+import { ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import type { StoredAutomationOrigin, StoredStartedFrom } from "@repo/database/schemas/agent";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import type { AgentPermissionMode } from "@repo/features/agent-approval-wire";
@@ -59,18 +60,20 @@ import {
 } from "@repo/features/agent-wire";
 import { descriptionMarkdown } from "@repo/features/description-markdown";
 import type { GitHubAccess } from "@repo/features/github-repositories-wire";
+import { HARNESS_SPEC } from "@repo/features/harness-spec";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { automationRun } from "@repo/features/model-label";
 import {
   agentFallbackChoice,
+  defaultChoiceIn,
   MODEL_PROVIDER,
   type ModelChoice,
   type ModelProvider,
 } from "@repo/features/models-wire";
 import type { Task } from "@repo/features/task-wire";
-import { bothInOrder, causeKind, failureKind } from "@repo/runtime/effect";
+import { bothInOrder, causeKind } from "@repo/runtime/effect";
 import type { Sandbox } from "@repo/sandbox";
-import { EXPERIMENT, experimentOn, newAgentServersOffFrom } from "@repo/settings";
+import { newAgentServersOffFrom } from "@repo/settings";
 import {
   MESSAGE_CHANNEL,
   type SlackLineMetadata,
@@ -79,6 +82,7 @@ import {
 } from "@repo/wire";
 import { Cause, Effect, Option, Predicate, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
+import { SqlClient } from "effect/sql";
 import { cloudStartGate } from "../../billing/billing-gate.js";
 import {
   recordServerEvent,
@@ -102,13 +106,16 @@ import {
 import { logStoreFailure } from "../../http/store-failure.js";
 import { agentSpansAnnotated } from "../../observability/sentry.js";
 import { CursorModelCatalog, withCursorModels } from "../../providers/cursor-models.js";
-import { geminiChoiceTaken, withGeminiModels } from "../../providers/gemini-models.js";
+import { geminiChoiceTaken } from "../../providers/gemini-models.js";
 import {
+  choiceRefusedFor,
+  currentChoiceOf,
   ModelCatalog,
-  ModelChoiceRefused,
+  type ModelChoiceRefused,
   type OfferedModel,
   offeredToAccount,
   providerModelOf,
+  signInRefusalOf,
   validateModelChoice,
 } from "../../providers/model-catalog.js";
 import { mentionedServers } from "../mentioned-context.js";
@@ -128,12 +135,13 @@ import {
   agentRuntimeChoice,
   LocalAgentRefused,
   localAgentRuntimeChoice,
-  markedUnconnected,
+  markedRunnable,
   modelRuntimeOf,
   type PayerKind,
   providerPayerKinds,
 } from "./agent-runtime-choice.js";
 import { startBoot } from "./boot.js";
+import { fromMessageOfCause, linkCause, type WorkCause } from "./from-message.js";
 import type { NativeRuntime } from "./native-runtime.js";
 import { startingPermissionMode } from "./permission-mode.js";
 import type { SummaryModelOf } from "./replay-summary.js";
@@ -177,6 +185,7 @@ export type StartAsk = StartPlace & {
   readonly automationOrigin?: StoredAutomationOrigin | undefined;
   readonly automationRunId?: string | undefined;
   readonly startedBy?: Agent | undefined;
+  readonly cause?: WorkCause | undefined;
   readonly title?: string | undefined;
   readonly kind?: AgentKind | undefined;
   readonly face?: ManagerFace | undefined;
@@ -237,6 +246,7 @@ const modelChoicesRead = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<
   {
     readonly choices: AccountModelChoices;
+    readonly listed: readonly OfferedModel[];
     readonly complete: boolean;
     readonly keys: AccountKeyRows;
     readonly permissionMode: AgentPermissionMode | undefined;
@@ -251,39 +261,32 @@ const modelChoicesRead = /* @__PURE__ */ Effect.fnUntraced(function* (
     {
       preferences: hostedStoreOrUnavailable(readAccountPreferences(userId)),
       keys: hostedStoreOrUnavailable(listAccountProviderKeyRows(userId)),
-      read: catalog.read.pipe(
-        Effect.catchTag("ModelCatalogUnavailable", (unavailable) =>
-          Effect.logWarning(
-            `the model catalog could not be read: ${failureKind(unavailable.cause)}`,
-          ).pipe(Effect.andThen(Effect.fail(HOSTED_REFUSAL.UNAVAILABLE))),
-        ),
-      ),
+      read: catalog.read,
     },
     { concurrency: READ_CONCURRENCY },
   );
 
   const fastOffer = yield* hostedStoreOrUnavailable(accountFastOffer(userId, keys));
 
-  const cursor =
-    preferences !== undefined && experimentOn(preferences.experiments, EXPERIMENT.CURSOR);
-
-  const cursorRead = cursor && cursorWanted(preferences?.agent);
+  const cursorRead = cursorWanted(preferences?.agent);
 
   const cursorModels = cursorRead ? yield* (yield* CursorModelCatalog).forAccount(userId) : [];
 
-  const offered = yield* hostedStoreOrUnavailable(
-    markedUnconnected(
-      userId,
-      withGeminiModels(withCursorModels(offeredToAccount(read, fastOffer), cursor, cursorModels)),
-      keys,
-    ),
-  );
+  const listed = withCursorModels(offeredToAccount(read, fastOffer), cursorModels);
+  const offered = yield* hostedStoreOrUnavailable(markedRunnable(userId, listed, keys));
 
   const stored = preferences?.agent;
 
   return {
-    choices: { offered, defaultChoice: stored ?? agentFallbackChoice(offered) },
-    complete: cursorRead || !cursor,
+    choices: {
+      offered,
+      defaultChoice:
+        stored === undefined
+          ? agentFallbackChoice(offered)
+          : defaultChoiceIn(offered, currentChoiceOf(listed, stored)),
+    },
+    listed,
+    complete: cursorRead,
     keys,
     permissionMode: preferences?.preferences.agentPermissionMode,
     newAgentServersOff: newAgentServersOffFrom(preferences?.preferences.newAgentServersOff),
@@ -312,16 +315,21 @@ const acceptedChoiceRead = /* @__PURE__ */ Effect.fnUntraced(function* (
   const read = yield* modelChoicesRead(userId, (stored) => runsOnCursor(named ?? stored));
   const { choices, keys, permissionMode, newAgentServersOff } = read;
   const { offered, defaultChoice } = choices;
-  const validated = validateModelChoice(offered, geminiChoiceTaken(named ?? defaultChoice));
+
+  const choice = geminiChoiceTaken(
+    named === undefined ? defaultChoice : currentChoiceOf(read.listed, named),
+  );
+
+  const validated = validateModelChoice(offered, choice);
 
   if (Result.isSuccess(validated)) {
     return { choice: validated.success, keys, permissionMode, newAgentServersOff };
   }
 
-  const listed = read.complete ? read : yield* modelChoicesRead(userId);
+  const whole = read.complete ? read : yield* modelChoicesRead(userId);
 
   return yield* Effect.fail(
-    new ModelChoiceRefused({ reason: validated.failure, offered: listed.choices.offered }),
+    choiceRefusedFor(whole.listed, whole.choices.offered, choice, validated.failure),
   );
 });
 
@@ -896,6 +904,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
             readMentioned(userId, words, {
               task: landing.task,
               workspaceId: landing.workspaceId,
+              reach: undefined,
             }),
           ),
         );
@@ -923,9 +932,16 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
     landing.repository !== null,
   );
 
+  if (placed.machine === AGENT_MACHINE.DEVICE) {
+    const listed = yield* (yield* ModelCatalog).read;
+    const refused = signInRefusalOf(listed, choice.model, HARNESS_SPEC[runtime.runtime].plan);
+
+    if (refused !== undefined) return yield* Effect.fail(refused);
+  }
+
   if (placed.machine === AGENT_MACHINE.VERCEL) yield* cloudStartGate(userId, landing.workspaceId);
 
-  const started = yield* createAgent(userId, {
+  const creating = createAgent(userId, {
     ...brief,
     automationId: ask.automationId,
     automationOrigin: ask.automationOrigin,
@@ -933,6 +949,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
     startedFrom: landing.startedFrom,
     source: sourceOf(ask.carried),
     startedByAgentId: ask.startedBy?.id,
+    fromMessage: ask.cause === undefined ? undefined : fromMessageOfCause(ask.cause),
     title: rules.title,
     kind: ask.kind,
     face: ask.face,
@@ -954,7 +971,19 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
     disabledServers: rules.disabledServers ?? newAgentServersOff,
     mentionedServers:
       serverWords === undefined ? [] : mentionedServers(serverWords, landing.repository),
-  }).pipe(Effect.catch(agentCreateRefused));
+  });
+
+  const { cause } = ask;
+
+  const started = yield* Effect.flatMap(SqlClient.SqlClient, (client) =>
+    client.withTransaction(
+      Effect.tap(creating, (made) =>
+        Option.isSome(made) && made.value.created && cause !== undefined
+          ? linkCause({ kind: ORIGIN_SUBJECT.AGENT, agentId: made.value.agent.id }, cause)
+          : Effect.void,
+      ),
+    ),
+  ).pipe(Effect.catch(agentCreateRefused));
 
   if (Option.isNone(started)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   const { agent, created, txid } = started.value;
@@ -967,6 +996,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
   });
 
   if (!created) return { agent, created };
+
   const handed = brief.prompt ?? brief.descriptionSnapshot;
 
   const opening = Effect.gen(function* () {

@@ -26,7 +26,7 @@ import { useLinkOpener } from "@repo/ui/held-link";
 import { LINK_ROUTE, linkRoute } from "@repo/ui/link-route";
 import { changesTab } from "@repo/ui/tab-strip-model";
 import { eq, useLiveQuery } from "@tanstack/react-db";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import {
   type ComponentProps,
@@ -114,7 +114,6 @@ import {
 } from "./tasks/use-description-editing.js";
 import { NewTaskShownContext } from "./tasks/use-new-task.js";
 import { ListedPullRequests, OpenLinkProvider } from "./tasks/use-open-link.js";
-import { useRefusedStartsKept } from "./tasks/use-task-inbox.js";
 import { useOpenWorkspaceGitHub } from "./tasks/use-task-relation-writes.js";
 import { useTasksTab } from "./tasks/use-tasks-tab.js";
 import { useTerminalsOwner } from "./tasks/use-terminal-session.js";
@@ -125,7 +124,6 @@ import { useReadyToast, useUpdatedToast } from "./update-toast.js";
 import { useAccountGitHub } from "./use-account-github.js";
 import { useActiveBeat } from "./use-active-beat.js";
 import {
-  appStateQuery,
   selectAccount,
   selectAdminAccess,
   selectAdminAccessPending,
@@ -247,7 +245,7 @@ const WindowNotices = memo(function WindowNotices(): React.JSX.Element {
 });
 
 export function App(): React.JSX.Element {
-  const fixtureMode = useQuery({ ...appStateQuery, select: selectFixtureMode }).data === true;
+  const fixtureMode = useAppStateSlice(selectFixtureMode) === true;
   const landed = useTasksFixtureLanded(fixtureMode);
   const account = useAppStateSlice(selectAccount);
   const accountKey = windowAccountOf(account);
@@ -285,12 +283,11 @@ function AppWindow(): React.JSX.Element {
   );
 
   const account = useAppStateSlice(selectAccount);
-  const run = useQuery({ ...appStateQuery, select: selectRun }).data;
-  const planning = useQuery({ ...appStateQuery, select: selectTasks }).data;
+  const run = useAppStateSlice(selectRun);
+  const planning = useAppStateSlice(selectTasks);
   const taskListCollections = useTaskListCollections();
 
-  const unseenAgents =
-    useQuery({ ...appStateQuery, select: selectUnseenAgents }).data ?? NO_UNSEEN_AGENTS;
+  const unseenAgents = useAppStateSlice(selectUnseenAgents) ?? NO_UNSEEN_AGENTS;
 
   const accountKey = windowAccountOf(account);
   const queryClient = useQueryClient();
@@ -301,7 +298,6 @@ function AppWindow(): React.JSX.Element {
   }, [queryClient, accountKey]);
   useTerminalsOwner(accountKey);
   useToastsOwner(accountKey);
-  useRefusedStartsKept();
   useDraftsOwner(account?.status === ACCOUNT_STATUS.SIGNED_IN ? account : undefined);
   useDescriptionWordsOwner();
   const [launched] = useState(() => loadedTasksFixture()?.fixturePlace(run ?? IDLE_RUN));
@@ -412,10 +408,10 @@ function AppWindow(): React.JSX.Element {
   useAppCommand(APP_COMMAND.UNDO, undo.undoes ? () => void undoLast() : undefined);
   useAppCommand(APP_COMMAND.REDO, undo.redoes ? () => void redoLast() : undefined);
 
-  useWindowZoom(useQuery({ ...appStateQuery, select: selectZoom }).data, (zoom) =>
+  useWindowZoom(useAppStateSlice(selectZoom), (zoom) =>
     updateSetting({ field: APP_SETTING_SCHEMA.zoom.field, value: zoom }),
   );
-  useWindowFullScreen(useQuery({ ...appStateQuery, select: selectFullScreen }).data);
+  useWindowFullScreen(useAppStateSlice(selectFullScreen));
 
   const signOut = useCallback(async () => {
     await sendSignOut();
@@ -477,8 +473,8 @@ function AppWindow(): React.JSX.Element {
   }, [accountKey, leavePast, onGoHome]);
   useSessionReplay(
     run,
-    useQuery({ ...appStateQuery, select: selectSessionReplay }).data,
-    useQuery({ ...appStateQuery, select: selectSharesUsageData }).data,
+    useAppStateSlice(selectSessionReplay),
+    useAppStateSlice(selectSharesUsageData),
     tasks.workspace?.id,
   );
 
@@ -574,10 +570,9 @@ function AppWindow(): React.JSX.Element {
     tasks.onShowPanelTab(taskId, changesTab(pullRequest)),
   );
 
-  const adminOn = useQuery({ ...appStateQuery, select: selectAdminAccess }).data === true;
+  const adminOn = useAppStateSlice(selectAdminAccess) === true;
 
-  const adminPending =
-    useQuery({ ...appStateQuery, select: selectAdminAccessPending }).data ?? true;
+  const adminPending = useAppStateSlice(selectAdminAccessPending) ?? true;
 
   const workspacesUnread = tasks.workspaces.length === 0 && !tasks.listFailed;
 

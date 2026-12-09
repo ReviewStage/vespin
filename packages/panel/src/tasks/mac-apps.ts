@@ -5,7 +5,7 @@ import { HOST_CAPABILITY } from "@repo/settings";
 import { queryOptions, skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { askAct } from "../act.js";
 import { QUERY_ROOT } from "../query-keys.js";
-import { appStateQuery, selectCapability } from "../use-app-state.js";
+import { selectCapability, useAppStateSlice } from "../use-app-state.js";
 
 const APPS_FRESH_MS = 30_000;
 
@@ -29,10 +29,7 @@ export function macAppIconAddress(iconPng: string | undefined): string | undefin
 }
 
 export function useMacAppsReadable(): boolean {
-  return (
-    useQuery({ ...appStateQuery, select: selectCapability(HOST_CAPABILITY.MACHINE_COMMANDS) })
-      .data === true
-  );
+  return useAppStateSlice(selectCapability(HOST_CAPABILITY.MACHINE_COMMANDS)) === true;
 }
 
 export interface MacAppsRead {

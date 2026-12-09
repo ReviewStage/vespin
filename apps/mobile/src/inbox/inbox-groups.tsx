@@ -158,15 +158,9 @@ function useGroupsOfRows(
     if (read) noteLaunchPhase(LAUNCH_PHASE.INBOX);
   }, [read]);
 
-  const rowsRead = stored && rows !== undefined;
-
   useEffect(() => {
     if (stored) noteLaunchPhase(LAUNCH_PHASE.KEPT_TOLD);
   }, [stored]);
-
-  useEffect(() => {
-    if (rowsRead) noteLaunchPhase(LAUNCH_PHASE.KEPT_ROWS);
-  }, [rowsRead]);
 
   return useMemo(() => {
     if (kept !== undefined) {

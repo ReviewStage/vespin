@@ -1,6 +1,6 @@
-import { Predicate } from "effect";
-import { answeredDraft, answerOf, type InboxDraft } from "./inbox-draft.js";
-import { type InboxKnownAsk, knownAsk } from "./inbox-list-model.js";
+import { Equal, Predicate } from "effect";
+import { answeredDraft, answerOf, editedAnswers, type InboxDraft } from "./inbox-draft.js";
+import { answerPicksNothing, type InboxKnownAsk, knownAsk } from "./inbox-list-model.js";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -8,6 +8,7 @@ import {
   INBOX_REPLY,
   type InboxAnswers,
   type InboxAsk,
+  type InboxAsking,
   type InboxField,
   type InboxFormValue,
   type InboxMessage,
@@ -17,10 +18,9 @@ import {
 export interface InboxAnsweredAsk {
   readonly ask: InboxKnownAsk;
   readonly draft: InboxDraft;
-  readonly stamped: boolean;
 }
 
-export function askHasControls(ask: InboxAsk): boolean {
+function askHasControls(ask: InboxAsk): boolean {
   return ask.type !== INBOX_ASK.ANSWER || ask.fields !== undefined;
 }
 
@@ -67,9 +67,11 @@ function answeredAskOf(
 ): InboxAnsweredAsk | undefined {
   const ask = asked === undefined ? askOfAnswers(answers) : asked;
 
-  if (ask === undefined || !knownAsk(ask) || !askHasControls(ask)) return undefined;
+  if (ask === undefined || !knownAsk(ask) || !askHasControls(ask) || answerPicksNothing(answers)) {
+    return undefined;
+  }
 
-  return { ask, draft: answeredDraft(ask, answers), stamped: ask.type === INBOX_ASK.DO };
+  return { ask, draft: answeredDraft(ask, answers) };
 }
 
 export function threadAnsweredAsk(
@@ -108,25 +110,113 @@ export function inboxAnsweredMarks(thread: readonly InboxMessage[]): ReadonlySet
 
       if (ask?.status !== INBOX_ASK_STATUS.ANSWERED) return [];
 
-      const replied = answerOf(thread, message.id)?.answers !== undefined;
+      const answers = answerOf(thread, message.id)?.answers;
 
-      return !replied || (knownAsk(ask) && !askHasControls(ask)) ? [message.id] : [];
+      if (answers === undefined) return [message.id];
+
+      return knownAsk(ask) && (!askHasControls(ask) || answerPicksNothing(answers))
+        ? [message.id]
+        : [];
     }),
   );
 }
 
-export function inboxHeldAsks(thread: readonly InboxMessage[]): ReadonlyMap<string, InboxKnownAsk> {
+function settledInWords(thread: readonly InboxMessage[], message: InboxMessage): boolean {
+  const answers = answerOf(thread, message.id)?.answers;
+
+  return (
+    message.ask?.status === INBOX_ASK_STATUS.ANSWERED &&
+    answers !== undefined &&
+    answerPicksNothing(answers)
+  );
+}
+
+function setAside(message: InboxMessage): boolean {
+  const status = message.ask?.status;
+
+  return status === INBOX_ASK_STATUS.WITHDRAWN || status === INBOX_ASK_STATUS.REPLACED;
+}
+
+function asksHeldWhere(
+  thread: readonly InboxMessage[],
+  held: (message: InboxMessage, ask: InboxKnownAsk) => boolean,
+): ReadonlyMap<string, InboxKnownAsk> {
   return new Map(
     thread.flatMap((message): (readonly [string, InboxKnownAsk])[] => {
       const ask = message.ask;
 
       if (ask === undefined || !knownAsk(ask) || !askHasControls(ask)) return [];
 
-      if (ask.status !== INBOX_ASK_STATUS.WITHDRAWN && ask.status !== INBOX_ASK_STATUS.REPLACED) {
-        return [];
-      }
-
-      return ask.type === INBOX_ASK.DO && ask.steps.length === 0 ? [] : [[message.id, ask]];
+      return held(message, ask) ? [[message.id, ask]] : [];
     }),
+  );
+}
+
+function stepsShown(ask: InboxKnownAsk): boolean {
+  return ask.type !== INBOX_ASK.DO || ask.steps.length > 0;
+}
+
+export function inboxWordsSettledAsks(
+  thread: readonly InboxMessage[],
+): ReadonlyMap<string, InboxKnownAsk> {
+  return asksHeldWhere(thread, (message) => settledInWords(thread, message));
+}
+
+export function inboxHeldAsks(thread: readonly InboxMessage[]): ReadonlyMap<string, InboxKnownAsk> {
+  return asksHeldWhere(
+    thread,
+    (message, ask) => (setAside(message) && stepsShown(ask)) || settledInWords(thread, message),
+  );
+}
+
+export interface AnswerEdit {
+  readonly asking: InboxAsking;
+  readonly answered: InboxAnsweredAsk;
+  readonly answers: InboxAnswers;
+}
+
+export function answerEditOf(
+  thread: readonly InboxMessage[],
+  answers: InboxAnswers | undefined,
+): AnswerEdit | undefined {
+  if (answers === undefined) return undefined;
+  const message = thread.find((each) => each.id === answers.ask);
+  const answered = threadAnsweredAsk(thread, answers);
+
+  if (message?.ask === undefined || answered === undefined) return undefined;
+  const { draft } = answered;
+  const named = draft.press === INBOX_REPLY.CHOSE && draft.choices.length > 0;
+  const seed = named ? { ...answered, draft: { ...draft, press: undefined } } : answered;
+
+  return { asking: { message, ask: message.ask }, answered: seed, answers };
+}
+
+function picksOf(draft: InboxDraft) {
+  return {
+    choices: draft.choices,
+    values: draft.values,
+    steps: draft.steps ?? [],
+    press: draft.press,
+  };
+}
+
+function repicked(edit: AnswerEdit, draft: InboxDraft): boolean {
+  return !Equal.equals(picksOf(edit.answered.draft), picksOf(draft));
+}
+
+export function answerEdited(
+  edit: AnswerEdit,
+  draft: InboxDraft,
+  words: string,
+): InboxAnswers | undefined {
+  if (!repicked(edit, draft)) return words === "" ? edit.answers : undefined;
+  const answers = editedAnswers(edit.asking, { ...draft, note: words });
+
+  return answers === undefined || Equal.equals(answers, edit.answers) ? undefined : answers;
+}
+
+export function answerEditSaves(edit: AnswerEdit, draft: InboxDraft, words: string): boolean {
+  return (
+    !repicked(edit, draft) || editedAnswers(edit.asking, { ...draft, note: words }) !== undefined
   );
 }

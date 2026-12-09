@@ -8,6 +8,7 @@ import type { WireBoundaryInput } from "@repo/wire";
 import { createLiveQueryCollection } from "@tanstack/db";
 import { managedStorageTarget } from "@tanstack/db-sqlite-persistence-core";
 import { Effect, Option, Schema } from "effect";
+import * as FileSystem from "effect/FileSystem";
 import { keptCollectionsOver, type SqlitePrimitives } from "./kept-sqlite.js";
 import {
   KEPT_STORE_CALL,
@@ -17,6 +18,7 @@ import {
   type SpawnKeptStoreProcess,
 } from "./kept-sqlite-remote.js";
 import { serveKeptStore } from "./kept-sqlite-worker.js";
+import { keptWordsIn } from "./kept-words.js";
 import { nodeSqlitePrimitives } from "./node/index.js";
 
 interface Row {
@@ -269,5 +271,48 @@ it.effect("a close lets the calls the store took before it finish first", () =>
     yield* Effect.promise(() => store.close());
 
     assert.equal(yield* Effect.promise(() => read), ROWS.size);
+  }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
+it.effect("a message's words kept through the port are read back after the store opens again", () =>
+  Effect.gen(function* () {
+    const folder = yield* temporaryDirectoryScoped("kept-sqlite-remote-words-");
+    const file = join(folder, "collections.sqlite");
+    const wordsFile = join(folder, "words.sqlite");
+
+    const saying = (said: boolean) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const database = yield* portedOver(inThisProcess, file);
+          const opening = database.words?.(wordsFile);
+
+          if (opening === undefined) return yield* Effect.die("the port opens no words");
+
+          return yield* Effect.promise(async () => {
+            const words = await keptWordsIn(await opening);
+
+            if (said) {
+              await words.replaced([
+                { messageId: "message-1", threadId: "thread-1", words: "ship it" },
+              ]);
+            }
+
+            const found = [...(await words.threadsSaying(["ship"])).keys()];
+            await (await opening).close();
+
+            return found;
+          });
+        }),
+      );
+
+    yield* saying(true);
+
+    assert.deepEqual(
+      {
+        found: yield* saying(false),
+        wordsKept: yield* (yield* FileSystem.FileSystem).exists(wordsFile),
+      },
+      { found: ["thread-1"], wordsKept: true },
+    );
   }).pipe(Effect.provide(NodeFileSystem.layer)),
 );

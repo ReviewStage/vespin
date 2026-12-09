@@ -20,7 +20,7 @@ import {
   type PagePicked,
   pagePickAnswerSchema,
 } from "@repo/features/page-pick";
-import { type PageLine, type PagePlace, pagePlaceId } from "@repo/features/page-wire";
+import type { PageLine, PagePlace } from "@repo/features/page-wire";
 import {
   PAGE_ZOOM_ACTUAL,
   PAGE_ZOOM_KEY,
@@ -29,6 +29,7 @@ import {
   pageZoomWords,
 } from "@repo/features/page-zoom";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { SURFACE_KIND } from "@repo/features/surface-open";
 import type { CodeLines, TasksPageSourceAnswer } from "@repo/features/tasks-view";
 import { readingWords } from "@repo/features/words";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
@@ -43,6 +44,7 @@ import {
   Fill,
   IconButton,
   PaneBar,
+  PlaceholderScope,
   RESIZE_EDGE_SIDE,
   ResizeEdge,
   SidePanelIcon,
@@ -69,6 +71,7 @@ import { pageTab } from "@repo/ui/tab-strip-model";
 import { type UseQueryResult, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Equal, Option, Schema } from "effect";
 import {
+  type ComponentProps,
   type ReactNode,
   type RefObject,
   useCallback,
@@ -86,7 +89,7 @@ import {
   useKeptDraft,
 } from "../composer-drafts.js";
 import { useCopyToast } from "../copy-feedback.js";
-import { useLinkWorkspace } from "../copy-link-item.js";
+import { useLinkItems, useLinkWorkspace } from "../copy-link-item.js";
 import type { MenuAction } from "../desktop/action-menu.js";
 import { PAGE_COMMENTS_WIDTH, usePageCommentsWidth } from "../desktop/folded-groups.js";
 import { useTabActions } from "../desktop/strip-tabs.js";
@@ -127,6 +130,8 @@ import { pageSourceQueryOptions, pageSourcesKey } from "./repository-reads.js";
 import { opensAsLink, useOpenLink } from "./use-open-link.js";
 import { useViewSettingsSheet, VIEW_SETTINGS_SCOPE, ViewSettingsButton } from "./view-settings.js";
 import { WholeFile, type WholeFileNote, WholeFileSkeleton } from "./whole-file.js";
+
+const PAGE_SURFACES = [SURFACE_KIND.PAGE] as const;
 
 export const PAGE_SANDBOX = "allow-scripts";
 
@@ -734,7 +739,15 @@ function threadMarks(
   );
 }
 
-export function PagePane({
+export function PagePane(props: ComponentProps<typeof PagePaneBody>): React.JSX.Element {
+  return (
+    <PlaceholderScope surfaces={PAGE_SURFACES}>
+      <PagePaneBody {...props} />
+    </PlaceholderScope>
+  );
+}
+
+function PagePaneBody({
   place,
   page,
   findActive,
@@ -864,17 +877,13 @@ export function PagePane({
   const settings = useViewSettingsSheet({ kind: VIEW_SETTINGS_SCOPE.LINES });
   const workspace = useLinkWorkspace();
 
-  const inBrowser =
-    workspace === undefined
-      ? []
-      : [
-          openPageInBrowserItem(
-            "taskId" in place
-              ? { kind: LINK_DESTINATION.PAGE, taskId: place.taskId, pageId: page.id }
-              : { kind: LINK_DESTINATION.PAGE, agentId: place.agentId, pageId: page.id },
-            workspace,
-          ),
-        ];
+  const linkedPlace = { ...place, kind: LINK_DESTINATION.PAGE, pageId: page.id } as const;
+
+  const copyLink = useLinkItems()(linkedPlace).slice(0, 1);
+
+  const inBrowser = workspace === undefined ? [] : [openPageInBrowserItem(linkedPlace, workspace)];
+
+  const linkActions = [...copyLink, ...inBrowser];
 
   const versionWords = `Version ${version} of ${page.version}`;
   const zoom = showingSource ? [] : zoomActions(pageZoom.zoom, pageZoom.zoomBy);
@@ -910,7 +919,7 @@ export function PagePane({
           ],
           zoom,
           showingSource ? [settings.action, copySource] : [],
-          inBrowser,
+          linkActions,
         ].filter((group) => group.length > 0)
       : [versionSteps, inBrowser, showingSource ? [copySource] : [], zoom, [reloadAction]].filter(
           (group) => group.length > 0,
@@ -921,7 +930,7 @@ export function PagePane({
     <FindScope
       className="page-view-find"
       active={findActive}
-      subject={{ task: pagePlaceId(place), tab: pageTab(page.id) }}
+      subject={{ place, tab: pageTab(page.id) }}
     >
       <Fill className="page-view file-view">
         {phone ? (
@@ -929,13 +938,11 @@ export function PagePane({
         ) : (
           <PaneBar
             {...("agentId" in place ? { title: page.title } : { path: beside })}
+            menu={linkActions.length === 0 ? undefined : { thing: "Page", groups: [linkActions] }}
             actions={
               <>
                 {page.version > 1 ? (
-                  <div
-                    className="page-view-versions mr-page-versions-end flex items-center gap-list-gap"
-                    data-beside={beside === undefined ? undefined : "true"}
-                  >
+                  <div className="page-view-versions mr-page-versions-end flex items-center gap-list-gap">
                     <VersionStep
                       label="Earlier version"
                       to={version > 1 ? version - 1 : undefined}

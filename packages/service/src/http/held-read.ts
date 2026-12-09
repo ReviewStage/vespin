@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import type { SyncTopic } from "@repo/database/sync/notification";
 import { Clock, Duration, Effect, Option } from "effect";
+import { LaneCaller, LookLane } from "../sync/lane.js";
+import type { LookGate } from "../sync/tail.js";
 import { Sync } from "../sync/watch.js";
 
 const CURSOR_CHARS = 32;
@@ -10,6 +12,7 @@ export interface CursorStamp {
   readonly revision: number;
   readonly status: string;
   readonly updatedAt: number;
+  readonly touched?: number;
   readonly unread?: boolean;
   readonly waitsOn?: string;
 }
@@ -21,6 +24,7 @@ export function cursorOf(stamps: readonly CursorStamp[]): string {
       stamp.revision,
       stamp.status,
       stamp.updatedAt,
+      ...(stamp.touched === undefined ? [] : [stamp.touched]),
       ...(stamp.unread === undefined ? [] : [stamp.unread]),
       ...(stamp.waitsOn === undefined ? [] : [stamp.waitsOn]),
     ])
@@ -47,6 +51,8 @@ export interface Holding<A> extends Held<A> {
 
 const IGNORE_STANDING = () => undefined;
 
+const UNGATED: Effect.Effect<Option.Option<LookGate>> = Effect.succeedNone;
+
 function heldWhile<A, E, R>(
   read: Effect.Effect<A, E, R>,
   moved: (read: A) => boolean,
@@ -55,12 +61,17 @@ function heldWhile<A, E, R>(
   hold: Duration.Duration,
   edge: ClockEdge<A>,
   stood: (standing: A) => void,
+  gated: Effect.Effect<Option.Option<LookGate>> = UNGATED,
 ): Effect.Effect<Option.Option<Held<A>>, E, R> {
   const again = Effect.withTracerEnabled(read, false);
 
   return Effect.scoped(
     Effect.gen(function* () {
       const watch = yield* (yield* Sync).watch(topics, poll);
+      const gate = yield* gated;
+      const lane = yield* LookLane;
+      const caller = yield* Effect.serviceOption(LaneCaller);
+      const viewer = Option.flatMap(caller, ({ userId }) => userId);
       const woken = new Set<string>();
       let heardAt = Option.none<number>();
       let standing = yield* read;
@@ -80,7 +91,14 @@ function heldWhile<A, E, R>(
 
         for (const txid of Option.getOrElse(heard, () => NO_TXIDS)) woken.add(txid);
         heardAt = Option.isSome(heard) ? yield* watch.heardAt : Option.none();
-        standing = yield* again;
+
+        if (Option.isSome(heard) && Option.isSome(gate) && (yield* gate.value.unmoved(heard.value)))
+          continue;
+        standing = yield* lane.woken(
+          again,
+          Option.getOrElse(heard, () => NO_TXIDS),
+          viewer,
+        );
         stood(standing);
       }
 
@@ -106,6 +124,7 @@ export function heldOrStanding<A, E, R>(
   topics: readonly SyncTopic[],
   poll: Duration.Duration,
   hold: Duration.Duration,
+  gated: Effect.Effect<Option.Option<LookGate>> = UNGATED,
 ): Effect.Effect<Holding<A>, E, R> {
   return Effect.suspend(() => {
     let last = Option.none<A>();
@@ -117,9 +136,18 @@ export function heldOrStanding<A, E, R>(
       heardAt: Option.none(),
     });
 
-    const held = heldWhile(read, moved, topics, poll, hold, NO_CLOCK_EDGE, (standing) => {
-      last = Option.some(standing);
-    });
+    const held = heldWhile(
+      read,
+      moved,
+      topics,
+      poll,
+      hold,
+      NO_CLOCK_EDGE,
+      (standing) => {
+        last = Option.some(standing);
+      },
+      gated,
+    );
 
     return Effect.flatMap(held, (woken) => {
       if (Option.isSome(woken)) return Effect.succeed({ ...woken.value, moved: true });

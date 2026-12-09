@@ -25,6 +25,7 @@ const OPENING_FIELDS = [
   "agents",
   "taskPlaceStands",
   "agentView",
+  "taskOnScreen",
 ] as const satisfies readonly (keyof TasksControl)[];
 
 type OpeningField = (typeof OPENING_FIELDS)[number];

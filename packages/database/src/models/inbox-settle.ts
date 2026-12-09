@@ -14,6 +14,7 @@ import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
+import { completeLaterItemsOn } from "./later-items.js";
 
 type SettleEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -49,6 +50,7 @@ const closeOpenItems = SqlSchema.findAll({
           closedBy: null,
           settledAt: now,
           openAskMessageId: null,
+          touched: sql`${inboxItem.touched} + 1`,
         })
         .where(
           and(
@@ -63,12 +65,13 @@ const closeOpenItems = SqlSchema.findAll({
     ),
 });
 
-const withdrawOpenAsks = SqlSchema.void({
+const withdrawOpenAsks = SqlSchema.findAll({
   Request: Schema.Struct({
     itemIds: Schema.Array(Schema.String),
     reason: Schema.String,
     now: Schema.Date,
   }),
+  Result: Schema.Struct({ id: Schema.String }),
   execute: ({ itemIds, reason, now }) =>
     Database.use((db) =>
       db
@@ -86,7 +89,8 @@ const withdrawOpenAsks = SqlSchema.void({
               ]),
             ),
           ),
-        ),
+        )
+        .returning({ id: inboxMessage.id }),
     ),
 });
 
@@ -102,7 +106,8 @@ function settle(
     const closed = yield* closeOpenItems({ by, ids, reason, now });
 
     if (closed.length === 0) return 0;
-    yield* withdrawOpenAsks({ itemIds: closed.map(({ id }) => id), reason, now });
+    const withdrawn = yield* withdrawOpenAsks({ itemIds: closed.map(({ id }) => id), reason, now });
+    yield* completeLaterItemsOn(withdrawn, now);
 
     return closed.length;
   });

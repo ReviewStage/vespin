@@ -303,9 +303,7 @@ function shownByShowMedia(pictureId: string) {
 
 const copiedColumns = {
   contentType: attachment.contentType,
-  bytes: attachment.bytes,
   blobKey: attachment.blobKey,
-  mp4Bytes: attachment.mp4Bytes,
   phoneBlobKey: attachment.phoneBlobKey,
 };
 

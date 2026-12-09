@@ -71,6 +71,7 @@ import { agentSpansAnnotated } from "../../observability/sentry.js";
 import { readConversationPictureBytes } from "../../storage/attachment-bytes.js";
 import { followAsMessaged } from "../../tasks/task-following.js";
 import { handedForMember } from "../agent-reach.js";
+import { answerReachOf } from "../answer-reach.js";
 import { keptHandedImages, senderLabel, turnContent } from "../attached-files.js";
 import { mentionedContext, mentionedServers, NO_MENTIONED_READS } from "../mentioned-context.js";
 import { readMentioned } from "../mentioned-reads.js";
@@ -533,7 +534,11 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
     reviewers
       ? Effect.succeed(NO_MENTIONED_READS)
       : hostedStoreOrUnavailable(
-          readMentioned(userId, pointed, { task, workspaceId: agent.organizationId }),
+          readMentioned(userId, pointed, {
+            task,
+            workspaceId: agent.organizationId,
+            reach: answerReachOf(agent),
+          }),
         ),
   );
 

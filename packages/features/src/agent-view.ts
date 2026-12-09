@@ -54,6 +54,7 @@ import {
   inboxAcknowledgeRequestSchema,
   inboxAnswerSchema,
   inboxCloseRequestSchema,
+  inboxItemSchema,
   inboxMessageRequestSchema,
   inboxMessageSchema,
   inboxReadAllRequestSchema,
@@ -689,6 +690,13 @@ export const managerChatUnsendParamsSchema = EffectSchema.Struct({
 
 export type ManagerChatUnsendParams = typeof managerChatUnsendParamsSchema.Type;
 
+export const agentInboxUnsendParamsSchema = EffectSchema.Struct({
+  itemId: EffectSchema.NonEmptyString,
+  clientKey: EffectSchema.NonEmptyString,
+});
+
+export type AgentInboxUnsendParams = typeof agentInboxUnsendParamsSchema.Type;
+
 export const managerChatReactParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
   messageId: EffectSchema.NonEmptyString,
@@ -707,6 +715,7 @@ export const managerChatPinParamsSchema = EffectSchema.Struct({
   messageId: EffectSchema.NonEmptyString,
   ...managerChatPinRequestSchema.fields,
   pinnedByName: EffectSchema.optionalKey(EffectSchema.String),
+  pinnedById: EffectSchema.optionalKey(EffectSchema.String),
 });
 
 export type ManagerChatPinParams = typeof managerChatPinParamsSchema.Type;
@@ -1220,9 +1229,19 @@ export const agentInboxItemHomeViewSchema = answerView(inboxContract.home);
 
 export type AgentInboxItemHomeView = typeof agentInboxItemHomeViewSchema.Type;
 
+export const agentInboxKeptThreadParamsSchema = EffectSchema.Struct({
+  itemId: EffectSchema.NonEmptyString,
+});
+
+export const agentInboxKeptThreadAnswerSchema = EffectSchema.Union([
+  EffectSchema.Struct({ failure: EffectSchema.Literal(AGENT_CALL_FAILURE.UNANSWERED) }),
+  EffectSchema.Struct({ item: EffectSchema.optionalKey(inboxItemSchema) }),
+]);
+
 export const agentInboxReadStateParamsSchema = EffectSchema.Struct({
   itemId: EffectSchema.NonEmptyString,
   unread: EffectSchema.Boolean,
+  unreadFrom: EffectSchema.optionalKey(agentUnreadFromSchema),
 });
 
 export type AgentInboxReadStateParams = typeof agentInboxReadStateParamsSchema.Type;

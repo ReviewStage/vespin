@@ -20,6 +20,7 @@ import { type FakeActPort, fakeActPort, fakeActPortCalls } from "../testing/app-
 import { withQueryClient } from "../testing/copy-feedback.js";
 import { listedAgent } from "../testing/tasks-control.js";
 import { ToastHost } from "../toast.js";
+import { undoLast } from "../undo-stack.js";
 import { type AgentsControl, type ModelsRead, useAgents, useTaskAgents } from "./use-agents.js";
 
 const TASK = "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
@@ -38,6 +39,7 @@ const STARTED: AgentSummary = {
 
 interface Standing {
   taskId: string | undefined;
+  settledTaskId?: string;
   repository: string | null;
   listedAgents?: readonly AgentSummary[];
 }
@@ -84,7 +86,6 @@ const SENT_ON_MUTATIONS: readonly AnyKind[] = [
   ACT_KIND.AGENTS_DELETE,
   ACT_KIND.AGENTS_INBOX_ANSWER,
   ACT_KIND.AGENTS_INBOX_MESSAGE,
-  ACT_KIND.AGENTS_INBOX_START,
   ACT_KIND.TASKS_SKILLS,
   ACT_KIND.AGENTS_PAGE,
   ACT_KIND.AGENTS_MESSAGES,
@@ -160,6 +161,7 @@ function mount(initial: Standing, keyPrefix = "key") {
 
     const agents = useAgents({
       taskId: held.taskId,
+      settledTaskId: held.settledTaskId ?? held.taskId,
       repository: held.repository,
       agentsFollowed: true,
       onOpenIntegrations: () => undefined,
@@ -385,4 +387,27 @@ test("continuing an agent starts on the task from its whole transcript under the
     [SOURCE],
     "the new agent joins the list, naming what it continues",
   );
+});
+
+test("a draft closed on a task is still undone there after a press on another task the service refused", async () => {
+  const OTHER_TASK = "3c2d1e0f-4a5b-4c6d-8e7f-9a0b1c2d3e4f";
+  const prompt = "Rename the invite email's subject.";
+  const tab = mount({ taskId: TASK, repository: "acme/relay", listedAgents: [] });
+  await tab.mount();
+
+  let draft = "";
+  act(() => {
+    draft = tab.control().onNewDraft();
+  });
+  act(() => tab.control().onDraftHeld((now) => ({ ...now, text: prompt })));
+  act(() => tab.control().onDiscardDraft(draft));
+  assert.equal(tab.control().draft, undefined);
+  await tab.stand({ taskId: OTHER_TASK, settledTaskId: TASK });
+  await tab.stand({ taskId: TASK });
+  await act(async () => {
+    await undoLast();
+  });
+  await settle();
+
+  assert.equal(tab.control().draft?.prompt, prompt);
 });

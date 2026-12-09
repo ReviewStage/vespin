@@ -95,6 +95,7 @@ import {
   LIVE_ACTIVITY_TOKEN,
   listLiveActivityPhones,
   readAgentManagers,
+  recordAgentsWidgetPushed,
   recordLiveActivityEnded,
   recordLiveActivityPushed,
   recordLiveActivityRefreshDue,
@@ -1138,6 +1139,10 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
           }),
           false,
         );
+        yield* recordAgentsWidgetPushed(other, before.pushDeviceId, {
+          sentAt: new Date(1_000),
+          sentState: "theirs",
+        });
 
         assert.deepEqual(yield* listLiveActivityPhones(owner), [before]);
       }),

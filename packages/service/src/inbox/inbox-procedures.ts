@@ -5,7 +5,9 @@ import {
   readVisibleAgent,
   readVisibleAgentWorkspace,
 } from "@repo/database/models/agent-store";
+import { readManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import { readTaskWorkspace } from "@repo/database/models/task-store";
+import { withWriteReceipt, writeReceiptUndone } from "@repo/database/models/write-receipts";
 import { type StoreWriter, storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import type { AgentAttachment } from "@repo/features/agent-wire";
@@ -20,6 +22,7 @@ import {
   type InboxAnswers,
   type InboxItem,
   type InboxItemRemindRequest,
+  type InboxReadMarkRequest,
   type InboxReply,
   inboxAnswerHeard,
   inboxAnswerMessage,
@@ -29,6 +32,7 @@ import {
   inboxThreadMessage,
   inboxTodoTicks,
 } from "@repo/features/inbox-wire";
+import { READ_MARK } from "@repo/features/read-mark";
 import { MESSAGE_CHANNEL, THREAD_LINE_EVENT, type ThreadLineMetadata } from "@repo/wire";
 import type { LanguageModel } from "ai";
 import { Effect, Option } from "effect";
@@ -58,6 +62,7 @@ import {
   pathUuid,
 } from "../http/http-effect.js";
 import { logStoreFailure } from "../http/store-failure.js";
+import { wordlessShownTo } from "../live/manager-chat-rows.js";
 import { accountMiddleware, hosted, writeReceiptMiddleware } from "../orpc/base.js";
 import { pushThreadSettled } from "../push/inbox-pushes.js";
 import {
@@ -68,7 +73,9 @@ import {
   INBOX_MESSAGE_OUTCOME,
   type InboxItemWritten,
   markInboxItemRead,
+  markInboxItemSeen,
   markInboxItemUnread,
+  markInboxItemUnreadFrom,
   postInboxMessage,
   readInboxItem,
   readInboxItemHome,
@@ -200,7 +207,7 @@ const handedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   yield* handedOver.pipe(
     Effect.catchIf(retiredRefusal, () => Effect.void),
     Effect.onError(() =>
-      withdrawInboxAnswer(userId, itemId, clientKey).pipe(
+      withdrawInboxAnswer(userId, itemId, clientKey, writeReceiptUndone).pipe(
         Effect.tapError(logStoreFailure),
         Effect.ignore,
       ),
@@ -393,13 +400,14 @@ export const closeAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     readonly attachments?: readonly AgentAttachment[] | undefined;
     readonly id?: string | undefined;
   },
+  drawsWordless = false,
 ) {
   const stored = yield* hostedStoreOrUnavailable(readInboxItem(userId, itemId));
 
   if (Option.isNone(stored)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   const { revision, clientKey, id } = asked;
-  const note = { text: asked.text ?? "", files: asked.attachments ?? [], id };
-  const noted = note.text !== "" || note.files.length > 0;
+  const words = { text: asked.text ?? "", files: asked.attachments ?? [], id };
+  const noted = words.text !== "" || words.files.length > 0;
   const { item } = stored.value;
 
   if (id !== undefined) {
@@ -414,6 +422,15 @@ export const closeAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     standing.item.closedReason === undefined &&
     standing.item.revision === revision;
 
+  const kept =
+    !noted &&
+    drawsWordless &&
+    item.needsReply &&
+    Option.isSome(
+      yield* hostedStoreOrUnavailable(readManagerChatMessage(userId, item.agentId, item.key)),
+    );
+
+  const note = { ...words, kept };
   const retried = closedUnderKey(stored.value);
 
   const attempted: InboxItemWritten | undefined = retried
@@ -469,9 +486,10 @@ export const closeAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     if (Option.isNone(agent)) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_RETIRED);
     const agentSessions = yield* routedSessions<TypedTurn>(userId);
 
-    const asChat = noted
-      ? { item: taken, note: note.text, said: chatClosedMessage(taken, note.text) }
-      : undefined;
+    const asChat =
+      noted || kept
+        ? { item: taken, note: note.text, said: chatClosedMessage(taken, note.text) }
+        : undefined;
 
     const heard = yield* heardAs(
       userId,
@@ -492,7 +510,7 @@ export const closeAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   yield* handedOver.pipe(
     Effect.catchIf(retiredRefusal, () => Effect.void),
     Effect.onError(() =>
-      withdrawInboxClose(userId, itemId, clientKey).pipe(
+      withdrawInboxClose(userId, itemId, clientKey, writeReceiptUndone).pipe(
         Effect.tapError(logStoreFailure),
         Effect.ignore,
       ),
@@ -778,13 +796,56 @@ export const markReadAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   unread: boolean,
 ) {
   const marked = yield* hostedStoreOrUnavailable(
-    unread ? markInboxItemUnread(userId, itemId) : markInboxItemRead(userId, itemId),
+    withWriteReceipt(
+      unread ? markInboxItemUnread(userId, itemId) : markInboxItemRead(userId, itemId),
+      (marked) => marked !== false,
+    ),
   );
 
   if (marked === false) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
   return { id: itemId, unread, ...marked };
 });
+
+const seenAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (userId: string, itemId: string) {
+  const seen = yield* hostedStoreOrUnavailable(
+    withWriteReceipt(markInboxItemSeen(userId, itemId), (marked) => marked !== false),
+  );
+
+  if (seen === false) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+  return { id: itemId, ...seen };
+});
+
+const unreadFromAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  itemId: string,
+  messageId: string,
+) {
+  const marked = yield* hostedStoreOrUnavailable(
+    withWriteReceipt(
+      markInboxItemUnreadFrom(userId, itemId, messageId),
+      (moved) => moved !== false,
+    ),
+  );
+
+  if (marked === false) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+  return { id: itemId, unread: true, ...marked };
+});
+
+function readMarkMoved(userId: string, itemId: string, request: InboxReadMarkRequest) {
+  switch (request.readMark) {
+    case READ_MARK.READ:
+      return markReadAsMember(userId, itemId, false);
+    case READ_MARK.SEEN:
+      return seenAsMember(userId, itemId);
+    case READ_MARK.UNREAD:
+      return request.unreadFrom === undefined
+        ? markReadAsMember(userId, itemId, true)
+        : unreadFromAsMember(userId, itemId, request.unreadFrom);
+  }
+}
 
 export const remindAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
@@ -896,7 +957,13 @@ export function inboxProcedures(seams: InboxProcedureSeams) {
     close: signedIn.close.use(writeReceiptMiddleware).effect(function* ({ input, context }) {
       const itemId = yield* pathUuid(input.params.id);
 
-      return yield* closeAsMember(writer, context.userId, itemId, input.body);
+      return yield* closeAsMember(
+        writer,
+        context.userId,
+        itemId,
+        input.body,
+        wordlessShownTo(context.request),
+      );
     }),
     takeBack: signedIn.takeBack.use(writeReceiptMiddleware).effect(function* ({ input, context }) {
       const itemId = yield* pathUuid(input.params.id);
@@ -927,6 +994,14 @@ export function inboxProcedures(seams: InboxProcedureSeams) {
 
       return yield* markReadAsMember(context.userId, itemId, true);
     }),
+    markItemReadMark: signedIn.markItemReadMark.use(writeReceiptMiddleware).effect(function* ({
+      input,
+      context,
+    }) {
+      const itemId = yield* pathUuid(input.params.id);
+
+      return yield* readMarkMoved(context.userId, itemId, input.body);
+    }),
     remindItem: signedIn.remindItem.use(writeReceiptMiddleware).effect(function* ({
       input,
       context,
@@ -944,7 +1019,7 @@ export function inboxProcedures(seams: InboxProcedureSeams) {
       context,
     }) {
       return yield* hostedStoreOrUnavailable(
-        markInboxAndThreadsRead(context.userId, input.workspaceId),
+        withWriteReceipt(markInboxAndThreadsRead(context.userId, input.workspaceId)),
       );
     }),
   };

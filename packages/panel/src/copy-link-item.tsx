@@ -67,7 +67,7 @@ export function useCopyLink(): ((place: LinkDestination) => void) | undefined {
     : (place) => copy(linkOf(numbered(place, workspace), workspace), LINK_COPY.COPIED);
 }
 
-export function usePlaceLink(): (place: LinkDestination) => string | undefined {
+function usePlaceLink(): (place: LinkDestination) => string | undefined {
   const workspace = useContext(LinkWorkspaceContext);
   const numbered = useNumberedPlace();
 

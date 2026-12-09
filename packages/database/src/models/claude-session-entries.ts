@@ -5,6 +5,7 @@ import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import {
   claudeBrokenSessions,
+  claudeSessionBlob,
   claudeSessionEntries,
   RESUME_ROLE,
   type ResumeRole,
@@ -57,8 +58,19 @@ export interface SessionEntryKey {
   readonly subpath?: string | undefined;
 }
 
+export interface SessionEntryWrite {
+  readonly entry: SessionEntry;
+  readonly blobKeys: readonly string[];
+  readonly blobBytes: number;
+}
+
+export interface StoredSessionEntry {
+  readonly entry: SessionEntry;
+  readonly blobKeys: readonly string[];
+}
+
 export interface SessionEntryPage {
-  readonly entries: readonly SessionEntry[];
+  readonly entries: readonly StoredSessionEntry[];
   readonly next: number | null;
 }
 
@@ -99,15 +111,21 @@ const findConversation = SqlSchema.findOneOption({
     ),
 });
 
+const EntryWriteSchema = Schema.Struct({
+  entry: EntrySchema,
+  blobKeys: Schema.Array(Schema.String),
+  blobBytes: Schema.Number,
+});
+
 const insertEntries = SqlSchema.findAll({
-  Request: Schema.Struct({ ...KeyFields, entries: Schema.Array(EntrySchema) }),
+  Request: Schema.Struct({ ...KeyFields, entries: Schema.Array(EntryWriteSchema) }),
   Result: Schema.Struct({ id: Schema.Number, entryUuid: Schema.NullOr(Schema.String) }),
   execute: ({ conversationId, projectKey, sessionId, subpath, entries }) =>
     Database.use((db) =>
       db
         .insert(claudeSessionEntries)
         .values(
-          entries.map((entry) => ({
+          entries.map(({ entry, blobKeys, blobBytes }) => ({
             conversationId,
             projectKey,
             sessionId,
@@ -115,6 +133,8 @@ const insertEntries = SqlSchema.findAll({
             entry,
             opens: opensTranscript(projectKey, subpath, entry),
             ...resumeMarks(projectKey, entry),
+            blobKeys: blobKeys.length === 0 ? null : [...blobKeys],
+            blobBytes: blobKeys.length === 0 ? null : blobBytes,
           })),
         )
         .returning({ id: claudeSessionEntries.id, entryUuid: claudeSessionEntries.entryUuid }),
@@ -162,13 +182,15 @@ const findResumeStart = SqlSchema.findOneOption({
     ),
 });
 
+const BlobKeysSchema = Schema.NullOr(Schema.Array(Schema.String));
+
 const findEntries = SqlSchema.findAll({
   Request: Schema.Struct(KeyFields),
-  Result: Schema.Struct({ entry: EntrySchema }),
+  Result: Schema.Struct({ entry: EntrySchema, blobKeys: BlobKeysSchema }),
   execute: ({ userId, conversationId, projectKey, sessionId, subpath }) =>
     Database.use((db) =>
       db
-        .select({ entry: claudeSessionEntries.entry })
+        .select({ entry: claudeSessionEntries.entry, blobKeys: claudeSessionEntries.blobKeys })
         .from(claudeSessionEntries)
         .innerJoin(conversations, eq(conversations.id, claudeSessionEntries.conversationId))
         .where(
@@ -191,6 +213,7 @@ const findPage = SqlSchema.findAll({
   Result: Schema.Struct({
     id: Schema.NumberFromString,
     entry: Schema.NullOr(Schema.fromJsonString(EntrySchema)),
+    blobKeys: BlobKeysSchema,
   }),
   execute: ({ userId, conversationId, projectKey, sessionId, subpath, after, startFrom }) =>
     Effect.flatMap(SqlClient.SqlClient, (client) => {
@@ -201,7 +224,7 @@ const findPage = SqlSchema.findAll({
 
       return client`
         with recursive walk(id, n, running) as (
-          (select stored.id, 1, octet_length(stored.entry::text)::bigint
+          (select stored.id, 1, octet_length(stored.entry::text)::bigint + coalesce(stored.blob_bytes, 0)
             from claude_session_entries stored
             join conversations on conversations.id = stored.conversation_id
             where conversations.id = ${conversationId} and conversations.user_id = ${userId}
@@ -212,9 +235,10 @@ const findPage = SqlSchema.findAll({
               and ${inResume}
             order by stored.subpath, stored.id limit 1)
           union all
-          (select step.id, walk.n + 1, walk.running + octet_length(step.entry::text)
+          (select step.id, walk.n + 1,
+              walk.running + octet_length(step.entry::text) + coalesce(step.blob_bytes, 0)
             from walk cross join lateral (
-              select stored.id, stored.entry from claude_session_entries stored
+              select stored.id, stored.entry, stored.blob_bytes from claude_session_entries stored
                 where stored.conversation_id = ${conversationId}
                   and stored.project_key = ${projectKey} and stored.session_id = ${sessionId}
                   and ${ofSubpath}
@@ -226,7 +250,8 @@ const findPage = SqlSchema.findAll({
         )
         select walk.id::text as id,
           case when walk.n <= ${PAGE_ENTRIES} and (walk.n = 1 or walk.running <= ${PAGE_BYTES})
-            then stored.entry::text end as entry
+            then stored.entry::text end as entry,
+          stored.blob_keys as "blobKeys"
           from walk join claude_session_entries stored on stored.id = walk.id
           order by walk.id`;
     }),
@@ -327,6 +352,8 @@ const copyEntries = SqlSchema.void({
             opens: claudeSessionEntries.opens,
             resumeRole: claudeSessionEntries.resumeRole,
             entryUuid: claudeSessionEntries.entryUuid,
+            blobKeys: claudeSessionEntries.blobKeys,
+            blobBytes: claudeSessionEntries.blobBytes,
             createdAt: claudeSessionEntries.createdAt,
           })
           .from(claudeSessionEntries)
@@ -338,7 +365,8 @@ const copyEntries = SqlSchema.void({
               lte(claudeSessionEntries.id, upTo),
             ),
           )
-          .orderBy(asc(claudeSessionEntries.id)),
+          .orderBy(asc(claudeSessionEntries.id))
+          .for("share", { of: claudeSessionEntries }),
       ),
     ),
 });
@@ -551,70 +579,11 @@ function keyFields(userId: string, conversationId: string, key: SessionEntryKey)
   };
 }
 
-const decodeSummaryWords = Schema.decodeUnknownOption(
-  Schema.Struct({
-    isCompactSummary: Schema.Literal(true),
-    message: Schema.Struct({ content: Schema.String }),
-  }),
-);
-
-const decodeSummaryBlocks = Schema.decodeUnknownOption(
-  Schema.Struct({
-    isCompactSummary: Schema.Literal(true),
-    message: Schema.Struct({
-      content: Schema.Array(Schema.Struct({ text: Schema.optionalKey(Schema.String) })),
-    }),
-  }),
-);
-
-const findLatestCompactSummary = SqlSchema.findOneOption({
-  Request: Schema.Struct({ ...OwnerFields, sessionId: Schema.String }),
-  Result: Schema.Struct({ entry: EntrySchema }),
-  execute: ({ userId, conversationId, sessionId }) =>
-    Database.use((db) =>
-      db
-        .select({ entry: claudeSessionEntries.entry })
-        .from(claudeSessionEntries)
-        .innerJoin(conversations, eq(conversations.id, claudeSessionEntries.conversationId))
-        .where(
-          and(
-            ownConversation(userId, conversationId),
-            eq(claudeSessionEntries.conversationId, conversationId),
-            eq(claudeSessionEntries.sessionId, sessionId),
-            isNull(claudeSessionEntries.subpath),
-            sql`${claudeSessionEntries.entry}->>'isCompactSummary' = 'true'`,
-          ),
-        )
-        .orderBy(desc(claudeSessionEntries.id))
-        .limit(1),
-    ),
-});
-
-export function latestCompactSummary(
-  userId: string,
-  conversationId: string,
-  sessionId: string,
-): EntryEffect<string | undefined> {
-  return Effect.map(findLatestCompactSummary({ userId, conversationId, sessionId }), (row) => {
-    const words = Option.flatMap(row, ({ entry }) =>
-      Option.orElse(
-        Option.map(decodeSummaryWords(entry), (read) => read.message.content),
-        () =>
-          Option.map(decodeSummaryBlocks(entry), (read) =>
-            read.message.content.map((block) => block.text ?? "").join(""),
-          ),
-      ),
-    );
-
-    return Option.getOrUndefined(Option.filter(words, (text) => text.length > 0));
-  });
-}
-
 export function appendSessionEntries(
   userId: string,
   conversationId: string,
   key: SessionEntryKey,
-  entries: readonly SessionEntry[],
+  entries: readonly SessionEntryWrite[],
 ): EntryEffect<void> {
   if (entries.length === 0) return Effect.void;
 
@@ -624,19 +593,29 @@ export function appendSessionEntries(
     if (Option.isNone(own)) return;
     const inserted = yield* insertEntries({ ...keyFields(userId, conversationId, key), entries });
 
-    if (key.subpath === undefined) yield* resolvedCompactions(inserted, entries);
+    if (key.subpath === undefined) {
+      yield* resolvedCompactions(
+        inserted,
+        entries.map((write) => write.entry),
+      );
+    }
   });
+}
+
+function storedEntry(row: {
+  readonly entry: SessionEntry;
+  readonly blobKeys: readonly string[] | null;
+}): StoredSessionEntry {
+  return { entry: row.entry, blobKeys: row.blobKeys ?? [] };
 }
 
 export function loadSessionEntries(
   userId: string,
   conversationId: string,
   key: SessionEntryKey,
-): EntryEffect<Option.Option<readonly SessionEntry[]>> {
+): EntryEffect<Option.Option<readonly StoredSessionEntry[]>> {
   return findEntries(keyFields(userId, conversationId, key)).pipe(
-    Effect.map((rows) =>
-      rows.length > 0 ? Option.some(rows.map((row) => row.entry)) : Option.none(),
-    ),
+    Effect.map((rows) => (rows.length > 0 ? Option.some(rows.map(storedEntry)) : Option.none())),
   );
 }
 
@@ -663,13 +642,16 @@ export function loadSessionEntryPage(
     findPage({ ...fields, after, startFrom: start }),
   ).pipe(
     Effect.map((rows) => {
-      const kept: Array<{ readonly id: number; readonly entry: SessionEntry }> = [];
+      const kept: Array<{ readonly id: number; readonly stored: StoredSessionEntry }> = [];
 
-      for (const { id, entry } of rows) if (entry !== null) kept.push({ id, entry });
+      for (const { id, entry, blobKeys } of rows) {
+        if (entry !== null) kept.push({ id, stored: storedEntry({ entry, blobKeys }) });
+      }
+
       const last = kept.at(-1);
 
       return {
-        entries: kept.map((row) => row.entry),
+        entries: kept.map((row) => row.stored),
         next: kept.length < rows.length && last !== undefined ? last.id : null,
       };
     }),
@@ -798,4 +780,40 @@ export function copySessionEntries(
 
     yield* copiedBreaks(request);
   }).pipe(Effect.catchTag("NoSuchElementError", (error) => Effect.die(error)));
+}
+
+export function holdSessionBlobKeys(keys: readonly string[], heldAt: Date): EntryEffect<void> {
+  if (keys.length === 0) return Effect.void;
+
+  return Effect.asVoid(
+    Database.use((db) =>
+      db
+        .insert(claudeSessionBlob)
+        .values(keys.map((key) => ({ key, createdAt: heldAt })))
+        .onConflictDoNothing(),
+    ),
+  );
+}
+
+const releaseUnnamedBlobs = SqlSchema.findAll({
+  Request: Schema.Struct({ before: Schema.Date }),
+  Result: Schema.Struct({ key: Schema.String }),
+  execute: ({ before }) =>
+    Effect.flatMap(
+      SqlClient.SqlClient,
+      (client) => client`
+        with released as (
+          delete from claude_session_blob
+            where refs = 0 and created_at < ${before}
+            returning key
+        )
+        insert into attachment_blob_tombstone (key)
+          select key from released
+          on conflict (key) do nothing
+          returning key`,
+    ),
+});
+
+export function releaseUnnamedSessionBlobs(before: Date): EntryEffect<number> {
+  return Effect.map(releaseUnnamedBlobs({ before }), (rows) => rows.length);
 }

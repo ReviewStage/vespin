@@ -10,7 +10,6 @@ import {
   Building2,
   Calendar,
   CarFront,
-  CircleArrowOutUpLeft,
   CircleDashed,
   CircleDot,
   CircleDotDashed,
@@ -183,7 +182,6 @@ export const GLYPH = {
   DONE: MarkDoneIcon,
   RESOLVED: CircleCheckIcon,
   FAILED: AlertIcon,
-  WITHDRAWN: lucideGlyph(CircleArrowOutUpLeft),
 
   ADD: PlusIcon,
   CLOSE: CloseIcon,

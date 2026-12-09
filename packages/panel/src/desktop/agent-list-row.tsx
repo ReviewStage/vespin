@@ -42,7 +42,7 @@ import {
 } from "@repo/ui";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
-import { useQuery } from "@tanstack/react-query";
+
 import { type ReactNode, type RefObject, useCallback, useMemo, useRef, useState } from "react";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
 import { useMachineAsks } from "../machine-asks.js";
@@ -60,7 +60,7 @@ import { AgentGlyph, agentEndMark } from "../tasks/tab-look.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
 import { useAgentPinWrite } from "../tasks/use-pin-writes.js";
 import { useTaskUnread } from "../tasks/use-task-looks.js";
-import { appStateQuery, selectFixtureStaged, selectSignedIn } from "../use-app-state.js";
+import { selectFixtureStaged, selectSignedIn, useAppStateSlice } from "../use-app-state.js";
 import { useRefocusAfterEdit } from "../use-refocus-after-edit.js";
 import { type MenuEntry, rowMenu } from "./action-menu.js";
 import { agentRowMenuGroups, FACE_IN, rowDoors, useAgentActions } from "./agent-actions.js";
@@ -178,7 +178,7 @@ export function AgentListRow({
     faceIn: FACE_IN.EDITOR,
   });
 
-  const staged = useQuery({ ...appStateQuery, select: selectFixtureStaged }).data === true;
+  const staged = useAppStateSlice(selectFixtureStaged) === true;
   const markedUnread = useChatMarkedUnread(agent.id);
 
   const sidebarTask = useTaskListRow(
@@ -189,9 +189,9 @@ export function AgentListRow({
   const taskUnread = useTaskUnread(sidebarTask, staged);
 
   const selectPinned = useMemo(() => selectAgentPinned(agent.id), [agent.id]);
-  const pinned = useQuery({ ...appStateQuery, select: selectPinned }).data === true;
+  const pinned = useAppStateSlice(selectPinned) === true;
   const onPin = useAgentPinWrite();
-  const signedIn = useQuery({ ...appStateQuery, select: selectSignedIn }).data !== undefined;
+  const signedIn = useAppStateSlice(selectSignedIn) !== undefined;
   const sections = useSectionDialogs({ signedIn }, shown);
   const rowPlace = useRowPlace();
 

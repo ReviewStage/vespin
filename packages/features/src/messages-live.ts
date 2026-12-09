@@ -2,17 +2,30 @@ import { literalsReadingUnknown, readingUnknownAs } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { refuses } from "./contract/base.js";
 import { SCOPE_INBOX_PARTS } from "./inbox-live.js";
-import { inboxAnswersSchema, inboxMessageSchema, inboxReadAskSchema } from "./inbox-wire.js";
+import {
+  INBOX_MESSAGE_AUTHOR,
+  INBOX_STATUS,
+  inboxAnswersSchema,
+  inboxMessageSchema,
+  inboxReadAskSchema,
+} from "./inbox-wire.js";
 import { LIVE_MODE, LIVE_PARAM, liveRead, liveRows, ORDER } from "./live-read.js";
 import { LIVE_USER_QUERY } from "./live-wire.js";
 import {
   MANAGER_CHAT_AUTHOR,
+  type ManagerChatLiveMessage,
+  type ManagerChatThreadSummary,
   managerChatAttachmentSchema,
+  managerChatMessageOf,
   managerChatReactionKindSchema,
 } from "./manager-chat-live.js";
-import { MANAGER_CHAT_PINS_SHOWN } from "./manager-threads-live.js";
+import {
+  MANAGER_CHAT_PIN_ROWS,
+  MANAGER_CHAT_PINS_SHOWN,
+  MANAGER_THREAD_ROWS,
+} from "./manager-threads-live.js";
 import { HOSTED_SERVICE_PATH } from "./service-paths.js";
-import { countedNumber, HOSTED_API_ERROR } from "./service-wire.js";
+import { countedNumber, HOSTED_API_ERROR, memberRefSchema } from "./service-wire.js";
 
 export const THREAD_KEY = {
   ITEM: "item",
@@ -40,6 +53,20 @@ const threadSummarySchema = EffectSchema.Struct({
   asked: EffectSchema.Array(EffectSchema.String),
 });
 
+const askedItemSchema = EffectSchema.Struct({
+  id: EffectSchema.String,
+  agentId: EffectSchema.optionalKey(EffectSchema.String),
+  key: EffectSchema.String,
+  waitsOn: EffectSchema.optionalKey(memberRefSchema),
+  title: EffectSchema.String,
+  revision: countedNumber,
+  status: literalsReadingUnknown(Object.values(INBOX_STATUS), INBOX_STATUS.CLOSED),
+  closedReason: EffectSchema.NullOr(EffectSchema.String),
+  closedBy: EffectSchema.NullOr(memberRefSchema),
+  settledAt: EffectSchema.NullOr(countedNumber),
+  updatedAt: countedNumber,
+});
+
 const messageRowSchema = EffectSchema.Struct({
   id: EffectSchema.String,
   itemId: EffectSchema.NullOr(EffectSchema.String),
@@ -51,6 +78,7 @@ const messageRowSchema = EffectSchema.Struct({
   userId: EffectSchema.NullOr(EffectSchema.String),
   name: EffectSchema.NullOr(EffectSchema.String),
   text: EffectSchema.String,
+  itemText: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   ask: readingUnknownAs(EffectSchema.NullOr(inboxReadAskSchema), null),
   answers: EffectSchema.NullOr(inboxAnswersSchema),
   addresseeId: EffectSchema.NullOr(EffectSchema.String),
@@ -72,8 +100,11 @@ const messageRowSchema = EffectSchema.Struct({
   reactorUserIds: EffectSchema.Array(EffectSchema.String),
   pinnedAt: EffectSchema.NullOr(countedNumber),
   pinnedByName: EffectSchema.NullOr(EffectSchema.String),
+  pinnedById: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   thread: EffectSchema.NullOr(threadSummarySchema),
   slackMirrored: EffectSchema.Boolean,
+  item: EffectSchema.optionalKey(EffectSchema.NullOr(askedItemSchema)),
+  settlesAsk: EffectSchema.optionalKey(EffectSchema.Boolean),
 });
 
 export type MessageRow = typeof messageRowSchema.Type;
@@ -92,7 +123,97 @@ export const MESSAGES_READ = liveRead({
   mode: LIVE_MODE.DELTA,
   parts: {
     messages: liveRows({ row: messageRowSchema, key: "id", order: [["seq", ORDER.DESC]] }),
+    asks: liveRows({
+      row: messageRowSchema,
+      key: "id",
+      order: [["seq", ORDER.DESC]],
+      optional: true,
+    }),
     files: SCOPE_INBOX_PARTS.files,
   },
   refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),
 });
+
+export const MANAGER_THREAD_ROWS_READ = liveRead({
+  name: "managerThreadRows",
+  path: HOSTED_SERVICE_PATH.LIVE_MANAGER_THREAD_ROWS,
+  params: {
+    before: LIVE_PARAM.OPTIONAL_TEXT,
+    [LIVE_USER_QUERY]: LIVE_PARAM.USER,
+  },
+  mode: LIVE_MODE.DELTA,
+  parts: {
+    threads: MANAGER_THREAD_ROWS,
+    messages: MESSAGES_READ.parts.messages,
+    files: MESSAGES_READ.parts.files,
+  },
+});
+
+export const MANAGER_CHAT_PIN_ROWS_READ = liveRead({
+  name: "managerChatPinRows",
+  path: HOSTED_SERVICE_PATH.LIVE_MANAGER_CHAT_PIN_ROWS,
+  params: {
+    id: LIVE_PARAM.ID,
+    [LIVE_USER_QUERY]: LIVE_PARAM.USER,
+  },
+  mode: LIVE_MODE.DELTA,
+  parts: {
+    threads: MANAGER_CHAT_PIN_ROWS,
+    messages: MESSAGES_READ.parts.messages,
+    files: MESSAGES_READ.parts.files,
+  },
+  refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),
+});
+
+function threadOfRow(thread: MessageRow["thread"]): ManagerChatThreadSummary | undefined {
+  if (thread === null) return undefined;
+
+  return {
+    count: thread.count,
+    lastAt: thread.lastAt,
+    asked: thread.asked,
+    repliers: thread.repliers.map(({ kind, userId, name, firstAt }) =>
+      kind === MANAGER_CHAT_AUTHOR.AGENT
+        ? { kind, name, firstAt }
+        : { kind, userId, name, firstAt },
+    ),
+  };
+}
+
+export function chatMessageOfRow(row: MessageRow): ManagerChatLiveMessage {
+  const member = row.author === INBOX_MESSAGE_AUTHOR.MEMBER;
+
+  const message = managerChatMessageOf({
+    id: row.chatId ?? row.id,
+    seq: row.seq,
+    clientKey: row.clientKey ?? row.id,
+    authorKind: member ? MANAGER_CHAT_AUTHOR.PERSON : MANAGER_CHAT_AUTHOR.AGENT,
+    authorUserId: row.userId,
+    authorName: row.name ?? "",
+    text: row.text,
+    attachments: row.attachments,
+    threadRoot: row.threadRoot,
+    broadcast: row.broadcast,
+    turnId: row.turnId,
+    lineId: row.lineId,
+    inboxMessageId: row.itemId !== null && member ? row.id : null,
+    answers: row.answers,
+    createdAt: row.createdAt,
+    editedAt: row.editedAt,
+    reactionKinds: row.reactionKinds,
+    reactionCounts: row.reactionCounts,
+    reactionsReacted: row.reactionsReacted,
+    reactionEmoji: row.reactionEmoji,
+    reactorKinds: row.reactorKinds,
+    reactorNames: row.reactorNames,
+    reactorUserIds: row.reactorUserIds,
+    pinnedAt: row.pinnedAt,
+    pinnedByName: row.pinnedByName,
+    pinnedById: row.pinnedById ?? null,
+    slackMirrored: row.slackMirrored,
+  });
+
+  const thread = threadOfRow(row.thread);
+
+  return thread === undefined ? message : { ...message, thread };
+}

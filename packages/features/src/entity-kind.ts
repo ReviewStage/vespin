@@ -85,7 +85,6 @@ export interface KnownNames {
   readonly agents: ReadonlyMap<string, string>;
   readonly agentModels: ReadonlyMap<string, string>;
   readonly pages: ReadonlyMap<string, string>;
-  readonly pagesTaskId: string | undefined;
   readonly inboxItems: ReadonlyMap<string, string>;
   readonly people: ReadonlyMap<string, string>;
   readonly automations: ReadonlyMap<string, string>;
@@ -170,10 +169,7 @@ const ENTITY_NAME: EntityNames = {
   [ENTITY_KIND.COMMENT]: NO_LIVE_NAME,
   [ENTITY_KIND.PAGE]: {
     live: true,
-    held: (page, known) =>
-      "taskId" in page && page.taskId === known.pagesTaskId
-        ? known.pages.get(page.pageId)
-        : undefined,
+    held: (page, known) => known.pages.get(page.pageId),
   },
   [ENTITY_KIND.AGENT]: { live: true, held: (agent, known) => known.agents.get(agent.agentId) },
   [ENTITY_KIND.WORKER]: NO_LIVE_NAME,
@@ -290,10 +286,7 @@ const DESTINATION_ENTITY: DestinationEntities = {
     taskId: place.taskId,
     anchor: place.anchor,
   }),
-  [LINK_DESTINATION.PAGE]: (place) =>
-    "taskId" in place
-      ? { kind: ENTITY_KIND.PAGE, taskId: place.taskId, pageId: place.pageId }
-      : { kind: ENTITY_KIND.PAGE, agentId: place.agentId, pageId: place.pageId },
+  [LINK_DESTINATION.PAGE]: (place) => ({ ...place, kind: ENTITY_KIND.PAGE }),
   [LINK_DESTINATION.AGENT]: (place) => ({ kind: ENTITY_KIND.AGENT, agentId: place.agentId }),
   [LINK_DESTINATION.PERSON]: (place) => ({ kind: ENTITY_KIND.PERSON, userId: place.userId }),
   [LINK_DESTINATION.COMMENT]: asEntity,

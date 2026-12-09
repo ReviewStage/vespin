@@ -11,9 +11,12 @@ import {
   agentSandboxTerminalTable,
 } from "../schemas/agent-sandbox.js";
 
+const BEAT_EVERY = Duration.minutes(1);
+
 const AGENT_SANDBOX_HOLD = {
-  FRESH: Duration.minutes(2),
-  BEAT_EVERY: Duration.minutes(1),
+  BEAT_EVERY,
+  FRESH: Duration.times(BEAT_EVERY, 2),
+  CHAT_FRESH: Duration.times(BEAT_EVERY, 3),
 } as const;
 
 type HoldEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
@@ -142,14 +145,29 @@ const EVERY_BEAT: readonly AgentSandboxBeatKind[] = Object.values(AGENT_SANDBOX_
 export const WORK_BEATS: readonly AgentSandboxBeatKind[] = [
   AGENT_SANDBOX_BEAT_KIND.FORWARD,
   AGENT_SANDBOX_BEAT_KIND.VIEW,
+  AGENT_SANDBOX_BEAT_KIND.COPY,
 ];
 
+const freshFor = (kind: AgentSandboxBeatKind) =>
+  kind === AGENT_SANDBOX_BEAT_KIND.CHAT ? AGENT_SANDBOX_HOLD.CHAT_FRESH : AGENT_SANDBOX_HOLD.FRESH;
+
+function freshBeat(at: Date, kind: AgentSandboxBeatKind) {
+  const fresh = before(at, freshFor(kind)).toISOString();
+
+  return sql`(${agentSandboxBeatTable.kind} = ${kind} and ${agentSandboxBeatTable.beatAt} > ${fresh}::timestamptz)`;
+}
+
 function heldAt(at: Date, beats: readonly AgentSandboxBeatKind[] = EVERY_BEAT) {
-  const fresh = before(at, AGENT_SANDBOX_HOLD.FRESH).toISOString();
+  const fresh = sql.join(
+    beats.map((kind) => freshBeat(at, kind)),
+    sql` or `,
+  );
 
   return or(
     sql`exists (select 1 from ${agentSandboxTerminalTable} where ${agentSandboxTerminalTable.sandboxName} = ${agentSandboxTable.sandboxName})`,
-    sql`exists (select 1 from ${agentSandboxBeatTable} where ${agentSandboxBeatTable.sandboxName} = ${agentSandboxTable.sandboxName} and ${agentSandboxBeatTable.beatAt} > ${fresh}::timestamptz and ${inArray(agentSandboxBeatTable.kind, [...beats])})`,
+    beats.length === 0
+      ? undefined
+      : sql`exists (select 1 from ${agentSandboxBeatTable} where ${agentSandboxBeatTable.sandboxName} = ${agentSandboxTable.sandboxName} and (${fresh}))`,
   );
 }
 

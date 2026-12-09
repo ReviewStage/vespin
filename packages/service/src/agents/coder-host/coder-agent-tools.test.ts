@@ -19,6 +19,7 @@ import { listRevisions } from "@repo/database/models/description-revisions";
 import { registerDevice, saveCommandDeviceSettings } from "@repo/database/models/device-store";
 import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
 import { listMemories } from "@repo/database/models/memory-store";
+import { linkOrigins, readSubjectOrigins } from "@repo/database/models/origins";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { readRunsOnPick } from "@repo/database/models/runs-on-pick";
 import { writePage } from "@repo/database/models/task-pages";
@@ -31,11 +32,13 @@ import {
   saveDescriptionText,
 } from "@repo/database/models/task-store";
 import { type ConversationTarget, storeWriter } from "@repo/database/models/writer";
+import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { agentPin } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
 import { device } from "@repo/database/schemas/device";
 import { memory } from "@repo/database/schemas/memory";
-import { messages } from "@repo/database/schemas/storage";
+import { origin } from "@repo/database/schemas/origin";
+import { messages, turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
@@ -47,6 +50,7 @@ import {
   openRunningTurn,
   openWorkspace,
   startTask,
+  takeChatLine,
 } from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
@@ -59,6 +63,7 @@ import {
   AGENT_RUNTIME,
   AGENT_STATUS,
   agentMessageReplyLine,
+  FROM_MESSAGE_HOW,
   MANAGER_ROLE,
   type ManagerRole,
 } from "@repo/features/agent-wire";
@@ -89,7 +94,7 @@ import {
   type WireBoundaryInput,
 } from "@repo/wire";
 import { USAGE_LIMIT_AGENT } from "@repo/wire/ui-messages";
-import { desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { Effect, Layer, Option, Predicate, Redacted } from "effect";
 import { afterAll, test } from "vitest";
 import {
@@ -1018,6 +1023,267 @@ test("a Manager on a turn a teammate opened acts as its own starter: the agent i
   assert.deepEqual(
     [stored.ownerId, stored.task.assignee?.userId],
     [owner, agents.teammates.userId],
+  );
+});
+
+test("a Manager's create_task, start_agent, and create_manager each record the member's chat message it came from, the one it names or else the latest its turn took, and a coding agent's record none", async () => {
+  const { workspaceId, plans: tasks, agents } = await openWorkspaces();
+  const owner = agents.caller.userId;
+  const manager = await managerOn(owner, workspaceId);
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), manager, agentSessions.services);
+  const coder = await peerCaller(hostOf(), agents.caller, agentSessions.services);
+  const turnId = await database.run(openRunningTurn(manager, []));
+
+  const managerId = Option.getOrThrow(
+    await database.run(readAgentOfConversation(owner, manager.conversationId)),
+  ).id;
+
+  for (const chatId of ["a1a1a1a1", "b2b2b2b2", "c3c3c3c3"]) {
+    await database.run(
+      takeChatLine({ ...manager, id: managerId }, { member: owner, chatId, turnId }),
+    );
+  }
+
+  const made = async (
+    caller: typeof call,
+    name: string,
+    fromMessage: string | undefined,
+  ): Promise<string> => {
+    const answer = await caller(
+      AGENT_TOOL.CREATE_TASK,
+      {
+        name,
+        repository: RELAY_FULL_NAME,
+        status: TASK_STATUS.TODO,
+        ...(fromMessage === undefined ? undefined : { fromMessage }),
+      },
+      `make-${name}`,
+    );
+
+    assert.ok(isRecord(answer.task) && isWireString(answer.task.id), JSON.stringify(answer));
+
+    return answer.task.id;
+  };
+
+  const madeTasks = [
+    await made(call, "Flaky inbox-store test", "a1a1a1a1"),
+    await made(call, "Remind picker", "b2b2b2b2"),
+    await made(call, "iOS drafts", "c3c3c3c3"),
+    await made(call, "Seat limits", undefined),
+    await made(coder, "Invite copy", "a1a1a1a1"),
+  ];
+
+  const started = await call(
+    AGENT_TOOL.START_AGENT,
+    {
+      ...CHOSEN,
+      runsOn: IN_THE_CLOUD,
+      taskId: tasks.invitations,
+      branch: DEFAULT_BRANCH,
+      prompt: "Fix the flaky inbox-store test.",
+      fromMessage: "a1a1a1a1",
+    },
+    "start",
+  );
+
+  const startedId = (await storedStart(owner, started)).id;
+
+  const managerMade = await call(
+    AGENT_TOOL.CREATE_MANAGER,
+    { name: "Release manager", model: OPUS, effort: "low" },
+    "make-manager",
+  );
+
+  assert.ok(
+    isRecord(managerMade.agent) && isWireString(managerMade.agent.id),
+    JSON.stringify(managerMade),
+  );
+
+  const madeManagerId = managerMade.agent.id;
+
+  const taskSources = await database.run(
+    Database.use((db) => db.select({ id: task.id, fromMessage: task.fromMessage }).from(task)),
+  );
+
+  const agentSources = await database.run(
+    Database.use((db) =>
+      db.select({ id: agentTable.id, fromMessage: agentTable.fromMessage }).from(agentTable),
+    ),
+  );
+
+  const sourceOf = (rows: typeof taskSources, id: string) =>
+    rows.find((row) => row.id === id)?.fromMessage ?? null;
+
+  const from = (chatId: string, how: string) => ({ agentId: managerId, chatId, how });
+
+  assert.deepEqual(
+    {
+      tasks: madeTasks.map((id) => sourceOf(taskSources, id)),
+      agent: sourceOf(agentSources, startedId),
+      manager: sourceOf(agentSources, madeManagerId),
+    },
+    {
+      tasks: [
+        from("a1a1a1a1", FROM_MESSAGE_HOW.NAMED),
+        from("b2b2b2b2", FROM_MESSAGE_HOW.NAMED),
+        from("c3c3c3c3", FROM_MESSAGE_HOW.NAMED),
+        from("c3c3c3c3", FROM_MESSAGE_HOW.INFERRED),
+        null,
+      ],
+      agent: from("a1a1a1a1", FROM_MESSAGE_HOW.NAMED),
+      manager: from("c3c3c3c3", FROM_MESSAGE_HOW.INFERRED),
+    },
+  );
+});
+
+test("a Manager acting on its own records its initiative only for the task it makes, never for a create it is refused", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const owner = agents.caller.userId;
+  const manager = await managerOn(owner, workspaceId);
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), manager, agentSessions.services);
+
+  const managerId = Option.getOrThrow(
+    await database.run(readAgentOfConversation(owner, manager.conversationId)),
+  ).id;
+
+  await database.run(openRunningTurn(manager, []));
+
+  const refused = await call(
+    AGENT_TOOL.CREATE_TASK,
+    { name: "Seat limits", repository: "elsewhere/unreached", status: TASK_STATUS.TODO },
+    "refused",
+  );
+
+  const made = await call(
+    AGENT_TOOL.CREATE_TASK,
+    { name: "Seat limits", repository: RELAY_FULL_NAME, status: TASK_STATUS.TODO },
+    "made",
+  );
+
+  assert.ok(isRecord(made.task) && isWireString(made.task.id), JSON.stringify(made));
+
+  const initiatives = await database.run(
+    Database.use((db) =>
+      db
+        .select({ id: origin.id })
+        .from(origin)
+        .where(and(eq(origin.kind, ORIGIN_KIND.INITIATIVE), eq(origin.agentId, managerId))),
+    ),
+  );
+
+  const linked = await database.run(
+    readSubjectOrigins(owner, { kind: ORIGIN_SUBJECT.TASK, taskId: made.task.id }),
+  );
+
+  assert.deepEqual(
+    [refused.status, linked.map((each) => each.id)],
+    [ACTION_RESULT_STATUS.REJECTED, initiatives.map((each) => each.id)],
+  );
+  assert.equal(initiatives.length, 1);
+});
+
+test("a Manager's message_agent carries the member's message it acts on, so the Manager it reaches links the task it makes to that message, and a coding agent's task inherits its own origins", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const owner = agents.caller.userId;
+  const chief = await managerOn(owner, workspaceId);
+  const manager = await managerOn(owner, workspaceId);
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const chiefCall = await peerCaller(hostOf(), chief, agentSessions.services);
+  const call = await peerCaller(hostOf(), manager, agentSessions.services);
+  const coder = await peerCaller(hostOf(), agents.caller, agentSessions.services);
+  const chiefTurn = await database.run(openRunningTurn(chief, []));
+
+  const idOf = async (agent: CallingAgent) =>
+    Option.getOrThrow(await database.run(readAgentOfConversation(owner, agent.conversationId))).id;
+
+  const chiefId = await idOf(chief);
+  const managerId = await idOf(manager);
+
+  await database.run(
+    takeChatLine(
+      { ...chief, id: chiefId },
+      { member: owner, chatId: "a1a1a1a1", turnId: chiefTurn },
+    ),
+  );
+
+  const relayed = await chiefCall(
+    AGENT_TOOL.MESSAGE_AGENT,
+    { agentId: managerId, text: NOTE },
+    "relay",
+  );
+
+  assert.equal(relayed.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(relayed));
+
+  const [managerTurn] = await database.run(
+    Database.use((db) =>
+      db
+        .select({ id: turns.id })
+        .from(turns)
+        .where(eq(turns.conversationId, manager.conversationId)),
+    ),
+  );
+
+  assert.ok(managerTurn !== undefined, "the relay queues the Manager a turn");
+  await database.run(
+    Database.use((db) =>
+      db
+        .update(messages)
+        .set({ turnId: managerTurn.id })
+        .where(
+          and(
+            eq(messages.conversationId, manager.conversationId),
+            sql`${messages.metadata} ->> 'channel' = ${MESSAGE_CHANNEL.AGENT_MESSAGE}`,
+          ),
+        ),
+    ),
+  );
+
+  const made = await call(
+    AGENT_TOOL.CREATE_TASK,
+    { name: "Seat limits", repository: RELAY_FULL_NAME, status: TASK_STATUS.TODO },
+    "make",
+  );
+
+  assert.ok(isRecord(made.task) && isWireString(made.task.id), JSON.stringify(made));
+
+  const [carried] = await database.run(
+    readSubjectOrigins(owner, { kind: ORIGIN_SUBJECT.TASK, taskId: made.task.id }),
+  );
+
+  assert.ok(carried !== undefined, "the task is linked to the relayed message");
+  await database.run(
+    linkOrigins({ kind: ORIGIN_SUBJECT.AGENT, agentId: agents.caller.id }, [
+      { originId: carried.id, how: ORIGIN_LINK_HOW.NAMED },
+    ]),
+  );
+
+  const workerMade = await coder(
+    AGENT_TOOL.CREATE_TASK,
+    { name: "Invite copy", repository: RELAY_FULL_NAME, status: TASK_STATUS.TODO },
+    "make-worker",
+  );
+
+  assert.ok(
+    isRecord(workerMade.task) && isWireString(workerMade.task.id),
+    JSON.stringify(workerMade),
+  );
+
+  const sources = await database.run(
+    Database.use((db) => db.select({ id: task.id, fromMessage: task.fromMessage }).from(task)),
+  );
+
+  const sourceOf = (id: string) => sources.find((row) => row.id === id)?.fromMessage ?? null;
+  const fromChief = { agentId: chiefId, chatId: "a1a1a1a1", how: FROM_MESSAGE_HOW.INFERRED };
+
+  assert.deepEqual(
+    {
+      requester: carried.requesterUserId,
+      task: sourceOf(made.task.id),
+      worker: sourceOf(workerMade.task.id),
+    },
+    { requester: owner, task: fromChief, worker: fromChief },
   );
 });
 

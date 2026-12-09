@@ -18,6 +18,7 @@ import {
   type AgentRunsOnRequest,
   type AgentSummary,
   CONTEXT_WINDOW,
+  type ListedAgent,
 } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { FAILURE_REASON, type Failure } from "@repo/features/failure-remedy";
@@ -37,10 +38,11 @@ import type { TranscriptReader } from "@repo/features/transcript-copy";
 import { ACT_KIND } from "@repo/host/acts";
 import type { PortActPayload } from "@repo/host/contract";
 import type { TaskListCollections } from "@repo/host/task-list-following";
+import { listenToGroups, type RowHeard, rowKeysInGroup } from "@repo/host/task-list-row-readers";
 import { STATUS_TONE } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
-import { eq, useLiveQuery } from "@tanstack/react-db";
+import { type Collection, eq, useLiveQuery } from "@tanstack/react-db";
 import {
   mutationOptions,
   type QueryClient,
@@ -49,7 +51,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { Duration, Effect } from "effect";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useOfferedModels } from "../account-choices.js";
 import {
   type ActedResult,
@@ -74,7 +76,7 @@ import { modelsRetryMutation } from "../live-reads.js";
 import { useMutationCalls } from "../mutation-calls.js";
 import type { RenameTerms } from "../rename-write.js";
 import { rendererFork } from "../renderer-runtime.js";
-import { useSteadyDoor, useSteadyDoors } from "../steady-door.js";
+import { useMadePer, useSteadyDoor, useSteadyDoors } from "../steady-door.js";
 import {
   useTaskListCollections,
   useTaskListRow,
@@ -117,12 +119,7 @@ import type { MessageSender, MessageUnsender } from "./use-agent-composer.js";
 import type { ChoiceWriter } from "./use-agent-model.js";
 import { useListedPullRequests } from "./use-agent-pull-request.js";
 import type { ServersWriter } from "./use-agent-servers.js";
-import type {
-  InboxAnswerer,
-  InboxImageReader,
-  InboxMessenger,
-  InboxThreadStarter,
-} from "./use-task-inbox.js";
+import type { InboxAnswerer, InboxImageReader, InboxMessenger } from "./use-task-inbox.js";
 
 type StartFailure = Failure & { readonly cause?: unknown };
 
@@ -177,24 +174,84 @@ interface AgentPlace {
   readonly status: AgentSummary["status"];
 }
 
+function taskOfAgent(agent: ListedAgent): string | null {
+  return agent.taskId;
+}
+
+function placesOf(agents: Collection<ListedAgent, string>, taskId: string): readonly AgentPlace[] {
+  return [...rowKeysInGroup(agents, taskOfAgent, taskId)]
+    .flatMap((key) => {
+      const agent = agents.get(key);
+
+      return agent === undefined ? [] : [agent];
+    })
+    .sort((one, other) => one.createdAt - other.createdAt || one.id.localeCompare(other.id))
+    .map(({ id, archivedAt, status }) => ({ id, archivedAt, status }));
+}
+
+function samePlaces(
+  one: readonly AgentPlace[] | undefined,
+  other: readonly AgentPlace[] | undefined,
+): boolean {
+  if (one === undefined || other === undefined) return one === other;
+
+  return (
+    one.length === other.length &&
+    one.every(
+      (place, at) =>
+        place.id === other[at]?.id &&
+        place.archivedAt === other[at]?.archivedAt &&
+        place.status === other[at]?.status,
+    )
+  );
+}
+
+interface HeldPlaces {
+  readonly agents: Collection<ListedAgent, string>;
+  readonly taskId: string | undefined;
+  readonly revision: number;
+  readonly places: readonly AgentPlace[] | undefined;
+}
+
+const LISTEN_TO_NO_TASK = (): (() => void) => () => {};
+
 function useAgentPlaces(
-  collections: TaskListCollections,
+  { agents }: TaskListCollections,
   taskId: string | undefined,
 ): readonly AgentPlace[] | undefined {
-  return useLiveQuery((q) =>
-    taskId === undefined
-      ? undefined
-      : q
-          .from({ agent: collections.agents })
-          .where(({ agent }) => eq(agent.taskId, taskId))
-          .orderBy(({ agent }) => agent.createdAt)
-          .orderBy(({ agent }) => agent.id)
-          .select(({ agent }) => ({
-            id: agent.id,
-            archivedAt: agent.archivedAt,
-            status: agent.status,
-          })),
-  ).data;
+  const revision = useRef(0);
+  const held = useRef<HeldPlaces | undefined>(undefined);
+
+  const read = useCallback(() => {
+    const was = held.current;
+
+    if (was?.agents === agents && was.taskId === taskId && was.revision === revision.current) {
+      return was.places;
+    }
+
+    const now = taskId === undefined ? undefined : placesOf(agents, taskId);
+    const places = was !== undefined && samePlaces(was.places, now) ? was.places : now;
+    held.current = { agents, taskId, revision: revision.current, places };
+
+    return places;
+  }, [agents, taskId]);
+
+  const subscribe = useCallback(
+    (heard: RowHeard) => {
+      revision.current += 1;
+
+      if (taskId === undefined) return LISTEN_TO_NO_TASK();
+
+      return listenToGroups(agents, taskOfAgent, (touched) => {
+        if (!touched.has(taskId)) return;
+        revision.current += 1;
+        heard();
+      });
+    },
+    [agents, taskId],
+  );
+
+  return useSyncExternalStore(subscribe, read, read);
 }
 
 function useAgentRows(
@@ -683,7 +740,6 @@ export interface AgentsControl {
   readSkills: SkillSource | undefined;
   answerInbox: InboxAnswerer;
   messageInbox: InboxMessenger;
-  startInboxThread: InboxThreadStarter;
   readInboxImage: InboxImageReader;
 }
 
@@ -922,6 +978,7 @@ export interface ModelsRead {
 
 export function useAgents(input: {
   taskId: string | undefined;
+  settledTaskId: string | undefined;
   repository: string | null;
   agentsFollowed: boolean;
   list?: { readonly failed: boolean; readonly onRetry: () => void } | undefined;
@@ -933,7 +990,7 @@ export function useAgents(input: {
   keywords?: readonly string[];
   mintKey?: () => string;
 }): HeldTaskAgents {
-  const { taskId, repository } = input;
+  const { taskId, settledTaskId, repository } = input;
   const queryClient = useQueryClient();
 
   const { mutateAsync: sendStart, isPending: starting } = useMutation(
@@ -975,10 +1032,6 @@ export function useAgents(input: {
 
   const { mutateAsync: sendInboxMessage } = useMutationCalls(
     actMutation(ACT_KIND.AGENTS_INBOX_MESSAGE),
-  );
-
-  const { mutateAsync: sendInboxStart } = useMutationCalls(
-    actMutation(ACT_KIND.AGENTS_INBOX_START),
   );
 
   const archiving = useIsMutating({ mutationKey: [ROW_WRITE.AGENT_ARCHIVE.kind] }) > 0;
@@ -1046,14 +1099,16 @@ export function useAgents(input: {
     [collections],
   );
 
-  const rowOf = useCallback(
-    (agentId: string): AgentSummary | undefined => {
-      const listed = collections.agents.get(agentId);
+  const rowOf = useMadePer(
+    taskId,
+    () =>
+      (agentId: string): AgentSummary | undefined => {
+        const listed = collections.agents.get(agentId);
 
-      return listed !== undefined && listed.taskId === taskId
-        ? listed
-        : held?.find((agent) => agent.id === agentId);
-    },
+        return listed !== undefined && listed.taskId === taskId
+          ? listed
+          : held?.find((agent) => agent.id === agentId);
+      },
     [collections, taskId, held],
   );
 
@@ -1465,17 +1520,24 @@ export function useAgents(input: {
       return;
     }
 
-    undoable.current.add(closed.choices.id);
+    undoable.current.set(closed.choices.id, closed.on);
     pressLocal(DRAFT_CLOSING, () => draftDoors.current, closed, closed.choices.id);
   };
 
-  const undoable = useRef(new Set<string>());
+  const undoable = useRef(new Map<string, string>());
+  useEffect(() => {
+    for (const [subject, on] of undoable.current) {
+      if (on === settledTaskId) continue;
+      withdrawUndo(subject);
+      undoable.current.delete(subject);
+    }
+  }, [settledTaskId]);
   useEffect(
     () => () => {
-      for (const subject of undoable.current) withdrawUndo(subject);
+      for (const subject of undoable.current.keys()) withdrawUndo(subject);
       undoable.current.clear();
     },
-    [taskId],
+    [],
   );
 
   const restoreDraft = (closed: ClosedDraft) => {
@@ -1942,18 +2004,16 @@ export function useAgents(input: {
     [sendInboxMessage],
   );
 
-  const startInboxThread = useCallback<InboxThreadStarter>(
-    (params) => sendInboxStart(params),
-    [sendInboxStart],
+  const readSkills = useMadePer(
+    taskId,
+    () =>
+      taskId === undefined
+        ? undefined
+        : keptSkills(() =>
+            queryClient.fetchQuery(repositorySkillsQueryOptions({ taskId: taskId })),
+          ),
+    [queryClient, taskId, repository],
   );
-
-  const readSkills = useMemo(() => {
-    if (taskId === undefined) return undefined;
-
-    return keptSkills(() =>
-      queryClient.fetchQuery(repositorySkillsQueryOptions({ taskId: taskId })),
-    );
-  }, [queryClient, taskId, repository]);
 
   const steadyStartPrompt = useSteadyDoor(startPrompt);
   const steadyStartFork = useSteadyDoor(startFork);
@@ -2029,7 +2089,6 @@ export function useAgents(input: {
     readSkills,
     answerInbox,
     messageInbox,
-    startInboxThread,
     readInboxImage,
   });
 

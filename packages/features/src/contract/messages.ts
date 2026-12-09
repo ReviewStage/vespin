@@ -17,6 +17,7 @@ import {
   MAXIMUM_ATTACHMENTS_BODY_BYTES,
   VOICE_LINE_BOUNDS,
 } from "../agent-wire.js";
+import { INBOX_BOUNDS } from "../inbox-wire.js";
 import { transcriptNowAnswerSchema } from "../live-wire.js";
 import {
   managerChatEditAnswerSchema,
@@ -32,7 +33,13 @@ import { bodyCap, declaredProcedure, exactBodyInput, refuses } from "./base.js";
 const MESSAGE_BODY_BYTES =
   6 * AGENT_BOUNDS.MAX_MESSAGE_CHARS + MAXIMUM_ATTACHMENTS_BODY_BYTES + 1_024;
 
-const EDIT_BODY_BYTES = 6 * AGENT_BOUNDS.MAX_MESSAGE_CHARS + 1_024;
+const EDIT_BODY_BYTES =
+  6 *
+    (AGENT_BOUNDS.MAX_MESSAGE_CHARS +
+      INBOX_BOUNDS.MAX_FIELDS *
+        (INBOX_BOUNDS.MAX_LABEL_CHARS + INBOX_BOUNDS.MAX_FIELD_VALUE_CHARS) +
+      INBOX_BOUNDS.MAX_OPTIONS * INBOX_BOUNDS.MAX_LABEL_CHARS) +
+  2_048;
 
 const VOICE_LINE_BODY_BYTES = 6 * VOICE_LINE_BOUNDS.TEXT_CHARS + 1_024;
 

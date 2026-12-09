@@ -40,7 +40,7 @@ export interface OlderInboxItemsDependencies {
   readonly pool: EntityPool;
   readonly tell: (read: AppHostRead<AppInboxItems>) => void;
   readonly tellFound: (found: AppInboxFoundPlaces) => void;
-  readonly inboxKeeping?: InboxKeeping;
+  readonly inboxKeeping?: () => InboxKeeping;
 }
 
 interface PlaceFound {
@@ -158,7 +158,7 @@ export function olderInboxItems(dependencies: OlderInboxItemsDependencies): Olde
 
   const stand = Effect.gen(function* () {
     const stood =
-      dependencies.inboxKeeping === INBOX_KEEPING.LEAN
+      dependencies.inboxKeeping?.() === INBOX_KEEPING.LEAN
         ? yield* standBeside(INBOX_THREAD)
         : yield* standBeside(INBOX_ITEM);
 

@@ -18,7 +18,7 @@ import { heldValue } from "@repo/host/held-read";
 import { HOST_CAPABILITY } from "@repo/settings";
 import { SETTINGS_VIEW } from "@repo/settings/settings-views";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
-import { Badge, PlayIcon, SplitButton, STATUS_TONE, useMenu } from "@repo/ui";
+import { Badge, PlayIcon, SplitButton, STATUS_TONE, useKeptShownWhile, useMenu } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
@@ -38,7 +38,7 @@ import {
 } from "../shortcut-target.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { showToast } from "../toast.js";
-import { appStateQuery, selectCapability } from "../use-app-state.js";
+import { selectCapability, useAppStateSlice } from "../use-app-state.js";
 import { localRunsQuery, runActionGlyph, shellsQuery } from "./run-action-shells.js";
 import type { HeldAction } from "./terminal-held.js";
 import { TERMINAL_KIND } from "./terminal-session.js";
@@ -239,9 +239,7 @@ export function useRunActions(
   const agentId = agent?.id ?? "";
   const local = agent?.machine === AGENT_MACHINE.DEVICE;
 
-  const macShells =
-    useQuery({ ...appStateQuery, select: selectCapability(HOST_CAPABILITY.LOCAL_TERMINALS) })
-      .data === true;
+  const macShells = useAppStateSlice(selectCapability(HOST_CAPABILITY.LOCAL_TERMINALS)) === true;
 
   const thisMac = useThisMac()?.deviceId;
 
@@ -252,12 +250,11 @@ export function useRunActions(
   const { place, actions: kept } = useRepositoryRunActions(agentId, reached);
   const actions = runActionsIn(kept, local ? RUN_ACTION_PLACE.LOCAL : RUN_ACTION_PLACE.CLOUD);
   const offered = actions.length > 0;
-  const shells = useQuery(shellsQuery(agentId, shown, offered && !local)).data;
-  const localRuns = useQuery(localRunsQuery(agentId, shown, offered && local)).data;
+  const live = useKeptShownWhile(agent !== undefined) && shown;
+  const shells = useQuery(shellsQuery(agentId, live, offered && !local)).data;
+  const localRuns = useQuery(localRunsQuery(agentId, live, offered && local)).data;
 
-  const desktop =
-    useQuery({ ...appStateQuery, select: selectCapability(HOST_CAPABILITY.DESKTOP_APP) }).data ===
-    true;
+  const desktop = useAppStateSlice(selectCapability(HOST_CAPABILITY.DESKTOP_APP)) === true;
 
   if (!offered || place === undefined) return undefined;
   const listed = shells !== undefined && "terminals" in shells ? shells : undefined;
@@ -307,7 +304,7 @@ export function useRunActions(
     actions: listedActions,
     primary: primaryRunAction(listedActions),
     busy,
-    keyed: desktop && shown,
+    keyed: desktop && live,
     subject: shortcutSubject(SHORTCUT_SUBJECT.AGENT, agentId),
     onEdit: () => openSettings({ page: SETTINGS_VIEW.ENVIRONMENT, workspaceId: place.workspaceId }),
   };

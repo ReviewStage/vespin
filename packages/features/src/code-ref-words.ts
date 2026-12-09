@@ -6,7 +6,7 @@ export interface NamedLines {
 
 const SHORT_COMMIT_CHARS = 7;
 
-export function lineRangeText(ref: Omit<NamedLines, "path">): string | undefined {
+function lineRangeText(ref: Omit<NamedLines, "path">): string | undefined {
   if (ref.startLine === undefined || ref.endLine === undefined) return undefined;
 
   return ref.startLine === ref.endLine

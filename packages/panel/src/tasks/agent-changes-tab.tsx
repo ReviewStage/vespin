@@ -83,6 +83,7 @@ import {
   FILE_NOTE_LINE,
 } from "../diff-view/contract.js";
 import { failureShown, unreadShown } from "../failure-report.js";
+import { useShownWhileKept } from "../kept-pool.js";
 import {
   agentTurnChangesQuery,
   agentTurnChangesRetryMutation,
@@ -93,7 +94,7 @@ import {
   useHeld,
 } from "../live-reads.js";
 import { usePhoneRoom } from "../stage-room.js";
-import { appStateQuery, selectExperiment } from "../use-app-state.js";
+import { selectExperiment, useAppStateSlice } from "../use-app-state.js";
 import { agentTurnChangesQueryOptions, pullRequestChangesQueryOptions } from "./agent-reads.js";
 import {
   type ChangesList,
@@ -1893,9 +1894,11 @@ function useQueriedTurnChanges(
   shown: boolean,
   on: boolean,
 ): TurnChangesRead {
+  const reads = useShownWhileKept(shown);
+
   const changes = useQuery({
     ...agentTurnChangesQueryOptions(agentId, messageId),
-    enabled: on && shown,
+    enabled: on && reads,
   });
 
   const { refetch } = changes;
@@ -1943,7 +1946,7 @@ export function TurnChangesTab({
   shown: boolean;
   tree: TreeShown;
 }): React.JSX.Element {
-  const kept = useQuery({ ...appStateQuery, select: SELECT_TURN_CHANGES }).data === true;
+  const kept = useAppStateSlice(SELECT_TURN_CHANGES) === true;
   const queried = useQueriedTurnChanges(agentId, messageId, shown, !kept);
   const held = useHeldTurnChanges(agentId, messageId, shown, kept);
   const { answer, retry } = kept ? held : queried;

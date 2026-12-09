@@ -65,8 +65,9 @@ builds a control of its own.
   `FullWindowOverlay`, whose window never drew on iOS 27.2), and said once
   for a stretch offline, `failure-notice-model.ts`),
   and the marks (`UnreadDot`, `NeedsYouDot`,
-  `WorkingMark`, the panel's own two pixels standing mid-chase round a 3×3
-  grid, still, as the panel's stands, wherever an agent is at work, the system's
+  `WorkingMark`, the panel's breath across its 3×3 grid, drawn natively at
+  10 frames a second (`WorkingBreath.swift`) and still under Reduce Motion,
+  off screen, or in the background, wherever an agent is at work, the system's
   spinner kept for a read in flight, `FailedMark`, `TaskStatusMark`, `Avatar`, a person's photo
   or their letters, `AgentTile`, and `BrandMark`, the Keel mark the app's
   asset catalog holds). `GlassBar` is a bar of the
@@ -218,9 +219,11 @@ builds a control of its own.
   (`NeedsYouDot`'s count, in the attention fill), its sub-tasks as a
   ring and "2/5", one mark for its agents, the face of who is on it where
   that is someone other than the reader or the dashed mark where no one is,
-  and when it last moved, the agents' mark and then the sub-tasks' progress
+  and when it last moved, the agents' mark
   stepping aside before a long name is cut, as Mail's rows keep the
-  sender's name, `task-row-fit-model.ts`; a search's finds end in its key; its priority
+  sender's name, SwiftUI's `ViewThatFits` choosing in its own layout,
+  while its sub-tasks' progress stands and the name is cut, as the
+  desktop's row keeps its count; a search's finds end in its key; its priority
   stands on the task's own Priority chip, not the row; a parent stands as the
   label of `RowDisclosure`, SwiftUI's own `DisclosureGroup`, whose chevron at
   the line's trailing edge folds its sub-tasks, as Files and Notes fold a

@@ -25,6 +25,7 @@ import { commitShaSchema } from "./link-grammar.js";
 import { fenceOpened } from "./markdown-fence.js";
 import { linkLabels } from "./mention-link.js";
 import { pageVersionNumberSchema, taskPagePlaceSchema } from "./page-wire.js";
+import { readMarkSchema } from "./read-mark.js";
 import { chosenIdSchema, countedNumber, memberRefSchema, wireUuidSchema } from "./service-wire.js";
 import { CODE_PATH_MAX_CHARS, codeLineSchema, workspaceIdSchema } from "./task-wire.js";
 import { boundedText, filledText } from "./text-schema.js";
@@ -222,26 +223,6 @@ const WORD_BLOCKS = [
 ] as const;
 
 const imageWords = { alt: filledText(INBOX_BOUNDS.MAX_ALT_CHARS) };
-
-const inboxBlockSchema = EffectSchema.Union([
-  ...WORD_BLOCKS,
-  EffectSchema.Struct({
-    type: EffectSchema.Literal(INBOX_BLOCK.IMAGE),
-    attachmentId: wireUuidSchema,
-    ...imageWords,
-  }),
-]);
-
-type InboxBlock = typeof inboxBlockSchema.Type;
-
-export type InboxCodeBlock = Extract<InboxBlock, { type: typeof INBOX_BLOCK.CODE }>;
-
-export function codeLinesReadable(block: Pick<InboxCodeBlock, "startLine" | "endLine">): boolean {
-  return (
-    block.endLine >= block.startLine &&
-    block.endLine - block.startLine < INBOX_BOUNDS.MAX_CODE_LINES
-  );
-}
 
 const inboxPostBlockSchema = EffectSchema.Union([
   ...WORD_BLOCKS,
@@ -977,10 +958,13 @@ export const inboxItemSchema = EffectSchema.Struct({
   postedAt: countedNumber,
   settledAt: EffectSchema.optionalKey(countedNumber),
   updatedAt: countedNumber,
+  touched: EffectSchema.optionalKey(countedNumber),
   unread: EffectSchema.optionalKey(EffectSchema.Boolean),
   markedUnread: EffectSchema.optionalKey(EffectSchema.Boolean),
+  readThrough: EffectSchema.optionalKey(countedNumber),
   remindAt: EffectSchema.optionalKey(countedNumber),
   remindMessageId: EffectSchema.optionalKey(EffectSchema.String),
+  setAside: EffectSchema.optionalKey(EffectSchema.Boolean),
   snoozedUntil: EffectSchema.optionalKey(countedNumber),
 });
 
@@ -1176,7 +1160,14 @@ export const inboxReadStateSchema = EffectSchema.Struct({
   ...writtenIn,
 });
 
-const LATEST_INSTANT = 8_640_000_000_000_000;
+export const inboxReadMarkRequestSchema = EffectSchema.Struct({
+  readMark: readMarkSchema,
+  unreadFrom: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
+});
+
+export type InboxReadMarkRequest = typeof inboxReadMarkRequestSchema.Type;
+
+export const LATEST_INSTANT = 8_640_000_000_000_000;
 
 export const inboxRemindRequestSchema = EffectSchema.Struct({
   until: EffectSchema.NullOr(countedNumber.check(EffectSchema.isLessThanOrEqualTo(LATEST_INSTANT))),
@@ -1566,19 +1557,17 @@ export function inboxAnswersRefusal(
         return stepsRefusal(ask, answers);
       }
 
-      if (answers.reply === INBOX_REPLY.ANSWERED && (answers.steps ?? []).length > 0) {
-        return stepsRefusal(ask, answers);
-      }
+      if (answers.reply !== INBOX_REPLY.ANSWERED) return NOT_TAKEN;
 
-      return NOT_TAKEN;
+      return (answers.steps ?? []).length > 0
+        ? stepsRefusal(ask, answers)
+        : ownWordsRefusal(words, files);
     case INBOX_ASK.ANSWER:
-      if (ask.fields !== undefined) {
-        return answers.reply === INBOX_REPLY.SUBMITTED
-          ? formRefusal({ fields: ask.fields }, answers.values, saysAny(words, files))
-          : NOT_TAKEN;
-      }
+      if (answers.reply === INBOX_REPLY.ANSWERED) return ownWordsRefusal(words, files);
 
-      return answers.reply === INBOX_REPLY.ANSWERED ? ownWordsRefusal(words, files) : NOT_TAKEN;
+      return ask.fields !== undefined && answers.reply === INBOX_REPLY.SUBMITTED
+        ? formRefusal({ fields: ask.fields }, answers.values, saysAny(words, files))
+        : NOT_TAKEN;
   }
 }
 

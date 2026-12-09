@@ -1,5 +1,5 @@
 import { Button as ButtonPrimitive } from "@base-ui/react/button";
-import { SETTLED_DID, type SettledSaid } from "@repo/features/manager-chat-ask";
+import { SETTLED_DID, type SettledSaid } from "@repo/features/inbox-list-model";
 import {
   CHAT_EDIT_WORDS,
   CHAT_NEW_WORDS,
@@ -15,7 +15,7 @@ import { MetaReason, type MetaReasonValue, MetaReasonWords } from "../meta-reaso
 import { OneLine } from "../one-line/one-line.js";
 import { TIME_LOOK, Time } from "../time/time.js";
 import { MessageActions, MessageFrame } from "./message.js";
-import { ReminderGlyph, ReminderMark } from "./reminder-mark.js";
+import { LATER_MARK, type LaterMark, LaterMarkShown, ReminderGlyph } from "./reminder-mark.js";
 
 const SHOWN_ON_HOVER =
   "opacity-0 transition-opacity duration-(--ui-duration-hover) group-hover/thread-bar:opacity-100 group-focus-visible/thread-bar:opacity-100";
@@ -26,13 +26,13 @@ const GUTTER_TIME =
   "ui-channel-message-gutter-time whitespace-nowrap text-body leading-reading opacity-0 transition-opacity duration-(--ui-duration-hover) group-hover/message:opacity-100 group-[:is(:where(:root[data-keyboard=true])_:focus-within)]/message:opacity-100 group-data-[held]/message:opacity-100 no-hover:hidden";
 
 function ContinuedGutter({
-  reminded,
+  later,
   sentAt,
 }: {
-  reminded: boolean;
+  later: LaterMark | undefined;
   sentAt: number | undefined;
 }): React.JSX.Element | null {
-  if (reminded) return <ReminderGlyph />;
+  if (later !== undefined) return <ReminderGlyph />;
 
   if (sentAt === undefined) return null;
 
@@ -43,11 +43,12 @@ function ContinuedGutter({
   );
 }
 
-function PinnedLine({ words }: { words: string }): React.JSX.Element {
+function PinnedLine({ words, by }: { words: string; by: ReactNode }): React.JSX.Element {
   return (
-    <span className="ui-channel-message-pinned flex min-w-0 items-center gap-icon-gap-compact text-caption text-muted-foreground [&_svg]:size-ui-12 [&_svg]:flex-none">
+    <span className="ui-channel-message-pinned flex min-w-0 basis-full items-center gap-icon-gap-compact ps-channel-text text-caption text-muted-foreground [&_svg]:size-ui-12 [&_svg]:flex-none [&_svg]:text-attention">
       <GLYPH.PIN aria-hidden="true" />
       <OneLine>{words}</OneLine>
+      {by}
     </span>
   );
 }
@@ -67,11 +68,10 @@ export function ChannelMessage({
   messageId,
   edited = false,
   faded = false,
-  reminded = false,
-  remindedAt,
-  onRemoveReminder,
+  later,
   settled,
   pinned,
+  pinnedBy,
   children,
 }: {
   avatar: ReactNode;
@@ -88,11 +88,10 @@ export function ChannelMessage({
   messageId?: string | undefined;
   edited?: boolean | undefined;
   faded?: boolean | undefined;
-  reminded?: boolean | undefined;
-  remindedAt?: number | undefined;
-  onRemoveReminder?: (() => void) | undefined;
+  later?: LaterMark | undefined;
   settled?: SettledSaid | undefined;
   pinned?: string | undefined;
+  pinnedBy?: ReactNode;
   children: ReactNode;
 }): React.JSX.Element {
   const joined = continues && settled === undefined;
@@ -100,40 +99,51 @@ export function ChannelMessage({
   return (
     <MessageFrame
       revealActionsOnTap
-      className="ui-channel-message relative -mx-ui-8 flex min-w-0 gap-ui-8 rounded-ui-6 px-ui-8 py-ui-4 hover:bg-muted data-[held]:bg-muted data-[open]:bg-message-open data-[open]:hover:bg-message-open data-[reminded]:bg-attention-tint"
+      className="ui-channel-message relative -mx-ui-8 flex min-w-0 gap-ui-8 rounded-ui-6 px-ui-8 py-ui-4 hover:bg-muted data-[held]:bg-muted data-[open]:bg-message-open data-[open]:hover:bg-message-open data-[reminded]:bg-attention-tint data-[pinned]:not-data-[open]:bg-message-pinned data-[pinned]:flex-wrap data-[pinned]:gap-y-0"
       data-continues={joined ? "" : undefined}
       data-settled={settled}
-      data-reminded={reminded ? "" : undefined}
+      data-reminded={later?.standing === LATER_MARK.DUE ? "" : undefined}
       data-held={held ? "" : undefined}
       data-open={open ? "" : undefined}
       data-pinned={pinned === undefined ? undefined : ""}
       data-message-id={messageId}
     >
+      {pinned === undefined ? null : <PinnedLine words={pinned} by={pinnedBy} />}
       <span className="ui-channel-message-avatar inline-flex w-channel-avatar flex-none items-start justify-center">
-        {joined ? <ContinuedGutter reminded={reminded} sentAt={sentAt} /> : avatar}
+        {joined ? <ContinuedGutter later={later} sentAt={sentAt} /> : avatar}
       </span>
       <div
         className="ui-channel-message-body flex min-w-0 flex-1 flex-col gap-ui-4"
         {...withContextMenu<HTMLDivElement>(contextMenu, {})}
       >
-        {pinned === undefined ? null : <PinnedLine words={pinned} />}
-        {joined ? null : (
-          <div
-            className={`ui-channel-message-head flex min-w-0 items-baseline gap-ui-6 ${settled === undefined ? "" : "flex-wrap gap-y-0"}`}
-          >
-            <OneLine className="font-ui-semibold text-body text-foreground">{name}</OneLine>
-            {settled === undefined ? null : (
-              <span className="ui-channel-message-did min-w-0 text-body text-muted-foreground">
-                {SETTLED_DID[settled]}
+        {joined ? null : settled !== undefined ? (
+          <p className="ui-channel-message-head ui-channel-message-settled m-0 min-w-0 text-body text-muted-foreground">
+            <span className="font-ui-semibold text-foreground">{name}</span>{" "}
+            <span className="ui-channel-message-did">{SETTLED_DID[settled]}</span>
+            {at === undefined ? null : (
+              <span className="ms-ui-6 whitespace-nowrap text-caption">{at}</span>
+            )}
+            {mark === undefined || mark === null ? null : (
+              <span className="ui-channel-message-mark ms-ui-6 inline-flex align-middle">
+                {mark}
               </span>
             )}
+            {later === undefined ? null : (
+              <span className="ms-ui-6 inline-flex">
+                <LaterMarkShown mark={later} />
+              </span>
+            )}
+          </p>
+        ) : (
+          <div className="ui-channel-message-head flex min-w-0 items-baseline gap-ui-6">
+            <OneLine className="font-ui-semibold text-body text-foreground">{name}</OneLine>
             {at === undefined ? null : (
               <span className="flex-none text-caption text-muted-foreground">{at}</span>
             )}
             {mark === undefined || mark === null ? null : (
               <span className="ui-channel-message-mark flex-none self-center">{mark}</span>
             )}
-            {reminded ? <ReminderMark at={remindedAt} onRemove={onRemoveReminder} /> : null}
+            {later === undefined ? null : <LaterMarkShown mark={later} />}
           </div>
         )}
         <div

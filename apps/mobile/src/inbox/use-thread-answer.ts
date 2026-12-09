@@ -22,6 +22,7 @@ import {
   type InboxOpened,
   knownAsk,
   nodOnOpen,
+  readersItem,
 } from "@repo/features/inbox-list-model";
 import { INBOX_PUSH_PRESS, type InboxPushPress } from "@repo/features/inbox-push-wire";
 import {
@@ -195,6 +196,8 @@ interface ThreadSends {
 }
 
 const sends = heldValue<ReadonlyMap<string, ThreadSends>>(new Map());
+
+const NO_THREAD = heldValue(NOTHING_HELD);
 
 function heldOf(itemId: string): HeldValue<ThreadHeld> {
   const kept = threads.get(itemId);
@@ -699,7 +702,7 @@ export function useThreadAnswer(
       return false;
     }
 
-    const message = inboxThreadSend(thread, sending);
+    const message = inboxThreadSend(thread, sending, readersItem(item, readerId));
 
     if (message === undefined) {
       const missing = inboxMissing(thread, sending);
@@ -1006,6 +1009,13 @@ export function useThreadAnswer(
     editUndelivered,
     deleteUndelivered: dropUndelivered,
   };
+}
+
+export function useStartsAsNew(itemId: string | undefined): boolean {
+  return useHeldValue(
+    itemId === undefined ? NO_THREAD : heldOf(itemId),
+    (held) => held.asNew === true,
+  );
 }
 
 export function useThreadDraft(answer: ThreadAnswer): ThreadDraftShown {

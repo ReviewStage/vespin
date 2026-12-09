@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { GITHUB_TOKEN_REJECTION } from "@repo/features/github-token-wire";
+import { LATER_SUBJECT, type LaterRow } from "@repo/features/later-wire";
 import { MEMORY_SAVED } from "@repo/features/memory-wire";
 import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { isRecord } from "@repo/wire";
@@ -318,4 +319,145 @@ it.effect(
       assert.deepEqual(githubToken().at(-1), { "user-dana": { rows: { token: null } } });
       assert.ok(!JSON.stringify(githubToken()).includes(GITHUB_TOKEN), "never the token");
     }),
+);
+
+it.effect(
+  "a Later item put lands as the service answered it, a change draws its completion at once, and a removal takes it away at once",
+  () =>
+    Effect.gen(function* () {
+      const { acts, client, live, later } = yield* subject();
+
+      const item: LaterRow = {
+        id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+        subject: {
+          kind: LATER_SUBJECT.MESSAGE,
+          messageId: "7b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e",
+          agentId: "agent-1",
+          chatId: "chat-1",
+          threadRoot: null,
+          itemId: null,
+          taskId: null,
+          title: "Release",
+          authorUserId: null,
+          authorName: "Release",
+          preview: "Ship it?",
+          sentAt: NOW,
+        },
+        savedAt: NOW,
+        remindAt: null,
+        completedAt: null,
+      };
+
+      const shown = () => {
+        const told = later().at(-1);
+        assert.ok(isRecord(told));
+        const held = told["user-dana"];
+        assert.ok(isRecord(held) && Array.isArray(held.rows));
+
+        return held.rows.map((row) => {
+          assert.ok(isRecord(row));
+
+          return [row.id, row.completedAt];
+        });
+      };
+
+      live.later.set({ items: [] });
+      yield* acts.LATER_FOLLOW.hold(undefined);
+      yield* settled;
+
+      vi.spyOn(client, "putLater").mockImplementation(() => Effect.succeed({ item, txid: "1" }));
+
+      yield* acts.LATER_PUT({
+        subject: { kind: LATER_SUBJECT.MESSAGE, agentId: "agent-1", chatId: "chat-1" },
+        remindAt: null,
+      });
+
+      yield* settled;
+      const put = shown();
+      const changeAnswered = yield* Deferred.make<void>();
+
+      vi.spyOn(client, "changeLater").mockImplementation(() =>
+        Effect.as(Deferred.await(changeAnswered), { item: { ...item, completedAt: NOW } }),
+      );
+
+      const changing = yield* Effect.forkChild(acts.LATER_CHANGE({ id: item.id, completed: true }));
+      yield* settled;
+      const completing = shown();
+      yield* Deferred.succeed(changeAnswered, undefined);
+      yield* Fiber.join(changing);
+      const removeAnswered = yield* Deferred.make<void>();
+
+      vi.spyOn(client, "removeLater").mockImplementation(() =>
+        Effect.as(Deferred.await(removeAnswered), { id: item.id }),
+      );
+
+      const removing = yield* Effect.forkChild(acts.LATER_REMOVE({ id: item.id }));
+      yield* settled;
+      const removed = shown();
+      yield* Deferred.succeed(removeAnswered, undefined);
+      yield* Fiber.join(removing);
+
+      assert.deepEqual(put, [[item.id, null]], "the answered row lands before the follow moves");
+      assert.deepEqual(completing, [[item.id, NOW]], "completed before the service answers");
+      assert.deepEqual(removed, [], "gone before the service answers");
+    }),
+);
+
+it.effect("a Later item put answered late never draws over a newer row the follow heard", () =>
+  Effect.gen(function* () {
+    const { acts, client, live, later } = yield* subject();
+
+    const item: LaterRow = {
+      id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+      subject: {
+        kind: LATER_SUBJECT.MESSAGE,
+        messageId: "7b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e",
+        agentId: "agent-1",
+        chatId: "chat-1",
+        threadRoot: null,
+        itemId: null,
+        taskId: null,
+        title: "Release",
+        authorUserId: null,
+        authorName: "Release",
+        preview: "Ship it?",
+        sentAt: NOW,
+      },
+      savedAt: NOW,
+      remindAt: null,
+      completedAt: null,
+    };
+
+    live.later.set({ items: [] });
+    yield* acts.LATER_FOLLOW.hold(undefined);
+    yield* settled;
+    const putAnswered = yield* Deferred.make<void>();
+
+    vi.spyOn(client, "putLater").mockImplementation(() =>
+      Effect.as(Deferred.await(putAnswered), { item, txid: "1" }),
+    );
+
+    const putting = yield* Effect.forkChild(
+      acts.LATER_PUT({
+        subject: { kind: LATER_SUBJECT.MESSAGE, agentId: "agent-1", chatId: "chat-1" },
+        remindAt: null,
+      }),
+    );
+
+    yield* settled;
+    live.later.set({ items: [{ ...item, completedAt: NOW }] }, ["1", "2"]);
+    yield* settled;
+    yield* Deferred.succeed(putAnswered, undefined);
+    yield* Fiber.join(putting);
+    yield* settled;
+    const told = later().at(-1);
+    assert.ok(isRecord(told));
+    const held = told["user-dana"];
+    assert.ok(isRecord(held) && Array.isArray(held.rows));
+
+    assert.deepEqual(
+      held.rows.map((row) => (isRecord(row) ? [row.id, row.completedAt] : row)),
+      [[item.id, NOW]],
+    );
+  }),
 );

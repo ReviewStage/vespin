@@ -28,6 +28,7 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import type { ManagerChatThreadSummary } from "@repo/features/manager-chat-live";
 import { MANAGER_FACE_FAILED, type ManagerFace } from "@repo/features/manager-face";
 import { OLDER_READ, olderAnswerStanding, olderReads } from "@repo/features/older-reads";
+import type { PagePlace } from "@repo/features/page-wire";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import {
   isAgentGone,
@@ -466,24 +467,6 @@ export function useAgentBodyHeldAtFirst(
   return body;
 }
 
-export function useCardManagerChat(agentId: string): AppHostRead<AppManagerChat> | undefined {
-  const acts = useHostActs();
-  const follow = useHostFollow();
-
-  useEffect(
-    () =>
-      follow(
-        () => acts[ACT_KIND.AGENTS_MANAGER_CHAT_FOLLOW]({ agentId }),
-        () => undefined,
-      ),
-    [acts, follow, agentId],
-  );
-
-  const select = useMemo(() => selectManagerChat(agentId), [agentId]);
-
-  return useQuery({ ...appStateQuery, select }).data;
-}
-
 export function useManagerChatRetry(agentId: string): () => void {
   const acts = useHostActs();
 
@@ -821,7 +804,7 @@ export interface PageHtml {
 }
 
 export function usePageHtml(
-  taskId: string | undefined,
+  place: PagePlace | undefined,
   pageId: string,
   version: number | typeof PAGE_NEWEST | undefined,
 ): PageHtml {
@@ -831,11 +814,11 @@ export function usePageHtml(
   const drawnPage = useRef<string | undefined>(undefined);
   const [asked, setAsked] = useState(0);
   const again = useCallback(() => setAsked((was) => was + 1), []);
-  const opened = useRef({ taskId, pageId });
+  const opened = useRef({ place, pageId });
   const newestDrawn = useRef<number | undefined>(undefined);
   useEffect(() => {
-    opened.current = { taskId, pageId };
-  }, [taskId, pageId]);
+    opened.current = { place, pageId };
+  }, [place, pageId]);
   useEffect(() => {
     let current = true;
 
@@ -850,7 +833,7 @@ export function usePageHtml(
 
     standing.current = undefined;
 
-    if (taskId === undefined || version === undefined) return;
+    if (place === undefined || version === undefined) return;
     let landed = false;
     let keptDrawn = kept;
 
@@ -865,7 +848,7 @@ export function usePageHtml(
     };
 
     if (!kept && version === PAGE_NEWEST) {
-      acts[ACT_KIND.TASKS_PAGE_HTML]({ taskId, pageId, kept: true }).then((answer) => {
+      acts[ACT_KIND.TASKS_PAGE_HTML]({ place, pageId, kept: true }).then((answer) => {
         if (!current || landed || !("page" in answer)) return;
         keptDrawn = true;
         draw(answer.page);
@@ -873,12 +856,15 @@ export function usePageHtml(
     }
 
     const outlives = () =>
-      version === PAGE_NEWEST &&
-      opened.current.taskId === taskId &&
-      opened.current.pageId === pageId;
+      version === PAGE_NEWEST && opened.current.place === place && opened.current.pageId === pageId;
 
     const named = version === PAGE_NEWEST ? {} : { version };
-    acts[ACT_KIND.TASKS_PAGE_HTML]({ taskId, pageId, ...named }).then(
+
+    const failed = () => {
+      if (!keptDrawn && version !== PAGE_NEWEST) setRead({ failed: true });
+    };
+
+    acts[ACT_KIND.TASKS_PAGE_HTML]({ place, pageId, ...named }).then(
       (answer) => {
         if (!current) {
           if (outlives() && "page" in answer && answer.page.version >= (standing.current ?? 0)) {
@@ -892,7 +878,7 @@ export function usePageHtml(
         landed = true;
 
         if (!("page" in answer)) {
-          if (!keptDrawn) setRead({ failed: true });
+          failed();
 
           return;
         }
@@ -906,14 +892,14 @@ export function usePageHtml(
         refused("The page")(cause);
         landed = true;
 
-        if (current && !keptDrawn) setRead({ failed: true });
+        if (current) failed();
       },
     );
 
     return () => {
       current = false;
     };
-  }, [acts, taskId, pageId, version, asked]);
+  }, [acts, place, pageId, version, asked]);
 
   return { read, again };
 }

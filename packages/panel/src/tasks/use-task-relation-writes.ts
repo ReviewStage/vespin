@@ -19,19 +19,14 @@ import {
 import { ACT_KIND } from "@repo/host/acts";
 import { SETTINGS_VIEW, type SettingsLink } from "@repo/settings/settings-views";
 import { STATUS_TONE, UnlinkIcon } from "@repo/ui";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { type Unreached, unreachedAs } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { useToast } from "../toast.js";
 import { drawnTask, heldTask, pressWrite, type TaskRows, type UndoWrite } from "../undo-stack.js";
-import {
-  appStateIn,
-  appStateQuery,
-  selectFixtureStaged,
-  selectListedTasks,
-} from "../use-app-state.js";
+import { appStateIn, selectFixtureStaged, useAppStateSlice } from "../use-app-state.js";
 import { useTaskRowDoors } from "./task-row-doors.js";
 
 const PARENT_REMOVED_NOTE = "Parent removed";
@@ -152,7 +147,7 @@ export interface TaskRelationWrites {
 }
 
 export function useTaskRelationWrites(): TaskRelationWrites {
-  const staged = useQuery({ ...appStateQuery, select: selectFixtureStaged }).data === true;
+  const staged = useAppStateSlice(selectFixtureStaged) === true;
 
   const { mutateAsync: sendTaskRepository } = useMutation(
     actMutation(ACT_KIND.TASKS_SET_REPOSITORY),
@@ -216,14 +211,9 @@ export function useTaskWorkspaceOf(): (taskId: string) => string | undefined {
 
   return useCallback(
     (taskId: string) => {
-      const state = appStateIn(queryClient);
-      const held = state?.[LIVE_READ.HELD_TASK];
-      const open = state === undefined ? undefined : selectListedTasks(state).activeTaskId;
+      const held = appStateIn(queryClient)?.[LIVE_READ.HELD_TASK];
 
-      return (
-        collections.tasks.get(taskId)?.workspaceId ??
-        (open === taskId ? heldTask({ held }, taskId)?.workspaceId : undefined)
-      );
+      return collections.tasks.get(taskId)?.workspaceId ?? heldTask({ held }, taskId)?.workspaceId;
     },
     [queryClient, collections],
   );

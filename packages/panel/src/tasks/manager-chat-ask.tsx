@@ -1,7 +1,8 @@
 import type { AgentAttachment, AgentSummary } from "@repo/features/agent-wire";
-import { inboxRowOf } from "@repo/features/inbox-digest";
+import { inboxAskingThread, inboxRowOf } from "@repo/features/inbox-digest";
 import { EMPTY_INBOX_DRAFT, type InboxDraft, inboxThreadSend } from "@repo/features/inbox-draft";
 import { managerThreadReason } from "@repo/features/inbox-feed-model";
+import { readersItem } from "@repo/features/inbox-list-model";
 import { INBOX_ASK, type InboxItem } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import {
@@ -10,6 +11,7 @@ import {
   type ChatThreadReplies,
   chatAskOf,
   chatThreadAsk,
+  chatWordsSettledAsk,
   managerAskMessage,
 } from "@repo/features/manager-chat-ask";
 import type { ManagerChatThreadSummary } from "@repo/features/manager-chat-live";
@@ -40,7 +42,6 @@ import {
   DraftQuestion,
   HeldControls,
   OptionKeysContext,
-  QuestionResolve,
   sendFromPane,
   useOptionNumbers,
   WaitingMarker,
@@ -94,7 +95,7 @@ export function useThreadReplies(
     (id) => {
       const item = asks?.byMessage.get(id);
 
-      return item === undefined ? [] : [chatThreadAsk(item, item.thread ?? [])];
+      return item === undefined ? [] : [chatThreadAsk(item, inboxAskingThread(item))];
     },
   );
 
@@ -160,10 +161,26 @@ function useChatAsk(messageId: string): { asks: ManagerAsks; ask: ChatAsk } | un
   return asks === undefined || ask === undefined ? undefined : { asks, ask };
 }
 
+function SettledChatAsk({ messageId }: { messageId: string }): React.JSX.Element | null {
+  const asks = useContext(ManagerAsksContext);
+  const item = asks?.byMessage.get(messageId);
+  const ask = item === undefined ? undefined : chatWordsSettledAsk(item);
+
+  if (asks === undefined || item === undefined || ask === undefined) return null;
+
+  return (
+    <InboxPictures itemId={item.id} control={asks.inbox.images}>
+      <div className="flex min-w-0 flex-col gap-block-gap pt-tight-gap" data-chat-ask="">
+        <HeldControls ask={ask} title={item.title} draft={EMPTY_INBOX_DRAFT} />
+      </div>
+    </InboxPictures>
+  );
+}
+
 export function ChatMessageAsk({ messageId }: { messageId: string }): React.JSX.Element | null {
   const found = useChatAsk(messageId);
 
-  if (found?.ask.kind !== CHAT_ASK.OTHER) return null;
+  if (found?.ask.kind !== CHAT_ASK.OTHER) return <SettledChatAsk messageId={messageId} />;
   const { asks, ask } = found;
 
   return (
@@ -206,7 +223,6 @@ export function ItemReplyBox({
   agent,
   keywords,
   replyScope,
-  onResolve,
 }: {
   inbox: TaskInboxControl;
   agents: AgentsControl;
@@ -216,7 +232,6 @@ export function ItemReplyBox({
   agent: AgentSummary | undefined;
   keywords: readonly string[];
   replyScope: RefObject<HTMLElement | null>;
-  onResolve?: InboxResolver | undefined;
 }): React.JSX.Element {
   const pane = useRef<HTMLDivElement>(null);
   const wordsAlone = ask?.type === INBOX_ASK.ANSWER && ask.fields === undefined;
@@ -233,10 +248,7 @@ export function ItemReplyBox({
 
   const question =
     ask === undefined || wordsAlone ? undefined : (
-      <DraftQuestion
-        pane={pane}
-        close={<QuestionResolve key={item.id} item={item} resolver={onResolve} />}
-      >
+      <DraftQuestion pane={pane}>
         <AskControls
           ask={ask}
           title={item.title}
@@ -265,7 +277,7 @@ export function ItemReplyBox({
         control={inbox}
         agent={agent}
         agents={agents}
-        thread={item.thread ?? []}
+        thread={inboxAskingThread(item)}
         controls={question}
         skills={agents.readSkills}
         keywords={keywords}
@@ -304,7 +316,7 @@ function AskBox({
     () => ({
       ...asked,
       onMessage: (on, draft, taken) => {
-        const message = inboxThreadSend(on.thread ?? [], draft);
+        const message = inboxThreadSend(inboxAskingThread(on), draft, readersItem(on, readerId));
 
         if (message === undefined || message.answers !== undefined) {
           asked.onMessage(on, draft, taken);
@@ -324,7 +336,7 @@ function AskBox({
         taken?.();
       },
     }),
-    [asked, writer, inThread],
+    [asked, writer, inThread, readerId],
   );
 
   return (
@@ -339,7 +351,6 @@ function AskBox({
         agent={agent}
         keywords={agents.keywords}
         replyScope={replyScope}
-        onResolve={asks.onResolve}
       />
     </InboxPictures>
   );
@@ -482,7 +493,7 @@ function MovingBox({
 
   return (
     <>
-      {at === undefined ? <div ref={foot} className="min-w-0" /> : null}
+      {at === undefined ? <div ref={foot} className="contents" /> : null}
       {createPortal(children, box)}
     </>
   );

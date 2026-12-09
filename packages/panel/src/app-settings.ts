@@ -7,13 +7,12 @@ import type {
 } from "@repo/settings/settings-controls";
 import type { SettingsSubPage, SettingsView } from "@repo/settings/settings-views";
 import { fixtureUpdate } from "@repo/settings/update-row";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { actMutation, pressMutation } from "./act-mutations.js";
 import type { SettingsPanelProps } from "./settings/settings-panel.js";
 import type { WorkspaceSettingsControl } from "./settings/workspace-page.js";
 import {
-  appStateQuery,
   selectAccount,
   selectAppSettingsView,
   selectAudio,
@@ -35,7 +34,7 @@ export interface SettingsDoors {
 const selectShownUpdate = (state: AppStateSnapshot) => fixtureUpdate(state.run, state.update);
 
 export function useShownUpdate(): UpdateControl["update"] | undefined {
-  return useQuery({ ...appStateQuery, select: selectShownUpdate }).data;
+  return useAppStateSlice(selectShownUpdate);
 }
 
 export function useSettingsPanel(doors: SettingsDoors): SettingsPanelProps | undefined {
@@ -57,12 +56,11 @@ export function useSettingsPanel(doors: SettingsDoors): SettingsPanelProps | und
   );
 
   const account = useAppStateSlice(selectAccount);
-  const run = useQuery({ ...appStateQuery, select: selectRun }).data;
-  const settings = useQuery({ ...appStateQuery, select: selectAppSettingsView }).data;
-  const audio = useQuery({ ...appStateQuery, select: selectAudio }).data;
+  const run = useAppStateSlice(selectRun);
+  const settings = useAppStateSlice(selectAppSettingsView);
+  const audio = useAppStateSlice(selectAudio);
 
-  const notificationsStatus = useQuery({ ...appStateQuery, select: selectNotifications }).data
-    ?.status;
+  const notificationsStatus = useAppStateSlice(selectNotifications)?.status;
 
   const update = useShownUpdate();
   const packaged = run?.packaged;

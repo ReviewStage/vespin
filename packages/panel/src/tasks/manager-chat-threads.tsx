@@ -9,17 +9,18 @@ import {
 } from "@repo/features/manager-chat-thread-summary";
 import { CHAT_THREAD_WORDS, type ManagerChatLine } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
+import type { NewLineMark } from "@repo/features/new-line-model";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { SlackThreadMark, STATUS_TONE, ThreadReplies, ThreadRule } from "@repo/ui";
 import type { ConversationPlace } from "@repo/ui/conversation";
 import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
-import { useQuery } from "@tanstack/react-query";
+
 import { createContext, type ReactNode, use, useMemo } from "react";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { managerThreadsQuery, useHeld } from "../live-reads.js";
 import { usePerson } from "../member-directory.js";
-import { appStateQuery, selectManagerChat, selectManagerChatThread } from "../use-app-state.js";
+import { selectManagerChat, selectManagerChatThread, useAppStateSlice } from "../use-app-state.js";
 import { useChatAsks, useThreadMark, useThreadReplies } from "./manager-chat-ask.js";
 
 export const THREAD_WORDS = CHAT_THREAD_WORDS;
@@ -55,7 +56,7 @@ function useFresherSummary(
   open: boolean,
 ): ManagerChatThreadSummary | undefined {
   const select = useMemo(() => selectManagerChatThread(agentId, root), [agentId, root]);
-  const held = useQuery({ ...appStateQuery, select }).data;
+  const held = useAppStateSlice(select);
   const readerId = useChatAsks()?.readerId;
   const threadsRead = useHeld(managerThreadsQuery(readerId));
 
@@ -138,7 +139,7 @@ function useSlackMirrored(agentId: string, root: string): boolean {
     };
   }, [agentId, root]);
 
-  return useQuery({ ...appStateQuery, select }).data === true;
+  return useAppStateSlice(select) === true;
 }
 
 export function ThreadSlackMark({ agentId, root }: { agentId: string; root: string }): ReactNode {
@@ -157,9 +158,15 @@ export function ThreadAskRule({
   return <ThreadRule count={count} mark={useThreadMark(agentId, messages)} />;
 }
 
+export interface OpenedThread {
+  readonly agentId: string;
+  readonly root: string;
+  readonly mark?: NewLineMark | undefined;
+}
+
 export interface ThreadDoors {
   readonly open: string | undefined;
-  readonly onOpen: (root: string) => void;
+  readonly onOpen: (opened: OpenedThread) => void;
 }
 
 const ThreadDoorsContext = createContext<ThreadDoors | undefined>(undefined);

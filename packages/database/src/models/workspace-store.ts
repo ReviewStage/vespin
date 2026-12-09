@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { pinnedPictureUrl, soleGitHubAccountAvatarUrl } from "@repo/features/account-picture";
-import { AGENT_MACHINE, MANAGER_ROLE } from "@repo/features/agent-wire";
+import { AGENT_KIND, AGENT_MACHINE, MANAGER_ROLE } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { GITHUB_TOKEN_STATUS } from "@repo/features/github-token-wire";
 import { MANAGING_ROLES } from "@repo/features/workspace-role";
@@ -45,6 +45,7 @@ import { invitation, member, organization, user } from "../schemas/auth.js";
 import { githubInstallation } from "../schemas/github-installation.js";
 import { githubPersonalToken } from "../schemas/github-personal-token.js";
 import { githubRepositoryRead } from "../schemas/github-repository-read.js";
+import { inboxItem } from "../schemas/inbox.js";
 import { personalWorkspace } from "../schemas/personal-workspace.js";
 import { conversations } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
@@ -756,7 +757,7 @@ export function chiefOfStaffOfAnother(userId: string): SQL {
   return sql`(${agentTable.managerRole} = ${MANAGER_ROLE.CHIEF_OF_STAFF} and ${agentTable.servesUserId} is distinct from ${userId})`;
 }
 
-export function agentSeenBy(userId: string, agent: AgentReachColumns = agentTable): SQL {
+function agentSeenBy(userId: string, agent: AgentReachColumns = agentTable): SQL {
   return sql`(${agentSeenThroughGitHubBy(userId, agent)} and ${chiefOfStaffReadableBy(userId, agent)})`;
 }
 
@@ -870,6 +871,22 @@ export function claimSoleWorkspace(
   organizationId: string,
 ): WorkspaceStoreEffect<void> {
   return updateSoleMemberToOwner({ userId, organizationId });
+}
+
+const findVisibleManagerIds = SqlSchema.findAll({
+  Request: Schema.String,
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: (userId) =>
+    Database.use((db) =>
+      db
+        .select({ id: agentTable.id })
+        .from(agentTable)
+        .where(and(eq(agentTable.kind, AGENT_KIND.MANAGER), agentVisibleTo(userId))),
+    ),
+});
+
+export function visibleManagerIds(userId: string): WorkspaceStoreEffect<readonly string[]> {
+  return Effect.map(findVisibleManagerIds(userId), (rows) => rows.map((row) => row.id));
 }
 
 export function memberWorkspaceIds(userId: string): WorkspaceStoreEffect<readonly string[]> {
@@ -1009,4 +1026,32 @@ export function readAccountNames(
     findAccountNames(asked),
     (rows) => new Map(rows.map((row) => [row.id, row.name])),
   );
+}
+
+const ITEM_WORKSPACE = sql<string>`${inboxItem.organizationId}`;
+
+function itemAgentSeenBy(userId: string): SQL {
+  const seen = exists(
+    queryBuilder
+      .select({ one: agentTable.id })
+      .from(agentTable)
+      .where(and(eq(agentTable.id, inboxItem.agentId), agentSeenBy(userId))),
+  );
+
+  return sql`(${isNull(inboxItem.agentId)} or ${seen})`;
+}
+
+export function itemReachableBy(userId: string): SQL {
+  return sql`(${workspaceReachableBy(userId, ITEM_WORKSPACE)} and ${itemAgentSeenBy(userId)})`;
+}
+
+export function itemVisibleTo(userId: string): SQL {
+  const taskReached = exists(
+    queryBuilder
+      .select({ one: task.id })
+      .from(task)
+      .where(and(eq(task.id, inboxItem.taskId), taskReachableBy(userId))),
+  );
+
+  return sql`(${itemReachableBy(userId)} and (${isNull(inboxItem.taskId)} or ${taskReached}))`;
 }

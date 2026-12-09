@@ -904,46 +904,6 @@ export type TurnUsageRow = Pick<LatestTurn, "model" | "fastRefused"> & {
   readonly usage: StoredTurnUsage;
 };
 
-const TurnUsageRowSchema = Schema.Struct({
-  model: Schema.NullOr(Schema.String),
-  usage: TurnUsageColumnSchema,
-  fastRefused: Schema.Boolean,
-});
-
-const findTurnUsages = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String, conversationId: Schema.String }),
-  Result: TurnUsageRowSchema,
-  execute: ({ userId, conversationId }) =>
-    Database.use((db) =>
-      db
-        .select({ model: turns.model, usage: turns.usage, fastRefused: turns.fastRefused })
-        .from(turns)
-        .where(
-          and(
-            eq(turns.userId, userId),
-            isNotNull(turns.usage),
-            or(
-              eq(turns.conversationId, conversationId),
-              inArray(
-                turns.conversationId,
-                db
-                  .select({ id: conversations.id })
-                  .from(conversations)
-                  .where(eq(conversations.parentConversationId, conversationId)),
-              ),
-            ),
-          ),
-        ),
-    ),
-});
-
-export function turnUsagesOf(
-  userId: string,
-  conversationId: string,
-): Effect.Effect<readonly TurnUsageRow[], StoreFailure, DatabaseServices> {
-  return findTurnUsages({ userId, conversationId });
-}
-
 function latestTurnsRead(
   userId: string | null,
   conversationIds: readonly string[],

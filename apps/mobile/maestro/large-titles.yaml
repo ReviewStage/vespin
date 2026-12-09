@@ -16,7 +16,7 @@ env:
           env:
             TAB: Inbox
       - runFlow:
-          file: subflows/large-title.yaml
+          file: subflows/inline-title.yaml
           env:
             TITLE: Inbox
             FIRST: "Needs you.*[1-9][0-9]*"
@@ -40,7 +40,7 @@ env:
           env:
             TAB: Inbox
       - runFlow:
-          file: subflows/large-title.yaml
+          file: subflows/inline-title.yaml
           env:
             TITLE: Inbox
             FIRST: "Needs you.*[1-9][0-9]*"

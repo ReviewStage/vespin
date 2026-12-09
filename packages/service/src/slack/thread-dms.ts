@@ -294,7 +294,11 @@ const findOpenAskAt = SqlSchema.findOneOption({
   execute: ({ itemId, channel, ts }) =>
     Database.use((db) =>
       db
-        .select({ id: inboxMessage.id, text: inboxMessage.text, ask: inboxMessage.ask })
+        .select({
+          id: inboxMessage.id,
+          text: sql<string>`coalesce(${inboxMessage.itemText}, ${inboxMessage.text})`,
+          ask: inboxMessage.ask,
+        })
         .from(inboxMessage)
         .where(
           and(
@@ -392,6 +396,20 @@ export function threadDmAt(
   return Effect.map(
     findDmAt({ channel, ts: threadTs }),
     Option.map(({ itemId, organizationId, dm }) => ({ itemId, organizationId, to: dm.to })),
+  );
+}
+
+export function askDmIn(
+  askId: string,
+  at: { readonly channel: string; readonly threadTs: string },
+): Effect.Effect<Option.Option<SlackMessage>, StoreFailure, DatabaseServices> {
+  return Effect.map(
+    findMessageDm(askId),
+    Option.flatMap(({ dm }) =>
+      dm.channel === at.channel && (dm.thread ?? dm.ts) === at.threadTs
+        ? Option.some({ channel: dm.channel, ts: dm.ts })
+        : Option.none(),
+    ),
   );
 }
 

@@ -23,6 +23,7 @@ import {
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
 import type { ReplyButtonLink } from "@repo/features/reply-button-wire";
+import { SURFACE_PLACEHOLDER } from "@repo/features/surface-open";
 import { workingTime } from "@repo/features/time-format";
 import type { SentWords } from "@repo/features/tool-call-model";
 import { BRIEF_LABEL } from "@repo/features/transcript-copy";
@@ -65,7 +66,13 @@ import { useCardStyle } from "./card.js";
 import { DayRule, NewRule, SlackThreadMark, ThreadReplies, ThreadRule } from "./channel-row.js";
 import { ChipMarkView } from "./chip-mark.js";
 import { CHIP_MARK } from "./chip-mark-model.js";
-import { LATEST_REACH, useLandedBelow, useOfferLatest } from "./dock-latest.js";
+import {
+  ASK_SEEN_REACH,
+  LATEST_REACH,
+  useLandedBelow,
+  useOfferAsk,
+  useOfferLatest,
+} from "./dock-latest.js";
 import { EmptyState, type EmptyStateProps, TRY_AGAIN_WORDS } from "./empty-state.js";
 import { FileChip } from "./file-chip.js";
 import { GitHubLineCard } from "./github-line-card.js";
@@ -112,6 +119,7 @@ import {
 import { NativeText as Text } from "./native-text.js";
 import { PictureSet } from "./picture-set.js";
 import { LoaderImage, PICTURE_FIT, type PictureRef, usePictureRef } from "./picture-source.js";
+import { usePlaceholderDrawn } from "./placeholder-scope.js";
 import { Press } from "./press.js";
 import { type PullRequestAct, PullRequestCard } from "./pull-request-card.js";
 import { ReactionChips } from "./reaction-chips.js";
@@ -119,6 +127,7 @@ import { ReactionSheet, type ReactionSheetLook } from "./reaction-sheet.js";
 import { RecycledRow, useRecycledRow, useRecycledRowState } from "./recycled-row.js";
 import type { MessageReminded } from "./reminder-mark.js";
 import { CHOICE_MARK, type LongPressGroup, SUBMENU_LOOK } from "./row-menu-model.js";
+import { chatAnswerParts } from "./settled-ask.js";
 import type { SuggestionLook } from "./suggestion-look.js";
 import { MessageAnswer, MessageBody, type MessageParts } from "./thread-page.js";
 import { useTickingNow } from "./ticking-now.js";
@@ -664,7 +673,12 @@ function ChannelSaid({
       </HeldLeadProvider>
       {item.answer === undefined ? null : (
         <InlineHost matchContents={{ vertical: true }}>
-          <MessageAnswer message={item.answer} />
+          <MessageAnswer
+            message={chatAnswerParts(item.answer, {
+              repository: drawing.repository,
+              openLink: drawing.onOpenLink,
+            })}
+          />
         </InlineHost>
       )}
       {inboxReply === undefined ? null : (
@@ -718,7 +732,7 @@ function ChannelSaid({
     <View style={styles.message}>
       {bare ? (
         <HeldMenu
-          acts={threadAct}
+          acts={[...threadAct, ...(drawing.messageMore?.(item) ?? [])]}
           groups={reacting}
           width={rowWidth(drawing.column)}
           ground={ground}
@@ -2477,6 +2491,7 @@ export type OlderPages = {
 
 function OlderRow({ older }: { readonly older: OlderPages }) {
   const colors = useColors();
+  usePlaceholderDrawn(SURFACE_PLACEHOLDER.SPINNER, older.reading);
 
   if (older.reading) {
     return (
@@ -2592,7 +2607,17 @@ type AgentTranscriptProps = Omit<RowDrawing, "column" | "onPickReaction" | "onHo
   readonly reveal?: TranscriptReveal | undefined;
   readonly onRowsShown?: ((items: readonly TranscriptItem[]) => void) | undefined;
   readonly onDrawn?: (() => void) | undefined;
+  readonly asking?: TranscriptAsking | undefined;
 };
+
+export type TranscriptAsking = {
+  readonly messageId: string;
+  readonly head: { readonly glyph: Glyph; readonly words: string };
+};
+
+function asksAt(item: TranscriptItem, messageId: string | undefined): boolean {
+  return item.kind === TRANSCRIPT_ITEM.SAID && item.place.row === messageId;
+}
 
 type HandedDrawing = Omit<
   RowDrawing,
@@ -2752,8 +2777,15 @@ export function AgentTranscript({
   reveal,
   onRowsShown,
   onDrawn,
+  asking,
   ...drawing
 }: AgentTranscriptProps) {
+  const askingId = asking?.messageId;
+  const askingNow = useRef(askingId);
+  useEffect(() => {
+    askingNow.current = askingId;
+  }, [askingId]);
+  const [askShown, setAskShown] = useState(true);
   const colors = useColors();
   const shownTold = useRef(onRowsShown);
   useEffect(() => {
@@ -2800,12 +2832,12 @@ export function AgentTranscript({
   const scrolledTo = useRef(0);
   const endsAt = useRef(Number.POSITIVE_INFINITY);
   const anchored = useRef(reveal === undefined);
-  const [followsEnd, setFollowing] = useState(true);
-  const followsNow = useRef(true);
+  const [followsEnd, setFollowing] = useState(reveal === undefined);
+  const holding = useRef(false);
 
-  const setFollowsEnd = useCallback((follows: boolean) => {
-    followsNow.current = follows;
-    setFollowing(follows);
+  const setAnchored = useCallback((atEnd: boolean) => {
+    anchored.current = atEnd;
+    setFollowing(atEnd);
   }, []);
 
   const [away, setAway] = useState(false);
@@ -2859,14 +2891,14 @@ export function AgentTranscript({
 
   const letGo = useCallback(
     (item: TranscriptItem) => {
-      anchored.current = false;
-      setFollowsEnd(false);
+      setAnchored(false);
+      holding.current = true;
       const key = itemKey(item);
       const top = rowTop(key);
 
       opened.current = top === undefined ? undefined : { key, at: top - scrolledTo.current };
     },
-    [rowTop],
+    [rowTop, setAnchored],
   );
 
   const rowDrawing = useRowDrawing(drawing, column, placeCall, setPicking, setHeld, letGo);
@@ -2904,19 +2936,45 @@ export function AgentTranscript({
     footNow.current = foot;
   }, [foot]);
 
+  const askBounds = useCallback(() => {
+    if (askingNow.current === undefined) return undefined;
+
+    const at = itemsNow.current.findIndex((item) => asksAt(item, askingNow.current));
+    const layout = at < 0 ? undefined : list.current?.getLayout(at);
+    const first = list.current?.getFirstItemOffset();
+    const window = list.current?.getWindowSize().height;
+
+    return layout === undefined || first === undefined || window === undefined
+      ? undefined
+      : { at, bottom: layout.y + first + layout.height, height: layout.height, window };
+  }, []);
+
+  const lookForAsk = useCallback(() => {
+    const bounds = askBounds();
+    const below = bounds === undefined ? undefined : bounds.bottom - scrolledTo.current;
+
+    setAskShown(
+      askingNow.current === undefined ||
+        (bounds !== undefined &&
+          below !== undefined &&
+          below > ASK_SEEN_REACH &&
+          below < bounds.window - footNow.current + ASK_SEEN_REACH),
+    );
+  }, [askBounds]);
+
   useOwnSend(items, sending, () => {
     opened.current = undefined;
-    anchored.current = true;
-    setFollowsEnd(true);
+    holding.current = false;
+    setAnchored(true);
     list.current?.scrollToEnd({ animated: !reduceMotion });
   });
 
   const jumpToLatest = useCallback(() => {
     opened.current = undefined;
-    anchored.current = true;
-    setFollowsEnd(true);
+    holding.current = false;
+    setAnchored(true);
     list.current?.scrollToEnd({ animated: !reduceMotion });
-  }, [reduceMotion]);
+  }, [reduceMotion, setAnchored]);
 
   const keys = useMemo(() => items.map(itemKey), [items]);
   const landedBelowReader = useLandedBelow(keys, away);
@@ -2930,12 +2988,49 @@ export function AgentTranscript({
     return () => offerLatest(undefined);
   }, [offerLatest, away, jumpToLatest, landedBelowReader]);
 
+  const offerAsk = useOfferAsk();
+  const askGlyph = asking?.head.glyph;
+  const askWords = asking?.head.words;
+
+  useEffect(() => {
+    const unseen = askingId !== undefined && !askShown;
+
+    if (offerAsk === undefined || !unseen || askGlyph === undefined || askWords === undefined)
+      return;
+
+    offerAsk({
+      glyph: askGlyph,
+      words: askWords,
+      onPress: () => {
+        const bounds = askBounds();
+
+        if (bounds === undefined) return;
+        const fits = bounds.height < bounds.window - footNow.current - ASK_SEEN_REACH;
+        opened.current = undefined;
+        holding.current = true;
+        setAnchored(false);
+        void list.current?.scrollToIndex({
+          index: bounds.at,
+          viewPosition: fits ? 0 : 1,
+          viewOffset: fits ? 0 : footNow.current,
+          animated: !reduceMotion,
+        });
+      },
+    });
+
+    return () => offerAsk(undefined);
+  }, [offerAsk, askingId, askGlyph, askWords, askShown, reduceMotion, setAnchored, askBounds]);
+
+  useEffect(() => {
+    lookForAsk();
+  }, [askingId, items, lookForAsk]);
+
   const releaseGone = useCallback(() => {
     const held = opened.current;
 
     if (held === undefined || itemsNow.current.some((item) => itemKey(item) === held.key)) return;
     opened.current = undefined;
-    setFollowsEnd(true);
+    holding.current = false;
   }, []);
 
   useEffect(() => {
@@ -2971,35 +3066,43 @@ export function AgentTranscript({
     else holdOpened();
 
     setPlaced(hasRows);
-  }, [holdOpened, hasRows]);
+    lookForAsk();
+  }, [holdOpened, hasRows, lookForAsk]);
 
   const onScrollBegin = useCallback(() => {
     opened.current = undefined;
-    anchored.current = false;
-    setFollowsEnd(true);
+    holding.current = false;
+    setAnchored(false);
     setReached(true);
-  }, []);
+  }, [setAnchored]);
 
   const olderNow = useRef(older);
   useEffect(() => {
     olderNow.current = older;
   }, [older]);
 
-  const onScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    scrolledTo.current = event.nativeEvent.contentOffset.y;
-    endsAt.current = fromEnd(event.nativeEvent);
-    setAway(endsAt.current > LATEST_REACH);
-    const pages = olderNow.current;
+  const onScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      scrolledTo.current = event.nativeEvent.contentOffset.y;
+      endsAt.current = fromEnd(event.nativeEvent);
+      setAway(endsAt.current > LATEST_REACH);
+      lookForAsk();
+      const pages = olderNow.current;
 
-    if (anchored.current || pages === undefined || pages.reading || pages.failed) return;
+      if (anchored.current || pages === undefined || pages.reading || pages.failed) return;
 
-    if (event.nativeEvent.contentOffset.y < OLDER_REACH) pages.onRead();
-  }, []);
+      if (event.nativeEvent.contentOffset.y < OLDER_REACH) pages.onRead();
+    },
+    [lookForAsk],
+  );
 
-  const onScrollSettled = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    if (!followsNow.current) return;
-    anchored.current = fromEnd(event.nativeEvent) < ANCHOR_REACH;
-  }, []);
+  const onScrollSettled = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      if (holding.current) return;
+      setAnchored(fromEnd(event.nativeEvent) < ANCHOR_REACH);
+    },
+    [setAnchored],
+  );
 
   const onDragEnd = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -3035,7 +3138,7 @@ export function AgentTranscript({
 
     if (row === undefined) return;
     opened.current = { key: itemKey(row), revealed: true };
-    anchored.current = false;
+    setAnchored(false);
     const top = rowTop(itemKey(row));
     const layout = list.current?.getLayout(index);
     const height = layout?.isHeightMeasured === true ? layout.height : undefined;
@@ -3054,9 +3157,9 @@ export function AgentTranscript({
       top + height <= from + view - footNow.current;
 
     if (wholeAtEnd) {
-      anchored.current = true;
-      setFollowsEnd(true);
-    } else if (index < newest) setFollowsEnd(false);
+      holding.current = false;
+      setAnchored(true);
+    } else if (index < newest) holding.current = true;
 
     if ("callId" in reveal) {
       sentTo.current = reveal.callId;
@@ -3079,7 +3182,7 @@ export function AgentTranscript({
       if (frame !== undefined) cancelAnimationFrame(frame);
       clearTimeout(settling);
     };
-  }, [reveal, measured, reduceMotion, focusSentTo, rowTop, setFollowsEnd]);
+  }, [reveal, measured, reduceMotion, focusSentTo, rowTop, setAnchored]);
 
   useEffect(() => {
     if (keyboard > 0 && anchored.current) list.current?.scrollToEnd({ animated: !reduceMotion });

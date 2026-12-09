@@ -12,10 +12,12 @@ import {
   type AgentNoticesDependencies,
   createAgentNotices,
   type InboxFeedCounted,
+  type LaterHeld,
   NOTICE_KIND,
 } from "../agent-notices.js";
 import { type AppState, type AppTranscripts, OWN_TRANSCRIPT } from "../app-state.js";
 import {
+  inboxAttentionSelect,
   memoizedSelect,
   selectInboxHoldings,
   selectInboxOn,
@@ -44,6 +46,8 @@ type NoticeHost = Pick<
   | "agentAccountInboxUnfollow"
   | "managerThreadsHold"
   | "managerThreadsUnhold"
+  | "laterHold"
+  | "laterUnhold"
   | "onAccountInboxChanged"
   | "onAccountChanged"
   | "workspacesRefresh"
@@ -56,6 +60,7 @@ export interface ClientNoticesDependencies {
   presenter: NoticePresenter;
   onPanelFocusChanged: AgentNoticesDependencies["onPanelFocusChanged"];
   report: (message: string) => void;
+  remindsLater: boolean;
 }
 
 function accountKey(account: AccountSnapshot): string | undefined {
@@ -82,33 +87,65 @@ function selectFeedBadged(state: AppState): boolean {
   return selectInboxReader(state) !== undefined && selectInboxOn(state);
 }
 
-const selectFeedCounted = memoizedSelect(
-  (state: AppState) => [
-    selectInboxReader(state),
-    selectFeedBadged(state),
-    selectInboxHoldings(state),
-    state[LIVE_READ.MANAGER_THREADS],
-  ],
-  (readerId, on, holdings, threads): Omit<InboxFeedCounted, "agents"> | undefined => {
-    if (readerId === undefined || !on) return undefined;
+function feedCountedSelect() {
+  const selectAttention = inboxAttentionSelect();
 
-    const onTasks = holdings.tasks.map(({ taskId }) => ({
-      holder: taskId,
-      items: inboxRowsOf(holdings.read.get(taskId) ?? NONE),
-    }));
+  return memoizedSelect(
+    (state: AppState) => [
+      selectInboxReader(state),
+      selectFeedBadged(state),
+      selectInboxHoldings(state),
+      selectAttention(state),
+      state[LIVE_READ.MANAGER_THREADS],
+    ],
+    (readerId, on, holdings, attention, threads): Omit<InboxFeedCounted, "agents"> | undefined => {
+      if (readerId === undefined || !on) return undefined;
 
-    const onAgents = Object.entries(holdings.agents).map(([agentId, items]) => ({
-      holder: agentId,
-      items: inboxRowsOf(items),
-    }));
+      if (attention !== undefined) {
+        return {
+          groups: [...attention].map(([holder, items]) => ({ holder, items })),
+          threads: threads[readerId]?.rows?.threads ?? NONE,
+          readerId,
+        };
+      }
 
-    return {
-      groups: [...onTasks, ...onAgents],
-      threads: threads[readerId]?.rows?.threads ?? NONE,
-      readerId,
-    };
-  },
-);
+      const onTasks = holdings.tasks.map(({ taskId }) => ({
+        holder: taskId,
+        items: inboxRowsOf(holdings.read.get(taskId) ?? NONE),
+      }));
+
+      const onAgents = Object.entries(holdings.agents).map(([agentId, items]) => ({
+        holder: agentId,
+        items: inboxRowsOf(items),
+      }));
+
+      return {
+        groups: [...onTasks, ...onAgents],
+        threads: threads[readerId]?.rows?.threads ?? NONE,
+        readerId,
+      };
+    },
+  );
+}
+
+function selectNotifies(state: AppState): boolean {
+  return state.settings?.stored.turnNotifications ?? APP_SETTING_DEFAULTS.turnNotifications;
+}
+
+function selectLaterHeld(state: AppState): LaterHeld | undefined {
+  const { account } = state;
+
+  if (account.status !== ACCOUNT_STATUS.SIGNED_IN || account.id === undefined) return undefined;
+  const read = state[LIVE_READ.LATER][account.id];
+
+  if (read?.rows === undefined) return undefined;
+
+  return { rows: read.rows, fresh: read.kept !== true && read.failed !== true };
+}
+
+function sameLater(one: LaterHeld | undefined, other: LaterHeld | undefined): boolean {
+  return one === other || (one?.rows === other?.rows && one?.fresh === other?.fresh);
+}
 
 function sameAgents(one: readonly ListedAgent[], other: readonly ListedAgent[]): boolean {
   return one.length === other.length && one.every((agent, at) => agent === other[at]);
@@ -194,7 +231,9 @@ function observeTranscripts(
 export const linkClientNotices = /* @__PURE__ */ Effect.fn("client/linkClientNotices")(function* (
   dependencies: ClientNoticesDependencies,
 ): Effect.fn.Return<AgentNotices, never, Scope.Scope | AgentNoticeDoors> {
-  const { state, host, taskList, presenter, onPanelFocusChanged, report } = dependencies;
+  const { state, host, taskList, presenter, onPanelFocusChanged, report, remindsLater } =
+    dependencies;
+
   const doors = yield* AgentNoticeDoors;
   const fork = yield* FiberSet.makeRuntime();
   let focused = false;
@@ -221,8 +260,17 @@ export const linkClientNotices = /* @__PURE__ */ Effect.fn("client/linkClientNot
     ),
   );
 
+  if (remindsLater) {
+    yield* Effect.acquireRelease(Effect.void, () => host.laterUnhold());
+    yield* Effect.forkScoped(
+      Stream.runForEach(Stream.changes(Stream.map(state.changes, selectNotifies)), (notifies) =>
+        notifies ? host.laterHold() : host.laterUnhold(),
+      ),
+    );
+  }
+
   const feedCounted = Stream.changesWith(
-    Stream.map(state.changes, selectFeedCounted),
+    Stream.map(state.changes, feedCountedSelect()),
     (one, other) => one === other,
   );
 
@@ -243,6 +291,8 @@ export const linkClientNotices = /* @__PURE__ */ Effect.fn("client/linkClientNot
     inboxFeed: Stream.map(Stream.zipLatest(feedCounted, failedAgents), ([counted, agents]) =>
       counted === undefined ? undefined : { ...counted, agents },
     ),
+    later: Stream.changesWith(Stream.map(state.changes, selectLaterHeld), sameLater),
+    remindsLater,
     sound: () => {
       const stored = state.snapshot().settings?.stored;
 
@@ -252,8 +302,7 @@ export const linkClientNotices = /* @__PURE__ */ Effect.fn("client/linkClientNot
         askSound: stored?.askSound ?? APP_SETTING_DEFAULTS.askSound,
       };
     },
-    notify: () =>
-      state.snapshot().settings?.stored.turnNotifications ?? APP_SETTING_DEFAULTS.turnNotifications,
+    notify: () => selectNotifies(state.snapshot()),
     taskName: (taskId) => names.get(taskId),
     open: presenter.openPlace,
     report,

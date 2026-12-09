@@ -114,7 +114,7 @@ it.layer(getTestDB())("a sandbox session's firewall", (it) => {
           },
           {
             hosts: {
-              "github.com": [WRITE_RULE, ...CLONE_RULES],
+              "github.com": [...CLONE_RULES, WRITE_RULE],
               "api.github.com": [WRITE_RULE],
               [SERVICE_HOST]: [BEARER_RULE],
             },
@@ -147,7 +147,7 @@ it.layer(getTestDB())("a sandbox session's firewall", (it) => {
         }).pipe(Effect.provide(LOCAL_AGENT_ENVIRONMENT));
 
         assert.deepEqual(policies(), [
-          { hosts: { "github.com": [WRITE_RULE, ...CLONE_RULES], "api.github.com": [WRITE_RULE] } },
+          { hosts: { "github.com": [...CLONE_RULES, WRITE_RULE], "api.github.com": [WRITE_RULE] } },
           { hosts: { "github.com": [WRITE_RULE], "api.github.com": [WRITE_RULE] } },
         ]);
         assert.ok(sealed !== undefined);
@@ -163,9 +163,9 @@ const pathMatches = (rule: HeaderRule, path: string) =>
 const authorizationOn = (policy: NetworkPolicy, path: string) =>
   policy.hosts["github.com"]?.find((rule) => pathMatches(rule, path))?.set.authorization;
 
-it("a batch's clones each carry their own read token, on their own repository's git endpoints alone", () => {
+it("a batch's clones each carry their own read token on their own repository's git endpoints, ahead of the agent's own credential", () => {
   const other = { token: Redacted.make("ghs_other_fixture"), fullName: "Acme/Ledger", access: APP };
-  const policy = composePolicy({ clones: [read, other] }, new Map());
+  const policy = composePolicy({ github: write, clones: [read, other] }, new Map());
 
   assert.deepEqual(
     [
@@ -181,8 +181,8 @@ it("a batch's clones each carry their own read token, on their own repository's 
       basic(READ_TOKEN),
       basic(READ_TOKEN),
       basic("ghs_other_fixture"),
-      undefined,
-      undefined,
+      basic(WRITE_TOKEN),
+      basic(WRITE_TOKEN),
     ],
   );
 });

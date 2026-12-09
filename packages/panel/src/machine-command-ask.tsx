@@ -6,10 +6,10 @@ import {
   type MachineCommandDecision,
 } from "@repo/host/contract";
 import { AppAsk, CommandAsk } from "@repo/ui";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { pressMutation } from "./act-mutations.js";
 import { copyThroughShell } from "./copy-feedback.js";
-import { appStateQuery, selectMachineCommands } from "./use-app-state.js";
+import { selectMachineCommands, useAppStateSlice } from "./use-app-state.js";
 import { useHeldThroughExit } from "./use-held-through-exit.js";
 
 function firstAsk(asks: readonly MachineCommandAsk[] | undefined): MachineCommandAsk | undefined {
@@ -21,9 +21,7 @@ function iconAddress(iconPng: string | undefined): string | undefined {
 }
 
 export function MachineCommandAskDialog(): React.JSX.Element | null {
-  const waiting = firstAsk(
-    useQuery({ ...appStateQuery, select: selectMachineCommands }).data?.asks,
-  );
+  const waiting = firstAsk(useAppStateSlice(selectMachineCommands)?.asks);
 
   const { mutate: answerAsk } = useMutation(pressMutation(ACT_KIND.MACHINE_COMMAND_ANSWER));
   const { held: ask, onExited } = useHeldThroughExit(waiting);
