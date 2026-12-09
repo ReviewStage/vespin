@@ -40,8 +40,6 @@ export const TEXT_SIZE = {
 
 export const PROSE_SIZE = TEXT_SIZE.BODY;
 
-export const PROSE_LEADING = 1.35;
-
 export const ROLE_SIZE = {
   ROW_TITLE: TEXT_SIZE.BODY,
   WRITER: TEXT_SIZE.BODY,
