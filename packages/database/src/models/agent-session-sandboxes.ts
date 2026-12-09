@@ -5,7 +5,11 @@ import { Database, type DatabaseServices, type StoreFailure } from "../core/quer
 import { agentTable } from "../schemas/agent.js";
 import { agentSessionSandboxTable } from "../schemas/agent-session-sandbox.js";
 import { conversations } from "../schemas/storage.js";
-import { type SessionClaimBusy, withSessionClaim } from "./session-claims.js";
+import {
+  type SessionClaimBusy,
+  type SessionClaimLost,
+  withSessionClaim,
+} from "./session-claims.js";
 
 type SessionSandboxEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -328,7 +332,7 @@ export function settledSessionSandbox<E, R>(
   settle: Effect.Effect<SessionSandboxInstance, E, R>,
 ): Effect.Effect<
   SessionSandboxInstance,
-  E | SessionClaimBusy | StoreFailure,
+  E | SessionClaimBusy | SessionClaimLost | StoreFailure,
   Exclude<R, Scope.Scope> | DatabaseServices
 > {
   return withSessionClaim(
@@ -354,7 +358,7 @@ export function openedSessionSandbox<A extends { readonly instanceId: string }, 
   open: (recorded: string | undefined) => Effect.Effect<A, E, R>,
 ): Effect.Effect<
   { readonly opened: A; readonly replaced: string | undefined },
-  E | SessionClaimBusy | StoreFailure,
+  E | SessionClaimBusy | SessionClaimLost | StoreFailure,
   Exclude<R, Scope.Scope> | DatabaseServices
 > {
   return withSessionClaim(

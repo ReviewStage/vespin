@@ -16,7 +16,7 @@ import {
   snapshotStillNeeded,
 } from "@repo/database/models/agent-session-sandboxes";
 import { recordAgentSandboxOwner } from "@repo/database/models/sandbox-owners";
-import type { SessionClaimBusy } from "@repo/database/models/session-claims";
+import type { SessionClaimBusy, SessionClaimLost } from "@repo/database/models/session-claims";
 import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import {
   isSandboxError,
@@ -74,6 +74,8 @@ const INSTANCE_UNREAD = "the agent's sandbox instance could not be read";
 const INSTANCE_UNSETTLED = "the agent's sandbox instance could not be recorded";
 
 const SESSION_HELD = "another open holds the agent's session";
+
+const SESSION_LOST = "the agent's session was taken over while it opened";
 
 const SANDBOX_OWNER_UNRECORDED = "the agent's sandbox owner could not be recorded";
 
@@ -248,14 +250,24 @@ export const withPlacedRecordedSandbox = <A, R>(
     ),
   );
 
-const claimUnavailable = (failure: SessionClaimBusy | StoreFailure) =>
+const CLAIM_DETAIL = {
+  SessionClaimBusy: SESSION_HELD,
+  SessionClaimLost: SESSION_LOST,
+} as const;
+
+const claimUnavailable = (failure: SessionClaimBusy | SessionClaimLost | StoreFailure) =>
   new SandboxUnavailable({
     retryable: true,
-    detail: Predicate.isTagged(failure, "SessionClaimBusy") ? SESSION_HELD : INSTANCE_UNSETTLED,
+    detail:
+      Predicate.isTagged(failure, "SessionClaimBusy") ||
+      Predicate.isTagged(failure, "SessionClaimLost")
+        ? CLAIM_DETAIL[failure._tag]
+        : INSTANCE_UNSETTLED,
   });
 
-const sandboxErrorOfClaimed = (failure: SandboxError | SessionClaimBusy | StoreFailure) =>
-  isSandboxError(failure) ? failure : claimUnavailable(failure);
+const sandboxErrorOfClaimed = (
+  failure: SandboxError | SessionClaimBusy | SessionClaimLost | StoreFailure,
+) => (isSandboxError(failure) ? failure : claimUnavailable(failure));
 
 export const settledSandboxName = (
   sessionId: string,
