@@ -10,23 +10,26 @@ case "$(uname -m)" in
     ;;
 esac
 
-readonly browsers=/usr/local/lib/node_modules/playwright/node_modules/playwright-core/.local-browsers
-readonly cursor_platform="/opt/agent/cursor-sdk/node_modules/@cursor/sdk-linux-${arch}"
-readonly runner=/opt/agent/agent-runner
-readonly display=98
-readonly devtools=9398
+readonly probe_seconds=300
+export arch debian
+declare -rx browsers=/usr/local/lib/node_modules/playwright/node_modules/playwright-core/.local-browsers
+declare -rx cursor_platform="/opt/agent/cursor-sdk/node_modules/@cursor/sdk-linux-${arch}"
+declare -rx runner=/opt/agent/agent-runner
+declare -rx display=98
+declare -rx devtools=9398
 export NODE_PATH=/usr/local/lib/node_modules
 export PLAYWRIGHT_BROWSERS_PATH="$browsers"
 export GH_STACK_NO_UPDATE_NOTIFIER=1
 
-work=$(mktemp -d)
+work=$(mktemp -d) || exit 1
+export work
 cd "$work" || exit 1
 failed=()
 
 check() {
   local name=$1 out
   shift
-  if out=$("$@" 2>&1 < /dev/null); then
+  if out=$(timeout --kill-after=10 "$probe_seconds" bash -u -o pipefail -c '"$@"' "$name" "$@" 2>&1 < /dev/null); then
     printf 'ok    %-22s %s\n' "$name" "$(head -n 1 <<< "$out" | cut -c 1-100)"
   else
     printf 'FAIL  %-22s\n%s\n' "$name" "$(tail -n 20 <<< "$out")"
@@ -142,6 +145,10 @@ docker_engine() {
     && docker info --format 'daemon {{.ServerVersion}} on {{.Architecture}}'
   held=$?
   docker image rm --force "$tag" > /dev/null 2>&1
+  if [ "$held" -ne 0 ] && [ -f /var/log/dockerd.log ]; then
+    echo "dockerd.log:"
+    tail -n 10 /var/log/dockerd.log
+  fi
   return "$held"
 }
 
@@ -159,10 +166,19 @@ codex_sandbox() {
 
 runner_unit() {
   node -e "require('$runner/sentry_cpu_profiler-linux-${arch}-glibc-137.node')" || return 1
+  local exited
   env -u APP_RUNNER_TOKEN timeout 60 node "$runner/agent-runner.mjs" < /dev/null > runner.out 2>&1
-  grep 'APP_RUNNER_TOKEN is not set' runner.out > /dev/null || { cat runner.out; return 1; }
+  exited=$?
+  if [ "$exited" -ne 1 ] || ! grep 'APP_RUNNER_TOKEN is not set' runner.out > /dev/null; then
+    echo "runner exited $exited"
+    cat runner.out
+    return 1
+  fi
   echo "bundle starts and the ${arch} profiler loads"
 }
+
+export -f architecture tmux_session ripgrep zstd_round_trip phone_video heic_decoder recording_encoder \
+  agent_browser headless_pdf gtk docker_engine cursor_sdk codex_sandbox runner_unit
 
 check architecture architecture
 check node node --version
