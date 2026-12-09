@@ -28,6 +28,7 @@ const IMAGE_ARGS = {
 
 interface NodeDownload {
   readonly name: string;
+  readonly stage: string;
   readonly archive: string;
   readonly sha256: string;
 }
@@ -57,6 +58,15 @@ interface AgentPins {
   readonly provisionPins: Readonly<Record<string, string>>;
   readonly hostNodeDownloads: readonly NodeDownload[];
   readonly hostDockerfile: string;
+}
+
+function dockerfileStages(dockerfile: string): ReadonlyMap<string, string> {
+  const stages = new Map<string, string>();
+  for (const block of dockerfile.split(/^(?=FROM )/mu)) {
+    const stage = /^FROM \S+ AS (\S+)$/mu.exec(block.split("\n", 1)[0] ?? "")?.[1];
+    if (stage !== undefined) stages.set(stage, block);
+  }
+  return stages;
 }
 
 function pinProblems(pins: AgentPins): readonly string[] {
@@ -118,16 +128,26 @@ function pinProblems(pins: AgentPins): readonly string[] {
     differ(`${DOCKERFILE}'s ${arg} against ${pin}`, pins.imageArgs[arg], pinned[arg]);
     differ(`${PROVISION}'s ${arg} against ${pin}`, pins.provisionPins[arg], pinned[arg]);
   }
-  for (const node of pins.hostNodeDownloads) {
-    if (
-      !pins.hostDockerfile.includes(`ADD --checksum=sha256:${node.sha256} \\\n    ${node.archive} `)
-    ) {
-      problems.push(
-        `${HOST_DOCKERFILE} downloads no ${node.name}: ${node.archive} at ${node.sha256}`,
-      );
-    }
-  }
+  problems.push(...nodeDownloadProblems(pins.hostDockerfile, pins.hostNodeDownloads));
   return problems;
+}
+
+export function nodeDownloadProblems(
+  dockerfile: string,
+  downloads: readonly NodeDownload[],
+): readonly string[] {
+  const stages = dockerfileStages(dockerfile);
+  return downloads
+    .filter(
+      (node) =>
+        !(stages.get(node.stage) ?? "").includes(
+          `ADD --checksum=sha256:${node.sha256} \\\n    ${node.archive} `,
+        ),
+    )
+    .map(
+      (node) =>
+        `${HOST_DOCKERFILE}'s ${node.stage} stage downloads no ${node.name}: ${node.archive} at ${node.sha256}`,
+    );
 }
 
 function assignedValues(root: string, file: string, assignment: RegExp): Record<string, string> {
@@ -141,12 +161,14 @@ function assignedValues(root: string, file: string, assignment: RegExp): Record<
 }
 
 function nodeDownloads(pins: Record<string, unknown>): NodeDownload[] {
+  const debianArch = record(pins.DEBIAN_ARCH, "DEBIAN_ARCH");
   return Object.entries(record(pins.NODE_LINUX_PINS, "NODE_LINUX_PINS")).map(([arch, value]) => {
     const name = `NODE_LINUX_PINS.${arch}`;
     const pin = record(value, name);
 
     return {
       name,
+      stage: `node-${text(debianArch[arch], `DEBIAN_ARCH.${arch}`)}`,
       archive: text(pin.ARCHIVE, `${name}.ARCHIVE`),
       sha256: text(pin.SHA256, `${name}.SHA256`),
     };
