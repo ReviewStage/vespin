@@ -15,9 +15,12 @@ import {
   CONVERSATION_MEDIA_TYPE,
   CONVERSATION_PICTURE_BOUNDS,
 } from "@repo/features/conversation-picture-wire";
+import { INBOX_ASK, INBOX_STATUS } from "@repo/features/inbox-wire";
+import type { WireBoundaryInput } from "@repo/wire";
 import { m4aBytes, pngBytes } from "@repo/wire/testing";
 import { Effect, Layer, Option } from "effect";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../../core.js";
+import { agentInboxItemOfKey } from "../../inbox/inbox-store.js";
 import { SlackBot, slackBotOver } from "../../slack/slack-bot.js";
 import { keepStoredPictures } from "../../storage/attachment-keeps.js";
 import {
@@ -241,6 +244,65 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
           uploaded.every((key) => tombstones.some((each) => each.key === key)),
           "every key the sandbox uploaded to is tombstoned",
         );
+      }),
+  );
+});
+
+const asked = (manager: Agent, fields: Record<string, WireBoundaryInput>) =>
+  runSendToUser(callOf(manager, randomUUID()), unparsedWire(fields), sandboxWithScreenshot).pipe(
+    Effect.provideService(SlackBot, NO_SLACK),
+  );
+
+const QUEUE_ASK = {
+  type: INBOX_ASK.DECIDE,
+  options: [{ label: "Postgres outbox" }, { label: "Redis" }],
+} as const;
+
+const REGION_ASK = {
+  type: INBOX_ASK.DECIDE,
+  options: [{ label: "us-east" }, { label: "eu-west" }],
+} as const;
+
+it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
+  it.effect(
+    "an ask beside an open one in its thread is refused with that ask's words, and taken once it names that ask as the one it replaces",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+        const poster = { userId: manager.userId, agentId: manager.id };
+
+        const first = yield* asked(manager, {
+          text: "Which queue sends the invitation emails?",
+          ask: QUEUE_ASK,
+        });
+
+        assert.equal(first.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(first));
+        const queueKey = String(first.message_id);
+
+        const beside = yield* asked(manager, {
+          text: "Which region hosts it?",
+          thread_ts: queueKey,
+          ask: REGION_ASK,
+        });
+
+        assert.equal(beside.status, ACTION_RESULT_STATUS.REJECTED, JSON.stringify(beside));
+        assert.match(String(beside.reason), /Which queue sends the invitation emails\?/u);
+        assert.match(String(beside.reason), new RegExp(queueKey, "u"));
+        const chat = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
+        assert.equal(chat.length, 1, "the refused ask wrote no chat line");
+        const standing = yield* agentInboxItemOfKey(poster, queueKey);
+        assert.equal(Option.getOrThrow(standing).status, INBOX_STATUS.OPEN);
+
+        const folded = yield* asked(manager, {
+          text: "Which queue sends the invitation emails, and which region hosts it?",
+          thread_ts: queueKey,
+          ask: { type: INBOX_ASK.ANSWER },
+          replaces: queueKey,
+        });
+
+        assert.equal(folded.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(folded));
+        const replaced = yield* agentInboxItemOfKey(poster, queueKey);
+        assert.equal(Option.getOrThrow(replaced).status, INBOX_STATUS.CLOSED);
       }),
   );
 });
