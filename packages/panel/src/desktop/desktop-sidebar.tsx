@@ -79,6 +79,7 @@ import {
   useInboxDoor,
 } from "../places/routed-doors.js";
 import { ROUTED_PLACE, useWindowPlaceOf } from "../places/routed-places.js";
+import { useScrollKept } from "../places/scroll-kept.js";
 import type { NavigationHistory } from "../places/window-history.js";
 import {
   type HistoryPage,
@@ -554,6 +555,8 @@ function SidebarColumn({
   useFirstUsableSpan(tasks);
   const body = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement | null>(null);
+  const scrollPlace = useCallback(() => sidebar.scroll, [sidebar.scroll]);
+  useScrollKept(scroller, tab === PANEL_TAB.SETTINGS ? undefined : scrollPlace);
   const runs = useVirtualRuns();
   const finding = useFindOpen();
 

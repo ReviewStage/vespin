@@ -17,7 +17,7 @@ import {
   useRouter,
 } from "@tanstack/react-router";
 import { Schema } from "effect";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { App } from "./app.js";
 import {
@@ -40,6 +40,7 @@ import {
   prefetchAgentPlaces,
 } from "./desktop/pages-on-demand.js";
 import { notePlaceAsked, notePlaceDrawn } from "./panel-spans.js";
+import { DocumentPlaces, DocumentPlacesContext } from "./places/scroll-kept.js";
 import { movesNowhere } from "./places/window-steps.js";
 import {
   adminRouteStands,
@@ -588,7 +589,6 @@ export function createPanelRouter(history: RouterHistory, queryClient: QueryClie
     context: { queryClient, access: UNREAD_ROUTE_ACCESS },
     parseSearch: readSearch,
     stringifySearch: writeSearch,
-    scrollRestoration: true,
   });
 
   commitNewRoutesAtOnce(router);
@@ -674,7 +674,13 @@ export function PanelRouterProvider({
     void router.invalidate();
   }, [router, access]);
 
-  return <RouterProvider router={router} context={{ access }} />;
+  const [documentPlaces] = useState(() => new DocumentPlaces(router.history));
+
+  return (
+    <DocumentPlacesContext value={documentPlaces}>
+      <RouterProvider router={router} context={{ access }} />
+    </DocumentPlacesContext>
+  );
 }
 
 declare module "@tanstack/react-router" {
