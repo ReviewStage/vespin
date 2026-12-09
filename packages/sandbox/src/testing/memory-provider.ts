@@ -93,6 +93,7 @@ export interface MemorySandboxHooks {
   ) => CommandRun | undefined | Promise<CommandRun | undefined>;
   readonly start?: (command: MemoryCommand, sandbox: MemorySandboxRecord) => void | Promise<void>;
   readonly creating?: (label: string) => Promise<void>;
+  readonly destroying?: (name: string) => Promise<void>;
   readonly refuse?: (
     call: MemoryCall,
     name: string,
@@ -739,6 +740,8 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
         list: async () =>
           [...state.sandboxes.keys()].map((name) => ({ instance: boxOf(name), instanceId: name })),
         destroy: async (_config, name) => {
+          await hooks.destroying?.(name);
+
           if (notFound(MEMORY_CALL.DESTROY, name)) return;
           const record = recordOf({ name });
 
