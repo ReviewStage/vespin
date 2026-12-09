@@ -183,7 +183,7 @@ export function FeedCard({
   place: string;
   title?: string | undefined;
   glyph?: ReactNode;
-  onOpenPlace: () => void;
+  onOpenPlace?: (() => void) | undefined;
   unread?: boolean | undefined;
   need?: string | undefined;
   reminder?: FeedCardReminder | undefined;

@@ -1,4 +1,6 @@
-import { AGENT_KIND, AGENT_STATUS, type ListedAgent } from "./agent-wire.js";
+import type { UsageLimitAgent } from "@repo/wire/ui-messages";
+import { usageLimitAgentOf } from "./agent-runtime-models.js";
+import { AGENT_FAILURE, AGENT_KIND, AGENT_STATUS, type ListedAgent } from "./agent-wire.js";
 import { RESOLVE } from "./inbox-ask-words.js";
 import {
   INBOX_PREVIEW_TAIL,
@@ -25,6 +27,7 @@ import {
 import { chatAskMessage } from "./manager-chat-ask.js";
 import type { ManagerThreadMessage, ManagerThreadView } from "./manager-threads-live.js";
 import { MENTION_KIND, mentionsIn } from "./mention-link.js";
+import { providerOf } from "./model-label.js";
 import { readsUnread } from "./read-mark.js";
 import { TASK_STATUS, type TaskStatus } from "./task-wire.js";
 import { countWords } from "./words.js";
@@ -144,10 +147,16 @@ export type FeedAgent = Pick<
   | "markedUnread"
 >;
 
+export interface FeedLimitReached<Agent> {
+  readonly limit: UsageLimitAgent;
+  readonly agents: readonly Agent[];
+}
+
 export interface FeedAgentFailed<Agent extends FeedAgent = FeedAgent> extends FeedStanding {
   readonly kind: typeof FEED_ENTRY.AGENT_FAILED;
   readonly agent: Agent;
   readonly failedAt: number;
+  readonly limitReached?: FeedLimitReached<Agent> | undefined;
 }
 
 export type FeedEntry<
@@ -725,6 +734,51 @@ export function inboxFeedEntries<Holder, Item extends InboxRow, Agent extends Fe
   return [...items, ...managers, ...failed];
 }
 
+type LimitedAgent = FeedAgent & Pick<ListedAgent, "model" | "turn">;
+
+function limitOf(agent: LimitedAgent): UsageLimitAgent | undefined {
+  return agent.turn?.failure === AGENT_FAILURE.PLAN_LIMIT
+    ? usageLimitAgentOf(providerOf(agent.model))
+    : undefined;
+}
+
+function limitEntry<Agent extends LimitedAgent>(
+  limit: UsageLimitAgent,
+  first: FeedAgentFailed<Agent>,
+  rest: readonly FeedAgentFailed<Agent>[],
+): FeedAgentFailed<Agent> {
+  const newestFirst = [first, ...rest].toSorted((a, b) => b.failedAt - a.failedAt);
+  const newest = newestFirst[0] ?? first;
+
+  return {
+    ...newest,
+    unread: newestFirst.some((each) => each.unread),
+    limitReached: { limit, agents: newestFirst.map((each) => each.agent) },
+  };
+}
+
+export function limitGroupedEntries<Holder, Item extends InboxRow, Agent extends LimitedAgent>(
+  entries: readonly FeedEntry<Holder, Item, Agent>[],
+): readonly FeedEntry<Holder, Item, Agent>[] {
+  const limited = new Map<UsageLimitAgent, [FeedAgentFailed<Agent>, ...FeedAgentFailed<Agent>[]]>();
+  const rest: FeedEntry<Holder, Item, Agent>[] = [];
+
+  for (const entry of entries) {
+    const limit = entry.kind === FEED_ENTRY.AGENT_FAILED ? limitOf(entry.agent) : undefined;
+
+    const held = limit === undefined ? undefined : limited.get(limit);
+
+    if (entry.kind !== FEED_ENTRY.AGENT_FAILED || limit === undefined) rest.push(entry);
+    else if (held === undefined) limited.set(limit, [entry]);
+    else held.push(entry);
+  }
+
+  return [
+    ...rest,
+    ...[...limited].map(([limit, [first, ...others]]) => limitEntry(limit, first, others)),
+  ];
+}
+
 export interface MessageReminder {
   readonly messageId: string;
   readonly due: boolean;
@@ -1019,6 +1073,7 @@ export function feedBadge(entries: readonly FeedStanding[]): FeedBadgeAt {
 
 export interface FeedEntryRead<Item extends InboxRow> {
   readonly mark: { readonly agentId: string; readonly thread: string | undefined } | undefined;
+  readonly alsoAgentIds: readonly string[];
   readonly items: readonly Item[];
   readonly dueItems: readonly FeedDueItem<Item>[];
 }
@@ -1030,6 +1085,7 @@ export function feedEntryRead<Holder, Item extends InboxRow, Agent extends FeedA
     case FEED_ENTRY.TASK_THREAD:
       return {
         mark: undefined,
+        alsoAgentIds: [],
         items: [entry.item],
         dueItems: entry.dueAt === undefined ? [] : [{ item: entry.item, dueAt: entry.dueAt }],
       };
@@ -1038,6 +1094,7 @@ export function feedEntryRead<Holder, Item extends InboxRow, Agent extends FeedA
 
       return {
         mark: { agentId: entry.thread.agentId, thread: entry.thread.rootId },
+        alsoAgentIds: [],
         items,
         dueItems: entry.dueAsks.flatMap(({ itemId, dueAt }) => {
           const item = items.find((each) => each.id === itemId);
@@ -1048,7 +1105,14 @@ export function feedEntryRead<Holder, Item extends InboxRow, Agent extends FeedA
     }
 
     case FEED_ENTRY.AGENT_FAILED:
-      return { mark: { agentId: entry.agent.id, thread: undefined }, items: [], dueItems: [] };
+      return {
+        mark: { agentId: entry.agent.id, thread: undefined },
+        alsoAgentIds: (entry.limitReached?.agents ?? [])
+          .map((agent) => agent.id)
+          .filter((agentId) => agentId !== entry.agent.id),
+        items: [],
+        dueItems: [],
+      };
     default: {
       const unknown: never = entry;
 

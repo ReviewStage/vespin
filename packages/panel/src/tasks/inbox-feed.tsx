@@ -16,6 +16,7 @@ import {
   type FeedFresh,
   type FeedLaid,
   type FeedLaidOut,
+  type FeedLimitReached,
   type FeedManagerThread,
   type FeedOrder,
   type FeedSection,
@@ -34,6 +35,7 @@ import {
   feedUnreadCount,
   INBOX_FEED_WORDS,
   inboxFeedEntries,
+  limitGroupedEntries,
 } from "@repo/features/inbox-feed-model";
 import {
   holderName,
@@ -100,6 +102,7 @@ import { READ_MARK, type ReadMark } from "@repo/features/read-mark";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { type ShownHolds, type ShownReply, shownHolds } from "@repo/features/shown-replies-model";
 import { SURFACE_KIND } from "@repo/features/surface-open";
+import { usageLimitTitle } from "@repo/features/usage-limit-words";
 import { loadingWords, readFailedWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
@@ -116,6 +119,7 @@ import {
   GROUP_LOOK,
   GroupHeader,
   GroupSectionBody,
+  HarnessMark,
   IconButton,
   joinRefs,
   type KeptPlace,
@@ -196,7 +200,7 @@ import { showToast } from "../toast.js";
 import { toastChip } from "../toast-chip.js";
 import { pressTakeBack, type TakeBackWrite } from "../undo-stack.js";
 import { useWindowReturned } from "../use-page-visible.js";
-import { agentName } from "./agent-model.js";
+import { agentName, providerOf } from "./agent-model.js";
 import { AgentPicturesProvider, useAgentPictureDoor } from "./agent-pictures.js";
 import { type AgentSubject, lineSubject } from "./agent-ref.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
@@ -240,6 +244,7 @@ import { InboxPictures } from "./inbox-pictures.js";
 import { type ItemInboxes, itemInboxes } from "./item-inboxes.js";
 import { sameFields, useKept as useKeptWhile } from "./kept-draws.js";
 import { KeysSheet, type SheetGroup } from "./keys-sheet.js";
+import { LimitMove } from "./limit-move.js";
 import {
   ChatMessageAsk,
   ItemReplyBox,
@@ -465,7 +470,9 @@ function readSeen(
   acts: FeedActs,
   drafted: ItemDrafted,
 ): void {
-  const { mark, items } = feedEntryRead(entry);
+  const { mark, alsoAgentIds, items } = feedEntryRead(entry);
+
+  for (const agentId of alsoAgentIds) acts.markAgent({ agentId, readMark: READ_MARK.READ });
 
   if (mark !== undefined) {
     acts.markAgent(
@@ -2041,6 +2048,95 @@ function ManagerThreadCard({
   );
 }
 
+function LimitedAgentMessage({
+  agent,
+  failedAt,
+  doors,
+  entry,
+}: {
+  agent: ListedAgent;
+  failedAt: number;
+  doors: CardDoors;
+  entry: FeedAgentFailed<ListedAgent>;
+}): React.JSX.Element {
+  const { tasks, agents, acts } = doors;
+  const task = useNamedTask(agent.taskId ?? undefined, tasks.typedNames);
+  const label = agentName(agent, agents.models);
+
+  const open = () => {
+    readEntry(entry, acts);
+
+    if (agent.taskId === null) tasks.agentView.onOpen(agent.id);
+    else tasks.onShowAgent(agent.taskId, agent.id);
+  };
+
+  const actions = useMessageActions({
+    words: "",
+    link:
+      agent.taskId === null
+        ? { kind: LINK_DESTINATION.AGENT, agentId: agent.id }
+        : { kind: LINK_DESTINATION.AGENT, taskId: agent.taskId, agentId: agent.id },
+    onMarkUnread: () => acts.markAgent({ agentId: agent.id, readMark: READ_MARK.UNREAD }),
+  });
+
+  return (
+    <FeedMessage
+      messageId={agent.id}
+      writer={{
+        kind: FEED_WRITER.AGENT,
+        subject: listedSubject(agent, agents.models, tasks.me),
+        name: label,
+        face: undefined,
+        models: agents.models,
+        onOpen: open,
+      }}
+      at={failedAt}
+      actions={actions}
+      under={<LimitMove agents={[agent]} control={agents} />}
+    >
+      <QuietWords>{task?.name ?? label}</QuietWords>
+    </FeedMessage>
+  );
+}
+
+function LimitReachedCard({
+  entry,
+  limitReached,
+  doors,
+}: {
+  entry: FeedAgentFailed<ListedAgent>;
+  limitReached: FeedLimitReached<ListedAgent>;
+  doors: CardDoors;
+}): React.JSX.Element {
+  const current = useCurrentCard(entry.key);
+  const title = usageLimitTitle({ agent: limitReached.limit, resetsAt: null });
+  const provider = providerOf(entry.agent.model);
+  usePlaceName(entry.key, title);
+  const [first, ...rest] = limitReached.agents;
+
+  return (
+    <FeedCard
+      place={title}
+      glyph={provider === undefined ? undefined : <HarnessMark provider={provider} />}
+      unread={entry.unread}
+      current={current}
+    >
+      {limitReached.agents.map((agent) => (
+        <LimitedAgentMessage
+          key={agent.id}
+          agent={agent}
+          failedAt={agent.settledAt ?? entry.failedAt}
+          doors={doors}
+          entry={entry}
+        />
+      ))}
+      {first === undefined || rest.length === 0 ? null : (
+        <LimitMove agents={[first, ...rest]} control={doors.agents} all />
+      )}
+    </FeedCard>
+  );
+}
+
 function AgentFailedCard({
   entry,
   doors,
@@ -2144,7 +2240,11 @@ function FeedEntryCard({
     case FEED_ENTRY.MANAGER_THREAD:
       return <ManagerThreadCard entry={entry} doors={doors} near={near} />;
     case FEED_ENTRY.AGENT_FAILED:
-      return <AgentFailedCard entry={entry} doors={doors} />;
+      return entry.limitReached === undefined ? (
+        <AgentFailedCard entry={entry} doors={doors} />
+      ) : (
+        <LimitReachedCard entry={entry} limitReached={entry.limitReached} doors={doors} />
+      );
     default:
       return absurd(entry);
   }
@@ -2918,7 +3018,10 @@ function OpenedFeed({
   );
 
   const entries = useMemo(
-    () => inboxFeedEntries({ groups, threads, agents: failed, readerId, now, managerId }),
+    () =>
+      limitGroupedEntries(
+        inboxFeedEntries({ groups, threads, agents: failed, readerId, now, managerId }),
+      ),
     [groups, threads, failed, readerId, now, managerId],
   );
 
