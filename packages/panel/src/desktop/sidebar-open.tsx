@@ -15,22 +15,33 @@ import type { SidePanelControl } from "../tasks/use-side-panel.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import type { OpenedTask } from "./task-actions.js";
 
-const OPENING_FIELDS = [
-  "boundFor",
-  "taskView",
-  "activeTaskId",
-  "region",
-  "mainTabs",
-  "sidePanel",
-  "agents",
-  "taskPlaceStands",
-  "agentView",
-  "taskOnScreen",
+const SIDEBAR_FIELDS = [
+  "agentsCarried",
+  "copy",
+  "listFailed",
+  "listFailure",
+  "listKept",
+  "listStanding",
+  "me",
+  "moveTask",
+  "newTask",
+  "onChangeRepository",
+  "onChooseWorkspace",
+  "onMoveTask",
+  "onOpenHistory",
+  "onRetryList",
+  "onShowAgent",
+  "onShowPanelTab",
+  "placeLeave",
+  "shown",
+  "signedIn",
+  "typedNames",
+  "typedNamesNow",
+  "workspace",
+  "workspaces",
 ] as const satisfies readonly (keyof TasksControl)[];
 
-type OpeningField = (typeof OPENING_FIELDS)[number];
-
-export type SidebarTasksControl = Omit<TasksControl, OpeningField> & {
+export type SidebarTasksControl = Pick<TasksControl, (typeof SIDEBAR_FIELDS)[number]> & {
   readonly sidePanel: Pick<SidePanelControl, "pins" | "onPlacePins" | "onUnpin">;
   readonly agents: Pick<TaskAgentsControl, "models">;
   readonly agentView: Pick<TasksControl["agentView"], "onOpen">;
@@ -73,13 +84,10 @@ function openStore(first: SidebarOpen): OpenStore {
 const SidebarOpenContext = createContext<OpenStore | undefined>(undefined);
 
 function heldOf(tasks: TasksControl): SidebarTasksControl {
-  const opening: readonly string[] = OPENING_FIELDS;
-  const held = Object.fromEntries(Object.entries(tasks).filter(([key]) => !opening.includes(key)));
   const { pins, onPlacePins, onUnpin } = tasks.sidePanel;
 
-  // SAFETY: `held` is the tab's own fields less the opening ones, which is the column's tab without its side panel, agents, and agent view, given here.
   return {
-    ...(held as Omit<TasksControl, OpeningField>),
+    ...Struct.pick(tasks, SIDEBAR_FIELDS),
     sidePanel: { pins, onPlacePins, onUnpin },
     agents: { models: tasks.agents.models },
     agentView: { onOpen: tasks.agentView.onOpen },
