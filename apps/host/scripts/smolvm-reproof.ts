@@ -1094,24 +1094,61 @@ const appMachines = async (run: Run, within: number) =>
         !name.startsWith(`${NAME_PREFIX}-`) && !name.startsWith(SMOLVM_STATE.SEED_BUILDER_PREFIX),
     );
 
-const archiveWatched = async (run: Run, before: readonly string[], availBefore: number) => {
+const vmFolders = (run: Run, name: string) => {
+  const cache = smolvmCache(run.settings.state);
+
+  return cache === undefined
+    ? undefined
+    : [join(cache, SMOLVM_STATE.VMS, vmDirHash(name)), pausedRamDir(cache, name)];
+};
+
+const archiveWatched = async (run: Run, before: readonly string[]) => {
   const started = performance.now();
-  let goneAt: { name: string; ms: number } | undefined;
+  const left = () => started + WAIT.ARCHIVE_MS - performance.now();
+  let gone: { names: readonly string[]; ms: number } | undefined;
 
-  while (performance.now() - started < WAIT.ARCHIVE_MS) {
-    const now = await appMachines(run, started + WAIT.ARCHIVE_MS - performance.now());
-    const gone = before.find((name) => !now.includes(name));
-    goneAt ??= gone === undefined ? undefined : { name: gone, ms: performance.now() - started };
-    const { avail } = dfKib(run.settings.state);
+  while (left() > 0) {
+    if (gone === undefined) {
+      const now = await appMachines(run, left());
+      const names = before.filter((name) => !now.includes(name));
+      gone = names.length === 0 ? undefined : { names, ms: performance.now() - started };
+    }
 
-    if (goneAt !== undefined && avail > availBefore)
-      return { goneAt, avail, ms: performance.now() - started };
-    await sleep(
-      Math.max(0, Math.min(WAIT.ARCHIVE_EVERY_MS, started + WAIT.ARCHIVE_MS - performance.now())),
+    const [only] = gone?.names ?? [];
+    const folders = gone?.names.length === 1 && only !== undefined ? vmFolders(run, only) : [];
+
+    if (gone !== undefined && !(folders ?? []).some((folder) => existsSync(folder))) {
+      return { gone, ms: performance.now() - started };
+    }
+
+    await sleep(Math.max(0, Math.min(WAIT.ARCHIVE_EVERY_MS, left())));
+  }
+
+  return { gone, ms: performance.now() - started };
+};
+
+const archiveDiskReported = (run: Run, name: string, kibBefore: number | undefined) => {
+  const folders = vmFolders(run, name);
+
+  if (folders === undefined || kibBefore === undefined) {
+    return report(
+      run,
+      OUTCOME.FAIL,
+      "archive frees the VM's disk",
+      `— unknown, smolvm's cache folder was not found under ${run.settings.state}`,
     );
   }
 
-  return { goneAt, avail: dfKib(run.settings.state).avail, ms: performance.now() - started };
+  const standing = folders.filter((folder) => existsSync(folder));
+
+  checked(
+    run,
+    standing.length === 0,
+    "archive frees the VM's disk",
+    standing.length === 0
+      ? `${name}'s folders are gone (${kibBefore} KiB by du before the archive)`
+      : `still on disk: ${standing.join(", ")}`,
+  );
 };
 
 const archiveStep = async (run: Run) => {
@@ -1129,16 +1166,24 @@ const archiveStep = async (run: Run) => {
     );
   }
 
+  const dfBefore = dfKib(run.settings.state);
+
+  const kibBefore = new Map(
+    before.map((name) => {
+      const folders = vmFolders(run, name);
+
+      return [name, folders === undefined ? undefined : sum(folders.map(kib))];
+    }),
+  );
+
   process.stdout.write(`The app's VMs now: ${before.join(", ")}\n`);
   const prompt = createInterface({ input: process.stdin, output: process.stdout });
   prompt.on("SIGINT", () => interruptedBy(run));
 
   const answer = await prompt
     .question(
-      "Archive one host agent in the app, then press Enter at once (s then Enter skips): ",
-      {
-        signal: run.stop.signal,
-      },
+      "Archive exactly one host agent in the app and nothing else, then press Enter at once (s then Enter skips): ",
+      { signal: run.stop.signal },
     )
     .catch(() => {
       throw interrupted();
@@ -1146,16 +1191,39 @@ const archiveStep = async (run: Run) => {
     .finally(() => prompt.close());
 
   if (answer.trim() === "s") return report(run, OUTCOME.INFO, "archive", "— skipped at the prompt");
-  const { avail: availBefore } = dfKib(run.settings.state);
-  const watched = await archiveWatched(run, before, availBefore);
+  const { gone, ms } = await archiveWatched(run, before);
+  const dfAfter = dfKib(run.settings.state);
+  const [only] = gone?.names ?? [];
 
-  checked(
+  if (gone === undefined || only === undefined) {
+    report(
+      run,
+      OUTCOME.FAIL,
+      "archive deletes the VM within 5 minutes",
+      `— no VM left smolvm's list in ${seconds(ms)}`,
+    );
+  } else if (gone.names.length > 1) {
+    report(
+      run,
+      OUTCOME.FAIL,
+      "archive deletes the VM within 5 minutes",
+      `— ${gone.names.length} VMs left at once (${gone.names.join(", ")}), so the archived one can't be told apart; archive exactly one agent during this step`,
+    );
+  } else {
+    report(
+      run,
+      OUTCOME.PASS,
+      "archive deletes the VM within 5 minutes",
+      `${only} left smolvm's list ${seconds(gone.ms)} after Enter`,
+    );
+    archiveDiskReported(run, only, kibBefore.get(only));
+  }
+
+  report(
     run,
-    watched.goneAt !== undefined && watched.avail > availBefore,
-    "archive deletes the VM within 5 minutes",
-    watched.goneAt === undefined
-      ? `no VM went in ${seconds(watched.ms)}`
-      : `${watched.goneAt.name} gone ${seconds(watched.goneAt.ms)} after Enter; df Avail ${availBefore} → ${watched.avail} KiB at ${seconds(watched.ms)}`,
+    OUTCOME.INFO,
+    "archive df",
+    `Avail ${dfBefore.avail} → ${dfAfter.avail} KiB from before the prompt to ${seconds(ms)} after Enter (volume-wide, other writes count too)`,
   );
 
   await measured(run, "3", "one agent archived in the app");
