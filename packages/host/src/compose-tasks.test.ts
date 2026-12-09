@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
@@ -35,7 +36,7 @@ import {
 import { COMMENT_SUBJECT, TASK_CALL_FAILURE, TASKS_READ } from "@repo/features/tasks-view";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import type { ExperimentChoices } from "@repo/settings";
-import { entityPool } from "@repo/sync";
+import { type EntityPool, entityPool } from "@repo/sync";
 import {
   Deferred,
   Duration,
@@ -46,6 +47,7 @@ import {
   Layer,
   Option,
   PlatformError,
+  Predicate,
   Schema,
   Scope,
   Stream,
@@ -62,6 +64,7 @@ import {
 import { CommentSubjectKey, descriptionCommentReads } from "./description-comment-reads.js";
 import { DESCRIPTION_DRAFT } from "./description-drafts.js";
 import type { HeldKeptStore } from "./held-kept.js";
+import { KEPT_LIST } from "./kept-lists.js";
 import {
   DESKTOP_COLLECTIONS_BUDGET_BYTES,
   keptCollectionsOver,
@@ -409,6 +412,94 @@ it.effect(
       );
     }).pipe(Effect.provide(archivedHeldPlatform(gate)));
   },
+);
+
+it.effect(
+  "at a relaunch over a kept list with a row that no longer reads, the list is read whole at once and kept whole again, so the next launch reads it clean",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-kept-corrupt-");
+      const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
+      const working = agentListRow(INVITES, 20);
+
+      const archived = Array.from({ length: 300 }, (_, at) => ({
+        ...agentListRow(INVITES, 30 + at),
+        id: `${ARCHIVED_ID}${at.toString(16).padStart(12, "0")}`,
+        brief: AGENT_BRIEF.BLANK,
+        archivedAt: 1_000 + at,
+      }));
+
+      const corrupt = archived[250]?.id ?? "";
+      const fresh = { ...agentListRow(INVITES, 400), id: `${ARCHIVED_ID}fresh0000000` };
+
+      const launch = (steps: (pool: EntityPool) => Effect.Effect<void, never, Scope.Scope>) =>
+        Effect.gen(function* () {
+          const quit = yield* Scope.make();
+          const { pool } = yield* Scope.provide(quit)(launchedOver(directory, "corrupt-key"));
+          yield* Scope.provide(quit)(steps(pool));
+          yield* Scope.close(quit, Exit.void);
+        });
+
+      yield* launch((pool) =>
+        Effect.gen(function* () {
+          const first = yield* subject(service, { pool });
+          yield* first.call("TASKS_REFRESH", undefined);
+          yield* first.listed([working, ...archived]);
+        }),
+      );
+
+      const database = new DatabaseSync(join(directory, "accounts", "user-dana", "local.sqlite"));
+      database.prepare("UPDATE row SET row = '{' WHERE key = ?").run(corrupt);
+      database.close();
+
+      const syncs: (string | undefined)[] = [];
+      const { listLive } = service;
+
+      service.listLive = (userId, sync) => {
+        syncs.push(sync);
+
+        return listLive(userId, sync);
+      };
+
+      yield* launch((pool) =>
+        Effect.gen(function* () {
+          const relaunched = yield* subject(service, { pool });
+          yield* relaunched.settled;
+          yield* relaunched.open;
+          yield* relaunched.listed([working, ...archived, fresh]);
+          yield* relaunched.settled;
+        }),
+      );
+
+      const kept = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const copy = yield* localCopy(yield* sqliteBackend(directory));
+          yield* copy.open("user-dana", {
+            kept: () => [],
+            moves: Stream.empty,
+            restored: () => Effect.void,
+          });
+
+          const { name, kind } = KEPT_LIST.TASK_LIST_AGENTS;
+
+          return yield* copy.store.rows?.loaded({ read: name, kind, workspace: undefined }) ??
+            Effect.undefined;
+        }),
+      );
+
+      const keptIds = new Set(
+        (kept?.rows ?? []).flatMap((row) =>
+          Predicate.hasProperty(row, "id") && Predicate.isString(row.id) ? [row.id] : [],
+        ),
+      );
+
+      assert.ok(
+        syncs.some((sync) => sync === undefined || sync === ""),
+        "the relaunch reads the list whole",
+      );
+      assert.ok(keptIds.has(corrupt), "the row that no longer read is kept whole again");
+      assert.ok(keptIds.has(fresh.id), "a row the whole read brought is kept");
+    }).pipe(Effect.provide(LOCAL_PLATFORM)),
 );
 
 it.effect("with nothing kept, a list the service answers empty is said drawn", () =>

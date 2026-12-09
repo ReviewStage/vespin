@@ -213,6 +213,7 @@ export interface HeldRows<Row extends object, Change = unknown> {
   readonly loaded: boolean;
   readonly onDisk: boolean;
   readonly restored: Effect.Effect<void>;
+  readonly unrestored: () => boolean;
 }
 
 export type Answered = {
@@ -1147,8 +1148,6 @@ function reported<Row extends object, Change>(
 ): KeptAnswer {
   const named = { read: kept.name, kind: kept.kind, workspace: kept.workspace, cursor };
 
-  if (holding.unrestored) return { ...named, cursor: undefined, ...unreportedOf(rows, holding) };
-
   if (kept.bound === undefined && kept.keeps === undefined && !holding.reportsWhole) {
     return { ...named, ...unreportedOf(rows, holding) };
   }
@@ -1160,6 +1159,7 @@ function reported<Row extends object, Change>(
   const changes = rowChanges(holding.reported, next);
   holding.reported = next;
   holding.reportsWhole = false;
+  holding.unrestored = false;
   holding.unreported.clear();
 
   return {
@@ -1714,6 +1714,7 @@ function stood<Row extends object, Change>(
         loaded: rows.synced.kept ? stored !== undefined : load !== undefined,
         onDisk: rows.synced.kept,
         restored,
+        unrestored: () => holding.unrestored,
       };
     },
   );

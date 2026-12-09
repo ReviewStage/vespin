@@ -98,6 +98,7 @@ export interface TaskListCollections {
   readonly stored: () => StoredTaskList | undefined;
   readonly keptDrawn: Effect.Effect<void>;
   readonly keptRestored: Effect.Effect<void>;
+  readonly unrestored: () => boolean;
   readonly holds: (id: string) => boolean;
   readonly listed: (id: string) => boolean;
   readonly mark: () => ColdMark;
@@ -978,6 +979,7 @@ export function taskListCollections(
         }),
       keptDrawn: Deferred.await(keptDrawn),
       keptRestored: Deferred.await(keptRestored),
+      unrestored: () => plans.unrestored() || agents.unrestored(),
       stored: () => {
         if (!plans.loaded && !agents.loaded) return undefined;
         const plansAt = Option.getOrUndefined(decodeKept(plans.stored));
