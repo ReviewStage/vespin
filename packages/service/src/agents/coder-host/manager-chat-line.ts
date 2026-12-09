@@ -154,6 +154,8 @@ export function chatThreadDeleteLine(
     text: chatThreadDeleteWords(root),
     clientKey,
     metadata: { channel: MESSAGE_CHANNEL.TYPED, app_words: true },
+    serverWords: "",
+    mentionWords: "",
   };
 }
 

@@ -251,6 +251,7 @@ import { type ChatPin, useChatPin } from "./manager-chat-pins.js";
 import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reactions.js";
 import { useManagerChatReads } from "./manager-chat-reads.js";
 import type { ThreadOpening } from "./manager-chat-tab.js";
+import { threadDeleteOffer, useChatThreadDelete } from "./manager-chat-thread-delete.js";
 import { THREAD_WORDS, useThreadDoors } from "./manager-chat-threads.js";
 import { useManagerFeedGroups } from "./manager-inbox-count.js";
 import {
@@ -1542,6 +1543,7 @@ function ThreadMessageLine({
   const byManager = message.authorKind === MANAGER_CHAT_AUTHOR.AGENT;
 
   const resolve = useMessageResolve(message.id);
+  const removeThread = useChatThreadDelete(thread.agentId);
 
   const actions = useChatMessageActions({
     message,
@@ -1552,6 +1554,7 @@ function ThreadMessageLine({
     onMarkUnread,
     resolve,
     later,
+    deleteThread: threadDeleteOffer(message, readerId, thread.replyCount, removeThread),
   });
 
   const writer: FeedWriter = byManager

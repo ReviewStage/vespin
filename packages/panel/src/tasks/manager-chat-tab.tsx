@@ -188,7 +188,11 @@ import {
   type ThreadOlderAsk,
   useManagerChatReads,
 } from "./manager-chat-reads.js";
-import { type ChatThreadDelete, useChatThreadDelete } from "./manager-chat-thread-delete.js";
+import {
+  type ChatThreadDelete,
+  threadDeleteOffer,
+  useChatThreadDelete,
+} from "./manager-chat-thread-delete.js";
 import {
   THREAD_WORDS,
   ThreadAskRule,
@@ -520,16 +524,14 @@ function PersonMessageRow({
     onEdit: own ? () => edit.onOpen(message.id) : undefined,
     onMarkUnread: markUnread === undefined ? undefined : () => markUnread(message),
     later,
-    deleteThread:
-      own && message.threadRoot === null && (message.inboxMessageId ?? null) === null
-        ? {
-            replies: Math.max(
-              message.thread?.count ?? 0,
-              doors.thread?.replies.get(message.id)?.length ?? 0,
-            ),
-            onDelete: () => doors.deleteThread(message.id),
-          }
-        : undefined,
+    deleteThread: own
+      ? threadDeleteOffer(
+          message,
+          message.authorUserId ?? undefined,
+          Math.max(message.thread?.count ?? 0, doors.thread?.replies.get(message.id)?.length ?? 0),
+          doors.deleteThread,
+        )
+      : undefined,
   });
 
   return (

@@ -1,3 +1,4 @@
+import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { CHAT_THREAD_DELETE_WORDS } from "@repo/features/manager-chat-view";
 import { FAILURE_SURFACE, failureAboutOf } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
@@ -6,8 +7,28 @@ import { useMutation } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { pressMutation } from "../act-mutations.js";
 import { showToast } from "../toast.js";
+import type { ThreadDeleteOffer } from "./chat-message-actions.js";
 
 export type ChatThreadDelete = (root: string) => void;
+
+export function threadDeleteOffer(
+  message: Pick<
+    ManagerChatLiveMessage,
+    "id" | "authorKind" | "authorUserId" | "threadRoot" | "inboxMessageId"
+  >,
+  readerId: string | undefined,
+  replies: number,
+  remove: ChatThreadDelete,
+): ThreadDeleteOffer | undefined {
+  const own =
+    readerId !== undefined &&
+    message.authorKind === MANAGER_CHAT_AUTHOR.PERSON &&
+    message.authorUserId === readerId;
+
+  return own && message.threadRoot === null && (message.inboxMessageId ?? null) === null
+    ? { replies, onDelete: () => remove(message.id) }
+    : undefined;
+}
 
 export function useChatThreadDelete(agentId: string): ChatThreadDelete {
   const { mutateAsync: remove } = useMutation(pressMutation(ACT_KIND.AGENTS_CHAT_THREAD_DELETE));

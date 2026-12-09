@@ -72,6 +72,7 @@ import {
   undoInboxMessageEdit,
 } from "../inbox/inbox-store.js";
 import { accountMiddleware, type HostedContext, heldReadMiddleware, hosted } from "../orpc/base.js";
+import { pushThreadSettled } from "../push/inbox-pushes.js";
 import { postChatReplyToSlack } from "../slack/slack-chat-mirror.js";
 import { commentLineMetadata } from "../tasks/comment-ask.js";
 import { queueOnPage } from "./coder-host/agent-queue-page.js";
@@ -703,13 +704,21 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
           deleteOwnManagerChatThread(userId, agent.id, root.value.id),
         );
 
-        if (!deleted) return { deleted: false };
+        if (Option.isNone(deleted)) return { deleted: false };
 
-        yield* hostedStoreOrUnavailable(
+        yield* Effect.forEach(deleted.value.itemKeys, (key) =>
           closeInboxItem(
             { userId: agent.userId, agentId: agent.id },
-            root.value.id,
+            key,
             THREAD_DELETED_REASON,
+          ).pipe(
+            Effect.flatMap((closed) =>
+              Option.isNone(closed)
+                ? Effect.void
+                : afterResponse("a deleted thread's push", pushThreadSettled(closed.value.id)),
+            ),
+            Effect.tapError(logStoreFailure),
+            Effect.ignore,
           ),
         );
         yield* steerMemberWords(

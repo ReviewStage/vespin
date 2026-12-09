@@ -26,6 +26,7 @@ import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, queryBuilder } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
+import { inboxItem } from "../schemas/inbox.js";
 import { CHAT_AUTHOR_STORED, chatColumns, inboxMessage } from "../schemas/inbox-message.js";
 import { managerChatPin } from "../schemas/manager-chat-pin.js";
 import { managerChatReaction } from "../schemas/manager-chat-reaction.js";
@@ -625,6 +626,32 @@ const deleteDropped = Effect.fnUntraced(function* (request: typeof DroppedSchema
   yield* deleteThreads({ agentId: request.agentId, ids });
 });
 
+const findThreadItemKeys = SqlSchema.findAll({
+  Request: ThreadsSchema,
+  Result: Schema.Struct({ key: Schema.String }),
+  execute: ({ agentId, ids }) =>
+    Database.use((db) =>
+      db
+        .selectDistinct({ key: inboxItem.key })
+        .from(inboxItem)
+        .where(
+          and(
+            eq(inboxItem.agentId, agentId),
+            or(
+              inArray(inboxItem.key, ids),
+              inArray(
+                inboxItem.id,
+                queryBuilder
+                  .select({ id: sql<string>`${inboxMessage.itemId}` })
+                  .from(inboxMessage)
+                  .where(keptInThreads(agentId, ids)),
+              ),
+            ),
+          ),
+        ),
+    ),
+});
+
 const findOwnThread = SqlSchema.findAll({
   Request: Schema.Struct({ ...ChatKeySchema.fields, root: Schema.String }),
   Result: Schema.Struct({ id: Schema.String }),
@@ -1079,20 +1106,25 @@ export function deleteRewoundManagerChat(
   );
 }
 
+export interface ManagerChatThreadDeleted {
+  readonly itemKeys: readonly string[];
+}
+
 export function deleteOwnManagerChatThread(
   userId: string,
   agentId: string,
   root: string,
-): AgentStoreEffect<boolean> {
+): AgentStoreEffect<Option.Option<ManagerChatThreadDeleted>> {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
         const ids = (yield* findOwnThread({ userId, agentId, root })).map((row) => row.id);
 
-        if (ids.length === 0) return false;
+        if (ids.length === 0) return Option.none();
+        const items = yield* findThreadItemKeys({ agentId, ids });
         yield* deleteThreads({ agentId, ids });
 
-        return true;
+        return Option.some({ itemKeys: items.map((row) => row.key) });
       }),
     ),
   );

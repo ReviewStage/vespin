@@ -4,8 +4,9 @@ import { it } from "@effect/vitest";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { and, eq } from "drizzle-orm";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { Database } from "../../core/query.js";
+import { inboxItem } from "../../schemas/inbox.js";
 import { inboxMessage } from "../../schemas/inbox-message.js";
 import { voiceCallTable } from "../../schemas/voice-call.js";
 import {
@@ -66,8 +67,16 @@ it.layer(getTestDB())("a Manager's chat", (it) => {
       );
       yield* writeManagerChatMessage(
         owner,
-        said(manager.id, { id: "0f0f0f0f", text: "Saved to memory", inReplyTo: "a1b2c3d4" }),
+        said(manager.id, { id: "0f0f0f0f", text: "Save this to memory?", inReplyTo: "a1b2c3d4" }),
       );
+
+      const db = yield* Database;
+      const askId = yield* openInboxItem(owner, workspaceId, null, manager.id, true);
+      yield* db.update(inboxItem).set({ key: "0f0f0f0f" }).where(eq(inboxItem.id, askId));
+      yield* db
+        .update(inboxMessage)
+        .set({ itemId: askId })
+        .where(and(eq(inboxMessage.agentId, manager.id), eq(inboxMessage.chatId, "0f0f0f0f")));
 
       const byTeammate = yield* deleteOwnManagerChatThread(teammate, manager.id, "a1b2c3d4");
       const kept = yield* readManagerChatThread(owner, manager.id, "a1b2c3d4");
@@ -76,7 +85,12 @@ it.layer(getTestDB())("a Manager's chat", (it) => {
 
       assert.deepEqual(
         { byTeammate, kept: kept.length, byOwner, left: left.length },
-        { byTeammate: false, kept: 2, byOwner: true, left: 0 },
+        {
+          byTeammate: Option.none(),
+          kept: 2,
+          byOwner: Option.some({ itemKeys: ["0f0f0f0f"] }),
+          left: 0,
+        },
       );
     }),
   );
