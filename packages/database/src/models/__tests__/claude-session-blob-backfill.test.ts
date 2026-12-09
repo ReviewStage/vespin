@@ -47,7 +47,7 @@ it.layer(getTestDB())("the session entry backfill's cursor", (it) => {
 
   it.effect("ignores the settle of a sweep whose lease ran out and was taken", () =>
     Effect.gen(function* () {
-      const stale = yield* leased(0);
+      const stale = yield* leased(-1);
       const taken = yield* leased(60_000);
       yield* settleSessionBlobBackfill(stale, {
         after: 1,
