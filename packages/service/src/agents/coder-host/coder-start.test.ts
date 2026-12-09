@@ -14,6 +14,7 @@ import { createTask } from "@repo/database/models/task-store";
 import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
 import { setWorkspaceAppRepositoryChecked } from "@repo/database/models/workspace-unchecked-app-repository-store";
 import { user } from "@repo/database/schemas/auth";
+import { device } from "@repo/database/schemas/device";
 import { chatColumns, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { messages } from "@repo/database/schemas/storage";
 import { DEVICE_LAYOUT, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
@@ -34,7 +35,7 @@ import { SANDBOX_STATUS } from "@repo/sandbox";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { EXPERIMENT } from "@repo/settings";
 import { SANDBOX_PROVIDER } from "@repo/wire";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { Effect, Layer, Option, Redacted, Result } from "effect";
 import { USER_ROLE } from "../../admin/admin-access.js";
 import { MESSAGE_CHANNEL } from "../../core.js";
@@ -612,6 +613,49 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         assert.equal(
           startRefusalWords(started.failure),
           'Not started: VMs unavailable on Studio: it has no hypervisor. Start it in the cloud with runsOn {"machine":"vercel"}, or on another machine.',
+        );
+        assert.equal(opened.length, 0);
+      }),
+  );
+
+  it.effect(
+    "with the host VMs switch on, a Start on a Mac that cannot run VMs for a reason this build does not know is refused as VMs unavailable, without a reason",
+    () =>
+      Effect.gen(function* () {
+        const { owner, workspaceId } = yield* openConnectedWorkspace;
+        const { opened, agentSessions } = fakeAgentSessions();
+        const refusing = randomUUID();
+        yield* registerDevice(owner, {
+          id: refusing,
+          name: "Studio",
+          ...DEVICE_LAYOUT,
+          capabilities: [DEVICE_CAPABILITY.GITHUB_SIGN_IN],
+        });
+        yield* Database.use((db) =>
+          db
+            .update(device)
+            .set({ vmsUnavailable: sql`'no-nested-virtualization'` })
+            .where(eq(device.id, refusing)),
+        );
+        yield* setWorkspaceExperiment({
+          organizationId: workspaceId,
+          experiment: EXPERIMENT.HOST_VMS,
+          on: true,
+          by: owner,
+        });
+        const ask = yield* promptAsk(owner, workspaceId);
+
+        const started = yield* Effect.result(
+          startAgent(agentSessions, owner, {
+            ...ask,
+            runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId: refusing },
+          }).pipe(Effect.provide(services)),
+        );
+
+        assert.ok(Result.isFailure(started));
+        assert.deepEqual(
+          started.failure,
+          localAgentRefused(LOCAL_AGENT_REFUSAL.VMS_UNAVAILABLE, { name: "Studio" }),
         );
         assert.equal(opened.length, 0);
       }),

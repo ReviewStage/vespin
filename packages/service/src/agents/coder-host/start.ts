@@ -724,12 +724,14 @@ const deviceSandboxOf = Effect.fnUntraced(function* (
     yield* hostedStoreOrUnavailable(hostMachineOf(userId, deviceId)),
   );
 
-  if (machine !== undefined && machine.vmsUnavailable !== null) {
+  if (machine?.refusesVms === true) {
     return yield* Effect.fail(
-      localAgentRefused(LOCAL_AGENT_REFUSAL.VMS_UNAVAILABLE, {
-        name,
-        vmsUnavailable: machine.vmsUnavailable,
-      }),
+      localAgentRefused(
+        LOCAL_AGENT_REFUSAL.VMS_UNAVAILABLE,
+        machine.vmsUnavailable === null
+          ? { name }
+          : { name, vmsUnavailable: machine.vmsUnavailable },
+      ),
     );
   }
 

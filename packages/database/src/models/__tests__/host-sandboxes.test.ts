@@ -54,7 +54,7 @@ it.layer(getTestDB())("host sandboxes", (it) => {
   );
 
   it.effect(
-    "have a machine whose VMs stand unavailable for a reason this build does not know read as with none",
+    "have a machine whose VMs stand unavailable for a reason this build does not know read as refusing with no reason",
     () =>
       Effect.gen(function* () {
         const { owner } = yield* openAccounts;
@@ -66,9 +66,14 @@ it.layer(getTestDB())("host sandboxes", (it) => {
             .where(eq(device.id, host.deviceId)),
         );
 
-        const machine = yield* hostMachineOf(owner, host.deviceId);
+        const { refusesVms, vmsUnavailable } = Option.getOrThrow(
+          yield* hostMachineOf(owner, host.deviceId),
+        );
 
-        assert.equal(Option.getOrThrow(machine).vmsUnavailable, null);
+        assert.deepEqual(
+          { refusesVms, vmsUnavailable },
+          { refusesVms: true, vmsUnavailable: null },
+        );
       }),
   );
 
