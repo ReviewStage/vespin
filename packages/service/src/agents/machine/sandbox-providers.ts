@@ -71,7 +71,11 @@ export function providedSandbox(
     use: (provider: SandboxService) => Effect.Effect<A, SandboxError>,
   ) => Effect.flatMap(providerOf.of(call, name), (key) => use(providers[key]));
 
-  const creating = (ask: SandboxCreate) => providers[ask.provider ?? DEFAULT_SANDBOX_PROVIDER];
+  const creating = <A>(
+    call: SandboxCall,
+    ask: SandboxCreate,
+    use: (provider: SandboxService) => Effect.Effect<A, SandboxError>,
+  ) => (ask.provider === undefined ? via(call, ask.name, use) : use(providers[ask.provider]));
 
   return {
     listTagged: (tag, value) =>
@@ -86,8 +90,9 @@ export function providedSandbox(
     ownDriveStands: (name) =>
       via(SANDBOX_CALL.DRIVE, name, (provider) => provider.ownDriveStands(name)),
     resume: (name) => via(SANDBOX_CALL.GET, name, (provider) => provider.resume(name)),
-    create: (ask) => creating(ask).create(ask),
-    getOrCreate: (ask, onCreate) => creating(ask).getOrCreate(ask, onCreate),
+    create: (ask) => creating(SANDBOX_CALL.CREATE, ask, (provider) => provider.create(ask)),
+    getOrCreate: (ask, onCreate) =>
+      creating(SANDBOX_CALL.GET_OR_CREATE, ask, (provider) => provider.getOrCreate(ask, onCreate)),
     delete: (name) => via(SANDBOX_CALL.DELETE, name, (provider) => provider.delete(name)),
     deleteDrive: (name) =>
       via(SANDBOX_CALL.DRIVE, name, (provider) => provider.deleteDrive(name)).pipe(
