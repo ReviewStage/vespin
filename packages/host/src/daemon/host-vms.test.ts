@@ -109,6 +109,7 @@ describe("hostVms", () => {
         unavailable: DEVICE_VMS_UNAVAILABLE.SMOLVM_FAILED,
       });
       expect(spawner.spawned.map((child) => child.ended === "running")).toEqual([false]);
+      expect(spawner.spawned[0]?.env).toMatchObject({ SMOLVM_ALLOW_HOST_LOOPBACK: "0" });
     }).pipe(
       Effect.scoped,
       Effect.provide(

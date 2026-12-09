@@ -803,6 +803,20 @@ describe("composeSandboxRequests", () => {
         memoryMb: 8192,
         network: true,
         env: { NO_COLOR: "1" },
+        egressRules: [
+          "127.0.0.0/8",
+          "::1/128",
+          "10.0.0.0/8",
+          "172.16.0.0/12",
+          "192.168.0.0/16",
+          "fc00::/7",
+          "169.254.0.0/16",
+          "fe80::/10",
+          "100.64.0.0/10",
+          "224.0.0.0/4",
+          "ff00::/8",
+          "255.255.255.255/32",
+        ].map((cidr) => ({ cidr, action: "deny" })),
       });
 
       const [, made] = calls.filter((call) => call.path.endsWith("/exec"));
