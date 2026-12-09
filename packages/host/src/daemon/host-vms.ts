@@ -56,7 +56,7 @@ const KVM = "/dev/kvm";
 
 const PROC_VERSION = "/proc/version";
 
-const WSL_KERNEL = /microsoft/i;
+const WSL_KERNEL = /microsoft|wsl/i;
 
 const ROOT_UID = 0;
 
