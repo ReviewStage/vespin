@@ -18,6 +18,7 @@ import {
 } from "../testing/github-app-fake.js";
 import { LOCAL_AGENT_ENVIRONMENT } from "../testing/local-agent.js";
 import {
+  AgentRepositoryCopies,
   agentCopyEnded,
   agentCopyPolled,
   agentCopyStarted,
@@ -89,6 +90,7 @@ it.layer(getTestDB())("an agent's background repository copy", (it) => {
         assert.equal(yield* held, false);
 
         yield* agentRepositoryCopyStarted(manager.id, owner, SESSION).pipe(
+          Effect.provideService(AgentRepositoryCopies, { started: () => Effect.succeed(true) }),
           Effect.provide(services),
         );
 

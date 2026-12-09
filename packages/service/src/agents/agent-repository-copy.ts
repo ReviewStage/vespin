@@ -271,7 +271,7 @@ export const agentCopyEnded = Effect.fn("web/agentCopyEnded")(function* (copy: A
 });
 
 interface AgentRepositoryCopiesService {
-  readonly started: (agentId: string, userId: string, sessionId: string) => Effect.Effect<void>;
+  readonly started: (agentId: string, userId: string, sessionId: string) => Effect.Effect<boolean>;
 }
 
 export const AgentRepositoryCopies = Context.Reference<AgentRepositoryCopiesService>(
@@ -279,8 +279,11 @@ export const AgentRepositoryCopies = Context.Reference<AgentRepositoryCopiesServ
   {
     defaultValue: () => ({
       started: (agentId) =>
-        Effect.logDebug("an agent's repositories are copied only on a Vercel deployment").pipe(
-          Effect.annotateLogs({ agentId }),
+        Effect.as(
+          Effect.logDebug("an agent's repositories are copied only on a Vercel deployment").pipe(
+            Effect.annotateLogs({ agentId }),
+          ),
+          false,
         ),
     }),
   },
@@ -290,6 +293,11 @@ export const agentRepositoryCopyStarted = (agentId: string, userId: string, sess
   Effect.andThen(
     copyHeld(sessionId),
     Effect.flatMap(AgentRepositoryCopies, (copies) =>
-      afterResponse("an agent's repository copy", copies.started(agentId, userId, sessionId)),
+      afterResponse(
+        "an agent's repository copy",
+        Effect.flatMap(copies.started(agentId, userId, sessionId), (runs) =>
+          runs ? Effect.void : copyLetGo(sessionId),
+        ),
+      ),
     ),
   );
