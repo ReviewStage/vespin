@@ -63,6 +63,7 @@ import {
   SandboxUnavailable,
   SandboxUnsupported,
   SnapshotGone,
+  UP_STATUSES,
 } from "./vocabulary.js";
 
 const STATUS_OF_INSTANCE = {
@@ -407,7 +408,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
   });
 
   const listedOf = (instance: ProviderInstance, info: InstanceInfo): ListedSandbox =>
-    statusOf(info) === SANDBOX_STATUS.RUNNING
+    UP_STATUSES.has(statusOf(info))
       ? { ...describedOf(instance, info), running: runningOf(instance, info) }
       : describedOf(instance, info);
 
@@ -420,7 +421,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     Effect.gen(function* () {
       const { instance, info, status } = yield* standing(call, nameOf(target));
 
-      if (status !== SANDBOX_STATUS.RUNNING) return yield* gone(call, "the sandbox is not running");
+      if (!UP_STATUSES.has(status)) return yield* gone(call, "the sandbox is not running");
 
       if (!Predicate.isString(target) && target.running !== runningOf(instance, info)) {
         return yield* gone(call, "the sandbox started again");
@@ -524,7 +525,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
 
   const upOf = ({ instance, info, status }: Standing) =>
     Effect.gen(function* () {
-      if (status === SANDBOX_STATUS.RUNNING) {
+      if (UP_STATUSES.has(status)) {
         yield* extended(SANDBOX_CALL.GET_OR_CREATE, instance, info, {});
         yield* staleSecretsSwept(instance);
 

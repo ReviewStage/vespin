@@ -274,6 +274,20 @@ it.effect("a snapshot Vercel answers as failed fails, so its source is never rel
   }),
 );
 
+it.effect("a command on a Vercel sandbox still starting reaches it, never refused as gone", () =>
+  Effect.gen(function* () {
+    const box = boxOf("pending");
+    vi.spyOn(VercelSandbox, "get").mockResolvedValue(box);
+    vi.spyOn(box, "runCommand").mockRejectedValue(answered(503, "unavailable", "busy"));
+
+    const failure = yield* Effect.flip(
+      (yield* vercelSandbox).run(NAME, { command: "true", args: [] }),
+    );
+
+    assert.deepEqual(failed(failure), { tag: "SandboxUnavailable", retryable: true });
+  }),
+);
+
 it.effect("a create hands Vercel the ask's tags", () =>
   Effect.gen(function* () {
     const created = Object.assign(runningBox(), { [Symbol.asyncDispose]: () => Promise.resolve() });
