@@ -1099,28 +1099,47 @@ function chatThreadOf(message: { readonly threadRoot: SQL; readonly id: SQL }): 
   return sql`coalesce(${message.threadRoot}, ${message.id})`;
 }
 
+function chatThreadIds(agentId: string, messageId: string) {
+  return queryBuilder
+    .select({ id: CHAT_SIBLING.id })
+    .from(CHAT_SIBLING_TABLE)
+    .innerJoin(
+      CHAT_NAMED_TABLE,
+      and(
+        eq(CHAT_NAMED.agentId, CHAT_SIBLING.agentId),
+        sql`${chatThreadOf(CHAT_NAMED)} = ${chatThreadOf(CHAT_SIBLING)}`,
+      ),
+    )
+    .where(and(eq(CHAT_NAMED.agentId, agentId), eq(CHAT_NAMED.id, messageId)));
+}
+
+const findOpenAsksInThread = SqlSchema.findAll({
+  Request: Schema.Struct({ ...AgentKeySchema.fields, key: Schema.String }),
+  Result: Schema.Struct({ key: Schema.String, title: Schema.String, text: Schema.String }),
+  execute: ({ userId, agentId, key }) =>
+    Database.use((db) =>
+      db
+        .select({ key: inboxItem.key, title: inboxItem.title, text: inboxMessage.text })
+        .from(inboxItem)
+        .innerJoin(inboxMessage, eq(inboxMessage.id, inboxItem.openAskMessageId))
+        .where(
+          and(
+            eq(inboxItem.userId, userId),
+            eq(inboxItem.agentId, agentId),
+            eq(inboxItem.status, INBOX_STATUS.OPEN),
+            or(eq(inboxItem.key, key), inArray(inboxItem.key, chatThreadIds(agentId, key))),
+          ),
+        )
+        .orderBy(inboxItem.key),
+    ),
+});
+
 const closeThreadAsks = SqlSchema.findAll({
   Request: Schema.Struct({ ...AgentKeySchema.fields, messageId: Schema.String, now: Schema.Date }),
   Result: Schema.Struct({ id: Schema.String, key: Schema.String }),
   execute: ({ userId, agentId, messageId, now }) =>
     Database.use((db) => {
-      const siblings = db
-        .select({ id: CHAT_SIBLING.id })
-        .from(CHAT_SIBLING_TABLE)
-        .innerJoin(
-          CHAT_NAMED_TABLE,
-          and(
-            eq(CHAT_NAMED.agentId, CHAT_SIBLING.agentId),
-            sql`${chatThreadOf(CHAT_NAMED)} = ${chatThreadOf(CHAT_SIBLING)}`,
-          ),
-        )
-        .where(
-          and(
-            eq(CHAT_NAMED.agentId, agentId),
-            eq(CHAT_NAMED.id, messageId),
-            ne(CHAT_SIBLING.id, messageId),
-          ),
-        );
+      const siblings = chatThreadIds(agentId, messageId);
 
       return db
         .update(inboxItem)
@@ -1138,6 +1157,7 @@ const closeThreadAsks = SqlSchema.findAll({
             eq(inboxItem.userId, userId),
             eq(inboxItem.agentId, agentId),
             inArray(inboxItem.key, siblings),
+            ne(inboxItem.key, messageId),
             ASKING,
             itemMovesTo(INBOX_STATUS.CLOSED),
           ),
@@ -3241,6 +3261,19 @@ export function agentInboxItemOfKey(
     findAgentItemOfKey({ ...agent, key }),
     Option.map((row) => storedItem(row).item),
   );
+}
+
+export interface OpenAskInThread {
+  readonly key: string;
+  readonly title: string;
+  readonly text: string;
+}
+
+export function openAsksInThread(
+  agent: Pick<InboxAgent, "userId" | "agentId">,
+  key: string,
+): InboxStoreEffect<readonly OpenAskInThread[]> {
+  return findOpenAsksInThread({ ...agent, key });
 }
 
 export function agentInboxItems(

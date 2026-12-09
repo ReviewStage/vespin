@@ -43,6 +43,7 @@ import {
   askWords,
   INBOX_REFUSAL,
   type InboxWriteResult,
+  openAskStanding,
   pictureWords,
   postChatAsk,
   postToInbox,
@@ -91,13 +92,14 @@ const SEND_TO_USER_INPUT = Schema.Struct({
   ask: inboxThreadPostInputSchema.fields.ask,
   to: inboxThreadPostInputSchema.fields.to,
   title: inboxThreadPostInputSchema.fields.title,
+  replaces: inboxThreadPostInputSchema.fields.replaces,
 });
 
 const readInput = Schema.decodeUnknownResult(SEND_TO_USER_INPUT);
 
 const readPost = readEither(inboxThreadPostInputSchema, { excess: EXCESS_KEYS.DROP });
 
-const ASK_KEYS = ["ask", "to", "title"] as const;
+const ASK_KEYS = ["ask", "to", "title", "replaces"] as const;
 
 const CHAT_THREAD_WORDS =
   "Reply in threads. When you answer or follow up on a message, set thread_ts to its thread's " +
@@ -325,7 +327,7 @@ export function runSendToUser(
   }
 
   const target = { userId: manager.userId, conversationId: manager.conversationId };
-  const { text, thread_ts: threadTs, ask, to, title } = read.success;
+  const { text, thread_ts: threadTs, ask, to, title, replaces } = read.success;
 
   if (ask === undefined && (to !== undefined || title !== undefined)) {
     return Effect.succeed(agentToolRejected(SEND_TO_USER_REFUSAL.UNASKED));
@@ -349,6 +351,21 @@ export function runSendToUser(
       return agentToolRejected(SEND_TO_USER_REFUSAL.NO_INBOX);
     }
 
+    const sentBefore = yield* readManagerChatMessageByKey(
+      manager.userId,
+      manager.id,
+      call.clientKey,
+    );
+
+    const standing =
+      ask === undefined || threadTs === undefined || Option.isSome(sentBefore)
+        ? undefined
+        : yield* openAskStanding(poster, threadTs, replaces);
+
+    if (standing !== undefined) {
+      return agentToolRejected(SEND_TO_USER_REFUSAL.ASK_REFUSED(standing));
+    }
+
     const asked =
       ask === undefined
         ? undefined
@@ -370,12 +387,6 @@ export function runSendToUser(
 
     const files =
       asked === undefined ? yield* readableBodyFiles(poster, text, sandbox) : asked.success.files;
-
-    const sentBefore = yield* readManagerChatMessageByKey(
-      manager.userId,
-      manager.id,
-      call.clientKey,
-    );
 
     const chatPictures =
       files.length === 0 || Option.isSome(sentBefore)
