@@ -38,6 +38,7 @@
     "./outline-current": "./src/outline-current.js",
     "./tokens.css": "./src/tokens/tokens.css",
     "./styles.css": "./src/styles.css",
+    "./landing.css": "./src/components/landing/landing.css",
     "./microphone-access": "./src/microphone-access.js",
     "./sort-direction": "./src/sort-direction.js",
     "./tab-strip-model": "./src/tab-strip-model.js",
