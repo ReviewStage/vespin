@@ -199,7 +199,7 @@ interface FollowedCommand {
   readonly ended: Deferred.Deferred<CommandEnd>;
   readonly read: Deferred.Deferred<void, VmStepFailed>;
   readonly stdin: CommandStdin;
-  gone: boolean;
+  stale: boolean;
   stderr: Buffer;
   fiber: Fiber.Fiber<void> | undefined;
 }
@@ -278,13 +278,18 @@ const commandFollowing = (socket: string, followers: FiberSet.FiberSet) => {
         waitSeconds: FOLLOW.WAIT_SECONDS,
       }).pipe(
         Effect.matchEffect({
-          onFailure: () =>
-            unread >= FOLLOW.UNREAD_LIMIT
-              ? endedWith(command, { reason: REASON.UNFOLLOWED })
-              : Effect.andThen(Effect.sleep(FOLLOW.RETRY), readFrom(after, unread + 1)),
+          onFailure: () => {
+            if (unread < FOLLOW.UNREAD_LIMIT) {
+              return Effect.andThen(Effect.sleep(FOLLOW.RETRY), readFrom(after, unread + 1));
+            }
+
+            command.stale = true;
+
+            return endedWith(command, { reason: REASON.UNFOLLOWED });
+          },
           onSuccess: (session) => {
             if (session === undefined) {
-              command.gone = true;
+              command.stale = true;
 
               return endedWith(command, { reason: REASON.NO_COMMAND });
             }
@@ -311,18 +316,18 @@ const commandFollowing = (socket: string, followers: FiberSet.FiberSet) => {
       commands.set(name, inVm);
       const standing = inVm.get(commandId);
 
-      if (standing !== undefined && !standing.gone) return standing;
+      if (standing !== undefined && !standing.stale) return standing;
 
       const command: FollowedCommand = {
         ended: Deferred.makeUnsafe<CommandEnd>(),
         read: Deferred.makeUnsafe<void, VmStepFailed>(),
-        stdin: {
+        stdin: standing?.stdin ?? {
           one: Semaphore.makeUnsafe(1),
           written: new Set(),
           applied: undefined,
           unsettled: undefined,
         },
-        gone: false,
+        stale: false,
         stderr: Buffer.alloc(0),
         fiber: undefined,
       };
