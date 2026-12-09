@@ -25,6 +25,7 @@ import { type ChoiceMedia, ChoiceMediaTiles } from "./choice-media.js";
 import { font } from "./font.js";
 import { HostedRoomInset, HostedViews } from "./hosted-views.js";
 import { MARKDOWN_LOOK, Markdown } from "./markdown.js";
+import { markdownPlain } from "./markdown-model.js";
 import { OptionChips } from "./option-chips.js";
 import { PickedCheck } from "./picked-check.js";
 import { useSteppedBack } from "./stepped-back.js";
@@ -75,13 +76,11 @@ function nextPicked(
   return multiple ? [...picked, label] : [label];
 }
 
-const MARKUP = /\]\(|:\/\/|[*_`~<>#|\\]/;
-
-function fitsButton(choice: Choice): boolean {
+function fitsButton(choice: Choice, repository: string | null): boolean {
   return (
     choice.detail === undefined &&
     (choice.media === undefined || choice.media.length === 0) &&
-    !MARKUP.test(choice.label)
+    markdownPlain(choice.label, repository)
   );
 }
 
@@ -226,7 +225,9 @@ export function ChoiceList(props: ChoiceListProps) {
   const colors = useColors();
 
   const buttons =
-    look === CHOICE_LIST_LOOK.BUTTONS && none === undefined && choices.every(fitsButton);
+    look === CHOICE_LIST_LOOK.BUTTONS &&
+    none === undefined &&
+    choices.every((choice) => fitsButton(choice, repository ?? null));
 
   return (
     <VStack alignment="leading" spacing={SPACE.S2}>

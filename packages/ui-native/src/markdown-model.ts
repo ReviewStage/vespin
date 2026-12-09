@@ -1375,6 +1375,26 @@ export function markdownShows(
   return markdownBlocks(words, { repository: null, now: 0, zone: "UTC", githubWords }).length > 0;
 }
 
+export function markdownPlain(words: string, repository: string | null): boolean {
+  const blocks = markdownBlocks(words, { repository, now: 0, zone: "UTC" });
+  const [only] = blocks;
+  if (blocks.length !== 1 || only?.kind !== MARKDOWN_BLOCK.PARAGRAPH) return false;
+
+  const plain = only.runs.every(
+    (run) =>
+      run.kind === MARKDOWN_RUN.WORDS &&
+      run.marked === undefined &&
+      !run.strong &&
+      !run.emphasis &&
+      !run.struck,
+  );
+
+  return (
+    plain &&
+    only.runs.map((run) => (run.kind === MARKDOWN_RUN.WORDS ? run.text : "")).join("") === words
+  );
+}
+
 export function markdownBlocks(
   written: string,
   reading: MarkdownReading,

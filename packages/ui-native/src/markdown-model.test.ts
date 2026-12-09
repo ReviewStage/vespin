@@ -5,6 +5,7 @@ import {
   MARKDOWN_BLOCK,
   type MarkdownChip,
   markdownBlocks,
+  markdownPlain,
 } from "./markdown-model.js";
 
 const PAGE_LINK =
@@ -33,5 +34,16 @@ describe("lineLinkCard", () => {
     ["a person", "[@Grace Hopper](https://vespin.dev/personal/person/user-grace)"],
   ])("keeps %s in the line", (_, words) => {
     expect(cardOf(words)).toBeUndefined();
+  });
+});
+
+describe("markdownPlain", () => {
+  it.each([
+    ["a bare web address", "www.example.com", false],
+    ["a link", "[the plan](https://example.com)", false],
+    ["bold words", "**Ship** it", false],
+    ["plain words", "Ship without it", true],
+  ])("reads %s as plain: %s", (_, words, plain) => {
+    expect(markdownPlain(words, null)).toBe(plain);
   });
 });
