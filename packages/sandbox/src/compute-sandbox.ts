@@ -57,6 +57,7 @@ import {
   type SandboxGetOrCreate,
   SandboxGone,
   type SandboxIds,
+  SandboxLeftBehind,
   SandboxNameTaken,
   SandboxPlanLimit,
   type SandboxStatus,
@@ -146,6 +147,11 @@ class Refused extends Data.TaggedError("Refused")<{
   readonly call: SandboxCall;
   readonly refusal: ProviderRefusal;
   readonly detail?: string;
+}> {}
+
+class LeftBehind extends Data.TaggedError("LeftBehind")<{
+  readonly refused: Refused;
+  readonly instanceId: string;
 }> {}
 
 function said(text: string): string {
@@ -246,6 +252,16 @@ function stderrTail(stderr: string, secrets: readonly string[]): string {
     .trim();
 
   return tail.length > STDERR_TAIL_CHARS ? `…${tail.slice(-STDERR_TAIL_CHARS)}` : tail;
+}
+
+function failedOf(failure: Refused | LeftBehind, provider: string): SandboxError {
+  if (failure instanceof Refused) return neutralOf(failure, provider);
+
+  return new SandboxLeftBehind({
+    call: failure.refused.call,
+    instanceId: failure.instanceId,
+    cause: neutralOf(failure.refused, provider),
+  });
 }
 
 function isGone({ refusal }: Refused): boolean {
@@ -410,8 +426,10 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
         : called(call, () => instance.attachProcess?.(commandId) ?? Promise.reject()),
     );
 
-  const neutral = <A>(effect: Effect.Effect<A, Refused>): Effect.Effect<A, SandboxError> =>
-    Effect.mapError(effect, (refusal) => neutralOf(refusal, providerName));
+  const neutral = <A>(
+    effect: Effect.Effect<A, Refused | LeftBehind>,
+  ): Effect.Effect<A, SandboxError> =>
+    Effect.mapError(effect, (failure) => failedOf(failure, providerName));
 
   const lifetimeAsk = () =>
     lifetime?.extendable === true ? { timeout: Duration.toMillis(SANDBOX_STOP_AFTER) } : undefined;
@@ -464,7 +482,8 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
           (instance) =>
             restore(called(call, () => instance.getInfo())).pipe(
               Effect.map((info) => openedOf(instance, info)),
-              Effect.onError(() => unmade(instance.instanceId)),
+              Effect.onInterrupt(() => unmadeOrLogged(instance.instanceId)),
+              Effect.catch((refused) => unmadeOrLeft(instance.instanceId, refused)),
             ),
         ),
       );
@@ -480,12 +499,18 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     });
 
   const unmade = (name: string) =>
-    Effect.interruptible(deleted(name)).pipe(
-      Effect.timeout(UNMADE_BOUND),
-      Effect.ignore({
-        log: "Warn",
-        message: `the sandbox ${name} a failed create made was not deleted`,
-      }),
+    Effect.isSuccess(Effect.interruptible(deleted(name)).pipe(Effect.timeout(UNMADE_BOUND)));
+
+  const unmadeOrLogged = (name: string) =>
+    Effect.flatMap(unmade(name), (gone) =>
+      gone
+        ? Effect.void
+        : Effect.logWarning(`the sandbox ${name} a failed create made was not deleted`),
+    );
+
+  const unmadeOrLeft = (instanceId: string, refused: Refused) =>
+    Effect.flatMap(unmade(instanceId), (gone) =>
+      Effect.fail(gone ? refused : new LeftBehind({ refused, instanceId })),
     );
 
   const staleSecretsSwept = (instance: ProviderInstance) =>
