@@ -140,16 +140,17 @@ import { experimentOnIn } from "../workspace-experiment-on.js";
 import { agentFailureSaid, agentLogIds } from "./agent-log.js";
 import {
   type AccountKeyRows,
+  AgentApiKeyUnreadable,
   AgentCredentialMissing,
   accountFastOffer,
   agentMachineChoice,
-  agentRuntimeChoice,
   LocalAgentRefused,
   localAgentRuntimeChoice,
   macProvidersOf,
   markedRunnable,
   modelRuntimeOf,
   type PayerKind,
+  placedRuntimeChoice,
   providerPayerKinds,
 } from "./agent-runtime-choice.js";
 import { startBoot } from "./boot.js";
@@ -609,11 +610,15 @@ function startRuntimeOf(
 ) {
   if (!runsInSandbox(asked)) return localAgentRuntimeChoice(model);
 
-  return Effect.catch(agentRuntimeChoice(userId, model, keys), (failure) =>
-    failure instanceof AgentCredentialMissing
-      ? Effect.fail(credentialMissing(failure.provider))
-      : hostedStoreOrUnavailable(Effect.fail(failure)),
-  );
+  return Effect.catch(placedRuntimeChoice(userId, model, keys, asked), (failure) => {
+    if (failure instanceof AgentCredentialMissing)
+      return Effect.fail(credentialMissing(failure.provider));
+
+    if (failure instanceof AgentApiKeyUnreadable)
+      return Effect.fail(HOSTED_REFUSAL.AGENT_API_KEY_UNREADABLE);
+
+    return hostedStoreOrUnavailable(Effect.fail(failure));
+  });
 }
 
 function startMachineOf(
