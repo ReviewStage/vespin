@@ -34,6 +34,7 @@ import {
   agyTrimNoteOf,
   writeAgyMcpConfig,
 } from "./agy-mcp.js";
+import { readAgyUsage } from "./agy-usage.js";
 import {
   type Approvals,
   cutInput,
@@ -96,6 +97,7 @@ import {
   type GeminiConfig,
   type GeminiEffort,
   type GeminiNotification,
+  type GeminiQuotaWindow,
   INPUT_LINE,
   type InputLine,
   InputLineSchema,
@@ -397,6 +399,7 @@ interface GeminiLaunch {
   readonly snapshot: (lineId: string) => Effect.Effect<CheckoutSnapshot | undefined>;
   opening: string | undefined;
   readonly filesSince: (from: string) => Effect.Effect<TurnFilesSummary | undefined>;
+  readonly readUsage: Effect.Effect<readonly GeminiQuotaWindow[]> | undefined;
 }
 
 function modelIdOf(model: string, effort: GeminiEffort): string {
@@ -463,6 +466,10 @@ function agyEnvironment(
     [AGY_RELAY_LISTED_DIR]: listed,
     [BASH_ENV]: bashEnv,
   };
+}
+
+function usageEnvironment(env: Readonly<Record<string, string | undefined>>, home: string) {
+  return { PATH: env.PATH, HOME: home, ...AGY_ENV, ...PLAN_AGY_ENV };
 }
 
 function writeBashEnv(): string {
@@ -1014,6 +1021,21 @@ function turnFilesOf(launch: GeminiLaunch): Effect.Effect<TurnFilesSummary | und
   return from === undefined ? Effect.succeed(undefined) : launch.filesSince(from);
 }
 
+const sayQuota = Effect.fn("agent-runner/gemini/sayQuota")(function* (
+  launch: GeminiLaunch,
+  failed: boolean,
+) {
+  if (launch.readUsage === undefined) return;
+  const windows = yield* launch.readUsage;
+
+  if (windows.length === 0) return;
+  yield* launch.context.sink.emit({
+    type: GEMINI_EVENT.QUOTA,
+    windows,
+    ...(failed ? { failed: true } : undefined),
+  });
+});
+
 const takePromptEnded = Effect.fn("agent-runner/gemini/takePromptEnded")(function* (
   launch: GeminiLaunch,
   signal: Extract<Signal, { kind: typeof SIGNAL.PROMPT_ENDED }>,
@@ -1033,6 +1055,8 @@ const takePromptEnded = Effect.fn("agent-runner/gemini/takePromptEnded")(functio
 
     return undefined;
   }
+
+  yield* sayQuota(launch, signal.error !== undefined);
 
   if (signal.error !== undefined) return ended(RUNNER_END.FAILED, signal.error);
 
@@ -1197,6 +1221,7 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
 ) {
   const { config, env, bearer } = context;
   const snapshots = yield* CheckoutSnapshots;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const signals = yield* Queue.unbounded<Signal>();
   let ended = false;
   yield* context.cutOff.pipe(
@@ -1349,7 +1374,7 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
         );
       }
 
-      return { agent, images, session };
+      return { agent, images, session, executable };
     }),
   );
 
@@ -1382,6 +1407,12 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
         : snapshots.take(config.cwd, config.agentId, lineId),
     opening: undefined,
     filesSince: (from) => snapshots.summarize(config.cwd, from),
+    readUsage:
+      login.kind === GEMINI_LOGIN.PLAN
+        ? readAgyUsage(opened.executable, usageEnvironment(env, home)).pipe(
+            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          )
+        : undefined,
   };
 
   yield* applyMode(launch);

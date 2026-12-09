@@ -67,6 +67,12 @@ const QUOTA_DAY_ZONE = DateTime.zoneMakeNamedUnsafe("America/Los_Angeles");
 
 const ROLLING_LIMIT = Duration.minutes(10);
 
+const FULL_PERCENT = 100;
+
+const GEMINI_GROUP = /gemini/i;
+
+const QUOTA_SPENT = "The Antigravity plan's quota is used up.";
+
 type KeyRefusal = Omit<Extract<NativeMoment, { kind: typeof NATIVE_MOMENT.PLAN }>, "kind">;
 
 const KEY_REFUSALS: ReadonlyArray<{ readonly said: RegExp; readonly refusal: KeyRefusal }> = [
@@ -126,6 +132,25 @@ const readPromptEnded = Schema.decodeUnknownOption(
     compact: Schema.optionalKey(Schema.Boolean),
   }),
 );
+
+const QuotaWindowSchema = Schema.Struct({
+  usedPercent: Schema.Finite,
+  windowMins: Schema.Finite,
+  model: Schema.optionalKey(Schema.String),
+  resetsAt: Schema.optionalKey(Schema.Finite),
+});
+
+type QuotaWindow = typeof QuotaWindowSchema.Type;
+
+const readQuota = Schema.decodeUnknownOption(
+  Schema.Struct({
+    type: Schema.Literal(GEMINI_EVENT.QUOTA),
+    windows: Schema.Array(WireValueSchema),
+    failed: Schema.optionalKey(Schema.Boolean),
+  }),
+);
+
+const readQuotaWindow = Schema.decodeUnknownOption(QuotaWindowSchema);
 
 const readFailedEnd = Schema.decodeUnknownOption(
   Schema.Struct({
@@ -521,6 +546,29 @@ function promptEndedMoments(
   ];
 }
 
+function quotaResetOf(windows: readonly QuotaWindow[]): number | undefined {
+  const spent = windows.filter((window) => window.usedPercent >= FULL_PERCENT);
+  const own = spent.filter((window) => GEMINI_GROUP.test(window.model ?? ""));
+
+  const resets = (own.length > 0 ? own : spent).flatMap((window) =>
+    window.resetsAt === undefined ? [] : [window.resetsAt],
+  );
+
+  return resets.length === 0 ? undefined : Math.max(...resets);
+}
+
+function quotaMoments(windows: readonly WireValue[], failed: boolean): readonly NativeMoment[] {
+  const read = windows.flatMap((window) => Option.toArray(readQuotaWindow(window)));
+
+  const usage = read.map((window): NativeMoment => ({ kind: NATIVE_MOMENT.PLAN_USAGE, ...window }));
+
+  const resetsAt = failed ? quotaResetOf(read) : undefined;
+
+  return resetsAt === undefined
+    ? usage
+    : [...usage, { kind: NATIVE_MOMENT.RATE_LIMIT, refused: true, detail: QUOTA_SPENT, resetsAt }];
+}
+
 function keyRefusalOf(message: WireValue): KeyRefusal | undefined {
   const detail = Option.getOrUndefined(readFailedEnd(message))?.detail;
 
@@ -588,6 +636,9 @@ export function geminiMoments(message: WireValue, held: NativeHeld): readonly Na
     return withOpenCallsSettled(withSessionLost(withKeyRefusal(message, own.value)), UNANSWERED);
   }
 
+  const quota = readQuota(message);
+
+  if (Option.isSome(quota)) return quotaMoments(quota.value.windows, quota.value.failed === true);
   const opened = readSessionOpened(message);
 
   if (Option.isSome(opened)) return inSession(opened.value.sessionId, held, []);
