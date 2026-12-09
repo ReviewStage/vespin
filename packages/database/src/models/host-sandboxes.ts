@@ -1,4 +1,9 @@
-import { DEVICE_ARCH, DEVICE_CAPABILITY, type DeviceArch } from "@repo/features/device-agent-wire";
+import {
+  DEVICE_ARCH,
+  DEVICE_CAPABILITY,
+  DEVICE_VMS_UNAVAILABLE,
+  type DeviceArch,
+} from "@repo/features/device-agent-wire";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { and, eq, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
 import { Effect, type Option, Schema } from "effect";
@@ -109,6 +114,7 @@ const setArch = SqlSchema.void({
 const HostMachineSchema = Schema.Struct({
   arch: Schema.Literals(Object.values(DEVICE_ARCH)),
   runsVms: Schema.Boolean,
+  vmsUnavailable: Schema.NullOr(Schema.Literals(Object.values(DEVICE_VMS_UNAVAILABLE))),
   lastSeenAt: Schema.Date,
 });
 
@@ -123,6 +129,7 @@ const findMachine = SqlSchema.findOneOption({
         .select({
           arch: device.arch,
           runsVms: sql<boolean>`${DEVICE_CAPABILITY.RUNS_VMS} = any(${device.capabilities})`,
+          vmsUnavailable: device.vmsUnavailable,
           lastSeenAt: device.lastSeenAt,
         })
         .from(device)
