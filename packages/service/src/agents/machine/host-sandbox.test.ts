@@ -91,7 +91,7 @@ const GITCONFIG = "/home/agent/.config/vespin/github.gitconfig";
 
 const CLONES_GITCONFIG = "/home/agent/.config/vespin/clones.gitconfig";
 
-const GH_HOSTS = "/home/agent/.config/gh/hosts.yml";
+const GITHUB_TOKEN_FILE = "/home/agent/.config/vespin/github-token";
 
 interface Seen {
   readonly sandboxName: string;
@@ -849,6 +849,8 @@ it.layer(getTestDB())("a host sandbox", (it) => {
         yield* through((sandbox) =>
           sandboxFirewall(sandbox).keepClones(session, host.agentId, [clone]),
         );
+        const written = mac.seen.length;
+        yield* through((sandbox) => sandboxFirewall(sandbox).write(session, {}));
 
         const inCloud = cloud.stand({ name: "agent-sandbox-cloud" });
         yield* through((sandbox) =>
@@ -859,10 +861,11 @@ it.layer(getTestDB())("a host sandbox", (it) => {
         );
 
         const requests = mac.seen.map((each) => requestOf(each));
+        const writtenRequests = requests.slice(0, written);
         const create = requests.find((request) => request.kind === SANDBOX_REQUEST_KIND.CREATE);
 
         const files = new Map(
-          requests.flatMap((request) =>
+          writtenRequests.flatMap((request) =>
             request.kind === SANDBOX_REQUEST_KIND.WRITE_FILES
               ? request.args.files.map(
                   (file) =>
@@ -899,7 +902,16 @@ it.layer(getTestDB())("a host sandbox", (it) => {
           /\[http "https:\/\/github\.com\/acme\/tools\.git"\]/u,
         );
         assert.ok(files.get(CLONES_GITCONFIG)?.text.includes(`authorization: ${cloneBasic}`));
-        assert.ok(files.get(GH_HOSTS)?.text.includes(`oauth_token: "${GITHUB_TOKEN}"`));
+        assert.equal(files.get(GITHUB_TOKEN_FILE)?.text, GITHUB_TOKEN);
+        assert.deepEqual(
+          requests.flatMap((request) =>
+            request.kind === SANDBOX_REQUEST_KIND.WRITE_FILES
+              ? request.args.files.map((file) => file.path).filter((path) => path.includes("/gh/"))
+              : [],
+          ),
+          [],
+        );
+        assert.ok(commands.includes(`rm -f ${GITHUB_TOKEN_FILE}`), commands.join("\n"));
         assert.deepEqual(
           [...files.values()].map(({ mode, owner }) => [mode, owner]),
           [
