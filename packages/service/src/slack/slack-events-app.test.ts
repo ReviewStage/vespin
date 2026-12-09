@@ -1221,6 +1221,36 @@ it.layer(SUITE)("our Slack route", (it) => {
           ],
           "a shared picture is in the one message under the member's name, its placeholder gone; one Slack refused keeps its own; a picture sent without words is shared alone",
         );
+        const beforeFiles = calls.length;
+
+        yield* postChatReplyToSlack(named, root, "[File: spec.pdf] [File: demo.mp4] Both here", {
+          member: "Ada Lovelace",
+          attachments: [
+            { name: "spec.pdf", mediaType: AGENT_ATTACHMENT_TYPE.PDF, data: "JVBERi0=" },
+            { name: "demo.mp4", mediaType: AGENT_ATTACHMENT_TYPE.OTHER, data: "AAAAGGZ0eXA=" },
+          ],
+        }).pipe(Effect.provide(withFiles));
+
+        assert.deepEqual(
+          calls
+            .slice(beforeFiles)
+            .flatMap(({ method, args }) =>
+              method === "chat.postMessage" || method === "files.completeUploadExternal"
+                ? [{ method, files: args.files, marked: args.blocks?.includes("File:") }]
+                : [],
+            ),
+          [
+            {
+              method: "files.completeUploadExternal",
+              files: JSON.stringify([
+                { id: "F-spec.pdf", title: "spec.pdf" },
+                { id: "F-demo.mp4", title: "demo.mp4" },
+              ]),
+              marked: false,
+            },
+          ],
+          "a PDF and a video are shared as Slack files in the one message, their markers gone",
+        );
         const mirrored = calls.length;
 
         const target = { userId: owner, conversationId: manager.conversationId };
