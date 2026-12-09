@@ -3,11 +3,11 @@ import GameController
 import SwiftUI
 import UIKit
 
-private enum MenuIconKind: String, Decodable {
+enum MenuIconKind: String, Decodable {
   case glyph, photo, mark, emoji
 }
 
-private struct MenuIconData: Decodable {
+struct MenuIconData: Decodable {
   let kind: MenuIconKind
   let asset: String?
   let system: String?
@@ -31,15 +31,15 @@ private struct MenuIconData: Decodable {
   }
 }
 
-private enum MenuNodeKind: String, Decodable {
+enum MenuNodeKind: String, Decodable {
   case act, choice, menu
 }
 
-private enum MenuLook: String, Decodable {
+enum MenuLook: String, Decodable {
   case quickRow
 }
 
-private struct MenuNodeData: Decodable {
+struct MenuNodeData: Decodable {
   let kind: MenuNodeKind
   let label: String
   let detail: String?
@@ -64,12 +64,12 @@ private struct SwipeEdgeData: Decodable {
   let nodes: [MenuNodeData]
 }
 
-private func readTree<Tree: Decodable>(_ json: String, as type: Tree.Type) -> Tree? {
+func readTree<Tree: Decodable>(_ json: String, as type: Tree.Type) -> Tree? {
   guard let data = json.data(using: .utf8) else { return nil }
   return try? JSONDecoder().decode(type, from: data)
 }
 
-private typealias PressPlace = ([Int]) -> Void
+typealias PressPlace = ([Int]) -> Void
 
 extension Color {
   init(vespinHex hex: String) {
@@ -223,7 +223,7 @@ private func nodeLabel(_ node: MenuNodeData) -> some View {
   }
 }
 
-private func menuNode(_ node: MenuNodeData, at place: [Int], press: @escaping PressPlace) -> AnyView {
+func menuNode(_ node: MenuNodeData, at place: [Int], press: @escaping PressPlace) -> AnyView {
   switch node.kind {
   case .act:
     let destructive = node.destructive == true

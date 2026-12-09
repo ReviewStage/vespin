@@ -12,6 +12,7 @@ Pod::Spec.new do |s|
 
   s.dependency 'ExpoModulesCore'
   s.dependency 'ExpoUI'
+  s.dependency 'SDWebImage', '~> 5.21.0'
   s.frameworks = 'GameController'
 
   s.source_files = '*.swift'

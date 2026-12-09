@@ -131,6 +131,7 @@ import { type PreviewTree, previewTree, type RowPreview } from "./row-preview-mo
 import { searchedTitleMarkdown } from "./searched-title-model.js";
 import { sectionInk } from "./section-ink.js";
 import { RowOnSelectionContext, SELECTION_INK } from "./selection-ink.js";
+import { NativeTaskRowHead } from "./task-row-native.js";
 import { Text } from "./text.js";
 import { type BrandColors, STATUS_TONE, toneColor, useColors } from "./tokens/colors.js";
 import {
@@ -1534,64 +1535,103 @@ export function TaskRow(props: TaskRowProps) {
     ...(agentsMarked ? [SPARED_MARK.AGENTS] : []),
   ]);
 
-  const row: ReactElement = (
-    <HStack modifiers={[padding({ leading: depth * column })]}>
-      <RowHead
-        look={look}
-        dot={false}
-        unread={unread}
-        faded={finished}
-        lead={
-          props.agent === undefined ? (
-            <StatusRing
-              status={props.status}
-              menu={props.statusMenu}
-              edge={inset.margin + look.column.gutter}
-              look={look}
-            />
-          ) : (
-            <AgentTile
-              harness={props.agent.harness}
-              face={props.agent.face}
-              size={lead}
-              working={props.agent.working}
-            />
-          )
-        }
-        title={name}
-        ink={titleInk(colors, unread, finished)}
-        spares={[spareOf(fullest), ...lesser.map(spareOf)]}
-        end={
-          !kept ? null : (
-            <HStack spacing={END_GAP}>
-              {props.assignee === undefined ? null : (
-                <Avatar
-                  name={props.assignee.name}
-                  id={props.assignee.id}
-                  picture={props.assignee.picture}
-                  size={MARK_SIZE.FACE}
-                />
-              )}
-              {props.unassigned === true ? <UnassignedMark size={MARK_SIZE.FACE} /> : null}
-              {timed ? <RowTime at={props.at} /> : null}
-              {taskKey === undefined ? null : (
-                <Text
-                  modifiers={[
-                    font({ textStyle: TYPE_ROLE.TIME }),
-                    monospacedDigit(),
-                    foregroundStyle(colors.TEXT_MUTED),
-                    fixedSize(),
-                  ]}
-                >
-                  {taskKey}
-                </Text>
-              )}
-            </HStack>
-          )
-        }
+  const lines = useRowLines();
+  const stacked = useAccessibilitySize();
+  const marked = searchedTitleMarkdown(name, useContext(RowSearchedContext));
+  const choosing = useContext(RowChoosingContext);
+  const dark = useColorScheme() === "dark";
+
+  const row: ReactElement =
+    props.agent === undefined && !system ? (
+      <NativeTaskRowHead
+        input={{
+          name,
+          marked,
+          weight: unread ? look.unread : "regular",
+          ink: titleInk(colors, unread, finished),
+          titleLines: lines.title,
+          stacked,
+          depthPad: depth * column,
+          gap: look.gap,
+          leadWidth: lead,
+          ringMark: look.mark,
+          edge: inset.margin + look.column.gutter,
+          status: props.status,
+          statusMenu: choosing ? undefined : props.statusMenu,
+          inks: {
+            act: colors.TEXT_MUTED,
+            tone: (tone) => toneColor(colors, tone),
+            section: (color) => sectionInk(color, dark),
+          },
+          blocked: props.blocked === true,
+          needsYou,
+          subTasks: props.subTasks,
+          agents: props.agents,
+          assignee: props.assignee,
+          unassigned: props.unassigned === true,
+          at: timed ? props.at : undefined,
+          taskKey,
+          endGap: END_GAP,
+        }}
       />
-    </HStack>
-  );
+    ) : (
+      <HStack modifiers={[padding({ leading: depth * column })]}>
+        <RowHead
+          look={look}
+          dot={false}
+          unread={unread}
+          faded={finished}
+          lead={
+            props.agent === undefined ? (
+              <StatusRing
+                status={props.status}
+                menu={props.statusMenu}
+                edge={inset.margin + look.column.gutter}
+                look={look}
+              />
+            ) : (
+              <AgentTile
+                harness={props.agent.harness}
+                face={props.agent.face}
+                size={lead}
+                working={props.agent.working}
+              />
+            )
+          }
+          title={name}
+          ink={titleInk(colors, unread, finished)}
+          spares={[spareOf(fullest), ...lesser.map(spareOf)]}
+          end={
+            !kept ? null : (
+              <HStack spacing={END_GAP}>
+                {props.assignee === undefined ? null : (
+                  <Avatar
+                    name={props.assignee.name}
+                    id={props.assignee.id}
+                    picture={props.assignee.picture}
+                    size={MARK_SIZE.FACE}
+                  />
+                )}
+                {props.unassigned === true ? <UnassignedMark size={MARK_SIZE.FACE} /> : null}
+                {timed ? <RowTime at={props.at} /> : null}
+                {taskKey === undefined ? null : (
+                  <Text
+                    modifiers={[
+                      font({ textStyle: TYPE_ROLE.TIME }),
+                      monospacedDigit(),
+                      foregroundStyle(colors.TEXT_MUTED),
+                      fixedSize(),
+                    ]}
+                  >
+                    {taskKey}
+                  </Text>
+                )}
+              </HStack>
+            )
+          }
+        />
+      </HStack>
+    );
 
   return (
     <RowFrame

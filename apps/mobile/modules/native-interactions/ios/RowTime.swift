@@ -126,10 +126,14 @@ private struct AgeSchedule: TimelineSchedule {
   }
 }
 
-private struct RowTimeWords: View {
+struct RowTimeWords: View {
   let at: Int64
 
   @State private var woke = Date()
+
+  init(at: Int64) {
+    self.at = at
+  }
 
   var body: some View {
     TimelineView(AgeSchedule(at: Date(timeIntervalSince1970: TimeInterval(at) / 1000))) { _ in

@@ -117,6 +117,8 @@ public final class NativeInteractionsModule: Module {
 
     View(ScrollCancelsPressesView.self) {}
 
+    ExpoUIView(TaskRowView.self)
+
     View(ContextMenuView.self) {
       Events("onPressPlace", "onPressPreview")
 
