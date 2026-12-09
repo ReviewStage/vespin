@@ -25,7 +25,7 @@ const USED_AT = new Date("2026-12-01T12:00:00Z");
 
 const RECORDED_AT = new Date("2026-12-09T12:00:00Z");
 
-const DELETED_AT = new Date("2026-12-09T12:05:00Z").getTime();
+const DELETED_AT = new Date("2100-01-01T00:00:00Z").getTime();
 
 const HOME = { provider: MEMORY_PROVIDER, namespace: "" };
 

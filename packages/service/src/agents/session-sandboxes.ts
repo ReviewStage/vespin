@@ -39,6 +39,7 @@ import {
   Effect,
   Layer,
   Option,
+  Ref,
   Result,
   Schema,
 } from "effect";
@@ -418,13 +419,24 @@ export const releaseDeletedSandboxes = /* @__PURE__ */ Effect.fn("web/releaseDel
       SANDBOX_RELEASE.SWEEP_LIMIT,
     );
 
-    const released = yield* Effect.forEach(
+    const released = yield* Ref.make(0);
+
+    const all = Effect.forEach(
       due,
-      (tombstone) => tombstoneReleased(registry, tombstone, now),
-      { concurrency: SANDBOX_RELEASE.DELETED_CONCURRENCY },
+      (tombstone) =>
+        Effect.flatMap(tombstoneReleased(registry, tombstone, now), (done) =>
+          done ? Ref.update(released, (count) => count + 1) : Effect.void,
+        ),
+      { concurrency: SANDBOX_RELEASE.DELETED_CONCURRENCY, discard: true },
     );
 
-    return released.filter(Boolean).length;
+    if (Option.isNone(yield* Effect.timeoutOption(all, SANDBOX_RELEASE.DELETED_BUDGET))) {
+      yield* Effect.logWarning(
+        "deleted agents' sandbox releases outlasted the sweep's budget and will come again",
+      );
+    }
+
+    return yield* Ref.get(released);
   },
 );
 
