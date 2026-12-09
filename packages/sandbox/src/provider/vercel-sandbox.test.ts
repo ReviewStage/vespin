@@ -144,12 +144,12 @@ it.effect.each([
   }),
 );
 
-const UNSET_CREDENTIALS = [
-  "VERCEL_TOKEN",
-  "VERCEL_TEAM_ID",
-  "VERCEL_PROJECT_ID",
-  "VERCEL_OIDC_TOKEN",
-];
+const DEPLOYMENT_ENV = {
+  VERCEL_TOKEN: "",
+  VERCEL_TEAM_ID: "",
+  VERCEL_PROJECT_ID: "prj_deployment_fixture",
+  VERCEL_OIDC_TOKEN: "",
+} as const;
 
 function oidcContextMissing() {
   return Object.assign(new Error("Could not get credentials from OIDC context."), {
@@ -159,7 +159,7 @@ function oidcContextMissing() {
 
 it.effect("a deployment with no OIDC context is a refused credential", () =>
   Effect.gen(function* () {
-    for (const name of UNSET_CREDENTIALS) vi.stubEnv(name, "");
+    for (const [name, value] of Object.entries(DEPLOYMENT_ENV)) vi.stubEnv(name, value);
     vi.spyOn(VercelSandbox, "create").mockRejectedValue(oidcContextMissing());
 
     const unconfigured = computeSandbox(vercel({}), {
