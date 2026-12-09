@@ -272,8 +272,13 @@ const releasedHolding = (sandboxName: string) =>
     const saved = yield* instanceSnapshotOf(homeOf(api), row.value.agentId, sandboxName);
 
     if (Option.isSome(saved)) {
-      yield* api.deleteSnapshot(saved.value.snapshotId);
-      yield* forgetSessionSnapshot(saved.value.sessionId, saved.value.snapshotId);
+      const { sessionId, snapshotId } = saved.value;
+
+      if (!(yield* snapshotStillNeeded(snapshotId, sessionId))) {
+        yield* api.deleteSnapshot(snapshotId);
+      }
+
+      yield* forgetSessionSnapshot(sessionId, snapshotId);
     }
 
     yield* settleAgentSandboxRelease(sandboxName, AGENT_SANDBOX_STATE.RELEASED);
