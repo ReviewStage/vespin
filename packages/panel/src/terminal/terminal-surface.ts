@@ -130,7 +130,7 @@ export function createTerminal(props: TerminalProps): TerminalHandle {
   const screen = document.createElement("div");
   screen.classList.add(SURFACE_CLASS);
   const stopAdopting = adoptInlineStyles(screen);
-  const terminal = new Terminal(TERMINAL_LOOK);
+  const terminal = new Terminal({ ...TERMINAL_LOOK, convertEol: props.convertEol });
   terminal.attachCustomKeyEventHandler((event) => {
     const key = terminalKey(event);
 

@@ -35,6 +35,7 @@ type ShellAttached = { readonly asked: true } | { readonly state: TerminalState 
 export interface ShellLink {
   readonly agentId: string;
   readonly readOnly?: boolean;
+  readonly convertEol?: boolean;
   readonly open?: (size: TerminalSize) => Promise<ShellOpened>;
   readonly attach: (terminalId: string, size: TerminalSize) => Promise<ShellAttached>;
   readonly stateOf: (
@@ -119,6 +120,7 @@ export class TerminalSession {
       onInput: (data) => this.#input(data),
       onResize: (size) => this.#resized(size),
       onLink: (url) => this.#openLink(url),
+      convertEol: this.link.convertEol === true,
     });
     this.#screen.attach(host);
     this.#screen.dim(terminalLook(this.state).dim);
