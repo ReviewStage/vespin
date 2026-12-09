@@ -1,4 +1,5 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
+import type { ThisMacHostSetAnswerView } from "@repo/features/agent-view";
 import { DEVICE_STANDING } from "@repo/features/agent-wire";
 import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import type { HostLine } from "@repo/features/host-live";
@@ -187,6 +188,16 @@ const THIS_MAC_REMOVE = {
   verb: "Remove machine",
   running: "Removing",
 } as const;
+
+function turnOnFailedWords(answer: ThisMacHostSetAnswerView | undefined): string {
+  if (answer === undefined || !("failure" in answer)) return THIS_MAC_WORDS.TURN_ON_FAILED;
+
+  if (answer.anotherAccount === true) return ANOTHER_ACCOUNTS_WORDS;
+
+  return answer.outsideApplications === undefined
+    ? THIS_MAC_WORDS.TURN_ON_FAILED
+    : `Move ${answer.outsideApplications.appName} to your Applications folder and open it from there, then turn on this Mac.`;
+}
 
 type DeleteFoldersWordsResult = { readonly label: string; readonly detail: string };
 
@@ -575,9 +586,8 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
       .catch(() => undefined)
       .then((answer) => {
         if (answer !== undefined && !("failure" in answer)) return;
-        const anotherAccounts = answer !== undefined && answer.anotherAccount === true;
         showToast({
-          words: anotherAccounts ? ANOTHER_ACCOUNTS_WORDS : THIS_MAC_WORDS.TURN_ON_FAILED,
+          words: turnOnFailedWords(answer),
           replayUnmasked: true,
           tone: STATUS_TONE.DANGER,
           failure: { surface: FAILURE_SURFACE.THIS_MAC_SET, cause: answer },

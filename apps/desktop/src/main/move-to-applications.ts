@@ -1,4 +1,3 @@
-import { PRODUCT_NAME } from "@repo/features/product-name";
 import { buildCarriesDeveloperIdSigning } from "@repo/host/app-identity";
 import { jsonStateFile } from "@repo/host/node";
 import { text } from "@repo/wire";
@@ -18,7 +17,6 @@ export function moveToApplications(): void {
 export async function offerMoveToApplications(config: DesktopConfig): Promise<boolean> {
   if (
     !config.packaged ||
-    !config.flavor.updates ||
     !buildCarriesDeveloperIdSigning() ||
     !config.runMode.sendsNetwork ||
     config.platform !== "darwin"
@@ -44,8 +42,8 @@ export async function offerMoveToApplications(config: DesktopConfig): Promise<bo
 
   const { response } = await dialog.showMessageBox({
     type: "question",
-    message: `Move ${PRODUCT_NAME} to your Applications folder?`,
-    detail: `${PRODUCT_NAME} keeps itself up to date from Applications. Moving it there opens it again from Applications.`,
+    message: `Move ${config.flavor.appName} to your Applications folder?`,
+    detail: `${config.flavor.appName} ${config.flavor.updates ? "keeps itself up to date" : "runs this Mac's host"} from Applications. Moving it there opens it again from Applications.`,
     buttons: ["Move to Applications", "Not now"],
     defaultId: MOVE_ANSWER.MOVE,
     cancelId: MOVE_ANSWER.NOT_NOW,

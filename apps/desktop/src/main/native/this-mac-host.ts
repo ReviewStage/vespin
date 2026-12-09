@@ -110,6 +110,7 @@ interface ThisMacHostFacts {
   readonly appVersion: string;
   readonly packaged: boolean;
   readonly host: AppFlavorHost;
+  readonly appName: string;
 }
 
 function launchAgentService(label: string) {
@@ -249,6 +250,10 @@ function thisMacHost(facts: ThisMacHostFacts): ThisMacHostSeam {
       process.platform === "darwin" &&
       (process.arch === "arm64" || app.runningUnderARM64Translation),
     registers: facts.packaged && buildCarriesDeveloperIdSigning(),
+    appName: facts.appName,
+    inApplications: Effect.sync(
+      () => process.platform === "darwin" && app.isInApplicationsFolder(),
+    ),
     machine,
     usage: machineUsageSampler({
       cpus: () => os.cpus(),

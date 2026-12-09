@@ -107,6 +107,7 @@ function hostSeamLayersFor(dependencies: HostSeamDependencies) {
       appVersion: config.appVersion,
       packaged: config.packaged,
       host: config.flavor.host,
+      appName: config.flavor.appName,
     }),
     Layer.provide(
       oauthAccountSourceLayer,
