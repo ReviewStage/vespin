@@ -7,10 +7,11 @@ import {
 } from "@repo/database/models/provider-key-seal";
 import { listProviderKeyRows } from "@repo/database/models/provider-key-store";
 import type { TaskStoreEffect } from "@repo/database/models/task-store";
+import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { PROVIDER_KEY_KIND, type ProviderKeyProvider } from "@repo/features/provider-key-wire";
 import { Effect, Redacted, Result } from "effect";
 import { isAdminRole } from "../admin/admin-access.js";
-import { runsInSandbox, type SandboxedAgent } from "../agents/machine/in-sandbox.js";
+import type { SandboxedAgent } from "../agents/machine/in-sandbox.js";
 import type { HostedEnvironmentValues, PreviewApiKeys } from "../environment.js";
 
 export type OwnApiKey = Redacted.Redacted | ProviderKeyUnreadable | undefined;
@@ -24,7 +25,9 @@ export function keyEnvironmentOn(
   agent: SandboxedAgent,
   environment: AccountKeyEnvironment,
 ): AccountKeyEnvironment {
-  return runsInSandbox(agent) ? environment : { ...environment, previewApiKeys: {} };
+  return agent.machine === AGENT_MACHINE.DEVICE
+    ? { ...environment, previewApiKeys: {} }
+    : environment;
 }
 
 export function previewKeysOf(
