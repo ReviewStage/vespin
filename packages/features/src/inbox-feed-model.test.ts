@@ -14,6 +14,7 @@ import {
   feedEntryMark,
   feedEntryTitle,
   feedFresh,
+  feedLaidAlike,
   feedLay,
   inboxFeedEntries,
   managerThreadReason,
@@ -71,6 +72,20 @@ test("a thread read or answered since the Inbox was laid stays where it stood, k
   assert.deepEqual([...keys(afresh.needsYou), ...keys(afresh.fresh)], []);
   assert.deepEqual(keys(afresh.earlier), ["reply"]);
   assert.deepEqual(keys(afresh.handled), ["ask"]);
+});
+
+test("a feed laid afresh lays alike only while no card would move, its new replies aside", () => {
+  const first = [card("ask", { need: ASKED, at: 3 }), card("reply", { unread: true, at: 2 })];
+  const { laid } = feedLay(first, FEED_NOTHING_LAID);
+  const replied = [card("ask", { need: ASKED, at: 5 }), card("reply", { unread: true, at: 2 })];
+  const read = [card("ask", { need: ASKED, at: 3 }), card("reply", { at: 2 })];
+
+  const alike = (now: readonly Card[]) =>
+    feedLaidAlike(feedLay(now, laid), feedLay(now, FEED_NOTHING_LAID));
+
+  assert.equal(alike(first), true);
+  assert.equal(alike(replied), true);
+  assert.equal(alike(read), false);
 });
 
 test("a card laid in Earlier or Handled stays there through a visit, answered or replied to", () => {

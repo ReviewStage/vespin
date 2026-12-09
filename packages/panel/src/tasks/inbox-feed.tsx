@@ -27,6 +27,7 @@ import {
   feedEntryRead,
   feedEntryTitle,
   feedFresh,
+  feedLaidAlike,
   feedLay,
   feedNeedsYouCount,
   feedOrder,
@@ -2853,12 +2854,14 @@ function OpenedFeed({
 
   const focusKey = focus === undefined ? undefined : entryHolding(ordered.entries, focus)?.key;
 
+  const [freshened, setFreshened] = useState(0);
+
   const laidOut = useMemo(
     () =>
       feedLay(ordered.entries, session.laid, focusKey, (entry) =>
         feedEntryHandled(entry, readerId, now),
       ),
-    [ordered, session, focusKey, readerId, now],
+    [ordered, session, focusKey, readerId, now, freshened],
   );
 
   useLayoutEffect(() => {
@@ -2902,9 +2905,14 @@ function OpenedFeed({
       feedEntryHandled(entry, readerId, now),
     );
 
-    const after = [...laidAfresh.needsYou, ...laidAfresh.fresh, ...laidAfresh.earlier];
-
-    onLayAfresh(FEED_NOTHING_LAID, placeAfresh(session.place, cards, after));
+    if (feedLaidAlike(laidOut, laidAfresh)) {
+      session.laid = laidAfresh.laid;
+      session.seen.clear();
+      setFreshened((count) => count + 1);
+    } else {
+      const after = [...laidAfresh.needsYou, ...laidAfresh.fresh, ...laidAfresh.earlier];
+      onLayAfresh(FEED_NOTHING_LAID, placeAfresh(session.place, cards, after));
+    }
   };
 
   useWindowReturned(shown ? comeBack : undefined);

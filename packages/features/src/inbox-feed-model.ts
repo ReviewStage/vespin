@@ -907,6 +907,22 @@ export function feedLay<Entry extends FeedStanding>(
   };
 }
 
+function sameKeys(one: readonly FeedStanding[], other: readonly FeedStanding[]): boolean {
+  return one.length === other.length && one.every((entry, at) => entry.key === other[at]?.key);
+}
+
+export function feedLaidAlike<Entry extends FeedStanding>(
+  standing: FeedLaidOut<Entry>,
+  afresh: FeedLaidOut<Entry>,
+): boolean {
+  return (
+    sameKeys(standing.needsYou, afresh.needsYou) &&
+    sameKeys(standing.fresh, afresh.fresh) &&
+    sameKeys(standing.earlier, afresh.earlier) &&
+    sameKeys(standing.handled, afresh.handled)
+  );
+}
+
 export interface FeedFresh {
   readonly count: number;
   readonly more: boolean;
