@@ -1206,6 +1206,7 @@ export function postTurnToSlack(
       const dm = yield* bot.dm(userId, {
         ...runResultContent(automationName, link, turn, words),
         ...from,
+        files: uploads,
       });
 
       if (Option.isNone(dm)) return;
@@ -1218,7 +1219,6 @@ export function postTurnToSlack(
         origin: SLACK_THREAD_ORIGIN.RUN_RESULT,
         postedTurnId: turn.turnId,
       });
-      yield* bot.upload(dm.value.channel, dm.value.ts, uploads);
 
       return;
     }

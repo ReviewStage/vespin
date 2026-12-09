@@ -176,12 +176,14 @@ const postedMessage = Effect.fn("web/slackAgentPost")(function* (
   reach: SlackReach,
   input: SendSlackMessageInput,
   text: string,
+  files: readonly SlackUpload[],
 ) {
   const { bot, agent } = reach;
 
   const content = {
     text: slackClipped(text, NOTIFICATION_CHARS),
     blocks: [slackMarkdownBlock(text)],
+    files,
   };
 
   let posted: Option.Option<SlackMessage>;
@@ -301,7 +303,7 @@ export function runSendSlackMessage(
 
       if (Result.isFailure(files)) return agentToolRejected(files.failure);
       const text = yield* withSlackMentions(reach.bot, agent.organizationId, read.success.text);
-      const posted = yield* postedMessage(reach, read.success, text);
+      const posted = yield* postedMessage(reach, read.success, text, files.success);
 
       if (Result.isFailure(posted)) return agentToolRejected(posted.failure);
       const { message, threadTs, keptFor } = posted.success;
@@ -325,7 +327,6 @@ export function runSendSlackMessage(
         yield* chatOfSlackPost(agent, where, call.clientKey, read.success.text);
       }
 
-      yield* reach.bot.upload(message.channel, thread, files.success);
       const link = yield* reach.bot.permalink(message.channel, message.ts);
 
       const answer: WireRecord = {
