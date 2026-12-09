@@ -2,6 +2,7 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import {
   type Agent,
   readAgentOfConversation,
+  readChosenIdHolder,
   readVisibleAgent,
 } from "@repo/database/models/agent-store";
 import {
@@ -984,6 +985,72 @@ const actOnAddressed = Effect.fnUntraced(function* (addressed: SlackAddressed) {
 
   yield* answering.reply(addressed.channel, thread, plainReply(SLACK_REPLY.NO_MEMBER));
 });
+
+const actOnManagerAddressed = Effect.fnUntraced(function* (
+  addressed: SlackAddressed,
+  managerId: string,
+) {
+  const slack = yield* SlackBot;
+
+  if (!slack.configured) return;
+  const manager = yield* readChosenIdHolder(managerId);
+
+  if (Option.isNone(manager)) return;
+  const { organizationId } = manager.value;
+  const thread = threadOf(addressed);
+
+  if (addressed.overheard) {
+    const kept = yield* slackAgentThreadAt(organizationId, addressed.channel, thread);
+
+    if (!Option.exists(kept, (held) => held.agentId === managerId)) return;
+  }
+
+  const bot = yield* slack.forAgent(manager.value);
+
+  if (!bot.connected || !bot.managerApp) return;
+  const email = bot.userEmail(addressed.slackUserId);
+  const member = yield* memberIn(bot, email, organizationId, addressed);
+
+  if (Option.isNone(member)) {
+    if (!addressed.overheard) {
+      yield* bot.reply(addressed.channel, thread, plainReply(SLACK_REPLY.NO_MEMBER));
+    }
+
+    return;
+  }
+
+  yield* recordSlackAgentThread({
+    organizationId,
+    channelId: addressed.channel,
+    threadTs: thread,
+    agentId: managerId,
+    userId: member.value,
+    origin: SLACK_THREAD_ORIGIN.MANAGER_APP,
+    startTs: addressed.ts,
+  });
+  yield* sendToAgent(bot, addressed, organizationId, member.value, managerId);
+});
+
+export function slackManagerInbound(
+  payload: UnparsedWireValue,
+  retried: boolean,
+  managerId: string,
+) {
+  const callback = readEither(EventCallbackSchema, { excess: EXCESS_KEYS.DROP })(payload);
+
+  if (Result.isFailure(callback)) {
+    return { heard: heardLine(SLACK_HEARD.OTHER, SLACK_DROP.UNREAD), work: undefined };
+  }
+
+  const kind = heardKind(callback.success.event);
+
+  if (retried) return { heard: heardLine(kind, SLACK_DROP.RETRY), work: undefined };
+  const addressed = addressedOf(callback.success);
+
+  if (Predicate.isString(addressed)) return { heard: heardLine(kind, addressed), work: undefined };
+
+  return { heard: heardLine(kind, "acted"), work: actOnManagerAddressed(addressed, managerId) };
+}
 
 export function slackEventInbound(payload: UnparsedWireValue, retried: boolean) {
   const callback = readEither(EventCallbackSchema, { excess: EXCESS_KEYS.DROP })(payload);
