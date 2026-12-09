@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
-import { Effect, Fiber, Semaphore, Tracer } from "effect";
+import { Effect, Fiber, Option, Predicate, Semaphore, Tracer } from "effect";
 import { TestClock } from "effect/testing";
-import { CHECKOUT_ATTRIBUTE, CHECKOUT_SPAN, watchedCheckouts } from "./pool-checkout.js";
+import { watchedCheckouts } from "./pool-checkout.js";
 
 const POOL_SIZE = 2;
 
@@ -18,45 +18,65 @@ function recordingTracer() {
     },
   });
 
-  return { tracer, spans };
+  const checkoutUnder = (procedure: string) =>
+    spans.find(
+      (span) =>
+        span.name === "db.pool.checkout" &&
+        Option.exists(
+          span.parent,
+          (parent) => Predicate.isTagged(parent, "Span") && parent.name === procedure,
+        ),
+    )?.attributes;
+
+  return { tracer, checkoutUnder };
 }
 
 it.effect(
-  "a checkout that waits names the procedures holding the pool, and a released one stops being counted",
+  "a checkout that waits, even one given up on, names the procedures holding the pool, and a released one stops being counted",
   () =>
     Effect.gen(function* () {
-      const { tracer, spans } = recordingTracer();
+      const { tracer, checkoutUnder } = recordingTracer();
       const permits = yield* Semaphore.make(POOL_SIZE);
-      const take = Effect.acquireRelease(Effect.as(permits.take(1), {}), () => permits.release(1));
+      const take = Effect.acquireRelease(Effect.interruptible(Effect.as(permits.take(1), {})), () =>
+        permits.release(1),
+      );
       const checkout = watchedCheckouts(POOL_SIZE, "postgres");
 
-      const holding = (procedure: string, holdMillis: number) =>
-        Effect.scoped(Effect.andThen(checkout(take), Effect.sleep(holdMillis))).pipe(
+      const traced = <A>(procedure: string, effect: Effect.Effect<A>) =>
+        effect.pipe(
           Effect.withSpan(procedure),
           Effect.withSpan("http.server"),
           Effect.withTracer(tracer),
           Effect.forkChild,
         );
 
+      const holding = (procedure: string, holdMillis: number) =>
+        traced(procedure, Effect.scoped(Effect.andThen(checkout(take), Effect.sleep(holdMillis))));
+
       const tasks = yield* holding("live.tasks", 1_000);
       const sidebar = yield* holding("live.sidebar", 2_000);
       yield* TestClock.adjust(100);
       const inbox = yield* holding("live.inboxItems", 0);
+      const abandoned = yield* traced(
+        "live.abandoned",
+        Effect.timeoutOption(Effect.scoped(checkout(take)), 300),
+      );
       yield* TestClock.adjust(2_000);
-      yield* Fiber.joinAll([tasks, sidebar, inbox]);
+      yield* Fiber.joinAll([tasks, sidebar, inbox, abandoned]);
       const later = yield* holding("live.later", 0);
       yield* Fiber.join(later);
 
-      const checkouts = spans.filter((span) => span.name === CHECKOUT_SPAN);
-      const [waiting, alone] = checkouts.slice(2).map((span) => span.attributes);
+      const holders = "http.server > live.tasks 100ms, http.server > live.sidebar 100ms";
+      const waiting = checkoutUnder("live.inboxItems");
+      const givenUp = checkoutUnder("live.abandoned");
+      const alone = checkoutUnder("live.later");
 
-      assert.equal(waiting?.get(CHECKOUT_ATTRIBUTE.WAITED_MS), 900);
-      assert.equal(waiting?.get(CHECKOUT_ATTRIBUTE.IN_USE), 2);
-      assert.equal(
-        waiting?.get(CHECKOUT_ATTRIBUTE.HOLDERS),
-        "http.server > live.tasks 100ms, http.server > live.sidebar 100ms",
-      );
-      assert.equal(alone?.get(CHECKOUT_ATTRIBUTE.IN_USE), 0);
-      assert.equal(alone?.get(CHECKOUT_ATTRIBUTE.HOLDERS), undefined);
+      assert.equal(waiting?.get("db.pool.waited_ms"), 900);
+      assert.equal(waiting?.get("db.pool.in_use"), 2);
+      assert.equal(waiting?.get("db.pool.holders"), holders);
+      assert.equal(givenUp?.get("db.pool.waited_ms"), 300);
+      assert.equal(givenUp?.get("db.pool.holders"), holders);
+      assert.equal(alone?.get("db.pool.in_use"), 0);
+      assert.equal(alone?.get("db.pool.holders"), undefined);
     }),
 );

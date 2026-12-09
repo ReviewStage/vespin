@@ -1,8 +1,8 @@
 import { Clock, Duration, Effect, Option, Predicate, type Scope, type Tracer } from "effect";
 
-export const CHECKOUT_SPAN = "db.pool.checkout";
+const CHECKOUT_SPAN = "db.pool.checkout";
 
-export const CHECKOUT_ATTRIBUTE = {
+const CHECKOUT_ATTRIBUTE = {
   MAX: "db.pool.max",
   OPENED: "db.pool.opened",
   WAITED_MS: "db.pool.waited_ms",
@@ -13,6 +13,12 @@ export const CHECKOUT_ATTRIBUTE = {
 const HOLDERS_NAMED_AFTER = Duration.millis(200);
 
 const UNNAMED_HOLDER = "unnamed";
+
+const NANOS_PER_MILLI = 1_000_000n;
+
+const monotonicMillis = Effect.map(Clock.monotonicTimeNanos, (nanos) =>
+  Number(nanos / NANOS_PER_MILLI),
+);
 
 interface Holder {
   readonly name: string;
@@ -61,16 +67,14 @@ export function watchedCheckouts(max: number, statementSpan: string) {
     Effect.flatMap(holderName, (name) =>
       Effect.uninterruptibleMask((restore) =>
         Effect.gen(function* () {
-          const began = yield* Clock.currentTimeMillis;
+          const began = yield* monotonicMillis;
           const inUse = holders.size;
           const blocking = [...holders];
-          const connection = yield* restore(take);
-          const handed = yield* Clock.currentTimeMillis;
-          const holder: Holder = { name, since: handed };
+          const taken = yield* Effect.exit(restore(take));
+          const handed = yield* monotonicMillis;
           const waited = handed - began;
 
           yield* Effect.annotateCurrentSpan({
-            [CHECKOUT_ATTRIBUTE.OPENED]: !handedOut.has(connection),
             [CHECKOUT_ATTRIBUTE.WAITED_MS]: waited,
             [CHECKOUT_ATTRIBUTE.IN_USE]: inUse,
           });
@@ -78,6 +82,11 @@ export function watchedCheckouts(max: number, statementSpan: string) {
           if (waited >= namedAfter) {
             yield* Effect.annotateCurrentSpan(CHECKOUT_ATTRIBUTE.HOLDERS, heldBy(blocking, began));
           }
+
+          const connection = yield* taken;
+          const holder: Holder = { name, since: handed };
+
+          yield* Effect.annotateCurrentSpan(CHECKOUT_ATTRIBUTE.OPENED, !handedOut.has(connection));
 
           handedOut.add(connection);
           holders.add(holder);
