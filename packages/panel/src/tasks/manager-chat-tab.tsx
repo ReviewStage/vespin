@@ -246,6 +246,7 @@ interface ChatDoors {
   readonly markUnread?: ((message: ManagerChatLiveMessage) => void) | undefined;
   readonly later: MessageLaters;
   readonly made: ChatMade;
+  readonly rollsUp: boolean;
 }
 
 interface ChatThreadDoors {
@@ -294,7 +295,7 @@ function madeUnder(
   message: ManagerChatLiveMessage,
   doors: ChatDoors,
 ): readonly MadeThing[] | undefined {
-  const rolled = doors.thread !== undefined && message.threadRoot === null;
+  const rolled = doors.rollsUp && message.threadRoot === null;
 
   return (rolled ? doors.made.rolled : doors.made.own).get(message.id);
 }
@@ -396,6 +397,7 @@ function ManagerMessage({
               <>
                 <ChatMessageAsk messageId={message.id} />
                 <ChatReactions message={message} react={doors.react} agent={doors.manager} />
+                <MessageMadeChips made={madeUnder(message, doors)} />
                 {workDrawn ? (
                   <div ref={workRest} data-turn-work="">
                     {work}
@@ -1241,8 +1243,9 @@ function useManagerChatBox({
       edit,
       later,
       made,
+      rollsUp: thread === undefined,
     }),
-    [agent.id, manager, control.me, delegation, react, pin, edit, later, made],
+    [agent.id, manager, control.me, delegation, react, pin, edit, later, made, thread],
   );
 
   const workOf = (line: ManagerChatLine): ReactNode | null =>
