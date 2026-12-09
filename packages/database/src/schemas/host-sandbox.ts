@@ -40,6 +40,7 @@ export const hostSandboxTable = pgTable(
     desiredState: text("desired_state").$type<HostSandboxState>().notNull(),
     lastUsedAt: timestamptz("last_used_at").notNull(),
     startedAt: timestamptz("started_at").notNull(),
+    session: text("session"),
     createdAt: createdAt(),
   },
   (table) => [
