@@ -47,6 +47,10 @@ const PORT_PROXY_START_EXIT = { NOT_STARTED: 6 } as const;
 
 const ROUTE_REFUSED: ReadonlySet<number> = new Set([401, 403]);
 
+const UNDECLARED_ROUTE_ORIGIN = "the provider's route did not have the origin its entry declares";
+
+const undeclaredOriginProviders = new Set<string>();
+
 const KeptRoute = Schema.fromJsonString(
   Schema.Struct({ url: Schema.String, token: Schema.String, seal: Schema.String }),
 );
@@ -387,10 +391,21 @@ function tokenRoute(
 
         if (Option.isSome(standing)) return standing.value;
 
+        if (undeclaredOriginProviders.has(api.provider)) {
+          return yield* new PortProxyRefused({ detail: UNDECLARED_ROUTE_ORIGIN });
+        }
+
         const minted = yield* api.route(running, PORT_PROXY.PORT);
 
         if (minted.token === undefined) {
           return yield* new PortProxyRefused({ detail: "the private route came without a token" });
+        }
+
+        if (!api.routeHolds(running, PORT_PROXY.PORT, minted.url)) {
+          undeclaredOriginProviders.add(api.provider);
+          yield* Effect.logError(UNDECLARED_ROUTE_ORIGIN, { provider: api.provider });
+
+          return yield* new PortProxyRefused({ detail: UNDECLARED_ROUTE_ORIGIN });
         }
 
         yield* secretWritten(

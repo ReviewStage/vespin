@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, request, type Server } from "node:http";
 import {
   type AddressInfo,
@@ -387,7 +387,7 @@ const instaboxGateway = (
     }),
   );
 
-const instaboxBox = (t: TestContext) =>
+const instaboxBox = (t: TestContext, routesDeclared: boolean = true) =>
   Effect.gen(function* () {
     const box = yield* runningProxy(t, false);
     const revoked = new Set<string>();
@@ -426,8 +426,9 @@ const instaboxBox = (t: TestContext) =>
         },
       },
       {
+        name: routesDeclared ? "instabox" : "instabox-undeclared-origin",
         portAuth: SANDBOX_PORT_AUTH.TOKEN_RETURNED_ONCE,
-        routeHolds: (route) => route.origin === `http://127.0.0.1:${gateway}`,
+        routeHolds: (route) => routesDeclared && route.origin === `http://127.0.0.1:${gateway}`,
       },
     );
 
@@ -598,6 +599,29 @@ it.effect(
         const throughGatewayHop = { ...tokened, url: `http://127.0.0.1:${instabox.box.port}` };
         assert.deepEqual(yield* upgraded(throughGatewayHop), intact);
         assert.deepEqual(yield* upgraded(plain), intact);
+      }),
+    ).pipe(Effect.provideService(PortProxyKey, FIXTURE_KEY)),
+);
+
+it.effect(
+  "a freshly minted route outside the provider's declared origin is refused once, and never minted again",
+  (t) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const instabox = yield* instaboxBox(t, false);
+
+        const first = yield* Effect.flip(instabox.open());
+        const second = yield* Effect.flip(instabox.open());
+
+        assert.deepEqual(
+          [first, second].map((refused) => refused.message),
+          [first, first].map(
+            () =>
+              "the sandbox's port proxy refused: the provider's route did not have the origin its entry declares",
+          ),
+        );
+        assert.equal(instabox.minted().length, 1);
+        assert.equal(existsSync(instabox.routeFile), false);
       }),
     ).pipe(Effect.provideService(PortProxyKey, FIXTURE_KEY)),
 );
