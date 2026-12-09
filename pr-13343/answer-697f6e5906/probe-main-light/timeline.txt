@@ -1,0 +1,1 @@
+-5.919 {"field": [76, 332, 354, 356], "fieldValue": ".", "composer": [18, 305, 364, 349], "titleY": 86, "keyboardTop": null, "fieldAboveComposer": false}

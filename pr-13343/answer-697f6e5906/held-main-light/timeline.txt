@@ -1,0 +1,7 @@
+-5.883 {"field": [76, 332, 354, 356], "fieldValue": ".", "composer": [18, 305, 364, 349], "titleY": 86, "keyboardTop": null, "fieldAboveComposer": false}
++9.309 {"field": [76, 332, 354, 356], "fieldValue": "Required", "composer": [18, 305, 364, 349], "titleY": 86, "keyboardTop": null, "fieldAboveComposer": false}
++10.213 {"field": [76, 332, 354, 356], "fieldValue": "2", "composer": [18, 305, 364, 349], "titleY": 86, "keyboardTop": null, "fieldAboveComposer": false}
++10.816 {"field": [76, 332, 354, 356], "fieldValue": "20", "composer": [18, 305, 364, 349], "titleY": 86, "keyboardTop": null, "fieldAboveComposer": false}
++12.263 {"field": [76, 332, 354, 356], "fieldValue": "20", "composer": [18, 540, 364, 584], "titleY": 86, "keyboardTop": null, "fieldAboveComposer": true}
++12.450 {"field": null, "fieldValue": null, "composer": [18, 540, 364, 584], "titleY": 28, "keyboardTop": null, "fieldAboveComposer": null}
++12.762 {"field": null, "fieldValue": null, "composer": [18, 588, 364, 632], "titleY": 42, "keyboardTop": null, "fieldAboveComposer": null}

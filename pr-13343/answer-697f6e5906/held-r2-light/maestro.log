@@ -1,0 +1,94 @@
+WARNING: Final field parent in class maestro.cli.command.TestCommand has been mutated reflectively by class picocli.CommandLine$Model$FieldBinding in unnamed module @37918c79 (file:/opt/homebrew/Cellar/maestro/2.13.0/libexec/lib/picocli-4.6.3.jar)
+WARNING: Use --enable-final-field-mutation=ALL-UNNAMED to avoid a warning
+WARNING: Mutating final fields will be blocked in a future release unless final field mutation is enabled
+Running on Rig iPhone Duo r2ans - iOS 27.2 - 027E9136-05FE-451D-A43C-4BB35E864185
+ > Flow flow
+WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
+WARNING: sun.misc.Unsafe::objectFieldOffset has been called by com.oracle.truffle.api.dsl.InlineSupport$UnsafeField (file:/opt/homebrew/Cellar/maestro/2.13.0/libexec/lib/truffle-api-24.2.0.jar)
+WARNING: Please consider reporting this to the maintainers of class com.oracle.truffle.api.dsl.InlineSupport$UnsafeField
+WARNING: sun.misc.Unsafe::objectFieldOffset will be removed in a future release
+Launch app "dev.vespin.ios" with clear state (launch arguments: {fixture=inbox})... COMPLETED
+Run subflows/tab.yaml...
+  Run flow when ${FLOATING_TABS != 'true'} is true...
+    Assert that (Optional) id: BackButton|(agents|inbox|tasks|automations|search)-tab is visible... COMPLETED
+    Wait for animation to end... COMPLETED
+    Repeat while id: ${TAB.toLowerCase()}-tab is not visible (up to 10 times)...
+      Run flow when "Collapsed" is visible...
+      Run flow when "Collapsed" is visible... SKIPPED
+      Run flow when id: BackButton is visible and id: ${TAB.toLowerCase()}-tab is not visible...
+        Tap on id: BackButton... COMPLETED
+      Run flow when id: BackButton is visible and id: inbox-tab is not visible... COMPLETED
+      Wait for animation to end... COMPLETED
+    Repeat while id: ${TAB.toLowerCase()}-tab is not visible (up to 10 times)... COMPLETED
+    Assert that id: ${TAB.toLowerCase()}-tab is visible... COMPLETED
+    Tap on id: ${TAB.toLowerCase()}-tab... COMPLETED
+  Run flow when true is true... COMPLETED
+  Run flow when ${FLOATING_TABS == 'true'} is true...
+  Run flow when false is true... SKIPPED
+  Run flow when "Show Sidebar" is visible and id: ${TAB} is not visible and ${FLOATING_TABS == 'true' && TAB != 'Agents'} is true...
+  Run flow when "Show Sidebar" is visible and id: Inbox is not visible and false is true... SKIPPED
+  Run flow when id: ${TAB == 'Home' ? 'Tasks' : TAB} is not visible and ${FLOATING_TABS == 'true' && TAB != 'Agents'} is true...
+  Run flow when id: Inbox is not visible and false is true... SKIPPED
+  Run flow when "${TAB == 'Home' ? 'Tasks' : TAB}", id: place-row is visible and id: ${TAB == 'Home' ? 'Tasks' : TAB} is not visible and ${FLOATING_TABS == 'true' && TAB != 'Agents'} is true...
+  Run flow when "Inbox", id: place-row is visible and id: Inbox is not visible and false is true... SKIPPED
+  Run flow when ${FLOATING_TABS == 'true' && TAB == 'Agents'} is true...
+  Run flow when false is true... SKIPPED
+  Wait for animation to end... COMPLETED
+  Run flow when "Hide Sidebar" is visible and "Needs you.*[1-9][0-9]*" is not visible and ${FLOATING_TABS == 'true' && TAB == 'Inbox'} is true...
+  Run flow when "Hide Sidebar" is visible and "Needs you.*[1-9][0-9]*" is not visible and false is true... SKIPPED
+  Run flow when ${FLOATING_TABS != 'true' && TAB == 'Automations'} is true...
+  Run flow when false is true... SKIPPED
+Run subflows/tab.yaml... COMPLETED
+Assert that "Needs you.*[1-9][0-9]*" is visible... COMPLETED
+Run subflows/open-item.yaml...
+  Run open-link.yaml...
+    Open ${LINK}... COMPLETED
+    Assert that (Optional) "Open in .Vespin.\?" is visible... COMPLETED
+    Run flow when "Open in .Vespin.\?" is visible...
+      Tap on "Open"... COMPLETED
+    Run flow when "Open in .Vespin.\?" is visible... COMPLETED
+    Assert that "Open in .Vespin.\?" is not visible... COMPLETED
+  Run open-link.yaml... COMPLETED
+  Wait for animation to end within 5000 ms... COMPLETED
+Run subflows/open-item.yaml... COMPLETED
+Assert that "Every member, Recommended" is visible... COMPLETED
+Wait for animation to end... COMPLETED
+Take screenshot answer-fields... COMPLETED
+Tap on "Every member, Recommended"... COMPLETED
+Assert that "Every member, Recommended", selected is visible... COMPLETED
+Swiping in UP direction on "Every member.*|Admins"... COMPLETED
+Repeat while "Email the sender when an invite is accepted, Optional" is not visible (up to 3 times)...
+Repeat while "Email the sender when an invite is accepted, Optional" is not visible (up to 3 times)... SKIPPED
+Tap on "Email the sender when an invite is accepted, Optional"... COMPLETED
+Assert that "Email the sender when an invite is accepted, Optional, ticked" is visible... COMPLETED
+Swiping in DOWN direction on "Every member.*|Admins"... COMPLETED
+Scrolling UP until id: answer-field-Invites a member may send a day is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... COMPLETED
+Tap on id: answer-field-Invites a member may send a day... COMPLETED
+Assert that "space|[Dd]elete" is visible... COMPLETED
+Input text .... COMPLETED
+Assert that "Send", enabled is visible... COMPLETED
+Tap on "Send"... COMPLETED
+Scrolling DOWN until "Write a number in Invites a member may send a day." is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... COMPLETED
+Assert that (Optional) "zz-r2ans-hold-never" is visible... WARNED
+Swipe from (50%, 40%) to (50%, 30%) in 1200 ms... COMPLETED
+Assert that (Optional) "zz-r2ans-hold-never" is visible... WARNED
+Scrolling UP until id: answer-field-Invites a member may send a day is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... COMPLETED
+Assert that (Optional) "zz-r2ans-hold-never" is visible... WARNED
+Tap on id: answer-field-Invites a member may send a day... COMPLETED
+Erase 1 characters... COMPLETED
+Input text 20... COMPLETED
+Assert that "Send", enabled is visible... COMPLETED
+Assert that "20", id: answer-field-Invites a member may send a day is visible... FAILED
+
+Assertion is false: "20", id: answer-field-Invites a member may send a day is visible
+
+Assertion '"20", id: answer-field-Invites a member may send a day is visible' failed. Check the UI hierarchy in debug artifacts to verify the element state and properties.
+
+Possible causes:
+- Element selector may be incorrect - check if there are similar elements with slightly different names/properties.
+- Element may be temporarily unavailable due to loading state
+- This could be a real regression that needs to be addressed
+
+==== Debug output (logs & screenshots) ====
+
+/Users/deanstratakos/vespin-mini-rig/out/r2ans/runs/held-r2-light/debug

@@ -1,0 +1,21 @@
+1-before-swipe: t=-0.300s from swipe start; shot -0.076s, hier -0.041..+0.149s; {"field": [76, 307, 354, 331], "fieldValue": ".", "composer": [18, 305, 364, 349], "titleY": 86, "keyboardTop": null, "fieldAboveComposer": false}
+2-lift+0.3s: t=+1.500s from swipe start; shot -0.029s, hier -0.070..+0.074s; {"field": [76, 307, 354, 331], "fieldValue": ".", "composer": [18, 305, 364, 349], "titleY": 86, "keyboardTop": null, "fieldAboveComposer": false}
+3-lift+2s: t=+3.200s from swipe start; shot -0.255s, hier -0.092..+0.095s; {"field": [76, 307, 354, 331], "fieldValue": ".", "composer": [18, 305, 364, 349], "titleY": 86, "keyboardTop": null, "fieldAboveComposer": false}
+4-after-scrollUntilVisible+0.3s: t=+5.681s from swipe start; shot -0.103s, hier -0.138..+0.030s; {"field": [76, 307, 354, 331], "fieldValue": ".", "composer": [18, 305, 364, 349], "titleY": 86, "keyboardTop": null, "fieldAboveComposer": false}
+5-at-next-tap: t=+8.867s from swipe start; shot -0.109s, hier -0.072..+0.070s; {"field": [76, 307, 354, 331], "fieldValue": ".", "composer": [18, 305, 364, 349], "titleY": 86, "keyboardTop": null, "fieldAboveComposer": false}
+6-tap+1s: t=+9.867s from swipe start; shot -0.355s, hier -0.012..+0.142s; {"field": [76, 307, 354, 331], "fieldValue": ".", "composer": [18, 318, 364, 362], "titleY": 86, "keyboardTop": 425, "fieldAboveComposer": false}
+7-after-input-20+0.3s: t=+11.976s from swipe start; shot -0.296s, hier -0.114..+0.062s; {"field": [76, 307, 354, 331], "fieldValue": ".", "composer": [18, 318, 364, 362], "titleY": 86, "keyboardTop": 425, "fieldAboveComposer": false}
+events (s from swipe start):
+  -4.946 RUNNING Scrolling DOWN until "Write a number in Invites a member may send a day." is visible with speed 40, visibility
+  -4.742 RUNNING Assert that (Optional) "zz-r2ans-hold-never" is visible
+  +0.000 RUNNING Swipe from (50%, 40%) to (50%, 30%) in 1200 ms
+  +2.040 RUNNING Assert that (Optional) "zz-r2ans-hold-never" is visible
+  +5.191 RUNNING Scrolling UP until id: answer-field-Invites a member may send a day is visible with speed 40, visibility perce
+  +5.381 RUNNING Assert that (Optional) "zz-r2ans-hold-never" is visible
+  +8.083 RUNNING Tap on id: answer-field-Invites a member may send a day
+  +8.867 TAP (215, 318)
+  +9.775 RUNNING Erase 1 characters
+  +10.625 RUNNING Input text 20
+  +11.677 RUNNING Assert that "Send", enabled is visible
+  +11.869 RUNNING Assert that "20", id: answer-field-Invites a member may send a day is visible
+  +29.520 FAILED Assert that "20", id: answer-field-Invites a member may send a day is visible

@@ -1,0 +1,7 @@
+1796810017.272 09:53:37 | start probe-r2-light app=/Users/deanstratakos/vespin-mini-rig/wt/r2ans.noindex/apps/R2-697f6e5906.app wt=/Users/deanstratakos/vespin-mini-rig/wt/r2ans.noindex/r2 head=697f6e59063d948a2e56c7ac1b9bf74600bc71c8 flow=/Users/deanstratakos/vespin-mini-rig/out/r2ans/flows/probe-r2.yaml udid=027E9136-05FE-451D-A43C-4BB35E864185 origin=https://rig.invalid
+1796810017.282 09:53:37 | lock acquired
+1796810018.529 09:53:38 | maestro start
+1796810107.288 09:55:07 | maestro rc=0
+1796810108.319 09:55:08 | lock released
+1796810108.574 09:55:08 | guard: Error: Domain 'dev.vespin.ios' not found.
+1796810108.585 09:55:08 | DONE

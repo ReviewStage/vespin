@@ -1,0 +1,11 @@
+1-before-swipe: t=-0.300s from swipe start; shot -0.012s, hier -0.032..+0.154s; {"field": [76, 332, 354, 356], "fieldValue": ".", "composer": [18, 305, 364, 349], "titleY": 86, "keyboardTop": null, "fieldAboveComposer": false}
+2-lift+0.3s: t=+1.800s from swipe start; shot -0.278s, hier -0.074..+0.081s; {"field": [76, 332, 354, 356], "fieldValue": ".", "composer": [18, 305, 364, 349], "titleY": 86, "keyboardTop": null, "fieldAboveComposer": false}
+3-lift+2s: t=+3.500s from swipe start; shot -0.136s, hier -0.010..+0.180s; {"field": [76, 332, 354, 356], "fieldValue": ".", "composer": [18, 305, 364, 349], "titleY": 86, "keyboardTop": null, "fieldAboveComposer": false}
+events (s from swipe start):
+  -5.913 RUNNING Assert that "Send", enabled is visible
+  -5.740 RUNNING Tap on "Send"
+  -5.432 TAP (342, 327)
+  -3.910 RUNNING Scrolling DOWN until "Write a number in Invites a member may send a day." is visible with speed 40, visibility
+  -3.722 RUNNING Assert that (Optional) "zz-r2ans-hold-never" is visible
+  +0.000 RUNNING Swipe from (50%, 60%) to (50%, 30%) in 1500 ms
+  +2.221 RUNNING Assert that (Optional) "zz-r2ans-hold-never" is visible

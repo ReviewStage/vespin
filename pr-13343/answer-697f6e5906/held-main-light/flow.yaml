@@ -1,0 +1,101 @@
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+  SIDE_RAIL: ${SIDE_RAIL || 'false'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
+- extendedWaitUntil:
+    visible: "Needs you.*[1-9][0-9]*"
+    timeout: 30000
+- runFlow:
+    file: subflows/open-item.yaml
+    env:
+      ITEM: "81e2a425-6d9f-4ab7-92df-000000000003"
+- assertVisible: "Every member, Recommended"
+- waitForAnimationToEnd
+- takeScreenshot: answer-fields
+- tapOn: "Every member, Recommended"
+- assertVisible:
+    text: "Every member, Recommended"
+    selected: true
+- swipe:
+    from:
+      text: "Every member.*|Admins"
+    direction: UP
+- repeat:
+    times: 3
+    while:
+      notVisible: "Email the sender when an invite is accepted, Optional"
+    commands:
+      - swipe:
+          from:
+            text: "Every member.*|Admins"
+          direction: UP
+- tapOn: "Email the sender when an invite is accepted, Optional"
+- assertVisible: "Email the sender when an invite is accepted, Optional, ticked"
+- swipe:
+    from:
+      text: "Every member.*|Admins"
+    direction: DOWN
+- scrollUntilVisible:
+    element:
+      id: "answer-field-Invites a member may send a day"
+    direction: UP
+- tapOn:
+    id: "answer-field-Invites a member may send a day"
+- extendedWaitUntil:
+    visible: "space|[Dd]elete"
+    timeout: 15000
+- inputText: "."
+- assertVisible:
+    text: "Send"
+    enabled: true
+- tapOn: "Send"
+- scrollUntilVisible:
+    element: "Write a number in Invites a member may send a day."
+    direction: DOWN
+- extendedWaitUntil:
+    visible: "zz-r2ans-hold-never"
+    timeout: 4000
+    optional: true
+- swipe:
+    start: "50%, 40%"
+    end: "50%, 30%"
+    duration: 1200
+- extendedWaitUntil:
+    visible: "zz-r2ans-hold-never"
+    timeout: 2500
+    optional: true
+- scrollUntilVisible:
+    element:
+      id: "answer-field-Invites a member may send a day"
+    direction: UP
+- extendedWaitUntil:
+    visible: "zz-r2ans-hold-never"
+    timeout: 2000
+    optional: true
+- tapOn:
+    id: "answer-field-Invites a member may send a day"
+- eraseText: 1
+- inputText: "20"
+- assertVisible:
+    text: "Send"
+    enabled: true
+- assertVisible:
+    id: "answer-field-Invites a member may send a day"
+    text: "20"
+- takeScreenshot: answer-fields-filled
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Answered"
+    timeout: 5000
+- assertNotVisible: "Every member, Recommended"
+- waitForAnimationToEnd
+- takeScreenshot: answer-fields-sent
