@@ -234,6 +234,8 @@ const failed = (reason: string): SandboxOutcome => ({
 
 const UNSUPPORTED: SandboxOutcome = { outcome: SANDBOX_OUTCOME.UNSUPPORTED };
 
+const MISSING: SandboxOutcome = { outcome: SANDBOX_OUTCOME.MISSING };
+
 const sessionOf = (machine: SmolvmMachine) =>
   machine.runtime === undefined ? {} : { session: String(machine.runtime.startTime) };
 
@@ -254,6 +256,8 @@ interface Woken {
 }
 
 class VmStepFailed extends Data.TaggedError("VmStepFailed")<{ readonly reason: string }> {}
+
+class VmMissing extends Data.TaggedError("VmMissing") {}
 
 class AnswerUnsaved extends Data.TaggedError("AnswerUnsaved")<{}> {}
 
@@ -647,6 +651,11 @@ const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing
       ),
     );
 
+  const wakeable = (name: string) =>
+    Effect.flatMap(smolvmMachine(socket, name), (machine) =>
+      machine === undefined ? Effect.fail(new VmMissing()) : Effect.succeed(machine),
+    );
+
   const leftoverDeleted = (name: string) =>
     Effect.flatMap(smolvmMachine(socket, name), (machine) =>
       machine === undefined ? Effect.void : smolvmDelete(socket, name),
@@ -770,11 +779,13 @@ const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing
 
   const resumedNatively = (name: string) =>
     Effect.flatMap(unendedExecsOf(name), (leftAcrossPause) => {
-      const resumedWithin = (tries: number): Effect.Effect<Woken, AnswerFailure> =>
+      const resumedWithin = (tries: number): Effect.Effect<Woken, AnswerFailure | VmMissing> =>
         Effect.flatMap(smolvmResume(socket, name), (resumed) => {
           if (resumed.kind === SMOLVM_RESUMED.RESUMED) {
             return resumedClean(name, leftAcrossPause, resumed.machine);
           }
+
+          if (resumed.kind === SMOLVM_RESUMED.MISSING) return Effect.fail(new VmMissing());
 
           return Effect.flatMap(smolvmGaveUpPause(socket, name), (gaveUp) =>
             gaveUp ? startedFromStopped(name) : settledAfterConflict(tries),
@@ -782,7 +793,7 @@ const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing
         });
 
       const settledAfterConflict = (tries: number) =>
-        Effect.flatMap(standing(name), (now): Effect.Effect<Woken, AnswerFailure> => {
+        Effect.flatMap(wakeable(name), (now): Effect.Effect<Woken, AnswerFailure | VmMissing> => {
           if (isRunning(now)) return resumedClean(name, leftAcrossPause, now);
 
           if (!isPaused(now)) return startedAfresh(name, now);
@@ -796,7 +807,7 @@ const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing
     });
 
   const woken = (name: string) =>
-    Effect.flatMap(standing(name), (machine): Effect.Effect<Woken, AnswerFailure> => {
+    Effect.flatMap(wakeable(name), (machine): Effect.Effect<Woken, AnswerFailure | VmMissing> => {
       if (isRunning(machine)) return Effect.succeed({ machine, restarted: false });
 
       return isPaused(machine) ? resumedNatively(name) : startedAfresh(name, machine);
@@ -875,7 +886,7 @@ const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing
   const answered = (
     name: string,
     request: VmRequest,
-  ): Effect.Effect<Answered, AnswerFailure, Reporter | HttpClient.HttpClient> =>
+  ): Effect.Effect<Answered, AnswerFailure | VmMissing, Reporter | HttpClient.HttpClient> =>
     Match.value(request).pipe(
       Match.discriminatorsExhaustive("kind")({
         [SANDBOX_REQUEST_KIND.CREATE]: ({ args }) => created(name, args),
@@ -899,7 +910,10 @@ const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing
 
     return (
       isVmRequest(step) ? answered(name, step) : Effect.map(commandAnswered(name, step), settledNow)
-    ).pipe(Effect.catch((failure) => Effect.succeed(settledNow(failed(reasonOf(failure))))));
+    ).pipe(
+      Effect.catchTag("VmMissing", () => Effect.succeed(settledNow(MISSING))),
+      Effect.catch((failure) => Effect.succeed(settledNow(failed(reasonOf(failure))))),
+    );
   };
 
   return (

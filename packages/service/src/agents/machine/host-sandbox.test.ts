@@ -256,6 +256,32 @@ it.layer(getTestDB())("a host sandbox", (it) => {
       }),
   );
 
+  it.effect("makes a fresh VM for a put-away agent whose VM is gone from its Mac", () =>
+    Effect.gen(function* () {
+      const { api, ask, mac, answering } = yield* openHostAgent(true);
+
+      const opened = yield* answeredUntilDone(api.getOrCreate(ask), answering);
+      yield* answeredUntilDone(api.stop(opened), answering);
+      mac.vms.delete(ask.name);
+      const resumed = yield* Effect.result(answeredUntilDone(api.resume(ask.name), answering));
+      const reopened = yield* answeredUntilDone(api.getOrCreate(ask), answering);
+
+      assert.equal(Result.isFailure(resumed) && resumed.failure._tag, "SandboxGone");
+      assert.equal(reopened.running, "vmm-2");
+      assert.equal(mac.vms.get(ask.name), SANDBOX_VM_STATE.RUNNING);
+      assert.deepEqual(
+        mac.seen.map((each) => each.kind),
+        [
+          SANDBOX_REQUEST_KIND.CREATE,
+          SANDBOX_REQUEST_KIND.PAUSE,
+          SANDBOX_REQUEST_KIND.RESUME,
+          SANDBOX_REQUEST_KIND.RESUME,
+          SANDBOX_REQUEST_KIND.CREATE,
+        ],
+      );
+    }),
+  );
+
   it.effect(
     "reads a VM recorded put away from its Mac, keeping the record while the Mac is away",
     () =>

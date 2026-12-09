@@ -151,6 +151,7 @@ interface FakeSmolvmOptions {
   readonly execDeletesFailed?: boolean;
   readonly resumesHeld?: number;
   readonly pausesFailed?: boolean;
+  readonly goneOnResume?: boolean;
 }
 
 const chunkOf = (
@@ -407,6 +408,12 @@ const fakeSmolvm = (socket: string, vm: FakeVm, options: FakeSmolvmOptions = {})
           resumesHeld -= 1;
 
           return answer(409, { error: "machine is busy with another operation", code: "CONFLICT" });
+        }
+
+        if (action === "resume" && options.goneOnResume === true) {
+          machines.delete(decoded);
+
+          return missing();
         }
 
         if (action === "pause" && options.pausesFailed === true) {
@@ -1532,6 +1539,40 @@ describe("composeSandboxRequests", () => {
         ]);
         expect(vm.machines.get(SANDBOX)).toBe(SMOLVM_MACHINE_STATE.RUNNING);
       }),
+  );
+
+  it.effect.each([
+    {
+      name: "answers a wake of a VM smolvm no longer holds as missing",
+      before: undefined,
+      options: {},
+      sent: [`GET ${MACHINES}/${SANDBOX}`],
+    },
+    {
+      name: "answers a wake of a VM deleted as it resumed as missing",
+      before: SMOLVM_MACHINE_STATE.PAUSED,
+      options: { goneOnResume: true },
+      sent: [
+        `GET ${MACHINES}/${SANDBOX}`,
+        `GET ${MACHINES}/${SANDBOX}/execs`,
+        `POST ${MACHINES}/${SANDBOX}/resume`,
+      ],
+    },
+  ] as const)("$name", ({ before, options, sent }) =>
+    Effect.gen(function* () {
+      const vm = fakeVm();
+
+      const { outcomes, calls } = yield* answeringAll(
+        vm,
+        [{ kind: SANDBOX_REQUEST_KIND.RESUME, args: {} }],
+        before,
+        options,
+      );
+
+      expect(outcomes).toEqual([{ outcome: SANDBOX_OUTCOME.MISSING }]);
+      expect(touched(calls)).toEqual(sent);
+      expect(vm.machines.has(SANDBOX)).toBe(false);
+    }),
   );
 
   it.effect("stops a running VM whose pause failed, so it is put away all the same", () =>
