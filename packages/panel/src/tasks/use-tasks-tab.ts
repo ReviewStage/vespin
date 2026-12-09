@@ -57,7 +57,7 @@ import {
 } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { absurd, Predicate } from "effect";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { askAct, sendAct, unreachedAs } from "../act.js";
 import { actMutation, pressMutation } from "../act-mutations.js";
 import { useAdminRoute } from "../admin/admin-route.js";
@@ -468,7 +468,9 @@ export function useTasksTab(input: {
   const routedBoard = useBoardRoute();
   const routedPerson = usePersonRoute();
   const pagesNow = useRef({ board: routedBoard, person: routedPerson });
-  pagesNow.current = { board: routedBoard, person: routedPerson };
+  useLayoutEffect(() => {
+    pagesNow.current = { board: routedBoard, person: routedPerson };
+  });
   const routedAutomations = useAutomationsRoute({ narrow: narrowRoom });
 
   const overPlan =
@@ -495,66 +497,69 @@ export function useTasksTab(input: {
     () => () => undefined,
   );
 
-  pressedOverNow.current = (history, moved) => {
-    const landed = arrivals() + (moved ? 1 : 0);
-    const unknownBefore = input.unknownWorkspaceView.workspace;
+  useLayoutEffect(() => {
+    pressedOverNow.current = (history, moved) => {
+      const landed = arrivals() + (moved ? 1 : 0);
+      const unknownBefore = input.unknownWorkspaceView.workspace;
 
-    const agentBefore =
-      agentView?.agentId === undefined || agentView.workspace === undefined
-        ? undefined
-        : { agentId: agentView.agentId, workspace: agentView.workspace };
+      const agentBefore =
+        agentView?.agentId === undefined || agentView.workspace === undefined
+          ? undefined
+          : { agentId: agentView.agentId, workspace: agentView.workspace };
 
-    const inboxBefore =
-      inboxView?.standingIn === undefined
-        ? undefined
-        : {
-            workspace: inboxView.standingIn,
-            chosen: inboxView.chosen,
-          };
+      const inboxBefore =
+        inboxView?.standingIn === undefined
+          ? undefined
+          : {
+              workspace: inboxView.standingIn,
+              chosen: inboxView.chosen,
+            };
 
-    const boardBefore = routedBoard.standingIn;
+      const boardBefore = routedBoard.standingIn;
 
-    const personBefore =
-      routedPerson.userId === undefined || routedPerson.workspace === undefined
-        ? undefined
-        : {
-            userId: routedPerson.userId,
-            name: routedPerson.name,
-            workspace: routedPerson.workspace,
-          };
+      const personBefore =
+        routedPerson.userId === undefined || routedPerson.workspace === undefined
+          ? undefined
+          : {
+              userId: routedPerson.userId,
+              name: routedPerson.name,
+              workspace: routedPerson.workspace,
+            };
 
-    const historyBefore =
-      !history || historyRoute.workspace === undefined || historyRoute.task === undefined
-        ? undefined
-        : { workspace: historyRoute.workspace, task: historyRoute.task, spot: historyRoute.spot };
+      const historyBefore =
+        !history || historyRoute.workspace === undefined || historyRoute.task === undefined
+          ? undefined
+          : { workspace: historyRoute.workspace, task: historyRoute.task, spot: historyRoute.spot };
 
-    const { unknownWorkspaceView, agentView: agentRoute } = input;
-    const inboxRoute = routedInbox;
+      const { unknownWorkspaceView, agentView: agentRoute } = input;
+      const inboxRoute = routedInbox;
 
-    return () => {
-      if (arrivals() > landed) return;
+      return () => {
+        if (arrivals() > landed) return;
 
-      if (unknownBefore !== undefined) unknownWorkspaceView.onOpen(unknownBefore);
+        if (unknownBefore !== undefined) unknownWorkspaceView.onOpen(unknownBefore);
 
-      if (agentBefore !== undefined) agentRoute.onOpen(agentBefore.agentId, agentBefore.workspace);
+        if (agentBefore !== undefined)
+          agentRoute.onOpen(agentBefore.agentId, agentBefore.workspace);
 
-      if (inboxBefore !== undefined) {
-        if (inboxBefore.chosen === undefined) inboxRoute.onOpen(inboxBefore.workspace);
-        else inboxRoute.onChoose(inboxBefore.chosen, inboxBefore.workspace);
-      }
+        if (inboxBefore !== undefined) {
+          if (inboxBefore.chosen === undefined) inboxRoute.onOpen(inboxBefore.workspace);
+          else inboxRoute.onChoose(inboxBefore.chosen, inboxBefore.workspace);
+        }
 
-      if (boardBefore !== undefined) pagesNow.current.board.onOpen(boardBefore);
+        if (boardBefore !== undefined) pagesNow.current.board.onOpen(boardBefore);
 
-      if (personBefore !== undefined) {
-        const { userId, name, workspace } = personBefore;
-        pagesNow.current.person.onOpen(userId, name, workspace);
-      }
+        if (personBefore !== undefined) {
+          const { userId, name, workspace } = personBefore;
+          pagesNow.current.person.onOpen(userId, name, workspace);
+        }
 
-      if (historyBefore !== undefined) {
-        historyRoute.onOpen(historyBefore.workspace, historyBefore.task, historyBefore.spot);
-      }
+        if (historyBefore !== undefined) {
+          historyRoute.onOpen(historyBefore.workspace, historyBefore.task, historyBefore.spot);
+        }
+      };
     };
-  };
+  });
 
   const tasksFixture = loadedTasksFixture();
 
@@ -1305,7 +1310,9 @@ export function useTasksTab(input: {
   const standTask = useRef(standTaskPlace);
   standTask.current = standTaskPlace;
   const routedTask = useRef({ taskId: taskRouted, opens: opensTaskPlace });
-  routedTask.current = { taskId: taskRouted, opens: opensTaskPlace };
+  useLayoutEffect(() => {
+    routedTask.current = { taskId: taskRouted, opens: opensTaskPlace };
+  });
   const arrivedMove = useRef<boolean | undefined>(undefined);
 
   const openTask = useCallback(
@@ -1357,7 +1364,9 @@ export function useTasksTab(input: {
 
   const homeOpen = input.homeView.open;
   const homeNow = useRef({ home: input.homeView, boundFor });
-  homeNow.current = { home: input.homeView, boundFor };
+  useLayoutEffect(() => {
+    homeNow.current = { home: input.homeView, boundFor };
+  });
 
   const leaveMove = useCallback((): boolean => {
     const now = homeNow.current;
@@ -1484,7 +1493,9 @@ export function useTasksTab(input: {
   };
 
   const standingNow = useRef({ listed: listedId, open: openTaskId });
-  standingNow.current = { listed: listedId, open: openTaskId };
+  useLayoutEffect(() => {
+    standingNow.current = { listed: listedId, open: openTaskId };
+  });
 
   const select = useCallback(
     (taskId: string, stays = false) => {
@@ -1545,7 +1556,9 @@ export function useTasksTab(input: {
   const typedNamesNow = useCallback(() => typedNames.current, []);
 
   const openNow = useRef(openTaskId);
-  openNow.current = openTaskId;
+  useLayoutEffect(() => {
+    openNow.current = openTaskId;
+  });
 
   markTaskNow.current = usePinWrites(typedNamesNow).onMarkTask;
 
