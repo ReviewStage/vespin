@@ -549,6 +549,40 @@ it.layer(getTestDB())("a host sandbox", (it) => {
     }),
   );
 
+  it.effect("hands an idle VM's claim back when the sweep is cut off waiting on its Mac", () =>
+    Effect.gen(function* () {
+      const { api, ask, mac, answering: answered, deviceId, userId } = yield* openHostAgent(true);
+      const answering = Effect.andThen(macSeenNow(deviceId), answered);
+
+      yield* answeredUntilDone(api.getOrCreate(ask), answering);
+      yield* TestClock.adjust(Duration.times(HOST_SANDBOX_IDLE, 2));
+      yield* macSeenNow(deviceId);
+      mac.silentOn.add(SANDBOX_REQUEST_KIND.STOP);
+      const now = yield* Clock.currentTimeMillis;
+
+      const sweeping = yield* Effect.forkChild(
+        Effect.provideService(stopIdleHostSandboxes(now), Sandbox, api),
+      );
+
+      const stopWaiting = Effect.map(sandboxRequestsWaiting(userId, deviceId), (waiting) =>
+        waiting.some((each) => each.kind === SANDBOX_REQUEST_KIND.STOP),
+      );
+
+      while (!(yield* stopWaiting)) {
+        yield* answering;
+        yield* TestClock.adjust(DEVICE_POLL);
+      }
+
+      yield* Fiber.interrupt(sweeping);
+      const row = yield* hostSandboxNamed(ask.name);
+
+      assert.equal(
+        Option.map(row, (each) => each.desiredState).pipe(Option.getOrUndefined),
+        HOST_SANDBOX_STATE.RUNNING,
+      );
+    }),
+  );
+
   it.effect("queues no stop for the run a wake began after the sweep's claim", () =>
     Effect.gen(function* () {
       const { api, ask, mac, answering: answered, deviceId } = yield* openHostAgent(true);
