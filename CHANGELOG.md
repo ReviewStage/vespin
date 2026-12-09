@@ -146,15 +146,6 @@ the desktop notifies you when a reminder comes due.
 [#13470](https://github.com/ReviewStage/vespin/pull/13470),
 [#13681](https://github.com/ReviewStage/vespin/pull/13681)
 
-### See what a message started
-
-In a Manager's chat, your message now shows the tasks, agents, and pull
-requests it started right under it.
-
-[#13488](https://github.com/ReviewStage/vespin/pull/13488),
-[#13462](https://github.com/ReviewStage/vespin/pull/13462),
-[#13465](https://github.com/ReviewStage/vespin/pull/13465)
-
 ### Improvements
 
 - The Inbox is now one view: Needs you, New, Earlier, and Handled, each
