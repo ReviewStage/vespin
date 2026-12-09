@@ -444,7 +444,8 @@ it.layer(getTestDB())("the sandbox request store", (it) => {
       yield* queue("agent-1", stop);
       yield* queue("agent-1", start);
       yield* queue("agent-2", stop);
-      yield* withdrawWaitingSandboxRequests(owner, deviceId, "agent-1", [
+
+      const withdrawn = yield* withdrawWaitingSandboxRequests(owner, deviceId, "agent-1", [
         SANDBOX_REQUEST_KIND.STOP,
       ]);
 
@@ -460,6 +461,7 @@ it.layer(getTestDB())("the sandbox request store", (it) => {
         "agent-1/stop",
         "agent-2/stop",
       ]);
+      assert.deepEqual(withdrawn, [SANDBOX_REQUEST_KIND.STOP]);
     }),
   );
 });
