@@ -409,7 +409,9 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
         yield* putAway(deleted);
         yield* recordAgentSandboxDeleted(deleted.sandboxName);
 
-        assert.deepEqual(yield* deletePendingAgentSandboxes(FIXTURE_HOME, 10), [waiting]);
+        assert.deepEqual(yield* deletePendingAgentSandboxes(FIXTURE_HOME, 10), [
+          { sandboxName: waiting.sandboxName, agentId: waiting.agentId },
+        ]);
       }),
   );
 });

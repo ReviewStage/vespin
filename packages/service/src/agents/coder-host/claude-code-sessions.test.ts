@@ -1774,6 +1774,37 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
     }),
   );
 
+  it.effect(
+    "the sweep leaves for its next run an idle sandbox it reaches too late to snapshot",
+    () =>
+      Effect.gen(function* () {
+        const { api } = yield* openedIdle;
+        const late = Duration.seconds(200);
+        yield* TestClock.adjust(Duration.sum(SANDBOX_IDLE, Duration.minutes(1)));
+        yield* TestClock.adjust(late);
+        const after = keptAfterResponse();
+
+        const sweptFrom = (started: number) =>
+          Effect.andThen(putAwayIdleSandboxes(started), after.run).pipe(
+            Effect.provide(Layer.merge(api.layer, after.layer)),
+          );
+
+        yield* sweptFrom((yield* Clock.currentTimeMillis) - Duration.toMillis(late));
+        const snapshotsWhenLate = api.memory.state.snapshots.length;
+        yield* TestClock.adjust(Duration.minutes(1));
+        yield* sweptFrom(yield* Clock.currentTimeMillis);
+
+        assert.deepEqual(
+          {
+            snapshotsWhenLate,
+            snapshots: api.memory.state.snapshots.length,
+            deleted: api.sandboxes.every((each) => each.deleted),
+          },
+          { snapshotsWhenLate: 0, snapshots: 1, deleted: true },
+        );
+      }),
+  );
+
   it.effect.each([
     { name: "deletes", held: false, deleted: true },
     { name: "leaves, while a terminal holds it,", held: true, deleted: false },

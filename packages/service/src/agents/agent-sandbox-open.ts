@@ -57,7 +57,11 @@ import {
   sessionPlacedSandbox,
 } from "./sandbox-placement.js";
 import { LINK_SANDBOX_STATE_FOLDER } from "./sandbox-state-folder.js";
-import { recordedSandboxOpen, recordedSandboxReplaced } from "./sandbox-use.js";
+import {
+  recordedSandboxOpen,
+  recordedSandboxReplaced,
+  recordedSandboxReplacedUndeleted,
+} from "./sandbox-use.js";
 
 const SANDBOX_NAME = "agent-sandbox-";
 
@@ -422,20 +426,6 @@ export interface OpenedAgentSandbox {
   readonly replaced: string | undefined;
 }
 
-const replacedDeleted = (api: SandboxService, replaced: string) => {
-  const id = providerIdOf(api, replaced);
-
-  return id === undefined
-    ? Effect.void
-    : api
-        .delete(id)
-        .pipe(
-          Effect.catch((failure) =>
-            Effect.logWarning(`a replaced sandbox was not deleted: ${failure.message}`),
-          ),
-        );
-};
-
 const createdRecorded = (agentId: string, sandboxName: string) =>
   Effect.gen(function* () {
     yield* recordAgentSandboxOwner(sandboxName, agentId, yield* DateTime.nowAsDate).pipe(
@@ -447,8 +437,24 @@ const createdRecorded = (agentId: string, sandboxName: string) =>
     yield* recordedSandboxOpen(agentId, sandboxName);
   });
 
-const replacedForgotten = (api: SandboxService, replaced: string) =>
-  Effect.andThen(replacedDeleted(api, replaced), recordedSandboxReplaced(replaced));
+const replacedForgotten = (api: SandboxService, replaced: string) => {
+  const id = providerIdOf(api, replaced);
+
+  return id === undefined
+    ? recordedSandboxReplaced(replaced)
+    : api.delete(id).pipe(
+        Effect.matchEffect({
+          onSuccess: () => recordedSandboxReplaced(replaced),
+          onFailure: (failure) =>
+            Effect.andThen(
+              Effect.logWarning(
+                `a replaced sandbox was not deleted and waits on the sweep: ${failure.message}`,
+              ),
+              recordedSandboxReplacedUndeleted(replaced),
+            ),
+        }),
+      );
+};
 
 const providerAnswered = (api: SandboxService, got: SandboxGotOrCreated) => {
   const name = got.sandbox.name;

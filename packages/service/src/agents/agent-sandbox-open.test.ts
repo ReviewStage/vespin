@@ -7,6 +7,10 @@ import { promisify } from "node:util";
 import { it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { recordAgentSandboxBeat } from "@repo/database/models/agent-sandbox-holds";
+import {
+  deletePendingAgentSandboxes,
+  recordAgentSandboxOpen,
+} from "@repo/database/models/agent-sandboxes";
 import { SESSION_CLAIM } from "@repo/database/models/session-claims";
 import { sessionClaimTable } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -37,6 +41,7 @@ import { fixtureAgentImage } from "../testing/agent-image-fake.js";
 import {
   agentSandboxOf,
   openAgentSandbox,
+  putAwayDeleteRetried,
   putAwaySandbox,
   recordedSandbox,
   recordedSandboxName,
@@ -44,6 +49,7 @@ import {
   settledSandboxName,
 } from "./agent-sandbox-open.js";
 import { AgentImage, type AgentImageService } from "./coder-host/agent-image.js";
+import { homeOf } from "./sandbox-home.js";
 
 const PRODUCTION = memorySandbox().service;
 
@@ -597,6 +603,39 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
         );
 
         assert.deepEqual([created, sandbox.name === name], [true, false]);
+        assert.equal(sandboxes.state.sandboxes.has(name), false);
+      }),
+  );
+
+  it.effect(
+    "one whose delete fails when the open replaces it is deleted by the sweep's next retry",
+    () =>
+      Effect.gen(function* () {
+        const { sessionId, agentId, name } = yield* openRecordedSandbox;
+        const sandboxes = memorySandbox({ unseen: (id) => id === name });
+        sandboxes.stand({ name });
+        const at = new Date(yield* Clock.currentTimeMillis);
+        yield* recordAgentSandboxOpen(agentId, { sandboxName: name, at, writtenBefore: at });
+
+        const undeleting: SandboxService = {
+          ...sandboxes.service,
+          delete: () =>
+            Effect.fail(
+              new SandboxUnavailable({ retryable: true, detail: "the delete timed out" }),
+            ),
+        };
+
+        yield* openAgentSandbox({ sessionId, agentId, tags: {}, vcpus: undefined }).pipe(
+          Effect.provideService(SandboxRegistry, sandboxRegistryOver(undeleting)),
+          Effect.provideService(AgentImage, fixtureAgentImage()),
+        );
+
+        const pending = yield* deletePendingAgentSandboxes(homeOf(sandboxes.service), 10);
+
+        yield* Effect.forEach(pending, (each) =>
+          putAwayDeleteRetried(sandboxes.service, each.sandboxName),
+        );
+
         assert.equal(sandboxes.state.sandboxes.has(name), false);
       }),
   );

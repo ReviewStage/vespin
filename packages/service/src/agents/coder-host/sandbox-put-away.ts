@@ -1,5 +1,6 @@
 import {
   agentSandboxRelease,
+  type DeletePendingAgentSandbox,
   deletePendingAgentSandboxes,
   type IdleAgentSandbox,
   idleAgentSandboxes,
@@ -23,6 +24,7 @@ const PUT_AWAY_SWEEP = {
   LIMIT: 50,
   CONCURRENCY: 10,
   CLEANUP_MARGIN: Duration.seconds(30),
+  SNAPSHOT_BOUND: Duration.minutes(2),
 } as const;
 
 interface SweepBounds {
@@ -30,25 +32,27 @@ interface SweepBounds {
   readonly until: number;
 }
 
-interface ClaimedSandbox {
-  readonly sandbox: IdleAgentSandbox;
+interface ClaimedSandbox<S extends DeletePendingAgentSandbox = IdleAgentSandbox> {
+  readonly sandbox: S;
   readonly lease: Scope.Closeable;
 }
 
 interface ClaimedSweep {
   readonly idle: readonly ClaimedSandbox[];
-  readonly pending: readonly ClaimedSandbox[];
+  readonly pending: readonly ClaimedSandbox<DeletePendingAgentSandbox>[];
 }
 
-const claimedIn = (leases: Scope.Scope) => (sandbox: IdleAgentSandbox) =>
-  Effect.gen(function* () {
-    const lease = yield* Scope.fork(leases);
-    const claimed = yield* Scope.provide(runnerLeaseIfFreeScoped(sandbox.agentId), lease);
+const claimedIn =
+  (leases: Scope.Scope) =>
+  <S extends DeletePendingAgentSandbox>(sandbox: S) =>
+    Effect.gen(function* () {
+      const lease = yield* Scope.fork(leases);
+      const claimed = yield* Scope.provide(runnerLeaseIfFreeScoped(sandbox.agentId), lease);
 
-    return claimed
-      ? Option.some<ClaimedSandbox>({ sandbox, lease })
-      : Option.none<ClaimedSandbox>();
-  });
+      return claimed
+        ? Option.some<ClaimedSandbox<S>>({ sandbox, lease })
+        : Option.none<ClaimedSandbox<S>>();
+    });
 
 const stillIdle = (sandbox: IdleAgentSandbox, usedBy: Date) =>
   Effect.map(
@@ -58,13 +62,21 @@ const stillIdle = (sandbox: IdleAgentSandbox, usedBy: Date) =>
 
 const putAwayClaimed = (claimed: ClaimedSandbox, bounds: SweepBounds) =>
   Effect.gen(function* () {
+    const left = bounds.until - (yield* Clock.currentTimeMillis);
+
+    if (left < Duration.toMillis(PUT_AWAY_SWEEP.SNAPSHOT_BOUND)) {
+      yield* Effect.logInfo("an idle sandbox is left for the next sweep, too late to snapshot");
+
+      return false;
+    }
+
     if (!(yield* stillIdle(claimed.sandbox, bounds.usedBy))) return false;
 
     return yield* sandboxPutAwayClaimed(claimed.sandbox);
   });
 
 const settledBefore = <E extends { readonly _tag: string }, R>(
-  claimed: ClaimedSandbox,
+  claimed: ClaimedSandbox<DeletePendingAgentSandbox>,
   bounds: SweepBounds,
   settled: Effect.Effect<boolean, E, R>,
 ) =>
@@ -141,7 +153,7 @@ export const putAwayIdleSandboxes = /* @__PURE__ */ Effect.fn("web/putAwayIdleSa
 
     const leases = yield* Scope.make();
 
-    const claimedOf = (sandboxes: readonly IdleAgentSandbox[]) =>
+    const claimedOf = <S extends DeletePendingAgentSandbox>(sandboxes: readonly S[]) =>
       Effect.map(
         Effect.forEach(sandboxes, claimedIn(leases), { concurrency: PUT_AWAY_SWEEP.CONCURRENCY }),
         Arr.getSomes,
