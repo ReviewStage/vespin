@@ -65,6 +65,7 @@ export const SANDBOX_OUTCOME = {
   DONE: "done",
   UNSUPPORTED: "unsupported",
   FAILED: "failed",
+  MISSING: "missing",
 } as const;
 
 export const sandboxNameSchema = EffectSchema.String.check(
@@ -271,6 +272,10 @@ const unsupportedSchema = EffectSchema.Struct({
   outcome: EffectSchema.Literal(SANDBOX_OUTCOME.UNSUPPORTED),
 });
 
+const missingSchema = EffectSchema.Struct({
+  outcome: EffectSchema.Literal(SANDBOX_OUTCOME.MISSING),
+});
+
 const failedSchema = EffectSchema.Struct({
   outcome: EffectSchema.Literal(SANDBOX_OUTCOME.FAILED),
   reason: EffectSchema.String.check(EffectSchema.isMaxLength(SANDBOX_REQUEST_BOUNDS.REASON_CHARS)),
@@ -285,6 +290,7 @@ export const sandboxOutcomeSchema = EffectSchema.Union([
   }),
   unsupportedSchema,
   failedSchema,
+  missingSchema,
 ]);
 
 export type SandboxOutcome = typeof sandboxOutcomeSchema.Type;
