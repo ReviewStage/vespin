@@ -17,6 +17,7 @@ const RESTORE_ASK = { ...CREATE_ASK, from: { snapshotId: "snap_fixture" } } as c
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
 });
 
 function answered(status: number, code: string, message: string) {
@@ -140,5 +141,35 @@ it.effect.each([
     const failure = yield* Effect.flip(vercelSandbox().create(ask));
 
     assert.deepEqual(failed(failure), answer);
+  }),
+);
+
+const UNSET_CREDENTIALS = [
+  "VERCEL_TOKEN",
+  "VERCEL_TEAM_ID",
+  "VERCEL_PROJECT_ID",
+  "VERCEL_OIDC_TOKEN",
+];
+
+function oidcContextMissing() {
+  return Object.assign(new Error("Could not get credentials from OIDC context."), {
+    name: "VercelOidcContextError",
+  });
+}
+
+it.effect("a deployment with no OIDC context is a refused credential", () =>
+  Effect.gen(function* () {
+    for (const name of UNSET_CREDENTIALS) vi.stubEnv(name, "");
+    vi.spyOn(VercelSandbox, "create").mockRejectedValue(oidcContextMissing());
+
+    const unconfigured = computeSandbox(vercel({}), {
+      name: "vercel",
+      classify: vercelRefusal,
+      vcpus: 2,
+    });
+
+    const failure = yield* Effect.flip(unconfigured.create(CREATE_ASK));
+
+    assert.deepEqual(failed(failure), { tag: "SandboxCredentialRefused", retryable: undefined });
   }),
 );

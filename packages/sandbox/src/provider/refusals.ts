@@ -46,6 +46,11 @@ const VercelBodySchema = Schema.Struct({
 
 const vercelBodyOf = Schema.decodeUnknownOption(VercelBodySchema);
 
+const VERCEL_OIDC_CONTEXT_MISSING: ReadonlySet<string> = new Set([
+  "VercelOidcContextError",
+  "LocalOidcContextError",
+]);
+
 const SAIL_KEY_SAID = /api[ _-]?key/iu;
 
 const SAIL_KEY_MISSING_SAID = /^Missing Sail API key/u;
@@ -108,7 +113,15 @@ function vercelAnswered(status: number, code: string | undefined): ProviderRefus
   );
 }
 
+function vercelOidcContextMissing(cause: unknown): boolean {
+  if (!(cause instanceof Error)) return false;
+
+  return VERCEL_OIDC_CONTEXT_MISSING.has(cause.name) || vercelOidcContextMissing(cause.cause);
+}
+
 export function vercelRefusal(cause: unknown): ProviderRefusal {
+  if (vercelOidcContextMissing(cause)) return refused(REFUSAL.CREDENTIAL);
+
   if (!(cause instanceof APIError)) return refused(REFUSAL.UNAVAILABLE);
 
   return vercelAnswered(
