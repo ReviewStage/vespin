@@ -259,6 +259,8 @@ const follow = (runtime: HostRuntime, releases: HostReleases | undefined) =>
       }),
     });
 
+    if (ended === HOST_DAEMON_END.VMS_LOST) return undefined;
+
     if (ended === HOST_DAEMON_END.REMOVED) {
       reportToStderr(`${PRODUCT_NAME} host: stopped all of its agents.`);
 
