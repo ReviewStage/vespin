@@ -10,6 +10,7 @@ import { slackBotHeld } from "@repo/database/models/slack-installation-store";
 import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
 import { Effect, Option } from "effect";
 import { logStoreFailure } from "../../http/store-failure.js";
+import { PageLinks } from "../../pages/page-links.js";
 import { SLACK_REACH_REFUSAL } from "../../slack/slack-reach.js";
 import { CODER_REFUSAL } from "../coder-host/bounds.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
@@ -29,6 +30,7 @@ export const TOOL_GATE = {
   MANAGER: "manager",
   UNMANAGED: "unmanaged",
   SLACK: "slack",
+  PREVIEW_LINKS: "preview-links",
 } as const;
 
 export type ToolGate = (typeof TOOL_GATE)[keyof typeof TOOL_GATE];
@@ -43,6 +45,7 @@ interface GateFacts {
   readonly experiments: ExperimentsOn;
   readonly startedByManager: boolean;
   readonly slackBotHeld: boolean;
+  readonly previewLinks: boolean;
 }
 
 interface Gate {
@@ -84,6 +87,10 @@ export const GATES: Readonly<Record<ToolGate, Gate>> = {
   [TOOL_GATE.SLACK]: {
     opens: (_agent, { slackBotHeld }) => slackBotHeld,
     refusal: SLACK_REACH_REFUSAL.NOT_CONNECTED,
+  },
+  [TOOL_GATE.PREVIEW_LINKS]: {
+    opens: (_agent, { previewLinks }) => previewLinks,
+    refusal: "Not shared: this deployment has no preview links.",
   },
 };
 
@@ -130,10 +137,11 @@ export function standingOfAgent(
         experimentsOnIn(agent.value),
         startedByManager(agent.value),
         workspaceSlackBotHeld(agent.value),
+        Effect.serviceOption(PageLinks),
       ],
       { concurrency: "unbounded" },
     ),
-    ([experiments, managed, slack]) => ({
+    ([experiments, managed, slack, links]) => ({
       agent,
       open: new Set(
         Object.values(TOOL_GATE).filter((gate) =>
@@ -141,6 +149,7 @@ export function standingOfAgent(
             experiments,
             startedByManager: managed,
             slackBotHeld: slack,
+            previewLinks: Option.exists(links, ({ sandbox }) => sandbox !== undefined),
           }),
         ),
       ),

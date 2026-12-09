@@ -27,6 +27,7 @@ export const sharedPortAnswerSchema = EffectSchema.Struct({
   shared: EffectSchema.NullOr(
     EffectSchema.Struct({ port: EffectSchema.Int, url: EffectSchema.String }),
   ),
+  shareable: EffectSchema.optionalKey(EffectSchema.Boolean),
 });
 
 export type SharedPortAnswer = typeof sharedPortAnswerSchema.Type;
