@@ -34,6 +34,7 @@ import {
   RUNNER_ENV,
   RUNNER_EVENT,
   RUNNER_HARNESS,
+  RUNNER_PLACE,
   type RunnerEvent,
 } from "./protocol.js";
 import { runAgent } from "./runner.js";
@@ -202,6 +203,8 @@ it.effect(
         "--disable-telemetry",
         "--log-file",
         join(env.HOME ?? "", ".gemini/antigravity-cli/vespin-acp.log"),
+        "--gemini-dir",
+        join(env.HOME ?? "", ".gemini"),
       ]);
       assert.equal(process?.cwd, CONFIG.cwd);
       assert.equal(process?.env[RUNNER_ENV.GEMINI_API_KEY], GEMINI_KEY);
@@ -283,6 +286,60 @@ it.effect(
         { type: RUNNER_EVENT.END, reason: RUNNER_END.IDLED },
       ]);
       assert.ok(!service.bodies.join("").includes(GEMINI_KEY));
+    }),
+);
+
+it.effect(
+  "on a host, runs the machine's own agy on its own sign-in, copied into a folder of the agent's own, with no key from the machine's shell, and leaves the machine's agy config untouched",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService(RUNNER_EVENT.IDLE);
+      const machine = sandboxEnv();
+      const agentFolder = mkdtempSync(join(tmpdir(), "gemini-agent-"));
+      homes.push(agentFolder);
+      const cwd = join(agentFolder, "repository");
+      mkdirSync(cwd);
+      const signedIn = join(machine.HOME, ".gemini/antigravity-cli");
+      mkdirSync(join(signedIn, "cache"), { recursive: true });
+      writeFileSync(join(signedIn, AGY_PIN.LOGIN_FILES.TOKEN), "machine-sign-in");
+      writeFileSync(
+        join(signedIn, AGY_PIN.LOGIN_FILES.AUTH_STATE),
+        '{"methodId":"oauth-personal"}',
+      );
+
+      const env = {
+        ...machine,
+        [RUNNER_ENV.PLACE]: RUNNER_PLACE.HOST,
+        GOOGLE_API_KEY: "machine-google-key",
+      };
+
+      const { agy, write, run } = yield* launch(
+        [{ prompts: [{ updates: RECORDED_TURN }] }],
+        service,
+        env,
+      );
+      const executable = "/Users/fixture/.local/bin/agy";
+
+      yield* write({ ...CONFIG, cwd, executable, warm: true });
+      yield* write(message("Run the tests.", LINE.FIRST));
+      yield* service.seen;
+      yield* write({ type: INPUT_LINE.RETIRE });
+      assert.equal(yield* Fiber.join(run), RUNNER_END.IDLED);
+
+      const [process] = agy.spawned;
+      const geminiDir = join(agentFolder, "agy", ".gemini");
+      assert.deepEqual(agy.installs, []);
+      assert.equal(process?.program, executable);
+      assert.deepEqual(process?.args.slice(-2), ["--gemini-dir", geminiDir]);
+      assert.equal(process?.env[RUNNER_ENV.GEMINI_API_KEY], undefined);
+      assert.equal(process?.env.GOOGLE_API_KEY, undefined);
+      assert.equal(process?.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE, undefined);
+      assert.equal(
+        readFileSync(join(geminiDir, "antigravity-cli", AGY_PIN.LOGIN_FILES.TOKEN), "utf8"),
+        "machine-sign-in",
+      );
+      assert.ok(existsSync(join(geminiDir, "config/mcp_config.json")));
+      assert.ok(!existsSync(join(machine.HOME, ".gemini/config")));
     }),
 );
 

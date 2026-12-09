@@ -1,7 +1,16 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
   Data,
   Duration,
@@ -69,14 +78,13 @@ import {
   withInstructions,
 } from "./launch-loop.js";
 import { mcpServersOf } from "./mcp-servers.js";
-import { AGY_FOLDER } from "./pins.js";
+import { AGY_FOLDER, AGY_PIN } from "./pins.js";
 import {
   APPROVAL_BY,
   APPROVAL_DECISION,
   type ApprovalBy,
   type ApprovalDecision,
   type CheckoutSnapshot,
-  GEMINI_CLOUD_ONLY_DETAIL,
   GEMINI_EFFORT,
   GEMINI_EVENT,
   GEMINI_PLAN_SIGNED_OUT_DETAIL,
@@ -164,8 +172,31 @@ const COMPACT_COMMAND = "/compact";
 const AGY_LOG_FILE = `${AGY_FOLDER.IN_HOME}/vespin-acp.log`;
 
 function agyArgs(home: string): readonly string[] {
-  return ["acp", "--disable-telemetry", "--log-file", join(home, AGY_LOG_FILE)];
+  return [
+    "acp",
+    "--disable-telemetry",
+    "--log-file",
+    join(home, AGY_LOG_FILE),
+    "--gemini-dir",
+    join(home, AGY_FOLDER.GEMINI),
+  ];
 }
+
+const AGY_HOST_HOME = "agy";
+
+const AGY_SIGN_IN_FILES = [AGY_PIN.LOGIN_FILES.TOKEN, AGY_PIN.LOGIN_FILES.AUTH_STATE] as const;
+
+const OUTSIDE_LOGINS = [
+  RUNNER_ENV.GEMINI_API_KEY,
+  "GOOGLE_API_KEY",
+  "GOOGLE_APPLICATION_CREDENTIALS",
+  "GOOGLE_GENAI_USE_VERTEXAI",
+  "GOOGLE_CLOUD_PROJECT",
+  "GOOGLE_CLOUD_LOCATION",
+  "GEMINI_HOME",
+  "ANTIGRAVITY_GEMINI_DIR",
+  "AGY_CLI_FORCE_FILE_TOKEN_STORAGE",
+] as const;
 
 const AGY_ENV = { AGY_CLI_DISABLE_AUTO_UPDATE: "true" } as const;
 
@@ -180,19 +211,21 @@ const INSTALL_TIMEOUT = Duration.minutes(5);
 
 const SETTINGS = { FOLDER: AGY_FOLDER.IN_HOME, FILE: "settings.json" } as const;
 
-const GEMINI_LOGIN = { API_KEY: "api_key", PLAN: "plan" } as const;
+const GEMINI_LOGIN = { API_KEY: "api_key", PLAN: "plan", MACHINE: "machine" } as const;
 
 type GeminiLogin = (typeof GEMINI_LOGIN)[keyof typeof GEMINI_LOGIN];
 
 type Login =
   | { readonly kind: typeof GEMINI_LOGIN.API_KEY; readonly apiKey: string }
-  | { readonly kind: typeof GEMINI_LOGIN.PLAN };
+  | { readonly kind: typeof GEMINI_LOGIN.PLAN }
+  | { readonly kind: typeof GEMINI_LOGIN.MACHINE };
 
 const PROVIDER_SETTING = "modelProvider";
 
 const LOGIN_SETTINGS: Record<GeminiLogin, Record<string, string>> = {
   [GEMINI_LOGIN.API_KEY]: { [PROVIDER_SETTING]: "gemini" },
   [GEMINI_LOGIN.PLAN]: {},
+  [GEMINI_LOGIN.MACHINE]: {},
 };
 
 const PLAN_SIGNED_OUT = /Authentication required|invalid_grant|Token has been expired or revoked/i;
@@ -204,6 +237,8 @@ const BASH_ENV = "BASH_ENV";
 const NO_KEY = "no Gemini API key was handed to the launch";
 
 const NO_HOME = "the launch's environment names no HOME for agy";
+
+const NO_EXECUTABLE = "the host named no agy to run";
 
 class GeminiFailed extends Data.TaggedError("GeminiFailed")<{ readonly detail: string }> {}
 
@@ -421,6 +456,7 @@ function agyEnvironment(
     [RUNNER_ENV.BEARER]: undefined,
     ...withheldExcept([RUNNER_ENV.GEMINI_API_KEY]),
     ...toolEnvOf(env),
+    ...Object.fromEntries(OUTSIDE_LOGINS.map((name) => [name, undefined])),
     ...AGY_ENV,
     ...(login.kind === GEMINI_LOGIN.PLAN ? PLAN_AGY_ENV : undefined),
     [RUNNER_ENV.GEMINI_API_KEY]: login.kind === GEMINI_LOGIN.API_KEY ? login.apiKey : undefined,
@@ -440,6 +476,18 @@ function writeBashEnv(): string {
   return path;
 }
 
+function copyMachineSignIn(machineHome: string, home: string): void {
+  for (const file of AGY_SIGN_IN_FILES) {
+    const from = join(machineHome, AGY_FOLDER.IN_HOME, file);
+    const to = join(home, AGY_FOLDER.IN_HOME, file);
+
+    if (!existsSync(from)) continue;
+    mkdirSync(dirname(to), { recursive: true, mode: 0o700 });
+    copyFileSync(from, to);
+    chmodSync(to, 0o600);
+  }
+}
+
 function writeSettings(home: string, login: GeminiLogin): void {
   const folder = join(home, SETTINGS.FOLDER);
   const path = join(folder, SETTINGS.FILE);
@@ -450,7 +498,7 @@ function writeSettings(home: string, login: GeminiLogin): void {
     : undefined;
 
   const kept =
-    login === GEMINI_LOGIN.PLAN && read !== undefined
+    login !== GEMINI_LOGIN.API_KEY && read !== undefined
       ? Object.fromEntries(Object.entries(read).filter(([name]) => name !== PROVIDER_SETTING))
       : read;
 
@@ -1141,6 +1189,7 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
   login: Login,
   home: string,
   approvals: Approvals,
+  machineHome: string,
 ) {
   const { config, env, bearer } = context;
   const snapshots = yield* CheckoutSnapshots;
@@ -1179,7 +1228,22 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
   const opened = yield* context.trace.step(
     RUNNER_SPAN.CLI,
     Effect.gen(function* () {
-      const executable = yield* installAgy(env);
+      const executable =
+        login.kind === GEMINI_LOGIN.MACHINE ? config.executable : yield* installAgy(env);
+
+      if (executable === undefined) {
+        return yield* new GeminiFailed({ detail: NO_EXECUTABLE });
+      }
+
+      if (login.kind === GEMINI_LOGIN.MACHINE) {
+        yield* Effect.try({
+          try: () => copyMachineSignIn(machineHome, home),
+          catch: (cause) =>
+            new GeminiFailed({
+              detail: `this machine's agy sign-in could not be copied: ${detailOf(cause)}`,
+            }),
+        });
+      }
 
       yield* Effect.try({
         try: () => writeSettings(home, login.kind),
@@ -1381,24 +1445,28 @@ export const runGemini = Effect.fn("agent-runner/runGemini")(function* (
 ) {
   const { env, config } = context;
 
-  if (runsOnHost(env)) return ended(RUNNER_END.FAILED, GEMINI_CLOUD_ONLY_DETAIL);
   const apiKey = env[RUNNER_ENV.GEMINI_API_KEY];
 
-  const login: Login | undefined =
-    config.plan === true
+  const login: Login | undefined = runsOnHost(env)
+    ? { kind: GEMINI_LOGIN.MACHINE }
+    : config.plan === true
       ? { kind: GEMINI_LOGIN.PLAN }
       : apiKey === undefined || apiKey === ""
         ? undefined
         : { kind: GEMINI_LOGIN.API_KEY, apiKey };
 
   if (login === undefined) return ended(RUNNER_END.FAILED, NO_KEY);
-  const home = env.HOME;
+  const machineHome = env.HOME;
 
-  if (home === undefined || home === "") return ended(RUNNER_END.FAILED, NO_HOME);
+  if (machineHome === undefined || machineHome === "") return ended(RUNNER_END.FAILED, NO_HOME);
+  const home =
+    login.kind === GEMINI_LOGIN.MACHINE ? join(dirname(config.cwd), AGY_HOST_HOME) : machineHome;
   const approvals = yield* openApprovals(context.sink);
 
   const outcome = yield* Effect.gen(function* () {
-    const opened = yield* openLaunch(context, login, home, approvals).pipe(Effect.result);
+    const opened = yield* openLaunch(context, login, home, approvals, machineHome).pipe(
+      Effect.result,
+    );
 
     if (Result.isFailure(opened)) return ended(RUNNER_END.FAILED, opened.failure.detail);
     const done = yield* control(opened.success);

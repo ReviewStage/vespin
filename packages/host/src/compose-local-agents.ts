@@ -85,6 +85,7 @@ import {
   keepOwnedAgent,
   keepRunnerGroup,
 } from "./local-agent-state.js";
+import { AGY_PROBE, agyFromProbe } from "./local-agy.js";
 import { keepSetupStatus, SETUP_STEP, type SetupStep } from "./setup-status.js";
 
 const RETRY_AFTER = {
@@ -395,6 +396,23 @@ export function composeLocalAgents(
       Effect.timeoutOption(Duration.seconds(10)),
       Effect.map(Option.filter((printed) => printed.length > 0)),
       Effect.orElseSucceed(() => Option.none<string>()),
+    );
+
+    const agyFound = Effect.scoped(
+      Effect.gen(function* () {
+        const handle = yield* ChildProcess.make(shell, ["-l", "-c", AGY_PROBE], {
+          stdin: "ignore",
+        });
+
+        const printed = yield* Stream.mkString(Stream.decodeText(handle.stdout));
+        yield* handle.exitCode;
+
+        return agyFromProbe(printed);
+      }),
+    ).pipe(
+      Effect.timeoutOption(Duration.seconds(10)),
+      Effect.map(Option.getOrUndefined),
+      Effect.orElseSucceed(() => undefined),
     );
 
     const shellEnvironment = Effect.map(
@@ -1155,7 +1173,7 @@ export function composeLocalAgents(
       Effect.gen(function* () {
         const { tools } = platform;
 
-        const registered = (setup: DeviceSetupRegister) =>
+        const registered = (setup: DeviceSetupRegister, agyExecutable?: string) =>
           client.register(deviceId, {
             name: platform.deviceName,
             platform: platform.devicePlatform,
@@ -1166,17 +1184,19 @@ export function composeLocalAgents(
             claudeExecutable: tools.claude,
             codexExecutable: tools.codex,
             ...(tools.cursorSdk === undefined ? undefined : { cursorSdk: tools.cursorSdk }),
+            ...(agyExecutable === undefined ? undefined : { agyExecutable }),
             capabilities: platform.deviceCapabilities,
             ...setup,
           });
 
         if (!(yield* readyForOpening(registered))) return true;
 
-        const [shellVariables, gateway] = yield* Effect.all([shellEnvironment, gatewayVariables], {
-          concurrency: "unbounded",
-        });
+        const [shellVariables, gateway, agyExecutable] = yield* Effect.all(
+          [shellEnvironment, gatewayVariables, agyFound],
+          { concurrency: "unbounded" },
+        );
 
-        if (!(yield* asked(registered({})))) return false;
+        if (!(yield* asked(registered({}, agyExecutable)))) return false;
         yield* keptStatus(SETUP_STEP.READY);
         yield* Effect.scoped(follow(folder, shellVariables, gateway));
 

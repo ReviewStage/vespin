@@ -87,7 +87,11 @@ const contextHook = Effect.promise(() => text(process.stdin)).pipe(
     Effect.promise(
       () =>
         new Promise<number>((done) => {
-          const answer = answerAgyContextHook(process.env.HOME ?? "", process.argv[3] ?? "", input);
+          const answer = answerAgyContextHook(
+            process.argv[4] ?? process.env.HOME ?? "",
+            process.argv[3] ?? "",
+            input,
+          );
           process.stdout.write(answer, (failed) =>
             done(failed === undefined || failed === null ? RUNNER_EXIT.ENDED : RUNNER_EXIT.FAILED),
           );
