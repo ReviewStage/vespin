@@ -4,6 +4,7 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import { markHostSandboxWanted, recordHostSandbox } from "@repo/database/models/host-sandboxes";
 import { HOST_SANDBOX_STATE } from "@repo/database/schemas/host-sandbox";
 import { getTestDB, hostSandboxOn, openAccount, openHost } from "@repo/database/testing";
+import { SANDBOX_STATUS } from "@repo/sandbox";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { Effect } from "effect";
@@ -39,6 +40,27 @@ it.layer(getTestDB())("the sandbox providers", (it) => {
       assert.equal(before, undefined);
       assert.equal(after?.name, row.name);
       assert.equal(inCloud?.name, "agent-sandbox-cloud");
+    }),
+  );
+
+  it.effect("wake a stopped VM a host holds on that host when the open names no provider", () =>
+    Effect.gen(function* () {
+      const { cloud, host, api } = yield* openProviders;
+      const onHost = yield* openHost(yield* openAccount);
+      const row = hostSandboxOn(onHost, {});
+
+      host.stand({ name: row.name, status: SANDBOX_STATUS.STOPPED });
+      yield* recordHostSandbox(row);
+
+      const woken = yield* api.getOrCreate({
+        name: row.name,
+        from: { image: "agent-image" },
+        tags: {},
+        env: {},
+      });
+
+      assert.equal(woken.status, SANDBOX_STATUS.RUNNING);
+      assert.equal(yield* cloud.service.get(row.name), undefined);
     }),
   );
 
