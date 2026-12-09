@@ -400,7 +400,8 @@ function openAskWords(open: OpenAskInThread): string {
 function openAskRefusal(opens: readonly OpenAskInThread[]): string {
   return (
     `Not posted: your ask on ${opens.map(openAskWords).join("; and on ")} still stands open in this thread, and a thread holds one open ask. ` +
-    "Ask again with one ask carrying every question still needed, that ask's and the new, and replaces naming its key."
+    "Ask again with one ask carrying every question still needed, that ask's and the new, and replaces naming its key" +
+    (opens.length > 1 ? `, once you withdraw the others with ${INBOX_TOOL.WITHDRAW}.` : ".")
   );
 }
 
@@ -410,9 +411,7 @@ export function openAskStanding(
   replaces: string | undefined,
 ): Effect.Effect<string | undefined, StoreFailure, DatabaseServices> {
   return Effect.map(openAsksInThread(agent, key), (opens) =>
-    opens.length === 0 || opens.some((open) => open.key === replaces)
-      ? undefined
-      : openAskRefusal(opens),
+    opens.every((open) => open.key === replaces) ? undefined : openAskRefusal(opens),
   );
 }
 
