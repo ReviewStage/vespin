@@ -5,14 +5,18 @@ import {
   slackPostOfChatMessage,
   slackThreadOfChatRoot,
 } from "@repo/database/models/slack-installation-store";
+import { AGENT_ATTACHMENT_TYPE, type AgentAttachment } from "@repo/features/agent-wire";
+import { fileMarker, fileMarkers } from "@repo/features/file-marker";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { Effect, Option } from "effect";
+import { SANDBOX_DOOR_MAX_BYTES } from "../agents/workspace-mcp/sandbox-door.js";
 import { agentLink } from "../agents/written-mentions.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import {
   type SlackAgentBot,
   SlackBot,
   type SlackMessageContent,
+  type SlackUpload,
   type SlackWorkspaceBot,
 } from "./slack-bot.js";
 import { slackClipped, slackMarkdownBlock, slackOpenInBlock } from "./slack-markdown.js";
@@ -27,14 +31,90 @@ const SLACK_CONTROL = /<([!@#][^<>]*)>/gu;
 
 const ASK_WAITS = `_This asks for an answer in ${PRODUCT_NAME}._`;
 
+const PICTURE_EXTENSION: ReadonlyMap<string, string> = new Map([
+  [AGENT_ATTACHMENT_TYPE.PNG, "png"],
+  [AGENT_ATTACHMENT_TYPE.JPEG, "jpg"],
+  [AGENT_ATTACHMENT_TYPE.WEBP, "webp"],
+  [AGENT_ATTACHMENT_TYPE.GIF, "gif"],
+]);
+
+const HAS_EXTENSION = /\.[^.\s]{1,16}$/u;
+
 export type ChatReplyAuthor =
-  | { readonly member: string }
+  | { readonly member: string; readonly attachments?: readonly AgentAttachment[] }
   | { readonly manager: true; readonly asks: boolean; readonly messageId: string };
+
+interface MirroredAttachment {
+  readonly marker: string;
+  readonly upload: SlackUpload | undefined;
+}
 
 function memberSender(name: string): SlackSender {
   const suffix = ` (${PRODUCT_NAME})`;
 
   return { name: `${name.slice(0, SLACK_NAME_CHARS - suffix.length).trimEnd()}${suffix}` };
+}
+
+function slackUploadOf(attachment: AgentAttachment): SlackUpload | undefined {
+  const extension = PICTURE_EXTENSION.get(attachment.mediaType);
+
+  if (extension === undefined) return undefined;
+  const bytes = new Uint8Array(Buffer.from(attachment.data, "base64"));
+
+  if (bytes.byteLength > SANDBOX_DOOR_MAX_BYTES) return undefined;
+
+  const name = HAS_EXTENSION.test(attachment.name)
+    ? attachment.name
+    : `${attachment.name}.${extension}`;
+
+  return { name, title: attachment.name, bytes };
+}
+
+function mirroredAttachments(author: ChatReplyAuthor): readonly MirroredAttachment[] {
+  if (!("member" in author)) return [];
+
+  return (author.attachments ?? []).map((attachment) => ({
+    marker: attachment.name,
+    upload: slackUploadOf(attachment),
+  }));
+}
+
+function uploadsOf(mirrored: readonly MirroredAttachment[]): readonly SlackUpload[] {
+  return mirrored.flatMap(({ upload }) => (upload === undefined ? [] : [upload]));
+}
+
+function withoutMarkers(text: string, names: ReadonlySet<string>): string {
+  let words = "";
+  let at = 0;
+
+  for (const marker of fileMarkers(text)) {
+    if (!names.has(marker.name)) continue;
+    words += text.slice(at, marker.start);
+    at = marker.end;
+
+    if (text[at] === " " && (words === "" || words.endsWith(" "))) at += 1;
+  }
+
+  return (words + text.slice(at)).trim();
+}
+
+function withSharedUnmarked(
+  text: string,
+  mirrored: readonly MirroredAttachment[],
+  unsent: readonly SlackUpload[],
+): string {
+  const unshared = mirrored.filter(({ upload }) => upload === undefined || unsent.includes(upload));
+  const kept = new Set(unshared.map(({ marker }) => marker));
+  const shared = new Set(mirrored.flatMap(({ marker }) => (kept.has(marker) ? [] : [marker])));
+  const written = new Set(fileMarkers(text).map(({ name }) => name));
+
+  const lead = new Set(
+    unshared.flatMap(({ marker, upload }) =>
+      upload === undefined || written.has(marker) ? [] : [fileMarker(marker)],
+    ),
+  );
+
+  return [...lead, withoutMarkers(text, shared)].filter((part) => part !== "").join(" ");
 }
 
 function managerOpener(manager: Agent) {
@@ -57,13 +137,24 @@ function chatReplyContent(
     const asks = "manager" in author && author.asks;
     const plain = text.replaceAll(SLACK_CONTROL, "$1");
     const mentioned = yield* withSlackMentions(bot, organizationId, plain);
-    const words = asks ? `${mentioned}\n\n${ASK_WAITS}` : mentioned;
     const opener = "manager" in author ? yield* managerOpener(manager) : [];
+    const mirrored = mirroredAttachments(author);
+    const uploads = uploadsOf(mirrored);
+
+    const said = (unsent: readonly SlackUpload[]) => {
+      const kept = withSharedUnmarked(mentioned, mirrored, unsent);
+      const words = asks ? `${kept}\n\n${ASK_WAITS}` : kept;
+
+      return {
+        text: slackClipped(words, NOTIFICATION_CHARS),
+        blocks: [...(words === "" ? [] : [slackMarkdownBlock(words)]), ...opener],
+      };
+    };
 
     return {
-      text: slackClipped(words, NOTIFICATION_CHARS),
-      blocks: [slackMarkdownBlock(words), ...opener],
+      ...said([]),
       ...(sender === undefined ? undefined : { sender }),
+      ...(uploads.length === 0 ? undefined : { files: uploads, withUnsent: said }),
     };
   });
 }
@@ -94,7 +185,9 @@ export function postChatReplyToSlack(
   return Effect.gen(function* () {
     const thread = yield* slackThreadOfChatRoot(manager.id, threadRoot);
 
-    if (Option.isNone(thread) || text.trim() === "") return false;
+    const shares = uploadsOf(mirroredAttachments(author)).length > 0;
+
+    if (Option.isNone(thread) || (text.trim() === "" && !shares)) return false;
     const slack = yield* SlackBot;
     const { organizationId, channelId, threadTs } = thread.value;
 

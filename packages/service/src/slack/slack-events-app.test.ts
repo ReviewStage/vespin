@@ -32,7 +32,7 @@ import {
   SLACK_THREAD_ORIGIN,
 } from "@repo/database/storage-vocabulary";
 import { getTestDB, openManagerAgent, openRunningTurn, startTask } from "@repo/database/testing";
-import { AGENT_PAYER } from "@repo/features/agent-wire";
+import { AGENT_ATTACHMENT_TYPE, AGENT_PAYER } from "@repo/features/agent-wire";
 import { INBOX_ASK, INBOX_ASK_STATUS, type INBOX_REPLY } from "@repo/features/inbox-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { TASK_STATUS, UNTITLED_TASK_NAME } from "@repo/features/task-wire";
@@ -141,11 +141,24 @@ function fakeSlack(
         });
       case "chat.postMessage":
         return Effect.succeed({ ok: true, channel: args.channel ?? "D0001", ts: postedTs });
+      case "files.getUploadURLExternal":
+        return Effect.succeed({
+          ok: true,
+          upload_url: "https://files.slack.test/upload",
+          file_id: `F-${args.filename}`,
+        });
+      case "files.info":
+        return Effect.succeed({
+          ok: true,
+          file: { shares: { public: { C0001: [{ ts: postedTs }] } } },
+        });
       default:
         return Effect.succeed({ ok: true });
     }
   };
 }
+
+const FILE_TRANSFER = { send: () => Effect.void, read: () => Effect.succeed(new Uint8Array()) };
 
 function slackRequest(
   contentType: string,
@@ -1007,6 +1020,63 @@ it.layer(SUITE)("our Slack route", (it) => {
         assert.match(
           JSON.stringify(mirroredPosts[0]?.args.blocks),
           new RegExp(`/agent/${manager.id}\\|Open in Vespin`),
+        );
+        const beforePicture = calls.length;
+        const picturesSlack = fakeSlack(calls, "1700000003.000100");
+
+        const refusesPictureTwo: SlackWebApi = (method, args) =>
+          method === "files.getUploadURLExternal" && args.filename === "Picture 2.png"
+            ? Effect.succeed({ ok: false, error: "file_upload_failed" })
+            : picturesSlack(method, args);
+
+        const picture = (name: string) => ({
+          name,
+          mediaType: AGENT_ATTACHMENT_TYPE.PNG,
+          data: "iVBORw0KGgo=",
+        });
+
+        const withFiles = Layer.succeed(SlackBot, slackBotOver(refusesPictureTwo, FILE_TRANSFER));
+
+        yield* postChatReplyToSlack(named, root, "[Picture 1] [Picture 2] Like this?", {
+          member: "Ada Lovelace",
+          attachments: [picture("Picture 1"), picture("Picture 2")],
+        }).pipe(Effect.provide(withFiles));
+        yield* postChatReplyToSlack(named, root, "", {
+          member: "Ada Lovelace",
+          attachments: [picture("Picture 3")],
+        }).pipe(Effect.provide(withFiles));
+
+        assert.deepEqual(
+          calls.slice(beforePicture).flatMap(({ method, args }) =>
+            method === "chat.postMessage" || method === "files.completeUploadExternal"
+              ? [
+                  {
+                    method,
+                    username: args.username,
+                    files: args.files,
+                    said: args.blocks?.includes("[Picture 2] Like this?"),
+                    shared: args.blocks?.includes("Picture 1]"),
+                  },
+                ]
+              : [],
+          ),
+          [
+            {
+              method: "files.completeUploadExternal",
+              username: "Ada Lovelace (Vespin)",
+              files: JSON.stringify([{ id: "F-Picture 1.png", title: "Picture 1" }]),
+              said: true,
+              shared: false,
+            },
+            {
+              method: "files.completeUploadExternal",
+              username: "Ada Lovelace (Vespin)",
+              files: JSON.stringify([{ id: "F-Picture 3.png", title: "Picture 3" }]),
+              said: undefined,
+              shared: undefined,
+            },
+          ],
+          "a shared picture is in the one message under the member's name, its placeholder gone; one Slack refused keeps its own; a picture sent without words is shared alone",
         );
         const mirrored = calls.length;
 

@@ -36,6 +36,7 @@ import {
   AGENT_CURSOR_START,
   AGENT_KIND,
   AGENT_STATUS,
+  type AgentAttachment,
   type AgentMessagesAnswer,
   type AgentNewestAnswer,
   type AgentOlderAnswer,
@@ -303,13 +304,21 @@ const chatIdHeldByNoOther = /* @__PURE__ */ Effect.fnUntraced(function* (
   yield* ownRowOfClientId(hostedStoreOrUnavailable(readInboxMessageHolder(id)), () => false);
 });
 
-const mirroredReply = (userId: string, agent: Agent, threadRoot: string, text: string) =>
+const mirroredReply = (
+  userId: string,
+  agent: Agent,
+  threadRoot: string,
+  words: { readonly text: string; readonly attachments?: readonly AgentAttachment[] },
+) =>
   Effect.gen(function* () {
     const names = yield* readAccountNames([userId]);
     const member = names.get(userId);
 
     if (member === undefined) return;
-    yield* postChatReplyToSlack(agent, threadRoot, text, { member });
+    yield* postChatReplyToSlack(agent, threadRoot, words.text, {
+      member,
+      attachments: words.attachments ?? [],
+    });
   });
 
 const isRowId = Schema.is(wireUuidSchema);
@@ -519,7 +528,7 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
         if (chat.threadRoot !== null && outcome !== STEER_OUTCOME.REPEATED) {
           yield* afterResponse(
             "a chat reply's Slack post",
-            mirroredReply(context.userId, agent, chat.threadRoot, words.text),
+            mirroredReply(context.userId, agent, chat.threadRoot, words),
           );
         }
 
