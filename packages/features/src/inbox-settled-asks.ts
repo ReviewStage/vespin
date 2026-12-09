@@ -1,6 +1,6 @@
 import { Equal, Predicate } from "effect";
 import { answeredDraft, answerOf, editedAnswers, type InboxDraft } from "./inbox-draft.js";
-import { type InboxKnownAsk, knownAsk } from "./inbox-list-model.js";
+import { answerPicksNothing, type InboxKnownAsk, knownAsk } from "./inbox-list-model.js";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -67,7 +67,9 @@ function answeredAskOf(
 ): InboxAnsweredAsk | undefined {
   const ask = asked === undefined ? askOfAnswers(answers) : asked;
 
-  if (ask === undefined || !knownAsk(ask) || !askHasControls(ask)) return undefined;
+  if (ask === undefined || !knownAsk(ask) || !askHasControls(ask) || answerPicksNothing(answers)) {
+    return undefined;
+  }
 
   return { ask, draft: answeredDraft(ask, answers) };
 }
@@ -108,9 +110,13 @@ export function inboxAnsweredMarks(thread: readonly InboxMessage[]): ReadonlySet
 
       if (ask?.status !== INBOX_ASK_STATUS.ANSWERED) return [];
 
-      const replied = answerOf(thread, message.id)?.answers !== undefined;
+      const answers = answerOf(thread, message.id)?.answers;
 
-      return !replied || (knownAsk(ask) && !askHasControls(ask)) ? [message.id] : [];
+      if (answers === undefined) return [message.id];
+
+      return knownAsk(ask) && (!askHasControls(ask) || answerPicksNothing(answers))
+        ? [message.id]
+        : [];
     }),
   );
 }

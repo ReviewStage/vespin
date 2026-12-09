@@ -13,6 +13,20 @@ import {
 
 const ASK_ID = "0b0e0f0a-0000-4000-8000-000000000001";
 
+const DECIDE_THREAD: readonly InboxMessage[] = [
+  {
+    id: ASK_ID,
+    author: INBOX_MESSAGE_AUTHOR.AGENT,
+    text: "Merge #128 now?",
+    ask: {
+      type: INBOX_ASK.DECIDE,
+      options: [{ label: "Merge now" }, { label: "Wait" }],
+      status: INBOX_ASK_STATUS.ANSWERED,
+    },
+    createdAt: 0,
+  },
+];
+
 describe("threadAnsweredAsk", () => {
   it.each<{ name: string; answers: InboxAnswers; ask: object; draft: object }>([
     {
@@ -61,21 +75,13 @@ describe("threadAnsweredAsk", () => {
       undefined,
     );
   });
-});
 
-const DECIDE_THREAD: readonly InboxMessage[] = [
-  {
-    id: ASK_ID,
-    author: INBOX_MESSAGE_AUTHOR.AGENT,
-    text: "Merge #128 now?",
-    ask: {
-      type: INBOX_ASK.DECIDE,
-      options: [{ label: "Merge now" }, { label: "Wait" }],
-      status: INBOX_ASK_STATUS.ANSWERED,
-    },
-    createdAt: 0,
-  },
-];
+  it("leaves an answer in the member's own words to its words, drawing no ask", () => {
+    expect(threadAnsweredAsk(DECIDE_THREAD, { ask: ASK_ID, reply: INBOX_REPLY.ANSWERED })).toBe(
+      undefined,
+    );
+  });
+});
 
 describe("answerEdited", () => {
   it("sends new picks, and nothing when the picks stand as they were", () => {

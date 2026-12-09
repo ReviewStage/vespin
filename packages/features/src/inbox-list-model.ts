@@ -146,6 +146,19 @@ export function sentStamp(answers: InboxAnswers, ask: InboxReadAsk | undefined):
   return { tone: toneOf(answers, ask), words: answerWords(answeredAsk(ask, answers)) };
 }
 
+export function answerPicksNothing(answers: InboxAnswers): boolean {
+  const picks = [answers.steps, answers.choices, answers.values];
+
+  return answers.reply === INBOX_REPLY.ANSWERED && picks.every((each) => (each ?? []).length === 0);
+}
+
+export function messageStamp(
+  answers: InboxAnswers,
+  ask: InboxReadAsk | undefined,
+): AnswerStamp | undefined {
+  return answerPicksNothing(answers) ? undefined : sentStamp(answers, ask);
+}
+
 function closedByMember(item: InboxFields): boolean {
   return (
     item.status === INBOX_STATUS.CLOSED &&
@@ -1491,7 +1504,7 @@ export function inboxThreadMessages(
       media,
       named,
       drawn,
-      ...(answers === undefined ? undefined : { stamp: sentStamp(answers, asked?.ask) }),
+      ...(answers === undefined ? undefined : { stamp: messageStamp(answers, asked?.ask) }),
       ...((answers?.values ?? []).length === 0
         ? undefined
         : {
