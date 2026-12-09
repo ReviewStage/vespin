@@ -1,0 +1,2 @@
+1-first-frame: target 1796791345.100; screenshot 1796791344.739-1796791345.157; hierarchy 1796791344.690-1796791345.564; {"today": -505.7, "replies": [177.3, 221.3], "capsule": 738.3, "field": 795.0, "last": [657.3, 726.3, "And have an agent find out w"], "n": 47}
+2-plus2s: target 1796791347.100; screenshot 1796791346.955-1796791347.325; hierarchy 1796791347.045-1796791347.243; {"today": -505.7, "replies": [177.3, 221.3], "capsule": 738.3, "field": 795.0, "last": [657.3, 726.3, "And have an agent find out w"], "n": 47}

@@ -1,0 +1,8 @@
+1796791040.169 04:37:20 | start dr-main-dd0a15bd4a-cap message-reminder 1-73 + hold light app=/Users/deanstratakos/vespin-mini-rig/Vmain-dd0a15bd4a.app wt=/Users/deanstratakos/vespin-mini-rig/wt/r2rem.noindex/base head=dd0a15bd4ab1251ac581b464a1f4d102e6c9de95 udid=6A1F39BC-0132-4FBE-A679-7B0E6BD2E4FA origin=https://rig.invalid
+1796791040.180 04:37:20 | wait lock held by s11885 b
+1796791043.198 04:37:23 | lock acquired
+1796791044.743 04:37:24 | pollers 65028 65029 65032; maestro start
+1796791123.877 04:38:43 | maestro rc=0
+1796791124.904 04:38:44 | lock released
+1796791125.178 04:38:45 | guard: Error: Domain 'dev.vespin.ios' not found.
+1796791125.188 04:38:45 | DONE

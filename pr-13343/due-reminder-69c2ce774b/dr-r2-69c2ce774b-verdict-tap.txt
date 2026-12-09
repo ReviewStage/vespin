@@ -1,0 +1,17 @@
+23:39:10.153 [ INFO] maestro.Maestro.tap-HgV9Ck0: Tapping on element:  Left before it ships: a Resend button on pending invites, and the audit log line. I'll tell you once both land. [64,139][386,204]
+23:39:10.292 [ INFO] maestro.Maestro.screenshotBasedTap-ogj28Uc: Try tapping at (225, 171) using hierarchy based logic for wait
+23:39:14.212 [ INFO] maestro.Maestro.tap-HgV9Ck0: Tapping on element:  clock, title= [166,627][186,647]
+23:39:14.536 [ INFO] maestro.Maestro.screenshotBasedTap-ogj28Uc: Try tapping at (261, 637) using hierarchy based logic for wait
+23:39:16.848 [ INFO] maestro.Maestro.tap-HgV9Ck0: Tapping on element:  sunrise, title= [163,575][189,597]
+23:39:17.014 [ INFO] maestro.Maestro.screenshotBasedTap-ogj28Uc: Try tapping at (261, 585) using hierarchy based logic for wait
+23:39:27.173 [ INFO] maestro.Maestro.tap-HgV9Ck0: Tapping on element:  Left before it ships: a Resend button on pending invites, and the audit log line. I'll tell you once both land. [64,139][386,204]
+23:39:27.447 [ INFO] maestro.Maestro.screenshotBasedTap-ogj28Uc: Try tapping at (225, 171) using hierarchy based logic for wait
+23:39:31.407 [ INFO] maestro.Maestro.tap-HgV9Ck0: Tapping on element:  clock, title= [166,617][186,637]
+23:39:31.559 [ INFO] maestro.Maestro.screenshotBasedTap-ogj28Uc: Try tapping at (261, 627) using hierarchy based logic for wait
+23:39:33.552 [ INFO] maestro.Maestro.tap-HgV9Ck0: Tapping on element:  , title= [167,708][185,724]
+23:39:33.871 [ INFO] maestro.Maestro.screenshotBasedTap-ogj28Uc: Try tapping at (261, 716) using hierarchy based logic for wait
+23:39:43.703 [ INFO] maestro.Maestro.tap-HgV9Ck0: Tapping on element:  Left before it ships: a Resend button on pending invites, and the audit log line. I'll tell you once both land. [64,139][386,204]
+23:39:43.975 [ INFO] maestro.Maestro.screenshotBasedTap-ogj28Uc: Try tapping at (225, 171) using hierarchy based logic for wait
+23:39:48.941 [ INFO] maestro.Maestro.screenshotBasedTap-ogj28Uc: Try tapping at (201, 786) using hierarchy based logic for wait
+23:40:02.838 [ INFO] maestro.Maestro.tap-HgV9Ck0: Tapping on element:  3 replies, Reminder [64,87][386,131]
+23:40:03.118 [ INFO] maestro.Maestro.screenshotBasedTap-ogj28Uc: Try tapping at (225, 109) using hierarchy based logic for wait

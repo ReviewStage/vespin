@@ -1,0 +1,2 @@
+1-first-frame-pretap: target 1796791295.200; screenshot 1796791295.133-1796791295.528; hierarchy 1796791295.183-1796791295.361; {"today": -505.7, "replies": [177.3, 221.3], "capsule": 738.3, "field": 795.0, "last": [657.3, 726.3, "And have an agent find out w"], "n": 47}
+2-after-tap: target 1796791296.300; screenshot 1796791295.914-1796791296.299; hierarchy 1796791296.155-1796791296.340; {"today": -143.7, "replies": [152.0, 167.7], "field": 795, "last": [711.0, 734.0, "Merge it, the dialog looks r"], "n": 40}

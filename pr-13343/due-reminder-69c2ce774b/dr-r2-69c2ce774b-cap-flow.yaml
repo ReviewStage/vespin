@@ -1,0 +1,77 @@
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      agent: 81e2a425-6d3f-4a07-92df-9eafb0c1d2e8
+- extendedWaitUntil:
+    visible: "Left before it ships.*"
+    timeout: 30000
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "Left before it ships.*"
+      DIRECTION: UP
+      PARTIAL: "true"
+      CLEAR: "true"
+- waitForAnimationToEnd:
+    timeout: 5000
+- longPressOn: "Left before it ships.*"
+- assertVisible: "Remind me about this"
+- tapOn: "Remind me about this"
+- assertVisible: "Tomorrow, .*"
+- takeScreenshot: message-reminder-offer
+- tapOn: "Tomorrow, .*"
+- assertNotVisible: "The reminder wasn't set."
+- waitForAnimationToEnd:
+    timeout: 5000
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "Left before it ships.*"
+      DIRECTION: UP
+      PARTIAL: "true"
+      CLEAR: "true"
+- waitForAnimationToEnd:
+    timeout: 5000
+- longPressOn: "Left before it ships.*"
+- assertVisible: "Change reminder"
+- tapOn: "Change reminder"
+- assertVisible: "Remove reminder"
+- takeScreenshot: message-reminder-change
+- tapOn:
+    text: "Remove reminder"
+    below: "Pick a date.*"
+- waitForAnimationToEnd:
+    timeout: 5000
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "Left before it ships.*"
+      DIRECTION: UP
+      PARTIAL: "true"
+      CLEAR: "true"
+- waitForAnimationToEnd:
+    timeout: 5000
+- longPressOn: "Left before it ships.*"
+- assertVisible: "Remind me about this"
+- assertVisible: "Save for later"
+- assertNotVisible: "Remove from Later"
+- runFlow:
+    file: subflows/dismiss.yaml
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      agent: 81e2a425-6d3f-4a07-92df-9eafb0c1d2e8
+      dueReminder: "true"
+- extendedWaitUntil:
+    visible: "3 replies.*"
+    timeout: 30000
+- extendedWaitUntil:
+    visible: "zz-r2rem-hold-never"
+    timeout: 6000
+    optional: true

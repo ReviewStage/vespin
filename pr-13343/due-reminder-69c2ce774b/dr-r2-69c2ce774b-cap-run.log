@@ -1,0 +1,11 @@
+1796790944.910 04:35:44 | start dr-r2-69c2ce774b-cap message-reminder 1-73 + hold light app=/Users/deanstratakos/vespin-mini-rig/wt/r2rem.noindex/apps/R2-69c2ce774b.app wt=/Users/deanstratakos/vespin-mini-rig/wt/r2rem.noindex/head head=69c2ce774b7963705f0f99efdacf6b6096ddd680 udid=6A1F39BC-0132-4FBE-A679-7B0E6BD2E4FA origin=https://rig.invalid
+1796790944.923 04:35:44 | wait lock held by s11885 a
+1796790947.958 04:35:47 | wait lock held by s11885 a
+1796790950.987 04:35:50 | wait lock held by s11885 a
+1796790954.015 04:35:54 | wait lock held by s11885 a
+1796790957.041 04:35:57 | lock acquired
+1796790958.408 04:35:58 | pollers 56175 56176 56179; maestro start
+1796791038.831 04:37:18 | maestro rc=0
+1796791039.863 04:37:19 | lock released
+1796791040.112 04:37:20 | guard: Error: Domain 'dev.vespin.ios' not found.
+1796791040.120 04:37:20 | DONE

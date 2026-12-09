@@ -1,0 +1,7 @@
+1796791325.659 04:42:05 | start ae-main-dd0a15bd4a-cap answer-edit 1-12 + hold light app=/Users/deanstratakos/vespin-mini-rig/Vmain-dd0a15bd4a.app wt=/Users/deanstratakos/vespin-mini-rig/wt/r2rem.noindex/base head=dd0a15bd4ab1251ac581b464a1f4d102e6c9de95 udid=6A1F39BC-0132-4FBE-A679-7B0E6BD2E4FA origin=https://rig.invalid
+1796791325.668 04:42:05 | lock acquired
+1796791327.153 04:42:07 | pollers 93364 93365 93370; maestro start
+1796791350.299 04:42:30 | maestro rc=0
+1796791351.336 04:42:31 | lock released
+1796791351.603 04:42:31 | guard: Error: Domain 'dev.vespin.ios' not found.
+1796791351.615 04:42:31 | DONE
