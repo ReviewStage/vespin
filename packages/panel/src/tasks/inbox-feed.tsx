@@ -27,7 +27,6 @@ import {
   feedEntryRead,
   feedEntryTitle,
   feedFresh,
-  feedLaidAlike,
   feedLay,
   feedNeedsYouCount,
   feedOrder,
@@ -2703,6 +2702,36 @@ function placeAfresh(
   return kept.key === held.key ? place : { top: place.top, held: { key: kept.key, offset: 0 } };
 }
 
+interface FeedLaying {
+  readonly layings: number;
+  readonly opened: KeptPlace | undefined;
+  readonly newLines: NewLineHolds;
+  readonly shownReplies: ShownHolds;
+  readonly landedKeys: { current: readonly string[] | undefined };
+  readonly focused: { current: string | undefined };
+}
+
+const FEED_TOP: KeptPlace = { held: undefined, top: 0 };
+
+function feedLaying(
+  layings: number,
+  session: FeedSession,
+  focus: string | undefined,
+  from: KeptPlace | undefined,
+): FeedLaying {
+  return {
+    layings,
+    opened: focus === undefined ? from : undefined,
+    newLines: newLineHolds(),
+    shownReplies: shownHolds(),
+    landedKeys: {
+      current:
+        session.order === undefined ? undefined : laidKeysOf(session.order.keys, session.laid),
+    },
+    focused: { current: undefined },
+  };
+}
+
 interface FeedSession {
   place: KeptPlace | undefined;
   order: FeedOrder | undefined;
@@ -2777,16 +2806,14 @@ export function InboxFeed(props: InboxFeedProps): React.JSX.Element {
 
 type OpenedFeedProps = InboxFeedProps & {
   session: FeedSession;
+  layings: number;
   onLayAfresh: (laid: FeedLaid, kept?: KeptPlace) => void;
 };
 
-function InboxOpening({
-  layings,
-  ...props
-}: OpenedFeedProps & { layings: number }): React.JSX.Element {
+function InboxOpening(props: OpenedFeedProps): React.JSX.Element {
   const [slot] = useState(inboxOpenSlot);
 
-  return <OpenedFeed key={layings} {...props} openSlot={slot} />;
+  return <OpenedFeed {...props} openSlot={slot} />;
 }
 
 function OpenedFeed({
@@ -2807,11 +2834,18 @@ function OpenedFeed({
   keysAside = false,
   onFeedKeys,
   session,
+  layings,
   onLayAfresh,
   openSlot,
 }: OpenedFeedProps & { openSlot: InboxOpenSlot }): React.JSX.Element {
   const now = useMinute();
   const readerId = tasks.me;
+
+  const [laying, setLaying] = useState(() => feedLaying(layings, session, focus, session.place));
+
+  if (laying.layings !== layings) {
+    setLaying(feedLaying(layings, session, focus, { ...FEED_TOP, ...session.place }));
+  }
 
   const {
     threads,
@@ -2850,7 +2884,7 @@ function OpenedFeed({
   );
 
   const landed = !reading && !threadsPending;
-  const ordered = useMemo(() => feedOrder(session.order, entries), [entries, session]);
+  const ordered = useMemo(() => feedOrder(session.order, entries), [entries, session, laying]);
 
   const focusKey = focus === undefined ? undefined : entryHolding(ordered.entries, focus)?.key;
 
@@ -2869,10 +2903,14 @@ function OpenedFeed({
   });
 
   const [sectionsOpen, setSectionsOpen] = useState(FEED_SECTIONS_OPEN_AT_FIRST);
-  const [revealed, setRevealed] = useState<string | undefined>(undefined);
 
-  if (revealed !== focusKey) {
-    setRevealed(focusKey);
+  const [revealed, setRevealed] = useState<{ key: string | undefined; laying: FeedLaying }>(() => ({
+    key: undefined,
+    laying,
+  }));
+
+  if (revealed.key !== focusKey || revealed.laying !== laying) {
+    setRevealed({ key: focusKey, laying });
     const holding = focusKey === undefined ? undefined : sectionHolding(laidOut, focusKey);
 
     if (holding !== undefined && !sectionsOpen[holding]) {
@@ -2898,8 +2936,7 @@ function OpenedFeed({
 
   const [paged, setPaged] = useState(FEED_PAGE);
   const focusAt = focusKey === undefined ? -1 : cards.findIndex((entry) => entry.key === focusKey);
-  const [opened] = useState(() => (focus === undefined ? session.place : undefined));
-  const from = landed && focusKey === undefined ? opened : undefined;
+  const from = landed && focusKey === undefined ? laying.opened : undefined;
   const fromKey = from?.held?.key;
   const fromAt = fromKey === undefined ? -1 : cards.findIndex((entry) => entry.key === fromKey);
   const reach = Math.max(focusAt, fromAt) + 1;
@@ -2933,8 +2970,6 @@ function OpenedFeed({
     [ordered.entries],
   );
 
-  const [newLines, setNewLines] = useState(newLineHolds);
-  const [shownReplies] = useState(shownHolds);
   const [earlierOpened] = useState(() => new Set<string>());
   const finding = useFindOpen();
   const [findAll, setFindAll] = useState(false);
@@ -2988,7 +3023,7 @@ function OpenedFeed({
       changed: unseen.filter((key) => drawing.has(key)),
       undrawn: unseen.filter((key) => !drawing.has(key)),
     };
-  }, [cards, drawn, fresh, session, seenTick]);
+  }, [cards, drawn, fresh, session, seenTick, laying]);
 
   const onSeen = useCallback(
     (key: string) => {
@@ -3036,24 +3071,22 @@ function OpenedFeed({
   };
 
   const feedFrame = useRef<HTMLDivElement>(null);
-  const focused = useRef<string | undefined>(undefined);
   const centering = useRef(false);
   const drawnKeys = useMemo(() => drawn.map((entry) => entry.key), [drawn]);
 
-  const landedKeys = useRef<readonly string[] | undefined>(
-    session.order === undefined ? undefined : laidKeysOf(session.order.keys, session.laid),
-  );
-
+  const { landedKeys, focused } = laying;
   const countedKeys = landed ? drawnKeys : (landedKeys.current ?? drawnKeys);
 
   useLayoutEffect(() => {
     if (landed) landedKeys.current = drawnKeys;
   });
 
+  const narrowing = useMemo(() => ({ sectionsOpen, laying }), [sectionsOpen, laying]);
+
   const newAbove = useNewAbove({
     scroller: stream,
     keys: countedKeys,
-    narrowing: sectionsOpen,
+    narrowing,
     holding: centering,
     anchor: SCROLL_ANCHOR.BROWSER,
     keeping: {
@@ -3071,20 +3104,9 @@ function OpenedFeed({
       feedEntryHandled(entry, readerId, now),
     );
 
-    const still =
-      landed &&
-      newAbove.count === 0 &&
-      feedLaidAlike(
-        { entries: ordered.entries, out: laidOut },
-        { entries: afresh, out: laidAfresh },
-      );
+    const after = [...laidAfresh.needsYou, ...laidAfresh.fresh, ...laidAfresh.earlier];
 
-    if (still) {
-      setNewLines(newLineHolds);
-    } else {
-      const after = [...laidAfresh.needsYou, ...laidAfresh.fresh, ...laidAfresh.earlier];
-      onLayAfresh(FEED_NOTHING_LAID, placeAfresh(session.place, cards, after));
-    }
+    onLayAfresh(FEED_NOTHING_LAID, placeAfresh(session.place, cards, after));
   };
 
   useWindowReturned(shown ? comeBack : undefined);
@@ -3144,7 +3166,7 @@ function OpenedFeed({
     for (const kind of READER_SCROLLS) ear.addEventListener(kind, letGo, { passive: true });
 
     return letGo;
-  }, [landed, focusKey]);
+  }, [landed, focusKey, focused]);
 
   const olderReach =
     landed && olderThreads !== undefined && !olderFailed ? (
@@ -3218,8 +3240,8 @@ function OpenedFeed({
               )
             ) : (
               <FeedViewReadsProvider value={viewReads}>
-                <NewLinesContext.Provider value={newLines}>
-                  <ShownRepliesContext.Provider value={shownReplies}>
+                <NewLinesContext.Provider value={laying.newLines}>
+                  <ShownRepliesContext.Provider value={laying.shownReplies}>
                     <EarlierOpenContext.Provider value={earlierOpened}>
                       <FeedFindAllContext.Provider value={findAll}>
                         <CurrentCardContext.Provider value={triage.current}>
