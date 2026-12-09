@@ -1,5 +1,6 @@
 import type { PANEL_PATH } from "@repo/features/link-home";
 import { SETTINGS_VIEW } from "@repo/settings/settings-views";
+import { ScrollPlacesContext } from "@repo/ui";
 import { ReloadState } from "@repo/ui/error-boundary";
 import type { WireBoundaryInput } from "@repo/wire";
 import type { QueryClient } from "@tanstack/react-query";
@@ -40,7 +41,7 @@ import {
   prefetchAgentPlaces,
 } from "./desktop/pages-on-demand.js";
 import { notePlaceAsked, notePlaceDrawn } from "./panel-spans.js";
-import { DocumentPlaces, DocumentPlacesContext } from "./places/scroll-kept.js";
+import { DocumentPlaces } from "./places/scroll-kept.js";
 import { movesNowhere } from "./places/window-steps.js";
 import {
   adminRouteStands,
@@ -677,9 +678,9 @@ export function PanelRouterProvider({
   const [documentPlaces] = useState(() => new DocumentPlaces(router.history));
 
   return (
-    <DocumentPlacesContext value={documentPlaces}>
+    <ScrollPlacesContext value={documentPlaces}>
       <RouterProvider router={router} context={{ access }} />
-    </DocumentPlacesContext>
+    </ScrollPlacesContext>
   );
 }
 

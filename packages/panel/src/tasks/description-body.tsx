@@ -35,6 +35,7 @@ import {
   Tooltip,
   useKeptShown,
   useMinute,
+  usePlaceKept,
   VisuallyHidden,
   whileKeptShown,
 } from "@repo/ui";
@@ -74,7 +75,6 @@ import {
 } from "../markdown-message.js";
 import { useCreator } from "../member-directory.js";
 import { useMutationCalls } from "../mutation-calls.js";
-import { useDocumentScrollKept } from "../places/scroll-kept.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { useToast } from "../toast.js";
 import { useDescriptionsDatedFrom } from "../workspace-experiments.js";
@@ -889,7 +889,7 @@ export function ListedDescriptionBody({
   const scroller = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const room = useMemo((): DescriptionRoom => ({ scroller, column: body }), []);
-  useDocumentScrollKept(scroller, task.id);
+  usePlaceKept(scroller, task.id);
 
   return (
     <DocumentScroll ref={scroller}>
@@ -1059,7 +1059,7 @@ export const DescriptionBody = memo(function DescriptionBody({
     [editedLinks],
   );
 
-  useDocumentScrollKept(scroller, task.id);
+  usePlaceKept(scroller, task.id);
   useDescriptionOutline(outline, scroller, body, task.id);
   const editorHandle = useRef<DescriptionEditorHandle | undefined>(undefined);
   const closedOn = useWordsKeptOnClose(task.id, editing.editor !== undefined, body, scroller);

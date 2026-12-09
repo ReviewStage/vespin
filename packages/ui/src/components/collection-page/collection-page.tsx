@@ -1,6 +1,7 @@
 import { Predicate } from "effect";
 import { type ReactNode, type Ref, useCallback, useId, useRef, useState } from "react";
 import { said } from "../../said.js";
+import { KEPT_SCROLL, usePlaceKept } from "../../scroll-kept.js";
 import { type ListNewAbove, NewAboveFrame } from "../new-above/new-above.js";
 import {
   PAGE_FRAME,
@@ -111,6 +112,7 @@ export function CollectionPage({
     [scrollRef],
   );
 
+  usePlaceKept(scroll, KEPT_SCROLL.COLLECTION);
   const content = useRef<HTMLDivElement>(null);
   const [pageScroll] = useState((): PageScroll => ({ scroller: scroll, shiftedBy: content }));
 

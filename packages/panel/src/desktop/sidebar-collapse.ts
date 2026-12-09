@@ -1,6 +1,6 @@
+import { ScrollPlace } from "@repo/ui";
 import { Schema } from "effect";
 import { createContext, useCallback, useEffect, useMemo, useState } from "react";
-import { ScrollPlace } from "../places/scroll-kept.js";
 import { keptFlag, keptKey, useKept } from "../use-kept.js";
 import { PANE_FLOAT, type PaneFloat } from "./hover-pane.js";
 

@@ -50,6 +50,7 @@ import {
   Tooltip,
   useMinute,
   useNearView,
+  usePlaceKept,
   useRovingKeys,
 } from "@repo/ui";
 import { type Actor, actorName } from "@repo/ui/actor-model";
@@ -155,6 +156,8 @@ const ROW_MARK_SKELETON = "20px";
 const TIME_SKELETON = "28px";
 
 const LIST_LABEL = { VERSIONS: "Version list", SECTIONS: "Sections changed" } as const;
+
+const VERSION_SCROLL = { LOG: "version-log", SECTIONS: "version-sections" } as const;
 
 interface SourceDoor {
   readonly label: string;
@@ -664,6 +667,9 @@ function DesktopVersionHistoryBody({
   const rows = useRef(new Map<number, HTMLElement>()).current;
   const sectionRows = useRef(new Map<number, HTMLElement>()).current;
   const log = useRef<HTMLDivElement>(null);
+  const sectionsScroll = useRef<HTMLDivElement>(null);
+  usePlaceKept(log, VERSION_SCROLL.LOG);
+  usePlaceKept(sectionsScroll, VERSION_SCROLL.SECTIONS);
   const run = useRef<VirtualRowsHandle>(null);
   const keys = useMemo(() => revisions.map((line) => String(line.seq)), [revisions]);
 
@@ -934,7 +940,7 @@ function DesktopVersionHistoryBody({
             aria-label={LIST_LABEL.SECTIONS}
             inert={opened === undefined}
           >
-            <ScrollArea>
+            <ScrollArea ref={sectionsScroll}>
               {/* biome-ignore lint/a11y/noStaticElementInteractions: the keys and the focus are the rows' own, which the box only hears bubble. */}
               <div
                 className="sidebar-section-body flex min-h-full flex-col p-ring-reach"

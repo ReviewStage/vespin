@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { KEPT_SCROLL, usePlaceKept } from "../../scroll-kept.js";
 import {
   type ListNewAbove,
   NEW_ITEMS_TOWARD,
@@ -55,6 +56,8 @@ export function DetailPage({
   const side = useRef<HTMLElement>(null);
   const mainContent = useRef<HTMLDivElement>(null);
   const sideContent = useRef<HTMLDivElement>(null);
+  usePlaceKept(main, KEPT_SCROLL.DETAIL_MAIN);
+  usePlaceKept(side, KEPT_SCROLL.DETAIL_SIDE);
   const [mainScroll] = useState((): PageScroll => ({ scroller: main, shiftedBy: mainContent }));
   const [sideScroll] = useState((): PageScroll => ({ scroller: side, shiftedBy: sideContent }));
   const underToolbar = heading.frame === PAGE_FRAME.TOOLBAR;

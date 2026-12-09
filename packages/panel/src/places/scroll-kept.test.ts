@@ -3,21 +3,23 @@ import { createMemoryHistory } from "@tanstack/react-router";
 import { test } from "vitest";
 import { DocumentPlaces } from "./scroll-kept.js";
 
+const atTop = () => 0;
+
 test("a document opened again by Back stands where it was left on that entry, and a new entry starts at its top", () => {
   const history = createMemoryHistory({ initialEntries: ["/acme/task/7"] });
   const places = new DocumentPlaces(history);
-  places.here("task-7").top = 480;
+  places.here("task-7", atTop).top = 480;
 
   history.push("/acme/inbox");
   history.push("/acme/task/7");
-  assert.equal(places.here("task-7").top, 0);
+  assert.equal(places.here("task-7", atTop).top, 0);
 
-  places.here("task-7").top = 120;
+  places.here("task-7", atTop).top = 120;
   history.back();
   history.back();
-  assert.equal(places.here("task-7").top, 480);
+  assert.equal(places.here("task-7", atTop).top, 480);
 
   history.forward();
   history.forward();
-  assert.equal(places.here("task-7").top, 120);
+  assert.equal(places.here("task-7", atTop).top, 120);
 });

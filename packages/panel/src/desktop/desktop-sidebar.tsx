@@ -48,6 +48,7 @@ import {
   useMenu,
   useResizeEdge,
   useRovingKeys,
+  useScrollKept,
 } from "@repo/ui";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useVirtualRuns, VIRTUAL_ROW_KEY_ATTRIBUTE } from "@repo/ui/virtual-rows";
@@ -79,7 +80,6 @@ import {
   useInboxDoor,
 } from "../places/routed-doors.js";
 import { ROUTED_PLACE, useWindowPlaceOf } from "../places/routed-places.js";
-import { useScrollKept } from "../places/scroll-kept.js";
 import type { NavigationHistory } from "../places/window-history.js";
 import {
   type HistoryPage,
