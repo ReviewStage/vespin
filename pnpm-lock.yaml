@@ -296,7 +296,7 @@ patchedDependencies:
     hash: 3c1803d82d9155c5aed4534875c7c3fc6f3f41e1af50b7d85df9597eab197bdc
     path: patches/@tanstack__browser-db-sqlite-persistence@1.0.0-rc.1.5.patch
   '@tanstack/db-sqlite-persistence-core@1.0.0-rc.1.5':
-    hash: c7371f568c5743a36df5bb0bc18dc5cf8519a2efa5ba78fd57e0163bfcf75165
+    hash: ffa146dc8840661caa36c048687a084fe8e2b5ad6f8a72a7c860c41fb64a6a11
     path: patches/@tanstack__db-sqlite-persistence-core@1.0.0-rc.1.5.patch
   '@tanstack/db@1.0.0-rc.1.5':
     hash: 9d292c9f2e0b7cefedb905390cb24478078810123ac09216f1a2fa0bd7297e53
@@ -1359,7 +1359,7 @@ importers:
         version: 1.0.0-rc.1.5(patch_hash=9d292c9f2e0b7cefedb905390cb24478078810123ac09216f1a2fa0bd7297e53)(typescript@7.0.2)
       '@tanstack/db-sqlite-persistence-core':
         specifier: 'catalog:'
-        version: 1.0.0-rc.1.5(patch_hash=c7371f568c5743a36df5bb0bc18dc5cf8519a2efa5ba78fd57e0163bfcf75165)(typescript@7.0.2)
+        version: 1.0.0-rc.1.5(patch_hash=ffa146dc8840661caa36c048687a084fe8e2b5ad6f8a72a7c860c41fb64a6a11)(typescript@7.0.2)
       effect:
         specifier: 'catalog:'
         version: 4.0.4
@@ -1798,7 +1798,7 @@ importers:
         version: 4.0.4(effect@4.0.4)(vitest@5.1.2)
       '@tanstack/db-sqlite-persistence-core':
         specifier: 'catalog:'
-        version: 1.0.0-rc.1.5(patch_hash=c7371f568c5743a36df5bb0bc18dc5cf8519a2efa5ba78fd57e0163bfcf75165)(typescript@7.0.2)
+        version: 1.0.0-rc.1.5(patch_hash=ffa146dc8840661caa36c048687a084fe8e2b5ad6f8a72a7c860c41fb64a6a11)(typescript@7.0.2)
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.11
@@ -15755,7 +15755,7 @@ snapshots:
   '@tanstack/browser-db-sqlite-persistence@1.0.0-rc.1.5(patch_hash=3c1803d82d9155c5aed4534875c7c3fc6f3f41e1af50b7d85df9597eab197bdc)(@journeyapps/wa-sqlite@1.7.2)(typescript@7.0.2)':
     dependencies:
       '@journeyapps/wa-sqlite': 1.7.2
-      '@tanstack/db-sqlite-persistence-core': 1.0.0-rc.1.5(patch_hash=c7371f568c5743a36df5bb0bc18dc5cf8519a2efa5ba78fd57e0163bfcf75165)(typescript@7.0.2)
+      '@tanstack/db-sqlite-persistence-core': 1.0.0-rc.1.5(patch_hash=ffa146dc8840661caa36c048687a084fe8e2b5ad6f8a72a7c860c41fb64a6a11)(typescript@7.0.2)
       typescript: 7.0.2
 
   '@tanstack/db-ivm@1.0.0-rc.1.3(typescript@7.0.2)':
@@ -15763,7 +15763,7 @@ snapshots:
       fractional-indexing: 3.4.0
       typescript: 7.0.2
 
-  '@tanstack/db-sqlite-persistence-core@1.0.0-rc.1.5(patch_hash=c7371f568c5743a36df5bb0bc18dc5cf8519a2efa5ba78fd57e0163bfcf75165)(typescript@7.0.2)':
+  '@tanstack/db-sqlite-persistence-core@1.0.0-rc.1.5(patch_hash=ffa146dc8840661caa36c048687a084fe8e2b5ad6f8a72a7c860c41fb64a6a11)(typescript@7.0.2)':
     dependencies:
       '@standard-schema/spec': 1.1.0
       '@tanstack/db': 1.0.0-rc.1.5(patch_hash=9d292c9f2e0b7cefedb905390cb24478078810123ac09216f1a2fa0bd7297e53)(typescript@7.0.2)
