@@ -42,7 +42,7 @@ const SWAP_ORDER: readonly LaunchSwapKind[] = Object.values(LAUNCH_SWAP);
 
 const PLACEHOLDER_BYTES = 32;
 
-const GITHUB_HOST = { GIT: "github.com", API: "api.github.com" } as const;
+export const GITHUB_HOST = { GIT: "github.com", API: "api.github.com" } as const;
 
 const GIT_ENDPOINTS = ["info/refs", "git-upload-pack", "git-receive-pack"] as const;
 
