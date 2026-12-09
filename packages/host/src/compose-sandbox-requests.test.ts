@@ -64,6 +64,7 @@ interface FakeVm {
 const COMMAND_ID = "5a1c3d0e-7b2f-4e8a-9c6d-2f4b1e3a7c90";
 const WRITE_ID = "9e2b7c14-6a3d-4f1e-8b5c-0d7a2e9f3c61";
 const NEXT_WRITE_ID = "1f6a8d3b-2c9e-4b7a-9d4f-5e0c8a1b7d22";
+const LAST_WRITE_ID = "6b3e9f12-8d4a-4c7b-a5e1-2f0d9c8b7a34";
 const AGENT_UID = 1001;
 const AGENT_GID = 1002;
 const ENDING_COMMAND = ["sh", "-c", "echo out; echo boom >&2; exit 7"];
@@ -123,6 +124,7 @@ interface FakeSmolvmOptions {
   readonly createHeld?: (made: () => void) => void;
   readonly deleteRefused?: () => boolean;
   readonly deleted?: () => void;
+  readonly stdinReplyLostAt?: number;
 }
 
 const chunkOf = (
@@ -233,6 +235,7 @@ const fakeSmolvm = (socket: string, vm: FakeVm, options: FakeSmolvmOptions = {})
     Effect.callback<{ readonly calls: SmolvmCall[]; readonly server: Server }>((resume) => {
       const calls: SmolvmCall[] = [];
       const reserved = new Set<string>();
+      let stdinLostAt = options.stdinReplyLostAt;
 
       const server = createServer(async (request, response) => {
         const url = new URL(request.url ?? "/", "http://smolvm");
@@ -348,6 +351,14 @@ const fakeSmolvm = (socket: string, vm: FakeVm, options: FakeSmolvmOptions = {})
             JSON.stringify(body),
           );
 
+          const framed = rest[1] === "stdin" ? decodeFrameText(JSON.stringify(body)).seq : 0;
+
+          if (framed > 0 && framed === stdinLostAt) {
+            stdinLostAt = undefined;
+
+            return response.destroy();
+          }
+
           return status === 204 ? response.writeHead(204).end() : answer(status, value);
         }
 
@@ -372,11 +383,16 @@ interface Asked {
   readonly args?: ClaimedSandboxRequest["args"];
 }
 
-const answeringAll = (vm: FakeVm, asked: readonly Asked[], standing?: string) =>
+const answeringAll = (
+  vm: FakeVm,
+  asked: readonly Asked[],
+  standing?: string,
+  options: FakeSmolvmOptions = {},
+) =>
   Effect.gen(function* () {
     const folder = yield* temporaryDirectoryScoped();
     const socket = path.join(folder, "s.sock");
-    const smolvm = yield* fakeSmolvm(socket, vm);
+    const smolvm = yield* fakeSmolvm(socket, vm, options);
     const answered = yield* Deferred.make<readonly SandboxOutcome[]>();
     const opened = yield* Deferred.make<void>();
     const outcomes: SandboxOutcome[] = [];
@@ -1123,6 +1139,36 @@ describe("composeSandboxRequests", () => {
         done({ kind: SANDBOX_REQUEST_KIND.WRITE_STDIN }),
       ]);
       expect(vm.sessions.get(COMMAND_ID)?.stdin).toBe("{}\n[]\n");
+    }),
+  );
+
+  it.effect("sends a write whose reply was lost under its own number before the next", () =>
+    Effect.gen(function* () {
+      const vm = fakeVm();
+
+      const write = (writeId: string, line: string) => ({
+        kind: SANDBOX_REQUEST_KIND.WRITE_STDIN,
+        args: { commandId: COMMAND_ID, writeId, data: Buffer.from(line).toString("base64") },
+      });
+
+      const { outcomes } = yield* answeringAll(
+        vm,
+        [
+          {
+            kind: SANDBOX_REQUEST_KIND.START_COMMAND,
+            args: { commandId: COMMAND_ID, command: ["cat"], user: "agent", env: {} },
+          },
+          write(WRITE_ID, "{}\n"),
+          write(NEXT_WRITE_ID, "[]\n"),
+          write(LAST_WRITE_ID, "1\n"),
+        ],
+        "running",
+        { stdinReplyLostAt: 2 },
+      );
+
+      expect(outcomes[2]).toEqual({ outcome: SANDBOX_OUTCOME.FAILED, reason: expect.any(String) });
+      expect(outcomes[3]).toEqual(done({ kind: SANDBOX_REQUEST_KIND.WRITE_STDIN }));
+      expect(vm.sessions.get(COMMAND_ID)?.stdin).toBe("{}\n[]\n1\n");
     }),
   );
 
