@@ -374,7 +374,7 @@ env:
       ELEMENT: "Goal"
       BESIDE: ${FLOATING_TABS}
 - runFlow:
-    file: subflows/scroll-to.yaml
+    file: subflows/scroll-in.yaml
     env:
       ELEMENT: "Status, .*"
       DIRECTION: UP
@@ -398,8 +398,8 @@ env:
 - tapOn: "Assignee, .*"
 - assertVisible: "No assignee"
 - takeScreenshot: task-assignee-menu
-- runFlow:
-    file: subflows/dismiss.yaml
+- tapOn: "Ada Lovelace, You"
+- waitForAnimationToEnd
 - assertNotVisible: "No assignee"
 - assertVisible: "Assignee, .*"
 - runFlow:
@@ -477,7 +477,7 @@ env:
       id: "quick-add-field"
     timeout: 5000
 - runFlow:
-    file: subflows/scroll-to.yaml
+    file: subflows/scroll-in.yaml
     env:
       ELEMENT: "Should an owner be able to resend.*"
       BESIDE: ${FLOATING_TABS}
