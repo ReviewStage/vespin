@@ -1,6 +1,11 @@
+import {
+  recordAgentSandboxBeat,
+  releaseAgentSandboxBeat,
+} from "@repo/database/models/agent-sandbox-holds";
 import { hasRepository, readAgent } from "@repo/database/models/agent-store";
+import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import { Sandbox, type SandboxRunning, UP_STATUSES } from "@repo/sandbox";
-import { Context, DateTime, Duration, Effect, Option } from "effect";
+import { Clock, Context, DateTime, Duration, Effect, Option } from "effect";
 import { afterResponse } from "../http/after-response.js";
 import { agentSandboxName } from "./agent-sandbox-open.js";
 import { launchFirewallSources } from "./coder-host/checkout.js";
@@ -26,6 +31,8 @@ const AGENT_COPY = {
   RENEW_AFTER: Duration.minutes(45),
   LIMIT: Duration.hours(6),
 } as const;
+
+const COPY_BEAT = { kind: AGENT_SANDBOX_BEAT_KIND.COPY, holder: "repository-copy" } as const;
 
 const HELD_SCRIPT = `for git in ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/*/*/.git; do [ -d "$git" ] && dirname "$git"; done; exit 0`;
 
@@ -116,7 +123,23 @@ const mintedFor = (workspaceId: string, repositories: readonly ConnectedReposito
     unreached,
   }));
 
-export const agentCopyStarted = Effect.fn("web/agentCopyStarted")(function* (
+const copyHeld = (sessionId: string) =>
+  Effect.flatMap(Clock.currentTimeMillis, (now) =>
+    recordAgentSandboxBeat(agentSandboxName(sessionId), COPY_BEAT, new Date(now)),
+  ).pipe(
+    Effect.catch((failure) =>
+      Effect.logWarning(`an agent's repository copy did not hold its sandbox: ${failure._tag}`),
+    ),
+  );
+
+const copyLetGo = (sessionId: string) =>
+  releaseAgentSandboxBeat(agentSandboxName(sessionId), COPY_BEAT).pipe(
+    Effect.catch((failure) =>
+      Effect.logWarning(`an agent's repository copy did not let its sandbox go: ${failure._tag}`),
+    ),
+  );
+
+const copyStartedIn = Effect.fn("web/copyStartedIn")(function* (
   agentId: string,
   userId: string,
   sessionId: string,
@@ -186,11 +209,17 @@ export const agentCopyStarted = Effect.fn("web/agentCopyStarted")(function* (
   } satisfies AgentCopy;
 });
 
+export const agentCopyStarted = (agentId: string, userId: string, sessionId: string, run: string) =>
+  Effect.tap(copyStartedIn(agentId, userId, sessionId, run), (started) =>
+    started === null ? copyLetGo(sessionId) : copyHeld(sessionId),
+  );
+
 export const agentCopyPolled = Effect.fn("web/agentCopyPolled")(function* (copy: AgentCopy) {
   const place = yield* runningSandbox(copy.sessionId);
 
   if (place === undefined || place.running !== copy.running) return { ...copy, done: true };
   yield* touchAgentSandbox(place.name);
+  yield* copyHeld(copy.sessionId);
   const now = (yield* DateTime.nowAsDate).getTime();
   const due = now - copy.credentialsAt >= Duration.toMillis(AGENT_COPY.RENEW_AFTER);
   const agent = due ? yield* readAgent(copy.userId, copy.agentId) : Option.none();
@@ -236,6 +265,7 @@ export const agentCopyPolled = Effect.fn("web/agentCopyPolled")(function* (copy:
 });
 
 export const agentCopyEnded = Effect.fn("web/agentCopyEnded")(function* (copy: AgentCopy) {
+  yield* copyLetGo(copy.sessionId);
   const place = yield* runningSandbox(copy.sessionId);
   yield* credentialsKept(copy.agentId, copy.userId, placeOf(copy), []);
 
@@ -261,6 +291,9 @@ export const AgentRepositoryCopies = Context.Reference<AgentRepositoryCopiesServ
 );
 
 export const agentRepositoryCopyStarted = (agentId: string, userId: string, sessionId: string) =>
-  Effect.flatMap(AgentRepositoryCopies, (copies) =>
-    afterResponse("an agent's repository copy", copies.started(agentId, userId, sessionId)),
+  Effect.andThen(
+    copyHeld(sessionId),
+    Effect.flatMap(AgentRepositoryCopies, (copies) =>
+      afterResponse("an agent's repository copy", copies.started(agentId, userId, sessionId)),
+    ),
   );
