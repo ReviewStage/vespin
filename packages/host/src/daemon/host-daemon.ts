@@ -21,7 +21,6 @@ import type { HostVms, HostVmsServices } from "./host-vms.js";
 export const HOST_DAEMON_END = {
   REMOVED: "removed",
   UPDATED: "updated",
-  VMS_LOST: "vms-lost",
 } as const;
 
 export interface HostDaemonOptions {
@@ -103,7 +102,6 @@ export const hostDaemon = Effect.fnUntraced(function* (options: HostDaemonOption
         Effect.raceAll([
           Effect.as(standing.secretRefused, HOST_DAEMON_END.REMOVED),
           Effect.as(update?.ended ?? Effect.never, HOST_DAEMON_END.UPDATED),
-          Effect.as(vms.lost, HOST_DAEMON_END.VMS_LOST),
         ]),
       );
     }),

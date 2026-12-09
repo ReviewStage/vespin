@@ -8,7 +8,7 @@ import {
 } from "@repo/features/device-agent-wire";
 import { HOST_SMOLVM } from "@repo/features/host-release";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { Cause, Deferred, Duration, Effect, Exit, Schedule, Scope, Stream } from "effect";
+import { Cause, Duration, Effect, Exit, Schedule, Scope, Stream, SubscriptionRef } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { ChildProcess, type ChildProcessSpawner } from "effect/process";
 import { Reporter } from "../effect/seams.js";
@@ -46,6 +46,17 @@ const STDERR_TAIL = 2048;
 
 const HEALTH_WATCH_EVERY = Duration.seconds(15);
 
+const SERVE_AGAIN_EVERY = Duration.seconds(1);
+
+export const SMOLVM_SERVE_STATE = {
+  ANSWERING: "answering",
+  UNANSWERED: "unanswered",
+} as const;
+
+export type HostVmsServe =
+  | { readonly state: typeof SMOLVM_SERVE_STATE.ANSWERING; readonly restarted: boolean }
+  | { readonly state: typeof SMOLVM_SERVE_STATE.UNANSWERED };
+
 export interface HostVmsOptions {
   readonly platform: DevicePlatform;
   readonly route: SmolvmServeRoute;
@@ -59,7 +70,7 @@ export interface HostVmsOptions {
 export interface HostVms {
   readonly unavailable: DeviceVmsUnavailable | undefined;
   readonly restarted: boolean;
-  readonly lost: Effect.Effect<void>;
+  readonly serve: Stream.Stream<HostVmsServe>;
 }
 
 export type HostVmsServices =
@@ -170,13 +181,8 @@ const serveStarted = (options: HostVmsOptions, places: SmolvmPlaces) => {
   );
 };
 
-const served = Effect.fnUntraced(function* (options: HostVmsOptions) {
-  const places = smolvmPlaces(options.stateRoot);
-  yield* smolvmServeFolders(places);
-  yield* rootfsReady(options.smolvm, places.state);
-  const exited = yield* serveStarted(options, places);
-
-  const healthy = smolvmHealth(places.socket).pipe(
+const healthyOf = (places: SmolvmPlaces) =>
+  smolvmHealth(places.socket).pipe(
     Effect.mapError((failure) => `smolvm /health unanswered: ${String(failure)}`),
     Effect.filterOrFail(
       (health) => health.version === SMOLVM_VERSION,
@@ -185,30 +191,65 @@ const served = Effect.fnUntraced(function* (options: HostVmsOptions) {
     Effect.retry({ schedule: Schedule.spaced(HEALTH_EVERY) }),
   );
 
-  const health = yield* Effect.raceFirst(healthy, exited);
+const connected = Effect.fnUntraced(function* (options: HostVmsOptions, places: SmolvmPlaces) {
+  const exited = yield* serveStarted(options, places);
+  const health = yield* Effect.raceFirst(healthyOf(places), exited);
   const restarted = yield* smolvmServeRestarted(places, health.uptime_seconds);
 
-  const answering = healthy.pipe(
+  return { restarted, exited };
+});
+
+const served = Effect.fnUntraced(function* (options: HostVmsOptions) {
+  const places = smolvmPlaces(options.stateRoot);
+  yield* smolvmServeFolders(places);
+  yield* rootfsReady(options.smolvm, places.state);
+  const first = yield* connected(options, places);
+
+  return { places, ...first };
+});
+
+const answeredWithin = (places: SmolvmPlaces) =>
+  healthyOf(places).pipe(
     Effect.timeoutOrElse({
       duration: SERVE_UP_WITHIN,
       orElse: () =>
         Effect.fail(`smolvm serve did not answer /health for ${Duration.format(SERVE_UP_WITHIN)}`),
     }),
+    Effect.flatMap((health) =>
+      smolvmServeRestarted(places, health.uptime_seconds).pipe(
+        Effect.mapError((failure) => `smolvm serve-seen unreadable: ${String(failure)}`),
+      ),
+    ),
   );
 
-  return {
-    restarted,
-    watch: Effect.raceFirst(
-      exited,
-      Effect.forever(Effect.andThen(Effect.sleep(HEALTH_WATCH_EVERY), answering)),
-    ),
-  };
+const answering = (restarted: boolean): HostVmsServe => ({
+  state: SMOLVM_SERVE_STATE.ANSWERING,
+  restarted,
 });
+
+const UNANSWERED: HostVmsServe = { state: SMOLVM_SERVE_STATE.UNANSWERED };
+
+const watched = (
+  places: SmolvmPlaces,
+  exited: Effect.Effect<never, string>,
+  serve: SubscriptionRef.SubscriptionRef<HostVmsServe>,
+) =>
+  Effect.raceFirst(
+    exited,
+    Effect.forever(
+      Effect.sleep(HEALTH_WATCH_EVERY).pipe(
+        Effect.andThen(answeredWithin(places)),
+        Effect.flatMap((restarted) =>
+          restarted ? SubscriptionRef.set(serve, answering(true)) : Effect.void,
+        ),
+      ),
+    ),
+  );
 
 const stays = (unavailable: DeviceVmsUnavailable | undefined): HostVms => ({
   unavailable,
   restarted: false,
-  lost: Effect.never,
+  serve: Stream.make(UNANSWERED),
 });
 
 export const hostVms = Effect.fnUntraced(function* (
@@ -219,18 +260,33 @@ export const hostVms = Effect.fnUntraced(function* (
   if (unavailable !== undefined) return stays(unavailable);
   const { report } = yield* Reporter;
   const server = yield* Scope.fork(yield* Scope.Scope);
-  const lost = yield* Deferred.make<void>();
 
-  const watched = (watch: Effect.Effect<never, string>) =>
-    Effect.forkIn(
-      Effect.catch(watch, (failure) =>
-        Effect.sync(() =>
-          report(`${PRODUCT_NAME} host: smolvm stopped, so this machine registers its VMs again.`, {
-            reason: failure,
-          }),
-        ).pipe(Effect.andThen(Deferred.succeed(lost, undefined))),
+  const lostReported = (reason: string) =>
+    Effect.sync(() =>
+      report(
+        `${PRODUCT_NAME} host: smolvm stopped answering, so this machine's VMs wait until it answers again.`,
+        { reason },
       ),
-      server,
+    );
+
+  const kept = (
+    places: SmolvmPlaces,
+    exited: Effect.Effect<never, string>,
+    serve: SubscriptionRef.SubscriptionRef<HostVmsServe>,
+  ): Effect.Effect<never, never, HostVmsServices> =>
+    Effect.flip(watched(places, exited, serve)).pipe(
+      Effect.tap((failure) =>
+        Effect.andThen(SubscriptionRef.set(serve, UNANSWERED), lostReported(failure)),
+      ),
+      Effect.andThen(
+        connected(options, places).pipe(
+          Effect.retry({ schedule: Schedule.spaced(SERVE_AGAIN_EVERY) }),
+          Effect.orDie,
+          Scope.provide(server),
+        ),
+      ),
+      Effect.tap((again) => SubscriptionRef.set(serve, answering(again.restarted))),
+      Effect.flatMap((again) => kept(places, again.exited, serve)),
     );
 
   return yield* served(options).pipe(
@@ -240,8 +296,13 @@ export const hostVms = Effect.fnUntraced(function* (
         Effect.fail(`smolvm serve did not answer in ${Duration.format(SERVE_UP_WITHIN)}`),
     }),
     Scope.provide(server),
-    Effect.flatMap(({ restarted, watch }) =>
-      Effect.as(watched(watch), { unavailable: undefined, restarted, lost: Deferred.await(lost) }),
+    Effect.flatMap(({ places, restarted, exited }) =>
+      Effect.gen(function* () {
+        const serve = yield* SubscriptionRef.make(answering(restarted));
+        yield* Effect.forkIn(kept(places, exited, serve), server);
+
+        return { unavailable: undefined, restarted, serve: SubscriptionRef.changes(serve) };
+      }),
     ),
     Effect.catchCause((cause) =>
       Scope.close(server, Exit.failCause(cause)).pipe(
