@@ -334,11 +334,9 @@ const bootProven = Effect.fnUntraced(function* (places: SmolvmPlaces) {
   const kept = yield* Effect.orElseSucceed(fileSystem.readFileString(record), () => "");
 
   if (sameProof(kept, proven)) return;
-  yield* smolvmDelete(places.socket, BOOT_PROOF.NAME).pipe(
-    Effect.mapError(bootStep("leftover delete")),
-  );
-  yield* testVmRan(places.socket).pipe(
-    Effect.ensuring(Effect.ignore(smolvmDelete(places.socket, BOOT_PROOF.NAME))),
+
+  const ran = yield* smolvmDelete(places.socket, BOOT_PROOF.NAME).pipe(
+    Effect.andThen(testVmRan(places.socket)),
     Effect.timeoutOrElse({
       duration: BOOT_PROOF_WITHIN,
       orElse: () =>
@@ -348,7 +346,16 @@ const bootProven = Effect.fnUntraced(function* (places: SmolvmPlaces) {
           }),
         ),
     }),
+    Effect.onInterrupt(() => Effect.ignore(smolvmDelete(places.socket, BOOT_PROOF.NAME))),
+    Effect.exit,
   );
+
+  const cleaned = yield* Effect.exit(smolvmDelete(places.socket, BOOT_PROOF.NAME));
+
+  if (Exit.isFailure(ran)) return yield* Effect.failCause(ran.cause);
+
+  if (Exit.isFailure(cleaned)) return;
+
   yield* Effect.ignore(fileSystem.writeFileString(record, JSON.stringify(proven)));
 });
 
