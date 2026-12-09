@@ -92,10 +92,10 @@ import { TURN_FAILURE } from "@repo/features/turn-run";
 import { REPOSITORY_SCRIPT_KIND } from "@repo/features/workspace-sandbox-setup-wire";
 import { causeKind, failureKind } from "@repo/runtime/effect";
 import {
+  ENDED_STATUSES,
   isRefusedForGood,
   isSandboxError,
   SANDBOX_CALL,
-  SANDBOX_STATUS,
   type SandboxError,
   type SandboxFile,
   SandboxGone,
@@ -2946,7 +2946,7 @@ const settledStopped = (sessionId: string) =>
   Effect.gen(function* () {
     const standing = yield* agentSandboxOf(yield* sessionPlacedSandbox(sessionId), sessionId);
 
-    return standing?.status === SANDBOX_STATUS.STOPPED;
+    return ENDED_STATUSES.has(standing?.status);
   }).pipe(
     Effect.repeat({
       schedule: Schedule.spaced(CODER.RESUME_WHILE_ENDING.SPACING),

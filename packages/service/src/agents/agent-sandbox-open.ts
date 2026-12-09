@@ -23,6 +23,7 @@ import {
 } from "@repo/database/models/session-claims";
 import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import {
+  ENDED_STATUSES,
   isSandboxError,
   type ListedSandbox,
   type OpenedSandbox,
@@ -387,7 +388,7 @@ const isPutAway = (
     (recorded) =>
       recorded?.name === sandbox.name &&
       recorded.savedAs !== undefined &&
-      sandbox.status === SANDBOX_STATUS.STOPPED,
+      ENDED_STATUSES.has(sandbox.status),
   );
 
 export function reopenedOf(
@@ -414,7 +415,7 @@ export function reopenedOf(
       };
     }
 
-    if (standing.status !== undefined && standing.status !== SANDBOX_STATUS.STOPPED) {
+    if (standing.status !== undefined && !ENDED_STATUSES.has(standing.status)) {
       return yield* new SandboxEnding({});
     }
 
@@ -766,7 +767,7 @@ export const recordedSandboxRunning = (
 
     if (running !== undefined) return running;
 
-    if (sandbox.status !== SANDBOX_STATUS.STOPPED) return undefined;
+    if (!ENDED_STATUSES.has(sandbox.status)) return undefined;
 
     if (yield* isPutAway(sessionId, sandbox)) return yield* savedSandboxRunning(sessionId, sandbox);
     const resumed = yield* pausedResumed(api, sessionId);
