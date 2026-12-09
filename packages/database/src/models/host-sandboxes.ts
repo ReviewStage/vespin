@@ -119,6 +119,29 @@ const setRunning = SqlSchema.findAll({
     ),
 });
 
+const refreshSession = SqlSchema.findAll({
+  Request: Schema.Struct({
+    name: Schema.String,
+    from: Schema.String,
+    to: Schema.String,
+  }),
+  Result: NamedSchema,
+  execute: ({ name, from, to }) =>
+    Database.use((db) =>
+      db
+        .update(hostSandboxTable)
+        .set({ session: to })
+        .where(
+          and(
+            eq(hostSandboxTable.name, name),
+            eq(hostSandboxTable.session, from),
+            eq(hostSandboxTable.desiredState, HOST_SANDBOX_STATE.RUNNING),
+          ),
+        )
+        .returning({ name: hostSandboxTable.name }),
+    ),
+});
+
 const setArch = SqlSchema.void({
   Request: Schema.Struct({
     name: Schema.String,
@@ -382,6 +405,14 @@ export function markHostSandboxStarted(
 
 export function markHostSandboxRunning(name: string, at: Date): HostSandboxEffect<boolean> {
   return Effect.map(setRunning({ name, at }), (rows) => rows.length > 0);
+}
+
+export function refreshHostSandboxSession(
+  name: string,
+  from: string,
+  to: string,
+): HostSandboxEffect<boolean> {
+  return Effect.map(refreshSession({ name, from, to }), (rows) => rows.length > 0);
 }
 
 export function recordHostSandboxArch(name: string, arch: DeviceArch): HostSandboxEffect<void> {

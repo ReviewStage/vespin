@@ -39,7 +39,9 @@ export interface FakeMac {
   readonly refuses: Set<string>;
   readonly silentOn: Set<string>;
   knowsPause: boolean;
+  createsSessionless: boolean;
   boots: number;
+  beforeGet: Effect.Effect<void, unknown, DatabaseServices>;
 }
 
 function booted(mac: FakeMac, name: string) {
@@ -56,10 +58,10 @@ function answerOf(mac: FakeMac, name: string, kind: string): SandboxOutcome {
   if (mac.refuses.has(kind)) return { outcome: SANDBOX_OUTCOME.FAILED, reason: "busy" };
 
   if (kind === KIND.CREATE) {
-    return {
-      outcome: DONE,
-      answer: { kind: KIND.CREATE, arch: DEVICE_ARCH.ARM64, ...booted(mac, name) },
-    };
+    const made = booted(mac, name);
+    const answer = { kind: KIND.CREATE, arch: DEVICE_ARCH.ARM64 };
+
+    return { outcome: DONE, answer: mac.createsSessionless ? answer : { ...answer, ...made } };
   }
 
   if (kind === KIND.GET) {
@@ -131,7 +133,9 @@ export const fakeMac = (): FakeMac => ({
   refuses: new Set(),
   silentOn: new Set(),
   knowsPause: true,
+  createsSessionless: false,
   boots: 0,
+  beforeGet: Effect.void,
 });
 
 export const requestOf = (seen: MacSeen) =>
@@ -155,6 +159,8 @@ export const macAnswered = (ring: KeyRing, userId: string, deviceId: string, mac
       const claimed = yield* claimSandboxRequest(ring, userId, deviceId, waiting.id);
 
       if (Option.isNone(claimed)) continue;
+
+      if (waiting.kind === SANDBOX_REQUEST_KIND.GET) yield* mac.beforeGet;
       mac.seen.push({
         sandboxName: waiting.sandboxName,
         kind: waiting.kind,
