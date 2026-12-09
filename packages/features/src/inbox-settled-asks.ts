@@ -1,5 +1,11 @@
 import { Equal, Predicate } from "effect";
-import { answeredDraft, answerOf, editedAnswers, type InboxDraft } from "./inbox-draft.js";
+import {
+  answeredDraft,
+  answerOf,
+  EMPTY_INBOX_DRAFT,
+  editedAnswers,
+  type InboxDraft,
+} from "./inbox-draft.js";
 import { answerPicksNothing, type InboxKnownAsk, knownAsk } from "./inbox-list-model.js";
 import {
   INBOX_ASK,
@@ -87,6 +93,19 @@ export function threadAnsweredAsk(
   return answeredAskOf(thread.find((message) => message.id === answers.ask)?.ask, answers);
 }
 
+export function threadAnsweredInWords(
+  thread: readonly InboxMessage[],
+  answers: InboxAnswers,
+): InboxAnsweredAsk | undefined {
+  const ask = thread.find((message) => message.id === answers.ask)?.ask;
+
+  if (ask === undefined || !knownAsk(ask) || !askHasControls(ask) || !answerPicksNothing(answers)) {
+    return undefined;
+  }
+
+  return { ask, draft: EMPTY_INBOX_DRAFT };
+}
+
 export function inboxAnsweredAsks(
   thread: readonly InboxMessage[],
   askedBefore: ReadonlyMap<string, InboxReadAsk> = new Map(),
@@ -160,6 +179,12 @@ function asksHeldWhere(
 
 function stepsShown(ask: InboxKnownAsk): boolean {
   return ask.type !== INBOX_ASK.DO || ask.steps.length > 0;
+}
+
+export function inboxSetAsideAsks(
+  thread: readonly InboxMessage[],
+): ReadonlyMap<string, InboxKnownAsk> {
+  return asksHeldWhere(thread, (message, ask) => setAside(message) && stepsShown(ask));
 }
 
 export function inboxHeldAsks(thread: readonly InboxMessage[]): ReadonlyMap<string, InboxKnownAsk> {
