@@ -81,11 +81,7 @@ function jobProcess(handle: CommandHandle): NativeProcess {
     id: handle.jobId,
     ended: (within, signal) =>
       endWithin(within, signal, async (waiting) => (await waited(waiting)).exitCode),
-    output: async (signal) => {
-      const { output } = await waited(signal);
-
-      return { stdout: output.stdout, stderr: output.stdout };
-    },
+    output: async (signal) => (await waited(signal)).output,
     signaled: async (sent) => {
       await handle.kill(sent);
     },
@@ -103,6 +99,7 @@ export const instaboxCommands: NativeCommands<InstaboxSandbox> = {
         ...(runsInPlace(ask) && ask.cwd !== undefined ? { cwd: ask.cwd } : undefined),
         ...envOf(ask),
         background: true,
+        separateStderr: true,
         signal,
       })
       .then(jobProcess),
