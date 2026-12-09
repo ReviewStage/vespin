@@ -178,7 +178,7 @@ import { COMMAND_ROUTE, type CommandRoute, routeBesideReplay } from "./harness-c
 import { NATIVE_SESSION_PREFIX } from "./native-runtime.js";
 import { nativeSkillFiles } from "./native-skills.js";
 import { permissionModeOf } from "./permission-mode.js";
-import { restartReplayOf, type SwitchReplay, switchReplayOf } from "./replay.js";
+import { restartReplayOf, switchReplayOf } from "./replay.js";
 import { fileBlocksBytes, REPLAY_FIT } from "./replay-summary.js";
 import { holdingRunner, holdingRunnerIfFree } from "./runner-lease.js";
 import {
@@ -277,8 +277,6 @@ function runnerBearer(bearer: string, host: string): RunnerCredential {
 }
 
 const ATTACHMENT_NAME_CHARS = 80;
-
-const OLDER_STEPS_FILE = "older-steps.md";
 
 type MessageLine = Extract<InputLine, { readonly type: typeof INPUT_LINE.MESSAGE }> & {
   readonly uuid: string;
@@ -1207,14 +1205,13 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         const switched = fresh ? handed.switched : undefined;
         const beside = besideBytes(opened.text, content);
 
-        const fitted =
+        const replay =
           switched !== undefined
             ? yield* switchReplay(agent, switched, beside, sent)
             : replayed
-              ? { replay: yield* restartReplay(agent, beside, sent.line.uuid), files: [] }
-              : { replay: undefined, files: [] };
+              ? yield* restartReplay(agent, beside, sent.line.uuid)
+              : undefined;
 
-        const { replay } = fitted;
         const words = [replay, opened.text].filter((part) => part !== undefined);
 
         const ahead: readonly ContentBlock[] =
@@ -1239,7 +1236,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
           line: { ...sent.line, ...routedContent(route, ahead, content) },
           handed: handedValue(next),
           taken: recordNativeTurnHanded(target, next),
-          files: fitted.files,
+          files: [],
         };
       });
 
@@ -1249,40 +1246,16 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
       beside: number,
       sent: RunnerMessage,
     ) =>
-      Effect.gen(function* () {
-        const path = `${sent.attachments}/${sent.line.uuid}/${OLDER_STEPS_FILE}`;
-
-        const noteOf = (steps: number | undefined) =>
-          switchedWords(switched, agent.model, steps === undefined ? undefined : { path, steps });
-
-        const fitted = yield* switchReplayOf(
-          agent,
-          {
-            windowTokens: contextWindowOf([], agent.model, agent.contextWindow),
-            instructionsTokens: REPLAY_FIT.INSTRUCTIONS_FALLBACK_TOKENS,
-            besideBytes: beside,
-          },
-          switched,
-          noteOf,
-          sent.line.uuid,
-        ).pipe(
-          Effect.tapError(logStoreFailure),
-          Effect.orElseSucceed((): SwitchReplay => ({ text: noteOf(undefined), older: undefined })),
-        );
-
-        const files: readonly SandboxFile[] =
-          fitted.older === undefined
-            ? []
-            : [
-                {
-                  path,
-                  contents: new TextEncoder().encode(fitted.older.text),
-                  mode: ATTACHMENT_FILE_MODE,
-                },
-              ];
-
-        return { replay: fitted.text, files };
-      });
+      switchReplayOf(
+        agent,
+        {
+          windowTokens: contextWindowOf([], agent.model, agent.contextWindow),
+          instructionsTokens: REPLAY_FIT.INSTRUCTIONS_FALLBACK_TOKENS,
+          besideBytes: beside,
+        },
+        (cutSteps) => switchedWords(switched, agent.model, cutSteps),
+        sent.line.uuid,
+      ).pipe(Effect.tapError(logStoreFailure));
 
     const restartReplay = (agent: Agent, beside: number, sending: string) =>
       restartReplayOf(
