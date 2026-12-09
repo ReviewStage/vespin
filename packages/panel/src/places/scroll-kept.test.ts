@@ -36,3 +36,23 @@ test("a place kept on an entry stands when the entry is replaced", () => {
   assert.equal(places.here(PANEL_SCROLL.INBOX_FEED, undefined, atTop).top, 2843);
   stop();
 });
+
+test("a place kept on an entry stands when the entry pushed after it is replaced as it lands", () => {
+  const history = createMemoryHistory({ initialEntries: ["/acme/tasks"] });
+
+  const stamp = history.subscribe(({ action, location }) => {
+    if (action.type === "PUSH") history.replace(location.href, { stamped: true });
+  });
+
+  const places = new DocumentPlaces(history);
+  const stop = places.follow();
+  places.here(PANEL_SCROLL.INBOX_FEED, undefined, atTop).top = 5010;
+
+  history.push("/acme/automations");
+  assert.equal(places.here(PANEL_SCROLL.INBOX_FEED, undefined, atTop).top, 0);
+
+  history.back();
+  assert.equal(places.here(PANEL_SCROLL.INBOX_FEED, undefined, atTop).top, 5010);
+  stop();
+  stamp();
+});

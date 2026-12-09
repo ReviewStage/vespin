@@ -1,5 +1,5 @@
 import { ScrollPlace, type ScrollPlaces } from "@repo/ui";
-import type { RouterHistory } from "@tanstack/react-router";
+import type { HistoryLocation, RouterHistory } from "@tanstack/react-router";
 
 const ENTRIES_KEPT = 50;
 
@@ -14,6 +14,14 @@ export const PANEL_SCROLL = {
 
 type EntryPlaces = Map<string, Map<string | undefined, ScrollPlace>>;
 
+function entryKeyOf({ state, href }: HistoryLocation): string {
+  return state.__TSR_key ?? href;
+}
+
+function sameIndex(one: HistoryLocation, other: HistoryLocation): boolean {
+  return one.state.__TSR_index === other.state.__TSR_index;
+}
+
 export class DocumentPlaces implements ScrollPlaces {
   readonly #entries = new Map<string, EntryPlaces>();
   readonly #history: RouterHistory;
@@ -22,14 +30,8 @@ export class DocumentPlaces implements ScrollPlaces {
     this.#history = history;
   }
 
-  #entryKey(): string {
-    const { state, href } = this.#history.location;
-
-    return state.__TSR_key ?? href;
-  }
-
   #entryHere(): EntryPlaces {
-    const entry = this.#entryKey();
+    const entry = entryKeyOf(this.#history.location);
     const places: EntryPlaces = this.#entries.get(entry) ?? new Map();
     this.#entries.delete(entry);
     this.#entries.set(entry, places);
@@ -42,16 +44,18 @@ export class DocumentPlaces implements ScrollPlaces {
   }
 
   follow(): () => void {
-    let standing = this.#entryKey();
+    let standing = this.#history.location;
 
-    return this.#history.subscribe(({ action }) => {
+    return this.#history.subscribe(() => {
       const left = standing;
-      standing = this.#entryKey();
-      const places = this.#entries.get(left);
+      standing = this.#history.location;
+      const leftKey = entryKeyOf(left);
+      const standingKey = entryKeyOf(standing);
+      const places = this.#entries.get(leftKey);
 
-      if (action.type !== "REPLACE" || places === undefined || left === standing) return;
-      this.#entries.delete(left);
-      this.#entries.set(standing, places);
+      if (!sameIndex(left, standing) || places === undefined || leftKey === standingKey) return;
+      this.#entries.delete(leftKey);
+      this.#entries.set(standingKey, places);
     });
   }
 
