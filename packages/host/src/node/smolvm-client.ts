@@ -391,11 +391,13 @@ export const smolvmGaveUpPause = (
 export const SMOLVM_RESUMED = {
   RESUMED: "resumed",
   CONFLICT: "conflict",
+  MISSING: "missing",
 } as const;
 
 export type SmolvmResumed =
   | { readonly kind: typeof SMOLVM_RESUMED.RESUMED; readonly machine: SmolvmMachine }
-  | { readonly kind: typeof SMOLVM_RESUMED.CONFLICT };
+  | { readonly kind: typeof SMOLVM_RESUMED.CONFLICT }
+  | { readonly kind: typeof SMOLVM_RESUMED.MISSING };
 
 export const smolvmResume = (
   socket: string,
@@ -405,6 +407,8 @@ export const smolvmResume = (
     called(socket, { method: HTTP_METHOD.POST, path: machinePath(name, "resume") }),
     (answer): Effect.Effect<SmolvmResumed, SmolvmFailure> => {
       if (answer.status === HTTP.CONFLICT) return Effect.succeed({ kind: SMOLVM_RESUMED.CONFLICT });
+
+      if (answer.status === HTTP.NOT_FOUND) return Effect.succeed({ kind: SMOLVM_RESUMED.MISSING });
 
       return answer.status === HTTP.OK
         ? Effect.map(read(decodeMachine)(answer.body), (machine) => ({

@@ -75,6 +75,10 @@ function answerOf(mac: FakeMac, name: string, kind: string): SandboxOutcome {
     return { outcome: SANDBOX_OUTCOME.UNSUPPORTED };
   }
 
+  if (!mac.vms.has(name) && (kind === KIND.START || kind === KIND.RESUME)) {
+    return { outcome: SANDBOX_OUTCOME.MISSING };
+  }
+
   if (!mac.vms.has(name)) return { outcome: SANDBOX_OUTCOME.FAILED, reason: "no such VM" };
 
   if (kind === KIND.DELETE) {

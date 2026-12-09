@@ -426,9 +426,9 @@ function hostChannel({ context, keys }: HostSandboxNeeds) {
     row: RequestRow,
     request: RequestOf<K>,
     stillWanted: StillWanted,
-    older: Effect.Effect<Option.Option<A>, SandboxUnavailable>,
+    older: Effect.Effect<Option.Option<A>, SandboxUnavailable | SandboxGone>,
     wait: Duration.Duration = HOST_SANDBOX.ANSWER_WAIT,
-  ): Effect.Effect<Option.Option<AnswerOf<K> | A>, SandboxUnavailable> => {
+  ): Effect.Effect<Option.Option<AnswerOf<K> | A>, SandboxUnavailable | SandboxGone> => {
     const kind: K = request.kind;
     const store = stored(call);
 
@@ -480,6 +480,8 @@ function hostChannel({ context, keys }: HostSandboxNeeds) {
 
       if (read.outcome === SANDBOX_OUTCOME.UNSUPPORTED) return yield* older;
 
+      if (read.outcome === SANDBOX_OUTCOME.MISSING) return yield* new SandboxGone({ call });
+
       if (read.outcome === SANDBOX_OUTCOME.FAILED) {
         return yield* Effect.fail(unavailable(call, SAID.FAILED));
       }
@@ -495,7 +497,7 @@ function hostChannel({ context, keys }: HostSandboxNeeds) {
     row: RequestRow,
     request: RequestOf<K>,
     wait: Duration.Duration = HOST_SANDBOX.ANSWER_WAIT,
-  ): Effect.Effect<AnswerOf<K>, SandboxUnavailable> =>
+  ): Effect.Effect<AnswerOf<K>, SandboxUnavailable | SandboxGone> =>
     surely(askedWhen(call, row, request, Effect.succeed(true), notYet(call), wait));
 
   const found = (call: SandboxCall, name: string) =>
@@ -643,10 +645,11 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
       ),
     );
 
-  const settledCreate = (call: SandboxCall, row: RequestRow) => (failure: SandboxUnavailable) =>
-    failure.detail === SAID.NO_ANSWER
-      ? Effect.void
-      : Effect.ignore(stored(call)(markHostSandboxWanted(row.name, HOST_SANDBOX_STATE.DELETED)));
+  const settledCreate =
+    (call: SandboxCall, row: RequestRow) => (failure: SandboxUnavailable | SandboxGone) =>
+      failure instanceof SandboxUnavailable && failure.detail === SAID.NO_ANSWER
+        ? Effect.void
+        : Effect.ignore(stored(call)(markHostSandboxWanted(row.name, HOST_SANDBOX_STATE.DELETED)));
 
   const deleted = (call: SandboxCall, name: string) =>
     Effect.gen(function* () {
@@ -794,6 +797,45 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
         now - row.startedAt.getTime() < Duration.toMillis(HOST_SANDBOX.CREATE_WAIT),
     );
 
+  const wokenOrGone = (call: SandboxCall, row: HostSandboxRow) =>
+    started(call, row).pipe(
+      Effect.map((woken) => Option.some(openedOf(woken))),
+      Effect.catchTag("SandboxGone", () => Effect.succeed(Option.none<OpenedSandbox>())),
+    );
+
+  const deletedFirst = (call: SandboxCall, row: HostSandboxRow) =>
+    asked(call, row, { kind: SANDBOX_REQUEST_KIND.DELETE, args: {} }).pipe(
+      Effect.catchTag("SandboxGone", () => Effect.void),
+      Effect.as(Option.none<OpenedSandbox>()),
+    );
+
+  const standingOpened = (call: SandboxCall, row: HostSandboxRow) =>
+    Effect.gen(function* () {
+      if (row.desiredState === HOST_SANDBOX_STATE.STOPPED) return yield* wokenOrGone(call, row);
+
+      if (yield* stillCreating(row)) {
+        return yield* Effect.fail(unavailable(call, SAID.CREATING, true));
+      }
+
+      const read = yield* asked(call, row, { kind: SANDBOX_REQUEST_KIND.GET, args: {} });
+
+      if (read.state === SANDBOX_VM_STATE.MISSING) return Option.none<OpenedSandbox>();
+
+      if (row.desiredState === HOST_SANDBOX_STATE.CREATING) return yield* deletedFirst(call, row);
+
+      if (read.state !== SANDBOX_VM_STATE.RUNNING) return yield* wokenOrGone(call, row);
+
+      const now = yield* refreshed(call, row, read.session);
+
+      if (Option.isNone(now)) return yield* deletedFirst(call, row);
+
+      if (now.value.desiredState === HOST_SANDBOX_STATE.RUNNING) {
+        return Option.some(openedOf(now.value));
+      }
+
+      return yield* wokenOrGone(call, now.value);
+    });
+
   const openedOrCreated = (
     ask: SandboxCreate,
     onCreate: ((created: CreatedSandbox) => Promise<void>) | undefined,
@@ -803,36 +845,11 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
       const standingRow = yield* found(call, ask.name);
 
       if (Option.isSome(standingRow)) {
-        const row = standingRow.value;
+        const standing = yield* standingOpened(call, standingRow.value);
 
-        if (row.desiredState === HOST_SANDBOX_STATE.STOPPED) {
-          return openedOf(yield* started(call, row));
-        }
+        if (Option.isSome(standing)) return standing.value;
 
-        if (yield* stillCreating(row)) {
-          return yield* Effect.fail(unavailable(call, SAID.CREATING, true));
-        }
-
-        const read = yield* asked(call, row, { kind: SANDBOX_REQUEST_KIND.GET, args: {} });
-        const unsettled = row.desiredState === HOST_SANDBOX_STATE.CREATING;
-
-        if (!unsettled && read.state === SANDBOX_VM_STATE.RUNNING) {
-          const now = yield* refreshed(call, row, read.session);
-
-          if (Option.isSome(now) && now.value.desiredState === HOST_SANDBOX_STATE.RUNNING) {
-            return openedOf(now.value);
-          }
-
-          if (Option.isSome(now)) return openedOf(yield* started(call, now.value));
-        } else if (!unsettled && read.state !== SANDBOX_VM_STATE.MISSING) {
-          return openedOf(yield* started(call, row));
-        }
-
-        if (read.state !== SANDBOX_VM_STATE.MISSING) {
-          yield* asked(call, row, { kind: SANDBOX_REQUEST_KIND.DELETE, args: {} });
-        }
-
-        yield* stored(call)(markHostSandboxWanted(row.name, HOST_SANDBOX_STATE.DELETED));
+        yield* stored(call)(markHostSandboxWanted(ask.name, HOST_SANDBOX_STATE.DELETED));
       }
 
       const row = yield* created(call, ask);
