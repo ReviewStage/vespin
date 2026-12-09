@@ -426,6 +426,10 @@ function heldSnapshot(snapshotId: string): AgentSnapshotSource {
   return { snapshotId };
 }
 
+function carriesSourceWork(from: Agent["startedFrom"]): boolean {
+  return from?.snapshot !== undefined || from?.sourceUnreachable === true;
+}
+
 function snapshotUnusable(failure: { readonly _tag: string }): boolean {
   return Predicate.isTagged(failure, "SnapshotGone") || Predicate.isTagged(failure, "SandboxGone");
 }
@@ -1207,6 +1211,8 @@ function machineOver(
               checkoutPath: SANDBOX_LAYOUT.checkoutPath,
               finishCheckout,
               path: created ? LAUNCH_PATH_OF[from] : LAUNCH_PATH.RESUMED,
+              sourceMissed:
+                created && carriesSourceWork(agent.startedFrom) && from !== CREATED_FROM.SOURCE,
             },
             beside,
           );

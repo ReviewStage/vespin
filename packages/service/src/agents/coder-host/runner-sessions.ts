@@ -72,6 +72,7 @@ import {
   type AgentSandboxBeatKind,
 } from "@repo/database/schemas/agent-sandbox";
 import type { RunnerLineFile } from "@repo/database/schemas/runner-line";
+import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
   AGENT_PERMISSION_MODE,
   type AgentPermissionMode,
@@ -100,6 +101,7 @@ import {
   SandboxUnavailable,
 } from "@repo/sandbox";
 import { TURN_STATUS, type WireValue } from "@repo/wire";
+import { sentLineId } from "@repo/wire/host-ids";
 import type { UserContent } from "ai";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import {
@@ -161,6 +163,7 @@ import {
   SESSION_CANCEL_OUTCOME,
   SESSION_RESET_OUTCOME,
   SESSION_SEND_OUTCOME,
+  SESSION_TURN,
   type SessionMessage,
   type SessionTurn,
 } from "../sessions/agent-sessions.js";
@@ -199,6 +202,7 @@ import {
   type TurnHandover,
 } from "./runtime-sessions.js";
 import { nativeSkills } from "./skills.js";
+import { SOURCE_MISSED_NOTE, sourceMissedKey } from "./source-missed.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 import {
   type AgentSwitched,
@@ -1104,7 +1108,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         ),
       );
 
-    const messageLine = (message: SessionMessage<Turn>, layout: MachineLayout): RunnerMessage => {
+    const messageLine = (message: SessionMessage, layout: MachineLayout): RunnerMessage => {
       const uuid = message.lineId ?? randomUUID();
 
       const { content, files } = runnerContent(
@@ -1459,6 +1463,42 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         return from;
       });
 
+    const sourceMissedNoted = (agent: Agent, sessionId: string) =>
+      Effect.gen(function* () {
+        const clientKey = sourceMissedKey(agent.id);
+        const lineId = sentLineId(clientKey);
+        const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+
+        const handed = sentTo(agent, sessionId, {
+          conversationId: agent.conversationId,
+          turn: SESSION_TURN.TYPED,
+          message: SOURCE_MISSED_NOTE,
+          lineId,
+        }).pipe(
+          Effect.map((sent) => sent.outcome === SESSION_SEND_OUTCOME.ACCEPTED),
+          Effect.catchCause((cause) =>
+            Effect.as(
+              Effect.logWarning(
+                `a fork's missing-work note was not handed on: ${causeKind(cause)}`,
+              ),
+              false,
+            ),
+          ),
+          Effect.provideContext(context),
+        );
+
+        yield* writer.writeAwaitingLine(
+          { userId, conversationId: agent.conversationId },
+          { text: SOURCE_MISSED_NOTE, clientKey, sender: { kind: MESSAGE_SENDER.APP } },
+          handed,
+        );
+        yield* Effect.logInfo("a fork whose source's work was missing was told so");
+      }).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning(`a fork's missing-work note was not written: ${causeKind(cause)}`),
+        ),
+      );
+
     const openedPlace = (
       agent: Agent,
       sessionId: string,
@@ -1530,6 +1570,12 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
                     discard: true,
                   }),
                   path ?? opened.path,
+                ).pipe(
+                  Effect.andThen(
+                    opened.sourceMissed === true
+                      ? sourceMissedNoted(agent, sessionId)
+                      : Effect.void,
+                  ),
                 ),
               ).pipe(Effect.tapError(() => discardedWhereAgentGone(agent, sessionId))),
             ).pipe(Effect.annotateLogs(runningLogId(opened.place.running))),
@@ -1653,7 +1699,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
 
     const sendHolding = (
       sessionId: string,
-      message: SessionMessage<Turn>,
+      message: SessionMessage,
       layout: MachineLayout,
       sent: RunnerMessage,
       handsOn: boolean,
@@ -2157,7 +2203,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         return Result.isSuccess(held) && held.success.length > 0;
       });
 
-    const sentTo = (agent: Agent, sessionId: string, message: SessionMessage<Turn>) =>
+    const sentTo = (agent: Agent, sessionId: string, message: SessionMessage) =>
       Effect.gen(function* () {
         const layout = yield* machine.layout(agent);
         const sent = messageLine(message, layout);

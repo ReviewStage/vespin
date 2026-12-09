@@ -19,6 +19,7 @@ import {
   type Agent,
   createAgent,
   latestTurnsOfReached,
+  readAgent,
   readAgentRouting,
   updateAgentPermissionModeCommitted,
 } from "@repo/database/models/agent-store";
@@ -38,7 +39,7 @@ import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import { attachmentBlobTombstone } from "@repo/database/schemas/attachment-blob-tombstone";
 import { user } from "@repo/database/schemas/auth";
 import { runnerLine } from "@repo/database/schemas/runner-line";
-import { turns } from "@repo/database/schemas/storage";
+import { conversations, messages, turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { DEVICE_LAYOUT, getTestDB, startTask } from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
@@ -64,7 +65,7 @@ import {
 import { MEMORY_PROVIDER, memorySandbox, memorySandboxEntry } from "@repo/sandbox/testing";
 import { MESSAGE_CHANNEL, SANDBOX_PROVIDER, type SandboxProviderKey } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import {
   Clock,
   Deferred,
@@ -575,6 +576,79 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
       assert.equal(from, FIXTURE_BASE_SNAPSHOT);
       assert.ok(Option.isNone(kept));
+    }),
+  );
+
+  const SOURCE_MISSED_NOTE =
+    "From Vespin: you were started from another agent's work, but the copy of its sandbox was gone when yours opened, so you start from a fresh checkout. Its uncommitted files and anything not pushed to its branch are not here. Check what its branch holds before you go on, and tell the member what is missing if your task needs it.";
+
+  it.effect.each([
+    { name: "whose source snapshot is gone", start: "gone", noted: true },
+    { name: "whose start names a retired drive", start: "drive", noted: true },
+    { name: "whose source snapshot stands", start: "standing", noted: false },
+  ] as const)("a fork $name is told whether the work it was meant to carry is missing", (row) =>
+    Effect.gen(function* () {
+      const api = runnerSandboxApi();
+      const { agent, sessions } = yield* repositoryAgent(api);
+      const snapshot = `snap_source_${randomUUID()}`;
+
+      yield* Database.use((db) =>
+        db
+          .update(agentTable)
+          .set({
+            startedFrom:
+              row.start === "drive"
+                ? sql`${JSON.stringify({ agentId: randomUUID(), steps: 1, totalSteps: 1, sandbox: "sbx_retired" })}::jsonb`
+                : {
+                    agentId: randomUUID(),
+                    steps: 1,
+                    totalSteps: 1,
+                    snapshot,
+                    snapshotProvider: MEMORY_PROVIDER,
+                  },
+          })
+          .where(eq(agentTable.id, agent.id)),
+      );
+
+      if (row.start === "gone") api.goneSnapshots.add(snapshot);
+      const forked = Option.getOrThrow(yield* readAgent(agent.userId, agent.id));
+
+      for (const ask of ["Push a branch.", "Push it again."]) {
+        const opened = yield* deliveredOpen(sessions, yield* writtenLine(forked, ask));
+        assert.equal(opened.outcome, SESSION_SEND_OUTCOME.ACCEPTED, JSON.stringify(opened));
+        yield* runnerTook(agent.id);
+        const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+        yield* settleRunnerLostTurns(writer, agent.conversationId, yield* Clock.currentTimeMillis);
+        yield* Database.use((db) =>
+          db
+            .update(conversations)
+            .set({ runtimeSessionId: null })
+            .where(eq(conversations.id, agent.conversationId)),
+        );
+      }
+
+      assert.equal(api.sandboxes.length, 2);
+
+      const stored = yield* Database.use((db) =>
+        db
+          .select({ sender: messages.sender, parts: messages.parts })
+          .from(messages)
+          .where(eq(messages.conversationId, agent.conversationId)),
+      );
+
+      const notes = stored.filter((line) =>
+        line.parts.some((part) => part.type === "text" && part.text === SOURCE_MISSED_NOTE),
+      );
+
+      const handed = (yield* Effect.forEach(api.commands, launchLines)).flat();
+
+      assert.deepEqual(
+        [
+          notes.map((line) => line.sender),
+          JSON.stringify(handed).includes(JSON.stringify(SOURCE_MISSED_NOTE)),
+        ],
+        [row.noted ? [MESSAGE_SENDER.APP] : [], row.noted],
+      );
     }),
   );
 
