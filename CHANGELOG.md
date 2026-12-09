@@ -96,6 +96,8 @@ mentions.
 [#13367](https://github.com/ReviewStage/vespin/pull/13367),
 [#13365](https://github.com/ReviewStage/vespin/pull/13365)
 
+![A mockup of acme's Slack with a DM to the Release manager, which posts as its own app under its own name and face: Dean asks it to cut Relay's release, and it answers in short messages, links the version pull request with checks passing, and says when v2.4.0 is out](apps/web/public/changelog/0.59.0/managers-in-slack.png)
+
 ### Improvements
 
 - Agents now commit and open pull requests as the member who asked for the work
