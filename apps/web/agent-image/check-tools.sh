@@ -22,19 +22,32 @@ export PLAYWRIGHT_BROWSERS_PATH="$browsers"
 export GH_STACK_NO_UPDATE_NOTIFIER=1
 
 work=$(mktemp -d) || exit 1
+outputs=$(mktemp -d) || exit 1
 export work
 cd "$work" || exit 1
 failed=()
 
 check() {
-  local name=$1 out
-  shift
-  if out=$(timeout --kill-after=10 "$probe_seconds" bash -u -o pipefail -c '"$@"' "$name" "$@" 2>&1 < /dev/null); then
-    printf 'ok    %-22s %s\n' "$name" "$(head -n 1 <<< "$out" | cut -c 1-100)"
-  else
-    printf 'FAIL  %-22s\n%s\n' "$name" "$(tail -n 20 <<< "$out")"
-    failed+=("$name")
+  local shown= name out status
+  if [ "$1" = --log ]; then
+    shown=$2
+    shift 2
   fi
+  name=$1
+  shift
+  out="$outputs/$name"
+  timeout --verbose --kill-after=10 "$probe_seconds" bash -u -o pipefail -c '"$@"' "$name" "$@" > "$out" 2>&1 < /dev/null
+  status=$?
+  if [ "$status" -eq 0 ]; then
+    printf 'ok    %-22s %s\n' "$name" "$(head -n 1 "$out" | cut -c 1-100)"
+    return
+  fi
+  printf 'FAIL  %-22s exit %s\n%s\n' "$name" "$status" "$(tail -n 20 "$out")"
+  if [ -n "$shown" ] && [ -f "$shown" ]; then
+    echo "$shown:"
+    tail -n 10 "$shown"
+  fi
+  failed+=("$name")
 }
 
 architecture() {
@@ -145,10 +158,6 @@ docker_engine() {
     && docker info --format 'daemon {{.ServerVersion}} on {{.Architecture}}'
   held=$?
   docker image rm --force "$tag" > /dev/null 2>&1
-  if [ "$held" -ne 0 ] && [ -f /var/log/dockerd.log ]; then
-    echo "dockerd.log:"
-    tail -n 10 /var/log/dockerd.log
-  fi
   return "$held"
 }
 
@@ -203,7 +212,7 @@ check flock flock --version
 check ffmpeg-phone-video phone_video
 check poppler pdftoppm -v
 check heif-heic heic_decoder
-check docker docker_engine
+check --log /var/log/dockerd.log docker docker_engine
 check playwright playwright --version
 check playwright-ffmpeg recording_encoder
 check agent-browser agent_browser
@@ -216,7 +225,7 @@ check cursor-sdk cursor_sdk
 check agy agy --version
 check agent-runner runner_unit
 
-rm -rf "$work"
+rm -rf "$work" "$outputs"
 if [ "${#failed[@]}" -gt 0 ]; then
   echo "agent tools that do not run on $(uname -m): ${failed[*]}" >&2
   exit 1
