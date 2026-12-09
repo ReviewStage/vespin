@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { RUNNER_UNIT } from "@repo/agent-runner/pins";
+import { AGENT_USER, RUNNER_UNIT } from "@repo/agent-runner/pins";
 import {
   type ClaudeCodeConfig,
   INPUT_LINE,
@@ -10,7 +10,7 @@ import {
   RUNNER_ENV,
   RUNNER_HARNESS,
 } from "@repo/agent-runner/protocol";
-import { Database } from "@repo/database/core/query";
+import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
 import { claimAgentRunnerLease } from "@repo/database/models/agent-runner-lease";
 import { readAgentRunnerRecord } from "@repo/database/models/agent-runner-record";
@@ -24,6 +24,7 @@ import {
 import { deviceAgentLinesWaiting } from "@repo/database/models/device-agent-store";
 import { recordDeviceLoginLimit } from "@repo/database/models/device-login-limit-store";
 import { registerDevice } from "@repo/database/models/device-store";
+import { hostSandboxNamed } from "@repo/database/models/host-sandboxes";
 import { parseKeyRing, sealProviderKey } from "@repo/database/models/provider-key-seal";
 import { saveProviderKey } from "@repo/database/models/provider-key-store";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
@@ -44,6 +45,7 @@ import {
   deviceAgentLaunchSecretsSchema,
 } from "@repo/features/device-agent-wire";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
+import { SANDBOX_REQUEST_KIND } from "@repo/features/sandbox-request-wire";
 import { Sandbox, type SandboxCreate } from "@repo/sandbox";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { fixtureToken, vercelSandboxOver } from "@repo/sandbox/vercel/testing";
@@ -52,6 +54,7 @@ import { sentLineId } from "@repo/wire/host-ids";
 import { eq } from "drizzle-orm";
 import {
   Clock,
+  type Context,
   Duration,
   Effect,
   Fiber,
@@ -61,6 +64,7 @@ import {
   Redacted,
   Result,
   Schema,
+  Tracer,
 } from "effect";
 import type { HttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
@@ -76,6 +80,13 @@ import {
   githubReaching,
   type InstallationFixture,
 } from "../../testing/github-app-fake.js";
+import {
+  answeredUntilDone,
+  fakeMac,
+  macAnswered,
+  macSeenNow,
+  requestOf,
+} from "../../testing/host-mac-fake.js";
 import { sandboxLaunch } from "../../testing/runner-rig.js";
 import {
   launchBearer,
@@ -90,8 +101,10 @@ import { changedAgent } from "../agent-change.js";
 import { STORED_FILE_OPTION } from "../attached-files.js";
 import { claimedDeviceAgentLine } from "../device-agent.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
+import { HostSandbox, hostSandboxOf } from "../machine/host-sandbox.js";
 import type { SandboxRunner } from "../machine/sandbox-checkout.js";
 import { sandboxMachineLayer } from "../machine/sandbox-machine.js";
+import { providedSandboxLayer } from "../machine/sandbox-providers.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
 import {
@@ -114,6 +127,10 @@ import { TURN_SENT, TurnQueue, type TurnQueueService } from "./turn-delivery.js"
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
 const IMAGE = "agent-image:fixture";
+
+const HOST_IMAGE = `ghcr.io/reviewstage/agent-image@sha256:${"ab".repeat(32)}`;
+
+const VESPIN_CONFIG = `/home/${AGENT_USER}/.config/vespin/`;
 
 const RUNNER_FILES = [
   { name: RUNNER_UNIT.BUNDLE, contents: new TextEncoder().encode("// the deploy's runner") },
@@ -338,7 +355,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-const recordingCreates = (api: ReturnType<typeof runnerSandboxApi>, created: SandboxCreate[]) =>
+const recordingCreates = <E, R>(created: SandboxCreate[], sandbox: Layer.Layer<Sandbox, E, R>) =>
   Layer.effect(
     Sandbox,
     Effect.map(Sandbox, (inner) => ({
@@ -349,7 +366,21 @@ const recordingCreates = (api: ReturnType<typeof runnerSandboxApi>, created: San
         return inner.getOrCreate(ask, onCreate);
       },
     })),
-  ).pipe(Layer.provide(vercelSandboxOver(api.respond)));
+  ).pipe(Layer.provide(sandbox));
+
+const onHostSandboxes = (
+  api: ReturnType<typeof runnerSandboxApi>,
+  context: Context.Context<DatabaseServices>,
+) =>
+  providedSandboxLayer(vercelSandboxOver(api.respond)).pipe(
+    Layer.provide(
+      Layer.succeed(
+        HostSandbox,
+        hostSandboxOf({ context, keys: Redacted.make(RING), image: Effect.succeed(HOST_IMAGE) }),
+      ),
+    ),
+    Layer.provide(Layer.succeedContext(context)),
+  );
 
 const ON_A_HOST_VM = (deviceId: string) => ({
   machine: AGENT_MACHINE.DEVICE,
@@ -407,20 +438,39 @@ const repositoryAgent = (
     );
 
     const created: SandboxCreate[] = [];
-    const http = Layer.provideMerge(recordingCreates(api, created), github.layer);
+    const context = yield* Effect.context<DatabaseServices>();
+    const placed = onHostVm ? onHostSandboxes(api, context) : vercelSandboxOver(api.respond);
+    const http = Layer.provideMerge(recordingCreates(created, placed), github.layer);
+    const inTest = yield* Effect.context<never>();
+    const placedInTest = Effect.provide(Layer.provide(placed, github.layer));
+
+    const run: SandboxRunner = onHostVm
+      ? (effect) => Effect.runPromiseWith(inTest)(placedInTest(effect))
+      : rootRunner;
 
     const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
       Effect.provide(
         Layer.mergeAll(
           http,
-          machineOver(http),
+          machineOver(http, run),
           Layer.succeed(HostedEnvironment, NO_KEYS),
           FIXTURE_IMAGE,
         ),
       ),
     );
 
-    return { userId, agent, sessions, created };
+    const mac = fakeMac();
+    const ring = Result.getOrThrow(parseKeyRing(Redacted.make(RING)));
+
+    const answering = Effect.andThen(
+      macSeenNow(deviceId),
+      macAnswered(ring, userId, deviceId, mac),
+    );
+
+    const onHost = <A, E, R>(opening: Effect.Effect<A, E, R>) =>
+      answeredUntilDone(placedInTest(opening), answering);
+
+    return { userId, agent, sessions, created, mac, onHost };
   });
 
 const settingUp = (command: { readonly command: string; readonly args: readonly string[] }) =>
@@ -1192,67 +1242,155 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect(
-    "with the workspace's drive ready, a cloud agent's sandbox forks it, and a host VM agent's opens on the host from its image on its own drive, its runner held no Mac's warm window",
+    "with the workspace's drive ready, a cloud agent's sandbox forks it, and a host VM agent's opens on the host from its image on its own drive, its runner held no Mac's warm window and its GitHub credentials sent sealed into the VM as its agent's own 0600 files, never in a command, a row, a log or a span",
     () =>
       Effect.gen(function* () {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+        const logged: string[] = [];
+        const spans: Tracer.NativeSpan[] = [];
 
-        const opened = (installation: InstallationFixture, onHostVm: boolean) =>
-          Effect.gen(function* () {
-            const api = runnerSandboxApi();
+        const tracer = Tracer.make({
+          span: (options) => {
+            const span = new Tracer.NativeSpan(options);
+            spans.push(span);
 
-            const { agent, sessions, created } = yield* repositoryAgent(
-              api,
-              installation,
-              onHostVm,
-            );
+            return span;
+          },
+        });
 
-            const workspaceDrive = workspaceDriveName(agent.organizationId);
-            api.drives.push({ id: "drv_workspace", name: workspaceDrive, deleted: false });
+        const logger = Logger.layer([
+          Logger.make((options) => {
+            logged.push([options.message].flat().map(String).join(" "));
+          }),
+        ]);
 
-            const sent = yield* deliveredOpen(
-              sessions,
-              yield* writtenLine(agent, "Push a branch."),
-            );
+        const onHostApi = runnerSandboxApi();
+        const host = yield* repositoryAgent(onHostApi, RELAY_ON_A_HOST, true);
+        const hostDrive = workspaceDriveName(host.agent.organizationId);
+        onHostApi.drives.push({ id: "drv_workspace", name: hostDrive, deleted: false });
 
-            assert.equal(sent.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
-            const [ask] = created;
-            assert.ok(ask !== undefined);
-            const runner = api.commands.find((command) => command.stdin !== "");
+        const onHost = yield* host
+          .onHost(deliveredOpen(host.sessions, yield* writtenLine(host.agent, "Push a branch.")))
+          .pipe(Effect.provide(logger), Effect.withTracer(tracer));
 
-            const routing = Option.getOrThrow(yield* readAgentRouting(agent.userId, agent.id));
-            const bearer = runner?.env[RUNNER_ENV.BEARER];
+        const inCloudApi = runnerSandboxApi();
+        const cloud = yield* repositoryAgent(inCloudApi, RELAY_IN_THE_CLOUD);
+        const workspaceDrive = workspaceDriveName(cloud.agent.organizationId);
+        inCloudApi.drives.push({ id: "drv_workspace", name: workspaceDrive, deleted: false });
 
-            return {
-              workspaceDrive,
-              ask,
-              warmForMs: stdinRead(runner, readClaudeCodeConfig).config.warmForMs,
-              token: runner?.env[RUNNER_ENV.CLAUDE_TOKEN],
-              bearerIsReal:
-                bearer !== undefined && routing.runnerTokenHash === runnerTokenDigest(bearer),
-              swaps: anthropicSwaps(api, api.sandboxes[0]?.currentSessionId),
-              policy: JSON.stringify(api.policies.at(-1)?.policy),
-            };
-          });
+        const inCloud = yield* deliveredOpen(
+          cloud.sessions,
+          yield* writtenLine(cloud.agent, "Push a branch."),
+        );
 
-        const onHost = yield* opened(RELAY_ON_A_HOST, true);
-        const inCloud = yield* opened(RELAY_IN_THE_CLOUD, false);
+        const cloudRunner = inCloudApi.commands.find((command) => command.stdin !== "");
+
+        const cloudRouting = Option.getOrThrow(
+          yield* readAgentRouting(cloud.userId, cloud.agent.id),
+        );
+
+        const cloudBearer = cloudRunner?.env[RUNNER_ENV.BEARER];
+
+        const requests = host.mac.seen.map(requestOf);
+
+        const [stdin] = requests.flatMap((request) =>
+          request.kind === SANDBOX_REQUEST_KIND.WRITE_STDIN ? [request.args] : [],
+        );
+
+        assert.ok(stdin !== undefined);
+
+        const [config = ""] = new TextDecoder().decode(stdin.data).split("\n");
+
+        const runner = requests.find(
+          (request) =>
+            request.kind === SANDBOX_REQUEST_KIND.START_COMMAND &&
+            request.args.commandId === stdin.commandId,
+        );
+
+        assert.ok(runner?.kind === SANDBOX_REQUEST_KIND.START_COMMAND);
+
+        const hostRouting = Option.getOrThrow(yield* readAgentRouting(host.userId, host.agent.id));
+        const hostBearer = runner.args.env[RUNNER_ENV.BEARER];
+
+        const credentials = requests.flatMap((request) =>
+          request.kind === SANDBOX_REQUEST_KIND.WRITE_FILES
+            ? request.args.files
+                .filter((file) => file.path.startsWith(VESPIN_CONFIG))
+                .map((file) => ({
+                  path: file.path,
+                  text: new TextDecoder().decode(file.contents),
+                  mode: file.mode,
+                  owner: file.owner,
+                }))
+            : [],
+        );
+
+        const commands = requests.flatMap((request) =>
+          request.kind === SANDBOX_REQUEST_KIND.RUN ||
+          request.kind === SANDBOX_REQUEST_KIND.START_COMMAND
+            ? [request.args.command.join(" ")]
+            : [],
+        );
+
+        const [ask] = host.created;
+        assert.ok(ask !== undefined);
+
+        const [cloudAsk] = cloud.created;
+        assert.ok(cloudAsk !== undefined);
 
         const writeHeader = `Basic ${Buffer.from(`x-access-token:${GITHUB_FIXTURE_INSTALLATION_TOKEN}`).toString("base64")}`;
-        assert.equal(onHost.ask.provider, SANDBOX_PROVIDER.HOST);
-        assert.equal(onHost.warmForMs, undefined);
-        assert.equal(onHost.token, PLAN_TOKEN);
-        assert.equal(onHost.bearerIsReal, true);
-        assert.deepEqual(onHost.swaps, []);
-        assert.ok(onHost.policy?.includes(writeHeader));
-        assert.notEqual(inCloud.token, PLAN_TOKEN);
-        assert.equal(inCloud.bearerIsReal, false);
-        assert.deepEqual(onHost.ask.drive, { own: true, at: WORKSPACE_DRIVE.MOUNT });
-        assert.equal(inCloud.ask.provider, undefined);
-        assert.deepEqual(inCloud.ask.drive, {
-          fork: { base: inCloud.workspaceDrive },
+
+        const gitconfig = credentials.findLast(
+          (file) => file.path === `${VESPIN_CONFIG}github.gitconfig`,
+        );
+
+        assert.equal(onHost.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+        assert.equal(inCloud.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+        assert.equal(ask.provider, SANDBOX_PROVIDER.HOST);
+        assert.deepEqual(ask.drive, { own: true, at: WORKSPACE_DRIVE.MOUNT });
+        assert.equal(readClaudeCodeConfig(JSON.parse(config)).warmForMs, undefined);
+        assert.equal(runner.args.env[RUNNER_ENV.CLAUDE_TOKEN], PLAN_TOKEN);
+        assert.ok(
+          hostBearer !== undefined && hostRouting.runnerTokenHash === runnerTokenDigest(hostBearer),
+        );
+        assert.deepEqual(onHostApi.policies, []);
+        assert.ok(gitconfig?.text.includes(`authorization: ${writeHeader}`));
+        assert.ok(gitconfig?.text.includes("path = clones.gitconfig"));
+        assert.deepEqual(
+          new Set(credentials.map(({ path }) => path)),
+          new Set([`${VESPIN_CONFIG}github.gitconfig`, `${VESPIN_CONFIG}github-token`]),
+        );
+        assert.ok(credentials.every(({ mode, owner }) => mode === 0o600 && owner === AGENT_USER));
+        assert.equal(
+          credentials.findLast((file) => file.path === `${VESPIN_CONFIG}github-token`)?.text,
+          GITHUB_FIXTURE_INSTALLATION_TOKEN,
+        );
+        assert.notEqual(cloudRunner?.env[RUNNER_ENV.CLAUDE_TOKEN], PLAN_TOKEN);
+        assert.equal(
+          cloudBearer !== undefined &&
+            cloudRouting.runnerTokenHash === runnerTokenDigest(cloudBearer),
+          false,
+        );
+        assert.equal(cloudAsk.provider, undefined);
+        assert.deepEqual(cloudAsk.drive, {
+          fork: { base: workspaceDrive },
           at: WORKSPACE_DRIVE.MOUNT,
         });
+
+        const rows = JSON.stringify([
+          yield* hostSandboxNamed(ask.name),
+          host.mac.seen.map((each) => each.sealed),
+        ]);
+
+        const spanned = spans.flatMap((span) =>
+          [span.name, ...span.attributes.values()].map(String),
+        );
+
+        for (const said of [...commands, rows, ...logged, ...spanned]) {
+          for (const secret of [GITHUB_FIXTURE_INSTALLATION_TOKEN, writeHeader, PLAN_TOKEN]) {
+            assert.ok(!said.includes(secret), said);
+          }
+        }
       }),
   );
 

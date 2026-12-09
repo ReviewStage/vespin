@@ -10,30 +10,15 @@ import {
 import { claimIdleHostSandbox, hostSandboxNamed } from "@repo/database/models/host-sandboxes";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { readFirewallClones } from "@repo/database/models/sandbox-firewall-store";
-import {
-  answerSandboxRequest,
-  claimSandboxRequest,
-  sandboxRequestsWaiting,
-} from "@repo/database/models/sandbox-request-store";
+import { sandboxRequestsWaiting } from "@repo/database/models/sandbox-request-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { device } from "@repo/database/schemas/device";
-import { sandboxRequest } from "@repo/database/schemas/device-agent";
 import { HOST_SANDBOX_STATE } from "@repo/database/schemas/host-sandbox";
 import { getTestDB, openAccount, openAgentOnOwnTask, openHost } from "@repo/database/testing";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
-import {
-  DEVICE_ARCH,
-  DEVICE_VMS_UNAVAILABLE,
-  type DeviceAgentObject,
-} from "@repo/features/device-agent-wire";
+import { DEVICE_VMS_UNAVAILABLE } from "@repo/features/device-agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
-import {
-  SANDBOX_OUTCOME,
-  SANDBOX_REQUEST_KIND,
-  SANDBOX_VM_STATE,
-  type SandboxOutcome,
-  sandboxRequestSchema,
-} from "@repo/features/sandbox-request-wire";
+import { SANDBOX_REQUEST_KIND, SANDBOX_VM_STATE } from "@repo/features/sandbox-request-wire";
 import {
   SANDBOX_CAPABILITY,
   Sandbox,
@@ -56,10 +41,17 @@ import {
   Option,
   Redacted,
   Result,
-  Schema,
   Tracer,
 } from "effect";
 import { TestClock } from "effect/testing";
+import {
+  answeredUntilDone,
+  DEVICE_POLL,
+  fakeMac,
+  macAnswered,
+  macSeenNow,
+  requestOf,
+} from "../../testing/host-mac-fake.js";
 import { sandboxFirewall } from "../sandbox-firewall.js";
 import {
   HOST_SANDBOX_IDLE,
@@ -81,8 +73,6 @@ const PLACEHOLDER_IMAGE = `ghcr.io/reviewstage/agent-image@sha256:${"0".repeat(6
 
 const SECRET = "fixture-secret-7c41e9";
 
-const DEVICE_POLL = Duration.millis(250);
-
 const GITHUB_TOKEN = "ghs_fixtureInstallationToken7c41e9";
 
 const CLONE_TOKEN = "ghs_fixtureCloneToken41e97c0d2b";
@@ -92,136 +82,6 @@ const GITCONFIG = "/home/agent/.config/vespin/github.gitconfig";
 const CLONES_GITCONFIG = "/home/agent/.config/vespin/clones.gitconfig";
 
 const GITHUB_TOKEN_FILE = "/home/agent/.config/vespin/github-token";
-
-interface Seen {
-  readonly sandboxName: string;
-  readonly kind: string;
-  readonly args: DeviceAgentObject;
-  readonly sealed: string;
-}
-
-interface FakeMac {
-  readonly vms: Map<string, typeof SANDBOX_VM_STATE.RUNNING | typeof SANDBOX_VM_STATE.STOPPED>;
-  readonly seen: Seen[];
-  readonly refuses: Set<string>;
-  readonly silentOn: Set<string>;
-}
-
-function answerOf(mac: FakeMac, name: string, kind: string): SandboxOutcome {
-  const DONE = SANDBOX_OUTCOME.DONE;
-  const KIND = SANDBOX_REQUEST_KIND;
-
-  if (mac.refuses.has(kind)) return { outcome: SANDBOX_OUTCOME.FAILED, reason: "busy" };
-
-  if (kind === KIND.CREATE) {
-    mac.vms.set(name, SANDBOX_VM_STATE.RUNNING);
-
-    return { outcome: DONE, answer: { kind: KIND.CREATE, arch: DEVICE_ARCH.ARM64 } };
-  }
-
-  if (kind === KIND.GET) {
-    const state = mac.vms.get(name) ?? SANDBOX_VM_STATE.MISSING;
-
-    return { outcome: DONE, answer: { kind: KIND.GET, state } };
-  }
-
-  if (!mac.vms.has(name)) return { outcome: SANDBOX_OUTCOME.FAILED, reason: "no such VM" };
-
-  if (kind === KIND.DELETE) {
-    mac.vms.delete(name);
-
-    return { outcome: DONE, answer: { kind: KIND.DELETE } };
-  }
-
-  if (kind === KIND.STOP) {
-    mac.vms.set(name, SANDBOX_VM_STATE.STOPPED);
-
-    return { outcome: DONE, answer: { kind: KIND.STOP } };
-  }
-
-  if (kind === KIND.START) {
-    mac.vms.set(name, SANDBOX_VM_STATE.RUNNING);
-
-    return { outcome: DONE, answer: { kind: KIND.START } };
-  }
-
-  if (kind === KIND.START_COMMAND) return { outcome: DONE, answer: { kind: KIND.START_COMMAND } };
-
-  if (kind === KIND.WRITE_STDIN) return { outcome: DONE, answer: { kind: KIND.WRITE_STDIN } };
-
-  if (kind === KIND.WRITE_FILES) return { outcome: DONE, answer: { kind: KIND.WRITE_FILES } };
-
-  if (kind === KIND.RUN) {
-    return { outcome: DONE, answer: { kind: KIND.RUN, exitCode: 0, stdout: "", stderr: "" } };
-  }
-
-  return { outcome: SANDBOX_OUTCOME.UNSUPPORTED };
-}
-
-const requestOf = (seen: Seen) =>
-  Schema.decodeUnknownSync(sandboxRequestSchema)({ kind: seen.kind, args: seen.args });
-
-const sealedOf = (id: string) =>
-  Effect.map(
-    Database.use((db) =>
-      db
-        .select({ sealed: sandboxRequest.sealedArgs })
-        .from(sandboxRequest)
-        .where(eq(sandboxRequest.id, id)),
-    ),
-    (rows) => rows[0]?.sealed ?? "",
-  );
-
-const macAnswered = (userId: string, deviceId: string, mac: FakeMac) =>
-  Effect.gen(function* () {
-    for (const waiting of yield* sandboxRequestsWaiting(userId, deviceId)) {
-      if (mac.silentOn.has(waiting.kind)) continue;
-      const sealed = yield* sealedOf(waiting.id);
-      const claimed = yield* claimSandboxRequest(RING, userId, deviceId, waiting.id);
-
-      if (Option.isNone(claimed)) continue;
-      mac.seen.push({
-        sandboxName: waiting.sandboxName,
-        kind: waiting.kind,
-        args: claimed.value.args,
-        sealed,
-      });
-
-      yield* answerSandboxRequest(
-        RING,
-        userId,
-        deviceId,
-        waiting.id,
-        answerOf(mac, waiting.sandboxName, waiting.kind),
-      );
-    }
-  });
-
-const answeredUntilDone = <A, E, R>(
-  asked: Effect.Effect<A, E, R>,
-  answering: Effect.Effect<void, unknown, DatabaseServices>,
-  step: Duration.Duration = DEVICE_POLL,
-) =>
-  Effect.gen(function* () {
-    const fiber = yield* Effect.forkChild(asked);
-
-    while (fiber.pollUnsafe() === undefined) {
-      yield* Effect.orDie(answering);
-      yield* TestClock.adjust(step);
-    }
-
-    return yield* Fiber.join(fiber);
-  });
-
-const macSeenNow = (deviceId: string) =>
-  Effect.flatMap(Clock.currentTimeMillis, (now) =>
-    Database.use((db) =>
-      db
-        .update(device)
-        .set({ lastSeenAt: new Date(now) })
-        .where(eq(device.id, deviceId)),
-    ),
-  );
 
 const openHostAgent = (onHost: boolean) =>
   Effect.gen(function* () {
@@ -240,7 +100,7 @@ const openHostAgent = (onHost: boolean) =>
         .where(eq(agentTable.id, agentId)),
     );
 
-    const mac: FakeMac = { vms: new Map(), seen: [], refuses: new Set(), silentOn: new Set() };
+    const mac = fakeMac();
     const context = yield* Effect.context<DatabaseServices>();
     const image = Effect.succeed(PINNED_IMAGE);
     const api = hostSandboxOf({ context, keys: KEYS, image });
@@ -258,7 +118,7 @@ const openHostAgent = (onHost: boolean) =>
       env: {},
     };
 
-    const answering = macAnswered(userId, host.deviceId, mac);
+    const answering = macAnswered(RING, userId, host.deviceId, mac);
 
     return { ...host, agentId, mac, api, unsealed, pinnedTo, ask, answering };
   });
