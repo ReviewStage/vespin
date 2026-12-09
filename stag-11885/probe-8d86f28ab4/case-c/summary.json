@@ -1,0 +1,26 @@
+{
+ "case": "c",
+ "motion_onset_wall": 1796792229.6,
+ "motion_last_change_wall": 1796792231.7,
+ "motion_duration_s": 2.1,
+ "stamp_gesture_start": 1796792231.1,
+ "stamp_lift": 1796792231.3,
+ "idb_send": null,
+ "screenshot_after_stamp_lift_s": 5.25,
+ "hierarchy_start_after_lift_s": 4.59,
+ "hierarchy_done_after_lift_s": 10.22,
+ "before": {
+  "left": 236,
+  "last": 664
+ },
+ "after_motion": {
+  "today": 122,
+  "ontop": 612
+ },
+ "end_of_video": {
+  "today": 122,
+  "ontop": 612
+ },
+ "clip_starts_s_before_onset": 1.0,
+ "clip_bytes": 313595
+}
