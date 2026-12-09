@@ -137,6 +137,7 @@ import {
   githubReaching,
   type InstallationFixture,
 } from "../../testing/github-app-fake.js";
+import { movedOntoHostVm } from "../../testing/host-vm-agent.js";
 import {
   CONNECTOR_ASKED_NOTHING,
   integrationConnectOf,
@@ -1663,7 +1664,7 @@ async function storedStart(userId: string, started: WireRecord) {
   return Option.getOrThrow(await database.run(readAgent(userId, started.agent.id)));
 }
 
-test("start_agent from another agent refuses, in words the model acts on and starting nothing, an agent of no workspace of the caller's, a message none of the source's, a prompt, a branch, or a new task beside it, the caller continuing itself, a source still working, no task named, a task other than the source's, and an archived task", async () => {
+test("start_agent from another agent refuses, in words the model acts on and starting nothing, an agent of no workspace of the caller's, a message none of the source's, a prompt, a branch, or a new task beside it, the caller continuing itself, a source still working, no task named, a task other than the source's, a source in a VM on its Mac, and an archived task", async () => {
   const { workspaceId, plans: tasks, agents } = await openWorkspaces();
   const { caller, teammates } = agents;
   const agentSessions = await fakeCoderSessions(workspaceId);
@@ -1714,6 +1715,9 @@ test("start_agent from another agent refuses, in words the model acts on and sta
     { from: { agentId: teammates.id, mode: "continue" }, taskId: tasks.invitations },
     R.SOURCE_OTHER_TASK,
   );
+  await database.run(movedOntoHostVm(teammates.userId, teammates.id, "Studio Mac"));
+  await refused(theirs, R.SOURCE_IN_HOST_VM);
+  await refused({ ...theirs, from: elsewhere }, R.SOURCE_IN_HOST_VM);
   assert.equal(agentSessions.sent.length, 0, "no refusal opens a session");
 });
 

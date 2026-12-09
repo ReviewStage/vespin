@@ -110,7 +110,7 @@ import {
 import { usageLimitTitle } from "@repo/features/usage-limit-words";
 import { taskKey } from "@repo/features/workspace-key";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
-import type { Sandbox } from "@repo/sandbox";
+import { SANDBOX_CAPABILITY, type Sandbox } from "@repo/sandbox";
 import { cutText } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
 import {
@@ -186,6 +186,7 @@ import {
   standingsOf as turnStandingsOf,
 } from "./coder-host/stop.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
+import { sandboxLacks } from "./machine/in-sandbox.js";
 import { deploymentSandboxDeletes } from "./session-sandboxes.js";
 import type { AgentSessions } from "./sessions/agent-sessions.js";
 import {
@@ -437,6 +438,8 @@ export const START_AGENT_REFUSAL = {
     "Not started: you can't continue an agent that started you, directly or through the agents " +
     "between you, since your reports would still go to the agent the continue stops; tell its " +
     "starter, or ask a member to continue it.",
+  SOURCE_IN_HOST_VM:
+    "Not started: continuing or forking an agent that runs in a VM on a Mac isn't available yet.",
   SOURCE_RUNNING:
     "Not started: that agent is still starting or working, and a continue would take over work " +
     "it is still doing. Wait until it ends, message it, or fork it at a messageId to try another " +
@@ -2169,6 +2172,10 @@ const sourceLanding = (
 
     if (named !== source.taskId) {
       return Result.fail(START_AGENT_REFUSAL.SOURCE_OTHER_TASK);
+    }
+
+    if (sandboxLacks(source, SANDBOX_CAPABILITY.DRIVE_FORK)) {
+      return Result.fail(START_AGENT_REFUSAL.SOURCE_IN_HOST_VM);
     }
 
     const place = placeOfAgent(source);
