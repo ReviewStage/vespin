@@ -15,8 +15,8 @@ const ARM64 = {
   sha256: "bbbb",
 };
 
-const stage = (name: string, node: typeof X64): string =>
-  `FROM scratch AS ${name}\nADD --checksum=sha256:${node.sha256} \\\n    ${node.archive} /node.tar.gz\n`;
+const stage = (name: string, node: typeof X64, from = "scratch"): string =>
+  `FROM ${from} AS ${name}\nADD --checksum=sha256:${node.sha256} \\\n    ${node.archive} /node.tar.gz\n`;
 
 describe("nodeDownloadProblems", () => {
   it("names each Node archive that its own architecture's stage doesn't download", () => {
@@ -24,6 +24,17 @@ describe("nodeDownloadProblems", () => {
     expect(nodeDownloadProblems(swapped, [X64, ARM64])).toEqual([
       `apps/web/agent-image/host.Dockerfile's node-amd64 stage downloads no NODE_LINUX_PINS.x64: ${X64.archive} at aaaa`,
       `apps/web/agent-image/host.Dockerfile's node-arm64 stage downloads no NODE_LINUX_PINS.arm64: ${ARM64.archive} at bbbb`,
+    ]);
+  });
+
+  it("reads a stage whose FROM line carries flags before its image", () => {
+    const flagged = `${stage("node-amd64", X64, "--platform=linux/amd64 scratch")}\n${stage("node-arm64", ARM64, "--platform=linux/arm64 scratch")}`;
+    expect(nodeDownloadProblems(flagged, [X64, ARM64])).toEqual([]);
+  });
+
+  it("names a Node archive whose stage the Dockerfile lacks", () => {
+    expect(nodeDownloadProblems(stage("node-amd64", X64), [X64, ARM64])).toEqual([
+      "apps/web/agent-image/host.Dockerfile has no node-arm64 stage for NODE_LINUX_PINS.arm64",
     ]);
   });
 });

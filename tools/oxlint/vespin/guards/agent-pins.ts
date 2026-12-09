@@ -63,7 +63,7 @@ interface AgentPins {
 function dockerfileStages(dockerfile: string): ReadonlyMap<string, string> {
   const stages = new Map<string, string>();
   for (const block of dockerfile.split(/^(?=FROM )/mu)) {
-    const stage = /^FROM \S+ AS (\S+)$/mu.exec(block.split("\n", 1)[0] ?? "")?.[1];
+    const stage = /^FROM (?:--\S+\s+)*\S+ AS (\S+)$/mu.exec(block.split("\n", 1)[0] ?? "")?.[1];
     if (stage !== undefined) stages.set(stage, block);
   }
   return stages;
@@ -137,17 +137,15 @@ export function nodeDownloadProblems(
   downloads: readonly NodeDownload[],
 ): readonly string[] {
   const stages = dockerfileStages(dockerfile);
-  return downloads
-    .filter(
-      (node) =>
-        !(stages.get(node.stage) ?? "").includes(
-          `ADD --checksum=sha256:${node.sha256} \\\n    ${node.archive} `,
-        ),
-    )
-    .map(
-      (node) =>
-        `${HOST_DOCKERFILE}'s ${node.stage} stage downloads no ${node.name}: ${node.archive} at ${node.sha256}`,
-    );
+  return downloads.flatMap((node) => {
+    const stage = stages.get(node.stage);
+    if (stage === undefined)
+      return [`${HOST_DOCKERFILE} has no ${node.stage} stage for ${node.name}`];
+    if (stage.includes(`ADD --checksum=sha256:${node.sha256} \\\n    ${node.archive} `)) return [];
+    return [
+      `${HOST_DOCKERFILE}'s ${node.stage} stage downloads no ${node.name}: ${node.archive} at ${node.sha256}`,
+    ];
+  });
 }
 
 function assignedValues(root: string, file: string, assignment: RegExp): Record<string, string> {
