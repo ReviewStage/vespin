@@ -1,0 +1,90 @@
+import { Clock, Duration, Effect, Option, Predicate, type Scope, type Tracer } from "effect";
+
+export const CHECKOUT_SPAN = "db.pool.checkout";
+
+export const CHECKOUT_ATTRIBUTE = {
+  MAX: "db.pool.max",
+  OPENED: "db.pool.opened",
+  WAITED_MS: "db.pool.waited_ms",
+  IN_USE: "db.pool.in_use",
+  HOLDERS: "db.pool.holders",
+} as const;
+
+const HOLDERS_NAMED_AFTER = Duration.millis(200);
+
+const UNNAMED_HOLDER = "unnamed";
+
+interface Holder {
+  readonly name: string;
+  readonly since: number;
+}
+
+function namesUp(span: Tracer.AnySpan): string[] {
+  const names: string[] = [];
+  let at: Option.Option<Tracer.AnySpan> = Option.some(span);
+
+  while (Option.isSome(at) && Predicate.isTagged(at.value, "Span")) {
+    names.push(at.value.name);
+    at = at.value.parent;
+  }
+
+  return names;
+}
+
+function holderNameOf(span: Tracer.AnySpan, statementSpan: string): string {
+  const names = namesUp(span).filter((name) => name !== statementSpan);
+  const nearest = names[0];
+  const outermost = names.at(-1);
+
+  if (nearest === undefined || outermost === undefined) return UNNAMED_HOLDER;
+
+  return nearest === outermost ? nearest : `${outermost} > ${nearest}`;
+}
+
+function heldBy(holders: readonly Holder[], at: number): string {
+  return holders.map((holder) => `${holder.name} ${at - holder.since}ms`).join(", ");
+}
+
+export function watchedCheckouts(max: number, statementSpan: string) {
+  const holders = new Set<Holder>();
+  const handedOut = new WeakSet<object>();
+  const namedAfter = Duration.toMillis(HOLDERS_NAMED_AFTER);
+
+  const holderName = Effect.match(Effect.currentParentSpan, {
+    onFailure: () => UNNAMED_HOLDER,
+    onSuccess: (span) => holderNameOf(span, statementSpan),
+  });
+
+  return <C extends object, E>(
+    take: Effect.Effect<C, E, Scope.Scope>,
+  ): Effect.Effect<C, E, Scope.Scope> =>
+    Effect.flatMap(holderName, (name) =>
+      Effect.uninterruptibleMask((restore) =>
+        Effect.gen(function* () {
+          const began = yield* Clock.currentTimeMillis;
+          const inUse = holders.size;
+          const blocking = [...holders];
+          const connection = yield* restore(take);
+          const handed = yield* Clock.currentTimeMillis;
+          const holder: Holder = { name, since: handed };
+          const waited = handed - began;
+
+          yield* Effect.annotateCurrentSpan({
+            [CHECKOUT_ATTRIBUTE.OPENED]: !handedOut.has(connection),
+            [CHECKOUT_ATTRIBUTE.WAITED_MS]: waited,
+            [CHECKOUT_ATTRIBUTE.IN_USE]: inUse,
+          });
+
+          if (waited >= namedAfter) {
+            yield* Effect.annotateCurrentSpan(CHECKOUT_ATTRIBUTE.HOLDERS, heldBy(blocking, began));
+          }
+
+          handedOut.add(connection);
+          holders.add(holder);
+          yield* Effect.addFinalizer(() => Effect.sync(() => holders.delete(holder)));
+
+          return connection;
+        }),
+      ).pipe(Effect.withSpan(CHECKOUT_SPAN, { attributes: { [CHECKOUT_ATTRIBUTE.MAX]: max } })),
+    );
+}
