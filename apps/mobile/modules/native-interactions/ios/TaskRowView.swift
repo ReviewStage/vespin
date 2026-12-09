@@ -13,6 +13,29 @@ import ExpoModulesCore
 import ExpoUI
 import SwiftUI
 
+// MARK: - The face
+
+/// Each text style's size at the Large Dynamic Type size, which Geist scales from as the system's own face would (`font.ts`'s `STYLE_POINTS`).
+private let stylePoints: [Font.TextStyle: CGFloat] = [.body: 17, .footnote: 13]
+
+/// A word in the app's face, as `font.ts` sets it through `@expo/ui`'s patched `FontModifier`: Geist at its style's size, scaling with Dynamic Type, a weight a step heavier under Bold Text, and tight lines.
+private func rowFace(_ style: Font.TextStyle, _ weight: Font.Weight, boldText: Bool) -> Font {
+  Font.custom("Geist-Regular", size: stylePoints[style] ?? 17, relativeTo: style)
+    .weight(boldText ? bolder(weight) : weight)
+    .leading(.tight)
+}
+
+private func bolder(_ weight: Font.Weight) -> Font.Weight {
+  switch weight {
+  case .ultraLight, .thin, .light: return .regular
+  case .regular: return .medium
+  case .medium: return .semibold
+  case .semibold: return .bold
+  case .bold: return .heavy
+  default: return .black
+  }
+}
+
 // MARK: - The value
 
 /// A glyph: one of the asset catalog's symbols, or an SF Symbol.
@@ -207,6 +230,8 @@ public struct TaskRowView: ExpoSwiftUI.View {
 private struct TaskRowContent: View {
   let row: TaskRowData
   let pick: PressPlace
+  @Environment(\.legibilityWeight) private var legibility
+  private var boldText: Bool { legibility == .bold }
 
   var body: some View {
     let spared = row.end.compactMap(\.spare).max() ?? 0
@@ -252,7 +277,7 @@ private struct TaskRowContent: View {
   private func title(fixed: Bool) -> some View {
     let text = row.marked.map { Text(LocalizedStringKey($0)) } ?? Text(row.name)
     let styled = text
-      .font(Font.system(.body, design: .default).weight(titleWeight))
+      .font(rowFace(.body, titleWeight, boldText: boldText))
       .lineLimit(row.titleLines)
     Group {
       if row.systemInk {
@@ -326,6 +351,8 @@ private struct RowRing: View {
 /// One mark at the line's end, as `TaskRow`'s end draws it.
 private struct EndMark: View {
   let mark: EndMarkData
+  @Environment(\.legibilityWeight) private var legibility
+  private var boldText: Bool { legibility == .bold }
 
   private var ink: Color { Color(vespinHex: mark.ink ?? "#000000") }
 
@@ -343,7 +370,7 @@ private struct EndMark: View {
     case .count:
       // Note that the count stands as `NeedsYouDot`'s does: its figures in the footnote style, semibold, on a capsule of the attention fill at least a mark's side.
       Text(mark.words ?? "")
-        .font(.system(.footnote).weight(.semibold))
+        .font(rowFace(.footnote, .semibold, boldText: boldText))
         .monospacedDigit()
         .foregroundStyle(Color(vespinHex: mark.wordsInk ?? "#ffffff"))
         .lineLimit(1)
@@ -361,7 +388,7 @@ private struct EndMark: View {
           .scaleEffect(size / 58)
           .frame(width: size, height: size)
         Text(mark.words ?? "")
-          .font(.footnote)
+          .font(rowFace(.footnote, .regular, boldText: boldText))
           .monospacedDigit()
           .foregroundStyle(Color(vespinHex: mark.wordsInk ?? "#000000"))
           .lineLimit(1)
@@ -387,7 +414,7 @@ private struct EndMark: View {
       .accessibilityHidden(true)
     case .words:
       Text(mark.words ?? "")
-        .font(.footnote)
+        .font(rowFace(.footnote, .regular, boldText: boldText))
         .monospacedDigit()
         .foregroundStyle(ink)
         .fixedSize()
