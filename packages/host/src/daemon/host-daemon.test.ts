@@ -74,6 +74,8 @@ const DEVICE = {
   serviceOrigin: SERVICE,
 } as const;
 
+const ROTATED = { ...DEVICE, deviceSecret: `lkd_${"b".repeat(43)}` } as const;
+
 const FRA_01_MACHINE = { machineId: "e".repeat(64) } as const;
 
 const FRA_01: HostOs = { ...LINUX_HOST, deviceName: () => "fra-01", machine: () => FRA_01_MACHINE };
@@ -229,48 +231,59 @@ describe("a host's daemon", () => {
       }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer))),
   );
 
-  it.effect(
-    "refused as removed, deletes every VM its own smolvm holds before it marks its record refused",
-    () =>
-      Effect.gen(function* () {
-        const fileSystem = yield* FileSystem.FileSystem;
-        const { home, stateRoot } = yield* box;
-        const reports: string[] = [];
-        const { layer } = world(home, reports);
-        const places = smolvmPlaces(stateRoot);
-        yield* fileSystem.makeDirectory(places.socketFolder, { recursive: true });
-        const asked: SmolvmAsked[] = [];
+  it.effect.each([
+    {
+      case: "deletes every VM its own smolvm holds before it marks its record refused",
+      kept: DEVICE,
+      deleted: [
+        { method: "DELETE", url: `${SMOLVM_MACHINES}/agent-a` },
+        { method: "DELETE", url: `${SMOLVM_MACHINES}/agent-b` },
+      ],
+      refused: true,
+    },
+    {
+      case: "deletes no VM when its record was enrolled again under a new secret",
+      kept: ROTATED,
+      deleted: [],
+      refused: undefined,
+    },
+  ])("refused as removed, $case", ({ kept, deleted, refused }) =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const { home, stateRoot } = yield* box;
+      const reports: string[] = [];
+      const { layer } = world(home, reports);
+      const places = smolvmPlaces(stateRoot);
+      yield* fileSystem.makeDirectory(places.socketFolder, { recursive: true });
+      const asked: SmolvmAsked[] = [];
 
-        yield* smolvmAnswering(places.socket, asked);
+      yield* smolvmAnswering(places.socket, asked);
 
-        const http = recordingHttpClient((request) =>
-          request.method === "POST" &&
-          (request.pathname === HOSTED_SERVICE_PATH.DEVICE_AGENT_DEVICES ||
-            request.pathname === HOSTED_SERVICE_PATH.DEVICE_AGENT_PRESENCE)
-            ? jsonResponse(HOST_REMOVED, HTTP.UNAUTHORIZED)
-            : jsonResponse({ done: true }),
-        );
+      const http = recordingHttpClient((request) =>
+        request.method === "POST" &&
+        (request.pathname === HOSTED_SERVICE_PATH.DEVICE_AGENT_DEVICES ||
+          request.pathname === HOSTED_SERVICE_PATH.DEVICE_AGENT_PRESENCE)
+          ? jsonResponse(HOST_REMOVED, HTTP.UNAUTHORIZED)
+          : jsonResponse({ done: true }),
+      );
 
-        yield* writeHostDevice(stateRoot, DEVICE);
+      yield* writeHostDevice(stateRoot, kept);
 
-        const daemon = yield* hostDaemon({
-          stateRoot,
-          pid: process.pid,
-          device: DEVICE,
-          version: VERSION,
-          platform: platformOn(FRA_01, stateRoot),
-          vms: Effect.succeed({ socket: places.socket, restarted: false, serve: Stream.empty }),
-        }).pipe(Effect.provide(Layer.merge(layer, http.layer)), Effect.forkScoped);
+      const daemon = yield* hostDaemon({
+        stateRoot,
+        pid: process.pid,
+        device: DEVICE,
+        version: VERSION,
+        platform: platformOn(FRA_01, stateRoot),
+        vms: Effect.succeed({ socket: places.socket, restarted: false, serve: Stream.empty }),
+      }).pipe(Effect.provide(Layer.merge(layer, http.layer)), Effect.forkScoped);
 
-        yield* elapsed(Duration.minutes(1));
+      yield* elapsed(Duration.minutes(1));
 
-        expect(yield* Fiber.join(daemon)).toBe(HOST_DAEMON_END.REMOVED);
-        expect(asked.filter((each) => each.method === "DELETE")).toEqual([
-          { method: "DELETE", url: `${SMOLVM_MACHINES}/agent-a` },
-          { method: "DELETE", url: `${SMOLVM_MACHINES}/agent-b` },
-        ]);
-        expect(Option.getOrUndefined(yield* readHostDevice(stateRoot))?.refused).toBe(true);
-      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer))),
+      expect(yield* Fiber.join(daemon)).toBe(HOST_DAEMON_END.REMOVED);
+      expect(asked.filter((each) => each.method === "DELETE")).toEqual(deleted);
+      expect(Option.getOrUndefined(yield* readHostDevice(stateRoot))?.refused).toBe(refused);
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer))),
   );
 });
 
