@@ -4,7 +4,7 @@ import {
   DEVICE_VMS_UNAVAILABLE,
   type DeviceArch,
 } from "@repo/features/device-agent-wire";
-import { SANDBOX_PROVIDER } from "@repo/wire";
+import { readingUnknownAs, SANDBOX_PROVIDER } from "@repo/wire";
 import { and, eq, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
 import { Effect, type Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -127,7 +127,10 @@ const setArch = SqlSchema.void({
 const HostMachineSchema = Schema.Struct({
   arch: Schema.Literals(Object.values(DEVICE_ARCH)),
   runsVms: Schema.Boolean,
-  vmsUnavailable: Schema.NullOr(Schema.Literals(Object.values(DEVICE_VMS_UNAVAILABLE))),
+  vmsUnavailable: readingUnknownAs(
+    Schema.NullOr(Schema.Literals(Object.values(DEVICE_VMS_UNAVAILABLE))),
+    null,
+  ),
   lastSeenAt: Schema.Date,
 });
 
