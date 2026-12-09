@@ -115,21 +115,20 @@ const WITH_SCREENSHOT = `The form now reads well.\n\n![The form](${SCREENSHOT_PA
 const blobs = memoryBlobStore();
 
 it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => {
-  it.effect(
-    "a picture past the transcript's cap refuses the whole message with show_media's reason, and nothing is posted",
-    () =>
-      Effect.gen(function* () {
-        const manager = yield* openManager;
-        assert.ok(Option.isSome(yield* transcriptFilled(manager)));
+  it.effect("a picture sent once the transcript is full is posted with the message", () =>
+    Effect.gen(function* () {
+      const manager = yield* openManager;
+      assert.ok(Option.isSome(yield* transcriptFilled(manager)));
 
-        const refused = yield* sent(manager, WITH_SCREENSHOT);
+      const posted = yield* sent(manager, WITH_SCREENSHOT);
 
-        assert.equal(refused.status, ACTION_RESULT_STATUS.REJECTED, JSON.stringify(refused));
-        assert.match(String(refused.reason), /^Not sent: this transcript already keeps 200 MB/u);
-
-        const chat = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
-        assert.deepEqual(chat, []);
-      }),
+      assert.equal(posted.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(posted));
+      const chat = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
+      assert.deepEqual(
+        chat.map((line) => line.attachments.length),
+        [1],
+      );
+    }),
   );
 
   it.effect(

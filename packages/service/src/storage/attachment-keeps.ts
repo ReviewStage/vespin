@@ -20,7 +20,6 @@ import type { DescriptionFile } from "@repo/features/description-attachment-wire
 import { imageDimensions, sniffImageType } from "@repo/features/image-signature";
 import { sha256Hex } from "@repo/wire";
 import { Effect, Option } from "effect";
-import { SqlClient } from "effect/sql";
 import {
   type AttachmentUploads,
   phoneCopyType,
@@ -72,9 +71,7 @@ export function keepStoredPictures(
   target: ConversationTarget,
   pictures: readonly PictureToKeep[],
 ): Effect.Effect<Option.Option<readonly KeptPicture[]>, TaskStoreFailure, DatabaseServices> {
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(keepConversationPictures(target, pictures)),
-  );
+  return keepConversationPictures(target, pictures);
 }
 
 export function keepPictureBytes(
