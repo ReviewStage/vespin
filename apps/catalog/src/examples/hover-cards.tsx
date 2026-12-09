@@ -286,7 +286,7 @@ function HoverCards(): React.JSX.Element {
                   sub="Opus 5.5"
                   corner="3m"
                 />
-                <HoverCardNote>Loading packages/billing/src/seats.ts</HoverCardNote>
+                <HoverCardNote>Reading packages/billing/src/seats.ts</HoverCardNote>
               </HoverCard>
             }
           />
