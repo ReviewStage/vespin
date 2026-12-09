@@ -17,7 +17,7 @@ import {
   recordAgentSandboxUse,
 } from "@repo/database/models/agent-sandboxes";
 import { runningTurnDeadline } from "@repo/database/models/turn-state";
-import { SANDBOX_IDLE, Sandbox, type SandboxError, touchSandbox } from "@repo/sandbox";
+import { SANDBOX_LEASE_TTL, Sandbox, type SandboxError, touchSandbox } from "@repo/sandbox";
 import { Clock, Duration, Effect, Option } from "effect";
 import { afterResponse } from "../http/after-response.js";
 
@@ -25,7 +25,7 @@ const SANDBOX_USE = {
   WRITE_EVERY: Duration.minutes(1),
 } as const;
 
-const RUNNING_TURN_KEEP_UP = Duration.times(SANDBOX_IDLE, 2);
+const RUNNING_TURN_KEEP_UP = Duration.times(SANDBOX_LEASE_TTL, 2);
 
 const usedNow = (sandboxName: string) =>
   Effect.map(Clock.currentTimeMillis, (now) => ({
@@ -142,7 +142,7 @@ export const recordedSandboxStopped = (
 ): Effect.Effect<void, never, DatabaseServices> =>
   loggedIfFailed(
     Effect.flatMap(Clock.currentTimeMillis, (now) =>
-      recordAgentSandboxStopped(sandboxName, new Date(now - Duration.toMillis(SANDBOX_IDLE))),
+      recordAgentSandboxStopped(sandboxName, new Date(now - Duration.toMillis(SANDBOX_LEASE_TTL))),
     ),
   );
 

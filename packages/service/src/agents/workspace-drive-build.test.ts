@@ -6,7 +6,7 @@ import {
   workspaceDriveRepositories,
 } from "@repo/database/models/workspace-drive-repositories";
 import { getTestDB, openWorkspace } from "@repo/database/testing";
-import { SANDBOX_IDLE, SandboxUnavailable } from "@repo/sandbox";
+import { SANDBOX_LEASE_TTL, SandboxUnavailable } from "@repo/sandbox";
 import { memorySandbox } from "@repo/sandbox/testing";
 import {
   Cause,
@@ -174,7 +174,7 @@ it.layer(getTestDB())("a workspace drive's build", (it) => {
         );
 
         yield* Effect.promise(() => read.promise);
-        yield* TestClock.adjust(Duration.sum(SANDBOX_IDLE, Duration.minutes(1)));
+        yield* TestClock.adjust(Duration.sum(SANDBOX_LEASE_TTL, Duration.minutes(1)));
         answered.resolve();
         assert.ok((yield* Fiber.join(starting)) !== null);
 

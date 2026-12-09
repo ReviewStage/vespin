@@ -27,7 +27,7 @@ import {
 import { HttpClient } from "effect/http";
 import {
   EndedSessionsOnDelete,
-  SANDBOX_IDLE,
+  SANDBOX_LEASE_TTL,
   Sandbox,
   type SandboxService,
   type TouchBound,
@@ -631,7 +631,7 @@ function createParams(ask: SandboxCreate, mounted: MountedDrive | undefined) {
     name: ask.name,
     persistent: false,
     tags: { ...ask.tags },
-    timeout: Duration.toMillis(SANDBOX_IDLE),
+    timeout: Duration.toMillis(SANDBOX_LEASE_TTL),
     ...(ask.vcpus === undefined ? undefined : { resources: { vcpus: ask.vcpus } }),
     env: { ...ask.env },
     networkPolicy: sdkPolicyOf(OPEN_INTERNET),
@@ -640,11 +640,11 @@ function createParams(ask: SandboxCreate, mounted: MountedDrive | undefined) {
 
 type ListedMetadata = Awaited<ReturnType<typeof SdkSandbox.list>>["sandboxes"][number];
 
-async function idleTimed(sandbox: SdkSandbox, signal: AbortSignal): Promise<SdkSandbox> {
-  const idle = Duration.toMillis(SANDBOX_IDLE);
+async function leaseTimed(sandbox: SdkSandbox, signal: AbortSignal): Promise<SdkSandbox> {
+  const lease = Duration.toMillis(SANDBOX_LEASE_TTL);
 
-  if (sandbox.timeout === undefined || sandbox.timeout === idle) return sandbox;
-  await sandbox.update({ timeout: idle }, { signal });
+  if (sandbox.timeout === undefined || sandbox.timeout === lease) return sandbox;
+  await sandbox.update({ timeout: lease }, { signal });
 
   return sandbox;
 }
@@ -662,7 +662,7 @@ function touchExtension(session: Session, now: number, bound: TouchBound): numbe
   if (bound.endingWithin !== undefined && endsAt - now > bound.endingWithin) return undefined;
 
   const wanted = Math.min(
-    Math.max(now + Duration.toMillis(SANDBOX_IDLE), bound.until ?? now),
+    Math.max(now + Duration.toMillis(SANDBOX_LEASE_TTL), bound.until ?? now),
     startedAt + Duration.toMillis(TOUCH.LONGEST_RUN),
   );
 
@@ -1143,7 +1143,7 @@ function vercelSandbox(
       said(
         Effect.map(
           asked(SANDBOX_CALL.GET, async (signal, under) =>
-            idleTimed(
+            leaseTimed(
               await SdkSandbox.get({
                 ...under,
                 name,
@@ -1202,7 +1202,7 @@ function vercelSandbox(
                 });
 
                 if (standing !== undefined) {
-                  return holding(under.token, await idleTimed(standing, signal));
+                  return holding(under.token, await leaseTimed(standing, signal));
                 }
               }
 
@@ -1236,7 +1236,7 @@ function vercelSandbox(
 
                   stands();
 
-                  return holding(under.token, await idleTimed(opened, signal));
+                  return holding(under.token, await leaseTimed(opened, signal));
                 } catch (failure) {
                   if (
                     !(failure instanceof APIError) ||
@@ -1255,7 +1255,7 @@ function vercelSandbox(
 
                   await setUp(joined);
 
-                  return holding(under.token, await idleTimed(joined, signal));
+                  return holding(under.token, await leaseTimed(joined, signal));
                 }
               });
             }),

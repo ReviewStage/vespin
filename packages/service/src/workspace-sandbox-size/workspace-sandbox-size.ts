@@ -6,7 +6,7 @@ import {
 } from "@repo/database/models/workspace-sandbox-size-store";
 import { type SandboxVcpus, sandboxMemoryGb } from "@repo/features/sandbox-size";
 import type { WorkspaceSandboxSizeAnswer } from "@repo/features/workspace-sandbox-size-wire";
-import { SANDBOX_IDLE } from "@repo/sandbox";
+import { SANDBOX_LEASE_TTL } from "@repo/sandbox";
 import { Clock, DateTime, Duration, Effect } from "effect";
 import { answeredWorkspace, managedWorkspace } from "../accounts/workspace-access.js";
 import { sandboxStoppedForSize } from "../agents/coder-host/runner-sessions.js";
@@ -43,7 +43,7 @@ export const sandboxesMovedTo = (workspaceId: string, from: number, to: number) 
         "a workspace's sandboxes moved to its new size",
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis;
-          const usedSince = new Date(now - Duration.toMillis(SANDBOX_IDLE));
+          const usedSince = new Date(now - Duration.toMillis(SANDBOX_LEASE_TTL));
           const running = yield* runningAgentSandboxesOf(workspaceId, usedSince);
           const size = { memoryGb: sandboxMemoryGb(to), fromGb: sandboxMemoryGb(from) };
 
