@@ -36,7 +36,9 @@ import {
 import type * as HttpClient from "effect/http/HttpClient";
 import type { Composer } from "./composer.js";
 import {
+  HOST_VM_DISK,
   HOST_VM_EGRESS_RULES,
+  HOST_VM_GUEST_SUBNET,
   type HostVmsServe,
   hostVmEgressRulesKept,
   SMOLVM_SERVE_STATE,
@@ -66,6 +68,7 @@ import {
   smolvmExecSessions,
   smolvmFileWrite,
   smolvmGaveUpPause,
+  smolvmHostMemoryAvailableMb,
   smolvmMachine,
   smolvmNameTaken,
   smolvmPause,
@@ -96,6 +99,10 @@ const decodeOwnerIds = Schema.decodeUnknownOption(
 );
 
 const MS_PER_SECOND = 1000;
+
+const VM_MEMORY_FLOOR_MIB = 1024;
+
+const VM_SHARE_OF_HOST_MEMORY = 2;
 
 const OWNER_IDS = ["set -eu", 'id -u "$1"', 'id -g "$1"'].join("\n");
 
@@ -142,11 +149,17 @@ type SandboxRequestsClient = Pick<
   "sandboxRequests" | "claimSandboxRequest" | "answerSandboxRequest"
 >;
 
+interface HostCapacity {
+  readonly cpus: number;
+  readonly memoryMib: number;
+}
+
 interface SandboxRequestsDependencies {
   readonly deviceId: string;
   readonly client: SandboxRequestsClient;
   readonly socket: string;
   readonly arch: DeviceArch;
+  readonly capacity: HostCapacity;
   readonly serve: Stream.Stream<HostVmsServe>;
   readonly switchedOn: Stream.Stream<boolean>;
 }
@@ -252,6 +265,22 @@ const isRunning = (machine: SmolvmMachine) => machine.state === SMOLVM_MACHINE_S
 
 const isPaused = (machine: SmolvmMachine) =>
   machine.state === SMOLVM_MACHINE_STATE.PAUSED || machine.state === SMOLVM_MACHINE_STATE.PAUSING;
+
+const fittedToHost = (
+  ask: { readonly vcpus: number; readonly memoryMib: number },
+  capacity: HostCapacity,
+  hostMemoryAvailableMib: number | undefined,
+) => {
+  const memoryCeiling = Math.min(
+    Math.floor(capacity.memoryMib / VM_SHARE_OF_HOST_MEMORY),
+    hostMemoryAvailableMib ?? Number.POSITIVE_INFINITY,
+  );
+
+  return {
+    cpus: Math.max(1, Math.min(ask.vcpus, capacity.cpus)),
+    memoryMb: Math.min(ask.memoryMib, Math.max(VM_MEMORY_FLOOR_MIB, memoryCeiling)),
+  };
+};
 
 const vmStateOf = (machine: SmolvmMachine) => {
   if (isRunning(machine)) return SANDBOX_VM_STATE.RUNNING;
@@ -627,7 +656,12 @@ const commandAnswers = (socket: string, following: CommandFollowing) => {
   };
 };
 
-const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing) => {
+const vmAnswers = (
+  socket: string,
+  arch: DeviceArch,
+  capacity: HostCapacity,
+  following: CommandFollowing,
+) => {
   const ran = (name: string, step: string, ask: SmolvmExecAsk) =>
     Effect.flatMap(smolvmExec(socket, name, ask), (exec: SmolvmExec) =>
       exec.exitCode === 0
@@ -697,16 +731,25 @@ const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing
       }),
     );
 
+  const hostMemoryAvailableMib = smolvmHostMemoryAvailableMb(socket).pipe(
+    Effect.orElseSucceed(() => undefined),
+  );
+
   const made = (name: string, args: VmArgs<typeof SANDBOX_REQUEST_KIND.CREATE>) =>
-    madeUnderFreeName({
-      name,
-      image: `${SANDBOX_IMAGE_REPOSITORY}@${args.image}`,
-      cpus: args.vcpus,
-      memoryMb: args.memoryMib,
-      network: true,
-      env: args.env ?? {},
-      egressRules: HOST_VM_EGRESS_RULES,
-    }).pipe(
+    Effect.flatMap(hostMemoryAvailableMib, (available) =>
+      madeUnderFreeName({
+        name,
+        image: `${SANDBOX_IMAGE_REPOSITORY}@${args.image}`,
+        ...fittedToHost(args, capacity, available),
+        network: true,
+        env: args.env ?? {},
+        egressRules: HOST_VM_EGRESS_RULES,
+        storageGb: HOST_VM_DISK.STORAGE_GB,
+        overlayGb: HOST_VM_DISK.OVERLAY_GB,
+        diskVolumes: HOST_VM_DISK.VOLUMES,
+        guestSubnet: HOST_VM_GUEST_SUBNET,
+      }),
+    ).pipe(
       Effect.tapError((failure) =>
         Predicate.isTagged(failure, "SmolvmRefused") && !smolvmNameTaken(failure)
           ? deletedAfterFailure(name)
@@ -975,7 +1018,7 @@ export function composeSandboxRequests(
   dependencies: SandboxRequestsDependencies,
 ): Effect.Effect<Composer, never, Reporter | HttpClient.HttpClient> {
   return Effect.gen(function* () {
-    const { deviceId, client, socket, arch, serve, switchedOn } = dependencies;
+    const { deviceId, client, socket, arch, capacity, serve, switchedOn } = dependencies;
     const gate = yield* SubscriptionRef.make(false);
     const serving = yield* SubscriptionRef.make(false);
 
@@ -1084,7 +1127,7 @@ export function composeSandboxRequests(
       yield* Effect.forkScoped(Stream.runForEach(serve, servedNow));
       const answering = yield* FiberSet.make();
       const followers = yield* FiberSet.make();
-      const outcomeOf = vmAnswers(socket, arch, commandFollowing(socket, followers));
+      const outcomeOf = vmAnswers(socket, arch, capacity, commandFollowing(socket, followers));
       yield* Effect.forkScoped(followed(answering, outcomeOf));
     }).pipe(Effect.provideContext(services));
 

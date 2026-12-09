@@ -136,6 +136,14 @@ export const hostVmEgressRulesKept = (machine: SmolvmMachine) => {
   );
 };
 
+export const HOST_VM_DISK = {
+  STORAGE_GB: 50,
+  OVERLAY_GB: 10,
+  VOLUMES: ["/var/lib/docker"],
+} as const;
+
+export const HOST_VM_GUEST_SUBNET = "203.0.113.0/30";
+
 const SERVE_UP_WITHIN = Duration.seconds(60);
 
 const HEALTH_EVERY = Duration.millis(250);
@@ -379,6 +387,10 @@ const testVmRan = Effect.fnUntraced(function* (socket: string) {
     network: true,
     env: {},
     egressRules: HOST_VM_EGRESS_RULES,
+    storageGb: HOST_VM_DISK.STORAGE_GB,
+    overlayGb: HOST_VM_DISK.OVERLAY_GB,
+    diskVolumes: HOST_VM_DISK.VOLUMES,
+    guestSubnet: HOST_VM_GUEST_SUBNET,
   }).pipe(Effect.mapError(bootStep("create")));
 
   const made = yield* smolvmMachine(socket, BOOT_PROOF.NAME).pipe(
