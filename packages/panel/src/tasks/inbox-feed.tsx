@@ -601,7 +601,11 @@ function useNewLine(key: string, ready: boolean, fresh: NewLine) {
   const [own] = useState(newLineHolds);
   const holds = feed ?? own;
 
-  return { line: holds.line(key, ready, fresh), move: (line: NewLine) => holds.move(key, line) };
+  return {
+    line: holds.line(key, ready, fresh),
+    move: (line: NewLine) => holds.move(key, line),
+    holds,
+  };
 }
 
 function useItemPlace(holder: InboxAnyHolder, tasks: TasksControl): string {
@@ -1173,7 +1177,11 @@ function TaskThreadBody({
   const lineRoot = root === undefined ? undefined : itemLineMessage(root, readerId);
   const lineReplies = replies.map((each) => itemLineMessage(each, readerId));
 
-  const { line, move: moveLine } = useNewLine(
+  const {
+    line,
+    move: moveLine,
+    holds: lineHolds,
+  } = useNewLine(
     row.id,
     item !== undefined && boxed,
     newLineOf({
@@ -1188,10 +1196,20 @@ function TaskThreadBody({
   );
 
   const fresh = useFreshReplies(row.id);
-  const [markedLine, setMarkedLine] = useState<{ readonly line: NewLine } | undefined>(undefined);
+
+  const [marked, setMarked] = useState<
+    { readonly line: NewLine; readonly holds: NewLineHolds } | undefined
+  >(undefined);
+
+  const markedLine = marked?.holds === lineHolds ? marked : undefined;
 
   const marking = useRef<
-    { unmarked: NewLine; accepted: { readonly line: NewLine } | undefined } | undefined
+    | {
+        unmarked: NewLine;
+        accepted: { readonly line: NewLine } | undefined;
+        readonly holds: NewLineHolds;
+      }
+    | undefined
   >(undefined);
 
   const picks = useRef(0);
@@ -1203,12 +1221,16 @@ function TaskThreadBody({
 
   const markUnreadFrom = (message: InboxMessage) => {
     const moved = message.id === root?.id ? null : { id: message.id, at: message.createdAt };
-    marking.current ??= { unmarked: line, accepted: undefined };
+
+    if (marking.current?.holds !== lineHolds) {
+      marking.current = { unmarked: line, accepted: undefined, holds: lineHolds };
+    }
+
     const standing = marking.current;
     picks.current += 1;
     const pick = picks.current;
     moveLine(moved);
-    setMarkedLine({ line: moved });
+    setMarked({ line: moved, holds: lineHolds });
     void marks
       .onMarkUnreadFrom(row, { messageId: message.id, sentAt: message.createdAt })
       .then((kept) => {
@@ -1220,7 +1242,9 @@ function TaskThreadBody({
 
         if (pick !== picks.current) return;
         moveLine(standing.accepted === undefined ? standing.unmarked : standing.accepted.line);
-        setMarkedLine(standing.accepted);
+        setMarked(
+          standing.accepted === undefined ? undefined : { ...standing.accepted, holds: lineHolds },
+        );
       });
   };
 
@@ -2539,6 +2563,7 @@ function useFeedTriage({
   viewReads,
   folds,
   onFeedKeys,
+  laying,
 }: {
   readerId: string | undefined;
   cards: readonly FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>[];
@@ -2550,15 +2575,17 @@ function useFeedTriage({
   viewReads: FeedViewReads;
   folds: CardFolds;
   onFeedKeys: (() => void) | undefined;
+  laying: unknown;
 }): FeedTriage {
-  const [currentKey, setCurrentKey] = useState<string | undefined>(undefined);
+  const [stood, setStood] = useState<{ readonly key: string; readonly laying: unknown }>();
+  const currentKey = stood !== undefined && stood.laying === laying ? stood.key : undefined;
   const [sheet, setSheet] = useState(false);
   const current = useCurrentCardStore(currentKey, frame);
   const at = currentKey === undefined ? -1 : cards.findIndex((entry) => entry.key === currentKey);
   const stoodOn = cards[at];
 
   const standOn = (key: string | undefined) => {
-    setCurrentKey(key);
+    setStood(key === undefined ? undefined : { key, laying });
 
     if (key === undefined) return;
     onFeedKeys?.();
@@ -2700,6 +2727,15 @@ function placeAfresh(
   if (kept === undefined) return undefined;
 
   return kept.key === held.key ? place : { top: place.top, held: { key: kept.key, offset: 0 } };
+}
+
+function openCards<Entry>(laidOut: FeedLaidOut<Entry>, open: FeedSectionsOpen): readonly Entry[] {
+  return [
+    ...(open[FEED_SECTION.NEEDS_YOU] ? laidOut.needsYou : []),
+    ...(open[FEED_SECTION.NEW] ? laidOut.fresh : []),
+    ...(open[FEED_SECTION.EARLIER] ? laidOut.earlier : []),
+    ...(open[FEED_SECTION.HANDLED] ? laidOut.handled : []),
+  ];
 }
 
 interface FeedLaying {
@@ -2924,15 +2960,7 @@ function OpenedFeed({
     [],
   );
 
-  const cards = useMemo(
-    () => [
-      ...(sectionsOpen[FEED_SECTION.NEEDS_YOU] ? laidOut.needsYou : []),
-      ...(sectionsOpen[FEED_SECTION.NEW] ? laidOut.fresh : []),
-      ...(sectionsOpen[FEED_SECTION.EARLIER] ? laidOut.earlier : []),
-      ...(sectionsOpen[FEED_SECTION.HANDLED] ? laidOut.handled : []),
-    ],
-    [laidOut, sectionsOpen],
-  );
+  const cards = useMemo(() => openCards(laidOut, sectionsOpen), [laidOut, sectionsOpen]);
 
   const [paged, setPaged] = useState(FEED_PAGE);
   const focusAt = focusKey === undefined ? -1 : cards.findIndex((entry) => entry.key === focusKey);
@@ -3104,9 +3132,10 @@ function OpenedFeed({
       feedEntryHandled(entry, readerId, now),
     );
 
-    const after = [...laidAfresh.needsYou, ...laidAfresh.fresh, ...laidAfresh.earlier];
-
-    onLayAfresh(FEED_NOTHING_LAID, placeAfresh(session.place, cards, after));
+    onLayAfresh(
+      FEED_NOTHING_LAID,
+      placeAfresh(session.place, cards, openCards(laidAfresh, sectionsOpen)),
+    );
   };
 
   useWindowReturned(shown ? comeBack : undefined);
@@ -3122,6 +3151,7 @@ function OpenedFeed({
     viewReads,
     folds,
     onFeedKeys,
+    laying,
   });
 
   useLayoutEffect(() => {
