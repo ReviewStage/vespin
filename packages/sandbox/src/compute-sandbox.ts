@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { SandboxVcpus } from "@repo/features/sandbox-size";
 import { cutText, valueKind } from "@repo/wire";
 import {
   type CreateInstanceOptions,
@@ -320,7 +321,7 @@ export type SandboxStateReader = (
 export type SandboxVcpusReader = (
   instance: ProviderInstance,
   info: InstanceInfo,
-) => number | undefined;
+) => SandboxVcpus | undefined;
 
 export interface SandboxCreateOptions {
   readonly tags: boolean;
