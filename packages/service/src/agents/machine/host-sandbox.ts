@@ -526,7 +526,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
       const row = yield* targetRow(call, target);
 
       for (const file of files) {
-        if (file.contents.byteLength > SANDBOX_REQUEST_BOUNDS.MAX_FILE_DECODED_BYTES) {
+        if (file.contents.byteLength > SANDBOX_REQUEST_BOUNDS.MAX_FILES_DECODED_BYTES) {
           return yield* Effect.fail(unavailable(call, SAID.TOO_BIG));
         }
 
