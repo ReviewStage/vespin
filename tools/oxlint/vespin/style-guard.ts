@@ -13,14 +13,13 @@ import {
 } from "./shared/retired.ts";
 import {
   type DragRegion,
-  dragRegions,
   isWatched,
   STYLE_RULE_IDS,
   STYLE_RULES,
   type StyleRule,
   type StyleViolation,
+  styleReport,
   styleSuppressionLines,
-  styleViolations,
   TITLE_STRIPS,
   themeNames,
 } from "./shared/style-guard.ts";
@@ -79,8 +78,9 @@ for (const file of sourceFiles()) {
   if (file.endsWith(".css")) {
     for (const line of styleSuppressionLines(text)) suppressions.push(`${file}:${line}`);
   }
-  drags.set(file, dragRegions(file, text));
-  for (const violation of styleViolations(file, text, names)) {
+  const report = styleReport(file, text, names);
+  drags.set(file, report.drags);
+  for (const violation of report.violations) {
     const byFile = found.get(violation.rule);
     byFile?.set(file, [...(byFile.get(file) ?? []), violation]);
   }

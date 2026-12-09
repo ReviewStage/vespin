@@ -988,41 +988,44 @@ export const TITLE_STRIPS = Schema.decodeUnknownSync(Schema.fromJsonString(Title
 
 const DRAG_PROPERTY = /^(?:-webkit-)?app-region$/u;
 
-const DRAG_VALUE = /^\s*drag(?![\w-])/u;
+const DRAG_VALUE = /^\s*drag(?![\w-])/iu;
 
-const DRAG_UTILITY = /^\[(?:-webkit-)?app-region:drag\]$/u;
+const DRAG_UTILITY = /^\[(?:-webkit-)?app-region:drag\]$/iu;
 
 export interface DragRegion {
   readonly strip: string;
   readonly line: number;
 }
 
-function cssDragRegions(text: string): readonly DragRegion[] {
-  return scanCss(text).blocks.flatMap((block) =>
-    block.declarations
-      .filter(
-        (declaration) =>
-          DRAG_PROPERTY.test(declaration.property) && DRAG_VALUE.test(declaration.value),
-      )
-      .map((declaration) => ({
-        strip: resolvedSelector(block).replace(/\s+/gu, " "),
-        line: declaration.line,
-      })),
-  );
+function draggingClasses(classes: string): readonly string[] | undefined {
+  if (!isClassList(classes)) return undefined;
+  const tokens = classes.split(/\s+/u).filter((token) => token.length > 0);
+  return tokens.some((token) => DRAG_UTILITY.test(utilityOf(token))) ? tokens : undefined;
 }
 
-function classDragRegions(file: string, text: string): readonly DragRegion[] {
-  return moduleStrings(file, text).flatMap((string) => {
-    if (!isClassList(string.text)) return [];
-    const tokens = string.text.split(/\s+/u).filter((token) => token.length > 0);
-    if (!tokens.some((token) => DRAG_UTILITY.test(utilityOf(token)))) return [];
-    return [{ strip: tokens[0] ?? "", line: string.line }];
-  });
+function blockDragRegions(block: CssBlock): readonly DragRegion[] {
+  const strip = resolvedSelector(block).replace(/\s+/gu, " ");
+  const declared = block.declarations
+    .filter(
+      (declaration) =>
+        DRAG_PROPERTY.test(declaration.property) && DRAG_VALUE.test(declaration.value),
+    )
+    .map((declaration) => ({ strip, line: declaration.line }));
+  const applied = block.applies
+    .filter((apply) => draggingClasses(apply.classes) !== undefined)
+    .map((apply) => ({ strip, line: apply.line }));
+  return [...declared, ...applied];
 }
 
-export function dragRegions(file: string, text: string): readonly DragRegion[] {
-  if (!isWatched(file)) return [];
-  return CSS_SOURCE.test(file) ? cssDragRegions(text) : classDragRegions(file, text);
+function classDragRegion(
+  file: string,
+  string: { readonly text: string; readonly line: number },
+): DragRegion | undefined {
+  const tokens = draggingClasses(string.text);
+  if (tokens === undefined) return undefined;
+  const strips = TITLE_STRIPS[file] ?? {};
+  const strip = tokens.find((token) => strips[token] !== undefined) ?? tokens[0] ?? "";
+  return { strip, line: string.line };
 }
 
 function isTitleStrip(file: string, region: DragRegion): boolean {
@@ -1037,17 +1040,20 @@ export function styleSuppressionLines(text: string): readonly number[] {
     .map((comment) => comment.line);
 }
 
-export function styleViolations(
-  file: string,
-  text: string,
-  names: ThemeNames,
-): readonly StyleViolation[] {
-  if (!isWatched(file)) return [];
+export interface StyleReport {
+  readonly violations: readonly StyleViolation[];
+  readonly drags: readonly DragRegion[];
+}
+
+export function styleReport(file: string, text: string, names: ThemeNames): StyleReport {
+  if (!isWatched(file)) return { violations: [], drags: [] };
   const violations: StyleViolation[] = [];
+  const drags: DragRegion[] = [];
   if (CSS_SOURCE.test(file)) {
     const { blocks } = scanCss(text);
     const capped = capsCrumbs(blocks);
     for (const block of blocks) {
+      drags.push(...blockDragRegions(block));
       if (block.declarations.length > 0 && hasOverAnySubject(block)) {
         violations.push({
           rule: STYLE_RULE.HAS_OVER_ANY,
@@ -1093,15 +1099,20 @@ export function styleViolations(
   } else {
     for (const string of moduleStrings(file, text)) {
       violations.push(...classViolations(string.text, string.line, names));
+      const region = classDragRegion(file, string);
+      if (region !== undefined) drags.push(region);
     }
   }
-  for (const region of dragRegions(file, text)) {
+  for (const region of drags) {
     if (isTitleStrip(file, region)) continue;
     violations.push({ rule: STYLE_RULE.DRAG_REGION, line: region.line, excerpt: region.strip });
   }
-  return violations.filter(
-    (violation) =>
-      RULE_SCOPES[violation.rule]?.test(file) !== false &&
-      !RULE_EXEMPT_FOLDERS[violation.rule]?.some((folder) => file.startsWith(folder)),
-  );
+  return {
+    violations: violations.filter(
+      (violation) =>
+        RULE_SCOPES[violation.rule]?.test(file) !== false &&
+        !RULE_EXEMPT_FOLDERS[violation.rule]?.some((folder) => file.startsWith(folder)),
+    ),
+    drags,
+  };
 }
