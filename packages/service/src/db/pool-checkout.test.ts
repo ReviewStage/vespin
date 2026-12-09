@@ -37,9 +37,11 @@ it.effect(
     Effect.gen(function* () {
       const { tracer, checkoutUnder } = recordingTracer();
       const permits = yield* Semaphore.make(POOL_SIZE);
+
       const take = Effect.acquireRelease(Effect.interruptible(Effect.as(permits.take(1), {})), () =>
         permits.release(1),
       );
+
       const checkout = watchedCheckouts(POOL_SIZE, "postgres");
 
       const traced = <A>(procedure: string, effect: Effect.Effect<A>) =>
@@ -57,10 +59,12 @@ it.effect(
       const sidebar = yield* holding("live.sidebar", 2_000);
       yield* TestClock.adjust(100);
       const inbox = yield* holding("live.inboxItems", 0);
+
       const abandoned = yield* traced(
         "live.abandoned",
         Effect.timeoutOption(Effect.scoped(checkout(take)), 300),
       );
+
       yield* TestClock.adjust(2_000);
       yield* Fiber.joinAll([tasks, sidebar, inbox, abandoned]);
       const later = yield* holding("live.later", 0);
