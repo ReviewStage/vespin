@@ -46,6 +46,7 @@ export const MANAGER_SAID_EDIT = {
   NOT_OWN: "not-own",
   ASKED: "asked",
   REPLIED: "replied",
+  GROWING: "growing",
 } as const;
 
 export type ManagerSaidEdit =
@@ -458,13 +459,16 @@ const editSaidText = SqlSchema.findAll({
     ),
 });
 
+const SaidStandingSchema = Schema.Struct({
+  authorKind: Schema.Literals(Object.values(MANAGER_CHAT_AUTHOR)),
+  asked: Schema.Boolean,
+  replied: Schema.Boolean,
+  growing: Schema.Boolean,
+});
+
 const findSaidStanding = SqlSchema.findOneOption({
   Request: Schema.Struct({ agentId: Schema.String, id: Schema.String }),
-  Result: Schema.Struct({
-    authorKind: Schema.Literals(Object.values(MANAGER_CHAT_AUTHOR)),
-    asked: Schema.Boolean,
-    replied: Schema.Boolean,
-  }),
+  Result: SaidStandingSchema,
   execute: ({ agentId, id }) =>
     Database.use((db) =>
       db
@@ -472,6 +476,7 @@ const findSaidStanding = SqlSchema.findOneOption({
           authorKind: chatColumns.authorKind,
           asked: sql<boolean>`${inboxMessage.itemId} is not null or ${saidAskedSql}`,
           replied: sql<boolean>`${saidRepliedSql}`,
+          growing: inboxMessage.growing,
         })
         .from(inboxMessage)
         .where(and(eq(chatColumns.agentId, agentId), eq(chatColumns.id, id)))
@@ -987,7 +992,23 @@ export function editManagerChatMessage(
   );
 }
 
+function saidRefusalOf(standing: Option.Option<typeof SaidStandingSchema.Type>): ManagerSaidEdit {
+  if (Option.isNone(standing)) return { status: MANAGER_SAID_EDIT.NO_MESSAGE };
+  const { authorKind, asked, replied, growing } = standing.value;
+
+  if (authorKind !== MANAGER_CHAT_AUTHOR.AGENT) return { status: MANAGER_SAID_EDIT.NOT_OWN };
+
+  if (asked) return { status: MANAGER_SAID_EDIT.ASKED };
+
+  if (replied) return { status: MANAGER_SAID_EDIT.REPLIED };
+
+  if (growing) return { status: MANAGER_SAID_EDIT.GROWING };
+
+  return { status: MANAGER_SAID_EDIT.NO_MESSAGE };
+}
+
 export interface ManagerSaidEditWrite {
+  readonly userId: string;
   readonly managerId: string;
   readonly messageId: string;
   readonly text: string;
@@ -995,25 +1016,25 @@ export interface ManagerSaidEditWrite {
 }
 
 export function editManagerSaid(edit: ManagerSaidEditWrite): AgentStoreEffect<ManagerSaidEdit> {
-  const { managerId, messageId, text, now } = edit;
+  const { userId, managerId, messageId, text, now } = edit;
 
-  return Effect.gen(function* () {
-    const [edited] = yield* editSaidText({ agentId: managerId, id: messageId, text, now });
+  return Effect.flatMap(SqlClient.SqlClient, (client) =>
+    client.withTransaction(
+      Effect.gen(function* () {
+        if (Option.isNone(yield* lockChat({ userId, agentId: managerId }))) {
+          return { status: MANAGER_SAID_EDIT.NO_MESSAGE } as const;
+        }
 
-    if (edited !== undefined) return { status: MANAGER_SAID_EDIT.EDITED, message: edited };
-    const standing = yield* findSaidStanding({ agentId: managerId, id: messageId });
+        const [edited] = yield* editSaidText({ agentId: managerId, id: messageId, text, now });
 
-    if (Option.isNone(standing)) return { status: MANAGER_SAID_EDIT.NO_MESSAGE };
-    const { authorKind, asked, replied } = standing.value;
+        if (edited !== undefined) {
+          return { status: MANAGER_SAID_EDIT.EDITED, message: edited } as const;
+        }
 
-    if (authorKind !== MANAGER_CHAT_AUTHOR.AGENT) return { status: MANAGER_SAID_EDIT.NOT_OWN };
-
-    if (asked) return { status: MANAGER_SAID_EDIT.ASKED };
-
-    if (replied) return { status: MANAGER_SAID_EDIT.REPLIED };
-
-    return { status: MANAGER_SAID_EDIT.NO_MESSAGE };
-  });
+        return saidRefusalOf(yield* findSaidStanding({ agentId: managerId, id: messageId }));
+      }),
+    ),
+  );
 }
 
 export function readManagerChatMessageByKey(

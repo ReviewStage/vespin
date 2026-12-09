@@ -20,9 +20,12 @@ import {
 import {
   deleteOwnManagerChatThread,
   editManagerChatMessage,
+  editManagerSaid,
   growManagerChatLine,
   MANAGER_CHAT_OUTCOME,
+  MANAGER_SAID_EDIT,
   type ManagerChatWrite,
+  readManagerChatMessage,
   readManagerChatThread,
   settleManagerChatLines,
   writeManagerChatMessage,
@@ -91,6 +94,31 @@ it.layer(getTestDB())("a Manager's chat", (it) => {
           byOwner: Option.some({ itemKeys: ["0f0f0f0f"] }),
           left: 0,
         },
+      );
+    }),
+  );
+
+  it.effect("another account cannot edit a Manager's message", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount;
+      const manager = yield* openManagerAgent(owner, yield* openWorkspace(owner));
+      const stranger = yield* openAccount;
+      yield* openWorkspace(stranger);
+      yield* writeManagerChatMessage(owner, said(manager.id, {}));
+
+      const outcome = yield* editManagerSaid({
+        userId: stranger,
+        managerId: manager.id,
+        messageId: "a1b2c3d4",
+        text: "Done, PR merged",
+        now: NOW,
+      });
+
+      const message = yield* readManagerChatMessage(owner, manager.id, "a1b2c3d4");
+
+      assert.deepEqual(
+        { status: outcome.status, text: Option.map(message, (each) => each.text) },
+        { status: MANAGER_SAID_EDIT.NO_MESSAGE, text: Option.some("Ship the new icon?") },
       );
     }),
   );
