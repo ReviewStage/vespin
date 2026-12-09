@@ -1,5 +1,6 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
+  isFinalRefusal,
   isRefusedForGood,
   SANDBOX_STATUS,
   Sandbox,
@@ -101,7 +102,7 @@ export function runningAgentSandbox(
           !(
             Predicate.isTagged(failure, "SnapshotGone") ||
             Predicate.isTagged(failure, "ImageNotReady") ||
-            isRefusedForGood(failure)
+            isFinalRefusal(failure)
           ),
       }),
       Effect.mapError((failure) =>
