@@ -144,7 +144,6 @@ import {
   accountFastOffer,
   agentMachineChoice,
   agentRuntimeChoice,
-  deviceRunsVms,
   LocalAgentRefused,
   localAgentRuntimeChoice,
   macProvidersOf,
@@ -714,20 +713,25 @@ const deviceSandboxOf = Effect.fnUntraced(function* (
   { deviceId, name }: { readonly deviceId: string; readonly name: string },
 ): Effect.fn.Return<SandboxProviderKey | null, HostedRefusal, DatabaseServices> {
   if (!(yield* experimentOnIn(workspaceId, EXPERIMENT.HOST_VMS))) return null;
-  const machine = yield* hostedStoreOrUnavailable(hostMachineOf(userId, deviceId));
 
-  if (Option.isSome(machine) && machine.value.vmsUnavailable !== null) {
+  const machine = Option.getOrUndefined(
+    yield* hostedStoreOrUnavailable(hostMachineOf(userId, deviceId)),
+  );
+
+  if (machine !== undefined && machine.vmsUnavailable !== null) {
     return yield* Effect.fail(
       localAgentRefused(LOCAL_AGENT_REFUSAL.VMS_UNAVAILABLE, {
         name,
-        vmsUnavailable: machine.value.vmsUnavailable,
+        vmsUnavailable: machine.vmsUnavailable,
       }),
     );
   }
 
-  const runsVms = yield* hostedStoreOrUnavailable(deviceRunsVms(userId, deviceId));
+  if (machine?.runsVms !== true) {
+    return yield* Effect.fail(localAgentRefused(LOCAL_AGENT_REFUSAL.VMS_UNREPORTED, { name }));
+  }
 
-  return runsVms ? SANDBOX_PROVIDER.HOST : null;
+  return SANDBOX_PROVIDER.HOST;
 });
 
 const defaultPlaceOf = Effect.fnUntraced(function* (

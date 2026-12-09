@@ -423,9 +423,6 @@ const deviceRegistered = (userId: string, deviceId: string, capability: DeviceCa
 const signsInOwnGithub = (userId: string, deviceId: string) =>
   deviceRegistered(userId, deviceId, DEVICE_CAPABILITY.GITHUB_SIGN_IN);
 
-export const deviceRunsVms = (userId: string, deviceId: string) =>
-  deviceRegistered(userId, deviceId, DEVICE_CAPABILITY.RUNS_VMS);
-
 const byPlace = (a: ProviderKeyRow, b: ProviderKeyRow): number =>
   a.position - b.position || a.createdAt.getTime() - b.createdAt.getTime();
 
