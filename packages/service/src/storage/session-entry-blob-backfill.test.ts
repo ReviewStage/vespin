@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { settleSessionBlobBackfill } from "@repo/database/models/claude-session-blob-backfill";
 import {
   loadSessionEntryPage,
   type SessionEntry,
@@ -16,6 +17,7 @@ import {
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { memoryBlobStore } from "../testing/blob-store-fake.js";
+import { BlobStore } from "./blob-store.js";
 import { moveSessionEntriesToBlob } from "./session-entry-blob-backfill.js";
 import { restoredSessionEntries } from "./session-entry-blobs.js";
 
@@ -75,6 +77,46 @@ it.layer(Layer.mergeAll(getTestDB(), blobs.layer))("the session entry backfill",
         },
         { moved: 1, keys: [1, 0], loaded: [image, plain] },
       );
+    }),
+  );
+
+  it.effect("leaves an entry changed while its strings were written as it was changed", () =>
+    Effect.gen(function* () {
+      const userId = yield* openAccount;
+      const conversationId = yield* openAgentConversation(userId, yield* openWorkspace(userId));
+      const db = yield* Database;
+      const changed = toolResult(randomBytes(9_000).toString("base64"));
+
+      const [row] = yield* db
+        .insert(claudeSessionEntries)
+        .values({ conversationId, ...KEY, entry: toolResult(PNG_BASE64) })
+        .returning({ id: claudeSessionEntries.id });
+
+      const store = yield* Effect.service(BlobStore);
+
+      const changing = {
+        ...store,
+        put: (pathname: string, bytes: Uint8Array, contentType: string) =>
+          Effect.andThen(
+            Effect.orDie(
+              db
+                .update(claudeSessionEntries)
+                .set({ entry: changed })
+                .where(eq(claudeSessionEntries.id, row?.id ?? 0)),
+            ),
+            store.put(pathname, bytes, contentType),
+          ),
+      };
+
+      yield* settleSessionBlobBackfill(0);
+      yield* Effect.provideService(moveSessionEntriesToBlob(), BlobStore, changing);
+
+      const [kept] = yield* db
+        .select({ entry: claudeSessionEntries.entry, blobKeys: claudeSessionEntries.blobKeys })
+        .from(claudeSessionEntries)
+        .where(eq(claudeSessionEntries.id, row?.id ?? 0));
+
+      assert.deepEqual(kept, { entry: changed, blobKeys: null });
     }),
   );
 });

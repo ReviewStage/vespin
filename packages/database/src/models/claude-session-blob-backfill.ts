@@ -1,4 +1,4 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
@@ -73,11 +73,11 @@ const findLastId = SqlSchema.findOne({
 
 const findEntry = SqlSchema.findOneOption({
   Request: Schema.Struct({ id: Schema.Number }),
-  Result: Schema.Struct({ entry: EntrySchema }),
+  Result: Schema.Struct({ entry: EntrySchema, version: Schema.String }),
   execute: ({ id }) =>
     Database.use((db) =>
       db
-        .select({ entry: claudeSessionEntries.entry })
+        .select({ entry: claudeSessionEntries.entry, version: sql<string>`xmin::text` })
         .from(claudeSessionEntries)
         .where(and(eq(claudeSessionEntries.id, id), isNull(claudeSessionEntries.blobKeys))),
     ),
@@ -86,17 +86,24 @@ const findEntry = SqlSchema.findOneOption({
 const rewriteEntry = SqlSchema.findAll({
   Request: Schema.Struct({
     id: Schema.Number,
+    version: Schema.String,
     entry: EntrySchema,
     blobKeys: Schema.Array(Schema.String),
     blobBytes: Schema.Number,
   }),
   Result: Schema.Struct({ id: Schema.Number }),
-  execute: ({ id, entry, blobKeys, blobBytes }) =>
+  execute: ({ id, version, entry, blobKeys, blobBytes }) =>
     Database.use((db) =>
       db
         .update(claudeSessionEntries)
         .set({ entry, blobKeys: [...blobKeys], blobBytes })
-        .where(and(eq(claudeSessionEntries.id, id), isNull(claudeSessionEntries.blobKeys)))
+        .where(
+          and(
+            eq(claudeSessionEntries.id, id),
+            isNull(claudeSessionEntries.blobKeys),
+            sql`xmin::text = ${version}`,
+          ),
+        )
         .returning({ id: claudeSessionEntries.id }),
     ),
 });
@@ -126,16 +133,21 @@ export function lastSessionEntryId(): BackfillEffect<number> {
   );
 }
 
-export function readInlineSessionEntry(id: number): BackfillEffect<Option.Option<SessionEntry>> {
-  return Effect.map(
-    findEntry({ id }),
-    Option.map((row) => row.entry),
-  );
+export interface InlineSessionEntry {
+  readonly entry: SessionEntry;
+  readonly version: string;
+}
+
+export function readInlineSessionEntry(
+  id: number,
+): BackfillEffect<Option.Option<InlineSessionEntry>> {
+  return findEntry({ id });
 }
 
 export function rewriteSessionEntryBlobs(
   id: number,
+  version: string,
   write: SessionEntryWrite,
 ): BackfillEffect<boolean> {
-  return Effect.map(rewriteEntry({ id, ...write }), (rows) => rows.length > 0);
+  return Effect.map(rewriteEntry({ id, version, ...write }), (rows) => rows.length > 0);
 }

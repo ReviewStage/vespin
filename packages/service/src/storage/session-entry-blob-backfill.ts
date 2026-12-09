@@ -21,6 +21,7 @@ const ENTRY_MOVE = {
   MOVED: "moved",
   SKIPPED: "skipped",
   FAILED: "failed",
+  CHANGED: "changed",
   UNCONFIGURED: "unconfigured",
 } as const;
 
@@ -77,7 +78,7 @@ const moveEntry = /* @__PURE__ */ Effect.fn("storage/moveSessionEntryBlobs")(fun
   const read = yield* readInlineSessionEntry(id);
 
   if (Option.isNone(read)) return ENTRY_MOVE.SKIPPED;
-  const { writes, objects } = storedOutEntries([read.value]);
+  const { writes, objects } = storedOutEntries([read.value.entry]);
   const [write] = writes;
 
   if (objects.size === 0 || write === undefined) return ENTRY_MOVE.SKIPPED;
@@ -89,7 +90,9 @@ const moveEntry = /* @__PURE__ */ Effect.fn("storage/moveSessionEntryBlobs")(fun
 
   if (written !== true) return written;
 
-  return (yield* rewriteSessionEntryBlobs(id, write)) ? ENTRY_MOVE.MOVED : ENTRY_MOVE.SKIPPED;
+  return (yield* rewriteSessionEntryBlobs(id, read.value.version, write))
+    ? ENTRY_MOVE.MOVED
+    : ENTRY_MOVE.CHANGED;
 });
 
 function nextCursor(
@@ -98,7 +101,9 @@ function nextCursor(
   taken: readonly SessionBlobCandidate[],
   outcomes: readonly EntryMove[],
 ): number {
-  const failedAt = taken.findIndex((_, index) => outcomes[index] === ENTRY_MOVE.FAILED);
+  const failedAt = taken.findIndex(
+    (_, index) => outcomes[index] === ENTRY_MOVE.FAILED || outcomes[index] === ENTRY_MOVE.CHANGED,
+  );
 
   if (failedAt >= 0) return (taken[failedAt]?.id ?? after + 1) - 1;
 
