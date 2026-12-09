@@ -47,6 +47,7 @@ import { CustomMcpServersSection } from "./custom-mcp-servers.js";
 import { IntegrationProviderPage } from "./integration-provider-page.js";
 import { ReadFailed } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
+import { SlackConfigTokensSection } from "./slack-config-token.js";
 
 export interface IntegrationsFilter {
   readonly query: string;
@@ -308,6 +309,15 @@ export function IntegrationsSection({
   onSubChange?: ((sub: SettingsSubPage | undefined) => void) | undefined;
 }): React.JSX.Element {
   if (!signedIn) return <PageNote>{PAGE_LINE.SIGNED_OUT}</PageNote>;
+
+  if (sub === INTEGRATION_PROVIDER.SLACK) {
+    return (
+      <Stack gap={GAP.PAGE}>
+        <IntegrationProviderPage provider={sub} />
+        <SlackConfigTokensSection />
+      </Stack>
+    );
+  }
 
   if (sub !== undefined) return <IntegrationProviderPage provider={sub} />;
 

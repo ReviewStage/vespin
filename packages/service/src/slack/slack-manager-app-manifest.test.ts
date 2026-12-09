@@ -1,5 +1,6 @@
+import { MANAGER_ROLE } from "@repo/features/agent-wire";
 import { describe, expect, it } from "vitest";
-import { slackManagerAppManifest } from "./slack-manager-app-manifest.js";
+import { slackManagerAppManifest, slackManagerTitle } from "./slack-manager-app-manifest.js";
 
 const AGENT_ID = "6f1c2a7e-0b9d-4e53-8a51-2f0d3c9b7e11";
 const ORIGIN = "https://vespin.example";
@@ -98,5 +99,24 @@ describe("slackManagerAppManifest", () => {
       "Releases",
       "release-bot",
     ]);
+  });
+});
+
+describe("slackManagerTitle", () => {
+  it("names each member's Chief of Staff after its member, so two never share a Slack name, and leaves a shared Manager's title", () => {
+    const members = [
+      { userId: "dean", name: "Dean Stratakos" },
+      { userId: "charles", name: "Charles Pan" },
+    ];
+
+    const chief = { title: "Chief of Staff", managerRole: MANAGER_ROLE.CHIEF_OF_STAFF };
+
+    expect(
+      [
+        { ...chief, userId: "dean" },
+        { ...chief, userId: "charles" },
+        { title: "Release manager", managerRole: null, userId: "dean" },
+      ].map((manager) => slackManagerTitle(manager, members)),
+    ).toEqual(["Dean's Chief of Staff", "Charles's Chief of Staff", "Release manager"]);
   });
 });
