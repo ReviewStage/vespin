@@ -15,6 +15,7 @@ import {
   slackAgentThread,
   slackChannelRepository,
   slackChatMessage,
+  slackHeardMessage,
   slackInstallation,
   slackMember,
 } from "../schemas/slack-installation.js";
@@ -667,6 +668,57 @@ const findChatMessage = SqlSchema.findOneOption({
     ),
 });
 
+const SlackMessageAtSchema = Schema.Struct({
+  organizationId: Schema.String,
+  channelId: Schema.String,
+  ts: Schema.String,
+});
+
+const SlackHeardSchema = Schema.Struct({
+  agentId: Schema.String,
+  userId: Schema.String,
+  chatId: Schema.NullOr(Schema.String),
+});
+
+export type SlackHeard = typeof SlackHeardSchema.Type;
+
+const insertHeardMessage = SqlSchema.void({
+  Request: Schema.Struct({
+    ...SlackMessageAtSchema.fields,
+    ...SlackHeardSchema.fields,
+    now: Schema.Date,
+  }),
+  execute: ({ now, ...row }) =>
+    Database.use((db) =>
+      db
+        .insert(slackHeardMessage)
+        .values({ ...row, createdAt: now })
+        .onConflictDoNothing(),
+    ),
+});
+
+const findHeardMessage = SqlSchema.findOneOption({
+  Request: SlackMessageAtSchema,
+  Result: SlackHeardSchema,
+  execute: ({ organizationId, channelId, ts }) =>
+    Database.use((db) =>
+      db
+        .select({
+          agentId: slackHeardMessage.agentId,
+          userId: slackHeardMessage.userId,
+          chatId: slackHeardMessage.chatId,
+        })
+        .from(slackHeardMessage)
+        .where(
+          and(
+            eq(slackHeardMessage.organizationId, organizationId),
+            eq(slackHeardMessage.channelId, channelId),
+            eq(slackHeardMessage.ts, ts),
+          ),
+        ),
+    ),
+});
+
 const setChatRoot = SqlSchema.findOneOption({
   Request: Schema.Struct({
     ...ThreadOfAgentSchema.fields,
@@ -1040,6 +1092,20 @@ export function slackPostOfChatMessage(
   chatId: string,
 ): TaskStoreEffect<Option.Option<SlackPost>> {
   return findChatMessage({ agentId, chatId });
+}
+
+export function recordSlackHeardMessage(
+  heard: typeof SlackMessageAtSchema.Type & SlackHeard,
+): TaskStoreEffect<void> {
+  return Effect.flatMap(DateTime.nowAsDate, (now) => insertHeardMessage({ ...heard, now }));
+}
+
+export function slackHeardMessageAt(
+  organizationId: string,
+  channelId: string,
+  ts: string,
+): TaskStoreEffect<Option.Option<SlackHeard>> {
+  return findHeardMessage({ organizationId, channelId, ts });
 }
 
 export function claimSlackThreadChatRoot(

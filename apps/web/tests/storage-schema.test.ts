@@ -137,6 +137,7 @@ const DECLARED_TABLES = [
   "slack_channel_repository",
   "slack_chat_message",
   "slack_config_token",
+  "slack_heard_message",
   "slack_installation",
   "slack_manager_app",
   "slack_member",

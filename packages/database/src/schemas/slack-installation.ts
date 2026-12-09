@@ -130,3 +130,26 @@ export const slackChatMessage = pgTable(
     }).onDelete("cascade"),
   ],
 );
+
+export const slackHeardMessage = pgTable(
+  "slack_heard_message",
+  {
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => slackInstallation.organizationId, { onDelete: "cascade" }),
+    channelId: text("channel_id").notNull(),
+    ts: text("ts").notNull(),
+    agentId: uuid("agent_id")
+      .notNull()
+      .references(() => agentTable.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    chatId: text("chat_id"),
+    createdAt: timestamptz("created_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.organizationId, t.channelId, t.ts] }),
+    index("slack_heard_message_agent_id").on(t.agentId),
+  ],
+);

@@ -473,6 +473,106 @@ function managerRequest(
   );
 }
 
+function slackEdit(
+  slackUserId: string,
+  edit: {
+    readonly ts: string;
+    readonly threadTs: string;
+    readonly before: string;
+    readonly after: string;
+  },
+): Request {
+  const editedTs = "1700000099.000100";
+
+  return slackEvent({
+    type: "event_callback",
+    team_id: "T0001",
+    event_id: `Ev${randomUUID()}`,
+    authorizations: [{ user_id: "UBOT" }],
+    event: {
+      type: "message",
+      subtype: "message_changed",
+      hidden: true,
+      channel: "C0001",
+      channel_type: "channel",
+      ts: editedTs,
+      message: {
+        type: "message",
+        user: slackUserId,
+        text: edit.after,
+        ts: edit.ts,
+        thread_ts: edit.threadTs,
+        edited: { user: slackUserId, ts: editedTs },
+      },
+      previous_message: {
+        type: "message",
+        user: slackUserId,
+        text: edit.before,
+        ts: edit.ts,
+        thread_ts: edit.threadTs,
+      },
+    },
+  });
+}
+
+const openThreadAgent = (threadTs: string) =>
+  Effect.gen(function* () {
+    const owner = yield* openGithubUser();
+    yield* connectAgentApiKeys(owner);
+    const task = yield* startTask(owner, { name: "Login flake" });
+
+    const started = yield* createAgent(owner, {
+      taskId: task.id,
+      idempotencyKey: randomUUID(),
+      model: "anthropic/claude-opus-5.5",
+      effort: "high",
+      descriptionSnapshot: "# Login flake\n",
+      prompt: null,
+      repository: null,
+      runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+      payer: AGENT_PAYER.API_KEY,
+    });
+
+    assert.ok(Option.isSome(started));
+    const agent = started.value.agent;
+    yield* claimRuntimeSession(
+      { userId: owner, conversationId: agent.conversationId },
+      `wrun_${randomUUID()}`,
+      yield* DateTime.nowAsDate,
+    );
+    yield* linkSlackInstallation({
+      organizationId: task.workspaceId,
+      teamId: "T0001",
+      teamName: "Team",
+      userId: owner,
+    });
+    yield* recordSlackAgentThread({
+      organizationId: task.workspaceId,
+      channelId: "C0001",
+      threadTs,
+      agentId: agent.id,
+      userId: owner,
+      origin: SLACK_THREAD_ORIGIN.START,
+    });
+
+    return { owner, agent, slackUserId: `U-${yield* ownerEmail(owner)}` };
+  });
+
+const conversationWords = (conversationId: string) =>
+  Effect.map(
+    Effect.flatMap(Database, (database) =>
+      database
+        .select({ parts: messages.parts })
+        .from(messages)
+        .where(eq(messages.conversationId, conversationId))
+        .orderBy(messages.seq),
+    ),
+    (rows) =>
+      rows.map(({ parts }) =>
+        parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join(""),
+      ),
+  );
+
 it.layer(SUITE)("our Slack route", (it) => {
   it.effect("a Manager's app takes events and presses only when signed with its own secret", () =>
     Effect.gen(function* () {
@@ -1130,6 +1230,123 @@ it.layer(SUITE)("our Slack route", (it) => {
 
       assert.deepEqual(posted(sharedCalls.slice(sharedPosts)), []);
       assert.deepEqual(posted(ownCalls), [["C0001", "1700000009.000100"]]);
+    });
+  });
+
+  it.effect(
+    "an edit in Slack of a message a Manager heard rewrites its chat copy, marked edited",
+    () => {
+      const calls: SlackCall[] = [];
+
+      const bot = Layer.succeed(
+        SlackBot,
+        slackBotOver(
+          fakeSlack(calls, "1700000007.000100", { "1700000007.000200": "1700000007.000100" }),
+        ),
+      );
+
+      return Effect.gen(function* () {
+        const owner = yield* openGithubUser();
+        yield* connectAgentApiKeys(owner);
+        const task = yield* startTask(owner, { name: "Pricing page" });
+        yield* linkSlackInstallation({
+          organizationId: task.workspaceId,
+          teamId: "T0001",
+          teamName: "Team",
+          userId: owner,
+        });
+        const manager = yield* openManagerAgent(owner, task.workspaceId);
+        const slackUserId = `U-${yield* ownerEmail(owner)}`;
+
+        yield* runSendSlackMessage(
+          { caller: { kind: AGENT_CALLER.AGENT, agent: manager }, clientKey: "call-1" },
+          { text: "Pricing ships Friday.", channel: "C0001" },
+          () => Promise.reject(new Error("no sandbox")),
+        ).pipe(Effect.provide(bot));
+
+        const reply = { ts: "1700000007.000200", threadTs: "1700000007.000100" };
+        yield* answer(
+          bot,
+          threadReply(slackUserId, "is pricing on track?", reply.ts, reply.threadTs),
+        );
+        yield* answer(
+          bot,
+          slackEdit(slackUserId, {
+            ...reply,
+            before: "is pricing on track?",
+            after: "is pricing still on track for Friday?",
+          }),
+        );
+
+        const chat = yield* (yield* Database)
+          .select({ text: chatColumns.text, editedAt: chatColumns.editedAt })
+          .from(inboxMessage)
+          .where(eq(inboxMessage.agentId, manager.id))
+          .orderBy(inboxMessage.seq);
+
+        assert.deepEqual(
+          chat.map(({ text, editedAt }) => ({ text, edited: editedAt !== null })),
+          [
+            { text: "Pricing ships Friday.", edited: false },
+            { text: "is pricing still on track for Friday?", edited: true },
+          ],
+        );
+      });
+    },
+  );
+
+  it.effect(
+    "an edit in Slack of a message a coding agent heard reaches it with the new words",
+    () => {
+      const calls: SlackCall[] = [];
+      const bot = Layer.succeed(SlackBot, slackBotOver(fakeSlack(calls)));
+
+      return Effect.gen(function* () {
+        const heard = { ts: "1700000005.000200", threadTs: "1700000005.000100" };
+        const { agent, slackUserId } = yield* openThreadAgent(heard.threadTs);
+
+        yield* answer(
+          bot,
+          threadReply(slackUserId, "fix the login flake", heard.ts, heard.threadTs),
+        );
+        yield* answer(
+          bot,
+          slackEdit(slackUserId, {
+            ...heard,
+            before: "fix the login flake",
+            after: "fix the signup flake",
+          }),
+        );
+
+        const words = yield* conversationWords(agent.conversationId);
+
+        assert.equal(words.length, 2);
+        assert.equal(
+          words[1],
+          "A member edited their message in the Slack thread you were started from, channel `C0001`, message `1700000005.000200`. Treat the new wording as what they meant.\n\nBefore:\n\nfix the login flake\n\nAfter:\n\nfix the signup flake",
+        );
+      });
+    },
+  );
+
+  it.effect("an edit in Slack of a message no agent heard reaches no agent", () => {
+    const calls: SlackCall[] = [];
+    const bot = Layer.succeed(SlackBot, slackBotOver(fakeSlack(calls)));
+
+    return Effect.gen(function* () {
+      const { agent, slackUserId } = yield* openThreadAgent("1700000008.000100");
+
+      yield* answer(
+        bot,
+        slackEdit(slackUserId, {
+          ts: "1700000008.000200",
+          threadTs: "1700000008.000100",
+          before: "fix the login flake",
+          after: "fix the signup flake",
+        }),
+      );
+
+      assert.deepEqual(yield* conversationWords(agent.conversationId), []);
     });
   });
 });
