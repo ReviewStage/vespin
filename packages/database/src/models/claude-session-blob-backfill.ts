@@ -21,7 +21,7 @@ export const SESSION_BLOB_BACKFILL_PASS = {
   DONE: 3,
 } as const;
 
-export type SessionBlobBackfillPass =
+type SessionBlobBackfillPass =
   (typeof SESSION_BLOB_BACKFILL_PASS)[keyof typeof SESSION_BLOB_BACKFILL_PASS];
 
 export interface SessionBlobBackfillLease {
@@ -55,7 +55,7 @@ const leaseCursor = SqlSchema.findOneOption({
         update claude_session_blob_backfill
           set leased_until = clock_timestamp() + ${leaseMs} * interval '1 millisecond'
           where id = 1 and (leased_until is null or leased_until < clock_timestamp())
-          returning after::text as after, pass, passed::text[] as passed,
+          returning after::text as after, pass, passed,
             leased_until::text as token`,
     ),
 });
@@ -71,7 +71,7 @@ const settleCursor = SqlSchema.void({
     Database.use((db) =>
       db
         .update(claudeSessionBlobBackfill)
-        .set({ after, pass, passed: [...passed], leasedUntil: null })
+        .set({ after, pass, passed: passed.map(String), leasedUntil: null })
         .where(
           and(
             eq(claudeSessionBlobBackfill.id, 1),

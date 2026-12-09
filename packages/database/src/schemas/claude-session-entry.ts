@@ -9,7 +9,6 @@ import {
   jsonb,
   pgTable,
   primaryKey,
-  smallint,
   text,
   uuid,
 } from "drizzle-orm/pg-core";
@@ -84,8 +83,8 @@ export const claudeSessionBlobBackfill = pgTable(
   {
     id: integer("id").primaryKey().default(1),
     after: bigint("after", { mode: "number" }).notNull().default(0),
-    pass: smallint("pass").notNull().default(1),
-    passed: bigint("passed", { mode: "number" }).array().notNull().default(sql`'{}'::bigint[]`),
+    pass: integer("pass").notNull().default(1),
+    passed: text("passed").array().notNull().default(sql`'{}'::text[]`),
     leasedUntil: timestamptz("leased_until"),
   },
   (table) => [check("claude_session_blob_backfill_one", sql`${table.id} = 1`)],

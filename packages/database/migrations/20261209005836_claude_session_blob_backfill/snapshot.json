@@ -6917,7 +6917,7 @@
       "table": "claude_session_blob_backfill"
     },
     {
-      "type": "smallint",
+      "type": "integer",
       "typeSchema": null,
       "notNull": true,
       "dimensions": 0,
@@ -6930,7 +6930,7 @@
       "table": "claude_session_blob_backfill"
     },
     {
-      "type": "bigint",
+      "type": "text",
       "typeSchema": null,
       "notNull": true,
       "dimensions": 1,
