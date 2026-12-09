@@ -10,7 +10,7 @@ import {
 } from "@repo/features/device-agent-wire";
 import { HOST_SMOLVM } from "@repo/features/host-release";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { Cause, Duration, Effect, Exit, Schedule, Scope } from "effect";
+import { Cause, Duration, Effect, Exit, Schedule, Scope, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { ChildProcess, type ChildProcessSpawner } from "effect/process";
 import { Reporter } from "../effect/seams.js";
@@ -33,6 +33,8 @@ const OWNER_ONLY = 0o700;
 const SERVE_UP_WITHIN = Duration.seconds(60);
 
 const HEALTH_EVERY = Duration.millis(250);
+
+const STDERR_TAIL = 2048;
 
 export interface HostVmsOptions {
   readonly platform: DevicePlatform;
@@ -77,15 +79,26 @@ const ran = (command: string, args: readonly string[]) =>
       ChildProcess.make(command, [...args], {
         stdin: "ignore",
         stdout: "ignore",
-        stderr: "ignore",
+        stderr: "pipe",
       }),
-      (handle) => handle.exitCode,
+      (handle) =>
+        Effect.all(
+          [
+            handle.exitCode,
+            Stream.runFold(
+              Stream.decodeText(handle.stderr),
+              () => "",
+              (kept, text) => (kept + text).slice(-STDERR_TAIL),
+            ),
+          ],
+          { concurrency: 2 },
+        ),
     ),
   ).pipe(
-    Effect.flatMap((code) =>
+    Effect.flatMap(([code, stderr]) =>
       Number(code) === 0
         ? Effect.void
-        : Effect.fail(`${command} ${args.join(" ")} exited ${Number(code)}`),
+        : Effect.fail(`${command} ${args.join(" ")} exited ${Number(code)}: ${stderr.trim()}`),
     ),
   );
 
