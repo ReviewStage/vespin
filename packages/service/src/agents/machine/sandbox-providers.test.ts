@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import type { DatabaseServices } from "@repo/database/core/query";
-import { recordHostSandbox } from "@repo/database/models/host-sandboxes";
+import { markHostSandboxWanted, recordHostSandbox } from "@repo/database/models/host-sandboxes";
+import { HOST_SANDBOX_STATE } from "@repo/database/schemas/host-sandbox";
 import { getTestDB, hostSandboxOn, openAccount, openHost } from "@repo/database/testing";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER } from "@repo/wire";
@@ -38,6 +39,25 @@ it.layer(getTestDB())("the sandbox providers", (it) => {
       assert.equal(before, undefined);
       assert.equal(after?.name, row.name);
       assert.equal(inCloud?.name, "agent-sandbox-cloud");
+    }),
+  );
+
+  it.effect("send a name back to the cloud once its host VM is deleted", () =>
+    Effect.gen(function* () {
+      const { cloud, host, api } = yield* openProviders;
+      const onHost = yield* openHost(yield* openAccount);
+      const row = hostSandboxOn(onHost, {});
+
+      host.stand({ name: row.name });
+      yield* recordHostSandbox(row);
+      yield* api.get(row.name);
+      yield* api.deleteDrive(row.name);
+      yield* markHostSandboxWanted(row.name, HOST_SANDBOX_STATE.DELETED);
+      cloud.stand({ name: row.name, tags: { on: "cloud" } });
+
+      const after = yield* api.get(row.name);
+
+      assert.deepEqual(after?.tags, { on: "cloud" });
     }),
   );
 });

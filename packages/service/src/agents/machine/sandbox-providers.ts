@@ -28,7 +28,7 @@ function nameOf(target: SandboxTarget): string {
 function providerOfName(context: Context.Context<DatabaseServices>) {
   const onHosts = new Set<string>();
 
-  return (call: SandboxCall, name: string): Effect.Effect<SandboxProviderKey, SandboxError> => {
+  const of = (call: SandboxCall, name: string): Effect.Effect<SandboxProviderKey, SandboxError> => {
     if (onHosts.has(name)) return Effect.succeed(SANDBOX_PROVIDER.HOST);
 
     return hostSandboxNamed(name).pipe(
@@ -53,6 +53,10 @@ function providerOfName(context: Context.Context<DatabaseServices>) {
       ),
     );
   };
+
+  const forget = (name: string) => Effect.sync(() => onHosts.delete(name));
+
+  return { of, forget };
 }
 
 export function providedSandbox(
@@ -65,7 +69,7 @@ export function providedSandbox(
     call: SandboxCall,
     name: string,
     use: (provider: SandboxService) => Effect.Effect<A, SandboxError>,
-  ) => Effect.flatMap(providerOf(call, name), (key) => use(providers[key]));
+  ) => Effect.flatMap(providerOf.of(call, name), (key) => use(providers[key]));
 
   const creating = (ask: SandboxCreate) => providers[ask.provider ?? DEFAULT_SANDBOX_PROVIDER];
 
@@ -85,7 +89,10 @@ export function providedSandbox(
     create: (ask) => creating(ask).create(ask),
     getOrCreate: (ask, onCreate) => creating(ask).getOrCreate(ask, onCreate),
     delete: (name) => via(SANDBOX_CALL.DELETE, name, (provider) => provider.delete(name)),
-    deleteDrive: (name) => via(SANDBOX_CALL.DRIVE, name, (provider) => provider.deleteDrive(name)),
+    deleteDrive: (name) =>
+      via(SANDBOX_CALL.DRIVE, name, (provider) => provider.deleteDrive(name)).pipe(
+        Effect.tap(() => providerOf.forget(name)),
+      ),
     stop: (target) => via(SANDBOX_CALL.STOP, nameOf(target), (provider) => provider.stop(target)),
     updateTags: (name, tags) =>
       via(SANDBOX_CALL.TAGS, name, (provider) => provider.updateTags(name, tags)),
