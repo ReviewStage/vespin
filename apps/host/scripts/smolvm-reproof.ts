@@ -1052,14 +1052,10 @@ const imageOf = (given: string | undefined) => {
   if (given !== undefined) return given;
   const { image } = decodePin(readFileSync(HOST_IMAGE_PIN, "utf8"));
 
-  if (UNPUBLISHED_DIGEST.test(image)) {
-    throw new Error(`${HOST_IMAGE_PIN} pins no published image yet; pass --image <ref>`);
-  }
-
-  return image;
+  return UNPUBLISHED_DIGEST.test(image) ? undefined : image;
 };
 
-const settingsOf = (): Settings => {
+const settingsOf = (): Settings | undefined => {
   const { values } = parseArgs({
     options: {
       root: { type: "string" },
@@ -1068,6 +1064,9 @@ const settingsOf = (): Settings => {
     },
   });
 
+  const image = imageOf(values.image);
+
+  if (image === undefined) return undefined;
   const root = values.root ?? process.env.APP_HOST_STATE_ROOT ?? DARWIN_HOST.stateRoot(homedir());
   const state = join(root, SMOLVM_STATE.FOLDER);
 
@@ -1075,7 +1074,7 @@ const settingsOf = (): Settings => {
     root,
     state,
     socket: join(state, ...SMOLVM_STATE.SOCKET),
-    image: imageOf(values.image),
+    image,
     archive: !values["no-archive"],
     runId: randomBytes(3).toString("hex"),
   };
@@ -1155,8 +1154,19 @@ const steps = async (run: Run) => {
 };
 
 const main = async () => {
+  const settings = settingsOf();
+
+  if (settings === undefined) {
+    process.stdout.write(
+      `${OUTCOME.FAIL} image — ${HOST_IMAGE_PIN} pins the all-zero placeholder digest, so no VM ran; pass --image <ref>\n`,
+    );
+    process.exitCode = 1;
+
+    return;
+  }
+
   const run: Run = {
-    settings: settingsOf(),
+    settings,
     created: [],
     disk: [],
     scratch: mkdtempSync(join(tmpdir(), "vespin-reproof-")),
