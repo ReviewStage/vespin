@@ -29,6 +29,11 @@ An app imports the sheets after its reset and before its utilities:
 @import "@repo/ui/styles.css"; /* every component, in the `components` layer */
 ```
 
+`styles.css` holds every component but the marketing site's: `LandingPage`,
+`PublicPage`, `LostPage`, and the site frame and foot they share are drawn by
+`@repo/ui/landing.css`, kept out of the app's boot sheet, which a page that
+draws them imports right after `styles.css`.
+
 ## Tokens
 
 Every token is a `--ui-*` custom property under `src/tokens/`.
