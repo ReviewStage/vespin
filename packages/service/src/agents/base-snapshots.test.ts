@@ -240,6 +240,39 @@ it.layer(getTestDB())("an agent's base snapshot", (it) => {
   );
 });
 
+it.layer(getTestDB())("a plan-sized provider's base snapshot", (it) => {
+  it.effect("is the one build every asked size opens", (t) =>
+    Effect.gen(function* () {
+      const sandbox = memorySandbox(
+        {},
+        { createOptions: { tags: true, restoreEnv: true, sizes: false } },
+      );
+
+      const image = yield* imageOf(yield* deployed(t, "plan-sized"), sandbox);
+      yield* Effect.ignore(image.base(8));
+
+      const built = yield* builtFor(image);
+
+      assert.equal((yield* image.base(4)).snapshotId, built);
+      assert.equal((yield* image.base(8)).snapshotId, built);
+
+      const { hash } = yield* image.provision;
+
+      const keyed = yield* Database.use((db) =>
+        db
+          .select({ vcpus: baseSnapshotTable.vcpus })
+          .from(baseSnapshotTable)
+          .where(eq(baseSnapshotTable.provisionHash, hash)),
+      );
+
+      assert.deepEqual(
+        keyed.map(({ vcpus }) => vcpus),
+        [SANDBOX_SIZE.VCPUS],
+      );
+    }),
+  );
+});
+
 it.layer(getTestDB())("an agent's expired base snapshot", (it) => {
   it.effect("is marked and built again when a create finds it gone", (t) =>
     Effect.gen(function* () {

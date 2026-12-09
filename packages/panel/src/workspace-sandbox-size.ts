@@ -1,5 +1,8 @@
 import { type SandboxVcpus, sandboxVcpusOf } from "@repo/features/sandbox-size";
-import type { WorkspaceSandboxSizeAnswer } from "@repo/features/workspace-sandbox-size-wire";
+import {
+  sandboxSizable,
+  type WorkspaceSandboxSizeAnswer,
+} from "@repo/features/workspace-sandbox-size-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { type QueryClient, queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -18,6 +21,7 @@ export function sandboxSizeQuery(workspaceId: string) {
 export interface SandboxSizeRead {
   readonly read: boolean;
   readonly vcpus: SandboxVcpus | undefined;
+  readonly sizable: boolean;
   readonly failed: boolean;
   readonly error: unknown;
   readonly retry: () => void;
@@ -35,6 +39,7 @@ export function useSandboxSize(workspaceId: string, wanted = true): SandboxSizeR
   return {
     read: answer !== undefined,
     vcpus: vcpusOf(answer),
+    sizable: answer === undefined || sandboxSizable(answer),
     failed: held.standing === HELD_STANDING.NEVER_FAILED,
     error: held,
     retry: () => retryHeld({ workspaceId }),

@@ -24,7 +24,13 @@ export const workspaceSandboxSizeContract = {
     .input(workspaceSandboxSizeQuerySchema)
     .output(EffectSchema.flip(workspaceSandboxSizeAnswerSchema)),
   put: declaredProcedure
-    .errors(refuses(HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED))
+    .errors(
+      refuses(
+        HOSTED_API_ERROR.NOT_FOUND,
+        HOSTED_API_ERROR.NOT_PERMITTED,
+        HOSTED_API_ERROR.SANDBOX_SIZE_FIXED,
+      ),
+    )
     .meta(bodyCap(PUT_BODY_BYTES))
     .meta(openapi({ method: HTTP_METHOD.PUT, path: HOSTED_SERVICE_PATH.WORKSPACE_SANDBOX_SIZE }))
     .input(exactInput(workspaceSandboxSizePutRequestSchema))

@@ -6,26 +6,40 @@ import {
 } from "@repo/database/models/workspace-sandbox-size-store";
 import { type SandboxVcpus, sandboxMemoryGb } from "@repo/features/sandbox-size";
 import type { WorkspaceSandboxSizeAnswer } from "@repo/features/workspace-sandbox-size-wire";
-import { SANDBOX_IDLE } from "@repo/sandbox";
+import { SANDBOX_IDLE, SandboxRegistry } from "@repo/sandbox";
 import { Clock, DateTime, Duration, Effect } from "effect";
 import { answeredWorkspace, managedWorkspace } from "../accounts/workspace-access.js";
 import { sandboxStoppedForSize } from "../agents/coder-host/runner-sessions.js";
 import { UNCHOSEN_SANDBOX_VCPUS } from "../agents/sandbox-home.js";
+import { workspaceSandboxProvider } from "../agents/sandbox-placement.js";
 import { afterResponse } from "../http/after-response.js";
-import { type HostedRefusal, hostedStoreOrUnavailable } from "../http/http-effect.js";
+import {
+  HOSTED_REFUSAL,
+  type HostedRefusal,
+  hostedStoreOrUnavailable,
+} from "../http/http-effect.js";
 
 const MOVE_CONCURRENCY = 4;
+
+const workspaceSizable = (workspaceId: string) =>
+  Effect.gen(function* () {
+    const provider = yield* workspaceSandboxProvider(workspaceId);
+    const sandbox = yield* (yield* SandboxRegistry).cloud(provider);
+
+    return sandbox.capabilities.sizes;
+  }).pipe(Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE));
 
 export const readSandboxSize = Effect.fn("web/readSandboxSize")(function* (
   userId: string,
   workspaceId: string,
-): Effect.fn.Return<WorkspaceSandboxSizeAnswer, HostedRefusal, DatabaseServices> {
+): Effect.fn.Return<WorkspaceSandboxSizeAnswer, HostedRefusal, DatabaseServices | SandboxRegistry> {
   const workspace = yield* answeredWorkspace(userId, workspaceId);
 
   return {
     vcpus: yield* hostedStoreOrUnavailable(
       readWorkspaceSandboxVcpus(workspace.id, UNCHOSEN_SANDBOX_VCPUS),
     ),
+    sizable: yield* workspaceSizable(workspace.id),
   };
 });
 
@@ -33,12 +47,16 @@ export const chooseSandboxSize = Effect.fn("web/chooseSandboxSize")(function* (
   userId: string,
   workspaceId: string,
   vcpus: SandboxVcpus,
-): Effect.fn.Return<WorkspaceSandboxSizeAnswer, HostedRefusal, DatabaseServices> {
+): Effect.fn.Return<WorkspaceSandboxSizeAnswer, HostedRefusal, DatabaseServices | SandboxRegistry> {
   const workspace = yield* managedWorkspace(userId, workspaceId);
+
+  if (!(yield* workspaceSizable(workspace.id)))
+    return yield* Effect.fail(HOSTED_REFUSAL.SANDBOX_SIZE_FIXED);
+
   const now = yield* DateTime.nowAsDate;
   yield* hostedStoreOrUnavailable(setWorkspaceSandboxVcpus(workspace.id, vcpus, now));
 
-  return { vcpus };
+  return { vcpus, sizable: true };
 });
 
 export const sandboxesMovedTo = (workspaceId: string, from: number, to: number) =>
