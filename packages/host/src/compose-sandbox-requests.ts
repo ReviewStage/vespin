@@ -268,8 +268,11 @@ const sessionOf = (machine: SmolvmMachine) =>
 
 const isRunning = (machine: SmolvmMachine) => machine.state === SMOLVM_MACHINE_STATE.RUNNING;
 
-const isPaused = (machine: SmolvmMachine) =>
-  machine.state === SMOLVM_MACHINE_STATE.PAUSED || machine.state === SMOLVM_MACHINE_STATE.PAUSING;
+const isPaused = (machine: SmolvmMachine) => machine.state === SMOLVM_MACHINE_STATE.PAUSED;
+
+const isPausing = (machine: SmolvmMachine) => machine.state === SMOLVM_MACHINE_STATE.PAUSING;
+
+const isPausedOrPausing = (machine: SmolvmMachine) => isPaused(machine) || isPausing(machine);
 
 const fittedToHost = (
   ask: { readonly vcpus: number; readonly memoryMib: number },
@@ -293,7 +296,7 @@ const runsUnruled = (machine: SmolvmMachine) =>
 const vmStateOf = (machine: SmolvmMachine) => {
   if (isRunning(machine)) return SANDBOX_VM_STATE.RUNNING;
 
-  return isPaused(machine) ? SANDBOX_VM_STATE.PAUSED : SANDBOX_VM_STATE.STOPPED;
+  return isPausedOrPausing(machine) ? SANDBOX_VM_STATE.PAUSED : SANDBOX_VM_STATE.STOPPED;
 };
 
 interface Woken {
@@ -889,7 +892,7 @@ const vmAnswers = (
         Effect.flatMap(standing(name), (now): Effect.Effect<Woken, AnswerFailure | VmMissing> => {
           if (isRunning(now)) return resumedClean(name, leftAcrossPause, now);
 
-          if (!isPaused(now)) return startedAfresh(name, now);
+          if (!isPausedOrPausing(now)) return startedAfresh(name, now);
 
           return tries > 1
             ? Effect.andThen(Effect.sleep(RESUME_HELD.EVERY), resumedWithin(tries - 1))
@@ -905,7 +908,7 @@ const vmAnswers = (
       (machine): Effect.Effect<Woken, AnswerFailure | VmMissing> => {
         if (isRunning(machine)) return Effect.succeed({ machine, restarted: false });
 
-        return isPaused(machine) ? resumedNatively(name) : startedAfresh(name, machine);
+        return isPausedOrPausing(machine) ? resumedNatively(name) : startedAfresh(name, machine);
       },
     );
 
@@ -931,7 +934,7 @@ const vmAnswers = (
     Effect.flatMap(standing(name), (now): Effect.Effect<void, AnswerFailure | VmMissing> => {
       if (isRunning(now)) return stoppedNow(name);
 
-      return now.state === SMOLVM_MACHINE_STATE.PAUSED || now.state === SMOLVM_MACHINE_STATE.STOPPED
+      return isPaused(now) || now.state === SMOLVM_MACHINE_STATE.STOPPED
         ? Effect.void
         : Effect.fail(new VmStepFailed({ reason: REASON.PAUSE_UNSETTLED }));
     });
@@ -939,7 +942,7 @@ const vmAnswers = (
   const paused = (name: string) =>
     standing(name).pipe(
       Effect.flatMap((machine) =>
-        isRunning(machine)
+        isRunning(machine) || isPausing(machine)
           ? smolvmPause(socket, name).pipe(
               Effect.matchEffect({
                 onFailure: () => putAwayAfterFailedPause(name),
