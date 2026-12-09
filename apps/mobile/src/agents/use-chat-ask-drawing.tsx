@@ -1,5 +1,6 @@
 import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
 import { inboxThreadOfRow } from "@repo/features/inbox-digest";
+import { waitingOnWords } from "@repo/features/inbox-feed-model";
 import { inboxThreadMessages } from "@repo/features/inbox-list-model";
 import { iosAppRouteOf } from "@repo/features/ios-app-links";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
@@ -83,6 +84,7 @@ export interface ChatAskDrawing {
   readonly asks: readonly ChatThreadAsk<Parameters<typeof rowMessageParts>[0]>[];
   readonly inboxReply: (reply: ChatInboxReply) => MessageParts | undefined;
   readonly chatAsk: (messageId: string, composed?: boolean) => ReactNode;
+  readonly chatAskWaiting: (messageId: string) => string | undefined;
   readonly threadAsk: (
     threadId: string,
     row: ReactNode,
@@ -271,6 +273,16 @@ export function useChatAskDrawing({
     [rows, thread, keptOf, readerId, links, rowFiles, openPage, inPlace],
   );
 
+  const chatAskWaiting = useCallback(
+    (messageId: string) => {
+      const row = rows.get(messageId);
+      const ask = row === undefined ? undefined : chatAskOf(rowItem(row), readerId);
+
+      return ask?.kind === CHAT_ASK.OTHER ? waitingOnWords(ask.waitsOn.name) : undefined;
+    },
+    [rows, readerId],
+  );
+
   const threadAsk = useCallback(
     (threadId: string, row: ReactNode, frame: (card: ReactNode) => ReactNode) =>
       asking.has(threadId) ? inPlace(threadId, row, frame) : row,
@@ -279,5 +291,5 @@ export function useChatAskDrawing({
 
   const askingThreads = useMemo(() => new Set(asking.keys()), [asking]);
 
-  return { asks, inboxReply, chatAsk, threadAsk, askingThreads };
+  return { asks, inboxReply, chatAsk, chatAskWaiting, threadAsk, askingThreads };
 }

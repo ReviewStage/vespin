@@ -118,7 +118,13 @@ export { type ChipNamed, ChipNamesProvider, type UseChipNames } from "./chip-nam
 
 export { type ChipPullRequestOf, ChipPullRequestsProvider } from "./chip-pull-requests.js";
 
-export { type Choice, ChoiceList, type NoneChoice } from "./choice-list.js";
+export {
+  CHOICE_LIST_LOOK,
+  type Choice,
+  ChoiceList,
+  type ChoiceListLook,
+  type NoneChoice,
+} from "./choice-list.js";
 
 export { CHOICE_MEDIA, type ChoiceMedia, type ChoiceMediaKind } from "./choice-media.js";
 

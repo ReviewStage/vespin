@@ -65,7 +65,9 @@ import {
   type BarFootItem,
   type BarMenu,
   Card,
+  CHOICE_LIST_LOOK,
   ChoiceList,
+  type ChoiceListLook,
   Composer,
   ComposerFoot,
   cardChoice,
@@ -312,6 +314,7 @@ function AskControls({
         title={
           inPlace !== undefined && ask.multiple === true ? askHeadWords(ask, undefined) : undefined
         }
+        look={inPlace !== undefined ? CHOICE_LIST_LOOK.BUTTONS : CHOICE_LIST_LOOK.ROWS}
         onChange={pick}
         repository={doors.repository}
         onOpenLink={doors.openLink}
@@ -327,7 +330,7 @@ function AskControls({
       />
     );
 
-    if (!decideButtons(ask)) return rows;
+    if (inPlace !== undefined || !decideButtons(ask)) return rows;
 
     return <AskActs rows={rows} acts={decideActs(ask, picks, pick)} />;
   }
@@ -504,7 +507,15 @@ export function heldChatAsk(
           repository: links.repository,
         };
 
-  const card = <HeldAskCard ask={shown} title={cardTitle(row.title)} links={links} doors={doors} />;
+  const card = (
+    <HeldAskCard
+      ask={shown}
+      title={cardTitle(row.title)}
+      links={links}
+      doors={doors}
+      look={CHOICE_LIST_LOOK.BUTTONS}
+    />
+  );
 
   const scoped = held?.files.scope === undefined ? card : held.files.scope(card);
 
@@ -608,11 +619,13 @@ export function HeldAskCard({
   title,
   links,
   doors,
+  look,
 }: {
   readonly ask: InboxKnownAsk;
   readonly title: string;
   readonly links: Pick<OptionMediaDoors, "repository" | "openLink">;
   readonly doors?: OptionMediaDoors | undefined;
+  readonly look?: ChoiceListLook | undefined;
 }) {
   return (
     <SteppedBack>
@@ -622,6 +635,7 @@ export function HeldAskCard({
         title={title}
         links={links}
         doors={doors}
+        look={look}
       />
     </SteppedBack>
   );

@@ -158,7 +158,18 @@ function ModelChip({
 
   const model = labelOf(pick.models, pick.model) ?? WORDS.MODEL;
 
-  return <MenuChip look={look} label={model} onOpen={onOpen} />;
+  const harness =
+    pick.models.find((option) => option.id === pick.model)?.provider ??
+    (pick.model === undefined ? undefined : providerOf(pick.model));
+
+  return (
+    <MenuChip
+      look={look}
+      label={model}
+      {...(harness === undefined ? {} : { harness })}
+      onOpen={onOpen}
+    />
+  );
 }
 
 function useModelPopover(pick: ModelPick): boolean {

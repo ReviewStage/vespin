@@ -72,13 +72,13 @@ import { type BarMenu, BarMenuButton } from "./split-view.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
 import {
+  COMPOSER_SIZE,
   GLASS_SHADOW_ROOM,
   MARK_SIZE,
   PRESS_SIZE,
   ROUND_EDGE,
   ROW_INSET,
   SPACE,
-  SPACE_OFF_GRID,
 } from "./tokens/space.js";
 import { LINE_HEIGHT_SCALE, PROSE_SIZE, TYPE_ROLE } from "./tokens/type.js";
 import { heightClass, WINDOW_SIZE_CLASS } from "./window-size-class.js";
@@ -94,7 +94,7 @@ function roundMark(round: number) {
   return [frame({ width: round - ROUND_EDGE, height: round - ROUND_EDGE })];
 }
 
-const ROUND_MARGIN = SPACE_OFF_GRID.S1_5;
+const ROUND_MARGIN = COMPOSER_SIZE.ROUND_MARGIN;
 
 function roundFrame(round: number) {
   const side = round + ROUND_MARGIN + ROUND_MARGIN;
@@ -115,8 +115,6 @@ function roundModifiers(colors: ReturnType<typeof useColors>, round: number) {
   ];
 }
 
-const DISABLED_OPACITY = 0.5;
-
 function DisabledSend() {
   const colors = useColors();
   const round = useScaledSize(SEND_SIZE);
@@ -126,11 +124,10 @@ function DisabledSend() {
     <Button
       modifiers={[
         buttonStyle("plain"),
-        foregroundStyle(colors.GROUND),
+        foregroundStyle(colors.TEXT_MUTED),
         frame({ width: round, height: round }),
-        SwiftModifiers.background(colors.TEXT, SwiftModifiers.shapes.circle()),
+        SwiftModifiers.background(colors.FILL_STRONG, SwiftModifiers.shapes.circle()),
         ...roundFrame(round),
-        SwiftModifiers.opacity(DISABLED_OPACITY),
         SwiftModifiers.disabled(true),
         accessibilityLabel("Send"),
       ]}
@@ -168,7 +165,7 @@ const FIELD_LEAST_WIDTH = PRESS_SIZE * FIELD_LEAST_PRESSES;
 
 const ON_PRESS_LINE = frame({ minHeight: PRESS_SIZE });
 
-const FIELD_LEADING = SPACE_OFF_GRID.S3_5 - BAR_EDGE;
+const FIELD_LEADING = SPACE.S3;
 
 const FIELD_ROW_GAP = BAR_FOOT_GAP;
 
@@ -289,7 +286,7 @@ const ROW_SIDES = padding({ horizontal: SPACE.S1 });
 const WAVE_HEIGHT = MARK_SIZE.WAVE;
 
 const WAVE_BAR_WIDTH = MARK_SIZE.WAVE_BAR;
-const WAVE_BAR_GAP = SPACE_OFF_GRID.S0_5;
+const WAVE_BAR_GAP = MARK_SIZE.WAVE_GAP;
 
 const WAVE_REST = 0.08;
 
@@ -880,7 +877,7 @@ function CapsuleScroll({
         spacing={TOOL_SPACING}
         modifiers={[
           onGeometryChange(({ width }) => onWhole(width)),
-          padding({ trailing: SPACE_OFF_GRID.S2_5, vertical: shadowRoom }),
+          padding({ trailing: SPACE.S2, vertical: shadowRoom }),
         ]}
       >
         {children}
@@ -1166,7 +1163,7 @@ function GlassComposer({
   const glass = [
     padding({ all: BAR_EDGE }),
     ...BAR_GLASS,
-    padding({ horizontal: BAR_MARGIN, bottom: SPACE_OFF_GRID.S2_5 }),
+    padding({ horizontal: BAR_MARGIN, bottom: SPACE.S2 }),
     ...(onDropPictures === undefined ? [] : [dropPictures(onDropPictures)]),
   ];
 

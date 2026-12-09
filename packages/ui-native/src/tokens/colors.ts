@@ -13,10 +13,13 @@ export type BrandColors = {
     | "GROUPED"
     | "RAISED"
     | "CARD"
-    | "ATTENTION_TINT"]: string;
+    | "ATTENTION_TINT"
+    | "ACCENT_WASH"]: string;
 };
 
 const ATTENTION_TINT_ALPHA = "24";
+
+const ACCENT_WASH_ALPHA = "1a";
 
 const TONE_ROLE = {
   [STATUS_TONE.NEUTRAL]: "TEXT_MUTED",
@@ -50,6 +53,7 @@ function theme(
     RAISED: colors.OVERLAY,
     CARD: card,
     ATTENTION_TINT: `${colors.ATTENTION}${ATTENTION_TINT_ALPHA}`,
+    ACCENT_WASH: `${colors.ACCENT}${ACCENT_WASH_ALPHA}`,
   };
 }
 

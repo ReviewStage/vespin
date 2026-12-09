@@ -27,15 +27,7 @@ import {
 import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { Text } from "./text.js";
 import { toneColor, useColors } from "./tokens/colors.js";
-import {
-  GLYPH_GAP,
-  LAYOUT_SIZE,
-  MARK_SIZE,
-  PRESS_SIZE,
-  RADIUS,
-  SPACE,
-  SPACE_OFF_GRID,
-} from "./tokens/space.js";
+import { GLYPH_GAP, LAYOUT_SIZE, MARK_SIZE, PRESS_SIZE, RADIUS, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 const THUMBNAIL = { SIZE: MARK_SIZE.THUMBNAIL, CORNER: RADIUS.M } as const;
@@ -72,7 +64,7 @@ function TextFileChip({
     <HStack
       spacing={SPACE.S2}
       modifiers={[
-        SwiftModifiers.padding({ leading: SPACE_OFF_GRID.S2_5, trailing: SPACE_OFF_GRID.S7 }),
+        SwiftModifiers.padding({ leading: SPACE.S3, trailing: SPACE.S8 }),
         frame({
           minHeight: THUMBNAIL.SIZE,
           maxHeight: THUMBNAIL.SIZE,
@@ -251,7 +243,7 @@ function SuggestionRow({
   return (
     <Button onPress={onPress} modifiers={[buttonStyle("plain"), accessibilityLabel(title)]}>
       <HStack
-        spacing={SPACE_OFF_GRID.S2_5}
+        spacing={GLYPH_GAP.ROW}
         modifiers={[
           frame({
             minHeight: SUGGESTION_HEIGHT,

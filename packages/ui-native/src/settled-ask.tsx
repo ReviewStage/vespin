@@ -36,7 +36,7 @@ import {
   type AskStep,
   StepList,
 } from "./ask-card.js";
-import { type Choice, ChoiceList } from "./choice-list.js";
+import { CHOICE_LIST_LOOK, type Choice, ChoiceList, type ChoiceListLook } from "./choice-list.js";
 import { CHOICE_MEDIA, type ChoiceMedia } from "./choice-media.js";
 import { GLYPH } from "./glyph.js";
 import type { PictureRef } from "./picture-source.js";
@@ -186,12 +186,14 @@ export function SettledAskCard({
   title,
   links,
   doors,
+  look = CHOICE_LIST_LOOK.ROWS,
 }: {
   readonly ask: InboxKnownAsk;
   readonly draft: InboxDraft;
   readonly title: string;
   readonly links: Pick<OptionMediaDoors, "repository" | "openLink">;
   readonly doors?: OptionMediaDoors | undefined;
+  readonly look?: ChoiceListLook | undefined;
 }): ReactNode {
   const linked = { repository: links.repository, onOpenLink: links.openLink };
 
@@ -206,6 +208,7 @@ export function SettledAskCard({
         recommended={recommendedLabels(ask)}
         picked={draft.choices}
         multiple={ask.multiple === true}
+        look={look}
         none={
           optionsCarryMedia(ask) ? { label: NONE_OF_THESE, picked: picksNone(draft) } : undefined
         }
@@ -213,7 +216,7 @@ export function SettledAskCard({
       />
     );
 
-    return decideButtons(ask) ? (
+    return look === CHOICE_LIST_LOOK.ROWS && decideButtons(ask) ? (
       <AskActs rows={rows} acts={decideActs(ask, draft.choices)} />
     ) : (
       rows
