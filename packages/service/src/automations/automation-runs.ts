@@ -15,6 +15,7 @@ import {
   settleAutomationRun,
   withAutomationLocked,
 } from "@repo/database/models/automation-store";
+import { readRunOriginsUngated } from "@repo/database/models/origins";
 import { createTaskOnce, readTask } from "@repo/database/models/task-store";
 import { automationLineMetadata, storeWriter } from "@repo/database/models/writer";
 import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
@@ -493,8 +494,20 @@ function runStartWords(automation: Automation, firedAt: Date): string {
 
 const runCause = (runId: string) =>
   Effect.map(
-    recordedOrigins({ kind: ORIGIN_KIND.AUTOMATION_RUN, runId }, null, ORIGIN_LINK_HOW.ONLY),
-    (origins): WorkCause => ({ origins }),
+    Effect.all([
+      recordedOrigins({ kind: ORIGIN_KIND.AUTOMATION_RUN, runId }, null, ORIGIN_LINK_HOW.ONLY),
+      readRunOriginsUngated(runId),
+    ]),
+    ([own, asked]): WorkCause => ({
+      origins: [
+        ...own,
+        ...asked.map((each) => ({
+          originId: each.id,
+          how: ORIGIN_LINK_HOW.INHERITED,
+          said: null,
+        })),
+      ],
+    }),
   );
 
 const runTaskOf = Effect.fnUntraced(function* (

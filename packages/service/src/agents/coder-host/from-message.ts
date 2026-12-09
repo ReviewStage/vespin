@@ -15,12 +15,7 @@ import {
   recordOrigin,
 } from "@repo/database/models/origins";
 import { ORIGIN_KIND, ORIGIN_LINK_HOW, type OriginLinkHow } from "@repo/database/origin-vocabulary";
-import {
-  AGENT_KIND,
-  FROM_MESSAGE_HOW,
-  type FromMessage,
-  MANAGER_ROLE,
-} from "@repo/features/agent-wire";
+import { AGENT_KIND, FROM_MESSAGE_HOW, type FromMessage } from "@repo/features/agent-wire";
 import { Effect, Result } from "effect";
 import { runningTurnOf } from "./manager-chat-row.js";
 
@@ -75,14 +70,10 @@ const inheritedOf = (agent: { readonly id: string }): CauseEffect<readonly Cause
     })),
   );
 
-function servedMemberOf(manager: Agent): string | null {
-  return manager.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF ? manager.userId : null;
-}
-
 const initiativeOf = (manager: Agent) =>
   recordedOrigins(
     { kind: ORIGIN_KIND.INITIATIVE, agentId: manager.id },
-    servedMemberOf(manager),
+    null,
     ORIGIN_LINK_HOW.ONLY,
   );
 
@@ -127,11 +118,9 @@ const severalOrigins = (
     ],
   );
 
-const ownOrServedInitiative = (manager: Agent): CauseEffect<readonly CauseOrigin[]> =>
+const ownOrInitiativeOrigins = (manager: Agent): CauseEffect<readonly CauseOrigin[]> =>
   Effect.flatMap(inheritedOf(manager), (own) =>
-    own.length > 0 || servedMemberOf(manager) === null
-      ? Effect.succeed(own)
-      : initiativeOf(manager),
+    own.length > 0 ? Effect.succeed(own) : initiativeOf(manager),
   );
 
 const relayedOrigins = (manager: Agent, cause: TurnCause): CauseEffect<readonly CauseOrigin[]> => {
@@ -139,7 +128,7 @@ const relayedOrigins = (manager: Agent, cause: TurnCause): CauseEffect<readonly 
     case TURN_CAUSE.SEVERAL:
       return severalOrigins(manager, cause);
     case TURN_CAUSE.NONE:
-      return ownOrServedInitiative(manager);
+      return ownOrInitiativeOrigins(manager);
     case TURN_CAUSE.LINE:
     case TURN_CAUSE.CARRIED:
       return saidOrigins(manager, cause);

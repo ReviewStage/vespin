@@ -1189,11 +1189,10 @@ export function runRunAutomation(
         found.value,
         calledId(userId, call.clientKey),
         (account) => Effect.succeed(agentSessionsAs(account)),
+        (runId) => linkRunToCaller(call, runId),
       ).pipe(Effect.result);
 
       if (Result.isFailure(ran)) return agentToolRejected(refusalWords(ran.failure));
-
-      if (ran.success.made) yield* linkRunToCaller(call, ran.success.run.id);
 
       return {
         status: ACTION_RESULT_STATUS.ACCEPTED,

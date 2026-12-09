@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import type { DatabaseServices } from "@repo/database/core/query";
+import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { readVisibleAgent } from "@repo/database/models/agent-store";
 import {
   AUTOMATION_ACCESS,
@@ -583,6 +583,8 @@ export const runAutomationNowAs = /* @__PURE__ */ Effect.fnUntraced(function* (
   automation: Automation,
   key: string,
   sessionsFor: SessionsForAccount,
+  linkCaller: (runId: string) => Effect.Effect<void, StoreFailure, DatabaseServices> = () =>
+    Effect.void,
 ): Effect.fn.Return<
   AutomationRanNow,
   HostedRefusal,
@@ -598,7 +600,11 @@ export const runAutomationNowAs = /* @__PURE__ */ Effect.fnUntraced(function* (
     }),
   );
 
-  if (Option.isSome(recorded)) yield* executeAutomationRun(sessionsFor, recorded.value);
+  if (Option.isSome(recorded)) {
+    yield* hostedStoreOrUnavailable(linkCaller(recorded.value.id));
+    yield* executeAutomationRun(sessionsFor, recorded.value);
+  }
+
   const run = yield* hostedStoreOrUnavailable(automationRunByKey(userId, automation.id, key));
 
   if (Option.isNone(run)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
