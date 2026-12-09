@@ -12,8 +12,9 @@ import { getTestDB, openWorkspace } from "@repo/database/testing";
 import { USAGE_KIND } from "@repo/database/usage-vocabulary";
 import { Sandbox, type SandboxSession, SESSION_END, type SessionEnd } from "@repo/sandbox";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { Duration, Effect } from "effect";
+import { Duration, Effect, Redacted } from "effect";
 import { TestClock } from "effect/testing";
+import { BillingEnvironment, type BillingEnvironmentValues } from "./billing-environment.js";
 import {
   consumeSandboxUsageCheck,
   endedSessionsChargedOnDelete,
@@ -22,6 +23,21 @@ import {
 
 const NOW = new Date("2026-11-16T12:00:00Z");
 const HOUR_MS = 3_600_000;
+
+const METRONOME_ON: BillingEnvironmentValues = {
+  live: true,
+  metronome: {
+    apiToken: Redacted.make("metronome-test-token"),
+    rateCardId: "rate-card-1",
+    creditProductId: "credit-product-1",
+  },
+  metronomeWebhookSecret: undefined,
+  stripeSecretKey: undefined,
+  stripeWebhookSecret: undefined,
+  exemptWorkspaceId: undefined,
+};
+
+const METRONOME_PAUSED: BillingEnvironmentValues = { ...METRONOME_ON, metronome: undefined };
 
 const WHOLE = {
   durationMs: 60_000,
@@ -152,6 +168,7 @@ it.layer(getTestDB())("sandbox sessions in the usage ledger", (it) => {
         ).pipe(
           Effect.provideService(Sandbox, memory.service),
           Effect.provideService(UsageQueues, queues.service),
+          Effect.provideService(BillingEnvironment, METRONOME_ON),
         );
 
         assert.deepEqual(yield* checkAll, [
@@ -244,9 +261,48 @@ it.layer(getTestDB())("sandbox sessions in the usage ledger", (it) => {
         yield* consumeSandboxUsageCheck(sandboxName).pipe(
           Effect.provideService(Sandbox, memory.service),
           Effect.provideService(UsageQueues, queues.service),
+          Effect.provideService(BillingEnvironment, METRONOME_ON),
         );
 
         assert.deepEqual([queues.sends.map((ids) => ids.length), queues.checks], [[1], []]);
+      }),
+  );
+
+  it.effect(
+    "charges a sandbox's ended sessions and checks again while Metronome is paused, but publishes no send",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(NOW.getTime());
+        const member = yield* openAccount;
+        const acme = yield* openWorkspace(member);
+        const sandboxName = `agent-sandbox-${randomUUID()}`;
+
+        yield* recordSandboxOwner({
+          sandboxName,
+          organizationId: acme,
+          agentId: null,
+          userId: member,
+          createdAt: NOW,
+        });
+
+        const memory = memorySandbox();
+        memory.state.sessions.push(
+          session(sandboxName, SESSION_END.STOPPED, WHOLE),
+          session(sandboxName, undefined, { durationMs: undefined }),
+        );
+
+        const queues = recordingQueues();
+
+        const run = yield* consumeSandboxUsageCheck(sandboxName).pipe(
+          Effect.provideService(Sandbox, memory.service),
+          Effect.provideService(UsageQueues, queues.service),
+          Effect.provideService(BillingEnvironment, METRONOME_PAUSED),
+        );
+
+        assert.deepEqual(
+          [run.charged, queues.sends, queues.checks.map((check) => check.sandboxName)],
+          [1, [], [sandboxName]],
+        );
       }),
   );
 });
