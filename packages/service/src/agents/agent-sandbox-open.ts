@@ -870,6 +870,9 @@ export const putAwayDeleteRetried = (
 ): Effect.Effect<boolean, SandboxError | StoreFailure, DatabaseServices> =>
   Effect.gen(function* () {
     if (!(yield* agentSandboxStillDeletePending(sandboxName))) return false;
+    const now = new Date(yield* Clock.currentTimeMillis);
+
+    if (yield* agentSandboxHeld(sandboxName, now)) return false;
     yield* api.delete(sandboxName);
     yield* recordAgentSandboxDeleted(sandboxName);
 

@@ -2671,7 +2671,9 @@ const keptForChat = (machine: MachineLifecycle, unheld: UnheldSandbox, sandboxNa
     if (!(yield* agentSandboxHeld(sandboxName, now, [AGENT_SANDBOX_BEAT_KIND.CHAT]))) return false;
     const after = yield* machine.findPlace(unheld.userId, unheld.sessionId);
 
-    return Option.isSome(after) && after.value.running !== undefined;
+    return (
+      Option.isSome(after) && after.value.name === sandboxName && after.value.running !== undefined
+    );
   }).pipe(Effect.orElseSucceed(() => false));
 
 const stoppedHolding = (
