@@ -57,8 +57,13 @@ export interface SessionEntryKey {
   readonly subpath?: string | undefined;
 }
 
+export interface StoredSessionEntry {
+  readonly entry: SessionEntry;
+  readonly blobKeys: readonly string[];
+}
+
 export interface SessionEntryPage {
-  readonly entries: readonly SessionEntry[];
+  readonly entries: readonly StoredSessionEntry[];
   readonly next: number | null;
 }
 
@@ -162,13 +167,15 @@ const findResumeStart = SqlSchema.findOneOption({
     ),
 });
 
+const BlobKeysSchema = Schema.NullOr(Schema.Array(Schema.String));
+
 const findEntries = SqlSchema.findAll({
   Request: Schema.Struct(KeyFields),
-  Result: Schema.Struct({ entry: EntrySchema }),
+  Result: Schema.Struct({ entry: EntrySchema, blobKeys: BlobKeysSchema }),
   execute: ({ userId, conversationId, projectKey, sessionId, subpath }) =>
     Database.use((db) =>
       db
-        .select({ entry: claudeSessionEntries.entry })
+        .select({ entry: claudeSessionEntries.entry, blobKeys: claudeSessionEntries.blobKeys })
         .from(claudeSessionEntries)
         .innerJoin(conversations, eq(conversations.id, claudeSessionEntries.conversationId))
         .where(
@@ -191,6 +198,7 @@ const findPage = SqlSchema.findAll({
   Result: Schema.Struct({
     id: Schema.NumberFromString,
     entry: Schema.NullOr(Schema.fromJsonString(EntrySchema)),
+    blobKeys: BlobKeysSchema,
   }),
   execute: ({ userId, conversationId, projectKey, sessionId, subpath, after, startFrom }) =>
     Effect.flatMap(SqlClient.SqlClient, (client) => {
@@ -201,7 +209,7 @@ const findPage = SqlSchema.findAll({
 
       return client`
         with recursive walk(id, n, running) as (
-          (select stored.id, 1, octet_length(stored.entry::text)::bigint
+          (select stored.id, 1, octet_length(stored.entry::text)::bigint + coalesce(stored.blob_bytes, 0)
             from claude_session_entries stored
             join conversations on conversations.id = stored.conversation_id
             where conversations.id = ${conversationId} and conversations.user_id = ${userId}
@@ -212,9 +220,10 @@ const findPage = SqlSchema.findAll({
               and ${inResume}
             order by stored.subpath, stored.id limit 1)
           union all
-          (select step.id, walk.n + 1, walk.running + octet_length(step.entry::text)
+          (select step.id, walk.n + 1,
+              walk.running + octet_length(step.entry::text) + coalesce(step.blob_bytes, 0)
             from walk cross join lateral (
-              select stored.id, stored.entry from claude_session_entries stored
+              select stored.id, stored.entry, stored.blob_bytes from claude_session_entries stored
                 where stored.conversation_id = ${conversationId}
                   and stored.project_key = ${projectKey} and stored.session_id = ${sessionId}
                   and ${ofSubpath}
@@ -226,7 +235,8 @@ const findPage = SqlSchema.findAll({
         )
         select walk.id::text as id,
           case when walk.n <= ${PAGE_ENTRIES} and (walk.n = 1 or walk.running <= ${PAGE_BYTES})
-            then stored.entry::text end as entry
+            then stored.entry::text end as entry,
+          stored.blob_keys as "blobKeys"
           from walk join claude_session_entries stored on stored.id = walk.id
           order by walk.id`;
     }),
@@ -327,6 +337,8 @@ const copyEntries = SqlSchema.void({
             opens: claudeSessionEntries.opens,
             resumeRole: claudeSessionEntries.resumeRole,
             entryUuid: claudeSessionEntries.entryUuid,
+            blobKeys: claudeSessionEntries.blobKeys,
+            blobBytes: claudeSessionEntries.blobBytes,
             createdAt: claudeSessionEntries.createdAt,
           })
           .from(claudeSessionEntries)
@@ -628,15 +640,20 @@ export function appendSessionEntries(
   });
 }
 
+function storedEntry(row: {
+  readonly entry: SessionEntry;
+  readonly blobKeys: readonly string[] | null;
+}): StoredSessionEntry {
+  return { entry: row.entry, blobKeys: row.blobKeys ?? [] };
+}
+
 export function loadSessionEntries(
   userId: string,
   conversationId: string,
   key: SessionEntryKey,
-): EntryEffect<Option.Option<readonly SessionEntry[]>> {
+): EntryEffect<Option.Option<readonly StoredSessionEntry[]>> {
   return findEntries(keyFields(userId, conversationId, key)).pipe(
-    Effect.map((rows) =>
-      rows.length > 0 ? Option.some(rows.map((row) => row.entry)) : Option.none(),
-    ),
+    Effect.map((rows) => (rows.length > 0 ? Option.some(rows.map(storedEntry)) : Option.none())),
   );
 }
 
@@ -663,13 +680,16 @@ export function loadSessionEntryPage(
     findPage({ ...fields, after, startFrom: start }),
   ).pipe(
     Effect.map((rows) => {
-      const kept: Array<{ readonly id: number; readonly entry: SessionEntry }> = [];
+      const kept: Array<{ readonly id: number; readonly stored: StoredSessionEntry }> = [];
 
-      for (const { id, entry } of rows) if (entry !== null) kept.push({ id, entry });
+      for (const { id, entry, blobKeys } of rows) {
+        if (entry !== null) kept.push({ id, stored: storedEntry({ entry, blobKeys }) });
+      }
+
       const last = kept.at(-1);
 
       return {
-        entries: kept.map((row) => row.entry),
+        entries: kept.map((row) => row.stored),
         next: kept.length < rows.length && last !== undefined ? last.id : null,
       };
     }),

@@ -331,6 +331,7 @@ it.layer(getTestDB())(
       const loaded = (userId: string, conversationId: string, key: typeof MAIN | typeof SUBAGENT) =>
         loadSessionEntries(userId, conversationId, key).pipe(
           Effect.map(Option.getOrElse(() => [])),
+          Effect.map((stored) => stored.map((row) => row.entry)),
         );
 
       const paged = (
@@ -352,7 +353,7 @@ it.layer(getTestDB())(
               options,
             );
 
-            pages.push(page.entries);
+            pages.push(page.entries.map((row) => row.entry));
             after = page.next;
           } while (after !== null);
 

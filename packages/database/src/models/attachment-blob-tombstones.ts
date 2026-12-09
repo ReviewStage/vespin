@@ -9,6 +9,7 @@ import {
 } from "../core/query.js";
 import { attachment } from "../schemas/attachment.js";
 import { attachmentBlobTombstone } from "../schemas/attachment-blob-tombstone.js";
+import { claudeSessionBlob } from "../schemas/claude-session-entry.js";
 import { armDueCheck, DUE_CHECK_KIND, transactionArmingDueChecks } from "./due-checks.js";
 
 export const ATTACHMENT_BLOB_PURGE_NUDGE = {
@@ -44,6 +45,12 @@ function purgeableBefore(db: DatabaseClient, before: SQL | Date): SQL | undefine
             ),
           ),
         ),
+    ),
+    notExists(
+      db
+        .select({ key: claudeSessionBlob.key })
+        .from(claudeSessionBlob)
+        .where(eq(claudeSessionBlob.key, attachmentBlobTombstone.key)),
     ),
   );
 }
