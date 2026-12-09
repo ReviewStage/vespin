@@ -2,6 +2,7 @@ import { AGENT_KIND, type AgentKind } from "./agent-wire.js";
 import { type InboxDigest, inboxAskingThread } from "./inbox-digest.js";
 import {
   ANSWER_TONE,
+  answerPicksNothing,
   INBOX_THREAD_EVENT,
   type InboxCloser,
   type InboxEventNames,
@@ -506,7 +507,7 @@ export function chatAnswerShown(
 ): ChatAnswerShown | undefined {
   const answers = line.message.answers ?? undefined;
 
-  if (answers === undefined) return undefined;
+  if (answers === undefined || answerPicksNothing(answers)) return undefined;
   const thread = line.askThread ?? [];
   const sent = sentStamp(answers, thread.find((message) => message.id === answers.ask)?.ask);
   const stamp = { words: sent.words, ahead: sent.tone === ANSWER_TONE.AHEAD };

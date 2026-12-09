@@ -1,6 +1,6 @@
 import { Equal, Predicate } from "effect";
 import { answeredDraft, answerOf, editedAnswers, type InboxDraft } from "./inbox-draft.js";
-import { type InboxKnownAsk, knownAsk } from "./inbox-list-model.js";
+import { answerPicksNothing, type InboxKnownAsk, knownAsk } from "./inbox-list-model.js";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -22,12 +22,6 @@ export interface InboxAnsweredAsk {
 
 function askHasControls(ask: InboxAsk): boolean {
   return ask.type !== INBOX_ASK.ANSWER || ask.fields !== undefined;
-}
-
-function picksNothing(answers: InboxAnswers): boolean {
-  const picks = [answers.steps, answers.choices, answers.values];
-
-  return answers.reply === INBOX_REPLY.ANSWERED && picks.every((each) => (each ?? []).length === 0);
 }
 
 function fieldOfValue({ label, value }: InboxFormValue): InboxField {
@@ -73,7 +67,7 @@ function answeredAskOf(
 ): InboxAnsweredAsk | undefined {
   const ask = asked === undefined ? askOfAnswers(answers) : asked;
 
-  if (ask === undefined || !knownAsk(ask) || !askHasControls(ask) || picksNothing(answers)) {
+  if (ask === undefined || !knownAsk(ask) || !askHasControls(ask) || answerPicksNothing(answers)) {
     return undefined;
   }
 
@@ -120,7 +114,9 @@ export function inboxAnsweredMarks(thread: readonly InboxMessage[]): ReadonlySet
 
       if (answers === undefined) return [message.id];
 
-      return knownAsk(ask) && (!askHasControls(ask) || picksNothing(answers)) ? [message.id] : [];
+      return knownAsk(ask) && (!askHasControls(ask) || answerPicksNothing(answers))
+        ? [message.id]
+        : [];
     }),
   );
 }

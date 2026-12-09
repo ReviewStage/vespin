@@ -24,6 +24,7 @@ import {
   type InboxThreadMessage,
   isUnread,
   knownAsk,
+  messageStamp,
   sentStamp,
 } from "@repo/features/inbox-list-model";
 import { type InboxAnsweredAsk, inboxAnsweredAsks } from "@repo/features/inbox-settled-asks";
@@ -451,7 +452,7 @@ export function rowMessageParts(
   const latestStamp =
     latest?.answers === undefined || answeredAsk === undefined
       ? undefined
-      : sentStamp(latest.answers, answeredAsk);
+      : messageStamp(latest.answers, answeredAsk);
 
   const answered = inboxAnsweredAsks(
     tail,
