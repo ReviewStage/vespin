@@ -172,6 +172,7 @@ import {
   useThreadMedia,
 } from "../inbox/use-inbox.js";
 import { type PhoneFeedEntry, useInboxFeed } from "../inbox/use-inbox-feed.js";
+import { useItemReactions } from "../inbox/use-item-marks.js";
 import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import {
   pendingThreadFile,
@@ -764,6 +765,7 @@ function ThreadDetail({
 
   const answer = useThreadAnswer(listed, readerId, openStarted);
   const later = useLater();
+  const reacting = useItemReactions(item.id, item.agentId);
   const inboxActs = useInboxActs();
   const keeping = useKeeping();
   const inStack = place.inStack;
@@ -837,11 +839,16 @@ function ThreadDetail({
 
   const persisted = new Set((item.thread ?? []).map((message) => message.id));
 
-  const laterOf = (id: string): Pick<ThreadMessage, "menu" | "reminded"> => {
+  const marksOf = (id: string): Pick<ThreadMessage, "menu" | "reminded" | "reactions"> => {
     if (!persisted.has(id)) return {};
     const subject = { kind: LATER_SUBJECT.MESSAGE, itemId: item.id, messageId: id };
+    const offered = reacting.offersOf(id);
 
-    return { menu: [later.messageGroup(subject)], reminded: later.marked(subject) };
+    return {
+      menu: [...offered.groups, later.messageGroup(subject)],
+      reminded: later.marked(subject),
+      reactions: offered.reactions,
+    };
   };
 
   const openOptionPage = useOpenOptionPage(workspaceId, openLink);
@@ -883,7 +890,7 @@ function ThreadDetail({
         onOpen: writerOpen(item.agentId, message.writer),
       },
       ...messageFiles(message, threadFiles, openOnWeb),
-      ...laterOf(message.id),
+      ...marksOf(message.id),
     };
   });
 
@@ -995,6 +1002,7 @@ function ThreadDetail({
         {APP_SIDEBAR ? <StackColumnBar bar={{ acts, menu: menuWithout(menu, acts) }} /> : null}
         {page}
         {later.sheet}
+        {reacting.sheet}
       </>,
     );
   }
@@ -1038,6 +1046,7 @@ function ThreadDetail({
         <Screen>{page}</Screen>
       </GlassDock>
       {later.sheet}
+      {reacting.sheet}
     </>,
   );
 }

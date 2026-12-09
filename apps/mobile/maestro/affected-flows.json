@@ -577,6 +577,10 @@
       ]
     },
     {
+      "paths": ["packages/ui-native/src/chat-reaction-offers.tsx"],
+      "flows": ["item-thread-react", "managers"]
+    },
+    {
       "paths": ["packages/ui-native/src/transcript.tsx", "patches/@shopify__flash-list"],
       "flows": [
         "agent",
