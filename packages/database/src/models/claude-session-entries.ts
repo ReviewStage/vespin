@@ -841,14 +841,14 @@ export function copySessionEntries(
   }).pipe(Effect.catchTag("NoSuchElementError", (error) => Effect.die(error)));
 }
 
-export function holdSessionBlobKeys(keys: readonly string[]): EntryEffect<void> {
+export function holdSessionBlobKeys(keys: readonly string[], heldAt: Date): EntryEffect<void> {
   if (keys.length === 0) return Effect.void;
 
   return Effect.asVoid(
     Database.use((db) =>
       db
         .insert(claudeSessionBlob)
-        .values(keys.map((key) => ({ key })))
+        .values(keys.map((key) => ({ key, createdAt: heldAt })))
         .onConflictDoNothing(),
     ),
   );

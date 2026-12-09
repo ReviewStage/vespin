@@ -17,7 +17,7 @@ import {
   openWorkspace,
 } from "@repo/database/testing";
 import { eq } from "drizzle-orm";
-import { Duration, Effect, Layer } from "effect";
+import { Duration, Effect, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { memoryBlobStore } from "../testing/blob-store-fake.js";
 import { purgeAttachmentBlobs } from "./attachment-blob-purge.js";
@@ -89,6 +89,11 @@ const refusingPuts = Effect.map(Effect.service(BlobStore), (store) => ({
         pathnames: [pathname],
       }),
     ),
+}));
+
+const stallingPuts = Effect.map(Effect.service(BlobStore), (store) => ({
+  ...store,
+  put: () => Effect.never,
 }));
 
 const conversationOf = (userId: string) =>
@@ -214,12 +219,46 @@ it.layer(Layer.mergeAll(getTestDB(), blobs.layer))("a transcript's base64 kept i
     }),
   );
 
+  it.effect("appended with a leading byte-order mark, loads back with it", () =>
+    Effect.gen(function* () {
+      const userId = yield* openAccount;
+      const conversationId = yield* conversationOf(userId);
+      const entry = readEntry(`\uFEFF${PNG_BASE64}`);
+
+      const { loaded } = yield* appendedAndLoaded(userId, conversationId, entry);
+
+      assert.deepEqual(loaded, [entry]);
+    }),
+  );
+
+  it.effect("appended while the store stalls, stays inline once the write deadline passes", () =>
+    Effect.gen(function* () {
+      const userId = yield* openAccount;
+      const conversationId = yield* conversationOf(userId);
+      const entry = readEntry(PNG_BASE64);
+      const stalling = yield* stallingPuts;
+
+      const appending = yield* appendedAndLoaded(userId, conversationId, entry).pipe(
+        Effect.provideService(BlobStore, stalling),
+        Effect.forkChild,
+      );
+
+      yield* TestClock.adjust(Duration.seconds(21));
+      const { loaded, storedChars } = yield* Fiber.join(appending);
+
+      assert.deepEqual(
+        { loaded, inline: storedChars > PNG_BASE64.length },
+        { loaded: [entry], inline: true },
+      );
+    }),
+  );
+
   it.effect("appended while the store refuses, stays inline and its held key is purged later", () =>
     Effect.gen(function* () {
       const userId = yield* openAccount;
       const conversationId = yield* conversationOf(userId);
       const entry = readEntry(PNG_BASE64);
-      yield* TestClock.setTime(Date.now());
+      yield* TestClock.setTime(Date.UTC(2026, 11, 8));
       const refusing = yield* refusingPuts;
 
       const { loaded, storedChars } = yield* appendedAndLoaded(userId, conversationId, entry).pipe(

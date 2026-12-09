@@ -5,7 +5,7 @@ import {
   type SessionEntryWrite,
   type StoredSessionEntry,
 } from "@repo/database/models/claude-session-entries";
-import { Effect, Option, Predicate, Schema } from "effect";
+import { Clock, Duration, Effect, Option, Predicate, Schema } from "effect";
 import {
   BLOB_STORE_FAILURE,
   BLOB_STORE_OPERATION,
@@ -21,6 +21,7 @@ const SESSION_ENTRY_BLOB = {
   WRITES_AT_ONCE: 8,
   MIN_CHARS: 8 * 1024,
   CONTENT_TYPE: "text/plain",
+  WRITE_DEADLINE: Duration.seconds(20),
 } as const;
 
 const MOVABLE_FIELD = {
@@ -33,7 +34,7 @@ const BASE64_SOURCE_TYPE = "base64";
 
 const DATA_URL_PREFIX = "data:";
 
-const utf8 = new TextDecoder("utf-8", { fatal: true });
+const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 export function sessionEntryBlobMarker(key: string): string {
   return `${SESSION_ENTRY_BLOB.MARKER_PREFIX}${key}`;
@@ -245,16 +246,20 @@ export const writtenSessionEntries = /* @__PURE__ */ Effect.fn("storage/writtenS
 
     if (objects.size === 0) return writes;
     const store = yield* BlobStore;
-    yield* holdSessionBlobKeys([...objects.keys()]);
+    yield* holdSessionBlobKeys([...objects.keys()], new Date(yield* Clock.currentTimeMillis));
 
     const written = yield* Effect.forEach(
       objects,
       ([key, text]) => store.put(key, encoder.encode(text), SESSION_ENTRY_BLOB.CONTENT_TYPE),
       { concurrency: SESSION_ENTRY_BLOB.WRITES_AT_ONCE, discard: true },
     ).pipe(
+      Effect.timeout(SESSION_ENTRY_BLOB.WRITE_DEADLINE),
       Effect.as(true),
       Effect.catchTag("BlobStoreFailure", (failure) =>
         Effect.as(logBlobStoreFailure(failure), false),
+      ),
+      Effect.catchTag("TimeoutError", () =>
+        Effect.as(Effect.logWarning("Blob store too slow: session entries kept inline"), false),
       ),
     );
 
