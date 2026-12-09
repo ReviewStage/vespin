@@ -744,6 +744,7 @@ it.layer(getTestDB())(
                 title: "Flaky tests",
                 archivedAt: null,
                 machine: AGENT_MACHINE.VERCEL,
+                sandboxProvider: null,
               };
 
               assert.deepEqual(

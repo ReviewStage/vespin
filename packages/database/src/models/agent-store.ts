@@ -2343,6 +2343,7 @@ const AGENT_HEADER_COLUMNS = {
   title: agentTable.title,
   archivedAt: agentTable.archivedAt,
   machine: agentTable.machine,
+  sandboxProvider: agentTable.sandboxProvider,
 } as const;
 
 const AgentHeaderRowSchema = Schema.Struct({
@@ -2354,6 +2355,7 @@ const AgentHeaderRowSchema = Schema.Struct({
   title: Schema.NullOr(Schema.String),
   archivedAt: Schema.NullOr(InstantColumnSchema),
   machine: Schema.Literals(Object.values(AGENT_MACHINE)),
+  sandboxProvider: Schema.NullOr(Schema.Literals(SANDBOX_PROVIDER_KEYS)),
 });
 
 const findAgentHeaderOfConversation = SqlSchema.findOneOption({
@@ -3618,7 +3620,7 @@ export function readAgentOfConversation(
 export type AgentHeader = Pick<
   Agent,
   "id" | "userId" | "organizationId" | "taskId" | "repository" | "title" | "archivedAt"
-> & { readonly machine: AgentMachineKind };
+> & { readonly machine: AgentMachineKind; readonly sandboxProvider: SandboxProviderKey | null };
 
 export function readAgentHeaderOfConversation(
   userId: string,
