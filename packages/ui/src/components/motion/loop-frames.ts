@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 
 export const LOOP_FRAMES = {
   WORKING_BREATH: "--ui-working-breath-frames",
@@ -82,13 +82,18 @@ function loadOnce(frames: LoopFrames): void {
 }
 
 export function useLoopFramesLoaded(frames: LoopFrames): boolean {
-  return useSyncExternalStore(
-    (listener) => {
+  const subscribe = useCallback(
+    (listener: () => void) => {
       listeners.add(listener);
       loadOnce(frames);
 
       return () => listeners.delete(listener);
     },
+    [frames],
+  );
+
+  return useSyncExternalStore(
+    subscribe,
     () => loaded.has(frames),
     () => false,
   );
