@@ -908,3 +908,43 @@ it.effect("a window whose unwritten claim another window rotated away refuses it
     );
   }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
 );
+
+it.effect(
+  "a lapsed claim is taken again while its generation is still the current one, and stays lapsed once another window rotated it away",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* temporaryDirectoryScoped("kept-sqlite-"), "collections.sqlite");
+
+      yield* Effect.scoped(
+        Effect.flatMap(storeAt(file), (store) => drawnFrom(store, DRAWN, rowsOf(DRAWN, 3, 8))),
+      );
+
+      const first = yield* storeAt(file);
+      const second = yield* storeAt(file);
+
+      const renewals = yield* Effect.promise(async () => {
+        const claim = await first.adapter.claimCacheGeneration?.(DRAWN.name);
+
+        assert.ok(claim);
+        const lapsed = () => first.adapter.releaseCacheGenerationClaim?.(claim.claimId);
+
+        const renewed = () =>
+          first.adapter.renewCacheGenerationClaim?.(claim.storageCollectionId, claim.claimId);
+
+        await lapsed();
+        const current = await renewed();
+        await lapsed();
+        const other = await second.adapter.claimCacheGeneration?.(DRAWN.name);
+
+        assert.ok(other);
+        const rotated = await second.adapter.rotateCacheGeneration?.(DRAWN.name, other.claimId);
+
+        assert.ok(rotated);
+        await second.adapter.releaseCacheGenerationClaim?.(rotated.claimId);
+
+        return { retaken: current !== undefined, rotatedAway: await renewed() };
+      });
+
+      assert.deepEqual(renewals, { retaken: true, rotatedAway: undefined });
+    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+);

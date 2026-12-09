@@ -41,6 +41,8 @@ const MINUTE = 60_000;
 
 const DAY = 24 * 60 * MINUTE;
 
+const PAST_CLAIM = 6 * MINUTE;
+
 const ACCOUNT = "account-1";
 
 const INBOX_STORED: StoredKind = INBOX_THREAD.stored ?? { name: "inboxThread", version: 0 };
@@ -125,7 +127,7 @@ interface ParkedFile {
   readonly connections: () => number;
 }
 
-function parkedFile(file: string): ParkedFile {
+function parkedFile(file: string, now: () => number): ParkedFile {
   let connections = 0;
 
   const opening = () => {
@@ -144,7 +146,7 @@ function parkedFile(file: string): ParkedFile {
   );
 
   const persistence = {
-    adapter: createSQLiteCorePersistenceAdapter({ driver: parkedDriver(database) }),
+    adapter: createSQLiteCorePersistenceAdapter({ driver: parkedDriver(database), now }),
     coordinator: new SingleProcessCoordinator(),
   };
 
@@ -261,7 +263,7 @@ const words: (file: string) => Promise<KeptWordsDatabase> = async (file) => {
 
 const unrefused = { kept: () => [], moves: Stream.empty, restored: () => Effect.void };
 
-function deviceOpened(root: string, rows: readonly PlacedInboxRow[]) {
+function deviceOpened(root: string, rows: readonly PlacedInboxRow[], now: () => number = Date.now) {
   return Effect.gen(function* () {
     const path = yield* Path.Path;
     const folder = path.join(root, "accounts", ACCOUNT);
@@ -276,7 +278,7 @@ function deviceOpened(root: string, rows: readonly PlacedInboxRow[]) {
       ...node,
       collections: {
         open: async (file) => {
-          opened = parkedFile(file);
+          opened = parkedFile(file, now);
 
           return opened.database;
         },
@@ -476,6 +478,34 @@ it.effect(
       yield* opened.close;
 
       assert.deepEqual({ read, onDisk }, { read: ids(everyThread), onDisk: true });
+    }).pipe(Effect.scoped, Effect.provide(device)),
+);
+
+it.effect(
+  "a process away past its kept store's claim comes back to the front reading the threads it keeps, and a thread answered then is kept for the next process",
+  () =>
+    Effect.gen(function* () {
+      const answered = row(200, { updatedAt: NOW - MINUTE / 2 });
+      const clock = { at: Date.now() };
+
+      const opened = yield* deviceOpened(
+        yield* temporaryDirectoryScoped(),
+        everyThread,
+        () => clock.at,
+      );
+
+      const held = yield* opened.pool.stand(INBOX_THREAD, inboxRead);
+      yield* opened.away(true);
+      clock.at += PAST_CLAIM;
+      yield* opened.away(false);
+      const read = yield* keptIds(opened.pool);
+      yield* held.answer([answered]);
+      yield* opened.close;
+
+      assert.deepEqual(
+        { read, next: yield* keptIdsIn(opened.file) },
+        { read: ids(everyThread), next: ids([...everyThread, answered]) },
+      );
     }).pipe(Effect.scoped, Effect.provide(device)),
 );
 
