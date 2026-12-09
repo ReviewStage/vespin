@@ -6,6 +6,7 @@ import {
 import { TURN_DEADLINE } from "@repo/features/turn-deadline";
 import { TurnFilesSummarySchema, type TurnFilesSummaryView } from "@repo/features/turn-files-wire";
 import {
+  SANDBOX_PROVIDER,
   TURN_OPEN,
   TURN_ORIGIN,
   TURN_STATUS,
@@ -891,7 +892,10 @@ const findRunningSandboxes = SqlSchema.findAll({
           and(
             eq(turns.status, TURN_STATUS.RUNNING),
             gt(turns.leaseUntil, at),
-            eq(agentTable.machine, AGENT_MACHINE.VERCEL),
+            or(
+              eq(agentTable.machine, AGENT_MACHINE.VERCEL),
+              eq(agentTable.sandboxProvider, SANDBOX_PROVIDER.HOST),
+            ),
             isNotNull(agentRunnerRecord.sandboxSessionId),
           ),
         )
