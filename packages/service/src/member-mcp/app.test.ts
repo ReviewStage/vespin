@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import type { Client } from "@modelcontextprotocol/client";
+import { Database } from "@repo/database/core/query";
 import { readAgent } from "@repo/database/models/agent-store";
 import {
   createAutomation,
@@ -24,8 +25,9 @@ import {
   readRunActions,
   setRunActions,
 } from "@repo/database/models/workspace-sandbox-script-store";
+import { agentTable } from "@repo/database/schemas/agent";
 import { joinWorkspace, openInboxItem, openTaskAgent, openWorkspace } from "@repo/database/testing";
-import { QUEUE_CHANGE } from "@repo/features/agent-wire";
+import { AGENT_MACHINE, QUEUE_CHANGE } from "@repo/features/agent-wire";
 import {
   AUTOMATION_ACTION,
   AUTOMATION_DEFAULT_GUARDS,
@@ -43,6 +45,8 @@ import { PULL_REQUEST_ACTION } from "@repo/features/pull-request-write-wire";
 import { TASK_SECTION_WRITE } from "@repo/features/task-section-wire";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
+import { SANDBOX_PROVIDER } from "@repo/wire";
+import { eq } from "drizzle-orm";
 import { DateTime, Effect, Option, Predicate, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { recordMemberDescriptionNotes } from "../agents/coder-host/description-edit.js";
@@ -978,5 +982,65 @@ it.effect(
       for (const answered of [set, listed, refused, deleted]) {
         assert.ok(!answered.text.includes("s3cret"));
       }
+    }),
+);
+
+it.effect(
+  "a member reaching a host VM agent's ports and browser is told nothing listens, and that sharing and the browser aren't on that agent's machine yet, never as a retry",
+  () =>
+    Effect.gen(function* () {
+      const { auth, fetch, services } = yield* standing;
+      const member = yield* Effect.promise(() => signUp(auth));
+
+      const agentId = yield* Effect.gen(function* () {
+        const workspace = yield* openWorkspace(member.userId);
+        const task = yield* createTask(member.userId, { organizationId: workspace, name: "Host" });
+        const id = yield* openTaskAgent(member.userId, workspace, task.id);
+        const db = yield* Database;
+
+        yield* db
+          .update(agentTable)
+          .set({ machine: AGENT_MACHINE.DEVICE, sandboxProvider: SANDBOX_PROVIDER.HOST })
+          .where(eq(agentTable.id, id));
+
+        return id;
+      }).pipe(Effect.provide(services));
+
+      const token = yield* Effect.promise(() =>
+        mintedToken(auth, member.cookie, {
+          clientId: MCP_CLIENT.id,
+          scope: [MEMBER_MCP_SCOPE.MCP],
+          resource: RESOURCE,
+        }),
+      );
+
+      const { client } = yield* connected(fetch, token, REVISION.MODERN);
+
+      const answers = yield* Effect.forEach(
+        [
+          [MEMBER_MCP_TOOL.LIST_AGENT_PORTS, { agentId }],
+          [MEMBER_MCP_TOOL.SHARE_AGENT_PORT, { agentId, port: 3000 }],
+          [MEMBER_MCP_TOOL.OPEN_AGENT_BROWSER_TAB, { agentId, address: "https://example.com/" }],
+        ] as const,
+        ([name, args]) =>
+          Effect.promise(async () =>
+            JSON.parse(
+              decodeAnswer(await client.callTool({ name, arguments: args })).content[0].text,
+            ),
+          ),
+      );
+
+      assert.deepEqual(answers, [
+        { status: "accepted", running: false, ports: [], labels: [], shared: null },
+        {
+          status: "rejected",
+          reason:
+            "Not shared: ports and preview links aren't available yet on that agent's machine, so no link can open on it.",
+        },
+        {
+          status: "rejected",
+          reason: "Not opened: the browser isn't available yet on that agent's machine.",
+        },
+      ]);
     }),
 );
