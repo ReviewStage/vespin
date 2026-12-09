@@ -24,6 +24,7 @@ import { accountMiddleware, hosted } from "../orpc/base.js";
 import {
   changeAutomationAs,
   createAutomationAs,
+  memberAskedRun,
   removeAutomationAs,
   runAutomationNowAs,
   runSummaries,
@@ -146,8 +147,12 @@ export function automationsProcedures(seams: AutomationsProcedureSeams) {
         );
       }
 
-      const ran = yield* runAutomationNowAs(userId, automation.value, key, () =>
-        routedSessions<TypedTurn>(userId),
+      const ran = yield* runAutomationNowAs(
+        userId,
+        automation.value,
+        key,
+        () => routedSessions<TypedTurn>(userId),
+        memberAskedRun(userId),
       );
 
       return {
