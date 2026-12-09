@@ -8,8 +8,14 @@ env:
       fixture: inbox-manager-top
       agent: 81e2a425-6d3f-4a07-92df-9eafb0c1d2e8
 - extendedWaitUntil:
-    visible: "Left before it ships.*"
+    visible: "37 replies.*"
     timeout: 30000
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "Left before it ships.*"
+      DIRECTION: UP
+- assertVisible: "Left before it ships.*"
 - assertVisible: "37 replies.*"
 - runFlow:
     file: subflows/scroll-in.yaml
