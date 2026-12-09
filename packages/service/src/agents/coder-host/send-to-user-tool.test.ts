@@ -1,0 +1,131 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { posix } from "node:path";
+import { it } from "@effect/vitest";
+import { type Agent, createAgent } from "@repo/database/models/agent-store";
+import { readManagerChatPage } from "@repo/database/models/manager-chat-messages";
+import { storeWriter } from "@repo/database/models/writer";
+import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
+import { getTestDB, openWorkspace } from "@repo/database/testing";
+import { AGENT_KIND } from "@repo/features/agent-wire";
+import {
+  CONVERSATION_MEDIA_TYPE,
+  CONVERSATION_PICTURE_BOUNDS,
+} from "@repo/features/conversation-picture-wire";
+import { pngBytes } from "@repo/wire/testing";
+import { Effect, Layer, Option } from "effect";
+import { ACTION_RESULT_STATUS, unparsedWire } from "../../core.js";
+import { SlackBot, slackBotOver } from "../../slack/slack-bot.js";
+import { keepStoredPictures } from "../../storage/attachment-keeps.js";
+import { fakeAgentSessions } from "../../testing/agents-app-support.js";
+import { memoryBlobStore } from "../../testing/blob-store-fake.js";
+import { openGithubUser } from "../../testing/github-app-fake.js";
+import { AGENT_CALLER, type AgentCall } from "../agent-tools.js";
+import { CODER } from "./bounds.js";
+import type { InboxSandboxDoor } from "./inbox-image.js";
+import { runSendToUser } from "./send-to-user-tool.js";
+import { CODER_TOOL_SET } from "./tool-set.js";
+
+const SCREENSHOT_PATH = "shots/form.png";
+
+const NO_SLACK = slackBotOver(() => Effect.die("Slack was called"));
+
+const sandboxWithScreenshot: InboxSandboxDoor = () =>
+  Promise.resolve({
+    checkout: CODER.CHECKOUT_PATH,
+    readFile: ({ path }: { path: string }) => {
+      if (path !== posix.resolve(CODER.CHECKOUT_PATH, SCREENSHOT_PATH)) {
+        return Promise.resolve(null);
+      }
+
+      return Promise.resolve(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(pngBytes(4, 3));
+            controller.close();
+          },
+        }),
+      );
+    },
+  });
+
+const openManager = Effect.gen(function* () {
+  const userId = yield* openGithubUser();
+
+  const started = yield* createAgent(userId, {
+    taskId: null,
+    workspaceId: yield* openWorkspace(userId),
+    idempotencyKey: randomUUID(),
+    model: "anthropic/claude-opus-5.5",
+    effort: "high",
+    descriptionSnapshot: null,
+    prompt: null,
+    repository: null,
+    runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+    kind: AGENT_KIND.MANAGER,
+  });
+
+  const agent: Agent = Option.getOrThrow(started).agent;
+
+  return agent;
+});
+
+const transcriptFilled = (manager: Agent) =>
+  keepStoredPictures(
+    { userId: manager.userId, conversationId: manager.conversationId },
+    Array.from(
+      {
+        length:
+          CONVERSATION_PICTURE_BOUNDS.MAX_BYTES_PER_CONVERSATION /
+          CONVERSATION_PICTURE_BOUNDS.MAX_BYTES,
+      },
+      () => ({
+        stored: {
+          id: randomUUID(),
+          blobKey: `pictures/${randomUUID()}`,
+          byteCount: CONVERSATION_PICTURE_BOUNDS.MAX_BYTES,
+        },
+        sha256: randomUUID(),
+        contentType: CONVERSATION_MEDIA_TYPE.PNG,
+        width: 4,
+        height: 3,
+      }),
+    ),
+  );
+
+const callOf = (caller: Agent): AgentCall => {
+  const agentSessions = fakeAgentSessions().agentSessions("deployment");
+
+  return {
+    caller: { kind: AGENT_CALLER.AGENT, agent: caller },
+    agentSessions,
+    agentSessionsAs: () => agentSessions,
+    writer: storeWriter({ tools: CODER_TOOL_SET }),
+    clientKey: randomUUID(),
+  };
+};
+
+const blobs = memoryBlobStore();
+
+it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => {
+  it.effect(
+    "a picture past the transcript's cap refuses the whole message with show_media's reason, and nothing is posted",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+        assert.ok(Option.isSome(yield* transcriptFilled(manager)));
+
+        const sent = yield* runSendToUser(
+          callOf(manager),
+          unparsedWire({ text: `The form now reads well.\n\n![The form](${SCREENSHOT_PATH})` }),
+          sandboxWithScreenshot,
+        ).pipe(Effect.provideService(SlackBot, NO_SLACK));
+
+        assert.equal(sent.status, ACTION_RESULT_STATUS.REJECTED, JSON.stringify(sent));
+        assert.match(String(sent.reason), /^Not sent: this transcript already keeps 200 MB/u);
+
+        const chat = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
+        assert.deepEqual(chat, []);
+      }),
+  );
+});

@@ -45,6 +45,7 @@ import {
 import type { InboxSandboxDoor } from "./inbox-image.js";
 import { keptAddressesIn } from "./inbox-kept-picture.js";
 import { MANAGER_SAID, turnThreadOf, writeManagerSaid } from "./manager-chat-row.js";
+import { TRANSCRIPT_FULL_WORDS } from "./show-media.js";
 import { readNativeTurnHanded } from "./turn-message.js";
 
 const SEND_TO_USER_CHARS = 8_000;
@@ -65,6 +66,7 @@ const SEND_TO_USER_REFUSAL = {
   NO_INBOX:
     "Not sent: the member your asks would wait on keeps no Inbox, so a message takes no ask; ask in its words instead.",
   ASK_REFUSED: (reason: string) => `Not sent: its ask was refused. ${reason}`,
+  FULL: `Not sent: ${TRANSCRIPT_FULL_WORDS}`,
 } as const;
 
 const SEND_TO_USER_INPUT = Schema.Struct({
@@ -242,7 +244,7 @@ function chatAttachmentsOf(
       if (picture !== undefined) drawn.push({ path: file.path, picture });
     }
 
-    if (drawn.length === 0) return [];
+    if (drawn.length === 0) return Option.some([]);
     const alts = altsOf(text);
 
     const kept = yield* keepPictureBytes(
@@ -250,15 +252,15 @@ function chatAttachmentsOf(
       drawn.map((each) => each.picture),
     );
 
-    if (Option.isNone(kept)) return [];
+    return Option.map(kept, (pictures) =>
+      pictures.map(({ id, mediaType, width, height, byteCount }, index): ChatPicture => {
+        const path = drawn[index]?.path ?? "";
+        const caption = alts.get(path) ?? "";
+        const picture: ManagerChatAttachment = { id, mediaType, width, height, byteCount };
 
-    return kept.value.map(({ id, mediaType, width, height, byteCount }, index): ChatPicture => {
-      const path = drawn[index]?.path ?? "";
-      const caption = alts.get(path) ?? "";
-      const picture: ManagerChatAttachment = { id, mediaType, width, height, byteCount };
-
-      return { path, attachment: caption === "" ? picture : { ...picture, caption } };
-    });
+        return { path, attachment: caption === "" ? picture : { ...picture, caption } };
+      }),
+    );
   });
 }
 
@@ -347,7 +349,11 @@ export function runSendToUser(
     const files =
       asked === undefined ? yield* readableBodyFiles(poster, text, sandbox) : asked.success.files;
 
-    const pictures = files.length === 0 ? [] : yield* chatAttachmentsOf(target, text, files);
+    const chatPictures =
+      files.length === 0 ? Option.some([]) : yield* chatAttachmentsOf(target, text, files);
+
+    if (Option.isNone(chatPictures)) return agentToolRejected(SEND_TO_USER_REFUSAL.FULL);
+    const pictures = chatPictures.value;
     const attachments = pictures.map((each) => each.attachment);
     const kept = new Set(pictures.map((each) => each.path));
 
