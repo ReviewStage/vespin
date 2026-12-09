@@ -4,13 +4,11 @@ import {
   createReadStream,
   createWriteStream,
   existsSync,
-  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
   statSync,
-  writeFileSync,
 } from "node:fs";
 import { request } from "node:http";
 import { createServer } from "node:net";
@@ -35,8 +33,6 @@ const SMOLVM_STATE = {
   ],
   VMS: "vms",
   SEEDS: "image-seeds",
-  DISK_VOLUMES: "disk-volumes",
-  PAUSE_LOST: "pause-lost",
   PAUSED_RESUME: ".paused-resume",
   EGRESS_DENIALS: "egress-denials.log",
   SEED_BUILDER_PREFIX: "image-seed-",
@@ -67,9 +63,7 @@ const NAME_PREFIX = "reproof";
 
 const MACHINE_STATE = { RUNNING: "running", PAUSED: "paused", STOPPED: "stopped" } as const;
 
-const HTTP = { OK: 200, CREATED: 201, NO_CONTENT: 204, NOT_FOUND: 404, CONFLICT: 409 } as const;
-
-const LOST_RAM_WORDS = "paused RAM image is lost";
+const HTTP = { OK: 200, CREATED: 201, NO_CONTENT: 204, NOT_FOUND: 404 } as const;
 
 const OUTCOME = { PASS: "PASS", FAIL: "FAIL", INFO: "INFO" } as const;
 
@@ -784,35 +778,18 @@ const pauseResume = async (run: Run, vm: string) => {
   return token;
 };
 
-const pauseLostMarker = (run: Run, vm: string) => {
-  const cache = smolvmCache(run.settings.state);
-
-  if (cache === undefined) throw new Error("no smolvm cache folder under the state dir");
-
-  return join(cache, SMOLVM_STATE.DISK_VOLUMES, vmDirHash(vm), SMOLVM_STATE.PAUSE_LOST);
-};
-
-const lostPause = async (run: Run, vm: string, token: string) => {
-  heading("Lost RAM image: resume answers 409, stop gives the pause up, start boots cold");
+const stoppedWhilePaused = async (run: Run, vm: string, token: string) => {
+  heading("Paused VM stopped, then started: the second half of the daemon's 409 fallback");
+  report(
+    run,
+    OUTCOME.INFO,
+    "resume answers 409 on a lost RAM image",
+    "— untested live: smolvm documents no way to lose a paused RAM image on demand",
+  );
   const boot = await bootId(run, vm);
   await answeredOk(run.settings.socket, "POST", machinePath(vm, "pause"));
-  const marker = pauseLostMarker(run, vm);
-  mkdirSync(join(marker, ".."), { recursive: true, mode: 0o700 });
-  writeFileSync(marker, "");
-  const resume = await called(run.settings.socket, "POST", machinePath(vm, "resume"));
-  checked(
-    run,
-    resume.status === HTTP.CONFLICT && resume.body.includes(LOST_RAM_WORDS),
-    "resume answers 409",
-    `${resume.status}: ${resume.body.trim()}`,
-  );
   const stop = await timed(() => answeredOk(run.settings.socket, "POST", machinePath(vm, "stop")));
-  checked(
-    run,
-    !existsSync(marker),
-    "stop gives the lost pause up",
-    `took ${seconds(stop.ms)}, marker ${existsSync(marker) ? "still there" : "cleared"}`,
-  );
+  checked(run, true, "stop a paused VM", `took ${seconds(stop.ms)}`);
 
   const start = await timed(async () => {
     await started(run, vm, false);
@@ -822,10 +799,10 @@ const lostPause = async (run: Run, vm: string, token: string) => {
   checked(
     run,
     (await bootId(run, vm)) !== boot,
-    "start after a lost pause boots cold",
+    "start after a paused stop boots cold",
     `first exec answered ${seconds(start.ms)} after start`,
   );
-  checked(run, await fileHeld(run, vm, token), "disk survives a lost pause", GUEST.FILE);
+  checked(run, await fileHeld(run, vm, token), "disk survives a paused stop", GUEST.FILE);
 };
 
 const branchFrom = async (run: Run, seed: string, token: string, pid: string) => {
@@ -1137,8 +1114,9 @@ const steps = async (run: Run) => {
   await guarded(run, "network rules", () => networkRules(run, vm));
   const token = await guarded(run, "pause and resume", () => pauseResume(run, vm));
 
-  if (token === undefined) report(run, OUTCOME.INFO, "lost-pause", "— skipped, pause did not work");
-  else await guarded(run, "lost pause", () => lostPause(run, vm, token));
+  if (token === undefined)
+    report(run, OUTCOME.INFO, "paused stop", "— skipped, pause did not work");
+  else await guarded(run, "paused stop", () => stoppedWhilePaused(run, vm, token));
   const seeded = await guarded(run, "seed VM", () => seedVm(run));
 
   if (seeded !== undefined) {
