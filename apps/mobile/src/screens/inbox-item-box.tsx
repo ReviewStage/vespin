@@ -11,7 +11,12 @@ import { type InboxThreadHeld, useReadOnOpen, useThreadMedia } from "../inbox/us
 import { useThreadAnswer, useUndeliveredShown } from "../inbox/use-thread-answer.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
 import { PicturesProvider } from "../use-pictures.js";
-import { ThreadComposer as AskComposer, openAskMedia, undeliveredLineOf } from "./inbox-ask.js";
+import {
+  ThreadComposer as AskComposer,
+  openAskMedia,
+  undeliveredItemWords,
+  undeliveredLineOf,
+} from "./inbox-ask.js";
 
 export function InboxItemBox({
   listed,
@@ -83,7 +88,7 @@ export function InboxItemBox({
             : undelivered.lines.map((line) => (
                 <UndeliveredReply
                   key={line.key}
-                  words={line.text}
+                  words={undeliveredItemWords(line, item)}
                   line={undeliveredLineOf(line, answer)}
                 />
               ))

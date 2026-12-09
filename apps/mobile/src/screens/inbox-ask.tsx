@@ -529,7 +529,7 @@ export function heldChatAsk(
 
 function undeliveredWords(
   line: UndeliveredReply,
-  asking: { readonly id: string | undefined; readonly ask: InboxKnownAsk },
+  asking: { readonly id: string | undefined; readonly ask: InboxKnownAsk | undefined },
 ): string {
   const answers = line.answers;
 
@@ -541,6 +541,13 @@ function undeliveredWords(
   return [answered, line.text.trim()]
     .filter((words) => words !== undefined && words !== "")
     .join(" · ");
+}
+
+export function undeliveredItemWords(line: UndeliveredReply, item: InboxItem): string {
+  return undeliveredWords(line, {
+    id: openAskOf(item.thread ?? [])?.message.id,
+    ask: openAsk(item),
+  });
 }
 
 export const REPLY_WORDS = `${INBOX_BOX_WORDS.REPLY_PLACEHOLDER}…`;

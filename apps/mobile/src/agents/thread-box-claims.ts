@@ -1,5 +1,6 @@
 import { heldValue, useHeldValue } from "@repo/ui-native";
-import { useEffect } from "react";
+import { useFocusEffect } from "expo-router";
+import { useCallback } from "react";
 
 const claims = heldValue<ReadonlyMap<string, ReadonlyMap<string, number>>>(new Map());
 
@@ -19,12 +20,14 @@ function count(agentId: string, root: string, by: 1 | -1): void {
 }
 
 export function useClaimThreadBox(agentId: string, root: string): void {
-  useEffect(() => {
-    if (agentId === "" || root === "") return undefined;
-    count(agentId, root, 1);
+  useFocusEffect(
+    useCallback(() => {
+      if (agentId === "" || root === "") return undefined;
+      count(agentId, root, 1);
 
-    return () => count(agentId, root, -1);
-  }, [agentId, root]);
+      return () => count(agentId, root, -1);
+    }, [agentId, root]),
+  );
 }
 
 export function useThreadBoxClaimed(agentId: string, root: string): boolean {
