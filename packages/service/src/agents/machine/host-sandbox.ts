@@ -52,7 +52,9 @@ import {
   COMMAND_GONE,
   type CommandExit,
   type CreatedSandbox,
+  type HeaderRule,
   type ListedSandbox,
+  type NetworkPolicy,
   type OpenedSandbox,
   SANDBOX_CALL,
   SANDBOX_CAPABILITY,
@@ -88,6 +90,7 @@ import { heldUntil } from "../../http/held-read.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { agentTag } from "../agent-sandbox-open.js";
 import { holdingRunnerIfFree } from "../coder-host/runner-lease.js";
+import { GITHUB_HOST } from "../sandbox-firewall.js";
 
 const HOST_SANDBOX = {
   POLL: Duration.millis(250),
@@ -141,6 +144,15 @@ const PLACEHOLDER_DIGEST = `sha256:${"0".repeat(64)}`;
 const AGENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
 const DEFAULT_USER = { name: AGENT_USER, homeFolders: [CODEX_PIN.HOME] } as const;
+
+const GITHUB_CONFIG = {
+  FOLDERS: [`/home/${AGENT_USER}/.config/vespin`, `/home/${AGENT_USER}/.config/gh`],
+  GITCONFIG: `/home/${AGENT_USER}/.config/vespin/github.gitconfig`,
+  GH_HOSTS: `/home/${AGENT_USER}/.config/gh/hosts.yml`,
+  FOLDER_MODE: "0700",
+  FILE_MODE: 0o600,
+  BASIC: /^Basic ([A-Za-z0-9+/]+={0,2})$/u,
+} as const;
 
 const TOKEN_LIKE = /[A-Za-z0-9._~+-]{20,}=*/gu;
 
@@ -234,6 +246,75 @@ function stderrTail(stderr: string, secrets: readonly string[]): string {
 
 function shellLine(command: string, args: readonly string[]): readonly [string, ...string[]] {
   return [command, ...args];
+}
+
+function unconditional(rules: readonly HeaderRule[] | undefined): readonly HeaderRule[] {
+  return (rules ?? []).filter(
+    (rule) => rule.headers === undefined || Object.keys(rule.headers).length === 0,
+  );
+}
+
+function pathOf(rule: HeaderRule): string {
+  if (rule.path === undefined) return "/";
+
+  return "exact" in rule.path ? rule.path.exact : rule.path.startsWith;
+}
+
+function gitConfigOf(rules: readonly HeaderRule[]): string | undefined {
+  const byPath = new Map<string, HeaderRule>();
+
+  for (const rule of rules) {
+    if (!byPath.has(pathOf(rule))) byPath.set(pathOf(rule), rule);
+  }
+
+  if (byPath.size === 0) return undefined;
+
+  const sections = [...byPath]
+    .sort(([left], [right]) => left.length - right.length)
+    .map(([path, rule]) => {
+      const headers = Object.entries(rule.set).map(
+        ([name, value]) => `\textraheader = ${JSON.stringify(`${name}: ${value}`)}\n`,
+      );
+
+      return `[http "https://${GITHUB_HOST.GIT}${path}"]\n\textraheader =\n${headers.join("")}`;
+    });
+
+  return sections.join("");
+}
+
+function ghHostsOf(rules: readonly HeaderRule[]): string | undefined {
+  const whole = rules.find((rule) => rule.path === undefined);
+  const basic = GITHUB_CONFIG.BASIC.exec(whole?.set["authorization"] ?? "");
+  const pair = basic?.[1] === undefined ? "" : Buffer.from(basic[1], "base64").toString("utf8");
+  const colon = pair.indexOf(":");
+
+  if (colon < 1 || colon === pair.length - 1) return undefined;
+
+  return [
+    `${GITHUB_HOST.GIT}:`,
+    `    user: ${JSON.stringify(pair.slice(0, colon))}`,
+    `    oauth_token: ${JSON.stringify(pair.slice(colon + 1))}`,
+    "    git_protocol: https",
+    "",
+  ].join("\n");
+}
+
+function githubFilesOf(policy: NetworkPolicy) {
+  const kept = [
+    [GITHUB_CONFIG.GITCONFIG, gitConfigOf(unconditional(policy.hosts[GITHUB_HOST.GIT]))],
+    [GITHUB_CONFIG.GH_HOSTS, ghHostsOf(unconditional(policy.hosts[GITHUB_HOST.API]))],
+  ] as const;
+
+  const encoder = new TextEncoder();
+
+  return {
+    written: kept.flatMap(([path, text]): SandboxFile[] =>
+      text === undefined
+        ? []
+        : [{ path, contents: encoder.encode(text), mode: GITHUB_CONFIG.FILE_MODE }],
+    ),
+    removed: kept.flatMap(([path, text]) => (text === undefined ? [path] : [])),
+  };
 }
 
 function hostChannel({ context, keys }: HostSandboxNeeds) {
@@ -642,19 +723,21 @@ export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
       readonly cwd?: string;
       readonly env?: Readonly<Record<string, string>>;
     },
+    call: SandboxCall = SANDBOX_CALL.RUN,
+    user: string = DEFAULT_USER.name,
   ) =>
     Effect.gen(function* () {
-      const row = yield* targetRow(SANDBOX_CALL.RUN, target);
+      const row = yield* targetRow(call, target);
       const limit = HOST_SANDBOX.RUN_LIMIT;
 
       const read = yield* asked(
-        SANDBOX_CALL.RUN,
+        call,
         row,
         {
           kind: SANDBOX_REQUEST_KIND.RUN,
           args: {
             command: [...shellLine(ask.command, ask.args)],
-            user: DEFAULT_USER.name,
+            user,
             env: { ...ask.env },
             ...(ask.cwd === undefined ? undefined : { cwd: ask.cwd }),
             timeoutMs: Duration.toMillis(limit),
@@ -666,9 +749,13 @@ export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
       return { exitCode: read.exitCode, stdout: read.stdout, stderr: read.stderr };
     });
 
-  const written = (target: SandboxTarget, files: readonly SandboxFile[]) =>
+  const written = (
+    target: SandboxTarget,
+    files: readonly SandboxFile[],
+    call: SandboxCall = SANDBOX_CALL.FS_WRITE,
+    owner: string = HOST_SANDBOX.ROOT,
+  ) =>
     Effect.gen(function* () {
-      const call = SANDBOX_CALL.FS_WRITE;
       const row = yield* targetRow(call, target);
 
       for (const file of files) {
@@ -685,10 +772,41 @@ export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
         yield* asked(call, row, {
           kind: SANDBOX_REQUEST_KIND.WRITE_FILES,
           args: {
-            files: [{ path: file.path, ...sent, mode: file.mode, owner: HOST_SANDBOX.ROOT }],
+            files: [{ path: file.path, ...sent, mode: file.mode, owner }],
           },
         });
       }
+    });
+
+  const ranAsRoot = (target: SandboxTarget, command: string, args: readonly string[]) =>
+    Effect.flatMap(
+      ran(target, { command, args }, SANDBOX_CALL.NETWORK_POLICY, HOST_SANDBOX.ROOT),
+      (read) =>
+        read.exitCode === 0
+          ? Effect.void
+          : Effect.fail(unavailable(SANDBOX_CALL.NETWORK_POLICY, SAID.FAILED)),
+    );
+
+  const githubConfigured = (target: SandboxTarget, policy: NetworkPolicy) =>
+    Effect.gen(function* () {
+      const { written: kept, removed } = githubFilesOf(policy);
+      const agent = DEFAULT_USER.name;
+
+      if (kept.length > 0) {
+        yield* ranAsRoot(target, "install", [
+          "-d",
+          "-o",
+          agent,
+          "-g",
+          agent,
+          "-m",
+          GITHUB_CONFIG.FOLDER_MODE,
+          ...GITHUB_CONFIG.FOLDERS,
+        ]);
+        yield* written(target, kept, SANDBOX_CALL.NETWORK_POLICY, agent);
+      }
+
+      if (removed.length > 0) yield* ranAsRoot(target, "rm", ["-f", ...removed]);
     });
 
   const exited = (target: SandboxTarget, commandId: string, within: Duration.Duration) =>
@@ -803,7 +921,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
       Effect.fail(unsupported(SANDBOX_CALL.INTERACTIVE, SANDBOX_CAPABILITY.INTERACTIVE)),
     connectPty: () =>
       Effect.fail(unsupported(SANDBOX_CALL.INTERACTIVE, SANDBOX_CAPABILITY.INTERACTIVE)),
-    updateNetworkPolicy: () => Effect.void,
+    updateNetworkPolicy: (target, policy) => githubConfigured(target, policy),
     snapshot: () => Effect.fail(unsupported(SANDBOX_CALL.SNAPSHOT, SANDBOX_CAPABILITY.SNAPSHOT)),
     touch: (name, bound = {}) => touched(name, bound),
   };
