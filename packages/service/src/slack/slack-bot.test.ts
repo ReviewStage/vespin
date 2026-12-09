@@ -263,6 +263,64 @@ it.layer(getTestDB())("the Slack bot", (it) => {
     },
   );
 
+  it.effect("sends a message's files in that one message, under its sender's name", () => {
+    const messages: Readonly<Record<string, string>>[] = [];
+    const sharedTs = "1700000000.000200";
+
+    const slack: SlackWebApi = (method, args) => {
+      switch (method) {
+        case "files.getUploadURLExternal":
+          return Effect.succeed({
+            ok: true,
+            upload_url: "https://files.slack.test/upload",
+            file_id: "F0001",
+          });
+        case "files.info":
+          return Effect.succeed({
+            ok: true,
+            file: { shares: { public: { C0001: [{ ts: sharedTs }] } } },
+          });
+        case "chat.postMessage":
+        case "files.completeUploadExternal":
+          messages.push(args);
+
+          return Effect.succeed({ ok: true, channel: "C0001", ts: POSTED.ts });
+        default:
+          return Effect.succeed({ ok: true });
+      }
+    };
+
+    const transfer = { send: () => Effect.void, read: () => Effect.succeed(new Uint8Array()) };
+
+    return Effect.gen(function* () {
+      const bot = yield* slackBotOver(slack, transfer).forWorkspace(randomUUID());
+
+      const sent = yield* bot.reply("C0001", "1.0", {
+        ...CONTENT,
+        sender: { name: "Bug Fixer", iconUrl: "https://app.test/face.png" },
+        files: [{ name: "shot.png", bytes: new Uint8Array([1, 2, 3]) }],
+      });
+
+      assert.deepEqual(sent, Option.some({ channel: "C0001", ts: sharedTs }));
+      assert.deepEqual(
+        messages.map((message) => ({
+          words: message.initial_comment ?? message.text,
+          files: message.files,
+          username: message.username,
+          thread: message.thread_ts,
+        })),
+        [
+          {
+            words: CONTENT.text,
+            files: JSON.stringify([{ id: "F0001", title: "shot.png" }]),
+            username: "Bug Fixer",
+            thread: "1.0",
+          },
+        ],
+      );
+    });
+  });
+
   it.effect("moves or disconnects the bot for an owner alone, never a member or a stranger", () =>
     Effect.gen(function* () {
       const owner = yield* openAccount(`${randomUUID()}@app.test`);
