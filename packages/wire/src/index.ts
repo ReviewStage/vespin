@@ -55,8 +55,6 @@ export {
 
 export { keepIdentity } from "./keep-identity.js";
 
-export { sha256Hex } from "./sha256-hex.js";
-
 export { LEGACY_APP_WORD, literalsReadingLegacy } from "./legacy-app-word.js";
 
 export {
@@ -70,6 +68,14 @@ export {
 } from "./lenient-read.js";
 
 export {
+  DEFAULT_SANDBOX_PROVIDER,
+  SANDBOX_PROVIDER,
+  SANDBOX_PROVIDER_KEYS,
+  type SandboxProviderKey,
+  StoredSandboxProviderSchema,
+} from "./sandbox-provider.js";
+
+export {
   EXCESS_KEYS,
   type ExcessKeys,
   type JsonSchemaNode,
@@ -78,6 +84,8 @@ export {
   type SchemaRead,
   type SchemaRefusal,
 } from "./schema-vocabulary.js";
+
+export { sha256Hex } from "./sha256-hex.js";
 
 export { type TaskFollowerWire, taskFollowerSchema } from "./task-follower.js";
 

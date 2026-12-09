@@ -79,6 +79,7 @@ const DECLARED_TABLES = [
   "held_push",
   "host_pairing",
   "host_pairing_guess",
+  "host_sandbox",
   "hosted_usage",
   "inbox_item",
   "inbox_item_read",
