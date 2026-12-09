@@ -4,7 +4,7 @@ import { readAgentHeaderOfConversation, readAgentRouting } from "@repo/database/
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { HOSTED_SERVICE_PATH } from "@repo/features";
-import { AGENT_MACHINE, AGENT_PAYER } from "@repo/features/agent-wire";
+import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { HTTP_METHOD } from "@repo/wire";
 import { Duration, Effect, Layer, Option, Redacted, Result } from "effect";
 import type { HttpClient } from "effect/http";
@@ -27,6 +27,7 @@ import {
 import { createRateBrake, type RateBrake } from "../../http/rate-brake.js";
 import { ANY_METHOD, type WebRoutes } from "../../route.js";
 import { CODEX_TOKEN_MARGIN } from "../coder-host/codex-sessions.js";
+import { runsInSandbox } from "../machine/in-sandbox.js";
 import { admitRunnerRequest } from "../workspace-mcp/bearer.js";
 
 export const RUNNER_TOKEN_PATH = HOSTED_SERVICE_PATH.RUNNER_TOKEN;
@@ -73,9 +74,7 @@ const runnerTokenEndpoint = /* @__PURE__ */ Effect.fn("web/runnerTokenEndpoint")
     Option.filter(routing, (row) => row.runtime === CONVERSATION_RUNTIME.CODEX),
   );
 
-  const onPlan =
-    agent.value.machine !== AGENT_MACHINE.DEVICE &&
-    codex?.payer === AGENT_PAYER.CHATGPT_SUBSCRIPTION;
+  const onPlan = runsInSandbox(agent.value) && codex?.payer === AGENT_PAYER.CHATGPT_SUBSCRIPTION;
 
   if (!onPlan) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
 
