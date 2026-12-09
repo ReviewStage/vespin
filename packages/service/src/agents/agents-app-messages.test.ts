@@ -1467,7 +1467,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
   );
 
   it.effect(
-    "a member reacts to, pins and edits their own Manager chat message by the id their client chose for it",
+    "a member reacts to, pins and edits their own Manager chat message by the id their client chose for it; no client may choose an id an Inbox message already holds",
     () =>
       Effect.gen(function* () {
         const agentSessions = fakeAgentSessions();
@@ -1545,6 +1545,24 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
             (message) => message.text,
           ),
           ["Send the invites Monday."],
+        );
+
+        const [stored] = yield* db
+          .select({ id: inboxMessage.id })
+          .from(inboxMessage)
+          .where(eq(inboxMessage.chatId, chosen));
+
+        const rowId = stored?.id ?? assert.fail("the chat message was not written");
+
+        assert.deepEqual(
+          yield* ask(
+            request(AGENT_CHAT_MESSAGES, owner, {
+              method: "POST",
+              id: agent.id,
+              body: { id: rowId, text: "Tag it.", clientKey: rowId },
+            }),
+          ),
+          refusal(HOSTED_HTTP_STATUS.CONFLICT, HOSTED_API_ERROR.ID_TAKEN),
         );
       }),
   );

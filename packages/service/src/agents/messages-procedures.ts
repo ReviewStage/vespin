@@ -66,6 +66,7 @@ import { logStoreFailure } from "../http/store-failure.js";
 import {
   editInboxMessage,
   INBOX_MESSAGE_EDIT,
+  readInboxMessageHolder,
   undoInboxMessageEdit,
 } from "../inbox/inbox-store.js";
 import { accountMiddleware, type HostedContext, heldReadMiddleware, hosted } from "../orpc/base.js";
@@ -289,6 +290,7 @@ const chatIdHeldByNoOther = /* @__PURE__ */ Effect.fnUntraced(function* (
     hostedStoreOrUnavailable(readManagerChatMessageByKey(userId, agentId, id)),
     (message) => sentBy(message) && message.id === id,
   );
+  yield* ownRowOfClientId(hostedStoreOrUnavailable(readInboxMessageHolder(id)), () => false);
 });
 
 const mirroredReply = (userId: string, agent: Agent, threadRoot: string, text: string) =>
