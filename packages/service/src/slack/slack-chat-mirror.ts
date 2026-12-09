@@ -61,7 +61,6 @@ const findChatAskPlace = SqlSchema.findOneOption({
     ),
 });
 
-
 interface MirroredAttachment {
   readonly marker: string;
   readonly upload: SlackUpload | undefined;
