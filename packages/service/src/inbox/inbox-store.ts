@@ -18,11 +18,11 @@ import {
 } from "@repo/database/models/attachment-body";
 import { InstantColumnSchema } from "@repo/database/models/columns";
 import { transactionArmingDueChecks } from "@repo/database/models/due-checks";
-import { linkOrigins, readAgentOriginsUngated } from "@repo/database/models/origins";
 import {
   MANAGER_CHAT_OUTCOME,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
+import { linkOrigins, readAgentOriginsUngated } from "@repo/database/models/origins";
 import {
   agentReachableBy,
   agentVisibleTo,

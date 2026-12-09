@@ -1,6 +1,9 @@
-import type {
-  SessionEntry,
-  StoredSessionEntry,
+import { randomUUID } from "node:crypto";
+import {
+  holdSessionBlobKeys,
+  type SessionEntry,
+  type SessionEntryWrite,
+  type StoredSessionEntry,
 } from "@repo/database/models/claude-session-entries";
 import { Effect, Option, Predicate, Schema } from "effect";
 import {
@@ -8,13 +11,27 @@ import {
   BLOB_STORE_OPERATION,
   BlobStore,
   BlobStoreFailure,
+  logBlobStoreFailure,
 } from "./blob-store.js";
 
 const SESSION_ENTRY_BLOB = {
   PATH_PREFIX: "session-entries/",
   MARKER_PREFIX: "vespin-blob:",
   READS_AT_ONCE: 8,
+  WRITES_AT_ONCE: 8,
+  MIN_CHARS: 8 * 1024,
+  CONTENT_TYPE: "text/plain",
 } as const;
+
+const MOVABLE_FIELD = {
+  DATA: "data",
+  BASE64: "base64",
+  IMAGE_URL: "image_url",
+} as const;
+
+const BASE64_SOURCE_TYPE = "base64";
+
+const DATA_URL_PREFIX = "data:";
 
 const utf8 = new TextDecoder("utf-8", { fatal: true });
 
@@ -145,5 +162,104 @@ export const restoredSessionEntries = /* @__PURE__ */ Effect.fn("storage/restore
           onSome: (value) => restoredObject(value, named, restored),
         }),
     );
+  },
+);
+
+function movable(holder: Schema.JsonObject, field: string, value: Schema.Json): value is string {
+  if (!Predicate.isString(value) || value.length < SESSION_ENTRY_BLOB.MIN_CHARS) return false;
+
+  switch (field) {
+    case MOVABLE_FIELD.DATA:
+      return holder.type === BASE64_SOURCE_TYPE;
+    case MOVABLE_FIELD.BASE64:
+      return true;
+    case MOVABLE_FIELD.IMAGE_URL:
+      return value.startsWith(DATA_URL_PREFIX);
+    default:
+      return false;
+  }
+}
+
+function strippedValue(value: Schema.Json, keep: (text: string) => string): Schema.Json {
+  if (isJsonArray(value)) return value.map((item) => strippedValue(item, keep));
+
+  return isJsonObject(value) ? strippedObject(value, keep) : value;
+}
+
+function strippedObject(
+  value: Schema.JsonObject,
+  keep: (text: string) => string,
+): Schema.JsonObject {
+  return Object.fromEntries(
+    Object.entries(value).map(([field, item]) => [
+      field,
+      movable(value, field, item) ? keep(item) : strippedValue(item, keep),
+    ]),
+  );
+}
+
+const utf8Bytes = (text: string) => Buffer.byteLength(text, "utf8");
+
+interface StoredOut {
+  readonly writes: readonly SessionEntryWrite[];
+  readonly objects: ReadonlyMap<string, string>;
+}
+
+function storedOutEntries(entries: readonly SessionEntry[]): StoredOut {
+  const keyOfText = new Map<string, string>();
+
+  const writes = entries.map((entry): SessionEntryWrite => {
+    const json = decodeJsonObject(entry);
+
+    if (Option.isNone(json)) return { entry, blobKeys: [], blobBytes: 0 };
+    const named = new Set<string>();
+    let blobBytes = 0;
+
+    const stripped = strippedObject(json.value, (text) => {
+      const key = keyOfText.get(text) ?? `${SESSION_ENTRY_BLOB.PATH_PREFIX}${randomUUID()}`;
+      const marker = sessionEntryBlobMarker(key);
+
+      keyOfText.set(text, key);
+      named.add(key);
+      blobBytes += utf8Bytes(text) - utf8Bytes(marker);
+
+      return marker;
+    });
+
+    return named.size === 0
+      ? { entry, blobKeys: [], blobBytes: 0 }
+      : { entry: stripped, blobKeys: [...named], blobBytes };
+  });
+
+  return {
+    writes,
+    objects: new Map([...keyOfText].map(([text, key]) => [key, text])),
+  };
+}
+
+const encoder = new TextEncoder();
+
+export const writtenSessionEntries = /* @__PURE__ */ Effect.fn("storage/writtenSessionEntries")(
+  function* (entries: readonly SessionEntry[]) {
+    const { writes, objects } = storedOutEntries(entries);
+
+    if (objects.size === 0) return writes;
+    const store = yield* BlobStore;
+    yield* holdSessionBlobKeys([...objects.keys()]);
+
+    const written = yield* Effect.forEach(
+      objects,
+      ([key, text]) => store.put(key, encoder.encode(text), SESSION_ENTRY_BLOB.CONTENT_TYPE),
+      { concurrency: SESSION_ENTRY_BLOB.WRITES_AT_ONCE, discard: true },
+    ).pipe(
+      Effect.as(true),
+      Effect.catchTag("BlobStoreFailure", (failure) =>
+        Effect.as(logBlobStoreFailure(failure), false),
+      ),
+    );
+
+    return written
+      ? writes
+      : entries.map((entry): SessionEntryWrite => ({ entry, blobKeys: [], blobBytes: 0 }));
   },
 );

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import {
+  appendSessionEntries,
   copySessionEntries,
   deleteSessionEntries,
   loadSessionEntryPage,
@@ -15,11 +16,22 @@ import {
   openAgentConversation,
   openWorkspace,
 } from "@repo/database/testing";
-import { Effect, Layer } from "effect";
+import { eq } from "drizzle-orm";
+import { Duration, Effect, Layer } from "effect";
+import { TestClock } from "effect/testing";
 import { memoryBlobStore } from "../testing/blob-store-fake.js";
 import { purgeAttachmentBlobs } from "./attachment-blob-purge.js";
-import { BlobStore } from "./blob-store.js";
-import { restoredSessionEntries, sessionEntryBlobMarker } from "./session-entry-blobs.js";
+import {
+  BLOB_STORE_FAILURE,
+  BLOB_STORE_OPERATION,
+  BlobStore,
+  BlobStoreFailure,
+} from "./blob-store.js";
+import {
+  restoredSessionEntries,
+  sessionEntryBlobMarker,
+  writtenSessionEntries,
+} from "./session-entry-blobs.js";
 
 const blobs = memoryBlobStore();
 
@@ -41,6 +53,43 @@ const storedBlob = (text: string) =>
 
     return key;
   });
+
+const PNG_BASE64 = `iVBORw0KGgo${"A".repeat(12_000)}`;
+
+const readEntry = (base64: string) => ({
+  ...imageEntry(base64),
+  toolUseResult: { type: "image", file: { base64, type: "image/png" } },
+});
+
+const appendedAndLoaded = (userId: string, conversationId: string, entry: SessionEntry) =>
+  Effect.gen(function* () {
+    yield* appendSessionEntries(userId, conversationId, KEY, yield* writtenSessionEntries([entry]));
+    const page = yield* loadSessionEntryPage(userId, conversationId, KEY, null);
+
+    const [row] = yield* Effect.flatMap(Database, (db) =>
+      db
+        .select({ entry: claudeSessionEntries.entry })
+        .from(claudeSessionEntries)
+        .where(eq(claudeSessionEntries.conversationId, conversationId)),
+    );
+
+    return {
+      loaded: yield* restoredSessionEntries(page.entries),
+      storedChars: JSON.stringify(row?.entry).length,
+    };
+  });
+
+const refusingPuts = Effect.map(Effect.service(BlobStore), (store) => ({
+  ...store,
+  put: (pathname: string) =>
+    Effect.fail(
+      new BlobStoreFailure({
+        operation: BLOB_STORE_OPERATION.PUT,
+        reason: BLOB_STORE_FAILURE.REQUEST,
+        pathnames: [pathname],
+      }),
+    ),
+}));
 
 const conversationOf = (userId: string) =>
   Effect.flatMap(openWorkspace(userId), (workspace) => openAgentConversation(userId, workspace));
@@ -146,6 +195,44 @@ it.layer(Layer.mergeAll(getTestDB(), blobs.layer))("a transcript's base64 kept i
       const first = yield* loadSessionEntryPage(userId, conversationId, KEY, null);
 
       assert.deepEqual([first.entries.length, first.next !== null], [1, true]);
+    }),
+  );
+
+  it.effect("appended, keeps an image in Blob once and loads it back as the runner wrote it", () =>
+    Effect.gen(function* () {
+      const userId = yield* openAccount;
+      const conversationId = yield* conversationOf(userId);
+      const entry = readEntry(PNG_BASE64);
+      const before = blobs.objects.size;
+
+      const { loaded, storedChars } = yield* appendedAndLoaded(userId, conversationId, entry);
+
+      assert.deepEqual(
+        { loaded, small: storedChars < 2_000, objects: blobs.objects.size - before },
+        { loaded: [entry], small: true, objects: 1 },
+      );
+    }),
+  );
+
+  it.effect("appended while the store refuses, stays inline and its held key is purged later", () =>
+    Effect.gen(function* () {
+      const userId = yield* openAccount;
+      const conversationId = yield* conversationOf(userId);
+      const entry = readEntry(PNG_BASE64);
+      yield* TestClock.setTime(Date.now());
+      const refusing = yield* refusingPuts;
+
+      const { loaded, storedChars } = yield* appendedAndLoaded(userId, conversationId, entry).pipe(
+        Effect.provideService(BlobStore, refusing),
+      );
+
+      yield* TestClock.adjust(Duration.minutes(31));
+      const purged = yield* purgeAttachmentBlobs();
+
+      assert.deepEqual(
+        { loaded, inline: storedChars > PNG_BASE64.length, purged: purged > 0 },
+        { loaded: [entry], inline: true, purged: true },
+      );
     }),
   );
 });
