@@ -15,7 +15,7 @@ import {
 import { INBOX_BOUNDS, INBOX_TOOL, inboxThreadPostInputSchema } from "@repo/features/inbox-wire";
 import type { ManagerChatAttachment } from "@repo/features/manager-chat-live";
 import { measuredMedia, sniffMediaType } from "@repo/features/media-signature";
-import { insideCode } from "@repo/features/mention-link";
+import { insideCode, linkLabels } from "@repo/features/mention-link";
 import { cutLine } from "@repo/features/plain-words";
 import type { WireRecord } from "@repo/wire";
 import { describeWire, readEither } from "@repo/wire/effect";
@@ -49,12 +49,16 @@ import { readNativeTurnHanded } from "./turn-message.js";
 
 const SEND_TO_USER_CHARS = 8_000;
 
+const SEND_TO_USER_MAX_WORDS = 100;
+
 const SEND_TO_USER_ID_CHARS = 200;
 
 const SEND_TO_USER_REFUSAL = {
   UNREADABLE: "Not sent: pass text, the message's words in Markdown; nothing else is read.",
   TOO_LONG: (length: number) =>
     `Not sent: text is ${length} characters, over the ${SEND_TO_USER_CHARS} one message may spell; say it shorter, or in two messages.`,
+  TOO_MANY_WORDS: (words: number) =>
+    `Not sent: text is ${words} words, over the ${SEND_TO_USER_MAX_WORDS}-word cap for a chat message. Split it into 2–4 short messages, one point each.`,
   NOT_MANAGER: "Not sent: only a Manager sends to its chat.",
   SPOKEN:
     "You're on a call: answer in plain text; the voice will say it. Send only a message with an ask for a person here.",
@@ -108,9 +112,10 @@ const SEND_TO_USER_WORDS =
   "open it. Call it to answer someone, to report what is done, or " +
   "to say what you are waiting on; a turn that sends nothing shows nothing. An acknowledgment " +
   `with nothing new to add is a 👍 reaction with ${AGENT_TOOL.REACT_CHAT}, never a message. ` +
-  "Write as a coworker " +
-  "would on Slack: several short messages rather than one long one, one point to each, concise " +
-  "and straight to the point, with no greeting, filler, or recap, and no headers or long lists " +
+  "Write as a coworker would on Slack. " +
+  "Match human Slack lengths: ~40% 1–5 words, ~25% 6–10, ~20% 11–20, ~10% 21–40, ~5% 40+ (never over 100). " +
+  "Split longer updates into 2–4 short messages, one point each. " +
+  "Be concise and straight to the point, with no greeting, filler, or recap, and no headers or long lists " +
   "unless what you say needs them. " +
   pictureWords({ pdf: false }) +
   CHAT_THREAD_WORDS +
@@ -147,10 +152,25 @@ export const MANAGER_POST_THREAD_TOOL = {
   inputSchema: inboxThreadPostInputSchema,
 } as const;
 
+function wordCountOf(text: string): number {
+  const plain = linkLabels(withoutPictures(text, () => true)).trim();
+
+  return plain === "" ? 0 : plain.split(/\s+/u).length;
+}
+
 function readSend(input: UnparsedWireValue): Result.Result<typeof SEND_TO_USER_INPUT.Type, string> {
   const read = readInput(input);
 
-  if (Result.isSuccess(read)) return Result.succeed(read.success);
+  if (Result.isSuccess(read)) {
+    const words = wordCountOf(read.success.text);
+
+    if (words > SEND_TO_USER_MAX_WORDS) {
+      return Result.fail(SEND_TO_USER_REFUSAL.TOO_MANY_WORDS(words));
+    }
+
+    return Result.succeed(read.success);
+  }
+
   const text = isRecord(input) ? input.text : undefined;
 
   if (Predicate.isString(text) && text.trim().length > SEND_TO_USER_CHARS) {

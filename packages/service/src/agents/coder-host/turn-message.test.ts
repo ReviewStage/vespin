@@ -331,6 +331,39 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
   );
 
   it.effect(
+    "chat_send refuses messages over 100 words and ignores markdown image and link targets when counting",
+    () =>
+      Effect.gen(function* () {
+        const { agent } = yield* openManager;
+        const agentSessions = fakeAgentSessions().agentSessions("deployment");
+
+        const send = (text: string) =>
+          runSendToUser(
+            {
+              caller: { kind: AGENT_CALLER.AGENT, agent },
+              agentSessions,
+              agentSessionsAs: () => agentSessions,
+              writer: storeWriter({ tools: CODER_TOOL_SET }),
+              clientKey: randomUUID(),
+            },
+            unparsedWire({ text }),
+            noSandbox,
+          ).pipe(Effect.provideService(SlackBot, NO_SLACK));
+
+        const over = yield* send(Array.from({ length: 101 }, () => "word").join(" "));
+        assert.equal(over.status, ACTION_RESULT_STATUS.REJECTED);
+        assert.match(String(over.reason), /101 words/u);
+        assert.match(String(over.reason), /100-word cap/u);
+
+        const atCap = yield* send(
+          `${Array.from({ length: 98 }, () => "word").join(" ")} [@Charles Pan](https://vespin.dev/stage/person/123) ![shot](https://example.com/shot.png "extra caption words")`,
+        );
+
+        assert.equal(atCap.status, ACTION_RESULT_STATUS.ACCEPTED);
+      }),
+  );
+
+  it.effect(
     "an agent's first turn is handed the memories of its own workspace its task and words find, never another workspace's, one that matches nothing, or any on a later turn",
     () =>
       Effect.gen(function* () {
