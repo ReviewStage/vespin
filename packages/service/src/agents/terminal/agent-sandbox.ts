@@ -55,11 +55,13 @@ import {
   claimedPendingOf,
   claimedRun,
   commandOf,
+  endRecorded,
   forgetKeptRunActions,
   forgottenRun,
   holdsRun,
   isNativeRun,
   keptRunActionsOf,
+  type ListedRun,
   listKeptRunActions,
   listRuns,
   logReadOf,
@@ -212,26 +214,52 @@ function standingIn(
     : Effect.succeed(pending);
 }
 
-function runsIn(api: SandboxService, running: SandboxRunning) {
+function listedIn(api: SandboxService, running: SandboxRunning) {
   return Effect.flatMap(api.run(running, listRuns()), (listed) => {
     const read = runsOf(listed);
 
-    if (read === undefined) return Effect.fail(new SandboxUnavailable({}));
-
-    return Effect.forEach(
-      read,
-      (each) =>
-        Effect.map(
-          standingIn(api, running, each.pending),
-          (standing): TerminalSummary => ({ ...each.summary, ...standing }),
-        ),
-      { concurrency: "unbounded" },
-    );
+    return read === undefined ? Effect.fail(new SandboxUnavailable({})) : Effect.succeed(read);
   });
 }
 
+function summaryIn(api: SandboxService, running: SandboxRunning, listed: ListedRun) {
+  return Effect.map(
+    standingIn(api, running, listed.pending),
+    (standing): TerminalSummary => ({ ...listed.summary, ...standing }),
+  );
+}
+
+function runsIn(api: SandboxService, running: SandboxRunning) {
+  return Effect.flatMap(listedIn(api, running), (listed) =>
+    Effect.forEach(listed, (each) => summaryIn(api, running, each), {
+      concurrency: "unbounded",
+    }),
+  );
+}
+
 function runIn(api: SandboxService, running: SandboxRunning, actionId: string) {
-  return Effect.map(runsIn(api, running), (runs) => runs.find((each) => each.id === actionId));
+  return Effect.flatMap(listedIn(api, running), (listed) => {
+    const found = listed.find((each) => each.summary.id === actionId);
+
+    return found === undefined ? Effect.succeed(undefined) : summaryIn(api, running, found);
+  });
+}
+
+function endedLogIn(
+  api: SandboxService,
+  running: SandboxRunning,
+  actionId: string,
+  at: number | undefined,
+  standing: RunStanding,
+) {
+  return Effect.flatMap(api.run(running, readLog(actionId, at)), (read) => {
+    const log = logReadOf(read);
+
+    if (log === undefined) return Effect.fail(new SandboxUnavailable({}));
+    const settled = isNativeRun(log.pending) ? standing : log.pending;
+
+    return Effect.succeed({ ...log.read, ...settled });
+  });
 }
 
 function tmuxRunsEnded(api: SandboxService, running: SandboxRunning, actionId: string) {
@@ -480,6 +508,8 @@ function agentSandboxOver(
 
       if (commandId === "") return false;
       yield* api.kill(running, commandId);
+      const exit = yield* api.commandExit(running, commandId, Duration.zero);
+      yield* api.run(running, endRecorded(actionId, exit));
 
       return true;
     });
@@ -630,7 +660,11 @@ function agentSandboxOver(
           if (log === undefined) return yield* Effect.fail(new SandboxUnavailable({}));
           const standing = yield* standingIn(api, running, log.pending);
 
-          return Result.succeed({ ...log.read, ...standing });
+          if (!isNativeRun(log.pending) || standing.running) {
+            return Result.succeed({ ...log.read, ...standing });
+          }
+
+          return Result.succeed(yield* endedLogIn(api, running, actionId, at, standing));
         }),
       ),
     rename: (sessionId, terminalId, title) => onShell(sessionId, renameTerminal(terminalId, title)),
