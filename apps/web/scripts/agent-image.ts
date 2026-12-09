@@ -6,16 +6,19 @@ import { agyInstallScript } from "@repo/agent-runner/agy-install";
 import { DEBIAN_ARCH, hostRunnerUnitFiles, LINUX_ARCH, RUNNER_UNIT } from "@repo/agent-runner/pins";
 import { RECORDING_CURSOR_SOURCE } from "@repo/service/agents/browser/recording-cursor";
 import {
+  AGENT_HOST_IMAGE_FILE,
   AGENT_IMAGE_FILE,
   AGENT_IMAGE_REPOSITORY,
   AGENT_RUNNER_FOLDER,
 } from "@repo/service/agents/coder-host/agent-image";
+import { Schema } from "effect";
 
 const WEB = join(import.meta.dirname, "..");
 
 const SOURCE = {
   DIRECTORY: join(WEB, "agent-image"),
   COMMITTED: ["Dockerfile", "tmux.conf"],
+  HOST_PIN: join(WEB, "agent-image", "host-image.json"),
   RUNNER_DIST: join(WEB, "..", "..", "packages", "agent-runner", "dist"),
 } as const;
 
@@ -108,7 +111,24 @@ function agentImageTag(context: readonly ContextFile[]): string {
   return digest.digest("hex").slice(0, TAG_DIGITS);
 }
 
-export function shippedBesideFunctions(context: readonly ContextFile[]): readonly ContextFile[] {
+const HostImagePinSchema = Schema.fromJsonString(
+  Schema.Struct({
+    image: Schema.String.check(
+      Schema.isPattern(/^ghcr\.io\/[a-z0-9-]+\/agent-image@sha256:[0-9a-f]{64}$/u),
+    ),
+  }),
+);
+
+export async function hostImagePin(): Promise<string> {
+  const pin = Schema.decodeUnknownSync(HostImagePinSchema)(await readFile(SOURCE.HOST_PIN, "utf8"));
+
+  return pin.image;
+}
+
+export function shippedBesideFunctions(
+  context: readonly ContextFile[],
+  hostImage: string,
+): readonly ContextFile[] {
   const runner = RUNNER_FILES.map(({ inContext }) => {
     const file = context.find((each) => each.name === inContext);
 
@@ -122,6 +142,7 @@ export function shippedBesideFunctions(context: readonly ContextFile[]): readonl
       name: AGENT_IMAGE_FILE,
       contents: Buffer.from(`${AGENT_IMAGE_REPOSITORY}:${agentImageTag(context)}\n`, "utf8"),
     },
+    { name: AGENT_HOST_IMAGE_FILE, contents: Buffer.from(`${hostImage}\n`, "utf8") },
     ...runner,
   ];
 }
