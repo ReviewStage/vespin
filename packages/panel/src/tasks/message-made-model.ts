@@ -28,7 +28,7 @@ export type MadeThing =
 
 export type MessagesMade = ReadonlyMap<string, readonly MadeThing[]>;
 
-export interface MadeRow {
+interface MadeRow {
   readonly id: string;
   readonly workspaceId: string;
   readonly createdAt: number;
@@ -131,17 +131,29 @@ function aboveOf(chat: Chat, subject: Subject): Subject | undefined {
   return agentIn(chat, subject.row.startedByAgentId) ?? taskIn(chat, subject.row.taskId);
 }
 
-function hostOf(chat: Chat, subject: Subject): Subject {
-  const seen = new Set<string>([subject.row.id]);
-  let host = subject;
+function isTopTask(chat: Chat, subject: Subject): boolean {
+  return subject.kind === MADE_KIND.TASK && taskIn(chat, subject.row.parentTaskId) === undefined;
+}
 
-  for (let above = aboveOf(chat, host); above !== undefined; above = aboveOf(chat, host)) {
-    if (seen.has(above.row.id)) break;
-    seen.add(above.row.id);
-    host = above;
+function cycleHostOf(chat: Chat, met: Subject, cycle: readonly Subject[]): Subject {
+  const oldest = cycle.toSorted((a, b) => oldestFirst(a.row, b.row));
+
+  return oldest.find((subject) => isTopTask(chat, subject)) ?? oldest[0] ?? met;
+}
+
+function hostOf(chat: Chat, subject: Subject): Subject {
+  const path: Subject[] = [subject];
+  const at = new Map<string, number>([[subject.row.id, 0]]);
+
+  for (let above = aboveOf(chat, subject); above !== undefined; above = aboveOf(chat, above)) {
+    const met = at.get(above.row.id);
+
+    if (met !== undefined) return cycleHostOf(chat, above, path.slice(met));
+    at.set(above.row.id, path.length);
+    path.push(above);
   }
 
-  return host;
+  return path[path.length - 1] ?? subject;
 }
 
 function foldedOf(chat: Chat): ReadonlyMap<string, MadeFolded> {

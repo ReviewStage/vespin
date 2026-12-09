@@ -187,3 +187,52 @@ test("a message's workers and the tasks they make fold into the chip above them,
     ]),
   );
 });
+
+test("an agent that makes a new parent for its own task folds under that parent, not out of sight", () => {
+  const made = messagesMade({
+    managerId: MANAGER,
+    tasks: [
+      {
+        id: "task-ship",
+        workspaceId: HOME,
+        createdAt: 1,
+        fromMessage: from(MANAGER, "ask"),
+        parentTaskId: "task-epic",
+      },
+      {
+        id: "task-epic",
+        workspaceId: HOME,
+        createdAt: 3,
+        fromMessage: from(MANAGER, "ask"),
+        creatorAgentId: "agent-ship",
+      },
+    ],
+    agents: [
+      {
+        id: "agent-ship",
+        workspaceId: HOME,
+        taskId: "task-ship",
+        createdAt: 2,
+        fromMessage: from(MANAGER, "ask"),
+      },
+    ],
+    pullRequests: [],
+  });
+
+  assert.deepEqual(
+    made,
+    new Map([
+      [
+        "ask",
+        [
+          {
+            kind: MADE_KIND.TASK,
+            taskId: "task-epic",
+            workspaceId: HOME,
+            folded: { workers: 0, tasks: 1 },
+          },
+        ],
+      ],
+    ]),
+  );
+});
