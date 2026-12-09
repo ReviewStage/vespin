@@ -1,6 +1,7 @@
 import type { ChatThreadReplier } from "@repo/features/manager-chat-ask";
 import {
   MANAGER_CHAT_AUTHOR,
+  type ManagerChatLiveMessage,
   type ManagerChatThreadSummary,
 } from "@repo/features/manager-chat-live";
 import {
@@ -22,6 +23,7 @@ import { managerThreadsQuery, useHeld } from "../live-reads.js";
 import { usePerson } from "../member-directory.js";
 import { selectManagerChat, selectManagerChatThread, useAppStateSlice } from "../use-app-state.js";
 import { useChatAsks, useThreadMark, useThreadReplies } from "./manager-chat-ask.js";
+import { useOpenLink } from "./use-open-link.js";
 
 export const THREAD_WORDS = CHAT_THREAD_WORDS;
 
@@ -121,29 +123,35 @@ export function ThreadSummary({
   );
 }
 
-function useSlackMirrored(agentId: string, root: string): boolean {
+type SlackMarked = Pick<ManagerChatLiveMessage, "slackMirrored" | "slackThreadUrl">;
+
+function useSlackRoot(agentId: string, root: string): SlackMarked | undefined {
   const select = useMemo(() => {
     const chat = selectManagerChat(agentId);
     const thread = selectManagerChatThread(agentId, root);
 
-    return (state: AppStateSnapshot): boolean => {
+    return (state: AppStateSnapshot): SlackMarked | undefined => {
       const held = thread(state)?.rows?.root;
 
-      if (held?.id === root) return held.slackMirrored === true;
+      if (held?.id === root) return held;
 
-      return (
-        chat(state)?.rows?.messages.some(
-          (message) => message.id === root && message.slackMirrored === true,
-        ) === true
-      );
+      return chat(state)?.rows?.messages.find((message) => message.id === root);
     };
   }, [agentId, root]);
 
-  return useAppStateSlice(select) === true;
+  return useAppStateSlice(select);
+}
+
+export function ChatSlackMark({ message }: { message: SlackMarked | undefined }): ReactNode {
+  const openLink = useOpenLink();
+
+  if (message?.slackMirrored !== true) return null;
+
+  return <SlackThreadMark href={message.slackThreadUrl} onOpen={openLink} />;
 }
 
 export function ThreadSlackMark({ agentId, root }: { agentId: string; root: string }): ReactNode {
-  return useSlackMirrored(agentId, root) ? <SlackThreadMark /> : null;
+  return <ChatSlackMark message={useSlackRoot(agentId, root)} />;
 }
 
 export function ThreadAskRule({

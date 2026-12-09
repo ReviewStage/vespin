@@ -36,7 +36,7 @@ import {
   managerChatMessageColumns,
   managerChatThreadColumns,
   noteHidden,
-  SLACK_MIRRORED,
+  SLACK_THREAD_COLUMNS,
   settlesAsk,
   wordlessShownTo,
 } from "../manager-chat-rows.js";
@@ -112,7 +112,7 @@ function messagesStatement(userId: string, agentId: string, span: PageSpan) {
     MANAGER_CHAT_READ.parts.messages,
     {
       ordered: false,
-      columns: { ...message.columns, ...thread.columns, slackMirrored: SLACK_MIRRORED },
+      columns: { ...message.columns, ...thread.columns, ...SLACK_THREAD_COLUMNS },
       instants: { ...message.instants, ...thread.instants },
     },
     (selection) =>

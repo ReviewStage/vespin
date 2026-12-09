@@ -154,11 +154,24 @@ export function wordlessShownTo(request: Request): boolean {
   return client !== undefined && client.apiVersion >= WORDLESS_NOTES.API_VERSION;
 }
 
-export const SLACK_MIRRORED = sql<boolean>`exists (
+const SLACK_MIRRORED = sql<boolean>`exists (
   select 1 from ${slackAgentThread}
   where ${slackAgentThread.agentId} = ${chatColumns.agentId}
     and ${slackAgentThread.chatRoot} = ${chatColumns.id}
 )`;
+
+const SLACK_THREAD_URL = sql<string | null>`(
+  select 'https://slack.com/archives/' || ${slackAgentThread.channelId} || '/p' || replace(${slackAgentThread.threadTs}, '.', '')
+  from ${slackAgentThread}
+  where ${slackAgentThread.agentId} = ${chatColumns.agentId}
+    and ${slackAgentThread.chatRoot} = ${chatColumns.id}
+  limit 1
+)`;
+
+export const SLACK_THREAD_COLUMNS = {
+  slackMirrored: SLACK_MIRRORED,
+  slackThreadUrl: SLACK_THREAD_URL,
+};
 
 export function managerChatMessageColumns(userId: string) {
   return {

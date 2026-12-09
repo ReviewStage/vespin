@@ -110,12 +110,12 @@ export function ThreadReplies({
   );
 }
 
-export function SlackThreadMark() {
+export function SlackThreadMark({ onOpen }: { readonly onOpen?: (() => void) | undefined }) {
   const colors = useColors();
   const size = useScaledSize(ROLE_SIZE.TIME);
 
-  return (
-    <View style={[styles.slack, { borderColor: colors.CHIP_EDGE }]} accessible>
+  const mark = (
+    <>
       <Photo
         source={{ uri: INTEGRATION_MARK_ASSET[INTEGRATION_PROVIDER.SLACK] }}
         style={{ width: size, height: size }}
@@ -125,7 +125,23 @@ export function SlackThreadMark() {
       <Text style={{ fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }}>
         {CHAT_THREAD_WORDS.SLACK}
       </Text>
-    </View>
+    </>
+  );
+
+  const style = [styles.slack, { borderColor: colors.CHIP_EDGE }];
+
+  if (onOpen === undefined) {
+    return (
+      <View style={style} accessible>
+        {mark}
+      </View>
+    );
+  }
+
+  return (
+    <Press style={style} accessibilityRole="link" onPress={onOpen}>
+      {mark}
+    </Press>
   );
 }
 
