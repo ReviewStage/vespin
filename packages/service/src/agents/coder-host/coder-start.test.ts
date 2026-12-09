@@ -473,7 +473,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
   );
 
   it.effect(
-    "with the host VMs switch on, a Start on a Mac that runs VMs is placed on the host provider there, paid as a cloud agent and never asked for the Mac's own sign-ins, even for a model no sign-in runs; a Mac without VMs, or the switch off, leaves it unplaced as a folder agent",
+    "with the host VMs switch on, a Start on a Mac that runs VMs is placed on the host provider there, paid as a cloud agent and never asked for the Mac's own sign-ins, even for a model no sign-in runs; the switch off leaves it unplaced as a folder agent, and a Mac that has not yet reported whether it runs VMs is refused with its name, never placed as a folder agent",
     () =>
       Effect.gen(function* () {
         const { owner, workspaceId } = yield* openConnectedWorkspace;
@@ -541,7 +541,15 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           [runsVms, SANDBOX_PROVIDER.HOST, AGENT_PAYER.API_KEY],
           "a model no Mac sign-in runs starts in the VM on the member's key, as in the cloud",
         );
-        assert.deepEqual(yield* placed(onMac), [noVms, null, AGENT_PAYER.MAC_SIGN_IN]);
+        assert.ok(Result.isFailure(onMac));
+        assert.deepEqual(
+          onMac.failure,
+          localAgentRefused(LOCAL_AGENT_REFUSAL.VMS_UNREPORTED, { name: "Laptop" }),
+        );
+        assert.equal(
+          startRefusalWords(onMac.failure),
+          `Not started: the device it would run on has not yet reported whether it can run VMs. Try again in a moment; if it keeps saying so, ask the member to update its host, or start it in the cloud with runsOn {"machine":"vercel"}.`,
+        );
         assert.ok(Result.isFailure(switchedOff));
         assert.deepEqual(
           switchedOff.failure,
