@@ -55,6 +55,7 @@ import {
   SandboxUnavailable,
   SandboxUnsupported,
   SnapshotGone,
+  UP_STATUSES,
 } from "./vocabulary.js";
 
 const STATUS_OF_INSTANCE = {
@@ -252,6 +253,10 @@ function gone(call: SandboxCall, detail: string): Refused {
   return new Refused({ call, refusal: refused(REFUSAL.GONE), detail });
 }
 
+function ending(call: SandboxCall): Refused {
+  return new Refused({ call, refusal: refused(REFUSAL.ENDING) });
+}
+
 function processSaid(refusal: Refused, pattern: RegExp): boolean {
   return pattern.test(refusal.detail ?? "");
 }
@@ -412,7 +417,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
   });
 
   const listedOf = (instance: ProviderInstance, info: InstanceInfo): ListedSandbox =>
-    statusOf(instance, info) === SANDBOX_STATUS.RUNNING
+    UP_STATUSES.has(statusOf(instance, info))
       ? { ...describedOf(instance, info), running: runningOf(instance, info) }
       : describedOf(instance, info);
 
@@ -425,7 +430,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     Effect.gen(function* () {
       const { instance, info, status } = yield* standing(call, nameOf(target));
 
-      if (status !== SANDBOX_STATUS.RUNNING) return yield* gone(call, "the sandbox is not running");
+      if (!UP_STATUSES.has(status)) return yield* gone(call, "the sandbox is not running");
 
       if (!Predicate.isString(target) && target.running !== runningOf(instance, info)) {
         return yield* gone(call, "the sandbox started again");
@@ -527,7 +532,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
 
   const upOf = ({ instance, info, status }: Standing) =>
     Effect.gen(function* () {
-      if (status === SANDBOX_STATUS.RUNNING) {
+      if (UP_STATUSES.has(status)) {
         yield* staleSecretsSwept(instance);
 
         return Option.some(openedOf(instance, info));
@@ -561,6 +566,10 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
         ask.id === undefined ? Option.none() : yield* found(SANDBOX_CALL.GET_OR_CREATE, ask.id);
 
       if (Option.isSome(stands)) {
+        if (stands.value.status === SANDBOX_STATUS.STOPPING) {
+          return yield* ending(SANDBOX_CALL.GET_OR_CREATE);
+        }
+
         const up = yield* upOf(stands.value);
 
         if (Option.isSome(up)) return { sandbox: up.value, created: false };
