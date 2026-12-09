@@ -12,6 +12,8 @@ import {
   retiredCssPlaces,
 } from "./shared/retired.ts";
 import {
+  type DragRegion,
+  dragRegions,
   isWatched,
   STYLE_RULE_IDS,
   STYLE_RULES,
@@ -19,6 +21,7 @@ import {
   type StyleViolation,
   styleSuppressionLines,
   styleViolations,
+  TITLE_STRIPS,
   themeNames,
 } from "./shared/style-guard.ts";
 
@@ -59,6 +62,7 @@ const found = new Map<StyleRule, Map<string, StyleViolation[]>>(
   STYLE_RULE_IDS.map((rule) => [rule, new Map()]),
 );
 const suppressions: string[] = [];
+const drags = new Map<string, readonly DragRegion[]>();
 const retired = new Map<Retirement, Map<string, RetiredPlace[]>>();
 for (const file of sourceFiles()) {
   const absolute = path.join(REPOSITORY_ROOT, file);
@@ -75,6 +79,7 @@ for (const file of sourceFiles()) {
   if (file.endsWith(".css")) {
     for (const line of styleSuppressionLines(text)) suppressions.push(`${file}:${line}`);
   }
+  drags.set(file, dragRegions(file, text));
   for (const violation of styleViolations(file, text, names)) {
     const byFile = found.get(violation.rule);
     byFile?.set(file, [...(byFile.get(file) ?? []), violation]);
@@ -94,6 +99,17 @@ const strays = readdirSync(BASELINES).filter(
 if (strays.length > 0) {
   process.stderr.write(
     `error: style-baselines/ holds only one baseline per rule; no rule is named ${strays.join(", ")}\n`,
+  );
+  process.exitCode = 1;
+}
+const staleStrips = Object.entries(TITLE_STRIPS).flatMap(([file, strips]) =>
+  Object.keys(strips)
+    .filter((strip) => !(drags.get(file) ?? []).some((region) => region.strip === strip))
+    .map((strip) => `${file}: ${strip}`),
+);
+if (staleStrips.length > 0) {
+  process.stderr.write(
+    `error: title-strips.json names a title strip that drags nowhere; delete its row:\n${staleStrips.map((place) => `  ${place}`).join("\n")}\n`,
   );
   process.exitCode = 1;
 }

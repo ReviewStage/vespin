@@ -1,4 +1,6 @@
+import { Schema } from "effect";
 import { parseSync } from "oxc-parser";
+import { readPluginFile } from "./repository-path.ts";
 
 const STYLE_RULE = {
   COLOR: "literal-color",
@@ -18,6 +20,7 @@ const STYLE_RULE = {
   EDGE_CLIP: "edge-clip",
   EDGE_RING: "edge-ring",
   FOLD_MOTION: "fold-motion",
+  DRAG_REGION: "drag-region",
 } as const;
 export type StyleRule = (typeof STYLE_RULE)[keyof typeof STYLE_RULE];
 
@@ -103,6 +106,11 @@ export const STYLE_RULES: Readonly<
     refuses:
       "a fold that moves: a transition or animation on a fold's body, root, or chevron (`.ui-disclosure-body`, `[data-disclosure]`, `.ui-disclosure-turn`), since every fold opens and closes at once, its chevron turned with no turn between",
     backlog: true,
+  },
+  [STYLE_RULE.DRAG_REGION]: {
+    refuses:
+      "`-webkit-app-region: drag` on anything but a window's title strip that `tools/oxlint/vespin/title-strips.json` names with its reason: Electron counts a drag region in DOM order whatever stands over it, a hidden page's among them, and swallows every press under it with no event and no error, so only the title strip drags and the controls in it are `no-drag`",
+    backlog: false,
   },
 };
 
@@ -969,6 +977,58 @@ function moduleStrings(file: string, text: string): readonly { text: string; lin
   return strings;
 }
 
+const TitleStripsSchema = Schema.Record(
+  Schema.NonEmptyString,
+  Schema.Record(Schema.NonEmptyString, Schema.NonEmptyString),
+);
+
+export const TITLE_STRIPS = Schema.decodeUnknownSync(Schema.fromJsonString(TitleStripsSchema))(
+  readPluginFile("title-strips.json"),
+);
+
+const DRAG_PROPERTY = /^(?:-webkit-)?app-region$/u;
+
+const DRAG_VALUE = /^\s*drag(?![\w-])/u;
+
+const DRAG_UTILITY = /^\[(?:-webkit-)?app-region:drag\]$/u;
+
+export interface DragRegion {
+  readonly strip: string;
+  readonly line: number;
+}
+
+function cssDragRegions(text: string): readonly DragRegion[] {
+  return scanCss(text).blocks.flatMap((block) =>
+    block.declarations
+      .filter(
+        (declaration) =>
+          DRAG_PROPERTY.test(declaration.property) && DRAG_VALUE.test(declaration.value),
+      )
+      .map((declaration) => ({
+        strip: resolvedSelector(block).replace(/\s+/gu, " "),
+        line: declaration.line,
+      })),
+  );
+}
+
+function classDragRegions(file: string, text: string): readonly DragRegion[] {
+  return moduleStrings(file, text).flatMap((string) => {
+    if (!isClassList(string.text)) return [];
+    const tokens = string.text.split(/\s+/u).filter((token) => token.length > 0);
+    if (!tokens.some((token) => DRAG_UTILITY.test(utilityOf(token)))) return [];
+    return [{ strip: tokens[0] ?? "", line: string.line }];
+  });
+}
+
+export function dragRegions(file: string, text: string): readonly DragRegion[] {
+  if (!isWatched(file)) return [];
+  return CSS_SOURCE.test(file) ? cssDragRegions(text) : classDragRegions(file, text);
+}
+
+function isTitleStrip(file: string, region: DragRegion): boolean {
+  return TITLE_STRIPS[file]?.[region.strip] !== undefined;
+}
+
 const DISABLE_COMMENT = /\b(?:style-guard|stylelint)-(?:disable|ignore)\b/u;
 
 export function styleSuppressionLines(text: string): readonly number[] {
@@ -1034,6 +1094,10 @@ export function styleViolations(
     for (const string of moduleStrings(file, text)) {
       violations.push(...classViolations(string.text, string.line, names));
     }
+  }
+  for (const region of dragRegions(file, text)) {
+    if (isTitleStrip(file, region)) continue;
+    violations.push({ rule: STYLE_RULE.DRAG_REGION, line: region.line, excerpt: region.strip });
   }
   return violations.filter(
     (violation) =>
