@@ -210,7 +210,7 @@ function neutralOf({ call, refusal, detail }: Refused, provider: string): Sandbo
   }
 }
 
-export function capabilitiesOf(provider: Provider): SandboxCapabilities {
+export function capabilitiesOf(provider: Provider, stdin: boolean): SandboxCapabilities {
   const snapshots = provider.snapshot;
 
   return {
@@ -220,6 +220,7 @@ export function capabilitiesOf(provider: Provider): SandboxCapabilities {
       (snapshots.capabilities?.readiness !== "eventual" || snapshots.waitUntilReady !== undefined),
     sizes: isInstanceSizeManager(provider.sizes),
     pause: provider.instances.pause !== undefined,
+    stdin,
   };
 }
 
@@ -365,7 +366,7 @@ function startedLate(started: NativeProcess, signal: AbortSignal): Promise<never
 
 export function computeSandbox(provider: Provider, config: ComputeSandboxConfig): SandboxService {
   const providerName = config.name ?? provider.name;
-  const capabilities = capabilitiesOf(provider);
+  const capabilities = capabilitiesOf(provider, config.commands.stdin);
   const putAway = putAwayOf(capabilities, config.putAway);
 
   const called = <A>(
@@ -765,7 +766,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     start: (target, ask) =>
       neutral(
         Effect.gen(function* () {
-          if (ask.stdin === true && !config.commands.stdin) {
+          if (ask.stdin === true && !capabilities.stdin) {
             return yield* unsupported(SANDBOX_CALL.CMD, SANDBOX_CAPABILITY.STDIN);
           }
 
