@@ -25,8 +25,7 @@ import { DayStackChart, DayStackChartSkeleton } from "./usage-by-day.js";
 import { defaultUsageRange, UsageRangePicker, usageToday } from "./usage-range.js";
 
 const WORDS = {
-  caption: (range: DayRange) =>
-    `${formatDayRange(range.from, range.to)}, in UTC, for every section below. Activity always shows the trailing year.`,
+  caption: (range: DayRange) => `${formatDayRange(range.from, range.to)} (UTC)`,
   UNKNOWN_MODEL: "Unknown model",
   OTHER_MODELS: "Other models",
   NONE_IN_RANGE: "No tokens in these days.",

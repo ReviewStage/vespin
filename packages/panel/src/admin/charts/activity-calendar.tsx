@@ -95,7 +95,7 @@ const CALENDAR_GAP_PX = 3;
 const CALENDAR_GRID_HEIGHT = `calc(var(--ui-type-caption-leading) + ${DAYS_PER_WEEK * (CALENDAR_CELL_PX + CALENDAR_GAP_PX)}px)`;
 
 function calendarLegend(measure: CalendarMeasure): string {
-  return `Each cell is one UTC day, whatever the window. A deeper fill is more ${measure.noun} against the busiest day shown, and the dashed cell is today, still filling.`;
+  return `Each cell is one day in UTC. A darker cell means more ${measure.noun}.`;
 }
 
 const CALENDAR_WEEKDAY_COLUMN_PX = 28;
@@ -149,7 +149,7 @@ export function ActivityCalendar({
 
   const spanLabel =
     weeks.length === allWeeks.length
-      ? "trailing year"
+      ? "past year"
       : `last ${countWords(weeks.length, { one: "week", many: "weeks" })}`;
 
   const cardRef = useRef<HTMLDivElement>(null);

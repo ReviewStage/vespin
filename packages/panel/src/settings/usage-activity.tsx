@@ -13,8 +13,7 @@ import { ReadFailed } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 
 const WORDS = {
-  CALENDAR_CAPTION:
-    "Coding agents started each day over the trailing year, whatever days are picked. Deleted agents aren't counted.",
+  CALENDAR_CAPTION: "Coding agents started each day over the past year.",
   WORKSPACE_WHOSE: "The workspace's",
   OWN_WHOSE: "Your",
   READ_FAILED: "Activity could not be read.",
